@@ -2,6 +2,10 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-11-28] ProjectSlime 첫 스테이지 개발 계획
+
+- 현재 타이틀과 이동 플레이그라운드의 소스를 대조해 첫 코스, 체크포인트·리스폰, 클리어·재시작 순서를 정리했다. 첫 코스 구현, PIE와 독립 Client 검증은 예정 작업이다. [ProjectSlime 첫 스테이지 개발 계획](ProjectSlimeStageDevelopmentPlan.md)
+
 ### [2026-11-28] NavMesh 군중 이동 사용자 검증
 
 - 사용자 PIE 확인에서 넓은 통로의 상호 회피, 좁은 통로의 단일 에이전트 양보, 공유 점프·낙하 링크의 진입 대기가 모두 동작했다.
