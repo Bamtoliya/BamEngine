@@ -46,6 +46,8 @@ Engine·Render·Editor·Client 계획에서 무엇을 먼저 연결하고 무엇
 - [MaterialShaderGraphIntegrationPlan.md](MaterialShaderGraphIntegrationPlan.md): 머티리얼-셰이더 그래프 통합, 원클릭 진입 및 실시간 3D 프리뷰(PBR Live Hot-Reload) 개발 계획.
 - [ResourceEditorAsyncOpenPlan.md](ResourceEditorAsyncOpenPlan.md): 리소스 편집기 창 우선 표시, 백그라운드 문서 준비, 패널 공유 프레임 예산과 요청 수명 계획.
 - [TerrainSystemExpansionPlan.md](TerrainSystemExpansionPlan.md): 지형 데이터 저장·하이트맵 입출력·스플랫 레이어·팔레트·머티리얼 그래프 지형 도메인·지형 대응 내비게이션 계획.
+- [MultiPlatformAndRHIExpansionPlan.md](MultiPlatformAndRHIExpansionPlan.md): `BuildTarget` 기반 멀티 플랫폼 패키징, 직접 구현 Vulkan RHI, WebGPU Web 빌드(빌드 패널), Slang PoC 통합 계획(계획만, 미구현).
+- [QtEditorMigrationPlan.md](QtEditorMigrationPlan.md): Qt 도입과 ImGui 단계적 대체(하이브리드) 계획. 창 프레임·폼형 패널은 Qt, 커스텀 편집기와 오버레이는 ImGui 유지(계획만, 미구현).
 
 전체 작업 선택은 이 문서, 기능 내부의 구현 순서·실패 정책은 상세 계획을 따른다.
 새 사용자 결정이 우선하며 충돌이 생기면 이 문서와 해당 계획을 함께 갱신한다.

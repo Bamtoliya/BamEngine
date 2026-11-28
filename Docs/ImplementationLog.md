@@ -8961,3 +8961,15 @@ Use this as the primary execution list until a playable 2D vertical slice is com
 - 발견한 결함: 모듈 빌드와 패키지 수집이 `Client` 역할로 고정되어, Shipping `Engine.dll`과 비Shipping 모듈이 섞여 `DebugDraw::DrawLine` 진입점 오류로 실행되지 않았다. 두 곳 모두 역할을 선택값에 맞추도록 수정했다.
 - 사용자 확인: ProjectSlime을 Shipping으로 내보낸 패키지가 독립 실행되고 요소가 모두 표시된다(`Engine.dll` 12,661KB, `ProjectSlimeModule.dll` 1,038KB).
 - 미검증: 선택값 영속화(미구현), 최종 배포 바이너리 검사, Shipping 로그 제거 동작의 직접 확인, 다른 프로젝트 모듈.
+
+### [2026-11-29] 멀티 플랫폼·RHI·Web·Slang 통합 계획 문서화
+
+- 추가: [MultiPlatformAndRHIExpansionPlan.md](MultiPlatformAndRHIExpansionPlan.md). 4개 조사(Slang, Web 빌드, 멀티 플랫폼 패키징, RHI 확장)와 사용자 결정(FMOD 스텁 우선, 직접 구현 Vulkan, WebGPU, Slang은 PoC까지)을 하나의 순서로 정리했다.
+- 상태: 계획만 있다. 코드 변경, 빌드, 테스트는 수행하지 않았다. 현황은 정적 조사이며 `파일:줄`은 구현 시점에 다시 확인해야 한다.
+- 확인된 환경: emsdk는 `I:\BamtoliyaGithub\emsdk`에 있으나 활성화 여부는 미확인이다. Tint는 없다(사용자 확인).
+
+### [2026-11-29] Qt 에디터 도입 계획 문서화
+
+- 추가: [QtEditorMigrationPlan.md](QtEditorMigrationPlan.md). 하이브리드(창 프레임·폼형 패널은 Qt, 노드 그래프·타임라인·커브·기즈모·오버레이는 ImGui 유지) 방향과 Q0~Q7 단계, 입력 브리지·뷰포트 임베딩·플러그인 ABI 위험을 정리했다.
+- 상태: 계획만 있다. 코드 변경, 빌드, 테스트는 수행하지 않았다. 기존 Qt 뼈대(`Editor/Source/Qt/QtManager`, `qt-editor` vcpkg 기능)는 어디에도 연결되어 있지 않음을 확인했다.
+- 미결정: Qt 라이선스 방향, ImGui를 대체하려는 주된 목적.
