@@ -11,6 +11,7 @@ namespace Engine
         struct ProjectSettings
     {
         static constexpr std::uint32_t CurrentSchemaVersion = 1;
+        static constexpr const char* DefaultStartupManifestPath = "Engine://Config/Startup/StartupManifest.json";
 
         PROPERTY()
         std::uint32_t SchemaVersion = CurrentSchemaVersion;
@@ -27,8 +28,11 @@ namespace Engine
         PROPERTY(META("Optional", true))
         std::string EngineResourceDirectory = "Engine/Resources";
 
-        PROPERTY()
-        std::string StartupManifestPath = "Config/Startup/StartupManifest.json";
+        PROPERTY(META("Optional", true))
+        std::string StartupManifestPath = DefaultStartupManifestPath;
+
+        PROPERTY(META("Optional", true))
+        std::vector<std::string> RuntimeAssets;
 
         PROPERTY(META("Optional", true))
         std::string StartupScenePath = "Scenes/RaytracingScene.bamscene.json";

@@ -539,6 +539,18 @@ namespace Editor
     std::vector<AssetReferenceIssue> AssetReferenceValidator::ValidateBuildScene(const std::filesystem::path& scenePath,
         std::vector<std::filesystem::path>* referencedFiles)
     {
+        return ValidateBuildRoot(scenePath, true, referencedFiles);
+    }
+
+    std::vector<AssetReferenceIssue> AssetReferenceValidator::ValidateBuildAsset(const std::filesystem::path& assetPath,
+        std::vector<std::filesystem::path>* referencedFiles)
+    {
+        return ValidateBuildRoot(assetPath, false, referencedFiles);
+    }
+
+    std::vector<AssetReferenceIssue> AssetReferenceValidator::ValidateBuildRoot(const std::filesystem::path& rootPath,
+        bool isScene, std::vector<std::filesystem::path>* referencedFiles)
+    {
         namespace fs = std::filesystem;
         using Path = Engine::PlatformPath;
         using Issue = EAssetReferenceIssueType;
@@ -556,20 +568,24 @@ namespace Editor
             };
 
         std::error_code ec;
-        const auto scene = fs::canonical(scenePath, ec);
-        if (ec || !fs::is_regular_file(scene, ec))
+        const auto root = fs::canonical(rootPath, ec);
+        if (ec || !fs::is_regular_file(root, ec))
         {
-            report(scenePath, {}, Issue::UnreadableDocument);
+            report(rootPath, {}, Issue::UnreadableDocument);
             return issues;
         }
 
-        if (!Path::IsProjectUri(Path::ToVirtualUri(scene)))
+        const auto rootUri = Path::ToVirtualUri(root);
+        if (!Path::IsProjectUri(rootUri) && (isScene || !Path::IsMountUri(rootUri)))
         {
-            report(scene, {}, Issue::OutsideRuntimeRoots);
+            report(root, {}, Issue::OutsideRuntimeRoots);
             return issues;
         }
 
-        std::vector<fs::path> pending{ scene };
+        if (!isScene && !IsReferenceDocumentPath(root) && !IsBeveReferenceDocumentPath(root))
+            return issues;
+
+        std::vector<fs::path> pending{ root };
         std::set<fs::path> visited;
         std::set<fs::path> collected;
 
@@ -587,7 +603,7 @@ namespace Editor
                 continue;
             }
 
-            if (source == scene && !document.get_object().contains("Scene"))
+            if (isScene && source == root && !document.get_object().contains("Scene"))
             {
                 report(source, {}, Issue::UnreadableDocument);
                 continue;

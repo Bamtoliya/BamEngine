@@ -18,8 +18,8 @@ public:
     void DrawDetails() const;
 
 private:
-    void UpdatePassStats();
-    void UpdateDrawSnapshot(f32 dt);
+    void UpdatePassStats(const RHIFrameMetrics& frame);
+    void UpdateDrawSnapshot(const RHIFrameMetrics& frame, f32 dt);
 
     struct PassStat
     {
@@ -48,7 +48,7 @@ private:
     static constexpr f32 PassSmoothing = 0.1f;
     static constexpr f64 DrawSnapshotWindowSeconds = 0.5;
 
-    RHIFrameMetrics m_RenderMetrics{};
+    RHIMemoryStats m_MemoryStats{};
     RHICapabilities m_Capabilities{};
     unordered_map<wstring, PassStat> m_PassStats;
     f64 m_ElapsedTime = 0.0;

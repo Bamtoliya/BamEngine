@@ -15,6 +15,7 @@
 #include "CrashHandler.h"
 #endif
 #include "FlagComponent.h"
+#include "Functions.h"
 #include "GraphBindingComponent.h"
 #include "InputActionSettings.h"
 #include "LocalizationManager.h"
@@ -124,7 +125,7 @@ Engine::EResult Client::ClientGameRuntime::Initialize(const Engine::RendererDesc
         BAM_LOG(Warn, "Client", "Startup", "Project localization catalogs could not be loaded.");
 
     Engine::RegisterBuiltInPrimitiveMeshes(Engine::ResourceManager::Get());
-    if (!Engine::StartupResourceLoader::LoadPipeline(m_ProjectSettings.StartupManifestPath))
+    if (!Engine::StartupResourceLoader::LoadPipeline(Engine::Utf8ToPath(m_ProjectSettings.StartupManifestPath)))
     {
         BAM_LOG(Error, "Client", "Startup", "StartupResourceLoader::LoadPipeline failed for '{}'.",
             m_ProjectSettings.StartupManifestPath);
@@ -228,7 +229,8 @@ Engine::EResult Client::ClientGameRuntime::RunFrame(Engine::uint32 width, Engine
     }
 
     Engine::UIPointerInput pointer;
-    pointer.focused = inputFocused && logicalSize.x > 0.0f && logicalSize.y > 0.0f;
+    const bool mouseCaptured = input.HasRelativeMouseCapture(Engine::EMouseCaptureContext::Gameplay);
+    pointer.focused = inputFocused && !mouseCaptured && logicalSize.x > 0.0f && logicalSize.y > 0.0f;
     const auto insideOutput = [](const glm::vec2& position)
     {
         return position.x >= 0.0f && position.y >= 0.0f && position.x < 1.0f && position.y < 1.0f;
@@ -400,8 +402,8 @@ Engine::EResult Client::ClientGameRuntime::InitializeSystems()
     if (!systemManager.AddSystem<Engine::AudioSystem>()) return Engine::EResult::Fail;
     if (!systemManager.AddSystem<Engine::TerrainSystem>()) return Engine::EResult::Fail;
     if (!systemManager.AddSystem<Engine::PhysicsSystem>()) return Engine::EResult::Fail;
-    if (!systemManager.AddSystem<Engine::GraphSystem>()) return Engine::EResult::Fail;
     if (!systemManager.AddSystem<Engine::NativeScriptSystem>()) return Engine::EResult::Fail;
+    if (!systemManager.AddSystem<Engine::GraphSystem>()) return Engine::EResult::Fail;
     return Engine::EResult::Success;
 }
 

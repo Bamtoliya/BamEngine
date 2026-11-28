@@ -130,7 +130,6 @@ private:
 
 #pragma region Inputs
 private:
-	void MouseInput();
 	void CapturePickingRequest(bool imageHovered);
 	void ProcessPickingRequest();
 private:
@@ -224,7 +223,6 @@ private:
 	bool m_ShowGrid = { true };
 	bool m_IsRealtime = false;
 private:
-	vec2 m_InitialMousePos;
 	EScenePickingMode m_PickingMode = EScenePickingMode::GPUId;
 	struct PickingRequest
 	{

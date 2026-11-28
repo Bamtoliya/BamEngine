@@ -1,0 +1,29 @@
+{
+    "Pipeline": [
+        {
+            "Step": 1,
+            "Category": "Textures",
+            "Config": "Engine://Config/Startup/01_Textures.json"
+        },
+        {
+            "Step": 2,
+            "Category": "Shaders",
+            "Config": "Engine://Config/Startup/02_Shaders.json"
+        },
+        {
+            "Step": 3,
+            "Category": "Meshes",
+            "Config": "Engine://Config/Startup/03_Meshes.json"
+        },
+        {
+            "Step": 4,
+            "Category": "Materials",
+            "Config": "Engine://Config/Startup/04_Materials.json"
+        },
+        {
+            "Step": 5,
+            "Category": "MaterialInstances",
+            "Config": "Engine://Config/Startup/05_MaterialInstances.json"
+        }
+    ]
+}

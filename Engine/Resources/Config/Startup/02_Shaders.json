@@ -1,0 +1,265 @@
+{
+    "Shaders": [
+        {
+            "Key": "Resources/Shader/DefaultVS",
+            "DxilPath": "Engine://Shader/bin/dxil/defaultVS.cso",
+            "SpirvPath": "Engine://Shader/bin/spirv/defaultVS.spv",
+            "Type": "Vertex",
+            "EntryPoint": "main"
+        },
+        {
+            "Key": "Resources/Shader/DefaultPS",
+            "DxilPath": "Engine://Shader/bin/dxil/defaultPS.cso",
+            "SpirvPath": "Engine://Shader/bin/spirv/defaultPS.spv",
+            "Type": "Fragment",
+            "EntryPoint": "main"
+        },
+        {
+            "Key": "Resources/Shader/GBufferVS",
+            "DxilPath": "Engine://Shader/bin/dxil/gbufferVS.cso",
+            "SpirvPath": "Engine://Shader/bin/spirv/gbufferVS.spv",
+            "Type": "Vertex",
+            "EntryPoint": "main"
+        },
+        {
+            "Key": "Resources/Shader/GBufferPS",
+            "DxilPath": "Engine://Shader/bin/dxil/gbufferPS.cso",
+            "SpirvPath": "Engine://Shader/bin/spirv/gbufferPS.spv",
+            "Type": "Fragment",
+            "EntryPoint": "main"
+        },
+        {
+            "Key": "Resources/Shader/GBufferSkinningVS",
+            "DxilPath": "Engine://Shader/bin/dxil/gbufferSkinningVS.cso",
+            "SpirvPath": "Engine://Shader/bin/spirv/gbufferSkinningVS.spv",
+            "Type": "Vertex",
+            "EntryPoint": "main"
+        },
+        {
+            "Key": "Resources/Shader/ShadowDepthSkinningVS",
+            "DxilPath": "Engine://Shader/bin/dxil/shadowDepthSkinningVS.cso",
+            "SpirvPath": "Engine://Shader/bin/spirv/shadowDepthSkinningVS.spv",
+            "Type": "Vertex",
+            "EntryPoint": "main",
+            "UniformBuffers": 2
+        },
+        {
+            "Key": "Resources/Shader/MaterialPreviewPS",
+            "DxilPath": "Engine://Shader/bin/dxil/materialPreviewPS.cso",
+            "SpirvPath": "Engine://Shader/bin/spirv/materialPreviewPS.spv",
+            "Type": "Fragment",
+            "EntryPoint": "main"
+        },
+        {
+            "Key": "FullscreenQuadVS",
+            "DxilPath": "Engine://Shader/bin/dxil/fullscreenQuadVS.cso",
+            "SpirvPath": "Engine://Shader/bin/spirv/fullscreenQuadVS.spv",
+            "Type": "Vertex",
+            "EntryPoint": "main"
+        },
+        {
+            "Key": "LightingPS",
+            "DxilPath": "Engine://Shader/bin/dxil/lightingPS.cso",
+            "SpirvPath": "Engine://Shader/bin/spirv/lightingPS.spv",
+            "Type": "Fragment",
+            "EntryPoint": "main",
+            "Samplers": 6,
+            "StorageBuffers": 1,
+            "UniformBuffers": 2
+        },
+        {
+            "Key": "Resources/Shader/ShadowDepthVS",
+            "DxilPath": "Engine://Shader/bin/dxil/shadowDepthVS.cso",
+            "SpirvPath": "Engine://Shader/bin/spirv/shadowDepthVS.spv",
+            "Type": "Vertex",
+            "EntryPoint": "main",
+            "UniformBuffers": 2
+        },
+        {
+            "Key": "Resources/Shader/ShadowDepthPS",
+            "DxilPath": "Engine://Shader/bin/dxil/shadowDepthPS.cso",
+            "SpirvPath": "Engine://Shader/bin/spirv/shadowDepthPS.spv",
+            "Type": "Fragment",
+            "EntryPoint": "main"
+        },
+        {
+            "Key": "ViewportChannelPS",
+            "DxilPath": "Engine://Shader/bin/dxil/viewport_channelPS.cso",
+            "SpirvPath": "Engine://Shader/bin/spirv/viewport_channelPS.spv",
+            "Type": "Fragment",
+            "EntryPoint": "main",
+            "Samplers": 1,
+            "UniformBuffers": 1
+        },
+        {
+            "Key": "PostProcess_ToneMappingPS",
+            "DxilPath": "Engine://Shader/bin/dxil/postprocess_tonemappingPS.cso",
+            "SpirvPath": "Engine://Shader/bin/spirv/postprocess_tonemappingPS.spv",
+            "Type": "Fragment",
+            "EntryPoint": "main",
+            "Samplers": 1,
+            "UniformBuffers": 1
+        },
+        {
+            "Key": "PostProcess_VignettePS",
+            "DxilPath": "Engine://Shader/bin/dxil/vignettePS.cso",
+            "SpirvPath": "Engine://Shader/bin/spirv/vignettePS.spv",
+            "Type": "Fragment",
+            "EntryPoint": "main",
+            "Samplers": 1,
+            "UniformBuffers": 1
+        },
+        {
+            "Key": "PostProcess_ColorAdjustmentsPS",
+            "DxilPath": "Engine://Shader/bin/dxil/colorAdjustmentsPS.cso",
+            "SpirvPath": "Engine://Shader/bin/spirv/colorAdjustmentsPS.spv",
+            "Type": "Fragment",
+            "EntryPoint": "main",
+            "Samplers": 1,
+            "UniformBuffers": 1
+        },
+        {
+            "Key": "PostProcess_ChromaticAberrationPS",
+            "DxilPath": "Engine://Shader/bin/dxil/chromaticAberrationPS.cso",
+            "SpirvPath": "Engine://Shader/bin/spirv/chromaticAberrationPS.spv",
+            "Type": "Fragment",
+            "EntryPoint": "main",
+            "Samplers": 1,
+            "UniformBuffers": 1
+        },
+        {
+            "Key": "PostProcess_FilmGrainPS",
+            "DxilPath": "Engine://Shader/bin/dxil/filmGrainPS.cso",
+            "SpirvPath": "Engine://Shader/bin/spirv/filmGrainPS.spv",
+            "Type": "Fragment",
+            "EntryPoint": "main",
+            "Samplers": 1,
+            "UniformBuffers": 1
+        },
+        {
+            "Key": "PostProcess_LensDistortionPS",
+            "DxilPath": "Engine://Shader/bin/dxil/lensDistortionPS.cso",
+            "SpirvPath": "Engine://Shader/bin/spirv/lensDistortionPS.spv",
+            "Type": "Fragment",
+            "EntryPoint": "main",
+            "Samplers": 1,
+            "UniformBuffers": 1
+        },
+        {
+            "Key": "PostProcess_SharpenPS",
+            "DxilPath": "Engine://Shader/bin/dxil/sharpenPS.cso",
+            "SpirvPath": "Engine://Shader/bin/spirv/sharpenPS.spv",
+            "Type": "Fragment",
+            "EntryPoint": "main",
+            "Samplers": 1,
+            "UniformBuffers": 1
+        },
+        {
+            "Key": "PostProcess_BloomPrefilterPS",
+            "DxilPath": "Engine://Shader/bin/dxil/bloomPrefilterPS.cso",
+            "SpirvPath": "Engine://Shader/bin/spirv/bloomPrefilterPS.spv",
+            "Type": "Fragment",
+            "EntryPoint": "main",
+            "Samplers": 1,
+            "UniformBuffers": 1
+        },
+        {
+            "Key": "PostProcess_BloomDownsamplePS",
+            "DxilPath": "Engine://Shader/bin/dxil/bloomDownsamplePS.cso",
+            "SpirvPath": "Engine://Shader/bin/spirv/bloomDownsamplePS.spv",
+            "Type": "Fragment",
+            "EntryPoint": "main",
+            "Samplers": 1,
+            "UniformBuffers": 0
+        },
+        {
+            "Key": "PostProcess_BloomUpsamplePS",
+            "DxilPath": "Engine://Shader/bin/dxil/bloomUpsamplePS.cso",
+            "SpirvPath": "Engine://Shader/bin/spirv/bloomUpsamplePS.spv",
+            "Type": "Fragment",
+            "EntryPoint": "main",
+            "Samplers": 1,
+            "UniformBuffers": 1
+        },
+        {
+            "Key": "PostProcess_BloomCompositePS",
+            "DxilPath": "Engine://Shader/bin/dxil/bloomCompositePS.cso",
+            "SpirvPath": "Engine://Shader/bin/spirv/bloomCompositePS.spv",
+            "Type": "Fragment",
+            "EntryPoint": "main",
+            "Samplers": 1,
+            "UniformBuffers": 1
+        },
+        {
+            "Key": "Resources/Shader/SkyVS",
+            "DxilPath": "Engine://Shader/bin/dxil/skyVS.cso",
+            "SpirvPath": "Engine://Shader/bin/spirv/skyVS.spv",
+            "Type": "Vertex",
+            "EntryPoint": "main"
+        },
+        {
+            "Key": "Resources/Shader/SkyPS",
+            "DxilPath": "Engine://Shader/bin/dxil/atmosphereSkyPS.cso",
+            "SpirvPath": "Engine://Shader/bin/spirv/atmosphereSkyPS.spv",
+            "Type": "Fragment",
+            "EntryPoint": "main"
+        },
+        {
+            "Key": "Resources/Shader/UIVS",
+            "DxilPath": "Engine://Shader/bin/dxil/uiVS.cso",
+            "SpirvPath": "Engine://Shader/bin/spirv/uiVS.spv",
+            "Type": "Vertex",
+            "EntryPoint": "main"
+        },
+        {
+            "Key": "Resources/Shader/UIPS",
+            "DxilPath": "Engine://Shader/bin/dxil/uiPS.cso",
+            "SpirvPath": "Engine://Shader/bin/spirv/uiPS.spv",
+            "Type": "Fragment",
+            "EntryPoint": "main"
+        },
+        {
+            "Key": "Resources/Shader/GBufferSpriteVS",
+            "DxilPath": "Engine://Shader/bin/dxil/gbufferSpriteVS.cso",
+            "SpirvPath": "Engine://Shader/bin/spirv/gbufferSpriteVS.spv",
+            "Type": "Vertex",
+            "EntryPoint": "main"
+        },
+        {
+            "Key": "Resources/Shader/GBufferSpritePS",
+            "DxilPath": "Engine://Shader/bin/dxil/gbufferSpritePS.cso",
+            "SpirvPath": "Engine://Shader/bin/spirv/gbufferSpritePS.spv",
+            "Type": "Fragment",
+            "EntryPoint": "main"
+        },
+        {
+            "Key": "Resources/Shader/TerrainVS",
+            "DxilPath": "Engine://Shader/bin/dxil/terrainVS.cso",
+            "SpirvPath": "Engine://Shader/bin/spirv/terrainVS.spv",
+            "Type": "Vertex",
+            "EntryPoint": "main"
+        },
+        {
+            "Key": "Resources/Shader/TerrainPS",
+            "DxilPath": "Engine://Shader/bin/dxil/terrainPS.cso",
+            "SpirvPath": "Engine://Shader/bin/spirv/terrainPS.spv",
+            "Type": "Fragment",
+            "EntryPoint": "main"
+        },
+        {
+            "Key": "Resources/Shader/TerrainShadowDepthVS",
+            "DxilPath": "Engine://Shader/bin/dxil/terrainShadowDepthVS.cso",
+            "SpirvPath": "Engine://Shader/bin/spirv/terrainShadowDepthVS.spv",
+            "Type": "Vertex",
+            "EntryPoint": "main",
+            "UniformBuffers": 2
+        },
+        {
+            "Key": "Resources/Shader/tiledLightCullingCS",
+            "DxilPath": "Engine://Shader/bin/dxil/tiledLightCullingCS.cso",
+            "SpirvPath": "Engine://Shader/bin/spirv/tiledLightCullingCS.spv",
+            "Type": "Compute",
+            "EntryPoint": "main"
+        }
+    ]
+}

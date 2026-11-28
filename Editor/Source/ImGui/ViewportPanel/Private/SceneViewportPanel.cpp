@@ -497,7 +497,6 @@ void SceneViewportPanel::Update(f32 dt)
 		m_DebugRenderer.SubmitDebugDraw(*cameraBuffer, m_DisplayRTName);
 	}
 
-	MouseInput();
 }
 
 void SceneViewportPanel::Draw()
@@ -1797,25 +1796,6 @@ void SceneViewportPanel::SubmitUIOverlayPass(const wstring& currentRT)
 #pragma endregion
 
 #pragma region Inputs
-void SceneViewportPanel::MouseInput()
-{
-	SDL_Window* window = static_cast<SDL_Window*>(Renderer::Get().GetRHI()->GetWindowHandle());
-
-	if (MOUSE_BUTTON_DOWN("right"))
-	{
-		m_InitialMousePos = InputManager::Get().GetMousePosition();
-	}
-	else if (MOUSE_BUTTON_PRESSED("right"))
-	{
-		SDL_SetWindowRelativeMouseMode(window, true);
-		ImGui::GetIO().MousePos = ImVec2(-FLT_MAX, -FLT_MAX);
-	}
-	else if (MOUSE_BUTTON_UP("right"))
-	{
-		SDL_SetWindowRelativeMouseMode(window, false);
-		SDL_WarpMouseInWindow(window, (int)m_InitialMousePos.x, (int)m_InitialMousePos.y);
-	}
-}
 void SceneViewportPanel::CapturePickingRequest(bool imageHovered)
 {
 	if (TerrainEditor::Get() && TerrainEditor::Get()->IsSculptingActive()) return;

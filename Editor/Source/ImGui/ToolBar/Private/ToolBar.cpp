@@ -27,7 +27,6 @@
 #include "NotificationManager.h"
 #include "SceneDocument.h"
 #include "EditorSettingsService.h"
-#include "ProjectSessionManager.h"
 #include "PlatformPath.h"
 #include "ModuleBuildManager.h"
 #include "CrashHandler.h"
@@ -196,15 +195,9 @@ void ToolBar::DrawFileMenu()
 					ImGui::PushID(static_cast<int>(i));
 					if (ImGui::MenuItem(displayName.c_str(), nullptr, isActive, !isActive))
 					{
-						if (!ProjectSessionManager::IsCreated())
-							ProjectSessionManager::Create();
-						const auto result = ProjectSessionManager::Get().SwitchProject(entryTarget);
-						if (!result.Succeeded && !result.Cancelled)
-						{
-							const std::string err = !result.ErrorMessage.empty()
-								? result.ErrorMessage : LOCAL("ProjectHub.SwitchFailed");
-							NotificationManager::Get().AddNotification(LOCAL("ProjectHub.Title"), err, ELogLevel::Error);
-						}
+						if (!ImGuiManager::Get().RequestProjectSwitch(entryTarget))
+							NotificationManager::Get().AddNotification(LOCAL("ProjectHub.Title"),
+								LOCAL("ProjectHub.SwitchBusy"), ELogLevel::Warn);
 					}
 					if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
 					{
@@ -818,7 +811,7 @@ void ToolBar::DrawFooterControls()
 	// 3. Hot Reload Module
 	ImGui::PushID("HotReloadBtn");
 	if (ImGui::Button(ICON_FA_ARROWS_ROTATE, btnSize))
-		moduleReloader.ReloadModule();
+		moduleReloader.RequestReload();
 	if (ImGui::IsItemHovered())
 	{
 		DrawActionTooltip("ToolBar.ModuleReload", "Build.ReloadModule",

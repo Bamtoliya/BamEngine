@@ -397,7 +397,12 @@ void ImGuiManager::Begin()
 		break;
 	}
 
+	auto& io = ImGui::GetIO();
+	const auto savedConfigFlags = io.ConfigFlags;
+	if (Engine::InputManager::Get().HasRelativeMouseCapture(Engine::EMouseCaptureContext::Gameplay))
+		io.ConfigFlags |= ImGuiConfigFlags_NoMouseCursorChange;
 	ImGui_ImplSDL3_NewFrame();
+	io.ConfigFlags = savedConfigFlags;
 	ImGui::NewFrame();
 	PreviewViewportWidget::BeginShortcutFrame();
 	ImGuizmo::BeginFrame();
@@ -425,6 +430,12 @@ void ImGuiManager::End()
 
 void ImGuiManager::ProcessEvent(const SDL_Event* event)
 {
+	const bool gameplayPointerEvent = event->type == SDL_EVENT_MOUSE_BUTTON_DOWN ||
+		event->type == SDL_EVENT_MOUSE_MOTION || event->type == SDL_EVENT_MOUSE_WHEEL;
+	if (gameplayPointerEvent &&
+		Engine::InputManager::Get().HasRelativeMouseCapture(Engine::EMouseCaptureContext::Gameplay))
+		return;
+
 	ImGui_ImplSDL3_ProcessEvent(event);
 	for (auto& panel : m_ImGuiPanels)
 	{
@@ -2542,6 +2553,11 @@ void ImGuiManager::OpenProjectHubOnStartup()
 void ImGuiManager::OpenProjectHub()
 {
 	m_ProjectHubModal.Open();
+}
+
+bool ImGuiManager::RequestProjectSwitch(const std::filesystem::path& projectFileOrRoot)
+{
+	return m_ProjectHubModal.TrySwitchProject(projectFileOrRoot);
 }
 
 void ImGuiManager::DrawNewSceneDialog()

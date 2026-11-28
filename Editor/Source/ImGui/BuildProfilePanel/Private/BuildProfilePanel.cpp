@@ -3,6 +3,10 @@
 #include "FileDialogs.h"
 #include "Functions.h"
 #include <imgui_stdlib.h>
+#pragma push_macro("new")
+#undef new
+#include <imgui_internal.h>
+#pragma pop_macro("new")
 #include <algorithm>
 #include <exception>
 #include <shellapi.h>
@@ -709,22 +713,31 @@ void BuildProfilePanel::DrawBuildLogCategory()
 
     ImGui::Spacing();
 
-    const ImVec2 logSize(std::max(1.0f, ImGui::GetContentRegionAvail().x), std::max(100.0f, ImGui::GetContentRegionAvail().y));
-    if (m_BuildLogText.empty())
-    {
-        if (ImGui::BeginChild("##EmptyClientBuildOutput", logSize, ImGuiChildFlags_Borders))
-            EditorUI::EmptyState("BuildProfile.NoBuildOutput");
-        ImGui::EndChild();
-        return;
-    }
+    const float rowHeight = ImGui::GetFrameHeightWithSpacing();
+    const float defaultHeight = std::max(rowHeight * 10.0f, ImGui::GetContentRegionAvail().y);
+    ImGui::SetNextWindowSizeConstraints(ImVec2(0.0f, rowHeight * 5.0f), ImVec2(FLT_MAX, FLT_MAX));
 
-    if (ImGui::BeginChild("##ClientBuildOutputScroll", logSize, ImGuiChildFlags_Borders, ImGuiWindowFlags_HorizontalScrollbar))
+    if (ImGui::BeginChild("##ClientBuildOutput", ImVec2(0.0f, defaultHeight),
+        ImGuiChildFlags_Borders | ImGuiChildFlags_ResizeY, ImGuiWindowFlags_NoScrollbar))
     {
-        ImGui::TextUnformatted(m_BuildLogText.c_str());
-        if (m_ScrollBuildLogToEnd)
+        if (m_BuildLogText.empty())
         {
-            ImGui::SetScrollHereY(1.0f);
-            m_ScrollBuildLogToEnd = false;
+            EditorUI::EmptyState("BuildProfile.NoBuildOutput");
+        }
+        else
+        {
+            constexpr const char* logId = "##BuildLogText";
+            const ImGuiID textId = ImGui::GetID(logId);
+            const auto& children = ImGui::GetCurrentWindow()->DC.ChildWindows;
+            ImGui::InputTextMultiline(logId, &m_BuildLogText, ImGui::GetContentRegionAvail(),
+                ImGuiInputTextFlags_ReadOnly);
+
+            if (m_ScrollBuildLogToEnd && !ImGui::IsItemActive() && !children.empty() &&
+                children.back()->ChildId == textId)
+            {
+                ImGui::SetScrollY(children.back(), FLT_MAX);
+                m_ScrollBuildLogToEnd = false;
+            }
         }
     }
     ImGui::EndChild();
@@ -733,7 +746,6 @@ void BuildProfilePanel::DrawBuildLogCategory()
 void BuildProfilePanel::DrawScenesInBuild()
 {
     const bool running = m_ClientBuild.GetStatus() == ClientBuildJob::Status::Running;
-    const auto totalScenes = GetTotalSceneCount();
 
     ImGui::TextUnformatted(LOCAL_CSTR("BuildProfile.ScenesInBuild"));
 
@@ -766,8 +778,11 @@ void BuildProfilePanel::DrawScenesInBuild()
             AddScene(selectedPath);
     }
 
-    const float childHeight = totalScenes == 0 ? 80.0f : std::min(220.0f, std::max(80.0f, totalScenes * 28.0f + 32.0f));
-    if (ImGui::BeginChild("##ScenesInBuildChild", ImVec2(0.0f, childHeight), ImGuiChildFlags_Borders))
+    const auto totalScenes = GetTotalSceneCount();
+    const float rowHeight = ImGui::GetFrameHeightWithSpacing();
+    ImGui::SetNextWindowSizeConstraints(ImVec2(0.0f, rowHeight * 5.0f), ImVec2(FLT_MAX, FLT_MAX));
+    if (ImGui::BeginChild("##ScenesInBuildChild", ImVec2(0.0f, rowHeight * 12.0f),
+        ImGuiChildFlags_Borders | ImGuiChildFlags_ResizeY, ImGuiWindowFlags_NoScrollbar))
     {
         if (totalScenes == 0)
         {
@@ -775,14 +790,34 @@ void BuildProfilePanel::DrawScenesInBuild()
         }
         else
         {
-            const ImGuiTableFlags tableFlags = ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV |
-                ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_ScrollY;
-            if (ImGui::BeginTable("##ScenesTable", 4, tableFlags))
+            const ImGuiTableFlags tableFlags = ImGuiTableFlags_RowBg | ImGuiTableFlags_Borders |
+                ImGuiTableFlags_Resizable | ImGuiTableFlags_SizingFixedFit |
+                ImGuiTableFlags_ScrollX | ImGuiTableFlags_ScrollY;
+            const auto indexHeader = LOCAL("BuildProfile.SceneIndex");
+            const auto startupHeader = LOCAL("BuildProfile.StartupScene");
+            const auto orderHeader = LOCAL("BuildProfile.SceneOrder");
+            const auto removeHeader = LOCAL("BuildProfile.RemoveEntry");
+            const float nameWidth = ImGui::GetFontSize() * 9.0f;
+            const float minPathWidth = ImGui::GetFontSize() * 16.0f;
+            const float orderButtonsWidth = EditorUI::GetIconButtonSize(ICON_FA_ARROW_UP, true).x +
+                EditorUI::GetIconButtonSize(ICON_FA_ARROW_DOWN, true).x +
+                ImGui::GetStyle().ItemSpacing.x;
+            const float orderWidth = std::max(orderButtonsWidth, ImGui::CalcTextSize(orderHeader.c_str()).x);
+            const float removeWidth = std::max(EditorUI::GetIconButtonSize(ICON_FA_TRASH, true).x,
+                ImGui::CalcTextSize(removeHeader.c_str()).x);
+            const float minTableWidth = ImGui::CalcTextSize(indexHeader.c_str()).x + ImGui::CalcTextSize(startupHeader.c_str()).x +
+                nameWidth + minPathWidth + orderWidth + removeWidth + 12.0f * ImGui::GetStyle().CellPadding.x;
+            const ImVec2 tableSize = ImGui::GetContentRegionAvail();
+            const float innerWidth = std::max(tableSize.x - ImGui::GetStyle().ScrollbarSize, minTableWidth);
+            if (ImGui::BeginTable("##ScenesTable", 6, tableFlags, tableSize, innerWidth))
             {
-                ImGui::TableSetupColumn(LOCAL_CSTR("BuildProfile.SceneIndex"), ImGuiTableColumnFlags_WidthFixed, 45.0f);
-                ImGui::TableSetupColumn(LOCAL_CSTR("BuildProfile.StartupScene"), ImGuiTableColumnFlags_WidthFixed, 65.0f);
-                ImGui::TableSetupColumn(LOCAL_CSTR("BuildProfile.SceneFiles"), ImGuiTableColumnFlags_WidthStretch);
-                ImGui::TableSetupColumn("##Actions", ImGuiTableColumnFlags_WidthFixed, 85.0f);
+                ImGui::TableSetupColumn(indexHeader.c_str(), ImGuiTableColumnFlags_WidthFixed);
+                ImGui::TableSetupColumn(startupHeader.c_str(), ImGuiTableColumnFlags_WidthFixed);
+                ImGui::TableSetupColumn(LOCAL_CSTR("EditorCommon.Name"), ImGuiTableColumnFlags_WidthFixed, nameWidth);
+                ImGui::TableSetupColumn(LOCAL_CSTR("EditorCommon.Path"), ImGuiTableColumnFlags_WidthStretch);
+                ImGui::TableSetupColumn(orderHeader.c_str(), ImGuiTableColumnFlags_WidthFixed | ImGuiTableColumnFlags_NoResize, orderWidth);
+                ImGui::TableSetupColumn(removeHeader.c_str(), ImGuiTableColumnFlags_WidthFixed | ImGuiTableColumnFlags_NoResize, removeWidth);
+                ImGui::TableSetupScrollFreeze(0, 1);
                 ImGui::TableHeadersRow();
 
                 for (size_t i = 0; i < totalScenes; ++i)
@@ -801,11 +836,21 @@ void BuildProfilePanel::DrawScenesInBuild()
                             ImGui::SetTooltip("%s", LOCAL_CSTR("BuildProfile.StartupSceneTooltip"));
                     }
 
-                    ImGui::TableSetColumnIndex(2);
                     const auto uri = GetSceneUriAt(i);
-                    ImGui::TextUnformatted(uri.c_str());
+                    const auto filenameStart = uri.find_last_of("/\\");
+                    auto name = uri.substr(filenameStart == std::string::npos ? 0 : filenameStart + 1);
+                    constexpr std::string_view sceneSuffix = ".bamscene.json";
+                    if (name.ends_with(sceneSuffix))
+                        name.resize(name.size() - sceneSuffix.size());
+
+                    ImGui::TableSetColumnIndex(2);
+                    ImGui::TextUnformatted(name.c_str());
 
                     ImGui::TableSetColumnIndex(3);
+                    ImGui::TextUnformatted(uri.c_str());
+                    ImGui::SetItemTooltip("%s", uri.c_str());
+
+                    ImGui::TableSetColumnIndex(4);
                     ImGui::BeginDisabled(running);
 
                     const bool canMoveUp = (i > 0);
@@ -827,7 +872,7 @@ void BuildProfilePanel::DrawScenesInBuild()
                         break;
                     }
 
-                    ImGui::SameLine();
+                    ImGui::TableSetColumnIndex(5);
                     if (EditorUI::SmallIconButton("RemoveScene", ICON_FA_TRASH, "BuildProfile.RemoveEntry"))
                     {
                         RemoveSceneAt(i);

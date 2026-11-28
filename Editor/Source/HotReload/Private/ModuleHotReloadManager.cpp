@@ -80,20 +80,34 @@ ModuleHotReloadManager* ModuleHotReloadManager::Create(void* arg)
 
 void ModuleHotReloadManager::Update()
 {
-    if (m_State == EHotReloadState::Reloading)
+    if (m_State == EHotReloadState::Reloading || m_OriginalDllPath.empty())
         return;
     // 작업 스레드가 리플렉션 등록 정보를 읽는 동안에는 모듈을 바꾸지 않고 다음 프레임에 다시 확인한다.
     if (Engine::ResourcePreloader::IsAnyActive() || IsPrefabModeOpen())
         return;
 
-    const auto readyFiles = CollectReadyFiles(std::chrono::milliseconds(250));
-    if (readyFiles.empty())
-        return;
+    if (!m_ReloadRequested)
+    {
+        if (CollectReadyFiles(std::chrono::milliseconds(250)).empty())
+            return;
+        EDITOR_LOG_INFO("[HotReload] Auto-reload triggered by file change!");
+    }
 
-    EDITOR_LOG_INFO("[HotReload] Auto-reload triggered by file change!");
+    m_ReloadRequested = false;
     ReloadModule();
 }
 
+
+void ModuleHotReloadManager::RequestReload()
+{
+    m_ReloadRequested = !m_OriginalDllPath.empty();
+}
+
+void ModuleHotReloadManager::OnBuildFinished(bool success)
+{
+    ClearPendingFiles();
+    m_ReloadRequested = success && !m_OriginalDllPath.empty();
+}
 
 void ModuleHotReloadManager::StartWatching(const std::filesystem::path& dllPath)
 {
@@ -190,10 +204,15 @@ EResult ModuleHotReloadManager::LoadModule(const std::filesystem::path& dllPath)
         return EResult::AlreadyInitialized;
 
     m_OriginalDllPath = dllPath;
-    m_CurrentShadowDllPath = CreateShadowCopy(m_OriginalDllPath);
-    if (m_CurrentShadowDllPath.empty())
+    const auto shadowDllPath = CreateShadowCopy(m_OriginalDllPath);
+    if (shadowDllPath.empty())
         return EResult::FileNotFound;
+    return LoadShadowCopy(shadowDllPath);
+}
 
+EResult ModuleHotReloadManager::LoadShadowCopy(const std::filesystem::path& shadowDllPath)
+{
+    m_CurrentShadowDllPath = shadowDllPath;
     m_ModuleHandle = LoadLibraryW(m_CurrentShadowDllPath.c_str());
     if (!m_ModuleHandle)
     {
@@ -290,8 +309,7 @@ EResult ModuleHotReloadManager::UnloadModule()
 
 EResult ModuleHotReloadManager::UnloadAndStopWatching()
 {
-    StopWatching();
-    ClearPendingFiles();
+    Quiesce();
     const bool hadModule = (m_CurrentModule != nullptr || m_ModuleHandle != nullptr);
     const EResult res = UnloadModule();
     m_OriginalDllPath.clear();
@@ -304,14 +322,14 @@ EResult ModuleHotReloadManager::UnloadAndStopWatching()
 
 void ModuleHotReloadManager::Quiesce()
 {
+    m_ReloadRequested = false;
     StopWatching();
     ClearPendingFiles();
 }
 
 void ModuleHotReloadManager::PrepareWatchForUnbuiltModule(const std::filesystem::path& dllPath)
 {
-    StopWatching();
-    ClearPendingFiles();
+    Quiesce();
     m_OriginalDllPath = dllPath;
     m_State = EHotReloadState::Idle;
     if (!m_OriginalDllPath.empty())
@@ -350,6 +368,10 @@ EResult ModuleHotReloadManager::ReloadModule()
         return EResult::Fail;
     }
 
+    const auto shadowDllPath = CreateShadowCopy(m_OriginalDllPath);
+    if (shadowDllPath.empty())
+        return EResult::FileNotFound;
+
     m_State = EHotReloadState::Reloading;
     EDITOR_LOG_INFO("[HotReload] Reloading module: {}", m_OriginalDllPath.string());
 
@@ -358,7 +380,7 @@ EResult ModuleHotReloadManager::ReloadModule()
 
     UnloadModule();
 
-    const EResult result = LoadModule(m_OriginalDllPath);
+    const EResult result = LoadShadowCopy(shadowDllPath);
     if (result != EResult::Success)
     {
         m_State = EHotReloadState::Failed;
@@ -374,6 +396,7 @@ EResult ModuleHotReloadManager::ReloadModule()
     if (m_CurrentModule)
         m_CurrentModule->OnPostHotReload();
 
+    ClearPendingFiles();
     m_State = EHotReloadState::Idle;
     NotifyPostReloadCallbacks();
 

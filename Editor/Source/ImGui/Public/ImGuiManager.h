@@ -173,6 +173,7 @@ public:
 	// 종료와 같은 미저장 확인(리소스 편집기·씬 문서)을 거쳐 승인되면 action을 실행한다. 거부되면 false.
 	bool RequestGuardedAction(std::function<void()> action);
 	void OpenProjectHub();
+	bool RequestProjectSwitch(const std::filesystem::path& projectFileOrRoot);
 	void OpenProjectHubOnStartup();
 	bool HasMissingResources() const { return !m_MissingResourceItems.empty(); }
 	std::size_t GetUnresolvedMissingResourceCount() const;

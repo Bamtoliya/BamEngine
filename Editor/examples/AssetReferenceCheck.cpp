@@ -643,6 +643,20 @@ int RunAssetReferenceChecks()
         return 6;
     }
 
+    const auto codeMaterial = assets / "CodeOnly.bammat.json";
+    const auto codeShader = assets / "CodeOnly.cso";
+    if (!WriteFixture(codeShader, "shader fixture") ||
+        !WriteFixture(codeMaterial, R"({"m_PixelShaderHandle":{"AssetKey":"Project://CodeOnly.cso","AssetPath":"Project://CodeOnly.cso","Null":false}})") ||
+        !Editor::AssetReferenceValidator::ValidateBuildAsset(codeMaterial, &packaged).empty() ||
+        std::ranges::find(packaged, fs::canonical(codeShader)) == packaged.end())
+    {
+        std::cerr << "An explicit runtime material must include its shader without a scene reference.\n";
+        return 74;
+    }
+    if (!fs::remove(codeShader) || Editor::AssetReferenceValidator::ValidateBuildAsset(codeMaterial).empty() ||
+        !fs::remove(codeMaterial))
+        return 74;
+
     const auto incompleteMove = Editor::AssetReferenceValidator::AnalyzeMove({ materials });
     if (incompleteMove.IsComplete || incompleteMove.References.size() != 2)
     {

@@ -673,26 +673,8 @@ bool Application::InitializeResources()
 
     InitializeMeshes();
 
-    const std::string& manifestSetting = EditorSettingsService::Get().GetProjectSettings().StartupManifestPath;
-    std::filesystem::path manifestPath = Engine::PlatformPath::ResolveUri(manifestSetting);
-    {
-        std::error_code ec;
-        if (!std::filesystem::exists(manifestPath, ec))
-        {
-            const std::filesystem::path relManifest = Engine::Utf8ToPath(manifestSetting);
-            if (relManifest.is_relative())
-            {
-                const std::filesystem::path engineFallback = Engine::PlatformPath::GetEngineRoot() / relManifest;
-                const std::filesystem::path engineAssetsFallback = Engine::PlatformPath::GetEngineRoot() / L"Assets" / relManifest;
-                if (std::filesystem::exists(engineFallback, ec))
-                    manifestPath = engineFallback;
-                else if (std::filesystem::exists(engineAssetsFallback, ec))
-                    manifestPath = engineAssetsFallback;
-            }
-        }
-    }
-
-    return Engine::StartupResourceLoader::LoadPipeline(manifestPath);
+    const auto& manifest = EditorSettingsService::Get().GetProjectSettings().StartupManifestPath;
+    return Engine::StartupResourceLoader::LoadPipeline(Engine::Utf8ToPath(manifest));
 }
 void Application::InitializeMeshes()
 {
@@ -805,11 +787,11 @@ void Application::Run(int argc, char* argv[])
         f32 dt = timeManager.GetDeltaTime();
         UpdateTitle(dt);
         InputManager::Get().Update(dt);
-        ImGuiManager::Get().Update(dt);
         AssetManager::Get().Update(dt);
         // PIE 실행 중에는 DLL 언로드로 인한 Scene/PickingManager 크래시를 막기 위해 자동 핫리로드를 보류한다.
         if (!PIEManager::IsCreated() || PIEManager::Get().IsEditing())
             HotReloadManager::Get().Update();
+        ImGuiManager::Get().Update(dt);
         NotificationManager::Get().Update(dt);
         if (RecoveryManager::IsCreated())
             RecoveryManager::Get().Update(dt);
@@ -818,7 +800,8 @@ void Application::Run(int argc, char* argv[])
         auto& imgui = ImGuiManager::Get();
         auto* gameView = dynamic_cast<GameViewportPanel*>(imgui.GetImGuiPanel(L"Game View"));
         const auto leftClickPosition = input.GetMouseButtonDownScreenPosition(EMouseButton::Left);
-        const bool leftClickOutsideGame = input.IsMouseButtonDown(EMouseButton::Left) &&
+        const bool gameplayMouseCaptured = input.HasRelativeMouseCapture(Engine::EMouseCaptureContext::Gameplay);
+        const bool leftClickOutsideGame = !gameplayMouseCaptured && input.IsMouseButtonDown(EMouseButton::Left) &&
             (!gameView || !leftClickPosition || !gameView->HitTestGameplayImage(*leftClickPosition));
         const bool activeEditorItemBlocksGameplay = ImGui::IsAnyItemActive() &&
             (!gameView || !gameView->HasPassiveBackgroundDrag());
@@ -836,15 +819,17 @@ void Application::Run(int argc, char* argv[])
         {
             for (const auto& sample : input.GetMouseWheelSamples())
             {
-                if (gameView->HitTestGameplayImage(sample.ScreenPosition))
+                if (gameplayMouseCaptured || gameView->HitTestGameplayImage(sample.ScreenPosition))
                     gameScrollDeltaY += sample.DeltaY;
             }
         }
 
         bool wheelConsumed = false;
         const bool pointerBlockedByUI = gameView &&
-            gameView->UpdateRuntimeUI(input, allowGameplay, gameScrollDeltaY, wheelConsumed);
+            gameView->UpdateRuntimeUI(input, allowGameplay && !gameplayMouseCaptured, gameScrollDeltaY, wheelConsumed);
         uint32 mouseButtons = gameView ? gameView->UpdateGameplayMouseButtons(input, allowGameplay) : 0;
+        if (allowGameplay && gameplayMouseCaptured)
+            mouseButtons = ~uint32{ 0 };
         if (pointerBlockedByUI)
             mouseButtons &= ~(uint32{ 1 } << static_cast<uint32>(EMouseButton::Left));
 
@@ -854,7 +839,7 @@ void Application::Run(int argc, char* argv[])
         Engine::InputActionMapMouseInput mouseInput;
         mouseInput.AllowedButtons = mouseButtons;
         mouseInput.ScrollDeltaY = wheelConsumed ? 0.0f : gameScrollDeltaY;
-        if (pointerOverGameImage && wasPointerOverGameImage)
+        if ((allowGameplay && gameplayMouseCaptured) || (pointerOverGameImage && wasPointerOverGameImage))
             mouseInput.MotionDelta = input.GetMouseDelta();
 
         wasPointerOverGameImage = pointerOverGameImage;

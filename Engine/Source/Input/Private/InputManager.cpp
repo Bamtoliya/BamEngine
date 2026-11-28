@@ -129,6 +129,9 @@ EResult InputManager::Initialize(void* arg)
 }
 void InputManager::Free()
 {
+	if (m_MouseCaptureContext)
+		SetRelativeMouseCapture(*m_MouseCaptureContext, false);
+
 	for (uint32 i = 0; i < MaxGamepads; ++i)
 		CloseGamepadSlot(i);
 
@@ -144,6 +147,9 @@ void InputManager::Free()
 #pragma region Loop
 void InputManager::Update(f32 dt)
 {
+	if (m_MouseCaptureContext && !HasRelativeMouseCapture(*m_MouseCaptureContext))
+		SetRelativeMouseCapture(*m_MouseCaptureContext, false);
+
 	m_CurrentTime += dt;
 	m_PreviousKeyStates = m_CurrentKeyStates;
 	m_PreviousMouseButtonStates = m_CurrentMouseButtonStates;
@@ -258,6 +264,61 @@ void InputManager::Update(f32 dt)
 	UpdateGamepads();
 }
 #pragma endregion
+
+bool InputManager::HasRelativeMouseCapture(EMouseCaptureContext context) const
+{
+	if (m_MouseCaptureContext != context)
+		return false;
+
+	auto* window = SDL_GetWindowFromID(m_MouseCaptureWindowId);
+	return window && window == SDL_GetKeyboardFocus() && SDL_GetWindowRelativeMouseMode(window);
+}
+
+bool InputManager::SetRelativeMouseCapture(EMouseCaptureContext context, bool enabled)
+{
+	if (m_MouseCaptureContext && *m_MouseCaptureContext != context)
+		return false;
+
+	if (!enabled)
+	{
+		if (!m_MouseCaptureContext)
+			return true;
+
+		if (auto* window = SDL_GetWindowFromID(m_MouseCaptureWindowId))
+		{
+			if (SDL_GetWindowRelativeMouseMode(window) && !SDL_SetWindowRelativeMouseMode(window, false))
+				return false;
+			if (window == SDL_GetKeyboardFocus())
+				SDL_WarpMouseInWindow(window, m_MouseCaptureStartPosition.x, m_MouseCaptureStartPosition.y);
+		}
+		m_MouseCaptureContext.reset();
+		m_MouseCaptureWindowId = 0;
+		m_MouseDelta = vec2(0.0f);
+		return true;
+	}
+
+	if (context == EMouseCaptureContext::Gameplay && !m_GameplayInputEnabled)
+		return false;
+	if (HasRelativeMouseCapture(context))
+		return true;
+	if (m_MouseCaptureContext)
+		return false;
+
+	auto* window = SDL_GetKeyboardFocus();
+	if (!window || SDL_GetMouseFocus() != window)
+		return false;
+
+	vec2 startPosition;
+	SDL_GetMouseState(&startPosition.x, &startPosition.y);
+	if (!SDL_SetWindowRelativeMouseMode(window, true))
+		return false;
+
+	m_MouseCaptureContext = context;
+	m_MouseCaptureWindowId = SDL_GetWindowID(window);
+	m_MouseCaptureStartPosition = startPosition;
+	m_MouseDelta = vec2(0.0f);
+	return true;
+}
 
 #pragma region Keyboard
 bool InputManager::IsKeyButtonDown(EKeyCode key)
@@ -885,6 +946,13 @@ std::optional<InputManager::ActionMaps> InputManager::BuildActionMaps(const Inpu
 
 void InputManager::EvaluateActionMap(std::string_view mapId, bool enabled, const InputActionMapMouseInput& mouse)
 {
+	if (mapId == "Gameplay")
+	{
+		m_GameplayInputEnabled = enabled;
+		if (!enabled)
+			SetRelativeMouseCapture(EMouseCaptureContext::Gameplay, false);
+	}
+
 	const auto map = m_ActionMaps.find(mapId);
 	if (map == m_ActionMaps.end()) return;
 

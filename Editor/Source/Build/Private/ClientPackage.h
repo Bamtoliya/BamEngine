@@ -13,6 +13,7 @@ namespace Editor
     struct ClientPackageInput
     {
         std::vector<std::string> RequiredActions;
+        std::vector<std::string> RuntimeAssets;
         std::string Contents;
     };
 

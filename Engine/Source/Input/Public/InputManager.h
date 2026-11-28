@@ -40,6 +40,12 @@ struct InputActionMapMouseInput
 	vec2 MotionDelta = vec2(0.0f);
 };
 
+enum class EMouseCaptureContext
+{
+	Editor,
+	Gameplay
+};
+
 class ENGINE_API InputManager : public Base
 {
 	DECLARE_SINGLETON(InputManager)
@@ -102,6 +108,10 @@ public:
 	vec2 GetScreenMousePosition() const { return m_ScreenMousePosition; }
 	vec2 GetPointerScreenPosition() const { return m_MouseMotionScreenPosition.value_or(m_ScreenMousePosition); }
 	vec2 GetMouseDelta() const { return m_MouseDelta; }
+	// The active context owns capture until it releases it or loses focus.
+	bool SetRelativeMouseCapture(EMouseCaptureContext context, bool enabled);
+	bool HasRelativeMouseCapture(EMouseCaptureContext context) const;
+	bool IsGameplayInputEnabled() const { return m_GameplayInputEnabled; }
 	vec2 GetMouseScrollDelta() const { return m_MouseScrollDelta; }
 	f32 GetMouseScrollDeltaX() const { return m_MouseScrollDelta.x; }
 	f32 GetMouseScrollDeltaY() const { return m_MouseScrollDelta.y; }
@@ -206,6 +216,10 @@ private:
 	vec2 m_MousePosition = vec2(0.f);
 	vec2 m_ScreenMousePosition = vec2(0.f);
 	vec2 m_MouseDelta = vec2(0.f);
+	std::optional<EMouseCaptureContext> m_MouseCaptureContext;
+	uint32 m_MouseCaptureWindowId = 0;
+	vec2 m_MouseCaptureStartPosition = vec2(0.f);
+	bool m_GameplayInputEnabled = false;
 
 	vec2 m_AccmulatedMouseScrollDelta = vec2(0.f);
 	vec2 m_MouseScrollDelta = vec2(0.f);

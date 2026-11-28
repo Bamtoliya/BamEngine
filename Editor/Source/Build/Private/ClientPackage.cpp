@@ -44,28 +44,50 @@ namespace
     using PackageJson = glz::generic_u64;
 
     constexpr const wchar_t* CoreRuntimeBinaries[] = {
-        L"Client.exe", L"Engine.dll", L"GameplayScore.dll", L"SDL3.dll", L"fmod.dll",
+        L"Client.exe", L"Engine.dll", L"SDL3.dll", L"fmod.dll",
         L"fmt.dll", L"lz4.dll", L"lua.dll"
     };
     constexpr auto PackageMarker = L".bam-client-package";
+
+    bool IsValidWindowsName(const std::wstring& name, std::size_t maxLength);
 
     std::vector<std::pair<fs::path, fs::path>> CollectRuntimeBinarySources(
         const fs::path& projectRoot, const fs::path& binDirectory, const fs::path& executableName,
         fs::path& outProjectFileToStage)
     {
         std::vector<std::pair<fs::path, fs::path>> binaries;
+        const auto addBinary = [&](const fs::path& source, const fs::path& target)
+        {
+            if (!fs::is_regular_file(source))
+                throw std::runtime_error("Required binary is missing: " + Engine::Unicode::WideToUtf8(source.wstring()));
+
+            for (const auto& [existingSource, existingTarget] : binaries)
+            {
+                if (CompareStringOrdinal(existingTarget.c_str(), -1, target.c_str(), -1, TRUE) != CSTR_EQUAL)
+                    continue;
+                if (fs::equivalent(existingSource, source))
+                    return;
+                throw std::runtime_error(fmt::format("Conflicting package DLL sources for '{}': '{}' and '{}'.",
+                    Engine::Unicode::WideToUtf8(target.wstring()), Engine::Unicode::WideToUtf8(existingSource.wstring()),
+                    Engine::Unicode::WideToUtf8(source.wstring())));
+            }
+            binaries.emplace_back(source, target);
+        };
+
         for (const auto* name : CoreRuntimeBinaries)
         {
             const auto targetName = std::wstring_view(name) == L"Client.exe" ? executableName : fs::path(name);
-            binaries.emplace_back(binDirectory / name, targetName);
+            addBinary(binDirectory / name, targetName);
         }
 
         const fs::path projectFile = Engine::ProjectDescriptor::FindProjectFile(projectRoot);
         Engine::ProjectDescriptor desc;
-        if (!projectFile.empty() && Engine::ProjectDescriptor::LoadFromFile(projectFile, desc) && !desc.Modules.empty())
+        std::string descriptorError;
+        if (!projectFile.empty() && !Engine::ProjectDescriptor::LoadFromFile(projectFile, desc, &descriptorError))
+            throw std::runtime_error("Could not read project module list: " + descriptorError);
+        if (!desc.Modules.empty())
         {
             outProjectFileToStage = projectFile;
-            std::error_code ec;
             const auto engineRoot = Engine::PlatformPath::GetEngineRoot();
 
             const bool isEngineRootProject = !engineRoot.empty() &&
@@ -79,16 +101,33 @@ namespace
                 if (!lowerType.empty() && lowerType != "runtime")
                     continue;
 
-                const fs::path dllName = Engine::Utf8ToPath(mod.Name).wstring() + L".dll";
+                const auto dllFilename = Engine::Utf8ToPath(mod.Name).wstring() + L".dll";
+                if (!IsValidWindowsName(dllFilename, 255))
+                    throw std::runtime_error("Invalid project module name: " + mod.Name);
+                const fs::path dllName = dllFilename;
                 const fs::path sourceDll = isEngineRootProject
                     ? (binDirectory / dllName)
                     : mod.BinaryPath;
-                binaries.emplace_back(sourceDll, dllName);
+                addBinary(sourceDll, dllName);
+
+                for (const auto& library : mod.RuntimeLibraries)
+                {
+                    const auto filename = Engine::Utf8ToPath(library).wstring();
+                    if (!IsValidWindowsName(filename, 255) ||
+                        CompareStringOrdinal(fs::path(filename).extension().c_str(), -1, L".dll", -1, TRUE) != CSTR_EQUAL)
+                        throw std::runtime_error(fmt::format("Invalid RuntimeLibraries DLL name '{}' for module '{}'.",
+                            library, mod.Name));
+                    addBinary(sourceDll.parent_path() / filename, fs::path(filename));
+                }
+
+                if (isEngineRootProject && CompareStringOrdinal(dllName.c_str(), -1, L"GameModule.dll", -1, TRUE) == CSTR_EQUAL)
+                    addBinary(binDirectory / L"GameplayScore.dll", fs::path(L"GameplayScore.dll"));
             }
         }
         else
         {
-            binaries.emplace_back(binDirectory / L"GameModule.dll", fs::path(L"GameModule.dll"));
+            addBinary(binDirectory / L"GameModule.dll", fs::path(L"GameModule.dll"));
+            addBinary(binDirectory / L"GameplayScore.dll", fs::path(L"GameplayScore.dll"));
         }
 
         return binaries;
@@ -825,13 +864,12 @@ namespace
             startupManifestUri = *path;
         }
 
-        const auto startupManifest = Path::ResolveUri(Engine::Utf8ToPath(startupManifestUri).wstring());
         std::string startupError;
-        if (!Engine::StartupResourceLoader::CollectPipelineFiles(startupManifest, Engine::ERHIType::DirectX12,
+        if (!Engine::StartupResourceLoader::CollectPipelineFiles(Engine::Utf8ToPath(startupManifestUri), Engine::ERHIType::DirectX12,
             startupPipeline.Files, startupError))
             throw std::runtime_error("Startup resource pipeline validation failed: " + startupError);
 
-        startupPipeline.ManifestPath = fs::canonical(startupManifest);
+        startupPipeline.ManifestPath = fs::canonical(startupPipeline.Files.front());
         startupPipeline.InEngine = IsWithin(startupPipeline.ManifestPath, engineRoot);
         if (!startupPipeline.InEngine && !IsWithin(startupPipeline.ManifestPath, assetRoot))
             throw std::runtime_error("Startup manifest is outside project and engine resource folders: " +
@@ -1321,11 +1359,30 @@ namespace Editor
     ClientPackageInput PrepareClientPackageInput(const fs::path& projectRoot, const ClientPackageRequest& request)
     {
         ClientPackageInput input;
-        input.RequiredActions = ReadPackageGameplayActions(projectRoot / "Config" / "Project.json", request);
-        if (!request.AdditionalAssets.empty())
+        const auto settingsPath = projectRoot / "Config" / "Project.json";
+        input.RequiredActions = ReadPackageGameplayActions(settingsPath, request);
+        const auto config = ReadPackageProjectSettings(settingsPath);
+        const auto& values = config.get_object().at("Settings").get_object();
+        if (const auto entry = values.find("RuntimeAssets"); entry != values.end())
+        {
+            const auto* assets = entry->second.get_if<PackageJson::array_t>();
+            if (!assets)
+                throw std::runtime_error("RuntimeAssets must be an array: " + DisplayPath(settingsPath));
+            for (const auto& asset : *assets)
+            {
+                const auto* uri = asset.get_if<std::string>();
+                if (!uri || uri->empty())
+                    throw std::runtime_error("RuntimeAssets must contain non-empty asset URIs: " + DisplayPath(settingsPath));
+                if (std::ranges::find(input.RuntimeAssets, *uri) == input.RuntimeAssets.end())
+                    input.RuntimeAssets.push_back(*uri);
+            }
+        }
+        if (!request.AdditionalAssets.empty() || !input.RuntimeAssets.empty())
         {
             const auto assetRoot = fs::canonical(Path::GetProjectAssetRoot());
             for (const auto& uri : request.AdditionalAssets)
+                ResolveAdditionalPackageFile(uri, assetRoot, false);
+            for (const auto& uri : input.RuntimeAssets)
                 ResolveAdditionalPackageFile(uri, assetRoot, false);
         }
         if (input.RequiredActions.empty())
@@ -1404,21 +1461,30 @@ namespace Editor
             additionalSceneReferences.insert(additionalSceneReferences.end(), dependencies.begin(), dependencies.end());
             emit(fmt::format("Additional scene: {}\n", uri));
         }
+        auto runtimeAssetUris = input.RuntimeAssets;
         for (const auto& uri : request.AdditionalAssets)
+            if (std::ranges::find(runtimeAssetUris, uri) == runtimeAssetUris.end())
+                runtimeAssetUris.push_back(uri);
+        std::vector<fs::path> runtimeAssetReferences;
+        for (const auto& uri : runtimeAssetUris)
         {
-            additionalFiles.push_back(ResolveAdditionalPackageFile(uri, assetRoot, false));
+            const auto file = ResolveAdditionalPackageFile(uri, assetRoot, false);
+            if (std::ranges::find(additionalFiles, file) != additionalFiles.end())
+                continue;
+            std::vector<fs::path> dependencies;
+            const auto assetIssues = AssetReferenceValidator::ValidateBuildAsset(file, &dependencies);
+            for (const auto& issue : assetIssues)
+                emit(fmt::format("Runtime asset reference issue: {} -> {}\n", DisplayPath(issue.SourceFile), issue.TargetReference));
+            if (!assetIssues.empty())
+                throw std::runtime_error("Runtime asset reference validation failed: " + uri);
+            additionalFiles.push_back(file);
+            runtimeAssetReferences.insert(runtimeAssetReferences.end(), dependencies.begin(), dependencies.end());
             emit(fmt::format("Explicit runtime asset: {}\n", uri));
         }
 
         const auto executableName = Engine::Utf8ToPath(request.ProgramName + ".exe");
         fs::path projectFileToStage;
         const auto runtimeBinarySources = CollectRuntimeBinarySources(projectRoot, binDirectory, executableName, projectFileToStage);
-        for (const auto& [sourcePath, targetName] : runtimeBinarySources)
-        {
-            if (!fs::is_regular_file(sourcePath))
-                throw std::runtime_error("Required binary is missing: " + DisplayPath(sourcePath));
-        }
-
         const auto startupSceneRelative = RelativeToInput(scene, assetRoot);
         PackageProfile packageProfile;
         PackageStartupPipeline startupPipeline;
@@ -1457,8 +1523,11 @@ namespace Editor
             expectFile(source, "startup scene dependency");
         for (const auto& source : additionalSceneReferences)
             expectFile(source, "additional scene dependency");
+        for (const auto& source : runtimeAssetReferences)
+            expectFile(source, "runtime asset dependency");
         references.insert(references.end(), additionalFiles.begin(), additionalFiles.end());
         references.insert(references.end(), additionalSceneReferences.begin(), additionalSceneReferences.end());
+        references.insert(references.end(), runtimeAssetReferences.begin(), runtimeAssetReferences.end());
         for (const auto& file : startupPipeline.Files)
         {
             expectFile(file,

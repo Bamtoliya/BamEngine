@@ -1,0 +1,11 @@
+{
+    "Materials": [
+        "Engine://Material/DefaultMaterial.bammat.json",
+        "Engine://Material/SpriteMaterial.bammat.json",
+        "Engine://Material/SkyMaterial.bammat.json",
+        "Engine://Material/TerrainMaterial.bammat.json",
+        "Engine://Material/TransparentMaterial.bammat.json",
+        "Engine://Material/UIMaterial.bammat.json",
+        "Engine://Material/SkinningMaterial.bammat.json"
+    ]
+}

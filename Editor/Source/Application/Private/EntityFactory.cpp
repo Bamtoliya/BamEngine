@@ -340,6 +340,8 @@ Entity& EntityFactory::CreateSpriteEntity(Scene* scene, const wstring& name, con
 	ResourceManager& resourceManager = ResourceManager::Get();
 
 	ResourceHandle<Sprite> spriteHandle = resourceManager.GetResourceHandle<Sprite>(RESOURCE_PATH L"Texture/uv1.bamsprite.json");
+	if (!spriteHandle)
+		spriteHandle = resourceManager.GetResourceHandle<Sprite>(L"Engine://Texture/White.bamsprite.json");
 	ResourceHandle<Mesh> meshHandle = resourceManager.GetResourceHandle<Mesh>(L"QuadMesh");
 	ResourceHandle<Material> materialHandle = resourceManager.GetResourceHandle<Material>(materialKey);
 

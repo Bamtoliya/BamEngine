@@ -1,0 +1,10 @@
+{
+    "Textures": [
+        "Engine://Texture/white1x1.png",
+        "Engine://Texture/black1x1.png",
+        "Engine://Texture/magenta1x1.png",
+        "Engine://Texture/green1x1.png",
+        "Engine://Texture/blue1x1.png",
+        "Engine://Texture/White.bamsprite.json"
+    ]
+}

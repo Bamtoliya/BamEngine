@@ -698,7 +698,7 @@ void EditorActionRegistry::RegisterAll()
         .CategoryKey = "Shortcuts.CategoryBuild",
         .Context = EShortcutContext::Global,
         .DefaultChord = ShortcutChord(Engine::EKeyCode::R, EModifierKey::Ctrl | EModifierKey::Shift),
-        .ExecuteHandler = []() { HotReloadManager::Get().GetModuleReloader().ReloadModule(); }
+        .ExecuteHandler = []() { HotReloadManager::Get().GetModuleReloader().RequestReload(); }
     });
 
     sm.RegisterAction({

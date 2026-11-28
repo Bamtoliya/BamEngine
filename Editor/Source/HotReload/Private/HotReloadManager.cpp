@@ -136,7 +136,12 @@ void HotReloadManager::Free()
 
 void HotReloadManager::Update()
 {
-    IHotReloader* reloaders[] = { m_ModuleReloader, m_ShaderReloader, m_AssetReloader, m_ModuleBuilder };
+    if (m_ModuleBuilder)
+        m_ModuleBuilder->Update();
+    if (m_ModuleReloader && (!m_ModuleBuilder || !m_ModuleBuilder->IsCompiling()))
+        m_ModuleReloader->Update();
+
+    IHotReloader* reloaders[] = { m_ShaderReloader, m_AssetReloader };
     for (IHotReloader* reloader : reloaders)
     {
         if (reloader) reloader->Update();

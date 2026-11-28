@@ -11,18 +11,18 @@
 
 void RenderMetricsWidget::Update(f32 dt)
 {
-    m_RenderMetrics = {};
-    if (auto* rhi = Engine::Renderer::Get().GetRHI())
-    {
-        m_RenderMetrics = rhi->GetLastFrameMetrics();
+    const RHIFrameMetrics emptyFrame{};
+    const auto* rhi = Engine::Renderer::Get().GetRHI();
+    const auto& frame = rhi ? rhi->GetLastFrameMetrics() : emptyFrame;
+    m_MemoryStats = frame.MemoryStats;
+    if (rhi)
         m_Capabilities = rhi->GetCapabilities();
-    }
 
     if (std::isfinite(dt) && dt > 0.0f)
         m_ElapsedTime += dt;
 
-    UpdatePassStats();
-    UpdateDrawSnapshot(dt);
+    UpdatePassStats(frame);
+    UpdateDrawSnapshot(frame, dt);
 }
 
 void RenderMetricsWidget::ResetHistory()
@@ -121,7 +121,7 @@ void RenderMetricsWidget::DrawDetails() const
     ImGui::Separator();
 
     // VRAM 및 디스크립터 통계 (RHIMemoryStats 멤버 바인딩)
-    const auto& mem = m_RenderMetrics.MemoryStats;
+    const auto& mem = m_MemoryStats;
     ImGui::TextColored(ImVec4(0.4f, 0.8f, 1.0f, 1.0f), "%s", LOCAL_CSTR("Metrics.VRAMDescriptors"));
     if (mem.DedicatedVRAMBudgetMB > 0)
     {
@@ -192,11 +192,11 @@ void RenderMetricsWidget::DrawDetails() const
     MetricsCardUI::Bullet("%s", LOCAL_FMT("Metrics.DescriptorIndexing", LOCAL(m_Capabilities.SupportsDescriptorIndexing ? "Metrics.SupportedTier3" : "Metrics.Tier1Or2")).c_str());
 }
 
-void RenderMetricsWidget::UpdatePassStats()
+void RenderMetricsWidget::UpdatePassStats(const RHIFrameMetrics& frame)
 {
-    if (!m_RenderMetrics.Available) return;
+    if (!frame.Available) return;
 
-    for (const auto& pass : m_RenderMetrics.PassMetrics)
+    for (const auto& pass : frame.PassMetrics)
     {
         const auto [it, inserted] = m_PassStats.try_emplace(pass.PassName);
         auto& stat = it->second;
@@ -219,11 +219,10 @@ void RenderMetricsWidget::UpdatePassStats()
     std::erase_if(m_PassStats, [this](const auto& pair) { return m_ElapsedTime - pair.second.LastSeenTime > PassHoldSeconds; });
 }
 
-void RenderMetricsWidget::UpdateDrawSnapshot(f32 dt)
+void RenderMetricsWidget::UpdateDrawSnapshot(const RHIFrameMetrics& frame, f32 dt)
 {
-    if (m_RenderMetrics.Available)
+    if (frame.Available)
     {
-        const auto& frame = m_RenderMetrics;
         const bool heavier = !m_WindowPeak.Available || frame.GetTotalDrawCalls() >= m_WindowPeak.GetTotalDrawCalls();
         const bool failed = m_WindowPeak.RenderFailed || !frame.RenderSucceeded;
 

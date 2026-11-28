@@ -865,7 +865,7 @@ void PluginManagerPanel::DrawHeaderToolbar(const PluginModuleItem& item)
 		if (compiling) ImGui::BeginDisabled();
 		if (toolbar.Icon("PluginManager.Reload", ICON_FA_ARROWS_ROTATE, "PluginManager.Reload"))
 		{
-			reloadMgr.ReloadModule();
+			reloadMgr.RequestReload();
 		}
 		if (compiling) ImGui::EndDisabled();
 

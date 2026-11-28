@@ -236,7 +236,8 @@ void GameViewportPanel::HandleClickToMove(Engine::InputManager& input, bool allo
 		m_ClickMoveDragTrace->pressAccepted |= button.has_value();
 		m_ClickMoveDragTrace->heldAction += held;
 	}
-	if ((!button && !held) || !scene || scene != m_GameplayCameraScene)
+	if ((!button && !held) || !scene || scene != m_GameplayCameraScene ||
+		input.HasRelativeMouseCapture(Engine::EMouseCaptureContext::Gameplay))
 		return;
 
 	const auto click = button ? input.GetMouseButtonDownScreenPosition(*button) : std::optional{ pointer };

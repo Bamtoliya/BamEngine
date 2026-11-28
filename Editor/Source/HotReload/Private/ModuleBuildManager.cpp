@@ -247,10 +247,6 @@ void ModuleBuildManager::Update()
             EDITOR_LOG_INFO("[ModuleBuildManager] {} build succeeded", Engine::Unicode::WideToUtf8(m_TargetName));
             NotificationManager::Get().AddNotification(
                 LOCAL("ToolBar.ModuleCompile"), LOCAL_FMT("Notification.NamedModuleBuildSucceeded", Engine::Unicode::WideToUtf8(m_TargetName)), ELogLevel::Info, 3.0f);
-
-            // 빌드가 완전히 끝났으므로 안전하게 모듈 핫로드 실행
-            if (m_TriggersGameModuleReload)
-                HotReloadManager::Get().GetModuleReloader().ReloadModule();
         }
         else
         {
@@ -259,6 +255,9 @@ void ModuleBuildManager::Update()
             NotificationManager::Get().AddNotification(
                 LOCAL("ToolBar.ModuleCompile"), LOCAL_FMT("Notification.NamedModuleBuildFailed", Engine::Unicode::WideToUtf8(m_TargetName)), ELogLevel::Error, 5.0f);
         }
+
+        if (m_TriggersGameModuleReload)
+            HotReloadManager::Get().GetModuleReloader().OnBuildFinished(m_LastBuildSuccess);
 
         if (m_OnBuildCompleted) m_OnBuildCompleted(m_LastBuildSuccess, m_LastBuildOutput);
         return;

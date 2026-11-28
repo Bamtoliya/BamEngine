@@ -11,7 +11,7 @@
         "ResourceStreamingBudgetMB": 512,
         "SchemaVersion": 1,
         "ShaderSourceDirectory": "Engine/Resources/Shader/hlsl",
-        "StartupManifestPath": "Config/Startup/StartupManifest.json",
+        "StartupManifestPath": "Engine://Config/Startup/StartupManifest.json",
         "StartupScenePath": "Scenes/2DRegressionLabReady.bamscene.json",
         "WindowTitle": ""
     }

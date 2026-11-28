@@ -19,12 +19,12 @@ public:
 	void Close();
 	bool IsOpen() const { return m_IsOpen; }
 	void Draw();
+	bool TrySwitchProject(const std::filesystem::path& projectFileOrRoot);
 
 private:
 	void RefreshRecentProjectStatus();
 	void DrawRecentProjectsSection();
 	void DrawCreateProjectSection();
-	bool TrySwitchProject(const std::filesystem::path& projectFileOrRoot);
 	void ExecuteSwitch(const std::filesystem::path& projectFileOrRoot);
 	void Dismiss();
 	void TryCreateProject();

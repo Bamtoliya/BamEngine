@@ -108,6 +108,8 @@ namespace Editor
 
         static std::vector<AssetReferenceIssue> ValidateBuildScene(const std::filesystem::path& scenePath,
             std::vector<std::filesystem::path>* referencedFiles = nullptr);
+        static std::vector<AssetReferenceIssue> ValidateBuildAsset(const std::filesystem::path& assetPath,
+            std::vector<std::filesystem::path>* referencedFiles = nullptr);
 
         // 파일 존재 여부와 별개로 참조 검사에서 읽을 확장자인지 확인한다.
         static bool IsReferenceDocumentPath(const std::filesystem::path& path);
@@ -141,6 +143,8 @@ namespace Editor
         static size_t FixAllSafeIssues(const std::vector<AssetReferenceIssue>& issues);
 
     private:
+        static std::vector<AssetReferenceIssue> ValidateBuildRoot(const std::filesystem::path& rootPath,
+            bool isScene, std::vector<std::filesystem::path>* referencedFiles);
         static bool ApplyReferenceRepairs(const std::vector<AssetReferenceEdit>& edits);
     };
 }

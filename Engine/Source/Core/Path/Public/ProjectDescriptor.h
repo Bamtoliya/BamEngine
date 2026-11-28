@@ -22,6 +22,7 @@ namespace Engine
     {
         std::string Name;
         std::string Type = "Runtime";
+        std::vector<std::string> RuntimeLibraries;
     };
 
     enum class EProjectModuleRole : uint8_t
@@ -45,6 +46,7 @@ namespace Engine
         std::filesystem::path CMakeSourceRoot;
         std::filesystem::path BuildDirectory;
         std::filesystem::path BinaryPath;
+        std::vector<std::string> RuntimeLibraries;
     };
 
     enum class EProjectTemplate : uint8_t

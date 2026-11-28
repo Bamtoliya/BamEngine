@@ -65,6 +65,7 @@ BuildProfile,NoScenesInBuild,No scenes in build. Add the current open scene or b
 BuildProfile,StartupSceneBadge,Startup,시작 씬
 BuildProfile,StartupSceneTooltip,This scene will be loaded first when the client starts (Index 0).,클라이언트 시작 시 가장 먼저 로드되는 시작 씬입니다 (인덱스 0).
 BuildProfile,SceneIndex,Index,인덱스
+BuildProfile,SceneOrder,Order,순서
 BuildProfile,AddAssetFile,Add Asset...,에셋 파일 추가…
 BuildProfile,AddAssetFolder,Add Folder...,에셋 폴더 추가…
 BuildProfile,ClearAllAssets,Clear All,모두 제거

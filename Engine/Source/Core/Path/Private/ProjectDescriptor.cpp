@@ -1,5 +1,6 @@
 ﻿#include "ProjectDescriptor.h"
 #include "Functions.h"
+#include "Config.h"
 #include <glaze/glaze.hpp>
 #include <algorithm>
 #include <cctype>
@@ -23,6 +24,7 @@ namespace Engine
         {
             std::string Name{};
             std::string Type = "Runtime";
+            std::vector<std::string> RuntimeLibraries;
         };
 
         struct ProjectDescriptorDto
@@ -44,7 +46,7 @@ namespace Engine
             int32_t ResourceStreamingBudgetMB = 512;
             uint32_t SchemaVersion = 1;
             std::string ShaderSourceDirectory = "Engine/Resources/Shader/hlsl";
-            std::string StartupManifestPath = "Config/Startup/StartupManifest.json";
+            std::string StartupManifestPath = ProjectSettings::DefaultStartupManifestPath;
             std::string StartupScenePath = "Project://Scenes/Main.bamscene.json";
             std::string WindowTitle{};
         };
@@ -233,6 +235,7 @@ namespace Engine
 
             resolved.Name = entry.Name;
             resolved.Type = entry.Type.empty() ? std::string("Runtime") : entry.Type;
+            resolved.RuntimeLibraries = entry.RuntimeLibraries;
             resolved.CMakeSourceRoot = cmakeSourceRoot;
             resolved.BuildDirectory = buildDir;
 
@@ -337,6 +340,7 @@ namespace Engine
             ProjectModuleDesc mod;
             mod.Name = std::move(modDto.Name);
             mod.Type = modDto.Type.empty() ? std::string("Runtime") : std::move(modDto.Type);
+            mod.RuntimeLibraries = std::move(modDto.RuntimeLibraries);
             loaded.Modules.push_back(std::move(mod));
         }
 
@@ -376,6 +380,7 @@ namespace Engine
             ProjectDescriptorDetail::ModuleDescDto modDto;
             modDto.Name = mod.Name;
             modDto.Type = mod.Type.empty() ? std::string("Runtime") : mod.Type;
+            modDto.RuntimeLibraries = mod.RuntimeLibraries;
             dto.Modules.push_back(std::move(modDto));
         }
 

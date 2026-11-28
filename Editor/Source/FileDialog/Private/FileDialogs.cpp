@@ -185,6 +185,10 @@ namespace
         if (resolvedDir.empty())
         {
             resolvedDir = GetDefaultFolderForContext(context);
+
+            std::error_code ec;
+            if (!std::filesystem::is_directory(resolvedDir, ec))
+                resolvedDir = Engine::PlatformPath::GetProjectRoot();
         }
 
         if (!resolvedDir.empty())
@@ -202,7 +206,7 @@ namespace
 
                     if (SUCCEEDED(result))
                     {
-                        result = dialog->SetDefaultFolder(folder.Get());
+                        result = historyKey.empty() ? dialog->SetFolder(folder.Get()) : dialog->SetDefaultFolder(folder.Get());
                         if (FAILED(result))
                             EDITOR_LOG_WARN("File dialog default folder was not applied.");
                     }

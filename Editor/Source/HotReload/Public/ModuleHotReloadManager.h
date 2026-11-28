@@ -26,7 +26,8 @@ public:
     EResult LoadModule(const std::filesystem::path& dllPath);
     EResult UnloadModule();
     EResult UnloadAndStopWatching();
-    EResult ReloadModule();
+    void RequestReload();
+    void OnBuildFinished(bool success);
     void Quiesce();
     void PrepareWatchForUnbuiltModule(const std::filesystem::path& dllPath);
     void SetShadowDirectory(const std::filesystem::path& shadowDir);
@@ -52,12 +53,15 @@ public:
         if (callback) m_PostReloadCallbacks.push_back(std::move(callback));
     }
 private:
+    EResult ReloadModule();
+    EResult LoadShadowCopy(const std::filesystem::path& shadowDllPath);
     std::filesystem::path CreateShadowCopy(const std::filesystem::path& srcDllPath);
     void CleanupShadowCopies();
     void StartWatching(const std::filesystem::path& dllPath);
     void StopWatching();    
 private:
     EHotReloadState m_State = EHotReloadState::Idle;
+    bool m_ReloadRequested = false;
     std::filesystem::path m_OriginalDllPath;
     std::filesystem::path m_CurrentShadowDllPath;
     std::filesystem::path m_ShadowDirectory = L"Temp/HotReload";

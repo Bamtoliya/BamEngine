@@ -1,6 +1,10 @@
 ﻿#include "PlatformPath.h"
 #include "ProjectDescriptor.h"
+#include "Config.h"
+#include "StartupResourceLoader.h"
+#include "RHI.h"
 #include "ModelSubfolderHelper.h"
+#include "Renderer.h"
 #include <iostream>
 #include <filesystem>
 #include <fstream>
@@ -57,6 +61,29 @@ int main()
 
     EXPECT_EQ(PlatformPath::GetEngineResourceRoot(), mockEngineRoot);
     EXPECT_EQ(PlatformPath::GetProjectAssetRoot(), mockAssetRoot);
+
+    {
+        const fs::path legacy = "Config/Startup/StartupManifest.json";
+        const auto builtin = mockEngineRoot / legacy;
+        fs::create_directories(builtin.parent_path());
+        std::ofstream(builtin) << R"({"Pipeline":[]})";
+        std::vector<fs::path> files;
+        std::string error;
+        EXPECT_TRUE(StartupResourceLoader::CollectPipelineFiles(legacy, ERHIType::DirectX12, files, error));
+        EXPECT_TRUE(files.size() == 1);
+        EXPECT_EQ(files.front(), builtin);
+        EXPECT_TRUE(StartupResourceLoader::CollectPipelineFiles(
+            ProjectSettings::DefaultStartupManifestPath, ERHIType::DirectX12, files, error));
+        EXPECT_EQ(files.front(), builtin);
+
+        const auto local = mockAssetRoot / legacy;
+        fs::create_directories(local.parent_path());
+        std::ofstream(local) << R"({"Pipeline":[]})";
+        EXPECT_TRUE(StartupResourceLoader::CollectPipelineFiles(legacy, ERHIType::DirectX12, files, error));
+        EXPECT_EQ(files.front(), local);
+        EXPECT_FALSE(StartupResourceLoader::CollectPipelineFiles(
+            "Project://Config/Startup/Missing.json", ERHIType::DirectX12, files, error));
+    }
 
     // 2. URI 스키마 판별 (대소문자 무시)
     EXPECT_TRUE(PlatformPath::IsEngineUri(L"Engine://Shaders/Test.hlsl"));
@@ -431,7 +458,7 @@ int main()
         origDesc.AssetDirectory = "CustomAssets";
         origDesc.ContentMounts.push_back({ "SharedLibrary", "D:/SharedLib", true, false });
         origDesc.ContentMounts.push_back({ "LocalAudio", "../Audio", false, true });
-        origDesc.Modules.push_back({ "TestGameModule", "Runtime" });
+        origDesc.Modules.push_back({ "TestGameModule", "Runtime", { "DialogueSupport.dll" } });
 
         std::string saveErr;
         EXPECT_TRUE(ProjectDescriptor::SaveToFile(testProjFile, origDesc, &saveErr));
@@ -455,12 +482,14 @@ int main()
         EXPECT_TRUE(loadedDesc.Modules.size() == 1);
         EXPECT_EQ(loadedDesc.Modules[0].Name, "TestGameModule");
         EXPECT_EQ(loadedDesc.Modules[0].Type, "Runtime");
+        EXPECT_TRUE(loadedDesc.Modules[0].RuntimeLibraries == std::vector<std::string>{ "DialogueSupport.dll" });
 
         // (1-b) Phase 5: 프로젝트별 독립 C++ 모듈 소스/빌드/바이너리 경로 해석 검증
         const auto resolvedModules = loadedDesc.ResolveModules(testProjDir);
         EXPECT_TRUE(resolvedModules.size() == 1);
         EXPECT_EQ(resolvedModules[0].Name, "TestGameModule");
         EXPECT_EQ(resolvedModules[0].Type, "Runtime");
+        EXPECT_TRUE(resolvedModules[0].RuntimeLibraries == loadedDesc.Modules[0].RuntimeLibraries);
         EXPECT_EQ(resolvedModules[0].CMakeSourceRoot, PlatformPath::Normalize(testProjDir / "Source"));
         EXPECT_EQ(resolvedModules[0].SourceDirectory, PlatformPath::Normalize(testProjDir / "Source" / "TestGameModule"));
 
@@ -544,6 +573,9 @@ int main()
         EXPECT_TRUE(fs::exists(createdProjFile));
         EXPECT_EQ(createdProjFile, PlatformPath::Normalize(scaffoldDir / "ScaffoldedGame.bamproject"));
         EXPECT_TRUE(fs::exists(scaffoldDir / "Config" / "Project.json"));
+        std::ifstream settings(scaffoldDir / "Config" / "Project.json");
+        const std::string configText((std::istreambuf_iterator<char>(settings)), std::istreambuf_iterator<char>());
+        EXPECT_TRUE(configText.find(ProjectSettings::DefaultStartupManifestPath) != std::string::npos);
         EXPECT_TRUE(fs::exists(scaffoldDir / "Assets" / "Scenes" / "Main.bamscene.json"));
 
         ProjectDescriptor scaffoldDesc;

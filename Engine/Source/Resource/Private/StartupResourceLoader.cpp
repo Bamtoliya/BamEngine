@@ -1,6 +1,7 @@
 ﻿#include "StartupResourceLoader.h"
 
 #include "Logger.h"
+#include "Config.h"
 #include "PlatformPath.h"
 #include "Renderer.h"
 #include "ResourceManager.h"
@@ -284,9 +285,18 @@ bool Engine::StartupResourceLoader::CollectPipelineFiles(const std::filesystem::
 	files.clear();
 	error.clear();
 
-	const auto resolvedManifest = PlatformPath::ResolveUri(manifestPath);
+	auto resolvedManifest = PlatformPath::ResolveUri(manifestPath);
 	if (resolvedManifest.empty())
 		return ReportStartupError(error, "Startup pipeline manifest path is empty.");
+
+	const std::filesystem::path legacyDefault = "Config/Startup/StartupManifest.json";
+	if (manifestPath.lexically_normal() == legacyDefault &&
+		!PakMountManager::Get().ExistsOrOnDisk(resolvedManifest))
+	{
+		const auto projectManifest = PlatformPath::GetProjectAssetRoot() / legacyDefault;
+		resolvedManifest = PakMountManager::Get().ExistsOrOnDisk(projectManifest) ? projectManifest :
+			PlatformPath::ResolveUri(std::string(ProjectSettings::DefaultStartupManifestPath));
+	}
 
 	std::vector<std::filesystem::path> collectedFiles;
 	if (!AppendStartupFile(resolvedManifest, "pipeline manifest", collectedFiles, error))
@@ -314,7 +324,7 @@ bool Engine::StartupResourceLoader::LoadPipeline(const std::filesystem::path& ma
 		return false;
 
 	StartupManifestConfig manifest;
-	if (!ReadStartupManifest(manifestPath, "pipeline", manifest, error))
+	if (!ReadStartupManifest(files.front(), "pipeline", manifest, error))
 		return false;
 
 	BAM_LOG(Info, "Engine", "StartupResourceLoader", "Starting resource preload pipeline.");
