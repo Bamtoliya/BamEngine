@@ -42,6 +42,7 @@ namespace Editor
         std::vector<std::string> AdditionalAssets;
         bool PackAssetsIntoBamPak = false;
         bool OnlyReferencedAssets = true;
+        bool Shipping = false;
     };
 
     struct ClientPakArchiveEntry
@@ -85,7 +86,7 @@ namespace Editor
         ClientBuildJob(const ClientBuildJob&) = delete;
         ClientBuildJob& operator=(const ClientBuildJob&) = delete;
 
-        void Start(const std::filesystem::path& projectRoot, std::optional<ClientPackageRequest> package = std::nullopt);
+        void Start(const std::filesystem::path& projectRoot, std::optional<ClientPackageRequest> package = std::nullopt, bool shipping = false);
         void SetExportPreparationError(std::string output);
         void Update();
 
@@ -103,7 +104,7 @@ namespace Editor
         };
 
         static Result Build(const std::filesystem::path& projectRoot,
-            const std::optional<ClientPackageRequest>& package, const ClientPackageInput& input, OutputCallback onOutput);
+            const std::optional<ClientPackageRequest>& package, const ClientPackageInput& input, bool shipping, OutputCallback onOutput);
         void AppendOutput(std::string_view text);
 
         Status m_Status = Status::Idle;

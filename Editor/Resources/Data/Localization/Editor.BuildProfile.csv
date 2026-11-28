@@ -50,6 +50,9 @@ BuildProfile,OnlyReferencedAssetsCheckbox,Only include referenced assets,참조�
 BuildProfile,BamPakPackaging,BamPak Packaging,BamPak 패키징
 BuildProfile,BamPakPackagingTooltip,"Pack Engine and Project assets into Content/Engine.bampak and Content/Project.bampak with Config/PackageManifest.json.","엔진 및 프로젝트 에셋을 Config/PackageManifest.json과 함께 Content/Engine.bampak 및 Content/Project.bampak으로 패키징합니다."
 BuildProfile,BamPakPackagingCheckbox,Pack assets into .bampak archives,에셋을 .bampak 아카이브로 패키징
+BuildProfile,ShippingBuild,Shipping Build,Shipping 빌드
+BuildProfile,ShippingBuildTooltip,"Build the Client with BAMENGINE_SHIPPING=ON (info/trace logs and debug draw stripped) in a separate x64-client-shipping folder. Off builds the development client.","BAMENGINE_SHIPPING=ON으로 Client를 별도 x64-client-shipping 폴더에 빌드합니다(Info/Trace 로그와 디버그 드로우 제거). 끄면 개발용 Client를 빌드합니다."
+BuildProfile,ShippingBuildCheckbox,Build as Shipping,Shipping으로 빌드
 BuildProfile,BamPakSummary,BamPak Summary,BamPak 요약
 BuildProfile,BamPakSummaryValue,{0} archive(s) / {1} entries / {2} bytes,아카이브 {0}개 / 항목 {1}개 / {2}바이트
 BuildProfile,IntegrityCheck,Integrity Check,무결성 검사

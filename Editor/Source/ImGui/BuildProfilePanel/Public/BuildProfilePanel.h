@@ -69,6 +69,7 @@ private:
     std::string m_ProgramName = ClientPackageRequest::DefaultProgramName;
     bool m_PackAssetsIntoBamPak = false;
     bool m_OnlyReferencedAssets = true;
+    bool m_ShippingBuild = false;
     std::optional<ClientPackageManifest> m_LastPakSummary;
     std::filesystem::path m_LastPakSummaryDirectory;
     std::optional<ClientPackageRequest> m_PendingReplacement;

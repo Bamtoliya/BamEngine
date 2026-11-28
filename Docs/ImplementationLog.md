@@ -2,8 +2,22 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-11-29] ProjectSlime 체크포인트와 낙사 복귀
+
+- Playground 서쪽에 체크포인트와 안전한 복귀 위치를 추가했다. 플레이어가 낙사 구역에 들어오면 마지막 체크포인트나 시작점으로 이동하고 속도, 부착, 조준 및 Trail을 초기화한다. `R`은 체크포인트를 지운다. 씬 JSON과 연결을 확인했으며 모듈 빌드, 낙사 후 조작, 반복 복귀는 미검증이다. [첫 스테이지 계획](ProjectSlimeStageDevelopmentPlan.md)
+
+### [2026-11-29] ProjectSlime Trail 방향과 구르기 입자 가림
+
+- 일반 몸체의 `Slime_Base` 머티리얼도 깊이를 기록하도록 설정했다. Trail과 점액 입자는 일반 몸체나 구르기 SDF 뒤에서 깊이 테스트로 가려진다. 기본 머티리얼을 공유하는 분신에도 적용된다. 에셋 설정을 정적으로 확인했으며 PIE 가림은 미검증이다.
+- 메인 슬라임의 Trail 자식이 접촉면 위의 이동 방향을 향한다. Playground의 Offset A/B는 로컬 Z -0.25에서 시작한다. 구르기 전용 SDF 머티리얼은 표면 깊이를 기록해 뒤쪽 입자를 가리고, 점액은 접촉점 뒤에서 방출한다. 씬과 에셋 연결을 정적으로 확인했다. 모듈 빌드와 Playground의 방향 전환·입자 가림은 미검증이다.
+
+### [2026-11-29] ProjectSlime 메인 슬라임 접촉 그림자
+
+- 플레이어 아래의 지면을 찾아 부드러운 원형 데칼을 투영한다. 일반 몸체와 구르기 SDF에 공통 적용하며, 점프 시 넓어지고 옅어진다. 불투명 데칼 수신 표면과 텍스처 참조를 정적으로 확인했다. 모듈 빌드 및 Playground의 평지·경사·점프 검증은 남아 있다.
+
 ### [2026-11-29] ProjectSlime 지상 구르기
 
+- 기본 슬라임의 구르기 모드에서 구형 SDF의 표면 잔물결을 접선 속도에 맞춰 회전시킨다. 작은 점과 길쭉한 점액 튐은 `Slime_RollSplash.bameffect.json`의 두 이미터로 만들고 패키지 리소스 목록에 등록했다. 효과 JSON과 참조를 정적으로 확인했다. 모듈·셰이더 컴파일과 PIE 검증은 남아 있다.
 - V를 누르는 동안 지상 접선 속도에 조향, 경사 가속과 관성 감속을 적용한다. Space 점프는 이륙 순간의 속도를 이어받는다. 몸체는 기존 메시 변형으로 둥글게 모으며 SDF 표면 회전은 후속 작업이다. 입력과 이동 경로를 정적으로 확인했으며 모듈 빌드와 Playground에서의 조작감은 미검증이다. [구르기 조작과 검증](GamePlan/SlimeGame/Slime_Movement_Design_v0.1.md#54-rolling--지상-구르기)
 
 ### [2026-11-29] 코드 전용 ProjectSlime 에셋 패키징
@@ -8940,3 +8954,10 @@ Use this as the primary execution list until a playable 2D vertical slice is com
 - 사용자 실행: CTest 전체 통과.
 - 사용자 확인: DataTableEditor 컬럼 추가·삭제와 중복 키 표시, 독립 Client에서 모듈 보조 DLL(`RuntimeLibraries`) 복사.
 - 미검증: `BAMENGINE_WITH_EDITOR=OFF` + `BAMENGINE_SHIPPING=ON` 구성의 빌드·ABI, `ResourceManager.*`의 `#if BAM_EDITOR` 이관.
+
+### [2026-11-29] 빌드 프로필 Shipping 빌드 선택
+
+- 변경: `ClientBuildJob::Start/Build`에 `shipping` 인자, `ClientPackageRequest::Shipping`, 빌드 프로필 `Shipping으로 빌드` 체크박스와 로캘 3행(`Editor.BuildProfile.csv`)을 추가했다. Shipping이면 `x64-client-shipping` 폴더, `BAMENGINE_SHIPPING=ON`, `BAMENGINE_BUILD_REFLECTION_CHECK=OFF`(프리셋의 `ON`과 충돌), 프로젝트 모듈 `Shipping` 역할로 빌드·패키징한다.
+- 발견한 결함: 모듈 빌드와 패키지 수집이 `Client` 역할로 고정되어, Shipping `Engine.dll`과 비Shipping 모듈이 섞여 `DebugDraw::DrawLine` 진입점 오류로 실행되지 않았다. 두 곳 모두 역할을 선택값에 맞추도록 수정했다.
+- 사용자 확인: ProjectSlime을 Shipping으로 내보낸 패키지가 독립 실행되고 요소가 모두 표시된다(`Engine.dll` 12,661KB, `ProjectSlimeModule.dll` 1,038KB).
+- 미검증: 선택값 영속화(미구현), 최종 배포 바이너리 검사, Shipping 로그 제거 동작의 직접 확인, 다른 프로젝트 모듈.

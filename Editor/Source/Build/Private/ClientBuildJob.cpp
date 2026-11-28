@@ -151,7 +151,7 @@ namespace Editor
         m_LiveOutput.append(text);
     }
 
-    void ClientBuildJob::Start(const std::filesystem::path& projectRoot, std::optional<ClientPackageRequest> package)
+    void ClientBuildJob::Start(const std::filesystem::path& projectRoot, std::optional<ClientPackageRequest> package, bool shipping)
     {
         if (m_Status == Status::Running)
             return;
@@ -171,11 +171,11 @@ namespace Editor
         try
         {
             auto input = package ? PrepareClientPackageInput(projectRoot, *package) : ClientPackageInput{};
-            m_WorkerThread = std::thread([this, projectRoot, package = std::move(package), input = std::move(input)] {
+            m_WorkerThread = std::thread([this, projectRoot, shipping, package = std::move(package), input = std::move(input)] {
                 Result res;
                 try
                 {
-                    res = Build(projectRoot, package, input, [this](std::string_view text) { AppendOutput(text); });
+                    res = Build(projectRoot, package, input, shipping, [this](std::string_view text) { AppendOutput(text); });
                 }
                 catch (const std::exception& error)
                 {
@@ -243,7 +243,7 @@ namespace Editor
         m_IsFinished.store(false, std::memory_order_relaxed);
     }
 
-    ClientBuildJob::Result ClientBuildJob::Build(const std::filesystem::path& projectRoot, const std::optional<ClientPackageRequest>& package, const ClientPackageInput& input, OutputCallback onOutput)
+    ClientBuildJob::Result ClientBuildJob::Build(const std::filesystem::path& projectRoot, const std::optional<ClientPackageRequest>& package, const ClientPackageInput& input, bool shipping, OutputCallback onOutput)
     {
         struct SdlTlsCleanup
         {
@@ -265,7 +265,7 @@ namespace Editor
 
         const auto workingDirectory = Engine::Unicode::WideToUtf8(engineRoot.wstring());
 
-        const auto engineBuildPath = engineRoot / "out" / "build" / "x64-client-release";
+        const auto engineBuildPath = engineRoot / "out" / "build" / (shipping ? "x64-client-shipping" : "x64-client-release");
 
         const auto buildDirectory = Engine::Unicode::WideToUtf8(engineBuildPath.wstring());
 
@@ -276,7 +276,8 @@ namespace Editor
             "-B", buildDirectory.c_str(),
             "-A", "x64",
             "-DBAMENGINE_WITH_EDITOR=OFF",
-            "-DBAMENGINE_SHIPPING=OFF",
+            shipping ? "-DBAMENGINE_SHIPPING=ON" : "-DBAMENGINE_SHIPPING=OFF",
+            shipping ? "-DBAMENGINE_BUILD_REFLECTION_CHECK=OFF" : "-DBAMENGINE_BUILD_REFLECTION_CHECK=ON",
             nullptr
         };
 
@@ -350,7 +351,7 @@ namespace Editor
             }
 
             const auto modules = descriptor.ResolveModules(projectRoot,
-                { Engine::EProjectModuleRole::Client, false });
+                { shipping ? Engine::EProjectModuleRole::Shipping : Engine::EProjectModuleRole::Client, false });
 
             bool configured = false;
 

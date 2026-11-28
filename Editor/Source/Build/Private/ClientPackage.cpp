@@ -53,7 +53,7 @@ namespace
 
     std::vector<std::pair<fs::path, fs::path>> CollectRuntimeBinarySources(
         const fs::path& projectRoot, const fs::path& binDirectory, const fs::path& executableName,
-        fs::path& outProjectFileToStage)
+        bool shipping, fs::path& outProjectFileToStage)
     {
         std::vector<std::pair<fs::path, fs::path>> binaries;
         const auto addBinary = [&](const fs::path& source, const fs::path& target)
@@ -93,7 +93,7 @@ namespace
             const bool isEngineRootProject = !engineRoot.empty() &&
                 Path::Normalize(projectRoot) == Path::Normalize(engineRoot);
 
-            for (const auto& mod : desc.ResolveModules(projectRoot, { Engine::EProjectModuleRole::Client, false }))
+            for (const auto& mod : desc.ResolveModules(projectRoot, { shipping ? Engine::EProjectModuleRole::Shipping : Engine::EProjectModuleRole::Client, false }))
             {
                 std::string lowerType = mod.Type;
                 std::transform(lowerType.begin(), lowerType.end(), lowerType.begin(),
@@ -1484,7 +1484,7 @@ namespace Editor
 
         const auto executableName = Engine::Utf8ToPath(request.ProgramName + ".exe");
         fs::path projectFileToStage;
-        const auto runtimeBinarySources = CollectRuntimeBinarySources(projectRoot, binDirectory, executableName, projectFileToStage);
+        const auto runtimeBinarySources = CollectRuntimeBinarySources(projectRoot, binDirectory, executableName, request.Shipping, projectFileToStage);
         const auto startupSceneRelative = RelativeToInput(scene, assetRoot);
         PackageProfile packageProfile;
         PackageStartupPipeline startupPipeline;

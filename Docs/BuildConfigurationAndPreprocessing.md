@@ -154,7 +154,7 @@ flowchart TD
 - [x] 루트의 `BAMENGINE_WITH_EDITOR` 옵션으로 Editor 하위 프로젝트 추가를 제어한다.
 - [x] `Engine/CMakeLists.txt`는 `BAMENGINE_WITH_EDITOR=ON`이면 `PUBLIC BAM_EDITOR=1`, `OFF`이면 `PUBLIC BAM_EDITOR=0`을 명시 전파한다(정적 확인).
 - [x] 같은 구성에서 Engine을 링크하는 Editor·Client·모듈에도 `PUBLIC BAM_EDITOR` 정의가 일관 전파된다(Client 타깃 이름만으로 Editor API가 빠지지 않고 구성 옵션으로 결정).
-- [ ] 별도 `BAMENGINE_WITH_EDITOR=OFF` 및 `BAMENGINE_SHIPPING=ON` 구성의 Engine·Client·프로젝트 모듈을 빌드하고 헤더/ABI 일치를 확인한다(사용자 실행 검증 대기).
+- [x] 별도 `BAMENGINE_WITH_EDITOR=OFF` 및 `BAMENGINE_SHIPPING=ON` 구성의 Engine·Client·프로젝트 모듈 빌드와 ABI 일치: 2026-11-29 빌드 프로필의 Shipping 빌드(`x64-client-shipping`, ProjectSlime)로 내보낸 패키지가 독립 실행되고 요소가 모두 표시됨을 사용자가 확인했다. 최종 배포 바이너리 검사와 다른 프로젝트 모듈은 미검증.
 - [x] 에디터/디버그 전용 엔진 API의 `#ifdef BAM_EDITOR` -> `#if BAM_EDITOR` 전환, Client(`BAM_EDITOR=0`)용 인라인 No-Op 스텁 추가 및 클래스 멤버 ABI 불변성 유지(`SystemManager`, `AnimationSystem`, `GraphSystem`, `Runtime`, `SceneManager` — 정적 정비 완료, `ResourceManager` 후속 이관).
 - [x] 에디터 전용 인터페이스 반환 함수(`GraphSystem::GetDebugExecutor` 등)의 `nullptr` 반환 계약 및 호출부(`GraphPanelExecution.cpp`) 널 안전성 점검 완료(정적 확인).
 - [x] `BAM_SHIPPING` 로깅 스트립 정책 적용(`Logger.h`: `Trace`/`Info` 컴파일 타임 제거 및 `std::source_location{}` 비노출, `Logger.cpp`: 기본 `MinLevel=Warn`, `!BAM_EDITOR` 에디터 콘솔 큐 비활성, `BAM_SHIPPING` 시 `stderr` 출력 및 위치 접미사 생략 — 정적 확인, 실빌드 검증 대기).

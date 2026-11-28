@@ -109,6 +109,7 @@ Editor에서 제작하고 저장한 프로젝트를 배포 폴더로 구성하�
 
 ### 3단계: Build와 Cook
 
+- **Shipping 빌드 선택(2026-11-29)**: 빌드 프로필의 `Shipping으로 빌드`가 켜져 있으면 `BAMENGINE_SHIPPING=ON`, `BAMENGINE_BUILD_REFLECTION_CHECK=OFF`로 별도 `x64-client-shipping` 폴더에 빌드하고, 프로젝트 모듈은 `Shipping` 역할(`Build/Shipping/Release`, `Binaries/Win64/Shipping/Release`)로 빌드·패키징한다. 꺼져 있으면 기존 `Client` 역할이다. 선택값은 세션 한정이며 `BuildProfileWorkspace`에 저장하지 않는다.
 - `BuildProfilePanel`의 `Client 빌드`가 기존 CMake `x64-release` 프리셋을 사용해 별도 `x64-client-release` 폴더에서 Editor 지원을 끈 Windows Release Client와 GameModule을 빌드한다. 패널은 완료 로그를 표시하고 복사할 수 있게 한다.
 - 백그라운드 빌드 실행기(`ClientBuildJob`)는 Windows 시스템 스레드 풀 상주로 인한 CRT 메모리 누수 오탐지를 방지하기 위해 `std::async` 대신 명시적인 `std::thread`와 `join()`을 사용하고, `OutputCallback`을 통해 빌드 진행 로그를 UI로 실시간 스트리밍한다. ([EngineEditorClientGuidelines.md](EngineEditorClientGuidelines.md) 20절 참고)
 - `ClientBuildJob.cpp`는 Win32 문자 변환에 `windows.h`, 스레드 TLS 정리에 `SDL3/SDL_thread.h`를 직접 포함한다. Unity 묶음 첫 파일이 되면 다른 구현의 include가 먼저 공급되지 않으므로 해당 선언을 간접 포함에 의존하지 않는다. 사용자 빌드에서 확인된 누락을 수정했으며 수정 후 재빌드·CTest는 재실행 전이다.

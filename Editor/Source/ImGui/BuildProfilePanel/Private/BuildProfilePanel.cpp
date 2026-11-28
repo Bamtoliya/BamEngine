@@ -361,7 +361,7 @@ void BuildProfilePanel::DrawHeaderBar()
     buildClientOpt.Enabled = !running;
     if (EditorUI::TextButton("BuildClient", "BuildProfile.BuildClient", buildClientOpt))
     {
-        m_ClientBuild.Start(projectRoot);
+        m_ClientBuild.Start(projectRoot, std::nullopt, m_ShippingBuild);
         m_ScrollBuildLogToEnd = true;
         m_BuildLogText.clear();
         m_ActiveCategory = EBuildProfileCategory::BuildLog;
@@ -382,6 +382,7 @@ void BuildProfilePanel::DrawHeaderBar()
             request.AdditionalAssets = m_AdditionalAssets;
             request.PackAssetsIntoBamPak = m_PackAssetsIntoBamPak;
             request.OnlyReferencedAssets = m_OnlyReferencedAssets;
+            request.Shipping = m_ShippingBuild;
             request.Destination = InspectClientPackageDestination(projectRoot, request);
             if (request.Destination.ExistingPackage)
             {
@@ -649,6 +650,12 @@ void BuildProfilePanel::DrawPackagingCategory()
         ImGui::BeginDisabled(running);
         if (ImGui::Checkbox(LOCAL_LABEL("BuildProfile.BamPakPackagingCheckbox").c_str(), &m_PackAssetsIntoBamPak))
             SaveSelection();
+        ImGui::EndDisabled();
+
+        EditorUI::PropertyLabel(LOCAL_CSTR("BuildProfile.ShippingBuild"), LOCAL_CSTR("BuildProfile.ShippingBuildTooltip"));
+        EditorUI::PropertyValue();
+        ImGui::BeginDisabled(running);
+        ImGui::Checkbox(LOCAL_LABEL("BuildProfile.ShippingBuildCheckbox").c_str(), &m_ShippingBuild);
         ImGui::EndDisabled();
 
         EditorUI::PropertyLabel(LOCAL_CSTR("BuildProfile.OnlyReferencedAssets"), LOCAL_CSTR("BuildProfile.OnlyReferencedAssetsTooltip"));
@@ -1196,7 +1203,7 @@ void BuildProfilePanel::StartExport(ClientPackageRequest request)
     const auto& settings = EditorSettingsService::Get();
     m_LastPakSummary.reset();
     m_LastPakSummaryDirectory.clear();
-    m_ClientBuild.Start(settings.GetProjectRoot(), std::move(request));
+    m_ClientBuild.Start(settings.GetProjectRoot(), std::move(request), m_ShippingBuild);
     m_ScrollBuildLogToEnd = true;
     m_BuildLogText.clear();
 }
