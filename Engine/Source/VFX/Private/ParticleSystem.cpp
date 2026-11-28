@@ -1017,8 +1017,16 @@ void Engine::ParticleSystem::SubmitSceneParticles(Scene* scene, const CameraBuff
 				}
 				else
 				{
-					const f32 cosR = std::cos(p.rotation);
-					const f32 sinR = std::sin(p.rotation);
+					f32 rotation = p.rotation;
+					if (emitterData.alignToVelocity && emitterData.billboardMode != ESpriteBillboardMode::None)
+					{
+						const vec3 velocity = isWorldSpace ? p.velocity : vec3(transform.worldMatrix * vec4(p.velocity, 0.0f));
+						const vec2 projected{ glm::dot(velocity, camRight), glm::dot(velocity, camUp) };
+						if (glm::dot(projected, projected) > 1e-4f)
+							rotation = std::atan2(projected.y, projected.x);
+					}
+					const f32 cosR = std::cos(rotation);
+					const f32 sinR = std::sin(rotation);
 					const f32 halfW = p.size.x * 0.5f;
 					const f32 halfH = p.size.y * 0.5f;
 

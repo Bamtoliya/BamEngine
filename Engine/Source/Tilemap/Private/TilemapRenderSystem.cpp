@@ -107,9 +107,10 @@ void TilemapRenderSystem::OnSubmit(entt::registry& registry, const vector<Scene*
 						{
 							const int32 idx = ly * CHUNK_SIZE + lx;
 							const auto& cell = chunk.tiles[idx];
-							if (!cell.sprite.IsValid() || !cell.sprite.Get()) continue;
 
-							auto* sprite = tilemap.ResolveTileSprite(cell).Get();
+							const auto& spriteHandle = tilemap.ResolveTileSprite(cell);
+							if (!spriteHandle.IsValid()) continue;
+							auto* sprite = spriteHandle.Get();
 							if (!sprite) continue;
 							auto* texture = sprite->GetTexture();
 							if (!texture || !texture->GetRHITexture()) continue;

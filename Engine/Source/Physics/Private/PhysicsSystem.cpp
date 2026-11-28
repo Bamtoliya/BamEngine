@@ -4,6 +4,7 @@
 #include "Logger.h"
 #include <chrono>
 #include <map>
+#include <optional>
 #include "PhysicsComponent.h"
 #include "Scene.h"
 #include "TransformComponent.h"
@@ -23,6 +24,8 @@
 #include "NativeScriptSystem.h"
 #include "GraphSystem.h"
 #include "GraphBindingComponent.h"
+#include "TilemapComponent.h"
+#include "Platformer2DHelpers.h"
 
 #pragma region Helper
 using PhysicsShape2D = variant<Rect, Circle, Capsule>;
@@ -198,6 +201,98 @@ static void ComputePhysicsShapeWorldAABB2D(const entt::registry& world, entt::en
         outMin = glm::min(vec2(cap->pointA), vec2(cap->pointB)) - vec2(cap->radius);
         outMax = glm::max(vec2(cap->pointA), vec2(cap->pointB)) + vec2(cap->radius);
     }
+}
+
+static std::optional<f32> FindOneWayTileLanding(entt::registry& world, entt::entity entity, const vec2& displacement)
+{
+    auto tilemaps = world.view<TilemapComponent, WorldTransformComponent>();
+    if (tilemaps.size_hint() == 0 || displacement.y >= 0.f || !IsFinite(displacement))
+        return std::nullopt;
+
+    const auto* collider = TryGetEnabledComponent<Collider2DComponent>(world, entity);
+    constexpr uint32 defaultLayer = 1u;
+    if (!collider || collider->GetSettings().IsTrigger || (collider->GetSettings().CollisionMask & defaultLayer) == 0u)
+        return std::nullopt;
+
+    PhysicsShape2D shape;
+    if (!TryBuildPhysicsShape(world, entity, shape))
+        return std::nullopt;
+
+    vec2 boundsMin, boundsMax;
+    ComputePhysicsShapeWorldAABB2D(world, entity, shape, boundsMin, boundsMax);
+    constexpr f32 tolerance = 0.0001f;
+    const f32 nextFoot = boundsMin.y + displacement.y;
+    const f32 sweepLeft = boundsMin.x + std::min(displacement.x, 0.f);
+    const f32 sweepRight = boundsMax.x + std::max(displacement.x, 0.f);
+    if (!IsFinite(boundsMin) || !IsFinite(boundsMax) || !std::isfinite(nextFoot) ||
+        !std::isfinite(sweepLeft) || !std::isfinite(sweepRight))
+        return std::nullopt;
+
+    std::optional<f32> landingTop;
+    for (auto [tileEntity, tilemap, transform] : tilemaps.each())
+    {
+        if (tileEntity == entity || !tilemap.oneWayPlatforms || !IsComponentEnabled<TilemapComponent>(world, tileEntity) ||
+            !IsFinite(tilemap.cellSize) || tilemap.cellSize.x <= 0.f || tilemap.cellSize.y <= 0.f)
+            continue;
+        const auto* flag = world.try_get<FlagComponent>(tileEntity);
+        if (flag && (!flag->IsActiveInHierarchy() || HasFlag(flag->effectiveFlags, EEntityFlag::Paused) ||
+            HasFlag(flag->effectiveFlags, EEntityFlag::Dead)))
+            continue;
+
+        // shortcut: tile tops must face world +Y, revisit if rotated platforms are needed.
+        const mat4& matrix = transform.worldMatrix;
+        if (matrix[0].x <= 0.f || matrix[1].y <= 0.f || std::abs(matrix[0].y) > tolerance ||
+            std::abs(matrix[1].x) > tolerance || std::abs(matrix[0].z) > tolerance || std::abs(matrix[1].z) > tolerance)
+            continue;
+        const vec2 cellSize = tilemap.cellSize * vec2(matrix[0].x, matrix[1].y);
+        const vec2 origin(matrix[3]);
+        if (!IsFinite(cellSize) || !IsFinite(origin) || cellSize.x <= 0.f || cellSize.y <= 0.f)
+            continue;
+
+        if (tilemap.chunks.empty() && !tilemap.savedTiles.empty())
+            tilemap.RestoreFromSavedTiles();
+        for (const auto& [key, chunk] : tilemap.chunks)
+        {
+            if (!chunk.hasTiles)
+                continue;
+            const int32 chunkX = static_cast<int32>(key >> 32);
+            const int32 chunkY = static_cast<int32>(key & 0xFFFFFFFF);
+            const glm::dvec2 chunkMin = glm::dvec2(origin) + glm::dvec2(chunkX, chunkY) * double(CHUNK_SIZE) * glm::dvec2(cellSize);
+            const glm::dvec2 chunkMax = chunkMin + glm::dvec2(cellSize) * double(CHUNK_SIZE);
+            if (chunkMax.x <= sweepLeft || chunkMin.x >= sweepRight ||
+                chunkMax.y < nextFoot - tolerance || chunkMin.y >= boundsMin.y + tolerance)
+                continue;
+
+            for (int32 y = 0; y < CHUNK_SIZE; ++y)
+            {
+                const double top = chunkMin.y + (y + 1) * double(cellSize.y);
+                if (top < nextFoot - tolerance || top > boundsMin.y + tolerance)
+                    continue;
+                const auto topY = static_cast<f32>(top);
+                if ((landingTop && topY <= *landingTop) ||
+                    !OneWayPlatform2D::ShouldCollide(boundsMin.y, nextFoot, displacement.y, topY, false, tolerance))
+                    continue;
+
+                const f32 fraction = std::clamp((topY - boundsMin.y) / displacement.y, 0.f, 1.f);
+                const f32 bodyLeft = boundsMin.x + displacement.x * fraction;
+                const f32 bodyRight = boundsMax.x + displacement.x * fraction;
+                for (int32 x = 0; x < CHUNK_SIZE; ++x)
+                {
+                    const double left = chunkMin.x + x * double(cellSize.x);
+                    const auto& tile = chunk.tiles[y * CHUNK_SIZE + x];
+                    if (left < bodyRight && left + cellSize.x > bodyLeft && tilemap.ResolveTileSprite(tile).IsValid())
+                    {
+                        landingTop = topY;
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
+    if (!landingTop)
+        return std::nullopt;
+    return *landingTop - boundsMin.y;
 }
 
 static void ResolvePhysicsContact(entt::registry& world, entt::entity entityA, entt::entity entityB, const HitResult& hit, bool resolveVelocity)
@@ -1040,11 +1135,20 @@ void PhysicsSystem::OnFixedUpdate(entt::registry& registry, const vector<Scene*>
                 continue;
 
             const double dampingFactor = std::exp(-static_cast<double>(body.LinearDamping) * dt);
-            const vec2 velocity = (body.LinearVelocity + acceleration * dt) * static_cast<f32>(dampingFactor);
+            vec2 velocity = (body.LinearVelocity + acceleration * dt) * static_cast<f32>(dampingFactor);
             if (!std::isfinite(velocity.x) || !std::isfinite(velocity.y))
                 continue;
 
-            const vec3 position = transform.position + vec3(velocity.x, velocity.y, 0.f) * dt;
+            const vec2 displacement = velocity * dt;
+            vec3 position = transform.position + vec3(displacement, 0.f);
+            if (!body.DropThroughOneWayPlatforms)
+            {
+                if (const auto landing = FindOneWayTileLanding(world, entity, displacement))
+                {
+                    position.y = transform.position.y + *landing;
+                    velocity.y = 0.f;
+                }
+            }
             auto candidate = transform;
             auto candidateWorld = world.get<WorldTransformComponent>(entity);
 

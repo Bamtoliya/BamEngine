@@ -29,6 +29,9 @@ namespace Engine
         PROPERTY(EDITABLE, DISPLAY_NAME("PROP_ANGULAR_VELOCITY"), EDITCONDITION(BodyType == Dynamic && !FreezeRotation))
         f32 AngularVelocity = 0.f;
 
+        // Hold until the collider has passed below the platform top.
+        bool DropThroughOneWayPlatforms = false;
+
         PROPERTY(READONLY, NOSERIALIZE, DISPLAY_NAME("PROP_ACCUMULATED_FORCE"), VISIBLE(false))
         vec2 AccumulatedForce = vec2(0.f);
         PROPERTY(READONLY, NOSERIALIZE, DISPLAY_NAME("PROP_ACCUMULATED_TORQUE"), VISIBLE(false))

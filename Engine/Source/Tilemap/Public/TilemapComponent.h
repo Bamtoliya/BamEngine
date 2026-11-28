@@ -65,6 +65,9 @@ namespace Engine
 		PROPERTY(EDITABLE, DISPLAY_NAME("PROP_CELL_SIZE"))
 		vec2 cellSize = vec2(1.0f, 1.0f); // 1개 타일 칸의 월드 크기
 
+		PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_ONE_WAY_PLATFORMS"))
+		bool oneWayPlatforms = false;
+
 		PROPERTY(EDITABLE, DISPLAY_NAME("PROP_MATERIAL_HANDLE"))
 		ResourceHandle<MaterialInterface> materialHandle;
 

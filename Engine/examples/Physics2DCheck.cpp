@@ -7,6 +7,8 @@
 #include "SystemManager.h"
 #include "TransformSystem.h"
 #include "WorldTransformComponent.h"
+#include "TilemapComponent.h"
+#include "ResourceManager.h"
 
 namespace
 {
@@ -41,6 +43,67 @@ namespace
     void Step(PhysicsSystem& system, Scene& scene, f32 dt)
     {
         system.OnFixedUpdate(scene.GetRegistry(), { &scene }, dt);
+    }
+
+    int CheckOneWayTilemap(PhysicsSystem& system)
+    {
+        const bool createdHere = !ResourceManager::IsCreated();
+        if (createdHere && !ResourceManager::Create())
+            return Fail("Resource manager creation failed.");
+        struct ResourceScope
+        {
+            bool createdHere;
+            ~ResourceScope() { if (createdHere) ResourceManager::Destroy(); }
+        } resourceScope{ createdHere };
+
+        SpriteCreateDesc desc{};
+        desc.Key = L"Physics2DCheck.OneWayTile";
+        auto* sprite = Sprite::Create(&desc);
+        if (!sprite)
+            return Fail("Tile sprite creation failed.");
+        const auto handle = ResourceManager::Get().AddResource<Sprite>(desc.Key, sprite);
+        if (!handle.IsValid())
+            return Fail("Tile sprite registration failed.");
+
+        SceneOwner scene(Scene::Create());
+        if (!scene)
+            return Fail("Scene creation failed.");
+        auto& world = scene->GetRegistry();
+        const auto tileEntity = scene->CreateEntity().GetEntityHandle();
+        world.emplace<TransformComponent>(tileEntity).position = vec3(3.f, 2.f, 0.f);
+        world.emplace<WorldTransformComponent>(tileEntity);
+        auto& tilemap = world.emplace<TilemapComponent>(tileEntity);
+        tilemap.oneWayPlatforms = true;
+        tilemap.savedTiles.push_back(SavedTile{ -1, -1, handle });
+
+        const auto player = AddBox(*scene, vec2(2.5f, 0.5f), ERigidBodyType::Dynamic, vec2(0.f, 30.f));
+        const auto gap = AddBox(*scene, vec2(4.5f, 3.5f), ERigidBodyType::Dynamic, vec2(0.f, -30.f));
+        auto& body = world.get<RigidBody2DComponent>(player);
+        Step(system, *scene, 0.1f);
+        if (!Near(world.get<TransformComponent>(player).position.y, 3.5f) ||
+            !Near(world.get<TransformComponent>(gap).position.y, 0.5f))
+            return Fail("An ascending body or an empty tile should not block movement.");
+
+        body.LinearVelocity.y = -30.f;
+        Step(system, *scene, 0.1f);
+        if (!Near(world.get<TransformComponent>(player).position.y, 2.5f) || !Near(body.LinearVelocity.y, 0.f))
+            return Fail("A descending body should land on the translated tile even across a full step.");
+
+        body.DropThroughOneWayPlatforms = true;
+        body.LinearVelocity.y = -10.f;
+        Step(system, *scene, 0.1f);
+        if (!Near(world.get<TransformComponent>(player).position.y, 1.5f) || !Near(body.LinearVelocity.y, -10.f))
+            return Fail("Drop-through should bypass the tile top.");
+
+        Engine::detail::SetComponentEnabled<TilemapComponent>(world, tileEntity, false);
+        body.DropThroughOneWayPlatforms = false;
+        if (!world.get<TransformComponent>(player).SetLocalPosition(vec3(2.5f, 3.5f, 0.f)))
+            return Fail("Player repositioning failed.");
+        body.LinearVelocity.y = -30.f;
+        Step(system, *scene, 0.1f);
+        if (!Near(world.get<TransformComponent>(player).position.y, 0.5f))
+            return Fail("A disabled tilemap should not block movement.");
+        return 0;
     }
 
     bool QueryOverlap2D(const Entity& first, const Entity& second, HitResult& hit)
@@ -820,6 +883,9 @@ int main()
     }
 
     if (const int result = CheckCircleContacts(); result != 0)
+        return result;
+
+    if (const int result = CheckOneWayTilemap(*system); result != 0)
         return result;
 
     if (const int result = CheckShapeSimulation(*system); result != 0)
