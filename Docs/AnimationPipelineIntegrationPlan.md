@@ -85,6 +85,8 @@ flowchart LR
 
 2026-11-22 사용자는 공격 챌린지 인스펙터와 그래프의 타임라인 재생·Notify 수신이 동작한다고 확인했다.
 
+별도 Test 프로젝트에서는 `Assets/Scenes/ActionTimelineVerification.bamscene.json`으로 같은 흐름을 재현한다. TestModule의 게임 모듈을 컴파일한 뒤 씬을 열고 PIE에서 WASD·Space로 이동·점프하고, Q로 액션을 시작하며 R로 점수를 초기화한다. 캐릭터를 표적 근처에 배치했으므로 첫 Q에서 점수가 한 칸 오르고, 표적에서 떨어져 실행한 Q에서는 점수가 유지되어야 한다. 0.4초의 오른손 소켓 VFX와 효과음 및 이동 Animator 복귀를 관찰한다. 편집 모드에서는 Rogue의 액션 타임라인 미리보기로 같은 노티파이 구간을 확인하고 게임 적중 로그가 발생하지 않는지 비교한다. Test 씬은 기존 검증용 `Idle_A` 클립과 공격 챌린지 시스템을 사용한다.
+
 샘플 씬과 타임라인은 Git에서 제외되는 로컬 `Assets`에 있다. 다른 체크아웃에서는 샘플을 복사하거나 기준 씬에서 Rogue(Archive ID 5)의 입력을 활성화하고 표적(Archive ID 56)을 준비한다. Rogue 타임라인을 `Project://Data/Animation/Timeline/BaselineVerification_Hit.bamtimeline.json`에 연결한다. 타임라인은 `Idle_A` 시험 클립을 사용하며 0.4초에 `handslot.r` 소켓 Composite VFX, `OnAttackHit`, `Project://Audio/media/swish.wav` 효과음을 재생한다. [샘플 씬](../Assets/Scenes/BaselineVerification.bamscene.json) · [타임라인](../Assets/Data/Animation/Timeline/BaselineVerification_Hit.bamtimeline.json)
 
 - [ ] **편집 씬 격리.** Realtime 상태에서 씬 엔티티 수·카메라 FOV·Animator 포즈·타임라인 시간을 기록하고, Inspector Preview 재생 뒤 값이 바뀌지 않는지 확인한다. 독립 프리뷰에서 VFX·오디오가 재생되되 `CustomEvent` 구독자는 호출되지 않아야 한다.

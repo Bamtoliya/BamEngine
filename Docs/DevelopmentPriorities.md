@@ -1,6 +1,6 @@
 # 통합 개발 우선순위와 완료 기준
 
-- 작성일: 2026-10-24 (최종 갱신: 2026-11-23)
+- 작성일: 2026-10-24 (최종 갱신: 2026-11-29)
 - 상태: 2026-11-05~11-07 우선순위 0~1(CrashHandler·Recovery, A01~A10 후속) 및 2026-11-08~11-15 리소스/에셋 경로 분리, 2D 확장(Phase 1~5), 파티클 물리·CompositeVFX(Phase 1~4), 3줄 리소스 편집기·공용 UI·PluginHost, Render Pipeline Profile 및 독립 클라이언트 패키징/종료 수명주기 안정화, 2026-11-19~11-22 머티리얼 에디터/셰이더 그래프·KCC·신규 6대 엔진 시스템(스프린트 C)에 이어, 2026-11-23 스프린트 D(카메라 시퀀서·RL 벡터화·`.bampak` 2-팩 패키징·노드/기즈모), 그룹 1(카메라 트랙 UI·독립 Client `.bampak` 부트스트랩·NavGrid 베이크/오버레이), 그룹 A(1~3: 비주얼 스크립팅 확장·RL 커리큘럼/SaveGame·`BAM_EDITOR`/`BAM_SHIPPING` 스텁/스트립), 그룹 B-4(`ResolveResourceHandle` 리팩터링) 및 렌더링·스트리밍 개선(`57fafba5`~`a7547fb7`)이 `main`(`c18c8ea2`)에 반영되었다.
 - 최신 근거: [MaterialShaderGraphIntegrationPlan.md](MaterialShaderGraphIntegrationPlan.md), [MaterialGraphSynchronizationAndStageDesign.md](MaterialGraphSynchronizationAndStageDesign.md), [MaterialPrimaryPassTypeDesign.md](MaterialPrimaryPassTypeDesign.md), [BuildConfigurationAndPreprocessing.md](BuildConfigurationAndPreprocessing.md), [CodeRefactoringPlan.md](CodeRefactoringPlan.md), 최신 커밋선(`c2058594` $\to$ `c5f714e6` $\to$ `40c91851` $\to$ `c18c8ea2`), [ImplementationLog.md](ImplementationLog.md) 2026-11-23 항목. **현재 작업 선택은 11절을 우선한다.** 위 상태와 10절의 과거 완료 표시는 당시 기록이며 미검증 빌드/실행 항목(x64-release·독립 Shipping Client·`RLSimulationCheck` 실패 해소·Emscripten 툴체인·실 크래시·수동 비교)을 해소한 뜻이 아니다.
 - 공통 기준: [EngineEditorClientGuidelines.md](EngineEditorClientGuidelines.md)
@@ -921,7 +921,7 @@ ProjectSlime의 다음 게임 제작 작업은 첫 코스, 체크포인트·리�
 
 | 항목 | 대상 영역 | 세부 내용 |
 |---|---|---|
-| **`DataTableEditor` 컬럼 편집 & 중복 키 하이라이트** | `Editor/Source/ImGui/ResourceEditor/DataTableEditor.*`, `Engine/Source/Gameplay/DataTable.*` | `[+ Add Column]` / 컬럼 삭제 API 및 기본 키(`Id`) 중복 행 경고 하이라이트 추가 |
-| **2D 타일맵 원웨이(단방향) 플랫폼 충돌 연동** | `Engine/Source/Tilemap/`, `Engine/Source/Physics/` | `Platformer2DHelpers::OneWayPlatform2D`를 실제 타일맵/2D 물리 충돌 경로에 연결(상승/하향 드롭 통과, 하강 착지 충돌) |
+| **`DataTableEditor` 컬럼 편집 & 중복 키 하이라이트** | `Editor/Source/ImGui/ResourceEditor/DataTableEditor.*`, `Engine/Source/Gameplay/DataTable.*` | 컬럼 추가·삭제와 `Id`/`id` 중복 행 표시를 구현했다. 2026-11-29 Editor UI 사용자 확인과 CTest 전체 통과를 기록했다. |
+| **2D 타일맵 원웨이(단방향) 플랫폼 충돌 연동** | `Engine/Source/Tilemap/`, `Engine/Source/Physics/` | 레이어별 단방향 충돌을 구현했다. Test 프로젝트 PIE에서 상승 통과, 하강 착지, 빈 셀 통과를 사용자 확인했다. 2026-11-29 CTest 전체 통과를 사용자가 확인했다. |
 | **`SceneTransitionManager` 로딩 진행률·문구 훅 확장** | `Engine/Source/World/Scene/SceneTransitionManager.*`, `GameViewportPanel`, `ClientRenderPipeline` | `SetLoadingMessage` / `GetLoadingMessage` / `GetProgress` API 추가 및 페이드 화면 위 로딩 안내 문구·진행 상태 표시 |
 | **`PhysicsMaterial` 에디터·`ResourceManager` 확장자 로더 통합** | `Engine/Source/Resource/`, `Editor/Source/ImGui/` | `.bamphysmat.json` 자동 로더 등록(`EResourceType::PhysicsMaterial`), 콘텐츠 브라우저 생성 메뉴 및 전용 인스펙터 편집 연결 |

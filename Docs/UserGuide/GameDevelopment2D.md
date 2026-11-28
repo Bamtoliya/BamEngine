@@ -54,12 +54,14 @@ Autotile 모드:
 | 엔티티 | 권장 구성 |
 |---|---|
 | Player | SpriteRenderer, RigidBody2D, Collider2D, 이동 로직 |
-| Ground | Tilemap 또는 Sprite + 별도로 배치한 Collider2D |
+| Ground | 일반 지형은 Tilemap 또는 Sprite와 별도 Collider2D. 단방향 발판은 전용 Tilemap의 **단방향 플랫폼** 옵션을 켠다. |
 | Camera | Orthographic Camera, 필요하면 PixelPerfectCamera/Camera2DRoom(파일 확인) |
 | Collectible | Sprite + 트리거용 충돌 설정 + 점수/수집 로직 |
 | HUD | Canvas와 UIText 등 |
 
-타일을 칠하기만 하면 물리 Collider가 자동 생성된다는 근거는 이번에 확인하지 못했다. 첫 테스트는 수동 Collider2D로 바닥과 벽을 구성한다. 점프/이동 구현 시 물리 속도를 중복 수정하지 않고 고정 스텝과 프레임 로직을 구분한다.
+단방향 타일맵은 양의 스케일을 사용하고 월드 XY 축에 정렬한다. 기본 충돌 레이어를 마스크에 포함하는 동적 RigidBody2D와 활성 Collider2D가 타일 윗면에 착지한다. 하향 통과 입력은 게임 코드에서 처리한다. 물리 스텝 전에 `DropThroughOneWayPlatforms`를 켜고, 콜라이더 하단이 윗면을 지난 뒤 끈다.
+
+일반 바닥과 벽은 별도 Collider2D로 구성한다. 점프와 이동 구현 시 물리 속도를 중복 수정하지 않고 고정 스텝과 프레임 로직을 구분한다.
 
 ## 관련 문서 및 소스
 

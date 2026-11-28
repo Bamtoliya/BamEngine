@@ -192,6 +192,18 @@ RegisterAction(창 없이 실행하는 명령)
 
 ### 학습 예제 · GameplayScore
 
+Windows Client에서 시작과 종료를 함께 관리할 게임 플러그인은 `.bamproject`의 `Modules`에 `Runtime`으로 등록한다. 등록된 모듈이 사용하는 보조 DLL은 같은 모듈 항목의 `RuntimeLibraries`에 파일명으로 나열하고 Client Release 모듈 옆에 빌드한다.
+
+```json
+{
+    "Name": "DialogueRuntime",
+    "Type": "Runtime",
+    "RuntimeLibraries": ["DialogueSupport.dll"]
+}
+```
+
+`DialogueRuntime.dll`은 기존 프로젝트 모듈 로더의 대상이다. `DialogueSupport.dll`은 실행 파일 옆에 배치되며, 이를 사용하는 모듈이나 운영체제 로더가 로드한다. 패키지 내보내기는 보조 DLL과 전이 의존성을 선언된 목록에서 가져온다.
+
 현재 예제는 범용 런타임 패키지 발견을 구현하기 전에, **GameModule이 별도 DLL의 서비스를 호출하는 흐름**을 보여준다. `GameModule::OnLoad()`에서 실행 파일 옆의 `GameplayScore.dll`을 기존 `ModuleManager`로 로드하고, 기본 점수 100에 콤보 3을 적용해 결과를 로그에 남긴다. 기존 게임 점수나 씬 데이터는 수정하지 않는다. 예제 모듈이 없어도 GameModule 초기화는 계속된다. [호출부](../Projects/GameModule/Source/GameModule.cpp) · [DLL 구현](../Projects/Plugins/GameplayScore/Private/GameplayScoreModule.cpp)
 
 1. **CMake 타깃** — `add_library(GameplayScore MODULE ...)`은 별도 DLL을 만든다. `add_dependencies(GameModule GameplayScore)`는 빌드 순서만 정한다. GameModule은 공개 헤더를 읽지만 GameplayScore의 import library에 링크하지 않는다.

@@ -32,6 +32,8 @@ Client 시작 매니페스트 연결, 참조 기반 최소 에셋 수집과 저�
   `SchemaVersion`, `ProjectName`, `AssetDirectory`, `EngineResourceDirectory`, `StartupManifestPath`, `StartupScenePath`, `ShaderSourceDirectory`를 가진다.
 - `Config/Project.json`의 `StartupScenePath`는 `Scenes/RaytracingScene.bamscene.json`이며, 내보내기 시 선택한 씬의 에셋 루트 상대 경로를 배포본에 기록한다.
 - Editor는 `ConfigManager`로 프로젝트 설정을 읽고 `StartupManifestPath`를 시작 리소스 로드에 사용한다.
+- 새 프로젝트는 `Engine://Config/Startup/StartupManifest.json`을 기본값으로 사용한다. 엔진이 공용 매니페스트와 하위 목록을 제공하므로 프로젝트마다 복사할 필요가 없다. Editor, Client 및 패키저는 공용 로더에서 같은 파일을 확인한다.
+- 기존 `Config/Startup/StartupManifest.json` 설정은 프로젝트 루트에서 먼저 찾고, 없으면 Assets 아래의 기존 매니페스트와 엔진 기본 매니페스트를 순서대로 확인한다. 명시적인 프로젝트 전용 매니페스트는 `Project://Config/Startup/...`로 지정해 Assets에 저장한다. 해당 파일이나 참조 리소스가 누락되면 오류를 보고한다.
 - Client는 실행 파일 위치와 프로젝트 마커로 루트를 찾고 Runtime/PlatformPath에 주입한다.
 - `LoadProjectSettings()`가 설정을 읽고 `LoadStartupScene()`이 지정한 씬을 선택한다. 빈 `StartupScenePath`는 `InvalidArgument`로 실패하며 기본 씬으로 폴백하지 않는다.
 - 설정 로드 결과·스키마 버전을 검사한다. 개발 실행에서 `NotFound`는 경고 후 기본값을 사용하지만 `.bam-client-package` 마커가 있으면 `Config/Project.json` 누락으로 실패한다. Runtime을 만들기 전에 설정을 읽어 리소스 루트를 전달한다.
@@ -145,11 +147,14 @@ Editor에서 제작하고 저장한 프로젝트를 배포 폴더로 구성하�
 #### 5.1 배포에 필요한 항목 수집
 
 - **시작점:** 시작 씬, `AdditionalScenes`, `AdditionalAssets`, `StartupResourceLoader` 매니페스트 및 파이프라인 의존성, `RenderPipelineProfile` 및 필수 렌더 리소스, 엔진/프로젝트 로캘 카탈로그, 엔진 런타임 필수/폴백 리소스(`TerrainMaterial.bammat.json`, 런타임 DXIL `.cso` 등)를 수집 목록의 시작점으로 삼는다.
+- 코드에서 동적으로 로드하는 공용 에셋은 프로젝트 `Config/Project.json`의 `Settings.RuntimeAssets` 배열에 `Project://` 또는 `Mount://` URI를 등록한다. 모든 패키지 프로필에 적용된다. 특정 프로필에만 필요한 에셋은 Additional Assets에 지정한다. 패키저는 두 목록의 머티리얼, 그래프 등에서 직렬화된 셰이더·텍스처 참조까지 수집하고, 누락된 대상이 있으면 출처를 로그에 남겨 실패한다.
 - **프로젝트 애셋:** `ValidateBuildScene`이 씬 → 프리팹 → 컴포넌트 → 메시·머티리얼·텍스처·스프라이트·타일맵·VFX·오디오·지형 데이터(`.bamterrain`), 머티리얼 → 셰이더 그래프(`.bamgraph`), 셰이더 → 바이너리, Animator → 컨트롤러·클립, ActionTimeline → 모델·사운드·VFX를 재귀 순회하여 중복 없이 수집한다.
 - **엔진 리소스:** Client 시작에 필요한 최소 리소스(Deferred/Forward 파이프라인 필수 셰이더, 기본 머티리얼·텍스처, 폰트, 로캘 JSON)를 선택 수집하며, 에디터 전용 리소스 및 미참조 파일은 제외한다.
-- **누락과 진단:** 인벤토리 로그에 `[Package inventory]`와 함께 수집 정책(`dependency-based selective packaging` vs `full runtime resource scan`) 및 스테이징/제외 통계(수·바이트)를 출력한다. 코드나 그래프 문자열 핀에서 런타임 동적 로드하는 에셋은 `AdditionalAssets`로 명시한다.
+- **누락과 진단:** 인벤토리 로그에 `[Package inventory]`와 함께 수집 정책(`dependency-based selective packaging` vs `full runtime resource scan`) 및 스테이징/제외 통계(수·바이트)를 출력한다.
 
 #### 5.2 런타임 모듈과 시스템 선택
+
+- **Windows 내보내기 구현:** `.bamproject`의 `Modules`에 등록한 `Runtime` 모듈을 Client Release 산출물에서 가져온다. 모듈이 직접 로드하거나 링크하는 보조 DLL은 해당 모듈의 `RuntimeLibraries`에 파일명으로 선언하고, 모듈 DLL과 같은 빌드 출력 폴더에 둔다. 내보내기는 이 DLL들을 실행 파일 옆에 복사하며, 누락되거나 같은 파일명에 서로 다른 원본이 지정되면 실패한다. 엔진 샘플의 `GameModule`을 포함하는 기존 패키지는 `GameplayScore.dll`도 포함한다.
 
 - **모듈 선택:** 프로젝트에서 활성화한 런타임 모듈을 시작으로 전이 의존성을 확장한다. 각 모듈은 필요한 다른 모듈, 등록하는 컴포넌트와 시스템, 초기화 순서의 제약, 런타임 라이브러리와 리소스, 지원 대상 플랫폼을 선언한다. 빌드 작업은 선택 목록에 해당하는 타깃을 빌드하고, 스테이징은 그 바이너리와 의존 DLL을 포함한다. 네이티브 링크 의존성에 더해 `ModuleManager`로 동적 로드하는 모듈도 선언에 포함한다.
 - **시스템 선택:** Client 기본 시스템, 선택 모듈이 등록하는 시스템, 포함 씬·프리팹이 요구하는 시스템을 합친다. 공용 여부는 2D/3D 구분보다 실제 의존성으로 판단한다. 예를 들어 둘 다 사용하는 Transform·입력 서비스는 공용으로, Tilemap이나 스키닝 애니메이션은 사용하는 기능이 요구할 때 포함할 후보다. 씬 데이터에 직접 나타나지 않는 입력 제어·스폰·전역 시스템은 모듈 또는 프로젝트에서 명시한다.
