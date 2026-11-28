@@ -4,11 +4,14 @@
 #include "SceneEntityReference.h"
 #include "WorldComponents.h"
 #include "NavigationSystem.h"
+#include "NativeScriptComponent.h"
+#include "NativeScriptSystem.h"
 #include "Adapters/GlmArchiveAdapter.h"
 
 #pragma region Constructor&Destructor
 EResult Scene::Initialize(void* arg)
 {
+	m_LocalRegistry.on_destroy<NativeScriptComponent>().connect<&NativeScriptSystem::OnComponentRemoved>();
 	if (arg)
 	{
 		CAST_DESC
@@ -252,6 +255,10 @@ bool Scene::DestroyEntity(Entity& entity)
 		std::erase_if(link.children, [&](auto child) { return removalSet.contains(child); });
 
 	for (const auto handle : removal)
+		if (m_LocalRegistry.all_of<NativeScriptComponent>(handle))
+			NativeScriptSystem::OnComponentRemoved(m_LocalRegistry, handle);
+
+	for (const auto handle : removal)
 	{
 		Entity* wrapper = m_EntityMap.at(handle);
 		m_EntityMap.erase(handle);
@@ -297,6 +304,7 @@ bool Engine::Scene::MoveSiblingOrder(entt::entity entity, int direction)
 }
 void Scene::ClearEntities()
 {
+	NativeScriptSystem::StopScene(*this);
 	m_LocalRegistry.clear();
 	for (auto& pair : m_EntityMap)
 	{

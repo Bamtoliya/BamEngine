@@ -1,6 +1,8 @@
 ﻿// Projects/GameModule/Source/GameModule.cpp
 #include "ModuleInterface.h"
 #include "ModuleManager.h"
+#include "NativeScriptRegistry.h"
+#include "ScriptableEntity.h"
 #include "PlatformPath.h"
 #include "GameplayScoreApi.h"
 #include "Logger.h"
@@ -116,12 +118,17 @@ private:
 
 class GameModule final : public Engine::IModule
 {
+	static Engine::ScriptableEntity* CreateDoorTrigger() { return new Engine::ScriptableEntity(); }
+
 public:
 	// GameModule만의 고유 식별자 ('GAME' = 0x47414D45)
 	static constexpr reflection::ModuleId GameModuleId = 0x47414D45;
 
 	void OnLoad() override
 	{
+		if (!Engine::NativeScriptRegistry::Register("game.DoorTrigger", &CreateDoorTrigger))
+			BAM_LOG(Error, "GameModule", "Lifecycle", "Could not register game.DoorTrigger");
+
 		RunGameplayScoreExample();
 
 		// 1. 활성 모듈 태그를 지정하여 리플렉션 심볼 등록
@@ -151,6 +158,8 @@ public:
 
 	void OnUnload() override
 	{
+		Engine::NativeScriptRegistry::Unregister("game.DoorTrigger", &CreateDoorTrigger);
+
 		// 언로드되는 코드를 가리키는 핸들러가 남지 않도록 가장 먼저 해제한다.
 		if (m_ActionEventHandle != 0)
 		{

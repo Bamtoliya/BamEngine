@@ -25,6 +25,7 @@
 #include "SceneTransitionManager.h"
 #include "StartupResourceLoader.h"
 #include "Systems.h"
+#include "NativeScriptSystem.h"
 #include "NavigationSystem.h"
 
 Client::ClientGameRuntime::~ClientGameRuntime()
@@ -400,6 +401,7 @@ Engine::EResult Client::ClientGameRuntime::InitializeSystems()
     if (!systemManager.AddSystem<Engine::TerrainSystem>()) return Engine::EResult::Fail;
     if (!systemManager.AddSystem<Engine::PhysicsSystem>()) return Engine::EResult::Fail;
     if (!systemManager.AddSystem<Engine::GraphSystem>()) return Engine::EResult::Fail;
+    if (!systemManager.AddSystem<Engine::NativeScriptSystem>()) return Engine::EResult::Fail;
     return Engine::EResult::Success;
 }
 

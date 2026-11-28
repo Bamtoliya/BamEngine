@@ -110,7 +110,7 @@ namespace Editor
         }
 
         template<typename Value, typename Visitor>
-        void VisitComponentAndHandleReferences(Value& value, const Visitor& visit)
+        void VisitComponentAndHandleReferences(Value& value, const Visitor& visit, bool includeLuaScripts)
         {
             using Json = glz::generic_u64;
 
@@ -163,25 +163,30 @@ namespace Editor
                             visitPath("prefabAssetPath", ReferenceKind::DirectFile);
                         else if (*type == "Engine::GraphBindingComponent")
                             visitPath("graphFile", ReferenceKind::Graph);
+                        else if (includeLuaScripts && *type == "Engine::NativeScriptComponent")
+                        {
+                            const auto* managed = readString(*fields, "csharpScriptFile");
+                            if (!managed || managed->empty()) visitPath("luaScriptFile", ReferenceKind::DirectFile);
+                        }
                         else if (*type == "Engine::TerrainComponent")
                             visitPath("DataPath", ReferenceKind::DirectFile);
                     }
                 }
 
                 for (auto& field : *object)
-                    VisitComponentAndHandleReferences(field.second, visit);
+                    VisitComponentAndHandleReferences(field.second, visit, includeLuaScripts);
             }
             else if (auto* elements = value.template get_if<Json::array_t>())
             {
                 for (auto& element : *elements)
-                    VisitComponentAndHandleReferences(element, visit);
+                    VisitComponentAndHandleReferences(element, visit, includeLuaScripts);
             }
         }
 
         template<typename Value, typename Visitor>
-        void VisitDocumentReferences(Value& value, const Visitor& visit)
+        void VisitDocumentReferences(Value& value, const Visitor& visit, bool includeLuaScripts = false)
         {
-            VisitComponentAndHandleReferences(value, visit);
+            VisitComponentAndHandleReferences(value, visit, includeLuaScripts);
             auto& root = value.get_object();
             const auto header = root.find("AssetHeader");
             if (header == root.end() || !header->second.is_object()) return;
@@ -279,14 +284,14 @@ namespace Editor
             return resolved;
         }
 
-        ReferenceFields ReadReferenceFields(const glz::generic_u64& document)
+        ReferenceFields ReadReferenceFields(const glz::generic_u64& document, bool includeLuaScripts = false)
         {
             ReferenceFields references;
             VisitDocumentReferences(document, [&references](const auto& fields, const char* key, ReferenceKind kind)
             {
                 const auto& reference = fields.at(key).get_string();
                 references.try_emplace(std::pair{ reference, kind }, key);
-            });
+            }, includeLuaScripts);
             return references;
         }
 
@@ -588,7 +593,7 @@ namespace Editor
                 continue;
             }
 
-            for (const auto& referenceField : ReadReferenceFields(document))
+            for (const auto& referenceField : ReadReferenceFields(document, true))
             {
                 const auto& [reference, kind] = referenceField.first;
                 if (IsBuiltinResourceIdentifier(reference))

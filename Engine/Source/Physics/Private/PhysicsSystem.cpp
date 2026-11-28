@@ -20,7 +20,7 @@
 #include <glm/gtc/matrix_transform.hpp>
 #include "TriggerCallbackComponent.h"
 #include "CharacterControllerComponent.h"
-#include "NativeScriptComponent.h"
+#include "NativeScriptSystem.h"
 #include "GraphSystem.h"
 #include "GraphBindingComponent.h"
 
@@ -1860,24 +1860,9 @@ void PhysicsSystem::DispatchTriggerEvents(Scene& scene, const std::vector<Trigge
                 else if (event.type == ETriggerEventType::Exit && cb->OnExit) cb->OnExit(self, other, event.type);
             }
             // 2. 유니티 스타일 NativeScriptComponent 가상 함수 호출
-            if (auto* ns = TryGetEnabledComponent<NativeScriptComponent>(world, self))
-            {
-                if (!ns->Instance && ns->InstantiateScript)
-                {
-                    ns->Instance = ns->InstantiateScript();
-                    ns->Instance->m_Entity = self;
-                    ns->Instance->m_Scene = &scene;
-                    ns->Instance->OnCreate();
-                }
-                if (ns->Instance)
-                {
-                    if (event.type == ETriggerEventType::Enter) ns->Instance->OnTriggerEnter(other);
-                    else if (event.type == ETriggerEventType::Stay) ns->Instance->OnTriggerStay(other);
-                    else if (event.type == ETriggerEventType::Exit) ns->Instance->OnTriggerExit(other);
-                }
-            }
+            NativeScriptSystem::DispatchTrigger(scene, self, other, event.type);
             // 3. 비주얼 스크립팅 GraphBindingComponent 이벤트 노드 디스패치
-            if (world.all_of<GraphBindingComponent>(self))
+            if (world.valid(self) && world.all_of<GraphBindingComponent>(self))
             {
                 GraphSystem::DispatchTriggerEvent(&scene, self, other, static_cast<uint8>(event.type));
             }

@@ -18,6 +18,10 @@
     "cppcodec",
     "lz4",
     "entt",
+    {
+      "name": "lua",
+      "platform": "!emscripten"
+    },
     "meshoptimizer",
     {
       "name": "vulkan",

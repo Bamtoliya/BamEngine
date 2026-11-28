@@ -26,6 +26,8 @@
 3. Assets 카테고리에서 추가로 포함할 파일/폴더를 지정한다. 런타임 코드에서 문자열로만 로드하는 에셋은 자동 참조 수집에서 누락될 수 있으므로 별도 추가한다.
 4. Packaging에서 출력 디렉터리, 실행 이름, 패키지 폴더 이름을 설정한다.
 5. 필요 시 BamPak Packaging 및 Only Referenced Assets 옵션을 사용한다.
+
+Lua 파일은 전체 에셋 패키징에 포함된다. Only Referenced Assets에서는 씬과 프리팹을 검사해 Native Script의 Lua 바인딩을 포함한다. BamPak 사용 시 Client는 Pak에서 Lua 소스를 읽는다.
 6. Check Scene References로 누락 경로를 확인한 다음 Build Client 또는 Build and Export를 실행한다.
 7. Build Log와 알림에서 성공 여부를 확인한다.
 8. 내보낸 폴더를 열고 독립 Client 실행을 검증한다.

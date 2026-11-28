@@ -475,6 +475,16 @@ int RunAssetReferenceChecks()
     const auto material = materials / "Brick.bammat.json";
     const auto texture = materials / L"벽.png";
     const auto invalid = assets / "Invalid.bamprefab.json";
+    const auto lua = assets / "PackagedProbe.lua";
+    const auto luaScene = assets / "PackagedProbe.bamscene.json";
+    if (!WriteFixture(lua, "function OnCreate() end") ||
+        !WriteFixture(luaScene, R"({"Scene":{"Entities":[{"Components":[{"Type":"Engine::NativeScriptComponent","Data":{"luaScriptFile":"Project://PackagedProbe.lua"}}]}]}})"))
+        return 74;
+    std::vector<fs::path> luaDependencies;
+    if (!AssetReferenceValidator::ValidateBuildScene(luaScene, &luaDependencies).empty() ||
+        std::ranges::find(luaDependencies, fs::canonical(lua)) == luaDependencies.end() ||
+        !fs::remove(lua) || !fs::remove(luaScene))
+        return 74;
     fs::path renamed;
     using Editor::ContentBrowser::GetRenameBaseName;
     using Editor::ContentBrowser::TryBuildRenamePath;

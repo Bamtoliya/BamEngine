@@ -16,6 +16,7 @@ find_package(spirv_cross_reflect CONFIG REQUIRED)
 find_package(spirv_cross_c CONFIG REQUIRED)
 
 if(NOT EMSCRIPTEN)
+    find_package(Lua REQUIRED)
     find_package(Vulkan REQUIRED)
     find_package(glslang CONFIG REQUIRED)
     find_package(SPIRV-Tools CONFIG REQUIRED)

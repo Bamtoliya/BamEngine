@@ -2,6 +2,7 @@
 
 #include "SceneManager.h"
 #include "ActionTimelineSystem.h"
+#include "NativeScriptSystem.h"
 #if BAM_EDITOR
 #include "AnimationSystem.h"
 #include "GraphSystem.h"
@@ -34,6 +35,7 @@ void SceneManager::Free()
 
 	for (auto& scene : m_Scenes)
 	{
+		NativeScriptSystem::StopScene(*scene);
 		Safe_Release(scene);
 	}
 
@@ -210,6 +212,8 @@ EResult SceneManager::RemoveScene(Scene* scene)
 	m_ActiveScenes.clear();
 	m_Scenes.erase(it);
 
+	// Editor documents and Undo snapshots may retain the scene after it stops running.
+	NativeScriptSystem::StopScene(*scene);
 	Safe_Release(scene);
 	return EResult::Success;
 }

@@ -2,6 +2,28 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-11-28] A06 C++·Lua·C# 스크립트 바인딩
+
+- `NativeScriptComponent`에 스크립트 타입 ID와 공통 활성화 속성을 Reflection 필드로 추가했다. 표시 이름은 Engine 로캘 CSV에서 관리한다.
+- 기존 `Bind<T>()`와 물리 트리거 경로를 유지한다. 타입 등록, 선택 목록과 ID 기반 인스턴스 복원은 후속 단계다. [Native Script API](APIReference/Core/NativeScript.md)
+- Native Script 추가 후 Inspector 전체가 비활성화되던 원인은 편집 이력의 컴포넌트 복사 실패였다. 스냅샷은 설정과 생성 함수를 복사하며 실행 중인 인스턴스는 새로 생성할 수 있도록 비워 둔다.
+- 사용자가 Inspector 편집 잠금 해제를 확인했다. 다음 변경에서 GameModule의 타입 등록과 해제를 연결하고 Inspector 문자열 입력을 등록 목록으로 교체했다. 목록 표시, 선택 후 Undo/Redo, 씬 재열기는 실행 검증이 남아 있다.
+- 스크립트 선택 목록에서 등록된 타입이 없거나 씬의 ID를 찾지 못할 때 안내한다. 기존 ID는 사용자가 다른 항목을 선택할 때까지 유지한다. 예제 타입은 해당 GameModule이 로드된 프로젝트에서 선택할 수 있다.
+- 저장된 ID로 첫 물리 트리거에서 스크립트를 생성한다. 등록 해제 시 해당 팩토리가 만든 인스턴스를 정리한다. 모듈 없는 프로젝트에서 검증할 수 있도록 진입 로그를 남기는 `engine.TriggerProbe`를 추가했다. PIE 및 DLL 리로드 실행 검증은 남아 있다.
+- 사용자가 외부 Test 프로젝트에서 `test.TriggerProbe`의 트리거 로그를 확인했다. 다음 변경에서 등록 타입이 이름·로캘 키·기본값을 가진 실수 필드를 선언하고, Inspector의 편집값을 엔티티마다 저장하도록 연결했다. TestModule의 `Log Value`는 첫 트리거의 `OnCreate` 로그에서 읽는다. 새 필드의 빌드·Undo·재열기 검증과 엔티티 참조 편집은 남아 있다.
+- Native Script 설정이 일반 맵 편집기로 먼저 분기되던 문제를 수정했다. 등록 필드 전용 UI에서 스크립트 ID와 필드 이름으로 값을 저장한다. 일반 맵의 Key와 Value 위젯에도 별도 ImGui ID 범위를 적용했다.
+- 실수 전용 등록을 모듈 소유 Reflection 설정 타입으로 교체했다. 외부 TestModule은 `TriggerProbeSettings`를 생성·등록하고 프로젝트 로캘 CSV에서 표시 이름을 가져온다. Inspector가 기존 Property Drawer로 실수와 씬 엔티티 참조를 편집하며, 스크립트 ID별 ReflectionArchive 데이터와 기존 실수 값 읽기를 지원한다. 모듈 빌드, Inspector 저장 왕복, 참조 복원과 Hot Reload는 미검증이다.
+- 사용자가 Reflection 설정의 Hot Reload 동작을 확인했다. Editor PIE와 Client에 `NativeScriptSystem`을 등록해 첫 Gameplay Update에서 스크립트를 만들고 `OnUpdate(dt)`를 실행한다. 물리 트리거도 같은 생성 경로를 사용한다. 첫 Update, 일시정지와 비활성화의 실행 검증 및 `OnDestroy` 연결은 남아 있다.
+- 컴포넌트 제거, 씬·엔티티 삭제, 실행 타입 변경과 등록 해제에 `OnDestroy`를 연결했다. 등록 해제 시 DLL 언로드 전에 인스턴스를 정리한다. 외부 샘플에 종료 로그를 추가했으며 PIE 종료와 반복 실행은 미검증이다.
+- 사용자가 C++ 종료 동작을 확인했다. Native Script에 프로젝트 Lua 파일 저장과 에셋 Picker를 연결하고 기존 생명주기에서 Lua 콜백을 호출한다. 외부 Test 프로젝트에 Lua 샘플을 추가했다. Lua 의존성 설치·빌드, 씬 저장 왕복과 PIE 실행 및 독립 Client 패키징은 미검증이다.
+- Lua Picker 연결로 `ReflectionInspectorCheck`에 추가된 `AssetPathPicker`와 알림 구현을 해당 타깃에 링크한다. CMake 소스 목록을 정적으로 대조했으며 링크 재검증은 남아 있다.
+- Lua의 `Fields` 선언으로 실수와 씬 엔티티 참조를 Inspector에서 편집하고, 파일 URI별로 씬에 저장해 `OnCreate` 전에 `Settings`에 적용한다. Test 프로젝트 샘플에 `Log Value`와 `Target`을 추가했다. 변경분 정적 확인을 했으며 저장 왕복과 PIE 실행은 미검증이다.
+- 사용자가 Lua 설정의 저장·실행 로그를 확인했다. Windows x64용 .NET 호스트와 C# 어셈블리 Picker를 연결하고 외부 Test 프로젝트에 .NET 10 생명주기 샘플을 추가했다. .NET SDK 호스트 팩의 파일과 호출 선언을 대조했다. 빌드, PIE, 관리 필드 편집 및 Client 패키징 검증은 남아 있다.
+- C# 어셈블리를 선택하면 Settings에 샘플의 `[ScriptProperty]` 필드가 나타난다. Lua와 같은 실수·대상 Picker 및 씬 저장 경로를 사용한다. Test 샘플은 관리 인스턴스 생성 시 복원된 값과 대상 해석 여부를 로그에 기록한다. 빌드와 씬 저장 왕복은 미검증이다.
+- 첫 PIE 종료에서 문서나 스냅샷이 플레이 씬을 계속 참조할 수 있어 스크립트 종료가 늦어졌다. 씬이 SceneManager에서 제거될 때 C++·Lua·C# 인스턴스를 종료하고 정리한다. 첫 PIE와 반복 Stop은 실행 검증이 남아 있다.
+- 사용자가 첫 PIE의 종료 콜백이 한 번 호출되는 것을 확인했다. 전체 에셋 및 참조 에셋 패키징에서 Lua 소스를 포함하도록 연결하고 `AssetReferenceCheck`에 씬 Lua 의존성 검사를 추가했다. 빌드 및 독립 Client 실행은 미검증이다.
+- 검증 상태는 변경분 정적 확인이다. Reflection 생성, 씬 저장·재열기, 활성화 토글에 따른 트리거 실행 확인이 남아 있다.
+
 ### [2026-11-28] ProjectSlime 첫 스테이지 개발 계획
 
 - 현재 타이틀과 이동 플레이그라운드의 소스를 대조해 첫 코스, 체크포인트·리스폰, 클리어·재시작 순서를 정리했다. 첫 코스 구현, PIE와 독립 Client 검증은 예정 작업이다. [ProjectSlime 첫 스테이지 개발 계획](ProjectSlimeStageDevelopmentPlan.md)

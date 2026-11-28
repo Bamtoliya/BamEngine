@@ -9,6 +9,7 @@
 #include "AssetManager.h"
 
 #include "Systems.h"
+#include "NativeScriptSystem.h"
 #include "NavigationSystem.h"
 #include "PIEManager.h"
 
@@ -515,7 +516,7 @@ EResult Application::InitializeSystem()
         ThirdPersonControllerSystem,
         ParticleSystem, ActionTimelineSystem, CompositeVFXSystem, NetworkSystem, NavigationSystem, KinematicCharacterSystem,
         CameraSystem, SpringArmSystem, LightSystem, UIRenderSystem,
-        AudioSystem, TerrainSystem, PhysicsSystem, GraphSystem, SplineFollowSystem > ();
+        AudioSystem, TerrainSystem, PhysicsSystem, NativeScriptSystem, GraphSystem, SplineFollowSystem > ();
 
     return success ? EResult::Success : EResult::Fail;
 }

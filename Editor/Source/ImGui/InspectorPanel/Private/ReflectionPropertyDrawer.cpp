@@ -24,6 +24,11 @@
 #include "SceneManager.h"
 #include "Scene.h"
 #include "SceneEntityReference.h"
+#include "NativeScriptComponent.h"
+#include "NativeScriptRegistry.h"
+#include "LuaScriptSettings.h"
+#include "AssetPathPicker.h"
+#include "PlatformPath.h"
 #include "WorldComponents.h"
 #include "FloatCurve.h"
 #include "UITextComponent.h"
@@ -662,6 +667,83 @@ namespace
 
 namespace
 {
+	bool DrawInspectorSceneEntityReference(Engine::SceneEntityReference& candidate, bool canEdit)
+	{
+		const auto* scene = Engine::SceneManager::Get().GetCurrentScene();
+		if (!scene) return false;
+		const auto* entity = scene->FindEntityById(candidate.PersistentId);
+		auto handle = entity ? entity->GetEntityHandle() : entt::null;
+		if (!DrawInspectorEntityPicker(handle, canEdit, candidate.PersistentId != 0 && !entity)) return false;
+		const auto* id = scene->GetRegistry().try_get<Engine::IDComponent>(handle);
+		candidate.PersistentId = id ? id->id : 0;
+		return true;
+	}
+
+	bool DrawFileScriptSettings(const std::string& uri, std::unordered_map<std::string, std::string>& settings, bool canEdit,
+		bool (*readFields)(const std::string&, std::vector<Engine::LuaScriptField>&))
+	{
+		struct CachedScriptFields
+		{
+			std::filesystem::path path;
+			std::filesystem::file_time_type modified;
+			std::vector<Engine::LuaScriptField> fields;
+			bool valid = false;
+		};
+		static CachedScriptFields cache;
+		const auto path = Engine::PlatformPath::ResolveUri(uri);
+		std::error_code error;
+		const auto modified = std::filesystem::last_write_time(path, error);
+		if (!error && (cache.path != path || cache.modified != modified))
+		{
+			cache.path = path;
+			cache.modified = modified;
+			cache.valid = readFields(uri, cache.fields);
+		}
+		Engine::LuaScriptValues values;
+		const auto saved = settings.find(uri);
+		if (error || !cache.valid || (saved != settings.end() && !values.Read(saved->second)))
+		{
+			ImGui::TextDisabled("%s", LOCAL_CSTR("Inspector.ValueUnavailable"));
+			return false;
+		}
+		if (cache.fields.empty())
+			ImGui::TextDisabled("%s", LOCAL_CSTR("EditorCommon.None"));
+
+		bool changed = false;
+		for (const auto& field : cache.fields)
+		{
+			ImGui::PushID(field.name.c_str());
+			const auto displayName = field.displayNameKey.empty() ? field.name : Editor::LocalizeInspectorText(field.displayNameKey);
+			ImGui::TextUnformatted(displayName.c_str());
+			ImGui::SetNextItemWidth(-1.0f);
+			if (field.kind == Engine::LuaScriptField::Kind::Float)
+			{
+				const auto savedValue = values.numbers.find(field.name);
+				float value = savedValue == values.numbers.end() ? field.defaultValue : savedValue->second;
+				if (ImGui::InputFloat("##Value", &value) && std::isfinite(value))
+				{
+					values.numbers.insert_or_assign(field.name, value);
+					changed = true;
+				}
+			}
+			else
+			{
+				const auto savedValue = values.entities.find(field.name);
+				Engine::SceneEntityReference value{ savedValue == values.entities.end() ? 0 : savedValue->second };
+				if (DrawInspectorSceneEntityReference(value, canEdit))
+				{
+					values.entities.insert_or_assign(field.name, value.PersistentId);
+					changed = true;
+				}
+			}
+			ImGui::PopID();
+		}
+		std::string json;
+		if (!changed || !values.Write(json)) return false;
+		settings.insert_or_assign(uri, std::move(json));
+		return true;
+	}
+
 	std::string GetReflectionDrawerDisplayName(const reflection::Metadata& metadata, const std::string& fallback)
 	{
 		const auto* value = metadata.Find("DisplayName");
@@ -1456,7 +1538,8 @@ namespace Editor
 					if (!isPropertyShown(property) || categoryOf(property) != category) continue;
 					const std::string displayName = GetReflectionDrawerDisplayName(property.Metadata, property.Name);
 
-					if (property.IsContainer())
+					const bool isNativeScriptSettings = object.Is<Engine::NativeScriptComponent>() && property.Name == "settingsByType";
+					if (property.IsContainer() && !isNativeScriptSettings)
 					{
 						closeTable();
 						ImGui::PushID(property.Name.c_str());
@@ -1868,14 +1951,132 @@ namespace Editor
 
 		bool changed = false;
 
-		if (const auto* enumeration = registry ? registry->FindEnum(read.Value) : nullptr)
+		if (object.Is<Engine::NativeScriptComponent>() && property.Name == "settingsByType")
+		{
+			const auto* type = registry ? registry->FindType(object.GetCppType()) : nullptr;
+			const auto* current = read.Value.Get<std::unordered_map<std::string, std::string>>();
+			if (const auto* managedProperty = type ? type->FindProperty("csharpScriptFile") : nullptr)
+			{
+				const auto managed = managedProperty->TryReadValue(object);
+				const auto* uri = managed.Value.Get<std::string>();
+				if (current && uri && !uri->empty())
+				{
+					changed = DrawReflectionPropertyEditor(property, object, *current, canEdit, [&](auto& candidate)
+					{
+						return DrawFileScriptSettings(*uri, candidate, canEdit, &Engine::ReadCSharpScriptFields);
+					});
+					ImGui::PopID();
+					return changed;
+				}
+			}
+			if (const auto* luaProperty = type ? type->FindProperty("luaScriptFile") : nullptr)
+			{
+				const auto lua = luaProperty->TryReadValue(object);
+				const auto* uri = lua.Value.Get<std::string>();
+				if (current && uri && !uri->empty())
+				{
+					changed = DrawReflectionPropertyEditor(property, object, *current, canEdit, [&](auto& candidate)
+					{
+						return DrawFileScriptSettings(*uri, candidate, canEdit, &Engine::ReadLuaScriptFields);
+					});
+					ImGui::PopID();
+					return changed;
+				}
+			}
+			const auto* binding = type ? type->FindProperty("scriptTypeId") : nullptr;
+			const auto bindingValue = binding ? binding->TryReadValue(object).Value : reflection::ValueView{};
+			const auto* id = bindingValue.Get<std::string>();
+			auto settings = id ? Engine::NativeScriptRegistry::CreateSettings(*id) : Engine::NativeScriptRegistry::SettingsObject{};
+			const auto* settingsType = registry && settings.view.IsValid() ? registry->FindType(settings.view.GetCppType()) : nullptr;
+			if (id && current && settingsType)
+			{
+				Engine::NativeScriptComponent script;
+				script.scriptTypeId = *id;
+				script.settingsByType = *current;
+				if (const auto* legacyProperty = type->FindProperty("floatSettings"))
+				{
+					const auto legacy = legacyProperty->TryReadValue(object);
+					if (const auto* values = legacy.Value.Get<decltype(script.floatSettings)>())
+						script.floatSettings = *values;
+				}
+				if (!Engine::NativeScriptRegistry::ReadSettings(script, settings.view))
+					ImGui::TextDisabled("%s", LOCAL_CSTR("Inspector.ValueUnavailable"));
+				else
+					changed = DrawReflectionPropertyEditor(property, object, *current, canEdit, [&](auto& candidate)
+					{
+						if (!DrawPropertyTable(*settingsType, settings.view, registry)) return false;
+						std::string json;
+						if (!Engine::NativeScriptRegistry::WriteSettings(settings.view, json)) return false;
+						candidate.insert_or_assign(*id, std::move(json));
+						return true;
+					});
+			}
+			else
+				ImGui::TextDisabled("%s", LOCAL_CSTR("EditorCommon.None"));
+		}
+		else if (const auto* enumeration = registry ? registry->FindEnum(read.Value) : nullptr)
 		{
 			changed = DrawInspectorEnum(property, object, *enumeration, read.Value, canEdit);
 		}
 		else if (const auto* current = read.Value.Get<std::string>())
 		{
 			const bool isUIFontFamily = object.Is<Engine::UITextComponent>() && property.Name == "fontFamily";
-			if (isUIFontFamily)
+			if (object.Is<Engine::NativeScriptComponent>() && property.Name == "csharpScriptFile")
+			{
+				static const Editor::AssetPathPickerDesc picker{
+					{ ICON_FA_FILE_CODE, ImVec4(0.60f, 0.48f, 1.0f, 1.0f), "C#" },
+					[](const std::filesystem::path& path)
+					{
+						if (Engine::ToLowerWStr(path.extension().wstring()) != L".dll" ||
+							!Engine::PlatformPath::ToVirtualUri(path).starts_with(L"Project://")) return false;
+						auto config = path;
+						config.replace_extension(L".runtimeconfig.json");
+						std::error_code error;
+						return std::filesystem::is_regular_file(config, error);
+					}
+				};
+				changed = DrawReflectionPropertyEditor(property, object, *current, canEdit,
+					[&](std::string& candidate) { return Editor::DrawInspectorAssetPathPicker(*current, candidate, picker, canEdit); });
+			}
+			else if (object.Is<Engine::NativeScriptComponent>() && property.Name == "luaScriptFile")
+			{
+				static const Editor::AssetPathPickerDesc picker{
+					{ ICON_FA_FILE_CODE, ImVec4(0.50f, 0.70f, 1.0f, 1.0f), "Lua" },
+					[](const std::filesystem::path& path)
+					{
+						return Engine::ToLowerWStr(path.extension().wstring()) == L".lua" &&
+							Engine::PlatformPath::ToVirtualUri(path).starts_with(L"Project://");
+					}
+				};
+				changed = DrawReflectionPropertyEditor(property, object, *current, canEdit,
+					[&](std::string& candidate) { return Editor::DrawInspectorAssetPathPicker(*current, candidate, picker, canEdit); });
+			}
+			else if (object.Is<Engine::NativeScriptComponent>() && property.Name == "scriptTypeId")
+			{
+				changed = DrawReflectionPropertyEditor(property, object, *current, canEdit,
+					[](std::string& candidate)
+					{
+						const auto none = LOCAL("EditorCommon.None");
+						if (!ImGui::BeginCombo("##Value", candidate.empty() ? none.c_str() : candidate.c_str()))
+							return false;
+						const auto ids = Engine::NativeScriptRegistry::GetRegisteredIds();
+						if (!candidate.empty() && std::find(ids.begin(), ids.end(), candidate) == ids.end())
+							ImGui::TextDisabled("%s", LOCAL_FMT("Inspector.NativeScriptUnavailable", candidate).c_str());
+						if (ids.empty())
+							ImGui::TextDisabled("%s", LOCAL("Inspector.NoNativeScriptsRegistered").c_str());
+						bool selected = ImGui::Selectable(none.c_str(), candidate.empty());
+						if (selected) candidate.clear();
+						for (const auto& id : ids)
+						{
+							if (!ImGui::Selectable(id.c_str(), candidate == id)) continue;
+							candidate = id;
+							selected = true;
+						}
+						ImGui::EndCombo();
+						return selected;
+					});
+			}
+			else if (isUIFontFamily)
 			{
 				changed = DrawReflectionPropertyEditor(property, object, *current, canEdit,
 					[](std::string& candidate) { return DrawInspectorFontFamily(candidate); });
@@ -2042,18 +2243,7 @@ namespace Editor
 		else if (const auto* current = read.Value.Get<Engine::SceneEntityReference>())
 		{
 			changed = DrawReflectionPropertyEditor(property, object, *current, canEdit,
-				[&](Engine::SceneEntityReference& candidate)
-				{
-					const auto* scene = Engine::SceneManager::Get().GetCurrentScene();
-					if (!scene) return false;
-					const auto* entity = scene->FindEntityById(candidate.PersistentId);
-					entt::entity handle = entt::null;
-					if (entity) handle = entity->GetEntityHandle();
-					if (!DrawInspectorEntityPicker(handle, canEdit, candidate.PersistentId != 0 && !entity)) return false;
-					const auto* id = scene->GetRegistry().try_get<Engine::IDComponent>(handle);
-					candidate.PersistentId = id ? id->id : 0;
-					return true;
-				});
+				[&](Engine::SceneEntityReference& candidate) { return DrawInspectorSceneEntityReference(candidate, canEdit); });
 		}
 		else if (read.Value.Is<Engine::ColliderShape>() || read.Value.Is<Engine::Collider2DShape>())
 		{
@@ -2400,9 +2590,12 @@ namespace Editor
 									ImGui::PushID(static_cast<int>(i));
 
 									ImGui::TableSetColumnIndex(0);
+									ImGui::PushID("MapKey");
 									DrawReadOnlyCellValue(keyRead.Value, registry);
+									ImGui::PopID();
 
 									ImGui::TableSetColumnIndex(1);
+									ImGui::PushID("MapValue");
 									if (valueType != nullptr && singleValueProp != nullptr)
 									{
 										auto valueObj = (canEdit && property.CanEditMapValueObject())
@@ -2426,6 +2619,7 @@ namespace Editor
 											},
 											[](const reflection::EnumValue&) { return false; });
 									}
+									ImGui::PopID();
 
 									if (canErase)
 									{

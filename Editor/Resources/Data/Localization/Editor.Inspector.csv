@@ -17,6 +17,8 @@ Inspector,FontSystemDefault,System default (Malgun Gothic),시스템 기본값 (
 Inspector,SearchFont,Search installed fonts...,설치된 글꼴 검색...
 Inspector,ElementCount,{} elements,요소 {}개
 Inspector,EntityUnavailable,Entity is no longer available.,엔티티를 더 이상 사용할 수 없습니다.
+Inspector,NativeScriptUnavailable,Saved script is unavailable: {},저장된 스크립트를 사용할 수 없습니다: {}
+Inspector,NoNativeScriptsRegistered,No scripts registered by loaded modules.,로드된 모듈에 등록된 스크립트가 없습니다.
 Inspector,FastWheelHint,Shift + wheel: x10,Shift + 휠: 10배 간격으로 변경
 Inspector,InvalidValue,Invalid value was rejected.,유효하지 않은 값은 반영하지 않았습니다.
 Inspector,LayoutRejected,Invalid UI layout values were rejected.,잘못된 UI 레이아웃 값은 반영하지 않았습니다.

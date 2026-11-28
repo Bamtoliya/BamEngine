@@ -130,7 +130,32 @@ target_link_libraries(Engine
         spirv-cross-c
 )
 
+if(MSVC AND WIN32 AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(AMD64|amd64|x86_64)$" AND CMAKE_SIZEOF_VOID_P EQUAL 8)
+    find_program(BAMENGINE_DOTNET_EXECUTABLE dotnet)
+    if(BAMENGINE_DOTNET_EXECUTABLE)
+        get_filename_component(_dotnet_root "${BAMENGINE_DOTNET_EXECUTABLE}" DIRECTORY)
+        file(GLOB _dotnet_host_packs LIST_DIRECTORIES true
+            "${_dotnet_root}/packs/Microsoft.NETCore.App.Host.win-x64/*")
+        list(SORT _dotnet_host_packs COMPARE NATURAL ORDER DESCENDING)
+        foreach(_host_pack IN LISTS _dotnet_host_packs)
+            set(_host_native "${_host_pack}/runtimes/win-x64/native")
+            if(EXISTS "${_host_native}/nethost.dll" AND EXISTS "${_host_native}/hostfxr.h")
+                target_compile_definitions(Engine PRIVATE BAMENGINE_HAS_DOTNET=1)
+                target_include_directories(Engine PRIVATE "${_host_native}")
+                add_custom_command(TARGET Engine POST_BUILD
+                    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                        "${_host_native}/nethost.dll" "$<TARGET_FILE_DIR:Engine>/nethost.dll"
+                    VERBATIM)
+                break()
+            endif()
+        endforeach()
+    endif()
+endif()
+
 if(NOT EMSCRIPTEN)
+    target_compile_definitions(Engine PRIVATE BAMENGINE_HAS_LUA=1)
+    target_include_directories(Engine PRIVATE ${LUA_INCLUDE_DIR})
+    target_link_libraries(Engine PRIVATE ${LUA_LIBRARIES})
     target_link_libraries(Engine PUBLIC
         Vulkan::Vulkan
         glslang::glslang

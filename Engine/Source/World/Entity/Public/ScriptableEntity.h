@@ -7,12 +7,13 @@ class Scene;
 
 class ENGINE_API ScriptableEntity
 {
-    friend class PhysicsSystem;
+    friend class NativeScriptSystem;
     friend struct NativeScriptComponent;
 public:
     virtual ~ScriptableEntity() = default;
 
     virtual void OnCreate() {}
+    // Cleanup hook. Registry structure must stay unchanged while components are being removed.
     virtual void OnDestroy() {}
     virtual void OnUpdate(float dt) {}
     virtual void OnTriggerEnter(entt::entity other) {}
@@ -26,5 +27,6 @@ public:
 private:
     entt::entity m_Entity = entt::null;
     Scene* m_Scene = nullptr;
+    bool m_Destroyed = false;
 };
 END

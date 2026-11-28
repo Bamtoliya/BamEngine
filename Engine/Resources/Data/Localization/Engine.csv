@@ -490,6 +490,7 @@
 ,PROP_COVERAGE,Cloud Coverage,구름 커버리지
 ,PROP_CROP_FRAME_X,Crop Frame X,X축 프레임 크롭
 ,PROP_CROP_FRAME_Y,Crop Frame Y,Y축 프레임 크롭
+,PROP_CSHARP_SCRIPT_FILE,C# Script Assembly,C# 스크립트 어셈블리
 ,PROP_CULL_MODE,Cull Mode,컬링 모드
 ,PROP_CURL_NOISE_FREQUENCY,Turbulence Frequency,와류 주파수
 ,PROP_CURL_NOISE_SCROLL_SPEED,Turbulence Speed,와류 흐름 속도
@@ -666,6 +667,7 @@
 ,PROP_LOOP,Loop,반복
 ,PROP_LOOP_BLEND_DURATION,Loop Blend Duration (s),루프 블렌드 시간 (초)
 ,PROP_LOWER_AMBIENT_COLOR,Lower Ambient Color,아래쪽 환경광 색상
+,PROP_LUA_SCRIPT_FILE,Lua Script File,Lua 스크립트 파일
 ,PROP_MASS,Mass,질량
 ,PROP_MATERIAL_DOMAIN,Material Domain,머티리얼 도메인
 ,PROP_MATERIAL_HANDLE,Material Handle,마테리얼 핸들
@@ -692,6 +694,7 @@
 ,PROP_MOUSE_SENSITIVITY,Mouse Sensitivity,마우스 감도
 ,PROP_MOVE_SPEED,Move Speed,이동 속도
 ,PROP_NAME,Name,이름
+,PROP_NATIVE_SCRIPT_TYPE_ID,Script Type ID,스크립트 타입 ID
 ,PROP_NAV_AVOID_AGENTS,Avoid Other Agents,다른 에이전트 회피
 ,PROP_NAV_CLICK_TO_MOVE,Click to Move,클릭 이동
 ,PROP_NAV_MESH_LINK_ARC_HEIGHT,Jump Height,점프 높이

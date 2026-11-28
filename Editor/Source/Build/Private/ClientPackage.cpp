@@ -45,7 +45,7 @@ namespace
 
     constexpr const wchar_t* CoreRuntimeBinaries[] = {
         L"Client.exe", L"Engine.dll", L"GameplayScore.dll", L"SDL3.dll", L"fmod.dll",
-        L"fmt.dll", L"lz4.dll"
+        L"fmt.dll", L"lz4.dll", L"lua.dll"
     };
     constexpr auto PackageMarker = L".bam-client-package";
 
@@ -262,7 +262,7 @@ namespace
         const auto extension = Engine::ToLowerStr(DisplayPath(path.extension()));
         constexpr std::string_view runtimeExtensions[] = {
             ".json", ".beve", ".cso", ".dxil", ".spv", ".png", ".jpg", ".jpeg", ".bmp", ".tga", ".dds",
-            ".ogg", ".wav", ".mp3", ".ttf", ".otf", ".animator", ".spriteanim", ".actiontimeline", ".effect", ".vfx"
+            ".ogg", ".wav", ".mp3", ".ttf", ".otf", ".animator", ".spriteanim", ".actiontimeline", ".effect", ".vfx", ".lua"
         };
         return extension.starts_with(".bam")
             || std::ranges::find(runtimeExtensions, std::string_view(extension)) != std::end(runtimeExtensions);
