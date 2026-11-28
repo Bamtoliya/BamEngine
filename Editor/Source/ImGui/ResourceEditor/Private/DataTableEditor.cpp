@@ -5,8 +5,10 @@
 #include "NotificationManager.h"
 #include "PlatformPath.h"
 #include <imgui_stdlib.h>
+#include <imgui_internal.h>
 #include <algorithm>
 #include <cctype>
+#include <unordered_map>
 #include <vector>
 
 namespace DataTableEditorDetail
@@ -175,6 +177,8 @@ void DataTableEditor::DrawCustomQuickAccess()
 	}
 	ImGui::EndDisabled();
 
+	DrawColumnControls(readOnly);
+
 	if (!m_TargetResourcePath.empty())
 	{
 		std::string fileLabel = Engine::Unicode::WideToUtf8(m_TargetResourcePath.filename().wstring());
@@ -183,6 +187,85 @@ void DataTableEditor::DrawCustomQuickAccess()
 			fileLabel += " *";
 		}
 		toolbar.Text(fileLabel.c_str(), !m_Dirty);
+	}
+}
+
+void DataTableEditor::DrawColumnControls(bool readOnly)
+{
+	const auto addTitle = LOCAL_LABEL("ResourceEditor.DataTableAddColumn");
+	const auto removeTitle = LOCAL_LABEL("ResourceEditor.DataTableRemoveColumn");
+	const auto& columns = m_Table.GetColumns();
+	const bool canAdd = m_Loaded && !readOnly && columns.size() < IMGUI_TABLE_MAX_COLUMNS - 2;
+	const bool canRemove = m_Loaded && !readOnly && columns.size() > 1;
+
+	ImGui::SameLine();
+	ImGui::BeginDisabled(!canAdd);
+	if (ImGui::Button(addTitle.c_str()))
+	{
+		m_NewColumnName.clear();
+		ImGui::OpenPopup(addTitle.c_str());
+	}
+	ImGui::EndDisabled();
+
+	ImGui::SameLine();
+	ImGui::BeginDisabled(!canRemove);
+	if (ImGui::Button(removeTitle.c_str()))
+	{
+		m_RemoveColumnIndex = 0;
+		ImGui::OpenPopup(removeTitle.c_str());
+	}
+	ImGui::EndDisabled();
+
+	if (ImGui::BeginPopupModal(addTitle.c_str(), nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+	{
+		if (!canAdd)
+			ImGui::CloseCurrentPopup();
+		else
+		{
+			if (ImGui::IsWindowAppearing())
+				ImGui::SetKeyboardFocusHere();
+			ImGui::InputTextWithHint("##ColumnName", LOCAL_CSTR("ResourceEditor.DataTableColumnName"), &m_NewColumnName);
+			const bool validName = m_NewColumnName.find_first_not_of(" \t\r\n\f\v") != std::string::npos &&
+				!m_Table.HasColumn(m_NewColumnName);
+			const EditorUI::DialogAction actions[] = { { "EditorCommon.Cancel" }, { "EditorCommon.Add", validName } };
+			const int action = EditorUI::DialogButtonBar("AddDataTableColumnActions", actions, IM_ARRAYSIZE(actions));
+			if (action == 0 || (action == 1 && m_Table.AddColumn(m_NewColumnName)))
+			{
+				m_Dirty |= action == 1;
+				ImGui::CloseCurrentPopup();
+			}
+		}
+		ImGui::EndPopup();
+	}
+
+	if (ImGui::BeginPopupModal(removeTitle.c_str(), nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+	{
+		if (!canRemove || m_RemoveColumnIndex >= columns.size())
+			ImGui::CloseCurrentPopup();
+		else
+		{
+			if (ImGui::BeginCombo(LOCAL_LABEL("ResourceEditor.DataTableColumnName").c_str(),
+				columns[m_RemoveColumnIndex].c_str()))
+			{
+				for (std::size_t column = 0; column < columns.size(); ++column)
+				{
+					ImGui::PushID(static_cast<int>(column));
+					if (ImGui::Selectable(columns[column].c_str(), m_RemoveColumnIndex == column))
+						m_RemoveColumnIndex = column;
+					ImGui::PopID();
+				}
+				ImGui::EndCombo();
+			}
+			ImGui::TextUnformatted(LOCAL_CSTR("ResourceEditor.DataTableRemoveColumnWarning"));
+			const EditorUI::DialogAction actions[] = { { "EditorCommon.Cancel" }, { "EditorCommon.Delete", true, true } };
+			const int action = EditorUI::DialogButtonBar("RemoveDataTableColumnActions", actions, IM_ARRAYSIZE(actions));
+			if (action == 0 || (action == 1 && m_Table.RemoveColumn(m_RemoveColumnIndex)))
+			{
+				m_Dirty |= action == 1;
+				ImGui::CloseCurrentPopup();
+			}
+		}
+		ImGui::EndPopup();
 	}
 }
 
@@ -207,6 +290,33 @@ void DataTableEditor::DrawCustomContent()
 	{
 		EditorUI::EmptyState("ResourceEditor.NoResource");
 		return;
+	}
+	if (colCount > IMGUI_TABLE_MAX_COLUMNS - 2)
+	{
+		EditorUI::EmptyState("ResourceEditor.DataTableTooManyColumns");
+		return;
+	}
+
+	const auto& columns = m_Table.GetColumns();
+	auto idColumn = std::ranges::find(columns, "Id");
+	if (idColumn == columns.end())
+		idColumn = std::ranges::find(columns, "id");
+	std::vector<bool> duplicateRows;
+	if (idColumn != columns.end())
+	{
+		const auto column = static_cast<std::size_t>(idColumn - columns.begin());
+		duplicateRows.resize(m_Table.GetRowCount());
+		std::unordered_map<std::string_view, std::size_t> firstRows;
+		firstRows.reserve(m_Table.GetRowCount());
+		for (std::size_t row = 0; row < m_Table.GetRowCount(); ++row)
+		{
+			const auto [first, inserted] = firstRows.try_emplace(m_Table.GetCell(row, column), row);
+			if (!inserted)
+			{
+				duplicateRows[first->second] = true;
+				duplicateRows[row] = true;
+			}
+		}
 	}
 
 	const std::string_view filterView(m_SearchFilter);
@@ -237,7 +347,6 @@ void DataTableEditor::DrawCustomContent()
 		ImGui::TableSetupScrollFreeze(0, 1);
 		ImGui::TableSetupColumn("#", ImGuiTableColumnFlags_WidthFixed | ImGuiTableColumnFlags_NoResize, 48.0f);
 
-		const auto& columns = m_Table.GetColumns();
 		for (std::size_t col = 0; col < colCount; ++col)
 		{
 			ImGui::TableSetupColumn(columns[col].c_str(), ImGuiTableColumnFlags_WidthStretch);
@@ -257,7 +366,14 @@ void DataTableEditor::DrawCustomContent()
 				ImGui::PushID(static_cast<int>(rowIdx));
 
 				ImGui::TableSetColumnIndex(0);
-				ImGui::TextDisabled("%zu", rowIdx);
+				if (!duplicateRows.empty() && duplicateRows[rowIdx])
+				{
+					ImGui::TableSetBgColor(ImGuiTableBgTarget_RowBg0, IM_COL32(150, 83, 20, 96));
+					ImGui::Text("%zu !", rowIdx);
+					ImGui::SetItemTooltip("%s", LOCAL_CSTR("ResourceEditor.DataTableDuplicateId"));
+				}
+				else
+					ImGui::TextDisabled("%zu", rowIdx);
 
 				for (std::size_t colIdx = 0; colIdx < colCount; ++colIdx)
 				{

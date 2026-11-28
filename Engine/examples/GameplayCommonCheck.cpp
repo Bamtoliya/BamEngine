@@ -463,7 +463,33 @@ namespace
 			"DataTable invalid format / out-of-range fallback mismatch"))
 			return false;
 
-		return true;
+		if (!Expect(!table.AddColumn(" \t") && !table.AddColumn("id") &&
+			table.AddColumn("loot") && table.GetColumnCount() == 7 &&
+			table.GetCell(0, 6).empty() && table.GetCell(1, 6).empty() && table.SetCell(1, 6, "gem"),
+			"DataTable should validate new column names and append empty cells"))
+			return false;
+		if (!Expect(!table.RemoveColumn(99) && table.RemoveColumn(1) && !table.HasColumn("name") &&
+			table.GetInt(0, "hp") == 250 && table.GetString(1, "loot") == "gem" && table.FindRowIndexByKey("102") == 1,
+			"Removing a non-key column should preserve remaining cells and key lookup"))
+			return false;
+		if (!Expect(table.RemoveColumn(0) && table.GetKeyColumn().empty() && !table.FindRowIndexByKey("102") &&
+			table.GetInt(0, "hp") == 250 && table.GetString(1, "loot") == "gem",
+			"Removing the key column should clear key lookup and preserve the remaining columns"))
+			return false;
+
+		DataTable singleColumn;
+		if (!Expect(singleColumn.LoadFromCsvString("Id\n1\n") && !singleColumn.RemoveColumn(0) &&
+			singleColumn.GetCell(0, 0) == "1", "DataTable should preserve its last column"))
+			return false;
+
+		const auto csvPath = std::filesystem::temp_directory_path() / "BamEngine_GameplayCommonCheck_DataTable.csv";
+		DataTable reloadedTable;
+		const bool loaded = singleColumn.AddEmptyRow() && singleColumn.SaveToCsvFile(csvPath) &&
+			reloadedTable.LoadFromCsvFile(csvPath);
+		std::error_code removeError;
+		std::filesystem::remove(csvPath, removeError);
+		return Expect(loaded && reloadedTable.GetRowCount() == 2 && reloadedTable.GetCell(1, 0).empty(),
+			"DataTable should preserve an empty single-cell row when saved and reloaded");
 	}
 
 	bool CheckStrategyRpgHelpers()

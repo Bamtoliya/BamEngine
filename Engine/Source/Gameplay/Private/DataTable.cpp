@@ -251,6 +251,13 @@ namespace Engine
 
 		void AppendCsvRecord(std::string& out, const std::vector<std::string>& fields)
 		{
+			// A blank line is skipped by the reader, so quote an empty single-cell row.
+			if (fields.size() == 1 && fields.front().empty())
+			{
+				out.append("\"\"\r\n");
+				return;
+			}
+
 			for (std::size_t i = 0; i < fields.size(); ++i)
 			{
 				if (i > 0)
@@ -660,6 +667,45 @@ namespace Engine
 			}
 		}
 
+		return true;
+	}
+
+	bool DataTable::AddColumn(std::string name)
+	{
+		if (DataTableDetail::TrimAsciiWhitespace(name).empty() || HasColumn(name))
+			return false;
+
+		const auto column = m_headers.size();
+		m_headers.reserve(column + 1);
+		for (auto& row : m_rows)
+			row.reserve(column + 1);
+
+		m_columnToIndex.emplace(name, column);
+		m_headers.push_back(std::move(name));
+		for (auto& row : m_rows)
+			row.emplace_back();
+		return true;
+	}
+
+	bool DataTable::RemoveColumn(std::size_t column)
+	{
+		if (column >= m_headers.size() || m_headers.size() == 1)
+			return false;
+
+		if (m_headers[column] == m_keyColumn)
+		{
+			m_keyColumn.clear();
+			m_keyToRow.clear();
+		}
+		m_columnToIndex.erase(m_headers[column]);
+		m_headers.erase(m_headers.begin() + static_cast<std::ptrdiff_t>(column));
+		for (auto& row : m_rows)
+			row.erase(row.begin() + static_cast<std::ptrdiff_t>(column));
+		for (auto& [name, index] : m_columnToIndex)
+		{
+			if (index > column)
+				--index;
+		}
 		return true;
 	}
 

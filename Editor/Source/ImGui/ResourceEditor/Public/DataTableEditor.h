@@ -38,9 +38,13 @@ protected:
 	bool RestoreSavedResource() override;
 
 private:
+	void DrawColumnControls(bool readOnly);
+
 	Engine::DataTable m_Table;
 	char m_SearchFilter[256] = {};
 	std::string m_LastError;
+	std::string m_NewColumnName;
+	std::size_t m_RemoveColumnIndex = 0;
 	std::optional<std::size_t> m_PendingRemoveRow;
 	bool m_Loaded = false;
 	bool m_Dirty = false;

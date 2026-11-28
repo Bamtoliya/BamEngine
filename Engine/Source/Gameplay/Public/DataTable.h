@@ -102,6 +102,12 @@ namespace Engine
 		// 지정한 행을 삭제한다. 범위 밖이면 false를 반환한다.
 		bool RemoveRow(std::size_t row);
 
+		// 공백뿐인 이름과 기존 컬럼명은 허용하지 않는다. 기존 행에는 빈 셀을 추가한다.
+		bool AddColumn(std::string name);
+
+		// 마지막 컬럼은 유지한다. 기본 키 컬럼을 삭제하면 키 설정도 해제한다.
+		bool RemoveColumn(std::size_t column);
+
 		// 현재 테이블 내용을 RFC 4180 CSV 형식으로 파일에 저장한다.
 		[[nodiscard]] bool SaveToCsvFile(
 			const std::filesystem::path& path,
