@@ -2,6 +2,88 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-11-28] NavMesh 군중 이동 사용자 검증
+
+- 사용자 PIE 확인에서 넓은 통로의 상호 회피, 좁은 통로의 단일 에이전트 양보, 공유 점프·낙하 링크의 진입 대기가 모두 동작했다.
+- 클릭 이동 대상은 씬당 하나다. 여러 에이전트의 보행을 비교할 때는 `NavMeshCrowdTest`의 저장된 목적지를 사용한다.
+- 이 커밋 작업에서는 빌드와 CTest를 실행하지 않았다.
+
+### [2026-11-28] KCC 에이전트의 NavMesh 링크 진입 대기
+
+- 같은 두 끝점을 잇는 링크를 사용 중인 에이전트가 있으면 회피 옵션을 켠 후속 에이전트는 출발점에서 대기한다. 양방향 점프의 진입 충돌과 점유 해제 후 진입을 확인하는 검사 코드를 추가했다. 빌드·CTest·PIE는 대기 중이다.
+
+### [2026-11-28] 좁은 통로의 KCC 에이전트 양보
+
+- 측면 회피가 불가능한 정면 교행에서 한쪽 에이전트만 NavMesh 위로 후퇴하도록 했다. 좁은 통로의 이동 명령 검사를 추가했다. 빌드·CTest·PIE는 대기 중이다.
+
+### [2026-11-28] KCC 에이전트 근거리 회피
+
+- Nav Agent의 선택형 Avoid Other Agents 설정을 추가했다. 보행 중 주변 에이전트와 마주치면 NavMesh 범위 안에서 비켜 가도록 입력 방향을 조절한다.
+- `NavigationAICheck`에 반대 방향의 두 에이전트가 서로 다른 방향으로 비키는 입력 검사를 추가했다. 빌드·CTest·PIE는 대기 중이다.
+
+### [2026-11-28] Game View 배경의 ImGui 활성 ID와 클릭 이동
+
+- 실제 PIE 로그에서 224프레임 드래그 중 첫 클릭만 통과하고 이후 223프레임이 Gameplay 입력 필터에 차단된 것을 확인했다. UI 차단은 0회였다.
+- 현재 ImGui는 제목 표시줄 전용 이동을 사용해도 창 배경 누름에 MoveId를 설정한다. Game View의 창 이동이 진행 중이지 않은 배경 누름만 활성 항목 차단에서 제외했다.
+- 수정 후 실환경 확인을 위해 드래그 진단 로그를 유지했다.
+
+### [2026-11-28] Game View에서 드래그 중 커서 위치 판정
+
+- 누름과 드래그 좌표를 같은 SDL 창 기준에서 화면 좌표로 변환한다. 승인된 드래그는 Game View의 이미지와 클립 영역으로 검사하고, 일반 클릭에는 기존 창 호버 검사를 유지한다.
+- 이전 누름 상태 수정 후에도 사용자 PIE에서 드래그가 동작하지 않았다. 이번 좌표·히트 테스트 변경의 빌드 및 실환경 재확인은 대기 중이다.
+
+### [2026-11-28] Game View 클릭 이동의 마우스 누름 유지
+
+- Game View에서 시작한 마우스 누름의 허용 상태를 버튼을 뗄 때까지 유지한다. 클릭 이동의 누름 추적은 키보드·게임패드와 합친 버튼 액션의 Pressed 전환과 독립적으로 시작한다.
+- 양방향 점프는 사용자 PIE에서 확인했다. 누른 채 이동 수정 후의 빌드·CTest·PIE는 대기 중이다.
+
+### [2026-11-28] 누른 채 클릭 이동과 양방향 NavMesh 점프 링크
+
+- PIE와 Client의 클릭 이동이 Gameplay 액션의 유효한 마우스 누름부터 버튼을 뗄 때까지 커서 위치를 추적한다. 간격과 이동 거리 조건으로 연속 경로 재계산을 제한한다.
+- 씬 Jump 링크에 Bidirectional 설정을 추가하고 양 끝 방향을 표시한다. 클릭 이동 테스트 씬의 기본 점프 링크에서 설정을 켰다.
+- `InputManagerCheck`와 `NavigationAICheck`에 누름 유지·필터 해제, 연속 목적지 갱신 및 점프 역방향 경로 사례를 추가했다. 빌드·CTest·PIE·Client 실행은 대기 중이다. [사용법](EngineDevelopmentPlan.md)
+
+### [2026-11-28] PIE·Client NavMesh 클릭 이동
+
+- Nav Agent의 Click to Move 설정과 프로젝트의 `Gameplay/NavClickMove` 액션을 연결했다. UI 입력 필터를 통과한 실제 마우스 누름 위치와 렌더 카메라로 목적지를 계산한다.
+- Test 프로젝트에 클릭 이동 전용 씬과 별도 NavMesh 파일을 만들고 `Mouse:Left` 입력을 추가했다. `NavigationAICheck`에 발판 클릭과 빈 공간 클릭 시 목적지 유지 사례를 추가했다.
+- 정적 확인과 씬·입력 JSON 파싱을 수행했다. 빌드·CTest·PIE·Client 실행은 대기 중이다. [사용법](EngineDevelopmentPlan.md)
+
+### [2026-11-28] KCC 에이전트의 실패한 NavMesh 링크 우회
+
+- Auto Repath가 켜진 KCC 에이전트는 실패한 링크를 해당 목적지의 경로 질의에서 제외하고, 접지 후 대체 경로를 찾는다. 대체 경로가 없거나 NavMesh에서 벗어난 위치에 착지한 경우 이동을 종료한다.
+- Test 씬에 대체 점프 링크를 추가하고, 벽에 막힌 에이전트가 출발 발판에 내려올 수 있도록 벽 위치를 주 발판 가장자리로 옮겼다. 벽의 기존 활성 상태와 베이크 파일은 유지했다.
+- `NavigationAICheck`에 에이전트별 링크 제외, 직행·우회·대체 링크가 없을 때 정지를 확인하는 사례를 추가했다. 빌드·CTest·PIE는 대기 중이다. [검증 절차](EngineDevelopmentPlan.md)
+
+### [2026-11-28] KCC 기반 NavMesh 경로 추종
+
+- NavMesh가 활성 KCC에 걷기 속도·방향과 점프 요청을 전달하고, KCC가 중력·충돌·접지를 처리한다. Editor와 Client에서 NavMesh가 KCC보다 먼저 업데이트된다.
+- 지정 위치 근처의 접지를 완료 조건으로 사용한다. 막힘, 시간 초과, 다른 위치 착지는 경로를 중단한다. Test 씬에 KCC와 비교용 벽을 추가했고 `NavigationAICheck`에 완주 및 벽 차단 사례를 작성했다.
+- 변경분과 Test 씬 JSON을 정적으로 확인했다. 실제 빌드·CTest·PIE 실행은 대기 중이다. [사용법](EngineDevelopmentPlan.md)
+
+### [2026-11-28] Scene View NavMesh 링크 방향 표시와 착지점 편집
+
+- Gameplay Gizmos에 단방향 화살표를 추가했다. 실제 등록과 동일한 스냅 검사를 사용해 등록 가능한 링크와 경고 상태를 색상으로 구분한다.
+- 선택한 링크의 착지점에 Translate 기즈모를 추가했다. 월드 위치를 엔티티 로컬 오프셋으로 변환하고 한 드래그를 Undo/Redo 한 단계로 기록한다.
+- 경고 판정에 대한 `NavigationAICheck` 사례를 추가했다. 빌드·CTest 및 Scene View의 드래그, Undo/Redo, 저장·재열기, PIE 착지는 확인 대기 중이다. [사용법](EngineDevelopmentPlan.md)
+
+### [2026-11-28] 씬 저장형 NavMesh 이동 링크
+
+- `NavMeshLinkComponent`를 Inspector와 씬 아카이브에 연결했다. 씬 로드·NavMesh 베이크·PIE 시작에 저장형 링크를 반영하고, 갱신 시 게임 코드에서 등록한 링크는 유지한다. Client 초기화에도 `NavigationSystem`을 등록했다.
+- Test 프로젝트의 `NavMeshMovementTest`는 점프·낙하 링크와 목적지를 씬에 저장한다. TestModule에서 같은 링크를 등록하던 시스템을 제거했다.
+- 비활성화한 씬 링크의 경로가 사라지고 런타임 링크는 유지되는 검사 코드를 추가했다. 변경분과 씬 JSON을 정적으로 확인했으며 Editor·Client 빌드, CTest 및 PIE 저장·재열기는 대기 중이다. [사용법](EngineDevelopmentPlan.md)
+
+### [2026-11-28] Editor PIE 내비게이션 시스템 등록
+
+- Editor 초기화에서 `NavigationSystem`을 등록해 PIE의 Gameplay 업데이트에서 씬의 `NavAgentComponent`를 처리하도록 연결했다.
+- Test 씬의 저장된 NavAgent 설정과 베이크 파일, PIE 프레임 로그를 확인했다. 변경 후 Editor 빌드 및 실제 이동 확인은 대기 중이다.
+
+### [2026-11-28] 3D NavMesh 점프·낙하 링크
+
+- `NavMesh::AddMovementLink`로 단방향 점프와 낙하를 등록한다. 경로 탐색은 링크 앞뒤의 걷기 구간을 각각 스무딩하고 이동 구간의 출발점과 착지점을 보존한다.
+- `NavigationSystem`은 링크 진입 후 점프 또는 낙하 궤적을 따라 이동하고 착지 후 걷기 경로를 재개한다. 공중에서 받은 새 목적지는 착지한 뒤 처리한다. [등록 방법과 제약](EngineDevelopmentPlan.md)
+- `NavigationAICheck`에 정방향 연결, 역방향 차단, 점프 아크, 공중 재지정 및 같은 XZ 위치로 떨어지는 낙하를 추가했다. 변경분 정적 확인을 수행했으며, 빌드·CTest·PIE 실행은 대기 중이다.
+
 ### [2026-11-28] 리소스 수명 관리, 이벤트 구독, 프로젝트 모듈 빌드 및 개발 문서
 
 - 리소스 핸들의 타입과 슬롯을 참조 획득 시 확인한다. 리소스 매니저는 등록·해제, 유휴 캐시 수거와 지연 삭제를 관리하며, 의존성 스냅샷으로 등록된 리소스 간 참조를 조회한다. 비동기 로더와 씬 스트리밍 경로도 함께 갱신했다. [리소스 API](APIReference/Resource/ResourceManagement.md)

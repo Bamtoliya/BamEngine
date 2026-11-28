@@ -2,6 +2,7 @@
 
 #include "ComponentAnnotations.h"
 #include "Types.h"
+#include "NavMesh.h"
 #include <glm/glm.hpp>
 #include <vector>
 #include <cstddef>
@@ -36,20 +37,41 @@ namespace Engine
 		PROPERTY(EDITABLE, DISPLAY_NAME("PROP_AUTO_REPATH"))
 		bool autoRepath = false;
 
+		PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_NAV_CLICK_TO_MOVE"))
+		bool clickToMove = false;
+
+		PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_NAV_AVOID_AGENTS"))
+		bool avoidAgents = false;
+
 		// 비직렬화 런타임 상태
 		std::vector<vec3> path;
+		std::vector<NavMeshPathTraversal> pathTraversals;
+		std::vector<NavMeshMovementLink> excludedMovementLinks;
+		f32 traversalElapsed = 0.0f;
+		bool traversalWasAirborne = false;
+		f32 stalledTime = 0.0f;
+		f32 bestWaypointDistance = -1.0f;
 		size_t currentWaypointIndex = 0;
 		bool pathPending = false;
 		bool reachedDestination = false;
+		bool movementFailed = false;
+		f32 clickRetargetCooldown = 0.0f;
 		vec3 velocity = vec3(0.0f);
 
 		void SetDestination(const vec3& dest)
 		{
+			if (!hasDestination || dest != targetPosition)
+				excludedMovementLinks.clear();
 			targetPosition = dest;
 			hasDestination = true;
 			pathPending = true;
 			reachedDestination = false;
-			currentWaypointIndex = 0;
+			movementFailed = false;
+			if (traversalElapsed > 0.0f)
+			{
+				return;
+			}
+			ClearPath();
 		}
 
 		void Stop()
@@ -57,9 +79,27 @@ namespace Engine
 			hasDestination = false;
 			pathPending = false;
 			reachedDestination = false;
-			path.clear();
-			currentWaypointIndex = 0;
+			movementFailed = false;
+			excludedMovementLinks.clear();
+			ClearPath();
 			velocity = vec3(0.0f);
+		}
+
+		void FailMovement()
+		{
+			Stop();
+			movementFailed = true;
+		}
+
+		void ClearPath()
+		{
+			path.clear();
+			pathTraversals.clear();
+			traversalElapsed = 0.0f;
+			traversalWasAirborne = false;
+			stalledTime = 0.0f;
+			bestWaypointDistance = -1.0f;
+			currentWaypointIndex = 0;
 		}
 
 		[[nodiscard]] bool HasActivePath() const

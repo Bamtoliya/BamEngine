@@ -8,6 +8,7 @@
 
 BEGIN(Engine)
 class InputManager;
+class Scene;
 END
 
 BEGIN(Editor)
@@ -33,7 +34,9 @@ public:
 	virtual const PostProcessChain* GetPostProcessChain() const override { return m_UseScenePostProcess ? &m_PostProcessChain : nullptr; }
 
 public:
-	bool HitTestGameplayImage(const vec2& screenPosition) const;
+	bool HitTestGameplayImage(const vec2& screenPosition, bool ownsPointer = false) const;
+	bool HasPassiveBackgroundDrag() const;
+	void HandleClickToMove(Engine::InputManager& input, bool allowGameplay, bool pointerBlockedByUI);
 	uint32 UpdateGameplayMouseButtons(Engine::InputManager& input, bool enabled);
 	bool UpdateRuntimeUI(Engine::InputManager& input, bool enabled, float wheelDelta, bool& wheelConsumed);
 protected:
@@ -52,6 +55,21 @@ private:
 	Engine::ScenePostProcessSettings m_ScenePostProcess;
 	bool m_UseScenePostProcess = true;
 	bool m_HasActiveCamera = false;
+	const Engine::Scene* m_GameplayCameraScene = nullptr;
+	mat4 m_GameplayInverseViewProjection{ 1.0f };
+	struct ClickMoveDragTrace
+	{
+		vec2 start{ 0.0f };
+		bool pressAccepted = false;
+		uint32 frames = 0;
+		uint32 gameplayBlocked = 0;
+		uint32 uiBlocked = 0;
+		uint32 heldAction = 0;
+		uint32 imageHits = 0;
+		uint32 destinations = 0;
+		f32 cursorTravel = 0.0f;
+	};
+	std::optional<ClickMoveDragTrace> m_ClickMoveDragTrace;
 	ImGuiID m_GameplayImageWindowId = 0;
 	uint32 m_GameplayMouseButtons = 0;
 	Engine::RuntimeUIInput m_RuntimeUIInput;

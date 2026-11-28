@@ -148,7 +148,7 @@ static bool IsSceneOverlayVisible(const Engine::FlagComponent& flag)
 		!HasFlag(flag.effectiveFlags, Engine::EEntityFlag::Dead);
 }
 
-static bool TryTransformSplinePoint(const glm::dmat4& matrix, const vec3& position, vec3& result)
+static bool TryTransformLocalPoint(const glm::dmat4& matrix, const vec3& position, vec3& result)
 {
 	const glm::dvec4 transformed = matrix * glm::dvec4(position, 1.0);
 	const double limit = static_cast<double>((std::numeric_limits<float>::max)());
@@ -703,8 +703,13 @@ void SceneViewportPanel::DrawCustomViewport()
 	DrawImViewGuizmo();
 	const bool splineOwnsInput = DrawSplinePointEditor(imageHovered);
 	const bool tilemapOwnsInput = HandleTilemapPainting(imageHovered);
+	if (m_NavMeshLandingEdited && !InputManager::Get().IsMouseButtonPressed(EMouseButton::Left))
+	{
+		Application::Get().GetEditHistory().Flush();
+		m_NavMeshLandingEdited = false;
+	}
 	if (!splineOwnsInput && !tilemapOwnsInput)
-		DrawImGuizmo();
+		DrawImGuizmo(imageHovered);
 	// UIOverlay 패스가 켜져 있을 때만 에디터 뷰포트 아이콘 오버레이를 표시!
 	if (auto* uiPass = RenderPassManager::Get().GetRenderPassByID(m_UIOverlayPassID); !uiPass || uiPass->IsEnabled())
 	{
@@ -1037,7 +1042,7 @@ EResult SceneViewportPanel::ResizeRenderTargets(uint32 width, uint32 height)
 #pragma endregion
 
 #pragma region Overlay
-void SceneViewportPanel::DrawImGuizmo()
+void SceneViewportPanel::DrawImGuizmo(bool imageHovered)
 {
 	Engine::Entity* selectedEntity = SelectionManager::Get().GetPrimarySelectedEntity();
 
@@ -1164,11 +1169,21 @@ void SceneViewportPanel::DrawImGuizmo()
 	ImGui::PushID(static_cast<const void*>(scene));
 	ImGui::PushID(entityId.c_str());
 
-	ImGuizmo::SetID(static_cast<int>(ImGui::GetID("EntityGizmo")));
 	ImGuizmo::SetOrthographic(IsOrthographic());
 	ImGuizmo::SetDrawlist();
 	ImGuizmo::SetRect(m_ImageScreenPos.x, m_ImageScreenPos.y, m_ImageSize.x, m_ImageSize.y);
 
+	if (editMode == TransformEditMode::Translation &&
+		DrawNavMeshLandingGizmo(*scene, entity, worldMatrix, *cameraBuffer, imageHovered,
+			useSnap ? glm::value_ptr(snapValues) : nullptr))
+	{
+		ImGui::PopID();
+		ImGui::PopID();
+		ImGui::PopID();
+		return;
+	}
+
+	ImGuizmo::SetID(static_cast<int>(ImGui::GetID("EntityGizmo")));
 	auto& history = Application::Get().GetEditHistory();
 	const std::array targets{ entity };
 	const bool operationLocked = TransformPropertyEditor::IsLocked(world, entity, editMode);
@@ -1196,6 +1211,71 @@ void SceneViewportPanel::DrawImGuizmo()
 	ImGui::PopID();
 	ImGui::PopID();
 	ImGui::PopID();
+}
+
+bool SceneViewportPanel::DrawNavMeshLandingGizmo(Engine::Scene& scene, entt::entity entity, const mat4& ownerWorld,
+	const CameraBuffer& camera, bool imageHovered, const float* snap)
+{
+	auto& history = Application::Get().GetEditHistory();
+	auto& world = scene.GetRegistry();
+	auto* link = TryGetEnabledComponent<Engine::NavMeshLinkComponent>(world, entity);
+	if (!link || !PIEManager::Get().IsEditing() || !history.Enabled() ||
+		(TerrainEditor::Get() && TerrainEditor::Get()->IsSculptingActive()))
+		return false;
+
+	const glm::dmat4 owner(ownerWorld);
+	vec3 landing;
+	if (!TryTransformLocalPoint(owner, link->landingOffset, landing))
+		return false;
+
+	ImGuizmo::SetID(static_cast<int>(ImGui::GetID("NavMeshLandingGizmo")));
+	const bool usingLanding = ImGuizmo::IsUsing();
+	if (ImGuizmo::IsUsingAny() && !usingLanding)
+		return false;
+
+	auto& input = InputManager::Get();
+	const bool navigating = input.IsAltPressed() || input.IsMouseButtonPressed(EMouseButton::Right) ||
+		input.IsMouseButtonPressed(EMouseButton::Middle) || ImViewGuizmo::IsOver() || ImViewGuizmo::IsUsing();
+	const bool allowInput = !navigating && (imageHovered || usingLanding);
+
+	mat4 landingMatrix = ownerWorld;
+	landingMatrix[3] = vec4(landing, 1.0f);
+	ImGuizmo::Enable(allowInput);
+	const bool changed = ImGuizmo::Manipulate(glm::value_ptr(camera.viewMatrix), glm::value_ptr(camera.projMatrix),
+		ImGuizmo::TRANSLATE, m_GizmoMode, glm::value_ptr(landingMatrix), nullptr, snap);
+	const bool overLanding = allowInput && ImGuizmo::IsOver();
+	ImGuizmo::Enable(true);
+	if (overLanding && !ImGuizmo::IsUsing())
+		ImGui::SetTooltip("%s", LOCAL_CSTR("Viewport.NavMeshLandingGizmo"));
+
+	vec3 offset;
+	if (changed && TryTransformLocalPoint(glm::inverse(owner), vec3(landingMatrix[3]), offset) && offset != link->landingOffset)
+	{
+		if (!m_NavMeshLandingEdited)
+			history.Flush();
+
+		const std::array targets{ entity };
+		auto before = SceneEditSnapshot::Capture(scene, targets);
+		if (before)
+		{
+			const vec3 previousOffset = link->landingOffset;
+			link->landingOffset = offset;
+			auto after = SceneEditSnapshot::Capture(scene, targets);
+			if (after)
+			{
+				history.Record(std::move(before), std::move(after), "History.Command.MoveNavMeshLanding", true);
+				m_NavMeshLandingEdited = true;
+				if (PrefabModeManager::Get().IsInPrefabMode())
+					PrefabModeManager::Get().MarkDirty();
+			}
+			else
+			{
+				link->landingOffset = previousOffset;
+			}
+		}
+	}
+
+	return changed || overLanding || ImGuizmo::IsUsing();
 }
 
 void SceneViewportPanel::DrawImViewGuizmo()
@@ -2562,7 +2642,7 @@ void SceneViewportPanel::DrawSelectedSpline(Engine::Scene* scene)
 	const glm::dmat4 transform(worldMatrix);
 	const auto toWorld = [&transform](const vec3& local, vec3& result) -> bool
 		{
-			return TryTransformSplinePoint(transform, local, result);
+			return TryTransformLocalPoint(transform, local, result);
 		};
 
 	std::array<vec3, MaxSplinePreviewSegments + 1> curvePositions{};
@@ -2737,7 +2817,7 @@ bool SceneViewportPanel::DrawSplinePointEditor(bool imageHovered)
 
 	for (size_t i = 0; i < spline->Points.size(); ++i)
 	{
-		if (!TryTransformSplinePoint(ownerMatrix, spline->Points[i].Position, worldPoints[i]))
+		if (!TryTransformLocalPoint(ownerMatrix, spline->Points[i].Position, worldPoints[i]))
 		{
 			ResetSplinePointSelection();
 			return m_SplinePointBlockUntilRelease;
@@ -2879,7 +2959,7 @@ bool SceneViewportPanel::DrawSplinePointEditor(bool imageHovered)
 					}
 					else
 					{
-						valid = TryTransformSplinePoint(
+						valid = TryTransformLocalPoint(
 							glm::inverse(ownerMatrix), vec3(pointWorld[3]), candidate.Position);
 					}
 

@@ -518,6 +518,48 @@ void DebugRenderer::RegisterGameplayDebug(const CameraBuffer& cameraBuffer)
 			return std::find(selectedHandles.begin(), selectedHandles.end(), entity) != selectedHandles.end();
 		};
 
+	const auto navMesh = Engine::NavigationSystem::GetSceneNavMesh(scene);
+	for (auto [entity, link, transform] : registry.view<Engine::NavMeshLinkComponent, Engine::WorldTransformComponent>().each())
+	{
+		if (!Engine::IsComponentEnabled(registry, entity, link))
+			continue;
+		const auto* flag = registry.try_get<Engine::FlagComponent>(entity);
+		if (flag && (!flag->IsActiveInHierarchy() || HasFlag(flag->effectiveFlags, Engine::EEntityFlag::Dead)))
+			continue;
+
+		const vec3 start(transform.worldMatrix[3]);
+		const vec3 end(transform.worldMatrix * vec4(link.landingOffset, 1.0f));
+		const vec3 span = end - start;
+		const float length = glm::length(span);
+		if (!std::isfinite(length) ||
+			!isVisibleInFrustum((start + end) * 0.5f, glm::abs(span) * 0.5f + vec3(0.25f), mat4(1.0f)))
+			continue;
+
+		const bool valid = navMesh && navMesh->CanAddMovementLink({ start, end, link.movement, link.duration, link.arcHeight });
+		const vec4 color = valid ? vec4(0.2f, 0.9f, 1.0f, 1.0f) : vec4(1.0f, 0.3f, 0.15f, 1.0f);
+		const vec3 lift(0.0f, 0.05f, 0.0f);
+		DrawSphere(start + lift, isSelected(entity) ? 0.1f : 0.06f, color);
+		if (length <= 1e-4f)
+			continue;
+
+		const vec3 forward = span / length;
+		const vec3 axis = std::abs(forward.y) < 0.9f ? vec3(0.0f, 1.0f, 0.0f) : vec3(1.0f, 0.0f, 0.0f);
+		const float arrowLength = std::min(0.35f, length * 0.35f);
+		const vec3 side = glm::normalize(glm::cross(forward, axis)) * (arrowLength * 0.45f);
+		const vec3 tip = end + lift;
+		const vec3 base = tip - forward * arrowLength;
+		DrawLine(start + lift, tip, color);
+		DrawLine(tip, base + side, color);
+		DrawLine(tip, base - side, color);
+		if (link.bidirectional && link.movement == Engine::ENavMeshMovement::Jump)
+		{
+			const vec3 reverseTip = start + lift;
+			const vec3 reverseBase = reverseTip + forward * arrowLength;
+			DrawLine(reverseTip, reverseBase + side, color);
+			DrawLine(reverseTip, reverseBase - side, color);
+		}
+	}
+
 	// 1. HitboxComponent 영역 디버그 시각화
 	for (auto [entity, hitbox] : registry.view<HitboxComponent>().each())
 	{

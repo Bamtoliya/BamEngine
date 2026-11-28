@@ -25,6 +25,7 @@
 #include "SceneTransitionManager.h"
 #include "StartupResourceLoader.h"
 #include "Systems.h"
+#include "NavigationSystem.h"
 
 Client::ClientGameRuntime::~ClientGameRuntime()
 {
@@ -206,6 +207,7 @@ Engine::EResult Client::ClientGameRuntime::RunFrame(Engine::uint32 width, Engine
     input.Update(dt);
     if (width == 0 || height == 0)
     {
+        m_GameplayCameraScene = nullptr;
         m_RuntimeUIInput.Clear();
         input.EvaluateActionMap("Gameplay", false);
         return Engine::EResult::Success;
@@ -213,6 +215,7 @@ Engine::EResult Client::ClientGameRuntime::RunFrame(Engine::uint32 width, Engine
 
     if (width != rhi->GetSwapChainWidth() || height != rhi->GetSwapChainHeight())
     {
+        m_GameplayCameraScene = nullptr;
         const auto result = rhi->Resize(width, height);
         if (result != Engine::EResult::Success)
             return result;
@@ -252,6 +255,22 @@ Engine::EResult Client::ClientGameRuntime::RunFrame(Engine::uint32 width, Engine
     mouseInput.MotionDelta = input.GetMouseDelta();
     mouseInput.ScrollDeltaY = wheelConsumed ? 0.0f : pointer.wheelDelta;
     input.EvaluateActionMap("Gameplay", inputFocused, mouseInput);
+    if (pointer.focused && !pointerBlockedByUI)
+    {
+        const auto button = input.GetActionMouseButtonDown("Gameplay", "NavClickMove");
+        const bool held = !button && pointerInWindow && input.GetActionMouseButtonHeld("Gameplay", "NavClickMove").has_value();
+        auto* scene = Engine::SceneManager::Get().GetCurrentScene();
+        if ((button || held) && scene && scene == m_GameplayCameraScene)
+        {
+            const auto position = button ? input.GetMouseButtonDownPosition(*button) : std::optional{ input.GetMousePosition() };
+            if (position)
+            {
+                const auto uv = *position / logicalSize;
+                if (insideOutput(uv))
+                    (void)Engine::NavigationSystem::TrySetClickDestination(*scene, m_GameplayInverseViewProjection, uv, held);
+            }
+        }
+    }
 
     while (timeManager.IsFixedUpdateReady())
         m_Runtime->FixedUpdate(timeManager.GetFixedStep());
@@ -371,6 +390,7 @@ Engine::EResult Client::ClientGameRuntime::InitializeSystems()
     if (!systemManager.AddSystem<Engine::ActionTimelineSystem>()) return Engine::EResult::Fail;
     if (!systemManager.AddSystem<Engine::CompositeVFXSystem>()) return Engine::EResult::Fail;
     if (!systemManager.AddSystem<Engine::ThirdPersonControllerSystem>()) return Engine::EResult::Fail;
+    if (!systemManager.AddSystem<Engine::NavigationSystem>()) return Engine::EResult::Fail;
     if (!systemManager.AddSystem<Engine::KinematicCharacterSystem>()) return Engine::EResult::Fail;
 #if !defined(__EMSCRIPTEN__)
     if (!systemManager.AddSystem<Engine::NetworkSystem>()) return Engine::EResult::Fail;
@@ -569,6 +589,7 @@ void Client::ClientGameRuntime::TryLoadAudioMixerSettings()
 void Client::ClientGameRuntime::SubmitRenderPipeline(Engine::f32 dt,
     Engine::uint32 width, Engine::uint32 height)
 {
+    m_GameplayCameraScene = nullptr;
     auto* currentScene = Engine::SceneManager::Get().GetCurrentScene();
     if (!currentScene)
         return;
@@ -626,6 +647,11 @@ void Client::ClientGameRuntime::SubmitRenderPipeline(Engine::f32 dt,
         fallback.invViewProjMatrix = glm::inverse(fallback.viewProjMatrix);
         fallback.cameraPosition = eye;
         selectedBuffer = fallback;
+    }
+    else
+    {
+        m_GameplayCameraScene = currentScene;
+        m_GameplayInverseViewProjection = selectedBuffer->invViewProjMatrix;
     }
 
     selectedBuffer->time = static_cast<Engine::f32>(Engine::TimeManager::Get().GetTotalTime());

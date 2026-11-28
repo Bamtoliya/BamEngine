@@ -3,9 +3,12 @@
 #include "Engine_API.h"
 #include "Types.h"
 #include "BoundingBox.h"
+#include "NavMeshLinkComponent.h"
 #include <glm/glm.hpp>
+#include <cstddef>
 #include <filesystem>
 #include <memory>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -42,6 +45,21 @@ struct ENGINE_API NavMeshPortalLink
 	int32 targetPoly = -1;
 	vec3 left = vec3(0.0f);
 	vec3 right = vec3(0.0f);
+};
+
+struct NavMeshMovementLink
+{
+	vec3 start{0.0f};
+	vec3 end{0.0f};
+	ENavMeshMovement movement = ENavMeshMovement::Jump;
+	f32 duration = 0.5f;
+	f32 arcHeight = 1.0f;
+};
+
+struct NavMeshPathTraversal
+{
+	size_t endWaypointIndex = 0;
+	NavMeshMovementLink link;
 };
 
 struct ENGINE_API NavMeshPoly
@@ -103,6 +121,13 @@ public:
 		const vec3& startWorld,
 		const vec3& goalWorld,
 		std::vector<vec3>& outWaypoints) const;
+	// Runtime-only, one-way link. Endpoints are snapped to different polygons within snapDistance.
+	[[nodiscard]] bool AddMovementLink(NavMeshMovementLink link, f32 snapDistance = 0.5f);
+	[[nodiscard]] bool CanAddMovementLink(NavMeshMovementLink link, f32 snapDistance = 0.5f) const;
+	[[nodiscard]] bool FindPath(
+		const vec3& startWorld, const vec3& goalWorld, std::vector<vec3>& outWaypoints,
+		std::vector<NavMeshPathTraversal>& outTraversals,
+		std::span<const NavMeshMovementLink> excludedLinks = {}) const;
 
 	[[nodiscard]] bool SaveToFile(const std::filesystem::path& path) const;
 	[[nodiscard]] bool LoadFromFile(const std::filesystem::path& path);
@@ -110,11 +135,26 @@ public:
 	[[nodiscard]] static std::filesystem::path ResolveDataPath(const std::string& navMeshUri);
 
 private:
+	friend class NavigationSystem;
+	[[nodiscard]] bool AddMovementLinkInternal(NavMeshMovementLink link, f32 snapDistance, bool sceneAuthored);
+	[[nodiscard]] bool TryResolveMovementLink(NavMeshMovementLink& link, f32 snapDistance,
+		int32& startPoly, int32& endPoly) const;
+	void ClearSceneMovementLinks();
+	[[nodiscard]] bool FindPathInternal(
+		const vec3& startWorld, const vec3& goalWorld, std::vector<vec3>& outWaypoints,
+		std::vector<NavMeshPathTraversal>* outTraversals, std::span<const NavMeshMovementLink> excludedLinks) const;
 	[[nodiscard]] bool GetPortalEdge(int32 polyA, int32 polyB, vec3& outLeft, vec3& outRight) const;
 	[[nodiscard]] vec3 ClosestPointOnPolygon(int32 polyIdx, const vec3& point) const;
 
 private:
+	struct MovementEdge
+	{
+		int32 targetPoly;
+		NavMeshMovementLink link;
+		bool sceneAuthored;
+	};
 	NavMeshData m_Data;
+	std::vector<std::vector<MovementEdge>> m_MovementEdges;
 };
 
 END

@@ -692,6 +692,12 @@
 ,PROP_MOUSE_SENSITIVITY,Mouse Sensitivity,마우스 감도
 ,PROP_MOVE_SPEED,Move Speed,이동 속도
 ,PROP_NAME,Name,이름
+,PROP_NAV_AVOID_AGENTS,Avoid Other Agents,다른 에이전트 회피
+,PROP_NAV_CLICK_TO_MOVE,Click to Move,클릭 이동
+,PROP_NAV_MESH_LINK_ARC_HEIGHT,Jump Height,점프 높이
+,PROP_NAV_MESH_LINK_BIDIRECTIONAL,Bidirectional,양방향
+,PROP_NAV_MESH_LINK_LANDING_OFFSET,Landing Offset,착지점 오프셋
+,PROP_NAV_MESH_LINK_MOVEMENT,Movement Type,이동 유형
 ,PROP_NEAR_PLANE,Near Plane,근거리 평면
 ,PROP_NETWORK_ID,Network ID,네트워크 ID
 ,PROP_NORMAL,Normal,법선
@@ -1062,6 +1068,7 @@
 ,STRUCT_NAME,Name,이름
 ,STRUCT_NATIVE_SCRIPT,Native Script,네이티브 스크립트
 ,STRUCT_NAV_AGENT,Nav Agent,내비게이션 에이전트
+,STRUCT_NAV_MESH_LINK,NavMesh Link,내비메시 링크
 ,STRUCT_NETWORK_IDENTITY,Network Identity,네트워크 식별자
 ,STRUCT_NETWORK_TRANSFORM,Network Transform,네트워크 트랜스폼
 ,STRUCT_PARTICLE_EFFECT,Particle Effect,파티클 이펙트

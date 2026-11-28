@@ -37,6 +37,8 @@ public:
 
 	// 3D NavMesh 관리 API (등록 시 NavGrid보다 우선 사용)
 	static void SetSceneNavMesh(const Scene* scene, std::shared_ptr<NavMesh> navMesh);
+	static void RefreshSceneMovementLinks(const Scene& scene);
+	[[nodiscard]] static bool TrySetClickDestination(Scene& scene, const mat4& inverseViewProjection, const vec2& uv, bool held = false);
 	static std::shared_ptr<NavMesh> GetSceneNavMesh(const Scene* scene);
 	static void RemoveSceneNavMesh(const Scene* scene);
 	static void ClearNavMeshes();

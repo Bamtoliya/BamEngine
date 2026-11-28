@@ -149,6 +149,37 @@ int main()
     input.EvaluateActionMap("Gameplay", false);
     if (input.WasActionReleased("Gameplay", "Jump")) return 22;
 
+    input.EvaluateActionMap("Gameplay", true);
+    mouseTap.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
+    input.ProcessEvent(mouseTap);
+    input.Update(0.016f);
+    input.EvaluateActionMap("Gameplay", true);
+    if (input.GetActionMouseButtonDown("Gameplay", "Jump") != EMouseButton::Right ||
+        input.GetActionMouseButtonHeld("Gameplay", "Jump") != EMouseButton::Right) return 23;
+
+    input.Update(0.016f);
+    input.EvaluateActionMap("Gameplay", true);
+    if (input.GetActionMouseButtonDown("Gameplay", "Jump") ||
+        input.GetActionMouseButtonHeld("Gameplay", "Jump") != EMouseButton::Right) return 24;
+
+    input.EvaluateActionMap("Gameplay", true, { .AllowedButtons = leftMouseOnly });
+    input.Update(0.016f);
+    input.EvaluateActionMap("Gameplay", true);
+    if (input.GetActionMouseButtonHeld("Gameplay", "Jump")) return 25;
+
+    mouseTap.type = SDL_EVENT_MOUSE_BUTTON_UP;
+    input.ProcessEvent(mouseTap);
+    input.Update(0.016f);
+    input.EvaluateActionMap("Gameplay", true);
+    if (input.GetActionMouseButtonHeld("Gameplay", "Jump")) return 26;
+
+    input.EvaluateActionMap("Gameplay", false);
+    mouseTap.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
+    input.ProcessEvent(mouseTap);
+    input.Update(0.016f);
+    input.EvaluateActionMap("Gameplay", true);
+    if (input.GetActionMouseButtonHeld("Gameplay", "Jump") != EMouseButton::Right) return 27;
+
     std::cout << "Input action validation, multiple bindings, chord priority and disabled map checks passed.\n";
 
     std::cout << "Input frame edges, short taps, repeat filtering, all mouse buttons and wheel checks passed.\n";

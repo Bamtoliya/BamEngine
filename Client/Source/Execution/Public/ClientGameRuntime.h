@@ -45,6 +45,8 @@ namespace Client
         Engine::ProjectSettings m_ProjectSettings;
         ClientRenderPipeline m_RenderPipeline;
         Engine::RuntimeUIInput m_RuntimeUIInput;
+        const Engine::Scene* m_GameplayCameraScene = nullptr;
+        glm::mat4 m_GameplayInverseViewProjection{ 1.0f };
         bool m_ProjectLoaded = false;
     };
 }

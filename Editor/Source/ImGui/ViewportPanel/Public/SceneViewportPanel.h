@@ -104,7 +104,9 @@ protected:
 
 #pragma region Overlay
 protected:
-	void DrawImGuizmo();
+	void DrawImGuizmo(bool imageHovered);
+	bool DrawNavMeshLandingGizmo(Engine::Scene& scene, entt::entity entity, const mat4& ownerWorld,
+		const CameraBuffer& camera, bool imageHovered, const float* snap);
 	void DrawImViewGuizmo();
 protected:
 	void DrawLightOverlay();
@@ -178,6 +180,7 @@ private:
 
 	std::vector<Engine::SplinePoint> m_SplinePointExpected;
 	bool m_SplinePointWasUsing = false;
+	bool m_NavMeshLandingEdited = false;
 	bool m_SplinePointBlockUntilRelease = false;
 
 	static constexpr size_t MaxSplinePreviewSegments = 256;

@@ -135,6 +135,7 @@ Viewport,NavGridNoActiveScene,No active scene found to bake NavGrid.,NavGrid를 
 Viewport,NavGridBakeTitle,NavGrid Bake,NavGrid 베이크
 Viewport,NavGridBakedMessage,"NavGrid baked: {}x{} cells ({} obstacles, cell {:.2f}m)","NavGrid 베이크 완료: {}x{} 셀 (장애물 {}개, 셀 {:.2f}m)"
 Viewport,ShowNavMeshOverlay,Show 3D NavMesh Overlay,3D NavMesh 오버레이 표시
+Viewport,NavMeshLandingGizmo,Move NavMesh landing point,NavMesh 착지점 이동
 Viewport,BakeNavMeshMenu,Bake 3D NavMesh (Scene),3D NavMesh 베이크 (씬)
 Viewport,NavMeshTitle,3D NavMesh,3D NavMesh
 Viewport,NavMeshNoActiveScene,No active scene found to bake 3D NavMesh.,3D NavMesh를 베이크할 활성 씬이 없습니다.

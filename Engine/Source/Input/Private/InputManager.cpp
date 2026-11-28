@@ -153,6 +153,8 @@ void InputManager::Update(f32 dt)
 	m_KeyRepeatEvents = m_PendingKeyRepeat;
 	m_MouseDownEvents = m_PendingMouseDown;
 	m_MouseUpEvents = m_PendingMouseUp;
+	m_MouseMotionScreenPosition = m_PendingMouseMotionScreenPosition;
+	m_PendingMouseMotionScreenPosition.reset();
 	m_KeyDownModifiers = m_PendingKeyDownModifiers;
 	m_PendingKeyDown.fill(false);
 	m_PendingKeyUp.fill(false);
@@ -418,6 +420,10 @@ void InputManager::ProcessEvent(const SDL_Event& event)
 					(modifiers & SDL_KMOD_CTRL) != 0, (modifiers & SDL_KMOD_SHIFT) != 0, (modifiers & SDL_KMOD_ALT) != 0);
 			}
 		}
+	}
+	else if (event.type == SDL_EVENT_MOUSE_MOTION)
+	{
+		m_PendingMouseMotionScreenPosition = ToInputScreenPosition(event.motion.windowID, event.motion.x, event.motion.y);
 	}
 	else if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN || event.type == SDL_EVENT_MOUSE_BUTTON_UP)
 	{
@@ -941,6 +947,20 @@ void InputManager::EvaluateActionMap(std::string_view mapId, bool enabled, const
 								return isMouseAllowed(button) && IsMouseButtonPressed(button);
 							}) || std::ranges::any_of(action.GamepadButtons, isAnyGamepadButtonPressed));
 						action.Released = enabled && wasEnabled && !action.Held && (wasHeld || action.Pressed);
+		if (action.HeldMouseButton && (!enabled || !isMouseAllowed(*action.HeldMouseButton) ||
+			IsMouseButtonUp(*action.HeldMouseButton)))
+			action.HeldMouseButton.reset();
+		if (enabled && !action.HeldMouseButton)
+		{
+			for (const auto button : action.MouseButtons)
+			{
+				if (isMouseAllowed(button) && GetMouseButtonDownPosition(button) && !IsMouseButtonUp(button))
+				{
+					action.HeldMouseButton = button;
+					break;
+				}
+			}
+		}
 		if (enabled)
 		{
 			if (action.Pressed) action.FixedPressed = true;
@@ -964,6 +984,32 @@ vec2 InputManager::GetActionMapMouseDelta(std::string_view mapId) const
 {
 	const auto map = m_ActionMaps.find(mapId);
 	return map != m_ActionMaps.end() && map->second.Enabled ? map->second.MouseInput.MotionDelta : vec2(0.0f);
+}
+
+std::optional<EMouseButton> InputManager::GetActionMouseButtonDown(std::string_view mapId, std::string_view actionId) const
+{
+	const auto map = m_ActionMaps.find(mapId);
+	if (map == m_ActionMaps.end() || !map->second.Enabled)
+		return std::nullopt;
+	const auto action = map->second.Actions.find(actionId);
+	if (action == map->second.Actions.end() || !action->second.Pressed)
+		return std::nullopt;
+	for (const auto button : action->second.MouseButtons)
+	{
+		const auto bit = uint32{ 1 } << static_cast<uint32>(button);
+		if ((map->second.MouseInput.AllowedButtons & bit) != 0 && GetMouseButtonDownPosition(button))
+			return button;
+	}
+	return std::nullopt;
+}
+
+std::optional<EMouseButton> InputManager::GetActionMouseButtonHeld(std::string_view mapId, std::string_view actionId) const
+{
+	const auto map = m_ActionMaps.find(mapId);
+	if (map == m_ActionMaps.end() || !map->second.Enabled)
+		return std::nullopt;
+	const auto action = map->second.Actions.find(actionId);
+	return action != map->second.Actions.end() ? action->second.HeldMouseButton : std::nullopt;
 }
 
 bool InputManager::WasActionPressed(std::string_view mapId, std::string_view actionId) const

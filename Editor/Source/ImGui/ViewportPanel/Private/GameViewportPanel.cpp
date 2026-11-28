@@ -1,4 +1,7 @@
 #include "GameViewportPanel.h"
+#include "NavigationSystem.h"
+#include "NavAgentComponent.h"
+#include "PickingManager.h"
 #include "SceneManager.h"
 #include "Scene.h"
 #include "CameraComponent.h"
@@ -10,6 +13,7 @@
 #include "PIEManager.h"
 #include "LocalizationManager.h"
 #include "InputManager.h"
+#include "Logger.h"
 #include "Renderer.h"
 #include "RenderPassManager.h"
 #include "SceneViewportPanel.h"
@@ -115,9 +119,12 @@ void GameViewportPanel::Update(f32 dt)
 	if (auto* pass = RenderPassManager::Get().GetRenderPassByID(m_Pipeline.GetGeometryPassID()))
 		pass->SetPointSpriteSampling(m_UsePixelPerfectView);
 	m_HasActiveCamera = cameraBuffer.has_value();
+	m_GameplayCameraScene = nullptr;
 	if (!m_HasActiveCamera) return;
 
 	Engine::Scene* activeScene = Engine::SceneManager::Get().GetCurrentScene();
+	m_GameplayCameraScene = activeScene;
+	m_GameplayInverseViewProjection = cameraBuffer->invViewProjMatrix;
 	m_Pipeline.Submit(*cameraBuffer, activeScene);
 	Renderer::Get().RegisterViewportCamera(RenderPassManager::Get().GetRenderPassByID(m_UIOverlayPassID));
 	std::wstring currentRT = m_Pipeline.GetFinalColorRTName();
@@ -141,7 +148,7 @@ void GameViewportPanel::Draw()
 	__super::Draw();
 }
 
-bool GameViewportPanel::HitTestGameplayImage(const vec2& screenPosition) const
+bool GameViewportPanel::HitTestGameplayImage(const vec2& screenPosition, bool ownsPointer) const
 {
 	if (!m_Open || !m_IsVisibleOnScreen || m_GameplayImageWindowId == 0 ||
 		m_ImageSize.x <= 0.0f || m_ImageSize.y <= 0.0f)
@@ -155,12 +162,95 @@ bool GameViewportPanel::HitTestGameplayImage(const vec2& screenPosition) const
 	if (!imageRect.Contains(point))
 		return false;
 
+	if (ownsPointer)
+	{
+		const auto* window = ImGui::FindWindowByID(m_GameplayImageWindowId);
+		return window && window->InnerClipRect.Contains(point);
+	}
+
 	ImGuiWindow* hoveredWindow = nullptr;
 	ImGuiWindow* hoveredWindowUnderMovingWindow = nullptr;
 	ImGui::FindHoveredWindowEx(point, true, &hoveredWindow, &hoveredWindowUnderMovingWindow);
 
 	return hoveredWindow && hoveredWindow->ID == m_GameplayImageWindowId &&
 		hoveredWindow->InnerClipRect.Contains(point);
+}
+
+bool GameViewportPanel::HasPassiveBackgroundDrag() const
+{
+	const auto* context = ImGui::GetCurrentContext();
+	const auto* window = context ? context->ActiveIdWindow : nullptr;
+	// ImGui holds MoveId on a background press even when title-bar-only movement prevents a window move.
+	return window && window->ID == m_GameplayImageWindowId &&
+		context->ActiveId == window->MoveId && context->MovingWindow == nullptr;
+}
+
+void GameViewportPanel::HandleClickToMove(Engine::InputManager& input, bool allowGameplay, bool pointerBlockedByUI)
+{
+	if (!PIEManager::Get().IsPlaying())
+	{
+		m_ClickMoveDragTrace.reset();
+		return;
+	}
+
+	auto* scene = Engine::SceneManager::Get().GetCurrentScene();
+	if (const auto down = input.GetMouseButtonDownScreenPosition(Engine::EMouseButton::Left);
+		down && scene && HitTestGameplayImage(*down, true))
+	{
+		const auto agents = scene->GetRegistry().view<const Engine::NavAgentComponent>();
+		for (const auto entity : agents)
+		{
+			if (agents.get<const Engine::NavAgentComponent>(entity).clickToMove)
+			{
+				m_ClickMoveDragTrace.emplace().start = *down;
+				break;
+			}
+		}
+	}
+
+	const vec2 pointer = input.GetPointerScreenPosition();
+	if (m_ClickMoveDragTrace)
+	{
+		auto& trace = *m_ClickMoveDragTrace;
+		++trace.frames;
+		trace.gameplayBlocked += !allowGameplay;
+		trace.uiBlocked += pointerBlockedByUI;
+		trace.cursorTravel = glm::max(trace.cursorTravel, glm::distance(trace.start, pointer));
+		if (input.IsMouseButtonUp(Engine::EMouseButton::Left))
+		{
+			BAM_LOG(Info, "Editor", "Navigation",
+				"ClickMove drag: pressAccepted={}, frames={}, gameplayBlocked={}, uiBlocked={}, heldAction={}, imageHits={}, destinations={}, cursorTravel={:.1f}px",
+				trace.pressAccepted, trace.frames, trace.gameplayBlocked, trace.uiBlocked, trace.heldAction,
+				trace.imageHits, trace.destinations, trace.cursorTravel);
+			m_ClickMoveDragTrace.reset();
+		}
+	}
+
+	if (!allowGameplay || pointerBlockedByUI)
+		return;
+
+	const auto button = input.GetActionMouseButtonDown("Gameplay", "NavClickMove");
+	const bool held = !button && input.GetActionMouseButtonHeld("Gameplay", "NavClickMove").has_value();
+	if (m_ClickMoveDragTrace)
+	{
+		m_ClickMoveDragTrace->pressAccepted |= button.has_value();
+		m_ClickMoveDragTrace->heldAction += held;
+	}
+	if ((!button && !held) || !scene || scene != m_GameplayCameraScene)
+		return;
+
+	const auto click = button ? input.GetMouseButtonDownScreenPosition(*button) : std::optional{ pointer };
+	vec2 uv;
+	if (click && HitTestGameplayImage(*click, held) && Engine::PickingManager::TryGetViewportUV(*click,
+		vec2(m_ImageScreenPos.x, m_ImageScreenPos.y), vec2(m_ImageSize.x, m_ImageSize.y), uv))
+	{
+		const bool destinationSet = Engine::NavigationSystem::TrySetClickDestination(*scene, m_GameplayInverseViewProjection, uv, held);
+		if (m_ClickMoveDragTrace && held)
+		{
+			++m_ClickMoveDragTrace->imageHits;
+			m_ClickMoveDragTrace->destinations += destinationSet;
+		}
+	}
 }
 
 uint32 GameViewportPanel::UpdateGameplayMouseButtons(Engine::InputManager& input, bool enabled)
@@ -186,7 +276,7 @@ uint32 GameViewportPanel::UpdateGameplayMouseButtons(Engine::InputManager& input
 		}
 
 		frameButtons |= m_GameplayMouseButtons & bit;
-		if (!input.IsMouseButtonPressed(button))
+		if (input.IsMouseButtonUp(button))
 			m_GameplayMouseButtons &= ~bit;
 	}
 

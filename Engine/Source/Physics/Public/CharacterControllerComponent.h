@@ -89,6 +89,7 @@ namespace Engine
 
         // 런타임 제어용 비직렬화 필드
         vec3 MoveInput = vec3(0.0f);
+        f32 MoveSpeedOverride = -1.0f;
         bool IsRunning = false;
         bool JumpRequested = false;
         bool IsStepping = false;
@@ -106,6 +107,13 @@ namespace Engine
         {
             MoveInput = inputDirection;
             IsRunning = run;
+            MoveSpeedOverride = -1.0f;
+        }
+
+        void MoveAtSpeed(const vec3& direction, f32 speed)
+        {
+            Move(direction);
+            MoveSpeedOverride = speed;
         }
 
         void Jump()

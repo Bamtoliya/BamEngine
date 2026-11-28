@@ -100,6 +100,7 @@ public:
 	// Window-local coordinates for runtime viewports; desktop coordinates for detached editor panels.
 	vec2 GetMousePosition() const { return m_MousePosition; }
 	vec2 GetScreenMousePosition() const { return m_ScreenMousePosition; }
+	vec2 GetPointerScreenPosition() const { return m_MouseMotionScreenPosition.value_or(m_ScreenMousePosition); }
 	vec2 GetMouseDelta() const { return m_MouseDelta; }
 	vec2 GetMouseScrollDelta() const { return m_MouseScrollDelta; }
 	f32 GetMouseScrollDeltaX() const { return m_MouseScrollDelta.x; }
@@ -142,6 +143,8 @@ public:
 	vec2 GetActionMapMouseDelta(std::string_view mapId) const;
 	f32 GetActionMapMouseScrollDeltaY(std::string_view mapId) const;
 	bool WasActionPressed(std::string_view mapId, std::string_view actionId) const;
+	std::optional<EMouseButton> GetActionMouseButtonDown(std::string_view mapId, std::string_view actionId) const;
+	std::optional<EMouseButton> GetActionMouseButtonHeld(std::string_view mapId, std::string_view actionId) const;
 	bool WasActionReleased(std::string_view mapId, std::string_view actionId) const;
 	bool WasActionPressedInFixedUpdate(std::string_view mapId, std::string_view actionId) const;
 	bool WasActionReleasedInFixedUpdate(std::string_view mapId, std::string_view actionId) const;
@@ -196,6 +199,8 @@ private:
 	std::vector<MouseWheelSample> m_MouseWheelSamples, m_PendingMouseWheelSamples;
 	std::array<std::optional<vec2>, static_cast<std::size_t>(EMouseButton::Count)> m_MouseDownScreenPositions{};
 	std::array<vec2, static_cast<std::size_t>(EMouseButton::Count)> m_MouseDownPositions{};
+	std::optional<vec2> m_PendingMouseMotionScreenPosition;
+	std::optional<vec2> m_MouseMotionScreenPosition;
 
 
 	vec2 m_MousePosition = vec2(0.f);
@@ -220,6 +225,7 @@ private:// Input Action Maps
 		std::vector<KeyChord> Chords;
 		std::vector<EMouseButton> MouseButtons;
 		std::vector<EGamepadButton> GamepadButtons;
+		std::optional<EMouseButton> HeldMouseButton;
 		bool Held = false;
 		bool Pressed = false;
 		bool Released = false;

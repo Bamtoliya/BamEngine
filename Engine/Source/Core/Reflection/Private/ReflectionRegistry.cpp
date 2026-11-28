@@ -5,6 +5,7 @@
 #include "RenderComponents.h"
 #include "PhysicsComponent.h"
 #include "TransformSystem.h"
+#include "NavMeshLinkComponent.h"
 #include "UIComponents.h"
 #include "Adapters/GlmArchiveAdapter.h"
 #include "ResourceHandleArchiveAdapter.h"
@@ -436,6 +437,7 @@ bool ReflectionRegistry::RegisterComponentOperations()
     append.template operator()<TagComponent>("Tag", "Core");
     append.template operator()<FlagComponent>("Flags", "Core");
     append.template operator()<TransformComponent>("Transform", "Core", &AddSpatialComponent<TransformComponent>);
+    append.template operator()<NavMeshLinkComponent>("NavMesh Link", "Navigation", &AddSpatialComponent<NavMeshLinkComponent>);
     append.template operator()<CameraComponent>("Camera", "Rendering", &AddSpatialComponent<CameraComponent>);
     append.template operator()<PixelPerfectCameraComponent>("Pixel Perfect Camera", "Camera", &AddSpatialComponent<PixelPerfectCameraComponent>);
     append.template operator()<SpringArmComponent>("Spring Arm", "Camera", &AddSpatialComponent<SpringArmComponent>);

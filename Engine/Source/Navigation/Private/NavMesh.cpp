@@ -681,6 +681,7 @@ bool NavMesh::Build(const NavMeshBuildInput& input, const INavMeshBuilder* build
 		return false;
 	}
 	m_Data = std::move(newData);
+	m_MovementEdges.clear();
 	return true;
 }
 
@@ -698,11 +699,13 @@ bool NavMesh::BuildFromScene(const Scene& scene, const NavMeshBuildSettings& set
 void NavMesh::SetData(NavMeshData data)
 {
 	m_Data = std::move(data);
+	m_MovementEdges.clear();
 }
 
 void NavMesh::Clear()
 {
 	m_Data = NavMeshData{};
+	m_MovementEdges.clear();
 }
 
 vec3 NavMesh::ClosestPointOnPolygon(int32 polyIdx, const vec3& point) const
@@ -813,6 +816,85 @@ bool NavMesh::GetPortalEdge(int32 polyA, int32 polyB, vec3& outLeft, vec3& outRi
 
 bool NavMesh::FindPath(const vec3& startWorld, const vec3& goalWorld, std::vector<vec3>& outWaypoints) const
 {
+	return FindPathInternal(startWorld, goalWorld, outWaypoints, nullptr, {});
+}
+
+bool NavMesh::AddMovementLink(NavMeshMovementLink link, f32 snapDistance)
+{
+	return AddMovementLinkInternal(link, snapDistance, false);
+}
+
+void NavMesh::ClearSceneMovementLinks()
+{
+	for (auto& edges : m_MovementEdges)
+	{
+		std::erase_if(edges, [](const MovementEdge& edge) { return edge.sceneAuthored; });
+	}
+}
+
+bool NavMesh::AddMovementLinkInternal(NavMeshMovementLink link, f32 snapDistance, bool sceneAuthored)
+{
+	int32 startPoly = -1;
+	int32 endPoly = -1;
+	if (!TryResolveMovementLink(link, snapDistance, startPoly, endPoly))
+	{
+		return false;
+	}
+
+	m_MovementEdges.resize(m_Data.polygons.size());
+	m_MovementEdges[static_cast<size_t>(startPoly)].push_back({ endPoly, link, sceneAuthored });
+	return true;
+}
+
+bool NavMesh::CanAddMovementLink(NavMeshMovementLink link, f32 snapDistance) const
+{
+	int32 startPoly = -1;
+	int32 endPoly = -1;
+	return TryResolveMovementLink(link, snapDistance, startPoly, endPoly);
+}
+
+bool NavMesh::TryResolveMovementLink(NavMeshMovementLink& link, f32 snapDistance, int32& startPoly, int32& endPoly) const
+{
+	const auto isFinite = [](const vec3& point)
+	{
+		return std::isfinite(point.x) && std::isfinite(point.y) && std::isfinite(point.z);
+	};
+	if (!IsValid() || !isFinite(link.start) || !isFinite(link.end) ||
+		!std::isfinite(snapDistance) || snapDistance < 0.0f ||
+		!std::isfinite(link.duration) || link.duration <= 0.0f ||
+		!std::isfinite(link.arcHeight) || link.arcHeight < 0.0f ||
+		(link.movement != ENavMeshMovement::Jump && link.movement != ENavMeshMovement::Drop))
+	{
+		return false;
+	}
+
+	vec3 startSnapped(0.0f);
+	vec3 endSnapped(0.0f);
+	startPoly = FindClosestPolygon(link.start, &startSnapped);
+	endPoly = FindClosestPolygon(link.end, &endSnapped);
+	if (startPoly < 0 || endPoly < 0 || startPoly == endPoly ||
+		glm::distance(link.start, startSnapped) > snapDistance ||
+		glm::distance(link.end, endSnapped) > snapDistance ||
+		(link.movement == ENavMeshMovement::Drop && endSnapped.y >= startSnapped.y))
+	{
+		return false;
+	}
+
+	link.start = startSnapped;
+	link.end = endSnapped;
+	return true;
+}
+
+bool NavMesh::FindPath(const vec3& startWorld, const vec3& goalWorld, std::vector<vec3>& outWaypoints,
+	std::vector<NavMeshPathTraversal>& outTraversals, std::span<const NavMeshMovementLink> excludedLinks) const
+{
+	outTraversals.clear();
+	return FindPathInternal(startWorld, goalWorld, outWaypoints, &outTraversals, excludedLinks);
+}
+
+bool NavMesh::FindPathInternal(const vec3& startWorld, const vec3& goalWorld, std::vector<vec3>& outWaypoints,
+	std::vector<NavMeshPathTraversal>* outTraversals, std::span<const NavMeshMovementLink> excludedLinks) const
+{
 	outWaypoints.clear();
 	if (!IsValid())
 	{
@@ -842,6 +924,8 @@ bool NavMesh::FindPath(const vec3& startWorld, const vec3& goalWorld, std::vecto
 	const size_t polyCount = m_Data.polygons.size();
 	std::vector<f32> gCost(polyCount, std::numeric_limits<f32>::max());
 	std::vector<int32> parent(polyCount, -1);
+	const bool useMovementEdges = outTraversals && !m_MovementEdges.empty();
+	std::vector<const NavMeshMovementLink*> incomingMovement(useMovementEdges ? polyCount : 0, nullptr);
 	std::vector<uint8> closed(polyCount, 0);
 
 	struct PQNode
@@ -853,7 +937,8 @@ bool NavMesh::FindPath(const vec3& startWorld, const vec3& goalWorld, std::vecto
 	std::priority_queue<PQNode, std::vector<PQNode>, std::greater<PQNode>> openSet;
 
 	gCost[static_cast<size_t>(startPoly)] = 0.0f;
-	const f32 startH = glm::distance(m_Data.polygons[static_cast<size_t>(startPoly)].center, goalSnapped);
+	const vec3 heuristicTarget = useMovementEdges ? m_Data.polygons[static_cast<size_t>(goalPoly)].center : goalSnapped;
+	const f32 startH = glm::distance(m_Data.polygons[static_cast<size_t>(startPoly)].center, heuristicTarget);
 	openSet.push({ startPoly, startH });
 
 	bool found = false;
@@ -875,20 +960,28 @@ bool NavMesh::FindPath(const vec3& startWorld, const vec3& goalWorld, std::vecto
 		closed[static_cast<size_t>(curr)] = 1;
 
 		const auto& currPoly = m_Data.polygons[static_cast<size_t>(curr)];
-		auto tryRelaxNeighbor = [&](int32 nb)
+		auto tryRelaxNeighbor = [&](int32 nb, const NavMeshMovementLink* movement = nullptr)
 		{
 			if (nb < 0 || static_cast<size_t>(nb) >= polyCount || closed[static_cast<size_t>(nb)])
 			{
 				return;
 			}
 			const auto& nbPoly = m_Data.polygons[static_cast<size_t>(nb)];
-			const f32 stepCost = glm::distance(currPoly.center, nbPoly.center) * std::max(1.0f, nbPoly.cost);
+			const f32 stepDistance = movement
+				? glm::distance(currPoly.center, movement->start) + glm::distance(movement->start, movement->end) +
+					glm::distance(movement->end, nbPoly.center)
+				: glm::distance(currPoly.center, nbPoly.center);
+			const f32 stepCost = stepDistance * std::max(1.0f, nbPoly.cost);
 			const f32 tentativeG = gCost[static_cast<size_t>(curr)] + stepCost;
 			if (tentativeG < gCost[static_cast<size_t>(nb)])
 			{
 				gCost[static_cast<size_t>(nb)] = tentativeG;
 				parent[static_cast<size_t>(nb)] = curr;
-				const f32 h = glm::distance(nbPoly.center, goalSnapped);
+				if (useMovementEdges)
+				{
+					incomingMovement[static_cast<size_t>(nb)] = movement;
+				}
+				const f32 h = glm::distance(nbPoly.center, heuristicTarget);
 				openSet.push({ nb, tentativeG + h });
 			}
 		};
@@ -899,6 +992,19 @@ bool NavMesh::FindPath(const vec3& startWorld, const vec3& goalWorld, std::vecto
 		for (const auto& link : currPoly.extraLinks)
 		{
 			tryRelaxNeighbor(link.targetPoly);
+		}
+		if (useMovementEdges)
+		{
+			for (const auto& edge : m_MovementEdges[static_cast<size_t>(curr)])
+			{
+				const bool excluded = std::ranges::any_of(excludedLinks, [&edge](const NavMeshMovementLink& link)
+				{
+					return edge.link.start == link.start && edge.link.end == link.end && edge.link.movement == link.movement;
+				});
+				if (excluded)
+					continue;
+				tryRelaxNeighbor(edge.targetPoly, &edge.link);
+			}
 		}
 	}
 
@@ -924,11 +1030,111 @@ bool NavMesh::FindPath(const vec3& startWorld, const vec3& goalWorld, std::vecto
 	portalLeft.reserve(polyPath.size() + 1);
 	portalRight.reserve(polyPath.size() + 1);
 
+	outWaypoints.push_back(startSnapped);
 	portalLeft.push_back(startSnapped);
 	portalRight.push_back(startSnapped);
 
+	const auto appendWalkingSegment = [&](const vec3& end)
+	{
+		portalLeft.push_back(end);
+		portalRight.push_back(end);
+
+		vec3 portalApex = portalLeft.front();
+		vec3 leftBound = portalLeft.front();
+		vec3 rightBound = portalLeft.front();
+		size_t apexIndex = 0;
+		size_t leftIndex = 0;
+		size_t rightIndex = 0;
+
+		auto pushWaypointUnique = [&](const vec3& wp)
+		{
+			if (outWaypoints.empty() || glm::distance(outWaypoints.back(), wp) > 1e-3f)
+			{
+				outWaypoints.push_back(wp);
+			}
+		};
+
+		const auto sameXZ = [](const vec3& a, const vec3& b) -> bool
+		{
+			return std::abs(a.x - b.x) <= 1e-5f && std::abs(a.z - b.z) <= 1e-5f;
+		};
+
+		for (size_t i = 1; i < portalLeft.size(); ++i)
+		{
+			const vec3& newLeft = portalLeft[i];
+			const vec3& newRight = portalRight[i];
+
+			// 오른쪽 경계 갱신
+			if (TriArea2DXZ(portalApex, rightBound, newRight) >= 0.0f)
+			{
+				if (sameXZ(portalApex, rightBound) || TriArea2DXZ(portalApex, leftBound, newRight) < 0.0f)
+				{
+					rightBound = newRight;
+					rightIndex = i;
+				}
+				else
+				{
+					pushWaypointUnique(leftBound);
+					portalApex = leftBound;
+					apexIndex = leftIndex;
+					leftBound = portalApex;
+					rightBound = portalApex;
+					leftIndex = apexIndex;
+					rightIndex = apexIndex;
+					i = apexIndex;
+					continue;
+				}
+			}
+
+			// 왼쪽 경계 갱신
+			if (TriArea2DXZ(portalApex, leftBound, newLeft) <= 0.0f)
+			{
+				if (sameXZ(portalApex, leftBound) || TriArea2DXZ(portalApex, rightBound, newLeft) > 0.0f)
+				{
+					leftBound = newLeft;
+					leftIndex = i;
+				}
+				else
+				{
+					pushWaypointUnique(rightBound);
+					portalApex = rightBound;
+					apexIndex = rightIndex;
+					leftBound = portalApex;
+					rightBound = portalApex;
+					leftIndex = apexIndex;
+					rightIndex = apexIndex;
+					i = apexIndex;
+					continue;
+				}
+			}
+		}
+
+		pushWaypointUnique(end);
+		portalLeft.clear();
+		portalRight.clear();
+	};
+
 	for (size_t i = 0; i + 1 < polyPath.size(); ++i)
 	{
+		if (useMovementEdges)
+		{
+			const auto* movement = incomingMovement[static_cast<size_t>(polyPath[i + 1])];
+			if (movement)
+			{
+				appendWalkingSegment(movement->start);
+				// Preserve exact endpoints, including two consecutive links sharing an endpoint.
+				if (outWaypoints.back() != movement->start)
+				{
+					outWaypoints.push_back(movement->start);
+				}
+				outTraversals->push_back({ outWaypoints.size(), *movement });
+				outWaypoints.push_back(movement->end);
+				portalLeft.push_back(movement->end);
+				portalRight.push_back(movement->end);
+				continue;
+			}
+		}
+
 		vec3 left(0.0f);
 		vec3 right(0.0f);
 		if (GetPortalEdge(polyPath[i], polyPath[i + 1], left, right))
@@ -938,82 +1144,7 @@ bool NavMesh::FindPath(const vec3& startWorld, const vec3& goalWorld, std::vecto
 		}
 	}
 
-	portalLeft.push_back(goalSnapped);
-	portalRight.push_back(goalSnapped);
-
-	outWaypoints.push_back(startSnapped);
-
-	vec3 portalApex = startSnapped;
-	vec3 leftBound = startSnapped;
-	vec3 rightBound = startSnapped;
-	size_t apexIndex = 0;
-	size_t leftIndex = 0;
-	size_t rightIndex = 0;
-
-	auto pushWaypointUnique = [&](const vec3& wp)
-	{
-		if (outWaypoints.empty() || glm::distance(outWaypoints.back(), wp) > 1e-3f)
-		{
-			outWaypoints.push_back(wp);
-		}
-	};
-
-	const auto sameXZ = [](const vec3& a, const vec3& b) -> bool
-	{
-		return std::abs(a.x - b.x) <= 1e-5f && std::abs(a.z - b.z) <= 1e-5f;
-	};
-
-	for (size_t i = 1; i < portalLeft.size(); ++i)
-	{
-		const vec3& newLeft = portalLeft[i];
-		const vec3& newRight = portalRight[i];
-
-		// 오른쪽 경계 갱신
-		if (TriArea2DXZ(portalApex, rightBound, newRight) >= 0.0f)
-		{
-			if (sameXZ(portalApex, rightBound) || TriArea2DXZ(portalApex, leftBound, newRight) < 0.0f)
-			{
-				rightBound = newRight;
-				rightIndex = i;
-			}
-			else
-			{
-				pushWaypointUnique(leftBound);
-				portalApex = leftBound;
-				apexIndex = leftIndex;
-				leftBound = portalApex;
-				rightBound = portalApex;
-				leftIndex = apexIndex;
-				rightIndex = apexIndex;
-				i = apexIndex;
-				continue;
-			}
-		}
-
-		// 왼쪽 경계 갱신
-		if (TriArea2DXZ(portalApex, leftBound, newLeft) <= 0.0f)
-		{
-			if (sameXZ(portalApex, leftBound) || TriArea2DXZ(portalApex, rightBound, newLeft) > 0.0f)
-			{
-				leftBound = newLeft;
-				leftIndex = i;
-			}
-			else
-			{
-				pushWaypointUnique(rightBound);
-				portalApex = rightBound;
-				apexIndex = rightIndex;
-				leftBound = portalApex;
-				rightBound = portalApex;
-				leftIndex = apexIndex;
-				rightIndex = apexIndex;
-				i = apexIndex;
-				continue;
-			}
-		}
-	}
-
-	pushWaypointUnique(goalSnapped);
+	appendWalkingSegment(goalSnapped);
 	return !outWaypoints.empty();
 }
 
@@ -1204,6 +1335,7 @@ bool NavMesh::LoadFromFile(const std::filesystem::path& path)
 	}
 
 	m_Data = std::move(loaded);
+	m_MovementEdges.clear();
 	return true;
 }
 

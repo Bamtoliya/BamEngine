@@ -8,6 +8,7 @@
 #include "EditorSettingsService.h"
 #include "InputActionSettings.h"
 #include "InputManager.h"
+#include "NavigationSystem.h"
 #include "GraphGameplayLibrary.h"
 #include <chrono>
 
@@ -48,6 +49,11 @@ void PIEManager::StartPlay()
     }
 
     // 스냅샷 저장에 성공한 뒤 에디터의 프리뷰와 선택을 정리한다.
+    if (auto* scene = SceneManager::Get().GetCurrentScene())
+    {
+        scene->UpdateHierarchyFlags();
+        Engine::NavigationSystem::RefreshSceneMovementLinks(*scene);
+    }
     Engine::AudioManager::Get().StopAllSounds();
     SelectionManager::Get().ClearSelection(true);
     m_State = EPlayState::Play;

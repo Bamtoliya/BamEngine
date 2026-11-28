@@ -18,6 +18,7 @@ History,Command.RenameScene,Rename scene,씬 이름 변경
 History,Command.ReorderEntities,Reorder Entities,엔티티 순서 변경
 History,Command.Reparent,Change parent,부모 변경
 History,Command.Transform,Transform,변환
+History,Command.MoveNavMeshLanding,Move NavMesh landing point,NavMesh 착지점 이동
 History,Command.UIRenderOrder,UI render order,UI 렌더 순서
 History,Command.UITransform,UI transform,UI 변환
 History,Command.UnpackPrefab,Unpack Prefab,프리팹 연결 해제

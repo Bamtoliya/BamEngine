@@ -8,6 +8,7 @@
 #include "WorldTransformComponent.h"
 #include "TransformSystem.h"
 #include "ColliderComponent.h"
+#include "KinematicCharacterSystem.h"
 #include "TerrainComponent.h"
 #include "TagComponent.h"
 
@@ -593,6 +594,317 @@ namespace
 	}
 }
 
+static bool TestSceneMovementLinkRefresh(const NavMesh& bakedMesh, const vec3& jumpStart, const vec3& jumpEnd,
+	const vec3& dropEnd)
+{
+	std::unique_ptr<Scene, ReleaseObject> scene(Scene::Create());
+	if (!scene)
+	{
+		return false;
+	}
+
+	const auto entity = scene->CreateEntity().GetEntityHandle();
+	auto& world = scene->GetRegistry();
+	auto& transform = world.get_or_emplace<TransformComponent>(entity);
+	if (!transform.SetLocalPosition(jumpStart))
+	{
+		return false;
+	}
+	auto& link = world.emplace<NavMeshLinkComponent>(entity);
+	link.landingOffset = jumpEnd - jumpStart;
+
+	auto mesh = std::make_shared<NavMesh>();
+	mesh->SetData(bakedMesh.GetData());
+	if (!mesh->AddMovementLink({ jumpEnd, dropEnd, ENavMeshMovement::Drop }))
+	{
+		return false;
+	}
+	NavigationSystem::SetSceneNavMesh(scene.get(), mesh);
+
+	std::vector<vec3> path;
+	std::vector<NavMeshPathTraversal> traversals;
+	if (!mesh->FindPath(jumpStart, dropEnd, path, traversals) || traversals.size() != 2)
+	{
+		return false;
+	}
+	if (mesh->FindPath(jumpEnd, jumpStart, path, traversals))
+	{
+		return false;
+	}
+
+	link.bidirectional = true;
+	NavigationSystem::RefreshSceneMovementLinks(*scene);
+	if (!mesh->FindPath(jumpEnd, jumpStart, path, traversals) || traversals.size() != 1 ||
+		mesh->FindPath(dropEnd, jumpEnd, path, traversals))
+	{
+		return false;
+	}
+
+	link.enabled = false;
+	NavigationSystem::RefreshSceneMovementLinks(*scene);
+	return !mesh->FindPath(jumpStart, dropEnd, path, traversals) &&
+		mesh->FindPath(jumpEnd, dropEnd, path, traversals) && traversals.size() == 1;
+}
+
+static bool TestNavMeshMovementLinks()
+{
+	NavMeshBuildInput input;
+	input.AddQuad({ 0, 2, 0 }, { 0, 2, 2 }, { 2, 2, 2 }, { 2, 2, 0 });
+	input.AddQuad({ 5, 2, 0 }, { 5, 2, 2 }, { 7, 2, 2 }, { 7, 2, 0 });
+	input.AddQuad({ 5, 0, 0 }, { 5, 0, 2 }, { 7, 0, 2 }, { 7, 0, 0 });
+
+	const vec3 jumpStart(1.5f, 2.0f, 0.5f);
+	const vec3 jumpEnd(5.5f, 2.0f, 1.5f);
+	const vec3 dropEnd(5.5f, 0.0f, 1.5f);
+	auto mesh = std::make_shared<NavMesh>();
+	if (!mesh->Build(input) ||
+		!mesh->CanAddMovementLink({ jumpStart, jumpEnd, ENavMeshMovement::Jump }) ||
+		mesh->CanAddMovementLink({ jumpStart, jumpEnd + vec3(0.0f, 1.0f, 0.0f), ENavMeshMovement::Jump }) ||
+		mesh->CanAddMovementLink({ dropEnd, jumpEnd, ENavMeshMovement::Drop }) ||
+		mesh->AddMovementLink({ dropEnd, jumpEnd, ENavMeshMovement::Drop }) ||
+		!mesh->AddMovementLink({ jumpStart, jumpEnd, ENavMeshMovement::Jump, 1.0f, 1.0f }) ||
+		!mesh->AddMovementLink({ jumpEnd, dropEnd, ENavMeshMovement::Drop, 0.5f }))
+	{
+		return false;
+	}
+
+	std::vector<vec3> path;
+	std::vector<NavMeshPathTraversal> traversals;
+	if (mesh->FindPath(jumpStart, dropEnd, path) ||
+		mesh->FindPath(dropEnd, jumpStart, path, traversals) ||
+		!mesh->FindPath(jumpStart, dropEnd, path, traversals) || traversals.size() != 2 ||
+		traversals[0].link.movement != ENavMeshMovement::Jump ||
+		traversals[1].link.movement != ENavMeshMovement::Drop ||
+		traversals[0].endWaypointIndex + 1 != traversals[1].endWaypointIndex)
+	{
+		return false;
+	}
+
+	const NavMeshMovementLink excluded = traversals.front().link;
+	if (mesh->FindPath(jumpStart, dropEnd, path, traversals, { &excluded, 1 }) ||
+		!mesh->FindPath(jumpStart, dropEnd, path, traversals) || traversals.size() != 2)
+	{
+		return false;
+	}
+
+	entt::registry world;
+	world.ctx().emplace<std::shared_ptr<NavMesh>>(mesh);
+	const auto entity = world.create();
+	auto& tr = world.emplace<TransformComponent>(entity);
+	if (!tr.SetLocalPosition(jumpStart))
+	{
+		return false;
+	}
+	auto& agent = world.emplace<NavAgentComponent>(entity);
+	agent.SetDestination(dropEnd);
+	bool sawJumpArc = false;
+	bool sawVerticalDrop = false;
+	bool retargetedInAir = false;
+	for (int step = 0; step < 32 && !agent.reachedDestination; ++step)
+	{
+		NavigationSystem::ProcessRegistry(world, 0.125f, nullptr);
+		sawJumpArc |= tr.position.y > 2.9f;
+		sawVerticalDrop |= tr.position.y < 2.0f && tr.position.y > 0.0f &&
+			std::abs(tr.position.x - dropEnd.x) < 1e-4f && agent.velocity.y < 0.0f;
+		if (sawJumpArc && !retargetedInAir)
+		{
+			agent.SetDestination(dropEnd);
+			retargetedInAir = agent.pathPending && agent.traversalElapsed > 0.0f;
+		}
+	}
+	return retargetedInAir && sawVerticalDrop && agent.reachedDestination && glm::distance(tr.position, dropEnd) < 1e-4f &&
+		TestSceneMovementLinkRefresh(*mesh, jumpStart, jumpEnd, dropEnd);
+}
+
+static bool TestCharacterControllerMovementLink(bool blocked, bool hasAlternate)
+{
+	std::unique_ptr<Scene, ReleaseObject> scene(Scene::Create());
+	std::unique_ptr<KinematicCharacterSystem, ReleaseObject> controllerSystem(KinematicCharacterSystem::Create());
+	if (!scene || !controllerSystem)
+		return false;
+	scene->SetActive(true);
+	auto& world = scene->GetRegistry();
+
+	const auto makeEntity = [&](const vec3& position)
+	{
+		const auto entity = scene->CreateEntity().GetEntityHandle();
+		auto& transform = world.get_or_emplace<TransformComponent>(entity);
+		auto& worldTransform = world.get_or_emplace<WorldTransformComponent>(entity);
+		return transform.SetLocalPosition(position) && TransformSystem::UpdateRootWorld(transform, worldTransform)
+			? entity : entt::null;
+	};
+	const auto addBox = [&](const vec3& center, const vec3& size)
+	{
+		const auto entity = makeEntity(center);
+		BoxShape shape;
+		shape.Size = size;
+		return entity != entt::null && world.emplace<ColliderComponent>(entity).SetShape(shape);
+	};
+	if (!addBox({ -4.0f, 1.75f, 0.0f }, { 4.0f, 0.5f, 4.0f }) ||
+		!addBox({ 2.0f, 1.75f, 0.0f }, { 4.0f, 0.5f, 4.0f }) ||
+		!addBox({ 7.0f, 0.25f, 0.0f }, { 4.0f, 0.5f, 4.0f }))
+		return false;
+
+	auto mesh = std::make_shared<NavMesh>();
+	if (!mesh->BuildFromScene(*scene) ||
+		!mesh->AddMovementLink({ { -2.18f, 2.0f, 0.0f }, { 0.32f, 2.0f, 0.0f }, ENavMeshMovement::Jump }) ||
+		!mesh->AddMovementLink({ { 3.9f, 2.0f, 0.0f }, { 5.2f, 0.5f, 0.0f }, ENavMeshMovement::Drop }))
+		return false;
+	if (hasAlternate &&
+		!mesh->AddMovementLink({ { -2.35f, 2.0f, 1.4f }, { 0.32f, 2.0f, 1.4f }, ENavMeshMovement::Jump }))
+		return false;
+	if (blocked && !addBox({ -1.56f, 3.75f, 0.0f }, { 0.35f, 4.5f, 1.25f }))
+		return false;
+	NavigationSystem::SetSceneNavMesh(scene.get(), mesh);
+
+	const auto character = makeEntity({ -5.0f, 2.0f, 0.0f });
+	if (character == entt::null)
+		return false;
+	auto& agent = world.emplace<NavAgentComponent>(character);
+	agent.moveSpeed = 5.0f;
+	agent.autoRepath = true;
+	const vec3 goal(8.0f, 0.5f, 0.0f);
+	if (!blocked)
+	{
+		agent.clickToMove = true;
+		mat4 inverseViewProjection(1.0f);
+		inverseViewProjection[2] = vec4(0.0f, -6.0f, 0.0f, 0.0f);
+		inverseViewProjection[3] = vec4(-4.0f, 5.0f, 0.0f, 1.0f);
+		const vec2 center(0.5f);
+		if (!NavigationSystem::TrySetClickDestination(*scene, inverseViewProjection, center) ||
+			glm::distance(agent.targetPosition, vec3(-4.0f, 2.0f, 0.0f)) > 1e-3f)
+			return false;
+		const vec3 clickedDestination = agent.targetPosition;
+		inverseViewProjection[3].x = 50.0f;
+		if (NavigationSystem::TrySetClickDestination(*scene, inverseViewProjection, center) ||
+			agent.targetPosition != clickedDestination)
+			return false;
+
+		inverseViewProjection[3].x = -3.5f;
+		if (NavigationSystem::TrySetClickDestination(*scene, inverseViewProjection, center, true))
+			return false;
+		agent.clickRetargetCooldown = 0.0f;
+		if (!NavigationSystem::TrySetClickDestination(*scene, inverseViewProjection, center, true) ||
+			glm::distance(agent.targetPosition, vec3(-3.5f, 2.0f, 0.0f)) > 1e-3f)
+			return false;
+		agent.clickRetargetCooldown = 0.0f;
+		inverseViewProjection[3].x = -3.4f;
+		if (NavigationSystem::TrySetClickDestination(*scene, inverseViewProjection, center, true))
+			return false;
+	}
+	agent.SetDestination(goal);
+	auto& controller = world.emplace<CharacterControllerComponent>(character);
+	controller.Height = 1.2f;
+	controller.Radius = 0.3f;
+	controller.Center.y = 0.6f;
+	controller.JumpForce = 10.0f;
+	controller.AirControl = 1.0f;
+	controller.AutoUpdateAnimator = false;
+
+	const auto& transform = world.get<TransformComponent>(character);
+	bool jumped = false;
+	bool excludedBlockedLink = false;
+	bool jumpedOnAlternate = false;
+	for (int step = 0; step < 600 && !agent.reachedDestination && !agent.movementFailed; ++step)
+	{
+		constexpr f32 dt = 1.0f / 60.0f;
+		NavigationSystem::ProcessScene(*scene, dt);
+		controllerSystem->OnUpdate(world, { scene.get() }, dt);
+		jumped |= transform.position.y > 2.2f && !controller.IsGrounded;
+		excludedBlockedLink |= !agent.excludedMovementLinks.empty();
+		jumpedOnAlternate |= transform.position.y > 2.2f && transform.position.z > 1.0f && !controller.IsGrounded;
+		if (blocked && std::abs(transform.position.x + 1.56f) < 0.175f &&
+			std::abs(transform.position.z) < 0.625f && transform.position.y >= 1.5f)
+			return false;
+	}
+
+	if (blocked && !hasAlternate)
+		return jumped && excludedBlockedLink && agent.movementFailed && !agent.reachedDestination;
+	return jumped && agent.reachedDestination && controller.IsGrounded &&
+		excludedBlockedLink == blocked && jumpedOnAlternate == blocked &&
+		glm::distance(goal, transform.position) <= agent.stoppingDistance + 0.05f;
+}
+
+static bool TestCrowdAvoidance(bool narrow)
+{
+	std::unique_ptr<Scene, ReleaseObject> scene(Scene::Create());
+	if (!scene)
+		return false;
+	scene->SetActive(true);
+	auto mesh = std::make_shared<NavMesh>();
+	NavMeshBuildInput input;
+	const f32 halfWidth = narrow ? 0.1f : 3.0f;
+	input.AddQuad({ -5, 0, -halfWidth }, { -5, 0, halfWidth }, { 5, 0, halfWidth }, { 5, 0, -halfWidth });
+	if (!mesh->Build(input))
+		return false;
+	NavigationSystem::SetSceneNavMesh(scene.get(), mesh);
+	auto& world = scene->GetRegistry();
+	const auto add = [&](f32 x)
+	{
+		const auto entity = scene->CreateEntity().GetEntityHandle();
+		auto& transform = world.get_or_emplace<TransformComponent>(entity);
+		auto& cache = world.get_or_emplace<WorldTransformComponent>(entity);
+		if (!transform.SetLocalPosition({ x, 0, 0 }) || !TransformSystem::UpdateRootWorld(transform, cache))
+			return entt::entity(entt::null);
+		auto& agent = world.emplace<NavAgentComponent>(entity);
+		agent.avoidAgents = true;
+		agent.SetDestination({ -x * 4, 0, 0 });
+		world.emplace<CharacterControllerComponent>(entity).IsGrounded = true;
+		return entity;
+	};
+	const auto a = add(-0.75f);
+	const auto b = add(0.75f);
+	if (a == entt::null || b == entt::null)
+		return false;
+	NavigationSystem::ProcessScene(*scene, 1.0f / 60.0f);
+	NavigationSystem::ProcessScene(*scene, 1.0f / 60.0f);
+	if (narrow)
+		return world.get<CharacterControllerComponent>(a).MoveInput.x > 0.9f &&
+			world.get<CharacterControllerComponent>(b).MoveInput.x > 0.9f;
+	return world.get<CharacterControllerComponent>(a).MoveInput.z < -0.05f &&
+		world.get<CharacterControllerComponent>(b).MoveInput.z > 0.05f;
+}
+
+static bool TestSharedMovementLink()
+{
+	std::unique_ptr<Scene, ReleaseObject> scene(Scene::Create());
+	if (!scene)
+		return false;
+	scene->SetActive(true);
+	auto& world = scene->GetRegistry();
+	const auto addAgent = [&](const vec3& start, const vec3& end)
+	{
+		const auto entity = scene->CreateEntity().GetEntityHandle();
+		auto& transform = world.get_or_emplace<TransformComponent>(entity);
+		auto& cache = world.get_or_emplace<WorldTransformComponent>(entity);
+		if (!transform.SetLocalPosition(start) || !TransformSystem::UpdateRootWorld(transform, cache))
+			return entt::entity(entt::null);
+		auto& agent = world.emplace<NavAgentComponent>(entity);
+		agent.hasDestination = true;
+		agent.avoidAgents = true;
+		agent.path = { start, end };
+		agent.pathTraversals = { { 1, { start, end } } };
+		world.emplace<CharacterControllerComponent>(entity).IsGrounded = true;
+		return entity;
+	};
+	const vec3 start(0.0f);
+	const vec3 end(3.0f, 0.0f, 0.0f);
+	const auto first = addAgent(start, end);
+	const auto second = addAgent(end, start);
+	if (first == entt::null || second == entt::null)
+		return false;
+	auto& a = world.get<NavAgentComponent>(first);
+	auto& b = world.get<NavAgentComponent>(second);
+	NavigationSystem::ProcessScene(*scene, 1.0f / 60.0f);
+	if (a.currentWaypointIndex + b.currentWaypointIndex != 1)
+		return false;
+	auto& waiting = a.currentWaypointIndex == 0 ? a : b;
+	auto& occupying = a.currentWaypointIndex == 1 ? a : b;
+	occupying.Stop();
+	NavigationSystem::ProcessScene(*scene, 1.0f / 60.0f);
+	return waiting.currentWaypointIndex == 1;
+}
+
 int main()
 {
 	std::cout << "[NavigationAICheck] Running NavGrid & A* Pathfinding tests...\n";
@@ -630,6 +942,29 @@ int main()
 		return 1;
 	}
 
+	if (!TestNavMeshMovementLinks())
+	{
+		std::cerr << "[NavigationAICheck] FAILED: directional NavMesh jump and drop links\n";
+		return 1;
+	}
+
+	if (!TestCharacterControllerMovementLink(false, true) || !TestCharacterControllerMovementLink(true, true) ||
+		!TestCharacterControllerMovementLink(true, false))
+	{
+		std::cerr << "[NavigationAICheck] FAILED: KCC NavMesh traversal, blocked-link reroute or stop\n";
+		return 1;
+	}
+
+	if (!TestCrowdAvoidance(false) || !TestCrowdAvoidance(true))
+	{
+		std::cerr << "[NavigationAICheck] FAILED: opposing KCC agents did not steer apart\n";
+		return 1;
+	}
+	if (!TestSharedMovementLink())
+	{
+		std::cerr << "[NavigationAICheck] FAILED: shared link entry was not serialized\n";
+		return 1;
+	}
 	std::cout << "[NavigationAICheck] All tests PASSED successfully!\n";
 	return 0;
 }

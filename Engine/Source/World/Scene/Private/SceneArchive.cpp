@@ -624,7 +624,10 @@ archive::ArchiveResult Scene::CreateFromArchive(const archive::IArchive& ar, Sce
     {
         auto navMesh = std::make_shared<NavMesh>();
         if (navMesh->LoadFromFile(NavMesh::ResolveDataPath(candidate->m_NavMeshPath)))
+        {
+            candidate->UpdateHierarchyFlags();
             NavigationSystem::SetSceneNavMesh(candidate.get(), std::move(navMesh));
+        }
     }
     scene = candidate.release();
     return {};

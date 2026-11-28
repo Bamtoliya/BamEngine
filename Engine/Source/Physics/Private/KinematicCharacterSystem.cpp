@@ -94,6 +94,7 @@ void KinematicCharacterSystem::OnUpdate(entt::registry& registry, const vector<S
             if (!IsComponentEnabled<CharacterControllerComponent>(world, entity))
             {
                 kcc.MoveInput = vec3(0.0f);
+                kcc.MoveSpeedOverride = -1.0f;
                 kcc.JumpRequested = false;
                 continue;
             }
@@ -548,7 +549,8 @@ void KinematicCharacterSystem::UpdateCharacter(Scene& scene, entt::entity entity
     const bool hasMoveInput = glm::length2(horizontalInput) > 1.0e-4f;
     const vec3 inputDir = hasMoveInput ? glm::normalize(horizontalInput) : vec3(0.0f);
 
-    const f32 targetSpeed = kcc.IsRunning ? kcc.RunSpeed : kcc.WalkSpeed;
+    const f32 targetSpeed = std::isfinite(kcc.MoveSpeedOverride) && kcc.MoveSpeedOverride >= 0.0f
+        ? kcc.MoveSpeedOverride : (kcc.IsRunning ? kcc.RunSpeed : kcc.WalkSpeed);
     vec3 desiredHorizVel = inputDir * targetSpeed;
 
     if (onSteepSlope)
@@ -851,6 +853,7 @@ void KinematicCharacterSystem::UpdateCharacter(Scene& scene, entt::entity entity
     auto& worldTransform = world.get<WorldTransformComponent>(entity);
     TransformSystem::UpdateRootWorld(transform, worldTransform);
     kcc.MoveInput = vec3(0.0f);
+    kcc.MoveSpeedOverride = -1.0f;
 
     // 8. 애니메이터 파라미터 자동 주입 (Locomotion)
     if (kcc.AutoUpdateAnimator)

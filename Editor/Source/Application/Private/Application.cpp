@@ -9,6 +9,7 @@
 #include "AssetManager.h"
 
 #include "Systems.h"
+#include "NavigationSystem.h"
 #include "PIEManager.h"
 
 #include "ImGuiManager.h"
@@ -512,7 +513,7 @@ EResult Application::InitializeSystem()
     const bool success = addSystems.operator() <
         TransformSystem, MeshRenderSystem, SpriteRenderSystem, SpriteAnimationSystem, TilemapRenderSystem, AnimationSystem,
         ThirdPersonControllerSystem,
-        ParticleSystem, ActionTimelineSystem, CompositeVFXSystem, NetworkSystem, KinematicCharacterSystem,
+        ParticleSystem, ActionTimelineSystem, CompositeVFXSystem, NetworkSystem, NavigationSystem, KinematicCharacterSystem,
         CameraSystem, SpringArmSystem, LightSystem, UIRenderSystem,
         AudioSystem, TerrainSystem, PhysicsSystem, GraphSystem, SplineFollowSystem > ();
 
@@ -818,11 +819,13 @@ void Application::Run(int argc, char* argv[])
         const auto leftClickPosition = input.GetMouseButtonDownScreenPosition(EMouseButton::Left);
         const bool leftClickOutsideGame = input.IsMouseButtonDown(EMouseButton::Left) &&
             (!gameView || !leftClickPosition || !gameView->HitTestGameplayImage(*leftClickPosition));
+        const bool activeEditorItemBlocksGameplay = ImGui::IsAnyItemActive() &&
+            (!gameView || !gameView->HasPassiveBackgroundDrag());
 
         const bool allowGameplay = PIEManager::Get().IsPlaying() &&
             gameView && gameView->IsOpen() && gameView->IsFocused() &&
             input.HasKeyboardFocus() && !leftClickOutsideGame &&
-            !ImGui::GetIO().WantTextInput && !ImGui::IsAnyItemActive() &&
+            !ImGui::GetIO().WantTextInput && !activeEditorItemBlocksGameplay &&
             !imgui.GetDocumentController().HasPendingAction() &&
             !settings.IsWindowChangePending() && !ShortcutManager::Get().IsCapturing() &&
             !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);
@@ -855,6 +858,8 @@ void Application::Run(int argc, char* argv[])
 
         wasPointerOverGameImage = pointerOverGameImage;
         input.EvaluateActionMap("Gameplay", allowGameplay, mouseInput);
+        if (gameView)
+            gameView->HandleClickToMove(input, allowGameplay, pointerBlockedByUI);
 
         if (PIEManager::Get().IsEditing())
             measuredFirstPIEFrame = false;

@@ -412,6 +412,64 @@ Client 시작 설정과 배포는 BuildAndPackagingPlan의 기존 보류 상태�
 - 완료 예제: 적이 도달 가능한 목표를 추적하고 경로 없음·막힌 길·목표 이동을 처리한다.
   질의 예산·재탐색 빈도·동시 에이전트 수를 측정한다.
 
+#### 3D NavMesh 점프·낙하 링크
+
+씬에 저장할 링크는 Inspector에서 **NavMesh Link** 컴포넌트를 추가해 설정한다. 엔티티의 월드 위치가 출발점이고, **Landing Offset**은 엔티티의 로컬 좌표 기준 착지점이다. **Movement Type**, **Duration**, **Jump Height**로 움직임을 지정한다. 낙하는 Jump Height를 사용하지 않는다.
+
+씬 로드, NavMesh 베이크 완료, PIE 시작 시 활성화된 컴포넌트의 링크를 등록한다. 이동 중 컴포넌트를 변경한 경우 다음 로드·베이크·PIE 시작 시 반영한다. 두 끝점이 각각 0.5m 안의 서로 다른 폴리곤에 스냅되어야 한다. 링크가 거부되면 로그에 해당 엔티티 핸들이 출력된다. 씬 JSON에는 컴포넌트를 저장하고, `.bamnavmesh`에는 베이크된 지형만 저장한다.
+
+Scene View의 **Debug → Show Gameplay Gizmos**는 출발점에서 착지점으로 향하는 화살표를 표시한다. 청록색은 등록 가능한 링크, 주황색은 베이크된 NavMesh가 없거나 등록 조건을 충족하지 못한 링크다. 링크 엔티티를 선택하고 **Translate** 모드에서 화살표 끝의 이동 기즈모를 드래그하면 `Landing Offset`이 갱신된다. 출발점은 엔티티의 이동 기즈모에서 편집한다. 착지점 한 번의 드래그는 Undo/Redo 한 단계로 기록된다.
+
+**Jump** 링크의 **Bidirectional**을 켜면 반대쪽 출발점에서도 같은 이동을 등록하고, 양 끝에 방향 화살표를 표시한다. 기존 씬의 기본값은 꺼짐이다. **Drop**은 낮은 쪽으로만 등록되므로 복귀하려면 별도의 Jump 링크를 배치한다.
+
+게임 모듈은 씬의 NavMesh 로드 또는 베이크가 끝난 뒤 링크를 등록한다. 출발점과 착지점을 월드 좌표로 지정한다. 서로 다른 폴리곤에 각각 기본 0.5m 이내로 스냅되어야 하고, 낙하의 착지점은 출발점보다 낮아야 한다. 반대 방향이 필요하면 그 방향의 링크를 따로 등록한다.
+
+```cpp
+auto mesh = Engine::NavigationSystem::GetSceneNavMesh(scene);
+if (mesh && mesh->AddMovementLink({ takeoff, landing, Engine::ENavMeshMovement::Jump, 0.6f, 1.0f }))
+{
+    agent.SetDestination(goalPosition);
+}
+```
+
+`scene`은 씬 포인터, `agent`는 `NavAgentComponent` 참조다. 예제의 링크는 0.6초 동안 이동하며, 점프 중 출발점과 착지점을 잇는 직선보다 최대 1m 위로 올라간다. `ENavMeshMovement::Drop`은 세로 방향으로 가속하는 낙하 궤적을 사용한다. 새 목적지가 들어오면 진행 중인 링크의 착지 직후 경로를 다시 계산한다. `Stop()`은 현재 위치에서 이동을 멈춘다.
+
+- `NavigationSystem`은 이동 정보를 반환하는 `FindPath` 오버로드를 사용한다. 좌표만 반환하는 기존 오버로드는 걷기 경로를 반환한다.
+- 활성 KCC가 없는 에이전트는 링크 궤적을 따라 Transform을 직접 움직인다. 출발·착지 위치와 궤적의 여유 공간은 게임에서 지정한다.
+- 게임 코드로 직접 등록한 링크는 런타임 상태다. `.bamnavmesh`를 다시 로드하거나 베이크한 뒤에는 게임 코드에서 다시 등록한다.
+
+#### KCC가 있는 NavMesh 에이전트
+
+씬의 루트 엔티티에 Nav Agent와 Character Controller를 함께 붙인다. Nav Agent의 Move Speed로 걷고, Jump 링크의 높이와 체공 시간은 KCC의 Jump Force와 Gravity로 결정된다. Drop 링크에서는 착지점 쪽으로 걷고 발판을 벗어나면 KCC의 중력으로 떨어진다. 같은 엔티티에 활성 Third Person Controller가 있으면 수동 입력이 이동을 맡는다.
+
+KCC가 공중에 진입한 뒤 지정 착지점 근처에서 접지했을 때 링크를 완료한다. 링크에 접근하거나 이동하는 중 실패했고 Nav Agent의 **Auto Repath**가 켜져 있으면, 접지 후 가까운 NavMesh 폴리곤에서 기존 목적지까지 다시 탐색한다. 실패한 단방향 링크는 해당 에이전트의 현재 목적지에 한해 제외한다.
+
+대체 경로가 없거나 접지 위치가 NavMesh에서 멀면 `movementFailed`를 설정하고 중단한다. 일반 보행이 막혔거나 Auto Repath가 꺼진 경우에도 중단한다. 게임 코드는 `SetDestination()`으로 새 경로를 요청할 수 있다.
+
+Test의 `NavMeshMovementTest` 씬에서 기존 베이크를 유지한 채 아래 세 가지를 확인한다.
+
+1. `KCC Blocker - Activate for obstruction test`의 Active를 끄고 Play한다. 기본 점프 링크로 완주해야 한다.
+2. 벽의 Active를 켜고 `Alternate Jump Takeoff`의 NavMesh Link를 활성화한다. 벽에 막힌 뒤 착지하고, 대체 링크로 점프해 같은 목적지에 도착해야 한다.
+3. 벽을 켠 상태에서 `Alternate Jump Takeoff`의 NavMesh Link를 비활성화한다. 기본 링크에서 실패한 뒤 다시 벽으로 점프하지 않고 멈춰야 한다.
+
+#### KCC 에이전트 근거리 회피
+
+Test의 `NavMeshCrowdTest` 씬에는 넓은 발판의 양쪽에서 서로 반대쪽 목표로 출발하는 KCC 에이전트 두 개가 있다. 씬을 열고 Play하면 바로 출발하며, 두 에이전트가 서로 비켜 가고 두 목표에 모두 도착하는지 확인한다. 비교할 때는 Stop 후 두 에이전트의 **Avoid Other Agents**를 끄고 다시 Play한다.
+
+**Avoid Other Agents**가 켜진 에이전트는 점프·낙하 출발점에서 같은 링크를 이미 사용하는 활성 KCC 에이전트가 있으면 기다린다. 시점과 종점이 반대인 양방향 점프도 점유를 공유한다. 보행 정체 시간은 출발점에서 대기하는 동안 누적하지 않는다.
+
+양쪽 에이전트가 회피를 켜고 좁은 통로에서 마주쳤을 때 옆으로 비킬 수 없으면, 엔티티 순서로 양보할 한쪽을 정한다. 뒤쪽이 NavMesh에 연결돼 있을 때 그 방향으로 물러나며, 실제로 후퇴하는 동안 보행 정체 타이머를 초기화한다. 교행 공간이 없는 통로에는 전용 대기 지점 탐색이 필요하다.
+
+KCC 에이전트의 **Avoid Other Agents**를 켜면 보행 중 같은 높이의 주변 에이전트에서 벗어나도록 조향한다. 옆으로 비키는 방향에 NavMesh가 있는지 확인하며, 링크 출발점 접근과 점프·낙하 중에는 기존 입력을 사용한다. 넓은 발판에서 두 에이전트의 시작 위치와 목적지를 서로 반대로 설정해 확인한다.
+
+#### NavMesh 클릭 이동
+
+클릭으로 제어할 엔티티의 Nav Agent에서 **Click to Move**를 켠다. 활성 클릭 이동 대상은 씬당 하나를 사용한다. 프로젝트 입력의 `Gameplay` 맵에 버튼 액션 `NavClickMove`를 추가하고 마우스 버튼에 바인딩한다. KCC 이동을 사용할 경우 같은 엔티티의 Third Person Controller는 비활성화한다.
+
+PIE Game View와 Client는 렌더에 사용한 카메라와 마우스 누름 위치로 레이를 만든다. 충돌체의 위쪽 면을 맞히고 그 지점에서 0.5m 안에 NavMesh가 있을 때 목적지를 갱신한다. 버튼을 누른 채 움직이면 0.1초 간격으로 현재 커서를 확인하고, 새 목적지가 기존 지점에서 0.25m 이상 떨어졌을 때 갱신한다. UI가 소비한 입력과 빈 공간에서는 목적지가 유지된다. 버튼을 떼면 마지막 유효 지점까지 이동한다.
+
+Test 프로젝트의 `NavMeshClickMoveTest` 씬을 열어 Play한다. 첫 발판에서 버튼을 누른 채 커서를 옮겨 따라오는지 확인한다. 기본 점프 링크에 Bidirectional이 켜져 있으므로 A와 B를 순서대로 클릭해 왕복을 확인한다. 버튼을 뗐을 때나 발판 사이의 빈 공간으로 옮겼을 때 마지막 유효 목적지가 유지되는지도 확인한다.
+
 ### F. AI 의사결정·인지
 
 - AI 상태 머신·작업·Blackboard·시야/청각 인지부터 검토하고, 실제 복잡성이 생기면 Behavior Tree를 추가한다.
