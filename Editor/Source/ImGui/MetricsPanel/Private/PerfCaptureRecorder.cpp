@@ -42,32 +42,16 @@ namespace
         return result;
     }
 
-    struct Summary
+    bool EndsWith(const std::wstring& text, const std::wstring& suffix)
     {
-        double Mean = 0.0;
-        double P95 = 0.0;
-        double Max = 0.0;
-    };
-
-    Summary Summarize(std::vector<double> values)
-    {
-        Summary summary;
-        if (values.empty())
-            return summary;
-        std::sort(values.begin(), values.end());
-        double sum = 0.0;
-        for (const double v : values)
-            sum += v;
-        summary.Mean = sum / static_cast<double>(values.size());
-        summary.P95 = values[std::min(values.size() - 1, static_cast<std::size_t>(static_cast<double>(values.size()) * 0.95))];
-        summary.Max = values.back();
-        return summary;
+        return text.size() >= suffix.size() && text.compare(text.size() - suffix.size(), suffix.size(), suffix) == 0;
     }
 }
 
 void PerfCaptureRecorder::Start(uint32 frameCount, const std::string& label)
 {
     m_Rows.clear();
+    m_Summary.clear();
     m_ResultPath.clear();
     m_Error.clear();
     m_Target = std::clamp<uint32>(frameCount, 1u, MaxFrames);
@@ -91,8 +75,10 @@ void PerfCaptureRecorder::Stop()
     if (!m_Recording)
         return;
     m_Recording = false;
-    if (!m_Rows.empty())
-        Save();
+    if (m_Rows.empty())
+        return;
+    BuildSummary();
+    Save();
 }
 
 void PerfCaptureRecorder::Sample(f32 dt)
@@ -120,13 +106,22 @@ void PerfCaptureRecorder::Sample(f32 dt)
     row.VRAMMB = frame.MemoryStats.DedicatedVRAMUsageMB;
     row.Descriptors = frame.MemoryStats.AllocatedDescriptors;
     row.RenderSucceeded = frame.RenderSucceeded;
-    const auto& gd = renderer.GetGpuDrivenStats();
-    row.GdCandidates = gd.candidateCount;
-    row.GdBatches = gd.batchCount;
-    row.GdCpuVisible = gd.comparedCpuVisible;
-    row.GdGpuVisible = gd.comparedGpuVisible;
-    row.GdRuns = gd.comparedRuns;
-    row.GdMismatches = gd.mismatchedRuns;
+
+    // 옵션이 꺼져 있으면 통계 객체에는 이전에 켰을 때의 값이 남아 있으므로 기록하지 않는다.
+    row.GdEnabled = renderer.IsGpuDrivenGeometryEnabled();
+    if (row.GdEnabled)
+    {
+        const auto& gd = renderer.GetGpuDrivenStats();
+        row.GdCompare = renderer.IsGpuDrivenCompareEnabled();
+        row.GdCullCpuMs = gd.cullCpuMs;
+        row.GdTotalCpuMs = gd.totalCpuMs;
+        row.GdCandidates = gd.candidateCount;
+        row.GdBatches = gd.batchCount;
+        row.GdCpuVisible = gd.comparedCpuVisible;
+        row.GdGpuVisible = gd.comparedGpuVisible;
+        row.GdRuns = gd.comparedRuns;
+        row.GdMismatches = gd.mismatchedRuns;
+    }
     for (const auto& pass : frame.PassMetrics)
     {
         // 같은 이름의 패스가 한 프레임에 여러 번(뷰포트마다) 실행되면 시간을 합산한다.
@@ -138,6 +133,76 @@ void PerfCaptureRecorder::Sample(f32 dt)
 
     if (m_Rows.size() >= m_Target)
         Stop();
+}
+
+void PerfCaptureRecorder::BuildSummary()
+{
+    m_Summary.clear();
+
+    const auto add = [this](const char* csvName, const char* labelKey, std::vector<double> values)
+        {
+            if (values.empty())
+                return;
+            std::sort(values.begin(), values.end());
+            double sum = 0.0;
+            for (const double v : values)
+                sum += v;
+            SummaryRow row;
+            row.CsvName = csvName;
+            row.LabelKey = labelKey;
+            row.Mean = sum / static_cast<double>(values.size());
+            row.P95 = values[std::min(values.size() - 1, static_cast<std::size_t>(static_cast<double>(values.size()) * 0.95))];
+            row.Max = values.back();
+            m_Summary.push_back(row);
+        };
+    const auto column = [this](auto selector, bool gdOnly = false)
+        {
+            std::vector<double> values;
+            values.reserve(m_Rows.size());
+            for (const auto& row : m_Rows)
+            {
+                if (!gdOnly || row.GdEnabled)
+                    values.push_back(static_cast<double>(selector(row)));
+            }
+            return values;
+        };
+
+    add("DeltaMs", "Metrics.CaptureMetricDelta", column([](const Row& r) { return r.DeltaMs; }));
+    add("TotalCPUMs", "Metrics.CaptureMetricCPU", column([](const Row& r) { return r.CPUMs; }));
+    add("TotalGPUMs", "Metrics.CaptureMetricGPU", column([](const Row& r) { return r.GPUMs; }));
+    add("DrawCalls", "Metrics.CaptureMetricDraws", column([](const Row& r) { return r.DrawCalls + r.IndexedDrawCalls; }));
+
+    // 뷰 이름이 앞에 붙은 Geometry 패스(예: "Scene View_GeometryPass") 중 첫 번째를 요약한다.
+    std::wstring geometryPass;
+    for (const auto& row : m_Rows)
+    {
+        for (const auto& [name, sample] : row.Passes)
+        {
+            if (EndsWith(name, L"_GeometryPass") || name == L"GeometryPass")
+            {
+                geometryPass = name;
+                break;
+            }
+        }
+        if (!geometryPass.empty())
+            break;
+    }
+    if (!geometryPass.empty())
+    {
+        const auto passColumn = [&](bool gpu)
+            {
+                return column([&](const Row& r)
+                    {
+                        const auto found = r.Passes.find(geometryPass);
+                        return found == r.Passes.end() ? 0.0f : (gpu ? found->second.GPUTimeMs : found->second.CPUTimeMs);
+                    });
+            };
+        add("GeometryPassCPUMs", "Metrics.CaptureMetricGeoCPU", passColumn(false));
+        add("GeometryPassGPUMs", "Metrics.CaptureMetricGeoGPU", passColumn(true));
+    }
+
+    add("GdCullCpuMs", "Metrics.CaptureMetricCullCpu", column([](const Row& r) { return r.GdCullCpuMs; }, true));
+    add("GdTotalCpuMs", "Metrics.CaptureMetricGdCpu", column([](const Row& r) { return r.GdTotalCpuMs; }, true));
 }
 
 void PerfCaptureRecorder::Save()
@@ -177,10 +242,11 @@ void PerfCaptureRecorder::Save()
 #endif
     out << "# gpuDrivenGeometryAtStart=" << (m_GpuDrivenEnabled ? 1 : 0) << "\n";
     out << "# frames=" << m_Rows.size() << " (target " << m_Target << ")\n";
-    out << "# note=RHI last-frame metrics sampled once per editor frame; frames with no draw calls are skipped; pass columns sum repeated passes\n";
+    out << "# note=RHI last-frame metrics sampled once per editor frame; frames with no draw calls are skipped; "
+           "pass columns sum repeated passes; Gd* columns are empty while the option is off\n";
 
     out << "Frame,DeltaMs,TotalCPUMs,TotalGPUMs,DrawCalls,IndexedDrawCalls,Vertices,Indices,VRAMMB,Descriptors,RenderOk,"
-           "GdCandidates,GdBatches,GdCpuVisible,GdGpuVisible,GdRuns,GdMismatches";
+           "GdEnabled,GdCompare,GdCullCpuMs,GdTotalCpuMs,GdCandidates,GdBatches,GdCpuVisible,GdGpuVisible,GdRuns,GdMismatches";
     for (const auto& name : passNames)
     {
         const std::string utf8 = Engine::Unicode::WideToUtf8(name);
@@ -195,9 +261,21 @@ void PerfCaptureRecorder::Save()
     {
         out << index++ << "," << number(row.DeltaMs) << "," << number(row.CPUMs) << "," << number(row.GPUMs) << ","
             << row.DrawCalls << "," << row.IndexedDrawCalls << "," << row.Vertices << "," << row.Indices << ","
-            << row.VRAMMB << "," << row.Descriptors << "," << (row.RenderSucceeded ? 1 : 0) << ","
-            << row.GdCandidates << "," << row.GdBatches << "," << row.GdCpuVisible << "," << row.GdGpuVisible << ","
-            << row.GdRuns << "," << row.GdMismatches;
+            << row.VRAMMB << "," << row.Descriptors << "," << (row.RenderSucceeded ? 1 : 0) << "," << (row.GdEnabled ? 1 : 0) << ",";
+        if (row.GdEnabled)
+        {
+            out << (row.GdCompare ? 1 : 0) << "," << number(row.GdCullCpuMs) << "," << number(row.GdTotalCpuMs) << ","
+                << row.GdCandidates << "," << row.GdBatches << ",";
+            // 비교를 끄면 CPU/GPU 가시 수와 비교 횟수는 갱신되지 않으므로 비운다.
+            if (row.GdCompare)
+                out << row.GdCpuVisible << "," << row.GdGpuVisible << "," << row.GdRuns << "," << row.GdMismatches;
+            else
+                out << ",,,";
+        }
+        else
+        {
+            out << ",,,,,,,,"; // Gd 열 9개를 모두 비운다(열 사이 구분자 8개)
+        }
         for (const auto& name : passNames)
         {
             const auto found = row.Passes.find(name);
@@ -208,23 +286,11 @@ void PerfCaptureRecorder::Save()
     }
 
     // 표 도구 없이 바로 비교할 수 있게 주요 값의 요약을 끝에 남긴다.
-    const auto column = [&](auto selector)
-        {
-            std::vector<double> values;
-            values.reserve(m_Rows.size());
-            for (const auto& row : m_Rows)
-                values.push_back(static_cast<double>(selector(row)));
-            return Summarize(std::move(values));
-        };
-    const auto writeSummary = [&](const char* name, const Summary& summary)
-        {
-            out << "# summary " << name << " mean=" << number(summary.Mean) << " p95=" << number(summary.P95)
-                << " max=" << number(summary.Max) << "\n";
-        };
-    writeSummary("DeltaMs", column([](const Row& r) { return r.DeltaMs; }));
-    writeSummary("TotalCPUMs", column([](const Row& r) { return r.CPUMs; }));
-    writeSummary("TotalGPUMs", column([](const Row& r) { return r.GPUMs; }));
-    writeSummary("DrawCalls", column([](const Row& r) { return r.DrawCalls + r.IndexedDrawCalls; }));
+    for (const auto& summary : m_Summary)
+    {
+        out << "# summary " << summary.CsvName << " mean=" << number(summary.Mean) << " p95=" << number(summary.P95)
+            << " max=" << number(summary.Max) << "\n";
+    }
 
     out.flush();
     if (!out)

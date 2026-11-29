@@ -88,6 +88,7 @@
         "${EDITOR_SOURCE_DIR}/ImGui/MetricsPanel/Private/NetworkMetricsWidget.cpp"
         "${EDITOR_SOURCE_DIR}/ImGui/MetricsPanel/Private/PerfCaptureRecorder.cpp"
         "${EDITOR_SOURCE_DIR}/ImGui/MetricsPanel/Private/MetricsPanelPlugin.cpp"
+        "${EDITOR_SOURCE_DIR}/ImGui/Private/EditorUI.cpp"
     )
     bam_add_editor_panel_plugin(EditorNetworkProfilerPanel "${EDITOR_SOURCE_DIR}/ImGui/NetworkProfilerPanel"
         "${EDITOR_SOURCE_DIR}/ImGui/NetworkProfilerPanel/Private/NetworkProfilerPanel.cpp"

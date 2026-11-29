@@ -349,7 +349,7 @@ Engine·Render·Editor·Client 계획에서 무엇을 먼저 연결하고 무엇
 - 텍스처 밉맵(Mipmap) 체인 구축 및 GPU 블록 압축(BC7/DDS) ([RenderingDevelopmentPlan.md](RenderingDevelopmentPlan.md) S2-D): CPU `stb_image_resize2` 기반 Mip 0 ~ Mip N 런타임 다운샘플링 체인 생성 및 RHI 다중 서브리소스 업로드(`UploadTextureData`)를 지원하고, 에셋 임포트 시 `DirectXTex`(`texconv`) 오프라인 BC7/DDS 베이킹 파이프라인을 구축하여 원거리 텍스처 앨리어싱 해소 및 VRAM 대역폭을 최적화한다.
 - Engine 14절: 해당 예제에 필요한 캐릭터 이동·게임 저장·카메라·오디오·UI 위젯·타일맵·비동기 로딩을 작은 흐름으로 연결한다. 2D 제작은 [스프라이트 그리기 모드와 2D 타일맵](EngineDevelopmentPlan.md#l-스프라이트-그리기-모드와-2d-타일맵)의 그리기 모드와 기본 타일 배치를 독립적으로 검증하고, 배치와 저장 이후 이웃 규칙을 연결한다.
 - Engine 14절 M 및 [NetworkFoundationPlan.md](NetworkFoundationPlan.md): 소켓 전송 계층(`INetworkTransport`)과 바이너리 패킷 프로토콜, 세션 라이프사이클(Connect/Disconnect/Ping) 기초를 구축하고, ECS 엔티티 리플리케이션(`NetworkIdentity`, `NetworkTransform`)과 RPC로 확장한다. 멀티플레이 전체를 강화학습이나 V-Tuber의 필수 선행 조건으로 묶지 않는다.
-- Render M1: Compute 기반과 S3 이후 GPU 가시 명령·간접 그리기→Hi-Z를 CPU 기준 경로와 비교한다.
+- Render M1: Compute 기반과 S3 이후 GPU 가시 명령·간접 그리기→Hi-Z를 CPU 기준 경로와 비교한다. **1단계(간접 그리기) 구현·측정 완료, 이득이 없어 보류** ([결과](GpuDrivenM1Stage1.md)).
 - Render M2: 바인딩 병목·명령 구성 제약이 측정될 때 Bindless를 추가한다.
 - [Render S6 2~4단계](RenderingDevelopmentPlan.md#s6-래스터-반투명-재질과-수면) **[계획]** — 기본 반투명 합성 확인 후 콘텐츠 요구에 따라 얇은 굴절 유리, 평평한 물, 메시가 움직이는 파도를 차례로 검증한다.
 - Render M3: 기능 지원·자원 계약·계측을 갖춘 뒤 DXR 그림자→반사를 독립 경로로 진행한다.

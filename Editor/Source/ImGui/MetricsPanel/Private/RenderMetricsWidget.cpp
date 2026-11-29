@@ -211,10 +211,21 @@ void RenderMetricsWidget::DrawDetails() const
             ImGui::SetTooltip("%s", LOCAL_CSTR(supported ? "Metrics.GpuDrivenGeometryHint" : "Metrics.GpuDrivenUnsupported"));
         if (supported && renderer.IsGpuDrivenGeometryEnabled())
         {
+            // 비교(CPU 가시 수 계산·읽기 복사)를 끄면 그 비용을 뺀 GPU 경로만 측정할 수 있다. 저장하지 않는다.
+            bool compare = renderer.IsGpuDrivenCompareEnabled();
+            if (ImGui::Checkbox(LOCAL_LABEL("Metrics.GpuDrivenCompareToggle").c_str(), &compare))
+                renderer.SetGpuDrivenCompareEnabled(compare);
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("%s", LOCAL_CSTR("Metrics.GpuDrivenCompareToggleHint"));
+
             const auto& stats = renderer.GetGpuDrivenStats();
             MetricsCardUI::Bullet("%s", LOCAL_FMT("Metrics.GpuDrivenCounts", stats.candidateCount, stats.batchCount).c_str());
-            MetricsCardUI::Bullet("%s", LOCAL_FMT("Metrics.GpuDrivenCompare", stats.comparedCpuVisible, stats.comparedGpuVisible,
-                stats.comparedRuns, stats.mismatchedRuns).c_str());
+            MetricsCardUI::Bullet("%s", LOCAL_FMT("Metrics.GpuDrivenCpuTimes", stats.cullCpuMs, stats.totalCpuMs).c_str());
+            if (compare)
+            {
+                MetricsCardUI::Bullet("%s", LOCAL_FMT("Metrics.GpuDrivenCompare", stats.comparedCpuVisible, stats.comparedGpuVisible,
+                    stats.comparedRuns, stats.mismatchedRuns).c_str());
+            }
         }
     }
 }

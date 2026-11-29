@@ -1,6 +1,8 @@
 ﻿#include "MetricsPanel.h"
 #include "TimeManager.h"
 #include "MetricsCardUI.h"
+#include "EditorUI.h"
+#include <cfloat>
 #include <cstring>
 
 namespace
@@ -92,39 +94,90 @@ void MetricsPanel::DrawToolbar(const PanelHostServicesV2& host)
 void MetricsPanel::DrawCaptureControls()
 {
     ImGui::Spacing();
+    if (!ImGui::CollapsingHeader(LOCAL_LABEL("Metrics.CaptureSection").c_str(), ImGuiTreeNodeFlags_DefaultOpen))
+        return;
+
     const bool recording = m_Capture.IsRecording();
-    ImGui::BeginDisabled(recording);
-    ImGui::SetNextItemWidth(ImGui::GetFontSize() * 6.0f);
-    ImGui::InputInt(LOCAL_LABEL("Metrics.CaptureFrames").c_str(), &m_CaptureFrames, 0, 0);
-    m_CaptureFrames = std::clamp(m_CaptureFrames, 1, static_cast<int>(PerfCaptureRecorder::MaxFrames));
-    ImGui::SetNextItemWidth(ImGui::GetFontSize() * 12.0f);
-    ImGui::InputTextWithHint(LOCAL_LABEL("Metrics.CaptureLabel").c_str(), LOCAL_CSTR("Metrics.CaptureLabelHint"),
-        m_CaptureLabel, sizeof(m_CaptureLabel));
-    ImGui::EndDisabled();
+    if (EditorUI::BeginPropertyTable("MetricsCaptureSettings", EditorUI::InspectorPropertyTableStyle()))
+    {
+        ImGui::BeginDisabled(recording);
+        EditorUI::PropertyRow("Metrics.CaptureFrames");
+        ImGui::SetNextItemWidth(-FLT_MIN);
+        ImGui::InputInt("##CaptureFrames", &m_CaptureFrames, 0, 0);
+        m_CaptureFrames = std::clamp(m_CaptureFrames, 1, static_cast<int>(PerfCaptureRecorder::MaxFrames));
+
+        EditorUI::PropertyRow("Metrics.CaptureLabel");
+        ImGui::SetNextItemWidth(-FLT_MIN);
+        ImGui::InputTextWithHint("##CaptureLabel", LOCAL_CSTR("Metrics.CaptureLabelHint"), m_CaptureLabel, sizeof(m_CaptureLabel));
+        ImGui::EndDisabled();
+
+        EditorUI::PropertyRow("Metrics.CaptureStatus");
+        if (recording)
+        {
+            const float target = static_cast<float>(std::max(1u, m_Capture.GetTargetCount()));
+            const auto overlay = LOCAL_FMT("Metrics.CaptureProgress", m_Capture.GetRecordedCount(), m_Capture.GetTargetCount());
+            ImGui::ProgressBar(static_cast<float>(m_Capture.GetRecordedCount()) / target, ImVec2(-FLT_MIN, 0.0f), overlay.c_str());
+        }
+        else if (!m_Capture.GetError().empty())
+        {
+            ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.2f, 1.0f), "%s", LOCAL_FMT("Metrics.CaptureFailed", m_Capture.GetError()).c_str());
+        }
+        else if (!m_Capture.GetResultPath().empty())
+        {
+            EditorUI::ReadOnlyTextField("##CaptureResultPath", m_Capture.GetResultPath().c_str());
+        }
+        else
+        {
+            ImGui::TextDisabled("%s", LOCAL_CSTR("Metrics.CaptureIdle"));
+        }
+        EditorUI::EndPropertyTable();
+    }
 
     // 녹화 중에는 같은 자리의 버튼이 중지(저장) 버튼이 된다.
+    EditorUI::TextButtonOptions button;
+    button.FullWidth = true;
+    button.TooltipKey = "Metrics.CaptureHint";
     if (recording)
     {
-        if (MetricsCardUI::Button("Metrics.CaptureStop", LOCAL_CSTR("Metrics.CaptureStop")))
+        if (EditorUI::TextButton("MetricsCaptureStop", "Metrics.CaptureStop", button))
             m_Capture.Stop();
     }
-    else if (MetricsCardUI::Button("Metrics.CaptureStart", LOCAL_CSTR("Metrics.CaptureStart")))
+    else
     {
-        m_Capture.Start(static_cast<std::uint32_t>(m_CaptureFrames), m_CaptureLabel);
+        button.Style = EditorUI::EButtonStyle::Primary;
+        if (EditorUI::TextButton("MetricsCaptureStart", "Metrics.CaptureStart", button))
+            m_Capture.Start(static_cast<std::uint32_t>(m_CaptureFrames), m_CaptureLabel);
     }
-    if (ImGui::IsItemHovered())
-        ImGui::SetTooltip("%s", LOCAL_CSTR("Metrics.CaptureHint"));
 
-    ImGui::PushTextWrapPos(0.0f);
-    if (recording)
-        ImGui::TextUnformatted(LOCAL_FMT("Metrics.CaptureProgress", m_Capture.GetRecordedCount(), m_Capture.GetTargetCount()).c_str());
-    else if (!m_Capture.GetError().empty())
-        ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.2f, 1.0f), "%s", LOCAL_FMT("Metrics.CaptureFailed", m_Capture.GetError()).c_str());
-    else if (!m_Capture.GetResultPath().empty())
-        ImGui::TextUnformatted(LOCAL_FMT("Metrics.CaptureSaved", m_Capture.GetResultPath()).c_str());
-    ImGui::PopTextWrapPos();
-    if (!recording && !m_Capture.GetResultPath().empty() && ImGui::IsItemHovered())
-        MetricsCardUI::ShowFullTextOnHover(m_Capture.GetResultPath().c_str());
+    // 마지막 기록의 요약. CSV 끝의 요약 주석과 같은 값이다.
+    const auto& summary = m_Capture.GetSummary();
+    if (recording || summary.empty())
+        return;
+
+    ImGui::Spacing();
+    ImGui::TextColored(ImVec4(0.4f, 0.8f, 1.0f, 1.0f), "%s", LOCAL_CSTR("Metrics.CaptureResult"));
+    if (EditorUI::BeginSettingsTable("MetricsCaptureSummary", 4, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV))
+    {
+        const float valueWidth = ImGui::GetFontSize() * 5.0f;
+        ImGui::TableSetupColumn(LOCAL_LABEL("Metrics.CaptureColMetric").c_str(), ImGuiTableColumnFlags_WidthStretch);
+        ImGui::TableSetupColumn(LOCAL_LABEL("Metrics.CaptureColMean").c_str(), ImGuiTableColumnFlags_WidthFixed, valueWidth);
+        ImGui::TableSetupColumn(LOCAL_LABEL("Metrics.CaptureColP95").c_str(), ImGuiTableColumnFlags_WidthFixed, valueWidth);
+        ImGui::TableSetupColumn(LOCAL_LABEL("Metrics.CaptureColMax").c_str(), ImGuiTableColumnFlags_WidthFixed, valueWidth);
+        ImGui::TableHeadersRow();
+        for (const auto& row : summary)
+        {
+            ImGui::TableNextRow();
+            ImGui::TableSetColumnIndex(0);
+            EditorUI::TextEllipsis(LOCAL_CSTR(row.LabelKey));
+            ImGui::TableSetColumnIndex(1);
+            ImGui::Text("%.3f", row.Mean);
+            ImGui::TableSetColumnIndex(2);
+            ImGui::Text("%.3f", row.P95);
+            ImGui::TableSetColumnIndex(3);
+            ImGui::Text("%.3f", row.Max);
+        }
+        EditorUI::EndSettingsTable();
+    }
 }
 
 void MetricsPanel::DrawDashboardCards()

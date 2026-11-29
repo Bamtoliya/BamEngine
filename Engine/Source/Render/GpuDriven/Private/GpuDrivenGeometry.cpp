@@ -6,6 +6,7 @@
 #include "Mesh.h"
 #include "MaterialInterface.h"
 #include <algorithm>
+#include <chrono>
 #include <cstring>
 
 BEGIN(Engine)
@@ -170,6 +171,14 @@ void GpuDrivenGeometry::ComparePreviousResult(Run& run)
 
 EResult GpuDrivenGeometry::Cull(const std::vector<StaticDrawCommand>& commands, const Frustum& frustum, GpuDrivenCullResult& result)
 {
+	// 모든 반환 경로에서 이 호출의 CPU 시간을 남긴다.
+	struct CullTimer
+	{
+		f32& target;
+		std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
+		~CullTimer() { target = std::chrono::duration<f32, std::milli>(std::chrono::steady_clock::now() - start).count(); }
+	} cullTimer{ m_Stats.cullCpuMs };
+
 	result.batches.clear();
 	result.leftover.clear();
 	result.instanceBuffer = nullptr;
@@ -226,7 +235,7 @@ EResult GpuDrivenGeometry::Cull(const std::vector<StaticDrawCommand>& commands, 
 			candidate.boundsMax[axis] = command.worldBounds ? command.worldBounds->max[axis] : UnboundedExtent;
 		}
 		// CPU 기준 경로(Renderer::RenderMeshes)와 같은 판정
-		if (!command.worldBounds || FrustumCuller::TestBoundingBox(frustum, *command.worldBounds))
+		if (m_CompareEnabled && (!command.worldBounds || FrustumCuller::TestBoundingBox(frustum, *command.worldBounds)))
 			++cpuVisiblePerBatch.back();
 
 		++result.batches.back().candidateCount;
@@ -275,7 +284,8 @@ EResult GpuDrivenGeometry::Cull(const std::vector<StaticDrawCommand>& commands, 
 	if (IsSuccess(dispatch)) dispatch = m_RHI->Dispatch((candidateCount + ComputeGroupSize - 1) / ComputeGroupSize, 1, 1);
 	if (IsSuccess(dispatch)) dispatch = m_RHI->TransitionStorageBufferToShaderRead(run.visible);
 	if (IsSuccess(dispatch)) dispatch = m_RHI->TransitionBufferToIndirectArgument(run.arguments);
-	if (IsSuccess(dispatch)) dispatch = m_RHI->CopyBufferToReadback(run.arguments, run.readback, batchCount * RHI::INDIRECT_DRAW_INDEXED_ARGUMENT_STRIDE);
+	if (IsSuccess(dispatch) && m_CompareEnabled)
+		dispatch = m_RHI->CopyBufferToReadback(run.arguments, run.readback, batchCount * RHI::INDIRECT_DRAW_INDEXED_ARGUMENT_STRIDE);
 
 	// 후속 그래픽스 드로우가 파이프라인과 루트 시그니처를 다시 묶게 한다.
 	m_RHI->InvalidatePipelineBinding(m_CullPipeline);
@@ -288,7 +298,7 @@ EResult GpuDrivenGeometry::Cull(const std::vector<StaticDrawCommand>& commands, 
 	}
 
 	run.cpuVisiblePerBatch = std::move(cpuVisiblePerBatch);
-	run.compareArmed = true;
+	run.compareArmed = m_CompareEnabled;
 	m_Stats.candidateCount = candidateCount;
 	m_Stats.batchCount = batchCount;
 	result.instanceBuffer = run.visible;

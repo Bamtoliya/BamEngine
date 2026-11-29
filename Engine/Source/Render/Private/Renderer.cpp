@@ -36,6 +36,7 @@
 #include "TimeManager.h"
 #include "PlatformPath.h"
 #include <algorithm>
+#include <chrono>
 
 IMPLEMENT_SINGLETON(Renderer)
 
@@ -606,9 +607,13 @@ EResult Renderer::Render(f32 dt)
 						activeFrustum = &frustum;
 					}
 
-					const EResult result = (m_GpuDrivenGeometryEnabled && activeFrustum)
+					const bool gpuDriven = m_GpuDrivenGeometryEnabled && activeFrustum;
+					const auto gpuDrivenStart = std::chrono::steady_clock::now();
+					const EResult result = gpuDriven
 							? RenderMeshesGpuDriven(meshIt->second, pass, *activeFrustum)
 							: RenderMeshes(meshIt->second, pass, activeFrustum);
+					if (gpuDriven)
+						m_GpuDrivenGeometry.RecordTotalCpuMs(std::chrono::duration<f32, std::milli>(std::chrono::steady_clock::now() - gpuDrivenStart).count());
 					if (IsFailure(result))
 					{
 						ENGINE_LOG_ERROR("ECS mesh rendering failed. Pass ID: {}", pass->GetID());

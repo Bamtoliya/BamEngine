@@ -27,6 +27,17 @@ public:
     [[nodiscard]] const std::string& GetResultPath() const { return m_ResultPath; }
     [[nodiscard]] const std::string& GetError() const { return m_Error; }
 
+    // 마지막 기록의 주요 값 요약. UI 표와 CSV 끝의 요약 주석에 같은 값을 쓴다.
+    struct SummaryRow
+    {
+        const char* CsvName = "";
+        const char* LabelKey = "";
+        double Mean = 0.0;
+        double P95 = 0.0;
+        double Max = 0.0;
+    };
+    [[nodiscard]] const std::vector<SummaryRow>& GetSummary() const { return m_Summary; }
+
 private:
     struct PassSample
     {
@@ -46,6 +57,10 @@ private:
         uint64 VRAMMB = 0;
         uint32 Descriptors = 0;
         bool RenderSucceeded = false;
+        bool GdEnabled = false;  // 꺼져 있으면 아래 GPU 드리븐 값은 낡은 값이므로 기록하지 않는다
+        bool GdCompare = false;
+        f32 GdCullCpuMs = 0.0f;
+        f32 GdTotalCpuMs = 0.0f;
         uint32 GdCandidates = 0;
         uint32 GdBatches = 0;
         uint32 GdCpuVisible = 0;
@@ -56,6 +71,7 @@ private:
     };
 
     void Save();
+    void BuildSummary();
 
     bool m_Recording = false;
     uint32 m_Target = 0;
@@ -63,6 +79,7 @@ private:
     std::string m_Adapter;
     bool m_GpuDrivenEnabled = false;
     std::vector<Row> m_Rows;
+    std::vector<SummaryRow> m_Summary;
     std::string m_ResultPath;
     std::string m_Error;
 };

@@ -2,6 +2,14 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-11-29] M1 GPU Driven Geometry 1단계 측정과 성능 기록 도구
+
+- 구현: DX12 간접 그리기(`ExecuteIndirect`), GPU 프러스텀 컬링 Compute, Geometry 패스 선택 옵션(기본 꺼짐, 에디터 설정에 저장). 변경 요약과 사용법은 [GpuDrivenM1Stage1.md](GpuDrivenM1Stage1.md).
+- 측정(릴리스, RTX 4090, 후보 5000개 씬 2개, 각 300프레임, 씬 뷰 프레임만): CPU·GPU 가시 수 일치(불일치 0). 켜면 총 CPU 약 +4ms(8.0/6.7 → 11.7ms), Geometry 패스 GPU 약 2배, 드로우 수는 줄지 않음(배치 3개라 CPU 경로도 이미 7~10 드로우). 이 씬들에서 Geometry 제출은 병목이 아니다. 씬 짝지음은 후보 수 기반 추정이다.
+- 판단: M1 보류. Hi-Z는 시작하지 않았다. 총 CPU +4ms의 원인(비교 기능 대 컴퓨트·그래픽스 동기화)은 확인하지 못했다. "CPU 컬링과 비교" 끄기 토글과 `cullCpuMs`/`totalCpuMs` 계측을 추가했으니 같은 씬에서 다시 측정한다.
+- 도구: 메트릭 패널의 프레임 기록(CSV는 `Saved/PerfCaptures`), 비교용 씬 생성 스크립트 `Tools/Scripts/generate_gpu_driven_stress_scenes.py`. 기록은 드로우가 없는 프레임을 제외하고, 옵션이 꺼진 동안 GPU 드리븐 열을 비운다.
+- 미검증: 이번 도구 개선(비교 끄기 토글, 표 UI, 새 열)의 빌드와 실행. 재시작 후 옵션 저장 유지. 켠 상태에서 LightingPass GPU가 2배로 나온 이유. Dense 끄기 반복 간 편차.
+
 ### [2026-11-29] 렌더링 S7·S8·M4 패스별 GPU 시간 1차 측정 (Debug Editor)
 - 조건: Debug Editor, Scene View 메트릭 패널의 패스별 GPU 시간(지수 평활 값)과 VRAM. 스크린샷 5장(기준, TAA만, AO만, Probe GI만, 세 기능 모두). AO는 레이트레이싱 방식이다. 씬·해상도·GPU 이름·카메라는 기록하지 않았다. Release 값은 없다.
 - 새로 추가된 패스(GPU ms): TAA 0.24(TAA만)/0.36(전부), AmbientOcclusionTemporalPass 0.40/0.96, RaytracedAOPass 0.15/0.17, ProbeGIUpdate 0.55(GI만)/0.24(전부). ProbeGIUpdate 세부는 GI만 켠 경우 거리 0.28, 조도 0.19, 재배치 0.05, 추적 0.03이다.

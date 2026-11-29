@@ -52,6 +52,8 @@ struct GpuDrivenStats
 	uint32 comparedGpuVisible = 0;  // 같은 실행의 GPU 가시 수
 	uint64 comparedRuns = 0;
 	uint64 mismatchedRuns = 0;
+	f32 cullCpuMs = 0.0f;   // 마지막 Cull 호출의 CPU 시간(후보 수집, 업로드, Compute 기록 포함)
+	f32 totalCpuMs = 0.0f;  // 마지막 GPU 경로 Geometry 호출 전체의 CPU 시간(Cull + 드로우 기록 + 남은 CPU 경로)
 };
 
 struct GpuDrivenCullResult
@@ -77,6 +79,10 @@ public:
 	// 실패하면 아무 드로우도 기록하지 않았으므로 호출자는 CPU 경로로 그릴 수 있다.
 	EResult Cull(const std::vector<StaticDrawCommand>& commands, const Frustum& frustum, GpuDrivenCullResult& result);
 	const GpuDrivenStats& GetStats() const { return m_Stats; }
+	// 끄면 CPU 가시 수 계산과 인자 읽기 복사, 비교를 건너뛴다(기본 켜짐). 비교 기능이 비용에 미치는 영향을 가르는 측정용이다.
+	void SetCompareEnabled(bool enabled) { m_CompareEnabled = enabled; }
+	bool IsCompareEnabled() const { return m_CompareEnabled; }
+	void RecordTotalCpuMs(f32 milliseconds) { m_Stats.totalCpuMs = milliseconds; }
 
 private:
 	// 프레임 슬롯·실행(카메라 뷰)마다 하나. 같은 프레임에서 컬링을 여러 번 하면 버퍼가 읽기 상태로 바뀐 뒤 다시 쓰이지 않게 따로 둔다.
@@ -103,6 +109,7 @@ private:
 	RHIPipeline* m_ArgsInitPipeline = nullptr;
 	RHIPipeline* m_CullPipeline = nullptr;
 	bool m_PipelineFailed = false;
+	bool m_CompareEnabled = true;
 	std::vector<Run> m_Runs[MAX_SWAPCHAIN_BUFFERS];
 	uint32 m_RunCursor = 0;
 	GpuDrivenStats m_Stats;

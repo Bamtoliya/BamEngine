@@ -145,6 +145,9 @@ public:
 	void SetGpuDrivenGeometryEnabled(bool enabled) { m_GpuDrivenGeometryEnabled = enabled; }
 	bool IsGpuDrivenGeometryEnabled() const { return m_GpuDrivenGeometryEnabled; }
 	const GpuDrivenStats& GetGpuDrivenStats() const { return m_GpuDrivenGeometry.GetStats(); }
+	// 끄면 CPU 가시 수 계산·읽기 복사·비교를 건너뛴다(기본 켜짐). 저장하지 않는 측정용 설정이다.
+	void SetGpuDrivenCompareEnabled(bool enabled) { m_GpuDrivenGeometry.SetCompareEnabled(enabled); }
+	bool IsGpuDrivenCompareEnabled() const { return m_GpuDrivenGeometry.IsCompareEnabled(); }
 #pragma endregion
 
 #pragma region Getter

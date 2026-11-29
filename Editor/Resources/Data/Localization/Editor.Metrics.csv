@@ -138,5 +138,23 @@ Metrics,CaptureStart,Record frames,프레임 기록 시작
 Metrics,CaptureStop,Stop and save,중지 후 저장
 Metrics,CaptureHint,Records render metrics for the set number of frames and saves a CSV under Saved/PerfCaptures in the project folder. Use the same scene and camera for each comparison.,설정한 프레임 수만큼 렌더 통계를 기록해 프로젝트 폴더의 Saved/PerfCaptures에 CSV로 저장합니다. 비교할 때는 같은 씬과 카메라를 쓰세요.
 Metrics,CaptureProgress,Recording {}/{} frames,기록 중 {}/{} 프레임
-Metrics,CaptureSaved,Saved: {},저장됨: {}
 Metrics,CaptureFailed,Could not write: {},저장 실패: {}
+Metrics,CaptureSection,Performance capture,성능 기록
+Metrics,CaptureStatus,Status,상태
+Metrics,CaptureIdle,No capture yet,아직 기록이 없습니다
+Metrics,CaptureResult,Last capture summary,마지막 기록 요약
+Metrics,CaptureColMetric,Metric,항목
+Metrics,CaptureColMean,Mean,평균
+Metrics,CaptureColP95,P95,P95
+Metrics,CaptureColMax,Max,최대
+Metrics,CaptureMetricDelta,Frame time (ms),프레임 시간 (ms)
+Metrics,CaptureMetricCPU,Total CPU (ms),총 CPU (ms)
+Metrics,CaptureMetricGPU,Total GPU (ms),총 GPU (ms)
+Metrics,CaptureMetricDraws,Draw calls,드로우 호출
+Metrics,CaptureMetricGeoCPU,Geometry pass CPU (ms),Geometry 패스 CPU (ms)
+Metrics,CaptureMetricGeoGPU,Geometry pass GPU (ms),Geometry 패스 GPU (ms)
+Metrics,CaptureMetricCullCpu,GPU driven cull CPU (ms),GPU 드리븐 컬링 CPU (ms)
+Metrics,CaptureMetricGdCpu,GPU driven Geometry CPU (ms),GPU 드리븐 Geometry 전체 CPU (ms)
+Metrics,GpuDrivenCompareToggle,Compare with CPU culling,CPU 컬링과 비교
+Metrics,GpuDrivenCompareToggleHint,Off skips the CPU visible count and the readback copy so only the GPU path cost remains. Not saved.,끄면 CPU 가시 수 계산과 읽기 복사를 건너뛰어 GPU 경로의 비용만 남깁니다. 저장되지 않습니다.
+Metrics,GpuDrivenCpuTimes,CPU time: cull {:.3f} ms / whole Geometry call {:.3f} ms,CPU 시간: 컬링 {:.3f} ms / Geometry 호출 전체 {:.3f} ms
