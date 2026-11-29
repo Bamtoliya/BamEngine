@@ -188,3 +188,13 @@
 - **물리에 영향을 주는 `OnUpdate` 쪽 코드는 제한적이다.** 변형·눈·그림자·트레일·구르기 시각(3501~4400행)은 리지드바디·콜라이더를 쓰지 않는다. 물리 상태를 바꾸는 `OnUpdate` 경로는 복귀 단축키(`HandleRestartShortcuts`, 2305행)와 분열 표면(`UpdateSplitSurface`, 3203행, 몸체를 읽음)이다. 따라서 9.4의 재생 오차 원인은 시각 갱신이 아니라 다른 쪽(물리 타이밍, 보존되지 않은 내부 상태, `SpringArmSystem` 갱신 순서)일 가능성이 더 높다. 확인하지 못했다.
 - **미확인으로 남은 것:** `SceneRLEnvironment`가 `TransformSystem` 없이 도는 이유(물리가 위치를 직접 쓴다고 추정)와 Slime이 부모·자식 월드 행렬에 의존하는지, `SpringArmSystem`·`CameraSystem`을 헤드리스에서 올릴 수 있는지(카메라 컴포넌트가 렌더러를 쓰는지), `Mesh.cpp`·`Texture.cpp`의 null `rhi` 처리, 첫 코스 씬이 참조하는 리소스가 모두 `rhi` 없이 로드되는지.
 - **결론:** 렌더러 없는 호스트는 구조상 가능해 보인다. 막힐 만한 곳은 (1) null `rhi`에서 메시·텍스처·재질 로드가 끝까지 성공하는지, (2) 카메라 시스템의 렌더러 의존, (3) `TransformSystem` 필요 여부다. 호스트 검사 프로그램을 작성해 실행해야 확정된다.
+
+### 9.7 3번 코드 반영: 헤드리스 호스트 검사 (2026-11-30, 빌드·실행 미확인)
+
+- 추가: `Engine/examples/SlimeHeadlessCheck.cpp`, `Engine/CMake/Checks.cmake`에 타깃 `SlimeHeadlessCheck`(CTest에는 넣지 않았다).
+- 구성: SDL 이벤트 서브시스템과 `ReflectionRegistry`, `ModuleManager`, `InputManager`, `ResourceManager`, `AsyncResourceLoader`, `SceneManager`, `SystemManager`만 만든다(창·렌더러·RHI 없음). `TransformSystem`, `SpringArmSystem`, `CameraSystem`, `PhysicsSystem`을 등록한 뒤 `ProjectSlimeModule`을 로드하고(모듈이 Slime 시스템을 뒤에 추가), 씬을 `SceneManager::LoadScene`으로 연다. `Slime_Player`(이름으로 찾음)와 주 카메라 스프링 암을 찾는다.
+- 재생: 시연 CSV를 읽어 스텝마다 가상 입력을 넣고, 스프링 암 값을 기록값으로 맞춘 뒤 `LateUpdate`(카메라 변환) → `FixedUpdate` 순서로 호출한다. 위치 오차를 100스텝마다 출력하고 끝에 최대·평균 오차와 최종 위치를 출력한다. `Update`(변형·눈·그림자 같은 시각 갱신)는 호출하지 않는다.
+- 사용(사용자 실행, 빌드 후): `SlimeHeadlessCheck <프로젝트 루트> <ProjectSlimeModule.dll> <씬 파일> <시연 csv> [Engine/Resources 폴더]`. 예: 프로젝트 루트 `BamEngineProjects/ProjectSlime`, 씬 `Assets/Scenes/SlimeFirstStage.bamscene.json`, 시연 `Saved/SlimeDemos/last.demo.csv`.
+- 반환 코드: 2 인자, 3 매니저·시스템 생성, 4 모듈 로드, 5 씬 로드, 6 `Slime_Player` 없음, 7 시연 파일, 8 재생 중 위치가 유한하지 않음. 0은 끝까지 재생했다는 뜻이며 합격 판정은 아니다.
+- 확인 기준: 코드 4~7이 나오면 해당 단계의 의존이 막힌 것이다(로그의 오류 메시지가 근거). 0이 나오면 PIE 재생(최대 오차 21.8 m, 0~472스텝 오차 0)과 비교한다. 같은 지점에 도달하는지, 시작 구간(0~472스텝)이 오차 0으로 일치하는지가 핵심이다.
+- 알려진 한계: 모듈의 `OnLoad`가 `InitializeSystems` 뒤에 시스템을 추가하므로 모듈 시스템의 `OnAwake/OnInitialize`는 호출되지 않는다(클라이언트도 같은 순서). 모듈 ABI는 빌드 구성(Debug/Release, Editor/Client 역할)이 호스트와 같아야 한다. 오디오와 텍스트 로캘은 만들지 않는다.

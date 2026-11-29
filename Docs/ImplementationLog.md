@@ -53,6 +53,7 @@ This document tracks implementation details, architectural decisions, and techni
 - 변경: ProjectSlime 모듈에 `SlimeDemoSystem`(F9 기록, F10 재생)을 추가했다. 물리 스텝 단위로 키·마우스·카메라 스프링 암·플레이어 위치를 CSV로 저장하고, 재생 시 가상 입력을 주입해 위치 오차를 로그로 남긴다. 상세와 한계: [SlimeRLPlan.md](SlimeRLPlan.md) 9.4절. 프로젝트 코드는 git 저장소가 아니라 이 저장소 커밋에는 문서만 담긴다.
 - 미검증: 빌드, PIE에서 F9·F10 동작, 재생 오차, 새총·스윙의 가상 입력 재현(사용자 실행 대기).
 - 실행 결과(사용자): 5022스텝 재생, 0~472스텝 오차 0, 이후 최대 21.8 m(접촉 이후 증폭). 합격 기준을 오차 수치에서 "같은 지점 도달"로 바꿨다. 원인(프레임 타이밍·숨은 상태)은 코드로 확인하지 않았다. 상세: [SlimeRLPlan.md](SlimeRLPlan.md) 9.4절.
+- 헤드리스 호스트 검사 `Engine/examples/SlimeHeadlessCheck.cpp`(렌더러 없이 모듈·코스 씬을 올려 시연 CSV 재생, `Checks.cmake` 타깃, CTest 제외)를 추가했다. 빌드·실행 미확인. 상세: [SlimeRLPlan.md](SlimeRLPlan.md) 9.7절.
 
 ### [2026-11-30] `InputManager` 가상 입력 계층 (Slime 강화학습 단계 2의 1번)
 
