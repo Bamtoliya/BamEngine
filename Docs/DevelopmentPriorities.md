@@ -738,7 +738,7 @@ P4는 삭제된 목표나 구현 불필요 판정이 아니다. 선행 조건·�
 | 1-B | 액션 타임라인 종료 정책(`EndPolicy`), 종료 이벤트, 새 타임라인 기본값 | 없음 | 클립 없는 타임라인이 마지막 트랙 종료 시점에 끝나고 그래프가 종료 사유를 받는다 | 코드 반영 / 빌드·실행 미검증 ([AnimationTimelineEditorPlan.md](AnimationTimelineEditorPlan.md) 12절) |
 | 1-C | `GraphBindingComponent::graphFile` 로직 그래프 경로 피커 | 없음 | 로직 도메인 그래프만 표시되고 이동·이름 변경 후 참조가 유지된다 | 코드 반영 / 빌드·실행 미검증 ([구현 기록](ImplementationLog.md)) |
 | T1~T4 | 지형 저장·레이어·그래프 도메인·내비게이션 | [TerrainSystemExpansionPlan.md](TerrainSystemExpansionPlan.md) 4절 | 같은 문서 4절 | T1(a~d)·T2(a~e)·T3(a~c)·T4 코드 반영 / 빌드·실행 미검증 |
-| V1 | 디스토션 1단계: `ForwardTransparent` 그래프에 `Shader.ScreenUV`·`Shader.SceneColor` 노드 | 없음 | 강도 0에서 왜곡이 없고 화면 밖 UV는 왜곡 전 배경을 쓴다 | 코드 반영 / 빌드·실행 미검증 |
+| V1 | 디스토션 1단계: `ForwardTransparent` 그래프에 `Shader.ScreenUV`·`Shader.SceneColor` 노드 | 없음 | 강도 0에서 왜곡이 없고 화면 밖 UV는 왜곡 전 배경을 쓴다 | 코드 반영 / `ShaderGraphCheck` 통과(2026-11-26) / 화면 확인: 큰 오프셋의 화면 밖 폴백만 (2026-11-30, [기록](ImplementationLog.md)) |
 | 보류 | 씬 단위 시퀀서 | 컷신 요구 확인 | — | 보류(P4) |
 
 - **이름 변경 실패 원인(정적 분석)**: 참조 스캔과 이동 가능 판정이 분리되어 있다. 참조가 0건이어도 `ImGuiManager::PrepareAssetFileChanges`가 미저장 리소스 편집기·미저장 씬·프리팹 모드·PIE·씬 로딩에서 거부하며, 모달은 원인을 구분하지 않았다. 확인 후 `ResourceManager::RelocateFileResources`가 모델 임포트 원본·셰이더 바이너리 경로를 가진 로드 리소스 때문에 거부할 수도 있다.
@@ -869,7 +869,7 @@ ctest --test-dir out/build/x64-ninja-debug -R "^RLSimulationCheck$" --output-on-
 | T4 | 지형(급경사 + `Blocked` 페인트) 씬에서 뷰포트 NavGrid 베이크 버튼 클릭 | 한국어 툴팁·알림이 표시되고, 오버레이가 지형 높이를 따라 그려지며 경사/Blocked 영역이 적색(장애물)으로 표시된다 | 대기 |
 | T4 | 베이크 후 씬 저장 → 에디터 재시작/씬 재로드 | `<씬이름>_NavGrid.bamnavgrid`가 생성되고, 재베이크 없이 오버레이와 `NavAgent` 우회 경로가 유지된다 | 대기 |
 | V1 | `ShaderGraphCheck` (11절 7종) | 통과(강도 0 무왜곡, 왜곡 오프셋, 미연결 폴백, 화면 밖 배경 폴백, 채널 분리, GBuffer/VS 거부) | 대기 |
-| V1 | `ForwardTransparent` 머티리얼 그래프에서 `Shader.ScreenUV` + `Shader.SceneColor` 연결 | 강도 0에서 배경 왜곡이 없고, UV 오프셋 시 왜곡되며 화면 밖 UV에서 가장자리 늘어짐(Streak) 없이 원본 배경을 사용한다 | 대기 |
+| V1 | `ForwardTransparent` 머티리얼 그래프에서 `Shader.ScreenUV` + `Shader.SceneColor` 연결 | 강도 0에서 배경 왜곡이 없고, UV 오프셋 시 왜곡되며 화면 밖 UV에서 가장자리 늘어짐(Streak) 없이 원본 배경을 사용한다 | 큰 오프셋(0.5, 0)에서 폴백 확인·검은 띠 없음 (2026-11-30). 오프셋 0 무왜곡·소량 오프셋·리사이즈·Game View는 미확인 |
 | B-5 | `GenerateLocalization` 및 한/영 언어 전환 | `SettingsPanel`(오디오 믹서), `UnifiedSettingsPanel`(검색창), `BuildProfilePanel`(BamPak 요약·빈 빌드 로그 중앙 정렬), `AnimationTimelinePanel`(카메라 컷/스플라인 인스펙터·트랙 추가/복제) 문구가 두 언어로 깨짐 없이 표시된다 | 대기 |
 | Pak | `PakArchiveCheck` (`TestLoaderPakFallbackAndTerrain`) & `SceneArchiveCheck` | 통과(가상 URI·물리 경로 `ExistsOrOnDisk`, 팩 우선 + 디스크 폴백, JSON `LoadArchiveWithFallback`, 디스크 원본 삭제 후 `.bamterrain` v2 pak 로드, 변조 팩 디스크 폴백 차단) | 대기 |
 | Pak | Client pak 패키징본 실행 (`Assets/` 원본 제거 상태) | 씬·텍스처·머티리얼·셰이더·`.bamterrain`이 `.bampak`에서 정상 로드되어 렌더링된다 | 완료 확인 (2026-11-25, 스탠드얼론 빌드·내보내기 구동 확인) |

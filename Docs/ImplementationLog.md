@@ -2,6 +2,15 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-11-30] 디스토션 V1 화면 확인과 Test 프로젝트 예제 머티리얼
+
+- 예제: `BamEngineProjects/Test/Assets/Materials/DistortionV1_Offset.bammat.json`과 `Shaders/Graphs/DistortionV1_Offset.bamgraph.json`(Test는 git 저장소가 아니라 커밋 없음). 그래프는 `Screen UV` + `Float2` 오프셋(기본 0.03, 0) → `Scene Color.uv`, `rgba` → `baseColor`. 머티리얼은 주 패스 `ForwardTransparent`(5), 블렌드 `AlphaBlend`(2), 깊이 읽기 전용, 컬 없음이다.
+- 엔진 샘플 `Assets/Material/DistortionV1_Sample.bammat.json`은 주 패스가 `Geometry`(1)·블렌드 `Opaque`(1)다. V1 노드는 `ForwardTransparent`에서만 컴파일되므로(`ShaderGraphCompiler.cpp` 558행) 이 설정에서는 "ForwardTransparent 전용" 오류가 날 가능성이 크다. 컴파일해 확인하지는 않았다. 새 예제는 위 값으로 이 문제를 피했다.
+- 화면 확인(사용자, Test 프로젝트, 오프셋 (0.5, 0), 평면 뒤 물체를 원점에 둠): 물체의 오른쪽 절반이 평면에 나타났고, 평면을 화면 왼쪽에 두면 그 오른쪽 절반이 반복됐다. 계산상 맞는 동작이다(평면 픽셀 `u`는 `u + 0.5`를 샘플하고, `u > 0.5`는 화면 밖이라 왜곡 전 배경을 쓴다). 가장자리 줄무늬와 검은 띠는 보이지 않았다.
+- 미확인: 오프셋 0에서의 무왜곡, 소량 오프셋(0.01~0.05), 리사이즈, Game View·Client, 머티리얼이 없는 씬의 출력 유지, 정확히 `u = 0.5`의 1픽셀 선(폴백 조건이 `> 1`이라 클램프 값을 읽을 수 있음), 엔진 샘플 머티리얼의 컴파일 실패 여부. 평면·배경 구성의 스크린샷은 없다.
+- 리소스 피커 관찰(정적 분석, 재현 안 함): 생성 셰이더(`Temp/MaterialShader/<id>/hlsl/MaterialPS.hlsl`, `bin/dxil/MaterialPS.cso`)가 피커에서 안 잡힌다는 보고. 디스크 목록은 프로젝트 `Assets`·엔진 리소스·콘텐츠 마운트만 스캔해(`PickerAssetCatalog.cpp` 87~90행) `Temp`가 없다. 로드된 목록은 이번 세션에서 머티리얼 에디터가 컴파일해 `LiveShader/…` 키로 등록한 것만 보여 준다(`MaterialEditorShader.cpp` 354행, `ResourcePicker.h` 611~643행). 에디터 재시작 후나 머티리얼을 열지 않은 상태에서는 목록에 없다. 수정은 하지 않았다(숨김·표시·로드 시 재컴파일 중 선택 필요).
+- 함께 발견: 컴파일마다 새 `Temp/MaterialShader/<타임스탬프>` 폴더가 생기고 지워지지 않는다(Test 프로젝트에서 1분 사이 2개). 머티리얼 JSON의 셰이더 핸들 `AssetPath`가 이 폴더를 직접 가리켜, `Temp` 삭제 시 로드 경로는 미확인이다.
+
 ### [2026-11-30] VRAM 증가 분리 측정: TAA만, AO만
 
 - 조건: `taa_on_20261130_015854.csv`, `ao_on_20261130_015930.csv`(각 300프레임, 릴리스). 에디터 재시작 여부와 이전 상태는 기록에 없다. TAA 기록에는 `TemporalAAPass`, AO 기록에는 `RaytracedAOPass`가 있어 기능이 켜져 있었다.
