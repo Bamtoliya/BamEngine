@@ -43,7 +43,7 @@ CPU 제출 경로를 기준으로 남기고, 정적 메시의 Geometry 패스 �
 | `Renderer.h/.cpp` | `SetGpuDrivenGeometryEnabled/IsGpuDrivenGeometryEnabled`(기본 `false`), `RenderMeshesGpuDriven`. Geometry 패스에 카메라가 있고 옵션이 켜진 경우에만 호출한다. 컬링에 실패하면 아무 드로우도 기록하기 전에 `RenderMeshes`(CPU 기준 경로)로 전체를 그린다 |
 | 그리기 | 배치마다 `RenderMeshes`의 `flushBatch`와 같은 파이프라인·재질·메시 바인딩 뒤 `BindInstanceBuffer(visible, firstCandidate * 96)`와 `DrawIndexedInstancedIndirect(args, batch * 20)`. `gbufferVS`는 바뀌지 않는다 |
 | 제외 | 지형(`heightfield`)과 인덱스 버퍼가 없는 메시는 `leftover`로 남겨 CPU 경로(`RenderMeshes`)로 이어서 그린다. 경계가 없는 명령은 CPU 경로처럼 항상 보이게 한다 |
-| 에디터 | `RenderMetricsWidget`(Metrics 패널 렌더링 상세)에 체크박스와 후보·배치 수, CPU/GPU 가시 수, 비교·불일치 횟수 표시. 로캘은 `Editor.Metrics.csv`의 `Metrics,GpuDriven*` 행(JSON은 변환 도구가 생성). 옵션은 저장하지 않으며 실행할 때마다 꺼진 상태로 시작한다 |
+| 에디터 | `RenderMetricsWidget`(Metrics 패널 렌더링 상세)에 체크박스와 후보·배치 수, CPU/GPU 가시 수, 비교·불일치 횟수 표시. 로캘은 `Editor.Metrics.csv`의 `Metrics,GpuDriven*` 행(JSON은 변환 도구가 생성). 옵션은 아래 "설정 저장" 절대로 `EditorPreferences`에 저장된다 |
 
 ## 알려진 한계와 위험
 
