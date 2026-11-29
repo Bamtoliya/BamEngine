@@ -105,7 +105,8 @@ void PerfCaptureRecorder::Sample(f32 dt)
     if (!rhi)
         return;
     const auto& frame = rhi->GetLastFrameMetrics();
-    if (!frame.Available)
+    // 드로우가 없는 프레임(마지막으로 그린 뷰가 UI 오버레이일 때)은 장면 통계가 아니므로 기록하지 않는다. 목표 프레임은 장면 프레임 기준이다.
+    if (!frame.Available || frame.GetTotalDrawCalls() == 0)
         return;
 
     Row row;
@@ -176,7 +177,7 @@ void PerfCaptureRecorder::Save()
 #endif
     out << "# gpuDrivenGeometryAtStart=" << (m_GpuDrivenEnabled ? 1 : 0) << "\n";
     out << "# frames=" << m_Rows.size() << " (target " << m_Target << ")\n";
-    out << "# note=values are RHI last-frame metrics sampled once per editor frame; pass columns sum repeated passes\n";
+    out << "# note=RHI last-frame metrics sampled once per editor frame; frames with no draw calls are skipped; pass columns sum repeated passes\n";
 
     out << "Frame,DeltaMs,TotalCPUMs,TotalGPUMs,DrawCalls,IndexedDrawCalls,Vertices,Indices,VRAMMB,Descriptors,RenderOk,"
            "GdCandidates,GdBatches,GdCpuVisible,GdGpuVisible,GdRuns,GdMismatches";
