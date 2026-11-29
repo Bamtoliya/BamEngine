@@ -65,11 +65,14 @@ EResult Renderer::Initialize(void* arg)
 	if (!m_RHI)
 		return EResult::Fail;
 
+	m_GpuDrivenGeometry.Initialize(m_RHI);
 	return EResult::Success;
 }
 
 void Renderer::Free()
 {
+	m_GpuDrivenGeometry.Free();
+
 	// 기본 셰이더 핸들 초기화
 	m_DefaultGBufferVS = {};
 	m_DefaultGBufferSkinningVS = {};
@@ -112,7 +115,10 @@ EResult Renderer::BeginFrame()
 		m_RenderPassManager = &RenderPassManager::Get();
 	if (m_RHI)
 	{
-		return m_RHI->BeginFrame();
+		const EResult result = m_RHI->BeginFrame();
+		if (IsSuccess(result))
+			m_GpuDrivenGeometry.BeginFrame();
+		return result;
 	}
 	return EResult::Fail;
 }
@@ -600,7 +606,9 @@ EResult Renderer::Render(f32 dt)
 						activeFrustum = &frustum;
 					}
 
-					const EResult result = RenderMeshes(meshIt->second, pass, activeFrustum);
+					const EResult result = (m_GpuDrivenGeometryEnabled && activeFrustum)
+							? RenderMeshesGpuDriven(meshIt->second, pass, *activeFrustum)
+							: RenderMeshes(meshIt->second, pass, activeFrustum);
 					if (IsFailure(result))
 					{
 						ENGINE_LOG_ERROR("ECS mesh rendering failed. Pass ID: {}", pass->GetID());
@@ -948,6 +956,70 @@ EResult Renderer::RenderMeshes(const vector<StaticDrawCommand>& commands, Render
 
 	// 잔여 배치 최종 플러시
 	return flushBatch();
+}
+
+EResult Renderer::RenderMeshesGpuDriven(const vector<StaticDrawCommand>& commands, RenderPass* renderPass, const Frustum& frustum)
+{
+	if (!m_RHI || !renderPass)
+		return EResult::Fail;
+
+	if (commands.empty())
+		return EResult::Success;
+
+	// 컬링은 아무 드로우도 기록하기 전에 끝나므로, 실패하면 CPU 기준 경로가 그대로 전체를 그린다.
+	GpuDrivenCullResult cull;
+	if (IsFailure(m_GpuDrivenGeometry.Cull(commands, frustum, cull)) || cull.batches.empty())
+		return RenderMeshes(commands, renderPass, &frustum);
+
+	RHIPipelineDesc pipelineDesc;
+	const EResult prepareResult = PreparePassPipelineDesc(renderPass, pipelineDesc);
+	if (IsFailure(prepareResult))
+		return prepareResult;
+
+	const ERenderPassType passType = renderPass->GetPassType();
+	MaterialInterface* lastMaterial = nullptr;
+	Mesh* lastMesh = nullptr;
+	RHIPipeline* lastPipeline = nullptr;
+	bool lastMirrored = false;
+
+	// 배치마다 RenderMeshes의 flushBatch와 같은 바인딩을 한 뒤, 인스턴스 수만 GPU가 정한 간접 드로우를 낸다.
+	for (uint32 batchIndex = 0; batchIndex < cull.batches.size(); ++batchIndex)
+	{
+		const GpuDrivenBatch& batch = cull.batches[batchIndex];
+
+		const bool sameMeshPipelineSignature = (batch.material == lastMaterial && lastMesh != nullptr && lastPipeline != nullptr &&
+			batch.mirrored == lastMirrored &&
+			batch.mesh->IsSkinned() == lastMesh->IsSkinned() &&
+			batch.mesh->GetTopology() == lastMesh->GetTopology() &&
+			batch.mesh->GetInputLayoutDescs() == lastMesh->GetInputLayoutDescs());
+
+		if (!sameMeshPipelineSignature)
+		{
+			if (BindMeshPipeline(batch.mesh, batch.material, passType, pipelineDesc, &lastPipeline, batch.mirrored) != EResult::Success)
+				continue; // [결함 격리]: CPU 경로와 같이 해당 배치만 건너뛴다.
+			lastMirrored = batch.mirrored;
+		}
+		if (batch.material != lastMaterial)
+		{
+			if (batch.material->Bind(2) != EResult::Success)
+				continue;
+			lastMaterial = batch.material;
+		}
+		if (batch.mesh != lastMesh)
+		{
+			if (IsFailure(batch.mesh->Bind(0)))
+				return EResult::Fail;
+			lastMesh = batch.mesh;
+		}
+
+		if (IsFailure(m_RHI->BindInstanceBuffer(cull.instanceBuffer, batch.firstCandidate * static_cast<uint32>(sizeof(InstanceData)))))
+			return EResult::Fail;
+		if (IsFailure(m_RHI->DrawIndexedInstancedIndirect(cull.argumentBuffer, batchIndex * RHI::INDIRECT_DRAW_INDEXED_ARGUMENT_STRIDE)))
+			return EResult::Fail;
+	}
+
+	// 지형·인덱스 없는 메시는 기존 경로로 그린다.
+	return cull.leftover.empty() ? EResult::Success : RenderMeshes(cull.leftover, renderPass, &frustum);
 }
 
 EResult Renderer::RenderSkinnedMeshes(f32 dt, vector<SkinnedDrawCommand>& commands, ERenderSortType sortType, RenderPass* renderPass)

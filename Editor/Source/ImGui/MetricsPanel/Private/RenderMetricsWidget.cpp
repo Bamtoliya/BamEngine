@@ -190,6 +190,29 @@ void RenderMetricsWidget::DrawDetails() const
         raytracingKey = "Metrics.SupportedTier1_0Plus";
     MetricsCardUI::Bullet("%s", LOCAL_FMT("Metrics.DXRRaytracing", LOCAL(raytracingKey)).c_str());
     MetricsCardUI::Bullet("%s", LOCAL_FMT("Metrics.DescriptorIndexing", LOCAL(m_Capabilities.SupportsDescriptorIndexing ? "Metrics.SupportedTier3" : "Metrics.Tier1Or2")).c_str());
+
+    // GPU 드리븐 Geometry 패스 옵션(기본 꺼짐)과 CPU·GPU 컬링 결과 비교
+    if (Engine::Renderer::IsCreated())
+    {
+        auto& renderer = Engine::Renderer::Get();
+        const bool supported = m_Capabilities.SupportsCompute && m_Capabilities.SupportsIndirectDraw;
+        ImGui::Spacing();
+        ImGui::Separator();
+        ImGui::BeginDisabled(!supported);
+        bool enabled = renderer.IsGpuDrivenGeometryEnabled();
+        if (ImGui::Checkbox(LOCAL_LABEL("Metrics.GpuDrivenGeometry").c_str(), &enabled))
+            renderer.SetGpuDrivenGeometryEnabled(enabled);
+        ImGui::EndDisabled();
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+            ImGui::SetTooltip("%s", LOCAL_CSTR(supported ? "Metrics.GpuDrivenGeometryHint" : "Metrics.GpuDrivenUnsupported"));
+        if (supported && renderer.IsGpuDrivenGeometryEnabled())
+        {
+            const auto& stats = renderer.GetGpuDrivenStats();
+            MetricsCardUI::Bullet("%s", LOCAL_FMT("Metrics.GpuDrivenCounts", stats.candidateCount, stats.batchCount).c_str());
+            MetricsCardUI::Bullet("%s", LOCAL_FMT("Metrics.GpuDrivenCompare", stats.comparedCpuVisible, stats.comparedGpuVisible,
+                stats.comparedRuns, stats.mismatchedRuns).c_str());
+        }
+    }
 }
 
 void RenderMetricsWidget::UpdatePassStats(const RHIFrameMetrics& frame)

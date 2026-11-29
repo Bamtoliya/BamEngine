@@ -180,6 +180,24 @@ rootParams[13].InitAsDescriptorTable(1, &bindlessBufferRange, D3D12_SHADER_VISIB
 아틀라스에서 프로브 (x, y, z)의 칸은 열 `x + y × 개수X`, 행 `z`이며 `ProbeGrid.h`와 `probeGI.hlsli`가 같은 규칙을 쓴다.
 `lightingPS`는 조명 패스의 `t0~t15, space3`이 모두 쓰이므로(`t6`은 광원 버퍼) 재질 슬롯 `t2`(조도)·`t3`(거리)·`t4`(프로브 상태) `space1`에 묶는다(구름이 `t0`·`t1`을 씀). 재질 샘플러 표는 마지막으로 묶은 샘플러 하나만 믿을 수 있어 아틀라스는 `gBufferSampler`(`s0, space3`, 기본 선형)로 읽는다. `LightingPassData.ProbeGI`(`ProbeGILightingData`, 64바이트)의 `Enabled`가 1일 때만 읽고, 그리기 뒤 세 슬롯을 비운다.
 
+### GPU 드리븐 지오메트리 바인딩 (D3D12 전용, 2026-11-29)
+
+Geometry 패스의 정적 메시를 GPU에서 컬링하는 Compute 두 개(`gpuDrivenArgsInitCS`, `gpuDrivenFrustumCullCS`)가 `gpuDriven.hlsli`의 같은 바인딩을 쓴다.
+옵션(`Renderer::SetGpuDrivenGeometryEnabled`, 기본 꺼짐)을 켠 경우에만 실행한다. 상수 버퍼는 쓰지 않고 프러스텀과 개수는 후보 버퍼 앞 128바이트에 둔다.
+
+| Register | 셰이더 | 내용 |
+| --- | --- | --- |
+| `t6, space3` | 두 Compute | `ByteAddressBuffer` 후보. 앞 128바이트 = 프러스텀 평면 `float4[6]`(xyz 법선, w 거리) + `uint4`(x 후보 수, y 배치 수, 오프셋 96), 뒤 = 후보 128바이트 배열 (`BindStorageBuffer` slot `0`) |
+| `t9, space3` | `gpuDrivenArgsInitCS` | `StructuredBuffer<uint>` 배치별 인덱스 수 (`BindStorageBuffer` slot `2`) |
+| `u0, space3` | `gpuDrivenFrustumCullCS` | 보이는 인스턴스. `RWStructuredBuffer`, 96바이트 = `InstanceData`와 같은 바이트. 배치의 `firstCandidate`부터 앞에서 채움 (`BindComputeStorageBuffer` slot `0`, `ERHIBufferType::Storage`) |
+| `u1, space3` | 두 Compute | 배치마다 `D3D12_DRAW_INDEXED_ARGUMENTS` 20바이트(`uint` 5개). 초기화 Compute가 인덱스 수만 쓰고 컬링 Compute가 `InstanceCount`를 `InterlockedAdd`로 센다 (`BindComputeStorageBuffer` slot `1`, `ERHIBufferType::IndirectArgs`) |
+| `t0, space2` | `gbufferVS` | 컬링 뒤 `u0` 버퍼를 `BindInstanceBuffer(buffer, firstCandidate * 96)`로 묶는다. 셰이더는 CPU 경로와 같고 바뀌지 않는다 |
+
+후보 128바이트(`GpuDrivenCandidate`): `InstanceData` 96바이트, `boundsMin.xyz` + 배치 번호(`uint`), `boundsMax.xyz` + 출력 시작 위치(`uint`, 인스턴스 단위).
+`GpuDrivenGeometry.h`의 `GpuDrivenHeader`·`GpuDrivenCandidate`와 `gpuDriven.hlsli`의 `GPU_DRIVEN_*` 상수가 같아야 한다.
+`t6`·`t9`는 조명 패스의 광원 버퍼·타일 목록 슬롯(`m_StorageBuffers[0]`·`[2]`)을 같은 Compute 안에서만 빌려 쓰고 끝나면 비우며, 조명 패스가 다시 묶는다.
+쓴 뒤 `u0` 버퍼는 `TransitionStorageBufferToShaderRead`, `u1` 버퍼는 `TransitionBufferToIndirectArgument`(간접 인자 + 복사 원본)로 읽기 상태가 된다. 한 프레임에서 컬링을 반복하면 실행마다 다른 버퍼를 쓴다.
+
 ### 재질 알파 기준값
 
 재질 상수 `materialFlags`(`b0, space3`)의 상위 8비트는 Masked 재질의 알파 기준값이다(1~255, 0은 Masked 아님).

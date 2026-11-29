@@ -9,6 +9,7 @@
 #include "RenderCommands.h"
 #include "CameraBuffer.h"
 #include "SkyAtmosphereComponent.h"
+#include "GpuDrivenGeometry.h"
 
 struct RHIPipelineDesc;
 
@@ -84,6 +85,8 @@ private:
 	EResult Render(f32 dt);
 private: //Entity Render
 	EResult RenderMeshes(const vector<StaticDrawCommand>& commands, RenderPass* renderPass, const Frustum* frustum = nullptr);
+	// Geometry 패스 전용: GPU 프러스텀 컬링 + 간접 드로우로 그린다. GPU로 못 그리는 명령과 컬링 실패 시에는 RenderMeshes(CPU 기준 경로)로 그린다.
+	EResult RenderMeshesGpuDriven(const vector<StaticDrawCommand>& commands, RenderPass* renderPass, const Frustum& frustum);
 	EResult RenderSkinnedMeshes(f32 dt, vector<SkinnedDrawCommand>& commands, ERenderSortType sortType, RenderPass* renderPass);
 	EResult RenderSprite(f32 dt, vector<SpriteDrawCommand>& commands, ERenderSortType sortType, RenderPass* renderPass);
 	EResult RenderDynamicGeometry(const vector<DynamicGeometryDrawCommand>& commands, RenderPass* renderPass);
@@ -135,6 +138,15 @@ public:
 	EResult ValidateMeshMaterial(Mesh* mesh, MaterialInterface* material, RenderPass* renderPass);
 #pragma endregion
 
+#pragma region GPU Driven
+public:
+	// Geometry 패스의 정적 메시만 GPU 컬링 + 간접 드로우로 그린다(기본 꺼짐). 그림자·모션 벡터·피킹·TLAS는 항상 CPU 목록을 쓴다.
+	// DirectX12이고 RHI 능력(Compute, 간접 드로우)이 있을 때만 효과가 있으며, 아니면 CPU 경로로 그린다.
+	void SetGpuDrivenGeometryEnabled(bool enabled) { m_GpuDrivenGeometryEnabled = enabled; }
+	bool IsGpuDrivenGeometryEnabled() const { return m_GpuDrivenGeometryEnabled; }
+	const GpuDrivenStats& GetGpuDrivenStats() const { return m_GpuDrivenGeometry.GetStats(); }
+#pragma endregion
+
 #pragma region Getter
 public:
 	class RHI* GetRHI() const { return m_RHI; }
@@ -164,6 +176,8 @@ private:
 private:
 	class RHI* m_RHI = { nullptr };
 	ERHIType m_RHIType = ERHIType::Unknown;
+	GpuDrivenGeometry m_GpuDrivenGeometry;
+	bool m_GpuDrivenGeometryEnabled = false;
 	RenderDelegate m_PreRenderDelegate;
 	map<RenderPassID, RenderDelegate> m_RenderPassDelegates;
 	map<RenderPassID, vector<CustomRenderCommand>> m_CustomRenderQueues;

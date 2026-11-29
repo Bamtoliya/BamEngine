@@ -138,6 +138,7 @@ public:
 	EResult DrawIndexed(uint32 count) override;
 	virtual EResult DrawInstanced(uint32 vertexCountPerInstance, uint32 instanceCount, uint32 startVertexLocation = 0, uint32 startInstanceLocation = 0) override;
 	virtual EResult DrawIndexedInstanced(uint32 indexCountPerInstance, uint32 instanceCount, uint32 startIndexLocation = 0, int32 baseVertexLocation = 0, uint32 startInstanceLocation = 0) override;
+	EResult DrawIndexedInstancedIndirect(RHIBuffer* argumentBuffer, uint32 argumentOffset, uint32 drawCount = 1) override;
 	EResult DrawTexture(RHITexture* texture) override;
 	EResult ReadTexturePixel(RHITexture* texture, uint32 x, uint32 y, vec4& pixel) override;	
 	EResult ReadTexturePixels(RHITexture* texture, void* dstBuffer, uint32 dstBufferSize) override;
@@ -151,6 +152,8 @@ public:
 	EResult ResourceBarrierUAV(RHIBuffer* buffer) override;
 	EResult ResourceBarrierUAV(RHITexture* texture) override;
 	EResult TransitionStorageBufferToShaderRead(RHIBuffer* buffer) override;
+	EResult TransitionBufferToIndirectArgument(RHIBuffer* buffer) override;
+	EResult CopyBufferToReadback(RHIBuffer* source, RHIBuffer* readback, uint32 size) override;
 #pragma endregion
 
 #pragma region Raytracing
@@ -253,6 +256,8 @@ private:
 	ComPtr<ID3D12GraphicsCommandList4> m_CommandList4; // 같은 커맨드 리스트의 DXR 인터페이스, 미지원 시 nullptr
 
 	ComPtr<IDXGISwapChain3> m_SwapChain;
+
+	ComPtr<ID3D12CommandSignature> m_DrawIndexedIndirectSignature; // DrawIndexedInstancedIndirect용, 생성 실패 시 nullptr
 
 	ComPtr<ID3D12DescriptorHeap> m_DynamicHeaps[MAX_SWAPCHAIN_BUFFERS];
 	uint32 m_DynamicHeapCursor = 0;

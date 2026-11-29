@@ -38,6 +38,11 @@ Metrics,FrameMsAvg,Frame: %.2f ms (Avg: %.2f),프레임: %.2f ms (평균: %.2f)
 Metrics,FrameTimeHint,Includes frame limiting and waits. This is not CPU or GPU execution time.,프레임 제한과 대기 시간을 포함합니다. CPU나 GPU 실행 시간이 아닙니다.
 Metrics,GPUTime,GPU (ms),GPU (ms)
 Metrics,Good,[ GOOD ],[ 양호 ]
+Metrics,GpuDrivenCompare,Visible CPU {} / GPU {} (compared {} runs; {} differed),보이는 수 CPU {} / GPU {} (비교 {}회; 불일치 {}회)
+Metrics,GpuDrivenCounts,GPU culling: {} candidates in {} batches,GPU 컬링: 후보 {}개 / 배치 {}개
+Metrics,GpuDrivenGeometry,GPU Driven Geometry Pass,GPU 드리븐 Geometry 패스
+Metrics,GpuDrivenGeometryHint,Culls the Geometry pass static meshes on the GPU and draws them with ExecuteIndirect. Shadow/motion vector/picking/TLAS keep the CPU lists. Off by default.,Geometry 패스의 정적 메시를 GPU에서 컬링해 ExecuteIndirect로 그립니다. 그림자·모션 벡터·피킹·TLAS는 CPU 목록을 그대로 씁니다. 기본값은 꺼짐입니다.
+Metrics,GpuDrivenUnsupported,GPU driven geometry needs DirectX12 compute and indirect draw support.,GPU 드리븐 지오메트리는 DirectX12의 Compute와 간접 그리기 지원이 필요합니다.
 Metrics,GpuRendering,GPU RENDERING,GPU 렌더링
 Metrics,GpuTimeMsVerts,GPU Time: %.2f ms | Verts: %llu,GPU 시간: %.2f ms / 정점: %llu
 Metrics,HardwareCapabilities,Hardware Capabilities:,하드웨어 지원 기능:
