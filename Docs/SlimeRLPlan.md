@@ -108,7 +108,7 @@
 |---|---|
 | 0. 클리어 판정 | 미착수 (트리거 동작 검증됨) |
 | 1. 파이프라인 실증 | 미착수 |
-| 2. `SlimeEnvironment` | 미착수 (코드 조사 완료, 아래 9절. 가상 입력 계층·헤드리스 구동은 구현·실행으로 확인 필요) |
+| 2. `SlimeEnvironment` | 진행 중. 9.3의 1번(`InputManager` 가상 입력 계층) 코드 반영, 빌드·`InputManagerCheck` 실행은 미확인. 2~5번 미착수 |
 | 3. 구간별 학습 | 미착수 |
 | 4. 재생·통합 | 미착수 |
 
@@ -142,3 +142,13 @@
 5. 같은 seed·행동 열의 궤적 일치, reset 반복의 누수, 처리량을 측정해 기록한다.
 
 위 1~3의 결과에 따라 B 전환이 필요하면 이 절을 갱신한다.
+
+### 9.4 진행 기록
+
+- **2026-11-30, 9.3의 1번 코드 반영(빌드·실행 미확인).** `InputManager`에 가상 입력 계층을 추가했다. 기본은 꺼짐이다.
+  - API: `SetVirtualInputEnabled`, `SetVirtualKey`, `SetVirtualMouseButton`, `AddVirtualMouseDelta`, `AddVirtualMouseScroll`, `SetVirtualGameplayInput`, `ClearVirtualInput`, `IsVirtualInputEnabled`.
+  - 켜면 `Update()`가 SDL 키보드·마우스·게임패드를 읽지 않고(`UpdateVirtual`) 가상 값만 쓴다. 눌림·뗌은 `Update()` 호출 사이의 변화로 계산하고 실제 장치 이벤트는 무시한다. `SetRelativeMouseCapture`와 `HasRelativeMouseCapture`는 창 없이 문맥만 기록하며 게임플레이 입력이 꺼져 있으면 거부한다(실제 캡처와 같은 규칙). 새총 조준의 `canAim` 조건(`SlimeMovementSystem.cpp:2539`)이 이 경로로 충족된다.
+  - 한계: `Update()` 사이에 눌렀다 뗀 입력은 보이지 않는다(`shortcut` 주석). 한 번 누름이 필요하면 다음 `Update()`까지 누른 채로 둔다. 게임패드 입력은 가상 모드에서 읽지 않는다.
+  - 검사: `Engine/examples/InputManagerCheck.cpp`에 반환 코드 28~42로 추가했다(켜기 직후 상태, 눌림 시작·유지·뗌, 마우스 이동량·휠, 장치 이벤트 격리, 캡처 규칙, 끌 때 상태 비움). 빌드와 실행은 하지 않았다.
+- 변경 파일: `Engine/Source/Input/Public/InputManager.h`, `Engine/Source/Input/Private/InputManager.cpp`, `Engine/examples/InputManagerCheck.cpp`.
+- 다음: 사용자가 `InputManagerCheck`를 실행해 통과를 확인한다. 이후 9.3의 2번(가상 입력으로 사람 시연 재생)과 3번(헤드리스 구동 확인)으로 간다.

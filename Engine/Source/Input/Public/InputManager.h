@@ -135,6 +135,25 @@ public:
 	void ProcessEvent(const SDL_Event& event);
 #pragma endregion
 
+#pragma region Virtual Input
+public:
+	// 창·장치 없이 입력을 직접 지정한다(강화학습, 입력 재생, 자동 시험용). 기본은 꺼짐이다.
+	// 켜면 Update()가 SDL 키보드·마우스·게임패드를 읽지 않고 아래 값만 쓴다. 눌림·뗌 판정은 Update() 호출 사이의 변화로 계산한다.
+	// 게임플레이 입력 활성(EvaluateActionMap("Gameplay", ...) 또는 SetVirtualGameplayInput)과 상대 마우스 캡처는 호출자가 켠다.
+	void SetVirtualInputEnabled(bool enabled);
+	bool IsVirtualInputEnabled() const { return m_VirtualInputEnabled; }
+	void SetVirtualKey(EKeyCode key, bool pressed);
+	void SetVirtualMouseButton(EMouseButton button, bool pressed);
+	// 다음 Update() 한 번에 적용되는 마우스 이동량·휠 값이다. 여러 번 호출하면 더해진다.
+	void AddVirtualMouseDelta(const vec2& delta) { m_VirtualMouseDelta += delta; }
+	void AddVirtualMouseScroll(const vec2& delta) { m_VirtualMouseScroll += delta; }
+	void SetVirtualGameplayInput(bool enabled);
+	// 눌린 키·버튼, 쌓인 이동량·휠 값을 모두 비운다.
+	void ClearVirtualInput();
+private:
+	void UpdateVirtual(f32 dt);
+#pragma endregion
+
 #pragma region Input Actions
 public:
 	bool SetInputActionSettings(const InputActionSettings& settings);
@@ -220,6 +239,13 @@ private:
 	uint32 m_MouseCaptureWindowId = 0;
 	vec2 m_MouseCaptureStartPosition = vec2(0.f);
 	bool m_GameplayInputEnabled = false;
+
+	bool m_VirtualInputEnabled = false;
+	array<uint8, SDL_SCANCODE_COUNT> m_VirtualKeyStates{};
+	array<uint8, static_cast<uint32>(EMouseButton::Count)> m_VirtualMouseButtonStates{};
+	vec2 m_VirtualMouseDelta = vec2(0.f);
+	vec2 m_VirtualMouseScroll = vec2(0.f);
+	std::optional<EMouseCaptureContext> m_VirtualCaptureContext;
 
 	vec2 m_AccmulatedMouseScrollDelta = vec2(0.f);
 	vec2 m_MouseScrollDelta = vec2(0.f);

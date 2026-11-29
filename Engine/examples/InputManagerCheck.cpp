@@ -180,6 +180,57 @@ int main()
     input.EvaluateActionMap("Gameplay", true);
     if (input.GetActionMouseButtonHeld("Gameplay", "Jump") != EMouseButton::Right) return 27;
 
+    // 가상 입력: 창·장치 없이 SDL을 읽지 않고 눌림·마우스 이동량·상대 마우스 캡처를 지정한다.
+    input.EvaluateActionMap("Gameplay", false);
+    input.SetVirtualInputEnabled(true);
+    if (!input.IsVirtualInputEnabled()) return 28;
+    input.Update(0.016f);
+    if (input.IsKeyButtonPressed(EKeyCode::W) || input.IsMouseButtonPressed(EMouseButton::Left)) return 29;
+
+    input.SetVirtualKey(EKeyCode::W, true);
+    input.SetVirtualMouseButton(EMouseButton::Left, true);
+    input.AddVirtualMouseDelta(vec2(3.0f, -2.0f));
+    input.AddVirtualMouseDelta(vec2(1.0f, 0.5f));
+    input.AddVirtualMouseScroll(vec2(0.0f, 1.0f));
+    input.Update(0.016f);
+    if (!input.IsKeyButtonDown(EKeyCode::W) || !input.IsKeyButtonPressed(EKeyCode::W) || input.IsKeyButtonUp(EKeyCode::W)) return 30;
+    if (!input.IsMouseButtonDown(EMouseButton::Left) || !input.IsMouseButtonPressed(EMouseButton::Left)) return 31;
+    if (input.GetMouseDelta() != vec2(4.0f, -1.5f) || input.GetMouseScrollDelta() != vec2(0.0f, 1.0f)) return 32;
+
+    input.Update(0.016f);
+    if (input.IsKeyButtonDown(EKeyCode::W) || !input.IsKeyButtonPressed(EKeyCode::W)) return 33;
+    if (input.GetMouseDelta() != vec2(0.0f) || input.GetMouseScrollDelta() != vec2(0.0f)) return 34;
+
+    input.SetVirtualKey(EKeyCode::W, false);
+    input.Update(0.016f);
+    if (!input.IsKeyButtonUp(EKeyCode::W) || input.IsKeyButtonPressed(EKeyCode::W)) return 35;
+
+    // 실제 장치 이벤트는 가상 입력 상태를 바꾸지 않는다.
+    event = {};
+    event.type = SDL_EVENT_KEY_DOWN;
+    event.key.scancode = SDL_SCANCODE_A;
+    input.ProcessEvent(event);
+    input.Update(0.016f);
+    if (input.IsKeyButtonDown(EKeyCode::A) || input.IsKeyButtonPressed(EKeyCode::A)) return 36;
+
+    // 상대 마우스 캡처는 창 없이 문맥만 기록하고, 실제 캡처와 같은 규칙을 따른다.
+    if (input.SetRelativeMouseCapture(EMouseCaptureContext::Gameplay, true)) return 37;
+    input.SetVirtualGameplayInput(true);
+    if (!input.IsGameplayInputEnabled() || !input.SetRelativeMouseCapture(EMouseCaptureContext::Gameplay, true) ||
+        !input.HasRelativeMouseCapture(EMouseCaptureContext::Gameplay)) return 38;
+    if (input.HasRelativeMouseCapture(EMouseCaptureContext::Editor) || input.SetRelativeMouseCapture(EMouseCaptureContext::Editor, true)) return 39;
+    input.SetVirtualGameplayInput(false);
+    if (input.HasRelativeMouseCapture(EMouseCaptureContext::Gameplay)) return 40;
+
+    // 끄면 눌린 상태가 남지 않는다.
+    input.SetVirtualKey(EKeyCode::D, true);
+    input.Update(0.016f);
+    if (!input.IsKeyButtonPressed(EKeyCode::D)) return 41;
+    input.SetVirtualInputEnabled(false);
+    if (input.IsVirtualInputEnabled() || input.IsKeyButtonPressed(EKeyCode::D)) return 42;
+
+    std::cout << "Virtual input (keys, mouse buttons, delta, scroll, relative capture, device isolation) checks passed.\n";
+
     std::cout << "Input action validation, multiple bindings, chord priority and disabled map checks passed.\n";
 
     std::cout << "Input frame edges, short taps, repeat filtering, all mouse buttons and wheel checks passed.\n";

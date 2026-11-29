@@ -147,6 +147,12 @@ void InputManager::Free()
 #pragma region Loop
 void InputManager::Update(f32 dt)
 {
+	if (m_VirtualInputEnabled)
+	{
+		UpdateVirtual(dt);
+		return;
+	}
+
 	if (m_MouseCaptureContext && !HasRelativeMouseCapture(*m_MouseCaptureContext))
 		SetRelativeMouseCapture(*m_MouseCaptureContext, false);
 
@@ -265,8 +271,95 @@ void InputManager::Update(f32 dt)
 }
 #pragma endregion
 
+#pragma region Virtual Input
+void InputManager::SetVirtualInputEnabled(bool enabled)
+{
+	if (m_VirtualInputEnabled == enabled)
+		return;
+
+	// 켜고 끌 때 이전 모드의 눌린 상태가 남아 키가 걸린 것처럼 보이지 않게 모두 비운다.
+	m_VirtualInputEnabled = enabled;
+	ClearVirtualInput();
+	m_CurrentKeyStates.fill(0);
+	m_PreviousKeyStates.fill(0);
+	m_CurrentMouseButtonStates.fill(0);
+	m_PreviousMouseButtonStates.fill(0);
+	m_MouseDelta = vec2(0.0f);
+	m_MouseScrollDelta = vec2(0.0f);
+	m_VirtualCaptureContext.reset();
+}
+
+void InputManager::SetVirtualKey(EKeyCode key, bool pressed)
+{
+	const auto index = static_cast<uint32>(key);
+	if (index < m_VirtualKeyStates.size())
+		m_VirtualKeyStates[index] = pressed ? 1 : 0;
+}
+
+void InputManager::SetVirtualMouseButton(EMouseButton button, bool pressed)
+{
+	const auto index = static_cast<uint32>(button);
+	if (index < m_VirtualMouseButtonStates.size())
+		m_VirtualMouseButtonStates[index] = pressed ? 1 : 0;
+}
+
+void InputManager::SetVirtualGameplayInput(bool enabled)
+{
+	m_GameplayInputEnabled = enabled;
+	if (!enabled)
+		SetRelativeMouseCapture(EMouseCaptureContext::Gameplay, false);
+}
+
+void InputManager::ClearVirtualInput()
+{
+	m_VirtualKeyStates.fill(0);
+	m_VirtualMouseButtonStates.fill(0);
+	m_VirtualMouseDelta = vec2(0.0f);
+	m_VirtualMouseScroll = vec2(0.0f);
+}
+
+void InputManager::UpdateVirtual(f32 dt)
+{
+	m_CurrentTime += dt;
+	m_PreviousKeyStates = m_CurrentKeyStates;
+	m_PreviousMouseButtonStates = m_CurrentMouseButtonStates;
+
+	// 눌림·뗌은 이전과 현재 값의 차이로만 판정한다. 실제 장치 이벤트가 섞이지 않게 이벤트 배열을 비운다.
+	// shortcut: Update() 사이에 눌렀다 뗀 입력은 보이지 않는다, 한 번 누름이 필요하면 다음 Update()까지 눌린 채로 둔다.
+	m_KeyDownEvents.fill(false);
+	m_KeyUpEvents.fill(false);
+	m_KeyRepeatEvents.fill(false);
+	m_PendingKeyDown.fill(false);
+	m_PendingKeyUp.fill(false);
+	m_PendingKeyRepeat.fill(false);
+	m_KeyDownModifiers.fill(0);
+	m_PendingKeyDownModifiers.fill(0);
+	m_MouseDownEvents.fill(false);
+	m_MouseUpEvents.fill(false);
+	m_PendingMouseDown.fill(false);
+	m_PendingMouseUp.fill(false);
+	m_CurrentDoubleClicks.fill(false);
+	m_MouseMotionScreenPosition.reset();
+	m_PendingMouseMotionScreenPosition.reset();
+
+	m_CurrentKeyStates = m_VirtualKeyStates;
+	m_CurrentMouseButtonStates = m_VirtualMouseButtonStates;
+
+	m_MouseDelta = m_VirtualMouseDelta;
+	m_VirtualMouseDelta = vec2(0.0f);
+	m_MouseScrollDelta = m_VirtualMouseScroll;
+	m_VirtualMouseScroll = vec2(0.0f);
+	m_AccmulatedMouseScrollDelta = vec2(0.0f);
+	m_MouseWheelSamples.clear();
+	m_PendingMouseWheelSamples.clear();
+}
+#pragma endregion
+
 bool InputManager::HasRelativeMouseCapture(EMouseCaptureContext context) const
 {
+	if (m_VirtualInputEnabled)
+		return m_VirtualCaptureContext == context;
+
 	if (m_MouseCaptureContext != context)
 		return false;
 
@@ -276,6 +369,25 @@ bool InputManager::HasRelativeMouseCapture(EMouseCaptureContext context) const
 
 bool InputManager::SetRelativeMouseCapture(EMouseCaptureContext context, bool enabled)
 {
+	if (m_VirtualInputEnabled)
+	{
+		// 창이 없으므로 SDL을 건드리지 않고 소유 문맥만 기록한다. 실제 캡처와 같은 규칙(게임플레이 입력이 꺼져 있으면 거부, 다른 문맥이 쥐고 있으면 거부)을 따른다.
+		if (!enabled)
+		{
+			if (m_VirtualCaptureContext && *m_VirtualCaptureContext != context)
+				return false;
+			m_VirtualCaptureContext.reset();
+			m_MouseDelta = vec2(0.0f);
+			return true;
+		}
+		if (context == EMouseCaptureContext::Gameplay && !m_GameplayInputEnabled)
+			return false;
+		if (m_VirtualCaptureContext && *m_VirtualCaptureContext != context)
+			return false;
+		m_VirtualCaptureContext = context;
+		return true;
+	}
+
 	if (m_MouseCaptureContext && *m_MouseCaptureContext != context)
 		return false;
 

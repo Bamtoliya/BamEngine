@@ -2,6 +2,12 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-11-30] `InputManager` 가상 입력 계층 (Slime 강화학습 단계 2의 1번)
+
+- 변경: `InputManager`에 가상 입력 계층 추가(`SetVirtualInputEnabled`, `SetVirtualKey`, `SetVirtualMouseButton`, `AddVirtualMouseDelta/Scroll`, `SetVirtualGameplayInput`, `ClearVirtualInput`). 켜면 `Update()`가 SDL을 읽지 않고 가상 값만 쓰며 상대 마우스 캡처를 창 없이 기록한다. 기본 꺼짐이라 기존 경로는 바뀌지 않는다. 계획: [SlimeRLPlan.md](SlimeRLPlan.md) 9절.
+- 검사: `InputManagerCheck`에 반환 코드 28~42를 추가했다.
+- 미검증: 빌드와 `InputManagerCheck` 실행(사용자 실행 대기). 기존 반환 코드 1~27이 그대로 통과하는지, 에디터·Client 입력에 회귀가 없는지(가상 입력이 꺼진 상태에서 `Update()` 앞의 분기만 추가됨, 정적 확인). 새총 조준이 가상 입력으로 실제 재현되는지는 단계 2의 시연 재생에서 확인한다.
+
 ### [2026-11-30] M3 DXR 그림자·반사 조사와 화면 확인
 
 - 조사: 문서·`ImplementationLog.md`·기존 캡처 13개를 읽었다. `RaytracingSceneManager`와 셰이더 코드는 읽지 않았다.
