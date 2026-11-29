@@ -251,10 +251,7 @@ void TextureEditor::DrawAsyncLoadingOverlay()
 void TextureEditor::DrawCustomQuickAccess()
 {
 	EditorUI::ToolbarLayout toolbar;
-	EditorUI::IconButtonOptions copyOptions;
-	copyOptions.Enabled = !m_TargetResourcePath.empty() && !IsAsyncLoading();
-	if (toolbar.Icon("CopyResourcePath", ICON_FA_COPY, "EditorCommon.CopyPath", copyOptions))
-		ImGui::SetClipboardText(Engine::Unicode::WideToUtf8(m_TargetResourcePath.wstring()).c_str());
+	DrawCopyResourcePath(toolbar);
 	ImGui::BeginDisabled(IsAsyncLoading() || !m_TextureHandle.Get() || IsConversionOutput(m_TargetResourcePath));
 	if (toolbar.Button("TextureEditor.OpenSpriteEditor", ICON_FA_CROP_SIMPLE, "TextureEditor.OpenSpriteEditor"))
 	{

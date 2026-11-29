@@ -481,8 +481,12 @@ namespace
 				break;
 			}
 
+			// 목록 행이므로 표 대신 라벨을 값 왼쪽에 두는 인라인 배치를 쓴다.
+			ImGui::AlignTextToFramePadding();
+			ImGui::TextUnformatted(LOCAL_CSTR("SpriteAnimation.FrameDuration"));
+			ImGui::SameLine();
 			ImGui::SetNextItemWidth(90.0f);
-			if (ImGui::DragFloat(LOCAL_LABEL("SpriteAnimation.FrameDuration").c_str(), &frames[i].frameDuration, 0.1f, 0.1f, 10.0f, "%.1fx"))
+			if (ImGui::DragFloat("##FrameDuration", &frames[i].frameDuration, 0.1f, 0.1f, 10.0f, "%.1fx"))
 				m_Session.History.MarkEdited();
 
 			ImGui::Separator();

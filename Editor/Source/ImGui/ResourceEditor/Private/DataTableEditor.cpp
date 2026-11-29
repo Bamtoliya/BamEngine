@@ -154,7 +154,7 @@ void DataTableEditor::DrawCustomToolbar()
 void DataTableEditor::DrawCustomQuickAccess()
 {
 	EditorUI::ToolbarLayout toolbar;
-	DrawCopyResourcePath();
+	DrawCopyResourcePath(toolbar);
 
 	const bool readOnly = Engine::PlatformPath::IsReadOnlyTarget(m_TargetResourcePath);
 
@@ -244,17 +244,25 @@ void DataTableEditor::DrawColumnControls(bool readOnly)
 			ImGui::CloseCurrentPopup();
 		else
 		{
-			if (ImGui::BeginCombo(LOCAL_LABEL("ResourceEditor.DataTableColumnName").c_str(),
-				columns[m_RemoveColumnIndex].c_str()))
+			constexpr ImGuiTableFlags fieldFlags = ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_SizingFixedFit;
+			if (EditorUI::BeginSettingsTable("RemoveColumnFields", 2, fieldFlags))
 			{
-				for (std::size_t column = 0; column < columns.size(); ++column)
+				ImGui::TableSetupColumn("##Label", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFontSize() * 8.0f);
+				ImGui::TableSetupColumn("##Widget", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFontSize() * 14.0f);
+				EditorUI::PropertyRow("ResourceEditor.DataTableColumnName");
+				ImGui::SetNextItemWidth(-FLT_MIN);
+				if (ImGui::BeginCombo("##RemoveColumn", columns[m_RemoveColumnIndex].c_str()))
 				{
-					ImGui::PushID(static_cast<int>(column));
-					if (ImGui::Selectable(columns[column].c_str(), m_RemoveColumnIndex == column))
-						m_RemoveColumnIndex = column;
-					ImGui::PopID();
+					for (std::size_t column = 0; column < columns.size(); ++column)
+					{
+						ImGui::PushID(static_cast<int>(column));
+						if (ImGui::Selectable(columns[column].c_str(), m_RemoveColumnIndex == column))
+							m_RemoveColumnIndex = column;
+						ImGui::PopID();
+					}
+					ImGui::EndCombo();
 				}
-				ImGui::EndCombo();
+				EditorUI::EndSettingsTable();
 			}
 			ImGui::TextUnformatted(LOCAL_CSTR("ResourceEditor.DataTableRemoveColumnWarning"));
 			const EditorUI::DialogAction actions[] = { { "EditorCommon.Cancel" }, { "EditorCommon.Delete", true, true } };

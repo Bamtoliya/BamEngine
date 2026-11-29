@@ -120,7 +120,7 @@ void TerrainLayerEditor::DrawCustomToolbar()
 void TerrainLayerEditor::DrawCustomQuickAccess()
 {
 	EditorUI::ToolbarLayout toolbar;
-	DrawCopyResourcePath();
+	DrawCopyResourcePath(toolbar);
 	DrawSaveButton(toolbar);
 	DrawHistoryButtons(toolbar, "TerrainLayerEditor");
 }

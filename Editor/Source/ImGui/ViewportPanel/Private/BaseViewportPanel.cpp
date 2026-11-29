@@ -420,8 +420,19 @@ void BaseViewportPanel::DrawResolutionMenu()
 
 	if (isCustom)
 	{
-		changed |= ImGui::InputInt(LOCAL_LABEL("EditorCommon.Width").c_str(), &state.CustomWidth, 1, 100);
-		changed |= ImGui::InputInt(LOCAL_LABEL("EditorCommon.Height").c_str(), &state.CustomHeight, 1, 100);
+		constexpr ImGuiTableFlags CustomResolutionFieldsFlags = ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_SizingFixedFit;
+		if (EditorUI::BeginSettingsTable("CustomResolutionFields", 2, CustomResolutionFieldsFlags))
+		{
+			ImGui::TableSetupColumn("##Label", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFontSize() * 5.0f);
+			ImGui::TableSetupColumn("##Widget", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFontSize() * 10.0f);
+			EditorUI::PropertyRow("EditorCommon.Width");
+			ImGui::SetNextItemWidth(-FLT_MIN);
+			changed |= ImGui::InputInt("##CustomWidth", &state.CustomWidth, 1, 100);
+			EditorUI::PropertyRow("EditorCommon.Height");
+			ImGui::SetNextItemWidth(-FLT_MIN);
+			changed |= ImGui::InputInt("##CustomHeight", &state.CustomHeight, 1, 100);
+			EditorUI::EndSettingsTable();
+		}
 		state.CustomWidth = glm::clamp(state.CustomWidth, MinResolutionDimension, MaxResolutionWidth);
 		state.CustomHeight = glm::clamp(state.CustomHeight, MinResolutionDimension, MaxResolutionHeight);
 	}

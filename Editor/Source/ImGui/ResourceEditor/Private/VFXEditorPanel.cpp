@@ -1071,10 +1071,20 @@ void VFXEditorPanel::DrawCustomQuickAccess()
 	{
 		ImGui::TextUnformatted(LOCAL_CSTR("VFXEditor.EnvironmentForces"));
 		ImGui::Separator();
-		ImGui::SetNextItemWidth(140.0f);
-		ImGui::SliderFloat(LOCAL_LABEL("VFXEditor.GravityMultiplier").c_str(), &m_SimGravityMultiplier, 0.0f, 3.0f, "%.2fx");
-		ImGui::SetNextItemWidth(140.0f);
-		ImGui::DragFloat2(LOCAL_LABEL("VFXEditor.WindXZ").c_str(), &m_SimWind.x, 0.1f, -20.0f, 20.0f, "%.1f m/s");
+		// 팝업은 내용에 맞춰 크기가 정해지므로 라벨·값 열을 글꼴 기준 고정 폭으로 둔다.
+		constexpr ImGuiTableFlags forceFieldFlags = ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_SizingFixedFit;
+		if (EditorUI::BeginSettingsTable("EnvironmentForceFields", 2, forceFieldFlags))
+		{
+			ImGui::TableSetupColumn("##Label", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFontSize() * 8.0f);
+			ImGui::TableSetupColumn("##Widget", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFontSize() * 12.0f);
+			EditorUI::PropertyRow("VFXEditor.GravityMultiplier");
+			ImGui::SetNextItemWidth(-FLT_MIN);
+			ImGui::SliderFloat("##GravityMultiplier", &m_SimGravityMultiplier, 0.0f, 3.0f, "%.2fx");
+			EditorUI::PropertyRow("VFXEditor.WindXZ");
+			ImGui::SetNextItemWidth(-FLT_MIN);
+			ImGui::DragFloat2("##WindXZ", &m_SimWind.x, 0.1f, -20.0f, 20.0f, "%.1f m/s");
+			EditorUI::EndSettingsTable();
+		}
 		if (ImGui::Button(LOCAL_LABEL("EditorCommon.Reset").c_str()))
 		{
 			m_SimGravityMultiplier = 1.0f;

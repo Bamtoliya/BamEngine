@@ -234,14 +234,20 @@ void AudioMixerSettingsWidget::Draw()
     // BGM Crossfade Test
     if (ImGui::CollapsingHeader(LOCAL_LABEL("Settings.AudioCrossfadeTitle").c_str(), ImGuiTreeNodeFlags_DefaultOpen))
     {
-        ImGui::AlignTextToFramePadding();
-        ImGui::TextUnformatted(LOCAL_CSTR("Settings.AudioCrossfadeTargetClip"));
-        ImGui::SameLine();
-        ImGui::SetNextItemWidth(-FLT_MIN);
-        Editor::DrawInspectorResourcePicker(m_TestBGMClip, true, true);
+        if (EditorUI::BeginPropertyTable("AudioCrossfadeFields", EditorUI::InspectorPropertyTableStyle()))
+        {
+            EditorUI::PropertyRow("Settings.AudioCrossfadeTargetClip");
+            ImGui::SetNextItemWidth(-FLT_MIN);
+            Editor::DrawInspectorResourcePicker(m_TestBGMClip, true, true);
 
-        ImGui::SliderFloat(LOCAL_LABEL("Settings.AudioCrossfadeFadeDuration").c_str(), &m_TestCrossfadeDuration, 0.0f, 5.0f, "%.2fs");
-        ImGui::SliderFloat(LOCAL_LABEL("Settings.AudioCrossfadeVolume").c_str(), &m_TestBGMVolume, 0.0f, 1.0f, "%.2f");
+            EditorUI::PropertyRow("Settings.AudioCrossfadeFadeDuration");
+            ImGui::SetNextItemWidth(-FLT_MIN);
+            ImGui::SliderFloat("##CrossfadeDuration", &m_TestCrossfadeDuration, 0.0f, 5.0f, "%.2fs");
+            EditorUI::PropertyRow("Settings.AudioCrossfadeVolume");
+            ImGui::SetNextItemWidth(-FLT_MIN);
+            ImGui::SliderFloat("##CrossfadeVolume", &m_TestBGMVolume, 0.0f, 1.0f, "%.2f");
+            EditorUI::EndPropertyTable();
+        }
 
         const bool canCrossfade = (m_TestBGMClip.IsValid() && m_TestBGMClip.Get() != nullptr && m_TestBGMClip->GetFMODSound() != nullptr);
         ImGui::BeginDisabled(!canCrossfade);

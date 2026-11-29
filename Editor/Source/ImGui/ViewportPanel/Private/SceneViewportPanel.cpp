@@ -852,12 +852,22 @@ void SceneViewportPanel::DrawGizmoMenu()
 			float snapS = prefs.GizmoSnapScale;
 
 			bool changed = false;
-			changed |= ImGui::DragFloat(LOCAL_LABEL("Viewport.SnapTranslation").c_str(), &snapT,
-				0.1f, 0.01f, 100.0f, "%.2f");
-			changed |= ImGui::DragFloat(LOCAL_LABEL("Viewport.SnapRotation").c_str(), &snapR,
-				1.0f, 1.0f, 180.0f, "%.1f deg");
-			changed |= ImGui::DragFloat(LOCAL_LABEL("Viewport.SnapScale").c_str(), &snapS,
-				0.05f, 0.01f, 10.0f, "%.2f");
+			constexpr ImGuiTableFlags GizmoSnapFieldsFlags = ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_SizingFixedFit;
+			if (EditorUI::BeginSettingsTable("GizmoSnapFields", 2, GizmoSnapFieldsFlags))
+			{
+				ImGui::TableSetupColumn("##Label", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFontSize() * 7.0f);
+				ImGui::TableSetupColumn("##Widget", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFontSize() * 10.0f);
+				EditorUI::PropertyRow("Viewport.SnapTranslation");
+				ImGui::SetNextItemWidth(-FLT_MIN);
+				changed |= ImGui::DragFloat("##SnapTranslation", &snapT, 0.1f, 0.01f, 100.0f, "%.2f");
+				EditorUI::PropertyRow("Viewport.SnapRotation");
+				ImGui::SetNextItemWidth(-FLT_MIN);
+				changed |= ImGui::DragFloat("##SnapRotation", &snapR, 1.0f, 1.0f, 180.0f, "%.1f deg");
+				EditorUI::PropertyRow("Viewport.SnapScale");
+				ImGui::SetNextItemWidth(-FLT_MIN);
+				changed |= ImGui::DragFloat("##SnapScale", &snapS, 0.05f, 0.01f, 10.0f, "%.2f");
+				EditorUI::EndSettingsTable();
+			}
 
 			if (changed)
 			{

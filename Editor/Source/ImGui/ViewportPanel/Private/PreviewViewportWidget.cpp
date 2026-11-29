@@ -856,11 +856,19 @@ void PreviewViewportWidget::DrawPreviewLightingPopup()
 		"Settings.PreviewKeyLight", "Settings.PreviewFillLight", "Settings.PreviewRimLight"
 	};
 
-	for (std::size_t i = 0; i < draft.size(); ++i)
+	constexpr ImGuiTableFlags PreviewLightFieldsFlags = ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_SizingFixedFit;
+	if (EditorUI::BeginSettingsTable("PreviewLightFields", 2, PreviewLightFieldsFlags))
 	{
-		ImGui::SetNextItemWidth(ImGui::GetFontSize() * 12.0f);
-		ImGui::SliderFloat(LOCAL_LABEL(keys[i]).c_str(), &draft[i],
-			0.0f, EditorPreferences::MaxPreviewLightIntensity, "%.2f");
+		ImGui::TableSetupColumn("##Label", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFontSize() * 8.0f);
+		ImGui::TableSetupColumn("##Widget", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFontSize() * 12.0f);
+		for (std::size_t i = 0; i < draft.size(); ++i)
+		{
+			EditorUI::PropertyRow(keys[i]);
+			ImGui::SetNextItemWidth(-FLT_MIN);
+			ImGui::SliderFloat(("##PreviewLight" + std::to_string(i)).c_str(), &draft[i],
+				0.0f, EditorPreferences::MaxPreviewLightIntensity, "%.2f");
+		}
+		EditorUI::EndSettingsTable();
 	}
 
 	if (EditorUI::TextButton("ResetPreviewLighting", "Settings.Btn.ResetDefaults"))

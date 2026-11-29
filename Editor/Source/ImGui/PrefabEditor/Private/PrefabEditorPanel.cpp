@@ -268,10 +268,16 @@ void PrefabEditorPanel::DrawPrefabInspector()
         char nameBuf[128] = "";
         std::string curName = Engine::Unicode::WideToUtf8(nameComp->name);
         strncpy_s(nameBuf, curName.c_str(), sizeof(nameBuf));
-        if (ImGui::InputText(LOCAL_CSTR("PROP_NAME"), nameBuf, sizeof(nameBuf)))
+        if (EditorUI::BeginPropertyTable("PrefabNameFields", EditorUI::InspectorPropertyTableStyle()))
         {
-            nameComp->name = Engine::Unicode::Utf8ToWide(nameBuf);
-            m_History.MarkEdited();
+            EditorUI::PropertyRow("PROP_NAME");
+            ImGui::SetNextItemWidth(-FLT_MIN);
+            if (ImGui::InputText("##EntityName", nameBuf, sizeof(nameBuf)))
+            {
+                nameComp->name = Engine::Unicode::Utf8ToWide(nameBuf);
+                m_History.MarkEdited();
+            }
+            EditorUI::EndPropertyTable();
         }
     }
 
@@ -281,9 +287,19 @@ void PrefabEditorPanel::DrawPrefabInspector()
         if (ImGui::CollapsingHeader(LOCAL_CSTR("STRUCT_TRANSFORM"), ImGuiTreeNodeFlags_DefaultOpen))
         {
             bool trChanged = false;
-            if (ImGui::DragFloat3(LOCAL_LABEL("PROP_POSITION").c_str(), &tr->position.x, 0.1f)) trChanged = true;
-            if (ImGui::DragFloat3(LOCAL_LABEL("PROP_EULER_ROTATION").c_str(), &tr->eulerRotation.x, 1.0f)) trChanged = true;
-            if (ImGui::DragFloat3(LOCAL_LABEL("PROP_SCALE").c_str(), &tr->scale.x, 0.05f)) trChanged = true;
+            if (EditorUI::BeginPropertyTable("PrefabTransformFields", EditorUI::InspectorPropertyTableStyle()))
+            {
+                EditorUI::PropertyRow("PROP_POSITION");
+                ImGui::SetNextItemWidth(-FLT_MIN);
+                if (ImGui::DragFloat3("##Position", &tr->position.x, 0.1f)) trChanged = true;
+                EditorUI::PropertyRow("PROP_EULER_ROTATION");
+                ImGui::SetNextItemWidth(-FLT_MIN);
+                if (ImGui::DragFloat3("##EulerRotation", &tr->eulerRotation.x, 1.0f)) trChanged = true;
+                EditorUI::PropertyRow("PROP_SCALE");
+                ImGui::SetNextItemWidth(-FLT_MIN);
+                if (ImGui::DragFloat3("##Scale", &tr->scale.x, 0.05f)) trChanged = true;
+                EditorUI::EndPropertyTable();
+            }
 
             if (trChanged)
             {

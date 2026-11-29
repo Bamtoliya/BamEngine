@@ -739,10 +739,19 @@ namespace Editor
 						};
 						const char* modes[] = { modeLabels[0].c_str(), modeLabels[1].c_str(), modeLabels[2].c_str() };
 						int mode = static_cast<int>(m_Desc.TextureCompression);
-						if (ImGui::Combo(LOCAL_LABEL("ModelImport.TextureCompression").c_str(), &mode, modes, IM_ARRAYSIZE(modes)))
-							m_Desc.TextureCompression = static_cast<ETextureCompressionMode>(mode);
-						if (ImGui::IsItemHovered())
-							ImGui::SetTooltip("%s", LOCAL_CSTR("ModelImport.TextureCompressionTooltip"));
+						constexpr ImGuiTableFlags TextureCompressionFieldsFlags = ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_SizingFixedFit;
+						if (EditorUI::BeginSettingsTable("TextureCompressionFields", 2, TextureCompressionFieldsFlags))
+						{
+							ImGui::TableSetupColumn("##Label", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFontSize() * 9.0f);
+							ImGui::TableSetupColumn("##Widget", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFontSize() * 14.0f);
+							EditorUI::PropertyRow("ModelImport.TextureCompression");
+							ImGui::SetNextItemWidth(-FLT_MIN);
+							if (ImGui::Combo("##TextureCompression", &mode, modes, IM_ARRAYSIZE(modes)))
+								m_Desc.TextureCompression = static_cast<ETextureCompressionMode>(mode);
+							if (ImGui::IsItemHovered())
+								ImGui::SetTooltip("%s", LOCAL_CSTR("ModelImport.TextureCompressionTooltip"));
+							EditorUI::EndSettingsTable();
+						}
 						ImGui::EndDisabled();
 						ImGui::EndDisabled();
 					}
@@ -779,9 +788,22 @@ namespace Editor
 						if (m_Desc.GenerateLODs)
 						{
 							ImGui::Indent();
-							ImGui::SliderFloat(LOCAL_LABEL("ModelImport.LOD1Reduction").c_str(), &m_Desc.LOD1Reduction, 0.10f, 0.90f, "%.2f");
-							ImGui::SliderFloat(LOCAL_LABEL("ModelImport.LOD2Reduction").c_str(), &m_Desc.LOD2Reduction, 0.05f, 0.50f, "%.2f");
-							ImGui::SliderFloat(LOCAL_LABEL("ModelImport.TargetError").c_str(), &m_Desc.TargetError, 0.005f, 0.10f, "%.3f");
+							constexpr ImGuiTableFlags LODFieldsFlags = ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_SizingFixedFit;
+							if (EditorUI::BeginSettingsTable("LODFields", 2, LODFieldsFlags))
+							{
+								ImGui::TableSetupColumn("##Label", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFontSize() * 9.0f);
+								ImGui::TableSetupColumn("##Widget", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFontSize() * 14.0f);
+								EditorUI::PropertyRow("ModelImport.LOD1Reduction");
+								ImGui::SetNextItemWidth(-FLT_MIN);
+								ImGui::SliderFloat("##LOD1Reduction", &m_Desc.LOD1Reduction, 0.10f, 0.90f, "%.2f");
+								EditorUI::PropertyRow("ModelImport.LOD2Reduction");
+								ImGui::SetNextItemWidth(-FLT_MIN);
+								ImGui::SliderFloat("##LOD2Reduction", &m_Desc.LOD2Reduction, 0.05f, 0.50f, "%.2f");
+								EditorUI::PropertyRow("ModelImport.TargetError");
+								ImGui::SetNextItemWidth(-FLT_MIN);
+								ImGui::SliderFloat("##TargetError", &m_Desc.TargetError, 0.005f, 0.10f, "%.3f");
+								EditorUI::EndSettingsTable();
+							}
 							ImGui::Unindent();
 						}
 					}

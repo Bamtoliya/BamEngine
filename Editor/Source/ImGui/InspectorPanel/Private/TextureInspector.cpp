@@ -94,10 +94,15 @@ bool TextureInspector::OnInspectorGUI(const std::filesystem::path& assetPath)
         }
     }
 
-    if (ImGui::Combo(LOCAL_LABEL("TextureInspector.TargetFormat").c_str(), &currentFormatIdx, formatNames,
-        IM_ARRAYSIZE(formatNames)))
+    if (EditorUI::BeginPropertyTable("TextureTargetFormatFields", EditorUI::InspectorPropertyTableStyle()))
     {
-        s_TargetFormat = formatValues[currentFormatIdx];
+        EditorUI::PropertyRow("TextureInspector.TargetFormat");
+        ImGui::SetNextItemWidth(-FLT_MIN);
+        if (ImGui::Combo("##TargetFormat", &currentFormatIdx, formatNames, IM_ARRAYSIZE(formatNames)))
+        {
+            s_TargetFormat = formatValues[currentFormatIdx];
+        }
+        EditorUI::EndPropertyTable();
     }
 
     ImGui::Spacing();
@@ -120,10 +125,16 @@ bool TextureInspector::OnInspectorGUI(const std::filesystem::path& assetPath)
     };
     const char* modes[] = { modeLabels[0].c_str(), modeLabels[1].c_str(), modeLabels[2].c_str() };
     int mode = static_cast<int>(s_CompressionMode);
-    if (ImGui::Combo(LOCAL_LABEL("TextureInspector.CompressionMode").c_str(), &mode, modes, IM_ARRAYSIZE(modes)))
-        s_CompressionMode = static_cast<ETextureCompressionMode>(mode);
-    if (ImGui::IsItemHovered())
-        ImGui::SetTooltip("%s", LOCAL_CSTR("TextureInspector.CompressionModeTooltip"));
+    if (EditorUI::BeginPropertyTable("TextureCompressionModeFields", EditorUI::InspectorPropertyTableStyle()))
+    {
+        EditorUI::PropertyRow("TextureInspector.CompressionMode");
+        ImGui::SetNextItemWidth(-FLT_MIN);
+        if (ImGui::Combo("##CompressionMode", &mode, modes, IM_ARRAYSIZE(modes)))
+            s_CompressionMode = static_cast<ETextureCompressionMode>(mode);
+        if (ImGui::IsItemHovered())
+            ImGui::SetTooltip("%s", LOCAL_CSTR("TextureInspector.CompressionModeTooltip"));
+        EditorUI::EndPropertyTable();
+    }
     DrawFlag("TextureInspector.SRGB", ECompressFlags::SRGB);
     DrawFlag("TextureInspector.FlipY", ECompressFlags::FilpY);
     DrawFlag("TextureInspector.PremultiplyAlpha", ECompressFlags::PremultiplyAlpha);

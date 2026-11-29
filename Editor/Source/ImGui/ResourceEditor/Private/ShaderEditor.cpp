@@ -17,7 +17,7 @@ bool ShaderEditor::IsSupported(const std::filesystem::path& assetPath) const
 void ShaderEditor::DrawCustomQuickAccess()
 {
     EditorUI::ToolbarLayout toolbar;
-    DrawCopyResourcePath();
+    DrawCopyResourcePath(toolbar);
 
     if (toolbar.Icon("RecompileShader", ICON_FA_ROTATE, "ShaderEditor.RecompileShader"))
     {

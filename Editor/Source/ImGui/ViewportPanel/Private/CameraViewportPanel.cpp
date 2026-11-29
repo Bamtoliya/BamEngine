@@ -112,17 +112,28 @@ void CameraViewportPanel::DrawCameraMenu()
 
 		// 1. Position 직접 수치 입력 및 드래그 (X, Y, Z)
 		vec3 pos = transform->position;
-		if (ImGui::DragFloat3(LOCAL_LABEL("Viewport.CameraPosition").c_str(), &pos.x, 0.5f))
-		{
-			if (transform->SetLocalPosition(pos))
-				m_CameraController->RefreshMatrices();
-		}
-
-		// 2. Rotation 직접 수치 입력 (Pitch, Yaw, Roll)
 		vec3 rot = transform->eulerRotation;
-		if (ImGui::DragFloat3(LOCAL_LABEL("Viewport.CameraRotation").c_str(), &rot.x, 0.5f))
+		constexpr ImGuiTableFlags CameraTransformFieldsFlags = ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_SizingFixedFit;
+		if (EditorUI::BeginSettingsTable("CameraTransformFields", 2, CameraTransformFieldsFlags))
 		{
-			m_CameraController->SetControlRotation(rot);
+			ImGui::TableSetupColumn("##Label", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFontSize() * 6.0f);
+			ImGui::TableSetupColumn("##Widget", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFontSize() * 16.0f);
+			EditorUI::PropertyRow("Viewport.CameraPosition");
+			ImGui::SetNextItemWidth(-FLT_MIN);
+			if (ImGui::DragFloat3("##CameraPosition", &pos.x, 0.5f))
+			{
+				if (transform->SetLocalPosition(pos))
+					m_CameraController->RefreshMatrices();
+			}
+
+			// 2. Rotation 직접 수치 입력 (Pitch, Yaw, Roll)
+			EditorUI::PropertyRow("Viewport.CameraRotation");
+			ImGui::SetNextItemWidth(-FLT_MIN);
+			if (ImGui::DragFloat3("##CameraRotation", &rot.x, 0.5f))
+			{
+				m_CameraController->SetControlRotation(rot);
+			}
+			EditorUI::EndSettingsTable();
 		}
 
 		ImGui::Spacing();
@@ -133,19 +144,37 @@ void CameraViewportPanel::DrawCameraMenu()
 		if (camera->CameraType == Engine::ECameraType::Perspective)
 		{
 			float fov = camera->FOV;
-			if (ImGui::SliderFloat(LOCAL_LABEL("Viewport.CameraFOV").c_str(), &fov, 10.0f, 140.0f))
+			constexpr ImGuiTableFlags CameraFovFieldsFlags = ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_SizingFixedFit;
+			if (EditorUI::BeginSettingsTable("CameraFovFields", 2, CameraFovFieldsFlags))
 			{
-				camera->FOV = fov;
-				m_CameraController->RefreshMatrices();
+				ImGui::TableSetupColumn("##Label", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFontSize() * 6.0f);
+				ImGui::TableSetupColumn("##Widget", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFontSize() * 16.0f);
+				EditorUI::PropertyRow("Viewport.CameraFOV");
+				ImGui::SetNextItemWidth(-FLT_MIN);
+				if (ImGui::SliderFloat("##CameraFOV", &fov, 10.0f, 140.0f))
+				{
+					camera->FOV = fov;
+					m_CameraController->RefreshMatrices();
+				}
+				EditorUI::EndSettingsTable();
 			}
 		}
 		else
 		{
 			float size = camera->OrthographicSize;
-			if (ImGui::DragFloat(LOCAL_LABEL("Viewport.CameraOrthographicSize").c_str(), &size, 1.0f, 1.0f, 10000.0f))
+			constexpr ImGuiTableFlags CameraOrthoFieldsFlags = ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_SizingFixedFit;
+			if (EditorUI::BeginSettingsTable("CameraOrthoFields", 2, CameraOrthoFieldsFlags))
 			{
-				camera->OrthographicSize = size;
-				m_CameraController->RefreshMatrices();
+				ImGui::TableSetupColumn("##Label", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFontSize() * 6.0f);
+				ImGui::TableSetupColumn("##Widget", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFontSize() * 16.0f);
+				EditorUI::PropertyRow("Viewport.CameraOrthographicSize");
+				ImGui::SetNextItemWidth(-FLT_MIN);
+				if (ImGui::DragFloat("##CameraOrthographicSize", &size, 1.0f, 1.0f, 10000.0f))
+				{
+					camera->OrthographicSize = size;
+					m_CameraController->RefreshMatrices();
+				}
+				EditorUI::EndSettingsTable();
 			}
 			ImGui::MenuItem(LOCAL_LABEL("Viewport.PixelPerfectView").c_str(), nullptr, &m_PixelPerfectViewEnabled, IsOrthographic());
 		}
@@ -154,20 +183,33 @@ void CameraViewportPanel::DrawCameraMenu()
 		constexpr auto clipFlags = ImGuiSliderFlags_AlwaysClamp | ImGuiSliderFlags_Logarithmic;
 		float nearPlane = camera->NearPlane;
 		float farPlane = camera->FarPlane;
-		if (ImGui::DragFloat(LOCAL_LABEL("Viewport.CameraNearPlane").c_str(), &nearPlane, 0.01f, EditorPreferences::MinCameraNearPlane,
-			farPlane - EditorPreferences::MinCameraClipRange, "%.3f m", clipFlags))
-			SetCameraClipPlanes(nearPlane, farPlane);
-		ImGui::SetItemTooltip("%s", LOCAL_CSTR("Viewport.CameraClipHint"));
-		if (ImGui::DragFloat(LOCAL_LABEL("Viewport.CameraFarPlane").c_str(), &farPlane, std::max(1.0f, farPlane * 0.01f),
-			camera->NearPlane + EditorPreferences::MinCameraClipRange, EditorPreferences::MaxCameraFarPlane, "%.1f m", clipFlags))
-			SetCameraClipPlanes(camera->NearPlane, farPlane);
-		ImGui::SetItemTooltip("%s", LOCAL_CSTR("Viewport.CameraClipHint"));
-
-		// 4. 카메라 이동 속도 조절
-		float speed = m_CameraController->GetCameraSpeed();
-		if (ImGui::SliderFloat(LOCAL_LABEL("Viewport.CameraSpeed").c_str(), &speed, 1.0f, 500.0f))
+		constexpr ImGuiTableFlags CameraClipFieldsFlags = ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_SizingFixedFit;
+		if (EditorUI::BeginSettingsTable("CameraClipFields", 2, CameraClipFieldsFlags))
 		{
-			m_CameraController->SetCameraSpeed(speed);
+			ImGui::TableSetupColumn("##Label", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFontSize() * 6.0f);
+			ImGui::TableSetupColumn("##Widget", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFontSize() * 16.0f);
+			EditorUI::PropertyRow("Viewport.CameraNearPlane");
+			ImGui::SetNextItemWidth(-FLT_MIN);
+			if (ImGui::DragFloat("##CameraNearPlane", &nearPlane, 0.01f, EditorPreferences::MinCameraNearPlane,
+				farPlane - EditorPreferences::MinCameraClipRange, "%.3f m", clipFlags))
+				SetCameraClipPlanes(nearPlane, farPlane);
+			ImGui::SetItemTooltip("%s", LOCAL_CSTR("Viewport.CameraClipHint"));
+			EditorUI::PropertyRow("Viewport.CameraFarPlane");
+			ImGui::SetNextItemWidth(-FLT_MIN);
+			if (ImGui::DragFloat("##CameraFarPlane", &farPlane, std::max(1.0f, farPlane * 0.01f),
+				camera->NearPlane + EditorPreferences::MinCameraClipRange, EditorPreferences::MaxCameraFarPlane, "%.1f m", clipFlags))
+				SetCameraClipPlanes(camera->NearPlane, farPlane);
+			ImGui::SetItemTooltip("%s", LOCAL_CSTR("Viewport.CameraClipHint"));
+
+			// 4. 카메라 이동 속도 조절
+			float speed = m_CameraController->GetCameraSpeed();
+			EditorUI::PropertyRow("Viewport.CameraSpeed");
+			ImGui::SetNextItemWidth(-FLT_MIN);
+			if (ImGui::SliderFloat("##CameraSpeed", &speed, 1.0f, 500.0f))
+			{
+				m_CameraController->SetCameraSpeed(speed);
+			}
+			EditorUI::EndSettingsTable();
 		}
 
 		ImGui::Spacing();

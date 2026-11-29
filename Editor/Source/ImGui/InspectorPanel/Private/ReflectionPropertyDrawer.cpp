@@ -1330,10 +1330,19 @@ namespace Editor
 			ImGui::Checkbox(LOCAL_LABEL("Inspector.Snap").c_str(), &snapEnabled);
 
 			float editedStep = snapStep;
-			if (ImGui::InputFloat(LOCAL_LABEL("Inspector.SnapStep").c_str(), &editedStep) &&
-				std::isfinite(editedStep) && editedStep > 0.0f)
+			constexpr ImGuiTableFlags SnapStepFieldsFlags = ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_SizingFixedFit;
+			if (EditorUI::BeginSettingsTable("SnapStepFields", 2, SnapStepFieldsFlags))
 			{
-				snapStep = editedStep;
+				ImGui::TableSetupColumn("##Label", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFontSize() * 6.0f);
+				ImGui::TableSetupColumn("##Widget", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFontSize() * 8.0f);
+				EditorUI::PropertyRow("Inspector.SnapStep");
+				ImGui::SetNextItemWidth(-FLT_MIN);
+				if (ImGui::InputFloat("##SnapStep", &editedStep) &&
+					std::isfinite(editedStep) && editedStep > 0.0f)
+				{
+					snapStep = editedStep;
+				}
+				EditorUI::EndSettingsTable();
 			}
 
 			ImGui::Separator();

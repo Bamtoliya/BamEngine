@@ -64,7 +64,8 @@ protected:
     // A panel can scope its own draw context around this call.
     virtual void DrawResourceFrame();
     void DrawStandardAsyncLoadingOverlay(const std::filesystem::path& targetPath, float progress, bool indeterminate, bool failed);
-    void DrawCopyResourcePath();
+    // 같은 툴바 레이아웃에 그려야 뒤따르는 버튼이 같은 줄로 이어진다.
+    void DrawCopyResourcePath(EditorUI::ToolbarLayout& toolbar);
     void NotifyMissingResources(const std::filesystem::path& assetPath, const std::vector<Engine::MissingResourceEntry>& entries) const;
     void DrawMissingResourcesBanner(std::vector<Engine::MissingResourceEntry>& entries, std::function<void()> onAutoFix = {});
     static std::filesystem::path FindNearbyReplacementAsset(const std::filesystem::path& ownerAssetPath, const Engine::MissingResourceEntry& entry);

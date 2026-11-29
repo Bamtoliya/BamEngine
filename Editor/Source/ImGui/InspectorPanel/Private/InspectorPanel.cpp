@@ -1371,29 +1371,36 @@ void InspectorPanel::DrawEntityProperties(Engine::Entity& entity)
 				ImGui::Spacing();
 				ImGui::TextDisabled("%s", LOCAL_CSTR("Animator.Parameters"));
 				auto& params = animator.runtimeState.GetParameters().GetAll();
-				for (auto& [paramName, paramData] : params)
+				if (EditorUI::BeginPropertyTable("AnimatorRuntimeParameterFields", EditorUI::InspectorPropertyTableStyle()))
 				{
-					ImGui::PushID(paramName.c_str());
-					switch (paramData.type)
+					for (auto& [paramName, paramData] : params)
 					{
-					case Engine::EAnimatorParamType::Float:
-						if (ImGui::DragFloat(paramName.c_str(), &paramData.floatValue, 0.05f)) changed = true;
-						break;
-					case Engine::EAnimatorParamType::Int:
-						if (ImGui::DragInt(paramName.c_str(), &paramData.intValue)) changed = true;
-						break;
-					case Engine::EAnimatorParamType::Bool:
-						if (ImGui::Checkbox(paramName.c_str(), &paramData.boolValue)) changed = true;
-						break;
-					case Engine::EAnimatorParamType::Trigger:
-						if (ImGui::Button((LOCAL_LABEL("Animator.Trigger") + " (" + paramName + ")").c_str()))
+						ImGui::PushID(paramName.c_str());
+						EditorUI::PropertyLabel(paramName.c_str());
+						EditorUI::PropertyValue();
+						ImGui::SetNextItemWidth(-FLT_MIN);
+						switch (paramData.type)
 						{
-							animator.SetTrigger(paramName);
-							changed = true;
+						case Engine::EAnimatorParamType::Float:
+							if (ImGui::DragFloat("##Value", &paramData.floatValue, 0.05f)) changed = true;
+							break;
+						case Engine::EAnimatorParamType::Int:
+							if (ImGui::DragInt("##Value", &paramData.intValue)) changed = true;
+							break;
+						case Engine::EAnimatorParamType::Bool:
+							if (ImGui::Checkbox("##Value", &paramData.boolValue)) changed = true;
+							break;
+						case Engine::EAnimatorParamType::Trigger:
+							if (ImGui::Button(LOCAL_LABEL("Animator.Trigger").c_str(), ImVec2(-FLT_MIN, 0.0f)))
+							{
+								animator.SetTrigger(paramName);
+								changed = true;
+							}
+							break;
 						}
-						break;
+						ImGui::PopID();
 					}
-					ImGui::PopID();
+					EditorUI::EndPropertyTable();
 				}
 				ImGui::Separator();
 			}

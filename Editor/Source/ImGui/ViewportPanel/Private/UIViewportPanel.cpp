@@ -224,7 +224,16 @@ void Editor::UIViewportPanel::DrawCustomOptions()
     {
         if (ImGui::Checkbox(LOCAL_LABEL("Viewport.Grid").c_str(), &m_GridSnap) && m_GridSnap) m_PixelSnap = false;
         if (ImGui::Checkbox(LOCAL_LABEL("Viewport.Pixel").c_str(), &m_PixelSnap) && m_PixelSnap) m_GridSnap = false;
-        ImGui::InputFloat(LOCAL_LABEL("Viewport.GridStep").c_str(), &m_GridStep);
+		constexpr ImGuiTableFlags GridStepFieldsFlags = ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_SizingFixedFit;
+		if (EditorUI::BeginSettingsTable("GridStepFields", 2, GridStepFieldsFlags))
+		{
+			ImGui::TableSetupColumn("##Label", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFontSize() * 6.0f);
+			ImGui::TableSetupColumn("##Widget", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFontSize() * 8.0f);
+			EditorUI::PropertyRow("Viewport.GridStep");
+			ImGui::SetNextItemWidth(-FLT_MIN);
+            ImGui::InputFloat("##GridStep", &m_GridStep);
+			EditorUI::EndSettingsTable();
+		}
         if (!std::isfinite(m_GridStep) || m_GridStep <= 0.0f) m_GridStep = 10.0f;
         m_GridStep = std::clamp(m_GridStep, 0.25f, 4096.0f);
         ImGui::TextDisabled("%s", LOCAL_CSTR("Viewport.BypassSnap"));
@@ -319,7 +328,16 @@ void Editor::UIViewportPanel::DrawOrderMenu()
         (selected != m_TargetCanvas || !IsPrefabPreviewCanvas(m_TargetScene, m_TargetCanvas));
     ImGui::BeginDisabled(!canEdit);
     int value = UILayout::GetZIndex(world, selected);
-    if (ImGui::InputInt(LOCAL_LABEL("Viewport.ZIndex").c_str(), &value, 0, 0) && canEdit) SetZIndex(selected, value);
+	constexpr ImGuiTableFlags ZIndexFieldsFlags = ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_SizingFixedFit;
+	if (EditorUI::BeginSettingsTable("ZIndexFields", 2, ZIndexFieldsFlags))
+	{
+		ImGui::TableSetupColumn("##Label", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFontSize() * 6.0f);
+		ImGui::TableSetupColumn("##Widget", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFontSize() * 8.0f);
+		EditorUI::PropertyRow("Viewport.ZIndex");
+		ImGui::SetNextItemWidth(-FLT_MIN);
+        if (ImGui::InputInt("##ZIndex", &value, 0, 0) && canEdit) SetZIndex(selected, value);
+		EditorUI::EndSettingsTable();
+	}
     const auto current = UILayout::GetZIndex(world, selected);
     constexpr auto minimum = (std::numeric_limits<std::int32_t>::min)();
     constexpr auto maximum = (std::numeric_limits<std::int32_t>::max)();
@@ -475,17 +493,26 @@ void Editor::UIViewportPanel::DrawCanvasMenu()
         auto& canvas = m_TargetScene->GetRegistry().get<CanvasComponent>(m_TargetCanvas);
         const auto size = UILayout::IsValid(canvas) ? canvas.referenceResolution : m_CanvasSize;
         int resolution[] = { int(size.x), int(size.y) };
-        if (ImGui::InputInt2(LOCAL_LABEL("Viewport.Resolution").c_str(), resolution))
-        {
-            CanvasComponent candidate = canvas;
-            candidate.referenceResolution = vec2(resolution[0], resolution[1]);
-            if (before && UILayout::IsValid(candidate) && candidate.referenceResolution != canvas.referenceResolution)
+		constexpr ImGuiTableFlags CanvasResolutionFieldsFlags = ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_SizingFixedFit;
+		if (EditorUI::BeginSettingsTable("CanvasResolutionFields", 2, CanvasResolutionFieldsFlags))
+		{
+			ImGui::TableSetupColumn("##Label", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFontSize() * 6.0f);
+			ImGui::TableSetupColumn("##Widget", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFontSize() * 12.0f);
+			EditorUI::PropertyRow("Viewport.Resolution");
+			ImGui::SetNextItemWidth(-FLT_MIN);
+            if (ImGui::InputInt2("##CanvasResolution", resolution))
             {
-                canvas = candidate;
-                m_PreviewReady = false;
-                changed = true;
+                CanvasComponent candidate = canvas;
+                candidate.referenceResolution = vec2(resolution[0], resolution[1]);
+                if (before && UILayout::IsValid(candidate) && candidate.referenceResolution != canvas.referenceResolution)
+                {
+                    canvas = candidate;
+                    m_PreviewReady = false;
+                    changed = true;
+                }
             }
-        }
+			EditorUI::EndSettingsTable();
+		}
         for (const auto& preset : g_ResolutionPresets)
             if (ImGui::MenuItem(LOCAL_LABEL(preset.NameKey).c_str()))
             {

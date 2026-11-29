@@ -512,9 +512,22 @@ void ToolBar::DrawNewViewportPopup()
 	}
 	if (ImGui::BeginPopup("NewViewportPopup"))
 	{
-		ImGui::InputText(LOCAL_LABEL("EditorCommon.Name").c_str(), m_NewViewportNameBuf, sizeof(m_NewViewportNameBuf));
-		ImGui::InputInt(LOCAL_LABEL("EditorCommon.Width").c_str(), (int*)&m_newViewportDesc.RenderTargetWidth);
-		ImGui::InputInt(LOCAL_LABEL("EditorCommon.Height").c_str(), (int*)&m_newViewportDesc.RenderTargetHeight);
+		constexpr ImGuiTableFlags NewViewportFieldsFlags = ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_SizingFixedFit;
+		if (EditorUI::BeginSettingsTable("NewViewportFields", 2, NewViewportFieldsFlags))
+		{
+			ImGui::TableSetupColumn("##Label", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFontSize() * 6.0f);
+			ImGui::TableSetupColumn("##Widget", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFontSize() * 14.0f);
+			EditorUI::PropertyRow("EditorCommon.Name");
+			ImGui::SetNextItemWidth(-FLT_MIN);
+			ImGui::InputText("##ViewportName", m_NewViewportNameBuf, sizeof(m_NewViewportNameBuf));
+			EditorUI::PropertyRow("EditorCommon.Width");
+			ImGui::SetNextItemWidth(-FLT_MIN);
+			ImGui::InputInt("##ViewportWidth", (int*)&m_newViewportDesc.RenderTargetWidth);
+			EditorUI::PropertyRow("EditorCommon.Height");
+			ImGui::SetNextItemWidth(-FLT_MIN);
+			ImGui::InputInt("##ViewportHeight", (int*)&m_newViewportDesc.RenderTargetHeight);
+			EditorUI::EndSettingsTable();
+		}
 		const char* cameraTypes[] = { "Perspective", "Orthographic" };
 		//int currentCameraType = (int)m_newViewportDesc.CameraType;
 		//if (ImGui::Combo("Camera Type", &currentCameraType, cameraTypes, IM_ARRAYSIZE(cameraTypes)))

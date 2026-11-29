@@ -168,17 +168,23 @@ void PostProcessPanel::Draw()
 	if (viewportsWithPP.size() > 1)
 	{
 		string currentVPName = viewportsWithPP[m_SelectedViewportIndex]->GetDisplayName();
-		if (ImGui::BeginCombo(LOCAL_CSTR("PostProcess.Viewport"), currentVPName.c_str()))
+		if (EditorUI::BeginPropertyTable("PostProcessViewportFields", EditorUI::InspectorPropertyTableStyle()))
 		{
-			for (int32 i = 0; i < static_cast<int32>(viewportsWithPP.size()); ++i)
+			EditorUI::PropertyRow("PostProcess.Viewport");
+			ImGui::SetNextItemWidth(-FLT_MIN);
+			if (ImGui::BeginCombo("##PostProcessViewport", currentVPName.c_str()))
 			{
-				const bool isSelected = (m_SelectedViewportIndex == i);
-				if (ImGui::Selectable(viewportsWithPP[i]->GetDisplayName().c_str(), isSelected))
-					m_SelectedViewportIndex = i;
-				if (isSelected)
-					ImGui::SetItemDefaultFocus();
+				for (int32 i = 0; i < static_cast<int32>(viewportsWithPP.size()); ++i)
+				{
+					const bool isSelected = (m_SelectedViewportIndex == i);
+					if (ImGui::Selectable(viewportsWithPP[i]->GetDisplayName().c_str(), isSelected))
+						m_SelectedViewportIndex = i;
+					if (isSelected)
+						ImGui::SetItemDefaultFocus();
+				}
+				ImGui::EndCombo();
 			}
-			ImGui::EndCombo();
+			EditorUI::EndPropertyTable();
 		}
 		ImGui::Separator();
 	}

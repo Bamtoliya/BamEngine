@@ -555,10 +555,7 @@ void SpriteEditor::DrawCustomQuickAccess()
 	if (toolbar.Button("SpriteEditor.OpenTexture", ICON_FA_FOLDER_OPEN, "SpriteEditor.OpenTexture"))
 		RunWithDiscardConfirmation([this] { OpenTextureDialog(); });
 
-	EditorUI::IconButtonOptions copyOptions;
-	copyOptions.Enabled = !m_TargetResourcePath.empty();
-	if (toolbar.Icon("CopyResourcePath", ICON_FA_COPY, "EditorCommon.CopyPath", copyOptions))
-		ImGui::SetClipboardText(Engine::Unicode::WideToUtf8(m_TargetResourcePath.wstring()).c_str());
+	DrawCopyResourcePath(toolbar);
 	DrawSaveButton(toolbar);
 	DrawHistoryButtons(toolbar, "SpriteEditor");
 
@@ -986,37 +983,68 @@ void SpriteEditor::DrawSliceModal()
 			LOCAL_CSTR("SpriteEditor.Automatic")
 		};
 		int currentMethod = static_cast<int>(m_SliceParams.method);
-		if (ImGui::Combo(LOCAL_CSTR("SpriteEditor.SliceMethod"), &currentMethod, methods, IM_ARRAYSIZE(methods)))
+		// 자동 크기 모달이므로 라벨·값 열을 모두 글꼴 기준 고정 폭으로 둔다.
+		constexpr ImGuiTableFlags fieldFlags = ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_SizingFixedFit;
+		if (EditorUI::BeginSettingsTable("SliceFields", 2, fieldFlags))
 		{
-			m_SliceParams.method = static_cast<ESpriteSliceMethod>(currentMethod);
-		}
+			ImGui::TableSetupColumn("##Label", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFontSize() * 9.0f);
+			ImGui::TableSetupColumn("##Widget", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFontSize() * 14.0f);
 
-		ImGui::Separator();
-
-		if (m_SliceParams.method == ESpriteSliceMethod::GridByCellSize)
-		{
-			ImGui::DragInt2(LOCAL_CSTR("SpriteEditor.CellSize"), &m_SliceParams.cellSizeX, 1, 4, 2048);
-		}
-		else if (m_SliceParams.method == ESpriteSliceMethod::GridByCellCount)
-		{
-			ImGui::DragInt2(LOCAL_CSTR("SpriteEditor.CellCount"), &m_SliceParams.cellCountCols, 1, 1, 128);
-		}
-		else
-		{
-			ImGui::TextDisabled("%s", LOCAL_CSTR("SpriteEditor.AutoDesc"));
-			int alphaVal = static_cast<int>(m_SliceParams.alphaThreshold);
-			if (ImGui::SliderInt(LOCAL_CSTR("SpriteEditor.AlphaThreshold"), &alphaVal, 0, 255))
+			EditorUI::PropertyRow("SpriteEditor.SliceMethod");
+			ImGui::SetNextItemWidth(-FLT_MIN);
+			if (ImGui::Combo("##SliceMethod", &currentMethod, methods, IM_ARRAYSIZE(methods)))
 			{
-				m_SliceParams.alphaThreshold = static_cast<uint8>(alphaVal);
+				m_SliceParams.method = static_cast<ESpriteSliceMethod>(currentMethod);
 			}
-			ImGui::DragInt(LOCAL_CSTR("SpriteEditor.MinPixelArea"), &m_SliceParams.minPixelArea, 1, 1, 1000);
+
+			if (m_SliceParams.method == ESpriteSliceMethod::GridByCellSize)
+			{
+				EditorUI::PropertyRow("SpriteEditor.CellSize");
+				ImGui::SetNextItemWidth(-FLT_MIN);
+				ImGui::DragInt2("##CellSize", &m_SliceParams.cellSizeX, 1, 4, 2048);
+			}
+			else if (m_SliceParams.method == ESpriteSliceMethod::GridByCellCount)
+			{
+				EditorUI::PropertyRow("SpriteEditor.CellCount");
+				ImGui::SetNextItemWidth(-FLT_MIN);
+				ImGui::DragInt2("##CellCount", &m_SliceParams.cellCountCols, 1, 1, 128);
+			}
+			else
+			{
+				ImGui::TableNextRow();
+				ImGui::TableSetColumnIndex(1);
+				ImGui::PushTextWrapPos(0.0f);
+				ImGui::TextDisabled("%s", LOCAL_CSTR("SpriteEditor.AutoDesc"));
+				ImGui::PopTextWrapPos();
+
+				int alphaVal = static_cast<int>(m_SliceParams.alphaThreshold);
+				EditorUI::PropertyRow("SpriteEditor.AlphaThreshold");
+				ImGui::SetNextItemWidth(-FLT_MIN);
+				if (ImGui::SliderInt("##AlphaThreshold", &alphaVal, 0, 255))
+				{
+					m_SliceParams.alphaThreshold = static_cast<uint8>(alphaVal);
+				}
+				EditorUI::PropertyRow("SpriteEditor.MinPixelArea");
+				ImGui::SetNextItemWidth(-FLT_MIN);
+				ImGui::DragInt("##MinPixelArea", &m_SliceParams.minPixelArea, 1, 1, 1000);
+			}
+
+			EditorUI::PropertyRow("SpriteEditor.Offset");
+			ImGui::SetNextItemWidth(-FLT_MIN);
+			ImGui::DragInt2("##Offset", &m_SliceParams.offsetX, 1, 0, 1024);
+			EditorUI::PropertyRow("SpriteEditor.Padding");
+			ImGui::SetNextItemWidth(-FLT_MIN);
+			ImGui::DragInt2("##Padding", &m_SliceParams.paddingX, 1, 0, 256);
+
+			EditorUI::PropertyRow("SpriteEditor.DefaultPivot");
+			ImGui::SetNextItemWidth(-FLT_MIN);
+			ImGui::SliderFloat2("##DefaultPivot", &m_SliceParams.defaultPivot.x, 0.0f, 1.0f, "%.2f");
+			EditorUI::PropertyRow("SpriteEditor.PixelsPerUnit");
+			ImGui::SetNextItemWidth(-FLT_MIN);
+			ImGui::DragFloat("##PixelsPerUnit", &m_SliceParams.pixelPerUnit, 1.0f, 1.0f, 1000.0f, "%.0f");
+
+			EditorUI::EndSettingsTable();
 		}
-
-		ImGui::DragInt2(LOCAL_CSTR("SpriteEditor.Offset"), &m_SliceParams.offsetX, 1, 0, 1024);
-		ImGui::DragInt2(LOCAL_CSTR("SpriteEditor.Padding"), &m_SliceParams.paddingX, 1, 0, 256);
-
-		ImGui::SliderFloat2(LOCAL_CSTR("SpriteEditor.DefaultPivot"), &m_SliceParams.defaultPivot.x, 0.0f, 1.0f, "%.2f");
-		ImGui::DragFloat(LOCAL_LABEL("SpriteEditor.PixelsPerUnit").c_str(), &m_SliceParams.pixelPerUnit, 1.0f, 1.0f, 1000.0f, "%.0f");
 
 		ImGui::Separator();
 		ImGui::Spacing();
@@ -1061,33 +1089,54 @@ void SpriteEditor::DrawCreateAnimationModal()
 
 		ImGui::Separator();
 
-		if (m_AnimParams.mode == EAutoAnimGenerationMode::SingleClip)
+		constexpr ImGuiTableFlags animFieldFlags = ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_SizingFixedFit;
+		if (EditorUI::BeginSettingsTable("AnimGenerationFields", 2, animFieldFlags))
 		{
-			char nameBuf[128];
-			strncpy_s(nameBuf, m_AnimParams.singleClipName.c_str(), sizeof(nameBuf));
-			if (ImGui::InputText(LOCAL_CSTR("SpriteEditor.ClipName"), nameBuf, sizeof(nameBuf)))
-			{
-				m_AnimParams.singleClipName = nameBuf;
-			}
-		}
-		else
-		{
-			char rowBuf[256];
-			strncpy_s(rowBuf, m_AnimParams.rowNames.c_str(), sizeof(rowBuf));
-			if (ImGui::InputText(LOCAL_CSTR("SpriteEditor.RowNames"), rowBuf, sizeof(rowBuf)))
-			{
-				m_AnimParams.rowNames = rowBuf;
-			}
-			ImGui::TextDisabled("%s", LOCAL_CSTR("SpriteEditor.RowHelp"));
-		}
+			ImGui::TableSetupColumn("##Label", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFontSize() * 9.0f);
+			ImGui::TableSetupColumn("##Widget", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFontSize() * 14.0f);
 
-		ImGui::SliderFloat(LOCAL_CSTR("SpriteEditor.FpsLabel"), &m_AnimParams.fps, 1.0f, 60.0f, "%.0f fps");
+			if (m_AnimParams.mode == EAutoAnimGenerationMode::SingleClip)
+			{
+				char nameBuf[128];
+				strncpy_s(nameBuf, m_AnimParams.singleClipName.c_str(), sizeof(nameBuf));
+				EditorUI::PropertyRow("SpriteEditor.ClipName");
+				ImGui::SetNextItemWidth(-FLT_MIN);
+				if (ImGui::InputText("##ClipName", nameBuf, sizeof(nameBuf)))
+				{
+					m_AnimParams.singleClipName = nameBuf;
+				}
+			}
+			else
+			{
+				char rowBuf[256];
+				strncpy_s(rowBuf, m_AnimParams.rowNames.c_str(), sizeof(rowBuf));
+				EditorUI::PropertyRow("SpriteEditor.RowNames");
+				ImGui::SetNextItemWidth(-FLT_MIN);
+				if (ImGui::InputText("##RowNames", rowBuf, sizeof(rowBuf)))
+				{
+					m_AnimParams.rowNames = rowBuf;
+				}
+				ImGui::TableNextRow();
+				ImGui::TableSetColumnIndex(1);
+				ImGui::PushTextWrapPos(0.0f);
+				ImGui::TextDisabled("%s", LOCAL_CSTR("SpriteEditor.RowHelp"));
+				ImGui::PopTextWrapPos();
+			}
 
-		const char* playModes[] = { "Loop", "Once", "PingPong" };
-		int currentPlayMode = static_cast<int>(m_AnimParams.playMode);
-		if (ImGui::Combo(LOCAL_CSTR("SpriteEditor.PlayModeLabel"), &currentPlayMode, playModes, IM_ARRAYSIZE(playModes)))
-		{
-			m_AnimParams.playMode = static_cast<Engine::ESpriteAnimationPlayMode>(currentPlayMode);
+			EditorUI::PropertyRow("SpriteEditor.FpsLabel");
+			ImGui::SetNextItemWidth(-FLT_MIN);
+			ImGui::SliderFloat("##Fps", &m_AnimParams.fps, 1.0f, 60.0f, "%.0f fps");
+
+			const char* playModes[] = { "Loop", "Once", "PingPong" };
+			int currentPlayMode = static_cast<int>(m_AnimParams.playMode);
+			EditorUI::PropertyRow("SpriteEditor.PlayModeLabel");
+			ImGui::SetNextItemWidth(-FLT_MIN);
+			if (ImGui::Combo("##PlayMode", &currentPlayMode, playModes, IM_ARRAYSIZE(playModes)))
+			{
+				m_AnimParams.playMode = static_cast<Engine::ESpriteAnimationPlayMode>(currentPlayMode);
+			}
+
+			EditorUI::EndSettingsTable();
 		}
 
 		ImGui::Separator();

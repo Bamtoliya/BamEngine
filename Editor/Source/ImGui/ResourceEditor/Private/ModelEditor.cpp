@@ -754,8 +754,11 @@ void ModelEditor::DrawAnimations(Engine::Model& model)
 			// 루프 토글 및 배속 슬라이더
 			ImGui::Checkbox(LOCAL_CSTR("ModelEditor.LoopAnimation"), &animator->isLooping);
 			ImGui::SameLine(0.0f, 20.0f);
+			ImGui::AlignTextToFramePadding();
+			ImGui::TextUnformatted(LOCAL_CSTR("ModelEditor.PlayRate"));
+			ImGui::SameLine();
 			ImGui::SetNextItemWidth(120.0f);
-			ImGui::SliderFloat(LOCAL_CSTR("ModelEditor.PlayRate"), &animator->playRate, 0.1f, 3.0f, "%.2fx");
+			ImGui::SliderFloat("##ModelPlayRate", &animator->playRate, 0.1f, 3.0f, "%.2fx");
 		}
 	}
 }

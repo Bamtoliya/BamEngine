@@ -202,21 +202,41 @@ void TerrainEditor::Draw()
 		ImGui::Spacing();
 		ImGui::Separator();
 
-		ImGui::SliderFloat(LOCAL_LABEL("TerrainEditor.Radius").c_str(), &m_BrushParams.Radius, 1.0f, 100.0f, "%.1f m");
-		if (ImGui::IsItemHovered())
-			ImGui::SetTooltip("%s", LOCAL_FMT("TerrainEditor.RadiusTooltip", ShortcutManager::Get().GetShortcutHint("Terrain.Brush.Smaller"),
-				ShortcutManager::Get().GetShortcutHint("Terrain.Brush.Larger")).c_str());
-		if (m_Tool == ETerrainTool::Sculpt)
-			ImGui::SliderFloat(LOCAL_LABEL("TerrainEditor.Strength").c_str(), &m_BrushParams.Strength, 0.1f, 50.0f, "%.1f");
-		else if (m_Tool == ETerrainTool::Paint)
-			ImGui::SliderFloat(LOCAL_LABEL("TerrainEditor.Strength").c_str(), &m_PaintStrength, 0.05f, 5.0f, "%.2f");
-		if (m_Tool != ETerrainTool::Attribute)
-			ImGui::SliderFloat(LOCAL_LABEL("TerrainEditor.Falloff").c_str(), &m_BrushParams.Falloff, 0.0f, 1.0f, "%.2f");
-
-		if (m_BrushParams.Mode == Engine::ETerrainBrushMode::Flatten)
+		if (EditorUI::BeginPropertyTable("TerrainBrushFields", EditorUI::InspectorPropertyTableStyle()))
 		{
-			const float maxHeight = terrainComp->MaxHeight;
-			ImGui::SliderFloat(LOCAL_LABEL("TerrainEditor.TargetHeight").c_str(), &m_BrushParams.TargetHeight, 0.0f, maxHeight, "%.1f m");
+			EditorUI::PropertyRow("TerrainEditor.Radius");
+			ImGui::SetNextItemWidth(-FLT_MIN);
+			ImGui::SliderFloat("##BrushRadius", &m_BrushParams.Radius, 1.0f, 100.0f, "%.1f m");
+			if (ImGui::IsItemHovered())
+				ImGui::SetTooltip("%s", LOCAL_FMT("TerrainEditor.RadiusTooltip", ShortcutManager::Get().GetShortcutHint("Terrain.Brush.Smaller"),
+					ShortcutManager::Get().GetShortcutHint("Terrain.Brush.Larger")).c_str());
+			if (m_Tool == ETerrainTool::Sculpt)
+			{
+				EditorUI::PropertyRow("TerrainEditor.Strength");
+				ImGui::SetNextItemWidth(-FLT_MIN);
+				ImGui::SliderFloat("##SculptStrength", &m_BrushParams.Strength, 0.1f, 50.0f, "%.1f");
+			}
+			else if (m_Tool == ETerrainTool::Paint)
+			{
+				EditorUI::PropertyRow("TerrainEditor.Strength");
+				ImGui::SetNextItemWidth(-FLT_MIN);
+				ImGui::SliderFloat("##PaintStrength", &m_PaintStrength, 0.05f, 5.0f, "%.2f");
+			}
+			if (m_Tool != ETerrainTool::Attribute)
+			{
+				EditorUI::PropertyRow("TerrainEditor.Falloff");
+				ImGui::SetNextItemWidth(-FLT_MIN);
+				ImGui::SliderFloat("##BrushFalloff", &m_BrushParams.Falloff, 0.0f, 1.0f, "%.2f");
+			}
+
+			if (m_BrushParams.Mode == Engine::ETerrainBrushMode::Flatten)
+			{
+				const float maxHeight = terrainComp->MaxHeight;
+				EditorUI::PropertyRow("TerrainEditor.TargetHeight");
+				ImGui::SetNextItemWidth(-FLT_MIN);
+				ImGui::SliderFloat("##TargetHeight", &m_BrushParams.TargetHeight, 0.0f, maxHeight, "%.1f m");
+			}
+			EditorUI::EndPropertyTable();
 		}
 		ImGui::Spacing();
 		ImGui::Separator();

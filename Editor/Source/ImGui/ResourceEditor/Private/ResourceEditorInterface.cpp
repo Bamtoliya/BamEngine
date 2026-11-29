@@ -226,11 +226,11 @@ void ResourceEditorInterface::DrawSaveButton(EditorUI::ToolbarLayout& toolbar)
     }
 }
 
-void ResourceEditorInterface::DrawCopyResourcePath()
+void ResourceEditorInterface::DrawCopyResourcePath(EditorUI::ToolbarLayout& toolbar)
 {
     EditorUI::IconButtonOptions options;
-    options.Enabled = !m_TargetResourcePath.empty();
-    if (EditorUI::IconButton("CopyResourcePath", ICON_FA_COPY, "EditorCommon.CopyPath", options))
+    options.Enabled = !m_TargetResourcePath.empty() && !IsAsyncLoading();
+    if (toolbar.Icon("CopyResourcePath", ICON_FA_COPY, "EditorCommon.CopyPath", options))
         ImGui::SetClipboardText(Engine::Unicode::WideToUtf8(m_TargetResourcePath.wstring()).c_str());
 }
 

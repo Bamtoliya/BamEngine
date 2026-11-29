@@ -340,13 +340,22 @@ void AnimatorGraphPanel::DrawCustomContent()
 		ImGui::Spacing();
 		ImGui::TextColored(ImVec4(0.3f, 0.8f, 1.0f, 1.0f), "Layer Properties: %s", layer.name.c_str());
 		ImGui::Separator();
-		ImGui::InputText(LOCAL_CSTR("EditorCommon.Name"), &layer.name);
-		ImGui::SliderFloat(LOCAL_LABEL("AnimatorGraph.Weight").c_str(), &layer.weight, 0.0f, 1.0f, "%.2f");
-
 		std::string rootBoneStr = Engine::Unicode::WideToUtf8(layer.mask.rootBoneName);
-		if (ImGui::InputText(LOCAL_LABEL("AnimatorGraph.MaskRootBone").c_str(), &rootBoneStr))
+		if (EditorUI::BeginPropertyTable("LayerPropertyFields", EditorUI::InspectorPropertyTableStyle()))
 		{
-			layer.mask.rootBoneName = Engine::Unicode::Utf8ToWide(rootBoneStr);
+			EditorUI::PropertyRow("EditorCommon.Name");
+			ImGui::SetNextItemWidth(-FLT_MIN);
+			ImGui::InputText("##LayerName", &layer.name);
+			EditorUI::PropertyRow("AnimatorGraph.Weight");
+			ImGui::SetNextItemWidth(-FLT_MIN);
+			ImGui::SliderFloat("##LayerWeight", &layer.weight, 0.0f, 1.0f, "%.2f");
+			EditorUI::PropertyRow("AnimatorGraph.MaskRootBone");
+			ImGui::SetNextItemWidth(-FLT_MIN);
+			if (ImGui::InputText("##LayerMaskRootBone", &rootBoneStr))
+			{
+				layer.mask.rootBoneName = Engine::Unicode::Utf8ToWide(rootBoneStr);
+			}
+			EditorUI::EndPropertyTable();
 		}
 		ImGui::Checkbox(LOCAL_LABEL("AnimatorGraph.RecursiveChildren").c_str(), &layer.mask.includeChildren);
 
@@ -354,7 +363,13 @@ void AnimatorGraphPanel::DrawCustomContent()
 		if (DrawInspectorResourcePicker(clip, true))
 			layer.clip = clip;
 
-		ImGui::DragFloat(LOCAL_LABEL("AnimatorGraph.PlayRate").c_str(), &layer.playRate, 0.05f, 0.1f, 5.0f);
+		if (EditorUI::BeginPropertyTable("LayerPlaybackFields", EditorUI::InspectorPropertyTableStyle()))
+		{
+			EditorUI::PropertyRow("AnimatorGraph.PlayRate");
+			ImGui::SetNextItemWidth(-FLT_MIN);
+			ImGui::DragFloat("##LayerPlayRate", &layer.playRate, 0.05f, 0.1f, 5.0f);
+			EditorUI::EndPropertyTable();
+		}
 		ImGui::Checkbox(LOCAL_LABEL("AnimatorGraph.Looping").c_str(), &layer.isLooping);
 		ImGui::SameLine();
 		ImGui::Checkbox(LOCAL_LABEL("AnimatorGraph.Playing").c_str(), &layer.isPlaying);
@@ -971,13 +986,22 @@ void AnimatorGraphPanel::DrawLayersTab()
 
 		if (ImGui::CollapsingHeader(headerTitle.c_str(), ImGuiTreeNodeFlags_DefaultOpen))
 		{
-			ImGui::InputText(LOCAL_CSTR("EditorCommon.Name"), &layer.name);
-			ImGui::SliderFloat(LOCAL_LABEL("AnimatorGraph.Weight").c_str(), &layer.weight, 0.0f, 1.0f, "%.2f");
-
 			std::string rootBoneStr = Engine::Unicode::WideToUtf8(layer.mask.rootBoneName);
-			if (ImGui::InputText(LOCAL_LABEL("AnimatorGraph.MaskRootBone").c_str(), &rootBoneStr))
+			if (EditorUI::BeginPropertyTable("LayerPropertyFields", EditorUI::InspectorPropertyTableStyle()))
 			{
-				layer.mask.rootBoneName = Engine::Unicode::Utf8ToWide(rootBoneStr);
+				EditorUI::PropertyRow("EditorCommon.Name");
+				ImGui::SetNextItemWidth(-FLT_MIN);
+				ImGui::InputText("##LayerName", &layer.name);
+				EditorUI::PropertyRow("AnimatorGraph.Weight");
+				ImGui::SetNextItemWidth(-FLT_MIN);
+				ImGui::SliderFloat("##LayerWeight", &layer.weight, 0.0f, 1.0f, "%.2f");
+				EditorUI::PropertyRow("AnimatorGraph.MaskRootBone");
+				ImGui::SetNextItemWidth(-FLT_MIN);
+				if (ImGui::InputText("##LayerMaskRootBone", &rootBoneStr))
+				{
+					layer.mask.rootBoneName = Engine::Unicode::Utf8ToWide(rootBoneStr);
+				}
+				EditorUI::EndPropertyTable();
 			}
 			ImGui::Checkbox(LOCAL_LABEL("AnimatorGraph.RecursiveChildren").c_str(), &layer.mask.includeChildren);
 			if (!layer.mask.boneWeights.empty())
@@ -991,7 +1015,13 @@ void AnimatorGraphPanel::DrawLayersTab()
 				layer.clip = clip;
 			}
 
-			ImGui::DragFloat(LOCAL_LABEL("AnimatorGraph.PlayRate").c_str(), &layer.playRate, 0.05f, 0.1f, 5.0f);
+			if (EditorUI::BeginPropertyTable("LayerPlaybackFields", EditorUI::InspectorPropertyTableStyle()))
+			{
+				EditorUI::PropertyRow("AnimatorGraph.PlayRate");
+				ImGui::SetNextItemWidth(-FLT_MIN);
+				ImGui::DragFloat("##LayerPlayRate", &layer.playRate, 0.05f, 0.1f, 5.0f);
+				EditorUI::EndPropertyTable();
+			}
 			ImGui::Checkbox(LOCAL_LABEL("AnimatorGraph.Looping").c_str(), &layer.isLooping);
 			ImGui::SameLine();
 			ImGui::Checkbox(LOCAL_LABEL("AnimatorGraph.Playing").c_str(), &layer.isPlaying);
