@@ -366,7 +366,6 @@ private:
 	static constexpr uint64 TIMESTAMP_RESULT_RETENTION = 600;
 	std::unordered_map<std::wstring, GPUTimestampResult> m_LastGPUTimestampResults;
 	uint64 m_TimestampReadbackIndex = 0;
-	f32 m_LastTotalGPUTimeMs = 0.0f;
 #pragma endregion
 
 };

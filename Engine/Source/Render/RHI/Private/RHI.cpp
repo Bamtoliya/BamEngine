@@ -239,6 +239,7 @@ void RHI::EndPassMetrics()
 	passMetric.PassName = std::move(m_PassTimers.back().Name);
 	passMetric.CPUTimeMs = passCpuMs;
 	passMetric.GPUTimeMs = 0.0f; // 기본 백엔드는 0, D3D12에서 타임스탬프 결과 주입
+	passMetric.Depth = static_cast<uint32>(m_PassTimers.size() - 1);
 	m_CurrentFrameMetrics.PassMetrics.push_back(passMetric);
 	m_PassTimers.pop_back();
 }

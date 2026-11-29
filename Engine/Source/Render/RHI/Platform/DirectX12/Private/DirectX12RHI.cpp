@@ -519,7 +519,6 @@ EResult DirectX12RHI::BeginFrame()
         if (SUCCEEDED(m_TimestampReadbackBuffers[frameIdx]->Map(0, &readRange, reinterpret_cast<void**>(&timestampData))))
         {
             ++m_TimestampReadbackIndex;
-            f32 totalGpuMs = 0.0f;
             for (const auto& passQuery : m_CompletedPassQueries[frameIdx])
             {
                 if (passQuery.startIndex < m_ResolvedQueryCounts[frameIdx] && passQuery.endIndex < m_ResolvedQueryCounts[frameIdx])
@@ -530,12 +529,9 @@ EResult DirectX12RHI::BeginFrame()
                     {
                         const f32 ms = static_cast<f32>(end - start) / static_cast<f32>(m_TimestampFrequency) * 1000.0f;
                         m_LastGPUTimestampResults[passQuery.passName] = { ms, m_TimestampReadbackIndex };
-                        if (passQuery.depth == 0)
-                            totalGpuMs += ms;
                     }
                 }
             }
-            m_LastTotalGPUTimeMs = totalGpuMs;
             std::erase_if(m_LastGPUTimestampResults, [this](const auto& result)
                 {
                     return m_TimestampReadbackIndex - result.second.ReadbackIndex > TIMESTAMP_RESULT_RETENTION;
@@ -3172,7 +3168,14 @@ void DirectX12RHI::EndPassMetrics()
 void DirectX12RHI::EndMetricsFrame(bool renderSucceeded)
 {
     RHI::EndMetricsFrame(renderSucceeded);
-    m_CurrentFrameMetrics.TotalGPUTimeMs = m_LastTotalGPUTimeMs;
+    // 이 렌더 호출에 속한 최상위 패스만 합산한다. 회수된 스왑체인 프레임 하나의 합은 호출(뷰)과 무관하다.
+    f32 totalGpuMs = 0.0f;
+    for (const auto& pass : m_CurrentFrameMetrics.PassMetrics)
+    {
+        if (pass.Depth == 0)
+            totalGpuMs += pass.GPUTimeMs;
+    }
+    m_CurrentFrameMetrics.TotalGPUTimeMs = totalGpuMs;
     m_LastFrameMetrics = m_CurrentFrameMetrics;
 }
 
