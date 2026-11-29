@@ -108,7 +108,7 @@
 |---|---|
 | 0. 클리어 판정 | 미착수 (트리거 동작 검증됨) |
 | 1. 파이프라인 실증 | 미착수 |
-| 2. `SlimeEnvironment` | 진행 중. 9.3의 1번(`InputManager` 가상 입력 계층) 코드 반영, 빌드·`InputManagerCheck` 실행은 미확인. 2~5번 미착수 |
+| 2. `SlimeEnvironment` | 진행 중. 9.3의 1번(가상 입력 계층)은 빌드·`InputManagerCheck` 통과(사용자 보고). 2번(시연 기록·재생 도구) 코드 반영, 빌드·PIE 실행 미확인. 3~5번 미착수 |
 | 3. 구간별 학습 | 미착수 |
 | 4. 재생·통합 | 미착수 |
 
@@ -152,3 +152,11 @@
   - 검사: `Engine/examples/InputManagerCheck.cpp`에 반환 코드 28~42로 추가했다(켜기 직후 상태, 눌림 시작·유지·뗌, 마우스 이동량·휠, 장치 이벤트 격리, 캡처 규칙, 끌 때 상태 비움). 빌드와 실행은 하지 않았다.
 - 변경 파일: `Engine/Source/Input/Public/InputManager.h`, `Engine/Source/Input/Private/InputManager.cpp`, `Engine/examples/InputManagerCheck.cpp`.
 - 다음: 사용자가 `InputManagerCheck`를 실행해 통과를 확인한다. 이후 9.3의 2번(가상 입력으로 사람 시연 재생)과 3번(헤드리스 구동 확인)으로 간다.
+- **2026-11-30, 1번 검증(사용자 보고).** 빌드 성공, 모든 테스트 통과(`InputManagerCheck` 포함), 에디터 입력은 평소와 같다.
+- **2026-11-30, 9.3의 2번 코드 반영(빌드·PIE 실행 미확인).** 게임 프로젝트(`BamEngineProjects/ProjectSlime`, git 저장소 아님)에 시연 기록·재생 도구를 추가했다.
+  - 파일: `Source/ProjectSlimeModule/SlimeDemoSystem.h`, `SlimeDemoSystem.cpp`(신규), `CMakeLists.txt`, `ProjectSlimeModule.cpp`(수정, `SlimeMovementSystem`보다 먼저 등록).
+  - 사용: 씬을 막 시작한 상태에서 **F9**로 기록 시작·종료(`Saved/SlimeDemos/last.demo.csv`), 씬을 다시 시작한 직후 **F10**으로 재생. 재생이 끝나면 로그에 최대·평균 위치 오차와 처음 0.1m 이상 벌어진 스텝을 남긴다.
+  - 기록: 물리 스텝마다 키 12개(W·A·S·D·LCtrl·LShift·V·Space·G·C·X·Q), 마우스 왼쪽, 마우스 이동량·휠, 상대 마우스 캡처 여부, 카메라 스프링 암(yaw·pitch·길이), 플레이어 위치·속도. 재생은 같은 스텝에서 이동 시스템이 읽기 전에 가상 입력을 주입하고 `InputManager::Update`를 직접 호출한다. 스프링 암 값은 기록값으로 되돌린다.
+  - 한계: 이동 시스템 내부 상태(접촉, 쿨다운)는 복원하지 않고 시작 위치가 다르면 경고만 낸다. R·F키·숫자 프리셋·방향키·Tab은 기록하지 않는다. 재생 중 실제 키로 중단할 수 없다. 스텝 사이에 눌렀다 뗀 입력은 기록되지 않는다. 카메라 변환은 스프링 암 값으로만 복원하므로 카메라 갱신 시점 차이로 이동 방향이 한 프레임 어긋날 수 있다. 자동 시험은 없고 PIE에서 사람이 확인한다.
+  - 확인 방법(사용자 실행): 모듈을 빌드하고 에디터를 다시 연 뒤, 첫 코스에서 F9 → 간단한 이동·점프 → F9, 씬을 다시 시작해 F10. 로그에서 오차를 확인한다. 성공 기준(초안): 최대 오차가 0.1m 미만이면 같은 궤적, 갈라지면 처음 갈라진 스텝의 입력(새총·스윙 등)을 조사한다.
+  - 미검증: 빌드, F9·F10 동작, 새총 조준이 가상 입력으로 재현되는지, 오차 수치.

@@ -47,6 +47,12 @@ This document tracks implementation details, architectural decisions, and techni
 - 미기록: 항목별 통과 수치, `RLSimulationCheck`의 실제 실패 원인과 수정 내용, 4단계 체크리스트 항목별 결과. 사용자가 전달하지 않았고 AI는 빌드·테스트를 실행하지 않았다. 이 항목들은 보고된 확인이며 AI가 재현하지 않았다.
 - 남은 미검증은 변하지 않았다: 최종 배포 바이너리 검사, 다른 프로젝트 모듈의 Shipping 빌드, Emscripten/Tint 실 툴체인 빌드, 11.9의 PhysicsMaterial·SceneTransition 후속.
 
+### [2026-11-30] Slime 시연 기록·재생 도구 (강화학습 단계 2의 2번)
+
+- 확인(사용자 보고): 1번의 가상 입력 계층은 빌드 성공, 모든 테스트 통과, 에디터 입력 평소와 같음.
+- 변경: ProjectSlime 모듈에 `SlimeDemoSystem`(F9 기록, F10 재생)을 추가했다. 물리 스텝 단위로 키·마우스·카메라 스프링 암·플레이어 위치를 CSV로 저장하고, 재생 시 가상 입력을 주입해 위치 오차를 로그로 남긴다. 상세와 한계: [SlimeRLPlan.md](SlimeRLPlan.md) 9.4절. 프로젝트 코드는 git 저장소가 아니라 이 저장소 커밋에는 문서만 담긴다.
+- 미검증: 빌드, PIE에서 F9·F10 동작, 재생 오차, 새총·스윙의 가상 입력 재현(사용자 실행 대기).
+
 ### [2026-11-30] `InputManager` 가상 입력 계층 (Slime 강화학습 단계 2의 1번)
 
 - 변경: `InputManager`에 가상 입력 계층 추가(`SetVirtualInputEnabled`, `SetVirtualKey`, `SetVirtualMouseButton`, `AddVirtualMouseDelta/Scroll`, `SetVirtualGameplayInput`, `ClearVirtualInput`). 켜면 `Update()`가 SDL을 읽지 않고 가상 값만 쓰며 상대 마우스 캡처를 창 없이 기록한다. 기본 꺼짐이라 기존 경로는 바뀌지 않는다. 계획: [SlimeRLPlan.md](SlimeRLPlan.md) 9절.
