@@ -57,6 +57,9 @@ namespace Editor
         // 0 프로젝트 설정 따름, 1 켜기, 2 끄기 (Engine::ERaytracedShadowMode)
         PROPERTY(META("Optional", true))
             std::int32_t ProbeGIMode = 0;
+        // Geometry 패스 GPU 컬링 + 간접 드로우 (기본 꺼짐)
+        PROPERTY(META("Optional", true))
+            bool GpuDrivenGeometry = false;
         PROPERTY(META("Optional", true))
             std::string CustomFontPath;
         PROPERTY(META("Optional", true))

@@ -8,6 +8,7 @@
 #include <map>
 #include <unordered_set>
 #include "MetricsCardUI.h"
+#include "EditorSettingsService.h"
 
 void RenderMetricsWidget::Update(f32 dt)
 {
@@ -201,7 +202,11 @@ void RenderMetricsWidget::DrawDetails() const
         ImGui::BeginDisabled(!supported);
         bool enabled = renderer.IsGpuDrivenGeometryEnabled();
         if (ImGui::Checkbox(LOCAL_LABEL("Metrics.GpuDrivenGeometry").c_str(), &enabled))
-            renderer.SetGpuDrivenGeometryEnabled(enabled);
+        {
+            // 적용(Renderer 반영)과 저장은 EditorSettingsService가 함께 처리한다. 실패하면 현재 값을 유지한다.
+            if (!EditorSettingsService::Get().SetEditorGpuDrivenGeometry(enabled).Applied)
+                renderer.SetGpuDrivenGeometryEnabled(enabled);
+        }
         ImGui::EndDisabled();
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
             ImGui::SetTooltip("%s", LOCAL_CSTR(supported ? "Metrics.GpuDrivenGeometryHint" : "Metrics.GpuDrivenUnsupported"));

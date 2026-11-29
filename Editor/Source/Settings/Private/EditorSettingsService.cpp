@@ -10,6 +10,7 @@
 #include "RuntimeSettingsManager.h"
 #include "BamEditorSettings.gen.h"
 #include "RHI.h"
+#include "Renderer.h"
 #include "BaseViewportPanel.h"
 
 #include <SDL3/SDL_filesystem.h>
@@ -775,6 +776,9 @@ bool EditorSettingsService::ApplyPreferences(const EditorPreferences& preference
     if (preferences.CameraNearPlane != m_EditorPreferences.CameraNearPlane || preferences.CameraFarPlane != m_EditorPreferences.CameraFarPlane)
         m_ImGuiManager->ApplyCameraClipPlanes(preferences.CameraNearPlane, preferences.CameraFarPlane);
 
+    if (Engine::Renderer::IsCreated())
+        Engine::Renderer::Get().SetGpuDrivenGeometryEnabled(preferences.GpuDrivenGeometry);
+
     m_EditorPreferences = preferences;
     return true;
 }
@@ -945,6 +949,13 @@ EditorSettingsChangeResult EditorSettingsService::SetEditorProbeGIMode(std::int3
 
     EditorPreferences candidate = m_EditorPreferences;
     candidate.ProbeGIMode = mode;
+    return ApplyAndSavePreferences(candidate);
+}
+
+EditorSettingsChangeResult EditorSettingsService::SetEditorGpuDrivenGeometry(bool enabled)
+{
+    EditorPreferences candidate = m_EditorPreferences;
+    candidate.GpuDrivenGeometry = enabled;
     return ApplyAndSavePreferences(candidate);
 }
 

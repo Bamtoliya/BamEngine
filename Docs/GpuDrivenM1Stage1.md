@@ -90,3 +90,8 @@ ctest --test-dir out/build/x64-ninja-debug -C Debug --output-on-failure -R "Loca
 - 옵션 꺼짐: 변경 전 대비 렌더 결과·지표 회귀 없음, 새 디버그 레이어 경고 없음.
 - 옵션 켜짐: 같은 실행의 CPU 가시 수와 GPU 가시 수가 같다(경계에 걸린 물체의 1~2개 차이가 반복적으로 보이면 판정 식을 수정할지 결정한다). 순간 이동에서 누락 없음. 디버그 레이어 오류 없음.
 - 두 경우 모두 지표만으로 성능 이득을 주장하지 않는다. 가림이 많은/적은 씬의 총비용 비교는 이후 단계(Hi-Z)의 완료 기준이다.
+
+## 설정 저장과 사용자 확인 결과 (2026-11-29)
+
+- 옵션 값은 `EditorPreferences::GpuDrivenGeometry`(기본 false)에 저장된다. 메트릭 패널 체크박스는 `EditorSettingsService::SetEditorGpuDrivenGeometry`를 호출하고, `ApplyPreferences`가 `Renderer::SetGpuDrivenGeometryEnabled`로 반영한다. 에디터 시작 시 `RestoreEditorState`가 같은 경로로 복원한다. 정적 확인만 했고 재시작 후 유지 여부는 미검증이다.
+- 사용자 실행 확인(보고 기준, 수치 기록 없음): CPU/GPU 가시 개수 일치, 갑작스러운 카메라 이동에서 누락 없음, D3D12 디버그 레이어 오류 없음. 옵션 끈 상태의 회귀와 비용 비교는 보고되지 않았다.
