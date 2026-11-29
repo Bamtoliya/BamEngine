@@ -95,3 +95,12 @@ ctest --test-dir out/build/x64-ninja-debug -C Debug --output-on-failure -R "Loca
 
 - 옵션 값은 `EditorPreferences::GpuDrivenGeometry`(기본 false)에 저장된다. 메트릭 패널 체크박스는 `EditorSettingsService::SetEditorGpuDrivenGeometry`를 호출하고, `ApplyPreferences`가 `Renderer::SetGpuDrivenGeometryEnabled`로 반영한다. 에디터 시작 시 `RestoreEditorState`가 같은 경로로 복원한다. 정적 확인만 했고 재시작 후 유지 여부는 미검증이다.
 - 사용자 실행 확인(보고 기준, 수치 기록 없음): CPU/GPU 가시 개수 일치, 갑작스러운 카메라 이동에서 누락 없음, D3D12 디버그 레이어 오류 없음. 옵션 끈 상태의 회귀와 비용 비교는 보고되지 않았다.
+
+## 성능 기록 기능 (메트릭 패널)
+
+옵션 켬/끔, 씬 간 성능 비교를 반복할 수 있도록 메트릭 패널 상단에 프레임 기록 기능을 추가했다. 정적 확인만 했고 빌드·실행은 하지 않았다.
+
+- 사용: 메트릭 패널의 "기록 프레임 수"와 "라벨"(예: `gpu_on_occluded`)을 정하고 "프레임 기록 시작"을 누른다. 목표 프레임을 모으면 자동 저장되며, 도중에 "중지 후 저장"으로 끝낼 수도 있다.
+- 저장: `<프로젝트 루트>/Saved/PerfCaptures/<라벨>_<날짜_시각>.csv` (`.gitignore`에 추가함).
+- 열: 프레임 번호, 프레임 시간, 총 CPU·GPU 시간, 드로우 수, 정점·인덱스 수, VRAM, 디스크립터, GPU 드리븐 통계(후보·배치·CPU/GPU 가시 수·비교·불일치), 패스별 CPU·GPU 시간. 파일 머리에 라벨·어댑터·빌드·시작 시점의 옵션 상태를, 끝에 평균·p95·최댓값 요약을 `#` 주석으로 남긴다.
+- 한계: 값은 패널이 쓰는 RHI의 "마지막 프레임" 통계를 에디터 프레임당 한 번 읽은 것이다. 뷰포트가 여러 개면 마지막으로 그린 뷰의 값이 기록되므로 비교할 때는 같은 뷰포트 구성을 쓴다. 패널이 숨겨져 `Update`가 호출되지 않는 동안, 또는 패널이 일시정지인 동안에는 기록이 진행되지 않는다. 같은 렌더 결과가 두 번 읽히는 프레임(중복 행)을 걸러내지 않는다.

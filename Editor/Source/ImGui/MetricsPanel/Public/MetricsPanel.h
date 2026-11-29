@@ -30,11 +30,16 @@ public:
     void Update(float dt);
 private:
     void DrawToolbar(const PanelHostServicesV2& host);
+    void DrawCaptureControls();
     void DrawDashboardCards();
     void DrawDetailedInspectionView();
 
     EMetricsDomain m_SelectedDomain = EMetricsDomain::None;
     bool m_Paused = false;
+
+    PerfCaptureRecorder m_Capture;
+    int m_CaptureFrames = 300;
+    char m_CaptureLabel[48] = "";
 
     FrameMetricsWidget m_FrameMetrics;
     RenderMetricsWidget m_RenderMetrics;

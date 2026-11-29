@@ -44,6 +44,7 @@ void MetricsPanel::Update(float dt)
     m_ResourceMetrics.Update(dt);
     m_RenderMetrics.Update(dt);
     m_FrameMetrics.Update(dt, Engine::TimeManager::Get().GetTargetFPS());
+    m_Capture.Sample(dt);
 }
 
 void MetricsPanel::Draw(const PanelHostServicesV2& host)
@@ -52,6 +53,7 @@ void MetricsPanel::Draw(const PanelHostServicesV2& host)
     if (!m_Paused)
         m_EngineTaskMetrics.Update(host);
     DrawToolbar(host);
+    DrawCaptureControls();
     ImGui::Separator();
     DrawDashboardCards();
 
@@ -85,6 +87,44 @@ void MetricsPanel::DrawToolbar(const PanelHostServicesV2& host)
         m_RenderMetrics.ResetHistory();
         m_EngineTaskMetrics.ResetReferenceHistory(host);
     }
+}
+
+void MetricsPanel::DrawCaptureControls()
+{
+    ImGui::Spacing();
+    const bool recording = m_Capture.IsRecording();
+    ImGui::BeginDisabled(recording);
+    ImGui::SetNextItemWidth(ImGui::GetFontSize() * 6.0f);
+    ImGui::InputInt(LOCAL_LABEL("Metrics.CaptureFrames").c_str(), &m_CaptureFrames, 0, 0);
+    m_CaptureFrames = std::clamp(m_CaptureFrames, 1, static_cast<int>(PerfCaptureRecorder::MaxFrames));
+    ImGui::SetNextItemWidth(ImGui::GetFontSize() * 12.0f);
+    ImGui::InputTextWithHint(LOCAL_LABEL("Metrics.CaptureLabel").c_str(), LOCAL_CSTR("Metrics.CaptureLabelHint"),
+        m_CaptureLabel, sizeof(m_CaptureLabel));
+    ImGui::EndDisabled();
+
+    // 녹화 중에는 같은 자리의 버튼이 중지(저장) 버튼이 된다.
+    if (recording)
+    {
+        if (MetricsCardUI::Button("Metrics.CaptureStop", LOCAL_CSTR("Metrics.CaptureStop")))
+            m_Capture.Stop();
+    }
+    else if (MetricsCardUI::Button("Metrics.CaptureStart", LOCAL_CSTR("Metrics.CaptureStart")))
+    {
+        m_Capture.Start(static_cast<std::uint32_t>(m_CaptureFrames), m_CaptureLabel);
+    }
+    if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("%s", LOCAL_CSTR("Metrics.CaptureHint"));
+
+    ImGui::PushTextWrapPos(0.0f);
+    if (recording)
+        ImGui::TextUnformatted(LOCAL_FMT("Metrics.CaptureProgress", m_Capture.GetRecordedCount(), m_Capture.GetTargetCount()).c_str());
+    else if (!m_Capture.GetError().empty())
+        ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.2f, 1.0f), "%s", LOCAL_FMT("Metrics.CaptureFailed", m_Capture.GetError()).c_str());
+    else if (!m_Capture.GetResultPath().empty())
+        ImGui::TextUnformatted(LOCAL_FMT("Metrics.CaptureSaved", m_Capture.GetResultPath()).c_str());
+    ImGui::PopTextWrapPos();
+    if (!recording && !m_Capture.GetResultPath().empty() && ImGui::IsItemHovered())
+        MetricsCardUI::ShowFullTextOnHover(m_Capture.GetResultPath().c_str());
 }
 
 void MetricsPanel::DrawDashboardCards()

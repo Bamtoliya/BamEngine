@@ -131,3 +131,12 @@ Metrics,VRAMDescriptors,VRAM & Descriptors:,VRAM 및 디스크립터:
 Metrics,Vertices,Submitted vertices (non-indexed): {},제출한 정점 (인덱스 미사용): {}
 Metrics,ViewDetails,View Details ->,상세 보기 →
 Metrics,Warn,[ WARN ],[ 주의 ]
+Metrics,CaptureFrames,Frames,기록 프레임 수
+Metrics,CaptureLabel,Label,라벨
+Metrics,CaptureLabelHint,e.g. gpu_on_occluded,예: gpu_on_occluded
+Metrics,CaptureStart,Record frames,프레임 기록 시작
+Metrics,CaptureStop,Stop and save,중지 후 저장
+Metrics,CaptureHint,Records render metrics for the set number of frames and saves a CSV under Saved/PerfCaptures in the project folder. Use the same scene and camera for each comparison.,설정한 프레임 수만큼 렌더 통계를 기록해 프로젝트 폴더의 Saved/PerfCaptures에 CSV로 저장합니다. 비교할 때는 같은 씬과 카메라를 쓰세요.
+Metrics,CaptureProgress,Recording {}/{} frames,기록 중 {}/{} 프레임
+Metrics,CaptureSaved,Saved: {},저장됨: {}
+Metrics,CaptureFailed,Could not write: {},저장 실패: {}

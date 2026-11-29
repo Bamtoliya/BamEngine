@@ -5,3 +5,4 @@
 #include "ResourceMetricsWidget.h"
 #include "EngineTaskMetricsWidget.h"
 #include "NetworkMetricsWidget.h"
+#include "PerfCaptureRecorder.h"
