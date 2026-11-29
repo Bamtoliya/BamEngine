@@ -2,6 +2,14 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-11-30] M3 DXR 그림자·반사 조사와 화면 확인
+
+- 조사: 문서·`ImplementationLog.md`·기존 캡처 13개를 읽었다. `RaytracingSceneManager`와 셰이더 코드는 읽지 않았다.
+- 성능(릴리스 RTX 4090, 같은 씬 18~19 드로우, 100~300프레임 평균, GPU ms): 가속 구조 갱신 0.21~0.25, 그림자 마스크 0.49~0.65(추적 0.13 + 누적 0.28 + 필터 0.13 포함), 반사 0.10~0.14(추적 0.05 + 누적 0.04 + 필터 0.04 포함). 합계 약 0.9ms로 장면 GPU 합 약 2.5ms의 약 3분의 1이다. 하위 패스는 부모 패스에 포함된다. 한 기록(`base_..._015120`)은 필터 0.33·반사 0.24로 스파이크가 평균을 올렸다. 다른 씬(드로우 2개)의 `capture_20261130_013835`는 반사가 1.12ms였으나 씬이 기록되지 않아 원인은 확인하지 못했다.
+- 화면 확인(사용자 보고): 화면 밖 물체의 그림자가 정상이다. 알파 테스트(Masked) 재질의 반사가 정상이고, 알파가 없는 곳은 반사하지 않아 뒤의 다른 물체가 보인다. 같은 재질의 그림자도 정상이다. 부드러운 그림자(광원 크기)를 확인했다. 인스턴스 이동·삭제·씬 교체 후 잔여 기하는 찾지 못했다고 보고했다. 어떤 조작을 했는지, 어느 씬인지, 스크린샷은 기록이 없다.
+- 문서 갱신: `RenderingDevelopmentPlan.md` M3의 부드러운 그림자 상태를 "사용자 확인 전"에서 화면 확인으로 바꾸고, 남은 항목에서 화면 확인과 알파 테스트 재질 항목을 뺐다.
+- 미검증: 잔여 기하(조작별 구분), 누적 타깃·BLAS/TLAS 메모리, 기능별 GPU 증가량(켬/끔 비교), 스킨드 메시의 스키닝·refit 비용과 한도, Windows 패키지 실행, 다른 GPU·미지원 장치, 마스크 생성 실패 시 섀도맵 복귀, 부드러운 그림자의 누적·필터 값 조정과 16텍셀 상한.
+
 ### [2026-11-30] 디스토션 V1 화면 확인과 Test 프로젝트 예제 머티리얼
 
 - 예제: `BamEngineProjects/Test/Assets/Materials/DistortionV1_Offset.bammat.json`과 `Shaders/Graphs/DistortionV1_Offset.bamgraph.json`(Test는 git 저장소가 아니라 커밋 없음). 그래프는 `Screen UV` + `Float2` 오프셋(기본 0.03, 0) → `Scene Color.uv`, `rgba` → `baseColor`. 머티리얼은 주 패스 `ForwardTransparent`(5), 블렌드 `AlphaBlend`(2), 깊이 읽기 전용, 컬 없음이다.
