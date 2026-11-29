@@ -260,6 +260,20 @@
             "SpirvPath": "Engine://Shader/bin/spirv/tiledLightCullingCS.spv",
             "Type": "Compute",
             "EntryPoint": "main"
+        },
+        {
+            "Key": "Resources/Shader/gpuDrivenArgsInitCS",
+            "DxilPath": "Engine://Shader/bin/dxil/gpuDrivenArgsInitCS.cso",
+            "SpirvPath": "Engine://Shader/bin/spirv/gpuDrivenArgsInitCS.spv",
+            "Type": "Compute",
+            "EntryPoint": "main"
+        },
+        {
+            "Key": "Resources/Shader/gpuDrivenFrustumCullCS",
+            "DxilPath": "Engine://Shader/bin/dxil/gpuDrivenFrustumCullCS.cso",
+            "SpirvPath": "Engine://Shader/bin/spirv/gpuDrivenFrustumCullCS.spv",
+            "Type": "Compute",
+            "EntryPoint": "main"
         }
     ]
 }
