@@ -5,8 +5,9 @@ This document tracks implementation details, architectural decisions, and techni
 ### [2026-11-29] M1 GPU Driven Geometry 1단계 측정과 성능 기록 도구
 
 - 구현: DX12 간접 그리기(`ExecuteIndirect`), GPU 프러스텀 컬링 Compute, Geometry 패스 선택 옵션(기본 꺼짐, 에디터 설정에 저장). 변경 요약과 사용법은 [GpuDrivenM1Stage1.md](GpuDrivenM1Stage1.md).
-- 측정(릴리스, RTX 4090, 후보 5000개 씬 2개, 각 300프레임, 씬 뷰 프레임만): CPU·GPU 가시 수 일치(불일치 0). 켜면 총 CPU 약 +4ms(8.0/6.7 → 11.7ms), Geometry 패스 GPU 약 2배, 드로우 수는 줄지 않음(배치 3개라 CPU 경로도 이미 7~10 드로우). 이 씬들에서 Geometry 제출은 병목이 아니다. 씬 짝지음은 후보 수 기반 추정이다.
-- 판단: M1 보류. Hi-Z는 시작하지 않았다. 총 CPU +4ms의 원인(비교 기능 대 컴퓨트·그래픽스 동기화)은 확인하지 못했다. "CPU 컬링과 비교" 끄기 토글과 `cullCpuMs`/`totalCpuMs` 계측을 추가했으니 같은 씬에서 다시 측정한다.
+- 재측정(비교 끄기 포함, 각 100프레임, 씬 이름 확인됨): 켬 대비 끔의 총 CPU 차이 0.05~0.2ms, 이전 +4ms는 재현 안 됨(환경 차이 추정, 미확정). 컬링 CPU 약 0.23ms, 비교 비용 약 0.1ms. Open에서 Geometry GPU 0.17→0.23ms로 오히려 증가. 가시 수 일치(Dense 3807, Open 1304), 불일치 0. 판단 유지.
+- 1차 측정(릴리스, RTX 4090, 후보 5000개 씬 2개, 각 300프레임, 씬 뷰 프레임만): CPU·GPU 가시 수 일치(불일치 0). 켜면 총 CPU 약 +4ms(8.0/6.7 → 11.7ms), Geometry 패스 GPU 약 2배, 드로우 수는 줄지 않음(배치 3개라 CPU 경로도 이미 7~10 드로우). 이 씬들에서 Geometry 제출은 병목이 아니다. 씬 짝지음은 후보 수 기반 추정이다.
+- 판단: M1 보류. Hi-Z는 시작하지 않았다. 1차의 총 CPU +4ms는 재측정에서 재현되지 않았고 원인은 확정하지 못했다.
 - 도구: 메트릭 패널의 프레임 기록(CSV는 `Saved/PerfCaptures`), 비교용 씬 생성 스크립트 `Tools/Scripts/generate_gpu_driven_stress_scenes.py`. 기록은 드로우가 없는 프레임을 제외하고, 옵션이 꺼진 동안 GPU 드리븐 열을 비운다.
 - 미검증: 이번 도구 개선(비교 끄기 토글, 표 UI, 새 열)의 빌드와 실행. 재시작 후 옵션 저장 유지. 켠 상태에서 LightingPass GPU가 2배로 나온 이유. Dense 끄기 반복 간 편차.
 
