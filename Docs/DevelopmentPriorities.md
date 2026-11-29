@@ -300,6 +300,7 @@ Engine·Render·Editor·Client 계획에서 무엇을 먼저 연결하고 무엇
   - **클라이언트 CLI 엔트리포인트 (`Client/Source/Main.cpp`)**: `--rl` 명령행 인자를 통한 독립 헤드리스 서버 구동 연결.
   - **남은 항목**: seed=0 재현·프로토콜 파싱/송신·폴백(F09), 씬 기반 물리 컴포넌트(RigidBody/Joint) 연동 환경, 다중 환경 병렬화(Vectorization), ONNX Runtime 정책 추론 연결(Engine 15절 F).
 - 완료 기준: 반복 reset·동일 seed/행동의 재현·실패 요청 처리를 검사하고 환경 상태·관측 버퍼가 섞이지 않음을 확인한다. 과거 2개 에피소드 관찰만으로 전체 계약 검증을 완료 처리하지 않는다.
+- **ProjectSlime 첫 코스 클리어 계획 (2026-11-30)**: [SlimeRLPlan.md](SlimeRLPlan.md). 단계 0 클리어 판정 → 1 학습 파이프라인 실증 → 2 `SlimeEnvironment` → 3 구간별 학습 → 4 재생. 모두 미착수.
 
 ### P2-D. 아바타·제작 도구의 첫 재생
 
