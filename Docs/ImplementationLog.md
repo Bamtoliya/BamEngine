@@ -2,6 +2,15 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-11-30] M4 재측정 보정: BASE 반복 측정
+
+- 조건: 같은 빌드·씬에서 기능을 모두 끈 기록 4개(`capture_20261130_015108`, `base_*_015120/015123/015126`, 각 100프레임). 라벨 일부 누락.
+- BASE 반복 결과: Geometry 0.175~0.189, ShadowPass 0.044~0.047, LightingPass 1.29~1.57, `TotalGPUMs` 2.44~2.69. 앞선 `M4_BASE`(Geometry 0.265, Shadow 0.053, `TotalGPUMs` 2.98)는 반복 값보다 작은 패스가 약 20~40% 높았다. 첫 기록이 워밍업 영향을 받았다는 의심이 이번 반복으로 뒷받침된다(원인을 직접 확인하지는 않았다).
+- 보정 비교(장면 GPU = `TotalGPUMs` − `Editor UI`, 반복 BASE 평균 2.19 기준, 상태당 1회): TAA +0.23, RTAO +0.98, GTAO +1.09, GI +0.68, ALL(GI+RTAO+TAA) +1.49. 개별 합(1.89)보다 작다.
+- 앞선 항목 정정: "프로브 GI가 가장 싸다"는 패스 합(`ProbeGIUpdate` 0.23)만 본 결론이었다. 장면 합으로는 +0.68이고 GI 상태에서 ForwardPass(0.22, 표준편차 0.34)와 PPPass_0/1이 평균 위로 튀어 `ProbeGIUpdate` 밖에서도 비용이 보인다. 기능 비용 순위는 GTAO ≈ RTAO > GI > TAA로 다시 본다. 단 GI의 ForwardPass·PP 증가가 GI 때문인지 스파이크인지는 확인하지 못했다(상태당 1회, 100프레임).
+- VRAM: 기능을 모두 끈 BASE 반복도 2090MB, 디스크립터 66137이다. 첫 BASE(2049MB, 66132)보다 +41MB 높다. 기능을 껐는데도 되돌아오지 않으므로 +43MB는 기능 켤 때 생성되어 끈 뒤에도 유지되는 자원이다. 어느 기능의 자원인지는 분리하지 못했다(기능별 에디터 재시작 측정 필요).
+- 미검증: 기능 상태별 반복, GI 스파이크 원인, +41MB 자원의 소유 기능과 해제 여부, ProbeCount별 비용.
+
 ### [2026-11-30] M4 프로브 GI·AO·TAA 성능 재측정 (릴리스, RTX 4090, 각 100프레임)
 
 - 조건: 같은 Scene View에서 `Saved/PerfCaptures/M4_*.csv` 6개(BASE, TAA, RTAO, GTAO, GI, ALL_RTAO). 이 순서로 한 번씩 측정했고 드로우 18~19. 씬·카메라 고정 여부와 기능 전환 방식은 기록하지 않았다. 평균 ms(패스 GPU는 표준편차 생략).
