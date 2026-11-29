@@ -48,6 +48,7 @@ void MetricsPanel::Update(float dt)
 
 void MetricsPanel::Draw(const PanelHostServicesV2& host)
 {
+    m_RenderMetrics.SetHost(&host);
     if (!m_Paused)
         m_EngineTaskMetrics.Update(host);
     DrawToolbar(host);

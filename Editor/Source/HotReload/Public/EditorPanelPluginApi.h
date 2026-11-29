@@ -54,6 +54,7 @@ namespace Editor
         bool (*IsRightMouseButtonDown)();
         void (*GetEngineTaskMetrics)(PluginEngineTaskMetricsV2* metrics);
         void (*ResetAssetReferenceTimings)();
+        bool (*SetGpuDrivenGeometry)(bool enabled);
     };
 
     struct PanelDrawContextV1

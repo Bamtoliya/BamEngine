@@ -2,6 +2,7 @@
 #include "AssetManager.h"
 #include "AssetReferenceTimings.h"
 #include "EditorSettings.h"
+#include "EditorSettingsService.h"
 #include "InputManager.h"
 #include "LocalizationManager.h"
 #include "Logger.h"
@@ -58,6 +59,11 @@ namespace
     void ResetAssetReferenceTimings()
     {
         AssetManager::Get().ResetAssetReferenceTimings();
+    }
+
+    bool SetGpuDrivenGeometry(bool enabled)
+    {
+        return EditorSettingsService::Get().SetEditorGpuDrivenGeometry(enabled).Applied;
     }
 
     void SetWorkspaceFloat(void* context, const char* key, float value)
@@ -310,6 +316,7 @@ void PluginPanel::Draw()
             &IsRightMouseButtonDown,
             &GetEngineTaskMetrics,
             &ResetAssetReferenceTimings,
+            &SetGpuDrivenGeometry,
         };
         m_Module->Draw(m_Name, host);
     }

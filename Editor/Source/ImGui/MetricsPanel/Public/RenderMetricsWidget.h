@@ -2,6 +2,7 @@
 
 #include "Editor_Includes.h"
 #include "RHIFrameMetrics.h"
+#include "EditorPanelPluginApi.h"
 
 #include <string>
 #include <unordered_map>
@@ -16,8 +17,11 @@ public:
 
     [[nodiscard]] bool DrawCard(float cardWidth, bool isSelected) const;
     void DrawDetails() const;
+    void SetHost(const PanelHostServicesV2* host) { m_Host = host; }
 
 private:
+    const PanelHostServicesV2* m_Host = nullptr;
+
     void UpdatePassStats(const RHIFrameMetrics& frame);
     void UpdateDrawSnapshot(const RHIFrameMetrics& frame, f32 dt);
 
