@@ -261,6 +261,7 @@ namespace
 		{
 			transition.Update(0.25f);
 			ok = Expect(ApproxEqual(transition.GetFadeAlpha(), 0.5f, 0.01f), "FadeOut alpha at midpoint should be 0.5");
+			ok = ok && Expect(ApproxEqual(transition.GetProgress(), 0.0f), "Progress must stay 0 while fading out");
 		}
 
 		if (ok)
@@ -269,6 +270,8 @@ namespace
 			transition.Update(0.30f);
 			ok = Expect(transition.GetState() == ESceneTransitionState::Idle && ApproxEqual(transition.GetFadeAlpha(), 0.0f),
 				"Failed load should safely reset to Idle with alpha 0");
+			ok = ok && Expect(ApproxEqual(transition.GetProgress(), 0.0f) && transition.GetTargetScenePath().empty(),
+				"Idle transition must report zero progress and no target");
 		}
 
 		if (createdHere)

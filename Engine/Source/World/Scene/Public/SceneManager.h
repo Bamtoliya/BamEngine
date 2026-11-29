@@ -3,11 +3,24 @@
 #include "Scene.h"
 #include "ScenePersistenceComponent.h"
 #include <filesystem>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <unordered_map>
 
 BEGIN(Engine)
+
+enum class EAsyncSceneLoadState : uint8
+{
+	Idle = 0,   // 진행 중인 비동기 로드가 없다
+	Reading,    // 백그라운드 스레드가 파일을 읽고 파싱하는 중이다
+	Ready,      // 읽기가 끝나 메인 스레드의 씬 생성을 기다린다
+	Completed,  // 씬을 열었다(StepAsyncLoadScene이 한 번만 반환한다)
+	Failed      // 읽기·생성·열기 중 하나가 실패했다(StepAsyncLoadScene이 한 번만 반환한다)
+};
+
+struct AsyncSceneLoadJob;
+
 class ENGINE_API SceneManager : public Base
 {
 #pragma region Constructor&Destructor
@@ -61,12 +74,28 @@ public:
 	EResult LoadScene(archive::IArchive& ar, const wstring& filePath);
 #pragma endregion
 
+#pragma region Async Scene Load
+public:
+	// 파일 읽기와 파싱만 백그라운드에서 한다. 씬 생성과 열기는 StepAsyncLoadScene이 메인 스레드에서 한 번에 처리하므로
+	// 그 프레임에는 LoadScene과 같은 정지가 남는다. 동시에 하나만 시작할 수 있고, 진행 중에는 팩을 마운트·해제하지 않는다.
+	EResult BeginAsyncLoadScene(const wstring& filePath);
+	// 메인 스레드에서 매 프레임 호출한다. 읽기가 끝났으면 씬을 만들어 연다.
+	EAsyncSceneLoadState StepAsyncLoadScene();
+	// 진행 중인 로드를 취소한다. 읽기 스레드가 끝날 때까지 기다린다.
+	void CancelAsyncLoadScene();
+	[[nodiscard]] bool IsAsyncLoadingScene() const { return m_AsyncLoad != nullptr; }
+	[[nodiscard]] EAsyncSceneLoadState GetAsyncLoadState() const;
+	// 단계 기반 값이다(읽는 중 0.25, 읽기 끝 0.5). 바이트 단위 진행률이 아니다. 진행 중이 아니면 0.
+	[[nodiscard]] f32 GetAsyncLoadProgress() const;
+#pragma endregion
+
 #pragma region Variable
 protected:
 	Scene* m_CurrentScene = { nullptr };
 	vector<Scene*> m_Scenes;
 	vector<Scene*> m_ActiveScenes;
 	std::unordered_map<std::string, Scene*> m_AdditiveScenes;
+	std::shared_ptr<AsyncSceneLoadJob> m_AsyncLoad;
 #pragma endregion
 
 };

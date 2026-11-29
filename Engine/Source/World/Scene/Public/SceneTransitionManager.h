@@ -45,6 +45,10 @@ public:
 	[[nodiscard]] const vec4& GetFadeColor() const { return m_FadeColor; }
 	[[nodiscard]] bool IsTransitioning() const { return m_State != ESceneTransitionState::Idle; }
 	[[nodiscard]] ESceneTransitionState GetState() const { return m_State; }
+	[[nodiscard]] const std::filesystem::path& GetTargetScenePath() const { return m_TargetScenePath; }
+	// 0~1. 전환 전·페이드 아웃 중 0, 로드 중에는 SceneManager의 단계 기반 값, 페이드 인 중 1이다. 로딩 화면은 게임이 이 값과
+	// GetState를 읽어 그린다. 엔진은 문구나 진행 바를 그리지 않는다.
+	[[nodiscard]] f32 GetProgress() const;
 #pragma endregion
 
 #pragma region Internal
@@ -64,6 +68,7 @@ private:
 	vec4 m_FadeColor = vec4(0.0f, 0.0f, 0.0f, 1.0f);
 	TransitionCallback m_OnBeforeLoad;
 	TransitionCallback m_OnAfterLoad;
+	bool m_LoadStarted = false;
 #pragma endregion
 };
 

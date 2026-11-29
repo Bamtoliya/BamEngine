@@ -16,8 +16,10 @@
 #include "WorldComponents.h"
 #include "PakArchive.h"
 #include "PlatformPath.h"
+#include <atomic>
 #include <chrono>
 #include <functional>
+#include <thread>
 
 #pragma region Constructor&Destructor
 IMPLEMENT_SINGLETON(SceneManager)
@@ -29,6 +31,7 @@ EResult SceneManager::Initialize(void* /*arg*/)
 
 void SceneManager::Free()
 {
+	CancelAsyncLoadScene();
 	m_CurrentScene = nullptr;
 	m_ActiveScenes.clear();
 	m_AdditiveScenes.clear();
@@ -541,25 +544,35 @@ EResult SceneManager::SaveScene(archive::IArchive& ar, const wstring& filePath)
 	return EResult::Success;
 }
 
+namespace
+{
+	// 확장자 없이 .json만 준 경로는 .bamscene.json 후보까지 찾는다(동기·비동기 로드 공통).
+	std::filesystem::path ResolveSceneFilePath(const std::wstring& filePath)
+	{
+		std::filesystem::path targetPath = PlatformPath::ResolveUri(filePath);
+		if (!PakMountManager::Get().ExistsOrOnDisk(targetPath))
+		{
+			const std::string ext = targetPath.extension().string();
+			if (ext == ".json")
+			{
+				const std::string stem = targetPath.stem().string();
+				if (!stem.ends_with(".bamscene"))
+				{
+					const auto candidatePath = targetPath.parent_path() / (stem + ".bamscene.json");
+					if (PakMountManager::Get().ExistsOrOnDisk(candidatePath))
+						targetPath = candidatePath;
+				}
+			}
+		}
+		return targetPath;
+	}
+}
+
 EResult SceneManager::LoadScene(archive::IArchive& ar, const wstring& filePath)
 {
 	if (filePath.empty())
 		return EResult::InvalidArgument;
-	std::filesystem::path targetPath = PlatformPath::ResolveUri(filePath);
-	if (!PakMountManager::Get().ExistsOrOnDisk(targetPath))
-	{
-		const std::string ext = targetPath.extension().string();
-		if (ext == ".json")
-		{
-			const std::string stem = targetPath.stem().string();
-			if (!stem.ends_with(".bamscene"))
-			{
-				const auto candidatePath = targetPath.parent_path() / (stem + ".bamscene.json");
-				if (PakMountManager::Get().ExistsOrOnDisk(candidatePath))
-					targetPath = candidatePath;
-			}
-		}
-	}
+	const std::filesystem::path targetPath = ResolveSceneFilePath(filePath);
 	using Clock = std::chrono::steady_clock;
 	const auto elapsedMs = [](Clock::time_point begin, Clock::time_point end) { return std::chrono::duration<double, std::milli>(end - begin).count(); };
 	const auto readStart = Clock::now();
@@ -579,5 +592,121 @@ EResult SceneManager::LoadScene(archive::IArchive& ar, const wstring& filePath)
 		Engine::Unicode::WideToUtf8(targetPath.filename().wstring()), elapsedMs(readStart, createStart), elapsedMs(createStart, openStart),
 		elapsedMs(openStart, Clock::now()));
 	return openResult;
+}
+#pragma endregion
+
+#pragma region Async Scene Load
+struct Engine::AsyncSceneLoadJob
+{
+	std::filesystem::path Path;
+	archive::JsonArchive Archive;
+	std::thread Worker;
+	std::atomic<EAsyncSceneLoadState> State{ EAsyncSceneLoadState::Reading };
+	// 읽기 스레드가 State를 Ready·Failed로 바꾸기 전에 기록하고, 메인 스레드는 그 뒤에만 읽는다.
+	int32 ErrorCode = 0;
+	std::string ErrorField;
+};
+
+EResult SceneManager::BeginAsyncLoadScene(const wstring& filePath)
+{
+	if (filePath.empty())
+		return EResult::InvalidArgument;
+	if (m_AsyncLoad)
+	{
+		ENGINE_LOG_WARN("Async scene load ignored: another load is in progress.");
+		return EResult::Fail;
+	}
+
+	const std::filesystem::path targetPath = ResolveSceneFilePath(filePath);
+	if (!PakMountManager::Get().ExistsOrOnDisk(targetPath))
+	{
+		ENGINE_LOG_ERROR("Async scene load failed: file not found: {}", targetPath.string());
+		return EResult::Fail;
+	}
+
+	auto job = std::make_shared<AsyncSceneLoadJob>();
+	job->Path = targetPath;
+	// 스레드가 접근하는 객체는 join 전에 해제되지 않으므로 원시 포인터로 충분하다. 읽기 스레드에서는 로그를 남기지 않는다.
+	AsyncSceneLoadJob* raw = job.get();
+	try
+	{
+		job->Worker = std::thread([raw]()
+		{
+			const auto result = PakMountManager::Get().LoadArchiveWithFallback(raw->Archive, raw->Path);
+			if (!result)
+			{
+				raw->ErrorCode = static_cast<int32>(result.Code);
+				raw->ErrorField = std::string(result.Field);
+			}
+			raw->State.store(result ? EAsyncSceneLoadState::Ready : EAsyncSceneLoadState::Failed, std::memory_order_release);
+		});
+	}
+	catch (const std::system_error& error)
+	{
+		ENGINE_LOG_ERROR("Async scene load failed: could not start read thread: {}", error.what());
+		return EResult::Fail;
+	}
+
+	m_AsyncLoad = std::move(job);
+	return EResult::Success;
+}
+
+EAsyncSceneLoadState SceneManager::StepAsyncLoadScene()
+{
+	if (!m_AsyncLoad)
+		return EAsyncSceneLoadState::Idle;
+
+	const EAsyncSceneLoadState state = m_AsyncLoad->State.load(std::memory_order_acquire);
+	if (state == EAsyncSceneLoadState::Reading || state == EAsyncSceneLoadState::Idle)
+		return EAsyncSceneLoadState::Reading;
+
+	// 읽기 스레드는 State를 마지막에 바꾸므로 join은 곧바로 끝난다.
+	if (m_AsyncLoad->Worker.joinable())
+		m_AsyncLoad->Worker.join();
+	const auto job = std::move(m_AsyncLoad);
+	m_AsyncLoad.reset();
+
+	const std::string pathText = job->Path.string();
+	if (state != EAsyncSceneLoadState::Ready)
+	{
+		ENGINE_LOG_ERROR("Async scene read failed: code={}, field={}, path={}", job->ErrorCode, job->ErrorField, pathText);
+		return EAsyncSceneLoadState::Failed;
+	}
+
+	Scene* candidate = nullptr;
+	const auto created = Scene::CreateFromArchive(job->Archive, candidate);
+	if (!created || !candidate)
+	{
+		ENGINE_LOG_ERROR("Async scene create failed: code={}, field={}, path={}", static_cast<int32>(created.Code), created.Field, pathText);
+		return EAsyncSceneLoadState::Failed;
+	}
+
+	const EResult openResult = OpenScene(candidate);
+	Safe_Release(candidate);
+	return openResult == EResult::Success ? EAsyncSceneLoadState::Completed : EAsyncSceneLoadState::Failed;
+}
+
+void SceneManager::CancelAsyncLoadScene()
+{
+	if (!m_AsyncLoad)
+		return;
+	if (m_AsyncLoad->Worker.joinable())
+		m_AsyncLoad->Worker.join();
+	m_AsyncLoad.reset();
+}
+
+EAsyncSceneLoadState SceneManager::GetAsyncLoadState() const
+{
+	return m_AsyncLoad ? m_AsyncLoad->State.load(std::memory_order_acquire) : EAsyncSceneLoadState::Idle;
+}
+
+f32 SceneManager::GetAsyncLoadProgress() const
+{
+	switch (GetAsyncLoadState())
+	{
+	case EAsyncSceneLoadState::Reading: return 0.25f;
+	case EAsyncSceneLoadState::Ready: return 0.5f;
+	default: return 0.0f;
+	}
 }
 #pragma endregion

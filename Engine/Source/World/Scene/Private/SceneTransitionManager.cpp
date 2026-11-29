@@ -115,6 +115,19 @@ void SceneTransitionManager::Update(f32 deltaTime)
 #pragma endregion
 
 #pragma region Internal
+f32 SceneTransitionManager::GetProgress() const
+{
+	switch (m_State)
+	{
+	case ESceneTransitionState::Loading:
+		return SceneManager::IsCreated() ? SceneManager::Get().GetAsyncLoadProgress() : 0.0f;
+	case ESceneTransitionState::FadingIn:
+		return 1.0f;
+	default:
+		return 0.0f;
+	}
+}
+
 void SceneTransitionManager::ExecuteLoad()
 {
 	if (!SceneManager::IsCreated())
@@ -125,27 +138,47 @@ void SceneTransitionManager::ExecuteLoad()
 		return;
 	}
 
-	const std::filesystem::path targetPath = m_TargetScenePath;
-	TransitionCallback beforeCallback = std::move(m_OnBeforeLoad);
-	TransitionCallback afterCallback = std::move(m_OnAfterLoad);
-	m_OnBeforeLoad = nullptr;
-	m_OnAfterLoad = nullptr;
-
-	if (beforeCallback)
+	auto& scenes = SceneManager::Get();
+	if (!m_LoadStarted)
 	{
-		beforeCallback();
-	}
+		// 첫 프레임: 파일 읽기만 백그라운드로 시작한다. 이후 프레임은 Loading 상태를 유지하며 완료를 기다린다.
+		TransitionCallback beforeCallback = std::move(m_OnBeforeLoad);
+		m_OnBeforeLoad = nullptr;
+		if (beforeCallback)
+		{
+			beforeCallback();
+		}
 
-	archive::JsonArchive ar;
-	const EResult loadResult = SceneManager::Get().LoadScene(ar, targetPath.wstring());
-	if (loadResult != EResult::Success)
-	{
-		ENGINE_LOG_ERROR("SceneTransitionManager::ExecuteLoad failed: SceneManager::LoadScene returned {} (target={}).",
-			static_cast<int32>(loadResult), targetPath.string());
-		ResetTransitionState();
+		const EResult beginResult = scenes.BeginAsyncLoadScene(m_TargetScenePath.wstring());
+		if (beginResult != EResult::Success)
+		{
+			ENGINE_LOG_ERROR("SceneTransitionManager::ExecuteLoad failed: BeginAsyncLoadScene returned {} (target={}).",
+				static_cast<int32>(beginResult), m_TargetScenePath.string());
+			ResetTransitionState();
+			return;
+		}
+		m_LoadStarted = true;
 		return;
 	}
 
+	switch (scenes.StepAsyncLoadScene())
+	{
+	case EAsyncSceneLoadState::Completed:
+		break;
+	case EAsyncSceneLoadState::Idle:
+	case EAsyncSceneLoadState::Failed:
+		// Idle은 외부에서 로드가 취소된 경우다.
+		ENGINE_LOG_ERROR("SceneTransitionManager::ExecuteLoad failed: async scene load did not complete (target={}).",
+			m_TargetScenePath.string());
+		ResetTransitionState();
+		return;
+	default:
+		return;
+	}
+
+	m_LoadStarted = false;
+	TransitionCallback afterCallback = std::move(m_OnAfterLoad);
+	m_OnAfterLoad = nullptr;
 	if (afterCallback)
 	{
 		afterCallback();
@@ -164,6 +197,9 @@ void SceneTransitionManager::ExecuteLoad()
 
 void SceneTransitionManager::ResetTransitionState()
 {
+	if (m_LoadStarted && SceneManager::IsCreated())
+		SceneManager::Get().CancelAsyncLoadScene();
+	m_LoadStarted = false;
 	m_State = ESceneTransitionState::Idle;
 	m_TargetScenePath.clear();
 	m_FadeOutDuration = 0.0f;
