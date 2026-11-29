@@ -2,6 +2,16 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-11-29] 렌더링 S7·S8·M4 패스별 GPU 시간 1차 측정 (Debug Editor)
+- 조건: Debug Editor, Scene View 메트릭 패널의 패스별 GPU 시간(지수 평활 값)과 VRAM. 스크린샷 5장(기준, TAA만, AO만, Probe GI만, 세 기능 모두). AO는 레이트레이싱 방식이다. 씬·해상도·GPU 이름·카메라는 기록하지 않았다. Release 값은 없다.
+- 새로 추가된 패스(GPU ms): TAA 0.24(TAA만)/0.36(전부), AmbientOcclusionTemporalPass 0.40/0.96, RaytracedAOPass 0.15/0.17, ProbeGIUpdate 0.55(GI만)/0.24(전부). ProbeGIUpdate 세부는 GI만 켠 경우 거리 0.28, 조도 0.19, 재배치 0.05, 추적 0.03이다.
+- 패스 합계(직접 합산, 약): 기준 5.0ms, TAA만 3.7ms, AO만 5.4ms, GI만 4.4ms, 전부 7.8ms.
+- 한계: 같은 기능의 패스 값이 스크린샷마다 최대 약 2배 흔들린다. LightingPass(기준 1.25, TAA만 0.75, AO만 1.59, GI만 1.41, 전부 2.36)와 ForwardPass(0.82~1.80)는 기능 켬/끔과 맞지 않게 움직여 기능별 비용으로 귀속하지 않는다. 구간 평균·분산이 없어 비교 기준으로는 부족하다.
+- VRAM: 기준 2052MB, 이후 네 상태 모두 2138MB(+86MB), 디스크립터 66135 → 66148. 기능별 값이 같아 기능별 메모리를 분리하지 못했다. 끈 뒤 해제되지 않는 것인지 확인이 필요하다.
+- 헤더 "GPU 전체 실행 시간"(0.21~2.60ms)은 패스 합계와 맞지 않는다. DirectX12RHI.cpp는 depth 0 쿼리만 합산하고 RenderMetricsWidget.cpp는 구간 내 드로우콜이 가장 많은 프레임의 값을 보여 준다(정적 확인). 성능 비교에는 쓰지 않는다.
+- 빛샘 관찰(사용자, 빨강·초록 벽 방): ProbeCountX를 올릴수록 빛샘이 줄었다. 천장 높이만 낮춘 경우에는 줄지 않았다. 이전·현재 개수, Size, 벽 두께는 미기록. 프로브 간격이 좁을수록 빛샘이 줄어든다는 정황이며 원인은 확인하지 않았다. 개수 증가에 따른 ProbeGIUpdate 시간, VRAM, 수렴 프레임 수는 미측정.
+- 미검증: Release, 구간 평균, 기능별 메모리, 움직임 잔상·깜빡임의 화면 확인, GTAO 방식 비용, M4 5단계 항목(ProbesPerFrame·간격별 시간, 광원 전환 수렴 프레임).
+
 ### [2026-11-29] ProjectSlime 체크포인트와 낙사 복귀
 
 - Playground 서쪽에 체크포인트와 안전한 복귀 위치를 추가했다. 플레이어가 낙사 구역에 들어오면 마지막 체크포인트나 시작점으로 이동하고 속도, 부착, 조준 및 Trail을 초기화한다. `R`은 체크포인트를 지운다. 씬 JSON과 연결을 확인했으며 모듈 빌드, 낙사 후 조작, 반복 복귀는 미검증이다. [첫 스테이지 계획](ProjectSlimeStageDevelopmentPlan.md)

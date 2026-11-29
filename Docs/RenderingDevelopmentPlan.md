@@ -264,6 +264,7 @@ IBL처럼 비교적 독립적인 화질 개선은 측정·바인딩 기반이 �
 - **사용 여부.** 기본 꺼짐이며 프로젝트 → 그래픽 → 뷰포트 순서로 덮어쓴다. Client는 프로젝트 설정만 쓴다. DirectX12만 지원한다.
 - **반사 누적.** 레이트레이싱 반사 시간 누적은 TAA가 켜져 있으면 모션 벡터 타깃을 번호(`ReflectionDenoiseParams.MotionTexture`)로 읽는다. 움직인 면은 그 이동량으로 이전 화면을 찾고 이전 카메라 거리 비교는 생략하며(이전 월드 위치를 모른다, 법선 비교는 유지), 카메라가 멈춰도 움직이는 카메라와 같이 이력을 짧게 쌓고 주변 범위로 자른다. 거울 뒤 가상 위치로 찾는 경로는 면이 움직이면 쓰지 않는다. TAA가 꺼져 있으면 이전과 같다.
 - **남은 한계.** 파티클·스프라이트·반투명 표면은 자신의 모션 벡터가 없고 카메라 이동만 반영한다(이번 범위에서 제외). 정점이 매 프레임 바뀌는 메시(CPU 변형), 높이맵을 편집하는 프레임의 지형, 스킨드 동적 메시, 삼각형 목록이 아닌 메시는 카메라 이동만 반영한다. 반사에 비친 물체의 이동(반사 내용의 변화)은 모션 벡터가 알려주지 않아 기존 범위 자르기로만 줄인다. 앰비언트 오클루전·레이트레이싱 그림자 누적은 아직 물체별 모션 벡터를 쓰지 않는다. 씬 뷰 격자는 물체 윤곽에 가려지는 경계가 프레임마다 최대 반 픽셀 흔들릴 수 있다(디버그 선은 깊이 검사를 하지 않는다). 섞는 비율은 측정 전 시작값이다.
+- 2026-11-29 Debug Editor 1차 측정: [ImplementationLog](ImplementationLog.md)의 같은 날짜 항목. 값 편차가 커서 기준값으로 확정하지 않았고, Release와 구간 평균은 남아 있다.
 - **검사.** `TemporalAACheck`는 지터, 카메라, 이동 이력(스킨드 뼈, 모호한 번호, 건너뛴 프레임)에 더해 형상 값 비교, 인스턴스별 번호(`subId`)와 한도를 확인한다. 패스 순서, 지형·스플라인 셰이더, 반사 누적은 화면으로 확인해야 한다.
 
 **완료 기준:** 멈춘 화면의 계단과 반짝임이 줄고, 카메라와 물체가 움직일 때 잔상이 남지 않는다. 움직이는 지형·스플라인 메시·동적 메시와 레이트레이싱 반사를 켠 움직이는 바닥에서 잔상이 남지 않는지 확인한다(`_MotionVectors` 타깃에서 움직인 물체만 0이 아닌 값이어야 한다). 켜고 끈 화면의 선명도와 패스별 GPU 시간, 메모리를 기록한다.
@@ -279,6 +280,7 @@ IBL처럼 비교적 독립적인 화질 개선은 측정·바인딩 기반이 �
 - **합성.** 결과를 재질 AO와 곱해 환경광(확산·정반사 IBL)에만 적용한다. 직접광과 레이트레이싱 반사에는 곱하지 않는다. G-Buffer 플래그 `FLAG_APPLY_SSAO`가 없는 재질은 받지 않는다(기본 G-Buffer·지형·셰이더 그래프는 켠다). 차폐하는 쪽은 플래그와 무관하다.
 - **검사.** `AmbientOcclusionCheck`는 설정 덮어쓰기, 레이트레이싱 → 화면 공간 → 끄기 선택, 화면 축(LH·RH·y 뒤집은 투영), 반경 픽셀 환산, 지터 보정 좌표를 확인한다. 셰이더 적분과 누적은 화면으로 확인해야 한다.
 - **남은 항목.** 켜고 끈 화면 비교, 패스별 GPU 시간(`_ScreenSpaceAOPass`, `_RaytracedAOPass`, `_AmbientOcclusionTemporalPass`)과 메모리(전체 해상도 R32F 1장 + RGBA16F 2장) 기록, 반경·표본 수 조정, 움직이는 물체의 잔상 확인, 레이트레이싱과 화면 공간의 결합 여부 판단, 반 해상도 계산 검토.
+- 2026-11-29 Debug Editor 1차 측정: [ImplementationLog](ImplementationLog.md)의 같은 날짜 항목. 값 편차가 커서 기준값으로 확정하지 않았고, Release와 구간 평균은 남아 있다.
 
 **완료 기준:** 물체가 바닥·벽과 맞닿은 곳에 접촉 음영이 생기고, 직접광이 닿는 면의 밝기는 바뀌지 않는다. 카메라가 멈추면 노이즈가 사라지고 움직여도 잔상이 남지 않는다. 두 방식의 화면과 GPU 시간을 같은 조건에서 기록한다.
 
@@ -340,6 +342,56 @@ IBL처럼 비교적 독립적인 화질 개선은 측정·바인딩 기반이 �
 **완료 기준:** CPU 기준 경로와 가시성·피킹·그림자가 일치하며, 갑작스러운 카메라 이동에서 누락이 없다.
 가림이 많은 씬과 거의 없는 씬의 총비용을 비교한다.
 참고: [Indirect Drawing and GPU Culling](https://learn.microsoft.com/en-us/windows/win32/direct3d12/indirect-drawing-and-gpu-culling-).
+
+#### 현재 제출 경로 조사 (2026-11-29)
+
+**정적 분석만 했다.** 코드를 읽고 검색한 결과이며 빌드·실행·측정은 하지 않았다. 아래 "확인된 사실"은 읽은 코드 기준이고 "가정"과 "확인하지 못한 것"은 따로 표시했다. Graphify 인덱스가 준비되지 않아(queryable: false) 텍스트 검색과 파일 읽기로 확인했다.
+
+**확인된 사실 (파일·함수)**
+
+- **제출 단계.** `MeshRenderSystem::OnSubmit`(`Engine/Source/Render/Mesh/Private/MeshRenderSystem.cpp`)이 `Renderer::GetActiveViewportCameras()`에서 Geometry·Forward·ForwardTransparent·Distortion·Shadow 패스를 `PassTarget`(`pass`, `hasLODCamera`, `cameraPos`, `projY`, `viewID`, `viewIndex`)으로 모은다. 그 뒤 ECS의 `StaticMeshRendererComponent` 뷰를 엔티티마다 돌며 활성·가시·Dead 검사를 하고, **패스마다** `StaticDrawCommand`(`RenderCommands.h`: 메시·재질 포인터, `mat4 worldMatrix`, `worldBounds`, `pickingId`, `objectId`, `motionStamp`, 지형 `heightfield`, TLAS 표시용 `raytracedScene/ViewID/EntityIndex` 등)를 만들어 `Renderer::SubmitStatic(command, passID)`로 넣는다. 저장소는 `Renderer::m_StaticDrawCommands`(`map<RenderPassID, vector<StaticDrawCommand>>`)이다. 이 단계에는 프러스텀·오클루전 컬링이 없다. `isPrimaryGeometry`라는 이름은 현재 코드에서 찾지 못했다(검색 0건).
+- **LOD 선택.** `OnSubmit`의 `selectLOD` 람다가 `ComputeScreenCoverage(lodRadius, target.projY, 카메라 거리)`로 화면 점유율을 구해 `SelectLODIndex`(히스테리시스는 `lodGroup->viewLODs`)로 LOD를 고르고 `ResolveResidentLOD`로 스트리밍이 끝난 LOD로 바꾼다. 결과는 뷰(`viewIndex`)마다 한 번만 정해 같은 뷰의 G-Buffer·포워드·그림자 패스와 TLAS가 같은 LOD를 쓴다. LOD 그룹이 없으면 기본 메시다.
+- **정렬.** `Renderer`의 패스 루프(`Renderer.cpp` 약 215~278행)가 패스별 목록을 `std::sort`한다. 그림자 패스는 Masked 여부 → 컬 모드 → 앞면 방향 → 메시 → mirrored → 재질 순서, 그 밖의 패스는 픽셀 셰이더 → 정점 셰이더 → 블렌드 → 컬 → 채움 → 깊이 → 앞면 → 재질 → 메시 → mirrored 순서다. BackToFront 패스는 `SortStaticBackToFront`(`stable_sort`, 경계 상자 중심 거리)를 쓴다. 정렬 키는 PSO를 이루는 셰이더·상태 위주다.
+- **프러스텀 컬링.** `Renderer::RenderMeshes`가 `worldBounds`로 `FrustumCuller::TestBoundingBox`를 한다(`Renderer.cpp` 766행). 프러스텀은 호출부가 정한다. G-Buffer 패스는 `passType == Geometry && job.hasCamera`일 때만 카메라 `viewProjMatrix`로 만들고(594~600행), 그림자 패스는 `renderShadowCasters`에서 광원 카메라마다 만든다(415행). Forward 계열 패스는 이 경로에서 프러스텀을 넘기지 않는다. 모션 벡터 패스(`RenderMotionVectors`)는 `jitteredViewProjection`으로 따로 자른다(1471~1477행).
+- **배칭과 그리기.** `RenderMeshes`는 정렬된 목록에서 같은 메시·재질(그림자 패스는 컬 모드·앞면이 같고 Masked가 아니면 재질이 달라도)·`mirrored`를 `InstanceData`(96바이트: 월드 행렬, `pickingData`, `customData`)로 모아 1024개마다 또는 키가 바뀔 때 `flushBatch`한다. flush는 `BindMeshPipeline`, `MaterialInterface::Bind(2)`, `Mesh::Bind(0)`, `BindInstanceBuffer(data, count, stride)`(CPU 데이터를 링 버퍼에 복사) 뒤 `DrawIndexedInstanced(indexCount, instanceCount)`를 부른다(시작 인덱스·기준 정점·시작 인스턴스는 0). 즉 메시·재질 묶음마다 드로우 1회이고 재질 상수는 묶음 단위다. 지형(`heightfield`)은 별도 분기에서 드로우 1회씩 낸다. 셰이더는 `StructuredBuffer<InstanceData> g_Instances : register(t0, space2)`(`instanceData.hlsli`)를 읽고, `gbufferVS.hlsl`의 진입점이 `SV_InstanceID`를 받는다.
+- **인스턴스 데이터 위치.** `RHI::CopyToDynamicRingBuffer`(`RHI.cpp`)가 백 버퍼 번호별 업로드 버퍼 `m_DynamicInstanceBuffers`에 커서를 밀며 복사하고, DX12는 그 버퍼의 GPU 주소를 루트 SRV(루트 파라미터 4, 정점 셰이더 가시성)로 묶는다(`DirectX12RHI::BindInstanceBuffer`). 크기 `DYNAMIC_INSTANCE_BUFFER_SIZE = 4 * 65536 * 80`(약 20MB)이며 넘치면 `OutOfMemory`를 로그로 남긴다. 헤더 주석은 80바이트 기준(262,144개)이지만 지금 `InstanceData`는 96바이트라 계산상 약 218,000개다(주석이 낡았다). 1024개 청크는 이 링 버퍼를 다른 패스와 나눠 쓰기 때문이며 모션 벡터 패스도 1024씩 끊는다.
+- **RHI 간접 그리기.** `DirectX12RHI::InitializeCapabilities`가 `SupportsIndirectDraw = true`로 두지만(`DirectX12RHI.cpp` 2954행, 주석 "ExecuteIndirect 기본 지원") `Engine/Source`에서 `ExecuteIndirect`, `CommandSignature`, `D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT` 사용처를 찾지 못했다. `ERHIBufferType::IndirectArgs`(`RHIBuffer.h`)는 열거값만 있고 사용처가 없다. 즉 플래그만 있고 구현은 없다.
+- **RHI Compute.** `RHI.h`에 `Dispatch`, `ResourceBarrierUAV`(버퍼·텍스처), `BindComputeStorageBuffer`, `BindComputeStorageTexture`, `TransitionStorageBufferToShaderRead`, `GetBindlessIndex(RHIBuffer*)`(ByteAddressBuffer, space5)가 있고 `DirectX12RHI`가 구현한다(`Dispatch`는 `ApplyShaderResources` 뒤 호출하고 쓰기 텍스처·TLAS 바인딩을 매번 비운다). 버퍼를 간접 인자로 쓰기 위한 상태 전환 API와 GPU가 쓴 개수를 읽는 카운터 버퍼 경로는 없다.
+- **SDL GPU.** `SDLGPURHI`는 `DrawInstanced`·`DrawIndexedInstanced`를 `NotImplemented`로 반환하고(`SDLGPURHI.h` 101~102행) `Dispatch`·`ResourceBarrierUAV`는 재정의하지 않아 `RHI` 기본값 `NotImplemented`다. `ClearDepthStencil`도 `NotImplemented`다. 정적 분석상 SDL GPU 백엔드는 지금도 이 인스턴스 드로우 경로를 실행하지 못한다(실행 확인 없음).
+- **가시 목록을 쓰는 곳.** ① G-Buffer·포워드·반투명·디스토션·그림자 패스는 모두 자기 패스 번호의 목록을 따로 가진다(공유 목록 없음). ② 피킹은 별도 목록이 없다. `pickingId`가 `InstanceData.pickingData.x`로 G-Buffer에 기록되고 `PickingManager::MarkPickingPass`가 Geometry 패스 뒤에 표시한다(`Renderer.cpp` 668행). ③ 모션 벡터는 `MotionVectorInfo::geometryPass`의 목록(`m_StaticDrawCommands[geometryPass]`)을 다시 읽어 `objectId`, `motionStamp`, 월드 행렬 이력(`MotionHistory`)으로 만든다. ④ DXR TLAS는 CPU 목록을 쓰지 않고 `RaytracingSceneManager`가 ECS를 직접 돌며(`RaytracingSceneManager.cpp` 351행) 같은 활성·가시 조건과 `lodGroup->viewLODs.Get(viewID)`의 LOD를 쓰고 프러스텀 컬링은 하지 않는다. ⑤ 레이트레이싱 그림자를 쓰는 광원은 `raytracedScene/ViewID/EntityIndex`로 TLAS에 들어간 캐스터를 섀도맵 목록에서 뺀다(`Renderer.cpp` 약 390~410행). ⑥ 지형(`TerrainSystem`)과 VFX(`ParticleSystem`, `CompositeVFXSystem`)도 같은 `SubmitStatic`으로 넣는다.
+
+**이미 있는 것과 없는 것 (M1 기준)**
+
+| 항목 | 상태 |
+|---|---|
+| 뷰·패스별 LOD 일관성(G-Buffer·그림자·TLAS 공유) | 있음(CPU, `viewLODs`) |
+| CPU 프러스텀 컬링(Geometry·그림자·모션 벡터) | 있음(Forward 계열 제외) |
+| Compute Dispatch, UAV 배리어, 저장 버퍼 바인딩 | 있음(DX12). 컬링 Compute를 얹을 기반 |
+| GPU 장면 버퍼(인스턴스·경계·메시·재질 참조 상주) | 없음. 인스턴스는 프레임마다 CPU에서 링 버퍼로 복사 |
+| 메시 정점·인덱스 범위 테이블, 재질 테이블 | 없음. 메시마다 `Mesh::Bind(0)`, 재질마다 `Bind(2)`(M2 Bindless와 연결) |
+| `ExecuteIndirect`, 명령 서명, 간접 인자·카운터 버퍼 | 없음(능력 플래그만 `true`) |
+| Hi-Z 깊이 피라미드, 이전 프레임 깊이 보관 | 확인하지 못함(이번 조사에서 찾지 못했다) |
+| SDL GPU 대응 | 없음(`NotImplemented`) |
+
+**위험**
+
+- **그림자 뷰 목록.** 그림자 패스 목록은 카메라와 무관하게 `castShadow` 전체이고 컬링은 광원 카메라별로 렌더 시점에 한다. M1이 카메라 가시 목록 하나를 그림자에 재사용하면 화면 밖 캐스터가 사라진다. 광원 뷰(캐스케이드·스폿·점광원 6면)마다 따로 컬링해야 한다. 레이트레이싱 광원의 "TLAS에 못 들어간 캐스터만 래스터" 필터(`rasterOnlyCasters`)도 목록 단위라 GPU 목록에서 같은 조건을 재현해야 한다.
+- **피킹 일치.** 피킹은 G-Buffer의 `pickingId`에 의존하므로 GPU 경로의 Geometry 패스가 `pickingData.x`와 `receiveDecals`(`pickingData.y`)를 똑같이 써야 한다. 컬링 결과가 CPU와 다르면 화면에 안 보이는 물체가 선택되거나 그 반대가 생길 수 있다.
+- **SDL GPU 폴백.** 기존 CPU 경로를 지우면 SDL GPU(또는 `SupportsIndirectDraw`·Compute가 없는 장치)에서 그릴 방법이 없다. 현재도 SDL GPU의 인스턴스 드로우는 `NotImplemented`라 실제 영향은 확인이 필요하지만, 폴백 설계 없이 CPU 경로를 제거하지 않는다.
+- **TAA 모션 벡터.** `RenderMotionVectors`가 CPU 목록의 `objectId`·`motionStamp`로 이전 월드 행렬을 찾는다. GPU 장면 버퍼가 목록을 대체하면 이 이력 키와 `MaxMotion*` 한도를 이어 갈 방법을 정해야 한다. 지형·스킨드·스플라인·동적 메시처럼 형상이 바뀌는 대상은 GPU 장면 버퍼에 넣기 어렵다.
+- **DXR TLAS.** TLAS는 CPU 목록과 별개로 ECS에서 만들고 LOD를 `viewLODs`에서 읽는다. GPU 컬링이 LOD를 CPU와 다르게 고르면 래스터 형상과 TLAS 형상이 어긋나 자기 그림자 오차가 생길 수 있다. LOD 선택을 GPU로 옮기려면 `viewLODs` 값을 CPU가 알아야 하는데, 이는 "가시 목록을 CPU로 읽지 않는다"는 요건과 충돌한다.
+- **재질 묶음.** 현재 드로우는 재질 상수를 묶음 단위로 묶는다(`Bind(2)`). 재질 테이블 없이는 재질 수만큼 `ExecuteIndirect`(또는 일반 드로우)가 필요해 간접 드로우 한 번으로 여러 재질을 담지 못한다.
+- **링 버퍼 한도.** 프레임당 약 218,000 인스턴스(패스 합계)가 상한이다. 이 한도와 패스마다 목록을 복사하는 CPU 비용은 측정하지 않았다.
+
+**진행 방향 비교 (AGENTS.md 9절)**
+
+- **전제.** 사실: 현재 경로는 위와 같다. 가정: 오클루전이 큰 씬에서 이득이 크고 가림이 거의 없는 씬에서는 이득이 작다(완료 기준의 비교 대상). 실제 병목이 CPU 제출인지(목록 복사·정렬·`InstanceData` 복사·드로우 수)는 이번 조사로 확인하지 않았다.
+- **A. 전면 교체(GPU 장면 버퍼 + 프러스텀·LOD·Hi-Z Compute + `ExecuteIndirect`).** 장점: 목표 구조에 한 번에 도달한다. 비용: 명령 서명·간접 인자·카운터, GPU 장면 버퍼 갱신(생성·수정·삭제), 메시·재질 테이블(M2 연동), LOD를 GPU로 옮길 때의 TLAS·모션 벡터·피킹 정합, SDL GPU 폴백이 한꺼번에 필요하다. 지형·VFX·스킨드·스플라인은 계속 CPU 경로라 두 경로가 공존한다. 검증 단위가 너무 크다.
+- **B. 점진적 추가(추천).** CPU 제출 경로를 기준으로 남기고 정적 불투명 메시의 **Geometry 패스 하나**에서만 GPU 프러스텀 컬링 → 간접 그리기를 옵션으로 추가한다. LOD는 CPU가 고른 뒤 메시 단위로 묶고(GPU LOD 선택은 이후), 그림자·모션 벡터·TLAS·피킹은 기존 목록을 그대로 쓴다. 비용: 정적 메시용 GPU 인스턴스 버퍼(월드 행렬·경계)와 컬링 Compute, `ExecuteIndirect` 명령 서명 하나, 버퍼 상태 전환 RHI 추가, CPU 경로와의 결과 비교. 잃는 것: 첫 단계에서는 목록 복사·정렬 같은 CPU 비용이 줄지 않고(목록은 모션·그림자용으로 계속 만든다) 드로우 수만 줄 수 있다.
+- **추천.** B를 택한다. 이유: 정확성 위험(그림자 뷰·피킹·모션·TLAS)을 한 패스에 가두고 CPU 경로와 결과를 비교할 수 있으며, 이미 있는 Compute·UAV 기반과 `SupportsIndirectDraw` 플래그를 실제 구현으로 채우는 가장 작은 변경이다. 판단을 바꿀 조건: 프로파일에서 드로우 수가 아니라 목록 복사·정렬이 제출 비용의 대부분으로 나오면 장면 버퍼 상주를 앞당긴다.
+- **첫 단계 제안 범위(설계 합의 전).** ① RHI에 간접 드로우 API 추가(`ExecuteIndirect` + 명령 서명, 인자 버퍼 상태 전환, DX12 전용, SDL GPU는 `NotImplemented` 유지, 능력 플래그를 실제 지원과 일치시킴), ② 카메라에 보이는 정적 불투명 메시를 대상으로 GPU 프러스텀 컬링 Compute와 CPU 컬링 결과 비교 디버그 출력, ③ Geometry 패스만 간접 그리기 선택 옵션(기본 꺼짐). Hi-Z, GPU LOD, 그림자 뷰, Bindless 재질은 이후 단계로 둔다.
+
+**확인하지 못한 것:** 실제 CPU·GPU 제출 비용, 링 버퍼 사용률, Hi-Z에 쓸 이전 프레임 깊이의 존재 여부, 그림자 패스의 `hasLODCamera` 값, 셰이더 쪽 세부, SDL GPU 실행 동작. 빌드·테스트·실행은 하지 않았다.
 
 ### M2. 선택적 Bindless 리소스 접근
 
@@ -422,8 +474,8 @@ IBL처럼 비교적 독립적인 화질 개선은 측정·바인딩 기반이 �
 - **예산(계산값, 측정 아님).** 기본 격자에서 조도 1.6MB, 거리 5.3MB(이전 값을 UAV로 읽어야 해 `RGBA16F`), 광선 결과(프레임당 512개 × 128광선) 0.5MB로 뷰마다 약 7.1MB다. 프레임당 약 6.5만 광선과 닿은 면의 그림자 광선이다. 기본값에서 전체 프로브를 한 번 도는 데 4프레임, 이력 비율 0.97에서 대부분 수렴하는 데 약 100바퀴(400프레임)가 걸린다. 렌더러(뷰)마다 프로브를 따로 가지므로 씬 뷰와 게임 뷰를 함께 열면 비용이 두 배다.
 - **2단계의 한계.** 닿은 면의 환경광은 반사와 같은 기존 환경광이라 실내에서도 하늘빛이 들어간다(4단계에서 이전 프레임 프로브 조도로 바꾼다). 볼륨을 옮기면 아틀라스를 처음부터 다시 채운다. 재질에 양면 정보가 없어 한쪽 면만 있는 판의 뒷면에 닿은 광선은 벽 속으로 기록된다. "GI만 보기" 화면은 같은 샘플링 코드가 필요해 3단계로 옮겼다.
 - **조명 적용(3단계).** `lightingPS`가 `probeGISample.hlsli`로 둘러싼 8개 프로브의 조도를 읽는다(DDGI 방식).
-  - 가중치: 3선형 × 법선이 프로브를 향하는 정도(`((cos + 1) / 2)² + 0.2`) × 체비쇼프 가시성(세제곱, 최소 0.05). 0.2보다 작은 가중치는 더 누른다. 한 번도 갱신하지 않은 프로브는 쓰지 않는다.
-  - 표본 위치는 법선 방향으로 가장 좁은 간격의 0.1배, 카메라 쪽으로 0.3배 띄운다(측정 전 시작값).
+  - 가중치(`probeGISample.hlsli`의 `SampleProbeIrradiance`를 읽어 확인, 2026-11-29): 3선형 × 법선이 프로브를 향하는 정도(`wrap = saturate((cos + 1) / 2)`, 가중치는 `wrap²`이며 +0.2 하한 없음) × 체비쇼프 가시성(표본이 거리 아틀라스 평균보다 멀 때만 `max(체비쇼프³, 0)`, 최소 0.05 없음). 가중치가 `crushThreshold`(0.2)보다 작으면 `(가중치/0.2)²`를 더 곱해 누른다. 이전 문서의 `+0.2`와 최소 0.05 값은 코드에서 바뀌었다. 한 번도 갱신하지 않은 프로브와 꺼진 프로브는 쓰지 않는다.
+  - 표본 위치(2026-11-29 코드 확인): `ProbeGIVolumeComponent`의 `NormalBias`(기본 0.05m, 법선 방향)와 `ViewBias`(기본 0.15m, 카메라 방향)로 띄운다. 두 바이어스를 합친 이동량은 가장 좁은 간격의 0.45배로 자른다. 이전의 "간격의 0.1배·0.3배" 고정 비율은 바뀌었다. 기본값은 측정 전 시작값이다.
   - 합성: 볼륨 안에서는 확산 환경광(`diffuseIBL`)을 `kd × 알베도 × 프로브 조도 × Intensity`로 바꾼다. 상자 밖 `BlendDistance`까지는 기존 환경광과 섞는다. 확산 IBL은 더하지 않고 `ShadowAmbientFloor`도 볼륨 안에서는 쓰지 않는다. 재질·화면 AO는 계속 곱한다. 정반사 IBL과 레이트레이싱 반사는 그대로다.
   - 이번 프레임에 갱신을 기록하지 못하면 그 프레임은 기존 환경광을 쓴다.
   - "GI만 보기": 씬 뷰 렌더 패스 메뉴의 프로브 GI 항목에서 켠다. 간접 확산광(볼륨 밖은 기존 환경광)에 AO를 곱한 값만 안개 없이 출력한다. 저장하지 않는다.
@@ -436,7 +488,9 @@ IBL처럼 비교적 독립적인 화질 개선은 측정·바인딩 기반이 �
   - 볼륨 선택: 뷰마다 카메라를 담은 볼륨, 없으면 카메라에서 가장 가까운 볼륨 하나를 쓴다. 볼륨이 바뀌면 아틀라스를 처음부터 채운다(기본값에서 전체 한 바퀴 약 4프레임). 이전에는 씬에서 처음 찾은 볼륨을 써서 볼륨이 여럿인 씬에서 어느 것이 쓰일지 정해지지 않았다.
 - **4단계의 한계.** 벽 두께가 간격의 0.45배보다 두꺼운 곳의 프로브는 꺼진 채로 남는다. 양면 재질 정보가 없어 한쪽 면만 있는 판 근처 프로브는 벽 속으로 판단될 수 있다. 여러 볼륨을 동시에 쓰지 않는다. 임계값은 모두 측정 전 값이다.
 - **기록(5단계, 측정 대기).** 다음 값을 같은 GPU·Debug/Release 구성·카메라에서 남긴다. 성능 지표의 `_ProbeGIUpdate`(전체), `_ProbeGITracePass`, `_ProbeGIRelocatePass`, `_ProbeGIIrradiancePass`, `_ProbeGIDistancePass` GPU 시간과 GI를 끈 조명 패스와의 차이, 성능 지표의 VRAM 사용량 차이(계산값 약 7.1MB/뷰), 광원을 껐다 켤 때 상자 벽 색이 안정될 때까지의 프레임 수, 갱신 수(`ProbesPerFrame` 128·512·전체)와 간격(8·16개)에 따른 시간과 얼룩.
-- **후속 후보.** 체비쇼프 최소 가중치 0.05 제거, 얇은 벽을 위한 바이어스 조정, 여러 볼륨 동시 사용, 정반사 환경광의 방향별 가림(반사 방향 가시성 또는 프로브 반사 캡처).
+- 2026-11-29 Debug Editor 1차 측정: [ImplementationLog](ImplementationLog.md)의 같은 날짜 항목. 값 편차가 커서 기준값으로 확정하지 않았고, Release와 구간 평균은 남아 있다.
+- **빛샘 관찰(사용자, 2026-11-29, 빨강·초록 벽 방).** `ProbeCountX`를 올릴수록 빛샘이 줄었다. 천장 높이만 낮춘 경우에는 줄지 않았다. 이전·현재 개수, `Size`, 벽 두께는 기록하지 않았다. 프로브 간격이 좁을수록 빛샘이 줄어든다는 정황이며 원인은 확인하지 않았다. 개수 증가에 따른 `_ProbeGIUpdate` 시간, VRAM, 수렴 프레임 수는 측정하지 않았다.
+- **후속 후보.** 얇은 벽을 위한 바이어스 값 조정(체비쇼프 최소 가중치 0.05는 코드에서 이미 제거했고 바이어스 파라미터도 노출했으며, 측정·화면 확인은 남아 있다), 여러 볼륨 동시 사용, 정반사 환경광의 방향별 가림(반사 방향 가시성 또는 프로브 반사 캡처).
 - **에디터 표시(2026-11-24).** 씬 뷰에서 볼륨 중심의 아이콘으로 고르고(데칼과 같은 방식, 꺼진 볼륨은 회색), 고른 볼륨은 상자와 프로브 위치(2048개 이하일 때, 벽 밖으로 옮기기 전 위치)를 그린다. 상자를 끌어 크기를 바꾸는 손잡이는 없다.
 - **공용 코드.** 닿은 면의 재질·법선 복원(`LoadHitSurface`), 광원 입사(`EvaluateLightIncidence`), 스카이 광원(`EvaluateSkyLight`)은 `raytracingSurface.hlsli`에 두고 반사와 프로브가 함께 쓴다. 반사는 이 정리로 결과가 바뀌지 않아야 한다.
 
