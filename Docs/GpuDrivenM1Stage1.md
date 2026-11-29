@@ -1,0 +1,92 @@
+# GPU Driven Rendering M1 첫 단계 (2026-11-29)
+
+[RenderingDevelopmentPlan.md](RenderingDevelopmentPlan.md) M1의 "진행 방향 비교"에서 추천한 **B안(점진적 추가)의 "첫 단계 제안 범위"**를 구현한 기록이다.
+CPU 제출 경로를 기준으로 남기고, 정적 메시의 Geometry 패스 하나에서만 GPU 프러스텀 컬링과 간접 그리기를 선택 옵션으로 추가했다.
+
+**검증 상태 요약:** 코드는 정적으로만 확인했다. 빌드·셰이더 컴파일·실행·D3D12 디버그 레이어 검증은 하지 않았다(AGENTS.md 2절). 아래 "사용자가 실행할 검증"을 모두 통과하기 전에는 동작을 확인했다고 볼 수 없다.
+
+## 범위
+
+| 포함 | 이번 단계에서 하지 않은 것 (이후 단계) |
+| --- | --- |
+| DX12 `ExecuteIndirect`(DrawIndexed), 간접 인자 버퍼 상태 전환, 능력 플래그 정정 | Hi-Z·오클루전 컬링, 이전 프레임 깊이 |
+| 정적 메시 GPU 프러스텀 컬링 Compute, CPU 결과 비교(로그·지표) | GPU LOD 선택(LOD는 CPU가 고른 뒤 배치로 묶음) |
+| Geometry 패스만 간접 그리기 옵션(기본 꺼짐) | 그림자 뷰·모션 벡터·TLAS·피킹의 GPU 경로 |
+| SDL GPU는 `NotImplemented` 유지 | Bindless 재질, GPU 장면 버퍼 상주, 지형·VFX·스킨드 |
+
+그림자·모션 벡터·피킹·TLAS는 기존 CPU 목록(`m_StaticDrawCommands`)을 그대로 쓴다. 옵션이 꺼져 있으면 `Renderer::RenderMeshes`가 이전과 같은 코드로 실행된다(호출부의 분기 한 줄만 추가).
+
+## 단계별 변경
+
+### 1단계. RHI 간접 그리기 API (DX12 전용)
+
+| 파일 | 변경 |
+| --- | --- |
+| `RHI/Public/RHI.h` | `DrawIndexedInstancedIndirect(argumentBuffer, argumentOffset, drawCount)`, `TransitionBufferToIndirectArgument(buffer)`, `CopyBufferToReadback(source, readback, size)`, 인자 간격 상수 `INDIRECT_DRAW_INDEXED_ARGUMENT_STRIDE`(20). 기본 구현은 `NotImplemented`라 `SDLGPURHI`는 수정하지 않았다 |
+| `DirectX12RHI.cpp/.h` | `D3D12_INDIRECT_ARGUMENT_TYPE_DRAW_INDEXED` 명령 서명 하나를 초기화 때 만든다. `ExecuteIndirect`는 `DrawIndexedInstanced`와 같은 정점·인덱스·리소스 준비 뒤 호출한다. 서명 생성에 실패하면 `SupportsIndirectDraw`가 `false`다(이전에는 항상 `true`였다) |
+| `DirectX12RHI.cpp` `TransitionBufferToIndirectArgument` | 루트 UAV로 쓴 `IndirectArgs` 버퍼를 `UNORDERED_ACCESS` → `INDIRECT_ARGUMENT | COPY_SOURCE`로 바꾼다. `TransitionStorageBufferToShaderRead`와 같이 프레임당 기록 여부를 `m_BuffersTransitionedThisFrame`로 추적한다 |
+| `DirectX12Buffer.cpp` | `ERHIBufferType::IndirectArgs`를 `Storage`처럼 UAV 가능한 기본 힙 버퍼로 만든다(전에는 열거값만 있고 업로드 힙으로 만들어졌다). `Readback` 버퍼는 영구 매핑한다 |
+
+### 2단계. GPU 프러스텀 컬링 Compute와 CPU 비교
+
+| 파일 | 변경 |
+| --- | --- |
+| `Resources/Shader/hlsl/gpuDriven.hlsli`, `gpuDrivenArgsInitCS.hlsl`, `gpuDrivenFrustumCullCS.hlsl` | 인자 초기화 Compute와 컬링 Compute. 판정은 `FrustumCuller::TestBoundingBox`와 같은 positive-vertex 식이다. 바인딩은 [BINDING_LAYOUT.md](Shader/BINDING_LAYOUT.md) "GPU 드리븐 지오메트리 바인딩" |
+| `Render/GpuDriven/Public·Private/GpuDrivenGeometry` | 정렬된 Geometry 명령에서 후보와 배치(메시·재질·mirrored 연속 구간)를 모으고, 후보 버퍼를 올려 `Dispatch`(인자 초기화) → UAV 배리어 → `Dispatch`(컬링) → 상태 전환 → 인자 복사를 기록한다. 실행(카메라 뷰)마다 버퍼 한 벌을 쓴다 |
+| 비교 | 후보를 모을 때 CPU도 같은 프러스텀으로 배치별 가시 수를 센다. GPU 인자(`InstanceCount`)는 읽기 버퍼로 복사해 **같은 프레임 슬롯을 다시 기록할 때** 비교한다(펜스 대기 뒤). 결과는 `GpuDrivenStats`와 불일치 시 `ENGINE_LOG_WARN`(처음 16회)으로만 남는다 |
+| `Engine/Resources/Config/Startup/02_Shaders.json`, `DeferredProfileShaders.cpp` | 두 셰이더 등록 |
+
+### 3단계. Geometry 패스 간접 그리기 옵션 (기본 꺼짐)
+
+| 파일 | 변경 |
+| --- | --- |
+| `Renderer.h/.cpp` | `SetGpuDrivenGeometryEnabled/IsGpuDrivenGeometryEnabled`(기본 `false`), `RenderMeshesGpuDriven`. Geometry 패스에 카메라가 있고 옵션이 켜진 경우에만 호출한다. 컬링에 실패하면 아무 드로우도 기록하기 전에 `RenderMeshes`(CPU 기준 경로)로 전체를 그린다 |
+| 그리기 | 배치마다 `RenderMeshes`의 `flushBatch`와 같은 파이프라인·재질·메시 바인딩 뒤 `BindInstanceBuffer(visible, firstCandidate * 96)`와 `DrawIndexedInstancedIndirect(args, batch * 20)`. `gbufferVS`는 바뀌지 않는다 |
+| 제외 | 지형(`heightfield`)과 인덱스 버퍼가 없는 메시는 `leftover`로 남겨 CPU 경로(`RenderMeshes`)로 이어서 그린다. 경계가 없는 명령은 CPU 경로처럼 항상 보이게 한다 |
+| 에디터 | `RenderMetricsWidget`(Metrics 패널 렌더링 상세)에 체크박스와 후보·배치 수, CPU/GPU 가시 수, 비교·불일치 횟수 표시. 로캘은 `Editor.Metrics.csv`의 `Metrics,GpuDriven*` 행(JSON은 변환 도구가 생성). 옵션은 저장하지 않으며 실행할 때마다 꺼진 상태로 시작한다 |
+
+## 알려진 한계와 위험
+
+- **드로우 수는 줄지 않는다.** 배치는 CPU와 같은 (메시, 재질, mirrored) 구간이고 보이지 않는 배치도 `InstanceCount = 0`인 간접 드로우를 낸다. 이번 단계에서 줄어드는 것은 CPU 인스턴스 복사(링 버퍼)와 프러스텀 판정이 아니라 GPU로 옮긴 판정뿐이며, 후보 수집 때 CPU 판정을 비교용으로 다시 계산하므로 **CPU 비용은 오히려 늘어난다**. 이 단계는 정확성과 구조 검증이 목적이다.
+- **인스턴스 순서 비결정.** 보이는 인스턴스는 `InterlockedAdd` 순서로 쌓여 프레임마다 순서가 달라질 수 있다. 불투명 G-Buffer는 깊이 테스트로 순서에 무관하지만 동일 깊이 z-fighting 물체는 프레임마다 바뀔 수 있다.
+- **경계 근처 불일치.** GPU와 CPU의 부동소수점 연산 순서가 달라 프러스텀 경계에 정확히 걸친 물체는 한쪽만 보일 수 있다. 일치 기준은 아래 "합격 기준" 참고.
+- **버퍼 상태 가정.** 쓴 버퍼가 읽기 상태로 끝나 다음 프레임 시작에 COMMON으로 감쇠한다는 기존 `TransitionStorageBufferToShaderRead`와 같은 가정을 쓴다. 정적으로만 확인했으며 디버그 레이어에서 확인이 필요하다.
+- **패스 중간 Compute.** Geometry 패스 안에서 컴퓨트 파이프라인으로 바꿨다가 그래픽스 파이프라인으로 되돌린다. 패스 상수·텍스처·뷰포트가 유지되는지(`SetGraphicsRootSignature` 재설정 뒤) 실행으로 확인해야 한다. 조명 패스의 타일 컬링이 같은 방식이다.
+- **스토리지 슬롯 대여.** `t6`·`t9`(`BindStorageBuffer` slot 0·2)를 이 Compute 안에서만 쓰고 끝나면 비운다. 조명 패스가 다시 묶는다고 확인했다(`DeferredSceneRenderer.cpp`의 `BindStorageBuffer` 호출).
+- 후보 상한은 262,144개다. 넘으면 그 뷰는 CPU 경로로 그린다.
+- **비교의 지연.** GPU 가시 수는 프레임 슬롯 수만큼(스왑체인 버퍼 수) 늦게 비교한다. 카메라를 크게 움직이는 순간에는 CPU 수와 한 실행 어긋난 값을 비교하지 않는다(같은 실행의 CPU 값을 보관해 비교한다).
+
+## 정적으로만 확인한 항목 (미검증)
+
+- 모든 C++·HLSL 코드는 읽고 대조만 했고 컴파일하지 않았다. 특히 `cs_6_0`·SPIR-V 컴파일, 헤더 포함 경로, 새 `GpuDriven/Public` 폴더의 CMake 자동 포함은 빌드로 확인해야 한다.
+- `t6`/`t9` 원시·구조 버퍼 SRV 생성 경로와 간접 인자 오프셋 정렬은 `DirectX12RHI::ApplyShaderResources` 코드 읽기로만 확인했다.
+- 로캘: `Editor.Metrics.csv`만 수정했다. JSON 재생성과 `AuditLocalization` 결과는 확인하지 않았다.
+- SDL GPU: 변경 없음. 옵션을 켜도 `SupportsIndirectDraw`가 거짓이므로 CPU 경로를 쓴다는 것은 코드상 추정이다.
+
+## 사용자가 실행할 검증
+
+AGENTS.md 2절에 따라 빌드와 실행은 AI가 하지 않았다. PowerShell에서 다음을 실행한다.
+
+```powershell
+# 1) 로캘 JSON 재생성 + 에디터 빌드 (새 CSV 행과 셰이더 컴파일 포함)
+cmake --build --preset x64-ninja-debug --target GenerateLocalization Editor
+
+# 2) 헤드리스 검증(로캘 감사 포함). 기존 목록에서 회귀가 없어야 한다
+ctest --test-dir out/build/x64-ninja-debug -C Debug --output-on-failure -R "LocalizationAuditUtility"
+```
+
+빌드 로그에서 `gpuDrivenArgsInitCS`·`gpuDrivenFrustumCullCS`의 DXIL·SPIR-V 생성 오류가 없어야 한다. D3D12 디버그 레이어를 켠 에디터에서 다음을 순서대로 확인한다.
+
+1. **옵션 꺼짐 회귀(기본 상태)**: 에디터 실행 직후 Metrics 패널 렌더링 상세의 "GPU 드리븐 Geometry 패스"가 꺼져 있다. 변경 전 커밋과 같은 씬 화면·드로우 수·피킹·그림자·TAA가 같고 디버그 레이어 경고가 새로 생기지 않는다.
+2. **CPU/GPU 가시 수 일치**: 체크박스를 켠다. 정적 메시가 많은 씬(수백 개 이상)에서 "보이는 수 CPU a / GPU b"가 같고 불일치 횟수가 0 또는 로그에 첫 불일치 배치가 남지 않는다. 카메라를 천천히 이동·회전하며 반복한다.
+3. **갑작스러운 카메라 이동**: 켠 상태에서 카메라를 한 프레임에 크게 순간이동(포커스 단축키, 다른 뷰포트로 전환, 씬 로드 직후)한다. 화면에서 물체가 한 프레임이라도 사라지거나 깜빡이면 실패다(컬링은 같은 프레임의 카메라로 하므로 지연이 없어야 한다).
+4. **화면 동일성**: 켠 상태와 끈 상태의 같은 카메라 스크린샷을 비교한다. 같은 물체가 보여야 하며 피킹(클릭 선택)·그림자·모션 벡터(TAA)·데칼·DXR 그림자가 같이 동작한다.
+5. **다중 뷰포트·PIE**: 뷰포트 둘 이상(씬 뷰 + 게임 뷰)에서 켜고 껐다 반복한다. 뷰마다 실행 버퍼를 따로 쓰므로 한 뷰의 결과가 다른 뷰에 섞이면 실패다.
+6. **디버그 레이어**: 켠 상태 수 분 동안 `D3D12 ERROR`(리소스 상태 불일치, UAV/INDIRECT_ARGUMENT 상태, 루트 서명 바인딩 누락)가 없어야 한다.
+7. **빈·경계 케이스**: 정적 메시가 0개인 씬, 지형만 있는 씬, 후보가 1024개를 넘는 씬에서 켜고 끈다(버퍼 재생성 경로).
+
+### 합격 기준
+
+- 옵션 꺼짐: 변경 전 대비 렌더 결과·지표 회귀 없음, 새 디버그 레이어 경고 없음.
+- 옵션 켜짐: 같은 실행의 CPU 가시 수와 GPU 가시 수가 같다(경계에 걸린 물체의 1~2개 차이가 반복적으로 보이면 판정 식을 수정할지 결정한다). 순간 이동에서 누락 없음. 디버그 레이어 오류 없음.
+- 두 경우 모두 지표만으로 성능 이득을 주장하지 않는다. 가림이 많은/적은 씬의 총비용 비교는 이후 단계(Hi-Z)의 완료 기준이다.

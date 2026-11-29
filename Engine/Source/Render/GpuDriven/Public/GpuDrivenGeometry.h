@@ -102,6 +102,7 @@ private:
 	RHI* m_RHI = nullptr;
 	RHIPipeline* m_ArgsInitPipeline = nullptr;
 	RHIPipeline* m_CullPipeline = nullptr;
+	bool m_PipelineFailed = false;
 	std::vector<Run> m_Runs[MAX_SWAPCHAIN_BUFFERS];
 	uint32 m_RunCursor = 0;
 	GpuDrivenStats m_Stats;

@@ -74,10 +74,14 @@ void GpuDrivenGeometry::BeginFrame()
 
 bool GpuDrivenGeometry::CanUse()
 {
-	if (!m_RHI)
+	if (!m_RHI || m_PipelineFailed)
 		return false;
 	const RHICapabilities& caps = m_RHI->GetCapabilities();
-	return caps.SupportsIndirectDraw && caps.SupportsCompute && IsSuccess(EnsurePipelines());
+	if (!caps.SupportsIndirectDraw || !caps.SupportsCompute)
+		return false;
+	// 셰이더·파이프라인을 만들지 못하면 오류 로그가 매 프레임 쌓이지 않게 한 번만 시도한다.
+	m_PipelineFailed = IsFailure(EnsurePipelines());
+	return !m_PipelineFailed;
 }
 
 EResult GpuDrivenGeometry::EnsurePipelines()
