@@ -2,6 +2,7 @@
 #include "Editor_Macros.h"
 #include "Functions.h"
 #include "Logger.h"
+#include "Unicode.h"
 
 #include <glaze/glaze.hpp>
 

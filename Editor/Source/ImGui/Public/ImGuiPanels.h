@@ -11,6 +11,5 @@
 #include "HistoryPanel.h"
 #include "AnimatorGraphPanel.h"
 #include "UnifiedSettingsPanel.h"
-#include "AssetReferencePanel.h"
 #include "AnimationTimelinePanel.h"
 #include "BuildProfilePanel.h"

@@ -1,5 +1,6 @@
 ﻿#include "PluginCatalog.h"
 #include "Functions.h"
+#include "Unicode.h"
 
 #include <algorithm>
 #include <system_error>

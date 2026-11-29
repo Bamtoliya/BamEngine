@@ -1,15 +1,11 @@
 ﻿#include "AssetReferencePanel.h"
-#include "AssetFileActions.h"
-#include "AssetManager.h"
-#include "AssetPathRelocation.h"
+#include "AssetReferenceTimings.h"
 #include "EditorUI.h"
 #include "Functions.h"
 #include "PlatformPath.h"
 #include "LocalizationManager.h"
 #include "IconsFontAwesome7.h"
 #include "InputManager.h"
-#include "ImGuiManager.h"
-#include "NotificationManager.h"
 #include <imgui.h>
 #include <algorithm>
 #include <unordered_set>
@@ -39,7 +35,7 @@ namespace Editor
         return text;
     }
 
-    static void DrawReferenceAssetActions(const char* popupId, const std::filesystem::path& path)
+    static void DrawReferenceAssetActions(const PanelHostServicesV2& host, const char* popupId, const std::filesystem::path& path)
     {
         if (!ImGui::BeginPopupContextItem(popupId))
             return;
@@ -52,20 +48,20 @@ namespace Editor
         ImGui::EndPopup();
 
         if (open)
-            AssetFileActions::Open(path);
+            host.OpenAsset(path.c_str());
         if (reveal)
-            AssetFileActions::RevealInContentBrowser(path);
+            host.RevealAsset(path.c_str());
     }
 
-    static void DrawReferenceRowActions(const std::filesystem::path& path, const std::string& display)
+    static void DrawReferenceRowActions(const PanelHostServicesV2& host, const std::filesystem::path& path, const std::string& display)
     {
         const bool hovered = ImGui::IsItemHovered();
-        DrawReferenceAssetActions("ReferenceRowActions", path);
+        DrawReferenceAssetActions(host, "ReferenceRowActions", path);
         if (hovered)
             ImGui::SetTooltip("%s", display.c_str());
     }
 
-    static void DrawIssueSourceActions(const std::filesystem::path& sourceFile, const std::string& display)
+    static void DrawIssueSourceActions(const PanelHostServicesV2& host, const std::filesystem::path& sourceFile, const std::string& display)
     {
         ImGui::TextUnformatted(display.c_str());
         if (sourceFile.empty() || !ImGui::IsItemVisible())
@@ -75,7 +71,7 @@ namespace Editor
         const auto source = Engine::PlatformPath::GetProjectRoot() / sourceFile;
         // A refreshed issue at the same row index must not inherit another file's open menu.
         ImGui::PushID(static_cast<int>(std::filesystem::hash_value(source)));
-        DrawReferenceAssetActions("IssueSourceActions", source);
+        DrawReferenceAssetActions(host, "IssueSourceActions", source);
         ImGui::PopID();
 
         if (!hovered)
@@ -86,26 +82,15 @@ namespace Editor
         {
             std::error_code error;
             if (std::filesystem::is_directory(source, error))
-                AssetFileActions::RevealInContentBrowser(source);
+                host.RevealAsset(source.c_str());
             else
-                AssetFileActions::Open(source);
+                host.OpenAsset(source.c_str());
         }
     }
 
-    AssetReferencePanel::AssetReferencePanel()
+    void AssetReferencePanel::Draw(const PanelHostServicesV2& host)
     {
-        m_Name = L"AssetReferenceChecker";
-        m_DisplayNameKey = "AssetRef.Title";
-    }
-
-    void AssetReferencePanel::Draw()
-    {
-        if (!m_Open) return;
-
-        ImGui::SetNextWindowSize(ImVec2(800.0f, 500.0f), ImGuiCond_FirstUseEver);
-        const std::string title = LOCAL_CSTR(m_DisplayNameKey.c_str()) + std::string("###AssetRefPanel");
-
-        if (BeginPanelWindow(title.c_str(), m_Open))
+        m_Host = &host;
         {
             if (m_ScanAfter && std::chrono::steady_clock::now() >= *m_ScanAfter)
                 RunValidation(m_HasScanned ? AssetReferenceTimingKind::Automatic : AssetReferenceTimingKind::Initial);
@@ -132,7 +117,6 @@ namespace Editor
                 ImGui::EndTabBar();
             }
         }
-        ImGui::End();
     }
 
     void AssetReferencePanel::ShowReferences(const std::filesystem::path& asset)
@@ -141,7 +125,6 @@ namespace Editor
         if (!m_HasScanned)
             m_ScanAfter = std::chrono::steady_clock::now();
         m_SelectReferencesTab = true;
-        Focus();
     }
 
     void AssetReferencePanel::RequestScanRefresh(AssetReferenceChanges changes)
@@ -154,14 +137,20 @@ namespace Editor
         m_ScanAfter = std::chrono::steady_clock::now() + std::chrono::milliseconds(200);
     }
 
-    void AssetReferencePanel::PrepareAssetPathRelocation(AssetPathRelocation& relocation)
+    void AssetReferencePanel::PrepareAssetPathRelocation(const PanelRelocationV2& relocation)
     {
-        relocation.Add(m_ReferenceTarget);
+        const auto track = [&relocation](std::filesystem::path& path)
+        {
+            relocation.TrackPath(relocation.Context, path.c_str(),
+                [](void* user, const wchar_t* moved) { *static_cast<std::filesystem::path*>(user) = moved; }, &path);
+        };
+        track(m_ReferenceTarget);
         for (auto& target : m_BackTargets)
-            relocation.Add(target);
+            track(target);
         for (auto& target : m_ForwardTargets)
-            relocation.Add(target);
-        relocation.AfterCommit([this]() { RequestScanRefresh(); });
+            track(target);
+        relocation.AfterCommit(relocation.Context,
+            [](void* user) { static_cast<AssetReferencePanel*>(user)->RequestScanRefresh(); }, this);
     }
 
     void AssetReferencePanel::NavigateToReference(const std::filesystem::path& asset)
@@ -386,7 +375,7 @@ namespace Editor
         ImGui::TextWrapped("%s", target.c_str());
         if (!m_ReferenceTargetMissing)
         {
-            DrawReferenceAssetActions("ReferenceTargetActions", m_ReferenceTarget);
+            DrawReferenceAssetActions(*m_Host, "ReferenceTargetActions", m_ReferenceTarget);
             if (EditorUI::SearchBar("ReferencePathSearch", m_ReferenceSearch, sizeof(m_ReferenceSearch),
                 "AssetRef.SearchHint"))
                 m_ReferenceSearchDirty = true;
@@ -451,7 +440,7 @@ namespace Editor
                 ImGui::PushID(static_cast<int>(std::filesystem::hash_value(path)));
                 if (ImGui::Selectable((display + "###ReferenceMatch").c_str()))
                     next = path;
-                DrawReferenceRowActions(path, display);
+                DrawReferenceRowActions(*m_Host, path, display);
                 ImGui::PopID();
             }
         }
@@ -517,7 +506,7 @@ namespace Editor
             noteKey ? "  " : "", noteKey ? LOCAL_CSTR(noteKey) : "");
         if (ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen())
             next = path;
-        DrawReferenceRowActions(path, display);
+        DrawReferenceRowActions(*m_Host, path, display);
 
         if (open && expandable)
         {
@@ -719,7 +708,7 @@ namespace Editor
 
                 // Column 1: Source Asset
                 if (ImGui::TableSetColumnIndex(1))
-                    DrawIssueSourceActions(issue.SourceFile, Engine::Unicode::WideToUtf8(issue.SourceFile.generic_wstring()));
+                    DrawIssueSourceActions(*m_Host, issue.SourceFile, Engine::Unicode::WideToUtf8(issue.SourceFile.generic_wstring()));
 
                 // Column 2: Property
                 ImGui::TableSetColumnIndex(2);
@@ -801,7 +790,18 @@ namespace Editor
         m_ScanAfter.reset();
         m_StatusMessage = "AssetRef.ScanCompleted";
         timing.RefreshViewMs += Milliseconds(Clock::now() - scanned).count();
-        AssetManager::Get().RecordAssetReferenceTiming(kind, ImGui::GetFrameCount(), start, &timing);
+        const PluginReferenceScanTimingV2 scan{ static_cast<std::uint32_t>(timing.Kind), timing.Frame, timing.Directories,
+            timing.Documents, timing.References, timing.Issues, timing.TraversalMs, timing.ReadParseMs, timing.ResolveMs,
+            timing.RefreshViewMs };
+        m_Host->RecordAssetReferenceTiming(static_cast<std::uint32_t>(kind), ImGui::GetFrameCount(),
+            start.time_since_epoch().count(), &scan);
+    }
+
+    void AssetReferencePanel::Notify(const char* messageKey) const
+    {
+        const auto title = LOCAL("AssetRef.Title");
+        const auto message = LOCAL(messageKey);
+        m_Host->Notify(title.c_str(), message.c_str(), static_cast<std::uint32_t>(ELogLevel::Warn));
     }
 
     void AssetReferencePanel::FixSelectedIssue(size_t index)
@@ -810,10 +810,9 @@ namespace Editor
             return;
 
         const auto& issue = m_Scan.Issues[index];
-        if (!ImGuiManager::Get().CanRepairAssetReferenceSource(issue.SourceFile))
+        if (!m_Host->CanRepairAssetReferenceSource(issue.SourceFile.c_str()))
         {
-            NotificationManager::Get().AddNotification(LOCAL("AssetRef.Title"), LOCAL("AssetRef.RepairBlocked"),
-                ELogLevel::Warn);
+            Notify("AssetRef.RepairBlocked");
             return;
         }
 
@@ -828,15 +827,14 @@ namespace Editor
         {
             if (!issue.CanAutoFix)
                 continue;
-            if (ImGuiManager::Get().CanRepairAssetReferenceSource(issue.SourceFile))
+            if (m_Host->CanRepairAssetReferenceSource(issue.SourceFile.c_str()))
                 eligible.push_back(issue);
             else
                 blocked = true;
         }
         if (blocked)
         {
-            NotificationManager::Get().AddNotification(LOCAL("AssetRef.Title"), LOCAL("AssetRef.RepairBlocked"),
-                ELogLevel::Warn);
+            Notify("AssetRef.RepairBlocked");
         }
         if (!eligible.empty())
             ReportRepairResult(AssetReferenceValidator::FixAllSafeIssues(eligible));
@@ -847,8 +845,7 @@ namespace Editor
         RunValidation(AssetReferenceTimingKind::AfterRepair);
         if (count == 0)
         {
-            NotificationManager::Get().AddNotification(LOCAL("AssetRef.Title"), LOCAL("AssetRef.RepairFailed"),
-                ELogLevel::Warn);
+            Notify("AssetRef.RepairFailed");
             return;
         }
 

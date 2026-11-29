@@ -33,6 +33,8 @@ namespace Editor
                 return "EngineMetricsPanel";
             if (panelId == L"Network Profiler")
                 return "UI_NETWORK_PROFILER_PANEL";
+            if (panelId == L"AssetReferenceChecker")
+                return "AssetRefPanel";
 
             return Engine::Unicode::WideToUtf8(panelId);
         }
@@ -357,7 +359,7 @@ namespace Editor
         for (const auto& definition : module->GetPanels())
         {
             auto* panel = new PluginPanel(module, definition.Id, ResolvePluginPanelWindowId(definition.Id),
-                EPanelMenuCategory::Diagnostics);
+                definition.Id == L"AssetReferenceChecker" ? EPanelMenuCategory::Assets : EPanelMenuCategory::Diagnostics);
             if (panel->Initialize() != EResult::Success)
             {
                 Safe_Release(panel);

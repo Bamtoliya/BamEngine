@@ -12,7 +12,7 @@
 #include "NotificationManager.h"
 #include "Application.h"
 #include "AssetManager.h"
-#include "AssetReferencePanel.h"
+#include "PluginPanel.h"
 #include "HotReloadManager.h"
 #include "ShaderHotReloadManager.h"
 #include "PIEManager.h"
@@ -613,8 +613,9 @@ void ContentBrowserGridItem::ContextMenu(ContentBrowserPanel& browser, ImGuiSele
 		if (!isDir && ImGui::MenuItem((ICON_FA_LINK " " + LOCAL_LABEL("AssetRef.ShowReferences")).c_str()))
 		{
 			auto* panel = ImGuiManager::Get().GetImGuiPanel(L"AssetReferenceChecker");
-			if (auto* references = dynamic_cast<AssetReferencePanel*>(panel))
-				references->ShowReferences(path);
+			auto* plugin = dynamic_cast<PluginPanel*>(panel);
+			if (plugin && plugin->Command(PanelCommandV2::ShowReferences, { path }))
+				plugin->Focus();
 		}
 		// 2. 파일인 경우: [외부 프로그램으로 열기]
 		if (!isDir)

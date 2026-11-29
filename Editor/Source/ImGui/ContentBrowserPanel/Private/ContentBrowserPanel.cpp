@@ -4,7 +4,7 @@
 #include "ContentBrowserPanel.h"
 #include "PickerAssetCatalog.h"
 #include "AssetPathRelocation.h"
-#include "AssetReferencePanel.h"
+#include "PluginPanel.h"
 #include "ResourceManager.h"
 #include "ActionTimelineAsset.h"
 #include "ContentBrowserGridItem.h"
@@ -334,8 +334,8 @@ bool ContentBrowserPanel::IsExternalUnregisteredDirectory(const filesystem::path
 static void RequestAssetReferenceScanRefresh(AssetReferenceChanges changes = { true, {} })
 {
 	auto* panel = ImGuiManager::Get().GetImGuiPanel(L"AssetReferenceChecker");
-	if (auto* references = dynamic_cast<AssetReferencePanel*>(panel))
-		references->RequestScanRefresh(std::move(changes));
+	if (auto* plugin = dynamic_cast<PluginPanel*>(panel))
+		plugin->Command(PanelCommandV2::RefreshReferenceScan, changes.Documents, changes.RequiresFullScan ? PanelCommandFullScanV2 : 0);
 }
 
 static void PrimeAssetReferencePathRoots()

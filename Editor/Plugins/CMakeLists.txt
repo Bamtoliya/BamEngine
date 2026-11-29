@@ -90,6 +90,14 @@
         "${EDITOR_SOURCE_DIR}/ImGui/MetricsPanel/Private/MetricsPanelPlugin.cpp"
         "${EDITOR_SOURCE_DIR}/ImGui/Private/EditorUI.cpp"
     )
+    bam_add_editor_panel_plugin(EditorAssetReferencePanel "${EDITOR_SOURCE_DIR}/ImGui/AssetReferencePanel"
+        "${EDITOR_SOURCE_DIR}/ImGui/AssetReferencePanel/Private/AssetReferencePanel.cpp"
+        "${EDITOR_SOURCE_DIR}/ImGui/AssetReferencePanel/Private/AssetReferencePanelPlugin.cpp"
+        "${EDITOR_SOURCE_DIR}/AssetManager/Private/AssetReferenceValidator.cpp"
+        "${EDITOR_SOURCE_DIR}/AssetManager/Private/AssetReferenceMove.cpp"
+        "${EDITOR_SOURCE_DIR}/ImGui/Private/EditorUI.cpp"
+    )
+    target_include_directories(EditorAssetReferencePanel PRIVATE "${EDITOR_SOURCE_DIR}/AssetManager/Public")
     bam_add_editor_panel_plugin(EditorNetworkProfilerPanel "${EDITOR_SOURCE_DIR}/ImGui/NetworkProfilerPanel"
         "${EDITOR_SOURCE_DIR}/ImGui/NetworkProfilerPanel/Private/NetworkProfilerPanel.cpp"
         "${EDITOR_SOURCE_DIR}/ImGui/NetworkProfilerPanel/Private/NetworkProfilerPanelPlugin.cpp"

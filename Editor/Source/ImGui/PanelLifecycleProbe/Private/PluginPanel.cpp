@@ -1,6 +1,10 @@
 ﻿#include "PluginPanel.h"
+#include "AssetFileActions.h"
 #include "AssetManager.h"
+#include "AssetPathRelocation.h"
 #include "AssetReferenceTimings.h"
+#include "ImGuiManager.h"
+#include "NotificationManager.h"
 #include "EditorSettings.h"
 #include "EditorSettingsService.h"
 #include "InputManager.h"
@@ -9,7 +13,9 @@
 #include "RenderPassManager.h"
 #include "SceneManager.h"
 #include <algorithm>
+#include <chrono>
 #include <limits>
+#include <memory>
 #include <utility>
 
 BEGIN(Editor)
@@ -64,6 +70,65 @@ namespace
     bool SetGpuDrivenGeometry(bool enabled)
     {
         return EditorSettingsService::Get().SetEditorGpuDrivenGeometry(enabled).Applied;
+    }
+
+    void Notify(const char* title, const char* message, std::uint32_t level)
+    {
+        if (!title || !message)
+            return;
+
+        const auto logLevel = level <= static_cast<std::uint32_t>(ELogLevel::Fatal) ? static_cast<ELogLevel>(level) : ELogLevel::Info;
+        NotificationManager::Get().AddNotification(title, message, logLevel);
+    }
+
+    void OpenAsset(const wchar_t* path)
+    {
+        if (path && *path)
+            AssetFileActions::Open(path);
+    }
+
+    void RevealAsset(const wchar_t* path)
+    {
+        if (path && *path)
+            AssetFileActions::RevealInContentBrowser(path);
+    }
+
+    bool CanRepairAssetReferenceSource(const wchar_t* path)
+    {
+        return path && ImGuiManager::Get().CanRepairAssetReferenceSource(path);
+    }
+
+    void RecordAssetReferenceTiming(std::uint32_t kind, std::int32_t frame, std::int64_t startTicks, const PluginReferenceScanTimingV2* scan)
+    {
+        constexpr auto count = static_cast<std::uint32_t>(AssetReferenceTimingKind::Count);
+        if (kind >= count)
+            return;
+
+        AssetReferenceScanTiming timing;
+        if (scan)
+        {
+            timing = { static_cast<AssetReferenceTimingKind>(std::min(scan->Kind, count)), scan->Frame, scan->Directories, scan->Documents,
+                scan->References, scan->Issues, scan->TraversalMs, scan->ReadParseMs, scan->ResolveMs, scan->RefreshViewMs };
+        }
+        const std::chrono::steady_clock::time_point start{ std::chrono::steady_clock::duration(startTicks) };
+        AssetManager::Get().RecordAssetReferenceTiming(static_cast<AssetReferenceTimingKind>(kind), frame, start, scan ? &timing : nullptr);
+    }
+
+    void TrackRelocationPath(void* context, const wchar_t* path, void (*onRelocated)(void*, const wchar_t*), void* user)
+    {
+        if (!context || !path || !onRelocated)
+            return;
+
+        // Add는 경로 객체를 참조로 보관하므로, 커밋 이후 콜백이 끝날 때까지 shared_ptr로 수명을 유지한다.
+        auto tracked = std::make_shared<std::filesystem::path>(path);
+        if (static_cast<AssetPathRelocation*>(context)->Add(*tracked))
+            static_cast<AssetPathRelocation*>(context)->AfterCommit([tracked, onRelocated, user]() { onRelocated(user, tracked->c_str()); });
+    }
+
+    void AfterRelocationCommit(void* context, void (*action)(void*), void* user)
+    {
+        if (context && action)
+            static_cast<AssetPathRelocation*>(context)->AfterCommit([action, user]() { action(user); });
     }
 
     void SetWorkspaceFloat(void* context, const char* key, float value)
@@ -270,6 +335,30 @@ void PluginPanelModule::Draw(std::wstring_view id, const PanelHostServicesV2& ho
     panel->DrawV1(context);
 }
 
+bool PluginPanelModule::Command(std::wstring_view id, PanelCommandV2 command, const std::vector<std::filesystem::path>& paths,
+    std::uint32_t flags)
+{
+    const auto* panel = FindPanel(id);
+    if (!panel || !panel->ApiV2.Command)
+        return false;
+
+    std::vector<const wchar_t*> raw;
+    raw.reserve(paths.size());
+    for (const auto& path : paths)
+        raw.push_back(path.c_str());
+    return panel->ApiV2.Command(panel->Instance, command, raw.data(), static_cast<std::uint32_t>(raw.size()), flags);
+}
+
+void PluginPanelModule::PrepareRelocation(std::wstring_view id, AssetPathRelocation& relocation)
+{
+    const auto* panel = FindPanel(id);
+    if (!panel || !panel->ApiV2.PrepareRelocation)
+        return;
+
+    const PanelRelocationV2 adapter{ &relocation, &TrackRelocationPath, &AfterRelocationCommit };
+    panel->ApiV2.PrepareRelocation(panel->Instance, &adapter);
+}
+
 void PluginPanelModule::CaptureWorkspace(std::wstring_view id, EditorWorkspace& workspace) const
 {
     const auto* panel = FindPanel(id);
@@ -317,6 +406,11 @@ void PluginPanel::Draw()
             &GetEngineTaskMetrics,
             &ResetAssetReferenceTimings,
             &SetGpuDrivenGeometry,
+            &Notify,
+            &OpenAsset,
+            &RevealAsset,
+            &CanRepairAssetReferenceSource,
+            &RecordAssetReferenceTiming,
         };
         m_Module->Draw(m_Name, host);
     }
@@ -326,6 +420,16 @@ void PluginPanel::Draw()
 void PluginPanel::Update(f32 dt)
 {
     m_Module->Update(m_Name, dt);
+}
+
+bool PluginPanel::Command(PanelCommandV2 command, const std::vector<std::filesystem::path>& paths, std::uint32_t flags)
+{
+    return m_Module->Command(m_Name, command, paths, flags);
+}
+
+void PluginPanel::PrepareAssetPathRelocation(AssetPathRelocation& relocation)
+{
+    m_Module->PrepareRelocation(m_Name, relocation);
 }
 
 void PluginPanel::CaptureState(EditorWorkspace& workspace) const

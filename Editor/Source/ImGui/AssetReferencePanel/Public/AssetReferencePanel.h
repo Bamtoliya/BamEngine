@@ -1,5 +1,6 @@
 ﻿#pragma once
-#include "ImGuiInterface.h"
+#include "Editor_Includes.h"
+#include "EditorPanelPluginApi.h"
 #include "AssetReferenceValidator.h"
 #include <chrono>
 #include <optional>
@@ -10,19 +11,16 @@
 
 BEGIN(Editor)
 
-class AssetPathRelocation;
 enum class AssetReferenceTimingKind;
 
-class AssetReferencePanel final : public IImGui
+class AssetReferencePanel final
 {
 public:
-    AssetReferencePanel();
-    ~AssetReferencePanel() override = default;
-
-    void Draw() override;
+    AssetReferencePanel() = default;
+    void Draw(const PanelHostServicesV2& host);
     void ShowReferences(const std::filesystem::path& asset);
     void RequestScanRefresh(AssetReferenceChanges changes = { true, {} });
-    void PrepareAssetPathRelocation(AssetPathRelocation& relocation);
+    void PrepareAssetPathRelocation(const PanelRelocationV2& relocation);
 
 private:
     using ReferencePaths = std::vector<std::filesystem::path>;
@@ -62,8 +60,9 @@ private:
     void FixSelectedIssue(size_t index);
     void FixAllSafe();
     void ReportRepairResult(size_t count);
-    EPanelMenuCategory GetPanelMenuCategory() const override { return EPanelMenuCategory::Assets; }
+    void Notify(const char* messageKey) const;
 private:
+    const PanelHostServicesV2* m_Host = nullptr;
     AssetReferenceScan m_Scan;
     AssetReferenceScanIndex m_ScanIndex;
     AssetReferenceChanges m_PendingScanChanges;

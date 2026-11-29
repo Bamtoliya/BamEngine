@@ -4,12 +4,16 @@
 #include "EditorPanelPluginApi.h"
 #include "PluginModule.h"
 #include <cstddef>
+#include <cstdint>
+#include <filesystem>
 #include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
 
 BEGIN(Editor)
+
+class AssetPathRelocation;
 
 class PluginPanelModule final
 {
@@ -32,6 +36,9 @@ public:
     const std::vector<Panel>& GetPanels() const { return m_Panels; }
     void Update(std::wstring_view id, float dt);
     void Draw(std::wstring_view id, const PanelHostServicesV2& host);
+    bool Command(std::wstring_view id, PanelCommandV2 command, const std::vector<std::filesystem::path>& paths,
+        std::uint32_t flags);
+    void PrepareRelocation(std::wstring_view id, AssetPathRelocation& relocation);
     void CaptureWorkspace(std::wstring_view id, EditorWorkspace& workspace) const;
     void RestoreWorkspace(std::wstring_view id, const EditorWorkspace& workspace);
 
@@ -53,6 +60,9 @@ public:
     string GetDisplayName() const override;
     void Update(f32 dt) override;
     void Draw() override;
+    // 플러그인이 해당 명령을 지원하지 않으면 false를 반환한다.
+    bool Command(PanelCommandV2 command, const std::vector<std::filesystem::path>& paths = {}, std::uint32_t flags = 0);
+    void PrepareAssetPathRelocation(AssetPathRelocation& relocation);
     void CaptureState(EditorWorkspace& workspace) const override;
     void RestoreState(const EditorWorkspace& workspace) override;
 

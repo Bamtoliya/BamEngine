@@ -55,7 +55,32 @@ namespace Editor
         void (*GetEngineTaskMetrics)(PluginEngineTaskMetricsV2* metrics);
         void (*ResetAssetReferenceTimings)();
         bool (*SetGpuDrivenGeometry)(bool enabled);
+        // level은 Engine::ELogLevel 값(Info=1, Warn=2, Error=3)이며 title과 message는 플러그인이 현지화한 UTF-8이다.
+        void (*Notify)(const char* title, const char* message, std::uint32_t level);
+        void (*OpenAsset)(const wchar_t* path);
+        void (*RevealAsset)(const wchar_t* path);
+        bool (*CanRepairAssetReferenceSource)(const wchar_t* path);
+        // startTicks는 std::chrono::steady_clock::time_point::time_since_epoch().count()이다. scan은 null일 수 있다.
+        void (*RecordAssetReferenceTiming)(std::uint32_t kind, std::int32_t frame, std::int64_t startTicks,
+            const PluginReferenceScanTimingV2* scan);
     };
+
+    // 에셋 이동 준비 중에만 유효하다. 경로 소유자(user)는 AfterCommit 실행이 끝날 때까지 살아 있어야 한다.
+    struct PanelRelocationV2
+    {
+        void* Context;
+        // 이동이 커밋되면 새 경로로 onRelocated를 호출한다. 이동 대상이 아니면 호출하지 않는다.
+        void (*TrackPath)(void* context, const wchar_t* path, void (*onRelocated)(void* user, const wchar_t* path), void* user);
+        void (*AfterCommit)(void* context, void (*action)(void* user), void* user);
+    };
+
+    enum class PanelCommandV2 : std::uint32_t
+    {
+        ShowReferences = 1,       // paths[0]의 참조 목록을 표시한다.
+        RefreshReferenceScan = 2, // paths는 변경된 문서, flags 비트 0은 전체 스캔 요구이다.
+    };
+
+    inline constexpr std::uint32_t PanelCommandFullScanV2 = 1;
 
     struct PanelDrawContextV1
     {
@@ -118,6 +143,10 @@ namespace Editor
         DrawPanelV2 Draw;
         void (*SaveWorkspace)(const void* instance, void* context, SetWorkspaceFloatV2 setFloat);
         void (*RestoreWorkspace)(void* instance, const void* context, GetWorkspaceFloatV2 getFloat);
+        // 아래 두 콜백은 선택 사항이며 null이면 호스트가 해당 기능을 건너뛴다.
+        bool (*Command)(void* instance, PanelCommandV2 command, const wchar_t* const* paths, std::uint32_t pathCount,
+            std::uint32_t flags);
+        void (*PrepareRelocation)(void* instance, const PanelRelocationV2* relocation);
     };
 
     struct PluginApiV2

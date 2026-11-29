@@ -2,6 +2,7 @@
 #include "InputManager.h"
 #include "EditorUI.h"
 #include "AssetPathRelocation.h"
+#include "PluginPanel.h"
 #include "EntityClipboard.h"
 #include "ShortcutManager.h"
 #include <archive/JsonArchive.h>
@@ -946,7 +947,6 @@ EResult ImGuiManager::CreateDefaultPanels()
 		!InitializePanel(new HistoryPanel()) ||
 		!InitializePanel(new UnifiedSettingsPanel()) ||
 		!InitializePanel(new BuildProfilePanel()) ||
-		!InitializePanel(new AssetReferencePanel()) ||
 		!InitializePanel(new AnimationTimelinePanel()) ||
 		!InitializePanel(new TilePalettePanel()) ||
 		!InitializePanel(new ModelImportModal()))
@@ -2377,8 +2377,8 @@ bool ImGuiManager::PrepareAssetFileChanges(AssetPathRelocation& relocation, Asse
 		auto* editor = dynamic_cast<ResourceEditorInterface*>(panel);
 		if (editor && !editor->PrepareAssetPathRelocation(relocation))
 			return block(EAssetMoveBlockReason::EditorRetainsPath, editor->GetDisplayName());
-		if (auto* references = dynamic_cast<AssetReferencePanel*>(panel))
-			references->PrepareAssetPathRelocation(relocation);
+		if (auto* plugin = dynamic_cast<PluginPanel*>(panel))
+			plugin->PrepareAssetPathRelocation(relocation);
 	}
 	if (Engine::SystemManager::IsCreated())
 	{
