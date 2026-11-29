@@ -2,6 +2,51 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-11-30] 에디터 UI 라벨 배치 통일과 리소스 편집기 퀵액세스 줄바꿈
+
+- 요청: 슬라이더·드롭다운 등 이름표가 위젯 오른쪽에 나타나는 곳을 기존 `EditorUI` 표 구성으로 바꿔 일관된 포맷을 유지한다. 새 공통 헬퍼는 만들지 않는다(중간에 `PropertyTableScope` 등을 추가했다가 요청 취지와 달라 되돌렸다).
+- 조사: 에디터·플러그인 소스에서 `Slider*`, `Drag*`, `Input*`, `Combo`, `BeginCombo`, `ColorEdit*` 계열 호출 중 라벨이 `"##"`로 숨겨지지 않은 곳을 정규식으로 찾아 약 75곳을 확인했다. 변수 라벨 사용처는 2차로 확인해 `InspectorPanel`의 애니메이터 런타임 파라미터(라벨이 파라미터 이름)를 추가했다. 이미 숨겨진 곳(리플렉션 인스펙터, 머티리얼 편집기 콤보, 프로젝트·오디오 설정)은 바꾸지 않았다.
+- 패널 본문(남은 폭을 채우는 `BeginPropertyTable`): `PhysicsMaterialEditor`, `NetworkProfilerPanel`(서버·시뮬레이션), `TerrainEditor`(브러시), `PrefabEditorPanel`(이름·트랜스폼), `PostProcessPanel`(뷰포트 선택), `AnimatorGraphPanel`(레이어 속성 2곳), `SettingsPanel`(오디오 크로스페이드 시험), `TextureInspector`(대상 형식·압축 모드), `InspectorPanel`(애니메이터 런타임 파라미터).
+- 자동 크기 창(고정 폭 두 열 `BeginSettingsTable`): `SpriteEditor`(분할·애니메이션 생성 모달), `ModelImportModal`(텍스처 압축·LOD), `DataTableEditor`(열 삭제 모달), `VFXEditorPanel`(환경 힘 팝업), `ToolBar`(새 뷰포트 팝업), `BaseViewportPanel`(사용자 지정 해상도 메뉴), `CameraViewportPanel`(카메라 메뉴 4개 표), `SceneViewportPanel`(스냅 팝업), `PreviewViewportWidget`(프리뷰 조명), `UIViewportPanel`(그리드 간격·Z 순서·캔버스 해상도 메뉴), `ReflectionPropertyDrawer`(벡터 스냅 단계 팝업).
+- 인라인 컨트롤은 라벨을 값 왼쪽에 두었다: `ModelEditor` 재생 배속, 플러그인 `SpriteAnimationTools`의 프레임 길이 행. 체크박스는 바꾸지 않았다.
+- 퀵액세스 줄바꿈 원인: `ResourceEditorInterface::DrawCopyResourcePath()`가 `ToolbarLayout` 밖에서 `EditorUI::IconButton`을 그려서, 같은 함수 안의 `toolbar.Icon`(저장·재컴파일)이 "첫 항목"으로 취급되어 새 줄에 놓였다. `DrawCopyResourcePath(ToolbarLayout&)`로 시그니처를 바꿔 같은 레이아웃에 그리게 했고, `PhysicsMaterialEditor`·`TerrainLayerEditor`·`ShaderEditor`·`DataTableEditor`의 호출을 갱신했다. 직접 복사 버튼을 그리던 `SpriteEditor`·`TextureEditor`도 이 함수를 쓰도록 맞췄다.
+- 지침: `Docs/EngineEditorClientGuidelines.md` 19절 3항에 라벨 열 규칙과 자동 크기 창 규칙, 7항에 퀵액세스 한 줄 규칙을 추가했다.
+- 미검증(AI는 빌드·실행을 하지 않았다): `Editor`와 `EditorNetworkProfilerPanel` 등 플러그인 빌드, 각 화면의 실제 모양. 특히 (1) 자동 크기 창에서 고정 폭 표가 잘리지 않는지, (2) 카메라 메뉴처럼 메뉴 안의 표에서 마우스 호버·클릭이 정상인지, (3) 좁은 도킹 폭에서 라벨이 `...`으로 줄어드는지, (4) 한국어·영어 전환 시 라벨 열 폭, (5) 퀵액세스 줄이 좁은 폭에서 의도대로 줄바꿈되는지(`ToolbarLayout`은 가용 폭이 부족할 때만 줄을 바꾼다), (6) 이전에 오른쪽에 있던 라벨의 툴팁·단축키 힌트가 유지되는지.
+- 알려진 한계: 호출부 다수를 한 번에 바꿨고 위젯 ID를 `"##이름"`으로 새로 정했다. 같은 표 안에서 ID가 겹치면 위젯이 서로의 값을 바꾼다. 이번 변경에서 겹치는 ID는 확인하지 못했다.
+
+### [2026-11-30] 비동기 씬 로드와 전환 상태 조회 API
+
+- **검증 결과(사용자 보고):** `Engine`·`GameplayCommonCheck` 빌드와 CTest가 통과했다. 같은 보고에서 PhysicsMaterial 변경의 빌드·테스트 통과도 확인됐다(아래 항목). 수치와 로그는 전달받지 않았다.
+- **테스트 한계:** 프로젝트에 큰 씬이 없어 비동기 로드의 효과(읽기·파싱을 백그라운드로 옮겨 줄어드는 프레임 정지, Loading 상태가 여러 프레임 유지되는 모습)를 실제로 확인하지 못했다. 현재 통과한 것은 컴파일과 기존 상태 머신 검사이며, 작은 씬의 읽기는 한 프레임 안에 끝날 수 있어 비동기 경로의 이점이 드러나지 않는다. 큰 씬이 생기면 아래 미검증 항목을 먼저 확인한다.
+
+- 결정: 로딩 문구·진행 바는 게임(클라이언트) 책임이라 엔진에 넣지 않는다. 엔진은 비동기 씬 로드와 상태 조회만 제공한다(`DevelopmentPriorities.md` 11.9).
+- `SceneManager`: `BeginAsyncLoadScene`이 읽기 스레드 하나를 시작해 `PakMountManager::LoadArchiveWithFallback`(팩 우선·디스크 폴백)으로 `JsonArchive`를 채운다. `StepAsyncLoadScene`(메인 스레드, 매 프레임)이 읽기 완료 시 `Scene::CreateFromArchive`와 `OpenScene`을 실행해 `Completed`·`Failed`를 한 번 반환한다. `CancelAsyncLoadScene`은 읽기 스레드를 join한다. `Free`도 취소한다. 경로 해석(`.bamscene.json` 후보)은 `LoadScene`과 공용 함수로 합쳤다.
+- `SceneTransitionManager`: Loading 상태에서 첫 프레임에 `onBeforeLoad` 후 비동기 로드를 시작하고 이후 프레임마다 단계를 진행한다. 완료되면 `onAfterLoad`와 페이드 인으로 이어진다. 실패·취소는 이전처럼 Idle로 복구한다. `GetProgress()`(전환 전·페이드 아웃 0, 로드 중 단계 기반 0.25/0.5, 페이드 인 1)와 `GetTargetScenePath()`를 추가했다.
+- 한계: (1) 백그라운드인 것은 파일 읽기와 JSON 파싱뿐이다. `CreateFromArchive`(리소스·엔티티 생성)와 `OpenScene`은 `ResourceManager` 등이 메인 스레드 전제라 한 프레임에 실행되며, 문서 로그의 "resources and entities" 구간만큼 정지가 남는다. (2) 진행률은 단계 값이지 바이트 단위가 아니다. (3) 동시에 하나만 시작할 수 있다. (4) 로드 중 팩 마운트·해제는 금지다. (5) 그래프 노드(`GraphGameplayLibrary`)로는 아직 노출하지 않았다.
+- 검증: `GameplayCommonCheck`에 Idle·페이드 아웃 중 진행률 0과 대상 경로 초기화 확인을 추가했다. 미검증(AI는 빌드·테스트를 실행하지 않았다): `Engine`·`GameplayCommonCheck` 빌드와 CTest, 실제 씬 파일 비동기 로드(읽기 중 `Loading` 상태 유지 프레임 수, 완료 후 페이드 인), 읽기 실패·파일 없음·`Cancel` 중 종료 시 join, 팩 마운트 상태의 로드, PIE와 독립 Client에서의 전환, 이전 동기 경로와의 결과 동일성.
+
+### [2026-11-30] PhysicsMaterial 에디터·ResourceManager 로더 통합
+
+- **검증 결과(사용자 보고):** 빌드와 테스트 통과. 아래 미검증 목록 중 에디터에서의 생성·편집·저장·핫 리로드 수동 확인 결과는 별도로 전달받지 않았다.
+
+- 조사: `ResourceManager`에는 `.bamphysmat` 로더가 이미 있고 `.bamphysmat.json`은 이중 확장자 규칙으로 같은 로더를 탄다. 인스펙터의 `PhysicsMaterial` 표시·리소스 선택기도 이미 있었다. 없는 것은 `EResourceType::PhysicsMaterial`, 콘텐츠 브라우저 생성, 전용 편집기, 핫 리로드였다.
+- Engine: `EResourceType::PhysicsMaterial`을 열거형 끝에 추가했다(저장 정수 호환). `PhysicsMaterial` 생성자가 이 타입을 쓰고, `LoadFromFile`은 예전 파일(Unknown으로 저장)을 읽은 뒤에도 현재 타입을 유지한다.
+- Editor: `PhysicsMaterialEditor`(마찰 2종·반발·결합 방식 2종, `ResourceDocumentHistory` Undo/Redo, `PhysicsMaterialEditor.Save`·`.Undo`·`.Redo` 단축키, `EShortcutContext::PhysicsMaterialEditor`). 콘텐츠 브라우저 "물리 재질" 생성과 아이콘, `AssetHotReloadManager`의 저장 후 런타임 재질 갱신, 누락 리소스 복구 선택기 항목을 추가했다. `TerrainLayerEditor`의 구성을 따랐다.
+- 로캘: CSV(`Editor.ResourceEditor.csv`, `Editor.ContentBrowser.csv`, `Editor.Notification.csv`)만 수정했다. JSON 번역본은 생성 파이프라인(`GenerateLocalization`)이 만든다.
+- 미검증(AI는 빌드·테스트를 실행하지 않았다): `Editor` 빌드, `GenerateLocalization` 실행, 콘텐츠 브라우저에서 생성·더블클릭 열기·저장·Undo, 저장 후 PIE 콜라이더의 마찰·반발 반영(핫 리로드), 이름 변경·이동 후 대상 추적, 기존 `.bamphysmat.json` 파일 열기 호환, 읽기 전용 파일 동작.
+- 한계: 인스펙터 직접 편집과 전용 편집기는 같은 파일을 서로 모르고 편집할 수 있다(TerrainLayer와 같은 규칙). 바이너리 `.bamphysmat`에 대한 별도 베이킹 경로는 없다.
+
+### [2026-11-30] 검증 대기 항목 사용자 확인 기록
+
+- 사용자가 `DevelopmentPriorities.md` 11.6·11.7에 "사용자 실행 검증 대기"로 남아 있던 항목을 모두 확인했다고 보고했다.
+  - `RLSimulationCheck` 실패(5초) 원인 확인과 수정.
+  - 미실행 CTest: `GraphReflectionCheck`, `GraphExecutionCheck`, `SceneArchiveCheck`, `SceneReflectionCheck`.
+  - `BAMENGINE_WITH_EDITOR=OFF` + `BAMENGINE_SHIPPING=ON` 독립 Client 빌드(앞선 2026-11-25·11-29 확인과 같은 범위).
+  - 액션 타임라인 VFX 4단계 수동 통합 검증(패널·편집 씬 격리·복원 수명·Notify 경계·PIE·독립 Client).
+- 반영 문서: `DevelopmentPriorities.md`의 해당 상태 줄(P0-B 남은 항목, 11.6, 11.7, 후보 4 진행 상태).
+- 미기록: 항목별 통과 수치, `RLSimulationCheck`의 실제 실패 원인과 수정 내용, 4단계 체크리스트 항목별 결과. 사용자가 전달하지 않았고 AI는 빌드·테스트를 실행하지 않았다. 이 항목들은 보고된 확인이며 AI가 재현하지 않았다.
+- 남은 미검증은 변하지 않았다: 최종 배포 바이너리 검사, 다른 프로젝트 모듈의 Shipping 빌드, Emscripten/Tint 실 툴체인 빌드, 11.9의 PhysicsMaterial·SceneTransition 후속.
+
 ### [2026-11-30] `InputManager` 가상 입력 계층 (Slime 강화학습 단계 2의 1번)
 
 - 변경: `InputManager`에 가상 입력 계층 추가(`SetVirtualInputEnabled`, `SetVirtualKey`, `SetVirtualMouseButton`, `AddVirtualMouseDelta/Scroll`, `SetVirtualGameplayInput`, `ClearVirtualInput`). 켜면 `Update()`가 SDL을 읽지 않고 가상 값만 쓰며 상대 마우스 캡처를 창 없이 기록한다. 기본 꺼짐이라 기존 경로는 바뀌지 않는다. 계획: [SlimeRLPlan.md](SlimeRLPlan.md) 9절.
@@ -79,8 +124,20 @@ This document tracks implementation details, architectural decisions, and techni
 - 빛샘 관찰(사용자, 빨강·초록 벽 방): ProbeCountX를 올릴수록 빛샘이 줄었다. 천장 높이만 낮춘 경우에는 줄지 않았다. 이전·현재 개수, Size, 벽 두께는 미기록. 프로브 간격이 좁을수록 빛샘이 줄어든다는 정황이며 원인은 확인하지 않았다. 개수 증가에 따른 ProbeGIUpdate 시간, VRAM, 수렴 프레임 수는 미측정.
 - 미검증: Release, 구간 평균, 기능별 메모리, 움직임 잔상·깜빡임의 화면 확인, GTAO 방식 비용, M4 5단계 항목(ProbesPerFrame·간격별 시간, 광원 전환 수렴 프레임).
 
+### [2026-11-29] ProjectSlime 첫 스테이지 블록아웃
+
+- `SlimeFirstStage.bamscene.json`에 시작 점프, 벽타기 면, 천장 이동 구간, 체크포인트/복귀점, 스윙 앵커, 새총 도착 발판과 기존 목표 트리거를 배치했다. 타이틀 Start는 새 씬을 연다. Playground는 보존했다.
+- 씬 JSON 파싱, 엔티티 ID 중복 여부와 체크포인트 자식 참조를 정적으로 확인했다. Editor/PIE 및 Client 실행은 사용자가 확인해야 한다. 목표 트리거는 현재 도착 이펙트만 주며 클리어 UI는 아직 없다. 필요한 폴리지·환경 모델·추가 사운드는 [첫 스테이지 개발 계획](ProjectSlimeStageDevelopmentPlan.md#블록아웃-이후-필요한-에셋)에 정리했다.
+
+### [2026-11-29] ProjectSlime 촉수 스윙과 정밀 홉 표시
+
+- 겹친 촉수 마디를 스플라인을 따라 변형되는 단일 튜브 메시로 교체했다. 착지 예측은 플레이어 충돌체의 실제 위치·스케일과 공중 조향 계산을 사용한다. 렌더링과 물리 경로를 정적으로 확인했으며 PIE에서 이음새와 예측 오차를 확인해야 한다.
+- 촉수는 플레이어 몸체 머티리얼을 공유하며, 굵은 뿌리에서 가는 끝으로 이어지는 캡슐 마디가 약 0.16초 동안 뻗고 놓으면 약 0.12초 동안 회수된다. 스윙 중 장력에 따라 몸체도 고정점 방향으로 변형한다. 소스를 정적으로 확인했으며 실제 유리 굴절과 마디 연결은 PIE에서 확인이 필요하다.
+- Playground 남동쪽에 촉수 고정점과 착지 발판을 배치했다. G 스윙은 촉수 길이를 제한하고 해제 시 속도를 유지한다. Space 충전 중 착지 표시는 실제 발사 속도와 구체 쓸기를 사용한다. 씬 ID와 소스 연결을 정적으로 확인했으며 빌드, 조작감, 예측 정밀도는 미검증이다. [이동 설계](GamePlan/SlimeGame/Slime_Movement_Design_v0.1.md#82-촉수-스윙과-정밀-홉)
+
 ### [2026-11-29] ProjectSlime 체크포인트와 낙사 복귀
 
+- Editor 로그에서 약 50 ms 간격의 수동 재시작 쌍을 확인했다. R/F8은 프레임 업데이트에서 한 번 처리하며 낙사는 콜라이더 없는 높이 기준으로 판정한다. Trail, 접촉 그림자, 구르기 연출은 해당 자식의 변환만 즉시 갱신한다. 빌드와 프레임 시간 재측정은 남아 있다.
 - Playground 서쪽에 체크포인트와 안전한 복귀 위치를 추가했다. 플레이어가 낙사 구역에 들어오면 마지막 체크포인트나 시작점으로 이동하고 속도, 부착, 조준 및 Trail을 초기화한다. `R`은 체크포인트를 지운다. 씬 JSON과 연결을 확인했으며 모듈 빌드, 낙사 후 조작, 반복 복귀는 미검증이다. [첫 스테이지 계획](ProjectSlimeStageDevelopmentPlan.md)
 
 ### [2026-11-29] ProjectSlime Trail 방향과 구르기 입자 가림

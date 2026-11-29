@@ -92,7 +92,7 @@ Engine·Render·Editor·Client 계획에서 무엇을 먼저 연결하고 무엇
     - `Logger.h/.cpp`에 `BAM_SHIPPING` 시 `Trace`/`Info` 컴파일 타임 제거·`std::source_location{}` 비노출·`stderr`/위치 생략, `!BAM_EDITOR` 콘솔 큐 비활성을 적용하고, `GraphExecutionCheck` 계약 검사를 추가했다.
   - **남은 항목**:
     - `ResourceManager.h/.cpp` `#ifdef BAM_EDITOR` 후속 이관.
-    - 별도 `BAMENGINE_WITH_EDITOR=OFF` 및 `BAMENGINE_SHIPPING=ON` 구성의 Engine·Client·프로젝트 모듈 실빌드/ABI 검증.
+    - 별도 `BAMENGINE_WITH_EDITOR=OFF` 및 `BAMENGINE_SHIPPING=ON` 구성의 Engine·Client·프로젝트 모듈 실빌드/ABI 검증 (2026-11-25·11-29 Shipping 패키지 독립 실행 확인과 2026-11-30 사용자 확인 보고로 해소. 최종 배포 바이너리 검사와 다른 프로젝트 모듈은 [BuildConfigurationAndPreprocessing.md](BuildConfigurationAndPreprocessing.md)의 미검증 기록을 따른다).
 - **조치 기준**:
   - [SourceOrganizationGuidelines.md](SourceOrganizationGuidelines.md) 8절 및 [BuildConfigurationAndPreprocessing.md](BuildConfigurationAndPreprocessing.md) 4절에 따라 타깃 매크로 정의와 표준 스트림 정리를 마무리한다.
 - 완료 기준: 영향 타깃에서 필요한 정의가 제공되고 `std::terminate` 및 표준 스트림 직접 호출이 제거된다.
@@ -652,7 +652,7 @@ P4는 삭제된 목표나 구현 불필요 판정이 아니다. 선행 조건·�
   - `AudioMixerCheck` (`AudioMixer` 5대 버스 유효 게인·페이드·3D 거리 감쇠·FMOD 채널 그룹 동기화)
   - `NetworkRpcCheck` (`NetworkRpc` Server/Client/Multicast RPC, Dead Reckoning 스냅샷 외삽, 지연/손실 시뮬레이터)
   - `SceneStreamingCheck` (`ScenePersistenceComponent` `DontDestroyOnLoad`, Additive 서브씬 스트리밍, `AsyncResourceLoader`)
-- 2026-11-23 스프린트 D · 그룹 1 · 그룹 A(1~3) · 그룹 B-4 (`2b2ffbf9`..`c18c8ea2`) 및 렌더링·리소스 스트리밍(`57fafba5`..`a7547fb7`) 구현과 단위 체크 확장까지 반영되었으나, **사용자 실행에서 `RLSimulationCheck` 실패(5초)가 보고되어 상세 로그 확인 및 수정이 필요**하며 `GraphReflectionCheck`, `GraphExecutionCheck`, `SceneArchiveCheck`/`SceneReflectionCheck`, `BAMENGINE_WITH_EDITOR=OFF` + `BAMENGINE_SHIPPING=ON` 독립 Client 빌드 및 UI/PIE 수동 확인은 사용자 실행 검증 대기 상태다([ImplementationLog](ImplementationLog.md) 2026-11-23 항목).
+- 2026-11-23 스프린트 D · 그룹 1 · 그룹 A(1~3) · 그룹 B-4 (`2b2ffbf9`..`c18c8ea2`) 및 렌더링·리소스 스트리밍(`57fafba5`..`a7547fb7`) 구현과 단위 체크 확장까지 반영되었으나, **사용자 실행에서 `RLSimulationCheck` 실패(5초)가 보고되어 상세 로그 확인 및 수정이 필요**하며 `GraphReflectionCheck`, `GraphExecutionCheck`, `SceneArchiveCheck`/`SceneReflectionCheck`, `BAMENGINE_WITH_EDITOR=OFF` + `BAMENGINE_SHIPPING=ON` 독립 Client 빌드 및 UI/PIE 수동 확인은 사용자 실행 검증 대기 상태다([ImplementationLog](ImplementationLog.md) 2026-11-23 항목). **2026-11-30 갱신:** 위 대기 항목(`RLSimulationCheck`, 미실행 CTest, `BAMENGINE_WITH_EDITOR=OFF` + `BAMENGINE_SHIPPING=ON` 독립 Client 빌드, 액션 타임라인 VFX 4단계 수동 통합 검증)을 모두 확인했다고 사용자가 보고했다([ImplementationLog](ImplementationLog.md) 2026-11-30 항목). 항목별 수치·로그는 전달받지 않아 기록하지 않는다.
 - 기준 커밋, 미커밋 범위, 구성, 검사 이름과 실제 실행 개수, 실패 시나리오, UI/GPU 미검증을 기록한다.
 - 소스 전면 이동·싱글턴 전면 교체·모든 문서의 장기 목표 구현을 완료 조건으로 추가하지 않는다.
 
@@ -664,9 +664,9 @@ P4는 삭제된 목표나 구현 불필요 판정이 아니다. 선행 조건·�
 3. **신규 6대 핵심 엔진 시스템 (스프린트 C)**: `.bampak` 리소스 팩 아카이브 포맷·결정적 `PakWriter`·무결성 `PakReader`·`PakMountManager`(`PakArchiveCheck`), `SaveGameManager` 원자적 슬롯 저장(`.tmp` + `MoveFileExW`)·메타데이터·체크포인트 캡처/복원(`SaveGameCheck`), `NavGrid` 8방향 A* 코너 컷 방지·직선화 스무딩·`NavAgentComponent`·`AIPerceptionComponent`·`NavigationSystem`(`NavigationAICheck`), `AudioMixer` 5대 버스 유효 게인·페이드·3D 거리 감쇠·FMOD 채널 그룹 동기화(`AudioMixerCheck`), `NetworkRpc` Server/Client/Multicast RPC·Dead Reckoning 외삽·지연/손실 시뮬레이터(`NetworkRpcCheck`), `ScenePersistenceComponent` `DontDestroyOnLoad`·Additive 서브씬 스트리밍·`AsyncResourceLoader`(`SceneStreamingCheck`).
 4. **스프린트 D · 그룹 1 · 그룹 A(1~3) · 그룹 B-4 (`2b2ffbf9`..`c18c8ea2`, 실빌드/테스트 검증 대기 포함)**:
    - 시네마틱 카메라 컷/스플라인 시퀀서 트랙 및 `AnimationTimelinePanel` 저작 UI(`2b2ffbf9`, `06487b72`), `.bampak` 2-팩 패키징 및 독립 `ClientGameRuntime` 자동 마운트·오디오 믹서/비동기 로더 부트(`b2419fbd`, `ffdc7b09`), `NavGrid` 원클릭 베이크·셀 오버레이(`f0d67432`, `d81847c1`, `40c91851`).
-   - 비주얼 스크립팅 노드 확장 총 25종(`3263d3a5` 15종 + `97c69d29` 10종), `SceneRLEnvironment`·`VectorizedRLEnvironment`·`RLServer` `VEC_*` 프로토콜 + 동적 장애물 커리큘럼·다중 웨이포인트·`SaveGame` 스냅샷(`e66c3e76`, `8f9f3154` — **`RLSimulationCheck` 실패(5초) 원인 확인 필요**).
+   - 비주얼 스크립팅 노드 확장 총 25종(`3263d3a5` 15종 + `97c69d29` 10종), `SceneRLEnvironment`·`VectorizedRLEnvironment`·`RLServer` `VEC_*` 프로토콜 + 동적 장애물 커리큘럼·다중 웨이포인트·`SaveGame` 스냅샷(`e66c3e76`, `8f9f3154` — **`RLSimulationCheck` 실패(5초) 원인 확인 필요** → 2026-11-30 사용자 확인 완료 보고, 11.6 첫 문단 갱신 참조).
    - `BAM_EDITOR=0/1`·No-Op 스텁·`BAM_SHIPPING` 로깅 스트립(`2489e74e`, `BuildConfigurationAndPreprocessing.md`), `ResolveResourceHandle` 리팩터링 파일럿 1단계(`c18c8ea2`, `CodeRefactoringPlan.md`).
-   - 차기 후속 우선순위: (1) `RLSimulationCheck` 실패(5초) 로그 확인 및 수정·미검증 CTest(`GraphReflectionCheck`, `GraphExecutionCheck`, `SceneArchiveCheck`, `SceneReflectionCheck`, `BAMENGINE_WITH_EDITOR=OFF` + `BAMENGINE_SHIPPING=ON` Client) 검증, (2) 그룹 B-5 에디터 UX 일관성 점검(`SettingsPanel`/`BuildProfilePanel`/`AnimationTimelinePanel`), (3) `ResourceManager.h/.cpp` `#if BAM_EDITOR` 후속 이관.
+   - 차기 후속 우선순위: (1) `RLSimulationCheck` 실패(5초) 로그 확인 및 수정·미검증 CTest(`GraphReflectionCheck`, `GraphExecutionCheck`, `SceneArchiveCheck`, `SceneReflectionCheck`, `BAMENGINE_WITH_EDITOR=OFF` + `BAMENGINE_SHIPPING=ON` Client) 검증 [2026-11-30 사용자 확인 완료 보고], (2) 그룹 B-5 에디터 UX 일관성 점검(`SettingsPanel`/`BuildProfilePanel`/`AnimationTimelinePanel`), (3) `ResourceManager.h/.cpp` `#if BAM_EDITOR` 후속 이관.
 
 2026-11-22 사용자 선택으로 Render M3의 DXR 방향광 그림자 1차를 진행했다. 구현 범위와 남은 검증은 [RenderingDevelopmentPlan](RenderingDevelopmentPlan.md#m3-dxr-그림자--반사)을 따른다.
 
@@ -712,7 +712,7 @@ P4는 삭제된 목표나 구현 불필요 판정이 아니다. 선행 조건·�
      - `ActionTimelineAsset`/`ActionTimelineSystem`/`AnimationTimelinePanel`의 `SpawnCompositeVFX` 본 소켓 스폰·`SocketAttachmentComponent` 실시간 추적·지속형 `ActionVFXHoldComponent` 해제·`ActionTimelineEvents` 기본 구현 완료.
      - `CompositeVFXSystem` Geometry/ForwardTransparent 블렌드 필터 교정(허공 흙갈색 탁화 해소), `forwardParticlePS.hlsl` 정면 알파 완화(`0.90`), `VFXEditorPanel::ToggleAirMode()` 공중 프리뷰 토글 완료(9.9절 가상 환경광 보정은 2026-11-19 정정으로 철회).
      - **2026-11-22 전투 연동 반영:** `GameplayCombatSystem` 단일 공격 내 중복 피격 방지(피격자 해시셋 캐싱), 넉백 벡터 계산, 상호작용 질의 및 `ActionTimelineSystem` `"HitboxOn"` / `"HitboxOff"` 노티파이 창 수명 연동을 완료하고 `ActionTimelinePlaybackCheck` 단위 테스트를 통과했다 (`24288084`, `952b112a`).
-   - **현재 진행 상태 (2026-11-20)**: 1~3단계 코드와 회귀 검사 사례를 반영했다. 빌드·CTest·로캘 생성·PIE·독립 Client 검증은 실행하지 않았으며, 4단계 수동 통합 검증이 남아 있다. 세부 체크리스트와 명령은 [AnimationPipelineIntegrationPlan.md](AnimationPipelineIntegrationPlan.md) 5·7절을 따른다.
+   - **현재 진행 상태 (2026-11-20)**: 1~3단계 코드와 회귀 검사 사례를 반영했다. 빌드·CTest·로캘 생성·PIE·독립 Client 검증은 실행하지 않았으며, 4단계 수동 통합 검증이 남아 있다(2026-11-30 사용자가 확인 완료를 보고했으나 체크리스트 항목별 결과는 전달받지 못했다). 세부 체크리스트와 명령은 [AnimationPipelineIntegrationPlan.md](AnimationPipelineIntegrationPlan.md) 5·7절을 따른다.
      - 1단계: Gameplay 페이즈 분리, 인스펙터 재생의 독립 프리뷰 라우팅, Animator 소유권 기반 복원과 타임라인 컴포넌트 제거 훅을 반영했다.
      - 2단계: 프리뷰·런타임이 공용 시간/Notify 교차 판정 helper를 사용하고, 포즈 갱신 뒤 Notify를 검사하도록 정렬했다. `ActionTimelinePlaybackCheck`를 추가했지만 실행하지 않았다.
      - 3단계: 모델 경로 저장 시 가상 URI 정규화, 클립·스켈레톤·소켓·범위 진단, 기본 스프라이트·파티클 머티리얼의 셰이더 URI 정규화를 반영했다.
@@ -731,7 +731,7 @@ P4는 삭제된 목표나 구현 불필요 판정이 아니다. 선행 조건·�
 
 ### 11.7 2026-11-23 사용자 요청 반영 작업 순서
 
-사용자가 요청한 지형 확장·그래프 바인딩 피커·이름 변경 실패·액션 3초 지연·디스토션·시퀀서 필요성을 점검하고 다음 순서로 재정립했다. 11.6의 P0 잔여(`RLSimulationCheck` 실패, 미실행 CTest)는 계속 우선한다.
+사용자가 요청한 지형 확장·그래프 바인딩 피커·이름 변경 실패·액션 3초 지연·디스토션·시퀀서 필요성을 점검하고 다음 순서로 재정립했다. 11.6의 P0 잔여(`RLSimulationCheck` 실패, 미실행 CTest)는 계속 우선한다(2026-11-30 사용자 확인 완료 보고로 해소, 11.6 첫 문단 참조).
 
 | 순서 | 작업 | 선행 | 완료 기준 | 상태 |
 |---|---|---|---|---|
@@ -926,5 +926,5 @@ ProjectSlime의 다음 게임 제작 작업은 첫 코스, 체크포인트·리�
 |---|---|---|
 | **`DataTableEditor` 컬럼 편집 & 중복 키 하이라이트** | `Editor/Source/ImGui/ResourceEditor/DataTableEditor.*`, `Engine/Source/Gameplay/DataTable.*` | 컬럼 추가·삭제와 `Id`/`id` 중복 행 표시를 구현했다. 2026-11-29 Editor UI 사용자 확인과 CTest 전체 통과를 기록했다. |
 | **2D 타일맵 원웨이(단방향) 플랫폼 충돌 연동** | `Engine/Source/Tilemap/`, `Engine/Source/Physics/` | 레이어별 단방향 충돌을 구현했다. Test 프로젝트 PIE에서 상승 통과, 하강 착지, 빈 셀 통과를 사용자 확인했다. 2026-11-29 CTest 전체 통과를 사용자가 확인했다. |
-| **`SceneTransitionManager` 로딩 진행률·문구 훅 확장** | `Engine/Source/World/Scene/SceneTransitionManager.*`, `GameViewportPanel`, `ClientRenderPipeline` | `SetLoadingMessage` / `GetLoadingMessage` / `GetProgress` API 추가 및 페이드 화면 위 로딩 안내 문구·진행 상태 표시 |
-| **`PhysicsMaterial` 에디터·`ResourceManager` 확장자 로더 통합** | `Engine/Source/Resource/`, `Editor/Source/ImGui/` | `.bamphysmat.json` 자동 로더 등록(`EResourceType::PhysicsMaterial`), 콘텐츠 브라우저 생성 메뉴 및 전용 인스펙터 편집 연결 |
+| **`SceneTransitionManager` 로딩 진행률·문구 훅 확장** | `Engine/Source/World/Scene/SceneTransitionManager.*`, `GameViewportPanel`, `ClientRenderPipeline` | **2026-11-30 방향 변경:** 로딩 문구·진행 바 UI는 게임(클라이언트) 책임이라 엔진에 넣지 않는다. 엔진은 **비동기 씬 로드와 상태 조회 API(`GetState`·`GetFadeAlpha`·`GetProgress`)만 노출**한다. 현재 `ExecuteLoad()`는 `SceneManager::LoadScene`을 한 프레임에 동기 호출하므로 진행률이 의미 없고, 비동기 로드가 선행 조건이다. **같은 날 코드 반영(빌드·실행 검증 대기):** `SceneManager::BeginAsyncLoadScene/StepAsyncLoadScene/CancelAsyncLoadScene/GetAsyncLoadState/GetAsyncLoadProgress`와 `SceneTransitionManager::GetProgress/GetTargetScenePath`. 파일 읽기·파싱만 백그라운드이고 씬 생성·열기는 메인 스레드 한 프레임이라 그 프레임의 정지는 남는다. 2026-11-30 빌드·테스트 통과를 사용자가 보고했으나 큰 씬이 없어 비동기 효과는 미확인이다 |
+| **`PhysicsMaterial` 에디터·`ResourceManager` 확장자 로더 통합** | `Engine/Source/Resource/`, `Editor/Source/ImGui/` | `.bamphysmat.json` 자동 로더 등록(`EResourceType::PhysicsMaterial`), 콘텐츠 브라우저 생성 메뉴 및 전용 인스펙터 편집 연결. **2026-11-30 코드 반영(빌드·실행 검증 대기):** `.bamphysmat(.json)` 로더는 이미 등록돼 있어 `EResourceType::PhysicsMaterial`(열거형 끝)만 추가했고, 생성 메뉴·아이콘·전용 편집기(`PhysicsMaterialEditor`, 저장·Undo·단축키)·핫 리로드·누락 리소스 복구 선택기를 연결했다. 인스펙터의 `PhysicsMaterial` 직접 표시는 기존 구현을 그대로 쓴다 |

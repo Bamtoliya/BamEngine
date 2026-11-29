@@ -627,6 +627,8 @@ Editor는 프로젝트의 대상 플랫폼과 빌드 구성을 선택하고
   - **인스펙터 계열 표 스타일**: 리플렉션 인스펙터와 리소스 편집기 속성 표는 `EditorUI::InspectorPropertyTableStyle()`(글꼴 기준 라벨 폭·셀 여백)을 사용한다. 설정 패널은 `PropertyTableStyle` 기본값을 유지한다.
   - **값 위젯**: 편집 대상이 리플렉션 등록 타입(`STRUCT`/`PROPERTY`)이면 필드를 손으로 다시 그리지 않고 `ReflectionPropertyDrawer::DrawPropertyTable` / `DrawValue`에 맡긴다. 드래그 속도·범위·색상 표시는 `STEP`, `RANGE`, `COLOR_PROPERTY` 메타데이터로 표현한다. 리플렉션으로 표현할 수 없는 UI(예: 커브 프리셋 버튼, 타임라인 편집 경로를 거치는 값)만 같은 행 API로 직접 그린다.
   - **전용 타입 위젯**: 일반 중첩 표로 읽기 어려운 타입은 `DrawValue`의 타입 분기에 전용 위젯을 둔다(예: `ColliderShape`, `FloatCurve` 그래프 편집기). 분기는 일반 중첩 구조체 분기보다 앞에 둔다.
+- **위젯 라벨은 라벨 열에 둔다(2026-11-30)**: 슬라이더·드래그·입력·콤보처럼 값을 편집하는 위젯은 `ImGui::SliderFloat("라벨", ...)`처럼 라벨을 위젯 오른쪽에 붙이지 않는다. `EditorUI::BeginPropertyTable` / `PropertyRow(labelKey)` / `EndPropertyTable`로 라벨 열을 만들고, 값 위젯은 `ImGui::SetNextItemWidth(-FLT_MIN)` 뒤에 `"##고유ID"`로 그린다. 새 공통 헬퍼를 두지 않고 기존 표 API를 그대로 쓴다. 체크박스처럼 라벨이 오른쪽에 오는 것이 관례인 위젯과 표로 나눌 수 없는 한 줄 인라인 컨트롤(재생 속도 등)은 예외이며, 인라인일 때는 `AlignTextToFramePadding` + 라벨 텍스트 + `SameLine` + 값 위젯 순서로 라벨을 값 왼쪽에 둔다.
+  - **자동 크기 창(모달·팝업·메뉴)**: 값 열을 남은 폭으로 늘리면 창 폭이 정해지지 않으므로 `EditorUI::BeginSettingsTable(id, 2, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_SizingFixedFit)` 뒤에 `TableSetupColumn("##Label", WidthFixed, 글꼴*N)`, `TableSetupColumn("##Widget", WidthFixed, 글꼴*M)`로 두 열을 글꼴 기준 고정 폭으로 두고 `EndSettingsTable`로 닫는다. 패널 본문은 `InspectorPropertyTableStyle()`의 표를 쓴다.
 - **초기화(Reset to Default) 버튼**: 기본값에서 변경된 속성은 우측에 `↺` 리셋 아이콘 버튼(폭 `GetFrameHeight()`)을 일관되게 제공하여 손쉬운 복원을 지원한다.
   - 현재 구현 상태(2026-11-17): 리플렉션 인스펙터는 `RESET_VALUE` 또는 `DEFAULT` 메타데이터가 있는 스칼라 숫자 속성에 우클릭 컨텍스트 메뉴(`Inspector.ResetToDefault`)를, 벡터 속성에 축별 초기화를 제공하며, 표준으로 정한 `↺` 버튼은 아직 구현되지 않았다. 버튼을 도입할 때는 `PropertyLabel`의 `reservedRightWidth`로 공간을 예약한다.
 - **카테고리 구분**: 속성 그룹 구분 시 들쑥날쑥한 라벨 텍스트 대신 통일된 접힘 노드와 일관된 들여쓰기 폭을 적용한다. 리플렉션 속성의 카테고리 규칙은 다음과 같다.
@@ -664,7 +666,8 @@ Editor는 프로젝트의 대상 플랫폼과 빌드 구성을 선택하고
 - **필수 (편집 가능한 리소스 편집기)**
   1. **공통 3줄 구성**: 메뉴(`DrawCustomToolbar`) → 퀵액세스(`DrawCustomQuickAccess`) → 작업 영역(`DrawCustomContent`). 메뉴와 퀵액세스의 같은 기능은 같은 함수를 호출한다.
   2. **파일 메뉴**: `저장`과 `닫기`를 둔다. `DrawCustomToolbar`를 재정의하면 기본 구현의 `닫기`가 사라지므로 공통 `DrawCloseMenuItem()`을 호출한다. 새 파일을 만들 수 있는 편집기는 `다른 이름으로 저장`도 둔다.
-  3. **퀵액세스 저장 버튼**: 아이콘 버튼으로 두고, 툴팁에 `GetShortcutHint()`로 단축키를 함께 표시한다(4항).
+  3. **퀵액세스 버튼 줄**: 같은 줄에 놓는 버튼은 한 `EditorUI::ToolbarLayout` 객체로만 그린다. 툴바 밖에서 따로 그린 버튼(`EditorUI::IconButton` 직접 호출)이 앞에 있으면 뒤따르는 `toolbar.Icon`이 같은 줄로 이어지지 않아 줄이 바뀐다. 경로 복사는 `DrawCopyResourcePath(toolbar)`로 같은 레이아웃에 그린다.
+  3-1. **퀵액세스 저장 버튼**: 아이콘 버튼으로 두고, 툴팁에 `GetShortcutHint()`로 단축키를 함께 표시한다(4항).
   4. **전용 단축키 문맥과 저장 단축키**: 편집기 전용 `EShortcutContext`를 두고 `<문맥>.Save`(기본 `Ctrl+S`)를 `EditorActionRegistry`에 로컬 액션으로 등록한다. 로컬 액션의 `CanExecute`가 false여도 씬 저장으로 넘어가지 않는다(14절).
   5. **미저장 표시**: `HasUnsavedResourceChanges()`가 실제 편집에만 true가 된다. 열기·표시·언어 전환만으로 켜지지 않고(UX-4.1), 저장 성공 시 해제되며, 저장 실패 시 유지된다. 이 값이 창 제목 `*`, 앱 종료 확인, 다른 에셋 열기 차단에 그대로 쓰인다.
   6. **문서 교체 확인**: 새로 만들기·열기·드롭·동기화처럼 현재 문서를 바꾸는 사용자 동작은 `RunWithDiscardConfirmation`을 거친다(2항).
