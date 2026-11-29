@@ -2,6 +2,18 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-11-30] M4 프로브 GI·AO·TAA 성능 재측정 (릴리스, RTX 4090, 각 100프레임)
+
+- 조건: 같은 Scene View에서 `Saved/PerfCaptures/M4_*.csv` 6개(BASE, TAA, RTAO, GTAO, GI, ALL_RTAO). 이 순서로 한 번씩 측정했고 드로우 18~19. 씬·카메라 고정 여부와 기능 전환 방식은 기록하지 않았다. 평균 ms(패스 GPU는 표준편차 생략).
+- 총량: `TotalGPUMs` BASE 2.98 / TAA 2.79 / RTAO 3.36 / GTAO 3.45 / GI 3.18 / ALL 3.85. 총 CPU·프레임 시간은 6.8~7.0 / 7.0~7.1로 차이 없음.
+- 기능별 패스(평균): TAA `TemporalAAPass` 0.48. RTAO `RaytracedAOPass` 0.24 + `AmbientOcclusionTemporalPass` 0.52. GTAO `ScreenSpaceAOPass` 0.70 + `AmbientOcclusionTemporalPass` 0.59. GI `ProbeGIUpdate` 0.23(하위 거리 0.06, 조도 0.06, 재배치 0.06, 추적 0.06). 기능 패스는 `LightingPass`에 중첩되어 LightingPass가 늘어난다(BASE 1.51 → RTAO 2.30, GTAO 2.58, GI 1.78).
+- 비용 순위(패스 합 기준): GTAO(약 1.3) > RTAO(약 0.76) > TAA(0.48) > GI(약 0.23). 이 씬에서 프로브 GI는 가장 싸다. ALL_RTAO의 LightingPass 2.42는 기능 합과 대체로 맞는다(GI 0.18, RTAO 0.69).
+- 측정 순서 영향 의심: BASE의 작은 패스(Geometry 0.265, Grid 0.024, ShadowPass 0.053)가 이후 5개(0.185~0.217, 0.017~0.020, 0.038~0.044)보다 모두 약 20% 높다. 기능과 무관한 일관된 차이라 BASE는 GPU 클럭 워밍업 전에 측정되었을 가능성이 있다. 그래서 BASE 대비 `TotalGPUMs` 증가량은 기능별 비용으로 쓰지 않았다. BASE를 마지막에 다시 측정해야 한다.
+- 메모리: VRAM BASE 2049MB, 나머지 5개 모두 2092MB(+43MB), 디스크립터 66132 → 66138. 기능이 달라도 값이 같아 기능별 비용을 분리하지 못했다. 처음 켠 기능에서 +43MB가 생기고 이후 해제되지 않았거나, 모든 기능이 같은 자원을 공유하는 것으로 보이나 원인은 확인하지 못했다. 앞선 Debug 측정의 +86MB와도 값이 다르다. 분리하려면 기능마다 에디터를 재시작해 측정해야 한다.
+- 변동: `Bloom_Prefilter`(표준편차 0.31 > 평균 0.20), GI의 `ForwardPass`(0.22, 표준편차 0.34)와 `PPPass_0`(0.16)처럼 스파이크가 있다. 100프레임 평균이라 이런 패스는 신뢰하기 어렵다.
+- 이전 기록의 의문: LightingPass가 기능 켬/끔과 맞지 않게 움직인 것은 AO·GI 패스가 LightingPass에 중첩되어서로 설명된다(위 값 일치). 단 TAA만 켰을 때 LightingPass가 1.51 → 1.21로 줄어든 것은 BASE 워밍업 문제로 보이며 확인하지 못했다.
+- 미검증: BASE 재측정, 반복 측정, 기능별 VRAM 분리, 광원 전환 수렴 프레임, ProbeCount별 비용, 화면 품질.
+
 ### [2026-11-30] `TotalGPUTimeMs` 계산 수정과 확인
 
 - 변경: `RHIPassMetric::Depth` 추가, `DirectX12RHI::EndMetricsFrame`이 같은 렌더 호출의 `Depth` 0 패스 GPU 시간을 합산한다. 이전에는 마지막으로 회수한 스왑체인 프레임 하나의 합이 호출과 무관하게 들어가 약 0.25ms로 고정됐다(커밋 `212ae76c`).
