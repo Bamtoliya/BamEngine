@@ -166,3 +166,15 @@
   - **기준 변경(사용자 결정):** 접촉이 많은 물리에서는 작은 차이가 증폭되므로 "최대 오차 0.1 m 미만"은 합격 기준으로 쓰지 않는다. 합격 기준은 같은 입력이 같은 지점(체크포인트·목표)에 도달하는가로 하고 오차 수치는 참고용이다.
   - 남은 위험: 이 재생은 렌더 프레임이 있는 PIE에서만 확인했다. 헤드리스에서 `OnUpdate` 의존 상태가 없을 때 규칙이 달라지는지는 9.3의 3번에서 같은 기록을 재생해 비교한다.
   - 진단용으로 `SlimeDemoSystem`이 재생 중 100스텝마다, 그리고 오차가 0.001 m를 넘은 첫 40스텝을 로그로 남긴다(빌드 후 확인됨).
+
+### 9.5 3번 조사 결과 (2026-11-30, 코드 읽기, 실행 없음)
+
+- **`Runtime`은 렌더러 없이 만들 수 없다.** `Runtime::Create`가 `RendererDesc.rhiDesc`를 필수로 요구하고(`Runtime.cpp` 24행) `Renderer`, `SamplerManager`, 라이트·레이트레이싱 매니저를 RHI로 만든다. 헤드리스 호스트는 `Runtime`을 쓰지 말고 필요한 매니저만 직접 만들어야 한다(`SceneRLEnvironment`, `ResourcePreloaderCheck`가 선례). `ResourceManager`는 RHI 없이 동작하고 업로드를 건너뛰는 헤드리스 경로가 있다(`ResourcePreloaderCheck.cpp` 331행).
+- **`SlimeMovementSystem::OnFixedUpdate`의 외부 의존.**
+  - 사운드(`PlaySlimeSfx`)는 `AudioManager`·`ResourceManager`가 없으면 즉시 반환한다(`SlimeMovementSystem.cpp` 110행). 오디오는 헤드리스에서 문제 없다.
+  - `ResourceManager::Get()`을 가드 없이 쓰는 곳이 많다: 재질(`Slime_Base`, `Slime_Eye`, `Slime_Bubble`, `Slime_AimDot`), 파티클 효과, `SphereMesh`, 물리 재질(`Project://PhysicsMaterials/Slime_*.bamphysmat.json`, 1775행). `ResourceManager`가 반드시 만들어져 있어야 하고, `Project://` 경로가 해석되어야 한다.
+  - 물리 재질은 마찰·반발에 영향을 주므로 헤드리스에서도 실제로 로드되어야 PIE와 같은 규칙이 된다. 로드 실패 시 조용히 건너뛰므로(`IsValid` 검사) 헤드리스 검증에서 반드시 로드 여부를 확인해야 한다.
+  - 시각 효과(눈, 거품, 에임 점, 트레일)는 `OnUpdate`와 `HandlePlayerInputAndMovement` 일부에서 생성한다. 물리 결과와 무관한지는 확인하지 못했다.
+- **`OnFixedUpdate`가 하는 일은 입력만이 아니다.** `EnsureRoundPipes`, `SyncSceneSlimes`, 접촉 갱신, 분열·합체, 트리거 기믹 처리(`ProcessTriggerGimmicks`)를 한다. 따라서 체크포인트·낙사·기믹은 이 함수에 포함되고, 별도 시스템은 필요 없다. 카메라는 `SpringArmSystem`·`CameraSystem` 등 다른 시스템이 갱신하며, 이동 방향이 카메라 yaw에 의존하므로 헤드리스에서는 이 둘을 어떻게 대신할지 결정해야 한다.
+- **미확인:** 첫 코스 씬을 렌더러 없이 로드하는 데 필요한 최소 매니저, 컴포넌트 리플렉션 등록 방법, 게임 모듈 DLL을 헤드리스 호스트가 로드하는 경로, 변형·카메라 등 `OnUpdate` 상태가 물리에 영향을 주는지.
+- **다음 작업(제안):** 헤드리스 호스트를 `Engine/examples`에 작은 검사 프로그램으로 만든다(`ReflectionRegistry`, `ResourceManager`, `SceneManager`, 모듈 로드, `PhysicsSystem`·`TransformSystem`·`SlimeMovementSystem`만 등록, `Scene` 로드 후 `FixedUpdate`만 호출). 같은 시연 CSV를 재생해 PIE와 같은 지점에 도달하는지 비교한다.
