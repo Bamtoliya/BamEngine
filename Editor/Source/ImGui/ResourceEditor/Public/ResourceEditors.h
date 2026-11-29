@@ -9,4 +9,5 @@
 #include "ParticleEditorPanel.h"
 #include "VFXEditorPanel.h"
 #include "TerrainLayerEditor.h"
+#include "PhysicsMaterialEditor.h"
 #include "DataTableEditor.h"

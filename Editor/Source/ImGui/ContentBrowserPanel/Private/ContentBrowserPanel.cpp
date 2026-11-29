@@ -5,6 +5,7 @@
 #include "PickerAssetCatalog.h"
 #include "AssetPathRelocation.h"
 #include "PluginPanel.h"
+#include "PhysicsMaterial.h"
 #include "ResourceManager.h"
 #include "ActionTimelineAsset.h"
 #include "ContentBrowserGridItem.h"
@@ -1376,6 +1377,11 @@ void ContentBrowserPanel::GridViewContextMenu(const filesystem::path& path)
 			if (ImGui::MenuItem((ICON_FA_LAYER_GROUP " " + LOCAL_LABEL("ContentBrowser.CreateTerrainLayer")).c_str()))
 			{
 				CreateEmptyTerrainLayer(m_CurrentDirectory);
+			}
+
+			if (ImGui::MenuItem((ICON_FA_WEIGHT_HANGING " " + LOCAL_LABEL("ContentBrowser.CreatePhysicsMaterial")).c_str()))
+			{
+				CreateEmptyPhysicsMaterial(m_CurrentDirectory);
 			}
 
 			if (ImGui::MenuItem((ICON_FA_FIRE " " + LOCAL_LABEL("ContentBrowser.CreateEffect")).c_str()))
@@ -3840,6 +3846,27 @@ void ContentBrowserPanel::CreateEmptyTerrainLayer(const filesystem::path& path)
 	if (!saved)
 	{
 		EDITOR_LOG_WARN("Terrain layer creation failed: could not write file {}", Engine::Unicode::WideToUtf8(outputPath.wstring()));
+		return;
+	}
+	RequestRefresh();
+	QueueCreatedAssetRename(outputPath);
+}
+
+void ContentBrowserPanel::CreateEmptyPhysicsMaterial(const filesystem::path& path)
+{
+	if (!CanTransferTo(path))
+		return;
+	const filesystem::path outputPath = GenerateUniqueAssetPath(path, L"NewPhysicsMaterial", Engine::PhysicsMaterial::FileSuffix);
+
+	// 기본값을 리플렉션으로 저장해 현재 구조와 항상 일치시킨다. 값은 물리 재질 편집기에서 바꾼다.
+	auto* asset = Engine::PhysicsMaterial::CreateEmpty();
+	if (!asset)
+		return;
+	const bool saved = asset->SaveToFile(outputPath);
+	Engine::ResourceManager::DestroyUnregisteredResource(asset);
+	if (!saved)
+	{
+		EDITOR_LOG_WARN("Physics material creation failed: could not write file {}", Engine::Unicode::WideToUtf8(outputPath.wstring()));
 		return;
 	}
 	RequestRefresh();

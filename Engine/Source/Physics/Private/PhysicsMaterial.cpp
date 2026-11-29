@@ -55,33 +55,28 @@ bool PhysicsMaterial::LoadFromFile(const std::filesystem::path& path)
 {
 	archive::JsonArchive ar;
 	if (!ar.LoadFromFile(ResolvePhysicsMaterialPath(path))) return false;
+
+	// 리소스 아카이브(AssetHeader의 매직·리소스 타입·버전 검증)만 받는다. 단순 JSON 객체·배열은 거부한다.
+	// 읽기나 값 검증에 실패하면 기존 값을 그대로 유지한다.
 	const std::wstring identityKey = m_Key;
 	const std::wstring identityPath = m_Path;
-	bool read = static_cast<bool>(ReadArchive(ar));
-	if (!read)
-	{
-		// Resource 메타 필드(m_Key/m_Path 등)가 생략된 간편 평면 JSON 포맷도 관대하게 지원한다.
-		bool anyField = false;
-		if (ar.Read("StaticFriction", StaticFriction)) anyField = true;
-		if (ar.Read("DynamicFriction", DynamicFriction)) anyField = true;
-		if (ar.Read("Restitution", Restitution)) anyField = true;
-		uint32 frictionCombineVal = static_cast<uint32>(FrictionCombine);
-		if (ar.Read("FrictionCombine", frictionCombineVal) && frictionCombineVal <= static_cast<uint32>(EPhysicsCombineMode::Maximum))
-		{
-			FrictionCombine = static_cast<EPhysicsCombineMode>(frictionCombineVal);
-			anyField = true;
-		}
-		uint32 restitutionCombineVal = static_cast<uint32>(RestitutionCombine);
-		if (ar.Read("RestitutionCombine", restitutionCombineVal) && restitutionCombineVal <= static_cast<uint32>(EPhysicsCombineMode::Maximum))
-		{
-			RestitutionCombine = static_cast<EPhysicsCombineMode>(restitutionCombineVal);
-			anyField = true;
-		}
-		read = anyField;
-	}
+	const f32 staticFriction = StaticFriction;
+	const f32 dynamicFriction = DynamicFriction;
+	const f32 restitution = Restitution;
+	const EPhysicsCombineMode frictionCombine = FrictionCombine;
+	const EPhysicsCombineMode restitutionCombine = RestitutionCombine;
+
+	const bool read = static_cast<bool>(ReadArchive(ar));
 	m_Key = identityKey;
 	m_Path = identityPath;
-	return read;
+	if (read && HasValidParameters()) return true;
+
+	StaticFriction = staticFriction;
+	DynamicFriction = dynamicFriction;
+	Restitution = restitution;
+	FrictionCombine = frictionCombine;
+	RestitutionCombine = restitutionCombine;
+	return false;
 }
 
 bool PhysicsMaterial::IsPhysicsMaterialFile(const std::filesystem::path& path)

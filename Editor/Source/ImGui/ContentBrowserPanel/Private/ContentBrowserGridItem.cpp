@@ -159,6 +159,9 @@ ContentBrowserGridItem::AssetVisualDesc ContentBrowserGridItem::DescribeAssetVis
 			// 지형 레이어 (TerrainLayerAsset)
 			{ ".bamterrainlayer.json", ICON_FA_LAYER_GROUP,        ImVec4(0.45f, 0.70f, 0.25f, 0.38f), ImVec4(0.55f, 0.80f, 0.35f, 1.0f), "LAYER" },
 			{ ".bamterrainlayer",      ICON_FA_LAYER_GROUP,        ImVec4(0.45f, 0.70f, 0.25f, 0.38f), ImVec4(0.55f, 0.80f, 0.35f, 1.0f), "LAYER" },
+			// 물리 재질 (PhysicsMaterial)
+			{ ".bamphysmat.json",    ICON_FA_WEIGHT_HANGING,      ImVec4(0.55f, 0.55f, 0.70f, 0.38f), ImVec4(0.70f, 0.70f, 0.90f, 1.0f), "PHYSMAT" },
+			{ ".bamphysmat",         ICON_FA_WEIGHT_HANGING,      ImVec4(0.55f, 0.55f, 0.70f, 0.38f), ImVec4(0.70f, 0.70f, 0.90f, 1.0f), "PHYSMAT" },
 			// [신규] Save Data (세이브 게임)
 			{ ".bamsave.json",       ICON_FA_FLOPPY_DISK,         ImVec4(0.20f, 0.80f, 0.65f, 0.38f), ImVec4(0.35f, 0.95f, 0.78f, 1.0f), "SAVE" },
 			{ ".save.json",          ICON_FA_FLOPPY_DISK,         ImVec4(0.20f, 0.80f, 0.65f, 0.38f), ImVec4(0.35f, 0.95f, 0.78f, 1.0f), "SAVE" },

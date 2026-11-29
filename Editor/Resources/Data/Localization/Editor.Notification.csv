@@ -62,3 +62,4 @@ Notification,CompilingNamedModule,Building {0}...,{0} 빌드 중...
 Notification,NamedModuleBuildFailed,{0} build failed. See the console.,{0} 빌드 실패. 콘솔을 확인하세요.
 Notification,NamedModuleBuildSucceeded,{0} build succeeded.,{0} 빌드 성공.
 Notification,TerrainLayerHotReloaded,Terrain Layer Hot-Swapped,지형 레이어 핫 리로드 완료
+Notification,PhysicsMaterialHotReloaded,Physics Material Hot-Swapped,물리 재질 핫 리로드 완료

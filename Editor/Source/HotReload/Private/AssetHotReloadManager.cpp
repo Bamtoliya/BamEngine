@@ -8,6 +8,7 @@
 #include "MaterialInstance.h"
 #include "ActionTimelineAsset.h"
 #include "TerrainLayerAsset.h"
+#include "PhysicsMaterial.h"
 #include "Logger.h"
 #include "NotificationManager.h"
 #include "PlatformPath.h"
@@ -17,7 +18,7 @@
 
 namespace
 {
-	enum class EAssetReloadKind { Unsupported, Texture, Material, Mesh, ActionTimeline, TerrainLayer, Localization };
+	enum class EAssetReloadKind { Unsupported, Texture, Material, Mesh, ActionTimeline, TerrainLayer, PhysicsMaterial, Localization };
 
 	std::wstring LowerAscii(std::wstring value)
 	{
@@ -63,6 +64,9 @@ namespace
 
 		if (name.ends_with(L".bamterrainlayer.json") || name.ends_with(L".bamterrainlayer"))
 			return EAssetReloadKind::TerrainLayer;
+
+		if (name.ends_with(L".bamphysmat.json") || name.ends_with(L".bamphysmat"))
+			return EAssetReloadKind::PhysicsMaterial;
 
 		if (IsLocalizationDirectory(path) || (IsLocalizationDirectory(path.parent_path()) && IsLocalizationFile(path)))
 			return EAssetReloadKind::Localization;
@@ -335,6 +339,7 @@ void AssetHotReloadManager::Update()
 		case EAssetReloadKind::Mesh: ProcessModifiedMesh(file); break;
 		case EAssetReloadKind::ActionTimeline: ProcessModifiedTimeline(file); break;
 		case EAssetReloadKind::TerrainLayer: ProcessModifiedTerrainLayer(file); break;
+		case EAssetReloadKind::PhysicsMaterial: ProcessModifiedPhysicsMaterial(file); break;
 		case EAssetReloadKind::Localization:
 			if (IsProjectLocalizationEvent(file)) reloadProject = true;
 			else ProcessModifiedLocalization(file);
@@ -503,6 +508,24 @@ void AssetHotReloadManager::ProcessModifiedTerrainLayer(const std::filesystem::p
 
 		NotificationManager::Get().AddNotification(LOCAL("Notification.TerrainLayerHotReloaded"),
 			LOCAL_FMT("Notification.ReloadedFile", Engine::Unicode::WideToUtf8(layerPath.filename().wstring())),
+			ELogLevel::Info, 3.0f);
+	}
+}
+
+void AssetHotReloadManager::ProcessModifiedPhysicsMaterial(const std::filesystem::path& materialPath)
+{
+	if (materialPath.empty()) return;
+
+	// 편집기가 저장한 파일을 이미 불러온 런타임 재질에 반영한다. 같은 재질을 쓰는 모든 콜라이더가 다음 충돌부터 새 값을 본다.
+	auto& manager = Engine::ResourceManager::Get();
+	for (const auto& handle : manager.GetResourceHandles<Engine::PhysicsMaterial>())
+	{
+		auto* material = dynamic_cast<Engine::PhysicsMaterial*>(manager.GetResource(handle));
+		if (material == nullptr || !MatchesResourceFile(*material, materialPath) || !material->LoadFromFile(materialPath))
+			continue;
+
+		NotificationManager::Get().AddNotification(LOCAL("Notification.PhysicsMaterialHotReloaded"),
+			LOCAL_FMT("Notification.ReloadedFile", Engine::Unicode::WideToUtf8(materialPath.filename().wstring())),
 			ELogLevel::Info, 3.0f);
 	}
 }

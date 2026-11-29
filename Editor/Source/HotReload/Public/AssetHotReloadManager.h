@@ -29,6 +29,7 @@ private:
 	void ProcessModifiedMesh(const std::filesystem::path& meshPath);
 	void ProcessModifiedTimeline(const std::filesystem::path& timelinePath);
 	void ProcessModifiedTerrainLayer(const std::filesystem::path& layerPath);
+	void ProcessModifiedPhysicsMaterial(const std::filesystem::path& materialPath);
 	void ProcessModifiedLocalization(const std::filesystem::path& locPath);
 	std::filesystem::path ResolveTextureDirectory();
 

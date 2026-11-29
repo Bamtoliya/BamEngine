@@ -3,6 +3,7 @@
 #include "EditorUI.h"
 #include "AssetPathRelocation.h"
 #include "PluginPanel.h"
+#include "PhysicsMaterial.h"
 #include "EntityClipboard.h"
 #include "ShortcutManager.h"
 #include <archive/JsonArchive.h>
@@ -983,6 +984,7 @@ EResult ImGuiManager::CreateResourceEditors()
 		!initializeClosed(new ParticleEditorPanel()) ||
 		!initializeClosed(new VFXEditorPanel()) ||
 		!initializeClosed(new TerrainLayerEditor()) ||
+		!initializeClosed(new PhysicsMaterialEditor()) ||
 		!initializeClosed(new DataTableEditor()))
 		return EResult::Fail;
 
@@ -2071,6 +2073,7 @@ void ImGuiManager::DrawMissingResourceRecoveryModal()
 		MISSING_RECOVERY_RESOURCE(ParticleEffect)
 		MISSING_RECOVERY_RESOURCE(CompositeEffect)
 		MISSING_RECOVERY_RESOURCE(TerrainLayerAsset)
+		MISSING_RECOVERY_RESOURCE(PhysicsMaterial)
 #undef MISSING_RECOVERY_RESOURCE
 		return false;
 	};

@@ -30,7 +30,7 @@ class ENGINE_API PhysicsMaterial : public Resource
 
 private:
 	using DESC = PhysicsMaterialCreateDesc;
-	PhysicsMaterial() : Resource(EResourceType::Unknown) {}
+	PhysicsMaterial() : Resource(EResourceType::PhysicsMaterial) {}
 	virtual ~PhysicsMaterial() = default;
 
 public:
@@ -61,7 +61,8 @@ public:
 	{
 		return std::isfinite(StaticFriction) && StaticFriction >= 0.f &&
 			std::isfinite(DynamicFriction) && DynamicFriction >= 0.f &&
-			std::isfinite(Restitution) && Restitution >= 0.f && Restitution <= 1.f;
+			std::isfinite(Restitution) && Restitution >= 0.f && Restitution <= 1.f &&
+			FrictionCombine <= EPhysicsCombineMode::Maximum && RestitutionCombine <= EPhysicsCombineMode::Maximum;
 	}
 
 public:

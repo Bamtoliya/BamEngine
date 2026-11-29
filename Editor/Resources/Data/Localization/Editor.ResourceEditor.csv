@@ -37,3 +37,16 @@ ResourceEditor,DataTableColumnName,Column Name,열 이름
 ResourceEditor,DataTableRemoveColumnWarning,Deleting this column removes its values from every row.,이 열을 삭제하면 모든 행의 해당 값이 제거됩니다.
 ResourceEditor,DataTableDuplicateId,Another row has the same ID.,다른 행에 동일한 ID가 있습니다.
 ResourceEditor,DataTableTooManyColumns,There are too many columns to display. Remove columns to view the table.,표시 가능한 열 수를 초과했습니다. 열을 삭제하면 테이블을 볼 수 있습니다.
+ResourceEditor,PhysicsMaterialTitle,Physics Material Editor,물리 재질 편집기
+PhysicsMaterialEditor,Hint,Changes apply to every collider that uses this material after saving.,저장하면 이 재질을 쓰는 모든 콜라이더에 반영됩니다.
+PhysicsMaterialEditor,LoadFailed,Could not open {} as a physics material.,{} 파일을 물리 재질로 열지 못했습니다.
+PhysicsMaterialEditor,SaveFailed,Could not save {}.,{} 파일을 저장하지 못했습니다.
+PhysicsMaterialEditor,StaticFriction,Static Friction,정지 마찰
+PhysicsMaterialEditor,DynamicFriction,Dynamic Friction,운동 마찰
+PhysicsMaterialEditor,Restitution,Restitution (Bounciness),반발 계수
+PhysicsMaterialEditor,FrictionCombine,Friction Combine,마찰 결합 방식
+PhysicsMaterialEditor,RestitutionCombine,Restitution Combine,반발 결합 방식
+PhysicsMaterialEditor,CombineAverage,Average,평균
+PhysicsMaterialEditor,CombineMinimum,Minimum,최소
+PhysicsMaterialEditor,CombineMultiply,Multiply,곱
+PhysicsMaterialEditor,CombineMaximum,Maximum,최대
