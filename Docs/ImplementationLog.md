@@ -2,6 +2,12 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-11-30] `TotalGPUTimeMs` 계산 수정과 확인
+
+- 변경: `RHIPassMetric::Depth` 추가, `DirectX12RHI::EndMetricsFrame`이 같은 렌더 호출의 `Depth` 0 패스 GPU 시간을 합산한다. 이전에는 마지막으로 회수한 스왑체인 프레임 하나의 합이 호출과 무관하게 들어가 약 0.25ms로 고정됐다(커밋 `212ae76c`).
+- 확인(사용자 실행, 릴리스, 300프레임 `capture_20261130_013835.csv`, 옵션 꺼짐, 반사 켜짐): `TotalGPUMs` 평균 2.37ms(0.94~6.81)로 더 이상 고정값이 아니다. 행마다 `TotalGPUMs` = (Editor UI + 가속구조 + Geometry + Grid + Lighting + PP + UIOverlay) 합과 일치했고 RaytracedReflection(과 그 하위 3패스)은 중첩 패스라 제외됐다(앞 6행 직접 계산, 오차 0.001ms).
+- 한계: 패스 GPU 값은 이름별 최근 회수 결과라 프레임 변화에 늦게 반응한다. 합계에는 Editor UI·UIOverlay 등 다른 뷰의 패스도 포함된다. 같은 이름 패스가 한 호출에 둘 이상이면 중복 합산될 수 있다(미확인). 라벨을 비워 파일 이름이 `capture_...`이다.
+
 ### [2026-11-29] M1 GPU Driven Geometry 1단계 측정과 성능 기록 도구
 
 - 구현: DX12 간접 그리기(`ExecuteIndirect`), GPU 프러스텀 컬링 Compute, Geometry 패스 선택 옵션(기본 꺼짐, 에디터 설정에 저장). 변경 요약과 사용법은 [GpuDrivenM1Stage1.md](GpuDrivenM1Stage1.md).
