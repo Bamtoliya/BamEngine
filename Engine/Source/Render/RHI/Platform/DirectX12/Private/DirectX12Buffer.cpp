@@ -24,8 +24,9 @@ EResult DirectX12Buffer::Initialize(const DESC& desc)
 		heapProps.Type = D3D12_HEAP_TYPE_READBACK;
 		initialState = D3D12_RESOURCE_STATE_COPY_DEST;
 	}
-	else if (m_BufferType == ERHIBufferType::Storage)
+	else if (m_BufferType == ERHIBufferType::Storage || m_BufferType == ERHIBufferType::IndirectArgs)
 	{
+		// IndirectArgs는 컴퓨트가 쓰는 간접 인자 버퍼다. 쓴 뒤에는 RHI::TransitionBufferToIndirectArgument로 읽기 상태로 바꾼다.
 		heapProps.Type = D3D12_HEAP_TYPE_DEFAULT;
 		initialState = D3D12_RESOURCE_STATE_COMMON;
 		resourceFlags = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
@@ -69,7 +70,15 @@ EResult DirectX12Buffer::Initialize(const DESC& desc)
 		return EResult::Fail;
 	}
 
-	if (heapProps.Type == D3D12_HEAP_TYPE_UPLOAD)
+	if (heapProps.Type == D3D12_HEAP_TYPE_READBACK)
+	{
+		// 읽기 전용 영구 매핑. 내용은 GPU 복사가 끝난 뒤에만 유효하다(RHI::CopyBufferToReadback).
+		if (FAILED(m_Buffer->Map(0, nullptr, &m_MappedData)))
+		{
+			return EResult::Fail;
+		}
+	}
+	else if (heapProps.Type == D3D12_HEAP_TYPE_UPLOAD)
 	{
 		D3D12_RANGE readRange = { 0, 0 };
 

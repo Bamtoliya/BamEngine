@@ -144,6 +144,10 @@ public:
     virtual EResult DrawIndexed(uint32 count) BAM_PURE;
     virtual EResult DrawInstanced(uint32 vertexCountPerInstance, uint32 instanceCount, uint32 startVertexLocation = 0, uint32 startInstanceLocation = 0) BAM_PURE;
     virtual EResult DrawIndexedInstanced(uint32 indexCountPerInstance, uint32 instanceCount, uint32 startIndexLocation = 0, int32 baseVertexLocation = 0, uint32 startInstanceLocation = 0) BAM_PURE;
+    // 간접 인자 버퍼(ERHIBufferType::IndirectArgs)의 DrawIndexedInstanced 인자(20바이트: 인덱스 수, 인스턴스 수, 시작 인덱스, 기준 정점, 시작 인스턴스)를
+    // argumentOffset부터 drawCount개 실행한다. 버퍼는 먼저 TransitionBufferToIndirectArgument로 읽기 상태여야 하며 GetCapabilities().SupportsIndirectDraw가 true일 때만 호출한다.
+    static constexpr uint32 INDIRECT_DRAW_INDEXED_ARGUMENT_STRIDE = 20;
+    virtual EResult DrawIndexedInstancedIndirect(RHIBuffer* argumentBuffer, uint32 argumentOffset, uint32 drawCount = 1) { return EResult::NotImplemented; }
     virtual EResult DrawTexture(RHITexture* texture) BAM_PURE;
     virtual EResult BlitTexture(class RHITexture* src, class RHITexture* dst) { return EResult::NotImplemented; }
     virtual EResult CopyTexture(class RHITexture* src, class RHITexture* dst) { return EResult::NotImplemented; }
@@ -168,6 +172,12 @@ public:
     // BindComputeStorageBuffer로 이번 프레임에 쓴 Storage 버퍼를 BLAS 빌드 입력과 번호 읽기(space5)가 읽을 수 있게 바꾼다.
     // 같은 프레임에 다시 쓰지 않는 버퍼에만 쓴다. 다음 프레임에는 버퍼가 COMMON으로 돌아가 다시 쓸 수 있다.
     virtual EResult TransitionStorageBufferToShaderRead(RHIBuffer* buffer) { return EResult::NotImplemented; }
+    // BindComputeStorageBuffer로 이번 프레임에 쓴 ERHIBufferType::IndirectArgs 버퍼를 간접 인자와 복사 원본으로 읽을 수 있게 바꾼다.
+    // TransitionStorageBufferToShaderRead와 같은 규칙이다: 같은 프레임에 다시 쓰지 않는 버퍼에만 쓰고, 다음 프레임에는 COMMON으로 돌아가 다시 쓸 수 있다.
+    virtual EResult TransitionBufferToIndirectArgument(RHIBuffer* buffer) { return EResult::NotImplemented; }
+    // 간접 인자 버퍼의 앞 size바이트를 ERHIBufferType::Readback 버퍼로 복사한다(TransitionBufferToIndirectArgument 뒤). 읽기는 GetMappedPointer로,
+    // 이 커맨드 리스트의 GPU 실행이 끝난 뒤(같은 프레임 슬롯이 다시 기록될 때)에만 유효하다.
+    virtual EResult CopyBufferToReadback(RHIBuffer* source, RHIBuffer* readback, uint32 size) { return EResult::NotImplemented; }
 #pragma endregion
 
 #pragma region Bindless

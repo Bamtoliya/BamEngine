@@ -318,6 +318,19 @@ EResult DirectX12RHI::Initialize(void* arg)
         return EResult::Fail;
     }
 
+    // DrawIndexedInstanced 한 개짜리 명령 서명. 인자 구조가 고정이라 루트 시그니처는 필요 없다. 실패하면 SupportsIndirectDraw가 꺼진다.
+    {
+        static_assert(sizeof(D3D12_DRAW_INDEXED_ARGUMENTS) == INDIRECT_DRAW_INDEXED_ARGUMENT_STRIDE);
+        D3D12_INDIRECT_ARGUMENT_DESC argument = {};
+        argument.Type = D3D12_INDIRECT_ARGUMENT_TYPE_DRAW_INDEXED;
+        D3D12_COMMAND_SIGNATURE_DESC signatureDesc = {};
+        signatureDesc.ByteStride = sizeof(D3D12_DRAW_INDEXED_ARGUMENTS);
+        signatureDesc.NumArgumentDescs = 1;
+        signatureDesc.pArgumentDescs = &argument;
+        if (FAILED(m_Device->CreateCommandSignature(&signatureDesc, nullptr, IID_PPV_ARGS(&m_DrawIndexedIndirectSignature))))
+            ENGINE_LOG_ERROR("Failed to create the DrawIndexed command signature. Indirect draw is disabled.");
+    }
+
     InitializeCapabilities();
     InitializeTimestampQueries();
     InitializePipelineLibrary();
@@ -2757,6 +2770,44 @@ EResult DirectX12RHI::DrawIndexedInstanced(uint32 indexCountPerInstance, uint32 
     return EResult::Success;
 }
 
+EResult DirectX12RHI::DrawIndexedInstancedIndirect(RHIBuffer* argumentBuffer, uint32 argumentOffset, uint32 drawCount)
+{
+    if (!m_CommandList || !m_FrameRecording || !m_DrawIndexedIndirectSignature || !m_IndexBuffer || drawCount == 0)
+        return EResult::InvalidArgument;
+    if (!argumentBuffer || argumentBuffer->GetBufferType() != ERHIBufferType::IndirectArgs || !argumentBuffer->GetNativeHandle())
+        return EResult::InvalidArgument;
+    const uint64 argumentEnd = static_cast<uint64>(argumentOffset) + static_cast<uint64>(drawCount) * INDIRECT_DRAW_INDEXED_ARGUMENT_STRIDE;
+    if ((argumentOffset % 4) != 0 || argumentEnd > argumentBuffer->GetSize())
+        return EResult::InvalidArgument;
+    if (!IsBufferStateRecordedThisFrame(argumentBuffer))
+    {
+        ENGINE_LOG_ERROR("Indirect argument buffer was not transitioned this frame.");
+        return EResult::Fail;
+    }
+    if (m_NumVertexBuffersBound > MAX_BUFFER_SLOTS)
+        return EResult::Fail;
+
+    D3D12_VERTEX_BUFFER_VIEW views[MAX_BUFFER_SLOTS] = {};
+    for (uint32 slot = 0; slot < m_NumVertexBuffersBound; ++slot)
+    {
+        if (m_VertexBuffers[slot])
+            views[slot] = GetBoundVertexBufferView(slot);
+    }
+    if (m_NumVertexBuffersBound > 0)
+        m_CommandList->IASetVertexBuffers(0, m_NumVertexBuffersBound, views);
+
+    D3D12_INDEX_BUFFER_VIEW ibView = static_cast<DirectX12Buffer*>(m_IndexBuffer)->GetIndexBufferView();
+    m_CommandList->IASetIndexBuffer(&ibView);
+
+    if (IsFailure(ApplyShaderResources()))
+        return EResult::Fail;
+
+    m_CommandList->ExecuteIndirect(m_DrawIndexedIndirectSignature.Get(), drawCount,
+        static_cast<ID3D12Resource*>(argumentBuffer->GetNativeHandle()), argumentOffset, nullptr, 0);
+    RecordIndexedDraw(0); // 그려지는 인덱스 수는 GPU가 정하므로 제출 인덱스에는 더하지 않는다.
+    return EResult::Success;
+}
+
 EResult DirectX12RHI::DrawTexture(RHITexture* texture)
 {
     return EResult::Fail;
@@ -2911,6 +2962,46 @@ EResult DirectX12RHI::TransitionStorageBufferToShaderRead(RHIBuffer* buffer)
     MarkBufferStateRecordedThisFrame(buffer);
     return EResult::Success;
 }
+EResult DirectX12RHI::TransitionBufferToIndirectArgument(RHIBuffer* buffer)
+{
+    if (!m_CommandList || !m_FrameRecording || !buffer || !buffer->GetNativeHandle() || buffer->GetBufferType() != ERHIBufferType::IndirectArgs)
+        return EResult::InvalidArgument;
+
+    // 루트 UAV로 쓴 버퍼는 COMMON에서 UNORDERED_ACCESS로 암시적 승격되어 있다. 읽기 상태끼리는 합칠 수 있어 복사 원본도 함께 둔다(디버그 비교용 복사).
+    auto* dxBuffer = static_cast<DirectX12Buffer*>(buffer);
+    constexpr D3D12_RESOURCE_STATES readState = D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT | D3D12_RESOURCE_STATE_COPY_SOURCE;
+    if (IsBufferStateRecordedThisFrame(buffer) && dxBuffer->GetCurrentState() == readState)
+        return EResult::Success;
+
+    D3D12_RESOURCE_BARRIER barrier = {};
+    barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+    barrier.Transition.pResource = static_cast<ID3D12Resource*>(buffer->GetNativeHandle());
+    barrier.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+    barrier.Transition.StateBefore = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
+    barrier.Transition.StateAfter = readState;
+    m_CommandList->ResourceBarrier(1, &barrier);
+    dxBuffer->SetCurrentState(readState);
+    MarkBufferStateRecordedThisFrame(buffer);
+    return EResult::Success;
+}
+
+EResult DirectX12RHI::CopyBufferToReadback(RHIBuffer* source, RHIBuffer* readback, uint32 size)
+{
+    if (!m_CommandList || !m_FrameRecording || !source || !readback || size == 0)
+        return EResult::InvalidArgument;
+    if (readback->GetBufferType() != ERHIBufferType::Readback || !readback->GetNativeHandle() || !source->GetNativeHandle())
+        return EResult::InvalidArgument;
+    if (size > source->GetSize() || size > readback->GetSize())
+        return EResult::InvalidArgument;
+    auto* dxSource = static_cast<DirectX12Buffer*>(source);
+    if (!IsBufferStateRecordedThisFrame(source) || (dxSource->GetCurrentState() & D3D12_RESOURCE_STATE_COPY_SOURCE) == 0)
+        return EResult::Fail;
+
+    // Readback 버퍼는 만들 때부터 COPY_DEST이고 이 함수 밖에서 상태를 바꾸지 않는다.
+    m_CommandList->CopyBufferRegion(static_cast<ID3D12Resource*>(readback->GetNativeHandle()), 0,
+        static_cast<ID3D12Resource*>(source->GetNativeHandle()), 0, size);
+    return EResult::Success;
+}
 #pragma endregion
 
 #pragma region Setter
@@ -2951,7 +3042,7 @@ EResult DirectX12RHI::SetScissorRect(uint32 left, uint32 top, uint32 right, uint
 void DirectX12RHI::InitializeCapabilities()
 {
     m_Capabilities.SupportsCompute = true;      // D3D12 기본 지원
-    m_Capabilities.SupportsIndirectDraw = true; // ExecuteIndirect 기본 지원
+    m_Capabilities.SupportsIndirectDraw = m_DrawIndexedIndirectSignature != nullptr; // ExecuteIndirect 명령 서명을 만들었을 때만
     m_Capabilities.MaxComputeWorkGroupInvocations = 1024;
 
     // Mesh Shader 지원 여부
