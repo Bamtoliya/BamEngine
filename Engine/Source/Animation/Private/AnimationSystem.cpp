@@ -7,6 +7,7 @@
 #include "AnimationEvaluator.h"
 #include "Scene.h"
 #include "AnimationSceneQuery.h"
+#include "ActionCombatHelpers.h"
 #include "Skeleton.h"
 #include "AnimatorPoseUpdate.h"
 #include "RootMotion.h"
@@ -111,8 +112,12 @@ void AnimationSystem::OnUpdate(entt::registry& registry, const vector<Scene*>& a
 				continue;
 			}
 
+			// 엔티티별 히트스톱: 배율이 0이면 포즈를 그대로 두고, 아니면 이 엔티티의 dt만 줄인다.
+			const f32 entityDt = dt * CombatEffectService::GetEntityTimeScale(world, entity);
+			if (entityDt <= 0.0f) continue;
+
 			const float prevTime = animator.currentTime;
-			const auto source = Engine::UpdateAnimatorBasePose(animator, *skeleton, dt);
+			const auto source = Engine::UpdateAnimatorBasePose(animator, *skeleton, entityDt);
 			if (source == Engine::EAnimatorBasePoseSource::None)
 			{
 				if (animator.finalBoneMatrices.empty())
@@ -183,7 +188,7 @@ void AnimationSystem::OnUpdate(entt::registry& registry, const vector<Scene*>& a
 				}
 			}
 
-			Engine::UpdateAnimatorSkinning(animator, *skeleton, dt);
+			Engine::UpdateAnimatorSkinning(animator, *skeleton, entityDt);
 
 			if (animator.applyRootMotion)
 			{
@@ -219,7 +224,7 @@ void AnimationSystem::OnUpdate(entt::registry& registry, const vector<Scene*>& a
 
 					if (ikComp->enableFootGroundIK)
 					{
-						UpdateFootGroundIK(*scene, entity, *skeleton, animator.localBonePose, animator.finalBoneMatrices, *ikComp, worldMatrix, dt);
+						UpdateFootGroundIK(*scene, entity, *skeleton, animator.localBonePose, animator.finalBoneMatrices, *ikComp, worldMatrix, entityDt);
 					}
 
 					ApplyAnimationIK(*skeleton, animator.localBonePose, animator.finalBoneMatrices, *ikComp, worldMatrix);

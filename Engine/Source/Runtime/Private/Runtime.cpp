@@ -161,6 +161,11 @@ void Runtime::Update(f32 dt, bool updateInput, uint8 phaseMask)
 #endif
 	const f32 hitstopScale = CombatEffectService::Update(dt);
 	const f32 scaledDt = dt * hitstopScale;
+	// 엔티티별 히트스톱은 전역 배율과 무관하게 비스케일 dt로 만료시킨다. 각 시스템이 GetEntityTimeScale로 자기 dt에 곱한다.
+	for (Scene* scene : activeScenes)
+	{
+		if (scene) CombatEffectService::UpdateEntityHitstops(scene->GetRegistry(), dt);
+	}
 	systems.Update(m_GlobalRegistry, activeScenes, scaledDt, phaseMask);
 }
 void Runtime::LateUpdate(f32 dt)

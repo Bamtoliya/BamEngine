@@ -1,4 +1,5 @@
 #include "ActionCombatHelpers.h"
+#include "HierarchyComponent.h"
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -195,6 +196,54 @@ namespace Engine
 	{
 		std::lock_guard<std::mutex> lock(GetCombatEffectMutex());
 		return GetCombatCameraShakeState().IsActive();
+	}
+
+	namespace
+	{
+		entt::entity FindHitstopRoot(const entt::registry& registry, entt::entity entity)
+		{
+			// shortcut: 부모 체인이 순환하면 안 끝난다. 계층 생성 단계에서 순환을 막는다고 가정한다.
+			while (entity != entt::null && registry.valid(entity))
+			{
+				const auto* hierarchy = registry.try_get<HierarchyComponent>(entity);
+				if (!hierarchy || hierarchy->parent == entt::null || !registry.valid(hierarchy->parent))
+					break;
+				entity = hierarchy->parent;
+			}
+			return entity;
+		}
+	}
+
+	void CombatEffectService::TriggerEntityHitstop(entt::registry& registry, std::span<const entt::entity> entities, f32 duration, f32 timeScale)
+	{
+		for (const entt::entity entity : entities)
+		{
+			const entt::entity root = FindHitstopRoot(registry, entity);
+			if (root == entt::null || !registry.valid(root))
+				continue;
+			registry.get_or_emplace<LocalHitstopComponent>(root).state.Trigger(duration, timeScale);
+		}
+	}
+
+	f32 CombatEffectService::GetEntityTimeScale(const entt::registry& registry, entt::entity entity)
+	{
+		const entt::entity root = FindHitstopRoot(registry, entity);
+		if (root == entt::null || !registry.valid(root))
+			return 1.0f;
+		const auto* local = registry.try_get<LocalHitstopComponent>(root);
+		return local ? local->state.GetEffectiveTimeScale() : 1.0f;
+	}
+
+	void CombatEffectService::UpdateEntityHitstops(entt::registry& registry, f32 unscaledDt)
+	{
+		auto view = registry.view<LocalHitstopComponent>();
+		for (const entt::entity entity : view)
+		{
+			auto& local = view.get<LocalHitstopComponent>(entity);
+			local.state.Update(unscaledDt);
+			if (!local.state.IsActive())
+				registry.remove<LocalHitstopComponent>(entity); // 순회 중 현재 엔티티의 컴포넌트 제거는 EnTT에서 허용된다
+		}
 	}
 
 	f32 CombatEffectService::Update(f32 unscaledDt)

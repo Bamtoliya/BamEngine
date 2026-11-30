@@ -2351,6 +2351,8 @@ void AnimationTimelinePanel::AddNotifyAt(int trackIdx, Engine::EAnimNotifyType t
 	case Engine::EAnimNotifyType::Sound: notify.Name = "Sound_Cue"; break;
 	case Engine::EAnimNotifyType::CustomEvent: notify.Name = "Gameplay_Event"; break;
 	case Engine::EAnimNotifyType::AnimatorLayer: notify.Name = "Layer_Play"; notify.Duration = std::min(1.0f, std::max(0.0f, m_Duration - notify.TriggerTime)); break;
+	case Engine::EAnimNotifyType::Hitstop: notify.Name = "Hitstop"; notify.Duration = 0.08f; break;
+	case Engine::EAnimNotifyType::CameraShake: notify.Name = "Camera_Shake"; notify.Duration = 0.25f; break;
 	default: notify.Name = "VFX_Slash"; notify.AttachToSocket = true; break;
 	}
 	notifies.push_back(notify);
@@ -2458,7 +2460,8 @@ void AnimationTimelinePanel::DrawNotifyTrackRow(ImDrawList* drawList, int trackI
 	for (size_t nIdx = 0; nIdx < track.Notifies.size(); ++nIdx)
 	{
 		auto& notify = track.Notifies[nIdx];
-		const bool isStateNotify = (notify.Type == Engine::EAnimNotifyType::SpawnCompositeVFX || notify.Type == Engine::EAnimNotifyType::AnimatorLayer) && notify.Duration > 0.0f;
+		const bool isStateNotify = (notify.Type == Engine::EAnimNotifyType::SpawnCompositeVFX || notify.Type == Engine::EAnimNotifyType::AnimatorLayer ||
+			notify.Type == Engine::EAnimNotifyType::Hitstop || notify.Type == Engine::EAnimNotifyType::CameraShake) && notify.Duration > 0.0f;
 		const float markerX = TimeToScreenX(notify.TriggerTime, trackMin.x, timelineWidth);
 		const float endX = isStateNotify ? TimeToScreenX(notify.TriggerTime + notify.Duration, trackMin.x, timelineWidth) : markerX;
 		if (endX < trackMin.x - 15.0f || markerX > trackMin.x + timelineWidth + 15.0f) continue;
@@ -2505,6 +2508,8 @@ void AnimationTimelinePanel::DrawNotifyTrackRow(ImDrawList* drawList, int trackI
 		else if (notify.Type == Engine::EAnimNotifyType::CustomEvent) markerColor = IM_COL32(190, 100, 255, 240);
 		else if (notify.Type == Engine::EAnimNotifyType::SpawnCompositeVFX) markerColor = IM_COL32(255, 60, 140, 240);
 		else if (notify.Type == Engine::EAnimNotifyType::AnimatorLayer) markerColor = IM_COL32(90, 220, 120, 240);
+		else if (notify.Type == Engine::EAnimNotifyType::Hitstop) markerColor = IM_COL32(235, 70, 70, 240);
+		else if (notify.Type == Engine::EAnimNotifyType::CameraShake) markerColor = IM_COL32(240, 220, 70, 240);
 
 		if (isStateNotify)
 		{
@@ -2567,6 +2572,8 @@ void AnimationTimelinePanel::DrawNotifyTrackRow(ImDrawList* drawList, int trackI
 		if (ImGui::MenuItem((ICON_FA_MUSIC " " + LOCAL_LABEL("Timeline.AddSoundNotify")).c_str())) AddNotifyAt(trackIdx, Engine::EAnimNotifyType::Sound, m_AddTrackTime);
 		if (ImGui::MenuItem((ICON_FA_BELL " " + LOCAL_LABEL("Timeline.AddEventNotify")).c_str())) AddNotifyAt(trackIdx, Engine::EAnimNotifyType::CustomEvent, m_AddTrackTime);
 		if (ImGui::MenuItem((ICON_FA_LAYER_GROUP " " + LOCAL_LABEL("Timeline.AddLayerNotify")).c_str())) AddNotifyAt(trackIdx, Engine::EAnimNotifyType::AnimatorLayer, m_AddTrackTime);
+		if (ImGui::MenuItem((ICON_FA_HOURGLASS_HALF " " + LOCAL_LABEL("Timeline.AddHitstopNotify")).c_str())) AddNotifyAt(trackIdx, Engine::EAnimNotifyType::Hitstop, m_AddTrackTime);
+		if (ImGui::MenuItem((ICON_FA_VIDEO " " + LOCAL_LABEL("Timeline.AddCameraShakeNotify")).c_str())) AddNotifyAt(trackIdx, Engine::EAnimNotifyType::CameraShake, m_AddTrackTime);
 		if (m_NotifyContextOnItem)
 		{
 			auto* selected = GetSelectedNotify();

@@ -1,6 +1,7 @@
 ﻿#include "GameplayCombatSystem.h"
 #include "ComponentEnable.h"
 #include "HitboxComponent.h"
+#include "ActionCombatHelpers.h"
 #include "HealthComponent.h"
 #include "InteractableComponent.h"
 #include "Scene.h"
@@ -297,6 +298,12 @@ void GameplayCombatSystem::ProcessRegistryCombat(entt::registry& world, f32 dt, 
 
 			hitbox.RecordHit(targetEntity);
 			health->ApplyDamage(hitbox.damage);
+
+			if (hitbox.hitstopDuration > 0.0f)
+			{
+				const entt::entity hitPair[] = { hitboxEntity, targetEntity };
+				CombatEffectService::TriggerEntityHitstop(world, hitPair, hitbox.hitstopDuration, hitbox.hitstopTimeScale);
+			}
 
 			if (hitbox.knockbackForce > 0.0f)
 			{

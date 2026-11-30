@@ -34,6 +34,13 @@ namespace Engine
 		PROPERTY(EDITABLE, ALLOW_MISSING, RANGE(0.05f, 100.0f))
 		f32 fallbackRadius = 1.0f;
 
+	// 타격 성립 시 공격자와 피격자 계층만 멈추는 엔티티별 히트스톱. 지속 시간이 0이면 쓰지 않는다.
+	PROPERTY(EDITABLE, ALLOW_MISSING, RANGE(0.0f, 2.0f))
+	f32 hitstopDuration = 0.0f;
+
+	PROPERTY(EDITABLE, ALLOW_MISSING, RANGE(0.0f, 1.0f))
+	f32 hitstopTimeScale = 0.0f;
+
 		// Transient hit tracking for swing deduplication (not serialized)
 		std::vector<uint32> hitEntitiesInSwing;
 

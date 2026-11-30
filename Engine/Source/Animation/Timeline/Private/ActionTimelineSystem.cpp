@@ -33,6 +33,7 @@
 #include "ActionTimelineEvents.h"
 #include "ActionTimelinePlayback.h"
 #include "SystemManager.h"
+#include "ActionCombatHelpers.h"
 #include <algorithm>
 #include <chrono>
 #include <filesystem>
@@ -1200,6 +1201,10 @@ void ActionTimelineSystem::OnUpdate(entt::registry& registry, const vector<Scene
 			}
 			if (!asset || !timeline.isPlaying) continue;
 
+			// 엔티티별 히트스톱: 배율 0이면 진행·포즈·노티파이를 모두 멈추고, 아니면 이 타임라인의 dt만 줄인다.
+			const f32 timelineDt = dt * CombatEffectService::GetEntityTimeScale(world, entity);
+			if (timelineDt <= 0.0f) continue;
+
 			// 재생 세션이나 활성 Animator 대상이 바뀌면 작성 클립을 다시 찾는다.
 			if (timeline.boundClipSerial != timeline.playSerial || timeline.boundClipAnimator != animatorEntity)
 			{
@@ -1213,10 +1218,10 @@ void ActionTimelineSystem::OnUpdate(entt::registry& registry, const vector<Scene
 			timeline.trackedSessionSerial = timeline.playSerial;
 			timeline.trackedSessionActive = true;
 			timeline.prevTime = timeline.currentTime;
-			const auto playbackStep = AdvanceActionTimeline(timeline.currentTime, dt * timeline.playRate, duration,
+			const auto playbackStep = AdvanceActionTimeline(timeline.currentTime, timelineDt * timeline.playRate, duration,
 				timeline.isLooping, timeline.notifyStartPending);
 			timeline.currentTime = playbackStep.CurrentTime;
-			timeline.playElapsed += dt * timeline.playRate;
+			timeline.playElapsed += timelineDt * timeline.playRate;
 			timeline.notifyStartPending = false;
 			if (playbackStep.Finished)
 			{
@@ -1237,7 +1242,7 @@ void ActionTimelineSystem::OnUpdate(entt::registry& registry, const vector<Scene
 				animator->currentTime = timeline.currentTime;
 				// isPlaying이 false이면 AnimationSystem이 포즈를 계산하지 않으므로 여기서 계산한다. 소켓 위치도 이 행렬을 쓰므로 노티파이 검출보다 먼저 갱신한다.
 				AnimationEvaluator::EvaluateLocalPose(*clip, *skeleton, timeline.currentTime, animator->localBonePose, timeline.isLooping);
-				ApplyAnimatorLayers(*animator, *skeleton, dt); // 레이어 노티파이·그래프 노드로 재생 중인 레이어를 얹는다
+				ApplyAnimatorLayers(*animator, *skeleton, timelineDt); // 레이어 노티파이·그래프 노드로 재생 중인 레이어를 얹는다
 				AnimationEvaluator::BuildSkinningMatrices(*skeleton, animator->localBonePose, animator->finalBoneMatrices);
 			}
 			else
@@ -1311,6 +1316,26 @@ void ActionTimelineSystem::OnUpdate(entt::registry& registry, const vector<Scene
 								BAM_LOG(Warn, "Engine", "ActionTimeline", "Layer notify '{}' has no clip for layer '{}'.", notify.Name, notify.LayerName);
 						}
 
+						// (3-2) 전투 이펙트 노티파이: 히트스톱·카메라 셰이크는 전역 서비스가 받는다.
+						if (notify.Type == EAnimNotifyType::Hitstop && notify.Duration > 0.0f)
+						{
+							if (notify.HitstopScope == EHitstopScope::Owner)
+							{
+								const entt::entity owner = entity;
+								CombatEffectService::TriggerEntityHitstop(world, std::span<const entt::entity>(&owner, 1), notify.Duration, notify.HitstopTimeScale);
+							}
+							else
+								CombatEffectService::TriggerHitstop(notify.Duration, notify.HitstopTimeScale);
+							BAM_LOG(Info, "Engine", "ActionTimeline", "Hitstop notify '{}': duration {:.3f}s, time scale {:.2f}", notify.Name, notify.Duration, notify.HitstopTimeScale);
+						}
+						else if (notify.Type == EAnimNotifyType::CameraShake && notify.Duration > 0.0f && notify.ShakeIntensity > 0.0f)
+						{
+							CombatEffectService::TriggerCameraShake(notify.ShakeIntensity, notify.Duration, notify.ShakeFrequency);
+							BAM_LOG(Info, "Engine", "ActionTimeline", "CameraShake notify '{}': intensity {:.2f}, duration {:.3f}s, frequency {:.1f}", notify.Name, notify.ShakeIntensity, notify.Duration, notify.ShakeFrequency);
+						}
+						else if ((notify.Type == EAnimNotifyType::Hitstop || notify.Type == EAnimNotifyType::CameraShake))
+							BAM_LOG(Warn, "Engine", "ActionTimeline", "Combat effect notify '{}' ignored: Duration and (for shake) ShakeIntensity must be greater than 0.", notify.Name);
+
 						// (4) [신설] 복합 VFX 노티파이 (SpawnCompositeVFX)
 						if (notify.Type == EAnimNotifyType::SpawnCompositeVFX && !notify.VFXPath.empty())
 						{
@@ -1376,7 +1401,7 @@ void ActionTimelineSystem::OnUpdate(entt::registry& registry, const vector<Scene
 			}
 			else
 			{
-				EvaluateCameraSequencerTracks(world, entity, timeline, *asset, dt);
+				EvaluateCameraSequencerTracks(world, entity, timeline, *asset, timelineDt);
 			}
 		}
 

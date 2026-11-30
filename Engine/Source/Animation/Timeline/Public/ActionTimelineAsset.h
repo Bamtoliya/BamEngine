@@ -29,7 +29,9 @@ enum class EAnimNotifyType : uint8
 	Sound,
 	CustomEvent,
 	SpawnCompositeVFX, // [신설] 복합 VFX 스폰 노티파이
-	AnimatorLayer      // Animator 레이어를 처음부터 재생한다. Duration이 0보다 크면 그 시간 뒤에 멈춘다. 저장값은 정수이므로 끝에만 추가한다.
+	AnimatorLayer,     // Animator 레이어를 처음부터 재생한다. Duration이 0보다 크면 그 시간 뒤에 멈춘다. 저장값은 정수이므로 끝에만 추가한다.
+	Hitstop,           // CombatEffectService 히트스톱을 발동한다. Duration(초)은 지속 시간, HitstopTimeScale은 감속 배율이다.
+	CameraShake        // CombatEffectService 카메라 셰이크를 발동한다. ShakeIntensity, Duration(초), ShakeFrequency를 쓴다.
 };
 
 // 노티파이 트랙 종류: 트랙 아이콘과 새 노티파이의 기본 유형을 정한다.
@@ -52,6 +54,14 @@ enum class ETimelineEndPolicy : uint8
 	LastTrackEnd  // 작성 클립과 모든 트랙 항목 중 가장 늦게 끝나는 시점에서 끝난다.
 };
 
+// 히트스톱 노티파이의 적용 범위. 저장값은 정수이므로 끝에만 추가한다. 피격자까지 거는 OwnerAndVictim은 노티파이에 피격자 정보가 없어 아직 없다(히트박스가 담당).
+ENUM()
+enum class EHitstopScope : uint8
+{
+	Global, // 모든 시스템의 시간을 늦춘다(기존 동작, 값이 없던 이전 파일의 기본값).
+	Owner   // 이 타임라인 소유자 계층의 Animator·타임라인만 늦춘다.
+};
+
 // 개별 노티파이 마커 데이터
 STRUCT()
 struct ENGINE_API AnimNotifyData
@@ -63,7 +73,7 @@ struct ENGINE_API AnimNotifyData
 	PROPERTY(EDITABLE, RANGE(0.0, 600.0, 0.01), DISPLAY_NAME("PROP_NOTIFY_TRIGGER_TIME"))
 		float TriggerTime = 0.0f;
 	// 0이면 순간 노티파이(1회 재생). 0보다 크면 지속형: TriggerTime부터 이 시간 동안 유지한 뒤 해제한다.
-	PROPERTY(EDITABLE, ALLOW_MISSING, EDITCONDITION(Type == SpawnCompositeVFX || Type == AnimatorLayer), RANGE(0.0, 600.0, 0.01), DISPLAY_NAME("PROP_NOTIFY_DURATION"))
+	PROPERTY(EDITABLE, ALLOW_MISSING, EDITCONDITION(Type == SpawnCompositeVFX || Type == AnimatorLayer || Type == Hitstop || Type == CameraShake), RANGE(0.0, 600.0, 0.01), DISPLAY_NAME("PROP_NOTIFY_DURATION"))
 		float Duration = 0.0f;
 	PROPERTY(EDITABLE, DISPLAY_NAME("PROP_NOTIFY_TYPE"))
 		EAnimNotifyType Type = EAnimNotifyType::Particle;
@@ -120,6 +130,16 @@ struct ENGINE_API AnimNotifyData
 	// Duration 끝에서 가중치를 0으로 내리는 시간(초). Duration이 0보다 클 때만 쓴다. 페이드는 Duration 안에서 끝난다.
 	PROPERTY(EDITABLE, ALLOW_MISSING, RANGE(0.0, 5.0, 0.05), CATEGORY("CATEGORY_NOTIFY_LAYER"), EDITCONDITION(Type == AnimatorLayer), DISPLAY_NAME("PROP_LAYER_FADE_OUT"))
 		float LayerFadeOut = 0.0f;
+	// ── 전투 이펙트 노티파이: 지속 시간은 Duration을 쓴다 ──
+	// 히트스톱 중 시간 배율. 0이면 완전 정지한다.
+	PROPERTY(EDITABLE, ALLOW_MISSING, RANGE(0.0, 1.0, 0.01), CATEGORY("CATEGORY_NOTIFY_COMBAT_EFFECT"), EDITCONDITION(Type == Hitstop), DISPLAY_NAME("PROP_HITSTOP_TIME_SCALE"))
+		float HitstopTimeScale = 0.0f;
+	PROPERTY(EDITABLE, ALLOW_MISSING, CATEGORY("CATEGORY_NOTIFY_COMBAT_EFFECT"), EDITCONDITION(Type == Hitstop), DISPLAY_NAME("PROP_HITSTOP_SCOPE"))
+		EHitstopScope HitstopScope = EHitstopScope::Global;
+	PROPERTY(EDITABLE, ALLOW_MISSING, RANGE(0.0, 1.5, 0.01), CATEGORY("CATEGORY_NOTIFY_COMBAT_EFFECT"), EDITCONDITION(Type == CameraShake), DISPLAY_NAME("PROP_SHAKE_INTENSITY"))
+		float ShakeIntensity = 0.5f;
+	PROPERTY(EDITABLE, ALLOW_MISSING, RANGE(1.0, 60.0, 0.5), CATEGORY("CATEGORY_NOTIFY_COMBAT_EFFECT"), EDITCONDITION(Type == CameraShake), DISPLAY_NAME("PROP_SHAKE_FREQUENCY"))
+		float ShakeFrequency = 25.0f;
 	bool operator==(const AnimNotifyData& other) const = default;
 };
 

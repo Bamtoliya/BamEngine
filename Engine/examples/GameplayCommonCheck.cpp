@@ -9,6 +9,7 @@
 #include "InputMap.h"
 #include "SceneTransitionManager.h"
 #include "ActionCombatHelpers.h"
+#include "HierarchyComponent.h"
 #include "Platformer2DHelpers.h"
 #include "NavGrid.h"
 #include "DataTable.h"
@@ -298,6 +299,31 @@ namespace
 		hitstop.Update(0.30f);
 		if (!Expect(!hitstop.IsActive() && ApproxEqual(hitstop.GetEffectiveTimeScale(), 1.0f), "Hitstop should expire and restore scale 1.0"))
 			return false;
+
+		// 1-1. 엔티티별 히트스톱: 계층 루트에 걸리고, 다른 엔티티는 영향이 없으며, 비스케일 dt로 만료된다.
+		{
+			entt::registry registry;
+			const entt::entity root = registry.create();
+			const entt::entity child = registry.create();
+			const entt::entity other = registry.create();
+			registry.emplace<HierarchyComponent>(child).parent = root;
+
+			const entt::entity targets[] = { child };
+			CombatEffectService::TriggerEntityHitstop(registry, targets, 0.2f, 0.1f);
+			if (!Expect(ApproxEqual(CombatEffectService::GetEntityTimeScale(registry, child), 0.1f) &&
+				ApproxEqual(CombatEffectService::GetEntityTimeScale(registry, root), 0.1f), "Entity hitstop must apply to the hierarchy root"))
+				return false;
+			if (!Expect(ApproxEqual(CombatEffectService::GetEntityTimeScale(registry, other), 1.0f), "Entity hitstop must not affect unrelated entities"))
+				return false;
+
+			CombatEffectService::UpdateEntityHitstops(registry, 0.1f);
+			if (!Expect(ApproxEqual(CombatEffectService::GetEntityTimeScale(registry, root), 0.1f), "Entity hitstop must remain before expiry"))
+				return false;
+			CombatEffectService::UpdateEntityHitstops(registry, 0.15f);
+			if (!Expect(ApproxEqual(CombatEffectService::GetEntityTimeScale(registry, root), 1.0f) && !registry.all_of<LocalHitstopComponent>(root),
+				"Entity hitstop must expire and remove its component"))
+				return false;
+		}
 
 		// 2. CameraShakeState: 발동, 감쇠, 종료
 		CameraShakeState shake;

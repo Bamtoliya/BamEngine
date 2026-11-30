@@ -36,6 +36,7 @@
 #include "SystemManager.h"
 // Delegate.h의 전역 using namespace std가 Windows.h보다 먼저 오면 byte가 모호해지므로 엔진 헤더 뒤에 둔다.
 #include "ActionTimelineEvents.h"
+#include "ActionCombatHelpers.h"
 #include <cmath>
 #include <iostream>
 #include <memory>
@@ -732,6 +733,69 @@ namespace
 		return passed;
 	}
 
+	// 히트스톱·카메라 셰이크 노티파이: 교차 전에는 발동하지 않고, 교차하면 CombatEffectService가 활성화된다.
+	bool CheckTimelineCombatEffectNotifies()
+	{
+		ResourceManagerScope resources;
+		if (!resources.Created) return Check(false, "Resource manager creation failed.");
+
+		ScenePtr scene(Engine::Scene::Create());
+		TimelineSystemPtr system(Engine::ActionTimelineSystem::Create());
+		if (!scene || !system)
+			return Check(false, "Scene or ActionTimelineSystem creation failed.");
+		scene->SetActive(true);
+
+		Engine::ActionTimelineCreateDesc desc;
+		desc.Duration = 1.0f;
+		Engine::TimelineNotifyTrack track;
+		track.TrackName = "Combat Effect Track";
+		track.Kind = Engine::ETimelineNotifyTrackKind::Effect;
+
+		Engine::AnimNotifyData hitstop;
+		hitstop.Name = "Hitstop";
+		hitstop.Type = Engine::EAnimNotifyType::Hitstop;
+		hitstop.TriggerTime = 0.2f;
+		hitstop.Duration = 0.1f;
+		track.Notifies.push_back(hitstop);
+
+		Engine::AnimNotifyData shake;
+		shake.Name = "Shake";
+		shake.Type = Engine::EAnimNotifyType::CameraShake;
+		shake.TriggerTime = 0.6f;
+		shake.Duration = 0.3f;
+		shake.ShakeIntensity = 0.5f;
+		track.Notifies.push_back(shake);
+		desc.NotifyTracks.push_back(track);
+
+		auto assetHandle = Engine::ResourceManager::Get().AddResource(L"TimelineCombatEffectAsset", Engine::ActionTimelineAsset::Create(&desc));
+		if (!assetHandle.IsValid())
+			return Check(false, "ActionTimelineAsset creation failed.");
+
+		auto& world = scene->GetRegistry();
+		const auto entity = scene->CreateEntity().GetEntityHandle();
+		world.emplace<Engine::WorldTransformComponent>(entity);
+		world.emplace<Engine::FlagComponent>(entity);
+		auto& timeline = world.emplace<Engine::ActionTimelineComponent>(entity);
+		timeline.timelineAsset = assetHandle;
+
+		bool passed = true;
+		Engine::CombatEffectService::Reset();
+		timeline.Play();
+
+		system->OnUpdate(world, { scene.get() }, 0.1f); // 0.1s: 두 노티파이 모두 아직 지나지 않았다.
+		passed &= Check(!Engine::CombatEffectService::IsHitstopActive() && !Engine::CombatEffectService::IsCameraShakeActive(), "Combat effects must not fire before their notify time.");
+
+		system->OnUpdate(world, { scene.get() }, 0.15f); // 0.25s: 히트스톱만 지났다.
+		passed &= Check(Engine::CombatEffectService::IsHitstopActive(), "Hitstop notify must trigger the hitstop after crossing 0.2s.");
+		passed &= Check(!Engine::CombatEffectService::IsCameraShakeActive(), "Camera shake must not fire before 0.6s.");
+
+		system->OnUpdate(world, { scene.get() }, 0.4f); // 0.65s: 카메라 셰이크가 지났다.
+		passed &= Check(Engine::CombatEffectService::IsCameraShakeActive(), "Camera shake notify must trigger the shake after crossing 0.6s.");
+
+		Engine::CombatEffectService::Reset();
+		return passed;
+	}
+
 	bool CheckInteractableQueries()
 	{
 		bool passed = true;
@@ -1286,6 +1350,7 @@ int main()
 	passed &= CheckEndPolicyPlaybackAndEndEvents();
 	passed &= CheckGameplayCombat();
 	passed &= CheckTimelineHitboxWindow();
+	passed &= CheckTimelineCombatEffectNotifies();
 	passed &= CheckInteractableQueries();
 	passed &= CheckRuntimeSystemManifestRegistersCombat();
 	passed &= CheckCameraCutTrackAndRestore();
