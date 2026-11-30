@@ -2,6 +2,11 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-01] 플러그인 DLL 재빌드 자동 재로드와 재빌드 자동 승인
+
+- 변경: 설치된 사용자(Custom) 플러그인의 DLL 변경을 0.5초 폴링으로 감지해 `Reload`를 자동 요청한다(`PluginHost::PollInstalledBinaries`, 빌드 완료 판단은 한 폴링 동안 변화 없음). 승인 창이 필요하면 닫혀 있는 플러그인 관리자 창을 자동으로 연다. 플러그인별 "재빌드 자동 승인" 옵션(관리자 상세 체크박스, `PluginAutoApprovals.json`)을 추가했다. 새 로캘 키는 `Editor.PluginManager.csv`에만 추가했다.
+- 검증: 코드 작성만 했다. 빌드와 실환경 확인(패널 DLL 재빌드 후 자동 재로드, 승인 창, 옵션 저장), `English.json`/`Korean.json` 재생성은 미확인이다. 상세와 한계: [EditorPluginArchitecturePlan.md](EditorPluginArchitecturePlan.md) "재빌드 자동 재로드".
+
 ### [2026-11-30] ProjectSlime 게임패드 매핑
 
 - 입력 액션 맵(`Gameplay` 등)은 한 액션에 키보드·마우스·`Gamepad:<버튼>` 바인딩을 함께 둘 수 있고, 연결된 모든 패드 중 하나라도 누르면 눌린 것으로 본다. 버튼만 바인딩할 수 있고 스틱·트리거는 액션으로 묶을 수 없다(`GetActionMapGamepadStick`, `GetGamepadRightTrigger`로 직접 읽는다).

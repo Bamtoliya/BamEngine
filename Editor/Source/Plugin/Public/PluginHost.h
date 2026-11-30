@@ -4,7 +4,10 @@
 #include "PluginCatalog.h"
 #include "PluginSourceBuilder.h"
 
+#include <chrono>
 #include <cstddef>
+#include <cstdint>
+#include <filesystem>
 #include <memory>
 #include <optional>
 #include <unordered_map>
@@ -61,6 +64,11 @@ namespace Editor
         const PluginApprovalPrompt* GetApprovalPrompt() const;
         void ResolveApproval(bool approved);
 
+        // 재빌드 자동 승인(사용자 프로젝트 플러그인만): 켜면 이 플러그인의 DLL이 바뀌어도 승인 창 없이 로드한다. 직접 빌드하는 플러그인에만 켠다.
+        bool SupportsAutoApprove(std::size_t index) const;
+        bool IsAutoApproveEnabled(std::size_t index) const;
+        bool SetAutoApproveEnabled(std::size_t index, bool enabled);
+
         // One-click plugin source build, safe staging & reload
         bool BuildAndReloadPluginSource(const std::string& pluginId);
         bool IsPluginSourceBuilding() const;
@@ -78,8 +86,19 @@ namespace Editor
             std::optional<EPluginHostAction> PendingAction;
             bool LastActionFailed = false;
             bool IsContentMounted = false;
+
+            // 설치된(사용자) 플러그인 DLL의 변경 감지: 마지막으로 활성화(또는 재로드 요청)한 때의 파일 상태와, 변경을 처음 본 상태.
+            std::filesystem::file_time_type BinaryStamp{};
+            std::uintmax_t BinarySize = 0;
+            bool BinaryChangePending = false;
+            std::filesystem::file_time_type PendingStamp{};
+            std::uintmax_t PendingSize = 0;
+            mutable std::optional<bool> AutoApproveCache; // 재빌드 자동 승인 설정(파일을 매 프레임 읽지 않도록 캐시한다)
         };
 
+        // 로드된 사용자 플러그인의 DLL이 다시 빌드되었는지 0.5초마다 보고, 빌드가 끝난 것으로 보이면(한 번의 폴링 동안 더 바뀌지 않음) Reload를 요청한다.
+        // 승인이 필요하면 기존 경로가 승인 창을 띄운다(재빌드 자동 승인을 켠 플러그인은 제외).
+        void PollInstalledBinaries();
         bool Load(Entry& entry, ImGuiManager& gui);
         bool Reload(Entry& entry);
         void Unload(Entry& entry, ImGuiManager& gui);
@@ -92,6 +111,7 @@ namespace Editor
         std::vector<Entry> m_Entries;
         std::optional<PluginApprovalPrompt> m_ApprovalPrompt;
         bool m_ApprovalConfirmed = false;
+        std::chrono::steady_clock::time_point m_LastBinaryPoll{};
         PluginSourceBuilder m_SourceBuilder;
         std::string m_PendingBuildPluginId;
         std::unordered_map<std::string, std::string> m_PluginBuildLogs;

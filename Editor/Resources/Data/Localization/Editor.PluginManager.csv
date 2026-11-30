@@ -100,3 +100,5 @@ PluginManager,SkyAtmosphereSystemDesc,- SkyAtmosphereSystem (Environment Atmosph
 PluginManager,ComponentWithCategory,- {} (Category: {}),- {} (분류: {})
 PluginManager,SkyAtmosphereComponentDesc,- SkyAtmosphereComponent (Atmosphere Scattering & Sun Direction),- SkyAtmosphereComponent (대기 산란 및 태양 방향)
 PluginManager,SkyAtmosphereComponent,- SkyAtmosphereComponent,- SkyAtmosphereComponent
+PluginManager,AutoApproveRebuilds,Auto-approve rebuilds,재빌드 자동 승인
+PluginManager,AutoApproveRebuildsTip,A rebuilt DLL of this plugin loads without the approval prompt. Enable it only for plugins you build yourself.,이 플러그인의 DLL을 다시 빌드하면 승인 창 없이 로드합니다. 직접 빌드하는 플러그인에만 켜세요.

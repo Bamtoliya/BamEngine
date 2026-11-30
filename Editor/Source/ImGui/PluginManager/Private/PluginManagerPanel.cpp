@@ -246,6 +246,9 @@ void PluginManagerPanel::DrawStatusBadge(EPluginStatus status)
 
 void PluginManagerPanel::Draw()
 {
+	// 플러그인 DLL 재빌드로 자동 재로드가 승인을 요구하면, 승인 창이 이 창 안에 있으므로 창이 닫혀 있어도 연다(안 열면 승인 요청이 보이지 않고 이후 재로드가 막힌다).
+	if (!m_Open && ImGuiManager::Get().GetPluginHost().GetApprovalPrompt())
+		m_Open = true;
 	if (!m_Open)
 		return;
 
@@ -793,6 +796,16 @@ void PluginManagerPanel::DrawHeaderToolbar(const PluginModuleItem& item)
 
 		if (status.IsLoaded && toolbar.Icon("Unload", ICON_FA_EJECT, "PluginManager.Unload"))
 			host.Request(index, EPluginHostAction::Unload);
+
+		// 사용자 프로젝트 플러그인: DLL을 다시 빌드하면 자동으로 다시 로드된다. 승인 창 없이 로드할지는 여기서 정한다.
+		if (host.SupportsAutoApprove(index))
+		{
+			bool autoApprove = host.IsAutoApproveEnabled(index);
+			if (ImGui::Checkbox(LOCAL_LABEL("PluginManager.AutoApproveRebuilds").c_str(), &autoApprove))
+				host.SetAutoApproveEnabled(index, autoApprove);
+			if (ImGui::IsItemHovered())
+				ImGui::SetTooltip("%s", LOCAL_CSTR("PluginManager.AutoApproveRebuildsTip"));
+		}
 
 		if (builder)
 		{

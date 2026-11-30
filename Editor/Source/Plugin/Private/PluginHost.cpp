@@ -83,6 +83,101 @@ namespace Editor
         {
             Engine::PlatformPath::UnregisterPluginMount(catalog.Id);
         }
+
+        // 링크 중이라 파일이 잠시 없거나 잠겨 있으면 false다.
+        bool ReadBinaryState(const std::filesystem::path& path, std::filesystem::file_time_type& stamp, std::uintmax_t& size)
+        {
+            std::error_code ec;
+            stamp = std::filesystem::last_write_time(path, ec);
+            if (ec)
+                return false;
+            size = std::filesystem::file_size(path, ec);
+            return !ec;
+        }
+
+        std::filesystem::path AutoApprovalsPath(const std::filesystem::path& userDataDirectory)
+        {
+            return userDataDirectory / "PluginAutoApprovals.json";
+        }
+    }
+
+    bool PluginHost::SupportsAutoApprove(std::size_t index) const
+    {
+        if (index >= m_Entries.size() || m_ProjectRoot.empty() || m_UserDataDirectory.empty())
+            return false;
+        const auto& catalog = m_Entries[index].Catalog;
+        return catalog.Origin == EPluginOrigin::Custom && !catalog.Development;
+    }
+
+    bool PluginHost::IsAutoApproveEnabled(std::size_t index) const
+    {
+        if (!SupportsAutoApprove(index))
+            return false;
+        const auto& entry = m_Entries[index];
+        if (!entry.AutoApproveCache)
+        {
+            entry.AutoApproveCache = IsPluginAutoApproved(AutoApprovalsPath(m_UserDataDirectory), Engine::Unicode::WideToUtf8(m_ProjectRoot.wstring()),
+                entry.Catalog.Id, Engine::Unicode::WideToUtf8(entry.Catalog.PackageDirectory.wstring()));
+        }
+        return *entry.AutoApproveCache;
+    }
+
+    bool PluginHost::SetAutoApproveEnabled(std::size_t index, bool enabled)
+    {
+        if (!SupportsAutoApprove(index))
+            return false;
+        auto& entry = m_Entries[index];
+        const bool saved = SetPluginAutoApproved(AutoApprovalsPath(m_UserDataDirectory), Engine::Unicode::WideToUtf8(m_ProjectRoot.wstring()),
+            entry.Catalog.Id, Engine::Unicode::WideToUtf8(entry.Catalog.PackageDirectory.wstring()), enabled);
+        if (!saved)
+            EDITOR_LOG_WARN("[PluginHost] Could not save the auto-approve setting for plugin {}", entry.Catalog.Id);
+        entry.AutoApproveCache.reset(); // 저장 결과를 다시 읽어 반영한다
+        return saved;
+    }
+
+    void PluginHost::PollInstalledBinaries()
+    {
+        const auto now = std::chrono::steady_clock::now();
+        if (now - m_LastBinaryPoll < std::chrono::milliseconds(500))
+            return;
+        m_LastBinaryPoll = now;
+        if (m_ApprovalPrompt)
+            return; // 승인 창이 열려 있는 동안은 기다린다(닫힌 뒤 다음 폴링에서 이어서 본다)
+
+        for (std::size_t index = 0; index < m_Entries.size(); ++index)
+        {
+            auto& entry = m_Entries[index];
+            if (!entry.Module || entry.PendingAction || entry.Catalog.Origin != EPluginOrigin::Custom || entry.Catalog.Development ||
+                entry.Catalog.BinaryPath.empty())
+                continue;
+
+            std::filesystem::file_time_type stamp{};
+            std::uintmax_t size = 0;
+            if (!ReadBinaryState(entry.Catalog.BinaryPath, stamp, size))
+                continue;
+
+            if (stamp == entry.BinaryStamp && size == entry.BinarySize)
+            {
+                entry.BinaryChangePending = false;
+                continue;
+            }
+
+            if (entry.BinaryChangePending && stamp == entry.PendingStamp && size == entry.PendingSize)
+            {
+                // 한 번의 폴링 동안 더 바뀌지 않았다: 빌드(링크)가 끝난 것으로 보고 다시 로드한다.
+                // 같은 DLL에 대해 한 번만 반응하도록 지금 상태를 기록해 둔다(재로드가 실패해도 반복하지 않는다).
+                entry.BinaryChangePending = false;
+                entry.BinaryStamp = stamp;
+                entry.BinarySize = size;
+                EDITOR_LOG_INFO("[PluginHost] Plugin '{}' binary changed on disk; reloading", entry.Catalog.Id);
+                Request(index, EPluginHostAction::Reload);
+                continue;
+            }
+
+            entry.BinaryChangePending = true;
+            entry.PendingStamp = stamp;
+            entry.PendingSize = size;
+        }
     }
 
     void PluginHost::Initialize(const std::filesystem::path& executableDirectory, const std::filesystem::path& projectRoot,
@@ -233,6 +328,8 @@ namespace Editor
 
     void PluginHost::Update(ImGuiManager& gui)
     {
+        PollInstalledBinaries();
+
         // Poll source builder for completed async builds
         if (m_SourceBuilder.HasNewResult())
         {
@@ -424,6 +521,9 @@ namespace Editor
 
         catalog.Status = found->Status;
         catalog.BinaryPath = found->BinaryPath;
+        // 지금 읽는 DLL의 파일 상태를 기억한다(PollInstalledBinaries가 이후 변경만 감지하도록).
+        ReadBinaryState(catalog.BinaryPath, entry.BinaryStamp, entry.BinarySize);
+        entry.BinaryChangePending = false;
 
         // Content-only plugin check: If no DLL binary but has Content directory, activate as content mount
         const auto contentDir = ResolvePluginContentDirectory(catalog);
@@ -461,10 +561,20 @@ namespace Editor
         }
 
         const auto approvalsPath = m_UserDataDirectory / "PluginApprovals.json";
+        bool approvedByPolicy = false;
         if (custom && !confirmed && !HasPluginApproval(approvalsPath, approval))
         {
-            m_ApprovalPrompt = PluginApprovalPrompt{index, found->DisplayName, std::move(approval)};
-            return true;
+            // 사용자가 "재빌드 자동 승인"을 켠 플러그인은 지문이 바뀌어도 승인 창 없이 진행한다(승인 기록은 아래에서 남긴다).
+            if (IsPluginAutoApproved(AutoApprovalsPath(m_UserDataDirectory), approval.project, approval.id, approval.package))
+            {
+                approvedByPolicy = true;
+                EDITOR_LOG_INFO("[PluginHost] Plugin '{}' loaded without a prompt (auto-approve for rebuilds is enabled)", catalog.Id);
+            }
+            else
+            {
+                m_ApprovalPrompt = PluginApprovalPrompt{index, found->DisplayName, std::move(approval)};
+                return true;
+            }
         }
 
         if (!candidate.OpenApproved(approval.sha256))
@@ -485,7 +595,7 @@ namespace Editor
         if (TryMountPluginContent(catalog))
             entry.IsContentMounted = true;
 
-        if (custom && confirmed && !SavePluginApproval(approvalsPath, approval))
+        if (custom && (confirmed || approvedByPolicy) && !SavePluginApproval(approvalsPath, approval))
             EDITOR_LOG_WARN("Plugin {} loaded, but its approval could not be saved", catalog.Id);
 
         return true;
