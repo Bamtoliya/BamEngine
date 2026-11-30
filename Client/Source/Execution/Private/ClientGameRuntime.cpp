@@ -395,6 +395,7 @@ Engine::EResult Client::ClientGameRuntime::InitializeSystems()
     if (!systemManager.AddSystem<Engine::ThirdPersonControllerSystem>()) return Engine::EResult::Fail;
     if (!systemManager.AddSystem<Engine::NavigationSystem>()) return Engine::EResult::Fail;
     if (!systemManager.AddSystem<Engine::KinematicCharacterSystem>()) return Engine::EResult::Fail;
+    if (!systemManager.AddSystem<Engine::RagdollSystem>()) return Engine::EResult::Fail;
 #if !defined(__EMSCRIPTEN__)
     if (!systemManager.AddSystem<Engine::NetworkSystem>()) return Engine::EResult::Fail;
 #endif

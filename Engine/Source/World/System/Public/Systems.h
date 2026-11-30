@@ -28,6 +28,7 @@
 #endif
 #include "KinematicCharacterSystem.h"
 #include "ThirdPersonControllerSystem.h"
+#include "RagdollSystem.h"
 #include "SplineFollowSystem.h"
 #include "GameplayCombatSystem.h"
 #include "NavigationSystem.h"
