@@ -151,6 +151,9 @@ private:
 
 	EditorUI::EffectTimelineState m_Timeline;
 	std::optional<float> m_TimelineSeek;
+	// 타임라인 행의 시작·끝 시간과 선택 행의 시작 시간(이전/다음 마커, 선택 항목으로 이동에 쓴다). 그릴 때마다 갱신한다.
+	std::vector<float> m_TimelineMarks;
+	std::optional<float> m_TimelineSelectedStart;
 	bool m_FixedPreview = false;
 
 	// 3D 프리뷰 뷰포트 & 프리뷰 엔티티

@@ -4,6 +4,7 @@
 #include "ShortcutTypes.h"
 #include "Model.h"
 #include "ActionTimelineAsset.h"
+#include <optional>
 #include <string>
 #include <vector>
 #include <filesystem>
@@ -18,6 +19,7 @@ class Skeleton;
 END
 
 namespace EditorUI { class ToolbarLayout; }
+namespace Engine { struct AnimatorComponent; }
 
 BEGIN(Editor)
 
@@ -87,6 +89,11 @@ public:
 	void ResetZoom() { m_TimelineZoom = 1.0f; m_ViewStartTime = 0.0f; }
 	bool CanDeleteSelected() const;
 	void DeleteSelected();
+
+	// 재생 헤드 이동: 선택한 트랙(선택이 없으면 모든 트랙)의 이전/다음 항목 경계로, 또는 선택한 항목의 시작으로.
+	void JumpToMarker(int direction);
+	void GoToSelection();
+	bool CanGoToSelection() const;
 
 	// 편집 이력 (AnimationTimeline.Undo/Redo, 편집 메뉴, 퀵액세스)
 	bool CanUndo() const;
@@ -164,6 +171,17 @@ private:
 	TimelineSocketTransform GetSocketWorldTransform(const std::string& boneName, const vec3& offsetPos, const vec3& offsetRot) const;
 	void UpdatePreviewHeldVFX(f32 dt);
 	void ClearPreviewVFX();
+	void ClearPreviewLayers();
+	// 스냅: laneOnly는 선택한 항목이 속한 트랙만(선택이 없으면 전체), excludeSelected는 끌고 있는 항목 자신을 뺀다.
+	std::vector<float> CollectMarkTimes(bool laneOnly, bool excludeSelected) const;
+	std::optional<float> GetSelectedItemStart() const;
+	float SnapItemTime(float time) const;
+	float SnapScrubTime(float time) const;
+	void MoveCurrentTime(float time);
+	float m_SecondsPerPixel = 0.01f;
+	Engine::AnimatorComponent* GetPreviewAnimator();
+	struct PreviewLayerStop { std::string Layer; float ReleaseTime = 0.0f; float TestRemaining = -1.0f; };
+	std::vector<PreviewLayerStop> m_PreviewLayerStops;
 	void StartPreviewFromBeginning();
 
 	void AddNotifyAt(int trackIdx, Engine::EAnimNotifyType type, float time);
@@ -214,7 +232,6 @@ private:
 	std::vector<std::string> m_BoneNamesLower;
 	Engine::int32 m_SelectedBoneIndex = -1;
 	char m_BoneFilter[64] = {};
-	char m_BonePickerFilter[64] = {};
 
 	// 선택 및 인터랙션
 	TimelineSelection m_Selection;

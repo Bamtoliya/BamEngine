@@ -220,6 +220,51 @@ namespace EditorUI
         if (toolbar.Icon(action, icon, label, options)) shortcuts.ExecuteAction(id);
     }
 
+    bool& TimelineSnapEnabled()
+    {
+        static bool enabled = true;
+        return enabled;
+    }
+
+    float SnapTimeToFrame(float time, float fps)
+    {
+        if (!(fps > 0.0f) || !std::isfinite(time)) return time;
+        return std::round(time * fps) / fps;
+    }
+
+    float SnapTimelineTime(float time, float fps, std::span<const float> marks, float secondsPerPixel, float pixelRadius)
+    {
+        if (!TimelineSnapEnabled()) return time;
+        const float radius = std::max(0.0f, secondsPerPixel) * pixelRadius;
+        std::optional<float> best;
+        float bestDistance = radius;
+        for (const float mark : marks)
+        {
+            const float distance = std::abs(mark - time);
+            if (distance <= bestDistance) { best = mark; bestDistance = distance; }
+        }
+        return best ? *best : SnapTimeToFrame(time, fps);
+    }
+
+    std::optional<float> FindAdjacentTimelineTime(std::span<const float> times, float from, int direction)
+    {
+        constexpr float Epsilon = 1.0e-4f; // 현재 위치와 같은 값은 건너뛴다
+        std::optional<float> found;
+        for (const float time : times)
+        {
+            if (direction > 0 ? time > from + Epsilon : time < from - Epsilon)
+            {
+                if (!found || (direction > 0 ? time < *found : time > *found)) found = time;
+            }
+        }
+        return found;
+    }
+
+    void DrawTimelineSnapToggle(ToolbarLayout& toolbar, std::string_view prefix)
+    {
+        DrawTimelineAction(toolbar, prefix, "ToggleSnap", ICON_FA_MAGNET, "Action.Timeline.ToggleSnap", TimelineSnapEnabled());
+    }
+
     void DrawTimelineTransport(ToolbarLayout& toolbar, std::string_view prefix, bool playing, bool looping)
     {
         DrawTimelineAction(toolbar, prefix, "FirstFrame", ICON_FA_BACKWARD_FAST, "Action.Timeline.FirstFrame");
@@ -229,5 +274,6 @@ namespace EditorUI
         DrawTimelineAction(toolbar, prefix, "LastFrame", ICON_FA_FORWARD_FAST, "Action.Timeline.LastFrame");
         DrawTimelineAction(toolbar, prefix, "ToggleLoop", ICON_FA_REPEAT, "Action.Timeline.ToggleLoop", looping);
         DrawTimelineAction(toolbar, prefix, "ZoomReset", ICON_FA_MAXIMIZE, "Action.Timeline.ZoomReset");
+        DrawTimelineSnapToggle(toolbar, prefix);
     }
 }

@@ -510,6 +510,7 @@ void ParticleEditorPanel::DrawTransportBar()
 	const std::string zoomLabel = LOCAL_FMT("Timeline.ZoomFactor", m_Timeline.Zoom);
 	toolbar.Text(zoomLabel.c_str(), false);
 	EditorUI::DrawTimelineAction(toolbar, "ParticleTimeline", "ZoomReset", ICON_FA_MAXIMIZE, "Action.Timeline.ZoomReset");
+	EditorUI::DrawTimelineSnapToggle(toolbar, "ParticleTimeline");
 
 	uint32 totalActiveParticles = 0;
 	auto* scene = m_PreviewWidget.GetScene();
@@ -695,6 +696,8 @@ void ParticleEditorPanel::DrawTimeline()
 			emitter.triggerMode == Engine::EParticleEmitterTrigger::Continuous ||
 				emitter.triggerMode == Engine::EParticleEmitterTrigger::OnParentCollision };
 	}
+	m_TimelineMarks = EditorUI::CollectTimelineRowBoundaries(rows);
+	m_TimelineSelectedStart = EditorUI::SelectedTimelineRowStart(rows);
 	const auto result = EditorUI::DrawEffectTimeline(m_Timeline, rows, duration,
 		m_TimelineSeek.value_or(m_SimulatedTime), minDuration);
 	if (result.Selection)
@@ -781,6 +784,16 @@ void ParticleEditorPanel::ExecuteTimelineAction(EditorUI::TimelineAction action)
 	case Undo: this->Undo(); break;
 	case Redo: this->Redo(); break;
 	case Save: SaveEffect(); break;
+	case PrevMarker:
+	case NextMarker:
+		if (const auto marker = EditorUI::FindAdjacentTimelineTime(m_TimelineMarks, time, action == NextMarker ? 1 : -1)) ScrubTime(*marker);
+		break;
+	case GoToSelection:
+		if (m_TimelineSelectedStart) ScrubTime(*m_TimelineSelectedStart);
+		break;
+	case ToggleSnap:
+		EditorUI::TimelineSnapEnabled() = !EditorUI::TimelineSnapEnabled();
+		break;
 	}
 }
 

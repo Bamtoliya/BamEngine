@@ -7,6 +7,7 @@
 #include <optional>
 #include <span>
 #include <string_view>
+#include <vector>
 
 namespace Engine { struct FloatCurve; }
 
@@ -15,7 +16,7 @@ namespace EditorUI
 {
     inline constexpr float EffectTimelineFPS = 30.0f;
 
-    enum class TimelineAction { PlayPause, Previous, Next, First, Last, Loop, Fit, Delete, Undo, Redo, Save };
+    enum class TimelineAction { PlayPause, Previous, Next, First, Last, Loop, Fit, Delete, Undo, Redo, Save, PrevMarker, NextMarker, GoToSelection, ToggleSnap };
     enum class TimelineRowKind { Interval, Marker, OpenEnd };
 
     struct ParticleTimelineTiming
@@ -74,6 +75,10 @@ namespace EditorUI
         std::optional<TimelineEdit> Commit;
         bool AddTrack = false; // 트랙 머리 칸의 + 버튼을 누름
     };
+
+    // 행의 시작·끝 시간(이전/다음 마커 이동과 스냅에 쓴다)과, 선택된 행의 시작 시간.
+    std::vector<float> CollectTimelineRowBoundaries(std::span<const TimelineRow> rows);
+    std::optional<float> SelectedTimelineRowStart(std::span<const TimelineRow> rows);
 
     // addTrackTooltipKey를 주면 트랙 머리 칸에 + 버튼을 표시하고, 누르면 TimelineInteraction::AddTrack을 돌려준다.
     TimelineInteraction DrawEffectTimeline(EffectTimelineState& state, std::span<const TimelineRow> rows,

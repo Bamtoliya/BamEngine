@@ -35,12 +35,15 @@
 #include "AudioManager.h"
 #include "ActionTimelineComponent.h"
 #include "ActionTimelinePlayback.h"
+#include "ActionTimelineSystem.h"
+#include "AnimatorPoseUpdate.h"
 #include "NameComponent.h"
 #include "ShortcutManager.h"
 #include "CompositeVFXComponent.h"
 #include "CompositeVFXSystem.h"
 #include "CompositeEffect.h"
 #include "Skeleton.h"
+#include "BoneNamePicker.h"
 #include "MaterialInterface.h"
 #include "ContentBrowserDragPayload.h"
 #include "ReflectionPropertyDrawer.h"
@@ -81,7 +84,7 @@ namespace
 
 	// 상단에 둘 속성과, 리플렉션 표 대신 직접 그리는 속성(본 목록·에셋 선택이 필요함).
 	constexpr std::string_view NotifyHeaderProperties[] = { "Name", "TriggerTime", "Duration", "Type" };
-	constexpr std::string_view NotifyCustomProperties[] = { "SocketBoneName", "SoundPath", "VFXPath" };
+	constexpr std::string_view NotifyCustomProperties[] = { "SocketBoneName", "SoundPath", "VFXPath", "LayerClipName", "LayerMaskRoot" };
 
 	template<std::size_t N>
 	bool ContainsName(const std::string_view(&names)[N], std::string_view name)
@@ -163,6 +166,88 @@ void AnimationTimelinePanel::StepFrame(int step)
 	ClearPreviewVFX();
 	m_CurrentTime = std::clamp(m_CurrentTime + static_cast<float>(step) * frameStep, 0.0f, std::max(m_Duration, GetPlaybackDuration()));
 	m_NotifyStartPending = m_CurrentTime == 0.0f;
+}
+
+void AnimationTimelinePanel::MoveCurrentTime(float time)
+{
+	ClearPreviewVFX();
+	m_CurrentTime = std::clamp(time, 0.0f, std::max(m_Duration, GetPlaybackDuration()));
+	m_NotifyStartPending = m_CurrentTime == 0.0f;
+}
+
+std::vector<float> AnimationTimelinePanel::CollectMarkTimes(bool laneOnly, bool excludeSelected) const
+{
+	std::vector<float> times;
+	const bool valid = IsSelectionValid();
+	const auto add = [&](float start, float end) { times.push_back(start); if (end > start) times.push_back(end); };
+	const auto wants = [&](ETimelineSelectionType type, int track)
+	{
+		return !laneOnly || !valid || (m_Selection.Type == type && (type != ETimelineSelectionType::NotifyMarker || m_Selection.TrackIndex == track));
+	};
+	const auto skips = [&](ETimelineSelectionType type, int track, int item)
+	{
+		return excludeSelected && valid && m_Selection.Type == type && m_Selection.TrackIndex == track &&
+			(type != ETimelineSelectionType::NotifyMarker || m_Selection.ItemIndex == item);
+	};
+	for (int t = 0; t < static_cast<int>(m_NotifyTracks.size()); ++t)
+	{
+		if (!wants(ETimelineSelectionType::NotifyMarker, t)) continue;
+		const auto& notifies = m_NotifyTracks[t].Notifies;
+		for (int i = 0; i < static_cast<int>(notifies.size()); ++i)
+			if (!skips(ETimelineSelectionType::NotifyMarker, t, i)) add(notifies[i].TriggerTime, notifies[i].Duration > 0.0f ? notifies[i].TriggerTime + notifies[i].Duration : 0.0f);
+	}
+	if (wants(ETimelineSelectionType::CameraShot, 0))
+		for (int i = 0; i < static_cast<int>(m_CameraTracks.size()); ++i)
+			if (!skips(ETimelineSelectionType::CameraShot, i, 0)) add(m_CameraTracks[i].StartTime, m_CameraTracks[i].StartTime + m_CameraTracks[i].Duration);
+	if (wants(ETimelineSelectionType::CameraCut, 0))
+		for (int i = 0; i < static_cast<int>(m_CameraCutTracks.size()); ++i)
+			if (!skips(ETimelineSelectionType::CameraCut, i, 0)) add(m_CameraCutTracks[i].StartTime, m_CameraCutTracks[i].EndTime);
+	if (wants(ETimelineSelectionType::CameraSpline, 0))
+		for (int i = 0; i < static_cast<int>(m_CameraSplineTracks.size()); ++i)
+			if (!skips(ETimelineSelectionType::CameraSpline, i, 0)) add(m_CameraSplineTracks[i].StartTime, m_CameraSplineTracks[i].EndTime);
+	return times;
+}
+
+std::optional<float> AnimationTimelinePanel::GetSelectedItemStart() const
+{
+	if (!IsSelectionValid()) return std::nullopt;
+	switch (m_Selection.Type)
+	{
+	case ETimelineSelectionType::NotifyMarker: return m_NotifyTracks[m_Selection.TrackIndex].Notifies[m_Selection.ItemIndex].TriggerTime;
+	case ETimelineSelectionType::CameraShot: return m_CameraTracks[m_Selection.TrackIndex].StartTime;
+	case ETimelineSelectionType::CameraCut: return m_CameraCutTracks[m_Selection.TrackIndex].StartTime;
+	case ETimelineSelectionType::CameraSpline: return m_CameraSplineTracks[m_Selection.TrackIndex].StartTime;
+	default: return std::nullopt;
+	}
+}
+
+float AnimationTimelinePanel::SnapItemTime(float time) const
+{
+	// 끌고 있는 항목 자신은 빼고, 재생 헤드와 다른 항목의 경계에 붙인다.
+	auto marks = CollectMarkTimes(false, true);
+	marks.push_back(m_CurrentTime);
+	return EditorUI::SnapTimelineTime(time, m_FPS, marks, m_SecondsPerPixel);
+}
+
+float AnimationTimelinePanel::SnapScrubTime(float time) const
+{
+	return EditorUI::SnapTimelineTime(time, m_FPS, CollectMarkTimes(true, false), m_SecondsPerPixel);
+}
+
+void AnimationTimelinePanel::JumpToMarker(int direction)
+{
+	const auto times = CollectMarkTimes(true, false);
+	if (const auto target = EditorUI::FindAdjacentTimelineTime(times, m_CurrentTime, direction)) MoveCurrentTime(*target);
+}
+
+void AnimationTimelinePanel::GoToSelection()
+{
+	if (const auto start = GetSelectedItemStart()) MoveCurrentTime(*start);
+}
+
+bool AnimationTimelinePanel::CanGoToSelection() const
+{
+	return IsSelectionValid();
 }
 
 void AnimationTimelinePanel::TogglePlayPause()
@@ -368,8 +453,23 @@ void AnimationTimelinePanel::ReleaseResourceDocument()
 	MarkDocumentSaved();
 }
 
+Engine::AnimatorComponent* AnimationTimelinePanel::GetPreviewAnimator()
+{
+	if (!m_PreviewModelEntity || !m_PreviewWidget.GetScene()) return nullptr;
+	return Engine::TryGetEnabledComponent<Engine::AnimatorComponent>(m_PreviewWidget.GetRegistry(), m_PreviewModelEntity->GetEntityHandle());
+}
+
+// 미리보기 재생이 처음으로 돌아가거나 멈추면 노티파이로 시작한 레이어를 모두 멈춘다.
+void AnimationTimelinePanel::ClearPreviewLayers()
+{
+	m_PreviewLayerStops.clear();
+	if (auto* animator = GetPreviewAnimator())
+		for (auto& layer : animator->layers) { layer.isPlaying = false; layer.currentTime = 0.0f; }
+}
+
 void AnimationTimelinePanel::ClearPreviewVFX()
 {
+	ClearPreviewLayers();
 	auto* scene = m_PreviewWidget.GetScene();
 	if (!scene)
 	{
@@ -929,6 +1029,23 @@ void AnimationTimelinePanel::TriggerNotify(const Engine::AnimNotifyData& notify,
 			if (clip->GetFMODSound()) Engine::AudioManager::Get().PlayOneShot(clip->GetFMODSound(), notify.SoundVolume);
 		}
 	}
+	else if (notify.Type == Engine::EAnimNotifyType::AnimatorLayer)
+	{
+		auto* animator = GetPreviewAnimator();
+		Engine::ResourceHandle<Engine::Animation> layerClip;
+		if (const auto* model = m_TargetModel.Get(); model && !notify.LayerClipName.empty())
+		{
+			const std::wstring wanted = Engine::Unicode::Utf8ToWide(notify.LayerClipName);
+			for (const auto& anim : model->GetAnimations())
+				if (anim.IsValid() && anim->GetName() == wanted) { layerClip = anim; break; }
+		}
+		if (animator && Engine::StartAnimatorLayerNotify(*animator, notify, layerClip))
+		{
+			std::erase_if(m_PreviewLayerStops, [&](const PreviewLayerStop& s) { return s.Layer == notify.LayerName; });
+			if (notify.Duration > 0.0f)
+				m_PreviewLayerStops.push_back({ notify.LayerName, notify.TriggerTime + notify.Duration, isTest ? notify.Duration : -1.0f });
+		}
+	}
 	else if (notify.Type == Engine::EAnimNotifyType::SpawnCompositeVFX && !notify.VFXPath.empty())
 	{
 		if (auto* scene = m_PreviewWidget.GetScene())
@@ -1012,13 +1129,36 @@ void AnimationTimelinePanel::Update(f32 dt)
 	auto* skel = skeleton.IsValid() ? skeleton.Get() : nullptr;
 	auto* clip = (!showBindPose && m_SelectedClipIndex >= 0 && m_SelectedClipIndex < static_cast<int>(anims.size())) ? anims[m_SelectedClipIndex].Get() : nullptr;
 
-	if (skel && clip)
+	if (skel && clip && animator)
+	{
+		// 노티파이로 시작한 레이어를 작성 클립 포즈 위에 얹어 섞인 모습을 보여 준다. 재생 중일 때만 레이어 시간이 흐른다.
+		Engine::AnimationEvaluator::EvaluateLocalPose(*clip, *skel, m_CurrentTime, animator->localBonePose, m_IsLooping);
+		Engine::ApplyAnimatorLayers(*animator, *skel, advanced ? dt * m_PlaybackSpeed : 0.0f);
+		Engine::AnimationEvaluator::BuildSkinningMatrices(*skel, animator->localBonePose, m_BoneMatrices);
+	}
+	else if (skel && clip)
 		Engine::AnimationEvaluator::EvaluateSkinningMatrices(*clip, *skel, m_CurrentTime, m_BoneMatrices, m_IsLooping);
 	else if (skel)
 		Engine::AnimationEvaluator::EvaluateBindPoseSkinningMatrices(*skel, m_BoneMatrices);
 
 	if (animator)
 		animator->finalBoneMatrices = m_BoneMatrices;
+
+	if (animator)
+	{
+		// 지속형 레이어 노티파이는 끝 시점(또는 테스트 발동의 남은 시간)에 레이어를 멈춘다.
+		for (auto it = m_PreviewLayerStops.begin(); it != m_PreviewLayerStops.end();)
+		{
+			const bool isTest = it->TestRemaining > -0.5f;
+			if (isTest) it->TestRemaining -= dt;
+			if (isTest ? it->TestRemaining <= 0.0f : m_CurrentTime >= it->ReleaseTime)
+			{
+				animator->StopLayer(it->Layer);
+				it = m_PreviewLayerStops.erase(it);
+			}
+			else ++it;
+		}
+	}
 
 	if (advanced && !showBindPose)
 	{
@@ -1249,35 +1389,11 @@ Engine::AnimNotifyData* AnimationTimelinePanel::GetSelectedNotify()
 
 bool AnimationTimelinePanel::DrawBonePickerCombo(const char* label, std::string& boneName)
 {
-	const std::string preview = boneName.empty() ? LOCAL("Timeline.RootOrNone") : boneName;
-	if (!ImGui::BeginCombo(label, preview.c_str(), ImGuiComboFlags_HeightLarge)) return false;
-
-	const bool appearing = ImGui::IsWindowAppearing();
-	if (appearing) m_BonePickerFilter[0] = '\0';
-	EditorUI::DrawSearchBar("BonePickerSearch", m_BonePickerFilter, sizeof(m_BonePickerFilter), "Timeline.SearchBones", EditorUI::SearchBarOptions{ 0.0f, appearing });
-
-	bool changed = false;
-	const std::string filter = Engine::ToLowerStr(m_BonePickerFilter);
-	if (filter.empty() && ImGui::Selectable(LOCAL_LABEL("Timeline.RootOrNone").c_str(), boneName.empty()) && !boneName.empty())
-	{
-		boneName.clear();
-		changed = true;
-	}
-	for (uint32 i = 0; i < static_cast<uint32>(m_BoneNames.size()); ++i)
-	{
-		if (!filter.empty() && m_BoneNamesLower[i].find(filter) == std::string::npos) continue;
-		const bool selected = boneName == m_BoneNames[i];
-		ImGui::PushID(static_cast<int>(i));
-		if (ImGui::Selectable(m_BoneNames[i].c_str(), selected) && !selected)
-		{
-			boneName = m_BoneNames[i];
-			changed = true;
-		}
-		if (selected && appearing) ImGui::SetScrollHereY();
-		ImGui::PopID();
-	}
-	ImGui::EndCombo();
-	return changed;
+	auto* model = m_TargetModel.Get();
+	const auto skeletonHandle = model ? model->GetSkeleton() : Engine::ResourceHandle<Engine::Skeleton>();
+	const Engine::Skeleton* skeleton = skeletonHandle.IsValid() ? skeletonHandle.Get() : nullptr;
+	// 없는 본 안내는 호출부가 소켓·포커스 문구로 따로 보여 주므로 툴팁은 끈다.
+	return DrawBoneNameCombo(label, boneName, skeleton, { "Timeline.RootOrNone", nullptr });
 }
 
 void AnimationTimelinePanel::DrawCustomContent()
@@ -1486,6 +1602,7 @@ void AnimationTimelinePanel::DrawTransportBar()
 	ImGui::PopStyleColor();
 
 	EditorUI::DrawTimelineAction(toolbar, "Timeline", "ZoomReset", ICON_FA_MAXIMIZE, "Action.Timeline.ZoomReset");
+	EditorUI::DrawTimelineSnapToggle(toolbar, "Timeline");
 
 	if (m_SelectedClipIndex < 0)
 	{
@@ -1613,6 +1730,42 @@ void AnimationTimelinePanel::DrawNotifyInspector(Engine::AnimNotifyData& notify)
 				path = std::move(picked);
 				changed = true;
 			}
+		}
+		if (notify.Type == Engine::EAnimNotifyType::AnimatorLayer)
+		{
+			// 비워 두면 Animator의 같은 이름 레이어가 가진 클립을 쓴다.
+			EditorUI::PropertyRow("PROP_LAYER_CLIP");
+			ImGui::SetNextItemWidth(-FLT_MIN);
+			const char* clipPreview = notify.LayerClipName.empty() ? LOCAL_CSTR("EditorCommon.None") : notify.LayerClipName.c_str();
+			if (ImGui::BeginCombo("##LayerClip", clipPreview))
+			{
+				if (ImGui::Selectable(LOCAL_CSTR("EditorCommon.None"), notify.LayerClipName.empty()))
+				{
+					notify.LayerClipName.clear();
+					changed = true;
+				}
+				if (const auto* model = m_TargetModel.Get())
+				{
+					for (const auto& anim : model->GetAnimations())
+					{
+						if (!anim.IsValid()) continue;
+						const std::string name = Engine::Unicode::WideToUtf8(anim->GetName());
+						if (ImGui::Selectable(name.c_str(), name == notify.LayerClipName))
+						{
+							notify.LayerClipName = name;
+							changed = true;
+						}
+					}
+				}
+				ImGui::EndCombo();
+			}
+
+			// 비워 두면 레이어의 마스크를 그대로 쓴다.
+			EditorUI::PropertyRow("PROP_LAYER_MASK_ROOT");
+			ImGui::SetNextItemWidth(-FLT_MIN);
+			ImGui::BeginDisabled(m_BoneNames.empty());
+			changed |= DrawBonePickerCombo("##LayerMaskRoot", notify.LayerMaskRoot);
+			ImGui::EndDisabled();
 		}
 		EditorUI::EndPropertyTable();
 	}
@@ -1998,6 +2151,11 @@ void AnimationTimelinePanel::DrawTimelineTrackArea()
 			scale, std::max(m_Duration, EditorUI::MinimumTimelineDuration), m_TimelineZoom, m_ViewStartTime);
 	}
 
+	{
+		const auto frameScale = EditorUI::MakeTimelineScale(timelineMin.x, timelineWidth, m_Duration, m_TimelineZoom, m_ViewStartTime);
+		if (frameScale.Width > 0.0f) m_SecondsPerPixel = frameScale.Span / frameScale.Width;
+	}
+
 	if (isRulerHovered && isMouseClicked && !m_IsDraggingItem)
 	{
 		ClearPreviewVFX();
@@ -2008,7 +2166,7 @@ void AnimationTimelinePanel::DrawTimelineTrackArea()
 	{
 		if (isMouseDown)
 		{
-			m_CurrentTime = ScreenXToTime(mousePos.x, timelineMin.x, timelineWidth);
+			m_CurrentTime = std::max(0.0f, SnapScrubTime(ScreenXToTime(mousePos.x, timelineMin.x, timelineWidth)));
 			m_NotifyStartPending = m_CurrentTime == 0.0f;
 		}
 		else m_IsScrubbing = false;
@@ -2192,6 +2350,7 @@ void AnimationTimelinePanel::AddNotifyAt(int trackIdx, Engine::EAnimNotifyType t
 	{
 	case Engine::EAnimNotifyType::Sound: notify.Name = "Sound_Cue"; break;
 	case Engine::EAnimNotifyType::CustomEvent: notify.Name = "Gameplay_Event"; break;
+	case Engine::EAnimNotifyType::AnimatorLayer: notify.Name = "Layer_Play"; notify.Duration = std::min(1.0f, std::max(0.0f, m_Duration - notify.TriggerTime)); break;
 	default: notify.Name = "VFX_Slash"; notify.AttachToSocket = true; break;
 	}
 	notifies.push_back(notify);
@@ -2299,7 +2458,7 @@ void AnimationTimelinePanel::DrawNotifyTrackRow(ImDrawList* drawList, int trackI
 	for (size_t nIdx = 0; nIdx < track.Notifies.size(); ++nIdx)
 	{
 		auto& notify = track.Notifies[nIdx];
-		const bool isStateNotify = notify.Type == Engine::EAnimNotifyType::SpawnCompositeVFX && notify.Duration > 0.0f;
+		const bool isStateNotify = (notify.Type == Engine::EAnimNotifyType::SpawnCompositeVFX || notify.Type == Engine::EAnimNotifyType::AnimatorLayer) && notify.Duration > 0.0f;
 		const float markerX = TimeToScreenX(notify.TriggerTime, trackMin.x, timelineWidth);
 		const float endX = isStateNotify ? TimeToScreenX(notify.TriggerTime + notify.Duration, trackMin.x, timelineWidth) : markerX;
 		if (endX < trackMin.x - 15.0f || markerX > trackMin.x + timelineWidth + 15.0f) continue;
@@ -2325,7 +2484,7 @@ void AnimationTimelinePanel::DrawNotifyTrackRow(ImDrawList* drawList, int trackI
 		const bool isResizing = m_IsDraggingItem && isSelected && m_ItemDragMode == ETimelineItemDrag::ResizeEnd;
 		if (m_IsDraggingItem && isSelected && isMouseDown)
 		{
-			const float target = ScreenXToTime(mousePos.x, trackMin.x, timelineWidth) - m_DragTimeOffset;
+			const float target = SnapItemTime(ScreenXToTime(mousePos.x, trackMin.x, timelineWidth) - m_DragTimeOffset);
 			if (isResizing && isStateNotify)
 			{
 				const float maxDuration = std::max(EditorUI::MinimumTimelineDuration, m_Duration - notify.TriggerTime);
@@ -2345,6 +2504,7 @@ void AnimationTimelinePanel::DrawNotifyTrackRow(ImDrawList* drawList, int trackI
 		if (notify.Type == Engine::EAnimNotifyType::Sound) markerColor = IM_COL32(60, 200, 240, 240);
 		else if (notify.Type == Engine::EAnimNotifyType::CustomEvent) markerColor = IM_COL32(190, 100, 255, 240);
 		else if (notify.Type == Engine::EAnimNotifyType::SpawnCompositeVFX) markerColor = IM_COL32(255, 60, 140, 240);
+		else if (notify.Type == Engine::EAnimNotifyType::AnimatorLayer) markerColor = IM_COL32(90, 220, 120, 240);
 
 		if (isStateNotify)
 		{
@@ -2406,6 +2566,7 @@ void AnimationTimelinePanel::DrawNotifyTrackRow(ImDrawList* drawList, int trackI
 		if (ImGui::MenuItem((ICON_FA_WAND_MAGIC_SPARKLES " " + LOCAL_LABEL("Timeline.AddVFXNotify")).c_str())) AddNotifyAt(trackIdx, Engine::EAnimNotifyType::SpawnCompositeVFX, m_AddTrackTime);
 		if (ImGui::MenuItem((ICON_FA_MUSIC " " + LOCAL_LABEL("Timeline.AddSoundNotify")).c_str())) AddNotifyAt(trackIdx, Engine::EAnimNotifyType::Sound, m_AddTrackTime);
 		if (ImGui::MenuItem((ICON_FA_BELL " " + LOCAL_LABEL("Timeline.AddEventNotify")).c_str())) AddNotifyAt(trackIdx, Engine::EAnimNotifyType::CustomEvent, m_AddTrackTime);
+		if (ImGui::MenuItem((ICON_FA_LAYER_GROUP " " + LOCAL_LABEL("Timeline.AddLayerNotify")).c_str())) AddNotifyAt(trackIdx, Engine::EAnimNotifyType::AnimatorLayer, m_AddTrackTime);
 		if (m_NotifyContextOnItem)
 		{
 			auto* selected = GetSelectedNotify();
@@ -2507,7 +2668,7 @@ void AnimationTimelinePanel::DrawCameraTrackRow(ImDrawList* drawList, int camIdx
 	if (m_IsDraggingItem && isSelected && isMouseDown)
 	{
 		const float curMouseTime = ScreenXToTime(mousePos.x, trackMin.x, timelineWidth);
-		camTrack.StartTime = std::clamp(curMouseTime - m_DragTimeOffset, 0.0f, std::max(0.0f, m_Duration - camTrack.Duration));
+		camTrack.StartTime = std::clamp(SnapItemTime(curMouseTime - m_DragTimeOffset), 0.0f, std::max(0.0f, m_Duration - camTrack.Duration));
 		m_IsDirty = true;
 	}
 
@@ -2661,20 +2822,20 @@ void AnimationTimelinePanel::DrawCameraCutTrackRow(ImDrawList* drawList, int cut
 		{
 			const float length = m_DragItemDuration > 0.0f ? m_DragItemDuration : (cutSection.EndTime - cutSection.StartTime);
 			const float maxStart = std::max(0.0f, m_Duration - length);
-			const float newStart = std::clamp(curMouseTime - m_DragTimeOffset, 0.0f, maxStart);
+			const float newStart = std::clamp(SnapItemTime(curMouseTime - m_DragTimeOffset), 0.0f, maxStart);
 			cutSection.StartTime = newStart;
 			cutSection.EndTime = newStart + length;
 			m_IsDirty = true;
 		}
 		else if (m_ItemDragMode == ETimelineItemDrag::ResizeStart)
 		{
-			const float newStart = std::clamp(curMouseTime - m_DragTimeOffset, 0.0f, cutSection.EndTime - 0.05f);
+			const float newStart = std::clamp(SnapItemTime(curMouseTime - m_DragTimeOffset), 0.0f, cutSection.EndTime - 0.05f);
 			cutSection.StartTime = newStart;
 			m_IsDirty = true;
 		}
 		else if (m_ItemDragMode == ETimelineItemDrag::ResizeEnd)
 		{
-			const float newEnd = std::clamp(curMouseTime - m_DragTimeOffset, cutSection.StartTime + 0.05f, m_Duration);
+			const float newEnd = std::clamp(SnapItemTime(curMouseTime - m_DragTimeOffset), cutSection.StartTime + 0.05f, m_Duration);
 			cutSection.EndTime = newEnd;
 			m_IsDirty = true;
 		}
@@ -2830,20 +2991,20 @@ void AnimationTimelinePanel::DrawCameraSplineTrackRow(ImDrawList* drawList, int 
 		{
 			const float length = m_DragItemDuration > 0.0f ? m_DragItemDuration : (splineSection.EndTime - splineSection.StartTime);
 			const float maxStart = std::max(0.0f, m_Duration - length);
-			const float newStart = std::clamp(curMouseTime - m_DragTimeOffset, 0.0f, maxStart);
+			const float newStart = std::clamp(SnapItemTime(curMouseTime - m_DragTimeOffset), 0.0f, maxStart);
 			splineSection.StartTime = newStart;
 			splineSection.EndTime = newStart + length;
 			m_IsDirty = true;
 		}
 		else if (m_ItemDragMode == ETimelineItemDrag::ResizeStart)
 		{
-			const float newStart = std::clamp(curMouseTime - m_DragTimeOffset, 0.0f, splineSection.EndTime - 0.05f);
+			const float newStart = std::clamp(SnapItemTime(curMouseTime - m_DragTimeOffset), 0.0f, splineSection.EndTime - 0.05f);
 			splineSection.StartTime = newStart;
 			m_IsDirty = true;
 		}
 		else if (m_ItemDragMode == ETimelineItemDrag::ResizeEnd)
 		{
-			const float newEnd = std::clamp(curMouseTime - m_DragTimeOffset, splineSection.StartTime + 0.05f, m_Duration);
+			const float newEnd = std::clamp(SnapItemTime(curMouseTime - m_DragTimeOffset), splineSection.StartTime + 0.05f, m_Duration);
 			splineSection.EndTime = newEnd;
 			m_IsDirty = true;
 		}

@@ -1340,6 +1340,54 @@ void EditorActionRegistry::RegisterAll()
         }
         });
     sm.RegisterAction({
+        .Id = "Timeline.PrevMarker",
+        .DisplayNameKey = "Action.Timeline.PrevMarker",
+        .CategoryKey = "Shortcuts.CategoryTimeline",
+        .Context = EShortcutContext::AnimationTimeline,
+        .DefaultChord = ShortcutChord(Engine::EKeyCode::Left, EModifierKey::Ctrl),
+        .ExecuteHandler = []() {
+            if (auto* panel = AnimationTimelinePanel::GetActivePanel()) panel->JumpToMarker(-1);
+        },
+        .AllowRepeat = true
+        });
+    sm.RegisterAction({
+        .Id = "Timeline.NextMarker",
+        .DisplayNameKey = "Action.Timeline.NextMarker",
+        .CategoryKey = "Shortcuts.CategoryTimeline",
+        .Context = EShortcutContext::AnimationTimeline,
+        .DefaultChord = ShortcutChord(Engine::EKeyCode::Right, EModifierKey::Ctrl),
+        .ExecuteHandler = []() {
+            if (auto* panel = AnimationTimelinePanel::GetActivePanel()) panel->JumpToMarker(1);
+        },
+        .AllowRepeat = true
+        });
+    sm.RegisterAction({
+        .Id = "Timeline.GoToSelection",
+        .DisplayNameKey = "Action.Timeline.GoToSelection",
+        .CategoryKey = "Shortcuts.CategoryTimeline",
+        .Context = EShortcutContext::AnimationTimeline,
+        .DefaultChord = ShortcutChord(Engine::EKeyCode::G),
+        .ExecuteHandler = []() {
+            if (auto* panel = AnimationTimelinePanel::GetActivePanel()) panel->GoToSelection();
+        },
+        .CanExecute = []() {
+            const auto* panel = AnimationTimelinePanel::GetActivePanel();
+            return panel && panel->IsOpen() && panel->CanGoToSelection();
+        }
+        });
+    sm.RegisterAction({
+        .Id = "Timeline.ToggleSnap",
+        .DisplayNameKey = "Action.Timeline.ToggleSnap",
+        .CategoryKey = "Shortcuts.CategoryTimeline",
+        .Context = EShortcutContext::AnimationTimeline,
+        .DefaultChord = ShortcutChord(Engine::EKeyCode::N),
+        .ExecuteHandler = []() { EditorUI::TimelineSnapEnabled() = !EditorUI::TimelineSnapEnabled(); },
+        .CanExecute = []() {
+            const auto* panel = AnimationTimelinePanel::GetActivePanel();
+            return panel && panel->IsOpen();
+        }
+        });
+    sm.RegisterAction({
     .Id = "Timeline.ZoomReset",
     .DisplayNameKey = "Action.Timeline.ZoomReset",
     .CategoryKey = "Shortcuts.CategoryTimeline",
@@ -1402,6 +1450,10 @@ void EditorActionRegistry::RegisterAll()
                 add("ParticleTimeline.LastFrame", Last, "Action.Timeline.LastFrame", ShortcutChord(EKeyCode::End));
                 add("ParticleTimeline.ToggleLoop", Loop, "Action.Timeline.ToggleLoop", ShortcutChord(EKeyCode::L, EModifierKey::Ctrl));
                 add("ParticleTimeline.ZoomReset", Fit, "Action.Timeline.ZoomReset", ShortcutChord(EKeyCode::F));
+                add("ParticleTimeline.PrevMarker", PrevMarker, "Action.Timeline.PrevMarker", ShortcutChord(EKeyCode::Left, EModifierKey::Ctrl), true);
+                add("ParticleTimeline.NextMarker", NextMarker, "Action.Timeline.NextMarker", ShortcutChord(EKeyCode::Right, EModifierKey::Ctrl), true);
+                add("ParticleTimeline.GoToSelection", GoToSelection, "Action.Timeline.GoToSelection", ShortcutChord(EKeyCode::G));
+                add("ParticleTimeline.ToggleSnap", ToggleSnap, "Action.Timeline.ToggleSnap", ShortcutChord(EKeyCode::N));
                 add("ParticleTimeline.DeleteSelected", Delete, "Action.Timeline.DeleteSelected", ShortcutChord(EKeyCode::Delete));
                 add("ParticleTimeline.Undo", Undo, "EditorCommon.Undo", ShortcutChord(EKeyCode::Z, EModifierKey::Ctrl));
                 add("ParticleTimeline.Redo", Redo, "EditorCommon.Redo", ShortcutChord(EKeyCode::Y, EModifierKey::Ctrl));
@@ -1418,6 +1470,10 @@ void EditorActionRegistry::RegisterAll()
                 add("CompositeTimeline.LastFrame", Last, "Action.Timeline.LastFrame", ShortcutChord(EKeyCode::End));
                 add("CompositeTimeline.ToggleLoop", Loop, "Action.Timeline.ToggleLoop", ShortcutChord(EKeyCode::L, EModifierKey::Ctrl));
                 add("CompositeTimeline.ZoomReset", Fit, "Action.Timeline.ZoomReset", ShortcutChord(EKeyCode::F));
+                add("CompositeTimeline.PrevMarker", PrevMarker, "Action.Timeline.PrevMarker", ShortcutChord(EKeyCode::Left, EModifierKey::Ctrl), true);
+                add("CompositeTimeline.NextMarker", NextMarker, "Action.Timeline.NextMarker", ShortcutChord(EKeyCode::Right, EModifierKey::Ctrl), true);
+                add("CompositeTimeline.GoToSelection", GoToSelection, "Action.Timeline.GoToSelection", ShortcutChord(EKeyCode::G));
+                add("CompositeTimeline.ToggleSnap", ToggleSnap, "Action.Timeline.ToggleSnap", ShortcutChord(EKeyCode::N));
                 add("CompositeTimeline.DeleteSelected", Delete, "Action.Timeline.DeleteSelected", ShortcutChord(EKeyCode::Delete));
                 add("CompositeTimeline.Undo", Undo, "EditorCommon.Undo", ShortcutChord(EKeyCode::Z, EModifierKey::Ctrl));
                 add("CompositeTimeline.Redo", Redo, "EditorCommon.Redo", ShortcutChord(EKeyCode::Y, EModifierKey::Ctrl));

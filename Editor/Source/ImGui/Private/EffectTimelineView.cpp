@@ -213,24 +213,39 @@ namespace EditorUI
             const float delta = (mouse.x - state.GrabX) * state.DragScale.Span / state.DragScale.Width;
             const float limit = std::max(600.0f, viewDuration);
             const float length = std::max(0.0f, state.OriginalEnd - state.OriginalStart);
+            const float secondsPerPixel = state.DragScale.Width > 0.0f ? state.DragScale.Span / state.DragScale.Width : 0.0f;
+            // 끌고 있는 행 자신의 경계는 빼고, 재생 헤드와 다른 행의 경계에 붙인다.
+            std::vector<float> dragMarks;
+            for (const auto& row : rows)
+            {
+                if (row.Id == edit.Row) continue;
+                dragMarks.push_back(row.Start);
+                dragMarks.push_back(row.End);
+            }
+            dragMarks.push_back(playhead);
+            const auto snapDrag = [&](float time) { return SnapTimelineTime(time, EffectTimelineFPS, dragMarks, secondsPerPixel); };
             switch (edit.Mode)
             {
             case TimelineDragMode::Seek:
-                if (held || itemActivated) result.Seek = std::clamp(scale.ToTime(mouse.x), 0.0f, duration);
+                if (held || itemActivated)
+                {
+                    const auto marks = CollectTimelineRowBoundaries(rows);
+                    result.Seek = std::clamp(SnapTimelineTime(scale.ToTime(mouse.x), EffectTimelineFPS, marks, secondsPerPixel), 0.0f, duration);
+                }
                 break;
             case TimelineDragMode::Duration:
-                edit.End = std::clamp(state.OriginalEnd + delta, minimumDuration, std::max(minimumDuration, limit));
+                edit.End = std::clamp(snapDrag(state.OriginalEnd + delta), minimumDuration, std::max(minimumDuration, limit));
                 break;
             case TimelineDragMode::Start:
-                edit.Start = std::clamp(state.OriginalStart + delta, 0.0f,
+                edit.Start = std::clamp(snapDrag(state.OriginalStart + delta), 0.0f,
                     std::max(0.0f, state.OriginalEnd - MinimumTimelineDuration));
                 break;
             case TimelineDragMode::End:
-                edit.End = std::clamp(state.OriginalEnd + delta, edit.Start + MinimumTimelineDuration,
+                edit.End = std::clamp(snapDrag(state.OriginalEnd + delta), edit.Start + MinimumTimelineDuration,
                     std::max(edit.Start + MinimumTimelineDuration, limit));
                 break;
             case TimelineDragMode::Move:
-                edit.Start = std::clamp(state.OriginalStart + delta, 0.0f, std::max(0.0f, limit - length));
+                edit.Start = std::clamp(snapDrag(state.OriginalStart + delta), 0.0f, std::max(0.0f, limit - length));
                 edit.End = edit.Start + length;
                 break;
             }
@@ -426,6 +441,25 @@ namespace EditorUI
                 ImGui::SetTooltip("%s  %.2f", LOCAL_CSTR("Timeline.Duration"), resizingDuration ? state.Drag->End : duration);
         }
         return result;
+    }
+
+    std::vector<float> CollectTimelineRowBoundaries(std::span<const TimelineRow> rows)
+    {
+        std::vector<float> times;
+        times.reserve(rows.size() * 2);
+        for (const auto& row : rows)
+        {
+            times.push_back(row.Start);
+            if (row.Kind == TimelineRowKind::Interval) times.push_back(row.End);
+        }
+        return times;
+    }
+
+    std::optional<float> SelectedTimelineRowStart(std::span<const TimelineRow> rows)
+    {
+        for (const auto& row : rows)
+            if (row.Selected) return row.Start;
+        return std::nullopt;
     }
 
     void DrawEffectEditorLayout(float& listWidth, float& inspectorWidth, float& timelineHeight,

@@ -1908,6 +1908,7 @@ void VFXEditorPanel::DrawTransportBar()
 	ImGui::PopStyleColor();
 
 	EditorUI::DrawTimelineAction(toolbar, "CompositeTimeline", "ZoomReset", ICON_FA_MAXIMIZE, "Action.Timeline.ZoomReset");
+	EditorUI::DrawTimelineSnapToggle(toolbar, "CompositeTimeline");
 
 	// 5. 트랙 기반 길이 자동 계산 버튼 (우측 정렬 배치)
 	if (effect)
@@ -1985,6 +1986,8 @@ void VFXEditorPanel::DrawTimeline()
 				});
 		}
 	});
+	m_TimelineMarks = EditorUI::CollectTimelineRowBoundaries(rows);
+	m_TimelineSelectedStart = EditorUI::SelectedTimelineRowStart(rows);
 	const auto result = EditorUI::DrawEffectTimeline(m_Timeline, rows, GetTimelineDuration(),
 		m_TimelineSeek.value_or(m_CurrentTime), minimumDuration, "VFXEditor.AddTrack");
 	if (result.Selection)
@@ -2048,6 +2051,16 @@ void VFXEditorPanel::ExecuteTimelineAction(EditorUI::TimelineAction action)
 	case Undo: m_TimelineHistory.Undo(); break;
 	case Redo: m_TimelineHistory.Redo(); break;
 	case Save: SaveEffect(); break;
+	case PrevMarker:
+	case NextMarker:
+		if (const auto marker = EditorUI::FindAdjacentTimelineTime(m_TimelineMarks, time, action == NextMarker ? 1 : -1)) ScrubTime(*marker);
+		break;
+	case GoToSelection:
+		if (m_TimelineSelectedStart) ScrubTime(*m_TimelineSelectedStart);
+		break;
+	case ToggleSnap:
+		EditorUI::TimelineSnapEnabled() = !EditorUI::TimelineSnapEnabled();
+		break;
 	}
 }
 

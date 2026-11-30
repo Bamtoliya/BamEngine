@@ -71,3 +71,7 @@ Action,Terrain.Layer7,Terrain: Select Layer 7,지형: 레이어 7 선택
 Action,Terrain.Layer8,Terrain: Select Layer 8,지형: 레이어 8 선택
 Action,Terrain.BrushSmaller,Terrain: Smaller Brush,지형: 브러시 작게
 Action,Terrain.BrushLarger,Terrain: Larger Brush,지형: 브러시 크게
+Action,Timeline.PrevMarker,Previous Marker,이전 마커로 이동
+Action,Timeline.NextMarker,Next Marker,다음 마커로 이동
+Action,Timeline.GoToSelection,Go to Selected Item,선택 항목으로 이동
+Action,Timeline.ToggleSnap,Toggle Snap,스냅 켜기/끄기

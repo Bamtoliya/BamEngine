@@ -2,6 +2,8 @@
 
 #include <imgui.h>
 #include <cstddef>
+#include <optional>
+#include <span>
 #include <string_view>
 
 // 타임라인 공통 기본 기능: 시간 축, 눈금자, 재생 헤드, 줌·이동, 트랙 행 시각 규격.
@@ -46,6 +48,15 @@ namespace EditorUI
     struct TimelineWheel { float Zoom; float PanPixels; };
     TimelineWheel SplitTimelineWheel(float wheel, bool shift, bool alt);
 
+    // ── 스냅 ──
+    // 모든 타임라인이 같은 설정을 쓴다. 켜면 재생 헤드와 항목 이동·크기 조절이 프레임 격자와 주변 항목의 경계에 달라붙는다.
+    bool& TimelineSnapEnabled();
+    float SnapTimeToFrame(float time, float fps);
+    // 스냅이 켜져 있으면: marks 중 pixelRadius 안에서 가장 가까운 값, 없으면 가장 가까운 프레임. 꺼져 있으면 time 그대로.
+    float SnapTimelineTime(float time, float fps, std::span<const float> marks, float secondsPerPixel, float pixelRadius = 8.0f);
+    // times 중 from의 앞(direction < 0) 또는 뒤(direction > 0)에서 가장 가까운 값. 없으면 nullopt.
+    std::optional<float> FindAdjacentTimelineTime(std::span<const float> times, float from, int direction);
+
     // 트랙 머리 칸(눈금자 왼쪽): "트랙" 제목과 오른쪽 끝의 트랙 추가(+) 버튼. 버튼을 누른 프레임에 true.
     // 버튼은 ImGui 항목이므로 같은 자리에 겹치는 히트박스보다 먼저 호출하고, 배경은 이 함수보다 먼저 그린다.
     // addTooltipKey가 nullptr이면 버튼 없이 제목만 그린다.
@@ -53,6 +64,7 @@ namespace EditorUI
 
     // 재생 바 버튼: 단축키 액션 "<prefix>.<action>"을 실행하고, 툴팁에 로캘 문구와 단축키 힌트를 표시한다.
     void DrawTimelineAction(ToolbarLayout& toolbar, std::string_view prefix, const char* action, const char* icon, const char* label, bool active = false);
+    void DrawTimelineSnapToggle(ToolbarLayout& toolbar, std::string_view prefix);
     void DrawTimelineTransport(ToolbarLayout& toolbar, std::string_view prefix, bool playing, bool looping);
 
     float GetTimelineRowHeight();   // 글꼴 기준 트랙 행 높이
