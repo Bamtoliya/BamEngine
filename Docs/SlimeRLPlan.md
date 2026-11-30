@@ -211,3 +211,15 @@
 - 결정성(사용자 실행, 별도 프로세스 2회): 요약 줄이 완전히 같다. 최대 오차 20.304737 m, 평균 0.246623 m, 0.1 m 초과 첫 스텝 501, 최종 위치 같음. 평균이 5022스텝에 걸쳐 7자리까지 같으므로 같은 입력은 같은 궤적을 낸다고 본다. 100스텝마다의 줄은 비교하지 않았다. 같은 프로세스에서 씬을 다시 로드한 재생은 확인하지 못했다(RL 리셋 경로).
 - 미검증: 5022스텝의 처리량, 반복 로드·리셋 시 누수와 결정성.
 
+### 9.9 4번 코드 반영: SlimeEnvironment와 RL 서버 호스트 (2026-11-30, 코드 작성만, 빌드·실행 미확인)
+
+- 위치(모두 게임 프로젝트, git 저장소 밖): `ProjectSlimeModule/SlimeEnvironment.h/.cpp`(환경), `ProjectSlimeModule.cpp`(C 팩토리 `SlimeCreateRLEnvironment`·`SlimeDestroyRLEnvironment` 내보내기), `SlimeMovementSystem.h`(공개 `ResetEpisode`), `SlimeHeadlessCheck/SlimeHeadlessHost.h`(호스트 공통 초기화·씬 로드·정리), `SlimeHeadlessCheck/SlimeRLServer.cpp`(RL 서버 실행 파일), `Tools/slime_rl_smoke.py`(연결·재현성·처리량 확인 스크립트). `SlimeHeadlessCheck.cpp`는 공통 헤더를 쓰도록 바꿨다(동작은 같아야 한다).
+- `--rl` 환경 선택은 엔진 Client를 확장하지 않고 게임 프로젝트의 `SlimeRLServer`가 `RLServer`를 직접 띄운다. 이유: Client는 게임 모듈의 환경 이름을 모르며, 선택 기능을 엔진에 넣으면 환경 등록 규약이 새로 필요하다. 이 판단은 3.1의 "엔진에 게임 규칙을 넣지 않는다"를 따른 것이고, 게임이 둘 이상 생기면 재검토한다.
+- 환경은 DLL 안에 있다(이동 시스템 내부 `ResetPlaygroundSlimes`에 접근해야 하고 그 클래스는 DLL 밖으로 내보내지 않는다). 호스트가 `GetProcAddress`로 팩토리를 얻고, 삭제도 DLL 안에서 한다.
+- 행동: Box 3차원 `[x, z, jump]`(-1~1). x>0.5 D, x<-0.5 A, z>0.5 W, z<-0.5 S, jump>0.5 Space. 행동 하나는 물리 4스텝(기본) 동안 유지된다. 카메라는 씬의 스프링 암 값을 그대로 둔다(마우스 입력 없음). 새총·마우스 행동은 아직 없다.
+- 관측 10차원: 위치, 속도, 목표(`Gimmick_TargetBlock`)까지 상대 벡터와 거리. 접촉 상태·충전량·체크포인트 번호 같은 시스템 내부 상태는 아직 없다(3.3 초안의 일부만 구현).
+- 보상: 목표까지 거리 감소량 + 스텝 벌점(-0.01), 도달 반경 1.5 m 이내면 +100과 `Terminated`. 낙사는 게임이 한 스텝에 2 m 넘게 순간이동(체크포인트 복귀)시키는 것으로 감지해 -5와 `Terminated`. 최대 600행동이면 `Truncated`. 모든 값은 시작값이다. 목표 블록의 실제 크기와 반경 1.5 m의 적합성은 확인하지 못했다. 코스 전체 클리어 판정은 단계 0이 끝나야 정해진다.
+- `Reset`: 이동 시스템의 R 키 처리와 같은 `ResetPlaygroundSlimes(scene)`로 시작 위치·체크포인트·상태를 되돌린다. 씬을 다시 로드하지 않는다. 이동 시스템 밖의 상태(문 개폐 `s_GateOpen`, 이동한 다른 물체, 물리 접촉 캐시)는 되돌리지 않으므로 같은 행동 열이 같은 궤적을 내는지 측정해야 한다. seed는 쓰지 않는다(시작 상태 고정).
+- 한계: `close` 명령 뒤에는 환경이 닫혀 서버를 다시 띄워야 한다. 엔진의 `bam_gym_env.py`는 이산 행동만 지원해서 연속 행동 클라이언트는 따로 만들어야 한다(지금은 스모크 스크립트만 있다). `RLEnvironment.h`·`RLServer.h`가 게임 모듈과 호스트의 include 경로에 있는지 확인하지 못했다(빌드로 확인).
+- 사용(사용자 실행): `SlimeRLServer <프로젝트 루트> <모듈 dll> <씬 파일> <엔진 Resources> [포트]`를 띄운 뒤 `python Tools/slime_rl_smoke.py`. 반환 코드: 2 인자, 3 매니저, 4 모듈, 5 씬, 6 환경 준비 실패, 7 서버 시작 실패.
+- 확인 기준(5단계 시작): 스모크 스크립트가 reset 3회에서 같은 행동 열이 같은 관측 열을 내는지(`identical across resets: True`), 처리량(actions/s), 끝 사유(`reason`)를 출력한다. 불일치하면 첫 차이 스텝이 나온다.
