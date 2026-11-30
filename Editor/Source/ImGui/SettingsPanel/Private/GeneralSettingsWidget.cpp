@@ -82,6 +82,7 @@ void GeneralSettingsWidget::Draw()
             ImGui::TextUnformatted(LOCAL_CSTR("Settings.Language"));
 
             ImGui::TableSetColumnIndex(1);
+            // 언어 자기 표기(autonym)는 현재 언어와 무관하게 고정해 번역하지 않는다.
             const char* languages[] = { "한국어 (Korean)", "English" };
             int currentLangIdx = (m_DraftLanguage == ELocalizationLanguage::English) ? 1 : 0;
             ImGui::SetNextItemWidth(240.0f);

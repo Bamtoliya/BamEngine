@@ -63,6 +63,10 @@ EResult Application::Initialize(void* arg)
     if (!initialEngineRoot.empty())
         Engine::PlatformPath::SetEngineRoot(initialEngineRoot);
     Engine::PlatformPath::RegisterVirtualScheme({ L"Editor", Engine::PlatformPath::GetEngineRoot() / "Editor/Resources", true, true });
+    // 허브와 스플래시도 로캘 키를 쓰므로 엔진·에디터 카탈로그를 먼저 로드하고 저장된 언어를 적용한다. 프로젝트 카탈로그는 프로젝트 확정 뒤에 로드한다.
+    if (!InitializeLocalization())
+        return EResult::Fail;
+    LocalizationManager::Get().SetCurrentLanguage(EditorSettingsService::PeekSavedLanguage());
     {
         const StartupProjectHubResult hubResult = StartupProjectHub::Run();
         if (hubResult.Cancelled)
@@ -92,7 +96,7 @@ EResult Application::Initialize(void* arg)
 
     // 1. 최우선으로 가벼운 스플래시 창을 즉시 노출 (0.05초)
     EditorSplashScreen::Show("BamEngine Editor", 520, 280);
-    EditorSplashScreen::UpdateProgress(0.05f, "로그 시스템 초기화 중...");
+    EditorSplashScreen::UpdateProgress(0.05f, LOCAL("Startup.InitLogger"));
 
     const auto projectRoot = Engine::PlatformPath::GetProjectRoot();
     if (!InitializeLogger())
@@ -117,12 +121,12 @@ EResult Application::Initialize(void* arg)
         return fail("NotificationManager", EResult::Fail);
 
     // 2. 메인 윈도우 생성 (숨김 상태로 생성됨)
-    EditorSplashScreen::UpdateProgress(0.15f, "메인 윈도우 생성 중...");
+    EditorSplashScreen::UpdateProgress(0.15f, LOCAL("Startup.CreateWindow"));
     if (!InitializeWindow(*desc))
         return fail("InitializeWindow", EResult::Fail);
 
     // 3. 런타임 및 그래픽 RHI(DirectX 12) 초기화
-    EditorSplashScreen::UpdateProgress(0.30f, "DirectX 12 그래픽 디바이스 초기화 중...");
+    EditorSplashScreen::UpdateProgress(0.30f, LOCAL("Startup.InitGraphics"));
     if (!InitializeRuntime(*desc))
         return fail("InitializeRuntime", EResult::Fail);
 
@@ -137,7 +141,7 @@ EResult Application::Initialize(void* arg)
         return fail("ShortcutManager", EResult::Fail);
 
     // 4. 렌더러 및 기본 파이프라인/리소스 로딩 (StartupResourceLoader)
-    EditorSplashScreen::UpdateProgress(0.50f, "셰이더 및 파이프라인 리소스 로딩 중...");
+    EditorSplashScreen::UpdateProgress(0.50f, LOCAL("Startup.LoadShaders"));
     if (!IntializeRenderer())
         return fail("IntializeRenderer", EResult::Fail);
     if (!InitializeResources())
@@ -147,12 +151,12 @@ EResult Application::Initialize(void* arg)
         BAM_LOG(Warn, "Editor", "Asset", "Thumbnail renderer is unavailable; asset icons will be used.");
 
     // 5. ImGui 및 시스템 서브시스템 구성
-    EditorSplashScreen::UpdateProgress(0.70f, "에디터 인터페이스 및 폰트 구성 중...");
+    EditorSplashScreen::UpdateProgress(0.70f, LOCAL("Startup.InitUI"));
     if (!InitializeImGui())
         return fail("InitializeImGui", EResult::Fail);
 
-    if (!InitializeLocalization())
-        return fail("InitializeLocalization", EResult::Fail);
+    if (IsFailure(LocalizationManager::Get().ReloadProjectData()))
+        EDITOR_LOG_WARN("[Localization] Project catalogs could not be loaded. See the localization log for details.");
 
     auto* rhi = Renderer::Get().GetRHI();
     if (!rhi)
@@ -196,7 +200,7 @@ EResult Application::Initialize(void* arg)
     ShortcutManager::Get().LoadFromFile();
 
     // 7. 마지막 작업 씬 복원 (프로젝트는 스플래시 전 StartupProjectHub에서 이미 확정됨)
-    EditorSplashScreen::UpdateProgress(0.88f, "마지막 작업 씬 복원 중...");
+    EditorSplashScreen::UpdateProgress(0.88f, LOCAL("Startup.RestoreScene"));
     RestoreLastEditedScene();
     if (!SceneManager::Get().GetCurrentScene())
         SceneManager::Get().NewScene();
@@ -207,7 +211,7 @@ EResult Application::Initialize(void* arg)
     RecoveryManager::Create(&recoveryDesc);
 
     // 8. 초기화 완료: 스플래시 창을 닫고 메인 에디터 창 표시
-    EditorSplashScreen::UpdateProgress(1.0f, "초기화 완료");
+    EditorSplashScreen::UpdateProgress(1.0f, LOCAL("Startup.Done"));
     EditorSplashScreen::Hide();
     SDL_ShowWindow(m_Window); // ★ 완성된 에디터가 화면에 즉각 표시됨
 
@@ -593,7 +597,7 @@ EResult Application::InitializeLogger()
 }
 EResult Application::InitializeLocalization()
 {
-	LocalizationManager* localizationManager = LocalizationManager::Create();
+	LocalizationManager* localizationManager = LocalizationManager::IsCreated() ? &LocalizationManager::Get() : LocalizationManager::Create();
 
     // 1. Engine 코어 로캘 카탈로그 등록
     const auto engEngine = Engine::PlatformPath::ResolveUri(L"Engine://Data/Localization/English.json");
@@ -634,8 +638,6 @@ EResult Application::InitializeLocalization()
         BAM_LOG(Error, "Editor", "Application", "Failed to load localization data");
         return EResult::Fail;
     }
-    if (IsFailure(localizationManager->ReloadProjectData()))
-        EDITOR_LOG_WARN("[Localization] Project catalogs could not be loaded. See the localization log for details.");
     return EResult::Success;
 }
 #pragma endregion

@@ -2,6 +2,14 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-01] 개발 원칙 점검 조치: 허브·스플래시 로캘, Blend2D 입력 (코드 작성만 — 빌드·실행 전)
+
+- 허브·스플래시 로캘: `StartupProjectHub`/`EditorSplashScreen`의 한국어 하드코딩을 `LOCAL` 키(`ProjectHub.*`, `Startup.*`)로 교체했다. 허브가 설정 로드 전에 뜨므로 `Application::Initialize`에서 `LocalizationManager`를 허브 앞으로 옮기고, `EditorSettingsService::PeekSavedLanguage()`가 `EditorPreferences.json`의 `Language`만 읽어 언어를 정한다(없으면 Korean). 프로젝트 카탈로그(`ReloadProjectData`)는 ImGui 초기화 뒤에 로드한다. CSV: `Editor.ProjectHub.csv` 3행, 새 `Editor.Startup.csv`. 한계: 저장 파일을 단순 문자열 검색으로 읽는다(`shortcut:`), 제품명과 GDI 글꼴명은 번역하지 않았다.
+- Blend2D 편집기(`AnimatorGraphPanel`): `ImGui::IsMouseClicked/IsMouseDown`, `io.KeyShift/MousePos` 직접 호출을 `InputManager`(`IsMouseButtonDown/Pressed`, `GetScreenMousePosition`, `IsShiftPressed`)로 바꿨다. 설정 창의 언어 이름(자국어 표기)은 번역하지 않는다는 주석만 추가했다.
+- 의존성 점검(조치 없음): `BAM_EDITOR`에 따라 달라지는 Engine API, 플러그인의 Editor 소스 직접 컴파일, `add_dependencies(Editor GameModule)`, `PluginPanel.h` 위치는 역전 가능성으로 보고만 했다.
+- 로캘 JSON(`Editor`/`Engine`)은 변환 도구가 재생성한 결과를 별도 커밋으로 둔다. 이 JSON에는 위 키 외에 이전 작업(래그돌·히트스톱 등)의 키도 섞여 있다.
+- 미검증: 빌드와 `GenerateLocalization`의 `Editor.Startup.csv` 반영, 허브·스플래시 한국어/영어 표시, 설정 파일 없는 첫 실행의 기본 한국어, 로컬라이제이션 실패 경로의 로그, Blend2D 샘플 클릭·드래그와 우클릭/Shift+좌클릭 테스트 커서.
+
 ### [2026-12-01] 플러그인 DLL 재빌드 자동 재로드와 재빌드 자동 승인
 
 - 변경: 설치된 사용자(Custom) 플러그인의 DLL 변경을 0.5초 폴링으로 감지해 `Reload`를 자동 요청한다(`PluginHost::PollInstalledBinaries`, 빌드 완료 판단은 한 폴링 동안 변화 없음). 승인 창이 필요하면 닫혀 있는 플러그인 관리자 창을 자동으로 연다. 플러그인별 "재빌드 자동 승인" 옵션(관리자 상세 체크박스, `PluginAutoApprovals.json`)을 추가했다. 새 로캘 키는 `Editor.PluginManager.csv`에만 추가했다.

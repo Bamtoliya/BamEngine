@@ -329,6 +329,24 @@ bool EditorSettingsService::ReloadProjectSettings(const std::filesystem::path& p
     return projectSettingsOk;
 }
 
+ELocalizationLanguage EditorSettingsService::PeekSavedLanguage()
+{
+    // shortcut: 파일 텍스트에서 "Language" 값을 문자열로 찾는다. 스키마가 바뀌면 리플렉션 로더로 교체한다.
+    std::unique_ptr<char, decltype(&SDL_free)> directory(SDL_GetPrefPath("BamEngine", "Editor"), &SDL_free);
+    if (!directory)
+        return ELocalizationLanguage::Korean;
+
+    std::ifstream file(std::filesystem::u8path(directory.get()) / "EditorPreferences.json", std::ios::binary);
+    const std::string text((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+    const size_t key = text.find("\"Language\"");
+    if (key == std::string::npos)
+        return ELocalizationLanguage::Korean;
+
+    const size_t valueEnd = text.find_first_of(",}\n", key);
+    return text.substr(key, valueEnd == std::string::npos ? std::string::npos : valueEnd - key).find("English") != std::string::npos
+        ? ELocalizationLanguage::English : ELocalizationLanguage::Korean;
+}
+
 bool EditorSettingsService::LoadRecentProjects()
 {
     if (m_RecentProjectsPath.empty())

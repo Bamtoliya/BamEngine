@@ -5,6 +5,8 @@
 #include "PlatformPath.h"
 #include "ProjectDescriptor.h"
 #include "Functions.h"
+#include "LocalizationManager.h"
+#include "Editor_Macros.h"
 
 #include <SDL3/SDL.h>
 #include <imgui.h>
@@ -158,9 +160,9 @@ StartupProjectHubResult StartupProjectHub::Run()
 
 		if (ImGui::Begin("StartupProjectHubRoot", nullptr, rootFlags))
 		{
-			ImGui::TextUnformatted("BamEngine Project Hub");
+			ImGui::Text("BamEngine %s", LOCAL_CSTR("ProjectHub.Title"));
 			ImGui::SameLine();
-			ImGui::TextDisabled("  |  프로젝트를 선택하거나 새로 생성하세요");
+			ImGui::TextDisabled("  |  %s", LOCAL_CSTR("ProjectHub.Subtitle"));
 			ImGui::Separator();
 
 			const float errorReserve = errorMessage.empty() ? 0.0f : ImGui::GetTextLineHeightWithSpacing();
@@ -170,11 +172,11 @@ StartupProjectHubResult StartupProjectHub::Run()
 			{
 				if (ImGui::BeginTabBar("HubTabs"))
 				{
-					if (ImGui::BeginTabItem("최근 프로젝트"))
+					if (ImGui::BeginTabItem(LOCAL_CSTR("ProjectHub.RecentProjects")))
 					{
 						activeTab = 0;
 
-						if (ImGui::Button("프로젝트 열기..."))
+						if (ImGui::Button(LOCAL_CSTR("ProjectHub.OpenProject")))
 						{
 							std::wstring selectedFile;
 							const std::vector<FileDialogFilter> filters = { { L"BamEngine Project (*.bamproject)", L"*.bamproject" } };
@@ -185,7 +187,7 @@ StartupProjectHubResult StartupProjectHub::Run()
 							}
 						}
 						ImGui::SameLine();
-						if (ImGui::Button("폴더 열기..."))
+						if (ImGui::Button(LOCAL_CSTR("ProjectHub.OpenFolder")))
 						{
 							std::wstring selectedFolder;
 							if (FileDialogs::OpenFolderDialog(selectedFolder, L"", "Open Project Folder") && !selectedFolder.empty())
@@ -212,7 +214,7 @@ StartupProjectHubResult StartupProjectHub::Run()
 						if (!missingTargets.empty() && EditorSettingsService::IsCreated())
 						{
 							ImGui::SameLine();
-							if (ImGui::Button("없는 항목 정리"))
+							if (ImGui::Button(LOCAL_CSTR("ProjectHub.CleanMissing")))
 							{
 								for (const auto& target : missingTargets)
 									EditorSettingsService::Get().RemoveRecentProject(target);
@@ -226,7 +228,7 @@ StartupProjectHubResult StartupProjectHub::Run()
 
 						if (currentList.empty())
 						{
-							ImGui::TextDisabled("최근 프로젝트가 없습니다.");
+							ImGui::TextDisabled("%s", LOCAL_CSTR("ProjectHub.NoRecentProjects"));
 						}
 						else
 						{
@@ -245,7 +247,7 @@ StartupProjectHubResult StartupProjectHub::Run()
 								if (!exists)
 								{
 									ImGui::SameLine();
-									ImGui::TextColored(ImVec4(0.95f, 0.40f, 0.35f, 1.0f), "[경로 없음]");
+									ImGui::TextColored(ImVec4(0.95f, 0.40f, 0.35f, 1.0f), "[%s]", LOCAL_CSTR("ProjectHub.MissingProject"));
 								}
 								ImGui::TextDisabled("%s", !entry.ProjectFilePath.empty() ? entry.ProjectFilePath.c_str() : entry.ProjectRoot.c_str());
 								ImGui::EndGroup();
@@ -261,14 +263,14 @@ StartupProjectHubResult StartupProjectHub::Run()
 									ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.65f, 0.22f, 0.22f, 1.0f));
 									ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.78f, 0.28f, 0.28f, 1.0f));
 									ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.55f, 0.18f, 0.18f, 1.0f));
-									if (ImGui::Button("제거", ImVec2(removeW, 0.0f)))
+									if (ImGui::Button(LOCAL_CSTR("ProjectHub.RemoveFromList"), ImVec2(removeW, 0.0f)))
 										pendingRemove = entryTarget;
 									ImGui::PopStyleColor(3);
 									ImGui::SameLine();
 								}
 
 								ImGui::BeginDisabled(!exists);
-								if (ImGui::Button("열기", ImVec2(openW, 0.0f)))
+								if (ImGui::Button(LOCAL_CSTR("ProjectHub.Open"), ImVec2(openW, 0.0f)))
 								{
 									result.SelectedProjectFileOrRoot = entryTarget;
 									running = false;
@@ -287,21 +289,21 @@ StartupProjectHubResult StartupProjectHub::Run()
 						ImGui::EndTabItem();
 					}
 
-					if (ImGui::BeginTabItem("새 프로젝트 생성"))
+					if (ImGui::BeginTabItem(LOCAL_CSTR("ProjectHub.CreateNewProject")))
 					{
 						activeTab = 1;
 						ImGui::Spacing();
-						ImGui::TextUnformatted("프로젝트 이름");
+						ImGui::TextUnformatted(LOCAL_CSTR("ProjectHub.ProjectName"));
 						ImGui::SetNextItemWidth(-FLT_MIN);
 						ImGui::InputText("##StartupProjectName", projectNameBuffer, sizeof(projectNameBuffer));
 
 						ImGui::Spacing();
-						ImGui::TextUnformatted("대상 폴더");
+						ImGui::TextUnformatted(LOCAL_CSTR("ProjectHub.TargetFolder"));
 						const float browseW = 96.0f;
 						ImGui::SetNextItemWidth(std::max(120.0f, ImGui::GetContentRegionAvail().x - browseW - ImGui::GetStyle().ItemSpacing.x));
 						ImGui::InputText("##StartupTargetFolder", targetFolderBuffer, sizeof(targetFolderBuffer));
 						ImGui::SameLine();
-						if (ImGui::Button("찾아보기...", ImVec2(browseW, 0.0f)))
+						if (ImGui::Button(LOCAL_CSTR("ProjectHub.Browse"), ImVec2(browseW, 0.0f)))
 						{
 							std::wstring selectedFolder;
 							if (FileDialogs::OpenFolderDialog(selectedFolder, Engine::Unicode::Utf8ToWide(targetFolderBuffer), "Target Folder") && !selectedFolder.empty())
@@ -309,13 +311,14 @@ StartupProjectHubResult StartupProjectHub::Run()
 						}
 
 						ImGui::Spacing();
-						ImGui::TextUnformatted("템플릿");
-						const char* templates[3] = { "빈 프로젝트", "3D 시작 프로젝트", "2D 시작 프로젝트" };
+						ImGui::TextUnformatted(LOCAL_CSTR("ProjectHub.Template"));
+						const std::string templateNames[3] = { LOCAL("ProjectHub.TemplateEmpty"), LOCAL("ProjectHub.Template3D"), LOCAL("ProjectHub.Template2D") };
+						const char* templates[3] = { templateNames[0].c_str(), templateNames[1].c_str(), templateNames[2].c_str() };
 						ImGui::SetNextItemWidth(-FLT_MIN);
 						ImGui::Combo("##StartupTemplate", &selectedTemplateIndex, templates, 3);
 
 						ImGui::Spacing();
-						ImGui::Checkbox("C++ 게임 모듈 생성", &createCppModule);
+						ImGui::Checkbox(LOCAL_CSTR("ProjectHub.CreateCppModule"), &createCppModule);
 
 						ImGui::EndTabItem();
 					}
@@ -336,7 +339,7 @@ StartupProjectHubResult StartupProjectHub::Run()
 			const float footerW = exitW + primaryW + style.ItemSpacing.x;
 			ImGui::SetCursorPosX(std::max(ImGui::GetCursorPosX(), ImGui::GetContentRegionMax().x - footerW));
 
-			if (ImGui::Button("종료", ImVec2(exitW, 0.0f)))
+			if (ImGui::Button(LOCAL_CSTR("ProjectHub.Exit"), ImVec2(exitW, 0.0f)))
 			{
 				result.Cancelled = true;
 				running = false;
@@ -345,18 +348,18 @@ StartupProjectHubResult StartupProjectHub::Run()
 
 			if (activeTab == 1)
 			{
-				if (ImGui::Button("생성 및 열기", ImVec2(primaryW, 0.0f)))
+				if (ImGui::Button(LOCAL_CSTR("ProjectHub.CreateAndOpen"), ImVec2(primaryW, 0.0f)))
 				{
 					errorMessage.clear();
 					const std::string projectName = StartupProjectHubDetail::TrimCopy(projectNameBuffer);
 					const std::string targetFolderUtf8 = StartupProjectHubDetail::TrimCopy(targetFolderBuffer);
 					if (projectName.empty())
 					{
-						errorMessage = "유효한 프로젝트 이름을 입력하세요.";
+						errorMessage = LOCAL("ProjectHub.InvalidProjectName");
 					}
 					else if (targetFolderUtf8.empty())
 					{
-						errorMessage = "유효한 대상 폴더를 선택하세요.";
+						errorMessage = LOCAL("ProjectHub.InvalidTargetFolder");
 					}
 					else
 					{
@@ -372,7 +375,7 @@ StartupProjectHubResult StartupProjectHub::Run()
 							targetDir, projectName, projectTemplate, false, {}, createCppModule);
 						if (!createResult.Succeeded)
 						{
-							errorMessage = !createResult.ErrorMessage.empty() ? createResult.ErrorMessage : "프로젝트 생성에 실패했습니다.";
+							errorMessage = !createResult.ErrorMessage.empty() ? createResult.ErrorMessage : LOCAL("ProjectHub.CreateFailed");
 						}
 						else
 						{
@@ -384,7 +387,7 @@ StartupProjectHubResult StartupProjectHub::Run()
 			}
 			else
 			{
-				if (ImGui::Button("기본 프로젝트로 계속", ImVec2(primaryW, 0.0f)))
+				if (ImGui::Button(LOCAL_CSTR("ProjectHub.ContinueDefault"), ImVec2(primaryW, 0.0f)))
 				{
 					result.UseDefaultProject = true;
 					running = false;

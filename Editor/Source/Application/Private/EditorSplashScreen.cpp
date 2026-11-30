@@ -1,5 +1,7 @@
 ﻿#include "EditorSplashScreen.h"
 #include "Functions.h"
+#include "LocalizationManager.h"
+#include "Editor_Macros.h"
 #include <windows.h>
 #include <algorithm>
 
@@ -16,7 +18,7 @@ bool EditorSplashScreen::Show(const char* title, int width, int height)
     if (!s_Window) return false;
 
     SDL_SetWindowPosition(s_Window, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
-    UpdateProgress(0.0f, "Starting Editor...");
+    UpdateProgress(0.0f, LOCAL("Startup.Starting"));
     return true;
 }
 

@@ -25,3 +25,6 @@ ProjectHub,SwitchBusy,Another operation is in progress. Try again shortly.,다�
 ProjectHub,MissingProject,Missing,경로 없음
 ProjectHub,RemoveFromList,Remove,제거
 ProjectHub,CleanMissing,Remove Missing,없는 항목 정리
+ProjectHub,Subtitle,Select a project or create a new one,프로젝트를 선택하거나 새로 생성하세요
+ProjectHub,Exit,Exit,종료
+ProjectHub,ContinueDefault,Continue with Default Project,기본 프로젝트로 계속
