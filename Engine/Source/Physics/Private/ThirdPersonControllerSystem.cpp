@@ -8,6 +8,9 @@
 #include "InputManager.h"
 #include "HealthComponent.h"
 #include "ActionCombatHelpers.h"
+#include "CameraComponent.h"
+#include "UIComponents.h"
+#include "UIProjection.h"
 #include <glm/gtc/quaternion.hpp>
 #include <algorithm>
 #include <cmath>
@@ -143,6 +146,76 @@ namespace
         return { true, *position };
     }
 
+    const CameraComponent* FindMarkerCamera(const entt::registry& world)
+    {
+        const CameraComponent* fallback = nullptr;
+        for (const auto entity : world.view<const CameraComponent>())
+        {
+            if (!IsComponentEnabled<CameraComponent>(world, entity)) continue;
+            const auto& camera = world.get<const CameraComponent>(entity);
+            if (!camera.GetCameraBuffer()) continue;
+            if (camera.IsMainCamera) return &camera;
+            if (!fallback) fallback = &camera;
+        }
+        return fallback;
+    }
+
+    // 표식은 캔버스(1920x1080) 아래의 단색 UIImage 마름모이다. PIE와 Client가 같은 UI 렌더 경로를 쓴다.
+    entt::entity CreateLockOnMarker(Scene& scene)
+    {
+        auto& world = scene.GetRegistry();
+        const entt::entity canvas = scene.CreateEntity().GetEntityHandle();
+        world.emplace<FlagComponent>(canvas);
+        world.emplace<NameComponent>(canvas).name = L"LockOnMarkerCanvas";
+        world.emplace<HierarchyComponent>(canvas);
+        world.emplace<CanvasComponent>(canvas);
+        world.emplace<UIRenderOrderComponent>(canvas).zIndex = 1000;
+
+        const entt::entity marker = scene.CreateEntity().GetEntityHandle();
+        world.emplace<FlagComponent>(marker).flags = EEntityFlag::None;
+        world.emplace<NameComponent>(marker).name = L"LockOnMarker";
+        world.emplace<HierarchyComponent>(marker).parent = canvas;
+        world.emplace<UIRenderOrderComponent>(marker);
+        auto& rect = world.emplace<RectTransformComponent>(marker);
+        rect.anchorMin = rect.anchorMax = vec2(0.0f);
+        rect.pivot = vec2(0.5f);
+        rect.sizeDelta = vec2(28.0f);
+        rect.rotation = 45.0f;
+        auto& image = world.emplace<UIImageComponent>(marker);
+        image.color = vec4(1.0f, 0.25f, 0.2f, 0.9f);
+        image.raycastTarget = false;
+        world.get<HierarchyComponent>(canvas).children.push_back(marker);
+        return marker;
+    }
+
+    // 락온 중이고 대상이 카메라 앞 화면 안에 있을 때만 표식을 보인다.
+    void UpdateLockOnMarker(Scene& scene, ThirdPersonControllerComponent& ctrl, const LockOnState& lockOn)
+    {
+        auto& world = scene.GetRegistry();
+        if (ctrl.LockOnMarker != entt::null && !world.valid(ctrl.LockOnMarker)) ctrl.LockOnMarker = entt::null;
+        const bool wantMarker = ctrl.LockOnShowMarker && lockOn.Active;
+        if (!wantMarker && ctrl.LockOnMarker == entt::null) return;
+        if (ctrl.LockOnMarker == entt::null) ctrl.LockOnMarker = CreateLockOnMarker(scene);
+
+        bool visible = false;
+        vec2 canvasPosition(0.0f);
+        if (wantMarker)
+        {
+            if (const auto* camera = FindMarkerCamera(world))
+            {
+                // 뷰포트 크기를 캔버스 크기와 같게 넘기면 결과가 곧바로 캔버스 좌표이다.
+                const vec2 canvasSize = world.get<CanvasComponent>(world.get<HierarchyComponent>(ctrl.LockOnMarker).parent).referenceResolution;
+                // shortcut: 대상 원점 +1m 위에 표시한다, 대상 높이를 알 수 있으면 그 값으로 바꾼다.
+                const auto projected = UIProjection::WorldToCanvas(lockOn.Position + vec3(0.0f, 1.0f, 0.0f), *camera, canvasSize, canvasSize);
+                visible = projected.isOnScreen;
+                canvasPosition = projected.screenPosition;
+            }
+        }
+
+        world.get<FlagComponent>(ctrl.LockOnMarker).flags = visible ? EEntityFlag::Default : EEntityFlag::None;
+        if (visible) world.get<RectTransformComponent>(ctrl.LockOnMarker).anchoredPosition = canvasPosition;
+    }
+
     SpringArmComponent* FindSpringArm(entt::registry& world, entt::entity entity, entt::entity configuredArm)
     {
         if (configuredArm != entt::null && world.valid(configuredArm))
@@ -246,6 +319,7 @@ void ThirdPersonControllerSystem::UpdateControllers(Scene& scene, f32 dt)
         const auto* worldTransform = world.try_get<WorldTransformComponent>(entity);
         const vec3 origin = worldTransform ? vec3(worldTransform->worldMatrix[3]) : transform.position;
         const LockOnState lockOn = UpdateLockOn(world, entity, ctrl, arm, origin, input);
+        UpdateLockOnMarker(scene, ctrl, lockOn);
         vec3 toLockTarget = lockOn.Position - origin;
         toLockTarget.y = 0.0f;
         const bool lockActive = lockOn.Active && glm::length2(toLockTarget) > 1.0e-4f;

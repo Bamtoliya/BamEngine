@@ -69,8 +69,15 @@ namespace Engine
         PROPERTY(EDITABLE, ALLOW_MISSING, RANGE(1.0, 30.0), DISPLAY_NAME("PROP_LOCK_ON_TURN_SPEED"), EDITCONDITION(LockOnEnabled))
             f32 LockOnTurnSpeed = 8.0f;
 
+        // 락온 대상 위에 표식(런타임 UI)을 그린다
+        PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_LOCK_ON_SHOW_MARKER"), EDITCONDITION(LockOnEnabled))
+            bool LockOnShowMarker = true;
+
         // 현재 락온 대상(런타임 전용, 저장하지 않는다)
         entt::entity LockOnTarget = entt::null;
+
+        // 락온 표식 UI 엔티티(런타임 전용, 처음 필요할 때 만든다)
+        entt::entity LockOnMarker = entt::null;
 
         // Shift(달리기) 시 속도 배율
         PROPERTY(EDITABLE, RANGE(1.0, 3.0), DISPLAY_NAME("PROP_SPRINT_MULTIPLIER"))

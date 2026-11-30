@@ -16,6 +16,7 @@
 #include "HealthComponent.h"
 #include "InputManager.h"
 #include "PhysicsSystem.h"
+#include "ActionCombatHelpers.h"
 #include <algorithm>
 #include <array>
 #include <cstdint>
@@ -712,6 +713,41 @@ namespace Engine::GraphGameplay
 			ctrl->GraphJumpRequested = true;
 	}
 
+	// 락온 노드는 그래프 이동 입력 사용 여부와 무관하게 현재 엔티티의 컨트롤러를 본다.
+	inline ThirdPersonControllerComponent* FindLockOnController()
+	{
+		auto* scene = GraphSystem::GetCurrentScene();
+		const auto entity = GraphSystem::GetCurrentEntity();
+		if (!scene || !scene->GetRegistry().valid(entity)) return nullptr;
+		return TryGetEnabledComponent<ThirdPersonControllerComponent>(scene->GetRegistry(), entity);
+	}
+
+	FUNCTION(GRAPH_PURE("ThirdPersonController.IsLockedOn"), DISPLAY_NAME("NODE_THIRD_PERSON_IS_LOCKED_ON"),
+		CATEGORY("CATEGORY_PHYSICS"))
+		inline bool IsThirdPersonLockedOn()
+	{
+		const auto* ctrl = FindLockOnController();
+		return ctrl && ctrl->LockOnTarget != entt::null;
+	}
+
+	// 락온 대상이 없으면 -1 (AI.GetDetectedTarget과 같은 규칙)
+	FUNCTION(GRAPH_PURE("ThirdPersonController.GetLockOnTarget"), DISPLAY_NAME("NODE_THIRD_PERSON_GET_LOCK_ON_TARGET"),
+		CATEGORY("CATEGORY_PHYSICS"))
+		inline std::int64_t GetThirdPersonLockOnTarget()
+	{
+		const auto* ctrl = FindLockOnController();
+		if (!ctrl || ctrl->LockOnTarget == entt::null) return -1;
+		return static_cast<std::int64_t>(static_cast<std::uint32_t>(ctrl->LockOnTarget));
+	}
+
+	FUNCTION(GRAPH_CALLABLE("ThirdPersonController.ClearLockOn"), DISPLAY_NAME("NODE_THIRD_PERSON_CLEAR_LOCK_ON"),
+		CATEGORY("CATEGORY_PHYSICS"))
+		inline void ClearThirdPersonLockOn()
+	{
+		if (auto* ctrl = FindLockOnController())
+			ctrl->LockOnTarget = entt::null;
+	}
+
 	// ── 스프링 암 노드 (SpringArm) ──
 	FUNCTION(GRAPH_CALLABLE("SpringArm.AddPitch"), DISPLAY_NAME("SpringArm Add Pitch"), CATEGORY("Camera"),
 		GRAPH_PIN_DEFAULT("delta", 0.0f))
@@ -1138,6 +1174,35 @@ namespace Engine::GraphGameplay
 			lowFreq, highFreq, static_cast<int32>(durationMs), static_cast<int32>(gamepadIndex));
 	}
 
+	// 액션 맵이 꺼져 있으면 {0, 0}. 위쪽이 +y가 되도록 SDL의 y 부호를 뒤집는다.
+	FUNCTION(GRAPH_PURE("Input.GetGamepadStick"), DISPLAY_NAME("NODE_INPUT_GET_GAMEPAD_STICK"), CATEGORY("Input"),
+		GRAPH_PIN_NAME("mapId", "PIN_INPUT_MAP_ID"), GRAPH_PIN_DEFAULT("mapId", "Gameplay"),
+		GRAPH_PIN_DEFAULT("rightStick", false))
+		inline std::array<float, 2> GetGamepadStick(std::string mapId, bool rightStick)
+	{
+		const vec2 stick = InputManager::Get().GetActionMapGamepadStick(mapId, rightStick);
+		return { stick.x, -stick.y };
+	}
+
+	// 트리거는 액션 맵과 무관한 원시 값(0~1)이다. 연결되지 않은 패드는 0.
+	FUNCTION(GRAPH_PURE("Input.GetGamepadTrigger"), DISPLAY_NAME("NODE_INPUT_GET_GAMEPAD_TRIGGER"), CATEGORY("Input"),
+		GRAPH_PIN_DEFAULT("rightTrigger", false), GRAPH_PIN_DEFAULT("gamepadIndex", 0))
+		inline float GetGamepadTrigger(bool rightTrigger, std::int64_t gamepadIndex)
+	{
+		if (gamepadIndex < 0 || gamepadIndex >= static_cast<std::int64_t>(InputManager::MaxGamepads)) return 0.0f;
+		const auto& input = InputManager::Get();
+		const auto index = static_cast<uint32>(gamepadIndex);
+		return rightTrigger ? input.GetGamepadRightTrigger(index) : input.GetGamepadLeftTrigger(index);
+	}
+
+	FUNCTION(GRAPH_PURE("Input.IsGamepadConnected"), DISPLAY_NAME("NODE_INPUT_IS_GAMEPAD_CONNECTED"), CATEGORY("Input"),
+		GRAPH_PIN_DEFAULT("gamepadIndex", 0))
+		inline bool IsGamepadConnected(std::int64_t gamepadIndex)
+	{
+		if (gamepadIndex < 0 || gamepadIndex >= static_cast<std::int64_t>(InputManager::MaxGamepads)) return false;
+		return InputManager::Get().IsGamepadConnected(static_cast<uint32>(gamepadIndex));
+	}
+
 	// ── 데이터 테이블 노드 (DataTable) ──
 	FUNCTION(GRAPH_CALLABLE("DataTable.LoadCsv"), DISPLAY_NAME("Load DataTable CSV"), CATEGORY("DataTable"),
 		GRAPH_PIN_DEFAULT("tableId", ""), GRAPH_PIN_DEFAULT("filePath", ""), GRAPH_PIN_DEFAULT("keyColumn", "Id"))
@@ -1330,5 +1395,17 @@ namespace Engine::GraphGameplay
 	inline void ClearNavGridObstacles()
 	{
 		GraphGameplayLibrary::ClearNavGridObstacles();
+	}
+
+	// ── 엔티티별 히트스톱 노드: entityId 0은 현재 엔티티. 그 엔티티 계층의 Animator·타임라인만 느려진다 ──
+	FUNCTION(GRAPH_CALLABLE("Combat.TriggerEntityHitstop"), DISPLAY_NAME("Trigger Entity Hitstop"), CATEGORY("Combat"),
+		GRAPH_PIN_DEFAULT("entityId", 0), GRAPH_PIN_DEFAULT("duration", 0.08f), GRAPH_PIN_DEFAULT("timeScale", 0.0f))
+	inline void TriggerEntityHitstop(std::int64_t entityId, float duration, float timeScale)
+	{
+		Scene* scene = GraphSystem::GetCurrentScene();
+		if (!scene || entityId < 0 || entityId > static_cast<std::int64_t>(std::numeric_limits<uint32>::max())) return;
+		const entt::entity target = entityId == 0 ? GraphSystem::GetCurrentEntity() : static_cast<entt::entity>(static_cast<uint32>(entityId));
+		if (target == entt::null) return;
+		CombatEffectService::TriggerEntityHitstop(scene->GetRegistry(), std::span<const entt::entity>(&target, 1), duration, timeScale);
 	}
 }
