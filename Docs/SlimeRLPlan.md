@@ -285,3 +285,17 @@
 - 학습 기록(`Tools/train_slime_ppo.py`): 실행 이름별 폴더 `Saved/RL/<이름>/`에 `ckpt_<스텝>_steps.zip`(체크포인트와 관측 통계), `final.zip`, `run_info.json`을 저장하고, tensorboard가 설치되어 있으면 `tb/`에 보상·진행 거리·낙사율·목표 도달률을 남긴다(`tensorboard --logdir Saved/RL`). `eval`은 평균 진행 거리와 최대 진행 거리를 출력하고 체크포인트 스텝을 지정할 수 있다. 인자 형식이 바뀌었다(저장 접두사 대신 실행 이름).
 - 이 기록은 계획서 4단계 이후의 대시보드(안 A), 체크포인트별 동시 재생(안 B), 에디터 모니터 패널(안 C)의 입력이 된다. B, C는 시작하지 않았다.
 
+### 9.18 환경 구성: 5차원 행동, 단계 프리셋, 고스트 재생, 모니터 패널 (2026-11-30, 코드 작성만, 빌드·실행 미확인)
+
+- 사용자 평가 결과(path1, 50만 스텝 이하 학습): 20회 모두 낙사, 평균·최대 진행 거리 12.21 m(결정적 정책이라 동일). 이 값은 벽 앞 위치와 비슷하다고 추정한다(계산해 확인하지 않았다). 직선 거리 보상 때의 평균 보상 2.68에서 6.84로 올랐다.
+- 벽 막힘의 원인 후보: `SlimeMovementSystem.cpp:1990-1992`에서 벽 부착은 `ctrlHeld || Material.Adhesion >= 60`일 때만 된다. 기존 행동 `[x, z, jump]`에는 Ctrl이 없었다. 기본 재질의 Adhesion 값은 확인하지 않았다.
+- 사용자 결정: 학습은 WASD → 점프 → 상호작용 단계로 쪼개고, 여러 에피소드를 동시에 렌더링해 지켜본다. 고스트 재생(안 B)과 라이브 다중 에이전트(안 D) 둘 다 적용하되, 이번은 고스트까지다. 라이브는 `InputManager::Get()` 호출 17곳과 플레이어 단일 가정 42곳을 정리하는 입력 분리가 선행되어 따로 설계한다.
+- 행동 5차원: `[x, z, jump, ctrl(LCtrl 벽 붙기), shift(LShift)]`. 단계 프리셋의 `mask`가 막은 차원은 0으로 보낸다. 에디터 재생용 데모 CSV 키 비트에 Ctrl(4), Shift(5)가 들어간다. 이전 정책과 호환되지 않는다.
+- 단계 프리셋: `Saved/RL/stage.cfg`(key=value)를 `Reset`마다 확인해 수정 시각이 바뀌면 다시 읽는다. 키: `mask`(xzjcs), `max_steps`, `goal_radius`, `path`(월드 좌표 경로, 마지막이 목표). 프리셋 파일은 `Tools/stages/1_move ~ 5_swing.cfg`이며 좌표는 씬 파일의 엔티티 위치·크기에서 계산한 값이고 실행으로 확인하지 않았다. 시작 위치는 항상 코스 시작이라 중간 지점에서 시작하는 단계는 아직 없다(후속 과제). 파일이 없으면 전체 코스다.
+- 에피소드 수집: `Tools/rollout_checkpoints.py <run> [N]`이 체크포인트마다 N개 에피소드(0번은 결정적, 나머지는 확률적)를 굴려 `Saved/RL/<run>/episodes/<태그>_<번호>.demo.csv`와 `index.tsv`를 만들고 `Saved/RL/ghost_request.txt`에 index 경로를 쓴다. 서버가 저장하는 `agent_last.demo.csv`를 복사하는 방식이라 엔진 프로토콜은 바꾸지 않았다.
+- 고스트 재생(`SlimeGhostSystem`, 게임 모듈): PIE에서 F3으로 시작/끝. index의 에피소드 최대 32개를 같은 시작 시점부터 동시에 재생한다. 물리는 돌리지 않고 DebugDraw 구와 꼬리선(4초)으로 그린다. 색은 체크포인트 태그별이며 패널 범례와 같은 규칙(색상 0.8·k/max(K-1,1))이다. 모두 끝나면 2초 뒤 반복한다. 메시 복제 대신 DebugDraw를 쓴 이유는 색 구분과 정리가 확실하고 엔티티·메시 핸들 수명 문제가 없어서다. `ghost_status.txt`에 상태를 남긴다.
+- 학습 상태·제어: `train_slime_ppo.py`의 콜백이 `Saved/RL/<run>/status.json`(스텝, 최근 50 에피소드 평균 보상·진행·목표율·낙사율, 초당 스텝)을 갱신하고 `control.txt`의 `stop`/`save`를 처리한다(약 256스텝 간격으로 확인).
+- 터미널 제어: `Tools/slime_rl_ctl.py`(`status`, `server-start/stop`, `stage`, `train`, `stop`, `save`, `rollout`, `ghost`). 서버와 학습은 분리된 백그라운드 프로세스이고 로그는 `Saved/RL`에 남는다.
+- 에디터 패널: `Source/SlimeRLMonitorPlugin/Panel.cpp`(패널 플러그인, 게임 프로젝트 소유). 위 파일을 읽어 서버 상태, 단계 선택, 학습 시작·정지·저장, 진행 막대와 통계, 에피소드 표(범례 색), 로그를 보여 주고 제어는 `slime_rl_ctl.py`를 실행해서 한다. 플러그인 SDK 호환 문자열이 구성마다 달라서 `Plugins/SlimeRLMonitor_Debug`와 `_Release`가 따로 출력되고(에디터는 맞는 쪽만 로드), 각 폴더에 `plugin.json`이 있다. 호스트가 현지화 서비스를 주지 않아 문구는 영어/한국어 표로 두었다(로캘 CSV 규칙의 예외, shortcut 주석). 파이썬이 PATH에 있어야 한다. 프로젝트 루트는 DLL 위치에서 위로 `Tools/slime_rl_ctl.py`를 찾아 정한다.
+- 확인 순서(모두 미실행): ① 모듈·서버·플러그인 빌드(행동 5차원이라 모듈 Rebuild), ② 서버 스모크 `observation_space` [40], `action_space` [5], ③ `slime_rl_ctl.py stage 1_move` 후 짧은 학습으로 단계 1 성공률 확인, ④ `rollout`으로 에피소드를 만들어 PIE에서 F3, ⑤ 에디터 Plugin Manager에서 패널 로드와 패널 동작 확인.
+- 한계: 고스트는 녹화 재생이라 학습 도중 실시간 관전은 아니다. 패널의 서버 중지는 `taskkill`이라 학습 중이면 연결이 끊긴다. 에피소드 수집(rollout)은 학습과 같은 서버를 쓸 수 없다.

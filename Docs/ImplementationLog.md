@@ -97,6 +97,7 @@ This document tracks implementation details, architectural decisions, and techni
 - 헤드리스 호스트 검사 `SlimeHeadlessCheck`(렌더러 없이 모듈·코스 씬을 올려 시연 CSV 재생)를 게임 프로젝트(`ProjectSlime/Source/SlimeHeadlessCheck`)에 추가했다. 엔진에 게임 규칙이 들어가지 않도록 `Engine/examples`에서 옮겼다. 빌드 후 단계로 엔진 DLL을 실행 파일 옆에 복사한다. 사용자 실행 결과: 5022스텝 재생 완료, 최종 위치가 기록과 0.0001 m 이내로 일치, 체크포인트·슬링샷 목표 도달, 평균 오차 0.247 m(PIE 3.3 m). 결정성·처리량·누수는 미검증. 상세: [SlimeRLPlan.md](SlimeRLPlan.md) 9.7·9.8절.
 - `SlimeEnvironment`(`IRLEnvironment`, 게임 모듈)와 RL 서버 호스트 `SlimeRLServer`, 연결 확인 스크립트를 게임 프로젝트에 작성했다. 호스트 초기화는 `SlimeHeadlessHost.h`로 공통화했다. 코드 작성만 했고 빌드·실행은 미확인이다. 상세: [SlimeRLPlan.md](SlimeRLPlan.md) 9.9절.
 - Slime 관측을 36차원으로 확장하고(이동 시스템 읽기 전용 상태 조회), 연속 행동 gymnasium 환경·SB3 PPO 학습 스크립트, 코스 전체 reset 재현성 검사(`SlimeHeadlessCheck twice`)를 작성했다. 처리량 측정(Release 약 2800행동/초, reset 500회 메모리 증가 없음)은 사용자가 실행해 확인했고, 이번 코드는 빌드·실행 미확인이다. 상세: [SlimeRLPlan.md](SlimeRLPlan.md) 9.13·9.14절.
+- 환경 구성: Slime 행동을 5차원(Ctrl·Shift 추가)으로 늘리고, 커리큘럼 단계 프리셋(`Saved/RL/stage.cfg`, `Tools/stages`), 체크포인트별 에피소드 수집(`rollout_checkpoints.py`), PIE 고스트 재생(`SlimeGhostSystem`, F3), 학습 상태·제어 파일과 터미널 CLI(`slime_rl_ctl.py`), 에디터 모니터 패널 플러그인(`SlimeRLMonitorPlugin`)을 게임 프로젝트에 작성했다. 코드 작성만 했고 빌드·실행은 미확인이다. 사용자 평가(path1): 20회 모두 낙사, 진행 거리 12.21 m(벽 앞 추정)이며 벽 붙기 키(Ctrl)가 행동 공간에 없던 것이 한 원인 후보다. 상세: [SlimeRLPlan.md](SlimeRLPlan.md) 9.18절.
 
 ### [2026-11-30] `InputManager` 가상 입력 계층 (Slime 강화학습 단계 2의 1번)
 
