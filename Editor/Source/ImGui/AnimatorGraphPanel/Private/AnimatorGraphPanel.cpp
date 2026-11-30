@@ -2854,20 +2854,21 @@ void AnimatorGraphPanel::DrawBlend2DFreeformEditor(Engine::AnimState& state)
 			return Engine::vec2(bounds.minX + u * spanX, bounds.minY + v * spanY);
 		};
 
-		const ImGuiIO& io = ImGui::GetIO();
-		const ImVec2 mousePos = io.MousePos;
+		auto& blendInput = Engine::InputManager::Get();
+		const Engine::vec2 inputMouse = blendInput.GetScreenMousePosition();
+		const ImVec2 mousePos(inputMouse.x, inputMouse.y);
+		const bool shiftHeld = blendInput.IsShiftPressed();
 
 		// 테스트 커서 이동: 우클릭 또는 Shift+좌클릭 드래그
-		if (hovered && (ImGui::IsMouseClicked(ImGuiMouseButton_Right) ||
-			(io.KeyShift && ImGui::IsMouseClicked(ImGuiMouseButton_Left))))
+		if (hovered && (blendInput.IsMouseButtonDown(Engine::EMouseButton::Right) ||
+			(shiftHeld && blendInput.IsMouseButtonDown(Engine::EMouseButton::Left))))
 		{
 			m_Blend2DDraggingTestCursor = true;
 		}
 		if (m_Blend2DDraggingTestCursor)
 		{
-			if (ImGui::IsMouseDown(ImGuiMouseButton_Right) ||
-				(io.KeyShift && ImGui::IsMouseDown(ImGuiMouseButton_Left)) ||
-				ImGui::IsMouseDown(ImGuiMouseButton_Left))
+			if (blendInput.IsMouseButtonPressed(Engine::EMouseButton::Right) ||
+				(shiftHeld && blendInput.IsMouseButtonPressed(Engine::EMouseButton::Left)))
 			{
 				m_Blend2DTestPos = screenToWorld(mousePos);
 			}
@@ -2878,7 +2879,7 @@ void AnimatorGraphPanel::DrawBlend2DFreeformEditor(Engine::AnimState& state)
 		}
 
 		// 샘플 포인트 선택 및 드래그 (일반 좌클릭)
-		if (hovered && !io.KeyShift && ImGui::IsMouseClicked(ImGuiMouseButton_Left))
+		if (hovered && !shiftHeld && blendInput.IsMouseButtonDown(Engine::EMouseButton::Left))
 		{
 			int hitIndex = -1;
 			constexpr float hitRadiusSq = 10.0f * 10.0f;
@@ -2907,7 +2908,7 @@ void AnimatorGraphPanel::DrawBlend2DFreeformEditor(Engine::AnimState& state)
 
 		if (m_Blend2DDraggingSampleIndex >= 0 && m_Blend2DDraggingSampleIndex < sampleCount)
 		{
-			if (ImGui::IsMouseDown(ImGuiMouseButton_Left))
+			if (blendInput.IsMouseButtonPressed(Engine::EMouseButton::Left))
 			{
 				const Engine::vec2 newPos = screenToWorld(mousePos);
 				auto& dragged = tree.samples[m_Blend2DDraggingSampleIndex];
