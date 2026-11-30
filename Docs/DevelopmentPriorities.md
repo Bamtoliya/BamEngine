@@ -48,6 +48,7 @@ Engine·Render·Editor·Client 계획에서 무엇을 먼저 연결하고 무엇
 - [TerrainSystemExpansionPlan.md](TerrainSystemExpansionPlan.md): 지형 데이터 저장·하이트맵 입출력·스플랫 레이어·팔레트·머티리얼 그래프 지형 도메인·지형 대응 내비게이션 계획.
 - [MultiPlatformAndRHIExpansionPlan.md](MultiPlatformAndRHIExpansionPlan.md): `BuildTarget` 기반 멀티 플랫폼 패키징, 직접 구현 Vulkan RHI, WebGPU Web 빌드(빌드 패널), Slang PoC 통합 계획(계획만, 미구현).
 - [QtEditorMigrationPlan.md](QtEditorMigrationPlan.md): Qt 도입과 ImGui 단계적 대체(하이브리드) 계획. 창 프레임·폼형 패널은 Qt, 커스텀 편집기와 오버레이는 ImGui 유지(계획만, 미구현).
+- [BamEngineProgressScorecard-2026-12-01.md](BamEngineProgressScorecard-2026-12-01.md): 목표 대비 종합·영역별 진행도 채점표(주관적 추정, 가중치는 평가자 가정).
 
 전체 작업 선택은 이 문서, 기능 내부의 구현 순서·실패 정책은 상세 계획을 따른다.
 새 사용자 결정이 우선하며 충돌이 생기면 이 문서와 해당 계획을 함께 갱신한다.
@@ -366,6 +367,7 @@ Engine·Render·Editor·Client 계획에서 무엇을 먼저 연결하고 무엇
 - Render M5·L1~L5: Meshlet/Mesh Shader, 가상화 지오메트리, VSM, ReSTIR, 기준 패스 트레이싱과 추가 연구 후보.
 - GPU 파티클·비동기 Compute·고급 스트리밍은 실제 데이터 규모와 비용이 요구할 때 진행한다.
 - 중첩 프리팹·Variant·복잡한 포즈 그래프·상태 이전 핫 리로드는 안정된 식별·평가·복구 계약 이후다.
+- 씬(`.bamscene.json`)과 나머지 JSON 리소스(프리팹·애니메이터 그래프·스프라이트 등)의 외부 수정 핫 리로드는 필요해지면 진행한다(2026-12-01 사용자 결정으로 보류). 현재 `AssetHotReloadManager`는 텍스처·머티리얼·메시·액션 타임라인·지형 레이어·물리 머티리얼·현지화만 감시하고 씬 등은 `Unsupported`로 무시한다. 씬 제안: 미저장 변경 없음·PIE 아님이면 자동으로 다시 열고, 미저장 변경이 있으면 모달로 선택(다시 불러오기/유지), PIE 중에는 종료 후 처리, 에디터 자신의 저장 이벤트는 무시, 쓰기 도중의 불완전한 파일은 재시도 후 경고만 하고 기존 씬을 유지한다. 배경: 외부에서 고친 씬이 열려 있으면 감지되지 않아 다음 저장이 외부 변경을 덮어쓴다(학습 구역 씬에 골을 추가할 때 확인). 학습용 헤드리스 서버는 씬을 시작 때 한 번 읽으므로 대상이 아니다. 코드는 읽기만 했고 구현·검증하지 않았다.
 - 내비게이션·게임 AI·씬 스트리밍은 대상 게임의 요구에 따라 진행하고, 멀티플레이어 고급 확장(클라이언트 예측, 랙 보상, 대역폭 최적화)은 기본 네트워크 세션 및 리플리케이션 검증 이후 단계로 확장한다 ([NetworkFoundationPlan.md](NetworkFoundationPlan.md) Phase 5).
 - 학습의 대규모 병렬화·다중 에이전트·관절/모션 최적화, 아바타의 고급 추적·제작 연산·장시간 출력은 첫 예제 이후다.
 
