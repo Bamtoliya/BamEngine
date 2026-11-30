@@ -55,6 +55,7 @@
 ,CATEGORY_LIGHTING,Lighting,조명
 ,CATEGORY_NAVIGATION,Navigation,내비게이션
 ,CATEGORY_NETWORK,Network,네트워크
+,CATEGORY_NOTIFY_COMBAT_EFFECT,Combat Effect,전투 이펙트
 ,CATEGORY_NOTIFY_EVENT,Event,이벤트
 ,CATEGORY_NOTIFY_LAYER,Animator Layer,애니메이터 레이어
 ,CATEGORY_NOTIFY_PARTICLE,Particle,파티클
@@ -150,13 +151,18 @@
 ,ENUM_LIGHT_FLAGS,Light Flags,조명 플래그
 ,ENUM_LIGHT_TYPE,Light Type,조명 타입
 ,ENUM_TRANSFORM_ABSOLUTE,Absolute Transform Channels,월드 기준 Transform 채널
+,Engine::EAnimNotifyType.AnimatorLayer,Animator Layer,애니메이터 레이어
+,Engine::EAnimNotifyType.CameraShake,Camera Shake,카메라 셰이크
 ,Engine::EAnimNotifyType.CustomEvent,Custom Event,커스텀 이벤트
+,Engine::EAnimNotifyType.Hitstop,Hitstop,히트스톱
 ,Engine::EAnimNotifyType.Particle,Particle,파티클
 ,Engine::EAnimNotifyType.Sound,Sound,사운드
 ,Engine::EAnimNotifyType.SpawnCompositeVFX,Spawn Composite VFX,복합 VFX 생성
 ,Engine::ECurveInterpMode.Constant,Constant,상수
 ,Engine::ECurveInterpMode.CubicBezier,Cubic Bezier,3차 베지어
 ,Engine::ECurveInterpMode.Linear,Linear,선형
+,Engine::EHitstopScope.Global,Global,전역
+,Engine::EHitstopScope.Owner,Owner,소유자
 ,Engine::EMaterialDomain.Surface,Surface,표면
 ,Engine::EMaterialDomain.Terrain,Terrain,지형
 ,Engine::EParticleCollisionMode.FloorPlane,Floor Plane,가상 바닥면
@@ -366,10 +372,16 @@
 ,NODE_ANIMATOR_STOP,Stop 3D Animation,3D 애니메이션 중지
 ,NODE_ANIMATOR_STOP_LAYER,Stop Animator Layer,애니메이터 레이어 중지
 ,NODE_INPUT_GET_ACTION_AXIS,Get Input Action Axis,입력 액션 축 값 가져오기
+,NODE_INPUT_GET_GAMEPAD_STICK,Get Gamepad Stick,게임패드 스틱 값
+,NODE_INPUT_GET_GAMEPAD_TRIGGER,Get Gamepad Trigger,게임패드 트리거 값
 ,NODE_INPUT_IS_ACTION_HELD,Is Input Action Held,입력 액션을 누르는 중
+,NODE_INPUT_IS_GAMEPAD_CONNECTED,Is Gamepad Connected,게임패드 연결 여부
 ,NODE_INPUT_WAS_ACTION_PRESSED,Was Input Action Pressed,입력 액션을 누른 순간
 ,NODE_INPUT_WAS_ACTION_RELEASED,Was Input Action Released,입력 액션을 놓은 순간
 ,NODE_PLAY_ACTION_TIMELINE,Play Action Timeline,액션 타임라인 재생
+,NODE_THIRD_PERSON_CLEAR_LOCK_ON,Clear Third Person Lock-On,3인칭 락온 해제
+,NODE_THIRD_PERSON_GET_LOCK_ON_TARGET,Get Third Person Lock-On Target,3인칭 락온 대상 가져오기
+,NODE_THIRD_PERSON_IS_LOCKED_ON,Is Third Person Locked On,3인칭 락온 중인지
 ,NODE_THIRD_PERSON_REQUEST_JUMP,Request Third Person Jump,3인칭 점프 요청
 ,NODE_THIRD_PERSON_SET_MOVE_INPUT,Set Third Person Move Input,3인칭 이동 입력 설정
 ,Native argument type mismatch.,Native argument type mismatch.,네이티브 인자의 자료형이 일치하지 않습니다.
@@ -594,6 +606,8 @@
 ,PROP_HAS_DESTINATION,Has Destination,목적지 존재 여부
 ,PROP_HEARING_RANGE,Hearing Range,청각 감지 범위
 ,PROP_HEIGHT,Height,높이
+,PROP_HITSTOP_SCOPE,Hitstop Scope,히트스톱 범위
+,PROP_HITSTOP_TIME_SCALE,Hitstop Time Scale,히트스톱 시간 배율
 ,PROP_HORIZON_BLEND,Horizon Blend,지평선 블렌드
 ,PROP_HOVER_COLOR,Hover Color,호버 색
 ,PROP_HYSTERESIS_MARGIN,Hysteresis Margin,히스테리시스 마진
@@ -673,6 +687,7 @@
 ,PROP_LOCK_ON_ENABLED,Lock-On Enabled,타깃 락온 사용
 ,PROP_LOCK_ON_MAX_DISTANCE,Lock-On Max Distance,락온 최대 거리
 ,PROP_LOCK_ON_MAX_FOV,Lock-On Field Of View,락온 허용 시야각
+,PROP_LOCK_ON_SHOW_MARKER,Show Lock-On Marker,락온 표식 표시
 ,PROP_LOCK_ON_TURN_SPEED,Lock-On Turn Speed,락온 카메라 회전 속도
 ,PROP_LOD1_MESH,LOD 1 Mesh,LOD 1 메시
 ,PROP_LOD1_SCREEN_COVERAGE,LOD 1 Screen Coverage,LOD 1 화면 점유율
@@ -776,6 +791,7 @@
 ,PROP_PROBE_RAYS,Rays per Probe,프로브당 광선 수
 ,PROP_PROBE_VIEW_BIAS,View Bias,시선 바이어스
 ,PROP_RADIUS,Radius,반지름
+,PROP_RAGDOLL_SOLVER_ITERATIONS,Solver Iterations,솔버 반복 횟수
 ,PROP_RANGE,Range,범위
 ,PROP_RATIO,Ratio,비율
 ,PROP_RAYCAST_TARGET,Raycast Target,레이캐스트 타깃
@@ -812,6 +828,7 @@
 ,PROP_SHADOW_RANGE,Shadow Range,그림자 범위
 ,PROP_SHADOW_SLOPE_BIAS,Shadow Slope Bias,그림자 경사 바이어스
 ,PROP_SHADOW_STRENGTH,Shadow Strength,그림자 강도
+,PROP_SHAKE_FREQUENCY,Shake Frequency,흔들림 빈도
 ,PROP_SHAKE_INTENSITY,Shake Intensity,흔들림 강도
 ,PROP_SHAKE_RADIUS,Shake Radius (0 = Global),셰이크 반경 (0 = 전역)
 ,PROP_SHAPE,Shape,형상
@@ -1096,6 +1113,7 @@
 ,STRUCT_POST_PROCESS,Post Process,포스트 프로세스
 ,STRUCT_PREFAB_INSTANCE,Prefab Instance,프리팹 인스턴스
 ,STRUCT_PROBE_GI_VOLUME,Probe GI Volume,프로브 GI 볼륨
+,STRUCT_RAGDOLL,Ragdoll,래그돌
 ,STRUCT_RAY,Ray,광선
 ,STRUCT_RECT,Rect,사각 영역
 ,STRUCT_RECT_TRANSFORM,Rect Transform,Rect 트랜스폼
@@ -1228,6 +1246,7 @@
 ,Transformation,Transformation,변환
 ,Transition To Scene,,
 ,Trigger Camera Shake,,
+,Trigger Entity Hitstop,,
 ,Trigger Hitstop,,
 ,UI,UI,UI
 ,UI Fade Alpha,,

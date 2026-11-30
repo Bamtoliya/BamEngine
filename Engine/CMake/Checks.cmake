@@ -104,6 +104,18 @@ if(BUILD_TESTING)
     add_test(NAME AnimationLayerCheck COMMAND AnimationLayerCheck)
 endif()
 
+add_executable(AnimationRetargetCheck examples/AnimationRetargetCheck.cpp)
+target_link_libraries(AnimationRetargetCheck PRIVATE BamEngine)
+set_target_properties(AnimationRetargetCheck PROPERTIES UNITY_BUILD OFF FOLDER "Checks")
+
+if(MSVC)
+    target_compile_options(AnimationRetargetCheck PRIVATE /utf-8)
+endif()
+
+if(BUILD_TESTING)
+    add_test(NAME AnimationRetargetCheck COMMAND AnimationRetargetCheck)
+endif()
+
 add_executable(VirtualPathCheck examples/VirtualPathCheck.cpp)
 target_link_libraries(VirtualPathCheck PRIVATE BamEngine)
 set_target_properties(VirtualPathCheck PROPERTIES UNITY_BUILD OFF FOLDER "Checks")
@@ -217,6 +229,8 @@ foreach(sprint_c_check IN ITEMS
     SaveGameCheck
     NavigationAICheck
     AudioMixerCheck
+    FootIKCheck
+    RagdollCheck
     NetworkRpcCheck
     SceneStreamingCheck
     RLSimulationCheck
