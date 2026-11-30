@@ -220,6 +220,27 @@ namespace
 			return Fail("A non-looping layer must clamp to the clip end and stop.");
 		if (!WeightsEqual(frame(0.1f), { 0.0f, 0.0f, 0.0f, 0.0f }))
 			return Fail("A finished layer must leave the base pose.");
+
+		// 페이드: 가중치 0에서 올라가고, 내릴 때는 도착한 뒤 멈추며, 직접 가중치를 지정하면 페이드가 취소된다.
+		animator.PlayLayer("Upper", layerClip, 1.0f, true);
+		animator.RestartLayer("Upper", 1.0f, 1.0f);
+		if (!Near(animator.GetLayerWeight("Upper"), 0.0f)) return Fail("A fade-in must start from weight zero.");
+		frame(0.5f);
+		if (!Near(animator.GetLayerWeight("Upper"), 0.5f)) return Fail("A fade-in must reach half weight at half time.");
+		frame(0.6f);
+		if (!Near(animator.GetLayerWeight("Upper"), 1.0f) || animator.FindLayer("Upper")->fadeTarget >= 0.0f)
+			return Fail("A fade-in must stop at the target weight.");
+		animator.FadeLayer("Upper", 0.0f, 0.5f, true);
+		frame(0.25f);
+		if (!Near(animator.GetLayerWeight("Upper"), 0.5f) || !animator.FindLayer("Upper")->isPlaying)
+			return Fail("A fade-out must keep playing until it reaches zero.");
+		frame(0.3f);
+		if (!Near(animator.GetLayerWeight("Upper"), 0.0f) || animator.FindLayer("Upper")->isPlaying)
+			return Fail("A fade-out with stopAtEnd must stop the layer at zero.");
+		animator.RestartLayer("Upper", 1.0f, 1.0f);
+		animator.SetLayerWeight("Upper", 0.7f);
+		frame(0.5f);
+		if (!Near(animator.GetLayerWeight("Upper"), 0.7f)) return Fail("SetLayerWeight must cancel a running fade.");
 		return true;
 	}
 

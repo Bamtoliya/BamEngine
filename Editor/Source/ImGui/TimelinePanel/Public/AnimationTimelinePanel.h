@@ -180,7 +180,7 @@ private:
 	void MoveCurrentTime(float time);
 	float m_SecondsPerPixel = 0.01f;
 	Engine::AnimatorComponent* GetPreviewAnimator();
-	struct PreviewLayerStop { std::string Layer; float ReleaseTime = 0.0f; float TestRemaining = -1.0f; };
+	struct PreviewLayerStop { std::string Layer; float ReleaseTime = 0.0f; float TestRemaining = -1.0f; Engine::AnimNotifyData Notify; };
 	std::vector<PreviewLayerStop> m_PreviewLayerStops;
 	void StartPreviewFromBeginning();
 

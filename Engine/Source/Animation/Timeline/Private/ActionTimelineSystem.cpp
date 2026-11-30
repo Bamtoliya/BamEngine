@@ -1011,7 +1011,7 @@ bool Engine::StartAnimatorLayerNotify(AnimatorComponent& animator, const AnimNot
 		layer->mask.includeChildren = true;
 	}
 	layer->isLooping = notify.LayerLooping;
-	return animator.RestartLayer(notify.LayerName, notify.LayerWeight);
+	return animator.RestartLayer(notify.LayerName, notify.LayerWeight, notify.LayerFadeIn);
 }
 
 ActionTimelineSystem* ActionTimelineSystem::Create(void* arg)
@@ -1346,8 +1346,8 @@ void ActionTimelineSystem::OnUpdate(entt::registry& registry, const vector<Scene
 
 					// 지속형 레이어 노티파이는 끝 시점에 레이어를 멈춘다.
 					if (notify.Type == EAnimNotifyType::AnimatorLayer && notify.Duration > 0.0f && animator &&
-						CountActionTimelineCrossings(playbackStep, notify.TriggerTime + notify.Duration) > 0)
-						animator->StopLayer(notify.LayerName);
+						CountActionTimelineCrossings(playbackStep, AnimatorLayerNotifyReleaseTime(notify)) > 0)
+						ReleaseAnimatorLayerNotify(*animator, notify);
 
 					// 지속형 히트박스 노티파이 창 (TriggerTime + Duration 끝나는 시점 검출)
 					if (notify.Duration > 0.0f)

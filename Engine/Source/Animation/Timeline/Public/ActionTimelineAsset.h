@@ -114,6 +114,12 @@ struct ENGINE_API AnimNotifyData
 		std::string LayerMaskRoot = "";
 	PROPERTY(EDITABLE, ALLOW_MISSING, CATEGORY("CATEGORY_NOTIFY_LAYER"), EDITCONDITION(Type == AnimatorLayer), DISPLAY_NAME("PROP_LAYER_LOOPING"))
 		bool LayerLooping = false;
+	// 시작할 때 가중치를 0에서 올리는 시간(초). 0이면 즉시 적용한다.
+	PROPERTY(EDITABLE, ALLOW_MISSING, RANGE(0.0, 5.0, 0.05), CATEGORY("CATEGORY_NOTIFY_LAYER"), EDITCONDITION(Type == AnimatorLayer), DISPLAY_NAME("PROP_LAYER_FADE_IN"))
+		float LayerFadeIn = 0.0f;
+	// Duration 끝에서 가중치를 0으로 내리는 시간(초). Duration이 0보다 클 때만 쓴다. 페이드는 Duration 안에서 끝난다.
+	PROPERTY(EDITABLE, ALLOW_MISSING, RANGE(0.0, 5.0, 0.05), CATEGORY("CATEGORY_NOTIFY_LAYER"), EDITCONDITION(Type == AnimatorLayer), DISPLAY_NAME("PROP_LAYER_FADE_OUT"))
+		float LayerFadeOut = 0.0f;
 	bool operator==(const AnimNotifyData& other) const = default;
 };
 

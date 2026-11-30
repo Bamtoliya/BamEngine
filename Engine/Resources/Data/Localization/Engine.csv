@@ -584,6 +584,7 @@
 ,PROP_FRICTION_COMBINE,,
 ,PROP_FRONT_FACE,Front Face,전면 방향
 ,PROP_F_STOP,F-Stop,조리개 값
+,PROP_GAMEPAD_LOOK_SPEED,Gamepad Look Speed,게임패드 카메라 회전 속도(deg/s)
 ,PROP_GRAPH_FILE,Graph File,그래프 파일
 ,PROP_GRAVITY_2D,2D Gravity,2D 중력
 ,PROP_GRAVITY_3D,3D Gravity,3D 중력
@@ -643,6 +644,8 @@
 ,PROP_LANGUAGE,Language,언어
 ,PROP_LAYER_BOTTOM,Layer Bottom Altitude,구름 시작 고도
 ,PROP_LAYER_CLIP,Layer Clip,레이어 클립
+,PROP_LAYER_FADE_IN,Layer Fade In,레이어 페이드 인(초)
+,PROP_LAYER_FADE_OUT,Layer Fade Out,레이어 페이드 아웃(초)
 ,PROP_LAYER_HEIGHT,Layer Height,구름층 두께
 ,PROP_LAYER_LOOPING,Layer Looping,레이어 반복
 ,PROP_LAYER_MASK_ROOT,Mask Root Bone,마스크 루트 본
@@ -667,6 +670,10 @@
 ,PROP_LOCAL_POSITION,Local Position,로컬 위치
 ,PROP_LOCAL_ROTATION,Local Rotation,로컬 회전
 ,PROP_LOCAL_SCALE,Local Scale,로컬 크기
+,PROP_LOCK_ON_ENABLED,Lock-On Enabled,타깃 락온 사용
+,PROP_LOCK_ON_MAX_DISTANCE,Lock-On Max Distance,락온 최대 거리
+,PROP_LOCK_ON_MAX_FOV,Lock-On Field Of View,락온 허용 시야각
+,PROP_LOCK_ON_TURN_SPEED,Lock-On Turn Speed,락온 카메라 회전 속도
 ,PROP_LOD1_MESH,LOD 1 Mesh,LOD 1 메시
 ,PROP_LOD1_SCREEN_COVERAGE,LOD 1 Screen Coverage,LOD 1 화면 점유율
 ,PROP_LOD2_MESH,LOD 2 Mesh,LOD 2 메시

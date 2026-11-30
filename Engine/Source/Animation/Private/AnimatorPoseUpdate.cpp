@@ -66,6 +66,17 @@ namespace Engine
 
         for (auto& layer : animator.layers)
         {
+            if (layer.isPlaying && layer.fadeTarget >= 0.0f)
+            {
+                const float step = layer.fadeSpeed * dt;
+                if (std::abs(layer.fadeTarget - layer.weight) <= step)
+                {
+                    layer.weight = layer.fadeTarget;
+                    layer.fadeTarget = -1.0f;
+                    if (layer.stopWhenFaded) { layer.isPlaying = false; layer.currentTime = 0.0f; }
+                }
+                else layer.weight += layer.fadeTarget > layer.weight ? step : -step;
+            }
             if (!layer.isPlaying || layer.weight <= 0.0f) continue;
 
             const auto* clip = layer.clip.Get();

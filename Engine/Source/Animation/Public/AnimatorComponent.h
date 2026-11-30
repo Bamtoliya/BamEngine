@@ -39,6 +39,11 @@ namespace Engine
 
 		PROPERTY(READONLY, NOSERIALIZE)
 			float currentTime = 0.0f;
+
+		// 페이드 상태(런타임 전용). fadeTarget이 0 이상이면 weight가 fadeSpeed(초당)로 그 값을 향해 움직인다.
+		float fadeTarget = -1.0f;
+		float fadeSpeed = 0.0f;
+		bool stopWhenFaded = false;
 	};
 
 	STRUCT(COMPONENT, DISPLAY_NAME("STRUCT_ANIMATOR"), CATEGORY("CATEGORY_RENDER"))
@@ -140,24 +145,52 @@ namespace Engine
 			layer->isLooping = isLooping;
 			layer->isPlaying = true;
 			layer->currentTime = 0.0f;
+			layer->fadeTarget = -1.0f;
 		}
 		// 레이어에 지정된 클립·마스크를 그대로 두고 처음부터 다시 재생한다. 레이어가 없으면 false.
-		bool RestartLayer(const std::string& name, float weight = 1.0f)
+		// fadeInSeconds > 0이면 가중치 0에서 weight까지 그 시간 동안 서서히 올린다.
+		bool RestartLayer(const std::string& name, float weight = 1.0f, float fadeInSeconds = 0.0f)
 		{
 			auto* layer = FindLayer(name);
 			if (!layer) return false;
-			layer->weight = std::clamp(weight, 0.0f, 1.0f);
+			const float target = std::clamp(weight, 0.0f, 1.0f);
 			layer->isPlaying = true;
 			layer->currentTime = 0.0f;
+			layer->stopWhenFaded = false;
+			layer->fadeTarget = -1.0f;
+			layer->weight = target;
+			if (fadeInSeconds > 0.0f && target > 0.0f)
+			{
+				layer->weight = 0.0f;
+				layer->fadeTarget = target;
+				layer->fadeSpeed = target / fadeInSeconds;
+			}
 			return true;
+		}
+		// seconds 동안 가중치를 target으로 옮긴다. stopAtEnd면 도착한 뒤 레이어를 멈춘다. seconds가 0 이하이면 즉시 적용한다.
+		void FadeLayer(const std::string& name, float target, float seconds, bool stopAtEnd = false)
+		{
+			auto* layer = FindLayer(name);
+			if (!layer) return;
+			target = std::clamp(target, 0.0f, 1.0f);
+			if (seconds <= 0.0f)
+			{
+				layer->weight = target;
+				layer->fadeTarget = -1.0f;
+				if (stopAtEnd) { layer->isPlaying = false; layer->currentTime = 0.0f; }
+				return;
+			}
+			layer->fadeTarget = target;
+			layer->fadeSpeed = std::abs(target - layer->weight) / seconds;
+			layer->stopWhenFaded = stopAtEnd;
 		}
 		void StopLayer(const std::string& name)
 		{
-			if (auto* layer = FindLayer(name)) { layer->isPlaying = false; layer->currentTime = 0.0f; }
+			if (auto* layer = FindLayer(name)) { layer->isPlaying = false; layer->currentTime = 0.0f; layer->fadeTarget = -1.0f; }
 		}
 		void SetLayerWeight(const std::string& name, float weight)
 		{
-			if (auto* layer = FindLayer(name)) layer->weight = std::clamp(weight, 0.0f, 1.0f);
+			if (auto* layer = FindLayer(name)) { layer->weight = std::clamp(weight, 0.0f, 1.0f); layer->fadeTarget = -1.0f; }
 		}
 		float GetLayerWeight(const std::string& name) const
 		{

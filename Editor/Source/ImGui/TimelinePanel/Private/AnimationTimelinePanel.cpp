@@ -1043,7 +1043,7 @@ void AnimationTimelinePanel::TriggerNotify(const Engine::AnimNotifyData& notify,
 		{
 			std::erase_if(m_PreviewLayerStops, [&](const PreviewLayerStop& s) { return s.Layer == notify.LayerName; });
 			if (notify.Duration > 0.0f)
-				m_PreviewLayerStops.push_back({ notify.LayerName, notify.TriggerTime + notify.Duration, isTest ? notify.Duration : -1.0f });
+				m_PreviewLayerStops.push_back({ notify.LayerName, Engine::AnimatorLayerNotifyReleaseTime(notify), isTest ? Engine::AnimatorLayerNotifyReleaseTime(notify) - notify.TriggerTime : -1.0f, notify });
 		}
 	}
 	else if (notify.Type == Engine::EAnimNotifyType::SpawnCompositeVFX && !notify.VFXPath.empty())
@@ -1153,7 +1153,7 @@ void AnimationTimelinePanel::Update(f32 dt)
 			if (isTest) it->TestRemaining -= dt;
 			if (isTest ? it->TestRemaining <= 0.0f : m_CurrentTime >= it->ReleaseTime)
 			{
-				animator->StopLayer(it->Layer);
+				Engine::ReleaseAnimatorLayerNotify(*animator, it->Notify);
 				it = m_PreviewLayerStops.erase(it);
 			}
 			else ++it;
