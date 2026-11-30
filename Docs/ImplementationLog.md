@@ -2,6 +2,26 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-11-30] ProjectSlime 게임패드 매핑
+
+- 입력 액션 맵(`Gameplay` 등)은 한 액션에 키보드·마우스·`Gamepad:<버튼>` 바인딩을 함께 둘 수 있고, 연결된 모든 패드 중 하나라도 누르면 눌린 것으로 본다. 버튼만 바인딩할 수 있고 스틱·트리거는 액션으로 묶을 수 없다(`GetActionMapGamepadStick`, `GetGamepadRightTrigger`로 직접 읽는다).
+- ProjectSlime은 액션 맵을 쓰지 않고 `SlimeMovementSystem`이 키를 직접 읽는다. 그래서 `Config/InputActions.json`의 패드 바인딩은 슬라임에 영향이 없다. `ProjectSlimeModule/SlimeInput.h`를 추가해 키 읽기를 `SlimeInput::Held/Pressed`로 바꿨다(키 입력 OR 대응하는 패드 버튼, 게임플레이 입력이 켜져 있을 때만).
+- 매핑: 이동=왼쪽 스틱(WASD와 합산), 카메라=오른쪽 스틱(방향키와 합산), Space=South, X=West, C=East, G=North, LCtrl=LB, LShift=RB, V=오른쪽 스틱 클릭, F=십자키 위, E=십자키 오른쪽, Q=십자키 왼쪽, R=Back, 마우스 왼쪽(새총)=RT(마우스 캡처가 꺼져 있어도 조준 가능). 벽 오르기는 W 또는 스틱 위.
+- 검증: 사용자가 ProjectSlime에서 패드 조작이 정상 작동한다고 확인했다(2026-12-01, 항목별 결과는 받지 못했다. AI는 실행하지 않았다).
+- 알려진 한계: `SlimeDemoSystem`·`SlimeEnvironment`의 시연 기록·재생과 강화학습 입력은 키만 기록하므로 패드 입력은 기록되지 않는다. 타이틀 메뉴 등 UI는 패드로 조작할 수 없다. 새총 당기는 방향은 마우스 위치가 아니라 카메라 기준이라 스틱으로 바뀌지 않는다.
+
+### [2026-11-30] 레이어 페이드, 게임패드 스틱 조작, 타깃 락온
+
+- 요청: 레이어 가중치 페이드 인/아웃, 3인칭 락온·카메라·히트스톱, 런타임 입력 리매핑과 게임패드.
+- 조사 결과 이미 있던 것(중복 구현하지 않음): 히트스톱·카메라 셰이크(`CombatEffectService`, 그래프 노드 포함), 스프링암 벽 충돌(`SpringArmSystem`), 락온 선택기(`TargetLockOnSelector`, 호출하는 곳은 없었음), 런타임 키 재바인딩 UI와 저장(`UISettingsMenuSystem`, `SaveBindingsToFile`, 게임패드 버튼 캡처 포함), 게임패드 버튼 바인딩과 진동 노드.
+- 레이어 페이드: `AnimatorLayer`에 런타임 전용 `fadeTarget/fadeSpeed/stopWhenFaded`, `AnimatorComponent::FadeLayer`, `RestartLayer(name, weight, fadeInSeconds)`. `ApplyAnimatorLayers`가 가중치를 옮긴다. 레이어 노티파이에 `LayerFadeIn`, `LayerFadeOut`(Duration > 0일 때 끝에서 페이드 아웃, Duration 안에서 끝남). 런타임과 타임라인 미리보기가 같은 `AnimatorLayerNotifyReleaseTime`/`ReleaseAnimatorLayerNotify`를 쓴다. `SetLayerWeight`·`StopLayer`·`PlayLayer`는 진행 중인 페이드를 취소한다. `AnimationLayerCheck`에 페이드 검사 추가.
+- 게임패드: `InputManager::GetActionMapGamepadStick`(액션 맵이 켜져 있을 때만). `ThirdPersonControllerSystem`이 왼쪽 스틱을 이동에, 오른쪽 스틱을 카메라 회전에 쓴다(`GamepadLookSpeed`). 이동 벡터는 길이 1을 넘을 때만 정규화하므로 스틱을 덜 기울이면 천천히 걷는다(키보드 동작은 같다). 기본 바인딩을 `Config/InputActions.json`에 추가(Jump=South, Sprint=LeftStick, Attack=West).
+- 락온: `ThirdPersonControllerComponent`에 `LockOnEnabled/MaxDistance/MaxFovDeg/TurnSpeed`. "Gameplay" 맵의 `LockOn`(토글), `LockOnSwitchLeft/Right` 액션으로 조작하고(기본: 마우스 가운데·오른쪽 스틱 클릭, Z/C·십자키 좌우), 후보는 `HealthComponent`가 있고 죽지 않은 다른 엔티티다. 락온 중에는 카메라 좌우 회전이 타깃을 향하고(상하는 입력), 캐릭터는 타깃을 바라본다. 대상이 죽거나 `MaxDistance*1.25`를 넘으면 해제한다.
+- 로캘: `Engine.csv`에 `PROP_LAYER_FADE_IN/OUT`, `PROP_GAMEPAD_LOOK_SPEED`, `PROP_LOCK_ON_*` 추가(JSON은 변환 도구로 다시 생성).
+- 검증(사용자 확인, 2026-12-01, AI는 실행하지 않았다): 컴파일, `AnimationLayerCheck`의 페이드 검사, 타임라인 패널의 레이어 페이드, 게임패드 연결과 이동(ProjectSlime 포함). 확인 후 `SetMoveInput` 그래프 경로에도 왼쪽 스틱을 더했다.
+- 미검증: 락온 토글·전환·자동 해제·카메라 회전 방향, 락온과 스프링암 충돌의 상호작용, 락온 중 오른쪽 스틱 상하 입력.
+- 알려진 한계: 락온 표식(UI)과 락온 대상 노출 노드는 없다. 카메라 상하는 타깃 높이를 따르지 않는다. 락온 후보는 `HealthComponent`로만 판정하며 팀·시야 가림을 보지 않는다. 락온 거리·시야각 판정의 기준점은 카메라가 아니라 캐릭터 위치다. 게임패드 번호는 연결된 모든 패드 중 가장 크게 기울인 스틱을 쓴다.
+
 ### [2026-11-30] 타임라인 스냅과 마커 이동 (애니메이션·파티클·복합 VFX 타임라인 공통)
 
 - 요청: 재생 헤드가 현재 트랙의 항목에 스냅되고, 프레임 단위로 맞춰지며, 단축키로 이동할 수 있게 한다. 타임라인을 쓰는 모든 편집기에 같은 동작을 준다.

@@ -39,7 +39,11 @@
 3. 같은 이름의 레이어가 Animator에 없으면 노티파이가 만든다. 클립이 어디에도 없으면 재생하지 않고 `Layer notify ... has no clip` 경고를 남긴다.
 4. 작성 클립이 있는 타임라인에서도 레이어가 적용된다.
 
-### 2.4 확인 순서
+### 2.4 페이드 인/아웃
+- 레이어 노티파이의 `LayerFadeIn`(초)은 가중치를 0에서 `LayerWeight`까지 올린다. `LayerFadeOut`(초)은 `Duration` 끝에서 가중치를 0으로 내리고 멈춘다. 페이드 아웃은 `Duration`이 0보다 클 때만 쓰며, 시작은 `Duration - LayerFadeOut`이다.
+- 코드에서는 `RestartLayer(name, weight, fadeInSeconds)`, `FadeLayer(name, target, seconds, stopAtEnd)`를 쓴다. `SetLayerWeight`, `StopLayer`, `PlayLayer`는 진행 중인 페이드를 취소한다.
+
+### 2.5 확인 순서
 1. 마스크 루트를 전신 루트 본으로 두고 레이어가 적용되는지 먼저 본다.
 2. 상체 본으로 좁혀 하체는 기본 동작, 상체만 레이어 동작인지 본다.
 3. `includeChildren`을 끄고 본 하나만 따르는지, 재생 중 `rootBoneName`을 바꿔 범위가 즉시 바뀌는지 본다.
@@ -65,6 +69,7 @@
 ## 4. 검증 상태
 
 - 확인함(사용자 보고): Engine·Editor 컴파일과 링크, 전체 자동 테스트 통과, 애니메이터 그래프 패널 미리보기에서의 레이어 합성, PIE에서의 레이어 동작.
+- 확인함(2026-12-01): 레이어 페이드 인/아웃(`AnimationLayerCheck`, 타임라인 패널).
 - 확인하지 못함: 타임라인 패널 미리보기에서의 레이어 합성과 `Duration` 끝 정지, 타임라인 `playRate` 변경 시 레이어 속도, 상태머신 전환 중의 레이어 합성, 루트모션을 켠 모델에서 루트 본 마스크의 영향. 이 항목들은 확인하는 대로 `ImplementationLog.md`에 반영한다.
 
 ## 5. 알려진 한계
