@@ -55,6 +55,7 @@ This document tracks implementation details, architectural decisions, and techni
 - 실행 결과(사용자): 5022스텝 재생, 0~472스텝 오차 0, 이후 최대 21.8 m(접촉 이후 증폭). 합격 기준을 오차 수치에서 "같은 지점 도달"로 바꿨다. 원인(프레임 타이밍·숨은 상태)은 코드로 확인하지 않았다. 상세: [SlimeRLPlan.md](SlimeRLPlan.md) 9.4절.
 - 헤드리스 호스트 검사 `SlimeHeadlessCheck`(렌더러 없이 모듈·코스 씬을 올려 시연 CSV 재생)를 게임 프로젝트(`ProjectSlime/Source/SlimeHeadlessCheck`)에 추가했다. 엔진에 게임 규칙이 들어가지 않도록 `Engine/examples`에서 옮겼다. 빌드 후 단계로 엔진 DLL을 실행 파일 옆에 복사한다. 사용자 실행 결과: 5022스텝 재생 완료, 최종 위치가 기록과 0.0001 m 이내로 일치, 체크포인트·슬링샷 목표 도달, 평균 오차 0.247 m(PIE 3.3 m). 결정성·처리량·누수는 미검증. 상세: [SlimeRLPlan.md](SlimeRLPlan.md) 9.7·9.8절.
 - `SlimeEnvironment`(`IRLEnvironment`, 게임 모듈)와 RL 서버 호스트 `SlimeRLServer`, 연결 확인 스크립트를 게임 프로젝트에 작성했다. 호스트 초기화는 `SlimeHeadlessHost.h`로 공통화했다. 코드 작성만 했고 빌드·실행은 미확인이다. 상세: [SlimeRLPlan.md](SlimeRLPlan.md) 9.9절.
+- Slime 관측을 36차원으로 확장하고(이동 시스템 읽기 전용 상태 조회), 연속 행동 gymnasium 환경·SB3 PPO 학습 스크립트, 코스 전체 reset 재현성 검사(`SlimeHeadlessCheck twice`)를 작성했다. 처리량 측정(Release 약 2800행동/초, reset 500회 메모리 증가 없음)은 사용자가 실행해 확인했고, 이번 코드는 빌드·실행 미확인이다. 상세: [SlimeRLPlan.md](SlimeRLPlan.md) 9.13·9.14절.
 
 ### [2026-11-30] `InputManager` 가상 입력 계층 (Slime 강화학습 단계 2의 1번)
 
