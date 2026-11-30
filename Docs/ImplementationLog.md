@@ -9183,3 +9183,9 @@ Use this as the primary execution list until a playable 2D vertical slice is com
 - 추가: [QtEditorMigrationPlan.md](QtEditorMigrationPlan.md). 하이브리드(창 프레임·폼형 패널은 Qt, 노드 그래프·타임라인·커브·기즈모·오버레이는 ImGui 유지) 방향과 Q0~Q7 단계, 입력 브리지·뷰포트 임베딩·플러그인 ABI 위험을 정리했다.
 - 상태: 계획만 있다. 코드 변경, 빌드, 테스트는 수행하지 않았다. 기존 Qt 뼈대(`Editor/Source/Qt/QtManager`, `qt-editor` vcpkg 기능)는 어디에도 연결되어 있지 않음을 확인했다.
 - 미결정: Qt 라이선스 방향, ImGui를 대체하려는 주된 목적.
+
+## 2026-12-01 진행도 채점표 작성
+
+- 변경: `Docs/BamEngineProgressScorecard-2026-12-01.md` 신규. 2026-11-25 달성률 평가를 기준으로 종합 약 60%(강화학습 45→50% 조정)와 영역별 세부 점수를 기록했다. `DevelopmentPriorities.md` 1절 문서 목록에 연결을 추가했다.
+- 검증: 문서 작업이며 코드·빌드·테스트는 실행하지 않았다. 점수는 문서 기록 기반 추정이다.
+- 미검증: 2026-11-25 이후 변경의 빌드·CTest 통과, 강화학습 학습 결과의 수치, 락온 동작.
