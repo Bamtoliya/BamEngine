@@ -32,6 +32,7 @@
 #include "WorldComponents.h"
 #include "FloatCurve.h"
 #include "UITextComponent.h"
+#include "BoneNamePicker.h"
 #include <algorithm>
 #include <filesystem>
 #include <unordered_set>
@@ -124,6 +125,8 @@ namespace
         ImGui::EndCombo();
         return changed;
     }
+
+    const Engine::Skeleton* s_BoneNameSkeleton = nullptr;
 
     void DrawClippedStringTooltip(std::string_view text)
     {
@@ -1123,6 +1126,16 @@ namespace
 
 namespace Editor
 {
+	BoneNameSkeletonScope::BoneNameSkeletonScope(const Engine::Skeleton* skeleton) : m_Previous(s_BoneNameSkeleton)
+	{
+		s_BoneNameSkeleton = skeleton;
+	}
+
+	BoneNameSkeletonScope::~BoneNameSkeletonScope()
+	{
+		s_BoneNameSkeleton = m_Previous;
+	}
+
 	bool ReflectionPropertyDrawer::DrawVectorComponents(const reflection::Metadata& metadata, std::span<float> value, ReflectionVectorEditSettings* editSettings)
 	{
 		const int componentCount = static_cast<int>(value.size());
@@ -2090,6 +2103,11 @@ namespace Editor
 				changed = DrawReflectionPropertyEditor(property, object, *current, canEdit,
 					[](std::string& candidate) { return DrawInspectorFontFamily(candidate); });
 			}
+			else if (s_BoneNameSkeleton != nullptr && GetReflectionDrawerBoolMetadata(property.Metadata, "BoneName", false))
+			{
+				changed = DrawReflectionPropertyEditor(property, object, *current, canEdit,
+					[](std::string& candidate) { return DrawBoneNameCombo("##Value", candidate, s_BoneNameSkeleton); });
+			}
 			else
 			{
 				changed = DrawValueEditorWithCommit(*current, canEdit, false,
@@ -2104,7 +2122,22 @@ namespace Editor
 						}
 						return true;
 					});
+				// 목록으로 고를 수 없는 이유를 알려 준다. 스켈레톤이 없으면 이름을 직접 입력해야 한다.
+				if (GetReflectionDrawerBoolMetadata(property.Metadata, "BoneName", false))
+					ImGui::SetItemTooltip("%s", LOCAL_CSTR("Inspector.BoneNameNoSkeleton"));
 			}
+		}
+		else if (const auto* current = read.Value.Get<std::wstring>();
+			current && s_BoneNameSkeleton != nullptr && GetReflectionDrawerBoolMetadata(property.Metadata, "BoneName", false))
+		{
+			changed = DrawReflectionPropertyEditor(property, object, *current, canEdit,
+				[](std::wstring& candidate)
+				{
+					auto name = Engine::Unicode::WideToUtf8(candidate);
+					if (!DrawBoneNameCombo("##Value", name, s_BoneNameSkeleton)) return false;
+					candidate = Engine::Unicode::Utf8ToWide(name);
+					return true;
+				});
 		}
 		else if (const auto* current = read.Value.Get<std::wstring>())
 		{

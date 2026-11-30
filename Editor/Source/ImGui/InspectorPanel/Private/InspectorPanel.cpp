@@ -28,6 +28,8 @@
 #include <imgui_internal.h>
 #include "FileDialogs.h"
 #include "ActionTimelineComponent.h"
+#include "BoneNamePicker.h"
+#include "AnimationSceneQuery.h"
 #include "AnimationTimelinePanel.h"
 #include "PIEManager.h"
 #include "SplineComponent.h"
@@ -47,6 +49,19 @@ namespace
 	{
 		const std::string name = Engine::ToLowerStr(Engine::Unicode::WideToUtf8(path.filename().wstring()));
 		return name.ends_with(".animator") || name.ends_with(".animator.json") || name.ends_with(".bamanimator") || name.ends_with(".bamanimator.json");
+	}
+
+	// 엔티티와 자손에서 처음 만나는 스키닝 렌더러의 스켈레톤. 본 이름 프로퍼티를 목록에서 고를 때 쓴다.
+	// 애니메이터가 모델 루트가 아닌 노드에 붙어 있어도 찾도록, 자손에서 못 찾으면 조상으로 올라가며 그 하위를 찾는다.
+	const Engine::Skeleton* FindEntitySkeleton(entt::registry& world, entt::entity entity)
+	{
+		while (entity != entt::null && world.valid(entity))
+		{
+			if (const auto* skeleton = Engine::FindSkeletonInHierarchy(world, entity)) return skeleton;
+			const auto* hierarchy = world.try_get<Engine::HierarchyComponent>(entity);
+			entity = hierarchy ? hierarchy->parent : entt::null;
+		}
+		return nullptr;
 	}
 
 	bool IsActionTimelineFile(const std::filesystem::path& path)
@@ -1133,6 +1148,14 @@ void InspectorPanel::DrawEntityProperties(Engine::Entity& entity)
 		const auto* entry = Engine::ReflectionRegistry::Get().FindComponent(std::string_view(type.QualifiedName));
 		ComponentHeaderActions headerActions;
 		headerActions.DrawMenu = drawHeaderMenu;
+
+		// 본 이름 프로퍼티는 이 컴포넌트가 묶인 모델의 스켈레톤에서 고른다. 소켓 부착은 대상 엔티티의 스켈레톤을 쓴다.
+		const Engine::Skeleton* boneSkeleton = nullptr;
+		if (object.Is<Engine::AnimatorComponent>() || type.QualifiedName == "Engine::AnimationIKComponent")
+			boneSkeleton = FindEntitySkeleton(world, handle);
+		else if (const auto* socket = world.try_get<Engine::SocketAttachmentComponent>(handle); socket && object.Is<Engine::SocketAttachmentComponent>())
+			boneSkeleton = FindEntitySkeleton(world, socket->targetEntity);
+		const BoneNameSkeletonScope boneNameScope(boneSkeleton);
 		if (entry)
 		{
 			headerActions.Enabled = entry->IsEnabled(world, handle);

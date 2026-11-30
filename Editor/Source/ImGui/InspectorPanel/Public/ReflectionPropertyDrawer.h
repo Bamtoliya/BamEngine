@@ -14,6 +14,11 @@ namespace reflection
     struct PropertyInfo;
 }
 
+namespace Engine
+{
+    class Skeleton;
+}
+
 namespace Editor
 {
     struct ComponentHeaderActions
@@ -23,6 +28,20 @@ namespace Editor
         std::function<void(bool)> SetEnabled;
         std::function<void()> DrawMenu;
         const reflection::PropertyInfo* EnableProperty = nullptr;
+    };
+
+    // META("BoneName", true)가 붙은 문자열 프로퍼티가 본 목록에서 고를 스켈레톤. 스코프 안에서 그려지는 중첩 객체(벡터 요소 포함)에 적용된다.
+    // nullptr이면 해당 프로퍼티는 일반 텍스트 입력으로 그려진다.
+    class BoneNameSkeletonScope
+    {
+    public:
+        explicit BoneNameSkeletonScope(const Engine::Skeleton* skeleton);
+        ~BoneNameSkeletonScope();
+        BoneNameSkeletonScope(const BoneNameSkeletonScope&) = delete;
+        BoneNameSkeletonScope& operator=(const BoneNameSkeletonScope&) = delete;
+
+    private:
+        const Engine::Skeleton* m_Previous;
     };
 
     class ReflectionPropertyDrawer

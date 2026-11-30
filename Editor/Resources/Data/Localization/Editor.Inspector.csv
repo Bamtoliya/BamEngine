@@ -80,3 +80,5 @@ Inspector,UseModelMesh,Use Model Mesh,원본 메시 사용
 Inspector,SkinnedPartMeshRejected,The mesh could not be applied to this part. Select a mesh bound to the current rig.,이 부품에 메시를 적용하지 못했습니다. 현재 리그에 바인딩된 메시를 선택하세요.
 Inspector,CurveKeys,Keys ({}),키 {}개
 Inspector,CurveEditHint,Click a key to select and drag to move. Double-click adds a key. Right-click deletes it.,키를 클릭해 선택하고 끌어서 이동합니다. 더블클릭으로 키를 추가하고 우클릭으로 삭제합니다.
+Inspector,BoneNameMissing,Bone '{}' is not in the current skeleton.,현재 스켈레톤에 '{}' 본이 없습니다.
+Inspector,BoneNameNoSkeleton,No skeleton was found for this entity. Enter the bone name as text.,이 엔티티에서 스켈레톤을 찾지 못했습니다. 본 이름을 직접 입력하세요.

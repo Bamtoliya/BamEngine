@@ -110,3 +110,4 @@ AnimatorGraph,Blend2DFreeformEmptyHint,Add samples below to switch from 2x2 grid
 AnimatorGraph,BaseLayerWeight,Weight: 1.00 (Base),가중치: 1.00 (기본)
 AnimatorGraph,BaseLayerMask,Mask: Full Body,마스크: 전신
 AnimatorGraph,EvaluatedBones,Evaluated Bones: {},평가된 본: {}개
+AnimatorGraph,RestartLayer,Restart,처음부터 재생

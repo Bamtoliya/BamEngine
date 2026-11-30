@@ -14,6 +14,8 @@
 #include "Entity.h"
 #include "ResourceManager.h"
 #include "Model.h"
+#include "Skeleton.h"
+#include "BoneNamePicker.h"
 #include "MaterialInterface.h"
 #include "ShortcutManager.h"
 #include "EditorSettings.h"
@@ -31,6 +33,24 @@
 #include <cstdio>
 
 namespace ed = ax::NodeEditor;
+
+namespace
+{
+	// 프리뷰 모델의 스켈레톤에서 마스크 루트 본을 고른다. 모델이 없으면 이름을 직접 입력한다(모델 없이 레이어를 먼저 만드는 흐름을 막지 않는다).
+	bool DrawMaskRootBone(Engine::BoneMask& mask, const Engine::ResourceHandle<Engine::Model>& previewModel)
+	{
+		const auto* model = previewModel.Get();
+		const auto skeletonHandle = model ? model->GetSkeleton() : Engine::ResourceHandle<Engine::Skeleton>();
+		const Engine::Skeleton* skeleton = skeletonHandle.IsValid() ? skeletonHandle.Get() : nullptr;
+
+		std::string name = Engine::Unicode::WideToUtf8(mask.rootBoneName);
+		ImGui::SetNextItemWidth(-FLT_MIN);
+		const bool edited = skeleton ? Editor::DrawBoneNameCombo("##LayerMaskRootBone", name, skeleton)
+			: ImGui::InputText("##LayerMaskRootBone", &name);
+		if (edited) mask.rootBoneName = Engine::Unicode::Utf8ToWide(name);
+		return edited;
+	}
+}
 
 AnimatorGraphPanel::AnimatorGraphPanel()
 {
@@ -340,7 +360,6 @@ void AnimatorGraphPanel::DrawCustomContent()
 		ImGui::Spacing();
 		ImGui::TextColored(ImVec4(0.3f, 0.8f, 1.0f, 1.0f), "Layer Properties: %s", layer.name.c_str());
 		ImGui::Separator();
-		std::string rootBoneStr = Engine::Unicode::WideToUtf8(layer.mask.rootBoneName);
 		if (EditorUI::BeginPropertyTable("LayerPropertyFields", EditorUI::InspectorPropertyTableStyle()))
 		{
 			EditorUI::PropertyRow("EditorCommon.Name");
@@ -350,11 +369,7 @@ void AnimatorGraphPanel::DrawCustomContent()
 			ImGui::SetNextItemWidth(-FLT_MIN);
 			ImGui::SliderFloat("##LayerWeight", &layer.weight, 0.0f, 1.0f, "%.2f");
 			EditorUI::PropertyRow("AnimatorGraph.MaskRootBone");
-			ImGui::SetNextItemWidth(-FLT_MIN);
-			if (ImGui::InputText("##LayerMaskRootBone", &rootBoneStr))
-			{
-				layer.mask.rootBoneName = Engine::Unicode::Utf8ToWide(rootBoneStr);
-			}
+			DrawMaskRootBone(layer.mask, m_PreviewModel);
 			EditorUI::EndPropertyTable();
 		}
 		ImGui::Checkbox(LOCAL_LABEL("AnimatorGraph.RecursiveChildren").c_str(), &layer.mask.includeChildren);
@@ -986,7 +1001,6 @@ void AnimatorGraphPanel::DrawLayersTab()
 
 		if (ImGui::CollapsingHeader(headerTitle.c_str(), ImGuiTreeNodeFlags_DefaultOpen))
 		{
-			std::string rootBoneStr = Engine::Unicode::WideToUtf8(layer.mask.rootBoneName);
 			if (EditorUI::BeginPropertyTable("LayerPropertyFields", EditorUI::InspectorPropertyTableStyle()))
 			{
 				EditorUI::PropertyRow("EditorCommon.Name");
@@ -996,11 +1010,7 @@ void AnimatorGraphPanel::DrawLayersTab()
 				ImGui::SetNextItemWidth(-FLT_MIN);
 				ImGui::SliderFloat("##LayerWeight", &layer.weight, 0.0f, 1.0f, "%.2f");
 				EditorUI::PropertyRow("AnimatorGraph.MaskRootBone");
-				ImGui::SetNextItemWidth(-FLT_MIN);
-				if (ImGui::InputText("##LayerMaskRootBone", &rootBoneStr))
-				{
-					layer.mask.rootBoneName = Engine::Unicode::Utf8ToWide(rootBoneStr);
-				}
+				DrawMaskRootBone(layer.mask, m_PreviewModel);
 				EditorUI::EndPropertyTable();
 			}
 			ImGui::Checkbox(LOCAL_LABEL("AnimatorGraph.RecursiveChildren").c_str(), &layer.mask.includeChildren);
@@ -1026,6 +1036,12 @@ void AnimatorGraphPanel::DrawLayersTab()
 			ImGui::SameLine();
 			ImGui::Checkbox(LOCAL_LABEL("AnimatorGraph.Playing").c_str(), &layer.isPlaying);
 
+			if (ImGui::Button(LOCAL_CSTR("AnimatorGraph.RestartLayer")))
+			{
+				layer.isPlaying = true;
+				layer.currentTime = 0.0f;
+			}
+			ImGui::SameLine();
 			if (ImGui::Button(LOCAL_CSTR("EditorCommon.Delete")))
 			{
 				toDeleteIndex = static_cast<int>(i);
@@ -3041,9 +3057,9 @@ void AnimatorGraphPanel::DrawBlend2DSamplesSection(Engine::AnimState& state)
 	int sampleToRemove = -1;
 	if (ImGui::BeginTable("##Blend2DSamplesTable", 4, ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_SizingStretchProp))
 	{
-		ImGui::TableSetupColumn(LOCAL_CSTR("AnimatorGraph.Blend2DPosX"), ImGuiTableColumnFlags_WidthFixed, 54.0f);
-		ImGui::TableSetupColumn(LOCAL_CSTR("AnimatorGraph.Blend2DPosY"), ImGuiTableColumnFlags_WidthFixed, 54.0f);
-		ImGui::TableSetupColumn(LOCAL_CSTR("AnimatorGraph.Clip"), ImGuiTableColumnFlags_WidthStretch);
+		ImGui::TableSetupColumn(LOCAL_CSTR("AnimatorGraph.Blend2DPosX"), ImGuiTableColumnFlags_WidthStretch, 1.0f);
+		ImGui::TableSetupColumn(LOCAL_CSTR("AnimatorGraph.Blend2DPosY"), ImGuiTableColumnFlags_WidthStretch, 1.0f);
+		ImGui::TableSetupColumn(LOCAL_CSTR("AnimatorGraph.Clip"), ImGuiTableColumnFlags_WidthStretch, 3.0f);
 		ImGui::TableSetupColumn(LOCAL_CSTR("EditorCommon.Delete"), ImGuiTableColumnFlags_WidthFixed,
 			(std::max)(EditorUI::GetIconButtonSize(ICON_FA_TRASH, true).x, ImGui::CalcTextSize(LOCAL_CSTR("EditorCommon.Delete")).x));
 		ImGui::TableHeadersRow();
@@ -3058,7 +3074,7 @@ void AnimatorGraphPanel::DrawBlend2DSamplesSection(Engine::AnimState& state)
 				ImGui::TableSetBgColor(ImGuiTableBgTarget_RowBg0, IM_COL32(60, 90, 130, 70));
 
 			ImGui::TableSetColumnIndex(0);
-			ImGui::SetNextItemWidth(-1.0f);
+			 ImGui::SetNextItemWidth(-FLT_MIN);
 			if (ImGui::DragFloat("##SampleX", &sample.x, 0.02f, -100.0f, 100.0f, "%.2f"))
 			{
 				m_Blend2DSelectedSampleIndex = static_cast<int>(i);
@@ -3067,7 +3083,7 @@ void AnimatorGraphPanel::DrawBlend2DSamplesSection(Engine::AnimState& state)
 			if (ImGui::IsItemActivated()) m_Blend2DSelectedSampleIndex = static_cast<int>(i);
 
 			ImGui::TableSetColumnIndex(1);
-			ImGui::SetNextItemWidth(-1.0f);
+			ImGui::SetNextItemWidth(-FLT_MIN);
 			if (ImGui::DragFloat("##SampleY", &sample.y, 0.02f, -100.0f, 100.0f, "%.2f"))
 			{
 				m_Blend2DSelectedSampleIndex = static_cast<int>(i);
