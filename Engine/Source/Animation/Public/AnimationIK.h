@@ -211,6 +211,13 @@ namespace Engine
 
 		PROPERTY(EDITABLE, ALLOW_MISSING)
 		bool enabled = true;
+
+		// 발 지면 IK 런타임 상태: 보간된 높이 보정량과 IK 블렌드(레이캐스트 실패 시 0으로 복귀).
+		PROPERTY(READONLY, NOSERIALIZE)
+		float footGroundOffsetY = 0.0f;
+
+		PROPERTY(READONLY, NOSERIALIZE)
+		float footGroundBlend = 1.0f;
 	};
 
 	STRUCT()
@@ -292,9 +299,106 @@ namespace Engine
 		PROPERTY(EDITABLE, ALLOW_MISSING, EDITCONDITION(enableFootGroundIK))
 		uint32 groundLayerMask = 0xFFFFFFFF;
 
+		// 0이면 발이 얼마나 떠 있든 지면에 완전히 맞춘다. >0이면 발이 지면 위로 이 높이 이상 떠 있을 때 보정을 끈다(걷기 중 공중 발 보호).
+		PROPERTY(EDITABLE, ALLOW_MISSING, EDITCONDITION(enableFootGroundIK))
+		f32 footLiftBlendHeight = 0.0f;
+
 		PROPERTY(READONLY, NOSERIALIZE)
 		f32 currentPelvisOffset = 0.0f;
 	};
+
+	// 발 IK의 순수 수학부(레이캐스트·씬 의존 없음). FootIKCheck.cpp에서 수치 검사한다.
+	namespace FootGroundIK
+	{
+		// speed<=0 또는 dt<=0이면 즉시 목표값으로 이동한다.
+		inline f32 SmoothToward(f32 current, f32 target, f32 speed, f32 dt)
+		{
+			if (dt <= 0.0f || speed <= 0.0f)
+				return target;
+			return glm::mix(current, target, std::clamp(dt * speed, 0.0f, 1.0f));
+		}
+
+		// 지면 위 목표 높이와 현재 발 높이의 차이. footAboveBlend>0이면 발이 지면에서 그만큼 떠 있을 때 보정을 0까지 줄인다(공중 발 고정 방지).
+		inline f32 FootDelta(f32 groundY, f32 footHeightOffset, f32 footY, f32 footAboveBlend)
+		{
+			const f32 desiredY = groundY + footHeightOffset;
+			const f32 delta = desiredY - footY;
+			if (footAboveBlend <= 0.0f)
+				return delta;
+			const f32 above = std::max(footY - desiredY, 0.0f);
+			return delta * (1.0f - std::clamp(above / footAboveBlend, 0.0f, 1.0f));
+		}
+
+		// 가장 낮게 내려가야 하는 발 기준 골반 하강량(0 이하). count가 0이면 0.
+		inline f32 PelvisDrop(const f32* deltas, size_t count, f32 maxPelvisOffset)
+		{
+			f32 lowest = 0.0f;
+			for (size_t i = 0; i < count; ++i)
+				lowest = std::min(lowest, deltas[i]);
+			return std::max(lowest, -std::abs(maxPelvisOffset));
+		}
+	}
+
+	namespace AnimationIKInternal
+	{
+		// globalPose는 호출 전에 FK로 채워져 있어야 한다. 반환값은 갱신된 골반 오프셋(ikComp.currentPelvisOffset).
+		inline void UpdateFootChains(const Scene& scene, entt::entity entity, const Skeleton& skeleton, const std::vector<mat4>& globalPose, AnimationIKComponent& ikComp, const mat4& entityWorldMatrix, f32 dt)
+		{
+			const auto& bones = skeleton.GetBones();
+			f32 deltas[2] = {};
+			size_t deltaCount = 0;
+
+			const int32 footIndices[2] = { ikComp.leftFootChainIndex, ikComp.rightFootChainIndex };
+			for (int32 chainIdx : footIndices)
+			{
+				if (chainIdx < 0 || static_cast<size_t>(chainIdx) >= ikComp.twoBoneChains.size())
+					continue;
+
+				auto& chain = ikComp.twoBoneChains[chainIdx];
+				if (!chain.enabled)
+					continue;
+
+				const std::wstring wEnd{ Unicode::Utf8ToWide(chain.endBoneName) };
+				const uint32 endBoneIdx = skeleton.GetBoneIndex(wEnd);
+				if (endBoneIdx >= bones.size())
+					continue;
+
+				const vec3 footWorldPos = vec3(entityWorldMatrix * globalPose[endBoneIdx][3]);
+
+				const Ray ray(footWorldPos + vec3(0.0f, ikComp.raycastUpOffset, 0.0f), vec3(0.0f, -1.0f, 0.0f));
+				RaycastQuery query{};
+				query.maxDistance = ikComp.raycastUpOffset + ikComp.raycastDownDistance;
+				query.layerMask = ikComp.groundLayerMask;
+				query.includeTrigger = false;
+				query.ignoreEntity = entity;
+
+				SceneRaycastHit hit{};
+				const bool gotHit = PhysicsSystem::Raycast(scene, ray, hit, query) && hit.Hit.hasHit;
+				if (gotHit)
+				{
+					const f32 delta = FootGroundIK::FootDelta(hit.Hit.point.y, ikComp.footHeightOffset, footWorldPos.y, ikComp.footLiftBlendHeight);
+					chain.footGroundOffsetY = FootGroundIK::SmoothToward(chain.footGroundOffsetY, delta, ikComp.pelvisSmoothSpeed, dt);
+					deltas[deltaCount++] = delta;
+				}
+				// 실패 시 오프셋은 유지하고 블렌드만 0으로 낮춰 원래 포즈로 복귀한다.
+				chain.footGroundBlend = FootGroundIK::SmoothToward(chain.footGroundBlend, gotHit ? 1.0f : 0.0f, ikComp.pelvisSmoothSpeed, dt);
+
+				chain.targetPosition = footWorldPos + vec3(0.0f, chain.footGroundOffsetY, 0.0f);
+				chain.targetInWorldSpace = true;
+			}
+
+			const f32 targetPelvisOffset = FootGroundIK::PelvisDrop(deltas, deltaCount, ikComp.maxPelvisOffset);
+			ikComp.currentPelvisOffset = FootGroundIK::SmoothToward(ikComp.currentPelvisOffset, targetPelvisOffset, ikComp.pelvisSmoothSpeed, dt);
+		}
+
+		inline uint32 FindPelvisIndex(const Skeleton& skeleton, const AnimationIKComponent& ikComp, size_t poseSize)
+		{
+			uint32 pelvisIdx = UINT32_MAX;
+			if (!ikComp.pelvisBoneName.empty())
+				pelvisIdx = skeleton.GetBoneIndex(std::wstring{ Unicode::Utf8ToWide(ikComp.pelvisBoneName) });
+			return pelvisIdx < poseSize ? pelvisIdx : 0;
+		}
+	}
 
 	inline void UpdateFootGroundIK(
 		const Scene& scene,
@@ -325,77 +429,8 @@ namespace Engine
 				globalPose[i] = localM;
 		}
 
-		float minFootDelta = 0.0f;
-		bool anyHit = false;
-
-		const int32 footIndices[2] = { ikComp.leftFootChainIndex, ikComp.rightFootChainIndex };
-		for (int32 chainIdx : footIndices)
-		{
-			if (chainIdx < 0 || static_cast<size_t>(chainIdx) >= ikComp.twoBoneChains.size())
-				continue;
-
-			auto& chain = ikComp.twoBoneChains[chainIdx];
-			if (!chain.enabled)
-				continue;
-
-			const std::wstring wEnd{ Unicode::Utf8ToWide(chain.endBoneName) };
-			const uint32 endBoneIdx = skeleton.GetBoneIndex(wEnd);
-			if (endBoneIdx >= bones.size())
-				continue;
-
-			const vec3 footWorldPos = vec3(entityWorldMatrix * globalPose[endBoneIdx][3]);
-
-			const vec3 rayOrigin = footWorldPos + vec3(0.0f, ikComp.raycastUpOffset, 0.0f);
-			const vec3 rayDir = vec3(0.0f, -1.0f, 0.0f);
-			const Ray ray(rayOrigin, rayDir);
-
-			RaycastQuery query{};
-			query.maxDistance = ikComp.raycastUpOffset + ikComp.raycastDownDistance;
-			query.layerMask = ikComp.groundLayerMask;
-			query.includeTrigger = false;
-			query.ignoreEntity = entity;
-
-			SceneRaycastHit hit{};
-			if (PhysicsSystem::Raycast(scene, ray, hit, query) && hit.Hit.hasHit)
-			{
-				const float desiredY = hit.Hit.point.y + ikComp.footHeightOffset;
-				chain.targetPosition = vec3(footWorldPos.x, desiredY, footWorldPos.z);
-				chain.targetInWorldSpace = true;
-
-				const float delta = desiredY - footWorldPos.y;
-				if (!anyHit || delta < minFootDelta)
-				{
-					minFootDelta = delta;
-					anyHit = true;
-				}
-			}
-		}
-
-		const float targetPelvisOffset = anyHit ? std::clamp(minFootDelta, -ikComp.maxPelvisOffset, 0.0f) : 0.0f;
-		if (dt > 0.0f && ikComp.pelvisSmoothSpeed > 0.0f)
-		{
-			const float alpha = std::clamp(dt * ikComp.pelvisSmoothSpeed, 0.0f, 1.0f);
-			ikComp.currentPelvisOffset = glm::mix(ikComp.currentPelvisOffset, targetPelvisOffset, alpha);
-		}
-		else
-		{
-			ikComp.currentPelvisOffset = targetPelvisOffset;
-		}
-
-		uint32 pelvisIdx = UINT32_MAX;
-		if (!ikComp.pelvisBoneName.empty())
-		{
-			const std::wstring wPelvis{ Unicode::Utf8ToWide(ikComp.pelvisBoneName) };
-			pelvisIdx = skeleton.GetBoneIndex(wPelvis);
-		}
-		if (pelvisIdx >= localPose.size())
-		{
-			pelvisIdx = 0;
-		}
-		if (pelvisIdx < localPose.size())
-		{
-			localPose[pelvisIdx].Position.y += ikComp.currentPelvisOffset;
-		}
+		AnimationIKInternal::UpdateFootChains(scene, entity, skeleton, globalPose, ikComp, entityWorldMatrix, dt);
+		localPose[AnimationIKInternal::FindPelvisIndex(skeleton, ikComp, localPose.size())].Position.y += ikComp.currentPelvisOffset;
 	}
 
 	inline void UpdateFootGroundIK(
@@ -424,77 +459,8 @@ namespace Engine
 				globalPose[i] = localPose[i];
 		}
 
-		float minFootDelta = 0.0f;
-		bool anyHit = false;
-
-		const int32 footIndices[2] = { ikComp.leftFootChainIndex, ikComp.rightFootChainIndex };
-		for (int32 chainIdx : footIndices)
-		{
-			if (chainIdx < 0 || static_cast<size_t>(chainIdx) >= ikComp.twoBoneChains.size())
-				continue;
-
-			auto& chain = ikComp.twoBoneChains[chainIdx];
-			if (!chain.enabled)
-				continue;
-
-			const std::wstring wEnd{ Unicode::Utf8ToWide(chain.endBoneName) };
-			const uint32 endBoneIdx = skeleton.GetBoneIndex(wEnd);
-			if (endBoneIdx >= bones.size())
-				continue;
-
-			const vec3 footWorldPos = vec3(entityWorldMatrix * globalPose[endBoneIdx][3]);
-
-			const vec3 rayOrigin = footWorldPos + vec3(0.0f, ikComp.raycastUpOffset, 0.0f);
-			const vec3 rayDir = vec3(0.0f, -1.0f, 0.0f);
-			const Ray ray(rayOrigin, rayDir);
-
-			RaycastQuery query{};
-			query.maxDistance = ikComp.raycastUpOffset + ikComp.raycastDownDistance;
-			query.layerMask = ikComp.groundLayerMask;
-			query.includeTrigger = false;
-			query.ignoreEntity = entity;
-
-			SceneRaycastHit hit{};
-			if (PhysicsSystem::Raycast(scene, ray, hit, query) && hit.Hit.hasHit)
-			{
-				const float desiredY = hit.Hit.point.y + ikComp.footHeightOffset;
-				chain.targetPosition = vec3(footWorldPos.x, desiredY, footWorldPos.z);
-				chain.targetInWorldSpace = true;
-
-				const float delta = desiredY - footWorldPos.y;
-				if (!anyHit || delta < minFootDelta)
-				{
-					minFootDelta = delta;
-					anyHit = true;
-				}
-			}
-		}
-
-		const float targetPelvisOffset = anyHit ? std::clamp(minFootDelta, -ikComp.maxPelvisOffset, 0.0f) : 0.0f;
-		if (dt > 0.0f && ikComp.pelvisSmoothSpeed > 0.0f)
-		{
-			const float alpha = std::clamp(dt * ikComp.pelvisSmoothSpeed, 0.0f, 1.0f);
-			ikComp.currentPelvisOffset = glm::mix(ikComp.currentPelvisOffset, targetPelvisOffset, alpha);
-		}
-		else
-		{
-			ikComp.currentPelvisOffset = targetPelvisOffset;
-		}
-
-		uint32 pelvisIdx = UINT32_MAX;
-		if (!ikComp.pelvisBoneName.empty())
-		{
-			const std::wstring wPelvis{ Unicode::Utf8ToWide(ikComp.pelvisBoneName) };
-			pelvisIdx = skeleton.GetBoneIndex(wPelvis);
-		}
-		if (pelvisIdx >= localPose.size())
-		{
-			pelvisIdx = 0;
-		}
-		if (pelvisIdx < localPose.size())
-		{
-			localPose[pelvisIdx][3].y += ikComp.currentPelvisOffset;
-		}
+		AnimationIKInternal::UpdateFootChains(scene, entity, skeleton, globalPose, ikComp, entityWorldMatrix, dt);
+		localPose[AnimationIKInternal::FindPelvisIndex(skeleton, ikComp, localPose.size())][3].y += ikComp.currentPelvisOffset;
 	}
 
 	inline void ApplyAnimationIK(
@@ -527,9 +493,12 @@ namespace Engine
 		const mat4 invEntityWorld = glm::inverse(entityWorldMatrix);
 
 		// 1. Solve Two-Bone IK chains
-		for (const auto& chain : ikComp.twoBoneChains)
+		for (size_t chainIdx = 0; chainIdx < ikComp.twoBoneChains.size(); ++chainIdx)
 		{
-			if (!chain.enabled || chain.weight <= 0.0f) continue;
+			const auto& chain = ikComp.twoBoneChains[chainIdx];
+			const bool isFootChain = ikComp.enableFootGroundIK && (static_cast<int32>(chainIdx) == ikComp.leftFootChainIndex || static_cast<int32>(chainIdx) == ikComp.rightFootChainIndex);
+			const f32 chainWeight = chain.weight * (isFootChain ? chain.footGroundBlend : 1.0f);
+			if (!chain.enabled || chainWeight <= 1e-4f) continue;
 
 			const std::wstring wRoot{ Unicode::Utf8ToWide(chain.rootBoneName) };
 			const std::wstring wMid{ Unicode::Utf8ToWide(chain.midBoneName) };
@@ -554,7 +523,7 @@ namespace Engine
 				polePos = vec3(invEntityWorld * vec4(chain.poleVector, 1.0f));
 			}
 
-			const auto sol = SolveTwoBoneIK(rootPos, midPos, endPos, targetPos, polePos, chain.weight);
+			const auto sol = SolveTwoBoneIK(rootPos, midPos, endPos, targetPos, polePos, chainWeight);
 			if (!sol.solved) continue;
 
 			// Apply root rotation offset
