@@ -25,6 +25,7 @@
 #include "ParticleEffect.h"
 #include "NameComponent.h"
 #include "AnimationEvaluator.h"
+#include "AnimatorPoseUpdate.h"
 #include "Animation.h"
 #include "Model.h"
 #include "ModelInstanceComponent.h"
@@ -991,6 +992,28 @@ namespace
 	}
 }
 
+// 이 파일은 Engine 네임스페이스 밖에 있으므로, 헤더에 선언한 Engine::StartAnimatorLayerNotify와 이름이 맞도록 한정해 정의한다.
+bool Engine::StartAnimatorLayerNotify(AnimatorComponent& animator, const AnimNotifyData& notify, const ResourceHandle<Animation>& clip)
+{
+	auto* layer = animator.FindLayer(notify.LayerName);
+	if (!layer)
+	{
+		AnimatorLayer created;
+		created.name = notify.LayerName;
+		animator.layers.push_back(std::move(created));
+		layer = &animator.layers.back();
+	}
+	if (clip.IsValid()) layer->clip = clip;
+	if (!layer->clip.IsValid()) return false;
+	if (!notify.LayerMaskRoot.empty())
+	{
+		layer->mask.rootBoneName = Engine::Unicode::Utf8ToWide(notify.LayerMaskRoot);
+		layer->mask.includeChildren = true;
+	}
+	layer->isLooping = notify.LayerLooping;
+	return animator.RestartLayer(notify.LayerName, notify.LayerWeight);
+}
+
 ActionTimelineSystem* ActionTimelineSystem::Create(void* arg)
 {
 	auto* instance = new ActionTimelineSystem();
@@ -1214,6 +1237,7 @@ void ActionTimelineSystem::OnUpdate(entt::registry& registry, const vector<Scene
 				animator->currentTime = timeline.currentTime;
 				// isPlaying이 false이면 AnimationSystem이 포즈를 계산하지 않으므로 여기서 계산한다. 소켓 위치도 이 행렬을 쓰므로 노티파이 검출보다 먼저 갱신한다.
 				AnimationEvaluator::EvaluateLocalPose(*clip, *skeleton, timeline.currentTime, animator->localBonePose, timeline.isLooping);
+				ApplyAnimatorLayers(*animator, *skeleton, dt); // 레이어 노티파이·그래프 노드로 재생 중인 레이어를 얹는다
 				AnimationEvaluator::BuildSkinningMatrices(*skeleton, animator->localBonePose, animator->finalBoneMatrices);
 			}
 			else
@@ -1278,6 +1302,15 @@ void ActionTimelineSystem::OnUpdate(entt::registry& registry, const vector<Scene
 							}
 						}
 
+						// (3-1) Animator 레이어 노티파이: 같은 이름 레이어를 처음부터 재생한다.
+						if (notify.Type == EAnimNotifyType::AnimatorLayer && animator)
+						{
+							const auto layerClip = notify.LayerClipName.empty() ? ResourceHandle<Animation>{}
+								: FindTargetModelClip(world, animatorEntity, Engine::Unicode::Utf8ToWide(notify.LayerClipName));
+							if (!StartAnimatorLayerNotify(*animator, notify, layerClip))
+								BAM_LOG(Warn, "Engine", "ActionTimeline", "Layer notify '{}' has no clip for layer '{}'.", notify.Name, notify.LayerName);
+						}
+
 						// (4) [신설] 복합 VFX 노티파이 (SpawnCompositeVFX)
 						if (notify.Type == EAnimNotifyType::SpawnCompositeVFX && !notify.VFXPath.empty())
 						{
@@ -1310,6 +1343,11 @@ void ActionTimelineSystem::OnUpdate(entt::registry& registry, const vector<Scene
 							}
 						}
 					}
+
+					// 지속형 레이어 노티파이는 끝 시점에 레이어를 멈춘다.
+					if (notify.Type == EAnimNotifyType::AnimatorLayer && notify.Duration > 0.0f && animator &&
+						CountActionTimelineCrossings(playbackStep, notify.TriggerTime + notify.Duration) > 0)
+						animator->StopLayer(notify.LayerName);
 
 					// 지속형 히트박스 노티파이 창 (TriggerTime + Duration 끝나는 시점 검출)
 					if (notify.Duration > 0.0f)

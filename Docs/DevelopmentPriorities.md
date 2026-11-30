@@ -312,7 +312,7 @@ Engine·Render·Editor·Client 계획에서 무엇을 먼저 연결하고 무엇
   - **에디터 시각 저작 패널 (`AnimatorGraphPanel`, Phase 4)**: 18절 지침 풀다운 메뉴바 및 1줄 퀵툴바, 파라미터 독(+추가/삭제/실시간 조작), 캔버스 노드 자유 드래그, "Make Transition" 화살표 연결선, 트랜지션 인스펙터, `FileDialogs` 연동 및 씬 선택 엔티티 활성 상태 청록색 실시간 하이라이트 디버깅 완성.
   - **남은 항목**:
     1. **계층 연결 이후의 정확성과 데이터 보호**: 하위 Skeleton 검색·부모 Animator 조회·`controllerPath` 자동 로드 진입점은 이미 있다(2026-11-02 정적 확인). 상대 경로, 저장/로드 실패, 비반복 종료·부분 트랙·ASM 제어는 [점검 F01·F06·F07](CodeDocumentationAudit-2026-11-02.md)의 잔여 문제다.
-    2. **고급 게임플레이 연동 (Phase 5)**: 애니메이션 프레임 이벤트(`AnimNotify`), 상·하체 분리 재생을 위한 레이어드 애니메이션 및 본 마스킹, 패널 내 독립 3D 프리뷰 뷰포트.
+    2. **고급 게임플레이 연동 (Phase 5) [코어 구현됨, 2026-11-30 정정]**: 애니메이션 프레임 이벤트(`AnimNotify`), 레이어드 애니메이션과 본 마스킹(`AnimatorLayer`, `BoneMask`, `AnimationEvaluator::ApplyMaskedLocalPose`), 패널 내 독립 3D 프리뷰 뷰포트는 코드에 있다([AnimatorGraphPlan.md](AnimatorGraphPlan.md) Phase 5, 10.7절). 이전에는 이 항목을 남은 작업으로 적었으나 문서가 낡은 것이었다. 노티파이 검출·마스크 가중치·레이어 합성·레이어 API는 `AnimationLayerCheck`로 검사한다(실행 검증 대기). 남은 것은 Any State 저장·재열기와 계층형 모델에서의 블루프린트 `SetFloat` 수동 확인, 계획서 Phase 4 후속 마일스톤이다.
     3. **아바타 및 2D 변형 확장**: 2D 변형 메시/파라미터 평가(스프라이트 애니메이션과 독립 경로), 표정/모프·VRM 등 필요한 16·17절 기반 확장.
 - 완료 기준: 같은 에셋의 두 실행 인스턴스와 Editor 미리보기가 상태를 공유하지 않고 저장 결과를 다시 재생한다. 코어 구현과 과거 기록은 있으나 전체 경계 조건·저장 보호·PIE/Client 동등성은 추가 검증 대상이다.
 
@@ -342,7 +342,7 @@ Engine·Render·Editor·Client 계획에서 무엇을 먼저 연결하고 무엇
 선택한 기능의 기본 실행·수명·저장·계측이 검증된 후 필요한 항목을 확장한다.
 
 - Engine 4·5·7절: CPU 파티클→다중 이미터·모듈, 스플라인 경로, 독립 트레일. 서로 불필요한 선행 조건으로 묶지 않는다.
-- Engine 9·10절 및 [AnimatorGraphPlan.md](AnimatorGraphPlan.md): 기존 스켈레탈 평가·ASM·1D 블렌드·저작 UI·계층 연결의 정확성과 저장 보호를 검증한 뒤, Phase 5(AnimNotify, 레이어/본 마스크), [AnimationTimelineEditorPlan.md](AnimationTimelineEditorPlan.md)의 애니메이션·이펙트·노티파이 통합 타임라인 저작 도구 및 런타임 재생 시스템(Phase 1~5 완료), 2D 블렌드·소켓·IK·리타게팅을 확장한다.
+- Engine 9·10절 및 [AnimatorGraphPlan.md](AnimatorGraphPlan.md): 기존 스켈레탈 평가·ASM·1D 블렌드·저작 UI·계층 연결의 정확성과 저장 보호를 검증한 뒤, Phase 5(AnimNotify, 레이어/본 마스크는 구현됨, 2026-11-30 정정), [AnimationTimelineEditorPlan.md](AnimationTimelineEditorPlan.md)의 애니메이션·이펙트·노티파이 통합 타임라인 저작 도구 및 런타임 재생 시스템(Phase 1~5 완료), 2D 블렌드·소켓·IK·리타게팅을 확장한다.
 - Engine 11절: 실제 요구에 맞는 텍스트 스크립트 언어/VM 선택·엔진 바인딩·배포. 네이티브 모듈과 지원 범위를 구분한다.
 - ImGui 10·11·14절: 독립 프리팹 편집, 참조 색인·누락 검사, 임포트 옵션·재임포트, 검색·썸네일·미리보기와 비용 제한.
 - 빌트인 리소스와 사용자 애셋 분리 보관 파이프라인 ([ResourceAndAssetSeparationPlan.md](ResourceAndAssetSeparationPlan.md)): `Engine/Resources/` 불변 시스템 자원과 `Assets/` 가변 사용자 콘텐츠의 물리 분리, 가상 마운트 URI(`Engine://`, `Project://`) 해석 계층, 에디터 콘텐츠 브라우저 읽기 전용 보호 및 패키징 시 경량 배포 연동을 구축한다.

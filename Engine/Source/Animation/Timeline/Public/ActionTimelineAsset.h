@@ -28,7 +28,8 @@ enum class EAnimNotifyType : uint8
 	Particle,
 	Sound,
 	CustomEvent,
-	SpawnCompositeVFX // [신설] 복합 VFX 스폰 노티파이
+	SpawnCompositeVFX, // [신설] 복합 VFX 스폰 노티파이
+	AnimatorLayer      // Animator 레이어를 처음부터 재생한다. Duration이 0보다 크면 그 시간 뒤에 멈춘다. 저장값은 정수이므로 끝에만 추가한다.
 };
 
 // 노티파이 트랙 종류: 트랙 아이콘과 새 노티파이의 기본 유형을 정한다.
@@ -62,7 +63,7 @@ struct ENGINE_API AnimNotifyData
 	PROPERTY(EDITABLE, RANGE(0.0, 600.0, 0.01), DISPLAY_NAME("PROP_NOTIFY_TRIGGER_TIME"))
 		float TriggerTime = 0.0f;
 	// 0이면 순간 노티파이(1회 재생). 0보다 크면 지속형: TriggerTime부터 이 시간 동안 유지한 뒤 해제한다.
-	PROPERTY(EDITABLE, ALLOW_MISSING, EDITCONDITION(Type == SpawnCompositeVFX), RANGE(0.0, 600.0, 0.01), DISPLAY_NAME("PROP_NOTIFY_DURATION"))
+	PROPERTY(EDITABLE, ALLOW_MISSING, EDITCONDITION(Type == SpawnCompositeVFX || Type == AnimatorLayer), RANGE(0.0, 600.0, 0.01), DISPLAY_NAME("PROP_NOTIFY_DURATION"))
 		float Duration = 0.0f;
 	PROPERTY(EDITABLE, DISPLAY_NAME("PROP_NOTIFY_TYPE"))
 		EAnimNotifyType Type = EAnimNotifyType::Particle;
@@ -100,6 +101,19 @@ struct ENGINE_API AnimNotifyData
 		float VFXPlayRate = 1.0f; // 이펙트 재생 배속
 	PROPERTY(EDITABLE, CATEGORY("CATEGORY_NOTIFY_VFX"), EDITCONDITION(Type == SpawnCompositeVFX), DISPLAY_NAME("PROP_AUTO_DESTROY"))
 		bool AutoDestroy = true; // 재생 완료 시 엔티티 자동 소멸
+	// ── Animator 레이어 노티파이: 클립과 마스크는 Animator의 같은 이름 레이어에 설정해 둔다 ──
+	PROPERTY(EDITABLE, ALLOW_MISSING, CATEGORY("CATEGORY_NOTIFY_LAYER"), EDITCONDITION(Type == AnimatorLayer), DISPLAY_NAME("PROP_LAYER_NAME"))
+		std::string LayerName = "UpperBody";
+	PROPERTY(EDITABLE, ALLOW_MISSING, CATEGORY("CATEGORY_NOTIFY_LAYER"), EDITCONDITION(Type == AnimatorLayer), RANGE(0.0, 1.0, 0.01), DISPLAY_NAME("PROP_LAYER_WEIGHT"))
+		float LayerWeight = 1.0f;
+	// 비어 있으면 Animator의 같은 이름 레이어가 가진 클립을 쓴다. 지정하면 모델의 클립 이름으로 레이어 클립을 정한다(타임라인 미리보기에서도 같은 클립을 쓴다).
+	PROPERTY(EDITABLE, ALLOW_MISSING, CATEGORY("CATEGORY_NOTIFY_LAYER"), EDITCONDITION(Type == AnimatorLayer), DISPLAY_NAME("PROP_LAYER_CLIP"))
+		std::string LayerClipName = "";
+	// 비어 있으면 레이어의 마스크를 그대로 쓴다. 지정하면 이 본과 자손에게 레이어를 적용한다.
+	PROPERTY(EDITABLE, ALLOW_MISSING, CATEGORY("CATEGORY_NOTIFY_LAYER"), EDITCONDITION(Type == AnimatorLayer), META("BoneName", true), DISPLAY_NAME("PROP_LAYER_MASK_ROOT"))
+		std::string LayerMaskRoot = "";
+	PROPERTY(EDITABLE, ALLOW_MISSING, CATEGORY("CATEGORY_NOTIFY_LAYER"), EDITCONDITION(Type == AnimatorLayer), DISPLAY_NAME("PROP_LAYER_LOOPING"))
+		bool LayerLooping = false;
 	bool operator==(const AnimNotifyData& other) const = default;
 };
 

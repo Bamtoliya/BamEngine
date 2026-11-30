@@ -68,7 +68,7 @@ namespace Engine
 		PROPERTY(EDITABLE, ALLOW_MISSING)
 		bool applyRootMotion = false;
 
-		PROPERTY(EDITABLE, ALLOW_MISSING, EDITCONDITION(applyRootMotion))
+		PROPERTY(EDITABLE, ALLOW_MISSING, EDITCONDITION(applyRootMotion), META("BoneName", true))
 		std::string rootMotionBoneName;
 
 		PROPERTY(READONLY, NOSERIALIZE, VISIBLE(false))
@@ -140,6 +140,16 @@ namespace Engine
 			layer->isLooping = isLooping;
 			layer->isPlaying = true;
 			layer->currentTime = 0.0f;
+		}
+		// 레이어에 지정된 클립·마스크를 그대로 두고 처음부터 다시 재생한다. 레이어가 없으면 false.
+		bool RestartLayer(const std::string& name, float weight = 1.0f)
+		{
+			auto* layer = FindLayer(name);
+			if (!layer) return false;
+			layer->weight = std::clamp(weight, 0.0f, 1.0f);
+			layer->isPlaying = true;
+			layer->currentTime = 0.0f;
+			return true;
 		}
 		void StopLayer(const std::string& name)
 		{

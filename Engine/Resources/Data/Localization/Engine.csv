@@ -56,6 +56,7 @@
 ,CATEGORY_NAVIGATION,Navigation,내비게이션
 ,CATEGORY_NETWORK,Network,네트워크
 ,CATEGORY_NOTIFY_EVENT,Event,이벤트
+,CATEGORY_NOTIFY_LAYER,Animator Layer,애니메이터 레이어
 ,CATEGORY_NOTIFY_PARTICLE,Particle,파티클
 ,CATEGORY_NOTIFY_SOCKET,Socket,소켓
 ,CATEGORY_NOTIFY_SOUND,Sound,사운드
@@ -354,6 +355,7 @@
 ,NODE_ANIMATOR_IS_PLAYING,Is 3D Animation Playing,3D 애니메이션 재생 중 여부
 ,NODE_ANIMATOR_PAUSE,Pause 3D Animation,3D 애니메이션 일시정지
 ,NODE_ANIMATOR_PLAY,Play 3D Animation,3D 애니메이션 재생
+,NODE_ANIMATOR_PLAY_LAYER,Play Animator Layer,애니메이터 레이어 재생
 ,NODE_ANIMATOR_SET_BOOL,Set Animator Bool,애니메이터 불리언 설정
 ,NODE_ANIMATOR_SET_FLOAT,Set Animator Float,애니메이터 실수 설정
 ,NODE_ANIMATOR_SET_INT,Set Animator Int,애니메이터 정수 설정
@@ -640,8 +642,13 @@
 ,PROP_KEYS,Keys,키프레임 목록
 ,PROP_LANGUAGE,Language,언어
 ,PROP_LAYER_BOTTOM,Layer Bottom Altitude,구름 시작 고도
+,PROP_LAYER_CLIP,Layer Clip,레이어 클립
 ,PROP_LAYER_HEIGHT,Layer Height,구름층 두께
+,PROP_LAYER_LOOPING,Layer Looping,레이어 반복
+,PROP_LAYER_MASK_ROOT,Mask Root Bone,마스크 루트 본
+,PROP_LAYER_NAME,Layer Name,레이어 이름
 ,PROP_LAYER_NAMES,Layer Names,레이어 이름 목록
+,PROP_LAYER_WEIGHT,Layer Weight,레이어 가중치
 ,PROP_LEFT,Left,좌측
 ,PROP_LENGTH,Length,길이
 ,PROP_LIFETIME,Lifetime,수명

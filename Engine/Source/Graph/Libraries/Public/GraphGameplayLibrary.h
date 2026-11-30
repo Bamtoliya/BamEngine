@@ -585,6 +585,12 @@ namespace Engine::GraphGameplay
 		const auto* anim = Detail::FindGraphAnimator();
 		return anim ? anim->GetLayerWeight(layerName) : 0.0f;
 	}
+	FUNCTION(GRAPH_CALLABLE("Animator.PlayLayer"), DISPLAY_NAME("NODE_ANIMATOR_PLAY_LAYER"), CATEGORY("Animation"),
+		GRAPH_PIN_DEFAULT("weight", 1.0f))
+		inline void PlayAnimatorLayer(std::string layerName, float weight)
+	{
+		if (auto* anim = Detail::FindGraphAnimator()) anim->RestartLayer(layerName, weight);
+	}
 	FUNCTION(GRAPH_CALLABLE("Animator.StopLayer"), DISPLAY_NAME("NODE_ANIMATOR_STOP_LAYER"), CATEGORY("Animation"))
 		inline void StopAnimatorLayer(std::string layerName)
 	{

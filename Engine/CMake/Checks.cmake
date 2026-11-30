@@ -92,6 +92,18 @@ if(BUILD_TESTING)
     add_test(NAME BlendTree2DCheck COMMAND BlendTree2DCheck)
 endif()
 
+add_executable(AnimationLayerCheck examples/AnimationLayerCheck.cpp)
+target_link_libraries(AnimationLayerCheck PRIVATE BamEngine)
+set_target_properties(AnimationLayerCheck PROPERTIES UNITY_BUILD OFF FOLDER "Checks")
+
+if(MSVC)
+    target_compile_options(AnimationLayerCheck PRIVATE /utf-8)
+endif()
+
+if(BUILD_TESTING)
+    add_test(NAME AnimationLayerCheck COMMAND AnimationLayerCheck)
+endif()
+
 add_executable(VirtualPathCheck examples/VirtualPathCheck.cpp)
 target_link_libraries(VirtualPathCheck PRIVATE BamEngine)
 set_target_properties(VirtualPathCheck PROPERTIES UNITY_BUILD OFF FOLDER "Checks")

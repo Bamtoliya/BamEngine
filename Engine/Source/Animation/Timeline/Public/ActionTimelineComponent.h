@@ -133,7 +133,7 @@ namespace Engine
 		REFLECT_BODY()
 			PROPERTY(EDITABLE)
 			entt::entity targetEntity = entt::null;
-		PROPERTY(EDITABLE)
+		PROPERTY(EDITABLE, META("BoneName", true))
 			std::string boneName = "";
 		PROPERTY(EDITABLE)
 			vec3 offsetPosition = vec3(0.0f);

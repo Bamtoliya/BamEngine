@@ -188,13 +188,13 @@ namespace Engine
 	{
 		REFLECT_BODY()
 
-		PROPERTY(EDITABLE, ALLOW_MISSING)
+		PROPERTY(EDITABLE, ALLOW_MISSING, META("BoneName", true))
 		std::string rootBoneName;
 
-		PROPERTY(EDITABLE, ALLOW_MISSING)
+		PROPERTY(EDITABLE, ALLOW_MISSING, META("BoneName", true))
 		std::string midBoneName;
 
-		PROPERTY(EDITABLE, ALLOW_MISSING)
+		PROPERTY(EDITABLE, ALLOW_MISSING, META("BoneName", true))
 		std::string endBoneName;
 
 		PROPERTY(EDITABLE, ALLOW_MISSING)
@@ -218,7 +218,7 @@ namespace Engine
 	{
 		REFLECT_BODY()
 
-		PROPERTY(EDITABLE, ALLOW_MISSING)
+		PROPERTY(EDITABLE, ALLOW_MISSING, META("BoneName", true))
 		std::string boneName;
 
 		PROPERTY(EDITABLE, ALLOW_MISSING)
@@ -271,7 +271,7 @@ namespace Engine
 		PROPERTY(EDITABLE, ALLOW_MISSING, EDITCONDITION(enableFootGroundIK))
 		int32 rightFootChainIndex = 1;
 
-		PROPERTY(EDITABLE, ALLOW_MISSING, EDITCONDITION(enableFootGroundIK))
+		PROPERTY(EDITABLE, ALLOW_MISSING, EDITCONDITION(enableFootGroundIK), META("BoneName", true))
 		std::string pelvisBoneName;
 
 		PROPERTY(EDITABLE, ALLOW_MISSING, EDITCONDITION(enableFootGroundIK))

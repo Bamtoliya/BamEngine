@@ -59,11 +59,10 @@ namespace Engine
         return EAnimatorBasePoseSource::Clip;
     }
 
-    void UpdateAnimatorSkinning(AnimatorComponent& animator, const Skeleton& skeleton, float dt)
+    void ApplyAnimatorLayers(AnimatorComponent& animator, const Skeleton& skeleton, float dt)
     {
         auto& localPose = animator.localBonePose;
         if (localPose.empty()) return;
-        ApplyBlendFromPose(animator, dt);
 
         for (auto& layer : animator.layers)
         {
@@ -72,15 +71,20 @@ namespace Engine
             const auto* clip = layer.clip.Get();
             if (!clip) continue;
 
-            if (layer.mask.boneWeights.size() != skeleton.GetBones().size())
-            {
-                layer.mask.BuildWeights(skeleton);
-            }
+            layer.mask.EnsureWeights(skeleton);
 
             AdvanceClipPlayback(*clip, dt * layer.playRate, layer.isLooping, layer.currentTime, layer.isPlaying);
             AnimationEvaluator::ApplyMaskedLocalPose(*clip, layer.currentTime, layer.mask.boneWeights,
                 layer.weight, skeleton, localPose, layer.isLooping);
         }
+    }
+
+    void UpdateAnimatorSkinning(AnimatorComponent& animator, const Skeleton& skeleton, float dt)
+    {
+        auto& localPose = animator.localBonePose;
+        if (localPose.empty()) return;
+        ApplyBlendFromPose(animator, dt);
+        ApplyAnimatorLayers(animator, skeleton, dt);
 
         AnimationEvaluator::BuildSkinningMatrices(skeleton, localPose, animator.finalBoneMatrices);
     }
