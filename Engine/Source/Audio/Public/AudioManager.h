@@ -4,6 +4,7 @@
 #include "Macro.h"
 #include "Result.h"
 #include "AudioMixer.h"
+#include "SoundConcurrency.h"
 #include <unordered_map>
 #include <vector>
 
@@ -15,12 +16,6 @@ class ChannelGroup;
 END
 
 BEGIN(Engine)
-
-struct ENGINE_API SoundConcurrencyConfig
-{
-	uint32 MaxConcurrentVoices = 0; // 0이면 무제한
-	f32 MinRetriggerInterval = 0.f; // 초 단위, 0 이하이면 쿨다운 없음
-};
 
 class ENGINE_API AudioManager final : public Base
 {

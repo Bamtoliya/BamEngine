@@ -1,4 +1,5 @@
 #include "AudioMixer.h"
+#include "SoundConcurrency.h"
 
 #include <cmath>
 #include <filesystem>
@@ -231,6 +232,21 @@ int main()
 		}
 		allPassed &= Expect(namesOk, "GetBusName and ParseBusName bijection holds for all valid buses");
 		allPassed &= Expect(!AudioMixer::ParseBusName("InvalidBus").has_value(), "ParseBusName returns nullopt for unknown bus");
+	}
+
+	// 8. 사운드 동시 발음 제한 판정 (FMOD 없이)
+	{
+		SoundConcurrencyConfig none{};
+		allPassed &= Expect(!ShouldSkipSoundPlay(none, 0.f, 0.f, 100), "Default config never skips (unlimited)");
+
+		SoundConcurrencyConfig cooldown{ 0, 0.1f };
+		allPassed &= Expect(ShouldSkipSoundPlay(cooldown, 1.05f, 1.0f, 0), "Cooldown skips replay within interval");
+		allPassed &= Expect(!ShouldSkipSoundPlay(cooldown, 1.1f, 1.0f, 0), "Cooldown allows replay at interval boundary");
+		allPassed &= Expect(!ShouldSkipSoundPlay(cooldown, 0.0f, -1.0e9f, 0), "Cooldown allows first play");
+
+		SoundConcurrencyConfig voices{ 2, 0.f };
+		allPassed &= Expect(!ShouldSkipSoundPlay(voices, 0.f, 0.f, 1), "Max voices allows below limit");
+		allPassed &= Expect(ShouldSkipSoundPlay(voices, 0.f, 0.f, 2), "Max voices skips at limit");
 	}
 
 	std::cout << "=== AudioMixer Check Finished: " << (allPassed ? "ALL PASSED" : "FAILED") << " ===" << '\n';

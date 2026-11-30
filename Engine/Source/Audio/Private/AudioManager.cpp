@@ -161,14 +161,8 @@ EResult AudioManager::PlayOneShotInternal(FMOD::Sound* sound, f32 volume, f32 pi
 		auto& state = stateIt->second;
 		PruneInactiveChannels(state.ActiveChannels);
 
-		if (state.Config.MinRetriggerInterval > 0.f && (m_ElapsedTime - state.LastPlayTime) < state.Config.MinRetriggerInterval)
-		{
-			return EResult::Success;
-		}
-		if (state.Config.MaxConcurrentVoices > 0 && state.ActiveChannels.size() >= state.Config.MaxConcurrentVoices)
-		{
-			return EResult::Success;
-		}
+		// 제한에 걸리면 오류가 아니라 성공적인 "건너뜀"
+		if (ShouldSkipSoundPlay(state.Config, m_ElapsedTime, state.LastPlayTime, state.ActiveChannels.size())) return EResult::Success;
 	}
 
 	FMOD::ChannelGroup* group = GetBusGroup(bus);
