@@ -1166,6 +1166,20 @@ vec2 InputManager::GetActionMapMouseDelta(std::string_view mapId) const
 	return map != m_ActionMaps.end() && map->second.Enabled ? map->second.MouseInput.MotionDelta : vec2(0.0f);
 }
 
+vec2 InputManager::GetActionMapGamepadStick(std::string_view mapId, bool rightStick) const
+{
+	const auto map = m_ActionMaps.find(mapId);
+	if (map == m_ActionMaps.end() || !map->second.Enabled)
+		return vec2(0.0f);
+	vec2 best(0.0f);
+	for (uint32 i = 0; i < MaxGamepads; ++i)
+	{
+		const vec2 stick = rightStick ? GetGamepadRightStick(i) : GetGamepadLeftStick(i);
+		if (glm::length2(stick) > glm::length2(best)) best = stick;
+	}
+	return best;
+}
+
 std::optional<EMouseButton> InputManager::GetActionMouseButtonDown(std::string_view mapId, std::string_view actionId) const
 {
 	const auto map = m_ActionMaps.find(mapId);
@@ -1306,6 +1320,7 @@ void InputManager::OpenGamepadById(SDL_JoystickID instanceId)
 			m_Gamepads[i].Handle = handle;
 			m_Gamepads[i].InstanceId = instanceId;
 			m_Gamepads[i].Connected = true;
+			ENGINE_LOG_INFO("Gamepad connected: slot {} '{}'", i, SDL_GetGamepadName(handle) ? SDL_GetGamepadName(handle) : "?");
 			return;
 		}
 	}

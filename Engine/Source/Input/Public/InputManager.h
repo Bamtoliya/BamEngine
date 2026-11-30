@@ -170,6 +170,8 @@ public:
 	std::optional<vec2> GetMouseButtonDownPosition(EMouseButton button) const;
 	void EvaluateActionMap(std::string_view mapId, bool enabled, const InputActionMapMouseInput& mouse = {});
 	vec2 GetActionMapMouseDelta(std::string_view mapId) const;
+	// 액션 맵이 켜져 있을 때 연결된 게임패드 중 가장 크게 기울인 스틱 값(데드존 적용, 위쪽이 -y)을 돌려준다. 꺼져 있으면 0.
+	vec2 GetActionMapGamepadStick(std::string_view mapId, bool rightStick) const;
 	f32 GetActionMapMouseScrollDeltaY(std::string_view mapId) const;
 	bool WasActionPressed(std::string_view mapId, std::string_view actionId) const;
 	std::optional<EMouseButton> GetActionMouseButtonDown(std::string_view mapId, std::string_view actionId) const;

@@ -38,6 +38,18 @@
                     {
                         "Id": "Restart",
                         "Type": "Button"
+                    },
+                    {
+                        "Id": "LockOn",
+                        "Type": "Button"
+                    },
+                    {
+                        "Id": "LockOnSwitchLeft",
+                        "Type": "Button"
+                    },
+                    {
+                        "Id": "LockOnSwitchRight",
+                        "Type": "Button"
                     }
                 ],
                 "Bindings": [
@@ -80,7 +92,16 @@
                     {
                         "ActionId": "Restart",
                         "Key": "R"
-                    }
+                    },
+                    { "ActionId": "Jump", "Key": "Gamepad:South" },
+                    { "ActionId": "Sprint", "Key": "Gamepad:LeftStick" },
+                    { "ActionId": "Attack", "Key": "Gamepad:West" },
+                    { "ActionId": "LockOn", "Key": "Mouse:Middle" },
+                    { "ActionId": "LockOn", "Key": "Gamepad:RightStick" },
+                    { "ActionId": "LockOnSwitchLeft", "Key": "Z" },
+                    { "ActionId": "LockOnSwitchLeft", "Key": "Gamepad:DPadLeft" },
+                    { "ActionId": "LockOnSwitchRight", "Key": "C" },
+                    { "ActionId": "LockOnSwitchRight", "Key": "Gamepad:DPadRight" }
                 ],
                 "Id": "Gameplay"
             },

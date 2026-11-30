@@ -695,7 +695,11 @@ namespace Engine::GraphGameplay
 	{
 		if (auto* ctrl = FindGraphMoveController())
 		{
-			ctrl->GraphMoveAxis = vec2(x, z);
+			// 왼쪽 스틱을 더한다(위쪽이 -y이므로 전진은 부호를 뒤집는다). 그래프가 이동을 막으려면 이 노드를 부르지 않는다.
+			const vec2 stick = InputManager::Get().GetActionMapGamepadStick("Gameplay", false);
+			vec2 axis(x + stick.x, z - stick.y);
+			if (glm::length2(axis) > 1.0f) axis = glm::normalize(axis);
+			ctrl->GraphMoveAxis = axis;
 			ctrl->GraphSprint = run;
 		}
 	}

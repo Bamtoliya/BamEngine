@@ -6,8 +6,12 @@
 #include "ThirdPersonControllerComponent.h"
 #include "SpringArmComponent.h"
 #include "InputManager.h"
+#include "HealthComponent.h"
+#include "ActionCombatHelpers.h"
 #include <glm/gtc/quaternion.hpp>
 #include <algorithm>
+#include <cmath>
+#include <vector>
 
 EResult ThirdPersonControllerSystem::Initialize(void* arg)
 {
@@ -56,7 +60,87 @@ namespace
         const f32 z = static_cast<f32>(input.IsActionHeld("Gameplay", "MoveForward")) -
             static_cast<f32>(input.IsActionHeld("Gameplay", "MoveBackward"));
 
-        return { vec2(x, z), input.IsActionHeld("Gameplay", "Sprint"), input.WasActionPressed("Gameplay", "Jump") };
+        // 왼쪽 스틱은 키보드 입력에 더한다. 스틱의 위쪽이 -y이므로 전진(z)은 부호를 뒤집는다.
+        const vec2 stick = input.GetActionMapGamepadStick("Gameplay", false);
+        vec2 axis(x + stick.x, z - stick.y);
+        if (glm::length2(axis) > 1.0f) axis = glm::normalize(axis);
+
+        return { axis, input.IsActionHeld("Gameplay", "Sprint"), input.WasActionPressed("Gameplay", "Jump") };
+    }
+
+    struct LockOnState
+    {
+        bool Active = false;
+        vec3 Position{ 0.0f };
+    };
+
+    uint64 ToTargetId(entt::entity entity) { return static_cast<uint64>(entt::to_integral(entity)); }
+
+    // 락온 대상 갱신: 토글·전환 입력을 처리하고, 대상이 사라졌거나 멀어졌으면 해제한다.
+    LockOnState UpdateLockOn(entt::registry& world, entt::entity self, ThirdPersonControllerComponent& ctrl,
+        const SpringArmComponent* arm, const vec3& origin, const InputManager& input)
+    {
+        if (!ctrl.LockOnEnabled || !arm)
+        {
+            ctrl.LockOnTarget = entt::null;
+            return {};
+        }
+
+        const auto lockablePosition = [&](entt::entity target) -> std::optional<vec3>
+        {
+            if (target == self || !world.valid(target)) return std::nullopt;
+            const auto* health = world.try_get<HealthComponent>(target);
+            const auto* worldTransform = world.try_get<WorldTransformComponent>(target);
+            if (!health || health->isDead || !worldTransform) return std::nullopt;
+            return vec3(worldTransform->worldMatrix[3]);
+        };
+
+        const f32 yaw = glm::radians(arm->Yaw);
+        const vec3 forward(std::sin(yaw), 0.0f, std::cos(yaw));
+        const vec3 right(std::cos(yaw), 0.0f, -std::sin(yaw));
+        const f32 maxDistance = std::max(ctrl.LockOnMaxDistance, 1.0f);
+
+        const auto collect = [&]()
+        {
+            std::vector<TargetCandidate> candidates;
+            for (const auto target : world.view<HealthComponent, WorldTransformComponent>())
+            {
+                if (const auto position = lockablePosition(target))
+                    candidates.push_back({ ToTargetId(target), *position });
+            }
+            return candidates;
+        };
+        const auto toEntity = [](uint64 id) { return static_cast<entt::entity>(static_cast<std::underlying_type_t<entt::entity>>(id)); };
+
+        const bool hasTarget = ctrl.LockOnTarget != entt::null;
+        if (input.WasActionPressed("Gameplay", "LockOn"))
+        {
+            if (hasTarget) ctrl.LockOnTarget = entt::null;
+            else if (const auto best = TargetLockOnSelector::FindBestTarget(collect(), origin, forward, maxDistance, ctrl.LockOnMaxFovDeg))
+                ctrl.LockOnTarget = toEntity(*best);
+        }
+        else if (hasTarget)
+        {
+            const bool left = input.WasActionPressed("Gameplay", "LockOnSwitchLeft");
+            const bool rightPressed = input.WasActionPressed("Gameplay", "LockOnSwitchRight");
+            if (left || rightPressed)
+            {
+                // 전환은 시야각 제한 없이 현재 대상의 좌우 이웃을 고른다.
+                if (const auto next = TargetLockOnSelector::SwitchTarget(collect(), origin, forward, right, maxDistance, 360.0f,
+                    ToTargetId(ctrl.LockOnTarget), rightPressed))
+                    ctrl.LockOnTarget = toEntity(*next);
+            }
+        }
+
+        if (ctrl.LockOnTarget == entt::null) return {};
+        const auto position = lockablePosition(ctrl.LockOnTarget);
+        // 해제 거리는 걸 때보다 넉넉히 두어 경계에서 깜빡이지 않게 한다.
+        if (!position || glm::distance(*position, origin) > maxDistance * 1.25f)
+        {
+            ctrl.LockOnTarget = entt::null;
+            return {};
+        }
+        return { true, *position };
     }
 
     SpringArmComponent* FindSpringArm(entt::registry& world, entt::entity entity, entt::entity configuredArm)
@@ -80,18 +164,27 @@ namespace
         return nullptr;
     }
 
-    void UpdateOrbit(SpringArmComponent& arm, const ThirdPersonControllerComponent& ctrl, const InputManager& input)
+    // lockYaw가 true이면 좌우 회전은 락온이 맡고, 상하 회전만 입력을 받는다.
+    void UpdateOrbit(SpringArmComponent& arm, const ThirdPersonControllerComponent& ctrl, const InputManager& input, bool lockYaw, f32 dt)
     {
+        const f32 pitchSign = ctrl.InvertPitch ? 1.0f : -1.0f;
         if (!ctrl.RequireRightClickToRotate || input.IsActionHeld("Gameplay", "OrbitCamera"))
         {
             const vec2 mouseDelta = input.GetActionMapMouseDelta("Gameplay");
             if (glm::length(mouseDelta) > 0.0001f)
             {
-                arm.Yaw += mouseDelta.x * ctrl.MouseSensitivity;
-                const f32 pitchSign = ctrl.InvertPitch ? 1.0f : -1.0f;
+                if (!lockYaw) arm.Yaw += mouseDelta.x * ctrl.MouseSensitivity;
                 arm.Pitch += mouseDelta.y * ctrl.MouseSensitivity * pitchSign;
                 arm.Pitch = std::clamp(arm.Pitch, arm.MinPitch, arm.MaxPitch);
             }
+        }
+
+        // 오른쪽 스틱: 마우스와 달리 프레임당 이동량이 아니라 기울기이므로 시간을 곱한다.
+        const vec2 look = input.GetActionMapGamepadStick("Gameplay", true);
+        if (glm::length2(look) > 0.0f)
+        {
+            if (!lockYaw) arm.Yaw += look.x * ctrl.GamepadLookSpeed * dt;
+            arm.Pitch = std::clamp(arm.Pitch + look.y * ctrl.GamepadLookSpeed * dt * pitchSign, arm.MinPitch, arm.MaxPitch);
         }
 
         const f32 scrollY = input.GetActionMapMouseScrollDeltaY("Gameplay");
@@ -103,8 +196,9 @@ namespace
         const ThirdPersonControllerComponent& ctrl, const ThirdPersonMoveInput& moveInput, f32 armYaw, f32 dt)
     {
         const quat yawRotation = quat(vec3(0.0f, glm::radians(armYaw), 0.0f));
+        // 키보드 대각선처럼 1을 넘는 입력만 줄이고, 스틱을 조금 기울인 값은 그대로 두어 걷는 속도가 입력에 비례한다.
         vec3 moveDirection = yawRotation * vec3(moveInput.Axis.x, 0.0f, moveInput.Axis.y);
-        if (glm::length2(moveDirection) > 0.0001f)
+        if (glm::length2(moveDirection) > 1.0f)
             moveDirection = glm::normalize(moveDirection);
 
         const f32 speedFactor = moveInput.Sprint ? ctrl.SprintMultiplier : 1.0f;
@@ -146,12 +240,36 @@ void ThirdPersonControllerSystem::UpdateControllers(Scene& scene, f32 dt)
         if (!ctrl.InputEnabled) continue;
 
         auto* arm = FindSpringArm(world, entity, ctrl.SpringArmEntity);
-        if (arm)
-            UpdateOrbit(*arm, ctrl, input);
-
         auto& kcc = view.get<CharacterControllerComponent>(entity);
         auto& transform = view.get<TransformComponent>(entity);
+
+        const auto* worldTransform = world.try_get<WorldTransformComponent>(entity);
+        const vec3 origin = worldTransform ? vec3(worldTransform->worldMatrix[3]) : transform.position;
+        const LockOnState lockOn = UpdateLockOn(world, entity, ctrl, arm, origin, input);
+        vec3 toLockTarget = lockOn.Position - origin;
+        toLockTarget.y = 0.0f;
+        const bool lockActive = lockOn.Active && glm::length2(toLockTarget) > 1.0e-4f;
+
+        if (arm)
+        {
+            UpdateOrbit(*arm, ctrl, input, lockActive, dt);
+            if (lockActive)
+            {
+                // 카메라를 타깃 쪽으로 돌린다. 각도 차이는 -180~180으로 접어 가까운 방향으로 돈다.
+                const f32 targetYaw = glm::degrees(std::atan2(toLockTarget.x, toLockTarget.z));
+                const f32 delta = std::remainder(targetYaw - arm->Yaw, 360.0f);
+                arm->AddYaw(delta * (1.0f - std::exp(-std::max(ctrl.LockOnTurnSpeed, 0.0f) * dt)));
+            }
+        }
+
         const auto& moveInput = ctrl.UseGraphMoveInput ? graphMoveInput : defaultMoveInput;
         ApplyMovement(kcc, transform, ctrl, moveInput, arm ? arm->Yaw : 0.0f, dt);
+
+        if (lockActive)
+        {
+            // 락온 중에는 이동 방향이 아니라 타깃을 바라본다.
+            const quat targetRotation = glm::angleAxis(std::atan2(toLockTarget.x, toLockTarget.z), vec3(0.0f, 1.0f, 0.0f));
+            transform.rotation = glm::slerp(transform.rotation, targetRotation, glm::clamp(ctrl.RotationSmoothSpeed * dt, 0.0f, 1.0f));
+        }
     }
 }
