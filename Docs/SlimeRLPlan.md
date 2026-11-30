@@ -191,10 +191,12 @@
 
 ### 9.7 3번 코드 반영: 헤드리스 호스트 검사 (2026-11-30, 빌드·실행 미확인)
 
-- 추가: `Engine/examples/SlimeHeadlessCheck.cpp`, `Engine/CMake/Checks.cmake`에 타깃 `SlimeHeadlessCheck`(CTest에는 넣지 않았다).
+- 추가: `BamEngineProjects/ProjectSlime/Source/SlimeHeadlessCheck/`(소스와 CMake, 게임 프로젝트 쪽, git 저장소 밖). 처음에는 `Engine/examples`에 두었으나 `Slime_Player`, 시연 CSV 형식, 모듈 이름 같은 게임 규칙이 엔진 코드에 들어가 EngineEditorClientGuidelines의 "개별 게임의 규칙을 공통 실행 코드에 넣지 않는다"를 어겨 프로젝트로 옮겼다. 엔진 쪽에는 이 검사의 흔적이 없다.
 - 구성: SDL 이벤트 서브시스템과 `ReflectionRegistry`, `ModuleManager`, `InputManager`, `ResourceManager`, `AsyncResourceLoader`, `SceneManager`, `SystemManager`만 만든다(창·렌더러·RHI 없음). `TransformSystem`, `SpringArmSystem`, `CameraSystem`, `PhysicsSystem`을 등록한 뒤 `ProjectSlimeModule`을 로드하고(모듈이 Slime 시스템을 뒤에 추가), 씬을 `SceneManager::LoadScene`으로 연다. `Slime_Player`(이름으로 찾음)와 주 카메라 스프링 암을 찾는다.
 - 재생: 시연 CSV를 읽어 스텝마다 가상 입력을 넣고, 스프링 암 값을 기록값으로 맞춘 뒤 `LateUpdate`(카메라 변환) → `FixedUpdate` 순서로 호출한다. 위치 오차를 100스텝마다 출력하고 끝에 최대·평균 오차와 최종 위치를 출력한다. `Update`(변형·눈·그림자 같은 시각 갱신)는 호출하지 않는다.
+- 빌드: 프로젝트의 `Source/CMakeLists.txt`가 `add_subdirectory(SlimeHeadlessCheck)`로 포함하고, `bamengine_configure_game_module`로 게임 모듈과 같은 출력 폴더(`Binaries/Win64/<역할>/<구성>`)와 런타임 설정을 쓴다. 실행 전 `Engine.dll`과 의존 DLL이 있는 폴더(클라이언트 실행 파일 폴더)를 `PATH`에 추가한다.
 - 사용(사용자 실행, 빌드 후): `SlimeHeadlessCheck <프로젝트 루트> <ProjectSlimeModule.dll> <씬 파일> <시연 csv> [Engine/Resources 폴더]`. 예: 프로젝트 루트 `BamEngineProjects/ProjectSlime`, 씬 `Assets/Scenes/SlimeFirstStage.bamscene.json`, 시연 `Saved/SlimeDemos/last.demo.csv`.
 - 반환 코드: 2 인자, 3 매니저·시스템 생성, 4 모듈 로드, 5 씬 로드, 6 `Slime_Player` 없음, 7 시연 파일, 8 재생 중 위치가 유한하지 않음. 0은 끝까지 재생했다는 뜻이며 합격 판정은 아니다.
 - 확인 기준: 코드 4~7이 나오면 해당 단계의 의존이 막힌 것이다(로그의 오류 메시지가 근거). 0이 나오면 PIE 재생(최대 오차 21.8 m, 0~472스텝 오차 0)과 비교한다. 같은 지점에 도달하는지, 시작 구간(0~472스텝)이 오차 0으로 일치하는지가 핵심이다.
-- 알려진 한계: 모듈의 `OnLoad`가 `InitializeSystems` 뒤에 시스템을 추가하므로 모듈 시스템의 `OnAwake/OnInitialize`는 호출되지 않는다(클라이언트도 같은 순서). 모듈 ABI는 빌드 구성(Debug/Release, Editor/Client 역할)이 호스트와 같아야 한다. 오디오와 텍스트 로캘은 만들지 않는다.
+- 알려진 한계: SDK 소비자 빌드에서 `<archive/JsonArchive.h>`가 공개 include에 있는지 확인하지 못했다. 안 보이면 씬 로드용 아카이브 헤더 경로를 조정해야 한다.
+  -  모듈의 `OnLoad`가 `InitializeSystems` 뒤에 시스템을 추가하므로 모듈 시스템의 `OnAwake/OnInitialize`는 호출되지 않는다(클라이언트도 같은 순서). 모듈 ABI는 빌드 구성(Debug/Release, Editor/Client 역할)이 호스트와 같아야 한다. 오디오와 텍스트 로캘은 만들지 않는다.

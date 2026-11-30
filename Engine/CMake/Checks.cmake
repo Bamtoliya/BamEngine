@@ -22,11 +22,6 @@ add_executable(InputManagerCheck examples/InputManagerCheck.cpp)
 target_link_libraries(InputManagerCheck PRIVATE BamEngine)
 set_target_properties(InputManagerCheck PROPERTIES UNITY_BUILD OFF FOLDER "Checks")
 
-# 렌더러 없이 게임 모듈과 코스 씬을 올려 시연 기록을 재생하는 수동 검사(CTest 제외, docs/SlimeRLPlan.md 9.3의 3번).
-add_executable(SlimeHeadlessCheck examples/SlimeHeadlessCheck.cpp)
-target_link_libraries(SlimeHeadlessCheck PRIVATE BamEngine)
-set_target_properties(SlimeHeadlessCheck PROPERTIES UNITY_BUILD OFF FOLDER "Checks")
-
 if(BUILD_TESTING)
     add_test(NAME InputManagerCheck COMMAND InputManagerCheck)
     add_test(NAME UIInteractionCheck COMMAND UIInteractionCheck)
