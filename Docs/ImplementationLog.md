@@ -2,6 +2,47 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-11-30] 타임라인 스냅과 마커 이동 (애니메이션·파티클·복합 VFX 타임라인 공통)
+
+- 요청: 재생 헤드가 현재 트랙의 항목에 스냅되고, 프레임 단위로 맞춰지며, 단축키로 이동할 수 있게 한다. 타임라인을 쓰는 모든 편집기에 같은 동작을 준다.
+- 공용(`TimelineView`): `TimelineSnapEnabled()`(전 타임라인이 공유하는 설정, 기본 켜짐), `SnapTimeToFrame`, `SnapTimelineTime`(8px 안의 마커에 붙고, 없으면 가장 가까운 프레임), `FindAdjacentTimelineTime`, 툴바 자석 버튼(`DrawTimelineSnapToggle`).
+- 스냅 대상: 재생 헤드를 끌 때(애니메이션은 선택한 트랙의 항목 경계, 이펙트는 모든 행의 경계), 항목을 끌거나 크기를 조절할 때(자기 자신은 제외, 재생 헤드와 다른 항목 경계). 애니메이션 타임라인은 노티파이, 카메라 샷·컷·스플라인 모두 적용한다.
+- 단축키(`ShortcutManager`에 등록, 세 타임라인 문맥 공통): 이전/다음 마커 Ctrl+←/→, 선택 항목으로 이동 G, 스냅 켜기/끄기 N. 마커 이동은 애니메이션 타임라인에서는 선택한 항목이 속한 트랙(선택이 없으면 전체), 이펙트 타임라인에서는 모든 행의 시작·끝을 기준으로 한다. 한 프레임 이동(←/→)은 기존 동작이다.
+- 로캘: `Editor.Action.csv`에 `Action.Timeline.PrevMarker/NextMarker/GoToSelection/ToggleSnap` 추가(JSON은 변환 도구로 다시 생성).
+- 검증: 사용자가 컴파일과 동작을 확인했다고 알려 왔다(AI는 실행하지 않았다. 항목별 결과는 받지 못했다).
+- 사용법: 툴바 자석 버튼 또는 N으로 스냅을 켜고 끈다. 눈금자나 항목을 끌면 프레임·주변 경계에 붙는다(8px). Ctrl+←/→는 이전/다음 마커, G는 선택 항목 시작, ←/→는 한 프레임 이동이다. 단축키 재설정은 단축키 설정 창에서 한다.
+- 확인 결과를 받지 못한 항목(AI는 빌드·실행을 하지 않았다): 스냅이 켜졌을 때 항목을 끄는 느낌(8px 반경이 적당한지), 끌던 항목이 재생 헤드에 붙어 미세 조정이 어려운 경우, 단축키 충돌(N, G, Ctrl+←/→), 선택 항목이 없는 상태의 마커 이동, 재생 중 마커 이동.
+
+### [2026-11-30] 레이어 재생 노드·타임라인 레이어 노티파이
+ 
+- 요청: 마스크 레이어를 에디터에서 시퀀스처럼 켜고 끌 수 있게 한다(그래프 노드와 타임라인 양쪽).
+- 구현: `AnimatorComponent::RestartLayer`(clip·mask 유지, `currentTime=0`, `isPlaying=true`), 그래프 노드 `Animator.PlayLayer`, 타임라인 노티파이 유형 `AnimatorLayer`(`LayerName`, `LayerWeight`, `Duration>0`이면 끝에서 `StopLayer`). 열거값은 끝에만 추가했다.
+- 작성 클립이 있는 타임라인은 Animator를 직접 구동하므로 레이어가 적용되지 않았다. 레이어 적용 루프를 `ApplyAnimatorLayers`로 분리해 `UpdateAnimatorSkinning`과 타임라인 시스템이 함께 쓴다.
+- 미리보기: 노티파이에 `LayerClipName`(모델 클립 이름)·`LayerMaskRoot`(본)·`LayerLooping`을 추가해 타임라인이 레이어를 스스로 정의한다(비우면 Animator의 같은 이름 레이어 값을 쓴다). 공용 `StartAnimatorLayerNotify`를 런타임과 타임라인 패널 미리보기가 같이 쓰고, 패널은 작성 클립 포즈 위에 `ApplyAnimatorLayers`로 레이어를 얹는다. 처음으로 돌아가기·정지·루프 때 레이어를 멈춘다. 애니메이터 그래프 패널의 레이어 탭에는 "처음부터 재생" 버튼을 넣었다(미리보기 Animator는 실제 AnimationSystem이 구동한다고 가정).
+- 정정: 마스크 `rootBoneName`이 비면 가중치가 전부 0이라 레이어가 **아무 영향도 주지 않는다**(전신 적용이 아니다. `AnimationLayerCheck`가 이 계약을 검사한다). 이전 안내가 틀렸다.
+- 블렌드 2D 샘플 표의 열 축소는 열을 WidthStretch로, 폭 지정을 `-FLT_MIN`으로 바꾼 수정이 작업 트리에 있다. 다른 `-1.0f` 폭 지정은 표 밖이거나 고정 열 안이 아니어서 건드리지 않았다.
+- 검증: 사용자가 컴파일 완료, 애니메이터 그래프 패널 미리보기에서의 레이어 합성, PIE에서의 레이어 동작을 확인했다고 알려 왔다(AI는 실행하지 않았다). 사용법과 과정은 `Docs/AnimationLayerGuide.md`에 정리했다.
+- 미검증: 타임라인 패널 미리보기에서의 레이어 합성과 `Duration` 끝 정지, 타임라인 `playRate` 변경 시 레이어 속도, 상태머신 전환 중 합성.
+
+### [2026-11-30] 본 이름 필드를 스켈레톤 목록에서 고르기
+
+- 요청: 본 이름을 직접 입력하는 필드를 스켈레톤의 본 목록에서 고르게 한다. 레이어 이름 같은 표시용 이름은 대상이 아니다.
+- 전수조사한 본 이름 필드: `BoneMask.rootBoneName`(애니메이터 그래프 패널, 레이어 탭 2곳), `TwoBoneIKChain`의 `rootBoneName`·`midBoneName`·`endBoneName`, `LookAtIKTarget.boneName`, `AnimationIKComponent.pelvisBoneName`, `AnimatorComponent.rootMotionBoneName`, `SocketAttachmentComponent.boneName`. `ActionTimelineAsset`의 `SocketBoneName`·`FocusBoneName`은 타임라인 패널에 이미 목록 선택이 있었다.
+- 구현: `Editor/Source/ImGui/InspectorPanel/Public/BoneNamePicker.h`의 `DrawBoneNameCombo`(검색 가능한 콤보, 스켈레톤에 없는 이름은 경고색)를 공용으로 두고, 타임라인 패널의 `DrawBonePickerCombo`도 이 함수로 바꿔 중복을 없앴다(미사용이 된 `m_BonePickerFilter` 제거). 저장 값은 인덱스가 아니라 **이름**으로 유지한다(저장 포맷 변경 없음).
+- 리플렉션 인스펙터: 프로퍼티에 `META("BoneName", true)`를 붙이면 `ReflectionPropertyDrawer`가 콤보로 그린다. 스켈레톤은 `BoneNameSkeletonScope`로 전달하며, 벡터 안의 IK 체인처럼 중첩된 구조체에도 적용된다. `InspectorPanel`이 Animator·AnimationIK 컴포넌트는 같은 엔티티와 자손의 스키닝 렌더러에서, `SocketAttachmentComponent`는 `targetEntity`에서 스켈레톤을 찾는다.
+- 스켈레톤을 찾지 못하면 기존 텍스트 입력으로 되돌아간다. 모델 없이 레이어나 IK를 먼저 구성하는 흐름을 막지 않기 위해서다. 애니메이터 그래프 패널은 프리뷰 모델의 스켈레톤을 쓴다.
+- 로캘: `Inspector.BoneNameMissing`을 `Editor.Inspector.csv`에 추가했다. 빈 값 표시는 기존 `EditorCommon.None`, 검색 힌트는 `Timeline.SearchBones`를 재사용한다(JSON은 수정하지 않았으므로 변환 도구로 다시 생성해야 한다).
+- 미검증(AI는 빌드·실행을 하지 않았다): 컴파일(특히 `META("BoneName", true)`의 리플렉션 코드 생성, 새 헤더의 인클루드), 마스크 루트 본 선택 후 레이어 적용 범위 변경, IK 체인 요소에서의 콤보 동작과 ID 충돌, 소켓 부착의 대상 엔티티 변경 시 목록 갱신, 스켈레톤이 없을 때의 텍스트 입력 폴백, 타임라인 패널 소켓·포커스 본 콤보의 회귀.
+- 알려진 한계: `InspectorPanel` 밖에서 `ReflectionPropertyDrawer`로 그리는 편집기(프리팹 편집기 등)에는 스코프가 없어 텍스트 입력으로 남는다. 애니메이터 그래프 패널이 PIE에서 선택한 엔티티의 실제 스켈레톤이 아니라 프리뷰 모델의 스켈레톤을 쓰므로, 둘이 다른 모델이면 목록이 실제 대상과 다를 수 있다. 스켈레톤 자손 탐색은 첫 스키닝 렌더러만 쓴다.
+
+### [2026-11-30] 애니메이션 Phase 5 정정과 AnimationLayerCheck
+
+- 정정: 애니메이션 Phase 5(AnimNotify, 레이어드 애니메이션, 본 마스킹, 레이어 그래프 노드, 프리뷰 합성)는 코드에 구현돼 있다(`AnimNotify`, `BoneMask`, `AnimatorLayer`, `AnimationEvaluator::EvaluateMaskedSkinningMatrices`, `GraphGameplayLibrary`의 레이어 노드). `DevelopmentPriorities.md`의 P2-D 남은 항목과 345행이 낡은 상태였고 이번에 고쳤다. 그 문장을 근거로 이전 보고에서 Phase 5를 미구현처럼 말한 것은 틀렸다.
+- 추가: `Engine/examples/AnimationLayerCheck.cpp`와 `Engine/CMake/Checks.cmake` 등록(CTest `AnimationLayerCheck`). 기존 `BlendTree2DCheck`에는 Notify·Mask·Layer 검사가 없었다.
+- 결함 수정: `UpdateAnimatorSkinning`은 `boneWeights.size() != 뼈 수`일 때만 `BoneMask::BuildWeights`를 불렀다. 같은 스켈레톤에서 `rootBoneName`·`includeChildren`을 바꾸면(에디터가 편집하는 값) 이전 가중치가 계속 쓰였다. `BoneMask`에 마지막 생성 설정(`builtRootBoneName`, `builtIncludeChildren`, `builtSkeleton`)과 `EnsureWeights`를 추가해 바뀌면 다시 만들도록 했다. 한계: 스켈레톤을 같은 주소에 다시 불러오면 감지하지 못한다.
+- 관찰(수정 안 함): 반복 상태는 클립이 한 바퀴 돌 때마다 시간 0의 노티파이를 발동하지만 비반복 상태의 시작(첫 프레임)에서는 발동하지 않는다. 한 프레임에 두 바퀴 이상 진행하면(큰 dt·빠른 재생 속도) 노티파이를 한 번만 검사한다. 두 동작은 의도 여부를 확인한 뒤 정한다.
+- 검증: 사용자가 빌드와 전체 테스트가 통과했다고 알려 왔다(AI는 실행하지 않았고 개별 로그는 확인하지 못했다). 마스크 설정 변경 반영, Any State 저장·재열기, 계층형 모델에서 블루프린트 `SetFloat`은 에디터 수동 확인이 남아 있다.
+
 ### [2026-11-30] 에디터 UI 라벨 배치 통일과 리소스 편집기 퀵액세스 줄바꿈
 
 - 요청: 슬라이더·드롭다운 등 이름표가 위젯 오른쪽에 나타나는 곳을 기존 `EditorUI` 표 구성으로 바꿔 일관된 포맷을 유지한다. 새 공통 헬퍼는 만들지 않는다(중간에 `PropertyTableScope` 등을 추가했다가 요청 취지와 달라 되돌렸다).

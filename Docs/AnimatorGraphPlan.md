@@ -147,6 +147,8 @@ flowchart TD
 
 ---
 
+> 레이어·마스크 사용법과 작업 과정은 `Docs/AnimationLayerGuide.md`를 따른다.
+
 ### Phase 5. 게임플레이 연동 및 고급 기능 (2026-11-03 구현 및 런타임 검증 완료)
 - **목적:** 비주얼 스크립팅 및 C++ 게임플레이 코드에서 애니메이터를 자유자재로 제어하고, 계층형 모델 참조·사운드/이펙트 트리거·상체/하체 분리 재생을 지원한다.
 - **세부 내용:**
@@ -166,6 +168,7 @@ flowchart TD
     - `AnimatorComponent::layers` 다중 레이어(`AnimatorLayer`) 구조체 및 제어 API (`PlayLayer`, `StopLayer`, `SetLayerWeight`, `GetLayerWeight`) 제공.
     - `ReflectionPropertyDrawer`에 리플렉션 제네릭 컨테이너(`std::vector<T>`) 에디터 구현: 인스펙터에서 `[+]` 버튼으로 레이어를 추가/삭제하고, 각 레이어의 가중치, 마스크 본(`b_Spine01_02`, `Skeleton_torso_joint_1`), 클립을 직접 편집 가능.
     - Fox 모델(베이스: `Fox_Walk`, 레이어: `Fox_Survey`, 마스크: `b_Spine01_02`)을 통해 상·하체 분리 블렌딩 런타임 검증 완료.
+- **2026-11-30 자동 검증과 결함 수정:** `Engine/examples/AnimationLayerCheck.cpp`(CTest `AnimationLayerCheck`)가 `BoneMask::BuildWeights`(자식 포함·미포함·없는 뼈·빈 이름), `AnimationEvaluator::ApplyMaskedLocalPose`(알파×마스크, 알파 0·1 초과, 크기 불일치 거부), `AnimatorComponent` 레이어 API(`PlayLayer`/`StopLayer`/`SetLayerWeight` 한계), `UpdateAnimatorSkinning`(마스크 적용·가중치 0·비반복 레이어 종료), `AnimatorRuntimeState` 노티파이(반복 래핑, 비반복 종료·재발동 없음, 재생 속도, 재연결 시 초기화)를 검사한다. 작성 중 확인한 결함: 마스크 가중치는 뼈 개수가 달라질 때만 다시 만들어져, 재생 중 `rootBoneName`·`includeChildren`을 바꿔도 이전 가중치가 쓰였다. `BoneMask::EnsureWeights`가 설정과 스켈레톤 포인터가 바뀌면 다시 만들도록 고쳤다(같은 주소에 다른 내용의 스켈레톤을 다시 불러오는 경우는 감지하지 못한다). 실행 결과는 사용자 검증 대기이다.
 - **2026-11-05 프리뷰 합성:** `PreviewViewportWidget`은 베이스 로컬 포즈 위에 본 마스크 레이어를 순서대로 합성한 후 스키닝 행렬을 만든다. 실제 모델에서 베이스 블렌드와 여러 레이어가 함께 재생되는 결과는 추가 확인한다.
 
 ---
