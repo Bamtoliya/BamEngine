@@ -122,6 +122,7 @@ This document tracks implementation details, architectural decisions, and techni
 - 학습 구역 씬 `SlimeMovementLearningZone`: 플레이어 위치의 (X, Z) 점대칭에 골(`Learning_Goal`)을 추가하고, 코스 경로가 없을 때 목표까지 거리 감소로 채점하는 보상(거리 기준 `score` 0~100 포함), 무작위 골 옵션(`goal_area`), 구역용 단계 프리셋과 CLI 기본 씬을 작성했다. 코드·씬 작성만 했고 빌드·학습은 미실행이다. 상세: [SlimeRLPlan.md](SlimeRLPlan.md) 9.21절.
 - RL Monitor 재구성(탭 4개: 제어·상태·에피소드·로그, 폭을 넘는 글자는 `...`+툴팁, 서버 시작/중지/씬·단계 선택·학습·평가·연결 확인·TensorBoard를 모두 패널 버튼으로)과 학습 장면 실시간 보기(서버가 에피소드 표본을 live 링에 남기고 에디터 고스트가 실제 속도로 재생, 에피소드 단위 지연 재생이며 물리 실시간은 아님)를 작성했다. 코드 작성만 했고 빌드·실행은 미확인이다. 상세: [SlimeRLPlan.md](SlimeRLPlan.md) 9.22절.
 - 고스트 씬 태그: F4가 다른 씬(FirstStage 단계 1)의 에피소드를 학습 구역 씬에서 재생하던 문제의 원인을 확인했다. 에피소드·학습에 씬 이름을 기록하고(`server_scene.txt`, `index.tsv`, `run_info.json`, `live/scene.txt`), 고스트가 현재 씬과 다르거나 태그가 없으면 재생하지 않으며, 같은 실행 이름으로 다시 학습하는 것과 학습 중 평가·굴리기를 막는다. 코드 작성만 했고 빌드·실행은 미확인이다. 상세: [SlimeRLPlan.md](SlimeRLPlan.md) 9.23절.
+- 빠른 도달 보너스(목표 도달 시 남은 행동 수 × `time_bonus`)와 성적순 필터(실시간 보기: 1초 구간 최고 보상·목표 도달만·최소 점수, F4 비교: 체크포인트마다 상위 K개)를 작성했다. 학습 상태에 도달까지 평균 행동 수(`mean_goal_steps`)가 추가되었다. 코드 작성만 했고 빌드·학습은 미확인이다. 상세: [SlimeRLPlan.md](SlimeRLPlan.md) 9.24절.
 
 ### [2026-11-30] `InputManager` 가상 입력 계층 (Slime 강화학습 단계 2의 1번)
 
