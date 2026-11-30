@@ -3,6 +3,7 @@
 #include "Resource.h"
 #include "ResourceHandle.h"
 #include "ParticleEmitterComponent.h"
+#include "FloatCurve.h"
 #include <string>
 #include <vector>
 
@@ -166,6 +167,34 @@ struct ENGINE_API ParticleEmitterData
 
 	PROPERTY(EDITABLE, COLOR_PROPERTY, CATEGORY("CATEGORY_PARTICLE_COLOR"), DISPLAY_NAME("PROP_COLOR_END"))
 	vec4 colorEnd = vec4(1.0f, 0.1f, 0.0f, 0.0f);
+
+	// ── 수명 중 변화 커브 (정규화 수명 0~1에 대한 배율. 꺼져 있으면 기존 선형 보간 그대로) ──
+	PROPERTY(EDITABLE, ALLOW_MISSING, CATEGORY("CATEGORY_VFX_CURVES"), DISPLAY_NAME("PROP_USE_SCALE_CURVE"))
+	bool useSizeCurve = false;
+
+	PROPERTY(EDITABLE, ALLOW_MISSING, CATEGORY("CATEGORY_VFX_CURVES"), EDITCONDITION(useSizeCurve), DISPLAY_NAME("PROP_SCALE_CURVE"))
+	FloatCurve sizeCurve = FloatCurve::CreateLinear(1.0f, 1.0f);
+
+	PROPERTY(EDITABLE, ALLOW_MISSING, CATEGORY("CATEGORY_VFX_CURVES"), DISPLAY_NAME("PROP_USE_ALPHA_CURVE"))
+	bool useAlphaCurve = false;
+
+	PROPERTY(EDITABLE, ALLOW_MISSING, CATEGORY("CATEGORY_VFX_CURVES"), EDITCONDITION(useAlphaCurve), DISPLAY_NAME("PROP_ALPHA_CURVE"))
+	FloatCurve alphaCurve = FloatCurve::CreateLinear(1.0f, 1.0f);
+
+	// 정규화 수명 t에서의 크기: 선형 보간 결과에 크기 커브 배율을 곱한다.
+	vec2 EvaluateSize(f32 t) const
+	{
+		const vec2 size = glm::mix(sizeStart, sizeEnd, t);
+		return useSizeCurve ? size * sizeCurve.Evaluate(t, 1.0f) : size;
+	}
+
+	// 정규화 수명 t에서의 색: 선형 보간 결과의 알파에 알파 커브 배율을 곱한다.
+	vec4 EvaluateColor(f32 t) const
+	{
+		vec4 color = glm::mix(colorStart, colorEnd, t);
+		if (useAlphaCurve) color.a *= alphaCurve.Evaluate(t, 1.0f);
+		return color;
+	}
 
 	// ── 렌더링 리소스 ──
 	PROPERTY(EDITABLE, CATEGORY("CATEGORY_RENDER"), DISPLAY_NAME("PROP_TEXTURE_HANDLE"))

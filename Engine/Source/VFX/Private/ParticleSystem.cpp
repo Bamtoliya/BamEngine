@@ -699,8 +699,8 @@ void Engine::ParticleSystem::UpdateEffectComponent(Scene* scene, ParticleEffectC
 			p.rotation3D += p.angularVelocity3D * effectiveDt;
 
 			const f32 t = p.GetNormalizedAge();
-			p.color = glm::mix(emitterData.colorStart, emitterData.colorEnd, t);
-			p.size = glm::mix(emitterData.sizeStart, emitterData.sizeEnd, t);
+			p.color = emitterData.EvaluateColor(t);
+			p.size = emitterData.EvaluateSize(t);
 			p.scale3D = vec3(p.size.x, p.size.y, (p.size.x + p.size.y) * 0.5f);
 
 			if (emitterData.alignToVelocity)
@@ -766,9 +766,9 @@ void Engine::ParticleSystem::SpawnEffectParticle(const ParticleEmitterData& emit
 	Particle p;
 	p.age = 0.0f;
 	p.lifetime = std::max(RandomFloat(emitterData.lifetimeMin, emitterData.lifetimeMax), 0.001f);
-	p.size = emitterData.sizeStart;
+	p.size = emitterData.EvaluateSize(0.0f);
 	p.scale3D = vec3(p.size.x, p.size.y, (p.size.x + p.size.y) * 0.5f);
-	p.color = emitterData.colorStart;
+	p.color = emitterData.EvaluateColor(0.0f);
 	p.rotation = RandomFloat(0.0f, glm::two_pi<f32>());
 	p.angularVelocity = RandomFloat(emitterData.rotationSpeedMin, emitterData.rotationSpeedMax);
 	p.rotation3D = vec3(RandomFloat(0.0f, glm::two_pi<f32>()), RandomFloat(0.0f, glm::two_pi<f32>()), p.rotation);

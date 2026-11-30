@@ -1,6 +1,8 @@
 ﻿#include "RHIBlendTypes.h"
 #include "RenderPass.h"
 #include "VFXPassHelper.h"
+#include "ParticleEffect.h"
+#include <cmath>
 #include <iostream>
 #include <memory>
 #include <string_view>
@@ -107,6 +109,34 @@ int main()
 		allPassed &= Expect(legacyPass->IsAcceptsBlendMode(EBlendMode::Additive), "RenderPass accepts Additive");
 		allPassed &= Expect(legacyPass->IsAcceptsBlendMode(EBlendMode::PureAdditive), "RenderPass with Additive accepts PureAdditive via fallback");
 		allPassed &= Expect(!legacyPass->IsAcceptsBlendMode(EBlendMode::Opaque), "RenderPass transparent rejects Opaque");
+	}
+
+	std::cout << "\n=== [Test 4] ParticleEmitterData lifetime curves (size/alpha multiplier) ===" << std::endl;
+	{
+		auto Near = [](f32 a, f32 b) { return std::abs(a - b) < 1e-4f; };
+
+		ParticleEmitterData emitter;
+		emitter.sizeStart = vec2(1.0f);
+		emitter.sizeEnd = vec2(0.0f);
+		emitter.colorStart = vec4(1.0f, 1.0f, 1.0f, 1.0f);
+		emitter.colorEnd = vec4(1.0f, 1.0f, 1.0f, 0.0f);
+
+		allPassed &= Expect(!emitter.useSizeCurve && !emitter.useAlphaCurve, "Curves default to off (existing assets keep linear interpolation)");
+		allPassed &= Expect(Near(emitter.EvaluateSize(0.25f).x, 0.75f) && Near(emitter.EvaluateColor(0.25f).a, 0.75f), "Curves off: linear mix unchanged");
+
+		emitter.useSizeCurve = true;
+		emitter.sizeCurve = FloatCurve::CreateLinear(1.0f, 0.0f);
+		allPassed &= Expect(Near(emitter.EvaluateSize(0.5f).x, 0.25f), "Size curve multiplies mix: 0.5 * 0.5 at t=0.5");
+		allPassed &= Expect(Near(emitter.EvaluateSize(0.0f).x, 1.0f), "Size curve keeps start size at t=0");
+
+		emitter.useAlphaCurve = true;
+		emitter.alphaCurve = FloatCurve::CreateLinear(1.0f, 0.0f);
+		allPassed &= Expect(Near(emitter.EvaluateColor(0.5f).a, 0.25f), "Alpha curve multiplies mix alpha: 0.5 * 0.5 at t=0.5");
+		allPassed &= Expect(Near(emitter.EvaluateColor(0.5f).r, 1.0f), "Alpha curve leaves RGB untouched");
+
+		emitter.sizeCurve = FloatCurve();
+		emitter.alphaCurve = FloatCurve();
+		allPassed &= Expect(Near(emitter.EvaluateSize(0.5f).x, 0.5f) && Near(emitter.EvaluateColor(0.5f).a, 0.5f), "Empty curve falls back to multiplier 1");
 	}
 
 	std::cout << "\n=== Overall Result: " << (allPassed ? "ALL TESTS PASSED" : "SOME TESTS FAILED") << " ===" << std::endl;
