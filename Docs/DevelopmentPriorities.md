@@ -31,6 +31,7 @@ Engine·Render·Editor·Client 계획에서 무엇을 먼저 연결하고 무엇
 - [InteractiveModelImportPreviewPlan.md](InteractiveModelImportPreviewPlan.md): 대화형 3D 모델 임포트 프리뷰 시스템, 실시간 축/스케일 변환 및 뷰포트 일원화 계획.
 - [Utf8PathHandlingPlan.md](Utf8PathHandlingPlan.md): UTF-8 파일 경로, 다국어('새 폴더' 등) 입출력 및 비동기 파일 감시자(efsw) 크래시 방어 계획.
 - [EditorWorkflowAndInteractionPlan.md](EditorWorkflowAndInteractionPlan.md): PIE 에디터 시점 분리, 계층/인스펙터 전면화 연계, F/F2 상호작용 및 단축키(ShortcutManager) 일원화 계획.
+- [MeshAndSplineParticlePlan.md](MeshAndSplineParticlePlan.md): 메시 파티클 보강, 스플라인 파티클, 정적·스킨드 메시↔파티클 변환 계획(2026-12-01, 코드 미구현, GPU 파티클 도입 방향 포함).
 - [ParticleAndEffectSystemPlan.md](ParticleAndEffectSystemPlan.md): 모듈형 파티클 & 비주얼 이펙트 시스템, 물리 충돌/기류 상호작용 및 독립 에디터 계획.
 - [CompositeVisualEffectPlan.md](CompositeVisualEffectPlan.md): 계층형 통합 비주얼 이펙트 시스템(VFX Composite), 메쉬 이펙트/트레일/라이트 섬광 및 트랙 기반 오케스트레이터 계획.
 - [SpriteAnd2DSystemPlan.md](SpriteAnd2DSystemPlan.md): 스프라이트 시트 슬라이싱, 9-Slice/Filled 렌더링, 픽셀 퍼펙트 카메라, 2D 타일맵 시스템 및 애니메이션 자동 연동 계획.

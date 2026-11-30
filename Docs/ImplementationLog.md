@@ -7,6 +7,25 @@ This document tracks implementation details, architectural decisions, and techni
 - 변경: 설치된 사용자(Custom) 플러그인의 DLL 변경을 0.5초 폴링으로 감지해 `Reload`를 자동 요청한다(`PluginHost::PollInstalledBinaries`, 빌드 완료 판단은 한 폴링 동안 변화 없음). 승인 창이 필요하면 닫혀 있는 플러그인 관리자 창을 자동으로 연다. 플러그인별 "재빌드 자동 승인" 옵션(관리자 상세 체크박스, `PluginAutoApprovals.json`)을 추가했다. 새 로캘 키는 `Editor.PluginManager.csv`에만 추가했다.
 - 검증: 코드 작성만 했다. 빌드와 실환경 확인(패널 DLL 재빌드 후 자동 재로드, 승인 창, 옵션 저장), `English.json`/`Korean.json` 재생성은 미확인이다. 상세와 한계: [EditorPluginArchitecturePlan.md](EditorPluginArchitecturePlan.md) "재빌드 자동 재로드".
 
+### [2026-12-01] 래그돌, 발 IK 보강, 엔티티별 히트스톱 (Orca 워커 3명, 코드 작성만 — 빌드·실행 전)
+
+- 사용자 확인(앞선 작업): 파티클 크기·알파 커브 정상, 그래프의 새 노드 표시 정상. 히트스톱·카메라 셰이크 노티파이는 효과 확인 못 함(에디터 미리보기는 마커만 표시, 발동 로그 추가).
+- 래그돌: `RagdollComponent`/`RagdollSystem`(새 파일 4개, 기존 물리 파일 수정 없음). 엔진 물리에는 엔티티당 거리 조인트 하나뿐이라 본마다 엔티티를 만들지 않고, 본별 PBD 입자(부모-자식 거리 제약, 아래 방향 레이캐스트 바닥, 마찰)를 쓴다. `LateUpdate`에서 `finalBoneMatrices`를 덮어쓴다. 시스템 등록: `RuntimeSystemManifest.h`, `Systems.h`, `Application.cpp`(에디터), `ClientGameRuntime.cpp`(Client). `RagdollCheck` 등록. 한계: 각도 제한·충격 전달·부분 래그돌·애니메이션 복귀·입자 간 충돌 없음, 그래프 노드 `Ragdoll.Activate`는 만들지 않았다(`RagdollSystem::Activate(scene, entity)` 코드 호출만).
+- 발 IK: 발 지면 IK는 이미 `AnimationIK.h`에 있었다. 발 보정 보간, 레이캐스트 실패 시 원래 포즈 복귀(`footGroundBlend`), `footLiftBlendHeight` 옵션, 순수 함수 분리, `FootIKCheck`(등록) 추가. 한계: 발 회전 맞춤·발 고정 곡선 없음, 레이는 월드 -Y.
+- 엔티티별 히트스톱: `LocalHitstopComponent`와 `CombatEffectService::TriggerEntityHitstop`. 애니메이터 재생과 타임라인 진행만 멈추고(이동·물리·VFX·오디오는 제외, 피격자 넉백은 계속됨), 전역 히트스톱은 그대로다. 타임라인 `Hitstop` 노티파이에 `HitstopScope`(Global/Owner), `HitboxComponent`에 `hitstopDuration/hitstopTimeScale`(기본 0=사용 안 함), 그래프 노드 `Combat.TriggerEntityHitstop`. 한계: 부모 체인 순환 시 무한 루프 가능, 비활성 씬의 컴포넌트는 만료되지 않음, `OwnerAndVictim`은 노티파이가 피격자를 몰라서 만들지 않음.
+- 로캘: `Engine.csv`에 래그돌·히트스톱 범위·노티파이 열거 이름 행 추가(JSON은 변환 도구로 다시 생성).
+- 미검증: 3종 모두 컴파일·검사 실행 전(`RagdollCheck`, `FootIKCheck`, `GameplayCommonCheck`, `ActionTimelinePlaybackCheck`).
+
+### [2026-12-01] 후속 기능 5종 (Orca 워커 5명이 병렬 작성, 코드 작성만 — 빌드·실행 전)
+
+- 락온 표식과 그래프 노출(워커 A): 락온 대상 위에 런타임 UI 마름모 표식(`LockOnShowMarker`, `UIProjection::WorldToCanvas`, PIE·Client 공통 UI 패스). 그래프 노드 `ThirdPersonController.IsLockedOn/GetLockOnTarget/ClearLockOn`, `Input.GetGamepadStick/GetGamepadTrigger/IsGamepadConnected`. 한계: 트리거와 연결 여부는 액션 맵 상태와 무관, 표식은 대상 원점 +1m 고정, 컨트롤러가 사라져도 표식 엔티티가 씬 종료까지 숨은 채 남음, 확인 못 함: PIE 씬 저장 시 표식 엔티티 포함 여부, 에디터 UI 뷰포트의 캔버스 필터.
+- 히트스톱·카메라 셰이크 노티파이(워커 B): `EAnimNotifyType::Hitstop/CameraShake`(열거형 끝에 추가), `HitstopTimeScale/ShakeIntensity/ShakeFrequency`, 지속 시간은 `Duration` 재사용. 에디터 미리보기는 마커와 토스트만 표시한다. `ActionTimelinePlaybackCheck`에 사례 추가. 확인 못 함: 히트스톱이 타임라인 진행 속도에도 적용되는지(Runtime 쪽 동작에 달림).
+- 애니메이션 리타게팅(워커 C): `AnimationRetarget::Build`(대상 스켈레톤용 클립으로 변환하는 방식, 본 이름 대소문자 무시·접두사 제거·명시 매핑, 회전은 바인드 대비 변화량, 위치는 본 길이 비율). 평가기·`AnimatorComponent` 수정 없음. `AnimationRetargetCheck` 추가·등록. 한계: 루트/힙 이동 보정, 서로 다른 로컬 축, 부모 계층이 다른 경우, 스케일 키, 에디터 UI와 매핑 저장 없음(`ExpansionPlan` FP-23 23-01 해당).
+- 오디오 동시 발음 제한(워커 D): 소리별 쿨다운·최대 동시 수 API는 이미 `AudioManager`에 있었다. 판정 로직만 `SoundConcurrency.h`로 분리하고 `AudioMixerCheck` 사례 8을 추가했다. 버스별 최대 동시 수는 없다.
+- 파티클(워커 E): 다중 이미터는 이미 있었다(`ParticleEffect`의 이미터 목록, 트리거, 부모 체이닝). 빈 곳이던 수명 중 변화에 `ParticleEmitterData::useSizeCurve/useAlphaCurve`(곡선 배율, 기본 꺼짐, `ALLOW_MISSING`)를 추가했다. `ParticleEffectComponent` 경로만 적용하고 단일 `ParticleEmitterComponent` 경로는 건드리지 않았다. `VFXBlendAndPassCheck`에 사례 4 추가. 스플라인 경로 스폰·독립 트레일은 남아 있다.
+- 로캘: `Engine.csv`, `Editor.Timeline.csv`에 행 추가(JSON은 변환 도구로 다시 생성). `Checks.cmake`에 `AnimationRetargetCheck` 등록.
+- 미검증(AI와 워커 모두 빌드·실행을 하지 않았다): 위 5종 전부의 컴파일, 리플렉션·그래프 코드 생성(새 `FUNCTION` 6개, `std::array<float,2>` 반환, 새 열거값과 필드), 각 자동 검사 통과.
+
 ### [2026-11-30] ProjectSlime 게임패드 매핑
 
 - 입력 액션 맵(`Gameplay` 등)은 한 액션에 키보드·마우스·`Gamepad:<버튼>` 바인딩을 함께 둘 수 있고, 연결된 모든 패드 중 하나라도 누르면 눌린 것으로 본다. 버튼만 바인딩할 수 있고 스틱·트리거는 액션으로 묶을 수 없다(`GetActionMapGamepadStick`, `GetGamepadRightTrigger`로 직접 읽는다).

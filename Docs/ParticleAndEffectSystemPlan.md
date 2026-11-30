@@ -3,6 +3,7 @@
 - **작성일:** 2026-11-07
 - **상태:** Phase 1 ~ Phase 5 전체 구현 완료
 - **공통 기준:** [EngineEditorClientGuidelines.md](EngineEditorClientGuidelines.md), [SourceOrganizationGuidelines.md](SourceOrganizationGuidelines.md)
+- **후속 계획:** [MeshAndSplineParticlePlan.md](MeshAndSplineParticlePlan.md)(메시·스플라인 파티클, 메시↔파티클 변환)
 - **연계 계획:** [EngineDevelopmentPlan.md](EngineDevelopmentPlan.md) 4절(나이아가라형 파티클 시스템), [AnimationTimelineEditorPlan.md](AnimationTimelineEditorPlan.md)(비-PIE 프리뷰 루프 및 타임라인 FX), [DevelopmentPriorities.md](DevelopmentPriorities.md)
 
 ---
