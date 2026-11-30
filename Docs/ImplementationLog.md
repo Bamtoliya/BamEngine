@@ -119,6 +119,7 @@ This document tracks implementation details, architectural decisions, and techni
 - Slime 관측을 36차원으로 확장하고(이동 시스템 읽기 전용 상태 조회), 연속 행동 gymnasium 환경·SB3 PPO 학습 스크립트, 코스 전체 reset 재현성 검사(`SlimeHeadlessCheck twice`)를 작성했다. 처리량 측정(Release 약 2800행동/초, reset 500회 메모리 증가 없음)은 사용자가 실행해 확인했고, 이번 코드는 빌드·실행 미확인이다. 상세: [SlimeRLPlan.md](SlimeRLPlan.md) 9.13·9.14절.
 - 환경 구성: Slime 행동을 5차원(Ctrl·Shift 추가)으로 늘리고, 커리큘럼 단계 프리셋(`Saved/RL/stage.cfg`, `Tools/stages`), 체크포인트별 에피소드 수집(`rollout_checkpoints.py`), PIE 고스트 재생(`SlimeGhostSystem`, F4), 학습 상태·제어 파일과 터미널 CLI(`slime_rl_ctl.py`), 에디터 모니터 패널 플러그인(`SlimeRLMonitorPlugin`)을 게임 프로젝트에 작성했다. 코드 작성만 했고 빌드·실행은 미확인이다. 사용자 평가(path1): 20회 모두 낙사, 진행 거리 12.21 m(벽 앞 추정)이며 벽 붙기 키(Ctrl)가 행동 공간에 없던 것이 한 원인 후보다. 상세: [SlimeRLPlan.md](SlimeRLPlan.md) 9.18절.
 - 검증 기록(2026-12-01): 에디터 패널의 프로젝트 루트 자동 탐색과 서버·학습 시작/정지 버튼 동작, 고스트 재생(시각 전용 슬라임) 확인 항목을 사용자가 확인했다. 단계 1(WASD) 학습은 goal_rate 1.0(최근 50 에피소드), 진행 2.42 m. 고스트 키 F3이 DebugDraw 토글과 겹쳐 F4로 옮겼고, rollout이 멈추던 원인(`SlimeEnv.close()`가 reader를 닫지 않음)을 고쳤다. 사람 시연(5022스텝) 분석으로 마지막 구간이 새총 발사이고 G(스윙)·마우스 왼쪽이 행동 공간에 없다는 것을 확인해 학습 단계를 S1~S7로 다시 정리했다. 학습 계획 단계 2~7은 미실행. 상세: [SlimeRLPlan.md](SlimeRLPlan.md) 9.19·9.20절.
+- 학습 구역 씬 `SlimeMovementLearningZone`: 플레이어 위치의 (X, Z) 점대칭에 골(`Learning_Goal`)을 추가하고, 코스 경로가 없을 때 목표까지 거리 감소로 채점하는 보상(거리 기준 `score` 0~100 포함), 무작위 골 옵션(`goal_area`), 구역용 단계 프리셋과 CLI 기본 씬을 작성했다. 코드·씬 작성만 했고 빌드·학습은 미실행이다. 상세: [SlimeRLPlan.md](SlimeRLPlan.md) 9.21절.
 
 ### [2026-11-30] `InputManager` 가상 입력 계층 (Slime 강화학습 단계 2의 1번)
 

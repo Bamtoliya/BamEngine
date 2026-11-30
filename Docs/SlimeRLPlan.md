@@ -363,3 +363,20 @@
 7. 사람 시연 모방(BC)은 보류. 시연이 한 개이고 카메라 yaw를 크게 바꿨으며 마우스 입력이 섞여 있어 그대로는 쓸 수 없고, 역방향 커리큘럼이 더 싸다.
 
 **결정이 필요한 것(사용자)**: 새총 조작을 에이전트가 직접 하게 할지(5번), 단계 6을 "새총 발사 한 번으로 정해진 방향" 같은 높은 수준 행동으로 줄일지. 후자는 구현이 작고 학습이 쉽지만 에이전트가 조준을 배우지는 않는다.
+
+### 9.21 학습 구역 씬 `SlimeMovementLearningZone`의 WASD 거리 기준 학습 (2026-12-01, 코드·씬 작성, 빌드·실행 미확인)
+
+- 요청: 사용자가 만든 씬 `SlimeMovementLearningZone`에서 현재 `Slime_Player` 위치를 시작점으로 하고, 그 X, Y 대칭점에 골을 만들어, 골에 닿으면 달성하고 골까지의 거리로 점수를 주는 방식으로 일반 WASD 학습을 먼저 제대로 한다.
+- 씬 조사(읽기): 바닥 `Floor_Main` 40x40(윗면 y=0), 사방 벽(`Wall_*`, 안쪽 면 약 ±18.5), `Slime_Player`(-16.36, 0.6, -16.43), 카메라 스프링 암 yaw 0(W=+z, D=+x), `Stage_FallLimit` y=-8. 장애물과 코스 구조물은 없다.
+- 해석(사용자 확인 필요): "X, Y 대칭점"을 바닥 평면(X, Z)의 점대칭으로 해석했다. 골 위치 (16.3606, 0.6, 16.4304), 시작점까지 직선 거리 약 46.4 m(대각선이라 W와 D를 함께 눌러야 한다). Y를 높이로 해석하면 바닥 밖이라 쓰지 않았다.
+- 씬 변경: `Learning_Goal` 엔티티를 추가했다(`CubeMesh` + `Playground_Accent` 재질, 크기 1.2, 콜라이더 없음, Id 42, `ResourceReferences`에 재질 추가). JSON을 다시 쓰면 파일 서식이 크게 바뀌어 기존 서식을 유지하는 텍스트 삽입으로 넣었다. 원본 백업은 임시 폴더에 있다. 에디터에 이 씬이 열려 있으면 다시 열어야 하고, 열린 채 저장하면 추가한 엔티티가 지워진다.
+- 환경(`SlimeEnvironment`) 변경:
+  - 목표는 `Learning_Goal`을 먼저 찾고 없으면 `Gimmick_TargetBlock`을 쓴다.
+  - 코스 경로 엔티티(`Stage_*`)가 없고 목표가 있으면 **거리 기준 채점**이다. 보상 = 이번 에피소드에서 목표까지 거리가 최단 기록보다 줄어든 만큼 × `ProgressScale`(1.0, 후퇴·제자리 왕복은 보상하지 않음) + 목표 도달 +100(종료) + 스텝 -0.01 + 낙사 -5. 목표 도달은 중심 거리 `goal_radius`(프리셋 1.2 m, 골 절반 0.6 + 슬라임 반지름 0.5에 여유) 이내다.
+  - `info`에 `score`(0~100: 목표 도달 100, 아니면 시작 거리 대비 가장 가까워진 비율), `path_length`(시작 거리)가 들어간다. 학습 스크립트가 `slime/score`(TensorBoard)와 `status.json`의 `mean_score`, 평가 출력에 기록한다.
+  - 관측은 40차원 그대로이고 경로가 없으면 "앞쪽 경로 점" 자리에 목표 방향 벡터(최대 3 m)를 넣는다.
+  - 선택 기능: `stage.cfg`의 `goal_area=x0,z0,x1,z1`을 주면 Reset마다 목표를 그 영역 안에서 무작위로 다시 뽑는다(`goal_min_distance`, 기본 8 m). 목표 위치를 관측의 상대 벡터로 읽어야 하므로 고정 위치를 외우는 것이 아니라 일반적인 이동을 배우게 한다. 난수 순서는 서버 시작마다 같고 클라이언트의 seed는 쓰지 않는다.
+- 단계 프리셋: `Tools/stages/zone_move.cfg`(WASD, 500행동, 반경 1.2, 고정 골), `zone_random.cfg`(같은 설정 + `goal_area=-16,-16,16,16`). 첫 줄이 `# zone`이다.
+- CLI: `slime_rl_ctl.py server-start [release|debug] [씬]`의 기본 씬이 `SlimeMovementLearningZone`으로 바뀌었다(코스 씬은 `SlimeFirstStage`를 인자로). 씬에 맞는 단계가 아니면 `stage.cfg`를 바꾼다(구역 씬은 `zone_move`, 코스 씬은 삭제). 이미 구역용 단계면 유지한다. 에디터 패널의 서버 시작도 이 기본 씬을 쓴다.
+- 사용(사용자 실행): 모듈·서버 Rebuild → `python Tools\slime_rl_ctl.py server-start release` → `python Tools\slime_rl_smoke.py 9999 300 3 forward`(관측 [40], 행동 [5]) → `python Tools\slime_rl_ctl.py train 200000 zone1 50000` → `status`와 TensorBoard의 `slime/score`·`slime/goal_rate` 확인 → `python Tools\train_slime_ppo.py eval 50 zone1`. 일반화는 `stage zone_random` 후 `train 400000 zone2`.
+- 기대와 불확실성: 거리 46 m는 행동당 약 0.27 m(이전 `forward` 측정)로 170행동 정도라 500행동 한도에 여유가 있다고 추정한다(측정하지 않음). 고정 골이면 한 경로를 외우는 정책이 되어 쉽고, 무작위 골이 실제 일반화 시험이다. 단계 1(3 m)은 25k 스텝 안에 풀렸지만 이 구역은 거리가 15배라 필요한 스텝은 알 수 없다. 벽에 부딪혀 멈추는 경우(남서 모서리 시작)와 `Stage_FallLimit`이 슬라임 복귀를 일으키는지는 확인하지 않았다.
