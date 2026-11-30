@@ -189,14 +189,24 @@
 - **미확인으로 남은 것:** `SceneRLEnvironment`가 `TransformSystem` 없이 도는 이유(물리가 위치를 직접 쓴다고 추정)와 Slime이 부모·자식 월드 행렬에 의존하는지, `SpringArmSystem`·`CameraSystem`을 헤드리스에서 올릴 수 있는지(카메라 컴포넌트가 렌더러를 쓰는지), `Mesh.cpp`·`Texture.cpp`의 null `rhi` 처리, 첫 코스 씬이 참조하는 리소스가 모두 `rhi` 없이 로드되는지.
 - **결론:** 렌더러 없는 호스트는 구조상 가능해 보인다. 막힐 만한 곳은 (1) null `rhi`에서 메시·텍스처·재질 로드가 끝까지 성공하는지, (2) 카메라 시스템의 렌더러 의존, (3) `TransformSystem` 필요 여부다. 호스트 검사 프로그램을 작성해 실행해야 확정된다.
 
-### 9.7 3번 코드 반영: 헤드리스 호스트 검사 (2026-11-30, 빌드·실행 미확인)
+### 9.7 3번 코드 반영: 헤드리스 호스트 검사 (2026-11-30, 빌드·실행 확인: 9.8)
 
 - 추가: `BamEngineProjects/ProjectSlime/Source/SlimeHeadlessCheck/`(소스와 CMake, 게임 프로젝트 쪽, git 저장소 밖). 처음에는 `Engine/examples`에 두었으나 `Slime_Player`, 시연 CSV 형식, 모듈 이름 같은 게임 규칙이 엔진 코드에 들어가 EngineEditorClientGuidelines의 "개별 게임의 규칙을 공통 실행 코드에 넣지 않는다"를 어겨 프로젝트로 옮겼다. 엔진 쪽에는 이 검사의 흔적이 없다.
 - 구성: SDL 이벤트 서브시스템과 `ReflectionRegistry`, `ModuleManager`, `InputManager`, `ResourceManager`, `AsyncResourceLoader`, `SceneManager`, `SystemManager`만 만든다(창·렌더러·RHI 없음). `TransformSystem`, `SpringArmSystem`, `CameraSystem`, `PhysicsSystem`을 등록한 뒤 `ProjectSlimeModule`을 로드하고(모듈이 Slime 시스템을 뒤에 추가), 씬을 `SceneManager::BeginAsyncLoadScene`·`StepAsyncLoadScene`으로 연다(`JsonArchive`는 Engine.dll이 내보내지 않아 외부 실행 파일에서 링크할 수 없다). `Slime_Player`(이름으로 찾음)와 주 카메라 스프링 암을 찾는다.
 - 재생: 시연 CSV를 읽어 스텝마다 가상 입력을 넣고, 스프링 암 값을 기록값으로 맞춘 뒤 `LateUpdate`(카메라 변환) → `FixedUpdate` 순서로 호출한다. 위치 오차를 100스텝마다 출력하고 끝에 최대·평균 오차와 최종 위치를 출력한다. `Update`(변형·눈·그림자 같은 시각 갱신)는 호출하지 않는다.
-- 빌드: 프로젝트의 `Source/CMakeLists.txt`가 `add_subdirectory(SlimeHeadlessCheck)`로 포함하고, `bamengine_configure_game_module`로 게임 모듈과 같은 출력 폴더(`Binaries/Win64/<역할>/<구성>`)와 런타임 설정을 쓴다. 실행 전 `Engine.dll`과 의존 DLL이 있는 폴더(클라이언트 실행 파일 폴더)를 `PATH`에 추가한다.
+- 빌드: 프로젝트의 `Source/CMakeLists.txt`가 `add_subdirectory(SlimeHeadlessCheck)`로 포함하고, `bamengine_configure_game_module`로 게임 모듈과 같은 출력 폴더(`Binaries/Win64/<역할>/<구성>`)와 런타임 설정을 쓴다. `Engine.dll`과 의존 DLL은 빌드 후 단계에서 실행 파일 옆으로 복사한다(CMake 재구성 때 DLL 목록을 읽는다). 이 복사가 없으면 0xc0000135로 종료한다.
 - 사용(사용자 실행, 빌드 후): `SlimeHeadlessCheck <프로젝트 루트> <ProjectSlimeModule.dll> <씬 파일> <시연 csv> [Engine/Resources 폴더]`. 예: 프로젝트 루트 `BamEngineProjects/ProjectSlime`, 씬 `Assets/Scenes/SlimeFirstStage.bamscene.json`, 시연 `Saved/SlimeDemos/last.demo.csv`.
 - 반환 코드: 2 인자, 3 매니저·시스템 생성, 4 모듈 로드, 5 씬 로드, 6 `Slime_Player` 없음, 7 시연 파일, 8 재생 중 위치가 유한하지 않음. 0은 끝까지 재생했다는 뜻이며 합격 판정은 아니다.
 - 확인 기준: 코드 4~7이 나오면 해당 단계의 의존이 막힌 것이다(로그의 오류 메시지가 근거). 0이 나오면 PIE 재생(최대 오차 21.8 m, 0~472스텝 오차 0)과 비교한다. 같은 지점에 도달하는지, 시작 구간(0~472스텝)이 오차 0으로 일치하는지가 핵심이다.
 - 알려진 한계: SDK 소비자 빌드에서 `<archive/JsonArchive.h>`가 공개 include에 있는지 확인하지 못했다. 안 보이면 씬 로드용 아카이브 헤더 경로를 조정해야 한다.
   -  모듈의 `OnLoad`가 `InitializeSystems` 뒤에 시스템을 추가하므로 모듈 시스템의 `OnAwake/OnInitialize`는 호출되지 않는다(클라이언트도 같은 순서). 모듈 ABI는 빌드 구성(Debug/Release, Editor/Client 역할)이 호스트와 같아야 한다. 오디오와 텍스트 로캘은 만들지 않는다.
+
+### 9.8 헤드리스 재생 결과 (2026-11-30, 사용자 실행)
+
+- 실행: Debug/Editor, 렌더러·창 없음. 모듈 로드, 씬 1개, 스프링 암 발견, `Slime_Player` 바인딩, 5022스텝 재생이 오류 없이 끝났다(종료 코드는 로그에 없음).
+- 도달 지점: 최종 위치 (4.8355, 4.7995, 39.3535), 기록 마지막 (4.8355, 4.7995, 39.3536). 체크포인트 활성화 1회와 `Slingshot Target Reached` 2회가 로그에 나왔다. 변경한 합격 기준(같은 입력이 같은 지점에 도달)을 만족한다.
+- 오차: 최대 20.3 m(낙하 후 리스폰이 있는 구간으로 추정, 미확인), 평균 0.247 m, 0.1 m를 처음 넘은 스텝 501. PIE 재생은 평균 3.3 m, 1205스텝이었다. 헤드리스가 기록에 더 가깝다. 이유는 확인하지 못했다(`Update`와 프레임 시간 영향 없음이 후보).
+- 시작 구간: step 0 오차 0.0027 m, 100~400스텝 0.000000 m, 500스텝 0.099 m. PIE에서는 0~472스텝 오차가 0이었는데 여기서는 step 0부터 작은 차이가 있다. 원인 미확인(씬 초기 정착 차이 후보).
+- 의미: `SlimeMovementSystem::OnFixedUpdate`와 코스 씬이 렌더러 없이 동작한다. 메시·텍스처·재질 로드가 로그상 오류 없이 지나갔다. `Project://PhysicsMaterials`가 실제로 적용됐는지는 조용히 건너뛸 수 있어 확인하지 못했다.
+- 미검증: 같은 재생을 두 번 돌려 결과가 같은지(결정성), 5022스텝의 처리량, 반복 로드 시 누수.
+
