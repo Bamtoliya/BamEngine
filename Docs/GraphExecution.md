@@ -96,6 +96,7 @@ Load의 구조 검사는 사용하지 않는 노드의 필수 입력도 확인�
 
 - `ActionTimeline.Play`를 입력 액션 이벤트에 연결하면 그래프가 붙은 엔티티의 활성 `ActionTimelineComponent`에서 지정한 타임라인을 재생한다. 이미 재생 중이거나 경로가 비어 있으면 현재 상태를 유지하며 결과 핀에 `false`를 반환한다. `true`는 재생 요청을 수락했다는 의미다.
 - `Event.OnActionTimelineEvent`의 `Event Tag`에 타임라인 `CustomEvent` Notify의 태그를 직접 입력한다. 같은 엔티티에서 대소문자까지 일치하는 태그가 발행될 때 실행한다. 빈 태그는 무시한다. 타임라인과 그래프 바인딩이 활성이고 엔티티 계층이 활성인 경우에 처리한다.
+- `Event.OnCustomEvent`의 `Event Tag`는 `EventBindingComponent`의 Graph 대상이 같은 엔티티에 보내는 태그를 받는다([EventBindingPlan.md](EventBindingPlan.md)). 일치하는 노드를 발행 시점에 즉시 실행하며(트리거 노드와 같은 방식) 타임라인 대기열을 거치지 않는다. 그래프 런타임이 아직 만들어지기 전이나 바인딩이 비활성이면 무시한다. 빈 태그는 무시한다. 신규 노드의 빌드와 PIE 확인은 사용자 실행 대기다.
 - 타임라인 알림은 씬 레지스트리에 잠시 보관하고 다음 그래프 갱신에서 처리한다. 해당 프레임에 그래프를 처음 로드하면 Start를 먼저 실행한다. 같은 소유자가 발행한 알림 순서를 유지한다. 바인딩 경로, 씬 활성·일시정지 상태 또는 타임라인 재생 세션이 바뀌거나 엔티티가 제거되면 대기 알림을 버린다. PIE와 독립 Client에서 같은 경로를 사용한다.
 - `Destroy Actor`는 실행 중인 그래프의 자기 삭제를 요청한다. 현재 이벤트가 끝나면 같은 엔티티의 나머지 진입점을 건너뛰고, 그래프 시스템의 씬 순회가 끝난 뒤 삭제한다. 트리거 이벤트에서 요청하면 해당 이벤트 디스패치가 끝난 뒤 삭제한다.
 - 실행 확인은 `On Action Pressed(Gameplay, Attack) → Play Action Timeline`과 `On Action Timeline Event(OnAttackHit) → Print Int`를 같은 캐릭터에 연결해 수행한다. 첫 재생과 연속 입력, 일치하지 않는 태그, 다른 엔티티에서 발행한 태그, 컴포넌트 비활성화, 노티파이에서의 자기 삭제를 확인한다. 신규 노드의 빌드와 PIE·Client 확인은 사용자 실행 대기다.

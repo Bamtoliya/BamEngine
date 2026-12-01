@@ -2,6 +2,25 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-02] 이벤트 바인딩 1·2·3·4단계 구현과 PIE 검증 (함수·그래프 대상, 트리거·UI 클릭 소스, 인스펙터 콤보)
+
+- 구조: `EventBindingComponent`(바인딩 목록: event, kind, target, enabled)와 `EventBindingSystem::Dispatch`. 소스가 이벤트 이름과 함께 부르면 일치하는 바인딩을 실행한다. 대상은 이름 문자열로 저장한다(모듈 언로드·프리팹에 안전). 설계는 `Docs/EventBindingPlan.md`.
+- 1단계(함수 + 트리거): `EVENT_CALLABLE(id)` 인자 없는 자유 함수를 리플렉션 `InvokeDynamicWithoutObject`로 호출한다. 컨텍스트는 `GetCurrentScene/Self/Other`. `PhysicsSystem::DispatchTriggerEvents`의 4번째 경로가 `Trigger.Enter/Stay/Exit`를 보낸다. ProjectSlime에 `Stage.Restart`, `Stage.GoToTitle`.
+- 3단계(인스펙터): 이벤트·대상은 등록된 목록에서 고르는 콤보(`DrawNameChoiceCombo`). 저장된 값이 목록에 없으면 값은 유지하고 경고만 보인다. Graph 후보는 `EventBindingGraphTagsScope`가 현재 엔티티의 그래프에서 받는다.
+- 4단계(그래프): 새 노드 `Event.OnCustomEvent`(태그 입력, `exec` 출력). `GraphSystem::DispatchCustomEvent`가 즉시 실행한다. 바인딩이 없거나 런타임이 준비되지 않았거나 태그가 없으면 `Warn` 로그를 남긴다. `GetCustomEventTags`는 파일이 없을 때 매 프레임 오류 로그를 남기지 않도록 경로를 먼저 확인한다.
+- 2단계(UI 클릭): `RuntimeUIInput::Update` 끝에서 Click 포인터 이벤트를 `UI.Click`으로 보낸다(호스트 등록 불필요). `SlimeResultPanel` 프리팹과 `SlimeFirstStage` 씬의 두 버튼에 `UI.Click → Stage.Restart / Stage.GoToTitle` 바인딩을 넣고 `SlimeStageFlow`의 이름 비교 처리를 지웠다.
+- 검증(사용자 PIE): 트리거 Enter 함수 호출(레이어 8 / 마스크 2 설정 후 1회), Graph 대상 실행과 콤보 목록, 결과 UI 두 버튼, 이벤트 콤보 등록 모두 의도대로 동작.
+- 미검증·미구현: Script 대상(5단계, 리플렉션 확장 필요), 충돌 소스·값 인자(6단계). 함수 호출은 호출마다 함수 목록을 훑는다(Stay 바인딩이 많아지면 캐시 필요). 그래프 이벤트는 런타임이 만들어지기 전이면 무시한다. 키보드·패드 활성화로 인한 Click의 동작은 확인하지 않았다.
+- 참고: 트리거 반복 호출은 충돌 레이어·마스크 설정으로 한정했다(아래 항목).
+
+### [2026-12-01] 이벤트 바인딩 1단계 검증 중 관찰: 레이어·마스크 설정과 슬라임 데칼 소실 (간헐, 원인 미확정)
+
+- 설정: 플레이어 layer 2 / mask 전체, 골 블록(`Gimmick_TargetBlock`) layer 8 / mask 2. 트리거 판정이 양방향(`PhysicsSystem.cpp:972-973`)이라 골 쪽 mask 2만으로 플레이어 외 충돌체가 걸러진다. 플레이어 mask를 좁힐 필요는 없다.
+- 관찰: 플레이어 mask를 9(레이어 1·8)로 두었을 때 트레일과 착지 데칼이 사라졌고, mask 전체로 바꾸자 돌아왔다. 이후 layer/mask를 (1, 9)와 (2, 9)로 다시 설정해도 재현되지 않았다. **간헐적으로 발생하는 현상**으로 보고 mask 설정과의 인과는 확정하지 못했다.
+- 정적 분석: 데칼은 충돌 이벤트 → `UpdateContacts`의 `landed`(`SlimeMovementSystem.cpp:2341`) → `SlimeTrailPool::Spawn`으로 만들어지고 `Spawn`은 레이어와 무관하다. 저장된 씬에서 mask 9와 전체값의 차이는 레이어 2(플레이어 자신, 분열 클론)뿐이라 단일 플레이어 착지에는 영향이 없어야 한다. 슬라임은 플레이어 mask를 지면·벽 탐색 쿼리 mask로도 쓴다(`:434, 916, 958, 1043, 1284, 2058, 2069, 2138, 2165, 3681`).
+- 미해결 후보: PIE 중 인스펙터 값과 저장 값의 차이, 같은 시점의 다른 변경(재빌드·핫리로드), 런타임 생성 충돌체의 레이어. 재현되면 `UpdateContacts`에 임시 진단 로그(`foundGround`, 접촉 엔티티와 layer, `landed`)를 넣어 mask 9와 전체값을 비교한다.
+- 이벤트 바인딩 트리거의 반복 호출 보고는 같은 원인인지 불명이다(로그에는 반복이 기록되지 않았다).
+
 ### [2026-12-01] 이벤트 바인딩 설계 초안 (조사와 문서만, 코드 없음)
 
 - 요구: 버튼 클릭·트리거 Enter/Stay/Exit 같은 이벤트에 인스펙터에서 함수, Native Script 메서드, 그래프를 연결한다. 동작 선택은 리플렉션을 쓴다. 설계: [EventBindingPlan.md](EventBindingPlan.md).

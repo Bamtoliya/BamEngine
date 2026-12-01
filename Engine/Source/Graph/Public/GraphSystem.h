@@ -9,6 +9,7 @@
 #include <filesystem>
 #include <unordered_map>
 #include <string>
+#include <string_view>
 #include <vector>
 #include <functional>
 
@@ -45,6 +46,7 @@ struct ENGINE_API GraphRuntimeState
 	std::vector<ActionEventEntry> actionEventEntries;
 	std::unordered_map<std::string, std::vector<GraphNodeId>> timelineEventEntries;
 	std::vector<GraphNodeId> timelineEndEntries;
+	std::unordered_map<std::string, std::vector<GraphNodeId>> customEventEntries; // Event.OnCustomEvent: 태그 → 노드
 };
 
 class ENGINE_API GraphSystem : public ISystem
@@ -70,6 +72,10 @@ public:
 
 	// ── 노드 실행 컨텍스트 (Scene, Entity, DeltaTime) ──
 	static void DispatchTriggerEvent(Scene* scene, entt::entity self, entt::entity other, uint8 triggerType);
+	// 같은 엔티티 그래프의 Event.OnCustomEvent 중 태그가 일치하는 노드를 즉시 실행한다. 그래프가 아직 로드되지 않았으면 무시한다.
+	static void DispatchCustomEvent(Scene* scene, entt::entity self, std::string_view tag);
+	// 인스펙터 목록용: 그래프 파일의 Event.OnCustomEvent 태그(정렬, 중복 없음). 파일이 없거나 로드 실패 시 빈 목록.
+	std::vector<std::string> GetCustomEventTags(const std::wstring& graphFile);
 	static Scene* GetCurrentScene();
 	static entt::entity GetCurrentEntity();
 	static float GetCurrentDeltaTime();

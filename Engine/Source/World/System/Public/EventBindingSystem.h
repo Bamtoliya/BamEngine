@@ -1,0 +1,38 @@
+#pragma once
+
+#include "Engine_Includes.h"
+#include "EventBindingAnnotations.h"
+#include "EventBindingComponent.h"
+#include <string>
+#include <string_view>
+#include <vector>
+
+BEGIN(Engine)
+class Scene;
+
+// 이벤트 소스(트리거 등)가 Dispatch를 부르면, 그 엔티티의 EventBindingComponent에서 이벤트 이름이 일치하는 항목을 실행한다.
+// ISystem이 아니다: 지금은 소스가 직접 호출한다(NativeScriptSystem::DispatchTrigger와 같은 방식). UI 클릭 소스가 생기면 갱신 시스템을 더한다.
+class ENGINE_API EventBindingSystem final
+{
+public:
+    static constexpr std::string_view TriggerEnter = "Trigger.Enter";
+    static constexpr std::string_view TriggerStay = "Trigger.Stay";
+    static constexpr std::string_view TriggerExit = "Trigger.Exit";
+    static constexpr std::string_view UIClick = "UI.Click"; // RuntimeUIInput::Update가 Click 이벤트의 대상 엔티티에 보낸다
+
+    static void Dispatch(Scene& scene, entt::entity self, entt::entity other, std::string_view eventName);
+
+    // EVENT_CALLABLE 함수가 호출되는 동안만 유효하다. 호출 밖에서는 null.
+    static Scene* GetCurrentScene();
+    static entt::entity GetCurrentSelf();   // 이벤트를 받은 엔티티
+    static entt::entity GetCurrentOther();  // 상대 엔티티(없으면 null)
+
+    // 인스펙터 목록용. 이벤트 소스가 Dispatch로 실제로 보내는 이벤트 이름만 돌려준다.
+    static std::vector<std::string> GetRegisteredEvents();
+
+    // 인스펙터 목록용: 대상 종류별 후보(정렬, 중복 없음).
+    // Function: EVENT_CALLABLE 함수 id. Graph: 그 엔티티의 GraphBindingComponent 그래프에 있는 Event.OnCustomEvent 태그(world와 entity 필요).
+    // Script(스크립트 메서드)는 구현 전이라 항상 비어 있다(EventBindingPlan.md 5단계).
+    static std::vector<std::string> GetTargetCandidates(EEventBindingKind kind, const entt::registry* world = nullptr, entt::entity entity = entt::null);
+};
+END

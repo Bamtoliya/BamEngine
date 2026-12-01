@@ -4,6 +4,8 @@
 #include <glm/glm.hpp>
 #include <functional>
 #include <span>
+#include <string>
+#include <vector>
 
 namespace reflection
 {
@@ -42,6 +44,20 @@ namespace Editor
 
     private:
         const Engine::Skeleton* m_Previous;
+    };
+
+    // 이벤트 바인딩의 Graph 대상 후보를 제공하는 함수. 후보는 바인딩이 붙은 엔티티의 그래프에서 오므로 컴포넌트를 그리는 쪽이 지정한다.
+    // nullptr이면 Graph 대상 후보가 비어 있는 것으로 그려진다. 스코프 안에서 그려지는 중첩 객체(벡터 요소 포함)에 적용된다.
+    class EventBindingGraphTagsScope
+    {
+    public:
+        explicit EventBindingGraphTagsScope(const std::function<std::vector<std::string>()>* provider);
+        ~EventBindingGraphTagsScope();
+        EventBindingGraphTagsScope(const EventBindingGraphTagsScope&) = delete;
+        EventBindingGraphTagsScope& operator=(const EventBindingGraphTagsScope&) = delete;
+
+    private:
+        const std::function<std::vector<std::string>()>* m_Previous;
     };
 
     class ReflectionPropertyDrawer

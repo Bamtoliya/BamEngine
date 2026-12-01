@@ -407,6 +407,7 @@
 ,OnActionReleased,On Action Released,입력 액션을 놓았을 때
 ,OnActionTimelineEnded,On Action Timeline Ended,액션 타임라인 재생이 끝났을 때
 ,OnActionTimelineEvent,On Action Timeline Event,액션 타임라인 이벤트 발생 시
+,OnCustomEvent,On Custom Event,커스텀 이벤트 발생 시
 ,Only Logic graphs can execute on this interpreter.,Only Logic graphs can execute on this interpreter.,이 인터프리터는 로직 그래프만 실행할 수 있습니다.
 ,Only data inputs accept default values.,Only data inputs accept default values.,데이터 입력에만 기본값을 지정할 수 있습니다.
 ,"Only data inputs can have a finite, exactly typed default value.","Only data inputs can have a finite, exactly typed default value.",데이터 입력에만 자료형이 정확히 일치하는 유한한 기본값을 지정할 수 있습니다.
@@ -417,6 +418,7 @@
 ,PIN_ACTION_TIMELINE_COMPLETED,Completed,끝까지 재생
 ,PIN_ACTION_TIMELINE_END_REASON,End Reason (0 Completed / 1 Stopped / 2 Interrupted),종료 사유 (0 완료 / 1 정지 / 2 중단)
 ,PIN_ACTION_TIMELINE_EVENT_TAG,Event Tag,이벤트 태그
+,PIN_CUSTOM_EVENT_TAG,Event Tag,이벤트 태그
 ,PIN_INPUT_ACTION_ID,Action ID,액션 ID
 ,PIN_INPUT_MAP_ID,Map ID,맵 ID
 ,PIN_INPUT_NEGATIVE_ACTION_ID,Negative Action ID,음의 방향 액션 ID
@@ -558,7 +560,11 @@
 ,PROP_ENABLE_CURL_NOISE,Enable Turbulence,와류(컬 노이즈) 활성화
 ,PROP_ENABLE_TIME_CYCLE,Enable Time Cycle,시간 주기 활성화
 ,PROP_EULER_ROTATION,EulerRotation,회전(각도)
+,PROP_EVENT_BINDINGS,Bindings,바인딩 목록
+,PROP_EVENT_KIND,Target Kind,대상 종류
+,PROP_EVENT_NAME,Event,이벤트
 ,PROP_EVENT_TAG,Event Tag,이벤트 태그
+,PROP_EVENT_TARGET,Target,대상
 ,PROP_EXTERNAL_WIND,External Wind,외부 바람
 ,PROP_EXTINCTION,Extinction Factor,빛 흡수 계수
 ,PROP_FADE_OUT_DURATION,Fade Out Duration,페이드 아웃 시간
@@ -574,11 +580,11 @@
 ,PROP_FLIPX,FlipX,X 반전
 ,PROP_FLIPY,FlipY,Y 반전
 ,PROP_FLOOR_HEIGHT,Floor Height,바닥 높이
+,PROP_FLUID_DENSITY,Fluid Density (kg/m³),유체 밀도(kg/m³)
 ,PROP_FOCUS_BONE,Focus Bone,포커스 본
 ,PROP_FOCUS_DISTANCE,Focus Distance (m),초점 거리 (m)
 ,PROP_FOCUS_RANGE,Focus Range (m),초점 범위 (m)
 ,PROP_FOCUS_TRANSITION_RANGE,Focus Transition Range (m),초점 전환 거리 (m)
-,PROP_FLUID_DENSITY,Fluid Density (kg/m³),유체 밀도(kg/m³)
 ,PROP_FOG_BLEND_COLOR,Fog Blend Color,안개 혼합 색상
 ,PROP_FOG_COLOR,Fog Color,안개 색상
 ,PROP_FOG_DENSITY,Fog Density,안개 밀도
@@ -772,12 +778,12 @@
 ,PROP_POINT,Point,점
 ,PROP_POINT_A,Point A,시작점 A
 ,PROP_POINT_B,Point B,끝점 B
+,PROP_PONTOON_HALF_EXTENTS,Pontoon Half Extents,폰툰 절반 크기
+,PROP_PONTOON_RADIUS,Pontoon Radius,폰툰 반지름
 ,PROP_POSITION,Position,위치
 ,PROP_POSITION_ITERATIONS,Position Iterations,위치 반복 횟수
 ,PROP_POS_THRESHOLD,Position Threshold,위치 동기화 오차 한계
 ,PROP_POWDER_EFFECT,Powder Effect,파우더 슈가 효과
-,PROP_PONTOON_HALF_EXTENTS,Pontoon Half Extents,폰툰 절반 크기
-,PROP_PONTOON_RADIUS,Pontoon Radius,폰툰 반지름
 ,PROP_PREFAB_PATH,Prefab Path,프리팹 파일 경로
 ,PROP_PREFILTERED_MAP,Prefiltered Environment Map,사전 필터링 환경 맵
 ,PROP_PRESET_NAME,Preset Name,프리셋 이름
@@ -997,11 +1003,11 @@
 ,PROP_USE_GRAPH_ATTACK_INPUT,Use Graph Attack Input,그래프 공격 입력 사용
 ,PROP_USE_GRAPH_MOVE_INPUT,Use Graph Movement Input,그래프 이동 입력 사용
 ,PROP_USE_INTENSITY_CURVE,Use Intensity Curve,조도 커브 사용
+,PROP_USE_OCEAN_WAVES,Use Ocean Waves,바다 파도 사용
 ,PROP_USE_SCALE_CURVE,Use Scale Curve,스케일 커브 사용
 ,PROP_UV_OFFSET,,
 ,PROP_UV_SCALE,,
 ,PROP_UV_SCROLL_SPEED,UV Scroll Speed,UV 스크롤 속도
-,PROP_USE_OCEAN_WAVES,Use Ocean Waves,바다 파도 사용
 ,PROP_VALUE,Value,값
 ,PROP_VELOCITY_ITERATIONS,Velocity Iterations,속도 반복 횟수
 ,PROP_VELOCITY_STRETCH_FACTOR,,
@@ -1010,13 +1016,13 @@
 ,PROP_VFX_PATH,VFX Asset,VFX 에셋
 ,PROP_VOLUME,Volume,볼륨
 ,PROP_WARMUP_TIME,Warmup Time,예열 시간
+,PROP_WATER_ANGULAR_DRAG,Water Angular Drag,물 각속도 항력
+,PROP_WATER_LEVEL,Water Level,수면 높이
+,PROP_WATER_LINEAR_DRAG,Water Linear Drag,물 선속도 항력
 ,PROP_WEATHER_SIZE,Weather Map Size,웨더 맵 군집 크기
 ,PROP_WIDTH,Width,너비
 ,PROP_WIND_DIR,Wind Direction,바람 방향
 ,PROP_WIND_FORCE,Wind Force,바람 외력 (방향 및 세기)
-,PROP_WATER_ANGULAR_DRAG,Water Angular Drag,물 각속도 항력
-,PROP_WATER_LEVEL,Water Level,수면 높이
-,PROP_WATER_LINEAR_DRAG,Water Linear Drag,물 선속도 항력
 ,PROP_WIND_SPEED,Wind Speed,바람 속도
 ,PROP_WORLDMATRIX,World Matrix,월드 매트릭스
 ,PROP_WORLD_MATRIX,World Matrix,월드 매트릭스
@@ -1079,11 +1085,11 @@
 ,STRUCT_BOUNDING_SPHERE,Bounding Sphere,경계 구
 ,STRUCT_BOX_2D,Box 2D,2D 상자
 ,STRUCT_BOX_SHAPE,Box Shape,상자 형상
+,STRUCT_BUOYANCY,Buoyancy,부력
 ,STRUCT_BUTTON,Button,버튼
 ,STRUCT_CAMERA,Camera,카메라
 ,STRUCT_CANVAS,Canvas,캔버스
 ,STRUCT_CAPSULE,Capsule,캡슐
-,STRUCT_BUOYANCY,Buoyancy,부력
 ,STRUCT_CAPSULE_2D,Capsule 2D,2D 캡슐
 ,STRUCT_CAPSULE_SHAPE,Capsule Shape,캡슐 형상
 ,STRUCT_CHARACTER_CONTROLLER,Character Controller,캐릭터 컨트롤러
@@ -1096,6 +1102,7 @@
 ,STRUCT_COMPOSITE_VFX,Composite VFX,복합 비주얼 이펙트
 ,STRUCT_CURVE_KEY,Curve Key,커브 키
 ,STRUCT_DECAL,Decal,데칼
+,STRUCT_EVENT_BINDING,Event Binding,이벤트 바인딩
 ,STRUCT_FLAG,Flag,플래그
 ,STRUCT_FLOAT_CURVE,Float Curve,실수 커브
 ,STRUCT_FOG,Fog,안개

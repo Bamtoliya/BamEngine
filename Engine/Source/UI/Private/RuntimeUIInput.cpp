@@ -2,6 +2,7 @@
 #include "UIClipLayout.h"
 #include "ComponentEnable.h"
 #include "InputManager.h"
+#include "EventBindingSystem.h"
 #include "Scene.h"
 #include "WorldComponents.h"
 #include <algorithm>
@@ -183,6 +184,19 @@ bool Engine::RuntimeUIInput::Update(const std::vector<Scene*>& scenes, const UIP
                         if (it->events->Navigate(direction, submit)) break;
                 }
             }
+        }
+    }
+
+    // 이벤트 수집이 끝난 뒤에 보낸다: 바인딩된 함수가 씬 상태를 바꿔도 캔버스 갱신 중이 아니다. 사본을 순회한다.
+    for (auto* scene : scenes)
+    {
+        if (!scene || !scene->IsActive() || scene->IsPaused()) continue;
+        const auto events = GetRuntimeUIPointerEvents(*scene);
+        const std::vector<UIPointerEvent> clicks(events.begin(), events.end());
+        for (const auto& event : clicks)
+        {
+            if (event.type != EUIPointerEventType::Click || !scene->GetRegistry().valid(event.target)) continue;
+            EventBindingSystem::Dispatch(*scene, event.target, entt::null, EventBindingSystem::UIClick);
         }
     }
     return suppressGameplay;

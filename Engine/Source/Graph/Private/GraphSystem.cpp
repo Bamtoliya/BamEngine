@@ -12,6 +12,7 @@
 #include "ActionTimelineComponent.h"
 #include "ActionTimelineEvents.h"
 #include "FlagComponent.h"
+#include <algorithm>
 #include <chrono>
 #include <utility>
 #if BAM_EDITOR
@@ -83,6 +84,20 @@ namespace
 		for (const auto& node : graph.GetNodes())
 		{
 			if (node.Type != "Event.OnActionTimelineEvent") continue;
+			const auto input = node.InputValues.find("eventTag");
+			if (input == node.InputValues.end()) continue;
+			const auto* tag = std::get_if<std::string>(&input->second);
+			if (tag && !tag->empty()) entries[*tag].push_back(node.Id);
+		}
+		return entries;
+	}
+
+	std::unordered_map<std::string, std::vector<GraphNodeId>> CollectCustomEventEntries(const Graph& graph)
+	{
+		std::unordered_map<std::string, std::vector<GraphNodeId>> entries;
+		for (const auto& node : graph.GetNodes())
+		{
+			if (node.Type != "Event.OnCustomEvent") continue;
 			const auto input = node.InputValues.find("eventTag");
 			if (input == node.InputValues.end()) continue;
 			const auto* tag = std::get_if<std::string>(&input->second);
@@ -468,6 +483,7 @@ void GraphSystem::OnUpdate(entt::registry& globalRegistry, const vector<Scene*>&
 				}
 				newState.actionEventEntries = CollectActionEventEntries(*graphTemplate, m_Registry);
 				newState.timelineEventEntries = CollectTimelineEventEntries(*graphTemplate);
+				newState.customEventEntries = CollectCustomEventEntries(*graphTemplate);
 				newState.timelineEndEntries = CollectTimelineEndEntries(*graphTemplate);
 				const auto executorMs = Milliseconds(Clock::now() - executorStart).count();
 				if (executorMs >= 10.0)
@@ -688,6 +704,7 @@ void GraphSystem::ReloadReflectedNodes(const std::vector<Scene*>& activeScenes)
 			runtime.sourcePath = std::move(sourcePath);
 			runtime.actionEventEntries = CollectActionEventEntries(*graphTemplate, m_Registry);
 			runtime.timelineEventEntries = CollectTimelineEventEntries(*graphTemplate);
+			runtime.customEventEntries = CollectCustomEventEntries(*graphTemplate);
 			runtime.timelineEndEntries = CollectTimelineEndEntries(*graphTemplate);
 			runtime.hasStarted = wasStarted;
 			runtime.isValid = true;
@@ -732,4 +749,63 @@ void GraphSystem::DispatchTriggerEvent(Scene* scene, entt::entity self, entt::en
 	{
 		if (auto* wrapper = scene->FindEntity(self)) (void)scene->DestroyEntity(*wrapper);
 	}
+}
+
+void GraphSystem::DispatchCustomEvent(Scene* scene, entt::entity self, std::string_view tag)
+{
+	if (!scene || tag.empty()) return;
+	auto& world = scene->GetRegistry();
+	if (!TryGetEnabledComponent<GraphBindingComponent>(world, self))
+	{
+		BAM_LOG(Warn, "GraphSystem", "CustomEvent", "Tag '{}' ignored: entity has no enabled GraphBindingComponent.", tag);
+		return;
+	}
+	auto* runtime = world.try_get<GraphRuntimeState>(self);
+	if (!runtime || !runtime->isValid)
+	{
+		BAM_LOG(Warn, "GraphSystem", "CustomEvent", "Tag '{}' ignored: graph runtime is not ready or invalid.", tag);
+		return;
+	}
+
+	const auto found = runtime->customEventEntries.find(std::string(tag));
+	if (found == runtime->customEventEntries.end())
+	{
+		BAM_LOG(Warn, "GraphSystem", "CustomEvent", "No Event.OnCustomEvent node with tag '{}' in the entity's graph.", tag);
+		return;
+	}
+	const auto nodes = found->second; // 실행 중 런타임이 교체돼도 안전하도록 사본을 쓴다
+
+	SetCurrentContext(scene, self, 0.0f);
+	for (const GraphNodeId nodeId : nodes)
+	{
+		if (s_CurrentEntityDestroyRequested) break;
+		if (!runtime->executor.Begin(nodeId, 0.0f).Succeeded()) continue;
+		runtime->executor.Resume();
+		while (runtime->executor.GetState() == EGraphExecutionState::Running)
+			runtime->executor.Tick();
+		if (runtime->executor.GetDiagnostic().Code == EGraphError::ExecutionLimit)
+		{
+			runtime->isValid = false;
+			break;
+		}
+	}
+
+	const bool destroyRequested = s_CurrentEntityDestroyRequested;
+	ClearCurrentContext();
+	if (destroyRequested)
+	{
+		if (auto* wrapper = scene->FindEntity(self)) (void)scene->DestroyEntity(*wrapper);
+	}
+}
+
+std::vector<std::string> GraphSystem::GetCustomEventTags(const std::wstring& graphFile)
+{
+	std::vector<std::string> tags;
+	// 파일이 없을 때 GetOrLoadGraph가 매 호출 오류 로그를 남기므로(인스펙터는 프레임마다 부른다) 먼저 경로만 확인한다.
+	if (graphFile.empty() || ResolveGraphPath(graphFile).empty()) return tags;
+	const Graph* graph = GetOrLoadGraph(graphFile);
+	if (!graph) return tags;
+	for (const auto& entry : CollectCustomEventEntries(*graph)) tags.push_back(entry.first);
+	std::sort(tags.begin(), tags.end());
+	return tags;
 }

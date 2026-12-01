@@ -37,6 +37,7 @@
 #include "SplineCurve.h"
 #include "AssetPathPicker.h"
 #include "GraphBindingComponent.h"
+#include "EventBindingSystem.h"
 #include <algorithm>
 #include <cctype>
 #include <fstream>
@@ -1156,6 +1157,11 @@ void InspectorPanel::DrawEntityProperties(Engine::Entity& entity)
 		else if (const auto* socket = world.try_get<Engine::SocketAttachmentComponent>(handle); socket && object.Is<Engine::SocketAttachmentComponent>())
 			boneSkeleton = FindEntitySkeleton(world, socket->targetEntity);
 		const BoneNameSkeletonScope boneNameScope(boneSkeleton);
+		// 이벤트 바인딩의 Graph 대상 후보는 이 엔티티의 그래프에서 고른다.
+		std::function<std::vector<std::string>()> eventGraphTags;
+		if (object.Is<Engine::EventBindingComponent>())
+			eventGraphTags = [&world, handle] { return Engine::EventBindingSystem::GetTargetCandidates(Engine::EEventBindingKind::Graph, &world, handle); };
+		const EventBindingGraphTagsScope eventGraphTagsScope(eventGraphTags ? &eventGraphTags : nullptr);
 		if (entry)
 		{
 			headerActions.Enabled = entry->IsEnabled(world, handle);

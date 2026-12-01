@@ -24,6 +24,7 @@
 #include "SceneManager.h"
 #include "Scene.h"
 #include "SceneEntityReference.h"
+#include "EventBindingSystem.h"
 #include "NativeScriptComponent.h"
 #include "NativeScriptRegistry.h"
 #include "LuaScriptSettings.h"
@@ -127,6 +128,7 @@ namespace
     }
 
     const Engine::Skeleton* s_BoneNameSkeleton = nullptr;
+    const std::function<std::vector<std::string>()>* s_EventBindingGraphTags = nullptr;
 
     void DrawClippedStringTooltip(std::string_view text)
     {
@@ -838,6 +840,32 @@ namespace
 		return std::isfinite(result) ? result : fallback;
 	}
 
+	// 이름 목록에서 하나를 고르는 콤보(이벤트 바인딩의 이벤트·대상). 저장된 값이 목록에 없으면(모듈 미로드 등) 경고만 보이고 값은 유지한다.
+	bool DrawNameChoiceCombo(std::string& candidate, const std::vector<std::string>& choices, const std::string& emptyMessage)
+	{
+		const auto none = LOCAL("EditorCommon.None");
+		if (!ImGui::BeginCombo("##Value", candidate.empty() ? none.c_str() : candidate.c_str()))
+			return false;
+		if (!candidate.empty() && std::find(choices.begin(), choices.end(), candidate) == choices.end())
+			ImGui::TextDisabled("%s", LOCAL_FMT("Inspector.EventBindingUnavailable", candidate).c_str());
+		if (choices.empty())
+			ImGui::TextDisabled("%s", emptyMessage.c_str());
+		bool selected = false;
+		if (ImGui::Selectable(none.c_str(), candidate.empty()))
+		{
+			candidate.clear();
+			selected = true;
+		}
+		for (const auto& choice : choices)
+		{
+			if (!ImGui::Selectable(choice.c_str(), candidate == choice)) continue;
+			candidate = choice;
+			selected = true;
+		}
+		ImGui::EndCombo();
+		return selected;
+	}
+
 	template<typename T, typename DrawWidget>
 	bool DrawReflectionPropertyEditor(const reflection::PropertyInfo& property, const reflection::ObjectView& object,
 		const T& current, bool canEdit, DrawWidget drawWidget)
@@ -1134,6 +1162,17 @@ namespace Editor
 	BoneNameSkeletonScope::~BoneNameSkeletonScope()
 	{
 		s_BoneNameSkeleton = m_Previous;
+	}
+
+	EventBindingGraphTagsScope::EventBindingGraphTagsScope(const std::function<std::vector<std::string>()>* provider)
+		: m_Previous(s_EventBindingGraphTags)
+	{
+		s_EventBindingGraphTags = provider;
+	}
+
+	EventBindingGraphTagsScope::~EventBindingGraphTagsScope()
+	{
+		s_EventBindingGraphTags = m_Previous;
 	}
 
 	bool ReflectionPropertyDrawer::DrawVectorComponents(const reflection::Metadata& metadata, std::span<float> value, ReflectionVectorEditSettings* editSettings)
@@ -2097,6 +2136,38 @@ namespace Editor
 						ImGui::EndCombo();
 						return selected;
 					});
+			}
+			else if (object.Is<Engine::EventBinding>() && property.Name == "event")
+			{
+				changed = DrawReflectionPropertyEditor(property, object, *current, canEdit, [](std::string& candidate)
+				{
+					return DrawNameChoiceCombo(candidate, Engine::EventBindingSystem::GetRegisteredEvents(), LOCAL("Inspector.EventBindingNoEvents"));
+				});
+			}
+			else if (object.Is<Engine::EventBinding>() && property.Name == "target")
+			{
+				// 대상 후보는 같은 바인딩의 종류(kind)에 따라 달라진다.
+				const auto* type = registry ? registry->FindType(object.GetCppType()) : nullptr;
+				const auto* kindProperty = type ? type->FindProperty("kind") : nullptr;
+				const auto kindValue = kindProperty ? kindProperty->TryReadValue(object).Value : reflection::ValueView{};
+				const auto* kindPointer = kindValue.Get<Engine::EEventBindingKind>();
+				const auto kind = kindPointer ? *kindPointer : Engine::EEventBindingKind::Function;
+				const auto emptyMessage = kind == Engine::EEventBindingKind::Function ? LOCAL("Inspector.EventBindingNoFunctions") :
+					kind == Engine::EEventBindingKind::Script ? LOCAL("Inspector.EventBindingScriptUnsupported") :
+					LOCAL("Inspector.EventBindingNoGraphEvents");
+				// Graph 후보는 이 바인딩이 붙은 엔티티의 그래프에서 오므로 컴포넌트를 그리는 쪽이 준 함수로 얻는다.
+				const auto choices = kind == Engine::EEventBindingKind::Graph
+					? (s_EventBindingGraphTags && *s_EventBindingGraphTags ? (*s_EventBindingGraphTags)() : std::vector<std::string>{})
+					: Engine::EventBindingSystem::GetTargetCandidates(kind);
+				changed = DrawReflectionPropertyEditor(property, object, *current, canEdit, [&](std::string& candidate)
+				{
+					return DrawNameChoiceCombo(candidate, choices, emptyMessage);
+				});
+				// 콤보를 닫은 상태에서도 보이도록: 값이 있는데 목록에 없거나, 그래프 후보가 하나도 없으면 경고한다.
+				if (!current->empty() && std::find(choices.begin(), choices.end(), *current) == choices.end())
+					ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.2f, 1.0f), "%s", LOCAL_FMT("Inspector.EventBindingUnavailable", *current).c_str());
+				else if (choices.empty() && kind == Engine::EEventBindingKind::Graph)
+					ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.2f, 1.0f), "%s", emptyMessage.c_str());
 			}
 			else if (isUIFontFamily)
 			{

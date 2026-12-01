@@ -5,7 +5,7 @@ namespace
 	bool IsGameplayEventEntry(const std::string& type)
 	{
 		return type == "Event.OnActionPressed" || type == "Event.OnActionReleased" || type == "Event.OnActionTimelineEvent" ||
-			type == "Event.OnActionTimelineEnded";
+			type == "Event.OnActionTimelineEnded" || type == "Event.OnCustomEvent";
 	}
 
 	bool SupportsBuiltin(const std::string& type)

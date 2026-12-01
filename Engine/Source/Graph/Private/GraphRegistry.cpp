@@ -192,6 +192,10 @@ GraphDiagnostic GraphRegistry::RegisterBuiltins()
 		{ "Event.OnActionTimelineEvent", logic, {
 			{ "eventTag", Direction::Input, Type::String, std::string{}, {}, "PIN_ACTION_TIMELINE_EVENT_TAG", true },
 			{ "exec", Direction::Output, Type::Execution, {} } } },
+		// 이벤트 바인딩(EventBindingComponent)의 Graph 대상이 같은 엔티티에 발행하는 태그를 받는다. EventBindingPlan.md 4단계.
+		{ "Event.OnCustomEvent", logic, {
+			{ "eventTag", Direction::Input, Type::String, std::string{}, {}, "PIN_CUSTOM_EVENT_TAG", true },
+			{ "exec", Direction::Output, Type::Execution, {} } } },
 		// reason: 0 끝까지 재생(Completed), 1 Stop, 2 재시작·교체·인계로 끊김(Interrupted). EActionTimelineEndReason 순서와 같다.
 		{ "Event.OnActionTimelineEnded", logic, {
 			{ "exec", Direction::Output, Type::Execution, {} },

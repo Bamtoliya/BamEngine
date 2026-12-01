@@ -21,6 +21,7 @@
 #include <glm/gtc/matrix_transform.hpp>
 #include "TriggerCallbackComponent.h"
 #include "CharacterControllerComponent.h"
+#include "EventBindingSystem.h"
 #include "NativeScriptSystem.h"
 #include "GraphSystem.h"
 #include "GraphBindingComponent.h"
@@ -1970,6 +1971,10 @@ void PhysicsSystem::DispatchTriggerEvents(Scene& scene, const std::vector<Trigge
             {
                 GraphSystem::DispatchTriggerEvent(&scene, self, other, static_cast<uint8>(event.type));
             }
+            // 4. 인스펙터에서 지정한 EventBindingComponent 바인딩 (EventBindingPlan.md)
+            EventBindingSystem::Dispatch(scene, self, other,
+                event.type == ETriggerEventType::Enter ? EventBindingSystem::TriggerEnter :
+                event.type == ETriggerEventType::Stay ? EventBindingSystem::TriggerStay : EventBindingSystem::TriggerExit);
             };
         invoke(event.entityA, event.entityB);
         invoke(event.entityB, event.entityA);

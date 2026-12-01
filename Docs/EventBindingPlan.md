@@ -63,7 +63,7 @@ EventBinding
 
 - 호출 가능 함수에 새 메타데이터(가칭 `EVENT_CALLABLE("Stage.Restart")`)를 붙인다. `GRAPH_CALLABLE`과 분리해서 그래프 노드 목록이 오염되지 않게 한다.
 - 인스펙터 목록은 리플렉션 레지스트리의 자유 함수 중 이 메타데이터를 가진 것만 보여준다(`Registry::GetFreeFunctions`).
-- 함수 인자는 **컨텍스트 인자만** 허용한다. `Scene*`, 이벤트를 받은 엔티티 `entt::entity self`, 상대 `entt::entity other`. 이들은 모두 스칼라라서 현재 동적 호출 규칙(`std::is_scalar_v`)을 만족한다. 인스펙터에서 입력하는 상수 인자는 후속 범위다.
+- 함수는 **인자가 없는** 자유·정적 함수다. 이벤트가 일어난 씬과 엔티티는 `EventBindingSystem::GetCurrentScene/Self/Other()`로 읽는다(호출 동안만 유효한 스레드 로컬 컨텍스트). 그래프의 `GraphSystem::GetCurrentScene()`과 같은 선례를 따랐다. 처음에는 `Scene*`·`entt::entity`를 인자로 받는 방식(스칼라라서 동적 호출 규칙은 만족)을 설계했지만, 코드 생성기가 이 인자 타입을 처리하는지 확인할 수 없어 위험이 적은 쪽으로 바꿨다. 인스펙터에서 입력하는 상수 인자는 후속 범위다.
 - 이 방식이 새 `ActionRegistry`를 대체한다. 이름 등록 레지스트리를 따로 만들지 않는다.
 
 ### Native Script 대상 (리플렉션)
@@ -87,6 +87,10 @@ EventBinding
 
 ## 단계
 
+**진행 상황(2026-12-01)**: 1단계 코드를 작성했다(빌드·실행 전). 파일: `Engine/Source/World/Entity/Public/EventBindingComponent.h`, `World/System/Public/EventBindingAnnotations.h`·`EventBindingSystem.h`, `World/System/Private/EventBindingSystem.cpp`, `PhysicsSystem.cpp`의 트리거 분배 4번째 항목, 로캘 키 5개(`Engine.csv`). 게임 쪽은 `ProjectSlimeModule/SlimeStageActions.h/.cpp`(`Stage.Restart`, `Stage.GoToTitle`). 인스펙터는 이벤트·종류·대상을 모두 목록에서 고른다(`ReflectionPropertyDrawer`의 `DrawNameChoiceCombo`, 이벤트는 `EventBindingSystem::GetRegisteredEvents()`, 대상은 `GetTargetCandidates(kind)`). 저장된 값이 목록에 없으면(모듈 미로드) 경고를 보이고 값은 유지한다. 대상 후보는 Function만 채워지고 Script·Graph는 비어 있어 안내 문구를 보인다(4·5단계에서 후보 제공과 실행을 함께 구현). 에디터 로캘 키는 `Editor.Inspector.csv`에 5개 추가했다.
+
+**4단계(그래프 대상) 코드 작성(2026-12-01, 빌드·실행 전)**: 1단계 PIE 확인 후 진행했다(트리거 레이어·마스크 설정 뒤 함수가 한 번만 호출됨). 노드는 `Event.OnCustomEvent`(`eventTag` 입력, `exec` 출력)로 확정했다. `GraphRegistry.cpp`에 등록, `GraphExecutor.cpp`의 `IsGameplayEventEntry`에 추가(그래서 `Begin`이 그대로 받는다). `GraphSystem`은 로드·핫스왑에서 `customEventEntries`(태그 → 노드)를 수집하고, `DispatchCustomEvent(scene, self, tag)`가 `DispatchTriggerEvent`와 같은 방식으로 즉시 실행한다. `GetCustomEventTags(graphFile)`은 인스펙터 목록용이다(파일 경로가 없으면 로그 없이 빈 목록). `EventBindingSystem::Dispatch`의 Graph 종류는 이 함수를 부르고, `GetTargetCandidates(kind, world, entity)`는 그 엔티티의 `GraphBindingComponent` 그래프에서 태그를 모은다. 인스펙터는 `EventBindingGraphTagsScope`로 현재 엔티티의 후보 공급 함수를 받는다(`BoneNameSkeletonScope`와 같은 방식). 로캘: `Engine.csv`에 `OnCustomEvent`·`PIN_CUSTOM_EVENT_TAG`, `Editor.Inspector.csv`의 `EventBindingGraphUnsupported`를 `EventBindingNoGraphEvents`로 교체. 미검증: 아래 "위험"의 그래프 항목과 함께 PIE에서 확인한다.
+
 | 단계 | 내용 | 검증 |
 |---|---|---|
 | 1 | `EventBindingComponent`/`EventBinding`, `EventBindingSystem`, 함수 대상, 컨텍스트 인자, `EVENT_CALLABLE`, 트리거 소스 연결. 인스펙터는 기본 편집으로 시작 | 트리거 Enter에서 함수 호출, 모듈 언로드 후에도 크래시 없음 |
@@ -98,6 +102,8 @@ EventBinding
 
 1단계는 리플렉션 라이브러리를 건드리지 않고 기존 동적 자유 함수 호출만으로 가능해서 가장 작다. 5단계가 리플렉션 변경을 요구하므로 마지막에 둔다.
 
+2단계(UI 클릭 소스) 코드 작성(2026-12-02, 빌드·실행 전): `RuntimeUIInput::Update` 끝에서 각 씬의 Click 포인터 이벤트를 `EventBindingSystem::Dispatch(scene, target, null, "UI.Click")`로 보낸다. 호스트(Client·Editor 게임 뷰)가 모두 이 함수를 부르므로 호스트 등록이 필요 없고, 이벤트 수집이 끝난 뒤에 보내므로 바인딩 함수가 씬을 바꿔도 캔버스 갱신 중이 아니다. `SlimeResultPanel` 프리팹과 `SlimeFirstStage` 씬의 두 버튼에 `UI.Click → Stage.Restart / Stage.GoToTitle` 바인딩을 넣었고, `SlimeStageFlow`의 이름 비교 처리는 지웠다(패널 표시·숨김만 남음). 검증 전: 두 버튼 클릭, 결과 패널이 없는 씬에서 UI 클릭이 무반응인지.
+
 ## 위험과 확인할 사항
 
 - **컨텍스트 인자의 호출 순서**. 함수가 `(Scene*, entt::entity, entt::entity)`의 어떤 부분집합을 선언하는지 읽어 `std::any` 배열을 조립해야 한다. 순서와 이름 규칙을 먼저 정해야 한다.
@@ -105,6 +111,8 @@ EventBinding
 - **재진입**. 바인딩된 함수가 씬을 바꾸거나 엔티티를 지우면 순회 중인 바인딩 목록이 무효가 될 수 있다. 복사본을 순회하거나 지연 실행해야 한다.
 - **그래프와 스크립트의 이중 수신**. 트리거 이벤트는 이미 스크립트와 그래프가 따로 받는다. 같은 엔티티에서 바인딩과 가상 함수가 모두 동작하면 의도와 다른 중복이 생길 수 있다. 인스펙터에서 이 점을 안내한다.
 - **함수 이름 충돌과 모듈 순서**. 다른 모듈이 같은 id를 등록하면 어느 쪽이 호출되는지 정해야 한다.
+- **상대 필터 없음**. 바인딩은 상대 엔티티를 거르지 않아 레이어·마스크로만 제한한다(플레이어 layer 2, 트리거 mask 2). 이름·태그 필터가 필요한지는 사용처가 늘 때 판단한다.
+- **관찰된 미해결 현상**(2026-12-01). 트리거 함수가 의도와 달리 반복 호출된다는 보고가 있었으나 로그로 재현되지 않았다. 레이어·마스크 변경 중 슬라임 데칼이 간헐적으로 사라진 현상도 있었다(원인 미확정, [ImplementationLog.md](ImplementationLog.md) 참고). 재현되면 `Dispatch`에 호출 로그(event, self, other, target)를 먼저 넣는다.
 - 위 "현재 구조"의 UI·그래프 항목은 코드 읽기만으로 확인했다. 단계 1을 시작하기 전에 `NativeScriptSystem::DispatchTrigger`와 `GraphSystem` 태그 발행 경로를 한 번 더 읽는다.
 
 ## 관련 문서
