@@ -471,6 +471,7 @@
 ,PROP_BITFLAG,BitFlag,비트 플래그
 ,PROP_BLEND_MODE,Blend Mode,블렌드 모드
 ,PROP_BODY_TYPE,Body Type,강체 종류
+,PROP_BODY_VOLUME,Body Volume (m³),물체 부피(m³)
 ,PROP_BONE,Bone,본
 ,PROP_BRDF_LUT,BRDF Lookup Texture,BRDF 조회 텍스처
 ,PROP_BUOYANCY,Buoyancy,부력 (상승 가속도)
@@ -577,6 +578,7 @@
 ,PROP_FOCUS_DISTANCE,Focus Distance (m),초점 거리 (m)
 ,PROP_FOCUS_RANGE,Focus Range (m),초점 범위 (m)
 ,PROP_FOCUS_TRANSITION_RANGE,Focus Transition Range (m),초점 전환 거리 (m)
+,PROP_FLUID_DENSITY,Fluid Density (kg/m³),유체 밀도(kg/m³)
 ,PROP_FOG_BLEND_COLOR,Fog Blend Color,안개 혼합 색상
 ,PROP_FOG_COLOR,Fog Color,안개 색상
 ,PROP_FOG_DENSITY,Fog Density,안개 밀도
@@ -774,6 +776,8 @@
 ,PROP_POSITION_ITERATIONS,Position Iterations,위치 반복 횟수
 ,PROP_POS_THRESHOLD,Position Threshold,위치 동기화 오차 한계
 ,PROP_POWDER_EFFECT,Powder Effect,파우더 슈가 효과
+,PROP_PONTOON_HALF_EXTENTS,Pontoon Half Extents,폰툰 절반 크기
+,PROP_PONTOON_RADIUS,Pontoon Radius,폰툰 반지름
 ,PROP_PREFAB_PATH,Prefab Path,프리팹 파일 경로
 ,PROP_PREFILTERED_MAP,Prefiltered Environment Map,사전 필터링 환경 맵
 ,PROP_PRESET_NAME,Preset Name,프리셋 이름
@@ -997,6 +1001,7 @@
 ,PROP_UV_OFFSET,,
 ,PROP_UV_SCALE,,
 ,PROP_UV_SCROLL_SPEED,UV Scroll Speed,UV 스크롤 속도
+,PROP_USE_OCEAN_WAVES,Use Ocean Waves,바다 파도 사용
 ,PROP_VALUE,Value,값
 ,PROP_VELOCITY_ITERATIONS,Velocity Iterations,속도 반복 횟수
 ,PROP_VELOCITY_STRETCH_FACTOR,,
@@ -1009,6 +1014,9 @@
 ,PROP_WIDTH,Width,너비
 ,PROP_WIND_DIR,Wind Direction,바람 방향
 ,PROP_WIND_FORCE,Wind Force,바람 외력 (방향 및 세기)
+,PROP_WATER_ANGULAR_DRAG,Water Angular Drag,물 각속도 항력
+,PROP_WATER_LEVEL,Water Level,수면 높이
+,PROP_WATER_LINEAR_DRAG,Water Linear Drag,물 선속도 항력
 ,PROP_WIND_SPEED,Wind Speed,바람 속도
 ,PROP_WORLDMATRIX,World Matrix,월드 매트릭스
 ,PROP_WORLD_MATRIX,World Matrix,월드 매트릭스
@@ -1075,6 +1083,7 @@
 ,STRUCT_CAMERA,Camera,카메라
 ,STRUCT_CANVAS,Canvas,캔버스
 ,STRUCT_CAPSULE,Capsule,캡슐
+,STRUCT_BUOYANCY,Buoyancy,부력
 ,STRUCT_CAPSULE_2D,Capsule 2D,2D 캡슐
 ,STRUCT_CAPSULE_SHAPE,Capsule Shape,캡슐 형상
 ,STRUCT_CHARACTER_CONTROLLER,Character Controller,캐릭터 컨트롤러

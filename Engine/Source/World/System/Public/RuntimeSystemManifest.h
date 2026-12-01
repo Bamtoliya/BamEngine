@@ -22,7 +22,7 @@ inline EResult RegisterCommonRuntimeSystems(SystemManager& systemManager, bool r
     if (!addSystems.operator()<
             MeshRenderSystem, SpriteRenderSystem, SpriteAnimationSystem, TilemapRenderSystem,
             AnimationSystem, ParticleSystem, ActionTimelineSystem, CompositeVFXSystem,
-            ThirdPersonControllerSystem, KinematicCharacterSystem, RagdollSystem>())
+            ThirdPersonControllerSystem, KinematicCharacterSystem, RagdollSystem, BuoyancySystem>())
         return EResult::Fail;
 
 #if !defined(__EMSCRIPTEN__)

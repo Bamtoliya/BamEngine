@@ -517,7 +517,7 @@ EResult Application::InitializeSystem()
 
     const bool success = addSystems.operator() <
         TransformSystem, MeshRenderSystem, SpriteRenderSystem, SpriteAnimationSystem, TilemapRenderSystem, AnimationSystem,
-        ThirdPersonControllerSystem, RagdollSystem,
+        ThirdPersonControllerSystem, RagdollSystem, BuoyancySystem,
         ParticleSystem, ActionTimelineSystem, CompositeVFXSystem, NetworkSystem, NavigationSystem, KinematicCharacterSystem,
         CameraSystem, SpringArmSystem, LightSystem, UIRenderSystem,
         AudioSystem, TerrainSystem, PhysicsSystem, NativeScriptSystem, GraphSystem, SplineFollowSystem > ();
