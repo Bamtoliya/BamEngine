@@ -1,7 +1,7 @@
 # 메시·스플라인 파티클과 메시↔파티클 변환 개발 계획
 
-- **작성일:** 2026-12-01
-- **상태:** 계획(코드 미구현). 아래 "현재 상태"는 2026-12-01 코드 읽기로 확인한 내용이며 빌드·실행으로 확인한 것이 아니다.
+- **작성일:** 2026-12-01 (최종 갱신: 2026-12-02)
+- **상태:** 진행 중 — **P1(`MeshSurfaceSampler`, `Sphere`/`Box`)·P2-a(`MeshSurface`)·P2-b(`Spline SpawnAlong`)** 사용자 빌드·실행 확인 완료, **`SplinePointEditor` 기즈모** 사용자 빌드 후 "잘 된다"고 보고(세부 항목은 개별 확인 전). C(디졸브)·D(스킨드 분해)·GPU 파티클은 미착수.
 - **방향 결정(2026-12-01, 사용자):** 대량 입자가 필요한 변환 이펙트(C, D)를 위해 **GPU 파티클을 도입**한다. CPU 파티클은 기준 구현이자 폴백으로 유지한다. 11절에 설계와 단계를 적었고, 7절의 단계표는 이 결정을 반영해 다시 짰다.
 - **공통 기준:** [EngineEditorClientGuidelines.md](EngineEditorClientGuidelines.md), [SourceOrganizationGuidelines.md](SourceOrganizationGuidelines.md), [ReflectionArchiveGuidelines.md](ReflectionArchiveGuidelines.md)
 - **연계 계획:** [ParticleAndEffectSystemPlan.md](ParticleAndEffectSystemPlan.md)(파티클 런타임·에디터), [CompositeVisualEffectPlan.md](CompositeVisualEffectPlan.md)(복합 이펙트·`VFXMeshTrack`), [AnimationTimelineEditorPlan.md](AnimationTimelineEditorPlan.md)(타임라인 노티파이), [EngineDevelopmentPlan.md](EngineDevelopmentPlan.md) 4·5·7절, [DevelopmentPriorities.md](DevelopmentPriorities.md) 6절(P3)
@@ -34,8 +34,8 @@
 - **복합 이펙트의 메시 트랙:** `VFXMeshTrack`.
 
 ### 2.2 없거나 확인하지 못한 것
-- **파티클 생성 형상:** `ParticleEmitterData`와 `ParticleEmitterComponent`에 형상(구, 상자, 스플라인, 메시) 필드가 없다. 방향과 퍼짐 각(`direction`, `spreadAngleDegrees`)만 있다. 정식 문서에는 "메시소켓 스폰"이 아키텍처 그림에 적혀 있으나 코드에서 찾지 못했다.
-- **메시 표면 샘플링과 메시→파티클 변환:** 검색에서 나오지 않았다.
+- **파티클 생성 형상 (부분 구현, 2026-12-02):** `EParticleSpawnShape`(`Cone`, `Sphere`, `Box`, `MeshSurface`, `Spline`)가 `ParticleEmitterData`에 추가되었다(P1·P2-a 확인, P2-b 미빌드). 스플라인 `Flow`·`Swirl` 모드 및 씬 `SplineComponent` 참조는 미구현이다.
+- **메시 표면 샘플링과 메시→파티클 변환 (부분 구현, 2026-12-02):** `MeshSurfaceSampler`와 `MeshSurfaceSamplerCheck`가 구현되었다. 정적/스킨드 메시 분해·응집 연동은 미구현이다.
 - **디졸브 셰이더:** `Engine/Resources`와 `Engine/Source`에서 "dissolve"를 찾지 못했다. `CompositeVisualEffectPlan.md`에 "디졸브 임계치" 연동이 계획으로만 적혀 있다.
 - **`VFXMeshTrack` 화면 출력:** `CompositeVisualEffectPlan.md`에는 제출 로직이 누락되어 있다고 적혀 있다(문서 기준). 현재 코드 상태는 확인하지 못했다. 착수 전에 확인한다.
 - **스킨드 메시의 CPU 스키닝 규약:** `finalBoneMatrices`가 `bone × inverseBind`가 이미 곱해진 스키닝 행렬인지(그대로 정점에 곱하면 되는지), 렌더러가 쓰는 정점 공간(메시 로컬 vs 모델 로컬)이 무엇인지 코드로 확인하지 못했다. 이 규약은 D의 성패를 가르므로 D 착수 전 반드시 확인한다(9절 1번).

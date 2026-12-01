@@ -55,6 +55,41 @@ This document tracks implementation details, architectural decisions, and techni
 - 미검증: 문서 검증 2번의 세부(골 볼륨에 머물거나 재진입해도 한 번만 발동, 재시작 후 낙사하면 체크포인트 활성화 전 위치로 복귀), 3번(타이틀 복귀 후 Start를 다시 눌렀을 때 마우스 메뉴 조작과 이전 체크포인트·클리어 상태 미잔존), 4번(Windows Client 패키지에서 타이틀부터 클리어와 복귀까지). 클리어 중 낙사하면 `StageCleared`가 풀려 패널이 사라질 수 있다(낙사 판정은 클리어 중에도 동작). 공중 대쉬와 회전 연출은 플레이 확인 결과를 받지 못했다(회전 방향·눈 비침·`VisualSurfaceNormal`에 따른 팽이형 축 기울어짐 포함).
 - 결정(미구현): 버튼 클릭 같은 이벤트를 인스펙터에서 대상(액션·Native Script·그래프)에 바인딩하는 공통 구조를 만든다. 이벤트 소스는 `UIButton.OnClick`과 콜라이더 `OnTriggerEnter/Stay/Exit` 등이며, Native Script 메서드 노출은 리플렉션을 쓰기로 정했다. 설계 문서와 조사가 먼저다. 지금 `SlimeStageFlow`의 이름 비교는 그 구조로 대체될 임시 방식이다.
 
+### [2026-12-02] 파티클 에디터: 생성 형상 오버레이와 스플라인 제어점 기즈모 (사용자 빌드 후 동작 보고)
+
+- 공통 위젯 `SplinePointEditor`(`Editor/Source/ImGui/Public·Private`) 추가. 씬·엔티티·파티클에 의존하지 않고 `vector<SplinePoint>&`, 닫힘 여부, 로컬→월드 행렬, 카메라만 받는다. 곡선 폴리라인과 제어점을 `ImDrawList`로 그리고, 클릭 선택 후 `GizmoHelper::Manipulate` 이동 기즈모로 편집한다. 순수 함수 `SampleSplinePolyline`도 공개.
+- Undo는 위젯이 다루지 않는다. 결과의 `Changed/DragEnded/Using`을 호출 쪽이 자기 이력에 연결한다. 파티클 에디터는 기존 `m_PreEditSnapshot`/`PushSnapshot`을 쓰고, 드래그 중에는 인스펙터가 이력을 확정하지 않도록 `m_SplineDragging`으로 막는다.
+- `ParticleEditorPanel::DrawSpawnShapeOverlay`: Spline은 위젯, Sphere/Box는 기존 `GizmoHelper::DrawWireSphere/DrawWireBox`로 표시. 좌표는 프리뷰 엔티티 월드 행렬 기준.
+- 제외: 씬 뷰포트 스플라인 편집기 교체(검증된 코드, 롤 기즈모·EditHistory와 결합), 뷰포트에서 점 추가·삭제, 회전·스케일 기즈모.
+- 검증: 컴파일 오류 2건(`GetCameraBuffer()`가 `std::optional<CameraBuffer>`를 반환, `PanelPluginGenerator.cpp`의 `Unicode.h` 미포함 — 새 .cpp 추가로 Unity 묶음이 바뀌어 드러남)을 고친 뒤 사용자가 "잘 된다"고 보고했다. 아래 세부 항목은 개별로 확인하지 않았다.
+- 미확인: 점 선택과 카메라 좌클릭의 충돌, 드래그 한 번당 Undo 한 건, 스케일된 엔티티에서 Sphere 와이어 크기(x축 스케일만 사용).
+
+### [2026-12-02] 파티클 P2-b: Spline 생성 형상 SpawnAlong (사용자 빌드·실행 확인)
+
+- **P2-a 검증(사용자 보고):** 법선 방향 방출과 기존 이펙트 불변을 확인했다. 이미터 스케일은 월드 시뮬레이션에서 생성 범위(상자·메시 표면)만 키우고 입자 크기·속도는 그대로이며, 로컬 시뮬레이션은 전체가 같이 스케일된다. 사용자가 현재 동작 유지로 결정했다(스케일 모드 옵션은 보류).
+- **스플라인 지정 방식(계획서 9절 3번) 결정:** 에디터 프리뷰와 복합 이펙트 트랙에는 소스 엔티티가 없어 (b) 에셋 내장 제어점을 먼저 구현했다. (a) 씬의 `SplineComponent`를 이름으로 찾는 방식은 후속(엔티티 접근 경로가 필요).
+- `EParticleSpawnShape::Spline`(열거형 끝), `spawnSplinePoints`(`SplinePoint` 재사용, 기본 3점), `spawnSplineClosed`. 제어점은 이미터 로컬 좌표이고 기존 `SplineDistanceTable`·`SplineCurve::Evaluate`로 거리 균등 위치를 구한다. 제어점이 2개 미만·64개 초과·닫힘 3점 미만이면 이미터 원점에서 생성한다. 이미터 인스턴스가 거리 표를 캐시하고 제어점·닫힘이 바뀌면 다시 만든다. 속도 방향은 기존 `direction`·퍼짐 각이 정한다. 난수는 Spline일 때만 1개 더 쓴다.
+- 로캘 키는 `Engine.csv`에만 추가.
+- 검증(사용자 보고): 스플라인 곡선을 따라 입자가 나오는 것을 확인했다. 첫 실행의 에디터 크래시(`GetTimelineDuration`의 액세스 위반)는 `Engine.dll`이 헤더 변경 전 레이아웃으로 남은 빌드 불일치로 추정했고(파일 시각으로 판단), 다시 빌드한 뒤 동작하는 것으로 보고받았다.
+- 미확인: 곡선 위 균등 분포 정도, 닫힘 곡선, 제어점 편집 시 즉시 반영, 이미터 스케일·Local 공간 동작, 프리뷰에서 곡선이 보이지 않음(DebugDraw 미구현).
+
+### [2026-12-02] 파티클 P2-a: MeshSurface 생성 형상 (사용자 빌드·실행 확인)
+
+- `EParticleSpawnShape::MeshSurface`(열거형 끝에 추가)와 `spawnSurfaceMesh`(`ResourceHandle<Mesh>`), `spawnAlignToSurfaceNormal`(기본 켜짐)을 `ParticleEmitterData`에 추가(`ALLOW_MISSING`). 이미터 인스턴스(`ParticleEmitterInstance`)가 `MeshSurfaceSampler` 캐시를 가지며, 메시 주소나 `GetGeometryVersion()`이 바뀔 때만 `BuildFromMesh`를 다시 호출한다. 메시가 없거나 아직 상주하지 않았거나 샘플러를 만들 수 없으면 이미터 원점에서 생성한다(다음 스폰에서 상주 메시는 다시 시도).
+- 메시 로컬 좌표를 이미터 로컬 좌표로 본다(이미터 월드 행렬 적용). 표면 법선 정렬이 켜져 있으면 법선이 방출 기준축이 되고 퍼짐 각은 유지된다. 부모 이벤트 스폰(`overridePos`)에는 적용하지 않는다. 난수는 MeshSurface일 때만 3개 더 쓴다.
+- 로캘 키는 `Engine.csv`에만 추가.
+- 미검증: 빌드·로캘 JSON 재생성, 에디터에서 메시 지정 시 표면에서 생성되는지, 메시 교체·재임포트 시 갱신, 스킨드/인덱스 없는 메시, 메시 스케일이 있는 이미터, 기존 이펙트 불변. 샘플러 주소 비교 한계는 코드의 `shortcut:` 주석 참조.
+
+### [2026-12-02] 파티클 P1: 메시 표면 샘플러와 생성 형상 Sphere·Box (사용자 빌드·실행 확인 완료)
+
+- **검증 결과(사용자 보고, 2026-12-02):** 로캘 JSON 재생성, 빌드, `MeshSurfaceSamplerCheck`, 에디터 형상 UI·부피 생성, 기존 이펙트 재생 불변을 모두 확인했다고 보고받았다. 항목별 수치와 로그는 받지 못했다. 아래 "미검증" 중 `BuildFromMesh`와 실제 `Mesh` 연결, Local 공간 모양은 여전히 확인되지 않았다.
+
+- 범위: [MeshAndSplineParticlePlan.md](MeshAndSplineParticlePlan.md) 7절 P1. 컴포넌트 경로(`SpawnParticle`)는 제외하고 `.bameffect` 경로(`SpawnEffectParticle`)만 적용한다.
+- `MeshSurfaceSampler`(`VFX/Public·Private`): 삼각형 면적 누적표 + 이진 탐색 + 무게중심 보간. 난수는 호출자가 넘겨 같은 입력은 같은 점이다. 점은 삼각형 번호(입력 인덱스 기준)·(u, v)·위치·법선·UV를 가진다. 면적 0·범위 밖 인덱스·3의 배수가 아닌 개수는 실패하고, 삼각형 상한(기본 20만)을 넘으면 일정 간격으로 건너뛴다. `BuildFromMesh`는 상주하지 않았거나 `TriangleList`가 아니면 기다리지 않고 실패한다. 인덱스가 없으면 정점 순서대로 삼각형을 이룬다.
+- `EParticleSpawnShape { Cone, Sphere, Box }`와 `spawnShape`·`spawnShapeRadius`·`spawnShapeExtents`(`ALLOW_MISSING`, 기본 Cone=기존 동작)를 `ParticleEmitterData`에 추가. `SpawnEffectParticle`에서 부모 이벤트가 아닌 스폰의 위치만 이미터 로컬 오프셋으로 바꾼다. Cone은 난수를 쓰지 않아 기존 이펙트의 난수 순서가 같다. 로캘 키는 `Engine.csv`에만 추가했다.
+- 검사: `MeshSurfaceSamplerCheck`(정사각형 분포, 면적 비례, 결정성·보간, 잘못된 입력, 삼각형 상한)를 `Checks.cmake`에 등록.
+- 미검증: 빌드, 리플렉션·로캘 JSON 재생성, `MeshSurfaceSamplerCheck`, `BuildFromMesh`와 실제 `Mesh` 연결(원본 스트림 보관 여부), 에디터 인스펙터의 형상 표시와 `EDITCONDITION`, 기존 `.bameffect` 재생 불변, Local 시뮬레이션 공간에서의 Sphere·Box 모양. `MeshSurface` 형상 연결은 P2.
+
 ### [2026-12-01] 반투명·바다·부력 1차 실행 검증 결과와 열린 문제
 
 사용자가 에디터에서 직접 확인한 결과다(빌드 통과 후, 아래 항목은 화면 관찰이며 GPU 시간·로그는 확인하지 않았다).
