@@ -19,6 +19,56 @@ This document tracks implementation details, architectural decisions, and techni
 - 미검증: 문서 검증 2번의 세부(골 볼륨에 머물거나 재진입해도 한 번만 발동, 재시작 후 낙사하면 체크포인트 활성화 전 위치로 복귀), 3번(타이틀 복귀 후 Start를 다시 눌렀을 때 마우스 메뉴 조작과 이전 체크포인트·클리어 상태 미잔존), 4번(Windows Client 패키지에서 타이틀부터 클리어와 복귀까지). 클리어 중 낙사하면 `StageCleared`가 풀려 패널이 사라질 수 있다(낙사 판정은 클리어 중에도 동작). 공중 대쉬와 회전 연출은 플레이 확인 결과를 받지 못했다(회전 방향·눈 비침·`VisualSurfaceNormal`에 따른 팽이형 축 기울어짐 포함).
 - 결정(미구현): 버튼 클릭 같은 이벤트를 인스펙터에서 대상(액션·Native Script·그래프)에 바인딩하는 공통 구조를 만든다. 이벤트 소스는 `UIButton.OnClick`과 콜라이더 `OnTriggerEnter/Stay/Exit` 등이며, Native Script 메서드 노출은 리플렉션을 쓰기로 정했다. 설계 문서와 조사가 먼저다. 지금 `SlimeStageFlow`의 이름 비교는 그 구조로 대체될 임시 방식이다.
 
+### [2026-12-01] 반투명·바다·부력 1차 실행 검증 결과와 열린 문제
+
+사용자가 에디터에서 직접 확인한 결과다(빌드 통과 후, 아래 항목은 화면 관찰이며 GPU 시간·로그는 확인하지 않았다).
+
+| 항목 | 결과 |
+|---|---|
+| 알파 블렌드 판자 그림자 | 보인다. 노이즈(디더링)가 조금 눈에 띈다. 기존 Masked·불투명 그림자는 이전과 같다. |
+| 유리 그림자 | **문제**: 알파에 비해 너무 선명하다(반투명답지 않게 진하다). |
+| 파티클 | **문제**: 파티클 이펙트 편집기를 포함해 여러 곳에서 파티클이 렌더링되지 않는다. |
+| 반투명 DoF | 통과: 수면·유리에도 초점 거리가 적용되고, DoF를 끄면 효과가 사라진다. |
+| 반투명 TAA 모션 벡터 | 판단 불가: 차이가 잘 드러나지 않는다(이전 작업 이후 계속 미확인). |
+| 바다(쇄파·해안 거품·수평선 페이드) | 판단 불가: 노이즈가 눈에 띄어 거품·페이드를 구분하기 어렵다. |
+| 부력 | **문제**: 반쯤 잠겨 뜨는 대신 트램펄린처럼 계속 튀어 오른다. |
+| 다층 굴절 | 판단 불가: 차이가 잘 드러나지 않는다. |
+| 순서 무관 투명(OIT) | 통과: 알파가 다른 판 두 장이 앞에서 보든 뒤에서 보든 같은 색이다. 파티클·Additive 보존은 파티클 자체가 안 보여 확인하지 못했다. |
+
+**열린 문제와 정적 분석 후보**(모두 미확정, 재현·실험으로 확인해야 한다)
+
+1. 파티클 미표시: 이번 변경 이전 커밋(`1ac4c53b`)과 비교해 이번 묶음이 원인인지부터 가른다. 후보는 (a) `Renderer::RenderMeshes`의 다층 굴절 재복사 경로(`flushBatch`의 `lastMaterial/lastPipeline` 초기화, 패스 끊기), (b) `PrepareMeshPipelineDesc`의 OIT 블렌드 강제(`m_OrderIndependentDraw` 플래그가 파티클 그리기에 새는지), (c) `MeshRenderSystem`의 `AcceptsMeshBlendMode`·`CollectVFXViewportTargets`의 OIT 패스 건너뛰기, (d) `_TranslucentDepthPass`/OIT 패스가 반투명 패스 앞뒤로 끼면서 생긴 렌더 타깃·깊이 상태 변화. OIT를 끈 상태·DoF를 끈 상태에서도 재현되는지가 가장 싼 첫 구분이다.
+2. 유리 그림자 농도: 디더링은 알파 기준 IGN이라 평균 농도는 알파와 같아야 하는데 유리가 너무 진하다. 후보는 유리 재질의 알파 값 또는 `MATERIAL_ALPHA_CUTOFF` 비트가 0이 아니라 일반 Masked 경로로 가는 경우, 섀도맵 PCF가 디더링을 뭉개 평균이 아닌 최댓값처럼 보이는 경우, 같은 유리를 불투명 그림자 패스와 Masked 패스에 이중 제출하는 경우.
+3. 부력 튐: 기본값 `BodyVolume = 1 m³`, `FluidDensity = 1000`이면 최대 부력이 약 9810 N인데 강체 질량이 1 kg 수준이면 평형 잠김 비율이 `질량 / (밀도 × 부피) ≈ 0.001`이라 폰툰이 거의 물 위에서 평형을 찾아야 하고, 반지름 0.25 m 구간에서 힘이 급변해 거의 스프링 강성이 무한한 계가 된다. 기본 항력(50, 20)으로는 못 잡는다. 후보 해결은 `BodyVolume`을 `질량 / (밀도 × 목표 잠김 비율)`에 맞추거나(수동), 질량에서 자동 계산하는 옵션을 두거나, 항력을 임계 감쇠에 맞추는 것이다. `WaterSurfaceCheck`의 평형 안착 검사는 질량·부피를 맞춘 경우만 확인한다.
+4. 바다·다층 굴절·TAA 모션 벡터: 노이즈 때문에 판단하지 못했다. 노이즈의 정체(TAA 지터 잔상인지, 거품 노이즈 텍스처인지, 시간 변화)를 먼저 구분한 뒤 다시 확인한다.
+
+### [2026-12-01] 순서 무관 투명(가중 평균)과 다층 굴절 (S6 5단계, 2/2, 빌드 통과·부분 검증)
+
+- 순서 무관 투명: `DeferredSceneRenderer::SetOrderIndependentTransparency`가 켜지면 새 패스 `_OITAccumPass`(누적)와 `_OITCompositePass`(합성)를 반투명 패스 뒤에 돌린다. 누적 패스는 `RenderPassDesc::orderIndependent` 패스라서 `Renderer::PrepareMeshPipelineDesc`가 머티리얼 블렌드 대신 `(색×알파)+(알파)` 누적 블렌드를 쓰고 깊이 쓰기를 끈다. 머티리얼 픽셀 셰이더는 그대로 다시 쓴다(굴절 머티리얼도 씬 색 복사본을 읽는다). 합성은 `oitCompositePS.hlsl`이 평균 색 `rgb/a`와 덮는 정도(알파 합 0.8까지는 그대로, 그 위는 1에 부드럽게 접근)로 장면에 섞는다(RGB만 쓰고 장면 알파는 유지). `MeshRenderSystem`이 같은 뷰에 OIT 패스가 있으면 정적·스킨드 알파 반투명 메시를 OIT 패스로 보내고 일반 반투명 패스는 받지 않는다(`AcceptsMeshBlendMode`). 파티클·스프라이트·Additive는 일반 반투명 패스에 남도록 `CollectVFXViewportTargets`가 OIT 패스를 건너뛴다. 패스는 TAA보다 먼저 등록하려고 첫 Submit에 만들고, 꺼진 동안은 비활성·Load라 지우기도 하지 않는다. 켜는 곳: 씬 뷰 그래픽 메뉴의 "순서 무관 투명"(저장 안 함), `ViewportDeferredPipeline`/`ClientRenderPipeline`의 `SetOrderIndependentTransparency`(Client는 프로젝트 설정 항목이 없어 코드로만).
+- 다층 굴절: 기본 경로(OIT 끔)의 반투명 패스에서 이미 그린 반투명이 있으면, 씬 색 복사본을 읽는 굴절 머티리얼(셰이더 키가 `glassPS`·`waterPS`·`wavePS`·`oceanPS`로 끝나는 것) 앞에서 `Renderer::RecopySceneColor`가 패스를 끊고(`EndRenderPass`) 색을 다시 복사한 뒤 같은 패스를 Load로 다시 열고(`BeginRenderPass`) 카메라·패스 상수·패스 텍스처·뷰포트를 `m_PassStateRebind`로 다시 묶는다. 한 패스에서 최대 3번이다. 뒤→앞으로 정렬된 반투명 패스에서 뒤 층이 먼저 그려지므로 앞 굴절 층이 뒤 층까지 포함해 굴절한다.
+- 한계: 가중 평균 OIT는 층의 앞뒤 순서를 잃는다(같은 알파면 어느 쪽이 앞이든 같은 색). 덮는 정도는 알파 합 근사라 겹친 층이 실제 `1−Π(1−α)`보다 진하다. 누적 패스는 일반 반투명 패스와 같은 깊이에 가려지지만 서로의 깊이는 쓰지 않는다. OIT를 켜면 알파 반투명 메시의 깊이 정렬 효과(예: 수면 아래 유리)가 사라지고, Additive·파티클은 OIT 합성 뒤가 아니라 앞에 그려진다. 다층 굴절은 정적 메시만 다시 복사하고(스킨드 제외), 굴절 머티리얼 판정이 셰이더 키 이름이라 셰이더 그래프(`Shader.SceneColor`)·사용자 셰이더는 받지 못한다. 복사는 전체 해상도라 굴절 층마다 한 번 더 든다. 다층 굴절과 OIT는 같이 쓰지 않는다(OIT에서는 모든 알파 층이 불투명 씬 복사본만 굴절한다). 수면 아래로 보이는 반투명 판의 깊이 기반 효과는 영향을 받지 않는다.
+- 검증: OIT는 알파가 다른 판 두 장의 색이 앞뒤 어디서 보든 같음을 확인했다. 다층 굴절은 차이를 알아보기 어려워 판단하지 못했다. 파티클 보존은 파티클이 안 보여 확인하지 못했다(위 열린 문제 1).
+- 남은 미검증: 새 셰이더 `oitCompositePS.cso`, 메뉴 항목과 로캘 4행(`Editor.GraphicsSettings.csv`), OIT 켠 화면(알파 판 두 장의 색과 순서 무관), 다층 굴절 화면(유리 뒤 유리, 수면 뒤 유리), 패스를 끊고 다시 여는 RHI 경로(`EndRenderPass` 뒤 `CopyTexture`, `BeginRenderPass(Load)`)의 상태 전환 오류 여부, 켜고 끈 패스 GPU 시간.
+
+### [2026-12-01] 넓은 바다·쇄파 거품·부력 (S6 6단계 1/2, 빌드 통과·부분 검증, 부력 문제 있음)
+
+- 바다 셰이더: `oceanVS/PS.hlsl`, 공용 파도 표 `oceanWaves.hlsli`(6개 거스트너, 파장 96~4.2m, 진폭 1.4~0.04m, 뾰족함 합 약 2.75 → 수평 변위 기울기 합 약 0.69로 자기교차 없음), 머티리얼 `Material/OceanMaterial.bammat.json`(`ClientPackage` 필수 머티리얼에 추가). 기존 `wave*`·`WaveMaterial`은 그대로 둔다(작은 연못 규모).
+- 쇄파: (1) 야코비안 `J = (1+∂Ox/∂x)(1+∂Oz/∂z) − (∂Ox/∂z)²`를 정점에서 계산해 `J`가 0.62 아래로 내려가는 곳(마루가 모이는 곳)에 노이즈 거품. (2) 수면 Y − 뒤쪽 불투명 표면 Y(수직 수심)가 1.6m보다 얕으면 해안 거품 띠와 해안선으로 밀려오는 줄무늬. 거품 낀 곳은 반사·태양 반짝임을 줄인다.
+- 넓은 바다: 잔물결 법선·거품 무늬는 220m까지 줄어들고, 250m부터 900m에 걸쳐 하늘색으로 섞는다. 파도 변위는 거리와 무관하게 CPU와 같은 값이다(부력 일치).
+- 부력: `WaterSurface.h`(CPU 수면: 변위·법선·속도, `SampleOcean`이 원점을 고정점 4회 반복으로 역산), `BuoyancyComponent`(수면 높이, 파도 사용, 밀도, 부피, 폰툰 상자 절반 크기·반지름, 선·각 항력), `BuoyancySystem::OnFixedUpdate`(`PhysicsSystem`보다 먼저 `AccumulatedForce/Torque`에 폰툰 8점의 부력 `ρ·g·V/8·잠긴 비율`과 수면에 대한 상대 속도 항력을 쌓음). 시스템 등록: `Systems.h`, `RuntimeSystemManifest.h`, `Application.cpp`, `ClientGameRuntime.cpp`. 로캘: `Engine.csv` 9행. 검사: `WaterSurfaceCheck`(평평한 수면, 역변환 오차, 높이·법선 범위, 속도 미분, 평형 안착, 물 밖 힘 0, 파도 위 안정).
+- 한계: 수면은 y 고정 수평면(회전·기울어진 수면 없음), 수면 메시의 월드 XZ가 아니라 파도 표를 월드 좌표에 그대로 적용하므로 수면 엔티티를 옮겨도 파도 위상은 월드에 고정된다. 쇄파는 거품만이고 얕은 곳에서 파도가 솟는(shoaling) 지오메트리 변화는 없다. 파도 높이는 `oceanVS`와 같지만 TAA·LOD 등 화면 보정은 없다. 부력은 폰툰 8점·선형 잠김 근사이며 물체 회전이 큰 경우(전복)나 빠른 충돌은 안정성을 검증하지 않았다. 수면 메시는 기존 `WaterGridMesh`(64×64)를 키워 쓰므로 셀 크기가 파장보다 크면 짧은 파도가 거칠게 보인다(카메라 추적 클립맵은 만들지 않았다). 부력 힘은 `PhysicsSystem` 적분 순서에 의존한다.
+- 검증: 바다는 노이즈 때문에 거품·페이드를 판단하지 못했다. 부력은 튀어 오르는 문제가 있다(위 열린 문제 3).
+- 남은 미검증: 새 셰이더 `.cso`(`oceanVS/PS`), 컴포넌트 리플렉션 코드 생성, 에디터에서 `OceanMaterial`을 큰 평면에 적용한 화면, 쇄파·해안 거품 모양, 박스가 파도에 뜨는지, `WaterSurfaceCheck` 통과. 5번(다층 굴절·순서 무관 투명)은 아직 시작하지 않았다.
+
+### [2026-12-01] 반투명 깊이(피사계 심도)와 반투명 그림자 (S11·S6, 빌드 통과·부분 검증, 유리 그림자 문제 있음)
+
+- 사용자 확인(앞선 작업): 반투명 판 위 데칼 표시, 불투명 뒤 가림, 회귀 없음. 반투명 모션 벡터 잔상은 확인 항목에 없었다.
+- 피사계 심도: `DeferredSceneRenderer`가 요청(`SetTranslucentDepthEnabled`)이 있을 때 `_TranslucentDepthPass`를 만들고 반투명 패스의 정적 메시를 `decalForwardVS` + 새 `translucentDepthPS`로 다시 그려 가장 앞 표면의 시선 거리를 R32_FLOAT 타깃에 쓴다(`GetTranslucentDepthRTName`). `PostProcessSceneInputs.TranslucentDepthRT`, `IPostProcessEffect::UsesTranslucentDepth`, `PostProcessPipeline::UsesTranslucentDepth`를 추가하고 Client·Editor Game View·씬 뷰(`ViewportDeferredPipeline` 전달 함수 포함)가 Submit 전에 요청한다. `depthOfField.hlsli`의 `DofSurfaceDepth`가 G-Buffer 깊이와 반투명 거리 중 가까운 쪽을 쓴다(`dofPrefilterPS` t3, `dofCompositePS` t5, 상수 `UseTranslucentDepth`).
+- 반투명 그림자: `Renderer::UsesMaskedShadow`가 `AlphaBlend`·`NonPremultiplied`도 받고(`IsDitheredShadowBlendMode`), `shadowDepthMaskedPS`는 알파 기준값 비트가 0이면 IGN 디더링으로 버린다. `MeshRenderSystem`이 불투명을 받는 그림자 패스에 반투명 메시(정적·스킨드)를 제출하고 TLAS 캐스터로 표시하지 않는다. 섀도 파이프라인은 반투명 재질도 깊이 테스트·쓰기를 켠다(`PrepareMeshPipelineDesc`). 그림자 정렬은 Opaque가 아닌 재질을 뒤에 묶는다. 변경: `Renderer.h/.cpp`, `MeshRenderSystem.cpp`, `shadowDepthMaskedPS.hlsl`.
+- 한계: 피사계 심도는 반투명 메시 실루엣 전체를 반투명 거리로 흐리고(알파 무시) 파티클·스킨드·동적 반투명은 제외한다. 효과 켜짐은 이전 프레임 상태를 따른다. 반투명 그림자는 무채색(색 그림자 없음)이며 셰이더 그래프·사용자 그림자 셰이더·스플라인·파티클·스프라이트는 제외된다. 기존 반투명 메시는 `castShadow`가 켜져 있으면 그림자를 드리우기 시작한다(씬이 바뀐다).
+- 검증: 판자 그림자와 DoF(수면·유리에 적용, 끄면 사라짐)는 통과했다. 유리 그림자가 너무 진하다(열린 문제 2). 모션 벡터 잔상은 판단하지 못했다.
+- 남은 미검증: 새 셰이더 `.cso`(`translucentDepthPS`), 반투명 판 앞뒤 초점 이동 시 판이 흐려지는지, 반투명 판의 그림자 농도·노이즈, 레이트레이싱 그림자와의 결합, DoF 끄면 패스·타깃이 사라지는지, 켜고 끈 패스 GPU 시간.
+
 ### [2026-12-01] 반투명 표면의 TAA 모션 벡터와 데칼 (S7·S9 남은 한계 해소, 코드 작성만 — 빌드·실행 전)
 
 - 반투명 모션 벡터(S7): `ForwardTransparent` 패스에 제출된 움직인 정적·스킨드 메시를 새 패스 `_TranslucentMotionVectorPass`(반투명 뒤, TAA 앞)가 같은 `_MotionVectors` 타깃에 덧그린다. 이력은 불투명 단계(`RenderMotionVectors`)가 같은 프레임에 반투명 명령도 함께 기록하며(키에 반투명 비트 `1<<62`를 둬 같은 엔티티의 불투명 서브메시와 섞지 않는다), 반투명 단계는 읽기만 한다. 반투명에는 G-Buffer 위치가 없어 위치 비교 대신 반투명 패스 깊이 테스트(LessOrEqual, 쓰기 없음)로 불투명 물체에 가려진 곳을 거른다(`MotionConstants.Options.x`). `temporalAAPS.hlsl`은 하늘 픽셀도 덧그린 값이 있으면 쓴다. 변경: `Renderer.h/.cpp`(`MotionVectorInfo.transparentPass/translucentPhase`), `DeferredSceneRenderer.h/.cpp`, `motionVector.hlsli`, `motionVectorPS.hlsl`, `temporalAAPS.hlsl`.
