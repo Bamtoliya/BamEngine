@@ -51,6 +51,9 @@ class MotionHistory;
 struct MotionVectorInfo
 {
 	RenderPassID geometryPass = INVALID_PASS_ID;
+	RenderPassID transparentPass = INVALID_PASS_ID; // 반투명 물체의 이력도 함께 기록한다. 없으면 반투명은 카메라 이동만 반영한다.
+	// true면 transparentPass에 제출된 움직인 정적·스킨드 메시를 반투명 패스의 깊이로 가려내며 그린다(이력은 기록하지 않는다).
+	bool translucentPhase = false;
 	mat4 jitteredViewProjection{ 1.0f }; // G-Buffer를 그린 행렬
 	mat4 viewProjection{ 1.0f };         // 지터를 뺀 이번 프레임
 	mat4 previousViewProjection{ 1.0f }; // 지터를 뺀 이전 프레임
@@ -110,6 +113,8 @@ public: //Entity Submit
 	void SubmitDynamicGeometry(DynamicGeometryDrawCommand command, RenderPassID passID);
 	void SubmitUIImage(const UIImageDrawCommand& command, RenderPassID passID);
 	bool HasDrawCommands(RenderPassID passID) const;
+	// 이번 프레임 passID에 제출된 정적 메시. 패스의 커스텀 명령 안에서만 유효하다(프레임 끝에 비운다).
+	const vector<StaticDrawCommand>& GetStaticDrawCommands(RenderPassID passID) const;
 
 #pragma endregion
 

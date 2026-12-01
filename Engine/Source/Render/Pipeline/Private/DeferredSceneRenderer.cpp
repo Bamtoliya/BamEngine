@@ -8,6 +8,7 @@
 #include "FogComponent.h"
 #include "LightComponent.h"
 #include "LightManager.h"
+#include "Mesh.h"
 #include "PipelineManager.h"
 #include "FlagComponent.h"
 #include "ProbeGIVolumeComponent.h"
@@ -374,6 +375,35 @@ namespace
 		const f32 lengthSquared = glm::dot(axis, axis);
 		return lengthSquared > 1e-12f ? axis / std::sqrt(lengthSquared) : vec3(0.0f);
 	}
+
+	// 데칼 한 개의 상수. TextureFlags는 호출자가 실제로 묶은 텍스처에 맞춰 채운다. 부피가 없는 상자면 false.
+	bool TryMakeDecalParams(const Engine::DecalDrawData& decal, DecalParams& params)
+	{
+		if (!Engine::TryGetDecalWorldToBox(decal.BoxToWorld, params.WorldToBox))
+			return false;
+		params.BoxToWorld = decal.BoxToWorld;
+		params.BaseColor = decal.BaseColor;
+		params.AxisX = NormalizedAxis(vec3(decal.BoxToWorld[0]));
+		params.AxisY = NormalizedAxis(vec3(decal.BoxToWorld[1]));
+		params.AxisZ = NormalizedAxis(vec3(decal.BoxToWorld[2]));
+		params.Opacity = decal.Opacity;
+		params.NormalOpacity = decal.NormalOpacity;
+		params.PBROpacity = decal.PBROpacity;
+		params.AngleFadeRange = Engine::GetDecalAngleFadeRange(decal.MaxAngle);
+		params.DepthFade = decal.DepthFade;
+		params.Roughness = decal.Roughness;
+		params.Metallic = decal.Metallic;
+		params.UVScaleOffset = decal.UVScaleOffset;
+		return true;
+	}
+
+	constexpr const wchar_t* DecalForwardVSKey = L"Resources/Shader/DecalForwardVS";
+	constexpr const wchar_t* DecalForwardVSFile = L"decalForwardVS.cso";
+	constexpr const wchar_t* DecalForwardPSKey = L"Resources/Shader/DecalForwardPS";
+	constexpr const wchar_t* DecalForwardPSFile = L"decalForwardPS.cso";
+	// 반투명 메시 한 배치의 인스턴스 수와 한 프레임의 드로우 수 상한. 넘친 메시는 데칼을 받지 못한다.
+	constexpr size_t MaxForwardDecalBatch = 1024u;
+	constexpr Engine::uint32 MaxForwardDecalDraws = 4096u;
 }
 
 Engine::DeferredSceneRenderer::~DeferredSceneRenderer()
@@ -386,7 +416,7 @@ void Engine::DeferredSceneRenderer::Free()
 	for (auto*& buffer : m_LocalLightBuffer)
 		Safe_Release(buffer);
 	m_LightingPipeline = nullptr;
-	for (RenderPassID* pass : { &m_TemporalPassID, &m_MotionPassID, &m_DecalPassID, &m_DistortionWritePassID, &m_DistortionCompositePassID })
+	for (RenderPassID* pass : { &m_TemporalPassID, &m_TranslucentMotionPassID, &m_MotionPassID, &m_DecalPassID, &m_ForwardDecalPassID, &m_DistortionWritePassID, &m_DistortionCompositePassID })
 	{
 		if (*pass != INVALID_PASS_ID && Engine::RenderPassManager::IsCreated())
 			Engine::RenderPassManager::Get().RemoveRenderPass(*pass);
@@ -532,6 +562,8 @@ void Engine::DeferredSceneRenderer::Submit(const CameraBuffer& cameraBuffer, Sce
 	{
 		const std::wstring colorName = transparentPass->GetRenderTargetName(0);
 		const std::wstring copyName = transparentPass->GetPrePassCopyDest();
+		// 반투명 데칼은 디스토션이 장면 색을 복사하기 전에 그려 함께 일그러지게 한다.
+		(void)EnsureForwardDecalPass(passes.ForwardTransparent, colorName);
 		(void)EnsureDistortionPasses(passes.ForwardTransparent, colorName, colorName, copyName);
 	}
 
@@ -564,6 +596,9 @@ void Engine::DeferredSceneRenderer::Submit(const CameraBuffer& cameraBuffer, Sce
 
 	// 3-0. 디스토션 V2: 오프셋 버퍼 기록 패스 카메라 등록 및 조건부 합성 패스 제출 (제출 0건 시 완전 스킵)
 	SubmitDistortionPasses(sceneCamera, passes);
+
+	// 3-0-1. 반투명 메시 위의 데칼. 2-1에서 모은 데칼 목록을 그대로 쓴다.
+	SubmitForwardDecalPass(sceneCamera, passes);
 
 	// 3-1. 앰비언트 오클루전 방식. 쓰기 텍스처가 필요한 Compute라 DirectX12만 지원하고, 독립 프리뷰와 직교 카메라는 제외한다.
 	const EAmbientOcclusionMode requestedOcclusion = ResolveAmbientOcclusion(m_AmbientOcclusionOverrides);
@@ -1476,21 +1511,8 @@ void Engine::DeferredSceneRenderer::SubmitDecalPass(const CameraBuffer& sceneCam
 			{
 				if (!succeeded) break;
 				DecalParams params{};
-				if (!TryGetDecalWorldToBox(decal.BoxToWorld, params.WorldToBox))
+				if (!TryMakeDecalParams(decal, params))
 					continue;
-				params.BoxToWorld = decal.BoxToWorld;
-				params.BaseColor = decal.BaseColor;
-				params.AxisX = NormalizedAxis(vec3(decal.BoxToWorld[0]));
-				params.AxisY = NormalizedAxis(vec3(decal.BoxToWorld[1]));
-				params.AxisZ = NormalizedAxis(vec3(decal.BoxToWorld[2]));
-				params.Opacity = decal.Opacity;
-				params.NormalOpacity = decal.NormalOpacity;
-				params.PBROpacity = decal.PBROpacity;
-				params.AngleFadeRange = GetDecalAngleFadeRange(decal.MaxAngle);
-				params.DepthFade = decal.DepthFade;
-				params.Roughness = decal.Roughness;
-				params.Metallic = decal.Metallic;
-				params.UVScaleOffset = decal.UVScaleOffset;
 
 				const Texture* textures[3] = { decal.BaseColorTexture, decal.NormalTexture, decal.PBRTexture };
 				const uint32 textureFlags[3] = { DecalHasBaseColorTexture, DecalHasNormalTexture, DecalHasPBRTexture };
@@ -1511,6 +1533,183 @@ void Engine::DeferredSceneRenderer::SubmitDecalPass(const CameraBuffer& sceneCam
 			}
 			return EResult::Success;
 		}, m_DecalPassID);
+}
+
+bool Engine::DeferredSceneRenderer::EnsureForwardDecalPass(RenderPassID transparentPass, const std::wstring& prefix)
+{
+	if (m_ForwardDecalPassID != INVALID_PASS_ID)
+		return true;
+	auto& rpm = Engine::RenderPassManager::Get();
+	const auto* transparent = rpm.GetRenderPassByID(transparentPass);
+	if (!transparent)
+		return false;
+
+	// 같은 우선순위에서는 나중에 등록한 패스가 뒤에 실행된다: 반투명 → 반투명 데칼 → 디스토션 → TAA
+	RenderPassDesc desc{};
+	desc.name = prefix + L"_ForwardDecalPass";
+	desc.priority = transparent->GetPriority();
+	desc.loadOperation = ERenderPassLoadOperation::RPLO_Load;
+	desc.stencilLoadOperation = ERenderPassLoadOperation::RPLO_Load;
+	desc.passType = ERenderPassType::PostProcess;
+	desc.acceptedBlendModes = EBlendMode::None;
+	m_ForwardDecalPassID = rpm.RegisterRenderPass(std::move(desc));
+	return m_ForwardDecalPassID != INVALID_PASS_ID;
+}
+
+void Engine::DeferredSceneRenderer::SubmitForwardDecalPass(const CameraBuffer& sceneCamera, const DeferredScenePassBindings& passes)
+{
+	auto& rpm = Engine::RenderPassManager::Get();
+	auto& renderer = Engine::Renderer::Get();
+	auto* forwardDecalPass = m_ForwardDecalPassID != INVALID_PASS_ID ? rpm.GetRenderPassByID(m_ForwardDecalPassID) : nullptr;
+	const auto* deferredDecalPass = m_DecalPassID != INVALID_PASS_ID ? rpm.GetRenderPassByID(m_DecalPassID) : nullptr;
+	const auto* transparent = rpm.GetRenderPassByID(passes.ForwardTransparent);
+	if (!forwardDecalPass || !deferredDecalPass || !deferredDecalPass->IsEnabled() || m_Decals.empty() || !transparent || !transparent->IsEnabled() ||
+		transparent->GetRenderTargetCount() == 0u || transparent->GetDepthStencilName().empty() || renderer.GetRHIType() != ERHIType::DirectX12 ||
+		m_ForwardDecalShaderMissing)
+		return;
+
+	auto& targets = Engine::RenderTargetManager::Get();
+	const std::wstring colorName = transparent->GetRenderTargetName(0);
+	const auto* color = targets.GetRenderTarget(colorName);
+	const auto* depth = targets.GetRenderTarget(transparent->GetDepthStencilName());
+	Engine::Shader* vs = GetOwnedShader(DecalForwardVSKey, DecalForwardVSFile, EShaderType::Vertex, m_ForwardDecalShaderMissing);
+	Engine::Shader* ps = GetOwnedShader(DecalForwardPSKey, DecalForwardPSFile, EShaderType::Fragment, m_ForwardDecalShaderMissing);
+	if (!color || !depth || !vs || !ps)
+		return;
+
+	forwardDecalPass->SetColorAttachments({ colorName });
+	forwardDecalPass->SetDepthStencilAttachment(transparent->GetDepthStencilName());
+
+	// 장면 색의 RGB만 알파로 섞는다. 알파는 TAA가 그대로 쓰므로 건드리지 않는다.
+	RHIPipelineDesc pipelineDesc{};
+	pipelineDesc.pipelineType = EPipelineType::Graphics;
+	pipelineDesc.vertexShader = vs->GetRHIShader();
+	pipelineDesc.pixelShader = ps->GetRHIShader();
+	pipelineDesc.colorAttachmentCount = 1;
+	pipelineDesc.colorAttachmentFormats[0] = color->GetFormat();
+	pipelineDesc.depthStencilAttachmentFormat = depth->GetFormat();
+	// 반투명 메시는 깊이를 쓰지 않으므로 불투명 물체에 가려진 곳만 걸러진다.
+	pipelineDesc.depthStencilState.depthTestEnable = true;
+	pipelineDesc.depthStencilState.depthWriteEnable = false;
+	pipelineDesc.depthStencilState.depthCompareOp = ECompareOp::LessOrEqual;
+	pipelineDesc.topology = ETopology::TriangleList;
+	pipelineDesc.frontFace = EFrontFace::Clockwise;
+	pipelineDesc.cullMode = ECullMode::None;
+	pipelineDesc.blendState.enable = true;
+	pipelineDesc.blendState.srcColor = EBlendFactor::SrcAlpha;
+	pipelineDesc.blendState.dstColor = EBlendFactor::InvSrcAlpha;
+	pipelineDesc.blendState.colorBlendOp = EBlendOp::Add;
+	pipelineDesc.blendState.srcAlpha = EBlendFactor::Zero;
+	pipelineDesc.blendState.dstAlpha = EBlendFactor::One;
+	pipelineDesc.blendState.alphaBlendOp = EBlendOp::Add;
+	pipelineDesc.blendState.enableColorWriteMask = true;
+	pipelineDesc.blendState.colorWriteMask = EColorChannel::RGB;
+
+	renderer.SubmitCustomCommand([this, pipelineDesc, sceneCamera, decals = m_Decals, transparentPass = passes.ForwardTransparent](f32, RenderPass*) mutable -> EResult
+		{
+			auto& rendererRef = Renderer::Get();
+			auto* rhi = rendererRef.GetRHI();
+			const auto& commands = rendererRef.GetStaticDrawCommands(transparentPass);
+			if (commands.empty())
+				return EResult::Success;
+
+			SamplerDesc samplerDesc{};
+			samplerDesc.AddressU = samplerDesc.AddressV = samplerDesc.AddressW = ESamplerAddressMode::Clamp;
+			auto* sampler = SamplerManager::Get().GetOrCreateSampler(samplerDesc);
+			auto white = ResourceManager::Get().GetResourceHandle<Texture>(L"Engine://Texture/white1x1.png");
+			if (!white.Get())
+				white = ResourceManager::Get().GetResourceHandle<Texture>(L"Resources/Texture/white1x1.png");
+			RHITexture* fallback = white.Get() ? white->GetRHITexture() : nullptr;
+
+			CameraBuffer camera = sceneCamera;
+			camera.time = static_cast<f32>(TimeManager::Get().GetTotalTime());
+			bool succeeded = rhi && sampler && fallback;
+			uint32 drawCount = 0;
+			bool limited = false;
+
+			for (const DecalDrawData& decal : decals)
+			{
+				if (!succeeded) break;
+				DecalParams params{};
+				if (!TryMakeDecalParams(decal, params))
+					continue;
+				const Texture* baseColor = decal.BaseColorTexture;
+				RHITexture* baseColorTexture = baseColor ? baseColor->GetRHITexture() : nullptr;
+				if (baseColorTexture)
+					params.TextureFlags |= DecalHasBaseColorTexture;
+
+				// 데칼 상자의 월드 경계. 겹치지 않는 메시는 그리지 않는다.
+				vec3 boxMin(std::numeric_limits<f32>::max());
+				vec3 boxMax(std::numeric_limits<f32>::lowest());
+				for (uint32 corner = 0; corner < 8u; ++corner)
+				{
+					const vec3 point = vec3(decal.BoxToWorld * vec4(GetDecalBoxCorner(corner), 1.0f));
+					boxMin = glm::min(boxMin, point);
+					boxMax = glm::max(boxMax, point);
+				}
+
+				RHIPipeline* bound = nullptr;
+				std::vector<mat4> batch;
+				Mesh* batchMesh = nullptr;
+				const auto flush = [&]() -> bool
+					{
+						if (batch.empty() || !batchMesh) return true;
+						const auto& layouts = batchMesh->GetInputLayoutDescs();
+						pipelineDesc.inputLayouts.assign(layouts.begin(), layouts.begin() + 1);
+						RHIPipeline* pipeline = PipelineManager::Get().GetOrCreatePipeline(pipelineDesc);
+						bool drawn = pipeline != nullptr;
+						// 파이프라인이 바뀌면 공통 입력을 다시 묶는다.
+						if (drawn && pipeline != bound)
+						{
+							drawn = IsSuccess(rhi->BindPipeline(pipeline)) && IsSuccess(rhi->BindConstantBuffer(&camera, sizeof(CameraBuffer), 0)) &&
+								IsSuccess(rhi->BindTextureSampler(baseColorTexture ? baseColorTexture : fallback, sampler, 0)) &&
+								IsSuccess(rhi->BindConstantBuffer(&params, sizeof(params), 3));
+							bound = drawn ? pipeline : nullptr;
+						}
+						const uint32 count = static_cast<uint32>(batch.size());
+						drawn = drawn && IsSuccess(batchMesh->Bind(0)) && IsSuccess(rhi->BindInstanceBuffer(batch.data(), count, sizeof(mat4))) &&
+							IsSuccess(batchMesh->GetIndexBuffer() ? rhi->DrawIndexedInstanced(batchMesh->GetIndexCount(), count)
+								: rhi->DrawInstanced(batchMesh->GetVertexCount(), count));
+						++drawCount;
+						batch.clear();
+						return drawn;
+					};
+
+				for (const StaticDrawCommand& command : commands)
+				{
+					if (!command.mesh || command.heightfield || !command.receiveDecals || command.mesh->IsSkinned() ||
+						command.mesh->GetTopology() != ETopology::TriangleList || command.mesh->GetInputLayoutDescs().empty())
+						continue;
+					if (command.worldBounds && (glm::any(glm::greaterThan(command.worldBounds->min, boxMax)) || glm::any(glm::lessThan(command.worldBounds->max, boxMin))))
+						continue;
+					if (drawCount >= MaxForwardDecalDraws)
+					{
+						limited = true;
+						break;
+					}
+					if (command.mesh != batchMesh || batch.size() >= MaxForwardDecalBatch)
+					{
+						succeeded = flush();
+						if (!succeeded) break;
+						batchMesh = command.mesh;
+					}
+					batch.push_back(command.worldMatrix);
+				}
+				succeeded = succeeded && flush();
+				if (limited) break;
+			}
+			if (limited && !m_ForwardDecalLimitLogged)
+			{
+				ENGINE_LOG_WARN("More than {} translucent decal draws in a view; remaining translucent meshes do not receive decals.", MaxForwardDecalDraws);
+				m_ForwardDecalLimitLogged = true;
+			}
+			if (!succeeded && !m_ForwardDecalFailureLogged)
+			{
+				ENGINE_LOG_ERROR("Decals on translucent meshes were not drawn this frame.");
+				m_ForwardDecalFailureLogged = true;
+			}
+			return EResult::Success;
+		}, m_ForwardDecalPassID);
 }
 
 bool Engine::DeferredSceneRenderer::EnsureTemporalAAPasses(RenderPassID geometryPass, RenderPassID transparentPass, const std::wstring& prefix)
@@ -1538,8 +1737,24 @@ bool Engine::DeferredSceneRenderer::EnsureTemporalAAPasses(RenderPassID geometry
 			}
 			return id != INVALID_PASS_ID;
 		};
-	return ensure(m_MotionPassID, L"_MotionVectorPass", ERenderPassLoadOperation::RPLO_Clear, *geometry) &&
-		ensure(m_TemporalPassID, L"_TemporalAAPass", ERenderPassLoadOperation::RPLO_Load, *transparent);
+	if (!ensure(m_MotionPassID, L"_MotionVectorPass", ERenderPassLoadOperation::RPLO_Clear, *geometry))
+		return false;
+	// 움직인 반투명 메시의 모션 벡터. 반투명 패스의 깊이를 읽기만 하므로 색·깊이·스텐실을 모두 지우지 않는다.
+	// 반드시 TAA 패스보다 먼저 등록한다.
+	if (m_TranslucentMotionPassID == INVALID_PASS_ID)
+	{
+		RenderPassDesc desc{};
+		desc.name = prefix + L"_TranslucentMotionVectorPass";
+		desc.priority = transparent->GetPriority();
+		desc.loadOperation = ERenderPassLoadOperation::RPLO_Load;
+		desc.stencilLoadOperation = ERenderPassLoadOperation::RPLO_Load;
+		desc.passType = ERenderPassType::PostProcess;
+		desc.acceptedBlendModes = EBlendMode::None;
+		m_TranslucentMotionPassID = rpm.RegisterRenderPass(std::move(desc));
+		if (m_TranslucentMotionPassID == INVALID_PASS_ID)
+			return false;
+	}
+	return ensure(m_TemporalPassID, L"_TemporalAAPass", ERenderPassLoadOperation::RPLO_Load, *transparent);
 }
 
 bool Engine::DeferredSceneRenderer::EnsureDistortionPasses(RenderPassID transparentPass, const std::wstring& prefix,
@@ -1743,12 +1958,18 @@ CameraBuffer Engine::DeferredSceneRenderer::PrepareTemporalAA(const CameraBuffer
 	const std::wstring historyName = m_TemporalTargetNames[TemporalColor0 + frame.ReadIndex];
 	const std::wstring writeName = m_TemporalTargetNames[TemporalColor0 + frame.WriteIndex];
 	motionPass->SetColorAttachments({ m_TemporalTargetNames[TemporalMotion] });
+	auto* translucentMotionPass = rpm.GetRenderPassByID(m_TranslucentMotionPassID);
+	if (!translucentMotionPass)
+		return disable();
+	translucentMotionPass->SetColorAttachments({ m_TemporalTargetNames[TemporalMotion] });
+	translucentMotionPass->SetDepthStencilAttachment(transparent->GetDepthStencilName());
 	temporalPass->SetColorAttachments({ colorName, writeName });
 	temporalPass->SetPrePassCopy(colorName, copyName);
 
 	// 1. 움직인 물체의 모션 벡터. 실패해도 카메라 이동만 반영하고 계속한다.
 	MotionVectorInfo motionInfo;
 	motionInfo.geometryPass = passes.Geometry;
+	motionInfo.transparentPass = passes.ForwardTransparent;
 	motionInfo.jitteredViewProjection = jittered.viewProjMatrix;
 	motionInfo.viewProjection = camera.viewProjMatrix;
 	motionInfo.previousViewProjection = frame.PrevViewProjection;
@@ -1768,6 +1989,21 @@ CameraBuffer Engine::DeferredSceneRenderer::PrepareTemporalAA(const CameraBuffer
 			}
 			return EResult::Success;
 		}, m_MotionPassID);
+
+	// 1-1. 움직인 반투명 메시의 모션 벡터. 반투명 패스 뒤에 같은 타깃에 덧그려, 뒤의 불투명 물체가 아니라 반투명 표면과 함께 이력이 움직이게 한다.
+	// 이력은 위 명령이 이미 기록했다. 반투명 메시 전체 실루엣에 쓰므로 알파가 낮은 부분도 반투명 표면의 이동량을 따른다.
+	motionInfo.translucentPhase = true;
+	renderer.SubmitCustomCommand([this, motionInfo, positionName = passes.LightingInputs[4]](f32, RenderPass* pass) mutable -> EResult
+		{
+			const auto* position = RenderTargetManager::Get().GetRenderTarget(positionName);
+			motionInfo.position = position ? position->GetTexture() : nullptr;
+			if (IsFailure(Renderer::Get().RenderMotionVectors(motionInfo, m_MotionHistory, pass)) && !m_TemporalFailureLogged)
+			{
+				ENGINE_LOG_ERROR("Translucent motion vectors were not drawn; moving translucent objects are treated as static by temporal anti-aliasing.");
+				m_TemporalFailureLogged = true;
+			}
+			return EResult::Success;
+		}, m_TranslucentMotionPassID);
 
 	// 2. 이전 결과와 섞어 장면 색과 다음 프레임의 이력에 함께 쓴다.
 	TemporalAAParams params{};

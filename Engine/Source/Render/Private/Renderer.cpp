@@ -1446,14 +1446,28 @@ EResult Renderer::RenderMotionVectors(const MotionVectorInfo& info, MotionHistor
 
 	static const vector<StaticDrawCommand> noStatic;
 	static const vector<SkinnedDrawCommand> noSkinned;
-	const auto staticIt = m_StaticDrawCommands.find(info.geometryPass);
-	const auto skinnedIt = m_SkinnedDrawCommands.find(info.geometryPass);
-	const auto& staticCommands = staticIt != m_StaticDrawCommands.end() ? staticIt->second : noStatic;
-	const auto& skinnedCommands = skinnedIt != m_SkinnedDrawCommands.end() ? skinnedIt->second : noSkinned;
+	const auto findStatic = [&](RenderPassID passID) -> const vector<StaticDrawCommand>&
+		{
+			const auto it = m_StaticDrawCommands.find(passID);
+			return it != m_StaticDrawCommands.end() ? it->second : noStatic;
+		};
+	const auto findSkinned = [&](RenderPassID passID) -> const vector<SkinnedDrawCommand>&
+		{
+			const auto it = m_SkinnedDrawCommands.find(passID);
+			return it != m_SkinnedDrawCommands.end() ? it->second : noSkinned;
+		};
+	// 반투명 단계는 반투명 패스에 제출된 물체를, 불투명 단계는 Geometry 패스에 제출된 물체를 그린다.
+	const RenderPassID sourcePass = info.translucentPhase ? info.transparentPass : info.geometryPass;
+	const auto& staticCommands = findStatic(sourcePass);
+	const auto& skinnedCommands = findSkinned(sourcePass);
 
-	// 스킨드와 정적 컴포넌트를 함께 가진 엔티티를 구분한다.
+	// 스킨드와 정적 컴포넌트를 함께 가진 엔티티, 같은 엔티티의 불투명·반투명 서브메시를 구분한다.
 	constexpr uint64 skinnedKeyBit = 1ull << 63u;
-	history.Begin();
+	constexpr uint64 translucentKeyBit = 1ull << 62u;
+	const auto motionKey = [](const RenderObjectId& id, bool skinned, bool translucent)
+		{
+			return (id.GetKey() & ~(skinnedKeyBit | translucentKeyBit)) | (skinned ? skinnedKeyBit : 0ull) | (translucent ? translucentKeyBit : 0ull);
+		};
 	// 정점이 프레임마다 바뀔 수 있는 메시(동적 메시, 스플라인 변형 메시)는 형상 값을 함께 기록한다. 값이 바뀐 프레임은 이전 월드 행렬로
 	// 이동량을 구할 수 없으므로 FindMoved가 돌려주지 않는다(정점이 매 프레임 바뀌는 메시는 늘 제외). 정점을 GeometryVersion을
 	// 올리지 않고 바꾸는 메시는 알 수 없으므로 Mesh::SetStreamBuffer 같은 공개 API로만 바꿔야 한다.
@@ -1464,16 +1478,27 @@ EResult Renderer::RenderMotionVectors(const MotionVectorInfo& info, MotionHistor
 				stamp = CombineMotionStamp(stamp, MakeMotionStamp(command.mesh, command.mesh->GetGeometryVersion()));
 			return stamp;
 		};
-	for (const auto& command : staticCommands)
+	// 반투명 단계는 불투명 단계가 이미 기록한 이력(같은 프레임)을 읽기만 한다.
+	if (!info.translucentPhase)
 	{
-		if (command.objectId.IsValid())
-			history.Record(command.objectId.GetKey() & ~skinnedKeyBit, command.worldMatrix, nullptr, getMotionStamp(command));
+		history.Begin();
+		const auto record = [&](const vector<StaticDrawCommand>& statics, const vector<SkinnedDrawCommand>& skinneds, bool translucent)
+			{
+				for (const auto& command : statics)
+				{
+					if (command.objectId.IsValid())
+						history.Record(motionKey(command.objectId, false, translucent), command.worldMatrix, nullptr, getMotionStamp(command));
+				}
+				for (const auto& command : skinneds)
+				{
+					if (command.objectId.IsValid()) history.Record(motionKey(command.objectId, true, translucent), command.worldMatrix, command.boneMatrices);
+				}
+			};
+		record(staticCommands, skinnedCommands, false);
+		if (info.transparentPass != INVALID_PASS_ID)
+			record(findStatic(info.transparentPass), findSkinned(info.transparentPass), true);
+		history.End();
 	}
-	for (const auto& command : skinnedCommands)
-	{
-		if (command.objectId.IsValid()) history.Record(command.objectId.GetKey() | skinnedKeyBit, command.worldMatrix, command.boneMatrices);
-	}
-	history.End();
 
 	const auto isReady = [](const Shader* shader) { return shader && shader->GetRHIShader(); };
 	RHISampler* sampler = SamplerManager::Get().GetDefaultSampler();
@@ -1485,8 +1510,10 @@ EResult Renderer::RenderMotionVectors(const MotionVectorInfo& info, MotionHistor
 	desc.pipelineType = EPipelineType::Graphics;
 	desc.pixelShader = info.pixelShader->GetRHIShader();
 	desc.cullMode = ECullMode::None;
-	desc.depthStencilState.depthTestEnable = false;
+	// 반투명 단계는 G-Buffer 위치 대신 반투명 패스의 깊이로 불투명 물체에 가려진 곳을 거른다. 깊이는 쓰지 않는다.
+	desc.depthStencilState.depthTestEnable = info.translucentPhase && desc.depthStencilAttachmentFormat != ETextureFormat::UNKNOWN;
 	desc.depthStencilState.depthWriteEnable = false;
+	desc.depthStencilState.depthCompareOp = ECompareOp::LessOrEqual;
 
 	// motionVector.hlsli의 MotionConstants (b1, space3)
 	struct MotionConstants
@@ -1494,8 +1521,10 @@ EResult Renderer::RenderMotionVectors(const MotionVectorInfo& info, MotionHistor
 		mat4 jitteredViewProjection;
 		mat4 viewProjection;
 		mat4 previousViewProjection;
+		vec4 options; // x: 1이면 G-Buffer 위치 비교를 건너뛴다(반투명 단계)
 	};
-	const MotionConstants constants{ info.jitteredViewProjection, info.viewProjection, info.previousViewProjection };
+	const MotionConstants constants{ info.jitteredViewProjection, info.viewProjection, info.previousViewProjection,
+		vec4(info.translucentPhase ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f) };
 
 	RHIPipeline* lastPipeline = nullptr;
 	const auto bindPipeline = [&](Shader* vertexShader, const Mesh& mesh, size_t layoutCount)
@@ -1549,7 +1578,7 @@ EResult Renderer::RenderMotionVectors(const MotionVectorInfo& info, MotionHistor
 		for (const auto& command : staticCommands)
 		{
 			if (!command.mesh || command.heightfield || !command.objectId.IsValid()) continue;
-			const auto* previous = history.FindMoved(command.objectId.GetKey() & ~skinnedKeyBit);
+			const auto* previous = history.FindMoved(motionKey(command.objectId, false, info.translucentPhase));
 			if (!previous || command.mesh->IsSkinned() || command.mesh->GetTopology() != ETopology::TriangleList) continue;
 			if (command.worldBounds && !FrustumCuller::TestBoundingBox(frustum, *command.worldBounds)) continue;
 			if (drawnInstances + batch.size() >= maxStaticInstances) break;
@@ -1566,7 +1595,7 @@ EResult Renderer::RenderMotionVectors(const MotionVectorInfo& info, MotionHistor
 
 	// 지형. 높이맵으로 정점을 옮기므로 별도 정점 셰이더로 그리며, 높이 배열이 아니라 월드 행렬만 움직인 경우를 다룬다.
 	// 높이맵이 바뀐 프레임은 지형이 제출되지 않거나 형상 값이 달라 FindMoved에서 빠진다.
-	if (isReady(info.terrainVertexShader))
+	if (!info.translucentPhase && isReady(info.terrainVertexShader))
 	{
 		constexpr uint32 maxTerrainDraws = MaxMotionTerrainDraws;
 		struct TerrainMotionObject
@@ -1616,7 +1645,7 @@ EResult Renderer::RenderMotionVectors(const MotionVectorInfo& info, MotionHistor
 		for (const auto& command : skinnedCommands)
 		{
 			if (!command.mesh || !command.objectId.IsValid()) continue;
-			const auto* previous = history.FindMoved(command.objectId.GetKey() | skinnedKeyBit);
+			const auto* previous = history.FindMoved(motionKey(command.objectId, true, info.translucentPhase));
 			if (!previous || !command.mesh->IsSkinned() || command.mesh->GetTopology() != ETopology::TriangleList) continue;
 			if (drawCount >= maxSkinnedDraws) break;
 
@@ -1730,6 +1759,12 @@ void Renderer::SubmitDynamicGeometry(DynamicGeometryDrawCommand command, RenderP
 void Renderer::SubmitUIImage(const UIImageDrawCommand& command, RenderPassID passID)
 {
 	m_UIImageDrawCommands[passID].push_back(command);
+}
+const vector<StaticDrawCommand>& Renderer::GetStaticDrawCommands(RenderPassID passID) const
+{
+	static const vector<StaticDrawCommand> none;
+	const auto it = m_StaticDrawCommands.find(passID);
+	return it != m_StaticDrawCommands.end() ? it->second : none;
 }
 bool Renderer::HasDrawCommands(RenderPassID passID) const
 {

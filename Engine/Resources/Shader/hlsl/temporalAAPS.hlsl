@@ -68,7 +68,8 @@ float2 ClipToUV(float4 clip)
 bool FindMotion(int2 pixel, float2 uv, bool hasSurface, out float2 motion)
 {
 	motion = gMotion.Load(int3(pixel, 0)).xy;
-	if (hasSurface && abs(motion.x) < NO_MOTION * 0.5f)
+	// 하늘 픽셀도 움직인 반투명 메시가 덧그린 값이 있을 수 있다(없으면 NO_MOTION).
+	if (abs(motion.x) < NO_MOTION * 0.5f)
 		return true;
 
 	float3 position;

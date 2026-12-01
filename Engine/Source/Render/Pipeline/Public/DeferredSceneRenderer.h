@@ -133,6 +133,10 @@ private:
 	// 이 뷰의 데칼을 모아 G-Buffer 뒤·조명 앞의 데칼 패스에 제출한다. 데칼이 없으면 패스를 꺼서 법선 복사도 하지 않는다.
 	// sceneCamera는 G-Buffer를 그린 카메라다(TAA 지터 포함).
 	void SubmitDecalPass(const CameraBuffer& sceneCamera, Scene* scene, const DeferredScenePassBindings& passes);
+	// 반투명 메시는 G-Buffer에 없으므로 반투명 패스 뒤에 같은 메시를 다시 그려 데칼의 기본 색만 조명 없이 덧칠한다.
+	// SubmitDecalPass가 켜진 프레임의 데칼 목록을 쓰므로 그 뒤에 불러야 한다. 반투명 패스 색 타깃에 쓰고 깊이는 읽기만 한다.
+	bool EnsureForwardDecalPass(RenderPassID transparentPass, const std::wstring& prefix);
+	void SubmitForwardDecalPass(const CameraBuffer& sceneCamera, const DeferredScenePassBindings& passes);
 	bool EnsureTemporalAAPasses(RenderPassID geometryPass, RenderPassID transparentPass, const std::wstring& prefix);
 	bool EnsureDistortionPasses(RenderPassID transparentPass, const std::wstring& prefix, const std::wstring& colorName, const std::wstring& copyName);
 	void SubmitDistortionPasses(const CameraBuffer& sceneCamera, const DeferredScenePassBindings& passes);
@@ -199,6 +203,7 @@ private:
 	TemporalHistory m_TemporalHistory;
 	MotionHistory m_MotionHistory;
 	RenderPassID m_MotionPassID = INVALID_PASS_ID;
+	RenderPassID m_TranslucentMotionPassID = INVALID_PASS_ID; // 반투명 패스 뒤, TAA 앞. 움직인 반투명 메시의 모션 벡터를 덧그린다.
 	RenderPassID m_TemporalPassID = INVALID_PASS_ID;
 	bool m_TemporalShaderMissing = false;
 	bool m_MotionTerrainShaderMissing = false;
@@ -225,6 +230,10 @@ private:
 	bool m_DecalShaderMissing = false;
 	bool m_DecalFailureLogged = false;
 	bool m_DecalLimitLogged = false;
+	RenderPassID m_ForwardDecalPassID = INVALID_PASS_ID;
+	bool m_ForwardDecalShaderMissing = false;
+	bool m_ForwardDecalFailureLogged = false;
+	bool m_ForwardDecalLimitLogged = false;
 
 	// 디스토션 V2: 오프셋 버퍼(R16G16_FLOAT) 기록 패스 및 HDR 씬 컬러 합성 패스
 	RenderPassID m_DistortionWritePassID = INVALID_PASS_ID;

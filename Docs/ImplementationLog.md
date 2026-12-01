@@ -2,6 +2,13 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-01] 반투명 표면의 TAA 모션 벡터와 데칼 (S7·S9 남은 한계 해소, 코드 작성만 — 빌드·실행 전)
+
+- 반투명 모션 벡터(S7): `ForwardTransparent` 패스에 제출된 움직인 정적·스킨드 메시를 새 패스 `_TranslucentMotionVectorPass`(반투명 뒤, TAA 앞)가 같은 `_MotionVectors` 타깃에 덧그린다. 이력은 불투명 단계(`RenderMotionVectors`)가 같은 프레임에 반투명 명령도 함께 기록하며(키에 반투명 비트 `1<<62`를 둬 같은 엔티티의 불투명 서브메시와 섞지 않는다), 반투명 단계는 읽기만 한다. 반투명에는 G-Buffer 위치가 없어 위치 비교 대신 반투명 패스 깊이 테스트(LessOrEqual, 쓰기 없음)로 불투명 물체에 가려진 곳을 거른다(`MotionConstants.Options.x`). `temporalAAPS.hlsl`은 하늘 픽셀도 덧그린 값이 있으면 쓴다. 변경: `Renderer.h/.cpp`(`MotionVectorInfo.transparentPass/translucentPhase`), `DeferredSceneRenderer.h/.cpp`, `motionVector.hlsli`, `motionVectorPS.hlsl`, `temporalAAPS.hlsl`.
+- 반투명 데칼(S9): 반투명 메시는 G-Buffer에 없으므로 새 패스 `_ForwardDecalPass`(반투명 뒤, 디스토션 앞)가 반투명 패스의 정적 메시를 데칼마다 다시 그려 기본 색 텍스처만 알파로 덧칠한다(`decalForwardVS/PS.hlsl`, `Renderer::GetStaticDrawCommands`). 데칼 목록은 디퍼드 데칼 패스가 켜진 프레임의 `m_Decals`를 그대로 쓰고(`TryMakeDecalParams`로 상수 생성을 공유), 데칼 상자 경계와 겹치는 메시만 그린다. 표면 법선은 월드 위치의 화면 기울기로 구한다.
+- 한계: 모션 벡터는 움직인 반투명 메시의 전체 실루엣에 쓰므로 알파가 낮은 부분도 반투명 표면의 이동량을 따른다. 정지한 반투명 메시와 파티클·스프라이트·트레일은 이전처럼 카메라 이동만 반영한다. 반투명 데칼은 조명을 받지 않고 법선·PBR을 바꾸지 않으며, 스킨드·지형·동적 지오메트리 반투명은 받지 않는다. 반투명 메시끼리 겹치면 데칼이 모든 반투명 뒤에 그려져 앞쪽 반투명 위로 올라올 수 있다(정렬 미반영). 데칼당 반투명 메시마다 드로우가 생기며 뷰마다 4096회로 제한한다.
+- 미검증: 빌드, 새 셰이더 `.cso` 생성(`decalForwardVS/PS`), 움직이는 반투명 판 뒤 정지 배경의 잔상, 반투명 판 위 데칼 표시, TAA 켜고 끈 화면, 패스 GPU 시간. 새 순수 로직이 없어 `TemporalAACheck`/`DecalProjectionCheck`는 추가하지 않았다.
+
 ### [2026-12-01] 개발 원칙 점검 조치: 허브·스플래시 로캘, Blend2D 입력 (코드 작성만 — 빌드·실행 전)
 
 - 허브·스플래시 로캘: `StartupProjectHub`/`EditorSplashScreen`의 한국어 하드코딩을 `LOCAL` 키(`ProjectHub.*`, `Startup.*`)로 교체했다. 허브가 설정 로드 전에 뜨므로 `Application::Initialize`에서 `LocalizationManager`를 허브 앞으로 옮기고, `EditorSettingsService::PeekSavedLanguage()`가 `EditorPreferences.json`의 `Language`만 읽어 언어를 정한다(없으면 Korean). 프로젝트 카탈로그(`ReloadProjectData`)는 ImGui 초기화 뒤에 로드한다. CSV: `Editor.ProjectHub.csv` 3행, 새 `Editor.Startup.csv`. 한계: 저장 파일을 단순 문자열 검색으로 읽는다(`shortcut:`), 제품명과 GDI 글꼴명은 번역하지 않았다.
