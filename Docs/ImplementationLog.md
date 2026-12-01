@@ -2,6 +2,13 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-01] 이벤트 바인딩 설계 초안 (조사와 문서만, 코드 없음)
+
+- 요구: 버튼 클릭·트리거 Enter/Stay/Exit 같은 이벤트에 인스펙터에서 함수, Native Script 메서드, 그래프를 연결한다. 동작 선택은 리플렉션을 쓴다. 설계: [EventBindingPlan.md](EventBindingPlan.md).
+- 조사 결과: 트리거 분배(`PhysicsSystem::DispatchTriggerEvents`)에 이미 델리게이트·스크립트 가상 함수·그래프의 세 경로가 있고 네 번째로 바인딩을 끼울 자리가 있다. UI 클릭은 `GetRuntimeUIPointerEvents` 폴링으로 받는다. 리플렉션 동적 호출(`InvokeDynamicWithoutObject`)은 자유·정적 함수만 지원해서(인자는 스칼라·문자열·수치 배열, 참조 불가) 함수 대상은 현재 리플렉션으로 바로 가능하다. 스크립트 메서드는 타입 소거 멤버 호출과 스크립트 id ↔ 반사 타입 연결이 없어 리플렉션 라이브러리 확장이 필요하다. `ScriptableEntity` 파생 클래스를 코드 생성기가 처리하는지는 확인하지 못했다.
+- 결정: 새 `ActionRegistry`를 만들지 않고 `EVENT_CALLABLE` 메타데이터가 붙은 자유 함수를 인스펙터 목록으로 쓴다. 대상은 이름 문자열로 저장해 DLL 언로드와 프리팹에 안전하게 한다. 1단계(함수 대상 + 트리거 소스)부터 시작하고 스크립트 대상은 리플렉션 변경이 필요해 마지막에 둔다.
+- 미검증: 모두 정적 읽기. 인스펙터에서 구조체 벡터 편집 UI 지원 여부, 그래프의 태그 발행 API, UI 이벤트 소비 시점(호스트별 시스템 순서)은 구현 전에 다시 확인해야 한다.
+
 ### [2026-12-01] ProjectSlime 첫 스테이지 P0-2 리스폰 초기화·P0-3 클리어 흐름, 공중 대쉬와 회전 연출
 
 - P0-2(리스폰 상태 초기화): 기존 `ResetPlaygroundSlimes(scene, true)`가 속도·접촉·동작·스윙·새총·대쉬 상태를 이미 초기화함을 코드로 확인했다. 빈틈은 카메라 하나였다. 복귀가 순간이동인데 `SpringArmComponent::IsInitialized`가 남아 카메라 지연이 낙사 지점에서 복귀 지점까지 날아올 수 있어, 복귀 시(`useCheckpoint`) 스프링 암의 `IsInitialized`를 해제하는 코드를 `ResetPlaygroundSlimes`에 추가했다(사용자 적용).

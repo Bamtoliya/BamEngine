@@ -896,7 +896,7 @@ ctest --test-dir out/build/x64-ninja-debug -R "^RLSimulationCheck$" --output-on-
 
 ### 11.8 게임 제작 실전 보강·확인 항목 (공통 및 장르별)
 
-ProjectSlime의 다음 게임 제작 작업은 첫 코스, 체크포인트·리스폰, 클리어·재시작 순서로 진행한다. [ProjectSlime 첫 스테이지 개발 계획](ProjectSlimeStageDevelopmentPlan.md)
+ProjectSlime의 다음 게임 제작 작업은 첫 코스, 체크포인트·리스폰, 클리어·재시작 순서로 진행한다. [ProjectSlime 첫 스테이지 개발 계획](ProjectSlimeStageDevelopmentPlan.md) 첫 코스의 클리어·재시작과 결과 화면까지 구현·1차 확인을 마쳤다(2026-12-01). 다음 엔진 작업으로 버튼 클릭이나 트리거 이벤트에 인스펙터에서 함수·Native Script 메서드·그래프를 연결하는 구조를 설계 중이다(구현 전). [이벤트 바인딩 설계](EventBindingPlan.md)
 
 실제 게임 개발 단계에 진입할 때, 엔진 코어 기능과 별개로 게임플레이 완성도·조작감·출시 품질을 위해 사전 확인 또는 보강이 필요한 항목들을 전 장르 공통 기반과 장르별 특화 항목으로 나누어 정리한다.
 
