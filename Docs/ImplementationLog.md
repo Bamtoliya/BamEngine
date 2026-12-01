@@ -2,6 +2,16 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-01] ProjectSlime 첫 스테이지 P0-2 리스폰 초기화·P0-3 클리어 흐름, 공중 대쉬와 회전 연출
+
+- P0-2(리스폰 상태 초기화): 기존 `ResetPlaygroundSlimes(scene, true)`가 속도·접촉·동작·스윙·새총·대쉬 상태를 이미 초기화함을 코드로 확인했다. 빈틈은 카메라 하나였다. 복귀가 순간이동인데 `SpringArmComponent::IsInitialized`가 남아 카메라 지연이 낙사 지점에서 복귀 지점까지 날아올 수 있어, 복귀 시(`useCheckpoint`) 스프링 암의 `IsInitialized`를 해제하는 코드를 `ResetPlaygroundSlimes`에 추가했다(사용자 적용).
+- P0-3(클리어·재시작): `SlimeRuntimeState::StageCleared`를 추가했다. 골 트리거(`Gimmick_TargetBlock`)는 플레이어가 처음 들어갈 때만 상태를 켜고 재진입은 무시한다. 클리어 후에는 `HandlePlayerInputAndMovement`를 건너뛰고(중력·물리는 유지) 마우스 캡처 조건에서 빠져 커서가 풀린다. `ResetPlaygroundSlimes`가 `StageCleared`를 해제하므로 재시작과 낙사 복귀가 같은 경로를 쓴다. `SlimeMovementSystem::IsStageCleared`·`RestartStage`를 공개 API로 추가했다.
+- 결과 화면: 신규 `SlimeStageFlow`(`SlimeStageFlow.h`, `ProjectSlimeModule`이 등록·해제)가 `SlimeResultPanel`을 클리어 상태에 맞춰 표시하고, 클릭된 엔티티 이름으로 `SlimeResultRestart`(체크포인트를 지우고 재시작)와 `SlimeResultTitle`(`Main.bamscene.json`으로 이동)을 처리한다. 패널은 Editor에서 프리팹으로 만들어 `SlimeFirstStage`에 배치했다(사용자 작업). 패널이 없는 씬은 건드리지 않는다.
+- 공중 대쉬와 회전 연출: 공중에서도 대쉬(X)를 쓸 수 있고 공중 체류당 한 번(`HasUsedAirDash`, 착지·트램폴린·리셋 시 해제)이다. 대쉬 중 눈 위치를 회전시켜 몸을 도는 연출을 넣었고(`DashSpinRemaining`, `UpdateSlimeEyes`), 팽이형(위쪽 축)과 앞구르기형을 `kDashSpinAsTop` 상수로 전환한다. 몸 메시와 거품은 돌지 않는다.
+- 사용자 확인(2026-12-01, AI는 빌드·실행하지 않았다): P0-2 PIE 검증 순서(체크포인트 전후 낙사, 벽타기·새총·스윙·내려찍기 중 낙사 후 복귀 직후 이동, 카메라·입력 확인)가 모두 정상이었다. 결과 패널이 표시되고 버튼이 정상 동작했다. 항목별 상세는 받지 못했다.
+- 미검증: 문서 검증 2번의 세부(골 볼륨에 머물거나 재진입해도 한 번만 발동, 재시작 후 낙사하면 체크포인트 활성화 전 위치로 복귀), 3번(타이틀 복귀 후 Start를 다시 눌렀을 때 마우스 메뉴 조작과 이전 체크포인트·클리어 상태 미잔존), 4번(Windows Client 패키지에서 타이틀부터 클리어와 복귀까지). 클리어 중 낙사하면 `StageCleared`가 풀려 패널이 사라질 수 있다(낙사 판정은 클리어 중에도 동작). 공중 대쉬와 회전 연출은 플레이 확인 결과를 받지 못했다(회전 방향·눈 비침·`VisualSurfaceNormal`에 따른 팽이형 축 기울어짐 포함).
+- 결정(미구현): 버튼 클릭 같은 이벤트를 인스펙터에서 대상(액션·Native Script·그래프)에 바인딩하는 공통 구조를 만든다. 이벤트 소스는 `UIButton.OnClick`과 콜라이더 `OnTriggerEnter/Stay/Exit` 등이며, Native Script 메서드 노출은 리플렉션을 쓰기로 정했다. 설계 문서와 조사가 먼저다. 지금 `SlimeStageFlow`의 이름 비교는 그 구조로 대체될 임시 방식이다.
+
 ### [2026-12-01] 반투명 표면의 TAA 모션 벡터와 데칼 (S7·S9 남은 한계 해소, 코드 작성만 — 빌드·실행 전)
 
 - 반투명 모션 벡터(S7): `ForwardTransparent` 패스에 제출된 움직인 정적·스킨드 메시를 새 패스 `_TranslucentMotionVectorPass`(반투명 뒤, TAA 앞)가 같은 `_MotionVectors` 타깃에 덧그린다. 이력은 불투명 단계(`RenderMotionVectors`)가 같은 프레임에 반투명 명령도 함께 기록하며(키에 반투명 비트 `1<<62`를 둬 같은 엔티티의 불투명 서브메시와 섞지 않는다), 반투명 단계는 읽기만 한다. 반투명에는 G-Buffer 위치가 없어 위치 비교 대신 반투명 패스 깊이 테스트(LessOrEqual, 쓰기 없음)로 불투명 물체에 가려진 곳을 거른다(`MotionConstants.Options.x`). `temporalAAPS.hlsl`은 하늘 픽셀도 덧그린 값이 있으면 쓴다. 변경: `Renderer.h/.cpp`(`MotionVectorInfo.transparentPass/translucentPhase`), `DeferredSceneRenderer.h/.cpp`, `motionVector.hlsli`, `motionVectorPS.hlsl`, `temporalAAPS.hlsl`.
