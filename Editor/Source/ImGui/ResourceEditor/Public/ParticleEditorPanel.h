@@ -5,6 +5,7 @@
 #include "ParticleEffect.h"
 #include "ParticleEffectComponent.h"
 #include "PreviewViewportWidget.h"
+#include "SplinePointEditor.h"
 #include "CommandHistory.h"
 
 BEGIN(Engine)
@@ -48,12 +49,13 @@ private:
 	bool RestoreSavedResource() override;
 	const char* GetSaveActionId() const override { return "ParticleTimeline.Save"; }
 	ImGuiWindowFlags GetResourceWindowFlags() const override { return ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse; }
-	void OnResourceWindowVisibility(bool visible) override { if (!visible) m_Timeline.Drag.reset(); }
+	void OnResourceWindowVisibility(bool visible) override { if (!visible) { m_Timeline.Drag.reset(); m_SplineDragging = false; } }
 	float GetTimelineDuration() const;
 	void DrawEmitterList();
 	void DrawViewport();
 	void DrawEmitterInspector();
 	void DrawTransportBar();
+	void DrawSpawnShapeOverlay();
 	void DrawTimeline();
 	void ScrubTime(f32 targetTime);
 	void DeleteSelectedEmitter();
@@ -103,6 +105,10 @@ private:
 	float m_RightPaneWidth = 380.0f;
 	float m_TimelineHeight = 200.0f;
 	bool m_IsLooping = false;
+	// 생성 형상 오버레이: 스플라인 제어점 편집기와 드래그 중 여부(드래그 중에는 인스펙터가 이력을 확정하지 않는다)
+	SplinePointEditor m_SplineEditor;
+	bool m_SplineDragging = false;
+	int m_SplineEditorEmitter = -1;
 
 	// 편집 이력 관리
 	CommandHistory m_History;

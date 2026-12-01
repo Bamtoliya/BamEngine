@@ -15,6 +15,8 @@
 #include "PostProcessPipeline.h"
 #include "FileDialogs.h"
 #include "ReflectionPropertyDrawer.h"
+#include "GizmoHelper.h"
+#include "EditorCameraController.h"
 #include "ReflectionRegistry.h"
 #include "ReflectionEditState.h"
 #include <algorithm>
@@ -806,7 +808,7 @@ void ParticleEditorPanel::DrawViewport()
 void ParticleEditorPanel::DrawEmitterInspector()
 {
 	// 입력이 끝나면 이번 편집 세션을 이력 한 건으로 확정한다.
-	if (m_HasPreEditSnapshot && !ImGui::IsAnyItemActive())
+	if (m_HasPreEditSnapshot && !ImGui::IsAnyItemActive() && !m_SplineDragging)
 		PushSnapshot(LOCAL("History.Command.EditProperty"));
 
 	auto* effect = m_EffectHandle.Get();
@@ -831,6 +833,64 @@ void ParticleEditorPanel::DrawEmitterInspector()
 	ImGui::Separator();
 
 	// 그리기 전 상태. 이번 프레임에 처음 바뀌면 편집 세션의 시작 상태가 된다.
+	DrawSpawnShapeOverlay();
+}
+
+void ParticleEditorPanel::DrawSpawnShapeOverlay()
+{
+	auto* effect = m_EffectHandle.Get();
+	auto* emitter = effect ? effect->GetEmitter(m_SelectedEmitterIndex) : nullptr;
+	auto* camController = m_PreviewWidget.GetCameraController();
+	const auto camera = camController ? camController->GetCameraBuffer() : std::optional<CameraBuffer>{};
+	auto* scene = m_PreviewWidget.GetScene();
+	if (!emitter || !camera || !scene || !m_PreviewEntity)
+	{
+		m_SplineEditor.ResetSelection();
+		m_SplineDragging = false;
+		return;
+	}
+	if (m_SplineEditorEmitter != m_SelectedEmitterIndex)
+	{
+		m_SplineEditor.ResetSelection();
+		m_SplineEditorEmitter = m_SelectedEmitterIndex;
+	}
+
+	// 형상은 이미터 로컬 좌표이므로 프리뷰 엔티티의 월드 행렬로 보낸다.
+	Engine::mat4 world(1.0f);
+	const auto handle = m_PreviewEntity->GetEntityHandle();
+	if (const auto* worldTransform = scene->GetRegistry().try_get<Engine::WorldTransformComponent>(handle)) world = worldTransform->worldMatrix;
+	else if (const auto* transform = scene->GetRegistry().try_get<Engine::TransformComponent>(handle)) world = transform->GetLocalMatrix();
+
+	const ImVec2 origin = m_PreviewWidget.GetViewportScreenPos();
+	const ImVec2 size = m_PreviewWidget.GetViewportSize();
+	const auto& viewProj = camera->viewProjMatrix;
+	const Engine::vec3 center(world[3]);
+	auto* drawList = ImGui::GetWindowDrawList();
+	constexpr ImU32 shapeColor = IM_COL32(25, 230, 255, 255);
+
+	if (emitter->spawnShape != Engine::EParticleSpawnShape::Spline)
+	{
+		m_SplineEditor.ResetSelection();
+		m_SplineDragging = false;
+		if (emitter->spawnShape == Engine::EParticleSpawnShape::Sphere)
+			GizmoHelper::DrawWireSphere(drawList, center, emitter->spawnShapeRadius * glm::length(Engine::vec3(world[0])), viewProj, origin, size, shapeColor);
+		else if (emitter->spawnShape == Engine::EParticleSpawnShape::Box)
+			GizmoHelper::DrawWireBox(drawList, center, emitter->spawnShapeExtents, world, viewProj, origin, size, shapeColor);
+		return;
+	}
+
+	// Changed인 프레임에 점이 이미 바뀌므로 편집 전 상태는 Draw 전에 잡아 둔다. 입력이 없는 프레임에는 복사하지 않는다.
+	const bool canEdit = m_PreviewWidget.IsHovered() || m_SplineDragging;
+	auto before = canEdit ? CaptureSnapshot() : std::vector<Engine::ParticleEmitterData>{};
+	const auto result = m_SplineEditor.Draw("ParticleSplineGizmo", emitter->spawnSplinePoints, emitter->spawnSplineClosed, world,
+		*camera, origin, size, camController->IsOrthographic(), m_PreviewWidget.IsHovered());
+	m_SplineDragging = result.Using;
+	if (result.Changed && !m_HasPreEditSnapshot)
+	{
+		m_PreEditSnapshot = std::move(before);
+		m_HasPreEditSnapshot = true;
+	}
+	if (result.DragEnded) PushSnapshot(LOCAL("History.Command.EditProperty"));
 	auto before = CaptureSnapshot();
 	bool changed = false;
 

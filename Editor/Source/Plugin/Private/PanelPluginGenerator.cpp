@@ -3,6 +3,7 @@
 #include "PluginDiscovery.h"
 #include "Editor_Macros.h"
 #include "Functions.h"
+#include "Unicode.h"
 #include "Logger.h"
 
 #include <glaze/glaze.hpp>
