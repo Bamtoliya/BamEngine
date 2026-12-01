@@ -532,11 +532,10 @@ namespace Engine
             if (!ProjectDescriptorDetail::WriteUtf8File(sourceDir / "CMakeLists.txt", rootCMake, outError))
                 return false;
 
+            // 이 폴더 아래 .h/.cpp는 자동으로 모이고, 리플렉션 어노테이션(CLASS/STRUCT/ENUM/PROPERTY/FUNCTION)이 있는 헤더는 생성 대상이 된다.
             const std::string moduleCMake =
-                "add_library(" + moduleName + " SHARED\n"
-                "    " + moduleName + ".cpp\n"
-                ")\n"
-                "bamengine_configure_game_module(" + moduleName + " \"${CMAKE_CURRENT_SOURCE_DIR}/../..\")\n";
+                "# Sources and reflection headers under this folder are collected automatically (see bamengine_add_game_module).\n"
+                "bamengine_add_game_module(" + moduleName + " \"${CMAKE_CURRENT_SOURCE_DIR}/../..\")\n";
 
             if (!ProjectDescriptorDetail::WriteUtf8File(moduleDir / "CMakeLists.txt", moduleCMake, outError))
                 return false;

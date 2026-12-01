@@ -32,7 +32,7 @@ public:
 
     // 인스펙터 목록용: 대상 종류별 후보(정렬, 중복 없음).
     // Function: EVENT_CALLABLE 함수 id. Graph: 그 엔티티의 GraphBindingComponent 그래프에 있는 Event.OnCustomEvent 태그(world와 entity 필요).
-    // Script(스크립트 메서드)는 구현 전이라 항상 비어 있다(EventBindingPlan.md 5단계).
+    // Script: 그 엔티티의 NativeScriptComponent 스크립트 클래스에서 EVENT_METHOD가 붙은 멤버 함수 이름(world와 entity 필요).
     static std::vector<std::string> GetTargetCandidates(EEventBindingKind kind, const entt::registry* world = nullptr, entt::entity entity = entt::null);
 };
 END

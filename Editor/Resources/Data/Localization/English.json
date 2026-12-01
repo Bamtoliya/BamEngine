@@ -1081,7 +1081,7 @@
         "Inspector.EventBindingNoEvents": "No events are registered.",
         "Inspector.EventBindingNoFunctions": "No functions are exposed. Load a module that declares EVENT_CALLABLE functions.",
         "Inspector.EventBindingNoGraphEvents": "No graph events. Add a Graph Binding to this entity and an On Custom Event node with a tag to its graph.",
-        "Inspector.EventBindingScriptUnsupported": "Script method targets are not supported yet.",
+        "Inspector.EventBindingNoScriptMethods": "No script methods. Add a Native Script to this entity whose reflected class declares a method marked EVENT_METHOD.",
         "Inspector.EventBindingUnavailable": "Saved target is unavailable: {}",
         "Inspector.FontCanvasPreview": "The selected font is previewed on the canvas in UI View.",
         "Inspector.FontSystemDefault": "System default (Malgun Gothic)",

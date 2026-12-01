@@ -1081,7 +1081,7 @@
         "Inspector.EventBindingNoEvents": "등록된 이벤트가 없습니다.",
         "Inspector.EventBindingNoFunctions": "노출된 함수가 없습니다. EVENT_CALLABLE 함수를 선언한 모듈을 로드하세요.",
         "Inspector.EventBindingNoGraphEvents": "그래프 이벤트가 없습니다. 이 엔티티에 그래프 바인딩을 추가하고 그래프에 태그가 있는 '커스텀 이벤트 발생 시' 노드를 추가하세요.",
-        "Inspector.EventBindingScriptUnsupported": "스크립트 메서드 대상은 아직 지원하지 않습니다.",
+        "Inspector.EventBindingNoScriptMethods": "스크립트 메서드가 없습니다. 이 엔티티에 네이티브 스크립트를 추가하고 그 스크립트 클래스를 리플렉션에 등록해 EVENT_METHOD가 붙은 메서드를 선언하세요.",
         "Inspector.EventBindingUnavailable": "저장된 대상을 사용할 수 없습니다: {}",
         "Inspector.FontCanvasPreview": "선택한 글꼴은 UI 뷰의 캔버스에서 미리 볼 수 있습니다.",
         "Inspector.FontSystemDefault": "시스템 기본값 (맑은 고딕)",

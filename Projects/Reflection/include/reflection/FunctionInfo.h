@@ -79,6 +79,61 @@ namespace reflection
             static std::type_index ReturnType() { return typeid(Result); }
         };
 
+        // 멤버 함수의 타입 소거 호출. 인자 규칙은 DynamicFreeBinding과 같다(스칼라·숫자 std::array·std::string).
+        // object는 Owner를 가리키는 void*여야 한다(다중 상속이면 호출자가 Owner 기준 주소를 넘긴다).
+        template<typename T> struct DynamicMemberBinding { static constexpr bool Supported = false; };
+        template<typename Result, typename Owner, typename... Args>
+        struct DynamicMemberBinding<Result(Owner::*)(Args...)>
+        {
+            static constexpr bool Supported = std::is_class_v<Owner> &&
+                ((std::is_scalar_v<Args> || NumericArrayResult<Args>::value ||
+                    std::is_same_v<std::remove_cv_t<Args>, std::string>) && ...);
+
+            template<auto Function, std::size_t... I>
+            static DynamicInvocationResult Call(void* object, std::span<const std::any> args, std::index_sequence<I...>)
+            {
+                if (!object)
+                    return { DynamicInvocationError::NotBound, {}, "Object is null." };
+                if (args.size() != sizeof...(Args))
+                    return { DynamicInvocationError::ArgumentCount, {}, "Argument count mismatch." };
+                if (!(std::any_cast<std::remove_cv_t<Args>>(&args[I]) && ...))
+                    return { DynamicInvocationError::ArgumentType, {}, "Argument type mismatch." };
+                try
+                {
+                    auto& owner = *static_cast<Owner*>(object);
+                    if constexpr (std::is_void_v<Result>)
+                    {
+                        (owner.*Function)(*std::any_cast<std::remove_cv_t<Args>>(&args[I])...);
+                        return {};
+                    }
+                    else
+                        return { DynamicInvocationError::None,
+                            (owner.*Function)(*std::any_cast<std::remove_cv_t<Args>>(&args[I])...), {} };
+                }
+                catch (const std::exception& error)
+                {
+                    return { DynamicInvocationError::Exception, {}, error.what() };
+                }
+                catch (...)
+                {
+                    return { DynamicInvocationError::Exception, {}, "Native function threw an unknown exception." };
+                }
+            }
+
+            template<auto Function>
+            static DynamicInvocationResult Invoke(void* object, std::span<const std::any> args)
+            {
+                return Call<Function>(object, args, std::index_sequence_for<Args...>{});
+            }
+            static std::vector<std::type_index> Parameters() { return { typeid(std::remove_cv_t<Args>)... }; }
+            static std::type_index ReturnType() { return typeid(Result); }
+        };
+
+        template<typename Result, typename Owner, typename... Args>
+        struct DynamicMemberBinding<Result(Owner::*)(Args...) const> : DynamicMemberBinding<Result(Owner::*)(Args...)>
+        {
+        };
+
         template<typename T>
         struct SupportedMember : std::false_type
         {
@@ -156,6 +211,14 @@ namespace reflection
         {
             return m_dynamicInvoke ? m_dynamicInvoke(args) :
                 DynamicInvocationResult{ DynamicInvocationError::NotBound, {}, "Dynamic free/static binding unavailable." };
+        }
+
+        // 객체 포인터(Owner를 가리키는 void*)를 받는 멤버 함수의 동적 호출. 자유·정적 함수는 InvokeDynamicWithoutObject를 쓴다.
+        [[nodiscard]] bool CanInvokeDynamic() const noexcept { return m_dynamicMemberInvoke != nullptr; }
+        [[nodiscard]] DynamicInvocationResult InvokeDynamic(void* object, std::span<const std::any> args) const
+        {
+            return m_dynamicMemberInvoke ? m_dynamicMemberInvoke(object, args) :
+                DynamicInvocationResult{ DynamicInvocationError::NotBound, {}, "Dynamic member binding unavailable." };
         }
 
         [[nodiscard]]
@@ -309,6 +372,7 @@ namespace reflection
     private:
         std::any m_callable;
         DynamicInvocationResult (*m_dynamicInvoke)(std::span<const std::any>) = nullptr;
+        DynamicInvocationResult (*m_dynamicMemberInvoke)(void*, std::span<const std::any>) = nullptr;
         std::vector<std::type_index> m_parameterTypes;
         std::type_index m_returnType{ typeid(void) };
         
@@ -336,6 +400,13 @@ namespace reflection
             function.m_dynamicInvoke = &Dynamic::template Invoke<Member>;
             function.m_parameterTypes = Dynamic::Parameters();
             function.m_returnType = Dynamic::ReturnType();
+        }
+        using DynamicMember = detail::DynamicMemberBinding<decltype(Member)>;
+        if constexpr (DynamicMember::Supported)
+        {
+            function.m_dynamicMemberInvoke = &DynamicMember::template Invoke<Member>;
+            function.m_parameterTypes = DynamicMember::Parameters();
+            function.m_returnType = DynamicMember::ReturnType();
         }
         return function;
     }

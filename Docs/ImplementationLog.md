@@ -2,6 +2,17 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-02] 이벤트 바인딩 5단계 Script 대상과 게임 모듈 자동 Glob·리플렉션 파이프라인 (사용자 "확인했다" 보고, 항목별 결과 미수령)
+
+- **검증 상태:** 사용자가 변경을 확인했다고 보고하고 기록·커밋을 요청했다. 빌드 로그, 생성된 `*.gen.cpp` 내용, PIE에서 `OnGoalReached` 호출 횟수 등 항목별 수치·로그는 받지 못했다. 아래 "미검증"은 그 때문에 남긴다.
+- **리플렉션 라이브러리:** `FunctionInfo::InvokeDynamic(void* object, span<const any>)`와 `CanInvokeDynamic()`을 추가했다(`DynamicMemberBinding`, const 멤버 포함, 인자 규칙은 자유 함수와 같다). 객체 주소는 함수를 선언한 클래스(Owner) 주소여야 한다. `Projects/Reflection/README.md` 갱신.
+- **Script 대상:** `EVENT_METHOD`(`META("Event.Callable", true)`)를 붙인 인자 없는 멤버 함수가 대상이다. `NativeScriptRegistry::GetEventMethods(id)`는 팩토리로 임시 인스턴스를 만들어 `typeid`를 id별로 캐시한 뒤 후보를 돌려주고, `InvokeEventMethod`는 실제 스크립트 인스턴스의 `typeid`로 `FindType` 후 `InvokeDynamic`을 호출한다(`dynamic_cast<void*>` 주소). 경로: `EventBindingSystem::Dispatch` → `NativeScriptSystem::InvokeEventMethod`(실행 중 스크립트가 없으면 경고 로그). 인스펙터는 대상 종류가 Script이면 그 엔티티의 `NativeScriptComponent` 스크립트 메서드를 콤보로 보이고, 후보가 없으면 경고(`Inspector.EventBindingNoScriptMethods`, `Editor.Inspector.csv`에만 반영)를 낸다. 후보 제공 함수의 인자는 종류(`EEventBindingKind`)를 받도록 바뀌었다.
+- **게임 모듈 파이프라인:** `Engine/CMake/BamEngineConfig.cmake`에 `bamengine_add_game_module(<타깃> <프로젝트 루트>)`를 추가했다. 모듈 폴더 아래 `.h/.hpp/.inl/.cpp`를 `GLOB_RECURSE CONFIGURE_DEPENDS`로 모으고(`out`·`build`·`Generated`·숨김 폴더 제외), 줄 시작이 `CLASS(`·`STRUCT(`·`ENUM(`·`PROPERTY(`·`FUNCTION(`인 헤더를 `reflection_generate`에 자동으로 넘긴다. 모듈 폴더와 `Public` 폴더를 인클루드에 더하고 `<타깃>_REFLECTION_ENABLED`를 설정한다. 새 프로젝트 스캐폴드(`ProjectDescriptor.cpp`)와 ProjectSlime 모듈 CMake가 이 함수 한 줄을 쓰도록 바꿨다. 계기: ProjectSlime의 `MyScript`가 리플렉션 생성에서 빠진 원인이 손으로 관리하는 `HEADERS` 목록이었다.
+- **문서:** `EventBindingPlan.md` Native Script 절, `APIReference/Core/ProjectModule.md`, `UserGuide/CppDevelopment.md`.
+- **ProjectSlime(저장소 밖):** `MyScript.h/.cpp`(`#pragma once`, `FUNCTION(EVENT_METHOD) OnGoalReached`, 팩토리), `ProjectSlimeModule.cpp`에서 `slime.MyScript` 등록·해제. 이 파일들은 이 저장소 커밋에 포함되지 않는다.
+- **알려진 한계:** 스크립트 클래스는 헤더에 `CLASS()`로 선언해야 한다(`.cpp` 익명 네임스페이스 클래스는 생성기가 보지 못한다). 기반 클래스의 반사 멤버를 파생 스크립트로 부르는 경우는 지원하지 않는다(타입 정확 일치). `GetEventMethods`는 임시 인스턴스를 만들어 생성자 부작용이 있으면 영향을 준다. 모듈은 `Register_<모듈>`을 `OnLoad`에서 직접 호출해야 한다(스캐폴드 기본 `.cpp`에는 없음). 생성된 인스펙터 로캘 JSON에는 옛 키(`EventBindingScriptUnsupported`)가 남아 있어 재생성 때 정리된다.
+- **미검증:** 외부 SDK 경로(`BamEngineConfig`)에서의 구성·빌드, 스캐폴드로 새로 만든 모듈의 구성, `final` ScriptableEntity 파생 클래스에 대한 코드 생성, 호출된 메서드가 자기 스크립트 컴포넌트를 제거하는 경우, 6단계(충돌 소스·값 인자)는 시작하지 않았다.
+
 ### [2026-12-02] 이벤트 바인딩 1·2·3·4단계 구현과 PIE 검증 (함수·그래프 대상, 트리거·UI 클릭 소스, 인스펙터 콤보)
 
 - 구조: `EventBindingComponent`(바인딩 목록: event, kind, target, enabled)와 `EventBindingSystem::Dispatch`. 소스가 이벤트 이름과 함께 부르면 일치하는 바인딩을 실행한다. 대상은 이름 문자열로 저장한다(모듈 언로드·프리팹에 안전). 설계는 `Docs/EventBindingPlan.md`.

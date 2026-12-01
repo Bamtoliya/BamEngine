@@ -78,6 +78,76 @@ function(bamengine_configure_game_module TARGET_NAME PROJECT_ROOT)
     message(STATUS "[BamEngine SDK] Module output: ${_module_output}")
 endfunction()
 
+# ------------------------------------------------------------
+# Game module helper (auto glob + auto reflection)
+# ------------------------------------------------------------
+
+# 호출한 CMakeLists.txt가 있는 폴더 아래의 .h/.hpp/.inl/.cpp를 모아 SHARED 모듈 타깃을 만든다.
+#  - 새 파일은 CONFIGURE_DEPENDS로 다음 빌드에서 자동으로 들어간다. out/build/Generated/숨김 폴더는 제외한다.
+#  - 줄 시작이 CLASS( STRUCT( ENUM( PROPERTY( FUNCTION( 인 헤더를 reflection_generate에 자동으로 넘긴다(엔진의 ReflectionBuild.cmake와 같은 규칙).
+#    생성기나 clang 리소스를 찾지 못하면 건너뛰고 <TARGET>_REFLECTION_ENABLED를 설정하지 않는다.
+#  - 인클루드: 모듈 폴더와, 그 아래 Public 폴더(Private 하위는 제외). Public/Private 분리는 선택이다.
+#  - 출력 경로와 런타임 설정은 bamengine_configure_game_module이 맡는다.
+function(bamengine_add_game_module TARGET_NAME PROJECT_ROOT)
+    set(_module_dir "${CMAKE_CURRENT_SOURCE_DIR}")
+    file(GLOB_RECURSE _module_headers CONFIGURE_DEPENDS
+        "${_module_dir}/*.h" "${_module_dir}/*.hpp" "${_module_dir}/*.inl")
+    file(GLOB_RECURSE _module_sources CONFIGURE_DEPENDS "${_module_dir}/*.cpp")
+    foreach(_list _module_headers _module_sources)
+        list(FILTER ${_list} EXCLUDE REGEX "/(out|build|Generated|[.][^/]*)/")
+    endforeach()
+
+    add_library(${TARGET_NAME} SHARED ${_module_headers} ${_module_sources})
+    source_group(TREE "${_module_dir}" FILES ${_module_headers} ${_module_sources})
+    target_include_directories(${TARGET_NAME} PRIVATE "${_module_dir}")
+
+    set(_public_dirs)
+    set(_reflection_headers)
+    foreach(_header IN LISTS _module_headers)
+        get_filename_component(_header_dir "${_header}" DIRECTORY)
+        if(_header_dir MATCHES "/Public(/|$)" AND NOT _header_dir MATCHES "/Private(/|$)")
+            list(APPEND _public_dirs "${_header_dir}")
+        endif()
+
+        file(STRINGS "${_header}" _reflection_marker
+            LIMIT_COUNT 1
+            REGEX "^[ 	]*(CLASS|STRUCT|ENUM|PROPERTY|FUNCTION)[ 	]*\\("
+        )
+        if(_reflection_marker)
+            list(APPEND _reflection_headers "${_header}")
+        endif()
+    endforeach()
+    if(_public_dirs)
+        list(REMOVE_DUPLICATES _public_dirs)
+        target_include_directories(${TARGET_NAME} PRIVATE ${_public_dirs})
+    endif()
+
+    # 어노테이션을 추가하거나 지운 기존 헤더도 다시 검사한다.
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${_module_headers})
+
+    bamengine_configure_game_module(${TARGET_NAME} "${PROJECT_ROOT}")
+
+    if(_reflection_headers AND COMMAND reflection_generate
+       AND NOT "${BAMENGINE_REFLECTION_GENERATOR}" STREQUAL ""
+       AND NOT "${BAMENGINE_CLANG_RESOURCE_DIR}" STREQUAL "")
+        list(SORT _reflection_headers)
+        reflection_generate(
+            TARGET ${TARGET_NAME}
+            MODULE ${TARGET_NAME}
+            GENERATOR "${BAMENGINE_REFLECTION_GENERATOR}"
+            RESOURCE_DIR "${BAMENGINE_CLANG_RESOURCE_DIR}"
+            TYPE_LIST_METADATA Component
+            CXX_STANDARD 23
+            HEADERS ${_reflection_headers}
+            HEADER_INCLUDE_ROOT "${_module_dir}"
+            OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/Generated/$<CONFIG>"
+            VISIBILITY PRIVATE
+        )
+        set(${TARGET_NAME}_REFLECTION_ENABLED ON PARENT_SCOPE)
+        message(STATUS "[BamEngine SDK] Reflection headers for ${TARGET_NAME}: ${_reflection_headers}")
+    endif()
+endfunction()
+
 # In-tree consumers already have the real Engine target.
 if(TARGET BamEngine::Engine)
     set(BamEngine_FOUND TRUE)

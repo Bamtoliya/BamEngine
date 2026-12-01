@@ -829,6 +829,7 @@ if (setter != nullptr && setter->CanInvoke())
 - `InvokeWithoutObject`: void를 반환하는 정적·자유 함수
 - `InvokeValueWithoutObject<Result>`: 스칼라 값을 반환하는 정적·자유 함수
 - `InvokeDynamicWithoutObject`: 스칼라 값·숫자 std::array 인자를 받는 정적·자유 함수의 동적 호출
+- `InvokeDynamic(void* object, args)`: 같은 인자 규칙의 멤버 함수(const 포함) 동적 호출. `CanInvokeDynamic()`로 확인한다.
 
 스칼라는 숫자, enum, 포인터 등을 포함합니다.
 문자열·일반 사용자 정의 객체의 값 반환과 참조 반환은 현재 지원하지 않습니다.
@@ -849,7 +850,8 @@ ref-qualified 멤버 함수 등은 현재 호출 바인딩 대상에서 제외�
 `std::span<const std::any>`로 값을 전달하며 개수와 네이티브 자료형을 정확히 검사합니다.
 `GetParameterCppTypes()`와 `GetReturnCppType()`은 이 바인딩의 실제 C++ 타입을 제공합니다.
 `DynamicInvocationResult`는 반환값을 `std::any`로 소유하고, 인자 오류와 사용자 예외를 Error/Message로 보고합니다.
-void 반환은 성공하면서 Value가 비어 있습니다. 멤버 함수와 일반 클래스 값 인자는 아직 동적 호출하지 않습니다.
+void 반환은 성공하면서 Value가 비어 있습니다. 일반 클래스 값 인자는 아직 동적 호출하지 않습니다.
+멤버 함수의 `InvokeDynamic`은 `object`가 **함수를 선언한 클래스(Owner)를 가리키는 주소**여야 합니다. 다중 상속이나 기반 클래스 포인터에서 넘길 때는 `dynamic_cast<void*>`로 가장 파생된 객체 주소를 얻거나 Owner로 변환한 뒤 넘기십시오. 객체가 null이면 NotBound 오류를 돌려줍니다.
 기존 `CanInvoke()`의 타입 지정 호출 지원 여부와 동적 호출 가능 여부를 혼동하지 않아야 합니다.
 생성기의 ReturnType은 원래 표기이고 CanonicalReturnType은 별칭을 해석한 표기입니다.
 

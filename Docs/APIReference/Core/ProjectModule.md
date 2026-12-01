@@ -31,7 +31,7 @@ cmake -S D:/Games/MyGame/Source -B D:/Games/MyGame/Build -G Ninja `
   -DBAMENGINE_BUILD_DIR=D:/BamEngine/out/build/x64-ninja-debug
 cmake --build D:/Games/MyGame/Build
 ```
-`find_package(BamEngine REQUIRED PATHS "${BAMENGINE_ROOT}/Engine/CMake")`와 `bamengine_configure_game_module(target, projectRoot)`를 scaffold가 사용한다. 같은 compiler/ABI/CRT/config를 사용한다. `BamEngineConfig.cmake`가 Debug를 우선 선택하는 구조(A04), projectTemplate 인자가 무시되는 문제(A05), C++20 scaffold와 실제 엔진 공개 헤더 요구 수준의 호환성은 확인 필요.
+`find_package(BamEngine REQUIRED PATHS "${BAMENGINE_ROOT}/Engine/CMake")`와 `bamengine_add_game_module(target, projectRoot)`를 scaffold가 사용한다(2026-12-02, 빌드 전 코드 작성). 이 함수는 호출한 폴더 아래의 `.h/.hpp/.inl/.cpp`를 `GLOB_RECURSE CONFIGURE_DEPENDS`로 모아 SHARED 타깃을 만들고(`out`·`build`·`Generated`·숨김 폴더 제외), 줄 시작이 `CLASS(`·`STRUCT(`·`ENUM(`·`PROPERTY(`·`FUNCTION(`인 헤더를 `reflection_generate`에 자동으로 넘기며(생성기를 찾지 못하면 건너뛰고 `<target>_REFLECTION_ENABLED`를 설정하지 않는다), 모듈 폴더와 `Public` 폴더를 인클루드에 추가한 뒤 `bamengine_configure_game_module`을 호출한다. 생성된 `<모듈>.gen.h`의 `Register_<모듈>`은 모듈 코드(`OnLoad`)가 직접 호출해야 한다. 같은 compiler/ABI/CRT/config를 사용한다. `BamEngineConfig.cmake`가 Debug를 우선 선택하는 구조(A04), projectTemplate 인자가 무시되는 문제(A05), C++20 scaffold와 실제 엔진 공개 헤더 요구 수준의 호환성은 확인 필요.
 
 ## 관련 소스
 - [PlatformPath.h](https://github.com/Bamtoliya/BamEngine/blob/770e3adb81e3a4e9ea692996df09942e74587f28/Engine/Source/Core/Path/Public/PlatformPath.h) — `Engine/Source/Core/Path/Public/PlatformPath.h`

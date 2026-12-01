@@ -72,7 +72,15 @@ EventBinding
 1. **동적 멤버 호출이 없다.** `FunctionInfo`에 객체 포인터를 받는 타입 소거 호출(`InvokeDynamic(void* object, span<const any>)`)을 추가해야 한다. 자유 함수용 `DynamicFreeBinding`과 같은 방식으로 멤버 함수 포인터에 대해 생성한다. 이는 **리플렉션 라이브러리(`Projects/Reflection`)의 변경**이다.
 2. **스크립트 id와 리플렉션 타입의 연결이 없다.** `NativeScriptRegistry`는 id → 팩토리만 안다. 등록 시 반사된 타입 이름을 함께 받거나 id를 타입 이름으로 고정해야 한다. 또 `ScriptableEntity` 파생 클래스를 코드 생성기가 처리하는지(가상 소멸자가 있는 일반 클래스) 아직 확인하지 못했다.
 
-두 가지가 해결될 때까지 이 대상은 구현하지 않는다. 막히는 경우의 대안은 스크립트가 `OnCreate`에서 이름을 직접 등록하는 방식이지만, 이번에는 리플렉션으로 정했으므로 코드 생성기 확인 결과에 따라 다시 판단한다.
+**5단계 코드 작성(2026-12-02, 빌드·실행 전)** — 확인한 사실과 결정:
+- 스크립트 클래스는 지금까지 모두 `.cpp`의 익명 네임스페이스에 있어(예: `TriggerProbeScript.cpp`) 코드 생성기(헤더만 스캔)가 보지 못한다. 이벤트 바인딩 대상이 되려면 스크립트 클래스를 **헤더에 `CLASS(...)`로 선언**하고 `REFLECT_BODY()`와 `FUNCTION(EVENT_METHOD) void 이름();`을 넣어야 한다. 생성기의 CLASS 패턴은 기반 클래스 지정자(`: public ScriptableEntity`)를 허용하는 것으로 읽었으나 실제 생성은 빌드로 확인한다.
+- 1번(동적 멤버 호출): `FunctionInfo::InvokeDynamic(void* object, span<const any>)`, `CanInvokeDynamic()`. 인자 규칙은 자유 함수와 같다.
+- 2번(id ↔ 타입 연결): 등록 방식을 바꾸지 않고, 처음 목록을 만들 때 팩토리로 임시 인스턴스를 만들어 `typeid(*instance)`를 id별로 캐시한다(`NativeScriptRegistry::GetEventMethods`). 호출은 실제 인스턴스의 `typeid`로 `FindType`한다(`InvokeEventMethod`). 스크립트 클래스가 리플렉션에 등록되지 않으면 목록은 비고 호출은 경고 로그를 남긴다.
+- 호출 주소는 `dynamic_cast<void*>`로 가장 파생된 객체를 쓴다. 리플렉션이 이 클래스의 멤버를 등록하므로 Owner 주소와 같다. 기반 클래스의 반사된 멤버를 파생 스크립트로 부르는 경우는 지원하지 않는다(타입 정확 일치만).
+- 표시: `EVENT_METHOD`(`META("Event.Callable", true)`). 이름이 대상 문자열이다. 인자는 없어야 한다.
+- 호출 경로: `EventBindingSystem::Dispatch` → `NativeScriptSystem::InvokeEventMethod`(같은 엔티티의 실행 중 스크립트를 `GetOrCreate`로 얻는다, 처음이면 OnCreate까지 실행).
+
+예전 메모(이전 상태): 두 가지가 해결될 때까지 이 대상은 구현하지 않는다. 막히는 경우의 대안은 스크립트가 `OnCreate`에서 이름을 직접 등록하는 방식이지만, 이번에는 리플렉션으로 정했으므로 코드 생성기 확인 결과에 따라 다시 판단한다.
 
 ### 그래프 대상
 

@@ -15,7 +15,7 @@ Inspector,ElapsedSeconds,(%.2fs),(%.2f초)
 Inspector,EventBindingNoEvents,No events are registered.,등록된 이벤트가 없습니다.
 Inspector,EventBindingNoFunctions,No functions are exposed. Load a module that declares EVENT_CALLABLE functions.,노출된 함수가 없습니다. EVENT_CALLABLE 함수를 선언한 모듈을 로드하세요.
 Inspector,EventBindingNoGraphEvents,"No graph events. Add a Graph Binding to this entity and an On Custom Event node with a tag to its graph.",그래프 이벤트가 없습니다. 이 엔티티에 그래프 바인딩을 추가하고 그래프에 태그가 있는 '커스텀 이벤트 발생 시' 노드를 추가하세요.
-Inspector,EventBindingScriptUnsupported,Script method targets are not supported yet.,스크립트 메서드 대상은 아직 지원하지 않습니다.
+Inspector,EventBindingNoScriptMethods,"No script methods. Add a Native Script to this entity whose reflected class declares a method marked EVENT_METHOD.",스크립트 메서드가 없습니다. 이 엔티티에 네이티브 스크립트를 추가하고 그 스크립트 클래스를 리플렉션에 등록해 EVENT_METHOD가 붙은 메서드를 선언하세요.
 Inspector,EventBindingUnavailable,Saved target is unavailable: {},저장된 대상을 사용할 수 없습니다: {}
 Inspector,FontCanvasPreview,The selected font is previewed on the canvas in UI View.,선택한 글꼴은 UI 뷰의 캔버스에서 미리 볼 수 있습니다.
 Inspector,FontSystemDefault,System default (Malgun Gothic),시스템 기본값 (맑은 고딕)

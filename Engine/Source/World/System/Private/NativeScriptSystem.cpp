@@ -133,6 +133,18 @@ void Engine::NativeScriptSystem::OnUpdate(entt::registry&, const vector<Scene*>&
     }
 }
 
+void Engine::NativeScriptSystem::InvokeEventMethod(Scene& scene, entt::entity self, const std::string& method)
+{
+    const auto execution = GetOrCreate(scene, self);
+    auto* instance = execution.Get();
+    if (!instance)
+    {
+        BAM_LOG(Warn, "NativeScript", "EventMethod", "'{}' ignored: entity has no running native script.", method);
+        return;
+    }
+    NativeScriptRegistry::InvokeEventMethod(*instance, method);
+}
+
 void Engine::NativeScriptSystem::DispatchTrigger(Scene& scene, entt::entity self, entt::entity other, ETriggerEventType type)
 {
     const auto execution = GetOrCreate(scene, self);

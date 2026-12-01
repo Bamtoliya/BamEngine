@@ -1,5 +1,6 @@
 #pragma once
 
+#include "EventBindingComponent.h"
 #include "ReflectionEditState.h"
 #include <glm/glm.hpp>
 #include <functional>
@@ -51,13 +52,13 @@ namespace Editor
     class EventBindingGraphTagsScope
     {
     public:
-        explicit EventBindingGraphTagsScope(const std::function<std::vector<std::string>()>* provider);
+        explicit EventBindingGraphTagsScope(const std::function<std::vector<std::string>(Engine::EEventBindingKind)>* provider);
         ~EventBindingGraphTagsScope();
         EventBindingGraphTagsScope(const EventBindingGraphTagsScope&) = delete;
         EventBindingGraphTagsScope& operator=(const EventBindingGraphTagsScope&) = delete;
 
     private:
-        const std::function<std::vector<std::string>()>* m_Previous;
+        const std::function<std::vector<std::string>(Engine::EEventBindingKind)>* m_Previous;
     };
 
     class ReflectionPropertyDrawer

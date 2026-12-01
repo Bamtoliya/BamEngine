@@ -37,7 +37,7 @@ IMPLEMENT_MODULE(SandboxModule)
 
 ## 모듈 빌드
 
-생성된 `Source/CMakeLists.txt`는 `find_package(BamEngine REQUIRED PATHS "${BAMENGINE_ROOT}/Engine/CMake")`를 사용한다. 외부 모듈의 `bamengine_configure_game_module`은 `BamEngine::Engine`을 링크하고 `Binaries/Win64/<역할>/<구성>`에 출력한다.
+생성된 `Source/CMakeLists.txt`는 `find_package(BamEngine REQUIRED PATHS "${BAMENGINE_ROOT}/Engine/CMake")`를 사용한다. 외부 모듈의 `bamengine_add_game_module`은 모듈 폴더 아래 `.h/.cpp`를 자동으로 모으고(새 파일은 다음 빌드에서 반영), 리플렉션 어노테이션(`CLASS(`, `STRUCT(`, `ENUM(`, `PROPERTY(`, `FUNCTION(`)이 줄 시작에 있는 헤더를 리플렉션 생성 대상으로 자동 추가한다. 내부에서 `bamengine_configure_game_module`이 `BamEngine::Engine`을 링크하고 `Binaries/Win64/<역할>/<구성>`에 출력한다. 폴더 구조는 자유이며 `Public` 폴더가 있으면 인클루드에 추가한다.
 
 아래는 SDK에 정의된 변수를 사용하는 별도 프로젝트 configure/build 예시다. 실제 실행은 하지 않았으며 MSVC 개발 환경 및 빌드된 엔진이 필요하다.
 

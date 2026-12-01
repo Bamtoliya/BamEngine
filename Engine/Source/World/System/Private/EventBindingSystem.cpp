@@ -3,6 +3,8 @@
 #include "EventBindingComponent.h"
 #include "GraphBindingComponent.h"
 #include "GraphSystem.h"
+#include "NativeScriptComponent.h"
+#include "NativeScriptSystem.h"
 #include "Logger.h"
 #include "ReflectionRegistry.h"
 #include "Scene.h"
@@ -77,7 +79,7 @@ void EventBindingSystem::Dispatch(Scene& scene, entt::entity self, entt::entity 
         if (!binding.enabled || binding.event != eventName || binding.target.empty()) continue;
         if (binding.kind == EEventBindingKind::Function) InvokeFunction(binding.target);
         else if (binding.kind == EEventBindingKind::Graph) GraphSystem::DispatchCustomEvent(&scene, self, binding.target);
-        // Script는 아직 지원하지 않는다(EventBindingPlan.md 5단계)
+        else if (binding.kind == EEventBindingKind::Script) NativeScriptSystem::InvokeEventMethod(scene, self, binding.target);
     }
 }
 
@@ -98,6 +100,12 @@ std::vector<std::string> EventBindingSystem::GetTargetCandidates(EEventBindingKi
         const auto* graphBinding = world && world->valid(entity) ? world->try_get<GraphBindingComponent>(entity) : nullptr;
         auto* graphSystem = SystemManager::Get().GetSystem<GraphSystem>();
         if (graphBinding && graphSystem) ids = graphSystem->GetCustomEventTags(graphBinding->graphFile);
+        return ids;
+    }
+    if (kind == EEventBindingKind::Script)
+    {
+        const auto* script = world && world->valid(entity) ? world->try_get<NativeScriptComponent>(entity) : nullptr;
+        if (script) ids = NativeScriptRegistry::GetEventMethods(script->scriptTypeId);
         return ids;
     }
     if (kind != EEventBindingKind::Function || !ReflectionRegistry::IsCreated()) return ids;

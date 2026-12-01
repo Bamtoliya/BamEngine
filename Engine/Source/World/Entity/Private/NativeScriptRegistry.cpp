@@ -6,7 +6,13 @@
 #include "ReflectionRegistry.h"
 #include <archive/JsonArchive.h>
 #include <reflection_archive/ReflectionArchiveAdapter.h>
+#include <algorithm>
+#include <any>
 #include <map>
+#include <optional>
+#include <span>
+#include <typeindex>
+#include <variant>
 
 namespace
 {
@@ -27,7 +33,16 @@ namespace
         Registry::Factory factory;
         std::vector<std::weak_ptr<std::unique_ptr<Engine::ScriptableEntity>>> instances;
         Registry::SettingsFactory settingsFactory;
+        std::optional<std::type_index> type; // GetEventMethods가 처음 채운다. 등록이 지워질 때 함께 사라진다.
     };
+
+    // 이벤트 바인딩 대상이 되는 멤버 함수: EVENT_METHOD 표시, 인자 없음, 동적 호출 가능.
+    bool IsEventMethod(const reflection::FunctionInfo& function)
+    {
+        const auto* flag = function.Metadata.Find("Event.Callable");
+        const auto* on = flag ? std::get_if<bool>(flag) : nullptr;
+        return on && *on && function.CanInvokeDynamic() && function.Parameters.empty();
+    }
 
     std::map<std::string, Registration>& Factories()
     {
@@ -131,4 +146,49 @@ Engine::NativeScriptRegistry::InstanceSlot Engine::NativeScriptRegistry::Create(
     registration.instances.push_back(slot);
     slot->reset(registration.factory());
     return slot;
+}
+
+std::vector<std::string> Engine::NativeScriptRegistry::GetEventMethods(const std::string& id)
+{
+    std::vector<std::string> names;
+    const auto it = Factories().find(id);
+    if (it == Factories().end() || !ReflectionRegistry::IsCreated()) return names;
+
+    auto& registration = it->second;
+    if (!registration.type)
+    {
+        const std::unique_ptr<ScriptableEntity> probe(registration.factory());
+        if (!probe) return names;
+        registration.type = std::type_index(typeid(*probe));
+    }
+    const auto* type = ReflectionRegistry::Get().GetRegistry().FindType(*registration.type);
+    if (!type) return names;
+
+    for (const auto& function : type->Functions)
+        if (IsEventMethod(function)) names.push_back(function.Name);
+    std::sort(names.begin(), names.end());
+    names.erase(std::unique(names.begin(), names.end()), names.end());
+    return names;
+}
+
+bool Engine::NativeScriptRegistry::InvokeEventMethod(ScriptableEntity& script, const std::string& method)
+{
+    if (!ReflectionRegistry::IsCreated()) return false;
+    const auto* type = ReflectionRegistry::Get().GetRegistry().FindType(std::type_index(typeid(script)));
+    if (!type)
+    {
+        BAM_LOG(Warn, "NativeScript", "EventMethod", "Script class is not reflected; cannot call '{}'.", method);
+        return false;
+    }
+    for (const auto& function : type->Functions)
+    {
+        if (function.Name != method || !IsEventMethod(function)) continue;
+        // dynamic_cast<void*>는 가장 파생된 객체의 주소를 준다. 리플렉션이 이 클래스(typeid)의 멤버 함수를 등록했으므로 Owner 주소와 같다.
+        const auto result = function.InvokeDynamic(dynamic_cast<void*>(&script), std::span<const std::any>{});
+        if (!result.Succeeded())
+            BAM_LOG(Warn, "NativeScript", "EventMethod", "Method '{}' failed: {}", method, result.Message);
+        return result.Succeeded();
+    }
+    BAM_LOG(Warn, "NativeScript", "EventMethod", "No EVENT_METHOD '{}' on the script class.", method);
+    return false;
 }
