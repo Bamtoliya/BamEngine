@@ -4,6 +4,7 @@
 #include "ResourceHandle.h"
 #include "ParticleEmitterComponent.h"
 #include "FloatCurve.h"
+#include "SplineComponent.h"
 #include <string>
 #include <vector>
 
@@ -20,6 +21,17 @@ enum class EParticleEmitterTrigger : uint8
 	Continuous = 0,     // 시간 경과에 따른 지속 방출 (emissionRate 또는 burstInterval)
 	OnParentCollision,  // 부모 이미터의 입자가 충돌했을 때 (hitPosition, hitNormal에서 스폰)
 	OnParentDeath       // 부모 이미터의 입자가 수명 만료로 사망했을 때 (deathPosition에서 스폰)
+};
+
+// 파티클 생성 위치 형상. 초기 속도 방향은 형상과 무관하게 direction/spreadAngleDegrees가 정한다.
+ENUM()
+enum class EParticleSpawnShape : uint8
+{
+	Cone = 0, // 이미터 원점 한 점에서 생성 (기존 동작)
+	Sphere,   // 반지름 안의 부피에서 균일 생성
+	Box,      // 상자 안(이미터 로컬 축 기준)에서 균일 생성
+	MeshSurface, // 지정한 메시의 표면에서 면적 비례로 생성 (메시 로컬 좌표를 이미터 로컬로 본다)
+	Spline       // 에셋에 담긴 스플라인 위에서 거리 균등으로 생성 (제어점은 이미터 로컬 좌표)
 };
 
 // 개별 이미터 모듈 데이터 정의
@@ -72,6 +84,29 @@ struct ENGINE_API ParticleEmitterData
 
 	PROPERTY(EDITABLE, CATEGORY("CATEGORY_PARTICLE_EMISSION"), DISPLAY_NAME("PROP_SIM_SPACE"))
 	EParticleSimulationSpace simulationSpace = EParticleSimulationSpace::World;
+
+	PROPERTY(EDITABLE, ALLOW_MISSING, CATEGORY("CATEGORY_PARTICLE_EMISSION"), DISPLAY_NAME("PROP_SPAWN_SHAPE"))
+	EParticleSpawnShape spawnShape = EParticleSpawnShape::Cone;
+
+	PROPERTY(EDITABLE, ALLOW_MISSING, CATEGORY("CATEGORY_PARTICLE_EMISSION"), EDITCONDITION(spawnShape == Sphere), RANGE(0.0, 50.0, 0.05), DISPLAY_NAME("PROP_SPAWN_SHAPE_RADIUS"))
+	f32 spawnShapeRadius = 1.0f;
+
+	PROPERTY(EDITABLE, ALLOW_MISSING, CATEGORY("CATEGORY_PARTICLE_EMISSION"), EDITCONDITION(spawnShape == Box), RANGE(0.0, 50.0, 0.05), DISPLAY_NAME("PROP_SPAWN_SHAPE_EXTENTS"))
+	vec3 spawnShapeExtents = vec3(1.0f); // 반변 길이(중심에서 각 축 방향 거리)
+
+	PROPERTY(EDITABLE, ALLOW_MISSING, CATEGORY("CATEGORY_PARTICLE_EMISSION"), EDITCONDITION(spawnShape == MeshSurface), DISPLAY_NAME("PROP_SPAWN_SURFACE_MESH"))
+	ResourceHandle<Mesh> spawnSurfaceMesh;
+
+	// 켜면 표면 법선이 방출 방향의 기준축이 된다(direction은 무시, 퍼짐 각은 유지).
+	PROPERTY(EDITABLE, ALLOW_MISSING, CATEGORY("CATEGORY_PARTICLE_EMISSION"), EDITCONDITION(spawnShape == MeshSurface), DISPLAY_NAME("PROP_SPAWN_ALIGN_TO_SURFACE"))
+	bool spawnAlignToSurfaceNormal = true;
+
+	// 제어점 2~64개. 범위를 벗어나면(또는 닫힌 곡선이 3점 미만이면) 이미터 원점에서 생성한다.
+	PROPERTY(EDITABLE, ALLOW_MISSING, CATEGORY("CATEGORY_PARTICLE_EMISSION"), EDITCONDITION(spawnShape == Spline), DISPLAY_NAME("PROP_SPAWN_SPLINE_POINTS"))
+	std::vector<SplinePoint> spawnSplinePoints{ SplinePoint{ vec3(0.0f) }, SplinePoint{ vec3(2.0f, 0.0f, 2.0f) }, SplinePoint{ vec3(4.0f, 0.0f, 0.0f) } };
+
+	PROPERTY(EDITABLE, ALLOW_MISSING, CATEGORY("CATEGORY_PARTICLE_EMISSION"), EDITCONDITION(spawnShape == Spline), DISPLAY_NAME("PROP_SPAWN_SPLINE_CLOSED"))
+	bool spawnSplineClosed = false;
 
 	// ── 수명 및 초기 운동 ──
 	PROPERTY(EDITABLE, CATEGORY("CATEGORY_PARTICLE_MOTION"), RANGE(0.01, 30.0, 0.05), DISPLAY_NAME("PROP_LIFETIME_MIN"))

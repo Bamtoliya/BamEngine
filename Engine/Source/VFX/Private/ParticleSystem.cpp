@@ -13,6 +13,7 @@
 #include "RenderPass.h"
 #include "RenderPassManager.h"
 #include "Mesh.h"
+#include "SplineCurve.h"
 #include "MaterialInterface.h"
 #include "Texture.h"
 #include "Scene.h"
@@ -752,6 +753,45 @@ void Engine::ParticleSystem::UpdateEffectComponent(Scene* scene, ParticleEffectC
 	}
 }
 
+// MeshSurface 형상의 샘플러를 돌려준다. 메시가 없거나 아직 상주하지 않았으면 nullptr이고 다음 스폰에 다시 시도한다.
+// 상주했는데 만들지 못한 메시(원본 없음, 삼각형 아님)는 같은 버전에서 다시 만들지 않는다.
+static const Engine::MeshSurfaceSampler* ResolveParticleSurfaceSampler(const Engine::ParticleEmitterData& emitterData, Engine::ParticleEmitterInstance& inst)
+{
+	const Engine::Mesh* mesh = emitterData.spawnSurfaceMesh.Get();
+	if (!mesh || !mesh->IsResident())
+		return nullptr;
+	const auto version = mesh->GetGeometryVersion();
+	if (inst.surfaceMesh != mesh || inst.surfaceGeometryVersion != version)
+	{
+		inst.surfaceMesh = mesh;
+		inst.surfaceGeometryVersion = version;
+		inst.surfaceSampler.BuildFromMesh(*mesh);
+	}
+	return inst.surfaceSampler.IsValid() ? &inst.surfaceSampler : nullptr;
+}
+
+// Spline 형상의 거리 표를 돌려준다. 제어점이 올바르지 않으면 nullptr. 제어점은 최대 64개라 매 스폰 비교해도 싸다.
+static const Engine::SplineDistanceTable* ResolveParticleSplineTable(const Engine::ParticleEmitterData& emitterData, Engine::ParticleEmitterInstance& inst)
+{
+	const auto& points = emitterData.spawnSplinePoints;
+	const bool closed = emitterData.spawnSplineClosed;
+	if (points.size() < 2 || points.size() > Engine::SplineComponent::MaxControlPoints || (closed && points.size() < 3))
+		return nullptr;
+
+	bool same = inst.splineClosed == closed && inst.splinePoints.size() == points.size();
+	for (size_t i = 0; same && i < points.size(); ++i)
+		same = inst.splinePoints[i] == points[i].Position;
+	if (!same)
+	{
+		inst.splinePoints.resize(points.size());
+		for (size_t i = 0; i < points.size(); ++i)
+			inst.splinePoints[i] = points[i].Position;
+		inst.splineClosed = closed;
+		inst.splineValid = inst.splineTable.Build(inst.splinePoints, closed, mat4(1.0f));
+	}
+	return inst.splineValid ? &inst.splineTable : nullptr;
+}
+
 void Engine::ParticleSystem::SpawnEffectParticle(const ParticleEmitterData& emitterData, ParticleEmitterInstance& inst, const WorldTransformComponent& transform, const vec3* overridePos, const vec3* overrideDir, const vec3* inheritedVel)
 {
 	if (inst.particles.size() >= emitterData.maxParticles) return;
@@ -775,8 +815,19 @@ void Engine::ParticleSystem::SpawnEffectParticle(const ParticleEmitterData& emit
 	p.angularVelocity3D = vec3(RandomFloat(emitterData.rotationSpeedMin, emitterData.rotationSpeedMax), RandomFloat(emitterData.rotationSpeedMin, emitterData.rotationSpeedMax), p.angularVelocity);
 	p.bounceCount = 0;
 
+	// 메시 표면 형상: 난수 3개를 이 형상에서만 쓰므로 다른 형상의 난수 순서는 바뀌지 않는다.
+	// 메시가 아직 준비되지 않았거나 샘플러를 만들 수 없으면 이미터 원점에서 생성한다.
+	MeshSurfaceSample surface;
+	bool hasSurface = false;
+	if (emitterData.spawnShape == EParticleSpawnShape::MeshSurface && !overridePos)
+	{
+		if (const MeshSurfaceSampler* sampler = ResolveParticleSurfaceSampler(emitterData, inst))
+			hasSurface = sampler->Sample(RandomFloat(0.0f, 1.0f), RandomFloat(0.0f, 1.0f), RandomFloat(0.0f, 1.0f), surface);
+	}
+
 	// 원뿔 방향 계산
 	vec3 baseDir = overrideDir ? *overrideDir : emitterData.direction;
+	if (hasSurface && emitterData.spawnAlignToSurfaceNormal) baseDir = surface.normal;
 	if (glm::length2(baseDir) < 0.0001f) baseDir = vec3(0.0f, 1.0f, 0.0f);
 	baseDir = glm::normalize(baseDir);
 
@@ -807,16 +858,44 @@ void Engine::ParticleSystem::SpawnEffectParticle(const ParticleEmitterData& emit
 	}
 	else
 	{
+		// 형상은 이미터 로컬 오프셋만 정한다. Cone은 난수를 쓰지 않아 기존 이펙트의 난수 순서가 바뀌지 않는다.
+		vec3 shapeOffset = hasSurface ? surface.position : vec3(0.0f);
+		if (emitterData.spawnShape == EParticleSpawnShape::Sphere)
+		{
+			const f32 z = RandomFloat(-1.0f, 1.0f);
+			const f32 angle = RandomFloat(0.0f, glm::two_pi<f32>());
+			const f32 ring = std::sqrt(std::max(0.0f, 1.0f - z * z));
+			const f32 radius = std::max(emitterData.spawnShapeRadius, 0.0f) * std::cbrt(RandomFloat(0.0f, 1.0f)); // 부피 균일
+			shapeOffset = vec3(ring * std::cos(angle), ring * std::sin(angle), z) * radius;
+		}
+		else if (emitterData.spawnShape == EParticleSpawnShape::Box)
+		{
+			const vec3 e = glm::max(emitterData.spawnShapeExtents, vec3(0.0f));
+			shapeOffset = vec3(RandomFloat(-e.x, e.x), RandomFloat(-e.y, e.y), RandomFloat(-e.z, e.z));
+		}
+		else if (emitterData.spawnShape == EParticleSpawnShape::Spline)
+		{
+			// 거리 균등: 곡선 길이에서 거리를 고르고 표로 매개변수로 바꾼다. 실패하면 원점.
+			if (const SplineDistanceTable* table = ResolveParticleSplineTable(emitterData, inst))
+			{
+				f64 parameter = 0.0;
+				SplineSample sample;
+				if (table->TryGetParameter((f64)RandomFloat(0.0f, 1.0f) * table->GetLength(), parameter) &&
+					SplineCurve::Evaluate(inst.splinePoints, inst.splineClosed, parameter, sample))
+					shapeOffset = sample.Position;
+			}
+		}
+
 		if (isWorld)
 		{
 			mat3 worldRot = mat3(worldMat);
-			p.position = vec3(worldMat[3]);
+			p.position = vec3(worldMat * vec4(shapeOffset, 1.0f));
 			p.velocity = (worldRot * coneDir) * speed;
 			if (inheritedVel) p.velocity += *inheritedVel;
 		}
 		else
 		{
-			p.position = vec3(0.0f);
+			p.position = shapeOffset;
 			p.velocity = coneDir * speed;
 			if (inheritedVel) p.velocity += vec3(invWorldMat * vec4(*inheritedVel, 0.0f));
 		}

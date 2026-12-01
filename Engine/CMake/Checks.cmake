@@ -69,6 +69,7 @@ foreach(check_target IN ITEMS
     AutoExposureCheck
     DepthOfFieldCheck
     VFXBlendAndPassCheck
+    MeshSurfaceSamplerCheck
     GameplayCommonCheck
     ResourceHandleCheck
 )
