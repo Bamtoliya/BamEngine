@@ -13,6 +13,10 @@ GraphicsSettings,ApplyVSync,Apply and Save VSync,VSync 적용 및 저장
 GraphicsSettings,ApplyViewport,Apply and Save Viewport,뷰포트 적용 및 저장
 GraphicsSettings,InvalidWindowSize,Width must be 320-16384 and height 240-16384.,너비는 320-16384 높이는 240-16384 범위여야 합니다.
 GraphicsSettings,NoViewport,No supported viewport is available.,설정할 수 있는 뷰포트가 없습니다.
+GraphicsSettings,OrderIndependentTransparency,Order-Independent Transparency,순서 무관 투명
+GraphicsSettings,OrderIndependentTransparencyActive,Current: on,현재: 켜짐
+GraphicsSettings,OrderIndependentTransparencyHint,"Blends alpha translucent meshes without sorting using a weighted average. Particles and additive materials are unchanged. Not saved.","알파 반투명 메시를 정렬 없이 가중 평균으로 합성합니다. 파티클과 Additive 재질은 그대로입니다. 저장하지 않습니다."
+GraphicsSettings,OrderIndependentTransparencyInactive,Current: off,현재: 꺼짐
 GraphicsSettings,ProbeGI,Probe Global Illumination,프로브 전역 조명(GI)
 GraphicsSettings,ProbeGIActive,Current: on,현재: 켜짐
 GraphicsSettings,ProbeGIDebugView,Show Indirect Diffuse Only,GI만 보기

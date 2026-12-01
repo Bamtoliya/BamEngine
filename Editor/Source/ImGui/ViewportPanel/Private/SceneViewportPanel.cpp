@@ -406,6 +406,7 @@ void SceneViewportPanel::Update(f32 dt)
 	// 2. 카메라 버퍼 결정: PIE 중이면 씬 카메라 우선, 없으면 에디터 카메라로 폴백
 	const std::optional<CameraBuffer> cameraBuffer = GetActiveCameraBuffer();
 	Scene* activeScene = SceneManager::Get().GetCurrentScene();
+	m_Pipeline.SetTranslucentDepthEnabled(m_PostProcessChain.GetPipeline().UsesTranslucentDepth());
 	if (cameraBuffer.has_value())
 		m_Pipeline.Submit(*cameraBuffer, activeScene);
 	RenderPassManager& rpMgr = RenderPassManager::Get();
@@ -426,7 +427,7 @@ void SceneViewportPanel::Update(f32 dt)
 		currentRT = m_OwnedRTNames[0];
 	// 피사계 심도·아웃라인 등이 읽는 장면 입력. 씬 뷰는 카메라 덮어쓰기를 쓰지 않고 후처리 값만 쓴다.
 	if (cameraBuffer.has_value())
-		m_PostProcessChain.GetPipeline().SetSceneInputs({ m_Pipeline.GetPositionRTName(), m_Pipeline.GetDiffuseRTName(), *cameraBuffer, std::nullopt, m_Pipeline.GetNormalRTName() });
+		m_PostProcessChain.GetPipeline().SetSceneInputs({ m_Pipeline.GetPositionRTName(), m_Pipeline.GetDiffuseRTName(), *cameraBuffer, std::nullopt, m_Pipeline.GetNormalRTName(), m_Pipeline.GetTranslucentDepthRTName() });
 	SubmitPostProcessPass(dt, ppSlot, currentRT);
 	if (isPassEnabled(m_UIOverlayPassID))
 		SubmitUIOverlayPass(currentRT);
@@ -1003,6 +1004,13 @@ void SceneViewportPanel::DrawRenderPassMenu()
 				"GraphicsSettings.TemporalAAActive" : "GraphicsSettings.TemporalAAInactive"));
 			ImGui::EndMenu();
 		}
+		// 확인용 화면이라 저장하지 않는다. 켜면 알파 반투명 메시를 정렬 없이 평균으로 합성한다.
+		if (ImGui::MenuItem(LOCAL_LABEL("GraphicsSettings.OrderIndependentTransparency").c_str(), nullptr, m_Pipeline.IsOrderIndependentTransparency()))
+			m_Pipeline.SetOrderIndependentTransparency(!m_Pipeline.IsOrderIndependentTransparency());
+		if (ImGui::IsItemHovered())
+			ImGui::SetTooltip("%s", LOCAL_CSTR("GraphicsSettings.OrderIndependentTransparencyHint"));
+		ImGui::TextDisabled("%s", LOCAL_CSTR(m_Pipeline.IsOrderIndependentTransparencyActive() ?
+			"GraphicsSettings.OrderIndependentTransparencyActive" : "GraphicsSettings.OrderIndependentTransparencyInactive"));
 		if (ImGui::BeginMenu(LOCAL_LABEL("GraphicsSettings.AmbientOcclusion").c_str()))
 		{
 			const auto current = m_Pipeline.GetAmbientOcclusionMode();

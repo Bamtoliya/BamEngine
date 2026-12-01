@@ -19,6 +19,8 @@ private:
 		float projY = 1.0f;
 		bool hasLODCamera = false;
 		size_t viewIndex = SIZE_MAX; // views의 인덱스. 뷰에 속하지 않는 패스는 SIZE_MAX
+		// 같은 뷰에 순서 무관 투명 패스가 있으면 true. 이 뷰의 일반 반투명 패스는 알파 반투명 메시를 그 패스에 넘긴다.
+		bool viewHasOrderIndependent = false;
 	};
 
 private:

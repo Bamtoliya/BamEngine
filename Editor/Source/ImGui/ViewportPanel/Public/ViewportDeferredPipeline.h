@@ -42,6 +42,10 @@ public:
 	void SetTemporalAAMode(Engine::ERaytracedShadowMode mode) { m_TemporalAAMode = mode; }
 	[[nodiscard]] Engine::ERaytracedShadowMode GetTemporalAAMode() const { return m_TemporalAAMode; }
 	[[nodiscard]] bool IsTemporalAAActive() const { return m_SceneRenderer.IsTemporalAAActive(); }
+	// 알파 반투명 메시를 정렬 없이 가중 평균으로 합성한다. 뷰포트 확인용이라 저장하지 않는다.
+	void SetOrderIndependentTransparency(bool enabled) { m_OrderIndependentTransparency = enabled; }
+	[[nodiscard]] bool IsOrderIndependentTransparency() const { return m_OrderIndependentTransparency; }
+	[[nodiscard]] bool IsOrderIndependentTransparencyActive() const { return m_SceneRenderer.IsOrderIndependentTransparencyActive(); }
 	void SetProbeGIMode(Engine::ERaytracedShadowMode mode) { m_ProbeGIMode = mode; }
 	[[nodiscard]] Engine::ERaytracedShadowMode GetProbeGIMode() const { return m_ProbeGIMode; }
 	[[nodiscard]] bool IsProbeGIActive() const { return m_SceneRenderer.IsProbeGIActive(); }
@@ -59,6 +63,9 @@ public:
 	[[nodiscard]] const std::wstring& GetDiffuseRTName() const { return m_LightingInputs[0]; }
 	[[nodiscard]] const std::wstring& GetNormalRTName() const { return m_LightingInputs[1]; }
 	[[nodiscard]] const std::wstring& GetPositionRTName() const { return m_LightingInputs[4]; }
+	// 피사계 심도처럼 반투명 깊이를 읽는 후처리가 켜져 있을 때 Submit 전에 켠다. 이름은 Submit 뒤에 읽고, 기록하지 않은 프레임은 비어 있다.
+	void SetTranslucentDepthEnabled(bool enabled) { m_SceneRenderer.SetTranslucentDepthEnabled(enabled); }
+	[[nodiscard]] const std::wstring& GetTranslucentDepthRTName() const { return m_SceneRenderer.GetTranslucentDepthRTName(); }
 	[[nodiscard]] const std::wstring& GetShadowDepthRTName() const { return m_ShadowDepthName; }
 	[[nodiscard]] const std::wstring& GetPointShadowDepthRTName() const { return m_PointShadowDepthName; }
 	[[nodiscard]] const std::vector<std::wstring>& GetOwnedRTNames() const { return m_OwnedRTNames; }
@@ -94,6 +101,7 @@ private:
 	Engine::ERaytracedShadowMode m_RaytracedShadowMode = Engine::ERaytracedShadowMode::Inherit;
 	Engine::ERaytracedShadowMode m_RaytracedReflectionMode = Engine::ERaytracedShadowMode::Inherit;
 	Engine::ERaytracedShadowMode m_TemporalAAMode = Engine::ERaytracedShadowMode::Inherit;
+	bool m_OrderIndependentTransparency = false;
 	Engine::EAmbientOcclusionMode m_AmbientOcclusionMode = Engine::EAmbientOcclusionMode::Inherit;
 	Engine::ERaytracedShadowMode m_ProbeGIMode = Engine::ERaytracedShadowMode::Inherit;
 

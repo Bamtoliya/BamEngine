@@ -18,6 +18,7 @@ struct PostProcessSceneInputs
 	// 메인 카메라가 피사계 심도를 덮어쓸 때만 값이 있다.
 	std::optional<DepthOfFieldSettings> CameraDepthOfField;
 	wstring NormalRT;    // G-Buffer 월드 법선(선택). 비어 있으면 위치 버퍼에서 법선을 근사한다.
+	wstring TranslucentDepthRT; // 가장 앞 반투명 표면의 시선 거리(선택, R32_FLOAT, 0이면 반투명 없음). 비어 있으면 G-Buffer 깊이만 쓴다.
 
 	bool IsValid() const { return !PositionRT.empty() && !DiffuseRT.empty(); }
 };
@@ -45,6 +46,8 @@ public:
 	virtual void GetPrePasses(vector<RenderPassID>& outPasses) const {}
 	// SubmitPass 직전에 호출된다. nullptr이면 장면 입력이 없다. 포인터는 이 프레임의 Execute 동안만 유효하다.
 	virtual void SetSceneInputs(const PostProcessSceneInputs* inputs) {}
+	// 켜져 있으면 반투명 표면의 깊이(PostProcessSceneInputs::TranslucentDepthRT)를 읽는다. 장면을 그리기 전에 렌더러가 그 타깃을 준비할지 정하는 데 쓴다.
+	virtual bool UsesTranslucentDepth() const { return false; }
 
 public:
 	const wstring& GetName() const { return m_Name; }

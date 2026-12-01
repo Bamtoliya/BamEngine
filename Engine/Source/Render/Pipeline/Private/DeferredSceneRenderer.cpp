@@ -9,6 +9,7 @@
 #include "LightComponent.h"
 #include "LightManager.h"
 #include "Mesh.h"
+#include "DepthOfField.h"
 #include "PipelineManager.h"
 #include "FlagComponent.h"
 #include "ProbeGIVolumeComponent.h"
@@ -404,6 +405,22 @@ namespace
 	// 반투명 메시 한 배치의 인스턴스 수와 한 프레임의 드로우 수 상한. 넘친 메시는 데칼을 받지 못한다.
 	constexpr size_t MaxForwardDecalBatch = 1024u;
 	constexpr Engine::uint32 MaxForwardDecalDraws = 4096u;
+
+	// translucentDepthPS.hlsl의 TranslucentDepthParams
+	struct TranslucentDepthParams
+	{
+		Engine::vec3 CameraPosition{ 0.0f };
+		Engine::f32 Padding0 = 0.0f;
+		Engine::vec3 CameraForward{ 0.0f, 0.0f, 1.0f };
+		Engine::f32 Padding1 = 0.0f;
+	};
+	static_assert(sizeof(TranslucentDepthParams) == 32);
+	constexpr const wchar_t* TranslucentDepthPSKey = L"Resources/Shader/TranslucentDepthPS";
+	constexpr const wchar_t* TranslucentDepthPSFile = L"translucentDepthPS.cso";
+	constexpr Engine::uint32 MaxTranslucentDepthDraws = 4096u;
+
+	constexpr const wchar_t* OitCompositePSKey = L"Resources/Shader/OitCompositePS";
+	constexpr const wchar_t* OitCompositePSFile = L"oitCompositePS.cso";
 }
 
 Engine::DeferredSceneRenderer::~DeferredSceneRenderer()
@@ -416,7 +433,7 @@ void Engine::DeferredSceneRenderer::Free()
 	for (auto*& buffer : m_LocalLightBuffer)
 		Safe_Release(buffer);
 	m_LightingPipeline = nullptr;
-	for (RenderPassID* pass : { &m_TemporalPassID, &m_TranslucentMotionPassID, &m_MotionPassID, &m_DecalPassID, &m_ForwardDecalPassID, &m_DistortionWritePassID, &m_DistortionCompositePassID })
+	for (RenderPassID* pass : { &m_TemporalPassID, &m_TranslucentMotionPassID, &m_MotionPassID, &m_DecalPassID, &m_ForwardDecalPassID, &m_TranslucentDepthPassID, &m_OitAccumPassID, &m_OitCompositePassID, &m_DistortionWritePassID, &m_DistortionCompositePassID })
 	{
 		if (*pass != INVALID_PASS_ID && Engine::RenderPassManager::IsCreated())
 			Engine::RenderPassManager::Get().RemoveRenderPass(*pass);
@@ -435,6 +452,10 @@ void Engine::DeferredSceneRenderer::Free()
 	removeTarget(m_DecalNormalCopyName);
 	m_Decals.clear();
 	removeTarget(m_DistortionOffsetTargetName);
+	removeTarget(m_TranslucentDepthTargetName);
+	m_TranslucentDepthActive = false;
+	removeTarget(m_OitTargetName);
+	m_OitActive = false;
 	for (auto& name : m_ReflectionTargetNames)
 		removeTarget(name);
 	m_ReflectionHistory.Reset();
@@ -563,7 +584,10 @@ void Engine::DeferredSceneRenderer::Submit(const CameraBuffer& cameraBuffer, Sce
 		const std::wstring colorName = transparentPass->GetRenderTargetName(0);
 		const std::wstring copyName = transparentPass->GetPrePassCopyDest();
 		// 반투명 데칼은 디스토션이 장면 색을 복사하기 전에 그려 함께 일그러지게 한다.
+		// 순서 무관 투명 패스는 반투명 패스 바로 뒤, 데칼·디스토션·TAA보다 앞에 실행되도록 가장 먼저 등록한다.
+		(void)EnsureOrderIndependentPasses(passes.ForwardTransparent, colorName);
 		(void)EnsureForwardDecalPass(passes.ForwardTransparent, colorName);
+		(void)EnsureTranslucentDepthPass(passes.ForwardTransparent, colorName);
 		(void)EnsureDistortionPasses(passes.ForwardTransparent, colorName, colorName, copyName);
 	}
 
@@ -597,8 +621,14 @@ void Engine::DeferredSceneRenderer::Submit(const CameraBuffer& cameraBuffer, Sce
 	// 3-0. 디스토션 V2: 오프셋 버퍼 기록 패스 카메라 등록 및 조건부 합성 패스 제출 (제출 0건 시 완전 스킵)
 	SubmitDistortionPasses(sceneCamera, passes);
 
+	// 3-0-0. 순서 무관 투명: 알파 반투명 메시를 누적 패스로 돌리고 합성 패스를 켠다.
+	SubmitOrderIndependentTransparency(sceneCamera, passes);
+
 	// 3-0-1. 반투명 메시 위의 데칼. 2-1에서 모은 데칼 목록을 그대로 쓴다.
 	SubmitForwardDecalPass(sceneCamera, passes);
+
+	// 3-0-2. 피사계 심도용 반투명 깊이. 반투명 패스가 끝난 뒤 같은 정렬 순서로 다시 그린다.
+	SubmitTranslucentDepthPass(sceneCamera, passes);
 
 	// 3-1. 앰비언트 오클루전 방식. 쓰기 텍스처가 필요한 Compute라 DirectX12만 지원하고, 독립 프리뷰와 직교 카메라는 제외한다.
 	const EAmbientOcclusionMode requestedOcclusion = ResolveAmbientOcclusion(m_AmbientOcclusionOverrides);
@@ -1710,6 +1740,347 @@ void Engine::DeferredSceneRenderer::SubmitForwardDecalPass(const CameraBuffer& s
 			}
 			return EResult::Success;
 		}, m_ForwardDecalPassID);
+}
+
+void Engine::DeferredSceneRenderer::SetOrderIndependentTransparency(bool enabled)
+{
+	m_OitRequested = enabled;
+}
+
+bool Engine::DeferredSceneRenderer::IsOrderIndependentTransparencyActive() const
+{
+	return m_OitActive;
+}
+
+bool Engine::DeferredSceneRenderer::EnsureOrderIndependentPasses(RenderPassID transparentPass, const std::wstring& prefix)
+{
+	if (m_OitAccumPassID != INVALID_PASS_ID && m_OitCompositePassID != INVALID_PASS_ID)
+		return true;
+	auto& rpm = Engine::RenderPassManager::Get();
+	const auto* transparent = rpm.GetRenderPassByID(transparentPass);
+	if (!transparent)
+		return false;
+
+	// 같은 우선순위에서는 먼저 등록한 패스가 먼저 실행된다: 반투명 → 누적 → 합성 → (이후 등록되는) 데칼·디스토션·TAA.
+	// 꺼진 동안은 Load/비활성이라 지우기조차 하지 않는다. 켜질 때 색 타깃과 지우기 연산을 정한다.
+	if (m_OitAccumPassID == INVALID_PASS_ID)
+	{
+		RenderPassDesc desc{};
+		desc.name = prefix + L"_OITAccumPass";
+		desc.priority = transparent->GetPriority();
+		desc.loadOperation = ERenderPassLoadOperation::RPLO_Load;
+		desc.stencilLoadOperation = ERenderPassLoadOperation::RPLO_Load;
+		desc.overrideClearColor = vec4(0.0f);
+		desc.sortType = ERenderSortType::None;
+		desc.passType = ERenderPassType::ForwardTransparent;
+		desc.acceptedBlendModes = EBlendMode::AlphaBlend | EBlendMode::NonPremultiplied;
+		desc.isEnabled = false;
+		desc.orderIndependent = true;
+		m_OitAccumPassID = rpm.RegisterRenderPass(std::move(desc));
+	}
+	if (m_OitAccumPassID != INVALID_PASS_ID && m_OitCompositePassID == INVALID_PASS_ID)
+	{
+		RenderPassDesc desc{};
+		desc.name = prefix + L"_OITCompositePass";
+		desc.priority = transparent->GetPriority();
+		desc.loadOperation = ERenderPassLoadOperation::RPLO_Load;
+		desc.stencilLoadOperation = ERenderPassLoadOperation::RPLO_Load;
+		desc.passType = ERenderPassType::PostProcess;
+		desc.acceptedBlendModes = EBlendMode::None;
+		desc.isEnabled = false;
+		desc.requireNonEmptyPassID = m_OitAccumPassID; // 누적한 메시가 없으면 합성도 건너뛴다.
+		m_OitCompositePassID = rpm.RegisterRenderPass(std::move(desc));
+	}
+	return m_OitAccumPassID != INVALID_PASS_ID && m_OitCompositePassID != INVALID_PASS_ID;
+}
+
+void Engine::DeferredSceneRenderer::SubmitOrderIndependentTransparency(const CameraBuffer& sceneCamera, const DeferredScenePassBindings& passes)
+{
+	auto& rpm = Engine::RenderPassManager::Get();
+	auto& renderer = Engine::Renderer::Get();
+	auto* accumPass = m_OitAccumPassID != INVALID_PASS_ID ? rpm.GetRenderPassByID(m_OitAccumPassID) : nullptr;
+	auto* compositePass = m_OitCompositePassID != INVALID_PASS_ID ? rpm.GetRenderPassByID(m_OitCompositePassID) : nullptr;
+	if (!accumPass || !compositePass)
+	{
+		m_OitActive = false;
+		return;
+	}
+
+	// 쓸 수 없으면 두 패스를 끄고 Load로 되돌린다(켜 둔 채 누적 타깃이 사라지면 지우기 패스가 남기 때문).
+	const auto deactivate = [&]()
+		{
+			accumPass->SetEnabled(false);
+			accumPass->SetLoadOperation(ERenderPassLoadOperation::RPLO_Load);
+			compositePass->SetEnabled(false);
+			if (!m_OitTargetName.empty())
+			{
+				Engine::RenderTargetManager::Get().RemoveRenderTarget(m_OitTargetName);
+				m_OitTargetName.clear();
+			}
+			m_OitActive = false;
+		};
+
+	const auto* transparent = rpm.GetRenderPassByID(passes.ForwardTransparent);
+	if (!m_OitRequested || !transparent || !transparent->IsEnabled() || transparent->GetRenderTargetCount() == 0u ||
+		transparent->GetDepthStencilName().empty() || !transparent->HasPrePassCopy() || renderer.GetRHIType() != ERHIType::DirectX12 || m_OitShaderMissing)
+	{
+		deactivate();
+		return;
+	}
+
+	auto& targets = Engine::RenderTargetManager::Get();
+	const std::wstring colorName = transparent->GetRenderTargetName(0);
+	const std::wstring copyName = transparent->GetPrePassCopyDest();
+	const auto* color = targets.GetRenderTarget(colorName);
+	Engine::Shader* ps = GetOwnedShader(OitCompositePSKey, OitCompositePSFile, EShaderType::Fragment, m_OitShaderMissing);
+	const auto fullscreenVS = Engine::ResourceManager::Get().GetResourceHandle<Engine::Shader>(L"FullscreenQuadVS");
+	if (!color || !ps || !fullscreenVS.Get() || !fullscreenVS->GetRHIShader())
+	{
+		deactivate();
+		return;
+	}
+	const auto* accum = EnsureOwnedTarget(colorName + L"_OITAccum", ETextureFormat::R16G16B16A16_FLOAT, color->GetWidth(), color->GetHeight(),
+		m_OitTargetName, ETextureUsage::RenderTarget | ETextureUsage::Sampler, vec4(0.0f));
+	if (!accum)
+	{
+		deactivate();
+		return;
+	}
+
+	// 누적 패스: 누적 타깃을 0으로 지우고 반투명 패스의 깊이(읽기만)로 가린다. 굴절 머티리얼이 읽는 씬 색 복사본과 G-Buffer 입력은 반투명 패스와 같다.
+	accumPass->SetColorAttachments({ m_OitTargetName });
+	accumPass->SetDepthStencilAttachment(transparent->GetDepthStencilName());
+	accumPass->SetLoadOperation(ERenderPassLoadOperation::RPLO_Clear);
+	accumPass->SetOverrideClearColor(vec4(0.0f));
+	accumPass->SetPrePassCopy(colorName, copyName);
+	accumPass->SetPassTexture(MAX_MATERIAL_TEXTURE_SLOTS + 0, copyName);
+	accumPass->SetPassTexture(MAX_MATERIAL_TEXTURE_SLOTS + 1, passes.LightingInputs[1]);
+	accumPass->SetPassTexture(MAX_MATERIAL_TEXTURE_SLOTS + 4, passes.LightingInputs[4]);
+	accumPass->SetEnabled(true);
+	compositePass->SetColorAttachments({ colorName });
+	compositePass->SetEnabled(true);
+
+	RHIPipelineDesc pipelineDesc{};
+	pipelineDesc.pipelineType = EPipelineType::Graphics;
+	pipelineDesc.vertexShader = fullscreenVS->GetRHIShader();
+	pipelineDesc.pixelShader = ps->GetRHIShader();
+	pipelineDesc.colorAttachmentCount = 1;
+	pipelineDesc.colorAttachmentFormats[0] = color->GetFormat();
+	pipelineDesc.depthStencilAttachmentFormat = ETextureFormat::UNKNOWN;
+	pipelineDesc.depthStencilState.depthTestEnable = false;
+	pipelineDesc.depthStencilState.depthWriteEnable = false;
+	pipelineDesc.topology = ETopology::TriangleList;
+	pipelineDesc.cullMode = ECullMode::None;
+	// 평균 색을 덮는 정도로 섞는다. 장면 알파는 TAA가 그대로 쓰므로 RGB만 쓴다.
+	pipelineDesc.blendState.enable = true;
+	pipelineDesc.blendState.srcColor = EBlendFactor::SrcAlpha;
+	pipelineDesc.blendState.dstColor = EBlendFactor::InvSrcAlpha;
+	pipelineDesc.blendState.colorBlendOp = EBlendOp::Add;
+	pipelineDesc.blendState.srcAlpha = EBlendFactor::Zero;
+	pipelineDesc.blendState.dstAlpha = EBlendFactor::One;
+	pipelineDesc.blendState.alphaBlendOp = EBlendOp::Add;
+	pipelineDesc.blendState.enableColorWriteMask = true;
+	pipelineDesc.blendState.colorWriteMask = EColorChannel::RGB;
+	RHIPipeline* pipeline = Engine::PipelineManager::Get().GetOrCreatePipeline(pipelineDesc);
+	if (!pipeline)
+	{
+		deactivate();
+		return;
+	}
+
+	renderer.RegisterViewportCamera(sceneCamera, accumPass, passes.AcceptSceneMeshes, passes.Geometry);
+	m_OitActive = true;
+
+	const std::wstring accumName = m_OitTargetName;
+	renderer.SubmitCustomCommand([this, pipeline, accumName](f32, RenderPass*) -> EResult
+		{
+			auto* rhi = Renderer::Get().GetRHI();
+			const auto* accumRT = RenderTargetManager::Get().GetRenderTarget(accumName);
+			SamplerDesc samplerDesc{};
+			samplerDesc.AddressU = samplerDesc.AddressV = samplerDesc.AddressW = ESamplerAddressMode::Clamp;
+			auto* sampler = SamplerManager::Get().GetOrCreateSampler(samplerDesc);
+			const bool succeeded = rhi && sampler && accumRT && accumRT->GetTexture() &&
+				IsSuccess(rhi->BindPipeline(pipeline)) &&
+				IsSuccess(rhi->BindTextureSampler(accumRT->GetTexture(), sampler, MAX_MATERIAL_TEXTURE_SLOTS + 0)) &&
+				IsSuccess(rhi->Draw(3));
+			if (!succeeded && !m_OitFailureLogged)
+			{
+				ENGINE_LOG_ERROR("Order independent transparency was not composited this frame.");
+				m_OitFailureLogged = true;
+			}
+			return EResult::Success;
+		}, m_OitCompositePassID);
+}
+
+void Engine::DeferredSceneRenderer::SetTranslucentDepthEnabled(bool enabled)
+{
+	m_TranslucentDepthRequested = enabled;
+}
+
+const std::wstring& Engine::DeferredSceneRenderer::GetTranslucentDepthRTName() const
+{
+	return m_TranslucentDepthActive ? m_TranslucentDepthTargetName : m_EmptyName;
+}
+
+bool Engine::DeferredSceneRenderer::EnsureTranslucentDepthPass(RenderPassID transparentPass, const std::wstring& prefix)
+{
+	if (m_TranslucentDepthPassID != INVALID_PASS_ID)
+		return true;
+	// 처음 요청할 때 만든다. 색 타깃이 정해지기 전에 지우기 패스가 먼저 돌지 않게 하려는 것이다.
+	if (!m_TranslucentDepthRequested || m_TranslucentDepthShaderMissing)
+		return false;
+	auto& rpm = Engine::RenderPassManager::Get();
+	const auto* transparent = rpm.GetRenderPassByID(transparentPass);
+	if (!transparent)
+		return false;
+
+	// 색은 지우고 깊이·스텐실은 읽기만 하므로 지우지 않는다. 반투명 패스보다 나중에 등록되어 뒤에 실행된다.
+	RenderPassDesc desc{};
+	desc.name = prefix + L"_TranslucentDepthPass";
+	desc.priority = transparent->GetPriority();
+	desc.loadOperation = ERenderPassLoadOperation::RPLO_Clear;
+	desc.stencilLoadOperation = ERenderPassLoadOperation::RPLO_Load;
+	desc.overrideClearColor = vec4(0.0f);
+	desc.passType = ERenderPassType::PostProcess;
+	desc.acceptedBlendModes = EBlendMode::None;
+	m_TranslucentDepthPassID = rpm.RegisterRenderPass(std::move(desc));
+	return m_TranslucentDepthPassID != INVALID_PASS_ID;
+}
+
+void Engine::DeferredSceneRenderer::SubmitTranslucentDepthPass(const CameraBuffer& sceneCamera, const DeferredScenePassBindings& passes)
+{
+	m_TranslucentDepthActive = false;
+	auto& rpm = Engine::RenderPassManager::Get();
+	auto& renderer = Engine::Renderer::Get();
+	auto* depthPass = m_TranslucentDepthPassID != INVALID_PASS_ID ? rpm.GetRenderPassByID(m_TranslucentDepthPassID) : nullptr;
+	if (!depthPass)
+		return;
+	// 그릴 수 없는 프레임은 패스와 타깃을 없앤다. 색 타깃 없이 지우기 패스가 남거나, 쓰지 않는 전체 해상도 타깃이 남지 않게 한다.
+	// 다시 요청하면 EnsureTranslucentDepthPass가 새로 만든다.
+	const auto release = [&]()
+		{
+			rpm.RemoveRenderPass(m_TranslucentDepthPassID);
+			m_TranslucentDepthPassID = INVALID_PASS_ID;
+			if (!m_TranslucentDepthTargetName.empty())
+				Engine::RenderTargetManager::Get().RemoveRenderTarget(m_TranslucentDepthTargetName);
+			m_TranslucentDepthTargetName.clear();
+		};
+	const auto* transparent = rpm.GetRenderPassByID(passes.ForwardTransparent);
+	const bool canDraw = m_TranslucentDepthRequested && transparent && transparent->IsEnabled() && transparent->GetRenderTargetCount() > 0u &&
+		!transparent->GetDepthStencilName().empty() && renderer.GetRHIType() == ERHIType::DirectX12 && !m_TranslucentDepthShaderMissing;
+	if (!canDraw)
+	{
+		release();
+		return;
+	}
+
+	auto& targets = Engine::RenderTargetManager::Get();
+	const auto* color = targets.GetRenderTarget(transparent->GetRenderTargetName(0));
+	const auto* depth = targets.GetRenderTarget(transparent->GetDepthStencilName());
+	Engine::Shader* vs = GetOwnedShader(DecalForwardVSKey, DecalForwardVSFile, EShaderType::Vertex, m_TranslucentDepthShaderMissing);
+	Engine::Shader* ps = GetOwnedShader(TranslucentDepthPSKey, TranslucentDepthPSFile, EShaderType::Fragment, m_TranslucentDepthShaderMissing);
+	const auto* target = color && depth && vs && ps ? EnsureOwnedTarget(transparent->GetRenderTargetName(0) + L"_TranslucentDepth",
+		ETextureFormat::R32_FLOAT, color->GetWidth(), color->GetHeight(), m_TranslucentDepthTargetName,
+		ETextureUsage::RenderTarget | ETextureUsage::Sampler, vec4(0.0f)) : nullptr;
+	if (!target)
+	{
+		release();
+		return;
+	}
+	depthPass->SetColorAttachments({ m_TranslucentDepthTargetName });
+	depthPass->SetDepthStencilAttachment(transparent->GetDepthStencilName());
+	m_TranslucentDepthActive = true;
+
+	RHIPipelineDesc pipelineDesc{};
+	pipelineDesc.pipelineType = EPipelineType::Graphics;
+	pipelineDesc.vertexShader = vs->GetRHIShader();
+	pipelineDesc.pixelShader = ps->GetRHIShader();
+	pipelineDesc.colorAttachmentCount = 1;
+	pipelineDesc.colorAttachmentFormats[0] = ETextureFormat::R32_FLOAT;
+	pipelineDesc.depthStencilAttachmentFormat = depth->GetFormat();
+	// 반투명 메시는 깊이를 쓰지 않으므로 불투명 물체에 가려진 곳만 걸러진다. 겹치면 나중에 그린 것이 덮어쓴다.
+	pipelineDesc.depthStencilState.depthTestEnable = true;
+	pipelineDesc.depthStencilState.depthWriteEnable = false;
+	pipelineDesc.depthStencilState.depthCompareOp = ECompareOp::LessOrEqual;
+	pipelineDesc.topology = ETopology::TriangleList;
+	pipelineDesc.frontFace = EFrontFace::Clockwise;
+	pipelineDesc.cullMode = ECullMode::None;
+	pipelineDesc.blendState = BlendState(EBlendMode::None);
+
+	TranslucentDepthParams params;
+	params.CameraPosition = sceneCamera.cameraPosition;
+	params.CameraForward = GetCameraForward(sceneCamera);
+
+	renderer.SubmitCustomCommand([this, pipelineDesc, sceneCamera, params, transparentPass = passes.ForwardTransparent](f32, RenderPass*) mutable -> EResult
+		{
+			auto& rendererRef = Renderer::Get();
+			auto* rhi = rendererRef.GetRHI();
+			const auto& commands = rendererRef.GetStaticDrawCommands(transparentPass);
+			if (commands.empty())
+				return EResult::Success;
+
+			CameraBuffer camera = sceneCamera;
+			camera.time = static_cast<f32>(TimeManager::Get().GetTotalTime());
+			bool succeeded = rhi != nullptr;
+			uint32 drawCount = 0;
+			bool limited = false;
+			RHIPipeline* bound = nullptr;
+			std::vector<mat4> batch;
+			Mesh* batchMesh = nullptr;
+			const auto flush = [&]() -> bool
+				{
+					if (batch.empty() || !batchMesh) return true;
+					const auto& layouts = batchMesh->GetInputLayoutDescs();
+					pipelineDesc.inputLayouts.assign(layouts.begin(), layouts.begin() + 1);
+					RHIPipeline* pipeline = PipelineManager::Get().GetOrCreatePipeline(pipelineDesc);
+					bool drawn = pipeline != nullptr;
+					if (drawn && pipeline != bound)
+					{
+						drawn = IsSuccess(rhi->BindPipeline(pipeline)) && IsSuccess(rhi->BindConstantBuffer(&camera, sizeof(CameraBuffer), 0)) &&
+							IsSuccess(rhi->BindConstantBuffer(&params, sizeof(params), 2));
+						bound = drawn ? pipeline : nullptr;
+					}
+					const uint32 count = static_cast<uint32>(batch.size());
+					drawn = drawn && IsSuccess(batchMesh->Bind(0)) && IsSuccess(rhi->BindInstanceBuffer(batch.data(), count, sizeof(mat4))) &&
+						IsSuccess(batchMesh->GetIndexBuffer() ? rhi->DrawIndexedInstanced(batchMesh->GetIndexCount(), count)
+							: rhi->DrawInstanced(batchMesh->GetVertexCount(), count));
+					++drawCount;
+					batch.clear();
+					return drawn;
+				};
+
+			// 반투명 패스가 정렬한 순서(뒤 → 앞) 그대로 그려 가장 앞 표면이 남게 한다. 같은 메시가 이어질 때만 묶는다.
+			for (const StaticDrawCommand& command : commands)
+			{
+				if (!command.mesh || command.heightfield || command.mesh->IsSkinned() ||
+					command.mesh->GetTopology() != ETopology::TriangleList || command.mesh->GetInputLayoutDescs().empty())
+					continue;
+				if (drawCount >= MaxTranslucentDepthDraws)
+				{
+					limited = true;
+					break;
+				}
+				if (command.mesh != batchMesh || batch.size() >= MaxForwardDecalBatch)
+				{
+					succeeded = flush();
+					if (!succeeded) break;
+					batchMesh = command.mesh;
+				}
+				batch.push_back(command.worldMatrix);
+			}
+			succeeded = succeeded && flush();
+			if (limited && !m_TranslucentDepthLimitLogged)
+			{
+				ENGINE_LOG_WARN("More than {} translucent depth draws in a view; remaining translucent meshes do not affect depth of field.", MaxTranslucentDepthDraws);
+				m_TranslucentDepthLimitLogged = true;
+			}
+			if (!succeeded && !m_TranslucentDepthFailureLogged)
+			{
+				ENGINE_LOG_ERROR("Translucent depth was not drawn this frame.");
+				m_TranslucentDepthFailureLogged = true;
+			}
+			return EResult::Success;
+		}, m_TranslucentDepthPassID);
 }
 
 bool Engine::DeferredSceneRenderer::EnsureTemporalAAPasses(RenderPassID geometryPass, RenderPassID transparentPass, const std::wstring& prefix)

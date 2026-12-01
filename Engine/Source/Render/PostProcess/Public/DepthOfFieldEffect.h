@@ -23,6 +23,7 @@ public:
 	virtual bool WritesHdr() const override { return true; }
 	virtual void GetPrePasses(vector<RenderPassID>& outPasses) const override;
 	virtual void SetSceneInputs(const PostProcessSceneInputs* inputs) override;
+	virtual bool UsesTranslucentDepth() const override { return true; }
 
 public:
 	virtual const std::unordered_map<string, MaterialParameter>& GetParameters() const override { return m_Parameters; }

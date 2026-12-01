@@ -39,6 +39,7 @@ public:
 	EBlendMode GetAcceptedBlendModes() const { return m_Desc.acceptedBlendModes; }
 	bool IsAcceptsBlendMode(EBlendMode mode) const { return (m_Desc.acceptedBlendModes & mode) != EBlendMode::None || (mode == EBlendMode::PureAdditive && (m_Desc.acceptedBlendModes & EBlendMode::Additive) != EBlendMode::None); }
 	bool IsEnabled() const { return m_Desc.isEnabled; }
+	bool IsOrderIndependent() const { return m_Desc.orderIndependent; }
 	bool UsesPointSpriteSampling() const { return m_PointSpriteSampling; }
 	// 레이트레이싱이 차폐를 맡는 캐스터를 제외하는지. 방향광 그림자 패스는 캐스케이드, 점광원 그림자 패스는 큐브맵에 적용한다.
 	bool SkipsRaytracedShadowCasters() const { return m_SkipsRaytracedShadowCasters; }

@@ -79,5 +79,7 @@ struct RenderPassDesc
 	wstring prePassCopyDstRT = { L"" };
 	// INVALID_PASS_ID가 아니면 지정한 패스에 드로우 커맨드가 1건 이상 제출된 프레임에만 이 패스를 실행한다.
 	RenderPassID requireNonEmptyPassID = INVALID_PASS_ID;
+	// true면 이 패스의 메시를 순서 무관 투명(가중 평균)으로 누적한다. 머티리얼 블렌드 대신 색×알파와 알파를 더하는 블렌드를 쓰고 깊이는 쓰지 않는다.
+	bool orderIndependent = false;
 };
 END

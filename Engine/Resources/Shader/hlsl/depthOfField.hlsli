@@ -24,7 +24,8 @@ struct DepthOfFieldParams
     float2 InvHalfSize;
     uint NearPass;         // 흐림 패스: 0이면 뒤쪽, 1이면 앞쪽
     uint DilateTiles;      // 앞쪽 CoC 타일을 넓히는 반지름 (타일)
-    float2 Padding;
+    uint UseTranslucentDepth; // 1이면 반투명 깊이 텍스처를 읽는다
+    float Padding;
 };
 
 ConstantBuffer<DepthOfFieldParams> gDof : register(b0, space3);
@@ -39,6 +40,15 @@ float DofViewDepth(float3 worldPosition, float diffuseAlpha)
     if (diffuseAlpha < 0.01f)
         return DOF_SKY_DEPTH;
     return dot(worldPosition - gDof.CameraPosition, gDof.CameraForward);
+}
+
+// 가장 앞 반투명 표면(translucentDepth > 0)이 G-Buffer 표면보다 앞이면 그 거리를 쓴다.
+// 반투명이 덮은 픽셀은 뒤에 비치는 표면까지 반투명 표면의 거리로 흐려진다.
+float DofSurfaceDepth(float opaqueDepth, float translucentDepth)
+{
+    if (gDof.UseTranslucentDepth != 0u && translucentDepth > 0.0f)
+        return min(opaqueDepth, translucentDepth);
+    return opaqueDepth;
 }
 
 // 시선 방향 거리 z(m)의 흐림 반지름. 앞은 음수, 뒤는 양수다.

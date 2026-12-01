@@ -4,6 +4,7 @@
 Texture2D gScene : register(t0, space3);
 Texture2D gPosition : register(t1, space3);
 Texture2D gDiffuse : register(t2, space3);
+Texture2D gTranslucentDepth : register(t3, space3);
 
 float4 main(PS_INPUT input) : SV_TARGET
 {
@@ -18,7 +19,7 @@ float4 main(PS_INPUT input) : SV_TARGET
     {
         const int3 pixel = int3(min(basePixel + int2(i & 1, i >> 1), maxPixel), 0);
         color += gScene.Load(pixel).rgb;
-        const float z = DofViewDepth(gPosition.Load(pixel).xyz, gDiffuse.Load(pixel).a);
+        const float z = DofSurfaceDepth(DofViewDepth(gPosition.Load(pixel).xyz, gDiffuse.Load(pixel).a), gTranslucentDepth.Load(pixel).r);
         coc = min(coc, DofComputeCoC(z));
     }
     return float4(color * 0.25f, coc);

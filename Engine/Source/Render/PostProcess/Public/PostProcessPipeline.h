@@ -26,6 +26,8 @@ public:
 	// 장면 입력은 다음 Execute 한 번에만 쓰이고 지워진다. 매 프레임 Execute 전에 넘긴다.
 	void SetSceneInputs(const PostProcessSceneInputs& inputs) { m_SceneInputs = inputs; m_HasSceneInputs = true; }
 	wstring Execute(f32 dt, const wstring& inputRT);
+	// 켜진 효과 중 반투명 깊이를 읽는 것이 있는가. 장면을 그리기 전에 부르며, 켜고 끈 직후 한 프레임은 이전 설정을 따른다.
+	bool UsesTranslucentDepth() const;
 	void AddEffect(IPostProcessEffect* effect);
 	// 모든 효과의 이전 프레임 값을 버린다(자동 노출 등).
 	void ResetHistory();

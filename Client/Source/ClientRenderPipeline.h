@@ -36,6 +36,11 @@ namespace Client
         {
             m_SceneRenderer.SetProbeGIOverrides({ mode });
         }
+        // 순서 무관 투명. Client에는 프로젝트 설정 항목이 아직 없어 게임 코드가 직접 켠다.
+        void SetOrderIndependentTransparency(bool enabled)
+        {
+            m_SceneRenderer.SetOrderIndependentTransparency(enabled);
+        }
         bool UsesDeferredProfile() const { return m_PresentPass != Engine::INVALID_PASS_ID; }
 
     private:

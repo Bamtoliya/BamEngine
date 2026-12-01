@@ -6,13 +6,14 @@ Texture2D gPosition : register(t1, space3);
 Texture2D gDiffuse : register(t2, space3);
 Texture2D gFar : register(t3, space3);
 Texture2D gNear : register(t4, space3);
+Texture2D gTranslucentDepth : register(t5, space3);
 
 float4 main(PS_INPUT input) : SV_TARGET
 {
     const int3 pixel = int3(int2(input.Position.xy), 0);
     const float2 uv = (float2(pixel.xy) + 0.5f) * gDof.InvSourceSize;
     const float4 scene = gScene.Load(pixel);
-    const float coc = DofComputeCoC(DofViewDepth(gPosition.Load(pixel).xyz, gDiffuse.Load(pixel).a));
+    const float coc = DofComputeCoC(DofSurfaceDepth(DofViewDepth(gPosition.Load(pixel).xyz, gDiffuse.Load(pixel).a), gTranslucentDepth.Load(pixel).r));
 
     // 반지름 0.5픽셀까지는 원래 화면, 2픽셀부터는 절반 해상도 흐림만 쓴다.
     float3 color = scene.rgb;

@@ -44,6 +44,26 @@ namespace
         std::vector<StaticDrawCommand> Commands;
     };
 
+    // 순서 무관 투명을 쓰는 뷰에서는 알파 반투명 메시를 누적 패스가 받고 일반 반투명 패스는 받지 않는다.
+    // 파티클·스프라이트는 이 함수를 쓰지 않으므로 일반 반투명 패스에 그대로 남는다.
+    bool AcceptsMeshBlendMode(const RenderPass& pass, bool viewHasOrderIndependent, EBlendMode mode)
+    {
+        const bool alphaMode = IsDitheredShadowBlendMode(mode); // AlphaBlend·NonPremultiplied
+        if (pass.IsOrderIndependent())
+            return alphaMode && pass.IsAcceptsBlendMode(mode);
+        if (alphaMode && viewHasOrderIndependent && pass.GetPassType() == ERenderPassType::ForwardTransparent)
+            return false;
+        return pass.IsAcceptsBlendMode(mode);
+    }
+
+    // 불투명을 받는 그림자 패스가 받지 않는 알파 반투명 재질이면 디더링 캐스터 후보다. 메시 조건은 Renderer::UsesMaskedShadow가 따로 확인한다.
+    bool IsDitheredShadowCaster(const RenderPass& pass, const MaterialInterface& material)
+    {
+        const EBlendMode mode = material.GetBlendMode();
+        return pass.GetPassType() == ERenderPassType::Shadow && IsDitheredShadowBlendMode(mode) &&
+            !pass.IsAcceptsBlendMode(mode) && pass.IsAcceptsBlendMode(EBlendMode::Opaque);
+    }
+
     struct SplineMeshSceneCache
     {
         std::unordered_map<entt::entity, SplineMeshRenderCache> Entries;
@@ -195,6 +215,12 @@ void MeshRenderSystem::OnSubmit(entt::registry& registry, const vector<Scene*>& 
     }
 
     if (targets.empty()) return;
+    for (auto& target : targets)
+    {
+        if (target.viewID == INVALID_PASS_ID) continue;
+        target.viewHasOrderIndependent = std::any_of(targets.begin(), targets.end(), [&target](const PassTarget& other)
+            { return other.viewID == target.viewID && other.pass->IsOrderIndependent(); });
+    }
     m_ScratchViewLODs.assign(views.size(), -1);
     auto& viewLODs = m_ScratchViewLODs;
 
@@ -317,7 +343,7 @@ void MeshRenderSystem::OnSubmit(entt::registry& registry, const vector<Scene*>& 
                     if (target.pass->GetPassType() == ERenderPassType::Shadow && !meshRenderer.castShadow)
                         continue;
 
-                    if (!target.pass->IsAcceptsBlendMode(material->GetBlendMode()))
+                    if (!AcceptsMeshBlendMode(*target.pass, target.viewHasOrderIndependent, material->GetBlendMode()))
                         continue;
 
                     // 배치 인스턴스와 변형 메시도 월드 행렬만 움직이면 모션 벡터를 만든다. 정점이 변하는 변형 메시는
@@ -421,7 +447,9 @@ void MeshRenderSystem::OnSubmit(entt::registry& registry, const vector<Scene*>& 
                 if (target.pass->GetPassType() == ERenderPassType::Shadow && !meshRenderer.castShadow)
                     continue;
 
-                if (!target.pass->IsAcceptsBlendMode(material->GetBlendMode()))
+                // 반투명 재질은 불투명을 받는 그림자 패스에도 디더링 알파 캐스터로 제출한다(셰이더 그래프·사용자 그림자 셰이더 재질은 제외).
+                const bool dithered = IsDitheredShadowCaster(*target.pass, *material);
+                if (!dithered && !AcceptsMeshBlendMode(*target.pass, target.viewHasOrderIndependent, material->GetBlendMode()))
                     continue;
 
                 Mesh* activeMesh = baseMesh;
@@ -430,6 +458,8 @@ void MeshRenderSystem::OnSubmit(entt::registry& registry, const vector<Scene*>& 
                 {
                     activeMesh = lodMeshes.Meshes[selectLOD(target)];
                 }
+                if (dithered && !renderer.UsesMaskedShadow(activeMesh, material))
+                    continue;
 
                 StaticDrawCommand command;
                 command.mesh = activeMesh;
@@ -445,7 +475,8 @@ void MeshRenderSystem::OnSubmit(entt::registry& registry, const vector<Scene*>& 
                 command.receiveDecals = meshRenderer.receiveDecals;
                 command.customData = meshRenderer.customData;
                 command.objectId = { motionSceneId, static_cast<uint32>(entt::to_integral(entity)) };
-                if (target.pass->GetPassType() == ERenderPassType::Shadow && isRaytraced(target.viewID))
+                // 반투명 캐스터는 TLAS에 없으므로 광선 추적 캐스터로 표시하지 않는다(섀도맵에서 빠지면 안 된다).
+                if (!dithered && target.pass->GetPassType() == ERenderPassType::Shadow && isRaytraced(target.viewID))
                 {
                     command.raytracedScene = scene;
                     command.raytracedViewID = target.viewID;
@@ -502,10 +533,11 @@ void MeshRenderSystem::OnSubmit(entt::registry& registry, const vector<Scene*>& 
             {
                 if (target.pass->GetPassType() == ERenderPassType::Shadow && !skinnedRenderer.castShadow)
                     continue;
-                if (!target.pass->IsAcceptsBlendMode(material->GetBlendMode()))
+                const bool dithered = IsDitheredShadowCaster(*target.pass, *material) && renderer.UsesMaskedShadow(mesh, material);
+                if (!dithered && !AcceptsMeshBlendMode(*target.pass, target.viewHasOrderIndependent, material->GetBlendMode()))
                     continue;
                 SkinnedDrawCommand targetCommand = command;
-                if (target.pass->GetPassType() == ERenderPassType::Shadow && isRaytraced(target.viewID))
+                if (!dithered && target.pass->GetPassType() == ERenderPassType::Shadow && isRaytraced(target.viewID))
                 {
                     targetCommand.raytracedScene = scene;
                     targetCommand.raytracedViewID = target.viewID;

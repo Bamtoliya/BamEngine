@@ -101,6 +101,15 @@ public:
 	EAmbientOcclusionMode GetActiveAmbientOcclusion() const { return m_AmbientOcclusionActive; }
 	// 디스토션 V2 오프셋 기록 패스 ID (아직 생성되지 않았으면 INVALID_PASS_ID)
 	RenderPassID GetDistortionWritePassID() const { return m_DistortionWritePassID; }
+	// 켜면 다음 Submit부터 가장 앞 반투명 표면의 시선 거리를 R32_FLOAT 타깃에 기록한다(피사계 심도가 읽는다). 정적 반투명 메시만 대상이다.
+	void SetTranslucentDepthEnabled(bool enabled);
+	// 마지막 Submit에서 기록했으면 타깃 이름, 아니면 빈 문자열
+	const std::wstring& GetTranslucentDepthRTName() const;
+	// 켜면 알파 반투명 메시(AlphaBlend·NonPremultiplied)를 정렬 없이 가중 평균으로 합성한다. 켜진 뷰에서 정적·스킨드 메시만 해당하고
+	// 파티클·스프라이트·Additive는 기존 반투명 패스에 남는다. 다음 Submit부터 적용되며 DirectX12와 반투명 패스의 씬 색 복사가 있어야 한다.
+	void SetOrderIndependentTransparency(bool enabled);
+	// 마지막 Submit에서 실제로 쓰였는지
+	bool IsOrderIndependentTransparencyActive() const;
 
 private:
 	SkyAtmosphereData BuildSkyAtmosphereData(Scene* scene);
@@ -137,6 +146,13 @@ private:
 	// SubmitDecalPass가 켜진 프레임의 데칼 목록을 쓰므로 그 뒤에 불러야 한다. 반투명 패스 색 타깃에 쓰고 깊이는 읽기만 한다.
 	bool EnsureForwardDecalPass(RenderPassID transparentPass, const std::wstring& prefix);
 	void SubmitForwardDecalPass(const CameraBuffer& sceneCamera, const DeferredScenePassBindings& passes);
+	// 반투명 패스 뒤에 정적 반투명 메시를 다시 그려 시선 거리만 기록한다. 요청이 없으면 패스를 끈다.
+	bool EnsureTranslucentDepthPass(RenderPassID transparentPass, const std::wstring& prefix);
+	void SubmitTranslucentDepthPass(const CameraBuffer& sceneCamera, const DeferredScenePassBindings& passes);
+	// 순서 무관 투명: 반투명 패스 뒤에 누적 패스(알파 메시를 누적 블렌드로 그림)와 합성 패스(평균 색·덮는 정도로 장면에 섞음)를 둔다.
+	// TAA 패스보다 먼저 등록해야 하므로 처음 Submit에 항상 만들고, 꺼진 동안은 두 패스를 끈다.
+	bool EnsureOrderIndependentPasses(RenderPassID transparentPass, const std::wstring& prefix);
+	void SubmitOrderIndependentTransparency(const CameraBuffer& sceneCamera, const DeferredScenePassBindings& passes);
 	bool EnsureTemporalAAPasses(RenderPassID geometryPass, RenderPassID transparentPass, const std::wstring& prefix);
 	bool EnsureDistortionPasses(RenderPassID transparentPass, const std::wstring& prefix, const std::wstring& colorName, const std::wstring& copyName);
 	void SubmitDistortionPasses(const CameraBuffer& sceneCamera, const DeferredScenePassBindings& passes);
@@ -234,6 +250,21 @@ private:
 	bool m_ForwardDecalShaderMissing = false;
 	bool m_ForwardDecalFailureLogged = false;
 	bool m_ForwardDecalLimitLogged = false;
+	RenderPassID m_TranslucentDepthPassID = INVALID_PASS_ID;
+	std::wstring m_TranslucentDepthTargetName;
+	std::wstring m_EmptyName;
+	bool m_TranslucentDepthRequested = false;
+	bool m_TranslucentDepthActive = false;
+	bool m_TranslucentDepthShaderMissing = false;
+	bool m_TranslucentDepthFailureLogged = false;
+	bool m_TranslucentDepthLimitLogged = false;
+	RenderPassID m_OitAccumPassID = INVALID_PASS_ID;
+	RenderPassID m_OitCompositePassID = INVALID_PASS_ID;
+	std::wstring m_OitTargetName;
+	bool m_OitRequested = false;
+	bool m_OitActive = false;
+	bool m_OitShaderMissing = false;
+	bool m_OitFailureLogged = false;
 
 	// 디스토션 V2: 오프셋 버퍼(R16G16_FLOAT) 기록 패스 및 HDR 씬 컬러 합성 패스
 	RenderPassID m_DistortionWritePassID = INVALID_PASS_ID;

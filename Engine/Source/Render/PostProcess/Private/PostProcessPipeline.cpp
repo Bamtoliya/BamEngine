@@ -360,6 +360,14 @@ void PostProcessPipeline::SetHistoryScene(const void* scene)
 	ResetHistory();
 }
 
+bool PostProcessPipeline::UsesTranslucentDepth() const
+{
+	for (const IPostProcessEffect* effect : m_Effects)
+		if (effect && effect->IsEnabled() && effect->UsesTranslucentDepth())
+			return true;
+	return false;
+}
+
 wstring PostProcessPipeline::Execute(f32 dt, const wstring& inputRT)
 {
 	// 장면 입력은 이번 Execute에만 쓴다. 넘기지 않은 프레임에 오래된 G-Buffer 이름을 읽지 않게 한다.

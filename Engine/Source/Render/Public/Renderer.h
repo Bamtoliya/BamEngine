@@ -10,6 +10,7 @@
 #include "CameraBuffer.h"
 #include "SkyAtmosphereComponent.h"
 #include "GpuDrivenGeometry.h"
+#include <functional>
 
 struct RHIPipelineDesc;
 
@@ -23,6 +24,12 @@ enum class ERHIType
 	Metal,			// LH, Z:[0,1], Y-UP Column-Major
 	WebGPU
 };
+
+// 반투명 중 알파로 그림자를 드리우는 재질. 섀도맵에 알파만큼 디더링으로 그리며 Additive·Distortion 등은 그림자가 없다.
+inline bool IsDitheredShadowBlendMode(EBlendMode mode)
+{
+	return mode == EBlendMode::AlphaBlend || mode == EBlendMode::NonPremultiplied;
+}
 
 struct RendererDesc
 {
@@ -172,11 +179,16 @@ public:
 	class Shader* GetDefaultShadowDepthVertexShader();
 	class Shader* GetDefaultShadowDepthPixelShader();
 	class Shader* GetDefaultShadowDepthSkinningVertexShader();
+	// 섀도 패스에서 알파로 구멍을 낼 수 있는 재질인지. 알파 식을 아는 엔진 기본 GBufferPS를 쓰는 Masked 재질과
+	// 셰이더 그래프가 아닌 AlphaBlend·NonPremultiplied 재질(디더링)을 지원한다. MeshRenderSystem이 반투명 캐스터 제출 여부를 정할 때도 쓴다.
+	bool UsesMaskedShadow(Mesh* mesh, MaterialInterface* material);
 private:
 	void EnsureDefaultShaders();
-	// 섀도 패스에서 알파 기준값을 적용할 수 있는 재질인지. 알파 식을 아는 엔진 기본 GBufferPS를 쓰는 Masked 재질만 지원한다.
-	bool UsesMaskedShadow(Mesh* mesh, MaterialInterface* material);
 	class Shader* ResolveVertexShader(Mesh* mesh, MaterialInterface* material, ERenderPassType passType);
+	// 씬 색 복사본을 읽어 굴절하는 엔진 기본 머티리얼인지(glass/water/wave/ocean 픽셀 셰이더). 다층 굴절이 이 머티리얼 앞에서 복사본을 다시 만든다.
+	bool RefractsSceneColor(MaterialInterface* material, ERenderPassType passType);
+	// 패스를 끊고 색 복사본을 다시 만든 뒤 같은 패스를 Load로 다시 연다. 카메라·패스 상수·패스 텍스처·뷰포트는 m_PassStateRebind가 다시 묶는다.
+	EResult RecopySceneColor(RenderPass* pass);
 #pragma endregion
 
 
@@ -189,6 +201,11 @@ private:
 	RenderDelegate m_PreRenderDelegate;
 	map<RenderPassID, RenderDelegate> m_RenderPassDelegates;
 	map<RenderPassID, vector<CustomRenderCommand>> m_CustomRenderQueues;
+private: // 순서 무관 투명·다층 굴절
+	// 순서 무관 투명 패스를 그리는 동안 true. 메시 파이프라인이 머티리얼 블렌드 대신 누적 블렌드를 쓴다.
+	bool m_OrderIndependentDraw = false;
+	// 다층 굴절용. 반투명 패스를 끊고 다시 열 때 패스 상태를 다시 묶는다. 해당 패스를 그리는 동안만 설정된다.
+	std::function<EResult()> m_PassStateRebind;
 private: //ECS Based Render Queue
 	map<RenderPassID, vector<StaticDrawCommand>> m_StaticDrawCommands;
 	map<RenderPassID, vector<SkinnedDrawCommand>> m_SkinnedDrawCommands;

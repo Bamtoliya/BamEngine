@@ -30,7 +30,8 @@ namespace
 		vec2 InvHalfSize{ 1.0f };
 		uint32 NearPass = 0u;
 		uint32 DilateTiles = 0u;
-		vec2 Padding{ 0.0f };
+		uint32 UseTranslucentDepth = 0u; // 1이면 반투명 깊이 텍스처를 읽는다
+		f32 Padding = 0.0f;
 	};
 	static_assert(sizeof(DepthOfFieldShaderParams) == 96);
 	static_assert(offsetof(DepthOfFieldShaderParams, InvTransition) == 32);
@@ -360,9 +361,14 @@ EResult DepthOfFieldEffect::SubmitPass(f32 dt, RenderPassID passID, const wstrin
 
 	const wstring& position = m_SceneInputs.PositionRT;
 	const wstring& diffuse = m_SceneInputs.DiffuseRT;
+	// 반투명 깊이 타깃이 없으면 위치 타깃을 자리만 채워 묶고 셰이더가 읽지 않게 한다.
+	const bool hasTranslucentDepth = !m_SceneInputs.TranslucentDepthRT.empty() &&
+		RenderTargetManager::Get().GetRenderTarget(m_SceneInputs.TranslucentDepthRT) != nullptr;
+	const wstring& translucent = hasTranslucentDepth ? m_SceneInputs.TranslucentDepthRT : position;
+	params.UseTranslucentDepth = hasTranslucentDepth ? 1u : 0u;
 
 	// 1. 절반 해상도 색과 CoC
-	submit(m_PrefilterPipeline, { sourceRT, position, diffuse }, params, m_PrePassIDs[Prefilter]);
+	submit(m_PrefilterPipeline, { sourceRT, position, diffuse, translucent }, params, m_PrePassIDs[Prefilter]);
 	// 2~3. 앞쪽 CoC의 타일 최댓값을 이웃 타일로 넓힌다. 흐린 앞 물체가 선명한 뒤 배경 위로 번질 범위다.
 	submit(m_TilePipeline, { m_HalfRTName }, params, m_PrePassIDs[NearTile]);
 	submit(m_DilatePipeline, { m_TileRTName }, params, m_PrePassIDs[NearDilate]);
@@ -372,7 +378,7 @@ EResult DepthOfFieldEffect::SubmitPass(f32 dt, RenderPassID passID, const wstrin
 	submit(m_BlurPipeline, { m_HalfRTName, m_DilatedTileRTName }, params, m_PrePassIDs[FarBlur]);
 	submit(m_BlurPipeline, { m_HalfRTName, m_DilatedTileRTName }, nearParams, m_PrePassIDs[NearBlur]);
 	// 6. 메인 슬롯: 전체 해상도 CoC로 원래 화면, 뒤쪽 흐림, 앞쪽 흐림을 섞는다.
-	submit(m_CompositePipeline, { sourceRT, position, diffuse, m_FarRTName, m_NearRTName }, params, passID);
+	submit(m_CompositePipeline, { sourceRT, position, diffuse, m_FarRTName, m_NearRTName, translucent }, params, passID);
 
 	return EResult::Success;
 }

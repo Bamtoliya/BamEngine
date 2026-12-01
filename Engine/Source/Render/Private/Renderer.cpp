@@ -37,6 +37,24 @@
 #include "PlatformPath.h"
 #include <algorithm>
 #include <chrono>
+#include <cwctype>
+#include <string_view>
+#include <unordered_map>
+
+namespace
+{
+	// 그리는 동안만 값을 바꾸고 어떤 경로로 나가도 되돌린다.
+	struct ScopedFlag
+	{
+		bool& Flag;
+		bool Previous;
+		ScopedFlag(bool& flag, bool value) : Flag(flag), Previous(flag) { Flag = value; }
+		~ScopedFlag() { Flag = Previous; }
+	};
+
+	// 한 패스에서 씬 색 복사본을 다시 만드는 최대 횟수(굴절 머티리얼 앞마다 한 번). 전체 해상도 복사라 비싸므로 상한을 둔다.
+	constexpr Engine::uint32 MaxRefractionRecopies = 3u;
+}
 
 IMPLEMENT_SINGLETON(Renderer)
 
@@ -230,8 +248,9 @@ EResult Renderer::Render(f32 dt)
 					{
 						if (a.material && b.material)
 						{
-							const bool aMasked = (a.material->GetBlendMode() == EBlendMode::Masked);
-							const bool bMasked = (b.material->GetBlendMode() == EBlendMode::Masked);
+							// 알파로 구멍을 내는 Masked·반투명 재질은 불투명 뒤에 묶는다.
+							const bool aMasked = (a.material->GetBlendMode() != EBlendMode::Opaque);
+							const bool bMasked = (b.material->GetBlendMode() != EBlendMode::Opaque);
 							if (aMasked != bMasked)
 								return aMasked < bMasked;
 							if (a.material->GetCullMode() != b.material->GetCullMode())
@@ -592,6 +611,31 @@ EResult Renderer::Render(f32 dt)
 					return viewportResult;
 				}
 
+				// 다층 굴절: 반투명 패스를 끊고 다시 열 때 위에서 묶은 패스 상태를 그대로 다시 묶는다.
+				m_PassStateRebind = nullptr;
+				if (passType == ERenderPassType::ForwardTransparent && pass->HasPrePassCopy())
+				{
+					m_PassStateRebind = [this, pass, cameraBuffer, rtWidth, rtHeight]() -> EResult
+						{
+							if (IsFailure(m_RHI->BindConstantBuffer(&cameraBuffer, sizeof(CameraBuffer), 0)))
+								return EResult::Fail;
+							for (const auto& [slot, buffer] : pass->GetAllPassConstants())
+							{
+								if (!buffer.empty() && IsFailure(m_RHI->BindConstantBuffer(buffer.data(), static_cast<uint32>(buffer.size()), slot)))
+									return EResult::Fail;
+							}
+							RHISampler* defaultSampler = SamplerManager::Get().GetDefaultSampler();
+							for (const auto& [slot, rtName] : pass->GetAllPassTextures())
+							{
+								if (rtName.empty()) continue;
+								RenderTarget* sourceRT = RenderTargetManager::Get().GetRenderTarget(rtName);
+								if (sourceRT && sourceRT->GetTexture())
+									m_RHI->BindTextureSampler(sourceRT->GetTexture(), defaultSampler, slot);
+							}
+							return m_RHI->SetViewport(0, 0, rtWidth, rtHeight);
+						};
+				}
+
 				auto meshIt = m_StaticDrawCommands.find(pass->GetID());
 				if (meshIt != m_StaticDrawCommands.end())
 				{
@@ -620,6 +664,8 @@ EResult Renderer::Render(f32 dt)
 						return result;
 					}
 				}
+
+				m_PassStateRebind = nullptr;
 
 				auto skinnedIt = m_SkinnedDrawCommands.find(pass->GetID());
 				if (skinnedIt != m_SkinnedDrawCommands.end())
@@ -701,6 +747,7 @@ EResult Renderer::RenderMeshes(const vector<StaticDrawCommand>& commands, Render
 		return prepareResult;
 
 	const ERenderPassType passType = renderPass->GetPassType();
+	const ScopedFlag orderIndependentScope(m_OrderIndependentDraw, renderPass->IsOrderIndependent());
 	MaterialInterface* lastMaterial = nullptr;
 	Mesh* lastMesh = nullptr;
 	RHIPipeline* lastPipeline = nullptr;
@@ -713,10 +760,30 @@ EResult Renderer::RenderMeshes(const vector<StaticDrawCommand>& commands, Render
 	vector<InstanceData> instanceBatch;
 	instanceBatch.reserve(128);
 
+	// 다층 굴절: 반투명 패스에서 이미 그린 반투명이 있으면 굴절 머티리얼 앞에서 씬 색 복사본을 다시 만들어 앞 층까지 굴절시킨다.
+	// 색을 지우지 않는 패스에서만 쓴다(패스를 다시 열 때 Load여야 한다).
+	const bool recopyEnabled = static_cast<bool>(m_PassStateRebind) && renderPass->HasPrePassCopy() && !renderPass->IsOrderIndependent() &&
+		renderPass->GetLoadOperation() == ERenderPassLoadOperation::RPLO_Load && renderPass->GetStencilLoadOperation() == ERenderPassLoadOperation::RPLO_Load;
+	bool drewSinceCopy = false;
+	uint32 recopies = 0;
+
 	auto flushBatch = [&]() -> EResult
 		{
 			if (instanceBatch.empty() || !batchMesh || !batchMaterial)
 				return EResult::Success;
+
+			if (recopyEnabled && drewSinceCopy && recopies < MaxRefractionRecopies && RefractsSceneColor(batchMaterial, passType))
+			{
+				const EResult recopyResult = RecopySceneColor(renderPass);
+				if (IsFailure(recopyResult))
+					return recopyResult;
+				++recopies;
+				drewSinceCopy = false;
+				// 패스를 다시 열어 파이프라인·머티리얼·메시 바인딩이 사라졌다.
+				lastMaterial = nullptr;
+				lastMesh = nullptr;
+				lastPipeline = nullptr;
+			}
 
 			const bool sameMeshPipelineSignature = (batchMaterial == lastMaterial && lastMesh != nullptr && lastPipeline != nullptr &&
 				batchMirrored == lastMirrored &&
@@ -763,6 +830,7 @@ EResult Renderer::RenderMeshes(const vector<StaticDrawCommand>& commands, Render
 				? m_RHI->DrawIndexedInstanced(batchMesh->GetIndexCount(), instanceCount)
 				: m_RHI->DrawInstanced(batchMesh->GetVertexCount(), instanceCount);
 
+			drewSinceCopy = true;
 			instanceBatch.clear();
 			return result;
 		};
@@ -1035,6 +1103,7 @@ EResult Renderer::RenderSkinnedMeshes(f32 dt, vector<SkinnedDrawCommand>& comman
 	const EResult prepareResult = PreparePassPipelineDesc(renderPass, pipelineDesc);
 	if (IsFailure(prepareResult)) return prepareResult;
 	const ERenderPassType passType = renderPass->GetPassType();
+	const ScopedFlag orderIndependentScope(m_OrderIndependentDraw, renderPass->IsOrderIndependent());
 	MaterialInterface* lastMaterial = nullptr;
 	Mesh* lastMesh = nullptr;
 	bool lastMirrored = false;
@@ -2012,6 +2081,28 @@ EResult Renderer::PrepareMeshPipelineDesc(Mesh* mesh, MaterialInterface* materia
 		desc.depthStencilState.depthTestEnable = hasDepthStencil && material->GetDepthMode() != EDepthMode::None;
 		desc.depthStencilState.depthWriteEnable = hasDepthStencil && material->GetDepthMode() == EDepthMode::ReadWrite;
 		desc.depthStencilState.depthCompareOp = material->GetDepthCompareOp();
+		// 반투명 재질은 깊이를 읽기만 하지만 섀도맵에는 디더링으로 남은 픽셀의 깊이를 써야 한다.
+		if (passType == ERenderPassType::Shadow && IsDitheredShadowBlendMode(material->GetBlendMode()))
+		{
+			desc.depthStencilState.depthTestEnable = hasDepthStencil;
+			desc.depthStencilState.depthWriteEnable = hasDepthStencil;
+			desc.depthStencilState.depthCompareOp = ECompareOp::LessOrEqual;
+		}
+	}
+	// 순서 무관 투명: 색×알파와 알파를 더한다(가중 평균). 합성 패스가 평균 색과 덮는 정도로 바꿔 장면에 섞는다.
+	if (m_OrderIndependentDraw)
+	{
+		BlendState accumulate;
+		accumulate.enable = true;
+		accumulate.srcColor = EBlendFactor::SrcAlpha;
+		accumulate.dstColor = EBlendFactor::One;
+		accumulate.colorBlendOp = EBlendOp::Add;
+		accumulate.srcAlpha = EBlendFactor::One;
+		accumulate.dstAlpha = EBlendFactor::One;
+		accumulate.alphaBlendOp = EBlendOp::Add;
+		accumulate.colorWriteMask = EColorChannel::RGBA;
+		desc.blendState = accumulate;
+		desc.depthStencilState.depthWriteEnable = false;
 	}
 	return EResult::Success;
 }
@@ -2112,7 +2203,13 @@ void Renderer::EnsureDefaultShaders()
 }
 bool Renderer::UsesMaskedShadow(Mesh* mesh, MaterialInterface* material)
 {
-	if (!mesh || !material || material->GetBlendMode() != EBlendMode::Masked || !mesh->GetMaterialBuffer())
+	// Masked는 알파 기준값으로 자르고, 반투명(AlphaBlend·NonPremultiplied)은 같은 셰이더가 알파만큼 디더링으로 버린다.
+	const EBlendMode blendMode = material ? material->GetBlendMode() : EBlendMode::Opaque;
+	const bool dithered = IsDitheredShadowBlendMode(blendMode);
+	if (!mesh || !material || (blendMode != EBlendMode::Masked && !dithered) || !mesh->GetMaterialBuffer())
+		return false;
+	// 셰이더 그래프 반투명은 알파 식을 알 수 없으므로 그림자를 드리우지 않는다.
+	if (dithered && !material->GetShaderGraphPath().empty())
 		return false;
 	EnsureDefaultShaders();
 	const auto matches = [](const Shader* shader, const Shader* defaultShader)
@@ -2120,7 +2217,8 @@ bool Renderer::UsesMaskedShadow(Mesh* mesh, MaterialInterface* material)
 			return shader && defaultShader && (shader == defaultShader || shader->GetKey() == defaultShader->GetKey());
 		};
 	// 셰이더 그래프처럼 알파 식이 다른 픽셀 셰이더나 전용 그림자 셰이더를 쓰는 재질은 기존 경로를 유지한다.
-	if (!matches(material->GetPixelShader(ERenderPassType::Geometry), m_DefaultGBufferPS.Get()))
+	// 반투명 재질의 지오메트리 셰이더는 포워드용이라 이 비교에서 뺀다.
+	if (!dithered && !matches(material->GetPixelShader(ERenderPassType::Geometry), m_DefaultGBufferPS.Get()))
 		return false;
 	const Shader* shadowVS = material->GetVertexShader(ERenderPassType::Shadow);
 	const Shader* shadowPS = material->GetPixelShader(ERenderPassType::Shadow);
@@ -2132,6 +2230,47 @@ bool Renderer::UsesMaskedShadow(Mesh* mesh, MaterialInterface* material)
 	const Shader* maskedPS = m_MaskedShadowDepthPS.Get();
 	return maskedVS && maskedVS->GetRHIShader() && maskedPS && maskedPS->GetRHIShader();
 }
+bool Renderer::RefractsSceneColor(MaterialInterface* material, ERenderPassType passType)
+{
+	if (!material)
+		return false;
+	const Shader* shader = material->GetPixelShader(passType);
+	if (!shader)
+		return false;
+	// shortcut: 셰이더 키 이름으로 판단한다. 셰이더 그래프의 Shader.SceneColor나 사용자 셰이더는 다층 굴절을 받지 못한다(머티리얼 표시가 필요하면 확장).
+	static std::unordered_map<const Shader*, bool> s_Cache;
+	const auto [found, inserted] = s_Cache.try_emplace(shader, false);
+	if (inserted)
+	{
+		std::wstring key = shader->GetKey();
+		std::transform(key.begin(), key.end(), key.begin(), [](wchar_t c) { return static_cast<wchar_t>(std::towlower(c)); });
+		for (const wchar_t* suffix : { L"glassps", L"waterps", L"waveps", L"oceanps" })
+		{
+			const std::wstring_view tail(suffix);
+			if (key.size() >= tail.size() && std::wstring_view(key).substr(key.size() - tail.size()) == tail)
+				found->second = true;
+		}
+	}
+	return found->second;
+}
+
+EResult Renderer::RecopySceneColor(RenderPass* pass)
+{
+	if (!m_RHI || !pass || !m_PassStateRebind)
+		return EResult::Fail;
+	auto& rtm = RenderTargetManager::Get();
+	auto* srcRT = rtm.GetRenderTarget(pass->GetPrePassCopySource());
+	auto* dstRT = rtm.GetRenderTarget(pass->GetPrePassCopyDest());
+	if (!srcRT || !dstRT || !srcRT->GetTexture() || !dstRT->GetTexture())
+		return EResult::Success;
+	if (IsFailure(m_RHI->EndRenderPass()))
+		return EResult::Fail;
+	m_RHI->CopyTexture(srcRT->GetTexture(), dstRT->GetTexture());
+	if (IsFailure(m_RHI->BeginRenderPass(pass)))
+		return EResult::Fail;
+	return m_PassStateRebind();
+}
+
 Shader* Renderer::GetDefaultShadowDepthVertexShader()
 {
 	EnsureDefaultShaders();

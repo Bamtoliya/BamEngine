@@ -39,6 +39,8 @@ std::vector<Engine::ViewportCameraInfo> Engine::VFXPassHelper::CollectVFXViewpor
 	{
 		const auto* pass = viewport.renderPass;
 		if (!viewport.hasCamera || !viewport.acceptsSceneSubmissions || !pass || !pass->IsEnabled()) continue;
+		// 순서 무관 투명 누적 패스는 메시 전용이다. 파티클은 자신의 블렌드로 그리므로 누적 타깃에 쓰면 안 된다.
+		if (pass->IsOrderIndependent()) continue;
 
 		const auto type = pass->GetPassType();
 		if (type != ERenderPassType::Geometry && type != ERenderPassType::ForwardTransparent && type != ERenderPassType::Distortion) continue;
