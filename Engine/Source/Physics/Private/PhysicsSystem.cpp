@@ -2022,6 +2022,12 @@ void PhysicsSystem::DispatchCollisionEvents(Scene& scene, const std::vector<Coll
                 else if (event.type == ECollisionEventType::Exit && cb->OnCollisionExit)
                     cb->OnCollisionExit(self, other, event);
             }
+
+            // 인스펙터에서 지정한 EventBindingComponent 바인딩 (EventBindingPlan.md). 콜백이 엔티티를 지울 수 있어 다시 확인한다.
+            if (!world.valid(self)) return;
+            EventBindingSystem::Dispatch(scene, self, other,
+                event.type == ECollisionEventType::Enter ? EventBindingSystem::CollisionEnter :
+                event.type == ECollisionEventType::Stay ? EventBindingSystem::CollisionStay : EventBindingSystem::CollisionExit);
         };
 
         invoke(event.entityA, event.entityB);

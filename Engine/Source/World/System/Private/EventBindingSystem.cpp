@@ -89,7 +89,8 @@ entt::entity EventBindingSystem::GetCurrentOther() { return t_Context.other; }
 
 std::vector<std::string> EventBindingSystem::GetRegisteredEvents()
 {
-    return { std::string(TriggerEnter), std::string(TriggerStay), std::string(TriggerExit), std::string(UIClick) };
+    return { std::string(TriggerEnter), std::string(TriggerStay), std::string(TriggerExit),
+             std::string(CollisionEnter), std::string(CollisionStay), std::string(CollisionExit), std::string(UIClick) };
 }
 
 std::vector<std::string> EventBindingSystem::GetTargetCandidates(EEventBindingKind kind, const entt::registry* world, entt::entity entity)

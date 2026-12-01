@@ -1,6 +1,7 @@
 # 이벤트 바인딩 설계 (인스펙터에서 이벤트에 동작 연결)
 
-2026-12-01 기준 설계 초안. **코드는 아직 작성하지 않았다.** 아래 "현재 구조"는 정적으로 읽은 결과이며 빌드·실행으로 확인하지 않았다.
+- **작성일:** 2026-12-01 (최종 갱신: 2026-12-02)
+- **상태:** 1~4단계 구현·PIE 검증 완료(`da223c6c`), 5단계(Native Script 대상·자동 Glob 모듈 파이프라인) 구현·커밋 완료 및 사용자 확인 보고(`1bf0b613`, 항목별 로그 미수령), 6단계(충돌 소스 코드 작성·미빌드, 값·상수 인자 보류). 아래 "현재 구조"는 초기 조사 기록이다.
 
 ## 목표
 
@@ -99,14 +100,14 @@ EventBinding
 
 **4단계(그래프 대상) 코드 작성(2026-12-01, 빌드·실행 전)**: 1단계 PIE 확인 후 진행했다(트리거 레이어·마스크 설정 뒤 함수가 한 번만 호출됨). 노드는 `Event.OnCustomEvent`(`eventTag` 입력, `exec` 출력)로 확정했다. `GraphRegistry.cpp`에 등록, `GraphExecutor.cpp`의 `IsGameplayEventEntry`에 추가(그래서 `Begin`이 그대로 받는다). `GraphSystem`은 로드·핫스왑에서 `customEventEntries`(태그 → 노드)를 수집하고, `DispatchCustomEvent(scene, self, tag)`가 `DispatchTriggerEvent`와 같은 방식으로 즉시 실행한다. `GetCustomEventTags(graphFile)`은 인스펙터 목록용이다(파일 경로가 없으면 로그 없이 빈 목록). `EventBindingSystem::Dispatch`의 Graph 종류는 이 함수를 부르고, `GetTargetCandidates(kind, world, entity)`는 그 엔티티의 `GraphBindingComponent` 그래프에서 태그를 모은다. 인스펙터는 `EventBindingGraphTagsScope`로 현재 엔티티의 후보 공급 함수를 받는다(`BoneNameSkeletonScope`와 같은 방식). 로캘: `Engine.csv`에 `OnCustomEvent`·`PIN_CUSTOM_EVENT_TAG`, `Editor.Inspector.csv`의 `EventBindingGraphUnsupported`를 `EventBindingNoGraphEvents`로 교체. 미검증: 아래 "위험"의 그래프 항목과 함께 PIE에서 확인한다.
 
-| 단계 | 내용 | 검증 |
-|---|---|---|
-| 1 | `EventBindingComponent`/`EventBinding`, `EventBindingSystem`, 함수 대상, 컨텍스트 인자, `EVENT_CALLABLE`, 트리거 소스 연결. 인스펙터는 기본 편집으로 시작 | 트리거 Enter에서 함수 호출, 모듈 언로드 후에도 크래시 없음 |
-| 2 | UI 클릭 소스. ProjectSlime 결과 패널을 `Stage.Restart`/`Stage.GoToTitle` 함수 바인딩으로 전환하고 `SlimeStageFlow`의 이름 비교를 제거 | 버튼이 인스펙터 설정으로 동작 |
-| 3 | 인스펙터 전용 드로어(콤보, 경고) | UX 검증 시트 |
-| 4 | 그래프 대상 | 태그 이벤트로 그래프 실행 |
-| 5 | 동적 멤버 호출 추가 → 스크립트 대상 | 스크립트 메서드 호출 |
-| 6 | 충돌 소스, 값 인자(`ValueChanged`), 상수 인자 | 후속 |
+| 단계 | 내용 | 상태 (2026-12-02) | 검증 |
+|---|---|---|---|
+| 1 | `EventBindingComponent`/`EventBinding`, `EventBindingSystem`, 함수 대상, 컨텍스트, `EVENT_CALLABLE`, 트리거 소스 | **완료** (`da223c6c`) | PIE 확인 완료 |
+| 2 | UI 클릭 소스(`UI.Click`), ProjectSlime 결과 패널 바인딩 전환 및 `SlimeStageFlow` 이름 비교 제거 | **완료** (`da223c6c`) | PIE 확인 완료 |
+| 3 | 인스펙터 전용 드로어(`DrawNameChoiceCombo`, 경고 표시) | **완료** (`da223c6c`) | PIE 확인 완료 |
+| 4 | 그래프 대상(`Event.OnCustomEvent`, `DispatchCustomEvent`) | **완료** (`da223c6c`) | PIE 확인 완료 |
+| 5 | 리플렉션 `InvokeDynamic` 추가 → Native Script 대상(`EVENT_METHOD`) 및 게임 모듈 자동 Glob 파이프라인 | **커밋 완료** (`1bf0b613`) | 사용자 확인 보고(항목별 로그·외부 SDK 경로 미검증) |
+| 6 | 충돌 소스(`Collision.Enter/Stay/Exit`), 값 인자(`ValueChanged`), 상수 인자 | **충돌 소스 완료 / 나머지 보류** | 충돌 소스: 부딪힐 때 한 번 호출됨을 사용자가 확인. 양쪽 엔티티가 각자 호출되는지는 미확인. 값·상수 인자는 이벤트 소스와 인자 규칙 설계가 필요해 보류 |
 
 1단계는 리플렉션 라이브러리를 건드리지 않고 기존 동적 자유 함수 호출만으로 가능해서 가장 작다. 5단계가 리플렉션 변경을 요구하므로 마지막에 둔다.
 

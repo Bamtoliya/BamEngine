@@ -2,6 +2,12 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-02] 이벤트 바인딩 6단계 일부: 충돌 소스 Collision.Enter/Stay/Exit (사용자 실행 확인, 양쪽 호출 미확인)
+
+- `PhysicsSystem::DispatchCollisionEvents`가 `CollisionCallbackComponent` 델리게이트 뒤에 `EventBindingSystem::Dispatch`로 `Collision.Enter/Stay/Exit`를 보낸다(콜백이 엔티티를 지울 수 있어 `world.valid(self)`를 다시 확인). `EventBindingSystem`에 이벤트 상수 3개를 추가하고 `GetRegisteredEvents()`가 돌려주므로 인스펙터 이벤트 콤보에 나온다.
+- **검증(사용자 보고):** 부딪힐 때 바인딩 대상이 한 번 호출됨을 확인했다. 양쪽 엔티티에 각각 바인딩했을 때 각자 호출되는지는 미확인. `Collision.Stay`·`Exit` 동작도 보고받지 못했다.
+- **보류:** 값 인자(`ValueChanged`)와 상수 인자. 값 변화 이벤트를 보내는 소스와 인스펙터 인자 입력 규칙을 먼저 정해야 한다.
+
 ### [2026-12-02] 이벤트 바인딩 5단계 Script 대상과 게임 모듈 자동 Glob·리플렉션 파이프라인 (사용자 "확인했다" 보고, 항목별 결과 미수령)
 
 - **검증 상태:** 사용자가 변경을 확인했다고 보고하고 기록·커밋을 요청했다. 빌드 로그, 생성된 `*.gen.cpp` 내용, PIE에서 `OnGoalReached` 호출 횟수 등 항목별 수치·로그는 받지 못했다. 아래 "미검증"은 그 때문에 남긴다.

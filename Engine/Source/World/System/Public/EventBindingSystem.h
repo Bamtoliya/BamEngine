@@ -18,6 +18,9 @@ public:
     static constexpr std::string_view TriggerEnter = "Trigger.Enter";
     static constexpr std::string_view TriggerStay = "Trigger.Stay";
     static constexpr std::string_view TriggerExit = "Trigger.Exit";
+    static constexpr std::string_view CollisionEnter = "Collision.Enter";
+    static constexpr std::string_view CollisionStay = "Collision.Stay";
+    static constexpr std::string_view CollisionExit = "Collision.Exit";
     static constexpr std::string_view UIClick = "UI.Click"; // RuntimeUIInput::Update가 Click 이벤트의 대상 엔티티에 보낸다
 
     static void Dispatch(Scene& scene, entt::entity self, entt::entity other, std::string_view eventName);
