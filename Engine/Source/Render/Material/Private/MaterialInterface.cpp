@@ -829,6 +829,9 @@ void MaterialInterface::BuildMaterialConstants(MaterialConstants& outConstants) 
     }
 
     ApplyParameterConstants(outConstants);
+    const auto shadingModel = GetShadingModel();
+    if (shadingModel <= EShadingModel::Subsurface)
+        outConstants.materialFlags |= static_cast<uint32>(shadingModel) << MATERIAL_SHADING_MODEL_SHIFT;
     outConstants.materialFlags = PackMaterialAlphaCutoff(outConstants.materialFlags,
         GetBlendMode() == EBlendMode::Masked, GetAlphaCutoff());
 }

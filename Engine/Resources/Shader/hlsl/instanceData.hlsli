@@ -6,7 +6,7 @@
 struct InstanceData
 {
     float4x4 WorldMatrix;
-    float4 PickingData; // x: pickingId, y: 1이면 데칼을 받지 않음
+    float4 PickingData; // x: pickingId, y: 데칼 제외, z: 거리 페이드
     float4 CustomData;  // StaticMeshRendererComponent::customData. 의미는 머티리얼 셰이더가 정한다.
 };
 

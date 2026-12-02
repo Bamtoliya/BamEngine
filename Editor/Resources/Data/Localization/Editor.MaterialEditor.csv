@@ -39,6 +39,10 @@ MaterialEditor,BaseMaterialMissing,Base material is missing. Select a base mater
 MaterialEditor,BaseMaterialSlot,Base Material,원본 머티리얼
 MaterialEditor,AlphaCutoff,Alpha Cutoff,알파 기준값
 MaterialEditor,BlendMode,Blend Mode,블렌드 모드
+MaterialEditor,ShadingDefaultLit,Default Lit,기본 조명
+MaterialEditor,ShadingUnlit,Unlit,조명 없음
+MaterialEditor,ShadingToon,Toon,툰 셰이딩
+MaterialEditor,ShadingSubsurface,Subsurface,표면하 산란
 MaterialEditor,ColorType,{} (Color),{} (색상)
 MaterialEditor,CullMode,Cull Mode,컬링 모드
 MaterialEditor,DefaultPS,Default PS,기본 픽셀 셰이더

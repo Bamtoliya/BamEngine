@@ -715,6 +715,7 @@
 ,PROP_LUA_SCRIPT_FILE,Lua Script File,Lua 스크립트 파일
 ,PROP_MASS,Mass,질량
 ,PROP_MATERIAL_DOMAIN,Material Domain,머티리얼 도메인
+,PROP_MATERIAL_SHADING_MODEL,Shading Model,셰이딩 모델
 ,PROP_MATERIAL_HANDLE,Material Handle,마테리얼 핸들
 ,PROP_MATRIX,Matrix,매트릭스
 ,PROP_MAX,Max,최댓값
@@ -934,6 +935,7 @@
 ,PROP_TERRAIN_FOLIAGE_ALIGN_NORMAL,Align to Terrain Normal,지형 법선에 정렬
 ,PROP_TERRAIN_FOLIAGE_CULL_DISTANCE,Cull Distance (m),컬링 거리 (m)
 ,PROP_TERRAIN_FOLIAGE_DENSITY,Density (per m2),밀도 (m2당)
+,PROP_TERRAIN_FOLIAGE_FADE_DISTANCE,Fade Distance (m),페이드 거리 (m)
 ,PROP_TERRAIN_FOLIAGE_ENABLED,Enabled,활성화
 ,PROP_TERRAIN_FOLIAGE_LAYERS,Foliage Layers,식생 레이어
 ,PROP_TERRAIN_FOLIAGE_MATERIAL,Foliage Material,식생 머티리얼

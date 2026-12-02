@@ -23,6 +23,23 @@ static const uint FLAG_HAS_EMISSIVE_MAP     = 1u << 3u; // 슬롯 3: Emissive Ma
 static const uint MATERIAL_ALPHA_CUTOFF_SHIFT = 24u;
 static const float MIN_ALPHA_DISCARD = 0.01f;
 
+static const uint MATERIAL_SHADING_MODEL_SHIFT = 16u;
+
+uint GetMaterialShadingModel(uint materialFlags)
+{
+	return (materialFlags >> MATERIAL_SHADING_MODEL_SHIFT) & SHADING_MODEL_MASK;
+}
+
+float InterleavedGradientNoise(float2 pixelPosition)
+{
+	return frac(52.9829189f * frac(dot(pixelPosition, float2(0.06711056f, 0.00583715f))));
+}
+
+bool IsDistanceFadeDiscarded(float distanceFade, float2 pixelPosition)
+{
+	return distanceFade > 0.0f && InterleavedGradientNoise(pixelPosition) < distanceFade;
+}
+
 float GetAlphaDiscardThreshold(uint materialFlags)
 {
 	return max(MIN_ALPHA_DISCARD, (float)(materialFlags >> MATERIAL_ALPHA_CUTOFF_SHIFT) / 255.0f);

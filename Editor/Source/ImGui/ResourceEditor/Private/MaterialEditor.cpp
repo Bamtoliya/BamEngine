@@ -724,6 +724,26 @@ void MaterialEditor::DrawPipelineSettings()
 		}
 		ImGui::TextWrapped("%s", LOCAL_CSTR(graphPassKey));
 
+		if (m_Material->GetPrimaryPassType() == Engine::ERenderPassType::Geometry &&
+			m_Material->GetDomain() == Engine::EMaterialDomain::Surface)
+		{
+			constexpr const char* shadingKeys[] = {
+				"MaterialEditor.ShadingDefaultLit", "MaterialEditor.ShadingUnlit",
+				"MaterialEditor.ShadingToon", "MaterialEditor.ShadingSubsurface"
+			};
+			int shadingIndex = static_cast<int>(m_Material->GetShadingModel());
+			if (shadingIndex >= IM_ARRAYSIZE(shadingKeys)) shadingIndex = 0;
+			EditorUI::PropertyRow("PROP_MATERIAL_SHADING_MODEL");
+			ImGui::SetNextItemWidth(-FLT_MIN);
+			ImGui::BeginDisabled(dynamic_cast<const Engine::MaterialInstance*>(m_Material) != nullptr);
+			if (LocalizedCombo("###ShadingModel", &shadingIndex, shadingKeys) && shadingIndex >= 0)
+			{
+				m_Material->SetShadingModel(static_cast<Engine::EShadingModel>(shadingIndex));
+				m_History.MarkEdited();
+			}
+			ImGui::EndDisabled();
+		}
+
 		// 1. 블렌드 모드 (EBlendMode: 비트마스크 열거형 매핑)
 		constexpr Engine::EBlendMode blendValues[] = {
 			Engine::EBlendMode::Opaque,

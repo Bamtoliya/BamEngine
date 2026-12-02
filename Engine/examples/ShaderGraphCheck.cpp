@@ -150,7 +150,13 @@ int main()
 		const auto matOutput = Add(matGraph, registry, "Shader.MaterialOutput");
 		std::string gbufferSource;
 		Accept(ShaderGraphCompiler::GenerateGBufferMaterialHlsl(matGraph, registry, gbufferSource));
-		Expect(gbufferSource.find("SHADING_MODEL_DEFAULT_LIT") != std::string::npos, "Missing DEFAULT_LIT shading model.");
+		Expect(gbufferSource.find("GetMaterialShadingModel(gMaterial.materialFlags)") != std::string::npos,
+			"G-Buffer must select the shading model from the material constants.");
+		Expect(gbufferSource.find("SV_IsFrontFace") != std::string::npos &&
+			gbufferSource.find("input.Normal = -input.Normal;") != std::string::npos,
+			"Surface graph must flip its shading normal on back faces.");
+		Expect(gbufferSource.find("IsDistanceFadeDiscarded(input.DistanceFade, input.Position.xy)") != std::string::npos,
+			"Surface graph must apply distance fade before writing the G-Buffer.");
 		Expect(gbufferSource.find("ConstantBuffer<MaterialConstants> gMaterial : register(b0, space3);") != std::string::npos,
 			"Missing gMaterial ConstantBuffer declaration.");
 		Expect(gbufferSource.find("gMaterial.baseColor") != std::string::npos, "Default baseColor Fast-Path was incorrect.");
@@ -187,6 +193,8 @@ int main()
 		// ── 4. MaterialOutput VS (WorldPositionOffset) 검증 ──
 		std::string vsSource;
 		Accept(ShaderGraphCompiler::GenerateGBufferMaterialVS(matGraph, registry, vsSource));
+		Expect(vsSource.find("output.DistanceFade = g_Instances[instanceId].PickingData.z;") != std::string::npos,
+			"Surface graph must forward the per-instance distance fade.");
 		Expect(vsSource.find("float3 worldPosOffset = float3(0.0f, 0.0f, 0.0f);") != std::string::npos &&
 			vsSource.find("worldPosition.xyz += worldPosOffset;") != std::string::npos,
 			"Default worldPositionOffset expression was incorrect.");
@@ -666,6 +674,12 @@ int main()
 			Expect(std::abs(mc2.roughness - 0.85f) < 1e-5f, "Parameter update must invalidate constant buffer cache.");
 			Expect((mc2.materialFlags >> Engine::MATERIAL_ALPHA_CUTOFF_SHIFT) > 0u,
 				"Masked blend mode and alpha cutoff update must invalidate constant buffer cache.");
+
+			cachedMat.SetShadingModel(Engine::EShadingModel::Subsurface);
+			Engine::MaterialConstants mc3{};
+			std::memcpy(&mc3, cachedMat.GetOrBuildConstantBufferBlob(0u).data(), sizeof(mc3));
+			Expect(mc1.materialFlags == 0u && mc3.materialFlags == (mc2.materialFlags | (3u << 16u)),
+				"Shading model must invalidate the cache, preserve alpha cutoff and default to DefaultLit.");
 		}
 
 		// ── 지형 도메인(T3-b): 지형 노드·기본 레이어 합성·정점 셰이더 입력 일치·다른 생성기에서의 거부 ──

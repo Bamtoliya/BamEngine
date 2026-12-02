@@ -6,6 +6,7 @@ struct PS_INPUT
 	float4 Position : SV_POSITION;
 	float2 TexCoord : TEXCOORD0;
 	float4 Color : COLOR0;
+	nointerpolation float DistanceFade : TEXCOORD8;
 };
 
 struct MaterialConstants
@@ -25,6 +26,9 @@ SamplerState materialSampler : register(s0, space1);
 
 void main(PS_INPUT input)
 {
+	if (IsDistanceFadeDiscarded(input.DistanceFade, input.Position.xy))
+		discard;
+
 	float alpha = gMaterial.baseColor.a * input.Color.a;
 	[branch]
 	if (gMaterial.materialFlags & FLAG_HAS_DIFFUSE_MAP)
@@ -37,7 +41,7 @@ void main(PS_INPUT input)
 	if ((gMaterial.materialFlags >> MATERIAL_ALPHA_CUTOFF_SHIFT) == 0u)
 	{
 		// Interleaved Gradient Noise (Jimenez 2014). 같은 알파는 같은 무늬를 만든다.
-		const float noise = frac(52.9829189f * frac(dot(input.Position.xy, float2(0.06711056f, 0.00583715f))));
+		const float noise = InterleavedGradientNoise(input.Position.xy);
 		if (alpha <= noise)
 			discard;
 	}

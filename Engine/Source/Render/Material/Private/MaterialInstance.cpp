@@ -293,6 +293,11 @@ EMaterialDomain MaterialInstance::GetDomain() const
 	Material* baseMat = GetBaseMaterial();
 	return baseMat ? baseMat->GetDomain() : EMaterialDomain::Surface;
 }
+EShadingModel MaterialInstance::GetShadingModel() const
+{
+	const auto* baseMat = GetBaseMaterial();
+	return baseMat ? baseMat->GetShadingModel() : EShadingModel::DefaultLit;
+}
 EBlendMode MaterialInstance::GetBlendMode() const
 {
 	if (HasFlag(m_OverrideFlags, EPipelineOverrideFlag::BlendMode)) return m_BlendMode;

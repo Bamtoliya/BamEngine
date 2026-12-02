@@ -2,7 +2,7 @@
 
 - **작성일**: 2026-12-03
 - **기준 커밋**: `1284e4ea` (Terrain L0~L7 완료 및 Volumetric Cloud 클러스터 개선 반영 시점)
-- **문서 상태**: 계획(설계 명세 완료 · 미구현)
+- **문서 상태**: F1 코드 반영 · 빌드 및 실환경 검증 대기 · F2~F4/E1~E4 계획
 - **용도**: 다른 에이전트(Codex, Claude 등)나 개발자에게 **이 문서 단독으로 작업을 위임(Static Handoff)**할 수 있도록 현재 코드 기준선, 단계별 수정 대상 파일, 아키텍처 제약, 병렬 분배 규칙, 완료 기준(DoD)을 정리한 실행 명세서.
 
 ---
@@ -81,6 +81,13 @@
   - `CullMode::None` 평면/교차 카드의 앞·뒷면 조명이 동일하게 자연스럽게 계산됨.
   - 머티리얼 인스펙터에서 `ShadingModel = Subsurface` 선택 시 역광 투과광이 동작하고, 기존 머티리얼(`.bammat.json`)은 `DefaultLit`으로 무손실 로드됨.
   - `MaterialConstants` `static_assert(sizeof(MaterialConstants) == 48)` 유지.
+
+**F1 구현 기록 (2026-12-03)**
+
+- Material Editor의 Surface / Geometry 머티리얼에서 셰이딩 모델을 선택한다. 머티리얼 인스턴스는 기본 머티리얼의 값을 상속한다. 기존 머티리얼은 `DefaultLit`으로 로드된다.
+- 식생 레이어의 `FadeDistance`(m)는 `CullDistance` 직전 페이드 구간의 길이다. 기존 씬의 기본값은 0m이며, 예를 들어 컬링 거리 120m에 페이드 거리 24m를 입력하면 96~120m에서 사라진다. 뷰별 LOD 참조 카메라에서 인스턴스 원점까지의 거리를 사용한다.
+- 기본과 Surface 그래프 G-Buffer 및 기본 Masked 섀도맵에 적용한다. 전용 셰이더, DXR, 깊이 전용 그림자와 지형 프록시 전환은 각 경로의 기존 컷오프를 사용한다. 기존 Surface 그래프 머티리얼에는 Editor에서 그래프를 다시 컴파일하고 머티리얼을 저장한다.
+- 셰이딩 비트·인스턴스 전송·양면 노멀 연결은 정적으로 확인했다. 사용자 빌드, CTest, Scene View·PIE·Client 시각 검증은 대기 중이다. F2는 F1 완료 기준을 실환경에서 확인한 뒤 진행한다.
 
 ---
 
@@ -264,7 +271,7 @@
 
 ```powershell
 # 셰이더·로캘·에디터·클라이언트·단위 테스트 빌드 (예: x64-debug 프리셋 또는 build 디렉터리)
-cmake --build build --target CompileShaders GenerateLocalization Editor Client TerrainDataCheck
+cmake --build build --target CompileShaders GenerateLocalization Editor Client TerrainDataCheck SceneArchiveCheck ShaderGraphCheck
 
 # 관련 단위 테스트 실행
 ctest --test-dir build -R "TerrainDataCheck|SceneArchiveCheck|Material|ShaderGraph" --output-on-failure
