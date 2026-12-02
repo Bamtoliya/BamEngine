@@ -1,4 +1,4 @@
-﻿#include "TerrainUtility.h"
+#include "TerrainUtility.h"
 #include "Vertex.h"
 #include "TerrainComponent.h"
 #include <stb_image.h>
@@ -248,6 +248,51 @@ namespace
 		file.write(reinterpret_cast<const char*>(indices.data()), layout.IndexCount * sizeof(uint32));
 		file.close();
 		std::filesystem::rename(tmpPath, cachePath, ec);
+	}
+	// ── L2 절차적 노이즈 & 경사 헬퍼 ──
+	uint32 Hash2D(int32 x, int32 z, uint32 seed)
+	{
+		uint32 h = static_cast<uint32>(x) * 374761393u + static_cast<uint32>(z) * 668265263u + seed * 1442695041u;
+		h = (h ^ (h >> 13u)) * 1274126177u;
+		return h ^ (h >> 16u);
+	}
+
+	float SampleValueNoise2D(float x, float z, uint32 seed)
+	{
+		const int32 ix = static_cast<int32>(std::floor(x));
+		const int32 iz = static_cast<int32>(std::floor(z));
+		const float fx = x - static_cast<float>(ix);
+		const float fz = z - static_cast<float>(iz);
+		const float ux = fx * fx * (3.0f - 2.0f * fx);
+		const float uz = fz * fz * (3.0f - 2.0f * fz);
+		const auto v = [seed](int32 gx, int32 gz) -> float
+			{
+				return static_cast<float>(Hash2D(gx, gz, seed) & 0xFFFFu) / 65535.0f;
+			};
+		const float a = glm::mix(v(ix, iz), v(ix + 1, iz), ux);
+		const float b = glm::mix(v(ix, iz + 1), v(ix + 1, iz + 1), ux);
+		return glm::mix(a, b, uz); // 0..1
+	}
+
+	float ComputeVertexSlopeDeg(const Engine::TerrainComponent& terrain, uint32 x, uint32 z, uint32 axisCount)
+	{
+		const uint32 last = terrain.Resolution;
+		const uint32 xL = x > 0 ? x - 1 : 0;
+		const uint32 xR = x < last ? x + 1 : last;
+		const uint32 zD = z > 0 ? z - 1 : 0;
+		const uint32 zU = z < last ? z + 1 : last;
+		const float stepX = terrain.Width / static_cast<float>(last);
+		const float stepZ = terrain.Length / static_cast<float>(last);
+		const float hL = terrain.HeightData[static_cast<std::size_t>(z) * axisCount + xL] * terrain.MaxHeight;
+		const float hR = terrain.HeightData[static_cast<std::size_t>(z) * axisCount + xR] * terrain.MaxHeight;
+		const float hD = terrain.HeightData[static_cast<std::size_t>(zD) * axisCount + x] * terrain.MaxHeight;
+		const float hU = terrain.HeightData[static_cast<std::size_t>(zU) * axisCount + x] * terrain.MaxHeight;
+		const float dx = static_cast<float>((std::max)(1u, xR - xL)) * stepX;
+		const float dz = static_cast<float>((std::max)(1u, zU - zD)) * stepZ;
+		const float sx = (hR - hL) / dx;
+		const float sz = (hU - hD) / dz;
+		const float ny = 1.0f / std::sqrt(1.0f + sx * sx + sz * sz);
+		return glm::degrees(std::acos(std::clamp(ny, 0.0f, 1.0f)));
 	}
 } // namespace
 
@@ -678,6 +723,22 @@ bool TerrainUtility::ApplyBrush(TerrainComponent& terrain, const glm::vec3& hitW
 				currentHeight = glm::mix(currentHeight, avg, glm::clamp(params.Strength * dt * weight, 0.0f, 1.0f));
 				break;
 			}
+			case ETerrainBrushMode::Noise:
+			{
+				const float scale = std::clamp(params.NoiseScale, 0.001f, 4.0f);
+				const float n = SampleValueNoise2D(vx * scale, vz * scale, params.NoiseSeed) * 2.0f - 1.0f;
+				currentHeight += heightDelta * weight * n;
+				break;
+			}
+			case ETerrainBrushMode::Terrace:
+			{
+				const float steps = (std::max)(1.0f, params.TerraceSteps);
+				const float snapped = std::round(currentHeight * steps) / steps;
+				currentHeight = glm::mix(currentHeight, snapped, glm::clamp(params.Strength * dt * weight, 0.0f, 1.0f));
+				break;
+			}
+			case ETerrainBrushMode::Ramp:
+				break;
 			}
 			currentHeight = glm::clamp(currentHeight, 0.0f, 1.0f);
 			if (std::abs(currentHeight - terrain.HeightData[index]) > 0.00001f)
@@ -693,6 +754,300 @@ bool TerrainUtility::ApplyBrush(TerrainComponent& terrain, const glm::vec3& hitW
 		terrain.IsDataDirty = true; // 씬 저장 때 데이터 파일을 다시 쓴다
 	}
 
+	return modified;
+}
+
+bool TerrainUtility::ApplyRamp(TerrainComponent& terrain, const vec3& startWorldPos, const vec3& endWorldPos, const glm::mat4& worldMatrix, f32 radius, f32 falloff)
+{
+	uint32 axisCount = 0;
+	std::size_t sampleCount = 0;
+	if (!TryGetHeightDataLayout(terrain, axisCount, sampleCount) ||
+		terrain.MaxHeight <= 0.0001f || radius <= 0.0001f)
+		return false;
+
+	const glm::mat4 invWorld = glm::inverse(worldMatrix);
+	const vec3 localA = vec3(invWorld * vec4(startWorldPos, 1.0f));
+	const vec3 localB = vec3(invWorld * vec4(endWorldPos, 1.0f));
+	const vec2 segXZ(localB.x - localA.x, localB.z - localA.z);
+	const f32 segLenSq = glm::dot(segXZ, segXZ);
+	if (segLenSq < 1e-6f) return false;
+
+	const f32 halfW = terrain.Width * 0.5f;
+	const f32 halfL = terrain.Length * 0.5f;
+	const f32 invMaxHeight = 1.0f / terrain.MaxHeight;
+	const f32 hA = std::clamp(localA.y * invMaxHeight, 0.0f, 1.0f);
+	const f32 hB = std::clamp(localB.y * invMaxHeight, 0.0f, 1.0f);
+
+	const f32 minLocalX = (std::min)(localA.x, localB.x) - radius;
+	const f32 maxLocalX = (std::max)(localA.x, localB.x) + radius;
+	const f32 minLocalZ = (std::min)(localA.z, localB.z) - radius;
+	const f32 maxLocalZ = (std::max)(localA.z, localB.z) + radius;
+
+	const uint32 minX = static_cast<uint32>(glm::clamp((minLocalX + halfW) / terrain.Width, 0.0f, 1.0f) * terrain.Resolution);
+	const uint32 maxX = (std::min)(static_cast<uint32>(std::ceil(glm::clamp((maxLocalX + halfW) / terrain.Width, 0.0f, 1.0f) * terrain.Resolution)), terrain.Resolution);
+	const uint32 minZ = static_cast<uint32>(glm::clamp((minLocalZ + halfL) / terrain.Length, 0.0f, 1.0f) * terrain.Resolution);
+	const uint32 maxZ = (std::min)(static_cast<uint32>(std::ceil(glm::clamp((maxLocalZ + halfL) / terrain.Length, 0.0f, 1.0f) * terrain.Resolution)), terrain.Resolution);
+
+	bool modified = false;
+	const f32 falloffExp = (std::max)(0.05f, falloff);
+	for (uint32 z = minZ; z <= maxZ; ++z)
+	{
+		const f32 vz = (static_cast<f32>(z) / static_cast<f32>(terrain.Resolution) - 0.5f) * terrain.Length;
+		for (uint32 x = minX; x <= maxX; ++x)
+		{
+			const f32 vx = (static_cast<f32>(x) / static_cast<f32>(terrain.Resolution) - 0.5f) * terrain.Width;
+			const vec2 ap(vx - localA.x, vz - localA.z);
+			const f32 t = std::clamp(glm::dot(ap, segXZ) / segLenSq, 0.0f, 1.0f);
+			const vec2 closest = vec2(localA.x, localA.z) + segXZ * t;
+			const f32 dist = glm::length(vec2(vx, vz) - closest);
+			if (dist > radius) continue;
+
+			const f32 w = std::pow(std::clamp(1.0f - dist / radius, 0.0f, 1.0f), falloffExp);
+			const f32 targetH = glm::mix(hA, hB, t);
+			const std::size_t idx = static_cast<std::size_t>(z) * axisCount + x;
+			const f32 nextH = std::clamp(glm::mix(terrain.HeightData[idx], targetH, w), 0.0f, 1.0f);
+			if (std::abs(nextH - terrain.HeightData[idx]) > 1e-5f)
+			{
+				terrain.HeightData[idx] = nextH;
+				modified = true;
+			}
+		}
+	}
+
+	if (modified)
+	{
+		terrain.MarkHeightDirty(PixelRect{ minX, minZ, maxX + 1u, maxZ + 1u });
+		terrain.IsDataDirty = true;
+	}
+	return modified;
+}
+
+bool TerrainUtility::GenerateProceduralHeightmap(TerrainComponent& terrain, const TerrainProceduralParams& params)
+{
+	uint32 axisCount = 0;
+	std::size_t sampleCount = 0;
+	if (!TryGetGridLayout(terrain.Resolution, axisCount, sampleCount))
+		return false;
+
+	const uint32 octaves = std::clamp(params.Octaves, 1u, 10u);
+	const f32 baseFreq = std::clamp(params.Frequency, 0.1f, 64.0f);
+	const f32 lacunarity = std::clamp(params.Lacunarity, 1.1f, 4.0f);
+	const f32 persistence = std::clamp(params.Persistence, 0.1f, 0.95f);
+	const f32 amplitudeScale = std::clamp(params.Amplitude, 0.0f, 1.0f);
+	const f32 baseHeight = std::clamp(params.BaseHeight, 0.0f, 1.0f);
+
+	std::vector<f32> heights(sampleCount);
+	const f32 invRes = 1.0f / static_cast<f32>(terrain.Resolution);
+
+	for (uint32 z = 0; z < axisCount; ++z)
+	{
+		const f32 v = static_cast<f32>(z) * invRes;
+		for (uint32 x = 0; x < axisCount; ++x)
+		{
+			const f32 u = static_cast<f32>(x) * invRes;
+			f32 freq = baseFreq;
+			f32 amp = 1.0f;
+			f32 normSum = 0.0f;
+			f32 accum = 0.0f;
+
+			for (uint32 oct = 0; oct < octaves; ++oct)
+			{
+				const f32 n = SampleValueNoise2D(u * freq, v * freq, params.Seed + oct * 97u);
+				f32 sample = n;
+				if (params.Type == ETerrainNoiseType::Ridged)
+					sample = 1.0f - std::abs(n * 2.0f - 1.0f);
+				else if (params.Type == ETerrainNoiseType::Billow)
+					sample = std::abs(n * 2.0f - 1.0f);
+				accum += sample * amp;
+				normSum += amp;
+				freq *= lacunarity;
+				amp *= persistence;
+			}
+			const f32 normalized = normSum > 0.0f ? (accum / normSum) : 0.0f;
+			heights[static_cast<std::size_t>(z) * axisCount + x] = std::clamp(baseHeight + normalized * amplitudeScale, 0.0f, 1.0f);
+		}
+	}
+
+	terrain.HeightData.swap(heights);
+	terrain.MarkHeightDirty();
+	terrain.IsDataDirty = true;
+	return true;
+}
+
+bool TerrainUtility::ApplyThermalErosion(TerrainComponent& terrain, const TerrainErosionParams& params)
+{
+	uint32 axisCount = 0;
+	std::size_t sampleCount = 0;
+	if (!TryGetHeightDataLayout(terrain, axisCount, sampleCount) || terrain.MaxHeight <= 1e-4f)
+		return false;
+
+	const uint32 iterations = std::clamp(params.Iterations, 1u, 200u);
+	const f32 cellSize = (std::min)(terrain.Width, terrain.Length) / static_cast<f32>(terrain.Resolution);
+	const f32 talusNorm = (std::tan(glm::radians(std::clamp(params.TalusAngleDeg, 5.0f, 80.0f))) * cellSize) / terrain.MaxHeight;
+	const f32 rate = std::clamp(params.ThermalRate, 0.05f, 0.5f);
+
+	std::vector<f32> next = terrain.HeightData;
+	static constexpr int32 ox[4] = { -1, 1, 0, 0 };
+	static constexpr int32 oz[4] = { 0, 0, -1, 1 };
+
+	bool modified = false;
+	for (uint32 iter = 0; iter < iterations; ++iter)
+	{
+		for (uint32 z = 1; z + 1 < axisCount; ++z)
+		{
+			for (uint32 x = 1; x + 1 < axisCount; ++x)
+			{
+				const std::size_t idx = static_cast<std::size_t>(z) * axisCount + x;
+				const f32 h = terrain.HeightData[idx];
+				f32 maxDiff = 0.0f;
+				f32 totalExcess = 0.0f;
+				f32 diffs[4]{};
+				for (int n = 0; n < 4; ++n)
+				{
+					const std::size_t nIdx = static_cast<std::size_t>(static_cast<int32>(z) + oz[n]) * axisCount + static_cast<std::size_t>(static_cast<int32>(x) + ox[n]);
+					const f32 diff = h - terrain.HeightData[nIdx];
+					if (diff > talusNorm)
+					{
+						diffs[n] = diff;
+						totalExcess += diff;
+						maxDiff = (std::max)(maxDiff, diff);
+					}
+				}
+				if (totalExcess <= 0.0f) continue;
+
+				const f32 moveTotal = rate * (maxDiff - talusNorm);
+				next[idx] = std::clamp(next[idx] - moveTotal, 0.0f, 1.0f);
+				for (int n = 0; n < 4; ++n)
+				{
+					if (diffs[n] <= 0.0f) continue;
+					const std::size_t nIdx = static_cast<std::size_t>(static_cast<int32>(z) + oz[n]) * axisCount + static_cast<std::size_t>(static_cast<int32>(x) + ox[n]);
+					next[nIdx] = std::clamp(next[nIdx] + moveTotal * (diffs[n] / totalExcess), 0.0f, 1.0f);
+				}
+				modified = true;
+			}
+		}
+		terrain.HeightData = next;
+	}
+
+	if (modified)
+	{
+		terrain.MarkHeightDirty();
+		terrain.IsDataDirty = true;
+	}
+	return modified;
+}
+
+bool TerrainUtility::ApplyHydraulicErosion(TerrainComponent& terrain, const TerrainErosionParams& params)
+{
+	uint32 axisCount = 0;
+	std::size_t sampleCount = 0;
+	if (!TryGetHeightDataLayout(terrain, axisCount, sampleCount) || axisCount < 3)
+		return false;
+
+	const uint32 droplets = std::clamp(params.Droplets, 100u, 100000u);
+	const f32 erosionRate = std::clamp(params.ErosionRate, 0.01f, 1.0f);
+	const f32 depositionRate = std::clamp(params.DepositionRate, 0.01f, 1.0f);
+	const f32 evaporation = std::clamp(params.Evaporation, 0.001f, 0.5f);
+	const uint32 maxSteps = 48u;
+
+	uint32 rng = params.Seed ? params.Seed : 42u;
+	const auto nextRand = [&rng]() -> f32
+		{
+			rng ^= rng << 13u;
+			rng ^= rng >> 17u;
+			rng ^= rng << 5u;
+			return static_cast<f32>(rng & 0xFFFFFFu) / static_cast<f32>(0x1000000u);
+		};
+
+	bool modified = false;
+	const f32 maxCoord = static_cast<f32>(axisCount - 2);
+	for (uint32 d = 0; d < droplets; ++d)
+	{
+		f32 px = 1.0f + nextRand() * (maxCoord - 1.0f);
+		f32 pz = 1.0f + nextRand() * (maxCoord - 1.0f);
+		f32 dirX = 0.0f;
+		f32 dirZ = 0.0f;
+		f32 speed = 1.0f;
+		f32 water = 1.0f;
+		f32 sediment = 0.0f;
+
+		for (uint32 step = 0; step < maxSteps; ++step)
+		{
+			const uint32 ix = static_cast<uint32>(px);
+			const uint32 iz = static_cast<uint32>(pz);
+			if (ix < 1u || ix >= axisCount - 1u || iz < 1u || iz >= axisCount - 1u) break;
+
+			const f32 fx = px - static_cast<f32>(ix);
+			const f32 fz = pz - static_cast<f32>(iz);
+			const std::size_t i00 = static_cast<std::size_t>(iz) * axisCount + ix;
+			const f32 h00 = terrain.HeightData[i00];
+			const f32 h10 = terrain.HeightData[i00 + 1];
+			const f32 h01 = terrain.HeightData[i00 + axisCount];
+			const f32 h11 = terrain.HeightData[i00 + axisCount + 1];
+
+			const f32 gradX = (h10 - h00) * (1.0f - fz) + (h11 - h01) * fz;
+			const f32 gradZ = (h01 - h00) * (1.0f - fx) + (h11 - h10) * fx;
+			const f32 hOld = (h00 * (1.0f - fx) + h10 * fx) * (1.0f - fz) + (h01 * (1.0f - fx) + h11 * fx) * fz;
+
+			dirX = dirX * 0.25f - gradX * 0.75f;
+			dirZ = dirZ * 0.25f - gradZ * 0.75f;
+			const f32 len = std::sqrt(dirX * dirX + dirZ * dirZ);
+			if (len < 1e-6f) break;
+			dirX /= len;
+			dirZ /= len;
+
+			px += dirX;
+			pz += dirZ;
+			if (px < 1.0f || px >= maxCoord || pz < 1.0f || pz >= maxCoord) break;
+
+			const uint32 nx = static_cast<uint32>(px);
+			const uint32 nz = static_cast<uint32>(pz);
+			const f32 nfx = px - static_cast<f32>(nx);
+			const f32 nfz = pz - static_cast<f32>(nz);
+			const std::size_t n00 = static_cast<std::size_t>(nz) * axisCount + nx;
+			const f32 hNew = (terrain.HeightData[n00] * (1.0f - nfx) + terrain.HeightData[n00 + 1] * nfx) * (1.0f - nfz)
+				+ (terrain.HeightData[n00 + axisCount] * (1.0f - nfx) + terrain.HeightData[n00 + axisCount + 1] * nfx) * nfz;
+
+			const f32 deltaH = hNew - hOld;
+			const f32 capacity = (std::max)(-deltaH * speed * water * 4.0f, 0.0005f);
+
+			const auto addWeighted = [&](f32 delta)
+				{
+					const f32 w00 = (1.0f - fx) * (1.0f - fz);
+					const f32 w10 = fx * (1.0f - fz);
+					const f32 w01 = (1.0f - fx) * fz;
+					const f32 w11 = fx * fz;
+					terrain.HeightData[i00] = std::clamp(terrain.HeightData[i00] + delta * w00, 0.0f, 1.0f);
+					terrain.HeightData[i00 + 1] = std::clamp(terrain.HeightData[i00 + 1] + delta * w10, 0.0f, 1.0f);
+					terrain.HeightData[i00 + axisCount] = std::clamp(terrain.HeightData[i00 + axisCount] + delta * w01, 0.0f, 1.0f);
+					terrain.HeightData[i00 + axisCount + 1] = std::clamp(terrain.HeightData[i00 + axisCount + 1] + delta * w11, 0.0f, 1.0f);
+					modified = true;
+				};
+
+			if (sediment > capacity || deltaH > 0.0f)
+			{
+				const f32 amount = (deltaH > 0.0f) ? (std::min)(deltaH, sediment) : (sediment - capacity) * depositionRate;
+				sediment -= amount;
+				addWeighted(amount);
+			}
+			else
+			{
+				const f32 amount = (std::min)((capacity - sediment) * erosionRate, -deltaH);
+				sediment += amount;
+				addWeighted(-amount);
+			}
+
+			speed = std::sqrt((std::max)(0.01f, speed * speed - deltaH * 4.0f));
+			water *= (1.0f - evaporation);
+			if (water < 0.01f) break;
+		}
+	}
+
+	if (modified)
+	{
+		terrain.MarkHeightDirty();
+		terrain.IsDataDirty = true;
+	}
 	return modified;
 }
 
@@ -881,14 +1236,34 @@ bool TerrainUtility::EnsureLayerData(TerrainComponent& terrain)
 	return splatChanged || extraChanged || attributeChanged;
 }
 
-bool TerrainUtility::ApplyPaint(TerrainComponent& terrain, const vec3& hitWorldPos, const glm::mat4& worldMatrix, uint32 targetLayer, f32 radius, f32 intensity, f32 falloff)
+bool TerrainUtility::ApplyPaint(TerrainComponent& terrain, const vec3& hitWorldPos, const glm::mat4& worldMatrix, uint32 targetLayer, f32 radius, f32 intensity, f32 falloff, const TerrainPaintMask& mask)
 {
 	if (!(intensity > 0.0f) || targetLayer >= TerrainComponent::MaxLayers) return false;
 	EnsureLayerData(terrain);
 
+	uint32 axisCount = 0;
+	std::size_t sampleCount = 0;
+	const bool hasHeights = TryGetHeightDataLayout(terrain, axisCount, sampleCount);
+
 	PixelRect dirtyRegion{};
 	const bool modified = ForEachBrushVertex(terrain, hitWorldPos, worldMatrix, radius, falloff, [&](std::size_t index, float factor)
 		{
+			if (hasHeights && (mask.UseHeightMask || mask.UseSlopeMask))
+			{
+				if (mask.UseHeightMask)
+				{
+					const f32 h = terrain.HeightData[index];
+					if (h < mask.MinHeight || h > mask.MaxHeight) return false;
+				}
+				if (mask.UseSlopeMask)
+				{
+					const uint32 vx = static_cast<uint32>(index % axisCount);
+					const uint32 vz = static_cast<uint32>(index / axisCount);
+					const f32 slopeDeg = ComputeVertexSlopeDeg(terrain, vx, vz, axisCount);
+					if (slopeDeg < mask.MinSlopeDeg || slopeDeg > mask.MaxSlopeDeg) return false;
+				}
+			}
+
 			uint8* planes[2] = { terrain.SplatData.data() + index * 4, terrain.SplatDataExtra.data() + index * 4 };
 			float weights[TerrainComponent::MaxLayers];
 			for (uint32 layer = 0; layer < TerrainComponent::MaxLayers; ++layer)

@@ -1,7 +1,7 @@
 # 터레인 및 랜드스케이프 고도화 가이드라인 및 개발 계획
 
 - 작성일: 2026-12-02
-- 상태: Phase L0 `main` 병합 완료(`f366c72b`), Phase L1(L1-1~L1-4) 코드 반영 완료(워크트리 `feat/terrain-l1-shading`, 빌드·테스트·실환경 검증 대기), L2~L5 계획.
+- 상태: Phase L0(`f366c72b`)·L1(`b0976fab`) `main` 병합 및 사용자 확인 완료, Phase L2(L2-1~L2-4) 코드 반영 완료(워크트리 `feat/terrain-l2-authoring`, 빌드·테스트·실환경 검증 대기), L3~L5 계획.
 - 상위 진입점: [DevelopmentPriorities.md](DevelopmentPriorities.md) 1절, 11.7절
 - 선행 기반 문서: [TerrainSystemExpansionPlan.md](TerrainSystemExpansionPlan.md) (T1~T4 기반 구축)
 - 관련 문서: [Shader/BINDING_LAYOUT.md](Shader/BINDING_LAYOUT.md), [EngineEditorClientGuidelines.md](EngineEditorClientGuidelines.md) 14·19절, [EditorUXTestGuidelines.md](EditorUXTestGuidelines.md), [MaterialShaderGraphIntegrationPlan.md](MaterialShaderGraphIntegrationPlan.md), [ExpansionPlan/FoliageScatterPlan.md](ExpansionPlan/FoliageScatterPlan.md), [APIReference/World/TerrainSpline.md](APIReference/World/TerrainSpline.md)

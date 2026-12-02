@@ -48,3 +48,46 @@ TerrainEditor,TargetHeight,Target Height,목표 높이
 TerrainEditor,Title,Terrain Editor,지형 편집기
 TerrainEditor,Tool,Tool,도구
 TerrainEditor,Walkable,Walkable,이동 가능
+TerrainEditor,Noise,Noise,노이즈
+TerrainEditor,Terrace,Terrace,계단식
+TerrainEditor,Ramp,Ramp,경사로
+TerrainEditor,RampHint,Drag from start to end in the viewport to build a linear ramp.,뷰포트에서 시작점부터 끝점까지 드래그하면 선형 경사로를 만듭니다.
+TerrainEditor,NoiseScale,Noise Scale,노이즈 스케일
+TerrainEditor,Seed,Seed,시드
+TerrainEditor,TerraceSteps,Terrace Steps,계단 수
+TerrainEditor,PaintMaskSection,Auto Mask (Height / Slope),자동 마스크 (높이 / 경사)
+TerrainEditor,UseHeightMask,Filter by Height,높이 범위 필터
+TerrainEditor,MinHeight,Min Height,최소 높이
+TerrainEditor,MaxHeight,Max Height,최대 높이
+TerrainEditor,UseSlopeMask,Filter by Slope,경사 범위 필터
+TerrainEditor,MinSlope,Min Slope,최소 경사
+TerrainEditor,MaxSlope,Max Slope,최대 경사
+TerrainEditor,ProceduralSection,Procedural Generation,절차적 지형 생성
+TerrainEditor,NoiseType,Noise Type,노이즈 유형
+TerrainEditor,Frequency,Frequency,주파수
+TerrainEditor,Octaves,Octaves,옥타브
+TerrainEditor,Amplitude,Amplitude,진폭
+TerrainEditor,BaseHeight,Base Height,기본 높이
+TerrainEditor,GenerateProcedural,Generate Heightmap,절차적 높이 생성
+TerrainEditor,HistoryProcedural,Generate Procedural Terrain,절차적 지형 생성
+TerrainEditor,ErosionSection,Erosion Filters,침식 필터
+TerrainEditor,ErosionIterations,Thermal Iterations,열 침식 반복
+TerrainEditor,TalusAngle,Talus Angle,안식각
+TerrainEditor,Droplets,Hydraulic Droplets,수력 물방울 수
+TerrainEditor,ErosionRate,Erosion Rate,침식 강도
+TerrainEditor,ApplyThermalErosion,Apply Thermal Erosion,열 침식 적용
+TerrainEditor,ApplyHydraulicErosion,Apply Hydraulic Erosion,수력 침식 적용
+TerrainEditor,HistoryThermalErosion,Thermal Erosion,열 침식
+TerrainEditor,HistoryHydraulicErosion,Hydraulic Erosion,수력 침식
+TerrainMap,Title,World Landscape Map,월드 랜드스케이프 맵
+TerrainMap,NoTerrain,No terrain entity in the active scene.,활성 씬에 지형 엔티티가 없습니다.
+TerrainMap,StatsSummary,Chunks: {} total · {} loaded · {} visible · {} culled · {} unloaded,청크: 총 {} · 로드 {} · 가시 {} · 컬링 {} · 언로드 {}
+TerrainMap,LodSummary,LOD 0: {}  |  LOD 1: {}  |  LOD 2: {}  |  LOD 3: {},LOD 0: {}  |  LOD 1: {}  |  LOD 2: {}  |  LOD 3: {}
+TerrainMap,ShowHeight,Height,높이
+TerrainMap,ShowChunkLod,Chunk LOD,청크 LOD
+TerrainMap,ShowAttributes,Mask,속성
+TerrainMap,ShowCamera,Camera,카메라
+TerrainMap,ClickHint,Click on the minimap to move the Scene View camera to that chunk.,미니맵을 클릭하면 Scene View 카메라가 해당 위치로 즉시 이동합니다.
+TerrainMap,ChunkTooltip,Chunk ({}, {}) · {} · Height {:.1f} m,청크 ({}, {}) · {} · 높이 {:.1f} m
+TerrainMap,LodTag,LOD {},LOD {}
+TerrainMap,Unloaded,Unloaded,언로드됨

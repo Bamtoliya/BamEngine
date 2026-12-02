@@ -2049,6 +2049,20 @@ void SceneViewportPanel::HandleTerrainSculpting(bool imageHovered)
 	// 1. 마우스 좌클릭을 떼었을 때 (Stroke 종료): Undo/Redo 히스토리에 단일 작업으로 등록
 	if (m_IsSculptStrokeActive && !InputManager::Get().IsMouseButtonPressed(EMouseButton::Left))
 	{
+		if (m_IsRampDragging && activeScene && targetEntity && targetEntity->GetScene() == activeScene)
+		{
+			auto& reg = activeScene->GetRegistry();
+			auto* rampTerrain = TryGetEnabledComponent<Engine::TerrainComponent>(reg, targetEntity->GetEntityHandle());
+			auto* rampTransform = reg.try_get<Engine::WorldTransformComponent>(targetEntity->GetEntityHandle());
+			if (rampTerrain && rampTransform && terrainEditor)
+			{
+				const auto& brush = terrainEditor->GetBrushParams();
+				if (Engine::TerrainUtility::ApplyRamp(*rampTerrain, m_RampStartWorldPos, m_RampEndWorldPos, rampTransform->worldMatrix, brush.Radius, brush.Falloff))
+					m_SculptModified = true;
+			}
+		}
+		m_IsRampDragging = false;
+
 		if (m_SculptModified && activeScene && targetEntity && targetEntity->GetScene() == activeScene)
 		{
 			const std::array targets{ targetEntity->GetEntityHandle() };
@@ -2087,31 +2101,55 @@ void SceneViewportPanel::HandleTerrainSculpting(bool imageHovered)
 	if (!Engine::Collision::Raycast(ray, *terrain, transform->worldMatrix, hitResult, maxDist))
 		return;
 
-	// 2. 브러시 영향 범위 원형 기즈모 그리기 (32각 와이어프레임 링)
+	// 2. 브러시 영향 범위 원형 기즈모 그리기 (외부 반경 + L2-1 내부 감쇠 링 + Ramp 연결선)
 	const std::optional<CameraBuffer> cameraBuffer = GetActiveCameraBuffer();
 	if (cameraBuffer.has_value())
 	{
 		ImDrawList* drawList = ImGui::GetWindowDrawList();
-		const float radius = terrainEditor->GetBrushParams().Radius;
+		const auto& brushParams = terrainEditor->GetBrushParams();
+		const float radius = brushParams.Radius;
 		const int segments = 32;
 		// 도구별 링 색: 조형 초록, 페인트 파랑, 속성 주황
 		const ImU32 ringColor = terrainEditor->GetTool() == ETerrainTool::Paint ? IM_COL32(80, 160, 255, 255)
 			: terrainEditor->GetTool() == ETerrainTool::Attribute ? IM_COL32(255, 160, 50, 255) : IM_COL32(50, 220, 100, 255);
-		ImVec2 prevScreenPos{};
-		bool hasPrev = false;
+		const ImU32 innerRingColor = terrainEditor->GetTool() == ETerrainTool::Paint ? IM_COL32(80, 160, 255, 120)
+			: terrainEditor->GetTool() == ETerrainTool::Attribute ? IM_COL32(255, 160, 50, 120) : IM_COL32(50, 220, 100, 120);
 
-		for (int i = 0; i <= segments; ++i)
-		{
-			const float angle = (static_cast<float>(i) / static_cast<float>(segments)) * 6.2831853f;
-			const glm::vec3 circleWorldPos = hitResult.point + glm::vec3(std::cos(angle) * radius, 0.0f, std::sin(angle) * radius);
-			ImVec2 screenPos{};
-			if (WorldToViewportScreen(circleWorldPos, cameraBuffer->viewProjMatrix, m_ImageScreenPos, m_ImageSize, screenPos))
+		const auto drawRing = [&](const glm::vec3& center, float r, ImU32 color, float thickness)
 			{
-				if (hasPrev) drawList->AddLine(prevScreenPos, screenPos, ringColor, 2.0f);
-				prevScreenPos = screenPos;
-				hasPrev = true;
+				ImVec2 prevScreenPos{};
+				bool hasPrev = false;
+				for (int i = 0; i <= segments; ++i)
+				{
+					const float angle = (static_cast<float>(i) / static_cast<float>(segments)) * 6.2831853f;
+					const glm::vec3 circleWorldPos = center + glm::vec3(std::cos(angle) * r, 0.0f, std::sin(angle) * r);
+					ImVec2 screenPos{};
+					if (WorldToViewportScreen(circleWorldPos, cameraBuffer->viewProjMatrix, m_ImageScreenPos, m_ImageSize, screenPos))
+					{
+						if (hasPrev) drawList->AddLine(prevScreenPos, screenPos, color, thickness);
+						prevScreenPos = screenPos;
+						hasPrev = true;
+					}
+					else hasPrev = false;
+				}
+			};
+
+		drawRing(hitResult.point, radius, ringColor, 2.0f);
+		if (terrainEditor->GetTool() != ETerrainTool::Attribute)
+		{
+			const float innerRadius = radius * std::clamp(1.0f - brushParams.Falloff, 0.1f, 0.92f);
+			drawRing(hitResult.point, innerRadius, innerRingColor, 1.25f);
+		}
+		if (m_IsRampDragging)
+		{
+			ImVec2 startScr{}, endScr{};
+			if (WorldToViewportScreen(m_RampStartWorldPos, cameraBuffer->viewProjMatrix, m_ImageScreenPos, m_ImageSize, startScr) &&
+				WorldToViewportScreen(hitResult.point, cameraBuffer->viewProjMatrix, m_ImageScreenPos, m_ImageSize, endScr))
+			{
+				drawList->AddLine(startScr, endScr, IM_COL32(255, 220, 70, 240), 2.5f);
+				drawList->AddCircleFilled(startScr, 5.0f, IM_COL32(255, 220, 70, 255));
+				drawList->AddCircleFilled(endScr, 5.0f, IM_COL32(255, 130, 50, 255));
 			}
-			else hasPrev = false;
 		}
 	}
 
@@ -2122,6 +2160,12 @@ void SceneViewportPanel::HandleTerrainSculpting(bool imageHovered)
 		m_SculptBeforeSnapshot = SceneEditSnapshot::Capture(*activeScene, targets);
 		m_IsSculptStrokeActive = true;
 		m_SculptModified = false;
+		if (terrainEditor->GetTool() == ETerrainTool::Sculpt && terrainEditor->GetBrushParams().Mode == Engine::ETerrainBrushMode::Ramp)
+		{
+			m_IsRampDragging = true;
+			m_RampStartWorldPos = hitResult.point;
+			m_RampEndWorldPos = hitResult.point;
+		}
 	}
 
 	// 4. 마우스 좌클릭 드래그 중: 실시간 지형 변형
@@ -2133,11 +2177,14 @@ void SceneViewportPanel::HandleTerrainSculpting(bool imageHovered)
 		switch (terrainEditor->GetTool())
 		{
 		case ETerrainTool::Sculpt:
-			modified = Engine::TerrainUtility::ApplyBrush(*terrain, hitResult.point, transform->worldMatrix, brush, dt);
+			if (brush.Mode == Engine::ETerrainBrushMode::Ramp)
+				m_RampEndWorldPos = hitResult.point;
+			else
+				modified = Engine::TerrainUtility::ApplyBrush(*terrain, hitResult.point, transform->worldMatrix, brush, dt);
 			break;
 		case ETerrainTool::Paint:
 			modified = Engine::TerrainUtility::ApplyPaint(*terrain, hitResult.point, transform->worldMatrix, terrainEditor->GetPaintLayer(),
-				brush.Radius, terrainEditor->GetPaintStrength() * dt, brush.Falloff);
+				brush.Radius, terrainEditor->GetPaintStrength() * dt, brush.Falloff, terrainEditor->GetPaintMask());
 			break;
 		case ETerrainTool::Attribute:
 			modified = Engine::TerrainUtility::ApplyAttributePaint(*terrain, hitResult.point, transform->worldMatrix, terrainEditor->GetPaintAttribute(), brush.Radius);
@@ -2472,6 +2519,44 @@ void SceneViewportPanel::FocusSelectedEntity()
 {
 	if (m_CameraController)
 		m_CameraController->FocusEntity(SelectionManager::Get().GetPrimarySelectedEntity());
+}
+
+void SceneViewportPanel::FocusWorldPoint(const Engine::vec3& worldPos, float distance)
+{
+	if (!m_CameraController) return;
+	auto* transform = m_CameraController->GetTransformComponent();
+	if (!transform) return;
+
+	const float clampedDist = std::clamp(distance, 4.0f, 1000.0f);
+	// 대상 지점을 45도 위에서 내려다보는 안정적인 시점으로 즉시 안내한다.
+	const Engine::vec3 offset(0.0f, clampedDist * 0.7f, clampedDist * 0.7f);
+	const Engine::vec3 cameraPos = worldPos + offset;
+	const Engine::vec3 forwardDir = glm::normalize(worldPos - cameraPos);
+	const float pitch = -glm::degrees(std::asin(std::clamp(forwardDir.y, -1.0f, 1.0f)));
+	const float yaw = glm::degrees(std::atan2(forwardDir.x, forwardDir.z));
+	const Engine::vec3 euler(std::clamp(pitch, -89.0f, 89.0f), yaw, 0.0f);
+	(void)transform->SetLocalPosition(cameraPos);
+	(void)transform->SetEulerRotation(euler);
+	m_CameraController->SetPivotPoint(worldPos);
+	m_CameraController->SetControlRotation(euler);
+	m_CameraController->RefreshMatrices();
+	Focus();
+}
+
+std::optional<Engine::vec3> SceneViewportPanel::GetEditorCameraPosition() const
+{
+	if (!m_CameraController) return std::nullopt;
+	if (const auto* transform = m_CameraController->GetTransformComponent())
+		return transform->position;
+	return std::nullopt;
+}
+
+std::optional<Engine::vec3> SceneViewportPanel::GetEditorCameraForward() const
+{
+	if (!m_CameraController) return std::nullopt;
+	if (const auto* transform = m_CameraController->GetTransformComponent())
+		return glm::normalize(transform->GetLocalForward());
+	return std::nullopt;
 }
 
 #pragma region Spline

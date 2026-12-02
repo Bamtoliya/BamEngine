@@ -59,6 +59,10 @@ public:
 	bool HasActiveNavMesh() const;
 	static bool IsNavMeshBakeInProgress() { return s_NavMeshBakeInProgress.load(std::memory_order_relaxed); }
 	void FocusSelectedEntity();
+	// 미니맵·파티션 패널에서 지정한 월드 좌표로 에디터 카메라를 즉시 이동(안내)한다(L2-4).
+	void FocusWorldPoint(const Engine::vec3& worldPos, float distance = 40.0f);
+	std::optional<Engine::vec3> GetEditorCameraPosition() const;
+	std::optional<Engine::vec3> GetEditorCameraForward() const;
 	void RequestHDRCaptureFromCurrentLocation();
 
 	void SelectSplinePoint(Engine::Scene* scene, entt::entity entity, int index);
@@ -152,6 +156,9 @@ private:
 
 private:
 	bool m_IsTilemapPaintingActive = false;
+	bool m_IsRampDragging = false;
+	Engine::vec3 m_RampStartWorldPos{ 0.0f };
+	Engine::vec3 m_RampEndWorldPos{ 0.0f };
 	entt::entity m_TilemapStrokeEntity = entt::null;
 	uint64 m_TilemapStrokeRevision = 0;
 	vec2 m_TileBoxFillStartCell{ 0.0f, 0.0f };

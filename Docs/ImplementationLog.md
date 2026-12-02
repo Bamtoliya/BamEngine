@@ -2,6 +2,16 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-02] 터레인·랜드스케이프 고도화 Phase L2: 에디터 저작·절차적 생성·청크 미니맵 패널 (워크트리 코드 반영, 빌드·테스트 미검증)
+
+- 작업 워크트리/브랜치: `.claude/worktrees/terrain-l2-authoring` (`feat/terrain-l2-authoring`), [계획서](TerrainLandscapeAdvancementPlan.md)
+- **L2-1 (팔레트 썸네일 & 뷰포트 브러시 링)**: `TerrainEditor::DrawPalette`가 `TerrainLayerAsset`의 실제 알베도 텍스처 썸네일(`ImGuiManager::GetImGuiTextureID`)과 말줄임 라벨을 표시하도록 개선했다(미지정 시 기존 단색 견본 폴백). `SceneViewportPanel::HandleTerrainSculpting`에 내부 감쇠(Falloff) 보조 링과 Ramp 드래그 연결선·마커를 추가했다.
+- **L2-2 (고급 브러시 & 자동 마스크 페인팅)**: `ETerrainBrushMode`에 `Noise`, `Terrace`, `Ramp`(`TerrainUtility::ApplyRamp`)를 추가하고, `TerrainUtility::ApplyPaint`에 `TerrainPaintMask`(높이·경사 범위 필터)를 연결했다.
+- **L2-3 (절차적 생성 & 침식 필터)**: `TerrainUtility::GenerateProceduralHeightmap`(fBM/Ridged/Billow), `ApplyThermalErosion`, `ApplyHydraulicErosion`을 구현하고 `TerrainEditor`에서 `SceneEditHistory` Undo 통합으로 실행할 수 있게 연결했다.
+- **L2-4 (터레인 청크 미니맵 & 원클릭 안내 패널 1단계)**: `WorldLandscapeMapPanel`을 신설하고 `ImGuiManager`에 등록했다. 높이맵·속성(Hole/Blocked/Water)·청크 LOD(0~3)/언로드 상태·`TerrainChunkStats` 요약·에디터 카메라 위치/시야각을 2D 탑다운 미니맵으로 표시하며, 클릭 시 `SceneViewportPanel::FocusWorldPoint`로 카메라를 즉시 이동시킨다.
+- **로캘 & 검사**: `Editor.TerrainEditor.csv`에 L2 및 `TerrainMap` 로캘 키를 추가했다(JSON 미수정). `TerrainDataCheck::CheckAuthoringAndErosion`에 Noise/Terrace/Ramp·높이 마스크·절차적 생성 결정성·열/수력 침식 검사를 추가했다.
+- **검증**: AI는 빌드·테스트를 실행하지 않았다. 사용자가 `GenerateLocalization`, `Editor`, `TerrainDataCheck` 빌드 및 실환경 확인을 수행한다.
+
 ### [2026-12-02] 터레인·랜드스케이프 고도화 Phase L1: PBR·Height-Blend·Triplanar·매크로 타일링 (워크트리 코드 반영, 빌드·테스트 미검증)
 
 - 작업 워크트리/브랜치: `.claude/worktrees/terrain-l1-shading` (`feat/terrain-l1-shading`), [계획서](TerrainLandscapeAdvancementPlan.md)

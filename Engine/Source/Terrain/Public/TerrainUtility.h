@@ -14,7 +14,10 @@ enum class ETerrainBrushMode : uint8
 	Raise = 0,
 	Lower,
 	Smooth,
-	Flatten
+	Flatten,
+	Noise,
+	Terrace,
+	Ramp
 };
 struct TerrainBrushParams
 {
@@ -23,6 +26,52 @@ struct TerrainBrushParams
 	f32 Strength = 5.0f;
 	f32 Falloff = 0.5f;
 	f32 TargetHeight = 0.0f;
+	f32 NoiseScale = 0.08f;
+	uint32 NoiseSeed = 1337u;
+	f32 TerraceSteps = 8.0f;
+};
+
+// 페인트 자동 마스크(L2-2): 지정한 정규화 높이(0~1)·경사각(도) 범위 안의 정점만 칠한다.
+struct TerrainPaintMask
+{
+	bool UseHeightMask = false;
+	f32 MinHeight = 0.0f;
+	f32 MaxHeight = 1.0f;
+	bool UseSlopeMask = false;
+	f32 MinSlopeDeg = 0.0f;
+	f32 MaxSlopeDeg = 90.0f;
+};
+
+// 절차적 지형 생성 설정(L2-3).
+enum class ETerrainNoiseType : uint8
+{
+	Fbm = 0,
+	Ridged,
+	Billow
+};
+struct TerrainProceduralParams
+{
+	ETerrainNoiseType Type = ETerrainNoiseType::Fbm;
+	uint32 Seed = 1337u;
+	f32 Frequency = 3.0f;
+	uint32 Octaves = 5;
+	f32 Lacunarity = 2.0f;
+	f32 Persistence = 0.5f;
+	f32 Amplitude = 0.7f;
+	f32 BaseHeight = 0.15f;
+};
+
+// 침식 필터 설정(L2-3: 열 침식 / 수력 침식).
+struct TerrainErosionParams
+{
+	uint32 Iterations = 40;
+	f32 TalusAngleDeg = 35.0f;
+	f32 ThermalRate = 0.4f;
+	uint32 Droplets = 8000;
+	f32 ErosionRate = 0.3f;
+	f32 DepositionRate = 0.3f;
+	f32 Evaporation = 0.02f;
+	uint32 Seed = 42u;
 };
 
 class ENGINE_API TerrainUtility
@@ -50,6 +99,14 @@ public:
 	static bool IsChunkVisibleInFrustum(const Frustum& frustum, const BoundingBox& worldBounds);
 	// 월드 피킹 좌표와 브러시 파라미터를 기반으로 CPU 높이 데이터를 갱신합니다.
 	static bool ApplyBrush(TerrainComponent& terrain, const glm::vec3& hitWorldPos, const glm::mat4& worldMatrix, const TerrainBrushParams& params, float dt);
+	// 두 월드 좌표 사이를 선형 경사로(Ramp)로 연결한다(L2-2).
+	static bool ApplyRamp(TerrainComponent& terrain, const vec3& startWorldPos, const vec3& endWorldPos, const glm::mat4& worldMatrix, f32 radius, f32 falloff);
+	// 절차적 노이즈(fBM/Ridged/Billow)로 전체 높이맵을 생성한다(L2-3).
+	static bool GenerateProceduralHeightmap(TerrainComponent& terrain, const TerrainProceduralParams& params);
+	// 안식각 기반 열 침식(Thermal Erosion) 필터를 적용한다(L2-3).
+	static bool ApplyThermalErosion(TerrainComponent& terrain, const TerrainErosionParams& params);
+	// 결정적 물방울 기반 수력 침식(Hydraulic Erosion) 필터를 적용한다(L2-3).
+	static bool ApplyHydraulicErosion(TerrainComponent& terrain, const TerrainErosionParams& params);
 	// 높이맵을 읽어 terrain.HeightData를 채운다(크기가 다르면 바이리니어로 맞춘다). PNG 등은 16비트까지, .raw·.r16은 리틀 엔디언 uint16 정사각형이다.
 	// 넓은 문자 경로로 읽으므로 한글 경로를 쓸 수 있다. 실패하면 기존 높이를 바꾸지 않는다.
 	static bool LoadHeightmapFromFile(TerrainComponent& terrain, const std::wstring& filePath);
@@ -57,7 +114,7 @@ public:
 	static bool SaveHeightmapToFile(const TerrainComponent& terrain, const std::wstring& filePath);
 	// 스플랫 레이어(0~7)를 칠한다. 월드 피킹 좌표를 worldMatrix의 역행렬로 지형 로컬 좌표로 바꾸므로 이동·회전한 지형에서도 위치가 맞는다.
 	// radius는 로컬 단위다(균일 배율 기준). 칠한 정점의 8개 가중치 합은 255로 정규화한다. 바뀐 정점이 있으면 true.
-	static bool ApplyPaint(TerrainComponent& terrain, const vec3& hitWorldPos, const glm::mat4& worldMatrix, uint32 targetLayer, f32 radius, f32 intensity, f32 falloff);
+	static bool ApplyPaint(TerrainComponent& terrain, const vec3& hitWorldPos, const glm::mat4& worldMatrix, uint32 targetLayer, f32 radius, f32 intensity, f32 falloff, const TerrainPaintMask& mask = {});
 	// 속성 맵(ETerrainAttribute)을 반경 안 정점에 그대로 칠한다. 바뀐 정점이 있으면 true.
 	static bool ApplyAttributePaint(TerrainComponent& terrain, const vec3& hitWorldPos, const glm::mat4& worldMatrix, uint8 attribute, f32 radius);
 	// 레이어 0~3·4~7 평면과 속성 맵이 현재 해상도 크기인지 맞춘다. 비었으면 기본값(레이어 0 = 255, 나머지 0)으로 채운다.

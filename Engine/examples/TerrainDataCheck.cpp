@@ -719,6 +719,108 @@ int CheckChunkLodAndCulling()
 	return 0;
 }
 
+// Phase L2: 고급 브러시(Noise/Terrace/Ramp), 자동 마스크 페인팅, 절차적 생성 및 열·수력 침식 검증
+int CheckAuthoringAndErosion()
+{
+	using namespace Engine;
+	const mat4 identity(1.0f);
+
+	// 1. Noise / Terrace 브러시
+	{
+		TerrainComponent terrain = MakeBrushTerrain();
+		TerrainBrushParams noiseBrush;
+		noiseBrush.Mode = ETerrainBrushMode::Noise;
+		noiseBrush.Radius = 4.0f;
+		noiseBrush.Strength = 4.0f;
+		noiseBrush.NoiseScale = 0.25f;
+		noiseBrush.NoiseSeed = 77u;
+		if (!TerrainUtility::ApplyBrush(terrain, vec3(0.0f), identity, noiseBrush, 0.25f) || !terrain.IsDirty)
+			return Fail("Noise brush did not modify terrain height.");
+
+		TerrainBrushParams terraceBrush;
+		terraceBrush.Mode = ETerrainBrushMode::Terrace;
+		terraceBrush.Radius = 4.0f;
+		terraceBrush.Strength = 10.0f;
+		terraceBrush.TerraceSteps = 4.0f;
+		terrain.HeightData.assign(17 * 17, 0.37f); // 0.25와 0.50 사이 값
+		terrain.IsDirty = false;
+		if (!TerrainUtility::ApplyBrush(terrain, vec3(0.0f), identity, terraceBrush, 0.5f) ||
+			std::abs(terrain.HeightData[8 * 17 + 8] - 0.5f) >= std::abs(0.37f - 0.5f))
+			return Fail("Terrace brush did not snap heights toward step level.");
+	}
+
+	// 2. Ramp 선형 경사로
+	{
+		TerrainComponent terrain = MakeBrushTerrain();
+		terrain.HeightData.assign(17 * 17, 0.0f);
+		terrain.IsDirty = false;
+		terrain.HeightDirtyRegion.reset();
+		if (!TerrainUtility::ApplyRamp(terrain, vec3(-4.0f, 2.0f, 0.0f), vec3(4.0f, 8.0f, 0.0f), identity, 2.0f, 1.0f) ||
+			!terrain.IsDirty || !terrain.HeightDirtyRegion)
+			return Fail("Ramp brush failed to modify terrain or record partial dirty region.");
+		const f32 hStart = terrain.HeightData[8 * 17 + 4];
+		const f32 hMid = terrain.HeightData[8 * 17 + 8];
+		const f32 hEnd = terrain.HeightData[8 * 17 + 12];
+		if (!(hStart < hMid && hMid < hEnd) || !Near(hMid, 0.5f))
+			return Fail("Ramp brush did not form a linear slope between endpoints.");
+	}
+
+	// 3. 자동 마스크 페인팅 (높이 마스크)
+	{
+		TerrainComponent terrain = MakeBrushTerrain();
+		terrain.HeightData.assign(17 * 17, 0.2f);
+		terrain.HeightData[8 * 17 + 8] = 0.8f; // 중앙만 높음
+		TerrainUtility::EnsureLayerData(terrain);
+
+		TerrainPaintMask mask{};
+		mask.UseHeightMask = true;
+		mask.MinHeight = 0.6f;
+		mask.MaxHeight = 1.0f;
+		if (!TerrainUtility::ApplyPaint(terrain, vec3(0.0f), identity, 2, 3.0f, 1.0f, 1.0f, mask))
+			return Fail("Height-masked paint should modify vertices inside the height range.");
+		if (terrain.SplatData[(8 * 17 + 8) * 4 + 2] == 0 || terrain.SplatData[(8 * 17 + 7) * 4 + 2] != 0)
+			return Fail("Height mask failed to exclude low neighbor vertices.");
+	}
+
+	// 4. 절차적 지형 생성 결정성 & 열/수력 침식
+	{
+		TerrainComponent a = MakeBrushTerrain();
+		TerrainComponent b = MakeBrushTerrain();
+		TerrainProceduralParams proc{};
+		proc.Type = ETerrainNoiseType::Ridged;
+		proc.Seed = 2026u;
+		proc.Frequency = 3.0f;
+		proc.Octaves = 4;
+		proc.Amplitude = 0.8f;
+		proc.BaseHeight = 0.1f;
+
+		if (!TerrainUtility::GenerateProceduralHeightmap(a, proc) || !TerrainUtility::GenerateProceduralHeightmap(b, proc) ||
+			a.HeightData != b.HeightData)
+			return Fail("Procedural terrain generation must be deterministic for the same seed.");
+
+		for (f32 h : a.HeightData)
+			if (!std::isfinite(h) || h < 0.0f || h > 1.0f)
+				return Fail("Procedural terrain heights must stay within [0, 1].");
+
+		TerrainErosionParams erosion{};
+		erosion.Iterations = 10;
+		erosion.TalusAngleDeg = 20.0f;
+		erosion.Droplets = 500;
+		erosion.Seed = 99u;
+		if (!TerrainUtility::ApplyThermalErosion(a, erosion) || !TerrainUtility::ApplyHydraulicErosion(b, erosion))
+			return Fail("Thermal or hydraulic erosion failed on procedural terrain.");
+
+		for (std::size_t i = 0; i < a.HeightData.size(); ++i)
+		{
+			if (!std::isfinite(a.HeightData[i]) || a.HeightData[i] < 0.0f || a.HeightData[i] > 1.0f ||
+				!std::isfinite(b.HeightData[i]) || b.HeightData[i] < 0.0f || b.HeightData[i] > 1.0f)
+				return Fail("Erosion produced out-of-range or non-finite height.");
+		}
+	}
+
+	return 0;
+}
+
 int main()
 {
 	using namespace Engine;
@@ -787,6 +889,9 @@ int main()
 		return checkResult;
 
 	if (const int checkResult = CheckChunkLodAndCulling(); checkResult != 0)
+		return checkResult;
+
+	if (const int checkResult = CheckAuthoringAndErosion(); checkResult != 0)
 		return checkResult;
 
 	std::cout << "Terrain data checks passed.\n";

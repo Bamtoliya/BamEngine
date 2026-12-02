@@ -50,6 +50,7 @@
 #include "AsyncResourceOpenService.h"
 #include "PluginResourceEditor.h"
 #include "TerrainEditor.h"
+#include "WorldLandscapeMapPanel.h"
 #include "TilePalettePanel.h"
 #include "PluginManagerPanel.h"
 #include "RecoveryManager.h"
@@ -955,6 +956,7 @@ EResult ImGuiManager::CreateDefaultPanels()
 		!InitializePanel(new GraphPanel()) ||
 		!InitializePanel(new ResourceManagerInspector()) ||
 		!InitializePanel(new TerrainEditor()) ||
+		!InitializePanel(new WorldLandscapeMapPanel()) ||
 		!InitializePanel(new PostProcessPanel()) ||
 		!InitializePanel(new AnimatorGraphPanel()) ||
 		!InitializePanel(new HistoryPanel()) ||

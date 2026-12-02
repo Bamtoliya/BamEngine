@@ -1,5 +1,6 @@
 ﻿#include "TerrainEditor.h"
 #include "EditorUI.h"
+#include "ImGuiManager.h"
 #include "Application.h"
 #include "SceneManager.h"
 #include "SelectionManager.h"
@@ -52,29 +53,61 @@ void TerrainEditor::DrawPalette(const Engine::TerrainComponent& terrain)
 			{ 0.30f, 0.45f, 0.70f, 1.0f }, { 0.80f, 0.75f, 0.45f, 1.0f }, { 0.60f, 0.35f, 0.55f, 1.0f }, { 0.85f, 0.85f, 0.90f, 1.0f } };
 
 		ImGui::TextUnformatted(LOCAL_CSTR("TerrainEditor.LayerPalette"));
-		const float cellWidth = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x * 3.0f) / 4.0f;
+		const float cellWidth = std::max(32.0f, (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x * 3.0f) / 4.0f);
+		const float cellHeight = std::max(44.0f, ImGui::GetFrameHeight() * 2.2f);
+		ImDrawList* drawList = ImGui::GetWindowDrawList();
 		for (uint32 layer = 0; layer < Engine::TerrainComponent::MaxLayers; ++layer)
 		{
 			if (layer % 4 != 0) ImGui::SameLine();
 			ImGui::PushID(static_cast<int>(layer));
 			const bool selected = layer == m_PaintLayer;
-			ImGui::PushStyleColor(ImGuiCol_Button, swatches[layer]);
-			ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, selected ? 3.0f : 0.0f);
-			ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(1.0f, 1.0f, 1.0f, 1.0f));
-			// 레이어 칸이 참조하는 에셋이 있으면 그 이름(파일 이름)을, 없으면 "레이어 N"을 보인다.
 			const auto* asset = layer < terrain.Layers.size() ? terrain.Layers[layer].Layer.Get() : nullptr;
 			const std::string label = asset ? asset->GetDisplayName() : LOCAL_FMT("TerrainEditor.LayerSlot", layer + 1);
 			const std::string actionId = "Terrain.Layer." + std::to_string(layer + 1);
 			const std::string tooltipText = LOCAL_FMT("TerrainEditor.LayerTooltip", layer + 1, ShortcutManager::Get().GetShortcutHint(actionId));
-			EditorUI::TextButtonOptions layerBtnOptions;
-			layerBtnOptions.FullWidth = true;
-			layerBtnOptions.MaxWidth = std::max(1.0f, cellWidth);
-			layerBtnOptions.Height = ImGui::GetFrameHeight() * 1.5f;
-			layerBtnOptions.TooltipText = tooltipText.c_str();
-			if (EditorUI::TextButtonRaw("TerrainLayerBtn", label.c_str(), layerBtnOptions))
-				SelectPaintLayer(layer);
-			ImGui::PopStyleColor(2);
-			ImGui::PopStyleVar();
+
+			// L2-1: 레이어 에셋에 알베도 텍스처가 있으면 실제 썸네일을 표시하고, 없으면 구분용 단색 견본을 쓴다.
+			const Engine::Texture* albedoTex = asset ? asset->GetSettings().Albedo.Get() : nullptr;
+			const ImTextureID thumbId = (albedoTex && albedoTex->GetRHITexture())
+				? ImGuiManager::Get().GetImGuiTextureID(albedoTex->GetRHITexture())
+				: static_cast<ImTextureID>(0);
+
+			if (thumbId != static_cast<ImTextureID>(0))
+			{
+				const ImVec2 pos = ImGui::GetCursorScreenPos();
+				const ImVec2 maxPos(pos.x + cellWidth, pos.y + cellHeight);
+				if (ImGui::InvisibleButton("TerrainLayerThumb", ImVec2(cellWidth, cellHeight)))
+					SelectPaintLayer(layer);
+				const bool hovered = ImGui::IsItemHovered();
+				drawList->AddImageRounded(thumbId, pos, maxPos, ImVec2(0, 0), ImVec2(1, 1), IM_COL32(255, 255, 255, 255), 4.0f);
+				// 하단 반투명 바 + 말줄임 레이어 이름
+				const float barH = ImGui::GetTextLineHeight() + 4.0f;
+				drawList->AddRectFilled(ImVec2(pos.x, maxPos.y - barH), maxPos, IM_COL32(12, 14, 18, 185), 4.0f, ImDrawFlags_RoundCornersBottom);
+				const std::string clipped = EditorUI::EllipsizeText(label, std::max(8.0f, cellWidth - 8.0f));
+				const ImVec2 textSize = ImGui::CalcTextSize(clipped.c_str());
+				drawList->AddText(ImVec2(pos.x + (cellWidth - textSize.x) * 0.5f, maxPos.y - barH + 2.0f), IM_COL32(245, 248, 255, 255), clipped.c_str());
+				if (selected || hovered)
+				{
+					drawList->AddRect(pos, maxPos, selected ? IM_COL32(255, 255, 255, 255) : IM_COL32(210, 225, 255, 200), 4.0f, 0, selected ? 2.5f : 1.5f);
+				}
+				if (hovered)
+					ImGui::SetTooltip("%s\n%s", label.c_str(), tooltipText.c_str());
+			}
+			else
+			{
+				ImGui::PushStyleColor(ImGuiCol_Button, swatches[layer]);
+				ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, selected ? 3.0f : 0.0f);
+				ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(1.0f, 1.0f, 1.0f, 1.0f));
+				EditorUI::TextButtonOptions layerBtnOptions;
+				layerBtnOptions.FullWidth = true;
+				layerBtnOptions.MaxWidth = cellWidth;
+				layerBtnOptions.Height = cellHeight;
+				layerBtnOptions.TooltipText = tooltipText.c_str();
+				if (EditorUI::TextButtonRaw("TerrainLayerBtn", label.c_str(), layerBtnOptions))
+					SelectPaintLayer(layer);
+				ImGui::PopStyleColor(2);
+				ImGui::PopStyleVar();
+			}
 			ImGui::PopID();
 		}
 		// 선택한 레이어의 게임 속성 요약. 칸에 넣을 에셋은 인스펙터의 지형 컴포넌트 "레이어" 목록에서, 값은 지형 레이어 편집기에서 고친다.
@@ -194,7 +227,16 @@ void TerrainEditor::Draw()
 			ImGui::RadioButton(LOCAL_LABEL("TerrainEditor.Lower").c_str(), &modeInt, 1);
 			ImGui::RadioButton(LOCAL_LABEL("TerrainEditor.Smooth").c_str(), &modeInt, 2); ImGui::SameLine();
 			ImGui::RadioButton(LOCAL_LABEL("TerrainEditor.Flatten").c_str(), &modeInt, 3);
+			ImGui::RadioButton(LOCAL_LABEL("TerrainEditor.Noise").c_str(), &modeInt, 4); ImGui::SameLine();
+			ImGui::RadioButton(LOCAL_LABEL("TerrainEditor.Terrace").c_str(), &modeInt, 5);
+			ImGui::RadioButton(LOCAL_LABEL("TerrainEditor.Ramp").c_str(), &modeInt, 6);
 			m_BrushParams.Mode = static_cast<Engine::ETerrainBrushMode>(modeInt);
+			if (m_BrushParams.Mode == Engine::ETerrainBrushMode::Ramp)
+			{
+				ImGui::PushTextWrapPos(0.0f);
+				ImGui::TextDisabled("%s", LOCAL_CSTR("TerrainEditor.RampHint"));
+				ImGui::PopTextWrapPos();
+			}
 		}
 		else
 		{
@@ -231,14 +273,50 @@ void TerrainEditor::Draw()
 				ImGui::SliderFloat("##BrushFalloff", &m_BrushParams.Falloff, 0.0f, 1.0f, "%.2f");
 			}
 
-			if (m_BrushParams.Mode == Engine::ETerrainBrushMode::Flatten)
+			if (m_Tool == ETerrainTool::Sculpt && m_BrushParams.Mode == Engine::ETerrainBrushMode::Flatten)
 			{
 				const float maxHeight = terrainComp->MaxHeight;
 				EditorUI::PropertyRow("TerrainEditor.TargetHeight");
 				ImGui::SetNextItemWidth(-FLT_MIN);
 				ImGui::SliderFloat("##TargetHeight", &m_BrushParams.TargetHeight, 0.0f, maxHeight, "%.1f m");
 			}
+			else if (m_Tool == ETerrainTool::Sculpt && m_BrushParams.Mode == Engine::ETerrainBrushMode::Noise)
+			{
+				EditorUI::PropertyRow("TerrainEditor.NoiseScale");
+				ImGui::SetNextItemWidth(-FLT_MIN);
+				ImGui::SliderFloat("##NoiseScale", &m_BrushParams.NoiseScale, 0.005f, 1.0f, "%.3f");
+				EditorUI::PropertyRow("TerrainEditor.Seed");
+				ImGui::SetNextItemWidth(-FLT_MIN);
+				int seed = static_cast<int>(m_BrushParams.NoiseSeed);
+				if (ImGui::DragInt("##BrushNoiseSeed", &seed, 1.0f, 0, 1000000))
+					m_BrushParams.NoiseSeed = static_cast<uint32>(std::max(0, seed));
+			}
+			else if (m_Tool == ETerrainTool::Sculpt && m_BrushParams.Mode == Engine::ETerrainBrushMode::Terrace)
+			{
+				EditorUI::PropertyRow("TerrainEditor.TerraceSteps");
+				ImGui::SetNextItemWidth(-FLT_MIN);
+				ImGui::SliderFloat("##TerraceSteps", &m_BrushParams.TerraceSteps, 2.0f, 32.0f, "%.0f");
+			}
 			EditorUI::EndPropertyTable();
+		}
+
+		// L2-2: 레이어 페인트 자동 마스크 (높이·경사 범위)
+		if (m_Tool == ETerrainTool::Paint && ImGui::CollapsingHeader(LOCAL_LABEL("TerrainEditor.PaintMaskSection").c_str()))
+		{
+			ImGui::Checkbox(LOCAL_LABEL("TerrainEditor.UseHeightMask").c_str(), &m_PaintMask.UseHeightMask);
+			if (m_PaintMask.UseHeightMask)
+			{
+				ImGui::SliderFloat(LOCAL_LABEL("TerrainEditor.MinHeight").c_str(), &m_PaintMask.MinHeight, 0.0f, 1.0f, "%.2f");
+				ImGui::SliderFloat(LOCAL_LABEL("TerrainEditor.MaxHeight").c_str(), &m_PaintMask.MaxHeight, 0.0f, 1.0f, "%.2f");
+				if (m_PaintMask.MaxHeight < m_PaintMask.MinHeight) m_PaintMask.MaxHeight = m_PaintMask.MinHeight;
+			}
+			ImGui::Checkbox(LOCAL_LABEL("TerrainEditor.UseSlopeMask").c_str(), &m_PaintMask.UseSlopeMask);
+			if (m_PaintMask.UseSlopeMask)
+			{
+				ImGui::SliderFloat(LOCAL_LABEL("TerrainEditor.MinSlope").c_str(), &m_PaintMask.MinSlopeDeg, 0.0f, 90.0f, "%.0f deg");
+				ImGui::SliderFloat(LOCAL_LABEL("TerrainEditor.MaxSlope").c_str(), &m_PaintMask.MaxSlopeDeg, 0.0f, 90.0f, "%.0f deg");
+				if (m_PaintMask.MaxSlopeDeg < m_PaintMask.MinSlopeDeg) m_PaintMask.MaxSlopeDeg = m_PaintMask.MinSlopeDeg;
+			}
 		}
 		ImGui::Spacing();
 		ImGui::Separator();
@@ -306,6 +384,95 @@ void TerrainEditor::Draw()
 					terrainComp->IsDataDirty = true;
 					return true;
 				});
+		}
+
+		// L2-3: 절차적 지형 생성 (Undo 통합)
+		ImGui::Spacing();
+		if (ImGui::CollapsingHeader(LOCAL_LABEL("TerrainEditor.ProceduralSection").c_str()))
+		{
+			if (EditorUI::BeginPropertyTable("TerrainProceduralFields", EditorUI::InspectorPropertyTableStyle()))
+			{
+				EditorUI::PropertyRow("TerrainEditor.NoiseType");
+				ImGui::SetNextItemWidth(-FLT_MIN);
+				int noiseType = static_cast<int>(m_ProceduralParams.Type);
+				const char* noiseTypes[] = { "fBM", "Ridged", "Billow" };
+				if (ImGui::Combo("##NoiseType", &noiseType, noiseTypes, 3))
+					m_ProceduralParams.Type = static_cast<Engine::ETerrainNoiseType>(noiseType);
+
+				EditorUI::PropertyRow("TerrainEditor.Seed");
+				ImGui::SetNextItemWidth(-FLT_MIN);
+				int seed = static_cast<int>(m_ProceduralParams.Seed);
+				if (ImGui::DragInt("##ProcSeed", &seed, 1.0f, 0, 1000000))
+					m_ProceduralParams.Seed = static_cast<uint32>(std::max(0, seed));
+
+				EditorUI::PropertyRow("TerrainEditor.Frequency");
+				ImGui::SetNextItemWidth(-FLT_MIN);
+				ImGui::SliderFloat("##ProcFreq", &m_ProceduralParams.Frequency, 0.5f, 24.0f, "%.2f");
+
+				EditorUI::PropertyRow("TerrainEditor.Octaves");
+				ImGui::SetNextItemWidth(-FLT_MIN);
+				int oct = static_cast<int>(m_ProceduralParams.Octaves);
+				if (ImGui::SliderInt("##ProcOctaves", &oct, 1, 8))
+					m_ProceduralParams.Octaves = static_cast<uint32>(oct);
+
+				EditorUI::PropertyRow("TerrainEditor.Amplitude");
+				ImGui::SetNextItemWidth(-FLT_MIN);
+				ImGui::SliderFloat("##ProcAmp", &m_ProceduralParams.Amplitude, 0.05f, 1.0f, "%.2f");
+
+				EditorUI::PropertyRow("TerrainEditor.BaseHeight");
+				ImGui::SetNextItemWidth(-FLT_MIN);
+				ImGui::SliderFloat("##ProcBase", &m_ProceduralParams.BaseHeight, 0.0f, 0.9f, "%.2f");
+				EditorUI::EndPropertyTable();
+			}
+			if (EditorUI::TextButton("GenerateProcedural", "TerrainEditor.GenerateProcedural", fileActionOpt))
+			{
+				recordTerrainEdit("TerrainEditor.HistoryProcedural", [&]
+					{
+						return Engine::TerrainUtility::GenerateProceduralHeightmap(*terrainComp, m_ProceduralParams);
+					});
+			}
+		}
+
+		// L2-3: 열/수력 침식 필터 (Undo 통합)
+		if (ImGui::CollapsingHeader(LOCAL_LABEL("TerrainEditor.ErosionSection").c_str()))
+		{
+			if (EditorUI::BeginPropertyTable("TerrainErosionFields", EditorUI::InspectorPropertyTableStyle()))
+			{
+				EditorUI::PropertyRow("TerrainEditor.ErosionIterations");
+				ImGui::SetNextItemWidth(-FLT_MIN);
+				int iters = static_cast<int>(m_ErosionParams.Iterations);
+				if (ImGui::SliderInt("##ThermalIters", &iters, 1, 150))
+					m_ErosionParams.Iterations = static_cast<uint32>(iters);
+
+				EditorUI::PropertyRow("TerrainEditor.TalusAngle");
+				ImGui::SetNextItemWidth(-FLT_MIN);
+				ImGui::SliderFloat("##TalusAngle", &m_ErosionParams.TalusAngleDeg, 10.0f, 70.0f, "%.0f deg");
+
+				EditorUI::PropertyRow("TerrainEditor.Droplets");
+				ImGui::SetNextItemWidth(-FLT_MIN);
+				int drops = static_cast<int>(m_ErosionParams.Droplets);
+				if (ImGui::SliderInt("##HydraulicDrops", &drops, 500, 40000))
+					m_ErosionParams.Droplets = static_cast<uint32>(drops);
+
+				EditorUI::PropertyRow("TerrainEditor.ErosionRate");
+				ImGui::SetNextItemWidth(-FLT_MIN);
+				ImGui::SliderFloat("##ErosionRate", &m_ErosionParams.ErosionRate, 0.05f, 0.8f, "%.2f");
+				EditorUI::EndPropertyTable();
+			}
+			if (EditorUI::TextButton("ApplyThermalErosion", "TerrainEditor.ApplyThermalErosion", fileActionOpt))
+			{
+				recordTerrainEdit("TerrainEditor.HistoryThermalErosion", [&]
+					{
+						return Engine::TerrainUtility::ApplyThermalErosion(*terrainComp, m_ErosionParams);
+					});
+			}
+			if (EditorUI::TextButton("ApplyHydraulicErosion", "TerrainEditor.ApplyHydraulicErosion", fileActionOpt))
+			{
+				recordTerrainEdit("TerrainEditor.HistoryHydraulicErosion", [&]
+					{
+						return Engine::TerrainUtility::ApplyHydraulicErosion(*terrainComp, m_ErosionParams);
+					});
+			}
 		}
 	}
 	ImGui::End();
