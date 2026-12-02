@@ -27,6 +27,13 @@ struct VolumetricCloudData
 };
 
 static const float CLOUD_PI = 3.14159265359f;
+static const float CLOUD_DISTANCE_FADE_START = 20000.0f;
+static const float CLOUD_DISTANCE_FADE_END = 30000.0f;
+
+float GetCloudDistanceWeight(float viewDistance)
+{
+    return 1.0f - smoothstep(CLOUD_DISTANCE_FADE_START, CLOUD_DISTANCE_FADE_END, viewDistance);
+}
 
 bool IntersectSphere(float3 rayOrigin, float3 rayDir, float sphereRadius, out float t0, out float t1)
 {
@@ -226,10 +233,8 @@ float4 RenderCloudLayer(
     if (hitPlanet)
         tEnd = min(tEnd, tPlanet0);
 
-    const float DISTANCE_FADE_START = 20000.0f;
-    const float DISTANCE_FADE_END = 30000.0f;
     float maxTraceDist = min(cloud.TracingMaxDistance, 25000.0f);
-    tEnd = min(tEnd, min(tStart + maxTraceDist, DISTANCE_FADE_END));
+    tEnd = min(tEnd, min(tStart + maxTraceDist, CLOUD_DISTANCE_FADE_END));
     if (tEnd <= tStart)
         return float4(0.0f, 0.0f, 0.0f, 0.0f);
     // 2. 카메라와의 거리에 따른 적응형 스텝 수 (가까운 구름: 최대 48스텝, 먼 지평선 구름: 20~24스텝)
@@ -261,8 +266,8 @@ float4 RenderCloudLayer(
     for (int i = 0; i < marchSteps && currentT < tEnd; ++i)
     {
         float3 pos = rayOrigin + rayDir * currentT;
-        float detailWeight = stepDetailWeight * (1.0f - smoothstep(12000.0f, DISTANCE_FADE_START, currentT));
-        float distanceWeight = 1.0f - smoothstep(DISTANCE_FADE_START, DISTANCE_FADE_END, currentT);
+        float detailWeight = stepDetailWeight * (1.0f - smoothstep(12000.0f, CLOUD_DISTANCE_FADE_START, currentT));
+        float distanceWeight = GetCloudDistanceWeight(currentT);
         float sampleDensity = SampleCloudDensity(
             pos, layerBottom, layerTop, cloud, windOffset, time, baseShapeTex, weatherMapTex, smp, detailWeight);
         sampleDensity *= distanceWeight;

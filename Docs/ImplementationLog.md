@@ -2,6 +2,11 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-03] 대기 산란의 원거리 구름 그림자 비용 감소
+
+- 대기 샘플의 지표 기준 고도와 구름층 상단의 행성 중심 기준 반지름을 비교하던 조건을 제거했다. 대기 산란에만 쓰는 추가 구름 마칭은 카메라 거리 20~30km에서 영향도를 줄이고 30km부터 생략한다.
+- 정적으로 20km 이내 가중치 1, 30km 이후 추가 호출 0, 구름 자체의 태양광 투과 경로 유지 여부를 확인했다. 셰이더 빌드, 낮·해질녘 지평선 화면과 GPU 시간은 미검증이다. [환경 조명 레퍼런스](EnvironmentLightingReference.md#45-volumetric-cloud-volumetriccloudcomponent)
+
 ### [2026-12-03] 지평선 원거리 구름 샘플링 개선
 
 - 시선 샘플 거리와 레이마칭 간격에 따라 디테일 침식을 줄인다. 카메라 거리 20~30km에서는 샘플 밀도를 감쇠하고 30km에서 시선 추적을 끝낸다. RGB와 알파는 같은 적분 결과에서 얻는다.

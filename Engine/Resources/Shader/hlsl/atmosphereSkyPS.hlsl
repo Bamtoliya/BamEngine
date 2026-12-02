@@ -170,13 +170,13 @@ float4 main(PS_INPUT input) : SV_TARGET
             float3 transmittance = exp(-totalExtinction);
 
             float cloudSunTransmittance = 1.0f;
-            // 3스텝당 1회 샘플링 및 구름층 고도 부근(상하 1500m 이내)에서만 검사
-            if (cloudShadowEnabled && (i % 3 == 0) && (sampleHeight <= cloudLayerTop + 1500.0f))
+            // 먼 대기 샘플에서는 구름에 의한 태양광 차폐를 생략한다.
+            if (cloudShadowEnabled && (i % 3 == 0) && t < CLOUD_DISTANCE_FADE_END)
             {
                 float2 cloudLightTransmittance = ComputeCloudSunTransmittance(
                     samplePos, sunDir, PLANET_RADIUS, cloudLayerBottom, cloudLayerTop, cloudExtinctionCoeff,
                     sky.Cloud, cloudWindOffset, commonData.Time, baseShapeTex, weatherMapTex, cloudSampler);
-                cloudSunTransmittance = cloudLightTransmittance.x;
+                cloudSunTransmittance = lerp(1.0f, cloudLightTransmittance.x, GetCloudDistanceWeight(t));
             }
 
             float3 scattering = densityR * BETA_RAYLEIGH * phaseR + densityM * BETA_MIE * phaseM;
