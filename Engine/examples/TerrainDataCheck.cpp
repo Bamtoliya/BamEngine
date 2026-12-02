@@ -330,6 +330,7 @@ int CheckTerrainLayerAsset()
 	settings.Roughness = 0.42f;
 	settings.Metallic = 0.25f;
 	settings.Tiling = 3.5f;
+	settings.UseTriplanar = true;
 	settings.Walkable = false;
 	settings.NavCost = 7.0f;
 	settings.SurfaceType = "Rock";
@@ -380,8 +381,8 @@ int CheckTerrainLayerAsset()
 	const TerrainLayerSettings legacySettings = legacyOk ? legacyLoaded->GetSettings() : TerrainLayerSettings{};
 	if (legacyLoaded) ResourceManager::Get().DestroyResource(legacyLoaded);
 	if (!legacyOk || !Near(legacySettings.Tiling, 6.0f) || !Near(legacySettings.Roughness, 0.85f) ||
-		!Near(legacySettings.Metallic, 0.0f) || legacySettings.SurfaceType != "Grass")
-		return Fail("Legacy terrain layer JSON without PBR fields must load with default Roughness=0.85 and Metallic=0.0.");
+		!Near(legacySettings.Metallic, 0.0f) || legacySettings.UseTriplanar || legacySettings.SurfaceType != "Grass")
+		return Fail("Legacy terrain layer JSON without PBR/L1 fields must load with defaults.");
 
 	if (!TerrainLayerAsset::IsTerrainLayerFile(L"A.BAMTERRAINLAYER.JSON") || TerrainLayerAsset::IsTerrainLayerFile(L"A.bamtimeline.json"))
 		return Fail("Terrain layer file detection must ignore case and reject other assets.");
@@ -638,7 +639,7 @@ int CheckChunkLodAndCulling()
 		const Ray centerRay(vec3(0.0f, 10.0f, 0.0f), vec3(0.0f, -1.0f, 0.0f));
 		const Ray sideRay(vec3(5.0f, 10.0f, 5.0f), vec3(0.0f, -1.0f, 0.0f));
 		HitResult hit{};
-		if (!Collision::Raycast(centerRay, rayTerrain, identity, hit) || !Near(hit.hitPoint.y, 5.0f))
+		if (!Collision::Raycast(centerRay, rayTerrain, identity, hit) || !Near(hit.point.y, 5.0f))
 			return Fail("Terrain raycast missed solid center.");
 
 		if (!TerrainUtility::ApplyAttributePaint(rayTerrain, vec3(0.0f, 0.0f, 0.0f), identity, static_cast<uint8>(ETerrainAttribute::Hole), 2.0f))
@@ -647,7 +648,7 @@ int CheckChunkLodAndCulling()
 		// 구멍은 통과하고 비구멍 영역은 적중해야 한다(비청크 경로).
 		if (Collision::Raycast(centerRay, rayTerrain, identity, hit))
 			return Fail("Terrain raycast hit a Hole cell (non-chunk path).");
-		if (!Collision::Raycast(sideRay, rayTerrain, identity, hit) || !Near(hit.hitPoint.y, 5.0f))
+		if (!Collision::Raycast(sideRay, rayTerrain, identity, hit) || !Near(hit.point.y, 5.0f))
 			return Fail("Terrain raycast missed solid cell outside hole (non-chunk path).");
 
 		// 청크 메타데이터를 채운 청크 AABB 가속 경로에서도 동일한 결과가 나와야 한다.
@@ -674,7 +675,7 @@ int CheckChunkLodAndCulling()
 
 		if (Collision::Raycast(centerRay, rayTerrain, identity, hit))
 			return Fail("Terrain raycast hit a Hole cell (chunk-accelerated path).");
-		if (!Collision::Raycast(sideRay, rayTerrain, identity, hit) || !Near(hit.hitPoint.y, 5.0f))
+		if (!Collision::Raycast(sideRay, rayTerrain, identity, hit) || !Near(hit.point.y, 5.0f))
 			return Fail("Terrain raycast missed solid cell outside hole (chunk-accelerated path).");
 	}
 

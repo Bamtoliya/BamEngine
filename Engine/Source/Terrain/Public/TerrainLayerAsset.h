@@ -22,6 +22,10 @@ struct TerrainLayerSettings
 	PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_TERRAIN_LAYER_NORMAL"))
 	ResourceHandle<Texture> NormalTexture;
 
+	// 선택 ORMH 팩 텍스처(R=AO, G=Roughness, B=Metallic, A=Height). 미지정 시 스칼라 Roughness/Metallic과 AO=1.0을 쓴다.
+	PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_TERRAIN_LAYER_ORMH"))
+	ResourceHandle<Texture> ORMHTexture;
+
 	PROPERTY(EDITABLE, ALLOW_MISSING, RANGE(0.04, 1.0, 0.01), DISPLAY_NAME("PROP_TERRAIN_LAYER_ROUGHNESS"))
 	f32 Roughness = 0.85f;
 
@@ -30,6 +34,10 @@ struct TerrainLayerSettings
 
 	PROPERTY(EDITABLE, ALLOW_MISSING, RANGE(0.1, 256.0, 0.1), DISPLAY_NAME("PROP_TERRAIN_LAYER_TILING"))
 	f32 Tiling = 8.0f; // 텍스처가 반복되는 월드 길이(m)
+
+	// 경사면·절벽에서 텍스처 늘어짐을 막기 위한 Triplanar 투영 사용 여부.
+	PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_TERRAIN_LAYER_TRIPLANAR"))
+	bool UseTriplanar = false;
 
 	PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_TERRAIN_LAYER_WALKABLE"))
 	bool Walkable = true;

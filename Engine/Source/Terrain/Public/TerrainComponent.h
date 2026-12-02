@@ -128,6 +128,25 @@ namespace Engine
 		PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_TERRAIN_STREAMING_LOAD_DISTANCE"))
 		f32 StreamingLoadDistance = 0.0f;
 
+		// ── 표면 셰이딩 고도화 (L1: Height-based Blending · 원거리 매크로 타일링, ALLOW_MISSING 하위 호환) ──
+		// 높이 기반 레이어 블렌딩 대비(0 = 순수 선형 블렌딩, 값이 클수록 높이맵 경계가 선명해진다).
+		PROPERTY(EDITABLE, ALLOW_MISSING, RANGE(0.0, 1.0, 0.01), DISPLAY_NAME("PROP_TERRAIN_HEIGHT_BLEND_CONTRAST"))
+		f32 HeightBlendContrast = 0.25f;
+
+		// 원거리 매크로 타일링 배율(예: 0.2 = 5배 넓은 반복 길이로 반복 무늬 완화).
+		PROPERTY(EDITABLE, ALLOW_MISSING, RANGE(0.05, 1.0, 0.01), DISPLAY_NAME("PROP_TERRAIN_MACRO_TILING_SCALE"))
+		f32 MacroTilingScale = 0.2f;
+
+		PROPERTY(EDITABLE, ALLOW_MISSING, RANGE(0.0, 500.0, 1.0), DISPLAY_NAME("PROP_TERRAIN_MACRO_BLEND_START"))
+		f32 MacroBlendStartDistance = 40.0f;
+
+		PROPERTY(EDITABLE, ALLOW_MISSING, RANGE(0.0, 1000.0, 1.0), DISPLAY_NAME("PROP_TERRAIN_MACRO_BLEND_END"))
+		f32 MacroBlendEndDistance = 140.0f;
+
+		// 원거리 매크로 타일링 혼합 강도(0 = 비활성).
+		PROPERTY(EDITABLE, ALLOW_MISSING, RANGE(0.0, 1.0, 0.01), DISPLAY_NAME("PROP_TERRAIN_MACRO_BLEND_STRENGTH"))
+		f32 MacroBlendStrength = 0.5f;
+
 		PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_MATERIAL_HANDLE"))
 		ResourceHandle<MaterialInterface> TerrainMaterial;
 

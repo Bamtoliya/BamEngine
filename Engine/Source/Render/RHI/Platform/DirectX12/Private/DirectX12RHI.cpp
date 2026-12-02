@@ -232,7 +232,7 @@ EResult DirectX12RHI::Initialize(void* arg)
         srvRanges[0].Init(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 16, 0, 1);     // Material SRV: t0-t15, space1
         srvRanges[1].Init(D3D12_DESCRIPTOR_RANGE_TYPE_SAMPLER, 8, 0, 1);  // Material Sampler: s0-s7, space1
         srvRanges[2].Init(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 0, 2);      // Object SRV: t0, space2
-        srvRanges[3].Init(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 16, 0, 3);     // Pass SRV: t0-t15, space3
+        srvRanges[3].Init(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, MAX_PASS_TEXTURE_SLOTS, 0, 3);     // Pass SRV: t0-t23, space3
 
         CD3DX12_ROOT_PARAMETER rootParameters[14];
         UINT rootParameterCount = 12;

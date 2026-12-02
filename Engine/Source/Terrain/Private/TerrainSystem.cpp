@@ -109,12 +109,26 @@ namespace
 			const Texture* normalMap = asset ? asset->GetSettings().NormalTexture.Get() : nullptr;
 			RHITexture* normalTexture = normalMap ? normalMap->GetRHITexture() : nullptr;
 			draw.layerNormalTextures[layer] = normalTexture ? normalTexture : fallback;
+
+			const Texture* ormhMap = asset ? asset->GetSettings().ORMHTexture.Get() : nullptr;
+			RHITexture* ormhTexture = ormhMap ? ormhMap->GetRHITexture() : nullptr;
+			draw.layerOrmhTextures[layer] = ormhTexture ? ormhTexture : fallback;
+
 			const f32 rawRoughness = asset ? asset->GetSettings().Roughness : DefaultLayerRoughness;
 			const f32 rawMetallic = asset ? asset->GetSettings().Metallic : DefaultLayerMetallic;
 			const f32 roughness = std::isfinite(rawRoughness) ? std::clamp(rawRoughness, 0.04f, 1.0f) : DefaultLayerRoughness;
 			const f32 metallic = std::isfinite(rawMetallic) ? std::clamp(rawMetallic, 0.0f, 1.0f) : DefaultLayerMetallic;
-			draw.layerPbrParams[layer] = vec4(roughness, metallic, normalTexture ? 1.0f : 0.0f, 0.0f);
+			const uint32 flags = (ormhTexture ? 1u : 0u) | ((asset && asset->GetSettings().UseTriplanar) ? 2u : 0u);
+			draw.layerPbrParams[layer] = vec4(roughness, metallic, normalTexture ? 1.0f : 0.0f, static_cast<f32>(flags));
 		}
+
+		const f32 contrast = std::isfinite(terrain.HeightBlendContrast) ? std::clamp(terrain.HeightBlendContrast, 0.0f, 1.0f) : 0.25f;
+		const f32 macroScale = std::isfinite(terrain.MacroTilingScale) ? std::clamp(terrain.MacroTilingScale, 0.05f, 1.0f) : 0.2f;
+		const f32 macroStart = std::isfinite(terrain.MacroBlendStartDistance) ? (std::max)(0.0f, terrain.MacroBlendStartDistance) : 40.0f;
+		const f32 macroEnd = std::isfinite(terrain.MacroBlendEndDistance) ? (std::max)(0.0f, terrain.MacroBlendEndDistance) : 140.0f;
+		const f32 macroStrength = std::isfinite(terrain.MacroBlendStrength) ? std::clamp(terrain.MacroBlendStrength, 0.0f, 1.0f) : 0.5f;
+		draw.shadingParams = vec4(contrast, macroScale, macroStart, macroEnd);
+		draw.shadingExtra = vec4(macroStrength, 0.0f, 0.0f, 0.0f);
 	}
 }
 

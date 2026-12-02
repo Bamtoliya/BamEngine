@@ -896,6 +896,9 @@ EResult Renderer::RenderMeshes(const vector<StaticDrawCommand>& commands, Render
 				if (heightfield.layerNormalTextures[layer] &&
 					IsFailure(m_RHI->BindTexture(heightfield.layerNormalTextures[layer], TerrainLayerNormalBaseSlot + layer)))
 					return EResult::Fail;
+				if (heightfield.layerOrmhTextures[layer] &&
+					IsFailure(m_RHI->BindTexture(heightfield.layerOrmhTextures[layer], TerrainLayerOrmhBaseSlot + layer)))
+					return EResult::Fail;
 			}
 
 			// 지형 드로우만 SceneUBO 뒤에 레이어 상수를 붙인다. VS·그림자·모션 벡터 셰이더는 앞 96바이트(ObjectData)만 읽는다.
@@ -905,11 +908,14 @@ EResult Renderer::RenderMeshes(const vector<StaticDrawCommand>& commands, Render
 				SceneUBO object;
 				vec4 layerTiling[2];                                // 레이어 0~7 반복 길이(m)
 				vec4 layerTint[HeightfieldDrawData::MaxLayers];     // 레이어 색 배율
-				vec4 layerPbrParams[HeightfieldDrawData::MaxLayers];// x: Roughness, y: Metallic, z: HasNormalMap(0/1)
+				vec4 layerPbrParams[HeightfieldDrawData::MaxLayers];// x: Roughness, y: Metallic, z: HasNormalMap(0/1), w: Flags(bit0=HasORMH, bit1=UseTriplanar)
+				vec4 terrainShadingParams;                          // x: HeightBlendContrast, y: MacroTilingScale, z: MacroStart, w: MacroEnd
+				vec4 terrainShadingExtra;                           // x: MacroBlendStrength, yzw: reserved
 			};
 			static_assert(offsetof(TerrainObjectData, layerTiling) == 96);
 			static_assert(offsetof(TerrainObjectData, layerPbrParams) == 256);
-			static_assert(sizeof(TerrainObjectData) == 384);
+			static_assert(offsetof(TerrainObjectData, terrainShadingParams) == 384);
+			static_assert(sizeof(TerrainObjectData) == 416);
 
 			TerrainObjectData objectData{};
 			objectData.object.worldMatrix = command.worldMatrix;
@@ -922,6 +928,8 @@ EResult Renderer::RenderMeshes(const vector<StaticDrawCommand>& commands, Render
 				objectData.layerTint[layer] = heightfield.layerTints[layer];
 				objectData.layerPbrParams[layer] = heightfield.layerPbrParams[layer];
 			}
+			objectData.terrainShadingParams = heightfield.shadingParams;
+			objectData.terrainShadingExtra = heightfield.shadingExtra;
 
 			lastMaterial = nullptr;
 

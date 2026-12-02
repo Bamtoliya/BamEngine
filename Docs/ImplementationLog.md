@@ -2,6 +2,16 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-02] 터레인·랜드스케이프 고도화 Phase L1: PBR·Height-Blend·Triplanar·매크로 타일링 (워크트리 코드 반영, 빌드·테스트 미검증)
+
+- 작업 워크트리/브랜치: `.claude/worktrees/terrain-l1-shading` (`feat/terrain-l1-shading`), [계획서](TerrainLandscapeAdvancementPlan.md)
+- **L1-1 (ORMH 텍스처 & 바인딩 확장)**: `MAX_PASS_TEXTURE_SLOTS`를 16→24(`t0~t23, space3`)로 확장해 `t16~t23, space3`(`TerrainLayerOrmhBaseSlot`)에 레이어 0~7 ORMH 팩 텍스처(R=AO, G=Roughness, B=Metallic, A=Height)를 바인딩했다. `TerrainLayerSettings`에 `ORMHTexture`·`UseTriplanar`(`ALLOW_MISSING`), `TerrainComponent`에 `HeightBlendContrast`·`MacroTilingScale`·`MacroBlendStartDistance`·`MacroBlendEndDistance`·`MacroBlendStrength`(`ALLOW_MISSING`)를 추가하고 `TerrainObjectData`를 416바이트로 확장해 `Renderer.cpp`·`terrainLayers.hlsli`·`BINDING_LAYOUT.md`를 동기화했다.
+- **L1-2 (Height-based Layer Blending)**: `terrainLayers.hlsli`의 `TerrainBlendLayersPBR`에 높이 기반 레이어 경계 블렌딩(ORMH A 채널, 미지정 시 알베도 휘도 폴백, `HeightBlendContrast == 0` 시 기존 선형 블렌딩)과 G-Buffer AO(`PBR.a`) 출력을 구현했다. 절벽 레이어 1 합성에도 ORMH AO/Roughness/Metallic을 반영했다.
+- **L1-3 (Triplanar 매핑)**: `TerrainLayerSettings::UseTriplanar`가 켜진 레이어에 대해 3D 월드 기울기(`ddx/ddy(worldPos)`) 기반 X/Y/Z `SampleGrad` Triplanar 샘플링을 적용했다(가중치 `> 0.01` 가드로 평지 비용 최소화).
+- **L1-4 (거리 기반 매크로/디테일 타일링)**: `commonData.CameraPos` 거리로 `MacroBlend`를 계산해 원거리 알베도·노멀을 매크로 스케일 UV와 부드럽게 혼합한다.
+- **로캘 & 검사**: `Engine.csv`에 신규 프로퍼티 7행 추가(JSON 미수정). `TerrainDataCheck::CheckTerrainLayerAsset`에 `UseTriplanar` 왕복 및 구형 JSON `ALLOW_MISSING` 하위 호환 검사를 추가했다.
+- **검증**: AI는 빌드·테스트를 실행하지 않았다. 사용자가 `GenerateLocalization`, `CompileShaders`, `Editor`, `Client`, `TerrainDataCheck`, `ShaderGraphCheck` 빌드 및 실환경 확인을 수행한다.
+
 ### [2026-12-02] 에디터 텍스트 오버플로 생략·툴팁 및 버튼·FA 아이콘 정중앙 정렬 전수 정비
 
 - **지침 원칙 추가**: [EngineEditorClientGuidelines.md](EngineEditorClientGuidelines.md) (18절 2항, 19절 4항), [AGENTS.md](../AGENTS.md) (12절), [EditorUXTestGuidelines.md](EditorUXTestGuidelines.md) (4.1절 UX-1.1·UX-1.3)에 단일 행 텍스트 `...` 생략+호버 툴팁과 FA 아이콘·텍스트 버튼 박스 정중앙 정렬 원칙을 명문화했다.

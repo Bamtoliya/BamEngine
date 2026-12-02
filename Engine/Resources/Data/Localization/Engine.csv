@@ -931,20 +931,27 @@
 ,PROP_TERRAIN_CHUNK_COUNT_PER_AXIS,Chunks Per Axis,축당 청크 수
 ,PROP_TERRAIN_DATA_PATH,Terrain Data File,지형 데이터 파일
 ,PROP_TERRAIN_ENABLE_CHUNK_LOD,Enable Chunk LOD,청크 LOD 사용
+,PROP_TERRAIN_HEIGHT_BLEND_CONTRAST,Height Blend Contrast,높이 블렌드 대비
 ,PROP_TERRAIN_LAYERS,Layers,레이어
 ,PROP_TERRAIN_LAYER_ALBEDO,Albedo Texture,알베도 텍스처
 ,PROP_TERRAIN_LAYER_ASSET,Layer Asset,레이어 에셋
 ,PROP_TERRAIN_LAYER_METALLIC,Metallic,금속성
 ,PROP_TERRAIN_LAYER_NAV_COST,Navigation Cost,이동 비용
 ,PROP_TERRAIN_LAYER_NORMAL,Normal Texture,노멀 텍스처
+,PROP_TERRAIN_LAYER_ORMH,ORMH Texture (AO/Rough/Metal/Height),ORMH 텍스처 (AO/거칠기/금속/높이)
 ,PROP_TERRAIN_LAYER_ROUGHNESS,Roughness,거칠기
 ,PROP_TERRAIN_LAYER_SURFACE,Surface Type,표면 종류
 ,PROP_TERRAIN_LAYER_TILING,Tiling (m),반복 길이 (m)
+,PROP_TERRAIN_LAYER_TRIPLANAR,Use Triplanar Mapping,Triplanar 매핑 사용
 ,PROP_TERRAIN_LAYER_WALKABLE,Walkable,이동 가능
 ,PROP_TERRAIN_LOD0_DISTANCE,LOD 0 Distance,LOD 0 거리
 ,PROP_TERRAIN_LOD1_DISTANCE,LOD 1 Distance,LOD 1 거리
 ,PROP_TERRAIN_LOD2_DISTANCE,LOD 2 Distance,LOD 2 거리
 ,PROP_TERRAIN_LOD_HYSTERESIS,LOD Hysteresis,LOD 히스테리시스
+,PROP_TERRAIN_MACRO_BLEND_END,Macro Blend End (m),매크로 혼합 끝 (m)
+,PROP_TERRAIN_MACRO_BLEND_START,Macro Blend Start (m),매크로 혼합 시작 (m)
+,PROP_TERRAIN_MACRO_BLEND_STRENGTH,Macro Blend Strength,매크로 혼합 강도
+,PROP_TERRAIN_MACRO_TILING_SCALE,Macro Tiling Scale,매크로 타일링 배율
 ,PROP_TERRAIN_STREAMING_LOAD_DISTANCE,Streaming Load Distance,스트리밍 로드 거리
 ,PROP_TEXTURE_BINDINGS,Texture Bindings,텍스처 바인딩
 ,PROP_TEXTURE_HANDLE,Texture Handle,텍스처 핸들

@@ -239,13 +239,14 @@ When adding or moving a binding:
 | 바인딩 | 셰이더 | 내용 |
 | --- | --- | --- |
 | `b0, space2` | `terrainVS`, `terrainShadowDepthVS`, `motionVectorTerrainVS` | `ObjectData`: 월드 행렬, `PickingData`, `HeightfieldData`(x 최대 높이, yz 칸 간격) 96바이트 (RHI CBV slot `1`) |
-| `b0, space2` | `terrainPS` | `TerrainObjectData` 384바이트: 위 96바이트 + `LayerTiling[2]`(레이어 0~7 반복 길이 m, `[i/4][i%4]`) + `LayerTint[8]` + `LayerPbrParams[8]`(x 거칠기, y 금속성, z 노멀 유무). `Renderer.cpp`의 같은 이름 구조와 일치해야 한다. 지형 드로우만 이 길이로 묶고, VS 쪽은 앞 96바이트만 읽는다 |
+| `b0, space2` | `terrainPS` | `TerrainObjectData` 416바이트: 위 96바이트 + `LayerTiling[2]`(레이어 0~7 반복 길이 m, `[i/4][i%4]`) + `LayerTint[8]` + `LayerPbrParams[8]`(x 거칠기, y 금속성, z 노멀 유무, w 플래그: bit0=ORMH 유무, bit1=Triplanar) + `TerrainShadingParams`(x HeightBlendContrast, y MacroTilingScale, z MacroStart, w MacroEnd) + `TerrainShadingExtra`(x MacroBlendStrength). `Renderer.cpp`의 같은 이름 구조와 일치해야 한다. 지형 드로우만 이 길이로 묶고, VS 쪽은 앞 96바이트만 읽는다 |
 | `t0`~`t7, space3` | `terrainPS` | 레이어 0~7 접선 공간 노멀(`TerrainLayerAsset::NormalTexture`, `BindTexture` slot `TerrainLayerNormalBaseSlot` = 16~23). 없으면 폴백 텍스처, `LayerPbrParams[i].z`로 무시. 샘플러는 `s0, space1` |
 | `t8, space3` | `terrainVS`, `terrainShadowDepthVS`, `motionVectorTerrainVS` | 높이맵 `R32_FLOAT`, `Load`로 읽음 (`BindTexture` slot `TerrainHeightmapSlot` = 24) |
 | `t9`, `t10, space3` | `terrainPS` | 스플랫 가중치: 레이어 0~3, 4~7 (`RGBA8`, `BindTexture` slot 25·26). 샘플러는 `s0, space1` |
-| `t11, space3` | `terrainPS`, `terrainShadowDepthVS` | 구멍 마스크 `R8_UNORM`(255=`ETerrainAttribute::Hole`, 0=표면, `BindTexture` slot `TerrainHoleMaskSlot` = 27). `terrainPS`는 `Sample >= 0.5` 시 `clip(-1)`, `terrainShadowDepthVS`는 `Load >= 0.5` 시 NaN 반환 |
+| `t11, space3` | `terrainPS`, `terrainShadowDepthPS` | 구멍 마스크 `R8_UNORM`(255=`ETerrainAttribute::Hole`, 0=표면, `BindTexture` slot `TerrainHoleMaskSlot` = 27). `terrainPS`와 `terrainShadowDepthPS` 모두 픽셀 단위 `Sample >= 0.5` 시 `clip(-1)` |
+| `t16`~`t23, space3` | `terrainPS` | 레이어 0~7 ORMH 팩 텍스처(`TerrainLayerAsset::ORMHTexture`: R=AO, G=Roughness, B=Metallic, A=Height, `BindTexture` slot `TerrainLayerOrmhBaseSlot` = 32~39). 없으면 폴백 텍스처, `LayerPbrParams[i].w` bit0으로 무시. 샘플러는 `s0, space1` |
 | `t8`~`t15, space1` | `terrainPS` | 레이어 0~7 알베도(`TerrainLayerAsset`). 없으면 흰 텍스처와 기본 색 배율 (slot `8`~`15`) |
-| `s0, space1` | `terrainPS` | 기본 샘플러. 레이어는 분기 안에서 읽으므로 `SampleGrad`(월드 XZ 기울기) |
+| `s0, space1` | `terrainPS`, `terrainShadowDepthPS` | 기본 샘플러. 레이어는 분기 안에서 읽으므로 `SampleGrad`(Planar/Triplanar 월드 기울기) |
 
 머티리얼 텍스처 범위 `t0`~`t7, space1`(셰이더 그래프 `TextureSample` 슬롯 0~7)에는 지형 데이터를 두지 않는다(2026-11-24 T3-a). `space3` 샘플러 표는 `s0`~`s7`뿐이라 슬롯 16 이상(`t8`~`t10, space3`)은 `BindTexture`로 텍스처만 묶는다. 지형을 그리는 G-Buffer·그림자·모션 벡터 패스는 `space3`의 `t8`~`t10`을 쓰지 않는다(포워드 패스의 `t10`~`t12` IBL은 불투명 지형과 겹치지 않음). `t0`·`t2`·`t3, space1`은 지형 머티리얼(`TerrainMaterial`) 자리로 `terrainPS`는 읽지 않는다.
 
