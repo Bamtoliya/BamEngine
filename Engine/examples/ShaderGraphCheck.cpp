@@ -199,6 +199,9 @@ int main()
 			"Surface graph must forward the per-instance distance fade.");
 		Expect(vsSource.find("output.CardHeight = input.TexCoord.y;") != std::string::npos,
 			"Surface graph must use the authored card height independently of custom UV outputs.");
+		Expect(vsSource.find("GetFoliageWorldMatrix(instance)") != std::string::npos &&
+			vsSource.find("GetFoliageLocalNormal(input.Position, input.Normal, instance)") != std::string::npos,
+			"Surface graph vertex shaders must use the shared foliage billboard and canopy transformations.");
 		Expect(vsSource.find("float3 worldPosOffset = float3(0.0f, 0.0f, 0.0f);") != std::string::npos &&
 			vsSource.find("worldPosition.xyz += worldPosOffset;") != std::string::npos,
 			"Default worldPositionOffset expression was incorrect.");

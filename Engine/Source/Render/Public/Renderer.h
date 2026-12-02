@@ -96,6 +96,8 @@ private:
 private: //Entity Render
 	EResult RenderMeshes(const vector<StaticDrawCommand>& commands, RenderPass* renderPass, const Frustum* frustum = nullptr);
 	// Geometry 패스 전용: GPU 프러스텀 컬링 + 간접 드로우로 그린다. GPU로 못 그리는 명령과 컬링 실패 시에는 RenderMeshes(CPU 기준 경로)로 그린다.
+	EResult RenderFoliageBatches(const vector<FoliageDrawBatch>& batches, RenderPass* pass, const CameraBuffer& camera);
+	EResult DrawGpuDrivenBatches(const GpuDrivenCullResult& cull, RenderPass* renderPass);
 	EResult RenderMeshesGpuDriven(const vector<StaticDrawCommand>& commands, RenderPass* renderPass, const Frustum& frustum);
 	EResult RenderSkinnedMeshes(f32 dt, vector<SkinnedDrawCommand>& commands, ERenderSortType sortType, RenderPass* renderPass);
 	EResult RenderSprite(f32 dt, vector<SpriteDrawCommand>& commands, ERenderSortType sortType, RenderPass* renderPass);
@@ -114,6 +116,7 @@ public:
 	void ForgetRenderPass(RenderPassID passID);
 	void ClearAllRenderQueues();
 public: //Entity Submit
+	void SubmitFoliage(const FoliageDrawBatch& batch, RenderPassID passID);
 	void SubmitStatic(const StaticDrawCommand& command, RenderPassID passID);
 	void SubmitSkinned(const SkinnedDrawCommand& command, RenderPassID passID);
 	void SubmitSprite(const SpriteDrawCommand& command, RenderPassID passID);
@@ -212,6 +215,7 @@ private: // 순서 무관 투명·다층 굴절
 	std::function<EResult()> m_PassStateRebind;
 private: //ECS Based Render Queue
 	map<RenderPassID, vector<StaticDrawCommand>> m_StaticDrawCommands;
+	map<RenderPassID, vector<FoliageDrawBatch>> m_FoliageDrawCommands;
 	map<RenderPassID, vector<SkinnedDrawCommand>> m_SkinnedDrawCommands;
 	map<RenderPassID, vector<SpriteDrawCommand>> m_SpriteDrawCommands;
 	map<RenderPassID, vector<DynamicGeometryDrawCommand>> m_DynamicGeometryDrawCommands;

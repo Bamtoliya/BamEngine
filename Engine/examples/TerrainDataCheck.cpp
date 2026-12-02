@@ -1,4 +1,5 @@
 ﻿#include "TerrainUtility.h"
+#include "FoliageRenderData.h"
 #include "Collision.h"
 #include "SplineComponent.h"
 #include <algorithm>
@@ -1011,6 +1012,37 @@ int CheckProceduralFoliageAndResnap()
 	return 0;
 }
 
+int CheckFoliageLodSelection()
+{
+	using namespace Engine;
+	FoliageDrawSource source{};
+	source.lodCount = 3u;
+	source.transition = vec4(40.0f, 48.0f, 80.0f, 88.0f);
+	source.range = vec2(120.0f, 96.0f);
+	source.mode[2] = -4.0f;
+	std::array<FoliageLodChoice, 2> choices;
+
+	if (SelectFoliageLods(source, 39.0f, false, choices) != 1u || choices[0].lod != 0u || !Near(choices[0].fade, 0.0f))
+		return Fail("Foliage before the first transition must use only LOD0.");
+	if (SelectFoliageLods(source, 44.0f, false, choices) != 2u || choices[0].lod != 0u || choices[1].lod != 1u ||
+		!Near(choices[0].fade, 0.5f) || !Near(choices[1].fade, -0.5f))
+		return Fail("Foliage LOD cross-fade must use complementary signed thresholds.");
+	if (SelectFoliageLods(source, 48.0f, false, choices) != 1u || choices[0].lod != 1u)
+		return Fail("The new LOD must be exclusive at the end of the fade window.");
+	if (SelectFoliageLods(source, 84.0f, false, choices) != 2u || choices[0].lod != 1u || choices[1].lod != 2u)
+		return Fail("Foliage must transition from LOD1 to the billboard.");
+	if (SelectFoliageLods(source, 108.0f, false, choices) != 1u || choices[0].lod != 2u || !Near(choices[0].fade, 0.5f) ||
+		SelectFoliageLods(source, 121.0f, false, choices) != 0u)
+		return Fail("Foliage must apply the final distance fade and cutoff after LOD transitions.");
+	if (SelectFoliageLods(source, 90.0f, true, choices) != 1u || choices[0].lod != 1u)
+		return Fail("Foliage shadow must keep the last mesh instead of using the camera billboard.");
+
+	source.transition.x = source.transition.y = 40.0f;
+	if (SelectFoliageLods(source, 40.0f, false, choices) != 1u || choices[0].lod != 1u)
+		return Fail("A zero-width Foliage LOD transition must snap without dividing by zero.");
+	return 0;
+}
+
 int CheckFoliageCardPresets()
 {
 	using namespace Engine;
@@ -1321,6 +1353,8 @@ int main()
 	if (const int checkResult = CheckMultiTileSeamsAndProxy(); checkResult != 0)
 		return checkResult;
 
+	if (const int checkResult = CheckFoliageLodSelection(); checkResult != 0)
+		return checkResult;
 	if (const int checkResult = CheckFoliageCardPresets(); checkResult != 0)
 		return checkResult;
 	if (const int checkResult = CheckProceduralFoliageAndResnap(); checkResult != 0)

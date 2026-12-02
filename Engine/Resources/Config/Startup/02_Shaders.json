@@ -269,6 +269,13 @@
             "EntryPoint": "main"
         },
         {
+            "Key": "Resources/Shader/foliageCullCS",
+            "DxilPath": "Engine://Shader/bin/dxil/foliageCullCS.cso",
+            "SpirvPath": "Engine://Shader/bin/spirv/foliageCullCS.spv",
+            "Type": "Compute",
+            "EntryPoint": "main"
+        },
+        {
             "Key": "Resources/Shader/gpuDrivenFrustumCullCS",
             "DxilPath": "Engine://Shader/bin/dxil/gpuDrivenFrustumCullCS.cso",
             "SpirvPath": "Engine://Shader/bin/spirv/gpuDrivenFrustumCullCS.spv",

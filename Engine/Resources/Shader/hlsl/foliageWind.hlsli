@@ -35,6 +35,7 @@ float3 ComputeFoliageWindOffset(float3 localPosition, float3 worldPosition, Inst
 	const uint interactorCount = min((uint)gust.w, 8u);
 	const bool hasWind = wind.w > 0.0f && dot(wind.xy, wind.xy) > 0.0f;
 	const bool grass = foliage > 0.0f;
+	if (!grass && (GetFoliageMode(instance) & 1u) == 0u) return 0.0f;
 	if (!hasWind && (!grass || interactorCount == 0u))
 		return 0.0f;
 

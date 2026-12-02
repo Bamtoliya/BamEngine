@@ -12,6 +12,11 @@ struct InstanceData
 
 StructuredBuffer<InstanceData> g_Instances : register(t0, space2);
 
+uint GetFoliageMode(InstanceData instance)
+{
+    return (uint)max(-instance.PickingData.w, 0.0f);
+}
+
 float4 GetInstanceMaterialCustomData(InstanceData instance)
 {
     return instance.PickingData.w < 0.0f ? 0.0f : instance.CustomData;

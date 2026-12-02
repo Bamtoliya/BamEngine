@@ -2132,11 +2132,34 @@ uint64 TerrainUtility::ComputeFoliageConfigHash(const TerrainComponent& terrain)
 	mix(&count, sizeof(count));
 	for (const auto& layer : terrain.FoliageLayers)
 	{
-		const void* meshPtr = layer.MeshHandle.Get();
-		const void* matPtr = layer.MaterialHandle.Get();
+		const auto* meshPtr = layer.MeshHandle.Get();
+		const auto* matPtr = layer.MaterialHandle.Get();
 		mix(&layer.Enabled, sizeof(layer.Enabled));
 		mix(&meshPtr, sizeof(meshPtr));
 		mix(&matPtr, sizeof(matPtr));
+		const auto* lod1 = layer.Lod1MeshHandle.Get();
+		const auto* billboard = layer.BillboardMaterialHandle.Get();
+		mix(&lod1, sizeof(lod1));
+		mix(&billboard, sizeof(billboard));
+		const auto baseGeometry = meshPtr ? meshPtr->GetGeometryVersion() : 0u;
+		const auto lodGeometry = lod1 ? lod1->GetGeometryVersion() : 0u;
+		const auto baseBlend = matPtr ? matPtr->GetBlendMode() : EBlendMode::None;
+		const auto billboardBlend = billboard ? billboard->GetBlendMode() : EBlendMode::None;
+		mix(&baseGeometry, sizeof(baseGeometry));
+		mix(&lodGeometry, sizeof(lodGeometry));
+		mix(&baseBlend, sizeof(baseBlend));
+		mix(&billboardBlend, sizeof(billboardBlend));
+		const bool baseHasGraph = matPtr && !matPtr->GetShaderGraphPath().empty();
+		const bool billboardHasGraph = billboard && !billboard->GetShaderGraphPath().empty();
+		mix(&baseHasGraph, sizeof(baseHasGraph));
+		mix(&billboardHasGraph, sizeof(billboardHasGraph));
+		mix(&layer.CardPreset, sizeof(layer.CardPreset));
+		mix(&layer.EnableTreeWind, sizeof(layer.EnableTreeWind));
+		mix(&layer.UseSphericalCanopyNormals, sizeof(layer.UseSphericalCanopyNormals));
+		mix(&layer.FadeDistance, sizeof(layer.FadeDistance));
+		mix(&layer.Lod1Distance, sizeof(layer.Lod1Distance));
+		mix(&layer.BillboardDistance, sizeof(layer.BillboardDistance));
+		mix(&layer.LodCrossFadeDistance, sizeof(layer.LodCrossFadeDistance));
 		mix(&layer.TargetTerrainLayer, sizeof(layer.TargetTerrainLayer));
 		mix(&layer.MinLayerWeight, sizeof(layer.MinLayerWeight));
 		mix(&layer.Density, sizeof(layer.Density));
@@ -2149,6 +2172,14 @@ uint64 TerrainUtility::ComputeFoliageConfigHash(const TerrainComponent& terrain)
 		mix(&layer.AlignToNormal, sizeof(layer.AlignToNormal));
 		mix(&layer.CullDistance, sizeof(layer.CullDistance));
 		mix(&layer.Seed, sizeof(layer.Seed));
+	}
+	for (const auto& slot : terrain.Layers)
+	{
+		const auto* asset = slot.Layer.Get();
+		const auto* texture = asset ? asset->GetSettings().Albedo.Get() : nullptr;
+		const auto version = texture ? texture->GetVersion() : 0u;
+		mix(&texture, sizeof(texture));
+		mix(&version, sizeof(version));
 	}
 	return h;
 }

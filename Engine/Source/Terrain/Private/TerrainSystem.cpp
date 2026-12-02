@@ -6,6 +6,8 @@
 #include "TerrainDataFile.h"
 #include "ResourceManager.h"
 #include "Renderer.h"
+#include "FoliageRenderData.h"
+#include "MeshWinding.h"
 #include "RenderPass.h"
 #include "PickingManager.h"
 #include "Texture.h"
@@ -540,6 +542,163 @@ Mesh* TerrainSystem::EnsureFoliageCardMesh(ETerrainFoliageCardPreset preset)
 	return cached.get();
 }
 
+void TerrainSystem::RebuildFoliageDrawSources(TerrainComponent& terrain, const mat4& world)
+{
+	terrain.FoliageDrawWorld = world;
+	terrain.FoliageDrawSources.clear();
+	terrain.FoliageDrawSources.resize(terrain.FoliageLayers.size());
+	std::vector<f32> localRadii(terrain.FoliageLayers.size(), 0.0f);
+	std::optional<std::array<vec3, TerrainComponent::MaxLayers>> grassLayerColors;
+
+	for (std::size_t i = 0; i < terrain.FoliageLayers.size(); ++i)
+	{
+		const auto& layer = terrain.FoliageLayers[i];
+		if (!layer.Enabled) continue;
+		const bool grass = layer.CardPreset != ETerrainFoliageCardPreset::None;
+		Mesh* base = grass ? EnsureFoliageCardMesh(layer.CardPreset) : layer.MeshHandle.Get();
+		auto* material = layer.MaterialHandle.Get();
+		if (!base || !material || base->IsSkinned()) continue;
+
+		const auto blend = material->GetBlendMode();
+		const bool deferred = blend == EBlendMode::Opaque || blend == EBlendMode::Masked;
+		if (grass && !deferred) continue;
+		auto source = std::make_shared<FoliageDrawSource>();
+		source->meshes[0] = base;
+		source->materials[0] = material;
+		source->mirrored = IsMirroredTransform(world);
+		const f32 maxDistance = std::isfinite(layer.CullDistance) ? (std::max)(0.0f, layer.CullDistance) : 0.0f;
+		const f32 width = deferred && std::isfinite(layer.FadeDistance) ? std::clamp(layer.FadeDistance, 0.0f, maxDistance) : 0.0f;
+		source->range = vec2(maxDistance, maxDistance - width);
+
+		const f32 limit = maxDistance > 0.0f ? source->range.y : (std::numeric_limits<f32>::max)();
+		const bool useTreeLods = !grass && deferred && material->GetDomain() == EMaterialDomain::Surface;
+		const auto canAddLod = [limit](f32 distance) { return std::isfinite(distance) && distance > 0.0f && distance < limit; };
+		if (useTreeLods && canAddLod(layer.Lod1Distance))
+		{
+			auto* lod = layer.Lod1MeshHandle.Get();
+			if (lod && !lod->IsSkinned() && lod->GetPositionBuffer())
+			{
+				source->meshes[1] = lod;
+				source->materials[1] = material;
+				source->transition.x = layer.Lod1Distance;
+				source->lodCount = 2;
+			}
+		}
+
+		const vec3 baseMin = base->GetMin();
+		const vec3 baseMax = base->GetMax();
+		const f32 height = baseMax.y - baseMin.y;
+		const f32 halfWidth = glm::length(vec2((std::max)(std::abs(baseMin.x), std::abs(baseMax.x)),
+			(std::max)(std::abs(baseMin.z), std::abs(baseMax.z))));
+		if (useTreeLods && canAddLod(layer.BillboardDistance) && layer.BillboardDistance > source->transition.x &&
+			std::isfinite(height) && height > 1e-4f && std::isfinite(halfWidth) && halfWidth > 1e-4f)
+		{
+			auto* billboard = layer.BillboardMaterialHandle.Get();
+			if (billboard && billboard->GetBlendMode() == EBlendMode::Masked && billboard->GetDomain() == EMaterialDomain::Surface)
+			{
+				const auto quad = ResourceManager::Get().GetResourceHandle<Mesh>(L"QuadMesh");
+				if (auto* mesh = quad.Get(); mesh && mesh->GetPositionBuffer())
+				{
+					const uint32 lod = source->lodCount++;
+					source->meshes[lod] = mesh;
+					source->materials[lod] = billboard;
+					source->transition[(lod - 1u) * 2u] = layer.BillboardDistance;
+					source->mode[lod] = -4.0f;
+					source->shape[lod] = vec4(baseMin.y, height, halfWidth, 0.0f);
+				}
+			}
+		}
+
+		const f32 crossFade = std::isfinite(layer.LodCrossFadeDistance) ? (std::max)(0.0f, layer.LodCrossFadeDistance) : 0.0f;
+		f32 radius = 0.0f;
+		bool hasWpo = false;
+		for (uint32 lod = 0; lod < source->lodCount; ++lod)
+		{
+			if (lod + 1u < source->lodCount)
+			{
+				const f32 start = source->transition[lod * 2u];
+				const f32 endLimit = lod + 2u < source->lodCount ? source->transition[(lod + 1u) * 2u] : limit;
+				source->transition[lod * 2u + 1u] = start + (std::min)(crossFade, endLimit - start);
+			}
+			hasWpo |= !source->materials[lod]->GetShaderGraphPath().empty();
+			if (source->mode[lod] == -4.0f)
+			{
+				radius = (std::max)(radius, std::abs(baseMin.y) + height + halfWidth);
+				continue;
+			}
+			const vec3 low = source->meshes[lod]->GetMin();
+			const vec3 high = source->meshes[lod]->GetMax();
+			radius = (std::max)(radius, glm::length(glm::max(glm::abs(low), glm::abs(high))));
+			const f32 modelHeight = high.y - low.y;
+			if (useTreeLods && std::isfinite(modelHeight) && modelHeight > 1e-4f)
+			{
+				const uint32 modes = (layer.EnableTreeWind ? 1u : 0u) | (layer.UseSphericalCanopyNormals ? 2u : 0u);
+				const vec3 center = (low + high) * 0.5f;
+				if (modes != 0u)
+				{
+					source->mode[lod] = -static_cast<f32>(modes);
+					source->shape[lod] = vec4(low.y, 1.0f / modelHeight, center.x, center.z);
+				}
+			}
+		}
+		localRadii[i] = hasWpo || !std::isfinite(radius) || radius <= 0.0f ? -1.0f : radius;
+		terrain.FoliageDrawSources[i] = std::move(source);
+	}
+
+	for (std::size_t index = 0; index < terrain.FoliageInstances.size(); ++index)
+	{
+		const auto& inst = terrain.FoliageInstances[index];
+		if (inst.LayerIndex >= terrain.FoliageDrawSources.size()) continue;
+		auto& source = terrain.FoliageDrawSources[inst.LayerIndex];
+		if (!source) continue;
+		const auto& layer = terrain.FoliageLayers[inst.LayerIndex];
+		const bool grass = layer.CardPreset != ETerrainFoliageCardPreset::None;
+		f32 grassRootColor = 0.0f;
+		if (grass)
+		{
+			if (!grassLayerColors)
+			{
+				grassLayerColors.emplace();
+				for (uint32 i = 0; i < TerrainComponent::MaxLayers; ++i)
+					(*grassLayerColors)[i] = GetFoliageTerrainLayerColor(terrain, i);
+			}
+			const vec3 tint = TerrainUtility::SampleFoliageRootColor(terrain, inst.LocalPosition, *grassLayerColors);
+			grassRootColor = static_cast<f32>(glm::packUnorm4x8(vec4(tint, 0.0f)) + 1u);
+		}
+
+		FoliageGpuInstance entry{};
+		auto& matrix = entry.instance.worldMatrix;
+		matrix = world * BuildFoliageLocalMatrix(inst);
+		entry.instance.pickingData = vec4(static_cast<f32>(index), 1.0f, 0.0f, grassRootColor);
+		entry.instance.customData = vec4(0.0f);
+		const vec3 center(matrix[3]);
+		const f32 radius = localRadii[inst.LayerIndex];
+		const f32 scale = std::sqrt(glm::dot(vec3(matrix[0]), vec3(matrix[0])) +
+			glm::dot(vec3(matrix[1]), vec3(matrix[1])) + glm::dot(vec3(matrix[2]), vec3(matrix[2])));
+		const f32 worldRadius = radius * scale + ((grass || layer.EnableTreeWind) ? 8.0f : 0.0f);
+		entry.centerRadius = vec4(center, radius > 0.0f && std::isfinite(worldRadius) ? worldRadius : -1.0f);
+		source->instances.push_back(entry);
+	}
+
+	for (auto& source : terrain.FoliageDrawSources)
+	{
+		if (!source || source->instances.empty()) continue;
+		vec3 low((std::numeric_limits<f32>::max)()), high((std::numeric_limits<f32>::lowest)());
+		bool bounded = true;
+		for (const auto& entry : source->instances)
+		{
+			if (entry.centerRadius.w < 0.0f)
+			{
+				bounded = false;
+				break;
+			}
+			low = glm::min(low, vec3(entry.centerRadius) - vec3(entry.centerRadius.w));
+			high = glm::max(high, vec3(entry.centerRadius) + vec3(entry.centerRadius.w));
+		}
+		if (bounded) source->bounds = BoundingBox(low, high);
+	}
+}
+
 void TerrainSystem::PollAsyncTileLoad(uint64 tileKey, TerrainComponent& terrain)
 {
 	auto it = m_PendingTileLoads.find(tileKey);
@@ -736,6 +895,8 @@ void TerrainSystem::OnSubmit(entt::registry& registry, const vector<Scene*>& act
 				if (terrain.TileStreamState != ETerrainTileStreamState::Unloaded)
 				{
 					terrain.TileStreamState = ETerrainTileStreamState::Unloaded;
+					terrain.FoliageDrawSources.clear();
+					terrain.IsFoliageDirty = true;
 					terrain.IsUsingProxyLod = false;
 					terrain.ProxyMesh.reset();
 					for (auto& chunk : terrain.Chunks)
@@ -860,86 +1021,44 @@ void TerrainSystem::OnSubmit(entt::registry& registry, const vector<Scene*>& act
 
 			const auto submitTerrainFoliage = [&]()
 				{
-					if (terrain.FoliageLayers.empty() || terrain.IsUsingProxyLod) return;
+					if (terrain.IsUsingProxyLod) return;
+					if (terrain.FoliageLayers.empty())
+					{
+						terrain.FoliageDrawSources.clear();
+						return;
+					}
 					const uint64 cfgHash = TerrainUtility::ComputeFoliageConfigHash(terrain);
-					if (terrain.IsFoliageDirty || terrain.FoliageConfigHash != cfgHash)
+					const bool regenerate = terrain.IsFoliageDirty || terrain.FoliageConfigHash != cfgHash;
+					if (regenerate)
 					{
 						TerrainUtility::GenerateFoliageInstances(terrain, terrain.FoliageInstances);
 						terrain.FoliageConfigHash = cfgHash;
 						terrain.IsFoliageDirty = false;
 					}
-					if (terrain.FoliageInstances.empty()) return;
+					if (regenerate || terrain.FoliageDrawWorld != worldTransform.worldMatrix)
+						RebuildFoliageDrawSources(terrain, worldTransform.worldMatrix);
 
-					std::optional<std::array<vec3, TerrainComponent::MaxLayers>> grassLayerColors;
-					for (std::size_t idx = 0; idx < terrain.FoliageInstances.size(); ++idx)
+					std::vector<StaticDrawCommand> cpuCommands;
+					for (const auto& source : terrain.FoliageDrawSources)
 					{
-						const auto& inst = terrain.FoliageInstances[idx];
-						if (inst.LayerIndex >= terrain.FoliageLayers.size()) continue;
-						const auto& layer = terrain.FoliageLayers[inst.LayerIndex];
-						if (!layer.Enabled) continue;
-						const bool grassCard = layer.CardPreset != ETerrainFoliageCardPreset::None;
-						Mesh* foliageMesh = grassCard ? EnsureFoliageCardMesh(layer.CardPreset) : layer.MeshHandle.Get();
-						MaterialInterface* foliageMat = layer.MaterialHandle.Get();
-						if (!foliageMesh || !foliageMat) continue;
-
-						const mat4 instWorld = worldTransform.worldMatrix * BuildFoliageLocalMatrix(inst);
-						const vec3 instPos = vec3(instWorld[3]);
-						const bool hasCullDistance = std::isfinite(layer.CullDistance) && layer.CullDistance > 0.0f;
-						const f32 cullDistSq = hasCullDistance ? layer.CullDistance * layer.CullDistance : (std::numeric_limits<f32>::max)();
-						const EBlendMode blendMode = foliageMat->GetBlendMode();
-						const bool writesGBuffer = blendMode == EBlendMode::Opaque || blendMode == EBlendMode::Masked;
-						if (grassCard && !writesGBuffer) continue;
-
-						vec4 treeWindShape(0.0f);
-						if (!grassCard && layer.EnableTreeWind && writesGBuffer)
-						{
-							const f32 minY = foliageMesh->GetMin().y;
-							const f32 height = foliageMesh->GetMax().y - minY;
-							if (std::isfinite(height) && height > 1e-4f)
-								treeWindShape = vec4(minY, 1.0f / height, 0.0f, 0.0f);
-						}
-						const f32 fadeWidth = hasCullDistance && writesGBuffer && std::isfinite(layer.FadeDistance)
-							? std::clamp(layer.FadeDistance, 0.0f, layer.CullDistance) : 0.0f;
-						const f32 fadeStart = layer.CullDistance - fadeWidth;
-						f32 grassRootColor = 0.0f;
-
+						if (!source || source->instances.empty()) continue;
+						const FoliageDrawBatch batch{ source, { sceneHash, entityId, 0u }, pickingId, terrain.EnableGpuFoliage };
 						for (const TargetPassEntry& target : targetPasses)
 						{
-							if (!target.pass->IsAcceptsBlendMode(blendMode)) continue;
-							f32 distanceFade = 0.0f;
-							if (target.hasLODCamera || target.hasCamera)
+							if (!target.pass->IsAcceptsBlendMode(source->materials[0]->GetBlendMode())) continue;
+							const bool geometry = target.pass->GetPassType() == ERenderPassType::Geometry;
+							const bool acceptsLastLod = target.pass->IsAcceptsBlendMode(source->materials[source->lodCount - 1u]->GetBlendMode());
+							if (geometry && acceptsLastLod && (batch.allowGpu || renderer.IsGpuDrivenGeometryEnabled()))
 							{
-								const vec3 refPos = target.hasLODCamera ? target.lodCamera.cameraPosition : target.camera.cameraPosition;
-								const vec3 diff = instPos - refPos;
-								const f32 distanceSq = glm::dot(diff, diff);
-								if (distanceSq > cullDistSq) continue;
-								if (fadeWidth > 0.0f && distanceSq > fadeStart * fadeStart)
-									distanceFade = std::clamp(1.0f - (layer.CullDistance - std::sqrt(distanceSq)) / fadeWidth, 0.0f, 1.0f);
+								renderer.SubmitFoliage(batch, target.pass->GetID());
+								continue;
 							}
-
-							if (grassCard && grassRootColor == 0.0f)
-							{
-								if (!grassLayerColors)
-								{
-									grassLayerColors.emplace();
-									for (uint32 i = 0; i < TerrainComponent::MaxLayers; ++i)
-										(*grassLayerColors)[i] = GetFoliageTerrainLayerColor(terrain, i);
-								}
-								const vec3 tint = TerrainUtility::SampleFoliageRootColor(terrain, inst.LocalPosition, *grassLayerColors);
-								grassRootColor = static_cast<f32>(glm::packUnorm4x8(vec4(tint, 0.0f)) + 1u);
-							}
-
-							StaticDrawCommand cmd;
-							cmd.mesh = foliageMesh;
-							cmd.material = foliageMat;
-							cmd.worldMatrix = instWorld;
-							cmd.objectId = { sceneHash, entityId, 0x10000u + static_cast<uint32>(idx) };
-							cmd.pickingId = pickingId;
-							cmd.receiveDecals = false;
-							cmd.distanceFade = distanceFade;
-							cmd.foliageData = treeWindShape.y > 0.0f ? -1.0f : grassRootColor;
-							cmd.customData = treeWindShape;
-							renderer.SubmitStatic(cmd, target.pass->GetID());
+							const vec3* eye = target.hasLODCamera ? &target.lodCamera.cameraPosition
+								: (target.hasCamera ? &target.camera.cameraPosition : nullptr);
+							cpuCommands.clear();
+							AppendFoliageCpuDraws(batch, eye, !geometry || !acceptsLastLod, cpuCommands);
+							for (const auto& command : cpuCommands)
+								renderer.SubmitStatic(command, target.pass->GetID());
 						}
 					}
 				};

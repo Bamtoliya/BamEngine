@@ -63,6 +63,17 @@ void GpuDrivenGeometry::Free()
 			ReleaseRun(run);
 		runs.clear();
 	}
+	for (auto& runs : m_FoliageRuns)
+	{
+		for (auto& run : runs)
+		{
+			Safe_Release(run.visible);
+			Safe_Release(run.arguments);
+		}
+		runs.clear();
+	}
+	Safe_Release(m_FoliageCullPipeline);
+	m_FoliagePipelineFailed = false;
 	Safe_Release(m_ArgsInitPipeline);
 	Safe_Release(m_CullPipeline);
 	m_RHI = nullptr;
@@ -71,6 +82,7 @@ void GpuDrivenGeometry::Free()
 void GpuDrivenGeometry::BeginFrame()
 {
 	m_RunCursor = 0;
+	m_FoliageRunCursor = 0;
 }
 
 bool GpuDrivenGeometry::CanUse()
@@ -303,6 +315,103 @@ EResult GpuDrivenGeometry::Cull(const std::vector<StaticDrawCommand>& commands, 
 	run.compareArmed = m_CompareEnabled;
 	m_Stats.candidateCount = candidateCount;
 	m_Stats.batchCount = batchCount;
+	result.instanceBuffer = run.visible;
+	result.argumentBuffer = run.arguments;
+	return EResult::Success;
+}
+EResult GpuDrivenGeometry::CullFoliage(const FoliageDrawBatch& batch, const Frustum& frustum, const vec3& eye,
+	GpuDrivenCullResult& result)
+{
+	const auto* source = batch.source.get();
+	if (!m_RHI || !source || source->instances.empty() || source->instances.size() > MaxCandidates)
+		return EResult::InvalidArgument;
+	const auto& capabilities = m_RHI->GetCapabilities();
+	if (!capabilities.SupportsIndirectDraw || !capabilities.SupportsCompute || m_FoliagePipelineFailed)
+		return EResult::NotImplemented;
+	if (EnsureComputePipeline(m_RHI, L"Resources/Shader/foliageCullCS", m_FoliageCullPipeline) != EResult::Success)
+	{
+		m_FoliagePipelineFailed = true;
+		return EResult::NotImplemented;
+	}
+
+	struct Constants
+	{
+		vec4 planes[6];
+		vec4 camera;
+		vec4 transition;
+		vec4 rangePicking;
+		vec4 shape[3];
+		vec4 mode;
+		glm::uvec4 indexCountsAndLods;
+		glm::uvec4 control;
+	};
+	static_assert(sizeof(Constants) == 240 && offsetof(Constants, control) == 224);
+	Constants constants{};
+	for (uint32 i = 0; i < 6; ++i)
+		constants.planes[i] = vec4(frustum.Planes[i].Normal, frustum.Planes[i].Distance);
+	constants.camera = vec4(eye, 0.0f);
+	constants.transition = source->transition;
+	constants.rangePicking = vec4(source->range, static_cast<f32>(batch.pickingId), 0.0f);
+
+	const uint32 count = static_cast<uint32>(source->instances.size());
+	result = {};
+	for (uint32 lod = 0; lod < source->lodCount; ++lod)
+	{
+		auto* mesh = source->meshes[lod];
+		if (!mesh || !source->materials[lod] || !mesh->GetIndexBuffer() || mesh->GetIndexCount() == 0)
+			return EResult::NotImplemented;
+
+		constants.indexCountsAndLods[lod] = mesh->GetIndexCount();
+		constants.mode[lod] = source->mode[lod];
+		constants.shape[lod] = source->mode[lod] < 0.0f ? source->shape[lod] : vec4(0.0f);
+		result.batches.push_back({ mesh, source->materials[lod], source->mode[lod] == -4.0f ? false : source->mirrored, lod * count, count });
+	}
+	constants.indexCountsAndLods.w = source->lodCount;
+	constants.control = glm::uvec4(count, 1u, 0u, 0u);
+
+	// Structured 업로드 힙은 처음 올린 뒤 해당 타일·레이어가 바뀔 때까지 그대로 읽는다.
+	auto& input = batch.source->buffer;
+	if (!input)
+	{
+		auto* buffer = m_RHI->CreateBuffer(batch.source->instances.data(), count * static_cast<uint32>(sizeof(FoliageGpuInstance)),
+			sizeof(FoliageGpuInstance), ERHIBufferType::Structured);
+		if (!buffer) return EResult::Fail;
+		input.reset(buffer, [](RHIBuffer* resource) { Safe_Release(resource); });
+	}
+
+	auto& runs = m_FoliageRuns[m_RHI->GetFrameResourceIndex()];
+	if (m_FoliageRunCursor == runs.size()) runs.emplace_back();
+	auto& run = runs[m_FoliageRunCursor++];
+	const uint32 required = count * source->lodCount;
+	if (run.capacity < required)
+	{
+		Safe_Release(run.visible);
+		Safe_Release(run.arguments);
+		run.capacity = 0;
+		const uint32 capacity = GrowCapacity(required, 64u);
+		run.visible = m_RHI->CreateBuffer(nullptr, capacity * static_cast<uint32>(sizeof(InstanceData)), sizeof(InstanceData), ERHIBufferType::Storage);
+		run.arguments = m_RHI->CreateBuffer(nullptr, 3u * RHI::INDIRECT_DRAW_INDEXED_ARGUMENT_STRIDE,
+			RHI::INDIRECT_DRAW_INDEXED_ARGUMENT_STRIDE, ERHIBufferType::IndirectArgs);
+		if (!run.visible || !run.arguments) return EResult::Fail;
+		run.capacity = capacity;
+	}
+
+	EResult status = m_RHI->BindStorageBuffer(input.get(), 0);
+	if (status == EResult::Success) status = m_RHI->BindPipeline(m_FoliageCullPipeline);
+	if (status == EResult::Success) status = m_RHI->BindComputeStorageBuffer(run.visible, 0);
+	if (status == EResult::Success) status = m_RHI->BindComputeStorageBuffer(run.arguments, 1);
+	if (status == EResult::Success) status = m_RHI->BindConstantBuffer(&constants, sizeof(constants), 2);
+	if (status == EResult::Success) status = m_RHI->Dispatch(1, 1, 1);
+	if (status == EResult::Success) status = m_RHI->ResourceBarrierUAV(run.arguments);
+	constants.control.y = 0u;
+	if (status == EResult::Success) status = m_RHI->BindConstantBuffer(&constants, sizeof(constants), 2);
+	if (status == EResult::Success) status = m_RHI->Dispatch((count + ComputeGroupSize - 1u) / ComputeGroupSize, 1, 1);
+	if (status == EResult::Success) status = m_RHI->TransitionStorageBufferToShaderRead(run.visible);
+	if (status == EResult::Success) status = m_RHI->TransitionBufferToIndirectArgument(run.arguments);
+	m_RHI->InvalidatePipelineBinding(m_FoliageCullPipeline);
+	m_RHI->BindStorageBuffer(nullptr, 0);
+
+	if (status != EResult::Success) return status;
 	result.instanceBuffer = run.visible;
 	result.argumentBuffer = run.arguments;
 	return EResult::Success;

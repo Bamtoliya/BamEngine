@@ -37,7 +37,9 @@ float InterleavedGradientNoise(float2 pixelPosition)
 
 bool IsDistanceFadeDiscarded(float distanceFade, float2 pixelPosition)
 {
-	return distanceFade > 0.0f && InterleavedGradientNoise(pixelPosition) < distanceFade;
+	if (distanceFade == 0.0f) return false;
+	const float noise = InterleavedGradientNoise(pixelPosition);
+	return distanceFade > 0.0f ? noise < distanceFade : noise >= 1.0f + distanceFade;
 }
 
 float GetAlphaDiscardThreshold(uint materialFlags)

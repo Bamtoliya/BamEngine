@@ -14,6 +14,7 @@
 
 namespace Engine
 {
+	struct FoliageDrawSource;
 	// 청크 LOD·프러스텀 컬링·지연 스트리밍 프레임 통계(직렬화 제외).
 	struct TerrainChunkStats
 	{
@@ -113,6 +114,24 @@ namespace Engine
 
 		PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_TERRAIN_FOLIAGE_TREE_WIND"), EDITCONDITION(CardPreset == None))
 		bool EnableTreeWind = false;
+
+		PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_TERRAIN_FOLIAGE_LOD1_MESH"), EDITCONDITION(CardPreset == None))
+		ResourceHandle<Mesh> Lod1MeshHandle;
+
+		PROPERTY(EDITABLE, ALLOW_MISSING, RANGE(1.0, 1000.0, 1.0), DISPLAY_NAME("PROP_TERRAIN_FOLIAGE_LOD1_DISTANCE"))
+		f32 Lod1Distance = 45.0f;
+
+		PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_TERRAIN_FOLIAGE_BILLBOARD_MATERIAL"), EDITCONDITION(CardPreset == None))
+		ResourceHandle<MaterialInterface> BillboardMaterialHandle;
+
+		PROPERTY(EDITABLE, ALLOW_MISSING, RANGE(1.0, 1000.0, 1.0), DISPLAY_NAME("PROP_TERRAIN_FOLIAGE_BILLBOARD_DISTANCE"))
+		f32 BillboardDistance = 100.0f;
+
+		PROPERTY(EDITABLE, ALLOW_MISSING, RANGE(0.0, 100.0, 1.0), DISPLAY_NAME("PROP_TERRAIN_FOLIAGE_LOD_FADE"))
+		f32 LodCrossFadeDistance = 8.0f;
+
+		PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_TERRAIN_FOLIAGE_CANOPY_NORMALS"), EDITCONDITION(CardPreset == None))
+		bool UseSphericalCanopyNormals = false;
 
 		PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_TERRAIN_FOLIAGE_MATERIAL"))
 		ResourceHandle<MaterialInterface> MaterialHandle;
@@ -279,6 +298,9 @@ namespace Engine
 		PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_TERRAIN_FOLIAGE_LAYERS"))
 		std::vector<TerrainFoliageLayer> FoliageLayers;
 
+		PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_TERRAIN_GPU_FOLIAGE"))
+		bool EnableGpuFoliage = false;
+
 		// 높이·스플랫을 담은 .bamterrain 파일(가상 URI). 비어 있으면 씬을 처음 저장할 때 씬 옆에 만든다. 이전 씬에는 없다.
 		PROPERTY(READONLY, ALLOW_MISSING, DISPLAY_NAME("PROP_TERRAIN_DATA_PATH"))
 		std::string DataPath;
@@ -333,6 +355,8 @@ namespace Engine
 		std::vector<TerrainFoliageInstance> FoliageInstances;
 		bool IsFoliageDirty = true;
 		uint64 FoliageConfigHash = 0;
+		mat4 FoliageDrawWorld{ 1.0f };
+		std::vector<std::shared_ptr<FoliageDrawSource>> FoliageDrawSources;
 
 		// ── 비파괴 편집 레이어 스택 (L7-4, 직렬화 제외) ──
 		std::vector<f32> BaseHeightData;
