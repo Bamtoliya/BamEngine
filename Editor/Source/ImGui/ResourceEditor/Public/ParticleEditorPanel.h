@@ -10,6 +10,8 @@
 
 BEGIN(Engine)
 class Entity;
+class Mesh;
+class MaterialInterface;
 END
 
 BEGIN(Editor)
@@ -35,6 +37,8 @@ public:
 	EShortcutContext GetShortcutContext() const override { return EShortcutContext::ParticleTimeline; }
 	bool CanExecuteTimelineAction(EditorUI::TimelineAction action) const;
 	void ExecuteTimelineAction(EditorUI::TimelineAction action);
+	bool CanRenameSelectedEmitter() const;
+	void BeginRenameSelectedEmitter();
 	virtual void Update(f32 dt) override;
 	virtual void CaptureState(EditorWorkspace& workspace) const override;
 	virtual void RestoreState(const EditorWorkspace& workspace) override;
@@ -53,12 +57,17 @@ private:
 	float GetTimelineDuration() const;
 	void DrawEmitterList();
 	void DrawViewport();
+	void DrawSpawnShapeOverlay();
 	void DrawEmitterInspector();
 	void DrawTransportBar();
-	void DrawSpawnShapeOverlay();
 	void DrawTimeline();
+	// 메시→파티클 미리보기: 디졸브 소스 메시를 프리뷰 씬에 두고 타임라인 시간으로 진행도를 정한다(ParticleSystem 공용 함수 사용).
+	void DrawMeshToParticlesPreview();
+	void SetupMeshToParticlesPreview();
+	void ApplyMeshToParticlesPreview(float time);
 	void ScrubTime(f32 targetTime);
 	void DeleteSelectedEmitter();
+	void RenameEmitter(int index, const std::string& newName);
 
 	// 파일 관리
 	void NewEffect();
@@ -83,6 +92,9 @@ private:
 	string m_StatusMessage;
 	int m_SelectedEmitterIndex = 0;
 	char m_EmitterSearch[64] = {};
+	int m_RenamingEmitterIndex = -1;
+	bool m_FocusRenameInput = false;
+	std::string m_RenameDraft;
 
 	// 재생 제어 상태
 	bool m_IsPlaying = true;
@@ -99,16 +111,24 @@ private:
 	// 3D 프리뷰 뷰포트 & 프리뷰 엔티티
 	PreviewViewportWidget m_PreviewWidget;
 	Engine::Entity* m_PreviewEntity = nullptr;
+	// 생성 형상 오버레이: 스플라인 제어점 편집기와 드래그 중 여부(드래그 중에는 인스펙터가 이력을 확정하지 않는다)
+	SplinePointEditor m_SplineEditor;
+	bool m_SplineDragging = false;
+	int m_SplineEditorEmitter = -1;
+	// 메시→파티클 미리보기 설정. 실험용이라 이펙트 파일에 저장하지 않는다.
+	bool m_MeshToParticlesEnabled = false;
+	Engine::ResourceHandle<Engine::Mesh> m_MeshToParticlesMesh;
+	Engine::ResourceHandle<Engine::MaterialInterface> m_MeshToParticlesMaterial;
+	float m_MeshToParticlesStart = 0.5f;
+	float m_MeshToParticlesDuration = 2.0f;
+	Engine::Entity* m_MeshToParticlesSource = nullptr;
+	bool m_MeshToParticlesHasNoise = false;
 
 	// 레이아웃 분할 너비
 	float m_LeftPaneWidth = 260.0f;
 	float m_RightPaneWidth = 380.0f;
 	float m_TimelineHeight = 200.0f;
 	bool m_IsLooping = false;
-	// 생성 형상 오버레이: 스플라인 제어점 편집기와 드래그 중 여부(드래그 중에는 인스펙터가 이력을 확정하지 않는다)
-	SplinePointEditor m_SplineEditor;
-	bool m_SplineDragging = false;
-	int m_SplineEditorEmitter = -1;
 
 	// 편집 이력 관리
 	CommandHistory m_History;

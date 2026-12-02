@@ -1,0 +1,54 @@
+{
+    "AssetHeader": {
+        "MagicNumber": 6072351289621954882,
+        "ResourceType": 3,
+        "Version": 0
+    },
+    "m_BlendMode": 16,
+    "m_BufferLayout": {
+        "Entries": [],
+        "TotalBufferSize": 48
+    },
+    "m_CullMode": 0,
+    "m_DepthCompareOp": 1,
+    "m_DepthMode": 2,
+    "m_Domain": 0,
+    "m_FillMode": 1,
+    "m_FrontFace": 1,
+    "m_Key": "Assets/Material/Dissolve_Sample.bammat.json",
+    "m_Parameters": [],
+    "m_PassShaders": [],
+    "m_Path": "Assets/Material/Dissolve_Sample.bammat.json",
+    "m_PixelShaderHandle": {
+        "Null": true
+    },
+    "m_PrimaryPassType": 1,
+    "m_ResourceType": 3,
+    "m_ShaderGraphPath": "Assets/Shaders/Graphs/Dissolve_Sample.bamgraph.json",
+    "m_TextureBindings": [
+        {
+            "hasCustomSampler": false,
+            "name": "DissolveNoise",
+            "samplerDesc": {
+                "AddressU": 0,
+                "AddressV": 0,
+                "AddressW": 0,
+                "BorderColor": [0, 0, 0, 0],
+                "MagFilter": 1,
+                "MaxAnisotropy": 1,
+                "MinFilter": 1,
+                "MipFilter": 1
+            },
+            "slot": 1,
+            "texture": {
+                "AssetKey": "Engine://Texture/Noise/perlin-noise.png",
+                "AssetPath": "Engine://Texture/Noise/perlin-noise.png",
+                "Null": false
+            }
+        }
+    ],
+    "m_TextureDescriptors": [],
+    "m_VertexShaderHandle": {
+        "Null": true
+    }
+}

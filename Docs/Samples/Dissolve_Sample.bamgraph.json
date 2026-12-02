@@ -1,0 +1,294 @@
+{
+    "Graph": {
+        "Domain": 1,
+        "Links": [
+            {
+                "From": {
+                    "Node": 2,
+                    "Pin": "data"
+                },
+                "Id": 1,
+                "To": {
+                    "Node": 3,
+                    "Pin": "value"
+                }
+            },
+            {
+                "From": {
+                    "Node": 3,
+                    "Pin": "x"
+                },
+                "Id": 2,
+                "To": {
+                    "Node": 5,
+                    "Pin": "edge"
+                }
+            },
+            {
+                "From": {
+                    "Node": 4,
+                    "Pin": "r"
+                },
+                "Id": 3,
+                "To": {
+                    "Node": 5,
+                    "Pin": "value"
+                }
+            },
+            {
+                "From": {
+                    "Node": 5,
+                    "Pin": "result"
+                },
+                "Id": 4,
+                "To": {
+                    "Node": 1,
+                    "Pin": "opacityMask"
+                }
+            },
+            {
+                "From": {
+                    "Node": 3,
+                    "Pin": "x"
+                },
+                "Id": 5,
+                "To": {
+                    "Node": 6,
+                    "Pin": "a"
+                }
+            },
+            {
+                "From": {
+                    "Node": 3,
+                    "Pin": "y"
+                },
+                "Id": 6,
+                "To": {
+                    "Node": 6,
+                    "Pin": "b"
+                }
+            },
+            {
+                "From": {
+                    "Node": 6,
+                    "Pin": "result"
+                },
+                "Id": 7,
+                "To": {
+                    "Node": 7,
+                    "Pin": "edge"
+                }
+            },
+            {
+                "From": {
+                    "Node": 4,
+                    "Pin": "r"
+                },
+                "Id": 8,
+                "To": {
+                    "Node": 7,
+                    "Pin": "value"
+                }
+            },
+            {
+                "From": {
+                    "Node": 5,
+                    "Pin": "result"
+                },
+                "Id": 9,
+                "To": {
+                    "Node": 8,
+                    "Pin": "a"
+                }
+            },
+            {
+                "From": {
+                    "Node": 7,
+                    "Pin": "result"
+                },
+                "Id": 10,
+                "To": {
+                    "Node": 8,
+                    "Pin": "b"
+                }
+            },
+            {
+                "From": {
+                    "Node": 8,
+                    "Pin": "result"
+                },
+                "Id": 11,
+                "To": {
+                    "Node": 9,
+                    "Pin": "scale"
+                }
+            },
+            {
+                "From": {
+                    "Node": 9,
+                    "Pin": "result"
+                },
+                "Id": 12,
+                "To": {
+                    "Node": 1,
+                    "Pin": "emissive"
+                }
+            }
+        ],
+        "NextLinkId": 13,
+        "NextNodeId": 10,
+        "Nodes": [
+            {
+                "Comment": "",
+                "HasPosition": true,
+                "Id": 1,
+                "InputValues": [
+                    {
+                        "Key": "baseColor",
+                        "Value": {
+                            "Type": "Float4",
+                            "Value": [
+                                0.85,
+                                0.85,
+                                0.9,
+                                1.0
+                            ]
+                        }
+                    },
+                    {
+                        "Key": "roughness",
+                        "Value": {
+                            "Type": "Float",
+                            "Value": 0.5
+                        }
+                    },
+                    {
+                        "Key": "metallic",
+                        "Value": {
+                            "Type": "Float",
+                            "Value": 0.0
+                        }
+                    },
+                    {
+                        "Key": "cavity",
+                        "Value": {
+                            "Type": "Float",
+                            "Value": 0.5
+                        }
+                    },
+                    {
+                        "Key": "ao",
+                        "Value": {
+                            "Type": "Float",
+                            "Value": 1.0
+                        }
+                    }
+                ],
+                "PositionX": 1400,
+                "PositionY": 0,
+                "Type": "Shader.MaterialOutput"
+            },
+            {
+                "Comment": "",
+                "HasPosition": true,
+                "Id": 2,
+                "InputValues": [],
+                "PositionX": 0,
+                "PositionY": 300,
+                "Type": "Shader.InstanceCustomData"
+            },
+            {
+                "Comment": "",
+                "HasPosition": true,
+                "Id": 3,
+                "InputValues": [],
+                "PositionX": 200,
+                "PositionY": 300,
+                "Type": "Math.BreakFloat4"
+            },
+            {
+                "Comment": "",
+                "HasPosition": true,
+                "Id": 4,
+                "InputValues": [
+                    {
+                        "Key": "slot",
+                        "Value": {
+                            "Type": "Int",
+                            "Value": 1
+                        }
+                    },
+                    {
+                        "Key": "name",
+                        "Value": {
+                            "Type": "String",
+                            "Value": "DissolveNoise"
+                        }
+                    }
+                ],
+                "PositionX": 0,
+                "PositionY": 520,
+                "Type": "Shader.TextureSample"
+            },
+            {
+                "Comment": "",
+                "HasPosition": true,
+                "Id": 5,
+                "InputValues": [],
+                "PositionX": 600,
+                "PositionY": 300,
+                "Type": "Math.StepFloat"
+            },
+            {
+                "Comment": "",
+                "HasPosition": true,
+                "Id": 6,
+                "InputValues": [],
+                "PositionX": 400,
+                "PositionY": 440,
+                "Type": "Math.AddFloat"
+            },
+            {
+                "Comment": "",
+                "HasPosition": true,
+                "Id": 7,
+                "InputValues": [],
+                "PositionX": 600,
+                "PositionY": 480,
+                "Type": "Math.StepFloat"
+            },
+            {
+                "Comment": "",
+                "HasPosition": true,
+                "Id": 8,
+                "InputValues": [],
+                "PositionX": 800,
+                "PositionY": 420,
+                "Type": "Math.SubtractFloat"
+            },
+            {
+                "Comment": "",
+                "HasPosition": true,
+                "Id": 9,
+                "InputValues": [
+                    {
+                        "Key": "value",
+                        "Value": {
+                            "Type": "Float3",
+                            "Value": [
+                                4.0,
+                                1.2,
+                                0.2
+                            ]
+                        }
+                    }
+                ],
+                "PositionX": 1000,
+                "PositionY": 420,
+                "Type": "Math.ScaleFloat3"
+            }
+        ],
+        "Variables": [],
+        "Version": 1
+    }
+}

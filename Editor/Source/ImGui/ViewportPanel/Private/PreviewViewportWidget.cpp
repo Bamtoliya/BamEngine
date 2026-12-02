@@ -489,6 +489,7 @@ void PreviewViewportWidget::Submit(Engine::f32 dt)
 			if (Engine::ResourceStreamer::IsCreated()) Engine::ResourceStreamer::Get().RequestMaterial(*mat, 0.0f, 1.0f);
 			cmd.worldMatrix = transComp.worldMatrix;
 			cmd.pickingId = 0;
+			cmd.customData = meshComp.customData; // 인스턴스별 셰이더 값(디졸브 등). 씬 경로(MeshRenderSystem)와 같게 넘긴다.
 			if (mat->GetDomain() == Engine::EMaterialDomain::Terrain)
 			{
 				Engine::HeightfieldDrawData dummyTerrain{};

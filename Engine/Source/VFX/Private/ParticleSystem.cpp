@@ -13,6 +13,19 @@
 #include "RenderPass.h"
 #include "RenderPassManager.h"
 #include "Mesh.h"
+#include "StaticMeshRendererComponent.h"
+#include "NameComponent.h"
+#include "HierarchyComponent.h"
+#include "TransformComponent.h"
+#include "TransformSystem.h"
+#include "Unicode.h"
+#include "PlatformPath.h"
+#include "Logger.h"
+#include <stb_image.h>
+#include <climits>
+#include <fstream>
+#include <iterator>
+#include <tuple>
 #include "SplineCurve.h"
 #include "MaterialInterface.h"
 #include "Texture.h"
@@ -166,9 +179,181 @@ void Engine::ParticleSystem::OnUpdate(entt::registry& registry, const vector<Sce
 	}
 }
 
+namespace
+{
+	// 메시→파티클 변환 추적. 변환 이펙트 엔티티마다 하나이며, 리플렉션에 등록하지 않는 런타임 전용이라 씬에 저장되지 않는다.
+	struct MeshToParticlesTracker
+	{
+		entt::entity source = entt::null;
+		float elapsed = 0.0f;
+		float duration = 0.0f;
+	};
+
+	// 디졸브 경계 띠의 폭(노이즈 0~1 기준). customData.y로 셰이더의 발광 띠와 같은 값을 쓴다.
+	constexpr float MeshToParticlesEdgeBand = 0.05f;
+	// 소스 머티리얼에서 디졸브 노이즈를 찾는 텍스처 슬롯(샘플 그래프의 Shader.TextureSample slot과 같아야 한다).
+	constexpr Engine::uint32 MeshToParticlesNoiseSlot = 1;
+
+	// 진행도 0~1을 디졸브 경계 값으로 바꾼다. 시작(-band)에는 발광 띠도 비고, 끝(1 초과)에는 노이즈 1인 픽셀까지 사라진다.
+	float MeshToParticlesThreshold(float progress)
+	{
+		return glm::mix(-MeshToParticlesEdgeBand, 1.0f + 1e-3f, progress);
+	}
+
+	// 소스 머티리얼의 노이즈 텍스처를 CPU에서 다시 디코딩해 R 채널만 둔다. GPU 텍스처는 올린 뒤 CPU 픽셀을 버리기 때문이다.
+	// PNG 등 stb가 읽는 원본만 된다. 실패하면 nullptr이고 표면 전체에서 생성한다.
+	// shortcut: 변환을 시작할 때마다 파일을 디코딩한다(256² PNG는 수 ms), 자주 쓰이면 경로별 캐시를 둔다.
+	std::shared_ptr<const std::vector<Engine::uint8>> LoadMeshToParticlesNoise(const Engine::StaticMeshRendererComponent& mesh, Engine::uint32& width, Engine::uint32& height)
+	{
+		const Engine::MaterialInterface* material = mesh.materialHandle.Get();
+		if (!material) return nullptr;
+		const auto& bindings = material->GetTextureBindings();
+		const auto binding = std::find_if(bindings.begin(), bindings.end(), [](const Engine::MaterialTextureBinding& b) { return b.slot == MeshToParticlesNoiseSlot; });
+		const Engine::Texture* texture = binding != bindings.end() ? binding->texture.Get() : nullptr;
+		if (!texture) return nullptr;
+
+		std::ifstream file(Engine::PlatformPath::ResolveUri(texture->GetPath()), std::ios::binary);
+		const std::vector<unsigned char> bytes((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+		if (bytes.empty() || bytes.size() > static_cast<size_t>(INT_MAX)) return nullptr;
+		int w = 0, h = 0, channels = 0;
+		// GPU와 같은 값이 되도록 RGBA 8비트로 읽고 R만 쓴다(1채널 요청은 휘도로 바뀐다).
+		stbi_uc* pixels = stbi_load_from_memory(bytes.data(), static_cast<int>(bytes.size()), &w, &h, &channels, STBI_rgb_alpha);
+		if (!pixels) return nullptr;
+		auto noise = std::make_shared<std::vector<Engine::uint8>>(static_cast<size_t>(w) * h);
+		for (size_t i = 0; i < noise->size(); ++i) (*noise)[i] = pixels[i * 4];
+		stbi_image_free(pixels);
+		width = static_cast<Engine::uint32>(w);
+		height = static_cast<Engine::uint32>(h);
+		return noise;
+	}
+
+	// 변환 이펙트(루트 엔티티)의 위치·회전·배율을 소스의 월드 행렬에 맞춘다. 전단(shear)은 무시한다.
+	void FollowMeshToParticlesSource(Engine::TransformComponent& transform, Engine::WorldTransformComponent& worldTransform, const Engine::mat4& sourceWorld)
+	{
+		const Engine::vec3 axisX(sourceWorld[0]), axisY(sourceWorld[1]), axisZ(sourceWorld[2]);
+		const Engine::vec3 scale(glm::length(axisX), glm::length(axisY), glm::length(axisZ));
+		if (!(scale.x > 1e-6f && scale.y > 1e-6f && scale.z > 1e-6f)) return;
+		const Engine::quat rotation = glm::quat_cast(glm::mat3(axisX / scale.x, axisY / scale.y, axisZ / scale.z));
+		std::ignore = transform.SetLocalPosition(Engine::vec3(sourceWorld[3]));
+		transform.rotation = rotation;
+		std::ignore = transform.SetEulerRotation(glm::degrees(glm::eulerAngles(rotation)));
+		std::ignore = transform.SetLocalScale(scale);
+		Engine::TransformSystem::UpdateRootWorld(transform, worldTransform);
+	}
+}
+
+entt::entity Engine::ParticleSystem::FindMeshSurfaceSource(entt::registry& world, entt::entity owner, const std::string& name)
+{
+	const std::wstring wideName = name.empty() ? std::wstring() : Unicode::Utf8ToWide(name);
+	std::vector<entt::entity> pending{ owner };
+	for (size_t visited = 0; !pending.empty() && visited < 4096; ++visited)
+	{
+		const entt::entity current = pending.back();
+		pending.pop_back();
+		if (!world.valid(current)) continue;
+		if (const auto* mesh = world.try_get<StaticMeshRendererComponent>(current); mesh && mesh->meshHandle.IsValid())
+		{
+			const auto* nameComponent = world.try_get<NameComponent>(current);
+			if (wideName.empty() || (nameComponent && nameComponent->name == wideName)) return current;
+		}
+		if (const auto* hierarchy = world.try_get<HierarchyComponent>(current))
+			for (auto it = hierarchy->children.rbegin(); it != hierarchy->children.rend(); ++it) pending.push_back(*it);
+	}
+	return entt::null;
+}
+
+entt::entity Engine::ParticleSystem::StartMeshToParticles(Scene* scene, entt::entity source, const ResourceHandle<ParticleEffect>& effect, f32 duration)
+{
+	if (!scene || !effect.IsValid()) return entt::null;
+	auto& world = scene->GetRegistry();
+	auto* mesh = world.valid(source) ? world.try_get<StaticMeshRendererComponent>(source) : nullptr;
+	const auto* sourceWorld = world.valid(source) ? world.try_get<WorldTransformComponent>(source) : nullptr;
+	if (!mesh || !mesh->meshHandle.IsValid() || !sourceWorld) return entt::null;
+
+	// 같은 소스의 이전 변환이 남아 있으면 디졸브 값을 두고 다투므로 지운다.
+	std::vector<entt::entity> previous;
+	for (auto [entity, tracker] : world.view<MeshToParticlesTracker>().each())
+		if (tracker.source == source) previous.push_back(entity);
+	for (const entt::entity entity : previous)
+		if (auto* existing = scene->FindEntity(entity)) scene->DestroyEntity(*existing);
+
+	Entity& created = scene->CreateEntity();
+	const entt::entity vfx = created.GetEntityHandle();
+	world.get_or_emplace<NameComponent>(vfx).name = L"MeshToParticles";
+	auto& transform = world.get_or_emplace<TransformComponent>(vfx);
+	auto& worldTransform = world.get_or_emplace<WorldTransformComponent>(vfx);
+	auto& flag = world.get_or_emplace<FlagComponent>(vfx);
+	flag.flags = EEntityFlag::Active | EEntityFlag::Visible;
+	flag.effectiveFlags = flag.flags;
+	FollowMeshToParticlesSource(transform, worldTransform, sourceWorld->worldMatrix);
+
+	auto& effectComp = world.get_or_emplace<ParticleEffectComponent>(vfx);
+	effectComp.effectHandle = effect;
+	effectComp.playState = EParticlePlayState::Playing;
+	if (!PrepareMeshToParticles(*mesh, effectComp))
+		BAM_LOG(Warn, "Engine", "Particle", "MeshToParticles: source material has no readable noise texture in slot {}; particles spawn over the whole surface.", MeshToParticlesNoiseSlot);
+	ApplyMeshToParticlesProgress(*mesh, effectComp, 0.0f);
+	world.emplace<MeshToParticlesTracker>(vfx, MeshToParticlesTracker{ source, 0.0f, std::max(duration, 0.0f) });
+	return vfx;
+}
+
+bool Engine::ParticleSystem::PrepareMeshToParticles(StaticMeshRendererComponent& source, ParticleEffectComponent& effect)
+{
+	effect.surfaceMesh = source.meshHandle;
+	auto& edge = effect.surfaceEdge;
+	edge.noise = LoadMeshToParticlesNoise(source, edge.width, edge.height);
+	// shortcut: 머티리얼 baseColor 상수만 쓴다(텍스처·버텍스 색 무시), 텍스처 무늬가 입자에 보여야 하면 UV로 디퓨즈를 CPU 표본한다.
+	const MaterialInterface* material = source.materialHandle.Get();
+	edge.surfaceColor = material ? material->GetParameter<vec4>("baseColor", vec4(1.0f)) : vec4(1.0f);
+	for (auto& inst : effect.instances) inst.edgePoints.clear(); // 노이즈가 바뀌면 점의 정렬 기준도 바뀐다
+	return edge.IsValid();
+}
+
+void Engine::ParticleSystem::ApplyMeshToParticlesProgress(StaticMeshRendererComponent& source, ParticleEffectComponent& effect, f32 progress)
+{
+	effect.surfaceEdge.threshold = MeshToParticlesThreshold(std::clamp(progress, 0.0f, 1.0f));
+	source.customData.x = effect.surfaceEdge.threshold;
+	source.customData.y = MeshToParticlesEdgeBand;
+}
+
+void Engine::ParticleSystem::UpdateMeshToParticles(Scene* scene, f32 dt)
+{
+	auto& world = scene->GetRegistry();
+	std::vector<entt::entity> finished;
+	for (auto [entity, tracker] : world.view<MeshToParticlesTracker>().each())
+	{
+		auto* effectComp = world.try_get<ParticleEffectComponent>(entity);
+		if (!effectComp) { finished.push_back(entity); continue; }
+
+		auto* mesh = world.valid(tracker.source) ? world.try_get<StaticMeshRendererComponent>(tracker.source) : nullptr;
+		const auto* sourceWorld = mesh ? world.try_get<WorldTransformComponent>(tracker.source) : nullptr;
+		if (!mesh || !sourceWorld)
+		{
+			effectComp->stopEmission = true; // 소스가 사라졌으면 더 내지 않고 남은 입자만 마무리한다.
+		}
+		else
+		{
+			tracker.elapsed += dt;
+			const float progress = tracker.duration > 0.0f ? std::clamp(tracker.elapsed / tracker.duration, 0.0f, 1.0f) : 1.0f;
+			ApplyMeshToParticlesProgress(*mesh, *effectComp, progress);
+			auto* transform = world.try_get<TransformComponent>(entity);
+			auto* worldTransform = world.try_get<WorldTransformComponent>(entity);
+			if (transform && worldTransform) FollowMeshToParticlesSource(*transform, *worldTransform, sourceWorld->worldMatrix);
+			if (progress >= 1.0f) effectComp->stopEmission = true;
+		}
+
+		if (!effectComp->stopEmission) continue;
+		const bool alive = std::any_of(effectComp->instances.begin(), effectComp->instances.end(), [](const ParticleEmitterInstance& inst) { return !inst.particles.empty(); });
+		if (!alive) finished.push_back(entity);
+	}
+	for (const entt::entity entity : finished)
+		if (auto* existing = scene->FindEntity(entity)) scene->DestroyEntity(*existing);
+}
+
 void Engine::ParticleSystem::SimulateSceneParticles(Scene* scene, f32 dt)
 {
 	if (!scene || dt <= 0.0f) return;
+	UpdateMeshToParticles(scene, dt);
 
 	auto view = scene->GetRegistry().view<ParticleEmitterComponent, WorldTransformComponent, FlagComponent>();
 	for (auto [entity, emitter, transform, flag] : view.each())
@@ -479,6 +664,8 @@ void Engine::ParticleSystem::SpawnParticle(ParticleEmitterComponent& emitter, co
 	emitter.particles.push_back(p);
 }
 
+static bool PrepareParticleEdgePoints(const Engine::ParticleEmitterData& emitterData, Engine::ParticleEmitterInstance& inst);
+
 void Engine::ParticleSystem::UpdateEffectComponent(Scene* scene, ParticleEffectComponent& effectComp, const WorldTransformComponent& transform, f32 dt)
 {
 	if (effectComp.playState == EParticlePlayState::Paused || effectComp.playState == EParticlePlayState::Stopped) return;
@@ -517,6 +704,8 @@ void Engine::ParticleSystem::UpdateEffectComponent(Scene* scene, ParticleEffectC
 		const auto& emitterData = emitters[eIdx];
 		auto& inst = effectComp.instances[eIdx];
 		inst.ClearEvents();
+		inst.surfaceMeshOverride = effectComp.surfaceMesh.Get();
+		inst.surfaceEdge = effectComp.surfaceEdge.IsValid() ? &effectComp.surfaceEdge : nullptr;
 		inst.elapsedTime += effectiveDt;
 
 		if (!emitterData.enabled) continue;
@@ -529,9 +718,22 @@ void Engine::ParticleSystem::UpdateEffectComponent(Scene* scene, ParticleEffectC
 			inst.rngInitialized = true;
 		}
 
+		// 메시→파티클 변환: 방출률 대신 이번 갱신에 경계가 지나간 표면 점을 모두 내보낸다. 넓게 사라지면 많이, 조금 사라지면 적게 나오고
+		// 디졸브가 끝나면 maxParticles개를 다 낸다. 방출 시간·방출률·버스트·stopEmission은 쓰지 않는다.
+		const bool edgeMode = inst.surfaceEdge && emitterData.spawnShape == EParticleSpawnShape::MeshSurface;
+		if (edgeMode && PrepareParticleEdgePoints(emitterData, inst))
+		{
+			const f32 threshold = inst.surfaceEdge->threshold;
+			const auto below = [](const std::pair<f32, MeshSurfaceSample>& point, f32 value) { return point.first < value; };
+			const size_t passed = std::lower_bound(inst.edgePoints.begin(), inst.edgePoints.end(), threshold, below) - inst.edgePoints.begin();
+			inst.edgeCursor = std::min(inst.edgeCursor, passed); // 경계가 되돌아가면(되감기) 거기서부터 다시 낸다
+			for (; inst.edgeCursor < passed; ++inst.edgeCursor)
+				SpawnEffectParticle(emitterData, inst, transform, nullptr, nullptr, nullptr, &inst.edgePoints[inst.edgeCursor].second);
+		}
+
 		// 지속 방출 (Continuous 모드일 때)
 		const float emitDt = emissionDelta(emitterData, inst);
-		if (emitDt > 0.0f && emitterData.triggerMode == EParticleEmitterTrigger::Continuous)
+		if (!edgeMode && emitDt > 0.0f && emitterData.triggerMode == EParticleEmitterTrigger::Continuous)
 		{
 			if (emitterData.emissionRate > 0.0f)
 			{
@@ -700,7 +902,7 @@ void Engine::ParticleSystem::UpdateEffectComponent(Scene* scene, ParticleEffectC
 			p.rotation3D += p.angularVelocity3D * effectiveDt;
 
 			const f32 t = p.GetNormalizedAge();
-			p.color = emitterData.EvaluateColor(t);
+			p.color = emitterData.EvaluateColor(t) * p.tint;
 			p.size = emitterData.EvaluateSize(t);
 			p.scale3D = vec3(p.size.x, p.size.y, (p.size.x + p.size.y) * 0.5f);
 
@@ -757,7 +959,7 @@ void Engine::ParticleSystem::UpdateEffectComponent(Scene* scene, ParticleEffectC
 // 상주했는데 만들지 못한 메시(원본 없음, 삼각형 아님)는 같은 버전에서 다시 만들지 않는다.
 static const Engine::MeshSurfaceSampler* ResolveParticleSurfaceSampler(const Engine::ParticleEmitterData& emitterData, Engine::ParticleEmitterInstance& inst)
 {
-	const Engine::Mesh* mesh = emitterData.spawnSurfaceMesh.Get();
+	const Engine::Mesh* mesh = inst.surfaceMeshOverride ? inst.surfaceMeshOverride : emitterData.spawnSurfaceMesh.Get();
 	if (!mesh || !mesh->IsResident())
 		return nullptr;
 	const auto version = mesh->GetGeometryVersion();
@@ -766,8 +968,28 @@ static const Engine::MeshSurfaceSampler* ResolveParticleSurfaceSampler(const Eng
 		inst.surfaceMesh = mesh;
 		inst.surfaceGeometryVersion = version;
 		inst.surfaceSampler.BuildFromMesh(*mesh);
+		inst.edgePoints.clear();
 	}
 	return inst.surfaceSampler.IsValid() ? &inst.surfaceSampler : nullptr;
+}
+
+// 경계 방출용 표면 점을 maxParticles개 뽑아 노이즈 오름차순으로 정렬해 둔다. 이미 있으면 그대로 쓴다.
+// 샘플러가 아직 없으면 false이고 다음 갱신에 다시 시도한다.
+static bool PrepareParticleEdgePoints(const Engine::ParticleEmitterData& emitterData, Engine::ParticleEmitterInstance& inst)
+{
+	const Engine::MeshSurfaceSampler* sampler = ResolveParticleSurfaceSampler(emitterData, inst);
+	if (!sampler) return false;
+	if (!inst.edgePoints.empty()) return true;
+
+	std::uniform_real_distribution<Engine::f32> random(0.0f, 1.0f);
+	Engine::MeshSurfaceSample sample;
+	inst.edgePoints.reserve(emitterData.maxParticles);
+	for (Engine::uint32 i = 0; i < emitterData.maxParticles; ++i)
+		if (sampler->Sample(random(inst.rng), random(inst.rng), random(inst.rng), sample))
+			inst.edgePoints.emplace_back(inst.surfaceEdge->Noise(sample.uv), sample);
+	std::sort(inst.edgePoints.begin(), inst.edgePoints.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+	inst.edgeCursor = 0;
+	return !inst.edgePoints.empty();
 }
 
 // Spline 형상의 거리 표를 돌려준다. 제어점이 올바르지 않으면 nullptr. 제어점은 최대 64개라 매 스폰 비교해도 싸다.
@@ -792,7 +1014,7 @@ static const Engine::SplineDistanceTable* ResolveParticleSplineTable(const Engin
 	return inst.splineValid ? &inst.splineTable : nullptr;
 }
 
-void Engine::ParticleSystem::SpawnEffectParticle(const ParticleEmitterData& emitterData, ParticleEmitterInstance& inst, const WorldTransformComponent& transform, const vec3* overridePos, const vec3* overrideDir, const vec3* inheritedVel)
+void Engine::ParticleSystem::SpawnEffectParticle(const ParticleEmitterData& emitterData, ParticleEmitterInstance& inst, const WorldTransformComponent& transform, const vec3* overridePos, const vec3* overrideDir, const vec3* inheritedVel, const MeshSurfaceSample* surfaceSample)
 {
 	if (inst.particles.size() >= emitterData.maxParticles) return;
 
@@ -819,8 +1041,17 @@ void Engine::ParticleSystem::SpawnEffectParticle(const ParticleEmitterData& emit
 	// 메시가 아직 준비되지 않았거나 샘플러를 만들 수 없으면 이미터 원점에서 생성한다.
 	MeshSurfaceSample surface;
 	bool hasSurface = false;
-	if (emitterData.spawnShape == EParticleSpawnShape::MeshSurface && !overridePos)
+	if (surfaceSample)
 	{
+		surface = *surfaceSample;
+		hasSurface = true;
+		p.tint = inst.surfaceEdge ? inst.surfaceEdge->surfaceColor : vec4(1.0f);
+		p.color *= p.tint;
+	}
+	else if (emitterData.spawnShape == EParticleSpawnShape::MeshSurface && !overridePos)
+	{
+		// 경계 방출 중에는 점을 edgePoints에서만 받는다. 다른 경로(버스트·트리거)로는 내지 않는다.
+		if (inst.surfaceEdge) return;
 		if (const MeshSurfaceSampler* sampler = ResolveParticleSurfaceSampler(emitterData, inst))
 			hasSurface = sampler->Sample(RandomFloat(0.0f, 1.0f), RandomFloat(0.0f, 1.0f), RandomFloat(0.0f, 1.0f), surface);
 	}

@@ -58,6 +58,7 @@
 ,CATEGORY_NOTIFY_COMBAT_EFFECT,Combat Effect,전투 이펙트
 ,CATEGORY_NOTIFY_EVENT,Event,이벤트
 ,CATEGORY_NOTIFY_LAYER,Animator Layer,애니메이터 레이어
+,CATEGORY_NOTIFY_MESH_TO_PARTICLES,Mesh To Particles,메시→파티클 변환
 ,CATEGORY_NOTIFY_PARTICLE,Particle,파티클
 ,CATEGORY_NOTIFY_SOCKET,Socket,소켓
 ,CATEGORY_NOTIFY_SOUND,Sound,사운드
@@ -155,6 +156,7 @@
 ,Engine::EAnimNotifyType.CameraShake,Camera Shake,카메라 셰이크
 ,Engine::EAnimNotifyType.CustomEvent,Custom Event,커스텀 이벤트
 ,Engine::EAnimNotifyType.Hitstop,Hitstop,히트스톱
+,Engine::EAnimNotifyType.MeshToParticles,Mesh To Particles,메시→파티클 변환
 ,Engine::EAnimNotifyType.Particle,Particle,파티클
 ,Engine::EAnimNotifyType.Sound,Sound,사운드
 ,Engine::EAnimNotifyType.SpawnCompositeVFX,Spawn Composite VFX,복합 VFX 생성
@@ -725,6 +727,8 @@
 ,PROP_MAX_PITCH,Max Pitch,최대 피치
 ,PROP_MAX_PLAY_RATE,Max Play Rate,최대 재생 배속
 ,PROP_MESH_HANDLE,Mesh Handle,메쉬 핸들
+,PROP_MESH_TO_PARTICLES_EFFECT,Particle Effect,파티클 이펙트
+,PROP_MESH_TO_PARTICLES_SOURCE,Source Mesh Entity,소스 메시 엔티티
 ,PROP_MESH_TRACKS,Mesh Tracks,메쉬 트랙
 ,PROP_MIN,Min,최솟값
 ,PROP_MIN_ARM_LENGTH,Minimum Arm Length,최소 암 길이

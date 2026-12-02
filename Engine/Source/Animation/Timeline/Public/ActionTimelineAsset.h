@@ -31,7 +31,8 @@ enum class EAnimNotifyType : uint8
 	SpawnCompositeVFX, // [신설] 복합 VFX 스폰 노티파이
 	AnimatorLayer,     // Animator 레이어를 처음부터 재생한다. Duration이 0보다 크면 그 시간 뒤에 멈춘다. 저장값은 정수이므로 끝에만 추가한다.
 	Hitstop,           // CombatEffectService 히트스톱을 발동한다. Duration(초)은 지속 시간, HitstopTimeScale은 감속 배율이다.
-	CameraShake        // CombatEffectService 카메라 셰이크를 발동한다. ShakeIntensity, Duration(초), ShakeFrequency를 쓴다.
+	CameraShake,       // CombatEffectService 카메라 셰이크를 발동한다. ShakeIntensity, Duration(초), ShakeFrequency를 쓴다.
+	MeshToParticles    // 정적 메시를 Duration(초) 동안 디졸브시키며 그 표면에서 파티클 이펙트(.bameffect)를 방출한다. 저장값은 정수이므로 끝에만 추가한다.
 };
 
 // 노티파이 트랙 종류: 트랙 아이콘과 새 노티파이의 기본 유형을 정한다.
@@ -73,7 +74,7 @@ struct ENGINE_API AnimNotifyData
 	PROPERTY(EDITABLE, RANGE(0.0, 600.0, 0.01), DISPLAY_NAME("PROP_NOTIFY_TRIGGER_TIME"))
 		float TriggerTime = 0.0f;
 	// 0이면 순간 노티파이(1회 재생). 0보다 크면 지속형: TriggerTime부터 이 시간 동안 유지한 뒤 해제한다.
-	PROPERTY(EDITABLE, ALLOW_MISSING, EDITCONDITION(Type == SpawnCompositeVFX || Type == AnimatorLayer || Type == Hitstop || Type == CameraShake), RANGE(0.0, 600.0, 0.01), DISPLAY_NAME("PROP_NOTIFY_DURATION"))
+	PROPERTY(EDITABLE, ALLOW_MISSING, EDITCONDITION(Type == SpawnCompositeVFX || Type == AnimatorLayer || Type == Hitstop || Type == CameraShake || Type == MeshToParticles), RANGE(0.0, 600.0, 0.01), DISPLAY_NAME("PROP_NOTIFY_DURATION"))
 		float Duration = 0.0f;
 	PROPERTY(EDITABLE, DISPLAY_NAME("PROP_NOTIFY_TYPE"))
 		EAnimNotifyType Type = EAnimNotifyType::Particle;
@@ -140,6 +141,12 @@ struct ENGINE_API AnimNotifyData
 		float ShakeIntensity = 0.5f;
 	PROPERTY(EDITABLE, ALLOW_MISSING, RANGE(1.0, 60.0, 0.5), CATEGORY("CATEGORY_NOTIFY_COMBAT_EFFECT"), EDITCONDITION(Type == CameraShake), DISPLAY_NAME("PROP_SHAKE_FREQUENCY"))
 		float ShakeFrequency = 25.0f;
+	// ── 메시→파티클 변환 노티파이: 소스 메시의 customData.x(디졸브 진행)를 Duration 동안 0에서 1로 올리고, 이펙트의 MeshSurface 이미터가 같은 메시 표면에서 방출한다 ──
+	// 비어 있으면 타임라인 소유자 계층에서 정적 메시가 있는 첫 엔티티를 쓴다. 지정하면 이름이 같은 엔티티만 쓴다.
+	PROPERTY(EDITABLE, ALLOW_MISSING, CATEGORY("CATEGORY_NOTIFY_MESH_TO_PARTICLES"), EDITCONDITION(Type == MeshToParticles), DISPLAY_NAME("PROP_MESH_TO_PARTICLES_SOURCE"))
+		std::string MeshSourceName = "";
+	PROPERTY(EDITABLE, ALLOW_MISSING, CATEGORY("CATEGORY_NOTIFY_MESH_TO_PARTICLES"), EDITCONDITION(Type == MeshToParticles), DISPLAY_NAME("PROP_MESH_TO_PARTICLES_EFFECT"))
+		std::string MeshParticleEffectPath = ""; // .bameffect 경로. MeshSurface 형상 이미터가 있어야 소스 표면에서 나온다.
 	bool operator==(const AnimNotifyData& other) const = default;
 };
 

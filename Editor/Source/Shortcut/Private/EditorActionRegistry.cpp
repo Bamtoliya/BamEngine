@@ -1486,6 +1486,21 @@ void EditorActionRegistry::RegisterAll()
     registerEffectTimeline(EShortcutContext::CompositeTimeline, [] {
         return dynamic_cast<VFXEditorPanel*>(ImGuiManager::Get().GetImGuiPanel(L"Composite VFX Editor"));
         });
+    sm.RegisterAction({
+        .Id = "ParticleTimeline.RenameEmitter",
+        .DisplayNameKey = "EditorCommon.Rename",
+        .CategoryKey = "Shortcuts.CategoryTimeline",
+        .Context = EShortcutContext::ParticleTimeline,
+        .DefaultChord = ShortcutChord(Engine::EKeyCode::F2),
+        .ExecuteHandler = []() {
+            if (auto* panel = dynamic_cast<ParticleEditorPanel*>(ImGuiManager::Get().GetImGuiPanel(L"Particle Editor")))
+                panel->BeginRenameSelectedEmitter();
+        },
+        .CanExecute = []() {
+            const auto* panel = dynamic_cast<ParticleEditorPanel*>(ImGuiManager::Get().GetImGuiPanel(L"Particle Editor"));
+            return panel && panel->CanRenameSelectedEmitter();
+        }
+        });
 
     // ── [Edit / Editor Actions] ──
     sm.RegisterAction({

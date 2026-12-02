@@ -6,6 +6,7 @@
 #include "AssetPathRelocation.h"
 #include "PluginPanel.h"
 #include "PhysicsMaterial.h"
+#include "ParticleEffect.h"
 #include "ResourceManager.h"
 #include "ActionTimelineAsset.h"
 #include "ContentBrowserGridItem.h"
@@ -3900,45 +3901,23 @@ void ContentBrowserPanel::CreateEmptyParticleEffect(const filesystem::path& path
 	if (!CanTransferTo(path))
 		return;
 	const filesystem::path outputPath = GenerateUniqueAssetPath(path, L"NewParticleEffect", L".bameffect.json");
-	const std::string templateJson = R"({
-    "AssetHeader": {
-        "MagicNumber": 6072351289621954882,
-        "ResourceType": 17,
-        "Version": 0
-    },
-    "m_Emitters": [
-        {
-            "emitterName": "NewEmitter",
-            "shapeType": 0,
-            "spawnRate": 30.0,
-            "particleLifetime": 1.5,
-            "speedMin": 1.0,
-            "speedMax": 3.0,
-            "sizeStart": [0.2, 0.2, 0.2],
-            "sizeEnd": [0.0, 0.0, 0.0],
-            "colorStart": [1.0, 0.8, 0.2, 1.0],
-            "colorEnd": [1.0, 0.1, 0.0, 0.0]
-        }
-    ]
-})";
-
-	std::ofstream file(outputPath, std::ios::out | std::ios::trunc);
-	if (file.is_open())
+	// 기본값을 리플렉션으로 저장해 현재 데이터 구조와 항상 일치시킨다.
+	auto* effect = Engine::ParticleEffect::Create();
+	if (!effect)
+		return;
+	Engine::ParticleEmitterData emitter;
+	emitter.name = "Emitter_0";
+	effect->AddEmitter(emitter);
+	AssignNewAssetIdentity(*effect, outputPath); // 빈 m_Key/m_Path가 파일에 저장되면 로드 시 키 없는 리소스가 된다.
+	const bool saved = effect->SaveToFile(Engine::PlatformPath::ResolveProjectRelative(outputPath).wstring());
+	Engine::ResourceManager::DestroyUnregisteredResource(effect);
+	if (!saved)
 	{
-		file << templateJson;
-		file.close();
-		if (!file)
-		{
-			EDITOR_LOG_WARN("New asset write failed: {}", Engine::Unicode::WideToUtf8(outputPath.wstring()));
-			return;
-		}
-		RequestRefresh();
-		QueueCreatedAssetRename(outputPath);
+		EDITOR_LOG_WARN("ParticleEffect creation failed: could not write file {}", Engine::Unicode::WideToUtf8(outputPath.wstring()));
+		return;
 	}
-	else
-	{
-		EDITOR_LOG_WARN("ParticleEffect creation failed: could not open file {}", outputPath.string());
-	}
+	RequestRefresh();
+	QueueCreatedAssetRename(outputPath);
 }
 #pragma endregion
 

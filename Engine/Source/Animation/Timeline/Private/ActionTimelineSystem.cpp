@@ -23,6 +23,7 @@
 #include "CompositeVFXComponent.h"
 #include "CompositeEffect.h"
 #include "ParticleEffect.h"
+#include "ParticleSystem.h"
 #include "NameComponent.h"
 #include "AnimationEvaluator.h"
 #include "AnimatorPoseUpdate.h"
@@ -1366,6 +1367,18 @@ void ActionTimelineSystem::OnUpdate(entt::registry& registry, const vector<Scene
 									hold.releaseElapsed = timeline.playElapsed + notify.Duration;
 								}
 							}
+						}
+
+						// (5) 메시→파티클 변환: 소스 메시를 Duration 동안 디졸브시키며 그 표면에서 파티클을 낸다.
+						if (notify.Type == EAnimNotifyType::MeshToParticles)
+						{
+							const entt::entity source = ParticleSystem::FindMeshSurfaceSource(world, entity, notify.MeshSourceName);
+							const ResourceHandle<ParticleEffect> effectHandle = notify.MeshParticleEffectPath.empty() ? ResourceHandle<ParticleEffect>() :
+								ResourceHandle<ParticleEffect>(LoadTimelineResource(notify.MeshParticleEffectPath, TimelineResourceLoadStage::Playback));
+							if (source == entt::null || !effectHandle.IsValid() ||
+								ParticleSystem::StartMeshToParticles(scene, source, effectHandle, notify.Duration) == entt::null)
+								BAM_LOG(Warn, "Engine", "ActionTimeline", "MeshToParticles notify '{}' ignored: needs a static mesh source ('{}') and a loadable particle effect ('{}').",
+									notify.Name, notify.MeshSourceName, notify.MeshParticleEffectPath);
 						}
 					}
 

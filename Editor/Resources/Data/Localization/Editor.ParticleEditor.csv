@@ -19,3 +19,13 @@ ParticleEditor,MenuRedo,Redo,다시 실행
 ParticleEditor,FileDialogFilter,Particle Effect (*.bameffect.json),파티클 이펙트 (*.bameffect.json)
 ParticleEditor,NewEmitterName,New_Emitter,새_이미터
 ParticleEditor,SearchEmitters,Search emitters...,이미터 검색...
+ParticleEditor,MeshToParticlesPreview,Mesh To Particles Preview,메시→파티클 미리보기
+ParticleEditor,MeshToParticlesHint,"Preview only (not saved). The source mesh dissolves on the timeline and MeshSurface emitters spawn at its edge: Max Particles in total, as much as the dissolved area. Emission rate and bursts are ignored; particle color is multiplied by the material base color.","미리보기 전용(저장하지 않음). 소스 메시가 타임라인에 맞춰 사라지고 MeshSurface 이미터가 그 경계에서 생성합니다. 사라진 면적만큼 나와 모두 합쳐 최대 입자 수가 되며, 방출률과 버스트는 쓰지 않습니다. 입자 색에는 머티리얼 기본 색이 곱해집니다."
+ParticleEditor,MeshToParticlesEnable,Enable,사용
+ParticleEditor,MeshToParticlesMesh,Source Mesh,소스 메시
+ParticleEditor,MeshToParticlesMaterial,Dissolve Material,디졸브 머티리얼
+ParticleEditor,MeshToParticlesStart,Start Time,시작 시간
+ParticleEditor,MeshToParticlesDuration,Dissolve Duration,디졸브 시간
+ParticleEditor,MeshToParticlesNeedMesh,Select a source mesh.,소스 메시를 선택하십시오.
+ParticleEditor,MeshToParticlesNeedMeshSurface,No enabled emitter uses the MeshSurface spawn shape.,MeshSurface 생성 형상을 쓰는 활성 이미터가 없습니다.
+ParticleEditor,MeshToParticlesNoNoise,"No readable noise texture in material slot 1; particles spawn over the whole surface.","머티리얼 슬롯 1에 읽을 수 있는 노이즈 텍스처가 없어 표면 전체에서 생성합니다."

@@ -91,6 +91,33 @@ This document tracks implementation details, architectural decisions, and techni
 - 미검증: 문서 검증 2번의 세부(골 볼륨에 머물거나 재진입해도 한 번만 발동, 재시작 후 낙사하면 체크포인트 활성화 전 위치로 복귀), 3번(타이틀 복귀 후 Start를 다시 눌렀을 때 마우스 메뉴 조작과 이전 체크포인트·클리어 상태 미잔존), 4번(Windows Client 패키지에서 타이틀부터 클리어와 복귀까지). 클리어 중 낙사하면 `StageCleared`가 풀려 패널이 사라질 수 있다(낙사 판정은 클리어 중에도 동작). 공중 대쉬와 회전 연출은 플레이 확인 결과를 받지 못했다(회전 방향·눈 비침·`VisualSurfaceNormal`에 따른 팽이형 축 기울어짐 포함).
 - 결정(미구현): 버튼 클릭 같은 이벤트를 인스펙터에서 대상(액션·Native Script·그래프)에 바인딩하는 공통 구조를 만든다. 이벤트 소스는 `UIButton.OnClick`과 콜라이더 `OnTriggerEnter/Stay/Exit` 등이며, Native Script 메서드 노출은 리플렉션을 쓰기로 정했다. 설계 문서와 조사가 먼저다. 지금 `SlimeStageFlow`의 이름 비교는 그 구조로 대체될 임시 방식이다.
 
+### [2026-12-02] 파티클 P2-c 보강 2: 면적 비례 경계 방출과 표면 색 (코드 작성만 — 빌드·실행 전)
+
+- 사용자 확인: 프리뷰 위젯 `customData` 전달 수정(`PreviewViewportWidget::Submit`) 후 머티리얼 노드를 다시 빌드하자 경계 발광이 보였다. 다만 입자가 디졸브와 따로 나오고 간격을 발광이 가리는 느낌이었다.
+- 원인(코드 판단): 입자 수가 이미터 방출률을 따르고 필터는 위치만 골랐다. 사라진 면적과 입자 수가 무관했다.
+- `ParticleEmitterInstance::edgePoints`·`edgeCursor`: 표면 점 `maxParticles`개를 노이즈 오름차순으로 정렬해 두고, `UpdateEffectComponent`가 경계가 지나간 점을 모두 `SpawnEffectParticle`(새 인자 `surfaceSample`)로 낸다. 이 모드에서는 방출률·버스트·방출 시간·`stopEmission`을 쓰지 않는다. 재시도 필터(`Accept`, `band`)는 지우고 `Noise(uv)`만 남겼다.
+- 표면 색: `ParticleSurfaceEdgeFilter::surfaceColor` = 소스 머티리얼 `baseColor`, `Particle::tint`로 수명 색에 곱한다.
+- 에디터 힌트 문구(`Editor.ParticleEditor.csv`의 `MeshToParticlesHint`)를 새 동작으로 바꿨다.
+- 미검증: 빌드, 입자 수·분포가 디졸브와 맞는지, `maxParticles`가 큰 이펙트의 준비 비용(정렬 1회), 되감기.
+
+### [2026-12-02] 파티클 P2-c 보강: 디졸브 경계 방출·경계 발광, 노이즈 텍스처 (코드 작성만 — 빌드·실행 전)
+
+- 사용자 확인: 디졸브 머티리얼 컴파일 후 `customData.x`로 메시가 사라짐. 입자와 디졸브가 따로 노는 느낌이라 보강.
+- 샘플 그래프를 노이즈 텍스처(슬롯 1, 이름 `DissolveNoise`, UV0) 기준으로 다시 썼다: `opacityMask = step(x, n)`, `emissive = (step(x, n) − step(x + y, n)) × (4, 1.2, 0.2)`. 샘플 머티리얼에 슬롯 1 바인딩 `Engine://Texture/Noise/perlin-noise.png`(Wrap) 추가.
+- `ParticleSurfaceEdgeFilter`(`ParticleEffectComponent.h`): 노이즈 R 채널, 경계 값, 띠 폭. `ParticleEffectComponent::surfaceEdge` → `ParticleEmitterInstance::surfaceEdge`. `SpawnEffectParticle`의 `MeshSurface` 분기는 필터가 있으면 최대 8번 다시 뽑고 실패하면 생성하지 않는다.
+- `StartMeshToParticles`가 소스 머티리얼 슬롯 1 텍스처 원본을 stb로 디코딩(`LoadMeshToParticlesNoise`), 실패 시 경고 로그 후 표면 전체 방출. `customData.x = lerp(-0.05, 1.001, 진행도)`, `customData.y = 0.05`.
+- 미검증: 빌드, 그래프 재컴파일, 슬롯 1 바인딩이 재컴파일 뒤에도 유지되는지, 경계와 입자 위치 일치(CPU는 최근접 표본), 발광 세기.
+- 파티클 에디터 실험 환경: `ParticleEditorPanel`의 이미터 인스펙터 아래 "메시→파티클 미리보기"(저장 안 함: 사용·소스 메시·디졸브 머티리얼·시작·디졸브 시간). 프리뷰 씬에 소스 메시 엔티티를 만들고 시뮬레이션 스텝마다 타임라인 시간으로 진행도를 적용한다. 공용화를 위해 `ParticleSystem::PrepareMeshToParticles`·`ApplyMeshToParticlesProgress`를 공개하고 `StartMeshToParticles`·`UpdateMeshToParticles`도 이를 쓴다. 미리보기 중 타임라인 길이는 디졸브 끝 + 1초 이상. 로캘은 `Editor.ParticleEditor.csv`에 10행.
+
+### [2026-12-02] 파티클 P2-c: 메시→파티클 변환 노티파이와 디졸브 샘플 (코드 작성만 — 빌드·실행 전)
+
+- `EAnimNotifyType::MeshToParticles`(끝에 추가)와 `AnimNotifyData::MeshSourceName`, `MeshParticleEffectPath`(`ALLOW_MISSING`). `Duration` 편집 조건에 포함. `ActionTimelineSystem`이 노티파이 시점에 `ParticleSystem::FindMeshSurfaceSource`로 소스를 찾고 `StartMeshToParticles`를 부른다. 소스나 이펙트를 못 찾으면 경고 로그만 남긴다.
+- `ParticleSystem`: 변환 이펙트 엔티티에 비리플렉션 추적 컴포넌트를 둔다(씬에 저장되지 않음). `SimulateSceneParticles` 앞에서 소스 `customData.x`를 0→1로 올리고 변환 엔티티를 소스 월드 변환에 맞춘다. 끝나면 `stopEmission`, 입자가 다 사라지면 엔티티 삭제. 같은 소스의 이전 변환은 새로 시작할 때 지운다.
+- `ParticleEffectComponent::surfaceMesh` → `ParticleEmitterInstance::surfaceMeshOverride`로 `MeshSurface` 이미터의 표면 메시를 소스 메시로 바꾼다(`ResolveParticleSurfaceSampler`).
+- 디졸브: 기존 `StaticMeshRendererComponent::customData.x`와 `Shader.InstanceCustomData` 노드를 쓴다. 샘플 그래프 `Docs/Samples/Dissolve_Sample.bamgraph.json`과 머티리얼 `Docs/Samples/Dissolve_Sample.bammat.json`(Masked, 양면, 셰이더 비어 있음)을 둔다(`Assets/`는 git 제외라 문서 폴더에 사본을 둠; `Assets/Material/`, `Assets/Shaders/Graphs/`에 같은 파일). 셰이더는 `Temp/`에 만들어지므로 머티리얼 에디터에서 한 번 컴파일·저장해야 한다.
+- 에디터: 타임라인 패널에 노티파이 추가 메뉴·마커 색·기본 이름·이펙트 경로 선택기, `AssetReferenceValidator`에 `MeshParticleEffectPath`. 로캘은 `Engine.csv`와 `Editor.Timeline.csv`에만 추가.
+- 미검증: 빌드·로캘 JSON 재생성, 새 그래프의 컴파일(노드 핀 이름은 레지스트리에서 확인했으나 컴파일은 하지 않음), 노티파이 발동과 소스 디졸브, 표면 방출, 소스 이동·삭제 시 동작, 종료 후 엔티티 삭제. 방출률은 디졸브 곡선에 맞추지 않았고, 타임라인 패널 미리보기는 지원하지 않는다(미리보기 모델이 스킨드).
+
 ### [2026-12-02] 파티클 에디터: 생성 형상 오버레이와 스플라인 제어점 기즈모 (사용자 빌드 후 동작 보고)
 
 - 공통 위젯 `SplinePointEditor`(`Editor/Source/ImGui/Public·Private`) 추가. 씬·엔티티·파티클에 의존하지 않고 `vector<SplinePoint>&`, 닫힘 여부, 로컬→월드 행렬, 카메라만 받는다. 곡선 폴리라인과 제어점을 `ImDrawList`로 그리고, 클릭 선택 후 `GizmoHelper::Manipulate` 이동 기즈모로 편집한다. 순수 함수 `SampleSplinePolyline`도 공개.

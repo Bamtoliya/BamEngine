@@ -1,7 +1,7 @@
 # 메시·스플라인 파티클과 메시↔파티클 변환 개발 계획
 
 - **작성일:** 2026-12-01 (최종 갱신: 2026-12-02)
-- **상태:** 진행 중 — **P1(`MeshSurfaceSampler`, `Sphere`/`Box`)·P2-a(`MeshSurface`)·P2-b(`Spline SpawnAlong`)** 사용자 빌드·실행 확인 완료, **`SplinePointEditor` 기즈모** 사용자 빌드 후 "잘 된다"고 보고(세부 항목은 개별 확인 전). C(디졸브)·D(스킨드 분해)·GPU 파티클은 미착수.
+- **상태:** 진행 중 — **P2-c(`MeshToParticles` 노티파이, 소스 디졸브 구동, 디졸브 샘플 그래프)** 코드 작성 완료(빌드·실행 전). **P1(`MeshSurfaceSampler`, `Sphere`/`Box`)·P2-a(`MeshSurface`)·P2-b(`Spline SpawnAlong`)** 사용자 빌드·실행 확인 완료, **`SplinePointEditor` 기즈모** 사용자 빌드 후 "잘 된다"고 보고(세부 항목은 개별 확인 전). C(디졸브)·D(스킨드 분해)·GPU 파티클은 미착수.
 - **방향 결정(2026-12-01, 사용자):** 대량 입자가 필요한 변환 이펙트(C, D)를 위해 **GPU 파티클을 도입**한다. CPU 파티클은 기준 구현이자 폴백으로 유지한다. 11절에 설계와 단계를 적었고, 7절의 단계표는 이 결정을 반영해 다시 짰다.
 - **공통 기준:** [EngineEditorClientGuidelines.md](EngineEditorClientGuidelines.md), [SourceOrganizationGuidelines.md](SourceOrganizationGuidelines.md), [ReflectionArchiveGuidelines.md](ReflectionArchiveGuidelines.md)
 - **연계 계획:** [ParticleAndEffectSystemPlan.md](ParticleAndEffectSystemPlan.md)(파티클 런타임·에디터), [CompositeVisualEffectPlan.md](CompositeVisualEffectPlan.md)(복합 이펙트·`VFXMeshTrack`), [AnimationTimelineEditorPlan.md](AnimationTimelineEditorPlan.md)(타임라인 노티파이), [EngineDevelopmentPlan.md](EngineDevelopmentPlan.md) 4·5·7절, [DevelopmentPriorities.md](DevelopmentPriorities.md) 6절(P3)
@@ -117,6 +117,22 @@
 - 메시 파티클용 인스턴스별 머티리얼 파라미터(수명 비율, 시작 색)를 셰이더에 전달.
 - 메시 LOD 선택과 인스턴스 수 제한.
 - 메시 파티클일 때 에디터 프리뷰의 메시 선택 UI와 바운딩 계산 확인.
+**구현 (P2-c, 2026-12-02, 빌드·실행 전).** 정적 메시(`StaticMeshRendererComponent`)만 대상이며 스킨드(D)와 복합 이펙트(`VFXMeshTrack`) 경로는 아니다.
+- **디졸브 값:** 새 파라미터를 만들지 않고 이미 있는 인스턴스별 `StaticMeshRendererComponent::customData.x`를 쓴다(머티리얼 복제 없음, 인스턴싱 유지). 머티리얼은 `Shader.InstanceCustomData` 노드로 읽는다. 샘플 그래프 `Docs/Samples/Dissolve_Sample.bamgraph.json`: `opacityMask = step(customData.x, 노이즈)`, 노이즈는 월드 좌표 사인 두 개의 합이다. 샘플 머티리얼 `Docs/Samples/Dissolve_Sample.bammat.json`(Masked, 양면)이 이 그래프를 가리키며, 셰이더는 머티리얼 에디터에서 컴파일해 채운다.
+- **샘플 머티리얼 위치(9절 7번):** 엔진이 굽는 셰이더 없이 그래프만 내놓는 방식이라 프로젝트 샘플로 둔다. 머티리얼 에디터에서 새 머티리얼을 만들고 블렌드 모드를 Masked로, 셰이더 그래프 경로를 이 파일로 지정한 뒤 저장해 컴파일한다. 엔진 기본 머티리얼로는 제공하지 않는다.
+- **노티파이:** `EAnimNotifyType::MeshToParticles`(끝에 추가), `MeshSourceName`(비우면 소유자 계층의 첫 정적 메시), `MeshParticleEffectPath`(`.bameffect`), `Duration`(디졸브 시간). 시작 시 변환 엔티티가 생기고 `ParticleSystem::StartMeshToParticles`가 소스 월드 변환을 따라가며 `customData.x`를 0→1로 올린다. 끝나면 방출을 멈추고 입자가 다 사라진 뒤 변환 엔티티를 지운다. 소스의 `customData.x`는 1로 남는다.
+- **소스 메시 전달:** `ParticleEffectComponent::surfaceMesh`(런타임 값)를 `ParticleEmitterInstance::surfaceMeshOverride`로 넘겨 `MeshSurface` 형상 이미터가 이펙트에 적힌 메시 대신 소스 메시를 쓴다. 이펙트는 `MeshSurface` 형상 이미터를 가져야 한다.
+- **사용자 확인(2026-12-02):** 머티리얼 컴파일 후 `customData.x`를 올리면 메시가 사라진다. 다만 디졸브와 입자가 "따로 노는" 느낌이었다(입자가 표면 전체에서 고르게 나옴). 아래 P2-c 보강으로 대응한다.
+- **P2-c 보강: 경계 방출·경계 발광(2026-12-02, 빌드·실행 전).**
+  - 노이즈는 월드 사인 대신 **소스 머티리얼 슬롯 1 텍스처**(샘플은 `Engine://Texture/Noise/perlin-noise.png`, UV 기준)다. 셰이더와 CPU가 같은 텍스처를 읽는다. CPU는 GPU 텍스처가 픽셀을 버리므로 시작 시 원본 파일을 stb로 다시 디코딩해 R 채널만 둔다(PNG 등만, 실패하면 경고 후 표면 전체 방출).
+  - `customData.x`는 이제 진행도가 아니라 **경계 값**이다: `lerp(-band, 1.001, 진행도)`. `customData.y = band = 0.05`. 셰이더: `opacityMask = step(x, n)`, `emissive = (step(x, n) − step(x + y, n)) × 발광색`.
+  - ~~방출: 표면 점을 뽑아 노이즈가 `[x − band, x)`일 때만 통과(최대 8번 재시도), 방출률은 상한~~ → 아래 "면적 비례 방출"로 대체. 사용자 확인: 발광은 보였으나 "디졸브와 입자 사이 간격을 발광으로 속이는 느낌"이었다(입자 수가 방출률을 따라 사라진 면적과 무관했다).
+  - **면적 비례 방출(2026-12-02, 빌드·실행 전):** 이미터 인스턴스가 처음 한 번 표면 점을 `maxParticles`개 뽑아 노이즈 오름차순으로 정렬해 둔다(`edgePoints`). 매 갱신 경계 `x`가 지나간 점(노이즈 < x)을 모두 내보낸다. 넓게 사라지면 많이, 조금 사라지면 적게 나오고 디졸브가 끝나면 `maxParticles`개를 다 낸다. 이 모드에서는 방출 시간·방출률·버스트·`stopEmission`을 쓰지 않고 다른 경로(트리거 등)로 MeshSurface 입자를 내지 않는다. 경계가 되돌아가면 그 위치부터 다시 낸다. 점 목록은 샘플러가 다시 만들어지거나 노이즈가 바뀌면(`PrepareMeshToParticles`) 지운다.
+  - **표면 색:** 경계에서 나온 입자는 `Particle::tint`에 소스 머티리얼 `baseColor`를 받고, 수명 색(`EvaluateColor`)에 곱한다. 텍스처·버텍스 색은 쓰지 않는다(이미터 색을 흰색으로 두면 표면 색이 그대로 나온다).
+  - **이미터 권장값(코드 아님):** 시작 속도를 0 근처로, 위로 뜨는 힘(부력)이나 항력·컬 노이즈로 천천히 떨어져 나가게 하면 표면에서 떨어지는 순간이 보인다.
+- **파티클 에디터 미리보기(2026-12-02, 빌드·실행 전):** 이미터 인스펙터 아래 "메시→파티클 미리보기" 접이식 영역에서 사용 여부·소스 메시·디졸브 머티리얼·시작 시간·디졸브 시간을 정한다(이펙트 파일에 저장하지 않음). 프리뷰 씬 원점에 소스 메시 엔티티를 두고, 시뮬레이션 스텝마다 타임라인 시간으로 진행도를 계산해 적용하므로 재생·스크럽·반복이 그대로 된다. 엔진의 `ParticleSystem::PrepareMeshToParticles`·`ApplyMeshToParticlesProgress`를 런타임 노티파이와 함께 쓴다. MeshSurface 이미터가 없거나 노이즈를 못 읽으면 경고 문구를 보인다.
+- **하지 않은 것:** 입자 색을 표면 텍스처 색으로(현재 `baseColor` 상수만), 곡선 선택(선형), 응집(역방향), 타임라인 패널 미리보기(미리보기 모델은 스킨드라 소스가 없다), 타임라인을 처음부터 다시 돌릴 때 소스를 되돌리기(노티파이 시점에 되돌린다), 노이즈 CPU 표본의 쌍선형 보간.
+
 착수 시 `ParticleSystem.cpp`의 제출부를 읽고 실제 부족한 항목을 이 절에 갱신한다.
 
 ## 6. 데이터와 직렬화

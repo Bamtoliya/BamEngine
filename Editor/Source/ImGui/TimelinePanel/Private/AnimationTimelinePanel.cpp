@@ -66,6 +66,12 @@ namespace
 		return name.ends_with(".bamvfx") || name.ends_with(".bamvfx.json");
 	}
 
+	bool IsNotifyParticleEffectFile(const std::filesystem::path& path)
+	{
+		const std::string name = Engine::ToLowerStr(Engine::Unicode::WideToUtf8(path.filename().wstring()));
+		return name.ends_with(".bameffect") || name.ends_with(".bameffect.json");
+	}
+
 	std::string NormalizeModelAssetPath(const std::string& path)
 	{
 		if (path.empty()) return {};
@@ -81,10 +87,11 @@ namespace
 
 	const Editor::AssetPathPickerDesc NotifySoundPicker{ { ICON_FA_MUSIC, ImVec4(0.45f, 0.80f, 0.95f, 1.0f), "AUDIO" }, IsNotifyAudioFile };
 	const Editor::AssetPathPickerDesc NotifyVFXPicker{ { ICON_FA_WAND_MAGIC_SPARKLES, ImVec4(0.95f, 0.55f, 0.25f, 1.0f), "VFX" }, IsNotifyVFXFile };
+	const Editor::AssetPathPickerDesc NotifyParticleEffectPicker{ { ICON_FA_WAND_MAGIC_SPARKLES, ImVec4(0.55f, 0.85f, 0.45f, 1.0f), "FX" }, IsNotifyParticleEffectFile };
 
 	// 상단에 둘 속성과, 리플렉션 표 대신 직접 그리는 속성(본 목록·에셋 선택이 필요함).
 	constexpr std::string_view NotifyHeaderProperties[] = { "Name", "TriggerTime", "Duration", "Type" };
-	constexpr std::string_view NotifyCustomProperties[] = { "SocketBoneName", "SoundPath", "VFXPath", "LayerClipName", "LayerMaskRoot" };
+	constexpr std::string_view NotifyCustomProperties[] = { "SocketBoneName", "SoundPath", "VFXPath", "MeshParticleEffectPath", "LayerClipName", "LayerMaskRoot" };
 
 	template<std::size_t N>
 	bool ContainsName(const std::string_view(&names)[N], std::string_view name)
@@ -1731,6 +1738,16 @@ void AnimationTimelinePanel::DrawNotifyInspector(Engine::AnimNotifyData& notify)
 				changed = true;
 			}
 		}
+		if (notify.Type == Engine::EAnimNotifyType::MeshToParticles)
+		{
+			EditorUI::PropertyRow("PROP_MESH_TO_PARTICLES_EFFECT");
+			std::string picked;
+			if (Editor::DrawInspectorAssetPathPicker(notify.MeshParticleEffectPath, picked, NotifyParticleEffectPicker))
+			{
+				notify.MeshParticleEffectPath = std::move(picked);
+				changed = true;
+			}
+		}
 		if (notify.Type == Engine::EAnimNotifyType::AnimatorLayer)
 		{
 			// 비워 두면 Animator의 같은 이름 레이어가 가진 클립을 쓴다.
@@ -2353,6 +2370,7 @@ void AnimationTimelinePanel::AddNotifyAt(int trackIdx, Engine::EAnimNotifyType t
 	case Engine::EAnimNotifyType::AnimatorLayer: notify.Name = "Layer_Play"; notify.Duration = std::min(1.0f, std::max(0.0f, m_Duration - notify.TriggerTime)); break;
 	case Engine::EAnimNotifyType::Hitstop: notify.Name = "Hitstop"; notify.Duration = 0.08f; break;
 	case Engine::EAnimNotifyType::CameraShake: notify.Name = "Camera_Shake"; notify.Duration = 0.25f; break;
+	case Engine::EAnimNotifyType::MeshToParticles: notify.Name = "Mesh_To_Particles"; notify.Duration = std::min(1.0f, std::max(0.0f, m_Duration - notify.TriggerTime)); break;
 	default: notify.Name = "VFX_Slash"; notify.AttachToSocket = true; break;
 	}
 	notifies.push_back(notify);
@@ -2461,7 +2479,8 @@ void AnimationTimelinePanel::DrawNotifyTrackRow(ImDrawList* drawList, int trackI
 	{
 		auto& notify = track.Notifies[nIdx];
 		const bool isStateNotify = (notify.Type == Engine::EAnimNotifyType::SpawnCompositeVFX || notify.Type == Engine::EAnimNotifyType::AnimatorLayer ||
-			notify.Type == Engine::EAnimNotifyType::Hitstop || notify.Type == Engine::EAnimNotifyType::CameraShake) && notify.Duration > 0.0f;
+			notify.Type == Engine::EAnimNotifyType::Hitstop || notify.Type == Engine::EAnimNotifyType::CameraShake ||
+			notify.Type == Engine::EAnimNotifyType::MeshToParticles) && notify.Duration > 0.0f;
 		const float markerX = TimeToScreenX(notify.TriggerTime, trackMin.x, timelineWidth);
 		const float endX = isStateNotify ? TimeToScreenX(notify.TriggerTime + notify.Duration, trackMin.x, timelineWidth) : markerX;
 		if (endX < trackMin.x - 15.0f || markerX > trackMin.x + timelineWidth + 15.0f) continue;
@@ -2510,6 +2529,7 @@ void AnimationTimelinePanel::DrawNotifyTrackRow(ImDrawList* drawList, int trackI
 		else if (notify.Type == Engine::EAnimNotifyType::AnimatorLayer) markerColor = IM_COL32(90, 220, 120, 240);
 		else if (notify.Type == Engine::EAnimNotifyType::Hitstop) markerColor = IM_COL32(235, 70, 70, 240);
 		else if (notify.Type == Engine::EAnimNotifyType::CameraShake) markerColor = IM_COL32(240, 220, 70, 240);
+		else if (notify.Type == Engine::EAnimNotifyType::MeshToParticles) markerColor = IM_COL32(120, 210, 90, 240);
 
 		if (isStateNotify)
 		{
@@ -2574,6 +2594,7 @@ void AnimationTimelinePanel::DrawNotifyTrackRow(ImDrawList* drawList, int trackI
 		if (ImGui::MenuItem((ICON_FA_LAYER_GROUP " " + LOCAL_LABEL("Timeline.AddLayerNotify")).c_str())) AddNotifyAt(trackIdx, Engine::EAnimNotifyType::AnimatorLayer, m_AddTrackTime);
 		if (ImGui::MenuItem((ICON_FA_HOURGLASS_HALF " " + LOCAL_LABEL("Timeline.AddHitstopNotify")).c_str())) AddNotifyAt(trackIdx, Engine::EAnimNotifyType::Hitstop, m_AddTrackTime);
 		if (ImGui::MenuItem((ICON_FA_VIDEO " " + LOCAL_LABEL("Timeline.AddCameraShakeNotify")).c_str())) AddNotifyAt(trackIdx, Engine::EAnimNotifyType::CameraShake, m_AddTrackTime);
+		if (ImGui::MenuItem((ICON_FA_CUBE " " + LOCAL_LABEL("Timeline.AddMeshToParticlesNotify")).c_str())) AddNotifyAt(trackIdx, Engine::EAnimNotifyType::MeshToParticles, m_AddTrackTime);
 		if (m_NotifyContextOnItem)
 		{
 			auto* selected = GetSelectedNotify();

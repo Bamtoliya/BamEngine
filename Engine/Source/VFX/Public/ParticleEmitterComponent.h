@@ -50,6 +50,7 @@ namespace Engine
 		vec3 position = vec3(0.0f);
 		vec3 velocity = vec3(0.0f);
 		vec4 color = vec4(1.0f);
+		vec4 tint = vec4(1.0f); // 수명 색에 곱하는 입자별 색(메시→파티클 변환의 표면 색)
 		vec2 size = vec2(1.0f);
 		vec3 scale3D = vec3(1.0f);
 		f32 rotation = 0.0f;

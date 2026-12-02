@@ -12,6 +12,9 @@
 #include "Scene.h"
 #include "PlatformPath.h"
 #include "ParticleSystem.h"
+#include "StaticMeshRendererComponent.h"
+#include "MaterialInterface.h"
+#include "Mesh.h"
 #include "PostProcessPipeline.h"
 #include "FileDialogs.h"
 #include "ReflectionPropertyDrawer.h"
@@ -23,6 +26,8 @@
 #include <cmath>
 #include <fmt/format.h>
 #include "EditorSettings.h"
+#include "Editor_Macros.h"
+#include <imgui_stdlib.h>
 
 namespace
 {
@@ -140,6 +145,7 @@ void ParticleEditorPanel::ReleaseResourceDocument()
 	m_PreEditSnapshot.clear();
 	m_HasPreEditSnapshot = false;
 	m_SelectedEmitterIndex = -1;
+	m_RenamingEmitterIndex = -1;
 	const auto handle = m_EffectHandle.GetRawHandle();
 	m_EffectHandle.Reset();
 	SetupPreview();
@@ -267,9 +273,11 @@ float ParticleEditorPanel::GetTimelineDuration() const
 {
 	const auto* effect = m_EffectHandle.Get();
 	if (!effect) return 5.0f;
+	// 메시→파티클 미리보기 중이면 디졸브가 끝난 뒤 입자가 흩어질 1초까지 보이게 한다.
+	const float meshToParticlesEnd = m_MeshToParticlesSource ? m_MeshToParticlesStart + m_MeshToParticlesDuration + 1.0f : 0.0f;
 	const float explicitDuration = effect->GetPlaybackDuration();
-	if (explicitDuration > 0.0f) return std::max(explicitDuration, EditorUI::MinimumTimelineDuration);
-	float duration = 5.0f;
+	if (explicitDuration > 0.0f) return std::max({ explicitDuration, meshToParticlesEnd, EditorUI::MinimumTimelineDuration });
+	float duration = std::max(5.0f, meshToParticlesEnd);
 	for (const auto& emitter : effect->GetEmitters())
 	{
 		const float end = emitter.emissionStartTime + std::max(0.0f, emitter.emissionDuration);
@@ -293,6 +301,7 @@ void ParticleEditorPanel::Update(f32 dt)
 			for (int i = 0; i < 32 && m_SimulatedTime + 0.00001f < target; ++i)
 			{
 				const float step = std::min(1.0f / EditorUI::EffectTimelineFPS, target - m_SimulatedTime);
+				ApplyMeshToParticlesPreview(m_SimulatedTime + step);
 				Engine::ParticleSystem::SimulateSceneParticles(scene, step);
 				m_SimulatedTime += step;
 			}
@@ -308,6 +317,7 @@ void ParticleEditorPanel::Update(f32 dt)
 			const float delta = std::clamp(duration - m_SimulatedTime, 0.0f, std::max(0.0f, dt * m_PlayRate));
 			if (delta > 0.0f)
 			{
+				ApplyMeshToParticlesPreview(m_SimulatedTime + delta);
 				Engine::ParticleSystem::SimulateSceneParticles(scene, delta / m_PlayRate);
 				m_SimulatedTime += delta;
 			}
@@ -336,7 +346,11 @@ void ParticleEditorPanel::SetupPreview()
 	}
 
 	auto* effect = m_EffectHandle.Get();
-	if (!effect) return;
+	if (!effect)
+	{
+		SetupMeshToParticlesPreview();
+		return;
+	}
 
 	m_PreviewEntity = &m_PreviewWidget.CreateEntity(L"ParticleEffectPreview");
 	(void)scene->AddComponent<Engine::FlagComponent>(*m_PreviewEntity);
@@ -345,7 +359,49 @@ void ParticleEditorPanel::SetupPreview()
 	comp.playState = m_IsPlaying ? Engine::EParticlePlayState::Playing : Engine::EParticlePlayState::Paused;
 	comp.playRate = m_PlayRate;
 	comp.previewSeed = 1;
+	SetupMeshToParticlesPreview(); // 프리뷰 엔티티가 새로 생겼으므로 소스 연결을 다시 하고 시뮬레이션을 처음부터 시작한다.
+}
+
+void ParticleEditorPanel::SetupMeshToParticlesPreview()
+{
+	auto* scene = m_PreviewWidget.GetScene();
+	if (!scene) return;
+	if (m_MeshToParticlesSource)
+	{
+		(void)scene->DestroyEntity(*m_MeshToParticlesSource);
+		m_MeshToParticlesSource = nullptr;
+	}
+	m_MeshToParticlesHasNoise = false;
+	if (m_PreviewEntity)
+	{
+		auto& comp = scene->GetComponent<Engine::ParticleEffectComponent>(*m_PreviewEntity);
+		comp.surfaceMesh.Reset();
+		comp.surfaceEdge = {};
+		comp.stopEmission = false;
+		if (m_MeshToParticlesEnabled && m_MeshToParticlesMesh.IsValid())
+		{
+			// 소스와 이펙트 모두 원점·단위 변환이라 표면 위치가 그대로 맞는다.
+			m_MeshToParticlesSource = &m_PreviewWidget.CreateEntity(L"MeshToParticlesSource");
+			auto& renderer = scene->AddComponent<Engine::StaticMeshRendererComponent>(*m_MeshToParticlesSource);
+			renderer.meshHandle = m_MeshToParticlesMesh;
+			renderer.materialHandle = m_MeshToParticlesMaterial;
+			m_MeshToParticlesHasNoise = Engine::ParticleSystem::PrepareMeshToParticles(renderer, comp);
+		}
+	}
 	RestartSimulation();
+}
+
+void ParticleEditorPanel::ApplyMeshToParticlesPreview(float time)
+{
+	auto* scene = m_PreviewWidget.GetScene();
+	if (!scene || !m_PreviewEntity || !m_MeshToParticlesSource) return;
+	auto* renderer = scene->GetRegistry().try_get<Engine::StaticMeshRendererComponent>(m_MeshToParticlesSource->GetEntityHandle());
+	if (!renderer) return;
+	auto& comp = scene->GetComponent<Engine::ParticleEffectComponent>(*m_PreviewEntity);
+	const float end = m_MeshToParticlesStart + m_MeshToParticlesDuration;
+	const float progress = m_MeshToParticlesDuration > 0.0f ? (time - m_MeshToParticlesStart) / m_MeshToParticlesDuration : (time >= end ? 1.0f : 0.0f);
+	Engine::ParticleSystem::ApplyMeshToParticlesProgress(*renderer, comp, progress);
+	comp.stopEmission = time >= end; // 런타임 변환과 같이 디졸브가 끝나면 방출을 멈춘다
 }
 
 void ParticleEditorPanel::RestartSimulation()
@@ -360,6 +416,7 @@ void ParticleEditorPanel::RestartSimulation()
 	m_SimulatedTime = 0.0f;
 	m_TimelineSeek.reset();
 	m_FixedPreview = true;
+	ApplyMeshToParticlesPreview(0.0f);
 }
 
 void ParticleEditorPanel::ScrubTime(f32 targetTime)
@@ -573,13 +630,11 @@ void ParticleEditorPanel::DrawEmitterList()
 	const std::string filterLower = Engine::ToLowerStr(m_EmitterSearch);
 	// ── 이미터 목록: 3열 테이블 (체크박스 | 이름 | 삭제) ──
 	auto& emitters = effect->GetEmitters();
-	int deleteIndex = -1;
 	ImGuiTableFlags tableFlags = ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_NoSavedSettings;
-	if (ImGui::BeginTable("##EmitterListTable", 3, tableFlags))
+	if (ImGui::BeginTable("##EmitterListTable", 2, tableFlags))
 	{
 		ImGui::TableSetupColumn("##Enabled", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFrameHeight());
 		ImGui::TableSetupColumn("##Name", ImGuiTableColumnFlags_WidthStretch);
-		ImGui::TableSetupColumn("##Action", ImGuiTableColumnFlags_WidthFixed, EditorUI::GetIconButtonSize(ICON_FA_TRASH, true).x);
 		for (int i = 0; i < static_cast<int>(emitters.size()); ++i)
 		{
 			auto& em = emitters[i];
@@ -613,39 +668,67 @@ void ParticleEditorPanel::DrawEmitterList()
 			else if (em.triggerMode == Engine::EParticleEmitterTrigger::OnParentDeath)
 				label += " (" + LOCAL("ParticleEditor.TriggerOnDeath") + ")";
 
-			bool isSelected = (m_SelectedEmitterIndex == i);
-			label += "###Emitter";
-			ImGui::PushStyleColor(ImGuiCol_Text, ImGui::ColorConvertU32ToFloat4(
-				continuous ? IM_COL32(230, 130, 40, 220) : IM_COL32(130, 118, 235, 220)));
-			if (ImGui::Selectable(label.c_str(), isSelected, ImGuiSelectableFlags_None))
+			if (m_RenamingEmitterIndex == i)
 			{
-				m_SelectedEmitterIndex = i;
-				m_PreviewWidget.FocusTarget(Engine::vec3(0.0f, 1.0f, 0.0f), 4.5f);
+				if (m_FocusRenameInput) { ImGui::SetKeyboardFocusHere(); m_FocusRenameInput = false; }
+				ImGui::SetNextItemWidth(-FLT_MIN);
+				const bool enter = ImGui::InputText("##EmitterRename", &m_RenameDraft, ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll);
+				if (enter || ImGui::IsItemDeactivated())
+				{
+					if (!KEY_DOWN(Engine::EKeyCode::Escape)) RenameEmitter(i, m_RenameDraft);
+					m_RenamingEmitterIndex = -1;
+				}
 			}
-			ImGui::PopStyleColor();
-
-			// 컬럼 2: 삭제 아이콘 버튼 (투명 배경 + 호버 시 붉은색 강조, 우측 패딩 자동 확보)
-			ImGui::TableSetColumnIndex(2);
-			ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
-			ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.8f, 0.2f, 0.2f, 0.4f));
-			ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.9f, 0.1f, 0.1f, 0.7f));
-			if (EditorUI::SmallIconButton("Delete", ICON_FA_TRASH, "EditorCommon.Delete"))
+			else
 			{
-				deleteIndex = i;
+				const bool isSelected = (m_SelectedEmitterIndex == i);
+				label += "###Emitter";
+				ImGui::PushStyleColor(ImGuiCol_Text, ImGui::ColorConvertU32ToFloat4(
+					continuous ? IM_COL32(230, 130, 40, 220) : IM_COL32(130, 118, 235, 220)));
+				if (ImGui::Selectable(label.c_str(), isSelected, ImGuiSelectableFlags_None))
+				{
+					m_SelectedEmitterIndex = i;
+					m_PreviewWidget.FocusTarget(Engine::vec3(0.0f, 1.0f, 0.0f), 4.5f);
+				}
+				ImGui::PopStyleColor();
+				if (ImGui::IsItemClicked(ImGuiMouseButton_Right)) m_SelectedEmitterIndex = i; // 우클릭한 행을 대상으로
+				if (ImGui::BeginPopupContextItem("##EmitterContext"))
+				{
+					ACTION_MENU_ITEM((std::string(ICON_FA_PEN) + " " + LOCAL("EditorCommon.Rename")).c_str(), "ParticleTimeline.RenameEmitter");
+					ACTION_MENU_ITEM((std::string(ICON_FA_TRASH) + " " + LOCAL("EditorCommon.Delete")).c_str(), "ParticleTimeline.DeleteSelected");
+					ImGui::EndPopup();
+				}
 			}
-			ImGui::PopStyleColor(3);
-			if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", LOCAL_CSTR("EditorCommon.Delete"));
 
 			ImGui::PopID();
 		}
 		ImGui::EndTable();
 	}
+}
 
-	if (deleteIndex >= 0)
-	{
-		m_SelectedEmitterIndex = deleteIndex;
-		DeleteSelectedEmitter();
-	}
+bool ParticleEditorPanel::CanRenameSelectedEmitter() const
+{
+	const auto* effect = m_EffectHandle.Get();
+	return m_Open && effect && effect->GetEmitter(m_SelectedEmitterIndex) && m_RenamingEmitterIndex < 0;
+}
+
+void ParticleEditorPanel::BeginRenameSelectedEmitter()
+{
+	if (!CanRenameSelectedEmitter()) return;
+	m_RenamingEmitterIndex = m_SelectedEmitterIndex;
+	m_RenameDraft = m_EffectHandle.Get()->GetEmitter(m_SelectedEmitterIndex)->name;
+	m_FocusRenameInput = true;
+}
+
+void ParticleEditorPanel::RenameEmitter(int index, const std::string& newName)
+{
+	auto* effect = m_EffectHandle.Get();
+	auto* emitter = effect ? effect->GetEmitter(index) : nullptr;
+	if (!emitter || newName == emitter->name || newName.find_first_not_of(" \t") == std::string::npos) return;
+	if (m_HasPreEditSnapshot) PushSnapshot(LOCAL("History.Command.EditProperty"));
+	auto before = CaptureSnapshot();
+	emitter->name = newName;
+	m_History.Record(std::make_unique<ParticleEffectCommand>(effect, std::move(before), CaptureSnapshot(), LOCAL("EditorCommon.Rename"), nullptr));
 }
 
 void ParticleEditorPanel::DeleteSelectedEmitter()
@@ -662,6 +745,7 @@ void ParticleEditorPanel::DeleteSelectedEmitter()
 		else if (emitter.parentEmitterIndex > index) --emitter.parentEmitterIndex;
 	}
 	m_SelectedEmitterIndex = std::min(index, effect->GetEmitterCount() - 1);
+	m_RenamingEmitterIndex = -1;
 	m_History.Record(std::make_unique<ParticleEffectCommand>(effect, std::move(before), CaptureSnapshot(),
 		LOCAL("Action.Timeline.DeleteSelected"), [this] { InvalidateTimelinePreview(); }));
 	m_Timeline.Drag.reset();
@@ -803,36 +887,6 @@ void ParticleEditorPanel::DrawViewport()
 {
 	const ImVec2 viewSize = ImGui::GetContentRegionAvail();
 	m_PreviewWidget.Draw(viewSize);
-}
-
-void ParticleEditorPanel::DrawEmitterInspector()
-{
-	// 입력이 끝나면 이번 편집 세션을 이력 한 건으로 확정한다.
-	if (m_HasPreEditSnapshot && !ImGui::IsAnyItemActive() && !m_SplineDragging)
-		PushSnapshot(LOCAL("History.Command.EditProperty"));
-
-	auto* effect = m_EffectHandle.Get();
-	auto* emitter = effect ? effect->GetEmitter(m_SelectedEmitterIndex) : nullptr;
-	if (!emitter)
-	{
-		EditorUI::EmptyState("ParticleEditor.NoEmitterSelected");
-		return;
-	}
-
-	const auto& registry = Engine::ReflectionRegistry::Get().GetRegistry();
-	const auto object = reflection::ObjectView::From(*emitter);
-	const auto* type = registry.FindType(object);
-	if (!type)
-	{
-		EditorUI::EmptyState("Inspector.ValueUnavailable");
-		return;
-	}
-
-	ImGui::PushID(m_SelectedEmitterIndex);
-	ImGui::Text(ICON_FA_SLIDERS " %s [%s]", LOCAL_CSTR("CATEGORY_RENDER"), emitter->name.c_str());
-	ImGui::Separator();
-
-	// 그리기 전 상태. 이번 프레임에 처음 바뀌면 편집 세션의 시작 상태가 된다.
 	DrawSpawnShapeOverlay();
 }
 
@@ -891,6 +945,36 @@ void ParticleEditorPanel::DrawSpawnShapeOverlay()
 		m_HasPreEditSnapshot = true;
 	}
 	if (result.DragEnded) PushSnapshot(LOCAL("History.Command.EditProperty"));
+}
+
+void ParticleEditorPanel::DrawEmitterInspector()
+{
+	// 입력이 끝나면 이번 편집 세션을 이력 한 건으로 확정한다.
+	if (m_HasPreEditSnapshot && !ImGui::IsAnyItemActive() && !m_SplineDragging)
+		PushSnapshot(LOCAL("History.Command.EditProperty"));
+
+	auto* effect = m_EffectHandle.Get();
+	auto* emitter = effect ? effect->GetEmitter(m_SelectedEmitterIndex) : nullptr;
+	if (!emitter)
+	{
+		EditorUI::EmptyState("ParticleEditor.NoEmitterSelected");
+		return;
+	}
+
+	const auto& registry = Engine::ReflectionRegistry::Get().GetRegistry();
+	const auto object = reflection::ObjectView::From(*emitter);
+	const auto* type = registry.FindType(object);
+	if (!type)
+	{
+		EditorUI::EmptyState("Inspector.ValueUnavailable");
+		return;
+	}
+
+	ImGui::PushID(m_SelectedEmitterIndex);
+	ImGui::Text(ICON_FA_SLIDERS " %s [%s]", LOCAL_CSTR("CATEGORY_RENDER"), emitter->name.c_str());
+	ImGui::Separator();
+
+	// 그리기 전 상태. 이번 프레임에 처음 바뀌면 편집 세션의 시작 상태가 된다.
 	auto before = CaptureSnapshot();
 	bool changed = false;
 
@@ -941,4 +1025,49 @@ void ParticleEditorPanel::DrawSpawnShapeOverlay()
 	}
 
 	ImGui::PopID();
+	DrawMeshToParticlesPreview();
+}
+
+void ParticleEditorPanel::DrawMeshToParticlesPreview()
+{
+	ImGui::Spacing();
+	if (!ImGui::CollapsingHeader(LOCAL_CSTR("ParticleEditor.MeshToParticlesPreview"))) return;
+	ImGui::TextDisabled("%s", LOCAL_CSTR("ParticleEditor.MeshToParticlesHint"));
+
+	bool sourceChanged = false;
+	bool timingChanged = false;
+	if (EditorUI::BeginPropertyTable("MeshToParticlesPreview", EditorUI::InspectorPropertyTableStyle()))
+	{
+		EditorUI::PropertyRow("ParticleEditor.MeshToParticlesEnable");
+		sourceChanged |= ImGui::Checkbox("##MeshToParticlesEnable", &m_MeshToParticlesEnabled);
+		EditorUI::PropertyRow("ParticleEditor.MeshToParticlesMesh");
+		sourceChanged |= Editor::DrawInspectorResourcePicker(m_MeshToParticlesMesh, true);
+		EditorUI::PropertyRow("ParticleEditor.MeshToParticlesMaterial");
+		sourceChanged |= Editor::DrawInspectorResourcePicker(m_MeshToParticlesMaterial, true);
+		EditorUI::PropertyRow("ParticleEditor.MeshToParticlesStart");
+		ImGui::SetNextItemWidth(-FLT_MIN);
+		timingChanged |= ImGui::DragFloat("##MeshToParticlesStart", &m_MeshToParticlesStart, 0.01f, 0.0f, 60.0f, "%.2f s");
+		EditorUI::PropertyRow("ParticleEditor.MeshToParticlesDuration");
+		ImGui::SetNextItemWidth(-FLT_MIN);
+		timingChanged |= ImGui::DragFloat("##MeshToParticlesDuration", &m_MeshToParticlesDuration, 0.01f, 0.05f, 60.0f, "%.2f s");
+		EditorUI::EndPropertyTable();
+	}
+	m_MeshToParticlesStart = std::clamp(m_MeshToParticlesStart, 0.0f, 60.0f);
+	m_MeshToParticlesDuration = std::clamp(m_MeshToParticlesDuration, 0.05f, 60.0f);
+
+	if (sourceChanged) SetupMeshToParticlesPreview();
+	// 재생 중에는 다음 스텝부터 새 타이밍을 읽는다. 멈춰 있으면 현재 시간을 유지한 채 다시 시뮬레이션한다(ScrubTime은 재생을 멈춘다).
+	else if (timingChanged && !m_IsPlaying) InvalidateTimelinePreview();
+
+	if (!m_MeshToParticlesEnabled) return;
+	constexpr ImVec4 warningColor(1.0f, 0.75f, 0.3f, 1.0f);
+	const auto* effect = m_EffectHandle.Get();
+	const bool hasMeshSurface = effect && std::any_of(effect->GetEmitters().begin(), effect->GetEmitters().end(),
+		[](const Engine::ParticleEmitterData& e) { return e.enabled && e.spawnShape == Engine::EParticleSpawnShape::MeshSurface; });
+	if (!m_MeshToParticlesMesh.IsValid())
+		ImGui::TextColored(warningColor, "%s", LOCAL_CSTR("ParticleEditor.MeshToParticlesNeedMesh"));
+	else if (!hasMeshSurface)
+		ImGui::TextColored(warningColor, "%s", LOCAL_CSTR("ParticleEditor.MeshToParticlesNeedMeshSurface"));
+	else if (!m_MeshToParticlesHasNoise)
+		ImGui::TextColored(warningColor, "%s", LOCAL_CSTR("ParticleEditor.MeshToParticlesNoNoise"));
 }
