@@ -32,6 +32,7 @@ Engine·Render·Editor·Client 계획에서 무엇을 먼저 연결하고 무엇
 - [Utf8PathHandlingPlan.md](Utf8PathHandlingPlan.md): UTF-8 파일 경로, 다국어('새 폴더' 등) 입출력 및 비동기 파일 감시자(efsw) 크래시 방어 계획.
 - [EditorWorkflowAndInteractionPlan.md](EditorWorkflowAndInteractionPlan.md): PIE 에디터 시점 분리, 계층/인스펙터 전면화 연계, F/F2 상호작용 및 단축키(ShortcutManager) 일원화 계획.
 - [MeshAndSplineParticlePlan.md](MeshAndSplineParticlePlan.md): 메시 파티클 보강, 스플라인 파티클, 정적·스킨드 메시↔파티클 변환 계획(2026-12-02: P1·P2-a·P2-b 사용자 확인 완료, 스플라인 기즈모는 빌드 후 동작 보고, GPU 파티클 도입 방향 포함).
+- [EventBindingPlan.md](EventBindingPlan.md): 인스펙터 기반 이벤트 바인딩(함수·Native Script·그래프 대상, 트리거·UI 클릭·충돌 소스) 설계 및 구현 계획(2026-12-02: 1~4단계 PIE 확인, 5단계 사용자 확인 보고, 6단계 충돌 소스 코드 작성·미빌드).
 - [ParticleAndEffectSystemPlan.md](ParticleAndEffectSystemPlan.md): 모듈형 파티클 & 비주얼 이펙트 시스템, 물리 충돌/기류 상호작용 및 독립 에디터 계획.
 - [CompositeVisualEffectPlan.md](CompositeVisualEffectPlan.md): 계층형 통합 비주얼 이펙트 시스템(VFX Composite), 메쉬 이펙트/트레일/라이트 섬광 및 트랙 기반 오케스트레이터 계획.
 - [SpriteAnd2DSystemPlan.md](SpriteAnd2DSystemPlan.md): 스프라이트 시트 슬라이싱, 9-Slice/Filled 렌더링, 픽셀 퍼펙트 카메라, 2D 타일맵 시스템 및 애니메이션 자동 연동 계획.
@@ -46,7 +47,8 @@ Engine·Render·Editor·Client 계획에서 무엇을 먼저 연결하고 무엇
 - [DiskCacheDevelopmentPlan.md](DiskCacheDevelopmentPlan.md): 썸네일 디스크 캐시 및 엔진 전반(셰이더, DDC, 지형/물리) 디스크 영속성 통합 개발 계획.
 - [MaterialShaderGraphIntegrationPlan.md](MaterialShaderGraphIntegrationPlan.md): 머티리얼-셰이더 그래프 통합, 원클릭 진입 및 실시간 3D 프리뷰(PBR Live Hot-Reload) 개발 계획.
 - [ResourceEditorAsyncOpenPlan.md](ResourceEditorAsyncOpenPlan.md): 리소스 편집기 창 우선 표시, 백그라운드 문서 준비, 패널 공유 프레임 예산과 요청 수명 계획.
-- [TerrainSystemExpansionPlan.md](TerrainSystemExpansionPlan.md): 지형 데이터 저장·하이트맵 입출력·스플랫 레이어·팔레트·머티리얼 그래프 지형 도메인·지형 대응 내비게이션 계획.
+- [TerrainSystemExpansionPlan.md](TerrainSystemExpansionPlan.md): 지형 데이터 저장·하이트맵 입출력·스플랫 레이어·팔레트·머티리얼 그래프 지형 도메인·지형 대응 내비게이션 계획(T1~T4 기반).
+- [TerrainLandscapeAdvancementPlan.md](TerrainLandscapeAdvancementPlan.md): 터레인·랜드스케이프 고도화 가이드라인(데이터·바인딩·다중 뷰포트·SSOT·부분 업로드·UI) 및 단계별 개발 계획(L0 코어 안정화 ~ L5 식생 연동).
 - [MultiPlatformAndRHIExpansionPlan.md](MultiPlatformAndRHIExpansionPlan.md): `BuildTarget` 기반 멀티 플랫폼 패키징, 직접 구현 Vulkan RHI, WebGPU Web 빌드(빌드 패널), Slang PoC 통합 계획(계획만, 미구현).
 - [QtEditorMigrationPlan.md](QtEditorMigrationPlan.md): Qt 도입과 ImGui 단계적 대체(하이브리드) 계획. 창 프레임·폼형 패널은 Qt, 커스텀 편집기와 오버레이는 ImGui 유지(계획만, 미구현).
 - [BamEngineProgressScorecard-2026-12-01.md](BamEngineProgressScorecard-2026-12-01.md): 목표 대비 종합·영역별 진행도 채점표(주관적 추정, 가중치는 평가자 가정).
@@ -896,7 +898,7 @@ ctest --test-dir out/build/x64-ninja-debug -R "^RLSimulationCheck$" --output-on-
 
 ### 11.8 게임 제작 실전 보강·확인 항목 (공통 및 장르별)
 
-ProjectSlime의 다음 게임 제작 작업은 첫 코스, 체크포인트·리스폰, 클리어·재시작 순서로 진행한다. [ProjectSlime 첫 스테이지 개발 계획](ProjectSlimeStageDevelopmentPlan.md) 첫 코스의 클리어·재시작과 결과 화면까지 구현·1차 확인을 마쳤다(2026-12-01). 다음 엔진 작업으로 버튼 클릭이나 트리거 이벤트에 인스펙터에서 함수·Native Script 메서드·그래프를 연결하는 구조를 설계 중이다(구현 전). [이벤트 바인딩 설계](EventBindingPlan.md)
+ProjectSlime의 다음 게임 제작 작업은 첫 코스, 체크포인트·리스폰, 클리어·재시작 순서로 진행한다. [ProjectSlime 첫 스테이지 개발 계획](ProjectSlimeStageDevelopmentPlan.md) 첫 코스의 클리어·재시작과 결과 화면까지 구현·1차 확인을 마쳤다(2026-12-01). 인스펙터 이벤트 바인딩은 1~4단계(함수·그래프 대상, 트리거·UI 클릭 소스, 인스펙터 콤보) PIE 확인 및 5단계(Native Script 대상, `bamengine_add_game_module` 자동 Glob 파이프라인) 커밋(`da223c6c`, `1bf0b613`)을 마쳤고, 6단계(충돌 소스·값 인자)는 잔여다. [이벤트 바인딩 설계](EventBindingPlan.md)
 
 실제 게임 개발 단계에 진입할 때, 엔진 코어 기능과 별개로 게임플레이 완성도·조작감·출시 품질을 위해 사전 확인 또는 보강이 필요한 항목들을 전 장르 공통 기반과 장르별 특화 항목으로 나누어 정리한다.
 
