@@ -40,6 +40,10 @@ public:
 	bool IsAcceptsBlendMode(EBlendMode mode) const { return (m_Desc.acceptedBlendModes & mode) != EBlendMode::None || (mode == EBlendMode::PureAdditive && (m_Desc.acceptedBlendModes & EBlendMode::Additive) != EBlendMode::None); }
 	bool IsEnabled() const { return m_Desc.isEnabled; }
 	bool IsOrderIndependent() const { return m_Desc.orderIndependent; }
+	bool IsShadowTransmittance() const { return m_Desc.shadowTransmittance; }
+	// 이 불투명 섀도 패스의 반투명 그림자를 투과율 패스가 맡는 동안 true. 디더링으로 섀도맵에 쓰지 않는다.
+	bool UsesTransmittanceShadow() const { return m_UsesTransmittanceShadow; }
+	void SetUsesTransmittanceShadow(bool uses) { m_UsesTransmittanceShadow = uses; }
 	bool UsesPointSpriteSampling() const { return m_PointSpriteSampling; }
 	// 레이트레이싱이 차폐를 맡는 캐스터를 제외하는지. 방향광 그림자 패스는 캐스케이드, 점광원 그림자 패스는 큐브맵에 적용한다.
 	bool SkipsRaytracedShadowCasters() const { return m_SkipsRaytracedShadowCasters; }
@@ -127,6 +131,7 @@ private:
 	std::unordered_map<uint32, wstring> m_PassTextures;
 	bool m_PointSpriteSampling = false;
 	bool m_SkipsRaytracedShadowCasters = false;
+	bool m_UsesTransmittanceShadow = false;
 	bool m_SkipsRaytracedSpotCasters = false;
 #pragma endregion
 };

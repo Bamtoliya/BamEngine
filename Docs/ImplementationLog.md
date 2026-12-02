@@ -119,6 +119,16 @@ This document tracks implementation details, architectural decisions, and techni
 - 검사: `MeshSurfaceSamplerCheck`(정사각형 분포, 면적 비례, 결정성·보간, 잘못된 입력, 삼각형 상한)를 `Checks.cmake`에 등록.
 - 미검증: 빌드, 리플렉션·로캘 JSON 재생성, `MeshSurfaceSamplerCheck`, `BuildFromMesh`와 실제 `Mesh` 연결(원본 스트림 보관 여부), 에디터 인스펙터의 형상 표시와 `EDITCONDITION`, 기존 `.bameffect` 재생 불변, Local 시뮬레이션 공간에서의 Sphere·Box 모양. `MeshSurface` 형상 연결은 P2.
 
+### [2026-12-01] 반투명 투과율 섀도맵 (S6, 코드 작성만 — 빌드·실행 전)
+
+- 배경: 디더링 반투명 그림자는 섀도맵 필터가 평균을 내야 농도가 나와 노이즈가 드러났다(유리에서 확인). 반투명 캐스터를 불투명 섀도맵에 섞지 않고 별도의 투과율 맵으로 분리했다.
+- 구조: `DeferredSceneRenderer::SubmitTranslucentShadowMap`이 방향 섀도 패스 뒤에 `*_TransmittancePass`(섀도 패스, `RenderPassDesc::shadowTransmittance`)를 둔다. 같은 아틀라스(캐스케이드 3 + 스포트)를 같은 카메라로 한 번 더 그리되, 색 타깃 `*_Depth_Transmittance`(R16G16B16A16_UNORM)에 `shadowTransmittancePS`가 투과율(`1 − 알파`)을 rgb에, 광원 깊이를 a에 쓴다. 블렌드는 rgb `dst × src`(곱셈), a는 최솟값이라 겹친 캐스터의 투과율이 곱해지고 가장 앞 깊이가 남는다. 깊이 타깃은 불투명 섀도맵을 읽기만 해 불투명에 가려진 반투명 캐스터는 버려진다. 컬링은 끈다.
+- 라우팅: `MeshRenderSystem::IsDitheredShadowCaster`가 투과율 패스에는 알파 반투명 정적·스킨드 메시를 그대로 보내고(`Renderer::UsesMaskedShadow` 확인 포함), 투과율 패스가 맡는 불투명 섀도 패스(`RenderPass::UsesTransmittanceShadow`)에는 디더링 캐스터를 보내지 않는다. 스플라인 메시는 투과율 패스에서 제외한다. 포인트 라이트와 투과율 맵을 쓸 수 없는 경우(셰이더 없음, DirectX12 외, 끔)는 기존 디더링으로 돌아간다.
+- 조명: `lightingPS`가 space1 t5의 맵을 읽어(`UseTranslucentShadow`) `EvaluateCascadeShadow`·`CalcSpotShadowFactor`의 필터 결과에 곱한다. 8탭으로 텍셀을 보간 없이 읽고, 받는 면보다 광원 쪽(`a < 깊이 − bias`)에 있는 반투명 표면의 투과율만 평균한다. 불투명 차폐가 없는 곳에서도 적용되도록 PCSS 블로커 탐색 실패 시에도 이 값을 반환한다.
+- API: `DeferredSceneRenderer::SetTranslucentShadowMapEnabled`(기본 켜짐), `IsTranslucentShadowMapActive`. 새 파일 `shadowTransmittancePS.hlsl`, `DeferredProfileShaders.cpp` 목록에 추가.
+- 한계: 포인트 라이트는 투과율 맵이 없어 디더링이다. 투과율은 무채색이다(틴트·색 그림자 없음). 투과율 맵은 아틀라스와 같은 크기의 RGBA16(해상도 4096이면 128 MiB)이라 메모리를 더 쓴다. 스포트의 투영 깊이는 비선형이라 16비트 UNORM으로는 먼 거리에서 앞뒤 판정이 거칠 수 있다. 반투명 캐스터가 많은 겹침은 `1 − 알파`를 곱해서 쌓는다(물리적으로 맞지만 한 장짜리 빈 유리도 알파만큼 어둡다). 셰이더 그래프 반투명·사용자 그림자 셰이더 재질은 계속 그림자를 드리우지 않는다.
+- 미검증: 빌드, 새 셰이더 `shadowTransmittancePS.cso`, 유리 그림자 노이즈 제거와 농도, 유리 위·아래에 있는 받는 면(유리 자신이 그림자를 받지 않는지), 스포트 광원의 반투명 그림자, 캐스케이드 경계, 레이트레이싱 그림자와의 합성, 패스 켜고 끌 때(DoF처럼 설정 변경) 타깃 해제, 에디터 뷰포트 여러 개에서의 패스 순서, 투과율 패스의 GPU 시간과 메모리.
+
 ### [2026-12-01] 반투명·바다·부력 1차 실행 검증 결과와 열린 문제
 
 사용자가 에디터에서 직접 확인한 결과다(빌드 통과 후, 아래 항목은 화면 관찰이며 GPU 시간·로그는 확인하지 않았다).
@@ -127,7 +137,7 @@ This document tracks implementation details, architectural decisions, and techni
 |---|---|
 | 알파 블렌드 판자 그림자 | 보인다. 노이즈(디더링)가 조금 눈에 띈다. 기존 Masked·불투명 그림자는 이전과 같다. |
 | 유리 그림자 | **문제**: 알파에 비해 너무 선명하다(반투명답지 않게 진하다). |
-| 파티클 | **문제**: 파티클 이펙트 편집기를 포함해 여러 곳에서 파티클이 렌더링되지 않는다. |
+| 파티클 | 원인 확인(이번 묶음과 무관): 메쉬 핸들을 할당한 파티클에 기본 스프라이트 재질을 쓰면 안 보인다. 메쉬용 재질로 바꾸면 보인다. |
 | 반투명 DoF | 통과: 수면·유리에도 초점 거리가 적용되고, DoF를 끄면 효과가 사라진다. |
 | 반투명 TAA 모션 벡터 | 판단 불가: 차이가 잘 드러나지 않는다(이전 작업 이후 계속 미확인). |
 | 바다(쇄파·해안 거품·수평선 페이드) | 판단 불가: 노이즈가 눈에 띄어 거품·페이드를 구분하기 어렵다. |
@@ -137,8 +147,8 @@ This document tracks implementation details, architectural decisions, and techni
 
 **열린 문제와 정적 분석 후보**(모두 미확정, 재현·실험으로 확인해야 한다)
 
-1. 파티클 미표시: 이번 변경 이전 커밋(`1ac4c53b`)과 비교해 이번 묶음이 원인인지부터 가른다. 후보는 (a) `Renderer::RenderMeshes`의 다층 굴절 재복사 경로(`flushBatch`의 `lastMaterial/lastPipeline` 초기화, 패스 끊기), (b) `PrepareMeshPipelineDesc`의 OIT 블렌드 강제(`m_OrderIndependentDraw` 플래그가 파티클 그리기에 새는지), (c) `MeshRenderSystem`의 `AcceptsMeshBlendMode`·`CollectVFXViewportTargets`의 OIT 패스 건너뛰기, (d) `_TranslucentDepthPass`/OIT 패스가 반투명 패스 앞뒤로 끼면서 생긴 렌더 타깃·깊이 상태 변화. OIT를 끈 상태·DoF를 끈 상태에서도 재현되는지가 가장 싼 첫 구분이다.
-2. 유리 그림자 농도: 디더링은 알파 기준 IGN이라 평균 농도는 알파와 같아야 하는데 유리가 너무 진하다. 후보는 유리 재질의 알파 값 또는 `MATERIAL_ALPHA_CUTOFF` 비트가 0이 아니라 일반 Masked 경로로 가는 경우, 섀도맵 PCF가 디더링을 뭉개 평균이 아닌 최댓값처럼 보이는 경우, 같은 유리를 불투명 그림자 패스와 Masked 패스에 이중 제출하는 경우.
+1. 파티클 미표시(해결된 오진): 기본 파티클 재질(`ParticleMaterial_AlphaBlend`·`_Additive`)은 버텍스 셰이더가 `gbufferSpriteVS`라 인스턴스 버퍼를 `SpriteInstanceData`(112바이트)로 읽는다. 메쉬 핸들이 있는 파티클은 `SubmitStatic` 경로로 96바이트 `InstanceData`를 보내므로 레이아웃이 맞지 않아 안 보인다. 사용자가 메쉬용 재질로 바꾸면 보임을 확인했다. 이번 변경과 무관한 기존 한계다. 남은 일: 메쉬 파티클에 재질을 비워 두면 메쉬용 기본 재질을 쓰거나, 메쉬용 파티클 재질을 따로 두는 개선(미정).
+2. 유리 그림자 농도(노이즈는 투과율 섀도맵으로 대체 중, 아래 항목): 디더링은 알파 기준 IGN이라 평균 농도는 알파와 같아야 하는데 유리가 너무 진하다. 후보는 유리 재질의 알파 값 또는 `MATERIAL_ALPHA_CUTOFF` 비트가 0이 아니라 일반 Masked 경로로 가는 경우, 섀도맵 PCF가 디더링을 뭉개 평균이 아닌 최댓값처럼 보이는 경우, 같은 유리를 불투명 그림자 패스와 Masked 패스에 이중 제출하는 경우.
 3. 부력 튐: 기본값 `BodyVolume = 1 m³`, `FluidDensity = 1000`이면 최대 부력이 약 9810 N인데 강체 질량이 1 kg 수준이면 평형 잠김 비율이 `질량 / (밀도 × 부피) ≈ 0.001`이라 폰툰이 거의 물 위에서 평형을 찾아야 하고, 반지름 0.25 m 구간에서 힘이 급변해 거의 스프링 강성이 무한한 계가 된다. 기본 항력(50, 20)으로는 못 잡는다. 후보 해결은 `BodyVolume`을 `질량 / (밀도 × 목표 잠김 비율)`에 맞추거나(수동), 질량에서 자동 계산하는 옵션을 두거나, 항력을 임계 감쇠에 맞추는 것이다. `WaterSurfaceCheck`의 평형 안착 검사는 질량·부피를 맞춘 경우만 확인한다.
 4. 바다·다층 굴절·TAA 모션 벡터: 노이즈 때문에 판단하지 못했다. 노이즈의 정체(TAA 지터 잔상인지, 거품 노이즈 텍스처인지, 시간 변화)를 먼저 구분한 뒤 다시 확인한다.
 

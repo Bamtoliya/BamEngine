@@ -178,6 +178,8 @@ public:
 	// 정적 메시 섀도 패스의 엔진 기본 셰이더. 재질의 그림자 셰이더가 기본값인지 판정할 때 사용한다.
 	class Shader* GetDefaultShadowDepthVertexShader();
 	class Shader* GetDefaultShadowDepthPixelShader();
+	// 반투명 투과율 섀도맵용 픽셀 셰이더(shadowTransmittancePS)를 쓸 수 있는지
+	bool HasShadowTransmittanceShader();
 	class Shader* GetDefaultShadowDepthSkinningVertexShader();
 	// 섀도 패스에서 알파로 구멍을 낼 수 있는 재질인지. 알파 식을 아는 엔진 기본 GBufferPS를 쓰는 Masked 재질과
 	// 셰이더 그래프가 아닌 AlphaBlend·NonPremultiplied 재질(디더링)을 지원한다. MeshRenderSystem이 반투명 캐스터 제출 여부를 정할 때도 쓴다.
@@ -204,6 +206,8 @@ private:
 private: // 순서 무관 투명·다층 굴절
 	// 순서 무관 투명 패스를 그리는 동안 true. 메시 파이프라인이 머티리얼 블렌드 대신 누적 블렌드를 쓴다.
 	bool m_OrderIndependentDraw = false;
+	// 반투명 투과율 섀도 패스를 그리는 동안 true. 메시 파이프라인이 투과율 곱셈·최소 깊이 블렌드와 투과율 픽셀 셰이더를 쓴다.
+	bool m_ShadowTransmittanceDraw = false;
 	// 다층 굴절용. 반투명 패스를 끊고 다시 열 때 패스 상태를 다시 묶는다. 해당 패스를 그리는 동안만 설정된다.
 	std::function<EResult()> m_PassStateRebind;
 private: //ECS Based Render Queue
@@ -238,6 +242,7 @@ private:
 	ResourceHandle<Shader> m_MaskedShadowDepthVS;
 	ResourceHandle<Shader> m_MaskedShadowDepthSkinningVS;
 	ResourceHandle<Shader> m_MaskedShadowDepthPS;
+	ResourceHandle<Shader> m_ShadowTransmittancePS;
 #pragma endregion
 };
 END

@@ -55,7 +55,8 @@ struct LightingPassData
     uint PointShadowLight;
     uint UseRaytracedReflections; // 1이면 t15의 반사를 환경광 반사 대신 합성한다
     uint UseAmbientOcclusion;     // 1이면 t13의 앰비언트 오클루전(r)을 환경광에 곱한다
-    uint3 _AmbientOcclusionPad;
+    uint UseTranslucentShadow;    // 1이면 t5(space1)의 투과율 섀도맵을 섀도맵 필터에 곱한다
+    uint2 _TranslucentShadowPad;
     ProbeGILightingData ProbeGI;  // Enabled가 1이면 space1 t2·t3의 아틀라스로 볼륨 안의 확산 환경광을 바꾼다
 };
 
@@ -85,6 +86,8 @@ Texture2D<float4> gProbeIrradianceAtlas : register(t2, space1);
 Texture2D<float4> gProbeDistanceAtlas : register(t3, space1);
 // 프로브 상태(rgb 벽 속에서 옮긴 거리, a 사용 여부). probeGIRelocateRTCS가 쓴다.
 Texture2D<float4> gProbeData : register(t4, space1);
+// 반투명 캐스터의 투과율 섀도맵(방향·스포트 아틀라스와 같은 배치). rgb = 광원 쪽에서 쌓은 투과율, a = 가장 앞 반투명 표면의 광원 깊이(없으면 1).
+Texture2D<float4> gShadowTransmittance : register(t5, space1);
 
 static const float PI = 3.14159265359f;
 static const uint INVALID_LIGHT_INDEX = 0xFFFFFFFFu;
@@ -198,6 +201,26 @@ bool FindBlocker(float3 projCoord, float depthBias, float2 searchRadius, float2x
 	return true;
 }
 
+// 받는 면보다 광원 쪽에 있는 반투명 표면의 투과율을 필터 반지름 안에서 평균한다. 투과율 맵은 노이즈 없이 매끈해 8탭이면 충분하다.
+// 깊이(a)가 받는 면보다 뒤인 표면은 이 면을 가리지 않으므로 무시한다.
+float SampleTranslucentTransmittance(float2 atlasUV, float receiverDepth, float depthBias, float2 minUV, float2 maxUV, float2x2 rot, float2 texelSize, float filterRadius)
+{
+	if (gLightingData.UseTranslucentShadow == 0u)
+		return 1.0f;
+	uint width, height;
+	gShadowTransmittance.GetDimensions(width, height);
+	float transmittance = 0.0f;
+	[unroll]
+	for (int i = 0; i < 8; ++i)
+	{
+		float2 sampleUV = clamp(atlasUV + mul(rot, VOGEL_DISK_16[i * 2]) * filterRadius, minUV, maxUV);
+		// 깊이를 보간하면 경계에서 잘못 판정하므로 텍셀을 그대로 읽는다.
+		float4 texel = gShadowTransmittance.Load(int3(min(uint2(sampleUV * float2(width, height)), uint2(width - 1u, height - 1u)), 0));
+		transmittance += (texel.a < receiverDepth - depthBias) ? texel.r : 1.0f;
+	}
+	return transmittance / 8.0f;
+}
+
 // ── 캐스케이드 디버그 시각화 매크로 (1로 설정 시 영역별 RGB 틴트 출력) ──
 #define DEBUG_CASCADE_COLORS 0
 
@@ -274,12 +297,14 @@ float EvaluateCascadeShadow(uint cascadeIndex, float3 biasedWorldPos, float dept
 	float2 maxUV = atlasOffset + 0.5f - texelSize * 1.5f;
 
 	float filterRadiusScale = texelSize.x * SHADOW_MIN_FILTER_TEXELS;
+	// 반투명 캐스터는 불투명 섀도맵과 별개로 곱한다. 불투명 차폐가 없어도 적용해야 하므로 먼저 구한다.
+	const float translucent = SampleTranslucentTransmittance(atlasUV, projection.z, depthBias, minUV, maxUV, rot, texelSize, filterRadiusScale);
 	if (sourceSize > 0.0f)
 	{
 		float avgBlockerDepth = 0.0f;
 		if (!FindBlocker(atlasProj, depthBias, texelSize * SHADOW_MAX_FILTER_TEXELS, rot, minUV, maxUV, avgBlockerDepth))
 		{
-			return 1.0f;
+			return translucent;
 		}
 
 		// 직교 투영이라 월드 1m당 깊이와 아틀라스 UV 변화가 위치와 무관하다(아틀라스는 캐스케이드마다 절반 크기).
@@ -300,7 +325,7 @@ float EvaluateCascadeShadow(uint cascadeIndex, float3 biasedWorldPos, float dept
 		visibility += (projection.z - depthBias <= closestDepth) ? 1.0f : 0.0f;
 	}
 
-	return visibility / 16.0f;
+	return visibility / 16.0f * translucent;
 }
 
 float3 GetCascadeDebugColor(float3 worldPosition)
@@ -470,12 +495,14 @@ float CalcSpotShadowFactor(Light light, float3 worldPosition, float3 normal, flo
 	// 광원 크기가 있으면 가리는 물체까지의 거리로 반그림자 폭을 정한다(PCSS).
 	float filterRadiusScale = texelSize.x * SHADOW_MIN_FILTER_TEXELS;
 	const float sourceSize = max(light.SourceSize, 0.0f);
+	// 반투명 캐스터는 불투명 섀도맵과 별개로 곱한다(원근 깊이도 같은 투영 값이라 그대로 비교한다).
+	const float translucent = SampleTranslucentTransmittance(atlasUV, projection.z, depthBias, minUV, maxUV, rot, texelSize, filterRadiusScale);
 	if (sourceSize > 0.0f)
 	{
 		float avgBlockerDepth = 0.0f;
 		if (!FindBlocker(atlasProj, depthBias, texelSize * SHADOW_MAX_FILTER_TEXELS, rot, minUV, maxUV, avgBlockerDepth))
 		{
-			return 1.0f;
+			return translucent;
 		}
 
 		// 원근 투영의 w는 광원에서의 거리(뷰 z)이고, 받는 면에서 월드 1m는 아틀라스 UV로 0.25 * |행 0| / w다.
@@ -497,7 +524,7 @@ float CalcSpotShadowFactor(Light light, float3 worldPosition, float3 normal, flo
 		visibility += (projection.z - depthBias <= closestDepth) ? 1.0f : 0.0f;
 	}
 
-	return visibility / 16.0f;
+	return visibility / 16.0f * translucent;
 }
 
 static const float3 CUBE_SAMPLE_OFFSETS[20] = {

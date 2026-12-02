@@ -81,5 +81,7 @@ struct RenderPassDesc
 	RenderPassID requireNonEmptyPassID = INVALID_PASS_ID;
 	// true면 이 패스의 메시를 순서 무관 투명(가중 평균)으로 누적한다. 머티리얼 블렌드 대신 색×알파와 알파를 더하는 블렌드를 쓰고 깊이는 쓰지 않는다.
 	bool orderIndependent = false;
+	// true면 섀도 패스가 깊이 대신 반투명 캐스터의 투과율(rgb)과 가장 앞 깊이(a, 최솟값 블렌드)를 색 타깃에 기록한다. 깊이 타깃은 불투명 섀도맵을 읽기만 한다.
+	bool shadowTransmittance = false;
 };
 END

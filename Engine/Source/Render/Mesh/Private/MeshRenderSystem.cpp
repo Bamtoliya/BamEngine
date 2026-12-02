@@ -56,12 +56,16 @@ namespace
         return pass.IsAcceptsBlendMode(mode);
     }
 
-    // 불투명을 받는 그림자 패스가 받지 않는 알파 반투명 재질이면 디더링 캐스터 후보다. 메시 조건은 Renderer::UsesMaskedShadow가 따로 확인한다.
+    // 알파 반투명 재질이 알파 식을 쓰는 섀도 캐스터로 제출될 후보인지. 메시 조건은 Renderer::UsesMaskedShadow가 따로 확인한다.
+    // 투과율 패스는 반투명 캐스터를 직접 받고, 불투명 섀도 패스는 투과율 패스가 맡지 않을 때만 디더링 알파 캐스터로 받는다.
     bool IsDitheredShadowCaster(const RenderPass& pass, const MaterialInterface& material)
     {
         const EBlendMode mode = material.GetBlendMode();
-        return pass.GetPassType() == ERenderPassType::Shadow && IsDitheredShadowBlendMode(mode) &&
-            !pass.IsAcceptsBlendMode(mode) && pass.IsAcceptsBlendMode(EBlendMode::Opaque);
+        if (pass.GetPassType() != ERenderPassType::Shadow || !IsDitheredShadowBlendMode(mode))
+            return false;
+        if (pass.IsShadowTransmittance())
+            return true;
+        return !pass.UsesTransmittanceShadow() && !pass.IsAcceptsBlendMode(mode) && pass.IsAcceptsBlendMode(EBlendMode::Opaque);
     }
 
     struct SplineMeshSceneCache
@@ -341,6 +345,9 @@ void MeshRenderSystem::OnSubmit(entt::registry& registry, const vector<Scene*>& 
                 for (const auto& target : targets)
                 {
                     if (target.pass->GetPassType() == ERenderPassType::Shadow && !meshRenderer.castShadow)
+                        continue;
+                    // 투과율 섀도 패스는 알파 식을 아는 메시만 받는다. 스플라인 메시는 제외한다.
+                    if (target.pass->IsShadowTransmittance())
                         continue;
 
                     if (!AcceptsMeshBlendMode(*target.pass, target.viewHasOrderIndependent, material->GetBlendMode()))

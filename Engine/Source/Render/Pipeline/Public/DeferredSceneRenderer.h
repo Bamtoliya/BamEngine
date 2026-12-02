@@ -18,6 +18,7 @@ BEGIN(Engine)
 
 class RHIBuffer;
 class RHIPipeline;
+class RenderPass;
 class Scene;
 struct SkyAtmosphereData;
 
@@ -110,6 +111,10 @@ public:
 	void SetOrderIndependentTransparency(bool enabled);
 	// 마지막 Submit에서 실제로 쓰였는지
 	bool IsOrderIndependentTransparencyActive() const;
+	// 켜면(기본) 방향·스포트 섀도맵과 같은 크기의 투과율 섀도맵(RGBA16 UNORM)에 알파 반투명 캐스터를 기록하고 조명이 곱한다.
+	// 끄거나 쓸 수 없으면 반투명 캐스터를 불투명 섀도맵에 디더링으로 쓴다. 포인트 라이트는 항상 디더링이다.
+	void SetTranslucentShadowMapEnabled(bool enabled) { m_TranslucentShadowRequested = enabled; }
+	bool IsTranslucentShadowMapActive() const { return m_TranslucentShadowActive; }
 
 private:
 	SkyAtmosphereData BuildSkyAtmosphereData(Scene* scene);
@@ -152,6 +157,8 @@ private:
 	// 순서 무관 투명: 반투명 패스 뒤에 누적 패스(알파 메시를 누적 블렌드로 그림)와 합성 패스(평균 색·덮는 정도로 장면에 섞음)를 둔다.
 	// TAA 패스보다 먼저 등록해야 하므로 처음 Submit에 항상 만들고, 꺼진 동안은 두 패스를 끈다.
 	bool EnsureOrderIndependentPasses(RenderPassID transparentPass, const std::wstring& prefix);
+	// 반투명 투과율 섀도맵: 방향 섀도 패스 뒤에 같은 아틀라스(캐스케이드·스포트)를 투과율로 한 번 더 그리는 섀도 패스를 둔다.
+	void SubmitTranslucentShadowMap(RenderPass* shadowPass, const CameraBuffer& viewCamera, const DeferredScenePassBindings& passes);
 	void SubmitOrderIndependentTransparency(const CameraBuffer& sceneCamera, const DeferredScenePassBindings& passes);
 	bool EnsureTemporalAAPasses(RenderPassID geometryPass, RenderPassID transparentPass, const std::wstring& prefix);
 	bool EnsureDistortionPasses(RenderPassID transparentPass, const std::wstring& prefix, const std::wstring& colorName, const std::wstring& copyName);
@@ -265,6 +272,11 @@ private:
 	bool m_OitActive = false;
 	bool m_OitShaderMissing = false;
 	bool m_OitFailureLogged = false;
+	RenderPassID m_ShadowTransmittancePassID = INVALID_PASS_ID;
+	std::wstring m_TranslucentShadowTargetName;
+	bool m_TranslucentShadowRequested = true;
+	bool m_TranslucentShadowActive = false;
+	bool m_TranslucentShadowFailureLogged = false;
 
 	// 디스토션 V2: 오프셋 버퍼(R16G16_FLOAT) 기록 패스 및 HDR 씬 컬러 합성 패스
 	RenderPassID m_DistortionWritePassID = INVALID_PASS_ID;

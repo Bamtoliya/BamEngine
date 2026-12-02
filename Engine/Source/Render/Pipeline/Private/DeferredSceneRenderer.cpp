@@ -58,6 +58,7 @@ namespace
 	constexpr Engine::uint32 ProbeGIIrradianceSlot = 2;
 	constexpr Engine::uint32 ProbeGIDistanceSlot = 3;
 	constexpr Engine::uint32 ProbeGIProbeDataSlot = 4; // gProbeData(t4, space1)
+	constexpr Engine::uint32 TranslucentShadowSlot = 5; // gShadowTransmittance(t5, space1)
 
 	struct DeferredLightingPassData
 	{
@@ -79,7 +80,8 @@ namespace
 		uint32 PointShadowLight = INVALID_SHADOW_LIGHT;
 		uint32 UseRaytracedReflections = 0u;
 		uint32 UseAmbientOcclusion = 0u; // 1이면 t13의 앰비언트 오클루전을 환경광에 곱한다
-		uint32 AmbientOcclusionPad[3] = {};
+		uint32 UseTranslucentShadow = 0u; // 1이면 space1 t5의 투과율 섀도맵(rgb 투과율, a 가장 앞 반투명 깊이)을 섀도맵 필터에 곱한다
+		uint32 TranslucentShadowPad[2] = {};
 		ProbeGILightingData ProbeGI{};
 	};
 	static_assert(sizeof(DeferredLightingPassData) == 624);
@@ -433,7 +435,7 @@ void Engine::DeferredSceneRenderer::Free()
 	for (auto*& buffer : m_LocalLightBuffer)
 		Safe_Release(buffer);
 	m_LightingPipeline = nullptr;
-	for (RenderPassID* pass : { &m_TemporalPassID, &m_TranslucentMotionPassID, &m_MotionPassID, &m_DecalPassID, &m_ForwardDecalPassID, &m_TranslucentDepthPassID, &m_OitAccumPassID, &m_OitCompositePassID, &m_DistortionWritePassID, &m_DistortionCompositePassID })
+	for (RenderPassID* pass : { &m_TemporalPassID, &m_TranslucentMotionPassID, &m_MotionPassID, &m_DecalPassID, &m_ForwardDecalPassID, &m_TranslucentDepthPassID, &m_OitAccumPassID, &m_OitCompositePassID, &m_ShadowTransmittancePassID, &m_DistortionWritePassID, &m_DistortionCompositePassID })
 	{
 		if (*pass != INVALID_PASS_ID && Engine::RenderPassManager::IsCreated())
 			Engine::RenderPassManager::Get().RemoveRenderPass(*pass);
@@ -456,6 +458,8 @@ void Engine::DeferredSceneRenderer::Free()
 	m_TranslucentDepthActive = false;
 	removeTarget(m_OitTargetName);
 	m_OitActive = false;
+	removeTarget(m_TranslucentShadowTargetName);
+	m_TranslucentShadowActive = false;
 	for (auto& name : m_ReflectionTargetNames)
 		removeTarget(name);
 	m_ReflectionHistory.Reset();
@@ -570,6 +574,7 @@ void Engine::DeferredSceneRenderer::Submit(const CameraBuffer& cameraBuffer, Sce
 	}
 	if (shadowPass && shadowPass->IsEnabled())
 		renderer.RegisterShadowPassForView(shadowPass, cameraBuffer, passes.Geometry);
+	SubmitTranslucentShadowMap(shadowPass, cameraBuffer, passes);
 
 	auto* pointShadowPass = rpm.GetRenderPassByID(passes.PointShadow);
 	if (pointShadowPass)
@@ -1105,6 +1110,15 @@ void Engine::DeferredSceneRenderer::SubmitLightingPass(const CameraBuffer& camer
 			// 8-3. 앰비언트 오클루전 결과 (t13). 그림자·반사·프로브 Compute가 TLAS를 쓰고 난 뒤에 묶는다.
 			if (ambientOcclusionTexture && Engine::IsSuccess(rhi->BindTextureSampler(ambientOcclusionTexture, sampler, AmbientOcclusionSlot)))
 				lightingData.UseAmbientOcclusion = 1u;
+			// 8-4. 반투명 투과율 섀도맵 (t5, space1). 쓰지 못하면 셰이더가 섀도맵 필터만 쓴다.
+			Engine::RHITexture* translucentShadowTexture = nullptr;
+			if (m_TranslucentShadowActive)
+			{
+				if (auto* translucentShadow = rtMgr.GetRenderTarget(m_TranslucentShadowTargetName))
+					translucentShadowTexture = translucentShadow->GetTexture();
+			}
+			if (translucentShadowTexture && Engine::IsSuccess(rhi->BindTextureSampler(translucentShadowTexture, sampler, TranslucentShadowSlot)))
+				lightingData.UseTranslucentShadow = 1u;
 			// 9. 조명 패스 상수 버퍼 바인딩 (slot 3 -> b1, space3)
 			if (Engine::IsFailure(rhi->BindConstantBuffer(&lightingData, sizeof(lightingData), 3)))
 				return Engine::EResult::Fail;
@@ -1117,6 +1131,9 @@ void Engine::DeferredSceneRenderer::SubmitLightingPass(const CameraBuffer& camer
 			// t13에 남은 AO가 다른 뷰포트의 TLAS 바인딩과 겹치지 않게 비운다(이미 기록한 Draw에는 영향이 없다).
 			if (ambientOcclusionTexture)
 				(void)rhi->BindTexture(nullptr, AmbientOcclusionSlot);
+			// 다음 프레임에 투과율 패스가 이 타깃에 쓰므로 읽기 바인딩을 남기지 않는다.
+			if (translucentShadowTexture)
+				(void)rhi->BindTexture(nullptr, TranslucentShadowSlot);
 			// 다음 프레임 갱신 Compute가 같은 아틀라스에 쓰므로 읽기 바인딩을 남기지 않는다.
 			if (probeGIBound)
 			{
@@ -1920,6 +1937,80 @@ void Engine::DeferredSceneRenderer::SetTranslucentDepthEnabled(bool enabled)
 const std::wstring& Engine::DeferredSceneRenderer::GetTranslucentDepthRTName() const
 {
 	return m_TranslucentDepthActive ? m_TranslucentDepthTargetName : m_EmptyName;
+}
+
+void Engine::DeferredSceneRenderer::SubmitTranslucentShadowMap(RenderPass* shadowPass, const CameraBuffer& viewCamera, const DeferredScenePassBindings& passes)
+{
+	m_TranslucentShadowActive = false;
+	auto& rpm = Engine::RenderPassManager::Get();
+	auto& renderer = Engine::Renderer::Get();
+
+	// 쓸 수 없으면 패스를 끄고 Load로 되돌린다. 지우기 패스와 쓰지 않는 아틀라스 크기 타깃이 남지 않게 한다.
+	const auto deactivate = [&]()
+		{
+			if (auto* mapPass = m_ShadowTransmittancePassID != INVALID_PASS_ID ? rpm.GetRenderPassByID(m_ShadowTransmittancePassID) : nullptr)
+			{
+				mapPass->SetEnabled(false);
+				mapPass->SetLoadOperation(ERenderPassLoadOperation::RPLO_Load);
+			}
+			if (shadowPass)
+				shadowPass->SetUsesTransmittanceShadow(false);
+			if (!m_TranslucentShadowTargetName.empty())
+			{
+				Engine::RenderTargetManager::Get().RemoveRenderTarget(m_TranslucentShadowTargetName);
+				m_TranslucentShadowTargetName.clear();
+			}
+		};
+
+	auto& targets = Engine::RenderTargetManager::Get();
+	const auto* depth = shadowPass && !shadowPass->GetDepthStencilName().empty() ? targets.GetRenderTarget(shadowPass->GetDepthStencilName()) : nullptr;
+	const bool canDraw = m_TranslucentShadowRequested && shadowPass && shadowPass->IsEnabled() && depth && depth->GetTexture() &&
+		depth->GetTexture()->GetDimension() == ETextureDimension::Texture2D && renderer.GetRHIType() == ERHIType::DirectX12 &&
+		renderer.HasShadowTransmittanceShader();
+	if (!canDraw)
+	{
+		deactivate();
+		return;
+	}
+
+	if (m_ShadowTransmittancePassID == INVALID_PASS_ID)
+	{
+		// 같은 우선순위에서는 나중에 등록한 패스가 나중에 실행된다: 방향 섀도 패스 → 투과율 패스 → 지오메트리·조명.
+		RenderPassDesc desc{};
+		desc.name = shadowPass->GetName() + L"_TransmittancePass";
+		desc.priority = shadowPass->GetPriority();
+		desc.loadOperation = ERenderPassLoadOperation::RPLO_Load;
+		desc.stencilLoadOperation = ERenderPassLoadOperation::RPLO_Load;
+		desc.overrideClearColor = vec4(1.0f); // 투과율 1(빛이 그대로 통과), 가장 앞 깊이 1(없음)
+		desc.sortType = ERenderSortType::None;
+		desc.passType = ERenderPassType::Shadow;
+		desc.acceptedBlendModes = EBlendMode::AlphaBlend | EBlendMode::NonPremultiplied;
+		desc.isEnabled = false;
+		desc.shadowTransmittance = true;
+		m_ShadowTransmittancePassID = rpm.RegisterRenderPass(std::move(desc));
+	}
+	auto* mapPass = m_ShadowTransmittancePassID != INVALID_PASS_ID ? rpm.GetRenderPassByID(m_ShadowTransmittancePassID) : nullptr;
+	const auto* target = mapPass ? EnsureOwnedTarget(shadowPass->GetDepthStencilName() + L"_Transmittance", ETextureFormat::R16G16B16A16_UNORM,
+		depth->GetWidth(), depth->GetHeight(), m_TranslucentShadowTargetName, ETextureUsage::RenderTarget | ETextureUsage::Sampler, vec4(1.0f)) : nullptr;
+	if (!target)
+	{
+		if (!m_TranslucentShadowFailureLogged)
+		{
+			ENGINE_LOG_ERROR("Translucent shadow map could not be created; translucent casters use dithered shadow maps instead.");
+			m_TranslucentShadowFailureLogged = true;
+		}
+		deactivate();
+		return;
+	}
+
+	// 색은 매 프레임 1로 지우고 깊이는 불투명 섀도맵을 그대로 읽는다(쓰지 않는다).
+	mapPass->SetColorAttachments({ m_TranslucentShadowTargetName });
+	mapPass->SetDepthStencilAttachment(shadowPass->GetDepthStencilName());
+	mapPass->SetLoadOperation(ERenderPassLoadOperation::RPLO_Clear);
+	mapPass->SetEnabled(true);
+	shadowPass->SetUsesTransmittanceShadow(true);
+	renderer.RegisterShadowPassForView(mapPass, viewCamera, passes.Geometry);
+	m_TranslucentShadowActive = true;
 }
 
 bool Engine::DeferredSceneRenderer::EnsureTranslucentDepthPass(RenderPassID transparentPass, const std::wstring& prefix)

@@ -101,6 +101,7 @@ void Renderer::Free()
 	m_MaskedShadowDepthVS = {};
 	m_MaskedShadowDepthSkinningVS = {};
 	m_MaskedShadowDepthPS = {};
+	m_ShadowTransmittancePS = {};
 
 	m_RenderPassManager = nullptr;
 
@@ -181,7 +182,7 @@ EResult Renderer::Render(f32 dt)
 		{
 			if (pass->GetLoadOperation() == ERenderPassLoadOperation::RPLO_Clear ||
 				pass->GetStencilLoadOperation() == ERenderPassLoadOperation::RPLO_Clear ||
-				pass->GetPassType() == ERenderPassType::Shadow)
+				(pass->GetPassType() == ERenderPassType::Shadow && !pass->IsShadowTransmittance()))
 			{
 				m_RHI->BeginRenderPass(pass);
 				// Point Light 큐브맵 섀도우인 경우 6개 면을 모두 1.0(최대 깊이)으로 Clear
@@ -748,6 +749,7 @@ EResult Renderer::RenderMeshes(const vector<StaticDrawCommand>& commands, Render
 
 	const ERenderPassType passType = renderPass->GetPassType();
 	const ScopedFlag orderIndependentScope(m_OrderIndependentDraw, renderPass->IsOrderIndependent());
+	const ScopedFlag shadowTransmittanceScope(m_ShadowTransmittanceDraw, renderPass->IsShadowTransmittance());
 	MaterialInterface* lastMaterial = nullptr;
 	Mesh* lastMesh = nullptr;
 	RHIPipeline* lastPipeline = nullptr;
@@ -1104,6 +1106,7 @@ EResult Renderer::RenderSkinnedMeshes(f32 dt, vector<SkinnedDrawCommand>& comman
 	if (IsFailure(prepareResult)) return prepareResult;
 	const ERenderPassType passType = renderPass->GetPassType();
 	const ScopedFlag orderIndependentScope(m_OrderIndependentDraw, renderPass->IsOrderIndependent());
+	const ScopedFlag shadowTransmittanceScope(m_ShadowTransmittanceDraw, renderPass->IsShadowTransmittance());
 	MaterialInterface* lastMaterial = nullptr;
 	Mesh* lastMesh = nullptr;
 	bool lastMirrored = false;
@@ -1980,7 +1983,13 @@ EResult Renderer::PrepareMeshPipelineDesc(Mesh* mesh, MaterialInterface* materia
 	if (passType == ERenderPassType::Shadow && UsesMaskedShadow(mesh, material))
 	{
 		vs = mesh->IsSkinned() ? m_MaskedShadowDepthSkinningVS.Get() : m_MaskedShadowDepthVS.Get();
-		ps = m_MaskedShadowDepthPS.Get();
+		// 투과율 패스는 같은 알파 식으로 깊이 대신 투과율을 색 타깃에 쓴다.
+		ps = m_ShadowTransmittanceDraw ? m_ShadowTransmittancePS.Get() : m_MaskedShadowDepthPS.Get();
+	}
+	else if (m_ShadowTransmittanceDraw)
+	{
+		// 알파 식을 알 수 없는 재질은 투과율을 만들 수 없으므로 그리지 않는다.
+		return EResult::InvalidArgument;
 	}
 
 	if (!vs || !ps || !vs->GetRHIShader() || !ps->GetRHIShader()) return EResult::InvalidArgument;
@@ -2089,6 +2098,25 @@ EResult Renderer::PrepareMeshPipelineDesc(Mesh* mesh, MaterialInterface* materia
 			desc.depthStencilState.depthWriteEnable = hasDepthStencil;
 			desc.depthStencilState.depthCompareOp = ECompareOp::LessOrEqual;
 		}
+	}
+	// 반투명 투과율 섀도맵: rgb는 곱셈(dst × 투과율), a는 가장 앞 반투명 깊이(최솟값). 불투명 섀도맵 깊이는 읽기만 한다.
+	// 양면을 모두 그리지 않도록 컬링은 끈다(한 겹짜리 판도 빛 방향과 무관하게 한 번만 쌓인다).
+	if (m_ShadowTransmittanceDraw)
+	{
+		BlendState transmittance;
+		transmittance.enable = true;
+		transmittance.srcColor = EBlendFactor::Zero;
+		transmittance.dstColor = EBlendFactor::SrcColor;
+		transmittance.colorBlendOp = EBlendOp::Add;
+		transmittance.srcAlpha = EBlendFactor::One;
+		transmittance.dstAlpha = EBlendFactor::One;
+		transmittance.alphaBlendOp = EBlendOp::Min;
+		transmittance.colorWriteMask = EColorChannel::RGBA;
+		desc.blendState = transmittance;
+		desc.cullMode = ECullMode::None;
+		desc.depthStencilState.depthTestEnable = hasDepthStencil;
+		desc.depthStencilState.depthWriteEnable = false;
+		desc.depthStencilState.depthCompareOp = ECompareOp::LessOrEqual;
 	}
 	// 순서 무관 투명: 색×알파와 알파를 더한다(가중 평균). 합성 패스가 평균 색과 덮는 정도로 바꿔 장면에 섞는다.
 	if (m_OrderIndependentDraw)
@@ -2201,6 +2229,7 @@ void Renderer::EnsureDefaultShaders()
 	m_MaskedShadowDepthVS = getOrRegister(L"Resources/Shader/ShadowDepthMaskedVS", L"shadowDepthMaskedVS", EShaderType::Vertex);
 	m_MaskedShadowDepthSkinningVS = getOrRegister(L"Resources/Shader/ShadowDepthMaskedSkinningVS", L"shadowDepthMaskedSkinningVS", EShaderType::Vertex);
 	m_MaskedShadowDepthPS = getOrRegister(L"Resources/Shader/ShadowDepthMaskedPS", L"shadowDepthMaskedPS", EShaderType::Fragment);
+	m_ShadowTransmittancePS = getOrRegister(L"Resources/Shader/ShadowTransmittancePS", L"shadowTransmittancePS", EShaderType::Fragment);
 }
 bool Renderer::UsesMaskedShadow(Mesh* mesh, MaterialInterface* material)
 {
@@ -2270,6 +2299,13 @@ EResult Renderer::RecopySceneColor(RenderPass* pass)
 	if (IsFailure(m_RHI->BeginRenderPass(pass)))
 		return EResult::Fail;
 	return m_PassStateRebind();
+}
+
+bool Renderer::HasShadowTransmittanceShader()
+{
+	EnsureDefaultShaders();
+	const Shader* ps = m_ShadowTransmittancePS.Get();
+	return ps && ps->GetRHIShader();
 }
 
 Shader* Renderer::GetDefaultShadowDepthVertexShader()
