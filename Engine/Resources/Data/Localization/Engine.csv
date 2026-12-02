@@ -952,7 +952,12 @@
 ,PROP_TERRAIN_MACRO_BLEND_START,Macro Blend Start (m),매크로 혼합 시작 (m)
 ,PROP_TERRAIN_MACRO_BLEND_STRENGTH,Macro Blend Strength,매크로 혼합 강도
 ,PROP_TERRAIN_MACRO_TILING_SCALE,Macro Tiling Scale,매크로 타일링 배율
+,PROP_TERRAIN_PROXY_LOD_DISTANCE,Proxy LOD Distance,원거리 프록시 거리
 ,PROP_TERRAIN_STREAMING_LOAD_DISTANCE,Streaming Load Distance,스트리밍 로드 거리
+,PROP_TERRAIN_TILE_PINNED,Pin Tile (Keep Loaded),타일 핀 고정 (항상 로드)
+,PROP_TERRAIN_TILE_STREAMING_DISTANCE,Tile Streaming Distance,타일 스트리밍 거리
+,PROP_TERRAIN_TILE_X,Tile X,타일 X
+,PROP_TERRAIN_TILE_Z,Tile Z,타일 Z
 ,PROP_TEXTURE_BINDINGS,Texture Bindings,텍스처 바인딩
 ,PROP_TEXTURE_HANDLE,Texture Handle,텍스처 핸들
 ,PROP_TILING,Tiling,반복

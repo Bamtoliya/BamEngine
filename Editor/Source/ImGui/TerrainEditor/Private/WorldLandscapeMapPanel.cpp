@@ -6,12 +6,16 @@
 #include "SelectionManager.h"
 #include "Scene.h"
 #include "TerrainComponent.h"
+#include "TerrainUtility.h"
+#include "EntityFactory.h"
 #include "WorldComponents.h"
 #include "LocalizationManager.h"
+#include "NotificationManager.h"
 #include "Functions.h"
 #include "imgui.h"
 #include <algorithm>
 #include <cmath>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -104,6 +108,28 @@ void WorldLandscapeMapPanel::Draw()
 			const auto* nameComp = registry.try_get<Engine::NameComponent>(ent->GetEntityHandle());
 			return nameComp ? Engine::Unicode::WideToUtf8(nameComp->name) : LOCAL("TerrainEditor.DefaultName");
 		};
+
+	// 뷰 모드 전환: 청크 미니맵(1단계) / 월드 타일·파티션(2단계)
+	{
+		EditorUI::TextButtonOptions chunkTabOpt;
+		chunkTabOpt.Active = (m_ViewMode == 0);
+		if (EditorUI::TextButton("MapViewChunks", "TerrainMap.ViewChunks", chunkTabOpt))
+			m_ViewMode = 0;
+
+		EditorUI::TextButtonOptions tileTabOpt;
+		tileTabOpt.Active = (m_ViewMode == 1);
+		tileTabOpt.SameLine = true;
+		if (EditorUI::TextButton("MapViewTiles", "TerrainMap.ViewWorldTiles", tileTabOpt))
+			m_ViewMode = 1;
+	}
+	ImGui::Separator();
+
+	if (m_ViewMode == 1)
+	{
+		DrawWorldTilePartitionView(scene, terrainEntities);
+		ImGui::End();
+		return;
+	}
 
 	// 대상 지형 선택 콤보
 	if (terrainEntities.size() > 1)
@@ -306,4 +332,237 @@ void WorldLandscapeMapPanel::Draw()
 	}
 
 	ImGui::End();
+}
+
+void WorldLandscapeMapPanel::DrawWorldTilePartitionView(Engine::Scene* scene, const std::vector<Engine::Entity*>& terrainEntities)
+{
+	auto& registry = scene->GetRegistry();
+
+	// (TileX, TileZ) -> Entity 맵 구성 및 경계 산출
+	std::map<std::pair<int32, int32>, Engine::Entity*> tileGrid;
+	int32 minTX = 0, maxTX = 0, minTZ = 0, maxTZ = 0;
+	bool first = true;
+	uint32 loadedCount = 0, proxyCount = 0, unloadedCount = 0, pinnedCount = 0;
+
+	for (Engine::Entity* ent : terrainEntities)
+	{
+		const auto* tc = registry.try_get<Engine::TerrainComponent>(ent->GetEntityHandle());
+		if (!tc) continue;
+		tileGrid[{ tc->TileX, tc->TileZ }] = ent;
+		if (first)
+		{
+			minTX = maxTX = tc->TileX;
+			minTZ = maxTZ = tc->TileZ;
+			first = false;
+		}
+		else
+		{
+			minTX = std::min(minTX, tc->TileX);
+			maxTX = std::max(maxTX, tc->TileX);
+			minTZ = std::min(minTZ, tc->TileZ);
+			maxTZ = std::max(maxTZ, tc->TileZ);
+		}
+		if (tc->TileStreamState == Engine::ETerrainTileStreamState::Unloaded) ++unloadedCount;
+		else if (tc->IsUsingProxyLod) ++proxyCount;
+		else ++loadedCount;
+		if (tc->IsTilePinned) ++pinnedCount;
+	}
+
+	ImGui::PushTextWrapPos(0.0f);
+	ImGui::Text("%s", LOCAL_FMT("TerrainMap.TileStatsSummary",
+		static_cast<uint32>(terrainEntities.size()), loadedCount, proxyCount, unloadedCount, pinnedCount).c_str());
+	ImGui::PopTextWrapPos();
+
+	// 선택 타일 제어 버튼 (Load / Unload / Pin / Sync All Seams)
+	auto* selectedTerrain = (m_TargetEntity && m_TargetEntity->GetScene() == scene)
+		? registry.try_get<Engine::TerrainComponent>(m_TargetEntity->GetEntityHandle())
+		: nullptr;
+
+	if (selectedTerrain)
+	{
+		EditorUI::TextButtonOptions btnOpt;
+		if (selectedTerrain->IsTileManuallyUnloaded)
+		{
+			if (EditorUI::TextButton("TileLoad", "TerrainMap.TileLoad", btnOpt))
+				selectedTerrain->IsTileManuallyUnloaded = false;
+		}
+		else
+		{
+			if (EditorUI::TextButton("TileUnload", "TerrainMap.TileUnload", btnOpt))
+				selectedTerrain->IsTileManuallyUnloaded = true;
+		}
+
+		btnOpt.SameLine = true;
+		btnOpt.Active = selectedTerrain->IsTilePinned;
+		if (EditorUI::TextButton("TilePin", selectedTerrain->IsTilePinned ? "TerrainMap.TileUnpin" : "TerrainMap.TilePin", btnOpt))
+			selectedTerrain->IsTilePinned = !selectedTerrain->IsTilePinned;
+
+		btnOpt.Active = false;
+		if (EditorUI::TextButton("SyncAllSeams", "TerrainMap.SyncAllSeams", btnOpt))
+		{
+			uint32 synced = 0;
+			for (Engine::Entity* ent : terrainEntities)
+				synced += Engine::TerrainUtility::SyncSceneTerrainSeams(registry, ent->GetEntityHandle());
+			NotificationManager::Get().AddNotification(LOCAL("TerrainMap.Title"),
+				LOCAL_FMT("TerrainMap.SyncSeamsDone", synced), ELogLevel::Info, 2.5f);
+		}
+	}
+
+	ImGui::TextDisabled("%s", LOCAL_CSTR("TerrainMap.TileGridHint"));
+
+	// 인접 빈 칸(+)을 포함해 ±1칸 여유로 격자 표시
+	const int32 gridMinX = minTX - 1;
+	const int32 gridMaxX = maxTX + 1;
+	const int32 gridMinZ = minTZ - 1;
+	const int32 gridMaxZ = maxTZ + 1;
+	const int32 cols = gridMaxX - gridMinX + 1;
+	const int32 rows = gridMaxZ - gridMinZ + 1;
+
+	const ImVec2 avail = ImGui::GetContentRegionAvail();
+	const float cellSize = std::clamp(std::min(avail.x / std::max(1, cols), (avail.y - 12.0f) / std::max(1, rows)), 44.0f, 96.0f);
+	const ImVec2 origin = ImGui::GetCursorScreenPos();
+	ImDrawList* drawList = ImGui::GetWindowDrawList();
+	SceneViewportPanel* viewport = FindPrimarySceneViewport();
+
+	const auto hasAdjacentTile = [&](int32 tx, int32 tz) -> Engine::Entity*
+		{
+			static constexpr int32 dx[4] = { -1, 1, 0, 0 };
+			static constexpr int32 dz[4] = { 0, 0, -1, 1 };
+			for (int i = 0; i < 4; ++i)
+			{
+				auto it = tileGrid.find({ tx + dx[i], tz + dz[i] });
+				if (it != tileGrid.end()) return it->second;
+			}
+			return nullptr;
+		};
+
+	for (int32 gz = gridMinZ; gz <= gridMaxZ; ++gz)
+	{
+		for (int32 gx = gridMinX; gx <= gridMaxX; ++gx)
+		{
+			const int32 col = gx - gridMinX;
+			const int32 row = gz - gridMinZ;
+			const ImVec2 p0(origin.x + col * cellSize + 2.0f, origin.y + row * cellSize + 2.0f);
+			const ImVec2 p1(p0.x + cellSize - 4.0f, p0.y + cellSize - 4.0f);
+
+			ImGui::SetCursorScreenPos(p0);
+			ImGui::PushID(row * 1024 + col);
+			auto it = tileGrid.find({ gx, gz });
+			if (it != tileGrid.end())
+			{
+				Engine::Entity* tileEnt = it->second;
+				auto* tc = registry.try_get<Engine::TerrainComponent>(tileEnt->GetEntityHandle());
+				const bool isSelected = (tileEnt == m_TargetEntity);
+
+				ImU32 fillCol = IM_COL32(60, 185, 95, 165);
+				const char* stateKey = "TerrainMap.StateLoaded";
+				if (tc)
+				{
+					if (tc->TileStreamState == Engine::ETerrainTileStreamState::Unloaded)
+					{
+						fillCol = IM_COL32(75, 80, 90, 165);
+						stateKey = "TerrainMap.StateUnloaded";
+					}
+					else if (tc->TileStreamState == Engine::ETerrainTileStreamState::LoadingAsync)
+					{
+						fillCol = IM_COL32(230, 195, 55, 185);
+						stateKey = "TerrainMap.StateLoading";
+					}
+					else if (tc->IsUsingProxyLod)
+					{
+						fillCol = IM_COL32(65, 165, 235, 175);
+						stateKey = "TerrainMap.StateProxy";
+					}
+				}
+
+				if (ImGui::InvisibleButton("##TileCell", ImVec2(cellSize - 4.0f, cellSize - 4.0f)))
+				{
+					m_TargetEntity = tileEnt;
+					SelectionManager::Get().SelectEntity(tileEnt);
+				}
+				const bool hovered = ImGui::IsItemHovered();
+				if (hovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) && viewport)
+				{
+					if (const auto* wt = registry.try_get<Engine::WorldTransformComponent>(tileEnt->GetEntityHandle()))
+					{
+						const float span = tc ? std::max(tc->Width, tc->Length) : 64.0f;
+						viewport->FocusWorldPoint(Engine::vec3(wt->worldMatrix[3]), std::clamp(span * 0.8f, 24.0f, 180.0f));
+					}
+				}
+
+				drawList->AddRectFilled(p0, p1, fillCol, 4.0f);
+				const ImU32 borderCol = (tc && tc->IsTilePinned) ? IM_COL32(255, 215, 70, 255)
+					: (isSelected ? IM_COL32(255, 255, 255, 255) : IM_COL32(150, 160, 175, 180));
+				drawList->AddRect(p0, p1, borderCol, 4.0f, 0, (isSelected || (tc && tc->IsTilePinned)) ? 2.5f : 1.0f);
+
+				const std::string coordText = "(" + std::to_string(gx) + "," + std::to_string(gz) + ")";
+				const ImVec2 ts = ImGui::CalcTextSize(coordText.c_str());
+				drawList->AddText(ImVec2(p0.x + (cellSize - 4.0f - ts.x) * 0.5f, p0.y + (cellSize - 4.0f - ts.y) * 0.5f),
+					IM_COL32(250, 252, 255, 255), coordText.c_str());
+
+				if (hovered)
+				{
+					const auto* nc = registry.try_get<Engine::NameComponent>(tileEnt->GetEntityHandle());
+					const std::string nameStr = nc ? Engine::Unicode::WideToUtf8(nc->name) : LOCAL("TerrainEditor.DefaultName");
+					ImGui::SetTooltip("%s (%d, %d)\n%s", nameStr.c_str(), gx, gz, LOCAL_CSTR(stateKey));
+				}
+			}
+			else if (Engine::Entity* neighbor = hasAdjacentTile(gx, gz))
+			{
+				if (ImGui::InvisibleButton("##AddTileCell", ImVec2(cellSize - 4.0f, cellSize - 4.0f)))
+				{
+					const auto* srcTc = registry.try_get<Engine::TerrainComponent>(neighbor->GetEntityHandle());
+					const auto* srcTransform = registry.try_get<Engine::TransformComponent>(neighbor->GetEntityHandle());
+					if (srcTc)
+					{
+						const std::wstring tileName = L"Terrain_" + std::to_wstring(gx) + L"_" + std::to_wstring(gz);
+						Engine::Entity& created = EntityFactory::CreateTerrainEntity(scene, tileName);
+						if (auto* newTc = registry.try_get<Engine::TerrainComponent>(created.GetEntityHandle()))
+						{
+							newTc->Width = srcTc->Width;
+							newTc->Length = srcTc->Length;
+							newTc->MaxHeight = srcTc->MaxHeight;
+							newTc->Resolution = srcTc->Resolution;
+							newTc->ChunkCountPerAxis = srcTc->ChunkCountPerAxis;
+							newTc->TerrainMaterial = srcTc->TerrainMaterial;
+							newTc->Layers = srcTc->Layers;
+							newTc->TileX = gx;
+							newTc->TileZ = gz;
+							newTc->TileStreamingDistance = srcTc->TileStreamingDistance;
+							newTc->ProxyLodDistance = srcTc->ProxyLodDistance;
+							const std::size_t samples = static_cast<std::size_t>(newTc->Resolution + 1u) * (newTc->Resolution + 1u);
+							newTc->HeightData.assign(samples, 0.25f);
+							Engine::TerrainUtility::EnsureLayerData(*newTc);
+							newTc->MarkHeightDirty();
+							newTc->IsDataDirty = true;
+						}
+						if (auto* newTr = registry.try_get<Engine::TransformComponent>(created.GetEntityHandle()))
+						{
+							const Engine::vec3 basePos = srcTransform ? srcTransform->position : Engine::vec3(0.0f);
+							const Engine::vec3 delta(
+								static_cast<float>(gx - srcTc->TileX) * srcTc->Width,
+								0.0f,
+								static_cast<float>(gz - srcTc->TileZ) * srcTc->Length);
+							(void)newTr->SetLocalPosition(basePos + delta);
+						}
+						Engine::TerrainUtility::SyncSceneTerrainSeams(registry, created.GetEntityHandle());
+						m_TargetEntity = &created;
+						SelectionManager::Get().SelectEntity(&created);
+					}
+				}
+				const bool hovered = ImGui::IsItemHovered();
+				drawList->AddRectFilled(p0, p1, hovered ? IM_COL32(60, 85, 110, 120) : IM_COL32(34, 38, 46, 110), 4.0f);
+				drawList->AddRect(p0, p1, IM_COL32(100, 120, 145, 150), 4.0f);
+				const ImVec2 ts = ImGui::CalcTextSize("+");
+				drawList->AddText(ImVec2(p0.x + (cellSize - 4.0f - ts.x) * 0.5f, p0.y + (cellSize - 4.0f - ts.y) * 0.5f),
+					IM_COL32(190, 210, 235, 220), "+");
+				if (hovered)
+					ImGui::SetTooltip("%s", LOCAL_FMT("TerrainMap.AddTileTooltip", gx, gz).c_str());
+			}
+			ImGui::PopID();
+		}
+	}
+
+	ImGui::SetCursorScreenPos(ImVec2(origin.x, origin.y + rows * cellSize + 4.0f));
+	ImGui::Dummy(ImVec2(cols * cellSize, 1.0f));
 }

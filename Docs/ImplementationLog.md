@@ -2,6 +2,15 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-02] 터레인·랜드스케이프 고도화 Phase L4: 멀티 타일·심 동기화·비동기 스트리밍·파티션 패널 2단계 (워크트리 코드 반영, 빌드·테스트 미검증)
+
+- 작업 워크트리/브랜치: `.claude/worktrees/terrain-l4-landscape` (`feat/terrain-l4-landscape`), [계획서](TerrainLandscapeAdvancementPlan.md)
+- **L4-1 (멀티 타일 그리드 & 경계 심 동기화)**: `TerrainComponent`에 `TileX`/`TileZ`/`IsTilePinned`/`TileStreamingDistance`/`ProxyLodDistance`(`ALLOW_MISSING`)를 추가했다. `TerrainUtility::SyncTileEdgeSeam`과 `SyncSceneTerrainSeams`로 인접 4방향 타일의 공유 경계 높이·스플랫 가중치를 평균 동기화하고 부분 `DirtyRegion`을 마킹하며, `SceneViewportPanel` 브러시 스트로크 종료 시 자동 호출되도록 연결했다.
+- **L4-2 (비동기 타일 디스크 스트리밍 & 원거리 프록시 LOD)**: `TerrainSystem`에 `std::async` 기반 비동기 `.bamterrain` 백그라운드 로드(`StartAsyncTileLoad`/`PollAsyncTileLoad`, `TerrainComponent` 복사 안전성 유지) 및 거리·수동 언로드(`IsTileManuallyUnloaded`)·핀 고정(`IsTilePinned`) 판정을 구현했다. `ProxyLodDistance` 초과 초원거리 타일은 `CreateProxyGridMesh`(최대 16×16 분할+스커트) 단일 프록시 메시 1개로 대체 제출한다.
+- **L4-3 (월드 파티션·멀티 타일 통합 오버뷰 패널 2단계)**: `WorldLandscapeMapPanel`에 `Chunk Minimap` / `World Tiles & Partition` 뷰 모드 전환을 추가했다. 타일 격자별 상태(Loaded/Proxy/Loading/Unloaded/Pinned) 시각화, 더블클릭 카메라 안내, Load/Unload/Pin/전체 심 동기화 버튼, 인접 빈 칸 `+` 원클릭 타일 생성을 구현했다.
+- **로캘 & 검사**: `Engine.csv` 5행, `Editor.TerrainEditor.csv` 15행 추가(JSON 미수정). `TerrainDataCheck::CheckMultiTileSeamsAndProxy`에 프록시 메시 경량화·`SyncTileEdgeSeam`·`SyncSceneTerrainSeams` 검사를 추가했다.
+- **검증**: AI는 빌드·테스트를 실행하지 않았다. 사용자가 `GenerateLocalization`, `Editor`, `Client`, `TerrainDataCheck` 빌드 및 실환경 확인을 수행한다.
+
 ### [2026-12-02] 터레인·랜드스케이프 고도화 Phase L3: Terrain ↔ Spline 연동 (워크트리 코드 반영, 빌드·테스트 미검증)
 
 - 작업 워크트리/브랜치: `.claude/worktrees/terrain-l3-spline` (`feat/terrain-l3-spline`), [계획서](TerrainLandscapeAdvancementPlan.md)

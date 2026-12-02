@@ -2,6 +2,10 @@
 
 #include "System.h"
 #include "TerrainComponent.h"
+#include "TerrainDataFile.h"
+#include <future>
+#include <optional>
+#include <unordered_map>
 
 BEGIN(Engine)
 class ENGINE_API TerrainSystem : public ISystem
@@ -24,14 +28,24 @@ public:
 	TerrainChunkStats GetLastFrameTotalChunkStats() const { return m_LastFrameStats; }
 
 private:
+	struct AsyncTileLoadJob
+	{
+		std::string DataPath;
+		std::future<std::optional<TerrainDataContent>> Future;
+	};
+
 	bool EnsureTerrainResources(TerrainComponent& terrain);
 	void EnsureTerrainChunks(TerrainComponent& terrain);
 	void UpdateTerrainChunkBounds(TerrainComponent& terrain);
 	std::shared_ptr<Mesh> EnsureChunkLodMesh(const TerrainComponent& terrain, TerrainChunkRuntime& chunk, uint32 lodLevel);
+	std::shared_ptr<Mesh> EnsureProxyMesh(TerrainComponent& terrain);
+	void PollAsyncTileLoad(uint64 tileKey, TerrainComponent& terrain);
+	void StartAsyncTileLoad(uint64 tileKey, TerrainComponent& terrain);
 	void UpdateTerrainHeightmap(TerrainComponent& terrain);
 	void UpdateTerrainSplatmap(TerrainComponent& terrain);
 	void UpdateTerrainHoleMask(TerrainComponent& terrain);
 
 	TerrainChunkStats m_LastFrameStats{};
+	std::unordered_map<uint64, AsyncTileLoadJob> m_PendingTileLoads;
 };
 END

@@ -68,6 +68,14 @@ namespace Engine
 		Hole = 3     // 지형 구멍(픽셀 절단 및 그림자 제외)
 	};
 
+	// 멀티 타일 비동기 디스크 스트리밍 런타임 상태(L4-2, 직렬화 제외).
+	enum class ETerrainTileStreamState : uint8
+	{
+		Loaded = 0,
+		LoadingAsync,
+		Unloaded
+	};
+
 	// 지형 레이어 칸(스플랫 채널 하나)이 참조하는 레이어 에셋. 정의 자체는 TerrainLayerAsset이 가지며 여러 지형이 공유한다.
 	// 인스펙터가 목록 요소를 구조체 단위로 편집하므로 핸들 하나를 구조체로 감싼다.
 	STRUCT()
@@ -147,6 +155,25 @@ namespace Engine
 		PROPERTY(EDITABLE, ALLOW_MISSING, RANGE(0.0, 1.0, 0.01), DISPLAY_NAME("PROP_TERRAIN_MACRO_BLEND_STRENGTH"))
 		f32 MacroBlendStrength = 0.5f;
 
+		// ── 멀티 타일 랜드스케이프 · 비동기 스트리밍 · 원거리 프록시 (L4, ALLOW_MISSING 하위 호환) ──
+		PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_TERRAIN_TILE_X"))
+		int32 TileX = 0;
+
+		PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_TERRAIN_TILE_Z"))
+		int32 TileZ = 0;
+
+		// 핀 고정 시 거리 기반 타일 언로드를 건너뛰고 항상 로드 상태를 유지한다.
+		PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_TERRAIN_TILE_PINNED"))
+		bool IsTilePinned = false;
+
+		// 타일 단위 비동기 디스크 스트리밍 거리(<= 0이면 타일 언로드 비활성).
+		PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_TERRAIN_TILE_STREAMING_DISTANCE"))
+		f32 TileStreamingDistance = 0.0f;
+
+		// 이 거리를 넘는 초원거리 타일은 청크 대신 단일 저해상도 프록시 메시로 대체한다(<= 0이면 비활성).
+		PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_TERRAIN_PROXY_LOD_DISTANCE"))
+		f32 ProxyLodDistance = 0.0f;
+
 		PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_MATERIAL_HANDLE"))
 		ResourceHandle<MaterialInterface> TerrainMaterial;
 
@@ -174,6 +201,10 @@ namespace Engine
 
 		// ── 런타임 GPU/CPU 리소스 (직렬화 제외) ──
 		std::shared_ptr<Mesh> GridMesh;
+		std::shared_ptr<Mesh> ProxyMesh;
+		ETerrainTileStreamState TileStreamState = ETerrainTileStreamState::Loaded;
+		bool IsTileManuallyUnloaded = false;
+		bool IsUsingProxyLod = false;
 		std::vector<f32> HeightData = {};
 		std::shared_ptr<RHITexture> HeightmapTexture = nullptr;
 		bool IsDirty = false;

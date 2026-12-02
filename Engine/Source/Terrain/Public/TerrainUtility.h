@@ -4,6 +4,7 @@
 #include "Types.h"
 #include "Mesh.h"
 #include "FrustumCuller.h"
+#include <entt/entity/registry.hpp>
 #include <cstddef>
 
 BEGIN(Engine)
@@ -114,6 +115,12 @@ public:
 	// 전체 그리드 [0..resolution] 중 [minVertexX..maxVertexX] x [minVertexZ..maxVertexZ] 서브영역을 lodStep 간격으로 샘플링한 청크 Mesh를 생성한다.
 	// skirtDepth > 0이면 인접 LOD 경계 크랙(T-junction)을 막기 위해 4변 아래로 스커트 띠를 추가한다.
 	static Mesh* CreateChunkGridMesh(float width, float length, uint32 resolution, uint32 minVertexX, uint32 maxVertexX, uint32 minVertexZ, uint32 maxVertexZ, uint32 lodStep, float skirtDepth = 0.0f);
+	// 초원거리 타일 대체용 저해상도 프록시 메시(최대 16x16 분할)를 생성한다(L4-2).
+	static Mesh* CreateProxyGridMesh(float width, float length, uint32 resolution, float skirtDepth = 0.0f);
+	// 인접한 두 지형 타일(a에서 b로 향하는 방향 dirX/dirZ ∈ {-1,0,1})의 공유 경계 높이·스플랫 심을 평균 동기화한다(L4-1).
+	static bool SyncTileEdgeSeam(TerrainComponent& a, TerrainComponent& b, int32 dirX, int32 dirZ);
+	// 씬 내에서 편집된 타일 엔티티와 인접한 4방향 타일(TileX±1, TileZ±1)의 경계 심을 자동 동기화한다(L4-1).
+	static uint32 SyncSceneTerrainSeams(entt::registry& registry, entt::entity editedEntity);
 	// 청크 좌표 (chunkX, chunkZ)의 정점 인덱스 범위와 전체 지형 기준 UV 서브영역을 계산한다.
 	static bool ComputeChunkRange(uint32 resolution, uint32 chunkCountPerAxis, uint32 chunkX, uint32 chunkZ, uint32& outMinVertexX, uint32& outMaxVertexX, uint32& outMinVertexZ, uint32& outMaxVertexZ, vec2& outUVOffset, vec2& outUVScale);
 	// 청크 범위의 높이 데이터를 기반으로 로컬 공간 AABB를 계산한다.

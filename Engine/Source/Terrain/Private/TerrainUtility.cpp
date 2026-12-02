@@ -541,6 +541,112 @@ Mesh* TerrainUtility::CreateChunkGridMesh(float width, float length, uint32 reso
 	return Mesh::Create(&desc);
 }
 
+Mesh* TerrainUtility::CreateProxyGridMesh(float width, float length, uint32 resolution, float skirtDepth)
+{
+	if (resolution == 0 || resolution > TerrainComponent::MaxResolution)
+		return nullptr;
+	const uint32 proxySegments = (std::min)(resolution, 16u);
+	const uint32 lodStep = (std::max)(1u, resolution / proxySegments);
+	return CreateChunkGridMesh(width, length, resolution, 0u, resolution, 0u, resolution, lodStep, skirtDepth);
+}
+
+bool TerrainUtility::SyncTileEdgeSeam(TerrainComponent& a, TerrainComponent& b, int32 dirX, int32 dirZ)
+{
+	if ((std::abs(dirX) + std::abs(dirZ)) != 1)
+		return false;
+	if (a.Resolution != b.Resolution)
+		return false;
+
+	uint32 axisCount = 0;
+	std::size_t sampleCount = 0;
+	if (!TryGetHeightDataLayout(a, axisCount, sampleCount) || !TryGetHeightDataLayout(b, axisCount, sampleCount))
+		return false;
+
+	const bool hasSplatA = a.SplatData.size() == sampleCount * 4 && a.SplatDataExtra.size() == sampleCount * 4;
+	const bool hasSplatB = b.SplatData.size() == sampleCount * 4 && b.SplatDataExtra.size() == sampleCount * 4;
+	const bool syncSplat = hasSplatA && hasSplatB;
+	const uint32 last = a.Resolution;
+
+	bool changedA = false;
+	bool changedB = false;
+	bool splatChangedA = false;
+	bool splatChangedB = false;
+
+	const auto syncVertexPair = [&](uint32 ax, uint32 az, uint32 bx, uint32 bz)
+		{
+			const std::size_t ia = static_cast<std::size_t>(az) * axisCount + ax;
+			const std::size_t ib = static_cast<std::size_t>(bz) * axisCount + bx;
+			const f32 avgH = std::clamp((a.HeightData[ia] + b.HeightData[ib]) * 0.5f, 0.0f, 1.0f);
+			if (std::abs(a.HeightData[ia] - avgH) > 1e-5f) { a.HeightData[ia] = avgH; changedA = true; }
+			if (std::abs(b.HeightData[ib] - avgH) > 1e-5f) { b.HeightData[ib] = avgH; changedB = true; }
+
+			if (syncSplat)
+			{
+				for (uint32 c = 0; c < 4; ++c)
+				{
+					const uint8 avg0 = static_cast<uint8>((static_cast<uint32>(a.SplatData[ia * 4 + c]) + b.SplatData[ib * 4 + c] + 1u) / 2u);
+					const uint8 avg1 = static_cast<uint8>((static_cast<uint32>(a.SplatDataExtra[ia * 4 + c]) + b.SplatDataExtra[ib * 4 + c] + 1u) / 2u);
+					if (a.SplatData[ia * 4 + c] != avg0) { a.SplatData[ia * 4 + c] = avg0; splatChangedA = true; }
+					if (b.SplatData[ib * 4 + c] != avg0) { b.SplatData[ib * 4 + c] = avg0; splatChangedB = true; }
+					if (a.SplatDataExtra[ia * 4 + c] != avg1) { a.SplatDataExtra[ia * 4 + c] = avg1; splatChangedA = true; }
+					if (b.SplatDataExtra[ib * 4 + c] != avg1) { b.SplatDataExtra[ib * 4 + c] = avg1; splatChangedB = true; }
+				}
+			}
+		};
+
+	PixelRect rectA{};
+	PixelRect rectB{};
+	if (dirX == 1) // b는 a의 +X(동쪽): a.x=last ↔ b.x=0
+	{
+		for (uint32 z = 0; z < axisCount; ++z) syncVertexPair(last, z, 0, z);
+		rectA = { last, 0, axisCount, axisCount };
+		rectB = { 0, 0, 1, axisCount };
+	}
+	else if (dirX == -1) // b는 a의 -X(서쪽): a.x=0 ↔ b.x=last
+	{
+		for (uint32 z = 0; z < axisCount; ++z) syncVertexPair(0, z, last, z);
+		rectA = { 0, 0, 1, axisCount };
+		rectB = { last, 0, axisCount, axisCount };
+	}
+	else if (dirZ == 1) // b는 a의 +Z(남쪽): a.z=last ↔ b.z=0
+	{
+		for (uint32 x = 0; x < axisCount; ++x) syncVertexPair(x, last, x, 0);
+		rectA = { 0, last, axisCount, axisCount };
+		rectB = { 0, 0, axisCount, 1 };
+	}
+	else // dirZ == -1: b는 a의 -Z(북쪽): a.z=0 ↔ b.z=last
+	{
+		for (uint32 x = 0; x < axisCount; ++x) syncVertexPair(x, 0, x, last);
+		rectA = { 0, 0, axisCount, 1 };
+		rectB = { 0, last, axisCount, axisCount };
+	}
+
+	if (changedA) { a.MarkHeightDirty(rectA); a.IsDataDirty = true; }
+	if (changedB) { b.MarkHeightDirty(rectB); b.IsDataDirty = true; }
+	if (splatChangedA) { a.MarkSplatDirty(rectA); a.IsDataDirty = true; }
+	if (splatChangedB) { b.MarkSplatDirty(rectB); b.IsDataDirty = true; }
+	return changedA || changedB || splatChangedA || splatChangedB;
+}
+
+uint32 TerrainUtility::SyncSceneTerrainSeams(entt::registry& registry, entt::entity editedEntity)
+{
+	auto* edited = registry.try_get<TerrainComponent>(editedEntity);
+	if (!edited) return 0u;
+
+	uint32 syncedNeighbors = 0u;
+	auto view = registry.view<TerrainComponent>();
+	for (auto [otherEntity, other] : view.each())
+	{
+		if (otherEntity == editedEntity) continue;
+		const int32 dx = other.TileX - edited->TileX;
+		const int32 dz = other.TileZ - edited->TileZ;
+		if ((std::abs(dx) + std::abs(dz)) != 1) continue;
+		if (SyncTileEdgeSeam(*edited, other, dx, dz))
+			++syncedNeighbors;
+	}
+	return syncedNeighbors;
+}
+
 bool TerrainUtility::ComputeChunkRange(uint32 resolution, uint32 chunkCountPerAxis, uint32 chunkX, uint32 chunkZ, uint32& outMinVertexX, uint32& outMaxVertexX, uint32& outMinVertexZ, uint32& outMaxVertexZ, vec2& outUVOffset, vec2& outUVScale)
 {
 	if (resolution == 0 || resolution > TerrainComponent::MaxResolution || chunkCountPerAxis == 0)

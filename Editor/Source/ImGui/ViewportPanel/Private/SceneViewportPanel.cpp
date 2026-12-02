@@ -2056,6 +2056,8 @@ void SceneViewportPanel::HandleTerrainSculpting(bool imageHovered)
 
 		if (m_SculptModified && activeScene && targetEntity && targetEntity->GetScene() == activeScene)
 		{
+			// L4-1: 멀티 타일 경계에 편집이 걸렸을 때 인접 타일의 높이·스플랫 심을 자동 동기화한다.
+			Engine::TerrainUtility::SyncSceneTerrainSeams(activeScene->GetRegistry(), targetEntity->GetEntityHandle());
 			const std::array targets{ targetEntity->GetEntityHandle() };
 			SceneEditSnapshot after = SceneEditSnapshot::Capture(*activeScene, targets);
 			const char* labelKey = "TerrainEditor.Sculpt";

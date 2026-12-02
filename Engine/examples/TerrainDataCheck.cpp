@@ -888,6 +888,72 @@ int CheckSplineDeformAndPaint()
 	return 0;
 }
 
+// Phase L4: 멀티 타일 경계 심 동기화(SyncTileEdgeSeam / SyncSceneTerrainSeams) 및 원거리 프록시 메시 검증
+int CheckMultiTileSeamsAndProxy()
+{
+	using namespace Engine;
+
+	// 1. L4-2 원거리 프록시 메시 경량화 검증(해상도 128 → 최대 16x16 분할 + 스커트)
+	const auto releaseMesh = [](Mesh* mesh) { mesh->Free(); delete mesh; };
+	std::unique_ptr<Mesh, decltype(releaseMesh)> proxy(TerrainUtility::CreateProxyGridMesh(128.0f, 128.0f, 128, 2.0f), releaseMesh);
+	if (!proxy || proxy->GetVertexCount() > 17 * 17 + 4 * 17 || proxy->GetVertexCount() < 4 || !Near(proxy->GetMin().y, -2.0f))
+		return Fail("Proxy terrain mesh vertex count or skirt bounds are incorrect.");
+
+	// 2. L4-1 인접 타일 경계 심 동기화 (+X 동쪽)
+	TerrainComponent tileA = MakeBrushTerrain();
+	TerrainComponent tileB = MakeBrushTerrain();
+	tileA.HeightData.assign(17 * 17, 0.2f);
+	tileB.HeightData.assign(17 * 17, 0.8f);
+	tileA.IsDirty = false; tileA.HeightDirtyRegion.reset();
+	tileB.IsDirty = false; tileB.HeightDirtyRegion.reset();
+	TerrainUtility::EnsureLayerData(tileA);
+	TerrainUtility::EnsureLayerData(tileB);
+	for (std::size_t i = 0; i < 17 * 17; ++i)
+	{
+		tileA.SplatData[i * 4 + 0] = 200; tileA.SplatData[i * 4 + 1] = 55;
+		tileB.SplatData[i * 4 + 0] = 100; tileB.SplatData[i * 4 + 1] = 155;
+	}
+	tileA.IsSplatDirty = false; tileA.SplatDirtyRegion.reset();
+	tileB.IsSplatDirty = false; tileB.SplatDirtyRegion.reset();
+
+	if (!TerrainUtility::SyncTileEdgeSeam(tileA, tileB, 1, 0) ||
+		!tileA.IsDirty || !tileB.IsDirty || !tileA.HeightDirtyRegion || !tileB.HeightDirtyRegion ||
+		!tileA.IsSplatDirty || !tileB.IsSplatDirty)
+		return Fail("SyncTileEdgeSeam(+X) failed or omitted dirty flags.");
+
+	// 공유 경계(tileA x=16 ↔ tileB x=0)는 평균 0.5, 내부(x=8)는 기존값 유지
+	if (!Near(tileA.HeightData[8 * 17 + 16], 0.5f) || !Near(tileB.HeightData[8 * 17 + 0], 0.5f) ||
+		!Near(tileA.HeightData[8 * 17 + 8], 0.2f) || !Near(tileB.HeightData[8 * 17 + 8], 0.8f) ||
+		tileA.SplatData[(8 * 17 + 16) * 4 + 0] != 150 || tileB.SplatData[(8 * 17 + 0) * 4 + 0] != 150)
+		return Fail("SyncTileEdgeSeam(+X) did not average shared edge heights/splats accurately.");
+
+	// 3. L4-1 씬 단위 인접 4방향 타일 자동 심 동기화 (멀리 있는 타일은 제외)
+	entt::registry reg;
+	const auto makeTile = [&](int32 tx, int32 tz, f32 h)
+		{
+			const auto e = reg.create();
+			auto& t = reg.emplace<TerrainComponent>(e);
+			t.Width = 16.0f; t.Length = 16.0f; t.MaxHeight = 10.0f; t.Resolution = 16;
+			t.TileX = tx; t.TileZ = tz;
+			t.HeightData.assign(17 * 17, h);
+			TerrainUtility::EnsureLayerData(t);
+			return e;
+		};
+	const auto eCenter = makeTile(0, 0, 0.2f);
+	const auto eEast = makeTile(1, 0, 0.6f);
+	const auto eSouth = makeTile(0, 1, 0.8f);
+	const auto eFar = makeTile(2, 2, 0.9f);
+
+	const uint32 synced = TerrainUtility::SyncSceneTerrainSeams(reg, eCenter);
+	if (synced != 2u ||
+		!Near(reg.get<TerrainComponent>(eEast).HeightData[5 * 17 + 0], 0.4f) ||
+		!Near(reg.get<TerrainComponent>(eSouth).HeightData[0 * 17 + 5], 0.5f) ||
+		!Near(reg.get<TerrainComponent>(eFar).HeightData[0], 0.9f))
+		return Fail("SyncSceneTerrainSeams did not sync only 4-way adjacent tiles.");
+
+	return 0;
+}
+
 int main()
 {
 	using namespace Engine;
@@ -962,6 +1028,9 @@ int main()
 		return checkResult;
 
 	if (const int checkResult = CheckSplineDeformAndPaint(); checkResult != 0)
+		return checkResult;
+
+	if (const int checkResult = CheckMultiTileSeamsAndProxy(); checkResult != 0)
 		return checkResult;
 
 	std::cout << "Terrain data checks passed.\n";

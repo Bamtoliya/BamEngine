@@ -11,6 +11,9 @@
 #include "Texture.h"
 #include "MotionHistory.h"
 #include "FrustumCuller.h"
+#include "PlatformPath.h"
+#include "Functions.h"
+#include <chrono>
 
 namespace
 {
@@ -140,6 +143,7 @@ EResult TerrainSystem::Initialize(void* arg)
 
 void TerrainSystem::Free()
 {
+	m_PendingTileLoads.clear();
 }
 
 TerrainSystem* TerrainSystem::Create(void* arg)
@@ -418,6 +422,85 @@ std::shared_ptr<Mesh> TerrainSystem::EnsureChunkLodMesh(const TerrainComponent& 
 	return chunk.LodMeshes[lod];
 }
 
+std::shared_ptr<Mesh> TerrainSystem::EnsureProxyMesh(TerrainComponent& terrain)
+{
+	if (terrain.ProxyMesh &&
+		terrain.ProxyMesh->GetMin().x == -terrain.Width * 0.5f &&
+		terrain.ProxyMesh->GetMax().x == terrain.Width * 0.5f &&
+		terrain.ProxyMesh->GetMin().z == -terrain.Length * 0.5f &&
+		terrain.ProxyMesh->GetMax().z == terrain.Length * 0.5f)
+		return terrain.ProxyMesh;
+
+	const f32 skirtDepth = std::clamp(terrain.MaxHeight * 0.08f, 0.5f, 8.0f);
+	Mesh* mesh = TerrainUtility::CreateProxyGridMesh(terrain.Width, terrain.Length, terrain.Resolution, skirtDepth);
+	if (!mesh) return nullptr;
+	terrain.ProxyMesh = std::shared_ptr<Mesh>(mesh, [](Mesh* value)
+		{
+			value->Free();
+			delete value;
+		});
+	return terrain.ProxyMesh;
+}
+
+void TerrainSystem::StartAsyncTileLoad(uint64 tileKey, TerrainComponent& terrain)
+{
+	if (m_PendingTileLoads.find(tileKey) != m_PendingTileLoads.end())
+	{
+		terrain.TileStreamState = ETerrainTileStreamState::LoadingAsync;
+		return;
+	}
+	if (terrain.DataPath.empty())
+	{
+		terrain.TileStreamState = ETerrainTileStreamState::Loaded;
+		return;
+	}
+
+	const std::filesystem::path resolved = PlatformPath::ResolveVirtualPath(Unicode::Utf8ToWide(terrain.DataPath));
+	AsyncTileLoadJob job{};
+	job.DataPath = terrain.DataPath;
+	job.Future = std::async(std::launch::async, [resolved]() -> std::optional<TerrainDataContent>
+		{
+			TerrainDataContent content;
+			if (!TerrainDataFile::Read(resolved, content))
+				return std::nullopt;
+			return content;
+		});
+	m_PendingTileLoads.emplace(tileKey, std::move(job));
+	terrain.TileStreamState = ETerrainTileStreamState::LoadingAsync;
+}
+
+void TerrainSystem::PollAsyncTileLoad(uint64 tileKey, TerrainComponent& terrain)
+{
+	auto it = m_PendingTileLoads.find(tileKey);
+	if (it == m_PendingTileLoads.end())
+	{
+		if (terrain.TileStreamState == ETerrainTileStreamState::LoadingAsync)
+			terrain.TileStreamState = ETerrainTileStreamState::Unloaded;
+		return;
+	}
+
+	if (it->second.Future.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
+		return;
+
+	std::optional<TerrainDataContent> result = it->second.Future.get();
+	const std::string loadedPath = it->second.DataPath;
+	m_PendingTileLoads.erase(it);
+
+	if (result.has_value())
+	{
+		terrain.HeightData = std::move(result->Heights);
+		terrain.SplatData = std::move(result->Splat);
+		terrain.SplatDataExtra = std::move(result->SplatExtra);
+		terrain.AttributeData = std::move(result->Attributes);
+		terrain.LoadedDataPath = loadedPath;
+		terrain.IsDataDirty = false;
+		terrain.MarkHeightDirty();
+		terrain.MarkSplatDirty();
+		terrain.MarkAttributeDirty();
+	}
+	terrain.TileStreamState = ETerrainTileStreamState::Loaded;
+}
+
 void TerrainSystem::UpdateTerrainHeightmap(TerrainComponent& terrain)
 {
 	if (!terrain.IsDirty || !terrain.HeightmapTexture) return;
@@ -487,6 +570,7 @@ void TerrainSystem::OnUpdate(entt::registry& registry, const vector<Scene*>& act
 		for (auto [entity, terrain] : view.each())
 		{
 			if (!IsComponentEnabled<TerrainComponent>(scene->GetRegistry(), entity)) continue;
+			if (terrain.TileStreamState != ETerrainTileStreamState::Loaded || terrain.IsTileManuallyUnloaded) continue;
 			EnsureTerrainResources(terrain);
 		}
 	}
@@ -542,14 +626,84 @@ void TerrainSystem::OnSubmit(entt::registry& registry, const vector<Scene*>& act
 		for (auto [entity, terrain, worldTransform, flag] : view.each())
 		{
 			if (!IsComponentEnabled<TerrainComponent>(scene->GetRegistry(), entity)) continue;
+			if (!flag.IsActiveInHierarchy() || !flag.IsVisibleInHierarchy() || HasFlag(flag.effectiveFlags, EEntityFlag::Dead)) continue;
+
+			const uint32 sceneHash = static_cast<uint32>(std::hash<const Scene*>{}(scene)) | 1u;
+			const uint32 entityId = static_cast<uint32>(entt::to_integral(entity));
+			const uint64 tileKey = (static_cast<uint64>(sceneHash) << 32u) | static_cast<uint64>(entityId);
+
+			// L4-2: 타일 단위 비동기 디스크 스트리밍 & 수동 언로드/핀 고정 평가.
+			BoundingBox tileLocalBounds(vec3(-terrain.Width * 0.5f, 0.0f, -terrain.Length * 0.5f),
+				vec3(terrain.Width * 0.5f, (std::max)(terrain.MaxHeight, 0.0f), terrain.Length * 0.5f));
+			BoundingBox tileWorldBounds{};
+			const bool hasTileBounds = TerrainUtility::ComputeChunkWorldBounds(tileLocalBounds, worldTransform.worldMatrix, tileWorldBounds);
+			f32 minTileDistance = 0.0f;
+			bool anyTileRefCamera = false;
+			if (hasTileBounds)
+			{
+				minTileDistance = (std::numeric_limits<f32>::max)();
+				for (const TargetPassEntry& target : targetPasses)
+				{
+					if (!target.hasLODCamera && !target.hasCamera) continue;
+					const vec3 refPos = target.hasLODCamera ? target.lodCamera.cameraPosition : target.camera.cameraPosition;
+					minTileDistance = (std::min)(minTileDistance, TerrainUtility::ComputeDistanceToBoundingBox(refPos, tileWorldBounds));
+					anyTileRefCamera = true;
+				}
+				if (!anyTileRefCamera) minTileDistance = 0.0f;
+			}
+
+			if (terrain.TileStreamState == ETerrainTileStreamState::LoadingAsync)
+				PollAsyncTileLoad(tileKey, terrain);
+
+			const bool canDiskUnload = !terrain.IsTilePinned && !terrain.DataPath.empty() && !terrain.IsDataDirty;
+			const bool distanceUnloaded = canDiskUnload && anyTileRefCamera && terrain.TileStreamingDistance > 0.0f &&
+				!TerrainUtility::ShouldChunkBeLoaded(minTileDistance, terrain.TileStreamState == ETerrainTileStreamState::Loaded,
+					terrain.TileStreamingDistance, terrain.LODHysteresis);
+
+			if (terrain.IsTileManuallyUnloaded || distanceUnloaded)
+			{
+				if (terrain.TileStreamState != ETerrainTileStreamState::Unloaded)
+				{
+					terrain.TileStreamState = ETerrainTileStreamState::Unloaded;
+					terrain.IsUsingProxyLod = false;
+					terrain.ProxyMesh.reset();
+					for (auto& chunk : terrain.Chunks)
+					{
+						chunk.IsLoaded = false;
+						chunk.LodMeshes = {};
+						chunk.PassLODs.clear();
+					}
+					if (canDiskUnload)
+					{
+						terrain.HeightData.clear();
+						terrain.SplatData.clear();
+						terrain.SplatDataExtra.clear();
+						terrain.AttributeData.clear();
+					}
+				}
+				terrain.ChunkStats = {};
+				terrain.ChunkStats.TotalChunks = static_cast<uint32>(terrain.Chunks.size());
+				terrain.ChunkStats.UnloadedChunks = terrain.ChunkStats.TotalChunks;
+				continue;
+			}
+
+			if (terrain.TileStreamState == ETerrainTileStreamState::Unloaded)
+			{
+				StartAsyncTileLoad(tileKey, terrain);
+				if (terrain.TileStreamState == ETerrainTileStreamState::LoadingAsync)
+					continue;
+			}
+			else if (terrain.TileStreamState == ETerrainTileStreamState::LoadingAsync)
+			{
+				continue;
+			}
+
 			if (!EnsureTerrainResources(terrain))
 				continue;
 
 			UpdateTerrainHeightmap(terrain);
 			UpdateTerrainSplatmap(terrain);
 			UpdateTerrainHoleMask(terrain);
-
-			if (!flag.IsActiveInHierarchy() || !flag.IsVisibleInHierarchy() || HasFlag(flag.effectiveFlags, EEntityFlag::Dead)) continue;
 
 			// 이전 씬의 구형 키(Resources/Material/TerrainMaterial)나 빈 핸들은 찾지 못하므로 엔진 기본 머티리얼로 그린다(컴포넌트 값은 바꾸지 않는다).
 			MaterialInterface* material = terrain.TerrainMaterial.Get();
@@ -588,8 +742,6 @@ void TerrainSystem::OnSubmit(entt::registry& registry, const vector<Scene*>& act
 				cellSpacing.x <= 0.f || cellSpacing.y <= 0.f)
 				continue;
 
-			const uint32 sceneHash = static_cast<uint32>(std::hash<const Scene*>{}(scene)) | 1u;
-			const uint32 entityId = static_cast<uint32>(entt::to_integral(entity));
 			const uint64 baseMotionStamp = MakeHeightfieldMotionStamp(terrain.HeightmapTexture.get(), terrain.MaxHeight, cellSpacing.x, cellSpacing.y);
 			const uint32 pickingId = PickingManager::Get().RegisterPickingEntity<TerrainComponent>(scene, entity);
 
@@ -601,6 +753,39 @@ void TerrainSystem::OnSubmit(entt::registry& registry, const vector<Scene*>& act
 			FillTerrainLayerDrawData(terrain, baseHeightfield);
 			baseHeightfield.maxHeight = terrain.MaxHeight;
 			baseHeightfield.cellSpacing = cellSpacing;
+
+			// L4-2: 초원거리 타일은 청크 분할 대신 단일 저해상도 프록시 메시 1개로 대체 제출한다.
+			const bool useProxyLod = anyTileRefCamera && terrain.ProxyLodDistance > 0.0f && minTileDistance > terrain.ProxyLodDistance;
+			terrain.IsUsingProxyLod = useProxyLod;
+			if (useProxyLod)
+			{
+				if (const std::shared_ptr<Mesh> proxyMesh = EnsureProxyMesh(terrain))
+				{
+					StaticDrawCommand command;
+					command.mesh = proxyMesh.get();
+					command.material = material;
+					command.worldMatrix = worldTransform.worldMatrix;
+					command.objectId = { sceneHash, entityId, 0xFFFFu };
+					command.motionStamp = CombineMotionStamp(baseMotionStamp, TerrainComponent::MaxLODLevels);
+					command.pickingId = pickingId;
+					if (hasTileBounds) command.worldBounds = tileWorldBounds;
+					command.heightfield = baseHeightfield;
+					command.heightfield->gridMesh = proxyMesh;
+
+					terrain.ChunkStats = { 1u, 1u, 1u, 0u, 0u, { 0u, 0u, 0u, 1u } };
+					m_LastFrameStats.TotalChunks += 1u;
+					m_LastFrameStats.LoadedChunks += 1u;
+					m_LastFrameStats.VisibleChunks += 1u;
+					m_LastFrameStats.LodChunkCounts[3] += 1u;
+
+					for (const TargetPassEntry& target : targetPasses)
+					{
+						if (!target.pass->IsAcceptsBlendMode(material->GetBlendMode())) continue;
+						renderer.SubmitStatic(command, target.pass->GetID());
+					}
+					continue;
+				}
+			}
 
 			const bool useChunks = terrain.EnableChunkLOD && terrain.ChunkCountPerAxis > 1 && terrain.Resolution > 1 && !terrain.Chunks.empty();
 			if (useChunks)
