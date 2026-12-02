@@ -32,11 +32,52 @@
 #include "TemporalAA.h"
 #include "TimeManager.h"
 #include "VolumetricCloudComponent.h"
+#include "WindComponent.h"
+#include <algorithm>
+#include <cmath>
 #include <glm/gtc/constants.hpp>
 #include <span>
 
 namespace
 {
+	Engine::FoliageWindData CollectFoliageWind(Engine::Scene* scene)
+	{
+		Engine::FoliageWindData data{};
+		if (!scene) return data;
+
+		const auto& world = scene->GetRegistry();
+		const Engine::WindComponent* wind = nullptr;
+		for (auto [entity, component] : world.view<const Engine::WindComponent>().each())
+		{
+			if (!Engine::IsComponentEnabled(world, entity, component)) continue;
+			wind = &component;
+			break;
+		}
+		if (!wind) return data;
+
+		const auto bounded = [](f32 value, f32 maximum) { return std::isfinite(value) ? std::clamp(value, 0.0f, maximum) : 0.0f; };
+		const f32 directionLenSq = glm::dot(wind->Direction, wind->Direction);
+		const vec2 direction = std::isfinite(directionLenSq) && directionLenSq > 1e-6f
+			? wind->Direction * glm::inversesqrt(directionLenSq) : vec2(0.0f);
+		data.directionSpeedStrength = vec4(direction, bounded(wind->Speed, 50.0f), bounded(wind->Strength, 2.0f));
+		data.gustTurbulenceCount = vec4(bounded(wind->GustFrequency, 8.0f), bounded(wind->GustStrength, 2.0f),
+			bounded(wind->Turbulence, 1.0f), 0.0f);
+
+		uint32 count = 0u;
+		for (auto [entity, interactor, transform] : world.view<const Engine::FoliageInteractorComponent, const Engine::WorldTransformComponent>().each())
+		{
+			if (!Engine::IsComponentEnabled(world, entity, interactor)) continue;
+			const vec3 center(transform.worldMatrix[3]);
+			const f32 radius = bounded(interactor.Radius, 20.0f);
+			if (radius <= 0.0f || !std::isfinite(center.x) || !std::isfinite(center.y) || !std::isfinite(center.z)) continue;
+
+			data.interactors[count++] = vec4(center, radius);
+			if (count == Engine::FoliageWindData::MaxInteractors) break;
+		}
+		data.gustTurbulenceCount.w = static_cast<f32>(count);
+		return data;
+	}
+
 	// probeGISample.hlsli의 ProbeGILightingData (LightingPassData 끝, 64바이트)
 	struct ProbeGILightingData
 	{
@@ -521,7 +562,9 @@ void Engine::DeferredSceneRenderer::Submit(const CameraBuffer& cameraBuffer, Sce
 	Engine::Scene* sceneToQuery = targetScene;
 	if (!sceneToQuery && Engine::SceneManager::IsCreated())
 		sceneToQuery = Engine::SceneManager::Get().GetCurrentScene();
-	const Engine::SkyAtmosphereData skyData = BuildSkyAtmosphereData(sceneToQuery);
+	CameraBuffer viewCamera = cameraBuffer;
+	viewCamera.foliageWind = passes.AcceptSceneMeshes ? CollectFoliageWind(sceneToQuery) : FoliageWindData{};
+	const Engine::SkyAtmosphereData skyData = BuildSkyAtmosphereData(sceneToQuery, viewCamera.foliageWind);
 	if (skyData.Cloud.EnableClouds != 0u)
 		CloudResources::Prepare();
 
@@ -573,14 +616,14 @@ void Engine::DeferredSceneRenderer::Submit(const CameraBuffer& cameraBuffer, Sce
 		shadowPass->SetSkipsRaytracedSpotCasters(raytracedLights.Contains(shadowLights.SpotLight));
 	}
 	if (shadowPass && shadowPass->IsEnabled())
-		renderer.RegisterShadowPassForView(shadowPass, cameraBuffer, passes.Geometry);
-	SubmitTranslucentShadowMap(shadowPass, cameraBuffer, passes);
+		renderer.RegisterShadowPassForView(shadowPass, viewCamera, passes.Geometry);
+	SubmitTranslucentShadowMap(shadowPass, viewCamera, passes);
 
 	auto* pointShadowPass = rpm.GetRenderPassByID(passes.PointShadow);
 	if (pointShadowPass)
 		pointShadowPass->SetSkipsRaytracedShadowCasters(raytracedLights.Contains(shadowLights.PointLight));
 	if (pointShadowPass && pointShadowPass->IsEnabled())
-		renderer.RegisterShadowPassForView(pointShadowPass, cameraBuffer, passes.Geometry);
+		renderer.RegisterShadowPassForView(pointShadowPass, viewCamera, passes.Geometry);
 
 	// 1-0. 디스토션 V2 패스를 TAA보다 먼저 등록해 ForwardTransparent → DistortionWrite → DistortionComposite → TAA 순서를 보장한다.
 	if (auto* transparentPass = rpm.GetRenderPassByID(passes.ForwardTransparent);
@@ -597,7 +640,7 @@ void Engine::DeferredSceneRenderer::Submit(const CameraBuffer& cameraBuffer, Sce
 	}
 
 	// 1-1. TAA를 쓰면 장면을 그리는 패스와 조명만 지터 카메라를 쓴다. 그림자·반사·기즈모는 원래 카메라를 쓴다.
-	const CameraBuffer sceneCamera = PrepareTemporalAA(cameraBuffer, sceneToQuery, passes);
+	const CameraBuffer sceneCamera = PrepareTemporalAA(viewCamera, sceneToQuery, passes);
 
 	// 2. GeometryPass 카메라 등록 (씬 메쉬들이 GBuffer에 렌더링됨)
 	auto* geomPass = rpm.GetRenderPassByID(passes.Geometry);
@@ -670,7 +713,7 @@ void Engine::DeferredSceneRenderer::Submit(const CameraBuffer& cameraBuffer, Sce
 	}
 }
 
-Engine::SkyAtmosphereData Engine::DeferredSceneRenderer::BuildSkyAtmosphereData(Engine::Scene* scene)
+Engine::SkyAtmosphereData Engine::DeferredSceneRenderer::BuildSkyAtmosphereData(Engine::Scene* scene, const FoliageWindData& wind)
 {
 	Engine::SkyAtmosphereData skyData{};
 	// 구름은 활성 VolumetricCloudComponent가 있을 때만 그린다.
@@ -726,6 +769,12 @@ Engine::SkyAtmosphereData Engine::DeferredSceneRenderer::BuildSkyAtmosphereData(
 		skyData.Cloud.DetailScale = 1.0f / std::max(cloud.DetailNoiseSize, 10.0f);
 		skyData.Cloud.WindDirection = cloud.WindDirection;
 		skyData.Cloud.WindSpeed = cloud.WindSpeed;
+		const vec2 direction(wind.directionSpeedStrength);
+		if (cloud.UseSceneWind && glm::dot(direction, direction) > 0.0f)
+		{
+			skyData.Cloud.WindDirection = vec3(direction.x, 0.0f, direction.y);
+			skyData.Cloud.WindSpeed = wind.directionSpeedStrength.z;
+		}
 		skyData.Cloud.MorphSpeed = cloud.MorphSpeed;
 		skyData.Cloud.CloudAlbedo = cloud.CloudAlbedo;
 		skyData.Cloud.ExtinctionFactor = cloud.ExtinctionFactor;

@@ -227,7 +227,7 @@ EResult GpuDrivenGeometry::Cull(const std::vector<StaticDrawCommand>& commands, 
 		candidate.instance.pickingData.x = static_cast<float>(command.pickingId);
 		candidate.instance.pickingData.y = command.receiveDecals ? 0.0f : 1.0f;
 		candidate.instance.pickingData.z = command.distanceFade;
-		candidate.instance.pickingData.w = command.grassRootColor;
+		candidate.instance.pickingData.w = command.foliageData;
 		candidate.instance.customData = command.customData;
 		candidate.batchIndex = batchIndex;
 		candidate.outputBase = result.batches.back().firstCandidate;

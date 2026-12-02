@@ -5,7 +5,7 @@
 
 float4 BuildGrassCardRoot(float3 normalCofactor, float packedColor)
 {
-	[branch] if (packedColor == 0.0f)
+	[branch] if (packedColor <= 0.0f)
 		return 0.0f;
 
 	const float lengthSq = dot(normalCofactor, normalCofactor);

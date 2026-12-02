@@ -5,8 +5,8 @@
 struct InstanceData
 {
 	Engine::mat4 worldMatrix; // 64 bytes
-	Engine::vec4 pickingData; // 16 bytes (x: pickingId, y: 데칼 제외, z: 거리 페이드, w: 잔디 뿌리 색)
-	Engine::vec4 customData;  // 16 bytes (StaticMeshRendererComponent::customData, 의미는 머티리얼 셰이더가 정한다)
+	Engine::vec4 pickingData; // 16 bytes (x: pickingId, y: 데칼 제외, z: 거리 페이드, w: 식생 구분·잔디 뿌리 색)
+	Engine::vec4 customData;  // 16 bytes (나무면 xy에 최저 Y·역높이, 그 외에는 머티리얼 데이터)
 };
 // instanceData.hlsli의 InstanceData와 크기·순서가 같아야 한다.
 static_assert(sizeof(InstanceData) == 96, "InstanceData must be 96 bytes");

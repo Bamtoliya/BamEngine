@@ -255,6 +255,24 @@ namespace
                 Engine::WorldTransformComponent, Engine::FlagComponent>(entity) || camera->Has(second, other))
             return Fail("Unified component addition lost dependencies, guards or world isolation.");
 
+        const auto* wind = registry.FindComponent(std::type_index(typeid(Engine::WindComponent)));
+        const auto* interactor = registry.FindComponent(std::type_index(typeid(Engine::FoliageInteractorComponent)));
+        const auto foliageEntity = first.create();
+        if (!wind || !interactor || !wind->TryAdd(first, foliageEntity) || !interactor->TryAdd(first, foliageEntity) ||
+            !first.all_of<Engine::WindComponent, Engine::FoliageInteractorComponent, Engine::WorldTransformComponent>(foliageEntity))
+            return Fail("Foliage components must be editor-addable with a world transform.");
+
+        first.get<Engine::WindComponent>(foliageEntity).Strength = 0.75f;
+        first.get<Engine::FoliageInteractorComponent>(foliageEntity).Radius = 2.5f;
+        archive::JsonArchive foliageWriter;
+        if (!registry.WriteComponent<Engine::WindComponent>(foliageWriter, "Wind", first, foliageEntity) ||
+            !registry.WriteComponent<Engine::FoliageInteractorComponent>(foliageWriter, "Interactor", first, foliageEntity) ||
+            !registry.ReadComponent<Engine::WindComponent>(foliageWriter, "Wind", second, other) ||
+            !registry.ReadComponent<Engine::FoliageInteractorComponent>(foliageWriter, "Interactor", second, other) ||
+            second.get<Engine::WindComponent>(other).Strength != 0.75f ||
+            second.get<Engine::FoliageInteractorComponent>(other).Radius != 2.5f)
+            return Fail("Foliage component archive did not preserve wind strength and interaction radius.");
+
         const auto view = registry.GetComponentObject(std::as_const(first), camera->StorageId, entity);
         if (!view.Is<Engine::CameraComponent>() || !view.IsReadOnly() ||
             !registry.GetComponentObject(first, camera->StorageId, entity).Is<Engine::CameraComponent>())

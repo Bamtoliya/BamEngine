@@ -432,7 +432,7 @@ namespace
 			// 지형 정점 셰이더(terrainVS)는 인스턴스 버퍼를 쓰지 않으므로 값을 넘기지 않는다.
 			if (t_TerrainDomain || outputPin.Pin != "data" || expectedType != EGraphPinType::Float4)
 				return { EGraphError::UnsupportedCompilation, outputPin.Node, outputPin.Pin, 0, "ShaderGraph.UnsupportedNode" };
-			outExpression = stage == EShaderStage::Vertex ? "g_Instances[instanceId].CustomData" : "input.CustomData";
+			outExpression = stage == EShaderStage::Vertex ? "GetInstanceMaterialCustomData(g_Instances[instanceId])" : "input.CustomData";
 			return {};
 		}
 
@@ -880,6 +880,7 @@ float2 TexCoord1 : TEXCOORD1;
 };
 
 #include "instanceData.hlsli"
+#include "foliageWind.hlsli"
 
 float4 main(VS_INPUT input, uint instanceId : SV_InstanceID) : SV_POSITION
 {
@@ -900,6 +901,7 @@ float3 worldNormal = normalize(normalWorld * determinantSign);
 // [World Position Offset (WPO) 그래프 표현식 주입]
 float3 worldPosOffset = )" + wpoExpression + R"(;
 worldPosition.xyz += worldPosOffset;
+worldPosition.xyz += ComputeFoliageWindOffset(input.Position, worldPosition.xyz, g_Instances[instanceId]);
 
 return mul(commonData.ViewProjection, worldPosition);
 }
@@ -1107,6 +1109,7 @@ float CardHeight : TEXCOORD10;
 };
 
 #include "instanceData.hlsli"
+#include "foliageWind.hlsli"
 #include "foliageCard.hlsli"
 
 VS_OUTPUT main(VS_INPUT input, uint instanceId : SV_InstanceID)
@@ -1129,6 +1132,7 @@ float3 worldNormal = normalize(normalWorld * determinantSign);
 // [World Position Offset (WPO) 그래프 표현식 주입]
 float3 worldPosOffset = )" + wpoExpression + R"(;
 worldPosition.xyz += worldPosOffset;
+worldPosition.xyz += ComputeFoliageWindOffset(input.Position, worldPosition.xyz, g_Instances[instanceId]);
 
 output.Position = mul(commonData.ViewProjection, worldPosition);
 output.WorldPos = worldPosition.xyz;
@@ -1139,7 +1143,7 @@ output.Tangent = normalize(mul(world, float4(input.Tangent, 0.0f)).xyz);
 output.Color = input.Color;
 output.PickingId = g_Instances[instanceId].PickingData.x;
 output.NoDecals = g_Instances[instanceId].PickingData.y;
-output.CustomData = g_Instances[instanceId].CustomData;
+output.CustomData = GetInstanceMaterialCustomData(g_Instances[instanceId]);
 output.DistanceFade = g_Instances[instanceId].PickingData.z;
 output.GrassRoot = BuildGrassCardRoot(cross(axisZ, axisX) * determinantSign, g_Instances[instanceId].PickingData.w);
 output.CardHeight = input.TexCoord.y;

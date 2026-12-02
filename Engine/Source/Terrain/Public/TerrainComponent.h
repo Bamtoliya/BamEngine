@@ -111,6 +111,9 @@ namespace Engine
 		PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_TERRAIN_FOLIAGE_CARD_PRESET"))
 		ETerrainFoliageCardPreset CardPreset = ETerrainFoliageCardPreset::None;
 
+		PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_TERRAIN_FOLIAGE_TREE_WIND"), EDITCONDITION(CardPreset == None))
+		bool EnableTreeWind = false;
+
 		PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_TERRAIN_FOLIAGE_MATERIAL"))
 		ResourceHandle<MaterialInterface> MaterialHandle;
 

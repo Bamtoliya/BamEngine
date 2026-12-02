@@ -445,6 +445,8 @@ bool ReflectionRegistry::RegisterComponentOperations()
     append.template operator()<Collider2DComponent>("Collider 2D", "Physics 2D", &AddSpatialComponent<Collider2DComponent>);
     append.template operator()<Joint2DComponent>("Joint 2D", "Physics 2D", &AddSpatialComponent<Joint2DComponent>);
     append.template operator()<SkyAtmosphereComponent>("Sky Atmosphere", "Rendering", &AddSpatialComponent<SkyAtmosphereComponent>);
+    append.template operator()<WindComponent>("Wind", "Rendering", &AddSpatialComponent<WindComponent>);
+    append.template operator()<FoliageInteractorComponent>("Foliage Interactor", "Rendering", &AddSpatialComponent<FoliageInteractorComponent>);
     append.template operator()<TerrainComponent>("Terrain", "Rendering", &AddSpatialComponent<TerrainComponent>);
     append.template operator()<PostProcessComponent>("Post Process", "Rendering", &AddSpatialComponent<PostProcessComponent>);
     // 볼륨 중심은 엔티티의 월드 위치다.

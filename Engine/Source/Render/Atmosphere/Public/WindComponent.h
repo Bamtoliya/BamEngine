@@ -1,0 +1,48 @@
+#pragma once
+
+#include "ComponentAnnotations.h"
+#include "Types.h"
+
+namespace Engine
+{
+	STRUCT(COMPONENT, DISPLAY_NAME("STRUCT_SCENE_WIND"), CATEGORY("CATEGORY_RENDER"))
+	struct WindComponent
+	{
+		REFLECT_BODY()
+
+		PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_ENABLED"), META("ComponentEnable", true))
+		bool IsEnabled = true;
+		static constexpr auto ComponentEnableMember = &WindComponent::IsEnabled;
+
+		PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_SCENE_WIND_DIRECTION"))
+		vec2 Direction{ 1.0f, 0.3f }; // World XZ
+
+		PROPERTY(EDITABLE, ALLOW_MISSING, RANGE(0.0, 50.0, 0.1), DISPLAY_NAME("PROP_SCENE_WIND_SPEED"))
+		f32 Speed = 3.0f;
+
+		PROPERTY(EDITABLE, ALLOW_MISSING, RANGE(0.0, 2.0, 0.01), DISPLAY_NAME("PROP_SCENE_WIND_STRENGTH"))
+		f32 Strength = 0.25f;
+
+		PROPERTY(EDITABLE, ALLOW_MISSING, RANGE(0.0, 8.0, 0.05), DISPLAY_NAME("PROP_SCENE_WIND_GUST_FREQUENCY"))
+		f32 GustFrequency = 0.35f;
+
+		PROPERTY(EDITABLE, ALLOW_MISSING, RANGE(0.0, 2.0, 0.01), DISPLAY_NAME("PROP_SCENE_WIND_GUST_STRENGTH"))
+		f32 GustStrength = 0.2f;
+
+		PROPERTY(EDITABLE, ALLOW_MISSING, RANGE(0.0, 1.0, 0.01), DISPLAY_NAME("PROP_SCENE_WIND_TURBULENCE"))
+		f32 Turbulence = 0.35f;
+	};
+
+	STRUCT(COMPONENT, DISPLAY_NAME("STRUCT_FOLIAGE_INTERACTOR"), CATEGORY("CATEGORY_RENDER"))
+	struct FoliageInteractorComponent
+	{
+		REFLECT_BODY()
+
+		PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_ENABLED"), META("ComponentEnable", true))
+		bool IsEnabled = true;
+		static constexpr auto ComponentEnableMember = &FoliageInteractorComponent::IsEnabled;
+
+		PROPERTY(EDITABLE, ALLOW_MISSING, RANGE(0.0, 20.0, 0.05), DISPLAY_NAME("PROP_FOLIAGE_INTERACTOR_RADIUS"))
+		f32 Radius = 1.5f;
+	};
+}

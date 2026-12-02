@@ -6,10 +6,15 @@
 struct InstanceData
 {
     float4x4 WorldMatrix;
-    float4 PickingData; // x: pickingId, y: 데칼 제외, z: 거리 페이드, w: 잔디 뿌리 색
-    float4 CustomData;  // StaticMeshRendererComponent::customData. 의미는 머티리얼 셰이더가 정한다.
+    float4 PickingData; // x: pickingId, y: 데칼 제외, z: 거리 페이드, w: 식생 구분·잔디 뿌리 색
+    float4 CustomData;  // 나무면 xy에 최저 Y·역높이, 그 외에는 머티리얼 데이터.
 };
 
 StructuredBuffer<InstanceData> g_Instances : register(t0, space2);
+
+float4 GetInstanceMaterialCustomData(InstanceData instance)
+{
+    return instance.PickingData.w < 0.0f ? 0.0f : instance.CustomData;
+}
 
 #endif

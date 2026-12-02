@@ -221,6 +221,11 @@ int main()
 		Accept(matGraph.SetInputValue(registry, { wpoConst, "value" }, std::array<float, 3>{ 0.0f, 1.0f, 0.0f }));
 		Accept(matGraph.Connect(registry, { wpoConst, "result" }, { matOutput, "worldPositionOffset" }));
 		Accept(ShaderGraphCompiler::GenerateGBufferMaterialVS(matGraph, registry, vsSource));
+		std::string shadowWindSource;
+		Accept(ShaderGraphCompiler::GenerateShadowDepthMaterialVS(matGraph, registry, shadowWindSource));
+		const std::string windOffsetCall = "ComputeFoliageWindOffset(input.Position, worldPosition.xyz, g_Instances[instanceId])";
+		Expect(vsSource.find(windOffsetCall) != std::string::npos && shadowWindSource.find(windOffsetCall) != std::string::npos,
+			"Geometry and graph WPO shadow shaders must apply the same engine foliage displacement.");
 		Expect(vsSource.find("float3(0.00000000e+00f, 1.00000000e+00f, 0.00000000e+00f)") != std::string::npos,
 			"Connected worldPositionOffset expression was incorrect.");
 
