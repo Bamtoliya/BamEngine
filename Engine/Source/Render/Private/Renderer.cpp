@@ -428,6 +428,11 @@ EResult Renderer::Render(f32 dt)
 					}
 				}
 				bool rasterOnly = false;
+				const auto setShadowEnvironment = [&](CameraBuffer& camera)
+				{
+					camera.time = static_cast<f32>(TimeManager::Get().GetTotalTime());
+					camera.foliageWind = job.hasViewCamera ? job.viewCamera.foliageWind : FoliageWindData{};
+				};
 				const auto renderShadowCasters = [&](const CameraBuffer& lightCamera) -> EResult
 				{
 					const vector<StaticDrawCommand>* staticCasters = hasStaticCasters ? &meshIt->second : nullptr;
@@ -467,7 +472,7 @@ EResult Renderer::Render(f32 dt)
 								}
 
 								CameraBuffer faceCam = LightManager::Get().GetPointShadowCameraBuffer(face);
-								faceCam.time = static_cast<f32>(TimeManager::Get().GetTotalTime());
+								setShadowEnvironment(faceCam);
 								if (IsFailure(m_RHI->BindConstantBuffer(&faceCam, sizeof(CameraBuffer), 0)))
 								{
 									ENGINE_LOG_ERROR("Failed to bind point shadow face camera buffer. Face: {}", face);
@@ -494,7 +499,7 @@ EResult Renderer::Render(f32 dt)
 						for (uint32 c = 0; hasCascades && c < MAX_SHADOW_CASCADES; ++c)
 						{
 							CameraBuffer cascadeCam = cascades.Cameras[c];
-							cascadeCam.time = static_cast<f32>(TimeManager::Get().GetTotalTime());
+							setShadowEnvironment(cascadeCam);
 							if (IsFailure(m_RHI->BindConstantBuffer(&cascadeCam, sizeof(CameraBuffer), 0)))
 							{
 								ENGINE_LOG_ERROR("Failed to bind shadow cascade camera buffer. Cascade: {}", c);
@@ -523,7 +528,7 @@ EResult Renderer::Render(f32 dt)
 						if (LightManager::Get().HasSpotShadow())
 						{
 							CameraBuffer spotCam = LightManager::Get().GetSpotShadowCameraBuffer();
-							spotCam.time = static_cast<f32>(TimeManager::Get().GetTotalTime());
+							setShadowEnvironment(spotCam);
 
 							const EResult cameraResult = m_RHI->BindConstantBuffer(&spotCam, sizeof(CameraBuffer), 0);
 							if (IsFailure(cameraResult))
@@ -954,7 +959,7 @@ EResult Renderer::RenderMeshes(const vector<StaticDrawCommand>& commands, Render
 			{
 				InstanceData inst{};
 				inst.worldMatrix = command.worldMatrix;
-				inst.pickingData = vec4(static_cast<float>(command.pickingId), command.receiveDecals ? 0.f : 1.f, command.distanceFade, command.grassRootColor);
+				inst.pickingData = vec4(static_cast<float>(command.pickingId), command.receiveDecals ? 0.f : 1.f, command.distanceFade, command.foliageData);
 				inst.customData = command.customData;
 				if (IsFailure(m_RHI->BindInstanceBuffer(&inst, 1, sizeof(InstanceData))))
 					return EResult::Fail;
@@ -1034,7 +1039,7 @@ EResult Renderer::RenderMeshes(const vector<StaticDrawCommand>& commands, Render
 		inst.pickingData.x = static_cast<float>(command.pickingId);
 		inst.pickingData.y = command.receiveDecals ? 0.0f : 1.0f;
 		inst.pickingData.z = command.distanceFade;
-		inst.pickingData.w = command.grassRootColor;
+		inst.pickingData.w = command.foliageData;
 		inst.customData = command.customData;
 		instanceBatch.push_back(inst);
 	}

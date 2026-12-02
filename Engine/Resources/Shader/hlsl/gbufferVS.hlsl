@@ -1,6 +1,7 @@
 #include "common.hlsli"
 #include "instanceData.hlsli"
 #include "foliageCard.hlsli"
+#include "foliageWind.hlsli"
 
 struct VS_INPUT
 {
@@ -32,6 +33,7 @@ VS_OUTPUT main(VS_INPUT input, uint instanceId : SV_InstanceID)
     VS_OUTPUT output;
     float4x4 world = g_Instances[instanceId].WorldMatrix;
     float4 worldPosition = mul(world, float4(input.Position, 1.0f));
+    worldPosition.xyz += ComputeFoliageWindOffset(input.Position, worldPosition.xyz, g_Instances[instanceId]);
 
     output.Position = mul(commonData.ViewProjection, worldPosition);
     output.WorldPos = worldPosition.xyz;

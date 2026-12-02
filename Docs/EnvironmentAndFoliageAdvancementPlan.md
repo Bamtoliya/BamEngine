@@ -2,7 +2,7 @@
 
 - **작성일**: 2026-12-03
 - **기준 커밋**: `1284e4ea` (Terrain L0~L7 완료 및 Volumetric Cloud 클러스터 개선 반영 시점)
-- **문서 상태**: F1·F2 코드 반영 · 실환경 검증 대기 · F3~F4/E1~E4 계획
+- **문서 상태**: F1~F3 코드 반영 · 실환경 검증 대기 · F4/E1~E4 계획
 - **용도**: 다른 에이전트(Codex, Claude 등)나 개발자에게 **이 문서 단독으로 작업을 위임(Static Handoff)**할 수 있도록 현재 코드 기준선, 단계별 수정 대상 파일, 아키텍처 제약, 병렬 분배 규칙, 완료 기준(DoD)을 정리한 실행 명세서.
 
 ---
@@ -142,6 +142,14 @@
 - **완료 기준 (DoD)**:
   - `WindComponent` 수치 변경 시 풀·나무와 그림자가 동기화되어 흔들리며, `WindComponent`가 없는 씬에서는 변위 0으로 기존과 동일하게 동작.
 
+**F3 구현 기록 (2026-12-03)**
+
+- 씬에 **Wind** 컴포넌트를 추가하면 내장 잔디 카드의 뿌리를 고정하고 끝부분을 두 공간 주파수로 흔든다. 외부 나무는 Terrain Editor → 식생에서 `CardPreset = None`과 메시를 지정하고 **Tree Wind**를 켠다. 메시의 로컬 Y 경계로 줄기와 수관의 가중치를 계산한다. 기존 식생 레이어의 Tree Wind 기본값은 해제다.
+- 플레이어 또는 움직이는 엔티티에 **Foliage Interactor**를 추가하고 반경(m)을 지정한다. 해당 씬의 활성 Wind가 있으면 활성 인터랙터를 최대 8개 읽는다. 잔디의 뿌리는 유지되고 반경 안 정점은 옆과 아래로 휘어진다. Wind가 없거나 비활성이면 인터랙션을 포함한 변위가 0이다. Wind가 여러 개면 엔진이 순회한 첫 활성 컴포넌트를 사용한다.
+- 기본 및 Surface ShaderGraph Geometry와 기본 깊이·Masked 섀도맵은 공용 변위 함수를 사용한다. 그래프 WPO 섀도맵도 같은 함수를 추가로 호출한다. 기존 Surface 그래프 머티리얼은 VS/PS를 다시 컴파일하고 저장한다. 새 변위는 기존 TAA 모션 벡터 및 DXR 가속 구조에 반영되지 않는다. 사용자 전용 VS에는 공용 호출을 별도로 연결해야 한다.
+- Volumetric Cloud의 **Use Scene Wind**를 켜면 씬 바람의 월드 XZ 방향과 속도를 사용한다. 기본값은 해제이고 씬 바람 방향이 유효하지 않으면 구름의 자체 설정을 사용한다.
+- CPU/HLSL 카메라 버퍼 및 셰이더 호출 경로를 정적으로 대조했다. 컴포넌트 보관 및 그래프 Geometry·그림자 소스 검사를 추가했다. 빌드·CTest 및 Scene View·PIE·Client 확인은 대기 중이다.
+
 ---
 
 ### Phase F4: 대규모 Foliage GPU Instancing/Culling & Tree LOD / Impostor
@@ -279,10 +287,10 @@
 
 ```powershell
 # 셰이더·로캘·에디터·클라이언트·단위 테스트 빌드 (예: x64-debug 프리셋 또는 build 디렉터리)
-cmake --build build --target CompileShaders GenerateLocalization Editor Client TerrainDataCheck SceneArchiveCheck ShaderGraphCheck
+cmake --build build --target CompileShaders GenerateLocalization Editor Client TerrainDataCheck SceneArchiveCheck SceneReflectionCheck ShaderGraphCheck
 
 # 관련 단위 테스트 실행
-ctest --test-dir build -R "TerrainDataCheck|SceneArchiveCheck|Material|ShaderGraph" --output-on-failure
+ctest --test-dir build -R "TerrainDataCheck|SceneArchiveCheck|SceneReflectionCheck|ShaderGraphCheck" --output-on-failure
 ```
 
 - **실환경(Editor Scene View / PIE / Client) 공통 체크리스트**:

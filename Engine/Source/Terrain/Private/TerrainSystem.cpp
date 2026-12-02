@@ -889,6 +889,15 @@ void TerrainSystem::OnSubmit(entt::registry& registry, const vector<Scene*>& act
 						const EBlendMode blendMode = foliageMat->GetBlendMode();
 						const bool writesGBuffer = blendMode == EBlendMode::Opaque || blendMode == EBlendMode::Masked;
 						if (grassCard && !writesGBuffer) continue;
+
+						vec4 treeWindShape(0.0f);
+						if (!grassCard && layer.EnableTreeWind && writesGBuffer)
+						{
+							const f32 minY = foliageMesh->GetMin().y;
+							const f32 height = foliageMesh->GetMax().y - minY;
+							if (std::isfinite(height) && height > 1e-4f)
+								treeWindShape = vec4(minY, 1.0f / height, 0.0f, 0.0f);
+						}
 						const f32 fadeWidth = hasCullDistance && writesGBuffer && std::isfinite(layer.FadeDistance)
 							? std::clamp(layer.FadeDistance, 0.0f, layer.CullDistance) : 0.0f;
 						const f32 fadeStart = layer.CullDistance - fadeWidth;
@@ -928,7 +937,8 @@ void TerrainSystem::OnSubmit(entt::registry& registry, const vector<Scene*>& act
 							cmd.pickingId = pickingId;
 							cmd.receiveDecals = false;
 							cmd.distanceFade = distanceFade;
-							cmd.grassRootColor = grassRootColor;
+							cmd.foliageData = treeWindShape.y > 0.0f ? -1.0f : grassRootColor;
+							cmd.customData = treeWindShape;
 							renderer.SubmitStatic(cmd, target.pass->GetID());
 						}
 					}

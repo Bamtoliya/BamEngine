@@ -7,6 +7,7 @@
 #include "StaticMeshRendererComponent.h"
 #include "SkinnedMeshRendererComponent.h"
 #include "SkyAtmosphereComponent.h"
+#include "WindComponent.h"
 #include "FogComponent.h"
 #include "DecalComponent.h"
 #include "VolumetricCloudComponent.h"

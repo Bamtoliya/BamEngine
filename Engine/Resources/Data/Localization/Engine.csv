@@ -953,6 +953,7 @@
 ,Engine::ETerrainFoliageCardPreset.Star3Plane,Three-Plane Star,3면 별형 카드
 ,Engine::ETerrainFoliageCardPreset.BentCluster,Bent Cluster,휘어진 카드 묶음
 ,PROP_TERRAIN_FOLIAGE_SEED,Seed,시드
+,PROP_TERRAIN_FOLIAGE_TREE_WIND,Tree Wind,나무 바람
 ,PROP_TERRAIN_FOLIAGE_TERRAIN_LAYER,Target Terrain Layer,대상 지형 레이어
 ,PROP_TERRAIN_HEIGHT_BLEND_CONTRAST,Height Blend Contrast,높이 블렌드 대비
 ,PROP_TERRAIN_LAYERS,Layers,레이어
@@ -1073,6 +1074,14 @@
 ,PROP_WATER_LINEAR_DRAG,Water Linear Drag,물 선속도 항력
 ,PROP_WEATHER_SIZE,Weather Map Size,웨더 맵 군집 크기
 ,PROP_WIDTH,Width,너비
+,PROP_CLOUD_USE_SCENE_WIND,Use Scene Wind,씬 바람 사용
+,PROP_SCENE_WIND_DIRECTION,Direction (XZ),방향 (XZ)
+,PROP_SCENE_WIND_SPEED,Wind Speed,바람 속도
+,PROP_SCENE_WIND_STRENGTH,Wind Strength,바람 세기
+,PROP_SCENE_WIND_GUST_FREQUENCY,Gust Frequency (Hz),돌풍 빈도 (Hz)
+,PROP_SCENE_WIND_GUST_STRENGTH,Gust Strength,돌풍 세기
+,PROP_SCENE_WIND_TURBULENCE,Turbulence,난류
+,PROP_FOLIAGE_INTERACTOR_RADIUS,Bend Radius (m),풀 눕힘 반경 (m)
 ,PROP_WIND_DIR,Wind Direction,바람 방향
 ,PROP_WIND_FORCE,Wind Force,바람 외력 (방향 및 세기)
 ,PROP_WIND_SPEED,Wind Speed,바람 속도
@@ -1189,6 +1198,8 @@
 ,STRUCT_RIGID_BODY_3D,Rigid Body,강체
 ,STRUCT_SCENE_PERSISTENCE,Scene Persistence,씬 지속성
 ,STRUCT_SKINNED_MESH_RENDERER,Skinned Mesh Renderer,스킨드 메시 렌더러
+,STRUCT_SCENE_WIND,Wind,바람
+,STRUCT_FOLIAGE_INTERACTOR,Foliage Interactor,식생 인터랙터
 ,STRUCT_SKY_ATMOSPHERE,Sky Atmosphere,하늘 대기
 ,STRUCT_SOCKET_ATTACHMENT,Socket Attachment,소켓 부착
 ,STRUCT_SPHERE_SHAPE,Sphere Shape,구 형상

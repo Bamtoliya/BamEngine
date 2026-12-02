@@ -1,6 +1,19 @@
 ﻿#pragma once
 
 #include "Types.h"
+#include <cstddef>
+
+namespace Engine
+{
+	struct FoliageWindData
+	{
+		static constexpr uint32 MaxInteractors = 8u;
+		vec4 directionSpeedStrength{ 0.0f }; // xy: normalized world XZ, z: speed, w: strength
+		vec4 gustTurbulenceCount{ 0.0f }; // x: gust Hz, y: gust strength, z: turbulence, w: interactor count
+		vec4 interactors[MaxInteractors]{}; // xyz: world position, w: radius
+	};
+	static_assert(sizeof(FoliageWindData) == 160 && offsetof(FoliageWindData, interactors) == 32);
+}
 
 struct CameraBuffer
 {
@@ -12,6 +25,7 @@ struct CameraBuffer
 	Engine::mat4 invViewProjMatrix;
 	Engine::vec3 cameraPosition;
 	Engine::f32 time;
+	Engine::FoliageWindData foliageWind{};
 
     static CameraBuffer FromMatrices(const Engine::mat4& view, const Engine::mat4& proj,
         const Engine::vec3& position, Engine::f32 frameTime)
@@ -28,3 +42,4 @@ struct CameraBuffer
         return buffer;
     }
 };
+static_assert(offsetof(CameraBuffer, foliageWind) == 400 && sizeof(CameraBuffer) == 560);

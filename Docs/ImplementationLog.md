@@ -23,6 +23,12 @@ This document tracks implementation details, architectural decisions, and techni
 - 식생 거리 페이드가 추가한 공용 `InterleavedGradientNoise`와 `lightingPS`의 로컬 정의가 충돌했다. 로컬 정의를 제거하고 기존 방향광·스포트·접촉 그림자 호출이 같은 수식의 공용 함수를 쓰도록 했다.
 - 정적으로 정의가 하나이고 호출부가 그대로임을 확인했다. 사용자 DXIL 재빌드는 대기 중이다.
 
+### [2026-12-03] 식생 렌더링 F3 코드 반영
+
+- 씬의 Wind와 최대 8개의 Foliage Interactor를 수집한다. 내장 잔디의 두 주파수 변위·눕힘과 외부 식생 레이어의 선택적 줄기·수관 변위를 기본/그래프 Geometry와 섀도맵에서 공유한다.
+- 카메라 버퍼에 160바이트의 바람 데이터를 추가하고 기존 바인딩 슬롯과 정적 인스턴스 스트라이드를 유지했다. 구름은 선택적으로 씬의 방향·속도를 사용한다.
+- 바인딩·기본값을 정적으로 확인하고 컴포넌트 아카이브 및 ShaderGraph 검사를 추가했다. 빌드·CTest·실환경 확인은 사용자 검증 대기 중이다. [F3 구현 및 제약](EnvironmentAndFoliageAdvancementPlan.md)
+
 ### [2026-12-03] 식생 렌더링 F2 코드 반영
 
 - 식생 레이어의 내장 카드 3종을 프로시저럴 메시로 생성하고 Terrain Editor에서 공용 반사 위젯으로 편집한다. 기존 씬은 지정 메시 경로를 사용한다.

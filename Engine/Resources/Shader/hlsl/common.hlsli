@@ -1,6 +1,13 @@
 #ifndef BAM_COMMON_HLSL
 #define BAM_COMMON_HLSL
 
+struct FoliageWindData
+{
+	float4 DirectionSpeedStrength;
+	float4 GustTurbulenceCount;
+	float4 Interactors[8];
+};
+
 struct CommonData
 {
 	float4x4 View;
@@ -11,6 +18,7 @@ struct CommonData
 	float4x4 InvViewProjection;
 	float3 CameraPos;
 	float Time;
+	FoliageWindData FoliageWind;
 };
 
 #ifdef BAM_COMMON_SDL_VERTEX_BINDING

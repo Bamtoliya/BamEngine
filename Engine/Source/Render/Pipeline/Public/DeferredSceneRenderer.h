@@ -117,7 +117,7 @@ public:
 	bool IsTranslucentShadowMapActive() const { return m_TranslucentShadowActive; }
 
 private:
-	SkyAtmosphereData BuildSkyAtmosphereData(Scene* scene);
+	SkyAtmosphereData BuildSkyAtmosphereData(Scene* scene, const FoliageWindData& wind);
 	// sceneCamera는 G-Buffer를 그린 카메라다. G-Buffer를 화면 좌표로 다시 찾는 계산은 이 카메라를 써야 맞는다.
 	void SubmitLightingPass(const CameraBuffer& camera, const CameraBuffer& sceneCamera, Scene* scene, const SkyAtmosphereData& sky,
 		const DeferredScenePassBindings& passes, bool useRaytracedShadow, bool useRaytracedReflection, EAmbientOcclusionMode ambientOcclusion,
