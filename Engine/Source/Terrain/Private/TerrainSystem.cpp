@@ -475,7 +475,7 @@ void TerrainSystem::StartAsyncTileLoad(uint64 tileKey, TerrainComponent& terrain
 		return;
 	}
 
-	const std::filesystem::path resolved = PlatformPath::ResolveVirtualPath(Unicode::Utf8ToWide(terrain.DataPath));
+	const std::filesystem::path resolved = PlatformPath::ResolveUri(terrain.DataPath);
 	AsyncTileLoadJob job{};
 	job.DataPath = terrain.DataPath;
 	job.Future = std::async(std::launch::async, [resolved]() -> std::optional<TerrainDataContent>
