@@ -2,6 +2,14 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-02] 터레인·랜드스케이프 고도화 Phase L3: Terrain ↔ Spline 연동 (워크트리 코드 반영, 빌드·테스트 미검증)
+
+- 작업 워크트리/브랜치: `.claude/worktrees/terrain-l3-spline` (`feat/terrain-l3-spline`), [계획서](TerrainLandscapeAdvancementPlan.md)
+- **L3-1 (스플라인 기반 지형 높이 변형)**: `TerrainUtility::ApplySplineDeform`을 구현했다. `SplineComponent` 제어점을 `SplineCurve::Evaluate`로 샘플링해 지형 로컬 폴리라인으로 변환하고, 중심 폭(`Width`)·감쇠 폭(`FalloffWidth`)·높이 오프셋(`HeightOffset`)·모드(`Flatten`/`RaiseOnly`/`LowerOnly`)로 높이를 변형하며 부분 `HeightDirtyRegion`을 기록한다.
+- **L3-2 (스플라인 자동 레이어·속성 페인팅 & 에디터 UI)**: `TerrainUtility::ApplySplinePaint`로 경로 폭에 맞춘 8레이어 스플랫 정규화 페인팅 및 중심 폭 속성(`Water`/`Blocked`/`Hole`/`None`) 페인팅(부분 `SplatDirtyRegion`·`AttributeDirtyRegion`)을 구현했다. `TerrainEditor`에 `Spline Deform & Paint` 섹션을 추가해 씬 스플라인 선택 및 Undo 통합 일괄 적용 버튼을 연결했다.
+- **로캘 & 검사**: `Editor.TerrainEditor.csv`에 스플라인 섹션 로캘 키 20행을 추가했다(JSON 미수정). `TerrainDataCheck::CheckSplineDeformAndPaint`에 Flatten/LowerOnly 변형·자동 레이어/Water 페인팅·부분 DirtyRegion 검사를 추가했다.
+- **검증**: AI는 빌드·테스트를 실행하지 않았다. 사용자가 `GenerateLocalization`, `Editor`, `TerrainDataCheck` 빌드 및 실환경 확인을 수행한다.
+
 ### [2026-12-02] 에디터 패널 안내·경고 문구 줄바꿈 및 말줄임 일괄 정비 (빌드·실행 미검증)
 
 - **공용 헬퍼 추가**: `Editor/Source/ImGui/Public/EditorUI.h` / `Private/EditorUI.cpp`에 `EditorUI::TextWrappedDisabled(const char*)`, `EditorUI::TextWrappedColored(const ImVec4&, const char*)`를 추가해 안내·경고·오류 문구가 좁은 패널에서 우측으로 넘치며 좌우 스크롤을 유발하지 않도록 통일했다.

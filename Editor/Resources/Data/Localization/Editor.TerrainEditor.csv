@@ -91,3 +91,23 @@ TerrainMap,ClickHint,Click on the minimap to move the Scene View camera to that 
 TerrainMap,ChunkTooltip,Chunk ({}, {}) · {} · Height {:.1f} m,청크 ({}, {}) · {} · 높이 {:.1f} m
 TerrainMap,LodTag,LOD {},LOD {}
 TerrainMap,Unloaded,Unloaded,언로드됨
+TerrainEditor,SplineSection,Spline Deform & Paint,스플라인 지형 변형·페인트
+TerrainEditor,NoSpline,No Spline entity in the active scene.,활성 씬에 스플라인 엔티티가 없습니다.
+TerrainEditor,SplineTarget,Spline Entity,스플라인 대상
+TerrainEditor,SplineDeformMode,Deform Mode,변형 모드
+TerrainEditor,SplineFlatten,Flatten (Road),평탄화 (도로)
+TerrainEditor,SplineRaiseOnly,Raise Only (Embankment),성토 전용 (제방)
+TerrainEditor,SplineLowerOnly,Lower Only (River / Cut),절토 전용 (강/파기)
+TerrainEditor,SplineWidth,Width,중심 폭
+TerrainEditor,SplineFalloff,Falloff Width,감쇠 폭
+TerrainEditor,SplineHeightOffset,Height Offset,높이 오프셋
+TerrainEditor,SplinePaintLayer,Auto-Paint Layer,레이어 자동 칠하기
+TerrainEditor,SplineLayerIndex,Layer Slot,레이어 칸
+TerrainEditor,SplineLayerIntensity,Layer Intensity,레이어 강도
+TerrainEditor,SplinePaintAttribute,Auto-Paint Attribute,속성 자동 칠하기
+TerrainEditor,ApplySplineDeform,Deform Terrain Along Spline,스플라인 따라 지형 변형
+TerrainEditor,ApplySplinePaint,Paint Terrain Along Spline,스플라인 따라 자동 페인트
+TerrainEditor,ApplySplineBoth,Deform + Paint Along Spline,스플라인 변형 + 페인트 일괄 적용
+TerrainEditor,HistorySplineDeform,Spline Terrain Deform,스플라인 지형 변형
+TerrainEditor,HistorySplinePaint,Spline Terrain Paint,스플라인 지형 페인트
+TerrainEditor,HistorySplineBoth,Spline Terrain Deform & Paint,스플라인 지형 변형 및 페인트

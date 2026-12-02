@@ -1,5 +1,6 @@
 ﻿#include "TerrainUtility.h"
 #include "Collision.h"
+#include "SplineComponent.h"
 #include <algorithm>
 #include <cmath>
 #include <iostream>
@@ -821,6 +822,72 @@ int CheckAuthoringAndErosion()
 	return 0;
 }
 
+// Phase L3: 스플라인 기반 지형 높이 변형(Flatten/LowerOnly) 및 자동 스플랫·속성 페인팅 검증
+int CheckSplineDeformAndPaint()
+{
+	using namespace Engine;
+	const mat4 identity(1.0f);
+
+	TerrainComponent terrain = MakeBrushTerrain();
+	terrain.HeightData.assign(17 * 17, 0.2f); // Y = 2.0m
+	terrain.IsDirty = false;
+	terrain.HeightDirtyRegion.reset();
+	TerrainUtility::EnsureLayerData(terrain);
+	terrain.IsSplatDirty = false;
+	terrain.SplatDirtyRegion.reset();
+	terrain.IsAttributeDirty = false;
+	terrain.AttributeDirtyRegion.reset();
+
+	SplineComponent spline;
+	spline.Closed = false;
+	spline.Points = {
+		SplinePoint{ vec3(-5.0f, 6.0f, 0.0f) },
+		SplinePoint{ vec3(0.0f, 6.0f, 0.0f) },
+		SplinePoint{ vec3(5.0f, 6.0f, 0.0f) }
+	};
+
+	// 1. L3-1 Flatten 변형 (Y=6.0m → 정규화 0.6f)
+	TerrainSplineDeformParams deform{};
+	deform.Mode = ETerrainSplineDeformMode::Flatten;
+	deform.Width = 4.0f;
+	deform.FalloffWidth = 2.0f;
+	deform.Strength = 1.0f;
+	if (!TerrainUtility::ApplySplineDeform(terrain, identity, spline, identity, deform) ||
+		!terrain.IsDirty || !terrain.HeightDirtyRegion)
+		return Fail("Spline flatten deform failed or omitted partial dirty region.");
+
+	if (!Near(terrain.HeightData[8 * 17 + 8], 0.6f) || !Near(terrain.HeightData[0], 0.2f))
+		return Fail("Spline flatten deform did not raise center line or altered unrelated corner.");
+
+	// 2. L3-1 LowerOnly 절토 (강바닥 파기: 6.0 - 4.0 = 2.0m → 0.2f)
+	deform.Mode = ETerrainSplineDeformMode::LowerOnly;
+	deform.HeightOffset = -4.0f;
+	if (!TerrainUtility::ApplySplineDeform(terrain, identity, spline, identity, deform) ||
+		!Near(terrain.HeightData[8 * 17 + 8], 0.2f))
+		return Fail("Spline LowerOnly deform failed to carve trench.");
+
+	// 3. L3-2 자동 레이어 + 속성(Water) 페인팅
+	TerrainSplinePaintParams paint{};
+	paint.Width = 4.0f;
+	paint.FalloffWidth = 2.0f;
+	paint.PaintLayer = true;
+	paint.TargetLayer = 2;
+	paint.LayerIntensity = 1.0f;
+	paint.PaintAttribute = true;
+	paint.Attribute = static_cast<uint8>(ETerrainAttribute::Water);
+	if (!TerrainUtility::ApplySplinePaint(terrain, identity, spline, identity, paint) ||
+		!terrain.IsSplatDirty || !terrain.SplatDirtyRegion ||
+		!terrain.IsAttributeDirty || !terrain.AttributeDirtyRegion)
+		return Fail("Spline auto-paint failed or omitted partial dirty regions.");
+
+	if (terrain.SplatData[(8 * 17 + 8) * 4 + 2] < 240 || terrain.SplatData[2] != 0 ||
+		terrain.AttributeData[8 * 17 + 8] != static_cast<uint8>(ETerrainAttribute::Water) ||
+		terrain.AttributeData[0] != static_cast<uint8>(ETerrainAttribute::None))
+		return Fail("Spline auto-paint did not paint center line layer/attribute or leaked to corner.");
+
+	return 0;
+}
+
 int main()
 {
 	using namespace Engine;
@@ -892,6 +959,9 @@ int main()
 		return checkResult;
 
 	if (const int checkResult = CheckAuthoringAndErosion(); checkResult != 0)
+		return checkResult;
+
+	if (const int checkResult = CheckSplineDeformAndPaint(); checkResult != 0)
 		return checkResult;
 
 	std::cout << "Terrain data checks passed.\n";

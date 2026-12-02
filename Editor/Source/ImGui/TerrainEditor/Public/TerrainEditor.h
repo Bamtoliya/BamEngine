@@ -46,7 +46,10 @@ private:
 	Engine::TerrainPaintMask m_PaintMask{};
 	Engine::TerrainProceduralParams m_ProceduralParams{};
 	Engine::TerrainErosionParams m_ErosionParams{};
+	Engine::TerrainSplineDeformParams m_SplineDeformParams{};
+	Engine::TerrainSplinePaintParams m_SplinePaintParams{};
 	Engine::Entity* m_TargetEntity = nullptr;
+	Engine::Entity* m_TargetSplineEntity = nullptr;
 	ETerrainTool m_Tool = ETerrainTool::Sculpt;
 	uint32 m_PaintLayer = 0;
 	uint8 m_PaintAttribute = 1; // ETerrainAttribute::Blocked

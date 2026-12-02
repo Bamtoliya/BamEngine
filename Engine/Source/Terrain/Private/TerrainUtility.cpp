@@ -1,6 +1,8 @@
 #include "TerrainUtility.h"
 #include "Vertex.h"
 #include "TerrainComponent.h"
+#include "SplineComponent.h"
+#include "SplineCurve.h"
 #include <stb_image.h>
 
 #define STB_IMAGE_WRITE_IMPLEMENTATION
@@ -1049,6 +1051,284 @@ bool TerrainUtility::ApplyHydraulicErosion(TerrainComponent& terrain, const Terr
 		terrain.IsDataDirty = true;
 	}
 	return modified;
+}
+
+namespace
+{
+	// SplineComponent 제어점을 지형 로컬 좌표 폴리라인으로 샘플링한다.
+	bool SampleSplineToTerrainLocal(const Engine::SplineComponent& spline, const glm::mat4& splineWorldMatrix,
+		const glm::mat4& terrainWorldMatrix, uint32 samplesPerSegment, std::vector<Engine::vec3>& outLocalPoints)
+	{
+		outLocalPoints.clear();
+		if (!spline.IsValid() || spline.Points.size() < 2)
+			return false;
+
+		std::vector<Engine::vec3> controlPoints;
+		controlPoints.reserve(spline.Points.size());
+		for (const auto& pt : spline.Points)
+			controlPoints.push_back(pt.Position);
+
+		const std::size_t segmentCount = spline.Closed ? controlPoints.size() : (controlPoints.size() - 1);
+		const uint32 stepsPerSeg = std::clamp(samplesPerSegment, 2u, 64u);
+		const std::size_t totalSteps = (std::min)(segmentCount * stepsPerSeg, static_cast<std::size_t>(1024));
+		if (totalSteps == 0) return false;
+
+		const glm::mat4 splineToTerrain = glm::inverse(terrainWorldMatrix) * splineWorldMatrix;
+		outLocalPoints.reserve(totalSteps + 1);
+		for (std::size_t i = 0; i <= totalSteps; ++i)
+		{
+			const Engine::f64 u = static_cast<Engine::f64>(i) / static_cast<Engine::f64>(totalSteps);
+			Engine::SplineSample sample{};
+			if (!Engine::SplineCurve::Evaluate(controlPoints, spline.Closed, u, sample))
+				return false;
+			outLocalPoints.push_back(Engine::vec3(splineToTerrain * glm::vec4(sample.Position, 1.0f)));
+		}
+		return outLocalPoints.size() >= 2;
+	}
+
+	// 점 (vx, vz)에서 로컬 폴리라인까지의 최단 XZ 거리와 보간된 로컬 Y 높이를 구한다.
+	void FindClosestPointOnPolylineXZ(const std::vector<Engine::vec3>& points, float vx, float vz, float& outDist, float& outY)
+	{
+		float bestDistSq = (std::numeric_limits<float>::max)();
+		float bestY = 0.0f;
+		const Engine::vec2 p(vx, vz);
+		for (std::size_t i = 0; i + 1 < points.size(); ++i)
+		{
+			const Engine::vec3& a = points[i];
+			const Engine::vec3& b = points[i + 1];
+			const Engine::vec2 ab(b.x - a.x, b.z - a.z);
+			const float lenSq = glm::dot(ab, ab);
+			const float t = (lenSq > 1e-8f) ? std::clamp(glm::dot(p - Engine::vec2(a.x, a.z), ab) / lenSq, 0.0f, 1.0f) : 0.0f;
+			const Engine::vec2 closest = Engine::vec2(a.x, a.z) + ab * t;
+			const Engine::vec2 diff = p - closest;
+			const float distSq = glm::dot(diff, diff);
+			if (distSq < bestDistSq)
+			{
+				bestDistSq = distSq;
+				bestY = glm::mix(a.y, b.y, t);
+			}
+		}
+		outDist = std::sqrt(bestDistSq);
+		outY = bestY;
+	}
+
+	bool ComputePolylineTerrainCellBounds(const Engine::TerrainComponent& terrain, const std::vector<Engine::vec3>& localPoints,
+		float outerHalfWidth, uint32& outMinX, uint32& outMaxX, uint32& outMinZ, uint32& outMaxZ)
+	{
+		float minLX = (std::numeric_limits<float>::max)();
+		float maxLX = (std::numeric_limits<float>::lowest)();
+		float minLZ = (std::numeric_limits<float>::max)();
+		float maxLZ = (std::numeric_limits<float>::lowest)();
+		for (const auto& pt : localPoints)
+		{
+			minLX = (std::min)(minLX, pt.x);
+			maxLX = (std::max)(maxLX, pt.x);
+			minLZ = (std::min)(minLZ, pt.z);
+			maxLZ = (std::max)(maxLZ, pt.z);
+		}
+		const float halfW = terrain.Width * 0.5f;
+		const float halfL = terrain.Length * 0.5f;
+		if (maxLX + outerHalfWidth < -halfW || minLX - outerHalfWidth > halfW ||
+			maxLZ + outerHalfWidth < -halfL || minLZ - outerHalfWidth > halfL)
+			return false;
+
+		const float uMin = std::clamp((minLX - outerHalfWidth + halfW) / terrain.Width, 0.0f, 1.0f);
+		const float uMax = std::clamp((maxLX + outerHalfWidth + halfW) / terrain.Width, 0.0f, 1.0f);
+		const float vMin = std::clamp((minLZ - outerHalfWidth + halfL) / terrain.Length, 0.0f, 1.0f);
+		const float vMax = std::clamp((maxLZ + outerHalfWidth + halfL) / terrain.Length, 0.0f, 1.0f);
+
+		outMinX = static_cast<uint32>(uMin * static_cast<float>(terrain.Resolution));
+		outMaxX = (std::min)(static_cast<uint32>(std::ceil(uMax * static_cast<float>(terrain.Resolution))), terrain.Resolution);
+		outMinZ = static_cast<uint32>(vMin * static_cast<float>(terrain.Resolution));
+		outMaxZ = (std::min)(static_cast<uint32>(std::ceil(vMax * static_cast<float>(terrain.Resolution))), terrain.Resolution);
+		return outMinX <= outMaxX && outMinZ <= outMaxZ;
+	}
+}
+
+bool TerrainUtility::ApplySplineDeform(TerrainComponent& terrain, const glm::mat4& terrainWorldMatrix,
+	const SplineComponent& spline, const glm::mat4& splineWorldMatrix, const TerrainSplineDeformParams& params)
+{
+	uint32 axisCount = 0;
+	std::size_t sampleCount = 0;
+	if (!TryGetHeightDataLayout(terrain, axisCount, sampleCount) ||
+		terrain.MaxHeight <= 1e-4f || terrain.Width <= 1e-4f || terrain.Length <= 1e-4f)
+		return false;
+
+	const f32 innerHalf = (std::max)(0.0f, params.Width * 0.5f);
+	const f32 falloffW = (std::max)(0.0f, params.FalloffWidth);
+	const f32 outerHalf = innerHalf + falloffW;
+	const f32 strength = std::clamp(params.Strength, 0.0f, 1.0f);
+	if (outerHalf <= 1e-4f || strength <= 1e-4f) return false;
+
+	std::vector<vec3> localPoints;
+	if (!SampleSplineToTerrainLocal(spline, splineWorldMatrix, terrainWorldMatrix, params.SamplesPerSegment, localPoints))
+		return false;
+
+	uint32 minX = 0, maxX = 0, minZ = 0, maxZ = 0;
+	if (!ComputePolylineTerrainCellBounds(terrain, localPoints, outerHalf, minX, maxX, minZ, maxZ))
+		return false;
+
+	const f32 invMaxHeight = 1.0f / terrain.MaxHeight;
+	bool modified = false;
+	uint32 dirtyMinX = axisCount, dirtyMinZ = axisCount, dirtyMaxX = 0, dirtyMaxZ = 0;
+
+	for (uint32 z = minZ; z <= maxZ; ++z)
+	{
+		const f32 vz = (static_cast<f32>(z) / static_cast<f32>(terrain.Resolution) - 0.5f) * terrain.Length;
+		for (uint32 x = minX; x <= maxX; ++x)
+		{
+			const f32 vx = (static_cast<f32>(x) / static_cast<f32>(terrain.Resolution) - 0.5f) * terrain.Width;
+			f32 dist = 0.0f, splineY = 0.0f;
+			FindClosestPointOnPolylineXZ(localPoints, vx, vz, dist, splineY);
+			if (dist >= outerHalf) continue;
+
+			f32 w = 1.0f;
+			if (dist > innerHalf && falloffW > 1e-4f)
+			{
+				const f32 t = std::clamp((dist - innerHalf) / falloffW, 0.0f, 1.0f);
+				w = 1.0f - (t * t * (3.0f - 2.0f * t));
+			}
+
+			const std::size_t idx = static_cast<std::size_t>(z) * axisCount + x;
+			const f32 curH = terrain.HeightData[idx];
+			const f32 targetH = std::clamp((splineY + params.HeightOffset) * invMaxHeight, 0.0f, 1.0f);
+			if (params.Mode == ETerrainSplineDeformMode::RaiseOnly && targetH <= curH) continue;
+			if (params.Mode == ETerrainSplineDeformMode::LowerOnly && targetH >= curH) continue;
+
+			const f32 nextH = std::clamp(glm::mix(curH, targetH, w * strength), 0.0f, 1.0f);
+			if (std::abs(nextH - curH) > 1e-5f)
+			{
+				terrain.HeightData[idx] = nextH;
+				modified = true;
+				dirtyMinX = (std::min)(dirtyMinX, x);
+				dirtyMinZ = (std::min)(dirtyMinZ, z);
+				dirtyMaxX = (std::max)(dirtyMaxX, x + 1u);
+				dirtyMaxZ = (std::max)(dirtyMaxZ, z + 1u);
+			}
+		}
+	}
+
+	if (modified)
+	{
+		terrain.MarkHeightDirty(PixelRect{ dirtyMinX, dirtyMinZ, dirtyMaxX, dirtyMaxZ });
+		terrain.IsDataDirty = true;
+	}
+	return modified;
+}
+
+bool TerrainUtility::ApplySplinePaint(TerrainComponent& terrain, const glm::mat4& terrainWorldMatrix,
+	const SplineComponent& spline, const glm::mat4& splineWorldMatrix, const TerrainSplinePaintParams& params)
+{
+	if (!params.PaintLayer && !params.PaintAttribute) return false;
+	if (params.PaintLayer && (params.TargetLayer >= TerrainComponent::MaxLayers || !(params.LayerIntensity > 0.0f)))
+		return false;
+
+	uint32 axisCount = 0;
+	std::size_t sampleCount = 0;
+	if (!TryGetGridLayout(terrain.Resolution, axisCount, sampleCount) ||
+		terrain.Width <= 1e-4f || terrain.Length <= 1e-4f)
+		return false;
+
+	EnsureLayerData(terrain);
+
+	const f32 innerHalf = (std::max)(0.0f, params.Width * 0.5f);
+	const f32 falloffW = (std::max)(0.0f, params.FalloffWidth);
+	const f32 outerHalf = innerHalf + falloffW;
+	if (outerHalf <= 1e-4f) return false;
+
+	std::vector<vec3> localPoints;
+	if (!SampleSplineToTerrainLocal(spline, splineWorldMatrix, terrainWorldMatrix, params.SamplesPerSegment, localPoints))
+		return false;
+
+	uint32 minX = 0, maxX = 0, minZ = 0, maxZ = 0;
+	if (!ComputePolylineTerrainCellBounds(terrain, localPoints, outerHalf, minX, maxX, minZ, maxZ))
+		return false;
+
+	bool splatModified = false;
+	bool attrModified = false;
+	uint32 splatMinX = axisCount, splatMinZ = axisCount, splatMaxX = 0, splatMaxZ = 0;
+	uint32 attrMinX = axisCount, attrMinZ = axisCount, attrMaxX = 0, attrMaxZ = 0;
+	const f32 intensity = std::clamp(params.LayerIntensity, 0.0f, 1.0f);
+
+	for (uint32 z = minZ; z <= maxZ; ++z)
+	{
+		const f32 vz = (static_cast<f32>(z) / static_cast<f32>(terrain.Resolution) - 0.5f) * terrain.Length;
+		for (uint32 x = minX; x <= maxX; ++x)
+		{
+			const f32 vx = (static_cast<f32>(x) / static_cast<f32>(terrain.Resolution) - 0.5f) * terrain.Width;
+			f32 dist = 0.0f, splineY = 0.0f;
+			FindClosestPointOnPolylineXZ(localPoints, vx, vz, dist, splineY);
+			if (dist >= outerHalf) continue;
+
+			const std::size_t idx = static_cast<std::size_t>(z) * axisCount + x;
+
+			if (params.PaintLayer)
+			{
+				f32 w = 1.0f;
+				if (dist > innerHalf && falloffW > 1e-4f)
+				{
+					const f32 t = std::clamp((dist - innerHalf) / falloffW, 0.0f, 1.0f);
+					w = 1.0f - (t * t * (3.0f - 2.0f * t));
+				}
+				const f32 blend = std::clamp(w * intensity, 0.0f, 1.0f);
+				if (blend > 1e-4f)
+				{
+					uint8* planes[2] = { terrain.SplatData.data() + idx * 4, terrain.SplatDataExtra.data() + idx * 4 };
+					float weights[TerrainComponent::MaxLayers];
+					for (uint32 layer = 0; layer < TerrainComponent::MaxLayers; ++layer)
+						weights[layer] = static_cast<float>(planes[layer / 4][layer % 4]) * (1.0f - blend);
+					weights[params.TargetLayer] += 255.0f * blend;
+
+					float sum = 0.0f;
+					for (const float v : weights) sum += v;
+					if (sum > 0.0f)
+					{
+						bool changed = false;
+						for (uint32 layer = 0; layer < TerrainComponent::MaxLayers; ++layer)
+						{
+							const auto val = static_cast<uint8>(std::lround(std::clamp(weights[layer] / sum * 255.0f, 0.0f, 255.0f)));
+							uint8& stored = planes[layer / 4][layer % 4];
+							changed |= (stored != val);
+							stored = val;
+						}
+						if (changed)
+						{
+							splatModified = true;
+							splatMinX = (std::min)(splatMinX, x);
+							splatMinZ = (std::min)(splatMinZ, z);
+							splatMaxX = (std::max)(splatMaxX, x + 1u);
+							splatMaxZ = (std::max)(splatMaxZ, z + 1u);
+						}
+					}
+				}
+			}
+
+			if (params.PaintAttribute && dist <= innerHalf)
+			{
+				if (terrain.AttributeData[idx] != params.Attribute)
+				{
+					terrain.AttributeData[idx] = params.Attribute;
+					attrModified = true;
+					attrMinX = (std::min)(attrMinX, x);
+					attrMinZ = (std::min)(attrMinZ, z);
+					attrMaxX = (std::max)(attrMaxX, x + 1u);
+					attrMaxZ = (std::max)(attrMaxZ, z + 1u);
+				}
+			}
+		}
+	}
+
+	if (splatModified)
+	{
+		terrain.MarkSplatDirty(PixelRect{ splatMinX, splatMinZ, splatMaxX, splatMaxZ });
+		terrain.IsDataDirty = true;
+	}
+	if (attrModified)
+	{
+		terrain.MarkAttributeDirty(PixelRect{ attrMinX, attrMinZ, attrMaxX, attrMaxZ });
+		terrain.IsDataDirty = true;
+	}
+	return splatModified || attrModified;
 }
 
 bool TerrainUtility::LoadHeightmapFromFile(TerrainComponent& terrain, const std::wstring& filePath)

@@ -5,6 +5,7 @@
 #include "SceneManager.h"
 #include "SelectionManager.h"
 #include "TerrainComponent.h"
+#include "SplineComponent.h"
 #include "WorldComponents.h"
 #include "Scene.h"
 #include "imgui.h"
@@ -472,6 +473,137 @@ void TerrainEditor::Draw()
 					{
 						return Engine::TerrainUtility::ApplyHydraulicErosion(*terrainComp, m_ErosionParams);
 					});
+			}
+		}
+
+		// L3: Terrain ↔ Spline 연동 (도로·강·절개지 변형 및 자동 페인트, Undo 통합)
+		if (ImGui::CollapsingHeader(LOCAL_LABEL("TerrainEditor.SplineSection").c_str()))
+		{
+			std::vector<Engine::Entity*> splineEntities;
+			auto splineView = registry.view<Engine::SplineComponent, Engine::WorldTransformComponent>();
+			for (auto spHandle : splineView)
+			{
+				if (Engine::Entity* ent = scene->FindEntity(spHandle))
+					splineEntities.push_back(ent);
+			}
+
+			if (splineEntities.empty())
+			{
+				m_TargetSplineEntity = nullptr;
+				ImGui::PushTextWrapPos(0.0f);
+				ImGui::TextDisabled("%s", LOCAL_CSTR("TerrainEditor.NoSpline"));
+				ImGui::PopTextWrapPos();
+			}
+			else
+			{
+				const bool splineValid = m_TargetSplineEntity && m_TargetSplineEntity->GetScene() == scene &&
+					registry.all_of<Engine::SplineComponent, Engine::WorldTransformComponent>(m_TargetSplineEntity->GetEntityHandle());
+				if (!splineValid)
+					m_TargetSplineEntity = splineEntities.front();
+
+				const auto getSplineName = [&](Engine::Entity* ent) -> std::string
+					{
+						const auto* nc = registry.try_get<Engine::NameComponent>(ent->GetEntityHandle());
+						return nc ? Engine::Unicode::WideToUtf8(nc->name) : "Spline";
+					};
+
+				if (EditorUI::BeginPropertyTable("TerrainSplineFields", EditorUI::InspectorPropertyTableStyle()))
+				{
+					EditorUI::PropertyRow("TerrainEditor.SplineTarget");
+					ImGui::SetNextItemWidth(-FLT_MIN);
+					const std::string curSplineName = getSplineName(m_TargetSplineEntity);
+					if (ImGui::BeginCombo("##SplineTarget", curSplineName.c_str()))
+					{
+						for (Engine::Entity* ent : splineEntities)
+						{
+							const bool isSel = (ent == m_TargetSplineEntity);
+							if (ImGui::Selectable(getSplineName(ent).c_str(), isSel))
+								m_TargetSplineEntity = ent;
+							if (isSel) ImGui::SetItemDefaultFocus();
+						}
+						ImGui::EndCombo();
+					}
+
+					EditorUI::PropertyRow("TerrainEditor.SplineDeformMode");
+					ImGui::SetNextItemWidth(-FLT_MIN);
+					int deformMode = static_cast<int>(m_SplineDeformParams.Mode);
+					const char* deformModes[] = {
+						LOCAL_CSTR("TerrainEditor.SplineFlatten"),
+						LOCAL_CSTR("TerrainEditor.SplineRaiseOnly"),
+						LOCAL_CSTR("TerrainEditor.SplineLowerOnly")
+					};
+					if (ImGui::Combo("##SplineDeformMode", &deformMode, deformModes, 3))
+						m_SplineDeformParams.Mode = static_cast<Engine::ETerrainSplineDeformMode>(deformMode);
+
+					EditorUI::PropertyRow("TerrainEditor.SplineWidth");
+					ImGui::SetNextItemWidth(-FLT_MIN);
+					if (ImGui::SliderFloat("##SplineWidth", &m_SplineDeformParams.Width, 0.5f, 64.0f, "%.1f m"))
+						m_SplinePaintParams.Width = m_SplineDeformParams.Width;
+
+					EditorUI::PropertyRow("TerrainEditor.SplineFalloff");
+					ImGui::SetNextItemWidth(-FLT_MIN);
+					if (ImGui::SliderFloat("##SplineFalloff", &m_SplineDeformParams.FalloffWidth, 0.0f, 32.0f, "%.1f m"))
+						m_SplinePaintParams.FalloffWidth = m_SplineDeformParams.FalloffWidth;
+
+					EditorUI::PropertyRow("TerrainEditor.SplineHeightOffset");
+					ImGui::SetNextItemWidth(-FLT_MIN);
+					ImGui::SliderFloat("##SplineHeightOffset", &m_SplineDeformParams.HeightOffset, -15.0f, 15.0f, "%.2f m");
+
+					EditorUI::PropertyRow("TerrainEditor.Strength");
+					ImGui::SetNextItemWidth(-FLT_MIN);
+					ImGui::SliderFloat("##SplineStrength", &m_SplineDeformParams.Strength, 0.05f, 1.0f, "%.2f");
+					EditorUI::EndPropertyTable();
+				}
+
+				ImGui::Checkbox(LOCAL_LABEL("TerrainEditor.SplinePaintLayer").c_str(), &m_SplinePaintParams.PaintLayer);
+				if (m_SplinePaintParams.PaintLayer)
+				{
+					int layerIdx = static_cast<int>(m_SplinePaintParams.TargetLayer) + 1;
+					if (ImGui::SliderInt(LOCAL_LABEL("TerrainEditor.SplineLayerIndex").c_str(), &layerIdx, 1, static_cast<int>(Engine::TerrainComponent::MaxLayers)))
+						m_SplinePaintParams.TargetLayer = static_cast<uint32>(layerIdx - 1);
+					ImGui::SliderFloat(LOCAL_LABEL("TerrainEditor.SplineLayerIntensity").c_str(), &m_SplinePaintParams.LayerIntensity, 0.05f, 1.0f, "%.2f");
+				}
+
+				ImGui::Checkbox(LOCAL_LABEL("TerrainEditor.SplinePaintAttribute").c_str(), &m_SplinePaintParams.PaintAttribute);
+				if (m_SplinePaintParams.PaintAttribute)
+				{
+					int attr = static_cast<int>(m_SplinePaintParams.Attribute);
+					ImGui::RadioButton(LOCAL_LABEL("TerrainEditor.AttributeErase").c_str(), &attr, static_cast<int>(Engine::ETerrainAttribute::None)); ImGui::SameLine();
+					ImGui::RadioButton(LOCAL_LABEL("TerrainEditor.AttributeBlocked").c_str(), &attr, static_cast<int>(Engine::ETerrainAttribute::Blocked));
+					ImGui::RadioButton(LOCAL_LABEL("TerrainEditor.AttributeWater").c_str(), &attr, static_cast<int>(Engine::ETerrainAttribute::Water)); ImGui::SameLine();
+					ImGui::RadioButton(LOCAL_LABEL("TerrainEditor.AttributeHole").c_str(), &attr, static_cast<int>(Engine::ETerrainAttribute::Hole));
+					m_SplinePaintParams.Attribute = static_cast<uint8>(attr);
+				}
+
+				const auto* terrainTransform = registry.try_get<Engine::WorldTransformComponent>(m_TargetEntity->GetEntityHandle());
+				const auto* splineComp = registry.try_get<Engine::SplineComponent>(m_TargetSplineEntity->GetEntityHandle());
+				const auto* splineTransform = registry.try_get<Engine::WorldTransformComponent>(m_TargetSplineEntity->GetEntityHandle());
+				if (terrainTransform && splineComp && splineTransform)
+				{
+					if (EditorUI::TextButton("ApplySplineDeform", "TerrainEditor.ApplySplineDeform", fileActionOpt))
+					{
+						recordTerrainEdit("TerrainEditor.HistorySplineDeform", [&]
+							{
+								return Engine::TerrainUtility::ApplySplineDeform(*terrainComp, terrainTransform->worldMatrix, *splineComp, splineTransform->worldMatrix, m_SplineDeformParams);
+							});
+					}
+					if (EditorUI::TextButton("ApplySplinePaint", "TerrainEditor.ApplySplinePaint", fileActionOpt))
+					{
+						recordTerrainEdit("TerrainEditor.HistorySplinePaint", [&]
+							{
+								return Engine::TerrainUtility::ApplySplinePaint(*terrainComp, terrainTransform->worldMatrix, *splineComp, splineTransform->worldMatrix, m_SplinePaintParams);
+							});
+					}
+					if (EditorUI::TextButton("ApplySplineBoth", "TerrainEditor.ApplySplineBoth", fileActionOpt))
+					{
+						recordTerrainEdit("TerrainEditor.HistorySplineBoth", [&]
+							{
+								const bool d = Engine::TerrainUtility::ApplySplineDeform(*terrainComp, terrainTransform->worldMatrix, *splineComp, splineTransform->worldMatrix, m_SplineDeformParams);
+								const bool p = Engine::TerrainUtility::ApplySplinePaint(*terrainComp, terrainTransform->worldMatrix, *splineComp, splineTransform->worldMatrix, m_SplinePaintParams);
+								return d || p;
+							});
+					}
+				}
 			}
 		}
 	}

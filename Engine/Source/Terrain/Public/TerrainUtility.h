@@ -9,6 +9,7 @@
 BEGIN(Engine)
 
 struct TerrainComponent;
+struct SplineComponent;
 enum class ETerrainBrushMode : uint8
 {
 	Raise = 0,
@@ -74,6 +75,36 @@ struct TerrainErosionParams
 	uint32 Seed = 42u;
 };
 
+// 스플라인 기반 지형 높이 변형 설정(L3-1: 도로 평탄화·성토·강바닥 절토).
+enum class ETerrainSplineDeformMode : uint8
+{
+	Flatten = 0,
+	RaiseOnly,
+	LowerOnly
+};
+struct TerrainSplineDeformParams
+{
+	ETerrainSplineDeformMode Mode = ETerrainSplineDeformMode::Flatten;
+	f32 Width = 6.0f;         // 중심 평탄 폭(m)
+	f32 FalloffWidth = 4.0f;  // 외곽 감쇠 폭(m)
+	f32 HeightOffset = 0.0f;  // 스플라인 높이 기준 오프셋(m, 음수면 강바닥 파기)
+	f32 Strength = 1.0f;      // 변형 적용 강도(0~1)
+	uint32 SamplesPerSegment = 16;
+};
+
+// 스플라인 기반 자동 레이어·속성 페인팅 설정(L3-2).
+struct TerrainSplinePaintParams
+{
+	f32 Width = 6.0f;
+	f32 FalloffWidth = 3.0f;
+	bool PaintLayer = true;
+	uint32 TargetLayer = 2;
+	f32 LayerIntensity = 1.0f;
+	bool PaintAttribute = false;
+	uint8 Attribute = 2; // ETerrainAttribute::Water
+	uint32 SamplesPerSegment = 16;
+};
+
 class ENGINE_API TerrainUtility
 {
 public:
@@ -107,6 +138,10 @@ public:
 	static bool ApplyThermalErosion(TerrainComponent& terrain, const TerrainErosionParams& params);
 	// 결정적 물방울 기반 수력 침식(Hydraulic Erosion) 필터를 적용한다(L2-3).
 	static bool ApplyHydraulicErosion(TerrainComponent& terrain, const TerrainErosionParams& params);
+	// 스플라인 경로를 따라 지형 높이를 평탄화·성토·절토한다(L3-1).
+	static bool ApplySplineDeform(TerrainComponent& terrain, const glm::mat4& terrainWorldMatrix, const SplineComponent& spline, const glm::mat4& splineWorldMatrix, const TerrainSplineDeformParams& params);
+	// 스플라인 경로를 따라 스플랫 레이어 및 속성 맵을 자동 페인팅한다(L3-2).
+	static bool ApplySplinePaint(TerrainComponent& terrain, const glm::mat4& terrainWorldMatrix, const SplineComponent& spline, const glm::mat4& splineWorldMatrix, const TerrainSplinePaintParams& params);
 	// 높이맵을 읽어 terrain.HeightData를 채운다(크기가 다르면 바이리니어로 맞춘다). PNG 등은 16비트까지, .raw·.r16은 리틀 엔디언 uint16 정사각형이다.
 	// 넓은 문자 경로로 읽으므로 한글 경로를 쓸 수 있다. 실패하면 기존 높이를 바꾸지 않는다.
 	static bool LoadHeightmapFromFile(TerrainComponent& terrain, const std::wstring& filePath);
