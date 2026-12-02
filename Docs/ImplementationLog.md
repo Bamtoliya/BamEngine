@@ -2,6 +2,12 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-03] 지평선 원거리 구름 샘플링 개선
+
+- 시선 샘플 거리와 레이마칭 간격에 따라 디테일 침식을 줄인다. 카메라 거리 20~30km에서는 샘플 밀도를 감쇠하고 30km에서 시선 추적을 끝낸다. RGB와 알파는 같은 적분 결과에서 얻는다.
+- 정적으로 구름층 진입이 18km인 광선의 유효 추적 길이가 최대 12km이고, 30km 이후에 진입하면 마칭을 시작하지 않음을 확인했다. 태양광 투과는 디테일 없이 기존 밀도를 읽는다.
+- 셰이더 빌드, 지평선 이동 시 깜빡임과 GPU 비용은 미검증이다. 지평선 비용이 남으면 대기 산란 루프의 구름 그림자 비용을 확인한다. [환경 조명 레퍼런스](EnvironmentLightingReference.md#45-volumetric-cloud-volumetriccloudcomponent)
+
 ### [2026-12-03] 라이팅 셰이더 노이즈 중복 정의 수정
 
 - 식생 거리 페이드가 추가한 공용 `InterleavedGradientNoise`와 `lightingPS`의 로컬 정의가 충돌했다. 로컬 정의를 제거하고 기존 방향광·스포트·접촉 그림자 호출이 같은 수식의 공용 함수를 쓰도록 했다.

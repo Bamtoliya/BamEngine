@@ -86,7 +86,7 @@ float SampleCloudDensity(
     float3 pos, float layerBottom, float layerTop,
     VolumetricCloudData cloud, float3 windOffset, float time,
     Texture3D<float4> baseShapeTex, Texture2D<float4> weatherMapTex, SamplerState smp,
-    bool highDetail = true)
+    float detailWeight)
 {
     float dist = length(pos);
     float h = saturate((dist - layerBottom) / (layerTop - layerBottom));
@@ -112,13 +112,14 @@ float SampleCloudDensity(
     float densityCutoff = (1.0f - localCoverage) * 0.60f;
     float cloudShape = saturate((baseShape - densityCutoff) / (1.0f - densityCutoff));
     if (cloudShape <= 0.0f) return 0.0f;
-    // 라이트 마칭 시에는 미세 디테일 노이즈 생략 (highDetail == false)
-    if (highDetail)
+    // 가중치가 0이면 디테일 텍스처 샘플링을 건너뛴다.
+    if (detailWeight > 0.0f)
     {
         float3 detailCoord = advectedPos * cloud.DetailScale + warp * 2.0f;
         float3 detailNoise = baseShapeTex.SampleLevel(smp, detailCoord, 0).gba;
         float worley = dot(detailNoise, float3(0.625f, 0.25f, 0.125f));
-        cloudShape = saturate(cloudShape - (1.0f - worley) * 0.20f * (1.0f - cloudShape));
+        float erosion = (1.0f - worley) * 0.20f * (1.0f - cloudShape);
+        cloudShape = saturate(cloudShape - erosion * detailWeight);
     }
     // 실루엣 근처의 밀도를 부드럽게 0으로 줄인다.
     float edgeFade = smoothstep(0.0f, 0.15f, cloudShape);
@@ -170,9 +171,8 @@ float2 ComputeCloudSunTransmittance(
         float s = (s0 + s1) * 0.5f;
         float t = s < firstLength ? tStart + s : secondStart + (s - firstLength);
         float3 lightPos = pos + sunDir * t;
-        // highDetail = false 전달로 디테일 노이즈 페치 생략
         float density = SampleCloudDensity(
-            lightPos, layerBottom, layerTop, cloud, windOffset, time, baseShapeTex, weatherMapTex, smp, false);
+            lightPos, layerBottom, layerTop, cloud, windOffset, time, baseShapeTex, weatherMapTex, smp, 0.0f);
         opticalDepth += density * extinctionCoeff * (s1 - s0);
         if (opticalDepth * MULTIPLE_EXTINCTION_SCALE >= 8.0f)
             return float2(0.0f, 0.0f);
@@ -226,10 +226,10 @@ float4 RenderCloudLayer(
     if (hitPlanet)
         tEnd = min(tEnd, tPlanet0);
 
-    if (tStart > 28000.0f)
-        return float4(0.0f, 0.0f, 0.0f, 0.0f);
+    const float DISTANCE_FADE_START = 20000.0f;
+    const float DISTANCE_FADE_END = 30000.0f;
     float maxTraceDist = min(cloud.TracingMaxDistance, 25000.0f);
-    tEnd = min(tEnd, tStart + maxTraceDist);
+    tEnd = min(tEnd, min(tStart + maxTraceDist, DISTANCE_FADE_END));
     if (tEnd <= tStart)
         return float4(0.0f, 0.0f, 0.0f, 0.0f);
     // 2. 카메라와의 거리에 따른 적응형 스텝 수 (가까운 구름: 최대 48스텝, 먼 지평선 구름: 20~24스텝)
@@ -240,6 +240,9 @@ float4 RenderCloudLayer(
     float rayLength = tEnd - tStart;
     int marchSteps = clamp(int(ceil(rayLength / TARGET_STEP_LENGTH)), minSteps, maxSteps);
     float stepSize = rayLength / float(marchSteps);
+    // 한 스텝이 디테일 타일 크기에 가까워지면 미세한 밀도 변화를 해상할 수 없다.
+    float detailTileStep = stepSize * cloud.DetailScale;
+    float stepDetailWeight = 1.0f - smoothstep(0.5f, 1.0f, detailTileStep);
     float jitter = frac(52.9829189f * frac(dot(floor(pixelPosition), float2(0.06711056f, 0.00583715f))));
     float cosAngle = dot(rayDir, sunDir);
     float phase = lerp(HenyeyGreensteinPhase(cosAngle, 0.76f), HenyeyGreensteinPhase(cosAngle, -0.2f), 0.30f);
@@ -258,8 +261,11 @@ float4 RenderCloudLayer(
     for (int i = 0; i < marchSteps && currentT < tEnd; ++i)
     {
         float3 pos = rayOrigin + rayDir * currentT;
+        float detailWeight = stepDetailWeight * (1.0f - smoothstep(12000.0f, DISTANCE_FADE_START, currentT));
+        float distanceWeight = 1.0f - smoothstep(DISTANCE_FADE_START, DISTANCE_FADE_END, currentT);
         float sampleDensity = SampleCloudDensity(
-            pos, layerBottom, layerTop, cloud, windOffset, time, baseShapeTex, weatherMapTex, smp, true);
+            pos, layerBottom, layerTop, cloud, windOffset, time, baseShapeTex, weatherMapTex, smp, detailWeight);
+        sampleDensity *= distanceWeight;
         // 빈 공간은 1.5배 보폭으로 건너뜀 (Space Skipping)
         if (sampleDensity <= 0.001f)
         {
@@ -285,10 +291,7 @@ float4 RenderCloudLayer(
     }
     float cloudAlpha = saturate(1.0f - transmittance);
     if (cloudAlpha <= 0.001f) return float4(0.0f, 0.0f, 0.0f, 0.0f);
-    // 지평선 원거리 부드러운 페이드아웃 (20km ~ 30km 구간)
-    float distFade = 1.0f - smoothstep(20000.0f, 30000.0f, tStart);
-    cloudAlpha *= distFade;
-    float3 finalCloudColor = cloudScattering / max(cloudAlpha, 0.001f);
+    float3 finalCloudColor = cloudScattering / cloudAlpha;
     return float4(finalCloudColor, cloudAlpha);
 }
 
