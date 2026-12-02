@@ -2,6 +2,14 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-02] 터레인·랜드스케이프 고도화 Phase L5: 프로시저럴 식생 인스턴싱 및 지형 편집 재스냅 (워크트리 코드 반영, 빌드·테스트 미검증)
+
+- 작업 워크트리/브랜치: `.claude/worktrees/terrain-l5-foliage` (`feat/terrain-l5-foliage`), [계획서](TerrainLandscapeAdvancementPlan.md)
+- **L5-1 (프로시저럴 식생 규칙 & 인스턴싱 제출)**: `TerrainComponent`에 `TerrainFoliageLayer`(`ALLOW_MISSING`, 메시·머티리얼·대상 스플랫 레이어·최소 가중치·밀도·높이/경사/스케일 범위·법선 정렬·컬링 거리·시드)와 런타임 캐시(`FoliageInstances`, `FoliageConfigHash`)를 추가했다. `TerrainUtility::GenerateFoliageInstances`로 결정적 지터 그리드 배치(Hole/Water 속성 자동 제외)를 구현하고, `TerrainSystem::OnSubmit`에서 거리 컬링 후 `Renderer::SubmitStatic`으로 하드웨어 인스턴싱 배칭 제출한다.
+- **L5-2 (지형 편집 연동 재스냅)**: `MarkHeightDirty`/`MarkSplatDirty`/`MarkAttributeDirty` 호출 시 `IsFoliageDirty = true`를 자동 설정해 스컬프트·페인트·구멍·스플라인·침식 후 식생이 자동 갱신되며, 기존 인스턴스 재스냅·구멍 제거용 `TerrainUtility::ResnapFoliageInstances`도 함께 구현했다.
+- **로캘 & 검사**: `Engine.csv`에 `PROP_TERRAIN_FOLIAGE_*` 16행 추가(JSON 미수정). `TerrainDataCheck::CheckProceduralFoliageAndResnap`에 결정성·Hole 제외·높이 재스냅·Dirty 무효화 검사를 추가했다.
+- **검증**: AI는 빌드·테스트를 실행하지 않았다. 사용자가 `GenerateLocalization`, `Editor`, `Client`, `TerrainDataCheck` 빌드 및 실환경 확인을 수행한다.
+
 ### [2026-12-02] 터레인·랜드스케이프 고도화 Phase L4: 멀티 타일·심 동기화·비동기 스트리밍·파티션 패널 2단계 (워크트리 코드 반영, 빌드·테스트 미검증)
 
 - 작업 워크트리/브랜치: `.claude/worktrees/terrain-l4-landscape` (`feat/terrain-l4-landscape`), [계획서](TerrainLandscapeAdvancementPlan.md)

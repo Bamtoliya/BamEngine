@@ -954,6 +954,61 @@ int CheckMultiTileSeamsAndProxy()
 	return 0;
 }
 
+// Phase L5: 레이어·높이·경사·구멍 기반 프로시저럴 식생 산출 및 지형 편집 재스냅 검증
+int CheckProceduralFoliageAndResnap()
+{
+	using namespace Engine;
+	const mat4 identity(1.0f);
+
+	TerrainComponent terrain = MakeBrushTerrain();
+	terrain.HeightData.assign(17 * 17, 0.25f); // Y = 2.5m
+	TerrainUtility::EnsureLayerData(terrain);
+
+	TerrainFoliageLayer rule{};
+	rule.Enabled = true;
+	rule.TargetTerrainLayer = 0;
+	rule.MinLayerWeight = 0.5f;
+	rule.Density = 0.5f;
+	rule.MinHeight = 0.1f;
+	rule.MaxHeight = 0.9f;
+	rule.MinSlopeDeg = 0.0f;
+	rule.MaxSlopeDeg = 45.0f;
+	rule.Seed = 2026u;
+	terrain.FoliageLayers.push_back(rule);
+
+	std::vector<TerrainFoliageInstance> firstPass, secondPass;
+	if (!TerrainUtility::GenerateFoliageInstances(terrain, firstPass) || firstPass.empty() ||
+		!TerrainUtility::GenerateFoliageInstances(terrain, secondPass) || firstPass.size() != secondPass.size())
+		return Fail("Procedural foliage generation failed or was not deterministic.");
+
+	for (const auto& inst : firstPass)
+	{
+		if (!Near(inst.LocalPosition.y, 2.5f))
+			return Fail("Generated foliage height did not match flat terrain height.");
+	}
+
+	// L5-2: 지형 높이를 0.75(7.5m)로 올리고 중앙에 Hole을 칠한 뒤 Resnap 검증
+	terrain.IsFoliageDirty = false;
+	std::fill(terrain.HeightData.begin(), terrain.HeightData.end(), 0.75f);
+	terrain.MarkHeightDirty();
+	if (!terrain.IsFoliageDirty)
+		return Fail("MarkHeightDirty must invalidate foliage cache.");
+
+	TerrainUtility::ApplyAttributePaint(terrain, vec3(0.0f), identity, static_cast<uint8>(ETerrainAttribute::Hole), 4.0f);
+	const std::size_t beforeCount = firstPass.size();
+	const uint32 removed = TerrainUtility::ResnapFoliageInstances(terrain, firstPass);
+	if (removed == 0u || firstPass.size() != beforeCount - removed)
+		return Fail("ResnapFoliageInstances did not remove instances over Hole cells.");
+
+	for (const auto& inst : firstPass)
+	{
+		if (!Near(inst.LocalPosition.y, 7.5f))
+			return Fail("ResnapFoliageInstances did not update foliage Y to new terrain height.");
+	}
+
+	return 0;
+}
+
 int main()
 {
 	using namespace Engine;
@@ -1031,6 +1086,9 @@ int main()
 		return checkResult;
 
 	if (const int checkResult = CheckMultiTileSeamsAndProxy(); checkResult != 0)
+		return checkResult;
+
+	if (const int checkResult = CheckProceduralFoliageAndResnap(); checkResult != 0)
 		return checkResult;
 
 	std::cout << "Terrain data checks passed.\n";

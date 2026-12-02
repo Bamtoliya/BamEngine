@@ -10,6 +10,7 @@
 BEGIN(Engine)
 
 struct TerrainComponent;
+struct TerrainFoliageInstance;
 struct SplineComponent;
 enum class ETerrainBrushMode : uint8
 {
@@ -149,6 +150,12 @@ public:
 	static bool ApplySplineDeform(TerrainComponent& terrain, const glm::mat4& terrainWorldMatrix, const SplineComponent& spline, const glm::mat4& splineWorldMatrix, const TerrainSplineDeformParams& params);
 	// 스플라인 경로를 따라 스플랫 레이어 및 속성 맵을 자동 페인팅한다(L3-2).
 	static bool ApplySplinePaint(TerrainComponent& terrain, const glm::mat4& terrainWorldMatrix, const SplineComponent& spline, const glm::mat4& splineWorldMatrix, const TerrainSplinePaintParams& params);
+	// 식생 레이어 설정의 변경 감지용 해시를 계산한다(L5-1).
+	static uint64 ComputeFoliageConfigHash(const TerrainComponent& terrain);
+	// 지형 레이어·높이·경사·속성(Hole/Water 제외)을 기반으로 프로시저럴 식생 인스턴스를 결정적으로 산출한다(L5-1).
+	static bool GenerateFoliageInstances(const TerrainComponent& terrain, std::vector<TerrainFoliageInstance>& outInstances);
+	// 기존 식생 인스턴스 목록을 최신 지형 높이·법선에 재스냅하고 Hole/Water 영역의 인스턴스를 제거한다(L5-2).
+	static uint32 ResnapFoliageInstances(const TerrainComponent& terrain, std::vector<TerrainFoliageInstance>& instances);
 	// 높이맵을 읽어 terrain.HeightData를 채운다(크기가 다르면 바이리니어로 맞춘다). PNG 등은 16비트까지, .raw·.r16은 리틀 엔디언 uint16 정사각형이다.
 	// 넓은 문자 경로로 읽으므로 한글 경로를 쓸 수 있다. 실패하면 기존 높이를 바꾸지 않는다.
 	static bool LoadHeightmapFromFile(TerrainComponent& terrain, const std::wstring& filePath);

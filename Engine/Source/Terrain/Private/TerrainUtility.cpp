@@ -1437,6 +1437,224 @@ bool TerrainUtility::ApplySplinePaint(TerrainComponent& terrain, const glm::mat4
 	return splatModified || attrModified;
 }
 
+namespace
+{
+	bool SampleTerrainSurfaceAtUV(const Engine::TerrainComponent& terrain, uint32 axisCount, float u, float v,
+		float& outNormHeight, Engine::vec3& outLocalNormal, float& outSlopeDeg)
+	{
+		const float cu = std::clamp(u, 0.0f, 1.0f);
+		const float cv = std::clamp(v, 0.0f, 1.0f);
+		const float gx = cu * static_cast<float>(terrain.Resolution);
+		const float gz = cv * static_cast<float>(terrain.Resolution);
+		const uint32 x0 = (std::min)(static_cast<uint32>(gx), terrain.Resolution);
+		const uint32 z0 = (std::min)(static_cast<uint32>(gz), terrain.Resolution);
+		const uint32 x1 = (std::min)(x0 + 1u, terrain.Resolution);
+		const uint32 z1 = (std::min)(z0 + 1u, terrain.Resolution);
+		const float tx = gx - static_cast<float>(x0);
+		const float tz = gz - static_cast<float>(z0);
+
+		const float h00 = terrain.HeightData[static_cast<std::size_t>(z0) * axisCount + x0];
+		const float h10 = terrain.HeightData[static_cast<std::size_t>(z0) * axisCount + x1];
+		const float h01 = terrain.HeightData[static_cast<std::size_t>(z1) * axisCount + x0];
+		const float h11 = terrain.HeightData[static_cast<std::size_t>(z1) * axisCount + x1];
+		outNormHeight = glm::mix(glm::mix(h00, h10, tx), glm::mix(h01, h11, tx), tz);
+
+		const uint32 last = terrain.Resolution;
+		const uint32 xL = x0 > 0 ? x0 - 1 : 0;
+		const uint32 xR = x0 < last ? x0 + 1 : last;
+		const uint32 zD = z0 > 0 ? z0 - 1 : 0;
+		const uint32 zU = z0 < last ? z0 + 1 : last;
+		const float stepX = terrain.Width / static_cast<float>(last);
+		const float stepZ = terrain.Length / static_cast<float>(last);
+		const float hL = terrain.HeightData[static_cast<std::size_t>(z0) * axisCount + xL] * terrain.MaxHeight;
+		const float hR = terrain.HeightData[static_cast<std::size_t>(z0) * axisCount + xR] * terrain.MaxHeight;
+		const float hD = terrain.HeightData[static_cast<std::size_t>(zD) * axisCount + x0] * terrain.MaxHeight;
+		const float hU = terrain.HeightData[static_cast<std::size_t>(zU) * axisCount + x0] * terrain.MaxHeight;
+		const float sx = (hR - hL) / (static_cast<float>((std::max)(1u, xR - xL)) * stepX);
+		const float sz = (hU - hD) / (static_cast<float>((std::max)(1u, zU - zD)) * stepZ);
+		outLocalNormal = glm::normalize(Engine::vec3(-sx, 1.0f, -sz));
+		outSlopeDeg = glm::degrees(std::acos(std::clamp(outLocalNormal.y, 0.0f, 1.0f)));
+		return std::isfinite(outNormHeight);
+	}
+
+	bool IsFoliageBlockedByAttribute(const Engine::TerrainComponent& terrain, uint32 axisCount, float u, float v)
+	{
+		if (terrain.AttributeData.size() != static_cast<std::size_t>(axisCount) * axisCount)
+			return false;
+		const uint32 vx = (std::min)(static_cast<uint32>(std::lround(std::clamp(u, 0.0f, 1.0f) * terrain.Resolution)), terrain.Resolution);
+		const uint32 vz = (std::min)(static_cast<uint32>(std::lround(std::clamp(v, 0.0f, 1.0f) * terrain.Resolution)), terrain.Resolution);
+		const uint8 attr = terrain.AttributeData[static_cast<std::size_t>(vz) * axisCount + vx];
+		return attr == static_cast<uint8>(Engine::ETerrainAttribute::Hole) ||
+			attr == static_cast<uint8>(Engine::ETerrainAttribute::Water);
+	}
+
+	float SampleTerrainLayerWeightAtUV(const Engine::TerrainComponent& terrain, uint32 axisCount, float u, float v, uint32 targetLayer)
+	{
+		if (targetLayer >= Engine::TerrainComponent::MaxLayers) return 0.0f;
+		const std::size_t sampleCount = static_cast<std::size_t>(axisCount) * axisCount;
+		const auto& plane = targetLayer < 4u ? terrain.SplatData : terrain.SplatDataExtra;
+		if (plane.size() != sampleCount * 4u)
+			return targetLayer == 0u ? 1.0f : 0.0f;
+		const uint32 vx = (std::min)(static_cast<uint32>(std::lround(std::clamp(u, 0.0f, 1.0f) * terrain.Resolution)), terrain.Resolution);
+		const uint32 vz = (std::min)(static_cast<uint32>(std::lround(std::clamp(v, 0.0f, 1.0f) * terrain.Resolution)), terrain.Resolution);
+		const std::size_t idx = (static_cast<std::size_t>(vz) * axisCount + vx) * 4u + (targetLayer % 4u);
+		return static_cast<float>(plane[idx]) / 255.0f;
+	}
+}
+
+uint64 TerrainUtility::ComputeFoliageConfigHash(const TerrainComponent& terrain)
+{
+	uint64 h = 14695981039346656037ULL;
+	const auto mix = [&h](const void* data, std::size_t size)
+		{
+			const auto* bytes = static_cast<const uint8*>(data);
+			for (std::size_t i = 0; i < size; ++i)
+			{
+				h ^= bytes[i];
+				h *= 1099511628211ULL;
+			}
+		};
+	mix(&terrain.Width, sizeof(terrain.Width));
+	mix(&terrain.Length, sizeof(terrain.Length));
+	mix(&terrain.MaxHeight, sizeof(terrain.MaxHeight));
+	mix(&terrain.Resolution, sizeof(terrain.Resolution));
+	const std::size_t count = terrain.FoliageLayers.size();
+	mix(&count, sizeof(count));
+	for (const auto& layer : terrain.FoliageLayers)
+	{
+		const void* meshPtr = layer.MeshHandle.Get();
+		const void* matPtr = layer.MaterialHandle.Get();
+		mix(&layer.Enabled, sizeof(layer.Enabled));
+		mix(&meshPtr, sizeof(meshPtr));
+		mix(&matPtr, sizeof(matPtr));
+		mix(&layer.TargetTerrainLayer, sizeof(layer.TargetTerrainLayer));
+		mix(&layer.MinLayerWeight, sizeof(layer.MinLayerWeight));
+		mix(&layer.Density, sizeof(layer.Density));
+		mix(&layer.MinHeight, sizeof(layer.MinHeight));
+		mix(&layer.MaxHeight, sizeof(layer.MaxHeight));
+		mix(&layer.MinSlopeDeg, sizeof(layer.MinSlopeDeg));
+		mix(&layer.MaxSlopeDeg, sizeof(layer.MaxSlopeDeg));
+		mix(&layer.MinScale, sizeof(layer.MinScale));
+		mix(&layer.MaxScale, sizeof(layer.MaxScale));
+		mix(&layer.AlignToNormal, sizeof(layer.AlignToNormal));
+		mix(&layer.CullDistance, sizeof(layer.CullDistance));
+		mix(&layer.Seed, sizeof(layer.Seed));
+	}
+	return h;
+}
+
+bool TerrainUtility::GenerateFoliageInstances(const TerrainComponent& terrain, std::vector<TerrainFoliageInstance>& outInstances)
+{
+	outInstances.clear();
+	uint32 axisCount = 0;
+	std::size_t sampleCount = 0;
+	if (!TryGetHeightDataLayout(terrain, axisCount, sampleCount) ||
+		terrain.Width <= 1e-4f || terrain.Length <= 1e-4f)
+		return false;
+
+	const f32 halfW = terrain.Width * 0.5f;
+	const f32 halfL = terrain.Length * 0.5f;
+
+	for (uint32 layerIdx = 0; layerIdx < static_cast<uint32>(terrain.FoliageLayers.size()); ++layerIdx)
+	{
+		const auto& rule = terrain.FoliageLayers[layerIdx];
+		if (!rule.Enabled || !(rule.Density > 0.0f)) continue;
+
+		const f32 density = std::clamp(rule.Density, 0.005f, 4.0f);
+		const f32 spacing = 1.0f / std::sqrt(density);
+		const uint32 cellsX = (std::max)(1u, static_cast<uint32>(std::ceil(terrain.Width / spacing)));
+		const uint32 cellsZ = (std::max)(1u, static_cast<uint32>(std::ceil(terrain.Length / spacing)));
+		const f32 stepX = terrain.Width / static_cast<f32>(cellsX);
+		const f32 stepZ = terrain.Length / static_cast<f32>(cellsZ);
+		const f32 minS = (std::max)(0.05f, rule.MinScale);
+		const f32 maxS = (std::max)(minS, rule.MaxScale);
+		const f32 minH = std::clamp(rule.MinHeight, 0.0f, 1.0f);
+		const f32 maxH = std::clamp(rule.MaxHeight, minH, 1.0f);
+		const f32 minSlope = std::clamp(rule.MinSlopeDeg, 0.0f, 90.0f);
+		const f32 maxSlope = std::clamp(rule.MaxSlopeDeg, minSlope, 90.0f);
+		const f32 minWeight = std::clamp(rule.MinLayerWeight, 0.0f, 1.0f);
+
+		uint32 emitted = 0;
+		for (uint32 cz = 0; cz < cellsZ && emitted < TerrainComponent::MaxFoliageInstancesPerLayer; ++cz)
+		{
+			for (uint32 cx = 0; cx < cellsX && emitted < TerrainComponent::MaxFoliageInstancesPerLayer; ++cx)
+			{
+				const uint32 h0 = Hash2D(static_cast<int32>(cx), static_cast<int32>(cz), rule.Seed + layerIdx * 131u);
+				const uint32 h1 = Hash2D(static_cast<int32>(cx), static_cast<int32>(cz), rule.Seed + layerIdx * 131u + 17u);
+				const uint32 h2 = Hash2D(static_cast<int32>(cx), static_cast<int32>(cz), rule.Seed + layerIdx * 131u + 53u);
+
+				const f32 jx = static_cast<f32>(h0 & 0xFFFFu) / 65535.0f;
+				const f32 jz = static_cast<f32>((h0 >> 16u) & 0xFFFFu) / 65535.0f;
+				const f32 localX = -halfW + (static_cast<f32>(cx) + jx) * stepX;
+				const f32 localZ = -halfL + (static_cast<f32>(cz) + jz) * stepZ;
+				const f32 u = (localX + halfW) / terrain.Width;
+				const f32 v = (localZ + halfL) / terrain.Length;
+
+				if (IsFoliageBlockedByAttribute(terrain, axisCount, u, v))
+					continue;
+				if (SampleTerrainLayerWeightAtUV(terrain, axisCount, u, v, rule.TargetTerrainLayer) < minWeight)
+					continue;
+
+				f32 normH = 0.0f, slopeDeg = 0.0f;
+				vec3 localNormal(0.0f, 1.0f, 0.0f);
+				if (!SampleTerrainSurfaceAtUV(terrain, axisCount, u, v, normH, localNormal, slopeDeg))
+					continue;
+				if (normH < minH || normH > maxH || slopeDeg < minSlope || slopeDeg > maxSlope)
+					continue;
+
+				TerrainFoliageInstance inst{};
+				inst.LocalPosition = vec3(localX, normH * terrain.MaxHeight, localZ);
+				inst.LocalNormal = rule.AlignToNormal ? localNormal : vec3(0.0f, 1.0f, 0.0f);
+				inst.Yaw = (static_cast<f32>(h1 & 0xFFFFu) / 65535.0f) * 6.2831853f;
+				inst.Scale = glm::mix(minS, maxS, static_cast<f32>(h2 & 0xFFFFu) / 65535.0f);
+				inst.LayerIndex = layerIdx;
+				outInstances.push_back(inst);
+				++emitted;
+			}
+		}
+	}
+	return true;
+}
+
+uint32 TerrainUtility::ResnapFoliageInstances(const TerrainComponent& terrain, std::vector<TerrainFoliageInstance>& instances)
+{
+	uint32 axisCount = 0;
+	std::size_t sampleCount = 0;
+	if (!TryGetHeightDataLayout(terrain, axisCount, sampleCount) ||
+		terrain.Width <= 1e-4f || terrain.Length <= 1e-4f)
+		return 0u;
+
+	const f32 halfW = terrain.Width * 0.5f;
+	const f32 halfL = terrain.Length * 0.5f;
+	uint32 removedCount = 0u;
+
+	std::size_t writeIdx = 0;
+	for (std::size_t readIdx = 0; readIdx < instances.size(); ++readIdx)
+	{
+		TerrainFoliageInstance inst = instances[readIdx];
+		const f32 u = (inst.LocalPosition.x + halfW) / terrain.Width;
+		const f32 v = (inst.LocalPosition.z + halfL) / terrain.Length;
+		if (u < 0.0f || u > 1.0f || v < 0.0f || v > 1.0f || IsFoliageBlockedByAttribute(terrain, axisCount, u, v))
+		{
+			++removedCount;
+			continue;
+		}
+		f32 normH = 0.0f, slopeDeg = 0.0f;
+		vec3 localNormal(0.0f, 1.0f, 0.0f);
+		if (!SampleTerrainSurfaceAtUV(terrain, axisCount, u, v, normH, localNormal, slopeDeg))
+		{
+			++removedCount;
+			continue;
+		}
+		inst.LocalPosition.y = normH * terrain.MaxHeight;
+		const bool alignNormal = inst.LayerIndex < terrain.FoliageLayers.size() ? terrain.FoliageLayers[inst.LayerIndex].AlignToNormal : true;
+		inst.LocalNormal = alignNormal ? localNormal : vec3(0.0f, 1.0f, 0.0f);
+		instances[writeIdx++] = inst;
+	}
+	instances.resize(writeIdx);
+	return removedCount;
+}
+
 bool TerrainUtility::LoadHeightmapFromFile(TerrainComponent& terrain, const std::wstring& filePath)
 {
 	uint32 vertexAxisCount = 0;

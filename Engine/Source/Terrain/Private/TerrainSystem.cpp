@@ -133,6 +133,26 @@ namespace
 		draw.shadingParams = vec4(contrast, macroScale, macroStart, macroEnd);
 		draw.shadingExtra = vec4(macroStrength, 0.0f, 0.0f, 0.0f);
 	}
+	mat4 BuildFoliageLocalMatrix(const TerrainFoliageInstance& inst)
+	{
+		vec3 up = inst.LocalNormal;
+		const f32 upLenSq = glm::dot(up, up);
+		up = upLenSq > 1e-6f ? (up * glm::inversesqrt(upLenSq)) : vec3(0.0f, 1.0f, 0.0f);
+
+		const vec3 refForward(std::sin(inst.Yaw), 0.0f, std::cos(inst.Yaw));
+		vec3 right = glm::cross(up, refForward);
+		const f32 rightLenSq = glm::dot(right, right);
+		if (rightLenSq < 1e-6f) right = vec3(1.0f, 0.0f, 0.0f);
+		else right *= glm::inversesqrt(rightLenSq);
+		const vec3 forward = glm::normalize(glm::cross(right, up));
+
+		mat4 m(1.0f);
+		m[0] = vec4(right * inst.Scale, 0.0f);
+		m[1] = vec4(up * inst.Scale, 0.0f);
+		m[2] = vec4(forward * inst.Scale, 0.0f);
+		m[3] = vec4(inst.LocalPosition, 1.0f);
+		return m;
+	}
 }
 
 EResult TerrainSystem::Initialize(void* arg)
@@ -787,6 +807,54 @@ void TerrainSystem::OnSubmit(entt::registry& registry, const vector<Scene*>& act
 				}
 			}
 
+			const auto submitTerrainFoliage = [&]()
+				{
+					if (terrain.FoliageLayers.empty() || terrain.IsUsingProxyLod) return;
+					const uint64 cfgHash = TerrainUtility::ComputeFoliageConfigHash(terrain);
+					if (terrain.IsFoliageDirty || terrain.FoliageConfigHash != cfgHash)
+					{
+						TerrainUtility::GenerateFoliageInstances(terrain, terrain.FoliageInstances);
+						terrain.FoliageConfigHash = cfgHash;
+						terrain.IsFoliageDirty = false;
+					}
+					if (terrain.FoliageInstances.empty()) return;
+
+					for (std::size_t idx = 0; idx < terrain.FoliageInstances.size(); ++idx)
+					{
+						const auto& inst = terrain.FoliageInstances[idx];
+						if (inst.LayerIndex >= terrain.FoliageLayers.size()) continue;
+						const auto& layer = terrain.FoliageLayers[inst.LayerIndex];
+						if (!layer.Enabled) continue;
+						Mesh* foliageMesh = layer.MeshHandle.Get();
+						MaterialInterface* foliageMat = layer.MaterialHandle.Get();
+						if (!foliageMesh || !foliageMat) continue;
+
+						const mat4 instWorld = worldTransform.worldMatrix * BuildFoliageLocalMatrix(inst);
+						const vec3 instPos = vec3(instWorld[3]);
+						const f32 cullDistSq = layer.CullDistance > 0.0f ? (layer.CullDistance * layer.CullDistance) : (std::numeric_limits<f32>::max)();
+
+						for (const TargetPassEntry& target : targetPasses)
+						{
+							if (!target.pass->IsAcceptsBlendMode(foliageMat->GetBlendMode())) continue;
+							if (target.hasLODCamera || target.hasCamera)
+							{
+								const vec3 refPos = target.hasLODCamera ? target.lodCamera.cameraPosition : target.camera.cameraPosition;
+								const vec3 diff = instPos - refPos;
+								if (glm::dot(diff, diff) > cullDistSq) continue;
+							}
+
+							StaticDrawCommand cmd;
+							cmd.mesh = foliageMesh;
+							cmd.material = foliageMat;
+							cmd.worldMatrix = instWorld;
+							cmd.objectId = { sceneHash, entityId, 0x10000u + static_cast<uint32>(idx) };
+							cmd.pickingId = pickingId;
+							cmd.receiveDecals = false;
+							renderer.SubmitStatic(cmd, target.pass->GetID());
+						}
+					}
+				};
+
 			const bool useChunks = terrain.EnableChunkLOD && terrain.ChunkCountPerAxis > 1 && terrain.Resolution > 1 && !terrain.Chunks.empty();
 			if (useChunks)
 			{
@@ -918,6 +986,7 @@ void TerrainSystem::OnSubmit(entt::registry& registry, const vector<Scene*>& act
 				m_LastFrameStats.UnloadedChunks += terrain.ChunkStats.UnloadedChunks;
 				for (uint32 i = 0; i < TerrainComponent::MaxLODLevels; ++i)
 					m_LastFrameStats.LodChunkCounts[i] += terrain.ChunkStats.LodChunkCounts[i];
+				submitTerrainFoliage();
 				continue;
 			}
 
@@ -959,6 +1028,7 @@ void TerrainSystem::OnSubmit(entt::registry& registry, const vector<Scene*>& act
 				if (!target.pass->IsAcceptsBlendMode(material->GetBlendMode())) continue;
 				renderer.SubmitStatic(command, target.pass->GetID());
 			}
+			submitTerrainFoliage();
 		}
 	}
 }

@@ -87,6 +87,70 @@ namespace Engine
 		ResourceHandle<TerrainLayerAsset> Layer;
 	};
 
+	// 지형 레이어·경사·높이 기반 프로시저럴 잔디/식생 배치 규칙(L5-1).
+	STRUCT()
+	struct TerrainFoliageLayer
+	{
+		REFLECT_BODY()
+
+		PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_TERRAIN_FOLIAGE_ENABLED"))
+		bool Enabled = true;
+
+		PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_TERRAIN_FOLIAGE_MESH"))
+		ResourceHandle<Mesh> MeshHandle;
+
+		PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_TERRAIN_FOLIAGE_MATERIAL"))
+		ResourceHandle<MaterialInterface> MaterialHandle;
+
+		// 배치 기준 스플랫 레이어 인덱스(0~7).
+		PROPERTY(EDITABLE, ALLOW_MISSING, RANGE(0, 7), DISPLAY_NAME("PROP_TERRAIN_FOLIAGE_TERRAIN_LAYER"))
+		uint32 TargetTerrainLayer = 0;
+
+		PROPERTY(EDITABLE, ALLOW_MISSING, RANGE(0.0, 1.0, 0.01), DISPLAY_NAME("PROP_TERRAIN_FOLIAGE_MIN_WEIGHT"))
+		f32 MinLayerWeight = 0.35f;
+
+		// m^2당 후보 밀도(레이어당 최대 MaxInstancesPerLayer 상한 적용).
+		PROPERTY(EDITABLE, ALLOW_MISSING, RANGE(0.005, 4.0, 0.01), DISPLAY_NAME("PROP_TERRAIN_FOLIAGE_DENSITY"))
+		f32 Density = 0.15f;
+
+		PROPERTY(EDITABLE, ALLOW_MISSING, RANGE(0.0, 1.0, 0.01), DISPLAY_NAME("PROP_TERRAIN_FOLIAGE_MIN_HEIGHT"))
+		f32 MinHeight = 0.0f;
+
+		PROPERTY(EDITABLE, ALLOW_MISSING, RANGE(0.0, 1.0, 0.01), DISPLAY_NAME("PROP_TERRAIN_FOLIAGE_MAX_HEIGHT"))
+		f32 MaxHeight = 1.0f;
+
+		PROPERTY(EDITABLE, ALLOW_MISSING, RANGE(0.0, 90.0, 1.0), DISPLAY_NAME("PROP_TERRAIN_FOLIAGE_MIN_SLOPE"))
+		f32 MinSlopeDeg = 0.0f;
+
+		PROPERTY(EDITABLE, ALLOW_MISSING, RANGE(0.0, 90.0, 1.0), DISPLAY_NAME("PROP_TERRAIN_FOLIAGE_MAX_SLOPE"))
+		f32 MaxSlopeDeg = 35.0f;
+
+		PROPERTY(EDITABLE, ALLOW_MISSING, RANGE(0.1, 10.0, 0.05), DISPLAY_NAME("PROP_TERRAIN_FOLIAGE_MIN_SCALE"))
+		f32 MinScale = 0.8f;
+
+		PROPERTY(EDITABLE, ALLOW_MISSING, RANGE(0.1, 10.0, 0.05), DISPLAY_NAME("PROP_TERRAIN_FOLIAGE_MAX_SCALE"))
+		f32 MaxScale = 1.3f;
+
+		PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_TERRAIN_FOLIAGE_ALIGN_NORMAL"))
+		bool AlignToNormal = true;
+
+		PROPERTY(EDITABLE, ALLOW_MISSING, RANGE(5.0, 1000.0, 5.0), DISPLAY_NAME("PROP_TERRAIN_FOLIAGE_CULL_DISTANCE"))
+		f32 CullDistance = 120.0f;
+
+		PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_TERRAIN_FOLIAGE_SEED"))
+		uint32 Seed = 1001u;
+	};
+
+	// 산출된 식생 인스턴스 하나(지형 로컬 좌표, 직렬화 제외).
+	struct TerrainFoliageInstance
+	{
+		vec3 LocalPosition{ 0.0f };
+		vec3 LocalNormal{ 0.0f, 1.0f, 0.0f };
+		f32 Yaw = 0.0f;
+		f32 Scale = 1.0f;
+		uint32 LayerIndex = 0;
+	};
+
 	STRUCT(COMPONENT, DISPLAY_NAME("STRUCT_TERRAIN"), CATEGORY("CATEGORY_RENDER"))
 	struct TerrainComponent
 	{
@@ -184,6 +248,10 @@ namespace Engine
 		PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_TERRAIN_LAYERS"))
 		std::vector<TerrainLayerSlot> Layers;
 
+		// 프로시저럴 식생/잔디 배치 규칙 목록(L5-1).
+		PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_TERRAIN_FOLIAGE_LAYERS"))
+		std::vector<TerrainFoliageLayer> FoliageLayers;
+
 		// 높이·스플랫을 담은 .bamterrain 파일(가상 URI). 비어 있으면 씬을 처음 저장할 때 씬 옆에 만든다. 이전 씬에는 없다.
 		PROPERTY(READONLY, ALLOW_MISSING, DISPLAY_NAME("PROP_TERRAIN_DATA_PATH"))
 		std::string DataPath;
@@ -233,10 +301,17 @@ namespace Engine
 		bool ChunkBoundsDirty = true;
 		TerrainChunkStats ChunkStats{};
 
+		// ── 프로시저럴 식생 런타임 캐시 (L5, 직렬화 제외) ──
+		static constexpr uint32 MaxFoliageInstancesPerLayer = 4096;
+		std::vector<TerrainFoliageInstance> FoliageInstances;
+		bool IsFoliageDirty = true;
+		uint64 FoliageConfigHash = 0;
+
 		void MarkHeightDirty()
 		{
 			IsDirty = true;
 			ChunkBoundsDirty = true;
+			IsFoliageDirty = true;
 			HeightDirtyRegion.reset();
 		}
 
@@ -259,11 +334,13 @@ namespace Engine
 
 			IsDirty = true;
 			ChunkBoundsDirty = true;
+			IsFoliageDirty = true;
 		}
 
 		void MarkSplatDirty()
 		{
 			IsSplatDirty = true;
+			IsFoliageDirty = true;
 			SplatDirtyRegion.reset();
 		}
 
@@ -283,11 +360,13 @@ namespace Engine
 				dirty.maxY = (std::max)(dirty.maxY, region.maxY);
 			}
 			IsSplatDirty = true;
+			IsFoliageDirty = true;
 		}
 
 		void MarkAttributeDirty()
 		{
 			IsAttributeDirty = true;
+			IsFoliageDirty = true;
 			AttributeDirtyRegion.reset();
 		}
 
@@ -307,6 +386,7 @@ namespace Engine
 				dirty.maxY = (std::max)(dirty.maxY, region.maxY);
 			}
 			IsAttributeDirty = true;
+			IsFoliageDirty = true;
 		}
 	};
 }
