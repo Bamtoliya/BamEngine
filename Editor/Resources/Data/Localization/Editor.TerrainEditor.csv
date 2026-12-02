@@ -88,7 +88,7 @@ TerrainMap,ShowChunkLod,Chunk LOD,청크 LOD
 TerrainMap,ShowAttributes,Mask,속성
 TerrainMap,ShowCamera,Camera,카메라
 TerrainMap,ClickHint,Click on the minimap to move the Scene View camera to that chunk.,미니맵을 클릭하면 Scene View 카메라가 해당 위치로 즉시 이동합니다.
-TerrainMap,ChunkTooltip,Chunk ({}, {}) · {} · Height {:.1f} m,청크 ({}, {}) · {} · 높이 {:.1f} m
+TerrainMap,ChunkTooltip,"Chunk ({}, {}) · {} · Height {:.1f} m","청크 ({}, {}) · {} · 높이 {:.1f} m"
 TerrainMap,LodTag,LOD {},LOD {}
 TerrainMap,Unloaded,Unloaded,언로드됨
 TerrainEditor,SplineSection,Spline Deform & Paint,스플라인 지형 변형·페인트
@@ -125,7 +125,7 @@ TerrainMap,StateLoaded,Loaded,로드됨
 TerrainMap,StateProxy,Proxy LOD,원거리 프록시
 TerrainMap,StateLoading,Loading Async...,비동기 로드 중...
 TerrainMap,StateUnloaded,Unloaded,언로드됨
-TerrainMap,AddTileTooltip,Add adjacent terrain tile at ({}, {}),인접 지형 타일 추가 ({}, {})
+TerrainMap,AddTileTooltip,"Add adjacent terrain tile at ({}, {})","인접 지형 타일 추가 ({}, {})"
 TerrainEditor,RecipeSection,Procedural Landscape Recipe (L6),절차적 랜드스케이프 레시피 (L6)
 TerrainEditor,PresetMountain,Mountain Range (Warp + Ridged + Erosion),산맥 (워프 + 능선 + 침식)
 TerrainEditor,PresetCanyon,Canyon (Warp + Terrace),협곡 (워프 + 계단식)
