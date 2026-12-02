@@ -13,6 +13,8 @@ class ENGINE_API TerrainSystem : public ISystem
 private:
 	TerrainSystem() = default;
 	virtual ~TerrainSystem() = default;
+	TerrainSystem(const TerrainSystem&) = delete;
+	TerrainSystem& operator=(const TerrainSystem&) = delete;
 	EResult Initialize(void* arg = nullptr);
 
 public:

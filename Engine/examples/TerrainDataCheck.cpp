@@ -20,7 +20,7 @@
 namespace
 {
 	int Fail(const char* message) { std::cerr << message << '\n'; return 1; }
-	bool Near(float left, float right) { return std::abs(left - right) < 0.00001f; }
+	bool Near(float left, float right, float eps = 0.00001f) { return std::abs(left - right) < eps; }
 	Engine::TerrainComponent MakeBrushTerrain()
 	{
 		Engine::TerrainComponent terrain;
