@@ -12,6 +12,8 @@
 #include "FileDialogs.h"
 #include "TerrainUtility.h"
 #include "SceneEditHistory.h"
+#include "ReflectionPropertyDrawer.h"
+#include "ReflectionRegistry.h"
 #include "NotificationManager.h"
 #include "ShortcutManager.h"
 #include <algorithm>
@@ -584,6 +586,29 @@ void TerrainEditor::Draw()
 					terrainComp->IsDataDirty = true;
 					return true;
 				});
+		}
+
+		ImGui::Spacing();
+		if (ImGui::CollapsingHeader(LOCAL_LABEL("TerrainEditor.Foliage").c_str()))
+		{
+			EditorUI::TextWrappedDisabled(LOCAL_CSTR("TerrainEditor.FoliageCardHint"));
+			const auto& registry = Engine::ReflectionRegistry::Get().GetRegistry();
+			const auto* type = registry.FindType<Engine::TerrainComponent>();
+			const auto* property = type ? type->FindProperty("FoliageLayers") : nullptr;
+			if (property)
+			{
+				Engine::TerrainComponent draft;
+				draft.FoliageLayers = terrainComp->FoliageLayers;
+				if (Editor::ReflectionPropertyDrawer::DrawValue(*property, reflection::ObjectView::From(draft), &registry))
+				{
+					recordTerrainEdit("TerrainEditor.HistoryFoliage", [&]
+						{
+							terrainComp->FoliageLayers = std::move(draft.FoliageLayers);
+							terrainComp->IsFoliageDirty = true;
+							return true;
+						});
+				}
+			}
 		}
 
 		// L2-3: 절차적 지형 생성 (Undo 통합)

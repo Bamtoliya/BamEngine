@@ -2010,29 +2010,106 @@ namespace
 		return std::isfinite(outNormHeight);
 	}
 
-	bool IsFoliageBlockedByAttribute(const Engine::TerrainComponent& terrain, uint32 axisCount, float u, float v)
+	std::size_t FoliageSampleIndex(const Engine::TerrainComponent& terrain, uint32 axisCount, float u, float v)
+	{
+		const uint32 vx = (std::min)(static_cast<uint32>(std::lround(std::clamp(u, 0.0f, 1.0f) * terrain.Resolution)), terrain.Resolution);
+		const uint32 vz = (std::min)(static_cast<uint32>(std::lround(std::clamp(v, 0.0f, 1.0f) * terrain.Resolution)), terrain.Resolution);
+		return static_cast<std::size_t>(vz) * axisCount + vx;
+	}
+
+	bool IsFoliageBlockedByAttribute(const Engine::TerrainComponent& terrain, uint32 axisCount, std::size_t index)
 	{
 		if (terrain.AttributeData.size() != static_cast<std::size_t>(axisCount) * axisCount)
 			return false;
-		const uint32 vx = (std::min)(static_cast<uint32>(std::lround(std::clamp(u, 0.0f, 1.0f) * terrain.Resolution)), terrain.Resolution);
-		const uint32 vz = (std::min)(static_cast<uint32>(std::lround(std::clamp(v, 0.0f, 1.0f) * terrain.Resolution)), terrain.Resolution);
-		const uint8 attr = terrain.AttributeData[static_cast<std::size_t>(vz) * axisCount + vx];
+		const uint8 attr = terrain.AttributeData[index];
 		return attr == static_cast<uint8>(Engine::ETerrainAttribute::Hole) ||
 			attr == static_cast<uint8>(Engine::ETerrainAttribute::Water);
 	}
 
-	float SampleTerrainLayerWeightAtUV(const Engine::TerrainComponent& terrain, uint32 axisCount, float u, float v, uint32 targetLayer)
+	float SampleFoliageLayerWeight(const Engine::TerrainComponent& terrain, uint32 axisCount,
+		std::size_t index, uint32 targetLayer)
 	{
 		if (targetLayer >= Engine::TerrainComponent::MaxLayers) return 0.0f;
 		const std::size_t sampleCount = static_cast<std::size_t>(axisCount) * axisCount;
 		const auto& plane = targetLayer < 4u ? terrain.SplatData : terrain.SplatDataExtra;
 		if (plane.size() != sampleCount * 4u)
 			return targetLayer == 0u ? 1.0f : 0.0f;
-		const uint32 vx = (std::min)(static_cast<uint32>(std::lround(std::clamp(u, 0.0f, 1.0f) * terrain.Resolution)), terrain.Resolution);
-		const uint32 vz = (std::min)(static_cast<uint32>(std::lround(std::clamp(v, 0.0f, 1.0f) * terrain.Resolution)), terrain.Resolution);
-		const std::size_t idx = (static_cast<std::size_t>(vz) * axisCount + vx) * 4u + (targetLayer % 4u);
-		return static_cast<float>(plane[idx]) / 255.0f;
+		return static_cast<float>(plane[index * 4u + (targetLayer % 4u)]) / 255.0f;
 	}
+}
+
+Mesh* TerrainUtility::CreateFoliageCardMesh(ETerrainFoliageCardPreset preset)
+{
+	const bool bent = preset == ETerrainFoliageCardPreset::BentCluster;
+	const bool cross = preset == ETerrainFoliageCardPreset::CrossQuad;
+	if (!bent && !cross && preset != ETerrainFoliageCardPreset::Star3Plane) return nullptr;
+
+	const uint32 planeCount = cross ? 2u : 3u;
+	const uint32 rowCount = bent ? 3u : 2u;
+	std::vector<VertexPosition> positions;
+	std::vector<VertexMaterial> materials;
+	std::vector<uint32> indices;
+	for (uint32 plane = 0; plane < planeCount; ++plane)
+	{
+		const f32 angle = glm::radians(static_cast<f32>(plane) * (bent ? 120.0f : 180.0f / planeCount));
+		const vec3 right(std::cos(angle), 0.0f, std::sin(angle));
+		const vec3 up(0.0f, 1.0f, 0.0f);
+		const vec3 facing = glm::cross(right, up);
+		const uint32 firstVertex = static_cast<uint32>(positions.size());
+		for (uint32 row = 0; row < rowCount; ++row)
+		{
+			const f32 height = static_cast<f32>(row) / static_cast<f32>(rowCount - 1u);
+			const f32 width = bent ? 0.52f - 0.24f * height : 0.64f;
+			const vec3 center = height * up + (bent ? 0.38f * height * height * facing : vec3(0.0f));
+			const vec3 along = glm::normalize(up + (bent ? 0.76f * height * facing : vec3(0.0f)));
+			const vec3 normal = glm::normalize(glm::cross(right, along) + 1.1f * up);
+			for (uint32 side = 0; side < 2; ++side)
+			{
+				const f32 u = static_cast<f32>(side);
+				positions.emplace_back(center + (u - 0.5f) * width * right);
+				materials.emplace_back(normal, vec2(u, height), right, along, vec4(1.0f, 1.0f, 1.0f, height));
+			}
+			if (row == 0) continue;
+			const uint32 base = firstVertex + (row - 1u) * 2u;
+			indices.insert(indices.end(), { base, base + 1u, base + 2u, base + 1u, base + 3u, base + 2u });
+		}
+	}
+
+	MeshCreateDesc desc{};
+	const uint32 vertexCount = static_cast<uint32>(positions.size());
+	desc.Streams[static_cast<uint32>(EMeshStream::Position)] = { positions.data(), vertexCount, sizeof(VertexPosition) };
+	desc.Streams[static_cast<uint32>(EMeshStream::Material)] = { materials.data(), vertexCount, sizeof(VertexMaterial) };
+	desc.IndexData = indices.data();
+	desc.IndexCount = static_cast<uint32>(indices.size());
+	desc.IndexStride = sizeof(uint32);
+	desc.Flags = EMeshFlag::HasPosition | EMeshFlag::HasNormal | EMeshFlag::HasTexCoord |
+		EMeshFlag::HasTangent | EMeshFlag::HasBinormal | EMeshFlag::HasColor;
+	return Mesh::Create(&desc);
+}
+
+vec3 TerrainUtility::SampleFoliageRootColor(const TerrainComponent& terrain, const vec3& localPosition,
+	std::span<const vec3> layerColors)
+{
+	if (layerColors.empty()) return vec3(1.0f);
+	const f32 u = localPosition.x / terrain.Width + 0.5f;
+	const f32 v = localPosition.z / terrain.Length + 0.5f;
+	uint32 axisCount = 0;
+	std::size_t sampleCount = 0;
+	if (!std::isfinite(u) || !std::isfinite(v) || !TryGetHeightmapSize(terrain.Resolution, axisCount, sampleCount))
+		return layerColors.front();
+
+	const std::size_t index = FoliageSampleIndex(terrain, axisCount, u, v);
+
+	vec3 color(0.0f);
+	f32 weightSum = 0.0f;
+	const uint32 layerCount = static_cast<uint32>((std::min)(layerColors.size(), static_cast<size_t>(TerrainComponent::MaxLayers)));
+	for (uint32 layer = 0; layer < layerCount; ++layer)
+	{
+		const f32 weight = SampleFoliageLayerWeight(terrain, axisCount, index, layer);
+		color += weight * layerColors[layer];
+		weightSum += weight;
+	}
+	return weightSum > 0.0f ? color / weightSum : layerColors.front();
 }
 
 uint64 TerrainUtility::ComputeFoliageConfigHash(const TerrainComponent& terrain)
@@ -2123,9 +2200,10 @@ bool TerrainUtility::GenerateFoliageInstances(const TerrainComponent& terrain, s
 				const f32 u = (localX + halfW) / terrain.Width;
 				const f32 v = (localZ + halfL) / terrain.Length;
 
-				if (IsFoliageBlockedByAttribute(terrain, axisCount, u, v))
+				const std::size_t index = FoliageSampleIndex(terrain, axisCount, u, v);
+				if (IsFoliageBlockedByAttribute(terrain, axisCount, index))
 					continue;
-				if (SampleTerrainLayerWeightAtUV(terrain, axisCount, u, v, rule.TargetTerrainLayer) < minWeight)
+				if (SampleFoliageLayerWeight(terrain, axisCount, index, rule.TargetTerrainLayer) < minWeight)
 					continue;
 
 				f32 normH = 0.0f, slopeDeg = 0.0f;
@@ -2167,7 +2245,8 @@ uint32 TerrainUtility::ResnapFoliageInstances(const TerrainComponent& terrain, s
 		TerrainFoliageInstance inst = instances[readIdx];
 		const f32 u = (inst.LocalPosition.x + halfW) / terrain.Width;
 		const f32 v = (inst.LocalPosition.z + halfL) / terrain.Length;
-		if (u < 0.0f || u > 1.0f || v < 0.0f || v > 1.0f || IsFoliageBlockedByAttribute(terrain, axisCount, u, v))
+		if (u < 0.0f || u > 1.0f || v < 0.0f || v > 1.0f ||
+			IsFoliageBlockedByAttribute(terrain, axisCount, FoliageSampleIndex(terrain, axisCount, u, v)))
 		{
 			++removedCount;
 			continue;

@@ -954,7 +954,7 @@ EResult Renderer::RenderMeshes(const vector<StaticDrawCommand>& commands, Render
 			{
 				InstanceData inst{};
 				inst.worldMatrix = command.worldMatrix;
-				inst.pickingData = vec4(static_cast<float>(command.pickingId), command.receiveDecals ? 0.f : 1.f, command.distanceFade, 0.f);
+				inst.pickingData = vec4(static_cast<float>(command.pickingId), command.receiveDecals ? 0.f : 1.f, command.distanceFade, command.grassRootColor);
 				inst.customData = command.customData;
 				if (IsFailure(m_RHI->BindInstanceBuffer(&inst, 1, sizeof(InstanceData))))
 					return EResult::Fail;
@@ -1034,6 +1034,7 @@ EResult Renderer::RenderMeshes(const vector<StaticDrawCommand>& commands, Render
 		inst.pickingData.x = static_cast<float>(command.pickingId);
 		inst.pickingData.y = command.receiveDecals ? 0.0f : 1.0f;
 		inst.pickingData.z = command.distanceFade;
+		inst.pickingData.w = command.grassRootColor;
 		inst.customData = command.customData;
 		instanceBatch.push_back(inst);
 	}

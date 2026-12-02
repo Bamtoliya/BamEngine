@@ -85,6 +85,7 @@ struct StaticDrawCommand
 	// false면 G-Buffer 셰이더가 FLAG_RECEIVE_DECALS를 빼고 기록한다(InstanceData pickingData.y = 1).
 	bool receiveDecals = true;
 	f32 distanceFade = 0.0f; // InstanceData.pickingData.z, 0은 전체 표시
+	f32 grassRootColor = 0.0f; // InstanceData.pickingData.w, RGB8 + 1 (0이면 일반 메시)
 	vec4 customData{ 0.0f }; // InstanceData.customData
 };
 

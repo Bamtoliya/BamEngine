@@ -2,7 +2,9 @@
 #include "Collision.h"
 #include "SplineComponent.h"
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <cstring>
 #include <iostream>
 #include <limits>
 #include <vector>
@@ -1009,6 +1011,50 @@ int CheckProceduralFoliageAndResnap()
 	return 0;
 }
 
+int CheckFoliageCardPresets()
+{
+	using namespace Engine;
+	using Preset = ETerrainFoliageCardPreset;
+	const auto release = [](Mesh* mesh) { if (mesh) { mesh->Free(); delete mesh; } };
+	const std::unique_ptr<Mesh, decltype(release)> none(TerrainUtility::CreateFoliageCardMesh(Preset::None), release);
+	if (none) return Fail("None must use the assigned mesh instead of generating a card.");
+
+	constexpr std::array presets{ Preset::CrossQuad, Preset::Star3Plane, Preset::BentCluster };
+	constexpr std::array<uint32, 3> vertexCounts{ 8u, 12u, 18u };
+	constexpr std::array<uint32, 3> indexCounts{ 12u, 18u, 36u };
+	for (std::size_t i = 0; i < presets.size(); ++i)
+	{
+		const std::unique_ptr<Mesh, decltype(release)> mesh(TerrainUtility::CreateFoliageCardMesh(presets[i]), release);
+		if (!mesh || mesh->GetVertexCount() != vertexCounts[i] || mesh->GetIndexCount() != indexCounts[i])
+			return Fail("Foliage card preset has the wrong topology.");
+		const auto& raw = mesh->GetRawStreamData(EMeshStream::Material);
+		if (raw.size() != vertexCounts[i] * sizeof(VertexMaterial))
+			return Fail("Foliage card mesh must include the material vertex stream.");
+		for (uint32 v = 0; v < vertexCounts[i]; ++v)
+		{
+			VertexMaterial vertex{};
+			std::memcpy(&vertex, raw.data() + v * sizeof(vertex), sizeof(vertex));
+			const f32 height = i == 2 ? static_cast<f32>((v % 6u) / 2u) * 0.5f : static_cast<f32>((v % 4u) / 2u);
+			if (!Near(vertex.texCoord.y, height) || !Near(vertex.color.a, height) || vertex.normal.y <= 0.0f)
+				return Fail("Card vertices must preserve root/tip UV, wind weight and the upward normal bias.");
+		}
+	}
+
+	TerrainComponent terrain = MakeBrushTerrain();
+	TerrainUtility::EnsureLayerData(terrain);
+	const std::size_t center = (8u * 17u + 8u) * 4u;
+	terrain.SplatData[center] = 64u;
+	terrain.SplatDataExtra[center + 3u] = 192u;
+	std::array<vec3, TerrainComponent::MaxLayers> layerColors;
+	layerColors.fill(vec3(0.0f));
+	layerColors.front() = vec3(1.0f, 0.0f, 0.0f);
+	layerColors.back() = vec3(0.0f, 1.0f, 0.0f);
+	const vec3 tint = TerrainUtility::SampleFoliageRootColor(terrain, vec3(0.0f), layerColors);
+	if (!Near(tint.r, 0.25f) || !Near(tint.g, 0.75f) || !Near(tint.b, 0.0f))
+		return Fail("Foliage root color must normalize contributions across both splat maps.");
+	return 0;
+}
+
 // Phase L6: 비파괴 Heightfield 레시피 결정성·월드 연속 멀티 타일 경계 일치·바이옴 자동 스플랫 검증
 int CheckProceduralRecipeAndBiomes()
 {
@@ -1275,6 +1321,8 @@ int main()
 	if (const int checkResult = CheckMultiTileSeamsAndProxy(); checkResult != 0)
 		return checkResult;
 
+	if (const int checkResult = CheckFoliageCardPresets(); checkResult != 0)
+		return checkResult;
 	if (const int checkResult = CheckProceduralFoliageAndResnap(); checkResult != 0)
 		return checkResult;
 

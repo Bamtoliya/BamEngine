@@ -87,6 +87,15 @@ namespace Engine
 		ResourceHandle<TerrainLayerAsset> Layer;
 	};
 
+	ENUM()
+	enum class ETerrainFoliageCardPreset : uint8
+	{
+		None = 0,
+		CrossQuad,
+		Star3Plane,
+		BentCluster,
+	};
+
 	// 지형 레이어·경사·높이 기반 프로시저럴 잔디/식생 배치 규칙(L5-1).
 	STRUCT()
 	struct TerrainFoliageLayer
@@ -98,6 +107,9 @@ namespace Engine
 
 		PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_TERRAIN_FOLIAGE_MESH"))
 		ResourceHandle<Mesh> MeshHandle;
+
+		PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_TERRAIN_FOLIAGE_CARD_PRESET"))
+		ETerrainFoliageCardPreset CardPreset = ETerrainFoliageCardPreset::None;
 
 		PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_TERRAIN_FOLIAGE_MATERIAL"))
 		ResourceHandle<MaterialInterface> MaterialHandle;
