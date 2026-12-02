@@ -268,6 +268,8 @@ G-Buffer 정점 셰이더(`gbufferVS`, `gbufferSkinningVS`, 셰이더 그래프 
 
 - `MaterialConstants`는 48바이트이고 `b0, space3`에 바인딩한다. `materialFlags`의 비트 16~19는 셰이딩 모델(0 DefaultLit, 1 Unlit, 2 Toon, 3 Subsurface)이다. 텍스처 플래그(비트 0~3)와 Masked 알파 기준값(비트 24~31)은 기존 위치를 쓴다.
 - `InstanceData`는 96바이트이고 `t0, space2`에 바인딩한다. `PickingData.z`는 폐기할 픽셀의 비율(0은 전체 표시, 1은 전체 폐기)이다. 일반 정적 및 GPU Driven 제출이 같은 값을 전달한다. 기본 G-Buffer, Surface 그래프 및 기본 Masked 섀도맵 VS/PS는 `DistanceFade : TEXCOORD8`로 연결한다. 기본 스키닝 VS는 0을 전달한다.
+- F2 카드의 `PickingData.w`는 선형 RGB8을 숫자형 float로 담은 값에 1을 더한 것이다. 0은 일반 메시다. 기본·그래프 VS의 `GrassRoot : TEXCOORD9`는 xyz에 월드 뿌리 법선, w에 이 값을 전달한다. 그래프 VS는 UV 재매핑 전의 높이를 `CardHeight : TEXCOORD10`에 별도로 전달한다. 스키닝 VS는 0을 전달한다.
+- 카드의 각도 디더링은 `CommonData`(`b0, space0`)에서 카메라를 읽고 G-Buffer 화면 미분으로 실제 삼각형 면을 계산한다. 기존 Masked 섀도맵 VS도 `PickingData.w`를 읽어 카드 정점 알파를 머티리얼 알파에서 분리한다. 인스턴스 스트라이드와 CBV/SRV 슬롯을 유지한다.
 - 기본 G-Buffer PS와 Surface 그래프 PS는 `SV_IsFrontFace`로 뒷면 법선을 뒤집고, 그 법선으로 노멀맵용 TBN을 계산한다. 셰이딩 모델은 G-Buffer Normal.a에 기존 플래그와 함께 기록한다.
 
 `temporalAAPS`는 `SV_Target0`에 HDR 장면 색, `SV_Target1`에 다음 프레임의 이력을 쓴다. G-Buffer의 발광 타깃은 1보다 밝은 값을 담도록 `R11G11B10_UFLOAT`이다(알파 없음).

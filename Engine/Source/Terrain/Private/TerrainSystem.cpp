@@ -14,6 +14,8 @@
 #include "PlatformPath.h"
 #include "Functions.h"
 #include <chrono>
+#include <glm/gtc/color_space.hpp>
+#include <glm/gtc/packing.hpp>
 
 namespace
 {
@@ -133,6 +135,41 @@ namespace
 		draw.shadingParams = vec4(contrast, macroScale, macroStart, macroEnd);
 		draw.shadingExtra = vec4(macroStrength, 0.0f, 0.0f, 0.0f);
 	}
+	vec3 GetFoliageTerrainLayerColor(const TerrainComponent& terrain, uint32 layer)
+	{
+		const vec3 fallback(DefaultLayerTints[layer]);
+		const auto* asset = layer < terrain.Layers.size() ? terrain.Layers[layer].Layer.Get() : nullptr;
+		const auto* albedo = asset ? asset->GetSettings().Albedo.Get() : nullptr;
+		if (!albedo) return fallback;
+
+		const auto& header = albedo->GetCachedHeader();
+		const bool bgra = header.format == ETextureFormat::B8G8R8A8_UNORM || header.format == ETextureFormat::B8G8R8A8_UNORM_SRGB;
+		const bool srgb = header.format == ETextureFormat::R8G8B8A8_UNORM_SRGB || header.format == ETextureFormat::B8G8R8A8_UNORM_SRGB;
+		// shortcut: CPU RGBA8/BGRA8만 읽는다. 압축 알베도 색이 필요하면 텍스처 임포트에서 대표색을 보관한다.
+		if ((!bgra && !srgb && header.format != ETextureFormat::R8G8B8A8_UNORM) ||
+			header.dimension != ETextureDimension::Texture2D || header.arraySize != 1u ||
+			header.width == 0 || header.height == 0)
+			return fallback;
+
+		const auto& bytes = albedo->GetTempData();
+		if (header.width > bytes.size() / 4u / header.height) return fallback;
+
+		// 레이어 기본 밉의 4×4 영역 중심을 읽어 지면 색의 저주파 성분을 얻는다.
+		vec3 total(0.0f);
+		for (uint32 y = 0; y < 4u; ++y)
+		{
+			const size_t row = (static_cast<size_t>(header.height) * (2u * y + 1u)) / 8u;
+			for (uint32 x = 0; x < 4u; ++x)
+			{
+				const size_t column = (static_cast<size_t>(header.width) * (2u * x + 1u)) / 8u;
+				const size_t offset = (row * header.width + column) * 4u;
+				const vec3 rgb = vec3(bytes[offset + (bgra ? 2u : 0u)], bytes[offset + 1u], bytes[offset + (bgra ? 0u : 2u)]) / 255.0f;
+				total += srgb ? glm::convertSRGBToLinear(rgb) : rgb;
+			}
+		}
+		return total / 16.0f;
+	}
+
 	mat4 BuildFoliageLocalMatrix(const TerrainFoliageInstance& inst)
 	{
 		vec3 up = inst.LocalNormal;
@@ -164,6 +201,7 @@ EResult TerrainSystem::Initialize(void* arg)
 void TerrainSystem::Free()
 {
 	m_PendingTileLoads.clear();
+	m_FoliageCardMeshes = {};
 }
 
 TerrainSystem* TerrainSystem::Create(void* arg)
@@ -487,6 +525,19 @@ void TerrainSystem::StartAsyncTileLoad(uint64 tileKey, TerrainComponent& terrain
 		});
 	m_PendingTileLoads.emplace(tileKey, std::move(job));
 	terrain.TileStreamState = ETerrainTileStreamState::LoadingAsync;
+}
+
+Mesh* TerrainSystem::EnsureFoliageCardMesh(ETerrainFoliageCardPreset preset)
+{
+	const auto value = static_cast<uint32>(preset);
+	if (value == 0u || value > m_FoliageCardMeshes.size()) return nullptr;
+	auto& cached = m_FoliageCardMeshes[value - 1u];
+	if (!cached)
+	{
+		if (Mesh* mesh = TerrainUtility::CreateFoliageCardMesh(preset))
+			cached.reset(mesh, [](Mesh* resource) { resource->Free(); delete resource; });
+	}
+	return cached.get();
 }
 
 void TerrainSystem::PollAsyncTileLoad(uint64 tileKey, TerrainComponent& terrain)
@@ -819,13 +870,15 @@ void TerrainSystem::OnSubmit(entt::registry& registry, const vector<Scene*>& act
 					}
 					if (terrain.FoliageInstances.empty()) return;
 
+					std::optional<std::array<vec3, TerrainComponent::MaxLayers>> grassLayerColors;
 					for (std::size_t idx = 0; idx < terrain.FoliageInstances.size(); ++idx)
 					{
 						const auto& inst = terrain.FoliageInstances[idx];
 						if (inst.LayerIndex >= terrain.FoliageLayers.size()) continue;
 						const auto& layer = terrain.FoliageLayers[inst.LayerIndex];
 						if (!layer.Enabled) continue;
-						Mesh* foliageMesh = layer.MeshHandle.Get();
+						const bool grassCard = layer.CardPreset != ETerrainFoliageCardPreset::None;
+						Mesh* foliageMesh = grassCard ? EnsureFoliageCardMesh(layer.CardPreset) : layer.MeshHandle.Get();
 						MaterialInterface* foliageMat = layer.MaterialHandle.Get();
 						if (!foliageMesh || !foliageMat) continue;
 
@@ -835,9 +888,11 @@ void TerrainSystem::OnSubmit(entt::registry& registry, const vector<Scene*>& act
 						const f32 cullDistSq = hasCullDistance ? layer.CullDistance * layer.CullDistance : (std::numeric_limits<f32>::max)();
 						const EBlendMode blendMode = foliageMat->GetBlendMode();
 						const bool writesGBuffer = blendMode == EBlendMode::Opaque || blendMode == EBlendMode::Masked;
+						if (grassCard && !writesGBuffer) continue;
 						const f32 fadeWidth = hasCullDistance && writesGBuffer && std::isfinite(layer.FadeDistance)
 							? std::clamp(layer.FadeDistance, 0.0f, layer.CullDistance) : 0.0f;
 						const f32 fadeStart = layer.CullDistance - fadeWidth;
+						f32 grassRootColor = 0.0f;
 
 						for (const TargetPassEntry& target : targetPasses)
 						{
@@ -853,6 +908,18 @@ void TerrainSystem::OnSubmit(entt::registry& registry, const vector<Scene*>& act
 									distanceFade = std::clamp(1.0f - (layer.CullDistance - std::sqrt(distanceSq)) / fadeWidth, 0.0f, 1.0f);
 							}
 
+							if (grassCard && grassRootColor == 0.0f)
+							{
+								if (!grassLayerColors)
+								{
+									grassLayerColors.emplace();
+									for (uint32 i = 0; i < TerrainComponent::MaxLayers; ++i)
+										(*grassLayerColors)[i] = GetFoliageTerrainLayerColor(terrain, i);
+								}
+								const vec3 tint = TerrainUtility::SampleFoliageRootColor(terrain, inst.LocalPosition, *grassLayerColors);
+								grassRootColor = static_cast<f32>(glm::packUnorm4x8(vec4(tint, 0.0f)) + 1u);
+							}
+
 							StaticDrawCommand cmd;
 							cmd.mesh = foliageMesh;
 							cmd.material = foliageMat;
@@ -861,6 +928,7 @@ void TerrainSystem::OnSubmit(entt::registry& registry, const vector<Scene*>& act
 							cmd.pickingId = pickingId;
 							cmd.receiveDecals = false;
 							cmd.distanceFade = distanceFade;
+							cmd.grassRootColor = grassRootColor;
 							renderer.SubmitStatic(cmd, target.pass->GetID());
 						}
 					}

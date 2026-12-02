@@ -1,4 +1,5 @@
 #include "shading_flags.hlsli"
+#include "foliageCard.hlsli"
 
 struct PS_INPUT
 {
@@ -11,6 +12,7 @@ struct PS_INPUT
 	nointerpolation float PickingId : TEXCOORD5;
 	nointerpolation float NoDecals : TEXCOORD6; // 1이면 FLAG_RECEIVE_DECALS를 뺀다
 	nointerpolation float DistanceFade : TEXCOORD8;
+	nointerpolation float4 GrassRoot : TEXCOORD9;
 };
 
 struct PS_OUTPUT
@@ -46,13 +48,14 @@ SamplerState materialSampler : register(s0, space1);
 
 PS_OUTPUT main(PS_INPUT input, bool isFrontFace : SV_IsFrontFace)
 {
-	if (IsDistanceFadeDiscarded(input.DistanceFade, input.Position.xy))
+	const float fade = GrassCardCombinedFade(input.DistanceFade, input.WorldPos, input.GrassRoot);
+	if (IsDistanceFadeDiscarded(fade, input.Position.xy))
 		discard;
 
 	PS_OUTPUT output;
 
 	// 1. Albedo (Diffuse)
-	float4 diffuse = gMaterial.baseColor * input.Color;
+	float4 diffuse = gMaterial.baseColor * GrassCardMaterialColor(input.Color, input.GrassRoot.w);
 	[branch]
 	if (gMaterial.materialFlags & FLAG_HAS_DIFFUSE_MAP)
 	{
@@ -62,7 +65,7 @@ PS_OUTPUT main(PS_INPUT input, bool isFrontFace : SV_IsFrontFace)
 		discard;
 
 	// 2. 법선 계산 (Normal)
-	float3 N = normalize(isFrontFace ? input.Normal : -input.Normal);
+	float3 N = normalize(GrassCardFacingNormal(input.Normal, input.GrassRoot, isFrontFace));
 	float3 worldNormal = N;
 	[branch]
 	if (gMaterial.materialFlags & FLAG_HAS_NORMAL_MAP)
@@ -104,6 +107,7 @@ PS_OUTPUT main(PS_INPUT input, bool isFrontFace : SV_IsFrontFace)
 
 	uint defaultMeshFlags = FLAG_RECEIVE_SHADOWS | FLAG_APPLY_SSAO | (input.NoDecals > 0.5f ? 0u : FLAG_RECEIVE_DECALS);
 
+	BlendGrassCardRoot(input.GrassRoot, input.TexCoord.y, diffuse.rgb, worldNormal);
 	output.Diffuse = diffuse;
 	output.Normal = float4(worldNormal * 0.5f + 0.5f, PackShadingData(GetMaterialShadingModel(gMaterial.materialFlags), defaultMeshFlags));
 	output.PBR = float4(roughness, metallic, cavity, ao);

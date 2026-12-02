@@ -2,7 +2,7 @@
 
 - **작성일**: 2026-12-03
 - **기준 커밋**: `1284e4ea` (Terrain L0~L7 완료 및 Volumetric Cloud 클러스터 개선 반영 시점)
-- **문서 상태**: F1 코드 반영 · 빌드 및 실환경 검증 대기 · F2~F4/E1~E4 계획
+- **문서 상태**: F1·F2 코드 반영 · 실환경 검증 대기 · F3~F4/E1~E4 계획
 - **용도**: 다른 에이전트(Codex, Claude 등)나 개발자에게 **이 문서 단독으로 작업을 위임(Static Handoff)**할 수 있도록 현재 코드 기준선, 단계별 수정 대상 파일, 아키텍처 제약, 병렬 분배 규칙, 완료 기준(DoD)을 정리한 실행 명세서.
 
 ---
@@ -87,7 +87,7 @@
 - Material Editor의 Surface / Geometry 머티리얼에서 셰이딩 모델을 선택한다. 머티리얼 인스턴스는 기본 머티리얼의 값을 상속한다. 기존 머티리얼은 `DefaultLit`으로 로드된다.
 - 식생 레이어의 `FadeDistance`(m)는 `CullDistance` 직전 페이드 구간의 길이다. 기존 씬의 기본값은 0m이며, 예를 들어 컬링 거리 120m에 페이드 거리 24m를 입력하면 96~120m에서 사라진다. 뷰별 LOD 참조 카메라에서 인스턴스 원점까지의 거리를 사용한다.
 - 기본과 Surface 그래프 G-Buffer 및 기본 Masked 섀도맵에 적용한다. 전용 셰이더, DXR, 깊이 전용 그림자와 지형 프록시 전환은 각 경로의 기존 컷오프를 사용한다. 기존 Surface 그래프 머티리얼에는 Editor에서 그래프를 다시 컴파일하고 머티리얼을 저장한다.
-- 셰이딩 비트·인스턴스 전송·양면 노멀 연결은 정적으로 확인했다. 사용자 빌드, CTest, Scene View·PIE·Client 시각 검증은 대기 중이다. F2는 F1 완료 기준을 실환경에서 확인한 뒤 진행한다.
+- 셰이딩 비트·인스턴스 전송·양면 노멀 연결은 정적으로 확인했다. 사용자 빌드, CTest, Scene View·PIE·Client 시각 검증은 대기 중이다. 사용자 지시에 따라 F2 코드 작업을 이어갔다.
 
 ---
 
@@ -98,7 +98,7 @@
   - `Engine/Source/Render/Mesh/Public/Mesh.h` / `Private/Mesh.cpp` (또는 `Engine/Source/Terrain/Public/TerrainUtility.h` / `Private/TerrainUtility.cpp`)
   - `Engine/Source/Terrain/Public/TerrainComponent.h` / `Private/TerrainSystem.cpp`
   - `Engine/Resources/Shader/hlsl/gbufferPS.hlsl` (또는 전용 `foliageVS.hlsl` / `foliagePS.hlsl`)
-  - `Editor/Source/ImGui/Panel/Private/TerrainEditor.cpp` (Foliage 레이어 UI에 카드 프리셋 선택)
+  - `Editor/Source/ImGui/TerrainEditor/Private/TerrainEditor.cpp` (Foliage 레이어 UI에 카드 프리셋 선택)
 - **상세 구현 명세**:
   1. **내장 Grass Card 메시 생성기**:
      - `ETerrainFoliageCardPreset` (`None`, `CrossQuad`, `Star3Plane`, `BentCluster`) 추가.
@@ -109,6 +109,14 @@
      - 풀 하단(`UV.y < 0.35`)에 지형 법선(+Y 근사 또는 인스턴스 `LocalNormal`)과 바닥 지형 색상(인스턴스 데이터 또는 지형 스플랫 샘플)을 섞어 뿌리가 지면에 자연스럽게 녹아들게 처리.
 - **완료 기준 (DoD)**:
   - 외부 FBX/glTF 없이 `TerrainFoliageLayer`에서 `Star3Plane` 프리셋 + 알파 마스크 텍스처만으로 입체감 있는 초원이 렌더링됨.
+
+**F2 구현 기록 (2026-12-03)**
+
+- Terrain Editor의 **식생**에서 레이어를 추가하고 `CardPreset`을 선택한다. `None`은 기존 `MeshHandle` 경로를 사용한다. `CrossQuad`, `Star3Plane`, `BentCluster`는 TerrainSystem이 프리셋별 GPU 메시를 한 번 생성해 공유한다.
+- `Star3Plane` 검증에는 기본 G-Buffer 기반 Geometry 머티리얼, Masked 블렌드, Cull Mode None, 알파가 있는 Base Color 텍스처를 사용한다. 카드의 UV.y는 0이 뿌리, 1이 끝이다. 텍스처의 뿌리가 V=1에 있으면 텍스처의 세로 방향을 맞춘다. 정점 알파는 바람 가중치이며 기본 카드 색상·섀도맵의 알파 판정은 머티리얼과 텍스처가 정한다.
+- 기본 및 Surface 그래프 G-Buffer가 실제 카드 면과 시선 사이의 각도로 디더링한다. 아래 35%에 지면 법선과 스플랫 대표색을 섞는다. 기울기 정렬을 끈 레이어는 타일의 위쪽 축을 지면 법선 근사로 사용한다. 대표색은 CPU에 픽셀이 있는 RGBA8/BGRA8 알베도의 16개 표본을 쓰고, 압축·미지원·누락 텍스처는 지형 기본 팔레트로 폴백한다. 저주파 색상 근사여서 지형의 픽셀 단위 텍스처·ORMH 블렌드는 반영하지 않는다.
+- 기존 Surface 그래프는 Editor에서 VS/PS를 다시 컴파일하고 저장한다. 시선 각도 페이드는 카메라 G-Buffer에만 적용한다. 기본 Masked 그림자는 F1 거리 페이드와 알파 마스크를 계속 사용한다.
+- 정적으로 메시 토폴로지와 제출·셰이더 경로를 대조했다. `TerrainDataCheck`에 정점 규약과 두 스플랫맵 합성 검사를 추가하고, `ShaderGraphCheck`의 생성 코드 검사를 갱신했다. 빌드·CTest 및 Scene View·PIE·Client 검증은 대기 중이다.
 
 ---
 

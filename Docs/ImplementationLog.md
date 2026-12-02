@@ -7,6 +7,12 @@ This document tracks implementation details, architectural decisions, and techni
 - 식생 거리 페이드가 추가한 공용 `InterleavedGradientNoise`와 `lightingPS`의 로컬 정의가 충돌했다. 로컬 정의를 제거하고 기존 방향광·스포트·접촉 그림자 호출이 같은 수식의 공용 함수를 쓰도록 했다.
 - 정적으로 정의가 하나이고 호출부가 그대로임을 확인했다. 사용자 DXIL 재빌드는 대기 중이다.
 
+### [2026-12-03] 식생 렌더링 F2 코드 반영
+
+- 식생 레이어의 내장 카드 3종을 프로시저럴 메시로 생성하고 Terrain Editor에서 공용 반사 위젯으로 편집한다. 기존 씬은 지정 메시 경로를 사용한다.
+- 카드 면의 시선 각도에 F1 거리 디더링을 적용하고, 카드 아래 35%를 두 스플랫맵의 가중 대표색과 타일 법선으로 접합한다. UV 높이와 정점 알파의 바람 가중치를 분리해 기본 Masked 그림자의 컷아웃을 유지한다.
+- C++/HLSL 입출력과 기존 메시 폴백을 정적으로 확인했다. `TerrainDataCheck`와 `ShaderGraphCheck` 검사를 추가했으며 빌드·CTest·실환경 확인은 사용자 검증 대기 중이다. [식생 고도화 계획](EnvironmentAndFoliageAdvancementPlan.md)
+
 ### [2026-12-03] 식생 렌더링 F1 코드 반영
 
 - 기본 및 Surface ShaderGraph G-Buffer의 뒷면 노멀을 보정하고, 머티리얼의 셰이딩 모델을 `MaterialConstants`의 기존 비트 필드로 전달한다. 인스턴스는 기본 머티리얼 값을 상속한다.

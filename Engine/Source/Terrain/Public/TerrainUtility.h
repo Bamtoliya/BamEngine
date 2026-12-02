@@ -6,11 +6,13 @@
 #include "FrustumCuller.h"
 #include <entt/entity/registry.hpp>
 #include <cstddef>
+#include <span>
 
 BEGIN(Engine)
 
 struct TerrainComponent;
 struct TerrainFoliageInstance;
+enum class ETerrainFoliageCardPreset : uint8;
 struct SplineComponent;
 enum class ETerrainBrushMode : uint8
 {
@@ -278,6 +280,8 @@ public:
 	// 스플라인 경로를 따라 스플랫 레이어 및 속성 맵을 자동 페인팅한다(L3-2).
 	static bool ApplySplinePaint(TerrainComponent& terrain, const glm::mat4& terrainWorldMatrix, const SplineComponent& spline, const glm::mat4& splineWorldMatrix, const TerrainSplinePaintParams& params);
 	// 식생 레이어 설정의 변경 감지용 해시를 계산한다(L5-1).
+	static Mesh* CreateFoliageCardMesh(ETerrainFoliageCardPreset preset);
+	static vec3 SampleFoliageRootColor(const TerrainComponent& terrain, const vec3& localPosition, std::span<const vec3> layerColors);
 	static uint64 ComputeFoliageConfigHash(const TerrainComponent& terrain);
 	// 지형 레이어·높이·경사·속성(Hole/Water 제외)을 기반으로 프로시저럴 식생 인스턴스를 결정적으로 산출한다(L5-1).
 	static bool GenerateFoliageInstances(const TerrainComponent& terrain, std::vector<TerrainFoliageInstance>& outInstances);

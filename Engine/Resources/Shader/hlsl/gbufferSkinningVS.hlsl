@@ -24,6 +24,7 @@ struct VS_OUTPUT
     // 1이면 데칼을 받지 않는다(PickingData.y).
     nointerpolation float NoDecals : TEXCOORD6;
     nointerpolation float DistanceFade : TEXCOORD8;
+    nointerpolation float4 GrassRoot : TEXCOORD9;
 };
 
 struct ObjectData
@@ -74,5 +75,6 @@ VS_OUTPUT main(VS_INPUT input)
     output.PickingId = ubo.PickingData.x;
     output.NoDecals = ubo.PickingData.y;
     output.DistanceFade = 0.0f;
+    output.GrassRoot = 0.0f;
     return output;
 }

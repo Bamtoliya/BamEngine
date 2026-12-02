@@ -1,5 +1,6 @@
 #include "common.hlsli"
 #include "instanceData.hlsli"
+#include "foliageCard.hlsli"
 
 struct VS_INPUT
 {
@@ -23,6 +24,7 @@ struct VS_OUTPUT
     // 1이면 데칼을 받지 않는다(PickingData.y).
     nointerpolation float NoDecals : TEXCOORD6;
     nointerpolation float DistanceFade : TEXCOORD8;
+    nointerpolation float4 GrassRoot : TEXCOORD9;
 };
 
 VS_OUTPUT main(VS_INPUT input, uint instanceId : SV_InstanceID)
@@ -52,5 +54,6 @@ VS_OUTPUT main(VS_INPUT input, uint instanceId : SV_InstanceID)
     output.NoDecals = g_Instances[instanceId].PickingData.y;
 
     output.DistanceFade = g_Instances[instanceId].PickingData.z;
+    output.GrassRoot = BuildGrassCardRoot(cross(axisZ, axisX) * determinantSign, g_Instances[instanceId].PickingData.w);
     return output;
 }

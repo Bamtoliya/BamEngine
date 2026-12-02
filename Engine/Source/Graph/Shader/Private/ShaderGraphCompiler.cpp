@@ -1102,9 +1102,12 @@ nointerpolation float PickingId : TEXCOORD5;
 nointerpolation float NoDecals : TEXCOORD6;
 nointerpolation float4 CustomData : TEXCOORD7;
 nointerpolation float DistanceFade : TEXCOORD8;
+nointerpolation float4 GrassRoot : TEXCOORD9;
+float CardHeight : TEXCOORD10;
 };
 
 #include "instanceData.hlsli"
+#include "foliageCard.hlsli"
 
 VS_OUTPUT main(VS_INPUT input, uint instanceId : SV_InstanceID)
 {
@@ -1138,6 +1141,8 @@ output.PickingId = g_Instances[instanceId].PickingData.x;
 output.NoDecals = g_Instances[instanceId].PickingData.y;
 output.CustomData = g_Instances[instanceId].CustomData;
 output.DistanceFade = g_Instances[instanceId].PickingData.z;
+output.GrassRoot = BuildGrassCardRoot(cross(axisZ, axisX) * determinantSign, g_Instances[instanceId].PickingData.w);
+output.CardHeight = input.TexCoord.y;
 
 return output;
 }
@@ -1374,6 +1379,7 @@ GraphDiagnostic ShaderGraphCompiler::GenerateGBufferMaterialHlsl(
 
 	std::string source = R"(#include "common.hlsli"
 #include "shading_flags.hlsli"
+#include "foliageCard.hlsli"
 
 struct PS_INPUT
 {
@@ -1388,6 +1394,8 @@ nointerpolation float PickingId : TEXCOORD5;
 nointerpolation float NoDecals : TEXCOORD6;
 nointerpolation float4 CustomData : TEXCOORD7;
 nointerpolation float DistanceFade : TEXCOORD8;
+nointerpolation float4 GrassRoot : TEXCOORD9;
+float CardHeight : TEXCOORD10;
 };
 
 struct PS_OUTPUT
@@ -1402,12 +1410,14 @@ float4 Position : SV_TARGET4;
 )" + materialConstantsBlock + BuildGraphTextureHlsl(graph, useMaterialTexture) + R"(
 PS_OUTPUT main(PS_INPUT input, bool isFrontFace : SV_IsFrontFace)
 {
-if (IsDistanceFadeDiscarded(input.DistanceFade, input.Position.xy)) discard;
-if (!isFrontFace) input.Normal = -input.Normal;
+const float fade = GrassCardCombinedFade(input.DistanceFade, input.WorldPos, input.GrassRoot);
+if (IsDistanceFadeDiscarded(fade, input.Position.xy)) discard;
+input.Normal = GrassCardFacingNormal(input.Normal, input.GrassRoot, isFrontFace);
 PS_OUTPUT output;
-float4 diffuse = ()" + baseColor + R"() * input.Color;
+float4 diffuse = ()" + baseColor + R"() * GrassCardMaterialColor(input.Color, input.GrassRoot.w);
 )" + materialDiffuseSample + opacityMaskClip + R"(
-if (diffuse.a < 0.01f) discard;
+const float alphaThreshold = input.GrassRoot.w > 0.0f ? GetAlphaDiscardThreshold(gMaterial.materialFlags) : MIN_ALPHA_DISCARD;
+if (diffuse.a < alphaThreshold) discard;
 
 )" + normalCalcBlock + R"(
 float roughness = clamp()" + roughness + R"(, 0.04f, 1.0f);
@@ -1418,6 +1428,7 @@ float3 emission = )" + emissive + R"(;
 
 uint defaultMeshFlags = FLAG_RECEIVE_SHADOWS | FLAG_APPLY_SSAO | (input.NoDecals > 0.5f ? 0u : FLAG_RECEIVE_DECALS);
 
+BlendGrassCardRoot(input.GrassRoot, input.CardHeight, diffuse.rgb, N);
 output.Diffuse = diffuse;
 output.Normal = float4(N * 0.5f + 0.5f, PackShadingData(GetMaterialShadingModel(gMaterial.materialFlags), defaultMeshFlags));
 output.PBR = float4(roughness, metallic, cavity, ao);

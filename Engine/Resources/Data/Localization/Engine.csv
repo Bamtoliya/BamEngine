@@ -933,6 +933,7 @@
 ,PROP_TERRAIN_DATA_PATH,Terrain Data File,지형 데이터 파일
 ,PROP_TERRAIN_ENABLE_CHUNK_LOD,Enable Chunk LOD,청크 LOD 사용
 ,PROP_TERRAIN_FOLIAGE_ALIGN_NORMAL,Align to Terrain Normal,지형 법선에 정렬
+,PROP_TERRAIN_FOLIAGE_CARD_PRESET,Card Preset,카드 프리셋
 ,PROP_TERRAIN_FOLIAGE_CULL_DISTANCE,Cull Distance (m),컬링 거리 (m)
 ,PROP_TERRAIN_FOLIAGE_DENSITY,Density (per m2),밀도 (m2당)
 ,PROP_TERRAIN_FOLIAGE_FADE_DISTANCE,Fade Distance (m),페이드 거리 (m)
@@ -947,6 +948,10 @@
 ,PROP_TERRAIN_FOLIAGE_MIN_SCALE,Min Scale,최소 크기
 ,PROP_TERRAIN_FOLIAGE_MIN_SLOPE,Min Slope (deg),최소 경사 (도)
 ,PROP_TERRAIN_FOLIAGE_MIN_WEIGHT,Min Layer Weight,최소 레이어 가중치
+,Engine::ETerrainFoliageCardPreset.None,Use Mesh,지정 메시 사용
+,Engine::ETerrainFoliageCardPreset.CrossQuad,Cross Quad,십자 카드
+,Engine::ETerrainFoliageCardPreset.Star3Plane,Three-Plane Star,3면 별형 카드
+,Engine::ETerrainFoliageCardPreset.BentCluster,Bent Cluster,휘어진 카드 묶음
 ,PROP_TERRAIN_FOLIAGE_SEED,Seed,시드
 ,PROP_TERRAIN_FOLIAGE_TERRAIN_LAYER,Target Terrain Layer,대상 지형 레이어
 ,PROP_TERRAIN_HEIGHT_BLEND_CONTRAST,Height Blend Contrast,높이 블렌드 대비

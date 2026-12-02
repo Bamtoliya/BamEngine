@@ -153,10 +153,12 @@ int main()
 		Expect(gbufferSource.find("GetMaterialShadingModel(gMaterial.materialFlags)") != std::string::npos,
 			"G-Buffer must select the shading model from the material constants.");
 		Expect(gbufferSource.find("SV_IsFrontFace") != std::string::npos &&
-			gbufferSource.find("input.Normal = -input.Normal;") != std::string::npos,
+			gbufferSource.find("GrassCardFacingNormal(input.Normal, input.GrassRoot, isFrontFace)") != std::string::npos,
 			"Surface graph must flip its shading normal on back faces.");
-		Expect(gbufferSource.find("IsDistanceFadeDiscarded(input.DistanceFade, input.Position.xy)") != std::string::npos,
+		Expect(gbufferSource.find("IsDistanceFadeDiscarded(fade, input.Position.xy)") != std::string::npos,
 			"Surface graph must apply distance fade before writing the G-Buffer.");
+		Expect(gbufferSource.find("BlendGrassCardRoot(input.GrassRoot, input.CardHeight, diffuse.rgb, N)") != std::string::npos,
+			"Surface graph must apply the grass root blend after evaluating material inputs.");
 		Expect(gbufferSource.find("ConstantBuffer<MaterialConstants> gMaterial : register(b0, space3);") != std::string::npos,
 			"Missing gMaterial ConstantBuffer declaration.");
 		Expect(gbufferSource.find("gMaterial.baseColor") != std::string::npos, "Default baseColor Fast-Path was incorrect.");
@@ -195,6 +197,8 @@ int main()
 		Accept(ShaderGraphCompiler::GenerateGBufferMaterialVS(matGraph, registry, vsSource));
 		Expect(vsSource.find("output.DistanceFade = g_Instances[instanceId].PickingData.z;") != std::string::npos,
 			"Surface graph must forward the per-instance distance fade.");
+		Expect(vsSource.find("output.CardHeight = input.TexCoord.y;") != std::string::npos,
+			"Surface graph must use the authored card height independently of custom UV outputs.");
 		Expect(vsSource.find("float3 worldPosOffset = float3(0.0f, 0.0f, 0.0f);") != std::string::npos &&
 			vsSource.find("worldPosition.xyz += worldPosOffset;") != std::string::npos,
 			"Default worldPositionOffset expression was incorrect.");

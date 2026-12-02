@@ -41,12 +41,14 @@ private:
 	void UpdateTerrainChunkBounds(TerrainComponent& terrain);
 	std::shared_ptr<Mesh> EnsureChunkLodMesh(const TerrainComponent& terrain, TerrainChunkRuntime& chunk, uint32 lodLevel);
 	std::shared_ptr<Mesh> EnsureProxyMesh(TerrainComponent& terrain);
+	Mesh* EnsureFoliageCardMesh(ETerrainFoliageCardPreset preset);
 	void PollAsyncTileLoad(uint64 tileKey, TerrainComponent& terrain);
 	void StartAsyncTileLoad(uint64 tileKey, TerrainComponent& terrain);
 	void UpdateTerrainHeightmap(TerrainComponent& terrain);
 	void UpdateTerrainSplatmap(TerrainComponent& terrain);
 	void UpdateTerrainHoleMask(TerrainComponent& terrain);
 
+	std::array<std::shared_ptr<Mesh>, 3> m_FoliageCardMeshes{};
 	TerrainChunkStats m_LastFrameStats{};
 	std::unordered_map<uint64, AsyncTileLoadJob> m_PendingTileLoads;
 };

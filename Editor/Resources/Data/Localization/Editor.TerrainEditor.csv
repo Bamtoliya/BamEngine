@@ -36,6 +36,9 @@ TerrainEditor,Radius,Radius,반경
 TerrainEditor,RadiusTooltip,Smaller: {} / Larger: {},작게: {} / 크게: {}
 TerrainEditor,Raise,Raise,올리기
 TerrainEditor,RawFiles,RAW (16-bit little-endian),RAW (16비트 리틀 엔디언)
+TerrainEditor,Foliage,Foliage,식생
+TerrainEditor,FoliageCardHint,For built-in cards use a Geometry material with a Masked alpha texture and Cull Mode set to None.,내장 카드는 알파 텍스처가 있는 Masked Geometry 머티리얼에 컬링 없음으로 설정하세요.
+TerrainEditor,HistoryFoliage,Edit terrain foliage,지형 식생 편집
 TerrainEditor,ResetTerrain,Reset Terrain,지형 초기화
 TerrainLayerEditor,SaveFailed,Could not save {}.,{} 파일을 저장하지 못했습니다.
 TerrainEditor,Sculpt,Sculpt,조각
