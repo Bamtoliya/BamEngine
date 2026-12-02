@@ -2,6 +2,7 @@
 
 #include "Scene.h"
 #include "SceneEntityReference.h"
+#include "EntityReferenceWalker.h"
 #include "WorldComponents.h"
 #include "NavigationSystem.h"
 #include "NativeScriptComponent.h"
@@ -134,7 +135,6 @@ Entity* Scene::FindEntity(entt::entity handle)
 }
 namespace
 {
-	using SceneExternalEntityReference = std::pair<const reflection::PropertyInfo*, reflection::ObjectView>;
 
 	// root와 모든 하위 엔티티를 모은다. 계층 링크가 어긋났거나 하위 트리 밖의 엔티티가 그 안을 부모로 가리키면 실패한다.
 	bool CollectSceneSubtreeForRemoval(Scene& scene, entt::registry& world, entt::entity root,
@@ -168,13 +168,18 @@ namespace
 		return true;
 	}
 
-	// 하위 트리 밖 컴포넌트의 리플렉션 엔티티 참조 중 하위 트리를 가리키는 것을 모은다.
-	// 쓸 수 있는 참조는 writable에 담고, 비울 수 없는 읽기 전용 참조의 수를 반환한다.
-	std::size_t CollectExternalSceneEntityReferences(entt::registry& world, const std::unordered_set<entt::entity>& removalSet,
-		std::vector<SceneExternalEntityReference>& writable)
+	struct ExternalReferenceCount
 	{
-		std::size_t readOnly = 0;
-		if (!ReflectionRegistry::IsCreated()) return readOnly;
+		std::size_t Writable = 0;
+		std::size_t ReadOnly = 0;
+	};
+
+	// 하위 트리 밖 컴포넌트의 리플렉션 엔티티 참조 중 하위 트리를 가리키는 것을 센다(중첩 구조체·vector 포함, EntityReferenceWalker).
+	// clear가 true이면 쓸 수 있는 참조를 비운다. 읽기 전용 참조는 비울 수 없어 ReadOnly로만 센다.
+	ExternalReferenceCount VisitExternalSceneEntityReferences(entt::registry& world, const std::unordered_set<entt::entity>& removalSet, bool clear)
+	{
+		ExternalReferenceCount count;
+		if (!ReflectionRegistry::IsCreated()) return count;
 
 		std::unordered_set<uint64> removalIds;
 		for (const auto handle : removalSet)
@@ -183,37 +188,34 @@ namespace
 				removalIds.insert(id->id);
 		}
 
+		const auto onMatch = [&](bool writable)
+		{
+			++(writable ? count.Writable : count.ReadOnly);
+			return writable && clear;
+		};
+		const auto& registry = ReflectionRegistry::Get().GetRegistry();
 		for (const auto& entry : ReflectionRegistry::Get().GetComponentEntries())
 		{
 			if (!entry.ReflectionType || !entry.MatchesStorage(world)) continue;
 			for (auto [handle] : world.storage<entt::entity>().each())
 			{
 				if (!entry.Has(world, handle) || removalSet.contains(handle)) continue;
-				const auto object = entry.Edit(world, handle);
-				for (const auto& property : entry.ReflectionType->Properties)
-				{
-					const auto type = property.GetValueCppType();
-					if (type == std::type_index(typeid(entt::entity)))
+				ForEachEntityReference(registry, *entry.ReflectionType, entry.Edit(world, handle),
+					[&](entt::entity& value, bool writable)
 					{
-						const auto value = property.ReadValue(object);
-						const auto* reference = value.Get<entt::entity>();
-						if (!reference || !removalSet.contains(*reference)) continue;
-					}
-					else if (type == std::type_index(typeid(SceneEntityReference)))
+						if (!removalSet.contains(value) || !onMatch(writable)) return false;
+						value = entt::null;
+						return true;
+					},
+					[&](SceneEntityReference& value, bool writable)
 					{
-						const auto value = property.ReadValue(object);
-						const auto* reference = value.Get<SceneEntityReference>();
-						if (!reference || !removalIds.contains(reference->PersistentId)) continue;
-					}
-					else continue;
-					if (!property.CanWrite() || object.IsReadOnly())
-						++readOnly;
-					else
-						writable.emplace_back(&property, object);
-				}
+						if (!removalIds.contains(value.PersistentId) || !onMatch(writable)) return false;
+						value = {};
+						return true;
+					});
 			}
 		}
-		return readOnly;
+		return count;
 	}
 }
 
@@ -225,9 +227,8 @@ std::optional<std::size_t> Scene::CountExternalEntityReferences(Entity& root)
 	std::unordered_set<entt::entity> removalSet;
 	if (!CollectSceneSubtreeForRemoval(*this, m_LocalRegistry, root.GetEntityHandle(), removal, removalSet)) return std::nullopt;
 
-	std::vector<SceneExternalEntityReference> writable;
-	const std::size_t readOnly = CollectExternalSceneEntityReferences(m_LocalRegistry, removalSet, writable);
-	return writable.size() + readOnly;
+	const auto count = VisitExternalSceneEntityReferences(m_LocalRegistry, removalSet, false);
+	return count.Writable + count.ReadOnly;
 }
 
 bool Scene::DestroyEntity(Entity& entity)
@@ -238,18 +239,9 @@ bool Scene::DestroyEntity(Entity& entity)
 	std::unordered_set<entt::entity> removalSet;
 	if (!CollectSceneSubtreeForRemoval(*this, m_LocalRegistry, entity.GetEntityHandle(), removal, removalSet)) return false;
 
-	// 읽기 전용 참조는 비울 수 없으므로 삭제를 거부한다.
-	std::vector<SceneExternalEntityReference> references;
-	if (CollectExternalSceneEntityReferences(m_LocalRegistry, removalSet, references) != 0) return false;
-
-	const entt::entity cleared = entt::null;
-	const SceneEntityReference clearedPersistent;
-	for (const auto& [property, object] : references)
-	{
-		const auto value = property->GetValueCppType() == std::type_index(typeid(SceneEntityReference))
-			? reflection::ValueView::From(clearedPersistent) : reflection::ValueView::From(cleared);
-		if (!property->WriteValue(object, value)) return false;
-	}
+	// 읽기 전용 참조는 비울 수 없으므로 삭제를 거부한다. 확인이 끝난 뒤에만 비운다.
+	if (VisitExternalSceneEntityReferences(m_LocalRegistry, removalSet, false).ReadOnly != 0) return false;
+	VisitExternalSceneEntityReferences(m_LocalRegistry, removalSet, true);
 
 	for (auto [other, link] : m_LocalRegistry.view<HierarchyComponent>().each())
 		std::erase_if(link.children, [&](auto child) { return removalSet.contains(child); });

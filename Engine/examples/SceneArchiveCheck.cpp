@@ -35,6 +35,7 @@
 #include "VolumetricCloudComponent.h"
 #include "SkyAtmosphereComponent.h"
 #include "AttackChallengeComponent.h"
+#include "EventBindingComponent.h"
 
 namespace
 {
@@ -1609,6 +1610,62 @@ namespace
         return true;
     }
 
+    // 중첩(vector<EventBinding> 안) SceneEntityReference: 프리팹 내부 참조는 인스턴스마다 새 id로, 서브트리 밖 참조는 0으로, 삭제 시 비워진다.
+    bool CheckNestedSceneEntityReferences()
+    {
+        ScenePtr authoring(Engine::Scene::Create());
+        ScenePtr live(Engine::Scene::Create());
+        if (!authoring || !live) return Fail("Scene creation failed for the nested reference check.");
+
+        const auto rootHandle = AddSpatialEntity(*authoring, 1ULL, L"PanelRoot", {});
+        const auto childHandle = AddSpatialEntity(*authoring, 2ULL, L"PanelButton", {});
+        AddSpatialEntity(*authoring, 99ULL, L"Outside", {});
+        auto* root = authoring->FindEntity(rootHandle);
+        auto* child = authoring->FindEntity(childHandle);
+        if (!root || !child || authoring->ReparentEntity(*child, root) != Engine::EntityReparentResult::Success)
+            return Fail("Could not build the prefab subtree for the nested reference check.");
+
+        auto& bindings = authoring->GetRegistry().emplace<Engine::EventBindingComponent>(rootHandle).bindings;
+        bindings.resize(2);
+        bindings[0].targetEntity.PersistentId = 2ULL;  // 서브트리 안
+        bindings[1].targetEntity.PersistentId = 99ULL; // 서브트리 밖
+
+        archive::JsonArchive prefab;
+        if (!authoring->WritePrefabArchive(prefab, *root)) return Fail("Nested reference prefab write failed.");
+
+        AddSpatialEntity(*live, 2ULL, L"IdCollision", {}); // 프리팹 로컬 id와 같은 id가 이미 있어도 새 id를 가리켜야 한다
+        uint64 previousTarget = 0;
+        for (int instance = 0; instance < 2; ++instance)
+        {
+            Engine::Entity* instanceRoot = nullptr;
+            if (!live->InstantiatePrefabArchive(prefab, instanceRoot, nullptr) || !instanceRoot)
+                return Fail("Nested reference prefab instantiation failed.");
+            auto& world = live->GetRegistry();
+            const auto instanceChild = world.get<Engine::HierarchyComponent>(instanceRoot->GetEntityHandle()).children.at(0);
+            const auto childId = world.get<Engine::IDComponent>(instanceChild).id;
+            const auto& instanceBindings = world.get<Engine::EventBindingComponent>(instanceRoot->GetEntityHandle()).bindings;
+            if (instanceBindings.size() != 2 || instanceBindings[0].targetEntity.PersistentId != childId)
+                return Fail("A nested reference inside the prefab was not remapped to the instance's child.");
+            if (instanceBindings[1].targetEntity.PersistentId != 0)
+                return Fail("A nested reference outside the prefab subtree was not cleared.");
+            if (childId == previousTarget)
+                return Fail("Two prefab instances share the same nested reference target.");
+            previousTarget = childId;
+
+            if (instance == 1)
+            {
+                auto* childEntity = live->FindEntity(instanceChild);
+                if (!childEntity || live->CountExternalEntityReferences(*childEntity) != std::optional<std::size_t>(1))
+                    return Fail("A nested reference was not counted as an external reference.");
+                if (!live->DestroyEntity(*childEntity))
+                    return Fail("Destroying a nested reference target failed.");
+                if (world.get<Engine::EventBindingComponent>(instanceRoot->GetEntityHandle()).bindings[0].targetEntity.PersistentId != 0)
+                    return Fail("Destroying the target did not clear the nested reference.");
+            }
+        }
+        return true;
+    }
+
     bool CheckDisabledPickingSource()
     {
         ScenePtr scene(Engine::Scene::Create());
@@ -2605,6 +2662,7 @@ int main()
     if (!run("CheckPrefabRoundTrip", CheckPrefabRoundTrip)) return 1;
     if (!run("CheckEntityReferenceSerializationAndPrefabIndependence", CheckEntityReferenceSerializationAndPrefabIndependence)) return 1;
     if (!run("CheckExternalEntityReferenceCount", CheckExternalEntityReferenceCount)) return 1;
+    if (!run("CheckNestedSceneEntityReferences", CheckNestedSceneEntityReferences)) return 1;
     if (!run("CheckDisabledPickingSource", CheckDisabledPickingSource)) return 1;
     if (!run("CheckMissingResourceStrictAndLenientRecovery", CheckMissingResourceStrictAndLenientRecovery)) return 1;
 

@@ -10,6 +10,7 @@
 #include "Adapters/GlmArchiveAdapter.h"
 #include "ResourceHandleArchiveAdapter.h"
 #include "SceneEntityReference.h"
+#include "EntityIdRemapContext.h"
 #include "GraphValueArchiveAdapter.h"
 #include "BlendTree1D.h"
 
@@ -235,26 +236,6 @@ namespace
 
 BEGIN(Engine)
 
-struct EntityIdRemapContext
-{
-    const std::unordered_map<entt::entity, uint64>* EntityToPersistentId = nullptr;
-    const std::unordered_map<uint64, entt::entity>* PersistentIdToEntity = nullptr;
-    bool IsPrefab = false;
-
-    static void SetActiveContext(const EntityIdRemapContext* context) noexcept
-    {
-        s_ActiveContext = context;
-    }
-
-    static const EntityIdRemapContext* GetActiveContext() noexcept
-    {
-        return s_ActiveContext;
-    }
-
-private:
-    inline static thread_local const EntityIdRemapContext* s_ActiveContext = nullptr;
-};
-
 IMPLEMENT_SINGLETON(ReflectionRegistry)
 
 EResult ReflectionRegistry::Initialize(void*)
@@ -278,8 +259,16 @@ EResult ReflectionRegistry::Initialize(void*)
             [](archive::IArchive& ar, std::string_view key, const SceneEntityReference& value)
             {
                 const auto* context = ar.GetWriteContext<ResourceReferenceArchiveContext>();
-                // A prefab or clipboard copy has a different persistent-ID scope.
-                return ar.Write(key, context && context->WritingPrefab ? std::uint64_t{ 0 } : value.PersistentId);
+                if (!context || !context->WritingPrefab) return ar.Write(key, value.PersistentId);
+                // A prefab or clipboard copy has a different persistent-ID scope: keep references inside the subtree as local IDs.
+                const auto* remap = EntityIdRemapContext::GetActiveContext();
+                std::uint64_t localId = 0;
+                if (remap && remap->PersistentIdToLocalId)
+                {
+                    const auto it = remap->PersistentIdToLocalId->find(value.PersistentId);
+                    if (it != remap->PersistentIdToLocalId->end()) localId = it->second;
+                }
+                return ar.Write(key, localId);
             },
             [](const archive::IArchive& ar, std::string_view key, SceneEntityReference& value)
             {

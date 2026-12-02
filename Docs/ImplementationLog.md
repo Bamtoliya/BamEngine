@@ -2,6 +2,17 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-02] 이벤트 바인딩 7-2단계: 프리팹·복사 안 엔티티 참조 재매핑 (사용자 확인)
+
+- 조사 결과: 프리팹·클립보드 쓰기에서 `SceneEntityReference`는 항상 0이 되었고, 인스턴스화 재매핑과 삭제 시 참조 정리는 컴포넌트 최상위 프로퍼티만 봤다. `EventBindingComponent::bindings[i].targetEntity`처럼 vector 안 구조체의 참조는 처리되지 않았다.
+- `EntityIdRemapContext`를 `ReflectionRegistry.cpp`·`SceneArchive.cpp` 중복 정의에서 공용 헤더(`Core/Reflection/Public/EntityIdRemapContext.h`)로 옮기고 `PersistentIdToLocalId`를 추가했다. `WritePrefabArchive`가 서브트리의 IDComponent id → 로컬 id 표를 넣고, `SceneEntityReference` 코덱은 서브트리 안 참조를 로컬 id로, 밖 참조를 0으로 쓴다.
+- 공용 재귀 순회 `ForEachEntityReference`(`World/Scene/Private/EntityReferenceWalker.h/.cpp`): 최상위 프로퍼티, 중첩 구조체, vector·배열 요소의 `entt::entity`와 `SceneEntityReference`를 찾는다. 인스턴스화는 로컬 id → 새 엔티티 id, 스테이징 핸들 → 실제 핸들로 바꾸고 나머지는 비운다. `Scene::CountExternalEntityReferences`·`DestroyEntity`도 이 순회로 중첩 참조를 세고 비운다.
+- 동작 변화: `DestroyEntity`는 읽기 전용 외부 참조가 있으면 여전히 거부하지만, 쓸 수 있는 참조를 비우다 쓰기에 실패해도 더는 삭제를 거부하지 않는다.
+- 한계(`shortcut:` 주석): map·set·optional·포인터 안과 기반 클래스 프로퍼티는 순회하지 않는다. 같은 씬 안 복제도 서브트리 밖 참조를 0으로 만든다.
+- 빌드: unity build에서 익명 네임스페이스 상수 `MaxDepth`가 `SceneHierarchy.cpp`와 충돌해(C2371) `MaxReferenceWalkDepth`·`WalkEntityReferences`로 이름을 바꿨다.
+- 검사: `SceneArchiveCheck::CheckNestedSceneEntityReferences`(서브트리 안 참조는 각 인스턴스의 자식으로, 밖 참조는 0, 두 인스턴스가 서로 다른 id, 삭제 시 중첩 참조 정리).
+- 검증: 사용자 보고로 빌드, CTest(`SceneArchiveCheck`, `HierarchyEditorCheck`), 에디터 수동 확인(프리팹 두 번 배치, 복사 붙여넣기, 서브트리 밖 참조, 대상 삭제) 모두 의도대로 동작. 항목별 출력은 받지 않았다. [계획](EventBindingPlan.md)
+
 ### [2026-12-02] 계층 패널: 선택 밖 행을 드래그해도 선택 유지 (사용자 확인)
 
 - 선택되지 않은 행에서 드래그를 시작하면 그 엔티티를 선택하던 처리(`EntityHierarchyView`의 `selectDragged`)를 지웠다. 그 항목만 옮기는 동작은 같고, 인스펙터가 바뀌지 않아 인스펙터의 엔티티 참조 필드에 끌어다 놓을 수 있다. `EditorUXTestGuidelines.md` G 항목과 `ImGuiDevelopmentPlan.md` 문구를 맞췄다.

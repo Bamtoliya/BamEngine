@@ -11,46 +11,8 @@
 #include "ResourcePreloader.h"
 #include "IBLManager.h"
 #include "NavigationSystem.h"
-
-namespace Engine
-{
-    struct EntityIdRemapContext
-    {
-        const std::unordered_map<entt::entity, uint64>* EntityToPersistentId = nullptr;
-        const std::unordered_map<uint64, entt::entity>* PersistentIdToEntity = nullptr;
-        bool IsPrefab = false;
-
-        static void SetActiveContext(const EntityIdRemapContext* context) noexcept
-        {
-            s_ActiveContext = context;
-        }
-
-        static const EntityIdRemapContext* GetActiveContext() noexcept
-        {
-            return s_ActiveContext;
-        }
-
-    private:
-        inline static thread_local const EntityIdRemapContext* s_ActiveContext = nullptr;
-    };
-
-    struct EntityIdRemapScope
-    {
-        explicit EntityIdRemapScope(const EntityIdRemapContext* context)
-            : m_Previous(EntityIdRemapContext::GetActiveContext())
-        {
-            EntityIdRemapContext::SetActiveContext(context);
-        }
-
-        ~EntityIdRemapScope()
-        {
-            EntityIdRemapContext::SetActiveContext(m_Previous);
-        }
-
-    private:
-        const EntityIdRemapContext* m_Previous = nullptr;
-    };
-}
+#include "EntityIdRemapContext.h"
+#include "EntityReferenceWalker.h"
 
 namespace
 {
@@ -646,6 +608,7 @@ archive::ArchiveResult Scene::WritePrefabArchive(archive::IArchive& ar, const En
 
     std::vector<SceneEntityRecord> entities;
     std::unordered_map<entt::entity, uint64> subtreeIds;
+    std::unordered_map<uint64, uint64> persistentToLocal; // SceneEntityReference용: IDComponent id → 로컬 id
     std::vector<std::pair<entt::entity, std::size_t>> stack{ { rootHandle, 1 } };
 
     while (!stack.empty())
@@ -663,6 +626,7 @@ archive::ArchiveResult Scene::WritePrefabArchive(archive::IArchive& ar, const En
         const uint64 localId = static_cast<uint64>(entities.size() + 1);
         if (!subtreeIds.emplace(current, localId).second)
             return { archive::ArchiveErrorCode::InvalidValue, "Prefab.Hierarchy" };
+        persistentToLocal.emplace(identity->id, localId);
 
         SceneEntityRecord record;
         record.Id = localId;
@@ -712,6 +676,7 @@ archive::ArchiveResult Scene::WritePrefabArchive(archive::IArchive& ar, const En
 
     EntityIdRemapContext remapContext;
     remapContext.EntityToPersistentId = &subtreeIds;
+    remapContext.PersistentIdToLocalId = &persistentToLocal;
     remapContext.IsPrefab = true;
     EntityIdRemapScope remapScope(&remapContext);
 
@@ -828,7 +793,15 @@ archive::ArchiveResult Scene::InstantiatePrefabArchive(const archive::IArchive& 
         }
     }
 
-    // Remap internal reflected entt::entity references to newly created live entity handles
+    // 프리팹 내부 참조를 새로 만든 엔티티로 바꾼다. 중첩 구조체·vector 안의 참조도 포함한다(EntityReferenceWalker).
+    // entt::entity: 스테이징 핸들 → 실제 핸들. SceneEntityReference: 프리팹 로컬 id(스테이징 IDComponent id) → 새 IDComponent id.
+    std::unordered_map<uint64, uint64> localToLiveId;
+    for (std::size_t i = 0; i < entities.size(); ++i)
+    {
+        if (const auto* id = m_LocalRegistry.try_get<IDComponent>(createdEntities[i]))
+            localToLiveId.emplace(entities[i].Id, id->id);
+    }
+    const auto& reflectionRegistry = ReflectionRegistry::Get().GetRegistry();
     for (std::size_t i = 0; i < entities.size(); ++i)
     {
         const entt::entity liveHandle = createdEntities[i];
@@ -840,29 +813,23 @@ archive::ArchiveResult Scene::InstantiatePrefabArchive(const archive::IArchive& 
                 continue;
 
             const auto* entry = ReflectionRegistry::Get().FindComponent(storageId);
-            if (entry && entry->ReflectionType)
-            {
-                auto object = entry->Edit(m_LocalRegistry, liveHandle);
-                if (object.IsValid())
+            if (!entry || !entry->ReflectionType) continue;
+            const auto object = entry->Edit(m_LocalRegistry, liveHandle);
+            ForEachEntityReference(reflectionRegistry, *entry->ReflectionType, object,
+                [&](entt::entity& value, bool)
                 {
-                    for (const auto& prop : entry->ReflectionType->Properties)
-                    {
-                        if (prop.IsValueType<entt::entity>() && prop.CanWrite())
-                        {
-                            auto valView = prop.TryReadValue(object);
-                            if (const auto* currentEnt = valView.Value.Get<entt::entity>())
-                            {
-                                if (*currentEnt != entt::null)
-                                {
-                                    auto it = stagingToLive.find(*currentEnt);
-                                    entt::entity newEnt = (it != stagingToLive.end()) ? it->second : entt::null;
-                                    prop.TryWriteValue(object, reflection::ValueView::From(newEnt));
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+                    if (value == entt::null) return false;
+                    const auto it = stagingToLive.find(value);
+                    value = it != stagingToLive.end() ? it->second : entt::null;
+                    return true;
+                },
+                [&](SceneEntityReference& value, bool)
+                {
+                    if (value.PersistentId == 0) return false;
+                    const auto it = localToLiveId.find(value.PersistentId);
+                    value.PersistentId = it != localToLiveId.end() ? it->second : 0;
+                    return true;
+                });
         }
     }
 

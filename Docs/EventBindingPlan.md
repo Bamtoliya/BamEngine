@@ -1,7 +1,7 @@
 # 이벤트 바인딩 설계 (인스펙터에서 이벤트에 동작 연결)
 
 - **작성일:** 2026-12-01 (최종 갱신: 2026-12-02)
-- **상태:** 1~4단계 구현·PIE 검증 완료(`da223c6c`), 5단계(Native Script 대상·자동 Glob 모듈 파이프라인) 구현·커밋 완료 및 사용자 확인 보고(`1bf0b613`, 항목별 로그 미수령), 6단계(충돌 소스 코드 작성·미빌드, 값·상수 인자 보류). 아래 "현재 구조"는 초기 조사 기록이다.
+- **상태:** 1~7단계 구현·검증 완료. 1~4단계 `da223c6c`, 5단계 `1bf0b613`, 6단계 `db40b192`·`7acb49f3`, 7단계(대상 엔티티 지정, 프리팹·복사 안 엔티티 참조 재매핑)는 2026-12-02 사용자 확인. 아래 "현재 구조"는 초기 조사 기록이다.
 
 ## 목표
 
@@ -110,6 +110,7 @@ EventBinding
 | 5 | 리플렉션 `InvokeDynamic` 추가 → Native Script 대상(`EVENT_METHOD`) 및 게임 모듈 자동 Glob 파이프라인 | **커밋 완료** (`1bf0b613`) | 사용자 확인 보고(항목별 로그·외부 SDK 경로 미검증) |
 | 6 | 충돌 소스(`Collision.Enter/Stay/Exit`), 값 인자(`ValueChanged`), 상수 인자 | **완료** | 충돌 소스: 부딪힐 때 한 번 호출, 양쪽 엔티티 각자 호출 확인. 값 인자(충돌 상대 속력)·상수 인자: `Stage.LogEventArgs` 로그로 확인. `Collision.Stay/Exit` 개별 보고 없음 |
 | 7-1 | 대상 엔티티 지정: `EventBinding::targetEntity`(`SceneEntityReference`, 기존 인스펙터 피커·하이어라키 드래그 재사용, 비면 자기 자신). Script·Graph는 그 엔티티에서 실행, `GetCurrentTarget()`, 인스펙터 후보도 대상 엔티티 기준. 대상을 찾지 못하면 경고 후 그 바인딩만 건너뜀 | **완료(PIE 확인)** | 씬 안 참조 확인. 프리팹 내부 참조는 7-2 |
+| 7-2 | 프리팹·복사 내부의 `SceneEntityReference`/`entt::entity` 재매핑을 중첩 구조체·vector까지(공용 재귀 순회 `EntityReferenceWalker`), 삭제 시 중첩 참조 정리. `EntityIdRemapContext`를 공용 헤더로 옮기고 `PersistentIdToLocalId` 추가, 코덱이 서브트리 안 참조를 로컬 id로 씀 | **완료** | 사용자 보고(2026-12-02): 빌드, CTest(`SceneArchiveCheck::CheckNestedSceneEntityReferences` 포함, `HierarchyEditorCheck`), 에디터 수동 확인(프리팹 두 번 배치·복사 붙여넣기 시 각자 자기 자식을 가리킴, 서브트리 밖 참조는 0, 대상 삭제 시 참조 정리) 모두 의도대로 동작. 항목별 출력은 받지 않음 |
 
 1단계는 리플렉션 라이브러리를 건드리지 않고 기존 동적 자유 함수 호출만으로 가능해서 가장 작다. 5단계가 리플렉션 변경을 요구하므로 마지막에 둔다.
 
