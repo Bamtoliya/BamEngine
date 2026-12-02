@@ -996,13 +996,6 @@ bool Collision::Raycast(const Ray& ray, const TerrainComponent& terrain, const m
 	if (terrain.HeightData.size() != sampleCount)
 		return false;
 
-	// 현재 높이맵은 0~1의 정규화된 높이를 저장합니다.
-	for (const f32 height : terrain.HeightData)
-	{
-		if (!std::isfinite(height) || height < 0.f || height > 1.f)
-			return false;
-	}
-
 	for (int column = 0; column < 4; ++column)
 	{
 		for (int row = 0; row < 4; ++row)
@@ -1055,124 +1048,181 @@ bool Collision::Raycast(const Ray& ray, const TerrainComponent& terrain, const m
 		!std::isfinite(endX) || !std::isfinite(endZ))
 		return false;
 
-	const glm::dvec3 boxMin(startX, 0.0, startZ);
-	const glm::dvec3 boxMax(endX, terrain.MaxHeight, endZ);
+	const auto intersectLocalBox = [&](const glm::dvec3& bMin, const glm::dvec3& bMax, double& ioNear, double& ioFar) -> bool
+		{
+			for (int axis = 0; axis < 3; ++axis)
+			{
+				if (localDirection[axis] == 0.0)
+				{
+					if (localOrigin[axis] < bMin[axis] || localOrigin[axis] > bMax[axis])
+						return false;
+					continue;
+				}
+				double first = (bMin[axis] - localOrigin[axis]) / localDirection[axis];
+				double second = (bMax[axis] - localOrigin[axis]) / localDirection[axis];
+				if (first > second) std::swap(first, second);
+				ioNear = std::max(ioNear, first);
+				ioFar = std::min(ioFar, second);
+				if (ioNear > ioFar) return false;
+			}
+			return true;
+		};
 
 	double tNear = 0.0;
 	double tFar = maxDistance;
-
-	for (int axis = 0; axis < 3; ++axis)
-	{
-		if (localDirection[axis] == 0.0)
-		{
-			if (localOrigin[axis] < boxMin[axis] || localOrigin[axis] > boxMax[axis])
-				return false;
-
-			continue;
-		}
-
-		double first = (boxMin[axis] - localOrigin[axis]) / localDirection[axis];
-		double second = (boxMax[axis] - localOrigin[axis]) / localDirection[axis];
-		if (first > second)
-			std::swap(first, second);
-
-		tNear = std::max(tNear, first);
-		tFar = std::min(tFar, second);
-		if (tNear > tFar)
-			return false;
-	}
+	if (!intersectLocalBox(glm::dvec3(startX, 0.0, startZ), glm::dvec3(endX, terrain.MaxHeight, endZ), tNear, tFar))
+		return false;
 
 	const std::size_t stride = static_cast<std::size_t>(axisCount);
 	const std::size_t resolution = terrain.Resolution;
+	const bool hasAttributes = terrain.AttributeData.size() == sampleCount;
+	const uint8 holeAttr = static_cast<uint8>(ETerrainAttribute::Hole);
 
-	const auto readWorldPosition = [&](std::size_t x, std::size_t z) -> glm::dvec3
+	const auto readWorldPosition = [&](std::size_t x, std::size_t z, glm::dvec3& outPos) -> bool
 		{
+			const f32 h = terrain.HeightData[z * stride + x];
+			if (!std::isfinite(h) || h < 0.f || h > 1.f)
+				return false;
 			const vec3 localPosition(
 				startX + static_cast<f32>(x) * stepX,
-				terrain.HeightData[z * stride + x] * terrain.MaxHeight,
+				h * terrain.MaxHeight,
 				startZ + static_cast<f32>(z) * stepZ);
-
-			return glm::dvec3(world * glm::dvec4(glm::dvec3(localPosition), 1.0));
+			outPos = glm::dvec3(world * glm::dvec4(glm::dvec3(localPosition), 1.0));
+			return true;
 		};
 
 	double closestDistance = maxDistance;
 	HitResult closestHit{};
 	closestHit.Reset();
 
-	std::vector<double> xCoordinates(stride);
-	std::vector<double> zCoordinates(stride);
-
-	for (std::size_t index = 0; index < stride; ++index)
-	{
-		xCoordinates[index] = startX + static_cast<f32>(index) * stepX;
-		zCoordinates[index] = startZ + static_cast<f32>(index) * stepZ;
-	}
-
 	// 후보 범위만 보수적으로 넓힙니다. 실제 삼각형 검사는 기존 거리 제한을 사용합니다.
 	const double tolerance = 64.0 * std::numeric_limits<double>::epsilon();
+	const double dStartX = static_cast<double>(startX);
+	const double dStartZ = static_cast<double>(startZ);
+	const double dStepX = static_cast<double>(stepX);
+	const double dStepZ = static_cast<double>(stepZ);
 
-	for (std::size_t x = 0; x < resolution; ++x)
+	const auto testCellRange = [&](std::size_t rangeMinX, std::size_t rangeMaxX, std::size_t rangeMinZ, std::size_t rangeMaxZ, double segNear, double segFar)
+		{
+			const double clampedFar = std::min(segFar, closestDistance);
+			if (segNear > clampedFar) return;
+
+			const double xA = localOrigin.x + localDirection.x * segNear;
+			const double xB = localOrigin.x + localDirection.x * clampedFar;
+			const double padX = tolerance * std::max({ 1.0, std::abs(localOrigin.x), std::abs(xA), std::abs(xB) });
+			const double minHitX = std::min(xA, xB) - padX;
+			const double maxHitX = std::max(xA, xB) + padX;
+
+			const int64 rawMinX = static_cast<int64>(std::floor((minHitX - dStartX) / dStepX));
+			const int64 rawMaxX = static_cast<int64>(std::floor((maxHitX - dStartX) / dStepX));
+			if (rawMaxX < static_cast<int64>(rangeMinX) || rawMinX >= static_cast<int64>(rangeMaxX))
+				return;
+
+			const std::size_t xBegin = static_cast<std::size_t>(std::max<int64>(rawMinX, static_cast<int64>(rangeMinX)));
+			const std::size_t xEnd = static_cast<std::size_t>(std::min<int64>(rawMaxX + 1, static_cast<int64>(rangeMaxX)));
+
+			const double minRangeZCoord = dStartZ + static_cast<double>(rangeMinZ) * dStepZ;
+			const double maxRangeZCoord = dStartZ + static_cast<double>(rangeMaxZ) * dStepZ;
+
+			for (std::size_t x = xBegin; x < xEnd; ++x)
+			{
+				double enter = segNear;
+				double exit = std::min(segFar, closestDistance);
+				if (enter > exit) break;
+
+				const double lowerX = dStartX + static_cast<double>(x) * dStepX;
+				const double upperX = dStartX + static_cast<double>(x + 1) * dStepX;
+				const double paddingX = tolerance * std::max({ 1.0, std::abs(localOrigin.x), std::abs(lowerX), std::abs(upperX) });
+
+				if (localDirection.x == 0.0)
+				{
+					if (localOrigin.x < lowerX - paddingX || localOrigin.x > upperX + paddingX)
+						continue;
+				}
+				else
+				{
+					double first = (lowerX - paddingX - localOrigin.x) / localDirection.x;
+					double second = (upperX + paddingX - localOrigin.x) / localDirection.x;
+					if (first > second) std::swap(first, second);
+					enter = std::max(enter, first);
+					exit = std::min(exit, second);
+				}
+
+				if (enter > exit) continue;
+
+				const double firstZ = localOrigin.z + localDirection.z * enter;
+				const double lastZ = localOrigin.z + localDirection.z * exit;
+				const double paddingZ = tolerance * std::max({
+					1.0, std::abs(localOrigin.z), std::abs(firstZ), std::abs(lastZ),
+					std::abs(localDirection.z * enter), std::abs(localDirection.z * exit) });
+
+				const double lowerZ = glm::clamp(std::min(firstZ, lastZ) - paddingZ, minRangeZCoord, maxRangeZCoord);
+				const double upperZ = glm::clamp(std::max(firstZ, lastZ) + paddingZ, minRangeZCoord, maxRangeZCoord);
+
+				const int64 rawMinZ = static_cast<int64>(std::floor((lowerZ - dStartZ) / dStepZ));
+				const int64 rawMaxZ = static_cast<int64>(std::floor((upperZ - dStartZ) / dStepZ));
+				const std::size_t firstCell = static_cast<std::size_t>(std::clamp<int64>(rawMinZ, static_cast<int64>(rangeMinZ), static_cast<int64>(rangeMaxZ - 1)));
+				const std::size_t endCell = static_cast<std::size_t>(std::clamp<int64>(rawMaxZ + 1, static_cast<int64>(rangeMinZ + 1), static_cast<int64>(rangeMaxZ)));
+
+				for (std::size_t z = firstCell; z < endCell; ++z)
+				{
+					const std::size_t i00 = z * stride + x;
+					const std::size_t i10 = i00 + 1;
+					const std::size_t i01 = i00 + stride;
+					const std::size_t i11 = i01 + 1;
+
+					const bool hole00 = hasAttributes && terrain.AttributeData[i00] == holeAttr;
+					const bool hole10 = hasAttributes && terrain.AttributeData[i10] == holeAttr;
+					const bool hole01 = hasAttributes && terrain.AttributeData[i01] == holeAttr;
+					const bool hole11 = hasAttributes && terrain.AttributeData[i11] == holeAttr;
+
+					const bool skipTri1 = hole00 || hole01 || hole10;
+					const bool skipTri2 = hole10 || hole01 || hole11;
+					if (skipTri1 && skipTri2) continue;
+
+					glm::dvec3 v0, v1, v2, v3;
+					if (!readWorldPosition(x, z, v0) || !readWorldPosition(x + 1, z, v1) ||
+						!readWorldPosition(x, z + 1, v2) || !readWorldPosition(x + 1, z + 1, v3))
+						continue;
+
+					if (!skipTri1)
+						TryUpdateClosestTriangleHit(worldOrigin, worldDirection, v0, v2, v1, closestDistance, closestHit);
+					if (!skipTri2)
+						TryUpdateClosestTriangleHit(worldOrigin, worldDirection, v1, v2, v3, closestDistance, closestHit);
+				}
+			}
+		};
+
+	const bool useChunks = !terrain.Chunks.empty() && !terrain.ChunkBoundsDirty &&
+		terrain.BuiltChunkResolution == terrain.Resolution &&
+		terrain.BuiltChunkWidth == terrain.Width &&
+		terrain.BuiltChunkLength == terrain.Length &&
+		terrain.BuiltChunkMaxHeight == terrain.MaxHeight;
+
+	if (useChunks)
 	{
-		double enter = tNear;
-		double exit = std::min(tFar, closestDistance);
-
-		const double lowerX = xCoordinates[x];
-		const double upperX = xCoordinates[x + 1];
-		const double paddingX = tolerance *
-			std::max({ 1.0, std::abs(localOrigin.x), std::abs(lowerX), std::abs(upperX) });
-
-		if (localDirection.x == 0.0)
+		struct ChunkCandidate { double tMin; double tMax; std::size_t index; };
+		std::vector<ChunkCandidate> candidates;
+		candidates.reserve(terrain.Chunks.size());
+		for (std::size_t i = 0; i < terrain.Chunks.size(); ++i)
 		{
-			if (localOrigin.x < lowerX - paddingX || localOrigin.x > upperX + paddingX)
-				continue;
+			const auto& chunk = terrain.Chunks[i];
+			double cNear = tNear;
+			double cFar = tFar;
+			if (intersectLocalBox(glm::dvec3(chunk.LocalBounds.min), glm::dvec3(chunk.LocalBounds.max), cNear, cFar))
+				candidates.push_back({ cNear, cFar, i });
 		}
-		else
+		std::sort(candidates.begin(), candidates.end(), [](const ChunkCandidate& a, const ChunkCandidate& b) { return a.tMin < b.tMin; });
+		for (const auto& candidate : candidates)
 		{
-			double first = (lowerX - paddingX - localOrigin.x) / localDirection.x;
-			double second = (upperX + paddingX - localOrigin.x) / localDirection.x;
-			if (first > second)
-				std::swap(first, second);
-
-			enter = std::max(enter, first);
-			exit = std::min(exit, second);
+			if (candidate.tMin > closestDistance) break;
+			const auto& chunk = terrain.Chunks[candidate.index];
+			testCellRange(chunk.MinVertexX, chunk.MaxVertexX, chunk.MinVertexZ, chunk.MaxVertexZ, candidate.tMin, candidate.tMax);
 		}
-
-		if (enter > exit)
-			continue;
-
-		const double firstZ = localOrigin.z + localDirection.z * enter;
-		const double lastZ = localOrigin.z + localDirection.z * exit;
-		const double paddingZ = tolerance * std::max({
-			1.0, std::abs(localOrigin.z), std::abs(firstZ), std::abs(lastZ),
-			std::abs(localDirection.z * enter), std::abs(localDirection.z * exit) });
-
-		const double lowerZ = glm::clamp(
-			std::min(firstZ, lastZ) - paddingZ, zCoordinates.front(), zCoordinates.back());
-		const double upperZ = glm::clamp(
-			std::max(firstZ, lastZ) + paddingZ, zCoordinates.front(), zCoordinates.back());
-
-		// 경계에 걸리면 양쪽 셀을 포함합니다.
-		const auto firstBoundary = std::lower_bound(
-			zCoordinates.begin() + 1, zCoordinates.end(), lowerZ);
-		const auto afterLastStart = std::upper_bound(
-			zCoordinates.begin(), zCoordinates.end() - 1, upperZ);
-
-		const std::size_t firstCell = static_cast<std::size_t>(firstBoundary - zCoordinates.begin()) - 1;
-		const std::size_t endCell = static_cast<std::size_t>(afterLastStart - zCoordinates.begin());
-
-		for (std::size_t z = firstCell; z < endCell; ++z)
-		{
-			const glm::dvec3 v0 = readWorldPosition(x, z);
-			const glm::dvec3 v1 = readWorldPosition(x + 1, z);
-			const glm::dvec3 v2 = readWorldPosition(x, z + 1);
-			const glm::dvec3 v3 = readWorldPosition(x + 1, z + 1);
-
-			TryUpdateClosestTriangleHit(worldOrigin, worldDirection,
-				v0, v2, v1, closestDistance, closestHit);
-
-			TryUpdateClosestTriangleHit(worldOrigin, worldDirection,
-				v1, v2, v3, closestDistance, closestHit);
-		}
+	}
+	else
+	{
+		testCellRange(0, resolution, 0, resolution, tNear, tFar);
 	}
 
 	if (!closestHit.hasHit)

@@ -1,4 +1,5 @@
 ﻿#include "TerrainUtility.h"
+#include "Collision.h"
 #include <algorithm>
 #include <cmath>
 #include <iostream>
@@ -563,6 +564,12 @@ int CheckChunkLodAndCulling()
 		!Near(lod2->GetMin().z, -8.0f) || !Near(lod2->GetMax().z, -4.0f))
 		return Fail("Chunk LOD mesh bounds do not match chunk span.");
 
+	// 3-b. L0-1 경계 스커트 메시 정점·인덱스·바운드 검증
+	std::unique_ptr<Mesh, decltype(releaseMesh)> lod0Skirt(TerrainUtility::CreateChunkGridMesh(16.0f, 16.0f, 16, 0, 4, 0, 4, 1, 2.0f), releaseMesh);
+	if (!lod0Skirt || lod0Skirt->GetVertexCount() != 45 || lod0Skirt->GetIndexCount() != 192 ||
+		!Near(lod0Skirt->GetMin().y, -2.0f) || !Near(lod0Skirt->GetMax().y, 0.0f))
+		return Fail("Chunk LOD skirt mesh vertex, index, or Y bounds are incorrect.");
+
 	// 4. 프러스텀 컬링
 	const glm::mat4 view = glm::lookAtRH(glm::vec3(0.0f, 10.0f, 20.0f), glm::vec3(0.0f, 0.0f, 0.0f), glm::vec3(0.0f, 1.0f, 0.0f));
 	const glm::mat4 proj = glm::perspectiveRH_ZO(glm::radians(60.0f), 16.0f / 9.0f, 0.1f, 100.0f);
@@ -593,8 +600,21 @@ int CheckChunkLodAndCulling()
 		TerrainUtility::SelectChunkLOD(185.0f, 1u, 80.0f, 180.0f, 350.0f, 8.0f) != 1u ||
 		TerrainUtility::SelectChunkLOD(189.0f, 1u, 80.0f, 180.0f, 350.0f, 8.0f) != 2u ||
 		TerrainUtility::SelectChunkLOD(175.0f, 2u, 80.0f, 180.0f, 350.0f, 8.0f) != 2u ||
-		TerrainUtility::SelectChunkLOD(171.0f, 2u, 80.0f, 180.0f, 350.0f, 8.0f) != 1u)
+		TerrainUtility::SelectChunkLOD(171.0f, 2u, 80.0f, 180.0f, 350.0f, 8.0f) != 1u ||
+		TerrainUtility::SelectChunkLOD(355.0f, 2u, 80.0f, 180.0f, 350.0f, 8.0f) != 2u ||
+		TerrainUtility::SelectChunkLOD(359.0f, 2u, 80.0f, 180.0f, 350.0f, 8.0f) != 3u ||
+		TerrainUtility::SelectChunkLOD(345.0f, 3u, 80.0f, 180.0f, 350.0f, 8.0f) != 3u ||
+		TerrainUtility::SelectChunkLOD(341.0f, 3u, 80.0f, 180.0f, 350.0f, 8.0f) != 2u)
 		return Fail("LOD hysteresis failed to prevent boundary popping.");
+
+	// 5-b. L0-2 패스별 독립 LOD 상태 격리 검증
+	TerrainChunkRuntime multiPassChunk{};
+	multiPassChunk.SetPassLOD(101u, 0u);
+	multiPassChunk.SetPassLOD(202u, 2u);
+	if (multiPassChunk.GetPassLOD(101u, TerrainComponent::MaxLODLevels) != 0u ||
+		multiPassChunk.GetPassLOD(202u, TerrainComponent::MaxLODLevels) != 2u ||
+		multiPassChunk.GetPassLOD(303u, TerrainComponent::MaxLODLevels) != TerrainComponent::MaxLODLevels)
+		return Fail("Per-pass chunk LOD state was not isolated.");
 
 	// 6. 스트리밍 로드/언로드 임계치 판정
 	if (!TerrainUtility::ShouldChunkBeLoaded(9999.0f, false, 0.0f, 10.0f) ||
@@ -603,6 +623,97 @@ int CheckChunkLodAndCulling()
 		!TerrainUtility::ShouldChunkBeLoaded(205.0f, true, 200.0f, 10.0f) ||
 		TerrainUtility::ShouldChunkBeLoaded(211.0f, true, 200.0f, 10.0f))
 		return Fail("Chunk streaming load/unload threshold with hysteresis is incorrect.");
+
+	// 7. L0-3 물리 Raycast 구멍(Hole) 통과 및 청크 AABB 가속 일치 검증
+	{
+		TerrainComponent rayTerrain;
+		rayTerrain.Width = 16.0f;
+		rayTerrain.Length = 16.0f;
+		rayTerrain.MaxHeight = 10.0f;
+		rayTerrain.Resolution = 16;
+		rayTerrain.HeightData.assign(17 * 17, 0.5f);
+		TerrainUtility::EnsureLayerData(rayTerrain);
+
+		const mat4 identity(1.0f);
+		const Ray centerRay(vec3(0.0f, 10.0f, 0.0f), vec3(0.0f, -1.0f, 0.0f));
+		const Ray sideRay(vec3(5.0f, 10.0f, 5.0f), vec3(0.0f, -1.0f, 0.0f));
+		HitResult hit{};
+		if (!Collision::Raycast(centerRay, rayTerrain, identity, hit) || !Near(hit.hitPoint.y, 5.0f))
+			return Fail("Terrain raycast missed solid center.");
+
+		if (!TerrainUtility::ApplyAttributePaint(rayTerrain, vec3(0.0f, 0.0f, 0.0f), identity, static_cast<uint8>(ETerrainAttribute::Hole), 2.0f))
+			return Fail("Hole attribute paint failed.");
+
+		// 구멍은 통과하고 비구멍 영역은 적중해야 한다(비청크 경로).
+		if (Collision::Raycast(centerRay, rayTerrain, identity, hit))
+			return Fail("Terrain raycast hit a Hole cell (non-chunk path).");
+		if (!Collision::Raycast(sideRay, rayTerrain, identity, hit) || !Near(hit.hitPoint.y, 5.0f))
+			return Fail("Terrain raycast missed solid cell outside hole (non-chunk path).");
+
+		// 청크 메타데이터를 채운 청크 AABB 가속 경로에서도 동일한 결과가 나와야 한다.
+		rayTerrain.Chunks.clear();
+		for (uint32 cz = 0; cz < 4; ++cz)
+		{
+			for (uint32 cx = 0; cx < 4; ++cx)
+			{
+				TerrainChunkRuntime chunk{};
+				chunk.ChunkX = cx;
+				chunk.ChunkZ = cz;
+				if (TerrainUtility::ComputeChunkRange(rayTerrain.Resolution, 4, cx, cz,
+					chunk.MinVertexX, chunk.MaxVertexX, chunk.MinVertexZ, chunk.MaxVertexZ, chunk.UVOffset, chunk.UVScale) &&
+					TerrainUtility::ComputeChunkLocalBounds(rayTerrain, chunk.MinVertexX, chunk.MaxVertexX, chunk.MinVertexZ, chunk.MaxVertexZ, chunk.LocalBounds))
+					rayTerrain.Chunks.push_back(std::move(chunk));
+			}
+		}
+		rayTerrain.BuiltChunkCountPerAxis = 4;
+		rayTerrain.BuiltChunkResolution = rayTerrain.Resolution;
+		rayTerrain.BuiltChunkWidth = rayTerrain.Width;
+		rayTerrain.BuiltChunkLength = rayTerrain.Length;
+		rayTerrain.BuiltChunkMaxHeight = rayTerrain.MaxHeight;
+		rayTerrain.ChunkBoundsDirty = false;
+
+		if (Collision::Raycast(centerRay, rayTerrain, identity, hit))
+			return Fail("Terrain raycast hit a Hole cell (chunk-accelerated path).");
+		if (!Collision::Raycast(sideRay, rayTerrain, identity, hit) || !Near(hit.hitPoint.y, 5.0f))
+			return Fail("Terrain raycast missed solid cell outside hole (chunk-accelerated path).");
+	}
+
+	// 8. L0-4 스플랫·속성 부분 업로드 영역(DirtyRegion) 추적 및 병합 검증
+	{
+		TerrainComponent dirtyTerrain;
+		dirtyTerrain.Width = 16.0f;
+		dirtyTerrain.Length = 16.0f;
+		dirtyTerrain.MaxHeight = 10.0f;
+		dirtyTerrain.Resolution = 16;
+		dirtyTerrain.HeightData.assign(17 * 17, 0.25f);
+		TerrainUtility::EnsureLayerData(dirtyTerrain);
+		dirtyTerrain.IsSplatDirty = false;
+		dirtyTerrain.SplatDirtyRegion.reset();
+		dirtyTerrain.IsAttributeDirty = false;
+		dirtyTerrain.AttributeDirtyRegion.reset();
+
+		const mat4 identity(1.0f);
+		if (!TerrainUtility::ApplyPaint(dirtyTerrain, vec3(-5.0f, 0.0f, -5.0f), identity, 2, 1.5f, 1.0f, 1.0f) ||
+			!dirtyTerrain.IsSplatDirty || !dirtyTerrain.SplatDirtyRegion ||
+			dirtyTerrain.SplatDirtyRegion->Width() >= 17 || dirtyTerrain.SplatDirtyRegion->Height() >= 17)
+			return Fail("Splat paint did not record a bounded partial dirty region.");
+
+		const PixelRect firstSplatRect = *dirtyTerrain.SplatDirtyRegion;
+		if (!TerrainUtility::ApplyPaint(dirtyTerrain, vec3(4.0f, 0.0f, 4.0f), identity, 3, 1.5f, 1.0f, 1.0f) ||
+			!dirtyTerrain.SplatDirtyRegion ||
+			dirtyTerrain.SplatDirtyRegion->maxX <= firstSplatRect.maxX ||
+			dirtyTerrain.SplatDirtyRegion->maxY <= firstSplatRect.maxY)
+			return Fail("Multiple splat paints did not merge partial dirty regions.");
+
+		dirtyTerrain.MarkSplatDirty();
+		if (dirtyTerrain.SplatDirtyRegion.has_value())
+			return Fail("Full splat dirty mark did not clear partial dirty region.");
+
+		if (!TerrainUtility::ApplyAttributePaint(dirtyTerrain, vec3(0.0f, 0.0f, 0.0f), identity, static_cast<uint8>(ETerrainAttribute::Hole), 1.5f) ||
+			!dirtyTerrain.IsAttributeDirty || !dirtyTerrain.AttributeDirtyRegion ||
+			dirtyTerrain.AttributeDirtyRegion->Width() >= 17)
+			return Fail("Attribute paint did not record a bounded partial dirty region.");
+	}
 
 	return 0;
 }

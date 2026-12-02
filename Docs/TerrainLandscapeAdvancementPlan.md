@@ -1,7 +1,7 @@
 # 터레인 및 랜드스케이프 고도화 가이드라인 및 개발 계획
 
 - 작성일: 2026-12-02
-- 상태: 계획 수립 완료 (L0~L5 미구현; 선행 기반 T1~T4 및 1차 청크 LOD·구멍·레이어 노멀은 코드 반영 완료, 실환경 검증 대기)
+- 상태: Phase L0(L0-1~L0-5) 코드 반영 완료(워크트리 `feat/terrain-l0-stability`, 빌드·테스트·실환경 검증 대기), L1~L5 계획.
 - 상위 진입점: [DevelopmentPriorities.md](DevelopmentPriorities.md) 1절, 11.7절
 - 선행 기반 문서: [TerrainSystemExpansionPlan.md](TerrainSystemExpansionPlan.md) (T1~T4 기반 구축)
 - 관련 문서: [Shader/BINDING_LAYOUT.md](Shader/BINDING_LAYOUT.md), [EngineEditorClientGuidelines.md](EngineEditorClientGuidelines.md) 14·19절, [EditorUXTestGuidelines.md](EditorUXTestGuidelines.md), [MaterialShaderGraphIntegrationPlan.md](MaterialShaderGraphIntegrationPlan.md), [ExpansionPlan/FoliageScatterPlan.md](ExpansionPlan/FoliageScatterPlan.md), [APIReference/World/TerrainSpline.md](APIReference/World/TerrainSpline.md)
@@ -114,6 +114,7 @@
 | **L2-1** | **에디터 UX 고도화 (팔레트 썸네일·브러시 프리뷰)** | `TerrainEditor.cpp`, `SceneViewportPanel.cpp` | 레이어 팔레트가 고정 단색 대신 `TerrainLayerAsset`의 실제 알베도 텍스처 썸네일을 표시한다. 뷰포트 3D 브러시 데칼 링에 내/외부 감쇠(Falloff) 반경과 도구별 색상 구분을 표시한다. |
 | **L2-2** | **고급 브러시 & 자동 마스크 페인팅** | `TerrainUtility.h/.cpp`, `TerrainEditor.cpp`, `Editor.TerrainEditor.csv` | `Noise`, `Stamp`(알파 마스크 텍스처), `Terrace`(계단식), `Ramp`(두 점 경사로) 브러시를 추가한다. 페인트 도구에 경사(Slope)·높이(Height) 범위 마스크를 추가해 특정 고도/경사만 자동 칠하기를 지원한다. |
 | **L2-3** | **절차적 생성 & 침식 필터 (Erosion)** | `TerrainUtility.h/.cpp`, `TerrainEditor.cpp` | Perlin/Simplex/Ridged fBM 기반 절차적 지형 생성과 수력(Hydraulic)·열(Thermal) 침식 시뮬레이션 필터를 제공한다. 실행 전후 스냅샷을 `SceneEditHistory`에 기록해 Ctrl+Z로 되돌릴 수 있다. |
+| **L2-4** | **터레인 청크 미니맵 & 원클릭 안내 패널 (1단계)** | `WorldLandscapeMapPanel`(신규), `SceneViewportPanel.cpp`, `Editor.TerrainEditor.csv` | 높이맵 탑다운 미리보기 위에 청크 격자·LOD(0~3)·가시/컬링/언로드 상태·`TerrainChunkStats` 요약·카메라 위치/시야각을 한눈에 표시한다. 미니맵의 청크/좌표 클릭(더블클릭) 시 Scene View 카메라를 해당 위치로 즉시 이동(안내)시킨다. |
 
 ### Phase L3: Terrain ↔ Spline 연동 (도로·강·절개지)
 
@@ -132,6 +133,7 @@
 |---|---|---|---|
 | **L4-1** | **멀티 타일 랜드스케이프 그리드 & 경계 심(Seam) 동기화** | `LandscapeGridComponent`(또는 타일 관리 서비스), `TerrainUtility.cpp`, `TerrainEditor.cpp` | 인접한 여러 `TerrainComponent` 타일을 격자로 관리하고, 타일 경계에 걸친 브러시 스컬프트/페인트가 인접 타일의 경계 정점과 법선을 자동 동기화한다. |
 | **L4-2** | **비동기 타일/청크 디스크 스트리밍 & 원거리 프록시** | `TerrainSystem.cpp`, `TerrainDataFile.cpp` | 카메라 거리 기반으로 원거리 타일의 `.bamterrain` 데이터를 백그라운드 스레드에서 비동기 로드/언로드하고, 초원거리 타일은 저해상도 프록시 메시로 대체한다. |
+| **L4-3** | **월드 파티션·멀티 타일 통합 오버뷰 패널 (2단계)** | `WorldLandscapeMapPanel`, `LandscapeGridComponent`, `Editor.TerrainEditor.csv` | L2-4 미니맵을 멀티 타일 랜드스케이프와 World Partition 셀(`FP-19`) 통합 뷰로 확장한다. 영역 드래그 선택으로 셀/타일 수동 로드·언로드·핀 고정, 인접 타일 추가(`+`), 타일 경계 심(Seam) 상태 시각화 및 원클릭 카메라 안내를 제공한다. |
 
 ### Phase L5: 식생(Foliage / Grass) 및 생태계 연동
 
@@ -162,5 +164,6 @@ ctest --test-dir out/build/x64-ninja-debug -R "^(TerrainDataCheck|ShaderGraphChe
 ### 4.2 실환경(Editor / Client) 및 성능 확인
 
 - **시각 정합성**: 청크 LOD 경계 크랙 부재, Scene View + Game View 동시 활성 시 깜빡임/언로드 오류 부재, 구멍 영역의 G-Buffer·그림자·KCC 낙하 일치.
+- **에디터 오버뷰·안내 (L2-4 / L4-3)**: 미니맵/파티션 패널에서 청크·타일 LOD 및 로드/컬링 상태가 실시간 일치하며, 클릭 시 Scene View 카메라가 목표 좌표로 정확히 이동하고 수동 로드/언로드가 즉시 반영되는지 확인.
 - **성능 측정 (`MetricsPanel`)**: 1024 해상도·8레이어·16×16 청크 기준에서 (1) 페인트 중 프레임 시간 스파이크 해소 여부(L0-4), (2) Raycast CPU 시간(L0-3), (3) L1 셰이딩 확장 전후 G-Buffer GPU 시간 비교.
 - **독립 Client 일치성**: 편집 후 저장한 씬과 `.bamterrain`·`.bamterrainlayer.json`이 독립 Client에서 동일하게 렌더링·충돌·내비게이션 동작하는지 확인.

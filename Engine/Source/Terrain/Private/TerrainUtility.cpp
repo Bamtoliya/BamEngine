@@ -356,13 +356,15 @@ Mesh* TerrainUtility::CreateGridMesh(float width, float length, uint32 segmentsX
 	return Mesh::Create(&desc);
 }
 
-Mesh* TerrainUtility::CreateChunkGridMesh(float width, float length, uint32 resolution, uint32 minVertexX, uint32 maxVertexX, uint32 minVertexZ, uint32 maxVertexZ, uint32 lodStep)
+Mesh* TerrainUtility::CreateChunkGridMesh(float width, float length, uint32 resolution, uint32 minVertexX, uint32 maxVertexX, uint32 minVertexZ, uint32 maxVertexZ, uint32 lodStep, float skirtDepth)
 {
 	if (!std::isfinite(width) || width <= 0.0f || !std::isfinite(length) || length <= 0.0f ||
 		resolution == 0 || resolution > TerrainComponent::MaxResolution ||
 		minVertexX >= maxVertexX || maxVertexX > resolution ||
 		minVertexZ >= maxVertexZ || maxVertexZ > resolution || lodStep == 0)
 		return nullptr;
+
+	const bool hasSkirt = std::isfinite(skirtDepth) && skirtDepth > 0.0f;
 
 	std::vector<uint32> xs;
 	std::vector<uint32> zs;
@@ -377,13 +379,18 @@ Mesh* TerrainUtility::CreateChunkGridMesh(float width, float length, uint32 reso
 	if (!TryGetTerrainGridMeshLayout(segmentsX, segmentsZ, layout))
 		return nullptr;
 
+	const uint32 skirtVertexCount = hasSkirt ? 2u * (layout.Columns + layout.Rows) : 0u;
+	const uint32 skirtIndexCount = hasSkirt ? 2u * (segmentsX + segmentsZ) * 6u : 0u;
+	const uint32 totalVertexCount = layout.VertexCount + skirtVertexCount;
+	const uint32 totalIndexCount = layout.IndexCount + skirtIndexCount;
+
 	const float startX = -width * 0.5f;
 	const float startZ = -length * 0.5f;
 	const float invResolution = 1.0f / static_cast<float>(resolution);
 
-	std::vector<VertexPosition> positions(layout.VertexCount);
-	std::vector<VertexMaterial> materials(layout.VertexCount);
-	std::vector<uint32> indices(layout.IndexCount);
+	std::vector<VertexPosition> positions(totalVertexCount);
+	std::vector<VertexMaterial> materials(totalVertexCount);
+	std::vector<uint32> indices(totalIndexCount);
 
 	uint32 vertexIndex = 0;
 	for (uint32 iz = 0; iz < layout.Rows; ++iz)
@@ -428,6 +435,44 @@ Mesh* TerrainUtility::CreateChunkGridMesh(float width, float length, uint32 reso
 		}
 	}
 
+	if (hasSkirt)
+	{
+		const auto appendSkirtEdge = [&](uint32 count, auto getTopVertexIndex, bool flipWinding)
+			{
+				const uint32 skirtStart = vertexIndex;
+				for (uint32 i = 0; i < count; ++i)
+				{
+					const uint32 topIdx = getTopVertexIndex(i);
+					positions[vertexIndex].position = positions[topIdx].position - vec3(0.0f, skirtDepth, 0.0f);
+					materials[vertexIndex] = materials[topIdx];
+					++vertexIndex;
+				}
+				for (uint32 i = 0; i + 1 < count; ++i)
+				{
+					const uint32 t0 = getTopVertexIndex(i);
+					const uint32 t1 = getTopVertexIndex(i + 1);
+					const uint32 b0 = skirtStart + i;
+					const uint32 b1 = skirtStart + i + 1;
+					if (!flipWinding)
+					{
+						indices[index++] = t0; indices[index++] = t1; indices[index++] = b0;
+						indices[index++] = t1; indices[index++] = b1; indices[index++] = b0;
+					}
+					else
+					{
+						indices[index++] = t0; indices[index++] = b0; indices[index++] = t1;
+						indices[index++] = t1; indices[index++] = b0; indices[index++] = b1;
+					}
+				}
+			};
+
+		// North(z=0, -Z), South(z=Rows-1, +Z), West(x=0, -X), East(x=Columns-1, +X)
+		appendSkirtEdge(layout.Columns, [&](uint32 i) { return i; }, false);
+		appendSkirtEdge(layout.Columns, [&](uint32 i) { return (layout.Rows - 1u) * layout.Columns + i; }, true);
+		appendSkirtEdge(layout.Rows, [&](uint32 i) { return i * layout.Columns; }, true);
+		appendSkirtEdge(layout.Rows, [&](uint32 i) { return i * layout.Columns + (layout.Columns - 1u); }, false);
+	}
+
 	const float minLocalX = startX + (static_cast<float>(minVertexX) * invResolution) * width;
 	const float maxLocalX = startX + (static_cast<float>(maxVertexX) * invResolution) * width;
 	const float minLocalZ = startZ + (static_cast<float>(minVertexZ) * invResolution) * length;
@@ -435,13 +480,13 @@ Mesh* TerrainUtility::CreateChunkGridMesh(float width, float length, uint32 reso
 
 	MeshCreateDesc desc{};
 	desc.Streams[static_cast<uint32>(EMeshStream::Position)] =
-	{ positions.data(), layout.VertexCount, sizeof(VertexPosition) };
+	{ positions.data(), totalVertexCount, sizeof(VertexPosition) };
 	desc.Streams[static_cast<uint32>(EMeshStream::Material)] =
-	{ materials.data(), layout.VertexCount, sizeof(VertexMaterial) };
+	{ materials.data(), totalVertexCount, sizeof(VertexMaterial) };
 	desc.IndexData = indices.data();
-	desc.IndexCount = layout.IndexCount;
+	desc.IndexCount = totalIndexCount;
 	desc.IndexStride = sizeof(uint32);
-	desc.BoundingBoxMin = vec3(minLocalX, 0.0f, minLocalZ);
+	desc.BoundingBoxMin = vec3(minLocalX, hasSkirt ? -skirtDepth : 0.0f, minLocalZ);
 	desc.BoundingBoxMax = vec3(maxLocalX, 0.0f, maxLocalZ);
 	desc.Flags = EMeshFlag::KeepRawData | EMeshFlag::HasPosition | EMeshFlag::HasNormal |
 		EMeshFlag::HasTexCoord | EMeshFlag::HasTangent;
@@ -529,7 +574,7 @@ uint32 TerrainUtility::SelectChunkLOD(f32 distance, uint32 previousLOD, f32 lod0
 {
 	const f32 d0 = std::isfinite(lod0Distance) ? (std::max)(0.0f, lod0Distance) : 80.0f;
 	const f32 d1 = std::isfinite(lod1Distance) ? (std::max)(d0, lod1Distance) : (std::max)(d0, 180.0f);
-	(void)lod2Distance;
+	const f32 d2 = std::isfinite(lod2Distance) ? (std::max)(d1, lod2Distance) : (std::max)(d1, 350.0f);
 	const f32 dist = std::isfinite(distance) ? (std::max)(0.0f, distance) : 0.0f;
 	const f32 h = (previousLOD < TerrainComponent::MaxLODLevels && std::isfinite(hysteresis)) ? (std::max)(0.0f, hysteresis) : 0.0f;
 
@@ -537,24 +582,17 @@ uint32 TerrainUtility::SelectChunkLOD(f32 distance, uint32 previousLOD, f32 lod0
 	{
 		if (dist <= d0) return 0u;
 		if (dist <= d1) return 1u;
-		return 2u;
+		if (dist <= d2) return 2u;
+		return 3u;
 	}
 
-	if (previousLOD == 0u)
-	{
-		if (dist > d1 + h) return 2u;
-		if (dist > d0 + h) return 1u;
-		return 0u;
-	}
-	if (previousLOD == 1u)
-	{
-		if (dist < (std::max)(0.0f, d0 - h)) return 0u;
-		if (dist > d1 + h) return 2u;
-		return 1u;
-	}
-	if (dist < (std::max)(0.0f, d0 - h)) return 0u;
-	if (dist < (std::max)(0.0f, d1 - h)) return 1u;
-	return 2u;
+	const f32 thresholds[3] = { d0, d1, d2 };
+	uint32 lod = previousLOD;
+	while (lod < TerrainComponent::MaxLODLevels - 1u && dist > thresholds[lod] + h)
+		++lod;
+	while (lod > 0u && dist < (std::max)(0.0f, thresholds[lod - 1u] - h))
+		--lod;
+	return lod;
 }
 
 bool TerrainUtility::ShouldChunkBeLoaded(f32 distance, bool currentlyLoaded, f32 loadDistance, f32 hysteresis)
@@ -778,7 +816,7 @@ namespace
 
 	// 브러시 반경 안의 정점을 돈다. visit(index, falloffFactor 0~1)가 값을 바꿨으면 true를 돌려준다.
 	template <typename Visit>
-	bool ForEachBrushVertex(const Engine::TerrainComponent& terrain, const glm::vec3& hitWorldPos, const glm::mat4& worldMatrix, float radius, float falloff, Visit&& visit)
+	bool ForEachBrushVertex(const Engine::TerrainComponent& terrain, const glm::vec3& hitWorldPos, const glm::mat4& worldMatrix, float radius, float falloff, Visit&& visit, Engine::PixelRect* outDirtyRegion = nullptr)
 	{
 		uint32 axisCount = 0;
 		std::size_t sampleCount = 0;
@@ -799,6 +837,10 @@ namespace
 		const int32 maxZ = std::clamp(static_cast<int32>(std::ceil((local.z + halfL + radius) / stepZ)), 0, maxIndex);
 
 		bool modified = false;
+		uint32 dirtyMinX = axisCount;
+		uint32 dirtyMinZ = axisCount;
+		uint32 dirtyMaxX = 0;
+		uint32 dirtyMaxZ = 0;
 		for (int32 z = minZ; z <= maxZ; ++z)
 		{
 			for (int32 x = minX; x <= maxX; ++x)
@@ -808,9 +850,20 @@ namespace
 				const float dist = std::sqrt(dx * dx + dz * dz);
 				if (dist > radius) continue;
 				const float factor = std::pow(std::clamp(1.0f - dist / radius, 0.0f, 1.0f), std::max(0.01f, falloff));
-				modified |= visit(static_cast<std::size_t>(z) * axisCount + static_cast<std::size_t>(x), factor);
+				if (visit(static_cast<std::size_t>(z) * axisCount + static_cast<std::size_t>(x), factor))
+				{
+					modified = true;
+					const uint32 ux = static_cast<uint32>(x);
+					const uint32 uz = static_cast<uint32>(z);
+					dirtyMinX = (std::min)(dirtyMinX, ux);
+					dirtyMinZ = (std::min)(dirtyMinZ, uz);
+					dirtyMaxX = (std::max)(dirtyMaxX, ux + 1u);
+					dirtyMaxZ = (std::max)(dirtyMaxZ, uz + 1u);
+				}
 			}
 		}
+		if (modified && outDirtyRegion)
+			*outDirtyRegion = Engine::PixelRect{ dirtyMinX, dirtyMinZ, dirtyMaxX, dirtyMaxZ };
 		return modified;
 	}
 }
@@ -823,8 +876,8 @@ bool TerrainUtility::EnsureLayerData(TerrainComponent& terrain)
 	const bool splatChanged = FitLayerPlane(terrain.SplatData, TerrainComponent::LayersPerPlane, terrain.Resolution, sampleCount, 255);
 	const bool extraChanged = FitLayerPlane(terrain.SplatDataExtra, TerrainComponent::LayersPerPlane, terrain.Resolution, sampleCount, 0);
 	const bool attributeChanged = FitLayerPlane(terrain.AttributeData, 1, terrain.Resolution, sampleCount, 0);
-	if (splatChanged || extraChanged) terrain.IsSplatDirty = true;
-	if (attributeChanged) terrain.IsAttributeDirty = true;
+	if (splatChanged || extraChanged) terrain.MarkSplatDirty();
+	if (attributeChanged) terrain.MarkAttributeDirty();
 	return splatChanged || extraChanged || attributeChanged;
 }
 
@@ -833,6 +886,7 @@ bool TerrainUtility::ApplyPaint(TerrainComponent& terrain, const vec3& hitWorldP
 	if (!(intensity > 0.0f) || targetLayer >= TerrainComponent::MaxLayers) return false;
 	EnsureLayerData(terrain);
 
+	PixelRect dirtyRegion{};
 	const bool modified = ForEachBrushVertex(terrain, hitWorldPos, worldMatrix, radius, falloff, [&](std::size_t index, float factor)
 		{
 			uint8* planes[2] = { terrain.SplatData.data() + index * 4, terrain.SplatDataExtra.data() + index * 4 };
@@ -854,11 +908,11 @@ bool TerrainUtility::ApplyPaint(TerrainComponent& terrain, const vec3& hitWorldP
 				stored = value;
 			}
 			return changed;
-		});
+		}, &dirtyRegion);
 
 	if (modified)
 	{
-		terrain.IsSplatDirty = true;
+		terrain.MarkSplatDirty(dirtyRegion);
 		terrain.IsDataDirty = true;
 	}
 	return modified;
@@ -867,15 +921,16 @@ bool TerrainUtility::ApplyPaint(TerrainComponent& terrain, const vec3& hitWorldP
 bool TerrainUtility::ApplyAttributePaint(TerrainComponent& terrain, const vec3& hitWorldPos, const glm::mat4& worldMatrix, uint8 attribute, f32 radius)
 {
 	EnsureLayerData(terrain);
+	PixelRect dirtyRegion{};
 	const bool modified = ForEachBrushVertex(terrain, hitWorldPos, worldMatrix, radius, 1.0f, [&](std::size_t index, float)
 		{
 			if (terrain.AttributeData[index] == attribute) return false;
 			terrain.AttributeData[index] = attribute;
 			return true;
-		});
+		}, &dirtyRegion);
 	if (modified)
 	{
-		terrain.IsAttributeDirty = true;
+		terrain.MarkAttributeDirty(dirtyRegion);
 		terrain.IsDataDirty = true;
 	}
 	return modified;

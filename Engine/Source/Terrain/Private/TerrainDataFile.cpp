@@ -66,8 +66,8 @@ namespace
 		terrain.SplatDataExtra = std::move(content.SplatExtra);
 		terrain.AttributeData = std::move(content.Attributes);
 		terrain.MarkHeightDirty();
-		terrain.IsSplatDirty = true;
-		terrain.IsAttributeDirty = true;
+		terrain.MarkSplatDirty();
+		terrain.MarkAttributeDirty();
 	}
 }
 

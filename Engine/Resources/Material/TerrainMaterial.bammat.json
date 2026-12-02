@@ -22,8 +22,8 @@
         "Null": false
       },
       "pixelShader": {
-        "AssetKey": "Resources/Shader/ShadowDepthPS",
-        "AssetPath": "Engine://Shader/bin/dxil/shadowDepthPS.cso",
+        "AssetKey": "Resources/Shader/TerrainShadowDepthPS",
+        "AssetPath": "Engine://Shader/bin/dxil/terrainShadowDepthPS.cso",
         "Null": false
       }
     }

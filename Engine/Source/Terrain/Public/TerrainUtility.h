@@ -32,7 +32,8 @@ public:
 	static Mesh* CreateGridMesh(float width, float length, uint32 resolution);
 	static Mesh* CreateGridMesh(float width, float length, uint32 segmentsX, uint32 segmentsZ, bool reverseWinding);
 	// 전체 그리드 [0..resolution] 중 [minVertexX..maxVertexX] x [minVertexZ..maxVertexZ] 서브영역을 lodStep 간격으로 샘플링한 청크 Mesh를 생성한다.
-	static Mesh* CreateChunkGridMesh(float width, float length, uint32 resolution, uint32 minVertexX, uint32 maxVertexX, uint32 minVertexZ, uint32 maxVertexZ, uint32 lodStep);
+	// skirtDepth > 0이면 인접 LOD 경계 크랙(T-junction)을 막기 위해 4변 아래로 스커트 띠를 추가한다.
+	static Mesh* CreateChunkGridMesh(float width, float length, uint32 resolution, uint32 minVertexX, uint32 maxVertexX, uint32 minVertexZ, uint32 maxVertexZ, uint32 lodStep, float skirtDepth = 0.0f);
 	// 청크 좌표 (chunkX, chunkZ)의 정점 인덱스 범위와 전체 지형 기준 UV 서브영역을 계산한다.
 	static bool ComputeChunkRange(uint32 resolution, uint32 chunkCountPerAxis, uint32 chunkX, uint32 chunkZ, uint32& outMinVertexX, uint32& outMaxVertexX, uint32& outMinVertexZ, uint32& outMaxVertexZ, vec2& outUVOffset, vec2& outUVScale);
 	// 청크 범위의 높이 데이터를 기반으로 로컬 공간 AABB를 계산한다.
@@ -41,7 +42,7 @@ public:
 	static bool ComputeChunkWorldBounds(const BoundingBox& localBounds, const mat4& worldMatrix, BoundingBox& outWorldBounds);
 	// 점(카메라)에서 AABB까지의 최단 거리를 계산한다(내부면 0).
 	static f32 ComputeDistanceToBoundingBox(const vec3& point, const BoundingBox& bounds);
-	// 거리와 이전 LOD, 히스테리시스를 고려해 0..2 LOD 레벨을 선택한다.
+	// 거리와 이전 LOD, 히스테리시스를 고려해 0..3 LOD 레벨을 선택한다.
 	static uint32 SelectChunkLOD(f32 distance, uint32 previousLOD, f32 lod0Distance, f32 lod1Distance, f32 lod2Distance, f32 hysteresis);
 	// 스트리밍 로드 거리 임계치(<= 0이면 항상 로드)와 히스테리시스로 청크 활성/로드 여부를 결정한다.
 	static bool ShouldChunkBeLoaded(f32 distance, bool currentlyLoaded, f32 loadDistance, f32 hysteresis);

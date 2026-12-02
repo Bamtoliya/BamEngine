@@ -22,10 +22,10 @@ namespace Engine
 		uint32 VisibleChunks = 0;
 		uint32 CulledChunks = 0;
 		uint32 UnloadedChunks = 0;
-		std::array<uint32, 3> LodChunkCounts{ 0, 0, 0 };
+		std::array<uint32, 4> LodChunkCounts{ 0, 0, 0, 0 };
 	};
 
-	// 청크 하나의 런타임 메타데이터 및 LOD 0/1/2 메시 풀(직렬화 제외).
+	// 청크 하나의 런타임 메타데이터 및 LOD 0/1/2/3 메시 풀(직렬화 제외).
 	struct TerrainChunkRuntime
 	{
 		uint32 ChunkX = 0;
@@ -38,8 +38,25 @@ namespace Engine
 		vec2 UVScale{ 1.0f, 1.0f };
 		BoundingBox LocalBounds{};
 		bool IsLoaded = false;
-		uint32 CurrentLOD = 3; // 초기 미평가 센티넬(MaxLODLevels)
-		std::array<std::shared_ptr<Mesh>, 3> LodMeshes{};
+		uint32 CurrentLOD = 4; // 주 뷰포트 최신 LOD 요약(초기 미평가 센티넬 = MaxLODLevels)
+		std::array<std::shared_ptr<Mesh>, 4> LodMeshes{};
+		std::vector<std::pair<uint64, uint32>> PassLODs; // 패스별 독립 LOD 이력(다중 뷰포트 히스테리시스 격리)
+
+		uint32 GetPassLOD(uint64 passKey, uint32 fallback) const
+		{
+			for (const auto& [key, lod] : PassLODs)
+				if (key == passKey) return lod;
+			return fallback;
+		}
+
+		void SetPassLOD(uint64 passKey, uint32 lod)
+		{
+			for (auto& [key, stored] : PassLODs)
+			{
+				if (key == passKey) { stored = lod; return; }
+			}
+			PassLODs.emplace_back(passKey, lod);
+		}
 	};
 
 	// 지형 속성 맵 값. 파일에 정수로 저장되므로 순서를 바꾸지 않는다.
@@ -85,7 +102,7 @@ namespace Engine
 		static constexpr uint32 MaxLayers = 8;
 		static constexpr uint32 LayersPerPlane = 4;
 		static constexpr uint32 MaxChunkCountPerAxis = 16;
-		static constexpr uint32 MaxLODLevels = 3;
+		static constexpr uint32 MaxLODLevels = 4;
 
 		// ── 청크 분할 · 거리 기반 LOD · 스트리밍 설정 (ALLOW_MISSING으로 기존 씬 JSON 100% 하위 호환) ──
 		PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_TERRAIN_ENABLE_CHUNK_LOD"))
@@ -153,6 +170,8 @@ namespace Engine
 		bool IsSplatDirty = false;
 		bool IsAttributeDirty = false;
 		std::optional<PixelRect> HeightDirtyRegion;
+		std::optional<PixelRect> SplatDirtyRegion;
+		std::optional<PixelRect> AttributeDirtyRegion;
 
 		// ── 청크 분할 · LOD · 스트리밍 런타임 캐시 (직렬화 제외) ──
 		std::vector<TerrainChunkRuntime> Chunks;
@@ -190,6 +209,54 @@ namespace Engine
 
 			IsDirty = true;
 			ChunkBoundsDirty = true;
+		}
+
+		void MarkSplatDirty()
+		{
+			IsSplatDirty = true;
+			SplatDirtyRegion.reset();
+		}
+
+		void MarkSplatDirty(const PixelRect& region)
+		{
+			if (region.IsEmpty()) return;
+			if (!IsSplatDirty)
+			{
+				SplatDirtyRegion = region;
+			}
+			else if (SplatDirtyRegion)
+			{
+				auto& dirty = *SplatDirtyRegion;
+				dirty.minX = (std::min)(dirty.minX, region.minX);
+				dirty.minY = (std::min)(dirty.minY, region.minY);
+				dirty.maxX = (std::max)(dirty.maxX, region.maxX);
+				dirty.maxY = (std::max)(dirty.maxY, region.maxY);
+			}
+			IsSplatDirty = true;
+		}
+
+		void MarkAttributeDirty()
+		{
+			IsAttributeDirty = true;
+			AttributeDirtyRegion.reset();
+		}
+
+		void MarkAttributeDirty(const PixelRect& region)
+		{
+			if (region.IsEmpty()) return;
+			if (!IsAttributeDirty)
+			{
+				AttributeDirtyRegion = region;
+			}
+			else if (AttributeDirtyRegion)
+			{
+				auto& dirty = *AttributeDirtyRegion;
+				dirty.minX = (std::min)(dirty.minX, region.minX);
+				dirty.minY = (std::min)(dirty.minY, region.minY);
+				dirty.maxX = (std::max)(dirty.maxX, region.maxX);
+				dirty.maxY = (std::max)(dirty.maxY, region.maxY);
+			}
+			IsAttributeDirty = true;
 		}
 	};
 }

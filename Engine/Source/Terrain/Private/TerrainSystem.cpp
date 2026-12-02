@@ -298,6 +298,7 @@ bool TerrainSystem::EnsureTerrainResources(TerrainComponent& terrain)
 			return false;
 
 		candidate.IsSplatDirty = false;
+		candidate.SplatDirtyRegion.reset();
 	}
 
 	if (extraLayoutMatches && !extraTextureMatches)
@@ -317,6 +318,7 @@ bool TerrainSystem::EnsureTerrainResources(TerrainComponent& terrain)
 		if (!candidate.HoleMaskTexture)
 			return false;
 		candidate.IsAttributeDirty = false;
+		candidate.AttributeDirtyRegion.reset();
 	}
 
 	terrain = std::move(candidate);
@@ -387,8 +389,11 @@ std::shared_ptr<Mesh> TerrainSystem::EnsureChunkLodMesh(const TerrainComponent& 
 	if (chunk.LodMeshes[lod]) return chunk.LodMeshes[lod];
 
 	const uint32 lodStep = 1u << lod;
+	// 인접 LOD 청크 간 경계 크랙(T-junction)을 막기 위한 경계 스커트 깊이(로컬 Y 오프셋).
+	const f32 cellSize = (std::max)(terrain.Width, terrain.Length) / static_cast<f32>((std::max)(terrain.Resolution, 1u));
+	const f32 skirtDepth = std::clamp((std::max)(terrain.MaxHeight * 0.05f, cellSize * static_cast<f32>(lodStep) * 1.5f), 0.25f, 8.0f);
 	Mesh* mesh = TerrainUtility::CreateChunkGridMesh(terrain.Width, terrain.Length, terrain.Resolution,
-		chunk.MinVertexX, chunk.MaxVertexX, chunk.MinVertexZ, chunk.MaxVertexZ, lodStep);
+		chunk.MinVertexX, chunk.MaxVertexX, chunk.MinVertexZ, chunk.MaxVertexZ, lodStep, skirtDepth);
 	if (!mesh) return nullptr;
 
 	chunk.LodMeshes[lod] = std::shared_ptr<Mesh>(mesh, [](Mesh* value)
@@ -589,6 +594,48 @@ void TerrainSystem::OnSubmit(entt::registry& registry, const vector<Scene*>& act
 				if (terrain.ChunkBoundsDirty || terrain.BuiltChunkMaxHeight != terrain.MaxHeight)
 					UpdateTerrainChunkBounds(terrain);
 
+				// 1단계: 프레임당 청크별 1회 월드 AABB 및 통합 스트리밍 로드/언로드 판정.
+				// 다중 뷰포트(Scene/Game/Shadow) 중 어느 한 참조 카메라라도 로드 범위 안이면 청크를 유지해 스래싱을 막는다.
+				std::vector<BoundingBox> chunkWorldBounds(terrain.Chunks.size());
+				std::vector<bool> chunkBoundsValid(terrain.Chunks.size(), false);
+				for (std::size_t chunkIndex = 0; chunkIndex < terrain.Chunks.size(); ++chunkIndex)
+				{
+					auto& chunk = terrain.Chunks[chunkIndex];
+					if (!TerrainUtility::ComputeChunkWorldBounds(chunk.LocalBounds, worldTransform.worldMatrix, chunkWorldBounds[chunkIndex]))
+						continue;
+					chunkBoundsValid[chunkIndex] = true;
+
+					f32 minRefDistance = (std::numeric_limits<f32>::max)();
+					bool anyRefCamera = false;
+					for (const TargetPassEntry& target : targetPasses)
+					{
+						if (!target.pass->IsAcceptsBlendMode(material->GetBlendMode())) continue;
+						if (!target.hasLODCamera && !target.hasCamera) continue;
+						const vec3 refPos = target.hasLODCamera ? target.lodCamera.cameraPosition : target.camera.cameraPosition;
+						const f32 dist = TerrainUtility::ComputeDistanceToBoundingBox(refPos, chunkWorldBounds[chunkIndex]);
+						minRefDistance = (std::min)(minRefDistance, dist);
+						anyRefCamera = true;
+					}
+
+					if (anyRefCamera)
+					{
+						chunk.IsLoaded = TerrainUtility::ShouldChunkBeLoaded(minRefDistance, chunk.IsLoaded,
+							terrain.StreamingLoadDistance, terrain.LODHysteresis);
+					}
+					else if (terrain.StreamingLoadDistance <= 0.0f)
+					{
+						chunk.IsLoaded = true;
+					}
+
+					if (!chunk.IsLoaded)
+					{
+						chunk.LodMeshes = {};
+						chunk.CurrentLOD = TerrainComponent::MaxLODLevels;
+						chunk.PassLODs.clear();
+					}
+				}
+
+				// 2단계: 패스별 독립 프러스텀 컬링 및 패스별 LOD 히스테리시스 평가·제출.
 				bool recordedPrimaryStats = false;
 				terrain.ChunkStats = {};
 				terrain.ChunkStats.TotalChunks = static_cast<uint32>(terrain.Chunks.size());
@@ -601,36 +648,20 @@ void TerrainSystem::OnSubmit(entt::registry& registry, const vector<Scene*>& act
 					const Frustum frustum = applyFrustumCull ? FrustumCuller::ExtractFrustum(target.camera.viewProjMatrix) : Frustum{};
 					const bool hasRefCamera = target.hasLODCamera || target.hasCamera;
 					const vec3 refCameraPos = target.hasLODCamera ? target.lodCamera.cameraPosition : target.camera.cameraPosition;
+					const uint64 passKey = static_cast<uint64>(target.pass->GetID());
+					const bool isPrimaryPass = !target.isShadow && !recordedPrimaryStats;
 
 					TerrainChunkStats passStats{};
 					passStats.TotalChunks = static_cast<uint32>(terrain.Chunks.size());
 
 					for (std::size_t chunkIndex = 0; chunkIndex < terrain.Chunks.size(); ++chunkIndex)
 					{
+						if (!chunkBoundsValid[chunkIndex]) continue;
 						auto& chunk = terrain.Chunks[chunkIndex];
-						BoundingBox worldBounds{};
-						if (!TerrainUtility::ComputeChunkWorldBounds(chunk.LocalBounds, worldTransform.worldMatrix, worldBounds))
-							continue;
-
-						const f32 distance = hasRefCamera
-							? TerrainUtility::ComputeDistanceToBoundingBox(refCameraPos, worldBounds)
-							: 0.0f;
-
-						// 스트리밍 로드 거리 임계치 평가(언로드 시 청크 메시 풀 해제)
-						if (hasRefCamera)
-						{
-							chunk.IsLoaded = TerrainUtility::ShouldChunkBeLoaded(distance, chunk.IsLoaded,
-								terrain.StreamingLoadDistance, terrain.LODHysteresis);
-						}
-						else if (terrain.StreamingLoadDistance <= 0.0f)
-						{
-							chunk.IsLoaded = true;
-						}
+						const BoundingBox& worldBounds = chunkWorldBounds[chunkIndex];
 
 						if (!chunk.IsLoaded)
 						{
-							chunk.LodMeshes = {};
-							chunk.CurrentLOD = TerrainComponent::MaxLODLevels;
 							++passStats.UnloadedChunks;
 							continue;
 						}
@@ -643,13 +674,17 @@ void TerrainSystem::OnSubmit(entt::registry& registry, const vector<Scene*>& act
 							continue;
 						}
 
-						uint32 lod = chunk.CurrentLOD < TerrainComponent::MaxLODLevels ? chunk.CurrentLOD : 0u;
+						const uint32 prevPassLod = chunk.GetPassLOD(passKey, TerrainComponent::MaxLODLevels);
+						uint32 lod = prevPassLod < TerrainComponent::MaxLODLevels ? prevPassLod : 0u;
 						if (hasRefCamera)
 						{
-							lod = TerrainUtility::SelectChunkLOD(distance, chunk.CurrentLOD,
+							const f32 distance = TerrainUtility::ComputeDistanceToBoundingBox(refCameraPos, worldBounds);
+							lod = TerrainUtility::SelectChunkLOD(distance, prevPassLod,
 								terrain.LOD0Distance, terrain.LOD1Distance, terrain.LOD2Distance, terrain.LODHysteresis);
-							chunk.CurrentLOD = lod;
+							chunk.SetPassLOD(passKey, lod);
 						}
+						if (isPrimaryPass)
+							chunk.CurrentLOD = lod;
 
 						const std::shared_ptr<Mesh> chunkMesh = EnsureChunkLodMesh(terrain, chunk, lod);
 						if (!chunkMesh) continue;
@@ -670,7 +705,7 @@ void TerrainSystem::OnSubmit(entt::registry& registry, const vector<Scene*>& act
 						++passStats.LodChunkCounts[lod];
 					}
 
-					if (!target.isShadow && !recordedPrimaryStats)
+					if (isPrimaryPass)
 					{
 						terrain.ChunkStats = passStats;
 						recordedPrimaryStats = true;
@@ -714,7 +749,7 @@ void TerrainSystem::OnSubmit(entt::registry& registry, const vector<Scene*>& act
 			command.heightfield = baseHeightfield;
 			command.heightfield->gridMesh = terrain.GridMesh;
 
-			terrain.ChunkStats = { 1u, 1u, 1u, 0u, 0u, { 1u, 0u, 0u } };
+			terrain.ChunkStats = { 1u, 1u, 1u, 0u, 0u, { 1u, 0u, 0u, 0u } };
 			m_LastFrameStats.TotalChunks += 1u;
 			m_LastFrameStats.LoadedChunks += 1u;
 			m_LastFrameStats.VisibleChunks += 1u;
@@ -734,25 +769,60 @@ void TerrainSystem::UpdateTerrainSplatmap(TerrainComponent& terrain)
 	if (!terrain.IsSplatDirty || !terrain.SplatmapTexture) return;
 	RHI* rhi = Renderer::Get().GetRHI();
 	if (!rhi) return;
-	const uint32 vertexAxisCount = terrain.Resolution + 1;
-	RHITextureDesc desc{};
-	desc.width = vertexAxisCount;
-	desc.height = vertexAxisCount;
-	desc.format = ETextureFormat::R8G8B8A8_UNORM;
-	desc.dimension = ETextureDimension::Texture2D;
-	desc.usage = ETextureUsage::Sampler;
-	desc.data = terrain.SplatData.data();
-	desc.dataSize = static_cast<uint32>(terrain.SplatData.size());
-	bool uploaded = IsSuccess(rhi->UploadTextureData(terrain.SplatmapTexture.get(), desc));
-	// 레이어 4~7도 같은 표시로 함께 올린다(페인트는 두 평면을 한 번에 바꾼다).
+
+	uint32 axisCount = 0;
+	std::size_t sampleCount = 0;
+	if (!TerrainUtility::TryGetGridLayout(terrain.Resolution, axisCount, sampleCount) ||
+		terrain.SplatData.size() != sampleCount * 4)
+		return;
+
+	const PixelRect fullRegion{ 0, 0, axisCount, axisCount };
+	PixelRect region = terrain.SplatDirtyRegion.value_or(fullRegion);
+	if (region.IsEmpty() || region.maxX > axisCount || region.maxY > axisCount)
+		region = fullRegion;
+
+	const bool isFullUpload = region.minX == 0 && region.minY == 0 &&
+		region.maxX == axisCount && region.maxY == axisCount;
+
+	const auto uploadPlane = [&](RHITexture* texture, const std::vector<uint8>& planeData) -> bool
+		{
+			RHITextureDesc desc{};
+			desc.width = region.Width();
+			desc.height = region.Height();
+			desc.format = ETextureFormat::R8G8B8A8_UNORM;
+			desc.dimension = ETextureDimension::Texture2D;
+			desc.usage = ETextureUsage::Sampler;
+			desc.dataSize = static_cast<uint32>(static_cast<uint64>(desc.width) * desc.height * 4u);
+
+			std::vector<uint8> subData;
+			if (isFullUpload)
+			{
+				desc.data = const_cast<uint8*>(planeData.data());
+			}
+			else
+			{
+				subData.resize(desc.dataSize);
+				const std::size_t rowBytes = static_cast<std::size_t>(desc.width) * 4u;
+				for (uint32 row = 0; row < desc.height; ++row)
+				{
+					const std::size_t srcOffset = (static_cast<std::size_t>(region.minY + row) * axisCount + region.minX) * 4u;
+					std::copy_n(planeData.data() + srcOffset, rowBytes, subData.data() + static_cast<std::size_t>(row) * rowBytes);
+				}
+				desc.data = subData.data();
+			}
+			return IsSuccess(rhi->UploadTextureData(texture, desc, region.minX, region.minY));
+		};
+
+	bool uploaded = uploadPlane(terrain.SplatmapTexture.get(), terrain.SplatData);
+	// 레이어 4~7도 같은 영역으로 함께 올린다(페인트는 두 평면을 한 번에 바꾼다).
 	if (uploaded && terrain.SplatmapExtraTexture && terrain.SplatDataExtra.size() == terrain.SplatData.size())
-	{
-		desc.data = terrain.SplatDataExtra.data();
-		desc.dataSize = static_cast<uint32>(terrain.SplatDataExtra.size());
-		uploaded = IsSuccess(rhi->UploadTextureData(terrain.SplatmapExtraTexture.get(), desc));
-	}
+		uploaded = uploadPlane(terrain.SplatmapExtraTexture.get(), terrain.SplatDataExtra);
+
 	if (uploaded)
+	{
 		terrain.IsSplatDirty = false;
+		terrain.SplatDirtyRegion.reset();
+	}
 }
 
 void TerrainSystem::UpdateTerrainHoleMask(TerrainComponent& terrain)
@@ -766,17 +836,32 @@ void TerrainSystem::UpdateTerrainHoleMask(TerrainComponent& terrain)
 		terrain.AttributeData.size() != sampleCount)
 		return;
 
-	std::vector<uint8> holeMask;
-	BuildHoleMaskBytes(terrain.AttributeData, sampleCount, holeMask);
+	const PixelRect fullRegion{ 0, 0, axisCount, axisCount };
+	PixelRect region = terrain.AttributeDirtyRegion.value_or(fullRegion);
+	if (region.IsEmpty() || region.maxX > axisCount || region.maxY > axisCount)
+		region = fullRegion;
+
+	const uint8 holeAttr = static_cast<uint8>(ETerrainAttribute::Hole);
+	std::vector<uint8> holeMask(static_cast<std::size_t>(region.Width()) * region.Height());
+	for (uint32 row = 0; row < region.Height(); ++row)
+	{
+		const std::size_t srcRow = static_cast<std::size_t>(region.minY + row) * axisCount + region.minX;
+		const std::size_t dstRow = static_cast<std::size_t>(row) * region.Width();
+		for (uint32 col = 0; col < region.Width(); ++col)
+			holeMask[dstRow + col] = (terrain.AttributeData[srcRow + col] == holeAttr) ? 255u : 0u;
+	}
 
 	RHITextureDesc desc{};
-	desc.width = axisCount;
-	desc.height = axisCount;
+	desc.width = region.Width();
+	desc.height = region.Height();
 	desc.format = ETextureFormat::R8_UNORM;
 	desc.dimension = ETextureDimension::Texture2D;
 	desc.usage = ETextureUsage::Sampler;
 	desc.data = holeMask.data();
 	desc.dataSize = static_cast<uint32>(holeMask.size());
-	if (IsSuccess(rhi->UploadTextureData(terrain.HoleMaskTexture.get(), desc)))
+	if (IsSuccess(rhi->UploadTextureData(terrain.HoleMaskTexture.get(), desc, region.minX, region.minY)))
+	{
 		terrain.IsAttributeDirty = false;
+		terrain.AttributeDirtyRegion.reset();
+	}
 }

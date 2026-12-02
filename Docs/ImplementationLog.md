@@ -2,6 +2,16 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-02] 터레인·랜드스케이프 고도화 Phase L0: 코어 안정화 (워크트리 코드 반영, 빌드·테스트 미검증)
+
+- 작업 워크트리/브랜치: `.claude/worktrees/terrain-l0-stability` (`feat/terrain-l0-stability`), [계획서](TerrainLandscapeAdvancementPlan.md)
+- **L0-1 (청크 LOD 경계 크랙 방지)**: `TerrainUtility::CreateChunkGridMesh`에 `skirtDepth` 인자(기본 0.0f 하위 호환)를 추가해 4변 경계 스커트(바깥 법선 CW/RH 와인딩 일치)를 생성하고, `TerrainSystem::EnsureChunkLodMesh`에서 셀 간격·`MaxHeight` 기반 스커트 깊이를 전달했다. 기존 `terrainVS`/`terrainShadowDepthVS`/`motionVectorTerrainVS`의 `+ input.Position.y` 경로를 그대로 활용한다.
+- **L0-2 (다중 뷰포트 청크 상태 격리 및 4단계 LOD)**: `TerrainComponent::MaxLODLevels`를 4(0~3, step 1/2/4/8)로 확장하고 미사용 `LOD2Distance`를 `SelectChunkLOD`의 LOD2↔LOD3 임계치 및 히스테리시스에 연결했다. `TerrainChunkRuntime::PassLODs`로 패스별 이전 LOD를 격리하고, `TerrainSystem::OnSubmit`에서 모든 활성 참조 카메라 중 최소 거리로 프레임당 청크별 1회 스트리밍 로드/언로드를 판정하도록 분리해 다중 뷰포트 메시 스래싱을 차단했다.
+- **L0-3 (물리 Raycast 구멍 반영 및 청크 AABB 가속)**: `Collision::Raycast(..., TerrainComponent&, ...)`에서 `ETerrainAttribute::Hole` 정점이 포함된 삼각형을 건너뛰어 렌더링·내비게이션과 SSOT 정합성을 맞췄다. 매 호출 전체 `HeightData` 스캔 및 `xCoordinates`/`zCoordinates` 동적 배열 할당을 제거하고, 청크 AABB 교차 거리순 정렬·조기 탈출과 등간격 산술 셀 클램핑으로 후보 셀만 검사하도록 개선했다.
+- **L0-4 (스플랫/구멍 부분 업로드 및 그림자 구멍 픽셀 절단)**: `TerrainComponent`에 `SplatDirtyRegion`/`AttributeDirtyRegion`과 `MarkSplatDirty`/`MarkAttributeDirty`를 추가하고, `ApplyPaint`/`ApplyAttributePaint`/`TerrainDataFile`/`TerrainSystem`에 부분 GPU 업로드(`UploadTextureData(..., x, y)`)를 연결했다. 그림자 패스의 정점 NaN 구멍 폐기를 제거하고 `terrainShadowDepthPS.hlsl`(픽셀 단위 `terrainHoleMask >= 0.5` `clip(-1)`)을 신설해 `TerrainMaterial.bammat.json`에 연결했다.
+- **L0-5 (회귀 테스트 확장)**: `TerrainDataCheck`에 스커트 메시 정점/인덱스/바운드, 4단계 LOD 히스테리시스, 패스별 LOD 격리, `Hole` Raycast 통과(비청크·청크 가속 경로 일치), 스플랫/속성 `DirtyRegion` 병합 검사를 추가했다.
+- **검증**: AI는 빌드·테스트를 실행하지 않았다. 사용자가 워크트리에서 `CompileShaders`, `Editor`, `Client`, `TerrainDataCheck` 빌드 및 CTest·실환경 확인을 수행한다.
+
 ### [2026-12-02] 이벤트 바인딩 7-2단계: 프리팹·복사 안 엔티티 참조 재매핑 (사용자 확인)
 
 - 조사 결과: 프리팹·클립보드 쓰기에서 `SceneEntityReference`는 항상 0이 되었고, 인스턴스화 재매핑과 삭제 시 참조 정리는 컴포넌트 최상위 프로퍼티만 봤다. `EventBindingComponent::bindings[i].targetEntity`처럼 vector 안 구조체의 참조는 처리되지 않았다.
