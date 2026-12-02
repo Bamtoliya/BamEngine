@@ -2,6 +2,12 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-02] 이벤트 바인딩 7-1단계: 대상 엔티티 지정 (PIE 확인)
+
+- `EventBinding::targetEntity`(`SceneEntityReference`, 기존 로캘 키 `PROP_TARGET_ENTITY` 재사용, `ALLOW_MISSING`). 비어 있으면 바인딩이 붙은 엔티티 자신이다. Script·Graph 대상은 이 엔티티에서 실행하고, Function 대상은 `EventBindingSystem::GetCurrentTarget()`으로 읽는다. 대상을 찾지 못하면 경고 로그를 남기고 그 바인딩만 건너뛴다.
+- 인스펙터: 엔티티 지정은 기존 `SceneEntityReference` 피커와 계층 패널 드래그를 그대로 쓴다. Graph·Script 후보 제공 함수가 `(kind, targetId)`를 받아 대상 엔티티의 그래프·스크립트에서 후보를 고른다(`ReflectionPropertyDrawer`, `InspectorPanel`).
+- 검증: 사용자 PIE에서 씬 안 참조로 의도대로 동작 확인. 프리팹·복사 안 참조는 7-2.
+
 ### [2026-12-02] 이벤트 바인딩 6단계 완료: 값 인자·상수 인자 (PIE 확인)
 
 - 함수 매개변수가 아니라 컨텍스트 접근자로 전달한다. `EventBindingSystem::GetCurrentValue()`는 소스가 준 값(`Collision.*`은 `glm::length(relativeVelocity)`, 트리거·UI 클릭은 0), `GetCurrentConstant()`는 실행 중인 바인딩의 `EventBinding::constant`(인스펙터 편집, `ALLOW_MISSING`, 기본 0)다. `Dispatch`에 `float value = 0.f` 인자를 추가했다. 로캘 키 `PROP_EVENT_CONSTANT`는 `Engine.csv`.

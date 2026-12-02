@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ComponentAnnotations.h"
+#include "SceneEntityReference.h"
 #include <string>
 #include <vector>
 
@@ -30,6 +31,11 @@ namespace Engine
         // Function: EVENT_CALLABLE 함수 id, Script: 메서드 이름, Graph: 이벤트 태그. 이름 문자열로만 저장해 모듈 언로드와 프리팹에 안전하다.
         PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_EVENT_TARGET"))
         std::string target;
+
+        // Script·Graph 대상을 실행할 엔티티. 비어 있으면 바인딩이 붙은 엔티티 자신이다.
+        // 프리팹·복사에서는 같은 서브트리 안 참조만 유지되고 밖을 가리키면 0이 된다(SceneArchive 재매핑).
+        PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_TARGET_ENTITY"))
+        SceneEntityReference targetEntity;
 
         // 상수 인자: 대상이 EventBindingSystem::GetCurrentConstant()로 읽는다. 값 인자(이벤트가 주는 값)는 GetCurrentValue().
         PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_EVENT_CONSTANT"))

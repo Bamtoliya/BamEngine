@@ -29,6 +29,7 @@ public:
     static Scene* GetCurrentScene();
     static entt::entity GetCurrentSelf();   // 이벤트를 받은 엔티티
     static entt::entity GetCurrentOther();  // 상대 엔티티(없으면 null)
+    static entt::entity GetCurrentTarget(); // 바인딩의 대상 엔티티(targetEntity, 비어 있으면 self)
     static float GetCurrentValue();         // 값 인자: 이벤트 소스가 준 값(Collision.*은 상대 속력). 주지 않으면 0
     static float GetCurrentConstant();      // 상수 인자: 지금 실행 중인 바인딩의 constant
 

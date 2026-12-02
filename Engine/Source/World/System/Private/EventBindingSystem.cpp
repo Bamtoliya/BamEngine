@@ -20,6 +20,7 @@ namespace
         Engine::Scene* scene = nullptr;
         entt::entity self = entt::null;
         entt::entity other = entt::null;
+        entt::entity target = entt::null;
         float value = 0.f;
         float constant = 0.f;
     };
@@ -75,20 +76,33 @@ void EventBindingSystem::Dispatch(Scene& scene, entt::entity self, entt::entity 
 
     // 함수가 컴포넌트를 바꾸거나 엔티티를 지울 수 있으므로 사본을 순회한다.
     const auto bindings = component->bindings;
-    const ContextScope scope(EventContext{ &scene, self, other, value, 0.f });
+    const ContextScope scope(EventContext{ &scene, self, other, self, value, 0.f });
     for (const auto& binding : bindings)
     {
         if (!binding.enabled || binding.event != eventName || binding.target.empty()) continue;
+        entt::entity target = self;
+        if (binding.targetEntity.PersistentId != 0)
+        {
+            const auto* entity = scene.FindEntityById(binding.targetEntity.PersistentId);
+            if (!entity)
+            {
+                BAM_LOG(Warn, "EventBinding", "Dispatch", "Target entity {} for '{}' not found; binding skipped.", binding.targetEntity.PersistentId, binding.target);
+                continue;
+            }
+            target = entity->GetEntityHandle();
+        }
+        t_Context.target = target;
         t_Context.constant = binding.constant;
         if (binding.kind == EEventBindingKind::Function) InvokeFunction(binding.target);
-        else if (binding.kind == EEventBindingKind::Graph) GraphSystem::DispatchCustomEvent(&scene, self, binding.target);
-        else if (binding.kind == EEventBindingKind::Script) NativeScriptSystem::InvokeEventMethod(scene, self, binding.target);
+        else if (binding.kind == EEventBindingKind::Graph) GraphSystem::DispatchCustomEvent(&scene, target, binding.target);
+        else if (binding.kind == EEventBindingKind::Script) NativeScriptSystem::InvokeEventMethod(scene, target, binding.target);
     }
 }
 
 Scene* EventBindingSystem::GetCurrentScene() { return t_Context.scene; }
 entt::entity EventBindingSystem::GetCurrentSelf() { return t_Context.self; }
 entt::entity EventBindingSystem::GetCurrentOther() { return t_Context.other; }
+entt::entity EventBindingSystem::GetCurrentTarget() { return t_Context.target; }
 float EventBindingSystem::GetCurrentValue() { return t_Context.value; }
 float EventBindingSystem::GetCurrentConstant() { return t_Context.constant; }
 

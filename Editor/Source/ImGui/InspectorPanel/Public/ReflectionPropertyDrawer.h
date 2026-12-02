@@ -52,13 +52,13 @@ namespace Editor
     class EventBindingGraphTagsScope
     {
     public:
-        explicit EventBindingGraphTagsScope(const std::function<std::vector<std::string>(Engine::EEventBindingKind)>* provider);
+        explicit EventBindingGraphTagsScope(const std::function<std::vector<std::string>(Engine::EEventBindingKind, std::uint64_t)>* provider);
         ~EventBindingGraphTagsScope();
         EventBindingGraphTagsScope(const EventBindingGraphTagsScope&) = delete;
         EventBindingGraphTagsScope& operator=(const EventBindingGraphTagsScope&) = delete;
 
     private:
-        const std::function<std::vector<std::string>(Engine::EEventBindingKind)>* m_Previous;
+        const std::function<std::vector<std::string>(Engine::EEventBindingKind, std::uint64_t)>* m_Previous;
     };
 
     class ReflectionPropertyDrawer

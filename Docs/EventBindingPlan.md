@@ -109,6 +109,7 @@ EventBinding
 | 4 | 그래프 대상(`Event.OnCustomEvent`, `DispatchCustomEvent`) | **완료** (`da223c6c`) | PIE 확인 완료 |
 | 5 | 리플렉션 `InvokeDynamic` 추가 → Native Script 대상(`EVENT_METHOD`) 및 게임 모듈 자동 Glob 파이프라인 | **커밋 완료** (`1bf0b613`) | 사용자 확인 보고(항목별 로그·외부 SDK 경로 미검증) |
 | 6 | 충돌 소스(`Collision.Enter/Stay/Exit`), 값 인자(`ValueChanged`), 상수 인자 | **완료** | 충돌 소스: 부딪힐 때 한 번 호출, 양쪽 엔티티 각자 호출 확인. 값 인자(충돌 상대 속력)·상수 인자: `Stage.LogEventArgs` 로그로 확인. `Collision.Stay/Exit` 개별 보고 없음 |
+| 7-1 | 대상 엔티티 지정: `EventBinding::targetEntity`(`SceneEntityReference`, 기존 인스펙터 피커·하이어라키 드래그 재사용, 비면 자기 자신). Script·Graph는 그 엔티티에서 실행, `GetCurrentTarget()`, 인스펙터 후보도 대상 엔티티 기준. 대상을 찾지 못하면 경고 후 그 바인딩만 건너뜀 | **완료(PIE 확인)** | 씬 안 참조 확인. 프리팹 내부 참조는 7-2 |
 
 1단계는 리플렉션 라이브러리를 건드리지 않고 기존 동적 자유 함수 호출만으로 가능해서 가장 작다. 5단계가 리플렉션 변경을 요구하므로 마지막에 둔다.
 

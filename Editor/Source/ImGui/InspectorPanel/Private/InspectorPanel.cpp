@@ -1157,10 +1157,15 @@ void InspectorPanel::DrawEntityProperties(Engine::Entity& entity)
 		else if (const auto* socket = world.try_get<Engine::SocketAttachmentComponent>(handle); socket && object.Is<Engine::SocketAttachmentComponent>())
 			boneSkeleton = FindEntitySkeleton(world, socket->targetEntity);
 		const BoneNameSkeletonScope boneNameScope(boneSkeleton);
-		// 이벤트 바인딩의 Graph·Script 대상 후보는 이 엔티티의 그래프·스크립트에서 고른다.
-		std::function<std::vector<std::string>(Engine::EEventBindingKind)> eventGraphTags;
+		// 이벤트 바인딩의 Graph·Script 대상 후보는 대상 엔티티(targetEntity, 0이면 이 엔티티)의 그래프·스크립트에서 고른다.
+		std::function<std::vector<std::string>(Engine::EEventBindingKind, std::uint64_t)> eventGraphTags;
 		if (object.Is<Engine::EventBindingComponent>())
-			eventGraphTags = [&world, handle](Engine::EEventBindingKind kind) { return Engine::EventBindingSystem::GetTargetCandidates(kind, &world, handle); };
+			eventGraphTags = [scene, &world, handle](Engine::EEventBindingKind kind, std::uint64_t targetId)
+			{
+				const auto* target = targetId != 0 ? scene->FindEntityById(targetId) : nullptr;
+				const auto entity = targetId == 0 ? handle : target ? target->GetEntityHandle() : entt::null;
+				return Engine::EventBindingSystem::GetTargetCandidates(kind, &world, entity);
+			};
 		const EventBindingGraphTagsScope eventGraphTagsScope(eventGraphTags ? &eventGraphTags : nullptr);
 		if (entry)
 		{

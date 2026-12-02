@@ -128,7 +128,7 @@ namespace
     }
 
     const Engine::Skeleton* s_BoneNameSkeleton = nullptr;
-    const std::function<std::vector<std::string>(Engine::EEventBindingKind)>* s_EventBindingGraphTags = nullptr;
+    const std::function<std::vector<std::string>(Engine::EEventBindingKind, std::uint64_t)>* s_EventBindingGraphTags = nullptr;
 
     void DrawClippedStringTooltip(std::string_view text)
     {
@@ -1164,7 +1164,7 @@ namespace Editor
 		s_BoneNameSkeleton = m_Previous;
 	}
 
-	EventBindingGraphTagsScope::EventBindingGraphTagsScope(const std::function<std::vector<std::string>(Engine::EEventBindingKind)>* provider)
+	EventBindingGraphTagsScope::EventBindingGraphTagsScope(const std::function<std::vector<std::string>(Engine::EEventBindingKind, std::uint64_t)>* provider)
 		: m_Previous(s_EventBindingGraphTags)
 	{
 		s_EventBindingGraphTags = provider;
@@ -2152,12 +2152,16 @@ namespace Editor
 				const auto kindValue = kindProperty ? kindProperty->TryReadValue(object).Value : reflection::ValueView{};
 				const auto* kindPointer = kindValue.Get<Engine::EEventBindingKind>();
 				const auto kind = kindPointer ? *kindPointer : Engine::EEventBindingKind::Function;
+				const auto* targetEntityProperty = type ? type->FindProperty("targetEntity") : nullptr;
+				const auto targetEntityValue = targetEntityProperty ? targetEntityProperty->TryReadValue(object).Value : reflection::ValueView{};
+				const auto* targetEntity = targetEntityValue.Get<Engine::SceneEntityReference>();
+				const std::uint64_t targetId = targetEntity ? targetEntity->PersistentId : 0;
 				const auto emptyMessage = kind == Engine::EEventBindingKind::Function ? LOCAL("Inspector.EventBindingNoFunctions") :
 					kind == Engine::EEventBindingKind::Script ? LOCAL("Inspector.EventBindingNoScriptMethods") :
 					LOCAL("Inspector.EventBindingNoGraphEvents");
 				// Graph·Script 후보는 이 바인딩이 붙은 엔티티의 그래프·스크립트에서 오므로 컴포넌트를 그리는 쪽이 준 함수로 얻는다.
 				const auto choices = kind != Engine::EEventBindingKind::Function
-					? (s_EventBindingGraphTags && *s_EventBindingGraphTags ? (*s_EventBindingGraphTags)(kind) : std::vector<std::string>{})
+					? (s_EventBindingGraphTags && *s_EventBindingGraphTags ? (*s_EventBindingGraphTags)(kind, targetId) : std::vector<std::string>{})
 					: Engine::EventBindingSystem::GetTargetCandidates(kind);
 				changed = DrawReflectionPropertyEditor(property, object, *current, canEdit, [&](std::string& candidate)
 				{
