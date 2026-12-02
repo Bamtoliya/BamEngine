@@ -1,6 +1,7 @@
 ﻿#pragma once
 
 #include <imgui.h>
+#include <string>
 
 namespace EditorUI
 {
@@ -131,8 +132,17 @@ namespace EditorUI
     // 새 행을 시작하고 라벨 열에 번역된 텍스트를 그린다. 잘리면 '...'으로 축약하고 호버 시 전체 이름과 detail을 툴팁으로 보여준다.
     void PropertyLabel(const char* text, const char* detail = nullptr, float reservedRightWidth = 0.0f);
 
+    // UTF-8 안전하게 maxWidth 안에 맞도록 '...'으로 축약한 문자열을 반환한다.
+    std::string EllipsizeText(const char* text, float maxWidth, bool* outClipped = nullptr);
+
     // 가용 폭을 넘는 텍스트를 UTF-8 안전하게 '...'으로 축약해 표시하고, 잘린 경우 호버 시 전체 텍스트를 툴팁으로 보여준다.
     void TextEllipsis(const char* text, float maxWidth = 0.0f, const char* tooltipDetail = nullptr);
+    void TextEllipsisDisabled(const char* text, float maxWidth = 0.0f, const char* tooltipDetail = nullptr);
+    void TextEllipsisColored(const ImVec4& color, const char* text, float maxWidth = 0.0f, const char* tooltipDetail = nullptr);
+
+    // 주어진 사각형 정중앙에 글리프의 실제 잉크 경계(X0..X1, Y0..Y1) 기준으로 아이콘/문자열을 그린다.
+    void DrawCenteredGlyph(ImDrawList* drawList, const ImVec2& rectMin, const ImVec2& rectMax,
+        const char* text, ImU32 color, float fontSize = 0.0f);
 
     // 드래그 선택 및 Ctrl+C 복사가 가능한 읽기 전용 텍스트 필드. 내용이 잘리면 호버 시 전체 텍스트를 툴팁으로 보여준다.
     void ReadOnlyTextField(const char* id, const char* text, float width = -FLT_MIN);

@@ -582,8 +582,10 @@ Editor는 프로젝트의 대상 플랫폼과 빌드 구성을 선택하고
 - 라벨 컬럼의 초기 폭(`ImGuiTableColumnFlags_WidthFixed`)은 현재 글꼴의 라벨 폭과 스타일 여백을 기준으로 정한다. 값 컬럼은 `ImGuiTableColumnFlags_WidthStretch`로 남은 폭을 채운다.
 - 사용자가 마우스로 경계선을 조절할 수 있도록 `ImGuiTableFlags_Resizable`을 항상 유지한다.
 
-### 2. 텍스트 잘림 동적 감지와 호버 툴팁 (Tooltip on Overflow)
-- 다국어 번역(긴 한글 구문)이나 긴 식별자로 인해 텍스트가 컬럼 너비를 초과(`CalcTextSize().x > availWidth`)할 경우를 감지하여 마우스 호버 시 전체 이름과 타입 정보를 담은 통합 툴팁을 필수로 제공한다.
+### 2. 텍스트 잘림 생략(`...`)과 호버 툴팁 (Ellipsis & Tooltip on Overflow)
+- 창폭·컬럼폭·버튼폭을 초과할 수 있는 단일 행 텍스트(경로, 파일명, 에셋 URI, 엔티티/노드/클립 이름, 테이블 셀, 상태바 문구, 콤보·버튼 라벨)는 경계에서 임의로 잘라내지 않는다.
+- 원칙적으로 `EditorUI::TextEllipsis` / `EditorUI::EllipsizeText`를 사용해 UTF-8 안전하게 말줄임표(`...`)로 축약하고, 잘린 텍스트에 마우스를 올리면(`ImGuiHoveredFlags_AllowWhenDisabled` 포함) 전체 문구와 부가 정보를 툴팁으로 표시한다.
+- 여러 줄 안내·오류 문구는 `ImGui::TextWrapped` / `PushTextWrapPos`로 줄바꿈하고, 복사가 필요한 경로는 `EditorUI::ReadOnlyTextField`를 사용한다.
 - 라벨 우측에 자물쇠나 리셋 등의 아이콘 버튼이 배치될 경우, 예약된 우측 너비(`reservedRightWidth`)를 제외한 순수 가용 폭을 기준으로 잘림을 판별한다.
 
 ### 3. 복합 툴바 및 버튼 목록의 자동 개행 (Flow / Wrap Layout)
@@ -645,6 +647,11 @@ Editor는 프로젝트의 대상 플랫폼과 빌드 구성을 선택하고
 
 ### 4. 도구 모음 및 액션 버튼 (Toolbars & Action Buttons)
 - **아이콘 버튼 규격**: 일반 툴바는 `EditorUI::GetIconButtonSize()`로 프레임 높이와 실제 글리프·패딩을 함께 반영한다. 표/리스트 행은 `SmallIconButton`의 작은 규격을 사용하며 열의 예약 폭도 같은 크기로 구한다. 고정 높이 영역은 버튼 크기 변경과 함께 영역 높이를 갱신한다.
+- **버튼 정중앙 정렬 및 공통 위젯 일원화**:
+  - 모든 FontAwesome 아이콘 버튼과 텍스트 버튼은 개별 `ImGui::Button`/`ImGui::SmallButton`을 직접 호출하지 않고 `EditorUI::IconButton`, `EditorUI::SmallIconButton`, `EditorUI::TextButton`/`TextButtonRaw`, `EditorUI::DialogButtonBar`를 사용한다.
+  - 단독 FA 아이콘 버튼은 `AdvanceX × FontSize`가 아니라 실제 글리프 잉크 경계(`ImFontGlyph::X0..X1, Y0..Y1`)를 기준으로 버튼 박스의 가로·세로 정중앙에 배치한다.
+  - 텍스트 버튼(아이콘+텍스트 포함)은 버튼 박스의 가로·세로 정중앙에 배치하며, 가용 폭이 부족하면 버튼 폭을 가용 폭으로 클램핑하고 텍스트를 `...`로 축약한 뒤 호버 시 전체 라벨(및 툴팁·단축키)을 표시한다.
+  - FontAwesome 머지 폰트 크기는 고정 픽셀(`16.0f`)로 하드코딩하지 않고 기본 폰트 크기에 비례하도록 로드한다.
 - **토글(Toggle) 상태 피드백**: 활성화된 도구나 토글 버튼은 `ImGuiCol_ButtonActive` 또는 액센트 하이라이트 색상을 유지하여 현재 켜져 있음을 명확히 시각화한다.
 - **툴팁 및 힌트 연동**: 모든 액션 버튼은 마우스 호버 시 기능 설명 툴팁을 제공해야 하며, 바인딩된 단축키가 있을 경우 `ShortcutManager::Get().GetShortcutHint()`를 통해 동적 단축키를 함께 표시한다.
 

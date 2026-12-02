@@ -1,6 +1,7 @@
 ﻿#include "Editor_Includes.h"
 #include "EditorUI.h"
 #include "InputManager.h"
+#include <cmath>
 #include <imgui.h>
 #include <imgui_internal.h>
 
@@ -147,6 +148,76 @@ namespace
         const auto& padding = ImGui::GetStyle().FramePadding;
         return ImVec2(std::max(padding.x, fontSize * 0.45f), std::max(padding.y, fontSize * 0.2f));
     }
+
+    bool MeasureVisualInkBounds(const char* text, float fontSize, ImVec2& outMin, ImVec2& outMax)
+    {
+        if (!text || text[0] == '\0')
+            return false;
+        ImFont* font = ImGui::GetFont();
+        ImFontBaked* baked = font->GetFontBaked(fontSize);
+        if (!baked)
+            return false;
+
+        const float scale = (baked->Size > 0.0f) ? (fontSize / baked->Size) : 1.0f;
+        float penX = 0.0f;
+        float minX = FLT_MAX, minY = FLT_MAX;
+        float maxX = -FLT_MAX, maxY = -FLT_MAX;
+        bool hasVisible = false;
+
+        const char* p = text;
+        const char* end = text + std::strlen(text);
+        while (p < end)
+        {
+            unsigned int codepoint = 0;
+            const int bytes = ImTextCharFromUtf8(&codepoint, p, end);
+            if (bytes <= 0) break;
+            p += bytes;
+
+            if (const ImFontGlyph* glyph = baked->FindGlyph(static_cast<ImWchar>(codepoint)))
+            {
+                if (glyph->Visible)
+                {
+                    minX = std::min(minX, penX + glyph->X0 * scale);
+                    minY = std::min(minY, glyph->Y0 * scale);
+                    maxX = std::max(maxX, penX + glyph->X1 * scale);
+                    maxY = std::max(maxY, glyph->Y1 * scale);
+                    hasVisible = true;
+                }
+                penX += glyph->AdvanceX * scale;
+            }
+        }
+        if (!hasVisible)
+            return false;
+        outMin = ImVec2(minX, minY);
+        outMax = ImVec2(maxX, maxY);
+        return true;
+    }
+}
+
+void EditorUI::DrawCenteredGlyph(ImDrawList* drawList, const ImVec2& rectMin, const ImVec2& rectMax,
+    const char* text, ImU32 color, float fontSize)
+{
+    if (!drawList || !text || text[0] == '\0')
+        return;
+    ImFont* font = ImGui::GetFont();
+    const float actualSize = (fontSize > 0.0f) ? fontSize : ImGui::GetFontSize();
+    const ImVec2 boxCenter((rectMin.x + rectMax.x) * 0.5f, (rectMin.y + rectMax.y) * 0.5f);
+
+    ImVec2 inkMin, inkMax;
+    ImVec2 drawPos;
+    if (MeasureVisualInkBounds(text, actualSize, inkMin, inkMax))
+    {
+        const ImVec2 inkCenter((inkMin.x + inkMax.x) * 0.5f, (inkMin.y + inkMax.y) * 0.5f);
+        drawPos = ImVec2(std::floor(boxCenter.x - inkCenter.x + 0.5f), std::floor(boxCenter.y - inkCenter.y + 0.5f));
+    }
+    else
+    {
+        const ImVec2 textSize = font->CalcTextSizeA(actualSize, FLT_MAX, 0.0f, text);
+        drawPos = ImVec2(std::floor(boxCenter.x - textSize.x * 0.5f + 0.5f), std::floor(boxCenter.y - textSize.y * 0.5f + 0.5f));
+    }
+
+    const ImVec4 clipRect(rectMin.x, rectMin.y, rectMax.x, rectMax.y);
+    drawList->AddText(font, actualSize, drawPos, color, text, nullptr, 0.0f, &clipRect);
 }
 
 ImVec2 EditorUI::GetIconButtonSize(const char* icon, bool compact)
@@ -203,15 +274,19 @@ bool EditorUI::IconButton(const char* id, const char* icon, const char* tooltipK
     if (!options.NoWrap && ImGui::GetContentRegionAvail().x < size.x)
         return false;
 
-    const std::string label = std::string(icon) + "###" + id;
+    const std::string buttonId = std::string("###") + id;
     const float compactPadding = ImGui::GetFontSize() * 0.15f;
     ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, options.Compact ? ImVec2(compactPadding, compactPadding) : IconPadding());
     ImGui::BeginDisabled(!options.Enabled);
     if (options.Active)
         ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
-    const bool pressed = ImGui::Button(label.c_str(), size);
+    const bool pressed = ImGui::Button(buttonId.c_str(), size);
     if (options.Active)
         ImGui::PopStyleColor();
+
+    EditorUI::DrawCenteredGlyph(ImGui::GetWindowDrawList(), ImGui::GetItemRectMin(), ImGui::GetItemRectMax(),
+        icon, ImGui::GetColorU32(ImGuiCol_Text));
+
     if (tooltipKey && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
     {
         const auto tooltip = LOCAL(tooltipKey);
@@ -240,19 +315,28 @@ ImVec2 EditorUI::GetTextButtonSize(const char* text, const TextButtonOptions& op
 bool EditorUI::TextButtonRaw(const char* id, const char* text, const TextButtonOptions& options)
 {
     const std::string display = BuildTextButtonDisplay(text, options.Icon);
-    const ImVec2 textSize = ImGui::CalcTextSize(display.c_str());
+    const ImVec2 fullTextSize = ImGui::CalcTextSize(display.c_str());
     const ImVec2 padding = TextButtonPadding();
-    const float naturalWidth = textSize.x + padding.x * 2.0f;
-    const float baseHeight = std::max(ImGui::GetFrameHeight(), textSize.y + padding.y * 2.0f);
+    const float naturalWidth = fullTextSize.x + padding.x * 2.0f;
+    const float baseHeight = std::max(ImGui::GetFrameHeight(), fullTextSize.y + padding.y * 2.0f);
     const float height = options.Height > 0.0f ? std::max(baseHeight, options.Height) : baseHeight;
 
     float width = std::max(naturalWidth, options.MinWidth);
-    if (options.FullWidth)
-        width = std::max(std::max(1.0f, ImGui::GetContentRegionAvail().x), options.MinWidth);
-    else if (options.SameLine)
+    if (!options.FullWidth && options.SameLine)
         SameLineIfFits(width);
 
-    const std::string label = (id && id[0] != '\0') ? (display + "###" + id) : display;
+    const float availWidth = std::max(1.0f, ImGui::GetContentRegionAvail().x);
+    if (options.FullWidth)
+        width = availWidth;
+    else
+        width = std::min(width, availWidth);
+
+    const float innerWidth = std::max(1.0f, width - padding.x * 2.0f);
+    bool textClipped = false;
+    const std::string rendered = EditorUI::EllipsizeText(display.c_str(), innerWidth, &textClipped);
+    const ImVec2 renderedSize = ImGui::CalcTextSize(rendered.c_str());
+
+    const std::string buttonId = (id && id[0] != '\0') ? (std::string("###") + id) : (std::string("##") + display);
     ImGui::BeginDisabled(!options.Enabled);
 
     int pushedColors = 0;
@@ -276,12 +360,20 @@ bool EditorUI::TextButtonRaw(const char* id, const char* text, const TextButtonO
         pushedColors = 1;
     }
 
-    const bool pressed = ImGui::Button(label.c_str(), ImVec2(width, height));
+    const bool pressed = ImGui::Button(buttonId.c_str(), ImVec2(width, height));
 
     if (pushedColors > 0)
         ImGui::PopStyleColor(pushedColors);
 
-    const bool textClipped = (width - ImGui::GetStyle().FramePadding.x * 2.0f) < textSize.x - 0.5f;
+    const ImVec2 rectMin = ImGui::GetItemRectMin();
+    const ImVec2 rectMax = ImGui::GetItemRectMax();
+    const ImVec2 textPos(
+        std::floor((rectMin.x + rectMax.x - renderedSize.x) * 0.5f + 0.5f),
+        std::floor((rectMin.y + rectMax.y - renderedSize.y) * 0.5f + 0.5f));
+    const ImVec4 clipRect(rectMin.x + padding.x * 0.5f, rectMin.y, rectMax.x - padding.x * 0.5f, rectMax.y);
+    ImGui::GetWindowDrawList()->AddText(ImGui::GetFont(), ImGui::GetFontSize(), textPos,
+        ImGui::GetColorU32(ImGuiCol_Text), rendered.c_str(), nullptr, 0.0f, &clipRect);
+
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
     {
         std::string tooltip;
@@ -291,6 +383,9 @@ bool EditorUI::TextButtonRaw(const char* id, const char* text, const TextButtonO
             tooltip = LOCAL(options.TooltipKey);
         else if (textClipped && !display.empty())
             tooltip = display;
+
+        if (textClipped && !display.empty() && !tooltip.empty() && tooltip != display)
+            tooltip = display + "\n" + tooltip;
 
         if (!tooltip.empty())
         {
@@ -500,7 +595,7 @@ namespace
         outClipped = false;
         if (!text || text[0] == '\0')
             return {};
-        if (maxWidth <= 0.0f || ImGui::CalcTextSize(text).x <= maxWidth)
+        if (maxWidth <= 0.0f || ImGui::CalcTextSize(text).x <= maxWidth + 0.5f)
             return text;
 
         outClipped = true;
@@ -535,6 +630,15 @@ namespace
     }
 }
 
+std::string EditorUI::EllipsizeText(const char* text, float maxWidth, bool* outClipped)
+{
+    bool clipped = false;
+    std::string result = TruncateTextWithEllipsis(text, maxWidth, clipped);
+    if (outClipped)
+        *outClipped = clipped;
+    return result;
+}
+
 void EditorUI::TextEllipsis(const char* text, float maxWidth, const char* tooltipDetail)
 {
     if (!text) text = "";
@@ -544,7 +648,7 @@ void EditorUI::TextEllipsis(const char* text, float maxWidth, const char* toolti
     const bool hasDetail = tooltipDetail != nullptr && tooltipDetail[0] != '\0';
 
     ImGui::TextUnformatted(display.c_str());
-    if ((isClipped || hasDetail) && ImGui::IsItemHovered())
+    if ((isClipped || hasDetail) && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
     {
         ImGui::BeginTooltip();
         ImGui::PushTextWrapPos(ImGui::GetFontSize() * 35.0f);
@@ -554,6 +658,20 @@ void EditorUI::TextEllipsis(const char* text, float maxWidth, const char* toolti
         ImGui::PopTextWrapPos();
         ImGui::EndTooltip();
     }
+}
+
+void EditorUI::TextEllipsisDisabled(const char* text, float maxWidth, const char* tooltipDetail)
+{
+    ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+    TextEllipsis(text, maxWidth, tooltipDetail);
+    ImGui::PopStyleColor();
+}
+
+void EditorUI::TextEllipsisColored(const ImVec4& color, const char* text, float maxWidth, const char* tooltipDetail)
+{
+    ImGui::PushStyleColor(ImGuiCol_Text, color);
+    TextEllipsis(text, maxWidth, tooltipDetail);
+    ImGui::PopStyleColor();
 }
 
 void EditorUI::ReadOnlyTextField(const char* id, const char* text, float width)

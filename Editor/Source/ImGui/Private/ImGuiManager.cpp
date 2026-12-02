@@ -239,6 +239,7 @@ EResult ImGuiManager::Initialize(void* arg)
 	{
 		fmt::print(stderr, "Font file not found: {}\n", fontPath.string());
 	}
+	const float iconFontSize = std::round(fontSize * 0.85f);
 	for (const auto& filePath : iconsFontPaths)
 	{
 		if (std::filesystem::exists(filePath))
@@ -246,9 +247,10 @@ EResult ImGuiManager::Initialize(void* arg)
 			ImFontConfig iconsConfig;
 			iconsConfig.MergeMode = true;
 			iconsConfig.PixelSnapH = true;
+			iconsConfig.GlyphMinAdvanceX = iconFontSize;
 			static const ImWchar icons_ranges[] = { ICON_MIN_FA, ICON_MAX_FA, 0 };
 			const auto utf8IconPath = filePath.u8string();
-			io.Fonts->AddFontFromFileTTF(reinterpret_cast<const char*>(utf8IconPath.c_str()), 16.0f, &iconsConfig, icons_ranges);
+			io.Fonts->AddFontFromFileTTF(reinterpret_cast<const char*>(utf8IconPath.c_str()), iconFontSize, &iconsConfig, icons_ranges);
 		}
 		else
 		{
