@@ -1009,6 +1009,92 @@ int CheckProceduralFoliageAndResnap()
 	return 0;
 }
 
+// Phase L6: 비파괴 Heightfield 레시피 결정성·월드 연속 멀티 타일 경계 일치·바이옴 자동 스플랫 검증
+int CheckProceduralRecipeAndBiomes()
+{
+	using namespace Engine;
+
+	// 1. L6-1 레시피 결정성 (Mountain 프리셋: DomainWarp + Ridged + fBM + ThermalErosion)
+	{
+		TerrainComponent a = MakeBrushTerrain();
+		TerrainComponent b = MakeBrushTerrain();
+		const auto recipe = TerrainUtility::MakeProceduralRecipePreset(0u, 777u);
+		if (!TerrainUtility::EvaluateProceduralRecipe(a, recipe, vec2(0.0f)) ||
+			!TerrainUtility::EvaluateProceduralRecipe(b, recipe, vec2(0.0f)) ||
+			a.HeightData != b.HeightData)
+			return Fail("Procedural landscape recipe must be deterministic.");
+		for (f32 h : a.HeightData)
+			if (!std::isfinite(h) || h < 0.0f || h > 1.0f)
+				return Fail("Procedural recipe produced out-of-range height.");
+	}
+
+	// 2. L6-3 월드 좌표 연속성: 인접 타일 (0,0)과 (1,0)의 공유 경계 높이가 심 동기화 없이도 정확히 일치해야 한다.
+	{
+		TerrainProceduralRecipe seamlessRecipe{};
+		seamlessRecipe.BaseHeight = 0.1f;
+		TerrainProceduralOp warp{};
+		warp.Type = ETerrainProceduralOpType::DomainWarp;
+		warp.Seed = 55u; warp.Frequency = 0.04f; warp.ParamA = 4.0f;
+		seamlessRecipe.Ops.push_back(warp);
+		TerrainProceduralOp fbm{};
+		fbm.Type = ETerrainProceduralOpType::Fbm;
+		fbm.Blend = ETerrainOpBlendMode::Add;
+		fbm.Seed = 88u; fbm.Frequency = 0.08f; fbm.Octaves = 4; fbm.Amplitude = 0.7f;
+		seamlessRecipe.Ops.push_back(fbm);
+
+		TerrainComponent leftTile = MakeBrushTerrain();
+		TerrainComponent rightTile = MakeBrushTerrain();
+		if (!TerrainUtility::EvaluateProceduralRecipe(leftTile, seamlessRecipe, vec2(0.0f, 0.0f)) ||
+			!TerrainUtility::EvaluateProceduralRecipe(rightTile, seamlessRecipe, vec2(16.0f, 0.0f)))
+			return Fail("World-continuous recipe evaluation failed.");
+
+		for (uint32 z = 0; z <= 16; ++z)
+		{
+			if (!Near(leftTile.HeightData[z * 17 + 16], rightTile.HeightData[z * 17 + 0]))
+				return Fail("Adjacent procedural tiles did not match seamlessly along shared world edge.");
+		}
+	}
+
+	// 3. L6-2 바이옴 자동 스플랫 & Hole 보존 검증
+	{
+		TerrainComponent biomeTerrain = MakeBrushTerrain();
+		biomeTerrain.HeightData.assign(17 * 17, 0.5f);
+		biomeTerrain.HeightData[0] = 0.05f;        // 저지대(Water 대상)
+		biomeTerrain.HeightData[16 * 17 + 16] = 0.90f; // 고지대(Peak 레이어 3 대상)
+		TerrainUtility::EnsureLayerData(biomeTerrain);
+		biomeTerrain.AttributeData[8 * 17 + 8] = static_cast<uint8>(ETerrainAttribute::Hole);
+
+		const auto rules = TerrainUtility::MakeDefaultBiomeRules();
+		if (!TerrainUtility::ApplyBiomeAutoSplat(biomeTerrain, rules, true))
+			return Fail("ApplyBiomeAutoSplat failed.");
+
+		if (biomeTerrain.AttributeData[8 * 17 + 8] != static_cast<uint8>(ETerrainAttribute::Hole))
+			return Fail("ApplyBiomeAutoSplat overwrote an existing Hole attribute.");
+		if (biomeTerrain.AttributeData[0] != static_cast<uint8>(ETerrainAttribute::Water))
+			return Fail("ApplyBiomeAutoSplat did not mark low elevation vertex as Water.");
+		if (biomeTerrain.SplatData[(16 * 17 + 16) * 4 + 3] < 120)
+			return Fail("ApplyBiomeAutoSplat did not assign peak layer to high elevation vertex.");
+	}
+
+	// 4. L6-3 GenerateWorldProceduralTiles 일괄 생성
+	{
+		entt::registry reg;
+		for (int32 tx = 0; tx < 2; ++tx)
+		{
+			const auto e = reg.create();
+			auto& t = reg.emplace<TerrainComponent>(e);
+			t.Width = 16.0f; t.Length = 16.0f; t.MaxHeight = 10.0f; t.Resolution = 16;
+			t.TileX = tx; t.TileZ = 0;
+		}
+		const uint32 built = TerrainUtility::GenerateWorldProceduralTiles(
+			reg, TerrainUtility::MakeProceduralRecipePreset(2u, 42u), TerrainUtility::MakeDefaultBiomeRules(), true);
+		if (built != 2u)
+			return Fail("GenerateWorldProceduralTiles did not generate all terrain tiles.");
+	}
+
+	return 0;
+}
+
 int main()
 {
 	using namespace Engine;
@@ -1089,6 +1175,9 @@ int main()
 		return checkResult;
 
 	if (const int checkResult = CheckProceduralFoliageAndResnap(); checkResult != 0)
+		return checkResult;
+
+	if (const int checkResult = CheckProceduralRecipeAndBiomes(); checkResult != 0)
 		return checkResult;
 
 	std::cout << "Terrain data checks passed.\n";

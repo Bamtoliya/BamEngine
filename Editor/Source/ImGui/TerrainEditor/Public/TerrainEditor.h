@@ -48,6 +48,8 @@ private:
 	Engine::TerrainErosionParams m_ErosionParams{};
 	Engine::TerrainSplineDeformParams m_SplineDeformParams{};
 	Engine::TerrainSplinePaintParams m_SplinePaintParams{};
+	int m_RecipePreset = 0; // 0=Mountain, 1=Canyon, 2=Archipelago
+	bool m_RecipeApplyAutoSplat = true;
 	Engine::Entity* m_TargetEntity = nullptr;
 	Engine::Entity* m_TargetSplineEntity = nullptr;
 	ETerrainTool m_Tool = ETerrainTool::Sculpt;

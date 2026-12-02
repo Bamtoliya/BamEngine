@@ -432,6 +432,58 @@ void TerrainEditor::Draw()
 						return Engine::TerrainUtility::GenerateProceduralHeightmap(*terrainComp, m_ProceduralParams);
 					});
 			}
+
+			// L6: 비파괴 Heightfield 레시피 프리셋 · 바이옴 자동 스플랫 · 월드 전체 타일 일괄 생성
+			ImGui::Spacing();
+			ImGui::Separator();
+			ImGui::TextUnformatted(LOCAL_CSTR("TerrainEditor.RecipeSection"));
+			const char* presets[] = {
+				LOCAL_CSTR("TerrainEditor.PresetMountain"),
+				LOCAL_CSTR("TerrainEditor.PresetCanyon"),
+				LOCAL_CSTR("TerrainEditor.PresetArchipelago")
+			};
+			ImGui::SetNextItemWidth(-FLT_MIN);
+			ImGui::Combo("##RecipePreset", &m_RecipePreset, presets, 3);
+			ImGui::Checkbox(LOCAL_LABEL("TerrainEditor.RecipeAutoSplat").c_str(), &m_RecipeApplyAutoSplat);
+
+			if (EditorUI::TextButton("RunRecipeCurrent", "TerrainEditor.RunRecipeCurrent", fileActionOpt))
+			{
+				recordTerrainEdit("TerrainEditor.HistoryProceduralRecipe", [&]
+					{
+						const auto recipe = Engine::TerrainUtility::MakeProceduralRecipePreset(static_cast<uint32>(m_RecipePreset), m_ProceduralParams.Seed);
+						const Engine::vec2 originXZ(static_cast<Engine::f32>(terrainComp->TileX) * terrainComp->Width,
+							static_cast<Engine::f32>(terrainComp->TileZ) * terrainComp->Length);
+						if (!Engine::TerrainUtility::EvaluateProceduralRecipe(*terrainComp, recipe, originXZ))
+							return false;
+						if (m_RecipeApplyAutoSplat)
+							Engine::TerrainUtility::ApplyBiomeAutoSplat(*terrainComp, Engine::TerrainUtility::MakeDefaultBiomeRules(), true);
+						return true;
+					});
+			}
+			if (EditorUI::TextButton("ApplyBiomeAutoSplat", "TerrainEditor.ApplyBiomeAutoSplat", fileActionOpt))
+			{
+				recordTerrainEdit("TerrainEditor.HistoryBiomeAutoSplat", [&]
+					{
+						return Engine::TerrainUtility::ApplyBiomeAutoSplat(*terrainComp, Engine::TerrainUtility::MakeDefaultBiomeRules(), true);
+					});
+			}
+			if (EditorUI::TextButton("GenerateWorldTiles", "TerrainEditor.GenerateWorldTiles", fileActionOpt))
+			{
+				std::vector<entt::entity> allTerrainHandles;
+				for (auto h : registry.view<Engine::TerrainComponent>()) allTerrainHandles.push_back(h);
+				if (!allTerrainHandles.empty())
+				{
+					SceneEditSnapshot before = SceneEditSnapshot::Capture(*scene, allTerrainHandles);
+					const auto recipe = Engine::TerrainUtility::MakeProceduralRecipePreset(static_cast<uint32>(m_RecipePreset), m_ProceduralParams.Seed);
+					const uint32 count = Engine::TerrainUtility::GenerateWorldProceduralTiles(
+						registry, recipe, Engine::TerrainUtility::MakeDefaultBiomeRules(), m_RecipeApplyAutoSplat);
+					if (count > 0u)
+					{
+						SceneEditSnapshot after = SceneEditSnapshot::Capture(*scene, allTerrainHandles);
+						Application::Get().GetEditHistory().Record(std::move(before), std::move(after), LOCAL("TerrainEditor.HistoryWorldProcedural"));
+					}
+				}
+			}
 		}
 
 		// L2-3: 열/수력 침식 필터 (Undo 통합)

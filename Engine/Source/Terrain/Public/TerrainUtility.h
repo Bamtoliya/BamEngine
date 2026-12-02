@@ -107,6 +107,65 @@ struct TerrainSplinePaintParams
 	uint32 SamplesPerSegment = 16;
 };
 
+// 비파괴 Heightfield 레시피 연산자(L6-1: 월드 좌표 연속 노이즈·워핑·침식 조합).
+enum class ETerrainProceduralOpType : uint8
+{
+	Fbm = 0,
+	Ridged,
+	Billow,
+	Voronoi,
+	DomainWarp,
+	Terrace,
+	Clamp,
+	ThermalErosion,
+	HydraulicErosion
+};
+enum class ETerrainOpBlendMode : uint8
+{
+	Replace = 0,
+	Add,
+	Subtract,
+	Multiply,
+	Min,
+	Max
+};
+struct TerrainProceduralOp
+{
+	ETerrainProceduralOpType Type = ETerrainProceduralOpType::Fbm;
+	ETerrainOpBlendMode Blend = ETerrainOpBlendMode::Add;
+	bool Enabled = true;
+	uint32 Seed = 1337u;
+	f32 Frequency = 0.02f; // 월드 미터 기준 주파수(타일 간 경계 연속성 보장)
+	uint32 Octaves = 5;
+	f32 Lacunarity = 2.0f;
+	f32 Persistence = 0.5f;
+	f32 Amplitude = 0.5f;
+	f32 ParamA = 0.0f;     // DomainWarp 강도 / Terrace 계단 수 / Clamp Min / Thermal TalusDeg / Hydraulic Droplets
+	f32 ParamB = 1.0f;     // Clamp Max / Thermal Iterations / Hydraulic ErosionRate
+};
+struct TerrainProceduralRecipe
+{
+	f32 BaseHeight = 0.15f;
+	std::vector<TerrainProceduralOp> Ops;
+};
+
+// 바이옴 규칙 기반 자동 스플랫·속성 베이크 규칙(L6-2).
+struct TerrainBiomeRule
+{
+	uint32 TargetLayer = 0;
+	f32 MinHeight = 0.0f;
+	f32 MaxHeight = 1.0f;
+	f32 HeightFalloff = 0.08f;
+	f32 MinSlopeDeg = 0.0f;
+	f32 MaxSlopeDeg = 90.0f;
+	f32 SlopeFalloffDeg = 8.0f;
+	f32 Weight = 1.0f;
+	bool MarkWaterBelowHeight = false;
+	f32 WaterLevel = 0.15f;
+	bool MarkBlockedAboveSlope = false;
+	f32 BlockedSlopeDeg = 55.0f;
+};
+
 class ENGINE_API TerrainUtility
 {
 public:
@@ -156,6 +215,16 @@ public:
 	static bool GenerateFoliageInstances(const TerrainComponent& terrain, std::vector<TerrainFoliageInstance>& outInstances);
 	// 기존 식생 인스턴스 목록을 최신 지형 높이·법선에 재스냅하고 Hole/Water 영역의 인스턴스를 제거한다(L5-2).
 	static uint32 ResnapFoliageInstances(const TerrainComponent& terrain, std::vector<TerrainFoliageInstance>& instances);
+	// 대표 비파괴 절차적 랜드스케이프 레시피 프리셋(L6-1: 0=Mountain, 1=Canyon, 2=Archipelago).
+	static TerrainProceduralRecipe MakeProceduralRecipePreset(uint32 presetIndex, uint32 seed = 1337u);
+	// 기본 바이옴 자동 스플랫 규칙 세트(저지대 흙/평지 잔디/절벽 암석/고지대 설원 + 수면·절벽 속성).
+	static std::vector<TerrainBiomeRule> MakeDefaultBiomeRules();
+	// 월드 좌표(worldOriginXZ) 기준 연속 평가로 비파괴 Heightfield 레시피를 실행한다(L6-1, L6-3).
+	static bool EvaluateProceduralRecipe(TerrainComponent& terrain, const TerrainProceduralRecipe& recipe, const vec2& worldOriginXZ = vec2(0.0f));
+	// 높이·경사 규칙 기반으로 8레이어 스플랫맵과 Water/Blocked 속성맵을 자동 베이크한다(L6-2).
+	static bool ApplyBiomeAutoSplat(TerrainComponent& terrain, const std::vector<TerrainBiomeRule>& rules, bool preserveHoles = true);
+	// 씬의 모든 멀티 타일에 동일 레시피·바이옴을 월드 연속 좌표로 일괄 생성한다(L6-3).
+	static uint32 GenerateWorldProceduralTiles(entt::registry& registry, const TerrainProceduralRecipe& recipe, const std::vector<TerrainBiomeRule>& biomeRules, bool applyAutoSplat = true);
 	// 높이맵을 읽어 terrain.HeightData를 채운다(크기가 다르면 바이리니어로 맞춘다). PNG 등은 16비트까지, .raw·.r16은 리틀 엔디언 uint16 정사각형이다.
 	// 넓은 문자 경로로 읽으므로 한글 경로를 쓸 수 있다. 실패하면 기존 높이를 바꾸지 않는다.
 	static bool LoadHeightmapFromFile(TerrainComponent& terrain, const std::wstring& filePath);

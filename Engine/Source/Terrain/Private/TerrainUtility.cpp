@@ -1655,6 +1655,397 @@ uint32 TerrainUtility::ResnapFoliageInstances(const TerrainComponent& terrain, s
 	return removedCount;
 }
 
+namespace
+{
+	// 결정적 2D Voronoi(Worley F1) 노이즈 (0..1)
+	float SampleVoronoi2D(float x, float z, uint32 seed)
+	{
+		const int32 ix = static_cast<int32>(std::floor(x));
+		const int32 iz = static_cast<int32>(std::floor(z));
+		float minDistSq = 10.0f;
+		for (int32 dz = -1; dz <= 1; ++dz)
+		{
+			for (int32 dx = -1; dx <= 1; ++dx)
+			{
+				const int32 cx = ix + dx;
+				const int32 cz = iz + dz;
+				const uint32 h = Hash2D(cx, cz, seed);
+				const float px = static_cast<float>(cx) + static_cast<float>(h & 0xFFFFu) / 65535.0f;
+				const float pz = static_cast<float>(cz) + static_cast<float>((h >> 16u) & 0xFFFFu) / 65535.0f;
+				const float rx = px - x;
+				const float rz = pz - z;
+				minDistSq = (std::min)(minDistSq, rx * rx + rz * rz);
+			}
+		}
+		return std::clamp(std::sqrt(minDistSq), 0.0f, 1.0f);
+	}
+
+	float SampleWorldOpNoise(Engine::ETerrainProceduralOpType type, float wx, float wz, const Engine::TerrainProceduralOp& op)
+	{
+		const uint32 octaves = std::clamp(op.Octaves, 1u, 10u);
+		const float lacunarity = std::clamp(op.Lacunarity, 1.1f, 4.0f);
+		const float persistence = std::clamp(op.Persistence, 0.1f, 0.95f);
+		float freq = std::clamp(op.Frequency, 0.0001f, 4.0f);
+		float amp = 1.0f;
+		float normSum = 0.0f;
+		float accum = 0.0f;
+
+		for (uint32 oct = 0; oct < octaves; ++oct)
+		{
+			const uint32 octSeed = op.Seed + oct * 97u;
+			float s = 0.0f;
+			if (type == Engine::ETerrainProceduralOpType::Voronoi)
+			{
+				s = 1.0f - SampleVoronoi2D(wx * freq, wz * freq, octSeed);
+			}
+			else
+			{
+				const float n = SampleValueNoise2D(wx * freq, wz * freq, octSeed);
+				if (type == Engine::ETerrainProceduralOpType::Ridged)
+					s = 1.0f - std::abs(n * 2.0f - 1.0f);
+				else if (type == Engine::ETerrainProceduralOpType::Billow)
+					s = std::abs(n * 2.0f - 1.0f);
+				else
+					s = n;
+			}
+			accum += s * amp;
+			normSum += amp;
+			freq *= lacunarity;
+			amp *= persistence;
+		}
+		return normSum > 0.0f ? (accum / normSum) : 0.0f;
+	}
+
+	float ApplyOpBlend(float current, float sample, Engine::ETerrainOpBlendMode mode)
+	{
+		switch (mode)
+		{
+		case Engine::ETerrainOpBlendMode::Replace: return sample;
+		case Engine::ETerrainOpBlendMode::Add: return current + sample;
+		case Engine::ETerrainOpBlendMode::Subtract: return current - sample;
+		case Engine::ETerrainOpBlendMode::Multiply: return current * sample;
+		case Engine::ETerrainOpBlendMode::Min: return (std::min)(current, sample);
+		case Engine::ETerrainOpBlendMode::Max: return (std::max)(current, sample);
+		}
+		return current;
+	}
+
+	float EvalRangeFactor(float value, float minVal, float maxVal, float falloff)
+	{
+		const float f = (std::max)(1e-4f, falloff);
+		const float low = (value >= minVal) ? 1.0f : std::clamp(1.0f - (minVal - value) / f, 0.0f, 1.0f);
+		const float high = (value <= maxVal) ? 1.0f : std::clamp(1.0f - (value - maxVal) / f, 0.0f, 1.0f);
+		return low * high;
+	}
+}
+
+TerrainProceduralRecipe TerrainUtility::MakeProceduralRecipePreset(uint32 presetIndex, uint32 seed)
+{
+	TerrainProceduralRecipe recipe{};
+	if (presetIndex == 1u) // Canyon (도메인 워핑 + 테라스 협곡)
+	{
+		recipe.BaseHeight = 0.2f;
+		TerrainProceduralOp warp{};
+		warp.Type = ETerrainProceduralOpType::DomainWarp;
+		warp.Seed = seed;
+		warp.Frequency = 0.015f;
+		warp.ParamA = 18.0f;
+		recipe.Ops.push_back(warp);
+
+		TerrainProceduralOp fbm{};
+		fbm.Type = ETerrainProceduralOpType::Fbm;
+		fbm.Blend = ETerrainOpBlendMode::Add;
+		fbm.Seed = seed + 17u;
+		fbm.Frequency = 0.02f;
+		fbm.Octaves = 5;
+		fbm.Amplitude = 0.65f;
+		recipe.Ops.push_back(fbm);
+
+		TerrainProceduralOp terrace{};
+		terrace.Type = ETerrainProceduralOpType::Terrace;
+		terrace.ParamA = 7.0f;
+		terrace.Amplitude = 0.65f;
+		recipe.Ops.push_back(terrace);
+		return recipe;
+	}
+	if (presetIndex == 2u) // Archipelago (군도·해안)
+	{
+		recipe.BaseHeight = 0.04f;
+		TerrainProceduralOp vor{};
+		vor.Type = ETerrainProceduralOpType::Voronoi;
+		vor.Blend = ETerrainOpBlendMode::Add;
+		vor.Seed = seed;
+		vor.Frequency = 0.012f;
+		vor.Octaves = 2;
+		vor.Amplitude = 0.55f;
+		recipe.Ops.push_back(vor);
+
+		TerrainProceduralOp detail{};
+		detail.Type = ETerrainProceduralOpType::Billow;
+		detail.Blend = ETerrainOpBlendMode::Add;
+		detail.Seed = seed + 31u;
+		detail.Frequency = 0.03f;
+		detail.Octaves = 4;
+		detail.Amplitude = 0.28f;
+		recipe.Ops.push_back(detail);
+		return recipe;
+	}
+
+	// 기본 0: Mountain (도메인 워핑 + Ridged 산맥 + 세밀 fBM + 열 침식)
+	recipe.BaseHeight = 0.08f;
+	TerrainProceduralOp warp{};
+	warp.Type = ETerrainProceduralOpType::DomainWarp;
+	warp.Seed = seed;
+	warp.Frequency = 0.012f;
+	warp.ParamA = 14.0f;
+	recipe.Ops.push_back(warp);
+
+	TerrainProceduralOp ridged{};
+	ridged.Type = ETerrainProceduralOpType::Ridged;
+	ridged.Blend = ETerrainOpBlendMode::Add;
+	ridged.Seed = seed + 11u;
+	ridged.Frequency = 0.016f;
+	ridged.Octaves = 5;
+	ridged.Amplitude = 0.68f;
+	recipe.Ops.push_back(ridged);
+
+	TerrainProceduralOp detail{};
+	detail.Type = ETerrainProceduralOpType::Fbm;
+	detail.Blend = ETerrainOpBlendMode::Add;
+	detail.Seed = seed + 53u;
+	detail.Frequency = 0.045f;
+	detail.Octaves = 3;
+	detail.Amplitude = 0.16f;
+	recipe.Ops.push_back(detail);
+
+	TerrainProceduralOp thermal{};
+	thermal.Type = ETerrainProceduralOpType::ThermalErosion;
+	thermal.ParamA = 36.0f; // TalusAngleDeg
+	thermal.ParamB = 12.0f; // Iterations
+	recipe.Ops.push_back(thermal);
+	return recipe;
+}
+
+std::vector<TerrainBiomeRule> TerrainUtility::MakeDefaultBiomeRules()
+{
+	std::vector<TerrainBiomeRule> rules;
+
+	// 레이어 2(흙/모래): 저지대 해안·물가
+	TerrainBiomeRule shore{};
+	shore.TargetLayer = 2;
+	shore.MinHeight = 0.0f; shore.MaxHeight = 0.22f; shore.HeightFalloff = 0.08f;
+	shore.MinSlopeDeg = 0.0f; shore.MaxSlopeDeg = 35.0f; shore.SlopeFalloffDeg = 8.0f;
+	shore.Weight = 1.0f;
+	shore.MarkWaterBelowHeight = true; shore.WaterLevel = 0.14f;
+	rules.push_back(shore);
+
+	// 레이어 0(잔디): 평지·중지대
+	TerrainBiomeRule grass{};
+	grass.TargetLayer = 0;
+	grass.MinHeight = 0.18f; grass.MaxHeight = 0.72f; grass.HeightFalloff = 0.10f;
+	grass.MinSlopeDeg = 0.0f; grass.MaxSlopeDeg = 32.0f; grass.SlopeFalloffDeg = 8.0f;
+	grass.Weight = 1.0f;
+	rules.push_back(grass);
+
+	// 레이어 1(암석): 가파른 경사·절벽
+	TerrainBiomeRule cliff{};
+	cliff.TargetLayer = 1;
+	cliff.MinHeight = 0.0f; cliff.MaxHeight = 1.0f; cliff.HeightFalloff = 0.05f;
+	cliff.MinSlopeDeg = 30.0f; cliff.MaxSlopeDeg = 90.0f; cliff.SlopeFalloffDeg = 8.0f;
+	cliff.Weight = 1.35f;
+	cliff.MarkBlockedAboveSlope = true; cliff.BlockedSlopeDeg = 55.0f;
+	rules.push_back(cliff);
+
+	// 레이어 3(자갈/설원): 고지대 정상
+	TerrainBiomeRule peak{};
+	peak.TargetLayer = 3;
+	peak.MinHeight = 0.68f; peak.MaxHeight = 1.0f; peak.HeightFalloff = 0.10f;
+	peak.MinSlopeDeg = 0.0f; peak.MaxSlopeDeg = 42.0f; peak.SlopeFalloffDeg = 8.0f;
+	peak.Weight = 1.15f;
+	rules.push_back(peak);
+
+	return rules;
+}
+
+bool TerrainUtility::EvaluateProceduralRecipe(TerrainComponent& terrain, const TerrainProceduralRecipe& recipe, const vec2& worldOriginXZ)
+{
+	uint32 axisCount = 0;
+	std::size_t sampleCount = 0;
+	if (!TryGetGridLayout(terrain.Resolution, axisCount, sampleCount) ||
+		terrain.Width <= 1e-4f || terrain.Length <= 1e-4f)
+		return false;
+
+	std::vector<f32> heights(sampleCount, std::clamp(recipe.BaseHeight, 0.0f, 1.0f));
+	std::vector<vec2> sampleCoords(sampleCount);
+	const f32 invRes = 1.0f / static_cast<f32>(terrain.Resolution);
+	const f32 halfW = terrain.Width * 0.5f;
+	const f32 halfL = terrain.Length * 0.5f;
+
+	for (uint32 z = 0; z < axisCount; ++z)
+	{
+		const f32 wz = worldOriginXZ.y + (static_cast<f32>(z) * invRes * terrain.Length - halfL);
+		for (uint32 x = 0; x < axisCount; ++x)
+		{
+			const f32 wx = worldOriginXZ.x + (static_cast<f32>(x) * invRes * terrain.Width - halfW);
+			sampleCoords[static_cast<std::size_t>(z) * axisCount + x] = vec2(wx, wz);
+		}
+	}
+
+	for (const auto& op : recipe.Ops)
+	{
+		if (!op.Enabled) continue;
+
+		if (op.Type == ETerrainProceduralOpType::DomainWarp)
+		{
+			const f32 warpFreq = std::clamp(op.Frequency, 0.0001f, 2.0f);
+			const f32 warpStrength = std::clamp(op.ParamA, 0.0f, 200.0f);
+			for (std::size_t i = 0; i < sampleCount; ++i)
+			{
+				const vec2 p = sampleCoords[i];
+				const f32 ox = (SampleValueNoise2D(p.x * warpFreq, p.y * warpFreq, op.Seed) * 2.0f - 1.0f) * warpStrength;
+				const f32 oz = (SampleValueNoise2D(p.x * warpFreq + 31.7f, p.y * warpFreq + 17.3f, op.Seed + 101u) * 2.0f - 1.0f) * warpStrength;
+				sampleCoords[i] = vec2(p.x + ox, p.y + oz);
+			}
+			continue;
+		}
+
+		if (op.Type == ETerrainProceduralOpType::Terrace)
+		{
+			const f32 steps = (std::max)(1.0f, op.ParamA > 0.0f ? op.ParamA : 8.0f);
+			const f32 strength = std::clamp(op.Amplitude, 0.0f, 1.0f);
+			for (f32& h : heights)
+			{
+				const f32 snapped = std::round(h * steps) / steps;
+				h = std::clamp(glm::mix(h, snapped, strength), 0.0f, 1.0f);
+			}
+			continue;
+		}
+
+		if (op.Type == ETerrainProceduralOpType::Clamp)
+		{
+			const f32 lo = std::clamp(op.ParamA, 0.0f, 1.0f);
+			const f32 hi = std::clamp(op.ParamB, lo, 1.0f);
+			for (f32& h : heights) h = std::clamp(h, lo, hi);
+			continue;
+		}
+
+		if (op.Type == ETerrainProceduralOpType::ThermalErosion || op.Type == ETerrainProceduralOpType::HydraulicErosion)
+		{
+			terrain.HeightData = heights;
+			TerrainErosionParams ep{};
+			ep.Seed = op.Seed;
+			if (op.Type == ETerrainProceduralOpType::ThermalErosion)
+			{
+				ep.TalusAngleDeg = op.ParamA > 0.0f ? op.ParamA : 35.0f;
+				ep.Iterations = op.ParamB > 0.0f ? static_cast<uint32>(op.ParamB) : 20u;
+				ApplyThermalErosion(terrain, ep);
+			}
+			else
+			{
+				ep.Droplets = op.ParamA > 0.0f ? static_cast<uint32>(op.ParamA) : 4000u;
+				ep.ErosionRate = op.ParamB > 0.0f ? op.ParamB : 0.3f;
+				ApplyHydraulicErosion(terrain, ep);
+			}
+			heights = terrain.HeightData;
+			continue;
+		}
+
+		const f32 amp = std::clamp(op.Amplitude, 0.0f, 2.0f);
+		for (std::size_t i = 0; i < sampleCount; ++i)
+		{
+			const vec2 p = sampleCoords[i];
+			const f32 sample = SampleWorldOpNoise(op.Type, p.x, p.y, op) * amp;
+			heights[i] = std::clamp(ApplyOpBlend(heights[i], sample, op.Blend), 0.0f, 1.0f);
+		}
+	}
+
+	terrain.HeightData.swap(heights);
+	terrain.MarkHeightDirty();
+	terrain.IsDataDirty = true;
+	return true;
+}
+
+bool TerrainUtility::ApplyBiomeAutoSplat(TerrainComponent& terrain, const std::vector<TerrainBiomeRule>& rules, bool preserveHoles)
+{
+	uint32 axisCount = 0;
+	std::size_t sampleCount = 0;
+	if (!TryGetHeightDataLayout(terrain, axisCount, sampleCount) || rules.empty())
+		return false;
+
+	EnsureLayerData(terrain);
+	const uint8 holeAttr = static_cast<uint8>(ETerrainAttribute::Hole);
+	const uint8 waterAttr = static_cast<uint8>(ETerrainAttribute::Water);
+	const uint8 blockedAttr = static_cast<uint8>(ETerrainAttribute::Blocked);
+	const uint8 noneAttr = static_cast<uint8>(ETerrainAttribute::None);
+
+	for (uint32 z = 0; z < axisCount; ++z)
+	{
+		for (uint32 x = 0; x < axisCount; ++x)
+		{
+			const std::size_t idx = static_cast<std::size_t>(z) * axisCount + x;
+			const f32 h = terrain.HeightData[idx];
+			const f32 slopeDeg = ComputeVertexSlopeDeg(terrain, x, z, axisCount);
+
+			float layerWeights[TerrainComponent::MaxLayers]{};
+			bool markWater = false;
+			bool markBlocked = false;
+
+			for (const auto& rule : rules)
+			{
+				if (rule.TargetLayer >= TerrainComponent::MaxLayers) continue;
+				const f32 hf = EvalRangeFactor(h, rule.MinHeight, rule.MaxHeight, rule.HeightFalloff);
+				const f32 sf = EvalRangeFactor(slopeDeg, rule.MinSlopeDeg, rule.MaxSlopeDeg, rule.SlopeFalloffDeg);
+				layerWeights[rule.TargetLayer] += hf * sf * (std::max)(0.0f, rule.Weight);
+
+				if (rule.MarkWaterBelowHeight && h <= rule.WaterLevel) markWater = true;
+				if (rule.MarkBlockedAboveSlope && slopeDeg >= rule.BlockedSlopeDeg) markBlocked = true;
+			}
+
+			float sum = 0.0f;
+			for (float w : layerWeights) sum += w;
+			if (sum <= 1e-5f) { layerWeights[0] = 1.0f; sum = 1.0f; }
+
+			uint8* planes[2] = { terrain.SplatData.data() + idx * 4, terrain.SplatDataExtra.data() + idx * 4 };
+			for (uint32 l = 0; l < TerrainComponent::MaxLayers; ++l)
+				planes[l / 4][l % 4] = static_cast<uint8>(std::lround(std::clamp(layerWeights[l] / sum * 255.0f, 0.0f, 255.0f)));
+
+			if (!(preserveHoles && terrain.AttributeData[idx] == holeAttr))
+			{
+				if (markBlocked) terrain.AttributeData[idx] = blockedAttr;
+				else if (markWater) terrain.AttributeData[idx] = waterAttr;
+				else terrain.AttributeData[idx] = noneAttr;
+			}
+		}
+	}
+
+	terrain.MarkSplatDirty();
+	terrain.MarkAttributeDirty();
+	terrain.IsDataDirty = true;
+	return true;
+}
+
+uint32 TerrainUtility::GenerateWorldProceduralTiles(entt::registry& registry, const TerrainProceduralRecipe& recipe,
+	const std::vector<TerrainBiomeRule>& biomeRules, bool applyAutoSplat)
+{
+	uint32 generatedCount = 0u;
+	std::vector<entt::entity> entities;
+	auto view = registry.view<TerrainComponent>();
+	for (auto [entity, terrain] : view.each())
+	{
+		const vec2 worldOrigin(static_cast<f32>(terrain.TileX) * terrain.Width, static_cast<f32>(terrain.TileZ) * terrain.Length);
+		if (EvaluateProceduralRecipe(terrain, recipe, worldOrigin))
+		{
+			if (applyAutoSplat && !biomeRules.empty())
+				ApplyBiomeAutoSplat(terrain, biomeRules, true);
+			entities.push_back(entity);
+			++generatedCount;
+		}
+	}
+	for (entt::entity entity : entities)
+		SyncSceneTerrainSeams(registry, entity);
+	return generatedCount;
+}
+
 bool TerrainUtility::LoadHeightmapFromFile(TerrainComponent& terrain, const std::wstring& filePath)
 {
 	uint32 vertexAxisCount = 0;

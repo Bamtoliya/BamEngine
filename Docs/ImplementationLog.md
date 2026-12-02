@@ -2,6 +2,15 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-02] 터레인·랜드스케이프 고도화 Phase L6: Procedural Landscape Making (워크트리 코드 반영, 빌드·테스트 미검증)
+
+- 작업 워크트리/브랜치: `.claude/worktrees/terrain-l6-procedural` (`feat/terrain-l6-procedural`), [계획서](TerrainLandscapeAdvancementPlan.md)
+- **L6-1 (비파괴 Heightfield 레시피 & 월드 연속 노이즈)**: `TerrainProceduralOp`/`TerrainProceduralRecipe`와 `TerrainUtility::EvaluateProceduralRecipe`를 구현했다. 월드 좌표 기반 Fbm·Ridged·Billow·Voronoi·DomainWarp·Terrace·Clamp·ThermalErosion·HydraulicErosion 연산자와 6종 블렌드 모드를 조합하며, 대표 프리셋 3종(`Mountain`/`Canyon`/`Archipelago`)을 제공한다.
+- **L6-2 (바이옴 규칙 기반 자동 스플랫·속성 베이크)**: `TerrainBiomeRule`과 `TerrainUtility::ApplyBiomeAutoSplat`으로 고도·경사·감쇠 범위 기반 8레이어 스플랫 자동 베이크 및 저지대 `Water`·급경사 `Blocked` 자동 마킹(기존 `Hole` 보존)을 구현했다.
+- **L6-3 (시드 기반 멀티 타일 절차적 월드 일괄 생성 & 에디터 UI)**: `TerrainUtility::GenerateWorldProceduralTiles`로 씬 내 모든 멀티 타일을 `(TileX * Width, TileZ * Length)` 월드 연속 좌표로 일괄 생성·스플랫 베이크·심 동기화한다. `TerrainEditor`에 레시피 프리셋·자동 스플랫·월드 일괄 생성 버튼(Undo 통합)을 연결했다. (L6-4 GPU Compute 프리뷰는 실측 병목 확인 시 선택 확장으로 유지.)
+- **로캘 & 검사**: `Editor.TerrainEditor.csv`에 L6 로캘 키 11행 추가(JSON 미수정). `TerrainDataCheck::CheckProceduralRecipeAndBiomes`에 레시피 결정성·인접 타일 월드 경계 심 없는 연속성·바이옴 자동 스플랫 및 `Hole` 보존·멀티 타일 일괄 생성 검사를 추가했다.
+- **검증**: AI는 빌드·테스트를 실행하지 않았다. 사용자가 `GenerateLocalization`, `Editor`, `TerrainDataCheck` 빌드 및 실환경 확인을 수행한다.
+
 ### [2026-12-02] 터레인·랜드스케이프 고도화 Phase L5: 프로시저럴 식생 인스턴싱 및 지형 편집 재스냅 (워크트리 코드 반영, 빌드·테스트 미검증)
 
 - 작업 워크트리/브랜치: `.claude/worktrees/terrain-l5-foliage` (`feat/terrain-l5-foliage`), [계획서](TerrainLandscapeAdvancementPlan.md)

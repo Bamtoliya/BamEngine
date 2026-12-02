@@ -126,3 +126,14 @@ TerrainMap,StateProxy,Proxy LOD,원거리 프록시
 TerrainMap,StateLoading,Loading Async...,비동기 로드 중...
 TerrainMap,StateUnloaded,Unloaded,언로드됨
 TerrainMap,AddTileTooltip,Add adjacent terrain tile at ({}, {}),인접 지형 타일 추가 ({}, {})
+TerrainEditor,RecipeSection,Procedural Landscape Recipe (L6),절차적 랜드스케이프 레시피 (L6)
+TerrainEditor,PresetMountain,Mountain Range (Warp + Ridged + Erosion),산맥 (워프 + 능선 + 침식)
+TerrainEditor,PresetCanyon,Canyon (Warp + Terrace),협곡 (워프 + 계단식)
+TerrainEditor,PresetArchipelago,Archipelago (Voronoi + Billow),군도·해안 (보로노이 + 빌로우)
+TerrainEditor,RecipeAutoSplat,Apply Biome Auto-Splat,바이옴 자동 스플랫 함께 적용
+TerrainEditor,RunRecipeCurrent,Build Current Tile from Recipe,레시피로 현재 타일 생성
+TerrainEditor,ApplyBiomeAutoSplat,Bake Biome Auto-Splat,바이옴 자동 스플랫 베이크
+TerrainEditor,GenerateWorldTiles,Generate All World Tiles (Seamless),월드 전체 타일 일괄 생성 (심 없음)
+TerrainEditor,HistoryProceduralRecipe,Procedural Landscape Recipe,절차적 랜드스케이프 레시피
+TerrainEditor,HistoryBiomeAutoSplat,Biome Auto-Splat Bake,바이옴 자동 스플랫 베이크
+TerrainEditor,HistoryWorldProcedural,Generate World Procedural Tiles,월드 전체 절차적 타일 생성
