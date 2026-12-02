@@ -540,6 +540,7 @@
         "PROP_ENABLE_TIME_CYCLE": "Enable Time Cycle",
         "PROP_EULER_ROTATION": "EulerRotation",
         "PROP_EVENT_BINDINGS": "Bindings",
+        "PROP_EVENT_CONSTANT": "Constant",
         "PROP_EVENT_KIND": "Target Kind",
         "PROP_EVENT_NAME": "Event",
         "PROP_EVENT_TAG": "Event Tag",

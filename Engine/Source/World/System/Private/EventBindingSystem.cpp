@@ -20,6 +20,8 @@ namespace
         Engine::Scene* scene = nullptr;
         entt::entity self = entt::null;
         entt::entity other = entt::null;
+        float value = 0.f;
+        float constant = 0.f;
     };
     thread_local EventContext t_Context;
 
@@ -65,7 +67,7 @@ namespace
 
 BEGIN(Engine)
 
-void EventBindingSystem::Dispatch(Scene& scene, entt::entity self, entt::entity other, std::string_view eventName)
+void EventBindingSystem::Dispatch(Scene& scene, entt::entity self, entt::entity other, std::string_view eventName, float value)
 {
     auto& world = scene.GetRegistry();
     const auto* component = TryGetEnabledComponent<EventBindingComponent>(world, self);
@@ -73,10 +75,11 @@ void EventBindingSystem::Dispatch(Scene& scene, entt::entity self, entt::entity 
 
     // 함수가 컴포넌트를 바꾸거나 엔티티를 지울 수 있으므로 사본을 순회한다.
     const auto bindings = component->bindings;
-    const ContextScope scope(EventContext{ &scene, self, other });
+    const ContextScope scope(EventContext{ &scene, self, other, value, 0.f });
     for (const auto& binding : bindings)
     {
         if (!binding.enabled || binding.event != eventName || binding.target.empty()) continue;
+        t_Context.constant = binding.constant;
         if (binding.kind == EEventBindingKind::Function) InvokeFunction(binding.target);
         else if (binding.kind == EEventBindingKind::Graph) GraphSystem::DispatchCustomEvent(&scene, self, binding.target);
         else if (binding.kind == EEventBindingKind::Script) NativeScriptSystem::InvokeEventMethod(scene, self, binding.target);
@@ -86,6 +89,8 @@ void EventBindingSystem::Dispatch(Scene& scene, entt::entity self, entt::entity 
 Scene* EventBindingSystem::GetCurrentScene() { return t_Context.scene; }
 entt::entity EventBindingSystem::GetCurrentSelf() { return t_Context.self; }
 entt::entity EventBindingSystem::GetCurrentOther() { return t_Context.other; }
+float EventBindingSystem::GetCurrentValue() { return t_Context.value; }
+float EventBindingSystem::GetCurrentConstant() { return t_Context.constant; }
 
 std::vector<std::string> EventBindingSystem::GetRegisteredEvents()
 {

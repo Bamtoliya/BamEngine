@@ -540,6 +540,7 @@
         "PROP_ENABLE_TIME_CYCLE": "시간 주기 활성화",
         "PROP_EULER_ROTATION": "회전(각도)",
         "PROP_EVENT_BINDINGS": "바인딩 목록",
+        "PROP_EVENT_CONSTANT": "상수 인자",
         "PROP_EVENT_KIND": "대상 종류",
         "PROP_EVENT_NAME": "이벤트",
         "PROP_EVENT_TAG": "이벤트 태그",

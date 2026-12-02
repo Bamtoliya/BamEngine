@@ -566,6 +566,7 @@
 ,PROP_ENABLE_TIME_CYCLE,Enable Time Cycle,시간 주기 활성화
 ,PROP_EULER_ROTATION,EulerRotation,회전(각도)
 ,PROP_EVENT_BINDINGS,Bindings,바인딩 목록
+,PROP_EVENT_CONSTANT,Constant,상수 인자
 ,PROP_EVENT_KIND,Target Kind,대상 종류
 ,PROP_EVENT_NAME,Event,이벤트
 ,PROP_EVENT_TAG,Event Tag,이벤트 태그

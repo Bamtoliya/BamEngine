@@ -23,12 +23,14 @@ public:
     static constexpr std::string_view CollisionExit = "Collision.Exit";
     static constexpr std::string_view UIClick = "UI.Click"; // RuntimeUIInput::Update가 Click 이벤트의 대상 엔티티에 보낸다
 
-    static void Dispatch(Scene& scene, entt::entity self, entt::entity other, std::string_view eventName);
+    static void Dispatch(Scene& scene, entt::entity self, entt::entity other, std::string_view eventName, float value = 0.f);
 
     // EVENT_CALLABLE 함수가 호출되는 동안만 유효하다. 호출 밖에서는 null.
     static Scene* GetCurrentScene();
     static entt::entity GetCurrentSelf();   // 이벤트를 받은 엔티티
     static entt::entity GetCurrentOther();  // 상대 엔티티(없으면 null)
+    static float GetCurrentValue();         // 값 인자: 이벤트 소스가 준 값(Collision.*은 상대 속력). 주지 않으면 0
+    static float GetCurrentConstant();      // 상수 인자: 지금 실행 중인 바인딩의 constant
 
     // 인스펙터 목록용. 이벤트 소스가 Dispatch로 실제로 보내는 이벤트 이름만 돌려준다.
     static std::vector<std::string> GetRegisteredEvents();

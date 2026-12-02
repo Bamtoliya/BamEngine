@@ -2,6 +2,13 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-02] 이벤트 바인딩 6단계 완료: 값 인자·상수 인자 (PIE 확인)
+
+- 함수 매개변수가 아니라 컨텍스트 접근자로 전달한다. `EventBindingSystem::GetCurrentValue()`는 소스가 준 값(`Collision.*`은 `glm::length(relativeVelocity)`, 트리거·UI 클릭은 0), `GetCurrentConstant()`는 실행 중인 바인딩의 `EventBinding::constant`(인스펙터 편집, `ALLOW_MISSING`, 기본 0)다. `Dispatch`에 `float value = 0.f` 인자를 추가했다. 로캘 키 `PROP_EVENT_CONSTANT`는 `Engine.csv`.
+- 샘플(ProjectSlime, 저장소 밖): `Stage.LogEventArgs`가 두 값을 로그로 찍는다.
+- **검증(사용자 보고):** 충돌 시 양쪽 엔티티의 바인딩이 각자 호출되고, 값 인자와 상수 인자가 모두 기대대로 나온다. 앞 항목의 "양쪽 호출 미확인"은 이로써 확인됐다. 수치 로그와 `Collision.Stay/Exit` 개별 결과는 받지 못했다.
+- **하지 않은 것:** 문턱값 필터(`minValue`), Graph 대상용 값 노드, 인자 모드 콤보, 타입 있는 함수 매개변수.
+
 ### [2026-12-02] 이벤트 바인딩 6단계 일부: 충돌 소스 Collision.Enter/Stay/Exit (사용자 실행 확인, 양쪽 호출 미확인)
 
 - `PhysicsSystem::DispatchCollisionEvents`가 `CollisionCallbackComponent` 델리게이트 뒤에 `EventBindingSystem::Dispatch`로 `Collision.Enter/Stay/Exit`를 보낸다(콜백이 엔티티를 지울 수 있어 `world.valid(self)`를 다시 확인). `EventBindingSystem`에 이벤트 상수 3개를 추가하고 `GetRegisteredEvents()`가 돌려주므로 인스펙터 이벤트 콤보에 나온다.

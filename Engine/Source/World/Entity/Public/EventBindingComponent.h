@@ -31,6 +31,10 @@ namespace Engine
         PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_EVENT_TARGET"))
         std::string target;
 
+        // 상수 인자: 대상이 EventBindingSystem::GetCurrentConstant()로 읽는다. 값 인자(이벤트가 주는 값)는 GetCurrentValue().
+        PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_EVENT_CONSTANT"))
+        float constant = 0.f;
+
         PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_ENABLED"))
         bool enabled = true;
     };

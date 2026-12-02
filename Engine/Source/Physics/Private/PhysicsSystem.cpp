@@ -2027,7 +2027,8 @@ void PhysicsSystem::DispatchCollisionEvents(Scene& scene, const std::vector<Coll
             if (!world.valid(self)) return;
             EventBindingSystem::Dispatch(scene, self, other,
                 event.type == ECollisionEventType::Enter ? EventBindingSystem::CollisionEnter :
-                event.type == ECollisionEventType::Stay ? EventBindingSystem::CollisionStay : EventBindingSystem::CollisionExit);
+                event.type == ECollisionEventType::Stay ? EventBindingSystem::CollisionStay : EventBindingSystem::CollisionExit,
+                glm::length(event.relativeVelocity));
         };
 
         invoke(event.entityA, event.entityB);

@@ -65,6 +65,7 @@ EventBinding
 - 호출 가능 함수에 새 메타데이터(가칭 `EVENT_CALLABLE("Stage.Restart")`)를 붙인다. `GRAPH_CALLABLE`과 분리해서 그래프 노드 목록이 오염되지 않게 한다.
 - 인스펙터 목록은 리플렉션 레지스트리의 자유 함수 중 이 메타데이터를 가진 것만 보여준다(`Registry::GetFreeFunctions`).
 - 함수는 **인자가 없는** 자유·정적 함수다. 이벤트가 일어난 씬과 엔티티는 `EventBindingSystem::GetCurrentScene/Self/Other()`로 읽는다(호출 동안만 유효한 스레드 로컬 컨텍스트). 그래프의 `GraphSystem::GetCurrentScene()`과 같은 선례를 따랐다. 처음에는 `Scene*`·`entt::entity`를 인자로 받는 방식(스칼라라서 동적 호출 규칙은 만족)을 설계했지만, 코드 생성기가 이 인자 타입을 처리하는지 확인할 수 없어 위험이 적은 쪽으로 바꿨다. 인스펙터에서 입력하는 상수 인자는 후속 범위다.
+- **값·상수 인자(2026-12-02, PIE 확인):** 함수 인자로 넘기지 않고 같은 컨텍스트 접근자를 쓴다. `EventBindingSystem::GetCurrentValue()`는 이벤트 소스가 준 값(`Collision.*`은 `glm::length(relativeVelocity)`, 트리거·UI 클릭은 0), `GetCurrentConstant()`는 바인딩의 `EventBinding::constant`(인스펙터 편집, 기본 0)다. 문턱값 필터는 두지 않았고 함수가 값을 직접 비교한다. Graph 대상은 이 값을 읽을 노드가 아직 없다.
 - 이 방식이 새 `ActionRegistry`를 대체한다. 이름 등록 레지스트리를 따로 만들지 않는다.
 
 ### Native Script 대상 (리플렉션)
@@ -107,7 +108,7 @@ EventBinding
 | 3 | 인스펙터 전용 드로어(`DrawNameChoiceCombo`, 경고 표시) | **완료** (`da223c6c`) | PIE 확인 완료 |
 | 4 | 그래프 대상(`Event.OnCustomEvent`, `DispatchCustomEvent`) | **완료** (`da223c6c`) | PIE 확인 완료 |
 | 5 | 리플렉션 `InvokeDynamic` 추가 → Native Script 대상(`EVENT_METHOD`) 및 게임 모듈 자동 Glob 파이프라인 | **커밋 완료** (`1bf0b613`) | 사용자 확인 보고(항목별 로그·외부 SDK 경로 미검증) |
-| 6 | 충돌 소스(`Collision.Enter/Stay/Exit`), 값 인자(`ValueChanged`), 상수 인자 | **충돌 소스 완료 / 나머지 보류** | 충돌 소스: 부딪힐 때 한 번 호출됨을 사용자가 확인. 양쪽 엔티티가 각자 호출되는지는 미확인. 값·상수 인자는 이벤트 소스와 인자 규칙 설계가 필요해 보류 |
+| 6 | 충돌 소스(`Collision.Enter/Stay/Exit`), 값 인자(`ValueChanged`), 상수 인자 | **완료** | 충돌 소스: 부딪힐 때 한 번 호출, 양쪽 엔티티 각자 호출 확인. 값 인자(충돌 상대 속력)·상수 인자: `Stage.LogEventArgs` 로그로 확인. `Collision.Stay/Exit` 개별 보고 없음 |
 
 1단계는 리플렉션 라이브러리를 건드리지 않고 기존 동적 자유 함수 호출만으로 가능해서 가장 작다. 5단계가 리플렉션 변경을 요구하므로 마지막에 둔다.
 
