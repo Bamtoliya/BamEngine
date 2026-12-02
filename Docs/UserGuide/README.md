@@ -3,7 +3,7 @@
 게임 제작자를 위한 시스템별 사용법. 엔진 내부 설계와 구현 계획은 상위 `Docs/`의 기술 문서에서 별도로 관리한다.
 
 - 기준 환경: Windows x64, Visual Studio 2026, CMake, Ninja Debug
-- 기준 커밋: [`770e3adb`](https://github.com/Bamtoliya/BamEngine/commit/770e3adb81e3a4e9ea692996df09942e74587f28), 2026-11-28 KST
+- 기준 커밋: `216cc25a` (2026-12-03 KST; 터레인·랜드스케이프 L0~L7 반영, 기존 2026-11-28 문서와 병행 유지)
 - 검증 범위: 이전 통합 가이드의 정적 조사 결과를 분리했다. 이번 분리 작업은 추가 코드 조사나 빌드·실행 검증을 수행하지 않았다.
 
 ## 처음 시작하는 경우
@@ -20,6 +20,7 @@
 | [에셋과 프리팹](AssetWorkflow.md) | 사용 절차 및 주의 사항 |
 | [2D 게임 제작](GameDevelopment2D.md) | 사용 절차 및 주의 사항 |
 | [3D 게임 제작](GameDevelopment3D.md) | 사용 절차 및 주의 사항 |
+| [터레인 및 랜드스케이프](TerrainAndLandscape.md) | 지형 조형·페인트·PBR·절차적 생성·스플라인·멀티타일·식생·편집 레이어 |
 | [애니메이션](Animation.md) | 애니메이션 제작 순서 (일부 파일 확인) |
 | [물리와 충돌](Physics.md) | 사용 절차 및 주의 사항 |
 | [입력 액션](InputActions.md) | 사용 절차 및 주의 사항 |
