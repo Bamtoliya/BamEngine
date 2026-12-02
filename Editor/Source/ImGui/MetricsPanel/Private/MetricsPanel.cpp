@@ -120,7 +120,9 @@ void MetricsPanel::DrawCaptureControls()
         }
         else if (!m_Capture.GetError().empty())
         {
-            ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.2f, 1.0f), "%s", LOCAL_FMT("Metrics.CaptureFailed", m_Capture.GetError()).c_str());
+            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.5f, 0.2f, 1.0f));
+            ImGui::TextWrapped("%s", LOCAL_FMT("Metrics.CaptureFailed", m_Capture.GetError()).c_str());
+            ImGui::PopStyleColor();
         }
         else if (!m_Capture.GetResultPath().empty())
         {

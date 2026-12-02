@@ -719,8 +719,10 @@ void ToolBar::DrawFooterControls()
 				if (detailsWidth > barWidth + gap)
 				{
 					ImGui::SameLine(0.0f, gap);
+					const float labelMaxW = std::max(1.0f, detailsWidth - barWidth - gap);
 					const std::string label = ICON_FA_ARROW_ROTATE_RIGHT " " + workerStatus.AssetName;
-					ImGui::TextColored(ImVec4(0.3f, 0.8f, 1.0f, 1.0f), "%s", label.c_str());
+					const std::string display = EditorUI::EllipsizeText(label.c_str(), labelMaxW);
+					ImGui::TextColored(ImVec4(0.3f, 0.8f, 1.0f, 1.0f), "%s", display.c_str());
 					if (ImGui::IsItemHovered())
 						ImGui::SetTooltip("%s\n%s", workerStatus.AssetName.c_str(), LOCAL_CSTR(workerStatus.StepKey));
 				}
@@ -729,7 +731,8 @@ void ToolBar::DrawFooterControls()
 		else if (activeTasks > 0)
 		{
 			const std::string text = ICON_FA_ARROW_ROTATE_RIGHT " " + LOCAL_FMT("ContentBrowser.Importing", (int)activeTasks);
-			ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.2f, 1.0f), "%s", text.c_str());
+			const std::string display = EditorUI::EllipsizeText(text.c_str(), maxTextWidth);
+			ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.2f, 1.0f), "%s", display.c_str());
 			if (ImGui::IsItemHovered())
 			{
 				ImGui::SetTooltip("%s", text.c_str());
@@ -740,8 +743,10 @@ void ToolBar::DrawFooterControls()
 		{
 			if (hasWorkerImport || activeTasks > 0)
 				ImGui::SameLine(0.0f, 10.0f);
+			const float navMaxW = std::max(1.0f, clipMax.x - ImGui::GetCursorScreenPos().x);
 			const std::string navMeshText = std::string(ICON_FA_SPINNER " ") + LOCAL("Viewport.NavMeshBakingStatus");
-			ImGui::TextColored(ImVec4(0.3f, 0.8f, 1.0f, 1.0f), "%s", navMeshText.c_str());
+			const std::string display = EditorUI::EllipsizeText(navMeshText.c_str(), navMaxW);
+			ImGui::TextColored(ImVec4(0.3f, 0.8f, 1.0f, 1.0f), "%s", display.c_str());
 			if (ImGui::IsItemHovered())
 				ImGui::SetTooltip("%s", navMeshText.c_str());
 		}
@@ -760,7 +765,12 @@ void ToolBar::DrawFooterControls()
 		ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.25f, 0.25f, 0.28f, 0.9f));
 	else
 		ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.16f, 0.18f, 0.20f, 0.85f));
-	if (ImGui::Button(ICON_FA_BELL, btnSize))
+	EditorUI::IconButtonOptions footerBtnOptions;
+	footerBtnOptions.Compact = true;
+	footerBtnOptions.NoWrap = true;
+	footerBtnOptions.Size = btnSize;
+
+	if (EditorUI::IconButton("NotificationHistoryBtn", ICON_FA_BELL, nullptr, footerBtnOptions))
 	{
 		notifMgr.ToggleHistoryPopup();
 	}
@@ -773,7 +783,6 @@ void ToolBar::DrawFooterControls()
 
 	auto drawToggleIconBtn = [&](const char* id, const char* icon, bool& state) -> bool
 		{
-			ImGui::PushID(id);
 			if (state)
 			{
 				ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.18f, 0.48f, 0.82f, 1.0f));
@@ -788,25 +797,22 @@ void ToolBar::DrawFooterControls()
 				ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
 			}
 
-			const bool clicked = ImGui::Button(icon, btnSize);
+			const bool clicked = EditorUI::IconButton(id, icon, nullptr, footerBtnOptions);
 			ImGui::PopStyleColor(state ? 3 : 4);
 			if (clicked) state = !state;
-			ImGui::PopID();
 			return clicked;
 		};
 
 	// 1. C++ GameModule Compile
 	const bool compiling = buildManager.IsCompiling();
-	ImGui::PushID("CompileModuleBtn");
-	if (compiling) ImGui::BeginDisabled();
-	if (ImGui::Button(compiling ? ICON_FA_SPINNER : ICON_FA_HAMMER, btnSize))
+	EditorUI::IconButtonOptions compileBtnOptions = footerBtnOptions;
+	compileBtnOptions.Enabled = !compiling;
+	if (EditorUI::IconButton("CompileModuleBtn", compiling ? ICON_FA_SPINNER : ICON_FA_HAMMER, nullptr, compileBtnOptions))
 		buildManager.RequestBuild();
-	if (compiling) ImGui::EndDisabled();
 	if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
 	{
 		DrawActionTooltip(compiling ? "ToolBar.ModuleCompiling" : "ToolBar.ModuleCompile", "Build.CompileModule", LOCAL("ToolBar.ModuleCompileTooltip"));
 	}
-	ImGui::PopID();
 
 	ImGui::SameLine(0.0f, pairGap);
 
@@ -822,15 +828,13 @@ void ToolBar::DrawFooterControls()
 	ImGui::SameLine(0.0f, groupGap);
 
 	// 3. Hot Reload Module
-	ImGui::PushID("HotReloadBtn");
-	if (ImGui::Button(ICON_FA_ARROWS_ROTATE, btnSize))
+	if (EditorUI::IconButton("HotReloadBtn", ICON_FA_ARROWS_ROTATE, nullptr, footerBtnOptions))
 		moduleReloader.RequestReload();
 	if (ImGui::IsItemHovered())
 	{
 		DrawActionTooltip("ToolBar.ModuleReload", "Build.ReloadModule",
 			LOCAL_FMT("ToolBar.ReloadModuleTooltip", moduleReloader.GetReloadIndex()));
 	}
-	ImGui::PopID();
 
 	ImGui::SameLine(0.0f, pairGap);
 
@@ -846,14 +850,12 @@ void ToolBar::DrawFooterControls()
 	ImGui::SameLine(0.0f, groupGap);
 
 	// 5. Shader Reload
-	ImGui::PushID("ShaderReloadBtn");
-	if (ImGui::Button(ICON_FA_FIRE, btnSize))
+	if (EditorUI::IconButton("ShaderReloadBtn", ICON_FA_FIRE, nullptr, footerBtnOptions))
 		shaderReloader.RequestRecompileAll();
 	if (ImGui::IsItemHovered())
 	{
 		DrawActionTooltip("ToolBar.ShaderReload", "Build.ReloadShaders", LOCAL("ToolBar.ShaderReloadTooltip"));
 	}
-	ImGui::PopID();
 }
 
 #pragma endregion

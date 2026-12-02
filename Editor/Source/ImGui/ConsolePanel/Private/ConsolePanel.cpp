@@ -439,16 +439,21 @@ void ConsolePanel::DrawLog()
             if (!selected.Entry.FileName.empty())
             {
                 ImGui::AlignTextToFramePadding();
-                ImGui::TextDisabled("%s | %s:%u", selected.TimeString.c_str(), selected.Entry.FileName.c_str(), selected.Entry.Line);
+                const auto meta = fmt::format("{} | {}:{}", selected.TimeString, selected.Entry.FileName, selected.Entry.Line);
+                EditorUI::TextEllipsisDisabled(meta.c_str());
             }
 
             // 우측 상단 액션 버튼: [복사], [✕ 닫기]
-            const std::string copyLabel = std::string(ICON_FA_COPY " ") + LOCAL("EditorCommon.Copy");
-            const char* closeLabel = ICON_FA_XMARK "##CloseDetail";
             const auto& style = ImGui::GetStyle();
+            EditorUI::TextButtonOptions copyOptions;
+            copyOptions.Icon = ICON_FA_COPY;
+            copyOptions.TooltipKey = "Console.CopyHint";
+            EditorUI::IconButtonOptions closeOptions;
+            closeOptions.Compact = true;
+            closeOptions.NoWrap = true;
 
-            const float copyWidth = ImGui::CalcTextSize(copyLabel.c_str(), nullptr, true).x + style.FramePadding.x * 2.0f;
-            const float closeWidth = ImGui::CalcTextSize(closeLabel, nullptr, true).x + style.FramePadding.x * 2.0f;
+            const float copyWidth = EditorUI::GetTextButtonSize(LOCAL_CSTR("EditorCommon.Copy"), copyOptions).x;
+            const float closeWidth = EditorUI::GetIconButtonSize(ICON_FA_XMARK, true).x;
             const float buttonsWidth = copyWidth + style.ItemSpacing.x + closeWidth;
 
             const float availableWidth = ImGui::GetContentRegionAvail().x;
@@ -461,18 +466,14 @@ void ConsolePanel::DrawLog()
 
             ImGui::SetCursorScreenPos(ImVec2(buttonsX, ImGui::GetCursorScreenPos().y));
 
-            if (ImGui::SmallButton(copyLabel.c_str()))
+            if (EditorUI::TextButton("CopyDetail", "EditorCommon.Copy", copyOptions))
                 ImGui::SetClipboardText(selected.Entry.Message.c_str());
-            if (ImGui::IsItemHovered())
-                ImGui::SetTooltip("%s", LOCAL_CSTR("Console.CopyHint"));
 
             if (buttonsFit)
                 ImGui::SameLine();
 
-            if (ImGui::SmallButton(closeLabel))
+            if (EditorUI::IconButton("CloseDetail", ICON_FA_XMARK, "EditorCommon.Close", closeOptions))
                 m_SelectedRowIndex = -1;
-            if (ImGui::IsItemHovered())
-                ImGui::SetTooltip("%s", LOCAL_CSTR("EditorCommon.Close"));
 
             ImGui::Separator();
 
@@ -522,7 +523,8 @@ void ConsolePanel::DrawLogItem(const ConsoleRow& row, float rowHeight)
         ImGui::SameLine(0.0f, 6.0f);
     }
     ImGui::PushStyleColor(ImGuiCol_Text, LevelColor(entry.Level));
-    ImGui::TextUnformatted(item.SingleLineMessage.c_str());
+    const std::string displayMsg = EditorUI::EllipsizeText(item.SingleLineMessage.c_str(), std::max(1.0f, ImGui::GetContentRegionAvail().x));
+    ImGui::TextUnformatted(displayMsg.c_str());
     ImGui::PopStyleColor();
     // 컬럼 3: 소스 코드 파일:라인
     ImGui::TableNextColumn();
@@ -530,7 +532,8 @@ void ConsolePanel::DrawLogItem(const ConsoleRow& row, float rowHeight)
     if (!entry.FileName.empty())
     {
         const auto source = fmt::format("{}:{}", entry.FileName, entry.Line);
-        ImGui::TextDisabled("%s", source.c_str());
+        const std::string displaySource = EditorUI::EllipsizeText(source.c_str(), std::max(1.0f, ImGui::GetContentRegionAvail().x));
+        ImGui::TextDisabled("%s", displaySource.c_str());
     }
     // 마우스 호버 시 툴팁 및 우클릭 복사
     if (isHovered)

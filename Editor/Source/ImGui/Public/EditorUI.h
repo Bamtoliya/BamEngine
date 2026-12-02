@@ -60,6 +60,7 @@ namespace EditorUI
         bool SameLine = false;               // 직전 항목 뒤에 공간이 남으면 SameLineIfFits 적용
         bool FullWidth = false;              // 가용 너비를 채움 (-FLT_MIN 대체)
         float MinWidth = 0.0f;               // 최소 너비 (텍스트 + 패딩보다 작아지지 않음)
+        float MaxWidth = 0.0f;               // 최대 너비 (0 이하면 가용 너비 사용)
         float Height = 0.0f;                 // 0 이하면 일반 IconButton/GetFrameHeight()와 통일
         EButtonStyle Style = EButtonStyle::Default;
     };

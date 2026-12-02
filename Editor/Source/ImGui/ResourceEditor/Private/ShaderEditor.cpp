@@ -49,11 +49,11 @@ void ShaderEditor::DrawCustomContent()
 
         ImGui::TableNextRow();
         ImGui::TableSetColumnIndex(0); ImGui::TextUnformatted(LOCAL_CSTR("EditorCommon.File"));
-        ImGui::TableSetColumnIndex(1); ImGui::TextUnformatted(m_TargetResourcePath.filename().string().c_str());
+        ImGui::TableSetColumnIndex(1); EditorUI::TextEllipsis(Engine::Unicode::WideToUtf8(m_TargetResourcePath.filename().wstring()).c_str());
 
         ImGui::TableNextRow();
         ImGui::TableSetColumnIndex(0); ImGui::TextUnformatted(LOCAL_CSTR("EditorCommon.Path"));
-        ImGui::TableSetColumnIndex(1); ImGui::TextUnformatted(m_TargetResourcePath.string().c_str());
+        ImGui::TableSetColumnIndex(1); EditorUI::TextEllipsis(Engine::Unicode::WideToUtf8(m_TargetResourcePath.wstring()).c_str());
 
         ImGui::EndTable();
     }

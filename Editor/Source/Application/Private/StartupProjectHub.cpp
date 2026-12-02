@@ -1,4 +1,5 @@
 ﻿#include "StartupProjectHub.h"
+#include "EditorUI.h"
 #include "EditorSettingsService.h"
 #include "ProjectSessionManager.h"
 #include "FileDialogs.h"
@@ -176,7 +177,7 @@ StartupProjectHubResult StartupProjectHub::Run()
 					{
 						activeTab = 0;
 
-						if (ImGui::Button(LOCAL_CSTR("ProjectHub.OpenProject")))
+						if (EditorUI::TextButton("StartupOpenProject", "ProjectHub.OpenProject"))
 						{
 							std::wstring selectedFile;
 							const std::vector<FileDialogFilter> filters = { { L"BamEngine Project (*.bamproject)", L"*.bamproject" } };
@@ -186,8 +187,9 @@ StartupProjectHubResult StartupProjectHub::Run()
 								running = false;
 							}
 						}
-						ImGui::SameLine();
-						if (ImGui::Button(LOCAL_CSTR("ProjectHub.OpenFolder")))
+						EditorUI::TextButtonOptions openFolderOpt;
+						openFolderOpt.SameLine = true;
+						if (EditorUI::TextButton("StartupOpenFolder", "ProjectHub.OpenFolder", openFolderOpt))
 						{
 							std::wstring selectedFolder;
 							if (FileDialogs::OpenFolderDialog(selectedFolder, L"", "Open Project Folder") && !selectedFolder.empty())
@@ -213,8 +215,9 @@ StartupProjectHubResult StartupProjectHub::Run()
 
 						if (!missingTargets.empty() && EditorSettingsService::IsCreated())
 						{
-							ImGui::SameLine();
-							if (ImGui::Button(LOCAL_CSTR("ProjectHub.CleanMissing")))
+							EditorUI::TextButtonOptions cleanOpt;
+							cleanOpt.SameLine = true;
+							if (EditorUI::TextButton("StartupCleanMissing", "ProjectHub.CleanMissing", cleanOpt))
 							{
 								for (const auto& target : missingTargets)
 									EditorSettingsService::Get().RemoveRecentProject(target);
@@ -242,40 +245,46 @@ StartupProjectHubResult StartupProjectHub::Run()
 								const bool exists = std::filesystem::exists(entryTarget, existsEc);
 
 								ImGui::PushID(static_cast<int>(i));
+								const ImGuiStyle& style = ImGui::GetStyle();
+								EditorUI::TextButtonOptions openBtnOpt;
+								openBtnOpt.Enabled = exists;
+								const float openW = EditorUI::GetTextButtonSize(LOCAL_CSTR("ProjectHub.Open"), openBtnOpt).x;
+								EditorUI::TextButtonOptions removeBtnOpt;
+								removeBtnOpt.Style = EditorUI::EButtonStyle::Danger;
+								const float removeW = !exists ? EditorUI::GetTextButtonSize(LOCAL_CSTR("ProjectHub.RemoveFromList"), removeBtnOpt).x : 0.0f;
+								const float totalW = openW + (!exists ? (removeW + style.ItemSpacing.x) : 0.0f);
+								const float textMaxW = std::max(1.0f, ImGui::GetContentRegionAvail().x - totalW - style.ItemSpacing.x);
+
 								ImGui::BeginGroup();
-								ImGui::TextUnformatted(entry.ProjectName.empty() ? entry.ProjectRoot.c_str() : entry.ProjectName.c_str());
+								const char* nameText = entry.ProjectName.empty() ? entry.ProjectRoot.c_str() : entry.ProjectName.c_str();
 								if (!exists)
 								{
+									const std::string missingTag = "[" + LOCAL("ProjectHub.MissingProject") + "]";
+									const float tagW = ImGui::CalcTextSize(missingTag.c_str()).x + style.ItemSpacing.x;
+									EditorUI::TextEllipsis(nameText, std::max(1.0f, textMaxW - tagW));
 									ImGui::SameLine();
-									ImGui::TextColored(ImVec4(0.95f, 0.40f, 0.35f, 1.0f), "[%s]", LOCAL_CSTR("ProjectHub.MissingProject"));
+									ImGui::TextColored(ImVec4(0.95f, 0.40f, 0.35f, 1.0f), "%s", missingTag.c_str());
 								}
-								ImGui::TextDisabled("%s", !entry.ProjectFilePath.empty() ? entry.ProjectFilePath.c_str() : entry.ProjectRoot.c_str());
+								else
+								{
+									EditorUI::TextEllipsis(nameText, textMaxW);
+								}
+								EditorUI::TextEllipsisDisabled(!entry.ProjectFilePath.empty() ? entry.ProjectFilePath.c_str() : entry.ProjectRoot.c_str(), textMaxW);
 								ImGui::EndGroup();
-
-								const ImGuiStyle& style = ImGui::GetStyle();
-								const float openW = 76.0f;
-								const float removeW = !exists ? 76.0f : 0.0f;
-								const float totalW = openW + (!exists ? (removeW + style.ItemSpacing.x) : 0.0f);
 
 								ImGui::SameLine(std::max(ImGui::GetCursorPosX(), ImGui::GetContentRegionMax().x - totalW));
 								if (!exists)
 								{
-									ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.65f, 0.22f, 0.22f, 1.0f));
-									ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.78f, 0.28f, 0.28f, 1.0f));
-									ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.55f, 0.18f, 0.18f, 1.0f));
-									if (ImGui::Button(LOCAL_CSTR("ProjectHub.RemoveFromList"), ImVec2(removeW, 0.0f)))
+									if (EditorUI::TextButton("RemoveFromList", "ProjectHub.RemoveFromList", removeBtnOpt))
 										pendingRemove = entryTarget;
-									ImGui::PopStyleColor(3);
 									ImGui::SameLine();
 								}
 
-								ImGui::BeginDisabled(!exists);
-								if (ImGui::Button(LOCAL_CSTR("ProjectHub.Open"), ImVec2(openW, 0.0f)))
+								if (EditorUI::TextButton("OpenRecent", "ProjectHub.Open", openBtnOpt))
 								{
 									result.SelectedProjectFileOrRoot = entryTarget;
 									running = false;
 								}
-								ImGui::EndDisabled();
 
 								ImGui::Separator();
 								ImGui::PopID();
@@ -299,11 +308,11 @@ StartupProjectHubResult StartupProjectHub::Run()
 
 						ImGui::Spacing();
 						ImGui::TextUnformatted(LOCAL_CSTR("ProjectHub.TargetFolder"));
-						const float browseW = 96.0f;
+						const float browseW = EditorUI::GetTextButtonSize(LOCAL_CSTR("ProjectHub.Browse")).x;
 						ImGui::SetNextItemWidth(std::max(120.0f, ImGui::GetContentRegionAvail().x - browseW - ImGui::GetStyle().ItemSpacing.x));
 						ImGui::InputText("##StartupTargetFolder", targetFolderBuffer, sizeof(targetFolderBuffer));
 						ImGui::SameLine();
-						if (ImGui::Button(LOCAL_CSTR("ProjectHub.Browse"), ImVec2(browseW, 0.0f)))
+						if (EditorUI::TextButton("StartupBrowseFolder", "ProjectHub.Browse"))
 						{
 							std::wstring selectedFolder;
 							if (FileDialogs::OpenFolderDialog(selectedFolder, Engine::Unicode::Utf8ToWide(targetFolderBuffer), "Target Folder") && !selectedFolder.empty())
@@ -329,17 +338,24 @@ StartupProjectHubResult StartupProjectHub::Run()
 			ImGui::EndChild();
 
 			if (!errorMessage.empty())
-				ImGui::TextColored(ImVec4(0.95f, 0.35f, 0.35f, 1.0f), "%s", errorMessage.c_str());
+			{
+				ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.95f, 0.35f, 0.35f, 1.0f));
+				ImGui::TextWrapped("%s", errorMessage.c_str());
+				ImGui::PopStyleColor();
+			}
 
 			ImGui::Separator();
 
 			const ImGuiStyle& style = ImGui::GetStyle();
-			const float exitW = 90.0f;
-			const float primaryW = (activeTab == 1) ? 130.0f : 165.0f;
+			const char* primaryKey = (activeTab == 1) ? "ProjectHub.CreateAndOpen" : "ProjectHub.ContinueDefault";
+			EditorUI::TextButtonOptions primaryOpt;
+			primaryOpt.Style = EditorUI::EButtonStyle::Primary;
+			const float exitW = EditorUI::GetTextButtonSize(LOCAL_CSTR("ProjectHub.Exit")).x;
+			const float primaryW = EditorUI::GetTextButtonSize(LOCAL_CSTR(primaryKey), primaryOpt).x;
 			const float footerW = exitW + primaryW + style.ItemSpacing.x;
 			ImGui::SetCursorPosX(std::max(ImGui::GetCursorPosX(), ImGui::GetContentRegionMax().x - footerW));
 
-			if (ImGui::Button(LOCAL_CSTR("ProjectHub.Exit"), ImVec2(exitW, 0.0f)))
+			if (EditorUI::TextButton("StartupExit", "ProjectHub.Exit"))
 			{
 				result.Cancelled = true;
 				running = false;
@@ -348,7 +364,7 @@ StartupProjectHubResult StartupProjectHub::Run()
 
 			if (activeTab == 1)
 			{
-				if (ImGui::Button(LOCAL_CSTR("ProjectHub.CreateAndOpen"), ImVec2(primaryW, 0.0f)))
+				if (EditorUI::TextButton("StartupCreateAndOpen", "ProjectHub.CreateAndOpen", primaryOpt))
 				{
 					errorMessage.clear();
 					const std::string projectName = StartupProjectHubDetail::TrimCopy(projectNameBuffer);
@@ -387,7 +403,7 @@ StartupProjectHubResult StartupProjectHub::Run()
 			}
 			else
 			{
-				if (ImGui::Button(LOCAL_CSTR("ProjectHub.ContinueDefault"), ImVec2(primaryW, 0.0f)))
+				if (EditorUI::TextButton("StartupContinueDefault", "ProjectHub.ContinueDefault", primaryOpt))
 				{
 					result.UseDefaultProject = true;
 					running = false;

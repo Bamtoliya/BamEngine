@@ -128,9 +128,14 @@ void GeneralSettingsWidget::Draw()
 
             ImGui::TableSetColumnIndex(1);
             ImGui::AlignTextToFramePadding();
-            ImGui::TextDisabled("%s", m_DraftCustomFontPath.empty() ? "System Default (malgun.ttf)" : m_DraftCustomFontPath.c_str());
+            const float browseW = EditorUI::GetTextButtonSize(LOCAL_CSTR("Settings.FontBrowse")).x;
+            const float resetW = !m_DraftCustomFontPath.empty()
+                ? (EditorUI::GetTextButtonSize(LOCAL_CSTR("Settings.FontReset")).x + ImGui::GetStyle().ItemSpacing.x)
+                : 0.0f;
+            const float pathMaxW = std::max(1.0f, ImGui::GetContentRegionAvail().x - browseW - resetW - ImGui::GetStyle().ItemSpacing.x);
+            EditorUI::TextEllipsisDisabled(m_DraftCustomFontPath.empty() ? "System Default (malgun.ttf)" : m_DraftCustomFontPath.c_str(), pathMaxW);
             ImGui::SameLine();
-            if (ImGui::Button(LOCAL_LABEL("Settings.FontBrowse").c_str()))
+            if (EditorUI::TextButton("FontBrowse", "Settings.FontBrowse"))
             {
                 std::wstring selectedPath;
                 if (FileDialogs::OpenFileDialog(selectedPath, { { Engine::Unicode::Utf8ToWide(LOCAL("FileDialog.FontFiles")), L"*.ttf;*.otf" } }))
@@ -142,7 +147,7 @@ void GeneralSettingsWidget::Draw()
             if (!m_DraftCustomFontPath.empty())
             {
                 ImGui::SameLine();
-                if (ImGui::Button(LOCAL_LABEL("Settings.FontReset").c_str()))
+                if (EditorUI::TextButton("FontReset", "Settings.FontReset"))
                 {
                     m_DraftCustomFontPath.clear();
                     m_FontDirty = true;

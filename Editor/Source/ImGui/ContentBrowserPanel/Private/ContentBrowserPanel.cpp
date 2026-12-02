@@ -937,7 +937,9 @@ void ContentBrowserPanel::DrawMountAddModal()
 	if (!m_MountError.empty())
 	{
 		ImGui::Spacing();
-		ImGui::TextColored(ImVec4(0.95f, 0.35f, 0.35f, 1.0f), "%s", m_MountError.c_str());
+		ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.95f, 0.35f, 0.35f, 1.0f));
+		ImGui::TextWrapped("%s", m_MountError.c_str());
+		ImGui::PopStyleColor();
 	}
 
 	ImGui::Spacing();
@@ -1143,7 +1145,9 @@ void ContentBrowserPanel::DrawSpriteSheetBakeModal()
 	if (!m_SpriteBakeError.empty())
 	{
 		ImGui::Spacing();
-		ImGui::TextColored(ImVec4(0.95f, 0.35f, 0.35f, 1.0f), "%s", m_SpriteBakeError.c_str());
+		ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.95f, 0.35f, 0.35f, 1.0f));
+		ImGui::TextWrapped("%s", m_SpriteBakeError.c_str());
+		ImGui::PopStyleColor();
 	}
 
 	ImGui::Spacing();
@@ -1299,13 +1303,12 @@ void ContentBrowserPanel::DrawExternalFolderNoticeBar()
 		ImGui::TextColored(ImVec4(1.0f, 0.85f, 0.4f, 1.0f), ICON_FA_CIRCLE_INFO " %s",
 			LOCAL_CSTR("ContentBrowser.ExternalReadOnlyNotice"));
 		ImGui::SameLine();
-		if (ImGui::Button((ICON_FA_LINK " " + LOCAL_LABEL("ContentBrowser.MountAsExternal")).c_str()))
+		EditorUI::TextButtonOptions mountOptions;
+		mountOptions.Icon = ICON_FA_LINK;
+		mountOptions.TooltipKey = "ContentBrowser.MountAsExternalHint";
+		if (EditorUI::TextButton("MountAsExternal", "ContentBrowser.MountAsExternal", mountOptions))
 		{
 			OpenMountAddModal(m_CurrentDirectory);
-		}
-		if (ImGui::IsItemHovered())
-		{
-			ImGui::SetTooltip("%s", LOCAL_CSTR("ContentBrowser.MountAsExternalHint"));
 		}
 	}
 	ImGui::EndChild();
@@ -2325,14 +2328,10 @@ void ContentBrowserPanel::DrawFileMovePaths() const
 			ImGui::TableNextRow();
 			ImGui::TableSetColumnIndex(0);
 			const auto source = Engine::Unicode::WideToUtf8(Engine::PlatformPath::ToVirtualUri(m_PendingFileMove[index].Before));
-			ImGui::TextUnformatted(source.c_str());
-			if (ImGui::IsItemHovered())
-				ImGui::SetTooltip("%s", source.c_str());
+			EditorUI::TextEllipsis(source.c_str());
 			ImGui::TableSetColumnIndex(1);
 			const auto target = Engine::Unicode::WideToUtf8(Engine::PlatformPath::ToVirtualUri(m_PendingFileMove[index].After));
-			ImGui::TextUnformatted(target.c_str());
-			if (ImGui::IsItemHovered())
-				ImGui::SetTooltip("%s", target.c_str());
+			EditorUI::TextEllipsis(target.c_str());
 		}
 	}
 	ImGui::EndTable();
@@ -2984,9 +2983,7 @@ void ContentBrowserPanel::DrawFileReferenceImpact(const AssetReferenceImpact& im
 	const auto drawPath = [](const filesystem::path& path)
 	{
 		const auto display = Engine::Unicode::WideToUtf8(Engine::PlatformPath::ToVirtualUri(path));
-		ImGui::TextUnformatted(display.c_str());
-		if (ImGui::IsItemHovered())
-			ImGui::SetTooltip("%s", display.c_str());
+		EditorUI::TextEllipsis(display.c_str());
 	};
 	ImGuiListClipper clipper;
 	clipper.Begin(static_cast<int>(references.size()));

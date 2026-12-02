@@ -228,7 +228,7 @@ void AudioMixerSettingsWidget::Draw()
         }
 
         ImGui::Spacing();
-        ImGui::TextDisabled("%s", LOCAL_FMT("AudioPreview.ConfigFileLabel", configPath.generic_string()).c_str());
+        EditorUI::TextEllipsisDisabled(LOCAL_FMT("AudioPreview.ConfigFileLabel", configPath.generic_string()).c_str());
     }
 
     // BGM Crossfade Test

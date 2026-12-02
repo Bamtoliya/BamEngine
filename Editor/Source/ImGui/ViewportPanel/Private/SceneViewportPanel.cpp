@@ -1449,7 +1449,8 @@ void SceneViewportPanel::DrawLightOverlay()
 
 		drawList->AddCircleFilled(screenPos, fillRadius, IM_COL32(0, 0, 0, 140));
 		drawList->AddCircle(screenPos, strokeRadius, color, 0, ringThickness);
-		drawList->AddText(font, iconFontSize, ImVec2(screenPos.x - iconSize.x * 0.5f, screenPos.y - iconSize.y * 0.5f), color, lightIcon);
+		EditorUI::DrawCenteredGlyph(drawList, ImVec2(screenPos.x - fillRadius, screenPos.y - fillRadius),
+			ImVec2(screenPos.x + fillRadius, screenPos.y + fillRadius), lightIcon, color, iconFontSize);
 
 		if (!drawDir)
 			continue;
@@ -1535,7 +1536,8 @@ void SceneViewportPanel::DrawCameraOverlay()
 
 		drawList->AddCircleFilled(screenPos, fillRadius, IM_COL32(0, 0, 0, 140));
 		drawList->AddCircle(screenPos, strokeRadius, cameraColor, 0, lineThickness);
-		drawList->AddText(font, iconFontSize, ImVec2(screenPos.x - iconSize.x * 0.5f, screenPos.y - iconSize.y * 0.5f), cameraColor, cameraIcon);
+		EditorUI::DrawCenteredGlyph(drawList, ImVec2(screenPos.x - fillRadius, screenPos.y - fillRadius),
+			ImVec2(screenPos.x + fillRadius, screenPos.y + fillRadius), cameraIcon, cameraColor, iconFontSize);
 
 		const float displayNear = 0.5f;
 		const float displayFar = glm::clamp(dist * 0.5f, 2.0f, 20.0f);
@@ -1629,7 +1631,8 @@ void SceneViewportPanel::DrawVolumeOverlay()
 
 			drawList->AddCircleFilled(screenPos, fillRadius, IM_COL32(0, 0, 0, 140));
 			drawList->AddCircle(screenPos, fillRadius + 2.0f, ringColor, 0, glm::max(1.5f, 2.0f * distanceScale));
-			drawList->AddText(font, iconFontSize, ImVec2(screenPos.x - iconSize.x * 0.5f, screenPos.y - iconSize.y * 0.5f), ringColor, icon);
+			EditorUI::DrawCenteredGlyph(drawList, ImVec2(screenPos.x - fillRadius, screenPos.y - fillRadius),
+				ImVec2(screenPos.x + fillRadius, screenPos.y + fillRadius), icon, ringColor, iconFontSize);
 		};
 
 	auto decals = registry.view<Engine::DecalComponent, WorldTransformComponent, FlagComponent>();

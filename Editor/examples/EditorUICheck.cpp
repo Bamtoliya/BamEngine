@@ -316,6 +316,81 @@ namespace
 
         std::cout << "[PASS] ToolbarLayout narrow boundary wrapping verified." << std::endl;
     }
+
+    // ── 5. EllipsizeText, TextButton 클램핑 및 IconButton 명시 크기 계약 검증 ──
+    void TestEllipsizeAndButtonContracts()
+    {
+        HeadlessImGuiContext env;
+
+        constexpr float windowWidth = 120.0f;
+        ImGui::NewFrame();
+        ImGui::SetNextWindowSize(ImVec2(windowWidth, 300.0f));
+        ImGui::SetNextWindowPos(ImVec2(20.0f, 20.0f));
+        ImGui::Begin("TestEllipsizeAndButton", nullptr, ImGuiWindowFlags_NoDecoration);
+
+        // 5-1. EllipsizeText 축약 및 비축약 검증
+        const char* longText = "VeryLongAssetPath/Characters/Hero/HeroMaterialInstance.bammatinst.json";
+        bool clipped = false;
+        const std::string truncated = EditorUI::EllipsizeText(longText, 60.0f, &clipped);
+        if (!clipped || truncated.size() < 3 || truncated.substr(truncated.size() - 3) != "...")
+        {
+            std::cerr << "[FAIL] EllipsizeText did not truncate long text: '" << truncated << "'" << std::endl;
+            std::exit(1);
+        }
+        if (ImGui::CalcTextSize(truncated.c_str()).x > 61.0f)
+        {
+            std::cerr << "[FAIL] EllipsizeText output exceeded maxWidth." << std::endl;
+            std::exit(1);
+        }
+
+        bool notClipped = true;
+        const std::string unchanged = EditorUI::EllipsizeText("Short", 200.0f, &notClipped);
+        if (notClipped || unchanged != "Short")
+        {
+            std::cerr << "[FAIL] EllipsizeText modified short text: '" << unchanged << "'" << std::endl;
+            std::exit(1);
+        }
+
+        // 5-2. TextButtonRaw 좁은 창 클램핑 및 MaxWidth 검증
+        const float windowRight = ImGui::GetWindowPos().x + windowWidth;
+        EditorUI::TextButtonRaw("LongBtn", longText);
+        if (ImGui::GetItemRectMax().x > windowRight + 1.0f)
+        {
+            std::cerr << "[FAIL] TextButtonRaw overflowed narrow window width." << std::endl;
+            std::exit(1);
+        }
+
+        EditorUI::TextButtonOptions maxOpt;
+        maxOpt.FullWidth = true;
+        maxOpt.MaxWidth = 50.0f;
+        EditorUI::TextButtonRaw("MaxWidthBtn", longText, maxOpt);
+        const float maxBtnW = ImGui::GetItemRectMax().x - ImGui::GetItemRectMin().x;
+        if (maxBtnW > 51.0f)
+        {
+            std::cerr << "[FAIL] TextButtonRaw ignored MaxWidth: " << maxBtnW << std::endl;
+            std::exit(1);
+        }
+
+        // 5-3. IconButton 명시적 options.Size 존중 검증
+        EditorUI::IconButtonOptions fixedOpt;
+        fixedOpt.Compact = true;
+        fixedOpt.NoWrap = true;
+        fixedOpt.Size = ImVec2(20.0f, 18.0f);
+        EditorUI::IconButton("FixedIconBtn", ICON_FA_XMARK, nullptr, fixedOpt);
+        const ImVec2 fixedRectSize(ImGui::GetItemRectMax().x - ImGui::GetItemRectMin().x,
+            ImGui::GetItemRectMax().y - ImGui::GetItemRectMin().y);
+        if (std::abs(fixedRectSize.x - 20.0f) > 0.5f || std::abs(fixedRectSize.y - 18.0f) > 0.5f)
+        {
+            std::cerr << "[FAIL] IconButton did not preserve explicit options.Size: ("
+                << fixedRectSize.x << ", " << fixedRectSize.y << ")" << std::endl;
+            std::exit(1);
+        }
+
+        ImGui::End();
+        ImGui::Render();
+
+        std::cout << "[PASS] EllipsizeText, TextButton clamping, and IconButton explicit size contracts verified." << std::endl;
+    }
 }
 
 int main()
@@ -352,6 +427,7 @@ int main()
     TestDrawSearchBar();
     TestIconButtonScaling();
     TestToolbarLayoutBounds();
+    TestEllipsizeAndButtonContracts();
 
     std::cout << "==================================================" << std::endl;
     std::cout << "    All EditorUI checks passed successfully!      " << std::endl;

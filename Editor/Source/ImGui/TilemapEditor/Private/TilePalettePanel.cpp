@@ -357,9 +357,9 @@ void TilePalettePanel::DrawAutotileRules()
 	const auto index = static_cast<std::size_t>(m_AutotileMask);
 	const auto current = index < rules.size() ? rules[index] : ResourceHandle<Engine::Sprite>{};
 	if (const auto* sprite = current.Get())
-		ImGui::TextUnformatted(Engine::Unicode::WideToUtf8(sprite->GetKey()).c_str());
+		EditorUI::TextEllipsis(Engine::Unicode::WideToUtf8(sprite->GetKey()).c_str());
 	else
-		ImGui::TextUnformatted(LOCAL_CSTR("TilePalette.AutotileUnassigned"));
+		EditorUI::TextEllipsis(LOCAL_CSTR("TilePalette.AutotileUnassigned"));
 
 	auto& history = Application::Get().GetEditHistory();
 	const auto* selected = m_SelectedSprite.Get();

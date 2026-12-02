@@ -414,35 +414,6 @@ void ResourceEditorInterface::DrawMissingResourcesBanner(
         }
 
         ImGui::TextWrapped("%s", LOCAL_CSTR("ResourceEditor.MissingResourcesHint"));
-        auto ellipsizeUtf8 = [](const std::string& text, float maxWidth) -> std::pair<std::string, bool>
-        {
-            if (maxWidth <= 0.0f || ImGui::CalcTextSize(text.c_str()).x <= maxWidth)
-                return { text, false };
-
-            const float ellipsisW = ImGui::CalcTextSize("...").x;
-            if (maxWidth <= ellipsisW)
-                return { "...", true };
-
-            const float targetW = maxWidth - ellipsisW;
-            std::size_t bestLen = 0;
-            std::size_t i = 0;
-            while (i < text.size())
-            {
-                std::size_t charLen = 1;
-                const unsigned char c = static_cast<unsigned char>(text[i]);
-                if ((c & 0xE0) == 0xC0) charLen = 2;
-                else if ((c & 0xF0) == 0xE0) charLen = 3;
-                else if ((c & 0xF8) == 0xF0) charLen = 4;
-                if (i + charLen > text.size()) charLen = text.size() - i;
-
-                const std::string prefix = text.substr(0, i + charLen);
-                if (ImGui::CalcTextSize(prefix.c_str()).x > targetW)
-                    break;
-                bestLen = i + charLen;
-                i += charLen;
-            }
-            return { text.substr(0, bestLen) + "...", true };
-        };
 
         const float bulletReserve = ImGui::GetFontSize() + ImGui::GetStyle().ItemSpacing.x * 2.0f;
         for (const auto& entry : entries)
@@ -454,11 +425,8 @@ void ResourceEditorInterface::DrawMissingResourcesBanner(
                 : (entry.ExpectedResourceType + ": " + refStr);
 
             const float maxTextW = std::max(40.0f, ImGui::GetContentRegionAvail().x - bulletReserve);
-            const auto [displayLine, truncated] = ellipsizeUtf8(fullLine, maxTextW);
             ImGui::Bullet();
-            ImGui::TextUnformatted(displayLine.c_str());
-            if (truncated && ImGui::IsItemHovered())
-                ImGui::SetTooltip("%s", fullLine.c_str());
+            EditorUI::TextEllipsis(fullLine.c_str(), maxTextW);
         }
     }
     ImGui::EndChild();

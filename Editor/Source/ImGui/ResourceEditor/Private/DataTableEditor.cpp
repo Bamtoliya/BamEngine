@@ -281,7 +281,9 @@ void DataTableEditor::DrawCustomContent()
 {
 	if (!m_LastError.empty())
 	{
-		ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.4f, 1.0f), "%s", m_LastError.c_str());
+		ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.4f, 0.4f, 1.0f));
+		ImGui::TextWrapped("%s", m_LastError.c_str());
+		ImGui::PopStyleColor();
 		ImGui::Spacing();
 	}
 
@@ -404,12 +406,14 @@ void DataTableEditor::DrawCustomContent()
 				}
 
 				ImGui::TableSetColumnIndex(static_cast<int>(colCount) + 1);
-				ImGui::BeginDisabled(readOnly);
-				if (ImGui::SmallButton("X"))
+				EditorUI::IconButtonOptions removeRowOptions;
+				removeRowOptions.Compact = true;
+				removeRowOptions.NoWrap = true;
+				removeRowOptions.Enabled = !readOnly;
+				if (EditorUI::IconButton("RemoveRow", ICON_FA_XMARK, "EditorCommon.Delete", removeRowOptions))
 				{
 					m_PendingRemoveRow = rowIdx;
 				}
-				ImGui::EndDisabled();
 
 				ImGui::PopID();
 			}

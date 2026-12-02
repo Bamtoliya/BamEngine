@@ -571,12 +571,13 @@ namespace
 			? std::max(20.0f, availWidth - clearBtnSize - itemSpacing - rightPadding)
 			: std::max(20.0f, availWidth - rightPadding);
 
-		ImGui::PushStyleVar(ImGuiStyleVar_ButtonTextAlign, ImVec2(0.0f, 0.5f));
-		if (ImGui::Button(displayName.c_str(), ImVec2(buttonWidth, 0.0f)))
+		EditorUI::TextButtonOptions entityBtnOptions;
+		entityBtnOptions.FullWidth = true;
+		entityBtnOptions.MaxWidth = buttonWidth;
+		if (EditorUI::TextButtonRaw("SelectEntityBtn", displayName.c_str(), entityBtnOptions))
 		{
 			if (canEdit) ImGui::OpenPopup("SelectEntityPopup");
 		}
-		ImGui::PopStyleVar();
 
 		// 2. HierarchyPanel 드래그 앤 드롭 수신 ("BAM_HIERARCHY_ENTITY")
 		if (canEdit && ImGui::BeginDragDropTarget())
@@ -607,7 +608,11 @@ namespace
 		if (showClearBtn)
 		{
 			ImGui::SameLine();
-			if (ImGui::Button("X##ClearEntity", ImVec2(clearBtnSize, clearBtnSize)))
+			EditorUI::IconButtonOptions clearOptions;
+			clearOptions.Compact = true;
+			clearOptions.NoWrap = true;
+			clearOptions.Size = ImVec2(clearBtnSize, clearBtnSize);
+			if (EditorUI::IconButton("ClearEntity", ICON_FA_XMARK, "EditorCommon.Clear", clearOptions))
 			{
 				value = entt::null;
 				changed = true;
@@ -1340,9 +1345,11 @@ namespace Editor
 			ImGui::SameLine(0.0f, innerSpacing);
 
 			
-			const char* lockLabel = locked ? ICON_FA_LOCK "###AxisLock" : ICON_FA_LOCK_OPEN "###AxisLock";
-
-			if (ImGui::Button(lockLabel, ImVec2(height, height)))
+			EditorUI::IconButtonOptions axisLockOptions;
+			axisLockOptions.Compact = true;
+			axisLockOptions.NoWrap = true;
+			axisLockOptions.Size = ImVec2(height, height);
+			if (EditorUI::IconButton("AxisLock", locked ? ICON_FA_LOCK : ICON_FA_LOCK_OPEN, nullptr, axisLockOptions))
 			{
 				locked = !locked;
 
@@ -1464,76 +1471,66 @@ namespace Editor
 		ImGui::PushID(type.QualifiedName.c_str());
 
 		const std::string displayName = GetReflectionDrawerDisplayName(type.Metadata, type.QualifiedName);
-		const std::string headerLabel = displayName + "###ObjectHeader";
 		bool open = false;
 		if (actions)
 		{
-			const auto padding = ImGui::GetStyle().FramePadding;
-			const float inset = std::min(padding.x, padding.y) * 0.5f;
-			const ImVec2 controlPadding(padding.x, padding.y - inset);
-			const float controlHeight = ImGui::GetFontSize() + 2.0f * controlPadding.y;
-			const float menuWidth = std::max(controlHeight, ImGui::CalcTextSize(ICON_FA_ELLIPSIS_VERTICAL).x + 2.0f * padding.x);
+			const auto& style = ImGui::GetStyle();
+			const auto padding = style.FramePadding;
+			const float headerHeight = ImGui::GetFrameHeight();
+			const float menuWidth = std::max(headerHeight, ImGui::CalcTextSize(ICON_FA_ELLIPSIS_VERTICAL).x + padding.x * 2.0f);
 			const bool hasMenu = static_cast<bool>(actions->DrawMenu);
-			const float spacing = ImGui::GetStyle().ItemInnerSpacing.x;
-			const float actionsWidth = padding.x * 2.0f + controlHeight + (hasMenu ? spacing + menuWidth : 0.0f);
-			constexpr ImVec4 transparent(0.f, 0.f, 0.f, 0.f);
-			constexpr auto tableFlags = ImGuiTableFlags_NoPadOuterX | ImGuiTableFlags_NoPadInnerX;
-			ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, ImVec2(0.f, inset));
-			const bool tableOpen = ImGui::BeginTable("ComponentHeader", 2, tableFlags);
-			ImGui::PopStyleVar();
-			if (tableOpen)
-			{
-				ImGui::TableSetupColumn("Title", ImGuiTableColumnFlags_WidthStretch);
-				ImGui::TableSetupColumn("Actions", ImGuiTableColumnFlags_WidthFixed, actionsWidth);
-				ImGui::TableNextRow();
-				ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, controlPadding);
-				ImGui::TableSetColumnIndex(0);
-				ImGui::PushStyleColor(ImGuiCol_Header, transparent);
-				ImGui::PushStyleColor(ImGuiCol_HeaderHovered, transparent);
-				ImGui::PushStyleColor(ImGuiCol_HeaderActive, transparent);
-				ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 0.f);
-				open = ImGui::CollapsingHeader(headerLabel.c_str(), ImGuiTreeNodeFlags_DefaultOpen);
-				ImGui::PopStyleVar();
-				ImGui::PopStyleColor(3);
-				const auto background = ImGui::IsItemActive() ? ImGuiCol_HeaderActive :
-					ImGui::IsItemHovered() ? ImGuiCol_HeaderHovered : ImGuiCol_Header;
-				ImGui::TableSetBgColor(ImGuiTableBgTarget_RowBg0, ImGui::GetColorU32(background));
-				if (hasMenu) ImGui::OpenPopupOnItemClick("##HeaderContextMenu", ImGuiPopupFlags_MouseButtonRight);
+			const float spacing = style.ItemInnerSpacing.x;
+			const float controlsWidth = headerHeight + (hasMenu ? spacing + menuWidth : 0.0f) + padding.x;
+			const float headerStartX = ImGui::GetCursorPosX();
+			const float headerAvailX = ImGui::GetContentRegionAvail().x;
+			const float titleMaxW = std::max(1.0f, headerAvailX - controlsWidth - ImGui::GetTreeNodeToLabelSpacing() - padding.x);
+			bool titleClipped = false;
+			const std::string headerLabel = EditorUI::EllipsizeText(displayName.c_str(), titleMaxW, &titleClipped) + "###ObjectHeader";
 
-				ImGui::TableSetColumnIndex(1);
-				ImGui::SetCursorPosX(ImGui::GetCursorPosX() + padding.x);
-				const bool canToggle = static_cast<bool>(actions->SetEnabled);
-				bool enabled = actions->Enabled;
-				ImGui::BeginDisabled(!canToggle);
-				if (ImGui::Checkbox("##ComponentEnabled", &enabled) && canToggle) actions->SetEnabled(enabled);
-				ImGui::EndDisabled();
-				if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-					ImGui::SetTooltip("%s", LOCAL_CSTR(actions->EnableTooltipKey));
-				if (hasMenu)
-				{
-					ImGui::SameLine(0.f, spacing);
-					ImGui::PushStyleColor(ImGuiCol_Button, transparent);
-					ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 0.f);
-					const bool pressed = ImGui::Button(ICON_FA_ELLIPSIS_VERTICAL "###ComponentMenu",
-						ImVec2(menuWidth, controlHeight));
-					ImGui::PopStyleVar();
-					ImGui::PopStyleColor();
-					if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-						ImGui::SetTooltip("%s", LOCAL_CSTR("Inspector.ComponentMenu"));
-					if (pressed) ImGui::OpenPopup("##HeaderContextMenu");
-				}
+			ImGui::SetNextItemAllowOverlap();
+			open = ImGui::CollapsingHeader(headerLabel.c_str(), ImGuiTreeNodeFlags_DefaultOpen);
+			if (titleClipped && ImGui::IsItemHovered())
+				ImGui::SetTooltip("%s", displayName.c_str());
+			if (hasMenu) ImGui::OpenPopupOnItemClick("##HeaderContextMenu", ImGuiPopupFlags_MouseButtonRight);
+
+			const float controlsX = headerStartX + std::max(0.0f, headerAvailX - controlsWidth);
+			ImGui::SameLine(controlsX);
+			const bool canToggle = static_cast<bool>(actions->SetEnabled);
+			bool enabled = actions->Enabled;
+			ImGui::BeginDisabled(!canToggle);
+			if (ImGui::Checkbox("##ComponentEnabled", &enabled) && canToggle) actions->SetEnabled(enabled);
+			ImGui::EndDisabled();
+			if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+				ImGui::SetTooltip("%s", LOCAL_CSTR(actions->EnableTooltipKey));
+			if (hasMenu)
+			{
+				constexpr ImVec4 transparent(0.f, 0.f, 0.f, 0.f);
+				ImGui::SameLine(0.f, spacing);
+				ImGui::PushStyleColor(ImGuiCol_Button, transparent);
+				ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 0.f);
+				EditorUI::IconButtonOptions menuOptions;
+				menuOptions.Compact = true;
+				menuOptions.NoWrap = true;
+				menuOptions.Size = ImVec2(menuWidth, headerHeight);
+				const bool pressed = EditorUI::IconButton("ComponentMenu", ICON_FA_ELLIPSIS_VERTICAL, "Inspector.ComponentMenu", menuOptions);
 				ImGui::PopStyleVar();
-				if (hasMenu && ImGui::BeginPopup("##HeaderContextMenu"))
-				{
-					actions->DrawMenu();
-					ImGui::EndPopup();
-				}
-				ImGui::EndTable();
+				ImGui::PopStyleColor();
+				if (pressed) ImGui::OpenPopup("##HeaderContextMenu");
+			}
+			if (hasMenu && ImGui::BeginPopup("##HeaderContextMenu"))
+			{
+				actions->DrawMenu();
+				ImGui::EndPopup();
 			}
 		}
 		else
 		{
+			const float titleMaxW = std::max(1.0f, ImGui::GetContentRegionAvail().x - ImGui::GetTreeNodeToLabelSpacing() - ImGui::GetStyle().FramePadding.x * 2.0f);
+			bool titleClipped = false;
+			const std::string headerLabel = EditorUI::EllipsizeText(displayName.c_str(), titleMaxW, &titleClipped) + "###ObjectHeader";
 			open = ImGui::CollapsingHeader(headerLabel.c_str(), ImGuiTreeNodeFlags_DefaultOpen);
+			if (titleClipped && ImGui::IsItemHovered())
+				ImGui::SetTooltip("%s", displayName.c_str());
 		}
 
 		if (outIsOpen) *outIsOpen = open;
@@ -1629,15 +1626,16 @@ namespace Editor
 						ImGui::PushID(property.Name.c_str());
 						const bool wasLocked = vectorSettings.Locked;
 						if (wasLocked) ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.8f, 0.4f, 0.1f, 0.8f));
-						if (ImGui::SmallButton(lockIcon))
+						EditorUI::IconButtonOptions propLockOptions;
+						propLockOptions.Compact = true;
+						propLockOptions.NoWrap = true;
+						if (EditorUI::IconButton("PropLock", lockIcon, vectorSettings.Locked ? "Inspector.UnlockProperty" : "Inspector.LockProperty", propLockOptions))
 						{
 							vectorSettings.Locked = !vectorSettings.Locked;
 							if (vectorSettings.Locked) editSettings->ReadOnlyProperties.insert(property.Name);
 							else editSettings->ReadOnlyProperties.erase(property.Name);
 						}
 						if (wasLocked) ImGui::PopStyleColor();
-						if (ImGui::IsItemHovered())
-							ImGui::SetTooltip("%s", vectorSettings.Locked ? LOCAL_CSTR("Inspector.UnlockProperty") : LOCAL_CSTR("Inspector.LockProperty"));
 						ImGui::PopID();
 					}
 

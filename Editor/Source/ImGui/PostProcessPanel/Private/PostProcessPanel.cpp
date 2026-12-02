@@ -371,29 +371,33 @@ void PostProcessPanel::DrawPipelineList(PostProcessChain* chain)
 	// ── 순서 조정 버튼 ──
 	const bool canMoveUp = (m_SelectedEffectIndex > 0 && m_SelectedEffectIndex < static_cast<int32>(effects.size()));
 	const bool canMoveDown = (m_SelectedEffectIndex >= 0 && m_SelectedEffectIndex < static_cast<int32>(effects.size()) - 1);
-	const ImVec2 btnSize(ImGui::GetContentRegionAvail().x * 0.5f - ImGui::GetStyle().ItemSpacing.x * 0.5f, 0.f);
+	const float halfWidth = std::max(1.0f, ImGui::GetContentRegionAvail().x * 0.5f - ImGui::GetStyle().ItemSpacing.x * 0.5f);
 
-	if (!canMoveUp) ImGui::BeginDisabled(true);
-	const string moveUpText = string(ICON_FA_ARROW_UP " ") + LOCAL_LABEL("PostProcess.MoveEffectUp");
-	if (ImGui::Button(moveUpText.c_str(), btnSize))
+	EditorUI::TextButtonOptions moveUpOptions;
+	moveUpOptions.Icon = ICON_FA_ARROW_UP;
+	moveUpOptions.Enabled = canMoveUp;
+	moveUpOptions.FullWidth = true;
+	moveUpOptions.MaxWidth = halfWidth;
+	if (EditorUI::TextButton("MoveEffectUp", "PostProcess.MoveEffectUp", moveUpOptions))
 	{
 		std::swap(effects[m_SelectedEffectIndex], effects[m_SelectedEffectIndex - 1]);
 		m_SelectedEffectIndex--;
 		changed = true;
 	}
-	if (!canMoveUp) ImGui::EndDisabled();
 
 	ImGui::SameLine();
 
-	if (!canMoveDown) ImGui::BeginDisabled(true);
-	const string moveDownText = string(ICON_FA_ARROW_DOWN " ") + LOCAL_LABEL("PostProcess.MoveEffectDown");
-	if (ImGui::Button(moveDownText.c_str(), btnSize))
+	EditorUI::TextButtonOptions moveDownOptions;
+	moveDownOptions.Icon = ICON_FA_ARROW_DOWN;
+	moveDownOptions.Enabled = canMoveDown;
+	moveDownOptions.FullWidth = true;
+	moveDownOptions.MaxWidth = halfWidth;
+	if (EditorUI::TextButton("MoveEffectDown", "PostProcess.MoveEffectDown", moveDownOptions))
 	{
 		std::swap(effects[m_SelectedEffectIndex], effects[m_SelectedEffectIndex + 1]);
 		m_SelectedEffectIndex++;
 		changed = true;
 	}
-	if (!canMoveDown) ImGui::EndDisabled();
 
 	if (changed)
 		ApplyPostProcessToScene(*chain);
@@ -404,14 +408,21 @@ void PostProcessPanel::DrawEffectInspector(PostProcessChain& chain, Engine::IPos
 	if (!effect) return;
 
 	const string effectTitle = GetEffectDisplayName(effect);
-	const string resetAllLabel = string(ICON_FA_ROTATE_LEFT " ") + LOCAL_LABEL("EditorCommon.Reset");
-	const float resetAllBtnWidth = ImGui::CalcTextSize(resetAllLabel.c_str()).x + ImGui::GetStyle().FramePadding.x * 2.f + 10.f;
+	EditorUI::TextButtonOptions resetAllOptions;
+	resetAllOptions.Icon = ICON_FA_ROTATE_LEFT;
+	const float resetAllBtnWidth = EditorUI::GetTextButtonSize(LOCAL_CSTR("EditorCommon.Reset"), resetAllOptions).x;
 
 	// 상단 헤더: 효과명 + Reset All 버튼
-	ImGui::TextColored(ImVec4(0.4f, 0.8f, 1.0f, 1.0f), "%s", effectTitle.c_str());
-	ImGui::SameLine(ImGui::GetContentRegionAvail().x - resetAllBtnWidth);
+	const float availHeader = ImGui::GetContentRegionAvail().x;
+	const float titleMaxW = std::max(1.0f, availHeader - resetAllBtnWidth - ImGui::GetStyle().ItemSpacing.x);
+	ImGui::AlignTextToFramePadding();
+	EditorUI::TextEllipsisColored(ImVec4(0.4f, 0.8f, 1.0f, 1.0f), effectTitle.c_str(), titleMaxW);
+	if (availHeader > resetAllBtnWidth)
+		ImGui::SameLine(ImGui::GetCursorPosX() + availHeader - resetAllBtnWidth);
+	else
+		ImGui::SameLine();
 
-	if (ImGui::Button(resetAllLabel.c_str(), ImVec2(resetAllBtnWidth, 0.f)))
+	if (EditorUI::TextButton("ResetAllParams", "EditorCommon.Reset", resetAllOptions))
 	{
 		effect->ResetAllParameters();
 		ApplyPostProcessToScene(chain);
@@ -461,7 +472,7 @@ void PostProcessPanel::DrawEffectInspector(PostProcessChain& chain, Engine::IPos
 			// ── Col 0: 파라미터 라벨 ──
 			ImGui::TableSetColumnIndex(0);
 			ImGui::AlignTextToFramePadding();
-			ImGui::TextUnformatted(label.c_str());
+			EditorUI::TextEllipsis(label.c_str());
 
 			// ── Col 1: 입력 컨트롤 ──
 			ImGui::TableSetColumnIndex(1);
@@ -536,14 +547,16 @@ void PostProcessPanel::DrawEffectInspector(PostProcessChain& chain, Engine::IPos
 			// ── Col 2: 개별 리셋 버튼 ──
 			ImGui::TableSetColumnIndex(2);
 			const bool isDefault = (param.data == param.defaultValue);
-			if (isDefault) ImGui::BeginDisabled(true);
-
-			if (ImGui::Button(ICON_FA_ROTATE_LEFT, ImVec2(ImGui::GetFrameHeight(), ImGui::GetFrameHeight())))
+			EditorUI::IconButtonOptions resetParamOptions;
+			resetParamOptions.Compact = true;
+			resetParamOptions.NoWrap = true;
+			resetParamOptions.Enabled = !isDefault;
+			resetParamOptions.Size = ImVec2(ImGui::GetFrameHeight(), ImGui::GetFrameHeight());
+			if (EditorUI::IconButton("ResetParam", ICON_FA_ROTATE_LEFT, "EditorCommon.Reset", resetParamOptions))
 			{
 				effect->ResetParameter(name);
 				ApplyPostProcessToScene(chain);
 			}
-			if (isDefault) ImGui::EndDisabled();
 
 			ImGui::PopID();
 		}
@@ -622,8 +635,10 @@ void PostProcessPanel::DrawPresetToolbar(PostProcessChain* chain)
 
 	// ── 2열: 기본값으로 전체 초기화 버튼 ──
 	ImGui::Spacing();
-	const string resetPipelineLabel = string(ICON_FA_ROTATE_LEFT " ") + LOCAL_LABEL("PostProcess.ResetPipeline");
-	if (ImGui::Button(resetPipelineLabel.c_str(), ImVec2(ImGui::GetContentRegionAvail().x, 0.f)))
+	EditorUI::TextButtonOptions resetPipelineOptions;
+	resetPipelineOptions.Icon = ICON_FA_ROTATE_LEFT;
+	resetPipelineOptions.FullWidth = true;
+	if (EditorUI::TextButton("ResetPipeline", "PostProcess.ResetPipeline", resetPipelineOptions))
 	{
 		const std::wstring defaultPath = Engine::Unicode::Utf8ToWide(presetDir + "/Default.json");
 		std::error_code error;

@@ -176,7 +176,7 @@ void ProjectSettingsWidget::DrawMetadata(const EditorSettingsService& settings)
         // 1. Project Root
         EditorUI::PropertyRow("Settings.ProjectRoot");
         ImGui::AlignTextToFramePadding();
-        ImGui::TextDisabled("%s", projectRoot.string().c_str());
+        EditorUI::TextEllipsisDisabled(Engine::Unicode::WideToUtf8(projectRoot.wstring()).c_str());
 
         // 2. Project Name
         EditorUI::PropertyRow("Settings.ProjectName");

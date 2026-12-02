@@ -37,7 +37,7 @@ bool TextureInspector::OnInspectorGUI(const std::filesystem::path& assetPath)
     ImGui::Separator();
 
     // 1. 파일 기본 정보
-    ImGui::Text("%s", LOCAL_FMT("TextureInspector.FileName", assetPath.filename().string().c_str()).c_str());
+    EditorUI::TextEllipsis(LOCAL_FMT("TextureInspector.FileName", Engine::Unicode::WideToUtf8(assetPath.filename().wstring()).c_str()).c_str());
 
     auto ext = assetPath.extension().wstring();
     std::transform(ext.begin(), ext.end(), ext.begin(), ::towlower);

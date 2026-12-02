@@ -160,15 +160,16 @@ bool HierarchyPanel::DrawRenameBox(T* target, ImGuiTreeNodeFlags flags, bool isS
 #else
 	const char* editIcon = "(E)";
 #endif
-	// 작은 버튼
-	if (ImGui::Button(editIcon, ImVec2(ImGui::GetFrameHeight(), ImGui::GetFrameHeight())))
+	EditorUI::IconButtonOptions editBtnOptions;
+	editBtnOptions.Compact = true;
+	editBtnOptions.NoWrap = true;
+	editBtnOptions.Size = ImVec2(ImGui::GetFrameHeight(), ImGui::GetFrameHeight());
+	if (EditorUI::IconButton("RenameHeader", editIcon, "Hierarchy.RenameScene", editBtnOptions))
 	{
 		// [핵심] 리네임 시작 트리거
 		m_RenamingId = targetId;                 // ID 등록
 		strcpy_s(m_RenameBuffer, name.c_str()); // 이름 복사
 	}
-
-	if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", LOCAL_CSTR("Hierarchy.RenameScene"));
 
 	ImGui::PopStyleColor(3);
 	
@@ -213,7 +214,7 @@ void HierarchyPanel::Draw()
         m_LastHierarchyPrimary = entt::null;
         m_HierarchyMessage.clear();
         ImGui::TextUnformatted(LOCAL_CSTR("EditorDocument.NoSceneLoaded"));
-		if (SceneManager::IsCreated() && ImGui::Button(LOCAL_CSTR("EditorDocument.CreateNewScene")))
+		if (SceneManager::IsCreated() && EditorUI::TextButton("CreateNewScene", "EditorDocument.CreateNewScene"))
 		{
 			ToolBar::NewScene();
 		}
@@ -270,11 +271,10 @@ void HierarchyPanel::DrawSceneTitle(Scene* scene)
 	else
 	{
 		// 3. [일반 모드] (타이틀바 형식)
-
-		// (선택 사항) 폰트를 키워서 강조
-		// ImGui::PushFont(ImGui::GetIO().Fonts->Fonts[1]); 
-		ImGui::Text("%s", LOCAL_FMT("Hierarchy.SceneName", sceneName.c_str()).c_str());
-		// ImGui::PopFont();
+		const float titleBtnSize = ImGui::GetFrameHeight();
+		const float titleMaxW = std::max(1.0f, ImGui::GetContentRegionAvail().x - titleBtnSize * 2.0f - ImGui::GetStyle().ItemSpacing.x * 2.0f);
+		ImGui::AlignTextToFramePadding();
+		EditorUI::TextEllipsis(LOCAL_FMT("Hierarchy.SceneName", sceneName.c_str()).c_str(), titleMaxW);
 
 		ImGui::SameLine();
 
@@ -290,15 +290,16 @@ void HierarchyPanel::DrawSceneTitle(Scene* scene)
 #else
 		const char* editIcon = "(E)";
 #endif
-		// 작은 버튼
-		if (ImGui::Button(editIcon, ImVec2(ImGui::GetFrameHeight(), ImGui::GetFrameHeight())))
+		EditorUI::IconButtonOptions titleBtnOptions;
+		titleBtnOptions.Compact = true;
+		titleBtnOptions.NoWrap = true;
+		titleBtnOptions.Size = ImVec2(ImGui::GetFrameHeight(), ImGui::GetFrameHeight());
+		if (EditorUI::IconButton("RenameSceneBtn", editIcon, "Hierarchy.RenameScene", titleBtnOptions))
 		{
 			// [핵심] 리네임 시작 트리거
 			m_RenamingId = sceneId;                 // ID 등록
 			strcpy_s(m_RenameBuffer, sceneName.c_str()); // 이름 복사
 		}
-
-		if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", LOCAL_CSTR("Hierarchy.RenameScene"));
 
 		// ---------------------------------------------------------------------
 		// 엔티티 생성 버튼 (+) : 씬 이름 행 우측 끝에 배치
@@ -307,11 +308,11 @@ void HierarchyPanel::DrawSceneTitle(Scene* scene)
 		const float rightX = ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x - buttonSize;
 		ImGui::SameLine(rightX);
 
-		if (ImGui::Button(ICON_FA_PLUS "##AddEntityBtn", ImVec2(buttonSize, buttonSize)))
+		titleBtnOptions.Size = ImVec2(buttonSize, buttonSize);
+		if (EditorUI::IconButton("AddEntityBtn", ICON_FA_PLUS, "Hierarchy.AddEntityTooltip", titleBtnOptions))
 		{
 			ImGui::OpenPopup("AddEntityPopup");
 		}
-		if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", LOCAL_CSTR("Hierarchy.AddEntityTooltip"));
 
 		ImGui::PopStyleColor(3);
 

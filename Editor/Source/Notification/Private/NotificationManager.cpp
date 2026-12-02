@@ -1,4 +1,6 @@
 ﻿#include "NotificationManager.h"
+#include "EditorUI.h"
+#include "IconsFontAwesome7.h"
 
 IMPLEMENT_SINGLETON(NotificationManager)
 
@@ -140,7 +142,10 @@ void NotificationManager::DrawNotificationUI(f32 bottomOffset)
 
         if (ImGui::Begin(windowName.c_str(), nullptr, flags))
         {
-            if (ImGui::SmallButton("X"))
+            EditorUI::IconButtonOptions closeOptions;
+            closeOptions.Compact = true;
+            closeOptions.NoWrap = true;
+            if (EditorUI::IconButton("CloseToast", ICON_FA_XMARK, "EditorCommon.Close", closeOptions))
                 notification.RemainingTime = 0.0f;
 
             ImGui::SameLine();
@@ -222,7 +227,8 @@ void NotificationManager::DrawHistoryPopup()
                     ImGui::SameLine();
                     const auto curLang = Engine::LocalizationManager::IsCreated() ? Engine::LocalizationManager::Get().GetCurrentLanguage() : ELocalizationLanguage::English;
                     std::string displayTitle = Engine::LocalizationManager::IsCreated() ? Engine::LocalizationManager::Get().TranslateLogMessage(item.Title, curLang) : item.Title;
-                    ImGui::TextColored(color, "%s %s", icon, displayTitle.c_str());
+                    const std::string titleWithIcon = std::string(icon) + " " + displayTitle;
+                    EditorUI::TextEllipsisColored(color, titleWithIcon.c_str());
 
                     if (!item.Message.empty())
                     {

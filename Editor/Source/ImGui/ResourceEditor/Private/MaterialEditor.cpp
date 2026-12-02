@@ -1181,9 +1181,8 @@ void MaterialEditor::DrawTextureSampleThumbnail(const Engine::GraphNode& node) c
 	}
 	else
 	{
-		const auto text = ImGui::CalcTextSize(ICON_FA_IMAGE);
-		drawList->AddText(ImVec2(start.x + (side - text.x) * 0.5f, start.y + (side - text.y) * 0.5f),
-			ImGui::GetColorU32(ImGuiCol_TextDisabled), ICON_FA_IMAGE);
+		EditorUI::DrawCenteredGlyph(drawList, start, ImVec2(start.x + side, start.y + side),
+			ICON_FA_IMAGE, ImGui::GetColorU32(ImGuiCol_TextDisabled));
 	}
 	ImGui::Dummy(ImVec2(side, side));
 }
@@ -1256,7 +1255,7 @@ void MaterialEditor::DrawTextureBindings()
 				// 1. 바인딩 이름 (수직 중앙 정렬)
 				ImGui::TableSetColumnIndex(1);
 				if (textOffsetY > 0.0f) ImGui::SetCursorPosY(ImGui::GetCursorPosY() + textOffsetY);
-				ImGui::TextUnformatted(binding.name.c_str());
+				EditorUI::TextEllipsis(binding.name.c_str());
 				const bool local = m_Material->HasTextureBindingBySlot(binding.slot);
 				const auto* instance = dynamic_cast<const Engine::MaterialInstance*>(m_Material);
 				const auto* base = instance ? instance->GetBaseMaterial() : nullptr;
@@ -1417,7 +1416,7 @@ void MaterialEditor::DrawParameters()
 
 				ImGui::TableSetColumnIndex(0);
 				ImGui::AlignTextToFramePadding();
-				ImGui::TextUnformatted(name.c_str());
+				EditorUI::TextEllipsis(name.c_str());
 				if (base && base->HasParameter(name))
 					ImGui::TextDisabled("%s", LOCAL_CSTR(m_Material->HasParameter(name)
 						? "MaterialEditor.BindingOverride" : "MaterialEditor.BindingInherited"));
@@ -1944,12 +1943,16 @@ void MaterialEditor::DrawShaderBuildDetails()
 
 	if (ImGui::CollapsingHeader(LOCAL_CSTR("MaterialEditor.GeneratedHlsl"), ImGuiTreeNodeFlags_DefaultOpen))
 	{
-		if (ImGui::Button((ICON_FA_COPY " " + LOCAL("MaterialEditor.CopyHlsl")).c_str()))
+		EditorUI::TextButtonOptions copyOptions;
+		copyOptions.Icon = ICON_FA_COPY;
+		if (EditorUI::TextButton("CopyHlsl", "MaterialEditor.CopyHlsl", copyOptions))
 		{
 			ImGui::SetClipboardText(build.Source.c_str());
 		}
-		ImGui::SameLine();
-		if (ImGui::Button((ICON_FA_ARROWS_ROTATE " " + LOCAL("MaterialEditor.SourceGenerated")).c_str()))
+		EditorUI::TextButtonOptions genOptions;
+		genOptions.Icon = ICON_FA_ARROWS_ROTATE;
+		genOptions.SameLine = true;
+		if (EditorUI::TextButton("RegenHlsl", "MaterialEditor.SourceGenerated", genOptions))
 		{
 			GenerateShaderSource();
 		}
@@ -2001,12 +2004,16 @@ void MaterialEditor::DrawGeneratedHlsl()
 
 	if (ImGui::CollapsingHeader(LOCAL_CSTR("MaterialEditor.GeneratedHlsl"), ImGuiTreeNodeFlags_DefaultOpen))
 	{
-		if (ImGui::Button((ICON_FA_COPY " " + LOCAL("MaterialEditor.CopyHlsl")).c_str()))
+		EditorUI::TextButtonOptions copyOptions;
+		copyOptions.Icon = ICON_FA_COPY;
+		if (EditorUI::TextButton("CopyHlsl", "MaterialEditor.CopyHlsl", copyOptions))
 		{
 			ImGui::SetClipboardText(build.Source.c_str());
 		}
-		ImGui::SameLine();
-		if (ImGui::Button((ICON_FA_ARROWS_ROTATE " " + LOCAL("MaterialEditor.SourceGenerated")).c_str()))
+		EditorUI::TextButtonOptions genOptions;
+		genOptions.Icon = ICON_FA_ARROWS_ROTATE;
+		genOptions.SameLine = true;
+		if (EditorUI::TextButton("RegenHlsl", "MaterialEditor.SourceGenerated", genOptions))
 		{
 			GenerateShaderSource();
 		}
@@ -2119,10 +2126,12 @@ void MaterialEditor::DrawShaderGraphLinkControls()
 
 	if (!HasLinkedShaderGraph())
 	{
-		ImGui::BeginDisabled(!canEdit);
-		if (ImGui::Button((ICON_FA_PLUS " " + LOCAL("MaterialEditor.CreateShaderGraph")).c_str(), ImVec2(-FLT_MIN, 0.0f)))
+		EditorUI::TextButtonOptions createOptions;
+		createOptions.Icon = ICON_FA_PLUS;
+		createOptions.Enabled = canEdit;
+		createOptions.FullWidth = true;
+		if (EditorUI::TextButton("CreateShaderGraph", "MaterialEditor.CreateShaderGraph", createOptions))
 			CreateShaderGraphForMaterial();
-		ImGui::EndDisabled();
 	}
 	ImGui::PopID();
 }

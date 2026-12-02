@@ -118,8 +118,9 @@ void InputActionSettingsWidget::Draw()
     // 1. 최상단: 새 카테고리(Action Map) 추가 영역
     ImGui::Spacing();
     ImGui::BeginDisabled(shortcuts.IsCapturing());
-    const std::string addCatLabel = std::string(ICON_FA_PLUS " ") + LOCAL("InputActions.AddCategory");
-    const float addCatBtnW = ImGui::CalcTextSize(addCatLabel.c_str()).x + style.FramePadding.x * 2.0f + 16.0f;
+    EditorUI::TextButtonOptions addCatOptions;
+    addCatOptions.Icon = ICON_FA_PLUS;
+    const float addCatBtnW = EditorUI::GetTextButtonSize(LOCAL_CSTR("InputActions.AddCategory"), addCatOptions).x;
     ImGui::SetNextItemWidth(std::max(180.0f, ImGui::GetContentRegionAvail().x - addCatBtnW - style.ItemSpacing.x));
     ImGui::InputTextWithHint("###NewCategoryInput", LOCAL_CSTR("InputActions.NewCategoryHint"), &m_NewCategoryName);
 
@@ -127,14 +128,13 @@ void InputActionSettingsWidget::Draw()
     const bool emptyCategory = m_NewCategoryName.find_first_not_of(" \t\r\n") == std::string::npos;
     const bool duplicateCategory = std::ranges::any_of(m_DraftInputActions.Maps, [this](const auto& m) { return m.Id == m_NewCategoryName; });
 
-    ImGui::BeginDisabled(emptyCategory || duplicateCategory);
-    if (ImGui::Button(addCatLabel.c_str(), ImVec2(addCatBtnW, 0.0f)))
+    addCatOptions.Enabled = !(emptyCategory || duplicateCategory);
+    if (EditorUI::TextButton("AddCategoryBtn", "InputActions.AddCategory", addCatOptions))
     {
         m_DraftInputActions.Maps.push_back({ m_NewCategoryName, {}, {} });
         m_NewCategoryName.clear();
         m_InputActionsDirty = true;
     }
-    ImGui::EndDisabled();
     ImGui::EndDisabled();
 
     if (duplicateCategory)
@@ -179,10 +179,13 @@ void InputActionSettingsWidget::Draw()
 
         // 카테고리 내부 툴바: 새 액션 추가 및 카테고리 삭제
         auto& newActionId = m_NewInputActionIds[map.Id];
-        const std::string addActionLabel = std::string(ICON_FA_PLUS " ") + LOCAL("InputActions.AddAction");
-        const float addActionBtnW = ImGui::CalcTextSize(addActionLabel.c_str()).x + style.FramePadding.x * 2.0f + 12.0f;
-        const std::string delCatLabel = std::string(ICON_FA_TRASH " ") + LOCAL("InputActions.DeleteCategory");
-        const float delCatBtnW = ImGui::CalcTextSize(delCatLabel.c_str()).x + style.FramePadding.x * 2.0f + 12.0f;
+        EditorUI::TextButtonOptions addActionOptions;
+        addActionOptions.Icon = ICON_FA_PLUS;
+        const float addActionBtnW = EditorUI::GetTextButtonSize(LOCAL_CSTR("InputActions.AddAction"), addActionOptions).x;
+        EditorUI::TextButtonOptions delCatOptions;
+        delCatOptions.Icon = ICON_FA_TRASH;
+        delCatOptions.Style = EditorUI::EButtonStyle::Danger;
+        const float delCatBtnW = EditorUI::GetTextButtonSize(LOCAL_CSTR("InputActions.DeleteCategory"), delCatOptions).x;
 
         ImGui::BeginDisabled(shortcuts.IsCapturing());
         const float availW = ImGui::GetContentRegionAvail().x;
@@ -195,17 +198,16 @@ void InputActionSettingsWidget::Draw()
             std::ranges::find(map.Actions, newActionId, &Engine::InputAction::Id) != map.Actions.end();
 
         ImGui::SameLine();
-        ImGui::BeginDisabled(emptyId || duplicateId);
-        if (ImGui::Button(addActionLabel.c_str(), ImVec2(addActionBtnW, 0.0f)))
+        addActionOptions.Enabled = !(emptyId || duplicateId);
+        if (EditorUI::TextButton("AddActionBtn", "InputActions.AddAction", addActionOptions))
         {
             map.Actions.push_back({ newActionId, "Button" });
             newActionId.clear();
             m_InputActionsDirty = true;
         }
-        ImGui::EndDisabled();
 
         ImGui::SameLine();
-        if (ImGui::Button(delCatLabel.c_str(), ImVec2(delCatBtnW, 0.0f)))
+        if (EditorUI::TextButton("DeleteCategoryBtn", "InputActions.DeleteCategory", delCatOptions))
         {
             removedMapIndex = mapIdx;
         }
@@ -293,11 +295,12 @@ void InputActionSettingsWidget::Draw()
                             if (m_InputBindingCapture->Duplicate)
                                 ImGui::TextWrapped("%s", LOCAL_CSTR("InputActions.DuplicateBinding"));
 
-                            ImGui::Button(LOCAL_LABEL("InputActions.MouseCaptureArea").c_str(), ImVec2(-FLT_MIN, 0.0f));
+                            EditorUI::TextButtonOptions captureOptions;
+                            captureOptions.FullWidth = true;
+                            captureOptions.TooltipKey = "InputActions.MouseCaptureArea";
+                            EditorUI::TextButton("MouseCaptureArea", "InputActions.MouseCaptureArea", captureOptions);
                             if (ImGui::IsItemHovered())
                                 m_InputBindingCapture->MouseCaptureHoverFrame = ImGui::GetFrameCount();
-
-                            ImGui::SetItemTooltip("%s", LOCAL_CSTR("InputActions.MouseCaptureArea"));
                         };
 
                     for (const auto index : bindingIndices)
@@ -318,10 +321,12 @@ void InputActionSettingsWidget::Draw()
                         if (removeInline)
                             ImGui::SameLine();
 
-                        if (ImGui::SmallButton(ICON_FA_XMARK "###RemoveBinding"))
+                        EditorUI::IconButtonOptions removeOptions;
+                        removeOptions.Compact = true;
+                        removeOptions.NoWrap = true;
+                        if (EditorUI::IconButton("RemoveBinding", ICON_FA_XMARK, "EditorCommon.Delete", removeOptions))
                             removedBinding = index;
                         ImGui::EndDisabled();
-                        ImGui::SetItemTooltip("%s", LOCAL_CSTR("EditorCommon.Delete"));
 
                         drawCaptureHint(index);
                         ImGui::PopID();
@@ -330,11 +335,12 @@ void InputActionSettingsWidget::Draw()
                     ImGui::TableNextRow();
                     ImGui::TableNextColumn();
                     ImGui::Indent();
-                    ImGui::BeginDisabled(shortcuts.IsCapturing());
-                    if (ImGui::SmallButton(ICON_FA_ELLIPSIS "###ManageAction"))
+                    EditorUI::IconButtonOptions manageOptions;
+                    manageOptions.Compact = true;
+                    manageOptions.NoWrap = true;
+                    manageOptions.Enabled = !shortcuts.IsCapturing();
+                    if (EditorUI::IconButton("ManageAction", ICON_FA_ELLIPSIS, "InputActions.Manage", manageOptions))
                         ImGui::OpenPopup("ActionMenu");
-                    ImGui::EndDisabled();
-                    ImGui::SetItemTooltip("%s", LOCAL_CSTR("InputActions.Manage"));
 
                     if (ImGui::BeginPopup("ActionMenu"))
                     {

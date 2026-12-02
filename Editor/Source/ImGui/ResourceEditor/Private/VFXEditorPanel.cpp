@@ -2135,7 +2135,10 @@ bool VFXEditorPanel::DrawSelectedTrackInspector(Engine::CompositeEffect* effect)
 		if (drawReflectedTrack(track)) changed = true;
 
 		ImGui::Spacing();
-		if (ImGui::Button((std::string(ICON_FA_TRASH " ") + LOCAL_CSTR("EditorCommon.Delete")).c_str()))
+		EditorUI::TextButtonOptions deleteTrackOptions;
+		deleteTrackOptions.Icon = ICON_FA_TRASH;
+		deleteTrackOptions.Style = EditorUI::EButtonStyle::Danger;
+		if (EditorUI::TextButton("DeleteSelectedTrack", "EditorCommon.Delete", deleteTrackOptions))
 		{
 			DeleteSelectedTrack();
 		}
@@ -2150,7 +2153,10 @@ bool VFXEditorPanel::DrawSelectedTrackInspector(Engine::CompositeEffect* effect)
 		if (drawReflectedTrack(track)) changed = true;
 
 		ImGui::Spacing();
-		if (ImGui::Button((std::string(ICON_FA_TRASH " ") + LOCAL_CSTR("EditorCommon.Delete")).c_str()))
+		EditorUI::TextButtonOptions deleteTrackOptions;
+		deleteTrackOptions.Icon = ICON_FA_TRASH;
+		deleteTrackOptions.Style = EditorUI::EButtonStyle::Danger;
+		if (EditorUI::TextButton("DeleteSelectedTrack", "EditorCommon.Delete", deleteTrackOptions))
 		{
 			DeleteSelectedTrack();
 		}
@@ -2170,7 +2176,10 @@ bool VFXEditorPanel::DrawSelectedTrackInspector(Engine::CompositeEffect* effect)
 		}
 
 		ImGui::Spacing();
-		if (ImGui::Button((std::string(ICON_FA_TRASH " ") + LOCAL_CSTR("EditorCommon.Delete")).c_str()))
+		EditorUI::TextButtonOptions deleteTrackOptions;
+		deleteTrackOptions.Icon = ICON_FA_TRASH;
+		deleteTrackOptions.Style = EditorUI::EButtonStyle::Danger;
+		if (EditorUI::TextButton("DeleteSelectedTrack", "EditorCommon.Delete", deleteTrackOptions))
 		{
 			DeleteSelectedTrack();
 		}
@@ -2203,7 +2212,10 @@ bool VFXEditorPanel::DrawSelectedTrackInspector(Engine::CompositeEffect* effect)
 		}
 
 		ImGui::Spacing();
-		if (ImGui::Button((std::string(ICON_FA_TRASH " ") + LOCAL_CSTR("EditorCommon.Delete")).c_str()))
+		EditorUI::TextButtonOptions deleteTrackOptions;
+		deleteTrackOptions.Icon = ICON_FA_TRASH;
+		deleteTrackOptions.Style = EditorUI::EButtonStyle::Danger;
+		if (EditorUI::TextButton("DeleteSelectedTrack", "EditorCommon.Delete", deleteTrackOptions))
 		{
 			DeleteSelectedTrack();
 		}
@@ -2307,7 +2319,10 @@ bool VFXEditorPanel::DrawSelectedTrackInspector(Engine::CompositeEffect* effect)
 		}
 
 		ImGui::Spacing();
-		if (ImGui::Button((std::string(ICON_FA_TRASH " ") + LOCAL_CSTR("EditorCommon.Delete")).c_str()))
+		EditorUI::TextButtonOptions deleteTrackOptions;
+		deleteTrackOptions.Icon = ICON_FA_TRASH;
+		deleteTrackOptions.Style = EditorUI::EButtonStyle::Danger;
+		if (EditorUI::TextButton("DeleteSelectedTrack", "EditorCommon.Delete", deleteTrackOptions))
 		{
 			DeleteSelectedTrack();
 		}
@@ -2322,7 +2337,10 @@ bool VFXEditorPanel::DrawSelectedTrackInspector(Engine::CompositeEffect* effect)
 		if (drawReflectedTrack(track)) changed = true;
 
 		ImGui::Spacing();
-		if (ImGui::Button((std::string(ICON_FA_TRASH " ") + LOCAL_CSTR("EditorCommon.Delete")).c_str()))
+		EditorUI::TextButtonOptions deleteTrackOptions;
+		deleteTrackOptions.Icon = ICON_FA_TRASH;
+		deleteTrackOptions.Style = EditorUI::EButtonStyle::Danger;
+		if (EditorUI::TextButton("DeleteSelectedTrack", "EditorCommon.Delete", deleteTrackOptions))
 		{
 			DeleteSelectedTrack();
 		}
@@ -2337,7 +2355,10 @@ bool VFXEditorPanel::DrawSelectedTrackInspector(Engine::CompositeEffect* effect)
 		if (drawReflectedTrack(track)) changed = true;
 
 		ImGui::Spacing();
-		if (ImGui::Button((std::string(ICON_FA_TRASH " ") + LOCAL_CSTR("EditorCommon.Delete")).c_str()))
+		EditorUI::TextButtonOptions deleteTrackOptions;
+		deleteTrackOptions.Icon = ICON_FA_TRASH;
+		deleteTrackOptions.Style = EditorUI::EButtonStyle::Danger;
+		if (EditorUI::TextButton("DeleteSelectedTrack", "EditorCommon.Delete", deleteTrackOptions))
 		{
 			DeleteSelectedTrack();
 		}
@@ -2352,7 +2373,10 @@ bool VFXEditorPanel::DrawSelectedTrackInspector(Engine::CompositeEffect* effect)
 		if (drawReflectedTrack(track)) changed = true;
 
 		ImGui::Spacing();
-		if (ImGui::Button((std::string(ICON_FA_TRASH " ") + LOCAL_CSTR("EditorCommon.Delete")).c_str()))
+		EditorUI::TextButtonOptions deleteTrackOptions;
+		deleteTrackOptions.Icon = ICON_FA_TRASH;
+		deleteTrackOptions.Style = EditorUI::EButtonStyle::Danger;
+		if (EditorUI::TextButton("DeleteSelectedTrack", "EditorCommon.Delete", deleteTrackOptions))
 		{
 			DeleteSelectedTrack();
 		}

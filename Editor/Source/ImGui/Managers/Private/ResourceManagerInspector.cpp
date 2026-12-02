@@ -182,16 +182,22 @@ void ResourceManagerInspector::DrawRow(const ResourceRow& row)
 
     // 표시 이름에 ##가 포함돼도 잘리지 않도록 별도로 그린다.
     const ImVec2 textPosition = ImGui::GetCursorScreenPos();
+    const float colAvailW = std::max(1.0f, ImGui::GetContentRegionAvail().x);
+    const char* rawKey = row.Key.empty() ? LOCAL_CSTR("ResourceInspector.EmptyKey") : row.Key.c_str();
+    const std::string displayKey = EditorUI::EllipsizeText(rawKey, colAvailW);
 
     ImGui::Selectable(
         "##Resource",
         false,
         ImGuiSelectableFlags_SpanAllColumns);
 
-    ImGui::GetWindowDrawList()->AddText(
+    ImDrawList* drawList = ImGui::GetWindowDrawList();
+    drawList->PushClipRect(textPosition, ImVec2(textPosition.x + colAvailW, textPosition.y + ImGui::GetFrameHeight()), true);
+    drawList->AddText(
         textPosition,
         ImGui::GetColorU32(ImGuiCol_Text),
-        row.Key.empty() ? LOCAL_CSTR("ResourceInspector.EmptyKey") : row.Key.c_str());
+        displayKey.c_str());
+    drawList->PopClipRect();
 
     if (ImGui::IsItemHovered())
     {

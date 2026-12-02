@@ -90,7 +90,7 @@ void RenderMetricsWidget::DrawDetails() const
 
                     if (stale) ImGui::PushStyleColor(ImGuiCol_Text, staleColor);
                     ImGui::TableNextRow();
-                    ImGui::TableSetColumnIndex(0); ImGui::TextUnformatted(stat.DisplayName.c_str());
+                    ImGui::TableSetColumnIndex(0); EditorUI::TextEllipsis(stat.DisplayName.c_str());
                     ImGui::TableSetColumnIndex(1); ImGui::Text("%.2f", stat.CPUTimeMs);
                     ImGui::TableSetColumnIndex(2); ImGui::Text("%.2f", stat.GPUTimeMs);
                     if (stale) ImGui::PopStyleColor();

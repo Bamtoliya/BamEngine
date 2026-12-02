@@ -851,11 +851,10 @@ void BuildProfilePanel::DrawScenesInBuild()
                         name.resize(name.size() - sceneSuffix.size());
 
                     ImGui::TableSetColumnIndex(2);
-                    ImGui::TextUnformatted(name.c_str());
+                    EditorUI::TextEllipsis(name.c_str());
 
                     ImGui::TableSetColumnIndex(3);
-                    ImGui::TextUnformatted(uri.c_str());
-                    ImGui::SetItemTooltip("%s", uri.c_str());
+                    EditorUI::TextEllipsis(uri.c_str());
 
                     ImGui::TableSetColumnIndex(4);
                     ImGui::BeginDisabled(running);
@@ -1049,7 +1048,7 @@ void BuildProfilePanel::DrawAdditionalAssets()
                     ImGui::TableNextRow();
 
                     ImGui::TableSetColumnIndex(0);
-                    ImGui::TextUnformatted(m_AdditionalAssets[i].c_str());
+                    EditorUI::TextEllipsis(m_AdditionalAssets[i].c_str());
 
                     ImGui::TableSetColumnIndex(1);
                     ImGui::BeginDisabled(running);

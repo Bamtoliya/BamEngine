@@ -259,7 +259,7 @@ void NetworkProfilerPanel::DrawConnectedClientsTable(Engine::NetworkSystem* netS
             ImGui::Text("#%u", conn->GetClientId());
 
             ImGui::TableSetColumnIndex(1);
-            ImGui::Text("%s", conn->GetAddress().ToString().c_str());
+            EditorUI::TextEllipsis(conn->GetAddress().ToString().c_str());
 
             ImGui::TableSetColumnIndex(2);
             ImGui::TextColored(ImVec4(0.2f, 0.9f, 0.2f, 1.0f), LOCAL_CSTR("NetworkProfiler.Connected"));

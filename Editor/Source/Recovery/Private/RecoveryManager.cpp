@@ -385,7 +385,7 @@ void RecoveryManager::DrawRecoveryModal()
 			ImGui::TableSetColumnIndex(0);
 			ImGui::TextUnformatted(LOCAL_CSTR("Recovery.PropSceneName"));
 			ImGui::TableSetColumnIndex(1);
-			ImGui::TextUnformatted(m_RecoveryInfo.SceneName.c_str());
+			EditorUI::TextEllipsis(m_RecoveryInfo.SceneName.c_str());
 
 			// 스냅샷 시각
 			ImGui::TableNextRow();

@@ -2,6 +2,22 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-02] 에디터 텍스트 오버플로 생략·툴팁 및 버튼·FA 아이콘 정중앙 정렬 전수 정비
+
+- **지침 원칙 추가**: [EngineEditorClientGuidelines.md](EngineEditorClientGuidelines.md) (18절 2항, 19절 4항), [AGENTS.md](../AGENTS.md) (12절), [EditorUXTestGuidelines.md](EditorUXTestGuidelines.md) (4.1절 UX-1.1·UX-1.3)에 단일 행 텍스트 `...` 생략+호버 툴팁과 FA 아이콘·텍스트 버튼 박스 정중앙 정렬 원칙을 명문화했다.
+- **1단계 (공통 기반)**:
+  - `ImGuiManager.cpp`: FontAwesome 머지 폰트 크기를 고정 `16.0f`에서 `std::round(fontSize * 0.85f)` 및 `GlyphMinAdvanceX` 비례 로드로 변경했다.
+  - `EditorUI.h/.cpp`: `ImFontBaked::FindGlyph()`의 실제 잉크 경계(`X0..X1, Y0..Y1`) 기준 정중앙 렌더링 `DrawCenteredGlyph`를 추가해 `IconButton`에 적용했고, `TextButtonRaw`에 가용 폭/`MaxWidth` 클램핑·`EllipsizeText` 축약·정중앙 배치·잘림 자동 툴팁을 적용했다. `EllipsizeText`·`TextEllipsisDisabled`·`TextEllipsisColored`를 추가하고 `TextEllipsis`에 `ImGuiHoveredFlags_AllowWhenDisabled`를 적용했다. 명시적 `options.Size`를 지정한 `IconButton`이 행 높이를 초과하지 않도록 Compact 패딩과 크기 결정을 보정했다.
+- **2단계 (FA 아이콘·문제 버튼 일원화 및 인스펙터 헤더 Rounding 복원)**:
+  - `ToolBar`(푸터바 6버튼), `HierarchyPanel`, `EntityHierarchyView`, `InspectorPanel`, `ReflectionPropertyDrawer`, `ConsolePanel`, `GraphPanelNodeEditor`, `PostProcessPanel`, `MaterialEditor`, `ModelEditor`, `VFXEditorPanel`, `AnimatorGraphPanel`, `ContentBrowserPanel`, `InputActionSettingsWidget`, `ShortcutSettingsWidget`, `DataTableEditor`, `NotificationManager`, `TerrainEditor`, `StartupProjectHub`의 직접 `ImGui::Button`/`SmallButton`을 `EditorUI::IconButton`/`TextButton`으로 전환하고 `Checks.cmake`의 `HierarchyEditorCheck`에 `EditorUI.cpp`를 연결했다.
+  - `ResourcePicker.h`, `AssetPathPicker.cpp`, `TimelineView.cpp`, `ContentBrowserGridItem.cpp`, `SceneViewportPanel.cpp`의 커스텀 아이콘·배지·3D 기즈모 원형 아이콘에 `DrawCenteredGlyph`(및 `EllipsizeText`)를 적용했다.
+  - `ReflectionPropertyDrawer.cpp`의 컴포넌트 헤더에서 직각 `TableSetBgColor`를 제거하고 `SetNextItemAllowOverlap()` + 기본 `CollapsingHeader`로 전환해 `FrameRounding`과 우측 체크박스·`⋮` 버튼 수직 정렬을 복원했다.
+- **3단계 (텍스트 오버플로 정비 및 중복 통합)**:
+  - `PluginManagerPanel`, `AssetReferencePanel`, `ProjectHubModal`, `ResourceManagerInspector`, `BuildProfilePanel`, `ShaderEditor`, `TextureEditor`, `GeneralSettingsWidget`, `ProjectSettingsWidget`, `SettingsPanel`, `TilePalettePanel`, `TextureInspector`, `ToolBar`, `ConsolePanel`, `ContentBrowserTreeItem`, `ContentBrowserGridItem`(타일 하단 타입 배지 축약+클립), `HierarchyPanel`, `ImGuiManager`, `RecoveryManager`, `NotificationManager`, `RenderMetricsWidget`, `NetworkProfilerPanel`, `PostProcessPanel`, `ModelEditor`, `MaterialEditor`, `PropertyDrawerEnTT`, `InspectorPanel`, `ContentBrowserPanel`, `MetricsPanel`, `DataTableEditor`, `ShortcutSettingsWidget`의 경로·테이블 셀·동적 이름·미줄바꿈 오류 문구를 `EditorUI::TextEllipsis`/`EllipsizeText`/`TextWrapped`로 정비했다.
+  - `EntityHierarchyView.cpp`와 `ResourceEditorInterface.cpp`의 중복 UTF-8 축약 루프를 `EditorUI::EllipsizeText`/`TextEllipsis`로 통합했다.
+- **4단계 (회귀 테스트 확장)**: `EditorUICheck.cpp`에 `TestEllipsizeAndButtonContracts`(UTF-8 생략, `TextButtonRaw` 클램핑/`MaxWidth`, `IconButton` 명시 크기 보존)를 추가했다.
+- **검증**: 사용자 확인 완료 — `Editor`, `EditorUICheck`, `HierarchyEditorCheck`, `ReflectionInspectorCheck`, `MainMenuBarLayoutCheck` 빌드·CTest 및 실환경 UI(콘텐츠 브라우저 최소 썸네일 타입 배지 생략, 계층 패널·인스펙터 헤더 Rounding/수직 중앙 정렬, 좁은 폭 오버플로 생략·툴팁) 정상 동작 확인.
+
 ### [2026-12-02] 터레인·랜드스케이프 고도화 Phase L0: 코어 안정화 (워크트리 코드 반영, 빌드·테스트 미검증)
 
 - 작업 워크트리/브랜치: `.claude/worktrees/terrain-l0-stability` (`feat/terrain-l0-stability`), [계획서](TerrainLandscapeAdvancementPlan.md)

@@ -3044,9 +3044,10 @@ void AnimatorGraphPanel::DrawBlend2DSamplesSection(Engine::AnimState& state)
 	ImGui::Spacing();
 	ImGui::Text("%s (%d)", LOCAL_CSTR("AnimatorGraph.Samples"), static_cast<int>(tree.samples.size()));
 
-	const std::string addLabel = std::string(ICON_FA_PLUS " ") + LOCAL("AnimatorGraph.Blend2DAddSample");
-	EditorUI::SameLineIfFits(ImGui::CalcTextSize(addLabel.c_str()).x + ImGui::GetStyle().FramePadding.x * 2.0f);
-	if (ImGui::SmallButton(addLabel.c_str()))
+	EditorUI::TextButtonOptions addSampleOptions;
+	addSampleOptions.Icon = ICON_FA_PLUS;
+	addSampleOptions.SameLine = true;
+	if (EditorUI::TextButton("Blend2DAddSample", "AnimatorGraph.Blend2DAddSample", addSampleOptions))
 	{
 		tree.samples.push_back(Engine::BlendSample2D{});
 		m_Blend2DSelectedSampleIndex = static_cast<int>(tree.samples.size()) - 1;

@@ -23,7 +23,9 @@ void ShortcutSettingsWidget::Draw(const ImGuiTextFilter& searchFilter)
     if (!m_ConflictWarning.empty())
     {
         ImGui::Spacing();
-        ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.4f, 1.0f), "%s", m_ConflictWarning.c_str());
+        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.4f, 0.4f, 1.0f));
+        ImGui::TextWrapped("%s", m_ConflictWarning.c_str());
+        ImGui::PopStyleColor();
     }
 
     ImGui::Spacing();
@@ -86,8 +88,7 @@ void ShortcutSettingsWidget::Draw(const ImGuiTextFilter& searchFilter)
                     ImGui::TableNextRow();
 
                     ImGui::TableNextColumn();
-                    ImGui::TextUnformatted(displayName.c_str());
-                    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", id.c_str());
+                    EditorUI::TextEllipsis(displayName.c_str(), 0.0f, id.c_str());
 
                     ImGui::TableNextColumn();
                     ImGui::PushID(id.c_str());
@@ -97,7 +98,9 @@ void ShortcutSettingsWidget::Draw(const ImGuiTextFilter& searchFilter)
 
                     if (isListening) ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.85f, 0.5f, 0.1f, 1.0f));
 
-                    if (ImGui::Button(buttonLabel.c_str(), ImVec2(-1.0f, 0.0f)))
+                    EditorUI::TextButtonOptions chordBtnOptions;
+                    chordBtnOptions.FullWidth = true;
+                    if (EditorUI::TextButtonRaw("ShortcutChordBtn", buttonLabel.c_str(), chordBtnOptions))
                     {
                         m_ListeningActionId = isListening ? "" : id;
                         m_ConflictWarning.clear();
@@ -108,16 +111,14 @@ void ShortcutSettingsWidget::Draw(const ImGuiTextFilter& searchFilter)
 
                     ImGui::TableNextColumn();
                     const bool isModified = (activeChord != action.DefaultChord);
-                    if (!isModified) ImGui::BeginDisabled();
-
-                    if (ImGui::Button(LOCAL_CSTR("Shortcuts.Reset")))
+                    EditorUI::TextButtonOptions resetBtnOptions;
+                    resetBtnOptions.Enabled = isModified;
+                    if (EditorUI::TextButton("ResetShortcutBtn", "Shortcuts.Reset", resetBtnOptions))
                     {
                         shortcuts.ResetBinding(id);
                         shortcuts.SaveToFile();
                         m_ConflictWarning.clear();
                     }
-
-                    if (!isModified) ImGui::EndDisabled();
                     ImGui::PopID();
                 }
 

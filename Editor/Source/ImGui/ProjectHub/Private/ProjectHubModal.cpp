@@ -155,7 +155,11 @@ void ProjectHubModal::Draw()
 	ImGui::EndChild();
 
 	if (!m_ErrorMessage.empty())
-		ImGui::TextColored(ImVec4(0.95f, 0.35f, 0.35f, 1.0f), "%s", m_ErrorMessage.c_str());
+	{
+		ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.95f, 0.35f, 0.35f, 1.0f));
+		ImGui::TextWrapped("%s", m_ErrorMessage.c_str());
+		ImGui::PopStyleColor();
+	}
 
 	ImGui::Separator();
 	const int clicked = EditorUI::DialogButtonBar("ProjectHubFooter", actions, actionCount);
@@ -267,44 +271,47 @@ void ProjectHubModal::DrawRecentProjectsSection()
 			const bool exists = (i < m_RecentProjectExists.size()) ? m_RecentProjectExists[i] : false;
 
 			ImGui::PushID(static_cast<int>(i));
+			const ImGuiStyle& style = ImGui::GetStyle();
+			EditorUI::TextButtonOptions openBtnOpt;
+			openBtnOpt.Enabled = !(isActive || !exists);
+			const float openButtonWidth = EditorUI::GetTextButtonSize(LOCAL_CSTR("ProjectHub.Open"), openBtnOpt).x;
+			EditorUI::TextButtonOptions removeBtnOpt;
+			removeBtnOpt.Style = EditorUI::EButtonStyle::Danger;
+			const float removeButtonWidth = !exists ? EditorUI::GetTextButtonSize(LOCAL_CSTR("ProjectHub.RemoveFromList"), removeBtnOpt).x : 0.0f;
+			const float totalButtonsWidth = openButtonWidth + (!exists ? (removeButtonWidth + style.ItemSpacing.x) : 0.0f);
+			const float textMaxW = std::max(1.0f, ImGui::GetContentRegionAvail().x - totalButtonsWidth - style.ItemSpacing.x);
+
 			ImGui::BeginGroup();
-			ImGui::TextUnformatted(entry.ProjectName.empty() ? entry.ProjectRoot.c_str() : entry.ProjectName.c_str());
+			float tagsWidth = 0.0f;
+			const std::string activeTag = isActive ? ("[" + LOCAL("ProjectHub.ActiveProject") + "]") : std::string();
+			const std::string missingTag = !exists ? ("[" + LOCAL("ProjectHub.MissingProject") + "]") : std::string();
+			if (isActive) tagsWidth += ImGui::CalcTextSize(activeTag.c_str()).x + style.ItemSpacing.x;
+			if (!exists) tagsWidth += ImGui::CalcTextSize(missingTag.c_str()).x + style.ItemSpacing.x;
+			EditorUI::TextEllipsis(entry.ProjectName.empty() ? entry.ProjectRoot.c_str() : entry.ProjectName.c_str(),
+				std::max(1.0f, textMaxW - tagsWidth));
 			if (isActive)
 			{
 				ImGui::SameLine();
-				ImGui::TextColored(ImVec4(0.35f, 0.85f, 0.45f, 1.0f), "[%s]", LOCAL_CSTR("ProjectHub.ActiveProject"));
+				ImGui::TextColored(ImVec4(0.35f, 0.85f, 0.45f, 1.0f), "%s", activeTag.c_str());
 			}
 			if (!exists)
 			{
 				ImGui::SameLine();
-				ImGui::TextColored(ImVec4(0.95f, 0.40f, 0.35f, 1.0f), "[%s]", LOCAL_CSTR("ProjectHub.MissingProject"));
+				ImGui::TextColored(ImVec4(0.95f, 0.40f, 0.35f, 1.0f), "%s", missingTag.c_str());
 			}
-			ImGui::TextDisabled("%s", !entry.ProjectFilePath.empty() ? entry.ProjectFilePath.c_str() : entry.ProjectRoot.c_str());
+			EditorUI::TextEllipsisDisabled(!entry.ProjectFilePath.empty() ? entry.ProjectFilePath.c_str() : entry.ProjectRoot.c_str(), textMaxW);
 			ImGui::EndGroup();
-
-			const ImGuiStyle& style = ImGui::GetStyle();
-			const float openButtonWidth = ImGui::CalcTextSize(LOCAL_CSTR("ProjectHub.Open")).x + style.FramePadding.x * 2.0f + 12.0f;
-			const float removeButtonWidth = !exists
-				? (ImGui::CalcTextSize(LOCAL_CSTR("ProjectHub.RemoveFromList")).x + style.FramePadding.x * 2.0f + 12.0f)
-				: 0.0f;
-			const float totalButtonsWidth = openButtonWidth + (!exists ? (removeButtonWidth + style.ItemSpacing.x) : 0.0f);
 
 			ImGui::SameLine(std::max(ImGui::GetCursorPosX(), ImGui::GetContentRegionMax().x - totalButtonsWidth));
 			if (!exists)
 			{
-				ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.65f, 0.22f, 0.22f, 1.0f));
-				ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.78f, 0.28f, 0.28f, 1.0f));
-				ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.55f, 0.18f, 0.18f, 1.0f));
-				if (ImGui::Button(LOCAL_LABEL("ProjectHub.RemoveFromList").c_str(), ImVec2(removeButtonWidth, 0.0f)))
+				if (EditorUI::TextButton("RemoveProject", "ProjectHub.RemoveFromList", removeBtnOpt))
 					pendingRemoveTarget = entryTarget;
-				ImGui::PopStyleColor(3);
 				ImGui::SameLine();
 			}
 
-			ImGui::BeginDisabled(isActive || !exists);
-			if (ImGui::Button(LOCAL_LABEL("ProjectHub.Open").c_str(), ImVec2(openButtonWidth, 0.0f)))
+			if (EditorUI::TextButton("OpenProject", "ProjectHub.Open", openBtnOpt))
 				TrySwitchProject(entryTarget);
-			ImGui::EndDisabled();
 
 			ImGui::Separator();
 			ImGui::PopID();

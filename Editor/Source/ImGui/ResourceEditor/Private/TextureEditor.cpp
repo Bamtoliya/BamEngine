@@ -413,13 +413,14 @@ void TextureEditor::DrawTextureConversionConfirmation()
 		bamtex.replace_extension(".bamtex");
 		dds.replace_extension(".dds");
 		ImGui::TextWrapped("%s", LOCAL_CSTR("TextureEditor.ConversionConfirmMessage"));
-		ImGui::TextUnformatted(Engine::Unicode::WideToUtf8(bamtex.wstring()).c_str());
-		ImGui::TextUnformatted(Engine::Unicode::WideToUtf8(dds.wstring()).c_str());
+		const float pathMaxW = ImGui::GetFontSize() * 34.0f;
+		EditorUI::TextEllipsis(Engine::Unicode::WideToUtf8(bamtex.wstring()).c_str(), pathMaxW);
+		EditorUI::TextEllipsis(Engine::Unicode::WideToUtf8(dds.wstring()).c_str(), pathMaxW);
 		if (m_AutoCreateSprite)
 		{
 			auto sprite = m_PendingSource;
 			sprite.replace_extension(".bamsprite");
-			ImGui::TextUnformatted(Engine::Unicode::WideToUtf8(sprite.wstring()).c_str());
+			EditorUI::TextEllipsis(Engine::Unicode::WideToUtf8(sprite.wstring()).c_str(), pathMaxW);
 			ImGui::TextWrapped("%s", LOCAL_CSTR("TextureEditor.SpriteNoOverwrite"));
 		}
 		const EditorUI::DialogAction actions[] = { { "EditorCommon.Cancel" }, { "TextureEditor.Convert", true, true } };

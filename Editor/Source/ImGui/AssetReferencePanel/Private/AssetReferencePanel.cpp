@@ -712,16 +712,16 @@ namespace Editor
 
                 // Column 2: Property
                 ImGui::TableSetColumnIndex(2);
-                ImGui::TextUnformatted(issue.PropertyName.c_str());
+                EditorUI::TextEllipsis(issue.PropertyName.c_str());
 
                 // Column 3: Target Reference
                 ImGui::TableSetColumnIndex(3);
-                ImGui::TextUnformatted(issue.TargetReference.c_str());
+                EditorUI::TextEllipsis(issue.TargetReference.c_str());
 
                 // Column 4: Suggested Fix
                 ImGui::TableSetColumnIndex(4);
                 if (!issue.SuggestedFix.empty())
-                    ImGui::TextColored(ImVec4(0.3f, 0.9f, 0.4f, 1.0f), "%s", Engine::Unicode::WideToUtf8(issue.SuggestedFix.wstring()).c_str());
+                    EditorUI::TextEllipsisColored(ImVec4(0.3f, 0.9f, 0.4f, 1.0f), Engine::Unicode::WideToUtf8(issue.SuggestedFix.wstring()).c_str());
                 else
                     ImGui::TextDisabled(LOCAL_CSTR("EditorCommon.None"));
 
@@ -729,7 +729,7 @@ namespace Editor
                 ImGui::TableSetColumnIndex(5);
                 if (issue.CanAutoFix)
                 {
-                    if (ImGui::SmallButton(LOCAL_CSTR("AssetRef.BtnFix")))
+                    if (EditorUI::TextButton("FixIssue", "AssetRef.BtnFix"))
                     {
                         requestedRepair = i;
                     }

@@ -64,15 +64,17 @@ void TerrainEditor::DrawPalette(const Engine::TerrainComponent& terrain)
 			// 레이어 칸이 참조하는 에셋이 있으면 그 이름(파일 이름)을, 없으면 "레이어 N"을 보인다.
 			const auto* asset = layer < terrain.Layers.size() ? terrain.Layers[layer].Layer.Get() : nullptr;
 			const std::string label = asset ? asset->GetDisplayName() : LOCAL_FMT("TerrainEditor.LayerSlot", layer + 1);
-			if (ImGui::Button(label.c_str(), ImVec2(cellWidth, 36.0f)))
+			const std::string actionId = "Terrain.Layer." + std::to_string(layer + 1);
+			const std::string tooltipText = LOCAL_FMT("TerrainEditor.LayerTooltip", layer + 1, ShortcutManager::Get().GetShortcutHint(actionId));
+			EditorUI::TextButtonOptions layerBtnOptions;
+			layerBtnOptions.FullWidth = true;
+			layerBtnOptions.MaxWidth = std::max(1.0f, cellWidth);
+			layerBtnOptions.Height = ImGui::GetFrameHeight() * 1.5f;
+			layerBtnOptions.TooltipText = tooltipText.c_str();
+			if (EditorUI::TextButtonRaw("TerrainLayerBtn", label.c_str(), layerBtnOptions))
 				SelectPaintLayer(layer);
 			ImGui::PopStyleColor(2);
 			ImGui::PopStyleVar();
-			if (ImGui::IsItemHovered())
-			{
-				const std::string actionId = "Terrain.Layer." + std::to_string(layer + 1);
-				ImGui::SetTooltip("%s", LOCAL_FMT("TerrainEditor.LayerTooltip", layer + 1, ShortcutManager::Get().GetShortcutHint(actionId)).c_str());
-			}
 			ImGui::PopID();
 		}
 		// 선택한 레이어의 게임 속성 요약. 칸에 넣을 에셋은 인스펙터의 지형 컴포넌트 "레이어" 목록에서, 값은 지형 레이어 편집기에서 고친다.

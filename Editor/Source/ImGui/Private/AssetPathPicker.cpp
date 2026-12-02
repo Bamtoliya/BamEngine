@@ -60,18 +60,22 @@ namespace Editor
 
 			drawList->PushClipRect(min, max, true);
 			drawList->AddRectFilled(imageMin, imageMax, ImGui::GetColorU32(ImGuiCol_FrameBg), style.FrameRounding);
-			const auto iconSize = ImGui::CalcTextSize(desc.Visual.Icon);
-			drawList->AddText(ImVec2(imageMin.x + (side - iconSize.x) * 0.5f, imageMin.y + (side - iconSize.y) * 0.5f), ImGui::GetColorU32(desc.Visual.Color), desc.Visual.Icon);
+			EditorUI::DrawCenteredGlyph(drawList, imageMin, imageMax, desc.Visual.Icon, ImGui::GetColorU32(desc.Visual.Color));
 
 			const auto separator = current.find_last_of("/\\");
 			const std::string name = current.empty() ? LocalizeInspectorText("ResourcePicker.None") : (separator == std::string::npos ? current : current.substr(separator + 1));
 
 			const float textX = imageMax.x + style.ItemInnerSpacing.x;
 			const float textY = min.y + style.FramePadding.y;
+			const float textMaxWidth = std::max(1.0f, max.x - style.FramePadding.x - textX);
+			const std::string displayName = EditorUI::EllipsizeText(name.c_str(), textMaxWidth);
 			drawList->PushClipRect(ImVec2(textX, min.y), ImVec2(std::max(textX, max.x - style.FramePadding.x), max.y), true);
-			drawList->AddText(ImVec2(textX, textY), ImGui::GetColorU32(ImGuiCol_Text), name.c_str());
+			drawList->AddText(ImVec2(textX, textY), ImGui::GetColorU32(ImGuiCol_Text), displayName.c_str());
 			if (!current.empty())
-				drawList->AddText(ImVec2(textX, textY + ImGui::GetTextLineHeight() + style.ItemInnerSpacing.y), ImGui::GetColorU32(ImGuiCol_TextDisabled), current.c_str());
+			{
+				const std::string displayPath = EditorUI::EllipsizeText(current.c_str(), textMaxWidth);
+				drawList->AddText(ImVec2(textX, textY + ImGui::GetTextLineHeight() + style.ItemInnerSpacing.y), ImGui::GetColorU32(ImGuiCol_TextDisabled), displayPath.c_str());
+			}
 			drawList->PopClipRect();
 			drawList->PopClipRect();
 		}

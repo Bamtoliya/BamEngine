@@ -57,7 +57,12 @@ bool ContentBrowserTreeItem::DrawNode(ContentBrowserPanel& browser, const std::f
 	}
 
 	// 트리 노드 렌더링
-	bool opened = ImGui::TreeNodeEx((void*)std::hash<std::wstring>{}(path.native()), baseFlags, "%s", label.c_str());
+	const float availLabelW = std::max(1.0f, ImGui::GetContentRegionAvail().x - ImGui::GetTreeNodeToLabelSpacing());
+	bool labelClipped = false;
+	const std::string displayLabel = isRenaming ? std::string() : EditorUI::EllipsizeText(label.c_str(), availLabelW, &labelClipped);
+	bool opened = ImGui::TreeNodeEx((void*)std::hash<std::wstring>{}(path.native()), baseFlags, "%s", displayLabel.c_str());
+	if (!isRenaming && labelClipped && ImGui::IsItemHovered())
+		ImGui::SetTooltip("%s", label.c_str());
 
 	if (!isRenaming) browser.DrawFolderDropTarget(path);
 

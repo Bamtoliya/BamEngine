@@ -225,7 +225,7 @@ ImVec2 EditorUI::GetIconButtonSize(const char* icon, bool compact)
     if (compact)
     {
         const auto text = ImGui::CalcTextSize(icon);
-        const float padding = ImGui::GetFontSize() * 0.15f;
+        const float padding = std::min(ImGui::GetStyle().FramePadding.y, ImGui::GetFontSize() * 0.15f);
         return ImVec2(std::max(text.x, text.y) + padding * 2.0f, text.y + padding * 2.0f);
     }
     const auto text = ImGui::CalcTextSize(icon);
@@ -265,7 +265,9 @@ void EditorUI::SameLineIfFits(float width)
 bool EditorUI::IconButton(const char* id, const char* icon, const char* tooltipKey, const IconButtonOptions& options)
 {
     const auto minimum = GetIconButtonSize(icon, options.Compact);
-    const ImVec2 size(std::max(minimum.x, options.Size.x), std::max(minimum.y, options.Size.y));
+    const ImVec2 size(
+        options.Size.x > 0.0f ? options.Size.x : minimum.x,
+        options.Size.y > 0.0f ? options.Size.y : minimum.y);
     if (options.SameLine)
         SameLineIfFits(size.x);
     if (!options.NoWrap && ImGui::GetContentRegionAvail().x < size.x)
@@ -326,10 +328,11 @@ bool EditorUI::TextButtonRaw(const char* id, const char* text, const TextButtonO
         SameLineIfFits(width);
 
     const float availWidth = std::max(1.0f, ImGui::GetContentRegionAvail().x);
+    const float limitWidth = (options.MaxWidth > 0.0f) ? std::min(availWidth, options.MaxWidth) : availWidth;
     if (options.FullWidth)
-        width = availWidth;
+        width = limitWidth;
     else
-        width = std::min(width, availWidth);
+        width = std::min(width, limitWidth);
 
     const float innerWidth = std::max(1.0f, width - padding.x * 2.0f);
     bool textClipped = false;

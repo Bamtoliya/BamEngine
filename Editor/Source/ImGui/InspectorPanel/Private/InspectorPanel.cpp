@@ -290,7 +290,11 @@ void InspectorPanel::DrawHeaderBar(Engine::Entity* currentEntity, std::size_t se
 	const bool wasLocked = m_IsLocked;
 	if (wasLocked) ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.8f, 0.4f, 0.1f, 0.8f));
 
-	if (ImGui::Button(lockIcon, ImVec2(btnSize, btnSize)))
+	EditorUI::IconButtonOptions lockOptions;
+	lockOptions.Compact = true;
+	lockOptions.NoWrap = true;
+	lockOptions.Size = ImVec2(btnSize, btnSize);
+	if (EditorUI::IconButton("InspectorLockBtn", lockIcon, m_IsLocked ? "Inspector.LockedTooltip" : "Inspector.UnlockedTooltip", lockOptions))
 	{
 		m_IsLocked = !m_IsLocked;
 		if (m_IsLocked && currentEntity && currentEntity->GetScene())
@@ -305,8 +309,6 @@ void InspectorPanel::DrawHeaderBar(Engine::Entity* currentEntity, std::size_t se
 	}
 
 	if (wasLocked) ImGui::PopStyleColor();
-	if (ImGui::IsItemHovered())
-		ImGui::SetTooltip("%s", m_IsLocked ? LOCAL_CSTR("Inspector.LockedTooltip") : LOCAL_CSTR("Inspector.UnlockedTooltip"));
 
 	ImGui::Separator();
 }
@@ -350,13 +352,13 @@ void InspectorPanel::DrawPrefabHeaderBar(Engine::Entity& entity)
 	ImGui::AlignTextToFramePadding();
 
 	// 루트 엔티티는 "Prefab: 에셋명", 자식 엔티티는 "(Child of Prefab: 에셋명)"으로 명확히 구분
-	if (isRoot)
-		ImGui::TextColored(ImVec4(0.35f, 0.78f, 1.0f, 1.0f), ICON_FA_CUBES " %s", prefabFileName.c_str());
-	else
-		ImGui::TextColored(ImVec4(0.35f, 0.78f, 1.0f, 0.75f), ICON_FA_CUBE " %s",
-			LOCAL_FMT("Prefab.ChildOf", prefabFileName).c_str());
-	if (ImGui::IsItemHovered())
-		ImGui::SetTooltip("%s", Engine::Unicode::WideToUtf8(prefabComp->prefabAssetPath).c_str());
+	const std::string prefabAssetPathUtf8 = Engine::Unicode::WideToUtf8(prefabComp->prefabAssetPath);
+	const std::string prefabHeaderText = isRoot
+		? (std::string(ICON_FA_CUBES " ") + prefabFileName)
+		: (std::string(ICON_FA_CUBE " ") + LOCAL_FMT("Prefab.ChildOf", prefabFileName));
+	EditorUI::TextEllipsisColored(
+		ImVec4(0.35f, 0.78f, 1.0f, isRoot ? 1.0f : 0.75f),
+		prefabHeaderText.c_str(), 0.0f, prefabAssetPathUtf8.c_str());
 	EditorUI::ToolbarLayout toolbar;
 	if (toolbar.Button("OpenPrefab", ICON_FA_FOLDER_OPEN, "Prefab.Open"))
 		PrefabModeManager::Get().EnterPrefabMode(prefabComp->prefabAssetPath);
@@ -1394,7 +1396,8 @@ void InspectorPanel::DrawEntityProperties(Engine::Entity& entity)
 			{
 				ImGui::Spacing();
 				ImGui::TextColored(ImVec4(0.4f, 0.8f, 1.0f, 1.0f), "%s", LOCAL_CSTR("Animator.StateMachine"));
-				ImGui::Text("%s: %s", LOCAL_CSTR("Animator.CurrentState"), animator.runtimeState.GetCurrentStateName().c_str());
+				const std::string curStateText = std::string(LOCAL_CSTR("Animator.CurrentState")) + ": " + animator.runtimeState.GetCurrentStateName();
+				EditorUI::TextEllipsis(curStateText.c_str());
 
 				if (animator.runtimeState.IsTransitioning())
 				{
@@ -1425,12 +1428,16 @@ void InspectorPanel::DrawEntityProperties(Engine::Entity& entity)
 							if (ImGui::Checkbox("##Value", &paramData.boolValue)) changed = true;
 							break;
 						case Engine::EAnimatorParamType::Trigger:
-							if (ImGui::Button(LOCAL_LABEL("Animator.Trigger").c_str(), ImVec2(-FLT_MIN, 0.0f)))
+						{
+							EditorUI::TextButtonOptions triggerOptions;
+							triggerOptions.FullWidth = true;
+							if (EditorUI::TextButton("AnimatorTrigger", "Animator.Trigger", triggerOptions))
 							{
 								animator.SetTrigger(paramName);
 								changed = true;
 							}
 							break;
+						}
 						}
 						ImGui::PopID();
 					}
@@ -1839,8 +1846,9 @@ void InspectorPanel::DrawAddComponentButton(Engine::Entity& entity)
 	if (scene == nullptr || !scene->GetRegistry().valid(entity.GetEntityHandle()))
 		return;
 
-	const ImVec2 buttonSize(ImGui::GetContentRegionAvail().x, 0.0f);
-	if (ImGui::Button(LOCAL("Inspector.AddComponent").c_str(), buttonSize))
+	EditorUI::TextButtonOptions addCompOptions;
+	addCompOptions.FullWidth = true;
+	if (EditorUI::TextButton("InspectorAddComponent", "Inspector.AddComponent", addCompOptions))
 	{
 		m_AddComponentSearch[0] = '\0';
 		ImGui::OpenPopup("EntityAddComponentPopup");

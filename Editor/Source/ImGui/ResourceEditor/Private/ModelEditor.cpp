@@ -542,7 +542,9 @@ void ModelEditor::DrawLODInfo(Engine::Model& model)
 	if (m_ForcedLOD >= 0)
 	{
 		ImGui::Spacing();
-		if (ImGui::Button((ICON_FA_ROTATE_LEFT " " + LOCAL("ModelEditor.ResetAutoLOD")).c_str()))
+		EditorUI::TextButtonOptions resetLodOptions;
+		resetLodOptions.Icon = ICON_FA_ROTATE_LEFT;
+		if (EditorUI::TextButton("ResetAutoLOD", "ModelEditor.ResetAutoLOD", resetLodOptions))
 			SetForcedLOD(-1);
 	}
 
@@ -574,7 +576,7 @@ void ModelEditor::DrawLODInfo(Engine::Model& model)
 					std::string partName = baseMesh ? std::filesystem::path(baseMesh->GetKey()).stem().string() : ("Part #" + std::to_string(i));
 					ImGui::TableNextRow();
 					ImGui::TableSetColumnIndex(0);
-					ImGui::Text("%s", partName.c_str());
+					EditorUI::TextEllipsis(partName.c_str());
 
 					ImGui::TableSetColumnIndex(1);
 					ImGui::Text("%u", p0Tris);
@@ -681,7 +683,10 @@ void ModelEditor::DrawAnimations(Engine::Model& model)
 			ImGui::TableSetColumnIndex(0);
 			const char* playIcon = isCurrentlyPlaying ? ICON_FA_PAUSE : ICON_FA_PLAY;
 			ImGui::PushID(static_cast<int>(i));
-			if (ImGui::SmallButton(playIcon))
+			EditorUI::IconButtonOptions playRowOptions;
+			playRowOptions.Compact = true;
+			playRowOptions.NoWrap = true;
+			if (EditorUI::IconButton("PlayRow", playIcon, isCurrentlyPlaying ? "ModelEditor.PauseClip" : "ModelEditor.PlayClip", playRowOptions))
 			{
 				if (isCurrentlyPlaying)
 				{
@@ -700,10 +705,14 @@ void ModelEditor::DrawAnimations(Engine::Model& model)
 				? Engine::Unicode::WideToUtf8(clip->GetName())
 				: (!clip->GetKey().empty() ? std::filesystem::path(clip->GetKey()).stem().string() : ("Clip #" + std::to_string(i)));
 
-			if (ImGui::Selectable(name.c_str(), isSelected, ImGuiSelectableFlags_SpanAllColumns))
+			bool clipClipped = false;
+			const std::string displayClip = EditorUI::EllipsizeText(name.c_str(), std::max(1.0f, ImGui::GetContentRegionAvail().x), &clipClipped);
+			if (ImGui::Selectable((displayClip + "###AnimClip_" + std::to_string(i)).c_str(), isSelected, ImGuiSelectableFlags_SpanAllColumns))
 			{
 				SelectAnimation(static_cast<int>(i), true);
 			}
+			if (clipClipped && ImGui::IsItemHovered())
+				ImGui::SetTooltip("%s", name.c_str());
 
 			// 열 2: 클립 길이 (초)
 			ImGui::TableSetColumnIndex(2);
@@ -726,16 +735,16 @@ void ModelEditor::DrawAnimations(Engine::Model& model)
 			const float durationSec = activeClip->GetDuration() > 0.0 ? static_cast<float>(activeClip->GetDuration() / tps) : 0.0f;
 
 			// 재생 / 일시정지 / 바인드 포즈 리셋 버튼
-			const std::string playIconText = animator->isPlaying
-				? (ICON_FA_PAUSE " " + LOCAL("ModelEditor.PauseClip"))
-				: (ICON_FA_PLAY " " + LOCAL("ModelEditor.PlayClip"));
-
-			if (ImGui::Button(playIconText.c_str()))
+			EditorUI::TextButtonOptions playBtnOptions;
+			playBtnOptions.Icon = animator->isPlaying ? ICON_FA_PAUSE : ICON_FA_PLAY;
+			if (EditorUI::TextButton("ToggleClipPlay", animator->isPlaying ? "ModelEditor.PauseClip" : "ModelEditor.PlayClip", playBtnOptions))
 			{
 				animator->isPlaying = !animator->isPlaying;
 			}
-			ImGui::SameLine();
-			if (ImGui::Button((ICON_FA_STOP " " + LOCAL("ModelEditor.StopAndReset")).c_str()))
+			EditorUI::TextButtonOptions stopBtnOptions;
+			stopBtnOptions.Icon = ICON_FA_STOP;
+			stopBtnOptions.SameLine = true;
+			if (EditorUI::TextButton("StopClipPlay", "ModelEditor.StopAndReset", stopBtnOptions))
 			{
 				animator->isPlaying = false;
 				animator->currentTime = 0.0f;
@@ -850,10 +859,11 @@ void ModelEditor::DrawCustomContent()
 				if (ImGui::CollapsingHeader((ICON_FA_LAYER_GROUP " " + LOCAL("ModelEditor.Placement")).c_str(), ImGuiTreeNodeFlags_DefaultOpen))
 				{
 					const bool canPlace = history.Enabled() && SceneManager::Get().GetCurrentScene();
-					ImGui::BeginDisabled(!canPlace);
-					if (ImGui::Button((ICON_FA_PLUS " " + LOCAL_LABEL("ResourceEditor.InstantiateModel")).c_str()))
+					EditorUI::TextButtonOptions placeOptions;
+					placeOptions.Icon = ICON_FA_PLUS;
+					placeOptions.Enabled = canPlace;
+					if (EditorUI::TextButton("InstantiateModel", "ResourceEditor.InstantiateModel", placeOptions))
 						InstantiateModel();
-					ImGui::EndDisabled();
 
 					if (!m_StatusKey.empty())
 						ImGui::TextWrapped("%s", LOCAL(m_StatusKey).c_str());
@@ -1189,7 +1199,7 @@ void ModelEditor::DrawMaterialSlots(Model& model, bool canEdit)
 
 		const auto slotId = std::to_string(i);
 		ImGui::PushID(slotId.c_str());
-		ImGui::TextUnformatted(slotName.c_str());
+		EditorUI::TextEllipsis(slotName.c_str());
 
 		auto candidate = materials[i];
 		if (DrawInspectorResourcePicker(candidate, canEdit) && candidate != materials[i])

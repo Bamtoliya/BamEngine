@@ -951,7 +951,7 @@ void PluginManagerPanel::DrawMetadataTable(const PluginModuleItem& item)
 		ImGui::TableSetColumnIndex(0);
 		ImGui::TextUnformatted(LOCAL_CSTR("PluginManager.PropIdentifier"));
 		ImGui::TableSetColumnIndex(1);
-		ImGui::TextUnformatted(item.Id.c_str());
+		EditorUI::TextEllipsis(item.Id.c_str());
 		if (item.HostIndex)
 		{
 			const auto& entry = ImGuiManager::Get().GetPluginHost().GetEntry(*item.HostIndex);
@@ -962,29 +962,29 @@ void PluginManagerPanel::DrawMetadataTable(const PluginModuleItem& item)
 				originKey = "PluginManager.OriginCustom";
 
 			EditorUI::PropertyRow("PluginManager.PropOrigin");
-			ImGui::TextUnformatted(LOCAL_CSTR(originKey));
+			EditorUI::TextEllipsis(LOCAL_CSTR(originKey));
 			if (!entry.PackageDirectory.empty())
 			{
 				EditorUI::PropertyRow("PluginManager.PropPackageDirectory");
 				const auto packageDirectory = Engine::Unicode::WideToUtf8(entry.PackageDirectory.wstring());
-				ImGui::TextWrapped("%s", packageDirectory.c_str());
+				EditorUI::TextEllipsis(packageDirectory.c_str());
 			}
 			if (entry.Development)
 			{
 				EditorUI::PropertyRow("PluginManager.PropSourceDir");
 				const auto source = Engine::Unicode::WideToUtf8(entry.Development->SourceDirectory.wstring());
-				ImGui::TextUnformatted(source.c_str());
+				EditorUI::TextEllipsis(source.c_str());
 			}
 
 			EditorUI::PropertyRow("PluginManager.PropOriginalDll");
 			const auto binary = Engine::Unicode::WideToUtf8(entry.BinaryPath.wstring());
-			ImGui::TextUnformatted(binary.empty() ? "-" : binary.c_str());
+			EditorUI::TextEllipsis(binary.empty() ? "-" : binary.c_str());
 
 			if (Engine::PlatformPath::HasPluginMount(entry.Id))
 			{
 				EditorUI::PropertyRow("EditorCommon.CopyUri");
 				const std::string uri = "Plugin://" + entry.Id + "/";
-				ImGui::TextUnformatted(uri.c_str());
+				EditorUI::TextEllipsis(uri.c_str());
 			}
 		}
 		else if (item.IsGameModule)
@@ -998,7 +998,7 @@ void PluginManagerPanel::DrawMetadataTable(const PluginModuleItem& item)
 			ImGui::TextUnformatted(LOCAL_CSTR("PluginManager.PropOriginalDll"));
 			ImGui::TableSetColumnIndex(1);
 			const std::string origDll = reloadMgr.GetOriginalDllPath().string();
-			ImGui::TextUnformatted(origDll.empty() ? "-" : origDll.c_str());
+			EditorUI::TextEllipsis(origDll.empty() ? "-" : origDll.c_str());
 
 			// 3. 섀도우 복사본 경로
 			ImGui::TableNextRow();
@@ -1006,7 +1006,7 @@ void PluginManagerPanel::DrawMetadataTable(const PluginModuleItem& item)
 			ImGui::TextUnformatted(LOCAL_CSTR("PluginManager.PropShadowDll"));
 			ImGui::TableSetColumnIndex(1);
 			const std::string shadowDll = reloadMgr.GetCurrentShadowDllPath().string();
-			ImGui::TextUnformatted(shadowDll.empty() ? "-" : shadowDll.c_str());
+			EditorUI::TextEllipsis(shadowDll.empty() ? "-" : shadowDll.c_str());
 
 			// 4. 소스 디렉터리
 			ImGui::TableNextRow();
@@ -1014,7 +1014,7 @@ void PluginManagerPanel::DrawMetadataTable(const PluginModuleItem& item)
 			ImGui::TextUnformatted(LOCAL_CSTR("PluginManager.PropSourceDir"));
 			ImGui::TableSetColumnIndex(1);
 			const std::string srcDir = buildMgr.GetSourceDirectory().string();
-			ImGui::TextUnformatted(srcDir.empty() ? "-" : srcDir.c_str());
+			EditorUI::TextEllipsis(srcDir.empty() ? "-" : srcDir.c_str());
 
 			// 5. 리로드 인덱스
 			ImGui::TableNextRow();
@@ -1042,7 +1042,7 @@ void PluginManagerPanel::DrawMetadataTable(const PluginModuleItem& item)
 				ImGui::TextUnformatted(LOCAL_CSTR("PluginManager.PropSourceDir"));
 				ImGui::TableSetColumnIndex(1);
 				const auto path = Engine::Unicode::WideToUtf8(builder->GetSourceDirectory().wstring());
-				ImGui::TextUnformatted(path.c_str());
+				EditorUI::TextEllipsis(path.c_str());
 			}
 		}
 		else if (item.IsShaderModule)
@@ -1058,7 +1058,7 @@ void PluginManagerPanel::DrawMetadataTable(const PluginModuleItem& item)
 			else
 			{
 				for (const auto& p : paths)
-					ImGui::TextUnformatted(p.string().c_str());
+					EditorUI::TextEllipsis(p.string().c_str());
 			}
 		}
 		EditorUI::EndSettingsTable();

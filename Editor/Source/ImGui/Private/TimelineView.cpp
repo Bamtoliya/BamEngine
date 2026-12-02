@@ -177,12 +177,16 @@ namespace EditorUI
         // 아이콘은 고정 폭 칸의 가운데에 둔다. 글리프 폭이 달라도 이름 시작 위치가 모든 행에서 같다.
         if (icon && *icon)
         {
-            const float iconX = headerLeft + pad + (GetTimelineIconSlotWidth() - ImGui::CalcTextSize(icon).x) * 0.5f;
-            draw.AddText(ImVec2(iconX, textY), state == TimelineLabelState::Disabled ? disabledColor : iconColor, icon);
+            EditorUI::DrawCenteredGlyph(&draw, ImVec2(headerLeft + pad, top),
+                ImVec2(headerLeft + pad + GetTimelineIconSlotWidth(), bottom),
+                icon, state == TimelineLabelState::Disabled ? disabledColor : iconColor);
         }
         const ImU32 textColor = state == TimelineLabelState::Selected ? ImGui::GetColorU32(ImGuiCol_Text)
             : (state == TimelineLabelState::Disabled ? disabledColor : TimelineLabelText);
-        draw.AddText(ImVec2(headerLeft + GetTimelineLabelTextOffset(), textY), textColor, label.data(), label.data() + label.size());
+        const float textLeft = headerLeft + GetTimelineLabelTextOffset();
+        const float textMaxW = std::max(1.0f, headerRight - textLeft - pad * 0.5f);
+        const std::string displayLabel = EditorUI::EllipsizeText(std::string(label).c_str(), textMaxW);
+        draw.AddText(ImVec2(textLeft, textY), textColor, displayLabel.c_str());
         draw.PopClipRect();
     }
 

@@ -112,6 +112,7 @@ set_target_properties(MainMenuBarLayoutCheck PROPERTIES UNITY_BUILD OFF FOLDER "
 
 add_executable(HierarchyEditorCheck examples/HierarchyEditorCheck.cpp
     Source/ImGui/HierarchyPanel/Private/EntityHierarchyView.cpp
+    Source/ImGui/Private/EditorUI.cpp
     Source/Shortcut/Private/ShortcutManager.cpp
     Source/Selection/Private/SelectionManager.cpp
 )

@@ -1,4 +1,5 @@
 ﻿#include "GraphPanel.h"
+#include "EditorUI.h"
 #include "NodeEditorUI.h"
 #include "ShortcutManager.h"
 #include "GraphMessageLocalization.h"
@@ -571,7 +572,10 @@ void GraphPanel::DrawPinValue(const GraphNode& node, const GraphPin& pin, float 
 		if (overridden)
 		{
 			ImGui::SameLine(0.0f, 4.0f);
-			if (ImGui::SmallButton(ICON_FA_ROTATE_LEFT "##Reset"))
+			EditorUI::IconButtonOptions resetOptions;
+			resetOptions.Compact = true;
+			resetOptions.NoWrap = true;
+			if (EditorUI::IconButton("Reset", ICON_FA_ROTATE_LEFT, nullptr, resetOptions))
 				ApplyResult(graph.ResetInputValue(m_Registry, reference));
 
 			// ★ 핵심: ed::Suspend() / Resume()으로 감싸 툴팁 위치 튐 해결!

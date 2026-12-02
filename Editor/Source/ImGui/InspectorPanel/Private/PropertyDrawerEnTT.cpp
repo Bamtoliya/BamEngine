@@ -1,4 +1,5 @@
 ﻿#include "PropertyDrawerEnTT.h"
+#include "EditorUI.h"
 #include "ImGuiManager.h"
 #include <glm/glm.hpp>
 #include <glm/gtc/type_ptr.hpp>
@@ -43,7 +44,7 @@ bool PropertyDrawerEnTT::DrawPropertyTable(entt::meta_any& instance, const entt:
             const string displayName = std::strcmp(propName, "UnknownProperty") == 0 ?
                 LOCAL("Inspector.UnknownProperty") : std::strcmp(propName, "Unknown") == 0 ?
                 LOCAL("EditorCommon.Unknown") : LOCAL(propName);
-            ImGui::TextUnformatted(displayName.c_str());
+            EditorUI::TextEllipsis(displayName.c_str());
 
             ImGui::TableSetColumnIndex(1);
             ImGui::PushID(propName);

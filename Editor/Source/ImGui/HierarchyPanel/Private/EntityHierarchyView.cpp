@@ -1,4 +1,5 @@
 ﻿#include "EntityHierarchyView.h"
+#include "EditorUI.h"
 #include "InputManager.h"
 #include "Scene.h"
 #include "WorldComponents.h"
@@ -86,26 +87,12 @@ namespace
 
     std::string TruncateLabelWithEllipsis(const std::string& label, float maxWidth, bool& outTruncated)
     {
-        outTruncated = false;
-        if (ImGui::CalcTextSize(label.c_str()).x <= maxWidth)
-            return label;
-
-        outTruncated = true;
         if (maxWidth <= 0.0f)
-            return "...";
-
-        std::string truncated = label;
-        while (!truncated.empty() && ImGui::CalcTextSize((truncated + "...").c_str()).x > maxWidth)
         {
-            while (!truncated.empty())
-            {
-                const char c = truncated.back();
-                truncated.pop_back();
-                if ((c & 0xC0) != 0x80) break;
-            }
+            outTruncated = !label.empty();
+            return outTruncated ? "..." : std::string();
         }
-        truncated += "...";
-        return truncated;
+        return EditorUI::EllipsizeText(label.c_str(), maxWidth, &outTruncated);
     }
 
     bool ContainsIgnoreCase(std::string_view source, std::string_view target)
@@ -844,6 +831,11 @@ Editor::EntityHierarchyAction Editor::EntityHierarchyView::Draw(Engine::Scene& s
                     ImGui::SameLine(alignX);
                     ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(iconPadding, ImGui::GetStyle().FramePadding.y));
 
+                    EditorUI::IconButtonOptions rowIconOptions;
+                    rowIconOptions.Compact = true;
+                    rowIconOptions.NoWrap = true;
+                    rowIconOptions.Size = slot;
+
                     // 1) 가시성(Visible) 눈 아이콘 버튼. 아이콘이 바뀌어도 ID는 유지한다.
                     const bool localVisible = flagComp->IsVisible();
                     const char* eyeIcon = localVisible ? ICON_FA_EYE : ICON_FA_EYE_SLASH;
@@ -851,7 +843,7 @@ Editor::EntityHierarchyAction Editor::EntityHierarchyView::Draw(Engine::Scene& s
                     else ImGui::PushStyleColor(ImGuiCol_Text, localVisible ? ImVec4(1, 1, 1, 1) : ImVec4(0.4f, 0.4f, 0.4f, 1));
                     ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0, 0, 0, 0));
                     ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(1, 1, 1, 0.15f));
-                    if (ImGui::Button((std::string(eyeIcon) + "##Visible").c_str(), slot))
+                    if (EditorUI::IconButton("Visible", eyeIcon, nullptr, rowIconOptions))
                         action.ToggleVisible = entity;
                     if (ImGui::IsItemHovered())
                         ImGui::SetTooltip("%s", Text(!effectiveVisible && localVisible ?
@@ -866,7 +858,7 @@ Editor::EntityHierarchyAction Editor::EntityHierarchyView::Draw(Engine::Scene& s
                     else ImGui::PushStyleColor(ImGuiCol_Text, localActive ? ImGui::GetStyle().Colors[ImGuiCol_CheckMark] : ImVec4(0.35f, 0.35f, 0.35f, 1));
                     ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0, 0, 0, 0));
                     ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(1, 1, 1, 0.15f));
-                    if (ImGui::Button(ICON_FA_CHECK "##Active", slot))
+                    if (EditorUI::IconButton("Active", ICON_FA_CHECK, nullptr, rowIconOptions))
                         action.ToggleActive = entity;
                     if (ImGui::IsItemHovered())
                         ImGui::SetTooltip("%s", Text(!effectiveActive && localActive ?
@@ -989,12 +981,15 @@ Editor::EntityHierarchyAction Editor::EntityHierarchyView::Draw(Engine::Scene& s
     if (!locked && (entityDrag || assetDrag))
     {
         const char* labelKey = assetDrag ? "Hierarchy.DropPrefabRoot" : "Hierarchy.RootDropHint";
-        const std::string label = Text(labelKey) + "###HierarchyRootDrop";
+        const std::string label = Text(labelKey);
         const float height = std::max(ImGui::GetFrameHeight() * 1.5f, ImGui::GetContentRegionAvail().y);
 
+        EditorUI::TextButtonOptions dropOptions;
+        dropOptions.FullWidth = true;
+        dropOptions.Height = height;
         ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.2f, 0.25f, 0.3f, 0.35f));
         ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.3f, 0.5f, 0.7f, 0.6f));
-        ImGui::Button(label.c_str(), ImVec2(-1.0f, height));
+        EditorUI::TextButtonRaw("HierarchyRootDrop", label.c_str(), dropOptions);
         ImGui::PopStyleColor(2);
         if (ImGui::BeginDragDropTarget())
         {

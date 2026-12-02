@@ -293,11 +293,9 @@ namespace Editor
 			}
 			else
 			{
-				ImFont* font = ImGui::GetFont();
 				const float iconFontSize = thumbSize * 0.45f;
-				const ImVec2 iconTextSize = font->CalcTextSizeA(iconFontSize, FLT_MAX, 0.0f, item.Visual.Icon);
-				const ImVec2 iconPos = ImVec2(thumbMin.x + (thumbSize - iconTextSize.x) * 0.5f, thumbMin.y + (thumbSize - iconTextSize.y) * 0.5f);
-				drawList->AddText(font, iconFontSize, iconPos, ImGui::GetColorU32(item.Visual.Color), item.Visual.Icon);
+				EditorUI::DrawCenteredGlyph(drawList, thumbMin, thumbMax, item.Visual.Icon,
+					ImGui::GetColorU32(item.Visual.Color), iconFontSize);
 			}
 			drawList->AddRect(thumbMin, thumbMax, ImGui::GetColorU32(ImVec4(1.0f, 1.0f, 1.0f, 0.15f)), 6.0f);
 
@@ -344,17 +342,25 @@ namespace Editor
 
 			if (textMaxX > textStartX)
 			{
+				const float textMaxW = std::max(1.0f, textMaxX - textStartX);
+				const std::string displayFilename = EditorUI::EllipsizeText(std::string(item.Filename).c_str(), textMaxW);
 				drawList->PushClipRect(ImVec2(textStartX, cursorPos.y), ImVec2(textMaxX, cursorPos.y + itemHeight), true);
-				drawList->AddText(ImVec2(textStartX, nameY), nameColor, item.Filename.data(), item.Filename.data() + item.Filename.size());
+				drawList->AddText(ImVec2(textStartX, nameY), nameColor, displayFilename.c_str());
 				if (!item.SubPath.empty())
-					drawList->AddText(ImVec2(textStartX, pathY), ImGui::GetColorU32(ImGuiCol_TextDisabled), item.SubPath.data(), item.SubPath.data() + item.SubPath.size());
+				{
+					const std::string displaySubPath = EditorUI::EllipsizeText(std::string(item.SubPath).c_str(), textMaxW);
+					drawList->AddText(ImVec2(textStartX, pathY), ImGui::GetColorU32(ImGuiCol_TextDisabled), displaySubPath.c_str());
+				}
 				drawList->PopClipRect();
 			}
 
 			if (isSelected)
 			{
-				const ImVec2 checkPos = ImVec2(cursorPos.x + availWidth - 24.0f, cursorPos.y + (itemHeight - 16.0f) * 0.5f);
-				drawList->AddText(checkPos, ImGui::GetColorU32(ImVec4(0.35f, 0.95f, 0.45f, 1.0f)), ICON_FA_CHECK);
+				const float checkSlot = ImGui::GetFrameHeight();
+				EditorUI::DrawCenteredGlyph(drawList,
+					ImVec2(cursorPos.x + availWidth - checkSlot - 4.0f, cursorPos.y),
+					ImVec2(cursorPos.x + availWidth - 4.0f, cursorPos.y + itemHeight),
+					ICON_FA_CHECK, ImGui::GetColorU32(ImVec4(0.35f, 0.95f, 0.45f, 1.0f)));
 			}
 
 			if (isHovered && !openEditorRequested)
@@ -393,20 +399,24 @@ namespace Editor
 			drawList->AddRectFilled(thumbMin, thumbMax, ImGui::GetColorU32(ImVec4(0.35f, 0.15f, 0.15f, 0.85f)), 6.0f);
 			drawList->AddRect(thumbMin, thumbMax, ImGui::GetColorU32(ImVec4(0.85f, 0.35f, 0.35f, 0.6f)), 6.0f);
 
-			ImFont* font = ImGui::GetFont();
 			const float iconFontSize = thumbSize * 0.45f;
-			const ImVec2 iconTextSize = font->CalcTextSizeA(iconFontSize, FLT_MAX, 0.0f, ICON_FA_BAN);
-			const ImVec2 iconPos = ImVec2(thumbMin.x + (thumbSize - iconTextSize.x) * 0.5f, thumbMin.y + (thumbSize - iconTextSize.y) * 0.5f);
-			drawList->AddText(font, iconFontSize, iconPos, ImGui::GetColorU32(ImVec4(0.95f, 0.40f, 0.40f, 1.0f)), ICON_FA_BAN);
+			EditorUI::DrawCenteredGlyph(drawList, thumbMin, thumbMax, ICON_FA_BAN,
+				ImGui::GetColorU32(ImVec4(0.95f, 0.40f, 0.40f, 1.0f)), iconFontSize);
 
 			const float textStartX = thumbMax.x + 12.0f;
-			drawList->AddText(ImVec2(textStartX, cursorPos.y + 6.0f), ImGui::GetColorU32(isSelected ? ImVec4(1.0f, 0.82f, 0.35f, 1.0f) : ImGui::GetStyleColorVec4(ImGuiCol_Text)), LocalizeInspectorText("ResourcePicker.Clear").c_str());
-			drawList->AddText(ImVec2(textStartX, cursorPos.y + 26.0f), ImGui::GetColorU32(ImGuiCol_TextDisabled), LocalizeInspectorText("ResourcePicker.ClearHint").c_str());
+			const float checkSlot = ImGui::GetFrameHeight();
+			const float clearTextMaxW = std::max(1.0f, cursorPos.x + availWidth - (isSelected ? checkSlot + 8.0f : 8.0f) - textStartX);
+			const std::string clearLabel = EditorUI::EllipsizeText(LocalizeInspectorText("ResourcePicker.Clear").c_str(), clearTextMaxW);
+			const std::string clearHint = EditorUI::EllipsizeText(LocalizeInspectorText("ResourcePicker.ClearHint").c_str(), clearTextMaxW);
+			drawList->AddText(ImVec2(textStartX, cursorPos.y + 6.0f), ImGui::GetColorU32(isSelected ? ImVec4(1.0f, 0.82f, 0.35f, 1.0f) : ImGui::GetStyleColorVec4(ImGuiCol_Text)), clearLabel.c_str());
+			drawList->AddText(ImVec2(textStartX, cursorPos.y + 26.0f), ImGui::GetColorU32(ImGuiCol_TextDisabled), clearHint.c_str());
 
 			if (isSelected)
 			{
-				const ImVec2 checkPos = ImVec2(cursorPos.x + availWidth - 26.0f, cursorPos.y + (itemHeight - 18.0f) * 0.5f);
-				drawList->AddText(checkPos, ImGui::GetColorU32(ImVec4(0.35f, 0.95f, 0.45f, 1.0f)), ICON_FA_CHECK);
+				EditorUI::DrawCenteredGlyph(drawList,
+					ImVec2(cursorPos.x + availWidth - checkSlot - 4.0f, cursorPos.y),
+					ImVec2(cursorPos.x + availWidth - 4.0f, cursorPos.y + itemHeight),
+					ICON_FA_CHECK, ImGui::GetColorU32(ImVec4(0.35f, 0.95f, 0.45f, 1.0f)));
 			}
 			ImGui::PopID();
 			return clicked;
@@ -433,9 +443,18 @@ namespace Editor
 		const auto& style = ImGui::GetStyle();
 		const float thumbnailSize = ImGui::GetTextLineHeight() * 2.0f + style.ItemInnerSpacing.y;
 		const float fieldHeight = showThumbnail ? thumbnailSize + style.FramePadding.y * 2.0f : 0.0f;
-		const auto button = showThumbnail ? std::string("###PickerButton") : label + "###PickerButton";
-
-		if (ImGui::Button(button.c_str(), ImVec2(-1.0f, fieldHeight)))
+		bool openChoices = false;
+		if (showThumbnail)
+		{
+			openChoices = ImGui::Button("###PickerButton", ImVec2(-1.0f, fieldHeight));
+		}
+		else
+		{
+			EditorUI::TextButtonOptions pickerBtnOptions;
+			pickerBtnOptions.FullWidth = true;
+			openChoices = EditorUI::TextButtonRaw("PickerButton", label.c_str(), pickerBtnOptions);
+		}
+		if (openChoices)
 			ImGui::OpenPopup("ResourceChoices");
 
 		const bool fieldHovered = ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled);
@@ -482,11 +501,7 @@ namespace Editor
 			}
 			else
 			{
-				const auto iconSize = ImGui::CalcTextSize(visual.Icon);
-				const ImVec2 iconPosition(imageMin.x + (side - iconSize.x) * 0.5f,
-					imageMin.y + (side - iconSize.y) * 0.5f);
-
-				drawList->AddText(iconPosition, ImGui::GetColorU32(visual.Color), visual.Icon);
+				EditorUI::DrawCenteredGlyph(drawList, imageMin, imageMax, visual.Icon, ImGui::GetColorU32(visual.Color));
 			}
 
 			const auto separator = label.find_last_of("/\\");
@@ -498,13 +513,16 @@ namespace Editor
 			const ImVec2 textMin(textX, min.y);
 			const ImVec2 textMax(std::max(textX, max.x - style.FramePadding.x), max.y);
 
+			const float fieldTextMaxW = std::max(1.0f, textMax.x - textX);
+			const std::string displayName = EditorUI::EllipsizeText(name.c_str(), fieldTextMaxW);
 			drawList->PushClipRect(textMin, textMax, true);
-			drawList->AddText(ImVec2(textX, textY), ImGui::GetColorU32(ImGuiCol_Text), name.c_str());
+			drawList->AddText(ImVec2(textX, textY), ImGui::GetColorU32(ImGuiCol_Text), displayName.c_str());
 
 			if (current != nullptr)
 			{
 				const float pathY = textY + ImGui::GetTextLineHeight() + style.ItemInnerSpacing.y;
-				drawList->AddText(ImVec2(textX, pathY), ImGui::GetColorU32(ImGuiCol_TextDisabled), label.c_str());
+				const std::string displayPath = EditorUI::EllipsizeText(label.c_str(), fieldTextMaxW);
+				drawList->AddText(ImVec2(textX, pathY), ImGui::GetColorU32(ImGuiCol_TextDisabled), displayPath.c_str());
 			}
 
 			drawList->PopClipRect();

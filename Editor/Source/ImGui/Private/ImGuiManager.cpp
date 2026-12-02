@@ -2116,32 +2116,26 @@ void ImGuiManager::DrawMissingResourceRecoveryModal()
 			const std::string entityLabel = entry.EntityName.empty()
 				? fmt::format("#{}", entry.EntityPersistentId)
 				: fmt::format("{} (#{})", Engine::Unicode::WideToUtf8(entry.EntityName), entry.EntityPersistentId);
-			ImGui::TextUnformatted(entityLabel.c_str());
+			EditorUI::TextEllipsis(entityLabel.c_str());
 
 			// 2. Component
 			ImGui::TableNextColumn();
 			const std::string& compLabel = entry.ComponentDisplayName.empty()
 				? entry.ComponentType : entry.ComponentDisplayName;
-			ImGui::TextUnformatted(compLabel.c_str());
-			if (!entry.ComponentType.empty() && ImGui::IsItemHovered())
-				ImGui::SetTooltip("%s", entry.ComponentType.c_str());
+			EditorUI::TextEllipsis(compLabel.c_str(), 0.0f, entry.ComponentType.empty() ? nullptr : entry.ComponentType.c_str());
 
 			// 3. Field
 			ImGui::TableNextColumn();
-			ImGui::TextUnformatted(entry.PropertyName.c_str());
-			if (!entry.ExpectedResourceType.empty() && ImGui::IsItemHovered())
-				ImGui::SetTooltip("%s", entry.ExpectedResourceType.c_str());
+			EditorUI::TextEllipsis(entry.PropertyName.c_str(), 0.0f,
+				entry.ExpectedResourceType.empty() ? nullptr : entry.ExpectedResourceType.c_str());
 
 			// 4. Missing Path
 			ImGui::TableNextColumn();
 			const std::string missingPath = Engine::Unicode::WideToUtf8(entry.AssetPath.empty() ? entry.AssetKey : entry.AssetPath);
-			ImGui::PushStyleColor(ImGuiCol_Text, item.Resolved
+			const ImVec4 pathColor = item.Resolved
 				? ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled)
-				: ImVec4(0.96f, 0.62f, 0.32f, 1.0f));
-			ImGui::TextUnformatted(missingPath.c_str());
-			ImGui::PopStyleColor();
-			if (!missingPath.empty() && ImGui::IsItemHovered())
-				ImGui::SetTooltip("%s", missingPath.c_str());
+				: ImVec4(0.96f, 0.62f, 0.32f, 1.0f);
+			EditorUI::TextEllipsisColored(pathColor, missingPath.c_str());
 
 			// 5. Recovery Action
 			ImGui::TableNextColumn();
@@ -2453,13 +2447,12 @@ void ImGuiManager::DrawResourceQuitConfirmation()
 			ImGui::TableNextRow();
 			ImGui::TableNextColumn();
 			ImGui::AlignTextToFramePadding();
-			ImGui::TextUnformatted(editor->GetDisplayName().c_str());
+			EditorUI::TextEllipsis(editor->GetDisplayName().c_str());
 			ImGui::TableNextColumn();
-			ImGui::TextUnformatted(targetName.c_str());
-			if (!target.empty() && ImGui::IsItemHovered())
-				ImGui::SetTooltip("%s", Engine::Unicode::WideToUtf8(target.wstring()).c_str());
+			const std::string targetFullPath = target.empty() ? std::string() : Engine::Unicode::WideToUtf8(target.wstring());
+			EditorUI::TextEllipsis(targetName.c_str(), 0.0f, targetFullPath.empty() ? nullptr : targetFullPath.c_str());
 			ImGui::TableNextColumn();
-			if (ImGui::SmallButton(LOCAL_CSTR("ResourceEditor.QuitShowEditor")))
+			if (EditorUI::TextButton("QuitShowEditor", "ResourceEditor.QuitShowEditor"))
 				showTarget = editor;
 			ImGui::PopID();
 		}
@@ -2541,7 +2534,9 @@ void ImGuiManager::DrawDocumentConfirmation()
 	const auto name = document->GetPath().empty()
 		? LOCAL("EditorDocument.Untitled") : Engine::Unicode::WideToUtf8(document->GetPath().wstring());
 
+	ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + ImGui::GetFontSize() * 36.0f);
 	ImGui::TextUnformatted(LOCAL_FMT("EditorDocument.UnsavedMessage", name).c_str());
+	ImGui::PopTextWrapPos();
 	ImGui::Spacing();
 
 	const EditorUI::DialogAction actions[] = {

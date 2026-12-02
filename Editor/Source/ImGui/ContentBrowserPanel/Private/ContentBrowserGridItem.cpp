@@ -487,11 +487,9 @@ void ContentBrowserGridItem::DrawThumbnail(const std::filesystem::directory_entr
 			ImGui::GetColorU32(visual.BgColor), 4.0f, ImDrawFlags_RoundCornersTop);
 
 		if (ctx.Splitter) ctx.Splitter->SetCurrentChannel(drawList, 2);
-		ImFont* font = ImGui::GetFont();
-		float iconFontSize = thumbnailSize * 0.52f;
-		ImVec2 iconSize = font->CalcTextSizeA(iconFontSize, FLT_MAX, 0.0f, visual.Icon);
-		ImVec2 iconPos = ImVec2(cursorPos.x + (thumbnailSize - iconSize.x) * 0.5f, cursorPos.y + (thumbnailSize - iconSize.y) * 0.5f);
-		drawList->AddText(font, iconFontSize, iconPos, ImGui::GetColorU32(visual.AccentColor), visual.Icon);
+		const float iconFontSize = thumbnailSize * 0.52f;
+		EditorUI::DrawCenteredGlyph(drawList, cursorPos, ImVec2(cursorPos.x + thumbnailSize, cursorPos.y + thumbnailSize),
+			visual.Icon, ImGui::GetColorU32(visual.AccentColor), iconFontSize);
 	}
 	else
 	{
@@ -575,10 +573,8 @@ void ContentBrowserGridItem::DrawThumbnail(const std::filesystem::directory_entr
 		const ImVec2 lockBadgeMin(cursorPos.x + 3.0f, cursorPos.y + 3.0f);
 		const ImVec2 lockBadgeMax(lockBadgeMin.x + badgeSide, lockBadgeMin.y + badgeSide);
 		drawList->AddRectFilled(lockBadgeMin, lockBadgeMax, ImGui::GetColorU32(ImVec4(0.10f, 0.10f, 0.10f, 0.82f)), 4.0f);
-		const ImVec2 lockIconPos(
-			lockBadgeMin.x + (badgeSide - lockIconSize.x) * 0.5f,
-			lockBadgeMin.y + (badgeSide - lockIconSize.y) * 0.5f);
-		drawList->AddText(lockIconPos, ImGui::GetColorU32(ImVec4(0.95f, 0.78f, 0.25f, 1.0f)), ICON_FA_LOCK);
+		EditorUI::DrawCenteredGlyph(drawList, lockBadgeMin, lockBadgeMax, ICON_FA_LOCK,
+			ImGui::GetColorU32(ImVec4(0.95f, 0.78f, 0.25f, 1.0f)));
 	}
 
 	if (ctx.Splitter) ctx.Splitter->SetCurrentChannel(drawList, 0);
@@ -891,7 +887,6 @@ void ContentBrowserGridItem::DrawNameBox(const std::filesystem::directory_entry&
 		: (fallbackVisual = DescribeAssetVisual(directoryEntry.path(), directoryEntry.is_directory()));
 	const std::string& filenameString = visual.CleanName;
 	const std::string& typeStr = visual.BadgeText;
-	ImVec2 typeTextSize = ImGui::CalcTextSize(typeStr.c_str());
 	ImVec2 boxMax = ImVec2(boxMin.x + boxWidth, boxMin.y + boxHeight);
 	ImDrawList* drawList = ImGui::GetWindowDrawList();
 
@@ -944,11 +939,18 @@ void ContentBrowserGridItem::DrawNameBox(const std::filesystem::directory_entry&
 	if (ctx.Splitter) ctx.Splitter->SetCurrentChannel(drawList, 2);
 	drawList->AddText(ImVec2(boxMin.x + 4.0f, boxMin.y + 4.0f), ImGui::GetColorU32(ImGuiCol_Text), displayPtr->c_str());
 
-	ImVec2 typePos = ImVec2(boxMax.x - typeTextSize.x - 4.0f, boxMax.y - typeTextSize.y - 4.0f);
+	const float maxTypeWidth = (std::max)(1.0f, boxWidth - 8.0f);
+	const std::string displayType = EditorUI::EllipsizeText(typeStr.c_str(), maxTypeWidth);
+	const ImVec2 displayTypeSize = ImGui::CalcTextSize(displayType.c_str());
+	const ImVec2 typePos(
+		(std::max)(boxMin.x + 4.0f, boxMax.x - displayTypeSize.x - 4.0f),
+		boxMax.y - displayTypeSize.y - 4.0f);
 	ImVec4 badgeColor = directoryEntry.is_directory()
 		? ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled)
 		: ImVec4(visual.AccentColor.x, visual.AccentColor.y, visual.AccentColor.z, 0.90f);
-	drawList->AddText(typePos, ImGui::GetColorU32(badgeColor), typeStr.c_str());
+	const ImVec4 typeClip(boxMin.x + 2.0f, boxMin.y, boxMax.x - 2.0f, boxMax.y);
+	drawList->AddText(ImGui::GetFont(), ImGui::GetFontSize(), typePos, ImGui::GetColorU32(badgeColor),
+		displayType.c_str(), nullptr, 0.0f, &typeClip);
 
 	if (ctx.Splitter) ctx.Splitter->SetCurrentChannel(drawList, 0);
 }
