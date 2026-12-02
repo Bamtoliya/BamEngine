@@ -167,12 +167,6 @@ static const float2 VOGEL_DISK_16[16] = {
 	float2(0.7161f, 0.4921f),  float2(-0.8407f, 0.3168f), float2(0.4746f, -0.7937f), float2(0.1895f, 0.9657f)
 };
 
-float InterleavedGradientNoise(float2 screenPos)
-{
-	float3 magic = float3(0.06711056f, 0.00583715f, 52.9829189f);
-	return frac(magic.z * frac(dot(screenPos, magic.xy)));
-}
-
 bool FindBlocker(float3 projCoord, float depthBias, float2 searchRadius, float2x2 rot, float2 minUV, float2 maxUV, out float avgBlockerDepth)
 {
 	int blockerCount = 0;

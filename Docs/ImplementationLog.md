@@ -2,6 +2,11 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-03] 라이팅 셰이더 노이즈 중복 정의 수정
+
+- 식생 거리 페이드가 추가한 공용 `InterleavedGradientNoise`와 `lightingPS`의 로컬 정의가 충돌했다. 로컬 정의를 제거하고 기존 방향광·스포트·접촉 그림자 호출이 같은 수식의 공용 함수를 쓰도록 했다.
+- 정적으로 정의가 하나이고 호출부가 그대로임을 확인했다. 사용자 DXIL 재빌드는 대기 중이다.
+
 ### [2026-12-03] 식생 렌더링 F1 코드 반영
 
 - 기본 및 Surface ShaderGraph G-Buffer의 뒷면 노멀을 보정하고, 머티리얼의 셰이딩 모델을 `MaterialConstants`의 기존 비트 필드로 전달한다. 인스턴스는 기본 머티리얼 값을 상속한다.
