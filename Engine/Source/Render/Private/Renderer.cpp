@@ -1796,6 +1796,7 @@ void Renderer::ClearAllRenderQueues()
 	m_DynamicGeometryDrawCommands.clear();
 	m_UIImageDrawCommands.clear();
 	m_ViewportJobsPerPass.clear();
+	m_ViewportCameras.clear();
 	if (RaytracingSceneManager::IsCreated())
 		RaytracingSceneManager::Get().ClearRequests();
 }

@@ -276,6 +276,17 @@ EResult ModuleHotReloadManager::UnloadModule()
     if (!m_CurrentModule && !m_ModuleHandle)
         return EResult::Success;
 
+    if (Engine::ResourcePreloader::IsAnyActive())
+    {
+        EDITOR_LOG_WARN("[HotReload] Module unload is blocked while scene resources are loading.");
+        return EResult::Fail;
+    }
+    if (IsPrefabModeOpen())
+    {
+        EDITOR_LOG_WARN("[HotReload] Module unload is blocked while Prefab Mode is open. Exit Prefab Mode to unload.");
+        return EResult::Fail;
+    }
+
     // DLL이 FreeLibrary로 언로드되기 전에 에디터가 들고 있는 동적 컴포넌트 스냅샷 등을 먼저 해제한다.
     for (const auto& cb : m_PreUnloadCallbacks)
     {

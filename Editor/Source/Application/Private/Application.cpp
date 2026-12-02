@@ -1181,15 +1181,33 @@ void Application::ReleaseSceneForModuleUnload()
     if (PickingManager::IsCreated())
         PickingManager::Get().ClearState();
     if (ImGuiManager::IsCreated())
-    {
-        if (auto* inspector = dynamic_cast<InspectorPanel*>(ImGuiManager::Get().GetImGuiPanel(L"Inspector")))
-            inspector->ClearCachedSnapshot();
-    }
+        ImGuiManager::Get().NotifyBeforeSceneUnload();
+
+    // 언로드 전 등록되어 있던 씬들이 실제로 파괴되는지 검증하기 위해 임시 참조를 잡는다.
+    std::vector<Engine::Scene*> trackedScenes = SceneManager::Get().GetAllScenes();
+    for (auto* tracked : trackedScenes)
+        Safe_AddRef(tracked);
 
     // NewScene만으로는 SceneDocument와 편집 이력 스냅샷이 쥔 참조가 남는다. 문서 교체가 둘 다 놓아 이전 씬을 파괴한다.
+    SceneManager::Get().CancelAsyncLoadScene();
     SceneManager::Get().UnloadAllAdditiveScenes();
     SceneManager::Get().NewScene();
     AdoptSceneDocument({}, false);
+
+    // 임시 참조(1)만 남았어야 이 자리에서 씬이 완전히 파괴된다. 2 이상이면 외부 패널·시스템이 Scene*를 놓지 않은 것이다.
+    for (auto*& tracked : trackedScenes)
+    {
+        if (!tracked) continue;
+        const int32 remainingRefs = tracked->GetRefCount() - 1;
+        if (remainingRefs > 0)
+        {
+            BAM_LOG(Error, "Editor", "HotReload",
+                "Scene '{}' still has {} external reference(s) before module unload; deferred destruction after FreeLibrary may crash.",
+                Engine::Unicode::WideToUtf8(tracked->GetName()), remainingRefs);
+            assert(false && "Scene leaked past ReleaseSceneForModuleUnload()");
+        }
+        Safe_Release(tracked);
+    }
 
     // 이번 프레임 뷰포트 Update가 이미 제출한 렌더 명령·레이트레이싱 요청은 파괴된 Scene*를 캡처하고 있다.
     // Render에서 실행되기 전에 비운다(프로젝트 전환의 UnloadSceneAndProjectResources와 같은 처리).

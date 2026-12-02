@@ -359,12 +359,40 @@ void ProjectHubModal::DrawCreateProjectSection()
 bool ProjectHubModal::TrySwitchProject(const std::filesystem::path& projectFileOrRoot)
 {
 	m_ErrorMessage.clear();
-
-	// 종료와 같은 미저장 확인 흐름(리소스 편집기 목록 -> 씬 문서 저장/버리기/취소)을 거친 뒤에만 전환한다.
-	const bool accepted = ImGuiManager::Get().RequestGuardedAction([this, projectFileOrRoot]() { ExecuteSwitch(projectFileOrRoot); });
-	if (!accepted)
+	if (m_PendingSwitchRequest || m_PendingExecuteSwitch)
+	{
 		m_ErrorMessage = LOCAL("ProjectHub.SwitchBusy");
-	return accepted;
+		return false;
+	}
+
+	// ImGui::Draw()는 DX12 CommandList 기록 중이므로 PIE 중단·GPU 대기·리소스 언로드를 Update()로 미룬다.
+	m_PendingSwitchRequest = projectFileOrRoot;
+	return true;
+}
+
+void ProjectHubModal::ProcessPendingSwitch()
+{
+	if (m_PendingSwitchRequest)
+	{
+		auto requestedPath = std::move(*m_PendingSwitchRequest);
+		m_PendingSwitchRequest.reset();
+
+		// 종료와 같은 미저장 확인 흐름(리소스 편집기 목록 -> 씬 문서 저장/버리기/취소)을 거친 뒤에만 전환한다.
+		const bool accepted = ImGuiManager::Get().RequestGuardedAction(
+			[this, requestedPath]() { m_PendingExecuteSwitch = requestedPath; });
+		if (!accepted)
+		{
+			m_ErrorMessage = LOCAL("ProjectHub.SwitchBusy");
+			NotificationManager::Get().AddNotification(LOCAL("ProjectHub.Title"), m_ErrorMessage, ELogLevel::Warn);
+		}
+	}
+
+	if (m_PendingExecuteSwitch)
+	{
+		auto executePath = std::move(*m_PendingExecuteSwitch);
+		m_PendingExecuteSwitch.reset();
+		ExecuteSwitch(executePath);
+	}
 }
 
 void ProjectHubModal::ExecuteSwitch(const std::filesystem::path& projectFileOrRoot)

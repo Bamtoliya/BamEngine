@@ -2,6 +2,7 @@
 
 #include "Editor_Includes.h"
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -19,6 +20,7 @@ public:
 	void Close();
 	bool IsOpen() const { return m_IsOpen; }
 	void Draw();
+	void ProcessPendingSwitch();
 	bool TrySwitchProject(const std::filesystem::path& projectFileOrRoot);
 
 private:
@@ -41,6 +43,9 @@ private:
 	std::string m_ErrorMessage;
 	std::vector<bool> m_RecentProjectExists;
 	size_t m_MissingProjectCount = 0;
+	// Draw()(렌더 커맨드 기록 중)에서 GPU 대기·리소스/모듈 언로드를 직접 부르지 않도록 Update()로 미룬다.
+	std::optional<std::filesystem::path> m_PendingSwitchRequest;
+	std::optional<std::filesystem::path> m_PendingExecuteSwitch;
 };
 
 END

@@ -28,6 +28,8 @@ public:
 	virtual void Update(f32 dt) {}
 	virtual bool ShouldUpdateWhenClosed() const { return false; }
 	virtual void ProcessEvent(const SDL_Event* event) {}
+	// 씬 언로드·프로젝트 전환·모듈 핫리로드 직전에 패널이 쥔 Scene* 참조와 스냅샷 캐시를 해제한다.
+	virtual void OnBeforeSceneUnload() {}
 public:
 	bool IsOpen() const { return m_Open; }
 	virtual void SetOpen(bool open) { m_Open = open; }

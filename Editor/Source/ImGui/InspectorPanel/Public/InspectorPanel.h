@@ -20,6 +20,7 @@ public:
     virtual ~InspectorPanel() = default;
 
     void Draw() override;
+    void OnBeforeSceneUnload() override { ClearCachedSnapshot(); m_PendingPrefabRevert.reset(); }
     EResult SetSelectedEntity(Engine::Entity* entity);
     EPanelMenuCategory GetPanelMenuCategory() const override { return EPanelMenuCategory::SceneEditing; }
     [[nodiscard]] bool IsLocked() const { return m_IsLocked; }

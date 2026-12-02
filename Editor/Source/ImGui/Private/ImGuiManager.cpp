@@ -364,6 +364,7 @@ void ImGuiManager::Free()
 
 void ImGuiManager::Update(f32 dt)
 {
+	m_ProjectHubModal.ProcessPendingSwitch();
 	AsyncResourceOpenService::Get().Update(0.002f);
 	Editor::Detail::UpdatePickerAssetCatalog();
 	m_PluginHost.Update(*this);
@@ -379,6 +380,15 @@ void ImGuiManager::Update(f32 dt)
 	}
 
 	settings.CompleteViewportResolutionChange();
+}
+
+void ImGuiManager::NotifyBeforeSceneUnload()
+{
+	for (IImGui* panel : m_ImGuiPanels)
+	{
+		if (panel)
+			panel->OnBeforeSceneUnload();
+	}
 }
 
 void ImGuiManager::Begin()

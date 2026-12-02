@@ -16,6 +16,10 @@ public:
 	{
 		return ++m_RefCount;
 	}
+	[[nodiscard]] int32 GetRefCount() const noexcept
+	{
+		return m_RefCount;
+	}
 	int32 Release()
 	{
 		int32 refCount = --m_RefCount;

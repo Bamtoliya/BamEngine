@@ -30,6 +30,7 @@ public:
 public:
 	virtual void Update(f32 dt) override;
 	virtual void Draw() override;
+	void OnBeforeSceneUnload() override { m_RuntimeUIInput.Clear(); m_GameplayCameraScene = nullptr; }
 	virtual PostProcessChain* GetPostProcessChain() override { return m_UseScenePostProcess ? &m_PostProcessChain : nullptr; }
 	virtual const PostProcessChain* GetPostProcessChain() const override { return m_UseScenePostProcess ? &m_PostProcessChain : nullptr; }
 

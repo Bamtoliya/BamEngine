@@ -14,6 +14,7 @@ namespace Editor
         void Free() override;
         void Update(f32 dt) override;
         void Draw() override;
+        void OnBeforeSceneUnload() override { SetTarget(nullptr, entt::null); }
         EShortcutContext GetShortcutContext() const override { return EShortcutContext::UIViewport; }
         bool CanFocusCanvas() const;
         void FocusCanvas();

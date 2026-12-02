@@ -12,6 +12,8 @@
 #include "SelectionManager.h"
 #include "EntityClipboard.h"
 #include "AssetCache.h"
+#include "PrefabModeManager.h"
+#include "PickingManager.h"
 #include "SceneManager.h"
 #include "ResourceManager.h"
 #include "AsyncResourceLoader.h"
@@ -493,9 +495,16 @@ bool ProjectSessionManager::QuiesceBackgroundWork()
 
 void ProjectSessionManager::ClearEditorStateAndPanels()
 {
+    if (PrefabModeManager::IsCreated() && PrefabModeManager::Get().IsInPrefabMode())
+    {
+        PrefabModeManager::Get().ExitPrefabMode(true);
+    }
+
     if (ImGuiManager::IsCreated())
     {
-        for (IImGui* panel : ImGuiManager::Get().GetImGuiPanels())
+        auto& gui = ImGuiManager::Get();
+        gui.NotifyBeforeSceneUnload();
+        for (IImGui* panel : gui.GetImGuiPanels())
         {
             if (auto* resEditor = dynamic_cast<ResourceEditorInterface*>(panel))
             {
@@ -520,6 +529,11 @@ void ProjectSessionManager::ClearEditorStateAndPanels()
         selection.SetSelectedResource({});
     }
 
+    if (Engine::PickingManager::IsCreated())
+    {
+        Engine::PickingManager::Get().ClearState();
+    }
+
     if (AssetCache::IsCreated())
     {
         AssetCache::Get().ClearAll();
@@ -531,8 +545,15 @@ void ProjectSessionManager::UnloadSceneAndProjectResources()
     if (Engine::SceneManager::IsCreated())
     {
         auto& sceneMgr = Engine::SceneManager::Get();
+        sceneMgr.CancelAsyncLoadScene();
         sceneMgr.UnloadAllAdditiveScenes();
         sceneMgr.CloseScene();
+    }
+
+    // SceneDocument가 쥔 이전 Scene* 참조를 GPU 대기 및 프로젝트 리소스 해제 전에 놓는다.
+    if (Application::IsCreated())
+    {
+        Application::Get().AdoptSceneDocument({}, false);
     }
 
     if (Engine::Renderer::IsCreated())
