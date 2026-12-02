@@ -2,6 +2,11 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-02] 계층 패널: 선택 밖 행을 드래그해도 선택 유지 (사용자 확인)
+
+- 선택되지 않은 행에서 드래그를 시작하면 그 엔티티를 선택하던 처리(`EntityHierarchyView`의 `selectDragged`)를 지웠다. 그 항목만 옮기는 동작은 같고, 인스펙터가 바뀌지 않아 인스펙터의 엔티티 참조 필드에 끌어다 놓을 수 있다. `EditorUXTestGuidelines.md` G 항목과 `ImGuiDevelopmentPlan.md` 문구를 맞췄다.
+- 검증: 사용자 보고로 의도대로 동작(`HierarchyEditorCheck` 포함, 항목별 출력은 받지 않음).
+
 ### [2026-12-02] 이벤트 바인딩 7-1단계: 대상 엔티티 지정 (PIE 확인)
 
 - `EventBinding::targetEntity`(`SceneEntityReference`, 기존 로캘 키 `PROP_TARGET_ENTITY` 재사용, `ALLOW_MISSING`). 비어 있으면 바인딩이 붙은 엔티티 자신이다. Script·Graph 대상은 이 엔티티에서 실행하고, Function 대상은 `EventBindingSystem::GetCurrentTarget()`으로 읽는다. 대상을 찾지 못하면 경고 로그를 남기고 그 바인딩만 건너뛴다.

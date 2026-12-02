@@ -422,7 +422,6 @@ Editor::EntityHierarchyAction Editor::EntityHierarchyView::Draw(Engine::Scene& s
     EntityHierarchyAction action;
     const bool selectableRows = multiSelect && !locked;
     std::vector<entt::entity> nextSelection(selected.begin(), selected.end());
-    entt::entity selectDragged = entt::null;
     const auto selectionId = [](entt::entity entity)
     {
         return static_cast<ImGuiSelectionUserData>(entt::to_integral(entity));
@@ -690,9 +689,8 @@ Editor::EntityHierarchyAction Editor::EntityHierarchyView::Draw(Engine::Scene& s
                     }
                     else
                     {
+                        // 선택은 바꾸지 않는다: 인스펙터를 유지한 채 엔티티 참조 필드에 끌어다 놓을 수 있어야 한다.
                         m_DragMembers.push_back({ entity, id->id });
-                        if (selectableRows)
-                            selectDragged = entity;
                     }
                 }
                 // Single-entity drop targets still consume the original anchor payload.
@@ -975,8 +973,6 @@ Editor::EntityHierarchyAction Editor::EntityHierarchyView::Draw(Engine::Scene& s
     {
         ImGui::Unindent(selectionGutter);
         applyRequests(*ImGui::EndMultiSelect());
-        if (selectDragged != entt::null)
-            nextSelection.assign(1, selectDragged);
         if (!std::ranges::equal(selected, nextSelection))
             action.Selection = std::move(nextSelection);
     }
