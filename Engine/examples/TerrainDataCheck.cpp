@@ -743,10 +743,10 @@ int CheckAuthoringAndErosion()
 		terraceBrush.Radius = 4.0f;
 		terraceBrush.Strength = 10.0f;
 		terraceBrush.TerraceSteps = 4.0f;
-		terrain.HeightData.assign(17 * 17, 0.37f); // 0.25와 0.50 사이 값
+		terrain.HeightData.assign(17 * 17, 0.40f); // 0.25와 0.50 사이 값(0.50에 더 가까움)
 		terrain.IsDirty = false;
 		if (!TerrainUtility::ApplyBrush(terrain, vec3(0.0f), identity, terraceBrush, 0.5f) ||
-			std::abs(terrain.HeightData[8 * 17 + 8] - 0.5f) >= std::abs(0.37f - 0.5f))
+			std::abs(terrain.HeightData[8 * 17 + 8] - 0.5f) >= std::abs(0.40f - 0.5f))
 			return Fail("Terrace brush did not snap heights toward step level.");
 	}
 
@@ -1095,6 +1095,107 @@ int CheckProceduralRecipeAndBiomes()
 	return 0;
 }
 
+// Phase L7: 커스텀 폴오프·알파 스탬프·대칭 조각·국소 브러시·영역 복사/붙여넣기·비파괴 편집 레이어 검증
+int CheckAdvancedBrushesAndEditLayers()
+{
+	using namespace Engine;
+	const glm::mat4 identity(1.0f);
+
+	// 1. L7-1 커스텀 폴오프 커브 단조성 및 곡률 비교
+	const f32 fLin = TerrainUtility::EvaluateFalloff(0.5f, 1.0f, ETerrainFalloffCurve::Linear);
+	const f32 fSph = TerrainUtility::EvaluateFalloff(0.5f, 1.0f, ETerrainFalloffCurve::Spherical);
+	const f32 fTip = TerrainUtility::EvaluateFalloff(0.5f, 1.0f, ETerrainFalloffCurve::Tip);
+	if (!Near(fLin, 0.5f) || !(fSph > fLin && fLin > fTip) ||
+		!Near(TerrainUtility::EvaluateFalloff(0.0f, 1.0f, ETerrainFalloffCurve::Smooth), 1.0f) ||
+		!Near(TerrainUtility::EvaluateFalloff(1.0f, 1.0f, ETerrainFalloffCurve::Smooth), 0.0f))
+		return Fail("Custom falloff curves did not evaluate expected profile.");
+
+	// 2. L7-1 내장 알파 스탬프(Crater) + 브러시 적용 + L7-2 월드 높이 샘플링
+	const TerrainAlphaStamp crater = TerrainUtility::MakeBuiltinAlphaStamp(2u, 32u);
+	if (!crater.IsValid() || TerrainUtility::SampleAlphaStamp(crater, 0.5f, 0.5f) >= TerrainUtility::SampleAlphaStamp(crater, 0.8f, 0.5f))
+		return Fail("Builtin Crater alpha stamp did not form a raised rim.");
+
+	TerrainComponent terrain = MakeBrushTerrain();
+	terrain.HeightData.assign(17 * 17, 0.25f);
+	TerrainBrushParams brush{};
+	brush.Mode = ETerrainBrushMode::Raise;
+	brush.Radius = 4.0f;
+	brush.Strength = 8.0f;
+	brush.Falloff = 0.5f;
+	brush.AlphaStamp = &crater;
+	brush.MirrorX = true;
+	if (!TerrainUtility::ApplyBrush(terrain, vec3(3.0f, 0.0f, 0.0f), identity, brush, 0.5f))
+		return Fail("Alpha stamp mirrored brush failed.");
+
+	f32 wyPos = 0.0f, wyNeg = 0.0f, normH = 0.0f;
+	if (!TerrainUtility::SampleHeightWorld(terrain, identity, 3.0f, 0.0f, wyPos, &normH) ||
+		!TerrainUtility::SampleHeightWorld(terrain, identity, -3.0f, 0.0f, wyNeg) ||
+		!Near(wyPos, wyNeg, 0.02f))
+		return Fail("MirrorX sculpt or SampleHeightWorld did not produce symmetric heights.");
+
+	// 3. L7-3 국소 브러시(Clay / Erode / Pinch) 정상 동작 및 범위 유지
+	brush.AlphaStamp = nullptr;
+	brush.MirrorX = false;
+	for (ETerrainBrushMode m : { ETerrainBrushMode::Clay, ETerrainBrushMode::Erode, ETerrainBrushMode::Pinch })
+	{
+		brush.Mode = m;
+		TerrainUtility::ApplyBrush(terrain, vec3(0.0f), identity, brush, 0.25f);
+	}
+	for (f32 h : terrain.HeightData)
+		if (!std::isfinite(h) || h < 0.0f || h > 1.0f)
+			return Fail("Advanced local brush produced out-of-range or non-finite height.");
+
+	// 4. L7-3 영역 복사/붙여넣기 스탬프(높이 + 스플랫)
+	TerrainComponent cpTerrain = MakeBrushTerrain();
+	cpTerrain.HeightData.assign(17 * 17, 0.2f);
+	TerrainUtility::EnsureLayerData(cpTerrain);
+	cpTerrain.HeightData[8 * 17 + 4] = 0.7f; // x=-4, z=0에 봉우리
+	cpTerrain.SplatData[(8 * 17 + 4) * 4 + 0] = 0;
+	cpTerrain.SplatData[(8 * 17 + 4) * 4 + 1] = 255;
+
+	TerrainRegionStamp stamp{};
+	if (!TerrainUtility::CopyTerrainRegion(cpTerrain, vec3(-4.0f, 0.0f, 0.0f), identity, 2.5f, stamp, true) || !stamp.IsValid() || !stamp.HasSplat)
+		return Fail("CopyTerrainRegion failed to capture height and splat.");
+	if (!TerrainUtility::PasteTerrainRegion(cpTerrain, vec3(4.0f, 0.0f, 0.0f), identity, stamp, 1.0f, 0.35f, true))
+		return Fail("PasteTerrainRegion failed.");
+	if (cpTerrain.SplatData[(8 * 17 + 12) * 4 + 1] < 200)
+		return Fail("PasteTerrainRegion did not transfer splat layer to destination.");
+
+	// 5. L7-4 비파괴 편집 레이어 (가시성 토글·가중치 조절·재합성·병합)
+	TerrainComponent layered = MakeBrushTerrain();
+	layered.HeightData.assign(17 * 17, 0.2f);
+	if (!TerrainUtility::InitializeEditLayers(layered) || layered.EditLayers.size() != 1u || layered.ActiveEditLayerIndex != 0)
+		return Fail("InitializeEditLayers failed.");
+
+	TerrainBrushParams raiseBrush{};
+	raiseBrush.Mode = ETerrainBrushMode::Raise;
+	raiseBrush.Radius = 3.0f;
+	raiseBrush.Strength = 4.0f;
+	if (!TerrainUtility::ApplyBrush(layered, vec3(0.0f), identity, raiseBrush, 0.5f))
+		return Fail("Brush on active edit layer failed.");
+	const f32 sculptedH = layered.HeightData[8 * 17 + 8];
+	if (sculptedH <= 0.21f)
+		return Fail("Active edit layer did not raise composite height.");
+
+	layered.EditLayers[0].Visible = false;
+	TerrainUtility::RecompositeEditLayers(layered);
+	if (!Near(layered.HeightData[8 * 17 + 8], 0.2f))
+		return Fail("Hiding edit layer did not restore base height.");
+
+	layered.EditLayers[0].Visible = true;
+	layered.EditLayers[0].Weight = 0.5f;
+	TerrainUtility::RecompositeEditLayers(layered);
+	const f32 halfH = layered.HeightData[8 * 17 + 8];
+	if (!Near(halfH, 0.2f + (sculptedH - 0.2f) * 0.5f, 0.005f))
+		return Fail("Adjusting edit layer weight did not scale delta accurately.");
+
+	if (!TerrainUtility::BakeEditLayers(layered) || !layered.EditLayers.empty() || layered.ActiveEditLayerIndex != -1 ||
+		!Near(layered.HeightData[8 * 17 + 8], halfH, 0.002f))
+		return Fail("BakeEditLayers did not flatten and clear edit layers.");
+
+	return 0;
+}
+
 int main()
 {
 	using namespace Engine;
@@ -1178,6 +1279,9 @@ int main()
 		return checkResult;
 
 	if (const int checkResult = CheckProceduralRecipeAndBiomes(); checkResult != 0)
+		return checkResult;
+
+	if (const int checkResult = CheckAdvancedBrushesAndEditLayers(); checkResult != 0)
 		return checkResult;
 
 	std::cout << "Terrain data checks passed.\n";

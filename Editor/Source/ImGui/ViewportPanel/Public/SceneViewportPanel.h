@@ -159,6 +159,9 @@ private:
 	bool m_IsRampDragging = false;
 	Engine::vec3 m_RampStartWorldPos{ 0.0f };
 	Engine::vec3 m_RampEndWorldPos{ 0.0f };
+	Engine::vec3 m_LastSculptDabWorldPos{ 0.0f };
+	bool m_HasLastSculptDab = false;
+	uint32 m_SculptDabIndex = 0;
 	entt::entity m_TilemapStrokeEntity = entt::null;
 	uint64 m_TilemapStrokeRevision = 0;
 	vec2 m_TileBoxFillStartCell{ 0.0f, 0.0f };

@@ -6,8 +6,15 @@
 
 BEGIN(Editor)
 
-// 뷰포트 브러시가 하는 일: 높이 조형, 스플랫 레이어 페인트, 속성 맵(차단·물) 페인트
-enum class ETerrainTool : uint8 { Sculpt, Paint, Attribute };
+// 뷰포트 브러시가 하는 일: 높이 조형, 스플랫 레이어 페인트, 속성 맵(차단·물) 페인트, 영역 복사/붙여넣기
+enum class ETerrainTool : uint8 { Sculpt, Paint, Attribute, CopyPaste };
+
+struct TerrainBrushPreset
+{
+	std::string Name;
+	Engine::TerrainBrushParams Brush{};
+	Engine::TerrainPaintMask Mask{};
+};
 
 class TerrainEditor : public IImGui
 {
@@ -26,24 +33,40 @@ public:
 	void SetTargetTerrainEntity(Engine::Entity* entity) { m_TargetEntity = entity; }
 
 	ETerrainTool GetTool() const { return m_Tool; }
+	void SetTool(ETerrainTool tool) { m_Tool = tool; }
 	uint32 GetPaintLayer() const { return m_PaintLayer; }
 	uint8 GetPaintAttribute() const { return m_PaintAttribute; }
 	// 1초 동안 누르고 있을 때 더해지는 가중치 비율(0~1). 프레임마다 dt를 곱해 쓴다.
 	float GetPaintStrength() const { return m_PaintStrength; }
 	const Engine::TerrainPaintMask& GetPaintMask() const { return m_PaintMask; }
+	Engine::TerrainRegionStamp& GetRegionStamp() { return m_RegionStamp; }
+	const Engine::TerrainRegionStamp& GetRegionStamp() const { return m_RegionStamp; }
+	bool GetPasteSplat() const { return m_PasteSplat; }
+	float GetPasteStrength() const { return m_PasteStrength; }
 
 	// 단축키(ShortcutManager)와 패널 UI가 함께 쓰는 조작
 	bool CanUseLayerShortcuts() const { return IsSculptingActive() && m_Tool == ETerrainTool::Paint; }
 	void SelectPaintLayer(uint32 layer);
 	void AdjustBrushRadius(float factor);
+	void AdjustBrushStrength(float factor);
+	void SetFlattenTargetHeight(float heightMeters);
+	void ToggleMirrorX() { m_BrushParams.MirrorX = !m_BrushParams.MirrorX; }
+	void ToggleMirrorZ() { m_BrushParams.MirrorZ = !m_BrushParams.MirrorZ; }
 
 private:
 	void DrawPalette(const Engine::TerrainComponent& terrain);
+	void ApplyBuiltinBrushPreset(int index);
 
 	static TerrainEditor* s_Instance;
 	bool m_IsSculpting = false;
 	Engine::TerrainBrushParams m_BrushParams{};
 	Engine::TerrainPaintMask m_PaintMask{};
+	Engine::TerrainAlphaStamp m_AlphaStamp{};
+	int m_AlphaStampPreset = 0; // 0=None, 1=SoftStar, 2=Crater, 3=RidgeNoise, 4=SquareSoft, 5=CustomFile
+	Engine::TerrainRegionStamp m_RegionStamp{};
+	bool m_PasteSplat = true;
+	float m_PasteStrength = 1.0f;
+	std::vector<TerrainBrushPreset> m_UserPresets;
 	Engine::TerrainProceduralParams m_ProceduralParams{};
 	Engine::TerrainErosionParams m_ErosionParams{};
 	Engine::TerrainSplineDeformParams m_SplineDeformParams{};

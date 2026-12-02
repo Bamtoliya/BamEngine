@@ -44,6 +44,58 @@ void TerrainEditor::AdjustBrushRadius(float factor)
 	m_BrushParams.Radius = std::clamp(m_BrushParams.Radius * factor, 1.0f, 100.0f);
 }
 
+void TerrainEditor::AdjustBrushStrength(float factor)
+{
+	if (m_Tool == ETerrainTool::Paint)
+		m_PaintStrength = std::clamp(m_PaintStrength * factor, 0.05f, 5.0f);
+	else
+		m_BrushParams.Strength = std::clamp(m_BrushParams.Strength * factor, 0.1f, 50.0f);
+}
+
+void TerrainEditor::SetFlattenTargetHeight(float heightMeters)
+{
+	m_BrushParams.TargetHeight = std::max(0.0f, heightMeters);
+	m_BrushParams.Mode = Engine::ETerrainBrushMode::Flatten;
+}
+
+void TerrainEditor::ApplyBuiltinBrushPreset(int index)
+{
+	m_Tool = ETerrainTool::Sculpt;
+	m_BrushParams.AlphaStamp = nullptr;
+	m_AlphaStampPreset = 0;
+	switch (index)
+	{
+	case 0: // Soft Hill
+		m_BrushParams.Mode = Engine::ETerrainBrushMode::Raise;
+		m_BrushParams.Radius = 18.0f; m_BrushParams.Strength = 4.0f; m_BrushParams.Falloff = 0.75f;
+		m_BrushParams.FalloffCurve = Engine::ETerrainFalloffCurve::Smooth;
+		break;
+	case 1: // Sharp Ridge
+		m_BrushParams.Mode = Engine::ETerrainBrushMode::Pinch;
+		m_BrushParams.Radius = 10.0f; m_BrushParams.Strength = 10.0f; m_BrushParams.Falloff = 0.65f;
+		m_BrushParams.FalloffCurve = Engine::ETerrainFalloffCurve::Tip;
+		break;
+	case 2: // Mesa Terrace
+		m_BrushParams.Mode = Engine::ETerrainBrushMode::Terrace;
+		m_BrushParams.Radius = 16.0f; m_BrushParams.Strength = 8.0f; m_BrushParams.Falloff = 0.4f;
+		m_BrushParams.TerraceSteps = 6.0f;
+		m_BrushParams.FalloffCurve = Engine::ETerrainFalloffCurve::Linear;
+		break;
+	case 3: // Clay Sculpt
+		m_BrushParams.Mode = Engine::ETerrainBrushMode::Clay;
+		m_BrushParams.Radius = 12.0f; m_BrushParams.Strength = 6.0f; m_BrushParams.Falloff = 0.45f;
+		m_BrushParams.FalloffCurve = Engine::ETerrainFalloffCurve::Spherical;
+		break;
+	case 4: // Erosion Detail
+		m_BrushParams.Mode = Engine::ETerrainBrushMode::Erode;
+		m_BrushParams.Radius = 14.0f; m_BrushParams.Strength = 9.0f; m_BrushParams.Falloff = 0.6f;
+		m_BrushParams.FalloffCurve = Engine::ETerrainFalloffCurve::Smooth;
+		break;
+	default:
+		break;
+	}
+}
+
 void TerrainEditor::DrawPalette(const Engine::TerrainComponent& terrain)
 {
 	if (m_Tool == ETerrainTool::Paint)
@@ -84,7 +136,7 @@ void TerrainEditor::DrawPalette(const Engine::TerrainComponent& terrain)
 				// 하단 반투명 바 + 말줄임 레이어 이름
 				const float barH = ImGui::GetTextLineHeight() + 4.0f;
 				drawList->AddRectFilled(ImVec2(pos.x, maxPos.y - barH), maxPos, IM_COL32(12, 14, 18, 185), 4.0f, ImDrawFlags_RoundCornersBottom);
-				const std::string clipped = EditorUI::EllipsizeText(label, std::max(8.0f, cellWidth - 8.0f));
+				const std::string clipped = EditorUI::EllipsizeText(label.c_str(), std::max(8.0f, cellWidth - 8.0f));
 				const ImVec2 textSize = ImGui::CalcTextSize(clipped.c_str());
 				drawList->AddText(ImVec2(pos.x + (cellWidth - textSize.x) * 0.5f, maxPos.y - barH + 2.0f), IM_COL32(245, 248, 255, 255), clipped.c_str());
 				if (selected || hovered)
@@ -218,6 +270,7 @@ void TerrainEditor::Draw()
 		toolButton("ToolSculpt", ETerrainTool::Sculpt, "TerrainEditor.Sculpt", false);
 		toolButton("ToolPaint", ETerrainTool::Paint, "TerrainEditor.PaintTool", true);
 		toolButton("ToolAttribute", ETerrainTool::Attribute, "TerrainEditor.AttributeTool", true);
+		toolButton("ToolCopyPaste", ETerrainTool::CopyPaste, "TerrainEditor.CopyPasteTool", true);
 
 		ImGui::Spacing();
 		if (m_Tool == ETerrainTool::Sculpt)
@@ -230,14 +283,29 @@ void TerrainEditor::Draw()
 			ImGui::RadioButton(LOCAL_LABEL("TerrainEditor.Flatten").c_str(), &modeInt, 3);
 			ImGui::RadioButton(LOCAL_LABEL("TerrainEditor.Noise").c_str(), &modeInt, 4); ImGui::SameLine();
 			ImGui::RadioButton(LOCAL_LABEL("TerrainEditor.Terrace").c_str(), &modeInt, 5);
-			ImGui::RadioButton(LOCAL_LABEL("TerrainEditor.Ramp").c_str(), &modeInt, 6);
+			ImGui::RadioButton(LOCAL_LABEL("TerrainEditor.Ramp").c_str(), &modeInt, 6); ImGui::SameLine();
+			ImGui::RadioButton(LOCAL_LABEL("TerrainEditor.Erode").c_str(), &modeInt, 7);
+			ImGui::RadioButton(LOCAL_LABEL("TerrainEditor.Pinch").c_str(), &modeInt, 8); ImGui::SameLine();
+			ImGui::RadioButton(LOCAL_LABEL("TerrainEditor.Clay").c_str(), &modeInt, 9);
 			m_BrushParams.Mode = static_cast<Engine::ETerrainBrushMode>(modeInt);
+			ImGui::PushTextWrapPos(0.0f);
 			if (m_BrushParams.Mode == Engine::ETerrainBrushMode::Ramp)
-			{
-				ImGui::PushTextWrapPos(0.0f);
 				ImGui::TextDisabled("%s", LOCAL_CSTR("TerrainEditor.RampHint"));
-				ImGui::PopTextWrapPos();
-			}
+			else
+				ImGui::TextDisabled("%s", LOCAL_CSTR("TerrainEditor.ModifierHint"));
+			ImGui::PopTextWrapPos();
+		}
+		else if (m_Tool == ETerrainTool::CopyPaste)
+		{
+			ImGui::PushTextWrapPos(0.0f);
+			ImGui::TextDisabled("%s", LOCAL_CSTR("TerrainEditor.CopyPasteHint"));
+			ImGui::PopTextWrapPos();
+			if (m_RegionStamp.IsValid())
+				ImGui::TextColored(ImVec4(0.6f, 0.9f, 0.6f, 1.0f), "%s", LOCAL_FMT("TerrainEditor.StampReady", m_RegionStamp.Width, m_RegionStamp.Height).c_str());
+			else
+				ImGui::TextDisabled("%s", LOCAL_CSTR("TerrainEditor.StampEmpty"));
+			ImGui::Checkbox(LOCAL_LABEL("TerrainEditor.PasteSplat").c_str(), &m_PasteSplat);
+			ImGui::SliderFloat(LOCAL_LABEL("TerrainEditor.PasteStrength").c_str(), &m_PasteStrength, 0.05f, 1.0f, "%.2f");
 		}
 		else
 		{
@@ -273,6 +341,24 @@ void TerrainEditor::Draw()
 				ImGui::SetNextItemWidth(-FLT_MIN);
 				ImGui::SliderFloat("##BrushFalloff", &m_BrushParams.Falloff, 0.0f, 1.0f, "%.2f");
 			}
+			if (m_Tool == ETerrainTool::Sculpt)
+			{
+				EditorUI::PropertyRow("TerrainEditor.FalloffCurve");
+				ImGui::SetNextItemWidth(-FLT_MIN);
+				int curveIdx = static_cast<int>(m_BrushParams.FalloffCurve);
+				const char* curveNames[4] = {
+					LOCAL_CSTR("TerrainEditor.CurveSmooth"), LOCAL_CSTR("TerrainEditor.CurveLinear"),
+					LOCAL_CSTR("TerrainEditor.CurveSpherical"), LOCAL_CSTR("TerrainEditor.CurveTip")
+				};
+				if (ImGui::Combo("##FalloffCurve", &curveIdx, curveNames, 4))
+					m_BrushParams.FalloffCurve = static_cast<Engine::ETerrainFalloffCurve>(curveIdx);
+			}
+			if (m_Tool == ETerrainTool::Sculpt || m_Tool == ETerrainTool::Paint)
+			{
+				EditorUI::PropertyRow("TerrainEditor.Symmetry");
+				ImGui::Checkbox("X##MirrorX", &m_BrushParams.MirrorX); ImGui::SameLine();
+				ImGui::Checkbox("Z##MirrorZ", &m_BrushParams.MirrorZ);
+			}
 
 			if (m_Tool == ETerrainTool::Sculpt && m_BrushParams.Mode == Engine::ETerrainBrushMode::Flatten)
 			{
@@ -299,6 +385,114 @@ void TerrainEditor::Draw()
 				ImGui::SliderFloat("##TerraceSteps", &m_BrushParams.TerraceSteps, 2.0f, 32.0f, "%.0f");
 			}
 			EditorUI::EndPropertyTable();
+		}
+
+		// L7-1: 알파 스탬프 & 스트로크 지터/스페이싱
+		if (m_Tool == ETerrainTool::Sculpt && ImGui::CollapsingHeader(LOCAL_LABEL("TerrainEditor.AlphaStampSection").c_str()))
+		{
+			const char* stampNames[6] = {
+				LOCAL_CSTR("TerrainEditor.StampNone"), LOCAL_CSTR("TerrainEditor.StampStar"),
+				LOCAL_CSTR("TerrainEditor.StampCrater"), LOCAL_CSTR("TerrainEditor.StampRidge"),
+				LOCAL_CSTR("TerrainEditor.StampSquare"), LOCAL_CSTR("TerrainEditor.StampCustom")
+			};
+			if (ImGui::Combo(LOCAL_LABEL("TerrainEditor.AlphaStampType").c_str(), &m_AlphaStampPreset, stampNames, 6))
+			{
+				if (m_AlphaStampPreset == 0)
+					m_BrushParams.AlphaStamp = nullptr;
+				else if (m_AlphaStampPreset >= 1 && m_AlphaStampPreset <= 4)
+				{
+					m_AlphaStamp = Engine::TerrainUtility::MakeBuiltinAlphaStamp(static_cast<uint32>(m_AlphaStampPreset), 64u);
+					m_BrushParams.AlphaStamp = &m_AlphaStamp;
+				}
+			}
+			if (EditorUI::TextButton("LoadAlphaStamp", "TerrainEditor.LoadAlphaStamp"))
+			{
+				const std::wstring path = FileDialogs::OpenFile(L"Image Files (*.png;*.jpg;*.bmp;*.raw;*.r16)\0*.png;*.jpg;*.bmp;*.raw;*.r16\0All Files (*.*)\0*.*\0");
+				if (!path.empty() && Engine::TerrainUtility::LoadAlphaStampFromFile(path, m_AlphaStamp))
+				{
+					m_AlphaStampPreset = 5;
+					m_BrushParams.AlphaStamp = &m_AlphaStamp;
+				}
+			}
+			ImGui::SliderFloat(LOCAL_LABEL("TerrainEditor.StampRotation").c_str(), &m_BrushParams.StampRotationDeg, 0.0f, 360.0f, "%.0f deg");
+			ImGui::Checkbox(LOCAL_LABEL("TerrainEditor.FollowStroke").c_str(), &m_BrushParams.FollowStrokeDirection);
+			ImGui::SliderFloat(LOCAL_LABEL("TerrainEditor.RotationJitter").c_str(), &m_BrushParams.RotationJitterDeg, 0.0f, 180.0f, "%.0f deg");
+			ImGui::SliderFloat(LOCAL_LABEL("TerrainEditor.ScaleJitter").c_str(), &m_BrushParams.ScaleJitter, 0.0f, 0.75f, "%.2f");
+			ImGui::SliderFloat(LOCAL_LABEL("TerrainEditor.BrushSpacing").c_str(), &m_BrushParams.Spacing, 0.0f, 1.5f, "%.2f");
+		}
+
+		// L7-4: 비파괴 편집 레이어 (Edit Layers)
+		if (ImGui::CollapsingHeader(LOCAL_LABEL("TerrainEditor.EditLayersSection").c_str()))
+		{
+			if (terrainComp->EditLayers.empty())
+			{
+				EditorUI::TextButtonOptions opt;
+				opt.FullWidth = true;
+				if (EditorUI::TextButton("InitEditLayers", "TerrainEditor.EnableEditLayers", opt))
+					Engine::TerrainUtility::InitializeEditLayers(*terrainComp);
+			}
+			else
+			{
+				for (int i = 0; i < static_cast<int>(terrainComp->EditLayers.size()); ++i)
+				{
+					auto& layer = terrainComp->EditLayers[static_cast<std::size_t>(i)];
+					ImGui::PushID(i);
+					bool changed = false;
+					if (ImGui::Checkbox("##Vis", &layer.Visible)) changed = true;
+					ImGui::SameLine();
+					if (ImGui::RadioButton(layer.Name.c_str(), terrainComp->ActiveEditLayerIndex == i))
+						terrainComp->ActiveEditLayerIndex = i;
+					ImGui::SameLine();
+					ImGui::SetNextItemWidth(90.0f);
+					if (ImGui::SliderFloat("##W", &layer.Weight, 0.0f, 2.0f, "%.2f")) changed = true;
+					if (changed) Engine::TerrainUtility::RecompositeEditLayers(*terrainComp);
+					ImGui::PopID();
+				}
+				if (EditorUI::TextButton("AddEditLayer", "TerrainEditor.AddEditLayer"))
+					Engine::TerrainUtility::AddEditLayer(*terrainComp, "Layer " + std::to_string(terrainComp->EditLayers.size() + 1));
+				EditorUI::TextButtonOptions bakeOpt;
+				bakeOpt.SameLine = true;
+				if (EditorUI::TextButton("BakeEditLayers", "TerrainEditor.BakeEditLayers", bakeOpt))
+					Engine::TerrainUtility::BakeEditLayers(*terrainComp);
+			}
+		}
+
+		// L7-4: 브러시 프리셋
+		if (ImGui::CollapsingHeader(LOCAL_LABEL("TerrainEditor.BrushPresetsSection").c_str()))
+		{
+			const char* presetKeys[5] = {
+				"TerrainEditor.BrushPresetSoftHill", "TerrainEditor.BrushPresetSharpRidge",
+				"TerrainEditor.BrushPresetMesa", "TerrainEditor.BrushPresetClay", "TerrainEditor.BrushPresetErode"
+			};
+			for (int i = 0; i < 5; ++i)
+			{
+				EditorUI::TextButtonOptions opt;
+				opt.SameLine = (i % 2 == 1);
+				if (EditorUI::TextButton(("BuiltinPreset" + std::to_string(i)).c_str(), presetKeys[i], opt))
+					ApplyBuiltinBrushPreset(i);
+			}
+			ImGui::Spacing();
+			if (EditorUI::TextButton("SaveUserPreset", "TerrainEditor.SaveBrushPreset"))
+			{
+				TerrainBrushPreset p{};
+				p.Name = "Preset " + std::to_string(m_UserPresets.size() + 1);
+				p.Brush = m_BrushParams;
+				p.Brush.AlphaStamp = nullptr;
+				p.Mask = m_PaintMask;
+				m_UserPresets.push_back(std::move(p));
+			}
+			for (std::size_t i = 0; i < m_UserPresets.size(); ++i)
+			{
+				ImGui::PushID(static_cast<int>(i));
+				if (ImGui::SmallButton(m_UserPresets[i].Name.c_str()))
+				{
+					m_BrushParams = m_UserPresets[i].Brush;
+					m_PaintMask = m_UserPresets[i].Mask;
+				}
+				ImGui::SameLine();
+				ImGui::PopID();
+			}
+			if (!m_UserPresets.empty()) ImGui::NewLine();
 		}
 
 		// L2-2: 레이어 페인트 자동 마스크 (높이·경사 범위)

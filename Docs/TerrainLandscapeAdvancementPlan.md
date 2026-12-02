@@ -1,7 +1,7 @@
 # 터레인 및 랜드스케이프 고도화 가이드라인 및 개발 계획
 
 - 작성일: 2026-12-02
-- 상태: Phase L0(`f366c72b`)·L1(`b0976fab`)·L2(`1408821d`)·L3(`72917b48`)·L4(`32100402`)·L5(`b7e9bbf6`) `main` 병합 완료, Phase L6(L6-1~L6-3; L6-4 GPU Compute는 선택 확장) 코드 반영 완료(워크트리 `feat/terrain-l6-procedural`, 빌드·테스트·실환경 검증 대기), L7 계획.
+- 상태: Phase L0(`f366c72b`)·L1(`b0976fab`)·L2(`1408821d`)·L3(`72917b48`)·L4(`32100402`)·L5(`b7e9bbf6`)·L6(`497e87de`) `main` 병합 완료, Phase L7(L7-1~L7-4) 코드 반영 완료(워크트리 `feat/terrain-l7-brushes`, 빌드·테스트·실환경 검증 대기).
 - 상위 진입점: [DevelopmentPriorities.md](DevelopmentPriorities.md) 1절, 11.7절
 - 선행 기반 문서: [TerrainSystemExpansionPlan.md](TerrainSystemExpansionPlan.md) (T1~T4 기반 구축)
 - 관련 문서: [Shader/BINDING_LAYOUT.md](Shader/BINDING_LAYOUT.md), [EngineEditorClientGuidelines.md](EngineEditorClientGuidelines.md) 14·19절, [EditorUXTestGuidelines.md](EditorUXTestGuidelines.md), [MaterialShaderGraphIntegrationPlan.md](MaterialShaderGraphIntegrationPlan.md), [ExpansionPlan/FoliageScatterPlan.md](ExpansionPlan/FoliageScatterPlan.md), [APIReference/World/TerrainSpline.md](APIReference/World/TerrainSpline.md)

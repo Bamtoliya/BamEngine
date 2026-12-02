@@ -2,6 +2,16 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-02] 터레인·랜드스케이프 고도화 Phase L7: 지형 편집기 및 브러시 툴 전문 고도화 (워크트리 코드 반영, 빌드·테스트 미검증)
+
+- 작업 워크트리/브랜치: `.claude/worktrees/terrain-l7-brushes` (`feat/terrain-l7-brushes`), [계획서](TerrainLandscapeAdvancementPlan.md)
+- **L7-1 (알파 스탬프 & 커스텀 폴오프 커브)**: `ETerrainFalloffCurve`(`Smooth`/`Linear`/`Spherical`/`Tip`)와 `TerrainUtility::EvaluateFalloff`, `TerrainAlphaStamp`(`MakeBuiltinAlphaStamp` 4종 프리셋 + `LoadAlphaStampFromFile`), 회전·스트로크 방향 추종(`FollowStrokeDirection`)·결정적 회전/스케일 지터·스트로크 간격(`Spacing`)을 구현했다.
+- **L7-2 (표면 투영 3D 브러시 데칼 & 단축키/스포이드 UX)**: `TerrainUtility::SampleHeightWorld`로 지형 기복에 밀착 투영되는 3D 브러시 데칼(알파 회전 방향 지시선 + 대칭 미러 프리뷰 포함)을 `SceneViewportPanel`에 구현했다. `Alt+클릭` 높이 스포이드(Flatten 목표 높이 샘플링), `Shift+드래그` 임시 Smooth, `Ctrl+드래그` 반전(Raise↔Lower), `ShortcutManager` 액션 4종(`BrushWeaker`/`BrushStronger`/`MirrorX`/`MirrorZ`)을 등록했다.
+- **L7-3 (국소 고급 브러시 · 영역 복사/붙여넣기 · 대칭 스컬프트)**: `Erode`(국소 침식)·`Pinch`(능선 날카롭게)·`Clay`(클레이 조형) 브러시 모드, `CopyTerrainRegion`/`PasteTerrainRegion`(높이 오프셋 + 8레이어 스플랫 복사/붙여넣기, `CopyPaste` 도구), X/Z 축 대칭(`MirrorX`/`MirrorZ`) 스컬프트·페인팅을 구현했다.
+- **L7-4 (비파괴 편집 레이어 & 브러시 프리셋)**: `TerrainComponent`에 `TerrainEditLayer` 스택(`BaseHeightData`, `EditLayers`, `ActiveEditLayerIndex`)과 `InitializeEditLayers`/`AddEditLayer`/`RecompositeEditLayers`/`BakeEditLayers`를 추가하고, `TerrainEditor`에 레이어 가시성·가중치·병합 UI 및 내장/사용자 브러시 프리셋 UI를 추가했다.
+- **로캘 & 검사**: `Editor.TerrainEditor.csv` 41행, `Editor.Action.csv` 4행 추가(JSON 미수정). `TerrainDataCheck::CheckAdvancedBrushesAndEditLayers`에 커스텀 폴오프·알파 스탬프·대칭 조각·국소 브러시·영역 복사/붙여넣기·비파괴 편집 레이어 검사를 추가했다.
+- **검증**: AI는 빌드·테스트를 실행하지 않았다. 사용자가 `GenerateLocalization`, `Editor`, `TerrainDataCheck` 빌드 및 실환경 확인을 수행한다.
+
 ### [2026-12-02] 터레인·랜드스케이프 고도화 Phase L6: Procedural Landscape Making (워크트리 코드 반영, 빌드·테스트 미검증)
 
 - 작업 워크트리/브랜치: `.claude/worktrees/terrain-l6-procedural` (`feat/terrain-l6-procedural`), [계획서](TerrainLandscapeAdvancementPlan.md)

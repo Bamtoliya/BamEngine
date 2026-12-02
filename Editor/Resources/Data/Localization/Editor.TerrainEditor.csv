@@ -137,3 +137,44 @@ TerrainEditor,GenerateWorldTiles,Generate All World Tiles (Seamless),월드 전�
 TerrainEditor,HistoryProceduralRecipe,Procedural Landscape Recipe,절차적 랜드스케이프 레시피
 TerrainEditor,HistoryBiomeAutoSplat,Biome Auto-Splat Bake,바이옴 자동 스플랫 베이크
 TerrainEditor,HistoryWorldProcedural,Generate World Procedural Tiles,월드 전체 절차적 타일 생성
+TerrainEditor,CopyPasteTool,Copy/Paste,복사/붙여넣기
+TerrainEditor,Erode,Erode,국소 침식
+TerrainEditor,Pinch,Pinch,핀치(능선)
+TerrainEditor,Clay,Clay,클레이
+TerrainEditor,ModifierHint,Alt+Click: Height Eyedropper · Shift+Drag: Smooth · Ctrl+Drag: Invert,Alt+클릭: 높이 스포이드 · Shift+드래그: 임시 스무딩 · Ctrl+드래그: 반전
+TerrainEditor,CopyPasteHint,Alt+Click terrain to capture region stamp; Left-Click to paste.,Alt+클릭으로 영역 스탬프를 복사하고 좌클릭으로 붙여넣습니다.
+TerrainEditor,StampReady,Captured Stamp: {} x {},캡처된 스탬프: {} x {}
+TerrainEditor,StampEmpty,No region captured yet (Alt+Click to copy).,캡처된 영역이 없습니다 (Alt+클릭으로 복사).
+TerrainEditor,PasteSplat,Include Splat Layers,스플랫 레이어 함께 붙여넣기
+TerrainEditor,PasteStrength,Paste Strength,붙여넣기 강도
+TerrainEditor,FalloffCurve,Falloff Curve,감쇠 커브
+TerrainEditor,CurveSmooth,Smooth,부드럽게
+TerrainEditor,CurveLinear,Linear,선형
+TerrainEditor,CurveSpherical,Spherical,구형
+TerrainEditor,CurveTip,Tip (Sharp),뾰족하게
+TerrainEditor,Symmetry,Mirror Symmetry,대칭 조각
+TerrainEditor,AlphaStampSection,Alpha Stamp & Stroke (L7),알파 스탬프 & 스트로크 (L7)
+TerrainEditor,AlphaStampType,Stamp Shape,스탬프 모양
+TerrainEditor,StampNone,None (Circle),없음 (원형)
+TerrainEditor,StampStar,Soft Star,부드러운 별
+TerrainEditor,StampCrater,Crater Rim,크레이터 림
+TerrainEditor,StampRidge,Rocky Ridge,바위 능선
+TerrainEditor,StampSquare,Rounded Square,둥근 사각형
+TerrainEditor,StampCustom,Custom Image,사용자 이미지
+TerrainEditor,LoadAlphaStamp,Load Alpha Image...,알파 이미지 불러오기...
+TerrainEditor,StampRotation,Stamp Rotation,스탬프 회전
+TerrainEditor,FollowStroke,Follow Stroke Direction,스트로크 방향 추종
+TerrainEditor,RotationJitter,Rotation Jitter,회전 지터
+TerrainEditor,ScaleJitter,Scale Jitter,스케일 지터
+TerrainEditor,BrushSpacing,Stroke Spacing,스트로크 간격
+TerrainEditor,EditLayersSection,Non-Destructive Edit Layers (L7),비파괴 편집 레이어 (L7)
+TerrainEditor,EnableEditLayers,Enable Edit Layers,비파괴 편집 레이어 활성화
+TerrainEditor,AddEditLayer,+ Add Layer,+ 레이어 추가
+TerrainEditor,BakeEditLayers,Bake Layers,레이어 병합(Bake)
+TerrainEditor,BrushPresetsSection,Brush Presets (L7),브러시 프리셋 (L7)
+TerrainEditor,BrushPresetSoftHill,Soft Hill,완만한 언덕
+TerrainEditor,BrushPresetSharpRidge,Sharp Ridge,날카로운 능선
+TerrainEditor,BrushPresetMesa,Mesa Terrace,계단식 대지
+TerrainEditor,BrushPresetClay,Clay Sculpt,클레이 조형
+TerrainEditor,BrushPresetErode,Erosion Detail,국소 침식
+TerrainEditor,SaveBrushPreset,Save Current Preset,현재 브러시 프리셋 저장

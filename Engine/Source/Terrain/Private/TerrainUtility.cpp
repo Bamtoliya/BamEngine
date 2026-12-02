@@ -763,6 +763,390 @@ bool TerrainUtility::IsChunkVisibleInFrustum(const Frustum& frustum, const Bound
 	return FrustumCuller::TestBoundingBox(frustum, worldBounds);
 }
 
+f32 TerrainUtility::EvaluateFalloff(f32 normalizedDist, f32 falloff, ETerrainFalloffCurve curve)
+{
+	if (normalizedDist >= 1.0f) return 0.0f;
+	if (normalizedDist <= 0.0f) return 1.0f;
+	const f32 clampedFalloff = std::clamp(falloff, 0.01f, 1.0f);
+	const f32 inner = 1.0f - clampedFalloff;
+	if (normalizedDist <= inner) return 1.0f;
+	const f32 t = std::clamp((normalizedDist - inner) / clampedFalloff, 0.0f, 1.0f);
+	switch (curve)
+	{
+	case ETerrainFalloffCurve::Linear:
+		return 1.0f - t;
+	case ETerrainFalloffCurve::Spherical:
+		return std::sqrt((std::max)(0.0f, 1.0f - t * t));
+	case ETerrainFalloffCurve::Tip:
+	{
+		const f32 u = 1.0f - t;
+		return u * u * u;
+	}
+	case ETerrainFalloffCurve::Smooth:
+	default:
+		return 1.0f - (t * t * (3.0f - 2.0f * t));
+	}
+}
+
+f32 TerrainUtility::SampleAlphaStamp(const TerrainAlphaStamp& stamp, f32 u, f32 v)
+{
+	if (!stamp.IsValid() || u < 0.0f || u > 1.0f || v < 0.0f || v > 1.0f)
+		return 0.0f;
+	const f32 fx = u * static_cast<f32>(stamp.Width - 1u);
+	const f32 fy = v * static_cast<f32>(stamp.Height - 1u);
+	const uint32 x0 = static_cast<uint32>(fx);
+	const uint32 y0 = static_cast<uint32>(fy);
+	const uint32 x1 = (std::min)(x0 + 1u, stamp.Width - 1u);
+	const uint32 y1 = (std::min)(y0 + 1u, stamp.Height - 1u);
+	const f32 tx = fx - static_cast<f32>(x0);
+	const f32 ty = fy - static_cast<f32>(y0);
+	const auto at = [&](uint32 px, uint32 py) { return stamp.Data[static_cast<std::size_t>(py) * stamp.Width + px]; };
+	const f32 top = at(x0, y0) * (1.0f - tx) + at(x1, y0) * tx;
+	const f32 bot = at(x0, y1) * (1.0f - tx) + at(x1, y1) * tx;
+	return std::clamp(top * (1.0f - ty) + bot * ty, 0.0f, 1.0f);
+}
+
+TerrainAlphaStamp TerrainUtility::MakeBuiltinAlphaStamp(uint32 presetIndex, uint32 size)
+{
+	TerrainAlphaStamp stamp{};
+	const uint32 dim = std::clamp(size, 8u, 256u);
+	stamp.Width = dim;
+	stamp.Height = dim;
+	stamp.Data.assign(static_cast<std::size_t>(dim) * dim, 0.0f);
+
+	for (uint32 y = 0; y < dim; ++y)
+	{
+		const f32 ny = (static_cast<f32>(y) / static_cast<f32>(dim - 1u)) * 2.0f - 1.0f;
+		for (uint32 x = 0; x < dim; ++x)
+		{
+			const f32 nx = (static_cast<f32>(x) / static_cast<f32>(dim - 1u)) * 2.0f - 1.0f;
+			const f32 r = std::sqrt(nx * nx + ny * ny);
+			f32 val = 0.0f;
+			switch (presetIndex)
+			{
+			case 1: // SoftStar (5-point star)
+			{
+				const f32 ang = std::atan2(ny, nx);
+				const f32 starR = 0.68f + 0.28f * std::cos(ang * 5.0f);
+				val = EvaluateFalloff(r / starR, 0.65f, ETerrainFalloffCurve::Smooth);
+				break;
+			}
+			case 2: // Crater (ring rim)
+			{
+				const f32 rim = std::exp(-((r - 0.62f) * (r - 0.62f)) / 0.035f);
+				const f32 fade = EvaluateFalloff(r, 0.25f, ETerrainFalloffCurve::Smooth);
+				val = std::clamp(rim * fade, 0.0f, 1.0f);
+				break;
+			}
+			case 3: // RidgeNoise (rocky organic stamp)
+			{
+				const f32 n1 = 1.0f - std::abs(SampleValueNoise2D((nx + 2.0f) * 3.5f, (ny + 2.0f) * 3.5f, 701u) * 2.0f - 1.0f);
+				const f32 n2 = 1.0f - std::abs(SampleValueNoise2D((nx + 2.0f) * 7.5f, (ny + 2.0f) * 7.5f, 919u) * 2.0f - 1.0f);
+				const f32 fade = EvaluateFalloff(r, 0.55f, ETerrainFalloffCurve::Smooth);
+				val = std::clamp((n1 * 0.65f + n2 * 0.35f) * fade, 0.0f, 1.0f);
+				break;
+			}
+			case 4: // SquareSoft (rounded square)
+			{
+				const f32 d = (std::max)(std::abs(nx), std::abs(ny));
+				val = EvaluateFalloff(d, 0.35f, ETerrainFalloffCurve::Smooth);
+				break;
+			}
+			default:
+				val = EvaluateFalloff(r, 0.5f, ETerrainFalloffCurve::Smooth);
+				break;
+			}
+			stamp.Data[static_cast<std::size_t>(y) * dim + x] = std::clamp(val, 0.0f, 1.0f);
+		}
+	}
+	return stamp;
+}
+
+bool TerrainUtility::LoadAlphaStampFromFile(const std::wstring& filePath, TerrainAlphaStamp& outStamp)
+{
+	HeightImage image;
+	if (!DecodeHeightImage(std::filesystem::path(filePath), image) || image.Width <= 0 || image.Height <= 0)
+		return false;
+	outStamp.Width = static_cast<uint32>(image.Width);
+	outStamp.Height = static_cast<uint32>(image.Height);
+	outStamp.Data = std::move(image.Values);
+	return outStamp.IsValid();
+}
+
+bool TerrainUtility::SampleHeightWorld(const TerrainComponent& terrain, const glm::mat4& worldMatrix, f32 worldX, f32 worldZ, f32& outWorldY, f32* outNormHeight)
+{
+	uint32 axisCount = 0;
+	std::size_t sampleCount = 0;
+	if (!TryGetHeightDataLayout(terrain, axisCount, sampleCount) || terrain.Width <= 0.0f || terrain.Length <= 0.0f)
+		return false;
+
+	const glm::mat4 invWorld = glm::inverse(worldMatrix);
+	const vec3 localPos = vec3(invWorld * vec4(worldX, 0.0f, worldZ, 1.0f));
+	const f32 u = (localPos.x + terrain.Width * 0.5f) / terrain.Width;
+	const f32 v = (localPos.z + terrain.Length * 0.5f) / terrain.Length;
+	if (u < 0.0f || u > 1.0f || v < 0.0f || v > 1.0f)
+		return false;
+
+	const f32 fx = u * static_cast<f32>(terrain.Resolution);
+	const f32 fz = v * static_cast<f32>(terrain.Resolution);
+	const uint32 x0 = (std::min)(static_cast<uint32>(fx), terrain.Resolution);
+	const uint32 z0 = (std::min)(static_cast<uint32>(fz), terrain.Resolution);
+	const uint32 x1 = (std::min)(x0 + 1u, terrain.Resolution);
+	const uint32 z1 = (std::min)(z0 + 1u, terrain.Resolution);
+	const f32 tx = fx - static_cast<f32>(x0);
+	const f32 tz = fz - static_cast<f32>(z0);
+	const auto at = [&](uint32 px, uint32 pz) { return terrain.HeightData[static_cast<std::size_t>(pz) * axisCount + px]; };
+	const f32 h0 = at(x0, z0) * (1.0f - tx) + at(x1, z0) * tx;
+	const f32 h1 = at(x0, z1) * (1.0f - tx) + at(x1, z1) * tx;
+	const f32 normH = std::clamp(h0 * (1.0f - tz) + h1 * tz, 0.0f, 1.0f);
+	if (outNormHeight) *outNormHeight = normH;
+
+	const vec3 worldSurf = vec3(worldMatrix * vec4(localPos.x, normH * terrain.MaxHeight, localPos.z, 1.0f));
+	outWorldY = worldSurf.y;
+	return true;
+}
+
+bool TerrainUtility::InitializeEditLayers(TerrainComponent& terrain)
+{
+	uint32 axisCount = 0;
+	std::size_t sampleCount = 0;
+	if (!TryGetHeightDataLayout(terrain, axisCount, sampleCount))
+		return false;
+	terrain.BaseHeightData = terrain.HeightData;
+	terrain.EditLayers.clear();
+	TerrainEditLayer sculptLayer{};
+	sculptLayer.Name = "Sculpt";
+	sculptLayer.Visible = true;
+	sculptLayer.Weight = 1.0f;
+	sculptLayer.HeightDelta.assign(sampleCount, 0.0f);
+	terrain.EditLayers.push_back(std::move(sculptLayer));
+	terrain.ActiveEditLayerIndex = 0;
+	return true;
+}
+
+uint32 TerrainUtility::AddEditLayer(TerrainComponent& terrain, const std::string& name)
+{
+	uint32 axisCount = 0;
+	std::size_t sampleCount = 0;
+	if (!TryGetHeightDataLayout(terrain, axisCount, sampleCount))
+		return 0u;
+	if (terrain.BaseHeightData.size() != sampleCount)
+		terrain.BaseHeightData = terrain.HeightData;
+	TerrainEditLayer layer{};
+	layer.Name = name.empty() ? ("Layer " + std::to_string(terrain.EditLayers.size() + 1)) : name;
+	layer.Visible = true;
+	layer.Weight = 1.0f;
+	layer.HeightDelta.assign(sampleCount, 0.0f);
+	terrain.EditLayers.push_back(std::move(layer));
+	terrain.ActiveEditLayerIndex = static_cast<int32>(terrain.EditLayers.size() - 1);
+	return static_cast<uint32>(terrain.ActiveEditLayerIndex);
+}
+
+bool TerrainUtility::RecompositeEditLayers(TerrainComponent& terrain)
+{
+	uint32 axisCount = 0;
+	std::size_t sampleCount = 0;
+	if (!TryGetHeightDataLayout(terrain, axisCount, sampleCount) || terrain.BaseHeightData.size() != sampleCount)
+		return false;
+
+	bool changed = false;
+	for (std::size_t i = 0; i < sampleCount; ++i)
+	{
+		f32 h = terrain.BaseHeightData[i];
+		for (const auto& layer : terrain.EditLayers)
+		{
+			if (!layer.Visible || layer.HeightDelta.size() != sampleCount) continue;
+			h += layer.HeightDelta[i] * layer.Weight;
+		}
+		h = std::clamp(h, 0.0f, 1.0f);
+		if (std::abs(terrain.HeightData[i] - h) > 1e-6f)
+		{
+			terrain.HeightData[i] = h;
+			changed = true;
+		}
+	}
+	if (changed)
+	{
+		terrain.MarkHeightDirty();
+		terrain.IsDataDirty = true;
+	}
+	return changed;
+}
+
+bool TerrainUtility::BakeEditLayers(TerrainComponent& terrain)
+{
+	if (terrain.EditLayers.empty()) return false;
+	RecompositeEditLayers(terrain);
+	terrain.BaseHeightData.clear();
+	terrain.EditLayers.clear();
+	terrain.ActiveEditLayerIndex = -1;
+	terrain.IsDataDirty = true;
+	return true;
+}
+
+bool TerrainUtility::CopyTerrainRegion(const TerrainComponent& terrain, const vec3& centerWorldPos, const glm::mat4& worldMatrix, f32 radius, TerrainRegionStamp& outStamp, bool includeSplat)
+{
+	uint32 axisCount = 0;
+	std::size_t sampleCount = 0;
+	if (!TryGetHeightDataLayout(terrain, axisCount, sampleCount) || radius <= 0.001f || terrain.Width <= 0.0f || terrain.Length <= 0.0f)
+		return false;
+
+	const glm::mat4 invWorld = glm::inverse(worldMatrix);
+	const vec3 localPos = vec3(invWorld * vec4(centerWorldPos, 1.0f));
+	const f32 halfW = terrain.Width * 0.5f;
+	const f32 halfL = terrain.Length * 0.5f;
+	if (localPos.x < -halfW || localPos.x > halfW || localPos.z < -halfL || localPos.z > halfL)
+		return false;
+
+	const uint32 minX = static_cast<uint32>(glm::clamp((localPos.x - radius + halfW) / terrain.Width, 0.0f, 1.0f) * terrain.Resolution);
+	const uint32 maxX = (std::min)(static_cast<uint32>(std::ceil(glm::clamp((localPos.x + radius + halfW) / terrain.Width, 0.0f, 1.0f) * terrain.Resolution)), terrain.Resolution);
+	const uint32 minZ = static_cast<uint32>(glm::clamp((localPos.z - radius + halfL) / terrain.Length, 0.0f, 1.0f) * terrain.Resolution);
+	const uint32 maxZ = (std::min)(static_cast<uint32>(std::ceil(glm::clamp((localPos.z + radius + halfL) / terrain.Length, 0.0f, 1.0f) * terrain.Resolution)), terrain.Resolution);
+	if (maxX < minX || maxZ < minZ) return false;
+
+	const uint32 cx = (std::min)(static_cast<uint32>(std::lround(glm::clamp((localPos.x + halfW) / terrain.Width, 0.0f, 1.0f) * terrain.Resolution)), terrain.Resolution);
+	const uint32 cz = (std::min)(static_cast<uint32>(std::lround(glm::clamp((localPos.z + halfL) / terrain.Length, 0.0f, 1.0f) * terrain.Resolution)), terrain.Resolution);
+	const f32 centerH = terrain.HeightData[static_cast<std::size_t>(cz) * axisCount + cx];
+
+	outStamp.Width = maxX - minX + 1u;
+	outStamp.Height = maxZ - minZ + 1u;
+	outStamp.Radius = radius;
+	const std::size_t count = static_cast<std::size_t>(outStamp.Width) * outStamp.Height;
+	outStamp.HeightOffsets.assign(count, 0.0f);
+
+	const bool hasSplat = includeSplat && terrain.SplatData.size() == sampleCount * 4 && terrain.SplatDataExtra.size() == sampleCount * 4;
+	outStamp.HasSplat = hasSplat;
+	if (hasSplat)
+	{
+		outStamp.Splat0.assign(count * 4, 0u);
+		outStamp.Splat1.assign(count * 4, 0u);
+	}
+	else
+	{
+		outStamp.Splat0.clear();
+		outStamp.Splat1.clear();
+	}
+
+	for (uint32 sz = 0; sz < outStamp.Height; ++sz)
+	{
+		for (uint32 sx = 0; sx < outStamp.Width; ++sx)
+		{
+			const std::size_t srcIdx = static_cast<std::size_t>(minZ + sz) * axisCount + (minX + sx);
+			const std::size_t dstIdx = static_cast<std::size_t>(sz) * outStamp.Width + sx;
+			outStamp.HeightOffsets[dstIdx] = terrain.HeightData[srcIdx] - centerH;
+			if (hasSplat)
+			{
+				for (uint32 c = 0; c < 4; ++c)
+				{
+					outStamp.Splat0[dstIdx * 4 + c] = terrain.SplatData[srcIdx * 4 + c];
+					outStamp.Splat1[dstIdx * 4 + c] = terrain.SplatDataExtra[srcIdx * 4 + c];
+				}
+			}
+		}
+	}
+	return outStamp.IsValid();
+}
+
+bool TerrainUtility::PasteTerrainRegion(TerrainComponent& terrain, const vec3& centerWorldPos, const glm::mat4& worldMatrix, const TerrainRegionStamp& stamp, f32 strength, f32 falloff, bool pasteSplat)
+{
+	uint32 axisCount = 0;
+	std::size_t sampleCount = 0;
+	if (!stamp.IsValid() || !TryGetHeightDataLayout(terrain, axisCount, sampleCount) || strength <= 0.0f)
+		return false;
+
+	const glm::mat4 invWorld = glm::inverse(worldMatrix);
+	const vec3 localPos = vec3(invWorld * vec4(centerWorldPos, 1.0f));
+	const f32 halfW = terrain.Width * 0.5f;
+	const f32 halfL = terrain.Length * 0.5f;
+	if (localPos.x < -halfW || localPos.x > halfW || localPos.z < -halfL || localPos.z > halfL)
+		return false;
+
+	const f32 radius = (std::max)(0.01f, stamp.Radius);
+	const uint32 minX = static_cast<uint32>(glm::clamp((localPos.x - radius + halfW) / terrain.Width, 0.0f, 1.0f) * terrain.Resolution);
+	const uint32 maxX = (std::min)(static_cast<uint32>(std::ceil(glm::clamp((localPos.x + radius + halfW) / terrain.Width, 0.0f, 1.0f) * terrain.Resolution)), terrain.Resolution);
+	const uint32 minZ = static_cast<uint32>(glm::clamp((localPos.z - radius + halfL) / terrain.Length, 0.0f, 1.0f) * terrain.Resolution);
+	const uint32 maxZ = (std::min)(static_cast<uint32>(std::ceil(glm::clamp((localPos.z + radius + halfL) / terrain.Length, 0.0f, 1.0f) * terrain.Resolution)), terrain.Resolution);
+
+	const uint32 cx = (std::min)(static_cast<uint32>(std::lround(glm::clamp((localPos.x + halfW) / terrain.Width, 0.0f, 1.0f) * terrain.Resolution)), terrain.Resolution);
+	const uint32 cz = (std::min)(static_cast<uint32>(std::lround(glm::clamp((localPos.z + halfL) / terrain.Length, 0.0f, 1.0f) * terrain.Resolution)), terrain.Resolution);
+	const f32 dstCenterH = terrain.HeightData[static_cast<std::size_t>(cz) * axisCount + cx];
+
+	const bool doSplat = pasteSplat && stamp.HasSplat;
+	if (doSplat) EnsureLayerData(terrain);
+
+	bool heightMod = false;
+	bool splatMod = false;
+	const f32 clampedStr = std::clamp(strength, 0.0f, 1.0f);
+
+	for (uint32 z = minZ; z <= maxZ; ++z)
+	{
+		const f32 vz = (static_cast<f32>(z) / static_cast<f32>(terrain.Resolution) - 0.5f) * terrain.Length;
+		const f32 dz = vz - localPos.z;
+		const f32 sv = (dz / (2.0f * radius)) + 0.5f;
+		if (sv < 0.0f || sv > 1.0f) continue;
+		const uint32 sz = (std::min)(static_cast<uint32>(sv * static_cast<f32>(stamp.Height - 1u)), stamp.Height - 1u);
+
+		for (uint32 x = minX; x <= maxX; ++x)
+		{
+			const f32 vx = (static_cast<f32>(x) / static_cast<f32>(terrain.Resolution) - 0.5f) * terrain.Width;
+			const f32 dx = vx - localPos.x;
+			const f32 dist = std::sqrt(dx * dx + dz * dz);
+			if (dist > radius) continue;
+			const f32 su = (dx / (2.0f * radius)) + 0.5f;
+			if (su < 0.0f || su > 1.0f) continue;
+			const uint32 sx = (std::min)(static_cast<uint32>(su * static_cast<f32>(stamp.Width - 1u)), stamp.Width - 1u);
+
+			const f32 w = EvaluateFalloff(dist / radius, falloff, ETerrainFalloffCurve::Smooth) * clampedStr;
+			if (w <= 1e-5f) continue;
+
+			const std::size_t srcIdx = static_cast<std::size_t>(sz) * stamp.Width + sx;
+			const std::size_t dstIdx = static_cast<std::size_t>(z) * axisCount + x;
+			const f32 targetH = std::clamp(dstCenterH + stamp.HeightOffsets[srcIdx], 0.0f, 1.0f);
+			const f32 blendedH = std::clamp(glm::mix(terrain.HeightData[dstIdx], targetH, w), 0.0f, 1.0f);
+			if (std::abs(blendedH - terrain.HeightData[dstIdx]) > 1e-5f)
+			{
+				terrain.HeightData[dstIdx] = blendedH;
+				heightMod = true;
+			}
+
+			if (doSplat)
+			{
+				f32 weights[TerrainComponent::MaxLayers]{};
+				f32 sum = 0.0f;
+				for (uint32 c = 0; c < 4; ++c)
+				{
+					weights[c] = glm::mix(static_cast<f32>(terrain.SplatData[dstIdx * 4 + c]), static_cast<f32>(stamp.Splat0[srcIdx * 4 + c]), w);
+					weights[c + 4] = glm::mix(static_cast<f32>(terrain.SplatDataExtra[dstIdx * 4 + c]), static_cast<f32>(stamp.Splat1[srcIdx * 4 + c]), w);
+					sum += weights[c] + weights[c + 4];
+				}
+				if (sum > 0.0f)
+				{
+					for (uint32 c = 0; c < 4; ++c)
+					{
+						const uint8 v0 = static_cast<uint8>(std::lround(std::clamp(weights[c] / sum * 255.0f, 0.0f, 255.0f)));
+						const uint8 v1 = static_cast<uint8>(std::lround(std::clamp(weights[c + 4] / sum * 255.0f, 0.0f, 255.0f)));
+						splatMod |= (terrain.SplatData[dstIdx * 4 + c] != v0) || (terrain.SplatDataExtra[dstIdx * 4 + c] != v1);
+						terrain.SplatData[dstIdx * 4 + c] = v0;
+						terrain.SplatDataExtra[dstIdx * 4 + c] = v1;
+					}
+				}
+			}
+		}
+	}
+
+	if (heightMod)
+	{
+		terrain.MarkHeightDirty(PixelRect{ minX, minZ, maxX + 1u, maxZ + 1u });
+		terrain.IsDataDirty = true;
+	}
+	if (splatMod)
+	{
+		terrain.MarkSplatDirty(PixelRect{ minX, minZ, maxX + 1u, maxZ + 1u });
+		terrain.IsDataDirty = true;
+	}
+	return heightMod || splatMod;
+}
+
 bool TerrainUtility::ApplyBrush(TerrainComponent& terrain, const glm::vec3& hitWorldPos, const glm::mat4& worldMatrix, const TerrainBrushParams& params, float dt)
 {
 	uint32 vertexAxisCount = 0;
@@ -770,96 +1154,245 @@ bool TerrainUtility::ApplyBrush(TerrainComponent& terrain, const glm::vec3& hitW
 	if (!TryGetHeightDataLayout(terrain, vertexAxisCount, sampleCount) ||
 		terrain.MaxHeight <= 0.0001f || params.Radius <= 0.0001f)
 		return false;
-	// 1. 월드 좌표를 터레인 로컬 좌표계로 역변환
+
 	const glm::mat4 invWorld = glm::inverse(worldMatrix);
-	const glm::vec3 localPos = glm::vec3(invWorld * glm::vec4(hitWorldPos, 1.0f));
+	const glm::vec3 baseLocalPos = glm::vec3(invWorld * glm::vec4(hitWorldPos, 1.0f));
 	const float halfWidth = terrain.Width * 0.5f;
 	const float halfLength = terrain.Length * 0.5f;
-	if (localPos.x < -halfWidth || localPos.x > halfWidth || localPos.z < -halfLength || localPos.z > halfLength)
+	if (baseLocalPos.x < -halfWidth || baseLocalPos.x > halfWidth || baseLocalPos.z < -halfLength || baseLocalPos.z > halfLength)
 		return false;
-	const float radius = params.Radius;
-	// 2. 영향받는 사각 영역(BoundingBox) 정점 인덱스 산출 (전체 순회 방지 최적화)
-	const float uMin = glm::clamp((localPos.x - radius + halfWidth) / terrain.Width, 0.0f, 1.0f);
-	const float uMax = glm::clamp((localPos.x + radius + halfWidth) / terrain.Width, 0.0f, 1.0f);
-	const float vMin = glm::clamp((localPos.z - radius + halfLength) / terrain.Length, 0.0f, 1.0f);
-	const float vMax = glm::clamp((localPos.z + radius + halfLength) / terrain.Length, 0.0f, 1.0f);
-	const uint32 minX = static_cast<uint32>(uMin * static_cast<float>(terrain.Resolution));
-	const uint32 maxX = glm::min(static_cast<uint32>(std::ceil(uMax * static_cast<float>(terrain.Resolution))), terrain.Resolution);
-	const uint32 minZ = static_cast<uint32>(vMin * static_cast<float>(terrain.Resolution));
-	const uint32 maxZ = glm::min(static_cast<uint32>(std::ceil(vMax * static_cast<float>(terrain.Resolution))), terrain.Resolution);
+
+	// L7-1: 결정적 스탬프 지터(스케일·회전)
+	const uint32 dabHash = (params.NoiseSeed * 2654435761u) ^ (params.DabIndex * 2246822519u + 374761393u);
+	const f32 rand0 = static_cast<f32>(dabHash & 0xFFFFu) / 65535.0f;
+	const f32 rand1 = static_cast<f32>((dabHash >> 16) & 0xFFFFu) / 65535.0f;
+	const f32 scaleJitterFactor = 1.0f + (rand0 * 2.0f - 1.0f) * std::clamp(params.ScaleJitter, 0.0f, 0.75f);
+	const f32 radius = (std::max)(0.05f, params.Radius * scaleJitterFactor);
+	const f32 baseRotRad = glm::radians(params.StampRotationDeg) + (params.FollowStrokeDirection ? params.StrokeAngleRad : 0.0f)
+		+ glm::radians((rand1 * 2.0f - 1.0f) * params.RotationJitterDeg);
+	const f32 cosRot = std::cos(-baseRotRad);
+	const f32 sinRot = std::sin(-baseRotRad);
+	const bool hasAlphaStamp = params.AlphaStamp && params.AlphaStamp->IsValid();
+
+	// L7-3: X/Z 대칭(Mirror) 중심점 목록 구성
+	vec3 centers[4];
+	uint32 centerCount = 0;
+	centers[centerCount++] = baseLocalPos;
+	if (params.MirrorX) centers[centerCount++] = vec3(-baseLocalPos.x, baseLocalPos.y, baseLocalPos.z);
+	if (params.MirrorZ) centers[centerCount++] = vec3(baseLocalPos.x, baseLocalPos.y, -baseLocalPos.z);
+	if (params.MirrorX && params.MirrorZ) centers[centerCount++] = vec3(-baseLocalPos.x, baseLocalPos.y, -baseLocalPos.z);
+
+	const bool useEditLayer = terrain.ActiveEditLayerIndex >= 0
+		&& static_cast<std::size_t>(terrain.ActiveEditLayerIndex) < terrain.EditLayers.size()
+		&& terrain.BaseHeightData.size() == sampleCount
+		&& terrain.EditLayers[static_cast<std::size_t>(terrain.ActiveEditLayerIndex)].HeightDelta.size() == sampleCount;
+
 	bool modified = false;
 	const float invMaxHeight = 1.0f / terrain.MaxHeight;
 	const float heightDelta = (params.Strength * dt) * invMaxHeight;
-	for (uint32 z = minZ; z <= maxZ; ++z)
+
+	for (uint32 ci = 0; ci < centerCount; ++ci)
 	{
-		const float vz = (static_cast<float>(z) / static_cast<float>(terrain.Resolution) - 0.5f) * terrain.Length;
-		const float dz = vz - localPos.z;
-		for (uint32 x = minX; x <= maxX; ++x)
+		const vec3& localPos = centers[ci];
+		const float uMin = glm::clamp((localPos.x - radius + halfWidth) / terrain.Width, 0.0f, 1.0f);
+		const float uMax = glm::clamp((localPos.x + radius + halfWidth) / terrain.Width, 0.0f, 1.0f);
+		const float vMin = glm::clamp((localPos.z - radius + halfLength) / terrain.Length, 0.0f, 1.0f);
+		const float vMax = glm::clamp((localPos.z + radius + halfLength) / terrain.Length, 0.0f, 1.0f);
+		const uint32 minX = static_cast<uint32>(uMin * static_cast<float>(terrain.Resolution));
+		const uint32 maxX = glm::min(static_cast<uint32>(std::ceil(uMax * static_cast<float>(terrain.Resolution))), terrain.Resolution);
+		const uint32 minZ = static_cast<uint32>(vMin * static_cast<float>(terrain.Resolution));
+		const uint32 maxZ = glm::min(static_cast<uint32>(std::ceil(vMax * static_cast<float>(terrain.Resolution))), terrain.Resolution);
+
+		// Clay 브러시용 영역 평균 높이 사전 계산
+		f32 clayAvgHeight = 0.0f;
+		if (params.Mode == ETerrainBrushMode::Clay)
 		{
-			const float vx = (static_cast<float>(x) / static_cast<float>(terrain.Resolution) - 0.5f) * terrain.Width;
-			const float dx = vx - localPos.x;
-			const float dist = std::sqrt(dx * dx + dz * dz);
-			if (dist > radius) continue;
-			// Smoothstep 기반 부드러운 감쇄 가중치 (Falloff)
-			const float t = dist / radius;
-			const float weight = 1.0f - (t * t * (3.0f - 2.0f * t));
-			const uint32 index = z * vertexAxisCount + x;
-			float currentHeight = terrain.HeightData[index];
-			switch (params.Mode)
+			f32 sumH = 0.0f;
+			uint32 cnt = 0;
+			for (uint32 z = minZ; z <= maxZ; ++z)
 			{
-			case ETerrainBrushMode::Raise:
-				currentHeight += heightDelta * weight;
-				break;
-			case ETerrainBrushMode::Lower:
-				currentHeight -= heightDelta * weight;
-				break;
-			case ETerrainBrushMode::Flatten:
-			{
-				const float targetNorm = glm::clamp(params.TargetHeight * invMaxHeight, 0.0f, 1.0f);
-				currentHeight = glm::mix(currentHeight, targetNorm, glm::clamp(params.Strength * dt * weight, 0.0f, 1.0f));
-				break;
+				const float vz = (static_cast<float>(z) / static_cast<float>(terrain.Resolution) - 0.5f) * terrain.Length;
+				const float dz = vz - localPos.z;
+				for (uint32 x = minX; x <= maxX; ++x)
+				{
+					const float vx = (static_cast<float>(x) / static_cast<float>(terrain.Resolution) - 0.5f) * terrain.Width;
+					const float dx = vx - localPos.x;
+					if (dx * dx + dz * dz <= radius * radius)
+					{
+						sumH += terrain.HeightData[static_cast<std::size_t>(z) * vertexAxisCount + x];
+						++cnt;
+					}
+				}
 			}
-			case ETerrainBrushMode::Smooth:
+			clayAvgHeight = (cnt > 0) ? (sumH / static_cast<f32>(cnt)) : 0.0f;
+		}
+
+		// Pinch / Erode / Smooth 안정성을 위해 영역 스냅샷 유지
+		const bool needSnapshot = (params.Mode == ETerrainBrushMode::Pinch || params.Mode == ETerrainBrushMode::Erode);
+		const uint32 snapW = maxX - minX + 1u;
+		const uint32 snapH = maxZ - minZ + 1u;
+		std::vector<f32> snapshot;
+		if (needSnapshot)
+		{
+			snapshot.resize(static_cast<std::size_t>(snapW) * snapH);
+			for (uint32 z = minZ; z <= maxZ; ++z)
+				for (uint32 x = minX; x <= maxX; ++x)
+					snapshot[static_cast<std::size_t>(z - minZ) * snapW + (x - minX)] = terrain.HeightData[static_cast<std::size_t>(z) * vertexAxisCount + x];
+		}
+
+		bool centerModified = false;
+		for (uint32 z = minZ; z <= maxZ; ++z)
+		{
+			const float vz = (static_cast<float>(z) / static_cast<float>(terrain.Resolution) - 0.5f) * terrain.Length;
+			const float dz = vz - localPos.z;
+			for (uint32 x = minX; x <= maxX; ++x)
 			{
-				float sum = 0.0f;
-				int count = 0;
-				if (x > 0) { sum += terrain.HeightData[index - 1]; ++count; }
-				if (x < terrain.Resolution) { sum += terrain.HeightData[index + 1]; ++count; }
-				if (z > 0) { sum += terrain.HeightData[index - vertexAxisCount]; ++count; }
-				if (z < terrain.Resolution) { sum += terrain.HeightData[index + vertexAxisCount]; ++count; }
-				const float avg = (count > 0) ? (sum / static_cast<float>(count)) : currentHeight;
-				currentHeight = glm::mix(currentHeight, avg, glm::clamp(params.Strength * dt * weight, 0.0f, 1.0f));
-				break;
-			}
-			case ETerrainBrushMode::Noise:
-			{
-				const float scale = std::clamp(params.NoiseScale, 0.001f, 4.0f);
-				const float n = SampleValueNoise2D(vx * scale, vz * scale, params.NoiseSeed) * 2.0f - 1.0f;
-				currentHeight += heightDelta * weight * n;
-				break;
-			}
-			case ETerrainBrushMode::Terrace:
-			{
-				const float steps = (std::max)(1.0f, params.TerraceSteps);
-				const float snapped = std::round(currentHeight * steps) / steps;
-				currentHeight = glm::mix(currentHeight, snapped, glm::clamp(params.Strength * dt * weight, 0.0f, 1.0f));
-				break;
-			}
-			case ETerrainBrushMode::Ramp:
-				break;
-			}
-			currentHeight = glm::clamp(currentHeight, 0.0f, 1.0f);
-			if (std::abs(currentHeight - terrain.HeightData[index]) > 0.00001f)
-			{
-				terrain.HeightData[index] = currentHeight;
-				modified = true;
+				const float vx = (static_cast<float>(x) / static_cast<float>(terrain.Resolution) - 0.5f) * terrain.Width;
+				const float dx = vx - localPos.x;
+				const float dist = std::sqrt(dx * dx + dz * dz);
+				if (dist > radius) continue;
+
+				float weight = EvaluateFalloff(dist / radius, params.Falloff, params.FalloffCurve);
+				if (hasAlphaStamp)
+				{
+					const f32 rx = (dx * cosRot - dz * sinRot) / radius;
+					const f32 rz = (dx * sinRot + dz * cosRot) / radius;
+					weight *= SampleAlphaStamp(*params.AlphaStamp, rx * 0.5f + 0.5f, rz * 0.5f + 0.5f);
+				}
+				if (weight <= 1e-5f) continue;
+
+				const uint32 index = z * vertexAxisCount + x;
+				const float oldHeight = terrain.HeightData[index];
+				float currentHeight = oldHeight;
+				switch (params.Mode)
+				{
+				case ETerrainBrushMode::Raise:
+					currentHeight += heightDelta * weight;
+					break;
+				case ETerrainBrushMode::Lower:
+					currentHeight -= heightDelta * weight;
+					break;
+				case ETerrainBrushMode::Flatten:
+				{
+					const float targetNorm = glm::clamp(params.TargetHeight * invMaxHeight, 0.0f, 1.0f);
+					currentHeight = glm::mix(currentHeight, targetNorm, glm::clamp(params.Strength * dt * weight, 0.0f, 1.0f));
+					break;
+				}
+				case ETerrainBrushMode::Smooth:
+				{
+					float sum = 0.0f;
+					int count = 0;
+					if (x > 0) { sum += terrain.HeightData[index - 1]; ++count; }
+					if (x < terrain.Resolution) { sum += terrain.HeightData[index + 1]; ++count; }
+					if (z > 0) { sum += terrain.HeightData[index - vertexAxisCount]; ++count; }
+					if (z < terrain.Resolution) { sum += terrain.HeightData[index + vertexAxisCount]; ++count; }
+					const float avg = (count > 0) ? (sum / static_cast<float>(count)) : currentHeight;
+					currentHeight = glm::mix(currentHeight, avg, glm::clamp(params.Strength * dt * weight, 0.0f, 1.0f));
+					break;
+				}
+				case ETerrainBrushMode::Noise:
+				{
+					const float scale = std::clamp(params.NoiseScale, 0.001f, 4.0f);
+					const float n = SampleValueNoise2D(vx * scale, vz * scale, params.NoiseSeed) * 2.0f - 1.0f;
+					currentHeight += heightDelta * weight * n;
+					break;
+				}
+				case ETerrainBrushMode::Terrace:
+				{
+					const float steps = (std::max)(1.0f, params.TerraceSteps);
+					const float snapped = std::round(currentHeight * steps) / steps;
+					currentHeight = glm::mix(currentHeight, snapped, glm::clamp(params.Strength * dt * weight, 0.0f, 1.0f));
+					break;
+				}
+				case ETerrainBrushMode::Erode:
+				{
+					// 국소 침식: 급경사·돌출부를 깎아 낮추고 완만한 저지대로 퇴적
+					f32 minNbr = oldHeight;
+					f32 sumNbr = 0.0f;
+					int cnt = 0;
+					const auto readSnap = [&](uint32 nx, uint32 nz) -> f32
+						{
+							if (nx >= minX && nx <= maxX && nz >= minZ && nz <= maxZ)
+								return snapshot[static_cast<std::size_t>(nz - minZ) * snapW + (nx - minX)];
+							return terrain.HeightData[static_cast<std::size_t>(nz) * vertexAxisCount + nx];
+						};
+					if (x > 0) { const f32 nh = readSnap(x - 1, z); minNbr = (std::min)(minNbr, nh); sumNbr += nh; ++cnt; }
+					if (x < terrain.Resolution) { const f32 nh = readSnap(x + 1, z); minNbr = (std::min)(minNbr, nh); sumNbr += nh; ++cnt; }
+					if (z > 0) { const f32 nh = readSnap(x, z - 1); minNbr = (std::min)(minNbr, nh); sumNbr += nh; ++cnt; }
+					if (z < terrain.Resolution) { const f32 nh = readSnap(x, z + 1); minNbr = (std::min)(minNbr, nh); sumNbr += nh; ++cnt; }
+					const f32 avgNbr = cnt > 0 ? sumNbr / static_cast<f32>(cnt) : oldHeight;
+					const f32 slopeDrop = (std::max)(0.0f, oldHeight - minNbr);
+					const f32 blend = glm::clamp(params.Strength * dt * weight * 0.5f, 0.0f, 1.0f);
+					currentHeight = glm::mix(oldHeight, avgNbr, blend * 0.6f) - slopeDrop * blend * 0.45f;
+					break;
+				}
+				case ETerrainBrushMode::Pinch:
+				{
+					// 핀치: 브러시 중심 쪽으로 지형 윤곽을 모아 능선을 날카롭게 만든다.
+					const f32 pull = glm::clamp(params.Strength * dt * weight * 0.12f, 0.0f, 0.45f);
+					const f32 sampleX = vx + dx * pull;
+					const f32 sampleZ = vz + dz * pull;
+					const f32 su = glm::clamp((sampleX + halfWidth) / terrain.Width, 0.0f, 1.0f) * static_cast<f32>(terrain.Resolution);
+					const f32 sv = glm::clamp((sampleZ + halfLength) / terrain.Length, 0.0f, 1.0f) * static_cast<f32>(terrain.Resolution);
+					const uint32 sx0 = (std::min)(static_cast<uint32>(su), terrain.Resolution);
+					const uint32 sz0 = (std::min)(static_cast<uint32>(sv), terrain.Resolution);
+					const uint32 sx1 = (std::min)(sx0 + 1u, terrain.Resolution);
+					const uint32 sz1 = (std::min)(sz0 + 1u, terrain.Resolution);
+					const f32 tx = su - static_cast<f32>(sx0);
+					const f32 tz = sv - static_cast<f32>(sz0);
+					const auto readSnap = [&](uint32 nx, uint32 nz) -> f32
+						{
+							if (nx >= minX && nx <= maxX && nz >= minZ && nz <= maxZ)
+								return snapshot[static_cast<std::size_t>(nz - minZ) * snapW + (nx - minX)];
+							return terrain.HeightData[static_cast<std::size_t>(nz) * vertexAxisCount + nx];
+						};
+					const f32 h0 = readSnap(sx0, sz0) * (1.0f - tx) + readSnap(sx1, sz0) * tx;
+					const f32 h1 = readSnap(sx0, sz1) * (1.0f - tx) + readSnap(sx1, sz1) * tx;
+					currentHeight = h0 * (1.0f - tz) + h1 * tz;
+					break;
+				}
+				case ETerrainBrushMode::Clay:
+				{
+					// 클레이: 영역 평균 높이 위로 평탄하게 살을 쌓아 올린다.
+					const f32 targetH = glm::clamp(clayAvgHeight + heightDelta * 0.65f, 0.0f, 1.0f);
+					currentHeight = glm::mix(oldHeight, targetH, glm::clamp(weight * 0.65f, 0.0f, 1.0f));
+					break;
+				}
+				case ETerrainBrushMode::Ramp:
+					break;
+				}
+				currentHeight = glm::clamp(currentHeight, 0.0f, 1.0f);
+				const f32 appliedDelta = currentHeight - oldHeight;
+				if (std::abs(appliedDelta) > 0.00001f)
+				{
+					if (useEditLayer)
+					{
+						auto& activeLayer = terrain.EditLayers[static_cast<std::size_t>(terrain.ActiveEditLayerIndex)];
+						const f32 invW = (std::abs(activeLayer.Weight) > 1e-4f) ? (1.0f / activeLayer.Weight) : 1.0f;
+						activeLayer.HeightDelta[index] += appliedDelta * invW;
+						f32 composed = terrain.BaseHeightData[index];
+						for (const auto& layer : terrain.EditLayers)
+						{
+							if (layer.Visible && layer.HeightDelta.size() == sampleCount)
+								composed += layer.HeightDelta[index] * layer.Weight;
+						}
+						terrain.HeightData[index] = std::clamp(composed, 0.0f, 1.0f);
+					}
+					else
+					{
+						terrain.HeightData[index] = currentHeight;
+					}
+					centerModified = true;
+				}
 			}
 		}
-	}
-	if (modified)
-	{
-		terrain.MarkHeightDirty(PixelRect{ minX, minZ, maxX + 1, maxZ + 1 });
-		terrain.IsDataDirty = true; // 씬 저장 때 데이터 파일을 다시 쓴다
+
+		if (centerModified)
+		{
+			terrain.MarkHeightDirty(PixelRect{ minX, minZ, maxX + 1, maxZ + 1 });
+			terrain.IsDataDirty = true;
+			modified = true;
+		}
 	}
 
 	return modified;
@@ -2231,7 +2764,7 @@ bool TerrainUtility::EnsureLayerData(TerrainComponent& terrain)
 	return splatChanged || extraChanged || attributeChanged;
 }
 
-bool TerrainUtility::ApplyPaint(TerrainComponent& terrain, const vec3& hitWorldPos, const glm::mat4& worldMatrix, uint32 targetLayer, f32 radius, f32 intensity, f32 falloff, const TerrainPaintMask& mask)
+bool TerrainUtility::ApplyPaint(TerrainComponent& terrain, const vec3& hitWorldPos, const glm::mat4& worldMatrix, uint32 targetLayer, f32 radius, f32 intensity, f32 falloff, const TerrainPaintMask& mask, bool mirrorX, bool mirrorZ)
 {
 	if (!(intensity > 0.0f) || targetLayer >= TerrainComponent::MaxLayers) return false;
 	EnsureLayerData(terrain);
@@ -2240,52 +2773,66 @@ bool TerrainUtility::ApplyPaint(TerrainComponent& terrain, const vec3& hitWorldP
 	std::size_t sampleCount = 0;
 	const bool hasHeights = TryGetHeightDataLayout(terrain, axisCount, sampleCount);
 
-	PixelRect dirtyRegion{};
-	const bool modified = ForEachBrushVertex(terrain, hitWorldPos, worldMatrix, radius, falloff, [&](std::size_t index, float factor)
-		{
-			if (hasHeights && (mask.UseHeightMask || mask.UseSlopeMask))
-			{
-				if (mask.UseHeightMask)
-				{
-					const f32 h = terrain.HeightData[index];
-					if (h < mask.MinHeight || h > mask.MaxHeight) return false;
-				}
-				if (mask.UseSlopeMask)
-				{
-					const uint32 vx = static_cast<uint32>(index % axisCount);
-					const uint32 vz = static_cast<uint32>(index / axisCount);
-					const f32 slopeDeg = ComputeVertexSlopeDeg(terrain, vx, vz, axisCount);
-					if (slopeDeg < mask.MinSlopeDeg || slopeDeg > mask.MaxSlopeDeg) return false;
-				}
-			}
+	const glm::mat4 invWorld = glm::inverse(worldMatrix);
+	const vec3 baseLocal = vec3(invWorld * vec4(hitWorldPos, 1.0f));
+	vec3 worldHits[4];
+	uint32 hitCount = 0;
+	worldHits[hitCount++] = hitWorldPos;
+	if (mirrorX) worldHits[hitCount++] = vec3(worldMatrix * vec4(-baseLocal.x, baseLocal.y, baseLocal.z, 1.0f));
+	if (mirrorZ) worldHits[hitCount++] = vec3(worldMatrix * vec4(baseLocal.x, baseLocal.y, -baseLocal.z, 1.0f));
+	if (mirrorX && mirrorZ) worldHits[hitCount++] = vec3(worldMatrix * vec4(-baseLocal.x, baseLocal.y, -baseLocal.z, 1.0f));
 
-			uint8* planes[2] = { terrain.SplatData.data() + index * 4, terrain.SplatDataExtra.data() + index * 4 };
-			float weights[TerrainComponent::MaxLayers];
-			for (uint32 layer = 0; layer < TerrainComponent::MaxLayers; ++layer)
-				weights[layer] = static_cast<float>(planes[layer / 4][layer % 4]);
-
-			weights[targetLayer] = std::clamp(weights[targetLayer] + intensity * factor * 255.0f, 0.0f, 255.0f);
-			float sum = 0.0f;
-			for (const float weight : weights) sum += weight;
-			if (!(sum > 0.0f)) return false;
-
-			bool changed = false;
-			for (uint32 layer = 0; layer < TerrainComponent::MaxLayers; ++layer)
-			{
-				const auto value = static_cast<uint8>(std::lround(std::clamp(weights[layer] / sum * 255.0f, 0.0f, 255.0f)));
-				uint8& stored = planes[layer / 4][layer % 4];
-				changed |= stored != value;
-				stored = value;
-			}
-			return changed;
-		}, &dirtyRegion);
-
-	if (modified)
+	bool anyModified = false;
+	for (uint32 hi = 0; hi < hitCount; ++hi)
 	{
-		terrain.MarkSplatDirty(dirtyRegion);
-		terrain.IsDataDirty = true;
+		PixelRect dirtyRegion{};
+		const bool modified = ForEachBrushVertex(terrain, worldHits[hi], worldMatrix, radius, falloff, [&](std::size_t index, float factor)
+			{
+				if (hasHeights && (mask.UseHeightMask || mask.UseSlopeMask))
+				{
+					if (mask.UseHeightMask)
+					{
+						const f32 h = terrain.HeightData[index];
+						if (h < mask.MinHeight || h > mask.MaxHeight) return false;
+					}
+					if (mask.UseSlopeMask)
+					{
+						const uint32 vx = static_cast<uint32>(index % axisCount);
+						const uint32 vz = static_cast<uint32>(index / axisCount);
+						const f32 slopeDeg = ComputeVertexSlopeDeg(terrain, vx, vz, axisCount);
+						if (slopeDeg < mask.MinSlopeDeg || slopeDeg > mask.MaxSlopeDeg) return false;
+					}
+				}
+
+				uint8* planes[2] = { terrain.SplatData.data() + index * 4, terrain.SplatDataExtra.data() + index * 4 };
+				float weights[TerrainComponent::MaxLayers];
+				for (uint32 layer = 0; layer < TerrainComponent::MaxLayers; ++layer)
+					weights[layer] = static_cast<float>(planes[layer / 4][layer % 4]);
+
+				weights[targetLayer] = std::clamp(weights[targetLayer] + intensity * factor * 255.0f, 0.0f, 255.0f);
+				float sum = 0.0f;
+				for (const float weight : weights) sum += weight;
+				if (!(sum > 0.0f)) return false;
+
+				bool changed = false;
+				for (uint32 layer = 0; layer < TerrainComponent::MaxLayers; ++layer)
+				{
+					const auto value = static_cast<uint8>(std::lround(std::clamp(weights[layer] / sum * 255.0f, 0.0f, 255.0f)));
+					uint8& stored = planes[layer / 4][layer % 4];
+					changed |= stored != value;
+					stored = value;
+				}
+				return changed;
+			}, &dirtyRegion);
+
+		if (modified)
+		{
+			terrain.MarkSplatDirty(dirtyRegion);
+			terrain.IsDataDirty = true;
+			anyModified = true;
+		}
 	}
-	return modified;
+	return anyModified;
 }
 
 bool TerrainUtility::ApplyAttributePaint(TerrainComponent& terrain, const vec3& hitWorldPos, const glm::mat4& worldMatrix, uint8 attribute, f32 radius)

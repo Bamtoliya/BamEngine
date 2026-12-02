@@ -2067,6 +2067,7 @@ void SceneViewportPanel::HandleTerrainSculpting(bool imageHovered)
 		}
 		m_IsSculptStrokeActive = false;
 		m_SculptModified = false;
+		m_HasLastSculptDab = false;
 		m_SculptBeforeSnapshot = {};
 	}
 
@@ -2094,30 +2095,72 @@ void SceneViewportPanel::HandleTerrainSculpting(bool imageHovered)
 	if (!Engine::Collision::Raycast(ray, *terrain, transform->worldMatrix, hitResult, maxDist))
 		return;
 
-	// 2. 브러시 영향 범위 원형 기즈모 그리기 (외부 반경 + L2-1 내부 감쇠 링 + Ramp 연결선)
+	const ImGuiIO& io = ImGui::GetIO();
+	const bool altHeld = io.KeyAlt;
+	const bool shiftHeld = io.KeyShift;
+	const bool ctrlHeld = io.KeyCtrl;
+
+	// 2. 표면 투영 3D 브러시 데칼 그리기 (L7-2: 지형 기복 밀착 투영 + 회전 방향 표시 + 대칭 미러 프리뷰)
 	const std::optional<CameraBuffer> cameraBuffer = GetActiveCameraBuffer();
 	if (cameraBuffer.has_value())
 	{
 		ImDrawList* drawList = ImGui::GetWindowDrawList();
 		const auto& brushParams = terrainEditor->GetBrushParams();
-		const float radius = brushParams.Radius;
-		const int segments = 32;
-		// 도구별 링 색: 조형 초록, 페인트 파랑, 속성 주황
-		const ImU32 ringColor = terrainEditor->GetTool() == ETerrainTool::Paint ? IM_COL32(80, 160, 255, 255)
-			: terrainEditor->GetTool() == ETerrainTool::Attribute ? IM_COL32(255, 160, 50, 255) : IM_COL32(50, 220, 100, 255);
-		const ImU32 innerRingColor = terrainEditor->GetTool() == ETerrainTool::Paint ? IM_COL32(80, 160, 255, 120)
-			: terrainEditor->GetTool() == ETerrainTool::Attribute ? IM_COL32(255, 160, 50, 120) : IM_COL32(50, 220, 100, 120);
+		const float radius = (terrainEditor->GetTool() == ETerrainTool::CopyPaste && terrainEditor->GetRegionStamp().IsValid())
+			? terrainEditor->GetRegionStamp().Radius : brushParams.Radius;
+		const int segments = 48;
 
-		const auto drawRing = [&](const glm::vec3& center, float r, ImU32 color, float thickness)
+		ImU32 ringColor = IM_COL32(50, 220, 100, 255);
+		ImU32 innerRingColor = IM_COL32(50, 220, 100, 130);
+		if (altHeld)
+		{
+			ringColor = IM_COL32(255, 230, 80, 255); // 스포이드 / 영역 복사 모드
+			innerRingColor = IM_COL32(255, 230, 80, 130);
+		}
+		else if (terrainEditor->GetTool() == ETerrainTool::Paint)
+		{
+			ringColor = IM_COL32(80, 160, 255, 255);
+			innerRingColor = IM_COL32(80, 160, 255, 130);
+		}
+		else if (terrainEditor->GetTool() == ETerrainTool::Attribute)
+		{
+			ringColor = IM_COL32(255, 160, 50, 255);
+			innerRingColor = IM_COL32(255, 160, 50, 130);
+		}
+		else if (terrainEditor->GetTool() == ETerrainTool::CopyPaste)
+		{
+			ringColor = IM_COL32(200, 110, 255, 255);
+			innerRingColor = IM_COL32(200, 110, 255, 130);
+		}
+		else if (shiftHeld)
+		{
+			ringColor = IM_COL32(100, 235, 235, 255); // Shift 임시 Smooth
+			innerRingColor = IM_COL32(100, 235, 235, 130);
+		}
+		else if (ctrlHeld)
+		{
+			ringColor = IM_COL32(255, 95, 95, 255); // Ctrl 반전(Raise↔Lower)
+			innerRingColor = IM_COL32(255, 95, 95, 130);
+		}
+
+		const auto projectToTerrain = [&](float wx, float wz, float fallbackY) -> glm::vec3
+			{
+				float surfY = fallbackY;
+				if (Engine::TerrainUtility::SampleHeightWorld(*terrain, transform->worldMatrix, wx, wz, surfY))
+					return glm::vec3(wx, surfY + 0.08f, wz);
+				return glm::vec3(wx, fallbackY + 0.08f, wz);
+			};
+
+		const auto drawProjectedRing = [&](const glm::vec3& center, float r, ImU32 color, float thickness)
 			{
 				ImVec2 prevScreenPos{};
 				bool hasPrev = false;
 				for (int i = 0; i <= segments; ++i)
 				{
 					const float angle = (static_cast<float>(i) / static_cast<float>(segments)) * 6.2831853f;
-					const glm::vec3 circleWorldPos = center + glm::vec3(std::cos(angle) * r, 0.0f, std::sin(angle) * r);
+					const glm::vec3 worldPt = projectToTerrain(center.x + std::cos(angle) * r, center.z + std::sin(angle) * r, center.y);
 					ImVec2 screenPos{};
-					if (WorldToViewportScreen(circleWorldPos, cameraBuffer->viewProjMatrix, m_ImageScreenPos, m_ImageSize, screenPos))
+					if (WorldToViewportScreen(worldPt, cameraBuffer->viewProjMatrix, m_ImageScreenPos, m_ImageSize, screenPos))
 					{
 						if (hasPrev) drawList->AddLine(prevScreenPos, screenPos, color, thickness);
 						prevScreenPos = screenPos;
@@ -2127,12 +2170,42 @@ void SceneViewportPanel::HandleTerrainSculpting(bool imageHovered)
 				}
 			};
 
-		drawRing(hitResult.point, radius, ringColor, 2.0f);
+		// 주 브러시 투영 데칼 + 내부 폴오프 링 + 알파 스탬프 회전 방향 지시선
+		drawProjectedRing(hitResult.point, radius, ringColor, 2.0f);
 		if (terrainEditor->GetTool() != ETerrainTool::Attribute)
 		{
 			const float innerRadius = radius * std::clamp(1.0f - brushParams.Falloff, 0.1f, 0.92f);
-			drawRing(hitResult.point, innerRadius, innerRingColor, 1.25f);
+			drawProjectedRing(hitResult.point, innerRadius, innerRingColor, 1.25f);
 		}
+		if (brushParams.AlphaStamp && brushParams.AlphaStamp->IsValid())
+		{
+			const float rotRad = glm::radians(brushParams.StampRotationDeg);
+			const glm::vec3 tipWorld = projectToTerrain(hitResult.point.x + std::cos(rotRad) * radius, hitResult.point.z + std::sin(rotRad) * radius, hitResult.point.y);
+			ImVec2 cScr{}, tipScr{};
+			if (WorldToViewportScreen(hitResult.point + glm::vec3(0.0f, 0.08f, 0.0f), cameraBuffer->viewProjMatrix, m_ImageScreenPos, m_ImageSize, cScr) &&
+				WorldToViewportScreen(tipWorld, cameraBuffer->viewProjMatrix, m_ImageScreenPos, m_ImageSize, tipScr))
+			{
+				drawList->AddLine(cScr, tipScr, IM_COL32(255, 255, 160, 220), 2.0f);
+				drawList->AddCircleFilled(tipScr, 3.5f, IM_COL32(255, 255, 160, 255));
+			}
+		}
+
+		// 대칭(Mirror X/Z) 프리뷰 링
+		if ((brushParams.MirrorX || brushParams.MirrorZ) &&
+			(terrainEditor->GetTool() == ETerrainTool::Sculpt || terrainEditor->GetTool() == ETerrainTool::Paint))
+		{
+			const glm::mat4 invWorld = glm::inverse(transform->worldMatrix);
+			const glm::vec3 localHit = glm::vec3(invWorld * glm::vec4(hitResult.point, 1.0f));
+			const auto drawMirrorAt = [&](float lx, float lz)
+				{
+					const glm::vec3 mw = glm::vec3(transform->worldMatrix * glm::vec4(lx, localHit.y, lz, 1.0f));
+					drawProjectedRing(mw, radius, innerRingColor, 1.4f);
+				};
+			if (brushParams.MirrorX) drawMirrorAt(-localHit.x, localHit.z);
+			if (brushParams.MirrorZ) drawMirrorAt(localHit.x, -localHit.z);
+			if (brushParams.MirrorX && brushParams.MirrorZ) drawMirrorAt(-localHit.x, -localHit.z);
+		}
+
 		if (m_IsRampDragging)
 		{
 			ImVec2 startScr{}, endScr{};
@@ -2146,26 +2219,82 @@ void SceneViewportPanel::HandleTerrainSculpting(bool imageHovered)
 		}
 	}
 
-	// 3. 마우스 좌클릭 시작: 변경 전 스냅샷 캡처
+	// 3. 마우스 좌클릭 시작: Alt 스포이드 / CopyPaste 복사 / 일반 스트로크 스냅샷 캡처
 	if (InputManager::Get().IsMouseButtonDown(EMouseButton::Left) && !ImGuizmo::IsUsing() && !InputManager::Get().IsMouseButtonPressed(EMouseButton::Right))
 	{
+		if (altHeld && terrainEditor->GetTool() == ETerrainTool::Sculpt)
+		{
+			// L7-2: Alt+클릭 높이 스포이드 (Flatten 목표 높이 자동 샘플링)
+			float surfY = 0.0f;
+			float normH = 0.0f;
+			if (Engine::TerrainUtility::SampleHeightWorld(*terrain, transform->worldMatrix, hitResult.point.x, hitResult.point.z, surfY, &normH))
+				terrainEditor->SetFlattenTargetHeight(normH * terrain->MaxHeight);
+			return;
+		}
+		if (altHeld && terrainEditor->GetTool() == ETerrainTool::CopyPaste)
+		{
+			// L7-3: Alt+클릭 지형 영역 복사
+			Engine::TerrainUtility::CopyTerrainRegion(*terrain, hitResult.point, transform->worldMatrix,
+				terrainEditor->GetBrushParams().Radius, terrainEditor->GetRegionStamp(), terrainEditor->GetPasteSplat());
+			return;
+		}
+
 		const std::array targets{ targetEntity->GetEntityHandle() };
 		m_SculptBeforeSnapshot = SceneEditSnapshot::Capture(*activeScene, targets);
 		m_IsSculptStrokeActive = true;
 		m_SculptModified = false;
+		m_HasLastSculptDab = false;
 		if (terrainEditor->GetTool() == ETerrainTool::Sculpt && terrainEditor->GetBrushParams().Mode == Engine::ETerrainBrushMode::Ramp)
 		{
 			m_IsRampDragging = true;
 			m_RampStartWorldPos = hitResult.point;
 			m_RampEndWorldPos = hitResult.point;
 		}
+		else if (terrainEditor->GetTool() == ETerrainTool::CopyPaste && terrainEditor->GetRegionStamp().IsValid())
+		{
+			if (Engine::TerrainUtility::PasteTerrainRegion(*terrain, hitResult.point, transform->worldMatrix,
+				terrainEditor->GetRegionStamp(), terrainEditor->GetPasteStrength(), terrainEditor->GetBrushParams().Falloff, terrainEditor->GetPasteSplat()))
+			{
+				m_SculptModified = true;
+			}
+		}
 	}
 
-	// 4. 마우스 좌클릭 드래그 중: 실시간 지형 변형
+	// 4. 마우스 좌클릭 드래그 중: 실시간 지형 변형 (Shift 임시 Smooth, Ctrl 반전, 스페이싱·방향 추종)
 	if (m_IsSculptStrokeActive && InputManager::Get().IsMouseButtonPressed(EMouseButton::Left) && !ImGuizmo::IsUsing())
 	{
+		if (terrainEditor->GetTool() == ETerrainTool::CopyPaste)
+			return;
+
 		const float dt = TimeManager::Get().GetDeltaTime();
-		const auto& brush = terrainEditor->GetBrushParams();
+		Engine::TerrainBrushParams brush = terrainEditor->GetBrushParams();
+
+		// L7-1: 스페이싱 및 스트로크 방향 추종
+		if (m_HasLastSculptDab)
+		{
+			const glm::vec2 deltaXZ(hitResult.point.x - m_LastSculptDabWorldPos.x, hitResult.point.z - m_LastSculptDabWorldPos.z);
+			const float movedDist = glm::length(deltaXZ);
+			if (brush.Spacing > 0.001f && movedDist < brush.Radius * brush.Spacing)
+				return;
+			if (movedDist > 0.001f)
+				brush.StrokeAngleRad = std::atan2(deltaXZ.y, deltaXZ.x);
+		}
+		brush.DabIndex = m_SculptDabIndex++;
+		m_LastSculptDabWorldPos = hitResult.point;
+		m_HasLastSculptDab = true;
+
+		// L7-2: Shift 임시 Smooth / Ctrl 반전(Raise↔Lower)
+		if (terrainEditor->GetTool() == ETerrainTool::Sculpt)
+		{
+			if (shiftHeld)
+				brush.Mode = Engine::ETerrainBrushMode::Smooth;
+			else if (ctrlHeld)
+			{
+				if (brush.Mode == Engine::ETerrainBrushMode::Raise) brush.Mode = Engine::ETerrainBrushMode::Lower;
+				else if (brush.Mode == Engine::ETerrainBrushMode::Lower) brush.Mode = Engine::ETerrainBrushMode::Raise;
+			}
+		}
+
 		bool modified = false;
 		switch (terrainEditor->GetTool())
 		{
@@ -2177,10 +2306,12 @@ void SceneViewportPanel::HandleTerrainSculpting(bool imageHovered)
 			break;
 		case ETerrainTool::Paint:
 			modified = Engine::TerrainUtility::ApplyPaint(*terrain, hitResult.point, transform->worldMatrix, terrainEditor->GetPaintLayer(),
-				brush.Radius, terrainEditor->GetPaintStrength() * dt, brush.Falloff, terrainEditor->GetPaintMask());
+				brush.Radius, terrainEditor->GetPaintStrength() * dt, brush.Falloff, terrainEditor->GetPaintMask(), brush.MirrorX, brush.MirrorZ);
 			break;
 		case ETerrainTool::Attribute:
 			modified = Engine::TerrainUtility::ApplyAttributePaint(*terrain, hitResult.point, transform->worldMatrix, terrainEditor->GetPaintAttribute(), brush.Radius);
+			break;
+		case ETerrainTool::CopyPaste:
 			break;
 		}
 		if (modified) m_SculptModified = true;

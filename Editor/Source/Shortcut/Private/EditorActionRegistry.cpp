@@ -532,6 +532,48 @@ void EditorActionRegistry::RegisterAll()
         .AllowRepeat = true
         });
 
+    sm.RegisterAction({
+        .Id = "Terrain.Brush.Weaker",
+        .DisplayNameKey = "Action.Terrain.BrushWeaker",
+        .CategoryKey = "Shortcuts.CategoryTerrain",
+        .Context = EShortcutContext::Viewport,
+        .DefaultChord = ShortcutChord(Engine::EKeyCode::LeftBracket, EModifierKey::Shift),
+        .ExecuteHandler = []() { if (auto* editor = TerrainEditor::Get()) editor->AdjustBrushStrength(1.0f / 1.2f); },
+        .CanExecute = []() { const auto* editor = TerrainEditor::Get(); return editor && editor->IsSculptingActive(); },
+        .AllowRepeat = true
+        });
+
+    sm.RegisterAction({
+        .Id = "Terrain.Brush.Stronger",
+        .DisplayNameKey = "Action.Terrain.BrushStronger",
+        .CategoryKey = "Shortcuts.CategoryTerrain",
+        .Context = EShortcutContext::Viewport,
+        .DefaultChord = ShortcutChord(Engine::EKeyCode::RightBracket, EModifierKey::Shift),
+        .ExecuteHandler = []() { if (auto* editor = TerrainEditor::Get()) editor->AdjustBrushStrength(1.2f); },
+        .CanExecute = []() { const auto* editor = TerrainEditor::Get(); return editor && editor->IsSculptingActive(); },
+        .AllowRepeat = true
+        });
+
+    sm.RegisterAction({
+        .Id = "Terrain.Mirror.X",
+        .DisplayNameKey = "Action.Terrain.MirrorX",
+        .CategoryKey = "Shortcuts.CategoryTerrain",
+        .Context = EShortcutContext::Viewport,
+        .DefaultChord = ShortcutChord(Engine::EKeyCode::M),
+        .ExecuteHandler = []() { if (auto* editor = TerrainEditor::Get()) editor->ToggleMirrorX(); },
+        .CanExecute = []() { const auto* editor = TerrainEditor::Get(); return editor && editor->IsSculptingActive(); }
+        });
+
+    sm.RegisterAction({
+        .Id = "Terrain.Mirror.Z",
+        .DisplayNameKey = "Action.Terrain.MirrorZ",
+        .CategoryKey = "Shortcuts.CategoryTerrain",
+        .Context = EShortcutContext::Viewport,
+        .DefaultChord = ShortcutChord(Engine::EKeyCode::M, EModifierKey::Shift),
+        .ExecuteHandler = []() { if (auto* editor = TerrainEditor::Get()) editor->ToggleMirrorZ(); },
+        .CanExecute = []() { const auto* editor = TerrainEditor::Get(); return editor && editor->IsSculptingActive(); }
+        });
+
     // ── [Tile Palette Brush Actions] ──
     sm.RegisterAction({
         .Id = "TilePalette.Paint",

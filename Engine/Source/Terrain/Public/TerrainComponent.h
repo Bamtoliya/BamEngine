@@ -151,6 +151,15 @@ namespace Engine
 		uint32 LayerIndex = 0;
 	};
 
+	// 비파괴 지형 편집 레이어(L7-4: BaseHeightData 위 가중 델타 합성, 직렬화 제외).
+	struct TerrainEditLayer
+	{
+		std::string Name = "Sculpt";
+		bool Visible = true;
+		f32 Weight = 1.0f;
+		std::vector<f32> HeightDelta;
+	};
+
 	STRUCT(COMPONENT, DISPLAY_NAME("STRUCT_TERRAIN"), CATEGORY("CATEGORY_RENDER"))
 	struct TerrainComponent
 	{
@@ -306,6 +315,11 @@ namespace Engine
 		std::vector<TerrainFoliageInstance> FoliageInstances;
 		bool IsFoliageDirty = true;
 		uint64 FoliageConfigHash = 0;
+
+		// ── 비파괴 편집 레이어 스택 (L7-4, 직렬화 제외) ──
+		std::vector<f32> BaseHeightData;
+		std::vector<TerrainEditLayer> EditLayers;
+		int32 ActiveEditLayerIndex = -1; // -1이면 HeightData 직접 편집, >= 0이면 해당 레이어 델타 누적 후 재합성
 
 		void MarkHeightDirty()
 		{

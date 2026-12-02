@@ -20,7 +20,40 @@ enum class ETerrainBrushMode : uint8
 	Flatten,
 	Noise,
 	Terrace,
-	Ramp
+	Ramp,
+	Erode,
+	Pinch,
+	Clay
+};
+// 브러시 감쇠 커브(L7-1).
+enum class ETerrainFalloffCurve : uint8
+{
+	Smooth = 0,
+	Linear,
+	Spherical,
+	Tip
+};
+// 그레이스케일 알파 스탬프(L7-1: 0~1 정규화).
+struct TerrainAlphaStamp
+{
+	uint32 Width = 0;
+	uint32 Height = 0;
+	std::vector<f32> Data;
+
+	bool IsValid() const { return Width > 0 && Height > 0 && Data.size() == static_cast<std::size_t>(Width) * Height; }
+};
+// 영역 복사/붙여넣기 스탬프(L7-3: 중심 기준 높이 오프셋 + 선택적 스플랫 가중치).
+struct TerrainRegionStamp
+{
+	uint32 Width = 0;
+	uint32 Height = 0;
+	f32 Radius = 10.0f;
+	std::vector<f32> HeightOffsets; // 정점당 중심 높이 대비 상대 오프셋(정규화 0~1 공간)
+	std::vector<uint8> Splat0;      // RGBA8 (레이어 0~3)
+	std::vector<uint8> Splat1;      // RGBA8 (레이어 4~7)
+	bool HasSplat = false;
+
+	bool IsValid() const { return Width > 0 && Height > 0 && HeightOffsets.size() == static_cast<std::size_t>(Width) * Height; }
 };
 struct TerrainBrushParams
 {
@@ -32,6 +65,19 @@ struct TerrainBrushParams
 	f32 NoiseScale = 0.08f;
 	uint32 NoiseSeed = 1337u;
 	f32 TerraceSteps = 8.0f;
+	// L7-1: 커스텀 폴오프 · 알파 스탬프 · 지터 · 스페이싱
+	ETerrainFalloffCurve FalloffCurve = ETerrainFalloffCurve::Smooth;
+	const TerrainAlphaStamp* AlphaStamp = nullptr;
+	f32 StampRotationDeg = 0.0f;
+	bool FollowStrokeDirection = false;
+	f32 RotationJitterDeg = 0.0f;
+	f32 ScaleJitter = 0.0f;
+	f32 Spacing = 0.0f;       // 0이면 연속 적용, >0이면 Radius * Spacing 간격으로 스탬프
+	f32 StrokeAngleRad = 0.0f;
+	uint32 DabIndex = 0;
+	// L7-3: 대칭(Mirror) 스컬프트
+	bool MirrorX = false;
+	bool MirrorZ = false;
 };
 
 // 페인트 자동 마스크(L2-2): 지정한 정규화 높이(0~1)·경사각(도) 범위 안의 정점만 칠한다.
@@ -197,6 +243,28 @@ public:
 	static bool IsChunkVisibleInFrustum(const Frustum& frustum, const BoundingBox& worldBounds);
 	// 월드 피킹 좌표와 브러시 파라미터를 기반으로 CPU 높이 데이터를 갱신합니다.
 	static bool ApplyBrush(TerrainComponent& terrain, const glm::vec3& hitWorldPos, const glm::mat4& worldMatrix, const TerrainBrushParams& params, float dt);
+	// 커스텀 감쇠 커브(Smooth/Linear/Spherical/Tip)를 [0..1] 정규화 거리로 평가한다(L7-1).
+	static f32 EvaluateFalloff(f32 normalizedDist, f32 falloff, ETerrainFalloffCurve curve);
+	// 그레이스케일 알파 스탬프를 바이리니어 샘플링한다(L7-1, UV [0..1]).
+	static f32 SampleAlphaStamp(const TerrainAlphaStamp& stamp, f32 u, f32 v);
+	// 내장 알파 스탬프 프리셋을 생성한다(L7-1: 1=SoftStar, 2=Crater, 3=RidgeNoise, 4=SquareSoft).
+	static TerrainAlphaStamp MakeBuiltinAlphaStamp(uint32 presetIndex, uint32 size = 64);
+	// 이미지 파일(PNG/JPG/BMP/RAW)에서 그레이스케일 알파 스탬프를 로드한다(L7-1).
+	static bool LoadAlphaStampFromFile(const std::wstring& filePath, TerrainAlphaStamp& outStamp);
+	// 월드 XZ 좌표에서 지형 표면의 월드 높이(outWorldY)와 정규화 높이(outNormHeight)를 바이리니어 샘플링한다(L7-2).
+	static bool SampleHeightWorld(const TerrainComponent& terrain, const glm::mat4& worldMatrix, f32 worldX, f32 worldZ, f32& outWorldY, f32* outNormHeight = nullptr);
+	// 지형 특정 구간의 높이 오프셋과 스플랫 가중치를 스탬프로 복사한다(L7-3).
+	static bool CopyTerrainRegion(const TerrainComponent& terrain, const vec3& centerWorldPos, const glm::mat4& worldMatrix, f32 radius, TerrainRegionStamp& outStamp, bool includeSplat = true);
+	// 복사해 둔 영역 스탬프를 대상 위치에 블렌딩하여 붙여넣는다(L7-3).
+	static bool PasteTerrainRegion(TerrainComponent& terrain, const vec3& centerWorldPos, const glm::mat4& worldMatrix, const TerrainRegionStamp& stamp, f32 strength = 1.0f, f32 falloff = 0.35f, bool pasteSplat = true);
+	// 비파괴 편집 레이어 스택을 초기화(현재 HeightData를 Base로 스냅샷)한다(L7-4).
+	static bool InitializeEditLayers(TerrainComponent& terrain);
+	// 새 비파괴 편집 레이어를 추가하고 인덱스를 반환한다(L7-4).
+	static uint32 AddEditLayer(TerrainComponent& terrain, const std::string& name);
+	// Base + 가시 편집 레이어 델타를 재합성하여 HeightData를 갱신한다(L7-4).
+	static bool RecompositeEditLayers(TerrainComponent& terrain);
+	// 현재 합성된 HeightData로 편집 레이어를 병합(Bake)하고 레이어 스택을 비운다(L7-4).
+	static bool BakeEditLayers(TerrainComponent& terrain);
 	// 두 월드 좌표 사이를 선형 경사로(Ramp)로 연결한다(L2-2).
 	static bool ApplyRamp(TerrainComponent& terrain, const vec3& startWorldPos, const vec3& endWorldPos, const glm::mat4& worldMatrix, f32 radius, f32 falloff);
 	// 절차적 노이즈(fBM/Ridged/Billow)로 전체 높이맵을 생성한다(L2-3).
@@ -232,7 +300,7 @@ public:
 	static bool SaveHeightmapToFile(const TerrainComponent& terrain, const std::wstring& filePath);
 	// 스플랫 레이어(0~7)를 칠한다. 월드 피킹 좌표를 worldMatrix의 역행렬로 지형 로컬 좌표로 바꾸므로 이동·회전한 지형에서도 위치가 맞는다.
 	// radius는 로컬 단위다(균일 배율 기준). 칠한 정점의 8개 가중치 합은 255로 정규화한다. 바뀐 정점이 있으면 true.
-	static bool ApplyPaint(TerrainComponent& terrain, const vec3& hitWorldPos, const glm::mat4& worldMatrix, uint32 targetLayer, f32 radius, f32 intensity, f32 falloff, const TerrainPaintMask& mask = {});
+	static bool ApplyPaint(TerrainComponent& terrain, const vec3& hitWorldPos, const glm::mat4& worldMatrix, uint32 targetLayer, f32 radius, f32 intensity, f32 falloff, const TerrainPaintMask& mask = {}, bool mirrorX = false, bool mirrorZ = false);
 	// 속성 맵(ETerrainAttribute)을 반경 안 정점에 그대로 칠한다. 바뀐 정점이 있으면 true.
 	static bool ApplyAttributePaint(TerrainComponent& terrain, const vec3& hitWorldPos, const glm::mat4& worldMatrix, uint8 attribute, f32 radius);
 	// 레이어 0~3·4~7 평면과 속성 맵이 현재 해상도 크기인지 맞춘다. 비었으면 기본값(레이어 0 = 255, 나머지 0)으로 채운다.
