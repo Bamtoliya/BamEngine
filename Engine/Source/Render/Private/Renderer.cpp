@@ -671,6 +671,13 @@ EResult Renderer::Render(f32 dt)
 					}
 				}
 
+				const auto foliage = m_FoliageDrawCommands.find(pass->GetID());
+				if (passType == ERenderPassType::Geometry && foliage != m_FoliageDrawCommands.end() && !foliage->second.empty())
+				{
+					const EResult foliageResult = RenderFoliageBatches(foliage->second, pass, cameraBuffer);
+					if (IsFailure(foliageResult)) return foliageResult;
+				}
+
 				m_PassStateRebind = nullptr;
 
 				auto skinnedIt = m_SkinnedDrawCommands.find(pass->GetID());
@@ -1061,6 +1068,48 @@ EResult Renderer::RenderMeshesGpuDriven(const vector<StaticDrawCommand>& command
 	if (IsFailure(m_GpuDrivenGeometry.Cull(commands, frustum, cull)) || cull.batches.empty())
 		return RenderMeshes(commands, renderPass, &frustum);
 
+	const EResult drawn = DrawGpuDrivenBatches(cull, renderPass);
+	if (IsFailure(drawn) || cull.leftover.empty()) return drawn;
+	return RenderMeshes(cull.leftover, renderPass, &frustum);
+}
+
+EResult Renderer::RenderFoliageBatches(const vector<FoliageDrawBatch>& batches, RenderPass* pass, const CameraBuffer& camera)
+{
+	const Frustum frustum = FrustumCuller::ExtractFrustum(camera.viewProjMatrix);
+	vector<StaticDrawCommand> fallback;
+	for (const auto& batch : batches)
+	{
+		const auto& source = *batch.source;
+		if (source.bounds)
+		{
+			if (!FrustumCuller::TestBoundingBox(frustum, *source.bounds)) continue;
+			const vec3 closest = glm::clamp(camera.cameraPosition, source.bounds->min, source.bounds->max);
+			const vec3 delta = closest - camera.cameraPosition;
+			if (source.range.x > 0.0f && glm::dot(delta, delta) > source.range.x * source.range.x) continue;
+		}
+
+		GpuDrivenCullResult cull;
+		if ((m_GpuDrivenGeometryEnabled || batch.allowGpu) &&
+			m_GpuDrivenGeometry.CullFoliage(batch, frustum, camera.cameraPosition, cull) == EResult::Success)
+		{
+			const EResult drawn = DrawGpuDrivenBatches(cull, pass);
+			if (IsFailure(drawn)) return drawn;
+			continue;
+		}
+		AppendFoliageCpuDraws(batch, &camera.cameraPosition, false, fallback);
+	}
+
+	std::sort(fallback.begin(), fallback.end(), [](const StaticDrawCommand& a, const StaticDrawCommand& b)
+		{
+			if (a.material != b.material) return std::less<MaterialInterface*>{}(a.material, b.material);
+			if (a.mesh != b.mesh) return std::less<Mesh*>{}(a.mesh, b.mesh);
+			return a.mirrored < b.mirrored;
+		});
+	return fallback.empty() ? EResult::Success : RenderMeshes(fallback, pass, &frustum);
+}
+
+EResult Renderer::DrawGpuDrivenBatches(const GpuDrivenCullResult& cull, RenderPass* renderPass)
+{
 	RHIPipelineDesc pipelineDesc;
 	const EResult prepareResult = PreparePassPipelineDesc(renderPass, pipelineDesc);
 	if (IsFailure(prepareResult))
@@ -1108,8 +1157,7 @@ EResult Renderer::RenderMeshesGpuDriven(const vector<StaticDrawCommand>& command
 			return EResult::Fail;
 	}
 
-	// 지형·인덱스 없는 메시는 기존 경로로 그린다.
-	return cull.leftover.empty() ? EResult::Success : RenderMeshes(cull.leftover, renderPass, &frustum);
+	return EResult::Success;
 }
 
 EResult Renderer::RenderSkinnedMeshes(f32 dt, vector<SkinnedDrawCommand>& commands, ERenderSortType sortType, RenderPass* renderPass)
@@ -1753,6 +1801,7 @@ void Renderer::ClearFrameQueues()
 {
 	for (auto& [passID, queue] : m_CustomRenderQueues) queue.clear();
 	for (auto& [passID, queue] : m_StaticDrawCommands) queue.clear();
+	for (auto& [passID, queue] : m_FoliageDrawCommands) queue.clear();
 	for (auto& [passID, queue] : m_SkinnedDrawCommands) queue.clear();
 	for (auto& [passID, queue] : m_SpriteDrawCommands) queue.clear();
 	for (auto& [passID, queue] : m_DynamicGeometryDrawCommands) queue.clear();
@@ -1794,6 +1843,7 @@ void Renderer::ClearRenderQueue(RenderPassID passID)
 		m_CustomRenderQueues.erase(customIt);
 	}
 	m_StaticDrawCommands.erase(passID);
+	m_FoliageDrawCommands.erase(passID);
 	m_SkinnedDrawCommands.erase(passID);
 	m_SpriteDrawCommands.erase(passID);
 	m_DynamicGeometryDrawCommands.erase(passID);
@@ -1809,6 +1859,7 @@ void Renderer::ClearAllRenderQueues()
 	}
 	m_CustomRenderQueues.clear();
 	m_StaticDrawCommands.clear();
+	m_FoliageDrawCommands.clear();
 	m_SkinnedDrawCommands.clear();
 	m_SpriteDrawCommands.clear();
 	m_DynamicGeometryDrawCommands.clear();
@@ -1827,10 +1878,15 @@ void Renderer::ForgetRenderPass(RenderPassID passID)
 }
 
 //Entity Submit
+void Renderer::SubmitFoliage(const FoliageDrawBatch& batch, RenderPassID passID)
+{
+	m_FoliageDrawCommands[passID].push_back(batch);
+}
+
 void Renderer::SubmitStatic(const StaticDrawCommand& command, RenderPassID passID)
 {
 	auto& submitted = m_StaticDrawCommands[passID].emplace_back(command);
-	submitted.mirrored = IsMirroredTransform(submitted.worldMatrix);
+	submitted.mirrored = submitted.foliageData != -4.0f && IsMirroredTransform(submitted.worldMatrix);
 }
 void Renderer::SubmitSkinned(const SkinnedDrawCommand& command, RenderPassID passID)
 {
@@ -1861,7 +1917,7 @@ bool Renderer::HasDrawCommands(RenderPassID passID) const
 			const auto it = table.find(passID);
 			return it != table.end() && !it->second.empty();
 		};
-	return nonEmpty(m_StaticDrawCommands) || nonEmpty(m_SkinnedDrawCommands) ||
+	return nonEmpty(m_StaticDrawCommands) || nonEmpty(m_FoliageDrawCommands) || nonEmpty(m_SkinnedDrawCommands) ||
 		nonEmpty(m_SpriteDrawCommands) || nonEmpty(m_UIImageDrawCommands) ||
 		nonEmpty(m_DynamicGeometryDrawCommands);
 }

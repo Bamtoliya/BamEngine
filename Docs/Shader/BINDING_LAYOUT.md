@@ -278,6 +278,13 @@ G-Buffer 정점 셰이더(`gbufferVS`, `gbufferSkinningVS`, 셰이더 그래프 
 - `b0, space0`의 `CommonData` / `CameraBuffer` 560바이트 중 처음 400바이트는 카메라 행렬·위치·시간이다. 오프셋 400부터 160바이트는 `FoliageWindData`. 방향(XZ)·속도·세기의 float4, 돌풍 주파수·돌풍 세기·난류·인터랙터 수의 float4, 위치 xyz·반경 w의 float4[8] 순서다. 렌더러는 같은 뷰의 데이터를 기본 Geometry, 방향광 캐스케이드, 스폿, 포인트 섀도맵 카메라에 전달한다.
 - `InstanceData` 96바이트 계약에서 `PickingData.w`가 0이면 일반 메시, 양수면 F2 카드 색, 음수면 나무 바람이다. 나무 플래그가 있을 때만 `CustomData.xy`를 로컬 최저 Y와 로컬 높이의 역수로 사용한다. Surface 그래프의 `Shader.InstanceCustomData`는 이 내부 값을 0으로 가린다. 일반 메시의 사용자 데이터 및 CPU/GPU Driven 복사는 그대로다.
 
+
+### 식생 전용 GPU 컬링과 LOD
+
+- `foliageCullCS`의 `b0, space3`는 240바이트 `FoliageCullConstants`다. 프러스텀 평면 6개, 카메라 위치, 전환 거리 4개, 거리 한도·페이드 시작·피킹 번호, LOD별 모양 float4[3], 모드 float4, 인덱스 수 3개와 LOD 수, 원본 수와 초기화 플래그 순서다. 일반 Geometry는 이후 같은 슬롯에 MaterialConstants를 바인딩한다.
+- `t6, space3`는 레이어·타일 원본 Raw SRV다. 원소는 112바이트로 `InstanceData` 96바이트와 원점 xyz·경계 반경 w의 float4다. `u0/u1, space3`는 기존 96바이트 인스턴스 출력과 20바이트 간접 인자다. 버킷 k의 출력 시작은 `k * 원본 수`이며 카운터 초기화와 컬링 사이에 인자 UAV 장벽을 둔다.
+- `PickingData.z`가 양수면 그 값 미만의 노이즈를 버린다. 음수인 다음 LOD는 `1 + fade` 이상의 노이즈를 버린다. `PickingData.w`의 음수 모드는 절댓값 비트 1 = 나무 바람, 2 = 수관 법선, 4 = 빌보드다. 모드 1·2의 `CustomData`는 최저 Y, 역높이, 중심 XZ다. 모드 4는 최저 Y, 높이, 반폭, 0이다.
+
 `temporalAAPS`는 `SV_Target0`에 HDR 장면 색, `SV_Target1`에 다음 프레임의 이력을 쓴다. G-Buffer의 발광 타깃은 1보다 밝은 값을 담도록 `R11G11B10_UFLOAT`이다(알파 없음).
 
 ### 디스토션 V2 바인딩

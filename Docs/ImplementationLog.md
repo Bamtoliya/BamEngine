@@ -23,6 +23,12 @@ This document tracks implementation details, architectural decisions, and techni
 - 식생 거리 페이드가 추가한 공용 `InterleavedGradientNoise`와 `lightingPS`의 로컬 정의가 충돌했다. 로컬 정의를 제거하고 기존 방향광·스포트·접촉 그림자 호출이 같은 수식의 공용 함수를 쓰도록 했다.
 - 정적으로 정의가 하나이고 호출부가 그대로임을 확인했다. 사용자 DXIL 재빌드는 대기 중이다.
 
+### [2026-12-03] 식생 렌더링 F4 코드 반영
+
+- 타일·레이어 원본을 캐시하고 DX12 Compute가 프러스텀·거리 컬링, LOD별 인스턴스 압축 및 간접 인자를 준비한다. GPU 사용은 씬 속성 또는 기존 Editor 옵션으로 선택한다. CPU 경로도 거리 LOD 전환을 사용한다.
+- LOD1, 축 고정 빌보드, 상보 디더링, 높이 기반 수관 법선 옵션을 추가했다. 그림자는 거리별 메시 LOD를 사용한다.
+- 셰이더 및 인스턴스 바이트 계약을 정적으로 대조하고 LOD 경계 검사 코드를 추가했다. 빌드·CTest·실환경과 대규모 성능 비교는 대기 중이다. [F4 구현 및 측정 기준](EnvironmentAndFoliageAdvancementPlan.md)
+
 ### [2026-12-03] 식생 렌더링 F3 코드 반영
 
 - 씬의 Wind와 최대 8개의 Foliage Interactor를 수집한다. 내장 잔디의 두 주파수 변위·눕힘과 외부 식생 레이어의 선택적 줄기·수관 변위를 기본/그래프 Geometry와 섀도맵에서 공유한다.

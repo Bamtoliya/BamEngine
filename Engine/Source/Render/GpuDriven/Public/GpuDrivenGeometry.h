@@ -4,6 +4,7 @@
 #include "InstanceData.h"
 #include "RenderCommands.h"
 #include "FrustumCuller.h"
+#include "FoliageRenderData.h"
 #include <vector>
 
 BEGIN(Engine)
@@ -78,6 +79,7 @@ public:
 	// commands는 Geometry 패스의 정렬된 목록이고 frustum은 그 패스 카메라의 평면이다. 성공하면 result로 간접 드로우를 낼 수 있다.
 	// 실패하면 아무 드로우도 기록하지 않았으므로 호출자는 CPU 경로로 그릴 수 있다.
 	EResult Cull(const std::vector<StaticDrawCommand>& commands, const Frustum& frustum, GpuDrivenCullResult& result);
+	EResult CullFoliage(const FoliageDrawBatch& batch, const Frustum& frustum, const vec3& eye, GpuDrivenCullResult& result);
 	const GpuDrivenStats& GetStats() const { return m_Stats; }
 	// 끄면 CPU 가시 수 계산과 인자 읽기 복사, 비교를 건너뛴다(기본 켜짐). 비교 기능이 비용에 미치는 영향을 가르는 측정용이다.
 	void SetCompareEnabled(bool enabled) { m_CompareEnabled = enabled; }
@@ -99,6 +101,13 @@ private:
 		std::vector<uint32> cpuVisiblePerBatch;
 	};
 
+	struct FoliageRun
+	{
+		RHIBuffer* visible = nullptr;
+		RHIBuffer* arguments = nullptr;
+		uint32 capacity = 0;
+	};
+
 	EResult EnsurePipelines();
 	EResult EnsureRunBuffers(Run& run, uint32 candidateCount, uint32 batchCount);
 	void ReleaseRun(Run& run);
@@ -112,6 +121,10 @@ private:
 	bool m_CompareEnabled = true;
 	std::vector<Run> m_Runs[MAX_SWAPCHAIN_BUFFERS];
 	uint32 m_RunCursor = 0;
+	RHIPipeline* m_FoliageCullPipeline = nullptr;
+	bool m_FoliagePipelineFailed = false;
+	std::vector<FoliageRun> m_FoliageRuns[MAX_SWAPCHAIN_BUFFERS];
+	uint32 m_FoliageRunCursor = 0;
 	GpuDrivenStats m_Stats;
 	// 매 실행 재사용하는 CPU 작업 공간
 	std::vector<uint8> m_CandidateData;

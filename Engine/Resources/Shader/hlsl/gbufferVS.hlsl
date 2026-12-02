@@ -2,6 +2,7 @@
 #include "instanceData.hlsli"
 #include "foliageCard.hlsli"
 #include "foliageWind.hlsli"
+#include "foliageTree.hlsli"
 
 struct VS_INPUT
 {
@@ -31,7 +32,8 @@ struct VS_OUTPUT
 VS_OUTPUT main(VS_INPUT input, uint instanceId : SV_InstanceID)
 {
     VS_OUTPUT output;
-    float4x4 world = g_Instances[instanceId].WorldMatrix;
+    const InstanceData instance = g_Instances[instanceId];
+    const float4x4 world = GetFoliageWorldMatrix(instance);
     float4 worldPosition = mul(world, float4(input.Position, 1.0f));
     worldPosition.xyz += ComputeFoliageWindOffset(input.Position, worldPosition.xyz, g_Instances[instanceId]);
 
@@ -43,14 +45,16 @@ VS_OUTPUT main(VS_INPUT input, uint instanceId : SV_InstanceID)
     float3 axisY = float3(world[0][1], world[1][1], world[2][1]);
     float3 axisZ = float3(world[0][2], world[1][2], world[2][2]);
 
-    float3 normalWorld = input.Normal.x * cross(axisY, axisZ) +
-                        input.Normal.y * cross(axisZ, axisX) +
-                        input.Normal.z * cross(axisX, axisY);
+    const float3 localNormal = GetFoliageLocalNormal(input.Position, input.Normal, instance);
+    float3 normalWorld = localNormal.x * cross(axisY, axisZ) +
+                        localNormal.y * cross(axisZ, axisX) +
+                        localNormal.z * cross(axisX, axisY);
 
     float determinantSign = dot(axisX, cross(axisY, axisZ)) < 0.0f ? -1.0f : 1.0f;
     output.Normal = normalize(normalWorld * determinantSign);
     output.TexCoord = input.TexCoord;
-    output.Tangent = normalize(mul(world, float4(input.Tangent, 0.0f)).xyz);
+    const float3 tangent = instance.PickingData.w == -4.0f ? float3(1.0f, 0.0f, 0.0f) : input.Tangent;
+    output.Tangent = normalize(mul(world, float4(tangent, 0.0f)).xyz);
     output.Color = input.Color;
     output.PickingId = g_Instances[instanceId].PickingData.x;
     output.NoDecals = g_Instances[instanceId].PickingData.y;
