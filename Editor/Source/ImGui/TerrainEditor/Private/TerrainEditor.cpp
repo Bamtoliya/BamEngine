@@ -407,8 +407,13 @@ void TerrainEditor::Draw()
 			}
 			if (EditorUI::TextButton("LoadAlphaStamp", "TerrainEditor.LoadAlphaStamp"))
 			{
-				const std::wstring path = FileDialogs::OpenFile(L"Image Files (*.png;*.jpg;*.bmp;*.raw;*.r16)\0*.png;*.jpg;*.bmp;*.raw;*.r16\0All Files (*.*)\0*.*\0");
-				if (!path.empty() && Engine::TerrainUtility::LoadAlphaStampFromFile(path, m_AlphaStamp))
+				std::wstring path;
+				const std::vector<FileDialogFilter> filters = {
+					{ Engine::Unicode::Utf8ToWide(LOCAL("TerrainEditor.HeightmapFiles")), L"*.png;*.jpg;*.jpeg;*.bmp;*.raw;*.r16" },
+					{ Engine::Unicode::Utf8ToWide(LOCAL("FileDialog.AllFiles")), L"*.*" }
+				};
+				if (FileDialogs::OpenFileDialog(path, filters, L"", EFileDialogContext::HeightmapOpen) &&
+					Engine::TerrainUtility::LoadAlphaStampFromFile(path, m_AlphaStamp))
 				{
 					m_AlphaStampPreset = 5;
 					m_BrushParams.AlphaStamp = &m_AlphaStamp;

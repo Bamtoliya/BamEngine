@@ -478,7 +478,7 @@ void WorldLandscapeMapPanel::DrawWorldTilePartitionView(Engine::Scene* scene, co
 				if (ImGui::InvisibleButton("##TileCell", ImVec2(cellSize - 4.0f, cellSize - 4.0f)))
 				{
 					m_TargetEntity = tileEnt;
-					SelectionManager::Get().SelectEntity(tileEnt);
+					SelectionManager::Get().SetSelectedEntity(tileEnt);
 				}
 				const bool hovered = ImGui::IsItemHovered();
 				if (hovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) && viewport)
@@ -547,7 +547,7 @@ void WorldLandscapeMapPanel::DrawWorldTilePartitionView(Engine::Scene* scene, co
 						}
 						Engine::TerrainUtility::SyncSceneTerrainSeams(registry, created.GetEntityHandle());
 						m_TargetEntity = &created;
-						SelectionManager::Get().SelectEntity(&created);
+						SelectionManager::Get().SetSelectedEntity(&created);
 					}
 				}
 				const bool hovered = ImGui::IsItemHovered();
