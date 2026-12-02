@@ -1031,8 +1031,16 @@ void ParticleEditorPanel::DrawEmitterInspector()
 void ParticleEditorPanel::DrawMeshToParticlesPreview()
 {
 	ImGui::Spacing();
-	if (!ImGui::CollapsingHeader(LOCAL_CSTR("ParticleEditor.MeshToParticlesPreview"))) return;
-	ImGui::TextDisabled("%s", LOCAL_CSTR("ParticleEditor.MeshToParticlesHint"));
+	const char* headerText = LOCAL_CSTR("ParticleEditor.MeshToParticlesPreview");
+	const float headerAvail = std::max(0.0f, ImGui::GetContentRegionAvail().x - ImGui::GetFontSize() * 1.5f);
+	bool headerClipped = false;
+	const std::string headerLabel = EditorUI::EllipsizeText(headerText, headerAvail, &headerClipped) + "###MeshToParticlesPreview";
+	const bool open = ImGui::CollapsingHeader(headerLabel.c_str());
+	if (headerClipped && ImGui::IsItemHovered())
+		ImGui::SetTooltip("%s", headerText);
+	if (!open) return;
+
+	EditorUI::TextWrappedDisabled(LOCAL_CSTR("ParticleEditor.MeshToParticlesHint"));
 
 	bool sourceChanged = false;
 	bool timingChanged = false;
@@ -1061,13 +1069,14 @@ void ParticleEditorPanel::DrawMeshToParticlesPreview()
 
 	if (!m_MeshToParticlesEnabled) return;
 	constexpr ImVec4 warningColor(1.0f, 0.75f, 0.3f, 1.0f);
+	const auto drawWarning = [&](const char* key) { EditorUI::TextWrappedColored(warningColor, LOCAL_CSTR(key)); };
 	const auto* effect = m_EffectHandle.Get();
 	const bool hasMeshSurface = effect && std::any_of(effect->GetEmitters().begin(), effect->GetEmitters().end(),
 		[](const Engine::ParticleEmitterData& e) { return e.enabled && e.spawnShape == Engine::EParticleSpawnShape::MeshSurface; });
 	if (!m_MeshToParticlesMesh.IsValid())
-		ImGui::TextColored(warningColor, "%s", LOCAL_CSTR("ParticleEditor.MeshToParticlesNeedMesh"));
+		drawWarning("ParticleEditor.MeshToParticlesNeedMesh");
 	else if (!hasMeshSurface)
-		ImGui::TextColored(warningColor, "%s", LOCAL_CSTR("ParticleEditor.MeshToParticlesNeedMeshSurface"));
+		drawWarning("ParticleEditor.MeshToParticlesNeedMeshSurface");
 	else if (!m_MeshToParticlesHasNoise)
-		ImGui::TextColored(warningColor, "%s", LOCAL_CSTR("ParticleEditor.MeshToParticlesNoNoise"));
+		drawWarning("ParticleEditor.MeshToParticlesNoNoise");
 }

@@ -264,7 +264,7 @@ void DataTableEditor::DrawColumnControls(bool readOnly)
 				}
 				EditorUI::EndSettingsTable();
 			}
-			ImGui::TextUnformatted(LOCAL_CSTR("ResourceEditor.DataTableRemoveColumnWarning"));
+			ImGui::TextWrapped("%s", LOCAL_CSTR("ResourceEditor.DataTableRemoveColumnWarning"));
 			const EditorUI::DialogAction actions[] = { { "EditorCommon.Cancel" }, { "EditorCommon.Delete", true, true } };
 			const int action = EditorUI::DialogButtonBar("RemoveDataTableColumnActions", actions, IM_ARRAYSIZE(actions));
 			if (action == 0 || (action == 1 && m_Table.RemoveColumn(m_RemoveColumnIndex)))

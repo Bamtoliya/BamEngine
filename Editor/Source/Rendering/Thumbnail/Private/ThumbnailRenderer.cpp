@@ -1,4 +1,6 @@
 ﻿#include "ThumbnailRenderer.h"
+#include "EditorAssetFactory.h"
+#include "PreviewViewportWidget.h"
 #include "MaterialPreviewRenderer.h"
 #include "ComponentEnable.h"
 #include "Scene.h"
@@ -33,7 +35,7 @@
 
 namespace
 {
-	constexpr const wchar_t* DefaultMaterialKey = L"Resources/Material/DefaultMaterial.bammat.json";
+	constexpr const wchar_t* DefaultMaterialKey = Editor::AssetFactory::DefaultMaterialUri;
 	constexpr const wchar_t* ThumbnailMaterialKey = L"Editor.ThumbnailPreviewMaterial";
 	constexpr float ThumbnailMetallic = 0.2f;
 }
@@ -124,27 +126,8 @@ void ThumbnailRenderer::SetupStudioScene()
 	m_Scene = Engine::Scene::Create(&desc);
 	if (!m_Scene) return;
 	auto& registry = m_Scene->GetRegistry();
-	// 방향성 조명 생성 헬퍼 람다
-	auto createDirLight = [&](const vec3& euler, const vec3& color, bool specular) -> entt::entity
-		{
-			entt::entity e = registry.create();
-			auto& trans = registry.emplace<Engine::TransformComponent>(e);
-			registry.emplace<Engine::WorldTransformComponent>(e);
-			auto& flag = registry.emplace<Engine::FlagComponent>(e);
-			flag.flags = Engine::EEntityFlag::Active | Engine::EEntityFlag::Visible;
-			auto& comp = registry.emplace<Engine::LightComponent>(e);
-			comp.LightType = Engine::ELightType::Directional;
-			comp.Color = color;
-			comp.Flags = Engine::ELightFlags::UseInDeferredRendering | Engine::ELightFlags::AffectDiffuse;
-			if (specular) comp.Flags |= Engine::ELightFlags::AffectSpecular;
-			(void)trans.SetEulerRotation(euler);
-			return e;
-		};
 	// 1. 스튜디오 3점 조명(Key, Fill, Rim Light) 배치
-	// 1) Key Light (주광): 카메라 시선(정면 우측 상단)에서 모델 앞면을 화사하게 비춤
-	m_StudioLights[0] = createDirLight(vec3(30.0f, 195.0f, 0.0f), vec3(1.0f, 0.98f, 0.95f), true);
-	m_StudioLights[1] = createDirLight(vec3(15.0f, 120.0f, 0.0f), vec3(0.85f, 0.92f, 1.0f), false);
-	m_StudioLights[2] = createDirLight(vec3(45.0f, 20.0f, 0.0f), vec3(0.95f, 0.98f, 1.0f), true);
+	PreviewViewportWidget::CreateDefaultStudioLights(registry, m_StudioLights);
 	// 2. 프리뷰 대상 구체(Sphere) 메쉬 엔티티 생성
 	m_MeshEntity = registry.create();
 	registry.emplace<Engine::TransformComponent>(m_MeshEntity);

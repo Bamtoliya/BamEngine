@@ -68,7 +68,7 @@ namespace Editor
 			if (const size_t pos = cleanTitle.find("###"); pos != std::string::npos) cleanTitle = cleanTitle.substr(0, pos);
 			ImGui::TextUnformatted(cleanTitle.c_str());
 			ImGui::SameLine();
-			ImGui::TextDisabled("(%s)", LOCAL_CSTR("VFXEditor.CurveHintDouble"));
+			EditorUI::TextEllipsisDisabled(fmt::format("({})", LOCAL_CSTR("VFXEditor.CurveHintDouble")).c_str());
 
 			ImGui::Separator();
 			ImGui::Spacing();
@@ -286,7 +286,7 @@ namespace Editor
 	{
 		if (m_SelectedKeyIndex < 0 || m_SelectedKeyIndex >= static_cast<int>(curve.keys.size()))
 		{
-			ImGui::TextDisabled("%s", LOCAL_CSTR("Inspector.CurveEditHint"));
+			EditorUI::TextWrappedDisabled(LOCAL_CSTR("Inspector.CurveEditHint"));
 			return false;
 		}
 

@@ -69,6 +69,8 @@ public:
 	static void BeginShortcutFrame() { s_ShortcutTarget = nullptr; }
 	static PreviewViewportWidget* GetShortcutTarget() { return s_ShortcutTarget; }
 	static void ApplyGlobalCameraPreferences(float speed, float fov);
+	// 3점 스튜디오 조명(Key/Fill/Rim)을 지정 레지스트리에 배치한다.
+	static void CreateDefaultStudioLights(entt::registry& registry, std::array<entt::entity, 3>& outLights);
 	bool CanFocusTarget() const;
 	void RefocusTarget();
 	void ToggleGrid() { SetGridVisible(!m_ShowGrid); }

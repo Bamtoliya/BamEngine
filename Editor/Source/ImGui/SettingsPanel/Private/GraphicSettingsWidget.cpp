@@ -209,7 +209,7 @@ void GraphicSettingsWidget::Draw()
             ImGui::TextWrapped("%s", LOCAL_CSTR("GraphicsSettings.InvalidWindowSize"));
 
         if (windowPending)
-            ImGui::TextUnformatted(LOCAL_CSTR("EditorSettings.WindowApplying"));
+            ImGui::TextWrapped("%s", LOCAL_CSTR("EditorSettings.WindowApplying"));
         else if (settings.IsWindowCaptureBlocked())
             ImGui::TextWrapped("%s", LOCAL_CSTR("EditorSettings.WindowCaptureBlocked"));
 
@@ -249,7 +249,7 @@ void GraphicSettingsWidget::Draw()
             ImGui::TextWrapped("%s", LOCAL_CSTR("GraphicsSettings.VSyncPreferenceMismatch"));
 
         if (vsyncPending)
-            ImGui::TextUnformatted(LOCAL_CSTR("GraphicsSettings.VSyncPending"));
+            ImGui::TextWrapped("%s", LOCAL_CSTR("GraphicsSettings.VSyncPending"));
 
         ImGui::Spacing();
     }

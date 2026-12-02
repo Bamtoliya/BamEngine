@@ -141,6 +141,10 @@ namespace EditorUI
     void TextEllipsisDisabled(const char* text, float maxWidth = 0.0f, const char* tooltipDetail = nullptr);
     void TextEllipsisColored(const ImVec4& color, const char* text, float maxWidth = 0.0f, const char* tooltipDetail = nullptr);
 
+    // 가용 폭에 맞춰 자동 줄바꿈되는 비활성/색상 안내 문구 (가로 스크롤 방지).
+    void TextWrappedDisabled(const char* text);
+    void TextWrappedColored(const ImVec4& color, const char* text);
+
     // 주어진 사각형 정중앙에 글리프의 실제 잉크 경계(X0..X1, Y0..Y1) 기준으로 아이콘/문자열을 그린다.
     void DrawCenteredGlyph(ImDrawList* drawList, const ImVec2& rectMin, const ImVec2& rectMax,
         const char* text, ImU32 color, float fontSize = 0.0f);

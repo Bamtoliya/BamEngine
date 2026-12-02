@@ -133,7 +133,7 @@ void TerrainLayerEditor::DrawCustomContent()
 		return;
 	}
 
-	ImGui::TextDisabled("%s", LOCAL_CSTR("TerrainLayerEditor.Hint"));
+	EditorUI::TextWrappedDisabled(LOCAL_CSTR("TerrainLayerEditor.Hint"));
 	ImGui::Spacing();
 
 	const auto& registry = Engine::ReflectionRegistry::Get().GetRegistry();

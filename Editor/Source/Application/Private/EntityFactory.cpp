@@ -1,7 +1,10 @@
 ﻿#pragma once
 #include "EntityFactory.h"
+#include "EditorAssetFactory.h"
 #include "Application.h"
 #include "Entity.h"
+#include "Model.h"
+#include "PostProcessComponent.h"
 #include "Scene.h"
 #include "WorldComponents.h"
 #include "PhysicsComponent.h"
@@ -89,43 +92,15 @@ Entity& EntityFactory::CreateUITextEntity(Scene* scene, Entity& parent, const ws
 
 Entity& EntityFactory::CreateUITextInputEntity(Scene* scene, Entity& parent, const wstring& name, const std::string& placeholder)
 {
-	ValidateUIParent(scene, parent);
-	SceneEditScope edit(Application::Get().GetEditHistory(), *scene, "History.Command.CreateEntity");
-	Entity& entity = CreateUIElement(*scene, parent, name, { 200.0f, 40.0f });
-	auto& world = scene->GetRegistry();
-	const auto handle = entity.GetEntityHandle();
-	auto& image = world.emplace<UIImageComponent>(handle);
-	image.materialHandle = UIRenderSystem::GetDefaultMaterial();
-	image.color = { 0.15f, 0.15f, 0.18f, 0.95f };
-	image.raycastTarget = true;
-	auto& textInput = world.emplace<UITextInputComponent>(handle);
-	textInput.placeholder = placeholder;
-	auto& text = world.emplace<UITextComponent>(handle);
-	text.text = "";
-	text.fontPixels = 18;
-	text.useLocalization = false;
+	Entity& entity = CreateUIPreset(scene, parent, UIElementPreset::TextInput, name);
+	if (auto* textInput = scene->GetRegistry().try_get<UITextInputComponent>(entity.GetEntityHandle()))
+		textInput->placeholder = placeholder;
 	return entity;
 }
 
 Entity& EntityFactory::CreateUIDropdownEntity(Scene* scene, Entity& parent, const wstring& name)
 {
-	ValidateUIParent(scene, parent);
-	SceneEditScope edit(Application::Get().GetEditHistory(), *scene, "History.Command.CreateEntity");
-	Entity& entity = CreateUIElement(*scene, parent, name, { 200.0f, 36.0f });
-	auto& world = scene->GetRegistry();
-	const auto handle = entity.GetEntityHandle();
-	auto& image = world.emplace<UIImageComponent>(handle);
-	image.materialHandle = UIRenderSystem::GetDefaultMaterial();
-	image.color = { 0.20f, 0.22f, 0.26f, 1.0f };
-	image.raycastTarget = true;
-	auto& dropdown = world.emplace<UIDropdownComponent>(handle);
-	dropdown.placeholder = "Select...";
-	dropdown.options = { "Option 1", "Option 2", "Option 3" };
-	auto& text = world.emplace<UITextComponent>(handle);
-	text.text = "";
-	text.fontPixels = 18;
-	text.useLocalization = false;
-	return entity;
+	return CreateUIPreset(scene, parent, UIElementPreset::Dropdown, name);
 }
 
 Entity& EntityFactory::CreateUIPreset(Scene* scene, Entity& parent, UIElementPreset preset, const wstring& name)
@@ -277,7 +252,7 @@ Entity& EntityFactory::CreatePrimitiveEntity(Scene* scene, const wstring& name, 
 	ResourceManager& resourceManager = ResourceManager::Get();
 	ResourceHandle<Mesh> meshHandle = resourceManager.GetResourceHandle<Mesh>(meshKey);
 
-	const wstring effectiveMaterialKey = materialKey.empty() ? L"Engine://Material/DefaultMaterial.bammat.json" : materialKey;
+	const wstring effectiveMaterialKey = materialKey.empty() ? wstring(Editor::AssetFactory::DefaultMaterialUri) : materialKey;
 
 	// 1. 직접 키 조회
 	ResourceHandle<MaterialInterface> materialHandle = resourceManager.GetResourceHandle<MaterialInterface>(effectiveMaterialKey);
@@ -310,27 +285,27 @@ Entity& EntityFactory::CreatePrimitiveEntity(Scene* scene, const wstring& name, 
 
 Entity& EntityFactory::CreateCubeEntity(Scene* scene, const wstring& name)
 {
-	return CreatePrimitiveEntity(scene, name, L"CubeMesh", L"Engine://Material/DefaultMaterial.bammat.json");
+	return CreatePrimitiveEntity(scene, name, L"CubeMesh", Editor::AssetFactory::DefaultMaterialUri);
 }
 
 Entity& EntityFactory::CreateSphereEntity(Scene* scene, const wstring& name)
 {
-	return CreatePrimitiveEntity(scene, name, L"SphereMesh", L"Engine://Material/DefaultMaterial.bammat.json");
+	return CreatePrimitiveEntity(scene, name, L"SphereMesh", Editor::AssetFactory::DefaultMaterialUri);
 }
 
 Entity& EntityFactory::CreatePlaneEntity(Scene* scene, const wstring& name)
 {
-	return CreatePrimitiveEntity(scene, name, L"PlaneMesh", L"Engine://Material/DefaultMaterial.bammat.json");
+	return CreatePrimitiveEntity(scene, name, L"PlaneMesh", Editor::AssetFactory::DefaultMaterialUri);
 }
 
 Entity& EntityFactory::CreateCylinderEntity(Scene* scene, const wstring& name)
 {
-	return CreatePrimitiveEntity(scene, name, L"CylinderMesh", L"Engine://Material/DefaultMaterial.bammat.json");
+	return CreatePrimitiveEntity(scene, name, L"CylinderMesh", Editor::AssetFactory::DefaultMaterialUri);
 }
 
 Entity& EntityFactory::CreateCapsuleEntity(Scene* scene, const wstring& name)
 {
-	return CreatePrimitiveEntity(scene, name, L"CapsuleMesh", L"Engine://Material/DefaultMaterial.bammat.json");
+	return CreatePrimitiveEntity(scene, name, L"CapsuleMesh", Editor::AssetFactory::DefaultMaterialUri);
 }
 
 Entity& EntityFactory::CreateSpriteEntity(Scene* scene, const wstring& name, const wstring& materialKey)
@@ -452,4 +427,41 @@ Entity& EntityFactory::CreateTerrainEntity(Scene* scene, const wstring& name)
 	// 키 조회(GetResourceHandle)는 미리 불러온 리소스만 찾으므로 파일에서 불러온다. 기본 머티리얼은 추적되는 엔진 리소스다.
 	terrain.TerrainMaterial = ResourceHandle<MaterialInterface>(ResourceManager::Get().LoadFile(TerrainComponent::DefaultMaterialUri));
 	return entity;
+}
+
+Entity& EntityFactory::CreatePostProcessVolumeEntity(Scene* scene, const wstring& name, const std::string& pipelineSettings)
+{
+	Entity& entity = CreateEmptyEntity(scene, name);
+	auto& ppComp = scene->AddComponent<PostProcessComponent>(entity);
+	ppComp.IsEnabled = true;
+	ppComp.IsUnbound = true;
+	if (!pipelineSettings.empty())
+		ppComp.PipelineSettings = pipelineSettings;
+	return entity;
+}
+
+Entity* EntityFactory::InstantiateModelEntity(Scene* scene, const ResourceHandle<Model>& modelHandle)
+{
+	if (!scene || !modelHandle.IsValid())
+		return nullptr;
+
+	auto& rm = ResourceManager::Get();
+	const wchar_t* defaultMatUri = modelHandle->GetSkeleton().IsValid()
+		? Editor::AssetFactory::SkinningMaterialUri
+		: Editor::AssetFactory::DefaultMaterialUri;
+	const ResourceHandle<MaterialInterface> material(rm.LoadFile(defaultMatUri));
+	if (!material.IsValid())
+	{
+		EDITOR_LOG_ERROR("Model placement requires a valid default material.");
+		return nullptr;
+	}
+
+	Entity* root = nullptr;
+	const EResult result = scene->InstantiateLinkedModel(modelHandle, material, root);
+	if (result != EResult::Success)
+	{
+		EDITOR_LOG_ERROR("Model placement failed: {}", ResultToString(result));
+		return nullptr;
+	}
+	return root;
 }

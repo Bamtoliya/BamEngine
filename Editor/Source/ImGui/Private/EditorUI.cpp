@@ -677,6 +677,22 @@ void EditorUI::TextEllipsisColored(const ImVec4& color, const char* text, float 
     ImGui::PopStyleColor();
 }
 
+void EditorUI::TextWrappedDisabled(const char* text)
+{
+    if (!text) text = "";
+    ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+    ImGui::TextWrapped("%s", text);
+    ImGui::PopStyleColor();
+}
+
+void EditorUI::TextWrappedColored(const ImVec4& color, const char* text)
+{
+    if (!text) text = "";
+    ImGui::PushStyleColor(ImGuiCol_Text, color);
+    ImGui::TextWrapped("%s", text);
+    ImGui::PopStyleColor();
+}
+
 void EditorUI::ReadOnlyTextField(const char* id, const char* text, float width)
 {
     if (!text) text = "";

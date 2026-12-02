@@ -932,7 +932,7 @@ void GraphPanel::DrawDiagnostics()
 	const auto& document = GetDocument();
 	const string title = LOCAL("GraphPanel.Validation") + "###GraphValidation";
 	if (!ImGui::CollapsingHeader(title.c_str(), ImGuiTreeNodeFlags_DefaultOpen)) return;
-	if (document.Diagnostics.empty()) ImGui::TextDisabled("%s", LOCAL_CSTR("GraphPanel.Valid"));
+	if (document.Diagnostics.empty()) EditorUI::TextWrappedDisabled(LOCAL_CSTR("GraphPanel.Valid"));
 	for (const auto& diagnostic : document.Diagnostics)
 	{
 		const string location = fmt::format("{} / {}", diagnostic.Node, diagnostic.Pin);
@@ -947,14 +947,14 @@ void GraphPanel::DrawStatus()
 	{
 		const string message = fmt::format("{} / {}: {}", m_LastDiagnostic.Node,
 			m_LastDiagnostic.Pin, LocalizeGraphMessage(m_LastDiagnostic.Message));
-		ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.35f, 1.0f), "%s", message.c_str());
+		EditorUI::TextWrappedColored(ImVec4(1.0f, 0.45f, 0.35f, 1.0f), message.c_str());
 		if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", message.c_str());
 	}
 	else
 	{
-		ImGui::TextDisabled("%s", LOCAL_CSTR("GraphPanel.SaveScope"));
+		EditorUI::TextWrappedDisabled(LOCAL_CSTR("GraphPanel.SaveScope"));
 	}
-	ImGui::TextDisabled("%s", LOCAL_CSTR("GraphPanel.Controls"));
+	EditorUI::TextWrappedDisabled(LOCAL_CSTR("GraphPanel.Controls"));
 }
 #pragma endregion
 

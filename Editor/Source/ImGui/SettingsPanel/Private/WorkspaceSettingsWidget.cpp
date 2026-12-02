@@ -214,7 +214,7 @@ void WorkspaceSettingsWidget::Draw(EditorSettingsService& settings)
             ImGui::EndDisabled();
 
             if (settings.IsViewportResolutionChangePending())
-                ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.2f, 1.0f), "%s", LOCAL_CSTR("GraphicsSettings.ViewportPending"));
+                EditorUI::TextWrappedColored(ImVec4(1.0f, 0.75f, 0.2f, 1.0f), LOCAL_CSTR("GraphicsSettings.ViewportPending"));
         }
         ImGui::Spacing();
     }
@@ -238,7 +238,7 @@ void WorkspaceSettingsWidget::Draw(EditorSettingsService& settings)
     if (ImGui::CollapsingHeader(LOCAL_CSTR("Settings.SectionDockingLayout"), ImGuiTreeNodeFlags_DefaultOpen))
     {
         ImGui::Spacing();
-        ImGui::TextDisabled("%s", LOCAL_CSTR("Settings.DockLayoutHelp"));
+        EditorUI::TextWrappedDisabled(LOCAL_CSTR("Settings.DockLayoutHelp"));
         ImGui::Spacing();
     }
 }

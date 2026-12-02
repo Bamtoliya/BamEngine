@@ -1380,48 +1380,6 @@ void ImGuiManager::CaptureWorkspace(EditorWorkspace& workspace)
 #pragma endregion
 
 #pragma region Document
-namespace
-{
-	void SetupBasicSceneEntities(Engine::Scene* scene)
-	{
-		if (!scene) return;
-
-		// 1. Main Camera
-		Entity& camEntity = EntityFactory::CreateEmptyEntity(scene, L"Main Camera");
-		auto& cam = scene->AddComponent<CameraComponent>(camEntity);
-		cam.CameraType = ECameraType::Perspective;
-		cam.FOV = 60.0f;
-		cam.NearPlane = 0.1f;
-		cam.FarPlane = 1000.0f;
-		cam.IsMainCamera = true;
-		auto& camTrans = scene->GetComponent<TransformComponent>(camEntity);
-		camTrans.position = vec3(0.0f, 1.3f, -4.5f);
-		camTrans.eulerRotation = vec3(0.0f, 0.0f, 0.0f);
-		camTrans.rotation = quat(1.0f, 0.0f, 0.0f, 0.0f);
-
-		// 2. Directional Light
-		Entity& lightEntity = EntityFactory::CreateLightEntity(scene, L"Directional Light", L"Directional");
-		auto& lightTrans = scene->GetComponent<TransformComponent>(lightEntity);
-		lightTrans.position = vec3(0.0f, 5.0f, -5.0f);
-		lightTrans.eulerRotation = vec3(45.0f, -30.0f, 0.0f);
-		lightTrans.rotation = glm::quat(glm::radians(lightTrans.eulerRotation));
-
-		// 3. PostProcessVolume (Bloom & ToneMapping)
-		Entity& ppEntity = EntityFactory::CreateEmptyEntity(scene, L"PostProcessVolume");
-		auto& ppComp = scene->AddComponent<PostProcessComponent>(ppEntity);
-		ppComp.IsEnabled = true;
-		ppComp.IsUnbound = true;
-		ppComp.PresetName = "DefaultPreset";
-		ppComp.PipelineSettings = "{\n    \"Effects\": [\n        {\n            \"Enabled\": true,\n            \"Name\": \"Bloom\",\n            \"Parameters\": {\n                \"Intensity\": 1,\n                \"Scatter\": 0.699999988079071,\n                \"SoftKnee\": 0.5,\n                \"Threshold\": 0.800000011920929\n            }\n        },\n        {\n            \"Enabled\": true,\n            \"Name\": \"Tone Mapping (ACES)\",\n            \"Parameters\": {\n                \"Exposure\": 1,\n                \"Gamma\": 2.200000047683716\n            }\n        }\n    ]\n}";
-
-		// 4. Ground Plane
-		Entity& planeEntity = EntityFactory::CreatePrimitiveEntity(scene, L"Ground Plane", L"PlaneMesh", L"Engine://Material/DefaultMaterial.bammat.json");
-		auto& planeTrans = scene->GetComponent<TransformComponent>(planeEntity);
-		planeTrans.position = vec3(0.0f, 0.0f, 0.0f);
-		planeTrans.scale = vec3(10.0f, 1.0f, 10.0f);
-	}
-}
-
 bool ImGuiManager::RequestNewScene()
 {
 	if (!PIEManager::Get().IsEditing())
@@ -1479,7 +1437,7 @@ bool ImGuiManager::ExecuteNewScene(ESceneTemplate templateType)
 			Scene* currentScene = scenes.GetCurrentScene();
 			if (currentScene && templateType == ESceneTemplate::Basic)
 			{
-				SetupBasicSceneEntities(currentScene);
+				Editor::AssetFactory::PopulateBasicScene(*currentScene);
 			}
 
 			SelectionManager::Get().ClearSelection(true);
@@ -1558,30 +1516,15 @@ bool ImGuiManager::RequestSceneAction(ESceneDocumentAction action, std::filesyst
 
 			ClearMissingResourceRecoveryState();
 			auto& scenes = SceneManager::Get();
-			EResult result = EResult::Fail;
-
-			switch (action)
-			{
-			case ESceneDocumentAction::New:
-				result = scenes.NewScene();
-				break;
-			case ESceneDocumentAction::Close:
-				result = scenes.CloseScene();
-				break;
-			default:
-				break;
-			}
-
+			const EResult result = (action == ESceneDocumentAction::Close) ? scenes.CloseScene() : EResult::Fail;
 			if (result != EResult::Success)
 				return result;
 
 			SelectionManager::Get().ClearSelection(true);
 			Application::Get().AdoptSceneDocument(std::filesystem::path{});
 
-			const std::string message = action == ESceneDocumentAction::New
-				? LOCAL("EditorDocument.SceneCreated") : LOCAL("EditorDocument.SceneClosed");
-
-			NotificationManager::Get().AddNotification(LOCAL("EditorDocument.Title"), message, ELogLevel::Info);
+			NotificationManager::Get().AddNotification(LOCAL("EditorDocument.Title"),
+				LOCAL("EditorDocument.SceneClosed"), ELogLevel::Info);
 
 			return EResult::Success;
 		});

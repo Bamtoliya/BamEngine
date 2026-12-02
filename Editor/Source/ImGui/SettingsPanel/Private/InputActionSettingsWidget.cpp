@@ -139,7 +139,7 @@ void InputActionSettingsWidget::Draw()
 
     if (duplicateCategory)
     {
-        ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.4f, 1.0f), "%s", LOCAL_CSTR("InputActions.DuplicateCategory"));
+        EditorUI::TextWrappedColored(ImVec4(1.0f, 0.4f, 0.4f, 1.0f), LOCAL_CSTR("InputActions.DuplicateCategory"));
     }
     ImGui::Spacing();
     ImGui::Separator();
@@ -215,7 +215,7 @@ void InputActionSettingsWidget::Draw()
 
         if (duplicateId)
         {
-            ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.4f, 1.0f), "%s", LOCAL_CSTR("InputActions.DuplicateBinding"));
+            EditorUI::TextWrappedColored(ImVec4(1.0f, 0.4f, 0.4f, 1.0f), LOCAL_CSTR("InputActions.DuplicateBinding"));
         }
 
         ImGui::Spacing();

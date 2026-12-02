@@ -1,4 +1,5 @@
 ﻿#include "MaterialEditor.h"
+#include "EditorAssetFactory.h"
 #include "AsyncResourceOpenService.h"
 #include "EditorUI.h"
 #include "ShortcutManager.h"
@@ -2337,55 +2338,10 @@ void MaterialEditor::CreateMaterialInstance()
 	if (!CanCreateMaterialInstance())
 		return;
 
-	std::wstring baseStem = m_TargetResourcePath.stem().wstring();
-	if (baseStem.ends_with(L".bammat"))
-		baseStem = baseStem.substr(0, baseStem.length() - 7);
-
-	std::filesystem::path targetDir = m_TargetResourcePath.parent_path();
-	if (Engine::PlatformPath::IsReadOnlyTarget(m_TargetResourcePath) &&
-		Engine::PlatformPath::GetEngineResourceRoot() != Engine::PlatformPath::GetProjectAssetRoot())
-	{
-		targetDir = Engine::PlatformPath::GetProjectAssetRoot() / "Material";
-		std::error_code dirEc;
-		std::filesystem::create_directories(targetDir, dirEc);
-	}
-
-	std::filesystem::path instPath = targetDir / (baseStem + L"_Inst.bammatinst.json");
-	int suffix = 1;
-	while (std::filesystem::exists(instPath))
-	{
-		instPath = targetDir / (baseStem + L"_Inst_" + std::to_wstring(suffix++) + L".bammatinst.json");
-	}
-
-	auto& rm = Engine::ResourceManager::Get();
-	const std::wstring relBasePath = Engine::PlatformPath::ToProjectRelative(m_TargetResourcePath).wstring();
-	auto baseHandle = rm.GetResourceHandle<Engine::Material>(relBasePath);
-	if (!baseHandle.IsValid())
-		baseHandle = static_cast<Engine::ResourceHandle<Engine::Material>>(rm.LoadFile(relBasePath));
-
-	if (!baseHandle.IsValid())
-	{
-		NotificationManager::Get().AddNotification(GetDisplayName(),
-			LOCAL("MaterialEditor.CreateInstanceFailed"), ELogLevel::Error);
-		return;
-	}
-
-	MaterialInstanceDesc desc{};
-	desc.BaseMaterialHandle = baseHandle;
-	desc.Key = Engine::PlatformPath::ToProjectRelative(instPath).wstring();
-	desc.Path = instPath.wstring();
-
-	auto* newInst = Engine::MaterialInstance::Create(&desc);
-	if (!newInst)
-	{
-		NotificationManager::Get().AddNotification(GetDisplayName(),
-			LOCAL("MaterialEditor.CreateInstanceFailed"), ELogLevel::Error);
-		return;
-	}
-
-	const EResult saveResult = rm.SaveToJsonFile(newInst, instPath.wstring());
-	rm.DestroyResource(newInst);
-	if (saveResult != EResult::Success)
+	const std::wstring baseStem = Editor::AssetFactory::StripCompoundExtension(m_TargetResourcePath) + L"_Inst";
+	const std::filesystem::path targetDir = Editor::AssetFactory::ResolveWritableDirectory(m_TargetResourcePath, L"Material");
+	const auto instPath = Editor::AssetFactory::CreateMaterialInstanceFile(targetDir, m_TargetResourcePath.wstring(), baseStem);
+	if (!instPath)
 	{
 		NotificationManager::Get().AddNotification(GetDisplayName(),
 			LOCAL("MaterialEditor.CreateInstanceFailed"), ELogLevel::Error);
@@ -2393,11 +2349,12 @@ void MaterialEditor::CreateMaterialInstance()
 	}
 
 	if (AssetCache::IsCreated())
-		AssetCache::Get().RequestInvalidate(instPath);
-	EDITOR_LOG_INFO("Created Material Instance (JSON): {}", instPath.string());
+		AssetCache::Get().RequestInvalidate(*instPath);
+	EDITOR_LOG_INFO("Created Material Instance (JSON): {}", Engine::Unicode::WideToUtf8(instPath->wstring()));
 	NotificationManager::Get().AddNotification(LOCAL("Notification.InstanceCreated"),
-		instPath.filename().string(), ELogLevel::Info, 3.0f);
-	RunWithDiscardConfirmation([this, instPath] { BeginAsyncOpen(instPath); }, true);
+		Engine::Unicode::WideToUtf8(instPath->filename().wstring()), ELogLevel::Info, 3.0f);
+	const std::filesystem::path openTarget = *instPath;
+	RunWithDiscardConfirmation([this, openTarget] { BeginAsyncOpen(openTarget); }, true);
 }
 
 std::optional<MaterialEditor::DocumentSnapshot> MaterialEditor::CaptureDocument() const

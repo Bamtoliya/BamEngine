@@ -1,4 +1,5 @@
 ﻿#include "VFXEditorPanel.h"
+#include "EditorAssetFactory.h"
 #include "AsyncResourceOpenService.h"
 #include "NotificationManager.h"
 #include <utility>
@@ -576,7 +577,7 @@ void VFXEditorPanel::SetupPreview()
 	m_ObstacleEntities.clear();
 	auto& rm = Engine::ResourceManager::Get();
 	// 스튜디오 공용 차콜 그레이 PBR 머티리얼 준비
-	const wchar_t* defaultMatPath = L"Resources/Material/DefaultMaterial.bammat.json";
+	const wchar_t* defaultMatPath = Editor::AssetFactory::DefaultMaterialUri;
 	auto baseMat = rm.GetResourceHandle<Engine::Material>(defaultMatPath);
 	if (!baseMat.IsValid())
 	{
@@ -2196,8 +2197,8 @@ bool VFXEditorPanel::DrawSelectedTrackInspector(Engine::CompositeEffect* effect)
 		const bool usesRingTexture = !track.textureHandle.IsValid() && (!meshMaterial || meshMaterial->GetTextureBindings().empty() || !meshMaterial->GetTextureBindings()[0].texture.Get());
 		if (!track.meshHandle.IsValid() || usesRingTexture)
 		{
-			if (!track.meshHandle.IsValid()) ImGui::TextDisabled(ICON_FA_CIRCLE_INFO " %s", LOCAL_CSTR("VFXEditor.QuadDefault"));
-			if (usesRingTexture) ImGui::TextDisabled(ICON_FA_CIRCLE_INFO " %s", LOCAL_CSTR("VFXEditor.RingTextureDefault"));
+			if (!track.meshHandle.IsValid()) EditorUI::TextWrappedDisabled((std::string(ICON_FA_CIRCLE_INFO " ") + LOCAL_CSTR("VFXEditor.QuadDefault")).c_str());
+			if (usesRingTexture) EditorUI::TextWrappedDisabled((std::string(ICON_FA_CIRCLE_INFO " ") + LOCAL_CSTR("VFXEditor.RingTextureDefault")).c_str());
 			ImGui::Spacing();
 		}
 

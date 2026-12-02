@@ -458,9 +458,7 @@ namespace
 	{
 		if (selected < 0)
 		{
-			ImGui::PushTextWrapPos(0.0f);
-			ImGui::TextDisabled("%s", LOCAL_CSTR("Inspector.CurveEditHint"));
-			ImGui::PopTextWrapPos();
+			EditorUI::TextWrappedDisabled(LOCAL_CSTR("Inspector.CurveEditHint"));
 			return false;
 		}
 
@@ -852,9 +850,9 @@ namespace
 		if (!ImGui::BeginCombo("##Value", candidate.empty() ? none.c_str() : candidate.c_str()))
 			return false;
 		if (!candidate.empty() && std::find(choices.begin(), choices.end(), candidate) == choices.end())
-			ImGui::TextDisabled("%s", LOCAL_FMT("Inspector.EventBindingUnavailable", candidate).c_str());
+			EditorUI::TextWrappedDisabled(LOCAL_FMT("Inspector.EventBindingUnavailable", candidate).c_str());
 		if (choices.empty())
-			ImGui::TextDisabled("%s", emptyMessage.c_str());
+			EditorUI::TextWrappedDisabled(emptyMessage.c_str());
 		bool selected = false;
 		if (ImGui::Selectable(none.c_str(), candidate.empty()))
 		{
@@ -901,7 +899,7 @@ namespace
 		if (error != reflection::PropertyAccessError::None)
 		{
 			const auto message = reflection::ToString(error);
-			ImGui::TextDisabled("%s", LOCAL_FMT("Inspector.WriteFailed", message).c_str());
+			EditorUI::TextWrappedDisabled(LOCAL_FMT("Inspector.WriteFailed", message).c_str());
 			return false;
 		}
 
@@ -1145,9 +1143,9 @@ namespace
 
 			const int error = storage->GetInt(errorId, 0);
 			if (error == 1)
-				ImGui::TextDisabled("%s", LOCAL_CSTR("Inspector.InvalidValue"));
+				EditorUI::TextWrappedDisabled(LOCAL_CSTR("Inspector.InvalidValue"));
 			else if (error == 2)
-				ImGui::TextDisabled("%s", LOCAL_CSTR("Inspector.MultiPropertyWriteFailed"));
+				EditorUI::TextWrappedDisabled(LOCAL_CSTR("Inspector.MultiPropertyWriteFailed"));
 
 			ImGui::PopID();
 		}
@@ -1405,9 +1403,9 @@ namespace Editor
 			}
 
 			ImGui::Separator();
-			ImGui::TextDisabled("%s", LOCAL_CSTR("Inspector.WheelHint"));
-			ImGui::TextDisabled("%s", LOCAL_CSTR("Inspector.FastWheelHint"));
-			ImGui::TextDisabled("%s", LOCAL_CSTR("Inspector.AxisResetHint"));
+			EditorUI::TextWrappedDisabled(LOCAL_CSTR("Inspector.WheelHint"));
+			EditorUI::TextWrappedDisabled(LOCAL_CSTR("Inspector.FastWheelHint"));
+			EditorUI::TextWrappedDisabled(LOCAL_CSTR("Inspector.AxisResetHint"));
 
 			ImGui::EndPopup();
 		}
@@ -2120,9 +2118,9 @@ namespace Editor
 							return false;
 						const auto ids = Engine::NativeScriptRegistry::GetRegisteredIds();
 						if (!candidate.empty() && std::find(ids.begin(), ids.end(), candidate) == ids.end())
-							ImGui::TextDisabled("%s", LOCAL_FMT("Inspector.NativeScriptUnavailable", candidate).c_str());
+							EditorUI::TextWrappedDisabled(LOCAL_FMT("Inspector.NativeScriptUnavailable", candidate).c_str());
 						if (ids.empty())
-							ImGui::TextDisabled("%s", LOCAL("Inspector.NoNativeScriptsRegistered").c_str());
+							EditorUI::TextWrappedDisabled(LOCAL_CSTR("Inspector.NoNativeScriptsRegistered"));
 						bool selected = ImGui::Selectable(none.c_str(), candidate.empty());
 						if (selected) candidate.clear();
 						for (const auto& id : ids)
@@ -2167,9 +2165,9 @@ namespace Editor
 				});
 				// 콤보를 닫은 상태에서도 보이도록: 값이 있는데 목록에 없거나, 그래프·스크립트 후보가 하나도 없으면 경고한다.
 				if (!current->empty() && std::find(choices.begin(), choices.end(), *current) == choices.end())
-					ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.2f, 1.0f), "%s", LOCAL_FMT("Inspector.EventBindingUnavailable", *current).c_str());
+					EditorUI::TextWrappedColored(ImVec4(1.0f, 0.75f, 0.2f, 1.0f), LOCAL_FMT("Inspector.EventBindingUnavailable", *current).c_str());
 				else if (choices.empty() && kind != Engine::EEventBindingKind::Function)
-					ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.2f, 1.0f), "%s", emptyMessage.c_str());
+					EditorUI::TextWrappedColored(ImVec4(1.0f, 0.75f, 0.2f, 1.0f), emptyMessage.c_str());
 			}
 			else if (isUIFontFamily)
 			{
@@ -2190,7 +2188,7 @@ namespace Editor
 						const auto error = property.TryWriteValue(object, reflection::ValueView::From(candidate));
 						if (error != reflection::PropertyAccessError::None)
 						{
-							ImGui::TextDisabled("%s", LOCAL_FMT("Inspector.WriteFailed", reflection::ToString(error)).c_str());
+							EditorUI::TextWrappedDisabled(LOCAL_FMT("Inspector.WriteFailed", reflection::ToString(error)).c_str());
 							return false;
 						}
 						return true;
@@ -2221,7 +2219,7 @@ namespace Editor
 					const auto error = property.TryWriteValue(object, reflection::ValueView::From(candidate));
 					if (error != reflection::PropertyAccessError::None)
 					{
-						ImGui::TextDisabled("%s", LOCAL_FMT("Inspector.WriteFailed", reflection::ToString(error)).c_str());
+						EditorUI::TextWrappedDisabled(LOCAL_FMT("Inspector.WriteFailed", reflection::ToString(error)).c_str());
 						return false;
 					}
 					return true;
@@ -2236,7 +2234,7 @@ namespace Editor
 					const auto error = property.TryWriteValue(object, reflection::ValueView::From(candidate));
 					if (error != reflection::PropertyAccessError::None)
 					{
-						ImGui::TextDisabled("%s", LOCAL_FMT("Inspector.WriteFailed", reflection::ToString(error)).c_str());
+						EditorUI::TextWrappedDisabled(LOCAL_FMT("Inspector.WriteFailed", reflection::ToString(error)).c_str());
 						return false;
 					}
 					return true;

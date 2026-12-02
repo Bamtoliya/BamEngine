@@ -421,24 +421,37 @@ void Editor::UIViewportPanel::DrawCanvasMenu()
         }
     }
 
+    const auto safeCreate = [&](auto&& createFn)
+    {
+        try
+        {
+            Entity& created = createFn();
+            SelectionManager::Get().SetSelectedEntity(&created);
+        }
+        catch (const std::exception& e)
+        {
+            EDITOR_LOG_ERROR("UI element creation failed: {}", e.what());
+        }
+    };
+
     if (ImGui::MenuItem(LOCAL_LABEL("Viewport.AddImage").c_str(), nullptr, false, parent != nullptr) && parent)
-        SelectionManager::Get().SetSelectedEntity(&EntityFactory::CreateUIImageEntity(m_TargetScene, *parent));
+        safeCreate([&]() -> Entity& { return EntityFactory::CreateUIImageEntity(m_TargetScene, *parent); });
     if (ImGui::MenuItem(LOCAL_LABEL("Viewport.AddButton").c_str(), nullptr, false, parent != nullptr) && parent)
-        SelectionManager::Get().SetSelectedEntity(&EntityFactory::CreateUIButtonEntity(m_TargetScene, *parent));
+        safeCreate([&]() -> Entity& { return EntityFactory::CreateUIButtonEntity(m_TargetScene, *parent); });
     if (ImGui::MenuItem(LOCAL_LABEL("Viewport.AddText").c_str(), nullptr, false, parent != nullptr) && parent)
     {
         const auto label = LOCAL("Viewport.NewTextLabel");
-        SelectionManager::Get().SetSelectedEntity(&EntityFactory::CreateUITextEntity(m_TargetScene, *parent, Engine::Unicode::Utf8ToWide(label), label));
+        safeCreate([&]() -> Entity& { return EntityFactory::CreateUITextEntity(m_TargetScene, *parent, Engine::Unicode::Utf8ToWide(label), label); });
     }
     if (ImGui::MenuItem(LOCAL_LABEL("Viewport.AddTextInput").c_str(), nullptr, false, parent != nullptr) && parent)
     {
         const auto label = LOCAL("Viewport.AddTextInput");
-        SelectionManager::Get().SetSelectedEntity(&EntityFactory::CreateUITextInputEntity(m_TargetScene, *parent, Engine::Unicode::Utf8ToWide(label)));
+        safeCreate([&]() -> Entity& { return EntityFactory::CreateUITextInputEntity(m_TargetScene, *parent, Engine::Unicode::Utf8ToWide(label)); });
     }
     if (ImGui::MenuItem(LOCAL_LABEL("Viewport.AddDropdown").c_str(), nullptr, false, parent != nullptr) && parent)
     {
         const auto label = LOCAL("Viewport.AddDropdown");
-        SelectionManager::Get().SetSelectedEntity(&EntityFactory::CreateUIDropdownEntity(m_TargetScene, *parent, Engine::Unicode::Utf8ToWide(label)));
+        safeCreate([&]() -> Entity& { return EntityFactory::CreateUIDropdownEntity(m_TargetScene, *parent, Engine::Unicode::Utf8ToWide(label)); });
     }
     if (ImGui::BeginMenu(LOCAL_LABEL("Viewport.UIPresets").c_str(), parent != nullptr))
     {
@@ -454,17 +467,16 @@ void Editor::UIViewportPanel::DrawCanvasMenu()
             { UIElementPreset::ClipPanel, "Viewport.AddClipPanel" },
             { UIElementPreset::EllipseMask, "Viewport.AddEllipseMask" },
             { UIElementPreset::ImageMask, "Viewport.AddImageMask" },
-            { UIElementPreset::ScrollView, "Viewport.AddScrollView" },
-            { UIElementPreset::TextInput, "Viewport.AddTextInput" },
-            { UIElementPreset::Dropdown, "Viewport.AddDropdown" }
+            { UIElementPreset::ScrollView, "Viewport.AddScrollView" }
         };
         for (const auto& entry : presets)
         {
             if (ImGui::MenuItem(LOCAL_LABEL(entry.labelKey).c_str()) && parent)
             {
-                auto& element = EntityFactory::CreateUIPreset(m_TargetScene, *parent, entry.preset,
-                    Engine::Unicode::Utf8ToWide(LOCAL(entry.labelKey)));
-                SelectionManager::Get().SetSelectedEntity(&element);
+                safeCreate([&]() -> Entity& {
+                    return EntityFactory::CreateUIPreset(m_TargetScene, *parent, entry.preset,
+                        Engine::Unicode::Utf8ToWide(LOCAL(entry.labelKey)));
+                });
             }
         }
         ImGui::EndMenu();

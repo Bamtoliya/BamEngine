@@ -272,6 +272,23 @@ void BaseViewportPanel::DrawRenderTargetMenu()
 
 	ImGui::EndMenu();
 }
+BaseViewportPanel* BaseViewportPanel::CreateAndRegister(ViewportPanelDesc desc)
+{
+	if (desc.Name.empty())
+		desc.Name = L"Viewport";
+	while (ImGuiManager::Get().GetImGuiPanel(desc.Name))
+		desc.Name += L"_";
+
+	auto* panel = new BaseViewportPanel();
+	if (const EResult result = panel->Initialize(&desc); result != EResult::Success)
+	{
+		Safe_Release(panel);
+		EDITOR_LOG_ERROR("Viewport initialization failed: {}", ResultToString(result));
+		return nullptr;
+	}
+	return panel;
+}
+
 void BaseViewportPanel::DrawRTItemContextMenu(const wstring& rtName)
 {
 	string popupID = "##RTCtx_" + Engine::Unicode::WideToUtf8(rtName);
@@ -280,23 +297,12 @@ void BaseViewportPanel::DrawRTItemContextMenu(const wstring& rtName)
 		const string label = LOCAL_FMT("Viewport.OpenInViewport", Engine::Unicode::WideToUtf8(rtName));
 		if (ImGui::MenuItem(label.c_str()))
 		{
-			// 중복 이름 방지: 이미 같은 이름 패널이 있으면 번호 붙임
-			wstring panelName = rtName + L" Viewer";
-			while (ImGuiManager::Get().GetImGuiPanel(panelName))
-				panelName += L"_";
-
 			ViewportPanelDesc desc;
-			desc.Name = panelName;
+			desc.Name = rtName + L" Viewer";
 			desc.RenderTargetWidth = m_RenderWidth;
 			desc.RenderTargetHeight = m_RenderHeight;
 			desc.InitialRenderTargetName = rtName;
-
-			auto* panel = new BaseViewportPanel();
-			if (const EResult result = panel->Initialize(&desc); result != EResult::Success)
-			{
-				Safe_Release(panel);
-				EDITOR_LOG_ERROR("Render target viewer initialization failed: {}", ResultToString(result));
-			}
+			(void)CreateAndRegister(std::move(desc));
 		}
 		ImGui::EndPopup();
 	}

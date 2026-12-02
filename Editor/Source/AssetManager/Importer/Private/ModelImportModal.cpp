@@ -1,4 +1,5 @@
 ﻿#include "ModelImportModal.h"
+#include "EditorAssetFactory.h"
 #include "EditorUI.h"
 #include "ModelConverter.h"
 #include "ResourceManager.h"
@@ -243,7 +244,7 @@ namespace Editor
 		}
 
 		auto& manager = Engine::ResourceManager::Get();
-		const auto materialRaw = manager.LoadFile(L"Resources/Material/DefaultMaterial.bammat.json");
+		const auto materialRaw = manager.LoadFile(Editor::AssetFactory::DefaultMaterialUri);
 		if (!dynamic_cast<Engine::Material*>(manager.GetResource(materialRaw)))
 		{
 			BAM_LOG(Error, "Editor", "Asset", "Model import preview failed: default material is unavailable");

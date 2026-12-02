@@ -35,5 +35,8 @@ public:
 	static Entity& CreateSkyLightEntity(class Scene* scene, const wstring& name = L"Sky Light");
 	static Entity& CreateCameraEntity(class Scene* scene, const wstring& name = L"Camera", bool isMainCamera = false);
 	static Entity& CreateTerrainEntity(class Scene* scene, const wstring& name = L"Terrain");
+	static Entity& CreatePostProcessVolumeEntity(class Scene* scene, const wstring& name = L"PostProcessVolume",
+		const std::string& pipelineSettings = "");
+	static Entity* InstantiateModelEntity(class Scene* scene, const ResourceHandle<Model>& modelHandle);
 };
 END

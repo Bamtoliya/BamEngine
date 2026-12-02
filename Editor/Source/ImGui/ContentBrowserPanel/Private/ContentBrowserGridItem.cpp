@@ -1,5 +1,6 @@
 ﻿#pragma once
 #include "ImGuiManager.h"
+#include "EditorAssetFactory.h"
 #include "AssetFileActions.h"
 #include "ContentBrowserGridItem.h"
 #include "ContentBrowserDragPayload.h"
@@ -1019,56 +1020,14 @@ void ContentBrowserGridItem::ContextMenu_Material(ContentBrowserPanel& browser, 
 		if (ImGui::MenuItem((ICON_FA_CLONE " " + LOCAL_LABEL("ContentBrowser.CreateMaterialInstance")).c_str(),
 			nullptr, false, browser.CanUseFileCommands()))
 		{
-			std::wstring baseStem = path.stem().wstring();
-			if (baseStem.ends_with(L".bammat")) baseStem = baseStem.substr(0, baseStem.length() - 7);
-
-			std::filesystem::path targetDir = path.parent_path();
-			if (Engine::PlatformPath::IsReadOnlyTarget(path) &&
-				Engine::PlatformPath::GetEngineResourceRoot() != Engine::PlatformPath::GetProjectAssetRoot())
+			const std::wstring baseStem = Editor::AssetFactory::StripCompoundExtension(path) + L"_Inst";
+			const std::filesystem::path targetDir = Editor::AssetFactory::ResolveWritableDirectory(path, L"Material");
+			if (const auto instPath = Editor::AssetFactory::CreateMaterialInstanceFile(targetDir, path.wstring(), baseStem))
 			{
-				targetDir = Engine::PlatformPath::GetProjectAssetRoot() / "Material";
-				std::error_code dirEc;
-				std::filesystem::create_directories(targetDir, dirEc);
-			}
-
-			std::filesystem::path instPath = targetDir / (baseStem + L".bammatinst.json");
-			int suffix = 1;
-			while (std::filesystem::exists(instPath))
-			{
-				instPath = targetDir /
-					(baseStem + L"_" + std::to_wstring(suffix++) + L".bammatinst.json");
-			}
-
-			auto& rm = Engine::ResourceManager::Get();
-			std::wstring relBasePath = std::filesystem::relative(path).wstring();
-			auto baseHandle = rm.GetResourceHandle<Engine::Material>(relBasePath);
-			if (!baseHandle.IsValid())
-			{
-				baseHandle = static_cast<Engine::ResourceHandle<Engine::Material>>(rm.LoadFile(relBasePath));
-			}
-
-			if (baseHandle.IsValid())
-			{
-				MaterialInstanceDesc desc = {};
-				desc.BaseMaterialHandle = baseHandle;
-				desc.Key = std::filesystem::relative(instPath).wstring();
-				desc.Path = instPath.wstring();
-
-				// 1. 메모리에 인스턴스 객체 직접 생성
-				auto* newInst = Engine::MaterialInstance::Create(&desc);
-				if (newInst)
-				{
-					// 2. 디스크에 .bammatinst.json 파일로 저장
-					if (rm.SaveToJsonFile(newInst, instPath.wstring()) == EResult::Success)
-					{
-						// Defer resource registration until opening the asset so its initial name can be edited safely.
-						browser.QueueCreatedAssetRename(instPath);
-						EDITOR_LOG_INFO("Created Material Instance (JSON): {}", instPath.string());
-						NotificationManager::Get().AddNotification(LOCAL("Notification.InstanceCreated"),
-							instPath.filename().string(), ELogLevel::Info, 3.0f);
-					}
-					rm.DestroyResource(newInst);
-				}
+				browser.QueueCreatedAssetRename(*instPath);
+				EDITOR_LOG_INFO("Created Material Instance (JSON): {}", Engine::Unicode::WideToUtf8(instPath->wstring()));
+				NotificationManager::Get().AddNotification(LOCAL("Notification.InstanceCreated"),
+					Engine::Unicode::WideToUtf8(instPath->filename().wstring()), ELogLevel::Info, 3.0f);
 			}
 		}
 	}
@@ -1304,42 +1263,13 @@ void ContentBrowserGridItem::ContextMenu_Texture(ContentBrowserPanel& browser, c
 		}
 	}
 	if (ImGui::MenuItem((ICON_FA_IMAGE " " + LOCAL_LABEL("ContentBrowser.CreateSprite")).c_str(),
-		nullptr, false, browser.CanTransferTo(path.parent_path())))
+		nullptr, false, browser.CanUseFileCommands()))
 	{
-		// 1. 중복 없는 .bamsprite.json 경로 결정
-		std::filesystem::path spritePath = path.parent_path() / (path.stem().wstring() + L".bamsprite.json");
-		int suffix = 1;
-		while (std::filesystem::exists(spritePath))
+		const std::filesystem::path targetDir = Editor::AssetFactory::ResolveWritableDirectory(path, L"Sprites");
+		if (const auto spritePath = Editor::AssetFactory::CreateSpriteFile(targetDir, path))
 		{
-			spritePath = path.parent_path() / (path.stem().string() + "_" + std::to_string(suffix) + ".bamsprite.json");
-			++suffix;
-		}
-
-		std::wstring relTexPath = std::filesystem::relative(path).wstring();
-		auto& rm = Engine::ResourceManager::Get();
-		auto texHandle = rm.LoadFile(relTexPath);
-
-		if (texHandle.IsValid())
-		{
-			// 2. 텍스처를 래핑하는 임시 Sprite 객체 생성
-			SpriteCreateDesc desc = {};
-			desc.texture = static_cast<Engine::ResourceHandle<Engine::Texture>>(texHandle);
-			desc.Key = std::filesystem::relative(spritePath).wstring();
-			desc.Path = spritePath.wstring();
-			desc.pivot = vec2(0.5f, 0.5f);
-			desc.region = Rect(0.f, 0.f, 0.f, 0.f);
-
-			Engine::Sprite* newSprite = Engine::Sprite::Create(&desc);
-			if (newSprite)
-			{
-				// 3. 디스크에 .bamsprite.json 파일로 먼저 저장
-				if (rm.SaveToJsonFile(newSprite, spritePath.wstring()) == EResult::Success)
-				{
-					browser.QueueCreatedAssetRename(spritePath);
-					EDITOR_LOG_INFO("Successfully created sprite: {}", spritePath.string());
-				}
-				rm.DestroyResource(newSprite); // 임시 객체 해제
-			}
+			browser.QueueCreatedAssetRename(*spritePath);
+			EDITOR_LOG_INFO("Successfully created sprite: {}", Engine::Unicode::WideToUtf8(spritePath->wstring()));
 		}
 	}
 }

@@ -177,23 +177,23 @@ Engine::Entity& PreviewViewportWidget::CreateEntity(const std::wstring& name)
 	auto& entity = m_PreviewScene->CreateEntity();
 	auto& nameComp = m_PreviewScene->AddComponent<Engine::NameComponent>(entity);
 	nameComp.name = name;
+	m_PreviewScene->AddComponent<Engine::FlagComponent>(entity, Engine::EEntityFlag::Default);
 	m_PreviewScene->AddComponent<Engine::TransformComponent>(entity);
 	m_PreviewScene->AddComponent<Engine::WorldTransformComponent>(entity);
 	return entity;
 }
 
-void PreviewViewportWidget::SetupDefaultStudioLighting()
+void PreviewViewportWidget::CreateDefaultStudioLights(entt::registry& registry, std::array<entt::entity, 3>& outLights)
 {
-	if (!m_PreviewScene) return;
-
-	auto& reg = m_PreviewScene->GetRegistry();
-	auto createDirLight = [&reg](const Engine::vec3& rotEuler, const Engine::vec3& color, f32 intensity, bool specular)
+	auto createDirLight = [&registry](const Engine::vec3& rotEuler, const Engine::vec3& color, f32 intensity, bool specular)
 		{
-			auto entity = reg.create();
-			auto& trans = reg.emplace<Engine::TransformComponent>(entity);
-			reg.emplace<Engine::WorldTransformComponent>(entity);
+			auto entity = registry.create();
+			auto& trans = registry.emplace<Engine::TransformComponent>(entity);
+			registry.emplace<Engine::WorldTransformComponent>(entity);
+			auto& flag = registry.emplace<Engine::FlagComponent>(entity);
+			flag.flags = Engine::EEntityFlag::Active | Engine::EEntityFlag::Visible;
 
-			auto& light = reg.emplace<Engine::LightComponent>(entity);
+			auto& light = registry.emplace<Engine::LightComponent>(entity);
 			light.LightType = Engine::ELightType::Directional;
 			light.Color = color;
 			light.Intensity = intensity;
@@ -205,10 +205,21 @@ void PreviewViewportWidget::SetupDefaultStudioLighting()
 		};
 
 	// 3점 스튜디오 조명 (Key: 주광, Fill: 보조광, Rim: 역광)
-	const auto& intensities = EditorSettingsService::Get().GetPreferences().PreviewLightIntensity;
-	m_StudioLights[0] = createDirLight(Engine::vec3(30.0f, 195.0f, 0.0f), Engine::vec3(1.0f, 0.98f, 0.95f), intensities[0], true);
-	m_StudioLights[1] = createDirLight(Engine::vec3(15.0f, 120.0f, 0.0f), Engine::vec3(0.85f, 0.92f, 1.0f), intensities[1], false);
-	m_StudioLights[2] = createDirLight(Engine::vec3(45.0f, 20.0f, 0.0f), Engine::vec3(0.95f, 0.98f, 1.0f), intensities[2], true);
+	const std::array<float, 3> defaultIntensities = { 2.5f, 1.0f, 1.5f };
+	const auto& intensities = EditorSettingsService::IsCreated()
+		? EditorSettingsService::Get().GetPreferences().PreviewLightIntensity
+		: defaultIntensities;
+	outLights[0] = createDirLight(Engine::vec3(30.0f, 195.0f, 0.0f), Engine::vec3(1.0f, 0.98f, 0.95f), intensities[0], true);
+	outLights[1] = createDirLight(Engine::vec3(15.0f, 120.0f, 0.0f), Engine::vec3(0.85f, 0.92f, 1.0f), intensities[1], false);
+	outLights[2] = createDirLight(Engine::vec3(45.0f, 20.0f, 0.0f), Engine::vec3(0.95f, 0.98f, 1.0f), intensities[2], true);
+}
+
+void PreviewViewportWidget::SetupDefaultStudioLighting()
+{
+	if (!m_PreviewScene) return;
+
+	auto& reg = m_PreviewScene->GetRegistry();
+	CreateDefaultStudioLights(reg, m_StudioLights);
 
 	Engine::TransformSystem::UpdateHierarchy(reg);
 	Engine::LightSystem::UpdateLights(reg);

@@ -70,18 +70,29 @@ namespace Editor
         {
             if (auto* texture = dynamic_cast<Engine::Texture*>(manager.GetResource(handle)))
             {
-                std::filesystem::path texPath(texture->GetPath());
-                std::filesystem::path spritePath = texPath.parent_path() / (texPath.stem().string() + ".bamsprite.json");
+                const std::filesystem::path texPath(texture->GetPath());
+                std::filesystem::path targetDir = texPath.parent_path();
+                if (Engine::PlatformPath::IsReadOnlyTarget(texPath) &&
+                    Engine::PlatformPath::GetEngineResourceRoot() != Engine::PlatformPath::GetProjectAssetRoot())
+                {
+                    targetDir = Engine::PlatformPath::GetProjectAssetRoot() / L"Sprites";
+                    std::error_code dirEc;
+                    std::filesystem::create_directories(targetDir, dirEc);
+                }
+                const std::filesystem::path spritePath = targetDir / (texPath.stem().wstring() + L".bamsprite.json");
+                const std::wstring relKey = Engine::NormalizePath(Engine::PlatformPath::ToProjectRelative(spritePath).wstring());
 
                 // 이미 .bamsprite.json이 디스크에 있거나 로드되어 있다면 그것을 사용
-                auto spriteHandle = manager.GetResourceHandle<Engine::Sprite>(spritePath.wstring());
+                auto spriteHandle = manager.GetResourceHandle<Engine::Sprite>(relKey);
+                if (!spriteHandle)
+                    spriteHandle = manager.GetResourceHandle<Engine::Sprite>(spritePath.wstring());
                 if (!spriteHandle)
                 {
                     // 없다면 텍스처 기반으로 생성 후 json 저장
                     SpriteCreateDesc desc = {};
                     desc.texture = Engine::ResourceHandle<Engine::Texture>(handle);
-                    desc.Key = spritePath.wstring();
-                    desc.Path = spritePath.wstring();
+                    desc.Key = relKey.empty() ? spritePath.wstring() : relKey;
+                    desc.Path = desc.Key;
                     spriteHandle = manager.LoadResource<Engine::Sprite>(&desc);
                     if (spriteHandle) manager.SaveToJsonFile(spriteHandle.Get(), spritePath.wstring());
                 }

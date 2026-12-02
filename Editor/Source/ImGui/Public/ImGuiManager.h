@@ -1,6 +1,7 @@
 ﻿#pragma once
 
 #include "ImGuiInterface.h"
+#include "EditorAssetFactory.h"
 #include "ToolBar.h"
 #include "ProjectHubModal.h"
 #include <SDL3/SDL.h>
@@ -158,11 +159,7 @@ public:
 
 #pragma region Document
 public:
-	enum class ESceneTemplate
-	{
-		Basic, // 기본 (카메라, 라이트, 후처리 볼륨, 바닥 평면)
-		Empty  // 빈 씬
-	};
+	using ESceneTemplate = Editor::ESceneTemplate;
 
 	bool RequestNewScene();
 	bool ExecuteNewScene(ESceneTemplate templateType);
@@ -188,7 +185,6 @@ public:
 private:
 	enum class ESceneDocumentAction
 	{
-		New,
 		Open,
 		Close
 	};

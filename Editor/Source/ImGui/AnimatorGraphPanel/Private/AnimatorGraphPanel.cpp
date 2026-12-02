@@ -2359,7 +2359,7 @@ void AnimatorGraphPanel::DrawStateInspector(Engine::AnimState& state)
 					ImGui::TableNextRow();
 					ImGui::TableSetColumnIndex(0);
 					ImGui::TableSetColumnIndex(1);
-					ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.4f, 1.0f), "%s", LOCAL_CSTR("AnimatorGraph.Blend2DAxesRequired"));
+					EditorUI::TextWrappedColored(ImVec4(1.0f, 0.4f, 0.4f, 1.0f), LOCAL_CSTR("AnimatorGraph.Blend2DAxesRequired"));
 				}
 
 				if (!isFreeform)
@@ -2386,7 +2386,7 @@ void AnimatorGraphPanel::DrawStateInspector(Engine::AnimState& state)
 						ImGui::TableNextRow();
 						ImGui::TableSetColumnIndex(0);
 						ImGui::TableSetColumnIndex(1);
-						ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.4f, 1.0f), "%s", LOCAL_CSTR("AnimatorGraph.Blend2DRangeInvalid"));
+						EditorUI::TextWrappedColored(ImVec4(1.0f, 0.4f, 0.4f, 1.0f), LOCAL_CSTR("AnimatorGraph.Blend2DRangeInvalid"));
 					}
 				}
 
@@ -2428,10 +2428,10 @@ void AnimatorGraphPanel::DrawStateInspector(Engine::AnimState& state)
 
 				if (!tree.clip00.IsValid() || !tree.clip10.IsValid() || !tree.clip01.IsValid() || !tree.clip11.IsValid())
 				{
-					ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.2f, 1.0f), "%s", LOCAL_CSTR("AnimatorGraph.Blend2DCornersIncomplete"));
+					EditorUI::TextWrappedColored(ImVec4(1.0f, 0.75f, 0.2f, 1.0f), LOCAL_CSTR("AnimatorGraph.Blend2DCornersIncomplete"));
 				}
 
-				ImGui::TextDisabled("%s", LOCAL_CSTR("AnimatorGraph.Blend2DFreeformEmptyHint"));
+				EditorUI::TextWrappedDisabled(LOCAL_CSTR("AnimatorGraph.Blend2DFreeformEmptyHint"));
 			}
 
 			DrawBlend2DSamplesSection(state);
@@ -3034,7 +3034,7 @@ void AnimatorGraphPanel::DrawBlend2DFreeformEditor(Engine::AnimState& state)
 	}
 
 	ImGui::TextWrapped("%s", LOCAL_FMT("AnimatorGraph.Blend2DTestCursor", m_Blend2DTestPos.x, m_Blend2DTestPos.y).c_str());
-	ImGui::TextDisabled("%s", LOCAL_CSTR("AnimatorGraph.Blend2DFreeformHint"));
+	EditorUI::TextWrappedDisabled(LOCAL_CSTR("AnimatorGraph.Blend2DFreeformHint"));
 }
 
 void AnimatorGraphPanel::DrawBlend2DSamplesSection(Engine::AnimState& state)
@@ -3432,7 +3432,7 @@ bool AnimatorGraphPanel::ReplacePreviewModel(const Engine::ResourceHandle<Engine
 
 		auto& manager = Engine::ResourceManager::Get();
 		const Engine::ResourceHandle<Engine::MaterialInterface> material(
-			manager.LoadFile(L"Resources/Material/SkinningMaterial.bammat.json"));
+			manager.LoadFile(Editor::AssetFactory::SkinningMaterialUri));
 
 		const auto result = scene->InstantiateModel(*model, material, replacement);
 		if (result != Engine::EResult::Success)

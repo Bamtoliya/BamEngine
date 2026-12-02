@@ -1,5 +1,6 @@
 ﻿#pragma once
 #include "InputManager.h"
+#include "EditorAssetFactory.h"
 #include "EditorUI.h"
 #include "ContentBrowserPanel.h"
 #include "PickerAssetCatalog.h"
@@ -3599,49 +3600,16 @@ void ContentBrowserPanel::CreateFolder(const filesystem::path& directory)
 
 filesystem::path ContentBrowserPanel::GenerateUniqueAssetPath(const filesystem::path& directory, const wstring& baseStem, const wstring& extension)
 {
-	filesystem::path candidate = directory / (baseStem + extension);
-	int suffix = 1;
-	while (filesystem::exists(candidate))
-	{
-		candidate = directory / (baseStem + L"_" + std::to_wstring(suffix++) + extension);
-	}
-	return candidate;
-}
-
-namespace
-{
-	// 새 에셋 파일에 프로젝트 상대 경로를 기록한다. 불러올 때 로더가 다시 지정하므로 파일 값은 참고용이다.
-	void AssignNewAssetIdentity(Engine::Resource& resource, const filesystem::path& outputPath)
-	{
-		const wstring relativePath = Engine::NormalizePath(Engine::PlatformPath::ToProjectRelative(outputPath).wstring());
-		resource.SetKey(relativePath);
-		resource.SetPath(relativePath);
-	}
+	return Editor::AssetFactory::GenerateUniquePath(directory, baseStem, extension);
 }
 
 void ContentBrowserPanel::CreateEmptyMaterial(const filesystem::path& path)
 {
 	if (!CanTransferTo(path))
 		return;
-	const filesystem::path outputPath = GenerateUniqueAssetPath(path, L"NewMaterial", L".bammat.json");
-	Material* material = Engine::Material::CreateEmpty();
-
-	if (!material)
-		return;
-
-	auto& resourceManager = ResourceManager::Get();
-	AssignNewAssetIdentity(*material, outputPath);
-	const EResult result = resourceManager.SaveToJsonFile(material, outputPath.wstring());
-	resourceManager.DestroyResource(material);
-
-	if (result == EResult::Success)
+	if (const auto outputPath = Editor::AssetFactory::CreateMaterialFile(path))
 	{
-		RequestRefresh();
-		QueueCreatedAssetRename(outputPath);
-	}
-	else
-	{
-		EDITOR_LOG_WARN("Material saving is unavailable: {}", ResultToString(result));
+		QueueCreatedAssetRename(*outputPath);
 	}
 }
 
@@ -3649,31 +3617,9 @@ void ContentBrowserPanel::CreateEmptyMaterialInstance(const filesystem::path& pa
 {
 	if (!CanTransferTo(path))
 		return;
-	const filesystem::path outputPath = GenerateUniqueAssetPath(path, L"NewMaterialInstance", L".bammatinst.json");
-	auto& rm = ResourceManager::Get();
-	const wstring baseMatKey = L"Resources/Material/DefaultMaterial.bammat.json";
-	auto baseHandle = rm.GetResourceHandle<Material>(baseMatKey);
-	if (!baseHandle)
+	if (const auto outputPath = Editor::AssetFactory::CreateMaterialInstanceFile(path))
 	{
-		baseHandle = ResourceHandle<Material>(rm.LoadFile(baseMatKey));
-	}
-
-	MaterialInstance* instance = MaterialInstance::Create(baseHandle);
-	if (!instance)
-		return;
-
-	AssignNewAssetIdentity(*instance, outputPath);
-	const EResult result = rm.SaveToJsonFile(instance, outputPath.wstring());
-	rm.DestroyResource(instance);
-
-	if (result == EResult::Success)
-	{
-		RequestRefresh();
-		QueueCreatedAssetRename(outputPath);
-	}
-	else
-	{
-		EDITOR_LOG_WARN("MaterialInstance saving is unavailable: {}", ResultToString(result));
+		QueueCreatedAssetRename(*outputPath);
 	}
 }
 
@@ -3681,37 +3627,9 @@ void ContentBrowserPanel::CreateEmptyScene(const filesystem::path& path)
 {
 	if (!CanTransferTo(path))
 		return;
-	const filesystem::path outputPath = GenerateUniqueAssetPath(path, L"NewScene", L".bamscene.json");
-	const std::string templateJson = R"({
-    "Scene": {
-        "m_Flags": 1,
-        "m_Layers": [
-            {
-                "__Type__": "Layer",
-                "m_Flags": 3,
-                "m_Index": 0,
-                "m_Name": "Default"
-            }
-        ]
-    }
-})";
-
-	std::ofstream file(outputPath, std::ios::out | std::ios::trunc);
-	if (file.is_open())
+	if (const auto outputPath = Editor::AssetFactory::CreateSceneFile(path, Editor::ESceneTemplate::Basic))
 	{
-		file << templateJson;
-		file.close();
-		if (!file)
-		{
-			EDITOR_LOG_WARN("New asset write failed: {}", Engine::Unicode::WideToUtf8(outputPath.wstring()));
-			return;
-		}
-		RequestRefresh();
-		QueueCreatedAssetRename(outputPath);
-	}
-	else
-	{
-		EDITOR_LOG_WARN("Scene creation failed: could not open file {}", outputPath.string());
+		QueueCreatedAssetRename(*outputPath);
 	}
 }
 
@@ -3719,47 +3637,9 @@ void ContentBrowserPanel::CreateEmptyPrefab(const filesystem::path& path)
 {
 	if (!CanTransferTo(path))
 		return;
-	const filesystem::path outputPath = GenerateUniqueAssetPath(path, L"NewPrefab", L".bamprefab.json");
-	const std::string templateJson = R"({
-    "Prefab": {
-        "Entities": [
-            {
-                "Name": "NewPrefab",
-                "Components": [
-                    {
-                        "Type": "Engine::FlagComponent",
-                        "Data": { "flags": 3 }
-                    },
-                    {
-                        "Type": "Engine::TransformComponent",
-                        "Data": {
-                            "position": [0.0, 0.0, 0.0],
-                            "rotation": [1.0, 0.0, 0.0, 0.0],
-                            "scale": [1.0, 1.0, 1.0]
-                        }
-                    }
-                ]
-            }
-        ]
-    }
-})";
-
-	std::ofstream file(outputPath, std::ios::out | std::ios::trunc);
-	if (file.is_open())
+	if (const auto outputPath = Editor::AssetFactory::CreatePrefabFile(path))
 	{
-		file << templateJson;
-		file.close();
-		if (!file)
-		{
-			EDITOR_LOG_WARN("New asset write failed: {}", Engine::Unicode::WideToUtf8(outputPath.wstring()));
-			return;
-		}
-		RequestRefresh();
-		QueueCreatedAssetRename(outputPath);
-	}
-	else
-	{
-		EDITOR_LOG_WARN("Prefab creation failed: could not open file {}", outputPath.string());
+		QueueCreatedAssetRename(*outputPath);
 	}
 }
 
@@ -3767,40 +3647,9 @@ void ContentBrowserPanel::CreateEmptyGraph(const filesystem::path& path)
 {
 	if (!CanTransferTo(path))
 		return;
-	const filesystem::path outputPath = GenerateUniqueAssetPath(path, L"NewGraph", L".bamgraph.json");
-	const std::string templateJson = R"({
-    "Graph": {
-        "Domain": 0,
-        "NextLinkId": 1,
-        "NextNodeId": 2,
-        "Version": 1,
-        "Nodes": [
-            {
-                "Id": 1,
-                "Type": "Event.Update",
-                "InputValues": []
-            }
-        ],
-        "Links": []
-    }
-})";
-
-	std::ofstream file(outputPath, std::ios::out | std::ios::trunc);
-	if (file.is_open())
+	if (const auto outputPath = Editor::AssetFactory::CreateLogicGraphFile(path))
 	{
-		file << templateJson;
-		file.close();
-		if (!file)
-		{
-			EDITOR_LOG_WARN("New asset write failed: {}", Engine::Unicode::WideToUtf8(outputPath.wstring()));
-			return;
-		}
-		RequestRefresh();
-		QueueCreatedAssetRename(outputPath);
-	}
-	else
-	{
-		EDITOR_LOG_WARN("Graph creation failed: could not open file {}", outputPath.string());
+		QueueCreatedAssetRename(*outputPath);
 	}
 }
 
@@ -3808,113 +3657,50 @@ void ContentBrowserPanel::CreateEmptyTimeline(const filesystem::path& path)
 {
 	if (!CanTransferTo(path))
 		return;
-	const filesystem::path outputPath = GenerateUniqueAssetPath(path, L"NewTimeline", L".bamtimeline.json");
-
-	// 손으로 쓴 JSON 템플릿은 필드가 바뀌면 읽기에 실패한다(이전 템플릿은 없는 트랙 필드와 빠진 필수 필드로 열리지 않았다).
-	// 빈 에셋을 리플렉션으로 저장해 현재 구조와 항상 일치시킨다. 모델·클립은 타임라인 편집기에서 지정한다.
-	auto* asset = Engine::ActionTimelineAsset::CreateEmpty();
-	if (!asset)
-		return;
-	// 길이 3초는 편집 범위다. 새 타임라인은 클립·트랙이 끝나는 시점에 끝나므로, 빈 공간 때문에 다음 재생이 늦어지지 않는다.
-	asset->SetDuration(3.0f);
-	asset->SetEndPolicy(Engine::ETimelineEndPolicy::LastTrackEnd);
-	const bool saved = asset->SaveToFile(Engine::Unicode::WideToUtf8(outputPath.wstring()));
-	Engine::ResourceManager::DestroyUnregisteredResource(asset);
-	if (!saved)
+	if (const auto outputPath = Editor::AssetFactory::CreateTimelineFile(path))
 	{
-		EDITOR_LOG_WARN("Timeline creation failed: could not write file {}", Engine::Unicode::WideToUtf8(outputPath.wstring()));
-		return;
+		QueueCreatedAssetRename(*outputPath);
 	}
-	RequestRefresh();
-	QueueCreatedAssetRename(outputPath);
 }
 
 void ContentBrowserPanel::CreateEmptyTerrainLayer(const filesystem::path& path)
 {
 	if (!CanTransferTo(path))
 		return;
-	const filesystem::path outputPath = GenerateUniqueAssetPath(path, L"NewTerrainLayer", Engine::TerrainLayerAsset::FileSuffix);
-
-	// 타임라인과 같이 빈 에셋을 리플렉션으로 저장해 현재 구조와 항상 일치시킨다. 값은 지형 레이어 편집기에서 바꾼다.
-	auto* asset = Engine::TerrainLayerAsset::CreateEmpty();
-	if (!asset)
-		return;
-	const bool saved = asset->SaveToFile(outputPath);
-	Engine::ResourceManager::DestroyUnregisteredResource(asset);
-	if (!saved)
+	if (const auto outputPath = Editor::AssetFactory::CreateTerrainLayerFile(path))
 	{
-		EDITOR_LOG_WARN("Terrain layer creation failed: could not write file {}", Engine::Unicode::WideToUtf8(outputPath.wstring()));
-		return;
+		QueueCreatedAssetRename(*outputPath);
 	}
-	RequestRefresh();
-	QueueCreatedAssetRename(outputPath);
 }
 
 void ContentBrowserPanel::CreateEmptyPhysicsMaterial(const filesystem::path& path)
 {
 	if (!CanTransferTo(path))
 		return;
-	const filesystem::path outputPath = GenerateUniqueAssetPath(path, L"NewPhysicsMaterial", Engine::PhysicsMaterial::FileSuffix);
-
-	// 기본값을 리플렉션으로 저장해 현재 구조와 항상 일치시킨다. 값은 물리 재질 편집기에서 바꾼다.
-	auto* asset = Engine::PhysicsMaterial::CreateEmpty();
-	if (!asset)
-		return;
-	const bool saved = asset->SaveToFile(outputPath);
-	Engine::ResourceManager::DestroyUnregisteredResource(asset);
-	if (!saved)
+	if (const auto outputPath = Editor::AssetFactory::CreatePhysicsMaterialFile(path))
 	{
-		EDITOR_LOG_WARN("Physics material creation failed: could not write file {}", Engine::Unicode::WideToUtf8(outputPath.wstring()));
-		return;
+		QueueCreatedAssetRename(*outputPath);
 	}
-	RequestRefresh();
-	QueueCreatedAssetRename(outputPath);
 }
 
 void ContentBrowserPanel::CreateEmptyDataTable(const filesystem::path& path)
 {
 	if (!CanTransferTo(path))
 		return;
-	const filesystem::path outputPath = GenerateUniqueAssetPath(path, L"NewDataTable", L".csv");
-	std::ofstream file(outputPath, std::ios::out | std::ios::binary | std::ios::trunc);
-	if (!file.is_open())
+	if (const auto outputPath = Editor::AssetFactory::CreateDataTableFile(path))
 	{
-		EDITOR_LOG_WARN("Data table creation failed: could not open file {}", Engine::Unicode::WideToUtf8(outputPath.wstring()));
-		return;
+		QueueCreatedAssetRename(*outputPath);
 	}
-	file << "Id,Name,Value\r\n";
-	file.close();
-	if (!file)
-	{
-		EDITOR_LOG_WARN("Data table creation failed: could not write file {}", Engine::Unicode::WideToUtf8(outputPath.wstring()));
-		return;
-	}
-	RequestRefresh();
-	QueueCreatedAssetRename(outputPath);
 }
 
 void ContentBrowserPanel::CreateEmptyParticleEffect(const filesystem::path& path)
 {
 	if (!CanTransferTo(path))
 		return;
-	const filesystem::path outputPath = GenerateUniqueAssetPath(path, L"NewParticleEffect", L".bameffect.json");
-	// 기본값을 리플렉션으로 저장해 현재 데이터 구조와 항상 일치시킨다.
-	auto* effect = Engine::ParticleEffect::Create();
-	if (!effect)
-		return;
-	Engine::ParticleEmitterData emitter;
-	emitter.name = "Emitter_0";
-	effect->AddEmitter(emitter);
-	AssignNewAssetIdentity(*effect, outputPath); // 빈 m_Key/m_Path가 파일에 저장되면 로드 시 키 없는 리소스가 된다.
-	const bool saved = effect->SaveToFile(Engine::PlatformPath::ResolveProjectRelative(outputPath).wstring());
-	Engine::ResourceManager::DestroyUnregisteredResource(effect);
-	if (!saved)
+	if (const auto outputPath = Editor::AssetFactory::CreateParticleEffectFile(path))
 	{
-		EDITOR_LOG_WARN("ParticleEffect creation failed: could not write file {}", Engine::Unicode::WideToUtf8(outputPath.wstring()));
-		return;
+		QueueCreatedAssetRename(*outputPath);
 	}
-	RequestRefresh();
-	QueueCreatedAssetRename(outputPath);
 }
 #pragma endregion
 

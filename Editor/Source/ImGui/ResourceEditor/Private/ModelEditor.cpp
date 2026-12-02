@@ -1,5 +1,7 @@
 ﻿#pragma once
 #include "EditorUI.h"
+#include "EditorAssetFactory.h"
+#include "EntityFactory.h"
 #include "ModelEditor.h"
 #include "ShortcutManager.h"
 #include "Application.h"
@@ -122,8 +124,8 @@ void ModelEditor::SetupPreview()
 	else
 	{
 		const wchar_t* defaultMatPath = model->GetSkeleton().IsValid()
-			? L"Resources/Material/SkinningMaterial.bammat.json"
-			: L"Resources/Material/DefaultMaterial.bammat.json";
+			? Editor::AssetFactory::SkinningMaterialUri
+			: Editor::AssetFactory::DefaultMaterialUri;
 		matHandle = Engine::ResourceHandle<Engine::MaterialInterface>(rm.LoadFile(defaultMatPath));
 	}
 
@@ -885,15 +887,10 @@ void ModelEditor::InstantiateModel()
 	auto& history = Application::Get().GetEditHistory();
 	if (!scene || !history.Enabled())
 		return;
-	auto& manager = ResourceManager::Get();
 	auto model = m_ModelHandle;
-	const wchar_t* defaultMatPath = (model.IsValid() && model->GetSkeleton().IsValid())
-		? L"Resources/Material/SkinningMaterial.bammat.json"
-		: L"Resources/Material/DefaultMaterial.bammat.json";
-	ResourceHandle<Material> material(manager.LoadFile(defaultMatPath));
-	if (!model.IsValid() || !material.IsValid())
+	if (!model.IsValid())
 	{
-		EDITOR_LOG_ERROR("Model placement requires a valid model and material.");
+		EDITOR_LOG_ERROR("Model placement requires a valid model.");
 		return;
 	}
 
@@ -904,14 +901,9 @@ void ModelEditor::InstantiateModel()
 		return;
 	}
 
-	Entity* root = nullptr;
-	const EResult result = scene->InstantiateLinkedModel(model, material, root);
-
-	if (result != EResult::Success)
-	{
-		EDITOR_LOG_ERROR("Model placement failed: {}", ResultToString(result));
+	Entity* root = EntityFactory::InstantiateModelEntity(scene, model);
+	if (!root)
 		return;
-	}
 
 	history.Record(std::move(before), SceneEditSnapshot::Capture(*scene), "History.Command.CreateEntity");
 	SelectionManager::Get().SetSelectedEntity(root);

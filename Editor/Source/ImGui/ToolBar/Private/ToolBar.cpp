@@ -545,14 +545,8 @@ void ToolBar::DrawNewViewportPopup()
 		if (action == 1)
 		{
 			m_newViewportDesc.Name = Engine::Unicode::Utf8ToWide(m_NewViewportNameBuf);
-			auto* panel = new BaseViewportPanel();
-			if (const EResult result = panel->Initialize(&m_newViewportDesc); result == EResult::Success)
+			if (BaseViewportPanel::CreateAndRegister(m_newViewportDesc))
 				ImGui::CloseCurrentPopup();
-			else
-			{
-				Safe_Release(panel);
-				BAM_LOG(Error, "Editor", "UI", "Viewport initialization failed: {}", ResultToString(result));
-			}
 		}
 		if (action == 0)
 		{

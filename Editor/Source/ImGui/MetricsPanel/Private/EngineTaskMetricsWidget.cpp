@@ -79,7 +79,9 @@ void EngineTaskMetricsWidget::DrawReferenceTimings() const
     ImGui::TextUnformatted(LOCAL_CSTR("Metrics.ReferenceTimings"));
     if (m_Metrics.LastFrame < 0)
     {
+        ImGui::PushTextWrapPos(0.0f);
         ImGui::TextDisabled("%s", LOCAL_CSTR("Metrics.ReferenceNoSamples"));
+        ImGui::PopTextWrapPos();
         return;
     }
 

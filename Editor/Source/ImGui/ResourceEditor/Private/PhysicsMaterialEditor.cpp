@@ -169,7 +169,7 @@ void PhysicsMaterialEditor::DrawCustomContent()
 		return;
 	}
 
-	ImGui::TextDisabled("%s", LOCAL_CSTR("PhysicsMaterialEditor.Hint"));
+	EditorUI::TextWrappedDisabled(LOCAL_CSTR("PhysicsMaterialEditor.Hint"));
 	ImGui::Spacing();
 
 	bool edited = false;

@@ -1,6 +1,7 @@
 ﻿#pragma once
 
 #include "SceneViewportPanel.h"
+#include "EntityFactory.h"
 #include "ComponentEnable.h"
 #include "EditorUI.h"
 #include "ShortcutManager.h"
@@ -587,17 +588,7 @@ static Engine::Entity* InstantiateDroppedModel(Engine::Scene& scene, const std::
 {
 	auto& resources = Engine::ResourceManager::Get();
 	const Engine::ResourceHandle<Engine::Model> model(resources.LoadFile(path));
-	if (!model.IsValid())
-		return nullptr;
-
-	const wchar_t* materialPath = model->GetSkeleton().IsValid()
-		? L"Resources/Material/SkinningMaterial.bammat.json"
-		: L"Resources/Material/DefaultMaterial.bammat.json";
-	const Engine::ResourceHandle<Engine::MaterialInterface> material(resources.LoadFile(materialPath));
-	Engine::Entity* root = nullptr;
-	if (material.IsValid() && scene.InstantiateLinkedModel(model, material, root) == Engine::EResult::Success)
-		return root;
-	return nullptr;
+	return Editor::EntityFactory::InstantiateModelEntity(&scene, model);
 }
 
 static void PlaceDroppedAssets(const ImGuiPayload& payload, bool multiple)

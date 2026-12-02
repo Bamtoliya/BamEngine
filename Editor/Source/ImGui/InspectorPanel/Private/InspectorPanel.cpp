@@ -578,7 +578,7 @@ void InspectorPanel::DrawCommonComponents(Engine::Scene& scene, std::span<const 
 
 	if (!Engine::ReflectionRegistry::IsCreated())
 	{
-		ImGui::TextDisabled("%s", LOCAL_CSTR("Inspector.ReflectionUnavailable"));
+		EditorUI::TextWrappedDisabled(LOCAL_CSTR("Inspector.ReflectionUnavailable"));
 		return;
 	}
 
@@ -626,7 +626,7 @@ void InspectorPanel::DrawCommonComponents(Engine::Scene& scene, std::span<const 
 	}
 
 	if (commonCount == 0)
-		ImGui::TextDisabled("%s", LOCAL_CSTR("Inspector.NoCommonComponents"));
+		EditorUI::TextWrappedDisabled(LOCAL_CSTR("Inspector.NoCommonComponents"));
 }
 void InspectorPanel::DrawCommonTransformVector(Engine::Scene& scene, std::span<const entt::entity> entities, TransformEditMode mode)
 {
@@ -667,7 +667,7 @@ void InspectorPanel::DrawCommonTransformVector(Engine::Scene& scene, std::span<c
 		const auto* identity = world.try_get<Engine::IDComponent>(entity);
 		if (!identity || identity->id == 0)
 		{
-			ImGui::TextDisabled("%s", LOCAL_CSTR("Inspector.MultiEditUnavailable"));
+			EditorUI::TextWrappedDisabled(LOCAL_CSTR("Inspector.MultiEditUnavailable"));
 			return;
 		}
 		selectionId += "/" + std::to_string(identity->id);
@@ -756,8 +756,8 @@ void InspectorPanel::DrawCommonTransformVector(Engine::Scene& scene, std::span<c
 		}
 
 		const int error = storage->GetInt(errorId, 0);
-		if (error == 1) ImGui::TextDisabled("%s", LOCAL_CSTR("Inspector.MultiTransformRejected"));
-		if (error == 2) ImGui::TextDisabled("%s", LOCAL_CSTR("Inspector.MultiEditUnavailable"));
+		if (error == 1) EditorUI::TextWrappedDisabled(LOCAL_CSTR("Inspector.MultiTransformRejected"));
+		if (error == 2) EditorUI::TextWrappedDisabled(LOCAL_CSTR("Inspector.MultiEditUnavailable"));
 
 		ImGui::PopID();
 	}
@@ -845,7 +845,7 @@ void InspectorPanel::DrawCommonFlags(Engine::Scene& scene, std::span<const entt:
 	drawFlag("Hierarchy.Visible", "Visible", &Flag::IsVisible, &Flag::SetVisible);
 
 	if (history.Enabled() && !before)
-		ImGui::TextDisabled("%s", LOCAL_CSTR("Inspector.MultiEditUnavailable"));
+		EditorUI::TextWrappedDisabled(LOCAL_CSTR("Inspector.MultiEditUnavailable"));
 }
 
 static bool IsInvalidSplineClose(const Engine::SplineComponent& spline, bool wasClosed)
@@ -871,7 +871,7 @@ void InspectorPanel::DrawCommonReflectedProperties(Engine::Scene& scene, std::sp
 			return property.template IsValueType<float>();
 		});
 	if (!allowFloats && hasFloats)
-		ImGui::TextDisabled("%s", LOCAL_CSTR("Inspector.MultiFloatValidationRequired"));
+		EditorUI::TextWrappedDisabled(LOCAL_CSTR("Inspector.MultiFloatValidationRequired"));
 
 	if (std::none_of(type.Properties.begin(), type.Properties.end(), [&](const auto& property)
 		{
@@ -926,7 +926,7 @@ void InspectorPanel::DrawCommonReflectedProperties(Engine::Scene& scene, std::sp
 	ImGui::PopID();
 
 	if (history.Enabled() && !before)
-		ImGui::TextDisabled("%s", LOCAL_CSTR("Inspector.MultiEditUnavailable"));
+		EditorUI::TextWrappedDisabled(LOCAL_CSTR("Inspector.MultiEditUnavailable"));
 
 	if (!changed) return;
 
@@ -1019,7 +1019,7 @@ void InspectorPanel::DrawEntityProperties(Engine::Entity& entity)
 
 	if (scene == nullptr)
 	{
-		ImGui::TextDisabled("%s", (LOCAL("Inspector.NoScene")).c_str());
+		EditorUI::TextWrappedDisabled(LOCAL_CSTR("Inspector.NoScene"));
 		return;
 	}
 
@@ -1028,7 +1028,7 @@ void InspectorPanel::DrawEntityProperties(Engine::Entity& entity)
 
 	if (!world.valid(handle))
 	{
-		ImGui::TextDisabled("%s", (LOCAL("Inspector.EntityUnavailable")).c_str());
+		EditorUI::TextWrappedDisabled(LOCAL_CSTR("Inspector.EntityUnavailable"));
 		return;
 	}
 
@@ -1141,7 +1141,7 @@ void InspectorPanel::DrawEntityProperties(Engine::Entity& entity)
 			const glm::quat previousRotation = transform->rotation;
 			const glm::vec3 previousEuler = transform->eulerRotation;
 			if (!transform->SynchronizeRotation())
-				ImGui::TextDisabled("%s", (LOCAL("Inspector.RotationRestored")).c_str());
+				EditorUI::TextWrappedDisabled(LOCAL_CSTR("Inspector.RotationRestored"));
 			refreshWorldMatrices |= transform->rotation != previousRotation || transform->eulerRotation != previousEuler;
 		}
 
@@ -1188,7 +1188,7 @@ void InspectorPanel::DrawEntityProperties(Engine::Entity& entity)
 				registry, &componentSettings, &headerActions)) return false;
 			if (!TryCommitInspectorCollider(current, std::move(candidate)))
 			{
-				ImGui::TextDisabled("%s", LocalizeInspectorText("Inspector.InvalidValue").c_str());
+				EditorUI::TextWrappedDisabled(LocalizeInspectorText("Inspector.InvalidValue").c_str());
 				return false;
 			}
 			return true;
@@ -1201,7 +1201,7 @@ void InspectorPanel::DrawEntityProperties(Engine::Entity& entity)
 				registry, &componentSettings, &headerActions)) return false;
 			if (!Engine::UILayout::IsValid(candidate))
 			{
-				ImGui::TextDisabled("%s", (LOCAL("Inspector.LayoutRejected")).c_str());
+				EditorUI::TextWrappedDisabled(LOCAL_CSTR("Inspector.LayoutRejected"));
 				return false;
 			}
 			const T previous = current;
@@ -1211,7 +1211,7 @@ void InspectorPanel::DrawEntityProperties(Engine::Entity& entity)
 			if (canvas != entt::null && !Engine::UILayout::Build(world, canvas, layouts))
 			{
 				current = previous;
-				ImGui::TextDisabled("%s", (LOCAL("Inspector.CanvasInvalidated")).c_str());
+				EditorUI::TextWrappedDisabled(LOCAL_CSTR("Inspector.CanvasInvalidated"));
 				return false;
 			}
 			return true;
@@ -1224,7 +1224,7 @@ void InspectorPanel::DrawEntityProperties(Engine::Entity& entity)
 				registry, &componentSettings, &headerActions))
 			{
 				changed = TransformPropertyEditor::ApplyCandidate(world, handle, candidate);
-				if (!changed) ImGui::TextDisabled("%s", LOCAL("Inspector.TransformRejected").c_str());
+				if (!changed) EditorUI::TextWrappedDisabled(LOCAL_CSTR("Inspector.TransformRejected"));
 			}
 		}
 		else if (object.Is<Engine::CanvasComponent>()) changed = drawUI.operator() < Engine::CanvasComponent > ();
@@ -1271,7 +1271,7 @@ void InspectorPanel::DrawEntityProperties(Engine::Entity& entity)
 			const int frameCount = static_cast<int>(anim.frames.size());
 			if (frameCount <= 0)
 			{
-				ImGui::TextDisabled("%s", LOCAL_CSTR("SpriteAnimation.NoFrames"));
+				EditorUI::TextWrappedDisabled(LOCAL_CSTR("SpriteAnimation.NoFrames"));
 			}
 			else
 			{
@@ -1339,7 +1339,7 @@ void InspectorPanel::DrawEntityProperties(Engine::Entity& entity)
 				if (!renderer)
 				{
 					ImGui::Spacing();
-					ImGui::TextColored(ImVec4(1.0f, 0.7f, 0.2f, 1.0f), "%s", LOCAL_CSTR("SpriteAnimation.MissingRendererWarning"));
+					EditorUI::TextWrappedColored(ImVec4(1.0f, 0.7f, 0.2f, 1.0f), LOCAL_CSTR("SpriteAnimation.MissingRendererWarning"));
 				}
 			}
 			}
@@ -1448,7 +1448,7 @@ void InspectorPanel::DrawEntityProperties(Engine::Entity& entity)
 
 			if (!clip)
 			{
-				ImGui::TextDisabled("%s", LOCAL_CSTR("Animator.NoClipAssigned"));
+				EditorUI::TextWrappedDisabled(LOCAL_CSTR("Animator.NoClipAssigned"));
 			}
 			else
 			{
@@ -1528,7 +1528,7 @@ void InspectorPanel::DrawEntityProperties(Engine::Entity& entity)
 				if (!skinnedRenderer || !skeleton)
 				{
 					ImGui::Spacing();
-					ImGui::TextColored(ImVec4(1.0f, 0.7f, 0.2f, 1.0f), "%s", LOCAL_CSTR("Animator.MissingRendererWarning"));
+					EditorUI::TextWrappedColored(ImVec4(1.0f, 0.7f, 0.2f, 1.0f), LOCAL_CSTR("Animator.MissingRendererWarning"));
 				}
 			}
 			}
@@ -1747,7 +1747,7 @@ void InspectorPanel::DrawEntityProperties(Engine::Entity& entity)
 				if (candidate.meshHandle != current.meshHandle &&
 					scene->ReplaceLinkedSkinnedPartMesh(entity, candidate.meshHandle) != Engine::EResult::Success)
 				{
-					ImGui::TextDisabled("%s", LOCAL_CSTR("Inspector.SkinnedPartMeshRejected"));
+					EditorUI::TextWrappedDisabled(LOCAL_CSTR("Inspector.SkinnedPartMeshRejected"));
 				}
 				else
 				{
@@ -1786,7 +1786,7 @@ void InspectorPanel::DrawEntityProperties(Engine::Entity& entity)
 
 		if (changed && transform != nullptr)
 		{
-			if (!transform->SynchronizeRotation()) ImGui::TextDisabled("%s", (LOCAL("Inspector.RotationRejected")).c_str());
+			if (!transform->SynchronizeRotation()) EditorUI::TextWrappedDisabled(LOCAL_CSTR("Inspector.RotationRejected"));
 			refreshWorldMatrices = true;
 		}
 	}
@@ -1826,15 +1826,15 @@ void InspectorPanel::DrawEntityProperties(Engine::Entity& entity)
 
 	if (result == Engine::ComponentVisitResult::InvalidEntity)
 	{
-		ImGui::TextDisabled("%s", (LOCAL("Inspector.EntityUnavailable")).c_str());
+		EditorUI::TextWrappedDisabled(LOCAL_CSTR("Inspector.EntityUnavailable"));
 	}
 	else if (result == Engine::ComponentVisitResult::NotInitialized)
 	{
-		ImGui::TextDisabled("%s", (LOCAL("Inspector.ReflectionUnavailable")).c_str());
+		EditorUI::TextWrappedDisabled(LOCAL_CSTR("Inspector.ReflectionUnavailable"));
 	}
 	else if (componentCount == 0)
 	{
-		ImGui::TextDisabled("%s", (LOCAL("Inspector.NoReflectedComponents")).c_str());
+		EditorUI::TextWrappedDisabled(LOCAL_CSTR("Inspector.NoReflectedComponents"));
 	}
 }
 
@@ -1872,7 +1872,7 @@ void InspectorPanel::DrawAddComponentPopup(Engine::Entity& entity)
 
 	if (!Engine::ReflectionRegistry::IsCreated())
 	{
-		ImGui::TextDisabled("%s", LOCAL_CSTR("Inspector.RegistrationUnavailable"));
+		EditorUI::TextWrappedDisabled(LOCAL_CSTR("Inspector.RegistrationUnavailable"));
 		ImGui::EndPopup();
 		return;
 	}

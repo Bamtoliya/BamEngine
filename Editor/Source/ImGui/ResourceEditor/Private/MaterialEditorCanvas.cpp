@@ -268,16 +268,24 @@ void MaterialEditor::DrawShaderGraphStatusBar(float height)
 	{
 		ImGui::Separator();
 		ImGui::AlignTextToFramePadding();
-		ImGui::TextDisabled("%s", LOCAL_CSTR("MaterialEditor.StatusHelp"));
-
-		// 오른쪽 문구는 창 기준 오른쪽 끝에 맞춘다. 왼쪽 문구와 겹칠 만큼 좁으면 그리지 않는다(상태바는 한 줄 고정).
+		const char* helpText = LOCAL_CSTR("MaterialEditor.StatusHelp");
 		const auto saveNote = LOCAL("MaterialEditor.StatusSaveNote");
-		const float noteX = ImGui::GetWindowContentRegionMax().x - ImGui::CalcTextSize(saveNote.c_str()).x;
-		const float afterHelpX = ImGui::GetItemRectMax().x - ImGui::GetWindowPos().x + ImGui::GetStyle().ItemSpacing.x;
-		if (noteX >= afterHelpX)
+		const float availWidth = ImGui::GetContentRegionAvail().x;
+		const float helpWidth = ImGui::CalcTextSize(helpText).x;
+		const float noteWidth = ImGui::CalcTextSize(saveNote.c_str()).x;
+		const float spacing = ImGui::GetStyle().ItemSpacing.x;
+
+		// 오른쪽 문구는 창 기준 오른쪽 끝에 맞춘다. 왼쪽 문구와 겹칠 만큼 좁으면 생략하고 왼쪽 문구만 말줄임 처리한다(상태바는 한 줄 고정).
+		if (helpWidth + spacing + noteWidth <= availWidth)
 		{
+			ImGui::TextDisabled("%s", helpText);
+			const float noteX = ImGui::GetWindowContentRegionMax().x - noteWidth;
 			ImGui::SameLine(noteX);
 			ImGui::TextDisabled("%s", saveNote.c_str());
+		}
+		else
+		{
+			EditorUI::TextEllipsisDisabled(helpText, availWidth);
 		}
 	}
 	ImGui::EndChild();

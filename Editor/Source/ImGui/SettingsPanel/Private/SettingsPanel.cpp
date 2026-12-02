@@ -80,13 +80,14 @@ void AudioMixerSettingsWidget::Draw()
 {
     ImGui::TextUnformatted(LOCAL_CSTR("AudioPreview.Title"));
     ImGui::SameLine();
-    ImGui::TextDisabled("— %s", LOCAL_CSTR("AudioPreview.MixerSubtitle"));
+    const std::string subtitle = std::string("— ") + LOCAL("AudioPreview.MixerSubtitle");
+    EditorUI::TextEllipsisDisabled(subtitle.c_str());
     ImGui::Separator();
     ImGui::Spacing();
 
     if (!Engine::AudioManager::IsCreated())
     {
-        ImGui::TextColored(ImVec4(0.9f, 0.4f, 0.3f, 1.0f), "%s", LOCAL_CSTR("AudioPreview.AudioManagerUninitialized"));
+        EditorUI::TextWrappedColored(ImVec4(0.9f, 0.4f, 0.3f, 1.0f), LOCAL_CSTR("AudioPreview.AudioManagerUninitialized"));
         return;
     }
 

@@ -787,7 +787,7 @@ void HierarchyPanel::DrawEntityHierarchy(Scene* scene)
 		else
 			m_HierarchyMessage = "Hierarchy.EditFailed";
 	}
-    if (!m_HierarchyMessage.empty()) ImGui::TextDisabled("%s", LOCAL_CSTR(m_HierarchyMessage));
+    if (!m_HierarchyMessage.empty()) EditorUI::TextWrappedDisabled(LOCAL_CSTR(m_HierarchyMessage));
 	if (action.StartRename != entt::null)
 	{
 		const auto* nameComp = scene->GetRegistry().try_get<Engine::NameComponent>(action.StartRename);

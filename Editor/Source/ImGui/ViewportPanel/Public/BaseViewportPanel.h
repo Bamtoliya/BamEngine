@@ -60,6 +60,8 @@ public:
 	BaseViewportPanel() { m_Name = L"Base Viewport Panel"; }
 	virtual ~BaseViewportPanel() = default;
 	virtual void Free();
+	// 중복 패널 이름을 자동 해소해 동적 뷰포트 패널을 생성·초기화하고 등록한다.
+	static BaseViewportPanel* CreateAndRegister(ViewportPanelDesc desc);
 protected:
 	EResult OnInitialize(void* arg) override;
 #pragma endregion

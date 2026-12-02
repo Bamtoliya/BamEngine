@@ -2,6 +2,33 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-02] 에디터 패널 안내·경고 문구 줄바꿈 및 말줄임 일괄 정비 (빌드·실행 미검증)
+
+- **공용 헬퍼 추가**: `Editor/Source/ImGui/Public/EditorUI.h` / `Private/EditorUI.cpp`에 `EditorUI::TextWrappedDisabled(const char*)`, `EditorUI::TextWrappedColored(const ImVec4&, const char*)`를 추가해 안내·경고·오류 문구가 좁은 패널에서 우측으로 넘치며 좌우 스크롤을 유발하지 않도록 통일했다.
+- **파티클 에디터 (`ParticleEditorPanel.cpp`)**: `DrawMeshToParticlesPreview()`의 힌트(`MeshToParticlesHint`) 및 경고를 줄바꿈 처리하고, 섹션 헤더(`CollapsingHeader`)에 말줄임을 적용했다.
+- **설정·계층·인스펙터·리플렉션**: `WorkspaceSettingsWidget.cpp`, `GraphicSettingsWidget.cpp`, `SettingsPanel.cpp`, `InputActionSettingsWidget.cpp`, `HierarchyPanel.cpp`, `InspectorPanel.cpp`, `ReflectionPropertyDrawer.cpp`의 안내·검증 거부·경고 문구를 `EditorUI::TextWrappedDisabled` / `TextWrappedColored`로 전환했다(`SettingsPanel.cpp`의 한 줄 부제목은 `TextEllipsisDisabled`).
+- **리소스 에디터·그래프·애니메이터·모달·메트릭**: `MaterialEditorCanvas.cpp`(상태바 좁은 폭 말줄임), `PhysicsMaterialEditor.cpp`, `TerrainLayerEditor.cpp`, `VFXEditorPanel.cpp`, `DataTableEditor.cpp`, `AnimatorGraphPanel.cpp`, `GraphPanel.cpp`, `CurveEditorModal.cpp`, `AssetReferencePanel.cpp`, `EngineTaskMetricsWidget.cpp`의 안내·경고 문구를 줄바꿈/말줄임 처리했다.
+- **제외 확인**: `PluginManagerPanel.cpp`, `FrameMetricsWidget.cpp`, `ConsolePanel.cpp`, `SpriteEditor.cpp`는 기존 `PushTextWrapPos`가 이미 적용되어 있고, `SceneViewportPanel.cpp`·`UIViewportPanel.cpp`의 대상 문구는 `BeginMenu` 자동 폭 팝업 내부여서 제외했다.
+- **검증**: AI는 빌드·테스트를 실행하지 않았다. 사용자가 `Editor` 및 UI 체크 타깃 빌드·CTest·실환경 좁은 패널 확인을 수행한다.
+
+### [2026-12-02] 에디터 팩토리·생성 함수 일원화 (씬·에셋·엔티티·프리뷰·뷰포트)
+
+- **1단계 (`EditorAssetFactory` 신설 및 씬·raw JSON 3종 통합)**:
+  - `Editor/Source/AssetManager/Public/EditorAssetFactory.h` / `Private/EditorAssetFactory.cpp`를 신설해 `DefaultMaterialUri`/`SkinningMaterialUri`(`Engine://Material/...`), `GenerateUniquePath`(UTF-16 안전), `StripCompoundExtension`, `ResolveWritableDirectory`(`PlatformPath::IsReadOnlyTarget` 기반), `AssignAssetIdentity`, `PopulateBasicScene`을 중앙화했다.
+  - `ContentBrowserPanel`의 raw JSON 하드코딩 생성 3종(`CreateEmptyScene`, `CreateEmptyPrefab`, `CreateEmptyGraph`)을 실제 `Engine::Scene`/`Prefab`/`Graph` 객체 생성 + `JsonArchive`/`Engine::SaveGraphJson` 직렬화로 교체했고, 콘텐츠 브라우저 새 씬도 메인 툴바와 동일하게 `ESceneTemplate::Basic`을 기본으로 사용하도록 통일했다.
+  - `ImGuiManager`의 중복 `SetupBasicSceneEntities`를 `Editor::AssetFactory::PopulateBasicScene` 호출로 통합하고, 호출부가 없던 미사용 `ESceneDocumentAction::New` 분기를 제거했다.
+- **2단계 (파편화 에셋 파일 생성 일원화 및 버그 수정)**:
+  - `EditorAssetFactory`에 `CreateMaterialFile`, `CreateMaterialInstanceFile`, `CreateSpriteFile`, `CreateTimelineFile`, `CreateTerrainLayerFile`, `CreatePhysicsMaterialFile`, `CreateDataTableFile`, `CreateParticleEffectFile`을 추가해 `ContentBrowserPanel`, `ContentBrowserGridItem`, `MaterialEditor`를 일원화했다.
+  - `ContentBrowserGridItem`의 MaterialInstance `_Inst` 접미사 규칙 통일 및 CWD `std::filesystem::relative`/한글 narrow `string()` 버그를 수정했고, `ReflectionInspectorSupport.h`의 텍스처→스프라이트 드롭 자동 생성에 `Engine://` 읽기 전용 리다이렉트(`Assets/Sprites`)와 wide `stem()`을 적용했다.
+- **3단계 (`EntityFactory` 정비 + 모델/포스트프로세스 씬 배치·경로 통일)**:
+  - `EntityFactory`에서 `CreateUITextInputEntity`/`CreateUIDropdownEntity`의 중복 조립 코드를 `CreateUIPreset` 위임으로 제거하고 `CreatePostProcessVolumeEntity`, `InstantiateModelEntity`를 추가했다.
+  - `UIViewportPanel::DrawCanvasMenu`의 `TextInput`/`Dropdown` 중복 항목을 제거하고 `try/catch` 예외 안전 래퍼를 적용했다.
+  - `PostProcessPanel`, `ModelEditor`, `SceneViewportPanel`, `AnimatorGraphPanel`, `ModelImportModal`, `VFXEditorPanel`, `ThumbnailRenderer`의 기본 머티리얼 경로를 `Editor::AssetFactory::DefaultMaterialUri`/`SkinningMaterialUri`로 통일했다.
+- **4단계 (프리뷰 스튜디오 조명·프리뷰 엔티티·동적 뷰포트 패널 통합)**:
+  - `PreviewViewportWidget::CreateEntity`에 `FlagComponent`를 기본 포함하고, 3점 스튜디오 조명 배치(`CreateDefaultStudioLights`)를 정적 헬퍼로 통합해 `ThumbnailRenderer::SetupStudioScene`과 공유했다.
+  - `BaseViewportPanel::CreateAndRegister` 정적 팩토리를 추가해 `ToolBar::DrawNewViewportPopup`과 `BaseViewportPanel::DrawRTItemContextMenu`의 동적 뷰포트 생성 및 중복 이름 처리를 일원화했다.
+- **검증**: 1~3단계 빌드·기본 동작은 사용자 확인 완료. 4단계(`PreviewViewportWidget`, `ThumbnailRenderer`, `BaseViewportPanel`, `ToolBar`) 최종 빌드·CTest 및 실환경 확인 대기 중.
+
 ### [2026-12-02] 터레인·랜드스케이프 고도화 Phase L2: 에디터 저작·절차적 생성·청크 미니맵 패널 (워크트리 코드 반영, 빌드·테스트 미검증)
 
 - 작업 워크트리/브랜치: `.claude/worktrees/terrain-l2-authoring` (`feat/terrain-l2-authoring`), [계획서](TerrainLandscapeAdvancementPlan.md)

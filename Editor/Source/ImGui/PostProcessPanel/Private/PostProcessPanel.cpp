@@ -813,17 +813,13 @@ void PostProcessPanel::DrawSceneApplyButton(PostProcessChain* chain)
 		if (canEdit)
 		{
 			ImGui::Spacing();
-			if (ImGui::Button(LOCAL_LABEL("PostProcess.CreateVolume").c_str()))
+			if (EditorUI::TextButton("CreateVolumeBtn", "PostProcess.CreateVolume"))
 			{
 				std::string settings;
 				if (chain->GetPipeline().SaveToString(settings))
 				{
 					SceneEditScope edit(history, *scene, "PostProcess.CreateVolume");
-					Entity& newEntity = EntityFactory::CreateEmptyEntity(scene, L"PostProcessVolume");
-					auto& ppComp = scene->AddComponent<PostProcessComponent>(newEntity);
-					ppComp.IsEnabled = true;
-					ppComp.IsUnbound = true;
-					ppComp.PipelineSettings = std::move(settings);
+					EntityFactory::CreatePostProcessVolumeEntity(scene, L"PostProcessVolume", settings);
 
 					NotificationManager::Get().AddNotification(LOCAL("PostProcess.MenuTitle"),
 						LOCAL("PostProcess.VolumeCreated"), ELogLevel::Info);

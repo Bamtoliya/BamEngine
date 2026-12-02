@@ -539,7 +539,7 @@ namespace Editor
             UpdateVisibleIssues();
 
         if (!m_StatusMessage.empty())
-            ImGui::TextColored(ImVec4(0.3f, 0.9f, 0.4f, 1.0f), "%s", LOCAL_FMT(m_StatusMessage, m_FixedCount).c_str());
+            EditorUI::TextWrappedColored(ImVec4(0.3f, 0.9f, 0.4f, 1.0f), LOCAL_FMT(m_StatusMessage, m_FixedCount).c_str());
     }
 
     bool AssetReferencePanel::DrawIssueTypeFilter()
