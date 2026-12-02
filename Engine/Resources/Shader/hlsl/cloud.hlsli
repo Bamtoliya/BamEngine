@@ -108,8 +108,9 @@ float SampleCloudDensity(
     float3 warp = (evolution.gba - 0.5f) * 0.15f;
     float baseNoise = baseShapeTex.SampleLevel(smp, shapeCoord + warp, 0).r;
     float baseShape = baseNoise * heightGrad;
-    float threshold = saturate(1.0f - localCoverage);
-    float cloudShape = saturate((baseShape - threshold * 0.45f) / max(1.0f - threshold * 0.45f, 0.01f));
+    // 낮은 밀도가 뭉게구름 덩어리 사이를 잇지 않도록 기본 형상을 더 깊게 깎는다.
+    float densityCutoff = (1.0f - localCoverage) * 0.60f;
+    float cloudShape = saturate((baseShape - densityCutoff) / (1.0f - densityCutoff));
     if (cloudShape <= 0.0f) return 0.0f;
     // 라이트 마칭 시에는 미세 디테일 노이즈 생략 (highDetail == false)
     if (highDetail)
@@ -119,7 +120,9 @@ float SampleCloudDensity(
         float worley = dot(detailNoise, float3(0.625f, 0.25f, 0.125f));
         cloudShape = saturate(cloudShape - (1.0f - worley) * 0.20f * (1.0f - cloudShape));
     }
-    return cloudShape * cloud.CloudDensity;
+    // 실루엣 근처의 밀도를 부드럽게 0으로 줄인다.
+    float edgeFade = smoothstep(0.0f, 0.15f, cloudShape);
+    return cloudShape * edgeFade * cloud.CloudDensity;
 }
 
 float2 ComputeCloudSunTransmittance(

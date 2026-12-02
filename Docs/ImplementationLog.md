@@ -2,6 +2,12 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-03] 뭉게구름 밀도와 가장자리 조정
+
+- `cloud.hlsli`의 기본 밀도 임계값을 높여 덩어리 사이에 남는 옅은 밀도를 줄이고, 저밀도 경계를 부드럽게 감쇠했다. 카메라와 태양광 투과가 같은 기본 밀도식을 사용한다.
+- 정적 확인에서 지역 커버리지가 0~1이면 밀도 재매핑의 분모가 0.4 이상이고, 커버리지 0의 표시 차단이 유지됨을 확인했다. 텍스처 샘플 수와 레이마칭 한도는 기존과 같다.
+- 셰이더 빌드, Sponza 전후 화면, PIE·Client, GPU 비용은 미검증이다. [환경 조명 레퍼런스](EnvironmentLightingReference.md#45-volumetric-cloud-volumetriccloudcomponent)
+
 ### [2026-12-02] 터레인·랜드스케이프 고도화 Phase L7: 지형 편집기 및 브러시 툴 전문 고도화 (워크트리 코드 반영, 빌드·테스트 미검증)
 
 - 작업 워크트리/브랜치: `.claude/worktrees/terrain-l7-brushes` (`feat/terrain-l7-brushes`), [계획서](TerrainLandscapeAdvancementPlan.md)
