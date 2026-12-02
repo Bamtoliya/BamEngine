@@ -831,16 +831,26 @@ void TerrainSystem::OnSubmit(entt::registry& registry, const vector<Scene*>& act
 
 						const mat4 instWorld = worldTransform.worldMatrix * BuildFoliageLocalMatrix(inst);
 						const vec3 instPos = vec3(instWorld[3]);
-						const f32 cullDistSq = layer.CullDistance > 0.0f ? (layer.CullDistance * layer.CullDistance) : (std::numeric_limits<f32>::max)();
+						const bool hasCullDistance = std::isfinite(layer.CullDistance) && layer.CullDistance > 0.0f;
+						const f32 cullDistSq = hasCullDistance ? layer.CullDistance * layer.CullDistance : (std::numeric_limits<f32>::max)();
+						const EBlendMode blendMode = foliageMat->GetBlendMode();
+						const bool writesGBuffer = blendMode == EBlendMode::Opaque || blendMode == EBlendMode::Masked;
+						const f32 fadeWidth = hasCullDistance && writesGBuffer && std::isfinite(layer.FadeDistance)
+							? std::clamp(layer.FadeDistance, 0.0f, layer.CullDistance) : 0.0f;
+						const f32 fadeStart = layer.CullDistance - fadeWidth;
 
 						for (const TargetPassEntry& target : targetPasses)
 						{
-							if (!target.pass->IsAcceptsBlendMode(foliageMat->GetBlendMode())) continue;
+							if (!target.pass->IsAcceptsBlendMode(blendMode)) continue;
+							f32 distanceFade = 0.0f;
 							if (target.hasLODCamera || target.hasCamera)
 							{
 								const vec3 refPos = target.hasLODCamera ? target.lodCamera.cameraPosition : target.camera.cameraPosition;
 								const vec3 diff = instPos - refPos;
-								if (glm::dot(diff, diff) > cullDistSq) continue;
+								const f32 distanceSq = glm::dot(diff, diff);
+								if (distanceSq > cullDistSq) continue;
+								if (fadeWidth > 0.0f && distanceSq > fadeStart * fadeStart)
+									distanceFade = std::clamp(1.0f - (layer.CullDistance - std::sqrt(distanceSq)) / fadeWidth, 0.0f, 1.0f);
 							}
 
 							StaticDrawCommand cmd;
@@ -850,6 +860,7 @@ void TerrainSystem::OnSubmit(entt::registry& registry, const vector<Scene*>& act
 							cmd.objectId = { sceneHash, entityId, 0x10000u + static_cast<uint32>(idx) };
 							cmd.pickingId = pickingId;
 							cmd.receiveDecals = false;
+							cmd.distanceFade = distanceFade;
 							renderer.SubmitStatic(cmd, target.pass->GetID());
 						}
 					}

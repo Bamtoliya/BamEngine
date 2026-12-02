@@ -2,6 +2,12 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-03] 식생 렌더링 F1 코드 반영
+
+- 기본 및 Surface ShaderGraph G-Buffer의 뒷면 노멀을 보정하고, 머티리얼의 셰이딩 모델을 `MaterialConstants`의 기존 비트 필드로 전달한다. 인스턴스는 기본 머티리얼 값을 상속한다.
+- 식생 레이어의 선택적 거리 페이드를 정적 인스턴스 데이터에 담아 G-Buffer와 기본 Masked 섀도맵에서 디더링한다. `MaterialConstants` 48바이트와 `InstanceData` 96바이트를 유지한다.
+- 정적으로 셰이더 연결과 비트 구성을 대조하고 `ShaderGraphCheck`에 소스 출력 및 상수 버퍼 캐시 회귀 검사를 추가했다. 빌드·CTest 및 Scene View·PIE·Client 확인은 사용자 검증 대기 중이다. [F1 계획 및 제한](EnvironmentAndFoliageAdvancementPlan.md#phase-f1-셰이더-기반-기본-입체감-양면-노멀-반전--subsurface--dithered-fade)
+
 ### [2026-12-03] 뭉게구름 밀도와 가장자리 조정
 
 - `cloud.hlsli`의 기본 밀도 임계값을 높여 덩어리 사이에 남는 옅은 밀도를 줄이고, 저밀도 경계를 부드럽게 감쇠했다. 카메라와 태양광 투과가 같은 기본 밀도식을 사용한다.

@@ -15,6 +15,7 @@ struct VS_OUTPUT
     float4 Position : SV_POSITION;
     float2 TexCoord : TEXCOORD0;
     float4 Color : COLOR0;
+    nointerpolation float DistanceFade : TEXCOORD8;
 };
 
 struct ObjectData
@@ -54,5 +55,6 @@ VS_OUTPUT main(VS_INPUT input)
     output.Position = mul(commonData.ViewProjection, worldPosition);
     output.TexCoord = input.TexCoord;
     output.Color = input.Color;
+    output.DistanceFade = 0.0f;
     return output;
 }

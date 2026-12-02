@@ -14,6 +14,7 @@ struct VS_OUTPUT
     float4 Position : SV_POSITION;
     float2 TexCoord : TEXCOORD0;
     float4 Color : COLOR0;
+    nointerpolation float DistanceFade : TEXCOORD8;
 };
 
 VS_OUTPUT main(VS_INPUT input, uint instanceId : SV_InstanceID)
@@ -23,5 +24,6 @@ VS_OUTPUT main(VS_INPUT input, uint instanceId : SV_InstanceID)
     output.Position = mul(commonData.ViewProjection, worldPosition);
     output.TexCoord = input.TexCoord;
     output.Color = input.Color;
+    output.DistanceFade = g_Instances[instanceId].PickingData.z;
     return output;
 }

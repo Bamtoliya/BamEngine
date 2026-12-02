@@ -72,6 +72,18 @@ enum class EMaterialFeatureFlags : uint32
 	HasEmissive = 1 << 3, // 슬롯 3: Emissive Map
 };
 ENABLE_BITMASK_OPERATORS(EMaterialFeatureFlags)
+ENUM()
+enum class EShadingModel : uint8
+{
+	DefaultLit = 0,
+	Unlit = 1,
+	Toon = 2,
+	Subsurface = 3,
+};
+
+// shading_flags.hlsli의 MATERIAL_SHADING_MODEL_SHIFT 및 SHADING_MODEL_*와 일치한다.
+inline constexpr uint32 MATERIAL_SHADING_MODEL_SHIFT = 16u;
+
 // 2. HLSL 16바이트 정렬을 준수하는 머티리얼 상수 버퍼 구조체 (총 48바이트)
 struct MaterialConstants
 {
@@ -365,6 +377,7 @@ public:
 	virtual ERenderPassType GetPrimaryPassType() const { return m_PrimaryPassType; }
 	virtual EMaterialDomain GetDomain() const { return m_Domain; }
 	void SetDomain(EMaterialDomain domain) { m_Domain = domain; }
+	virtual EShadingModel GetShadingModel() const { return m_ShadingModel; }
 	virtual EBlendMode GetBlendMode() const { return m_BlendMode; }
 	virtual ECullMode GetCullMode() const { return m_CullMode; }
 	virtual EFrontFace GetFrontFace() const { return m_FrontFace; }
@@ -373,6 +386,7 @@ public:
 	virtual ECompareOp GetDepthCompareOp() const { return m_DepthCompareOp; }
 public:
 	virtual void SetPrimaryPassType(ERenderPassType passType) { m_PrimaryPassType = passType; }
+	void SetShadingModel(EShadingModel model) { m_ShadingModel = model; MarkConstantBlobDirty(); }
 	virtual void SetBlendMode(EBlendMode mode) { m_BlendMode = mode; MarkConstantBlobDirty(); }
 	virtual void SetCullMode(ECullMode mode) { m_CullMode = mode; }
 	virtual void SetFrontFace(EFrontFace mode) { m_FrontFace = mode; }
@@ -443,6 +457,8 @@ protected:
 	// 셰이더 그래프가 만드는 표면 종류. 값이 없던 이전 머티리얼은 Surface다.
 	PROPERTY(EDITABLE, ALLOW_MISSING, CATEGORY("CATEGORY_PIPELINE"), DISPLAY_NAME("PROP_MATERIAL_DOMAIN"))
 	EMaterialDomain m_Domain = { EMaterialDomain::Surface };
+	PROPERTY(EDITABLE, ALLOW_MISSING, CATEGORY("CATEGORY_PIPELINE"), DISPLAY_NAME("PROP_MATERIAL_SHADING_MODEL"))
+	EShadingModel m_ShadingModel = EShadingModel::DefaultLit;
 	PROPERTY(EDITABLE, CATEGORY("CATEGORY_PIPELINE"), DISPLAY_NAME("PROP_BLEND_MODE"))
 	EBlendMode m_BlendMode = { EBlendMode::Opaque };
 	PROPERTY(EDITABLE, CATEGORY("CATEGORY_PIPELINE"), DISPLAY_NAME("PROP_CULL_MODE"))

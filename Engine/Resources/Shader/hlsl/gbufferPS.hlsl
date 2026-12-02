@@ -10,6 +10,7 @@ struct PS_INPUT
 	float4 Color : COLOR0;
 	nointerpolation float PickingId : TEXCOORD5;
 	nointerpolation float NoDecals : TEXCOORD6; // 1이면 FLAG_RECEIVE_DECALS를 뺀다
+	nointerpolation float DistanceFade : TEXCOORD8;
 };
 
 struct PS_OUTPUT
@@ -43,8 +44,11 @@ Texture2D emissiveMap : register(t3, space1); // Emission RGB
 
 SamplerState materialSampler : register(s0, space1);
 
-PS_OUTPUT main(PS_INPUT input)
+PS_OUTPUT main(PS_INPUT input, bool isFrontFace : SV_IsFrontFace)
 {
+	if (IsDistanceFadeDiscarded(input.DistanceFade, input.Position.xy))
+		discard;
+
 	PS_OUTPUT output;
 
 	// 1. Albedo (Diffuse)
@@ -58,7 +62,7 @@ PS_OUTPUT main(PS_INPUT input)
 		discard;
 
 	// 2. 법선 계산 (Normal)
-	float3 N = normalize(input.Normal);
+	float3 N = normalize(isFrontFace ? input.Normal : -input.Normal);
 	float3 worldNormal = N;
 	[branch]
 	if (gMaterial.materialFlags & FLAG_HAS_NORMAL_MAP)
@@ -101,7 +105,7 @@ PS_OUTPUT main(PS_INPUT input)
 	uint defaultMeshFlags = FLAG_RECEIVE_SHADOWS | FLAG_APPLY_SSAO | (input.NoDecals > 0.5f ? 0u : FLAG_RECEIVE_DECALS);
 
 	output.Diffuse = diffuse;
-	output.Normal = float4(worldNormal * 0.5f + 0.5f, PackShadingData(SHADING_MODEL_DEFAULT_LIT, defaultMeshFlags));
+	output.Normal = float4(worldNormal * 0.5f + 0.5f, PackShadingData(GetMaterialShadingModel(gMaterial.materialFlags), defaultMeshFlags));
 	output.PBR = float4(roughness, metallic, cavity, ao);
 	output.Emission = float4(emission, 1.0f);
 	output.Position = float4(input.WorldPos, input.PickingId);

@@ -1101,6 +1101,7 @@ float4 Color : COLOR0;
 nointerpolation float PickingId : TEXCOORD5;
 nointerpolation float NoDecals : TEXCOORD6;
 nointerpolation float4 CustomData : TEXCOORD7;
+nointerpolation float DistanceFade : TEXCOORD8;
 };
 
 #include "instanceData.hlsli"
@@ -1136,6 +1137,7 @@ output.Color = input.Color;
 output.PickingId = g_Instances[instanceId].PickingData.x;
 output.NoDecals = g_Instances[instanceId].PickingData.y;
 output.CustomData = g_Instances[instanceId].CustomData;
+output.DistanceFade = g_Instances[instanceId].PickingData.z;
 
 return output;
 }
@@ -1385,6 +1387,7 @@ float4 Color : COLOR0;
 nointerpolation float PickingId : TEXCOORD5;
 nointerpolation float NoDecals : TEXCOORD6;
 nointerpolation float4 CustomData : TEXCOORD7;
+nointerpolation float DistanceFade : TEXCOORD8;
 };
 
 struct PS_OUTPUT
@@ -1397,8 +1400,10 @@ float4 Position : SV_TARGET4;
 };
 
 )" + materialConstantsBlock + BuildGraphTextureHlsl(graph, useMaterialTexture) + R"(
-PS_OUTPUT main(PS_INPUT input)
+PS_OUTPUT main(PS_INPUT input, bool isFrontFace : SV_IsFrontFace)
 {
+if (IsDistanceFadeDiscarded(input.DistanceFade, input.Position.xy)) discard;
+if (!isFrontFace) input.Normal = -input.Normal;
 PS_OUTPUT output;
 float4 diffuse = ()" + baseColor + R"() * input.Color;
 )" + materialDiffuseSample + opacityMaskClip + R"(
@@ -1414,7 +1419,7 @@ float3 emission = )" + emissive + R"(;
 uint defaultMeshFlags = FLAG_RECEIVE_SHADOWS | FLAG_APPLY_SSAO | (input.NoDecals > 0.5f ? 0u : FLAG_RECEIVE_DECALS);
 
 output.Diffuse = diffuse;
-output.Normal = float4(N * 0.5f + 0.5f, PackShadingData(SHADING_MODEL_DEFAULT_LIT, defaultMeshFlags));
+output.Normal = float4(N * 0.5f + 0.5f, PackShadingData(GetMaterialShadingModel(gMaterial.materialFlags), defaultMeshFlags));
 output.PBR = float4(roughness, metallic, cavity, ao);
 output.Emission = float4(emission, 1.0f);
 output.Position = float4(input.WorldPos, input.PickingId);
