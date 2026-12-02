@@ -79,12 +79,12 @@ float HenyeyGreensteinPhase(float cosAngle, float g)
     return (1.0f - g2) / (4.0f * CLOUD_PI * pow(max(1.0f + g2 - 2.0f * g * cosAngle, 0.0001f), 1.5f));
 }
 
-// 언리얼 적운(Cumulus) 전형의 높이별 그래디언트
-// 언리얼 적운(Cumulus) 전형의 높이별 그래디언트 (밑면 평평, 윗면 둥근 돔)
-float CumulusHeightGradient(float h, float cloudTop)
+float CumulusHeightGradient(float h, float cloudTop, float baseNoise)
 {
     float baseCut = smoothstep(0.0f, 0.15f, h);
-    float topRound = 1.0f - smoothstep(cloudTop * 0.65f, cloudTop, h);
+    // 약한 형상은 윗면에서 먼저 옅어지고, 짙은 봉우리는 밀도를 더 높은 곳까지 유지한다.
+    float topFadeStart = cloudTop * lerp(0.50f, 0.75f, smoothstep(0.35f, 0.65f, baseNoise));
+    float topRound = 1.0f - smoothstep(topFadeStart, cloudTop, h);
     return baseCut * topRound;
 }
 
@@ -110,11 +110,10 @@ float SampleCloudDensity(
     float localCoverage = saturate(weather.r * (cloud.CloudCoverage * 1.6f) + growth);
     if (cloud.CloudCoverage <= 0.0f || localCoverage <= 0.04f) return 0.0f;
     float cloudTop = max(weather.g, 0.5f);
-    float heightGrad = CumulusHeightGradient(h, cloudTop);
-    if (heightGrad <= 0.001f) return 0.0f;
+    if (h >= cloudTop) return 0.0f;
     float3 warp = (evolution.gba - 0.5f) * 0.15f;
     float baseNoise = baseShapeTex.SampleLevel(smp, shapeCoord + warp, 0).r;
-    float baseShape = baseNoise * heightGrad;
+    float baseShape = baseNoise * CumulusHeightGradient(h, cloudTop, baseNoise);
     // 낮은 밀도가 뭉게구름 덩어리 사이를 잇지 않도록 기본 형상을 더 깊게 깎는다.
     float densityCutoff = (1.0f - localCoverage) * 0.60f;
     float cloudShape = saturate((baseShape - densityCutoff) / (1.0f - densityCutoff));

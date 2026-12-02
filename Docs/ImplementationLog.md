@@ -2,6 +2,11 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-03] 뭉게구름 윗면의 높이 감쇠 조정
+
+- 윗면 밀도 감쇠 시작점을 웨더 맵 꼭대기 높이의 고정 65%에서 50~75%로 바꿨다. 기존 3D 형상 노이즈가 낮은 곳은 더 일찍 옅어지고 높은 곳은 밀도를 더 오래 유지한다. 시선과 태양광 투과에 함께 적용된다.
+- 정적으로 밑면 감쇠식과 웨더 맵 상한을 유지하고 새 텍스처 샘플링 지점을 추가하지 않았음을 확인했다. 셰이더 빌드, Sponza 윗면의 전후 화면, 역광과 GPU 시간은 미검증이다. [환경 조명 레퍼런스](EnvironmentLightingReference.md#45-volumetric-cloud-volumetriccloudcomponent)
+
 ### [2026-12-03] 대기 산란의 원거리 구름 그림자 비용 감소
 
 - 대기 샘플의 지표 기준 고도와 구름층 상단의 행성 중심 기준 반지름을 비교하던 조건을 제거했다. 대기 산란에만 쓰는 추가 구름 마칭은 카메라 거리 20~30km에서 영향도를 줄이고 30km부터 생략한다.
