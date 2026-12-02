@@ -9,6 +9,8 @@
 
 BEGIN(Engine)
 
+class Scene;
+
 // 장면 깊이가 필요한 효과(피사계 심도)가 읽는 입력. G-Buffer가 없는 썸네일·프리뷰는 넘기지 않는다.
 struct PostProcessSceneInputs
 {
@@ -19,6 +21,8 @@ struct PostProcessSceneInputs
 	std::optional<DepthOfFieldSettings> CameraDepthOfField;
 	wstring NormalRT;    // G-Buffer 월드 법선(선택). 비어 있으면 위치 버퍼에서 법선을 근사한다.
 	wstring TranslucentDepthRT; // 가장 앞 반투명 표면의 시선 거리(선택, R32_FLOAT, 0이면 반투명 없음). 비어 있으면 G-Buffer 깊이만 쓴다.
+	wstring DirectionalShadowRT;
+	Scene* SourceScene = nullptr; // Execute 중 장면 설정을 읽을 때만 사용한다.
 
 	bool IsValid() const { return !PositionRT.empty() && !DiffuseRT.empty(); }
 };

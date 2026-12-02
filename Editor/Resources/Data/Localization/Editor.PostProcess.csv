@@ -59,3 +59,11 @@ PostProcess,Vignette,Vignette,비네팅
 ,OUTLINE_NORMAL_THRESHOLD,Normal Threshold,법선 임계값
 ,OUTLINE_COLOR,Outline Color,외곽선 색상
 ,OUTLINE_INTENSITY,Intensity,강도
+,POST_PROCESS_VOLUMETRIC_ATMOSPHERE,Volumetric Atmosphere,볼류메트릭 대기 효과
+,ATMOSPHERE_FOG_DENSITY,Fog Density,안개 밀도
+,ATMOSPHERE_FOG_HEIGHT,Fog Height,안개 기준 높이
+,ATMOSPHERE_HEIGHT_FALLOFF,Height Falloff,높이 감쇠
+,ATMOSPHERE_MAX_DISTANCE,Maximum Distance,최대 거리
+,ATMOSPHERE_SUN_SCATTERING,Sun Scattering,태양광 산란
+,ATMOSPHERE_FLARE_INTENSITY,Flare Intensity,플레어 강도
+,ATMOSPHERE_FOG_COLOR,Fog Color,안개 색상

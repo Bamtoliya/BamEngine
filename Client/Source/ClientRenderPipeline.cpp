@@ -191,7 +191,8 @@ void Client::ClientRenderPipeline::Submit(const CameraBuffer& camera, Engine::Sc
     {
         // 피사계 심도·아웃라인 등이 읽는 장면 입력(G-Buffer 위치·알베도·법선)
         const auto& inputs = m_Passes.GetLightingInputs();
-        m_PostProcess.SetSceneInputs({ inputs[4], inputs[0], camera, depthOfField, inputs[1], m_SceneRenderer.GetTranslucentDepthRTName() });
+        m_PostProcess.SetSceneInputs({ inputs[4], inputs[0], camera, depthOfField, inputs[1],
+            m_SceneRenderer.GetTranslucentDepthRTName(), inputs.back(), &scene });
         color = m_PostProcess.Execute(dt, color);
     }
 

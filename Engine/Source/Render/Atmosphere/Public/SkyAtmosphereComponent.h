@@ -5,6 +5,7 @@
 #include "Types.h"
 #include "ResourceHandle.h"
 #include "Texture.h"
+#include <cmath>
 
 namespace Engine
 {
@@ -96,5 +97,13 @@ namespace Engine
 
         PROPERTY(EDITABLE, ALLOW_MISSING, CATEGORY("CATEGORY_AMBIENT"), DISPLAY_NAME("PROP_SHADOW_AMBIENT_FLOOR"), RANGE(0.0f, 1.0f, 0.01f))
         f32 ShadowAmbientFloor = 0.15f;
+
+        [[nodiscard]] vec3 GetSunDirection() const
+        {
+            const f32 hour = glm::radians((TimeOfDay - 12.0f) * 15.0f);
+            const f32 latitude = glm::radians(Latitude);
+            return glm::normalize(vec3(std::sin(hour), std::cos(hour) * std::cos(latitude),
+                -std::cos(hour) * std::sin(latitude)));
+        }
     };
 }

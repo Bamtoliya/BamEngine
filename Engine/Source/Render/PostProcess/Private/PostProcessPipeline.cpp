@@ -9,6 +9,7 @@
 #include "AutoExposureEffect.h"
 #include "DepthOfFieldEffect.h"
 #include "OutlineEffect.h"
+#include "AtmosphereEffect.h"
 #include "PostProcessOrder.h"
 #include <archive/JsonArchive.h>
 
@@ -24,6 +25,10 @@ void PostProcessPipeline::Initialize(const wstring& prefix)
 {
 	m_Prefix = prefix;
 	ResourceManager& rm = ResourceManager::Get();
+
+	auto* atmosphere = new AtmosphereEffect();
+	atmosphere->Initialize(prefix);
+	AddEffect(atmosphere);
 
 	// 0. 자동 노출 등록. 블룸 임계값이 노출을 맞춘 값에 적용되도록 블룸보다 앞에 둔다.
 	AutoExposureEffect* autoExposureEffect = new AutoExposureEffect();

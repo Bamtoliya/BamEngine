@@ -28,9 +28,7 @@ void SkyAtmosphereSystem::OnUpdate(entt::registry& globalRegistry, const std::ve
 			}
 
 			// 2. 태양 각도 계산
-			f32 hourAngle = (sky.TimeOfDay - 12.0f) * (glm::pi<float>() / 12.0f);
-			f32 latRad = glm::radians(sky.Latitude);
-			vec3 toSun = glm::normalize(vec3(std::sin(hourAngle), std::cos(hourAngle) * std::cos(latRad), -std::cos(hourAngle) * std::sin(latRad)));
+			const vec3 toSun = sky.GetSunDirection();
 
 			// 3. Directional Light Transform 회전 동기화
 			if (sky.AutoSyncDirectionalLight)

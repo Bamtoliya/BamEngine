@@ -1,0 +1,245 @@
+#include "AtmosphereEffect.h"
+#include "ComponentEnable.h"
+#include "LightComponent.h"
+#include "LightManager.h"
+#include "PipelineManager.h"
+#include "PlatformPath.h"
+#include "PostProcessPipeline.h"
+#include "Renderer.h"
+#include "RenderTargetManager.h"
+#include "ResourceManager.h"
+#include "SamplerManager.h"
+#include "Scene.h"
+#include "Shader.h"
+#include "SkyAtmosphereComponent.h"
+#include <cmath>
+#include <cstring>
+
+namespace
+{
+	struct AtmosphereParams
+	{
+		vec4 FogSettings{ 0.0f }; // 밀도, 높이, 높이 감쇠, 최대 거리
+		vec4 FogColorAndScattering{ 0.0f };
+		vec4 LightDirectionAndIntensity{ 0.0f };
+		vec4 LightColor{ 0.0f };
+		vec4 Flare{ 0.0f }; // 태양 UV, 강도, 화면 종횡비
+		vec4 FlareColorAndRadius{ 0.0f };
+		mat4 ShadowMatrices[MAX_SHADOW_CASCADES]{};
+		vec4 ShadowSplitsAndBias{ 0.0f };
+	};
+	static_assert(MAX_SHADOW_CASCADES == 3);
+	static_assert(offsetof(AtmosphereParams, ShadowMatrices) == 96);
+	static_assert(offsetof(AtmosphereParams, ShadowSplitsAndBias) == 288);
+	static_assert(sizeof(AtmosphereParams) == 304);
+}
+
+Engine::AtmosphereEffect::AtmosphereEffect()
+	: IPostProcessEffect(L"Volumetric Atmosphere", "POST_PROCESS_VOLUMETRIC_ATMOSPHERE")
+{
+	const auto addFloat = [this](const char* name, f32 value, f32 minValue, f32 maxValue, const char* key)
+	{
+		m_Parameters.emplace(name, MaterialParameter(EMaterialParameterType::Float, &value, sizeof(value), 0,
+			minValue, maxValue, key));
+	};
+	addFloat("FogDensity", 0.025f, 0.0f, 1.0f, "ATMOSPHERE_FOG_DENSITY");
+	addFloat("FogHeight", 0.0f, -5000.0f, 5000.0f, "ATMOSPHERE_FOG_HEIGHT");
+	addFloat("HeightFalloff", 0.15f, 0.0f, 2.0f, "ATMOSPHERE_HEIGHT_FALLOFF");
+	addFloat("MaxDistance", 80.0f, 1.0f, 1000.0f, "ATMOSPHERE_MAX_DISTANCE");
+	addFloat("SunScattering", 0.35f, 0.0f, 2.0f, "ATMOSPHERE_SUN_SCATTERING");
+	addFloat("FlareIntensity", 0.15f, 0.0f, 2.0f, "ATMOSPHERE_FLARE_INTENSITY");
+	const vec3 color(0.67f, 0.75f, 0.81f);
+	m_Parameters.emplace("FogColor", MaterialParameter(EMaterialParameterType::Float3, &color, sizeof(color),
+		0, 0.0f, 1.0f, "ATMOSPHERE_FOG_COLOR", true));
+}
+
+void Engine::AtmosphereEffect::Initialize(const wstring&)
+{
+	if (Renderer::Get().GetRHIType() != ERHIType::DirectX12)
+		return;
+
+	auto& resources = ResourceManager::Get();
+	const auto vs = resources.GetResourceHandle<Shader>(L"FullscreenQuadVS");
+	auto ps = resources.GetResourceHandle<Shader>(L"PostProcess_AtmospherePS");
+	if (!ps.Get())
+	{
+		ShaderDesc desc{};
+		desc.Key = L"PostProcess_AtmospherePS";
+		desc.dxilPath = (PlatformPath::GetEngineResourceRoot() / "Shader/bin/dxil/postProcessAtmospherePS.cso").wstring();
+		desc.Path = desc.dxilPath;
+		desc.shaderType = EShaderType::Fragment;
+		ps = resources.LoadResource<Shader>(&desc);
+	}
+	if (!vs.Get() || !ps.Get() || !vs->GetRHIShader() || !ps->GetRHIShader())
+		return;
+
+	RHIPipelineDesc desc{};
+	desc.pipelineType = EPipelineType::Graphics;
+	desc.vertexShader = vs->GetRHIShader();
+	desc.pixelShader = ps->GetRHIShader();
+	desc.colorAttachmentCount = 1;
+	desc.colorAttachmentFormats[0] = PostProcessPipeline::HdrFormat;
+	desc.depthStencilAttachmentFormat = ETextureFormat::UNKNOWN;
+	desc.depthStencilState.depthTestEnable = false;
+	desc.depthStencilState.depthWriteEnable = false;
+	desc.topology = ETopology::TriangleList;
+	desc.cullMode = ECullMode::None;
+	desc.blendState = BlendState(EBlendMode::None);
+	m_Pipeline = PipelineManager::Get().GetOrCreatePipeline(desc);
+}
+
+void Engine::AtmosphereEffect::SetFloat(const string& name, f32 value)
+{
+	const auto param = m_Parameters.find(name);
+	if (param == m_Parameters.end() || param->second.type != EMaterialParameterType::Float || !std::isfinite(value))
+		return;
+	value = glm::clamp(value, param->second.minValue, param->second.maxValue);
+	std::memcpy(param->second.data.data(), &value, sizeof(value));
+}
+
+void Engine::AtmosphereEffect::SetFloat3(const string& name, const vec3& value)
+{
+	const auto param = m_Parameters.find(name);
+	if (param == m_Parameters.end() || param->second.type != EMaterialParameterType::Float3 ||
+		!std::isfinite(value.x) || !std::isfinite(value.y) || !std::isfinite(value.z))
+		return;
+	const vec3 color = glm::clamp(value, vec3(0.0f), vec3(1.0f));
+	std::memcpy(param->second.data.data(), &color, sizeof(color));
+}
+
+void Engine::AtmosphereEffect::ResetParameter(const string& name)
+{
+	if (const auto param = m_Parameters.find(name); param != m_Parameters.end())
+		param->second.data = param->second.defaultValue;
+}
+
+void Engine::AtmosphereEffect::ResetAllParameters()
+{
+	for (auto& [name, param] : m_Parameters)
+		param.data = param.defaultValue;
+}
+
+Engine::f32 Engine::AtmosphereEffect::ReadFloat(const char* name) const
+{
+	f32 value{};
+	std::memcpy(&value, m_Parameters.at(name).data.data(), sizeof(value));
+	return value;
+}
+
+Engine::EResult Engine::AtmosphereEffect::SubmitPass(f32, RenderPassID passID, const wstring& sourceRT)
+{
+	if (!m_Pipeline || !m_Pipeline->GetNativeHandle() || !m_Inputs || !m_Inputs->IsValid() || !m_Inputs->SourceScene)
+		return EResult::Fail;
+
+	auto& targets = RenderTargetManager::Get();
+	const auto* src = targets.GetRenderTarget(sourceRT);
+	const auto* pos = targets.GetRenderTarget(m_Inputs->PositionRT);
+	const auto* diffuse = targets.GetRenderTarget(m_Inputs->DiffuseRT);
+	if (!src || !src->GetTexture() || !src->GetWidth() || !src->GetHeight() ||
+		!pos || !pos->GetTexture() || !diffuse || !diffuse->GetTexture())
+		return EResult::Fail;
+
+	AtmosphereParams params{};
+	params.FogSettings = vec4(ReadFloat("FogDensity"), ReadFloat("FogHeight"), ReadFloat("HeightFalloff"), ReadFloat("MaxDistance"));
+	vec3 fogColor{};
+	std::memcpy(&fogColor, m_Parameters.at("FogColor").data.data(), sizeof(fogColor));
+	params.FogColorAndScattering = vec4(fogColor, ReadFloat("SunScattering"));
+
+	auto& world = m_Inputs->SourceScene->GetRegistry();
+	const LightComponent* primaryLight = nullptr;
+	bool wantsDirectionalShadow = false;
+	if (params.FogSettings.x > 0.0f && params.FogColorAndScattering.w > 0.0f)
+	{
+		const uint32 shadowFlags = static_cast<uint32>(ELightFlags::CastShadows | ELightFlags::UseInDeferredRendering);
+		for (auto [entity, light] : world.view<LightComponent>().each())
+		{
+			if (light.LightType != ELightType::Directional || !IsComponentEnabled(world, entity, light))
+				continue;
+			const auto gpu = light.GetGPULightDesc();
+			if (!gpu || (primaryLight && (gpu->PackedFlags & shadowFlags) != shadowFlags))
+				continue;
+			primaryLight = &light;
+			params.LightDirectionAndIntensity = vec4(-gpu->Direction, glm::max(gpu->Intensity, 0.0f));
+			params.LightColor = vec4(gpu->Color, 0.0f);
+			wantsDirectionalShadow = (gpu->PackedFlags & shadowFlags) == shadowFlags;
+			if (wantsDirectionalShadow)
+				break;
+		}
+	}
+
+	const CameraBuffer camera = m_Inputs->Camera;
+	const f32 flareIntensity = ReadFloat("FlareIntensity");
+	if (flareIntensity > 0.0f)
+	{
+		for (auto [entity, sky] : world.view<SkyAtmosphereComponent>().each())
+		{
+			if (!IsComponentEnabled(world, entity, sky))
+				continue;
+			const vec3 sun = sky.GetSunDirection();
+			const vec4 clip = camera.viewProjMatrix * vec4(sun, 0.0f);
+			if (sun.y > 0.0f && clip.w > 0.001f)
+			{
+				const vec2 uv = vec2(clip) / clip.w * vec2(0.5f, -0.5f) + 0.5f;
+				const f32 edge = glm::min(glm::min(uv.x, uv.y), 1.0f - glm::max(uv.x, uv.y));
+				params.Flare = vec4(uv, flareIntensity * glm::smoothstep(0.0f, 0.07f, edge),
+					static_cast<f32>(src->GetWidth()) / static_cast<f32>(src->GetHeight()));
+				const f32 sunRadius = glm::clamp(std::sqrt(glm::max(sky.SunSize, 0.001f) * 0.5f) *
+					std::abs(camera.projMatrix[1][1]) * 0.5f, 0.006f, 0.09f);
+				params.FlareColorAndRadius = vec4(sky.CustomSunColor, sunRadius);
+				if (sky.AutoSyncDirectionalLight)
+				{
+					for (auto [lightEntity, light] : world.view<LightComponent>().each())
+					{
+						if (light.LightType != ELightType::Directional || !IsComponentEnabled(world, lightEntity, light))
+							continue;
+						params.FlareColorAndRadius = vec4(light.Color, sunRadius);
+						break;
+					}
+				}
+			}
+			break;
+		}
+	}
+	if (params.FogSettings.x <= 0.0f && params.Flare.z <= 0.0f)
+		return EResult::Fail;
+
+	const wstring shadowName = wantsDirectionalShadow ? m_Inputs->DirectionalShadowRT : wstring{};
+	Renderer::Get().SubmitCustomCommand(
+		[pipeline = m_Pipeline, sourceRT, posName = m_Inputs->PositionRT, diffuseName = m_Inputs->DiffuseRT, shadowName, camera, params]
+		(f32, RenderPass*) mutable -> EResult
+		{
+			auto& targets = RenderTargetManager::Get();
+			const auto* src = targets.GetRenderTarget(sourceRT);
+			const auto* pos = targets.GetRenderTarget(posName);
+			const auto* diffuse = targets.GetRenderTarget(diffuseName);
+			if (!src || !src->GetTexture() || !pos || !pos->GetTexture() || !diffuse || !diffuse->GetTexture())
+				return EResult::Fail;
+
+			auto* shadow = !shadowName.empty() ? targets.GetRenderTarget(shadowName) : nullptr;
+			auto* shadowTexture = src->GetTexture();
+			if (shadow && shadow->GetTexture() && LightManager::IsCreated() && LightManager::Get().HasDirectionalShadow())
+			{
+				const auto shadowData = LightManager::Get().GetShadowData(camera);
+				for (uint32 i = 0; i < MAX_SHADOW_CASCADES; ++i)
+					params.ShadowMatrices[i] = shadowData.LightViewProjMatrices[i];
+				params.ShadowSplitsAndBias = vec4(vec3(shadowData.CascadeSplits), shadowData.ShadowParams.x);
+				shadowTexture = shadow->GetTexture();
+			}
+
+			SamplerDesc desc{};
+			desc.MinFilter = desc.MagFilter = desc.MipFilter = ESamplerFilter::Point;
+			desc.AddressU = desc.AddressV = desc.AddressW = ESamplerAddressMode::Clamp;
+			auto* sampler = SamplerManager::Get().GetOrCreateSampler(desc);
+			auto* rhi = Renderer::Get().GetRHI();
+			constexpr uint32 slot = MAX_MATERIAL_TEXTURE_SLOTS;
+			if (!sampler || IsFailure(rhi->BindTextureSampler(src->GetTexture(), sampler, slot)) ||
+				IsFailure(rhi->BindTextureSampler(pos->GetTexture(), sampler, slot + 1)) ||
+				IsFailure(rhi->BindTextureSampler(diffuse->GetTexture(), sampler, slot + 2)) ||
+				IsFailure(rhi->BindTextureSampler(shadowTexture, sampler, slot + 3)) ||
+				IsFailure(rhi->BindConstantBuffer(&camera, sizeof(camera), 0)) ||
+				IsFailure(rhi->BindConstantBuffer(&params, sizeof(params), 2)) || IsFailure(rhi->BindPipeline(pipeline)))
+				return EResult::Fail;
+			return rhi->Draw(3);
+		}, passID);
+	return EResult::Success;
+}

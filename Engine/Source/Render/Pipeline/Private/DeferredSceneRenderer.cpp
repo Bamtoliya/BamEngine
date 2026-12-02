@@ -685,10 +685,7 @@ Engine::SkyAtmosphereData Engine::DeferredSceneRenderer::BuildSkyAtmosphereData(
 	{
 		if (!IsComponentEnabled(registry, e, sky)) continue;
 
-		f32 hourAngle = (sky.TimeOfDay - 12.0f) * (glm::pi<float>() / 12.0f);
-		f32 latRad = glm::radians(sky.Latitude);
-		vec3 toSun = glm::normalize(vec3(std::sin(hourAngle), std::cos(hourAngle) * std::cos(latRad), -std::cos(hourAngle) * std::sin(latRad)));
-		skyData.SunDirection = toSun;
+		skyData.SunDirection = sky.GetSunDirection();
 		skyData.ZenithColor = sky.ZenithColor;
 		skyData.HorizonColor = sky.HorizonColor;
 		skyData.GroundColor = sky.GroundColor;

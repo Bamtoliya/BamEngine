@@ -427,7 +427,10 @@ void SceneViewportPanel::Update(f32 dt)
 		currentRT = m_OwnedRTNames[0];
 	// 피사계 심도·아웃라인 등이 읽는 장면 입력. 씬 뷰는 카메라 덮어쓰기를 쓰지 않고 후처리 값만 쓴다.
 	if (cameraBuffer.has_value())
-		m_PostProcessChain.GetPipeline().SetSceneInputs({ m_Pipeline.GetPositionRTName(), m_Pipeline.GetDiffuseRTName(), *cameraBuffer, std::nullopt, m_Pipeline.GetNormalRTName(), m_Pipeline.GetTranslucentDepthRTName() });
+		m_PostProcessChain.GetPipeline().SetSceneInputs({ m_Pipeline.GetPositionRTName(), m_Pipeline.GetDiffuseRTName(), *cameraBuffer,
+			std::nullopt, m_Pipeline.GetNormalRTName(), m_Pipeline.GetTranslucentDepthRTName(),
+			isPassEnabled(m_LightingPassID) && isPassEnabled(m_Pipeline.GetShadowPassID()) ?
+				m_Pipeline.GetShadowDepthRTName() : wstring{}, isPassEnabled(m_LightingPassID) ? activeScene : nullptr });
 	SubmitPostProcessPass(dt, ppSlot, currentRT);
 	if (isPassEnabled(m_UIOverlayPassID))
 		SubmitUIOverlayPass(currentRT);
