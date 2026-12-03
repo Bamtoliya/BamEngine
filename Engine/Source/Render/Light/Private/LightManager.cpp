@@ -86,7 +86,6 @@ EResult LightManager::UpdateLightBuffer(Scene* targetScene)
 	m_HasPointShadow = false;
 	m_SpotShadowParams = vec4(0.0f);
 	m_PointShadowParams = vec4(0.0f);
-	m_PointShadowPosRange = vec4(0.0f);
 	std::vector<Scene*> scenesToQuery;
 	if (targetScene)
 	{
@@ -142,7 +141,6 @@ EResult LightManager::UpdateLightBuffer(Scene* targetScene)
 				}
 				if (allFacesCollected)
 				{
-					m_PointShadowPosRange = vec4(optGpuLight->Position, glm::max(optGpuLight->Range, 0.1f));
 					m_PointShadowParams = vec4(light.ShadowBias, light.ShadowSlopeBias, light.ShadowNormalBias, 1.0f);
 					m_HasPointShadow = true;
 				}
@@ -178,7 +176,12 @@ void LightManager::AddShadowLight(ShadowLightSet& set, const LightComponent& lig
 	case ELightType::Point: owner = &set.PointLight; break;
 	default: return;
 	}
-	if (*owner == INVALID_SHADOW_LIGHT) *owner = lightIndex;
+	if (*owner == INVALID_SHADOW_LIGHT)
+	{
+		*owner = lightIndex;
+		if (light.LightType == ELightType::Point)
+			set.PointShadowPosRange = vec4(gpuLight.Position, glm::max(gpuLight.Range, 0.1f));
+	}
 	set.Lights.push_back({ lightIndex, light.RaytracedShadow, gpuLight.SourceSize });
 }
 
@@ -261,7 +264,7 @@ LightShadowData LightManager::GetShadowData(const CameraBuffer& view) const
 	if (m_HasPointShadow)
 	{
 		data.PointShadowParams = m_PointShadowParams;
-		data.PointShadowPosRange = m_PointShadowPosRange;
+		data.PointShadowPosRange = m_ShadowLights.PointShadowPosRange;
 	}
 
 	return data;
