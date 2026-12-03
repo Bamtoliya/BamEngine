@@ -100,6 +100,8 @@ void PerfCaptureRecorder::Sample(f32 dt)
     row.CPUMs = frame.TotalCPUTimeMs;
     row.GPUMs = frame.TotalGPUTimeMs;
     row.TerrainSubmitCPUMs = frame.TerrainSubmitCPUTimeMs;
+    row.FoliagePrepareCPUMs = frame.FoliagePrepareCPUTimeMs;
+    row.FoliagePassSubmitCPUMs = frame.FoliagePassSubmitCPUTimeMs;
     row.DrawCalls = frame.DrawCalls;
     row.IndexedDrawCalls = frame.IndexedDrawCalls;
     row.Vertices = frame.SubmittedVertices;
@@ -172,6 +174,10 @@ void PerfCaptureRecorder::BuildSummary()
     add("TotalCPUMs", "Metrics.CaptureMetricCPU", column([](const Row& r) { return r.CPUMs; }));
     add("TotalGPUMs", "Metrics.CaptureMetricGPU", column([](const Row& r) { return r.GPUMs; }));
     add("TerrainSubmitCPUMs", "Metrics.CaptureMetricTerrainSubmitCPU", column([](const Row& r) { return r.TerrainSubmitCPUMs; }));
+    add("FoliagePrepareCPUMs", "Metrics.CaptureMetricFoliagePrepareCPU",
+        column([](const Row& r) { return r.FoliagePrepareCPUMs; }));
+    add("FoliagePassSubmitCPUMs", "Metrics.CaptureMetricFoliagePassSubmitCPU",
+        column([](const Row& r) { return r.FoliagePassSubmitCPUMs; }));
     add("DrawCalls", "Metrics.CaptureMetricDraws", column([](const Row& r) { return r.DrawCalls + r.IndexedDrawCalls; }));
 
     // 뷰 이름이 앞에 붙은 Geometry 패스(예: "Scene View_GeometryPass") 중 첫 번째를 요약한다.
@@ -254,7 +260,7 @@ void PerfCaptureRecorder::Save()
         const std::string utf8 = Engine::Unicode::WideToUtf8(name);
         out << "," << CsvField(utf8 + ".CPU") << "," << CsvField(utf8 + ".GPU");
     }
-    out << ",TerrainSubmitCPUMs\n";
+    out << ",TerrainSubmitCPUMs,FoliagePrepareCPUMs,FoliagePassSubmitCPUMs\n";
 
     char buffer[64];
     const auto number = [&](double value) { std::snprintf(buffer, sizeof(buffer), "%.4f", value); return std::string(buffer); };
@@ -284,7 +290,8 @@ void PerfCaptureRecorder::Save()
             const PassSample sample = found != row.Passes.end() ? found->second : PassSample{};
             out << "," << number(sample.CPUTimeMs) << "," << number(sample.GPUTimeMs);
         }
-        out << "," << number(row.TerrainSubmitCPUMs) << "\n";
+        out << "," << number(row.TerrainSubmitCPUMs) << "," << number(row.FoliagePrepareCPUMs)
+            << "," << number(row.FoliagePassSubmitCPUMs) << "\n";
     }
 
     // 표 도구 없이 바로 비교할 수 있게 주요 값의 요약을 끝에 남긴다.

@@ -237,7 +237,12 @@ public:
     virtual void EndMetricsFrame(bool renderSucceeded);
     const RHIFrameMetrics& GetFrameMetrics() const { return m_CurrentFrameMetrics; }
     const RHIFrameMetrics& GetLastFrameMetrics() const { return m_LastFrameMetrics; }
-    void RecordTerrainSubmitCPUMs(f32 elapsedMs) { m_CurrentFrameMetrics.TerrainSubmitCPUTimeMs += elapsedMs; }
+    void RecordTerrainSubmitCPUMs(f32 elapsedMs, f32 foliagePrepareMs, f32 foliagePassSubmitMs)
+    {
+        m_CurrentFrameMetrics.TerrainSubmitCPUTimeMs += elapsedMs;
+        m_CurrentFrameMetrics.FoliagePrepareCPUTimeMs += foliagePrepareMs;
+        m_CurrentFrameMetrics.FoliagePassSubmitCPUTimeMs += foliagePassSubmitMs;
+    }
     virtual void BeginPassMetrics(const std::wstring& passName);
     virtual void EndPassMetrics();
     virtual const RHICapabilities& GetCapabilities() const { return m_Capabilities; }

@@ -181,7 +181,8 @@
 
 1. Release Editor에서 `FoliageStress`를 열고 Scene View 카메라, 뷰포트 크기와 VSync를 고정한다. TAA 및 Shadow 패스는 끄고, GPU Geometry는 켠다. CPU 컬링 비교는 끈다.
 2. 초기 로딩이 끝난 뒤 메트릭 패널에서 300프레임을 기록한다. 같은 설정에서 지형은 유지하고 Foliage만 모두 끈 뒤 300프레임을 한 번 더 기록한다.
-3. `Saved/PerfCaptures`의 `TerrainSubmitCPUMs`와 `TotalCPUMs` 평균·P95를 비교한다. 전자는 같은 렌더 호출의 `TerrainSystem::OnSubmit` CPU 경과 시간이며 지형과 식생 제출을 함께 포함한다. 식생 On/Off 차이가 전체 제출 시간 차이에 가까우면 지형 제출 내부를 추가로 계측한다. 차이가 작으면 다른 렌더 호출 구간을 조사한다.
+3. `Saved/PerfCaptures`에서 `TerrainSubmitCPUMs`(지형과 식생 제출 전체), `FoliagePrepareCPUMs`(설정 해시, 배치 재생성과 드로우 소스 갱신), `FoliagePassSubmitCPUMs`(패스별 경로 선택, CPU 드로우 명령 생성·해제와 렌더러 큐 제출)를 비교한다. 식생 두 항목은 전체 지형 제출 시간에 포함된다. CPU 드로우가 없는 타일도 GPU 큐 제출 시간이 집계된다.
+4. CSV 끝의 평균·P95를 비교한다. 식생이 없는 경우 두 식생 항목은 0이다. 두 항목이 전체 지형 제출 시간에서 차지하는 비중으로 다음 최적화 대상을 고른다.
 
 ---
 
