@@ -840,6 +840,7 @@ void TerrainSystem::OnSubmit(entt::registry& registry, const vector<Scene*>& act
 		CameraBuffer lodCamera{};
 		bool hasLODCamera = false;
 		bool isShadow = false;
+		RHIFoliagePassMetric foliageMetric{};
 	};
 	vector<TargetPassEntry> targetPasses;
 
@@ -1065,7 +1066,7 @@ void TerrainSystem::OnSubmit(entt::registry& registry, const vector<Scene*>& act
 						{
 							if (!source || source->instances.empty()) continue;
 							const FoliageDrawBatch batch{ source, { sceneHash, entityId, 0u }, pickingId, terrain.EnableGpuFoliage };
-							for (const TargetPassEntry& target : targetPasses)
+							for (TargetPassEntry& target : targetPasses)
 							{
 								if (!target.pass->IsAcceptsBlendMode(source->materials[0]->GetBlendMode())) continue;
 								const bool geometry = target.pass->GetPassType() == ERenderPassType::Geometry;
@@ -1073,14 +1074,26 @@ void TerrainSystem::OnSubmit(entt::registry& registry, const vector<Scene*>& act
 								if (geometry && acceptsLastLod && (batch.allowGpu || renderer.IsGpuDrivenGeometryEnabled()))
 								{
 									renderer.SubmitFoliage(batch, target.pass->GetID());
+									++target.foliageMetric.GpuBatches;
 									continue;
 								}
 								const vec3* eye = target.hasLODCamera ? &target.lodCamera.cameraPosition
 									: (target.hasCamera ? &target.camera.cameraPosition : nullptr);
+								const auto buildStart = std::chrono::steady_clock::now();
 								cpuCommands.clear();
 								AppendFoliageCpuDraws(batch, eye, !geometry || !acceptsLastLod, cpuCommands);
+
+								const auto queueStart = std::chrono::steady_clock::now();
 								for (const auto& command : cpuCommands)
 									renderer.SubmitStatic(command, target.pass->GetID());
+
+								const auto queueEnd = std::chrono::steady_clock::now();
+								using Milliseconds = std::chrono::duration<f32, std::milli>;
+								auto& metric = target.foliageMetric;
+								++metric.CpuBatches;
+								metric.CpuCommands += static_cast<uint64>(cpuCommands.size());
+								metric.CpuBuildMs += Milliseconds(queueStart - buildStart).count();
+								metric.CpuQueueMs += Milliseconds(queueEnd - queueStart).count();
 							}
 						}
 					}
@@ -1262,6 +1275,12 @@ void TerrainSystem::OnSubmit(entt::registry& registry, const vector<Scene*>& act
 			}
 			submitTerrainFoliage();
 		}
+	}
+
+	if (submitTimer.Device)
+	{
+		for (const TargetPassEntry& target : targetPasses)
+			submitTimer.Device->RecordFoliagePassMetric(target.pass->GetName(), target.foliageMetric);
 	}
 }
 

@@ -225,6 +225,15 @@ void RHI::EndMetricsFrame(bool renderSucceeded)
 	m_CurrentFrameMetrics.Available = true;
 	m_LastFrameMetrics = m_CurrentFrameMetrics;
 }
+void RHI::RecordFoliagePassMetric(const std::wstring& passName, const RHIFoliagePassMetric& metric)
+{
+	auto& total = m_CurrentFrameMetrics.FoliagePassMetrics[passName];
+	total.CpuBatches += metric.CpuBatches;
+	total.CpuCommands += metric.CpuCommands;
+	total.GpuBatches += metric.GpuBatches;
+	total.CpuBuildMs += metric.CpuBuildMs;
+	total.CpuQueueMs += metric.CpuQueueMs;
+}
 void RHI::BeginPassMetrics(const std::wstring& passName)
 {
 	m_PassTimers.push_back({ passName, std::chrono::high_resolution_clock::now() });
