@@ -14,6 +14,9 @@
 #include "Model.h"
 #include "ModelInstanceComponent.h"
 #include "NameComponent.h"
+#include "ParticleEffect.h"
+#include "ParticleEffectComponent.h"
+#include "ParticleSystem.h"
 #include "ReflectionRegistry.h"
 #include "ResourceManager.h"
 #include "Scene.h"
@@ -253,6 +256,70 @@ namespace
 			passed &= Check(respawnedCount == 1 && secondEffectHandle == firstEffectHandle,
 				"Re-triggering the same particle notify must reuse the cached CompositeEffect handle.");
 		}
+		return passed;
+	}
+
+	bool CheckParticleNotifyAssetPlayback()
+	{
+		ResourceManagerScope resources;
+		ScenePtr scene(Engine::Scene::Create());
+		TimelineSystemPtr system(Engine::ActionTimelineSystem::Create());
+		if (!resources.Created || !scene || !system) return Check(false, "Particle asset notify test setup failed.");
+
+		auto& rm = Engine::ResourceManager::Get();
+		Engine::ParticleEmitterData emitter;
+		emitter.emissionRate = 100.0f;
+		emitter.lifetimeMin = emitter.lifetimeMax = 0.3f;
+		emitter.emissionStartTime = 0.08f;
+		Engine::ParticleEffectCreateDesc effectDesc;
+		effectDesc.emitters.push_back(emitter);
+		emitter.emissionStartTime = 0.16f;
+		effectDesc.emitters.push_back(emitter);
+
+		const auto effect = rm.AddResource(L"TimelineParticleAsset.bameffect.json", Engine::ParticleEffect::Create(&effectDesc));
+		if (!effect.IsValid()) return Check(false, "Could not register the fixture particle asset.");
+		effect->SetPlaybackDuration(0.25f);
+
+		Engine::AnimNotifyData notify;
+		notify.ParticleEffectPath = "TimelineParticleAsset.bameffect.json";
+		notify.TriggerTime = 0.05f;
+		notify.OffsetPosition = Engine::vec3(1.0f, 2.0f, 3.0f);
+		Engine::ActionTimelineCreateDesc desc;
+		desc.Duration = 0.5f;
+		desc.NotifyTracks.emplace_back().Notifies.push_back(notify);
+		const auto timelineAsset = rm.AddResource(L"TimelineWithParticleAsset", Engine::ActionTimelineAsset::Create(&desc));
+		if (!timelineAsset.IsValid()) return Check(false, "Could not register the fixture timeline.");
+
+		scene->SetActive(true);
+		auto& world = scene->GetRegistry();
+		const auto owner = scene->CreateEntity().GetEntityHandle();
+		world.get_or_emplace<Engine::WorldTransformComponent>(owner);
+		auto& timeline = world.emplace<Engine::ActionTimelineComponent>(owner);
+		timeline.timelineAsset = timelineAsset;
+		timeline.Play();
+
+		system->OnUpdate(world, { scene.get() }, 0.1f);
+		const auto particle = world.view<Engine::ParticleEffectComponent, Engine::ActionVFXLifecycleComponent>().front();
+		if (particle == entt::null) return Check(false, "A particle asset notify must spawn a direct ParticleEffectComponent.");
+		const auto& component = world.get<Engine::ParticleEffectComponent>(particle);
+		bool passed = Check(component.effectHandle == effect &&
+			glm::distance(world.get<Engine::TransformComponent>(particle).position, notify.OffsetPosition) <= 1.0e-4f,
+			"The spawned particle must use the referenced asset at the notify offset.");
+
+		Engine::ParticleSystem::SimulateSceneParticles(scene.get(), 0.04f);
+		system->OnUpdate(world, { scene.get() }, 0.02f);
+		if (!world.valid(particle)) return Check(false, "A particle asset must survive until its delayed emission starts.");
+		Engine::ParticleSystem::SimulateSceneParticles(scene.get(), 0.15f);
+		passed &= Check(component.instances.size() == 2 && !component.instances[0].particles.empty() &&
+			!component.instances[1].particles.empty(), "Both authored emitters must emit particles.");
+
+		Engine::ParticleSystem::SimulateSceneParticles(scene.get(), 0.08f);
+		system->OnUpdate(world, { scene.get() }, 0.02f);
+		passed &= Check(world.valid(particle), "Live particles must remain after the emission duration ends.");
+
+		Engine::ParticleSystem::SimulateSceneParticles(scene.get(), 0.4f);
+		system->OnUpdate(world, { scene.get() }, 0.02f);
+		passed &= Check(!world.valid(particle), "The spawned entity must be destroyed after its particles expire.");
 		return passed;
 	}
 
@@ -1344,6 +1411,7 @@ int main()
 
 	passed &= CheckParticleTimeline();
 	passed &= CheckParticleNotifySpawnAndAutoDestroy();
+	passed &= CheckParticleNotifyAssetPlayback();
 	passed &= CheckAnimatorOverrideLifecycle();
 	passed &= CheckHeldVFXReleaseLifecycle();
 	passed &= CheckEndPolicyDuration();

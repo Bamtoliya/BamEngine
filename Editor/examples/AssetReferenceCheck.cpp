@@ -316,6 +316,7 @@ namespace
                 print("SocketBoneName", x.SocketBoneName, y.SocketBoneName);
                 print("OffsetPosition", x.OffsetPosition, y.OffsetPosition);
                 print("OffsetRotation", x.OffsetRotation, y.OffsetRotation);
+                print("ParticleEffectPath", x.ParticleEffectPath, y.ParticleEffectPath);
                 print("ParticleColor", x.ParticleColor, y.ParticleColor);
                 print("ParticleSize", x.ParticleSize, y.ParticleSize);
                 print("ParticleSpeed", x.ParticleSpeed, y.ParticleSpeed);
@@ -345,6 +346,7 @@ namespace
         const auto model = folder / L"Actor.bammodel";
         const auto sound = folder / L"Hit.wav";
         const auto vfx = folder / L"Impact.bamvfx";
+        const auto particle = folder / L"Impact.bameffect";
         fs::create_directory(folder);
         fs::create_directory(recovery);
         const auto uri = [](const fs::path& path) { return Engine::Unicode::WideToUtf8(Path::ToVirtualUri(path)); };
@@ -354,7 +356,8 @@ namespace
         if (!WriteFixture(scenario, R"({"Scene":{"Components":[
             {"Type":"Engine::ActionTimelineComponent","Data":{"timelinePath":"Resources/TimelineDependencies/Attack.actiontimeline.json"}},
             {"Type":"Custom::Component","Data":{"timelinePath":"Project://TimelineDependencies/Attack.actiontimeline.json"}}
-            ]}})") || !WriteFixture(model, "{}") || !WriteFixture(sound, "") || !WriteFixture(vfx, "{}")) return fail("fixture write");
+            ]}})") || !WriteFixture(model, "{}") || !WriteFixture(sound, "") || !WriteFixture(vfx, "{}") ||
+            !WriteFixture(particle, "{}")) return fail("fixture write");
 
         std::unique_ptr<Engine::Resource> fixture(Engine::ActionTimelineAsset::CreateEmpty());
         auto& source = static_cast<Engine::ActionTimelineAsset&>(*fixture);
@@ -362,6 +365,7 @@ namespace
         auto& notify = source.GetNotifyTracks().emplace_back().Notifies.emplace_back();
         notify.SoundPath = uri(sound);
         notify.VFXPath = uri(vfx);
+        notify.ParticleEffectPath = uri(particle);
         notify.EventTag = uri(sound);
         if (!source.SaveToFile(uri(timeline))) return fail("timeline save");
 
@@ -373,9 +377,9 @@ namespace
         const std::vector<Editor::AssetPathMove> changes{ { folder, target } };
         std::vector<Editor::AssetReferenceEdit> edits;
         const auto impact = Validator::AnalyzeMove({ folder });
-        if (!impact.IsComplete || impact.References.size() != 4)
+        if (!impact.IsComplete || impact.References.size() != 5)
         {
-            std::cerr << "  timeline relocation: complete=" << impact.IsComplete << " references=" << impact.References.size() << " (expected 4)\n";
+            std::cerr << "  timeline relocation: complete=" << impact.IsComplete << " references=" << impact.References.size() << " (expected 5)\n";
             return false;
         }
         if (!ExpectValidBuildScene(scenario)) return fail("scene build validation before move");
@@ -390,7 +394,7 @@ namespace
             const auto& movedNotify = loaded->GetNotifyTracks().front().Notifies.front();
             return handle.Get() == loaded && loaded->GetModelPath() == uri(directory / model.filename()) &&
                 movedNotify.SoundPath == uri(directory / sound.filename()) && movedNotify.VFXPath == uri(directory / vfx.filename()) &&
-                movedNotify.EventTag == uri(sound);
+                movedNotify.ParticleEffectPath == uri(directory / particle.filename()) && movedNotify.EventTag == uri(sound);
         };
         bool attempted = false;
         if (manager.RelocateFileResources(changes, [&]() { attempted = true; return false; }) || !attempted)

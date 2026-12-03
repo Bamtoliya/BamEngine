@@ -240,6 +240,7 @@ namespace Editor
                     if (!notifyFields) continue;
                     visitPath(*notifyFields, "SoundPath");
                     visitPath(*notifyFields, "VFXPath");
+                    visitPath(*notifyFields, "ParticleEffectPath");
                     visitPath(*notifyFields, "MeshParticleEffectPath");
                 }
             }

@@ -42,6 +42,9 @@
 #include "CompositeVFXComponent.h"
 #include "CompositeVFXSystem.h"
 #include "CompositeEffect.h"
+#include "ParticleEffect.h"
+#include "ParticleEffectComponent.h"
+#include "ParticleSystem.h"
 #include "Skeleton.h"
 #include "BoneNamePicker.h"
 #include "MaterialInterface.h"
@@ -91,7 +94,7 @@ namespace
 
 	// 상단에 둘 속성과, 리플렉션 표 대신 직접 그리는 속성(본 목록·에셋 선택이 필요함).
 	constexpr std::string_view NotifyHeaderProperties[] = { "Name", "TriggerTime", "Duration", "Type" };
-	constexpr std::string_view NotifyCustomProperties[] = { "SocketBoneName", "SoundPath", "VFXPath", "MeshParticleEffectPath", "LayerClipName", "LayerMaskRoot" };
+	constexpr std::string_view NotifyCustomProperties[] = { "SocketBoneName", "SoundPath", "VFXPath", "ParticleEffectPath", "MeshParticleEffectPath", "LayerClipName", "LayerMaskRoot" };
 
 	template<std::size_t N>
 	bool ContainsName(const std::string_view(&names)[N], std::string_view name)
@@ -487,7 +490,9 @@ void AnimationTimelinePanel::ClearPreviewVFX()
 	auto& reg = scene->GetRegistry();
 	for (const auto& preview : m_PreviewVFXEntities)
 	{
-		if (reg.valid(preview.Entity)) reg.destroy(preview.Entity);
+		if (!reg.valid(preview.Entity)) continue;
+		if (auto* owned = scene->FindEntity(preview.Entity)) (void)scene->DestroyEntity(*owned);
+		else reg.destroy(preview.Entity);
 	}
 	for (const auto& held : m_PreviewHeldVFX)
 	{
@@ -1053,6 +1058,21 @@ void AnimationTimelinePanel::TriggerNotify(const Engine::AnimNotifyData& notify,
 				m_PreviewLayerStops.push_back({ notify.LayerName, Engine::AnimatorLayerNotifyReleaseTime(notify), isTest ? Engine::AnimatorLayerNotifyReleaseTime(notify) - notify.TriggerTime : -1.0f, notify });
 		}
 	}
+	else if (notify.Type == Engine::EAnimNotifyType::Particle && !notify.ParticleEffectPath.empty())
+	{
+		if (auto* scene = m_PreviewWidget.GetScene())
+		{
+			const Engine::ResourceHandle<Engine::ParticleEffect> effect(Engine::ResourceManager::Get().LoadFile(notify.ParticleEffectPath));
+			const auto xform = GetSocketWorldTransform(notify.SocketBoneName, notify.OffsetPosition, vec3(0.0f));
+			const auto entity = Engine::SpawnActionTimelineParticle(*scene, effect, xform.position, xform.rotation,
+				Engine::Unicode::Utf8ToWide(notify.Name));
+			if (entity != entt::null)
+				m_PreviewVFXEntities.push_back({ entity, isTest });
+			else
+				NotificationManager::Get().AddNotification(LOCAL("Timeline.Title"),
+					LOCAL_FMT("Timeline.ParticleEffectUnavailable", notify.ParticleEffectPath), ELogLevel::Warn);
+		}
+	}
 	else if (notify.Type == Engine::EAnimNotifyType::SpawnCompositeVFX && !notify.VFXPath.empty())
 	{
 		if (auto* scene = m_PreviewWidget.GetScene())
@@ -1198,14 +1218,24 @@ void AnimationTimelinePanel::Update(f32 dt)
 		}
 
 		UpdatePreviewHeldVFX(dt);
+		const bool timelineFinished = !m_IsLooping && m_CurrentTime >= playbackDuration;
 		for (const auto& preview : m_PreviewVFXEntities)
 		{
-			auto* vfx = Engine::TryGetEnabledComponent<Engine::CompositeVFXComponent>(reg, preview.Entity);
-			if (!vfx) continue;
-			const bool timelineFinished = !m_IsLooping && m_CurrentTime >= playbackDuration;
-			vfx->timelineTimeScale = preview.IsTest || timelineFinished ? 1.0f : std::max(0.0f, m_PlaybackSpeed);
-			vfx->SetTimelinePaused(!preview.IsTest && !timelineFinished &&
-				(!m_IsPlaying || m_IsScrubbing || vfx->timelineTimeScale == 0.0f));
+			const bool independentPlayback = preview.IsTest || timelineFinished;
+			const float timeScale = independentPlayback ? 1.0f : std::max(0.0f, m_PlaybackSpeed);
+			const bool paused = !independentPlayback && (!m_IsPlaying || m_IsScrubbing || timeScale == 0.0f);
+			if (auto* vfx = Engine::TryGetEnabledComponent<Engine::CompositeVFXComponent>(reg, preview.Entity))
+			{
+				vfx->timelineTimeScale = timeScale;
+				vfx->SetTimelinePaused(paused);
+			}
+			else if (!paused)
+			{
+				auto* particle = Engine::TryGetEnabledComponent<Engine::ParticleEffectComponent>(reg, preview.Entity);
+				if (!particle) continue;
+				if (const auto* transform = reg.try_get<Engine::WorldTransformComponent>(preview.Entity))
+					Engine::ParticleSystem::UpdateEffectComponent(scene, *particle, *transform, dt * timeScale);
+			}
 		}
 		Engine::CompositeVFXSystem::SimulateSceneVFX(scene, dt);
 
@@ -1215,6 +1245,13 @@ void AnimationTimelinePanel::Update(f32 dt)
 			entt::entity e = it->Entity;
 			if (!reg.valid(e))
 			{
+				it = m_PreviewVFXEntities.erase(it);
+				continue;
+			}
+			if (const auto* particle = Engine::TryGetEnabledComponent<Engine::ParticleEffectComponent>(reg, e);
+				particle && Engine::IsActionTimelineParticleFinished(*particle))
+			{
+				if (auto* owned = scene->FindEntity(e)) (void)scene->DestroyEntity(*owned);
 				it = m_PreviewVFXEntities.erase(it);
 				continue;
 			}
@@ -1738,13 +1775,15 @@ void AnimationTimelinePanel::DrawNotifyInspector(Engine::AnimNotifyData& notify)
 				changed = true;
 			}
 		}
-		if (notify.Type == Engine::EAnimNotifyType::MeshToParticles)
+		const bool isParticle = notify.Type == Engine::EAnimNotifyType::Particle;
+		if (isParticle || notify.Type == Engine::EAnimNotifyType::MeshToParticles)
 		{
-			EditorUI::PropertyRow("PROP_MESH_TO_PARTICLES_EFFECT");
+			auto& path = isParticle ? notify.ParticleEffectPath : notify.MeshParticleEffectPath;
+			EditorUI::PropertyRow(isParticle ? "PROP_EFFECT_HANDLE" : "PROP_MESH_TO_PARTICLES_EFFECT");
 			std::string picked;
-			if (Editor::DrawInspectorAssetPathPicker(notify.MeshParticleEffectPath, picked, NotifyParticleEffectPicker))
+			if (Editor::DrawInspectorAssetPathPicker(path, picked, NotifyParticleEffectPicker))
 			{
-				notify.MeshParticleEffectPath = std::move(picked);
+				path = std::move(picked);
 				changed = true;
 			}
 		}
@@ -1788,6 +1827,11 @@ void AnimationTimelinePanel::DrawNotifyInspector(Engine::AnimNotifyData& notify)
 	}
 
 	ImGui::PushID("NotifyDetail");
+	if (notify.Type == Engine::EAnimNotifyType::Particle && (!notify.ParticleEffectPath.empty() || notify.BurstCount == 0))
+	{
+		for (const auto* property : { "ParticleColor", "ParticleSize", "ParticleSpeed", "ParticleLifetime", "BurstCount" })
+			detailSettings.HiddenProperties.insert(property);
+	}
 	changed |= ReflectionPropertyDrawer::DrawPropertyTable(*type, object, &registry, &detailSettings);
 	ImGui::PopID();
 
@@ -2365,6 +2409,7 @@ void AnimationTimelinePanel::AddNotifyAt(int trackIdx, Engine::EAnimNotifyType t
 	notify.Type = type;
 	switch (type)
 	{
+	case Engine::EAnimNotifyType::Particle: notify.Name = "Particle"; notify.BurstCount = 0; break;
 	case Engine::EAnimNotifyType::Sound: notify.Name = "Sound_Cue"; break;
 	case Engine::EAnimNotifyType::CustomEvent: notify.Name = "Gameplay_Event"; break;
 	case Engine::EAnimNotifyType::AnimatorLayer: notify.Name = "Layer_Play"; notify.Duration = std::min(1.0f, std::max(0.0f, m_Duration - notify.TriggerTime)); break;
@@ -2589,6 +2634,7 @@ void AnimationTimelinePanel::DrawNotifyTrackRow(ImDrawList* drawList, int trackI
 	if (ImGui::BeginPopup(bodyPopupId.c_str()))
 	{
 		if (ImGui::MenuItem((ICON_FA_WAND_MAGIC_SPARKLES " " + LOCAL_LABEL("Timeline.AddVFXNotify")).c_str())) AddNotifyAt(trackIdx, Engine::EAnimNotifyType::SpawnCompositeVFX, m_AddTrackTime);
+		if (ImGui::MenuItem((ICON_FA_BURST " " + LOCAL_LABEL("Timeline.AddParticleNotify")).c_str())) AddNotifyAt(trackIdx, Engine::EAnimNotifyType::Particle, m_AddTrackTime);
 		if (ImGui::MenuItem((ICON_FA_MUSIC " " + LOCAL_LABEL("Timeline.AddSoundNotify")).c_str())) AddNotifyAt(trackIdx, Engine::EAnimNotifyType::Sound, m_AddTrackTime);
 		if (ImGui::MenuItem((ICON_FA_BELL " " + LOCAL_LABEL("Timeline.AddEventNotify")).c_str())) AddNotifyAt(trackIdx, Engine::EAnimNotifyType::CustomEvent, m_AddTrackTime);
 		if (ImGui::MenuItem((ICON_FA_LAYER_GROUP " " + LOCAL_LABEL("Timeline.AddLayerNotify")).c_str())) AddNotifyAt(trackIdx, Engine::EAnimNotifyType::AnimatorLayer, m_AddTrackTime);

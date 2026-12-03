@@ -4,6 +4,8 @@ Timeline,AddAudioTrack,Add Audio Track,오디오 트랙 추가
 Timeline,AddCameraShotTrack,Add Camera Shot Track,카메라 샷 트랙 추가
 Timeline,AddEventNotify,Add Gameplay Event,게임플레이 이벤트 노티파이 추가
 Timeline,AddFXTrack,Add FX Track,이펙트 트랙 추가
+Timeline,AddParticleNotify,Add Particle Notify,파티클 노티파이 추가
+Timeline,ParticleEffectUnavailable,Could not play {}. Choose a particle effect with emitters and a positive playback duration.,{}을(를) 재생할 수 없습니다. 이미터가 있고 재생 길이가 0보다 큰 파티클 이펙트를 선택하세요.
 Timeline,AddSoundNotify,Add Sound Notify,사운드 노티파이 추가
 Timeline,AnimTrack,Anim Clip,애니메이션
 Timeline,AssetFile,Timeline Asset,타임라인 에셋

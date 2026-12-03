@@ -158,7 +158,7 @@ flowchart TD
 ### Phase 5. 런타임 액션 타임라인 재생 시스템 (기본 구현)
 
 - `ActionTimelineComponent`가 에셋 경로와 재생 상태를 관리한다. `ActionTimelineSystem`은 재생 시간을 진행하고 작성 클립이 있을 때 Animator 포즈를 구동한다. Editor와 Client가 이 시스템을 등록한다. [시스템 구현](../Engine/Source/Animation/Timeline/Private/ActionTimelineSystem.cpp) · [Client 등록](../Client/Source/Execution/Private/ClientGameRuntime.cpp)
-- 런타임은 사운드 `PlayOneShot`, 본 소켓 기반 Composite VFX 생성, Gameplay의 `CustomEvent` 발행을 처리한다. 직접 `Particle` Notify는 좌표 계산까지 구현돼 있다. 카메라 샷의 기본 동작은 목표 FOV 보간까지이며, 본 포커스·셰이크·종료 시 FOV 복원은 후속이다.
+- 런타임은 사운드 `PlayOneShot`, 본 소켓 기반 Composite VFX 생성, Gameplay의 `CustomEvent` 발행을 처리한다. 직접 `Particle` Notify는 소켓에서 파티클 에셋을 한 번 재생한다([13절](#13-파티클-에셋-노티파이)). 카메라 샷의 기본 동작은 목표 FOV 보간까지이며, 본 포커스·셰이크·종료 시 FOV 복원은 후속이다.
 - 8.5절은 PIE의 이벤트 수신과 모듈 핫리로드 검증 결과를 기록한다. 편집 씬 격리, 패널과 런타임의 발동 일치, 참조 검증과 Client 실행의 완료 기준은 [파이프라인 개선 계획](AnimationPipelineIntegrationPlan.md)에 둔다.
 
 ---
@@ -300,3 +300,11 @@ flowchart TD
 - **지속형 노티파이 해제:** `HitboxOn`이 연 창은 `HitboxOff`, 노티파이 `Duration` 끝, 세션 종료(사유 무관) 중 먼저 오는 시점에 닫는다. 이전에는 `Stop()`·중단·끝에서 창이 열린 채 남았다. 지속형 VFX 해제는 9절 규칙 그대로다.
 - **남은 한계:** `ActionTimeline.Play` 노드는 여전히 재생 중 재실행을 거부한다(공격 캔슬이 필요하면 재시작 노드를 별도로 검토). 완료 후 `Resume()`하면 바로 다시 끝나며 `Completed`를 한 번 더 보낸다(인스펙터는 이 경우 재개 버튼을 막는다).
 - **검증:** `ActionTimelinePlaybackCheck`에 정책별 길이 계산, 마지막 트랙 끝 계산, 클립 없는 `LastTrackEnd` 타임라인의 0.4초 종료·`Completed`·히트박스 창 닫힘, `Stop`→`Stopped`, 재생 중 재시작→`Interrupted`, 일시정지 비종료, 정책 직렬화 왕복과 이전 파일 기본값을 추가했다. 빌드·실행은 하지 않았다([ImplementationLog.md](ImplementationLog.md) 2026-11-23 1-B 기록).
+
+## 13. 파티클 에셋 노티파이
+
+이펙트 트랙을 우클릭해 **파티클 노티파이 추가**를 선택하고 인스펙터에서 파티클 에셋(`.bameffect.json` 또는 `.bameffect`)을 고른다. 타임라인은 발동 시각·소켓·위치 오프셋을, 파티클 에셋은 이미터와 방출 설정을 저장한다. 지정된 소켓의 발동 순간 월드 위치·회전에서 한 번 생성하며, 이후 소켓을 추적하지 않는다.
+
+파티클 에셋에 0보다 큰 **재생 길이**와 이미터가 필요하다. 길이는 새 방출을 끝내는 시각이다. CPU·GPU 입자는 각자의 수명까지 남고, 모두 사라지면 생성 엔티티를 제거한다. 미리보기에서는 일시정지·배속·스크럽 처리를 기존 VFX 흐름에 맞추며 즉시 발동 테스트는 독립적으로 진행한다. 이전 타임라인에서 에셋 경로가 없으면 기존 버스트 값으로 게임에서 재생된다. 새 노티파이는 에셋을 고르기 전까지 방출하지 않는다.
+
+에셋 경로는 씬 준비 시 선로드하며 타임라인 참조 검사·이름 변경·빌드 의존성 수집에서 추적한다. `ActionTimelinePlaybackCheck`에 두 지연 이미터 발동과 방출 종료 후 자동 정리 사례를 추가했고, `AssetReferenceCheck`의 이동·되돌리기 사례에 파티클 경로를 포함했다. 빌드·CTest, 에디터 저장/재열기 및 PIE·독립 Client의 CPU/GPU 재생은 실행 확인 대기다.

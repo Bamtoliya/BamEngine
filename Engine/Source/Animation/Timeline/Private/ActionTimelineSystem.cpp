@@ -23,6 +23,7 @@
 #include "CompositeVFXComponent.h"
 #include "CompositeEffect.h"
 #include "ParticleEffect.h"
+#include "ParticleEffectComponent.h"
 #include "ParticleSystem.h"
 #include "NameComponent.h"
 #include "AnimationEvaluator.h"
@@ -955,9 +956,8 @@ namespace
 		return effectHandle;
 	}
 
-	entt::entity SpawnTimelineVFXEntity(Scene& scene, entt::registry& world, const std::wstring& entityName,
-		const SocketWorldTransform& xform, const vec3& scale, const ResourceHandle<CompositeEffect>& effectHandle,
-		float playRate, bool holdUntilRelease, bool autoDestroy)
+	entt::entity SpawnTimelineEffectEntity(Scene& scene, entt::registry& world, const std::wstring& entityName,
+		const SocketWorldTransform& xform, const vec3& scale)
 	{
 		Entity& newEntity = scene.CreateEntity();
 		const entt::entity vfxEntity = newEntity.GetEntityHandle();
@@ -976,7 +976,14 @@ namespace
 		auto& flag = world.get_or_emplace<FlagComponent>(vfxEntity);
 		flag.flags = EEntityFlag::Active | EEntityFlag::Visible;
 		flag.effectiveFlags = flag.flags;
+		return vfxEntity;
+	}
 
+	entt::entity SpawnTimelineVFXEntity(Scene& scene, entt::registry& world, const std::wstring& entityName,
+		const SocketWorldTransform& xform, const vec3& scale, const ResourceHandle<CompositeEffect>& effectHandle,
+		float playRate, bool holdUntilRelease, bool autoDestroy)
+	{
+		const entt::entity vfxEntity = SpawnTimelineEffectEntity(scene, world, entityName, xform, scale);
 		auto& vfxComp = world.get_or_emplace<CompositeVFXComponent>(vfxEntity);
 		vfxComp.effectHandle = effectHandle;
 		vfxComp.isPlaying = true;
@@ -1014,6 +1021,30 @@ bool Engine::StartAnimatorLayerNotify(AnimatorComponent& animator, const AnimNot
 	}
 	layer->isLooping = notify.LayerLooping;
 	return animator.RestartLayer(notify.LayerName, notify.LayerWeight, notify.LayerFadeIn);
+}
+
+entt::entity Engine::SpawnActionTimelineParticle(Scene& scene, const ResourceHandle<ParticleEffect>& effect,
+	const vec3& position, const quat& rotation, const std::wstring& name)
+{
+	const auto* asset = effect.Get();
+	if (!asset || asset->GetPlaybackDuration() <= 0.0f || asset->GetEmitters().empty()) return entt::null;
+
+	auto& world = scene.GetRegistry();
+	const entt::entity entity = SpawnTimelineEffectEntity(scene, world, name, { position, rotation }, vec3(1.0f));
+	world.emplace<ParticleEffectComponent>(entity).effectHandle = effect;
+	world.emplace<ActionVFXLifecycleComponent>(entity);
+	return entity;
+}
+
+bool Engine::IsActionTimelineParticleFinished(const ParticleEffectComponent& particle)
+{
+	const auto* asset = particle.effectHandle.Get();
+	if (!asset || asset->GetPlaybackDuration() <= 0.0f || asset->GetEmitters().empty()) return true;
+	if (particle.instances.empty() || particle.instances.front().elapsedTime < asset->GetPlaybackDuration()) return false;
+	return std::none_of(particle.instances.begin(), particle.instances.end(), [](const ParticleEmitterInstance& emitter)
+	{
+		return !emitter.particles.empty() || emitter.gpuVisible;
+	});
 }
 
 ActionTimelineSystem* ActionTimelineSystem::Create(void* arg)
@@ -1074,6 +1105,8 @@ void ActionTimelineSystem::PrepareSceneResources(const Scene& scene)
 					prepare(notify.SoundPath);
 				else if (notify.Type == EAnimNotifyType::SpawnCompositeVFX)
 					prepare(notify.VFXPath);
+				else if (notify.Type == EAnimNotifyType::Particle)
+					prepare(notify.ParticleEffectPath);
 			}
 		}
 	}
@@ -1114,6 +1147,15 @@ void ActionTimelineSystem::OnUpdate(entt::registry& registry, const vector<Scene
 				{
 					finishedVFX.push_back(vfxEntity);
 				}
+			}
+
+			auto particles = world.view<ParticleEffectComponent, ActionVFXLifecycleComponent>();
+			for (const auto entity : particles)
+			{
+				if (!IsComponentEnabled<ActionVFXLifecycleComponent, ParticleEffectComponent>(world, entity)) continue;
+				const auto& lifecycle = particles.get<ActionVFXLifecycleComponent>(entity);
+				if (lifecycle.autoDestroy && IsActionTimelineParticleFinished(particles.get<ParticleEffectComponent>(entity)))
+					finishedVFX.push_back(entity);
 			}
 
 			for (auto e : finishedVFX)
@@ -1295,13 +1337,20 @@ void ActionTimelineSystem::OnUpdate(entt::registry& registry, const vector<Scene
 							}
 						}
 
-						// (3) 파티클 노티파이 (Particle FX 버스트 스폰)
 						if (notify.Type == EAnimNotifyType::Particle)
 						{
-							const vec3 socketWorldPos = ComputeSocketWorldPos(world, entity, notify.SocketBoneName, notify.OffsetPosition);
-							if (auto effectHandle = GetOrCreateNotifyParticleEffect(notify); effectHandle.IsValid())
+							const auto name = Engine::Unicode::Utf8ToWide(notify.Name.empty() ? "Spawned_ParticleNotify" : (notify.Name + "_Particle"));
+							if (!notify.ParticleEffectPath.empty())
 							{
-								const std::wstring name = Engine::Unicode::Utf8ToWide(notify.Name.empty() ? "Spawned_ParticleNotify" : (notify.Name + "_Particle"));
+								const ResourceHandle<ParticleEffect> effect(LoadTimelineResource(notify.ParticleEffectPath, TimelineResourceLoadStage::Playback));
+								const auto xform = ComputeSocketWorldTransform(world, entity, notify.SocketBoneName, notify.OffsetPosition, vec3(0.0f));
+								if (SpawnActionTimelineParticle(*scene, effect, xform.position, xform.rotation, name) == entt::null)
+									BAM_LOG(Warn, "Engine", "ActionTimeline", "Particle notify '{}': '{}' must be a loadable particle effect with emitters and a positive playback duration.",
+										notify.Name, notify.ParticleEffectPath);
+							}
+							else if (auto effectHandle = GetOrCreateNotifyParticleEffect(notify); effectHandle.IsValid())
+							{
+								const vec3 socketWorldPos = ComputeSocketWorldPos(world, entity, notify.SocketBoneName, notify.OffsetPosition);
 								SpawnTimelineVFXEntity(*scene, world, name,
 									SocketWorldTransform{ socketWorldPos, quat(1.0f, 0.0f, 0.0f, 0.0f) },
 									vec3(1.0f), effectHandle, 1.0f, false, true);

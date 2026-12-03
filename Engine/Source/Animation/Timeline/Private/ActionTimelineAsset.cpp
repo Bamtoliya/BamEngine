@@ -71,6 +71,7 @@ void ActionTimelineAsset::PrepareNotifyPathRelocation(std::vector<TimelineNotify
 		{
 			PlatformPath::PrepareUtf8FilePathUpdate(notify.SoundPath, changes, updates, true);
 			PlatformPath::PrepareUtf8FilePathUpdate(notify.VFXPath, changes, updates, true);
+			PlatformPath::PrepareUtf8FilePathUpdate(notify.ParticleEffectPath, changes, updates, true);
 		}
 }
 

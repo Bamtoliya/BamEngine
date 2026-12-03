@@ -2,6 +2,12 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-03] 액션 타임라인 파티클 에셋 노티파이
+
+- `Particle` 노티파이에서 `.bameffect`를 선택하고 게임과 타임라인 미리보기의 소켓에서 재생한다. 에셋의 방출 길이가 지나고 CPU·GPU 입자가 사라지면 자동 정리한다. 에셋 경로가 없는 기존 노티파이는 게임에서 이전 버스트 값으로 재생한다. [파티클 에셋 노티파이](AnimationTimelineEditorPlan.md#13-파티클-에셋-노티파이)
+- 타임라인 저장 필드(`ALLOW_MISSING`), 씬 준비 선로드, 애셋 이동 및 패키징 참조, 에디터 메뉴 로캘 CSV를 연결했다. `ActionTimelinePlaybackCheck`에 지연 이미터 2개, 방출 종료 뒤 잔존 입자, 자동 소멸 확인을 추가했다. `AssetReferenceCheck`에 파티클 경로의 파일·메모리 이동 및 되돌리기 확인을 추가했다.
+- 정적 검토 기준으로 연결했다. 빌드·CTest, 에디터 저장/재열기, 미리보기·PIE·독립 Client의 CPU/GPU 재생은 실행 확인 대기다.
+
 ### [2026-12-02] 배치형 구형 국소 안개
 
 - `LocalFogVolumeComponent`를 씬에 저장하고 인스펙터에서 반경·밀도·색·감쇠를 조절할 수 있게 했다. `Volumetric Atmosphere`가 뷰에서 가장 가까운 활성 볼륨을 선택하고, 교차 구간을 전역 포그 및 섀도맵과 함께 적분한다. Stage01의 아치 아래에 볼륨 하나를 배치했다.
