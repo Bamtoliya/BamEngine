@@ -1,6 +1,7 @@
 ﻿#include "AnimatorGraphPanel.h"
 #include "ComponentEnable.h"
 #include "EditorUI.h"
+#include "EditorAssetFactory.h"
 #include "NodeEditorUI.h"
 #include "AssetPathRelocation.h"
 #include "IconsFontAwesome7.h"

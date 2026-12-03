@@ -2,6 +2,10 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-03] 에디터 에셋 팩토리 헤더 직접 포함
+
+- `AnimatorGraphPanel.cpp`와 `ImGuiManager.cpp`가 각각 사용하는 `AssetFactory::SkinningMaterialUri`와 `AssetFactory::PopulateBasicScene`의 선언을 직접 포함한다. 호출부와 선언을 대조했다. 빌드는 미검증이다.
+
 ### [2026-12-03] 지형 고도화 L6·L7 문서 동기화
 
 - L6 절차적 지형 제작, L7 편집기·브러시 항목과 상위 색인을 정리했다. `TerrainDataCheck`의 계단 브러시 주석에 입력이 0.50으로 스냅되는 계산을 명시했다. 지형 런타임 변경은 없으며 L7 실환경 검증은 대기 중이다. [지형 고도화 계획](TerrainLandscapeAdvancementPlan.md)

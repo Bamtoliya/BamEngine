@@ -1,6 +1,7 @@
 ﻿#pragma once
 #include "InputManager.h"
 #include "EditorUI.h"
+#include "EditorAssetFactory.h"
 #include "AssetPathRelocation.h"
 #include "PluginPanel.h"
 #include "PhysicsMaterial.h"
