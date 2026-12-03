@@ -135,3 +135,18 @@ ContentBrowser,BakeSpriteSheetInvalidPath,Enter a valid output PNG path.,올바�
 ContentBrowser,BakeSpriteSheetSuccess,"Baked sprite sheet: {} ({}x{}, {} frames)","스프라이트 시트 굽기 완료: {} ({}x{}, {}프레임)"
 ContentBrowser,BakeSpriteSheetFailed,Failed to bake sprite sheet: {},스프라이트 시트 굽기 실패: {}
 ContentBrowser,CreatePhysicsMaterial,Physics Material,물리 재질
+ContentBrowser,CreateAnimatorController,Animator Controller,애니메이터 컨트롤러
+ContentBrowser,CreateCompositeEffect,Composite VFX,합성 비주얼 이펙트
+ContentBrowser,CreateShaderGraph,Shader Graph,셰이더 그래프
+ContentBrowser,CreatePostProcessPreset,Post-process Preset,후처리 프리셋
+ContentBrowser,CreateSpriteAnimation,Sprite Animation,스프라이트 애니메이션
+ContentBrowser,SpriteSourceFiles,Sprite Assets,스프라이트 에셋
+ContentBrowser,CreateDataFile,Data File,데이터 파일
+ContentBrowser,CreateJsonFile,JSON (.json),JSON (.json)
+ContentBrowser,CreateIniFile,INI (.ini),INI (.ini)
+ContentBrowser,CreateCfgFile,Configuration (.cfg),설정 파일 (.cfg)
+ContentBrowser,CreateTomlFile,TOML (.toml),TOML (.toml)
+ContentBrowser,CreateYamlFile,YAML (.yaml),YAML (.yaml)
+ContentBrowser,CreateXmlFile,XML (.xml),XML (.xml)
+ContentBrowser,AssetCreateFailed,Could not create an asset in {}.,{}에 에셋을 생성하지 못했습니다.
+ContentBrowser,OpenShaderGraphHint,Open a material and select this asset in its Shader Graph field.,머티리얼을 열고 셰이더 그래프 필드에서 이 에셋을 선택하세요.

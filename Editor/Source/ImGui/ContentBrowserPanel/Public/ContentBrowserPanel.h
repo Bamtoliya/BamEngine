@@ -259,16 +259,7 @@ private:
 	void OnExteranalDropped(const vector<string>& droppedFiles);
 private:
 	filesystem::path GenerateUniqueAssetPath(const filesystem::path& directory, const wstring& baseStem, const wstring& extension);
-	void CreateEmptyMaterial(const filesystem::path& path);
-	void CreateEmptyMaterialInstance(const filesystem::path& path);
-	void CreateEmptyScene(const filesystem::path& path);
-	void CreateEmptyPrefab(const filesystem::path& path);
-	void CreateEmptyGraph(const filesystem::path& path);
-	void CreateEmptyTimeline(const filesystem::path& path);
-	void CreateEmptyTerrainLayer(const filesystem::path& path);
-	void CreateEmptyPhysicsMaterial(const filesystem::path& path);
-	void CreateEmptyParticleEffect(const filesystem::path& path);
-	void CreateEmptyDataTable(const filesystem::path& path);
+	void DrawCreateMenu(const filesystem::path& directory);
 #pragma endregion
 
 #pragma region Workspace Settings

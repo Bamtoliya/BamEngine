@@ -345,7 +345,7 @@ Editor는 프로젝트의 대상 플랫폼과 빌드 구성을 선택하고
    - 씬: `*.bamscene.json` / `*.bamscene`
    - 비주얼 스크립트: `*.bamgraph.json` / `*.bamgraph`
    - 액션 타임라인: `*.bamtimeline.json` / `*.bamtimeline`
-   - 포스트프로세스 프리셋: `*.bampost.json` / `*.bampost`
+   - 포스트프로세스 프리셋 에셋: `*.bampostfx.json`. 브라우저 열기는 기존 `*.bampost.json`도 지원한다. Post FX 패널의 이름 기반 프리셋은 `Resources/Config/PostProcess/Presets/*.json`을 사용한다.
 3. **직렬화 및 저장 규칙**:
    - 소스 에셋 디렉터리(`Assets/`) 내에서는 텍스트 저장을 기본으로 하여 버전 관리 시 Diff 추적성과 병합 용이성을 확보한다.
    - 단, 대용량 정점/인덱스 버퍼를 포함하는 임포트 메시/애니메이션 등 실용적 이유로 소스 단계에서 바이너리로 캐싱되는 경우에도 확장자 식별자는 위 규칙을 엄격히 준수한다.

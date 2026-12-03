@@ -40,6 +40,7 @@ PostProcess,RestoreUnavailable,The scene or active post-processing target change
 PostProcess,Roundness,Roundness,원형도
 PostProcess,Saturation,Saturation,채도
 PostProcess,SavePresetTitle,Save Preset,프리셋 저장
+PostProcess,SavePresetAsset,Save Preset Asset,프리셋 에셋 저장
 PostProcess,SceneApplyFailed,Could not capture post-processing settings. The scene was not changed.,후처리 설정을 수집하지 못했습니다. 씬 데이터는 변경하지 않았습니다.
 PostProcess,SceneRestored,Preview restored to the current scene settings.,미리보기를 현재 씬 설정으로 되돌렸습니다.
 PostProcess,SceneSourceDefault,Scene settings: Defaults,씬 설정: 기본값

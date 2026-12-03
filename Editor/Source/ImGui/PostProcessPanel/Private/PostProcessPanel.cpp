@@ -14,9 +14,12 @@
 #include "SceneEditHistory.h"
 #include "PIEManager.h"
 #include "PostProcessComponent.h"
+#include "FileDialogs.h"
+#include "PlatformPath.h"
 #include "NotificationManager.h"
 #include <optional>
 #include <string_view>
+#include <utility>
 
 namespace
 {
@@ -102,6 +105,12 @@ PostProcessPanel::PostProcessPanel()
 {
 	m_Name = L"Post Process";
 	m_DisplayNameKey = "PostProcess.MenuTitle";
+}
+
+void PostProcessPanel::OpenPresetAsset(const std::filesystem::path& path)
+{
+	m_PendingPresetPath = path;
+	Focus();
 }
 
 void PostProcessPanel::Update(f32)
@@ -580,6 +589,21 @@ void PostProcessPanel::DrawEffectInspector(PostProcessChain& chain, Engine::IPos
 void PostProcessPanel::DrawPresetToolbar(PostProcessChain* chain)
 {
 	if (!chain) return;
+	if (!m_PendingPresetPath.empty())
+	{
+		const auto path = std::exchange(m_PendingPresetPath, {});
+		if (chain->GetPipeline().LoadFromFile(path.wstring()))
+		{
+			if (ApplyPostProcessToScene(*chain, false, std::string_view{}))
+			{
+				m_SelectedPresetName.clear();
+				m_SelectedEffectIndex = 0;
+			}
+		}
+		else
+			NotificationManager::Get().AddNotification(LOCAL("PostProcess.MenuTitle"),
+				LOCAL_FMT("PostProcess.PresetLoadFailed", Engine::Unicode::WideToUtf8(path.filename().wstring())), ELogLevel::Error);
+	}
 	const string savePopupTitle = LOCAL("PostProcess.SavePresetTitle") + "###PostProcessSavePreset";
 	const string deletePopupTitle = LOCAL("PostProcess.DeletePreset") + "###DeletePresetModal";
 
@@ -592,7 +616,8 @@ void PostProcessPanel::DrawPresetToolbar(PostProcessChain* chain)
 
 	EditorUI::ToolbarLayout toolbar;
 	const float buttonWidth = EditorUI::GetIconButtonSize(ICON_FA_FLOPPY_DISK).x +
-		EditorUI::GetIconButtonSize(ICON_FA_TRASH_CAN).x + ImGui::GetStyle().ItemSpacing.x * 2.0f;
+		EditorUI::GetIconButtonSize(ICON_FA_FILE_EXPORT).x + EditorUI::GetIconButtonSize(ICON_FA_TRASH_CAN).x +
+		ImGui::GetStyle().ItemSpacing.x * 3.0f;
 	toolbar.SetNextItemWidth(std::max(1.0f, ImGui::GetContentRegionAvail().x - buttonWidth));
 	const char* currentPresetName = m_SelectedPresetName.empty()
 		? LOCAL_CSTR("PostProcess.SelectPresetPrompt") : m_SelectedPresetName.c_str();
@@ -632,6 +657,19 @@ void PostProcessPanel::DrawPresetToolbar(PostProcessChain* chain)
 	if (toolbar.Icon("SavePresetBtn", ICON_FA_FLOPPY_DISK, "PostProcess.SavePresetTitle"))
 	{
 		ImGui::OpenPopup(savePopupTitle.c_str());
+	}
+	if (toolbar.Icon("SavePresetAsset", ICON_FA_FILE_EXPORT, "PostProcess.SavePresetAsset"))
+	{
+		std::wstring path;
+		const std::vector<FileDialogFilter> filters{
+			{ Engine::Unicode::Utf8ToWide(LOCAL("PostProcess.SavePresetAsset")), L"*.bampostfx.json" }
+		};
+		if (FileDialogs::SaveFileDialog(path, filters, L"NewPostProcessPreset.bampostfx.json", L"bampostfx.json") &&
+			(Engine::PlatformPath::IsReadOnlyTarget(path) || !chain->GetPipeline().SaveToFile(path)))
+		{
+			NotificationManager::Get().AddNotification(LOCAL("PostProcess.MenuTitle"),
+				LOCAL_FMT("PostProcess.PresetSaveFailed", Engine::Unicode::WideToUtf8(path)), ELogLevel::Error);
+		}
 	}
 
 	// 삭제 버튼 (선택된 프리셋이 있고, 기본 템플릿인 "Default"가 아닌 경우만 활성화)

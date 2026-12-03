@@ -2,7 +2,9 @@
 #include "EditorAssetFactory.h"
 
 #include "ActionTimelineAsset.h"
+#include "AnimatorStateMachine.h"
 #include "CameraComponent.h"
+#include "CompositeEffect.h"
 #include "Functions.h"
 #include "Graph.h"
 #include "GraphRegistry.h"
@@ -16,11 +18,14 @@
 #include "PhysicsMaterial.h"
 #include "PlatformPath.h"
 #include "PostProcessComponent.h"
+#include "PostProcessPipeline.h"
 #include "ReflectionRegistry.h"
 #include "RenderComponents.h"
 #include "ResourceManager.h"
 #include "Scene.h"
+#include "ShaderGraphCompiler.h"
 #include "Sprite.h"
+#include "SpriteAnimation.h"
 #include "TerrainLayerAsset.h"
 #include "Texture.h"
 #include "TransformComponent.h"
@@ -93,6 +98,7 @@ namespace Editor::AssetFactory
 			L".bamphysmat.json",
 			L".bamterrainlayer.json",
 			L".bamsprite.json",
+			L".bamspriteanim.json",
 			L".bamshader.json",
 			L".bamprefab.json",
 			L".bamscene.json",
@@ -106,6 +112,7 @@ namespace Editor::AssetFactory
 			L".bamtex.json",
 			L".bamvfx.json",
 			L".bampost.json",
+			L".bampostfx.json",
 			L".scene.json",
 			L".config.json",
 			L".cfg.json"
@@ -289,6 +296,47 @@ namespace Editor::AssetFactory
 		return outputPath;
 	}
 
+	bool SaveDefaultShaderGraph(const std::filesystem::path& path, bool terrain)
+	{
+		if (!ReflectionRegistry::IsCreated()) return false;
+
+		Engine::Graph graph(Engine::EGraphDomain::Shader);
+		Engine::GraphRegistry registry;
+		if (!registry.RegisterBuiltins().Succeeded()) return false;
+		if (!terrain || !Engine::ShaderGraphCompiler::BuildDefaultTerrainGraph(registry, graph).Succeeded())
+		{
+			graph = Engine::Graph(Engine::EGraphDomain::Shader);
+			const auto node = graph.AddNode(registry, "Shader.MaterialOutput");
+			if (!node.Succeeded() || !graph.SetNodePosition(node.Node, 400.0f, 250.0f).Succeeded()) return false;
+		}
+
+		const auto& reflection = ReflectionRegistry::Get();
+		return Engine::SaveGraphJson(path, graph, registry, reflection.GetRegistry(), reflection.GetPropertyCodecs()).Succeeded();
+	}
+
+	std::optional<std::filesystem::path> CreateShaderGraphFile(const std::filesystem::path& directory)
+	{
+		const auto path = GenerateUniquePath(directory, L"NewShaderGraph", L".bamgraph.json");
+		if (!SaveDefaultShaderGraph(path)) return std::nullopt;
+		return path;
+	}
+
+	Engine::AnimatorStateMachine MakeDefaultAnimatorController()
+	{
+		Engine::AnimatorStateMachine controller;
+		controller.defaultState = "Idle";
+		controller.states.push_back(Engine::AnimState{ "Idle" });
+		return controller;
+	}
+
+	std::optional<std::filesystem::path> CreateAnimatorControllerFile(const std::filesystem::path& directory)
+	{
+		if (!ReflectionRegistry::IsCreated()) return std::nullopt;
+		const auto path = GenerateUniquePath(directory, L"NewController", L".bamanimator.json");
+		if (!MakeDefaultAnimatorController().SaveToFile(Engine::Unicode::WideToUtf8(path.wstring()))) return std::nullopt;
+		return path;
+	}
+
 	std::optional<std::filesystem::path> CreateMaterialFile(const std::filesystem::path& directory,
 		const std::wstring& baseStem)
 	{
@@ -362,7 +410,7 @@ namespace Editor::AssetFactory
 		auto& rm = ResourceManager::Get();
 		const std::wstring relTexPath = PlatformPath::ToProjectRelative(texturePath).wstring();
 		auto texHandle = rm.LoadFile(relTexPath.empty() ? texturePath.wstring() : relTexPath);
-		if (!texHandle.IsValid())
+		if (!texHandle.IsValid() || !dynamic_cast<Engine::Texture*>(rm.GetResource(texHandle)))
 		{
 			EDITOR_LOG_WARN("Sprite creation failed: texture load failed ({})",
 				Engine::Unicode::WideToUtf8(texturePath.wstring()));
@@ -387,6 +435,25 @@ namespace Editor::AssetFactory
 			return std::nullopt;
 		}
 		return outputPath;
+	}
+
+	std::optional<std::filesystem::path> CreateSpriteAnimationFile(const std::filesystem::path& directory,
+		const std::filesystem::path& spritePath)
+	{
+		auto& rm = ResourceManager::Get();
+		const auto handle = rm.LoadFile(spritePath.wstring());
+		if (!handle.IsValid() || !dynamic_cast<Engine::Sprite*>(rm.GetResource(handle))) return std::nullopt;
+		const ResourceHandle<Engine::Sprite> sprite(handle);
+
+		const auto path = GenerateUniquePath(directory, StripCompoundExtension(spritePath), L".bamspriteanim.json");
+		auto* clip = Engine::SpriteAnimation::Create();
+		if (!clip) return std::nullopt;
+		AssignAssetIdentity(*clip, path);
+		clip->AddFrame(sprite, 1.0f);
+		const bool saved = clip->SaveToFile(path.wstring());
+		ResourceManager::DestroyUnregisteredResource(clip);
+		if (!saved) return std::nullopt;
+		return path;
 	}
 
 	std::optional<std::filesystem::path> CreateTimelineFile(const std::filesystem::path& directory,
@@ -451,19 +518,25 @@ namespace Editor::AssetFactory
 	std::optional<std::filesystem::path> CreateDataTableFile(const std::filesystem::path& directory,
 		const std::wstring& baseStem)
 	{
-		const std::filesystem::path outputPath = GenerateUniquePath(directory, baseStem, L".csv");
+		return CreateTextDataFile(directory, L".csv", "Id,Name,Value\r\n", baseStem);
+	}
+
+	std::optional<std::filesystem::path> CreateTextDataFile(const std::filesystem::path& directory,
+		const std::wstring& extension, std::string_view content, const std::wstring& baseStem)
+	{
+		const std::filesystem::path outputPath = GenerateUniquePath(directory, baseStem, extension);
 		std::ofstream file(outputPath, std::ios::out | std::ios::binary | std::ios::trunc);
 		if (!file.is_open())
 		{
-			EDITOR_LOG_WARN("Data table creation failed: could not open file {}",
+			EDITOR_LOG_WARN("Data file creation failed: could not open file {}",
 				Engine::Unicode::WideToUtf8(outputPath.wstring()));
 			return std::nullopt;
 		}
-		file << "Id,Name,Value\r\n";
+		file << content;
 		file.close();
 		if (!file)
 		{
-			EDITOR_LOG_WARN("Data table creation failed: could not write file {}",
+			EDITOR_LOG_WARN("Data file creation failed: could not write file {}",
 				Engine::Unicode::WideToUtf8(outputPath.wstring()));
 			return std::nullopt;
 		}
@@ -490,5 +563,25 @@ namespace Editor::AssetFactory
 			return std::nullopt;
 		}
 		return outputPath;
+	}
+
+	std::optional<std::filesystem::path> CreateCompositeEffectFile(const std::filesystem::path& directory)
+	{
+		const auto path = GenerateUniquePath(directory, L"NewVFX", L".bamvfx.json");
+		auto* effect = Engine::CompositeEffect::Create();
+		if (!effect) return std::nullopt;
+		AssignAssetIdentity(*effect, path);
+		const bool saved = effect->SaveToFile(path.wstring());
+		ResourceManager::DestroyUnregisteredResource(effect);
+		if (!saved) return std::nullopt;
+		return path;
+	}
+
+	std::optional<std::filesystem::path> CreatePostProcessPresetFile(const std::filesystem::path& directory,
+		const Engine::PostProcessPipeline& pipeline)
+	{
+		const auto path = GenerateUniquePath(directory, L"NewPostProcessPreset", L".bampostfx.json");
+		if (!pipeline.SaveToFile(path.wstring())) return std::nullopt;
+		return path;
 	}
 }

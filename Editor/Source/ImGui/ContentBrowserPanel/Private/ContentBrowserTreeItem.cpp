@@ -100,12 +100,9 @@ void ContentBrowserTreeItem::ContextMenu(ContentBrowserPanel& browser, const std
 			std::vector<std::filesystem::path>{ path }, path);
 		ImGui::Separator();
 
-		ImGui::BeginDisabled(isReadOnly || !browser.CanUseFileCommands());
-		if (ImGui::MenuItem((ICON_FA_PLUS " " + LOCAL_LABEL("EditorCommon.NewFolder")).c_str()))
-		{
-			browser.CreateFolder(path);
-		}
+		browser.DrawCreateMenu(path);
 
+		ImGui::BeginDisabled(isReadOnly || !browser.CanUseFileCommands());
 		ACTION_MENU_ITEM((ICON_FA_PEN " " + LOCAL_LABEL("EditorCommon.Rename")).c_str(), "Edit.Rename");
 		ImGui::EndDisabled();
 

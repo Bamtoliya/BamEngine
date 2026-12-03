@@ -3367,9 +3367,7 @@ void AnimatorGraphPanel::RequestOpen()
 
 void AnimatorGraphPanel::ExecuteNew()
 {
-	m_StateMachine = std::make_shared<Engine::AnimatorStateMachine>();
-	m_StateMachine->defaultState = "Idle";
-	m_StateMachine->states.push_back(Engine::AnimState{ "Idle" });
+	m_StateMachine = std::make_shared<Engine::AnimatorStateMachine>(AssetFactory::MakeDefaultAnimatorController());
 	m_CurrentFilePath.clear();
 	m_TargetResourcePath.clear();
 	m_SelectedStateIndex = -1;

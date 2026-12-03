@@ -2,10 +2,12 @@
 #include "ContentBrowserPanel.h"
 #include "Editor_Macros.h"
 #include "Functions.h"
+#include "GraphTypes.h"
 #include "ImGuiManager.h"
 #include "LocalizationManager.h"
 #include "NotificationManager.h"
 #include "PlatformPath.h"
+#include "PostProcessPanel.h"
 #include "PrefabModeManager.h"
 #include "SelectionManager.h"
 #include <archive/JsonArchive.h>
@@ -14,6 +16,21 @@
 
 namespace Editor::AssetFileActions
 {
+    namespace
+    {
+        bool IsShaderGraphFile(const std::filesystem::path& path, const std::wstring& filename)
+        {
+            if (!filename.ends_with(L".bamgraph.json") && !filename.ends_with(L".graph.json") &&
+                !filename.ends_with(L".bamgraph") && !filename.ends_with(L".graph")) return false;
+
+            archive::JsonArchive graph;
+            int domain = 0;
+            return graph.LoadFromFile(path) && graph.ReadObject("Graph", domain,
+                [](const archive::IArchive& object, int& value) { return object.Read("Domain", value); }) &&
+                domain == static_cast<int>(Engine::EGraphDomain::Shader);
+        }
+    }
+
     bool IsSceneFile(const std::filesystem::path& path)
     {
         const auto ext = Engine::ToLowerWStr(path.extension().wstring());
@@ -77,6 +94,21 @@ namespace Editor::AssetFileActions
         }
 
         SelectionManager::Get().SetSelectedAsset(path);
+        const auto filename = Engine::ToLowerWStr(path.filename().wstring());
+        if (filename.ends_with(L".bampostfx.json") || filename.ends_with(L".bampost.json"))
+        {
+            if (auto* panel = dynamic_cast<PostProcessPanel*>(ImGuiManager::Get().GetImGuiPanel(L"Post Process")))
+            {
+                panel->OpenPresetAsset(path);
+                return;
+            }
+        }
+        if (IsShaderGraphFile(path, filename))
+        {
+            NotificationManager::Get().AddNotification(LOCAL("ContentBrowser.Title"),
+                LOCAL("ContentBrowser.OpenShaderGraphHint"), ELogLevel::Info);
+            return;
+        }
         if (ImGuiManager::Get().RequestOpenResourceEditor(path))
             return;
 

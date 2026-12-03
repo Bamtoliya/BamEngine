@@ -2,6 +2,7 @@
 
 #include "ImGuiInterface.h"
 #include "PostProcess.h"
+#include <filesystem>
 
 BEGIN(Editor)
 
@@ -17,6 +18,7 @@ public:
 	void CaptureState(EditorWorkspace& workspace) const override;
 	void RestoreState(const EditorWorkspace& workspace) override;
 	EPanelMenuCategory GetPanelMenuCategory() const override { return EPanelMenuCategory::SceneEditing; }
+	void OpenPresetAsset(const std::filesystem::path& path);
 private:
 	void RefreshPresetList();
 	void DrawPresetToolbar(PostProcessChain* chain);
@@ -33,6 +35,7 @@ private:
 	int32 m_SelectedViewportIndex = 0;
 	float m_EffectsHeight = 220.0f;
 	std::string m_SelectedPresetName;
+	std::filesystem::path m_PendingPresetPath;
 
 	char m_NewPresetName[64] = "DefaultPreset";
 	std::vector<std::string> m_AvailablePresets;

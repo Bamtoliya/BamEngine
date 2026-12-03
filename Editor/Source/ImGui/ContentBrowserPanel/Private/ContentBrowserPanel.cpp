@@ -2,6 +2,7 @@
 #include "InputManager.h"
 #include "EditorAssetFactory.h"
 #include "EditorUI.h"
+#include "BaseViewportPanel.h"
 #include "ContentBrowserPanel.h"
 #include "PickerAssetCatalog.h"
 #include "AssetPathRelocation.h"
@@ -1306,7 +1307,6 @@ void ContentBrowserPanel::GridViewContextMenu(const filesystem::path& path)
 {
 	if (ImGui::BeginPopupContextWindow("GridContextMenu", ImGuiPopupFlags_MouseButtonRight | ImGuiPopupFlags_NoOpenOverItems))
 	{
-		const bool isReadOnly = Engine::PlatformPath::IsReadOnlyTarget(path) || IsExternalUnregisteredDirectory(path);
 		DrawFileClipboardMenu({}, path);
 		ACTION_MENU_ITEM((ICON_FA_ROTATE_LEFT " " + LOCAL_LABEL("EditorCommon.Undo")).c_str(), "ContentBrowser.UndoFiles");
 		ACTION_MENU_ITEM((ICON_FA_ROTATE_RIGHT " " + LOCAL_LABEL("EditorCommon.Redo")).c_str(), "ContentBrowser.RedoFiles");
@@ -1321,73 +1321,7 @@ void ContentBrowserPanel::GridViewContextMenu(const filesystem::path& path)
 			ImGui::Separator();
 		}
 
-		ImGui::BeginDisabled(isReadOnly || !CanUseFileCommands());
-		if (ImGui::BeginMenu((ICON_FA_PLUS " " + LOCAL_LABEL("EditorCommon.Create")).c_str()))
-		{
-			if (ImGui::MenuItem((ICON_FA_FOLDER " " + LOCAL_LABEL("EditorCommon.NewFolder")).c_str()))
-			{
-				CreateFolder(m_CurrentDirectory);
-			}
-
-			ImGui::Separator();
-
-			if (ImGui::MenuItem((ICON_FA_GLOBE " " + LOCAL_LABEL("ContentBrowser.CreateEmptyMaterial")).c_str()))
-			{
-				CreateEmptyMaterial(m_CurrentDirectory);
-			}
-
-			if (ImGui::MenuItem((ICON_FA_FILE_CODE " " + LOCAL_LABEL("ContentBrowser.CreateMaterialInstance")).c_str()))
-			{
-				CreateEmptyMaterialInstance(m_CurrentDirectory);
-			}
-
-			ImGui::Separator();
-
-			if (ImGui::MenuItem((ICON_FA_CLAPPERBOARD " " + LOCAL_LABEL("ContentBrowser.CreateScene")).c_str()))
-			{
-				CreateEmptyScene(m_CurrentDirectory);
-			}
-
-			if (ImGui::MenuItem((ICON_FA_BOX " " + LOCAL_LABEL("ContentBrowser.CreatePrefab")).c_str()))
-			{
-				CreateEmptyPrefab(m_CurrentDirectory);
-			}
-
-			ImGui::Separator();
-
-			if (ImGui::MenuItem((ICON_FA_BOLT " " + LOCAL_LABEL("ContentBrowser.CreateGraph")).c_str()))
-			{
-				CreateEmptyGraph(m_CurrentDirectory);
-			}
-
-			if (ImGui::MenuItem((ICON_FA_STOPWATCH " " + LOCAL_LABEL("ContentBrowser.CreateTimeline")).c_str()))
-			{
-				CreateEmptyTimeline(m_CurrentDirectory);
-			}
-
-			if (ImGui::MenuItem((ICON_FA_LAYER_GROUP " " + LOCAL_LABEL("ContentBrowser.CreateTerrainLayer")).c_str()))
-			{
-				CreateEmptyTerrainLayer(m_CurrentDirectory);
-			}
-
-			if (ImGui::MenuItem((ICON_FA_WEIGHT_HANGING " " + LOCAL_LABEL("ContentBrowser.CreatePhysicsMaterial")).c_str()))
-			{
-				CreateEmptyPhysicsMaterial(m_CurrentDirectory);
-			}
-
-			if (ImGui::MenuItem((ICON_FA_FIRE " " + LOCAL_LABEL("ContentBrowser.CreateEffect")).c_str()))
-			{
-				CreateEmptyParticleEffect(m_CurrentDirectory);
-			}
-
-			if (ImGui::MenuItem((ICON_FA_TABLE " " + LOCAL_LABEL("ContentBrowser.CreateDataTable")).c_str()))
-			{
-				CreateEmptyDataTable(m_CurrentDirectory);
-			}
-
-			ImGui::EndMenu();
-		}
-		ImGui::EndDisabled();
+		DrawCreateMenu(path);
 
 		ImGui::Separator();
 
@@ -3589,104 +3523,97 @@ filesystem::path ContentBrowserPanel::GenerateUniqueAssetPath(const filesystem::
 	return Editor::AssetFactory::GenerateUniquePath(directory, baseStem, extension);
 }
 
-void ContentBrowserPanel::CreateEmptyMaterial(const filesystem::path& path)
+void ContentBrowserPanel::DrawCreateMenu(const filesystem::path& directory)
 {
-	if (!CanTransferTo(path))
-		return;
-	if (const auto outputPath = Editor::AssetFactory::CreateMaterialFile(path))
+	ImGui::BeginDisabled(!CanTransferTo(directory));
+	if (ImGui::BeginMenu((ICON_FA_PLUS " " + LOCAL_LABEL("EditorCommon.Create")).c_str()))
 	{
-		QueueCreatedAssetRename(*outputPath);
-	}
-}
+		using namespace Editor::AssetFactory;
+		const auto createAsset = [this, &directory](auto&& factory)
+		{
+			try
+			{
+				CheckContentBrowserPath(directory, m_RootPath.lexically_normal());
+				if (const auto path = factory())
+				{
+					QueueCreatedAssetRename(*path);
+					return;
+				}
+			}
+			catch (const filesystem::filesystem_error& error)
+			{
+				EDITOR_LOG_WARN("Asset creation failed: {}", error.what());
+			}
+			NotificationManager::Get().AddNotification(LOCAL("ContentBrowser.Title"),
+				LOCAL_FMT("ContentBrowser.AssetCreateFailed", Engine::Unicode::WideToUtf8(directory.wstring())), ELogLevel::Error);
+		};
+		const auto create = [&](const std::string& label, auto&& factory)
+		{
+			if (ImGui::MenuItem(label.c_str())) createAsset(factory);
+		};
 
-void ContentBrowserPanel::CreateEmptyMaterialInstance(const filesystem::path& path)
-{
-	if (!CanTransferTo(path))
-		return;
-	if (const auto outputPath = Editor::AssetFactory::CreateMaterialInstanceFile(path))
-	{
-		QueueCreatedAssetRename(*outputPath);
-	}
-}
+		if (ImGui::MenuItem((ICON_FA_FOLDER " " + LOCAL_LABEL("EditorCommon.NewFolder")).c_str()))
+			CreateFolder(directory);
+		ImGui::Separator();
 
-void ContentBrowserPanel::CreateEmptyScene(const filesystem::path& path)
-{
-	if (!CanTransferTo(path))
-		return;
-	if (const auto outputPath = Editor::AssetFactory::CreateSceneFile(path, Editor::ESceneTemplate::Basic))
-	{
-		QueueCreatedAssetRename(*outputPath);
-	}
-}
+		create(ICON_FA_GLOBE " " + LOCAL_LABEL("ContentBrowser.CreateEmptyMaterial"), [&] { return CreateMaterialFile(directory); });
+		create(ICON_FA_CLONE " " + LOCAL_LABEL("ContentBrowser.CreateMaterialInstance"), [&] { return CreateMaterialInstanceFile(directory); });
+		create(ICON_FA_CIRCLE_NODES " " + LOCAL_LABEL("ContentBrowser.CreateShaderGraph"), [&] { return CreateShaderGraphFile(directory); });
+		create(ICON_FA_WAND_MAGIC_SPARKLES " " + LOCAL_LABEL("ContentBrowser.CreatePostProcessPreset"), [&]() -> std::optional<filesystem::path>
+		{
+			auto* view = dynamic_cast<BaseViewportPanel*>(ImGuiManager::Get().GetImGuiPanel(L"Scene View"));
+			const auto* chain = view ? view->GetPostProcessChain() : nullptr;
+			return chain ? CreatePostProcessPresetFile(directory, chain->GetPipeline()) : std::nullopt;
+		});
+		ImGui::Separator();
 
-void ContentBrowserPanel::CreateEmptyPrefab(const filesystem::path& path)
-{
-	if (!CanTransferTo(path))
-		return;
-	if (const auto outputPath = Editor::AssetFactory::CreatePrefabFile(path))
-	{
-		QueueCreatedAssetRename(*outputPath);
-	}
-}
+		create(ICON_FA_CLAPPERBOARD " " + LOCAL_LABEL("ContentBrowser.CreateScene"), [&] { return CreateSceneFile(directory); });
+		create(ICON_FA_BOX " " + LOCAL_LABEL("ContentBrowser.CreatePrefab"), [&] { return CreatePrefabFile(directory); });
+		create(ICON_FA_LAYER_GROUP " " + LOCAL_LABEL("ContentBrowser.CreateTerrainLayer"), [&] { return CreateTerrainLayerFile(directory); });
+		create(ICON_FA_WEIGHT_HANGING " " + LOCAL_LABEL("ContentBrowser.CreatePhysicsMaterial"), [&] { return CreatePhysicsMaterialFile(directory); });
+		ImGui::Separator();
 
-void ContentBrowserPanel::CreateEmptyGraph(const filesystem::path& path)
-{
-	if (!CanTransferTo(path))
-		return;
-	if (const auto outputPath = Editor::AssetFactory::CreateLogicGraphFile(path))
-	{
-		QueueCreatedAssetRename(*outputPath);
-	}
-}
+		create(ICON_FA_BOLT " " + LOCAL_LABEL("ContentBrowser.CreateGraph"), [&] { return CreateLogicGraphFile(directory); });
+		create(ICON_FA_DIAGRAM_PROJECT " " + LOCAL_LABEL("ContentBrowser.CreateAnimatorController"), [&] { return CreateAnimatorControllerFile(directory); });
+		create(ICON_FA_STOPWATCH " " + LOCAL_LABEL("ContentBrowser.CreateTimeline"), [&] { return CreateTimelineFile(directory); });
+		ImGui::Separator();
 
-void ContentBrowserPanel::CreateEmptyTimeline(const filesystem::path& path)
-{
-	if (!CanTransferTo(path))
-		return;
-	if (const auto outputPath = Editor::AssetFactory::CreateTimelineFile(path))
-	{
-		QueueCreatedAssetRename(*outputPath);
-	}
-}
+		const auto createFromSource = [&](const std::string& label, const char* filterKey, const wchar_t* pattern, auto&& factory)
+		{
+			if (!ImGui::MenuItem(label.c_str())) return;
+			std::wstring source;
+			const std::vector<FileDialogFilter> filters{ { Engine::Unicode::Utf8ToWide(LOCAL(filterKey)), pattern } };
+			if (!FileDialogs::OpenFileDialog(source, filters, directory.wstring())) return;
+			createAsset([&] { return factory(filesystem::path(source)); });
+		};
+		createFromSource(ICON_FA_IMAGES " " + LOCAL_LABEL("ContentBrowser.CreateSprite"), "FileDialog.ImageFiles",
+			L"*.png;*.jpg;*.jpeg;*.bmp;*.tga;*.dds;*.hdr;*.bamtex;*.bamtex.json",
+			[&](const filesystem::path& source) { return CreateSpriteFile(directory, source); });
+		createFromSource(ICON_FA_FILM " " + LOCAL_LABEL("ContentBrowser.CreateSpriteAnimation"), "ContentBrowser.SpriteSourceFiles",
+			L"*.bamsprite;*.bamsprite.json", [&](const filesystem::path& source) { return CreateSpriteAnimationFile(directory, source); });
+		create(ICON_FA_FIRE " " + LOCAL_LABEL("ContentBrowser.CreateEffect"), [&] { return CreateParticleEffectFile(directory); });
+		create(ICON_FA_BURST " " + LOCAL_LABEL("ContentBrowser.CreateCompositeEffect"), [&] { return CreateCompositeEffectFile(directory); });
+		ImGui::Separator();
 
-void ContentBrowserPanel::CreateEmptyTerrainLayer(const filesystem::path& path)
-{
-	if (!CanTransferTo(path))
-		return;
-	if (const auto outputPath = Editor::AssetFactory::CreateTerrainLayerFile(path))
-	{
-		QueueCreatedAssetRename(*outputPath);
+		create(ICON_FA_TABLE " " + LOCAL_LABEL("ContentBrowser.CreateDataTable"), [&] { return CreateDataTableFile(directory); });
+		if (ImGui::BeginMenu((ICON_FA_FILE_LINES " " + LOCAL_LABEL("ContentBrowser.CreateDataFile")).c_str()))
+		{
+			struct DataTemplate { const char* LabelKey; const wchar_t* Extension; std::string_view Content; };
+			constexpr DataTemplate templates[]{
+				{ "ContentBrowser.CreateJsonFile", L".json", "{}\n" },
+				{ "ContentBrowser.CreateIniFile", L".ini", "; Configuration\n" },
+				{ "ContentBrowser.CreateCfgFile", L".cfg", "" },
+				{ "ContentBrowser.CreateTomlFile", L".toml", "# Configuration\n" },
+				{ "ContentBrowser.CreateYamlFile", L".yaml", "{}\n" },
+				{ "ContentBrowser.CreateXmlFile", L".xml", "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<root />\n" },
+			};
+			for (const auto& entry : templates)
+				create(LOCAL_LABEL(entry.LabelKey), [&] { return CreateTextDataFile(directory, entry.Extension, entry.Content); });
+			ImGui::EndMenu();
+		}
+		ImGui::EndMenu();
 	}
-}
-
-void ContentBrowserPanel::CreateEmptyPhysicsMaterial(const filesystem::path& path)
-{
-	if (!CanTransferTo(path))
-		return;
-	if (const auto outputPath = Editor::AssetFactory::CreatePhysicsMaterialFile(path))
-	{
-		QueueCreatedAssetRename(*outputPath);
-	}
-}
-
-void ContentBrowserPanel::CreateEmptyDataTable(const filesystem::path& path)
-{
-	if (!CanTransferTo(path))
-		return;
-	if (const auto outputPath = Editor::AssetFactory::CreateDataTableFile(path))
-	{
-		QueueCreatedAssetRename(*outputPath);
-	}
-}
-
-void ContentBrowserPanel::CreateEmptyParticleEffect(const filesystem::path& path)
-{
-	if (!CanTransferTo(path))
-		return;
-	if (const auto outputPath = Editor::AssetFactory::CreateParticleEffectFile(path))
-	{
-		QueueCreatedAssetRename(*outputPath);
-	}
+	ImGui::EndDisabled();
 }
 #pragma endregion
 

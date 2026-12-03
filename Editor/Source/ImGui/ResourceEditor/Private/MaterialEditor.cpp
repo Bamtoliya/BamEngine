@@ -2279,25 +2279,7 @@ bool MaterialEditor::CreateDefaultMaterialShaderGraph(const std::filesystem::pat
 	try
 	{
 		std::filesystem::create_directories(path.parent_path());
-
-		Engine::Graph graph(Engine::EGraphDomain::Shader);
-		Engine::GraphRegistry registry;
-		(void)registry.RegisterBuiltins();
-
-		// 지형 도메인은 terrainPS와 같은 결과를 내는 기본 지형 그래프로 시작한다. 실패하면 빈 출력 노드로 둔다.
-		if (!IsTerrainDomain() || !Engine::ShaderGraphCompiler::BuildDefaultTerrainGraph(registry, graph).Succeeded())
-		{
-			graph = Engine::Graph(Engine::EGraphDomain::Shader);
-			(void)graph.AddNode(registry, "Shader.MaterialOutput");
-			(void)graph.SetNodePosition(1, 400.0f, 250.0f);
-		}
-
-		if (!ReflectionRegistry::IsCreated()) return false;
-		const auto& reflection = ReflectionRegistry::Get();
-		const auto result = Engine::SaveGraphJson(path, graph, registry,
-			reflection.GetRegistry(), reflection.GetPropertyCodecs());
-
-		return result.Succeeded();
+		return AssetFactory::SaveDefaultShaderGraph(path, IsTerrainDomain());
 	}
 	catch (const std::exception& e)
 	{

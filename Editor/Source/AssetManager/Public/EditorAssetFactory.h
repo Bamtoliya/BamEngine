@@ -3,11 +3,14 @@
 #include <filesystem>
 #include <optional>
 #include <string>
+#include <string_view>
 
 namespace Engine
 {
 	class Resource;
 	class Scene;
+	class PostProcessPipeline;
+	class AnimatorStateMachine;
 }
 
 namespace Editor
@@ -48,6 +51,10 @@ namespace Editor
 			const std::wstring& baseStem = L"NewPrefab");
 		std::optional<std::filesystem::path> CreateLogicGraphFile(const std::filesystem::path& directory,
 			const std::wstring& baseStem = L"NewGraph");
+		bool SaveDefaultShaderGraph(const std::filesystem::path& path, bool terrain = false);
+		std::optional<std::filesystem::path> CreateShaderGraphFile(const std::filesystem::path& directory);
+		Engine::AnimatorStateMachine MakeDefaultAnimatorController();
+		std::optional<std::filesystem::path> CreateAnimatorControllerFile(const std::filesystem::path& directory);
 
 		// Material / MaterialInstance / Sprite / Particle / Timeline / TerrainLayer / PhysicsMaterial / DataTable 생성
 		std::optional<std::filesystem::path> CreateMaterialFile(const std::filesystem::path& directory,
@@ -57,6 +64,8 @@ namespace Editor
 			const std::wstring& baseStem = L"NewMaterialInstance");
 		std::optional<std::filesystem::path> CreateSpriteFile(const std::filesystem::path& directory,
 			const std::filesystem::path& texturePath, const std::wstring& baseStem = L"");
+		std::optional<std::filesystem::path> CreateSpriteAnimationFile(const std::filesystem::path& directory,
+			const std::filesystem::path& spritePath);
 		std::optional<std::filesystem::path> CreateTimelineFile(const std::filesystem::path& directory,
 			const std::wstring& baseStem = L"NewTimeline");
 		std::optional<std::filesystem::path> CreateTerrainLayerFile(const std::filesystem::path& directory,
@@ -67,5 +76,10 @@ namespace Editor
 			const std::wstring& baseStem = L"NewDataTable");
 		std::optional<std::filesystem::path> CreateParticleEffectFile(const std::filesystem::path& directory,
 			const std::wstring& baseStem = L"NewParticleEffect");
+		std::optional<std::filesystem::path> CreateCompositeEffectFile(const std::filesystem::path& directory);
+		std::optional<std::filesystem::path> CreatePostProcessPresetFile(const std::filesystem::path& directory,
+			const Engine::PostProcessPipeline& pipeline);
+		std::optional<std::filesystem::path> CreateTextDataFile(const std::filesystem::path& directory,
+			const std::wstring& extension, std::string_view content, const std::wstring& baseStem = L"NewData");
 	}
 }
