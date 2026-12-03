@@ -179,6 +179,7 @@ cmake --build --preset x64-ninja-debug --target GenerateLocalization Editor Clie
 ctest --test-dir out/build/x64-ninja-debug -R "^(TerrainDataCheck|ShaderGraphCheck|NavigationAICheck)$" --output-on-failure
 ```
 
+- 타일 경계 노멀: 같은 씬에서 격자 크기·해상도·높이 스케일·월드 축이 같고 맞닿아 있는 타일의 높이맵을 Geometry 패스에 전달한다. 공유 경계의 노멀과 탄젠트는 양쪽 한 칸 안쪽 높이로 중앙차분한다. 로드된 이웃이 없거나 조건이 다른 경계는 기존 한쪽 차분을 사용한다. 원본 높이 데이터와 그림자·모션 벡터의 높이 샘플은 유지한다. 실제 높이가 어긋난 경계나 서로 다른 LOD 메시의 균열은 기존 심 동기화와 LOD 경로에서 다룬다.
 - `TerrainDataCheck`: 청크 범위/LOD/스티칭(L0-1), 다중 패스 LOD/언로드 격리(L0-2), `Hole` Raycast 통과 및 가속 일치(L0-3), 스플랫/구멍 DirtyRegion 병합(L0-4), 침식/스플라인 변형 결정성(L2/L3), 타일 경계 심 일치(L4), Heightfield 그래프 DAG 결정성·바이옴 자동 스플랫·멀티 타일 경계 연속성(L6).
 - `ShaderGraphCheck`: 지형 도메인 컴파일 및 Height-blend/Triplanar 확장 코드 생성 정합성(L1).
 - `NavigationAICheck`: 지형 높이·경사·레이어 비용·`Blocked`/`Hole` 반영 정합성.

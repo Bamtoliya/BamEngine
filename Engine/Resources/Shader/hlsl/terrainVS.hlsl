@@ -29,7 +29,12 @@ struct ObjectData
 };
 
 ConstantBuffer<ObjectData> ubo : register(b0, space2);
-Texture2D<float> heightMap : register(t8, space3); // 머티리얼 범위(t0~t7, space1) 밖. BINDING_LAYOUT.md "지형 바인딩"
+// BINDING_LAYOUT.md: heightfield textures share the pass SRV table.
+Texture2D<float> heightMap : register(t8, space3);
+Texture2D<float> neighborNegX : register(t12, space3);
+Texture2D<float> neighborPosX : register(t13, space3);
+Texture2D<float> neighborNegZ : register(t14, space3);
+Texture2D<float> neighborPosZ : register(t15, space3);
 
 VS_OUTPUT main(VS_INPUT input, uint vertexId : SV_VertexID)
 {
@@ -58,13 +63,35 @@ VS_OUTPUT main(VS_INPUT input, uint vertexId : SV_VertexID)
     const int2 down = int2(index.x, max(index.y - 1, 0));
     const int2 up = int2(index.x, min(index.y + 1, lastIndex.y));
 
-    const float hL = heightMap.Load(int3(left, 0)) * maxHeight;
-    const float hR = heightMap.Load(int3(right, 0)) * maxHeight;
-    const float hD = heightMap.Load(int3(down, 0)) * maxHeight;
-    const float hU = heightMap.Load(int3(up, 0)) * maxHeight;
+    float hL = heightMap.Load(int3(left, 0)) * maxHeight;
+    float hR = heightMap.Load(int3(right, 0)) * maxHeight;
+    float hD = heightMap.Load(int3(down, 0)) * maxHeight;
+    float hU = heightMap.Load(int3(up, 0)) * maxHeight;
 
-    const float distanceX = float(right.x - left.x) * cellSpacing.x;
-    const float distanceZ = float(up.y - down.y) * cellSpacing.y;
+    float distanceX = float(right.x - left.x) * cellSpacing.x;
+    float distanceZ = float(up.y - down.y) * cellSpacing.y;
+    const uint neighborMask = (uint)ubo.HeightfieldData.w;
+    // Read one sample past the shared vertex so both tiles use the same central difference.
+    [branch] if (index.x == 0 && (neighborMask & 1u) != 0u)
+    {
+        hL = neighborNegX.Load(int3(lastIndex.x - 1, index.y, 0)) * maxHeight;
+        distanceX += cellSpacing.x;
+    }
+    [branch] if (index.x == lastIndex.x && (neighborMask & 2u) != 0u)
+    {
+        hR = neighborPosX.Load(int3(1, index.y, 0)) * maxHeight;
+        distanceX += cellSpacing.x;
+    }
+    [branch] if (index.y == 0 && (neighborMask & 4u) != 0u)
+    {
+        hD = neighborNegZ.Load(int3(index.x, lastIndex.y - 1, 0)) * maxHeight;
+        distanceZ += cellSpacing.y;
+    }
+    [branch] if (index.y == lastIndex.y && (neighborMask & 8u) != 0u)
+    {
+        hU = neighborPosZ.Load(int3(index.x, 1, 0)) * maxHeight;
+        distanceZ += cellSpacing.y;
+    }
     const float slopeX = (hR - hL) / distanceX;
     const float slopeZ = (hU - hD) / distanceZ;
 

@@ -238,12 +238,13 @@ When adding or moving a binding:
 
 | 바인딩 | 셰이더 | 내용 |
 | --- | --- | --- |
-| `b0, space2` | `terrainVS`, `terrainShadowDepthVS`, `motionVectorTerrainVS` | `ObjectData`: 월드 행렬, `PickingData`, `HeightfieldData`(x 최대 높이, yz 칸 간격) 96바이트 (RHI CBV slot `1`) |
+| `b0, space2` | `terrainVS`, `terrainShadowDepthVS`, `motionVectorTerrainVS` | `ObjectData`: 월드 행렬, `PickingData`, `HeightfieldData`(x 최대 높이, yz 칸 간격, w Geometry 경계 플래그) 96바이트 (RHI CBV slot `1`) |
 | `b0, space2` | `terrainPS` | `TerrainObjectData` 416바이트: 위 96바이트 + `LayerTiling[2]`(레이어 0~7 반복 길이 m, `[i/4][i%4]`) + `LayerTint[8]` + `LayerPbrParams[8]`(x 거칠기, y 금속성, z 노멀 유무, w 플래그: bit0=ORMH 유무, bit1=Triplanar) + `TerrainShadingParams`(x HeightBlendContrast, y MacroTilingScale, z MacroStart, w MacroEnd) + `TerrainShadingExtra`(x MacroBlendStrength). `Renderer.cpp`의 같은 이름 구조와 일치해야 한다. 지형 드로우만 이 길이로 묶고, VS 쪽은 앞 96바이트만 읽는다 |
 | `t0`~`t7, space3` | `terrainPS` | 레이어 0~7 접선 공간 노멀(`TerrainLayerAsset::NormalTexture`, `BindTexture` slot `TerrainLayerNormalBaseSlot` = 16~23). 없으면 폴백 텍스처, `LayerPbrParams[i].z`로 무시. 샘플러는 `s0, space1` |
 | `t8, space3` | `terrainVS`, `terrainShadowDepthVS`, `motionVectorTerrainVS` | 높이맵 `R32_FLOAT`, `Load`로 읽음 (`BindTexture` slot `TerrainHeightmapSlot` = 24) |
 | `t9`, `t10, space3` | `terrainPS` | 스플랫 가중치: 레이어 0~3, 4~7 (`RGBA8`, `BindTexture` slot 25·26). 샘플러는 `s0, space1` |
 | `t11, space3` | `terrainPS`, `terrainShadowDepthPS` | 구멍 마스크 `R8_UNORM`(255=`ETerrainAttribute::Hole`, 0=표면, `BindTexture` slot `TerrainHoleMaskSlot` = 27). `terrainPS`와 `terrainShadowDepthPS` 모두 픽셀 단위 `Sample >= 0.5` 시 `clip(-1)` |
+| `t12`~`t15, space3` | `terrainVS` | `-X`, `+X`, `-Z`, `+Z` 이웃 높이맵(`R32_FLOAT`). `HeightfieldData.w`의 비트 0~3이 켜진 경계에만 `Load`로 읽음 (`TerrainNormalNeighborBaseSlot` = 28~31) |
 | `t16`~`t23, space3` | `terrainPS` | 레이어 0~7 ORMH 팩 텍스처(`TerrainLayerAsset::ORMHTexture`: R=AO, G=Roughness, B=Metallic, A=Height, `BindTexture` slot `TerrainLayerOrmhBaseSlot` = 32~39). 없으면 폴백 텍스처, `LayerPbrParams[i].w` bit0으로 무시. 샘플러는 `s0, space1` |
 | `t8`~`t15, space1` | `terrainPS` | 레이어 0~7 알베도(`TerrainLayerAsset`). 없으면 흰 텍스처와 기본 색 배율 (slot `8`~`15`) |
 | `s0, space1` | `terrainPS`, `terrainShadowDepthPS` | 기본 샘플러. 레이어는 분기 안에서 읽으므로 `SampleGrad`(Planar/Triplanar 월드 기울기) |

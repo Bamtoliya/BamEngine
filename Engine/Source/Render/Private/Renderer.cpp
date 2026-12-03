@@ -949,8 +949,20 @@ EResult Renderer::RenderMeshes(const vector<StaticDrawCommand>& commands, Render
 			TerrainObjectData objectData{};
 			objectData.object.worldMatrix = command.worldMatrix;
 			objectData.object.pickingData.x = static_cast<float>(command.pickingId);
-			objectData.object.heightfieldData = vec4(
-				heightfield.maxHeight, heightfield.cellSpacing.x, heightfield.cellSpacing.y, 0.f);
+			uint32 normalNeighborMask = 0;
+			if (passType == ERenderPassType::Geometry && heightfield.normalNeighbors)
+			{
+				for (uint32 edge = 0; edge < heightfield.normalNeighbors->size(); ++edge)
+				{
+					const auto& map = (*heightfield.normalNeighbors)[edge];
+					if (!map) continue;
+					if (IsFailure(m_RHI->BindTexture(map.get(), TerrainNormalNeighborBaseSlot + edge)))
+						return EResult::Fail;
+					normalNeighborMask |= 1u << edge;
+				}
+			}
+			objectData.object.heightfieldData = vec4(heightfield.maxHeight, heightfield.cellSpacing.x,
+				heightfield.cellSpacing.y, static_cast<f32>(normalNeighborMask));
 			for (uint32 layer = 0; layer < HeightfieldDrawData::MaxLayers; ++layer)
 			{
 				objectData.layerTiling[layer / 4][layer % 4] = heightfield.layerTiling[layer];

@@ -19,6 +19,7 @@
 #include "PlatformPath.h"
 #include "Functions.h"
 #include <chrono>
+#include <map>
 #include <optional>
 #include <glm/gtc/color_space.hpp>
 #include <glm/gtc/packing.hpp>
@@ -899,17 +900,35 @@ void TerrainSystem::OnSubmit(entt::registry& registry, const vector<Scene*>& act
 
 	if (targetPasses.empty()) return;
 
+	struct PreparedTile
+	{
+		entt::entity entity;
+		TerrainComponent& terrain;
+		const WorldTransformComponent& worldTransform;
+		MaterialInterface* material;
+		BoundingBox worldBounds;
+		vec2 cellSpacing;
+		f32 minTileDistance;
+		bool hasTileBounds;
+		bool anyTileRefCamera;
+	};
+	// Must match the texture slots and edge bits in terrainVS.hlsl.
+	constexpr std::array<std::pair<int32, int32>, 4> neighborOffsets{ { {-1, 0}, {1, 0}, {0, -1}, {0, 1} } };
+	using TileCoord = std::pair<int64, int64>;
+
 	for (Scene* scene : activeScenes)
 	{
 		if (!scene) continue;
 
+		const uint32 sceneHash = static_cast<uint32>(std::hash<const Scene*>{}(scene)) | 1u;
+		std::vector<PreparedTile> preparedTiles;
+		std::multimap<TileCoord, std::size_t> tilesByCoord;
 		auto view = scene->GetRegistry().view<TerrainComponent, WorldTransformComponent, FlagComponent>();
 		for (auto [entity, terrain, worldTransform, flag] : view.each())
 		{
 			if (!IsComponentEnabled<TerrainComponent>(scene->GetRegistry(), entity)) continue;
 			if (!flag.IsActiveInHierarchy() || !flag.IsVisibleInHierarchy() || HasFlag(flag.effectiveFlags, EEntityFlag::Dead)) continue;
 
-			const uint32 sceneHash = static_cast<uint32>(std::hash<const Scene*>{}(scene)) | 1u;
 			const uint32 entityId = static_cast<uint32>(entt::to_integral(entity));
 			const uint64 tileKey = (static_cast<uint64>(sceneHash) << 32u) | static_cast<uint64>(entityId);
 
@@ -1025,6 +1044,17 @@ void TerrainSystem::OnSubmit(entt::registry& registry, const vector<Scene*>& act
 				cellSpacing.x <= 0.f || cellSpacing.y <= 0.f)
 				continue;
 
+			tilesByCoord.emplace(TileCoord{ terrain.TileX, terrain.TileZ }, preparedTiles.size());
+			preparedTiles.push_back({ entity, terrain, worldTransform, material, tileWorldBounds, cellSpacing,
+				minTileDistance, hasTileBounds, anyTileRefCamera });
+		}
+
+		// All resident tiles now have their current heightmaps, independent of ECS iteration order.
+		for (const auto& [entity, terrain, worldTransform, material, tileWorldBounds, cellSpacing,
+			minTileDistance, hasTileBounds, anyTileRefCamera] : preparedTiles)
+		{
+			const uint32 entityId = static_cast<uint32>(entt::to_integral(entity));
+			const uint64 axisCount = static_cast<uint64>(terrain.Resolution) + 1;
 			const uint64 baseMotionStamp = MakeHeightfieldMotionStamp(terrain.HeightmapTexture.get(), terrain.MaxHeight, cellSpacing.x, cellSpacing.y);
 			const uint32 pickingId = PickingManager::Get().RegisterPickingEntity<TerrainComponent>(scene, entity);
 
@@ -1036,6 +1066,26 @@ void TerrainSystem::OnSubmit(entt::registry& registry, const vector<Scene*>& act
 			FillTerrainLayerDrawData(terrain, baseHeightfield);
 			baseHeightfield.maxHeight = terrain.MaxHeight;
 			baseHeightfield.cellSpacing = cellSpacing;
+
+			std::shared_ptr<HeightfieldNormalNeighbors> normalNeighbors;
+			for (std::size_t edge = 0; edge < neighborOffsets.size(); ++edge)
+			{
+				const auto [dx, dz] = neighborOffsets[edge];
+				const TileCoord coord{ static_cast<int64>(terrain.TileX) + dx, static_cast<int64>(terrain.TileZ) + dz };
+				const auto [first, last] = tilesByCoord.equal_range(coord);
+				for (auto it = first; it != last; ++it)
+				{
+					const auto& neighbor = preparedTiles[it->second];
+					if (!TerrainUtility::CanShareTerrainNormalEdge(terrain, neighbor.terrain,
+						worldTransform.worldMatrix, neighbor.worldTransform.worldMatrix, dx, dz))
+						continue;
+
+					if (!normalNeighbors) normalNeighbors = std::make_shared<HeightfieldNormalNeighbors>();
+					(*normalNeighbors)[edge] = neighbor.terrain.HeightmapTexture;
+					break;
+				}
+			}
+			baseHeightfield.normalNeighbors = std::move(normalNeighbors);
 
 			// L4-2: 초원거리 타일은 청크 분할 대신 단일 저해상도 프록시 메시 1개로 대체 제출한다.
 			const bool useProxyLod = anyTileRefCamera && terrain.ProxyLodDistance > 0.0f && minTileDistance > terrain.ProxyLodDistance;

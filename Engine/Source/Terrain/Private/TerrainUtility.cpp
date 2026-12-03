@@ -647,6 +647,21 @@ uint32 TerrainUtility::SyncSceneTerrainSeams(entt::registry& registry, entt::ent
 	return syncedNeighbors;
 }
 
+bool TerrainUtility::CanShareTerrainNormalEdge(const TerrainComponent& a, const TerrainComponent& b,
+	const mat4& aWorld, const mat4& bWorld, int32 dirX, int32 dirZ)
+{
+	const bool cardinal = (dirX == 0 && (dirZ == -1 || dirZ == 1)) || (dirZ == 0 && (dirX == -1 || dirX == 1));
+	if (!cardinal || a.Resolution != b.Resolution || a.Width != b.Width ||
+		a.Length != b.Length || a.MaxHeight != b.MaxHeight)
+		return false;
+	if (aWorld[0] != bWorld[0] || aWorld[1] != bWorld[1] || aWorld[2] != bWorld[2])
+		return false;
+
+	const vec4 offset(static_cast<f32>(dirX) * a.Width, 0.0f, static_cast<f32>(dirZ) * a.Length, 1.0f);
+	const vec3 delta(bWorld[3] - aWorld * offset);
+	return glm::all(glm::lessThanEqual(glm::abs(delta), vec3(1e-3f)));
+}
+
 bool TerrainUtility::ComputeChunkRange(uint32 resolution, uint32 chunkCountPerAxis, uint32 chunkX, uint32 chunkZ, uint32& outMinVertexX, uint32& outMaxVertexX, uint32& outMinVertexZ, uint32& outMaxVertexZ, vec2& outUVOffset, vec2& outUVScale)
 {
 	if (resolution == 0 || resolution > TerrainComponent::MaxResolution || chunkCountPerAxis == 0)
