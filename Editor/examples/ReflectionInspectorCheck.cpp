@@ -20,6 +20,7 @@
 #include "RectTransformComponent.h"
 #include "ParticleEffect.h"
 #include "SpringArmComponent.h"
+#include "SceneManager.h"
 
 namespace Editor::Detail
 {
@@ -51,6 +52,7 @@ namespace
         ~Scope()
         {
             if (ImGui::GetCurrentContext()) ImGui::DestroyContext();
+            Engine::SceneManager::Destroy();
             Engine::ReflectionRegistry::Destroy();
             Engine::ResourceManager::Destroy();
             Engine::LocalizationManager::Destroy();
@@ -912,7 +914,11 @@ int main()
     Scope scope;
     Engine::PlatformPath::RegisterVirtualScheme({ L"Editor", Engine::PlatformPath::GetEngineRoot() / L"Editor/Resources", true, true });
     if (!Engine::LocalizationManager::Create() || !Engine::ResourceManager::Create() ||
-        !Engine::ReflectionRegistry::Create() || !Engine::InputManager::Create()) return 1;
+        !Engine::ReflectionRegistry::Create() || !Engine::InputManager::Create() || !Engine::SceneManager::Create())
+    {
+        Fail("Could not initialize ReflectionInspectorCheck services.");
+        return 1;
+    }
     if (!CheckPayloads() || !CheckResourceTypes() || !CheckColliderValidation() ||
         !CheckJointArchiveBoundary() || !CheckCommonValueWrites() || !CheckCommonEnumWrites() ||
         !CheckEditConditionSyntax() || !CheckLightPropertyVisibility() || !CheckRegisteredEditConditions() ||

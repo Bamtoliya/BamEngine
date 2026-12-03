@@ -2,6 +2,12 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-03] TerrainDataCheck와 ReflectionInspectorCheck 실패 수정
+
+- `TerrainDataCheck`의 저지대·정상 검사 정점과 경사 계산에 쓰이는 이웃의 높이를 맞춰 `Water`와 정상 레이어를 평탄한 지점에서 검사한다. [L6 지형 계획](TerrainLandscapeAdvancementPlan.md)
+- `ReflectionInspectorCheck`는 말줄임 이전의 공용 라벨 생성 결과를 양쪽 언어에서 검사한다. Spring Arm의 대상 엔티티 선택기가 조회하는 `SceneManager`를 테스트에서 생성하고 정리한다. [Reflection Inspector 검증](EngineReflectionIntegration.md)
+- 사용자가 두 실패가 해소됐고 전체 테스트가 통과했다고 확인했다. 테스트 구성 및 개별 출력과 에디터 화면은 별도로 확인하지 않았다.
+
 ### [2026-12-03] 에디터 입력 조회와 남은 표시 문구 정리
 
 - 월드 지형 맵의 포인터 좌표와 더블클릭, 씬 뷰포트 지형 편집의 Alt·Shift·Ctrl 상태를 `InputManager`로 조회한다. 지형 맵의 좌표는 분리 창 사용 여부에 맞춰 화면 좌표 또는 창 좌표로 읽는다.

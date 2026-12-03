@@ -169,6 +169,8 @@ PROPERTY의 HIDDEN은 해당 속성만 숨긴다. UI 표시 정책과 NOSERIALIZ
 특히 Joint의 ConnectedEntity를 NOSERIALIZE로 감추지 않으며 참조 처리가 준비되지 않은 저장은 오류로 처리한다.
 
 ReflectionInspectorCheck는 생성된 영어·한국어 JSON에서 실제 번역 키를 확인한다.
+속성 단위는 공용 라벨 생성 결과에서 확인해 속성 열의 말줄임에 영향을 받지 않는다.
+Spring Arm을 그리는 검사에서는 대상 엔티티 선택기가 조회하는 `SceneManager`를 테스트의 초기화와 종료에 포함한다.
 헤드리스 ImGui 프레임에서 속성 표시와 클릭, Category 접기·펼치기,
 언어 변경 후 상태 유지와 const 입력 거부를 확인한다.
 리소스 페이로드 검증·상속 타입 호환·실제 드롭 전달 및 Collider의 잘못된 후보 보존과 Dirty 갱신도 검사한다.

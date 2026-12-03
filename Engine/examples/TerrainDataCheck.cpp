@@ -1159,8 +1159,10 @@ int CheckProceduralRecipeAndBiomes()
 	{
 		TerrainComponent biomeTerrain = MakeBrushTerrain();
 		biomeTerrain.HeightData.assign(17 * 17, 0.5f);
-		biomeTerrain.HeightData[0] = 0.05f;        // 저지대(Water 대상)
-		biomeTerrain.HeightData[16 * 17 + 16] = 0.90f; // 고지대(Peak 레이어 3 대상)
+		// 경사에 영향받지 않도록 양쪽 모서리의 경사 계산에 쓰이는 이웃 높이도 맞춘다.
+		biomeTerrain.HeightData[0] = biomeTerrain.HeightData[1] = biomeTerrain.HeightData[17] = 0.05f;
+		biomeTerrain.HeightData[16 * 17 + 16] = biomeTerrain.HeightData[16 * 17 + 15] =
+			biomeTerrain.HeightData[15 * 17 + 16] = 0.90f;
 		TerrainUtility::EnsureLayerData(biomeTerrain);
 		biomeTerrain.AttributeData[8 * 17 + 8] = static_cast<uint8>(ETerrainAttribute::Hole);
 

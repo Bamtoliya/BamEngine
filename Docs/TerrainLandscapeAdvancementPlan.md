@@ -155,6 +155,8 @@
 | **L6-3** | **시드 기반 멀티 타일 절차적 월드 생성 (L4 연계)** | `LandscapeGridComponent`, `TerrainGraph`, `WorldLandscapeMapPanel` | 월드 좌표 `(worldX, worldZ)` 기반 연속 노이즈 평가로 L4 멀티 타일 경계 심(Seam) 없이 대형 랜드스케이프를 자동 생성하고, 타일 단위 온디맨드 생성·베이크를 지원한다. |
 | **L6-4** | **GPU Compute 가속 생성·침식 프리뷰 (선택 확장)** | `terrainProceduralCS.hlsl`(신규), `TerrainSystem.cpp`, `DirectX12RHI` | 1024+ 고해상도 지형에서 그래프 파라미터 조절 시 CPU 지연 없이 실시간 프리뷰할 수 있도록 노이즈·마스크·침식 패스를 Compute Shader로 가속하고 CPU 기준 결과와 정합성을 비교 검증한다. |
 
+`TerrainDataCheck`의 L6-2 사례는 저지대와 정상의 경사 계산에 쓰이는 이웃 높이를 각 검사 정점과 맞춘다. 이 조건에서 저지대의 `Water`와 정상 레이어를 확인한다. 저지대이면서 급경사인 경우에는 기존 바이옴 규칙대로 `Blocked`가 우선한다.
+
 ### Phase L7: 지형 편집기 및 브러시 툴 전문 고도화
 
 기본 조형·페인트 도구(L2)를 넘어, **아티스트 친화적인 알파 스탬프·표면 투영 3D 데칼·국소 스컬프트·비파괴 편집 레이어** 수준의 전문 저작 UX를 구축한다.
