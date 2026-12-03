@@ -1,0 +1,640 @@
+{
+    "Graph": {
+        "Domain": 1,
+        "Links": [
+            {
+                "From": {
+                    "Node": 2,
+                    "Pin": "data"
+                },
+                "Id": 1,
+                "To": {
+                    "Node": 3,
+                    "Pin": "value"
+                }
+            },
+            {
+                "From": {
+                    "Node": 4,
+                    "Pin": "uv"
+                },
+                "Id": 2,
+                "To": {
+                    "Node": 5,
+                    "Pin": "a"
+                }
+            },
+            {
+                "From": {
+                    "Node": 4,
+                    "Pin": "uv"
+                },
+                "Id": 3,
+                "To": {
+                    "Node": 6,
+                    "Pin": "a"
+                }
+            },
+            {
+                "From": {
+                    "Node": 3,
+                    "Pin": "x"
+                },
+                "Id": 4,
+                "To": {
+                    "Node": 7,
+                    "Pin": "a"
+                }
+            },
+            {
+                "From": {
+                    "Node": 5,
+                    "Pin": "result"
+                },
+                "Id": 5,
+                "To": {
+                    "Node": 7,
+                    "Pin": "b"
+                }
+            },
+            {
+                "From": {
+                    "Node": 7,
+                    "Pin": "result"
+                },
+                "Id": 6,
+                "To": {
+                    "Node": 8,
+                    "Pin": "a"
+                }
+            },
+            {
+                "From": {
+                    "Node": 6,
+                    "Pin": "result"
+                },
+                "Id": 7,
+                "To": {
+                    "Node": 9,
+                    "Pin": "value"
+                }
+            },
+            {
+                "From": {
+                    "Node": 6,
+                    "Pin": "result"
+                },
+                "Id": 8,
+                "To": {
+                    "Node": 10,
+                    "Pin": "value"
+                }
+            },
+            {
+                "From": {
+                    "Node": 9,
+                    "Pin": "result"
+                },
+                "Id": 9,
+                "To": {
+                    "Node": 11,
+                    "Pin": "x"
+                }
+            },
+            {
+                "From": {
+                    "Node": 10,
+                    "Pin": "result"
+                },
+                "Id": 10,
+                "To": {
+                    "Node": 11,
+                    "Pin": "z"
+                }
+            },
+            {
+                "From": {
+                    "Node": 8,
+                    "Pin": "result"
+                },
+                "Id": 11,
+                "To": {
+                    "Node": 12,
+                    "Pin": "a"
+                }
+            },
+            {
+                "From": {
+                    "Node": 11,
+                    "Pin": "result"
+                },
+                "Id": 12,
+                "To": {
+                    "Node": 13,
+                    "Pin": "value"
+                }
+            },
+            {
+                "From": {
+                    "Node": 12,
+                    "Pin": "result"
+                },
+                "Id": 13,
+                "To": {
+                    "Node": 13,
+                    "Pin": "scale"
+                }
+            },
+            {
+                "From": {
+                    "Node": 8,
+                    "Pin": "result"
+                },
+                "Id": 14,
+                "To": {
+                    "Node": 14,
+                    "Pin": "a"
+                }
+            },
+            {
+                "From": {
+                    "Node": 8,
+                    "Pin": "result"
+                },
+                "Id": 15,
+                "To": {
+                    "Node": 14,
+                    "Pin": "b"
+                }
+            },
+            {
+                "From": {
+                    "Node": 14,
+                    "Pin": "result"
+                },
+                "Id": 16,
+                "To": {
+                    "Node": 15,
+                    "Pin": "scale"
+                }
+            },
+            {
+                "From": {
+                    "Node": 13,
+                    "Pin": "result"
+                },
+                "Id": 17,
+                "To": {
+                    "Node": 16,
+                    "Pin": "a"
+                }
+            },
+            {
+                "From": {
+                    "Node": 15,
+                    "Pin": "result"
+                },
+                "Id": 18,
+                "To": {
+                    "Node": 16,
+                    "Pin": "b"
+                }
+            },
+            {
+                "From": {
+                    "Node": 16,
+                    "Pin": "result"
+                },
+                "Id": 19,
+                "To": {
+                    "Node": 1,
+                    "Pin": "worldPositionOffset"
+                }
+            },
+            {
+                "From": {
+                    "Node": 5,
+                    "Pin": "result"
+                },
+                "Id": 20,
+                "To": {
+                    "Node": 17,
+                    "Pin": "edge"
+                }
+            },
+            {
+                "From": {
+                    "Node": 3,
+                    "Pin": "x"
+                },
+                "Id": 21,
+                "To": {
+                    "Node": 17,
+                    "Pin": "value"
+                }
+            },
+            {
+                "From": {
+                    "Node": 3,
+                    "Pin": "y"
+                },
+                "Id": 22,
+                "To": {
+                    "Node": 18,
+                    "Pin": "edge"
+                }
+            },
+            {
+                "From": {
+                    "Node": 8,
+                    "Pin": "result"
+                },
+                "Id": 23,
+                "To": {
+                    "Node": 18,
+                    "Pin": "value"
+                }
+            },
+            {
+                "From": {
+                    "Node": 17,
+                    "Pin": "result"
+                },
+                "Id": 24,
+                "To": {
+                    "Node": 19,
+                    "Pin": "a"
+                }
+            },
+            {
+                "From": {
+                    "Node": 18,
+                    "Pin": "result"
+                },
+                "Id": 25,
+                "To": {
+                    "Node": 19,
+                    "Pin": "b"
+                }
+            },
+            {
+                "From": {
+                    "Node": 19,
+                    "Pin": "result"
+                },
+                "Id": 26,
+                "To": {
+                    "Node": 20,
+                    "Pin": "scale"
+                }
+            },
+            {
+                "From": {
+                    "Node": 20,
+                    "Pin": "result"
+                },
+                "Id": 27,
+                "To": {
+                    "Node": 1,
+                    "Pin": "emissive"
+                }
+            },
+            {
+                "From": {
+                    "Node": 8,
+                    "Pin": "result"
+                },
+                "Id": 28,
+                "To": {
+                    "Node": 21,
+                    "Pin": "edge"
+                }
+            },
+            {
+                "From": {
+                    "Node": 21,
+                    "Pin": "result"
+                },
+                "Id": 29,
+                "To": {
+                    "Node": 1,
+                    "Pin": "opacityMask"
+                }
+            }
+        ],
+        "NextLinkId": 30,
+        "NextNodeId": 22,
+        "Nodes": [
+            {
+                "Comment": "",
+                "HasPosition": true,
+                "Id": 1,
+                "InputValues": [
+                    {
+                        "Key": "baseColor",
+                        "Value": {
+                            "Type": "Float4",
+                            "Value": [
+                                0.85,
+                                0.85,
+                                0.9,
+                                1.0
+                            ]
+                        }
+                    },
+                    {
+                        "Key": "roughness",
+                        "Value": {
+                            "Type": "Float",
+                            "Value": 0.5
+                        }
+                    },
+                    {
+                        "Key": "metallic",
+                        "Value": {
+                            "Type": "Float",
+                            "Value": 0.0
+                        }
+                    },
+                    {
+                        "Key": "cavity",
+                        "Value": {
+                            "Type": "Float",
+                            "Value": 0.5
+                        }
+                    },
+                    {
+                        "Key": "ao",
+                        "Value": {
+                            "Type": "Float",
+                            "Value": 1.0
+                        }
+                    }
+                ],
+                "PositionX": 1800,
+                "PositionY": 0,
+                "Type": "Shader.MaterialOutput"
+            },
+            {
+                "Comment": "",
+                "HasPosition": true,
+                "Id": 2,
+                "InputValues": [],
+                "PositionX": 0,
+                "PositionY": 0,
+                "Type": "Shader.InstanceCustomData"
+            },
+            {
+                "Comment": "",
+                "HasPosition": true,
+                "Id": 3,
+                "InputValues": [],
+                "PositionX": 200,
+                "PositionY": 0,
+                "Type": "Math.BreakFloat4"
+            },
+            {
+                "Comment": "",
+                "HasPosition": true,
+                "Id": 4,
+                "InputValues": [],
+                "PositionX": 0,
+                "PositionY": 200,
+                "Type": "Shader.TexCoord1"
+            },
+            {
+                "Comment": "",
+                "HasPosition": true,
+                "Id": 5,
+                "InputValues": [
+                    {
+                        "Key": "b",
+                        "Value": {
+                            "Type": "Float2",
+                            "Value": [
+                                0.6,
+                                0.0
+                            ]
+                        }
+                    }
+                ],
+                "PositionX": 200,
+                "PositionY": 160,
+                "Type": "Math.DotFloat2"
+            },
+            {
+                "Comment": "",
+                "HasPosition": true,
+                "Id": 6,
+                "InputValues": [
+                    {
+                        "Key": "b",
+                        "Value": {
+                            "Type": "Float2",
+                            "Value": [
+                                0.0,
+                                1.0
+                            ]
+                        }
+                    }
+                ],
+                "PositionX": 200,
+                "PositionY": 300,
+                "Type": "Math.DotFloat2"
+            },
+            {
+                "Comment": "",
+                "HasPosition": true,
+                "Id": 7,
+                "InputValues": [],
+                "PositionX": 420,
+                "PositionY": 60,
+                "Type": "Math.SubtractFloat"
+            },
+            {
+                "Comment": "",
+                "HasPosition": true,
+                "Id": 8,
+                "InputValues": [
+                    {
+                        "Key": "b",
+                        "Value": {
+                            "Type": "Float",
+                            "Value": 0.0
+                        }
+                    }
+                ],
+                "PositionX": 600,
+                "PositionY": 60,
+                "Type": "Math.MaxFloat"
+            },
+            {
+                "Comment": "",
+                "HasPosition": true,
+                "Id": 9,
+                "InputValues": [],
+                "PositionX": 420,
+                "PositionY": 300,
+                "Type": "Math.CosFloat"
+            },
+            {
+                "Comment": "",
+                "HasPosition": true,
+                "Id": 10,
+                "InputValues": [],
+                "PositionX": 420,
+                "PositionY": 400,
+                "Type": "Math.SinFloat"
+            },
+            {
+                "Comment": "",
+                "HasPosition": true,
+                "Id": 11,
+                "InputValues": [
+                    {
+                        "Key": "y",
+                        "Value": {
+                            "Type": "Float",
+                            "Value": 0.5
+                        }
+                    }
+                ],
+                "PositionX": 600,
+                "PositionY": 320,
+                "Type": "Math.MakeFloat3"
+            },
+            {
+                "Comment": "",
+                "HasPosition": true,
+                "Id": 12,
+                "InputValues": [
+                    {
+                        "Key": "b",
+                        "Value": {
+                            "Type": "Float",
+                            "Value": 5.0
+                        }
+                    }
+                ],
+                "PositionX": 800,
+                "PositionY": 120,
+                "Type": "Math.MultiplyFloat"
+            },
+            {
+                "Comment": "",
+                "HasPosition": true,
+                "Id": 13,
+                "InputValues": [],
+                "PositionX": 1000,
+                "PositionY": 300,
+                "Type": "Math.ScaleFloat3"
+            },
+            {
+                "Comment": "",
+                "HasPosition": true,
+                "Id": 14,
+                "InputValues": [],
+                "PositionX": 800,
+                "PositionY": 220,
+                "Type": "Math.MultiplyFloat"
+            },
+            {
+                "Comment": "",
+                "HasPosition": true,
+                "Id": 15,
+                "InputValues": [
+                    {
+                        "Key": "value",
+                        "Value": {
+                            "Type": "Float3",
+                            "Value": [
+                                0.0,
+                                -4.0,
+                                0.0
+                            ]
+                        }
+                    }
+                ],
+                "PositionX": 1000,
+                "PositionY": 440,
+                "Type": "Math.ScaleFloat3"
+            },
+            {
+                "Comment": "",
+                "HasPosition": true,
+                "Id": 16,
+                "InputValues": [],
+                "PositionX": 1200,
+                "PositionY": 360,
+                "Type": "Math.AddFloat3"
+            },
+            {
+                "Comment": "",
+                "HasPosition": true,
+                "Id": 17,
+                "InputValues": [],
+                "PositionX": 800,
+                "PositionY": -160,
+                "Type": "Math.StepFloat"
+            },
+            {
+                "Comment": "",
+                "HasPosition": true,
+                "Id": 18,
+                "InputValues": [],
+                "PositionX": 800,
+                "PositionY": -60,
+                "Type": "Math.StepFloat"
+            },
+            {
+                "Comment": "",
+                "HasPosition": true,
+                "Id": 19,
+                "InputValues": [],
+                "PositionX": 1000,
+                "PositionY": -120,
+                "Type": "Math.SubtractFloat"
+            },
+            {
+                "Comment": "",
+                "HasPosition": true,
+                "Id": 20,
+                "InputValues": [
+                    {
+                        "Key": "value",
+                        "Value": {
+                            "Type": "Float3",
+                            "Value": [
+                                4.0,
+                                1.2,
+                                0.2
+                            ]
+                        }
+                    }
+                ],
+                "PositionX": 1200,
+                "PositionY": -120,
+                "Type": "Math.ScaleFloat3"
+            },
+            {
+                "Comment": "",
+                "HasPosition": true,
+                "Id": 21,
+                "InputValues": [
+                    {
+                        "Key": "value",
+                        "Value": {
+                            "Type": "Float",
+                            "Value": 0.4
+                        }
+                    }
+                ],
+                "PositionX": 1200,
+                "PositionY": 120,
+                "Type": "Math.StepFloat"
+            }
+        ],
+        "Variables": [],
+        "Version": 1
+    }
+}

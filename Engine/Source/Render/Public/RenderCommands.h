@@ -134,6 +134,94 @@ struct SpriteDrawCommand
 	int32 orderInLayer = 0;
 };
 
+// GPU 입자 한 칸(80바이트). gpuParticle.hlsli의 GpuParticleState와 같아야 한다.
+// 생성 Compute(gpuParticleSpawnCS)가 칸의 주인이 바뀌거나 멈춘 동안 다시 쓰고, 정점 셰이더(gbufferGpuParticleVS)가 나이로 움직임을 계산한다.
+struct GpuParticleState
+{
+	vec3 position; f32 release; // 지금 위치(시뮬레이션 공간, Compute가 매 프레임 적분). release: 풀리는 시각(시계 초). 음수면 멈추지 않고 birth부터 움직인다
+	vec3 velocity; f32 lifetime; // 지금 속도. lifetime 0 이하면 빈 칸이거나 죽은 입자
+	vec3 normal; f32 rotation;   // normal: 멈춘 동안 원판 방향(0이면 빌보드)
+	vec4 tint;                   // 멈춘 동안의 표면 색(색 전환의 시작 색)
+	f32 birth; f32 angularVelocity; uint32 index; uint32 pad;
+};
+static_assert(sizeof(GpuParticleState) == 80, "GpuParticleState must match gpuParticle.hlsli");
+
+// 생성 Compute 상수(b0, space3). gpuParticleSpawnCS.hlsl과 같아야 한다. 뒤에 뼈 행렬이 boneCount × float4 3개(3×4 행)로 이어진다.
+struct GpuParticleSpawnConstants
+{
+	mat4 world{ 1.0f };            // 지금 이미터 월드 행렬(월드 시뮬레이션이면 생성 위치를 이것으로 옮긴다)
+	mat4 invWorld{ 1.0f };         // 로컬 시뮬레이션의 와류·바닥 계산 결과를 로컬로 되돌린다
+	vec4 direction{ 0.0f };        // xyz 방출 방향, w 퍼짐 각(라디안)
+	vec4 speedLifetime{ 0.0f };    // x·y 속력 최소·최대, z·w 수명 최소·최대
+	vec4 rotationShape{ 0.0f };    // x·y 회전 속도 최소·최대, z 형상(EParticleSpawnShape), w 구 반지름
+	vec4 boxExtents{ 0.0f };       // xyz 상자 반변
+	vec4 emission{ 0.0f };         // x 방출 시작 시각, y 끝 시각(음수면 끝 없음), z 방출률(초당), w 버스트 간격
+	vec4 release{ 0.0f };          // x 멈춤 초, y 풀림 기간 초, z orderScale, w 지금 시계(초)
+	vec4 surfaceColor{ 1.0f };     // 표면 색 = 이것 × 알베도 텍셀
+	vec4 gravityDrag{ 0.0f };      // xyz 중력+부력(시뮬레이션 공간), w 항력
+	vec4 windStep{ 0.0f };         // xyz 바람(시뮬레이션 공간), w 이번 적분 초(dt)
+	vec4 curlFloor{ 0.0f };        // x 와류 세기, y 주파수, z 흐름 속도, w 바닥 높이(충돌 반경 포함)
+	glm::uvec4 counts{ 0u };       // x 칸 수, y 시드, z 버스트 개수, w 뼈 수
+	glm::uvec4 control{ 0u };      // x 플래그(GpuParticleSpawnFlag)
+};
+static_assert(sizeof(GpuParticleSpawnConstants) == 320, "GpuParticleSpawnConstants must match gpuParticleSpawnCS.hlsl");
+
+enum GpuParticleSpawnFlag : uint32
+{
+	GpuParticleSpawnWorldSpace = 1u << 0,   // 생성 위치·속도·법선을 월드로 옮긴다
+	GpuParticleSpawnAlignSurface = 1u << 1, // 표면 법선을 방출 방향 기준축으로 쓴다
+	GpuParticleSpawnHold = 1u << 2,         // 메시→파티클 즉시 교체: 칸 i = 입자 i, 시계 0에 모두 태어나 노이즈 순서로 풀린다
+	GpuParticleSpawnReset = 1u << 3,        // 모든 칸을 다시 쓴다(버퍼를 새로 만들었거나 되감았을 때)
+	GpuParticleSpawnNoise = 1u << 4,        // 노이즈 텍스처(t0, space1)가 있다. 없으면 UV 해시
+	GpuParticleSpawnAlbedo = 1u << 5,       // 알베도 텍스처(t1, space1)가 있다
+	GpuParticleSpawnCurl = 1u << 6,         // 와류(컬 노이즈)를 이동에 더한다
+	GpuParticleSpawnFloorKill = 1u << 7,    // 바닥 높이를 지나 내려가면 죽인다(월드 시뮬레이션만)
+};
+
+// 이미터 하나의 생성·적분 Compute. 시뮬레이션 단계마다 하나씩 제출하고 제출 순서대로 실행한다(미리보기는 한 프레임에 여러 단계).
+struct GpuParticleUpdateCommand
+{
+	std::shared_ptr<class RHIBuffer> state;   // GpuParticleState × count (Storage)
+	std::shared_ptr<class RHIBuffer> surface; // 표면 표(ByteAddressBuffer). 없으면 nullptr
+	class Texture* noise = { nullptr };
+	class Texture* albedo = { nullptr };
+	uint32 count = 0;
+	bool reset = false;
+	std::vector<uint8> constants; // GpuParticleSpawnConstants + 뼈
+};
+
+// GPU 입자 그리기 상수(b0, space2). gbufferGpuParticleVS.hlsl의 GpuParticleConstants와 같아야 한다.
+struct GpuParticleConstants
+{
+	mat4 world{ 1.0f };          // 로컬 시뮬레이션이면 이미터 월드 행렬, 월드면 단위 행렬
+	vec4 clock{ 0.0f };          // x 지금 시계(초)
+	vec4 sizeFlags{ 0.0f };      // x 크기 배율, y 색 전환 초(표면 색 → 수명 색), w 플래그(GpuParticleFlag)
+	vec4 sizeStartEnd{ 0.0f };   // xy 시작 크기, zw 끝 크기
+	vec4 colorStart{ 1.0f };
+	vec4 colorEnd{ 1.0f };
+	vec4 subUV{ 1.0f, 1.0f, 1.0f, 0.0f }; // x 열, y 행, z 반복, w 피킹 번호
+	vec4 curves[32] = {};        // 정규화 수명 i/31의 x 크기 배율, y 알파 배율
+};
+static_assert(sizeof(GpuParticleConstants) == 672, "GpuParticleConstants must match gbufferGpuParticleVS.hlsl");
+
+enum GpuParticleFlag : uint32
+{
+	GpuParticleBillboardNone = 1u << 0, // 카메라를 보지 않고 XY 평면에 눕힌다
+	GpuParticleSurfaceDisk = 1u << 1,   // 수평 원판(충격파)
+	GpuParticleAlignVelocity = 1u << 2, // 화면에 투영한 속도 방향으로 돌린다
+};
+
+// 이미터 하나의 GPU 입자를 인스턴스 그리기 한 번으로 그린다. state는 같은 프레임의 GpuParticleUpdateCommand가 채운다.
+struct GpuParticleDrawCommand
+{
+	class Mesh* mesh = { nullptr };
+	class Texture* texture = { nullptr };
+	class MaterialInterface* material = { nullptr };
+	std::shared_ptr<class RHIBuffer> state;
+	uint32 count = 0;
+	GpuParticleConstants constants;
+};
+
 struct UIImageDrawCommand
 {
 	ResourceHandle<class Texture> textureHandle;

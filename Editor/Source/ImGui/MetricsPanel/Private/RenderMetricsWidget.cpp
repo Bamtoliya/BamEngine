@@ -15,6 +15,8 @@ void RenderMetricsWidget::Update(f32 dt)
     const auto* rhi = Engine::Renderer::Get().GetRHI();
     const auto& frame = rhi ? rhi->GetLastFrameMetrics() : emptyFrame;
     m_MemoryStats = frame.MemoryStats;
+    m_ParticleStats = Engine::ParticleSystem::ConsumeFrameStats();
+    m_SpriteStats = Engine::Renderer::Get().GetLastSpriteStats();
     if (rhi)
         m_Capabilities = rhi->GetCapabilities();
 
@@ -152,6 +154,18 @@ void RenderMetricsWidget::DrawDetails() const
             ImGui::TextUnformatted(LOCAL_FMT("Metrics.StreamingUnmet", streaming.UnmetCount).c_str());
         if (streaming.FailedCount > 0)
             ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.2f, 1.0f), "%s", LOCAL_FMT("Metrics.StreamingFailed", streaming.FailedCount).c_str());
+    }
+
+    if (m_ParticleStats.particles > 0 || m_ParticleStats.gpuParticles > 0 || m_SpriteStats.instances > 0)
+    {
+        ImGui::Spacing();
+        ImGui::Separator();
+        ImGui::TextColored(ImVec4(0.4f, 0.8f, 1.0f, 1.0f), "%s", LOCAL_CSTR("Metrics.ParticleStats"));
+        ImGui::TextUnformatted(LOCAL_FMT("Metrics.ParticleCount", m_ParticleStats.particles).c_str());
+        ImGui::TextUnformatted(LOCAL_FMT("Metrics.ParticleCpu", m_ParticleStats.simulateMs, m_ParticleStats.submitMs).c_str());
+        ImGui::TextUnformatted(LOCAL_FMT("Metrics.SpriteRender", m_SpriteStats.cpuMs, m_SpriteStats.instances, m_SpriteStats.draws).c_str());
+        if (m_ParticleStats.gpuParticles > 0)
+            ImGui::TextUnformatted(LOCAL_FMT("Metrics.GpuParticles", m_ParticleStats.gpuParticles, m_SpriteStats.gpuInstances, m_SpriteStats.gpuDraws).c_str());
     }
 
     if (Engine::RaytracingSceneManager::IsCreated() && Engine::RaytracingSceneManager::Get().GetLastStats().TopLevelCount > 0)

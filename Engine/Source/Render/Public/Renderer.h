@@ -102,6 +102,9 @@ private: //Entity Render
 	EResult RenderSkinnedMeshes(f32 dt, vector<SkinnedDrawCommand>& commands, ERenderSortType sortType, RenderPass* renderPass);
 	EResult RenderSprite(f32 dt, vector<SpriteDrawCommand>& commands, ERenderSortType sortType, RenderPass* renderPass);
 	EResult RenderDynamicGeometry(const vector<DynamicGeometryDrawCommand>& commands, RenderPass* renderPass);
+	EResult RenderGpuParticles(const vector<GpuParticleDrawCommand>& commands, RenderPass* renderPass);
+	// 이번 프레임에 제출된 GPU 입자 생성 Compute를 패스보다 먼저 실행한다(버퍼마다 한 번).
+	void DispatchGpuParticleUpdates();
 	EResult RenderUIImages(const vector<UIImageDrawCommand>& commands, RenderPass* renderPass, uint32 width, uint32 height);
 	void ClearFrameQueues();
 public:
@@ -120,6 +123,11 @@ public: //Entity Submit
 	void SubmitStatic(const StaticDrawCommand& command, RenderPassID passID);
 	void SubmitSkinned(const SkinnedDrawCommand& command, RenderPassID passID);
 	void SubmitSprite(const SpriteDrawCommand& command, RenderPassID passID);
+	// GPU 입자: 생성 Compute는 프레임마다 버퍼당 한 번(같은 버퍼를 다시 제출하면 덮어쓰고 reset은 합친다), 그리기는 패스마다 제출한다.
+	// 그림자 패스에는 그리지 않는다. DX12에서만 동작하므로 제출 쪽이 SupportsGpuParticles로 거른다.
+	void SubmitGpuParticleUpdate(GpuParticleUpdateCommand command);
+	void SubmitGpuParticles(GpuParticleDrawCommand command, RenderPassID passID);
+	bool SupportsGpuParticles() const;
 	void SubmitDynamicGeometry(DynamicGeometryDrawCommand command, RenderPassID passID);
 	void SubmitUIImage(const UIImageDrawCommand& command, RenderPassID passID);
 	bool HasDrawCommands(RenderPassID passID) const;
@@ -160,6 +168,10 @@ public:
 	void SetGpuDrivenGeometryEnabled(bool enabled) { m_GpuDrivenGeometryEnabled = enabled; }
 	bool IsGpuDrivenGeometryEnabled() const { return m_GpuDrivenGeometryEnabled; }
 	const GpuDrivenStats& GetGpuDrivenStats() const { return m_GpuDrivenGeometry.GetStats(); }
+	// 지난 프레임 스프라이트(파티클 포함) 그리기의 CPU 기록 시간, 인스턴스 수, 그리기 호출 수. GPU 시간은 패스 메트릭을 본다.
+	// gpuInstances·gpuDraws는 GPU 입자 경로(정점 셰이더 시뮬레이션)의 인스턴스·그리기 수다.
+	struct SpriteFrameStats { f64 cpuMs = 0.0; uint32 instances = 0; uint32 draws = 0; uint32 gpuInstances = 0; uint32 gpuDraws = 0; };
+	const SpriteFrameStats& GetLastSpriteStats() const { return m_LastSpriteStats; }
 	// 끄면 CPU 가시 수 계산·읽기 복사·비교를 건너뛴다(기본 켜짐). 저장하지 않는 측정용 설정이다.
 	void SetGpuDrivenCompareEnabled(bool enabled) { m_GpuDrivenGeometry.SetCompareEnabled(enabled); }
 	bool IsGpuDrivenCompareEnabled() const { return m_GpuDrivenGeometry.IsCompareEnabled(); }
@@ -202,6 +214,8 @@ private:
 	class RHI* m_RHI = { nullptr };
 	ERHIType m_RHIType = ERHIType::Unknown;
 	GpuDrivenGeometry m_GpuDrivenGeometry;
+	SpriteFrameStats m_SpriteStats;
+	SpriteFrameStats m_LastSpriteStats;
 	bool m_GpuDrivenGeometryEnabled = false;
 	RenderDelegate m_PreRenderDelegate;
 	map<RenderPassID, RenderDelegate> m_RenderPassDelegates;
@@ -218,6 +232,12 @@ private: //ECS Based Render Queue
 	map<RenderPassID, vector<FoliageDrawBatch>> m_FoliageDrawCommands;
 	map<RenderPassID, vector<SkinnedDrawCommand>> m_SkinnedDrawCommands;
 	map<RenderPassID, vector<SpriteDrawCommand>> m_SpriteDrawCommands;
+	map<RenderPassID, vector<GpuParticleDrawCommand>> m_GpuParticleDrawCommands;
+	vector<GpuParticleUpdateCommand> m_GpuParticleUpdates;
+	ResourceHandle<class Shader> m_GpuParticleVS;
+	class RHIPipeline* m_GpuParticleSpawnPipeline = { nullptr };
+	class RHIBuffer* m_GpuParticleEmptySurface = { nullptr }; // 표면 표가 없는 이미터용(Compute의 t6 자리를 채운다)
+	bool m_GpuParticlesFailed = false; // 셰이더·파이프라인을 만들지 못하면 GPU 입자를 그리지 않는다
 	map<RenderPassID, vector<DynamicGeometryDrawCommand>> m_DynamicGeometryDrawCommands;
 	map<RenderPassID, vector<UIImageDrawCommand>> m_UIImageDrawCommands;
 private:

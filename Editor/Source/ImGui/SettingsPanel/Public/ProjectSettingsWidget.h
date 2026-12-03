@@ -23,6 +23,8 @@ private:
     int32 m_DraftAmbientOcclusion = 0;
     int32 m_DraftProbeGI = 0;
     int32 m_DraftStreamingBudget = 0;
+    int32 m_DraftMeshToParticlesMaxParticles = 0;
+    int32 m_DraftMeshToParticlesMaxConcurrent = 0;
 
     string m_DraftProjectName;
     string m_DraftStartupScenePath;

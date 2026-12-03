@@ -1369,15 +1369,15 @@ void ActionTimelineSystem::OnUpdate(entt::registry& registry, const vector<Scene
 							}
 						}
 
-						// (5) 메시→파티클 변환: 소스 메시를 Duration 동안 디졸브시키며 그 표면에서 파티클을 낸다.
+						// (5) 메시→파티클 변환: 소스 메시를 즉시 입자로 바꾸고 MeshHoldTime 동안 멈췄다가 Duration 동안 노이즈 순서로 날린다.
 						if (notify.Type == EAnimNotifyType::MeshToParticles)
 						{
 							const entt::entity source = ParticleSystem::FindMeshSurfaceSource(world, entity, notify.MeshSourceName);
 							const ResourceHandle<ParticleEffect> effectHandle = notify.MeshParticleEffectPath.empty() ? ResourceHandle<ParticleEffect>() :
 								ResourceHandle<ParticleEffect>(LoadTimelineResource(notify.MeshParticleEffectPath, TimelineResourceLoadStage::Playback));
 							if (source == entt::null || !effectHandle.IsValid() ||
-								ParticleSystem::StartMeshToParticles(scene, source, effectHandle, notify.Duration) == entt::null)
-								BAM_LOG(Warn, "Engine", "ActionTimeline", "MeshToParticles notify '{}' ignored: needs a static mesh source ('{}') and a loadable particle effect ('{}').",
+								ParticleSystem::StartMeshToParticles(scene, source, effectHandle, { notify.MeshHoldTime, notify.Duration, notify.MeshColorBlendTime, notify.MeshParticleAutoSize }) == entt::null)
+								BAM_LOG(Warn, "Engine", "ActionTimeline", "MeshToParticles notify '{}' ignored: needs a static or skinned mesh source ('{}') and a loadable particle effect ('{}').",
 									notify.Name, notify.MeshSourceName, notify.MeshParticleEffectPath);
 						}
 					}

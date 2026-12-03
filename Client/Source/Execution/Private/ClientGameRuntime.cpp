@@ -6,6 +6,7 @@
 
 #include "AsyncResourceLoader.h"
 #include "ResourceStreamer.h"
+#include "ParticleSystem.h"
 #include "AudioManager.h"
 #include "BuiltInPrimitiveMeshes.h"
 #include "CameraComponent.h"
@@ -152,6 +153,7 @@ Engine::EResult Client::ClientGameRuntime::Initialize(const Engine::RendererDesc
         return Engine::EResult::Fail;
     }
     Engine::ResourceStreamer::Get().SetBudgetMB(static_cast<Engine::uint32>((std::max)(m_ProjectSettings.ResourceStreamingBudgetMB, 0)));
+    Engine::ParticleSystem::SetMeshToParticlesBudget(static_cast<Engine::uint32>((std::max)(m_ProjectSettings.MeshToParticlesMaxParticles, 0)), static_cast<Engine::uint32>((std::max)(m_ProjectSettings.MeshToParticlesMaxConcurrent, 0)));
     m_RenderPipeline.SetRaytracedShadowMode(Engine::ToRaytracedShadowMode(m_ProjectSettings.RaytracedShadowMode));
     m_RenderPipeline.SetRaytracedReflectionMode(Engine::ToRaytracedShadowMode(m_ProjectSettings.RaytracedReflectionMode));
     m_RenderPipeline.SetTemporalAAMode(Engine::ToRaytracedShadowMode(m_ProjectSettings.TemporalAAMode));

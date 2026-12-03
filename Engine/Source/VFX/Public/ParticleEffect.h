@@ -63,8 +63,14 @@ struct ENGINE_API ParticleEmitterData
 	f32 inheritVelocityRatio = 0.3f;
 
 	// ── 방출 및 수량 ──
-	PROPERTY(EDITABLE, CATEGORY("CATEGORY_PARTICLE_EMISSION"), RANGE(10, 5000, 10), DISPLAY_NAME("PROP_MAX_PARTICLES"))
+	PROPERTY(EDITABLE, CATEGORY("CATEGORY_PARTICLE_EMISSION"), RANGE(10, 200000, 10), DISPLAY_NAME("PROP_MAX_PARTICLES"))
 	uint32 maxParticles = 500;
+
+	// 켜면 입자를 GPU Compute가 만들고 매 프레임 적분한다(중력, 항력, 바람, 컬 노이즈, 바닥 지우기. CPU 갱신·제출 비용 없음). 연속 방출과 메시→파티클 즉시 교체에 쓴다.
+	// 커스텀 메시, 스플라인 형상, 연속이 아닌 트리거, 방출률+버스트 동시 사용, 바닥 '지우기'가 아닌 충돌, DX12가 아닌 장치에서는 CPU로 돌린다.
+	// 칸(maxParticles)이 모자라면 CPU처럼 생성을 멈추지 않고 가장 오래된 입자를 덮어쓴다.
+	PROPERTY(EDITABLE, ALLOW_MISSING, CATEGORY("CATEGORY_PARTICLE_EMISSION"), DISPLAY_NAME("PROP_GPU_SIMULATION"))
+	bool gpuSimulation = false;
 
 	// Zero duration preserves the unbounded emission of existing assets.
 	PROPERTY(EDITABLE, ALLOW_MISSING, CATEGORY("CATEGORY_PARTICLE_EMISSION"), RANGE(0.0, 30.0, 0.02), DISPLAY_NAME("PROP_EMISSION_START_TIME"))

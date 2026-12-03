@@ -12,6 +12,8 @@ BEGIN(Engine)
 class Entity;
 class Mesh;
 class MaterialInterface;
+class Skeleton;
+class Animation;
 END
 
 BEGIN(Editor)
@@ -65,6 +67,7 @@ private:
 	void DrawMeshToParticlesPreview();
 	void SetupMeshToParticlesPreview();
 	void ApplyMeshToParticlesPreview(float time);
+	bool IsMeshToParticlesSkinned() const;
 	void ScrubTime(f32 targetTime);
 	void DeleteSelectedEmitter();
 	void RenameEmitter(int index, const std::string& newName);
@@ -115,12 +118,19 @@ private:
 	SplinePointEditor m_SplineEditor;
 	bool m_SplineDragging = false;
 	int m_SplineEditorEmitter = -1;
-	// 메시→파티클 미리보기 설정. 실험용이라 이펙트 파일에 저장하지 않는다.
+	// 메시→파티클(즉시 교체) 미리보기 설정. 실험용이라 이펙트 파일에 저장하지 않는다.
+	// 교체 시점에 메시를 숨기고 표면 입자를 멈춰 둔다 → 유지 시간 뒤부터 흩어지는 시간 동안 노이즈 순서로 날린다.
 	bool m_MeshToParticlesEnabled = false;
 	Engine::ResourceHandle<Engine::Mesh> m_MeshToParticlesMesh;
 	Engine::ResourceHandle<Engine::MaterialInterface> m_MeshToParticlesMaterial;
+	// 스킨드 메시일 때만: 스켈레톤과 애니메이션이 있으면 타임라인 시간으로 재생하고 교체 순간 포즈로 표면을 굳힌다.
+	Engine::ResourceHandle<Engine::Skeleton> m_MeshToParticlesSkeleton;
+	Engine::ResourceHandle<Engine::Animation> m_MeshToParticlesAnimation;
 	float m_MeshToParticlesStart = 0.5f;
+	float m_MeshToParticlesHoldTime = 0.0f;
 	float m_MeshToParticlesDuration = 2.0f;
+	float m_MeshToParticlesColorBlend = 0.5f; // 풀린 뒤 표면 색에서 이미터 색으로 넘어가는 시간
+	float m_MeshToParticlesAutoSize = 1.5f; // 입자 크기 = √(표면적 ÷ 입자 수) × 이 값. 0이면 이미터 크기 그대로
 	Engine::Entity* m_MeshToParticlesSource = nullptr;
 	bool m_MeshToParticlesHasNoise = false;
 

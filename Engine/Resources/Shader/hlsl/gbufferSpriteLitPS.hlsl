@@ -1,0 +1,43 @@
+#include "shading_flags.hlsli"
+
+// 조명 받는 스프라이트 파티클(메시→파티클 등). gbufferSpritePS와 같되 DEFAULT_LIT과 실제 법선을 쓴다.
+// 법선은 gbufferSpriteVS가 월드 행렬로 돌린 사각형 법선이다(표면 원판이면 표면 법선). 양면이므로 뒷면이면 뒤집는다.
+struct PS_INPUT
+{
+    float4 Position                 : SV_POSITION;
+    float3 WorldPos                 : WORLD_POSITION;
+    float3 Normal                   : NORMAL;
+    float2 TexCoord                 : TEXCOORD0;
+    float3 Tangent                  : TANGENT;
+    float4 Color                    : COLOR0;
+    nointerpolation float PickingId : TEXCOORD5;
+};
+
+struct PS_OUTPUT
+{
+    float4 Diffuse  : SV_TARGET0;
+    float4 Normal   : SV_TARGET1;
+    float4 PBR      : SV_TARGET2;
+    float4 Emission : SV_TARGET3;
+    float4 Position : SV_TARGET4;
+};
+
+Texture2D texSampler : register(t0, space1);
+SamplerState textureSampler : register(s0, space1);
+
+PS_OUTPUT main(PS_INPUT input, bool isFrontFace : SV_IsFrontFace)
+{
+    float4 texColor = texSampler.Sample(textureSampler, input.TexCoord) * input.Color;
+    clip(texColor.a - 0.5f); // Masked: 반투명 가장자리는 버린다
+
+    float3 N = normalize(isFrontFace ? input.Normal : -input.Normal);
+
+    PS_OUTPUT output;
+    output.Diffuse = float4(saturate(texColor.rgb), 1.0f);
+    output.Normal = float4(N * 0.5f + 0.5f, PackShadingData(SHADING_MODEL_DEFAULT_LIT, FLAG_RECEIVE_SHADOWS | FLAG_APPLY_SSAO));
+    output.PBR = float4(0.8f, 0.0f, 0.5f, 1.0f); // roughness, metallic, cavity, ao
+    // 색이 1을 넘는 부분(HDR 발광)만 Emission으로 보내 블룸과 이어지게 한다.
+    output.Emission = float4(max(texColor.rgb - 1.0f, 0.0f), 1.0f);
+    output.Position = float4(input.WorldPos, input.PickingId);
+    return output;
+}

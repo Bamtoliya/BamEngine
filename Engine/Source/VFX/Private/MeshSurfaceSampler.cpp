@@ -67,7 +67,7 @@ bool Engine::MeshSurfaceSampler::Build(const vec3* positions, uint32 vertexCount
 	return true;
 }
 
-bool Engine::MeshSurfaceSampler::BuildFromMesh(const Mesh& mesh, uint32 maxTriangles)
+bool Engine::MeshSurfaceSampler::BuildFromMesh(const Mesh& mesh, uint32 maxTriangles, const std::vector<mat4>* skinMatrices)
 {
 	Clear();
 	// 자리만 등록된 메시는 읽으면 로드가 끝날 때까지 기다린다. 샘플러는 기다리지 않고 다음 프레임에 다시 시도하게 한다.
@@ -102,39 +102,64 @@ bool Engine::MeshSurfaceSampler::BuildFromMesh(const Mesh& mesh, uint32 maxTrian
 		}
 	}
 
-	// 인덱스 버퍼가 없으면 정점 순서대로 삼각형을 이룬다.
+	// 스키닝(gbufferSkinningVS와 같음): 가중치 합이 0이면 항등, 본 번호가 행렬 수를 넘으면 그 본은 항등으로 본다.
+	const vector<uint8>& skinRaw = mesh.GetRawStreamData(EMeshStream::SkinData);
+	if (skinMatrices && !skinMatrices->empty() && skinRaw.size() >= (size_t)vertexCount * sizeof(VertexSkinData))
+	{
+		for (uint32 i = 0; i < vertexCount; ++i)
+		{
+			VertexSkinData skin;
+			std::memcpy(&skin, skinRaw.data() + (size_t)i * sizeof(VertexSkinData), sizeof(VertexSkinData));
+			const f32 weightSum = skin.weights.x + skin.weights.y + skin.weights.z + skin.weights.w;
+			if (weightSum <= 0.0001f) continue;
+			mat4 skinMatrix(0.0f);
+			for (int k = 0; k < 4; ++k)
+				skinMatrix += skin.weights[k] * (skin.boneIDs[k] < skinMatrices->size() ? (*skinMatrices)[skin.boneIDs[k]] : mat4(1.0f));
+			positions[i] = vec3(skinMatrix * vec4(positions[i], 1.0f));
+			if (!normals.empty()) normals[i] = mat3(skinMatrix) * normals[i];
+		}
+	}
+
 	std::vector<uint32> indices;
+	if (!ReadIndices(mesh, indices))
+		return false;
+
+	return Build(positions.data(), vertexCount, normals.empty() ? nullptr : normals.data(), uvs.empty() ? nullptr : uvs.data(),
+		indices.data(), (uint32)indices.size(), maxTriangles);
+}
+
+bool Engine::MeshSurfaceSampler::ReadIndices(const Mesh& mesh, std::vector<uint32>& out)
+{
+	// 인덱스 버퍼가 없으면 정점 순서대로 삼각형을 이룬다.
+	out.clear();
 	const vector<uint8>& indexRaw = mesh.GetRawIndexData();
 	const uint32 stride = mesh.GetIndexStride();
 	if (indexRaw.empty())
 	{
-		indices.resize(vertexCount - vertexCount % 3);
-		for (uint32 i = 0; i < indices.size(); ++i)
-			indices[i] = i;
+		const uint32 vertexCount = mesh.GetVertexCount();
+		out.resize(vertexCount - vertexCount % 3);
+		for (uint32 i = 0; i < out.size(); ++i)
+			out[i] = i;
+		return true;
 	}
-	else
+	if (stride != 2 && stride != 4)
+		return false;
+	const size_t count = indexRaw.size() / stride;
+	out.resize(count);
+	for (size_t i = 0; i < count; ++i)
 	{
-		if (stride != 2 && stride != 4)
-			return false;
-		const size_t count = indexRaw.size() / stride;
-		indices.resize(count);
-		for (size_t i = 0; i < count; ++i)
+		if (stride == 2)
 		{
-			if (stride == 2)
-			{
-				uint16 value = 0;
-				std::memcpy(&value, indexRaw.data() + i * 2, 2);
-				indices[i] = value;
-			}
-			else
-			{
-				std::memcpy(&indices[i], indexRaw.data() + i * 4, 4);
-			}
+			uint16 value = 0;
+			std::memcpy(&value, indexRaw.data() + i * 2, 2);
+			out[i] = value;
+		}
+		else
+		{
+			std::memcpy(&out[i], indexRaw.data() + i * 4, 4);
 		}
 	}
-
-	return Build(positions.data(), vertexCount, normals.empty() ? nullptr : normals.data(), uvs.empty() ? nullptr : uvs.data(),
-		indices.data(), (uint32)indices.size(), maxTriangles);
+	return true;
 }
 
 void Engine::MeshSurfaceSampler::Clear()

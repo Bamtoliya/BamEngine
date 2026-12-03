@@ -71,5 +71,11 @@ namespace Engine
 
         PROPERTY(META("Optional", true))
         std::string ShaderSourceDirectory = "Engine/Resources/Shader/hlsl";
+
+        // 메시→파티클 변환 예산: 변환 하나(캐릭터 한 명)의 표면 입자 상한과 동시에 진행할 수 있는 변환 수. 0이면 제한 없음
+        PROPERTY(META("Optional", true))
+        std::int32_t MeshToParticlesMaxParticles = 20000;
+        PROPERTY(META("Optional", true))
+        std::int32_t MeshToParticlesMaxConcurrent = 8;
     };
 }

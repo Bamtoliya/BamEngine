@@ -45,6 +45,7 @@
 #include "IconsFontAwesome7.h"
 #include "ResourcePreloader.h"
 #include "ResourceStreamer.h"
+#include "ParticleSystem.h"
 #include "Scene.h"
 #include "ResourceEditorInterface.h"
 #include "AsyncResourceOpenService.h"
@@ -477,6 +478,11 @@ void ImGuiManager::Draw()
 	{
 		const auto budget = EditorSettingsService::Get().GetProjectSettings().ResourceStreamingBudgetMB;
 		Engine::ResourceStreamer::Get().SetBudgetMB(static_cast<uint32>((std::max)(budget, 0)));
+	}
+	if (EditorSettingsService::IsCreated())
+	{
+		const auto& project = EditorSettingsService::Get().GetProjectSettings();
+		Engine::ParticleSystem::SetMeshToParticlesBudget(static_cast<uint32>((std::max)(project.MeshToParticlesMaxParticles, 0)), static_cast<uint32>((std::max)(project.MeshToParticlesMaxConcurrent, 0)));
 	}
 	UpdateSceneLoad();
 	DrawSceneLoadingModal();

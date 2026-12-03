@@ -2,6 +2,20 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-03] GPU 파티클 G1·G2·G4(생성·적분 Compute, 컬 노이즈, 스킨드 추종) (코드 반영, 빌드·실행 미검증)
+
+- 배경: Release 2만 입자에서 CPU 시뮬레이션 6ms. 여러 변환이 동시에 돌 때 5만 이상을 감당하려고 GPU로 옮겼다. [계획](MeshAndSplineParticlePlan.md#124-순서)
+- 이미터 옵션 `ParticleEmitterData::gpuSimulation`(기본 꺼짐)을 추가했다. 최대 입자 수 범위는 5000 → 200000이다. 켜면 이미터는 `maxParticles`칸의 80바이트 `GpuParticleState` Storage 버퍼를 갖고 CPU 입자를 쓰지 않는다.
+- 생성(`gpuParticleSpawnCS.hlsl`, `Renderer::DispatchGpuParticleUpdates`, 패스 전 버퍼당 한 번): 칸마다 생성값(위치, 속도, 수명, 법선, 회전, 표면 색, 태어난 시각, 풀리는 시각)을 쓴다. 형상(점·구·상자·메시 표면), 원뿔 방향, 월드/로컬 공간은 CPU `SpawnEffectParticle`과 같은 식이고 난수만 (시드, 입자 번호) 해시다.
+  - G1 연속 방출: k번째 입자는 방출률(또는 버스트 간격)로 정해진 시각에 태어나 칸 k mod 칸 수를 차지한다. 칸 주인이 바뀔 때만 다시 쓴다. 방출 시작·기간·이펙트 길이·`stopEmission`을 따른다. 칸이 모자라면 가장 오래된 입자를 덮어쓴다(CPU는 생성을 멈춘다).
+  - G2 표면 표: 메시별로 바인드 포즈 삼각형의 정규화 누적 면적과 정점(위치·법선·UV, 스킨드면 본 번호·가중치)을 한 번 올려 캐시한다(지오메트리 버전으로 갱신). 셰이더가 이진 탐색·무게중심 표본을 하고, 노이즈(슬롯 1)·알베도(슬롯 0) 텍스처를 `Load`로 바로 읽는다. GPU 이미터만 있으면 CPU PNG 디코딩을 하지 않는다(CPU 이미터가 처음 돌 때 디코딩).
+  - G4 추종: 즉시 교체 입자는 풀리기 전까지 매 프레임 지금 본 행렬로 다시 스키닝되어 캐릭터를 따라가고, 풀리는 순간의 위치에서 날아간다. 런타임은 애니메이터 `finalBoneMatrices`, 미리보기는 클립을 그 시각으로 평가해 `ParticleSurfaceEdgeFilter::followPose`로 넘긴다. 뼈는 256개까지(상수 버퍼) 쓴다.
+- 적분(같은 Compute, B안): 칸의 위치·속도를 시뮬레이션 단계마다 CPU `UpdateEffectComponent`와 같은 순서로 적분한다(중력+부력, 바람 쪽 항력, 컬 노이즈(CPU와 같은 해시·그래디언트 노이즈), 바닥 아래 지우기). 단계 안에서 태어나거나 풀린 입자는 그 순간부터만 적분한다. 같은 버퍼의 여러 단계(미리보기)는 제출 순서대로 실행하고 사이에 UAV 장벽을 두며, 읽기 전환은 버퍼마다 마지막 단계 뒤 한 번만 한다. 처음에 쓴 "정점 셰이더가 나이로 이동을 계산하는 방식"은 컬 노이즈를 낼 수 없어 바꿨다(15ms의 원인이던 컬 노이즈 이미터의 CPU 대체를 없앰).
+- 그리기(`gbufferGpuParticleVS.hlsl`): 저장된 위치를 읽고 나이로 수명 크기·색(곡선 32칸 표), 표면 원판/빌보드/수평 원판/속도 정렬, 하위 UV를 계산한다. 출력은 `gbufferSpriteVS`와 같아 기존 스프라이트 픽셀 셰이더(조명 받는 Masked 포함)를 그대로 쓴다. 이미터당 `DrawIndexedInstanced` 한 번이다.
+- CPU로 남는 경우: 커스텀 메시, 스플라인 형상, 연속이 아닌 트리거, 방출률과 버스트 동시 사용, 바닥 '지우기'가 아닌 충돌, 즉시 교체가 아닌 경계 방출, DX12가 아닌 장치, 생성 셰이더 로드 실패. 그림자 패스에는 그리지 않는다.
+- 메트릭 패널에 GPU 입자 줄(칸 수, 인스턴스, 그리기)을 추가했다.
+- 미검증: 셰이더 컴파일(DXIL·SPIR-V), 컬 노이즈의 CPU·GPU 겉보기 일치, 미리보기·PIE에서 CPU 경로와의 겉보기 일치(풀림 순서, 색 전환, 원판 방향), 연속 방출 이펙트, 로컬 공간 이미터, 걷는 캐릭터 추종, 5만·10만 입자 프레임 시간, D3D12 디버그 레이어 오류. 엔진 구조(`ParticleEmitterInstance`, `ParticleSurfaceEdgeFilter`, `SpriteFrameStats`, `FrameStats`, `ParticleEmitterData`)가 바뀌었으므로 Slime 모듈 DLL도 다시 빌드해야 한다.
+
 ### [2026-12-03] 뭉게구름 윗면의 높이 감쇠 조정
 
 - 윗면 밀도 감쇠 시작점을 웨더 맵 꼭대기 높이의 고정 65%에서 50~75%로 바꿨다. 기존 3D 형상 노이즈가 낮은 곳은 더 일찍 옅어지고 높은 곳은 밀도를 더 오래 유지한다. 시선과 태양광 투과에 함께 적용된다.
@@ -106,11 +120,49 @@ This document tracks implementation details, architectural decisions, and techni
 ### [2026-12-02] 에디터 패널 안내·경고 문구 줄바꿈 및 말줄임 일괄 정비 (빌드·실행 미검증)
 
 - **공용 헬퍼 추가**: `Editor/Source/ImGui/Public/EditorUI.h` / `Private/EditorUI.cpp`에 `EditorUI::TextWrappedDisabled(const char*)`, `EditorUI::TextWrappedColored(const ImVec4&, const char*)`를 추가해 안내·경고·오류 문구가 좁은 패널에서 우측으로 넘치며 좌우 스크롤을 유발하지 않도록 통일했다.
-- **파티클 에디터 (`ParticleEditorPanel.cpp`)**: `DrawMeshToParticlesPreview()`의 힌트(`MeshToParticlesHint`) 및 경고를 줄바꿈 처리하고, 섹션 헤더(`CollapsingHeader`)에 말줄임을 적용했다.
+- **파티클 에디터 (`ParticleEditorPanel.cpp`)**: `DrawMeshToParticlesPreview()`의 힌트(`MeshToParticlesHint`) 및 경고 4종을 `ImGui::TextWrapped`로 전환하고, 섹션 헤더(`CollapsingHeader`)에 말줄임을 적용했다.
 - **설정·계층·인스펙터·리플렉션**: `WorkspaceSettingsWidget.cpp`, `GraphicSettingsWidget.cpp`, `SettingsPanel.cpp`, `InputActionSettingsWidget.cpp`, `HierarchyPanel.cpp`, `InspectorPanel.cpp`, `ReflectionPropertyDrawer.cpp`의 안내·검증 거부·경고 문구를 `EditorUI::TextWrappedDisabled` / `TextWrappedColored`로 전환했다(`SettingsPanel.cpp`의 한 줄 부제목은 `TextEllipsisDisabled`).
 - **리소스 에디터·그래프·애니메이터·모달·메트릭**: `MaterialEditorCanvas.cpp`(상태바 좁은 폭 말줄임), `PhysicsMaterialEditor.cpp`, `TerrainLayerEditor.cpp`, `VFXEditorPanel.cpp`, `DataTableEditor.cpp`, `AnimatorGraphPanel.cpp`, `GraphPanel.cpp`, `CurveEditorModal.cpp`, `AssetReferencePanel.cpp`, `EngineTaskMetricsWidget.cpp`의 안내·경고 문구를 줄바꿈/말줄임 처리했다.
 - **제외 확인**: `PluginManagerPanel.cpp`, `FrameMetricsWidget.cpp`, `ConsolePanel.cpp`, `SpriteEditor.cpp`는 기존 `PushTextWrapPos`가 이미 적용되어 있고, `SceneViewportPanel.cpp`·`UIViewportPanel.cpp`의 대상 문구는 `BeginMenu` 자동 폭 팝업 내부여서 제외했다.
 - **검증**: AI는 빌드·테스트를 실행하지 않았다. 사용자가 `Editor` 및 UI 체크 타깃 빌드·CTest·실환경 좁은 패널 확인을 수행한다.
+
+### [2026-12-02] 파티클 성능 B1: CPU 구간 측정 (코드 반영, 빌드·측정 미검증)
+
+- 조사 결과: 스프라이트는 이미 `Renderer::RenderSprite`에서 메시·머티리얼·텍스처가 같으면 인스턴스 배치(최대 1024개/그리기)로 그린다. 그래서 원래 B의 "인스턴스 버퍼 + 이미터당 그리기"는 새로 만들지 않고, CPU 구간 측정으로 바꿨다.
+- `ParticleSystem::ConsumeFrameStats()`: 시뮬레이션·제출 CPU ms, 살아 있는 입자 수(모든 씬·미리보기 누적, 읽으면 0으로).
+- `Renderer::GetLastSpriteStats()`: 지난 프레임 스프라이트 그리기 CPU 기록 ms, 인스턴스 수, 그리기 호출 수(`EndFrame`의 `ClearFrameQueues`에서 넘긴다).
+- 메트릭 패널 렌더 상세에 "파티클(지난 프레임)" 구역 추가. 로캘은 `Editor.Metrics.csv`.
+- 주의: `Renderer` 크기가 바뀌었다. 슬라임 모듈 DLL도 다시 빌드한다. 미리보기 되감기는 한 프레임에 여러 번 시뮬레이션해 입자 수·시간이 크게 나온다.
+- 다음(B2): 정적·스킨드 1만·5만 입자에서 위 값을 기록하고 C 진행 여부를 정한다.
+
+### [2026-12-02] 메시→파티클 예산 설정 + 미리보기 엔티티 FlagComponent 중복 수정 (코드 반영, 빌드·실행 미검증)
+
+- **예산:** `ProjectSettings::MeshToParticlesMaxParticles`(기본 20000), `MeshToParticlesMaxConcurrent`(기본 8), 0 = 제한 없음. 프로젝트 설정 > "메시→파티클 변환" 섹션에서 편집. 에디터는 매 프레임(`ImGuiManager`), 클라이언트는 시작 시 `ParticleSystem::SetMeshToParticlesBudget`으로 적용.
+- 변환마다 MeshSurface 이미터 표면 점 수를 `min(maxParticles, 예산)`으로 자른다(`surfaceEdge.maxPoints`). 동시 변환이 차면 새 변환은 경고 후 건너뛰고 메시는 그대로 보인다. 남은 예산으로 줄여 시작하는 정책은 하지 않았다.
+- 파티클 에디터 미리보기에 "표면 입자: N / 예산 M" 표시. 미리보기도 같은 예산을 쓴다(미리보기를 다시 설정할 때 반영).
+- **버그 수정:** `a38a890a`에서 `PreviewViewportWidget::CreateEntity`가 `FlagComponent`를 붙이게 되어, 파티클·VFX 에디터가 다시 붙이던 4곳에서 entt "Slot not available" assert로 창이 열리지 않았다. 호출부 중복 4줄 삭제.
+- **남은 품질 과제(사용자 확인):** 입자 조명 처리, 원본 메시 재질(노멀·PBR·그래프 색) 보존이 아직 부족하다. 후속 단계에서 다룬다.
+
+### [2026-12-02] 메시→파티클 A2~A4: 표면 텍스처 색, 표면 정렬 원판·자동 크기, 조명 받는 입자, 런타임 노티파이 동등화 (코드 반영, 빌드·실행 미검증)
+
+- 계획: [MeshAndSplineParticlePlan.md](MeshAndSplineParticlePlan.md) 12절
+- **A2 색:** `PrepareMeshToParticles`가 소스 머티리얼 슬롯 0(디퓨즈) PNG를 stb로 다시 읽어 `surfaceEdge.albedo`(RGBA8)에 둔다. 입자 `tint = baseColor × 텍셀`(UNORM으로 올라가므로 sRGB 변환 없음). 풀린 뒤 `colorBlendTime`초에 걸쳐 `mix(tint, 수명 색, age/blend)`. 0이면 바로 수명 색(이전과 달리 tint를 곱하지 않는다).
+- **A3 모양:** `Particle.normal` 추가. 멈춘(`release >= 0`) 입자는 표면 법선 원판, 풀리면 기존 빌보드. `autoSize > 0`이면 크기 = √(표면적 ÷ 표면 점 수) × autoSize(수명 크기 곡선 비율 유지).
+- **조명(결정 ③):** `gbufferSpriteLitPS.hlsl`(DEFAULT_LIT, 실제 법선·양면 뒤집기, 알파 0.5 clip, 1 초과분 발광)과 `Engine/Resources/Material/ParticleMaterial_Lit.bammat.json`(Masked) 추가, `02_Shaders.json` 등록. 이미터 머티리얼로 지정해야 쓰인다.
+- **A4 런타임:** `StartMeshToParticles(scene, source, effect, MeshToParticlesSettings)`. 정적·스킨드 소스 모두(`FindMeshSurfaceSource`도 스킨드 탐색), 렌더러를 즉시 끄고(다시 켜지 않음), 스킨드는 애니메이터 `finalBoneMatrices` 스냅샷·애니메이터 엔티티 추종. 디졸브 customData는 더 이상 쓰지 않는다. 노티파이에 `MeshHoldTime`, `MeshColorBlendTime`, `MeshParticleAutoSize` 추가(`Duration` = 흩어지는 시간).
+- **에디터:** 미리보기에 색 전환 시간·자동 크기 행. 로캘은 `Editor.ParticleEditor.csv`, `Engine.csv`에만 추가.
+- **주의:** `Particle` 크기가 다시 바뀌었다. 슬라임 모듈 DLL도 다시 빌드해야 한다.
+- 미검증: 빌드, 셰이더 컴파일, 조명 입자가 미리보기·PIE Geometry 패스에 실제로 그려지는지, 런타임 노티파이(정적·스킨드), 2048² 디퓨즈 디코딩 시간. 예산 설정(프로젝트 설정)은 아직 없음.
+
+### [2026-12-02] 터레인·랜드스케이프 고도화 Phase L2: 에디터 저작·절차적 생성·청크 미니맵 패널 (워크트리 코드 반영, 빌드·테스트 미검증)
+
+- 작업 워크트리/브랜치: `.claude/worktrees/terrain-l2-authoring` (`feat/terrain-l2-authoring`), [계획서](TerrainLandscapeAdvancementPlan.md)
+- **L2-1 (팔레트 썸네일 & 뷰포트 브러시 링)**: `TerrainEditor::DrawPalette`가 `TerrainLayerAsset`의 실제 알베도 텍스처 썸네일(`ImGuiManager::GetImGuiTextureID`)과 말줄임 라벨을 표시하도록 개선했다(미지정 시 기존 단색 견본 폴백). `SceneViewportPanel::HandleTerrainSculpting`에 내부 감쇠(Falloff) 보조 링과 Ramp 드래그 연결선·마커를 추가했다.
+- **L2-2 (고급 브러시 & 자동 마스크 페인팅)**: `ETerrainBrushMode`에 `Noise`, `Terrace`, `Ramp`(`TerrainUtility::ApplyRamp`)를 추가하고, `TerrainUtility::ApplyPaint`에 `TerrainPaintMask`(높이·경사 범위 필터)를 연결했다.
+- **L2-3 (절차적 생성 & 침식 필터)**: `TerrainUtility::GenerateProceduralHeightmap`(fBM/Ridged/Billow), `ApplyThermalErosion`, `ApplyHydraulicErosion`을 구현하고 `TerrainEditor`에서 `SceneEditHistory` Undo 통합으로 실행할 수 있게 연결했다.
+- **L2-4 (터레인 청크 미니맵 & 원클릭 안내 패널 1단계)**: `WorldLandscapeMapPanel`을 신설하고 `ImGuiManager`에 등록했다. 높이맵·속성(Hole/Blocked/Water)·청크 LOD(0~3)/언로드 상태·`TerrainChunkStats` 요약·에디터 카메라 위치/시야각을 2D 탑다운 미니맵으로 표시하며, 클릭 시 `SceneViewportPanel::FocusWorldPoint`로 카메라를 즉시 이동시킨다.
+- **로캘 & 검사**: `Editor.TerrainEditor.csv`에 L2 및 `TerrainMap` 로캘 키를 추가했다(JSON 미수정). `TerrainDataCheck::CheckAuthoringAndErosion`에 Noise/Terrace/Ramp·높이 마스크·절차적 생성 결정성·열/수력 침식 검사를 추가했다.
+- **검증**: AI는 빌드·테스트를 실행하지 않았다. 사용자가 `GenerateLocalization`, `Editor`, `TerrainDataCheck` 빌드 및 실환경 확인을 수행한다.
 
 ### [2026-12-02] 에디터 팩토리·생성 함수 일원화 (씬·에셋·엔티티·프리뷰·뷰포트)
 
@@ -129,16 +181,6 @@ This document tracks implementation details, architectural decisions, and techni
   - `PreviewViewportWidget::CreateEntity`에 `FlagComponent`를 기본 포함하고, 3점 스튜디오 조명 배치(`CreateDefaultStudioLights`)를 정적 헬퍼로 통합해 `ThumbnailRenderer::SetupStudioScene`과 공유했다.
   - `BaseViewportPanel::CreateAndRegister` 정적 팩토리를 추가해 `ToolBar::DrawNewViewportPopup`과 `BaseViewportPanel::DrawRTItemContextMenu`의 동적 뷰포트 생성 및 중복 이름 처리를 일원화했다.
 - **검증**: 1~3단계 빌드·기본 동작은 사용자 확인 완료. 4단계(`PreviewViewportWidget`, `ThumbnailRenderer`, `BaseViewportPanel`, `ToolBar`) 최종 빌드·CTest 및 실환경 확인 대기 중.
-
-### [2026-12-02] 터레인·랜드스케이프 고도화 Phase L2: 에디터 저작·절차적 생성·청크 미니맵 패널 (워크트리 코드 반영, 빌드·테스트 미검증)
-
-- 작업 워크트리/브랜치: `.claude/worktrees/terrain-l2-authoring` (`feat/terrain-l2-authoring`), [계획서](TerrainLandscapeAdvancementPlan.md)
-- **L2-1 (팔레트 썸네일 & 뷰포트 브러시 링)**: `TerrainEditor::DrawPalette`가 `TerrainLayerAsset`의 실제 알베도 텍스처 썸네일(`ImGuiManager::GetImGuiTextureID`)과 말줄임 라벨을 표시하도록 개선했다(미지정 시 기존 단색 견본 폴백). `SceneViewportPanel::HandleTerrainSculpting`에 내부 감쇠(Falloff) 보조 링과 Ramp 드래그 연결선·마커를 추가했다.
-- **L2-2 (고급 브러시 & 자동 마스크 페인팅)**: `ETerrainBrushMode`에 `Noise`, `Terrace`, `Ramp`(`TerrainUtility::ApplyRamp`)를 추가하고, `TerrainUtility::ApplyPaint`에 `TerrainPaintMask`(높이·경사 범위 필터)를 연결했다.
-- **L2-3 (절차적 생성 & 침식 필터)**: `TerrainUtility::GenerateProceduralHeightmap`(fBM/Ridged/Billow), `ApplyThermalErosion`, `ApplyHydraulicErosion`을 구현하고 `TerrainEditor`에서 `SceneEditHistory` Undo 통합으로 실행할 수 있게 연결했다.
-- **L2-4 (터레인 청크 미니맵 & 원클릭 안내 패널 1단계)**: `WorldLandscapeMapPanel`을 신설하고 `ImGuiManager`에 등록했다. 높이맵·속성(Hole/Blocked/Water)·청크 LOD(0~3)/언로드 상태·`TerrainChunkStats` 요약·에디터 카메라 위치/시야각을 2D 탑다운 미니맵으로 표시하며, 클릭 시 `SceneViewportPanel::FocusWorldPoint`로 카메라를 즉시 이동시킨다.
-- **로캘 & 검사**: `Editor.TerrainEditor.csv`에 L2 및 `TerrainMap` 로캘 키를 추가했다(JSON 미수정). `TerrainDataCheck::CheckAuthoringAndErosion`에 Noise/Terrace/Ramp·높이 마스크·절차적 생성 결정성·열/수력 침식 검사를 추가했다.
-- **검증**: AI는 빌드·테스트를 실행하지 않았다. 사용자가 `GenerateLocalization`, `Editor`, `TerrainDataCheck` 빌드 및 실환경 확인을 수행한다.
 
 ### [2026-12-02] 터레인·랜드스케이프 고도화 Phase L1: PBR·Height-Blend·Triplanar·매크로 타일링 (워크트리 코드 반영, 빌드·테스트 미검증)
 
@@ -199,6 +241,8 @@ This document tracks implementation details, architectural decisions, and techni
 - 검증: 사용자 PIE에서 씬 안 참조로 의도대로 동작 확인. 프리팹·복사 안 참조는 7-2.
 
 ### [2026-12-02] DX12 Deferred 볼류메트릭 포그·갓레이·태양 렌즈 플레어
+
+- ProjectSlime의 반투명 슬라임이 뒤쪽 지형 깊이로 포깅되는 문제를 줄이기 위해 기존 반투명 메시 깊이 버퍼를 재사용했다. 뷰 공간 Z를 광선 거리로 변환해 더 가까운 표면까지만 적분한다. 바인딩과 거리 계산은 정적으로 확인했으며, PIE에서 가시성·SDF 실루엣은 확인이 필요하다.
 
 - HDR 후처리 `Volumetric Atmosphere`를 자동 노출·블룸 전 기본 비활성으로 등록했다. 방향광 섀도맵을 최대 16개 구간에서 읽어 높이 포그의 산란을 계산하고, 화면 속 태양의 밝기와 불투명 깊이로 플레어 차폐를 추정한다.
 - Scene View·Game View·Client 입력과 에디터 로캘 원본을 연결했다. ProjectSlime의 `Stage01`은 기존 구름을 유지하고 새 효과를 켰다. 기존 높이 안개는 중복 적용을 막기 위해 비활성화했다.
@@ -264,6 +308,30 @@ This document tracks implementation details, architectural decisions, and techni
 - 사용자 확인(2026-12-01, AI는 빌드·실행하지 않았다): P0-2 PIE 검증 순서(체크포인트 전후 낙사, 벽타기·새총·스윙·내려찍기 중 낙사 후 복귀 직후 이동, 카메라·입력 확인)가 모두 정상이었다. 결과 패널이 표시되고 버튼이 정상 동작했다. 항목별 상세는 받지 못했다.
 - 미검증: 문서 검증 2번의 세부(골 볼륨에 머물거나 재진입해도 한 번만 발동, 재시작 후 낙사하면 체크포인트 활성화 전 위치로 복귀), 3번(타이틀 복귀 후 Start를 다시 눌렀을 때 마우스 메뉴 조작과 이전 체크포인트·클리어 상태 미잔존), 4번(Windows Client 패키지에서 타이틀부터 클리어와 복귀까지). 클리어 중 낙사하면 `StageCleared`가 풀려 패널이 사라질 수 있다(낙사 판정은 클리어 중에도 동작). 공중 대쉬와 회전 연출은 플레이 확인 결과를 받지 못했다(회전 방향·눈 비침·`VisualSurfaceNormal`에 따른 팽이형 축 기울어짐 포함).
 - 결정(미구현): 버튼 클릭 같은 이벤트를 인스펙터에서 대상(액션·Native Script·그래프)에 바인딩하는 공통 구조를 만든다. 이벤트 소스는 `UIButton.OnClick`과 콜라이더 `OnTriggerEnter/Stay/Exit` 등이며, Native Script 메서드 노출은 리플렉션을 쓰기로 정했다. 설계 문서와 조사가 먼저다. 지금 `SlimeStageFlow`의 이름 비교는 그 구조로 대체될 임시 방식이다.
+
+### [2026-12-02] 메시→파티클 즉시 교체: 유지 시간, 스킨드 스냅샷 미리보기 (코드 작성만 — 빌드·실행 전)
+
+- 사용자 요청: 미리보기는 즉시 교체만, 멈췄다 날아가기와 몇 초 머무르기를 설정, 스킨드도 에디터에서 실험.
+- 엔진: `ParticleSurfaceEdgeFilter::started`·`skinPose`, `Noise`의 UV 해시 대체, `ParticleEmitterInstance::surfacePose`, `MeshSurfaceSampler::BuildFromMesh`의 스키닝 인자, `PrepareMeshToParticles`/`ApplyMeshToParticlesProgress` 시그니처 변경(정적 렌더러 의존 제거). 변환 중이면 노이즈가 없어도 경계 방출을 쓴다(런타임 노티파이 포함).
+- 에디터: 디졸브·조각화 체크박스 제거, 항상 즉시 교체. 교체 시점·유지 시간·흩어지는 시간. 스킨드 메시를 고르면 스켈레톤·애니메이션 선택, 재생 속도 0 애니메이터로 타임라인 동기, 교체 시점 포즈 스냅샷, 교체 시 `SkinnedMeshRendererComponent`를 끈다. 로캘: 3행 삭제, 4행 추가, 5행 문구 변경.
+- 미검증: 빌드, 스킨드 입자 위치와 렌더 포즈 일치, 애니메이터 시간 동기, 유지 시간 동작.
+
+### [2026-12-02] 메시→파티클 즉시 교체 1단계: 정적 메시, 멈췄다 날아가기 (코드 작성만 — 빌드·실행 전)
+
+- 사용자 확인: 조각화 A안은 동작(바깥으로 고리처럼 퍼짐, 흰빛은 조명·블룸). 최종 목표를 "메시는 한 번에 사라지고 표면에 멈춰 있던 입자가 날아감, 정적·스킨드 모두"로 확정.
+- `Particle::release`(입자 크기 증가), `ParticleSurfaceEdgeFilter::hold`. `UpdateEffectComponent`가 시작 프레임에 표면 점 전부를 생성하고, 적분 루프가 경계 전 입자의 나이·물리를 건너뛴다.
+- 파티클 에디터 미리보기 "즉시 교체" 체크박스: 진행도 > 0이면 `detail::SetComponentEnabled`로 소스 렌더러를 끈다. 로캘 1행.
+- 미검증: 빌드, 시작 프레임 교체 모습, 필요한 입자 수·크기, 스크럽 되감기. PIE 크래시는 아래 항목 참고(해결).
+
+### [2026-12-02] 메시 조각화 A안: 삼각형 조각 메시와 조각화 샘플 그래프 (코드 작성만 — 빌드·실행 전)
+
+- 사용자 판단: 목표는 디졸브가 아니라 메시가 조각으로 깨지는 연출. A안(삼각형 조각, 셰이더 이동) 선택.
+- `MeshSurfaceSampler::ReadIndices`로 인덱스 읽기를 분리하고(`BuildFromMesh`도 사용), `ParticleSystem::CreateFragmentMesh`를 추가했다. 삼각형별 `UV1 = (중심 UV 노이즈, 법선 수평 방위각)`, 경계 상자 여유, 원본 키 + 노이즈 FNV 해시로 캐시(지우지 않음).
+- `ParticleSurfaceEdgeFilter::orderScale`, `ParticleSystem::MeshFragmentOrderScale = 0.6`. 경계 방출은 `threshold / orderScale`과 비교한다.
+- 샘플 `Fragment_Sample.bamgraph.json`·`Fragment_Sample.bammat.json`(`Assets/`와 `Docs/Samples/`, 슬롯 1 노이즈). 셰이더는 머티리얼 에디터에서 컴파일·저장해야 한다.
+- 파티클 에디터 미리보기: "메시 조각화" 체크박스, 실패 경고. 로캘 `Editor.ParticleEditor.csv` 2행.
+- 미검증: 빌드, 그래프 컴파일(노드 핀 이름은 레지스트리에서 확인), 그래프가 텍스처를 쓰지 않을 때 슬롯 1 바인딩이 컴파일 뒤 남는지(없으면 출발 순서가 난수), 그림자·모션 벡터의 위치 오프셋, 조각 이동량·발광 세기.
+- PIE에서 액션 시작 시 단일 이미터 메시 파티클 제출(`SubmitSceneParticles` 1184행) 접근 위반: 원인은 슬라임 모듈 DLL이 이전 `Particle` 레이아웃으로 빌드된 것. 모듈 재빌드로 해결(사용자 확인). 엔진 구조체 크기가 바뀌면 저장소 밖 모듈 DLL도 다시 빌드해야 한다.
 
 ### [2026-12-02] 파티클 P2-c 보강 2: 면적 비례 경계 방출과 표면 색 (코드 작성만 — 빌드·실행 전)
 

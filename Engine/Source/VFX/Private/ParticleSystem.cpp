@@ -10,10 +10,15 @@
 #include "RenderComponents.h"
 #include "ResourceManager.h"
 #include "Renderer.h"
+#include "RHI.h"
+#include "RHIBuffer.h"
 #include "RenderPass.h"
 #include "RenderPassManager.h"
 #include "Mesh.h"
 #include "StaticMeshRendererComponent.h"
+#include "SkinnedMeshRendererComponent.h"
+#include "AnimatorComponent.h"
+#include "AnimationSceneQuery.h"
 #include "NameComponent.h"
 #include "HierarchyComponent.h"
 #include "TransformComponent.h"
@@ -22,10 +27,15 @@
 #include "PlatformPath.h"
 #include "Logger.h"
 #include <stb_image.h>
+#include <cfloat>
+#include <chrono>
+#include <utility>
 #include <climits>
+#include <cstring>
 #include <fstream>
 #include <iterator>
 #include <tuple>
+#include <unordered_map>
 #include "SplineCurve.h"
 #include "MaterialInterface.h"
 #include "Texture.h"
@@ -185,9 +195,43 @@ namespace
 	struct MeshToParticlesTracker
 	{
 		entt::entity source = entt::null;
+		entt::entity follow = entt::null; // 위치를 따라갈 엔티티. 스킨드면 본 행렬의 기준인 애니메이터 엔티티
 		float elapsed = 0.0f;
-		float duration = 0.0f;
+		float hold = 0.0f; // 교체 뒤 멈춰 있는 시간
+		float duration = 0.0f; // 그 뒤 노이즈 순서로 모두 풀리는 데 걸리는 시간
 	};
+
+	// 소스 엔티티의 메시·머티리얼(정적 또는 스킨드). 없으면 false.
+	bool ResolveMeshToParticlesSource(entt::registry& world, entt::entity source, Engine::ResourceHandle<Engine::Mesh>& mesh, Engine::MaterialInterface*& material)
+	{
+		if (!world.valid(source)) return false;
+		if (const auto* staticMesh = world.try_get<Engine::StaticMeshRendererComponent>(source); staticMesh && staticMesh->meshHandle.IsValid())
+		{
+			mesh = staticMesh->meshHandle;
+			material = staticMesh->materialHandle.Get();
+			return true;
+		}
+		if (const auto* skinned = world.try_get<Engine::SkinnedMeshRendererComponent>(source); skinned && skinned->meshHandle.IsValid())
+		{
+			mesh = skinned->meshHandle;
+			material = skinned->materialHandle.Get();
+			return true;
+		}
+		return false;
+	}
+
+	// ConsumeFrameStats가 돌려줄 누적값과, 범위를 벗어날 때 경과 시간을 더하는 타이머.
+	Engine::ParticleSystem::FrameStats s_FrameStats;
+	struct ParticleTimer
+	{
+		Engine::f64& total;
+		std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
+		~ParticleTimer() { total += std::chrono::duration<Engine::f64, std::milli>(std::chrono::steady_clock::now() - start).count(); }
+	};
+
+	// 메시→파티클 예산(SetMeshToParticlesBudget). 0이면 제한 없음.
+	Engine::uint32 s_MeshToParticlesMaxParticles = 0;
+	Engine::uint32 s_MeshToParticlesMaxConcurrent = 0;
 
 	// 디졸브 경계 띠의 폭(노이즈 0~1 기준). customData.y로 셰이더의 발광 띠와 같은 값을 쓴다.
 	constexpr float MeshToParticlesEdgeBand = 0.05f;
@@ -200,30 +244,41 @@ namespace
 		return glm::mix(-MeshToParticlesEdgeBand, 1.0f + 1e-3f, progress);
 	}
 
-	// 소스 머티리얼의 노이즈 텍스처를 CPU에서 다시 디코딩해 R 채널만 둔다. GPU 텍스처는 올린 뒤 CPU 픽셀을 버리기 때문이다.
-	// PNG 등 stb가 읽는 원본만 된다. 실패하면 nullptr이고 표면 전체에서 생성한다.
-	// shortcut: 변환을 시작할 때마다 파일을 디코딩한다(256² PNG는 수 ms), 자주 쓰이면 경로별 캐시를 둔다.
-	std::shared_ptr<const std::vector<Engine::uint8>> LoadMeshToParticlesNoise(const Engine::StaticMeshRendererComponent& mesh, Engine::uint32& width, Engine::uint32& height)
+	// 텍스처 원본 파일을 CPU에서 다시 디코딩해 RGBA 8비트로 둔다. GPU 텍스처는 올린 뒤 CPU 픽셀을 버리기 때문이다.
+	// PNG 등 stb가 읽는 원본만 된다(DDS 등은 nullptr).
+	// shortcut: 변환을 준비할 때마다 파일을 디코딩한다(2048² PNG는 수십 ms), 자주 쓰이면 경로별 캐시를 둔다.
+	std::shared_ptr<std::vector<Engine::uint8>> LoadTextureRGBA(const Engine::Texture* texture, Engine::uint32& width, Engine::uint32& height)
 	{
-		const Engine::MaterialInterface* material = mesh.materialHandle.Get();
-		if (!material) return nullptr;
-		const auto& bindings = material->GetTextureBindings();
-		const auto binding = std::find_if(bindings.begin(), bindings.end(), [](const Engine::MaterialTextureBinding& b) { return b.slot == MeshToParticlesNoiseSlot; });
-		const Engine::Texture* texture = binding != bindings.end() ? binding->texture.Get() : nullptr;
 		if (!texture) return nullptr;
-
 		std::ifstream file(Engine::PlatformPath::ResolveUri(texture->GetPath()), std::ios::binary);
 		const std::vector<unsigned char> bytes((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
 		if (bytes.empty() || bytes.size() > static_cast<size_t>(INT_MAX)) return nullptr;
 		int w = 0, h = 0, channels = 0;
-		// GPU와 같은 값이 되도록 RGBA 8비트로 읽고 R만 쓴다(1채널 요청은 휘도로 바뀐다).
 		stbi_uc* pixels = stbi_load_from_memory(bytes.data(), static_cast<int>(bytes.size()), &w, &h, &channels, STBI_rgb_alpha);
 		if (!pixels) return nullptr;
-		auto noise = std::make_shared<std::vector<Engine::uint8>>(static_cast<size_t>(w) * h);
-		for (size_t i = 0; i < noise->size(); ++i) (*noise)[i] = pixels[i * 4];
+		auto rgba = std::make_shared<std::vector<Engine::uint8>>(pixels, pixels + static_cast<size_t>(w) * h * 4);
 		stbi_image_free(pixels);
 		width = static_cast<Engine::uint32>(w);
 		height = static_cast<Engine::uint32>(h);
+		return rgba;
+	}
+
+	// 머티리얼 슬롯의 텍스처 핸들(없으면 빈 핸들)
+	Engine::ResourceHandle<Engine::Texture> FindMaterialTexture(const Engine::MaterialInterface* material, Engine::uint32 slot)
+	{
+		if (!material) return {};
+		const auto& bindings = material->GetTextureBindings();
+		const auto binding = std::find_if(bindings.begin(), bindings.end(), [slot](const Engine::MaterialTextureBinding& b) { return b.slot == slot; });
+		return binding != bindings.end() ? binding->texture : Engine::ResourceHandle<Engine::Texture>();
+	}
+
+	// 노이즈 텍스처의 R 채널(1채널로 읽으면 휘도로 바뀌므로 RGBA에서 R만 뽑는다). 실패하면 nullptr이고 UV 해시를 순서로 쓴다.
+	std::shared_ptr<const std::vector<Engine::uint8>> LoadMeshToParticlesNoise(const Engine::Texture* texture, Engine::uint32& width, Engine::uint32& height)
+	{
+		const auto rgba = LoadTextureRGBA(texture, width, height);
+		if (!rgba) return nullptr;
+		auto noise = std::make_shared<std::vector<Engine::uint8>>(static_cast<size_t>(width) * height);
+		for (size_t i = 0; i < noise->size(); ++i) (*noise)[i] = (*rgba)[i * 4];
 		return noise;
 	}
 
@@ -240,6 +295,120 @@ namespace
 		std::ignore = transform.SetLocalScale(scale);
 		Engine::TransformSystem::UpdateRootWorld(transform, worldTransform);
 	}
+
+	// GPU 경로(gpuParticleSpawnCS + gbufferGpuParticleVS)가 이 이미터를 돌릴 수 있는가. 셰이더에 없는 기능을 쓰면 CPU로 둔다.
+	// edgeMode = 메시→파티클 변환 중인 MeshSurface 이미터. 그중 즉시 교체(hold)만 GPU로 돈다.
+	bool CanSimulateOnGpu(const Engine::ParticleEmitterData& emitterData, bool edgeMode, bool hold)
+	{
+		using namespace Engine;
+		if (!emitterData.gpuSimulation || emitterData.meshHandle.IsValid()) return false;
+		if (emitterData.triggerMode != EParticleEmitterTrigger::Continuous || emitterData.spawnShape == EParticleSpawnShape::Spline) return false;
+		if (edgeMode && !hold) return false;
+		if (!edgeMode && emitterData.emissionRate > 0.0f && emitterData.burstCount > 0) return false; // 방출률과 버스트를 함께 쓰면 태어나는 시각을 칸 번호로 풀 수 없다
+		const bool floorKill = emitterData.collisionMode == EParticleCollisionMode::FloorPlane && emitterData.collisionResponse == EParticleCollisionResponse::DieOnContact &&
+			emitterData.simulationSpace == EParticleSimulationSpace::World;
+		if (emitterData.collisionMode != EParticleCollisionMode::None && !floorKill) return false;
+		return Renderer::IsCreated() && Renderer::Get().SupportsGpuParticles();
+	}
+
+	// GPU 표면 표(gpuParticleSpawnCS의 g_Surface). 메시마다 한 번 만들어 지오메트리 버전이 바뀔 때까지 쓴다.
+	struct GpuSurfaceTable
+	{
+		std::shared_ptr<Engine::RHIBuffer> buffer;
+		Engine::f32 area = 0.0f;
+		Engine::uint64 version = 0;
+	};
+	// shortcut: 메시 주소로 캐시하고 지우지 않는다(메시 수만큼 남는다), 메시가 자주 바뀌면 리소스 해제 때 지운다.
+	std::unordered_map<const Engine::Mesh*, GpuSurfaceTable> s_GpuSurfaceTables;
+
+	// 헤더(삼각형 수, 정점 간격 바이트, 전체 면적, 0) → 정규화 누적 면적 → 삼각형마다 정점 3개(위치·법선·UV, 스킨드면 본 번호·가중치).
+	// 바인드 포즈 그대로다(스키닝은 셰이더가 한다). 면적 0 삼각형은 뺀다. 20만 개를 넘으면 CPU 샘플러처럼 일정 간격으로 건너뛴다.
+	const GpuSurfaceTable* GetGpuSurfaceTable(const Engine::Mesh& mesh)
+	{
+		using namespace Engine;
+		if (!mesh.IsResident() || mesh.GetTopology() != ETopology::TriangleList) return nullptr;
+		GpuSurfaceTable& cached = s_GpuSurfaceTables[&mesh];
+		if (cached.buffer && cached.version == mesh.GetGeometryVersion()) return &cached;
+
+		const uint32 vertexCount = mesh.GetVertexCount();
+		const vector<uint8>& positionRaw = mesh.GetRawStreamData(EMeshStream::Position);
+		if (vertexCount == 0 || positionRaw.size() < static_cast<size_t>(vertexCount) * sizeof(VertexPosition)) return nullptr;
+		const vector<uint8>& materialRaw = mesh.GetRawStreamData(EMeshStream::Material);
+		const vector<uint8>& skinRaw = mesh.GetRawStreamData(EMeshStream::SkinData);
+		const bool hasMaterial = materialRaw.size() >= static_cast<size_t>(vertexCount) * sizeof(VertexMaterial);
+		const bool skinned = skinRaw.size() >= static_cast<size_t>(vertexCount) * sizeof(VertexSkinData);
+		std::vector<uint32> indices;
+		if (!MeshSurfaceSampler::ReadIndices(mesh, indices) || indices.size() < 3) return nullptr;
+		const auto position = [&](uint32 i) { vec3 p; std::memcpy(&p, positionRaw.data() + static_cast<size_t>(i) * sizeof(VertexPosition), sizeof(vec3)); return p; };
+
+		constexpr uint32 MaxTriangles = 200000;
+		const uint32 triangleCount = static_cast<uint32>(indices.size() / 3);
+		const uint32 step = triangleCount > MaxTriangles ? (triangleCount + MaxTriangles - 1) / MaxTriangles : 1;
+		std::vector<uint32> kept;
+		std::vector<f64> cumulative;
+		f64 total = 0.0;
+		for (uint32 t = 0; t < triangleCount; t += step)
+		{
+			const uint32 i0 = indices[t * 3], i1 = indices[t * 3 + 1], i2 = indices[t * 3 + 2];
+			if (i0 >= vertexCount || i1 >= vertexCount || i2 >= vertexCount) return nullptr;
+			const f32 doubleArea = glm::length(glm::cross(position(i1) - position(i0), position(i2) - position(i0)));
+			if (!(doubleArea > 1e-12f)) continue;
+			total += 0.5 * doubleArea;
+			kept.push_back(t);
+			cumulative.push_back(total);
+		}
+		if (kept.empty()) return nullptr;
+
+		const uint32 strideWords = skinned ? 16u : 8u;
+		const uint32 count = static_cast<uint32>(kept.size());
+		std::vector<uint32> words(4 + count + static_cast<size_t>(count) * 3 * strideWords, 0u);
+		const f32 area = static_cast<f32>(total);
+		words[0] = count;
+		words[1] = strideWords * 4u;
+		std::memcpy(&words[2], &area, 4);
+		for (uint32 k = 0; k < count; ++k)
+		{
+			const f32 normalized = static_cast<f32>(cumulative[k] / total);
+			std::memcpy(&words[4 + k], &normalized, 4);
+			for (uint32 c = 0; c < 3; ++c)
+			{
+				const uint32 vertex = indices[kept[k] * 3 + c];
+				uint32* out = &words[4 + count + (static_cast<size_t>(k) * 3 + c) * strideWords];
+				std::memcpy(out, positionRaw.data() + static_cast<size_t>(vertex) * sizeof(VertexPosition), sizeof(vec3));
+				if (hasMaterial)
+				{
+					VertexMaterial material;
+					std::memcpy(&material, materialRaw.data() + static_cast<size_t>(vertex) * sizeof(VertexMaterial), sizeof(VertexMaterial));
+					std::memcpy(out + 3, &material.normal, sizeof(vec3)); // 법선이 없으면 0이고 셰이더가 면 법선을 쓴다
+					std::memcpy(out + 6, &material.texCoord, sizeof(vec2));
+				}
+				if (skinned)
+				{
+					VertexSkinData skin;
+					std::memcpy(&skin, skinRaw.data() + static_cast<size_t>(vertex) * sizeof(VertexSkinData), sizeof(VertexSkinData));
+					std::memcpy(out + 8, &skin.boneIDs, sizeof(glm::uvec4));
+					std::memcpy(out + 12, &skin.weights, sizeof(vec4));
+				}
+			}
+		}
+
+		RHI* rhi = Renderer::Get().GetRHI();
+		RHIBuffer* buffer = rhi ? rhi->CreateBuffer(words.data(), static_cast<uint32>(words.size() * sizeof(uint32)), sizeof(uint32), ERHIBufferType::Structured) : nullptr;
+		if (!buffer) return nullptr;
+		cached.buffer.reset(buffer, [](RHIBuffer* resource) { Safe_Release(resource); });
+		cached.area = area;
+		cached.version = mesh.GetGeometryVersion();
+		return &cached;
+	}
+
+	// CPU 표면 이미터가 처음 돌 때 노이즈·알베도 원본을 디코딩한다(GPU 이미터는 텍스처를 그대로 읽으므로 디코딩하지 않는다).
+	void EnsureCpuSurfaceTextures(Engine::ParticleSurfaceEdgeFilter& edge)
+	{
+		if (edge.cpuTexturesLoaded) return;
+		edge.cpuTexturesLoaded = true; // 디코딩할 수 없는 형식(DDS 등)이어도 매 프레임 다시 시도하지 않는다
+		edge.noise = LoadMeshToParticlesNoise(edge.noiseTexture.Get(), edge.width, edge.height);
+		edge.albedo = LoadTextureRGBA(edge.albedoTexture.Get(), edge.albedoWidth, edge.albedoHeight);
+	}
 }
 
 entt::entity Engine::ParticleSystem::FindMeshSurfaceSource(entt::registry& world, entt::entity owner, const std::string& name)
@@ -251,7 +420,9 @@ entt::entity Engine::ParticleSystem::FindMeshSurfaceSource(entt::registry& world
 		const entt::entity current = pending.back();
 		pending.pop_back();
 		if (!world.valid(current)) continue;
-		if (const auto* mesh = world.try_get<StaticMeshRendererComponent>(current); mesh && mesh->meshHandle.IsValid())
+		ResourceHandle<Mesh> mesh;
+		MaterialInterface* material = nullptr;
+		if (ResolveMeshToParticlesSource(world, current, mesh, material))
 		{
 			const auto* nameComponent = world.try_get<NameComponent>(current);
 			if (wideName.empty() || (nameComponent && nameComponent->name == wideName)) return current;
@@ -262,13 +433,41 @@ entt::entity Engine::ParticleSystem::FindMeshSurfaceSource(entt::registry& world
 	return entt::null;
 }
 
-entt::entity Engine::ParticleSystem::StartMeshToParticles(Scene* scene, entt::entity source, const ResourceHandle<ParticleEffect>& effect, f32 duration)
+void Engine::ParticleSystem::SetMeshToParticlesBudget(uint32 maxParticles, uint32 maxConcurrent)
+{
+	s_MeshToParticlesMaxParticles = maxParticles;
+	s_MeshToParticlesMaxConcurrent = maxConcurrent;
+}
+
+Engine::uint32 Engine::ParticleSystem::GetMeshToParticlesMaxParticles()
+{
+	return s_MeshToParticlesMaxParticles;
+}
+
+entt::entity Engine::ParticleSystem::StartMeshToParticles(Scene* scene, entt::entity source, const ResourceHandle<ParticleEffect>& effect, const MeshToParticlesSettings& settings)
 {
 	if (!scene || !effect.IsValid()) return entt::null;
 	auto& world = scene->GetRegistry();
-	auto* mesh = world.valid(source) ? world.try_get<StaticMeshRendererComponent>(source) : nullptr;
-	const auto* sourceWorld = world.valid(source) ? world.try_get<WorldTransformComponent>(source) : nullptr;
-	if (!mesh || !mesh->meshHandle.IsValid() || !sourceWorld) return entt::null;
+	ResourceHandle<Mesh> mesh;
+	MaterialInterface* material = nullptr;
+	if (!ResolveMeshToParticlesSource(world, source, mesh, material)) return entt::null;
+
+	// 스킨드 메시는 교체 순간의 본 행렬로 표면을 만들고, 정점이 놓인 애니메이터 엔티티 공간을 따라간다(렌더러와 같은 규칙).
+	const bool skinned = !world.all_of<StaticMeshRendererComponent>(source) || !world.get<StaticMeshRendererComponent>(source).meshHandle.IsValid();
+	entt::entity follow = source;
+	std::shared_ptr<const std::vector<mat4>> skinPose;
+	if (skinned)
+	{
+		const entt::entity animatorEntity = FindAnimatorEntityInAncestors(world, source);
+		const auto* animator = animatorEntity != entt::null ? TryGetEnabledComponent<AnimatorComponent>(world, animatorEntity) : nullptr;
+		if (animator && !animator->finalBoneMatrices.empty())
+		{
+			skinPose = std::make_shared<const std::vector<mat4>>(animator->finalBoneMatrices);
+			follow = animatorEntity;
+		}
+	}
+	const auto* sourceWorld = world.try_get<WorldTransformComponent>(follow);
+	if (!sourceWorld) return entt::null;
 
 	// 같은 소스의 이전 변환이 남아 있으면 디졸브 값을 두고 다투므로 지운다.
 	std::vector<entt::entity> previous;
@@ -276,6 +475,12 @@ entt::entity Engine::ParticleSystem::StartMeshToParticles(Scene* scene, entt::en
 		if (tracker.source == source) previous.push_back(entity);
 	for (const entt::entity entity : previous)
 		if (auto* existing = scene->FindEntity(entity)) scene->DestroyEntity(*existing);
+	// shortcut: 동시 수가 차면 새 변환을 거절한다(입자를 나눠 주지 않는다), 거절이 눈에 띄면 남은 예산으로 입자 수를 줄여 시작한다.
+	if (s_MeshToParticlesMaxConcurrent > 0 && world.view<MeshToParticlesTracker>().size() >= s_MeshToParticlesMaxConcurrent)
+	{
+		BAM_LOG(Warn, "Engine", "Particle", "MeshToParticles: {} conversions already running (project budget); the new one is skipped.", s_MeshToParticlesMaxConcurrent);
+		return entt::null;
+	}
 
 	Entity& created = scene->CreateEntity();
 	const entt::entity vfx = created.GetEntityHandle();
@@ -290,30 +495,121 @@ entt::entity Engine::ParticleSystem::StartMeshToParticles(Scene* scene, entt::en
 	auto& effectComp = world.get_or_emplace<ParticleEffectComponent>(vfx);
 	effectComp.effectHandle = effect;
 	effectComp.playState = EParticlePlayState::Playing;
-	if (!PrepareMeshToParticles(*mesh, effectComp))
-		BAM_LOG(Warn, "Engine", "Particle", "MeshToParticles: source material has no readable noise texture in slot {}; particles spawn over the whole surface.", MeshToParticlesNoiseSlot);
-	ApplyMeshToParticlesProgress(*mesh, effectComp, 0.0f);
-	world.emplace<MeshToParticlesTracker>(vfx, MeshToParticlesTracker{ source, 0.0f, std::max(duration, 0.0f) });
+	if (!PrepareMeshToParticles(mesh, material, effectComp))
+		BAM_LOG(Warn, "Engine", "Particle", "MeshToParticles: source material has no readable noise texture in slot {}; the release order is a UV hash.", MeshToParticlesNoiseSlot);
+	// 즉시 교체: 메시를 바로 숨기고 표면 입자를 전부 만들어 hold초 멈춰 둔 뒤 duration초에 걸쳐 노이즈 순서로 날린다.
+	auto& edge = effectComp.surfaceEdge;
+	edge.hold = true;
+	edge.skinPose = std::move(skinPose);
+	edge.colorBlendTime = std::max(settings.colorBlendTime, 0.0f);
+	edge.releaseHold = std::max(settings.holdTime, 0.0f);
+	edge.releaseDuration = std::max(settings.duration, 0.0f);
+	edge.autoSize = std::max(settings.autoSize, 0.0f);
+	edge.maxPoints = s_MeshToParticlesMaxParticles;
+	ApplyMeshToParticlesProgress(effectComp, 0.0f);
+	edge.started = true;
+	if (skinned) detail::SetComponentEnabled<SkinnedMeshRendererComponent>(world, source, false);
+	else detail::SetComponentEnabled<StaticMeshRendererComponent>(world, source, false);
+	world.emplace<MeshToParticlesTracker>(vfx, MeshToParticlesTracker{ source, follow, 0.0f, std::max(settings.holdTime, 0.0f), std::max(settings.duration, 0.0f) });
 	return vfx;
 }
 
-bool Engine::ParticleSystem::PrepareMeshToParticles(StaticMeshRendererComponent& source, ParticleEffectComponent& effect)
+bool Engine::ParticleSystem::PrepareMeshToParticles(const ResourceHandle<Mesh>& mesh, const MaterialInterface* material, ParticleEffectComponent& effect)
 {
-	effect.surfaceMesh = source.meshHandle;
+	effect.surfaceMesh = mesh;
 	auto& edge = effect.surfaceEdge;
-	edge.noise = LoadMeshToParticlesNoise(source, edge.width, edge.height);
-	// shortcut: 머티리얼 baseColor 상수만 쓴다(텍스처·버텍스 색 무시), 텍스처 무늬가 입자에 보여야 하면 UV로 디퓨즈를 CPU 표본한다.
-	const MaterialInterface* material = source.materialHandle.Get();
+	// 표면 색 = baseColor × 디퓨즈(슬롯 0) 텍셀. 버텍스 색과 그래프가 계산한 색은 반영하지 않는다.
+	// CPU 디코딩은 CPU 이미터가 처음 돌 때 한다(EnsureCpuSurfaceTextures). GPU 이미터는 이 텍스처를 그대로 읽는다.
+	edge.noiseTexture = FindMaterialTexture(material, MeshToParticlesNoiseSlot);
+	edge.albedoTexture = FindMaterialTexture(material, 0);
 	edge.surfaceColor = material ? material->GetParameter<vec4>("baseColor", vec4(1.0f)) : vec4(1.0f);
+	edge.noise.reset();
+	edge.albedo.reset();
+	edge.cpuTexturesLoaded = false;
 	for (auto& inst : effect.instances) inst.edgePoints.clear(); // 노이즈가 바뀌면 점의 정렬 기준도 바뀐다
-	return edge.IsValid();
+	return edge.noiseTexture.IsValid();
 }
 
-void Engine::ParticleSystem::ApplyMeshToParticlesProgress(StaticMeshRendererComponent& source, ParticleEffectComponent& effect, f32 progress)
+Engine::ResourceHandle<Engine::Mesh> Engine::ParticleSystem::CreateFragmentMesh(const Mesh& source, const ParticleSurfaceEdgeFilter& sourceEdge)
+{
+	ParticleSurfaceEdgeFilter edge = sourceEdge; // 노이즈를 아직 디코딩하지 않았으면 여기서 한다(공유 포인터 복사라 가볍다)
+	EnsureCpuSurfaceTextures(edge);
+	if (!source.IsResident() || source.GetTopology() != ETopology::TriangleList) return {};
+	const vector<uint8>& positionRaw = source.GetRawStreamData(EMeshStream::Position);
+	const vector<uint8>& materialRaw = source.GetRawStreamData(EMeshStream::Material);
+	const uint32 vertexCount = source.GetVertexCount();
+	if (vertexCount == 0 || positionRaw.size() < static_cast<size_t>(vertexCount) * sizeof(VertexPosition) ||
+		materialRaw.size() < static_cast<size_t>(vertexCount) * sizeof(VertexMaterial)) return {};
+
+	// 출발 순서가 노이즈로 정해지므로 원본 키와 노이즈 내용(FNV-1a)으로 캐시한다.
+	// shortcut: 만든 조각 메시를 지우지 않는다(원본·노이즈 조합마다 하나), 조합이 많아지면 참조가 끝날 때 DestroyResource한다.
+	uint64 hash = 1469598103934665603ull;
+	if (edge.IsValid())
+		for (const uint8 value : *edge.noise) hash = (hash ^ value) * 1099511628211ull;
+	auto& resourceManager = ResourceManager::Get();
+	const wstring key = L"__MeshFragment/" + source.GetKey() + L"/" + std::to_wstring(hash);
+	if (auto cached = resourceManager.GetResourceHandle<Mesh>(key); cached.IsValid()) return cached;
+
+	std::vector<uint32> indices;
+	if (!MeshSurfaceSampler::ReadIndices(source, indices) || indices.size() < 3) return {};
+	const size_t triangleCount = indices.size() / 3;
+	std::vector<VertexPosition> positions(triangleCount * 3);
+	std::vector<VertexMaterial> materials(triangleCount * 3);
+	std::mt19937 rng(0x5EED);
+	std::uniform_real_distribution<f32> random(0.0f, 1.0f);
+	vec3 minBound(FLT_MAX), maxBound(-FLT_MAX);
+	for (size_t t = 0; t < triangleCount; ++t)
+	{
+		vec3 normalSum(0.0f);
+		vec2 uvSum(0.0f);
+		for (size_t k = 0; k < 3; ++k)
+		{
+			const uint32 index = indices[t * 3 + k];
+			if (index >= vertexCount) return {};
+			std::memcpy(&positions[t * 3 + k], positionRaw.data() + static_cast<size_t>(index) * sizeof(VertexPosition), sizeof(VertexPosition));
+			std::memcpy(&materials[t * 3 + k], materialRaw.data() + static_cast<size_t>(index) * sizeof(VertexMaterial), sizeof(VertexMaterial));
+			normalSum += materials[t * 3 + k].normal;
+			uvSum += materials[t * 3 + k].texCoord;
+			minBound = glm::min(minBound, positions[t * 3 + k].position);
+			maxBound = glm::max(maxBound, positions[t * 3 + k].position);
+		}
+		// 정점 법선 합은 감기 방향과 무관하게 바깥을 향한다. 법선이 없으면 면 법선으로 대신한다.
+		if (glm::length2(normalSum) < 1e-12f)
+			normalSum = glm::cross(positions[t * 3 + 1].position - positions[t * 3].position, positions[t * 3 + 2].position - positions[t * 3].position);
+		// 거의 위·아래를 향한 면은 수평 방향이 불안정하므로 무작위 방위로 둔다.
+		const f32 horizontal = glm::length(vec2(normalSum.x, normalSum.z));
+		const f32 azimuth = horizontal > 0.2f * glm::length(normalSum) ? std::atan2(normalSum.z, normalSum.x) : random(rng) * glm::two_pi<f32>();
+		const f32 order = edge.IsValid() ? edge.Noise(uvSum / 3.0f) : random(rng);
+		for (size_t k = 0; k < 3; ++k)
+			materials[t * 3 + k].texCoord1 = vec2(order, azimuth);
+	}
+
+	std::vector<uint32> fragmentIndices(triangleCount * 3);
+	for (uint32 i = 0; i < fragmentIndices.size(); ++i) fragmentIndices[i] = i;
+	// 조각이 날아가도 컬링되지 않게 경계 상자를 키운다.
+	// shortcut: 이동 거리는 머티리얼 그래프가 정해 CPU가 모른다, 가장 긴 변의 2배 + 1을 더한다. 잘려 보이면 이 여유를 늘린다.
+	const vec3 extent = maxBound - minBound;
+	const f32 padding = std::max({ extent.x, extent.y, extent.z }) * 2.0f + 1.0f;
+
+	MeshCreateDesc desc = {};
+	desc.Streams[(uint32)EMeshStream::Position] = { positions.data(), static_cast<uint32>(positions.size()), sizeof(VertexPosition) };
+	desc.Streams[(uint32)EMeshStream::Material] = { materials.data(), static_cast<uint32>(materials.size()), sizeof(VertexMaterial) };
+	desc.IndexData = fragmentIndices.data();
+	desc.IndexCount = static_cast<uint32>(fragmentIndices.size());
+	desc.IndexStride = sizeof(uint32);
+	desc.BoundingBoxMin = minBound - vec3(padding);
+	desc.BoundingBoxMax = maxBound + vec3(padding);
+	Mesh* mesh = Mesh::Create(&desc);
+	return mesh ? resourceManager.AddResource<Mesh>(key, mesh) : ResourceHandle<Mesh>();
+}
+
+void Engine::ParticleSystem::ApplyMeshToParticlesProgress(ParticleEffectComponent& effect, f32 progress, vec4* sourceCustomData)
 {
 	effect.surfaceEdge.threshold = MeshToParticlesThreshold(std::clamp(progress, 0.0f, 1.0f));
-	source.customData.x = effect.surfaceEdge.threshold;
-	source.customData.y = MeshToParticlesEdgeBand;
+	effect.surfaceEdge.started = progress > 0.0f;
+	if (!sourceCustomData) return;
+	sourceCustomData->x = effect.surfaceEdge.threshold;
+	sourceCustomData->y = MeshToParticlesEdgeBand;
 }
 
 void Engine::ParticleSystem::UpdateMeshToParticles(Scene* scene, f32 dt)
@@ -325,34 +621,45 @@ void Engine::ParticleSystem::UpdateMeshToParticles(Scene* scene, f32 dt)
 		auto* effectComp = world.try_get<ParticleEffectComponent>(entity);
 		if (!effectComp) { finished.push_back(entity); continue; }
 
-		auto* mesh = world.valid(tracker.source) ? world.try_get<StaticMeshRendererComponent>(tracker.source) : nullptr;
-		const auto* sourceWorld = mesh ? world.try_get<WorldTransformComponent>(tracker.source) : nullptr;
-		if (!mesh || !sourceWorld)
+		// 입자는 시작할 때 모두 만들어졌으므로 소스가 사라져도 진행은 계속한다. 따라가기만 멈춘다.
+		tracker.elapsed += dt;
+		const float released = tracker.elapsed - tracker.hold;
+		const float progress = released <= 0.0f ? 0.0f : tracker.duration > 0.0f ? std::clamp(released / tracker.duration, 0.0f, 1.0f) : 1.0f;
+		ApplyMeshToParticlesProgress(*effectComp, progress);
+		effectComp->surfaceEdge.started = true;
+		if (progress >= 1.0f) effectComp->stopEmission = true;
+
+		if (const auto* sourceWorld = world.valid(tracker.follow) ? world.try_get<WorldTransformComponent>(tracker.follow) : nullptr)
 		{
-			effectComp->stopEmission = true; // 소스가 사라졌으면 더 내지 않고 남은 입자만 마무리한다.
-		}
-		else
-		{
-			tracker.elapsed += dt;
-			const float progress = tracker.duration > 0.0f ? std::clamp(tracker.elapsed / tracker.duration, 0.0f, 1.0f) : 1.0f;
-			ApplyMeshToParticlesProgress(*mesh, *effectComp, progress);
 			auto* transform = world.try_get<TransformComponent>(entity);
 			auto* worldTransform = world.try_get<WorldTransformComponent>(entity);
 			if (transform && worldTransform) FollowMeshToParticlesSource(*transform, *worldTransform, sourceWorld->worldMatrix);
-			if (progress >= 1.0f) effectComp->stopEmission = true;
 		}
 
-		if (!effectComp->stopEmission) continue;
-		const bool alive = std::any_of(effectComp->instances.begin(), effectComp->instances.end(), [](const ParticleEmitterInstance& inst) { return !inst.particles.empty(); });
+		// 스킨드 소스: 멈춘 GPU 입자가 지금 포즈를 따라가도록 본 행렬을 넘긴다(모두 풀리면 쓰지 않으므로 멈춘다). CPU 입자는 시작 포즈 그대로다.
+		auto& edge = effectComp->surfaceEdge;
+		const auto* animator = edge.skinPose && progress < 1.0f && world.valid(tracker.follow) ? TryGetEnabledComponent<AnimatorComponent>(world, tracker.follow) : nullptr;
+		if (animator && animator->finalBoneMatrices.size() == edge.skinPose->size())
+			edge.followPose = std::make_shared<const std::vector<mat4>>(animator->finalBoneMatrices);
+
+		// 첫 갱신에는 아직 입자가 만들어지기 전이다(이 함수가 이펙트 갱신보다 먼저 돈다).
+		if (!effectComp->stopEmission || tracker.elapsed <= dt) continue;
+		const bool alive = std::any_of(effectComp->instances.begin(), effectComp->instances.end(), [](const ParticleEmitterInstance& inst) { return !inst.particles.empty() || inst.gpuVisible; });
 		if (!alive) finished.push_back(entity);
 	}
 	for (const entt::entity entity : finished)
 		if (auto* existing = scene->FindEntity(entity)) scene->DestroyEntity(*existing);
 }
 
+Engine::ParticleSystem::FrameStats Engine::ParticleSystem::ConsumeFrameStats()
+{
+	return std::exchange(s_FrameStats, FrameStats{});
+}
+
 void Engine::ParticleSystem::SimulateSceneParticles(Scene* scene, f32 dt)
 {
 	if (!scene || dt <= 0.0f) return;
+	const ParticleTimer timer{ s_FrameStats.simulateMs };
 	UpdateMeshToParticles(scene, dt);
 
 	auto view = scene->GetRegistry().view<ParticleEmitterComponent, WorldTransformComponent, FlagComponent>();
@@ -371,6 +678,7 @@ void Engine::ParticleSystem::SimulateSceneParticles(Scene* scene, f32 dt)
 				UpdateEmitter(scene, emitter, transform, step);
 		}
 		UpdateEmitter(scene, emitter, transform, dt);
+		s_FrameStats.particles += emitter.particles.size();
 	}
 
 	// 모듈형 파티클 이펙트 컴포넌트 시뮬레이션
@@ -380,6 +688,11 @@ void Engine::ParticleSystem::SimulateSceneParticles(Scene* scene, f32 dt)
 		if (!IsComponentEnabled<ParticleEffectComponent>(scene->GetRegistry(), entity)) continue;
 		if (!flag.IsActiveInHierarchy() || HasFlag(flag.effectiveFlags, EEntityFlag::Dead)) continue;
 		UpdateEffectComponent(scene, effectComp, transform, dt);
+		for (const auto& inst : effectComp.instances)
+		{
+			s_FrameStats.particles += inst.particles.size();
+			if (inst.gpuVisible) s_FrameStats.gpuParticles += inst.gpuCount;
+		}
 	}
 }
 
@@ -666,6 +979,150 @@ void Engine::ParticleSystem::SpawnParticle(ParticleEmitterComponent& emitter, co
 
 static bool PrepareParticleEdgePoints(const Engine::ParticleEmitterData& emitterData, Engine::ParticleEmitterInstance& inst);
 
+// GPU 이미터를 한 번 갱신하고 이번 프레임의 생성 Compute를 제출한다. CPU로 돌려야 하면 GPU 버퍼를 놓고 false.
+// 메시→파티클(즉시 교체)은 교체 뒤 시계로, 연속 방출은 이미터 경과 시간으로 돈다. 표면 메시가 아직 상주하지 않았으면 이번 갱신은 그리지 않는다.
+static bool UpdateGpuEmitter(const Engine::ParticleEffectComponent& effectComp, const Engine::ParticleEmitterData& emitterData, Engine::ParticleEmitterInstance& inst,
+	const Engine::WorldTransformComponent& transform, Engine::f32 dt, Engine::f32 effectDuration)
+{
+	using namespace Engine;
+	const ParticleSurfaceEdgeFilter* edge = inst.surfaceEdge;
+	const bool hold = edge && emitterData.spawnShape == EParticleSpawnShape::MeshSurface;
+	if (!CanSimulateOnGpu(emitterData, hold, hold && edge->hold))
+	{
+		inst.gpuState.reset();
+		inst.gpuSurface.reset();
+		inst.gpuVisible = false;
+		inst.gpuReset = true;
+		return false;
+	}
+	inst.particles.clear(); // CPU에서 넘어왔으면 남은 입자를 버린다
+
+	inst.gpuSurface.reset();
+	if (emitterData.spawnShape == EParticleSpawnShape::MeshSurface)
+	{
+		const Mesh* mesh = inst.surfaceMeshOverride ? inst.surfaceMeshOverride : emitterData.spawnSurfaceMesh.Get();
+		const GpuSurfaceTable* table = mesh ? GetGpuSurfaceTable(*mesh) : nullptr;
+		if (!table)
+		{
+			inst.gpuVisible = false;
+			return true;
+		}
+		inst.gpuSurface = table->buffer;
+		inst.gpuSurfaceArea = table->area;
+	}
+
+	uint32 count = std::max(emitterData.maxParticles, 1u);
+	if (hold && edge->maxPoints > 0) count = std::min(count, edge->maxPoints); // 프로젝트 예산
+	if (!inst.gpuState || inst.gpuCount != count)
+	{
+		RHI* rhi = Renderer::Get().GetRHI();
+		RHIBuffer* buffer = rhi ? rhi->CreateBuffer(nullptr, count * static_cast<uint32>(sizeof(GpuParticleState)), sizeof(GpuParticleState), ERHIBufferType::Storage) : nullptr;
+		if (!buffer)
+		{
+			BAM_LOG(Warn, "Engine", "Particle", "GPU particle buffer ({} slots) could not be created; the emitter runs on the CPU.", count);
+			return false;
+		}
+		inst.gpuState.reset(buffer, [](RHIBuffer* resource) { Safe_Release(resource); });
+		inst.gpuCount = count;
+		inst.gpuReset = true;
+	}
+	if (inst.gpuSeed == 0) inst.gpuSeed = static_cast<uint32>(inst.rng()) | 1u;
+
+	const f32 lifetimeMax = std::max(emitterData.lifetimeMin, emitterData.lifetimeMax);
+	f32 emissionStart = 0.0f, emissionEnd = -1.0f;
+	if (hold)
+	{
+		// 교체 전에는 메시가 보이므로 그리지 않는다. 교체 프레임을 시계 0으로 둔다.
+		if (!edge->started)
+		{
+			inst.gpuClock = 0.0f;
+			inst.gpuVisible = false;
+			inst.gpuReset = true;
+			return true;
+		}
+		if (inst.gpuVisible) inst.gpuClock += dt;
+		const f32 releaseEnd = std::max(edge->releaseHold, 0.0f) + std::max(edge->releaseDuration, 0.0f);
+		inst.gpuVisible = inst.gpuClock < releaseEnd + lifetimeMax;
+		if (!inst.gpuVisible) return true;
+		// 입자 원판이 표면을 덮도록 크기를 표면적 ÷ 입자 수에 맞춘다(CPU와 같다, 바인드 포즈 면적).
+		const f32 baseSize = std::max(emitterData.EvaluateSize(0.0f).x, 1e-6f);
+		inst.edgeSizeScale = edge->autoSize > 0.0f ? std::sqrt(inst.gpuSurfaceArea / count) * edge->autoSize / baseSize : 1.0f;
+	}
+	else
+	{
+		inst.gpuClock = static_cast<f32>(inst.elapsedTime);
+		inst.edgeSizeScale = 1.0f;
+		emissionStart = std::isfinite(emitterData.emissionStartTime) ? std::max(0.0f, emitterData.emissionStartTime) : 0.0f;
+		if (std::isfinite(emitterData.emissionDuration) && emitterData.emissionDuration > 0.0f) emissionEnd = emissionStart + emitterData.emissionDuration;
+		if (effectDuration > 0.0f) emissionEnd = emissionEnd < 0.0f ? effectDuration : std::min(emissionEnd, effectDuration);
+		if (effectComp.stopEmission)
+		{
+			if (inst.gpuEmitEnd < 0.0f) inst.gpuEmitEnd = inst.gpuClock;
+			emissionEnd = emissionEnd < 0.0f ? inst.gpuEmitEnd : std::min(emissionEnd, inst.gpuEmitEnd);
+		}
+		else
+		{
+			inst.gpuEmitEnd = -1.0f;
+		}
+		inst.gpuVisible = emissionEnd < 0.0f || inst.gpuClock < emissionEnd + lifetimeMax;
+		if (!inst.gpuVisible) return true;
+	}
+
+	// 스킨드 소스: 추종 포즈(매 프레임) → 없으면 시작 포즈. 상수 버퍼에 담을 수 있는 256개까지만 쓴다. 모두 풀린 뒤에는 쓰지 않는다.
+	const bool holding = hold && (inst.gpuReset || inst.gpuClock <= std::max(edge->releaseHold, 0.0f) + std::max(edge->releaseDuration, 0.0f));
+	const std::vector<mat4>* pose = holding ? (edge->followPose ? edge->followPose.get() : edge->skinPose.get()) : nullptr;
+	const uint32 boneCount = pose ? static_cast<uint32>(std::min<size_t>(pose->size(), 256)) : 0u;
+
+	GpuParticleSpawnConstants constants{};
+	const bool worldSpace = emitterData.simulationSpace == EParticleSimulationSpace::World;
+	constants.world = transform.worldMatrix;
+	constants.invWorld = glm::inverse(transform.worldMatrix);
+	constants.direction = vec4(emitterData.direction, glm::radians(glm::clamp(emitterData.spreadAngleDegrees, 0.0f, 180.0f)));
+	constants.speedLifetime = vec4(emitterData.speedMin, emitterData.speedMax, emitterData.lifetimeMin, emitterData.lifetimeMax);
+	constants.rotationShape = vec4(emitterData.rotationSpeedMin, emitterData.rotationSpeedMax, static_cast<f32>(emitterData.spawnShape), emitterData.spawnShapeRadius);
+	constants.boxExtents = vec4(emitterData.spawnShapeExtents, 0.0f);
+	constants.emission = vec4(emissionStart, emissionEnd, emitterData.emissionRate, emitterData.burstInterval);
+	constants.release = hold ? vec4(edge->releaseHold, edge->releaseDuration, edge->orderScale, inst.gpuClock) : vec4(0.0f, 0.0f, 1.0f, inst.gpuClock);
+	constants.surfaceColor = hold ? edge->surfaceColor : vec4(1.0f);
+	// CPU 적분과 같게 중력은 시뮬레이션 공간에 그대로 더하고, 바람만 로컬로 돌린다.
+	constants.gravityDrag = vec4(emitterData.gravity + vec3(0.0f, emitterData.buoyancy, 0.0f), emitterData.drag);
+	constants.windStep = vec4(worldSpace ? emitterData.wind : vec3(constants.invWorld * vec4(emitterData.wind, 0.0f)), dt);
+	constants.curlFloor = vec4(emitterData.curlNoiseStrength, emitterData.curlNoiseFrequency, emitterData.curlNoiseScrollSpeed, emitterData.floorHeight + emitterData.collisionRadius);
+	constants.counts = glm::uvec4(count, inst.gpuSeed, emitterData.burstCount, boneCount);
+	uint32 flags = 0;
+	if (worldSpace) flags |= GpuParticleSpawnWorldSpace;
+	if (emitterData.spawnAlignToSurfaceNormal) flags |= GpuParticleSpawnAlignSurface;
+	if (hold) flags |= GpuParticleSpawnHold;
+	if (emitterData.enableCurlNoise && emitterData.curlNoiseStrength > 0.0f) flags |= GpuParticleSpawnCurl;
+	if (emitterData.collisionMode == EParticleCollisionMode::FloorPlane) flags |= GpuParticleSpawnFloorKill; // 허용 조건상 월드·지우기뿐이다
+	constants.control = glm::uvec4(flags, 0u, 0u, 0u);
+
+	GpuParticleUpdateCommand update;
+	update.state = inst.gpuState;
+	update.surface = inst.gpuSurface;
+	update.count = count;
+	update.reset = std::exchange(inst.gpuReset, false);
+	if (hold)
+	{
+		update.noise = edge->noiseTexture.Get();
+		update.albedo = edge->albedoTexture.Get();
+	}
+	update.constants.resize(sizeof(constants) + static_cast<size_t>(boneCount) * 3 * sizeof(vec4));
+	std::memcpy(update.constants.data(), &constants, sizeof(constants));
+	for (uint32 b = 0; b < boneCount; ++b)
+	{
+		// 3×4 행(셰이더 mul(rows, float4(p, 1))). glm은 열 우선이라 행 r = (m[0][r], m[1][r], m[2][r], m[3][r])
+		const mat4& m = (*pose)[b];
+		for (uint32 r = 0; r < 3; ++r)
+		{
+			const vec4 row(m[0][r], m[1][r], m[2][r], m[3][r]);
+			std::memcpy(update.constants.data() + sizeof(constants) + (static_cast<size_t>(b) * 3 + r) * sizeof(vec4), &row, sizeof(vec4));
+		}
+	}
+	Renderer::Get().SubmitGpuParticleUpdate(std::move(update));
+	return true;
+}
+
 void Engine::ParticleSystem::UpdateEffectComponent(Scene* scene, ParticleEffectComponent& effectComp, const WorldTransformComponent& transform, f32 dt)
 {
 	if (effectComp.playState == EParticlePlayState::Paused || effectComp.playState == EParticlePlayState::Stopped) return;
@@ -705,7 +1162,7 @@ void Engine::ParticleSystem::UpdateEffectComponent(Scene* scene, ParticleEffectC
 		auto& inst = effectComp.instances[eIdx];
 		inst.ClearEvents();
 		inst.surfaceMeshOverride = effectComp.surfaceMesh.Get();
-		inst.surfaceEdge = effectComp.surfaceEdge.IsValid() ? &effectComp.surfaceEdge : nullptr;
+		inst.surfaceEdge = effectComp.surfaceMesh.IsValid() ? &effectComp.surfaceEdge : nullptr; // 변환 중이면 노이즈가 없어도(UV 해시) 경계를 쓴다
 		inst.elapsedTime += effectiveDt;
 
 		if (!emitterData.enabled) continue;
@@ -718,17 +1175,45 @@ void Engine::ParticleSystem::UpdateEffectComponent(Scene* scene, ParticleEffectC
 			inst.rngInitialized = true;
 		}
 
+		// GPU 이미터면 CPU 방출·적분을 건너뛴다(생성 Compute 제출까지 여기서 끝난다).
+		if (UpdateGpuEmitter(effectComp, emitterData, inst, transform, effectiveDt, effectDuration)) continue;
+		if (inst.surfaceEdge) EnsureCpuSurfaceTextures(effectComp.surfaceEdge);
+
 		// 메시→파티클 변환: 방출률 대신 이번 갱신에 경계가 지나간 표면 점을 모두 내보낸다. 넓게 사라지면 많이, 조금 사라지면 적게 나오고
 		// 디졸브가 끝나면 maxParticles개를 다 낸다. 방출 시간·방출률·버스트·stopEmission은 쓰지 않는다.
 		const bool edgeMode = inst.surfaceEdge && emitterData.spawnShape == EParticleSpawnShape::MeshSurface;
 		if (edgeMode && PrepareParticleEdgePoints(emitterData, inst))
 		{
-			const f32 threshold = inst.surfaceEdge->threshold;
+			// 입자 원판이 표면을 덮도록 크기를 표면적 ÷ 입자 수에 맞춘다. shortcut: 메시 로컬 면적이라 소스 배율은 무시한다.
+			const f32 baseSize = std::max(emitterData.EvaluateSize(0.0f).x, 1e-6f);
+			const f32 autoSize = inst.surfaceEdge->autoSize;
+			inst.edgeSizeScale = autoSize > 0.0f ? std::sqrt(static_cast<f32>(inst.surfaceSampler.GetTotalArea()) / inst.edgePoints.size()) * autoSize / baseSize : 1.0f;
+			const f32 threshold = inst.surfaceEdge->threshold / std::max(inst.surfaceEdge->orderScale, 1e-3f);
 			const auto below = [](const std::pair<f32, MeshSurfaceSample>& point, f32 value) { return point.first < value; };
 			const size_t passed = std::lower_bound(inst.edgePoints.begin(), inst.edgePoints.end(), threshold, below) - inst.edgePoints.begin();
-			inst.edgeCursor = std::min(inst.edgeCursor, passed); // 경계가 되돌아가면(되감기) 거기서부터 다시 낸다
-			for (; inst.edgeCursor < passed; ++inst.edgeCursor)
-				SpawnEffectParticle(emitterData, inst, transform, nullptr, nullptr, nullptr, &inst.edgePoints[inst.edgeCursor].second);
+			if (inst.surfaceEdge->hold)
+			{
+				// 즉시 교체: 시작 프레임에 전부 만들고 release(노이즈)를 적어 둔다. 날리는 시점은 아래 적분 루프가 정한다.
+				// 시작 전으로 되돌아가면 지우고 다음 시작에 다시 만든다.
+				const bool started = inst.surfaceEdge->started;
+				if (!started && inst.edgeCursor > 0)
+				{
+					inst.particles.clear();
+					inst.edgeCursor = 0;
+				}
+				for (; started && inst.edgeCursor < inst.edgePoints.size(); ++inst.edgeCursor)
+				{
+					const size_t before = inst.particles.size();
+					SpawnEffectParticle(emitterData, inst, transform, nullptr, nullptr, nullptr, &inst.edgePoints[inst.edgeCursor].second);
+					if (inst.particles.size() > before) inst.particles.back().release = inst.edgePoints[inst.edgeCursor].first;
+				}
+			}
+			else
+			{
+				inst.edgeCursor = std::min(inst.edgeCursor, passed); // 경계가 되돌아가면(되감기) 거기서부터 다시 낸다
+				for (; inst.edgeCursor < passed; ++inst.edgeCursor)
+					SpawnEffectParticle(emitterData, inst, transform, nullptr, nullptr, nullptr, &inst.edgePoints[inst.edgeCursor].second);
+			}
 		}
 
 		// 지속 방출 (Continuous 모드일 때)
@@ -764,10 +1249,21 @@ void Engine::ParticleSystem::UpdateEffectComponent(Scene* scene, ParticleEffectC
 		const mat4 invWorldMat = isWorld ? mat4(1.0f) : glm::inverse(worldMat);
 		const vec3 totalGravity = emitterData.gravity + vec3(0.0f, emitterData.buoyancy, 0.0f);
 		const vec3 localWind = isWorld ? emitterData.wind : vec3(invWorldMat * vec4(emitterData.wind, 0.0f));
+		const f32 surfaceColorBlend = edgeMode ? inst.surfaceEdge->colorBlendTime : 0.0f;
 
 		for (size_t i = 0; i < inst.particles.size();)
 		{
 			auto& p = inst.particles[i];
+			// 즉시 교체로 멈춘 입자는 경계가 지나갈 때까지 나이·물리를 건너뛴다. 경계 필터가 없어지면 바로 풀린다.
+			if (p.release >= 0.0f)
+			{
+				if (inst.surfaceEdge && p.release * inst.surfaceEdge->orderScale >= inst.surfaceEdge->threshold)
+				{
+					++i;
+					continue;
+				}
+				p.release = -1.0f;
+			}
 			p.age += effectiveDt;
 
 			if (!p.IsAlive())
@@ -902,8 +1398,9 @@ void Engine::ParticleSystem::UpdateEffectComponent(Scene* scene, ParticleEffectC
 			p.rotation3D += p.angularVelocity3D * effectiveDt;
 
 			const f32 t = p.GetNormalizedAge();
-			p.color = emitterData.EvaluateColor(t) * p.tint;
-			p.size = emitterData.EvaluateSize(t);
+			// 메시→파티클 표면 입자는 풀린 뒤(나이는 풀린 순간부터) colorBlendTime 동안 표면 색에서 수명 색으로 넘어간다.
+			p.color = surfaceColorBlend > 0.0f ? glm::mix(p.tint, emitterData.EvaluateColor(t), glm::clamp(p.age / surfaceColorBlend, 0.0f, 1.0f)) : emitterData.EvaluateColor(t);
+			p.size = emitterData.EvaluateSize(t) * (edgeMode ? inst.edgeSizeScale : 1.0f);
 			p.scale3D = vec3(p.size.x, p.size.y, (p.size.x + p.size.y) * 0.5f);
 
 			if (emitterData.alignToVelocity)
@@ -963,11 +1460,13 @@ static const Engine::MeshSurfaceSampler* ResolveParticleSurfaceSampler(const Eng
 	if (!mesh || !mesh->IsResident())
 		return nullptr;
 	const auto version = mesh->GetGeometryVersion();
-	if (inst.surfaceMesh != mesh || inst.surfaceGeometryVersion != version)
+	const std::vector<Engine::mat4>* pose = inst.surfaceEdge ? inst.surfaceEdge->skinPose.get() : nullptr;
+	if (inst.surfaceMesh != mesh || inst.surfaceGeometryVersion != version || inst.surfacePose != pose)
 	{
 		inst.surfaceMesh = mesh;
 		inst.surfaceGeometryVersion = version;
-		inst.surfaceSampler.BuildFromMesh(*mesh);
+		inst.surfacePose = pose;
+		inst.surfaceSampler.BuildFromMesh(*mesh, 200000, pose);
 		inst.edgePoints.clear();
 	}
 	return inst.surfaceSampler.IsValid() ? &inst.surfaceSampler : nullptr;
@@ -983,8 +1482,11 @@ static bool PrepareParticleEdgePoints(const Engine::ParticleEmitterData& emitter
 
 	std::uniform_real_distribution<Engine::f32> random(0.0f, 1.0f);
 	Engine::MeshSurfaceSample sample;
-	inst.edgePoints.reserve(emitterData.maxParticles);
-	for (Engine::uint32 i = 0; i < emitterData.maxParticles; ++i)
+	// shortcut: 예산은 MeshSurface 이미터마다 따로 적용된다, 한 이펙트에 표면 이미터가 여럿이면 변환 하나가 예산의 배수를 쓴다.
+	const Engine::uint32 maxPoints = inst.surfaceEdge->maxPoints;
+	const Engine::uint32 count = maxPoints > 0 ? std::min(emitterData.maxParticles, maxPoints) : emitterData.maxParticles;
+	inst.edgePoints.reserve(count);
+	for (Engine::uint32 i = 0; i < count; ++i)
 		if (sampler->Sample(random(inst.rng), random(inst.rng), random(inst.rng), sample))
 			inst.edgePoints.emplace_back(inst.surfaceEdge->Noise(sample.uv), sample);
 	std::sort(inst.edgePoints.begin(), inst.edgePoints.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
@@ -1045,8 +1547,11 @@ void Engine::ParticleSystem::SpawnEffectParticle(const ParticleEmitterData& emit
 	{
 		surface = *surfaceSample;
 		hasSurface = true;
-		p.tint = inst.surfaceEdge ? inst.surfaceEdge->surfaceColor : vec4(1.0f);
-		p.color *= p.tint;
+		// 색 전환이 있으면 표면 색으로 시작한다(멈춰 있는 동안 그대로). 없으면 수명 색.
+		p.tint = inst.surfaceEdge ? inst.surfaceEdge->SurfaceColorAt(surface.uv) : vec4(1.0f);
+		p.size *= inst.edgeSizeScale;
+		p.scale3D = vec3(p.size.x, p.size.y, (p.size.x + p.size.y) * 0.5f);
+		if (inst.surfaceEdge && inst.surfaceEdge->colorBlendTime > 0.0f) p.color = p.tint;
 	}
 	else if (emitterData.spawnShape == EParticleSpawnShape::MeshSurface && !overridePos)
 	{
@@ -1130,6 +1635,7 @@ void Engine::ParticleSystem::SpawnEffectParticle(const ParticleEmitterData& emit
 			p.velocity = coneDir * speed;
 			if (inheritedVel) p.velocity += vec3(invWorldMat * vec4(*inheritedVel, 0.0f));
 		}
+		if (surfaceSample) p.normal = isWorld ? glm::normalize(mat3(worldMat) * surface.normal) : surface.normal;
 	}
 
 	inst.particles.push_back(p);
@@ -1138,6 +1644,7 @@ void Engine::ParticleSystem::SpawnEffectParticle(const ParticleEmitterData& emit
 void Engine::ParticleSystem::SubmitSceneParticles(Scene* scene, const CameraBuffer& cameraBuffer, uint32 targetPassId)
 {
 	if (!scene) return;
+	const ParticleTimer timer{ s_FrameStats.submitMs };
 
 	auto& renderer = Renderer::Get();
 	const auto* renderPass = RenderPassManager::Get().GetRenderPassByID(targetPassId);
@@ -1274,7 +1781,7 @@ void Engine::ParticleSystem::SubmitSceneParticles(Scene* scene, const CameraBuff
 		{
 			const auto& emitterData = emitters[eIdx];
 			const auto& inst = effectComp.instances[eIdx];
-			if (!emitterData.enabled || inst.particles.empty()) continue;
+			if (!emitterData.enabled || (inst.particles.empty() && !(inst.gpuState && inst.gpuVisible))) continue;
 
 			Mesh* customMesh = emitterData.meshHandle.Get();
 			MaterialInterface* material = emitterData.materialHandle.Get() ? emitterData.materialHandle.Get() : defaultMaterial;
@@ -1282,6 +1789,39 @@ void Engine::ParticleSystem::SubmitSceneParticles(Scene* scene, const CameraBuff
 			if (!VFXPassHelper::IsBlendModeAccepted(acceptedBlendModes, material->GetBlendMode())) continue;
 
 			const bool isWorldSpace = (emitterData.simulationSpace == EParticleSimulationSpace::World);
+
+			if (inst.gpuState && inst.gpuVisible)
+			{
+				// GPU 입자: 이미터 하나를 그리기 한 번으로 낸다. 위치는 Compute가 적분하고, 크기·색·방향은 정점 셰이더가 gpuClock으로 계산한다.
+				Texture* texture = emitterData.textureHandle.Get() ? emitterData.textureHandle.Get() : defaultTexture;
+				if (!defaultQuadMesh || !texture) continue;
+				GpuParticleDrawCommand command;
+				command.mesh = defaultQuadMesh;
+				command.texture = texture;
+				command.material = material;
+				command.state = inst.gpuState;
+				command.count = inst.gpuCount;
+				GpuParticleConstants& c = command.constants;
+				c.world = isWorldSpace ? mat4(1.0f) : transform.worldMatrix;
+				c.clock = vec4(inst.gpuClock, 0.0f, 0.0f, 0.0f);
+				uint32 flags = 0;
+				if (emitterData.billboardMode == ESpriteBillboardMode::None) flags |= GpuParticleBillboardNone;
+				if (emitterData.alignToSurfaceDisk) flags |= GpuParticleSurfaceDisk;
+				if (emitterData.alignToVelocity) flags |= GpuParticleAlignVelocity;
+				const f32 colorBlend = inst.surfaceEdge ? inst.surfaceEdge->colorBlendTime : 0.0f;
+				c.sizeFlags = vec4(inst.edgeSizeScale, colorBlend, 0.0f, static_cast<f32>(flags));
+				c.sizeStartEnd = vec4(emitterData.sizeStart, emitterData.sizeEnd);
+				c.colorStart = emitterData.colorStart;
+				c.colorEnd = emitterData.colorEnd;
+				c.subUV = vec4(static_cast<f32>(emitterData.subUVColumns), static_cast<f32>(emitterData.subUVRows), emitterData.subUVCycles, static_cast<f32>(pickingId));
+				for (uint32 i = 0; i < 32; ++i)
+				{
+					const f32 t = i / 31.0f;
+					c.curves[i] = vec4(emitterData.useSizeCurve ? emitterData.sizeCurve.Evaluate(t, 1.0f) : 1.0f, emitterData.useAlphaCurve ? emitterData.alphaCurve.Evaluate(t, 1.0f) : 1.0f, 0.0f, 0.0f);
+				}
+				renderer.SubmitGpuParticles(std::move(command), targetPassId);
+				continue;
+			}
 
 			if (customMesh)
 			{
@@ -1316,7 +1856,17 @@ void Engine::ParticleSystem::SubmitSceneParticles(Scene* scene, const CameraBuff
 				const vec3 worldPos = isWorldSpace ? p.position : vec3(transform.worldMatrix * vec4(p.position, 1.0f));
 
 				mat4 worldMatrix(1.0f);
-				if (emitterData.alignToSurfaceDisk)
+				if (p.release >= 0.0f && glm::length2(p.normal) > 0.0f)
+				{
+					// 메시→파티클로 멈춰 있는 입자는 표면 법선에 붙은 원판으로 그린다. 조명 받는 머티리얼이면 표면과 같은 음영이 된다.
+					const vec3 normal = glm::normalize(isWorldSpace ? p.normal : mat3(transform.worldMatrix) * p.normal);
+					const vec3 right = glm::normalize(glm::cross(std::abs(normal.y) < 0.999f ? vec3(0.0f, 1.0f, 0.0f) : vec3(1.0f, 0.0f, 0.0f), normal));
+					worldMatrix[0] = vec4(right * (p.size.x * 0.5f), 0.0f);
+					worldMatrix[1] = vec4(glm::cross(normal, right) * (p.size.y * 0.5f), 0.0f);
+					worldMatrix[2] = vec4(normal, 0.0f);
+					worldMatrix[3] = vec4(worldPos, 1.0f);
+				}
+				else if (emitterData.alignToSurfaceDisk)
 				{
 					const f32 halfW = p.size.x * 0.5f;
 					const f32 halfH = p.size.y * 0.5f;

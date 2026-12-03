@@ -13,6 +13,12 @@
 #include "PlatformPath.h"
 #include "ParticleSystem.h"
 #include "StaticMeshRendererComponent.h"
+#include "SkinnedMeshRendererComponent.h"
+#include "AnimatorComponent.h"
+#include "AnimationEvaluator.h"
+#include "Animation.h"
+#include "Skeleton.h"
+#include "ComponentEnable.h"
 #include "MaterialInterface.h"
 #include "Mesh.h"
 #include "PostProcessPipeline.h"
@@ -273,8 +279,8 @@ float ParticleEditorPanel::GetTimelineDuration() const
 {
 	const auto* effect = m_EffectHandle.Get();
 	if (!effect) return 5.0f;
-	// 메시→파티클 미리보기 중이면 디졸브가 끝난 뒤 입자가 흩어질 1초까지 보이게 한다.
-	const float meshToParticlesEnd = m_MeshToParticlesSource ? m_MeshToParticlesStart + m_MeshToParticlesDuration + 1.0f : 0.0f;
+	// 메시→파티클 미리보기 중이면 마지막 입자가 풀린 뒤 흩어질 1초까지 보이게 한다.
+	const float meshToParticlesEnd = m_MeshToParticlesSource ? m_MeshToParticlesStart + m_MeshToParticlesHoldTime + m_MeshToParticlesDuration + 1.0f : 0.0f;
 	const float explicitDuration = effect->GetPlaybackDuration();
 	if (explicitDuration > 0.0f) return std::max({ explicitDuration, meshToParticlesEnd, EditorUI::MinimumTimelineDuration });
 	float duration = std::max(5.0f, meshToParticlesEnd);
@@ -353,7 +359,6 @@ void ParticleEditorPanel::SetupPreview()
 	}
 
 	m_PreviewEntity = &m_PreviewWidget.CreateEntity(L"ParticleEffectPreview");
-	(void)scene->AddComponent<Engine::FlagComponent>(*m_PreviewEntity);
 	auto& comp = scene->AddComponent<Engine::ParticleEffectComponent>(*m_PreviewEntity);
 	comp.effectHandle = m_EffectHandle;
 	comp.playState = m_IsPlaying ? Engine::EParticlePlayState::Playing : Engine::EParticlePlayState::Paused;
@@ -382,10 +387,39 @@ void ParticleEditorPanel::SetupMeshToParticlesPreview()
 		{
 			// 소스와 이펙트 모두 원점·단위 변환이라 표면 위치가 그대로 맞는다.
 			m_MeshToParticlesSource = &m_PreviewWidget.CreateEntity(L"MeshToParticlesSource");
-			auto& renderer = scene->AddComponent<Engine::StaticMeshRendererComponent>(*m_MeshToParticlesSource);
-			renderer.meshHandle = m_MeshToParticlesMesh;
-			renderer.materialHandle = m_MeshToParticlesMaterial;
-			m_MeshToParticlesHasNoise = Engine::ParticleSystem::PrepareMeshToParticles(renderer, comp);
+			std::shared_ptr<std::vector<Engine::mat4>> skinPose;
+			if (IsMeshToParticlesSkinned())
+			{
+				auto& renderer = scene->AddComponent<Engine::SkinnedMeshRendererComponent>(*m_MeshToParticlesSource);
+				renderer.meshHandle = m_MeshToParticlesMesh;
+				renderer.materialHandle = m_MeshToParticlesMaterial;
+				renderer.skeletonHandle = m_MeshToParticlesSkeleton;
+				const Engine::Skeleton* skeleton = m_MeshToParticlesSkeleton.Get();
+				const Engine::Animation* clip = m_MeshToParticlesAnimation.Get();
+				// 스켈레톤·애니메이션이 없으면 애니메이터 없이 그린다(항등 본 행렬 = 메시 원본 위치). 입자도 원본 위치에서 뽑는다.
+				if (skeleton && clip)
+				{
+					// 재생 속도 0: 시간은 ApplyMeshToParticlesPreview가 타임라인 시간으로 정한다.
+					auto& animator = scene->AddComponent<Engine::AnimatorComponent>(*m_MeshToParticlesSource);
+					animator.currentClip = m_MeshToParticlesAnimation;
+					animator.playRate = 0.0f;
+					animator.isLooping = true;
+					animator.isPlaying = true;
+					// 교체 순간(시작 시간)의 포즈로 표면 점을 굳힌다(스냅샷). 시작 시간이 바뀌면 다시 만든다.
+					skinPose = std::make_shared<std::vector<Engine::mat4>>();
+					Engine::AnimationEvaluator::EvaluateSkinningMatrices(*clip, *skeleton, m_MeshToParticlesStart, *skinPose);
+				}
+			}
+			else
+			{
+				auto& renderer = scene->AddComponent<Engine::StaticMeshRendererComponent>(*m_MeshToParticlesSource);
+				renderer.meshHandle = m_MeshToParticlesMesh;
+				renderer.materialHandle = m_MeshToParticlesMaterial;
+			}
+			m_MeshToParticlesHasNoise = Engine::ParticleSystem::PrepareMeshToParticles(m_MeshToParticlesMesh, m_MeshToParticlesMaterial.Get(), comp);
+			comp.surfaceEdge.hold = true;
+			comp.surfaceEdge.skinPose = std::move(skinPose);
+			comp.surfaceEdge.maxPoints = Engine::ParticleSystem::GetMeshToParticlesMaxParticles(); // 런타임과 같은 프로젝트 예산
 		}
 	}
 	RestartSimulation();
@@ -395,13 +429,39 @@ void ParticleEditorPanel::ApplyMeshToParticlesPreview(float time)
 {
 	auto* scene = m_PreviewWidget.GetScene();
 	if (!scene || !m_PreviewEntity || !m_MeshToParticlesSource) return;
-	auto* renderer = scene->GetRegistry().try_get<Engine::StaticMeshRendererComponent>(m_MeshToParticlesSource->GetEntityHandle());
-	if (!renderer) return;
+	auto& registry = scene->GetRegistry();
+	const entt::entity source = m_MeshToParticlesSource->GetEntityHandle();
 	auto& comp = scene->GetComponent<Engine::ParticleEffectComponent>(*m_PreviewEntity);
-	const float end = m_MeshToParticlesStart + m_MeshToParticlesDuration;
-	const float progress = m_MeshToParticlesDuration > 0.0f ? (time - m_MeshToParticlesStart) / m_MeshToParticlesDuration : (time >= end ? 1.0f : 0.0f);
-	Engine::ParticleSystem::ApplyMeshToParticlesProgress(*renderer, comp, progress);
-	comp.stopEmission = time >= end; // 런타임 변환과 같이 디졸브가 끝나면 방출을 멈춘다
+	// 교체 시점에 입자를 멈춘 채 만들고, 유지 시간 뒤부터 흩어지는 시간 동안 노이즈 순서로 풀어 준다.
+	const bool swapped = time >= m_MeshToParticlesStart;
+	const float releaseStart = m_MeshToParticlesStart + m_MeshToParticlesHoldTime;
+	Engine::ParticleSystem::ApplyMeshToParticlesProgress(comp, (time - releaseStart) / std::max(m_MeshToParticlesDuration, 0.01f));
+	comp.surfaceEdge.started = swapped;
+	comp.surfaceEdge.colorBlendTime = m_MeshToParticlesColorBlend;
+	comp.surfaceEdge.releaseHold = m_MeshToParticlesHoldTime; // GPU 입자가 위 진행도와 같은 시각에 풀리도록
+	comp.surfaceEdge.releaseDuration = std::max(m_MeshToParticlesDuration, 0.01f);
+	comp.surfaceEdge.autoSize = m_MeshToParticlesAutoSize;
+	if (auto* animator = registry.try_get<Engine::AnimatorComponent>(source)) animator->currentTime = time;
+	// GPU 입자 추종: 멈춘 입자가 지금 시각의 포즈를 따라가게 한다(모두 풀린 뒤에는 쓰지 않는다). CPU 입자는 시작 포즈(skinPose) 그대로다.
+	const auto* skeleton = m_MeshToParticlesSkeleton.Get();
+	const auto* clip = m_MeshToParticlesAnimation.Get();
+	if (swapped && comp.surfaceEdge.skinPose && skeleton && clip && time < releaseStart + m_MeshToParticlesDuration)
+	{
+		auto pose = std::make_shared<std::vector<Engine::mat4>>();
+		Engine::AnimationEvaluator::EvaluateSkinningMatrices(*clip, *skeleton, time, *pose);
+		comp.surfaceEdge.followPose = std::move(pose);
+	}
+	// 교체 순간 메시를 통째로 숨긴다(머티리얼과 무관). 스크럽으로 되돌리면 다시 보인다.
+	if (registry.all_of<Engine::StaticMeshRendererComponent>(source))
+		Engine::detail::SetComponentEnabled<Engine::StaticMeshRendererComponent>(registry, source, !swapped);
+	else
+		Engine::detail::SetComponentEnabled<Engine::SkinnedMeshRendererComponent>(registry, source, !swapped);
+}
+
+bool ParticleEditorPanel::IsMeshToParticlesSkinned() const
+{
+	const Engine::Mesh* mesh = m_MeshToParticlesMesh.Get();
+	return mesh && mesh->IsSkinned();
 }
 
 void ParticleEditorPanel::RestartSimulation()
@@ -577,7 +637,7 @@ void ParticleEditorPanel::DrawTransportBar()
 	{
 		auto& comp = scene->GetComponent<Engine::ParticleEffectComponent>(*m_PreviewEntity);
 		for (const auto& inst : comp.instances)
-			totalActiveParticles += static_cast<uint32>(inst.particles.size());
+			totalActiveParticles += static_cast<uint32>(inst.particles.size()) + (inst.gpuVisible ? inst.gpuCount : 0u); // GPU 입자는 칸 수(빈 칸 포함)
 	}
 
 	if (effect)
@@ -1032,15 +1092,17 @@ void ParticleEditorPanel::DrawMeshToParticlesPreview()
 {
 	ImGui::Spacing();
 	const char* headerText = LOCAL_CSTR("ParticleEditor.MeshToParticlesPreview");
-	const float headerAvail = std::max(0.0f, ImGui::GetContentRegionAvail().x - ImGui::GetFontSize() * 1.5f);
+	const float headerMaxW = std::max(1.0f, ImGui::GetContentRegionAvail().x - ImGui::GetTreeNodeToLabelSpacing() - ImGui::GetStyle().FramePadding.x * 2.0f);
 	bool headerClipped = false;
-	const std::string headerLabel = EditorUI::EllipsizeText(headerText, headerAvail, &headerClipped) + "###MeshToParticlesPreview";
+	const std::string headerLabel = EditorUI::EllipsizeText(headerText, headerMaxW, &headerClipped) + "###MeshToParticlesPreview";
 	const bool open = ImGui::CollapsingHeader(headerLabel.c_str());
 	if (headerClipped && ImGui::IsItemHovered())
 		ImGui::SetTooltip("%s", headerText);
 	if (!open) return;
 
-	EditorUI::TextWrappedDisabled(LOCAL_CSTR("ParticleEditor.MeshToParticlesHint"));
+	ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+	ImGui::TextWrapped("%s", LOCAL_CSTR("ParticleEditor.MeshToParticlesHint"));
+	ImGui::PopStyleColor();
 
 	bool sourceChanged = false;
 	bool timingChanged = false;
@@ -1052,16 +1114,37 @@ void ParticleEditorPanel::DrawMeshToParticlesPreview()
 		sourceChanged |= Editor::DrawInspectorResourcePicker(m_MeshToParticlesMesh, true);
 		EditorUI::PropertyRow("ParticleEditor.MeshToParticlesMaterial");
 		sourceChanged |= Editor::DrawInspectorResourcePicker(m_MeshToParticlesMaterial, true);
+		if (IsMeshToParticlesSkinned())
+		{
+			EditorUI::PropertyRow("ParticleEditor.MeshToParticlesSkeleton");
+			sourceChanged |= Editor::DrawInspectorResourcePicker(m_MeshToParticlesSkeleton, true);
+			EditorUI::PropertyRow("ParticleEditor.MeshToParticlesAnimation");
+			sourceChanged |= Editor::DrawInspectorResourcePicker(m_MeshToParticlesAnimation, true);
+		}
 		EditorUI::PropertyRow("ParticleEditor.MeshToParticlesStart");
 		ImGui::SetNextItemWidth(-FLT_MIN);
-		timingChanged |= ImGui::DragFloat("##MeshToParticlesStart", &m_MeshToParticlesStart, 0.01f, 0.0f, 60.0f, "%.2f s");
+		// 스킨드는 교체 순간 포즈를 시작 시간으로 구우므로 시작 시간이 바뀌면 소스를 다시 만든다.
+		sourceChanged |= ImGui::DragFloat("##MeshToParticlesStart", &m_MeshToParticlesStart, 0.01f, 0.0f, 60.0f, "%.2f s") && IsMeshToParticlesSkinned();
+		timingChanged |= ImGui::IsItemEdited();
+		EditorUI::PropertyRow("ParticleEditor.MeshToParticlesHoldTime");
+		ImGui::SetNextItemWidth(-FLT_MIN);
+		timingChanged |= ImGui::DragFloat("##MeshToParticlesHoldTime", &m_MeshToParticlesHoldTime, 0.01f, 0.0f, 60.0f, "%.2f s");
 		EditorUI::PropertyRow("ParticleEditor.MeshToParticlesDuration");
 		ImGui::SetNextItemWidth(-FLT_MIN);
-		timingChanged |= ImGui::DragFloat("##MeshToParticlesDuration", &m_MeshToParticlesDuration, 0.01f, 0.05f, 60.0f, "%.2f s");
+		timingChanged |= ImGui::DragFloat("##MeshToParticlesDuration", &m_MeshToParticlesDuration, 0.01f, 0.01f, 60.0f, "%.2f s");
+		EditorUI::PropertyRow("ParticleEditor.MeshToParticlesColorBlend");
+		ImGui::SetNextItemWidth(-FLT_MIN);
+		timingChanged |= ImGui::DragFloat("##MeshToParticlesColorBlend", &m_MeshToParticlesColorBlend, 0.01f, 0.0f, 60.0f, "%.2f s");
+		EditorUI::PropertyRow("ParticleEditor.MeshToParticlesAutoSize");
+		ImGui::SetNextItemWidth(-FLT_MIN);
+		timingChanged |= ImGui::DragFloat("##MeshToParticlesAutoSize", &m_MeshToParticlesAutoSize, 0.01f, 0.0f, 10.0f, "%.2f");
 		EditorUI::EndPropertyTable();
 	}
 	m_MeshToParticlesStart = std::clamp(m_MeshToParticlesStart, 0.0f, 60.0f);
-	m_MeshToParticlesDuration = std::clamp(m_MeshToParticlesDuration, 0.05f, 60.0f);
+	m_MeshToParticlesHoldTime = std::clamp(m_MeshToParticlesHoldTime, 0.0f, 60.0f);
+	m_MeshToParticlesDuration = std::clamp(m_MeshToParticlesDuration, 0.01f, 60.0f);
+	m_MeshToParticlesColorBlend = std::clamp(m_MeshToParticlesColorBlend, 0.0f, 60.0f);
+	m_MeshToParticlesAutoSize = std::clamp(m_MeshToParticlesAutoSize, 0.0f, 10.0f);
 
 	if (sourceChanged) SetupMeshToParticlesPreview();
 	// 재생 중에는 다음 스텝부터 새 타이밍을 읽는다. 멈춰 있으면 현재 시간을 유지한 채 다시 시뮬레이션한다(ScrubTime은 재생을 멈춘다).
@@ -1069,7 +1152,12 @@ void ParticleEditorPanel::DrawMeshToParticlesPreview()
 
 	if (!m_MeshToParticlesEnabled) return;
 	constexpr ImVec4 warningColor(1.0f, 0.75f, 0.3f, 1.0f);
-	const auto drawWarning = [&](const char* key) { EditorUI::TextWrappedColored(warningColor, LOCAL_CSTR(key)); };
+	const auto drawWarning = [&](const char* key)
+	{
+		ImGui::PushStyleColor(ImGuiCol_Text, warningColor);
+		ImGui::TextWrapped("%s", LOCAL_CSTR(key));
+		ImGui::PopStyleColor();
+	};
 	const auto* effect = m_EffectHandle.Get();
 	const bool hasMeshSurface = effect && std::any_of(effect->GetEmitters().begin(), effect->GetEmitters().end(),
 		[](const Engine::ParticleEmitterData& e) { return e.enabled && e.spawnShape == Engine::EParticleSpawnShape::MeshSurface; });
@@ -1079,4 +1167,13 @@ void ParticleEditorPanel::DrawMeshToParticlesPreview()
 		drawWarning("ParticleEditor.MeshToParticlesNeedMeshSurface");
 	else if (!m_MeshToParticlesHasNoise)
 		drawWarning("ParticleEditor.MeshToParticlesNoNoise");
+	if (IsMeshToParticlesSkinned() && (!m_MeshToParticlesSkeleton.IsValid() || !m_MeshToParticlesAnimation.IsValid()))
+		drawWarning("ParticleEditor.MeshToParticlesRestPose");
+
+	// 실제로 만든 표면 입자 수와 프로젝트 예산(변환당 상한). 교체 시점 전에는 0이다.
+	size_t surfaceParticles = 0;
+	if (auto* scene = m_PreviewWidget.GetScene(); scene && m_PreviewEntity)
+		for (const auto& inst : scene->GetComponent<Engine::ParticleEffectComponent>(*m_PreviewEntity).instances) surfaceParticles += inst.gpuState ? inst.gpuCount : inst.edgePoints.size(); // GPU는 칸 수
+	const Engine::uint32 budget = Engine::ParticleSystem::GetMeshToParticlesMaxParticles();
+	ImGui::TextDisabled("%s", budget > 0 ? LOCAL_FMT("ParticleEditor.MeshToParticlesCount", surfaceParticles, budget).c_str() : LOCAL_FMT("ParticleEditor.MeshToParticlesCountUnlimited", surfaceParticles).c_str());
 }

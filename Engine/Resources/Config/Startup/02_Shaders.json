@@ -233,6 +233,20 @@
             "EntryPoint": "main"
         },
         {
+            "Key": "Resources/Shader/GBufferGpuParticleVS",
+            "DxilPath": "Engine://Shader/bin/dxil/gbufferGpuParticleVS.cso",
+            "SpirvPath": "Engine://Shader/bin/spirv/gbufferGpuParticleVS.spv",
+            "Type": "Vertex",
+            "EntryPoint": "main"
+        },
+        {
+            "Key": "Resources/Shader/GBufferSpriteLitPS",
+            "DxilPath": "Engine://Shader/bin/dxil/gbufferSpriteLitPS.cso",
+            "SpirvPath": "Engine://Shader/bin/spirv/gbufferSpriteLitPS.spv",
+            "Type": "Fragment",
+            "EntryPoint": "main"
+        },
+        {
             "Key": "Resources/Shader/TerrainVS",
             "DxilPath": "Engine://Shader/bin/dxil/terrainVS.cso",
             "SpirvPath": "Engine://Shader/bin/spirv/terrainVS.spv",
@@ -265,6 +279,13 @@
             "Key": "Resources/Shader/gpuDrivenArgsInitCS",
             "DxilPath": "Engine://Shader/bin/dxil/gpuDrivenArgsInitCS.cso",
             "SpirvPath": "Engine://Shader/bin/spirv/gpuDrivenArgsInitCS.spv",
+            "Type": "Compute",
+            "EntryPoint": "main"
+        },
+        {
+            "Key": "Resources/Shader/GpuParticleSpawnCS",
+            "DxilPath": "Engine://Shader/bin/dxil/gpuParticleSpawnCS.cso",
+            "SpirvPath": "Engine://Shader/bin/spirv/gpuParticleSpawnCS.spv",
             "Type": "Compute",
             "EntryPoint": "main"
         },

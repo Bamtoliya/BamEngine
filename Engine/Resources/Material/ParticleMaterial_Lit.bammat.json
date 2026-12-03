@@ -1,0 +1,31 @@
+{
+    "AssetHeader": {
+        "MagicNumber": 6072351289621954882,
+        "ResourceType": 3,
+        "Version": 0
+    },
+    "m_BlendMode": 16,
+    "m_CullMode": 0,
+    "m_DepthCompareOp": 1,
+    "m_DepthMode": 2,
+    "m_FillMode": 1,
+    "m_FrontFace": 1,
+    "m_Key": "Resources/Material/ParticleMaterial_Lit",
+    "m_Parameters": [],
+    "m_PassShaders": [],
+    "m_Path": "",
+    "m_PixelShaderHandle": {
+        "AssetKey": "Engine://Shader/bin/dxil/gbufferSpriteLitPS.cso",
+        "AssetPath": "Engine://Shader/bin/dxil/gbufferSpriteLitPS.cso",
+        "Null": false
+    },
+    "m_PrimaryPassType": 1,
+    "m_ResourceType": 3,
+    "m_TextureBindings": [],
+    "m_Version": 0,
+    "m_VertexShaderHandle": {
+        "AssetKey": "Resources/Shader/GBufferSpriteVS",
+        "AssetPath": "Engine://Shader/bin/dxil/gbufferSpriteVS.cso",
+        "Null": false
+    }
+}

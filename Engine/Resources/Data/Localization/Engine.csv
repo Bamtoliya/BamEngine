@@ -199,6 +199,10 @@
 ,Engine::ESpriteBillboardMode.AxialY,Axial Y,Y축 고정
 ,Engine::ESpriteBillboardMode.CameraFacing,Camera Facing,카메라 정면
 ,Engine::ESpriteBillboardMode.None,None,없음
+,Engine::ETerrainFoliageCardPreset.BentCluster,Bent Cluster,휘어진 카드 묶음
+,Engine::ETerrainFoliageCardPreset.CrossQuad,Cross Quad,십자 카드
+,Engine::ETerrainFoliageCardPreset.None,Use Mesh,지정 메시 사용
+,Engine::ETerrainFoliageCardPreset.Star3Plane,Three-Plane Star,3면 별형 카드
 ,Engine::ETimelineEndPolicy.ClipLength,Clip Length,클립 길이
 ,Engine::ETimelineEndPolicy.Fixed,Fixed Length,고정 길이
 ,Engine::ETimelineEndPolicy.LastTrackEnd,Last Track End,마지막 트랙 끝
@@ -498,6 +502,7 @@
 ,PROP_CHALLENGE_HIT_HEIGHT,Vertical Hit Distance,수직 판정 거리
 ,PROP_CHALLENGE_HIT_RADIUS,Horizontal Hit Radius,수평 판정 반경
 ,PROP_CHALLENGE_REQUIRED_HITS,Required Hits,목표 적중 횟수
+,PROP_CLOUD_USE_SCENE_WIND,Use Scene Wind,씬 바람 사용
 ,PROP_COLLISION_LAYER,Collision Layer,충돌 레이어
 ,PROP_COLLISION_MASK,Collision Mask,충돌 마스크
 ,PROP_COLLISION_MODE,Collision Mode,충돌 모드
@@ -602,6 +607,7 @@
 ,PROP_FOG_MAX_OPACITY,Fog Max Opacity,안개 최대 불투명도
 ,PROP_FOG_START_DIST,Fog Start Distance,안개 시작 거리
 ,PROP_FOG_TYPE,Fog Type,안개 타입
+,PROP_FOLIAGE_INTERACTOR_RADIUS,Bend Radius (m),풀 눕힘 반경 (m)
 ,PROP_FOV,Field of View,시야각
 ,PROP_FPS,Frames Per Second,초당 프레임 수
 ,PROP_FRAMES,Frames,프레임 목록
@@ -613,6 +619,7 @@
 ,PROP_FRONT_FACE,Front Face,전면 방향
 ,PROP_F_STOP,F-Stop,조리개 값
 ,PROP_GAMEPAD_LOOK_SPEED,Gamepad Look Speed,게임패드 카메라 회전 속도(deg/s)
+,PROP_GPU_SIMULATION,GPU Simulation,GPU 시뮬레이션
 ,PROP_GRAPH_FILE,Graph File,그래프 파일
 ,PROP_GRAVITY_2D,2D Gravity,2D 중력
 ,PROP_GRAVITY_3D,3D Gravity,3D 중력
@@ -715,8 +722,8 @@
 ,PROP_LUA_SCRIPT_FILE,Lua Script File,Lua 스크립트 파일
 ,PROP_MASS,Mass,질량
 ,PROP_MATERIAL_DOMAIN,Material Domain,머티리얼 도메인
-,PROP_MATERIAL_SHADING_MODEL,Shading Model,셰이딩 모델
 ,PROP_MATERIAL_HANDLE,Material Handle,마테리얼 핸들
+,PROP_MATERIAL_SHADING_MODEL,Shading Model,셰이딩 모델
 ,PROP_MATRIX,Matrix,매트릭스
 ,PROP_MAX,Max,최댓값
 ,PROP_MAX_BLUR_RADIUS,Max Blur Radius (px),최대 흐림 반지름 (px)
@@ -728,7 +735,10 @@
 ,PROP_MAX_PITCH,Max Pitch,최대 피치
 ,PROP_MAX_PLAY_RATE,Max Play Rate,최대 재생 배속
 ,PROP_MESH_HANDLE,Mesh Handle,메쉬 핸들
+,PROP_MESH_TO_PARTICLES_AUTO_SIZE,Particle Auto Size (0 = off),입자 자동 크기(0 = 끔)
+,PROP_MESH_TO_PARTICLES_COLOR_BLEND,Color Blend Time,색 전환 시간
 ,PROP_MESH_TO_PARTICLES_EFFECT,Particle Effect,파티클 이펙트
+,PROP_MESH_TO_PARTICLES_HOLD_TIME,Hold Time,유지 시간
 ,PROP_MESH_TO_PARTICLES_SOURCE,Source Mesh Entity,소스 메시 엔티티
 ,PROP_MESH_TRACKS,Mesh Tracks,메쉬 트랙
 ,PROP_MIN,Min,최솟값
@@ -838,6 +848,12 @@
 ,PROP_SCALE_END,End Scale,종료 크기
 ,PROP_SCALE_PLAY_RATE_WITH_SPEED,Scale Play Rate With Speed,이동 속도 연동 재생 배속
 ,PROP_SCALE_START,Start Scale,시작 크기
+,PROP_SCENE_WIND_DIRECTION,Direction (XZ),방향 (XZ)
+,PROP_SCENE_WIND_GUST_FREQUENCY,Gust Frequency (Hz),돌풍 빈도 (Hz)
+,PROP_SCENE_WIND_GUST_STRENGTH,Gust Strength,돌풍 세기
+,PROP_SCENE_WIND_SPEED,Wind Speed,바람 속도
+,PROP_SCENE_WIND_STRENGTH,Wind Strength,바람 세기
+,PROP_SCENE_WIND_TURBULENCE,Turbulence,난류
 ,PROP_SEED,Random Seed,난수 시드
 ,PROP_SENSOR_HEIGHT,Sensor Height (mm),센서 높이 (mm)
 ,PROP_SETTINGS,Settings,설정
@@ -939,13 +955,12 @@
 ,PROP_TERRAIN_FOLIAGE_CARD_PRESET,Card Preset,카드 프리셋
 ,PROP_TERRAIN_FOLIAGE_CULL_DISTANCE,Cull Distance (m),컬링 거리 (m)
 ,PROP_TERRAIN_FOLIAGE_DENSITY,Density (per m2),밀도 (m2당)
-,PROP_TERRAIN_FOLIAGE_FADE_DISTANCE,Fade Distance (m),페이드 거리 (m)
 ,PROP_TERRAIN_FOLIAGE_ENABLED,Enabled,활성화
+,PROP_TERRAIN_FOLIAGE_FADE_DISTANCE,Fade Distance (m),페이드 거리 (m)
+,PROP_TERRAIN_FOLIAGE_LAYERS,Foliage Layers,식생 레이어
 ,PROP_TERRAIN_FOLIAGE_LOD1_DISTANCE,LOD1 Distance (m),LOD1 거리 (m)
 ,PROP_TERRAIN_FOLIAGE_LOD1_MESH,LOD1 Mesh,LOD1 메시
 ,PROP_TERRAIN_FOLIAGE_LOD_FADE,LOD Cross-Fade (m),LOD 전환 폭 (m)
-,PROP_TERRAIN_GPU_FOLIAGE,GPU Foliage Culling,GPU 식생 컬링
-,PROP_TERRAIN_FOLIAGE_LAYERS,Foliage Layers,식생 레이어
 ,PROP_TERRAIN_FOLIAGE_MATERIAL,Foliage Material,식생 머티리얼
 ,PROP_TERRAIN_FOLIAGE_MAX_HEIGHT,Max Height (0-1),최대 높이 (0-1)
 ,PROP_TERRAIN_FOLIAGE_MAX_SCALE,Max Scale,최대 크기
@@ -955,13 +970,10 @@
 ,PROP_TERRAIN_FOLIAGE_MIN_SCALE,Min Scale,최소 크기
 ,PROP_TERRAIN_FOLIAGE_MIN_SLOPE,Min Slope (deg),최소 경사 (도)
 ,PROP_TERRAIN_FOLIAGE_MIN_WEIGHT,Min Layer Weight,최소 레이어 가중치
-,Engine::ETerrainFoliageCardPreset.None,Use Mesh,지정 메시 사용
-,Engine::ETerrainFoliageCardPreset.CrossQuad,Cross Quad,십자 카드
-,Engine::ETerrainFoliageCardPreset.Star3Plane,Three-Plane Star,3면 별형 카드
-,Engine::ETerrainFoliageCardPreset.BentCluster,Bent Cluster,휘어진 카드 묶음
 ,PROP_TERRAIN_FOLIAGE_SEED,Seed,시드
-,PROP_TERRAIN_FOLIAGE_TREE_WIND,Tree Wind,나무 바람
 ,PROP_TERRAIN_FOLIAGE_TERRAIN_LAYER,Target Terrain Layer,대상 지형 레이어
+,PROP_TERRAIN_FOLIAGE_TREE_WIND,Tree Wind,나무 바람
+,PROP_TERRAIN_GPU_FOLIAGE,GPU Foliage Culling,GPU 식생 컬링
 ,PROP_TERRAIN_HEIGHT_BLEND_CONTRAST,Height Blend Contrast,높이 블렌드 대비
 ,PROP_TERRAIN_LAYERS,Layers,레이어
 ,PROP_TERRAIN_LAYER_ALBEDO,Albedo Texture,알베도 텍스처
@@ -1081,14 +1093,6 @@
 ,PROP_WATER_LINEAR_DRAG,Water Linear Drag,물 선속도 항력
 ,PROP_WEATHER_SIZE,Weather Map Size,웨더 맵 군집 크기
 ,PROP_WIDTH,Width,너비
-,PROP_CLOUD_USE_SCENE_WIND,Use Scene Wind,씬 바람 사용
-,PROP_SCENE_WIND_DIRECTION,Direction (XZ),방향 (XZ)
-,PROP_SCENE_WIND_SPEED,Wind Speed,바람 속도
-,PROP_SCENE_WIND_STRENGTH,Wind Strength,바람 세기
-,PROP_SCENE_WIND_GUST_FREQUENCY,Gust Frequency (Hz),돌풍 빈도 (Hz)
-,PROP_SCENE_WIND_GUST_STRENGTH,Gust Strength,돌풍 세기
-,PROP_SCENE_WIND_TURBULENCE,Turbulence,난류
-,PROP_FOLIAGE_INTERACTOR_RADIUS,Bend Radius (m),풀 눕힘 반경 (m)
 ,PROP_WIND_DIR,Wind Direction,바람 방향
 ,PROP_WIND_FORCE,Wind Force,바람 외력 (방향 및 세기)
 ,PROP_WIND_SPEED,Wind Speed,바람 속도
@@ -1174,6 +1178,7 @@
 ,STRUCT_FLAG,Flag,플래그
 ,STRUCT_FLOAT_CURVE,Float Curve,실수 커브
 ,STRUCT_FOG,Fog,안개
+,STRUCT_FOLIAGE_INTERACTOR,Foliage Interactor,식생 인터랙터
 ,STRUCT_GRAPH_BINDING,Graph Binding,그래프 연결
 ,STRUCT_HIERARCHY,Hierarchy,계층
 ,STRUCT_HIT_RESULT,Hit Result,히트 결과
@@ -1204,9 +1209,8 @@
 ,STRUCT_RIGID_BODY_2D,Rigid Body 2D,2D 강체
 ,STRUCT_RIGID_BODY_3D,Rigid Body,강체
 ,STRUCT_SCENE_PERSISTENCE,Scene Persistence,씬 지속성
-,STRUCT_SKINNED_MESH_RENDERER,Skinned Mesh Renderer,스킨드 메시 렌더러
 ,STRUCT_SCENE_WIND,Wind,바람
-,STRUCT_FOLIAGE_INTERACTOR,Foliage Interactor,식생 인터랙터
+,STRUCT_SKINNED_MESH_RENDERER,Skinned Mesh Renderer,스킨드 메시 렌더러
 ,STRUCT_SKY_ATMOSPHERE,Sky Atmosphere,하늘 대기
 ,STRUCT_SOCKET_ATTACHMENT,Socket Attachment,소켓 부착
 ,STRUCT_SPHERE_SHAPE,Sphere Shape,구 형상

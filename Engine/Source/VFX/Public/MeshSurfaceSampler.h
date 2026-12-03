@@ -28,7 +28,10 @@ public:
 	// maxTriangles를 넘으면 일정 간격으로 건너뛰어 메모리·구성 비용을 제한한다.
 	bool Build(const vec3* positions, uint32 vertexCount, const vec3* normals, const vec2* uvs, const uint32* indices, uint32 indexCount, uint32 maxTriangles = 200000);
 	// 상주한 TriangleList 메시의 원본 스트림에서 만든다. 상주하지 않았거나 원본이 없으면 기다리지 않고 false.
-	bool BuildFromMesh(const Mesh& mesh, uint32 maxTriangles = 200000);
+	// skinMatrices가 있고 메시에 스킨 데이터가 있으면 위치·법선을 그 본 행렬(global × offset)로 스키닝한다. 렌더러 스키닝 셰이더와 같은 규칙이다.
+	bool BuildFromMesh(const Mesh& mesh, uint32 maxTriangles = 200000, const std::vector<mat4>* skinMatrices = nullptr);
+	// 상주한 메시의 인덱스를 32비트로 읽는다. 인덱스 버퍼가 없으면 정점 순서(0, 1, 2, ...)다. 인덱스 크기가 2·4바이트가 아니면 false.
+	static bool ReadIndices(const Mesh& mesh, std::vector<uint32>& out);
 	void Clear();
 
 	bool IsValid() const { return !m_Triangles.empty(); }

@@ -598,7 +598,6 @@ void VFXEditorPanel::SetupPreview()
 	}
 	// 1. 기본 지면 평면 생성 (48m Plane)
 	m_PreviewGroundEntity = &m_PreviewWidget.CreateEntity(L"VFXPreviewGround");
-	(void)scene->AddComponent<Engine::FlagComponent>(*m_PreviewGroundEntity);
 	auto& groundTrans = scene->GetComponent<Engine::TransformComponent>(*m_PreviewGroundEntity);
 	const float groundScale = m_ShowGroundPlane ? 48.0f : 0.0f;
 	(void)groundTrans.SetLocalPosition(Engine::vec3(0.0f, 0.0f, 0.0f));
@@ -613,7 +612,6 @@ void VFXEditorPanel::SetupPreview()
 		const Engine::vec3& pos, const Engine::vec3& rot, const Engine::vec3& scale) -> Engine::Entity*
 		{
 			auto* ent = &m_PreviewWidget.CreateEntity(name);
-			(void)scene->AddComponent<Engine::FlagComponent>(*ent);
 			auto& tr = scene->GetComponent<Engine::TransformComponent>(*ent);
 			(void)tr.SetLocalPosition(pos);
 			(void)tr.SetLocalRotation(rot);
@@ -651,7 +649,6 @@ void VFXEditorPanel::SetupPreview()
 	auto* effect = m_EffectHandle.Get();
 	if (!effect) return;
 	m_PreviewEntity = &m_PreviewWidget.CreateEntity(L"CompositeVFXPreview");
-	(void)scene->AddComponent<Engine::FlagComponent>(*m_PreviewEntity);
 	auto& comp = scene->AddComponent<Engine::CompositeVFXComponent>(*m_PreviewEntity);
 	comp.effectHandle = m_EffectHandle;
 	comp.isPlaying = m_IsPlaying;

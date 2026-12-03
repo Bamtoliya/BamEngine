@@ -91,6 +91,11 @@ EResult Renderer::Initialize(void* arg)
 void Renderer::Free()
 {
 	m_GpuDrivenGeometry.Free();
+	m_GpuParticleUpdates.clear();
+	m_GpuParticleDrawCommands.clear();
+	Safe_Release(m_GpuParticleSpawnPipeline);
+	Safe_Release(m_GpuParticleEmptySurface);
+	m_GpuParticleVS = {};
 
 	// 기본 셰이더 핸들 초기화
 	m_DefaultGBufferVS = {};
@@ -161,6 +166,8 @@ EResult Renderer::Render(f32 dt)
 		raytracing.BuildRequestedScenes();
 		if (measure) m_RHI->EndPassMetrics();
 	}
+
+	DispatchGpuParticleUpdates();
 
 	auto& jobsPerPass = m_ViewportJobsPerPass;
 	for (auto& [passID, jobs] : jobsPerPass)
@@ -698,6 +705,16 @@ EResult Renderer::Render(f32 dt)
 					if (IsFailure(result))
 					{
 						ENGINE_LOG_ERROR("ECS sprite rendering failed. Pass ID: {}", pass->GetID());
+						return result;
+					}
+				}
+
+				if (const auto gpuIt = m_GpuParticleDrawCommands.find(pass->GetID()); gpuIt != m_GpuParticleDrawCommands.end())
+				{
+					const EResult result = RenderGpuParticles(gpuIt->second, pass);
+					if (IsFailure(result))
+					{
+						ENGINE_LOG_ERROR("GPU particle rendering failed. Pass ID: {}", pass->GetID());
 						return result;
 					}
 				}
@@ -1241,6 +1258,14 @@ EResult Renderer::RenderSkinnedMeshes(f32 dt, vector<SkinnedDrawCommand>& comman
 	return EResult::Success;
 }
 
+// 중간 실패 반환까지 포함해 스프라이트·GPU 입자 그리기의 CPU 시간을 프레임 통계에 더한다.
+struct SpriteTimer
+{
+	Engine::Renderer::SpriteFrameStats& stats;
+	std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
+	~SpriteTimer() { stats.cpuMs += std::chrono::duration<Engine::f64, std::milli>(std::chrono::steady_clock::now() - start).count(); }
+};
+
 EResult Renderer::RenderSprite(f32 dt, vector<SpriteDrawCommand>& commands, ERenderSortType sortType, RenderPass* renderPass)
 {
 	if (!m_RHI || !renderPass)
@@ -1281,6 +1306,9 @@ EResult Renderer::RenderSprite(f32 dt, vector<SpriteDrawCommand>& commands, ERen
 	vector<SpriteInstanceData> instanceBatch;
 	instanceBatch.reserve(128);
 
+	const SpriteTimer spriteTimer{ m_SpriteStats };
+	m_SpriteStats.instances += static_cast<uint32>(commands.size());
+
 	auto flushBatch = [&]() -> EResult
 		{
 			if (instanceBatch.empty() || !batchMesh || !batchMaterial || !batchTexture)
@@ -1319,6 +1347,7 @@ EResult Renderer::RenderSprite(f32 dt, vector<SpriteDrawCommand>& commands, ERen
 			}
 
 			const uint32 instanceCount = static_cast<uint32>(instanceBatch.size());
+			++m_SpriteStats.draws;
 			if (IsFailure(m_RHI->BindInstanceBuffer(instanceBatch.data(), instanceCount, sizeof(SpriteInstanceData))))
 			{
 				instanceBatch.clear();
@@ -1363,6 +1392,50 @@ EResult Renderer::RenderSprite(f32 dt, vector<SpriteDrawCommand>& commands, ERen
 	}
 
 	return flushBatch();
+}
+
+EResult Renderer::RenderGpuParticles(const vector<GpuParticleDrawCommand>& commands, RenderPass* renderPass)
+{
+	if (!m_RHI || !renderPass) return EResult::Fail;
+	// shortcut: 그림자를 드리우지 않는다(섀도 VS가 입자 위치를 모른다), 필요하면 섀도용 GPU 입자 VS를 따로 만든다.
+	if (commands.empty() || m_GpuParticlesFailed || renderPass->GetPassType() == ERenderPassType::Shadow) return EResult::Success;
+
+	RHIPipelineDesc passDesc;
+	if (const EResult result = PreparePassPipelineDesc(renderPass, passDesc); IsFailure(result)) return result;
+	RHISampler* sampler = SamplerManager::Get().GetDefaultSampler();
+	if (!m_GpuParticleVS.IsValid() || !m_GpuParticleVS.Get())
+		m_GpuParticleVS = ResourceManager::Get().GetResourceHandle<Shader>(L"Resources/Shader/GBufferGpuParticleVS");
+	Shader* vertexShader = m_GpuParticleVS.Get();
+	if (!sampler || !vertexShader || !vertexShader->GetRHIShader())
+	{
+		static bool s_Logged = false;
+		if (!std::exchange(s_Logged, true)) ENGINE_LOG_ERROR("GPU particle vertex shader is not loaded; GPU particles are not drawn.");
+		return EResult::Success;
+	}
+
+	const SpriteTimer timer{ m_SpriteStats };
+	for (const auto& command : commands)
+	{
+		if (!command.mesh || !command.material || !command.texture || !command.state || command.count == 0) continue;
+		RHITexture* texture = command.texture->GetRHITexture();
+		if (!texture || !command.mesh->GetIndexBuffer()) continue;
+
+		// 머티리얼의 픽셀 셰이더·블렌드·깊이는 그대로 두고 정점 셰이더만 GPU 입자용으로 바꾼다.
+		RHIPipelineDesc desc = passDesc;
+		if (IsFailure(PrepareMeshPipelineDesc(command.mesh, command.material, renderPass->GetPassType(), desc))) continue;
+		desc.vertexShader = vertexShader->GetRHIShader();
+		RHIPipeline* pipeline = PipelineManager::Get().GetOrCreatePipeline(desc);
+		if (!pipeline) continue;
+
+		if (IsFailure(m_RHI->BindPipeline(pipeline)) || IsFailure(m_RHI->BindTextureSampler(texture, sampler, 0)) || IsFailure(command.mesh->Bind(0)) ||
+			IsFailure(m_RHI->BindConstantBuffer(&command.constants, sizeof(GpuParticleConstants), 1)) ||
+			IsFailure(m_RHI->BindInstanceBuffer(command.state.get(), 0)) ||
+			IsFailure(m_RHI->DrawIndexedInstanced(command.mesh->GetIndexCount(), command.count)))
+			return EResult::Fail;
+		m_SpriteStats.gpuInstances += command.count;
+		++m_SpriteStats.gpuDraws;
+	}
+	return EResult::Success;
 }
 
 EResult Renderer::RenderDynamicGeometry(const vector<DynamicGeometryDrawCommand>& commands, RenderPass* renderPass)
@@ -1799,11 +1872,15 @@ EResult Renderer::RenderMotionVectors(const MotionVectorInfo& info, MotionHistor
 
 void Renderer::ClearFrameQueues()
 {
+	m_LastSpriteStats = m_SpriteStats;
+	m_SpriteStats = {};
 	for (auto& [passID, queue] : m_CustomRenderQueues) queue.clear();
 	for (auto& [passID, queue] : m_StaticDrawCommands) queue.clear();
 	for (auto& [passID, queue] : m_FoliageDrawCommands) queue.clear();
 	for (auto& [passID, queue] : m_SkinnedDrawCommands) queue.clear();
 	for (auto& [passID, queue] : m_SpriteDrawCommands) queue.clear();
+	for (auto& [passID, queue] : m_GpuParticleDrawCommands) queue.clear();
+	m_GpuParticleUpdates.clear();
 	for (auto& [passID, queue] : m_DynamicGeometryDrawCommands) queue.clear();
 	for (auto& [passID, queue] : m_UIImageDrawCommands) queue.clear();
 	for (auto& [passID, jobs] : m_ViewportJobsPerPass) jobs.clear();
@@ -1846,6 +1923,7 @@ void Renderer::ClearRenderQueue(RenderPassID passID)
 	m_FoliageDrawCommands.erase(passID);
 	m_SkinnedDrawCommands.erase(passID);
 	m_SpriteDrawCommands.erase(passID);
+	m_GpuParticleDrawCommands.erase(passID);
 	m_DynamicGeometryDrawCommands.erase(passID);
 	m_UIImageDrawCommands.erase(passID);
 	m_ViewportJobsPerPass.erase(passID);
@@ -1862,6 +1940,7 @@ void Renderer::ClearAllRenderQueues()
 	m_FoliageDrawCommands.clear();
 	m_SkinnedDrawCommands.clear();
 	m_SpriteDrawCommands.clear();
+	m_GpuParticleDrawCommands.clear();
 	m_DynamicGeometryDrawCommands.clear();
 	m_UIImageDrawCommands.clear();
 	m_ViewportJobsPerPass.clear();
@@ -1896,6 +1975,83 @@ void Renderer::SubmitSprite(const SpriteDrawCommand& command, RenderPassID passI
 {
 	m_SpriteDrawCommands[passID].push_back(command);
 }
+void Renderer::SubmitGpuParticleUpdate(GpuParticleUpdateCommand command)
+{
+	if (!command.state || command.count == 0) return;
+	// 적분은 단계마다 쌓이므로 합치지 않는다(미리보기는 한 프레임에 같은 버퍼를 여러 단계 보낸다). 제출 순서대로 실행한다.
+	m_GpuParticleUpdates.push_back(std::move(command));
+}
+void Renderer::SubmitGpuParticles(GpuParticleDrawCommand command, RenderPassID passID)
+{
+	m_GpuParticleDrawCommands[passID].push_back(std::move(command));
+}
+bool Renderer::SupportsGpuParticles() const
+{
+	// 버퍼를 인스턴스 SRV로 바로 묶는 경로(BindInstanceBuffer(RHIBuffer*))와 Compute는 DX12만 구현되어 있다.
+	return m_RHI && m_RHIType == ERHIType::DirectX12 && m_RHI->GetCapabilities().SupportsCompute && !m_GpuParticlesFailed;
+}
+
+void Renderer::DispatchGpuParticleUpdates()
+{
+	if (m_GpuParticleUpdates.empty() || !m_RHI || m_GpuParticlesFailed) return;
+	if (!m_GpuParticleSpawnPipeline)
+	{
+		Shader* shader = ResourceManager::Get().GetResourceHandle<Shader>(L"Resources/Shader/GpuParticleSpawnCS").Get();
+		RHIPipelineDesc desc{};
+		desc.pipelineType = EPipelineType::Compute;
+		desc.computeShader = shader ? shader->GetRHIShader() : nullptr;
+		m_GpuParticleSpawnPipeline = desc.computeShader ? m_RHI->CreatePipeline(desc) : nullptr;
+		uint32 empty[4] = {};
+		m_GpuParticleEmptySurface = m_RHI->CreateBuffer(empty, sizeof(empty), sizeof(uint32), ERHIBufferType::Structured);
+		if (!m_GpuParticleSpawnPipeline || !m_GpuParticleEmptySurface)
+		{
+			// 오류 로그가 매 프레임 쌓이지 않게 한 번만 시도한다. SupportsGpuParticles가 false가 되어 이후 이미터는 CPU로 돈다.
+			ENGINE_LOG_ERROR("GPU particle spawn compute shader is not loaded; GPU particles fall back to the CPU.");
+			m_GpuParticlesFailed = true;
+			m_GpuParticleUpdates.clear();
+			return;
+		}
+	}
+
+	constexpr uint32 GroupSize = 64u; // gpuParticleSpawnCS.hlsl의 numthreads와 같아야 한다
+	m_RHI->BeginPassMetrics(L"GpuParticleSpawn");
+	for (auto& update : m_GpuParticleUpdates)
+	{
+		if (update.constants.size() < sizeof(GpuParticleSpawnConstants)) continue;
+		auto* constants = reinterpret_cast<GpuParticleSpawnConstants*>(update.constants.data());
+		if (update.reset) constants->control.x |= GpuParticleSpawnReset;
+		RHITexture* noise = update.noise ? update.noise->GetRHITexture() : nullptr;
+		RHITexture* albedo = update.albedo ? update.albedo->GetRHITexture() : nullptr;
+		if (noise) constants->control.x |= GpuParticleSpawnNoise;
+		if (albedo) constants->control.x |= GpuParticleSpawnAlbedo;
+
+		// t6, space3 = 표면 표, u0 = 입자 칸, t0·t1, space1 = 노이즈·알베도(Load로 읽어 샘플러가 필요 없다), b0, space3 = 상수 + 뼈
+		EResult status = m_RHI->BindPipeline(m_GpuParticleSpawnPipeline);
+		if (IsSuccess(status)) status = m_RHI->BindStorageBuffer(update.surface ? update.surface.get() : m_GpuParticleEmptySurface, 0);
+		if (IsSuccess(status)) status = m_RHI->BindTexture(noise, 0);
+		if (IsSuccess(status)) status = m_RHI->BindTexture(albedo, 1);
+		if (IsSuccess(status)) status = m_RHI->BindComputeStorageBuffer(update.state.get(), 0);
+		if (IsSuccess(status)) status = m_RHI->BindConstantBuffer(update.constants.data(), static_cast<uint32>(update.constants.size()), 2);
+		if (IsSuccess(status)) status = m_RHI->Dispatch((update.count + GroupSize - 1u) / GroupSize, 1, 1);
+		// 같은 버퍼의 다음 단계가 이번 쓰기를 읽어야 한다
+		if (IsSuccess(status)) status = m_RHI->ResourceBarrierUAV(update.state.get());
+		if (IsFailure(status)) ENGINE_LOG_ERROR("GPU particle spawn dispatch failed ({} particles).", update.count);
+	}
+	// 읽기 전환은 버퍼마다 마지막 단계 뒤 한 번만 한다(전환 뒤에는 이번 프레임에 다시 쓸 수 없다).
+	for (size_t i = 0; i < m_GpuParticleUpdates.size(); ++i)
+	{
+		RHIBuffer* state = m_GpuParticleUpdates[i].state.get();
+		const bool later = std::any_of(m_GpuParticleUpdates.begin() + i + 1, m_GpuParticleUpdates.end(), [state](const GpuParticleUpdateCommand& u) { return u.state.get() == state; });
+		if (!later) m_RHI->TransitionStorageBufferToShaderRead(state);
+	}
+	m_RHI->EndPassMetrics();
+
+	// 후속 그래픽스 드로우가 파이프라인을 다시 묶고, 이 Compute의 입력이 다음 SRV 테이블에 남지 않게 한다.
+	m_RHI->InvalidatePipelineBinding(m_GpuParticleSpawnPipeline);
+	m_RHI->BindStorageBuffer(nullptr, 0);
+	m_RHI->BindTexture(nullptr, 0);
+	m_RHI->BindTexture(nullptr, 1);
+}
 void Renderer::SubmitDynamicGeometry(DynamicGeometryDrawCommand command, RenderPassID passID)
 {
 	m_DynamicGeometryDrawCommands[passID].push_back(std::move(command));
@@ -1918,7 +2074,7 @@ bool Renderer::HasDrawCommands(RenderPassID passID) const
 			return it != table.end() && !it->second.empty();
 		};
 	return nonEmpty(m_StaticDrawCommands) || nonEmpty(m_FoliageDrawCommands) || nonEmpty(m_SkinnedDrawCommands) ||
-		nonEmpty(m_SpriteDrawCommands) || nonEmpty(m_UIImageDrawCommands) ||
+		nonEmpty(m_SpriteDrawCommands) || nonEmpty(m_GpuParticleDrawCommands) || nonEmpty(m_UIImageDrawCommands) ||
 		nonEmpty(m_DynamicGeometryDrawCommands);
 }
 #pragma endregion

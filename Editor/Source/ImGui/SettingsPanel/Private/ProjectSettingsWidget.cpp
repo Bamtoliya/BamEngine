@@ -67,6 +67,8 @@ void ProjectSettingsWidget::ReloadDraft(const EditorSettingsService& settings)
     m_DraftAmbientOcclusion = project.AmbientOcclusionMode;
     m_DraftProbeGI = project.ProbeGIMode;
     m_DraftStreamingBudget = project.ResourceStreamingBudgetMB;
+    m_DraftMeshToParticlesMaxParticles = project.MeshToParticlesMaxParticles;
+    m_DraftMeshToParticlesMaxConcurrent = project.MeshToParticlesMaxConcurrent;
     m_Dirty = false;
 }
 
@@ -85,6 +87,8 @@ void ProjectSettingsWidget::Apply(EditorSettingsService& settings)
     project.AmbientOcclusionMode = m_DraftAmbientOcclusion;
     project.ProbeGIMode = m_DraftProbeGI;
     project.ResourceStreamingBudgetMB = m_DraftStreamingBudget;
+    project.MeshToParticlesMaxParticles = m_DraftMeshToParticlesMaxParticles;
+    project.MeshToParticlesMaxConcurrent = m_DraftMeshToParticlesMaxConcurrent;
 
     const auto result = settings.SaveProjectSettings(project);
     if (result == EEditorSettingsSaveStatus::Saved)
@@ -155,6 +159,20 @@ void ProjectSettingsWidget::DrawRendering()
             EditorUI::EndPropertyTable();
         }
         ImGui::TextWrapped("%s", LOCAL_CSTR("GraphicsSettings.StreamingBudgetHint"));
+        ImGui::Spacing();
+    }
+
+    if (ImGui::CollapsingHeader(LOCAL_LABEL("GraphicsSettings.SectionMeshToParticles").c_str(), ImGuiTreeNodeFlags_DefaultOpen))
+    {
+        if (EditorUI::BeginPropertyTable("##ProjectMeshToParticlesTable"))
+        {
+            EditorUI::PropertyRow("GraphicsSettings.MeshToParticlesMaxParticles");
+            m_Dirty |= ImGui::DragInt("###ProjectMeshToParticlesMaxParticles", &m_DraftMeshToParticlesMaxParticles, 100.0f, 0, 1000000, "%d", ImGuiSliderFlags_AlwaysClamp);
+            EditorUI::PropertyRow("GraphicsSettings.MeshToParticlesMaxConcurrent");
+            m_Dirty |= ImGui::DragInt("###ProjectMeshToParticlesMaxConcurrent", &m_DraftMeshToParticlesMaxConcurrent, 0.1f, 0, 256, "%d", ImGuiSliderFlags_AlwaysClamp);
+            EditorUI::EndPropertyTable();
+        }
+        ImGui::TextWrapped("%s", LOCAL_CSTR("GraphicsSettings.MeshToParticlesBudgetHint"));
         ImGui::Spacing();
     }
 }

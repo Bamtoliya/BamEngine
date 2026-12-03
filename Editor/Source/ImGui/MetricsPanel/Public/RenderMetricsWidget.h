@@ -2,6 +2,8 @@
 
 #include "Editor_Includes.h"
 #include "RHIFrameMetrics.h"
+#include "Renderer.h"
+#include "ParticleSystem.h"
 #include "EditorPanelPluginApi.h"
 
 #include <string>
@@ -53,6 +55,8 @@ private:
     static constexpr f64 DrawSnapshotWindowSeconds = 0.5;
 
     RHIMemoryStats m_MemoryStats{};
+    Engine::ParticleSystem::FrameStats m_ParticleStats{};
+    Engine::Renderer::SpriteFrameStats m_SpriteStats{};
     RHICapabilities m_Capabilities{};
     unordered_map<wstring, PassStat> m_PassStats;
     f64 m_ElapsedTime = 0.0;

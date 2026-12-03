@@ -51,6 +51,8 @@ namespace Engine
 		vec3 velocity = vec3(0.0f);
 		vec4 color = vec4(1.0f);
 		vec4 tint = vec4(1.0f); // 수명 색에 곱하는 입자별 색(메시→파티클 변환의 표면 색)
+		vec3 normal = vec3(0.0f); // 메시→파티클 표면 입자의 법선(시뮬레이션 공간). 멈춰 있는 동안 이 방향의 원판으로 그린다
+		f32 release = -1.0f; // 0 이상이면 메시→파티클 경계가 이 값(노이즈)을 지날 때까지 제자리에 멈춘다(즉시 교체)
 		vec2 size = vec2(1.0f);
 		vec3 scale3D = vec3(1.0f);
 		f32 rotation = 0.0f;
