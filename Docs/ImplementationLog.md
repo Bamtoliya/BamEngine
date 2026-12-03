@@ -2,7 +2,7 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
-### [2026-12-03] GPU 파티클 G1·G2·G4(생성·적분 Compute, 컬 노이즈, 스킨드 추종) (코드 반영, 빌드·실행 미검증)
+### [2026-12-03] GPU 파티클 G1·G2·G4(생성·적분 Compute, 컬 노이즈, 스킨드 추종) (사용자 확인: 시뮬레이션 시간 감소, 렌더링 정상)
 
 - 배경: Release 2만 입자에서 CPU 시뮬레이션 6ms. 여러 변환이 동시에 돌 때 5만 이상을 감당하려고 GPU로 옮겼다. [계획](MeshAndSplineParticlePlan.md#124-순서)
 - 이미터 옵션 `ParticleEmitterData::gpuSimulation`(기본 꺼짐)을 추가했다. 최대 입자 수 범위는 5000 → 200000이다. 켜면 이미터는 `maxParticles`칸의 80바이트 `GpuParticleState` Storage 버퍼를 갖고 CPU 입자를 쓰지 않는다.
@@ -14,7 +14,10 @@ This document tracks implementation details, architectural decisions, and techni
 - 그리기(`gbufferGpuParticleVS.hlsl`): 저장된 위치를 읽고 나이로 수명 크기·색(곡선 32칸 표), 표면 원판/빌보드/수평 원판/속도 정렬, 하위 UV를 계산한다. 출력은 `gbufferSpriteVS`와 같아 기존 스프라이트 픽셀 셰이더(조명 받는 Masked 포함)를 그대로 쓴다. 이미터당 `DrawIndexedInstanced` 한 번이다.
 - CPU로 남는 경우: 커스텀 메시, 스플라인 형상, 연속이 아닌 트리거, 방출률과 버스트 동시 사용, 바닥 '지우기'가 아닌 충돌, 즉시 교체가 아닌 경계 방출, DX12가 아닌 장치, 생성 셰이더 로드 실패. 그림자 패스에는 그리지 않는다.
 - 메트릭 패널에 GPU 입자 줄(칸 수, 인스턴스, 그리기)을 추가했다.
-- 미검증: 셰이더 컴파일(DXIL·SPIR-V), 컬 노이즈의 CPU·GPU 겉보기 일치, 미리보기·PIE에서 CPU 경로와의 겉보기 일치(풀림 순서, 색 전환, 원판 방향), 연속 방출 이펙트, 로컬 공간 이미터, 걷는 캐릭터 추종, 5만·10만 입자 프레임 시간, D3D12 디버그 레이어 오류. 엔진 구조(`ParticleEmitterInstance`, `ParticleSurfaceEdgeFilter`, `SpriteFrameStats`, `FrameStats`, `ParticleEmitterData`)가 바뀌었으므로 Slime 모듈 DLL도 다시 빌드해야 한다.
+- 사용자 확인: 셰이더·엔진 빌드 뒤 2만 입자(컬 노이즈 사용) 효과에서 시뮬레이션 시간이 줄었고 렌더링에 문제가 없었다(수치 미수령). 첫 셰이더 빌드는 HLSL 예약어(`triangle`)를 변수 이름으로 써서 실패해 이름을 바꿨다. 앞서 15ms가 나온 것은 컬 노이즈 이미터가 CPU로 대체됐기 때문이며, B안(적분 Compute)으로 해결했다.
+- 바람·항력: 이미터 `wind`는 항력으로만 작용해(기본 `drag` 0.1) 거의 보이지 않고, 씬 `WindComponent`는 파티클에 연결되어 있지 않다. 환경 설정 개편 때 함께 정리한다. [환경 E4](EnvironmentAndFoliageAdvancementPlan.md#phase-e4-전역-환경날씨-통합-wetness--다중-local-fog-volume)
+- 바인딩: [GPU 파티클 바인딩](Shader/BINDING_LAYOUT.md#gpu-파티클-바인딩-d3d12-전용-2026-12-03)
+- 미검증(사용자 확인 범위 밖): SPIR-V 경로, 컬 노이즈의 CPU·GPU 겉보기 일치, 미리보기·PIE에서 CPU 경로와의 겉보기 일치(풀림 순서, 색 전환, 원판 방향), 연속 방출 이펙트, 로컬 공간 이미터, 걷는 캐릭터 추종, 5만·10만 입자 프레임 시간, D3D12 디버그 레이어 오류. 엔진 구조(`ParticleEmitterInstance`, `ParticleSurfaceEdgeFilter`, `SpriteFrameStats`, `FrameStats`, `ParticleEmitterData`)가 바뀌었으므로 Slime 모듈 DLL도 다시 빌드해야 한다.
 
 ### [2026-12-03] 뭉게구름 윗면의 높이 감쇠 조정
 

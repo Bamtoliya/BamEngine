@@ -287,6 +287,24 @@ G-Buffer 정점 셰이더(`gbufferVS`, `gbufferSkinningVS`, 셰이더 그래프 
 
 `temporalAAPS`는 `SV_Target0`에 HDR 장면 색, `SV_Target1`에 다음 프레임의 이력을 쓴다. G-Buffer의 발광 타깃은 1보다 밝은 값을 담도록 `R11G11B10_UFLOAT`이다(알파 없음).
 
+### GPU 파티클 바인딩 (D3D12 전용, 2026-12-03)
+
+이미터 옵션 `gpuSimulation`을 켠 파티클 이미터는 `Renderer::DispatchGpuParticleUpdates`(레이트레이싱 빌드 뒤, 패스 전)가 `gpuParticleSpawnCS`로 칸을 생성·적분하고, 패스마다 `gbufferGpuParticleVS`로 이미터당 인스턴스 그리기 한 번을 낸다. 칸은 80바이트 `GpuParticleState`(`gpuParticle.hlsli`, `RenderCommands.h`)다.
+
+| Register | 셰이더 | 내용 |
+| --- | --- | --- |
+| `b0, space3` | `gpuParticleSpawnCS` | 320바이트 `GpuParticleSpawnConstants` + 뼈 행렬(뼈마다 3×4 행 `float4` 3개, 최대 256개, `float4 Bones[768]`). RHI CBV slot `2` |
+| `t6, space3` | `gpuParticleSpawnCS` | 표면 표 `ByteAddressBuffer`: 헤더 16바이트(삼각형 수, 정점 간격 바이트 32/64, 전체 면적, 0) → 정규화 누적 면적 `float` × 삼각형 수 → 삼각형마다 정점 3개(위치·법선·UV, 스킨드면 본 번호 `uint4`·가중치 `float4`). 표가 없는 이미터는 16바이트 빈 버퍼 (`BindStorageBuffer` slot `0`) |
+| `t0`, `t1, space1` | `gpuParticleSpawnCS` | 노이즈(R)·알베도 텍스처. Compute에는 샘플러가 없어 `Load`로 최근접 표본(Wrap)을 읽는다. 쓰지 않으면 비운다 (`BindTexture` slot `0`·`1`) |
+| `u0, space3` | `gpuParticleSpawnCS` | 칸 버퍼 `RWStructuredBuffer<GpuParticleState>` (`BindComputeStorageBuffer` slot `0`, `ERHIBufferType::Storage`) |
+| `t0, space2` | `gbufferGpuParticleVS` | 같은 칸 버퍼를 `BindInstanceBuffer(buffer, 0)`로 읽는다 |
+| `b0, space2` | `gbufferGpuParticleVS` | 672바이트 `GpuParticleConstants`: 월드 행렬(월드 시뮬레이션이면 단위), 시계, 크기 배율·색 전환 초·플래그, 시작·끝 크기, 시작·끝 색, 하위 UV·피킹 번호, 수명 곡선 32칸 (RHI CBV slot `1`) |
+| `t0`, `s0, space1` | `gbufferSpritePS`, `gbufferSpriteLitPS` | 입자 텍스처. GPU 입자 VS 출력은 `gbufferSpriteVS`와 같아 스프라이트 PS를 그대로 쓴다. `gbufferSpriteLitPS`는 `DEFAULT_LIT`과 사각형 법선(뒷면이면 뒤집음)을 쓴다 |
+
+- 같은 버퍼를 한 프레임에 여러 단계 적분하면(미리보기 스크럽) 제출 순서대로 실행하고 Dispatch 사이에 `ResourceBarrierUAV`를 둔다. `TransitionStorageBufferToShaderRead`는 버퍼마다 마지막 단계 뒤 한 번만 한다.
+- `t6`과 `t0`·`t1, space1`은 다른 패스의 슬롯을 Compute 안에서만 빌려 쓰고 끝나면 비운다. 끝나면 `InvalidatePipelineBinding`으로 다음 그래픽스 드로우가 파이프라인을 다시 묶게 한다.
+- 그림자 패스에는 그리지 않는다.
+
 ### 디스토션 V2 바인딩
 
 | 바인딩 | 셰이더 | 내용 |

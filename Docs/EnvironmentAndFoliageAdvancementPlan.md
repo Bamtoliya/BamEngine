@@ -271,6 +271,11 @@
      - 전역 `Wetness(0~1)` 파라미터에 따라 지형(`terrainPS.hlsl`) 및 일반 표면(`gbufferPS.hlsl`)의 `Albedo`를 약간 어둡게(다공성 흡수), `Roughness`를 낮추고, 평탄한 지형(`Normal.y > 0.95`)에 노이즈 기반 웅덩이 반사를 추가.
   3. **전역 바람 연동**:
      - F3의 `WindComponent`를 `VolumetricCloudComponent`와 `ParticleSystem`이 선택적으로 참조할 수 있도록 연결.
+     - **파티클 바람·항력 정리(2026-12-03 확인, 이 단계로 보류)**:
+       - 현재 동작: 이미터 `wind`는 힘이 아니라 공기 속도다. 입자 속도를 `drag × dt` 비율로 그 속도 쪽으로 당긴다(CPU `UpdateEffectComponent`, GPU `gpuParticleSpawnCS.hlsl`의 `Integrate`가 같은 식). 기본 `drag = 0.1`에서는 1초에 바람 속도의 약 10%만 따라가 거의 보이지 않는다. 인스펙터 이름(`PROP_WIND_FORCE`, "Wind Force")이 힘처럼 보여 실제 동작과 맞지 않는다.
+       - 씬 바람: 이미터 옵션(예: `useSceneWind`)을 켜면 `WindComponent`의 방향 × 속도 × 세기(+ 돌풍)를 이미터 `wind`에 더한다. CPU와 GPU 경로가 같은 값을 쓴다(GPU는 `GpuParticleSpawnConstants::windStep`).
+       - 결정할 것: 바람 모델 유지(공기 속도 + 항력) 또는 힘 모델 추가 여부, 표시 이름과 기본 `drag` 값 조정, 돌풍을 시간만으로 줄지 위치까지 쓸지, 기존 에셋 호환(값 변환 없이 동작 유지가 기본).
+       - 완료 기준: 씬 바람 방향·세기를 바꾸면 풀·구름·파티클이 같은 방향으로 움직인다. `WindComponent`가 없거나 옵션이 꺼진 이펙트는 기존과 같다. GPU 시뮬레이션을 켜고 꺼도 흐르는 방향과 속도가 같다. [파티클 계획](MeshAndSplineParticlePlan.md#124-순서)
 - **완료 기준 (DoD)**:
   - 씬에 2개 이상의 `LocalFogVolume`을 배치했을 때 동시에 렌더링되며, 기존 1개 볼륨 씬과 하위 호환 유지.
 
