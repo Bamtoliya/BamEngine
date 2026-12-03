@@ -4,6 +4,7 @@
 #include "Functions.h"
 #include "NotificationManager.h"
 #include "PlatformPath.h"
+#include <fmt/format.h>
 #include <imgui_stdlib.h>
 #include <imgui_internal.h>
 #include <algorithm>
@@ -340,7 +341,8 @@ void DataTableEditor::DrawCustomContent()
 		}
 	}
 
-	ImGui::TextDisabled("%zu / %zu rows", visibleRows.size(), m_Table.GetRowCount());
+	ImGui::TextDisabled("%s",
+		LOCAL_FMT("ResourceEditor.DataTableRowCount", visibleRows.size(), m_Table.GetRowCount()).c_str());
 	ImGui::Spacing();
 
 	const bool readOnly = Engine::PlatformPath::IsReadOnlyTarget(m_TargetResourcePath);

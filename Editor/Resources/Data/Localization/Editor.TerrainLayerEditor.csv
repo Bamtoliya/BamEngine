@@ -1,0 +1,4 @@
+Group,Key,English,Korean
+TerrainLayerEditor,Hint,Changes apply to every terrain that uses this layer after saving.,저장하면 이 레이어를 쓰는 모든 지형에 반영됩니다.
+TerrainLayerEditor,LoadFailed,Could not open {} as a terrain layer.,{} 파일을 지형 레이어로 열지 못했습니다.
+TerrainLayerEditor,SaveFailed,Could not save {}.,{} 파일을 저장하지 못했습니다.

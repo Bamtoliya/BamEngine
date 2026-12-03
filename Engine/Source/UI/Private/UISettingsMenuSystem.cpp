@@ -25,11 +25,11 @@ namespace Engine
             { 3840, 2160 }
         }};
 
-        constexpr std::array<const char*, 4> kQualityPresetLabels = {{
-            "Low",
-            "Medium",
-            "High",
-            "Ultra"
+        constexpr std::array<const char*, 4> kQualityPresetLabelKeys = {{
+            "UI_SETTINGS_QUALITY_LOW",
+            "UI_SETTINGS_QUALITY_MEDIUM",
+            "UI_SETTINGS_QUALITY_HIGH",
+            "UI_SETTINGS_QUALITY_ULTRA"
         }};
 
         constexpr std::string_view kResolutionDropdownName = "ResolutionDropdown";
@@ -299,6 +299,7 @@ namespace Engine
             auto& textComp = world.emplace<UITextComponent>(handle);
             textComp.useLocalization = false;
             textComp.fontPixels = 18;
+            textComp.color.a = 0.0f; // The dropdown renders its own header using this font.
             textComp.alignment = EUITextAlignment::Left;
             textComp.verticalAlignment = EUITextVerticalAlignment::Middle;
 
@@ -355,13 +356,13 @@ namespace Engine
                 {
                     textComp->text = "Press any key...";
                     textComp->useLocalization = true;
-                    textComp->localizationKey = "UI.Settings.PressAnyKey";
+                    textComp->localizationKey = "UI_SETTINGS_PRESS_ANY_KEY";
                 }
                 else if (bindings.empty())
                 {
                     textComp->text = "Unbound";
                     textComp->useLocalization = true;
-                    textComp->localizationKey = "UI.Settings.Unbound";
+                    textComp->localizationKey = "UI_SETTINGS_UNBOUND";
                 }
                 else
                 {
@@ -510,7 +511,7 @@ namespace Engine
             panelImage.raycastTarget = true;
         }
 
-        CreateLabel(scene, panelHandle, "TitleLabel", "Settings", "UI.Settings.Title",
+        CreateLabel(scene, panelHandle, "TitleLabel", "Settings", "UI_SETTINGS_TITLE",
             { 32.0f, 20.0f }, { 696.0f, 44.0f }, 30, EUITextAlignment::Center);
 
         constexpr float labelX = 40.0f;
@@ -522,7 +523,7 @@ namespace Engine
         float y = 84.0f;
 
         // Resolution
-        CreateLabel(scene, panelHandle, "ResolutionLabel", "Resolution", "UI.Settings.Resolution",
+        CreateLabel(scene, panelHandle, "ResolutionLabel", "Resolution", "UI_SETTINGS_RESOLUTION",
             { labelX, y }, { labelW, rowH });
         std::vector<std::string> resolutionOptions;
         resolutionOptions.reserve(kSupportedResolutions.size());
@@ -533,22 +534,22 @@ namespace Engine
         y += rowStep;
 
         // Quality
-        CreateLabel(scene, panelHandle, "QualityLabel", "Quality", "UI.Settings.Quality",
+        CreateLabel(scene, panelHandle, "QualityLabel", "Quality", "UI_SETTINGS_QUALITY",
             { labelX, y }, { labelW, rowH });
-        std::vector<std::string> qualityOptions(kQualityPresetLabels.begin(), kQualityPresetLabels.end());
+        std::vector<std::string> qualityOptions(kQualityPresetLabelKeys.begin(), kQualityPresetLabelKeys.end());
         menu.qualityDropdown = CreateDropdown(scene, panelHandle, kQualityDropdownName,
             qualityOptions, { controlX, y }, { controlW, rowH }, 9);
         y += rowStep;
 
         // Fullscreen
-        CreateLabel(scene, panelHandle, "FullscreenLabel", "Fullscreen", "UI.Settings.Fullscreen",
+        CreateLabel(scene, panelHandle, "FullscreenLabel", "Fullscreen", "UI_SETTINGS_FULLSCREEN",
             { labelX, y }, { labelW, rowH });
         menu.fullscreenToggle = CreateToggle(scene, panelHandle, kFullscreenToggleName,
             { controlX, y + 3.0f }, { 32.0f, 32.0f });
         y += rowStep;
 
         // VSync
-        CreateLabel(scene, panelHandle, "VSyncLabel", "VSync", "UI.Settings.VSync",
+        CreateLabel(scene, panelHandle, "VSyncLabel", "VSync", "UI_SETTINGS_VSYNC",
             { labelX, y }, { labelW, rowH });
         menu.vsyncToggle = CreateToggle(scene, panelHandle, kVSyncToggleName,
             { controlX, y + 3.0f }, { 32.0f, 32.0f });
@@ -564,11 +565,11 @@ namespace Engine
             SceneEntityReference* targetRef;
         };
         const std::array<SliderRow, 5> sliderRows = {{
-            { "MasterVolumeLabel", "Master Volume", "UI.Settings.MasterVolume", kMasterSliderName, &menu.masterVolumeSlider },
-            { "BGMVolumeLabel", "BGM Volume", "UI.Settings.BGMVolume", kBgmSliderName, &menu.bgmVolumeSlider },
-            { "SFXVolumeLabel", "SFX Volume", "UI.Settings.SFXVolume", kSfxSliderName, &menu.sfxVolumeSlider },
-            { "UIVolumeLabel", "UI Volume", "UI.Settings.UIVolume", kUiSliderName, &menu.uiVolumeSlider },
-            { "VoiceVolumeLabel", "Voice Volume", "UI.Settings.VoiceVolume", kVoiceSliderName, &menu.voiceVolumeSlider }
+            { "MasterVolumeLabel", "Master Volume", "UI_SETTINGS_MASTER_VOLUME", kMasterSliderName, &menu.masterVolumeSlider },
+            { "BGMVolumeLabel", "BGM Volume", "UI_SETTINGS_BGM_VOLUME", kBgmSliderName, &menu.bgmVolumeSlider },
+            { "SFXVolumeLabel", "SFX Volume", "UI_SETTINGS_SFX_VOLUME", kSfxSliderName, &menu.sfxVolumeSlider },
+            { "UIVolumeLabel", "UI Volume", "UI_SETTINGS_UI_VOLUME", kUiSliderName, &menu.uiVolumeSlider },
+            { "VoiceVolumeLabel", "Voice Volume", "UI_SETTINGS_VOICE_VOLUME", kVoiceSliderName, &menu.voiceVolumeSlider }
         }};
 
         for (const auto& row : sliderRows)
@@ -585,13 +586,13 @@ namespace Engine
         constexpr float btnW = 140.0f;
         constexpr float btnH = 44.0f;
         menu.resetButton = CreateButton(scene, panelHandle, kResetButtonName,
-            "Defaults", "UI.Settings.Defaults", { 40.0f, btnY }, { btnW, btnH }, { 0.30f, 0.32f, 0.38f, 1.0f });
+            "Defaults", "UI_SETTINGS_DEFAULTS", { 40.0f, btnY }, { btnW, btnH }, { 0.30f, 0.32f, 0.38f, 1.0f });
         menu.controlsButton = CreateButton(scene, panelHandle, kControlsButtonName,
-            "Controls", "UI.Settings.Controls", { 200.0f, btnY }, { btnW, btnH }, { 0.28f, 0.34f, 0.42f, 1.0f });
+            "Controls", "UI_SETTINGS_CONTROLS", { 200.0f, btnY }, { btnW, btnH }, { 0.28f, 0.34f, 0.42f, 1.0f });
         menu.applyButton = CreateButton(scene, panelHandle, kApplyButtonName,
-            "Apply", "UI.Settings.Apply", { 424.0f, btnY }, { btnW, btnH }, { 0.22f, 0.52f, 0.88f, 1.0f });
+            "Apply", "UI_SETTINGS_APPLY", { 424.0f, btnY }, { btnW, btnH }, { 0.22f, 0.52f, 0.88f, 1.0f });
         menu.closeButton = CreateButton(scene, panelHandle, kCloseButtonName,
-            "Close", "UI.Settings.Close", { 580.0f, btnY }, { btnW, btnH }, { 0.38f, 0.26f, 0.26f, 1.0f });
+            "Close", "UI_SETTINGS_CLOSE", { 580.0f, btnY }, { btnW, btnH }, { 0.38f, 0.26f, 0.26f, 1.0f });
 
         // 조작 키 리매핑 서브 패널 (초기 숨김, 기존 위젯 좌표/동작 비간섭)
         Entity& controlsPanel = CreateUIEntity(scene, canvasHandle, kControlsPanelName, panelPos, panelSize, 20);
@@ -604,7 +605,7 @@ namespace Engine
             cpImage.raycastTarget = true;
         }
 
-        CreateLabel(scene, controlsPanelHandle, "ControlsTitleLabel", "Key Bindings", "UI.Settings.ControlsTitle",
+        CreateLabel(scene, controlsPanelHandle, "ControlsTitleLabel", "Key Bindings", "UI_SETTINGS_CONTROLS_TITLE",
             { 32.0f, 20.0f }, { 696.0f, 44.0f }, 30, EUITextAlignment::Center);
 
         Entity& controlsList = CreateUIEntity(scene, controlsPanelHandle, kControlsListContainerName,
@@ -622,9 +623,9 @@ namespace Engine
         }
 
         menu.controlsResetButton = CreateButton(scene, controlsPanelHandle, kControlsResetButtonName,
-            "Reset Controls", "UI.Settings.ResetControls", { 40.0f, btnY }, { 180.0f, btnH }, { 0.30f, 0.32f, 0.38f, 1.0f });
+            "Reset Controls", "UI_SETTINGS_RESET_CONTROLS", { 40.0f, btnY }, { 180.0f, btnH }, { 0.30f, 0.32f, 0.38f, 1.0f });
         menu.controlsBackButton = CreateButton(scene, controlsPanelHandle, kControlsBackButtonName,
-            "Back", "UI.Settings.Back", { 580.0f, btnY }, { btnW, btnH }, { 0.38f, 0.26f, 0.26f, 1.0f });
+            "Back", "UI_SETTINGS_BACK", { 580.0f, btnY }, { btnW, btnH }, { 0.38f, 0.26f, 0.26f, 1.0f });
 
         UISettingsMenuSystem::SyncFromManager(scene, canvasHandle);
         return &canvasEntity;

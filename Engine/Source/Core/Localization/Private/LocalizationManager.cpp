@@ -4,6 +4,14 @@
 #include "PlatformPath.h"
 #include "PakArchive.h"
 
+namespace
+{
+	bool IsGraphNodeFormat(std::string_view key)
+	{
+		return key.starts_with("NODE_REFLECTED_PROPERTY_") || key.starts_with("NODE_VARIABLE_");
+	}
+}
+
 IMPLEMENT_SINGLETON(LocalizationManager)
 
 #pragma region Constructor&Destructor
@@ -122,6 +130,27 @@ string LocalizationManager::GetText(std::string_view key, std::string_view fallb
 	if (const string* text = FindText(key))
 		return *text;
 
+	// Graph diagnostics and generated node labels carry runtime text after their key.
+	const bool isNodeFormat = IsGraphNodeFormat(key);
+	if (isNodeFormat || key.starts_with("GRAPH_ERROR_"))
+	{
+		const auto separator = key.find(": ");
+		if (separator != std::string_view::npos)
+		{
+			if (const string* format = FindText(key.substr(0, separator)))
+			{
+				if (!isNodeFormat) return *format + string(key.substr(separator));
+				string label = *format;
+				const auto placeholder = label.find("{}");
+				if (placeholder == string::npos) return label;
+				const auto subject = key.substr(separator + 2);
+				const auto* translation = key.starts_with("NODE_REFLECTED_PROPERTY_") ? FindText(subject) : nullptr;
+				label.replace(placeholder, 2, translation ? std::string_view(*translation) : subject);
+				return label;
+			}
+		}
+	}
+
 	return string(fallback);
 }
 
@@ -132,6 +161,8 @@ string LocalizationManager::GetText(const wstring& key) const
 
 LocalizedText LocalizationManager::GetTextForDisplay(std::string_view key) const
 {
+	if (IsGraphNodeFormat(key) && key.find(": ") != std::string_view::npos)
+		return LocalizedText(nullptr, GetText(key));
 	return LocalizedText(FindText(key), key);
 }
 
@@ -166,7 +197,7 @@ void LocalizationManager::RebuildReverseMaps() const
 
 		for (const auto& [key, korText] : korMap)
 		{
-			if (korText.empty()) continue;
+			if (korText.empty() || IsGraphNodeFormat(key)) continue;
 			auto it = engMap.find(key);
 			if (it == engMap.end() || it->second.empty()) continue;
 

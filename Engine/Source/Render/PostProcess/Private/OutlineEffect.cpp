@@ -61,13 +61,13 @@ namespace
 }
 
 OutlineEffect::OutlineEffect()
-	: IPostProcessEffect(L"Outline", "POST_PROCESS_OUTLINE")
+	: IPostProcessEffect(L"Outline", "EFFECT_POST_PROCESS_OUTLINE")
 {
-	AddFloat("Thickness", 1.0f, 0.5f, 5.0f, "OUTLINE_THICKNESS");
-	AddFloat("DepthThreshold", 0.1f, 0.001f, 2.0f, "OUTLINE_DEPTH_THRESHOLD");
-	AddFloat("NormalThreshold", 0.4f, 0.01f, 2.0f, "OUTLINE_NORMAL_THRESHOLD");
-	AddFloat4("OutlineColor", vec4(0.0f, 0.0f, 0.0f, 1.0f), "OUTLINE_COLOR", true);
-	AddFloat("Intensity", 1.0f, 0.0f, 1.0f, "OUTLINE_INTENSITY");
+	AddFloat("Thickness", 1.0f, 0.5f, 5.0f, "PROP_POST_PROCESS_OUTLINE_THICKNESS");
+	AddFloat("DepthThreshold", 0.1f, 0.001f, 2.0f, "PROP_POST_PROCESS_OUTLINE_DEPTH_THRESHOLD");
+	AddFloat("NormalThreshold", 0.4f, 0.01f, 2.0f, "PROP_POST_PROCESS_OUTLINE_NORMAL_THRESHOLD");
+	AddFloat4("OutlineColor", vec4(0.0f, 0.0f, 0.0f, 1.0f), "PROP_POST_PROCESS_OUTLINE_COLOR", true);
+	AddFloat("Intensity", 1.0f, 0.0f, 1.0f, "PROP_POST_PROCESS_OUTLINE_INTENSITY");
 	SyncSettings();
 }
 

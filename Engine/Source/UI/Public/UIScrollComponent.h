@@ -9,10 +9,12 @@ namespace Engine
     {
         REFLECT_BODY()
 
-        PROPERTY(EDITABLE, DISPLAY_NAME("PROP_UI_SCROLL_WHEEL_STEP"), RANGE(1, 512, 1))
+        PROPERTY(EDITABLE, DISPLAY_NAME("PROP_UI_SCROLL_WHEEL_STEP"), RANGE(1, 512, 1),
+            CATEGORY("CATEGORY_INTERACTION"))
         float wheelStep = 40.0f;
 
-        PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_UI_SCROLL_SHOW_SCROLLBAR"))
+        PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_UI_SCROLL_SHOW_SCROLLBAR"),
+            CATEGORY("CATEGORY_UI_APPEARANCE"))
         bool showScrollbar = true;
 
         float offset = 0.0f; // Transient canvas-local pixel position.

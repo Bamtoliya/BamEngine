@@ -53,3 +53,11 @@ EditorCommon,DimensionSeparator,x,×
 EditorCommon,Cut,Cut,잘라내기
 EditorCommon,File,File,파일
 EditorCommon,Path,Path,경로
+EditorCommon,TypeBool,Bool,불리언
+EditorCommon,TypeInt,Int,정수
+EditorCommon,TypeFloat,Float,실수
+EditorCommon,TypeFloat2,Float2,실수 벡터 2
+EditorCommon,TypeFloat3,Float3,실수 벡터 3
+EditorCommon,TypeFloat4,Float4,실수 벡터 4
+EditorCommon,TypeString,String,문자열
+EditorCommon,TypeObject,Object,객체

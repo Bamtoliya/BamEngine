@@ -8,6 +8,7 @@
 #include "Functions.h"
 #include "InputActionSettings.h"
 #include "InputManager.h"
+#include "LocalizationManager.h"
 #include "PakArchive.h"
 #include "PlatformPath.h"
 #include "ProjectDescriptor.h"
@@ -36,12 +37,39 @@
 #include <atomic>
 #include <thread>
 #include <unordered_set>
+#include <utility>
 
 namespace
 {
     namespace fs = std::filesystem;
     using Path = Engine::PlatformPath;
     using PackageJson = glz::generic_u64;
+    using ProgressText = decltype(Editor::ClientPackageInput::ProgressText);
+
+    template<typename... Args>
+    std::string PackageText(const ProgressText& messages, std::string_view key, std::string_view fallback, Args&&... args)
+    {
+        std::string text(fallback);
+        if (const auto found = messages.find(key); found != messages.end())
+        {
+            const auto start = fallback.find_first_not_of(" \n");
+            const auto end = fallback.find_last_not_of(" \n");
+            text.replace(start, end - start + 1, found->second);
+        }
+        if constexpr (sizeof...(Args) == 0)
+            return text;
+        else
+        {
+            try
+            {
+                return fmt::format(fmt::runtime(text), args...);
+            }
+            catch (const fmt::format_error&)
+            {
+                return fmt::format(fmt::runtime(fallback), args...);
+            }
+        }
+    }
 
     constexpr const wchar_t* CoreRuntimeBinaries[] = {
         L"Client.exe", L"Engine.dll", L"SDL3.dll", L"fmod.dll",
@@ -228,14 +256,15 @@ namespace
     }
 
     void PublishPackage(const Editor::ClientPackageDestination& destination, const fs::path& staging,
-        const fs::path& backup, std::string& output)
+        const fs::path& backup, std::string& output, const ProgressText& messages)
     {
         if (ReadPackageIdentity(destination.Directory) != destination.ExistingPackage)
             throw std::runtime_error("Export destination changed after selection: " + DisplayPath(destination.Directory));
 
         if (destination.ExistingPackage)
         {
-            output += "Previous package: " + DisplayPath(backup) + '\n';
+            output += PackageText(messages, "BuildProfile.PackagePreviousPackage",
+                "Previous package: {}\n", DisplayPath(backup));
             MovePackage(destination.Directory, backup, "Could not move the previous package aside");
         }
         try
@@ -249,9 +278,11 @@ namespace
             if (destination.ExistingPackage)
             {
                 if (MoveFileW(backup.c_str(), destination.Directory.c_str()))
-                    output += "Previous package restored.\n";
+                    output += PackageText(messages, "BuildProfile.PackagePreviousRestored",
+                        "Previous package restored.\n");
                 else
-                    output += "Could not restore previous package. It is available at: " + DisplayPath(backup) + '\n';
+                    output += PackageText(messages, "BuildProfile.PackagePreviousRestoreFailed",
+                        "Could not restore previous package. It is available at: {}\n", DisplayPath(backup));
             }
             throw;
         }
@@ -363,29 +394,34 @@ namespace
                 ExcludedExamples.push_back(DisplayPath(relative));
         }
 
-        void Append(std::string_view label, std::string& output, bool dependencyBased = false) const
+        void Append(std::string_view label, std::string& output, bool dependencyBased, const ProgressText& messages) const
         {
-            output += fmt::format("{}: {} files / {} bytes staged\n", label,
+            output += PackageText(messages, "BuildProfile.PackageStagedFiles",
+                "{}: {} files / {} bytes staged\n", label,
                 Identified.Count + Unclassified.Count, Identified.Bytes + Unclassified.Bytes);
-            output += fmt::format("  Known dependencies: {} files / {} bytes\n", Identified.Count, Identified.Bytes);
+            output += PackageText(messages, "BuildProfile.PackageKnownDependencies",
+                "  Known dependencies: {} files / {} bytes\n", Identified.Count, Identified.Bytes);
             for (const auto& example : IdentifiedExamples)
                 output += "    " + example + '\n';
             if (dependencyBased)
             {
                 if (Unclassified.Count > 0)
                 {
-                    output += fmt::format("  Unclassified staged files: {} files / {} bytes\n",
+                    output += PackageText(messages, "BuildProfile.PackageUnclassifiedFiles",
+                "  Unclassified staged files: {} files / {} bytes\n",
                         Unclassified.Count, Unclassified.Bytes);
                     for (const auto& example : UnclassifiedExamples)
                         output += "    " + example + '\n';
                 }
-                output += fmt::format("  Excluded unreferenced runtime resources: {} files / {} bytes\n",
+                output += PackageText(messages, "BuildProfile.PackageExcludedResources",
+                "  Excluded unreferenced runtime resources: {} files / {} bytes\n",
                     Excluded.Count, Excluded.Bytes);
                 for (const auto& example : ExcludedExamples)
                     output += "    " + example + '\n';
                 return;
             }
-            output += fmt::format("  Dependencies not yet identified: {} files / {} bytes\n",
+            output += PackageText(messages, "BuildProfile.PackageUnidentifiedDependencies",
+                "  Dependencies not yet identified: {} files / {} bytes\n",
                 Unclassified.Count, Unclassified.Bytes);
             for (const auto& example : UnclassifiedExamples)
                 output += "    " + example + '\n';
@@ -1182,7 +1218,7 @@ namespace Editor
     }
 
     ClientPackageManifest BuildClientPakArchives(const ClientPakBuildOptions& options,
-        const std::function<void(std::string_view)>& onOutput)
+        const std::function<void(std::string_view)>& onOutput, const ProgressText& messages)
     {
         const auto emit = [&](std::string_view text)
             {
@@ -1212,11 +1248,13 @@ namespace Editor
         const auto enginePakPath = contentDirectory / "Engine.bampak";
         const auto projectPakPath = contentDirectory / "Project.bampak";
 
-        emit(fmt::format("Writing Content/Engine.bampak ({} entries)...\n", engineWriter.GetEntryCount()));
+        emit(PackageText(messages, "BuildProfile.PackageWritingArchive",
+            "Writing {} ({} entries)...\n", "Content/Engine.bampak", engineWriter.GetEntryCount()));
         if (engineWriter.WriteToFile(enginePakPath) != Engine::EResult::Success)
             throw std::runtime_error("Failed to write Content/Engine.bampak: " + DisplayPath(enginePakPath));
 
-        emit(fmt::format("Writing Content/Project.bampak ({} entries)...\n", projectWriter.GetEntryCount()));
+        emit(PackageText(messages, "BuildProfile.PackageWritingArchive",
+            "Writing {} ({} entries)...\n", "Content/Project.bampak", projectWriter.GetEntryCount()));
         if (projectWriter.WriteToFile(projectPakPath) != Engine::EResult::Success)
             throw std::runtime_error("Failed to write Content/Project.bampak: " + DisplayPath(projectPakPath));
 
@@ -1240,7 +1278,8 @@ namespace Editor
         routeRequiredUri(options.StartupManifestUri);
         routeRequiredUri(options.RenderPipelineProfileUri);
 
-        emit("Verifying .bampak archives (header, index, required entries)...\n");
+        emit(PackageText(messages, "BuildProfile.PackageVerifyingArchives",
+            "Verifying .bampak archives (header, index, required entries)...\n"));
         VerifyPakArchive(enginePakPath, static_cast<std::uint64_t>(engineWriter.GetEntryCount()), requiredEngineUris, staging);
         VerifyPakArchive(projectPakPath, static_cast<std::uint64_t>(projectWriter.GetEntryCount()), requiredProjectUris, staging);
 
@@ -1309,12 +1348,16 @@ namespace Editor
         if (!verifiedManifest || !verifiedManifest->IntegrityVerified || verifiedManifest->Paks.size() != manifest.Paks.size())
             throw std::runtime_error("Staged Config/PackageManifest.json failed round-trip validation.");
 
-        emit(fmt::format("  Content/Engine.bampak: {} entries / {} bytes (FNV64: 0x{:016X})\n",
+        emit(PackageText(messages, "BuildProfile.PackageArchiveResult",
+            "  {}: {} entries / {} bytes (FNV64: 0x{:016X})\n", "Content/Engine.bampak",
             manifest.Paks[0].EntryCount, manifest.Paks[0].ByteSize, manifest.Paks[0].Hash64));
-        emit(fmt::format("  Content/Project.bampak: {} entries / {} bytes (FNV64: 0x{:016X})\n",
+        emit(PackageText(messages, "BuildProfile.PackageArchiveResult",
+            "  {}: {} entries / {} bytes (FNV64: 0x{:016X})\n", "Content/Project.bampak",
             manifest.Paks[1].EntryCount, manifest.Paks[1].ByteSize, manifest.Paks[1].Hash64));
-        emit(fmt::format("  Direct-file exceptions preserved: {}\n", manifest.DirectFileExceptions.size()));
-        emit("Wrote and verified Config/PackageManifest.json.\n");
+        emit(PackageText(messages, "BuildProfile.PackageDirectFilesPreserved",
+                "  Direct-file exceptions preserved: {}\n", manifest.DirectFileExceptions.size()));
+        emit(PackageText(messages, "BuildProfile.PackageManifestVerified",
+            "Wrote and verified Config/PackageManifest.json.\n"));
 
         return manifest;
     }
@@ -1359,6 +1402,61 @@ namespace Editor
     ClientPackageInput PrepareClientPackageInput(const fs::path& projectRoot, const ClientPackageRequest& request)
     {
         ClientPackageInput input;
+        // Capture translations on the host thread before starting the build worker.
+        if (Engine::LocalizationManager::IsCreated())
+        {
+            static constexpr std::string_view keys[] = {
+                "BuildProfile.IntegrityVerified", "BuildProfile.IntegrityFailed",
+                "BuildProfile.PackageExportSection",
+                "BuildProfile.PackageWritingArchive",
+                "BuildProfile.PackageVerifyingArchives",
+                "BuildProfile.PackageArchiveResult",
+                "BuildProfile.PackageDirectFilesPreserved",
+                "BuildProfile.PackageManifestVerified",
+                "BuildProfile.PackageAdditionalSceneIssue",
+                "BuildProfile.PackageAdditionalScene",
+                "BuildProfile.PackageRuntimeAssetIssue",
+                "BuildProfile.PackageExplicitRuntimeAsset",
+                "BuildProfile.PackageStaging",
+                "BuildProfile.PackageStagingBinaries",
+                "BuildProfile.PackageStagingReferencedAssets",
+                "BuildProfile.PackageStagingRequiredEngine",
+                "BuildProfile.PackageStagingReferencedMounts",
+                "BuildProfile.PackageStagingAllAssets",
+                "BuildProfile.PackageStagingAllEngine",
+                "BuildProfile.PackageGameplayVerified",
+                "BuildProfile.PackageBamPakSection",
+                "BuildProfile.PackageSummary",
+                "BuildProfile.PackagePublishing",
+                "BuildProfile.PackageExported",
+                "BuildProfile.PackageExecutable",
+                "BuildProfile.PackageInventorySection",
+                "BuildProfile.PackageSelectivePolicy",
+                "BuildProfile.PackageFullPolicy",
+                "BuildProfile.PackageProjectAssets",
+                "BuildProfile.PackageEngineResources",
+                "BuildProfile.PackageExternalMounts",
+                "BuildProfile.PackageStagedFiles",
+                "BuildProfile.PackageKnownDependencies",
+                "BuildProfile.PackageUnclassifiedFiles",
+                "BuildProfile.PackageExcludedResources",
+                "BuildProfile.PackageUnidentifiedDependencies",
+                "BuildProfile.PackageRuntimeBinaries",
+                "BuildProfile.PackageSceneReferenceIssue",
+                "BuildProfile.PackageStartupManifest",
+                "BuildProfile.PackageRenderProfile",
+                "BuildProfile.PackagePreviousPackage",
+                "BuildProfile.PackagePreviousRestored",
+                "BuildProfile.PackagePreviousRestoreFailed",
+            };
+            const auto& localization = Engine::LocalizationManager::Get();
+            for (auto key : keys)
+            {
+                auto text = localization.GetText(key);
+                if (text != key)
+                    input.ProgressText.emplace(key, std::move(text));
+            }
+        }
         const auto settingsPath = projectRoot / "Config" / "Project.json";
         input.RequiredActions = ReadPackageGameplayActions(settingsPath, request);
         const auto config = ReadPackageProjectSettings(settingsPath);
@@ -1418,6 +1516,7 @@ namespace Editor
     void ExportClientPackage(const fs::path& projectRoot, const fs::path& binDirectory,
         const ClientPackageRequest& request, const ClientPackageInput& input, const std::function<void(std::string_view)>& onOutput)
     {
+        const auto& messages = input.ProgressText;
         const auto emit = [&](std::string_view text) {
             if (onOutput) onOutput(text);
             };
@@ -1437,10 +1536,9 @@ namespace Editor
         {
             for (const auto& issue : issues)
             {
-                output += "Scene reference issue: " + DisplayPath(issue.SourceFile);
-                if (!issue.TargetReference.empty())
-                    output += " -> " + issue.TargetReference;
-                output += '\n';
+                const auto reference = issue.TargetReference.empty() ? std::string{} : " -> " + issue.TargetReference;
+                output += PackageText(messages, "BuildProfile.PackageSceneReferenceIssue",
+                    "Scene reference issue: {}{}\n", DisplayPath(issue.SourceFile), reference);
             }
             emit(output);
             throw std::runtime_error("Scene reference validation failed.");
@@ -1455,11 +1553,13 @@ namespace Editor
             std::vector<fs::path> dependencies;
             const auto sceneIssues = AssetReferenceValidator::ValidateBuildScene(additionalScene, &dependencies);
             for (const auto& issue : sceneIssues)
-                emit(fmt::format("Additional scene reference issue: {} -> {}\n", DisplayPath(issue.SourceFile), issue.TargetReference));
+                emit(PackageText(messages, "BuildProfile.PackageAdditionalSceneIssue",
+                "Additional scene reference issue: {} -> {}\n", DisplayPath(issue.SourceFile), issue.TargetReference));
             if (!sceneIssues.empty())
                 throw std::runtime_error("Additional scene reference validation failed: " + uri);
             additionalSceneReferences.insert(additionalSceneReferences.end(), dependencies.begin(), dependencies.end());
-            emit(fmt::format("Additional scene: {}\n", uri));
+            emit(PackageText(messages, "BuildProfile.PackageAdditionalScene",
+                "Additional scene: {}\n", uri));
         }
         auto runtimeAssetUris = input.RuntimeAssets;
         for (const auto& uri : request.AdditionalAssets)
@@ -1474,12 +1574,14 @@ namespace Editor
             std::vector<fs::path> dependencies;
             const auto assetIssues = AssetReferenceValidator::ValidateBuildAsset(file, &dependencies);
             for (const auto& issue : assetIssues)
-                emit(fmt::format("Runtime asset reference issue: {} -> {}\n", DisplayPath(issue.SourceFile), issue.TargetReference));
+                emit(PackageText(messages, "BuildProfile.PackageRuntimeAssetIssue",
+                "Runtime asset reference issue: {} -> {}\n", DisplayPath(issue.SourceFile), issue.TargetReference));
             if (!assetIssues.empty())
                 throw std::runtime_error("Runtime asset reference validation failed: " + uri);
             additionalFiles.push_back(file);
             runtimeAssetReferences.insert(runtimeAssetReferences.end(), dependencies.begin(), dependencies.end());
-            emit(fmt::format("Explicit runtime asset: {}\n", uri));
+            emit(PackageText(messages, "BuildProfile.PackageExplicitRuntimeAsset",
+                "Explicit runtime asset: {}\n", uri));
         }
 
         const auto executableName = Engine::Utf8ToPath(request.ProgramName + ".exe");
@@ -1539,8 +1641,9 @@ namespace Editor
         if (!fs::create_directory(staging))
             throw std::runtime_error("Could not create a fresh staging folder: " + DisplayPath(staging));
 
-        emit(fmt::format("Staging: {}\n", DisplayPath(staging)));
-        emit("Staging runtime binaries...\n");
+        emit(PackageText(messages, "BuildProfile.PackageStaging",
+                "Staging: {}\n", DisplayPath(staging)));
+        emit(PackageText(messages, "BuildProfile.PackageStagingBinaries", "Staging runtime binaries...\n"));
         PackageFileStats binaries;
         for (const auto& [sourcePath, targetName] : runtimeBinarySources)
         {
@@ -1592,14 +1695,17 @@ namespace Editor
             std::set<fs::path, PackageResourceInventory::PathLess> stagedProjectRelatives;
             std::set<fs::path, PackageResourceInventory::PathLess> stagedEngineRelatives;
 
-            emit("Staging referenced project assets (dependency-based, parallel)...\n");
+            emit(PackageText(messages, "BuildProfile.PackageStagingReferencedAssets",
+                "Staging referenced project assets (dependency-based, parallel)...\n"));
             StageSelectedResources(assetRoot, stagedAssets, selectedProjectFiles, projectInventory, stagedProjectRelatives);
-            emit("Staging required engine resources (dependency-based, parallel)...\n");
+            emit(PackageText(messages, "BuildProfile.PackageStagingRequiredEngine",
+                "Staging required engine resources (dependency-based, parallel)...\n"));
             StageSelectedResources(engineRoot, stagedEngine, selectedEngineFiles, engineInventory, stagedEngineRelatives);
 
             if (!selectedMountFiles.empty())
             {
-                emit("Staging referenced external mount assets (dependency-based, parallel)...\n");
+                emit(PackageText(messages, "BuildProfile.PackageStagingReferencedMounts",
+                    "Staging referenced external mount assets (dependency-based, parallel)...\n"));
                 std::set<fs::path, PackageResourceInventory::PathLess> stagedMountRelatives;
                 std::vector<FileCopyTask> mountTasks;
                 std::unordered_set<std::wstring> mountDirs;
@@ -1627,9 +1733,11 @@ namespace Editor
         }
         else
         {
-            emit("Staging project assets (full scan, parallel)...\n");
+            emit(PackageText(messages, "BuildProfile.PackageStagingAllAssets",
+                "Staging project assets (full scan, parallel)...\n"));
             CopyRuntimeResources(assetRoot, stagedAssets, projectInventory, true);
-            emit("Staging engine resources (full scan, parallel)...\n");
+            emit(PackageText(messages, "BuildProfile.PackageStagingAllEngine",
+                "Staging engine resources (full scan, parallel)...\n"));
             CopyRuntimeResources(engineRoot, stagedEngine, engineInventory);
         }
 
@@ -1671,8 +1779,9 @@ namespace Editor
         for (const auto& source : startupPipeline.Files)
             ensureStaged(source);
 
-        output += "Startup manifest: " + std::string(startupPipeline.InEngine ? "Engine://" : "Project://") +
-            DisplayPath(startupPipeline.RelativePath) + '\n';
+        output += PackageText(messages, "BuildProfile.PackageStartupManifest", "Startup manifest: {}{}\n",
+            startupPipeline.InEngine ? "Engine://" : "Project://",
+            DisplayPath(startupPipeline.RelativePath));
         emit(output);
         output.clear();
 
@@ -1698,8 +1807,9 @@ namespace Editor
             if (reloaded != packageProfile.Profile)
                 throw std::runtime_error("The render profile changed during export: " + DisplayPath(stagedProfile));
             VerifyRenderProfileResources(profileResources, stagedEngine);
-            output += "Render profile: " + std::string(packageProfile.InEngine ? "Engine://" : "Project://") +
-                DisplayPath(packageProfile.RelativePath) + '\n';
+            output += PackageText(messages, "BuildProfile.PackageRenderProfile", "Render profile: {}{}\n",
+                packageProfile.InEngine ? "Engine://" : "Project://",
+                DisplayPath(packageProfile.RelativePath));
             emit(output);
             output.clear();
         }
@@ -1726,7 +1836,8 @@ namespace Editor
 
             if (ReadPackageConfigFile(stagedInput) != input.Contents)
                 throw std::runtime_error("Staged input settings differ from the validated input: " + DisplayPath(stagedInput));
-            emit("Verified required Gameplay actions in staged Config/InputActions.json.\n");
+            emit(PackageText(messages, "BuildProfile.PackageGameplayVerified",
+                "Verified required Gameplay actions in staged Config/InputActions.json.\n"));
         }
         else if (const auto sourceInput = projectRoot / "Config" / "InputActions.json"; fs::is_regular_file(sourceInput))
         {
@@ -1741,7 +1852,7 @@ namespace Editor
 
         if (request.PackAssetsIntoBamPak)
         {
-            emit("\n[BamPak Packaging]\n");
+            emit(PackageText(messages, "BuildProfile.PackageBamPakSection", "\n[BamPak Packaging]\n"));
             ClientPakBuildOptions pakOptions;
             pakOptions.StagingDirectory = staging;
             pakOptions.StartupSceneUri = "Project://" + DisplayPath(startupSceneRelative);
@@ -1780,7 +1891,7 @@ namespace Editor
             pakOptions.HasInputActionsConfig = fs::is_regular_file(stagedInput);
             pakOptions.PrunePackedLooseFiles = true;
 
-            const auto manifest = BuildClientPakArchives(pakOptions, emit);
+            const auto manifest = BuildClientPakArchives(pakOptions, emit, messages);
             std::uint64_t totalEntries = 0;
             std::uint64_t totalBytes = 0;
             for (const auto& pak : manifest.Paks)
@@ -1788,20 +1899,28 @@ namespace Editor
                 totalEntries += pak.EntryCount;
                 totalBytes += pak.ByteSize;
             }
-            emit(fmt::format("BamPak summary: {} archives, {} entries, {} bytes, integrity: {}\n",
+            emit(PackageText(messages, "BuildProfile.PackageSummary",
+                "BamPak summary: {} archives, {} entries, {} bytes, integrity: {}\n",
                 manifest.Paks.size(), totalEntries, totalBytes,
-                manifest.IntegrityVerified ? "VERIFIED" : "FAILED"));
+                manifest.IntegrityVerified ? PackageText(messages, "BuildProfile.IntegrityVerified", "VERIFIED")
+                    : PackageText(messages, "BuildProfile.IntegrityFailed", "FAILED")));
         }
 
-        output += "\n[Package inventory]\n";
+        output += PackageText(messages, "BuildProfile.PackageInventorySection", "\n[Package inventory]\n");
         output += request.OnlyReferencedAssets
-            ? "Current collection policy: dependency-based selective packaging. Listed paths are examples.\n"
-            : "Current collection policy: full runtime resource scan. Listed paths are examples.\n";
-        projectInventory.Append("Project assets", output, request.OnlyReferencedAssets);
-        engineInventory.Append("Engine resources", output, request.OnlyReferencedAssets);
+            ? PackageText(messages, "BuildProfile.PackageSelectivePolicy",
+                "Current collection policy: dependency-based selective packaging. Listed paths are examples.\n")
+            : PackageText(messages, "BuildProfile.PackageFullPolicy",
+                "Current collection policy: full runtime resource scan. Listed paths are examples.\n");
+        projectInventory.Append(PackageText(messages, "BuildProfile.PackageProjectAssets", "Project assets"),
+            output, request.OnlyReferencedAssets, messages);
+        engineInventory.Append(PackageText(messages, "BuildProfile.PackageEngineResources", "Engine resources"),
+            output, request.OnlyReferencedAssets, messages);
         if (!Path::GetContentMounts().empty())
-            mountInventory.Append("External mount assets", output, request.OnlyReferencedAssets);
-        output += fmt::format("Runtime binaries: {} files / {} bytes\n", binaries.Count, binaries.Bytes);
+            mountInventory.Append(PackageText(messages, "BuildProfile.PackageExternalMounts", "External mount assets"),
+            output, request.OnlyReferencedAssets, messages);
+        output += PackageText(messages, "BuildProfile.PackageRuntimeBinaries",
+                "Runtime binaries: {} files / {} bytes\n", binaries.Count, binaries.Bytes);
         for (const auto& [sourcePath, targetName] : runtimeBinarySources)
         {
             output += "    " + DisplayPath(targetName) + '\n';
@@ -1812,12 +1931,14 @@ namespace Editor
         const auto inspected = InspectClientPackageDestination(projectRoot, request);
         if (inspected.Directory != destination || inspected.ExistingPackage != request.Destination.ExistingPackage)
             throw std::runtime_error("Export destination changed during the build: " + DisplayPath(destination));
-        emit("Publishing package...\n");
-        PublishPackage(request.Destination, staging, backup, output);
+        emit(PackageText(messages, "BuildProfile.PackagePublishing", "Publishing package...\n"));
+        PublishPackage(request.Destination, staging, backup, output, messages);
         emit(output);
         output.clear();
 
-        emit(fmt::format("Exported package: {}\n", DisplayPath(destination)));
-        emit(fmt::format("Executable: {}\n", DisplayPath(destination / executableName)));
+        emit(PackageText(messages, "BuildProfile.PackageExported",
+                "Exported package: {}\n", DisplayPath(destination)));
+        emit(PackageText(messages, "BuildProfile.PackageExecutable",
+                "Executable: {}\n", DisplayPath(destination / executableName)));
     }
 }

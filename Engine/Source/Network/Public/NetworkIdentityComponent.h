@@ -16,11 +16,11 @@ namespace Engine
             Network::NetId NetworkId = Network::InvalidNetId;
 
         // 이 엔티티의 소유 권한을 가진 클라이언트 ID (0 = Server Owned)
-        PROPERTY(EDITABLE, DISPLAY_NAME("PROP_OWNER_CLIENT_ID"))
+        PROPERTY(EDITABLE, DISPLAY_NAME("PROP_OWNER_CLIENT_ID"), CATEGORY("CATEGORY_NETWORK"))
             Network::ClientId OwnerClientId = Network::ServerClientId;
 
         // 클라이언트 월드에 스폰하지 않는 서버 전용 엔티티 여부
-        PROPERTY(EDITABLE, DISPLAY_NAME("PROP_IS_SERVER_ONLY"))
+        PROPERTY(EDITABLE, DISPLAY_NAME("PROP_IS_SERVER_ONLY"), CATEGORY("CATEGORY_NETWORK"))
             bool IsServerOnly = false;
 
         // 로컬 플레이어가 직접 조작하는 엔티티인지 판별 (클라이언트 ID 비교)

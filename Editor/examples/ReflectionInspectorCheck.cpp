@@ -19,6 +19,7 @@
 #include "PlatformPath.h"
 #include "RectTransformComponent.h"
 #include "ParticleEffect.h"
+#include "SpringArmComponent.h"
 
 namespace Editor::Detail
 {
@@ -776,6 +777,34 @@ namespace
         const auto* emitterType = registry.GetRegistry().FindType<Engine::ParticleEmitterData>();
         if (!emitterType || !check(*emitterType, reflection::ObjectView::From(emitter)))
             return Fail("ParticleEmitterData has an invalid EDITCONDITION.");
+
+        const auto* friction = emitterType->FindProperty("friction");
+        const auto* subUVCycles = emitterType->FindProperty("subUVCycles");
+        if (!friction || !subUVCycles) return Fail("Particle visibility properties are missing.");
+        const auto isShown = [&](const reflection::PropertyInfo& property)
+            {
+                return Editor::EvaluateEditCondition(property, *emitterType,
+                    reflection::ObjectView::From(emitter), &registry.GetRegistry()).Met;
+            };
+        emitter.collisionMode = Engine::EParticleCollisionMode::FloorPlane;
+        for (const auto response : { Engine::EParticleCollisionResponse::Bounce, Engine::EParticleCollisionResponse::Slide,
+            Engine::EParticleCollisionResponse::Stop, Engine::EParticleCollisionResponse::DieOnContact })
+        {
+            emitter.collisionResponse = response;
+            const bool usesFriction = response == Engine::EParticleCollisionResponse::Bounce ||
+                response == Engine::EParticleCollisionResponse::Slide;
+            if (isShown(*friction) != usesFriction) return Fail("Particle friction visibility does not match collision response.");
+        }
+        emitter.collisionMode = Engine::EParticleCollisionMode::None;
+        emitter.collisionResponse = Engine::EParticleCollisionResponse::Bounce;
+        if (isShown(*friction)) return Fail("Particle friction is visible with collisions disabled.");
+
+        if (isShown(*subUVCycles)) return Fail("SubUV cycles are visible for a single-frame sheet.");
+        emitter.subUVColumns = 2;
+        if (!isShown(*subUVCycles)) return Fail("SubUV cycles are hidden for a multi-column sheet.");
+        emitter.subUVColumns = 1;
+        emitter.subUVRows = 2;
+        if (!isShown(*subUVCycles)) return Fail("SubUV cycles are hidden for a multi-row sheet.");
         return true;
     }
 
@@ -808,12 +837,19 @@ namespace
             static_cast<void>(localization.SetCurrentLanguage(language));
             for (const auto* key : { "CATEGORY_CORE", "CATEGORY_RENDER", "CATEGORY_PHYSICS_2D",
                 "CATEGORY_PHYSICS_3D", "STRUCT_CAMERA", "STRUCT_COLLIDER", "EditorCommon.General", "ResourcePicker.None",
-                "ResourcePicker.Clear", "ResourcePicker.Rejected", "Inspector.InvalidValue", "Inspector.AddValue" })
+                "ResourcePicker.Clear", "ResourcePicker.Rejected", "Inspector.InvalidValue", "Inspector.AddValue",
+                "CATEGORY_CAMERA_PROJECTION", "STRUCT_ANIMATION_IK", "Engine::ECameraType.Perspective",
+                "PROP_CLOUD_TRACING_MAX_DISTANCE", "PROP_TARGET_ARM_LENGTH" })
             {
                 const auto text = localization.GetText(std::string(key));
                 if (text.empty() || text == key) return Fail("An Inspector label is missing from generated catalogs.");
             }
         }
+        const auto* springArmType = registry.FindType<Engine::SpringArmComponent>();
+        const auto* armLength = springArmType ? springArmType->FindProperty("TargetArmLength") : nullptr;
+        const auto* targetOffset = springArmType ? springArmType->FindProperty("TargetOffset") : nullptr;
+        if (!armLength || !targetOffset) return Fail("Spring arm label test properties are missing.");
+
         auto* context = ImGui::CreateContext();
         auto& io = ImGui::GetIO();
         io.IniFilename = nullptr;
@@ -830,6 +866,7 @@ namespace
         Engine::NameComponent name;
         Engine::TagComponent tags;
         Engine::RigidBodyComponent rigidBody;
+        Engine::SpringArmComponent springArm;
         Editor::ReflectionObjectEditSettings settings;
         for (const auto language : { ELocalizationLanguage::English, ELocalizationLanguage::Korean })
         {
@@ -854,8 +891,13 @@ namespace
                 return changed;
             };
             if (draw(light) || draw(sprite) || draw(shape3D) || draw(shape2D) || draw(name) ||
-                draw(tags) || draw(rigidBody) || draw(std::as_const(sprite)))
+                draw(tags) || draw(rigidBody) || draw(std::as_const(sprite)) || draw(springArm))
                 return Fail("Drawing controls without input changed component data.");
+
+            const auto expectedLabel = localization.GetText("PROP_TARGET_ARM_LENGTH") + " (m)";
+            if (Editor::InspectorPropertyLabel(*armLength) != expectedLabel ||
+                Editor::InspectorPropertyLabel(*targetOffset) != localization.GetText("PROP_TARGET_OFFSET"))
+                return Fail("Inspector property units were not formatted correctly.");
         }
         if (!CheckInteractions(registry) || !CheckDragDrop(registry) ||
             !CheckCommonBoolDrawers(registry) || !CheckCommonFloatDrawers(registry))

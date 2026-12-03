@@ -752,19 +752,6 @@ namespace
 		return true;
 	}
 
-	std::string GetReflectionDrawerDisplayName(const reflection::Metadata& metadata, const std::string& fallback)
-	{
-		const auto* value = metadata.Find("DisplayName");
-		const auto* key = value != nullptr ? std::get_if<std::string>(value) : nullptr;
-
-		if (key == nullptr || key->empty())
-		{
-			return fallback;
-		}
-
-		return Editor::LocalizeInspectorText(*key);
-	}
-
 	std::string FormatReflectionDrawerValue(const reflection::ValueView& value, const reflection::Registry* registry)
 	{
 		if (const auto* text = value.Get<std::string>()) return *text;
@@ -1018,7 +1005,7 @@ namespace
 			if (!applicable) continue;
 
 			ImGui::PushID(property.Name.c_str());
-			const auto label = GetReflectionDrawerDisplayName(property.Metadata, property.Name);
+			const auto label = Editor::InspectorPropertyLabel(property);
 			bool canEdit = property.CanWrite() &&
 				GetReflectionDrawerBoolMetadata(property.Metadata, "Editable", false) &&
 				!GetReflectionDrawerBoolMetadata(property.Metadata, "ReadOnly", false);
@@ -1468,7 +1455,7 @@ namespace Editor
 
 		ImGui::PushID(type.QualifiedName.c_str());
 
-		const std::string displayName = GetReflectionDrawerDisplayName(type.Metadata, type.QualifiedName);
+		const std::string displayName = Editor::InspectorDisplayName(type.Metadata, type.QualifiedName);
 		bool open = false;
 		if (actions)
 		{
@@ -1592,7 +1579,7 @@ namespace Editor
 				for (const auto& property : type.Properties)
 				{
 					if (!isPropertyShown(property) || categoryOf(property) != category) continue;
-					const std::string displayName = GetReflectionDrawerDisplayName(property.Metadata, property.Name);
+					const std::string displayName = Editor::InspectorPropertyLabel(property);
 
 					const bool isNativeScriptSettings = object.Is<Engine::NativeScriptComponent>() && property.Name == "settingsByType";
 					if (property.IsContainer() && !isNativeScriptSettings)
@@ -2682,12 +2669,12 @@ namespace Editor
 						{
 							const int columns = canErase ? 3 : 2;
 							const std::string valueHeader = singleValueProp != nullptr
-								? GetReflectionDrawerDisplayName(singleValueProp->Metadata, singleValueProp->Name)
+								? Editor::InspectorPropertyLabel(*singleValueProp)
 								: LOCAL("EditorCommon.Value");
 							ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, ImVec2(fontSize * 0.3f, fontSize * 0.15f));
 							if (ImGui::BeginTable(tableId.c_str(), columns, tableFlags))
 							{
-								ImGui::TableSetupColumn("Key", ImGuiTableColumnFlags_WidthStretch, 0.35f);
+								ImGui::TableSetupColumn(LOCAL_CSTR("Inspector.MapKey"), ImGuiTableColumnFlags_WidthStretch, 0.35f);
 								ImGui::TableSetupColumn(valueHeader.c_str(), ImGuiTableColumnFlags_WidthStretch, 0.65f);
 								if (canErase)
 									ImGui::TableSetupColumn("##Actions", ImGuiTableColumnFlags_WidthFixed | ImGuiTableColumnFlags_NoResize, deleteWidth);
@@ -2826,7 +2813,7 @@ namespace Editor
 						{
 							const int columns = canErase ? 3 : 2;
 							const std::string valueHeader = singleElemProp != nullptr
-								? GetReflectionDrawerDisplayName(singleElemProp->Metadata, singleElemProp->Name)
+								? Editor::InspectorPropertyLabel(*singleElemProp)
 								: LOCAL("EditorCommon.Value");
 							ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, ImVec2(fontSize * 0.3f, fontSize * 0.15f));
 							if (ImGui::BeginTable(tableId.c_str(), columns, tableFlags))

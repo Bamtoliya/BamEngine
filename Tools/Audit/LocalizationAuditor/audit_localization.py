@@ -19,6 +19,7 @@ import sys
 import re
 import csv
 import argparse
+from bisect import bisect_right
 from itertools import chain
 from pathlib import Path
 
@@ -35,19 +36,27 @@ RE_DRAW_TEXT = re.compile(r'->(AddText)\s*\(')
 
 
 def nonlocal_key_positions(source: str):
-    """Action IDs and workspace keys are identifiers, not localization references."""
+    """Find literal arguments and return values used as internal identifiers."""
     positions = set()
-    calls = re.compile(r'\b(GetShortcutHint|ExecuteAction|CanExecuteAction|FindAction|GetActiveChord|'
-        r'SetSplitter|GetSplitter|ACTION_MENU_ITEM|DrawActionTooltip)\s*\(')
+    identifier_args = dict.fromkeys(('GetShortcutHint', 'ExecuteAction', 'CanExecuteAction', 'FindAction',
+        'GetActiveChord', 'SetSplitter', 'GetSplitter', 'registerResourceSave', 'registerAnimatorAlign'), 0)
+    identifier_args.update({'ACTION_MENU_ITEM': 1, 'DrawActionTooltip': 1, 'setFloat': 1, 'getFloat': 1,
+        'FileDialogs::OpenFileDialog': 3, 'FileDialogs::OpenFolderDialog': 2})
+    for toolbar in re.findall(r'\bToolbarLayout\s+(\w+)\s*[({;]', source):
+        identifier_args[f'{toolbar}.Button'] = 0
+    calls = re.compile(r'\b(' + '|'.join(map(re.escape, identifier_args)) + r')\s*\(')
     for match in calls.finditer(source):
         args = call_arguments(source, match.end())
-        index = 1 if match[1] in ('ACTION_MENU_ITEM', 'DrawActionTooltip') else 0
+        index = identifier_args[match[1]]
         if len(args) <= index:
             continue
         offset = match.end() + sum(len(arg) + 1 for arg in args[:index])
         positions.update(offset + token.start() for token in re.finditer(r'"(?:\\.|[^"\\])*"', args[index]))
     for match in re.finditer(r'\.Id\s*=\s*("[^"\n]+")', source):
         positions.add(match.start(1))
+    for match in re.finditer(r'\b(?:GetSaveActionId|ResolvePluginPanelWindowId)\([^)]*\)[^{;]*\{([^{}]*)\}', source):
+        positions.update(match.start(1) + item.start(1)
+            for item in re.finditer(r'\breturn\s+("[^"\n]+")\s*;', match[1]))
     return positions
 
 
@@ -80,9 +89,20 @@ def call_arguments(source: str, start: int):
 
 def find_hardcoded_ui(source: str):
     source = strip_comments(source)
+    string_tokens = list(RE_CPP_TOKEN.finditer(source))
+    string_starts = [token.start() for token in string_tokens]
+    untitled_flags = {name for name, flags in re.findall(
+        r'\bconst(?:expr)?\s+ImGuiWindowFlags\s+(\w+)\s*=\s*([^;]+);', source)
+        if 'ImGuiWindowFlags_NoTitleBar' in {flag.strip() for flag in flags.split('|')}}
+    untitled_flags.add('ImGuiWindowFlags_NoTitleBar')
     for match in chain(RE_IMGUI.finditer(source), RE_NOTIFICATION.finditer(source), RE_DRAW_TEXT.finditer(source)):
+        preceding = bisect_right(string_starts, match.start()) - 1
+        if preceding >= 0 and match.start() < string_tokens[preceding].end():
+            continue
         name = match[1]
         args = call_arguments(source, match.end())
+        if name == 'Begin' and len(args) > 2 and untitled_flags.intersection(flag.strip() for flag in args[2].split('|')):
+            continue
         if name in ('AddNotification', 'InputTextWithHint', 'MenuItem'):
             indices = (0, 1)
         elif name == 'AddText':
@@ -118,7 +138,7 @@ def hardcoded_literals(expression: str):
 # ImGui 호출 중 하드코딩 검사에서 제외할 특수 문자열들
 IGNORED_IMGUI_STRINGS = {
     "", "##", "%s", "##Value", "##Shape", "##Column", "##Clear", "X", "2D", "3D", "100%", ">",
-    "---", ": ", ", ", "/", "+", "-", "?", ".", "...", "...###", "BamEngine", "Y", "Z", "ms"
+    "---", ": ", ", ", "/", "+", "-", "?", ".", "...", "...###", "BamEngine", "Y", "Z", "s", "ms", "%s + .bampak"
 }
 
 def is_ignored_imgui_literal(text: str) -> bool:
@@ -131,7 +151,10 @@ def is_ignored_imgui_literal(text: str) -> bool:
         return True
     if s.startswith("ID: %"):
         return True
-    if RE_PRINTF.sub('', s).strip() in IGNORED_IMGUI_STRINGS:
+    numeric_label = RE_PRINTF.sub('', s).strip()
+    if numeric_label in IGNORED_IMGUI_STRINGS or re.fullmatch(r'X:\s*,\s*Y:\s*,\s*Z:', numeric_label):
+        return True
+    if re.fullmatch(r'[tbus]%u', s):  # HLSL resource register
         return True
     if s.startswith("ICON_"):  # FontAwesome 매크로
         return True
@@ -211,7 +234,7 @@ def find_unregistered_actions(sources):
     """Check literal action references against all action registrations, including menu helpers."""
     sources = {path: strip_comments(source) for path, source in sources.items()}
     registered = {match[1] for source in sources.values()
-        for match in re.finditer(r'(?:\.Id\s*=\s*|\badd\s*\(\s*)"([^"\n]+)"', source)}
+        for match in re.finditer(r'(?:\.Id\s*=\s*|\b(?:add|registerResourceSave|registerAnimatorAlign)\s*\(\s*)"([^"\n]+)"', source)}
     calls = re.compile(r'\b(GetShortcutHint|ExecuteAction|CanExecuteAction|FindAction|GetActiveChord|'
         r'ACTION_MENU_ITEM|DrawActionTooltip)\s*\(')
     for path, source in sources.items():
@@ -227,25 +250,36 @@ def find_unregistered_actions(sources):
 
 def find_panel_display_name_issues(sources):
     """Catch fixed IImGui names exposed through GetDisplayName's untranslated fallback."""
-    sources = {Path(path): strip_comments(source) for path, source in sources.items()}
-    for path, header in sources.items():
-        if path.suffix != '.h' or 'Editor' not in path.parts:
+    class_files = {}
+    bases = {}
+    for path, text in sources.items():
+        path = Path(path)
+        if 'Editor' not in path.parts:
             continue
-        for declaration in re.finditer(r'\bclass\s+(\w+)(?:\s+final)?\s*:\s*public\s+IImGui\b', header):
-            name = declaration[1]
-            # Inspect the class's header and implementation together. Derived viewport names
-            # are supplied by BaseViewportPanel's descriptor and are not fixed panel captions.
-            files = [(p, text) for p, text in sources.items() if p.stem == name]
-            combined = '\n'.join(text for _, text in files)
-            if re.search(r'\bm_DisplayNameKey\s*=', combined):
-                continue
-            if re.search(r'GetDisplayName\([^)]*\)\s*const\s*override|::GetDisplayName\s*\(', combined):
-                continue
-            for owner, source in files:
-                literal = re.search(r'\bm_Name\s*=\s*L?"([^"\n]+)"', source)
-                if literal:
-                    yield owner, source.count('\n', 0, literal.start()) + 1, name, literal[1]
-                    break
+        source = strip_comments(text)
+        class_files.setdefault(path.stem, []).append((path, source))
+        if path.suffix == '.h':
+            bases.update(re.findall(r'\bclass\s+(?:[A-Z][A-Z0-9_]*_API\s+)?(\w+)(?:\s+final)?'
+                r'\s*:\s*public\s+(?:Editor::)?(\w+)\b', source))
+
+    for name in bases:
+        hierarchy = []
+        parent = name
+        while parent in bases and parent not in hierarchy and parent != 'IImGui':
+            hierarchy.append(parent)
+            parent = bases[parent]
+        if parent != 'IImGui':
+            continue
+
+        # Resource/editor bases can supply the display key while keeping the caption ID in the derived class.
+        combined = '\n'.join(source for cls in hierarchy for _, source in class_files.get(cls, []))
+        if re.search(r'\bm_DisplayNameKey\s*=|GetDisplayName\([^)]*\)\s*const\s*override|::GetDisplayName\s*\(', combined):
+            continue
+        for owner, source in class_files.get(name, []):
+            literal = re.search(r'\bm_Name\s*=\s*L?"([^"\n]+)"', source)
+            if literal:
+                yield owner, source.count('\n', 0, literal.start()) + 1, name, literal[1]
+                break
 
 
 def find_imgui_input_reads(source):
@@ -261,8 +295,8 @@ def find_imgui_input_reads(source):
         yield source.count('\n', 0, match.start()) + 1, match[0]
 
 def is_dynamic_prefix_matched(prefix: str, catalog: dict) -> bool:
-    """LogLevel. 처럼 동적으로 런타임에 접미사가 붙는 키 접두사 검증"""
-    if not prefix.endswith("."):
+    """런타임에 접미사가 붙는 로캘 키의 접두사를 검증한다."""
+    if not prefix.endswith((".", "_")):
         return False
     for k in catalog.keys():
         if k.startswith(prefix) and len(k) > len(prefix):
@@ -364,12 +398,15 @@ def audit_project(root_dir: Path, check_orphans: bool = False, strict: bool = Fa
                         continue
                     if token.start() in identifier_positions:
                         continue
-                    key = token[0][1:-1].strip()
+                    key = token[0][1:-1]
+                    if key.startswith(('GRAPH_ERROR_', 'NODE_')):
+                        key = key.split(': ', 1)[0]
+                    key = key.strip()
                     indirect_key = key.startswith('UI_') or ('Editor' in rel_path.parts and bool(
                         re.fullmatch(r'\w+\.[A-Z]\w*', key)) and key.split('.', 1)[0] in catalog_groups)
-                    graph_message = 'Graph' in rel_path.parts and 'Engine' in rel_path.parts and bool(
-                        re.match(r'[A-Z][A-Za-z0-9_]*(?:\s|\()', key))
-                    if not (indirect_key or graph_message) or key in referenced_keys:
+                    engine_key = 'Engine' in rel_path.parts and key.startswith((
+                        'GRAPH_ERROR_', 'NODE_', 'PIN_', 'EFFECT_POST_PROCESS_', 'PROP_POST_PROCESS_'))
+                    if not (indirect_key or engine_key) or key in referenced_keys:
                         continue
                     referenced_keys.add(key)
                     if key not in combined_catalog and not is_dynamic_prefix_matched(key, combined_catalog):

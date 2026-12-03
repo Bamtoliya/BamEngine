@@ -1180,10 +1180,8 @@ void BuildProfilePanel::DrawBamPakSummary() const
         {
             EditorUI::PropertyLabel(pak.Path.c_str());
             EditorUI::PropertyValue();
-            ImGui::Text("%llu entries / %llu bytes / 0x%016llX",
-                static_cast<unsigned long long>(pak.EntryCount),
-                static_cast<unsigned long long>(pak.ByteSize),
-                static_cast<unsigned long long>(pak.Hash64));
+            ImGui::TextUnformatted(LOCAL_FMT("BuildProfile.BamPakArchiveSummary",
+                pak.EntryCount, pak.ByteSize, pak.Hash64).c_str());
         }
 
         if (!manifest.DirectFileExceptions.empty())

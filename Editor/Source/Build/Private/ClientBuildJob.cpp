@@ -4,6 +4,7 @@
 #include "PlatformPath.h"
 #include "ProjectDescriptor.h"
 
+#include <fmt/format.h>
 #include <SDL3/SDL_process.h>
 #include <SDL3/SDL_iostream.h>
 #include <SDL3/SDL_timer.h>
@@ -430,7 +431,12 @@ namespace Editor
 
         if (package)
         {
-            if (onOutput) onOutput("\n[Package export]\n");
+            if (onOutput)
+            {
+                const auto title = input.ProgressText.find("BuildProfile.PackageExportSection");
+                const std::string_view label = title != input.ProgressText.end() ? std::string_view(title->second) : "Package export";
+                onOutput(fmt::format("\n[{}]\n", label));
+            }
             try
             {
                 ExportClientPackage(projectRoot, binDirectory, *package, input, onOutput);

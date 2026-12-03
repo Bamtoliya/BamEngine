@@ -620,7 +620,10 @@ void TerrainEditor::Draw()
 				EditorUI::PropertyRow("TerrainEditor.NoiseType");
 				ImGui::SetNextItemWidth(-FLT_MIN);
 				int noiseType = static_cast<int>(m_ProceduralParams.Type);
-				const char* noiseTypes[] = { "fBM", "Ridged", "Billow" };
+				const auto fbm = LOCAL("TerrainEditor.NoiseFbm");
+				const auto ridged = LOCAL("TerrainEditor.NoiseRidged");
+				const auto billow = LOCAL("TerrainEditor.NoiseBillow");
+				const char* noiseTypes[] = { fbm.c_str(), ridged.c_str(), billow.c_str() };
 				if (ImGui::Combo("##NoiseType", &noiseType, noiseTypes, 3))
 					m_ProceduralParams.Type = static_cast<Engine::ETerrainNoiseType>(noiseType);
 

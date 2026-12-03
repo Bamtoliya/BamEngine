@@ -10,6 +10,11 @@
 GraphPanel은 생성 시 엔진 ReflectionRegistry가 있으면 해당 정의를 가져온다.
 메뉴는 Category로 묶고 DisplayName과 Tooltip을 사용한다. 연결에는 고정 타입·핀 키를 유지한다.
 
+엔진 그래프의 표시 이름은 `NODE_`, 카테고리는 `CATEGORY_`, 핀은 `PIN_`, 툴팁은 `TOOLTIP_` 키로 관리한다.
+카테고리 경로의 각 구간과 검색용 전체 경로를 `Engine.csv`에 등록한다.
+그래프 진단은 `GRAPH_ERROR_` 키에 상세 데이터를 붙이고, 표시할 때 현재 언어로 조회한다.
+변수 Get/Set은 사용자가 입력한 이름을 서식에 삽입하고, 리플렉션 프로퍼티 Get/Set은 속성 이름부터 조회한다.
+
 GraphExecutor의 Logic 실행과 GraphPanel 추적 미리보기를 작성했다. 상세 범위는 GraphExecution.md에 기록한다.
 프로퍼티 Get/Set은 여전히 정의만 생성하며 실행기는 Object 접근을 거부한다.
 아래 실행 규칙은 실행기가 따르는 계약이지만, 이번 작업에서 빌드·실행 검증을 마쳤다는 뜻은 아니다.
@@ -38,8 +43,9 @@ GraphNodeDefinition에는 포인터 대신 Owner·Member·Signature 문자열을
 ```cpp
 #include "GraphAnnotations.h"
 
-FUNCTION(GRAPH_PURE("Game.Math.Add"), DISPLAY_NAME("Add"), CATEGORY("Math/Float"),
-	GRAPH_PIN_KEY("left", "a"), GRAPH_PIN_DEFAULT("left", 0.0f), GRAPH_PIN_DEFAULT("right", 0.0f))
+FUNCTION(GRAPH_PURE("Game.Math.Add"), DISPLAY_NAME("NODE_MATH_ADD_FLOAT"), CATEGORY("CATEGORY_MATH/CATEGORY_MATH_FLOAT"),
+	GRAPH_PIN_KEY("left", "a"), GRAPH_PIN_NAME("left", "PIN_A"), GRAPH_PIN_NAME("right", "PIN_B"),
+	GRAPH_PIN_DEFAULT("left", 0.0f), GRAPH_PIN_DEFAULT("right", 0.0f))
 inline float Add(float left, float right)
 {
 	return left + right;
@@ -49,7 +55,7 @@ inline float Add(float left, float right)
 - GRAPH_PURE(id): 데이터 입력과 result 출력. 반환값이 있어야 한다.
 - GRAPH_CALLABLE(id): exec 입력, 매개변수 입력, 선택적인 result 출력과 then 실행 출력.
 - GRAPH_PIN_KEY("인자 이름", "고정 키"): 인자 이름을 바꾸어도 연결 키를 유지.
-- GRAPH_PIN_NAME("인자 이름", "표시 이름"): 키와 별개인 핀 표시 이름.
+- GRAPH_PIN_NAME("인자 이름", "로캘 키"): 연결 키와 독립적인 핀의 표시 이름.
 - GRAPH_PIN_DEFAULT("인자 이름", 값): 연결되지 않은 입력의 기본값.
 - DISPLAY_NAME, CATEGORY, TOOLTIP은 기존 매크로를 재사용한다.
 
@@ -75,10 +81,10 @@ FUNCTION 자체를 다른 선언 매크로로 감싸지 않는다. 기존 생성
 등록한 클래스 내부의 일부 삽입 예제다. 기존 REFLECT_BODY 선언이 필요하다.
 
 ```cpp
-PROPERTY(GRAPH_READONLY, GRAPH_ID("Game.Character.Health"), DISPLAY_NAME("Health"))
+PROPERTY(GRAPH_READONLY, GRAPH_ID("Game.Character.Health"), DISPLAY_NAME("PROP_CURRENT_HEALTH"))
 float m_Health = 100.0f;
 
-PROPERTY(GRAPH_READWRITE, GRAPH_ID("Game.Character.Speed"), DISPLAY_NAME("Speed"))
+PROPERTY(GRAPH_READWRITE, GRAPH_ID("Game.Character.Speed"), DISPLAY_NAME("PROP_MOVE_SPEED"))
 float m_Speed = 1.0f;
 ```
 

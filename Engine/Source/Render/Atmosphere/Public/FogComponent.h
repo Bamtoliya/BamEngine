@@ -33,7 +33,7 @@ namespace Engine
         bool IsEnabled = true;
         static constexpr auto ComponentEnableMember = &FogComponent::IsEnabled;
 
-        PROPERTY(EDITABLE, DISPLAY_NAME("PROP_FOG_TYPE"))
+        PROPERTY(EDITABLE, DISPLAY_NAME("PROP_FOG_TYPE"), CATEGORY("CATEGORY_FOG_PARAMETERS"))
         EFogType FogType = EFogType::ExponentialHeight;
 
         PROPERTY(EDITABLE, COLOR_PROPERTY, CATEGORY("CATEGORY_FOG_COLOR"), DISPLAY_NAME("PROP_FOG_COLOR"))

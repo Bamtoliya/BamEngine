@@ -19,6 +19,13 @@
 #if defined(_WIN32)
 namespace
 {
+    std::string ResolveDropdownLabel(std::string_view label)
+    {
+        if (label.starts_with("UI_SETTINGS_QUALITY_") && Engine::LocalizationManager::IsCreated())
+            return Engine::LocalizationManager::Get().GetText(label);
+        return std::string(label);
+    }
+
     Engine::ResourceHandle<Engine::Texture> CreateTextTexture(Engine::RHI& rhi, const std::string& text,
         const std::string& fontFamily, int fontPixels)
     {
@@ -413,7 +420,7 @@ void Engine::UIRenderSystem::SubmitDropdown(Renderer& renderer, RenderPass& pass
         fontFamily = textComp->fontFamily;
     }
 
-    const std::string label = std::string(dropdown.GetSelectedLabel());
+    const std::string label = ResolveDropdownLabel(dropdown.GetSelectedLabel());
     const float padX = 8.0f;
     const auto& rect = world.get<RectTransformComponent>(layout.entity);
 
@@ -539,7 +546,7 @@ void Engine::UIRenderSystem::SubmitDropdownPopup(Renderer& renderer, RenderPass&
         }
 
         // Render option text
-        const auto& optText = dropdown.options[static_cast<std::size_t>(optIndex)];
+        const auto optText = ResolveDropdownLabel(dropdown.options[static_cast<std::size_t>(optIndex)]);
         if (!optText.empty())
         {
             auto& cached = m_TextCache[{ fontPixels, fontFamily, optText }];

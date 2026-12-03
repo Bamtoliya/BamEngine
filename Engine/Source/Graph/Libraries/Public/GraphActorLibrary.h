@@ -21,8 +21,10 @@
 namespace Engine::GraphActor
 {
 	// ── Transform 조작 노드 ──
-	FUNCTION(GRAPH_CALLABLE("Transform.AddWorldOffset"), DISPLAY_NAME("Add World Offset"), CATEGORY("Transformation"),
-		GRAPH_PIN_DEFAULT("x", 0.0f), GRAPH_PIN_DEFAULT("y", 0.0f), GRAPH_PIN_DEFAULT("z", 0.0f))
+	FUNCTION(GRAPH_CALLABLE("Transform.AddWorldOffset"), DISPLAY_NAME("NODE_TRANSFORM_ADD_WORLD_OFFSET"),
+		CATEGORY("CATEGORY_TRANSFORMATION"),
+		GRAPH_PIN_DEFAULT("x", 0.0f), GRAPH_PIN_DEFAULT("y", 0.0f), GRAPH_PIN_DEFAULT("z", 0.0f),
+		GRAPH_PIN_NAME("x", "PIN_X"), GRAPH_PIN_NAME("y", "PIN_Y"), GRAPH_PIN_NAME("z", "PIN_Z"))
 		inline void AddWorldOffset(float x, float y, float z)
 	{
 		Scene* scene = GraphSystem::GetCurrentScene();
@@ -36,8 +38,10 @@ namespace Engine::GraphActor
 		transform->position += glm::vec3(x, y, z);
 	}
 
-	FUNCTION(GRAPH_CALLABLE("Transform.AddLocalOffset"), DISPLAY_NAME("Add Local Offset"), CATEGORY("Transformation"),
-		GRAPH_PIN_DEFAULT("x", 0.0f), GRAPH_PIN_DEFAULT("y", 0.0f), GRAPH_PIN_DEFAULT("z", 0.0f))
+	FUNCTION(GRAPH_CALLABLE("Transform.AddLocalOffset"), DISPLAY_NAME("NODE_TRANSFORM_ADD_LOCAL_OFFSET"),
+		CATEGORY("CATEGORY_TRANSFORMATION"),
+		GRAPH_PIN_DEFAULT("x", 0.0f), GRAPH_PIN_DEFAULT("y", 0.0f), GRAPH_PIN_DEFAULT("z", 0.0f),
+		GRAPH_PIN_NAME("x", "PIN_X"), GRAPH_PIN_NAME("y", "PIN_Y"), GRAPH_PIN_NAME("z", "PIN_Z"))
 		inline void AddLocalOffset(float x, float y, float z)
 	{
 		Scene* scene = GraphSystem::GetCurrentScene();
@@ -51,8 +55,10 @@ namespace Engine::GraphActor
 		(void)transform->TranslateLocal(glm::vec3(x, y, z));
 	}
 
-	FUNCTION(GRAPH_CALLABLE("Transform.AddLocalRotation"), DISPLAY_NAME("Add Local Rotation"), CATEGORY("Transformation"),
-		GRAPH_PIN_DEFAULT("pitch", 0.0f), GRAPH_PIN_DEFAULT("yaw", 0.0f), GRAPH_PIN_DEFAULT("roll", 0.0f))
+	FUNCTION(GRAPH_CALLABLE("Transform.AddLocalRotation"), DISPLAY_NAME("NODE_TRANSFORM_ADD_LOCAL_ROTATION"),
+		CATEGORY("CATEGORY_TRANSFORMATION"),
+		GRAPH_PIN_DEFAULT("pitch", 0.0f), GRAPH_PIN_DEFAULT("yaw", 0.0f), GRAPH_PIN_DEFAULT("roll", 0.0f),
+		GRAPH_PIN_NAME("pitch", "PIN_PITCH"), GRAPH_PIN_NAME("yaw", "PIN_YAW"), GRAPH_PIN_NAME("roll", "PIN_ROLL"))
 		inline void AddLocalRotation(float pitch, float yaw, float roll)
 	{
 		Scene* scene = GraphSystem::GetCurrentScene();
@@ -67,7 +73,8 @@ namespace Engine::GraphActor
 		(void)transform->SynchronizeRotation();
 	}
 
-	FUNCTION(GRAPH_PURE("Transform.GetLocation"), DISPLAY_NAME("Get Actor Location"), CATEGORY("Transformation"))
+	FUNCTION(GRAPH_PURE("Transform.GetLocation"), DISPLAY_NAME("NODE_TRANSFORM_GET_LOCATION"),
+		CATEGORY("CATEGORY_TRANSFORMATION"))
 		inline std::array<float, 3> GetLocation()
 	{
 		Scene* scene = GraphSystem::GetCurrentScene();
@@ -81,8 +88,10 @@ namespace Engine::GraphActor
 		return { transform->position.x, transform->position.y, transform->position.z };
 	}
 
-	FUNCTION(GRAPH_CALLABLE("Transform.SetLocation"), DISPLAY_NAME("Set Actor Location"), CATEGORY("Transformation"),
-		GRAPH_PIN_DEFAULT("x", 0.0f), GRAPH_PIN_DEFAULT("y", 0.0f), GRAPH_PIN_DEFAULT("z", 0.0f))
+	FUNCTION(GRAPH_CALLABLE("Transform.SetLocation"), DISPLAY_NAME("NODE_TRANSFORM_SET_LOCATION"),
+		CATEGORY("CATEGORY_TRANSFORMATION"),
+		GRAPH_PIN_DEFAULT("x", 0.0f), GRAPH_PIN_DEFAULT("y", 0.0f), GRAPH_PIN_DEFAULT("z", 0.0f),
+		GRAPH_PIN_NAME("x", "PIN_X"), GRAPH_PIN_NAME("y", "PIN_Y"), GRAPH_PIN_NAME("z", "PIN_Z"))
 		inline void SetLocation(float x, float y, float z)
 	{
 		Scene* scene = GraphSystem::GetCurrentScene();
@@ -96,7 +105,8 @@ namespace Engine::GraphActor
 		transform->position = glm::vec3(x, y, z);
 	}
 
-	FUNCTION(GRAPH_PURE("Transform.GetForwardVector"), DISPLAY_NAME("Get Forward Vector"), CATEGORY("Transformation"))
+	FUNCTION(GRAPH_PURE("Transform.GetForwardVector"), DISPLAY_NAME("NODE_TRANSFORM_GET_FORWARD_VECTOR"),
+		CATEGORY("CATEGORY_TRANSFORMATION"))
 		inline std::array<float, 3> GetForwardVector()
 	{
 		Scene* scene = GraphSystem::GetCurrentScene();
@@ -112,8 +122,8 @@ namespace Engine::GraphActor
 	}
 
 	// ── 액터 상태 노드 ──
-	FUNCTION(GRAPH_CALLABLE("Actor.SetActive"), DISPLAY_NAME("Set Actor Active"), CATEGORY("Actor"),
-		GRAPH_PIN_DEFAULT("active", true))
+	FUNCTION(GRAPH_CALLABLE("Actor.SetActive"), DISPLAY_NAME("NODE_ACTOR_SET_ACTIVE"), CATEGORY("CATEGORY_ACTOR"),
+		GRAPH_PIN_DEFAULT("active", true), GRAPH_PIN_NAME("active", "PIN_ACTIVE"))
 		inline void SetActorActive(bool active)
 	{
 		Scene* scene = GraphSystem::GetCurrentScene();
@@ -125,7 +135,7 @@ namespace Engine::GraphActor
 		if (flag) flag->SetActive(active);
 	}
 
-	FUNCTION(GRAPH_PURE("Actor.IsActive"), DISPLAY_NAME("Is Actor Active"), CATEGORY("Actor"))
+	FUNCTION(GRAPH_PURE("Actor.IsActive"), DISPLAY_NAME("NODE_ACTOR_IS_ACTIVE"), CATEGORY("CATEGORY_ACTOR"))
 		inline bool IsActorActive()
 	{
 		Scene* scene = GraphSystem::GetCurrentScene();
@@ -137,8 +147,8 @@ namespace Engine::GraphActor
 		return flag ? flag->IsActive() : true;
 	}
 
-	FUNCTION(GRAPH_CALLABLE("Actor.SetVisible"), DISPLAY_NAME("Set Actor Visible"), CATEGORY("Actor"),
-		GRAPH_PIN_DEFAULT("visible", true))
+	FUNCTION(GRAPH_CALLABLE("Actor.SetVisible"), DISPLAY_NAME("NODE_ACTOR_SET_VISIBLE"), CATEGORY("CATEGORY_ACTOR"),
+		GRAPH_PIN_DEFAULT("visible", true), GRAPH_PIN_NAME("visible", "PIN_VISIBLE"))
 		inline void SetActorVisible(bool visible)
 	{
 		Scene* scene = GraphSystem::GetCurrentScene();
@@ -150,7 +160,7 @@ namespace Engine::GraphActor
 		if (flag) flag->SetVisible(visible);
 	}
 
-	FUNCTION(GRAPH_PURE("Actor.IsVisible"), DISPLAY_NAME("Is Actor Visible"), CATEGORY("Actor"))
+	FUNCTION(GRAPH_PURE("Actor.IsVisible"), DISPLAY_NAME("NODE_ACTOR_IS_VISIBLE"), CATEGORY("CATEGORY_ACTOR"))
 		inline bool IsActorVisible()
 	{
 		Scene* scene = GraphSystem::GetCurrentScene();
@@ -163,8 +173,9 @@ namespace Engine::GraphActor
 	}
 
 	// ── 조명 제어 노드 ──
-	FUNCTION(GRAPH_CALLABLE("Light.SetColor"), DISPLAY_NAME("Set Light Color"), CATEGORY("Lighting"),
-		GRAPH_PIN_DEFAULT("r", 1.0f), GRAPH_PIN_DEFAULT("g", 1.0f), GRAPH_PIN_DEFAULT("b", 1.0f))
+	FUNCTION(GRAPH_CALLABLE("Light.SetColor"), DISPLAY_NAME("NODE_LIGHT_SET_COLOR"), CATEGORY("CATEGORY_LIGHTING"),
+		GRAPH_PIN_DEFAULT("r", 1.0f), GRAPH_PIN_DEFAULT("g", 1.0f), GRAPH_PIN_DEFAULT("b", 1.0f),
+		GRAPH_PIN_NAME("r", "PIN_R"), GRAPH_PIN_NAME("g", "PIN_G"), GRAPH_PIN_NAME("b", "PIN_B"))
 		inline void SetLightColor(float r, float g, float b)
 	{
 		Scene* scene = GraphSystem::GetCurrentScene();
@@ -178,8 +189,8 @@ namespace Engine::GraphActor
 		light->Color = glm::vec3(r, g, b);
 	}
 
-	FUNCTION(GRAPH_CALLABLE("Light.SetIntensity"), DISPLAY_NAME("Set Light Intensity"), CATEGORY("Lighting"),
-		GRAPH_PIN_DEFAULT("intensity", 1.0f))
+	FUNCTION(GRAPH_CALLABLE("Light.SetIntensity"), DISPLAY_NAME("NODE_LIGHT_SET_INTENSITY"), CATEGORY("CATEGORY_LIGHTING"),
+		GRAPH_PIN_DEFAULT("intensity", 1.0f), GRAPH_PIN_NAME("intensity", "PIN_INTENSITY"))
 		inline void SetLightIntensity(float intensity)
 	{
 		Scene* scene = GraphSystem::GetCurrentScene();
@@ -193,8 +204,8 @@ namespace Engine::GraphActor
 		light->Intensity = intensity;
 	}
 
-	FUNCTION(GRAPH_CALLABLE("Light.SetEnabled"), DISPLAY_NAME("Set Light Enabled"), CATEGORY("Lighting"),
-		GRAPH_PIN_DEFAULT("enabled", true))
+	FUNCTION(GRAPH_CALLABLE("Light.SetEnabled"), DISPLAY_NAME("NODE_LIGHT_SET_ENABLED"), CATEGORY("CATEGORY_LIGHTING"),
+		GRAPH_PIN_DEFAULT("enabled", true), GRAPH_PIN_NAME("enabled", "PIN_ENABLED"))
 		inline void SetLightEnabled(bool enabled)
 	{
 		Scene* scene = GraphSystem::GetCurrentScene();
@@ -210,15 +221,16 @@ namespace Engine::GraphActor
 	}
 
 	// ── 엔티티 생명주기 노드 ──
-	FUNCTION(GRAPH_CALLABLE("Entity.DestroySelf"), DISPLAY_NAME("Destroy Actor"), CATEGORY("Entity"))
+	FUNCTION(GRAPH_CALLABLE("Entity.DestroySelf"), DISPLAY_NAME("NODE_ENTITY_DESTROY_SELF"), CATEGORY("CATEGORY_ENTITY"))
 		inline void DestroySelf()
 	{
 		GraphSystem::RequestCurrentEntityDestroy();
 	}
 
-	FUNCTION(GRAPH_CALLABLE("Entity.SpawnPrefab"), DISPLAY_NAME("Spawn Prefab"), CATEGORY("Entity"),
-		GRAPH_PIN_DEFAULT("prefabPath", ""),
-		GRAPH_PIN_DEFAULT("x", 0.0f), GRAPH_PIN_DEFAULT("y", 0.0f), GRAPH_PIN_DEFAULT("z", 0.0f))
+	FUNCTION(GRAPH_CALLABLE("Entity.SpawnPrefab"), DISPLAY_NAME("NODE_ENTITY_SPAWN_PREFAB"), CATEGORY("CATEGORY_ENTITY"),
+		GRAPH_PIN_DEFAULT("prefabPath", ""), GRAPH_PIN_DEFAULT("x", 0.0f), GRAPH_PIN_DEFAULT("y", 0.0f),
+		GRAPH_PIN_DEFAULT("z", 0.0f), GRAPH_PIN_NAME("prefabPath", "PIN_PREFAB_PATH"), GRAPH_PIN_NAME("x", "PIN_X"),
+		GRAPH_PIN_NAME("y", "PIN_Y"), GRAPH_PIN_NAME("z", "PIN_Z"))
 		inline std::int64_t SpawnPrefab(std::string prefabPath, float x, float y, float z)
 	{
 		Scene* scene = GraphSystem::GetCurrentScene();
@@ -249,8 +261,9 @@ namespace Engine::GraphActor
 		return static_cast<std::int64_t>(static_cast<std::uint32_t>(spawned));
 	}
 
-	FUNCTION(GRAPH_CALLABLE("Entity.DestroyEntity"), DISPLAY_NAME("Destroy Entity"), CATEGORY("Entity"),
-		GRAPH_PIN_DEFAULT("entityId", -1))
+	FUNCTION(GRAPH_CALLABLE("Entity.DestroyEntity"), DISPLAY_NAME("NODE_ENTITY_DESTROY_ENTITY"),
+		CATEGORY("CATEGORY_ENTITY"),
+		GRAPH_PIN_DEFAULT("entityId", -1), GRAPH_PIN_NAME("entityId", "PIN_ENTITY_ID"))
 		inline bool DestroyEntity(std::int64_t entityId)
 	{
 		Scene* scene = GraphSystem::GetCurrentScene();

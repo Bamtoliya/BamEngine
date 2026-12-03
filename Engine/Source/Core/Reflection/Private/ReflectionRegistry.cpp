@@ -422,38 +422,65 @@ bool ReflectionRegistry::RegisterComponentOperations()
         entries.push_back(MakeComponentEntry<T>(m_Registry, std::move(name), std::move(category), add));
     };
 
-    append.template operator()<NameComponent>("Name", "Core");
-    append.template operator()<TagComponent>("Tag", "Core");
-    append.template operator()<FlagComponent>("Flags", "Core");
-    append.template operator()<TransformComponent>("Transform", "Core", &AddSpatialComponent<TransformComponent>);
-    append.template operator()<NavMeshLinkComponent>("NavMesh Link", "Navigation", &AddSpatialComponent<NavMeshLinkComponent>);
-    append.template operator()<CameraComponent>("Camera", "Rendering", &AddSpatialComponent<CameraComponent>);
-    append.template operator()<PixelPerfectCameraComponent>("Pixel Perfect Camera", "Camera", &AddSpatialComponent<PixelPerfectCameraComponent>);
-    append.template operator()<SpringArmComponent>("Spring Arm", "Camera", &AddSpatialComponent<SpringArmComponent>);
-    append.template operator()<LightComponent>("Light", "Rendering", &AddSpatialComponent<LightComponent>);
-    append.template operator()<StaticMeshRendererComponent>( "Static Mesh Renderer", "Rendering", &AddSpatialComponent<StaticMeshRendererComponent>);
-    append.template operator()<LODGroupComponent>("LOD Group", "Rendering", &AddSpatialComponent<LODGroupComponent>);
-    append.template operator()<SpriteRendererComponent>("Sprite Renderer", "Rendering", &AddSpatialComponent<SpriteRendererComponent>);
-    append.template operator()<TilemapComponent>("Tilemap", "Rendering", &AddSpatialComponent<TilemapComponent>);
-    append.template operator()<SkinnedMeshRendererComponent>("Skinned Mesh Renderer", "Rendering", &AddSpatialComponent<SkinnedMeshRendererComponent>);
-    append.template operator()<AnimatorComponent>("Animator", "Rendering", &AddSpatialComponent<AnimatorComponent>);
-    append.template operator()<RigidBodyComponent>("Rigid Body", "Physics 3D", &AddSpatialComponent<RigidBodyComponent>);
-    append.template operator()<ColliderComponent>("Collider", "Physics 3D", &AddSpatialComponent<ColliderComponent>);
-    append.template operator()<CharacterControllerComponent>("Character Controller", "Physics 3D", &AddSpatialComponent<CharacterControllerComponent>);
-    append.template operator()<JointComponent>("Joint", "Physics 3D", &AddSpatialComponent<JointComponent>);
-    append.template operator()<RigidBody2DComponent>("Rigid Body 2D", "Physics 2D", &AddSpatialComponent<RigidBody2DComponent>);
-    append.template operator()<Collider2DComponent>("Collider 2D", "Physics 2D", &AddSpatialComponent<Collider2DComponent>);
-    append.template operator()<Joint2DComponent>("Joint 2D", "Physics 2D", &AddSpatialComponent<Joint2DComponent>);
-    append.template operator()<SkyAtmosphereComponent>("Sky Atmosphere", "Rendering", &AddSpatialComponent<SkyAtmosphereComponent>);
-    append.template operator()<WindComponent>("Wind", "Rendering", &AddSpatialComponent<WindComponent>);
-    append.template operator()<FoliageInteractorComponent>("Foliage Interactor", "Rendering", &AddSpatialComponent<FoliageInteractorComponent>);
-    append.template operator()<TerrainComponent>("Terrain", "Rendering", &AddSpatialComponent<TerrainComponent>);
-    append.template operator()<PostProcessComponent>("Post Process", "Rendering", &AddSpatialComponent<PostProcessComponent>);
-    append.template operator()<LocalFogVolumeComponent>("Local Fog Volume", "Rendering", &AddSpatialComponent<LocalFogVolumeComponent>);
+    append.template operator()<NameComponent>("STRUCT_NAME", "CATEGORY_CORE");
+    append.template operator()<TagComponent>("STRUCT_TAG", "CATEGORY_CORE");
+    append.template operator()<FlagComponent>("STRUCT_FLAG", "CATEGORY_CORE");
+    append.template operator()<TransformComponent>("STRUCT_TRANSFORM", "CATEGORY_CORE",
+        &AddSpatialComponent<TransformComponent>);
+    append.template operator()<NavMeshLinkComponent>("STRUCT_NAV_MESH_LINK", "CATEGORY_NAVIGATION",
+        &AddSpatialComponent<NavMeshLinkComponent>);
+    append.template operator()<CameraComponent>("STRUCT_CAMERA", "CATEGORY_RENDER",
+        &AddSpatialComponent<CameraComponent>);
+    append.template operator()<PixelPerfectCameraComponent>("STRUCT_PIXEL_PERFECT_CAMERA", "CATEGORY_RENDER",
+        &AddSpatialComponent<PixelPerfectCameraComponent>);
+    append.template operator()<SpringArmComponent>("STRUCT_SPRING_ARM", "CATEGORY_CAMERA",
+        &AddSpatialComponent<SpringArmComponent>);
+    append.template operator()<LightComponent>("STRUCT_LIGHT", "CATEGORY_RENDER", &AddSpatialComponent<LightComponent>);
+    append.template operator()<StaticMeshRendererComponent>("STRUCT_STATIC_MESH_RENDERER", "CATEGORY_RENDER",
+        &AddSpatialComponent<StaticMeshRendererComponent>);
+    append.template operator()<LODGroupComponent>("STRUCT_LOD_GROUP", "CATEGORY_RENDER",
+        &AddSpatialComponent<LODGroupComponent>);
+    append.template operator()<SpriteRendererComponent>("STRUCT_SPRITE_RENDERER", "CATEGORY_RENDER",
+        &AddSpatialComponent<SpriteRendererComponent>);
+    append.template operator()<TilemapComponent>("STRUCT_TILEMAP", "CATEGORY_RENDER",
+        &AddSpatialComponent<TilemapComponent>);
+    append.template operator()<SkinnedMeshRendererComponent>("STRUCT_SKINNED_MESH_RENDERER", "CATEGORY_RENDER",
+        &AddSpatialComponent<SkinnedMeshRendererComponent>);
+    append.template operator()<AnimatorComponent>("STRUCT_ANIMATOR", "CATEGORY_RENDER",
+        &AddSpatialComponent<AnimatorComponent>);
+    append.template operator()<RigidBodyComponent>("STRUCT_RIGID_BODY_3D", "CATEGORY_PHYSICS_3D",
+        &AddSpatialComponent<RigidBodyComponent>);
+    append.template operator()<ColliderComponent>("STRUCT_COLLIDER", "CATEGORY_PHYSICS_3D",
+        &AddSpatialComponent<ColliderComponent>);
+    append.template operator()<CharacterControllerComponent>("STRUCT_CHARACTER_CONTROLLER", "CATEGORY_PHYSICS_3D",
+        &AddSpatialComponent<CharacterControllerComponent>);
+    append.template operator()<JointComponent>("STRUCT_JOINT_3D", "CATEGORY_PHYSICS_3D",
+        &AddSpatialComponent<JointComponent>);
+    append.template operator()<RigidBody2DComponent>("STRUCT_RIGID_BODY_2D", "CATEGORY_PHYSICS_2D",
+        &AddSpatialComponent<RigidBody2DComponent>);
+    append.template operator()<Collider2DComponent>("STRUCT_COLLIDER_2D", "CATEGORY_PHYSICS_2D",
+        &AddSpatialComponent<Collider2DComponent>);
+    append.template operator()<Joint2DComponent>("STRUCT_JOINT_2D", "CATEGORY_PHYSICS_2D",
+        &AddSpatialComponent<Joint2DComponent>);
+    append.template operator()<SkyAtmosphereComponent>("STRUCT_SKY_ATMOSPHERE", "CATEGORY_RENDER",
+        &AddSpatialComponent<SkyAtmosphereComponent>);
+    append.template operator()<WindComponent>("STRUCT_SCENE_WIND", "CATEGORY_RENDER",
+        &AddSpatialComponent<WindComponent>);
+    append.template operator()<FoliageInteractorComponent>("STRUCT_FOLIAGE_INTERACTOR", "CATEGORY_RENDER",
+        &AddSpatialComponent<FoliageInteractorComponent>);
+    append.template operator()<TerrainComponent>("STRUCT_TERRAIN", "CATEGORY_RENDER",
+        &AddSpatialComponent<TerrainComponent>);
+    append.template operator()<PostProcessComponent>("STRUCT_POST_PROCESS", "CATEGORY_RENDER",
+        &AddSpatialComponent<PostProcessComponent>);
+    append.template operator()<LocalFogVolumeComponent>("STRUCT_LOCAL_FOG_VOLUME", "CATEGORY_RENDER",
+        &AddSpatialComponent<LocalFogVolumeComponent>);
     // 볼륨 중심은 엔티티의 월드 위치다.
-    append.template operator()<ProbeGIVolumeComponent>("Probe GI Volume", "Rendering", &AddSpatialComponent<ProbeGIVolumeComponent>);
-    append.template operator()<TriggerCallbackComponent>("Trigger Callback", "Physics", &AddSpatialComponent<TriggerCallbackComponent>);
-    append.template operator()<NativeScriptComponent>("Native Script", "Core", &AddSpatialComponent<NativeScriptComponent>);
+    append.template operator()<ProbeGIVolumeComponent>("STRUCT_PROBE_GI_VOLUME", "CATEGORY_RENDER",
+        &AddSpatialComponent<ProbeGIVolumeComponent>);
+    append.template operator()<TriggerCallbackComponent>("STRUCT_TRIGGER_CALLBACK", "CATEGORY_PHYSICS",
+        &AddSpatialComponent<TriggerCallbackComponent>);
+    append.template operator()<NativeScriptComponent>("STRUCT_NATIVE_SCRIPT", "CATEGORY_CORE",
+        &AddSpatialComponent<NativeScriptComponent>);
 
     const bool generated = reflection_generated::ForEach_BamEngine_Type([&]<typename T>()
     {
@@ -469,7 +496,7 @@ bool ReflectionRegistry::RegisterComponentOperations()
                 !std::is_same_v<T, UIInteractionStateComponent> && !std::is_same_v<T, ModelInstanceComponent> &&
                 !std::is_same_v<T, ModelSourceComponent>;
             entries.push_back(MakeComponentEntry<T>(m_Registry, MetadataText(*info, "DisplayName", info->QualifiedName),
-                MetadataText(*info, "Category", "Core"), nullptr, addable));
+                MetadataText(*info, "Category", "CATEGORY_CORE"), nullptr, addable));
             return true;
         }
         return false;

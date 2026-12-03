@@ -5,7 +5,7 @@
 #include <functional>
 #include <string>
 
-namespace Engine { class GraphRegistry; }
+namespace Engine { class GraphRegistry; enum class EGraphPinType; }
 #include <vector>
 
 namespace Editor
@@ -17,6 +17,8 @@ namespace Editor
 namespace Editor::NodeEditorUI
 {
 	namespace ed = ax::NodeEditor;
+
+	const char* PinTypeNameKey(Engine::EGraphPinType type);
 
 	enum class PinMenuAction { None, AddConnectedNode, BreakLinks, ResetValue, PromoteVariable };
 	PinMenuAction DrawPinMenu(const char* name, const char* type, bool canAdd, bool canBreak, bool canReset,

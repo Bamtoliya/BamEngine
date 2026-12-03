@@ -30,6 +30,21 @@ namespace Editor
         return text != nullptr && !text->empty() ? *text : std::move(fallback);
     }
 
+    inline std::string InspectorDisplayName(const reflection::Metadata& metadata, const std::string& fallback)
+    {
+        const auto key = InspectorMetadataText(metadata, "DisplayName");
+        return key.empty() ? fallback : LocalizeInspectorText(key);
+    }
+
+    inline std::string InspectorPropertyLabel(const reflection::PropertyInfo& property)
+    {
+        auto label = InspectorDisplayName(property.Metadata, property.Name);
+        const auto units = InspectorMetadataText(property.Metadata, "Units");
+        if (!units.empty())
+            label += " (" + units + ")";
+        return label;
+    }
+
     // ImGui payloads are byte buffers. Check length, alignment and termination before reading a path.
     inline std::optional<std::wstring> DecodeInspectorResourcePath(const void* data, int byteCount)
     {

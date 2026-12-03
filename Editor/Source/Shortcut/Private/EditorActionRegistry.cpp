@@ -410,7 +410,7 @@ void EditorActionRegistry::RegisterAll()
 
     sm.RegisterAction({
         .Id = "MaterialEditor.Duplicate",
-        .DisplayNameKey = "EditorCommon.Duplicate",
+        .DisplayNameKey = "Action.Edit.Duplicate",
         .CategoryKey = "ResourceEditor.MaterialTitle",
         .Context = EShortcutContext::MaterialEditor,
         .DefaultChord = ShortcutChord(Engine::EKeyCode::D, EModifierKey::Ctrl),

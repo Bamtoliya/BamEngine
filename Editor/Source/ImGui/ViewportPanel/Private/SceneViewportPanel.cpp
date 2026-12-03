@@ -2095,10 +2095,10 @@ void SceneViewportPanel::HandleTerrainSculpting(bool imageHovered)
 	if (!Engine::Collision::Raycast(ray, *terrain, transform->worldMatrix, hitResult, maxDist))
 		return;
 
-	const ImGuiIO& io = ImGui::GetIO();
-	const bool altHeld = io.KeyAlt;
-	const bool shiftHeld = io.KeyShift;
-	const bool ctrlHeld = io.KeyCtrl;
+	auto& input = InputManager::Get();
+	const bool altHeld = input.IsAltPressed();
+	const bool shiftHeld = input.IsShiftPressed();
+	const bool ctrlHeld = input.IsCtrlPressed();
 
 	// 2. 표면 투영 3D 브러시 데칼 그리기 (L7-2: 지형 기복 밀착 투영 + 회전 방향 표시 + 대칭 미러 프리뷰)
 	const std::optional<CameraBuffer> cameraBuffer = GetActiveCameraBuffer();

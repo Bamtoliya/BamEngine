@@ -313,7 +313,7 @@ void GraphPanel::DrawCanvas(float height)
 			const auto& value = valueOverride == node->InputValues.end() ? pin->DefaultValue : valueOverride->second;
 			const bool canPromote = isInput && canAdd && Engine::GraphValueMatchesType(value, pin->Type);
 			const auto name = pin->DisplayName.empty() ? pin->Key : LOCAL(pin->DisplayName);
-			const auto action = NodeEditorUI::DrawPinMenu(name.c_str(), PinTypeName(pin->Type),
+			const auto action = NodeEditorUI::DrawPinMenu(name.c_str(), LOCAL_CSTR(NodeEditorUI::PinTypeNameKey(pin->Type)),
 				canAdd, !links.empty(), canReset, canPromote);
 			if (action == Action::AddConnectedNode)
 			{
@@ -814,22 +814,6 @@ ImU32 GraphPanel::PinColor(EGraphPinType type)
 	}
 }
 
-const char* GraphPanel::PinTypeName(EGraphPinType type)
-{
-	switch (type)
-	{
-	case EGraphPinType::Execution: return "Execution";
-	case EGraphPinType::Bool: return "Bool";
-	case EGraphPinType::Int: return "Int";
-	case EGraphPinType::Float: return "Float";
-	case EGraphPinType::Float2: return "Float2";
-	case EGraphPinType::Float3: return "Float3";
-	case EGraphPinType::Float4: return "Float4";
-	case EGraphPinType::String: return "String";
-	case EGraphPinType::Object: return "Object";
-	default: return "Unknown";
-	}
-}
 #pragma endregion
 
 #pragma region Comment

@@ -15,13 +15,13 @@ namespace Engine
     {
         REFLECT_BODY()
 
-        PROPERTY(EDITABLE, DISPLAY_NAME("PROP_NATIVE_SCRIPT_TYPE_ID"))
+        PROPERTY(EDITABLE, DISPLAY_NAME("PROP_NATIVE_SCRIPT_TYPE_ID"), CATEGORY("CATEGORY_SCRIPT_BINDING"))
         std::string scriptTypeId;
 
-        PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_LUA_SCRIPT_FILE"))
+        PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_LUA_SCRIPT_FILE"), CATEGORY("CATEGORY_SCRIPT_BINDING"))
         std::string luaScriptFile;
 
-        PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_CSHARP_SCRIPT_FILE"))
+        PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_CSHARP_SCRIPT_FILE"), CATEGORY("CATEGORY_SCRIPT_BINDING"))
         std::string csharpScriptFile;
 
         PROPERTY(EDITABLE, DISPLAY_NAME("PROP_ENABLED"), META("ComponentEnable", true))
@@ -31,7 +31,7 @@ namespace Engine
         PROPERTY(ALLOW_MISSING, VISIBLE(false))
         std::unordered_map<std::string, float> floatSettings;
 
-        PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_SETTINGS"))
+        PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_SETTINGS"), CATEGORY("CATEGORY_SCRIPT_BINDING"))
         std::unordered_map<std::string, std::string> settingsByType;
 
         std::shared_ptr<ScriptableEntity> Instance;

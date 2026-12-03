@@ -41,10 +41,10 @@ protected:
 
 #pragma region Member Variable
 private:
-	PROPERTY(CATEGORY("PROP_BONE"))
+	PROPERTY(CATEGORY("CATEGORY_BONES"))
 	vector<Bone> m_Bones;
 
-	PROPERTY(CATEGORY("PROP_BONE"))
+	PROPERTY(CATEGORY("CATEGORY_BONES"))
 	unordered_map<wstring, uint32> m_BoneMap;
 #pragma endregion
 };

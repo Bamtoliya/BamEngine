@@ -23,6 +23,12 @@ namespace
 {
 	namespace
 	{
+		std::string LocalizeShaderCompilerOutput(std::string_view message)
+		{
+			const auto& localization = Engine::LocalizationManager::Get();
+			return localization.TranslateLogMessage(message, localization.GetCurrentLanguage());
+		}
+
 		std::filesystem::path ReserveMaterialShaderDirectory()
 		{
 			namespace fs = std::filesystem;
@@ -134,7 +140,7 @@ namespace Editor
 			file.close();
 
 			auto result = ShaderCompiler::Compile(sourcePath, EShaderType::Fragment, target, "main");
-			build.Details = result.ErrorMessage;
+			build.Details = LocalizeShaderCompilerOutput(result.ErrorMessage);
 
 			if (!result.Success || result.Bytecode.empty())
 			{
@@ -228,19 +234,19 @@ namespace Editor
 				{
 					build.MaterialCurrent = false;
 					build.StatusKey = "MaterialEditor.CompileFailed";
-					build.Details = "[VS Compile Error] " + vsResult.ErrorMessage;
+					build.Details = "[VS Compile Error] " + LocalizeShaderCompilerOutput(vsResult.ErrorMessage);
 					return;
 				}
 			}
 
 			auto psResult = ShaderCompiler::Compile(psPath, EShaderType::Fragment, Engine::ERHIType::DirectX12, "main");
-			build.Details = psResult.ErrorMessage;
+			build.Details = LocalizeShaderCompilerOutput(psResult.ErrorMessage);
 
 			if (!psResult.Success || psResult.Bytecode.empty())
 			{
 				build.MaterialCurrent = false;
 				build.StatusKey = "MaterialEditor.CompileFailed";
-				build.Details = "[PS Compile Error] " + psResult.ErrorMessage;
+				build.Details = "[PS Compile Error] " + LocalizeShaderCompilerOutput(psResult.ErrorMessage);
 				return;
 			}
 
@@ -334,7 +340,7 @@ namespace Editor
 				if (!vsResult.Success || vsResult.Bytecode.empty())
 				{
 					build.StatusKey = "MaterialEditor.CompileFailed";
-					build.Details = "[VS Compile Error] " + vsResult.ErrorMessage;
+					build.Details = "[VS Compile Error] " + LocalizeShaderCompilerOutput(vsResult.ErrorMessage);
 					return;
 				}
 			}
@@ -344,7 +350,7 @@ namespace Editor
 			if (!psResult.Success || psResult.Bytecode.empty())
 			{
 				build.StatusKey = "MaterialEditor.CompileFailed";
-				build.Details = "[PS Compile Error] " + psResult.ErrorMessage;
+				build.Details = "[PS Compile Error] " + LocalizeShaderCompilerOutput(psResult.ErrorMessage);
 				return;
 			}
 

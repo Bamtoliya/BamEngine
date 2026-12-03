@@ -1,0 +1,13 @@
+Group,Key,English,Korean
+PhysicsMaterialEditor,Hint,Changes apply to every collider that uses this material after saving.,저장하면 이 재질을 쓰는 모든 콜라이더에 반영됩니다.
+PhysicsMaterialEditor,LoadFailed,Could not open {} as a physics material.,{} 파일을 물리 재질로 열지 못했습니다.
+PhysicsMaterialEditor,SaveFailed,Could not save {}.,{} 파일을 저장하지 못했습니다.
+PhysicsMaterialEditor,StaticFriction,Static Friction,정지 마찰
+PhysicsMaterialEditor,DynamicFriction,Dynamic Friction,운동 마찰
+PhysicsMaterialEditor,Restitution,Restitution (Bounciness),반발 계수
+PhysicsMaterialEditor,FrictionCombine,Friction Combine,마찰 결합 방식
+PhysicsMaterialEditor,RestitutionCombine,Restitution Combine,반발 결합 방식
+PhysicsMaterialEditor,CombineAverage,Average,평균
+PhysicsMaterialEditor,CombineMinimum,Minimum,최소
+PhysicsMaterialEditor,CombineMultiply,Multiply,곱
+PhysicsMaterialEditor,CombineMaximum,Maximum,최대

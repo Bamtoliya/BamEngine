@@ -39,6 +39,18 @@ class LocalizationAuditTests(unittest.TestCase):
         self.assertEqual(self.literals('ImGui::Text("%s reloaded.", name);'), ['%s reloaded.'])
         self.assertEqual(self.literals('ImGui::Begin("Terrain###TerrainEditor");'), ['Terrain###TerrainEditor'])
 
+    def test_hidden_window_id_generated_source_and_technical_notation_are_ignored(self):
+        source = '''constexpr ImGuiWindowFlags rootFlags = ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize;
+            ImGui::Begin("LayoutRoot", nullptr, rootFlags);
+            const auto generated = "ImGui::TextUnformatted(" + name + ");";
+            ImGui::Text("%.2fs", seconds);
+            ImGui::Text("t%u", slot);
+            ImGui::Text("%s + .bampak", folder);
+            ImGui::SetTooltip("X: %.1f, Y: %.1f, Z: %.1f", x, y, z);
+            ImGui::Begin("Visible window");
+            ImGui::Text("%llu entries", count);'''
+        self.assertEqual(self.literals(source), ['Visible window', '%llu entries'])
+
     def test_localization_wrappers_and_fallback_helpers(self):
         source = '''ImGui::Button((ICON_FA_PLAY " " + LOCAL_LABEL("Play")).c_str());
             ImGui::MenuItem(Text("MoveUp", "Move Up").c_str());
@@ -57,6 +69,26 @@ class LocalizationAuditTests(unittest.TestCase):
             catalog, empty = load_csv_catalog(path)
         self.assertEqual(set(catalog), {'Panel.Title', 'Panel.Hint'})
         self.assertEqual(empty, [])
+
+    def test_indirect_engine_keys_with_runtime_details(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / 'Engine' / 'Source' / 'Graph'
+            catalog = root / 'Engine' / 'Resources' / 'Data' / 'Localization'
+            source.mkdir(parents=True)
+            catalog.mkdir(parents=True)
+            (catalog / 'Engine.csv').write_text('Group,Key,English,Korean\n'
+                ',GRAPH_ERROR_KNOWN,Known error,오류\n', encoding='utf-8')
+            (source / 'Graph.cpp').write_text('auto hlsl = "TerrainBlendLayers(terrainPixel)";\n'
+                'auto error = "GRAPH_ERROR_KNOWN: " + detail;\n'
+                'auto pin = "PIN_MISSING";\n', encoding='utf-8')
+            report = StringIO()
+            with redirect_stdout(report):
+                result = audit_project(root, strict=True)
+        self.assertEqual(result, 1)
+        self.assertIn("[Indirect] -> 'PIN_MISSING'", report.getvalue())
+        self.assertNotIn('GRAPH_ERROR_KNOWN', report.getvalue())
+        self.assertNotIn('TerrainBlendLayers', report.getvalue())
 
     def test_draw_text_hint_and_packed_combo_items(self):
         source = '''drawList->AddText(pos, color, "Canvas caption");
@@ -86,6 +118,22 @@ class LocalizationAuditTests(unittest.TestCase):
         self.assertIn('"Graph.Missing"', keys)
         self.assertNotIn('"Graph.Save"', keys)
         self.assertNotIn('"Timeline.Sidebar"', keys)
+
+    def test_editor_history_toolbar_and_action_arguments_are_identifiers(self):
+        source = '''FileDialogs::OpenFileDialog(path, filters, directory, "BuildProfile.AddScene");
+            FileDialogs::OpenFolderDialog(path, directory, "BuildProfile.AddFolder");
+            setFloat(context, "Console.DetailHeight", height);
+            EditorUI::ToolbarLayout playbackToolbar;
+            playbackToolbar.Button("Timeline.Resume", PLAY, "EditorCommon.Resume");
+            const char* GetSaveActionId() const override { return "Prefab.Save"; }
+            registerAnimatorAlign("Animator.AlignTop", "Action.Graph.AlignTop", chord, 'W');
+            sm.GetShortcutHint("Animator.AlignTop"); sm.GetShortcutHint("Animator.Missing");'''
+        positions = nonlocal_key_positions(source)
+        self.assertEqual([token[0] for token in RE_CPP_TOKEN.finditer(source)
+            if token.start() not in positions and token[0].startswith('"')],
+            ['"EditorCommon.Resume"', '"Action.Graph.AlignTop"'])
+        self.assertEqual([issue[3] for issue in find_unregistered_actions({'Editor/Panel.cpp': source})],
+            ['Animator.Missing'])
 
     def test_all_duplicate_locations_across_catalogs(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -136,6 +184,19 @@ class LocalizationAuditTests(unittest.TestCase):
             } void AnimatorGraphPanel::Draw() { ImGui::Begin(GetDisplayName().c_str()); }'''}
         self.assertEqual([issue[3] for issue in find_panel_display_name_issues(sources)], ['Animator Graph'])
         sources['Editor/Source/AnimatorGraphPanel.cpp'] += 'm_DisplayNameKey = "AnimatorGraph.Title";'
+        self.assertEqual(list(find_panel_display_name_issues(sources)), [])
+
+    def test_inherited_resource_editor_name_requires_localized_display_name(self):
+        sources = {'Editor/Source/ResourceEditorInterface.h': 'class ResourceEditorInterface : public IImGui {};',
+            'Editor/Source/TableEditorBase.h': 'class TableEditorBase : public ResourceEditorInterface {};',
+            'Editor/Source/DataTableEditor.h': '''class DataTableEditor final : public TableEditorBase {
+                DataTableEditor() { m_Name = L"DataTable Editor"; }
+            };'''}
+        self.assertEqual([(issue[2], issue[3]) for issue in find_panel_display_name_issues(sources)],
+            [('DataTableEditor', 'DataTable Editor')])
+        sources['Editor/Source/DataTableEditor.h'] = sources['Editor/Source/DataTableEditor.h'].replace(
+            'm_Name = L"DataTable Editor";',
+            'm_Name = L"DataTable Editor"; m_DisplayNameKey = "ResourceEditor.DataTableTitle";')
         self.assertEqual(list(find_panel_display_name_issues(sources)), [])
 
     def test_viewport_descriptor_and_custom_names_do_not_require_fixed_caption_keys(self):

@@ -29,20 +29,23 @@ namespace Engine
     {
         REFLECT_BODY()
 
-        PROPERTY(EDITABLE, DISPLAY_NAME("PROP_POSITION"), RESET_VALUE(0.0), STEP(0.1), SNAP_STEP(1.0))
+        PROPERTY(EDITABLE, DISPLAY_NAME("PROP_POSITION"), RESET_VALUE(0.0), STEP(0.1), SNAP_STEP(1.0),
+            CATEGORY("CATEGORY_TRANSFORM"))
         glm::vec3 position{ 0.0f };
 
         PROPERTY(READONLY, VISIBLE(false), DISPLAY_NAME("PROP_ROTATION"))
         glm::quat rotation = glm::quat::wxyz(1.0f, 0.0f, 0.0f, 0.0f);
 
-        PROPERTY(EDITABLE, DISPLAY_NAME("PROP_EULER_ROTATION"), RESET_VALUE(0.0), STEP(0.5), SNAP_STEP(15.0))
+        PROPERTY(EDITABLE, DISPLAY_NAME("PROP_EULER_ROTATION"), RESET_VALUE(0.0), STEP(0.5), SNAP_STEP(15.0),
+            CATEGORY("CATEGORY_TRANSFORM"))
         glm::vec3 eulerRotation{ 0.0f };
 
-        PROPERTY(EDITABLE, DISPLAY_NAME("PROP_SCALE"), RESET_VALUE(1.0), STEP(0.01), SNAP_STEP(0.1))
+        PROPERTY(EDITABLE, DISPLAY_NAME("PROP_SCALE"), RESET_VALUE(1.0), STEP(0.01), SNAP_STEP(0.1),
+            CATEGORY("CATEGORY_TRANSFORM"))
         glm::vec3 scale{ 1.0f };
 
         // Flagged channels use world values; the hierarchy relationship itself is unchanged.
-        PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_TRANSFORM_ABSOLUTE"))
+        PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_TRANSFORM_ABSOLUTE"), CATEGORY("CATEGORY_TRANSFORM"))
         ETransformAbsolute absolute = ETransformAbsolute::None;
 
         [[nodiscard]] bool HasValidAbsoluteFlags() const

@@ -13,20 +13,20 @@ std::any NativeValue(const GraphValue& value, std::type_index type)
 		const auto* integer = std::get_if<std::int64_t>(&value);
 		if (!integer || *integer < std::numeric_limits<std::int32_t>::min() ||
 			*integer > std::numeric_limits<std::int32_t>::max())
-			throw std::runtime_error("Value is outside the native int32 range.");
+			throw std::runtime_error("GRAPH_ERROR_VALUE_IS_OUTSIDE_THE_NATIVE_INT32_RANGE");
 		return static_cast<std::int32_t>(*integer);
 	}
 	if (type == typeid(std::string))
 	{
 		if (const auto* str = std::get_if<std::string>(&value)) return *str;
-		throw std::runtime_error("Value is not a string.");
+		throw std::runtime_error("GRAPH_ERROR_VALUE_IS_NOT_A_STRING");
 	}
 	return std::visit([&](const auto& item) -> std::any
 		{
 			using T = std::decay_t<decltype(item)>;
 			if constexpr (!std::is_same_v<T, std::monostate>)
 				if (type == typeid(T)) return item;
-			throw std::runtime_error("Native argument type mismatch.");
+			throw std::runtime_error("GRAPH_ERROR_NATIVE_ARGUMENT_TYPE_MISMATCH");
 		}, value);
 }
 
@@ -41,7 +41,7 @@ GraphValue ReturnedValue(const std::any& value)
 	if (const auto* item = std::any_cast<std::array<float, 2>>(&value)) return *item;
 	if (const auto* item = std::any_cast<std::array<float, 3>>(&value)) return *item;
 	if (const auto* item = std::any_cast<std::array<float, 4>>(&value)) return *item;
-	throw std::runtime_error("Unsupported native return value.");
+	throw std::runtime_error("GRAPH_ERROR_UNSUPPORTED_NATIVE_RETURN_VALUE");
 }
 }
 
@@ -53,7 +53,7 @@ GraphValue GraphExecutor::Store(GraphNodeId node, const std::string& pin, GraphV
 	const auto* instance = m_Graph.FindNode(node);
 	const auto* schema = instance ? m_Registry.FindPin(instance->Type, pin) : nullptr;
 	if (!schema || !GraphValueMatchesType(value, schema->Type) || !IsFiniteGraphValue(value))
-		throw std::runtime_error("Node produced a non-finite or incorrectly typed value.");
+		throw std::runtime_error("GRAPH_ERROR_NODE_PRODUCED_A_NON_FINITE_OR_INCORRECTLY_TYPED_VALUE");
 	m_Outputs[node].insert_or_assign(pin, value);
 	Trace(EGraphTraceKind::Value, node, pin, 0, value);
 	return value;
@@ -73,11 +73,11 @@ GraphValue GraphExecutor::ReadInput(GraphNodeId node, const std::string& pin)
 			}
 		const auto* instance = m_Graph.FindNode(node);
 		const auto* schema = instance ? m_Registry.FindPin(instance->Type, pin) : nullptr;
-		if (!schema) throw std::runtime_error("Input pin is missing.");
+		if (!schema) throw std::runtime_error("GRAPH_ERROR_INPUT_PIN_IS_MISSING");
 		const auto found = instance->InputValues.find(pin);
 		auto value = found != instance->InputValues.end() ? found->second : schema->DefaultValue;
 		if (!GraphValueMatchesType(value, schema->Type) || !IsFiniteGraphValue(value))
-			throw std::runtime_error("Input requires a finite value or connection.");
+			throw std::runtime_error("GRAPH_ERROR_INPUT_REQUIRES_A_FINITE_VALUE_OR_CONNECTION");
 		Trace(EGraphTraceKind::Value, node, pin, 0, value);
 		return value;
 	}
@@ -98,7 +98,7 @@ GraphValue GraphExecutor::Invoke(GraphNodeId node)
 	for (const auto& pin : definition.Pins)
 	{
 		if (pin.Direction != EGraphPinDirection::Input || pin.Type == EGraphPinType::Execution) continue;
-		if (args.size() >= types.size()) throw std::runtime_error("Function schema has too many argument pins.");
+		if (args.size() >= types.size()) throw std::runtime_error("GRAPH_ERROR_FUNCTION_SCHEMA_HAS_TOO_MANY_ARGUMENT_PINS");
 		try { args.push_back(NativeValue(ReadInput(node, pin.Key), types[args.size()])); }
 		catch (const std::exception& error)
 		{
@@ -113,11 +113,11 @@ GraphValue GraphExecutor::Invoke(GraphNodeId node)
 
 GraphValue GraphExecutor::Evaluate(GraphNodeId node, const std::string& pin)
 {
-	if (!Consume(node)) throw std::runtime_error("Execution budget exhausted.");
+	if (!Consume(node)) throw std::runtime_error("GRAPH_ERROR_EXECUTION_BUDGET_EXHAUSTED");
 	if (m_Evaluating.size() >= 128 || !m_Evaluating.insert(node).second)
 	{
-		Fail(node, pin, "Data recursion depth exceeded or a cycle was encountered.", EGraphError::ExecutionLimit);
-		throw std::runtime_error("Data recursion limit.");
+		Fail(node, pin, "GRAPH_ERROR_DATA_RECURSION_DEPTH_EXCEEDED_OR_A_CYCLE_WAS_ENCOUNTERED", EGraphError::ExecutionLimit);
+		throw std::runtime_error("GRAPH_ERROR_DATA_RECURSION_LIMIT");
 	}
 	try
 	{
@@ -155,13 +155,13 @@ GraphValue GraphExecutor::Evaluate(GraphNodeId node, const std::string& pin)
 			const std::string varName = type.substr(13);
 			auto it = m_Variables.find(varName);
 			if (it != m_Variables.end()) value = it->second;
-			else throw std::runtime_error("Variable not found in executor: " + varName);
+			else throw std::runtime_error("GRAPH_ERROR_VARIABLE_NOT_FOUND_IN_EXECUTOR_DETAIL: " + varName);
 		}
 		else
 		{
 			const auto outputs = m_Outputs.find(node);
 			if (outputs == m_Outputs.end() || !outputs->second.contains(pin))
-				throw std::runtime_error("Output is not available in this execution context: " + type + "." + pin);
+				throw std::runtime_error("GRAPH_ERROR_OUTPUT_IS_NOT_AVAILABLE_IN_THIS_EXECUTION_CONTEXT_DETAIL: " + type + "." + pin);
 			value = outputs->second.at(pin);
 		}
 		m_Evaluating.erase(node);

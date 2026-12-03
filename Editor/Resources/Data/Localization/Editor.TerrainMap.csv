@@ -1,0 +1,28 @@
+Group,Key,English,Korean
+TerrainMap,Title,World Landscape Map,월드 랜드스케이프 맵
+TerrainMap,NoTerrain,No terrain entity in the active scene.,활성 씬에 지형 엔티티가 없습니다.
+TerrainMap,StatsSummary,Chunks: {} total · {} loaded · {} visible · {} culled · {} unloaded,청크: 총 {} · 로드 {} · 가시 {} · 컬링 {} · 언로드 {}
+TerrainMap,LodSummary,LOD 0: {}  |  LOD 1: {}  |  LOD 2: {}  |  LOD 3: {},LOD 0: {}  |  LOD 1: {}  |  LOD 2: {}  |  LOD 3: {}
+TerrainMap,ShowHeight,Height,높이
+TerrainMap,ShowChunkLod,Chunk LOD,청크 LOD
+TerrainMap,ShowAttributes,Mask,속성
+TerrainMap,ShowCamera,Camera,카메라
+TerrainMap,ClickHint,Click on the minimap to move the Scene View camera to that chunk.,미니맵을 클릭하면 Scene View 카메라가 해당 위치로 즉시 이동합니다.
+TerrainMap,ChunkTooltip,"Chunk ({}, {}) · {} · Height {:.1f} m","청크 ({}, {}) · {} · 높이 {:.1f} m"
+TerrainMap,LodTag,LOD {},LOD {}
+TerrainMap,Unloaded,Unloaded,언로드됨
+TerrainMap,ViewChunks,Chunk Minimap,청크 미니맵
+TerrainMap,ViewWorldTiles,World Tiles & Partition,월드 타일·파티션
+TerrainMap,TileStatsSummary,Tiles: {} total · {} loaded · {} proxy · {} unloaded · {} pinned,타일: 총 {} · 로드 {} · 프록시 {} · 언로드 {} · 핀 {}
+TerrainMap,TileLoad,Load Tile,타일 로드
+TerrainMap,TileUnload,Unload Tile,타일 언로드
+TerrainMap,TilePin,Pin Tile,핀 고정
+TerrainMap,TileUnpin,Unpin Tile,핀 해제
+TerrainMap,SyncAllSeams,Sync All Seams,전체 경계 심 동기화
+TerrainMap,SyncSeamsDone,Synced {} adjacent tile seam(s).,인접 타일 경계 심 {}건을 동기화했습니다.
+TerrainMap,TileGridHint,Click to select · Double-click to focus camera · Click '+' to add adjacent tile.,클릭 선택 · 더블클릭 카메라 안내 · '+' 클릭 인접 타일 추가
+TerrainMap,StateLoaded,Loaded,로드됨
+TerrainMap,StateProxy,Proxy LOD,원거리 프록시
+TerrainMap,StateLoading,Loading Async...,비동기 로드 중...
+TerrainMap,StateUnloaded,Unloaded,언로드됨
+TerrainMap,AddTileTooltip,"Add adjacent terrain tile at ({}, {})","인접 지형 타일 추가 ({}, {})"

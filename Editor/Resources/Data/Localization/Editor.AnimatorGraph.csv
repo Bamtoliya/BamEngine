@@ -101,7 +101,7 @@ AnimatorGraph,Looping,Looping,반복
 AnimatorGraph,Playing,Playing,재생 중
 AnimatorGraph,BaseLayer,Base Layer,기본 레이어
 AnimatorGraph,Blend2DFreeformTitle,2D Freeform Blend Tree,2D 자유형 블렌드 트리
-AnimatorGraph,Blend2DFreeformHint,Left-drag points to move. Right-drag or Shift+Left-drag to test weights.,좌클릭 드래그로 포인트 이동, 우클릭 또는 Shift+좌클릭 드래그로 가중치를 테스트하세요.
+AnimatorGraph,Blend2DFreeformHint,Left-drag points to move. Right-drag or Shift+Left-drag to test weights.,"좌클릭 드래그로 포인트 이동, 우클릭 또는 Shift+좌클릭 드래그로 가중치를 테스트하세요."
 AnimatorGraph,Blend2DTestCursor,Test Cursor X {:.2f} / Y {:.2f},테스트 커서 X {:.2f} / Y {:.2f}
 AnimatorGraph,Blend2DAddSample,Add Sample,샘플 추가
 AnimatorGraph,Blend2DPosX,Pos X,위치 X
@@ -111,3 +111,5 @@ AnimatorGraph,BaseLayerWeight,Weight: 1.00 (Base),가중치: 1.00 (기본)
 AnimatorGraph,BaseLayerMask,Mask: Full Body,마스크: 전신
 AnimatorGraph,EvaluatedBones,Evaluated Bones: {},평가된 본: {}개
 AnimatorGraph,RestartLayer,Restart,처음부터 재생
+AnimatorGraph,LayerProperties,Layer Properties: {},레이어 속성: {}
+AnimatorGraph,DefaultEntryBadge,(Default),(기본 진입)

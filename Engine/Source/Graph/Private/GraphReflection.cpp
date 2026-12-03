@@ -9,9 +9,15 @@ using Direction = EGraphPinDirection;
 using Type = EGraphPinType;
 using Metadata = reflection::Metadata;
 
+std::string WithDiagnosticLocation(const std::string& source, const std::string& message)
+{
+	if (message.starts_with("GRAPH_ERROR_")) return message + ": " + source;
+	return source + ": " + message;
+}
+
 GraphDiagnostic Invalid(const std::string& source, const std::string& message)
 {
-	return { EGraphError::InvalidDefinition, 0, {}, 0, source + ": " + message };
+	return { EGraphError::InvalidDefinition, 0, {}, 0, WithDiagnosticLocation(source, message) };
 }
 
 bool HasGraphMetadata(const Metadata& metadata)
@@ -108,7 +114,7 @@ bool ReadPresentation(const Metadata& metadata, GraphNodeDefinition& node)
 
 GraphPin TargetPin(const std::string& owner)
 {
-	return { "target", Direction::Input, Type::Object, {}, owner, "Target" };
+	return { "target", Direction::Input, Type::Object, {}, owner, "PIN_TARGET" };
 }
 
 GraphDiagnostic RegisterFunction(GraphRegistry& graph, const reflection::FunctionInfo& function,
@@ -122,15 +128,15 @@ GraphDiagnostic RegisterFunction(GraphRegistry& graph, const reflection::Functio
 	const bool callable = IsTrue(metadata, "Graph.Callable");
 	if (pure == callable || (metadata.Find("Graph.Pure") && !pure) ||
 		(metadata.Find("Graph.Callable") && !callable))
-		return Invalid(location, "Specify exactly one of GRAPH_PURE(id) and GRAPH_CALLABLE(id).");
+		return Invalid(location, "GRAPH_ERROR_SPECIFY_EXACTLY_ONE_OF_GRAPH_PURE_ID_AND_GRAPH_CALLABLE_ID");
 	if (!function.CanInvoke())
-		return Invalid(location, "Reflection function binding is unavailable: " +
+		return Invalid(location, "GRAPH_ERROR_REFLECTION_FUNCTION_BINDING_IS_UNAVAILABLE_DETAIL: " +
 			std::string(reflection::ToString(function.GetBindingStatus())));
 
 	std::unordered_set<std::string> parameters;
 	for (const auto& parameter : function.Parameters)
 		if (parameter.Name.empty() || !parameters.insert(parameter.Name).second)
-			return Invalid(location, "Graph parameters require unique, non-empty names.");
+			return Invalid(location, "GRAPH_ERROR_GRAPH_PARAMETERS_REQUIRE_UNIQUE_NON_EMPTY_NAMES");
 	for (const auto& entry : metadata.GetEntries())
 	{
 		if (!entry.Key.starts_with("Graph.")) continue;
@@ -142,38 +148,38 @@ GraphDiagnostic RegisterFunction(GraphRegistry& graph, const reflection::Functio
 			recognized = parameters.contains(entry.Key.substr(prefix.size()));
 			break;
 		}
-		if (!recognized) return Invalid(location, "Unknown graph metadata or parameter: " + entry.Key);
+		if (!recognized) return Invalid(location, "GRAPH_ERROR_UNKNOWN_GRAPH_METADATA_OR_PARAMETER_DETAIL: " + entry.Key);
 	}
 
 	GraphNodeDefinition node;
 	if (!ReadText(metadata, "Graph.Id", node.Type) || node.Type.empty())
-		return Invalid(location, "A non-empty stable GRAPH_ID is required.");
+		return Invalid(location, "GRAPH_ERROR_A_NON_EMPTY_STABLE_GRAPH_ID_IS_REQUIRED");
 	node.Domains = { EGraphDomain::Logic };
 	node.DisplayName = function.Name;
-	node.Category = "Reflection/Functions";
-	if (!ReadPresentation(metadata, node)) return Invalid(location, "Invalid display metadata.");
+	node.Category = "CATEGORY_REFLECTION/CATEGORY_REFLECTION_FUNCTIONS";
+	if (!ReadPresentation(metadata, node)) return Invalid(location, "GRAPH_ERROR_INVALID_DISPLAY_METADATA");
 	node.Reflection = { EGraphReflectionKind::Function, owner, member, function.Signature };
-	if (callable) node.Pins.push_back({ "exec", Direction::Input, Type::Execution, {} });
+	if (callable) node.Pins.push_back({ "exec", Direction::Input, Type::Execution, {}, {}, "PIN_EXEC" });
 	if (!owner.empty() && !function.IsStaticMember) node.Pins.push_back(TargetPin(owner));
 	std::size_t parameterIndex = 0;
 	for (const auto& parameter : function.Parameters)
 	{
 		if (parameter.TypeName.find_first_of("*&") != std::string::npos)
-			return Invalid(location, "Pointer/reference parameters are not supported by graphs.");
+			return Invalid(location, "GRAPH_ERROR_POINTER_REFERENCE_PARAMETERS_ARE_NOT_SUPPORTED_BY_GRAPHS");
 		const auto& nativeTypes = function.GetParameterCppTypes();
 		const auto type = nativeTypes.size() == function.Parameters.size() ?
 			ReflectedPinType(nativeTypes[parameterIndex]) : ReflectedPinType(parameter.TypeName);
 		++parameterIndex;
-		if (!type) return Invalid(location, "Unsupported by-value parameter: " + parameter.TypeName);
+		if (!type) return Invalid(location, "GRAPH_ERROR_UNSUPPORTED_BY_VALUE_PARAMETER_DETAIL: " + parameter.TypeName);
 		GraphPin pin{ parameter.Name, Direction::Input, *type, {} };
 		pin.DisplayName = parameter.Name;
 		if (!ReadText(metadata, "Graph.PinKey." + parameter.Name, pin.Key) ||
 			!ReadText(metadata, "Graph.PinName." + parameter.Name, pin.DisplayName))
-			return Invalid(location, "Invalid pin key or display name: " + parameter.Name);
+			return Invalid(location, "GRAPH_ERROR_INVALID_PIN_KEY_OR_DISPLAY_NAME_DETAIL: " + parameter.Name);
 		if (const auto* value = metadata.Find("Graph.PinDefault." + parameter.Name))
 		{
 			if (!ReadDefault(*value, *type, pin.DefaultValue))
-				return Invalid(location, "Pin default must be finite and match the parameter type: " + parameter.Name);
+				return Invalid(location, "GRAPH_ERROR_PIN_DEFAULT_MUST_BE_FINITE_AND_MATCH_THE_PARAMETER_TYPE_DETAIL: " + parameter.Name);
 			if (*type == Type::Int)
 			{
 				// Graph Int is int64; a reflected int32 input still has its native range.
@@ -184,7 +190,7 @@ GraphDiagnostic RegisterFunction(GraphRegistry& graph, const reflection::Functio
 					const auto integer = std::get<std::int64_t>(pin.DefaultValue);
 					if (integer < std::numeric_limits<std::int32_t>::min() ||
 						integer > std::numeric_limits<std::int32_t>::max())
-						return Invalid(location, "Pin default exceeds int32 range: " + parameter.Name);
+						return Invalid(location, "GRAPH_ERROR_PIN_DEFAULT_EXCEEDS_INT32_RANGE_DETAIL: " + parameter.Name);
 				}
 			}
 		}
@@ -194,15 +200,15 @@ GraphDiagnostic RegisterFunction(GraphRegistry& graph, const reflection::Functio
 	if (resultName != "void")
 	{
 		if (resultName.find_first_of("*&") != std::string::npos)
-			return Invalid(location, "Pointer/reference results are not supported by graphs.");
+			return Invalid(location, "GRAPH_ERROR_POINTER_REFERENCE_RESULTS_ARE_NOT_SUPPORTED_BY_GRAPHS");
 		const auto type = function.CanInvokeDynamicWithoutObject() ?
 			ReflectedPinType(function.GetReturnCppType()) : ReflectedPinType(resultName);
-		if (!type) return Invalid(location, "Unsupported return type: " + resultName);
-		node.Pins.push_back({ "result", Direction::Output, *type, {} });
+		if (!type) return Invalid(location, "GRAPH_ERROR_UNSUPPORTED_RETURN_TYPE_DETAIL: " + resultName);
+		node.Pins.push_back({ "result", Direction::Output, *type, {}, {}, "PIN_RESULT" });
 	}
 	else if (pure)
-		return Invalid(location, "A pure node must return a value.");
-	if (callable) node.Pins.push_back({ "then", Direction::Output, Type::Execution, {} });
+		return Invalid(location, "GRAPH_ERROR_A_PURE_NODE_MUST_RETURN_A_VALUE");
+	if (callable) node.Pins.push_back({ "then", Direction::Output, Type::Execution, {}, {}, "PIN_THEN" });
 
 	const auto* existing = graph.Find(node.Type);
 	GraphDiagnostic result;
@@ -221,7 +227,7 @@ GraphDiagnostic RegisterFunction(GraphRegistry& graph, const reflection::Functio
 		result = graph.Register(std::move(node));
 	}
 
-	if (!result.Succeeded()) result.Message = location + ": " + result.Message;
+	if (!result.Succeeded()) result.Message = WithDiagnosticLocation(location, result.Message);
 	return result;
 }
 
@@ -235,39 +241,40 @@ GraphDiagnostic RegisterProperty(GraphRegistry& graph, const reflection::TypeInf
 	const bool readWrite = IsTrue(metadata, "Graph.ReadWrite");
 	if (readOnly == readWrite || (metadata.Find("Graph.ReadOnly") && !readOnly) ||
 		(metadata.Find("Graph.ReadWrite") && !readWrite))
-		return Invalid(location, "Specify exactly one of GRAPH_READONLY and GRAPH_READWRITE.");
+		return Invalid(location, "GRAPH_ERROR_SPECIFY_EXACTLY_ONE_OF_GRAPH_READONLY_AND_GRAPH_READWRITE");
 	for (const auto& entry : metadata.GetEntries())
 		if (entry.Key.starts_with("Graph.") && entry.Key != "Graph.Id" &&
 			entry.Key != "Graph.ReadOnly" && entry.Key != "Graph.ReadWrite")
-			return Invalid(location, "Unknown property graph metadata: " + entry.Key);
+			return Invalid(location, "GRAPH_ERROR_UNKNOWN_PROPERTY_GRAPH_METADATA_DETAIL: " + entry.Key);
 	if (!property.CanRead() || (readWrite && !property.CanWrite()))
-		return Invalid(location, "Property access binding does not support the requested graph policy.");
+		return Invalid(location, "GRAPH_ERROR_PROPERTY_ACCESS_BINDING_DOES_NOT_SUPPORT_THE_REQUESTED_GRAPH_POLICY");
 	const auto type = ReflectedPinType(property.GetValueCppType());
-	if (!type) return Invalid(location, "Unsupported property type: " + property.TypeName);
+	if (!type) return Invalid(location, "GRAPH_ERROR_UNSUPPORTED_PROPERTY_TYPE_DETAIL: " + property.TypeName);
 
 	GraphNodeDefinition node;
 	std::string id;
 	if (!ReadText(metadata, "Graph.Id", id) || id.empty())
-		return Invalid(location, "Property exposure requires a stable GRAPH_ID.");
+		return Invalid(location, "GRAPH_ERROR_PROPERTY_EXPOSURE_REQUIRES_A_STABLE_GRAPH_ID");
 	node.Domains = { EGraphDomain::Logic };
 	node.DisplayName = property.Name;
-	node.Category = "Reflection/Properties";
-	if (!ReadPresentation(metadata, node)) return Invalid(location, "Invalid display metadata.");
+	node.Category = "CATEGORY_REFLECTION/CATEGORY_REFLECTION_PROPERTIES";
+	if (!ReadPresentation(metadata, node)) return Invalid(location, "GRAPH_ERROR_INVALID_DISPLAY_METADATA");
 	const auto displayName = node.DisplayName;
 	node.Type = id + ".Get";
-	node.DisplayName = "Get " + displayName;
+	node.DisplayName = "NODE_REFLECTED_PROPERTY_GET: " + displayName;
 	node.Reflection = { EGraphReflectionKind::PropertyGet, owner.QualifiedName, property.Name, {} };
-	node.Pins = { TargetPin(owner.QualifiedName), { "result", Direction::Output, *type, {} } };
+	node.Pins = { TargetPin(owner.QualifiedName), { "result", Direction::Output, *type, {}, {}, "PIN_RESULT" } };
 	auto result = updateExisting ? graph.RegisterOrUpdate(node) : graph.Register(node);
-	if (!result.Succeeded()) { result.Message = location + ": " + result.Message; return result; }
+	if (!result.Succeeded()) { result.Message = WithDiagnosticLocation(location, result.Message); return result; }
 	if (!readWrite) return {};
 	node.Type = id + ".Set";
-	node.DisplayName = "Set " + displayName;
+	node.DisplayName = "NODE_REFLECTED_PROPERTY_SET: " + displayName;
 	node.Reflection.Kind = EGraphReflectionKind::PropertySet;
-	node.Pins = { { "exec", Direction::Input, Type::Execution, {} }, TargetPin(owner.QualifiedName),
-		{ "value", Direction::Input, *type, {} }, { "then", Direction::Output, Type::Execution, {} } };
+	node.Pins = { { "exec", Direction::Input, Type::Execution, {}, {}, "PIN_EXEC" }, TargetPin(owner.QualifiedName),
+		{ "value", Direction::Input, *type, {}, {}, "PIN_VALUE" },
+		{ "then", Direction::Output, Type::Execution, {}, {}, "PIN_THEN" } };
 	result = updateExisting ? graph.RegisterOrUpdate(std::move(node)) : graph.Register(std::move(node));
-	if (!result.Succeeded()) result.Message = location + ": " + result.Message;
+	if (!result.Succeeded()) result.Message = WithDiagnosticLocation(location, result.Message);
 	return result;
 }
 }
@@ -285,7 +292,7 @@ GraphDiagnostic RegisterReflectedGraphNodes(GraphRegistry& graph, const reflecti
 	for (const auto* type : reflection.GetTypes())
 	{
 		if (HasGraphMetadata(type->Metadata))
-			return Invalid(type->QualifiedName, "Graph annotations belong on FUNCTION or PROPERTY declarations.");
+			return Invalid(type->QualifiedName, "GRAPH_ERROR_GRAPH_ANNOTATIONS_BELONG_ON_FUNCTION_OR_PROPERTY_DECLARATIONS");
 		for (const auto& function : type->Functions)
 		{
 			auto result = RegisterFunction(candidate, function, type->QualifiedName, function.Name, updateExisting);

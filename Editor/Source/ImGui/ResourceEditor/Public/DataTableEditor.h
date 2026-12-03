@@ -11,7 +11,7 @@ BEGIN(Editor)
 class DataTableEditor final : public ResourceEditorInterface
 {
 public:
-	DataTableEditor() { m_Name = L"DataTable Editor"; }
+	DataTableEditor() { m_Name = L"DataTable Editor"; m_DisplayNameKey = "ResourceEditor.DataTableTitle"; }
 	~DataTableEditor() override = default;
 
 	bool IsSupported(const std::filesystem::path& assetPath) const override;

@@ -13,11 +13,11 @@ GraphDiagnostic Graph::AddNode(const GraphRegistry& registry, const std::string&
 {
 	const auto* definition = registry.Find(type);
 	if (!definition)
-		return { EGraphError::InvalidDefinition, 0, {}, 0, "Unknown node type: " + type };
+		return { EGraphError::InvalidDefinition, 0, {}, 0, "GRAPH_ERROR_UNKNOWN_NODE_TYPE_DETAIL: " + type };
 	if (std::find(definition->Domains.begin(), definition->Domains.end(), m_Domain) == definition->Domains.end())
-		return { EGraphError::UnsupportedDomain, 0, {}, 0, "Node type does not support this graph domain: " + type };
+		return { EGraphError::UnsupportedDomain, 0, {}, 0, "GRAPH_ERROR_NODE_TYPE_DOES_NOT_SUPPORT_THIS_GRAPH_DOMAIN_DETAIL: " + type };
 	if (m_NextNodeId == 0)
-		return { EGraphError::IdExhausted, 0, {}, 0, "Node ID space is exhausted." };
+		return { EGraphError::IdExhausted, 0, {}, 0, "GRAPH_ERROR_NODE_ID_SPACE_IS_EXHAUSTED" };
 	const auto id = m_NextNodeId;
 	m_Nodes.push_back({ id, type, {} });
 	++m_NextNodeId;
@@ -28,7 +28,7 @@ GraphDiagnostic Graph::AddNode(const GraphRegistry& registry, const std::string&
 GraphDiagnostic Graph::RemoveNode(GraphNodeId id)
 {
 	if (!FindNode(id))
-		return { EGraphError::NodeNotFound, id, {}, 0, "Node does not exist." };
+		return { EGraphError::NodeNotFound, id, {}, 0, "GRAPH_ERROR_NODE_DOES_NOT_EXIST" };
 	std::erase_if(m_Links, [&](const GraphLink& link) { return link.From.Node == id || link.To.Node == id; });
 	std::erase_if(m_Nodes, [&](const GraphNode& node) { return node.Id == id; });
 	++m_Revision;
@@ -40,16 +40,16 @@ GraphDiagnostic Graph::ResolvePin(const GraphRegistry& registry, const GraphPinR
 	pin = nullptr;
 	const auto* node = FindNode(ref.Node);
 	if (!node)
-		return { EGraphError::NodeNotFound, ref.Node, ref.Pin, 0, "Node does not exist." };
+		return { EGraphError::NodeNotFound, ref.Node, ref.Pin, 0, "GRAPH_ERROR_NODE_DOES_NOT_EXIST" };
 	const auto* definition = registry.Find(node->Type);
 	if (!definition)
 		return { EGraphError::InvalidDefinition, ref.Node, ref.Pin, 0,
-			"Node type is not registered: " + node->Type };
+			"GRAPH_ERROR_NODE_TYPE_IS_NOT_REGISTERED_DETAIL: " + node->Type };
 	if (std::find(definition->Domains.begin(), definition->Domains.end(), m_Domain) == definition->Domains.end())
-		return { EGraphError::UnsupportedDomain, ref.Node, ref.Pin, 0, "Node type does not support this graph domain." };
+		return { EGraphError::UnsupportedDomain, ref.Node, ref.Pin, 0, "GRAPH_ERROR_NODE_TYPE_DOES_NOT_SUPPORT_THIS_GRAPH_DOMAIN" };
 	pin = registry.FindPin(node->Type, ref.Pin);
 	if (!pin)
-		return { EGraphError::PinNotFound, ref.Node, ref.Pin, 0, "Pin key does not exist in the node definition." };
+		return { EGraphError::PinNotFound, ref.Node, ref.Pin, 0, "GRAPH_ERROR_PIN_KEY_DOES_NOT_EXIST_IN_THE_NODE_DEFINITION" };
 	return {};
 }
 
@@ -84,27 +84,27 @@ GraphDiagnostic Graph::CheckConnection(const GraphRegistry& registry, const Grap
 	result = ResolvePin(registry, to, input);
 	if (!result.Succeeded()) return result;
 	if (output->Direction != EGraphPinDirection::Output)
-		return { EGraphError::InvalidDirection, from.Node, from.Pin, 0, "Connection must start at an output pin." };
+		return { EGraphError::InvalidDirection, from.Node, from.Pin, 0, "GRAPH_ERROR_CONNECTION_MUST_START_AT_AN_OUTPUT_PIN" };
 	if (input->Direction != EGraphPinDirection::Input)
-		return { EGraphError::InvalidDirection, to.Node, to.Pin, 0, "Connection must end at an input pin." };
+		return { EGraphError::InvalidDirection, to.Node, to.Pin, 0, "GRAPH_ERROR_CONNECTION_MUST_END_AT_AN_INPUT_PIN" };
 	if (input->LiteralOnly)
-		return { EGraphError::InvalidDirection, to.Node, to.Pin, 0, "This input accepts only a literal value." };
+		return { EGraphError::InvalidDirection, to.Node, to.Pin, 0, "GRAPH_ERROR_THIS_INPUT_ACCEPTS_ONLY_A_LITERAL_VALUE" };
 	if (output->Type != input->Type || output->ObjectType != input->ObjectType)
-		return { EGraphError::TypeMismatch, to.Node, to.Pin, 0, "Pin types must match exactly; conversions are explicit." };
+		return { EGraphError::TypeMismatch, to.Node, to.Pin, 0, "GRAPH_ERROR_PIN_TYPES_MUST_MATCH_EXACTLY_CONVERSIONS_ARE_EXPLICIT" };
 	const bool execution = output->Type == EGraphPinType::Execution;
 	for (const auto& link : m_Links)
 	{
 		if (link.Id == ignoredLink) continue;
 		if (link.From == from && link.To == to)
-			return { EGraphError::DuplicateLink, to.Node, to.Pin, link.Id, "These pins are already connected." };
+			return { EGraphError::DuplicateLink, to.Node, to.Pin, link.Id, "GRAPH_ERROR_THESE_PINS_ARE_ALREADY_CONNECTED" };
 		if (!execution && link.To == to)
-			return { EGraphError::InputAlreadyConnected, to.Node, to.Pin, link.Id, "Data inputs accept one source." };
+			return { EGraphError::InputAlreadyConnected, to.Node, to.Pin, link.Id, "GRAPH_ERROR_DATA_INPUTS_ACCEPT_ONE_SOURCE" };
 		if (execution && link.From == from)
 			return { EGraphError::ExecutionOutputAlreadyConnected, from.Node, from.Pin, link.Id,
-				"Execution outputs accept one destination; use separate flow outputs for branching." };
+				"GRAPH_ERROR_EXECUTION_OUTPUTS_ACCEPT_ONE_DESTINATION_USE_SEPARATE_FLOW_OUTPUTS_FOR_BRANCHING" };
 	}
 	if (!execution && HasDataPath(registry, to.Node, from.Node))
-		return { EGraphError::DataCycle, to.Node, to.Pin, 0, "Data connections must be acyclic." };
+		return { EGraphError::DataCycle, to.Node, to.Pin, 0, "GRAPH_ERROR_DATA_CONNECTIONS_MUST_BE_ACYCLIC" };
 	return {};
 }
 
@@ -119,7 +119,7 @@ GraphDiagnostic Graph::Connect(const GraphRegistry& registry, GraphPinReference 
 	auto result = CheckConnection(registry, from, to);
 	if (!result.Succeeded()) return result;
 	if (m_NextLinkId == 0)
-		return { EGraphError::IdExhausted, to.Node, to.Pin, 0, "Link ID space is exhausted." };
+		return { EGraphError::IdExhausted, to.Node, to.Pin, 0, "GRAPH_ERROR_LINK_ID_SPACE_IS_EXHAUSTED" };
 	const auto id = m_NextLinkId;
 	m_Links.push_back({ id, std::move(from), std::move(to) });
 	++m_NextLinkId;
@@ -131,7 +131,7 @@ GraphDiagnostic Graph::Disconnect(GraphLinkId id)
 {
 	const auto count = std::erase_if(m_Links, [&](const GraphLink& link) { return link.Id == id; });
 	if (count == 0)
-		return { EGraphError::LinkNotFound, 0, {}, id, "Link does not exist." };
+		return { EGraphError::LinkNotFound, 0, {}, id, "GRAPH_ERROR_LINK_DOES_NOT_EXIST" };
 	++m_Revision;
 	return {};
 }
@@ -142,9 +142,9 @@ GraphDiagnostic Graph::SetInputValue(const GraphRegistry& registry, GraphPinRefe
 	auto result = ResolvePin(registry, input, pin);
 	if (!result.Succeeded()) return result;
 	if (pin->Direction != EGraphPinDirection::Input || pin->Type == EGraphPinType::Execution)
-		return { EGraphError::InvalidDirection, input.Node, input.Pin, 0, "Only data inputs accept default values." };
+		return { EGraphError::InvalidDirection, input.Node, input.Pin, 0, "GRAPH_ERROR_ONLY_DATA_INPUTS_ACCEPT_DEFAULT_VALUES" };
 	if (!GraphValueMatchesType(value, pin->Type) || !IsFiniteGraphValue(value))
-		return { EGraphError::InvalidDefault, input.Node, input.Pin, 0, "Default value must be finite and exactly typed." };
+		return { EGraphError::InvalidDefault, input.Node, input.Pin, 0, "GRAPH_ERROR_DEFAULT_VALUE_MUST_BE_FINITE_AND_EXACTLY_TYPED" };
 	for (auto& node : m_Nodes)
 	{
 		if (node.Id != input.Node) continue;
@@ -166,7 +166,7 @@ GraphDiagnostic Graph::ResetInputValue(const GraphRegistry& registry, GraphPinRe
 	auto result = ResolvePin(registry, input, pin);
 	if (!result.Succeeded()) return result;
 	if (pin->Direction != EGraphPinDirection::Input || pin->Type == EGraphPinType::Execution)
-		return { EGraphError::InvalidDirection, input.Node, input.Pin, 0, "Only data inputs have default values." };
+		return { EGraphError::InvalidDirection, input.Node, input.Pin, 0, "GRAPH_ERROR_ONLY_DATA_INPUTS_HAVE_DEFAULT_VALUES" };
 	std::size_t erased = 0;
 	for (auto& node : m_Nodes)
 		if (node.Id == input.Node) erased += node.InputValues.erase(input.Pin);
@@ -177,7 +177,7 @@ GraphDiagnostic Graph::ResetInputValue(const GraphRegistry& registry, GraphPinRe
 GraphDiagnostic Graph::SetNodePosition(GraphNodeId id, float x, float y)
 {
 	if (!std::isfinite(x) || !std::isfinite(y))
-		return { EGraphError::InvalidDocument, id, {}, 0, "Node position must be finite." };
+		return { EGraphError::InvalidDocument, id, {}, 0, "GRAPH_ERROR_NODE_POSITION_MUST_BE_FINITE" };
 	for (auto& node : m_Nodes)
 	{
 		if (node.Id != id) continue;
@@ -191,7 +191,7 @@ GraphDiagnostic Graph::SetNodePosition(GraphNodeId id, float x, float y)
 		}
 		return {};
 	}
-	return { EGraphError::NodeNotFound, id, {}, 0, "Node does not exist." };
+	return { EGraphError::NodeNotFound, id, {}, 0, "GRAPH_ERROR_NODE_DOES_NOT_EXIST" };
 }
 
 GraphDiagnostic Graph::SetNodeComment(GraphNodeId id, std::string comment)
@@ -206,31 +206,31 @@ GraphDiagnostic Graph::SetNodeComment(GraphNodeId id, std::string comment)
 		}
 		return {};
 	}
-	return { EGraphError::NodeNotFound, id, {}, 0, "Node does not exist." };
+	return { EGraphError::NodeNotFound, id, {}, 0, "GRAPH_ERROR_NODE_DOES_NOT_EXIST" };
 }
 
 std::vector<GraphDiagnostic> Graph::Validate(const GraphRegistry& registry) const
 {
 	std::vector<GraphDiagnostic> errors;
 	if (m_Domain != EGraphDomain::Logic && m_Domain != EGraphDomain::Shader)
-		errors.push_back({ EGraphError::UnsupportedDomain, 0, {}, 0, "Invalid graph domain." });
+		errors.push_back({ EGraphError::UnsupportedDomain, 0, {}, 0, "GRAPH_ERROR_INVALID_GRAPH_DOMAIN" });
 	for (const auto& node : m_Nodes)
 	{
 		const auto* definition = registry.Find(node.Type);
 		if (!definition)
 		{
 			errors.push_back({ EGraphError::InvalidDefinition, node.Id, {}, 0,
-				"Unregistered node type: " + node.Type });
+				"GRAPH_ERROR_UNREGISTERED_NODE_TYPE_DETAIL: " + node.Type });
 			continue;
 		}
 		if (std::find(definition->Domains.begin(), definition->Domains.end(), m_Domain) == definition->Domains.end())
-			errors.push_back({ EGraphError::UnsupportedDomain, node.Id, {}, 0, "Unsupported node domain: " + node.Type });
+			errors.push_back({ EGraphError::UnsupportedDomain, node.Id, {}, 0, "GRAPH_ERROR_UNSUPPORTED_NODE_DOMAIN_DETAIL: " + node.Type });
 		for (const auto& [key, value] : node.InputValues)
 		{
 			const auto* pin = registry.FindPin(node.Type, key);
 			if (!pin || pin->Direction != EGraphPinDirection::Input ||
 				!GraphValueMatchesType(value, pin->Type) || !IsFiniteGraphValue(value))
-				errors.push_back({ EGraphError::InvalidDefault, node.Id, key, 0, "Invalid input override." });
+				errors.push_back({ EGraphError::InvalidDefault, node.Id, key, 0, "GRAPH_ERROR_INVALID_INPUT_OVERRIDE" });
 		}
 		for (const auto& pin : definition->Pins)
 		{
@@ -238,7 +238,7 @@ std::vector<GraphDiagnostic> Graph::Validate(const GraphRegistry& registry) cons
 				!std::holds_alternative<std::monostate>(pin.DefaultValue) || node.InputValues.contains(pin.Key)) continue;
 			const GraphPinReference ref{ node.Id, pin.Key };
 			if (std::none_of(m_Links.begin(), m_Links.end(), [&](const GraphLink& link) { return link.To == ref; }))
-				errors.push_back({ EGraphError::MissingRequiredInput, node.Id, pin.Key, 0, "Data input requires a link or value." });
+				errors.push_back({ EGraphError::MissingRequiredInput, node.Id, pin.Key, 0, "GRAPH_ERROR_DATA_INPUT_REQUIRES_A_LINK_OR_VALUE" });
 		}
 	}
 	for (const auto& link : m_Links)
@@ -261,32 +261,32 @@ GraphData Graph::ExportData() const
 GraphDiagnostic Graph::ImportData(const GraphRegistry& registry, const GraphData& data)
 {
 	if (data.Version != GraphData::CurrentVersion)
-		return { EGraphError::UnsupportedVersion, 0, {}, 0, "Unsupported graph data version." };
+		return { EGraphError::UnsupportedVersion, 0, {}, 0, "GRAPH_ERROR_UNSUPPORTED_GRAPH_DATA_VERSION" };
 
 	std::unordered_set<GraphNodeId> nodeIds;
 	for (const auto& node : data.Nodes)
 	{
 		if (node.Id == 0)
-			return { EGraphError::InvalidDocument, node.Id, {}, 0, "Node ID must be non-zero." };
+			return { EGraphError::InvalidDocument, node.Id, {}, 0, "GRAPH_ERROR_NODE_ID_MUST_BE_NON_ZERO" };
 
 		if (!nodeIds.insert(node.Id).second)
-			return { EGraphError::DuplicateNodeId, node.Id, {}, 0, "Duplicate node ID." };
+			return { EGraphError::DuplicateNodeId, node.Id, {}, 0, "GRAPH_ERROR_DUPLICATE_NODE_ID" };
 
 		if (data.NextNodeId != 0 && node.Id >= data.NextNodeId)
-			return { EGraphError::InvalidDocument, node.Id, {}, 0, "Next node ID must exceed existing node IDs." };
+			return { EGraphError::InvalidDocument, node.Id, {}, 0, "GRAPH_ERROR_NEXT_NODE_ID_MUST_EXCEED_EXISTING_NODE_IDS" };
 	}
 
 	std::unordered_set<GraphLinkId> linkIds;
 	for (const auto& link : data.Links)
 	{
 		if (link.Id == 0)
-			return { EGraphError::InvalidDocument, 0, {}, link.Id, "Link ID must be non-zero." };
+			return { EGraphError::InvalidDocument, 0, {}, link.Id, "GRAPH_ERROR_LINK_ID_MUST_BE_NON_ZERO" };
 
 		if (!linkIds.insert(link.Id).second)
-			return { EGraphError::DuplicateLinkId, 0, {}, link.Id, "Duplicate link ID." };
+			return { EGraphError::DuplicateLinkId, 0, {}, link.Id, "GRAPH_ERROR_DUPLICATE_LINK_ID" };
 
 		if (data.NextLinkId != 0 && link.Id >= data.NextLinkId)
-			return { EGraphError::InvalidDocument, 0, {}, link.Id, "Next link ID must exceed existing link IDs." };
+			return { EGraphError::InvalidDocument, 0, {}, link.Id, "GRAPH_ERROR_NEXT_LINK_ID_MUST_EXCEED_EXISTING_LINK_IDS" };
 	}
 
 	Graph candidate(data.Domain);
@@ -338,9 +338,9 @@ void Graph::RegisterVariableNodes(GraphRegistry& registry) const
 		GraphNodeDefinition getDef;
 		getDef.Type = getName;
 		getDef.Domains = { m_Domain };
-		getDef.DisplayName = "Get " + var.Name;
-		getDef.Category = "Variables";
-		getDef.Pins.push_back({ "value", EGraphPinDirection::Output, var.Type, {} });
+		getDef.DisplayName = "NODE_VARIABLE_GET: " + var.Name;
+		getDef.Category = "CATEGORY_VARIABLES";
+		getDef.Pins.push_back({ "value", EGraphPinDirection::Output, var.Type, {}, {}, "PIN_VALUE" });
 		(void)registry.RegisterOrUpdate(std::move(getDef));
 
 		// 2. Set 노드: Logic 도메인 전용 실행 노드 (Shader 도메인은 Execution 핀 불가)
@@ -349,12 +349,12 @@ void Graph::RegisterVariableNodes(GraphRegistry& registry) const
 			GraphNodeDefinition setDef;
 			setDef.Type = setName;
 			setDef.Domains = { m_Domain };
-			setDef.DisplayName = "Set " + var.Name;
-			setDef.Category = "Variables";
-			setDef.Pins.push_back({ "exec", EGraphPinDirection::Input, EGraphPinType::Execution, {} });
-			setDef.Pins.push_back({ "value", EGraphPinDirection::Input, var.Type, var.DefaultValue });
-			setDef.Pins.push_back({ "then", EGraphPinDirection::Output, EGraphPinType::Execution, {} });
-			setDef.Pins.push_back({ "outValue", EGraphPinDirection::Output, var.Type, {} });
+			setDef.DisplayName = "NODE_VARIABLE_SET: " + var.Name;
+			setDef.Category = "CATEGORY_VARIABLES";
+			setDef.Pins.push_back({ "exec", EGraphPinDirection::Input, EGraphPinType::Execution, {}, {}, "PIN_EXEC" });
+			setDef.Pins.push_back({ "value", EGraphPinDirection::Input, var.Type, var.DefaultValue, {}, "PIN_VALUE" });
+			setDef.Pins.push_back({ "then", EGraphPinDirection::Output, EGraphPinType::Execution, {}, {}, "PIN_THEN" });
+			setDef.Pins.push_back({ "outValue", EGraphPinDirection::Output, var.Type, {}, {}, "PIN_OUT_VALUE" });
 			(void)registry.RegisterOrUpdate(std::move(setDef));
 		}
 	}
@@ -363,10 +363,10 @@ void Graph::RegisterVariableNodes(GraphRegistry& registry) const
 GraphDiagnostic Graph::AddVariable(GraphRegistry& registry, GraphVariable variable)
 {
 	if (variable.Name.empty())
-		return { EGraphError::InvalidDefinition, 0, {}, 0, "Variable name cannot be empty." };
+		return { EGraphError::InvalidDefinition, 0, {}, 0, "GRAPH_ERROR_VARIABLE_NAME_CANNOT_BE_EMPTY" };
 
 	if (FindVariable(variable.Name))
-		return { EGraphError::DuplicateType, 0, {}, 0, "Variable with this name already exists." };
+		return { EGraphError::DuplicateType, 0, {}, 0, "GRAPH_ERROR_VARIABLE_WITH_THIS_NAME_ALREADY_EXISTS" };
 
 	m_Variables.push_back(std::move(variable));
 	RegisterVariableNodes(registry);
@@ -380,7 +380,7 @@ GraphDiagnostic Graph::RemoveVariable(GraphRegistry& registry, const std::string
 		[&name](const GraphVariable& var) { return var.Name == name; });
 
 	if (it == m_Variables.end())
-		return { EGraphError::PinNotFound, 0, {}, 0, "Variable not found." };
+		return { EGraphError::PinNotFound, 0, {}, 0, "GRAPH_ERROR_VARIABLE_NOT_FOUND" };
 
 	m_Variables.erase(it, m_Variables.end());
 	RegisterVariableNodes(registry);

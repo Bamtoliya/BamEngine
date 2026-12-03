@@ -3,6 +3,7 @@
 #include "Shader.h"
 #include "Renderer.h"
 #include "Logger.h"
+#include "LocalizationManager.h"
 #include "NotificationManager.h"
 #include <windows.h>
 #include "PlatformPath.h"
@@ -313,9 +314,10 @@ void ShaderHotReloadManager::ProcessModifiedFile(const std::filesystem::path& hl
 	{
 		EDITOR_LOG_ERROR("[Shader Hot Reload] Failed to compile '{}':\n{}",
 			hlslPath.filename().string(), result.ErrorMessage);
+		const auto& localization = Engine::LocalizationManager::Get();
 		NotificationManager::Get().AddNotification(
 			LOCAL("Notification.ShaderCompileError"),
-			hlslPath.filename().string() + ":\n" + result.ErrorMessage,
+			hlslPath.filename().string() + ":\n" + localization.TranslateLogMessage(result.ErrorMessage, localization.GetCurrentLanguage()),
 			ELogLevel::Error, 8.0f);
 		return;
 	}

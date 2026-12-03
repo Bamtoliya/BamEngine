@@ -20,16 +20,19 @@ namespace Engine
     {
         REFLECT_BODY()
 
-        PROPERTY(EDITABLE)
+        PROPERTY(EDITABLE, CATEGORY("CATEGORY_UI_LAYOUT"), DISPLAY_NAME("PROP_CANVAS_SCALE_MODE"))
         ECanvasScaleMode scaleMode = ECanvasScaleMode::ConstantPixelSize;
 
-        PROPERTY(EDITABLE, EDITCONDITION(scaleMode == ScaleWithScreenSize))
+        PROPERTY(EDITABLE, EDITCONDITION(scaleMode == ScaleWithScreenSize), CATEGORY("CATEGORY_UI_LAYOUT"),
+            DISPLAY_NAME("PROP_CANVAS_SCALER_REFERENCE_RESOLUTION"))
         glm::vec2 referenceResolution{ 1920.0f, 1080.0f };
 
-        PROPERTY(EDITABLE, EDITCONDITION(scaleMode == ScaleWithScreenSize))
+        PROPERTY(EDITABLE, EDITCONDITION(scaleMode == ScaleWithScreenSize), CATEGORY("CATEGORY_UI_LAYOUT"),
+            DISPLAY_NAME("PROP_CANVAS_MATCH_WIDTH_OR_HEIGHT"))
         float matchWidthOrHeight = 0.5f; // 0.0f = match width, 1.0f = match height
 
-        PROPERTY(EDITABLE, EDITCONDITION(scaleMode != ScaleWithScreenSize))
+        PROPERTY(EDITABLE, EDITCONDITION(scaleMode != ScaleWithScreenSize), CATEGORY("CATEGORY_UI_LAYOUT"),
+            DISPLAY_NAME("PROP_CANVAS_SCALE_FACTOR"))
         float scaleFactor = 1.0f;
 
         PROPERTY(EDITABLE, VISIBLE(false))

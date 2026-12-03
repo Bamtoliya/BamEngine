@@ -10,6 +10,7 @@
 #include "EntityFactory.h"
 #include "WorldComponents.h"
 #include "LocalizationManager.h"
+#include "InputManager.h"
 #include "NotificationManager.h"
 #include "Functions.h"
 #include "imgui.h"
@@ -287,7 +288,9 @@ void WorldLandscapeMapPanel::Draw()
 	// 4. 호버 툴팁 & 원클릭 카메라 안내(FocusWorldPoint)
 	if (hovered)
 	{
-		const ImVec2 mouse = ImGui::GetMousePos();
+		const auto& input = InputManager::Get();
+		const bool useScreenCoordinates = (ImGui::GetIO().ConfigFlags & ImGuiConfigFlags_ViewportsEnable) != 0;
+		const auto mouse = useScreenCoordinates ? input.GetPointerScreenPosition() : input.GetMousePosition();
 		const float u = std::clamp((mouse.x - origin.x) / mapSize, 0.0f, 1.0f);
 		const float v = std::clamp((mouse.y - origin.y) / mapSize, 0.0f, 1.0f);
 		const float localX = (u - 0.5f) * terrain->Width;
@@ -481,7 +484,7 @@ void WorldLandscapeMapPanel::DrawWorldTilePartitionView(Engine::Scene* scene, co
 					SelectionManager::Get().SetSelectedEntity(tileEnt);
 				}
 				const bool hovered = ImGui::IsItemHovered();
-				if (hovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) && viewport)
+				if (hovered && InputManager::Get().IsMouseButtonDoubleClicked(EMouseButton::Left) && viewport)
 				{
 					if (const auto* wt = registry.try_get<Engine::WorldTransformComponent>(tileEnt->GetEntityHandle()))
 					{

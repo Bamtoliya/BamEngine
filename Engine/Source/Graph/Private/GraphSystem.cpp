@@ -6,6 +6,7 @@
 #include "GraphBindingComponent.h"
 #include "Scene.h"
 #include "Logger.h"
+#include "LocalizationManager.h"
 #include "PakArchive.h"
 #include "PlatformPath.h"
 #include "InputManager.h"
@@ -24,6 +25,11 @@ namespace
 {
 	using Clock = std::chrono::steady_clock;
 	using Milliseconds = std::chrono::duration<double, std::milli>;
+
+	std::string GraphDiagnosticText(const std::string& message)
+	{
+		return Engine::LocalizationManager::IsCreated() ? Engine::LocalizationManager::Get().GetText(message) : message;
+	}
 
 	Scene* s_CurrentScene = nullptr;
 	entt::entity s_CurrentEntity = entt::null;
@@ -299,7 +305,7 @@ void GraphSystem::OnInitialize()
 	const auto builtinDiag = m_Registry.RegisterBuiltins();
 	if (!builtinDiag.Succeeded())
 	{
-		BAM_LOG(Error, "GraphSystem", "Init", "RegisterBuiltins failed: {}", builtinDiag.Message);
+		BAM_LOG(Error, "GraphSystem", "Init", "RegisterBuiltins failed: {}", GraphDiagnosticText(builtinDiag.Message));
 		return;
 	}
 	if (ReflectionRegistry::IsCreated())
@@ -307,7 +313,7 @@ void GraphSystem::OnInitialize()
 		const auto reflectDiag = RegisterReflectedGraphNodes(m_Registry, ReflectionRegistry::Get().GetRegistry());
 		if (!reflectDiag.Succeeded())
 		{
-			BAM_LOG(Error, "GraphSystem", "Init", "RegisterReflectedGraphNodes failed: {}", reflectDiag.Message);
+			BAM_LOG(Error, "GraphSystem", "Init", "RegisterReflectedGraphNodes failed: {}", GraphDiagnosticText(reflectDiag.Message));
 		}
 	}
 	m_TimelineEventHandle = ActionTimelineEvents::Subscribe([this](const ActionTimelineEvent& event)
@@ -391,7 +397,7 @@ const Graph* GraphSystem::GetOrLoadGraph(const std::wstring& path, std::wstring*
 	if (!result.Succeeded())
 	{
 		BAM_LOG(Error, "GraphSystem", "Load", "Failed to load graph JSON '{}': Stage {}, Error {}",
-			Engine::Unicode::WideToUtf8(key), static_cast<int>(result.Stage), result.GraphError.Message);
+			Engine::Unicode::WideToUtf8(key), static_cast<int>(result.Stage), GraphDiagnosticText(result.GraphError.Message));
 		return nullptr;
 	}
 	auto [insertedIt, success] = m_GraphCache.emplace(key, std::move(candidate));
@@ -469,7 +475,7 @@ void GraphSystem::OnUpdate(entt::registry& globalRegistry, const vector<Scene*>&
 				const auto diag = newState.executor.Load(*graphTemplate, m_Registry, sourceRegistry);
 				if (!diag.Succeeded())
 				{
-					BAM_LOG(Error, "GraphSystem", "Load", "Failed to load graph: {}", diag.Message);
+					BAM_LOG(Error, "GraphSystem", "Load", "Failed to load graph: {}", GraphDiagnosticText(diag.Message));
 					continue;
 				}
 
@@ -651,7 +657,7 @@ void GraphSystem::ReloadReflectedNodes(const std::vector<Scene*>& activeScenes)
 	const auto reflectDiag = RegisterReflectedGraphNodes(m_Registry, reflection, true);
 	if (!reflectDiag.Succeeded())
 	{
-		BAM_LOG(Error, "GraphSystem", "HotSwap", "RegisterReflectedGraphNodes failed: {}", reflectDiag.Message);
+		BAM_LOG(Error, "GraphSystem", "HotSwap", "RegisterReflectedGraphNodes failed: {}", GraphDiagnosticText(reflectDiag.Message));
 	}
 
 	// 2. 활성 씬의 모든 GraphBinding 엔티티 상태 보존 핫스왑
@@ -690,7 +696,7 @@ void GraphSystem::ReloadReflectedNodes(const std::vector<Scene*>& activeScenes)
 			const auto diag = runtime.executor.Load(*graphTemplate, m_Registry, &reflection);
 			if (!diag.Succeeded())
 			{
-				BAM_LOG(Error, "GraphSystem", "HotSwap", "Failed to reload graph: {}", diag.Message);
+				BAM_LOG(Error, "GraphSystem", "HotSwap", "Failed to reload graph: {}", GraphDiagnosticText(diag.Message));
 				runtime.isValid = false;
 				continue;
 			}

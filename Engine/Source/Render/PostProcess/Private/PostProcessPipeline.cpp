@@ -63,15 +63,15 @@ void PostProcessPipeline::Initialize(const wstring& prefix)
 		Material* toneMat = Material::Create(&desc);
 		if (toneMat)
 		{
-			toneMat->AddFloat("Exposure", 1.0f, 0.1f, 5.0f, "TONE_MAPPING_EXPOSURE");
-			toneMat->AddFloat("Gamma", 2.2f, 1.0f, 3.0f, "TONE_MAPPING_GAMMA");
+			toneMat->AddFloat("Exposure", 1.0f, 0.1f, 5.0f, "PROP_POST_PROCESS_TONE_MAPPING_EXPOSURE");
+			toneMat->AddFloat("Gamma", 2.2f, 1.0f, 3.0f, "PROP_POST_PROCESS_TONE_MAPPING_GAMMA");
 			toneMatHandle = rm.AddResource<Material>(desc.Key, toneMat);
 		}
 	}
 
 	if (toneMatHandle)
 	{
-		PostProcessMaterialEffect* toneEffect = new PostProcessMaterialEffect(L"Tone Mapping (ACES)", toneMatHandle, "POST_PROCESS_TONE_MAPPING");
+		PostProcessMaterialEffect* toneEffect = new PostProcessMaterialEffect(L"Tone Mapping (ACES)", toneMatHandle, "EFFECT_POST_PROCESS_TONE_MAPPING");
 		toneEffect->Initialize(prefix);
 		toneEffect->SetEnabled(true);
 		AddEffect(toneEffect);
@@ -98,16 +98,16 @@ void PostProcessPipeline::Initialize(const wstring& prefix)
 		Material* colorMat = Material::Create(&desc);
 		if (colorMat)
 		{
-			colorMat->AddFloat("Saturation", 1.0f, 0.0f, 2.0f, "COLOR_ADJUSTMENTS_SATURATION");
-			colorMat->AddFloat("Contrast", 1.0f, 0.5f, 2.0f, "COLOR_ADJUSTMENTS_CONTRAST");
-			colorMat->AddFloat("Brightness", 0.0f, -1.0f, 1.0f, "COLOR_ADJUSTMENTS_BRIGHTNESS");
+			colorMat->AddFloat("Saturation", 1.0f, 0.0f, 2.0f, "PROP_POST_PROCESS_COLOR_ADJUSTMENTS_SATURATION");
+			colorMat->AddFloat("Contrast", 1.0f, 0.5f, 2.0f, "PROP_POST_PROCESS_COLOR_ADJUSTMENTS_CONTRAST");
+			colorMat->AddFloat("Brightness", 0.0f, -1.0f, 1.0f, "PROP_POST_PROCESS_COLOR_ADJUSTMENTS_BRIGHTNESS");
 			colorMatHandle = rm.AddResource<Material>(desc.Key, colorMat);
 		}
 	}
 
 	if (colorMatHandle)
 	{
-		PostProcessMaterialEffect* colorEffect = new PostProcessMaterialEffect(L"Color Adjustments", colorMatHandle, "POST_PROCESS_COLOR_ADJUSTMENTS");
+		PostProcessMaterialEffect* colorEffect = new PostProcessMaterialEffect(L"Color Adjustments", colorMatHandle, "EFFECT_POST_PROCESS_COLOR_ADJUSTMENTS");
 		colorEffect->Initialize(prefix);
 		colorEffect->SetEnabled(false);
 		AddEffect(colorEffect);
@@ -128,16 +128,16 @@ void PostProcessPipeline::Initialize(const wstring& prefix)
 		Material* vignetteMat = Material::Create(&desc);
 		if (vignetteMat)
 		{
-			vignetteMat->AddFloat("Intensity", 0.4f, 0.0f, 1.0f, "VIGNETTE_INTENSITY");
-			vignetteMat->AddFloat("Smoothness", 0.5f, 0.01f, 1.0f, "VIGNETTE_SMOOTHNESS");
-			vignetteMat->AddFloat("Roundness", 1.0f, 0.1f, 2.0f, "VIGNETTE_ROUNDNESS");
+			vignetteMat->AddFloat("Intensity", 0.4f, 0.0f, 1.0f, "PROP_POST_PROCESS_VIGNETTE_INTENSITY");
+			vignetteMat->AddFloat("Smoothness", 0.5f, 0.01f, 1.0f, "PROP_POST_PROCESS_VIGNETTE_SMOOTHNESS");
+			vignetteMat->AddFloat("Roundness", 1.0f, 0.1f, 2.0f, "PROP_POST_PROCESS_VIGNETTE_ROUNDNESS");
 			vignetteMatHandle = rm.AddResource<Material>(desc.Key, vignetteMat);
 		}
 	}
 
 	if (vignetteMatHandle)
 	{
-		PostProcessMaterialEffect* vignetteEffect = new PostProcessMaterialEffect(L"Vignette", vignetteMatHandle, "POST_PROCESS_VIGNETTE");
+		PostProcessMaterialEffect* vignetteEffect = new PostProcessMaterialEffect(L"Vignette", vignetteMatHandle, "EFFECT_POST_PROCESS_VIGNETTE");
 		vignetteEffect->Initialize(prefix);
 		vignetteEffect->SetEnabled(false);
 		AddEffect(vignetteEffect);
@@ -158,15 +158,15 @@ void PostProcessPipeline::Initialize(const wstring& prefix)
 		Material* chromaticMat = Material::Create(&desc);
 		if (chromaticMat)
 		{
-			chromaticMat->AddFloat("Intensity", 0.005f, 0.0f, 0.05f, "CHROMATIC_ABERRATION_INTENSITY");
-			chromaticMat->AddFloat("Falloff", 1.5f, 0.5f, 3.0f, "CHROMATIC_ABERRATION_FALLOFF");
+			chromaticMat->AddFloat("Intensity", 0.005f, 0.0f, 0.05f, "PROP_POST_PROCESS_CHROMATIC_ABERRATION_INTENSITY");
+			chromaticMat->AddFloat("Falloff", 1.5f, 0.5f, 3.0f, "PROP_POST_PROCESS_CHROMATIC_ABERRATION_FALLOFF");
 			chromaticMatHandle = rm.AddResource<Material>(desc.Key, chromaticMat);
 		}
 	}
 
 	if (chromaticMatHandle)
 	{
-		PostProcessMaterialEffect* chromaticEffect = new PostProcessMaterialEffect(L"Chromatic Aberration", chromaticMatHandle, "POST_PROCESS_CHROMATIC_ABERRATION");
+		PostProcessMaterialEffect* chromaticEffect = new PostProcessMaterialEffect(L"Chromatic Aberration", chromaticMatHandle, "EFFECT_POST_PROCESS_CHROMATIC_ABERRATION");
 		chromaticEffect->Initialize(prefix);
 		chromaticEffect->SetEnabled(false);
 		AddEffect(chromaticEffect);
@@ -187,16 +187,16 @@ void PostProcessPipeline::Initialize(const wstring& prefix)
 		Material* grainMat = Material::Create(&desc);
 		if (grainMat)
 		{
-			grainMat->AddFloat("Intensity", 0.05f, 0.0f, 0.5f, "FILM_GRAIN_INTENSITY");
-			grainMat->AddFloat("LuminanceBias", 0.5f, 0.0f, 1.0f, "FILM_GRAIN_LUMINANCE_BIAS");
-			grainMat->AddFloat("Scale", 1.0f, 0.1f, 5.0f, "FILM_GRAIN_SCALE");
+			grainMat->AddFloat("Intensity", 0.05f, 0.0f, 0.5f, "PROP_POST_PROCESS_FILM_GRAIN_INTENSITY");
+			grainMat->AddFloat("LuminanceBias", 0.5f, 0.0f, 1.0f, "PROP_POST_PROCESS_FILM_GRAIN_LUMINANCE_BIAS");
+			grainMat->AddFloat("Scale", 1.0f, 0.1f, 5.0f, "PROP_POST_PROCESS_FILM_GRAIN_SCALE");
 			grainMatHandle = rm.AddResource<Material>(desc.Key, grainMat);
 		}
 	}
 
 	if (grainMatHandle)
 	{
-		PostProcessMaterialEffect* grainEffect = new PostProcessMaterialEffect(L"Film Grain", grainMatHandle, "POST_PROCESS_FILM_GRAIN");
+		PostProcessMaterialEffect* grainEffect = new PostProcessMaterialEffect(L"Film Grain", grainMatHandle, "EFFECT_POST_PROCESS_FILM_GRAIN");
 		grainEffect->Initialize(prefix);
 		grainEffect->SetEnabled(false);
 		AddEffect(grainEffect);
@@ -217,16 +217,16 @@ void PostProcessPipeline::Initialize(const wstring& prefix)
 		Material* lensMat = Material::Create(&desc);
 		if (lensMat)
 		{
-			lensMat->AddFloat("Distortion", 0.0f, -1.0f, 1.0f, "LENS_DISTORTION_INTENSITY");
-			lensMat->AddFloat("CubicDistortion", 0.0f, -1.0f, 1.0f, "LENS_DISTORTION_CUBIC");
-			lensMat->AddFloat("Scale", 1.0f, 0.5f, 2.0f, "LENS_DISTORTION_SCALE");
+			lensMat->AddFloat("Distortion", 0.0f, -1.0f, 1.0f, "PROP_POST_PROCESS_LENS_DISTORTION_INTENSITY");
+			lensMat->AddFloat("CubicDistortion", 0.0f, -1.0f, 1.0f, "PROP_POST_PROCESS_LENS_DISTORTION_CUBIC");
+			lensMat->AddFloat("Scale", 1.0f, 0.5f, 2.0f, "PROP_POST_PROCESS_LENS_DISTORTION_SCALE");
 			lensMatHandle = rm.AddResource<Material>(desc.Key, lensMat);
 		}
 	}
 
 	if (lensMatHandle)
 	{
-		PostProcessMaterialEffect* lensEffect = new PostProcessMaterialEffect(L"Lens Distortion", lensMatHandle, "POST_PROCESS_LENS_DISTORTION");
+		PostProcessMaterialEffect* lensEffect = new PostProcessMaterialEffect(L"Lens Distortion", lensMatHandle, "EFFECT_POST_PROCESS_LENS_DISTORTION");
 		lensEffect->Initialize(prefix);
 		lensEffect->SetEnabled(false);
 		AddEffect(lensEffect);
@@ -247,14 +247,14 @@ void PostProcessPipeline::Initialize(const wstring& prefix)
 		Material* sharpenMat = Material::Create(&desc);
 		if (sharpenMat)
 		{
-			sharpenMat->AddFloat("Sharpness", 0.5f, 0.0f, 2.0f, "SHARPEN_SHARPNESS");
+			sharpenMat->AddFloat("Sharpness", 0.5f, 0.0f, 2.0f, "PROP_POST_PROCESS_SHARPEN_SHARPNESS");
 			sharpenMatHandle = rm.AddResource<Material>(desc.Key, sharpenMat);
 		}
 	}
 
 	if (sharpenMatHandle)
 	{
-		PostProcessMaterialEffect* sharpenEffect = new PostProcessMaterialEffect(L"Sharpen", sharpenMatHandle, "POST_PROCESS_SHARPEN");
+		PostProcessMaterialEffect* sharpenEffect = new PostProcessMaterialEffect(L"Sharpen", sharpenMatHandle, "EFFECT_POST_PROCESS_SHARPEN");
 		sharpenEffect->Initialize(prefix);
 		sharpenEffect->SetEnabled(false);
 		AddEffect(sharpenEffect);

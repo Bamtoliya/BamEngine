@@ -1,6 +1,7 @@
 ﻿#include "Graph.h"
 #include "GraphReflection.h"
 #include "GraphReflectionCheck.gen.h"
+#include "LocalizationManager.h"
 #include "ReflectionRegistry.h"
 #include <algorithm>
 #include <iostream>
@@ -21,6 +22,36 @@ void Expect(bool condition, const std::string& message)
 void Accept(const GraphDiagnostic& result)
 {
 	Expect(result.Succeeded(), result.Message);
+}
+
+void CheckGraphLocalization()
+{
+	Expect(LocalizationManager::Create() != nullptr, "Localization manager creation failed.");
+	struct Scope { ~Scope() { LocalizationManager::Destroy(); } } scope;
+	auto& locale = LocalizationManager::Get();
+	const auto english = ELocalizationLanguage::English;
+	const auto korean = ELocalizationLanguage::Korean;
+	locale.AddText(english, "GRAPH_ERROR_UNKNOWN_NODE_TYPE_DETAIL", "Unknown node type");
+	locale.AddText(korean, "GRAPH_ERROR_UNKNOWN_NODE_TYPE_DETAIL", "알 수 없는 노드 유형");
+	locale.AddText(english, "NODE_REFLECTED_PROPERTY_GET", "Get {}");
+	locale.AddText(korean, "NODE_REFLECTED_PROPERTY_GET", "{} 가져오기");
+	locale.AddText(korean, "NODE_VARIABLE_GET", "{} 가져오기");
+	locale.AddText(korean, "PROP_NAME", "이름");
+	locale.AddText(english, "SHADER_ERROR_HLSL_SOURCE_NOT_FOUND", "HLSL source file not found: {}");
+	locale.AddText(korean, "SHADER_ERROR_HLSL_SOURCE_NOT_FOUND", "HLSL 원본 파일을 찾을 수 없습니다: {}");
+
+	constexpr auto error = "GRAPH_ERROR_UNKNOWN_NODE_TYPE_DETAIL: Custom.Node";
+	locale.SetCurrentLanguage(english);
+	Expect(locale.GetText(error) == "Unknown node type: Custom.Node", "English graph diagnostic dropped its detail.");
+	locale.SetCurrentLanguage(korean);
+	Expect(locale.GetText(error) == "알 수 없는 노드 유형: Custom.Node", "Korean graph diagnostic dropped its detail.");
+	const auto property = locale.GetTextForDisplay("NODE_REFLECTED_PROPERTY_GET: PROP_NAME");
+	const auto variable = locale.GetTextForDisplay("NODE_VARIABLE_GET: PROP_NAME");
+	Expect(std::string_view(property.c_str()) == "이름 가져오기", "Reflected property name was left untranslated.");
+	Expect(std::string_view(variable.c_str()) == "PROP_NAME 가져오기", "Authored variable name was translated.");
+	Expect(locale.TranslateLogMessage("Get custom value", korean) == "Get custom value", "Node label translated a log.");
+	Expect(locale.TranslateLogMessage("HLSL source file not found: C:/Shader/test.hlsl", korean) ==
+		"HLSL 원본 파일을 찾을 수 없습니다: C:/Shader/test.hlsl", "Shader diagnostic dropped its file path.");
 }
 
 void Metadata(reflection::Metadata& metadata, std::string key, reflection::MetadataValue value)
@@ -233,7 +264,7 @@ void CheckExpandedGameplayNodes()
 	// 1. SaveGame Nodes
 	const auto* writeCheckpoint = graph.Find("Save.WriteCheckpointSlot");
 	Expect(writeCheckpoint != nullptr, "Save.WriteCheckpointSlot node missing.");
-	Expect(writeCheckpoint->Category == "SaveGame", "Save.WriteCheckpointSlot wrong category.");
+	Expect(writeCheckpoint->Category == "CATEGORY_SAVE_GAME", "Save.WriteCheckpointSlot wrong category.");
 	Expect(graph.FindPin("Save.WriteCheckpointSlot", "exec") != nullptr, "Save.WriteCheckpointSlot missing exec pin.");
 	Expect(graph.FindPin("Save.WriteCheckpointSlot", "then") != nullptr, "Save.WriteCheckpointSlot missing then pin.");
 	const auto* slotNamePin = graph.FindPin("Save.WriteCheckpointSlot", "slotName");
@@ -265,7 +296,7 @@ void CheckExpandedGameplayNodes()
 	// 2. Navigation & AI Nodes
 	const auto* setDest = graph.Find("Nav.SetDestination");
 	Expect(setDest != nullptr, "Nav.SetDestination node missing.");
-	Expect(setDest->Category == "Navigation", "Nav.SetDestination wrong category.");
+	Expect(setDest->Category == "CATEGORY_NAVIGATION", "Nav.SetDestination wrong category.");
 	const auto* navEntityPin = graph.FindPin("Nav.SetDestination", "entityId");
 	Expect(navEntityPin && navEntityPin->Type == Type::Int, "Nav.SetDestination entityId pin invalid.");
 	const auto* navXPin = graph.FindPin("Nav.SetDestination", "x");
@@ -277,7 +308,7 @@ void CheckExpandedGameplayNodes()
 
 	const auto* stopNav = graph.Find("Nav.Stop");
 	Expect(stopNav != nullptr, "Nav.Stop node missing.");
-	Expect(stopNav->Category == "Navigation", "Nav.Stop wrong category.");
+	Expect(stopNav->Category == "CATEGORY_NAVIGATION", "Nav.Stop wrong category.");
 
 	const auto* reachedNav = graph.Find("Nav.HasReachedDestination");
 	Expect(reachedNav != nullptr, "Nav.HasReachedDestination node missing.");
@@ -287,14 +318,14 @@ void CheckExpandedGameplayNodes()
 
 	const auto* getTarget = graph.Find("AI.GetDetectedTarget");
 	Expect(getTarget != nullptr, "AI.GetDetectedTarget node missing.");
-	Expect(getTarget->Category == "AI", "AI.GetDetectedTarget wrong category.");
+	Expect(getTarget->Category == "CATEGORY_AI", "AI.GetDetectedTarget wrong category.");
 	Expect(!graph.FindPin("AI.GetDetectedTarget", "exec"), "AI.GetDetectedTarget is pure.");
 	const auto* targetResult = graph.FindPin("AI.GetDetectedTarget", "result");
 	Expect(targetResult && targetResult->Type == Type::Int, "AI.GetDetectedTarget result pin invalid.");
 
 	const auto* hasLos = graph.Find("AI.HasLineOfSight");
 	Expect(hasLos != nullptr, "AI.HasLineOfSight node missing.");
-	Expect(hasLos->Category == "AI", "AI.HasLineOfSight wrong category.");
+	Expect(hasLos->Category == "CATEGORY_AI", "AI.HasLineOfSight wrong category.");
 	Expect(!graph.FindPin("AI.HasLineOfSight", "exec"), "AI.HasLineOfSight is pure.");
 	const auto* losResult = graph.FindPin("AI.HasLineOfSight", "result");
 	Expect(losResult && losResult->Type == Type::Bool, "AI.HasLineOfSight result pin invalid.");
@@ -302,7 +333,7 @@ void CheckExpandedGameplayNodes()
 	// 3. AudioMixer Nodes
 	const auto* setBusVol = graph.Find("Audio.SetBusVolume");
 	Expect(setBusVol != nullptr, "Audio.SetBusVolume node missing.");
-	Expect(setBusVol->Category == "Audio", "Audio.SetBusVolume wrong category.");
+	Expect(setBusVol->Category == "CATEGORY_AUDIO", "Audio.SetBusVolume wrong category.");
 	const auto* busNamePin = graph.FindPin("Audio.SetBusVolume", "busName");
 	Expect(busNamePin && busNamePin->Type == Type::String, "Audio.SetBusVolume busName pin invalid.");
 	const auto* busVolPin = graph.FindPin("Audio.SetBusVolume", "volume");
@@ -310,7 +341,7 @@ void CheckExpandedGameplayNodes()
 
 	const auto* getBusVol = graph.Find("Audio.GetBusVolume");
 	Expect(getBusVol != nullptr, "Audio.GetBusVolume node missing.");
-	Expect(getBusVol->Category == "Audio", "Audio.GetBusVolume wrong category.");
+	Expect(getBusVol->Category == "CATEGORY_AUDIO", "Audio.GetBusVolume wrong category.");
 	Expect(!graph.FindPin("Audio.GetBusVolume", "exec"), "Audio.GetBusVolume is pure.");
 	const auto* getBusVolResult = graph.FindPin("Audio.GetBusVolume", "result");
 	Expect(getBusVolResult && getBusVolResult->Type == Type::Float, "Audio.GetBusVolume result pin invalid.");
@@ -330,7 +361,7 @@ void CheckExpandedGameplayNodes()
 	// 4. SceneStreaming Nodes
 	const auto* markPersistent = graph.Find("Scene.MarkDontDestroyOnLoad");
 	Expect(markPersistent != nullptr, "Scene.MarkDontDestroyOnLoad node missing.");
-	Expect(markPersistent->Category == "Scene", "Scene.MarkDontDestroyOnLoad wrong category.");
+	Expect(markPersistent->Category == "CATEGORY_SCENE", "Scene.MarkDontDestroyOnLoad wrong category.");
 	const auto* sceneEntityPin = graph.FindPin("Scene.MarkDontDestroyOnLoad", "entityId");
 	Expect(sceneEntityPin && sceneEntityPin->Type == Type::Int, "Scene.MarkDontDestroyOnLoad entityId pin invalid.");
 	const auto* groupPin = graph.FindPin("Scene.MarkDontDestroyOnLoad", "group");
@@ -338,7 +369,7 @@ void CheckExpandedGameplayNodes()
 
 	const auto* unloadAdditive = graph.Find("Scene.UnloadAdditive");
 	Expect(unloadAdditive != nullptr, "Scene.UnloadAdditive node missing.");
-	Expect(unloadAdditive->Category == "Scene", "Scene.UnloadAdditive wrong category.");
+	Expect(unloadAdditive->Category == "CATEGORY_SCENE", "Scene.UnloadAdditive wrong category.");
 	const auto* unloadSubScenePin = graph.FindPin("Scene.UnloadAdditive", "subSceneName");
 	Expect(unloadSubScenePin && unloadSubScenePin->Type == Type::String, "Scene.UnloadAdditive subSceneName pin invalid.");
 	const auto* unloadResult = graph.FindPin("Scene.UnloadAdditive", "result");
@@ -346,7 +377,7 @@ void CheckExpandedGameplayNodes()
 
 	// 5. Network RPC & Diagnostics Nodes
 	const auto* sendServerRpc = graph.Find("Net.SendServerRpc");
-	Expect(sendServerRpc != nullptr && sendServerRpc->Category == "Network", "Net.SendServerRpc node missing or wrong category.");
+	Expect(sendServerRpc != nullptr && sendServerRpc->Category == "CATEGORY_NETWORK", "Net.SendServerRpc node missing or wrong category.");
 	Expect(graph.FindPin("Net.SendServerRpc", "exec") != nullptr, "Net.SendServerRpc missing exec pin.");
 	const auto* rpcNetIdPin = graph.FindPin("Net.SendServerRpc", "netId");
 	const auto* rpcNamePin = graph.FindPin("Net.SendServerRpc", "rpcName");
@@ -358,40 +389,40 @@ void CheckExpandedGameplayNodes()
 	Expect(rpcResultPin && rpcResultPin->Type == Type::Bool, "Net.SendServerRpc result pin invalid.");
 
 	const auto* sendMulticastRpc = graph.Find("Net.SendMulticastRpc");
-	Expect(sendMulticastRpc != nullptr && sendMulticastRpc->Category == "Network", "Net.SendMulticastRpc node missing.");
+	Expect(sendMulticastRpc != nullptr && sendMulticastRpc->Category == "CATEGORY_NETWORK", "Net.SendMulticastRpc node missing.");
 	Expect(graph.FindPin("Net.SendMulticastRpc", "exec") != nullptr, "Net.SendMulticastRpc missing exec pin.");
 
 	const auto* isServer = graph.Find("Net.IsServer");
-	Expect(isServer != nullptr && isServer->Category == "Network" && !graph.FindPin("Net.IsServer", "exec"),
+	Expect(isServer != nullptr && isServer->Category == "CATEGORY_NETWORK" && !graph.FindPin("Net.IsServer", "exec"),
 		"Net.IsServer pure node invalid.");
 	const auto* isClient = graph.Find("Net.IsClient");
-	Expect(isClient != nullptr && isClient->Category == "Network" && !graph.FindPin("Net.IsClient", "exec"),
+	Expect(isClient != nullptr && isClient->Category == "CATEGORY_NETWORK" && !graph.FindPin("Net.IsClient", "exec"),
 		"Net.IsClient pure node invalid.");
 	const auto* simLatency = graph.Find("Net.GetSimulatedLatency");
-	Expect(simLatency != nullptr && simLatency->Category == "Network" && !graph.FindPin("Net.GetSimulatedLatency", "exec"),
+	Expect(simLatency != nullptr && simLatency->Category == "CATEGORY_NETWORK" && !graph.FindPin("Net.GetSimulatedLatency", "exec"),
 		"Net.GetSimulatedLatency pure node invalid.");
 	const auto* simLatencyResult = graph.FindPin("Net.GetSimulatedLatency", "result");
 	Expect(simLatencyResult && simLatencyResult->Type == Type::Float, "Net.GetSimulatedLatency result pin invalid.");
 
 	// 6. Camera Sequencer Nodes
 	const auto* camSeqPlay = graph.Find("CameraSequencer.Play");
-	Expect(camSeqPlay != nullptr && camSeqPlay->Category == "Camera", "CameraSequencer.Play node missing.");
+	Expect(camSeqPlay != nullptr && camSeqPlay->Category == "CATEGORY_CAMERA", "CameraSequencer.Play node missing.");
 	Expect(graph.FindPin("CameraSequencer.Play", "exec") != nullptr, "CameraSequencer.Play missing exec pin.");
 	const auto* camSeqStartPin = graph.FindPin("CameraSequencer.Play", "startTime");
 	Expect(camSeqStartPin && camSeqStartPin->Type == Type::Float, "CameraSequencer.Play startTime pin invalid.");
 
 	const auto* camSeqStop = graph.Find("CameraSequencer.Stop");
-	Expect(camSeqStop != nullptr && camSeqStop->Category == "Camera", "CameraSequencer.Stop node missing.");
+	Expect(camSeqStop != nullptr && camSeqStop->Category == "CATEGORY_CAMERA", "CameraSequencer.Stop node missing.");
 	const auto* camSeqPlaying = graph.Find("CameraSequencer.IsPlaying");
-	Expect(camSeqPlaying != nullptr && camSeqPlaying->Category == "Camera" && !graph.FindPin("CameraSequencer.IsPlaying", "exec"),
+	Expect(camSeqPlaying != nullptr && camSeqPlaying->Category == "CATEGORY_CAMERA" && !graph.FindPin("CameraSequencer.IsPlaying", "exec"),
 		"CameraSequencer.IsPlaying pure node invalid.");
 
 	// 7. PakArchive Mount Nodes
 	const auto* pakMounted = graph.Find("Pak.IsMounted");
-	Expect(pakMounted != nullptr && pakMounted->Category == "Resource" && !graph.FindPin("Pak.IsMounted", "exec"),
+	Expect(pakMounted != nullptr && pakMounted->Category == "CATEGORY_RESOURCE" && !graph.FindPin("Pak.IsMounted", "exec"),
 		"Pak.IsMounted pure node invalid.");
 	const auto* pakHasEntry = graph.Find("Pak.HasEntry");
-	Expect(pakHasEntry != nullptr && pakHasEntry->Category == "Resource" && !graph.FindPin("Pak.HasEntry", "exec"),
+	Expect(pakHasEntry != nullptr && pakHasEntry->Category == "CATEGORY_RESOURCE" && !graph.FindPin("Pak.HasEntry", "exec"),
 		"Pak.HasEntry pure node invalid.");
 	const auto* pakUriPin = graph.FindPin("Pak.HasEntry", "uri");
 	const auto* pakResultPin = graph.FindPin("Pak.HasEntry", "result");
@@ -408,6 +439,7 @@ int main()
 		CheckFailures();
 		CheckPropertyFailures();
 		CheckExpandedGameplayNodes();
+		CheckGraphLocalization();
 		std::cout << "Graph reflection checks passed.\n";
 		return 0;
 	}

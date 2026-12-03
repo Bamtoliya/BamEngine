@@ -150,7 +150,6 @@ private:
 	int FindPinId(const Engine::GraphPinReference& pin) const;
 	void GetConnectionPins(int first, int second, Engine::GraphPinReference& from, Engine::GraphPinReference& to) const;
 	static ImU32 PinColor(Engine::EGraphPinType type);
-	static const char* PinTypeName(Engine::EGraphPinType type);
 	void DrawCommentNode(const Engine::GraphNode& node);
 	void CreateCommentBoxFromSelection();
 

@@ -1,6 +1,7 @@
 ﻿#include "PostProcessPanel.h"
 #include "EditorUI.h"
 #include "ImGuiManager.h"
+#include "LocalizationManager.h"
 #include "BaseViewportPanel.h"
 #include "PostProcessMaterialEffect.h"
 #include "IconsFontAwesome7.h"
@@ -467,7 +468,10 @@ void PostProcessPanel::DrawEffectInspector(PostProcessChain& chain, Engine::IPos
 			ImGui::PushID(name.c_str());
 			ImGui::TableNextRow();
 
-			const string label = param.displayNameKey.empty() ? name : LOCAL(param.displayNameKey);
+			const auto& key = param.displayNameKey;
+			string label = key.empty() ? name : LOCAL(key);
+			if (!key.empty() && label == key && !key.starts_with("PROP_"))
+				label = Engine::LocalizationManager::Get().GetText("PROP_POST_PROCESS_" + key, key);
 
 			// ── Col 0: 파라미터 라벨 ──
 			ImGui::TableSetColumnIndex(0);

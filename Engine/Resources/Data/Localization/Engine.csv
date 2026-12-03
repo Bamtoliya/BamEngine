@@ -1,60 +1,91 @@
 ﻿Group,Key,English,Korean
-,A non-empty stable GRAPH_ID is required.,A non-empty stable GRAPH_ID is required.,비어 있지 않은 고정 GRAPH_ID가 필요합니다.
-,A pure node must return a value.,A pure node must return a value.,순수 노드는 값을 반환해야 합니다.
-,AI,AI,인공지능
-,AUTO_EXPOSURE_COMPENSATION,Compensation (EV),노출 보정 (EV)
-,AUTO_EXPOSURE_MAX_EV,Max Exposure (EV),최대 노출 (EV)
-,AUTO_EXPOSURE_MIN_EV,Min Exposure (EV),최소 노출 (EV)
-,AUTO_EXPOSURE_SPEED_TO_DARK,Adapt Speed (Darker),적응 속도 (어두워질 때)
-,AUTO_EXPOSURE_SPEED_TO_LIGHT,Adapt Speed (Brighter),적응 속도 (밝아질 때)
-,Abs (Float),Abs (Float),절댓값 (Float)
-,"Acos input must be in [-1, 1].","Acos input must be in [-1, 1].","Acos 입력은 [-1, 1] 범위여야 합니다."
-,Actor,Actor,액터
-,Add Force,Add Force,힘 추가
-,Add Impulse,Add Impulse,충격량 추가
-,Add Inventory Item,,
-,Add Local Offset,Add Local Offset,로컬 오프셋 추가
-,Add Local Rotation,Add Local Rotation,로컬 회전 추가
-,Add World Offset,Add World Offset,월드 오프셋 추가
-,Advance Quest,,
-,Alternate a and b; reset makes a the next output.,Alternate a and b; reset makes a the next output.,a와 b를 번갈아 실행합니다. 초기화하면 다음 출력은 a가 됩니다.
-,Anchor,Anchor,앵커
-,Angles use radians.,Angles use radians.,각도는 라디안 단위를 사용합니다.
-,Animation,Animation,애니메이션
-,Animation/IK,Animation/IK,애니메이션/IK
-,Apply Damage,Apply Damage,피해 적용
-,"Asin input must be in [-1, 1].","Asin input must be in [-1, 1].","Asin 입력은 [-1, 1] 범위여야 합니다."
-,Atan2 direction has zero length.,Atan2 direction has zero length.,Atan2 방향 벡터의 길이가 0입니다.
-,Audio,Audio,오디오
-,BLOOM_INTENSITY,Intensity,강도
-,BLOOM_SCATTER,Scatter,확산 반경
-,BLOOM_SOFT_KNEE,Soft Knee,전이 폭
-,BLOOM_THRESHOLD,Threshold,임계값
+,CATEGORY_ACTOR,Actor,액터
 ,CATEGORY_AI,AI,인공지능
 ,CATEGORY_AMBIENT,Ambient Light,환경광
 ,CATEGORY_ANCHOR,Anchor,앵커
 ,CATEGORY_ANIMATION,Animation,애니메이션
+,CATEGORY_ANIMATION/CATEGORY_ANIMATION_IK,Animation/IK,애니메이션/역운동학
+,CATEGORY_ANIMATION_IK,IK,역운동학
+,CATEGORY_ASSET_REFERENCES,Asset References,에셋 참조
 ,CATEGORY_ATMOSPHERE,Atmosphere,대기
 ,CATEGORY_ATMOSPHERE_SYNC,Atmosphere Sync,대기 동기화
 ,CATEGORY_AUDIO,Audio,오디오
+,CATEGORY_AUDIO_PLAYBACK,Audio Playback,오디오 재생
+,CATEGORY_AUDIO_SPATIAL,Spatial Audio,공간 오디오
+,CATEGORY_BODY_DYNAMICS,Body Dynamics,강체 역학
+,CATEGORY_BODY_VELOCITY,Velocity,속도
+,CATEGORY_BONES,Bones,본
 ,CATEGORY_BOUNDS,Bounds,경계
 ,CATEGORY_CAMERA,Camera,카메라
+,CATEGORY_CAMERA_COLLISION,Camera Collision,카메라 충돌
+,CATEGORY_CAMERA_FRAMING,Framing,카메라 구도
+,CATEGORY_CAMERA_PROJECTION,Projection,투영
+,CATEGORY_CAMERA_SMOOTHING,Camera Smoothing,카메라 보간
+,CATEGORY_CHARACTER_CONTROLLER,Character Controller,캐릭터 컨트롤러
+,CATEGORY_CHARACTER_MOVEMENT,Movement,이동
 ,CATEGORY_CIRCLE,Circle,원
 ,CATEGORY_CLOUD_SHAPE,Cloud Shape,구름 형태
+,CATEGORY_COLLISION,Collision,충돌
+,CATEGORY_COMBAT,Combat,전투
+,CATEGORY_COMBAT_DAMAGE,Damage,피해
+,CATEGORY_COMBAT_HITSTOP,Hitstop,히트스톱
+,CATEGORY_CONTROLLER_CAMERA_INPUT,Camera Input,카메라 입력
+,CATEGORY_CONTROLLER_LOCK_ON,Lock-On,락온
+,CATEGORY_CONTROLLER_MOVEMENT,Movement and Rotation,이동 및 회전
+,CATEGORY_COORDINATES,Coordinates,좌표
 ,CATEGORY_CORE,Core,기본
+,CATEGORY_DATA_TABLE,Data Table,데이터 테이블
+,CATEGORY_DEBUG,Debug,디버그
 ,CATEGORY_DECAL_BASE_COLOR,Base Color,기본 색
 ,CATEGORY_DECAL_NORMAL,Normal,법선
 ,CATEGORY_DECAL_PROJECTION,Projection,투영
 ,CATEGORY_DECAL_SURFACE,Surface,표면
+,CATEGORY_DEPTH_OF_FIELD,Depth of Field,피사계 심도
+,CATEGORY_DETAIL_LOD,Level of Detail,디테일 수준
+,CATEGORY_ENTITY,Entity,엔티티
+,CATEGORY_EVENT,Event,이벤트
+,CATEGORY_FLOW,Flow,흐름
 ,CATEGORY_FOG_COLOR,Fog Color,안개 색상
 ,CATEGORY_FOG_PARAMETERS,Fog Parameters,안개 매개변수
 ,CATEGORY_FOG_PLACEMENT,Fog Placement,안개 배치
+,CATEGORY_FOLIAGE_PLACEMENT,Foliage Placement,식생 배치
+,CATEGORY_FOOT_GROUND_IK,Foot Ground IK,발 지면 IK
 ,CATEGORY_GAMEPLAY,Gameplay,게임플레이
 ,CATEGORY_HIT_RESULT,Hit Result,히트 결과
+,CATEGORY_IK_CHAINS,IK Chains and Targets,IK 체인과 타깃
+,CATEGORY_INFORMATION,Information,정보
+,CATEGORY_INPUT,Input,입력
+,CATEGORY_INTERACTION,Interaction,상호작용
+,CATEGORY_INVENTORY,Inventory,인벤토리
 ,CATEGORY_LAYER_PLACEMENT,Layer Placement,구름층 배치
 ,CATEGORY_LIGHTING,Lighting,조명
+,CATEGORY_LIGHT_ATTENUATION,Attenuation,감쇠
+,CATEGORY_LIGHT_PARAMETERS,Light Settings,광원 설정
+,CATEGORY_LIGHT_SPOT,Spot Cone,스포트 각도
+,CATEGORY_LOGIC,Logic,논리
+,CATEGORY_LOGIC/CATEGORY_LOGIC_BOOL,Logic/Boolean,논리/불리언
+,CATEGORY_LOGIC_BOOL,Boolean,불리언
+,CATEGORY_MATH,Math,수학
+,CATEGORY_MATH/CATEGORY_MATH_FLOAT,Math/Float,수학/실수
+,CATEGORY_MATH/CATEGORY_MATH_INT,Math/Integer,수학/정수
+,CATEGORY_MATH/CATEGORY_MATH_RANDOM,Math/Random,수학/무작위
+,CATEGORY_MATH/CATEGORY_MATH_TRIG,Math/Trigonometry,수학/삼각함수
+,CATEGORY_MATH/CATEGORY_MATH_VECTOR2,Math/Vector2,수학/2차원 벡터
+,CATEGORY_MATH/CATEGORY_MATH_VECTOR3,Math/Vector3,수학/3차원 벡터
+,CATEGORY_MATH/CATEGORY_MATH_VECTOR4,Math/Vector4,수학/4차원 벡터
+,CATEGORY_MATH_FLOAT,Float,실수
+,CATEGORY_MATH_INT,Integer,정수
+,CATEGORY_MATH_RANDOM,Random,무작위
+,CATEGORY_MATH_TRIG,Trigonometry,삼각함수
+,CATEGORY_MATH_VECTOR2,Vector2,2차원 벡터
+,CATEGORY_MATH_VECTOR3,Vector3,3차원 벡터
+,CATEGORY_MATH_VECTOR4,Vector4,4차원 벡터
 ,CATEGORY_NAVIGATION,Navigation,내비게이션
+,CATEGORY_NAV_MOVEMENT,Navigation Movement,내비게이션 이동
+,CATEGORY_NAV_PATH,Path Following,경로 추적
 ,CATEGORY_NETWORK,Network,네트워크
+,CATEGORY_NETWORK_SMOOTHING,Network Smoothing,네트워크 보간
+,CATEGORY_NETWORK_SYNC,Synchronization,동기화
 ,CATEGORY_NOTIFY_COMBAT_EFFECT,Combat Effect,전투 이펙트
 ,CATEGORY_NOTIFY_EVENT,Event,이벤트
 ,CATEGORY_NOTIFY_LAYER,Animator Layer,애니메이터 레이어
@@ -63,6 +94,8 @@
 ,CATEGORY_NOTIFY_SOCKET,Socket,소켓
 ,CATEGORY_NOTIFY_SOUND,Sound,사운드
 ,CATEGORY_NOTIFY_VFX,Composite VFX,복합 VFX
+,CATEGORY_ORGANIZATION,Organization,정리
+,CATEGORY_ORGANIZATION/CATEGORY_REROUTE,Organization/Reroute,정리/리라우트
 ,CATEGORY_PARAMETER,Parameter,매개변수
 ,CATEGORY_PARTICLE_COLLISION,Collision & Interaction,물리 충돌 및 상호작용
 ,CATEGORY_PARTICLE_COLOR,Color & Alpha,색상 및 알파
@@ -74,75 +107,80 @@
 ,CATEGORY_PHYSICS,Physics,물리
 ,CATEGORY_PHYSICS_2D,Physics 2D,2D 물리
 ,CATEGORY_PHYSICS_3D,Physics 3D,3D 물리
+,CATEGORY_PHYSICS_JOINT,Joint Setup,조인트 설정
 ,CATEGORY_PIPELINE,Pipeline,파이프라인
+,CATEGORY_PLAYBACK,Playback,재생
 ,CATEGORY_PROBE_GI_PLACEMENT,Probe Placement,프로브 배치
 ,CATEGORY_PROBE_GI_SHADING,Indirect Lighting,간접광
 ,CATEGORY_PROBE_GI_UPDATE,Probe Update,프로브 갱신
+,CATEGORY_QUEST,Quest,퀘스트
 ,CATEGORY_RAY,Ray,광선
 ,CATEGORY_RECT,Rect,사각 영역
+,CATEGORY_REFLECTION,Reflection,리플렉션
+,CATEGORY_REFLECTION/CATEGORY_REFLECTION_FUNCTIONS,Reflection/Functions,리플렉션/함수
+,CATEGORY_REFLECTION/CATEGORY_REFLECTION_PROPERTIES,Reflection/Properties,리플렉션/속성
+,CATEGORY_REFLECTION_FUNCTIONS,Functions,함수
+,CATEGORY_REFLECTION_PROPERTIES,Properties,속성
 ,CATEGORY_RENDER,Rendering,렌더링
+,CATEGORY_REROUTE,Reroute,리라우트
+,CATEGORY_RESOURCE,Resource,리소스
+,CATEGORY_ROOT_MOTION,Root Motion,루트 모션
+,CATEGORY_RUNTIME_STATE,Runtime State,실행 상태
+,CATEGORY_SAVE_GAME,Save Game,게임 저장
+,CATEGORY_SCENE,Scene,씬
+,CATEGORY_SCRIPT_BINDING,Script Binding,스크립트 바인딩
 ,CATEGORY_SHADER,Shader,셰이더
 ,CATEGORY_SHADOW,Shadow,그림자
+,CATEGORY_SHAPE,Shape,형상
 ,CATEGORY_SKY,Sky,하늘
+,CATEGORY_SORT_ORDER,Render Order,렌더 순서
 ,CATEGORY_SPLINE,Spline,스플라인
+,CATEGORY_SPRING_ARM_FOLLOW,Target and Arm,추적 대상과 암
+,CATEGORY_SPRING_ARM_ROTATION,Arm Rotation,암 회전
+,CATEGORY_SPRITE,Sprite,스프라이트
+,CATEGORY_SPRITE_DRAW,Sprite Drawing,스프라이트 그리기
 ,CATEGORY_SUN_DISC,Sun Disc,태양 원반
+,CATEGORY_TERRAIN,Terrain,지형
+,CATEGORY_TERRAIN_FOLIAGE,Foliage,식생
+,CATEGORY_TERRAIN_GEOMETRY,Terrain Geometry,지형 형상
+,CATEGORY_TERRAIN_LOD,Detail and LOD,디테일 및 LOD
+,CATEGORY_TERRAIN_STREAMING,Tile Streaming,타일 스트리밍
+,CATEGORY_TERRAIN_SURFACE,Terrain Surface,지형 표면
 ,CATEGORY_TEXTURE,Texture,텍스처
+,CATEGORY_TIME,Time,시간
 ,CATEGORY_TIME_OF_DAY,Time of Day,하루 시간
+,CATEGORY_TRANSFORM,Transform,트랜스폼
+,CATEGORY_TRANSFORMATION,Transform,트랜스폼
 ,CATEGORY_UI,UI,UI
+,CATEGORY_UI_APPEARANCE,Appearance,표현
+,CATEGORY_UI_AUDIO_BINDINGS,Audio Controls,오디오 설정 컨트롤
+,CATEGORY_UI_CONTENT,Content,콘텐츠
+,CATEGORY_UI_DISPLAY_BINDINGS,Display Controls,화면 설정 컨트롤
+,CATEGORY_UI_FILES,Persistence,저장
+,CATEGORY_UI_INPUT_BINDINGS,Input Binding Controls,입력 바인딩 컨트롤
+,CATEGORY_UI_LAYOUT,Layout,레이아웃
+,CATEGORY_UI_MENU_ACTIONS,Menu Actions,메뉴 동작
+,CATEGORY_UI_STYLE,Colors,색상
+,CATEGORY_UI_TEXT_FORMAT,Text Formatting,텍스트 서식
+,CATEGORY_VARIABLES,Parameters / Variables,매개변수 / 변수
+,CATEGORY_VFX,VFX,시각 효과
 ,CATEGORY_VFX_CURVES,Curves,커브
 ,CATEGORY_VFX_RENDER,Appearance,표현
 ,CATEGORY_VFX_TIMING,Timing,타이밍
 ,CATEGORY_VFX_TRANSFORM,Transform,변환
 ,CATEGORY_WIND_EVOLUTION,Wind & Evolution,바람 및 대류
-,CHROMATIC_ABERRATION_FALLOFF,Falloff,감쇠 지수
-,CHROMATIC_ABERRATION_INTENSITY,Intensity,강도
-,COLOR_ADJUSTMENTS_BRIGHTNESS,Brightness,밝기
-,COLOR_ADJUSTMENTS_CONTRAST,Contrast,대비
-,COLOR_ADJUSTMENTS_SATURATION,Saturation,채도
-,Camera,Camera,카메라
-,Cannot normalize a zero-length vector.,Cannot normalize a zero-length vector.,길이가 0인 벡터는 정규화할 수 없습니다.
-,Character Jump,Character Jump,캐릭터 점프
-,Character Move,Character Move,캐릭터 이동
-,CharacterController,Character Controller,캐릭터 컨트롤러
-,Clamp (Float),Clamp (Float),클램프 (Float)
-,Clamp minimum exceeds maximum.,Clamp minimum exceeds maximum.,Clamp 최솟값이 최댓값보다 큽니다.
-,Clear Inventory,,
-,Clear NavGrid Obstacles,,
-,Combat,,
-,Compiled output file could not be opened:,Compiled output file could not be opened:,컴파일 출력 파일을 열지 못했습니다:
-,Compiled output file could not be read completely:,Compiled output file could not be read completely:,컴파일 출력 파일을 끝까지 읽지 못했습니다:
-,Compiled output file is empty or unreadable:,Compiled output file is empty or unreadable:,컴파일 출력 파일이 비어 있거나 읽을 수 없습니다:
-,Compiled output file is too large:,Compiled output file is too large:,컴파일 출력 파일이 너무 큽니다:
-,Connection must end at an input pin.,Connection must end at an input pin.,연결은 입력 핀에서 끝나야 합니다.
-,Connection must start at an output pin.,Connection must start at an output pin.,연결은 출력 핀에서 시작해야 합니다.
-,Core,Core,기본
-,Cos (Degrees),Cos (Degrees),코사인 (도)
-,Crossfade BGM,,
-,DEPTH_OF_FIELD_FOCUS_DISTANCE,Focus Distance (m),초점 거리 (m)
-,DEPTH_OF_FIELD_FOCUS_RANGE,Focus Range (m),초점 범위 (m)
-,DEPTH_OF_FIELD_F_STOP,F-Stop,조리개 값
-,DEPTH_OF_FIELD_MAX_BLUR_RADIUS,Max Blur Radius (px),최대 흐림 반지름 (px)
-,DEPTH_OF_FIELD_MODE,"Mode (0: Focus Range, 1: Physical Lens)","모드 (0: 초점 범위, 1: 물리 렌즈)"
-,DEPTH_OF_FIELD_SENSOR_HEIGHT,Sensor Height (mm),센서 높이 (mm)
-,DEPTH_OF_FIELD_TRANSITION_RANGE,Transition Range (m),전환 거리 (m)
-,DETAIL,Detail,세부 정보
-,Data connections must be acyclic.,Data connections must be acyclic.,데이터 연결에는 순환이 없어야 합니다.
-,Data input requires a link or value.,Data input requires a link or value.,데이터 입력에 연결 또는 값이 필요합니다.
-,Data inputs accept one source.,Data inputs accept one source.,데이터 입력에는 하나의 출력만 연결할 수 있습니다.
-,Data recursion depth exceeded or a cycle was encountered.,Data recursion depth exceeded or a cycle was encountered.,데이터 재귀 깊이를 초과했거나 순환을 발견했습니다.
-,Data recursion limit.,Data recursion limit.,데이터 재귀 한도에 도달했습니다.
-,DataTable,,
-,DataTable String Equals,,
-,Debug,Debug,디버그
-,Default value must be finite and exactly typed.,Default value must be finite and exactly typed.,기본값은 유한하며 자료형이 정확히 일치해야 합니다.
-,Delete Slot,Delete Slot,슬롯 삭제
-,Delta must be finite/non-negative and budget positive.,Delta must be finite/non-negative and budget positive.,시간 간격은 유한한 0 이상 값이고 실행 예산은 양수여야 합니다.
-,Destroy Actor,Destroy Actor,액터 파괴
-,Destroy Entity,Destroy Entity,엔티티 파괴
-,Details,Details,세부 정보
-,Division by zero.,Division by zero.,0으로 나눌 수 없습니다.
-,Duplicate link ID.,Duplicate link ID.,연결 ID가 중복되었습니다.
-,Duplicate node ID.,Duplicate node ID.,노드 ID가 중복되었습니다.
+,EFFECT_POST_PROCESS_AUTO_EXPOSURE,Auto Exposure,자동 노출
+,EFFECT_POST_PROCESS_BLOOM,Bloom,블룸
+,EFFECT_POST_PROCESS_CHROMATIC_ABERRATION,Chromatic Aberration,색수차
+,EFFECT_POST_PROCESS_COLOR_ADJUSTMENTS,Color Adjustments,색상 조정
+,EFFECT_POST_PROCESS_DEPTH_OF_FIELD,Depth of Field,피사계 심도
+,EFFECT_POST_PROCESS_FILM_GRAIN,Film Grain,필름 그레인
+,EFFECT_POST_PROCESS_LENS_DISTORTION,Lens Distortion,렌즈 왜곡
+,EFFECT_POST_PROCESS_OUTLINE,Outline,아웃라인
+,EFFECT_POST_PROCESS_SHARPEN,Sharpen,선명화
+,EFFECT_POST_PROCESS_TONE_MAPPING,Tone Mapping (ACES),톤 매핑 (ACES)
+,EFFECT_POST_PROCESS_VIGNETTE,Vignette,비네팅
+,EFFECT_POST_PROCESS_VOLUMETRIC_ATMOSPHERE,Volumetric Atmosphere,볼류메트릭 대기 효과
 ,ENUM_ATTENUATION_MODE,Attenuation Mode,감쇠 모드
 ,ENUM_CAMERA_TYPE,Camera Type,카메라 타입
 ,ENUM_CURVE_INTERP_MODE,Curve Interpolation Mode,커브 보간 모드
@@ -160,13 +198,50 @@
 ,Engine::EAnimNotifyType.Particle,Particle,파티클
 ,Engine::EAnimNotifyType.Sound,Sound,사운드
 ,Engine::EAnimNotifyType.SpawnCompositeVFX,Spawn Composite VFX,복합 VFX 생성
+,Engine::EAttenuationMode.Coefficients,Coefficients,계수
+,Engine::EAttenuationMode.Disabled,Disabled,사용 안 함
+,Engine::EAttenuationMode.InverseSquare,Inverse Square,역제곱
+,Engine::EAudioBus.BGM,BGM,배경 음악
+,Engine::EAudioBus.Master,Master,마스터
+,Engine::EAudioBus.SFX,SFX,효과음
+,Engine::EAudioBus.UI,UI,UI
+,Engine::EAudioBus.Voice,Voice,음성
+,Engine::ECameraType.Orthographic,Orthographic,직교
+,Engine::ECameraType.Perspective,Perspective,원근
+,Engine::ECanvasScaleMode.ConstantPhysicalSize,Constant Physical Size,고정 물리 크기
+,Engine::ECanvasScaleMode.ConstantPixelSize,Constant Pixel Size,고정 픽셀 크기
+,Engine::ECanvasScaleMode.ScaleWithScreenSize,Scale With Screen Size,화면 크기에 맞춤
 ,Engine::ECurveInterpMode.Constant,Constant,상수
 ,Engine::ECurveInterpMode.CubicBezier,Cubic Bezier,3차 베지어
 ,Engine::ECurveInterpMode.Linear,Linear,선형
+,Engine::EDepthOfFieldMode.FocusRange,Focus Range,초점 범위
+,Engine::EDepthOfFieldMode.PhysicalLens,Physical Lens,물리 렌즈
+,Engine::EEntityFlag.Active,Active,활성
+,Engine::EEntityFlag.Dead,Dead,사망
+,Engine::EEntityFlag.Default,Default,기본값
+,Engine::EEntityFlag.None,None,없음
+,Engine::EEntityFlag.Paused,Paused,일시정지
+,Engine::EEntityFlag.Visible,Visible,표시
+,Engine::EFogType.Exponential,Exponential,지수
+,Engine::EFogType.ExponentialHeight,Exponential Height,높이 기반 지수
+,Engine::EFogType.Linear,Linear,선형
 ,Engine::EHitstopScope.Global,Global,전역
 ,Engine::EHitstopScope.Owner,Owner,소유자
+,Engine::ELightFlags.AffectDiffuse,Affect Diffuse,확산광에 영향
+,Engine::ELightFlags.AffectSpecular,Affect Specular,반사광에 영향
+,Engine::ELightFlags.CastShadows,Cast Shadows,그림자 생성
+,Engine::ELightFlags.None,None,없음
+,Engine::ELightFlags.UseInDeferredRendering,Deferred Rendering,디퍼드 렌더링
+,Engine::ELightFlags.UseInForwardRendering,Forward Rendering,포워드 렌더링
+,Engine::ELightFlags.Volumetric,Volumetric,볼류메트릭
+,Engine::ELightType.Directional,Directional,방향광
+,Engine::ELightType.Point,Point,점광원
+,Engine::ELightType.Sky,Sky,하늘광
+,Engine::ELightType.Spot,Spot,스포트라이트
 ,Engine::EMaterialDomain.Surface,Surface,표면
 ,Engine::EMaterialDomain.Terrain,Terrain,지형
+,Engine::ENavMeshMovement.Drop,Drop,낙하
+,Engine::ENavMeshMovement.Jump,Jump,점프
 ,Engine::EParticleCollisionMode.FloorPlane,Floor Plane,가상 바닥면
 ,Engine::EParticleCollisionMode.None,None,없음
 ,Engine::EParticleCollisionMode.PhysicsRaycast,Physics Raycast,물리 레이캐스트
@@ -177,6 +252,9 @@
 ,Engine::EParticleEmitterTrigger.Continuous,Continuous (Rate/Burst),연속 방출 (비율/버스트)
 ,Engine::EParticleEmitterTrigger.OnParentCollision,On Parent Collision,부모 파티클 충돌 시
 ,Engine::EParticleEmitterTrigger.OnParentDeath,On Parent Death,부모 파티클 소멸 시
+,Engine::EParticlePlayState.Paused,Paused,일시정지
+,Engine::EParticlePlayState.Playing,Playing,재생 중
+,Engine::EParticlePlayState.Stopped,Stopped,정지
 ,Engine::EParticleSimulationSpace.Local,Local,로컬
 ,Engine::EParticleSimulationSpace.World,World,월드
 ,Engine::EParticleSpawnShape.Box,Box (Volume),상자 (부피)
@@ -184,6 +262,13 @@
 ,Engine::EParticleSpawnShape.MeshSurface,Mesh Surface,메시 표면
 ,Engine::EParticleSpawnShape.Sphere,Sphere (Volume),구 (부피)
 ,Engine::EParticleSpawnShape.Spline,Spline,스플라인
+,Engine::EPhysicsCombineMode.Average,Average,평균
+,Engine::EPhysicsCombineMode.Maximum,Maximum,최댓값
+,Engine::EPhysicsCombineMode.Minimum,Minimum,최솟값
+,Engine::EPhysicsCombineMode.Multiply,Multiply,곱
+,Engine::ERigidBodyType.Dynamic,Dynamic,동적
+,Engine::ERigidBodyType.Kinematic,Kinematic,키네마틱
+,Engine::ERigidBodyType.Static,Static,정적
 ,Engine::ESplineMeshBuildStatus.DeformationFailed,Mesh deformation failed,메시 변형 실패
 ,Engine::ESplineMeshBuildStatus.FoldedSection,The deformed section folds or collapses,굽이 안쪽에서 변형 단면이 접히거나 붕괴함
 ,Engine::ESplineMeshBuildStatus.InvalidPath,Invalid spline path,유효하지 않은 스플라인 경로
@@ -196,9 +281,19 @@
 ,Engine::ESplineMeshBuildStatus.SourceLimitExceeded,Source mesh exceeds vertex or index limit,원본 메시의 정점 또는 인덱스 한도 초과
 ,Engine::ESplineMeshBuildStatus.StartDistanceAtOrPastEnd,Start distance must be before path end,시작 거리는 경로 끝보다 앞이어야 함
 ,Engine::ESplineMeshBuildStatus.ZeroSourceZLength,Source mesh has no length along local Z,원본 메시의 로컬 Z 길이가 0임
+,Engine::ESpriteAnimationPlayMode.Loop,Loop,반복
+,Engine::ESpriteAnimationPlayMode.Once,Once,한 번
+,Engine::ESpriteAnimationPlayMode.PingPong,Ping-Pong,왕복
 ,Engine::ESpriteBillboardMode.AxialY,Axial Y,Y축 고정
 ,Engine::ESpriteBillboardMode.CameraFacing,Camera Facing,카메라 정면
 ,Engine::ESpriteBillboardMode.None,None,없음
+,Engine::ESpriteDrawMode.Filled,Filled,채우기
+,Engine::ESpriteDrawMode.Simple,Simple,기본
+,Engine::ESpriteDrawMode.Sliced,Sliced,분할
+,Engine::ESpriteDrawMode.Tiled,Tiled,반복 배치
+,Engine::ESpriteFillMethod.Horizontal,Horizontal,가로
+,Engine::ESpriteFillMethod.Radial360,Radial 360°,방사형 360도
+,Engine::ESpriteFillMethod.Vertical,Vertical,세로
 ,Engine::ETerrainFoliageCardPreset.BentCluster,Bent Cluster,휘어진 카드 묶음
 ,Engine::ETerrainFoliageCardPreset.CrossQuad,Cross Quad,십자 카드
 ,Engine::ETerrainFoliageCardPreset.None,Use Mesh,지정 메시 사용
@@ -222,151 +317,161 @@
 ,Engine::EUITextVerticalAlignment.Top,Top,위쪽
 ,Engine::EVFXTrailAlignment.OffsetAxis,Offset Axis (A-B),오프셋 축 (A-B)
 ,Engine::EVFXTrailAlignment.ViewFacing,Camera Facing,카메라 정면
-,Entity,Entity,엔티티
-,Event,Event,이벤트
-,Execution,Execution,실행
-,Execution budget exhausted.,Execution budget exhausted.,실행 예산을 모두 사용했습니다.
-,Execution is not implemented for node type:,Execution is not implemented for node type:,실행이 구현되지 않은 노드 유형:
-,Execution node is missing.,Execution node is missing.,실행 노드가 없습니다.
-,Execution outputs accept one destination; use separate flow outputs for branching.,Execution outputs accept one destination; use separate flow outputs for branching.,실행 출력에는 하나의 대상만 연결할 수 있습니다. 분기에는 별도의 흐름 출력을 사용하세요.
-,FILM_GRAIN_INTENSITY,Intensity,강도
-,FILM_GRAIN_LUMINANCE_BIAS,Luminance Bias,암부 가중치
-,FILM_GRAIN_SCALE,Scale,입자 크기
-,Fade Bus Volume,Fade Bus Volume,버스 볼륨 페이드
-,Fail Quest,,
-,"Failed to load graph JSON '{}': Stage {}, Error {}","Failed to load graph JSON '{}': Stage {}, Error {}","그래프 JSON '{}' 로드 실패: 단계 {}, 오류 {}"
-,Failed to load graph: {},Failed to load graph: {},그래프 로드 실패: {}
-,Failed to reload graph: {},Failed to reload graph: {},그래프 다시 로드 실패: {}
-,Finish then0 before running then1.,Finish then0 before running then1.,then0 실행을 마친 뒤 then1을 실행합니다.
-,Float is outside the Int range.,Float is outside the Int range.,실숫값이 정수 범위를 벗어났습니다.
-,Flow,Flow,흐름
-,Function schema has too many argument pins.,Function schema has too many argument pins.,함수 스키마의 인자 핀이 너무 많습니다.
-,Gameplay,Gameplay,게임플레이
-,Get 3D Animation Time,Get 3D Animation Time,3D 애니메이션 시간 가져오기
-,Get Actor Location,Get Actor Location,액터 위치 가져오기
-,Get Arm Length,Get Arm Length,암 길이 가져오기
-,Get Axis Horizontal (A/D/Left/Right),Get Axis Horizontal (A/D/Left/Right),수평 축 입력 가져오기 (A/D/좌/우)
-,Get Axis Vertical (W/S/Up/Down),Get Axis Vertical (W/S/Up/Down),수직 축 입력 가져오기 (W/S/상/하)
-,Get Bus Volume,Get Bus Volume,버스 볼륨 가져오기
-,Get Character Velocity,Get Character Velocity,캐릭터 속도 가져오기
-,Get Current Sprite Frame,Get Current Sprite Frame,현재 스프라이트 프레임 가져오기
-,Get DataTable Bool,,
-,Get DataTable Float,,
-,Get DataTable Int,,
-,Get DataTable String,,
-,Get Delta Seconds,Get Delta Seconds,델타 시간(초) 가져오기
-,Get Detected Target,Get Detected Target,감지된 타겟 가져오기
-,Get Forward Vector,Get Forward Vector,전방 벡터 가져오기
-,Get Ground Angle,Get Ground Angle,지면 각도 가져오기
-,Get Ground Normal,Get Ground Normal,지면 법선 가져오기
-,Get Health,Get Health,체력 가져오기
-,Get Inventory Item Count,,
-,Get Last Hit Distance,Get Last Hit Distance,마지막 히트 거리 가져오기
-,Get Last Hit Location,Get Last Hit Location,마지막 히트 위치 가져오기
-,Get Last Hit Normal,Get Last Hit Normal,마지막 히트 법선 가져오기
-,Get Linear Velocity,Get Linear Velocity,선속도 가져오기
-,Get Simulated Latency (ms),Get Simulated Latency (ms),시뮬레이션 지연 시간 가져오기 (ms)
-,Graph annotations belong on FUNCTION or PROPERTY declarations.,Graph annotations belong on FUNCTION or PROPERTY declarations.,그래프 어노테이션은 FUNCTION 또는 PROPERTY 선언에 지정해야 합니다.
-,Graph data domain does not match this graph.,Graph data domain does not match this graph.,그래프 데이터의 도메인이 현재 그래프와 일치하지 않습니다.
-,Graph file not found: '{}',Graph file not found: '{}',그래프 파일을 찾을 수 없습니다: '{}'
-,"Graph parameters require unique, non-empty names.","Graph parameters require unique, non-empty names.",그래프 매개변수에는 비어 있지 않은 고유 이름이 필요합니다.
-,Graph.Node.AddFloat2,Add (Float2),더하기 (Float2)
-,Graph.Node.Height,Terrain Height,지형 높이
-,Graph.Node.LayerBlend,Terrain Layer Blend,지형 레이어 합성
-,Graph.Node.LayerSample,Terrain Layer Sample,지형 레이어 샘플
-,Graph.Node.LayerWeight,Terrain Layer Weight,지형 레이어 가중치
-,Graph.Node.MultiplyFloat2,Multiply (Float2),곱하기 (Float2)
-,Graph.Node.SceneColor,Scene Color,씬 컬러
-,Graph.Node.ScreenUV,Screen UV,화면 UV
-,Graph.Node.Slope,Terrain Slope,지형 경사
-,Graph.Node.TexCoord0,Texture Coordinate 0,텍스처 좌표 0
-,Graph.Node.TexCoord1,Texture Coordinate 1,텍스처 좌표 1
-,Graph.Node.TextureSample,Texture Sample,텍스처 샘플
-,Graph.PinName.A,A,A
-,Graph.PinName.B,B,B
-,Graph.PinName.CustomUV0,Custom UV0 (mesh UV when unconnected),사용자 UV0 (미연결 시 메시 UV)
-,Graph.PinName.CustomUV1,Custom UV1 (mesh UV1 when unconnected),사용자 UV1 (미연결 시 메시 UV1)
-,Graph.PinName.G,G,G
-,Graph.PinName.R,R,R
-,Graph.PinName.RGB,RGB,RGB
-,Graph.PinName.RGBA,RGBA,RGBA
-,Graph.PinName.ScreenUV,Screen UV,화면 UV
-,Graph.PinName.TerrainLayer,Layer (0-7),레이어 (0~7)
-,Graph.PinName.TextureName,Texture Name,텍스처 이름
-,Graph.PinName.TextureSlot,Texture Slot,텍스처 슬롯
-,Graph.PinName.TextureUV,UV,UV
-,Graph.PinName.UV0,UV0,UV0
-,Graph.PinName.UV1,UV1,UV1
-,Has Line Of Sight,Has Line Of Sight,시야 확보 여부
-,Has Pak Entry,Has Pak Entry,Pak 항목 존재 여부
-,Has Reached Destination,Has Reached Destination,목적지 도달 여부
-,Has Slot,Has Slot,슬롯 존재 여부
-,Heal,Heal,회복
-,Input,Input,입력
-,Input pin is missing.,Input pin is missing.,입력 핀이 없습니다.
-,Input requires a finite value or connection.,Input requires a finite value or connection.,입력에 유한한 값 또는 연결이 필요합니다.
-,Int addition overflow.,Int addition overflow.,정수 덧셈에서 오버플로가 발생했습니다.
-,Int division by zero.,Int division by zero.,정수를 0으로 나눌 수 없습니다.
-,Int division overflow.,Int division overflow.,정수 나눗셈에서 오버플로가 발생했습니다.
-,Int multiplication overflow.,Int multiplication overflow.,정수 곱셈에서 오버플로가 발생했습니다.
-,Int negation overflow.,Int negation overflow.,정수 부호 반전에서 오버플로가 발생했습니다.
-,Int remainder by zero.,Int remainder by zero.,정수 나머지 연산의 제수는 0일 수 없습니다.
-,Int subtraction overflow.,Int subtraction overflow.,정수 뺄셈에서 오버플로가 발생했습니다.
-,Invalid display metadata.,Invalid display metadata.,표시 메타데이터가 올바르지 않습니다.
-,Invalid graph domain.,Invalid graph domain.,그래프 도메인이 올바르지 않습니다.
-,Invalid input override.,Invalid input override.,입력 재정의가 올바르지 않습니다.
-,Invalid or duplicate graph domain.,Invalid or duplicate graph domain.,그래프 도메인이 올바르지 않거나 중복됩니다.
-,Invalid pin direction.,Invalid pin direction.,핀 방향이 올바르지 않습니다.
-,Invalid pin key or display name:,Invalid pin key or display name:,핀 키 또는 표시 이름이 올바르지 않습니다:
-,Invalid pin type.,Invalid pin type.,핀 자료형이 올바르지 않습니다.
-,Inventory,,
-,InverseLerp interval has zero width.,InverseLerp interval has zero width.,InverseLerp 구간의 길이가 0입니다.
-,Is 3D Animation Playing,Is 3D Animation Playing,3D 애니메이션 재생 중 여부
-,Is Actor Active,Is Actor Active,액터 활성 여부
-,Is Actor Visible,Is Actor Visible,액터 가시 여부
-,Is BGM Crossfading,,
-,Is BGM Playing,,
-,Is Camera Sequence Playing,Is Camera Sequence Playing,카메라 시퀀스 재생 중 여부
-,Is Camera Shake Active,,
-,Is Grounded,Is Grounded,지면 착지 여부
-,Is Hitstop Active,,
-,Is Key Pressed,Is Key Pressed,키 눌림 여부
-,Is Network Client,Is Network Client,네트워크 클라이언트 여부
-,Is Network Server,Is Network Server,네트워크 서버 여부
-,Is Pak Mounted,Is Pak Mounted,Pak 마운트 여부
-,Is Quest Completed,,
-,Is Scene Transitioning,,
-,Is Space Pressed,Is Space Pressed,스페이스 키 눌림 여부
-,Is Sprite Animation Playing,Is Sprite Animation Playing,스프라이트 애니메이션 재생 중 여부
-,LENS_DISTORTION_CUBIC,Cubic Distortion,2차 왜곡
-,LENS_DISTORTION_INTENSITY,Distortion,왜곡
-,LENS_DISTORTION_SCALE,Scale,스케일
-,Layout,Layout,레이아웃
-,Lerp (Float),Lerp (Float),선형 보간 (Float)
-,Lighting,Lighting,조명
-,Link ID must be non-zero.,Link ID must be non-zero.,연결 ID는 0일 수 없습니다.
-,Link ID space is exhausted.,Link ID space is exhausted.,연결 ID를 더 이상 할당할 수 없습니다.
-,Link does not exist.,Link does not exist.,연결이 존재하지 않습니다.
-,Load Checkpoint Slot,Load Checkpoint Slot,체크포인트 슬롯 로드
-,Load DataTable CSV,,
-,Load a graph and finish or stop current execution first.,Load a graph and finish or stop current execution first.,그래프를 로드하고 현재 실행을 완료하거나 중지하십시오.
-,Load a graph and finish or stop the current event first.,Load a graph and finish or stop the current event first.,그래프를 불러오고 현재 이벤트를 완료하거나 중지하세요.
-,Log requires a positive input.,Log requires a positive input.,Log 입력은 양수여야 합니다.
-,Log2 requires a positive input.,Log2 requires a positive input.,Log2 입력은 양수여야 합니다.
-,Logic,Logic,논리
-,Logic/Bool,Logic/Bool,논리/Bool
-,Mark Don't Destroy On Load,Mark Don't Destroy On Load,씬 로드 시 파괴 안 함 표시
-,Math,Math,수학
-,Math result is not a finite Float.,Math result is not a finite Float.,연산 결과가 유한한 실숫값이 아닙니다.
-,Math/Float,Math/Float,수학/Float
-,Math/Int,Math/Int,수학/Int
-,Math/Random,Math/Random,수학/무작위
-,Math/Trig,Math/Trig,수학/삼각법
-,Math/Vector2,Math/Vector2,수학/Vector2
-,Math/Vector3,Math/Vector3,수학/Vector3
-,Math/Vector4,Math/Vector4,수학/Vector4
+,GRAPH_ERROR_ACOS_INPUT_MUST_BE_IN_1_1,"Acos input must be in [-1, 1].","Acos 입력은 [-1, 1] 범위여야 합니다."
+,GRAPH_ERROR_ASIN_INPUT_MUST_BE_IN_1_1,"Asin input must be in [-1, 1].","Asin 입력은 [-1, 1] 범위여야 합니다."
+,GRAPH_ERROR_ATAN2_DIRECTION_HAS_ZERO_LENGTH,Atan2 direction has zero length.,Atan2 방향 벡터의 길이가 0입니다.
+,GRAPH_ERROR_A_NON_EMPTY_STABLE_GRAPH_ID_IS_REQUIRED,A non-empty stable GRAPH_ID is required.,비어 있지 않은 고정 GRAPH_ID가 필요합니다.
+,GRAPH_ERROR_A_PURE_NODE_MUST_RETURN_A_VALUE,A pure node must return a value.,순수 노드는 값을 반환해야 합니다.
+,GRAPH_ERROR_CANNOT_NORMALIZE_A_ZERO_LENGTH_VECTOR,Cannot normalize a zero-length vector.,길이가 0인 벡터는 정규화할 수 없습니다.
+,GRAPH_ERROR_CLAMP_MINIMUM_EXCEEDS_MAXIMUM,Clamp minimum exceeds maximum.,Clamp 최솟값이 최댓값보다 큽니다.
+,GRAPH_ERROR_CONNECTION_MUST_END_AT_AN_INPUT_PIN,Connection must end at an input pin.,연결은 입력 핀에서 끝나야 합니다.
+,GRAPH_ERROR_CONNECTION_MUST_START_AT_AN_OUTPUT_PIN,Connection must start at an output pin.,연결은 출력 핀에서 시작해야 합니다.
+,GRAPH_ERROR_DATA_CONNECTIONS_MUST_BE_ACYCLIC,Data connections must be acyclic.,데이터 연결에는 순환이 없어야 합니다.
+,GRAPH_ERROR_DATA_INPUTS_ACCEPT_ONE_SOURCE,Data inputs accept one source.,데이터 입력에는 하나의 출력만 연결할 수 있습니다.
+,GRAPH_ERROR_DATA_INPUT_REQUIRES_A_LINK_OR_VALUE,Data input requires a link or value.,데이터 입력에 연결 또는 값이 필요합니다.
+,GRAPH_ERROR_DATA_RECURSION_DEPTH_EXCEEDED_OR_A_CYCLE_WAS_ENCOUNTERED,Data recursion depth exceeded or a cycle was encountered.,데이터 재귀 깊이를 초과했거나 순환을 발견했습니다.
+,GRAPH_ERROR_DATA_RECURSION_LIMIT,Data recursion limit.,데이터 재귀 한도에 도달했습니다.
+,GRAPH_ERROR_DEFAULT_VALUE_MUST_BE_FINITE_AND_EXACTLY_TYPED,Default value must be finite and exactly typed.,기본값은 유한하며 자료형이 정확히 일치해야 합니다.
+,GRAPH_ERROR_DELTA_MUST_BE_FINITE_NON_NEGATIVE_AND_BUDGET_POSITIVE,Delta must be finite/non-negative and budget positive.,시간 간격은 유한한 0 이상 값이고 실행 예산은 양수여야 합니다.
+,GRAPH_ERROR_DIVISION_BY_ZERO,Division by zero.,0으로 나눌 수 없습니다.
+,GRAPH_ERROR_DUPLICATE_LINK_ID,Duplicate link ID.,연결 ID가 중복되었습니다.
+,GRAPH_ERROR_DUPLICATE_NODE_ID,Duplicate node ID.,노드 ID가 중복되었습니다.
+,GRAPH_ERROR_EXECUTION_BUDGET_EXHAUSTED,Execution budget exhausted.,실행 예산을 모두 사용했습니다.
+,GRAPH_ERROR_EXECUTION_IS_NOT_IMPLEMENTED_FOR_NODE_TYPE_DETAIL,Execution is not implemented for node type,실행이 구현되지 않은 노드 유형
+,GRAPH_ERROR_EXECUTION_NODE_IS_MISSING,Execution node is missing.,실행 노드가 없습니다.
+,GRAPH_ERROR_EXECUTION_OUTPUTS_ACCEPT_ONE_DESTINATION_USE_SEPARATE_FLOW_OUTPUTS_FOR_BRANCHING,Execution outputs accept one destination; use separate flow outputs for branching.,실행 출력에는 하나의 대상만 연결할 수 있습니다. 분기에는 별도의 흐름 출력을 사용하세요.
+,GRAPH_ERROR_FLOAT_IS_OUTSIDE_THE_INT_RANGE,Float is outside the Int range.,실숫값이 정수 범위를 벗어났습니다.
+,GRAPH_ERROR_FUNCTION_SCHEMA_HAS_TOO_MANY_ARGUMENT_PINS,Function schema has too many argument pins.,함수 스키마의 인자 핀이 너무 많습니다.
+,GRAPH_ERROR_GRAPH_ANNOTATIONS_BELONG_ON_FUNCTION_OR_PROPERTY_DECLARATIONS,Graph annotations belong on FUNCTION or PROPERTY declarations.,그래프 어노테이션은 FUNCTION 또는 PROPERTY 선언에 지정해야 합니다.
+,GRAPH_ERROR_GRAPH_PARAMETERS_REQUIRE_UNIQUE_NON_EMPTY_NAMES,"Graph parameters require unique, non-empty names.",그래프 매개변수에는 비어 있지 않은 고유 이름이 필요합니다.
+,GRAPH_ERROR_INPUT_PIN_IS_MISSING,Input pin is missing.,입력 핀이 없습니다.
+,GRAPH_ERROR_INPUT_REQUIRES_A_FINITE_VALUE_OR_CONNECTION,Input requires a finite value or connection.,입력에 유한한 값 또는 연결이 필요합니다.
+,GRAPH_ERROR_INT_ADDITION_OVERFLOW,Int addition overflow.,정수 덧셈에서 오버플로가 발생했습니다.
+,GRAPH_ERROR_INT_DIVISION_BY_ZERO,Int division by zero.,정수를 0으로 나눌 수 없습니다.
+,GRAPH_ERROR_INT_DIVISION_OVERFLOW,Int division overflow.,정수 나눗셈에서 오버플로가 발생했습니다.
+,GRAPH_ERROR_INT_MULTIPLICATION_OVERFLOW,Int multiplication overflow.,정수 곱셈에서 오버플로가 발생했습니다.
+,GRAPH_ERROR_INT_NEGATION_OVERFLOW,Int negation overflow.,정수 부호 반전에서 오버플로가 발생했습니다.
+,GRAPH_ERROR_INT_REMAINDER_BY_ZERO,Int remainder by zero.,정수 나머지 연산의 제수는 0일 수 없습니다.
+,GRAPH_ERROR_INT_SUBTRACTION_OVERFLOW,Int subtraction overflow.,정수 뺄셈에서 오버플로가 발생했습니다.
+,GRAPH_ERROR_INVALID_DISPLAY_METADATA,Invalid display metadata.,표시 메타데이터가 올바르지 않습니다.
+,GRAPH_ERROR_INVALID_GRAPH_DOMAIN,Invalid graph domain.,그래프 도메인이 올바르지 않습니다.
+,GRAPH_ERROR_INVALID_INPUT_OVERRIDE,Invalid input override.,입력 재정의가 올바르지 않습니다.
+,GRAPH_ERROR_INVALID_OR_DUPLICATE_GRAPH_DOMAIN,Invalid or duplicate graph domain.,그래프 도메인이 올바르지 않거나 중복됩니다.
+,GRAPH_ERROR_INVALID_PIN_DIRECTION,Invalid pin direction.,핀 방향이 올바르지 않습니다.
+,GRAPH_ERROR_INVALID_PIN_KEY_OR_DISPLAY_NAME_DETAIL,Invalid pin key or display name,핀 키 또는 표시 이름이 올바르지 않습니다
+,GRAPH_ERROR_INVALID_PIN_TYPE,Invalid pin type.,핀 자료형이 올바르지 않습니다.
+,GRAPH_ERROR_INVERSELERP_INTERVAL_HAS_ZERO_WIDTH,InverseLerp interval has zero width.,InverseLerp 구간의 길이가 0입니다.
+,GRAPH_ERROR_LINK_DOES_NOT_EXIST,Link does not exist.,연결이 존재하지 않습니다.
+,GRAPH_ERROR_LINK_ID_MUST_BE_NON_ZERO,Link ID must be non-zero.,연결 ID는 0일 수 없습니다.
+,GRAPH_ERROR_LINK_ID_SPACE_IS_EXHAUSTED,Link ID space is exhausted.,연결 ID를 더 이상 할당할 수 없습니다.
+,GRAPH_ERROR_LOAD_A_GRAPH_AND_FINISH_OR_STOP_CURRENT_EXECUTION_FIRST,Load a graph and finish or stop current execution first.,그래프를 로드하고 현재 실행을 완료하거나 중지하십시오.
+,GRAPH_ERROR_LOAD_A_GRAPH_AND_FINISH_OR_STOP_THE_CURRENT_EVENT_FIRST,Load a graph and finish or stop the current event first.,그래프를 불러오고 현재 이벤트를 완료하거나 중지하세요.
+,GRAPH_ERROR_LOG2_REQUIRES_A_POSITIVE_INPUT,Log2 requires a positive input.,Log2 입력은 양수여야 합니다.
+,GRAPH_ERROR_LOG_REQUIRES_A_POSITIVE_INPUT,Log requires a positive input.,Log 입력은 양수여야 합니다.
+,GRAPH_ERROR_MATH_RESULT_IS_NOT_A_FINITE_FLOAT,Math result is not a finite Float.,연산 결과가 유한한 실숫값이 아닙니다.
+,GRAPH_ERROR_NATIVE_ARGUMENT_TYPE_MISMATCH,Native argument type mismatch.,네이티브 인자의 자료형이 일치하지 않습니다.
+,GRAPH_ERROR_NEXT_LINK_ID_MUST_EXCEED_EXISTING_LINK_IDS,Next link ID must exceed existing link IDs.,다음 연결 ID는 기존 연결 ID보다 커야 합니다.
+,GRAPH_ERROR_NEXT_NODE_ID_MUST_EXCEED_EXISTING_NODE_IDS,Next node ID must exceed existing node IDs.,다음 노드 ID는 기존 노드 ID보다 커야 합니다.
+,GRAPH_ERROR_NODE_DOES_NOT_EXIST,Node does not exist.,노드가 존재하지 않습니다.
+,GRAPH_ERROR_NODE_ID_MUST_BE_NON_ZERO,Node ID must be non-zero.,노드 ID는 0일 수 없습니다.
+,GRAPH_ERROR_NODE_ID_SPACE_IS_EXHAUSTED,Node ID space is exhausted.,노드 ID를 더 이상 할당할 수 없습니다.
+,GRAPH_ERROR_NODE_POSITION_MUST_BE_FINITE,Node position must be finite.,노드 좌표는 유한한 값이어야 합니다.
+,GRAPH_ERROR_NODE_PRODUCED_A_NON_FINITE_OR_INCORRECTLY_TYPED_VALUE,Node produced a non-finite or incorrectly typed value.,노드가 유한하지 않거나 자료형이 잘못된 값을 반환했습니다.
+,GRAPH_ERROR_NODE_TYPE_AND_AT_LEAST_ONE_DOMAIN_ARE_REQUIRED,Node type and at least one domain are required.,노드 유형과 하나 이상의 도메인이 필요합니다.
+,GRAPH_ERROR_NODE_TYPE_DOES_NOT_SUPPORT_THIS_GRAPH_DOMAIN,Node type does not support this graph domain.,이 노드 유형은 현재 그래프 도메인을 지원하지 않습니다.
+,GRAPH_ERROR_NODE_TYPE_DOES_NOT_SUPPORT_THIS_GRAPH_DOMAIN_DETAIL,Node type does not support this graph domain,이 그래프 도메인을 지원하지 않는 노드 유형
+,GRAPH_ERROR_NODE_TYPE_IS_ALREADY_REGISTERED_DETAIL,Node type is already registered,이미 등록된 노드 유형
+,GRAPH_ERROR_NODE_TYPE_IS_NOT_REGISTERED_DETAIL,Node type is not registered,등록되지 않은 노드 유형
+,GRAPH_ERROR_NO_EXECUTION_BINDING_FOR_NODE_TYPE_DETAIL,No execution binding for node type,실행 바인딩이 없는 노드 유형
+,GRAPH_ERROR_NO_MATCHING_DYNAMIC_FREE_STATIC_FUNCTION_BINDING,No matching dynamic free/static function binding.,일치하는 동적 자유 함수 또는 정적 함수 바인딩이 없습니다.
+,GRAPH_ERROR_OBJECT_ACCESS_REQUIRES_A_SCENE_BINDING_AND_IS_NOT_SUPPORTED_YET,Object access requires a scene binding and is not supported yet.,객체 접근에는 씬 바인딩이 필요하며 현재 지원되지 않습니다.
+,GRAPH_ERROR_OBJECT_PINS_REQUIRE_A_REFLECTED_TYPE_NAME,Object pins require a reflected type name.,객체 핀에는 리플렉션 자료형 이름이 필요합니다.
+,GRAPH_ERROR_ONLY_DATA_INPUTS_ACCEPT_DEFAULT_VALUES,Only data inputs accept default values.,데이터 입력에만 기본값을 지정할 수 있습니다.
+,GRAPH_ERROR_ONLY_DATA_INPUTS_CAN_HAVE_A_FINITE_EXACTLY_TYPED_DEFAULT_VALUE,"Only data inputs can have a finite, exactly typed default value.",데이터 입력에만 자료형이 정확히 일치하는 유한한 기본값을 지정할 수 있습니다.
+,GRAPH_ERROR_ONLY_DATA_INPUTS_HAVE_DEFAULT_VALUES,Only data inputs have default values.,데이터 입력에만 기본값이 있습니다.
+,GRAPH_ERROR_ONLY_LOGIC_GRAPHS_CAN_EXECUTE_ON_THIS_INTERPRETER,Only Logic graphs can execute on this interpreter.,이 인터프리터는 로직 그래프만 실행할 수 있습니다.
+,GRAPH_ERROR_ONLY_OBJECT_PINS_CAN_SPECIFY_AN_OBJECT_TYPE,Only object pins can specify an object type.,객체 핀에만 객체 자료형을 지정할 수 있습니다.
+,GRAPH_ERROR_OUTPUT_IS_NOT_AVAILABLE_IN_THIS_EXECUTION_CONTEXT_DETAIL,Output is not available in this execution context,현재 실행 문맥에서 사용할 수 없는 출력
+,GRAPH_ERROR_PIN_DEFAULT_EXCEEDS_INT32_RANGE_DETAIL,Pin default exceeds int32 range,핀 기본값이 int32 범위를 벗어났습니다
+,GRAPH_ERROR_PIN_DEFAULT_MUST_BE_FINITE_AND_MATCH_THE_PARAMETER_TYPE_DETAIL,Pin default must be finite and match the parameter type,핀 기본값은 유한하며 매개변수 자료형과 일치해야 합니다
+,GRAPH_ERROR_PIN_KEYS_MUST_BE_NON_EMPTY_AND_UNIQUE_WITHIN_A_NODE,Pin keys must be non-empty and unique within a node.,핀 키는 비어 있지 않아야 하며 노드 안에서 고유해야 합니다.
+,GRAPH_ERROR_PIN_KEY_DOES_NOT_EXIST_IN_THE_NODE_DEFINITION,Pin key does not exist in the node definition.,노드 정의에 핀 키가 없습니다.
+,GRAPH_ERROR_PIN_TYPES_MUST_MATCH_EXACTLY_CONVERSIONS_ARE_EXPLICIT,Pin types must match exactly; conversions are explicit.,핀 자료형이 정확히 일치해야 합니다. 변환은 명시적으로 지정하세요.
+,GRAPH_ERROR_POINTER_REFERENCE_PARAMETERS_ARE_NOT_SUPPORTED_BY_GRAPHS,Pointer/reference parameters are not supported by graphs.,그래프는 포인터 또는 참조 매개변수를 지원하지 않습니다.
+,GRAPH_ERROR_POINTER_REFERENCE_RESULTS_ARE_NOT_SUPPORTED_BY_GRAPHS,Pointer/reference results are not supported by graphs.,그래프는 포인터 또는 참조 반환값을 지원하지 않습니다.
+,GRAPH_ERROR_PROPERTY_ACCESS_BINDING_DOES_NOT_SUPPORT_THE_REQUESTED_GRAPH_POLICY,Property access binding does not support the requested graph policy.,속성 접근 바인딩이 요청한 그래프 정책을 지원하지 않습니다.
+,GRAPH_ERROR_PROPERTY_EXPOSURE_REQUIRES_A_STABLE_GRAPH_ID,Property exposure requires a stable GRAPH_ID.,속성을 노출하려면 고정 GRAPH_ID가 필요합니다.
+,GRAPH_ERROR_REFLECTION_FUNCTION_BINDING_IS_UNAVAILABLE_DETAIL,Reflection function binding is unavailable,리플렉션 함수 바인딩을 사용할 수 없습니다
+,GRAPH_ERROR_REMAINDER_BY_ZERO,Remainder by zero.,나머지 연산의 제수는 0일 수 없습니다.
+,GRAPH_ERROR_REMAP_INPUT_INTERVAL_HAS_ZERO_WIDTH,Remap input interval has zero width.,Remap 입력 구간의 길이가 0입니다.
+,GRAPH_ERROR_RE_ENTRY_INTO_AN_ACTIVE_NODE_IS_NOT_SUPPORTED,Re-entry into an active node is not supported.,실행 중인 노드에 다시 진입할 수 없습니다.
+,GRAPH_ERROR_SELECT_A_SUPPORTED_EVENT_ENTRY,Select a supported event entry.,지원하는 이벤트 진입점을 선택하세요.
+,GRAPH_ERROR_SELECT_A_VALID_TIMELINE_END_EVENT_ENTRY,Select a valid timeline end event entry.,유효한 타임라인 종료 이벤트 진입점을 선택하세요.
+,GRAPH_ERROR_SELECT_A_VALID_TRIGGER_EVENT_ENTRY,Select a valid Trigger event entry.,유효한 Trigger 이벤트 항목을 선택하십시오.
+,GRAPH_ERROR_SHADER_CYCLE,A cycle was encountered while resolving the color input.,색상 입력을 찾는 중 순환 연결을 발견했습니다.
+,GRAPH_ERROR_SHADER_DOMAIN_REQUIRED,A Shader graph is required.,Shader 도메인의 그래프가 필요합니다.
+,GRAPH_ERROR_SHADER_FORWARD_TRANSPARENT_ONLY,Scene Color and Screen UV nodes are only supported in ForwardTransparent pass.,씬 컬러 및 화면 UV 노드는 ForwardTransparent 패스에서만 지원됩니다.
+,GRAPH_ERROR_SHADER_INVALID_COLOR,A finite Float4 color value is required.,유한한 Float4 색상 값이 필요합니다.
+,GRAPH_ERROR_SHADER_INVALID_INPUT,The expected Float4 input is unavailable.,필요한 Float4 입력을 사용할 수 없습니다.
+,GRAPH_ERROR_SHADER_NODES_CANNOT_DECLARE_EXECUTION_OBJECT_OR_CONNECTABLE_STRING_PINS,"Shader nodes cannot declare execution, object, or connectable string pins.","셰이더 노드는 실행, 객체 또는 연결 가능한 문자열 핀을 선언할 수 없습니다."
+,GRAPH_ERROR_SHADER_SCENE_COLOR_PIXEL_ONLY,Scene Color can only feed pixel shader inputs.,씬 컬러 노드는 픽셀 셰이더 입력에만 연결할 수 있습니다.
+,GRAPH_ERROR_SHADER_SCREEN_UV_PIXEL_ONLY,Screen UV can only feed pixel shader inputs.,화면 UV 노드는 픽셀 셰이더 입력에만 연결할 수 있습니다.
+,GRAPH_ERROR_SHADER_SINGLE_OUTPUT,Exactly one color output node is required.,색상 출력 노드가 정확히 하나 필요합니다.
+,GRAPH_ERROR_SHADER_TERRAIN_DOMAIN_ONLY,Terrain nodes can only be used in a terrain material.,지형 노드는 지형 머티리얼에서만 쓸 수 있습니다.
+,GRAPH_ERROR_SHADER_TERRAIN_LAYER_RANGE,Terrain layer must be from 0 to 7.,지형 레이어는 0부터 7까지 지정할 수 있습니다.
+,GRAPH_ERROR_SHADER_TERRAIN_NO_UV1,Terrain materials have no second UV set.,지형 머티리얼에는 두 번째 UV가 없습니다.
+,GRAPH_ERROR_SHADER_TERRAIN_PIXEL_ONLY,Terrain nodes can only feed pixel shader inputs.,지형 노드는 픽셀 셰이더 입력에만 연결할 수 있습니다.
+,GRAPH_ERROR_SHADER_TEXTURE_SAMPLE_PIXEL_ONLY,Texture Sample can only feed pixel shader inputs.,텍스처 샘플은 픽셀 셰이더 입력에만 연결할 수 있습니다.
+,GRAPH_ERROR_SHADER_TEXTURE_SLOT_RANGE,Texture Sample requires a slot from 0 to 3.,텍스처 샘플 슬롯은 0부터 3까지 지정할 수 있습니다.
+,GRAPH_ERROR_SHADER_UNSUPPORTED_NODE,This node is not supported by the color shader generator.,색상 셰이더 생성기가 지원하지 않는 노드입니다.
+,GRAPH_ERROR_SMOOTHSTEP_REQUIRES_EDGE0_EDGE1,SmoothStep requires edge0 < edge1.,SmoothStep에서는 edge0가 edge1보다 작아야 합니다.
+,GRAPH_ERROR_SPECIFY_EXACTLY_ONE_OF_GRAPH_PURE_ID_AND_GRAPH_CALLABLE_ID,Specify exactly one of GRAPH_PURE(id) and GRAPH_CALLABLE(id).,GRAPH_PURE(id)와 GRAPH_CALLABLE(id) 중 하나만 지정하세요.
+,GRAPH_ERROR_SPECIFY_EXACTLY_ONE_OF_GRAPH_READONLY_AND_GRAPH_READWRITE,Specify exactly one of GRAPH_READONLY and GRAPH_READWRITE.,GRAPH_READONLY와 GRAPH_READWRITE 중 하나만 지정하세요.
+,GRAPH_ERROR_SQRT_REQUIRES_A_NON_NEGATIVE_INPUT,Sqrt requires a non-negative input.,Sqrt 입력은 0 이상이어야 합니다.
+,GRAPH_ERROR_START_ALREADY_RAN_IN_THIS_INSTANCE_RELOAD_TO_RESTART,Start already ran in this instance. Reload to restart.,이 인스턴스에서 Start가 이미 실행됐습니다. 다시 시작하려면 다시 불러오세요.
+,GRAPH_ERROR_THESE_PINS_ARE_ALREADY_CONNECTED,These pins are already connected.,이 핀들은 이미 연결되어 있습니다.
+,GRAPH_ERROR_THE_REFLECTED_EXECUTION_SOURCE_IS_UNAVAILABLE,The reflected execution source is unavailable.,리플렉션 실행 소스를 사용할 수 없습니다.
+,GRAPH_ERROR_THIS_INPUT_ACCEPTS_ONLY_A_LITERAL_VALUE,This input accepts only a literal value.,이 입력은 직접 입력한 값만 받습니다.
+,GRAPH_ERROR_TOLERANCE_MUST_BE_NON_NEGATIVE,Tolerance must be non-negative.,허용 오차는 0 이상이어야 합니다.
+,GRAPH_ERROR_UNKNOWN_EXECUTION_ERROR,Unknown execution error.,알 수 없는 실행 오류입니다.
+,GRAPH_ERROR_UNKNOWN_GRAPH_METADATA_OR_PARAMETER_DETAIL,Unknown graph metadata or parameter,알 수 없는 그래프 메타데이터 또는 매개변수
+,GRAPH_ERROR_UNKNOWN_NODE_TYPE_DETAIL,Unknown node type,알 수 없는 노드 유형
+,GRAPH_ERROR_UNKNOWN_PROPERTY_GRAPH_METADATA_DETAIL,Unknown property graph metadata,알 수 없는 속성 그래프 메타데이터
+,GRAPH_ERROR_UNREGISTERED_NODE_TYPE_DETAIL,Unregistered node type,등록되지 않은 노드 유형
+,GRAPH_ERROR_UNSUPPORTED_BY_VALUE_PARAMETER_DETAIL,Unsupported by-value parameter,지원하지 않는 값 전달 매개변수
+,GRAPH_ERROR_UNSUPPORTED_GRAPH_DATA_VERSION,Unsupported graph data version.,지원하지 않는 그래프 데이터 버전입니다.
+,GRAPH_ERROR_UNSUPPORTED_NATIVE_RETURN_VALUE,Unsupported native return value.,지원하지 않는 네이티브 반환값입니다.
+,GRAPH_ERROR_UNSUPPORTED_NODE_DOMAIN_DETAIL,Unsupported node domain,지원하지 않는 노드 도메인
+,GRAPH_ERROR_UNSUPPORTED_PROPERTY_TYPE_DETAIL,Unsupported property type,지원하지 않는 속성 자료형
+,GRAPH_ERROR_UNSUPPORTED_RETURN_TYPE_DETAIL,Unsupported return type,지원하지 않는 반환 자료형
+,GRAPH_ERROR_VALUE_IS_NOT_A_STRING,Value is not a string.,값이 문자열이 아닙니다.
+,GRAPH_ERROR_VALUE_IS_OUTSIDE_THE_NATIVE_INT32_RANGE,Value is outside the native int32 range.,값이 네이티브 int32 범위를 벗어났습니다.
+,GRAPH_ERROR_VARIABLE_NAME_CANNOT_BE_EMPTY,Variable name cannot be empty.,변수 이름은 비워 둘 수 없습니다.
+,GRAPH_ERROR_VARIABLE_NOT_FOUND,Variable not found.,변수를 찾을 수 없습니다.
+,GRAPH_ERROR_VARIABLE_NOT_FOUND_IN_EXECUTOR_DETAIL,Variable not found in executor,실행기에서 변수를 찾을 수 없습니다
+,GRAPH_ERROR_VARIABLE_WITH_THIS_NAME_ALREADY_EXISTS,Variable with this name already exists.,같은 이름의 변수가 이미 있습니다.
+,LOG_GRAPH_BUILTIN_REGISTRATION_FAILED,RegisterBuiltins failed: {},기본 제공 노드 등록 실패: {}
+,LOG_GRAPH_EXECUTORS_RELOADED,Successfully hot-swapped runtime graph executors.,런타임 그래프 실행기를 성공적으로 핫스왑했습니다.
+,LOG_GRAPH_FILE_NOT_FOUND,Graph file not found: '{}',그래프 파일을 찾을 수 없습니다: '{}'
+,LOG_GRAPH_LOADED,Successfully loaded graph: {},그래프를 성공적으로 로드했습니다: {}
+,LOG_GRAPH_LOAD_FAILED,Failed to load graph: {},그래프 로드 실패: {}
+,LOG_GRAPH_LOAD_JSON_FAILED,Failed to load graph JSON {},그래프 JSON 로드 실패: {}
+,LOG_GRAPH_REFLECTION_REGISTRATION_FAILED,RegisterReflectedGraphNodes failed: {},리플렉션 그래프 노드 등록 실패: {}
+,LOG_GRAPH_RELOAD_FAILED,Failed to reload graph: {},그래프 다시 로드 실패: {}
+,LOG_GRAPH_SCRIPT_ERROR,Script error on entity {},엔티티 스크립트 오류: {}
+,LOG_GRAPH_UNKNOWN_SCRIPT_ERROR,Unknown script error on entity {},엔티티 {}의 알 수 없는 스크립트 오류
+,NODE_ACTOR_IS_ACTIVE,Is Actor Active,액터 활성 여부
+,NODE_ACTOR_IS_VISIBLE,Is Actor Visible,액터 가시 여부
+,NODE_ACTOR_SET_ACTIVE,Set Actor Active,액터 활성화 설정
+,NODE_ACTOR_SET_VISIBLE,Set Actor Visible,액터 가시성 설정
+,NODE_AI_GET_DETECTED_TARGET,Get Detected Target,감지된 타겟 가져오기
+,NODE_AI_HAS_LINE_OF_SIGHT,Has Line Of Sight,시야 확보 여부
+,NODE_ANIMATION_IK_SET_ENABLED,Set Animation IK Enabled,애니메이션 IK 활성화 설정
+,NODE_ANIMATION_IK_SET_FOOT_GROUND_IK_ENABLED,Set Foot Ground IK Enabled,발 지면 IK 활성화 설정
+,NODE_ANIMATION_IK_SET_LOOK_AT_IK_TARGET,Set Look-At IK Target,주시(Look-At) IK 타겟 설정
+,NODE_ANIMATION_IK_SET_TWO_BONE_IK_TARGET,Set Two-Bone IK Target,2본(Two-Bone) IK 타겟 설정
 ,NODE_ANIMATOR_GET_BOOL,Get Animator Bool,애니메이터 불리언 가져오기
-,NODE_ANIMATOR_GET_CURRENT_TIME,Get 3D Animation Time,3D 애니메이션 현재 시간 가져오기
+,NODE_ANIMATOR_GET_CURRENT_TIME,Get 3D Animation Time,3D 애니메이션 시간 가져오기
 ,NODE_ANIMATOR_GET_FLOAT,Get Animator Float,애니메이터 실수 가져오기
 ,NODE_ANIMATOR_GET_LAYER_WEIGHT,Get Animator Layer Weight,애니메이터 레이어 가중치 가져오기
 ,NODE_ANIMATOR_IS_PLAYING,Is 3D Animation Playing,3D 애니메이션 재생 중 여부
@@ -378,72 +483,487 @@
 ,NODE_ANIMATOR_SET_INT,Set Animator Int,애니메이터 정수 설정
 ,NODE_ANIMATOR_SET_LAYER_WEIGHT,Set Animator Layer Weight,애니메이터 레이어 가중치 설정
 ,NODE_ANIMATOR_SET_PLAY_RATE,Set 3D Animation Play Rate,3D 애니메이션 재생 속도 설정
-,NODE_ANIMATOR_SET_TIME,Set 3D Animation Time,3D 애니메이션 재생 시간 설정
+,NODE_ANIMATOR_SET_TIME,Set 3D Animation Time,3D 애니메이션 시간 설정
 ,NODE_ANIMATOR_SET_TRIGGER,Set Animator Trigger,애니메이터 트리거 설정
-,NODE_ANIMATOR_STOP,Stop 3D Animation,3D 애니메이션 중지
+,NODE_ANIMATOR_STOP,Stop 3D Animation,3D 애니메이션 정지
 ,NODE_ANIMATOR_STOP_LAYER,Stop Animator Layer,애니메이터 레이어 중지
+,NODE_AUDIO_CROSSFADE_BGM,Crossfade BGM,배경 음악 크로스페이드
+,NODE_AUDIO_FADE_BUS_VOLUME,Fade Bus Volume,버스 볼륨 페이드
+,NODE_AUDIO_GET_BUS_VOLUME,Get Bus Volume,버스 볼륨 가져오기
+,NODE_AUDIO_IS_BGM_CROSSFADING,Is BGM Crossfading,배경 음악 크로스페이드 여부
+,NODE_AUDIO_IS_BGM_PLAYING,Is BGM Playing,배경 음악 재생 여부
+,NODE_AUDIO_PLAY_ONE_SHOT,Play One-Shot Audio,단발성 오디오 재생
+,NODE_AUDIO_SET_BUS_MUTED,Set Bus Muted,버스 음소거 설정
+,NODE_AUDIO_SET_BUS_VOLUME,Set Bus Volume,버스 볼륨 설정
+,NODE_AUDIO_SET_MASTER_VOLUME,Set Master Volume,마스터 볼륨 설정
+,NODE_AUDIO_STOP_ALL,Stop All Audio,모든 오디오 정지
+,NODE_AUDIO_STOP_BGM,Stop BGM,배경 음악 정지
+,NODE_CAMERA_SEQUENCER_IS_PLAYING,Is Camera Sequence Playing,카메라 시퀀스 재생 중 여부
+,NODE_CAMERA_SEQUENCER_PLAY,Play Camera Sequence,카메라 시퀀스 재생
+,NODE_CAMERA_SEQUENCER_STOP,Stop Camera Sequence,카메라 시퀀스 중지
+,NODE_CHARACTER_CONTROLLER_GET_GROUND_ANGLE,Get Ground Angle,지면 각도 가져오기
+,NODE_CHARACTER_CONTROLLER_GET_GROUND_NORMAL,Get Ground Normal,지면 법선 가져오기
+,NODE_CHARACTER_CONTROLLER_GET_VELOCITY,Get Character Velocity,캐릭터 속도 가져오기
+,NODE_CHARACTER_CONTROLLER_IS_GROUNDED,Is Grounded,지면 착지 여부
+,NODE_CHARACTER_CONTROLLER_JUMP,Character Jump,캐릭터 점프
+,NODE_CHARACTER_CONTROLLER_MOVE,Character Move,캐릭터 이동
+,NODE_CHARACTER_CONTROLLER_SET_VELOCITY,Set Character Velocity,캐릭터 속도 설정
+,NODE_COMBAT_IS_CAMERA_SHAKE_ACTIVE,Is Camera Shake Active,카메라 흔들림 활성 여부
+,NODE_COMBAT_IS_HITSTOP_ACTIVE,Is Hitstop Active,히트스톱 활성 여부
+,NODE_COMBAT_TRIGGER_CAMERA_SHAKE,Trigger Camera Shake,카메라 흔들림 발동
+,NODE_COMBAT_TRIGGER_ENTITY_HITSTOP,Trigger Entity Hitstop,엔티티 히트스톱 발동
+,NODE_COMBAT_TRIGGER_HITSTOP,Trigger Hitstop,히트스톱 발동
+,NODE_CORE_BOOL,Bool,불리언
+,NODE_CORE_COMMENT,Comment,주석
+,NODE_CORE_FLOAT,Float,실수
+,NODE_CORE_FLOAT2,Float2,실수 벡터 2
+,NODE_CORE_FLOAT3,Float3,실수 벡터 3
+,NODE_CORE_FLOAT4,Float4,실수 벡터 4
+,NODE_CORE_INT,Int,정수
+,NODE_CORE_REROUTE,Reroute,리라우트
+,NODE_CORE_STRING,String,문자열
+,NODE_DATA_TABLE_EQUALS_STRING,DataTable String Equals,데이터 테이블 문자열 비교
+,NODE_DATA_TABLE_GET_BOOL,Get DataTable Bool,데이터 테이블 불리언 값 가져오기
+,NODE_DATA_TABLE_GET_FLOAT,Get DataTable Float,데이터 테이블 실수 값 가져오기
+,NODE_DATA_TABLE_GET_INT,Get DataTable Int,데이터 테이블 정수 값 가져오기
+,NODE_DATA_TABLE_LOAD_CSV,Load DataTable CSV,데이터 테이블 CSV 불러오기
+,NODE_DEBUG_PRINT_FLOAT,Print Float,Float 출력
+,NODE_DEBUG_PRINT_INT,Print Int,Int 출력
+,NODE_DEBUG_PRINT_VECTOR,Print Vector,Vector 출력
+,NODE_ENTITY_DESTROY_ENTITY,Destroy Entity,엔티티 파괴
+,NODE_ENTITY_DESTROY_SELF,Destroy Actor,액터 파괴
+,NODE_ENTITY_SPAWN_PREFAB,Spawn Prefab,프리팹 스폰
+,NODE_EVENT_ON_ACTION_PRESSED,On Action Pressed,입력 액션을 눌렀을 때
+,NODE_EVENT_ON_ACTION_RELEASED,On Action Released,입력 액션을 놓았을 때
+,NODE_EVENT_ON_ACTION_TIMELINE_ENDED,On Action Timeline Ended,액션 타임라인 재생이 끝났을 때
+,NODE_EVENT_ON_ACTION_TIMELINE_EVENT,On Action Timeline Event,액션 타임라인 이벤트 발생 시
+,NODE_EVENT_ON_CUSTOM_EVENT,On Custom Event,커스텀 이벤트 발생 시
+,NODE_EVENT_ON_TRIGGER_ENTER,On Trigger Enter,트리거 진입 시
+,NODE_EVENT_ON_TRIGGER_EXIT,On Trigger Exit,트리거에서 나갈 때
+,NODE_EVENT_ON_TRIGGER_STAY,On Trigger Stay,트리거에 머무는 동안
+,NODE_EVENT_START,Start,시작
+,NODE_EVENT_UPDATE,Update,업데이트
+,NODE_FLOW_BRANCH,Branch,분기
+,NODE_FLOW_DO_ONCE,Do Once,한 번 실행
+,NODE_FLOW_FLIP_FLOP,Flip Flop,번갈아 실행
+,NODE_FLOW_FOR_LOOP,For Loop,For 반복
+,NODE_FLOW_GATE,Gate,게이트
+,NODE_FLOW_SEQUENCE,Sequence,순차 실행
+,NODE_FLOW_WHILE_LOOP,While Loop,While 반복
+,NODE_GAMEPLAY_APPLY_DAMAGE,Apply Damage,피해 적용
+,NODE_GAMEPLAY_GET_HEALTH,Get Health,체력 가져오기
+,NODE_GAMEPLAY_HEAL,Heal,회복
 ,NODE_INPUT_GET_ACTION_AXIS,Get Input Action Axis,입력 액션 축 값 가져오기
+,NODE_INPUT_GET_AXIS_HORIZONTAL,Get Axis Horizontal (A/D/Left/Right),수평 축 입력 가져오기 (A/D/좌/우)
+,NODE_INPUT_GET_AXIS_VERTICAL,Get Axis Vertical (W/S/Up/Down),수직 축 입력 가져오기 (W/S/상/하)
 ,NODE_INPUT_GET_GAMEPAD_STICK,Get Gamepad Stick,게임패드 스틱 값
 ,NODE_INPUT_GET_GAMEPAD_TRIGGER,Get Gamepad Trigger,게임패드 트리거 값
 ,NODE_INPUT_IS_ACTION_HELD,Is Input Action Held,입력 액션을 누르는 중
 ,NODE_INPUT_IS_GAMEPAD_CONNECTED,Is Gamepad Connected,게임패드 연결 여부
+,NODE_INPUT_IS_KEY_PRESSED,Is Key Pressed,키 눌림 여부
+,NODE_INPUT_IS_SPACE_PRESSED,Is Space Pressed,스페이스 키 눌림 여부
+,NODE_INPUT_SET_GAMEPAD_RUMBLE,Set Gamepad Rumble,게임패드 진동 설정
 ,NODE_INPUT_WAS_ACTION_PRESSED,Was Input Action Pressed,입력 액션을 누른 순간
 ,NODE_INPUT_WAS_ACTION_RELEASED,Was Input Action Released,입력 액션을 놓은 순간
+,NODE_INVENTORY_ADD_ITEM,Add Inventory Item,인벤토리 아이템 추가
+,NODE_INVENTORY_CLEAR,Clear Inventory,인벤토리 비우기
+,NODE_INVENTORY_GET_ITEM_COUNT,Get Inventory Item Count,인벤토리 아이템 수량 가져오기
+,NODE_INVENTORY_REMOVE_ITEM,Remove Inventory Item,인벤토리 아이템 제거
+,NODE_LIGHT_SET_COLOR,Set Light Color,조명 색상 설정
+,NODE_LIGHT_SET_ENABLED,Set Light Enabled,조명 활성화 설정
+,NODE_LIGHT_SET_INTENSITY,Set Light Intensity,조명 강도 설정
+,NODE_LOGIC_AND,And,논리곱
+,NODE_LOGIC_BOOL_RESULT,Bool Result,불리언 결과
+,NODE_LOGIC_FLOAT2_RESULT,Float2 Result,실수 벡터 2 결과
+,NODE_LOGIC_FLOAT3_RESULT,Float3 Result,실수 벡터 3 결과
+,NODE_LOGIC_FLOAT4_RESULT,Float4 Result,실수 벡터 4 결과
+,NODE_LOGIC_FLOAT_RESULT,Float Result,실수 결과
+,NODE_LOGIC_INT_RESULT,Int Result,정수 결과
+,NODE_LOGIC_NOT,Not,부정
+,NODE_LOGIC_OR,Or,논리합
+,NODE_LOGIC_SELECT_FLOAT,Select Float,실수 선택
+,NODE_LOGIC_XOR,Xor,XOR
+,NODE_MATH_ABS_FLOAT,Abs (Float),절댓값 (Float)
+,NODE_MATH_ABS_INT,Abs Int,정수 절댓값
+,NODE_MATH_ACOS_FLOAT,Acos Float,실수 아크코사인
+,NODE_MATH_ADD_FLOAT,Add Float,실수 더하기
+,NODE_MATH_ADD_FLOAT2,Add Float2,2차원 벡터 더하기
+,NODE_MATH_ADD_FLOAT3,Add Float3,3차원 벡터 더하기
+,NODE_MATH_ADD_FLOAT4,Add Float4,4차원 벡터 더하기
+,NODE_MATH_ADD_INT,Add Int,정수 더하기
+,NODE_MATH_ASIN_FLOAT,Asin Float,실수 아크사인
+,NODE_MATH_ATAN2_FLOAT,Atan2 Float,실수 아크탄젠트 2
+,NODE_MATH_ATAN_FLOAT,Atan Float,실수 아크탄젠트
+,NODE_MATH_BREAK_FLOAT3,Break Float3,3차원 벡터 분해
+,NODE_MATH_BREAK_FLOAT4,Break Float4,4차원 벡터 분해
+,NODE_MATH_CEIL_FLOAT,Ceil Float,실수 올림
+,NODE_MATH_CLAMP_FLOAT,Clamp Float,실수 범위 제한
+,NODE_MATH_CLAMP_INT,Clamp Int,정수 범위 제한
+,NODE_MATH_COS_DEG,Cos (Degrees),코사인 (도)
+,NODE_MATH_COS_FLOAT,Cos Float,실수 코사인
+,NODE_MATH_CROSS_FLOAT3,Cross Float3,3차원 벡터 외적
+,NODE_MATH_DEGREES_FLOAT,Degrees Float,실수 도로 변환
+,NODE_MATH_DISTANCE_FLOAT2,Distance Float2,2차원 벡터 거리
+,NODE_MATH_DISTANCE_FLOAT3,Distance Float3,3차원 벡터 거리
+,NODE_MATH_DISTANCE_FLOAT4,Distance Float4,4차원 벡터 거리
+,NODE_MATH_DIVIDE_FLOAT,Divide Float,실수 나누기
+,NODE_MATH_DIVIDE_INT,Divide Int,정수 나누기
+,NODE_MATH_DOT_FLOAT2,Dot Float2,2차원 벡터 내적
+,NODE_MATH_DOT_FLOAT3,Dot Float3,3차원 벡터 내적
+,NODE_MATH_DOT_FLOAT4,Dot Float4,4차원 벡터 내적
+,NODE_MATH_EQUAL_FLOAT,Equal Float,실수 같음
+,NODE_MATH_EQUAL_INT,Equal Int,정수 같음
+,NODE_MATH_EXP_FLOAT,Exp Float,실수 지수
+,NODE_MATH_FLOAT_TO_INT,Float to Integer,실수를 정수로 변환
+,NODE_MATH_FLOOR_FLOAT,Floor Float,실수 내림
+,NODE_MATH_FRACT_FLOAT,Fract Float,실수 소수 부분
+,NODE_MATH_GREATER_FLOAT,Greater Float,실수 큼
+,NODE_MATH_GREATER_INT,Greater Int,정수 큼
+,NODE_MATH_GREATER_OR_EQUAL_FLOAT,Greater Or Equal Float,실수 크거나 같음
+,NODE_MATH_GREATER_OR_EQUAL_INT,Greater Or Equal Int,정수 크거나 같음
+,NODE_MATH_INT_TO_FLOAT,Integer to Float,정수를 실수로 변환
+,NODE_MATH_INVERSE_LERP_FLOAT,Inverse Lerp Float,실수 역선형 보간
+,NODE_MATH_LENGTH_FLOAT2,Length Float2,2차원 벡터 길이
+,NODE_MATH_LENGTH_FLOAT3,Length Float3,3차원 벡터 길이
+,NODE_MATH_LENGTH_FLOAT4,Length Float4,4차원 벡터 길이
+,NODE_MATH_LERP_FLOAT,Lerp Float,실수 선형 보간
+,NODE_MATH_LERP_FLOAT2,Lerp Float2,2차원 벡터 선형 보간
+,NODE_MATH_LERP_FLOAT3,Lerp Float3,3차원 벡터 선형 보간
+,NODE_MATH_LERP_FLOAT4,Lerp Float4,4차원 벡터 선형 보간
+,NODE_MATH_LESS_FLOAT,Less Float,실수 작음
+,NODE_MATH_LESS_INT,Less Int,정수 작음
+,NODE_MATH_LESS_OR_EQUAL_FLOAT,Less Or Equal Float,실수 작거나 같음
+,NODE_MATH_LESS_OR_EQUAL_INT,Less Or Equal Int,정수 작거나 같음
+,NODE_MATH_LOG2_FLOAT,Log2 Float,실수 밑 2 로그
+,NODE_MATH_LOG_FLOAT,Log Float,실수 자연로그
+,NODE_MATH_MAKE_FLOAT2,Make Float2,2차원 벡터 만들기
+,NODE_MATH_MAKE_FLOAT3,Make Float3,3차원 벡터 만들기
+,NODE_MATH_MAKE_FLOAT4,Make Float4,4차원 벡터 만들기
+,NODE_MATH_MAX_FLOAT,Max Float,실수 최댓값
+,NODE_MATH_MAX_INT,Max Int,정수 최댓값
+,NODE_MATH_MIN_FLOAT,Min Float,실수 최솟값
+,NODE_MATH_MIN_INT,Min Int,정수 최솟값
+,NODE_MATH_MULTIPLY_FLOAT,Multiply Float,실수 곱하기
+,NODE_MATH_MULTIPLY_FLOAT2,Multiply (Float2),곱하기 (Float2)
+,NODE_MATH_MULTIPLY_FLOAT3,Multiply Float3,3차원 벡터 곱하기
+,NODE_MATH_MULTIPLY_FLOAT4,Multiply Float4,4차원 벡터 곱하기
+,NODE_MATH_MULTIPLY_INT,Multiply Int,정수 곱하기
+,NODE_MATH_NEARLY_EQUAL_FLOAT,Nearly Equal Float,실수 거의 같음
+,NODE_MATH_NEGATE_FLOAT,Negate Float,실수 부호 반전
+,NODE_MATH_NEGATE_INT,Negate Int,정수 부호 반전
+,NODE_MATH_NORMALIZE_FLOAT2,Normalize Float2,2차원 벡터 정규화
+,NODE_MATH_NORMALIZE_FLOAT3,Normalize Float3,3차원 벡터 정규화
+,NODE_MATH_NORMALIZE_FLOAT4,Normalize Float4,4차원 벡터 정규화
+,NODE_MATH_NOT_EQUAL_FLOAT,Not Equal Float,실수 다름
+,NODE_MATH_NOT_EQUAL_INT,Not Equal Int,정수 다름
+,NODE_MATH_PI_FLOAT,Pi Float,실수 원주율
+,NODE_MATH_POW_FLOAT,Pow Float,실수 거듭제곱
+,NODE_MATH_RADIANS_FLOAT,Radians Float,실수 라디안으로 변환
+,NODE_MATH_RANDOM_FLOAT_IN_RANGE,Random Float In Range,범위 내 무작위 Float
+,NODE_MATH_REMAINDER_FLOAT,Remainder Float,실수 나머지
+,NODE_MATH_REMAINDER_INT,Remainder Int,정수 나머지
+,NODE_MATH_REMAP_FLOAT,Remap Float,실수 범위 변환
+,NODE_MATH_ROUND_FLOAT,Round Float,실수 반올림
+,NODE_MATH_SATURATE_FLOAT,Saturate Float,실수 0~1로 제한
+,NODE_MATH_SCALE_FLOAT2,Scale Float2,2차원 벡터 배율 적용
+,NODE_MATH_SCALE_FLOAT3,Scale Float3,3차원 벡터 배율 적용
+,NODE_MATH_SCALE_FLOAT4,Scale Float4,4차원 벡터 배율 적용
+,NODE_MATH_SIGN_FLOAT,Sign Float,실수 부호
+,NODE_MATH_SIN_DEG,Sin (Degrees),사인 (도)
+,NODE_MATH_SIN_FLOAT,Sin Float,실수 사인
+,NODE_MATH_SMOOTH_STEP_FLOAT,Smooth Step Float,실수 부드러운 문턱
+,NODE_MATH_SQRT_FLOAT,Sqrt Float,실수 제곱근
+,NODE_MATH_STEP_FLOAT,Step Float,실수 문턱값
+,NODE_MATH_SUBTRACT_FLOAT,Subtract Float,실수 빼기
+,NODE_MATH_SUBTRACT_FLOAT2,Subtract Float2,2차원 벡터 빼기
+,NODE_MATH_SUBTRACT_FLOAT3,Subtract Float3,3차원 벡터 빼기
+,NODE_MATH_SUBTRACT_FLOAT4,Subtract Float4,4차원 벡터 빼기
+,NODE_MATH_SUBTRACT_INT,Subtract Int,정수 빼기
+,NODE_MATH_TAN_FLOAT,Tan Float,실수 탄젠트
+,NODE_MATH_TRUNC_FLOAT,Trunc Float,실수 소수점 버리기
+,NODE_MATH_W_FLOAT4,W Float4,4차원 벡터 W 성분
+,NODE_MATH_X_FLOAT2,X Float2,2차원 벡터 X 성분
+,NODE_MATH_X_FLOAT3,X Float3,3차원 벡터 X 성분
+,NODE_MATH_X_FLOAT4,X Float4,4차원 벡터 X 성분
+,NODE_MATH_Y_FLOAT2,Y Float2,2차원 벡터 Y 성분
+,NODE_MATH_Y_FLOAT3,Y Float3,3차원 벡터 Y 성분
+,NODE_MATH_Y_FLOAT4,Y Float4,4차원 벡터 Y 성분
+,NODE_MATH_Z_FLOAT3,Z Float3,3차원 벡터 Z 성분
+,NODE_MATH_Z_FLOAT4,Z Float4,4차원 벡터 Z 성분
+,NODE_NAV_GRID_CLEAR_OBSTACLES,Clear NavGrid Obstacles,내비게이션 그리드 장애물 지우기
+,NODE_NAV_GRID_SET_OBSTACLE_BOX,Set NavGrid Obstacle Box,내비게이션 그리드 상자 장애물 설정
+,NODE_NAV_GRID_SET_OBSTACLE_CIRCLE,Set NavGrid Obstacle Circle,내비게이션 그리드 원형 장애물 설정
+,NODE_NAV_HAS_REACHED_DESTINATION,Has Reached Destination,목적지 도달 여부
+,NODE_NAV_SET_DESTINATION,Set Destination,목적지 설정
+,NODE_NAV_STOP,Stop Navigation,내비게이션 중지
+,NODE_NET_GET_SIMULATED_LATENCY,Get Simulated Latency (ms),시뮬레이션 지연 시간 가져오기 (ms)
+,NODE_NET_IS_CLIENT,Is Network Client,네트워크 클라이언트 여부
+,NODE_NET_IS_SERVER,Is Network Server,네트워크 서버 여부
+,NODE_NET_SEND_MULTICAST_RPC,Send Multicast RPC,멀티캐스트 RPC 전송
+,NODE_NET_SEND_SERVER_RPC,Send Server RPC,서버 RPC 전송
+,NODE_PAK_HAS_ENTRY,Has Pak Entry,Pak 항목 존재 여부
+,NODE_PAK_IS_MOUNTED,Is Pak Mounted,Pak 마운트 여부
+,NODE_PHYSICS_ADD_FORCE,Add Force,힘 추가
+,NODE_PHYSICS_ADD_IMPULSE,Add Impulse,충격량 추가
+,NODE_PHYSICS_GET_LAST_HIT_DISTANCE,Get Last Hit Distance,마지막 히트 거리 가져오기
+,NODE_PHYSICS_GET_LAST_HIT_LOCATION,Get Last Hit Location,마지막 히트 위치 가져오기
+,NODE_PHYSICS_GET_LAST_HIT_NORMAL,Get Last Hit Normal,마지막 히트 법선 가져오기
+,NODE_PHYSICS_GET_LINEAR_VELOCITY,Get Linear Velocity,선속도 가져오기
+,NODE_PHYSICS_RAYCAST,Raycast (Line Trace),레이캐스트 (선 추적)
+,NODE_PHYSICS_SET_LINEAR_VELOCITY,Set Linear Velocity,선속도 설정
 ,NODE_PLAY_ACTION_TIMELINE,Play Action Timeline,액션 타임라인 재생
+,NODE_QUEST_ADVANCE,Advance Quest,퀘스트 진행
+,NODE_QUEST_FAIL,Fail Quest,퀘스트 실패 처리
+,NODE_QUEST_IS_COMPLETED,Is Quest Completed,퀘스트 완료 여부
+,NODE_QUEST_START,Start Quest,퀘스트 시작
+,NODE_REFLECTED_PROPERTY_GET,Get {},{} 가져오기
+,NODE_REFLECTED_PROPERTY_SET,Set {},{} 설정
+,NODE_SAVE_DELETE_SLOT,Delete Slot,슬롯 삭제
+,NODE_SAVE_HAS_SLOT,Has Slot,슬롯 존재 여부
+,NODE_SAVE_LOAD_CHECKPOINT_SLOT,Load Checkpoint Slot,체크포인트 슬롯 로드
+,NODE_SAVE_WRITE_CHECKPOINT_SLOT,Write Checkpoint Slot,체크포인트 슬롯 저장
+,NODE_SCENE_IS_TRANSITIONING,Is Scene Transitioning,씬 전환 중 여부
+,NODE_SCENE_MARK_DONT_DESTROY_ON_LOAD,Mark Don't Destroy On Load,씬 로드 시 파괴 안 함 표시
+,NODE_SCENE_TRANSITION_TO_SCENE,Transition To Scene,씬 전환
+,NODE_SCENE_UNLOAD_ADDITIVE,Unload Additive Scene,추가 씬 언로드
+,NODE_SHADER_COLOR_OUTPUT,Color Output,색상 출력
+,NODE_SHADER_FRESNEL,Fresnel,프레넬
+,NODE_SHADER_INSTANCE_CUSTOM_DATA,Instance Custom Data,인스턴스 사용자 데이터
+,NODE_SHADER_MATERIAL_OUTPUT,Material Output,머티리얼 출력
+,NODE_SHADER_SCENE_COLOR,Scene Color,씬 컬러
+,NODE_SHADER_SCREEN_UV,Screen UV,화면 UV
+,NODE_SHADER_TEXTURE_SAMPLE,Texture Sample,텍스처 샘플
+,NODE_SHADER_TEX_COORD0,Texture Coordinate 0,텍스처 좌표 0
+,NODE_SHADER_TEX_COORD1,Texture Coordinate 1,텍스처 좌표 1
+,NODE_SHADER_TIME,Time,시간
+,NODE_SHADER_VIEW_DIRECTION,View Direction,시선 방향
+,NODE_SHADER_WORLD_NORMAL,World Normal,월드 법선
+,NODE_SHADER_WORLD_POSITION,World Position,월드 위치
+,NODE_SPRING_ARM_ADD_PITCH,SpringArm Add Pitch,스프링 암 상하 회전 추가
+,NODE_SPRING_ARM_ADD_YAW,SpringArm Add Yaw,스프링 암 좌우 회전 추가
+,NODE_SPRING_ARM_GET_ARM_LENGTH,Get Arm Length,암 길이 가져오기
+,NODE_SPRING_ARM_SET_ARM_LENGTH,Set Arm Length,암 길이 설정
+,NODE_SPRITE_GET_CURRENT_FRAME,Get Current Sprite Frame,현재 스프라이트 프레임 가져오기
+,NODE_SPRITE_IS_PLAYING,Is Sprite Animation Playing,스프라이트 애니메이션 재생 중 여부
+,NODE_SPRITE_PAUSE_ANIMATION,Pause Sprite Animation,스프라이트 애니메이션 일시정지
+,NODE_SPRITE_PLAY_ANIMATION,Play Sprite Animation,스프라이트 애니메이션 재생
+,NODE_SPRITE_SET_FRAME,Set Sprite Frame,스프라이트 프레임 설정
+,NODE_SPRITE_SET_PLAY_RATE,Set Sprite Play Rate,스프라이트 재생 속도 설정
+,NODE_SPRITE_STOP_ANIMATION,Stop Sprite Animation,스프라이트 애니메이션 정지
+,NODE_TERRAIN_HEIGHT,Terrain Height,지형 높이
+,NODE_TERRAIN_LAYER_BLEND,Terrain Layer Blend,지형 레이어 합성
+,NODE_TERRAIN_LAYER_SAMPLE,Terrain Layer Sample,지형 레이어 샘플
+,NODE_TERRAIN_LAYER_WEIGHT,Terrain Layer Weight,지형 레이어 가중치
+,NODE_TERRAIN_SLOPE,Terrain Slope,지형 경사
 ,NODE_THIRD_PERSON_CLEAR_LOCK_ON,Clear Third Person Lock-On,3인칭 락온 해제
 ,NODE_THIRD_PERSON_GET_LOCK_ON_TARGET,Get Third Person Lock-On Target,3인칭 락온 대상 가져오기
 ,NODE_THIRD_PERSON_IS_LOCKED_ON,Is Third Person Locked On,3인칭 락온 중인지
 ,NODE_THIRD_PERSON_REQUEST_JUMP,Request Third Person Jump,3인칭 점프 요청
 ,NODE_THIRD_PERSON_SET_MOVE_INPUT,Set Third Person Move Input,3인칭 이동 입력 설정
-,Native argument type mismatch.,Native argument type mismatch.,네이티브 인자의 자료형이 일치하지 않습니다.
-,Navigation,Navigation,내비게이션
-,Network,Network,네트워크
-,Next link ID must exceed existing link IDs.,Next link ID must exceed existing link IDs.,다음 연결 ID는 기존 연결 ID보다 커야 합니다.
-,Next node ID must exceed existing node IDs.,Next node ID must exceed existing node IDs.,다음 노드 ID는 기존 노드 ID보다 커야 합니다.
-,No execution binding for node type:,No execution binding for node type:,실행 바인딩이 없는 노드 유형:
-,No matching dynamic free/static function binding.,No matching dynamic free/static function binding.,일치하는 동적 자유 함수 또는 정적 함수 바인딩이 없습니다.
-,Node ID must be non-zero.,Node ID must be non-zero.,노드 ID는 0일 수 없습니다.
-,Node ID space is exhausted.,Node ID space is exhausted.,노드 ID를 더 이상 할당할 수 없습니다.
-,Node does not exist.,Node does not exist.,노드가 존재하지 않습니다.
-,Node position must be finite.,Node position must be finite.,노드 좌표는 유한한 값이어야 합니다.
-,Node produced a non-finite or incorrectly typed value.,Node produced a non-finite or incorrectly typed value.,노드가 유한하지 않거나 자료형이 잘못된 값을 반환했습니다.
-,Node type and at least one domain are required.,Node type and at least one domain are required.,노드 유형과 하나 이상의 도메인이 필요합니다.
-,Node type does not support this graph domain.,Node type does not support this graph domain.,이 노드 유형은 현재 그래프 도메인을 지원하지 않습니다.
-,Node type does not support this graph domain:,Node type does not support this graph domain:,이 그래프 도메인을 지원하지 않는 노드 유형:
-,Node type is already registered:,Node type is already registered:,이미 등록된 노드 유형:
-,Node type is not registered:,Node type is not registered:,등록되지 않은 노드 유형:
-,Object access requires a scene binding and is not supported yet.,Object access requires a scene binding and is not supported yet.,객체 접근에는 씬 바인딩이 필요하며 현재 지원되지 않습니다.
-,Object pins require a reflected type name.,Object pins require a reflected type name.,객체 핀에는 리플렉션 자료형 이름이 필요합니다.
-,OnActionPressed,On Action Pressed,입력 액션을 눌렀을 때
-,OnActionReleased,On Action Released,입력 액션을 놓았을 때
-,OnActionTimelineEnded,On Action Timeline Ended,액션 타임라인 재생이 끝났을 때
-,OnActionTimelineEvent,On Action Timeline Event,액션 타임라인 이벤트 발생 시
-,OnCustomEvent,On Custom Event,커스텀 이벤트 발생 시
-,Only Logic graphs can execute on this interpreter.,Only Logic graphs can execute on this interpreter.,이 인터프리터는 로직 그래프만 실행할 수 있습니다.
-,Only data inputs accept default values.,Only data inputs accept default values.,데이터 입력에만 기본값을 지정할 수 있습니다.
-,"Only data inputs can have a finite, exactly typed default value.","Only data inputs can have a finite, exactly typed default value.",데이터 입력에만 자료형이 정확히 일치하는 유한한 기본값을 지정할 수 있습니다.
-,Only data inputs have default values.,Only data inputs have default values.,데이터 입력에만 기본값이 있습니다.
-,Only object pins can specify an object type.,Only object pins can specify an object type.,객체 핀에만 객체 자료형을 지정할 수 있습니다.
-,Organization,Organization,정리
-,Output is not available in this execution context:,Output is not available in this execution context:,현재 실행 문맥에서 사용할 수 없는 출력:
+,NODE_TIME_GET_DELTA_SECONDS,Get Delta Seconds,델타 시간(초) 가져오기
+,NODE_TRANSFORM_ADD_LOCAL_OFFSET,Add Local Offset,로컬 오프셋 추가
+,NODE_TRANSFORM_ADD_LOCAL_ROTATION,Add Local Rotation,로컬 회전 추가
+,NODE_TRANSFORM_ADD_WORLD_OFFSET,Add World Offset,월드 오프셋 추가
+,NODE_TRANSFORM_GET_FORWARD_VECTOR,Get Forward Vector,전방 벡터 가져오기
+,NODE_TRANSFORM_GET_LOCATION,Get Actor Location,액터 위치 가져오기
+,NODE_TRANSFORM_SET_LOCATION,Set Actor Location,액터 위치 설정
+,NODE_UI_FADE_ALPHA,UI Fade Alpha,UI 투명도 페이드
+,NODE_UI_IS_WORLD_POINT_IN_FRONT,UI Is World Point In Front,월드 좌표가 카메라 앞에 있는지 확인
+,NODE_UI_MOVE_OFFSET,UI Move Offset,UI 오프셋 이동
+,NODE_UI_PUNCH_SCALE,UI Punch Scale,UI 크기 튕김
+,NODE_UI_STOP_TWEENS,UI Stop Tweens,UI 보간 중지
+,NODE_UI_WORLD_TO_SCREEN,UI World To Screen,UI 월드 좌표를 화면 좌표로 변환
+,NODE_VARIABLE_GET,Get {},{} 가져오기
+,NODE_VARIABLE_SET,Set {},{} 설정
+,NODE_VFX_SPAWN_COMPOSITE_VFX,Spawn Composite VFX,복합 VFX 스폰
+,PIN_A,A,A
 ,PIN_ACTION_TIMELINE_COMPLETED,Completed,끝까지 재생
 ,PIN_ACTION_TIMELINE_END_REASON,End Reason (0 Completed / 1 Stopped / 2 Interrupted),종료 사유 (0 완료 / 1 정지 / 2 중단)
 ,PIN_ACTION_TIMELINE_EVENT_TAG,Event Tag,이벤트 태그
+,PIN_ACTIVE,Active,활성화
+,PIN_ADD_OBSTACLE,Add Obstacle,장애물 추가
+,PIN_AMOUNT,Amount,수량
+,PIN_AO,AO,앰비언트 오클루전
+,PIN_AUDIO_PATH,Audio Path,오디오 경로
+,PIN_B,B,B
+,PIN_BASE,Base,기준값
+,PIN_BASE_COLOR,Base Color,기본 색
+,PIN_BODY,Body,본문
+,PIN_BONE_NAME,Bone Name,본 이름
+,PIN_BUS_NAME,Bus Name,버스 이름
+,PIN_CAVITY,Cavity,캐비티
+,PIN_CENTER,Center,중심
+,PIN_CHAIN_INDEX,Chain Index,체인 인덱스
+,PIN_CHECKPOINT_ID,Checkpoint Id,체크포인트 ID
+,PIN_CLIP_PATH,Clip Path,클립 경로
+,PIN_CLOSE,Close,닫기
+,PIN_COLOR,Color,색상
+,PIN_COLUMN,Column,열
+,PIN_COMPLETED,Completed,완료
+,PIN_CONDITION,Condition,조건
+,PIN_COUNT,Count,개수
 ,PIN_CUSTOM_EVENT_TAG,Event Tag,이벤트 태그
+,PIN_CUSTOM_UV0,Custom UV0 (mesh UV when unconnected),사용자 UV0 (미연결 시 메시 UV)
+,PIN_CUSTOM_UV1,Custom UV1 (mesh UV1 when unconnected),사용자 UV1 (미연결 시 메시 UV1)
+,PIN_DATA,Data,데이터
+,PIN_DEFAULT_VALUE,Default Value,기본값
+,PIN_DEG,Deg,각도(도)
+,PIN_DEGREES,Degrees,각도(도)
+,PIN_DELTA,Delta,변화량
+,PIN_DIRECTION,Direction,방향
+,PIN_DIR_X,Dir X,방향 X
+,PIN_DIR_Y,Dir Y,방향 Y
+,PIN_DIR_Z,Dir Z,방향 Z
+,PIN_DURATION,Duration,지속 시간
+,PIN_DURATION_MS,Duration Ms,지속 시간(ms)
+,PIN_EDGE,Edge,경계
+,PIN_EDGE0,Edge0,첫 번째 경계
+,PIN_EDGE1,Edge1,두 번째 경계
+,PIN_EFFECT_PATH,Effect Path,이펙트 경로
+,PIN_EMISSION_SCALE,Emission Scale,방출 배율
+,PIN_EMISSIVE,Emissive,발광
+,PIN_ENABLED,Enabled,활성화
+,PIN_ENTER,Enter,진입
+,PIN_ENTITY_ID,Entity Id,엔티티 ID
+,PIN_EXEC,Exec,실행
+,PIN_EXECUTION,Execution,실행
+,PIN_EXIT,Exit,나가기
+,PIN_EXPECTED_VALUE,Expected Value,기대 값
+,PIN_EXPONENT,Exponent,지수
+,PIN_FADE_DURATION,Fade Duration,페이드 시간
+,PIN_FADE_IN_DURATION,Fade In Duration,페이드 인 시간
+,PIN_FADE_OUT_DURATION,Fade Out Duration,페이드 아웃 시간
+,PIN_FALSE,False,거짓
+,PIN_FILE_PATH,File Path,파일 경로
+,PIN_FIRST,First,첫 인덱스
+,PIN_FOOT_HEIGHT_OFFSET,Foot Height Offset,발 높이 오프셋
+,PIN_FRAME_INDEX,Frame Index,프레임 인덱스
+,PIN_FREQUENCY,Frequency,주파수
+,PIN_FROM_ALPHA,From Alpha,시작 알파
+,PIN_FROM_OFFSET,From Offset,시작 오프셋
+,PIN_G,G,G
+,PIN_GAMEPAD_INDEX,Gamepad Index,게임패드 인덱스
+,PIN_GROUP,Group,그룹
+,PIN_HEIGHT,Height,높이
+,PIN_HIGH_FREQ,High Freq,고주파 진동
+,PIN_IMMEDIATE,Immediate,즉시
+,PIN_IN,In,입력
+,PIN_INDEX,Index,인덱스
 ,PIN_INPUT_ACTION_ID,Action ID,액션 ID
 ,PIN_INPUT_MAP_ID,Map ID,맵 ID
 ,PIN_INPUT_NEGATIVE_ACTION_ID,Negative Action ID,음의 방향 액션 ID
 ,PIN_INPUT_POSITIVE_ACTION_ID,Positive Action ID,양의 방향 액션 ID
-,POST_PROCESS_AUTO_EXPOSURE,Auto Exposure,자동 노출
-,POST_PROCESS_BLOOM,Bloom,블룸
-,POST_PROCESS_CHROMATIC_ABERRATION,Chromatic Aberration,색수차
-,POST_PROCESS_COLOR_ADJUSTMENTS,Color Adjustments,색상 조정
-,POST_PROCESS_DEPTH_OF_FIELD,Depth of Field,피사계 심도
-,POST_PROCESS_FILM_GRAIN,Film Grain,필름 그레인
-,POST_PROCESS_LENS_DISTORTION,Lens Distortion,렌즈 왜곡
-,POST_PROCESS_SHARPEN,Sharpen,선명화
-,POST_PROCESS_TONE_MAPPING,Tone Mapping (ACES),톤 매핑 (ACES)
-,POST_PROCESS_VIGNETTE,Vignette,비네팅
+,PIN_INTENSITY,Intensity,강도
+,PIN_IN_MAX,In Max,입력 최댓값
+,PIN_IN_MIN,In Min,입력 최솟값
+,PIN_IS_A,Is A,A 여부
+,PIN_ITEM_ID,Item Id,아이템 ID
+,PIN_KEY,Key,키
+,PIN_KEY_CODE,Key Code,키 코드
+,PIN_KEY_COLUMN,Key Column,키 열
+,PIN_LAST,Last,끝 인덱스
+,PIN_LAYER_NAME,Layer Name,레이어 이름
+,PIN_LENGTH,Length,길이
+,PIN_LOW_FREQ,Low Freq,저주파 진동
+,PIN_MAX,Max,최댓값
+,PIN_MAXIMUM,Maximum,최댓값
+,PIN_MAX_BOUNDS,Max Bounds,최대 경계
+,PIN_MAX_DISTANCE,Max Distance,최대 거리
+,PIN_MAX_STACK,Max Stack,최대 중첩 수
+,PIN_METALLIC,Metallic,금속성
+,PIN_MIN,Min,최솟값
+,PIN_MINIMUM,Minimum,최솟값
+,PIN_MIN_BOUNDS,Min Bounds,최소 경계
+,PIN_MUTED,Muted,음소거
+,PIN_NAME,Name,이름
+,PIN_NET_ID,Net Id,네트워크 ID
+,PIN_NORMAL,Normal,법선
+,PIN_OFFSET_X,Offset X,오프셋 X
+,PIN_OFFSET_Y,Offset Y,오프셋 Y
+,PIN_OFFSET_Z,Offset Z,오프셋 Z
+,PIN_OPACITY_MASK,Opacity Mask,불투명도 마스크
+,PIN_OPEN,Open,열기
+,PIN_ORIGIN_X,Origin X,원점 X
+,PIN_ORIGIN_Y,Origin Y,원점 Y
+,PIN_ORIGIN_Z,Origin Z,원점 Z
+,PIN_OTHER,Other,상대 엔티티
+,PIN_OUT,Out,출력
+,PIN_OUT_MAX,Out Max,출력 최댓값
+,PIN_OUT_MIN,Out Min,출력 최솟값
+,PIN_OUT_VALUE,Output Value,출력 값
+,PIN_PAYLOAD_TEXT,Payload Text,페이로드 텍스트
+,PIN_PEAK_SCALE,Peak Scale,최대 배율
+,PIN_PITCH,Pitch,피치
+,PIN_PLAY_RATE,Play Rate,재생 배속
+,PIN_POSITION,Position,위치
+,PIN_POWER,Power,거듭제곱
+,PIN_PREFAB_PATH,Prefab Path,프리팹 경로
+,PIN_QUEST_ID,Quest Id,퀘스트 ID
+,PIN_R,R,R
+,PIN_RADIANS,Radians,라디안
+,PIN_RADIUS,Radius,반지름
+,PIN_RATE,Rate,비율
+,PIN_RESET,Reset,초기화
+,PIN_RESULT,Result,결과
+,PIN_RGB,RGB,RGB
+,PIN_RGBA,RGBA,RGBA
+,PIN_RIGHT_STICK,Right Stick,오른쪽 스틱
+,PIN_RIGHT_TRIGGER,Right Trigger,오른쪽 트리거
+,PIN_ROLL,Roll,롤
+,PIN_ROUGHNESS,Roughness,거칠기
+,PIN_RPC_NAME,Rpc Name,RPC 이름
+,PIN_RUN,Run,달리기
+,PIN_SCALE,Scale,배율
+,PIN_SCENE_PATH,Scene Path,씬 경로
+,PIN_SCREEN_UV,Screen UV,화면 UV
+,PIN_SIZE,Size,크기
+,PIN_SIZE_SCALE,Size Scale,크기 배율
+,PIN_SLOPE,Slope,경사
+,PIN_SLOT_NAME,Slot Name,슬롯 이름
+,PIN_START_CLOSED,Start Closed,닫힌 상태로 시작
+,PIN_START_OPEN,Start Open,열린 상태로 시작
+,PIN_START_TIME,Start Time,시작 시간
+,PIN_SUB_SCENE_NAME,Sub Scene Name,하위 씬 이름
+,PIN_T,T,진행도
+,PIN_TABLE_ID,Table Id,테이블 ID
+,PIN_TARGET,Target,대상
+,PIN_TARGET_COUNT,Target Count,목표 수량
+,PIN_TARGET_ENTITY_ID,Target Entity Id,대상 엔티티 ID
+,PIN_TARGET_INDEX,Target Index,대상 인덱스
+,PIN_TARGET_VOLUME,Target Volume,목표 음량
+,PIN_TARGET_X,Target X,대상 X
+,PIN_TARGET_Y,Target Y,대상 Y
+,PIN_TARGET_Z,Target Z,대상 Z
+,PIN_TERRAIN_LAYER,Layer (0-7),레이어 (0~7)
+,PIN_TEXTURE_NAME,Texture Name,텍스처 이름
+,PIN_TEXTURE_SLOT,Texture Slot,텍스처 슬롯
+,PIN_TEXTURE_UV,UV,UV
+,PIN_THEN,Then,다음
+,PIN_THEN0,Then0,다음 0
+,PIN_THEN1,Then1,다음 1
+,PIN_TIME,Time,시간
+,PIN_TIME_SCALE,Time Scale,시간 배율
+,PIN_TOGGLE,Toggle,전환
+,PIN_TOLERANCE,Tolerance,허용 오차
+,PIN_TO_ALPHA,To Alpha,종료 알파
+,PIN_TO_OFFSET,To Offset,종료 오프셋
+,PIN_TRUE,True,참
+,PIN_URI,Uri,URI
+,PIN_UV0,UV0,UV0
+,PIN_UV1,UV1,UV1
+,PIN_VALUE,Value,값
+,PIN_VIEWPORT_SIZE,Viewport Size,뷰포트 크기
+,PIN_VIEW_DIR,View Dir,시선 방향
+,PIN_VISIBLE,Visible,표시
+,PIN_VOLUME,Volume,음량
+,PIN_W,W,W
+,PIN_WEIGHT,Weight,가중치
+,PIN_WORLD_POS,World Pos,월드 위치
+,PIN_WORLD_POSITION_OFFSET,World Position Offset,월드 위치 오프셋
+,PIN_X,X,X
+,PIN_Y,Y,Y
+,PIN_YAW,Yaw,요
+,PIN_Z,Z,Z
 ,PROP_ABSOLUTEPOSITION,Absolute Position,절대 위치
 ,PROP_ABSOLUTESIZE,Absolute Size,절대 크기
 ,PROP_ACCUMULATED_FORCE,Accumulated Force,누적 힘
@@ -452,7 +972,7 @@
 ,PROP_ALBEDO,Albedo,알베도 (반사색)
 ,PROP_ALIGN_TO_SURFACE_DISK,Align To Surface Disk,표면 밀착 디스크 렌더링
 ,PROP_ALIGN_TO_SURFACE_NORMAL,Align To Surface Normal,표면 법선 방향 정렬
-,PROP_ALIGN_TO_VELOCITY,,
+,PROP_ALIGN_TO_VELOCITY,Align to Velocity,속도 방향에 정렬
 ,PROP_ALPHA_CURVE,Alpha Curve,알파 커브
 ,PROP_AMPLITUDE,Amplitude,진폭
 ,PROP_ANCHOR_MAX,Anchor Max,앵커 최대
@@ -463,6 +983,9 @@
 ,PROP_ANIMATION_CLIP,Animation Clip,애니메이션 클립
 ,PROP_ANIMATION_HANDLE,Animation Handle,애니메이션 핸들
 ,PROP_ANIMATOR_LAYERS,Animation Layers,애니메이션 레이어 목록
+,PROP_ANIMATOR_LAYER_MASK,Bone Mask,본 마스크
+,PROP_ANIMATOR_LAYER_WEIGHT,Layer Weight,레이어 가중치
+,PROP_APPLY_ROOT_MOTION,Apply Root Motion,루트 모션 적용
 ,PROP_ASPECT_RATIO,Aspect Ratio,비율
 ,PROP_ASSETS_PPU,Assets PPU,에셋 PPU
 ,PROP_ATLAS_ENTRIES,Atlas Entries,아틀라스 항목 목록
@@ -473,10 +996,10 @@
 ,PROP_ATTENUATION_MODE,Attenuation Mode,감쇠 모드
 ,PROP_AUDIO_BUS,Audio Bus,오디오 버스
 ,PROP_AUDIO_CLIP,Audio Clip,오디오 클립
-,PROP_AUDIO_HANDLE,Audio Clip,오디오 클립
 ,PROP_AUTO_DEACTIVATE_ON_FINISH,Auto Deactivate On Finish,완료 시 자동 비활성화
 ,PROP_AUTO_DESTROY,Auto Destroy,재생 후 자동 제거
 ,PROP_AUTO_DESTROY_ON_FINISH,Auto Destroy On Finish,완료 시 자동 파괴
+,PROP_AUTO_DESTROY_ON_TARGET_DEATH,Destroy When Target Dies,대상이 사망하면 제거
 ,PROP_AUTO_REPATH,Auto Repath,자동 경로 재탐색
 ,PROP_AUTO_SYNC_ATMOSPHERE,Auto Sync Atmosphere,대기 자동 동기화
 ,PROP_AUTO_SYNC_DIRECTIONAL_LIGHT,Auto Sync Directional Light,디렉셔널 라이트 자동 동기화
@@ -486,22 +1009,32 @@
 ,PROP_BODY_TYPE,Body Type,강체 종류
 ,PROP_BODY_VOLUME,Body Volume (m³),물체 부피(m³)
 ,PROP_BONE,Bone,본
+,PROP_BONE_MASK_INCLUDE_CHILDREN,Include Child Bones,자식 본 포함
+,PROP_BONE_MASK_ROOT,Mask Root Bone,마스크 루트 본
 ,PROP_BRDF_LUT,BRDF Lookup Texture,BRDF 조회 텍스처
 ,PROP_BUOYANCY,Buoyancy,부력 (상승 가속도)
 ,PROP_BURST_COUNT,Burst Count,버스트 방출량
 ,PROP_BURST_INTERVAL,Burst Interval,버스트 주기
-,PROP_CAMERA_LAG_DEADZONE,,
+,PROP_CAMERA_LAG_DEADZONE,Camera Lag Dead Zone,카메라 지연 데드존
 ,PROP_CAMERA_LAG_SPEED,Camera Lag Speed,카메라 지연 속도
+,PROP_CAMERA_PITCH,Pitch Angle (°),상하 회전 각도(도)
+,PROP_CAMERA_ROOM_MAX,Room Maximum,방 최대 좌표
+,PROP_CAMERA_ROOM_MIN,Room Minimum,방 최소 좌표
 ,PROP_CAMERA_SHAKE_TRACKS,Camera Shake Tracks,카메라 셰이크 트랙
 ,PROP_CAMERA_TYPE,Camera Type,카메라 타입
+,PROP_CANVAS_MATCH_WIDTH_OR_HEIGHT,Match Width or Height,너비·높이 일치 비율
+,PROP_CANVAS_SCALER_REFERENCE_RESOLUTION,Reference Resolution,기준 해상도
+,PROP_CANVAS_SCALE_FACTOR,Scale Factor,배율
+,PROP_CANVAS_SCALE_MODE,Scale Mode,배율 모드
 ,PROP_CASCADE_SPLIT_LAMBDA,Cascade Split Lambda,캐스케이드 분할 가중치
 ,PROP_CAST_SHADOW,Cast Shadow,그림자
-,PROP_CCD_MOTION_THRESHOLD,,
+,PROP_CCD_MOTION_THRESHOLD,CCD Motion Threshold,연속 충돌 감지 이동 임계값
 ,PROP_CELL_SIZE,Cell Size,셀 크기
 ,PROP_CENTER,Center,중심
 ,PROP_CHALLENGE_HIT_HEIGHT,Vertical Hit Distance,수직 판정 거리
 ,PROP_CHALLENGE_HIT_RADIUS,Horizontal Hit Radius,수평 판정 반경
 ,PROP_CHALLENGE_REQUIRED_HITS,Required Hits,목표 적중 횟수
+,PROP_CLOUD_TRACING_MAX_DISTANCE,Maximum Tracing Distance,최대 추적 거리
 ,PROP_CLOUD_USE_SCENE_WIND,Use Scene Wind,씬 바람 사용
 ,PROP_COLLISION_LAYER,Collision Layer,충돌 레이어
 ,PROP_COLLISION_MASK,Collision Mask,충돌 마스크
@@ -527,9 +1060,11 @@
 ,PROP_CURL_NOISE_STRENGTH,Turbulence Strength,와류 강도
 ,PROP_CURRENT_ARM_LENGTH,Current Arm Length,현재 암 길이
 ,PROP_CURRENT_FRAME,Current Frame,현재 프레임
+,PROP_CURRENT_HEALTH,Current Health,현재 체력
 ,PROP_CURRENT_TIME,Current Time,현재 재생 시간
 ,PROP_CURRENT_ZOOM,Current Zoom,현재 줌 배율
 ,PROP_CUSTOM_DATA,Custom Data,사용자 데이터
+,PROP_DAMAGE,Damage,피해량
 ,PROP_DAY_DURATION,Day Duration (s),하루 길이(초)
 ,PROP_DECAL_BASE_COLOR_TEXTURE,Base Color Texture,기본 색 텍스처
 ,PROP_DECAL_DEPTH_FADE,Depth Fade,깊이 페이드
@@ -549,6 +1084,7 @@
 ,PROP_DEPTH_COMPARE_OP,Depth Compare Op,깊이 비교 연산
 ,PROP_DEPTH_MODE,Depth Mode,깊이 모드
 ,PROP_DEPTH_OF_FIELD_MODE,Depth of Field Mode,피사계 심도 모드
+,PROP_DESTROY_ON_HIT,Destroy on Hit,타격 시 제거
 ,PROP_DETAIL_SIZE,Detail Noise Size,디테일 노이즈 크기
 ,PROP_DIRECTION,Direction,방향
 ,PROP_DIRTY,Dirty,갱신 필요
@@ -557,7 +1093,7 @@
 ,PROP_DRAG,Drag,공기 저항
 ,PROP_DRAW_MODE,Draw Mode,그리기 모드
 ,PROP_DURATION,Duration,지속 시간
-,PROP_DYNAMIC_FRICTION,,
+,PROP_DYNAMIC_FRICTION,Dynamic Friction,운동 마찰
 ,PROP_EFFECTIVE_FLAG,Effective Flags,유효 플래그
 ,PROP_EFFECT_HANDLE,Effect Asset,이펙트 에셋
 ,PROP_EMISSION_DURATION,Emission Duration,방출 지속 시간
@@ -565,7 +1101,7 @@
 ,PROP_EMISSION_START_TIME,Emission Start Time,방출 시작 시간
 ,PROP_EMISSIVE_INTENSITY,Emissive Intensity,발광 세기
 ,PROP_EMITTERS,Emitters,이미터 목록
-,PROP_EMITTING,,
+,PROP_EMITTING,Emitting,방출 중
 ,PROP_EMIT_DIRECTION,Direction,방출 방향
 ,PROP_ENABLED,Enabled,활성화
 ,PROP_ENABLE_CAMERA_LAG,Enable Camera Lag,카메라 지연 활성화
@@ -616,7 +1152,7 @@
 ,PROP_FREEZE_ROTATION,Freeze Rotation,회전 고정
 ,PROP_FREQUENCY,Frequency,주파수
 ,PROP_FRICTION,Friction,마찰
-,PROP_FRICTION_COMBINE,,
+,PROP_FRICTION_COMBINE,Friction Combine,마찰 결합 방식
 ,PROP_FRONT_FACE,Front Face,전면 방향
 ,PROP_F_STOP,F-Stop,조리개 값
 ,PROP_GAMEPAD_LOOK_SPEED,Gamepad Look Speed,게임패드 카메라 회전 속도(deg/s)
@@ -630,6 +1166,8 @@
 ,PROP_HAS_DESTINATION,Has Destination,목적지 존재 여부
 ,PROP_HEARING_RANGE,Hearing Range,청각 감지 범위
 ,PROP_HEIGHT,Height,높이
+,PROP_HITBOX_FALLBACK_RADIUS,Fallback Radius,기본 감지 반경
+,PROP_HITSTOP_DURATION,Hitstop Duration,히트스톱 지속 시간
 ,PROP_HITSTOP_SCOPE,Hitstop Scope,히트스톱 범위
 ,PROP_HITSTOP_TIME_SCALE,Hitstop Time Scale,히트스톱 시간 배율
 ,PROP_HORIZON_BLEND,Horizon Blend,지평선 블렌드
@@ -637,6 +1175,32 @@
 ,PROP_HYSTERESIS_MARGIN,Hysteresis Margin,히스테리시스 마진
 ,PROP_IBL_INTENSITY,Ambient Intensity,환경광 강도
 ,PROP_ID,ID,ID
+,PROP_IK_CURRENT_PELVIS_OFFSET,Current Pelvis Offset,현재 골반 오프셋
+,PROP_IK_ENABLE_FOOT_GROUND,Enable Foot Ground IK,발 지면 IK 사용
+,PROP_IK_END_BONE,End Bone,끝 본
+,PROP_IK_FOOT_HEIGHT_OFFSET,Foot Height Offset,발 높이 오프셋
+,PROP_IK_FOOT_LIFT_BLEND_HEIGHT,Foot Lift Blend Height,발 들림 블렌드 높이
+,PROP_IK_FORWARD_AXIS,Forward Axis,전방 축
+,PROP_IK_GROUND_BLEND,Foot Ground Blend,발 지면 블렌드
+,PROP_IK_GROUND_LAYER_MASK,Ground Layer Mask,지면 레이어 마스크
+,PROP_IK_GROUND_OFFSET,Foot Ground Offset,발 지면 오프셋
+,PROP_IK_LEFT_FOOT_CHAIN_INDEX,Left Foot Chain Index,왼발 체인 인덱스
+,PROP_IK_LOOK_AT_TARGETS,Look-At Targets,주시 타깃
+,PROP_IK_MAX_PELVIS_OFFSET,Maximum Pelvis Offset,최대 골반 오프셋
+,PROP_IK_MAX_PITCH,Maximum Pitch (rad),최대 상하 회전(라디안)
+,PROP_IK_MAX_YAW,Maximum Yaw (rad),최대 좌우 회전(라디안)
+,PROP_IK_MID_BONE,Middle Bone,중간 본
+,PROP_IK_PELVIS_BONE,Pelvis Bone,골반 본
+,PROP_IK_PELVIS_SMOOTH_SPEED,Pelvis Smoothing Speed,골반 보간 속도
+,PROP_IK_POLE_VECTOR,Pole Vector,폴 벡터
+,PROP_IK_RAYCAST_DOWN_DISTANCE,Downward Raycast Distance,아래쪽 레이캐스트 거리
+,PROP_IK_RAYCAST_UP_OFFSET,Raycast Start Height Offset,레이캐스트 시작 높이 오프셋
+,PROP_IK_RIGHT_FOOT_CHAIN_INDEX,Right Foot Chain Index,오른발 체인 인덱스
+,PROP_IK_ROOT_BONE,Root Bone,루트 본
+,PROP_IK_TARGET_WORLD_SPACE,World-Space Target,월드 공간 타깃
+,PROP_IK_TWO_BONE_CHAINS,Two-Bone Chains,두 본 IK 체인
+,PROP_IK_UP_AXIS,Up Axis,위쪽 축
+,PROP_IK_WEIGHT,Weight,가중치
 ,PROP_INDIRECT_INTENSITY,Indirect Intensity,간접 강도
 ,PROP_INFORMATION,Information,정보
 ,PROP_INHERIT_PARENT_VELOCITY,Inherit Parent Velocity,부모 속도 상속
@@ -646,16 +1210,22 @@
 ,PROP_INTENSITY,Intensity,강도
 ,PROP_INTENSITY_CURVE,Intensity Curve,조도 커브
 ,PROP_INTERACTABLE,Interactable,상호작용
+,PROP_INTERACTION_CONSUMED,Consumed,사용 완료
+,PROP_INTERACTION_RANGE,Interaction Range,상호작용 거리
+,PROP_INTERACTION_TAG,Interaction Tag,상호작용 태그
 ,PROP_INTERPOLATION_SPEED,Interpolation Speed,보간 속도
 ,PROP_INTERP_MODE,Interpolation Mode,보간 모드
 ,PROP_INVERSE_INERTIA,Inverse Inertia,역관성
 ,PROP_INVERSE_INERTIA_LOCAL,Local Inverse Inertia,로컬 역관성
 ,PROP_INVERT_PITCH,Invert Pitch,상하 회전 반전
+,PROP_INVULNERABLE,Invulnerable,무적
 ,PROP_IN_TANGENT,In Tangent,진입 탄젠트
 ,PROP_IRRADIANCE_MAP,Irradiance Map,확산광 맵
 ,PROP_IS_3D,3D Audio,3D 오디오
 ,PROP_IS_ACTIVE,Is Active,활성 상태
+,PROP_IS_DEAD,Dead,사망 상태
 ,PROP_IS_LOOPING,Looping,반복 재생
+,PROP_IS_MAIN_CAMERA,Main Camera,메인 카메라
 ,PROP_IS_MUTED,Muted,음소거
 ,PROP_IS_PLAYING,Playing,재생 중
 ,PROP_IS_SERVER_ONLY,Is Server Only,서버 전용 여부
@@ -679,6 +1249,7 @@
 ,PROP_KCC_VELOCITY,Velocity,속도
 ,PROP_KCC_WALK_SPEED,Walk Speed,걷기 속도
 ,PROP_KEYS,Keys,키프레임 목록
+,PROP_KNOCKBACK_FORCE,Knockback Force,넉백 힘
 ,PROP_LANGUAGE,Language,언어
 ,PROP_LAYER_BOTTOM,Layer Bottom Altitude,구름 시작 고도
 ,PROP_LAYER_CLIP,Layer Clip,레이어 클립
@@ -732,9 +1303,10 @@
 ,PROP_MAX_COLLISION_CHECKS,Max Checks Per Frame,프레임당 최대 충돌 검사 수
 ,PROP_MAX_DISTANCE,Max Distance,최대 감쇠 거리
 ,PROP_MAX_EXTRAPOLATION_TIME,Max Extrapolation Time,최대 외삽 시간
+,PROP_MAX_HEALTH,Maximum Health,최대 체력
 ,PROP_MAX_HEIGHT,Max Height,최대 높이
 ,PROP_MAX_PARTICLES,Max Particles,최대 파티클 수
-,PROP_MAX_PITCH,Max Pitch,최대 피치
+,PROP_MAX_PITCH,Maximum Pitch Angle (°),최대 상하 회전 각도(도)
 ,PROP_MAX_PLAY_RATE,Max Play Rate,최대 재생 배속
 ,PROP_MESH_HANDLE,Mesh Handle,메쉬 핸들
 ,PROP_MESH_TO_PARTICLES_AUTO_SIZE,Particle Auto Size (0 = off),입자 자동 크기(0 = 끔)
@@ -747,7 +1319,7 @@
 ,PROP_MIN_ARM_LENGTH,Minimum Arm Length,최소 암 길이
 ,PROP_MIN_BOUNCE_SPEED,Min Bounce Speed,최소 바운스 속도
 ,PROP_MIN_DISTANCE,Min Distance,최소 감쇠 거리
-,PROP_MIN_PITCH,Min Pitch,최소 피치
+,PROP_MIN_PITCH,Minimum Pitch Angle (°),최소 상하 회전 각도(도)
 ,PROP_MIN_PLAY_RATE,Min Play Rate,최소 재생 배속
 ,PROP_MIN_VERTEX_DISTANCE,Min Vertex Distance,최소 정점 거리
 ,PROP_MORPH_SPEED,Morph Speed,대류 피어오름 속도
@@ -771,6 +1343,7 @@
 ,PROP_OFFSET,Offset,오프셋
 ,PROP_OFFSET_A,Offset A,오프셋 A
 ,PROP_OFFSET_B,Offset B,오프셋 B
+,PROP_ONE_SHOT,One Shot,한 번만 사용
 ,PROP_ONE_WAY_PLATFORMS,One-Way Platforms,단방향 플랫폼
 ,PROP_ORDER_IN_LAYER,Order in Layer,레이어 내 순서
 ,PROP_ORIENT_ROTATION_TO_MOVEMENT,Orient Rotation to Movement,이동 방향으로 회전 정렬
@@ -787,7 +1360,7 @@
 ,PROP_PEAK_INTENSITY,Peak Intensity,최대 강도
 ,PROP_PERSISTENT_GROUP,Persistent Group,지속 그룹
 ,PROP_PERSIST_ACROSS_SCENE_LOADS,Persist Across Scene Loads,씬 로드 간 유지
-,PROP_PHYSICS_MATERIAL,,
+,PROP_PHYSICS_MATERIAL,Physics Material,물리 재질
 ,PROP_PIPELINE_SETTINGS,Pipeline Settings,파이프라인 설정
 ,PROP_PITCH,Pitch,피치
 ,PROP_PIVOT,Pivot,피벗
@@ -805,6 +1378,51 @@
 ,PROP_PONTOON_RADIUS,Pontoon Radius,폰툰 반지름
 ,PROP_POSITION,Position,위치
 ,PROP_POSITION_ITERATIONS,Position Iterations,위치 반복 횟수
+,PROP_POST_PROCESS_ATMOSPHERE_FLARE_INTENSITY,Flare Intensity,플레어 강도
+,PROP_POST_PROCESS_ATMOSPHERE_FOG_COLOR,Fog Color,안개 색상
+,PROP_POST_PROCESS_ATMOSPHERE_FOG_DENSITY,Fog Density,안개 밀도
+,PROP_POST_PROCESS_ATMOSPHERE_FOG_HEIGHT,Fog Height,안개 기준 높이
+,PROP_POST_PROCESS_ATMOSPHERE_HEIGHT_FALLOFF,Height Falloff,높이 감쇠
+,PROP_POST_PROCESS_ATMOSPHERE_MAX_DISTANCE,Maximum Distance,최대 거리
+,PROP_POST_PROCESS_ATMOSPHERE_SUN_SCATTERING,Sun Scattering,태양광 산란
+,PROP_POST_PROCESS_AUTO_EXPOSURE_COMPENSATION,Compensation (EV),노출 보정 (EV)
+,PROP_POST_PROCESS_AUTO_EXPOSURE_MAX_EV,Max Exposure (EV),최대 노출 (EV)
+,PROP_POST_PROCESS_AUTO_EXPOSURE_MIN_EV,Min Exposure (EV),최소 노출 (EV)
+,PROP_POST_PROCESS_AUTO_EXPOSURE_SPEED_TO_DARK,Adapt Speed (Darker),적응 속도 (어두워질 때)
+,PROP_POST_PROCESS_AUTO_EXPOSURE_SPEED_TO_LIGHT,Adapt Speed (Brighter),적응 속도 (밝아질 때)
+,PROP_POST_PROCESS_BLOOM_INTENSITY,Intensity,강도
+,PROP_POST_PROCESS_BLOOM_SCATTER,Scatter,확산 반경
+,PROP_POST_PROCESS_BLOOM_SOFT_KNEE,Soft Knee,전이 폭
+,PROP_POST_PROCESS_BLOOM_THRESHOLD,Threshold,임계값
+,PROP_POST_PROCESS_CHROMATIC_ABERRATION_FALLOFF,Falloff,감쇠 지수
+,PROP_POST_PROCESS_CHROMATIC_ABERRATION_INTENSITY,Intensity,강도
+,PROP_POST_PROCESS_COLOR_ADJUSTMENTS_BRIGHTNESS,Brightness,밝기
+,PROP_POST_PROCESS_COLOR_ADJUSTMENTS_CONTRAST,Contrast,대비
+,PROP_POST_PROCESS_COLOR_ADJUSTMENTS_SATURATION,Saturation,채도
+,PROP_POST_PROCESS_DEPTH_OF_FIELD_FOCUS_DISTANCE,Focus Distance (m),초점 거리 (m)
+,PROP_POST_PROCESS_DEPTH_OF_FIELD_FOCUS_RANGE,Focus Range (m),초점 범위 (m)
+,PROP_POST_PROCESS_DEPTH_OF_FIELD_F_STOP,F-Stop,조리개 값
+,PROP_POST_PROCESS_DEPTH_OF_FIELD_MAX_BLUR_RADIUS,Max Blur Radius (px),최대 흐림 반지름 (px)
+,PROP_POST_PROCESS_DEPTH_OF_FIELD_MODE,"Mode (0: Focus Range, 1: Physical Lens)","모드 (0: 초점 범위, 1: 물리 렌즈)"
+,PROP_POST_PROCESS_DEPTH_OF_FIELD_SENSOR_HEIGHT,Sensor Height (mm),센서 높이 (mm)
+,PROP_POST_PROCESS_DEPTH_OF_FIELD_TRANSITION_RANGE,Transition Range (m),전환 거리 (m)
+,PROP_POST_PROCESS_FILM_GRAIN_INTENSITY,Intensity,강도
+,PROP_POST_PROCESS_FILM_GRAIN_LUMINANCE_BIAS,Luminance Bias,암부 가중치
+,PROP_POST_PROCESS_FILM_GRAIN_SCALE,Scale,입자 크기
+,PROP_POST_PROCESS_LENS_DISTORTION_CUBIC,Cubic Distortion,2차 왜곡
+,PROP_POST_PROCESS_LENS_DISTORTION_INTENSITY,Distortion,왜곡
+,PROP_POST_PROCESS_LENS_DISTORTION_SCALE,Scale,스케일
+,PROP_POST_PROCESS_OUTLINE_COLOR,Outline Color,외곽선 색상
+,PROP_POST_PROCESS_OUTLINE_DEPTH_THRESHOLD,Depth Threshold,깊이 임계값
+,PROP_POST_PROCESS_OUTLINE_INTENSITY,Intensity,강도
+,PROP_POST_PROCESS_OUTLINE_NORMAL_THRESHOLD,Normal Threshold,법선 임계값
+,PROP_POST_PROCESS_OUTLINE_THICKNESS,Thickness,두께
+,PROP_POST_PROCESS_SHARPEN_SHARPNESS,Sharpness,선명도
+,PROP_POST_PROCESS_TONE_MAPPING_EXPOSURE,Exposure,노출
+,PROP_POST_PROCESS_TONE_MAPPING_GAMMA,Gamma,감마
+,PROP_POST_PROCESS_VIGNETTE_INTENSITY,Intensity,강도
+,PROP_POST_PROCESS_VIGNETTE_ROUNDNESS,Roundness,원형도
+,PROP_POST_PROCESS_VIGNETTE_SMOOTHNESS,Smoothness,부드러움
 ,PROP_POS_THRESHOLD,Position Threshold,위치 동기화 오차 한계
 ,PROP_POWDER_EFFECT,Powder Effect,파우더 슈가 효과
 ,PROP_PREFAB_PATH,Prefab Path,프리팹 파일 경로
@@ -837,11 +1455,12 @@
 ,PROP_REQUIRE_RIGHT_CLICK_ROTATE,Require Orbit Camera Action,카메라 회전 액션 필요
 ,PROP_RESOLUTION,Resolution,해상도
 ,PROP_RESTITUTION,Restitution,반발력
-,PROP_RESTITUTION_COMBINE,,
+,PROP_RESTITUTION_COMBINE,Restitution Combine,반발 결합 방식
 ,PROP_REST_LENGTH,Rest Length,기준 거리
+,PROP_ROOT_MOTION_BONE,Root Motion Bone,루트 모션 본
 ,PROP_ROTATION,Rotation,회전
 ,PROP_ROTATION_RATE,Rotation Rate,회전 속도
-,PROP_ROTATION_SMOOTH_SPEED,Rotation Smooth Speed,회전 부드러움 속도
+,PROP_ROTATION_SMOOTH_SPEED,Body Rotation Speed,몸체 회전 속도
 ,PROP_ROTATION_SPEED_MAX,Rotation Speed Max,최대 회전 속도
 ,PROP_ROTATION_SPEED_MIN,Rotation Speed Min,최소 회전 속도
 ,PROP_ROT_THRESHOLD,Rotation Threshold,회전 동기화 오차 한계
@@ -881,7 +1500,7 @@
 ,PROP_SKELETON_HANDLE,Skeleton Handle,스켈레톤 핸들
 ,PROP_SKY_INTENSITY,Sky Intensity,하늘 강도
 ,PROP_SNAP_SUBPIXEL,Snap Subpixel,서브픽셀 스냅
-,PROP_SNAP_TO_CAMERA_AXES,,
+,PROP_SNAP_TO_CAMERA_AXES,Snap to Camera Axes,카메라 축에 스냅
 ,PROP_SOCKET_BONE,Socket Bone,소켓 본
 ,PROP_SOCKET_OFFSET,Socket Offset,소켓 오프셋
 ,PROP_SOCKET_ROTATION,Socket Rotation,소켓 회전
@@ -922,10 +1541,12 @@
 ,PROP_SPRINT_MULTIPLIER,Sprint Multiplier,질주 배율
 ,PROP_SPRITE,Sprite,스프라이트
 ,PROP_SPRITE_ANIMATION,Sprite Animation,스프라이트 애니메이션
+,PROP_SPRITE_ANIMATION_FINISHED,Finished,재생 완료
+,PROP_SPRITE_ANIMATION_REVERSED,Reversed,역방향 재생
 ,PROP_SPRITE_HANDLE,Sprite Handle,스프라이트 핸들
 ,PROP_SPRITE_TRACKS,Sprite Tracks,스프라이트 트랙
 ,PROP_START_TIME,Start Time,시작 시간
-,PROP_STATIC_FRICTION,,
+,PROP_STATIC_FRICTION,Static Friction,정지 마찰
 ,PROP_STOPPING_DISTANCE,Stopping Distance,정지 거리
 ,PROP_SUBUV_COLUMNS,Sub-UV Columns,서브 UV 열 개수
 ,PROP_SUBUV_CYCLES,Sub-UV Cycles,서브 UV 반복 횟수
@@ -946,6 +1567,7 @@
 ,PROP_TARGET_OFFSET,Target Offset,타깃 오프셋
 ,PROP_TARGET_POSITION,Target Position,타겟 위치
 ,PROP_TARGET_TAG,Target Tag,타겟 태그
+,PROP_TEAM_TAG,Team Tag,팀 태그
 ,PROP_TELEPORT_THRESHOLD,Teleport Threshold,순간이동 임계값
 ,PROP_TERRAIN_CHUNK_COUNT_PER_AXIS,Chunks Per Axis,축당 청크 수
 ,PROP_TERRAIN_DATA_PATH,Terrain Data File,지형 데이터 파일
@@ -957,7 +1579,6 @@
 ,PROP_TERRAIN_FOLIAGE_CARD_PRESET,Card Preset,카드 프리셋
 ,PROP_TERRAIN_FOLIAGE_CULL_DISTANCE,Cull Distance (m),컬링 거리 (m)
 ,PROP_TERRAIN_FOLIAGE_DENSITY,Density (per m2),밀도 (m2당)
-,PROP_TERRAIN_FOLIAGE_ENABLED,Enabled,활성화
 ,PROP_TERRAIN_FOLIAGE_FADE_DISTANCE,Fade Distance (m),페이드 거리 (m)
 ,PROP_TERRAIN_FOLIAGE_LAYERS,Foliage Layers,식생 레이어
 ,PROP_TERRAIN_FOLIAGE_LOD1_DISTANCE,LOD1 Distance (m),LOD1 거리 (m)
@@ -1019,12 +1640,19 @@
 ,PROP_TRANSFORM_ABSOLUTE,World Channels (Ignore Parent),월드 기준 채널 (부모 상속 해제)
 ,PROP_TRIGGER_BURST_COUNT,Trigger Burst Count,트리거 버스트 수
 ,PROP_TRIGGER_MODE,Trigger Mode,발화 조건(트리거)
+,PROP_UI_CARET_COLOR,Caret Color,커서 색상
 ,PROP_UI_CHECKED,Checked,선택됨
 ,PROP_UI_CHECK_COLOR,Check color,선택 표시 색상
+,PROP_UI_DROPDOWN_BACKGROUND_COLOR,Popup Background Color,팝업 배경색
+,PROP_UI_DROPDOWN_ITEM_HEIGHT,Item Height,항목 높이
+,PROP_UI_DROPDOWN_MAX_VISIBLE_ITEMS,Maximum Visible Items,최대 표시 항목 수
+,PROP_UI_DROPDOWN_OPTIONS,Options,선택 항목
+,PROP_UI_DROPDOWN_SELECTED_INDEX,Selected Index,선택 인덱스
 ,PROP_UI_FILL_COLOR,Fill color,채움 색상
 ,PROP_UI_FONT_FAMILY,Font family,글꼴 이름
 ,PROP_UI_FONT_PIXELS,Font Size (px),글꼴 크기 (px)
 ,PROP_UI_HANDLE_COLOR,Handle color,핸들 색상
+,PROP_UI_HIGHLIGHT_COLOR,Highlight Color,강조 색상
 ,PROP_UI_LAYOUT_ALIGNMENT,Alignment,정렬
 ,PROP_UI_LAYOUT_CELL_SIZE,Cell size,셀 크기
 ,PROP_UI_LAYOUT_COLUMNS,Columns,열 수
@@ -1033,19 +1661,25 @@
 ,PROP_UI_LAYOUT_SPACING,Spacing,간격
 ,PROP_UI_MASK_SPRITE,Mask Sprite,마스크 스프라이트
 ,PROP_UI_MASK_TEXTURE,Mask Texture,마스크 텍스처
+,PROP_UI_MAX_TEXT_LENGTH,Maximum Text Length,최대 텍스트 길이
+,PROP_UI_PASSWORD,Password,비밀번호 입력
+,PROP_UI_PLACEHOLDER,Placeholder,자리표시자
+,PROP_UI_PLACEHOLDER_COLOR,Placeholder Color,자리표시자 색상
+,PROP_UI_READ_ONLY,Read Only,읽기 전용
 ,PROP_UI_RECT_SCALE,Scale,배율
 ,PROP_UI_SCROLL_SHOW_SCROLLBAR,Show Scrollbar,스크롤바 표시
 ,PROP_UI_SCROLL_WHEEL_STEP,Wheel step,휠 이동 간격
+,PROP_UI_SELECTION_COLOR,Selection Color,선택 영역 색상
 ,PROP_UI_SETTINGS_APPLY_BUTTON,Apply Button,적용 버튼
 ,PROP_UI_SETTINGS_AUTO_SYNC,Auto Sync On Enable,활성화 시 자동 동기화
 ,PROP_UI_SETTINGS_BGM_SLIDER,BGM Volume Slider,배경음 볼륨 슬라이더
-,PROP_UI_SETTINGS_BINDINGS_FILE_PATH,,
+,PROP_UI_SETTINGS_BINDINGS_FILE_PATH,Bindings File Path,입력 바인딩 파일 경로
 ,PROP_UI_SETTINGS_CLOSE_BUTTON,Close Button,닫기 버튼
-,PROP_UI_SETTINGS_CONTROLS_BACK_BUTTON,,
-,PROP_UI_SETTINGS_CONTROLS_BUTTON,,
-,PROP_UI_SETTINGS_CONTROLS_LIST,,
-,PROP_UI_SETTINGS_CONTROLS_PANEL,,
-,PROP_UI_SETTINGS_CONTROLS_RESET_BUTTON,,
+,PROP_UI_SETTINGS_CONTROLS_BACK_BUTTON,Controls Back Button,조작 설정 뒤로 버튼
+,PROP_UI_SETTINGS_CONTROLS_BUTTON,Controls Button,조작 설정 버튼
+,PROP_UI_SETTINGS_CONTROLS_LIST,Controls List Container,조작 설정 목록 컨테이너
+,PROP_UI_SETTINGS_CONTROLS_PANEL,Controls Panel,조작 설정 패널
+,PROP_UI_SETTINGS_CONTROLS_RESET_BUTTON,Controls Reset Button,조작 설정 초기화 버튼
 ,PROP_UI_SETTINGS_FILE_PATH,Settings File Path,설정 파일 경로
 ,PROP_UI_SETTINGS_FULLSCREEN_TOGGLE,Fullscreen Toggle,전체 화면 토글
 ,PROP_UI_SETTINGS_MASTER_SLIDER,Master Volume Slider,마스터 볼륨 슬라이더
@@ -1059,6 +1693,7 @@
 ,PROP_UI_SETTINGS_VSYNC_TOGGLE,VSync Toggle,수직 동기화 토글
 ,PROP_UI_TEXT,Text,텍스트
 ,PROP_UI_TEXT_ALIGNMENT,Horizontal Alignment,가로 정렬
+,PROP_UI_TEXT_COLOR,Text Color,텍스트 색상
 ,PROP_UI_TEXT_LOCALE_KEY,Localization Key,로캘 키
 ,PROP_UI_TEXT_MULTILINE,Multiline,여러 줄
 ,PROP_UI_TEXT_USE_LOCALIZATION,Use translation,번역 사용
@@ -1071,7 +1706,7 @@
 ,PROP_UNBOUND,Unbound,전역 적용
 ,PROP_UPSCALE_RT,Upscale RT,업스케일 RT
 ,PROP_USE_ALPHA_CURVE,Use Alpha Curve,알파 커브 사용
-,PROP_USE_CCD,,
+,PROP_USE_CCD,Use CCD,연속 충돌 감지 사용
 ,PROP_USE_DEAD_RECKONING,Use Dead Reckoning,추측 항법(Dead Reckoning) 사용
 ,PROP_USE_FIXED_SEED,Use Fixed Seed,고정 시드 사용
 ,PROP_USE_GRAPH_ATTACK_INPUT,Use Graph Attack Input,그래프 공격 입력 사용
@@ -1079,12 +1714,12 @@
 ,PROP_USE_INTENSITY_CURVE,Use Intensity Curve,조도 커브 사용
 ,PROP_USE_OCEAN_WAVES,Use Ocean Waves,바다 파도 사용
 ,PROP_USE_SCALE_CURVE,Use Scale Curve,스케일 커브 사용
-,PROP_UV_OFFSET,,
-,PROP_UV_SCALE,,
+,PROP_UV_OFFSET,UV Offset,UV 오프셋
+,PROP_UV_SCALE,UV Scale,UV 배율
 ,PROP_UV_SCROLL_SPEED,UV Scroll Speed,UV 스크롤 속도
 ,PROP_VALUE,Value,값
 ,PROP_VELOCITY_ITERATIONS,Velocity Iterations,속도 반복 횟수
-,PROP_VELOCITY_STRETCH_FACTOR,,
+,PROP_VELOCITY_STRETCH_FACTOR,Velocity Stretch Factor,속도에 따른 늘림 배율
 ,PROP_VERTEX_SHADER,Vertex Shader,버텍스 셰이더
 ,PROP_VERTEX_SHADER_HANDLE,Vertex Shader Handle,버텍스 셰이더 핸들
 ,PROP_VFX_PATH,VFX Asset,VFX 에셋
@@ -1105,52 +1740,26 @@
 ,PROP_ZOOM_LAG_SPEED,Zoom Lag Speed,줌 보간 속도
 ,PROP_ZOOM_SENSITIVITY,Zoom Sensitivity,줌 감도
 ,PROP_Z_INDEX,Z-Index,Z 순서
-,Parameter,Parameter,매개변수
-,Pass enter to exit only while the gate is open.,Pass enter to exit only while the gate is open.,게이트가 열려 있을 때만 enter를 exit로 전달합니다.
-,Pass once until reset; state belongs to the graph instance.,Pass once until reset; state belongs to the graph instance.,초기화할 때까지 한 번만 통과합니다. 상태는 그래프 인스턴스에 속합니다.
-,Pass through execution or data wire cleanly.,Pass through execution or data wire cleanly.,실행선이나 데이터선을 중간에서 연결해 경로를 정리합니다.
-,Pause 3D Animation,Pause 3D Animation,3D 애니메이션 일시정지
-,Pause Sprite Animation,Pause Sprite Animation,스프라이트 애니메이션 일시정지
-,Physics,Physics,물리
-,Pin default exceeds int32 range:,Pin default exceeds int32 range:,핀 기본값이 int32 범위를 벗어났습니다:
-,Pin default must be finite and match the parameter type:,Pin default must be finite and match the parameter type:,핀 기본값은 유한하며 매개변수 자료형과 일치해야 합니다:
-,Pin key does not exist in the node definition.,Pin key does not exist in the node definition.,노드 정의에 핀 키가 없습니다.
-,Pin keys must be non-empty and unique within a node.,Pin keys must be non-empty and unique within a node.,핀 키는 비어 있지 않아야 하며 노드 안에서 고유해야 합니다.
-,Pin types must match exactly; conversions are explicit.,Pin types must match exactly; conversions are explicit.,핀 자료형이 정확히 일치해야 합니다. 변환은 명시적으로 지정하세요.
-,Pipeline,Pipeline,파이프라인
-,Play 3D Animation,Play 3D Animation,3D 애니메이션 재생
-,Play Camera Sequence,Play Camera Sequence,카메라 시퀀스 재생
-,Play One-Shot Audio,Play One-Shot Audio,단발성 오디오 재생
-,Play Sprite Animation,Play Sprite Animation,스프라이트 애니메이션 재생
-,Pointer/reference parameters are not supported by graphs.,Pointer/reference parameters are not supported by graphs.,그래프는 포인터 또는 참조 매개변수를 지원하지 않습니다.
-,Pointer/reference results are not supported by graphs.,Pointer/reference results are not supported by graphs.,그래프는 포인터 또는 참조 반환값을 지원하지 않습니다.
-,Print Float,Print Float,Float 출력
-,Print Int,Print Int,Int 출력
-,Print Vector,Print Vector,Vector 출력
-,Property access binding does not support the requested graph policy.,Property access binding does not support the requested graph policy.,속성 접근 바인딩이 요청한 그래프 정책을 지원하지 않습니다.
-,Property exposure requires a stable GRAPH_ID.,Property exposure requires a stable GRAPH_ID.,속성을 노출하려면 고정 GRAPH_ID가 필요합니다.
-,Quest,,
-,Random Float In Range,Random Float In Range,범위 내 무작위 Float
-,Raycast (Line Trace),Raycast (Line Trace),레이캐스트 (선 추적)
-,Re-entry into an active node is not supported.,Re-entry into an active node is not supported.,실행 중인 노드에 다시 진입할 수 없습니다.
-,Re-evaluate condition before each body iteration.,Re-evaluate condition before each body iteration.,본문을 반복하기 전에 매번 조건을 다시 평가합니다.
-,Reflection function binding is unavailable:,Reflection function binding is unavailable:,리플렉션 함수 바인딩을 사용할 수 없습니다:
-,RegisterBuiltins failed: {},RegisterBuiltins failed: {},기본 제공 노드 등록 실패: {}
-,RegisterReflectedGraphNodes failed: {},RegisterReflectedGraphNodes failed: {},리플렉션 그래프 노드 등록 실패: {}
-,Remainder by zero.,Remainder by zero.,나머지 연산의 제수는 0일 수 없습니다.
-,Remap input interval has zero width.,Remap input interval has zero width.,Remap 입력 구간의 길이가 0입니다.
-,Remove Inventory Item,,
-,Reroute,Reroute,리라우트
-,Resource,Resource,리소스
-,Return the absolute value.,Return the absolute value.,절댓값을 반환합니다.
-,"Run body for each index in [first, last).","Run body for each index in [first, last).","[first, last) 범위의 각 인덱스에 대해 본문을 실행합니다."
-,Run the true or false execution path.,Run the true or false execution path.,참 또는 거짓 실행 경로를 실행합니다.
-,SHARPEN_SHARPNESS,Sharpness,선명도
+,SHADER_ERROR_DXC_LAUNCH_FAILED,Failed to launch DXC compiler process.,DXC 컴파일러 프로세스를 실행하지 못했습니다.
+,SHADER_ERROR_DXR_BACKEND_REQUIRED,DXR shader '{}' supports only the DirectX12 backend.,DXR 셰이더 '{}'는 DirectX12 백엔드만 지원합니다.
+,SHADER_ERROR_HLSL_SOURCE_NOT_FOUND,HLSL source file not found: {},HLSL 원본 파일을 찾을 수 없습니다: {}
+,SHADER_ERROR_OUTPUT_INCOMPLETE,Compiled output file could not be read completely: {},컴파일 출력 파일을 끝까지 읽지 못했습니다: {}
+,SHADER_ERROR_OUTPUT_OPEN_FAILED,Compiled output file could not be opened: {},컴파일 출력 파일을 열지 못했습니다: {}
+,SHADER_ERROR_OUTPUT_TOO_LARGE,Compiled output file is too large: {},컴파일 출력 파일이 너무 큽니다: {}
+,SHADER_ERROR_OUTPUT_UNREADABLE,Compiled output file is empty or unreadable: {},컴파일 출력 파일이 비어 있거나 읽을 수 없습니다: {}
+,SHADER_ERROR_SPIRV_SOURCE_NOT_FOUND,SPIR-V source file not found: {},SPIR-V 원본 파일을 찾을 수 없습니다: {}
+,SHADER_ERROR_TINT_EXIT_CODE,Tint exited with code {}.,Tint가 코드 {}로 종료됐습니다.
+,SHADER_ERROR_TINT_LAUNCH_FAILED,Failed to launch Tint shader converter.,Tint 셰이더 변환기를 실행하지 못했습니다.
+,SHADER_ERROR_UNSUPPORTED_TYPE,Unsupported shader type for: {},지원하지 않는 셰이더 형식입니다: {}
+,SHADER_ERROR_WGSL_DIRECTORY_CREATE_FAILED,Could not create WGSL output directory: {},WGSL 출력 폴더를 만들 수 없습니다: {}
+,SHADER_ERROR_WGSL_OUTPUT_NOT_CREATED,WGSL output file was not created: {},WGSL 출력 파일이 생성되지 않았습니다: {}
+,SHADER_ERROR_WGSL_OUTPUT_UNREADABLE,WGSL output file is empty or unreadable: {},WGSL 출력 파일이 비었거나 읽을 수 없습니다: {}
 ,STRUCT_AABB,AABB,축 정렬 경계 상자(AABB)
 ,STRUCT_ACTION_TIMELINE,Action Timeline,액션 타임라인
 ,STRUCT_ACTION_VFX_HOLD,Action VFX Hold,액션 VFX 유지
 ,STRUCT_ACTION_VFX_LIFECYCLE,Action VFX Lifecycle,액션 VFX 수명 주기
 ,STRUCT_AI_PERCEPTION,AI Perception,AI 인지
+,STRUCT_ANIMATION_IK,Animation IK,애니메이션 IK
 ,STRUCT_ANIMATOR,Animator,애니메이터
 ,STRUCT_ATTACK_CHALLENGE,Attack Challenge,공격 챌린지
 ,STRUCT_AUDIO_LISTENER,Audio Listener,오디오 리스너
@@ -1162,6 +1771,7 @@
 ,STRUCT_BUOYANCY,Buoyancy,부력
 ,STRUCT_BUTTON,Button,버튼
 ,STRUCT_CAMERA,Camera,카메라
+,STRUCT_CAMERA_2D_ROOM,2D Camera Room,2D 카메라 방
 ,STRUCT_CANVAS,Canvas,캔버스
 ,STRUCT_CAPSULE,Capsule,캡슐
 ,STRUCT_CAPSULE_2D,Capsule 2D,2D 캡슐
@@ -1172,7 +1782,7 @@
 ,STRUCT_COLLIDER,Collider,충돌체
 ,STRUCT_COLLIDER_2D,Collider 2D,2D 충돌체
 ,STRUCT_COLLIDER_SETTINGS,Collider Settings,충돌체 설정
-,STRUCT_COLLISION_CALLBACK,,
+,STRUCT_COLLISION_CALLBACK,Collision Callback,충돌 콜백
 ,STRUCT_COMPOSITE_VFX,Composite VFX,복합 비주얼 이펙트
 ,STRUCT_CURVE_KEY,Curve Key,커브 키
 ,STRUCT_DECAL,Decal,데칼
@@ -1182,10 +1792,13 @@
 ,STRUCT_FOG,Fog,안개
 ,STRUCT_FOLIAGE_INTERACTOR,Foliage Interactor,식생 인터랙터
 ,STRUCT_GRAPH_BINDING,Graph Binding,그래프 연결
+,STRUCT_HEALTH,Health,체력
 ,STRUCT_HIERARCHY,Hierarchy,계층
+,STRUCT_HITBOX,Hitbox,히트박스
 ,STRUCT_HIT_RESULT,Hit Result,히트 결과
 ,STRUCT_ID,ID,ID
 ,STRUCT_IMAGE,Image,이미지
+,STRUCT_INTERACTABLE,Interactable,상호작용 대상
 ,STRUCT_JOINT_2D,Distance Joint 2D,2D 거리 조인트
 ,STRUCT_JOINT_3D,Distance Joint,거리 조인트
 ,STRUCT_LIGHT,Light,빛
@@ -1230,7 +1843,7 @@
 ,STRUCT_TERRAIN,Terrain,지형
 ,STRUCT_THIRD_PERSON_CONTROLLER,Third Person Controller,3인칭 컨트롤러
 ,STRUCT_TILEMAP,Tilemap,타일맵
-,STRUCT_TRAIL,,
+,STRUCT_TRAIL,Trail,트레일
 ,STRUCT_TRANSFORM,Transform,트랜스폼
 ,STRUCT_TRIGGER_CALLBACK,Trigger Callback,트리거 콜백
 ,STRUCT_UI_ALPHA_MASK,UI Image Mask,UI 이미지 마스크
@@ -1250,133 +1863,38 @@
 ,STRUCT_UI_TOGGLE,UI Toggle,UI 토글
 ,STRUCT_VOLUMETRIC_CLOUD,Volumetric Cloud,볼류메트릭 클라우드
 ,STRUCT_WORLD_TRANSFORM,World Transform,월드 트랜스폼
-,SaveGame,Save Game,게임 저장
-,Scene,Scene,씬
-,Script error on entity {}: {},Script error on entity {}: {},엔티티 {}의 스크립트 오류: {}
-,Select a Start or Update event entry.,Select a Start or Update event entry.,Start 또는 Update 이벤트 진입점을 선택하세요.
-,Select a supported event entry.,Select a supported event entry.,지원하는 이벤트 진입점을 선택하세요.
-,Select a valid Trigger event entry.,Select a valid Trigger event entry.,유효한 Trigger 이벤트 항목을 선택하십시오.
-,Send Multicast RPC,Send Multicast RPC,멀티캐스트 RPC 전송
-,Send Server RPC,Send Server RPC,서버 RPC 전송
-,Set 3D Animation Play Rate,Set 3D Animation Play Rate,3D 애니메이션 재생 속도 설정
-,Set 3D Animation Time,Set 3D Animation Time,3D 애니메이션 시간 설정
-,Set Actor Active,Set Actor Active,액터 활성화 설정
-,Set Actor Location,Set Actor Location,액터 위치 설정
-,Set Actor Visible,Set Actor Visible,액터 가시성 설정
-,Set Animation IK Enabled,Set Animation IK Enabled,애니메이션 IK 활성화 설정
-,Set Arm Length,Set Arm Length,암 길이 설정
-,Set Bus Muted,Set Bus Muted,버스 음소거 설정
-,Set Bus Volume,Set Bus Volume,버스 볼륨 설정
-,Set Character Velocity,Set Character Velocity,캐릭터 속도 설정
-,Set Destination,Set Destination,목적지 설정
-,Set Foot Ground IK Enabled,Set Foot Ground IK Enabled,발 지면 IK 활성화 설정
-,Set Gamepad Rumble,,
-,Set Light Color,Set Light Color,조명 색상 설정
-,Set Light Enabled,Set Light Enabled,조명 활성화 설정
-,Set Light Intensity,Set Light Intensity,조명 강도 설정
-,Set Linear Velocity,Set Linear Velocity,선속도 설정
-,Set Look-At IK Target,Set Look-At IK Target,주시(Look-At) IK 타겟 설정
-,Set Master Volume,Set Master Volume,마스터 볼륨 설정
-,Set NavGrid Obstacle Box,,
-,Set NavGrid Obstacle Circle,,
-,Set Sprite Animation FPS,Set Sprite Animation FPS,스프라이트 애니메이션 FPS 설정
-,Set Sprite Frame,Set Sprite Frame,스프라이트 프레임 설정
-,Set Sprite Play Rate,Set Sprite Play Rate,스프라이트 재생 속도 설정
-,Set Two-Bone IK Target,Set Two-Bone IK Target,2본(Two-Bone) IK 타겟 설정
-,Shader,Shader,셰이더
-,Shader nodes cannot declare execution or object pins.,Shader nodes cannot declare execution or object pins.,셰이더 노드에는 실행 핀 또는 객체 핀을 선언할 수 없습니다.
-,"Shader nodes cannot declare execution, object, or connectable string pins.","Shader nodes cannot declare execution, object, or connectable string pins.","셰이더 노드는 실행, 객체 또는 연결 가능한 문자열 핀을 선언할 수 없습니다."
-,"Shader nodes cannot declare execution, object, or string pins.","Shader nodes cannot declare execution, object, or string pins.","셰이더 노드는 실행, 객체 또는 문자열 핀을 선언할 수 없습니다."
-,ShaderGraph.Cycle,A cycle was encountered while resolving the color input.,색상 입력을 찾는 중 순환 연결을 발견했습니다.
-,ShaderGraph.DomainRequired,A Shader graph is required.,Shader 도메인의 그래프가 필요합니다.
-,ShaderGraph.ForwardTransparentOnly,Scene Color and Screen UV nodes are only supported in ForwardTransparent pass.,씬 컬러 및 화면 UV 노드는 ForwardTransparent 패스에서만 지원됩니다.
-,ShaderGraph.InvalidColor,A finite Float4 color value is required.,유한한 Float4 색상 값이 필요합니다.
-,ShaderGraph.InvalidInput,The expected Float4 input is unavailable.,필요한 Float4 입력을 사용할 수 없습니다.
-,ShaderGraph.SceneColorPixelOnly,Scene Color can only feed pixel shader inputs.,씬 컬러 노드는 픽셀 셰이더 입력에만 연결할 수 있습니다.
-,ShaderGraph.ScreenUVPixelOnly,Screen UV can only feed pixel shader inputs.,화면 UV 노드는 픽셀 셰이더 입력에만 연결할 수 있습니다.
-,ShaderGraph.SingleOutput,Exactly one color output node is required.,색상 출력 노드가 정확히 하나 필요합니다.
-,ShaderGraph.TerrainDomainOnly,Terrain nodes can only be used in a terrain material.,지형 노드는 지형 머티리얼에서만 쓸 수 있습니다.
-,ShaderGraph.TerrainLayerRange,Terrain layer must be from 0 to 7.,지형 레이어는 0부터 7까지 지정할 수 있습니다.
-,ShaderGraph.TerrainNoUV1,Terrain materials have no second UV set.,지형 머티리얼에는 두 번째 UV가 없습니다.
-,ShaderGraph.TerrainPixelOnly,Terrain nodes can only feed pixel shader inputs.,지형 노드는 픽셀 셰이더 입력에만 연결할 수 있습니다.
-,ShaderGraph.TextureSamplePixelOnly,Texture Sample can only feed pixel shader inputs.,텍스처 샘플은 픽셀 셰이더 입력에만 연결할 수 있습니다.
-,ShaderGraph.TextureSlotRange,Texture Sample requires a slot from 0 to 3.,텍스처 샘플 슬롯은 0부터 3까지 지정할 수 있습니다.
-,ShaderGraph.UnsupportedNode,This node is not supported by the color shader generator.,색상 셰이더 생성기가 지원하지 않는 노드입니다.
-,Shadow,Shadow,그림자
-,Shape,Shape,형상
-,Sin (Degrees),Sin (Degrees),사인 (도)
-,Sky,Sky,하늘
-,SmoothStep requires edge0 < edge1.,SmoothStep requires edge0 < edge1.,SmoothStep에서는 edge0가 edge1보다 작아야 합니다.
-,Spawn Composite VFX,Spawn Composite VFX,복합 VFX 스폰
-,Spawn Prefab,Spawn Prefab,프리팹 스폰
-,Specify exactly one of GRAPH_PURE(id) and GRAPH_CALLABLE(id).,Specify exactly one of GRAPH_PURE(id) and GRAPH_CALLABLE(id).,GRAPH_PURE(id)와 GRAPH_CALLABLE(id) 중 하나만 지정하세요.
-,Specify exactly one of GRAPH_READONLY and GRAPH_READWRITE.,Specify exactly one of GRAPH_READONLY and GRAPH_READWRITE.,GRAPH_READONLY와 GRAPH_READWRITE 중 하나만 지정하세요.
-,Spot Inner Angle (Degrees),Spot Inner Angle (Degrees),스포트 내부 각도(도)
-,Spot Outer Angle (Degrees),Spot Outer Angle (Degrees),스포트 외부 각도(도)
-,SpringArm Add Pitch,SpringArm Add Pitch,스프링 암 상하 회전 추가
-,SpringArm Add Yaw,SpringArm Add Yaw,스프링 암 좌우 회전 추가
-,Sprite,Sprite,스프라이트
-,Sqrt requires a non-negative input.,Sqrt requires a non-negative input.,Sqrt 입력은 0 이상이어야 합니다.
-,Start Quest,,
-,Start already ran in this instance. Reload to restart.,Start already ran in this instance. Reload to restart.,이 인스턴스에서 Start가 이미 실행됐습니다. 다시 시작하려면 다시 불러오세요.
-,Stop 3D Animation,Stop 3D Animation,3D 애니메이션 정지
-,Stop All Audio,Stop All Audio,모든 오디오 정지
-,Stop BGM,,
-,Stop Camera Sequence,Stop Camera Sequence,카메라 시퀀스 중지
-,Stop Navigation,Stop Navigation,내비게이션 중지
-,Stop Sprite Animation,Stop Sprite Animation,스프라이트 애니메이션 정지
-,Successfully hot-swapped runtime graph executors.,Successfully hot-swapped runtime graph executors.,런타임 그래프 실행기를 성공적으로 핫스왑했습니다.
-,Successfully loaded graph: '{}',Successfully loaded graph: '{}',그래프를 성공적으로 로드했습니다: '{}'
-,Sun,Sun,태양
-,TONE_MAPPING_EXPOSURE,Exposure,노출
-,TONE_MAPPING_GAMMA,Gamma,감마
-,Texture,Texture,텍스처
-,The reflected execution source is unavailable.,The reflected execution source is unavailable.,리플렉션 실행 소스를 사용할 수 없습니다.
-,These pins are already connected.,These pins are already connected.,이 핀들은 이미 연결되어 있습니다.
-,This input accepts only a literal value.,This input accepts only a literal value.,이 입력은 직접 입력한 값만 받습니다.
-,Time,Time,시간
-,Tolerance must be non-negative.,Tolerance must be non-negative.,허용 오차는 0 이상이어야 합니다.
-,Transformation,Transformation,변환
-,Transition To Scene,,
-,Trigger Camera Shake,,
-,Trigger Entity Hitstop,,
-,Trigger Hitstop,,
-,UI,UI,UI
-,UI Fade Alpha,,
-,UI Is World Point In Front,,
-,UI Move Offset,,
-,UI Punch Scale,,
-,UI Stop Tweens,,
-,UI World To Screen,,
-,UI.Settings.Back,Back,뒤로
-,UI.Settings.Controls,Controls,조작 키
-,UI.Settings.ControlsTitle,Key Bindings,조작 키 설정
-,UI.Settings.PressAnyKey,Press any key...,키를 누르세요...
-,UI.Settings.ResetControls,Reset Controls,기본값으로 초기화
-,UI.Settings.Unbound,Unbound,지정 안 됨
-,Unknown execution error.,Unknown execution error.,알 수 없는 실행 오류입니다.
-,Unknown graph metadata or parameter:,Unknown graph metadata or parameter:,알 수 없는 그래프 메타데이터 또는 매개변수:
-,Unknown node type:,Unknown node type:,알 수 없는 노드 유형:
-,Unknown property graph metadata:,Unknown property graph metadata:,알 수 없는 속성 그래프 메타데이터:
-,Unknown script error on entity {},Unknown script error on entity {},엔티티 {}의 알 수 없는 스크립트 오류
-,Unload Additive Scene,Unload Additive Scene,추가 씬 언로드
-,Unregistered node type:,Unregistered node type:,등록되지 않은 노드 유형:
-,Unsupported by-value parameter:,Unsupported by-value parameter:,지원하지 않는 값 전달 매개변수:
-,Unsupported graph data version.,Unsupported graph data version.,지원하지 않는 그래프 데이터 버전입니다.
-,Unsupported native return value.,Unsupported native return value.,지원하지 않는 네이티브 반환값입니다.
-,Unsupported node domain:,Unsupported node domain:,지원하지 않는 노드 도메인:
-,Unsupported property type:,Unsupported property type:,지원하지 않는 속성 자료형:
-,Unsupported return type:,Unsupported return type:,지원하지 않는 반환 자료형:
-,VFX,VFX,VFX
-,VIGNETTE_INTENSITY,Intensity,강도
-,VIGNETTE_ROUNDNESS,Roundness,원형도
-,VIGNETTE_SMOOTHNESS,Smoothness,부드러움
-,Value is not a string.,Value is not a string.,값이 문자열이 아닙니다.
-,Value is outside the native int32 range.,Value is outside the native int32 range.,값이 네이티브 int32 범위를 벗어났습니다.
-,Variable name cannot be empty.,Variable name cannot be empty.,변수 이름은 비워 둘 수 없습니다.
-,Variable not found in executor:,Variable not found in executor:,실행기에서 변수를 찾을 수 없습니다:
-,Variable not found.,Variable not found.,변수를 찾을 수 없습니다.
-,Variable with this name already exists.,Variable with this name already exists.,같은 이름의 변수가 이미 있습니다.
-,Variables,Parameters / Variables,매개변수 / 변수
-,Write Checkpoint Slot,Write Checkpoint Slot,체크포인트 슬롯 저장
-,Xor,Xor,XOR
+,TOOLTIP_CORE_REROUTE,Pass through execution or data wire cleanly.,실행선이나 데이터선을 중간에서 연결해 경로를 정리합니다.
+,TOOLTIP_FLOW_BRANCH,Run the true or false execution path.,참 또는 거짓 실행 경로를 실행합니다.
+,TOOLTIP_FLOW_DO_ONCE,Pass once until reset; state belongs to the graph instance.,초기화할 때까지 한 번만 통과합니다. 상태는 그래프 인스턴스에 속합니다.
+,TOOLTIP_FLOW_FLIP_FLOP,Alternate a and b; reset makes a the next output.,a와 b를 번갈아 실행합니다. 초기화하면 다음 출력은 a가 됩니다.
+,TOOLTIP_FLOW_FOR_LOOP,"Run body for each index in [first, last).","[first, last) 범위의 각 인덱스에 대해 본문을 실행합니다."
+,TOOLTIP_FLOW_GATE,Pass enter to exit only while the gate is open.,게이트가 열려 있을 때만 enter를 exit로 전달합니다.
+,TOOLTIP_FLOW_SEQUENCE,Finish then0 before running then1.,then0 실행을 마친 뒤 then1을 실행합니다.
+,TOOLTIP_FLOW_WHILE_LOOP,Re-evaluate condition before each body iteration.,본문을 반복하기 전에 매번 조건을 다시 평가합니다.
+,TOOLTIP_MATH_ABSOLUTE_VALUE,Return the absolute value.,절댓값을 반환합니다.
+,TOOLTIP_MATH_ANGLES_IN_RADIANS,Angles use radians.,각도는 라디안 단위를 사용합니다.
+,TOOLTIP_SHADER_SCENE_COLOR,Sample the opaque scene background color buffer.,불투명 씬의 배경 색상 버퍼를 샘플링합니다.
+,TOOLTIP_SHADER_SCREEN_UV,"Normalized screen-space coordinates [0, 1].",0~1 범위의 정규화된 화면 공간 좌표입니다.
+,UI_SETTINGS_APPLY,Apply,적용
+,UI_SETTINGS_BACK,Back,뒤로
+,UI_SETTINGS_BGM_VOLUME,BGM Volume,배경 음악 음량
+,UI_SETTINGS_CLOSE,Close,닫기
+,UI_SETTINGS_CONTROLS,Controls,조작 키
+,UI_SETTINGS_CONTROLS_TITLE,Key Bindings,조작 키 설정
+,UI_SETTINGS_DEFAULTS,Defaults,기본값
+,UI_SETTINGS_FULLSCREEN,Fullscreen,전체 화면
+,UI_SETTINGS_MASTER_VOLUME,Master Volume,전체 음량
+,UI_SETTINGS_PRESS_ANY_KEY,Press any key...,키를 누르세요...
+,UI_SETTINGS_QUALITY,Quality,그래픽 품질
+,UI_SETTINGS_QUALITY_HIGH,High,높음
+,UI_SETTINGS_QUALITY_LOW,Low,낮음
+,UI_SETTINGS_QUALITY_MEDIUM,Medium,보통
+,UI_SETTINGS_QUALITY_ULTRA,Ultra,최고
+,UI_SETTINGS_RESET_CONTROLS,Reset Controls,기본값으로 초기화
+,UI_SETTINGS_RESOLUTION,Resolution,해상도
+,UI_SETTINGS_SFX_VOLUME,SFX Volume,효과음 음량
+,UI_SETTINGS_TITLE,Settings,설정
+,UI_SETTINGS_UI_VOLUME,UI Volume,UI 음량
+,UI_SETTINGS_UNBOUND,Unbound,지정 안 됨
+,UI_SETTINGS_VOICE_VOLUME,Voice Volume,음성 음량
+,UI_SETTINGS_VSYNC,VSync,수직 동기화

@@ -15,7 +15,6 @@ TerrainEditor,Falloff,Falloff,감쇠
 TerrainEditor,Flatten,Flatten,평탄화
 TerrainEditor,HeightmapFile,Heightmap File,하이트맵 파일
 TerrainEditor,HeightmapFiles,Heightmaps (16-bit PNG / RAW / image),하이트맵 (16비트 PNG / RAW / 이미지)
-TerrainLayerEditor,Hint,Changes apply to every terrain that uses this layer after saving.,저장하면 이 레이어를 쓰는 모든 지형에 반영됩니다.
 TerrainEditor,HistoryImport,Import Heightmap,하이트맵 가져오기
 TerrainEditor,HistoryReset,Reset Terrain,지형 초기화
 TerrainEditor,ImportFailed,Could not read {} as a heightmap.,{} 파일을 하이트맵으로 읽지 못했습니다.
@@ -25,7 +24,6 @@ TerrainEditor,LayerSlot,Layer {},레이어 {}
 TerrainEditor,LayerSummary,{} · Nav cost {:.1f} · Surface {},{} · 이동 비용 {:.1f} · 표면 {}
 TerrainEditor,LayerTooltip,Paint layer {} ({}),레이어 {} 칠하기 ({})
 TerrainEditor,LayerUndefined,No layer asset in this slot. Assign one under Layers in the Terrain component.,이 칸에 레이어 에셋이 없습니다. 지형 컴포넌트의 레이어 목록에서 지정하세요.
-TerrainLayerEditor,LoadFailed,Could not open {} as a terrain layer.,{} 파일을 지형 레이어로 열지 못했습니다.
 TerrainEditor,Lower,Lower,내리기
 TerrainEditor,NoScene,No active scene.,활성 씬이 없습니다.
 TerrainEditor,NoSelection,No terrain selected. Select a Terrain entity in Hierarchy.,계층 패널에서 지형 엔티티를 선택하세요.
@@ -40,7 +38,6 @@ TerrainEditor,Foliage,Foliage,식생
 TerrainEditor,FoliageCardHint,For built-in cards use a Geometry material with a Masked alpha texture and Cull Mode set to None.,내장 카드는 알파 텍스처가 있는 Masked Geometry 머티리얼에 컬링 없음으로 설정하세요.
 TerrainEditor,HistoryFoliage,Edit terrain foliage,지형 식생 편집
 TerrainEditor,ResetTerrain,Reset Terrain,지형 초기화
-TerrainLayerEditor,SaveFailed,Could not save {}.,{} 파일을 저장하지 못했습니다.
 TerrainEditor,Sculpt,Sculpt,조각
 TerrainEditor,SculptOff,Brush: OFF (Click to Enable),브러시: 꺼짐 (클릭하여 켜기)
 TerrainEditor,SculptOn,Brush: ON (Click to Disable),브러시: 켜짐 (클릭하여 끄기)
@@ -82,18 +79,6 @@ TerrainEditor,ApplyThermalErosion,Apply Thermal Erosion,열 침식 적용
 TerrainEditor,ApplyHydraulicErosion,Apply Hydraulic Erosion,수력 침식 적용
 TerrainEditor,HistoryThermalErosion,Thermal Erosion,열 침식
 TerrainEditor,HistoryHydraulicErosion,Hydraulic Erosion,수력 침식
-TerrainMap,Title,World Landscape Map,월드 랜드스케이프 맵
-TerrainMap,NoTerrain,No terrain entity in the active scene.,활성 씬에 지형 엔티티가 없습니다.
-TerrainMap,StatsSummary,Chunks: {} total · {} loaded · {} visible · {} culled · {} unloaded,청크: 총 {} · 로드 {} · 가시 {} · 컬링 {} · 언로드 {}
-TerrainMap,LodSummary,LOD 0: {}  |  LOD 1: {}  |  LOD 2: {}  |  LOD 3: {},LOD 0: {}  |  LOD 1: {}  |  LOD 2: {}  |  LOD 3: {}
-TerrainMap,ShowHeight,Height,높이
-TerrainMap,ShowChunkLod,Chunk LOD,청크 LOD
-TerrainMap,ShowAttributes,Mask,속성
-TerrainMap,ShowCamera,Camera,카메라
-TerrainMap,ClickHint,Click on the minimap to move the Scene View camera to that chunk.,미니맵을 클릭하면 Scene View 카메라가 해당 위치로 즉시 이동합니다.
-TerrainMap,ChunkTooltip,"Chunk ({}, {}) · {} · Height {:.1f} m","청크 ({}, {}) · {} · 높이 {:.1f} m"
-TerrainMap,LodTag,LOD {},LOD {}
-TerrainMap,Unloaded,Unloaded,언로드됨
 TerrainEditor,SplineSection,Spline Deform & Paint,스플라인 지형 변형·페인트
 TerrainEditor,NoSpline,No Spline entity in the active scene.,활성 씬에 스플라인 엔티티가 없습니다.
 TerrainEditor,SplineTarget,Spline Entity,스플라인 대상
@@ -114,21 +99,6 @@ TerrainEditor,ApplySplineBoth,Deform + Paint Along Spline,스플라인 변형 + 
 TerrainEditor,HistorySplineDeform,Spline Terrain Deform,스플라인 지형 변형
 TerrainEditor,HistorySplinePaint,Spline Terrain Paint,스플라인 지형 페인트
 TerrainEditor,HistorySplineBoth,Spline Terrain Deform & Paint,스플라인 지형 변형 및 페인트
-TerrainMap,ViewChunks,Chunk Minimap,청크 미니맵
-TerrainMap,ViewWorldTiles,World Tiles & Partition,월드 타일·파티션
-TerrainMap,TileStatsSummary,Tiles: {} total · {} loaded · {} proxy · {} unloaded · {} pinned,타일: 총 {} · 로드 {} · 프록시 {} · 언로드 {} · 핀 {}
-TerrainMap,TileLoad,Load Tile,타일 로드
-TerrainMap,TileUnload,Unload Tile,타일 언로드
-TerrainMap,TilePin,Pin Tile,핀 고정
-TerrainMap,TileUnpin,Unpin Tile,핀 해제
-TerrainMap,SyncAllSeams,Sync All Seams,전체 경계 심 동기화
-TerrainMap,SyncSeamsDone,Synced {} adjacent tile seam(s).,인접 타일 경계 심 {}건을 동기화했습니다.
-TerrainMap,TileGridHint,Click to select · Double-click to focus camera · Click '+' to add adjacent tile.,클릭 선택 · 더블클릭 카메라 안내 · '+' 클릭 인접 타일 추가
-TerrainMap,StateLoaded,Loaded,로드됨
-TerrainMap,StateProxy,Proxy LOD,원거리 프록시
-TerrainMap,StateLoading,Loading Async...,비동기 로드 중...
-TerrainMap,StateUnloaded,Unloaded,언로드됨
-TerrainMap,AddTileTooltip,"Add adjacent terrain tile at ({}, {})","인접 지형 타일 추가 ({}, {})"
 TerrainEditor,RecipeSection,Procedural Landscape Recipe (L6),절차적 랜드스케이프 레시피 (L6)
 TerrainEditor,PresetMountain,Mountain Range (Warp + Ridged + Erosion),산맥 (워프 + 능선 + 침식)
 TerrainEditor,PresetCanyon,Canyon (Warp + Terrace),협곡 (워프 + 계단식)
@@ -181,3 +151,6 @@ TerrainEditor,BrushPresetMesa,Mesa Terrace,계단식 대지
 TerrainEditor,BrushPresetClay,Clay Sculpt,클레이 조형
 TerrainEditor,BrushPresetErode,Erosion Detail,국소 침식
 TerrainEditor,SaveBrushPreset,Save Current Preset,현재 브러시 프리셋 저장
+TerrainEditor,NoiseFbm,fBM,fBM
+TerrainEditor,NoiseRidged,Ridged,능선
+TerrainEditor,NoiseBillow,Billow,빌로우

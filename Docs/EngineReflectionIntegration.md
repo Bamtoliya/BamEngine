@@ -125,7 +125,8 @@ JSON과 BEVE는 같은 씬 형식과 리플렉션 처리 경로를 사용한다.
 ## Inspector 속성 편집
 
 Inspector는 컴포넌트마다 멤버를 다시 나열하지 않고 ReflectionPropertyDrawer를 사용한다.
-PROPERTY의 Category를 기준으로 배경 없는 트리 그룹을 만들고, Category가 없으면 `EditorCommon.General` 그룹을 사용한다.
+`PROPERTY`의 `CATEGORY`는 Inspector의 접이식 트리 그룹으로 표시한다. `CATEGORY`가 없는 속성은 머리글 없이 먼저 표시한다.
+`STRUCT`의 `CATEGORY`는 컴포넌트 추가 메뉴의 분류로 사용한다. 속성 그룹과 표시 이름은 [공용 속성 UI 지침](EngineEditorClientGuidelines.md#19-에디터-ui-패턴-및-스타일-통일성-기준-ui-uniformity--style-consistency)을 따른다.
 컴포넌트는 배경이 있는 헤더로 구분한다. 속성·값의 제목 행과 표 배경·구분선은 표시하지 않고 2열 정렬만 유지한다.
 AddComponent 버튼은 패널의 사용 가능한 가로 너비를 채운다.
 그룹 ID는 번역 전 키와 타입·프로퍼티 경로로 구분한다. 언어를 바꾸어도 접힘 상태를 유지한다.
@@ -135,6 +136,9 @@ AddComponent 버튼은 패널의 사용 가능한 가로 너비를 채운다.
 HierarchyComponent에 적용하여 부모·자식 관계는 기존 HierarchyPanel에서 표시한다.
 타입별 Inspector 특수화는 필요하지 않으며, 리플렉션 등록·엔진 컴포넌트 순회·씬 관계 저장은 유지한다.
 PROPERTY의 HIDDEN은 해당 속성만 숨긴다. UI 표시 정책과 NOSERIALIZE 저장 정책은 별개다.
+
+속성에 `UNITS("m")`를 등록하면 공용 Drawer의 라벨에 ` (m)`을 붙인다. `m`, `s`, `m/s`처럼 단위 기호를
+등록하고 표시 이름의 번역에는 같은 단위를 중복해서 넣지 않는다. `UNITS`는 저장값이나 입력 단위를 변환하지 않는다.
 
 - DisplayName·Category는 LocalizationManager의 키로 해석한다. 번역이 없거나 빈 값이면 원래 키를 표시한다.
   AddComponent의 카테고리와 항목 이름도 같은 메타데이터와 번역 경로를 사용한다.

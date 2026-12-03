@@ -20,7 +20,7 @@ namespace Engine
         PROPERTY(EDITABLE, DISPLAY_NAME("PROP_PRIORITY"), VISIBLE(false))
         f32 Priority = 0.0f; // 볼륨 간 우선순위
 
-        PROPERTY(EDITABLE, DISPLAY_NAME("PROP_PRESET_NAME"))
+        PROPERTY(EDITABLE, DISPLAY_NAME("PROP_PRESET_NAME"), CATEGORY("CATEGORY_RENDER"))
         string PresetName = "Cinematic"; // 적용할 프리셋 이름 (Resources/Config/PostProcess/Presets/*.json)
 
         PROPERTY(READONLY, DISPLAY_NAME("PROP_PIPELINE_SETTINGS"), ALLOW_MISSING, VISIBLE(false))

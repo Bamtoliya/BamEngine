@@ -8,6 +8,24 @@
 
 namespace Editor::NodeEditorUI
 {
+	const char* PinTypeNameKey(Engine::EGraphPinType type)
+	{
+		using Type = Engine::EGraphPinType;
+		switch (type)
+		{
+		case Type::Execution: return "PIN_EXECUTION";
+		case Type::Bool: return "EditorCommon.TypeBool";
+		case Type::Int: return "EditorCommon.TypeInt";
+		case Type::Float: return "EditorCommon.TypeFloat";
+		case Type::Float2: return "EditorCommon.TypeFloat2";
+		case Type::Float3: return "EditorCommon.TypeFloat3";
+		case Type::Float4: return "EditorCommon.TypeFloat4";
+		case Type::String: return "EditorCommon.TypeString";
+		case Type::Object: return "EditorCommon.TypeObject";
+		default: return "EditorCommon.Unknown";
+		}
+	}
+
 	PinMenuAction DrawPinMenu(const char* name, const char* type, bool canAdd, bool canBreak, bool canReset, bool canPromote)
 	{
 		using Engine::LocalizationManager;
@@ -61,12 +79,8 @@ namespace Editor::NodeEditorUI
 			const std::string searchText = label + " " + LOCAL(definition->Tooltip);
 			if (!MatchesGraphNodeSearch(*definition, candidate, search, searchText)) continue;
 
-			if (candidate.Type.starts_with("Core.Reroute"))
-			{
-				categoryRaw = "Organization/Reroute";
-				const auto separator = candidate.Type.rfind('.');
-				name = LOCAL(candidate.Type == "Core.Reroute" ? "Execution" : candidate.Type.substr(separator + 1));
-			}
+			if (candidate.Type.starts_with("Core.Reroute") && !definition->Pins.empty())
+				name = LOCAL(PinTypeNameKey(definition->Pins.front().Type));
 
 			CategoryNode* current = &root;
 			std::string_view remaining = categoryRaw;
@@ -74,7 +88,7 @@ namespace Editor::NodeEditorUI
 			{
 				const auto slash = remaining.find('/');
 				const auto part = slash == std::string_view::npos ? remaining : remaining.substr(0, slash);
-				std::string partStr(part == "CATEGORY_PHYSICS" ? "Physics" : part);
+				std::string partStr(part == "Physics" ? "CATEGORY_PHYSICS" : part);
 				auto& child = current->SubCategories[partStr];
 				if (child.DisplayName.empty()) child.DisplayName = LOCAL(partStr);
 				current = &child;

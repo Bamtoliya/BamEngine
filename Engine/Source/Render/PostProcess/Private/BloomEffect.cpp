@@ -16,12 +16,12 @@ namespace
 }
 
 BloomEffect::BloomEffect()
-	: IPostProcessEffect(L"Bloom", "POST_PROCESS_BLOOM")
+	: IPostProcessEffect(L"Bloom", "EFFECT_POST_PROCESS_BLOOM")
 {
-	AddFloat("Threshold", 1.0f, 0.0f, 5.0f, "BLOOM_THRESHOLD");
-	AddFloat("SoftKnee", 0.5f, 0.0f, 1.0f, "BLOOM_SOFT_KNEE");
-	AddFloat("Intensity", 1.0f, 0.0f, 5.0f, "BLOOM_INTENSITY");
-	AddFloat("Scatter", 1.0f, 0.1f, 2.0f, "BLOOM_SCATTER");
+	AddFloat("Threshold", 1.0f, 0.0f, 5.0f, "PROP_POST_PROCESS_BLOOM_THRESHOLD");
+	AddFloat("SoftKnee", 0.5f, 0.0f, 1.0f, "PROP_POST_PROCESS_BLOOM_SOFT_KNEE");
+	AddFloat("Intensity", 1.0f, 0.0f, 5.0f, "PROP_POST_PROCESS_BLOOM_INTENSITY");
+	AddFloat("Scatter", 1.0f, 0.1f, 2.0f, "PROP_POST_PROCESS_BLOOM_SCATTER");
 }
 
 BloomEffect::~BloomEffect()

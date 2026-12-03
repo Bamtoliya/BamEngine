@@ -1127,7 +1127,10 @@ void SpriteEditor::DrawCreateAnimationModal()
 			ImGui::SetNextItemWidth(-FLT_MIN);
 			ImGui::SliderFloat("##Fps", &m_AnimParams.fps, 1.0f, 60.0f, "%.0f fps");
 
-			const char* playModes[] = { "Loop", "Once", "PingPong" };
+			const auto loop = LOCAL("SpriteAnimation.Loop");
+			const auto once = LOCAL("SpriteAnimation.Once");
+			const auto pingPong = LOCAL("SpriteAnimation.PingPong");
+			const char* playModes[] = { loop.c_str(), once.c_str(), pingPong.c_str() };
 			int currentPlayMode = static_cast<int>(m_AnimParams.playMode);
 			EditorUI::PropertyRow("SpriteEditor.PlayModeLabel");
 			ImGui::SetNextItemWidth(-FLT_MIN);

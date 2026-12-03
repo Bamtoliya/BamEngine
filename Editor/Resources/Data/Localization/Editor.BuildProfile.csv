@@ -77,7 +77,7 @@ BuildProfile,AdditionalAssetsFolderSuccess,Added {0} file(s) from folder.,폴더
 BuildProfile,InvalidAssetFolder,Select a folder inside the project Assets folder.,프로젝트 Assets 폴더 안의 폴더를 선택하세요.
 BuildProfile,NoAssetsFoundInFolder,No valid asset files found in the selected folder.,선택한 폴더에 유효한 에셋 파일이 없습니다.
 BuildProfile,PackagingSettings,Packaging Options,패키징 옵션
-BuildProfile,BuildAndExportTooltipMissing,Startup scene, output folder, package folder name, and program name are required.,시작 씬, 내보낼 위치, 패키지 폴더 이름, 프로그램 이름이 필요합니다.
+BuildProfile,BuildAndExportTooltipMissing,"Startup scene, output folder, package folder name, and program name are required.","시작 씬, 내보낼 위치, 패키지 폴더 이름, 프로그램 이름이 필요합니다."
 BuildProfile,AssetCount,Total {0} asset(s),총 {0}개 에셋
 BuildProfile,CategoryGeneral,General & Output,일반 및 출력
 BuildProfile,CategoryScenes,Scenes,씬
@@ -90,3 +90,45 @@ BuildProfile,StatusIdle,Ready,준비 완료
 BuildProfile,MissingBuildSettings,Settings Incomplete,설정 미완료
 BuildProfile,ClearBuildLog,Clear Log,로그 지우기
 BuildProfile,GeneralSection,Build & Output Settings,빌드 및 출력 기본 설정
+BuildProfile,BamPakArchiveSummary,{0} entries / {1} bytes / 0x{2:016X},항목 {0}개 / {1}바이트 / 0x{2:016X}
+BuildProfile,PackageWritingArchive,Writing {} ({} entries)...,{} 작성 중(항목 {}개)…
+BuildProfile,PackageVerifyingArchives,"Verifying .bampak archives (header, index, required entries)...",".bampak 아카이브의 헤더, 인덱스, 필수 항목 검증 중…"
+BuildProfile,PackageArchiveResult,  {}: {} entries / {} bytes (FNV64: 0x{:016X}),  {}: 항목 {}개 / {}바이트 (FNV64: 0x{:016X})
+BuildProfile,PackageDirectFilesPreserved,  Direct-file exceptions preserved: {},  보존한 직접 파일 예외: {}개
+BuildProfile,PackageManifestVerified,Wrote and verified Config/PackageManifest.json.,Config/PackageManifest.json을 작성하고 검증했습니다.
+BuildProfile,PackageAdditionalSceneIssue,Additional scene reference issue: {} -> {},추가 씬 참조 문제: {} → {}
+BuildProfile,PackageAdditionalScene,Additional scene: {},추가 씬: {}
+BuildProfile,PackageRuntimeAssetIssue,Runtime asset reference issue: {} -> {},런타임 에셋 참조 문제: {} → {}
+BuildProfile,PackageExplicitRuntimeAsset,Explicit runtime asset: {},명시된 런타임 에셋: {}
+BuildProfile,PackageStaging,Staging: {},스테이징 위치: {}
+BuildProfile,PackageStagingBinaries,Staging runtime binaries...,런타임 바이너리 복사 중…
+BuildProfile,PackageStagingReferencedAssets,"Staging referenced project assets (dependency-based, parallel)...","참조된 프로젝트 에셋 복사 중(의존성 기반, 병렬)…"
+BuildProfile,PackageStagingRequiredEngine,"Staging required engine resources (dependency-based, parallel)...","필수 엔진 리소스 복사 중(의존성 기반, 병렬)…"
+BuildProfile,PackageStagingReferencedMounts,"Staging referenced external mount assets (dependency-based, parallel)...","참조된 외부 마운트 에셋 복사 중(의존성 기반, 병렬)…"
+BuildProfile,PackageStagingAllAssets,"Staging project assets (full scan, parallel)...","프로젝트 에셋 복사 중(전체 검색, 병렬)…"
+BuildProfile,PackageStagingAllEngine,"Staging engine resources (full scan, parallel)...","엔진 리소스 복사 중(전체 검색, 병렬)…"
+BuildProfile,PackageGameplayVerified,Verified required Gameplay actions in staged Config/InputActions.json.,스테이징된 Config/InputActions.json의 필수 Gameplay 액션을 검증했습니다.
+BuildProfile,PackageBamPakSection,[BamPak Packaging],[BamPak 패키징]
+BuildProfile,PackageSummary,"BamPak summary: {} archives, {} entries, {} bytes, integrity: {}","BamPak 요약: 아카이브 {}개, 항목 {}개, {}바이트, 무결성: {}"
+BuildProfile,PackagePublishing,Publishing package...,패키지 게시 중…
+BuildProfile,PackageExported,Exported package: {},내보낸 패키지: {}
+BuildProfile,PackageExecutable,Executable: {},실행 파일: {}
+BuildProfile,PackageInventorySection,[Package inventory],[패키지 구성 목록]
+BuildProfile,PackageSelectivePolicy,Current collection policy: dependency-based selective packaging. Listed paths are examples.,수집 방식: 의존성 기반 선택 패키징. 표시된 경로는 예시입니다.
+BuildProfile,PackageFullPolicy,Current collection policy: full runtime resource scan. Listed paths are examples.,수집 방식: 전체 런타임 리소스 검색. 표시된 경로는 예시입니다.
+BuildProfile,PackageProjectAssets,Project assets,프로젝트 에셋
+BuildProfile,PackageEngineResources,Engine resources,엔진 리소스
+BuildProfile,PackageExternalMounts,External mount assets,외부 마운트 에셋
+BuildProfile,PackageStagedFiles,{}: {} files / {} bytes staged,{}: 파일 {}개 / {}바이트 복사 완료
+BuildProfile,PackageKnownDependencies,  Known dependencies: {} files / {} bytes,  확인한 의존성: 파일 {}개 / {}바이트
+BuildProfile,PackageUnclassifiedFiles,  Unclassified staged files: {} files / {} bytes,  미분류 복사 파일: {}개 / {}바이트
+BuildProfile,PackageExcludedResources,  Excluded unreferenced runtime resources: {} files / {} bytes,  제외한 미참조 런타임 리소스: 파일 {}개 / {}바이트
+BuildProfile,PackageUnidentifiedDependencies,  Dependencies not yet identified: {} files / {} bytes,  아직 식별하지 못한 의존성: 파일 {}개 / {}바이트
+BuildProfile,PackageRuntimeBinaries,Runtime binaries: {} files / {} bytes,런타임 바이너리: 파일 {}개 / {}바이트
+BuildProfile,PackageSceneReferenceIssue,Scene reference issue: {}{},씬 참조 문제: {}{}
+BuildProfile,PackageStartupManifest,Startup manifest: {}{},시작 매니페스트: {}{}
+BuildProfile,PackageRenderProfile,Render profile: {}{},렌더 프로필: {}{}
+BuildProfile,PackagePreviousPackage,Previous package: {},이전 패키지: {}
+BuildProfile,PackagePreviousRestored,Previous package restored.,이전 패키지를 복원했습니다.
+BuildProfile,PackagePreviousRestoreFailed,Could not restore previous package. It is available at: {},이전 패키지를 복원할 수 없습니다. 보관 위치: {}
+BuildProfile,PackageExportSection,Package export,패키지 내보내기

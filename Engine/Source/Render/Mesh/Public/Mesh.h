@@ -196,7 +196,7 @@ protected:
 	PROPERTY(READONLY)
 	EMeshFlag m_Flags = { EMeshFlag::None };
 
-	PROPERTY(CATEGORY("PROP_INFORMATION"), READONLY)
+	PROPERTY(CATEGORY("CATEGORY_INFORMATION"), READONLY)
 	ETopology m_Topology = { ETopology::TriangleList };
 
 	PROPERTY(READONLY)
@@ -208,16 +208,16 @@ protected:
 	std::array<vector<uint8>, (uint32)EMeshStream::Max> m_RawData = {};
 
 	RHIBuffer* m_IndexBuffer = { nullptr };
-	PROPERTY(CATEGORY("PROP_INFORMATION"), READONLY)
+	PROPERTY(CATEGORY("CATEGORY_INFORMATION"), READONLY)
 	uint32 m_IndexCount = { 0 };
 	PROPERTY(READONLY)
 	uint32 m_IndexStride = { 0 };
 	PROPERTY(READONLY)
 	vector<uint8> m_IndexRaw;
 
-	PROPERTY(CATEGORY("PROP_INFORMATION"), READONLY)
+	PROPERTY(CATEGORY("CATEGORY_INFORMATION"), READONLY)
 	vec3 m_BoundingBoxMin = { 0.0f, 0.0f, 0.0f };
-	PROPERTY(CATEGORY("PROP_INFORMATION"), READONLY)
+	PROPERTY(CATEGORY("CATEGORY_INFORMATION"), READONLY)
 	vec3 m_BoundingBoxMax = { 0.0f, 0.0f, 0.0f };
 
 	PROPERTY(READONLY, ALLOW_MISSING)

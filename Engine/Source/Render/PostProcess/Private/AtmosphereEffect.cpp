@@ -42,22 +42,22 @@ namespace
 }
 
 Engine::AtmosphereEffect::AtmosphereEffect()
-	: IPostProcessEffect(L"Volumetric Atmosphere", "POST_PROCESS_VOLUMETRIC_ATMOSPHERE")
+	: IPostProcessEffect(L"Volumetric Atmosphere", "EFFECT_POST_PROCESS_VOLUMETRIC_ATMOSPHERE")
 {
 	const auto addFloat = [this](const char* name, f32 value, f32 minValue, f32 maxValue, const char* key)
 	{
 		m_Parameters.emplace(name, MaterialParameter(EMaterialParameterType::Float, &value, sizeof(value), 0,
 			minValue, maxValue, key));
 	};
-	addFloat("FogDensity", 0.025f, 0.0f, 1.0f, "ATMOSPHERE_FOG_DENSITY");
-	addFloat("FogHeight", 0.0f, -5000.0f, 5000.0f, "ATMOSPHERE_FOG_HEIGHT");
-	addFloat("HeightFalloff", 0.15f, 0.0f, 2.0f, "ATMOSPHERE_HEIGHT_FALLOFF");
-	addFloat("MaxDistance", 80.0f, 1.0f, 1000.0f, "ATMOSPHERE_MAX_DISTANCE");
-	addFloat("SunScattering", 0.35f, 0.0f, 2.0f, "ATMOSPHERE_SUN_SCATTERING");
-	addFloat("FlareIntensity", 0.15f, 0.0f, 2.0f, "ATMOSPHERE_FLARE_INTENSITY");
+	addFloat("FogDensity", 0.025f, 0.0f, 1.0f, "PROP_POST_PROCESS_ATMOSPHERE_FOG_DENSITY");
+	addFloat("FogHeight", 0.0f, -5000.0f, 5000.0f, "PROP_POST_PROCESS_ATMOSPHERE_FOG_HEIGHT");
+	addFloat("HeightFalloff", 0.15f, 0.0f, 2.0f, "PROP_POST_PROCESS_ATMOSPHERE_HEIGHT_FALLOFF");
+	addFloat("MaxDistance", 80.0f, 1.0f, 1000.0f, "PROP_POST_PROCESS_ATMOSPHERE_MAX_DISTANCE");
+	addFloat("SunScattering", 0.35f, 0.0f, 2.0f, "PROP_POST_PROCESS_ATMOSPHERE_SUN_SCATTERING");
+	addFloat("FlareIntensity", 0.15f, 0.0f, 2.0f, "PROP_POST_PROCESS_ATMOSPHERE_FLARE_INTENSITY");
 	const vec3 color(0.67f, 0.75f, 0.81f);
 	m_Parameters.emplace("FogColor", MaterialParameter(EMaterialParameterType::Float3, &color, sizeof(color),
-		0, 0.0f, 1.0f, "ATMOSPHERE_FOG_COLOR", true));
+		0, 0.0f, 1.0f, "PROP_POST_PROCESS_ATMOSPHERE_FOG_COLOR", true));
 }
 
 void Engine::AtmosphereEffect::Initialize(const wstring&)

@@ -71,17 +71,17 @@ namespace
 }
 
 DepthOfFieldEffect::DepthOfFieldEffect()
-	: IPostProcessEffect(L"Depth Of Field", "POST_PROCESS_DEPTH_OF_FIELD")
+	: IPostProcessEffect(L"Depth Of Field", "EFFECT_POST_PROCESS_DEPTH_OF_FIELD")
 {
 	const DepthOfFieldSettings defaults;
 	const int32 mode = static_cast<int32>(defaults.Mode);
-	m_Parameters["Mode"] = MaterialParameter(EMaterialParameterType::Int, &mode, sizeof(int32), 0, 0.0f, 1.0f, "DEPTH_OF_FIELD_MODE");
-	AddFloat("FocusDistance", defaults.FocusDistance, 0.1f, 200.0f, "DEPTH_OF_FIELD_FOCUS_DISTANCE");
-	AddFloat("FocusRange", defaults.FocusRange, 0.0f, 50.0f, "DEPTH_OF_FIELD_FOCUS_RANGE");
-	AddFloat("TransitionRange", defaults.TransitionRange, 0.1f, 100.0f, "DEPTH_OF_FIELD_TRANSITION_RANGE");
-	AddFloat("FStop", defaults.FStop, 0.7f, 22.0f, "DEPTH_OF_FIELD_F_STOP");
-	AddFloat("SensorHeight", defaults.SensorHeight, 4.0f, 60.0f, "DEPTH_OF_FIELD_SENSOR_HEIGHT");
-	AddFloat("MaxBlurRadius", defaults.MaxBlurRadius, 0.0f, DepthOfFieldMaxBlurRadiusLimit, "DEPTH_OF_FIELD_MAX_BLUR_RADIUS");
+	m_Parameters["Mode"] = MaterialParameter(EMaterialParameterType::Int, &mode, sizeof(int32), 0, 0.0f, 1.0f, "PROP_POST_PROCESS_DEPTH_OF_FIELD_MODE");
+	AddFloat("FocusDistance", defaults.FocusDistance, 0.1f, 200.0f, "PROP_POST_PROCESS_DEPTH_OF_FIELD_FOCUS_DISTANCE");
+	AddFloat("FocusRange", defaults.FocusRange, 0.0f, 50.0f, "PROP_POST_PROCESS_DEPTH_OF_FIELD_FOCUS_RANGE");
+	AddFloat("TransitionRange", defaults.TransitionRange, 0.1f, 100.0f, "PROP_POST_PROCESS_DEPTH_OF_FIELD_TRANSITION_RANGE");
+	AddFloat("FStop", defaults.FStop, 0.7f, 22.0f, "PROP_POST_PROCESS_DEPTH_OF_FIELD_F_STOP");
+	AddFloat("SensorHeight", defaults.SensorHeight, 4.0f, 60.0f, "PROP_POST_PROCESS_DEPTH_OF_FIELD_SENSOR_HEIGHT");
+	AddFloat("MaxBlurRadius", defaults.MaxBlurRadius, 0.0f, DepthOfFieldMaxBlurRadiusLimit, "PROP_POST_PROCESS_DEPTH_OF_FIELD_MAX_BLUR_RADIUS");
 	SyncSettings();
 }
 

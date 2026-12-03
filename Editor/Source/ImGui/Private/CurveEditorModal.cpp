@@ -332,9 +332,9 @@ namespace Editor
 				{ Engine::ECurveInterpMode::Linear, "Engine::ECurveInterpMode.Linear" },
 				{ Engine::ECurveInterpMode::CubicBezier, "Engine::ECurveInterpMode.CubicBezier" }
 			};
-			const char* currentLabel = "Unknown";
-			for (const auto& m : modes) if (m.mode == key.interpMode) { currentLabel = LOCAL_CSTR(m.key); break; }
-			if (ImGui::BeginCombo("##InterpMode", currentLabel))
+			const char* currentKey = "EditorCommon.Unknown";
+			for (const auto& m : modes) if (m.mode == key.interpMode) { currentKey = m.key; break; }
+			if (ImGui::BeginCombo("##InterpMode", LOCAL_CSTR(currentKey)))
 			{
 				for (const auto& m : modes)
 				{

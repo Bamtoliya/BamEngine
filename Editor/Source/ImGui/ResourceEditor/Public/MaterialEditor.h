@@ -183,7 +183,6 @@ private:
 	void DrawPinContextMenu();
 	std::pair<int, int> GetConnectionPins(const Engine::GraphLink& link) const;
 	ImU32 PinColor(Engine::EGraphPinType type) const;
-	const char* PinTypeName(Engine::EGraphPinType type) const;
 	void DrawCommentNode(const Engine::GraphNode& node);
 	void CreateCommentBoxFromSelection(const ImVec2* anchor = nullptr);
 	void DrawRerouteNode(const Engine::GraphNode& node);

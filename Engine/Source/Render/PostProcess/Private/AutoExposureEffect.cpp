@@ -79,13 +79,13 @@ namespace
 }
 
 AutoExposureEffect::AutoExposureEffect()
-	: IPostProcessEffect(L"Auto Exposure", "POST_PROCESS_AUTO_EXPOSURE")
+	: IPostProcessEffect(L"Auto Exposure", "EFFECT_POST_PROCESS_AUTO_EXPOSURE")
 {
-	AddFloat("MinEV", -4.0f, -10.0f, 10.0f, "AUTO_EXPOSURE_MIN_EV");
-	AddFloat("MaxEV", 4.0f, -10.0f, 10.0f, "AUTO_EXPOSURE_MAX_EV");
-	AddFloat("Compensation", 0.0f, -5.0f, 5.0f, "AUTO_EXPOSURE_COMPENSATION");
-	AddFloat("SpeedToLight", 3.0f, 0.1f, 10.0f, "AUTO_EXPOSURE_SPEED_TO_LIGHT");
-	AddFloat("SpeedToDark", 1.0f, 0.1f, 10.0f, "AUTO_EXPOSURE_SPEED_TO_DARK");
+	AddFloat("MinEV", -4.0f, -10.0f, 10.0f, "PROP_POST_PROCESS_AUTO_EXPOSURE_MIN_EV");
+	AddFloat("MaxEV", 4.0f, -10.0f, 10.0f, "PROP_POST_PROCESS_AUTO_EXPOSURE_MAX_EV");
+	AddFloat("Compensation", 0.0f, -5.0f, 5.0f, "PROP_POST_PROCESS_AUTO_EXPOSURE_COMPENSATION");
+	AddFloat("SpeedToLight", 3.0f, 0.1f, 10.0f, "PROP_POST_PROCESS_AUTO_EXPOSURE_SPEED_TO_LIGHT");
+	AddFloat("SpeedToDark", 1.0f, 0.1f, 10.0f, "PROP_POST_PROCESS_AUTO_EXPOSURE_SPEED_TO_DARK");
 }
 
 AutoExposureEffect::~AutoExposureEffect()

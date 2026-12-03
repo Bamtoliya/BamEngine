@@ -27,14 +27,14 @@ namespace Engine
 
 			static constexpr size_t MaxControlPoints = 64;
 
-		PROPERTY(EDITABLE, DISPLAY_NAME("PROP_SPLINE_POINTS"))
+		PROPERTY(EDITABLE, DISPLAY_NAME("PROP_SPLINE_POINTS"), CATEGORY("CATEGORY_SPLINE"))
 			std::vector<SplinePoint> Points{
 				SplinePoint{ vec3(0.0f) },
 				SplinePoint{ vec3(2.0f, 0.0f, 2.0f) },
 				SplinePoint{ vec3(4.0f, 0.0f, 0.0f) }
 		};
 
-		PROPERTY(EDITABLE, DISPLAY_NAME("PROP_SPLINE_CLOSED"))
+		PROPERTY(EDITABLE, DISPLAY_NAME("PROP_SPLINE_CLOSED"), CATEGORY("CATEGORY_SPLINE"))
 			bool Closed = false;
 
 		bool IsValid() const

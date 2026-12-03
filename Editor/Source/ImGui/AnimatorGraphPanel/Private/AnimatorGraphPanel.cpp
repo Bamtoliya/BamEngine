@@ -359,7 +359,8 @@ void AnimatorGraphPanel::DrawCustomContent()
 	{
 		auto& layer = canvasAnimator->layers[m_SelectedLayerIndex - 1];
 		ImGui::Spacing();
-		ImGui::TextColored(ImVec4(0.3f, 0.8f, 1.0f, 1.0f), "Layer Properties: %s", layer.name.c_str());
+		ImGui::TextColored(ImVec4(0.3f, 0.8f, 1.0f, 1.0f), "%s",
+			LOCAL_FMT("AnimatorGraph.LayerProperties", layer.name).c_str());
 		ImGui::Separator();
 		if (EditorUI::BeginPropertyTable("LayerPropertyFields", EditorUI::InspectorPropertyTableStyle()))
 		{
@@ -1432,10 +1433,9 @@ void AnimatorGraphPanel::DrawCanvas()
 		ImGui::PushID(static_cast<int>(i));
 		ImGui::BeginGroup();
 
-		// 헤더 (상태 명칭 및 (Default) 배지)
-		const char* badge = isDefault ? "(Default)" : nullptr;
+		const auto badge = isDefault ? LOCAL("AnimatorGraph.DefaultEntryBadge") : std::string{};
 		const ImVec4 badgeCol = ImVec4(1.0f, 0.85f, 0.4f, 1.0f);
-		const float stateHeaderBottom = NodeEditorUI::BeginNodeHeader(state.name.c_str(), 160.0f, badge, badgeCol);
+		const float stateHeaderBottom = NodeEditorUI::BeginNodeHeader(state.name.c_str(), 160.0f, badge.c_str(), badgeCol);
 
 		ImGui::Spacing();
 

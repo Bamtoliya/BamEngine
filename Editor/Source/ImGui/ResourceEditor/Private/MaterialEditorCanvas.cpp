@@ -716,21 +716,6 @@ ImU32 MaterialEditor::PinColor(Engine::EGraphPinType type) const
 	}
 }
 
-const char* MaterialEditor::PinTypeName(Engine::EGraphPinType type) const
-{
-	switch (type)
-	{
-	case Engine::EGraphPinType::Bool:   return "Bool";
-	case Engine::EGraphPinType::Int:    return "Int";
-	case Engine::EGraphPinType::Float:  return "Float";
-	case Engine::EGraphPinType::Float2: return "Float2";
-	case Engine::EGraphPinType::Float3: return "Float3";
-	case Engine::EGraphPinType::Float4: return "Float4";
-	case Engine::EGraphPinType::String: return "String";
-	case Engine::EGraphPinType::Object: return "Object";
-	default: return "Unknown";
-	}
-}
 
 void MaterialEditor::DrawCommentNode(const Engine::GraphNode& node)
 {
@@ -1041,7 +1026,7 @@ void MaterialEditor::DrawPinContextMenu()
 		const bool canAdd = !m_IsReadOnly && !pin->LiteralOnly && (!isInput || links.empty());
 		const bool canReset = !m_IsReadOnly && isInput && links.empty() && node->InputValues.contains(m_ContextPin.Pin);
 		const auto name = pin->DisplayName.empty() ? pin->Key : LOCAL(pin->DisplayName);
-		const auto action = NodeEditorUI::DrawPinMenu(name.c_str(), PinTypeName(pin->Type),
+		const auto action = NodeEditorUI::DrawPinMenu(name.c_str(), LOCAL_CSTR(NodeEditorUI::PinTypeNameKey(pin->Type)),
 			canAdd, !m_IsReadOnly && !links.empty(), canReset);
 		if (action == Action::AddConnectedNode)
 		{

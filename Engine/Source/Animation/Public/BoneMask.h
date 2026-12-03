@@ -14,10 +14,10 @@ struct ENGINE_API BoneMask
 {
 	REFLECT_BODY()
 
-		PROPERTY(EDITABLE, ALLOW_MISSING, META("BoneName", true))
+		PROPERTY(EDITABLE, ALLOW_MISSING, META("BoneName", true), DISPLAY_NAME("PROP_BONE_MASK_ROOT"))
 		std::wstring rootBoneName = L""; // 마스크의 루트 뼈 이름 (예: L"Spine")
 
-	PROPERTY(EDITABLE, ALLOW_MISSING)
+	PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_BONE_MASK_INCLUDE_CHILDREN"))
 		bool includeChildren = true; // 하위 자식 뼈를 재귀적으로 포함할지 여부
 
 	// 스켈레톤의 본 목록 크기에 맞춘 뼈별 가중치 배열 (0.0f = 베이스, 1.0f = 레이어 오버라이드)

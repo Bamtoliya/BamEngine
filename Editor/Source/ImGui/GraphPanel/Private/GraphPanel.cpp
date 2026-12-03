@@ -408,7 +408,8 @@ void GraphPanel::SetTargetResource(const std::filesystem::path& assetPath)
 void GraphPanel::ReportLoadFailure(const std::filesystem::path& path, const Engine::GraphFileResult& result)
 {
 	// 어느 단계(읽기·역직렬화·검증)에서 무엇 때문에 실패했는지 알려야 사용자가 원인을 알 수 있다.
-	const std::string detail = !result.ArchiveError.Field.empty() ? result.ArchiveError.Field : result.GraphError.Message;
+	const std::string detail = !result.ArchiveError.Field.empty() ?
+		result.ArchiveError.Field : LocalizeGraphMessage(result.GraphError.Message);
 	NotificationManager::Get().AddNotification(LOCAL("GraphPanel.Title"),
 		LOCAL_FMT("GraphPanel.LoadFailed", Engine::Unicode::WideToUtf8(path.filename().wstring()), static_cast<int>(result.Stage), detail), ELogLevel::Warn);
 }
@@ -672,7 +673,7 @@ void GraphPanel::DrawNodeMenu()
 		const char* key = pin->Direction == EGraphPinDirection::Output ?
 			"GraphPanel.ConnectFrom" : "GraphPanel.ConnectTo";
 		ImGui::TextDisabled("%s: %s / %s", LOCAL_CSTR(key), pin->Key.c_str(),
-			pin->Type == EGraphPinType::Object ? pin->ObjectType.c_str() : PinTypeName(pin->Type));
+			pin->Type == EGraphPinType::Object ? pin->ObjectType.c_str() : LOCAL_CSTR(NodeEditorUI::PinTypeNameKey(pin->Type)));
 	}
 	EditorUI::SearchBarOptions searchOptions;
 	searchOptions.Width = ImGui::GetFontSize() * 28.0f;
@@ -761,7 +762,7 @@ void GraphPanel::DrawVariables()
 			const auto& var = vars[i];
 			ImGui::PushID(static_cast<int>(i));
 
-			const auto label = fmt::format("{} ({})", var.Name, PinTypeName(var.Type));
+			const auto label = fmt::format("{} ({})", var.Name, LOCAL_CSTR(NodeEditorUI::PinTypeNameKey(var.Type)));
 			EditorUI::PropertyLabel(label.c_str());
 			EditorUI::PropertyValue();
 			if (ImGui::SmallButton(LOCAL_LABEL("GraphPanel.AddVariableGet").c_str()))
@@ -804,11 +805,18 @@ void GraphPanel::DrawVariables()
 	// 2. 새 변수 추가 UI
 	ImGui::TextUnformatted(LOCAL_CSTR("GraphPanel.AddVariable"));
 
-	const char* typeNames[] = { "Bool", "Int", "Float", "Float2", "Float3", "Float4" };
 	const Engine::EGraphPinType typeValues[] = {
 		Engine::EGraphPinType::Bool, Engine::EGraphPinType::Int, Engine::EGraphPinType::Float,
 		Engine::EGraphPinType::Float2, Engine::EGraphPinType::Float3, Engine::EGraphPinType::Float4
 	};
+
+	std::string typeLabels[IM_ARRAYSIZE(typeValues)];
+	const char* typeNames[IM_ARRAYSIZE(typeValues)];
+	for (std::size_t i = 0; i < IM_ARRAYSIZE(typeValues); ++i)
+	{
+		typeLabels[i] = LOCAL(NodeEditorUI::PinTypeNameKey(typeValues[i]));
+		typeNames[i] = typeLabels[i].c_str();
+	}
 
 	if (EditorUI::BeginPropertyTable("##GraphNewVariable", EditorUI::InspectorPropertyTableStyle()))
 	{

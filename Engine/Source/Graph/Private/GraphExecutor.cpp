@@ -51,7 +51,7 @@ GraphDiagnostic GraphExecutor::Load(const Graph& graph, const GraphRegistry& reg
 {
 	Clear();
 	if (graph.GetDomain() != EGraphDomain::Logic)
-		return Fail(0, {}, "Only Logic graphs can execute on this interpreter.", EGraphError::UnsupportedExecution);
+		return Fail(0, {}, "GRAPH_ERROR_ONLY_LOGIC_GRAPHS_CAN_EXECUTE_ON_THIS_INTERPRETER", EGraphError::UnsupportedExecution);
 	const auto errors = graph.Validate(registry);
 	if (!errors.empty())
 	{
@@ -69,18 +69,18 @@ GraphDiagnostic GraphExecutor::Load(const Graph& graph, const GraphRegistry& reg
 		const auto& definition = *registry.Find(node.Type);
 		if (std::any_of(definition.Pins.begin(), definition.Pins.end(),
 			[](const GraphPin& pin) { return pin.Type == EGraphPinType::Object; }))
-			return Fail(node.Id, "target", "Object access requires a scene binding and is not supported yet.",
+			return Fail(node.Id, "target", "GRAPH_ERROR_OBJECT_ACCESS_REQUIRES_A_SCENE_BINDING_AND_IS_NOT_SUPPORTED_YET",
 				EGraphError::UnsupportedExecution);
 		const auto& source = definition.Reflection;
 		if (source.Kind == EGraphReflectionKind::None)
 		{
 			if (!SupportsBuiltin(node.Type))
-				return Fail(node.Id, {}, "No execution binding for node type: " + node.Type,
+				return Fail(node.Id, {}, "GRAPH_ERROR_NO_EXECUTION_BINDING_FOR_NODE_TYPE_DETAIL: " + node.Type,
 					EGraphError::UnsupportedExecution);
 			continue;
 		}
 		if (source.Kind != EGraphReflectionKind::Function || !sourceRegistry)
-			return Fail(node.Id, {}, "The reflected execution source is unavailable.", EGraphError::UnsupportedExecution);
+			return Fail(node.Id, {}, "GRAPH_ERROR_THE_REFLECTED_EXECUTION_SOURCE_IS_UNAVAILABLE", EGraphError::UnsupportedExecution);
 		const reflection::FunctionInfo* function = nullptr;
 		if (source.Owner.empty()) function = sourceRegistry->FindFreeFunction(source.Member, source.Signature);
 		else if (const auto* owner = sourceRegistry->FindType(source.Owner))
@@ -88,7 +88,7 @@ GraphDiagnostic GraphExecutor::Load(const Graph& graph, const GraphRegistry& reg
 		const auto* idValue = function ? function->Metadata.Find("Graph.Id") : nullptr;
 		const auto* id = idValue ? std::get_if<std::string>(idValue) : nullptr;
 		if (!function || !function->CanInvokeDynamicWithoutObject() || !id || *id != node.Type)
-			return Fail(node.Id, {}, "No matching dynamic free/static function binding.", EGraphError::UnsupportedExecution);
+			return Fail(node.Id, {}, "GRAPH_ERROR_NO_MATCHING_DYNAMIC_FREE_STATIC_FUNCTION_BINDING", EGraphError::UnsupportedExecution);
 		m_Functions.emplace(node.Type, *function);
 	}
 	m_Loaded = true;
@@ -99,16 +99,16 @@ GraphDiagnostic GraphExecutor::Begin(GraphNodeId entry, float delta, std::size_t
 {
 	if (!m_Loaded || m_State == EGraphExecutionState::Running || m_State == EGraphExecutionState::Paused)
 		return { EGraphError::InvalidExecutionState, entry, {}, 0,
-			"Load a graph and finish or stop the current event first." };
+			"GRAPH_ERROR_LOAD_A_GRAPH_AND_FINISH_OR_STOP_THE_CURRENT_EVENT_FIRST" };
 	const auto* node = m_Graph.FindNode(entry);
 	if (!node || (node->Type != "Event.Start" && node->Type != "Event.Update" && !IsGameplayEventEntry(node->Type)))
 	{
-		return { EGraphError::InvalidExecutionState, entry, {}, 0, "Select a supported event entry." };
+		return { EGraphError::InvalidExecutionState, entry, {}, 0, "GRAPH_ERROR_SELECT_A_SUPPORTED_EVENT_ENTRY" };
 	}
 	if (node->Type == "Event.Start" && m_Started)
-		return { EGraphError::InvalidExecutionState, entry, {}, 0, "Start already ran in this instance. Reload to restart." };
+		return { EGraphError::InvalidExecutionState, entry, {}, 0, "GRAPH_ERROR_START_ALREADY_RAN_IN_THIS_INSTANCE_RELOAD_TO_RESTART" };
 	if (!std::isfinite(delta) || delta < 0.0f || budget == 0)
-		return { EGraphError::InvalidExecutionState, entry, {}, 0, "Delta must be finite/non-negative and budget positive." };
+		return { EGraphError::InvalidExecutionState, entry, {}, 0, "GRAPH_ERROR_DELTA_MUST_BE_FINITE_NON_NEGATIVE_AND_BUDGET_POSITIVE" };
 	m_Pending.clear();
 	m_Active.clear();
 	m_Evaluating.clear();
@@ -127,11 +127,11 @@ GraphDiagnostic GraphExecutor::Begin(GraphNodeId entry, float delta, std::size_t
 GraphDiagnostic GraphExecutor::BeginTrigger(GraphNodeId entry, int64_t otherEntity, std::size_t budget)
 {
 	if (!m_Loaded || m_State == EGraphExecutionState::Running || m_State == EGraphExecutionState::Paused)
-		return { EGraphError::InvalidExecutionState, entry, {}, 0, "Load a graph and finish or stop current execution first." };
+		return { EGraphError::InvalidExecutionState, entry, {}, 0, "GRAPH_ERROR_LOAD_A_GRAPH_AND_FINISH_OR_STOP_CURRENT_EXECUTION_FIRST" };
 
 	const auto* node = m_Graph.FindNode(entry);
 	if (!node || (node->Type != "Event.OnTriggerEnter" && node->Type != "Event.OnTriggerStay" && node->Type != "Event.OnTriggerExit"))
-		return { EGraphError::InvalidExecutionState, entry, {}, 0, "Select a valid Trigger event entry." };
+		return { EGraphError::InvalidExecutionState, entry, {}, 0, "GRAPH_ERROR_SELECT_A_VALID_TRIGGER_EVENT_ENTRY" };
 
 	m_Pending.clear();
 	m_Active.clear();
@@ -151,7 +151,7 @@ GraphDiagnostic GraphExecutor::BeginTimelineEnded(GraphNodeId entry, int64_t rea
 {
 	const auto* node = m_Graph.FindNode(entry);
 	if (!node || node->Type != "Event.OnActionTimelineEnded")
-		return { EGraphError::InvalidExecutionState, entry, {}, 0, "Select a valid timeline end event entry." };
+		return { EGraphError::InvalidExecutionState, entry, {}, 0, "GRAPH_ERROR_SELECT_A_VALID_TIMELINE_END_EVENT_ENTRY" };
 	if (const auto diagnostic = Begin(entry, 0.0f, budget); !diagnostic.Succeeded()) return diagnostic;
 	Store(entry, "reason", reason);
 	Store(entry, "completed", reason == 0);
@@ -189,7 +189,7 @@ GraphDiagnostic GraphExecutor::Fail(GraphNodeId node, std::string pin, std::stri
 bool GraphExecutor::Consume(GraphNodeId node)
 {
 	if (m_Budget > 0) { --m_Budget; return true; }
-	Fail(node, {}, "Execution budget exhausted.", EGraphError::ExecutionLimit);
+	Fail(node, {}, "GRAPH_ERROR_EXECUTION_BUDGET_EXHAUSTED", EGraphError::ExecutionLimit);
 	return false;
 }
 
@@ -225,7 +225,7 @@ void GraphExecutor::Step()
 	}
 	catch (...)
 	{
-		if (m_State != EGraphExecutionState::Failed) Fail(task.Node, task.Pin, "Unknown execution error.");
+		if (m_State != EGraphExecutionState::Failed) Fail(task.Node, task.Pin, "GRAPH_ERROR_UNKNOWN_EXECUTION_ERROR");
 	}
 	if (m_State != EGraphExecutionState::Failed && m_Pending.empty()) m_State = EGraphExecutionState::Completed;
 }
@@ -238,7 +238,7 @@ void GraphExecutor::Tick(std::size_t maxTasks)
 void GraphExecutor::Execute(const Task& task)
 {
 	const auto* node = m_Graph.FindNode(task.Node);
-	if (!node) throw std::runtime_error("Execution node is missing.");
+	if (!node) throw std::runtime_error("GRAPH_ERROR_EXECUTION_NODE_IS_MISSING");
 	const auto id = node->Id;
 	const auto& type = node->Type;
 
@@ -273,7 +273,7 @@ void GraphExecutor::Execute(const Task& task)
 	}
 	if (task.Link) Trace(EGraphTraceKind::Link, id, task.Pin, task.Link);
 	Trace(EGraphTraceKind::Enter, id, task.Pin);
-	if (!m_Active.insert(id).second) throw std::runtime_error("Re-entry into an active node is not supported.");
+	if (!m_Active.insert(id).second) throw std::runtime_error("GRAPH_ERROR_RE_ENTRY_INTO_AN_ACTIVE_NODE_IS_NOT_SUPPORTED");
 	m_Pending.push_back({ TaskKind::Leave, id });
 	if (type.rfind("Core.Reroute", 0) == 0) PushOutput(id, "Out");
 	else if (type == "Event.Start" || type == "Event.Update" || IsGameplayEventEntry(type) ||
@@ -344,7 +344,7 @@ void GraphExecutor::Execute(const Task& task)
 		if (m_Registry.FindPin(type, "result")) Store(id, "result", std::move(value));
 		PushOutput(id, "then");
 	}
-	else throw std::runtime_error("Execution is not implemented for node type: " + type);
+	else throw std::runtime_error("GRAPH_ERROR_EXECUTION_IS_NOT_IMPLEMENTED_FOR_NODE_TYPE_DETAIL: " + type);
 }
 
 const GraphValue* GraphExecutor::GetVariable(const std::string& name) const

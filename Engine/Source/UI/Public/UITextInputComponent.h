@@ -85,25 +85,25 @@ namespace Engine
     {
         REFLECT_BODY()
 
-        PROPERTY(EDITABLE)
+        PROPERTY(EDITABLE, CATEGORY("CATEGORY_UI_CONTENT"), DISPLAY_NAME("PROP_UI_TEXT"))
         std::string text;
 
-        PROPERTY(EDITABLE)
+        PROPERTY(EDITABLE, CATEGORY("CATEGORY_UI_CONTENT"), DISPLAY_NAME("PROP_UI_PLACEHOLDER"))
         std::string placeholder;
 
         PROPERTY(EDITABLE, VISIBLE(false))
         std::string imeComposition;
 
-        PROPERTY(EDITABLE)
+        PROPERTY(EDITABLE, CATEGORY("CATEGORY_INTERACTION"), DISPLAY_NAME("PROP_UI_MAX_TEXT_LENGTH"))
         std::size_t maxLength = 256;
 
-        PROPERTY(EDITABLE)
+        PROPERTY(EDITABLE, CATEGORY("CATEGORY_INTERACTION"), DISPLAY_NAME("PROP_UI_TEXT_MULTILINE"))
         bool multiline = false;
 
-        PROPERTY(EDITABLE)
+        PROPERTY(EDITABLE, CATEGORY("CATEGORY_INTERACTION"), DISPLAY_NAME("PROP_UI_PASSWORD"))
         bool isPassword = false;
 
-        PROPERTY(EDITABLE)
+        PROPERTY(EDITABLE, CATEGORY("CATEGORY_INTERACTION"), DISPLAY_NAME("PROP_UI_READ_ONLY"))
         bool readOnly = false;
 
         PROPERTY(EDITABLE, VISIBLE(false))
@@ -115,16 +115,16 @@ namespace Engine
         PROPERTY(EDITABLE, VISIBLE(false))
         std::size_t selectionAnchorByteIndex = 0;
 
-        PROPERTY(EDITABLE, COLOR_PROPERTY)
+        PROPERTY(EDITABLE, COLOR_PROPERTY, CATEGORY("CATEGORY_UI_STYLE"), DISPLAY_NAME("PROP_UI_TEXT_COLOR"))
         glm::vec4 textColor{ 1.0f, 1.0f, 1.0f, 1.0f };
 
-        PROPERTY(EDITABLE, COLOR_PROPERTY)
+        PROPERTY(EDITABLE, COLOR_PROPERTY, CATEGORY("CATEGORY_UI_STYLE"), DISPLAY_NAME("PROP_UI_PLACEHOLDER_COLOR"))
         glm::vec4 placeholderColor{ 0.5f, 0.5f, 0.5f, 1.0f };
 
-        PROPERTY(EDITABLE, COLOR_PROPERTY)
+        PROPERTY(EDITABLE, COLOR_PROPERTY, CATEGORY("CATEGORY_UI_STYLE"), DISPLAY_NAME("PROP_UI_SELECTION_COLOR"))
         glm::vec4 selectionColor{ 0.26f, 0.59f, 0.98f, 0.4f };
 
-        PROPERTY(EDITABLE, COLOR_PROPERTY)
+        PROPERTY(EDITABLE, COLOR_PROPERTY, CATEGORY("CATEGORY_UI_STYLE"), DISPLAY_NAME("PROP_UI_CARET_COLOR"))
         glm::vec4 caretColor{ 1.0f, 1.0f, 1.0f, 1.0f };
 
         [[nodiscard]] bool HasSelection() const noexcept

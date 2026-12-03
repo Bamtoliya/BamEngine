@@ -1,5 +1,6 @@
 ﻿#include "MaterialEditor.h"
 #include "EditorAssetFactory.h"
+#include "NodeEditorUI.h"
 #include "AsyncResourceOpenService.h"
 #include "EditorUI.h"
 #include "ShortcutManager.h"
@@ -973,9 +974,13 @@ void MaterialEditor::DrawShaderSettings()
 	ImGui::TextDisabled("%s", LOCAL_CSTR("MaterialEditor.PassSpecificShaders"));
 
 	// 상단 컨트롤: 패스 종류 선택 및 [+ 추가] 버튼
-	constexpr const char* const passNames[] = { "Custom", "Geometry", "Lighting", "Shadow", "Forward", "ForwardTransparent", "PostProcess", "UI", "Distortion" };
+	constexpr const char* const passKeys[] = {
+		"MaterialOption.Custom", "MaterialOption.Geometry", "MaterialOption.Lighting", "MaterialOption.Shadow",
+		"MaterialOption.Forward", "MaterialOption.ForwardTransparent", "MaterialOption.PostProcess",
+		"MaterialOption.UI", "MaterialOption.Distortion"
+	};
 	ImGui::SetNextItemWidth(ImGui::GetFontSize() * 8.0f);
-	ImGui::Combo("##NewPassTypeCombo", &m_NewPassTypeIndex, passNames, IM_ARRAYSIZE(passNames));
+	LocalizedCombo("##NewPassTypeCombo", &m_NewPassTypeIndex, passKeys);
 	ImGui::SameLine();
 	if (ImGui::Button(("+ " + LOCAL("MaterialEditor.AddPassShader")).c_str()))
 	{
@@ -1008,13 +1013,13 @@ void MaterialEditor::DrawShaderSettings()
 			ImGui::PushID(static_cast<int>(entry.passType));
 
 			int pIdx = static_cast<int>(entry.passType);
-			const char* pName = (pIdx >= 0 && pIdx < IM_ARRAYSIZE(passNames)) ? passNames[pIdx] : "Unknown";
+			const auto passName = LOCAL(pIdx >= 0 && pIdx < IM_ARRAYSIZE(passKeys) ? passKeys[pIdx] : "MaterialOption.Unknown");
 
 			ImGui::Spacing();
 
 			// ── 패스 카드 헤더: 좌측 [PassName] + 우측 끝 [휴지통] ──
 			ImGui::AlignTextToFramePadding();
-			ImGui::TextColored(ImVec4(0.4f, 0.8f, 1.0f, 1.0f), "[%s]", pName);
+			ImGui::TextColored(ImVec4(0.4f, 0.8f, 1.0f, 1.0f), "[%s]", passName.c_str());
 			const bool generated = IsGraphShader(entry.vertexShader) && IsGraphShader(entry.pixelShader);
 
 			const ImGuiStyle& style = ImGui::GetStyle();
@@ -1360,12 +1365,13 @@ void MaterialEditor::DrawParameters()
 	ImGui::BeginDisabled(readOnly);
 
 	// 상단 컨트롤 행 1: 이름 + 타입 + [+ 추가]
-	constexpr const char* const typeNames[] = { "Float", "Float2", "Float3", "Float4", "Int", "Bool" };
+	constexpr const char* const typeKeys[] = { "EditorCommon.TypeFloat", "EditorCommon.TypeFloat2", "EditorCommon.TypeFloat3",
+		"EditorCommon.TypeFloat4", "EditorCommon.TypeInt", "EditorCommon.TypeBool" };
 	ImGui::SetNextItemWidth(ImGui::GetFontSize() * 7.0f);
 	ImGui::InputTextWithHint("##NewParamName", LOCAL_CSTR("MaterialEditor.ParamNameHint"), m_NewParamName, sizeof(m_NewParamName));
 	ImGui::SameLine();
 	ImGui::SetNextItemWidth(ImGui::GetFontSize() * 5.5f);
-	ImGui::Combo("##NewParamType", &m_NewParamTypeIndex, typeNames, IM_ARRAYSIZE(typeNames));
+	LocalizedCombo("##NewParamType", &m_NewParamTypeIndex, typeKeys);
 	ImGui::SameLine();
 	ImGui::BeginDisabled(HasLinkedShaderGraph() && (!CanEditShaderGraph() || !m_GraphReady));
 	if (ImGui::Button(("+ " + LOCAL("MaterialEditor.AddParam")).c_str()) && m_NewParamName[0] != '\0')
@@ -1785,7 +1791,7 @@ void MaterialEditor::DrawSelectedNodeProperties()
 		const auto name = node->Type.substr(sizeof("Variable.Get.") - 1);
 		if (const auto* variable = m_ShaderGraph.Data.FindVariable(name))
 		{
-			ImGui::TextWrapped("%s", LOCAL_FMT("GraphPanel.PinSummary", name, PinTypeName(variable->Type)).c_str());
+			ImGui::TextWrapped("%s", LOCAL_FMT("GraphPanel.PinSummary", name, LOCAL_CSTR(NodeEditorUI::PinTypeNameKey(variable->Type))).c_str());
 			const auto defaultValue = std::visit([](const auto& value) -> std::string
 			{
 				using Value = std::decay_t<decltype(value)>;
@@ -1829,7 +1835,7 @@ void MaterialEditor::DrawSelectedNodeProperties()
 
 			ImGui::PushID(pin.Key.c_str());
 			const auto label = pin.DisplayName.empty() ? pin.Key : LOCAL(pin.DisplayName);
-			EditorUI::PropertyLabel(label.c_str(), PinTypeName(pin.Type));
+			EditorUI::PropertyLabel(label.c_str(), LOCAL_CSTR(NodeEditorUI::PinTypeNameKey(pin.Type)));
 			EditorUI::PropertyValue();
 			const bool isConnected = std::any_of(links.begin(), links.end(),
 				[&](const auto& link) { return link.To.Node == node->Id && link.To.Pin == pin.Key; });
@@ -1925,7 +1931,7 @@ void MaterialEditor::DrawPinInspectorValue(const Engine::GraphNode& node, const 
 	}
 	default:
 		ImGui::AlignTextToFramePadding();
-		ImGui::TextDisabled("%s", PinTypeName(pin.Type));
+		ImGui::TextDisabled("%s", LOCAL_CSTR(NodeEditorUI::PinTypeNameKey(pin.Type)));
 		break;
 	}
 }
@@ -2090,7 +2096,7 @@ void MaterialEditor::TryLoadLinkedShaderGraph()
 	if (!LoadShaderGraph(targetPath))
 	{
 		m_ShaderGraph.ShaderBuild.StatusKey = "MaterialEditor.ShaderGraphLoadFailed";
-		m_ShaderGraph.ShaderBuild.Details = m_LastGraphDiagnostic.Message;
+		m_ShaderGraph.ShaderBuild.Details = LocalizeGraphMessage(m_LastGraphDiagnostic.Message);
 	}
 }
 
