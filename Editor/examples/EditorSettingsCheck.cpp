@@ -1,5 +1,6 @@
 ﻿#include "ConfigManager.h"
 #include "BamEditorSettingsCheck.gen.h"
+#include "AntiAliasingMode.h"
 
 #include <array>
 #include <chrono>
@@ -79,7 +80,8 @@ namespace
     bool SamePreferences(const Editor::EditorPreferences& left, const Editor::EditorPreferences& right)
     {
         return left.SchemaVersion == right.SchemaVersion && left.Language == right.Language &&
-            left.UIScale == right.UIScale && left.TargetFPS == right.TargetFPS && left.VSync == right.VSync;
+            left.UIScale == right.UIScale && left.TargetFPS == right.TargetFPS && left.VSync == right.VSync &&
+            left.TemporalAAMode == right.TemporalAAMode;
     }
 
     void CheckPreferences(const reflection::Registry& registry, const fs::path& root)
@@ -90,6 +92,7 @@ namespace
         expected.UIScale = 1.25f;
         expected.TargetFPS = 144;
         expected.VSync = false;
+        expected.TemporalAAMode = static_cast<std::int32_t>(Engine::EAntiAliasingMode::FXAA);
 
         Check(static_cast<bool>(Engine::ConfigManager::Save(expected, path, registry)),
             "Preferences save failed.");
@@ -197,7 +200,7 @@ namespace
         scene.RenderPassStates = { { L"Shadow", false }, { L"Geometry", true } };
         scene.RaytracedShadowMode = 2;
         scene.RaytracedReflectionMode = 1;
-        scene.TemporalAAMode = 2;
+        scene.TemporalAAMode = static_cast<std::int32_t>(Engine::EAntiAliasingMode::FXAA);
         scene.AmbientOcclusionMode = 3;
         scene.ProbeGIMode = 1;
 

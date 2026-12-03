@@ -1,6 +1,7 @@
 #pragma once
 
 #include "DeferredProfilePasses.h"
+#include "AntiAliasingMode.h"
 #include "DeferredSceneRenderer.h"
 #include "ScenePostProcessSettings.h"
 
@@ -24,9 +25,10 @@ namespace Client
         {
             m_SceneRenderer.SetRaytracedReflectionOverrides({ mode });
         }
-        void SetTemporalAAMode(Engine::ERaytracedShadowMode mode)
+        void SetAntiAliasingMode(Engine::EAntiAliasingMode mode)
         {
-            m_SceneRenderer.SetTemporalAAOverrides({ mode });
+            m_AntiAliasingMode = Engine::ResolveAntiAliasingMode(mode);
+            m_SceneRenderer.SetTemporalAAEnabled(m_AntiAliasingMode == Engine::EAntiAliasingMode::TAA);
         }
         void SetAmbientOcclusionMode(Engine::EAmbientOcclusionMode mode)
         {
@@ -52,6 +54,7 @@ namespace Client
         Engine::RenderPassID m_ForwardPass = Engine::INVALID_PASS_ID;
         Engine::RenderPassID m_UIPass = Engine::INVALID_PASS_ID;
         Engine::RenderPassID m_PresentPass = Engine::INVALID_PASS_ID;
+        Engine::EAntiAliasingMode m_AntiAliasingMode = Engine::EAntiAliasingMode::Off;
         bool m_UseInternalResolution = false;
         bool m_IntegerUpscale = false;
         bool m_PointUpscale = false;

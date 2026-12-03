@@ -7,6 +7,7 @@
 #include "EditorUI.h"
 #include "RaytracedShadowModeUI.h"
 #include "AmbientOcclusionModeUI.h"
+#include "AntiAliasingModeUI.h"
 #include "AssetHotReloadManager.h"
 #include "HotReloadManager.h"
 #include "PlatformPath.h"
@@ -119,8 +120,8 @@ void ProjectSettingsWidget::DrawRendering()
     {
         if (EditorUI::BeginPropertyTable("##ProjectAntiAliasingTable"))
         {
-            EditorUI::PropertyRow("GraphicsSettings.TemporalAA");
-            m_Dirty |= DrawRaytracedShadowModeCombo("###ProjectTemporalAA", m_DraftTemporalAA, "GraphicsSettings.TemporalAAHint");
+            EditorUI::PropertyRow("GraphicsSettings.AntiAliasing");
+            m_Dirty |= DrawAntiAliasingModeCombo("###ProjectTemporalAA", m_DraftTemporalAA);
             EditorUI::EndPropertyTable();
         }
         ImGui::Spacing();

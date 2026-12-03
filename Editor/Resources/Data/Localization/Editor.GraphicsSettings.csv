@@ -53,10 +53,14 @@ GraphicsSettings,ParticleSimulationDistance,Simulation Distance,시뮬레이션 
 GraphicsSettings,ParticleBudgetHint,"When the live CPU particles of all scenes reach the maximum, new emission pauses until some particles die (GPU particles and mesh-to-particles surfaces are not counted). Looping effects and emitters farther than the simulation distance from every camera stop updating. 0 = no limit.","모든 씬의 살아 있는 CPU 입자가 최대 수에 도달하면 입자가 줄어들 때까지 새 방출을 멈춥니다(GPU 입자와 메시→파티클 표면 입자는 세지 않음). 모든 카메라에서 시뮬레이션 거리보다 먼 반복 이펙트와 이미터는 갱신을 멈춥니다. 0 = 제한 없음."
 GraphicsSettings,StreamingBudgetHint,GPU memory for streamed meshes and textures. Less important ones are reduced only when the budget is exceeded.,스트리밍하는 메시와 텍스처의 GPU 메모리입니다. 한도를 넘을 때만 덜 중요한 것부터 줄입니다.
 GraphicsSettings,TargetViewport,Target Viewport,대상 뷰포트
-GraphicsSettings,TemporalAA,Temporal Anti-Aliasing (TAA),시간 누적 안티앨리어싱(TAA)
-GraphicsSettings,TemporalAAActive,Current: on,현재: 켜짐
-GraphicsSettings,TemporalAAHint,Order: project -> graphics -> viewport. Off by default. Orthographic cameras are not affected.,적용 순서: 프로젝트 → 그래픽 → 뷰포트. 기본은 꺼짐이며 직교 카메라에는 적용하지 않습니다.
-GraphicsSettings,TemporalAAInactive,Current: off,현재: 꺼짐
+GraphicsSettings,AntiAliasing,Anti-Aliasing,안티앨리어싱
+GraphicsSettings,AntiAliasingInherit,Inherit,상위 설정 따름
+GraphicsSettings,AntiAliasingTAA,Temporal (TAA),시간 누적 (TAA)
+GraphicsSettings,AntiAliasingOff,Off,끄기
+GraphicsSettings,AntiAliasingFXAA,Fast Approximate (FXAA),빠른 근사 (FXAA)
+GraphicsSettings,AntiAliasingHint,Order: project → graphics → viewport. Off by default. FXAA needs tone mapping and is skipped in pixel-perfect Game View and Client. TAA requires a perspective camera and DirectX 12.,적용 순서: 프로젝트 → 그래픽 → 뷰포트. 기본은 꺼짐입니다. FXAA는 톤 매핑이 필요하며 픽셀 퍼펙트 Game View와 Client에서는 생략합니다. TAA는 원근 카메라와 DirectX 12가 필요합니다.
+GraphicsSettings,TemporalAAActive,TAA active,TAA 활성
+GraphicsSettings,TemporalAAInactive,TAA inactive,TAA 비활성
 GraphicsSettings,Title,Graphics Settings,그래픽 설정
 GraphicsSettings,VSync,VSync,VSync
 GraphicsSettings,VSyncHint,Applies to the shared editor and PIE output. The FPS limit is separate.,에디터와 PIE가 공유하는 화면 출력에 적용됩니다. 목표 FPS 제한은 별도입니다.

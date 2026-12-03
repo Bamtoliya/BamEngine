@@ -14,7 +14,12 @@
 #include <archive/JsonArchive.h>
 
 // 슬롯 패스가 UI 패스(200)보다 먼저 실행되어야 한다.
-static_assert(PostProcessSlotPriority(PostProcessPipeline::MAX_PP_PASSES - 1) < 200u);
+static_assert(PostProcessSlotPriority(PostProcessPipeline::MAX_PP_PASSES) < 200u);
+
+namespace
+{
+	constexpr const char* ToneMappingKey = "EFFECT_POST_PROCESS_TONE_MAPPING";
+}
 
 PostProcessPipeline::~PostProcessPipeline()
 {
@@ -71,10 +76,34 @@ void PostProcessPipeline::Initialize(const wstring& prefix)
 
 	if (toneMatHandle)
 	{
-		PostProcessMaterialEffect* toneEffect = new PostProcessMaterialEffect(L"Tone Mapping (ACES)", toneMatHandle, "EFFECT_POST_PROCESS_TONE_MAPPING");
+		PostProcessMaterialEffect* toneEffect = new PostProcessMaterialEffect(L"Tone Mapping (ACES)", toneMatHandle, ToneMappingKey);
 		toneEffect->Initialize(prefix);
 		toneEffect->SetEnabled(true);
 		AddEffect(toneEffect);
+	}
+
+	const auto fxaaShader = rm.GetResourceHandle<Shader>(L"PostProcess_FXAAPS");
+	if (fxaaShader)
+	{
+		MaterialDesc desc;
+		desc.Key = L"Resources/Material/FXAAMaterial";
+		desc.VertexShaderHandle = rm.GetResourceHandle<Shader>(L"FullscreenQuadVS");
+		desc.PixelShaderHandle = fxaaShader;
+		desc.PrimaryPassType = ERenderPassType::PostProcess;
+		desc.CullMode = ECullMode::None;
+		desc.DepthMode = EDepthMode::None;
+
+		auto material = rm.GetResourceHandle<Material>(desc.Key);
+		if (!material)
+		{
+			if (auto* created = Material::Create(&desc))
+				material = rm.AddResource<Material>(desc.Key, created);
+		}
+		if (material)
+		{
+			m_FXAAEffect = std::make_unique<PostProcessMaterialEffect>(L"FXAA", material);
+			m_FXAAEffect->Initialize(prefix);
+		}
 	}
 
 	// 3. 화면 공간 깊이·노멀 아웃라인 등록 (톤매핑 이후, 스타일/색보정 이전)
@@ -294,6 +323,15 @@ void PostProcessPipeline::PrepareResources(uint32 width, uint32 height)
 			vec4(0.0f, 0.f, 0.f, -1.f), PostProcessSlotPriority(pi), ERenderSortType::None, ERenderPassType::PostProcess, EBlendMode::None);
 		m_PassIDs.push_back(rpID);
 	}
+	if (m_FXAAEffect)
+	{
+		m_FXAAPassID = rpMgr.RegisterRenderPass(
+			m_Prefix + L"_FXAAPass", { m_PPRTNames[0] }, L"",
+			ERenderPassLoadOperation::RPLO_Load, ERenderPassStoreOperation::RPSO_Store,
+			ERenderPassLoadOperation::RPLO_Load, ERenderPassStoreOperation::RPSO_Store,
+			vec4(0.0f, 0.0f, 0.0f, -1.0f), PostProcessSlotPriority(MAX_PP_PASSES), ERenderSortType::None,
+			ERenderPassType::PostProcess, EBlendMode::None);
+	}
 }
 
 EResult PostProcessPipeline::Resize(uint32 width, uint32 height)
@@ -373,7 +411,7 @@ bool PostProcessPipeline::UsesTranslucentDepth() const
 	return false;
 }
 
-wstring PostProcessPipeline::Execute(f32 dt, const wstring& inputRT)
+wstring PostProcessPipeline::Execute(f32 dt, const wstring& inputRT, bool useFXAA)
 {
 	// 장면 입력은 이번 Execute에만 쓴다. 넘기지 않은 프레임에 오래된 G-Buffer 이름을 읽지 않게 한다.
 	const bool hasSceneInputs = m_HasSceneInputs && m_SceneInputs.IsValid();
@@ -397,6 +435,7 @@ wstring PostProcessPipeline::Execute(f32 dt, const wstring& inputRT)
 	const PostProcessSceneInputs* sceneInputs = hasSceneInputs ? &m_SceneInputs : nullptr;
 	vector<RenderPassID> prePasses;
 	bool priorityChanged = false;
+	bool toneMapped = false;
 	wstring currentRT = inputRT;
 	uint32 slot = 0;
 
@@ -437,7 +476,23 @@ wstring PostProcessPipeline::Execute(f32 dt, const wstring& inputRT)
 			continue;
 
 		currentRT = writeRT;
+		if (effect->WritesHdr())
+			toneMapped = false;
+		else if (effect->GetDisplayNameKey() == ToneMappingKey)
+			toneMapped = true;
 		++slot;
+	}
+
+	// 장면 프리셋의 효과 순서와 무관하게 UI 합성 전에 톤매핑된 결과만 필터링한다.
+	if (useFXAA && toneMapped && m_FXAAEffect)
+	{
+		if (auto* pass = passes.GetRenderPassByID(m_FXAAPassID); pass && pass->IsEnabled())
+		{
+			const auto& writeRT = m_PPRTNames[currentRT == m_PPRTNames[0] ? 1 : 0];
+			pass->SetColorAttachments({ writeRT });
+			if (IsSuccess(m_FXAAEffect->SubmitPass(dt, m_FXAAPassID, currentRT)))
+				currentRT = writeRT;
+		}
 	}
 
 	// 정렬은 등록 때만 하므로 우선순위를 바꾼 프레임에만 다시 정렬한다.
@@ -454,8 +509,12 @@ void PostProcessPipeline::Free()
 		auto& passes = RenderPassManager::Get();
 		for (const auto pass : m_PassIDs)
 			passes.RemoveRenderPass(pass);
+		if (m_FXAAPassID != INVALID_PASS_ID)
+			passes.RemoveRenderPass(m_FXAAPassID);
 	}
 	m_PassIDs.clear();
+	m_FXAAPassID = INVALID_PASS_ID;
+	m_FXAAEffect.reset();
 
 	for (auto* effect : m_Effects)
 	{

@@ -2405,7 +2405,7 @@ CameraBuffer Engine::DeferredSceneRenderer::PrepareTemporalAA(const CameraBuffer
 	auto* transparent = rpm.GetRenderPassByID(passes.ForwardTransparent);
 	const auto* geometry = rpm.GetRenderPassByID(passes.Geometry);
 	const auto* lighting = rpm.GetRenderPassByID(passes.Lighting);
-	if (!scene || !passes.AcceptSceneMeshes || !ResolveRaytracedShadow(false, m_TemporalAAOverrides) || !SupportsTemporalAA(camera) ||
+	if (!scene || !passes.AcceptSceneMeshes || !m_TemporalAAEnabled || !SupportsTemporalAA(camera) ||
 		renderer.GetRHIType() != ERHIType::DirectX12 || !geometry || !geometry->IsEnabled() || !lighting || !lighting->IsEnabled() ||
 		!transparent || transparent->GetRenderTargetCount() == 0u || !transparent->HasPrePassCopy())
 		return disable();

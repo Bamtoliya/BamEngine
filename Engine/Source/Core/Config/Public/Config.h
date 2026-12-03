@@ -54,7 +54,7 @@ namespace Engine
         PROPERTY(META("Optional", true))
         std::int32_t RaytracedReflectionMode = 0;
 
-        // 시간 누적 안티앨리어싱(TAA): 0·2 끄기, 1 켜기 (Engine::ERaytracedShadowMode)
+        // 기존 저장 키. 안티앨리어싱: 0 기본(끄기), 1 TAA, 2 끄기, 3 FXAA.
         PROPERTY(META("Optional", true))
         std::int32_t TemporalAAMode = 0;
 

@@ -157,7 +157,7 @@ Engine::EResult Client::ClientGameRuntime::Initialize(const Engine::RendererDesc
     Engine::ParticleSystem::SetScaleBudget(static_cast<Engine::uint32>((std::max)(m_ProjectSettings.ParticleMaxCpuParticles, 0)), static_cast<float>((std::max)(m_ProjectSettings.ParticleSimulationDistance, 0)));
     m_RenderPipeline.SetRaytracedShadowMode(Engine::ToRaytracedShadowMode(m_ProjectSettings.RaytracedShadowMode));
     m_RenderPipeline.SetRaytracedReflectionMode(Engine::ToRaytracedShadowMode(m_ProjectSettings.RaytracedReflectionMode));
-    m_RenderPipeline.SetTemporalAAMode(Engine::ToRaytracedShadowMode(m_ProjectSettings.TemporalAAMode));
+    m_RenderPipeline.SetAntiAliasingMode(Engine::ToAntiAliasingMode(m_ProjectSettings.TemporalAAMode));
     m_RenderPipeline.SetAmbientOcclusionMode(Engine::ToAmbientOcclusionMode(m_ProjectSettings.AmbientOcclusionMode));
     m_RenderPipeline.SetProbeGIMode(Engine::ToRaytracedShadowMode(m_ProjectSettings.ProbeGIMode));
     {

@@ -54,6 +54,7 @@
 #include "ContentBrowserDragPayload.h"
 #include "RaytracedShadowModeUI.h"
 #include "AmbientOcclusionModeUI.h"
+#include "AntiAliasingModeUI.h"
 #include "RHI.h"
 #include "FileDialogs.h"
 #include "IBLManager.h"
@@ -321,7 +322,7 @@ void SceneViewportPanel::RestoreViewportState(const ViewportWorkspace& state)
 
 	m_Pipeline.SetRaytracedShadowMode(Engine::ToRaytracedShadowMode(state.RaytracedShadowMode));
 	m_Pipeline.SetRaytracedReflectionMode(Engine::ToRaytracedShadowMode(state.RaytracedReflectionMode));
-	m_Pipeline.SetTemporalAAMode(Engine::ToRaytracedShadowMode(state.TemporalAAMode));
+	m_Pipeline.SetAntiAliasingMode(Engine::ToAntiAliasingMode(state.TemporalAAMode));
 	m_Pipeline.SetAmbientOcclusionMode(Engine::ToAmbientOcclusionMode(state.AmbientOcclusionMode));
 	m_Pipeline.SetProbeGIMode(Engine::ToRaytracedShadowMode(state.ProbeGIMode));
 }
@@ -341,7 +342,7 @@ ViewportWorkspace SceneViewportPanel::CaptureViewportState() const
 
 	state.RaytracedShadowMode = static_cast<int32>(m_Pipeline.GetRaytracedShadowMode());
 	state.RaytracedReflectionMode = static_cast<int32>(m_Pipeline.GetRaytracedReflectionMode());
-	state.TemporalAAMode = static_cast<int32>(m_Pipeline.GetTemporalAAMode());
+	state.TemporalAAMode = static_cast<int32>(m_Pipeline.GetAntiAliasingMode());
 	state.AmbientOcclusionMode = static_cast<int32>(m_Pipeline.GetAmbientOcclusionMode());
 	state.ProbeGIMode = static_cast<int32>(m_Pipeline.GetProbeGIMode());
 	return state;
@@ -984,18 +985,21 @@ void SceneViewportPanel::DrawRenderPassMenu()
 		}
 		if (!supportsReflection && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
 			ImGui::SetTooltip("%s", LOCAL_CSTR("GraphicsSettings.RaytracedReflectionUnsupported"));
-		if (ImGui::BeginMenu(LOCAL_LABEL("GraphicsSettings.TemporalAA").c_str()))
+		if (ImGui::BeginMenu(LOCAL_LABEL("GraphicsSettings.AntiAliasing").c_str()))
 		{
-			const auto current = m_Pipeline.GetTemporalAAMode();
-			for (int32 index = 0; index < IM_ARRAYSIZE(RaytracedShadowModeKeys); ++index)
+			const auto current = m_Pipeline.GetAntiAliasingMode();
+			for (int32 index = 0; index < IM_ARRAYSIZE(AntiAliasingModeKeys); ++index)
 			{
-				const auto mode = Engine::ToRaytracedShadowMode(index);
-				if (ImGui::MenuItem(LOCAL_LABEL(RaytracedShadowModeKeys[index]).c_str(), nullptr, current == mode))
-					m_Pipeline.SetTemporalAAMode(mode);
+				const auto mode = Engine::ToAntiAliasingMode(index);
+				if (ImGui::MenuItem(LOCAL_LABEL(AntiAliasingModeKeys[index]).c_str(), nullptr, current == mode))
+					m_Pipeline.SetAntiAliasingMode(mode);
 			}
-			ImGui::Separator();
-			ImGui::TextDisabled("%s", LOCAL_CSTR(m_Pipeline.IsTemporalAAActive() ?
-				"GraphicsSettings.TemporalAAActive" : "GraphicsSettings.TemporalAAInactive"));
+			if (!m_Pipeline.UsesFXAA())
+			{
+				ImGui::Separator();
+				ImGui::TextDisabled("%s", LOCAL_CSTR(m_Pipeline.IsTemporalAAActive() ?
+					"GraphicsSettings.TemporalAAActive" : "GraphicsSettings.TemporalAAInactive"));
+			}
 			ImGui::EndMenu();
 		}
 		// 확인용 화면이라 저장하지 않는다. 켜면 알파 반투명 메시를 정렬 없이 평균으로 합성한다.
@@ -1777,7 +1781,7 @@ void SceneViewportPanel::SubmitPostProcessPass(f32 dt, uint32& slot, std::wstrin
 				continue;
 
 			if (SyncPostProcess(*activeScene, entity, source))
-				currentRT = m_PostProcessChain.ExecuteChain(dt, currentRT);
+				currentRT = m_PostProcessChain.ExecuteChain(dt, currentRT, m_Pipeline.UsesFXAA());
 
 			return;
 		}
@@ -1802,7 +1806,7 @@ void SceneViewportPanel::SubmitPostProcessPass(f32 dt, uint32& slot, std::wstrin
 
 	// 씬에 활성화된 PostProcessComponent가 없더라도, 선형 HDR 버퍼의 안전한 변환을 위해 기본 톤매핑 체인을 실행
 	if (m_PostProcessStateUsable)
-		currentRT = m_PostProcessChain.ExecuteChain(dt, currentRT);
+		currentRT = m_PostProcessChain.ExecuteChain(dt, currentRT, m_Pipeline.UsesFXAA());
 }
 void SceneViewportPanel::SubmitUIOverlayPass(const wstring& currentRT)
 {
@@ -3541,7 +3545,7 @@ void SceneViewportPanel::RequestHDRCaptureFromCurrentLocation()
 	}
 
 	// 단발 6면 캡처에서 시간 누적 지터·이력 잔상을 방지하기 위해 TAA 및 시간 누적 기반 패스를 끈다.
-	m_HDRCapture.Pipeline.SetTemporalAAMode(Engine::ERaytracedShadowMode::Off);
+	m_HDRCapture.Pipeline.SetAntiAliasingMode(Engine::EAntiAliasingMode::Off);
 	m_HDRCapture.Pipeline.SetRaytracedReflectionMode(Engine::ERaytracedShadowMode::Off);
 	m_HDRCapture.Pipeline.SetAmbientOcclusionMode(Engine::EAmbientOcclusionMode::Off);
 

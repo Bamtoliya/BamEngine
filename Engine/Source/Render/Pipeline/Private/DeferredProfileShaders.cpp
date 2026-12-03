@@ -30,6 +30,7 @@ std::vector<Engine::DeferredProfileShader> Engine::GetDeferredProfileShaders(con
 	{
 		shaders.insert(shaders.end(), {
 			{ L"PostProcess_ToneMappingPS", L"postprocess_tonemappingPS.cso", Stage::Fragment },
+			{ L"PostProcess_FXAAPS", L"postprocess_fxaaPS.cso", Stage::Fragment },
 			{ L"PostProcess_ColorAdjustmentsPS", L"colorAdjustmentsPS.cso", Stage::Fragment },
 			{ L"PostProcess_VignettePS", L"vignettePS.cso", Stage::Fragment },
 			{ L"PostProcess_ChromaticAberrationPS", L"chromaticAberrationPS.cso", Stage::Fragment },

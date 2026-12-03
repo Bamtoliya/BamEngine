@@ -2,6 +2,7 @@
 
 #include "PostProcessInterface.h"
 #include <archive/ArchiveInterface.h>
+#include <memory>
 
 BEGIN(Engine)
 
@@ -25,7 +26,7 @@ public:
 
 	// 장면 입력은 다음 Execute 한 번에만 쓰이고 지워진다. 매 프레임 Execute 전에 넘긴다.
 	void SetSceneInputs(const PostProcessSceneInputs& inputs) { m_SceneInputs = inputs; m_HasSceneInputs = true; }
-	wstring Execute(f32 dt, const wstring& inputRT);
+	wstring Execute(f32 dt, const wstring& inputRT, bool useFXAA = false);
 	// 켜진 효과 중 반투명 깊이를 읽는 것이 있는가. 장면을 그리기 전에 부르며, 켜고 끈 직후 한 프레임은 이전 설정을 따른다.
 	bool UsesTranslucentDepth() const;
 	void AddEffect(IPostProcessEffect* effect);
@@ -62,6 +63,8 @@ private:
 	wstring m_Prefix;
 	vector<IPostProcessEffect*> m_Effects;
 	vector<RenderPassID> m_PassIDs;
+	std::unique_ptr<IPostProcessEffect> m_FXAAEffect;
+	RenderPassID m_FXAAPassID = INVALID_PASS_ID;
 	wstring m_PPRTNames[2];
 	wstring m_HdrRTNames[2];
 	const void* m_HistoryScene = nullptr;

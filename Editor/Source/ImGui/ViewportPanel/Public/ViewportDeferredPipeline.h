@@ -1,6 +1,7 @@
 ﻿#pragma once
 
 #include "Editor_Includes.h"
+#include "AntiAliasingMode.h"
 #include "RenderPassTypes.h"
 #include "CameraBuffer.h"
 #include "DeferredProfilePasses.h"
@@ -39,8 +40,9 @@ public:
 	void SetRaytracedReflectionMode(Engine::ERaytracedShadowMode mode) { m_RaytracedReflectionMode = mode; }
 	[[nodiscard]] Engine::ERaytracedShadowMode GetRaytracedReflectionMode() const { return m_RaytracedReflectionMode; }
 	[[nodiscard]] bool IsRaytracedReflectionActive() const { return m_SceneRenderer.IsRaytracedReflectionActive(); }
-	void SetTemporalAAMode(Engine::ERaytracedShadowMode mode) { m_TemporalAAMode = mode; }
-	[[nodiscard]] Engine::ERaytracedShadowMode GetTemporalAAMode() const { return m_TemporalAAMode; }
+	void SetAntiAliasingMode(Engine::EAntiAliasingMode mode) { m_AntiAliasingMode = mode; }
+	[[nodiscard]] Engine::EAntiAliasingMode GetAntiAliasingMode() const { return m_AntiAliasingMode; }
+	[[nodiscard]] bool UsesFXAA() const { return m_EffectiveAntiAliasingMode == Engine::EAntiAliasingMode::FXAA; }
 	[[nodiscard]] bool IsTemporalAAActive() const { return m_SceneRenderer.IsTemporalAAActive(); }
 	// 알파 반투명 메시를 정렬 없이 가중 평균으로 합성한다. 뷰포트 확인용이라 저장하지 않는다.
 	void SetOrderIndependentTransparency(bool enabled) { m_OrderIndependentTransparency = enabled; }
@@ -100,7 +102,8 @@ private:
 	bool m_AcceptSceneMeshes = true;
 	Engine::ERaytracedShadowMode m_RaytracedShadowMode = Engine::ERaytracedShadowMode::Inherit;
 	Engine::ERaytracedShadowMode m_RaytracedReflectionMode = Engine::ERaytracedShadowMode::Inherit;
-	Engine::ERaytracedShadowMode m_TemporalAAMode = Engine::ERaytracedShadowMode::Inherit;
+	Engine::EAntiAliasingMode m_AntiAliasingMode = Engine::EAntiAliasingMode::Inherit;
+	Engine::EAntiAliasingMode m_EffectiveAntiAliasingMode = Engine::EAntiAliasingMode::Off;
 	bool m_OrderIndependentTransparency = false;
 	Engine::EAmbientOcclusionMode m_AmbientOcclusionMode = Engine::EAmbientOcclusionMode::Inherit;
 	Engine::ERaytracedShadowMode m_ProbeGIMode = Engine::ERaytracedShadowMode::Inherit;

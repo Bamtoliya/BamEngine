@@ -262,8 +262,8 @@ void ViewportDeferredPipeline::Submit(const CameraBuffer& cameraBuffer, Engine::
 	overrides.Viewport = m_RaytracedShadowMode;
 	Engine::RaytracedShadowOverrides reflectionOverrides;
 	reflectionOverrides.Viewport = m_RaytracedReflectionMode;
-	Engine::RaytracedShadowOverrides temporalOverrides;
-	temporalOverrides.Viewport = m_TemporalAAMode;
+	auto projectAA = Engine::EAntiAliasingMode::Inherit;
+	auto graphicsAA = Engine::EAntiAliasingMode::Inherit;
 	Engine::AmbientOcclusionOverrides occlusionOverrides;
 	occlusionOverrides.Viewport = m_AmbientOcclusionMode;
 	Engine::RaytracedShadowOverrides probeGIOverrides;
@@ -275,8 +275,8 @@ void ViewportDeferredPipeline::Submit(const CameraBuffer& cameraBuffer, Engine::
 		overrides.Graphics = Engine::ToRaytracedShadowMode(settings.GetPreferences().RaytracedShadowMode);
 		reflectionOverrides.Project = Engine::ToRaytracedShadowMode(settings.GetProjectSettings().RaytracedReflectionMode);
 		reflectionOverrides.Graphics = Engine::ToRaytracedShadowMode(settings.GetPreferences().RaytracedReflectionMode);
-		temporalOverrides.Project = Engine::ToRaytracedShadowMode(settings.GetProjectSettings().TemporalAAMode);
-		temporalOverrides.Graphics = Engine::ToRaytracedShadowMode(settings.GetPreferences().TemporalAAMode);
+		projectAA = Engine::ToAntiAliasingMode(settings.GetProjectSettings().TemporalAAMode);
+		graphicsAA = Engine::ToAntiAliasingMode(settings.GetPreferences().TemporalAAMode);
 		occlusionOverrides.Project = Engine::ToAmbientOcclusionMode(settings.GetProjectSettings().AmbientOcclusionMode);
 		occlusionOverrides.Graphics = Engine::ToAmbientOcclusionMode(settings.GetPreferences().AmbientOcclusionMode);
 		probeGIOverrides.Project = Engine::ToRaytracedShadowMode(settings.GetProjectSettings().ProbeGIMode);
@@ -284,7 +284,8 @@ void ViewportDeferredPipeline::Submit(const CameraBuffer& cameraBuffer, Engine::
 	}
 	m_SceneRenderer.SetRaytracedShadowOverrides(overrides);
 	m_SceneRenderer.SetRaytracedReflectionOverrides(reflectionOverrides);
-	m_SceneRenderer.SetTemporalAAOverrides(temporalOverrides);
+	m_EffectiveAntiAliasingMode = Engine::ResolveAntiAliasingMode(projectAA, graphicsAA, m_AntiAliasingMode);
+	m_SceneRenderer.SetTemporalAAEnabled(m_EffectiveAntiAliasingMode == Engine::EAntiAliasingMode::TAA);
 	m_SceneRenderer.SetAmbientOcclusionOverrides(occlusionOverrides);
 	m_SceneRenderer.SetProbeGIOverrides(probeGIOverrides);
 	m_SceneRenderer.SetOrderIndependentTransparency(m_OrderIndependentTransparency);

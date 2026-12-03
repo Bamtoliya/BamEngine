@@ -48,7 +48,7 @@ namespace Editor
         // 0 프로젝트 설정 따름, 1 켜기, 2 끄기 (Engine::ERaytracedShadowMode)
         PROPERTY(META("Optional", true))
             std::int32_t RaytracedReflectionMode = 0;
-        // 0 프로젝트 설정 따름, 1 켜기, 2 끄기 (Engine::ERaytracedShadowMode)
+        // 기존 저장 키. 0 상위 설정 따름, 1 TAA, 2 끄기, 3 FXAA.
         PROPERTY(META("Optional", true))
             std::int32_t TemporalAAMode = 0;
         // 0 프로젝트 설정 따름, 1 끄기, 2 화면 공간, 3 레이트레이싱 (Engine::EAmbientOcclusionMode)
@@ -180,7 +180,7 @@ namespace Editor
         PROPERTY(META("Optional", true))
         std::int32_t RaytracedReflectionMode = 0;
 
-        // 0 그래픽 설정 따름, 1 켜기, 2 끄기 (Engine::ERaytracedShadowMode)
+        // 기존 저장 키. 0 상위 설정 따름, 1 TAA, 2 끄기, 3 FXAA.
         PROPERTY(META("Optional", true))
         std::int32_t TemporalAAMode = 0;
 

@@ -1,5 +1,6 @@
 ﻿#include "EditorSettingsService.h"
 #include "AmbientOcclusion.h"
+#include "AntiAliasingMode.h"
 #include "RaytracedShadowSettings.h"
 
 #include "ImGuiManager.h"
@@ -942,7 +943,7 @@ EditorSettingsChangeResult EditorSettingsService::SetEditorRaytracedReflectionMo
 
 EditorSettingsChangeResult EditorSettingsService::SetEditorTemporalAAMode(std::int32_t mode)
 {
-    if (!Engine::IsValidRaytracedShadowMode(mode))
+    if (!Engine::IsValidAntiAliasingMode(mode))
         return {};
 
     EditorPreferences candidate = m_EditorPreferences;

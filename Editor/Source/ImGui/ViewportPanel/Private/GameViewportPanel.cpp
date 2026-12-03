@@ -136,7 +136,7 @@ void GameViewportPanel::Update(f32 dt)
 		m_PostProcessChain.GetPipeline().SetSceneInputs({ m_Pipeline.GetPositionRTName(), m_Pipeline.GetDiffuseRTName(), *cameraBuffer,
 			m_CameraDepthOfField, m_Pipeline.GetNormalRTName(), m_Pipeline.GetTranslucentDepthRTName(),
 			m_Pipeline.GetShadowDepthRTName(), activeScene });
-		currentRT = m_PostProcessChain.ExecuteChain(dt, currentRT);
+		currentRT = m_PostProcessChain.ExecuteChain(dt, currentRT, m_Pipeline.UsesFXAA() && !m_UsePixelPerfectView);
 	}
 	RenderPassManager::Get().GetRenderPassByID(m_UIOverlayPassID)->SetColorAttachments({ currentRT });
 	m_DisplayRTName = currentRT;

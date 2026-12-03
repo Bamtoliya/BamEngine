@@ -234,6 +234,12 @@ When adding or moving a binding:
 | `t0`~`t4`, `s0`, `space3` | `temporalAAPS` | 디퓨즈, 장면 색 복사본, 이전 결과, 모션 벡터, 위치 |
 | `b1, space3` | `infiniteGridPS` | `GridDepthParams` 16바이트. 깊이 타깃의 TAA 지터(NDC), 끄면 0 |
 
+### FXAA 바인딩
+
+| 바인딩 | 셰이더 | 내용 |
+| --- | --- | --- |
+| `t0, s0, space3` | `postprocess_fxaaPS` | 톤 매핑 후 감마 인코딩된 장면 색과 Linear Clamp 샘플러. 텍셀 크기는 입력 텍스처에서 얻는다. |
+
 ### 지형 바인딩
 
 | 바인딩 | 셰이더 | 내용 |

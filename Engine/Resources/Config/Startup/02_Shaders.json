@@ -101,6 +101,14 @@
             "UniformBuffers": 1
         },
         {
+            "Key": "PostProcess_FXAAPS",
+            "DxilPath": "Engine://Shader/bin/dxil/postprocess_fxaaPS.cso",
+            "SpirvPath": "Engine://Shader/bin/spirv/postprocess_fxaaPS.spv",
+            "Type": "Fragment",
+            "EntryPoint": "main",
+            "Samplers": 1
+        },
+        {
             "Key": "PostProcess_VignettePS",
             "DxilPath": "Engine://Shader/bin/dxil/vignettePS.cso",
             "SpirvPath": "Engine://Shader/bin/spirv/vignettePS.spv",

@@ -84,7 +84,7 @@ public:
 	void SetRaytracedReflectionOverrides(const RaytracedShadowOverrides& overrides) { m_RaytracedReflectionOverrides = overrides; }
 	bool IsRaytracedReflectionActive() const { return m_RaytracedReflectionActive; }
 	// 시간 누적 안티앨리어싱도 기본이 꺼짐이고 같은 순서로 덮어쓴다.
-	void SetTemporalAAOverrides(const RaytracedShadowOverrides& overrides) { m_TemporalAAOverrides = overrides; }
+	void SetTemporalAAEnabled(bool enabled) { m_TemporalAAEnabled = enabled; }
 	bool IsTemporalAAActive() const { return m_TemporalAAActive; }
 	// 프로브 GI도 기본이 꺼짐이고 같은 순서로 덮어쓴다. 켜져 있어도 활성 ProbeGIVolumeComponent가 없거나 장치가 반사를 지원하지 않으면 쓰지 않는다.
 	// 프로브를 광선으로 갱신해 아틀라스(렌더 타깃 목록의 <위치 타깃>_ProbeGIIrradiance·_ProbeGIDistance)에 쓰고,
@@ -217,7 +217,7 @@ private:
 	bool m_ProbeGIDistanceShaderMissing = false;
 	bool m_ProbeGIFailureLogged = false;
 
-	RaytracedShadowOverrides m_TemporalAAOverrides;
+	bool m_TemporalAAEnabled = false;
 	bool m_TemporalAAActive = false;
 	vec2 m_TemporalJitterNDC{ 0.0f };
 	// 움직인 물체의 이동량, 이전 결과(두 장을 번갈아 쓴다)

@@ -1,5 +1,6 @@
 ﻿#include "GraphicSettingsWidget.h"
 #include "AmbientOcclusionModeUI.h"
+#include "AntiAliasingModeUI.h"
 #include "EditorUI.h"
 #include "Application.h"
 #include "EditorSettingsService.h"
@@ -258,8 +259,8 @@ void GraphicSettingsWidget::Draw()
     {
         if (EditorUI::BeginPropertyTable("##GraphicAntiAliasingTable", tableStyle))
         {
-            EditorUI::PropertyRow("GraphicsSettings.TemporalAA");
-            m_TemporalAADirty |= DrawRaytracedShadowModeCombo("###TemporalAA", m_DraftTemporalAA, "GraphicsSettings.TemporalAAHint");
+            EditorUI::PropertyRow("GraphicsSettings.AntiAliasing");
+            m_TemporalAADirty |= DrawAntiAliasingModeCombo("###TemporalAA", m_DraftTemporalAA);
             EditorUI::EndPropertyTable();
         }
         ImGui::Spacing();

@@ -193,7 +193,7 @@ void Client::ClientRenderPipeline::Submit(const CameraBuffer& camera, Engine::Sc
         const auto& inputs = m_Passes.GetLightingInputs();
         m_PostProcess.SetSceneInputs({ inputs[4], inputs[0], camera, depthOfField, inputs[1],
             m_SceneRenderer.GetTranslucentDepthRTName(), inputs.back(), &scene });
-        color = m_PostProcess.Execute(dt, color);
+        color = m_PostProcess.Execute(dt, color, m_AntiAliasingMode == EAntiAliasingMode::FXAA && !pixelPerfect);
     }
 
     auto* ui = passes.GetRenderPassByID(m_UIPass);

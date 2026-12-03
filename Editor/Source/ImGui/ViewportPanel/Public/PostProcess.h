@@ -30,7 +30,7 @@ public:
     EResult Resize(uint32 width, uint32 height) { return m_Pipeline.Resize(width, height); }
 
 	// 입력 RT를 받아 최종 출력 RT 반환
-	wstring ExecuteChain(f32 dt, const wstring& inputRT) { return m_Pipeline.Execute(dt, inputRT); }
+	wstring ExecuteChain(f32 dt, const wstring& inputRT, bool useFXAA = false) { return m_Pipeline.Execute(dt, inputRT, useFXAA); }
 	void DrawImGuiMenu();
 
 	Engine::PostProcessPipeline& GetPipeline() { return m_Pipeline; }

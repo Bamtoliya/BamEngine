@@ -2,6 +2,13 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-03] 공간 안티앨리어싱 FXAA
+
+- Scene View, Game View, 네이티브 Client의 장면 후처리에 FXAA를 연결했다. 톤 매핑 뒤, UI와 격자 합성 앞에서 기존 LDR 타깃을 교대로 사용한다. 픽셀 퍼펙트 Game View와 Client는 FXAA를 건너뛴다.
+- 프로젝트·에디터 그래픽·Scene View의 선택 항목에 FXAA를 추가했다. 기존 저장 키와 값 0~2를 보존하며 FXAA는 3이다. 한·영 문구는 원본 CSV에 추가했다.
+- 셰이더 등록, 패스 순서, 모드 우선순위 및 저장 경로를 정적으로 대조했다. `TemporalAACheck`에 저장값과 우선순위 검사를, `EditorSettingsCheck`에 FXAA 저장·복원 사례를 추가했다.
+- 2026-12-04 사용자는 FXAA 결과에 만족한다고 확인했다. 사용자가 확인한 화면 범위와 빌드·CTest·Client 개별 결과는 보고되지 않았다. 다른 AA 기법은 현재 방식으로 해결하기 어려운 문제가 나타날 때 다시 검토한다. [렌더링 계획](RenderingDevelopmentPlan.md#fxaa)
+
 ### [2026-12-03] 파티클 상호작용 후속 1~5단계
 
 - 1단계 결함·계약 정리: 수명이 다한 입자의 사망 이벤트를 `OnParentDeath` 자식에 연결하고, 레이캐스트 충돌에 프레임당 상한(`maxCollisionChecksPerFrame`)을 두었다. 이벤트 자식이 있는 이미터는 CPU로 돈다. 파티클·복합 VFX가 붙은 계층 루트의 히트스톱 배율을 따르고, 소켓 부착 대상도 루트 탐색에 포함한다. 액션 타임라인의 파티클 종료 판정을 재생 길이·`stopEmission` 기준으로 고쳤다.

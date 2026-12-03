@@ -1,6 +1,7 @@
 ﻿#include "MotionHistory.h"
 #include "RenderCommands.h"
 #include "TemporalAA.h"
+#include "AntiAliasingMode.h"
 
 #include <glm/gtc/matrix_transform.hpp>
 #include <algorithm>
@@ -12,6 +13,15 @@ using namespace Engine;
 
 namespace
 {
+    using AA = EAntiAliasingMode;
+    static_assert(ToAntiAliasingMode(0) == AA::Inherit && ToAntiAliasingMode(1) == AA::TAA);
+    static_assert(ToAntiAliasingMode(2) == AA::Off && ToAntiAliasingMode(3) == AA::FXAA);
+    static_assert(ToAntiAliasingMode(-1) == AA::Inherit && ToAntiAliasingMode(4) == AA::Inherit);
+    static_assert(ResolveAntiAliasingMode(AA::Inherit) == AA::Off);
+    static_assert(ResolveAntiAliasingMode(AA::FXAA) == AA::FXAA);
+    static_assert(ResolveAntiAliasingMode(AA::TAA, AA::FXAA) == AA::FXAA);
+    static_assert(ResolveAntiAliasingMode(AA::TAA, AA::FXAA, AA::Off) == AA::Off);
+
     int g_Failures = 0;
 
     void Expect(bool condition, const char* message)
