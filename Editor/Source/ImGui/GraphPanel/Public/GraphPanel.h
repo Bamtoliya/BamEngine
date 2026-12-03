@@ -135,6 +135,7 @@ private:
 	void DrawDiagnostics();
 	void DrawStatus();
 	static bool DrawValue(Engine::EGraphPinType type, Engine::GraphValue& value);
+	static bool DrawAssetPinValue(const Engine::GraphPin& pin, Engine::GraphValue& value, float width, bool inCanvas);
 	static Engine::GraphValue MakeDefaultValue(Engine::EGraphPinType type);
 #pragma endregion
 

@@ -81,9 +81,11 @@ namespace Editor
 		}
 	}
 
-	bool DrawInspectorAssetPathPicker(const std::string& current, std::string& selected, const AssetPathPickerDesc& desc, bool canEdit)
+	bool DrawInspectorAssetPathPicker(const std::string& current, std::string& selected, const AssetPathPickerDesc& desc,
+		bool canEdit, const AssetPathPickerOptions& options)
 	{
-		ImGui::PushID(&current);
+		if (options.Id) ImGui::PushID(options.Id);
+		else ImGui::PushID(&current);
 
 		bool picked = false;
 		const auto errorId = ImGui::GetID("DropFailed");
@@ -96,8 +98,7 @@ namespace Editor
 		const float thumbnailSize = ImGui::GetTextLineHeight() * 2.0f + style.ItemInnerSpacing.y;
 		const float fieldHeight = thumbnailSize + style.FramePadding.y * 2.0f;
 
-		if (ImGui::Button("###PathPickerButton", ImVec2(-1.0f, fieldHeight)))
-			ImGui::OpenPopup("PathChoices");
+		const bool openPopup = ImGui::Button("###PathPickerButton", ImVec2(options.Width, fieldHeight));
 
 		const bool fieldHovered = ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled);
 		if (!current.empty() && fieldHovered && InputManager::Get().IsMouseButtonDoubleClicked(EMouseButton::Left))
@@ -128,6 +129,8 @@ namespace Editor
 			ImGui::EndDragDropTarget();
 		}
 
+		if (options.SetPopupOverlay) options.SetPopupOverlay(true);
+		if (openPopup) ImGui::OpenPopup("PathChoices");
 		if (!current.empty())
 			Detail::DrawResourceContextMenu(resolved);
 
@@ -164,7 +167,8 @@ namespace Editor
 			if (entriesChanged || s_LastQuery != s_SearchBuffer)
 			{
 				s_LastQuery = s_SearchBuffer;
-				const std::string query = Engine::ToLowerStr(s_LastQuery);
+				std::string query = Engine::ToLowerStr(s_LastQuery);
+				std::replace(query.begin(), query.end(), '\\', '/');
 				s_Filtered.clear();
 				for (size_t i = 0; i < s_Entries.size(); ++i)
 				{
@@ -239,6 +243,7 @@ namespace Editor
 			ImGui::EndPopup();
 		}
 
+		if (options.SetPopupOverlay) options.SetPopupOverlay(false);
 		ImGui::EndDisabled();
 		ImGui::GetStateStorage()->SetBool(errorId, failed);
 		if (failed)

@@ -1,6 +1,7 @@
 #include "GraphReflection.h"
 #include "GraphValue.h"
 #include <reflection/Registry.h>
+#include <utility>
 
 namespace
 {
@@ -142,7 +143,7 @@ GraphDiagnostic RegisterFunction(GraphRegistry& graph, const reflection::Functio
 		if (!entry.Key.starts_with("Graph.")) continue;
 		if (entry.Key == "Graph.Pure" || entry.Key == "Graph.Callable" || entry.Key == "Graph.Id") continue;
 		bool recognized = false;
-		for (const std::string prefix : { "Graph.PinKey.", "Graph.PinName.", "Graph.PinDefault." })
+		for (const std::string prefix : { "Graph.PinKey.", "Graph.PinName.", "Graph.PinDefault.", "Graph.PinAsset." })
 		{
 			if (!entry.Key.starts_with(prefix)) continue;
 			recognized = parameters.contains(entry.Key.substr(prefix.size()));
@@ -176,6 +177,24 @@ GraphDiagnostic RegisterFunction(GraphRegistry& graph, const reflection::Functio
 		if (!ReadText(metadata, "Graph.PinKey." + parameter.Name, pin.Key) ||
 			!ReadText(metadata, "Graph.PinName." + parameter.Name, pin.DisplayName))
 			return Invalid(location, "GRAPH_ERROR_INVALID_PIN_KEY_OR_DISPLAY_NAME_DETAIL: " + parameter.Name);
+		const auto assetKey = "Graph.PinAsset." + parameter.Name;
+		if (metadata.Find(assetKey))
+		{
+			using Asset = EGraphPinAsset;
+			constexpr std::pair<std::string_view, Asset> kinds[] = {
+				{ "Audio", Asset::Audio }, { "ParticleEffect", Asset::ParticleEffect },
+				{ "CompositeEffect", Asset::CompositeEffect }, { "Prefab", Asset::Prefab },
+				{ "Scene", Asset::Scene }, { "Csv", Asset::Csv },
+			};
+			std::string name;
+			if (*type == Type::String && ReadText(metadata, assetKey, name))
+			{
+				for (const auto& [kind, asset] : kinds)
+					if (name == kind) pin.Asset = asset;
+			}
+			if (pin.Asset == Asset::None)
+				return Invalid(location, "GRAPH_ERROR_INVALID_PIN_ASSET_DETAIL: " + parameter.Name);
+		}
 		if (const auto* value = metadata.Find("Graph.PinDefault." + parameter.Name))
 		{
 			if (!ReadDefault(*value, *type, pin.DefaultValue))

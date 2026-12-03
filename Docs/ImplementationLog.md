@@ -44,6 +44,11 @@ This document tracks implementation details, architectural decisions, and techni
 - 셰이더 그래프는 Material Editor에서 연결하고, 후처리 프리셋 에셋은 Post FX 패널에서 열고 다시 저장한다. 스프라이트 애니메이션은 선택한 스프라이트를 첫 프레임으로 저장한다.
 - 세 메뉴의 대상 경로 전달, 파일 저장·열기 연결과 로캘 CSV를 정적으로 대조했다. 빌드, 실제 파일 생성·재열기, 읽기 제한 경로와 소스 선택 취소는 사용자 검증 대기다. [에셋 작업 가이드](UserGuide/AssetWorkflow.md#생성)
 
+### [2026-12-04] 로직 그래프 에셋 입력 피커
+
+- 노드 본문과 우측 속성 표에서 오디오 원샷·BGM, 파티클·복합 VFX, 프리팹, 씬, CSV 입력에 공용 경로 피커를 연결했다. 리플렉션 핀에 에셋 종류를 기록하고 기존 문자열 값 및 연결·Undo 경로를 사용한다. 파일명과 가상 경로로 찾을 수 있으며 Windows 구분자의 검색도 지원한다.
+- 핀 등록, 타입 필터, 가상 URI 처리 경로를 정적 확인하고 `GraphReflectionCheck`에 7개 노드의 타입과 비문자열 거부를 추가했다. 빌드, CTest, 에디터 화면과 실제 노드 실행은 사용자 검증 대기다. CSV 선택은 Client 패키징에 데이터 파일을 자동으로 추가하지 않는다. [그래프 패널](GraphPanel.md#조작과-확인할-결과)
+
 ### [2026-12-04] 로직 그래프 우측 입력 핀에 공용 PropertyDrawer 적용
 
 - `EditorUI` 속성 표의 값 열에서 Bool·Int·Float·String과 Float2/3/4를 `ReflectionPropertyDrawer`로 그린다. 벡터는 인스펙터의 축별 위젯을 재사용하고 핀 전체 기본값 복원은 벡터 아래에 둔다. 실행 설정의 이벤트 델타와 추적 토글도 공용 값 위젯을 사용한다.

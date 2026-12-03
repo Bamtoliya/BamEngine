@@ -358,6 +358,7 @@
         "GRAPH_ERROR_INVALID_GRAPH_DOMAIN": "그래프 도메인이 올바르지 않습니다.",
         "GRAPH_ERROR_INVALID_INPUT_OVERRIDE": "입력 재정의가 올바르지 않습니다.",
         "GRAPH_ERROR_INVALID_OR_DUPLICATE_GRAPH_DOMAIN": "그래프 도메인이 올바르지 않거나 중복됩니다.",
+        "GRAPH_ERROR_INVALID_PIN_ASSET_DETAIL": "문자열 입력 핀에 지원하는 에셋 종류를 지정해야 합니다",
         "GRAPH_ERROR_INVALID_PIN_DIRECTION": "핀 방향이 올바르지 않습니다.",
         "GRAPH_ERROR_INVALID_PIN_KEY_OR_DISPLAY_NAME_DETAIL": "핀 키 또는 표시 이름이 올바르지 않습니다",
         "GRAPH_ERROR_INVALID_PIN_TYPE": "핀 자료형이 올바르지 않습니다.",

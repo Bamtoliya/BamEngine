@@ -4,6 +4,8 @@
 #include "ImGuiSplitter.h"
 #include "NodeEditorUI.h"
 #include "AssetPathRelocation.h"
+#include "AssetFileActions.h"
+#include "AssetPathPicker.h"
 #include "GraphMessageLocalization.h"
 #include "GraphSystem.h"
 #include "ReflectionPropertyDrawer.h"
@@ -25,6 +27,35 @@ namespace ed = ax::NodeEditor;
 
 namespace
 {
+	template<typename T>
+	bool IsGraphResourceFile(const std::filesystem::path& path)
+	{
+		const auto filename = Engine::ToLowerStr(Engine::Unicode::WideToUtf8(path.filename().wstring()));
+		return Editor::Detail::IsResourceExtensionCompatible<T>(filename);
+	}
+
+	Editor::AssetPathPickerDesc GraphAssetPicker(Engine::EGraphPinAsset asset)
+	{
+		using Asset = Engine::EGraphPinAsset;
+		switch (asset)
+		{
+		case Asset::Audio:
+			return { Editor::Detail::GetResourceVisual<Engine::AudioClip>({}), IsGraphResourceFile<Engine::AudioClip> };
+		case Asset::ParticleEffect:
+			return { Editor::Detail::GetResourceVisual<Engine::ParticleEffect>({}), IsGraphResourceFile<Engine::ParticleEffect> };
+		case Asset::CompositeEffect:
+			return { Editor::Detail::GetResourceVisual<Engine::CompositeEffect>({}), IsGraphResourceFile<Engine::CompositeEffect> };
+		case Asset::Prefab:
+			return { { ICON_FA_CUBES }, Editor::AssetFileActions::IsPrefabFile };
+		case Asset::Scene:
+			return { { ICON_FA_CLAPPERBOARD }, Editor::AssetFileActions::IsSceneFile };
+		case Asset::Csv:
+			return { { ICON_FA_TABLE }, [](const std::filesystem::path& path)
+				{ return Engine::ToLowerWStr(path.extension().wstring()) == L".csv"; } };
+		default: return {};
+		}
+	}
+
 	auto FindGraphBreakpointSet(auto& breakpoints, const std::filesystem::path& path)
 	{
 		const auto exact = breakpoints.find(path.wstring());
@@ -942,13 +973,23 @@ void GraphPanel::DrawInputValue(const GraphNode& node, const GraphPin& pin)
 		pin.Type == EGraphPinType::Float4;
 	const bool inlineAction = hasAction && !vectorPin &&
 		ImGui::GetContentRegionAvail().x >= actionWidth + spacing + ImGui::GetFrameHeight();
-	if (!vectorPin) ImGui::SetNextItemWidth(inlineAction ? -actionWidth - spacing : -FLT_MIN);
-	const bool changed = std::visit([](auto& item)
+	const float valueWidth = inlineAction ? -actionWidth - spacing : -FLT_MIN;
+	bool changed = false;
+	if (pin.Asset != EGraphPinAsset::None)
 	{
-		if constexpr (requires { ReflectionPropertyDrawer::DrawValue(item); })
-			return ReflectionPropertyDrawer::DrawValue(item);
-		return false;
-	}, value);
+		if (!connected)
+			changed = DrawAssetPinValue(pin, value, valueWidth, false);
+	}
+	else
+	{
+		if (!vectorPin) ImGui::SetNextItemWidth(valueWidth);
+		changed = std::visit([](auto& item)
+		{
+			if constexpr (requires { ReflectionPropertyDrawer::DrawValue(item); })
+				return ReflectionPropertyDrawer::DrawValue(item);
+			return false;
+		}, value);
+	}
 	if (changed) ApplyResult(graph.SetInputValue(m_Registry, reference, value));
 	ImGui::EndDisabled();
 	if (hasAction)
@@ -961,6 +1002,27 @@ void GraphPanel::DrawInputValue(const GraphNode& node, const GraphPin& pin)
 		}
 	}
 	ImGui::PopID();
+}
+
+bool GraphPanel::DrawAssetPinValue(const GraphPin& pin, GraphValue& value, float width, bool inCanvas)
+{
+	const auto desc = GraphAssetPicker(pin.Asset);
+	auto* path = std::get_if<std::string>(&value);
+	if (!path || !desc.Accepts) return false;
+
+	AssetPathPickerOptions options{ width, "GraphAsset" };
+	if (inCanvas)
+	{
+		options.SetPopupOverlay = [](bool active)
+		{
+			if (active) ed::Suspend();
+			else ed::Resume();
+		};
+	}
+	std::string selected;
+	if (!DrawInspectorAssetPathPicker(*path, selected, desc, true, options) || selected == *path) return false;
+	*path = std::move(selected);
+	return true;
 }
 
 bool GraphPanel::DrawValue(EGraphPinType type, GraphValue& value)

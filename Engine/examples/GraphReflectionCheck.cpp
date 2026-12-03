@@ -165,6 +165,9 @@ void CheckFailures()
 	Metadata(function.Metadata, "Graph.PinDefault.misspelled", 0.0);
 	CheckRejection(function);
 	function = Function();
+	Metadata(function.Metadata, "Graph.PinAsset.left", std::string("Audio"));
+	CheckRejection(function);
+	function = Function();
 	Metadata(function.Metadata, "Graph.PinDefault.left", std::int64_t{ 0 });
 	CheckRejection(function);
 	function = Function();
@@ -260,6 +263,25 @@ void CheckExpandedGameplayNodes()
 	GraphRegistry graph;
 	Accept(graph.RegisterBuiltins());
 	Accept(RegisterReflectedGraphNodes(graph, engineReflection));
+
+	using Asset = EGraphPinAsset;
+	const struct { const char* Node; const char* Pin; Asset Kind; } assetInputs[] = {
+		{ "Audio.PlayOneShot", "clipPath", Asset::Audio },
+		{ "Audio.CrossfadeBGM", "audioPath", Asset::Audio },
+		{ "VFX.SpawnParticleEffect", "effectPath", Asset::ParticleEffect },
+		{ "VFX.SpawnCompositeVFX", "vfxPath", Asset::CompositeEffect },
+		{ "Entity.SpawnPrefab", "prefabPath", Asset::Prefab },
+		{ "Scene.TransitionToScene", "scenePath", Asset::Scene },
+		{ "DataTable.LoadCsv", "filePath", Asset::Csv },
+	};
+	for (const auto& [node, key, kind] : assetInputs)
+	{
+		const auto* pin = graph.FindPin(node, key);
+		Expect(pin && pin->Direction == Direction::Input && pin->Type == Type::String && pin->Asset == kind &&
+			!pin->LiteralOnly, std::string(node) + ": expected a connectable string pin with the asset kind.");
+	}
+	const auto* tableId = graph.FindPin("DataTable.LoadCsv", "tableId");
+	Expect(tableId && tableId->Asset == Asset::None, "A plain string input acquired an asset picker.");
 
 	// 1. SaveGame Nodes
 	const auto* writeCheckpoint = graph.Find("Save.WriteCheckpointSlot");

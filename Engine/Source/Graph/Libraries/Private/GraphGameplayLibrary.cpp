@@ -490,7 +490,7 @@ namespace Engine
 			if (!SceneTransitionManager::Create()) return false;
 		}
 		return SceneTransitionManager::Get().TransitionToScene(
-			std::filesystem::path(scenePath), fadeOutDuration, fadeInDuration) == EResult::Success;
+			Utf8ToPath(scenePath), fadeOutDuration, fadeInDuration) == EResult::Success;
 	}
 
 	bool GraphGameplayLibrary::IsSceneTransitioning()

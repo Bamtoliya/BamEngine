@@ -565,9 +565,15 @@ void GraphPanel::DrawPinValue(const GraphNode& node, const GraphPin& pin, float 
 		const bool missing = std::holds_alternative<std::monostate>(value);
 		if (missing) value = MakeDefaultValue(pin.Type);
 
-		const float itemWidth = width;
-		ImGui::SetNextItemWidth(itemWidth);
-		if (DrawValue(pin.Type, value)) ApplyResult(graph.SetInputValue(m_Registry, reference, value));
+		bool changed = false;
+		if (pin.Asset != EGraphPinAsset::None)
+			changed = DrawAssetPinValue(pin, value, width, true);
+		else
+		{
+			ImGui::SetNextItemWidth(width);
+			changed = DrawValue(pin.Type, value);
+		}
+		if (changed) ApplyResult(graph.SetInputValue(m_Registry, reference, value));
 
 		if (overridden)
 		{

@@ -358,6 +358,7 @@ namespace Engine::GraphGameplay
 
 	// ── 오디오 노드 (Audio) ──
 	FUNCTION(GRAPH_CALLABLE("Audio.PlayOneShot"), DISPLAY_NAME("NODE_AUDIO_PLAY_ONE_SHOT"), CATEGORY("CATEGORY_AUDIO"),
+		META("Graph.PinAsset.clipPath", "Audio"),
 		GRAPH_PIN_DEFAULT("clipPath", ""), GRAPH_PIN_DEFAULT("volume", 1.0f), GRAPH_PIN_NAME("clipPath", "PIN_CLIP_PATH"),
 		GRAPH_PIN_NAME("volume", "PIN_VOLUME"))
 		inline bool PlayOneShotAudio(std::string clipPath, float volume)
@@ -899,6 +900,7 @@ namespace Engine::GraphGameplay
 
 	FUNCTION(GRAPH_CALLABLE("VFX.SpawnCompositeVFX"), DISPLAY_NAME("NODE_VFX_SPAWN_COMPOSITE_VFX"),
 		CATEGORY("CATEGORY_VFX"),
+		META("Graph.PinAsset.vfxPath", "CompositeEffect"),
 		GRAPH_PIN_DEFAULT("vfxPath", ""), GRAPH_PIN_DEFAULT("x", 0.0f), GRAPH_PIN_DEFAULT("y", 0.0f),
 		GRAPH_PIN_DEFAULT("z", 0.0f), GRAPH_PIN_DEFAULT("playRate", 1.0f), GRAPH_PIN_NAME("vfxPath", "PIN_VFX_PATH"),
 		GRAPH_PIN_NAME("x", "PIN_X"), GRAPH_PIN_NAME("y", "PIN_Y"), GRAPH_PIN_NAME("z", "PIN_Z"),
@@ -931,6 +933,7 @@ namespace Engine::GraphGameplay
 	// 단일 파티클 이펙트(.bameffect). 재생 길이가 있으면 끝나고 입자가 사라진 뒤 지워지고, 길이가 0(무한 반복)이면 Stop VFX로 멈춰야 한다.
 	FUNCTION(GRAPH_CALLABLE("VFX.SpawnParticleEffect"), DISPLAY_NAME("NODE_VFX_SPAWN_PARTICLE_EFFECT"),
 		CATEGORY("CATEGORY_VFX"),
+		META("Graph.PinAsset.effectPath", "ParticleEffect"),
 		GRAPH_PIN_DEFAULT("effectPath", ""), GRAPH_PIN_DEFAULT("x", 0.0f), GRAPH_PIN_DEFAULT("y", 0.0f),
 		GRAPH_PIN_DEFAULT("z", 0.0f), GRAPH_PIN_DEFAULT("playRate", 1.0f), GRAPH_PIN_NAME("effectPath", "PIN_EFFECT_PATH"),
 		GRAPH_PIN_NAME("x", "PIN_X"), GRAPH_PIN_NAME("y", "PIN_Y"), GRAPH_PIN_NAME("z", "PIN_Z"),
@@ -1384,6 +1387,7 @@ namespace Engine::GraphGameplay
 	// ── 씬 전환 페이드 노드 (Scene) ──
 	FUNCTION(GRAPH_CALLABLE("Scene.TransitionToScene"), DISPLAY_NAME("NODE_SCENE_TRANSITION_TO_SCENE"),
 		CATEGORY("CATEGORY_SCENE"),
+		META("Graph.PinAsset.scenePath", "Scene"),
 		GRAPH_PIN_DEFAULT("scenePath", ""), GRAPH_PIN_DEFAULT("fadeOutDuration", 0.5f),
 		GRAPH_PIN_DEFAULT("fadeInDuration", 0.5f), GRAPH_PIN_NAME("scenePath", "PIN_SCENE_PATH"),
 		GRAPH_PIN_NAME("fadeOutDuration", "PIN_FADE_OUT_DURATION"), GRAPH_PIN_NAME("fadeInDuration", "PIN_FADE_IN_DURATION"))
@@ -1400,6 +1404,7 @@ namespace Engine::GraphGameplay
 
 	// ── BGM 크로스페이드 / 정지 노드 (Audio) ──
 	FUNCTION(GRAPH_CALLABLE("Audio.CrossfadeBGM"), DISPLAY_NAME("NODE_AUDIO_CROSSFADE_BGM"), CATEGORY("CATEGORY_AUDIO"),
+		META("Graph.PinAsset.audioPath", "Audio"),
 		GRAPH_PIN_DEFAULT("audioPath", ""), GRAPH_PIN_DEFAULT("fadeDuration", 1.0f), GRAPH_PIN_DEFAULT("volume", 1.0f),
 		GRAPH_PIN_NAME("audioPath", "PIN_AUDIO_PATH"), GRAPH_PIN_NAME("fadeDuration", "PIN_FADE_DURATION"),
 		GRAPH_PIN_NAME("volume", "PIN_VOLUME"))
@@ -1480,6 +1485,7 @@ namespace Engine::GraphGameplay
 	// ── 데이터 테이블 노드 (DataTable) ──
 	FUNCTION(GRAPH_CALLABLE("DataTable.LoadCsv"), DISPLAY_NAME("NODE_DATA_TABLE_LOAD_CSV"),
 		CATEGORY("CATEGORY_DATA_TABLE"),
+		META("Graph.PinAsset.filePath", "Csv"),
 		GRAPH_PIN_DEFAULT("tableId", ""), GRAPH_PIN_DEFAULT("filePath", ""), GRAPH_PIN_DEFAULT("keyColumn", "Id"),
 		GRAPH_PIN_NAME("tableId", "PIN_TABLE_ID"), GRAPH_PIN_NAME("filePath", "PIN_FILE_PATH"),
 		GRAPH_PIN_NAME("keyColumn", "PIN_KEY_COLUMN"))

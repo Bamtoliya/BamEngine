@@ -57,6 +57,7 @@ inline float Add(float left, float right)
 - GRAPH_PIN_KEY("인자 이름", "고정 키"): 인자 이름을 바꾸어도 연결 키를 유지.
 - GRAPH_PIN_NAME("인자 이름", "로캘 키"): 연결 키와 독립적인 핀의 표시 이름.
 - GRAPH_PIN_DEFAULT("인자 이름", 값): 연결되지 않은 입력의 기본값.
+- `META("Graph.PinAsset.<인자 이름>", "Audio")`: 문자열 입력의 에셋 선택 종류를 지정한다. 지원 값은 `Audio`, `ParticleEffect`, `CompositeEffect`, `Prefab`, `Scene`, `Csv`다. 그래프 값과 실행 인자는 기존 문자열 형식이며, 이 메타데이터는 에디터 피커의 필터를 선택한다.
 - DISPLAY_NAME, CATEGORY, TOOLTIP은 기존 매크로를 재사용한다.
 
 자유/static 함수는 target이 없고 일반 멤버 함수는 선언 소유 타입의 target 객체 입력을 가진다.

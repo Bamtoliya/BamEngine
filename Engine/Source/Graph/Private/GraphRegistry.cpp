@@ -50,6 +50,10 @@ namespace Engine
 				}
 				if (pin.Type != EGraphPinType::Object && !pin.ObjectType.empty())
 					return invalid(pin.Key, "GRAPH_ERROR_ONLY_OBJECT_PINS_CAN_SPECIFY_AN_OBJECT_TYPE");
+				if (pin.Asset != EGraphPinAsset::None &&
+					(pin.Type != EGraphPinType::String || pin.Direction != EGraphPinDirection::Input ||
+						pin.Asset < EGraphPinAsset::Audio || pin.Asset > EGraphPinAsset::Csv))
+					return invalid(pin.Key, "GRAPH_ERROR_INVALID_PIN_ASSET_DETAIL: " + pin.Key);
 				// 연결할 수 없는 문자열 입력은 HLSL로 내보내지 않는 노드 설정값(텍스처 이름 등)이므로 허용한다.
 				const bool literalString = pin.Type == EGraphPinType::String && pin.Direction == EGraphPinDirection::Input && pin.LiteralOnly;
 				if (shader && (pin.Type == EGraphPinType::Execution || pin.Type == EGraphPinType::Object || (pin.Type == EGraphPinType::String && !literalString)))

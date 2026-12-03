@@ -6,6 +6,11 @@
 namespace Engine
 {
 
+enum class EGraphPinAsset
+{
+	None, Audio, ParticleEffect, CompositeEffect, Prefab, Scene, Csv,
+};
+
 struct GraphPin
 {
 	std::string Key;
@@ -16,6 +21,7 @@ struct GraphPin
 	std::string ObjectType;
 	std::string DisplayName;
 	bool LiteralOnly = false;
+	EGraphPinAsset Asset = EGraphPinAsset::None;
 };
 
 STRUCT()

@@ -358,6 +358,7 @@
         "GRAPH_ERROR_INVALID_GRAPH_DOMAIN": "Invalid graph domain.",
         "GRAPH_ERROR_INVALID_INPUT_OVERRIDE": "Invalid input override.",
         "GRAPH_ERROR_INVALID_OR_DUPLICATE_GRAPH_DOMAIN": "Invalid or duplicate graph domain.",
+        "GRAPH_ERROR_INVALID_PIN_ASSET_DETAIL": "The asset kind must be supported and applied to a string input",
         "GRAPH_ERROR_INVALID_PIN_DIRECTION": "Invalid pin direction.",
         "GRAPH_ERROR_INVALID_PIN_KEY_OR_DISPLAY_NAME_DETAIL": "Invalid pin key or display name",
         "GRAPH_ERROR_INVALID_PIN_TYPE": "Invalid pin type.",

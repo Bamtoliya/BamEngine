@@ -228,6 +228,7 @@ namespace Engine::GraphActor
 	}
 
 	FUNCTION(GRAPH_CALLABLE("Entity.SpawnPrefab"), DISPLAY_NAME("NODE_ENTITY_SPAWN_PREFAB"), CATEGORY("CATEGORY_ENTITY"),
+		META("Graph.PinAsset.prefabPath", "Prefab"),
 		GRAPH_PIN_DEFAULT("prefabPath", ""), GRAPH_PIN_DEFAULT("x", 0.0f), GRAPH_PIN_DEFAULT("y", 0.0f),
 		GRAPH_PIN_DEFAULT("z", 0.0f), GRAPH_PIN_NAME("prefabPath", "PIN_PREFAB_PATH"), GRAPH_PIN_NAME("x", "PIN_X"),
 		GRAPH_PIN_NAME("y", "PIN_Y"), GRAPH_PIN_NAME("z", "PIN_Z"))
