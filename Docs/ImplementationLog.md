@@ -2,6 +2,10 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-03] 생성 로캘 카탈로그 동기화
+
+- Engine·Editor의 추적 대상 영어·한국어 JSON을 현재 생성 결과로 동기화했다. 타임라인 파티클, 국소 안개·반투명 깊이, 지형·식생 및 앞선 에디터 변경의 번역이 포함된다. 번역 원본은 각 기능의 CSV에 있다.
+
 ### [2026-12-03] 에디터 에셋 팩토리 헤더 직접 포함
 
 - `AnimatorGraphPanel.cpp`와 `ImGuiManager.cpp`가 각각 사용하는 `AssetFactory::SkinningMaterialUri`와 `AssetFactory::PopulateBasicScene`의 선언을 직접 포함한다. 호출부와 선언을 대조했다. 빌드는 미검증이다.
