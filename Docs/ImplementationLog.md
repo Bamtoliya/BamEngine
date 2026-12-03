@@ -2,6 +2,11 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-03] ProjectSlime 점액 흔적을 반투명 깊이에서 제외
+
+- 정적 메시의 `contributeTranslucentDepth`를 추가했다. 이전 씬은 기본값 `true`를 사용한다. ProjectSlime은 닿는 표면에 맞춰 색상 셰이더에서 잘라내는 점액 흔적에만 `false`를 설정한다. 포그와 피사계 심도가 공유하는 깊이 패스에서 잘려야 할 흔적 형상을 기록하지 않는다.
+- 일반·변형 정적 메시 명령 전달과 깊이 필터 위치, 로캘 원본을 정적으로 확인했다. 사용자 확인으로 안개가 깔린 발판 끝 착지와 벽 끝 슬라이드에서 공중 자국이 사라졌고, 슬라임 몸체 가시성도 유지됐다. 독립 Client에서는 아직 확인하지 않았다.
+
 ### [2026-12-03] 통합 설정 패널 바깥 스크롤 수정
 
 - 하단 공간을 공통 텍스트 버튼의 실제 높이와 본문·구분선 뒤 간격으로 계산한다. 좁은 창에서는 레이블을 말줄임하고 버튼을 한 줄에 유지한다. [통합 설정 레이아웃](ImGuiDevelopmentPlan.md#31-레이아웃-구조)

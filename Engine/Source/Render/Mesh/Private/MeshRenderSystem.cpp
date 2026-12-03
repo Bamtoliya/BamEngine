@@ -359,6 +359,7 @@ void MeshRenderSystem::OnSubmit(entt::registry& registry, const vector<Scene*>& 
                     for (StaticDrawCommand command : commands)
                     {
                         command.receiveDecals = meshRenderer.receiveDecals;
+                        command.contributeTranslucentDepth = meshRenderer.contributeTranslucentDepth;
                         command.customData = meshRenderer.customData;
                         command.objectId = { motionSceneId, static_cast<uint32>(entt::to_integral(entity)), instanceIndex++ };
                         renderer.SubmitStatic(command, target.pass->GetID());
@@ -480,6 +481,7 @@ void MeshRenderSystem::OnSubmit(entt::registry& registry, const vector<Scene*>& 
 
                 command.pickingId = pickingId;
                 command.receiveDecals = meshRenderer.receiveDecals;
+                command.contributeTranslucentDepth = meshRenderer.contributeTranslucentDepth;
                 command.customData = meshRenderer.customData;
                 command.objectId = { motionSceneId, static_cast<uint32>(entt::to_integral(entity)) };
                 // 반투명 캐스터는 TLAS에 없으므로 광선 추적 캐스터로 표시하지 않는다(섀도맵에서 빠지면 안 된다).

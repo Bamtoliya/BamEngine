@@ -87,6 +87,7 @@ struct StaticDrawCommand
 	f32 distanceFade = 0.0f; // InstanceData.pickingData.z, 0은 전체 표시
 	f32 foliageData = 0.0f; // pickingData.w: 0 일반, 양수 잔디 RGB8 + 1, 음수 나무
 	vec4 customData{ 0.0f }; // 나무면 xy에 로컬 최저 Y와 높이의 역수
+	bool contributeTranslucentDepth = true;
 };
 
 // 프레임마다 CPU에서 만든 정점으로 그리는 지오메트리 (트레일·리본 등). 정점은 이미 월드 공간이다.

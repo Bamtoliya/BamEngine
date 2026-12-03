@@ -2189,7 +2189,7 @@ void Engine::DeferredSceneRenderer::SubmitTranslucentDepthPass(const CameraBuffe
 			// 반투명 패스가 정렬한 순서(뒤 → 앞) 그대로 그려 가장 앞 표면이 남게 한다. 같은 메시가 이어질 때만 묶는다.
 			for (const StaticDrawCommand& command : commands)
 			{
-				if (!command.mesh || command.heightfield || command.mesh->IsSkinned() ||
+				if (!command.contributeTranslucentDepth || !command.mesh || command.heightfield || command.mesh->IsSkinned() ||
 					command.mesh->GetTopology() != ETopology::TriangleList || command.mesh->GetInputLayoutDescs().empty())
 					continue;
 				if (drawCount >= MaxTranslucentDepthDraws)

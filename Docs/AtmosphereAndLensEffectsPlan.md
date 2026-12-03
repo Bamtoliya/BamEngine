@@ -35,4 +35,8 @@ G-Buffer 표면까지 카메라 광선을 따라 고도에 따른 소광과 단�
 cmake --build --preset x64-debug --target CompileShaders Editor Client
 ```
 
+### 반투명 깊이와 표면 흔적
+
+색상 셰이더에서 픽셀을 자르는 점액 흔적 같은 보조 메시는 정적 메시 렌더러의 `Contribute to Translucent Depth`를 끌 수 있다. 이 설정은 포그와 피사계 심도가 공유하는 깊이 버퍼에 적용된다. ProjectSlime은 착지·슬라이드 흔적에 이 설정을 적용했다. 사용자는 안개 속 발판·벽 경계에서 공중 자국이 사라지고 슬라임 몸체 가시성이 유지되는 것을 확인했다.
+
 관련 기준은 [환경·조명 레퍼런스](EnvironmentLightingReference.md), [렌더링 개발 계획](RenderingDevelopmentPlan.md), [셰이더 바인딩 레이아웃](Shader/BINDING_LAYOUT.md)을 따른다.
