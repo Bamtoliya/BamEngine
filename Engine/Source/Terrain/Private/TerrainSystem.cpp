@@ -9,6 +9,8 @@
 #include "FoliageRenderData.h"
 #include "MeshWinding.h"
 #include "RenderPass.h"
+#include "RenderTargetManager.h"
+#include "LightManager.h"
 #include "PickingManager.h"
 #include "Texture.h"
 #include "MotionHistory.h"
@@ -16,6 +18,7 @@
 #include "PlatformPath.h"
 #include "Functions.h"
 #include <chrono>
+#include <optional>
 #include <glm/gtc/color_space.hpp>
 #include <glm/gtc/packing.hpp>
 
@@ -840,9 +843,11 @@ void TerrainSystem::OnSubmit(entt::registry& registry, const vector<Scene*>& act
 		CameraBuffer lodCamera{};
 		bool hasLODCamera = false;
 		bool isShadow = false;
+		bool acceptsFoliage = true;
 		RHIFoliagePassMetric foliageMetric{};
 	};
 	vector<TargetPassEntry> targetPasses;
+	std::optional<ShadowLightSet> shadowLights;
 
 	for (const auto& viewport : renderer.GetActiveViewportCameras())
 	{
@@ -860,8 +865,24 @@ void TerrainSystem::OnSubmit(entt::registry& registry, const vector<Scene*>& act
 			[pass](const TargetPassEntry& entry) { return entry.pass == pass; });
 		if (exists == targetPasses.end())
 		{
+			bool acceptsFoliage = true;
+			if (isShadowPass)
+			{
+				// Render updates the light buffer after terrain submission, so select from the current scenes.
+				if (!shadowLights)
+					shadowLights = LightManager::CollectShadowLights(activeScenes);
+
+				const auto& depthName = pass->GetDepthStencilName();
+				const auto* depthTarget = depthName.empty() ? nullptr : RenderTargetManager::Get().GetRenderTarget(depthName);
+				const auto* depthTexture = depthTarget ? depthTarget->GetTexture() : nullptr;
+				const bool isPointShadow = depthTexture && depthTexture->GetDimension() == ETextureDimension::TextureCube;
+				const bool hasShadowLight = isPointShadow
+					? shadowLights->PointLight != INVALID_SHADOW_LIGHT
+					: (shadowLights->CascadeLight != INVALID_SHADOW_LIGHT || shadowLights->SpotLight != INVALID_SHADOW_LIGHT);
+				acceptsFoliage = pass->IsEnabled() && hasShadowLight;
+			}
 			targetPasses.push_back({ pass, viewport.cameraBuffer, viewport.hasCamera,
-				viewport.lodCamera, viewport.hasLODCamera, isShadowPass });
+				viewport.lodCamera, viewport.hasLODCamera, isShadowPass, acceptsFoliage });
 		}
 	}
 
@@ -1068,7 +1089,7 @@ void TerrainSystem::OnSubmit(entt::registry& registry, const vector<Scene*>& act
 							const FoliageDrawBatch batch{ source, { sceneHash, entityId, 0u }, pickingId, terrain.EnableGpuFoliage };
 							for (TargetPassEntry& target : targetPasses)
 							{
-								if (!target.pass->IsAcceptsBlendMode(source->materials[0]->GetBlendMode())) continue;
+								if (!target.acceptsFoliage || !target.pass->IsAcceptsBlendMode(source->materials[0]->GetBlendMode())) continue;
 								const bool geometry = target.pass->GetPassType() == ERenderPassType::Geometry;
 								const bool acceptsLastLod = target.pass->IsAcceptsBlendMode(source->materials[source->lodCount - 1u]->GetBlendMode());
 								if (geometry && acceptsLastLod && (batch.allowGpu || renderer.IsGpuDrivenGeometryEnabled()))

@@ -40,6 +40,12 @@ This document tracks implementation details, architectural decisions, and techni
 - 식생 거리 페이드가 추가한 공용 `InterleavedGradientNoise`와 `lightingPS`의 로컬 정의가 충돌했다. 로컬 정의를 제거하고 기존 방향광·스포트·접촉 그림자 호출이 같은 수식의 공용 함수를 쓰도록 했다.
 - 정적으로 정의가 하나이고 호출부가 그대로임을 확인했다. 사용자 DXIL 재빌드는 대기 중이다.
 
+### [2026-12-03] 그림자 광원이 없는 패스의 식생 CPU 제출 생략
+
+- 사용자 캡처에서 섀도 아틀라스와 포인트 섀도 패스는 각각 프레임당 CPU 식생 명령 102,400개를 받았다. 두 패스를 모두 끈 Foliage On 캡처에서 Geometry GPU 배치 25개와 CPU 전체 제출 평균 6.87 ms를 확인했다.
+- `TerrainSystem::OnSubmit`은 그 프레임 활성 씬의 그림자 광원 선택 결과를 한 번 구하고, 대상 섀도 패스에 맞는 광원이 있을 때만 식생을 제출한다. 지형 및 다른 메시의 제출과 패스 등록·클리어는 기존 렌더 경로를 따른다.
+- 렌더러의 광원 선택과 깊이 타깃 분류를 정적으로 대조했다. 새 코드의 Release 빌드, Shadow 설정 조합별 CSV와 식생 그림자는 사용자 검증 대기 중이다. [측정 기준](EnvironmentAndFoliageAdvancementPlan.md#f4-스트레스-씬-지형-제출-계측)
+
 ### [2026-12-03] FoliageStress 패스별 CPU 명령 계측
 
 - 사용자 A/B에서 Foliage On 패스 제출이 평균 39.70 ms(P95 44.73 ms), 배치 준비는 평균 0.014 ms였다.
