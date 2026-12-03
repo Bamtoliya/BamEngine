@@ -1,7 +1,7 @@
 # 터레인 및 랜드스케이프 고도화 가이드라인 및 개발 계획
 
 - 작성일: 2026-12-02
-- 상태: Phase L0(`f366c72b`)·L1(`b0976fab`)·L2(`1408821d`)·L3(`72917b48`)·L4(`32100402`)·L5(`b7e9bbf6`)·L6(`497e87de`) `main` 병합 완료, Phase L7(L7-1~L7-4) 코드 반영 완료(워크트리 `feat/terrain-l7-brushes`, 빌드·테스트·실환경 검증 대기).
+- 상태: Phase L0(`f366c72b`)·L1(`b0976fab`)·L2(`1408821d`)·L3(`72917b48`)·L4(`32100402`)·L5(`b7e9bbf6`)·L6(`497e87de`)·L7(`216cc25a`) 전체 `main` 병합 완료(L7 빌드·테스트·실환경 검증 대기).
 - 상위 진입점: [DevelopmentPriorities.md](DevelopmentPriorities.md) 1절, 11.7절
 - 선행 기반 문서: [TerrainSystemExpansionPlan.md](TerrainSystemExpansionPlan.md) (T1~T4 기반 구축)
 - 관련 문서: [Shader/BINDING_LAYOUT.md](Shader/BINDING_LAYOUT.md), [EngineEditorClientGuidelines.md](EngineEditorClientGuidelines.md) 14·19절, [EditorUXTestGuidelines.md](EditorUXTestGuidelines.md), [MaterialShaderGraphIntegrationPlan.md](MaterialShaderGraphIntegrationPlan.md), [ExpansionPlan/FoliageScatterPlan.md](ExpansionPlan/FoliageScatterPlan.md), [APIReference/World/TerrainSpline.md](APIReference/World/TerrainSpline.md)
@@ -10,7 +10,7 @@
 
 ## 1. 문서 목적과 기준선
 
-이 문서는 BamEngine의 기존 터레인 기반(단일 1024×1024 높이맵, 8레이어 스플랫, `.bamterrain` v2, 1차 청크 LOD·구멍·레이어 노멀, 머티리얼 그래프 `Terrain` 도메인, 내비게이션 연동)을 **실전 랜드스케이프 수준으로 고도화**하기 위한 **공통 설계 가이드라인**과 **단계별 개발 계획(L0~L5)**을 정의한다.
+이 문서는 BamEngine의 기존 터레인 기반(단일 1024×1024 높이맵, 8레이어 스플랫, `.bamterrain` v2, 1차 청크 LOD·구멍·레이어 노멀, 머티리얼 그래프 `Terrain` 도메인, 내비게이션 연동)을 **실전 랜드스케이프 수준으로 고도화**하기 위한 **공통 설계 가이드라인**과 **단계별 개발 계획(L0~L7)**을 정의한다.
 
 - **현재 기준선(2026-12-02 정적 분석)**:
   - 구현 완료(코드 반영): `TerrainComponent`, `TerrainDataFile`(v2), `TerrainLayerAsset` + `TerrainLayerEditor`, `TerrainUtility`(16비트 PNG/RAW I/O, 브러시 4종, 그리드 메시 DDC 캐시), `TerrainSystem`(최대 16×16 청크 분할, 3단계 LOD, 프러스텀 컬링, 거리 스트리밍), `terrainVS/PS/terrainLayers.hlsli/terrainShadowDepthVS/motionVectorTerrainVS`, `TerrainEditor`(Sculpt/Paint/Attribute), `NavGrid`/`NavMesh` 연동, `Collision::Raycast` 연동, `TerrainDataCheck`.
@@ -78,9 +78,9 @@
 
 ---
 
-## 3. 단계별 고도화 개발 계획 (L0 ~ L5)
+## 3. 단계별 고도화 개발 계획 (L0 ~ L7)
 
-작업은 **안정화·결함 해소(L0) → 렌더링 품질(L1) → 저작 도구(L2) → 스플라인 연동(L3) → 대형 멀티 타일(L4) → 식생 연동(L5)** 순서로 진행한다. L1·L2·L3는 L0 완료 후 사용자 우선순위에 따라 순서를 조정할 수 있다.
+작업은 **안정화·결함 해소(L0) → 렌더링 품질(L1) → 저작 도구(L2) → 스플라인 연동(L3) → 대형 멀티 타일(L4) → 식생 연동(L5) → 절차적 랜드스케이프 제작(L6) → 편집기·브러시 전문 고도화(L7)** 순서로 진행한다. L1·L2·L3 및 L6·L7의 독립 항목은 선행 기반 완료 후 사용자 우선순위에 따라 순서를 조정할 수 있다.
 
 ### Phase L0: 코어 결함 수정 및 성능·정합성 안정화 (최우선 선행)
 
@@ -144,6 +144,28 @@
 | **L5-1** | **레이어·경사·높이 기반 프로시저럴 잔디/식생 인스턴싱** | Foliage 모듈(신규), `TerrainSystem.cpp` | 지정된 `TerrainLayer` 가중치, 경사, 높이, `Hole`/`Water` 속성을 읽어 청크 단위로 잔디/식생 인스턴스를 자동 산출하고 인스턴싱 렌더링한다. |
 | **L5-2** | **지형 편집 연동 재스냅** | `TerrainEditor.cpp`, Foliage 모듈 | 지형 높이 스컬프트나 구멍 페인트 시 영향 영역의 식생 높이를 자동 갱신하고 구멍 위 식생을 제거한다. |
 
+### Phase L6: Procedural Landscape Making (비파괴 절차적 지형 제작)
+
+단일 버튼형 노이즈 생성(L2-3)을 넘어, **비파괴 노드 그래프 기반 지형 생성·바이옴 규칙 자동 스플랫·시드 기반 대형 절차적 월드**를 제작·재현할 수 있게 한다.
+
+| 단계 | 작업 항목 | 주요 수정 대상 | 완료 기준 |
+|---|---|---|---|
+| **L6-1** | **비파괴 Heightfield 그래프 / 레시피 (`TerrainGraphAsset`)** | `TerrainGraph`(신규), `GraphPanel` 도메인 확장, `TerrainUtility` | 노이즈(Perlin/Simplex/Voronoi/Ridged), 도메인 워핑(Domain Warp), 커브/테라스/클램프, 스탬프 합성, 열·수력 침식, 스플라인 마스크 노드를 DAG로 연결해 시드·파라미터 변경 시 지형을 결정적으로 재생성한다. 수동 스컬프트 레이어는 별도 델타/오버라이드로 보존한다. |
+| **L6-2** | **바이옴 규칙 기반 자동 스플랫·속성 베이크 (Auto-Splat)** | `TerrainBiomeRuleAsset`(신규), `TerrainUtility`, `TerrainEditor` | 고도(Height)·경사(Slope)·곡률(Curvature)·침식 유로/퇴적(Flow/Deposition) 마스크 규칙으로 8개 `TerrainLayer` 스플랫맵과 `Water`/`Blocked` 속성맵을 자동 생성한다. |
+| **L6-3** | **시드 기반 멀티 타일 절차적 월드 생성 (L4 연계)** | `LandscapeGridComponent`, `TerrainGraph`, `WorldLandscapeMapPanel` | 월드 좌표 `(worldX, worldZ)` 기반 연속 노이즈 평가로 L4 멀티 타일 경계 심(Seam) 없이 대형 랜드스케이프를 자동 생성하고, 타일 단위 온디맨드 생성·베이크를 지원한다. |
+| **L6-4** | **GPU Compute 가속 생성·침식 프리뷰 (선택 확장)** | `terrainProceduralCS.hlsl`(신규), `TerrainSystem.cpp`, `DirectX12RHI` | 1024+ 고해상도 지형에서 그래프 파라미터 조절 시 CPU 지연 없이 실시간 프리뷰할 수 있도록 노이즈·마스크·침식 패스를 Compute Shader로 가속하고 CPU 기준 결과와 정합성을 비교 검증한다. |
+
+### Phase L7: 지형 편집기 및 브러시 툴 전문 고도화
+
+기본 조형·페인트 도구(L2)를 넘어, **아티스트 친화적인 알파 스탬프·표면 투영 3D 데칼·국소 스컬프트·비파괴 편집 레이어** 수준의 전문 저작 UX를 구축한다.
+
+| 단계 | 작업 항목 | 주요 수정 대상 | 완료 기준 |
+|---|---|---|---|
+| **L7-1** | **알파 스탬프 & 커스텀 폴오프 브러시** | `TerrainUtility.h/.cpp`, `TerrainEditor.h/.cpp`, `Editor.TerrainEditor.csv` | 그레이스케일 알파 텍스처 기반 스탬프 브러시(회전·스트로크 방향 추적·랜덤 회전/스케일 지터·스페이싱)와 커스텀 폴오프 커브(Linear/Smooth/Spherical/Tip)를 지원한다. |
+| **L7-2** | **표면 투영 3D 브러시 데칼 & 단축키/스포이드 UX** | `SceneViewportPanel.cpp`, `TerrainEditor.cpp`, `EditorActionRegistry.cpp` | 와이어프레임 링 대신 지형 기복에 밀착 투영되는 3D 브러시 데칼(알파 스탬프 형상·회전 실시간 프리뷰)을 표시한다. `Alt+클릭` 높이 스포이드(Flatten 목표 높이 자동 샘플링), `Shift+드래그` 임시 Smooth, `Ctrl+드래그` 반전(Raise↔Lower), `ShortcutManager` 일원화를 지원한다. |
+| **L7-3** | **국소 고급 브러시·영역 복사/붙여넣기·대칭 스컬프트** | `TerrainUtility.h/.cpp`, `TerrainEditor.cpp` | 국소 수력/열 침식 브러시, 핀치(Pinch)/클레이(Clay) 브러시, 지형 특정 구간의 높이+스플랫 영역 복사/붙여넣기(Copy/Paste Stamp), X/Z 축 대칭(Mirror) 스컬프팅을 지원한다. |
+| **L7-4** | **비파괴 편집 레이어(Edit Layers) & 브러시 프리셋** | `TerrainComponent.h`, `TerrainDataFile.h/.cpp`, `TerrainEditor.cpp` | Base / Sculpt / Spline / Erosion 등 비파괴 편집 레이어를 분리 관리(가시성 토글·가중치 조절·재합성·병합)하고, 자주 쓰는 브러시·마스크 조합을 프리셋으로 저장/불러오기한다. |
+
 ---
 
 ## 4. 검증 기준 및 테스트 매트릭스
@@ -157,7 +179,7 @@ cmake --build --preset x64-ninja-debug --target GenerateLocalization Editor Clie
 ctest --test-dir out/build/x64-ninja-debug -R "^(TerrainDataCheck|ShaderGraphCheck|NavigationAICheck)$" --output-on-failure
 ```
 
-- `TerrainDataCheck`: 청크 범위/LOD/스티칭(L0-1), 다중 패스 LOD/언로드 격리(L0-2), `Hole` Raycast 통과 및 가속 일치(L0-3), 스플랫/구멍 DirtyRegion 병합(L0-4), 침식/스플라인 변형 결정성(L2/L3), 타일 경계 심 일치(L4).
+- `TerrainDataCheck`: 청크 범위/LOD/스티칭(L0-1), 다중 패스 LOD/언로드 격리(L0-2), `Hole` Raycast 통과 및 가속 일치(L0-3), 스플랫/구멍 DirtyRegion 병합(L0-4), 침식/스플라인 변형 결정성(L2/L3), 타일 경계 심 일치(L4), Heightfield 그래프 DAG 결정성·바이옴 자동 스플랫·멀티 타일 경계 연속성(L6).
 - `ShaderGraphCheck`: 지형 도메인 컴파일 및 Height-blend/Triplanar 확장 코드 생성 정합성(L1).
 - `NavigationAICheck`: 지형 높이·경사·레이어 비용·`Blocked`/`Hole` 반영 정합성.
 

@@ -2,6 +2,10 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-03] 지형 고도화 L6·L7 문서 동기화
+
+- L6 절차적 지형 제작, L7 편집기·브러시 항목과 상위 색인을 정리했다. `TerrainDataCheck`의 계단 브러시 주석에 입력이 0.50으로 스냅되는 계산을 명시했다. 지형 런타임 변경은 없으며 L7 실환경 검증은 대기 중이다. [지형 고도화 계획](TerrainLandscapeAdvancementPlan.md)
+
 ### [2026-12-02] 프리팹 내부 참조 테스트 기대값 정정
 
 - 사용자 CTest에서 `SceneArchiveCheck::CheckPrefabRoundTrip`이 내부 참조의 대상 ID가 0이어야 한다는 기존 조건으로 실패했다. 검사 경로를 컴포넌트 설정과 대상 ID 검사로 나눴다. 내부 참조가 새로 인스턴스화된 둘째 자식의 ID와 같은지 확인한다.

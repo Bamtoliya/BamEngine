@@ -746,7 +746,7 @@ int CheckAuthoringAndErosion()
 		terraceBrush.Radius = 4.0f;
 		terraceBrush.Strength = 10.0f;
 		terraceBrush.TerraceSteps = 4.0f;
-		terrain.HeightData.assign(17 * 17, 0.40f); // 0.25와 0.50 사이 값(0.50에 더 가까움)
+		terrain.HeightData.assign(17 * 17, 0.40f); // 0.40 * 4 = 1.60 → 0.50 계단으로 스냅
 		terrain.IsDirty = false;
 		if (!TerrainUtility::ApplyBrush(terrain, vec3(0.0f), identity, terraceBrush, 0.5f) ||
 			std::abs(terrain.HeightData[8 * 17 + 8] - 0.5f) >= std::abs(0.40f - 0.5f))
