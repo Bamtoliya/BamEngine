@@ -9,6 +9,7 @@
 #include "SkyAtmosphereComponent.h"
 #include "WindComponent.h"
 #include "FogComponent.h"
+#include "LocalFogVolumeComponent.h"
 #include "DecalComponent.h"
 #include "VolumetricCloudComponent.h"
 #include "ProbeGIVolumeComponent.h"

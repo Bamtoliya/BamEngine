@@ -113,7 +113,7 @@ rootParams[13].InitAsDescriptorTable(1, &bindlessBufferRange, D3D12_SHADER_VISIB
 | `u2, space3` | `autoExposureAdaptCS` | 1x1 `R32_FLOAT` 노출(EV). 이전 값을 읽고 새 값을 씀 (`BindComputeStorageTexture` slot `0`) |
 | `t0`·`t1, space3` | `autoExposurePS` | 장면 색과 노출 텍스처. 장면 색에 `exp2(EV)`를 곱함 |
 
-`postProcessAtmospherePS`는 `CommonData`(`b0, space0`), 대기·플레어 설정과 캐스케이드 행렬(`b0, space3`, 304바이트)을 읽는다. `t0`부터 `t3, space3`는 HDR 장면 색, G-Buffer 위치, 알베도, 방향광 섀도 아틀라스 순이다. 유효한 아틀라스 없이 실행하면 캐스케이드 거리 값을 0으로 두어 섀도 샘플을 건너뛴다.
+`postProcessAtmospherePS`는 `CommonData`(`b0, space0`)와 대기·플레어·캐스케이드·국소 포그 설정(`b0, space3`, 352바이트)을 읽는다. 국소 포그에 쓰는 `float4` 3개는 바이트 304부터 중심·반경, 색·밀도, 가장자리 감쇠 순이다. `t0`부터 `t4, space3`는 HDR 장면 색, G-Buffer 위치, 알베도, 방향광 섀도 아틀라스, 반투명 깊이 순이다. 캐스케이드 거리가 0이면 섀도 샘플을 건너뛰고, `LightColor.w`가 0이면 반투명 깊이를 읽지 않는다.
 
 ### 레이트레이싱 반사와 번호로 읽는 리소스 (D3D12 전용)
 

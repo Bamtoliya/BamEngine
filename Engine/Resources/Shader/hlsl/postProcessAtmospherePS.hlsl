@@ -5,11 +5,14 @@ struct AtmosphereParams
     float4 FogSettings;
     float4 FogColorAndScattering;
     float4 LightDirectionAndIntensity;
-    float4 LightColor;
+    float4 LightColor; // RGB: directional light color, W: translucent depth available.
     float4 Flare;
     float4 FlareColorAndRadius;
     float4x4 ShadowMatrices[3];
     float4 ShadowSplitsAndBias;
+    float4 LocalFogCenterAndRadius;
+    float4 LocalFogColorAndDensity;
+    float4 LocalFogFalloff;
 };
 
 struct PSInput
@@ -22,6 +25,7 @@ Texture2D<float4> gScene : register(t0, space3);
 Texture2D<float4> gPosition : register(t1, space3);
 Texture2D<float4> gDiffuse : register(t2, space3);
 Texture2D<float> gShadow : register(t3, space3);
+Texture2D<float> gTranslucentDepth : register(t4, space3);
 SamplerState gPointClamp : register(s0, space3);
 ConstantBuffer<AtmosphereParams> gAtmosphere : register(b0, space3);
 
@@ -56,6 +60,64 @@ float LightVisibility(float3 worldPosition)
     return visibility;
 }
 
+bool ClipLocalFog(float3 start, float3 direction, float limit, out float2 interval)
+{
+    interval = 0.0f;
+    float radius = gAtmosphere.LocalFogCenterAndRadius.w;
+    if (radius <= 0.0f)
+        return false;
+
+    float3 fromCenter = start - gAtmosphere.LocalFogCenterAndRadius.xyz;
+    float alongRay = dot(fromCenter, direction);
+    float3 closestOffset = fromCenter - direction * alongRay;
+    float halfChordSquared = radius * radius - dot(closestOffset, closestOffset);
+    if (halfChordSquared <= 0.0f)
+        return false;
+
+    float halfChord = sqrt(halfChordSquared);
+    interval = clamp(float2(-alongRay - halfChord, -alongRay + halfChord), 0.0f, limit);
+    return interval.y > interval.x;
+}
+
+void IntegrateFogRange(float3 start, float3 direction, float2 interval, uint stepCount, bool hasLocalFog,
+    float3 globalAmbient, float3 sun, inout float3 scattering, inout float transmittance)
+{
+    if (interval.y <= interval.x || (!hasLocalFog && gAtmosphere.FogSettings.x <= 0.0f))
+        return;
+
+    float previous = interval.x;
+    [loop]
+    for (uint i = 0; i < stepCount && transmittance >= 0.005f; ++i)
+    {
+        float t = float(i + 1u) / float(stepCount);
+        float end = lerp(interval.x, interval.y, hasLocalFog ? t : t * t);
+        float3 samplePosition = start + direction * ((previous + end) * 0.5f);
+        float height = (gAtmosphere.FogSettings.y - samplePosition.y) * gAtmosphere.FogSettings.z;
+        float density = min(gAtmosphere.FogSettings.x * exp(clamp(height, -16.0f, 8.0f)), 2.0f);
+        float3 ambient = globalAmbient;
+
+        if (hasLocalFog)
+        {
+            float radius = gAtmosphere.LocalFogCenterAndRadius.w;
+            float fraction = distance(samplePosition, gAtmosphere.LocalFogCenterAndRadius.xyz) / radius;
+            float edgeWeight = 1.0f - smoothstep(1.0f - gAtmosphere.LocalFogFalloff.x, 1.0f, fraction);
+            float localDensity = edgeWeight * gAtmosphere.LocalFogColorAndDensity.w;
+            float totalDensity = density + localDensity;
+            float3 localAmbient = gAtmosphere.LocalFogColorAndDensity.rgb * 0.58f;
+            ambient = (density * globalAmbient + localDensity * localAmbient) / max(totalDensity, 0.00001f);
+            density = totalDensity;
+        }
+
+        float segmentT = exp(-density * (end - previous));
+        float visibility = 1.0f;
+        if (any(sun > 0.0f) && gAtmosphere.ShadowSplitsAndBias.z > 0.0f)
+            visibility = LightVisibility(samplePosition);
+        scattering += transmittance * (1.0f - segmentT) * (ambient + sun * visibility);
+        transmittance *= segmentT;
+        previous = end;
+    }
+}
+
 float3 ResolveVolume(float3 sceneColor, float2 uv, bool hasSurface, float3 surface)
 {
     float2 ndc = uv * float2(2.0f, -2.0f) + float2(-1.0f, 1.0f);
@@ -67,6 +129,16 @@ float3 ResolveVolume(float3 sceneColor, float2 uv, bool hasSurface, float3 surfa
     if (hasSurface)
         distanceLimit = clamp(dot(surface - start, direction), 0.0f, distanceLimit);
 
+    if (gAtmosphere.LightColor.w > 0.5f)
+    {
+        float depth = gTranslucentDepth.SampleLevel(gPointClamp, uv, 0);
+        float startZ = mul(commonData.View, float4(start, 1.0f)).z;
+        float directionZ = mul(commonData.View, float4(direction, 0.0f)).z;
+        // shortcut: the nearest mesh depth also limits fog behind it; use per-layer fog for accurate transmission.
+        if (depth > 0.0f && directionZ > 0.0001f)
+            distanceLimit = min(distanceLimit, max((depth - startZ) / directionZ, 0.0f));
+    }
+
     const float g = 0.62f;
     float cosine = dot(direction, gAtmosphere.LightDirectionAndIntensity.xyz);
     float phase = (1.0f - g * g) / pow(max(1.0f + g * g - 2.0f * g * cosine, 0.05f), 1.5f);
@@ -75,27 +147,15 @@ float3 ResolveVolume(float3 sceneColor, float2 uv, bool hasSurface, float3 surfa
     float3 ambient = gAtmosphere.FogColorAndScattering.rgb * 0.58f;
     float3 scattering = 0.0f;
     float transmittance = 1.0f;
-    float previous = 0.0f;
-
-    const uint stepCount = 16;
-    [loop]
-    for (uint i = 0; i < stepCount; ++i)
+    float2 localInterval;
+    if (ClipLocalFog(start, direction, distanceLimit, localInterval))
     {
-        float t = float(i + 1u) / float(stepCount);
-        float end = t * t * distanceLimit;
-        float3 samplePosition = start + direction * ((previous + end) * 0.5f);
-        float height = (gAtmosphere.FogSettings.y - samplePosition.y) * gAtmosphere.FogSettings.z;
-        float density = min(gAtmosphere.FogSettings.x * exp(clamp(height, -16.0f, 8.0f)), 2.0f);
-        float segmentT = exp(-density * (end - previous));
-        float visibility = 1.0f;
-        if (strength > 0.0f && gAtmosphere.ShadowSplitsAndBias.z > 0.0f)
-            visibility = LightVisibility(samplePosition);
-        scattering += transmittance * (1.0f - segmentT) * (ambient + sun * visibility);
-        transmittance *= segmentT;
-        previous = end;
-        if (transmittance < 0.005f)
-            break;
+        IntegrateFogRange(start, direction, float2(0.0f, localInterval.x), 8u, false, ambient, sun, scattering, transmittance);
+        IntegrateFogRange(start, direction, localInterval, 8u, true, ambient, sun, scattering, transmittance);
+        IntegrateFogRange(start, direction, float2(localInterval.y, distanceLimit), 8u, false, ambient, sun, scattering, transmittance);
     }
+    else
+        IntegrateFogRange(start, direction, float2(0.0f, distanceLimit), 16u, false, ambient, sun, scattering, transmittance);
     return sceneColor * transmittance + scattering;
 }
 
@@ -135,7 +195,7 @@ float3 ResolveFlare(float2 uv)
 float4 main(PSInput input) : SV_TARGET
 {
     float4 source = gScene.SampleLevel(gPointClamp, input.TexCoord, 0);
-    if (gAtmosphere.FogSettings.x > 0.0f)
+    if (gAtmosphere.FogSettings.x > 0.0f || gAtmosphere.LocalFogCenterAndRadius.w > 0.0f)
     {
         bool hasSurface = gDiffuse.SampleLevel(gPointClamp, input.TexCoord, 0).a >= 0.01f;
         float3 surface = gPosition.SampleLevel(gPointClamp, input.TexCoord, 0).xyz;

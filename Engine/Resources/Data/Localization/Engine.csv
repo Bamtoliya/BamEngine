@@ -515,6 +515,7 @@
 ,PROP_COMPONENTS,Components,컴포넌트
 ,PROP_CONNECTED_ENTITY,Connected Entity,연결 엔티티
 ,PROP_CONNECTED_LOCAL_ANCHOR,Connected Anchor,연결 앵커
+,PROP_CONTRIBUTE_TRANSLUCENT_DEPTH,Contribute to Translucent Depth,반투명 깊이에 기록
 ,PROP_CONTROLLER_PATH,Controller Path,애니메이터 컨트롤러 경로
 ,PROP_COVERAGE,Cloud Coverage,구름 커버리지
 ,PROP_CROP_FRAME_X,Crop Frame X,X축 프레임 크롭
@@ -703,6 +704,7 @@
 ,PROP_LINEAR_VELOCITY,Linear Velocity,선형 속도
 ,PROP_LOCALMATRIX,Local Matrix,로컬 매트릭스
 ,PROP_LOCAL_ANCHOR,Local Anchor,로컬 앵커
+,PROP_LOCAL_FOG_EDGE_FALLOFF,Edge Falloff,가장자리 감쇠
 ,PROP_LOCAL_MATRIX,Local Matrix,로컬 매트릭스
 ,PROP_LOCAL_POSITION,Local Position,로컬 위치
 ,PROP_LOCAL_ROTATION,Local Rotation,로컬 회전
@@ -828,7 +830,6 @@
 ,PROP_RAYCAST_TARGET,Raycast Target,레이캐스트 타깃
 ,PROP_RAYTRACED_SHADOW,Raytraced Shadow,레이트레이싱 그림자
 ,PROP_RECEIVE_DECALS,Receive Decals,데칼 받기
-,PROP_CONTRIBUTE_TRANSLUCENT_DEPTH,Contribute to Translucent Depth,반투명 깊이에 기록
 ,PROP_REF_RESOLUTION_X,Ref Resolution X,기준 가상 해상도 X
 ,PROP_REF_RESOLUTION_Y,Ref Resolution Y,기준 가상 해상도 Y
 ,PROP_RENDER,Render,렌더링
@@ -1188,6 +1189,7 @@
 ,STRUCT_JOINT_2D,Distance Joint 2D,2D 거리 조인트
 ,STRUCT_JOINT_3D,Distance Joint,거리 조인트
 ,STRUCT_LIGHT,Light,빛
+,STRUCT_LOCAL_FOG_VOLUME,Local Fog Volume,국소 안개 볼륨
 ,STRUCT_LOD_GROUP,LOD Group,LOD 그룹
 ,STRUCT_MESH_SHAPE,Mesh Shape,메시 형상
 ,STRUCT_NAME,Name,이름

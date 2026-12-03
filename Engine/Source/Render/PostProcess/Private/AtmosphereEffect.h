@@ -15,6 +15,7 @@ public:
 	void Free() override { m_Pipeline = nullptr; }
 	EResult SubmitPass(f32 dt, RenderPassID passID, const wstring& sourceRT) override;
 	bool WritesHdr() const override { return true; }
+	bool UsesTranslucentDepth() const override { return true; }
 	void SetSceneInputs(const PostProcessSceneInputs* inputs) override { m_Inputs = inputs; }
 
 	const std::unordered_map<string, MaterialParameter>& GetParameters() const override { return m_Parameters; }

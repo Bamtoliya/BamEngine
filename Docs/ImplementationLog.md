@@ -2,6 +2,11 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-02] 배치형 구형 국소 안개
+
+- `LocalFogVolumeComponent`를 씬에 저장하고 인스펙터에서 반경·밀도·색·감쇠를 조절할 수 있게 했다. `Volumetric Atmosphere`가 뷰에서 가장 가까운 활성 볼륨을 선택하고, 교차 구간을 전역 포그 및 섀도맵과 함께 적분한다. Stage01의 아치 아래에 볼륨 하나를 배치했다.
+- C++·HLSL 필드 순서와 씬 설정을 대조하고, 카메라가 구 내부·외부에 있을 때의 교차 및 표면 깊이 제한을 정적으로 확인했다. 빌드·PIE·GPU 비용은 미검증이다. [구현과 검증 기준](AtmosphereAndLensEffectsPlan.md#5-배치형-국소-안개)
+
 ### [2026-12-03] ProjectSlime 점액 흔적을 반투명 깊이에서 제외
 
 - 정적 메시의 `contributeTranslucentDepth`를 추가했다. 이전 씬은 기본값 `true`를 사용한다. ProjectSlime은 닿는 표면에 맞춰 색상 셰이더에서 잘라내는 점액 흔적에만 `false`를 설정한다. 포그와 피사계 심도가 공유하는 깊이 패스에서 잘려야 할 흔적 형상을 기록하지 않는다.

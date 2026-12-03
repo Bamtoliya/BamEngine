@@ -2,6 +2,7 @@
 #include "ComponentEnable.h"
 #include "LightComponent.h"
 #include "LightManager.h"
+#include "LocalFogVolumeComponent.h"
 #include "PipelineManager.h"
 #include "PlatformPath.h"
 #include "PostProcessPipeline.h"
@@ -12,8 +13,10 @@
 #include "Scene.h"
 #include "Shader.h"
 #include "SkyAtmosphereComponent.h"
+#include "WorldTransformComponent.h"
 #include <cmath>
 #include <cstring>
+#include <limits>
 
 namespace
 {
@@ -22,16 +25,20 @@ namespace
 		vec4 FogSettings{ 0.0f }; // 밀도, 높이, 높이 감쇠, 최대 거리
 		vec4 FogColorAndScattering{ 0.0f };
 		vec4 LightDirectionAndIntensity{ 0.0f };
-		vec4 LightColor{ 0.0f };
+		vec4 LightColor{ 0.0f }; // RGB는 방향광 색상, W는 반투명 깊이 사용 여부
 		vec4 Flare{ 0.0f }; // 태양 UV, 강도, 화면 종횡비
 		vec4 FlareColorAndRadius{ 0.0f };
 		mat4 ShadowMatrices[MAX_SHADOW_CASCADES]{};
 		vec4 ShadowSplitsAndBias{ 0.0f };
+		vec4 LocalFogCenterAndRadius{ 0.0f };
+		vec4 LocalFogColorAndDensity{ 0.0f };
+		vec4 LocalFogFalloff{ 0.0f };
 	};
 	static_assert(MAX_SHADOW_CASCADES == 3);
 	static_assert(offsetof(AtmosphereParams, ShadowMatrices) == 96);
 	static_assert(offsetof(AtmosphereParams, ShadowSplitsAndBias) == 288);
-	static_assert(sizeof(AtmosphereParams) == 304);
+	static_assert(offsetof(AtmosphereParams, LocalFogCenterAndRadius) == 304);
+	static_assert(sizeof(AtmosphereParams) == 352);
 }
 
 Engine::AtmosphereEffect::AtmosphereEffect()
@@ -146,9 +153,31 @@ Engine::EResult Engine::AtmosphereEffect::SubmitPass(f32, RenderPassID passID, c
 	params.FogColorAndScattering = vec4(fogColor, ReadFloat("SunScattering"));
 
 	auto& world = m_Inputs->SourceScene->GetRegistry();
+	const CameraBuffer camera = m_Inputs->Camera;
+	f32 nearestDistanceSquared = std::numeric_limits<f32>::max();
+	// shortcut: only the nearest active volume is sent per view; use a culled volume list when multiple volumes must overlap.
+	for (auto [entity, volume, transform] : world.view<const LocalFogVolumeComponent, const WorldTransformComponent>().each())
+	{
+		if (!IsComponentEnabled(world, entity, volume) || !std::isfinite(volume.Radius) || volume.Radius <= 0.0f ||
+			!std::isfinite(volume.Density) || volume.Density <= 0.0f || !std::isfinite(volume.EdgeFalloff) ||
+			!std::isfinite(volume.FogColor.x) || !std::isfinite(volume.FogColor.y) || !std::isfinite(volume.FogColor.z))
+			continue;
+
+		const vec3 center(transform.worldMatrix[3]);
+		const vec3 offset = center - camera.cameraPosition;
+		const f32 distanceSquared = glm::dot(offset, offset);
+		if (!std::isfinite(distanceSquared) || distanceSquared >= nearestDistanceSquared)
+			continue;
+
+		nearestDistanceSquared = distanceSquared;
+		params.LocalFogCenterAndRadius = vec4(center, glm::clamp(volume.Radius, 0.05f, 1000.0f));
+		params.LocalFogColorAndDensity = vec4(glm::clamp(volume.FogColor, vec3(0.0f), vec3(1.0f)), glm::min(volume.Density, 2.0f));
+		params.LocalFogFalloff.x = glm::clamp(volume.EdgeFalloff, 0.01f, 1.0f);
+	}
+	const bool hasFog = params.FogSettings.x > 0.0f || params.LocalFogCenterAndRadius.w > 0.0f;
 	const LightComponent* primaryLight = nullptr;
 	bool wantsDirectionalShadow = false;
-	if (params.FogSettings.x > 0.0f && params.FogColorAndScattering.w > 0.0f)
+	if (hasFog && params.FogColorAndScattering.w > 0.0f)
 	{
 		const uint32 shadowFlags = static_cast<uint32>(ELightFlags::CastShadows | ELightFlags::UseInDeferredRendering);
 		for (auto [entity, light] : world.view<LightComponent>().each())
@@ -167,7 +196,6 @@ Engine::EResult Engine::AtmosphereEffect::SubmitPass(f32, RenderPassID passID, c
 		}
 	}
 
-	const CameraBuffer camera = m_Inputs->Camera;
 	const f32 flareIntensity = ReadFloat("FlareIntensity");
 	if (flareIntensity > 0.0f)
 	{
@@ -200,12 +228,13 @@ Engine::EResult Engine::AtmosphereEffect::SubmitPass(f32, RenderPassID passID, c
 			break;
 		}
 	}
-	if (params.FogSettings.x <= 0.0f && params.Flare.z <= 0.0f)
+	if (!hasFog && params.Flare.z <= 0.0f)
 		return EResult::Fail;
 
 	const wstring shadowName = wantsDirectionalShadow ? m_Inputs->DirectionalShadowRT : wstring{};
 	Renderer::Get().SubmitCustomCommand(
-		[pipeline = m_Pipeline, sourceRT, posName = m_Inputs->PositionRT, diffuseName = m_Inputs->DiffuseRT, shadowName, camera, params]
+		[pipeline = m_Pipeline, sourceRT, posName = m_Inputs->PositionRT, diffuseName = m_Inputs->DiffuseRT,
+			translucentName = m_Inputs->TranslucentDepthRT, shadowName, camera, params]
 		(f32, RenderPass*) mutable -> EResult
 		{
 			auto& targets = RenderTargetManager::Get();
@@ -214,6 +243,10 @@ Engine::EResult Engine::AtmosphereEffect::SubmitPass(f32, RenderPassID passID, c
 			const auto* diffuse = targets.GetRenderTarget(diffuseName);
 			if (!src || !src->GetTexture() || !pos || !pos->GetTexture() || !diffuse || !diffuse->GetTexture())
 				return EResult::Fail;
+
+			const auto* translucent = translucentName.empty() ? nullptr : targets.GetRenderTarget(translucentName);
+			auto* translucentDepth = translucent ? translucent->GetTexture() : nullptr;
+			params.LightColor.w = translucentDepth ? 1.0f : 0.0f;
 
 			auto* shadow = !shadowName.empty() ? targets.GetRenderTarget(shadowName) : nullptr;
 			auto* shadowTexture = src->GetTexture();
@@ -236,6 +269,7 @@ Engine::EResult Engine::AtmosphereEffect::SubmitPass(f32, RenderPassID passID, c
 				IsFailure(rhi->BindTextureSampler(pos->GetTexture(), sampler, slot + 1)) ||
 				IsFailure(rhi->BindTextureSampler(diffuse->GetTexture(), sampler, slot + 2)) ||
 				IsFailure(rhi->BindTextureSampler(shadowTexture, sampler, slot + 3)) ||
+				IsFailure(rhi->BindTextureSampler(translucentDepth ? translucentDepth : pos->GetTexture(), sampler, slot + 4)) ||
 				IsFailure(rhi->BindConstantBuffer(&camera, sizeof(camera), 0)) ||
 				IsFailure(rhi->BindConstantBuffer(&params, sizeof(params), 2)) || IsFailure(rhi->BindPipeline(pipeline)))
 				return EResult::Fail;

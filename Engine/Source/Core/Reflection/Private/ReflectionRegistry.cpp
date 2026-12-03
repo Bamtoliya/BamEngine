@@ -449,6 +449,7 @@ bool ReflectionRegistry::RegisterComponentOperations()
     append.template operator()<FoliageInteractorComponent>("Foliage Interactor", "Rendering", &AddSpatialComponent<FoliageInteractorComponent>);
     append.template operator()<TerrainComponent>("Terrain", "Rendering", &AddSpatialComponent<TerrainComponent>);
     append.template operator()<PostProcessComponent>("Post Process", "Rendering", &AddSpatialComponent<PostProcessComponent>);
+    append.template operator()<LocalFogVolumeComponent>("Local Fog Volume", "Rendering", &AddSpatialComponent<LocalFogVolumeComponent>);
     // 볼륨 중심은 엔티티의 월드 위치다.
     append.template operator()<ProbeGIVolumeComponent>("Probe GI Volume", "Rendering", &AddSpatialComponent<ProbeGIVolumeComponent>);
     append.template operator()<TriggerCallbackComponent>("Trigger Callback", "Physics", &AddSpatialComponent<TriggerCallbackComponent>);

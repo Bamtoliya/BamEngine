@@ -1023,6 +1023,7 @@ sphere/box density와 falloff를 froxel grid에 주입하고 기존 전역 매�
 원칙: 작은 대표 예제부터 구현 후 확장. 선택되지 않은 고급 확장은 선행 조건으로 강제하지 않는다.
 
 - [ ] **AF-08-01** 단일 sphere analytic.
+  - 2026-12-02 소스와 Stage01 예제 배치까지 반영했다. 빌드와 실환경 검증 대기. [설정과 검증](../AtmosphereAndLensEffectsPlan.md#5-배치형-국소-안개)
 - [ ] **AF-08-02** froxel injection.
 - [ ] **AF-08-03** light/shadow 및 temporal.
 - [ ] **AF-08-04** editor volume gizmo.
