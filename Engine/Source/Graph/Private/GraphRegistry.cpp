@@ -520,10 +520,6 @@ GraphDiagnostic GraphRegistry::RegisterBuiltins()
 			{ "t", Direction::Input, Type::Float, 0.5f, {}, "PIN_T" },
 			{ "result", Direction::Output, Type::Float4, {}, {}, "PIN_RESULT" }
 		}, "NODE_MATH_LERP_FLOAT4", "CATEGORY_MATH/CATEGORY_MATH_VECTOR4" },
-		{ "Shader.TexCoord0", shader, {
-			{ "uv", Direction::Output, Type::Float2, {}, {}, "PIN_UV0" }
-		}, "NODE_SHADER_TEX_COORD0", "CATEGORY_SHADER" },
-		{ "Shader.TexCoord1", shader, {
 		// 비주얼 스크립트(GraphMathLibrary·GraphVectorLibrary·GraphLogicLibrary)의 순수 노드를 셰이더 그래프에도 연다. 핀 키·종류·기본값은 같은 id의
 		// 리플렉션 함수와 같아야 한다: 로직 레지스트리에서는 RegisterReflectedGraphNodes가 이 정의를 함수 바인딩으로 바꾸고 두 도메인을 유지한다.
 		// 셰이더 식은 ShaderGraphCompiler.cpp의 ShaderExpressions 표에 있다.
@@ -826,6 +822,10 @@ GraphDiagnostic GraphRegistry::RegisterBuiltins()
 			{ "b", Direction::Input, Type::Bool, false, {}, "PIN_B" },
 			{ "result", Direction::Output, Type::Bool, {}, {}, "PIN_RESULT" }
 		}, "NODE_LOGIC_XOR", "CATEGORY_LOGIC/CATEGORY_LOGIC_BOOL" },
+		{ "Shader.TexCoord0", shader, {
+			{ "uv", Direction::Output, Type::Float2, {}, {}, "PIN_UV0" }
+		}, "NODE_SHADER_TEX_COORD0", "CATEGORY_SHADER" },
+		{ "Shader.TexCoord1", shader, {
 			{ "uv", Direction::Output, Type::Float2, {}, {}, "PIN_UV1" }
 		}, "NODE_SHADER_TEX_COORD1", "CATEGORY_SHADER" },
 		{ "Shader.Time", shader, {
