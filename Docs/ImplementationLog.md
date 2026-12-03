@@ -11,6 +11,10 @@ This document tracks implementation details, architectural decisions, and techni
 
 - `Shader.TexCoord0`과 `Shader.TexCoord1`을 공통 순수 노드 목록 뒤의 독립 항목으로 선언했다. 기존 노드 ID와 UV 출력 핀을 사용한다. 등록 목록을 정적으로 대조했으며 빌드와 셰이더 그래프 로드는 사용자 검증 대기다. [머티리얼·셰이더 그래프 계획](MaterialShaderGraphIntegrationPlan.md)
 
+### [2026-12-04] 콘텐츠 브라우저 생성 메뉴 번역 카탈로그 동기화
+
+- 콘텐츠 브라우저 생성 메뉴와 후처리 프리셋 저장에 쓰는 16개 키를 에디터 영어·한국어 카탈로그에서 확인했다. [에셋 작업 가이드](UserGuide/AssetWorkflow.md#생성)
+
 ### [2026-12-04] 공용 스플리터의 배치 여백 통일
 
 - 좌우·상하 경계에서 2px 선과 양쪽 2px 여백을 공용 함수가 배치한다. 파티클·복합 VFX, 그래프, 애니메이터, 애니메이션 타임라인, 머티리얼, 스프라이트, 플러그인 관리자와 공용 사이드바·상하 배치의 개별 간격을 제거했다. 콘솔의 별도 막대와 그립도 공용 규격으로 전환했다.
