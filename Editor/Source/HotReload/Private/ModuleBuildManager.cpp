@@ -5,6 +5,7 @@
 #include "LocalizationManager.h"
 #include "PlatformPath.h"
 #include "Functions.h"
+#include <chrono>
 #include <mutex>
 #include <windows.h>
 #include <fstream>
@@ -373,6 +374,7 @@ void ModuleBuildManager::ExecuteBuildAsync()
 
     std::string capturedOutput;
     std::error_code cacheEc;
+    const auto targetName = Engine::Unicode::WideToUtf8(m_TargetName);
 
     const bool externalProject = !m_CMakeSourceDir.empty();
 
@@ -434,9 +436,13 @@ void ModuleBuildManager::ExecuteBuildAsync()
         cfgCmd += L" -DBAMENGINE_BUILD_DIR=\"" + engineBuildDir.wstring() + L"\"";
 
         DWORD cfgExitCode = 1;
+        const auto configureStart = std::chrono::steady_clock::now();
+        const bool configureLaunched = runCommand(BAM_EDITOR_CMAKE_COMMAND, cfgCmd, capturedOutput, cfgExitCode);
+        const auto configureElapsed = std::chrono::steady_clock::now() - configureStart;
+        EDITOR_LOG_INFO("[ModuleBuildManager] {} CMake configure took {} ms (exit code: {})",
+            targetName, std::chrono::duration_cast<std::chrono::milliseconds>(configureElapsed).count(), cfgExitCode);
 
-        if (!runCommand(BAM_EDITOR_CMAKE_COMMAND, cfgCmd, capturedOutput, cfgExitCode) ||
-            cfgExitCode != 0)
+        if (!configureLaunched || cfgExitCode != 0)
         {
             m_PendingBuildOutput = std::move(capturedOutput);
             m_PendingBuildSuccess = false;
@@ -475,7 +481,12 @@ void ModuleBuildManager::ExecuteBuildAsync()
     }
 
     DWORD buildExitCode = 1;
+    const auto buildStart = std::chrono::steady_clock::now();
     const bool launched = runCommand(application, cmd, capturedOutput, buildExitCode);
+    const auto buildElapsed = std::chrono::steady_clock::now() - buildStart;
+    EDITOR_LOG_INFO("[ModuleBuildManager] {} CMake build took {} ms (exit code: {})",
+        targetName, std::chrono::duration_cast<std::chrono::milliseconds>(buildElapsed).count(), buildExitCode);
+
     m_PendingBuildSuccess = launched && (buildExitCode == 0);
     m_PendingBuildOutput = std::move(capturedOutput);
     m_HasNewResult = true;

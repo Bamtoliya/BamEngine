@@ -32,6 +32,12 @@
 - HotReloadManager의 빌드 디렉터리는 x64-debug로 고정되어 Release 구성과 맞지 않을 수 있다([점검 F13](CodeDocumentationAudit-2026-11-02.md)).
 - 기존 구현 기록의 1.5초대 관찰은 보존하되 이번에 같은 조건으로 재측정하지 않았다. API/헤더 변경 시 의존 빌드 생략의 안전 범위도 별도로 확인한다.
 
+### 1.4 에디터 백그라운드 빌드 시간 측정
+
+에디터에서 모듈 빌드를 실행하면 `ModuleBuildManager`가 외부 프로젝트의 `CMake configure took ... ms`와 모듈의 `CMake build took ... ms`를 타깃 이름과 종료 코드와 함께 기록한다. 내부 모듈에서는 빌드 단계만 기록한다. 구성이 실패하면 구성 단계의 종료 코드와 시간이 기록된다.
+
+ProjectSlime Release 에디터에서 `빌드 및 핫리로드`를 실행한 뒤 `Logs/Editor.log`에서 `ProjectSlimeModule`의 두 줄을 확인한다. 빌드 시간에는 빌드 도구가 실행한 리플렉션 생성·컴파일·링크와 해당 설정의 의존 타깃이 포함된다. DLL 리로드 완료는 기존 `Module reloaded successfully` 로그에서 확인한다.
+
 ## 2. 초기 병목 구간 분석 (2026-10-30 기록)
 
 현재 핫리로드 프로세스는 아래 6단계로 이루어지며, 각 단계별 병목 원인은 다음과 같다.
