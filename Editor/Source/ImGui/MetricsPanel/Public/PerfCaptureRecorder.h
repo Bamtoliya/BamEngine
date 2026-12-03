@@ -50,6 +50,7 @@ private:
         f32 DeltaMs = 0.0f;
         f32 CPUMs = 0.0f;
         f32 GPUMs = 0.0f;
+        f32 TerrainSubmitCPUMs = 0.0f;
         uint64 DrawCalls = 0;
         uint64 IndexedDrawCalls = 0;
         uint64 Vertices = 0;

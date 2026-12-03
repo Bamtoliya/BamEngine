@@ -61,6 +61,7 @@ namespace Engine
         // 프레임 전체 CPU 제출 시간 및 GPU 실행 시간
         f32 TotalCPUTimeMs = 0.0f;
         f32 TotalGPUTimeMs = 0.0f;
+        f32 TerrainSubmitCPUTimeMs = 0.0f;
 
         // 패스별 세부 메트릭 목록
         std::vector<RHIPassMetric> PassMetrics;

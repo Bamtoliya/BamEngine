@@ -23,6 +23,12 @@ This document tracks implementation details, architectural decisions, and techni
 - 식생 거리 페이드가 추가한 공용 `InterleavedGradientNoise`와 `lightingPS`의 로컬 정의가 충돌했다. 로컬 정의를 제거하고 기존 방향광·스포트·접촉 그림자 호출이 같은 수식의 공용 함수를 쓰도록 했다.
 - 정적으로 정의가 하나이고 호출부가 그대로임을 확인했다. 사용자 DXIL 재빌드는 대기 중이다.
 
+### [2026-12-03] FoliageStress 지형 제출 CPU 계측
+
+- 사용자가 수집한 300프레임 CSV(TAA Off, GPU Geometry On, Foliage On, Shadow Off)의 CPU 전체 제출은 평균 43.53 ms, P95 48.50 ms였다. 기록된 CPU 패스 합계는 평균 1.87 ms였다.
+- 메트릭 패널의 기존 CSV에 `TerrainSubmitCPUMs`를 추가했다. 같은 RHI 렌더 호출 안의 `TerrainSystem::OnSubmit`을 합산해 프레임별 값과 평균·P95·최댓값을 기록한다.
+- 프레임 초기화, 조기 반환과 CSV 열 순서를 정적으로 대조했다. Release 빌드 및 Foliage On/Off 재측정은 사용자 검증 대기 중이다. [측정 방법](EnvironmentAndFoliageAdvancementPlan.md#f4-스트레스-씬-지형-제출-계측)
+
 ### [2026-12-03] 식생 렌더링 F4 코드 반영
 
 - 타일·레이어 원본을 캐시하고 DX12 Compute가 프러스텀·거리 컬링, LOD별 인스턴스 압축 및 간접 인자를 준비한다. GPU 사용은 씬 속성 또는 기존 Editor 옵션으로 선택한다. CPU 경로도 거리 LOD 전환을 사용한다.

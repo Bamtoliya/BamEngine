@@ -813,7 +813,21 @@ void TerrainSystem::OnSubmit(entt::registry& registry, const vector<Scene*>& act
 
 	m_LastFrameStats = {};
 
+	const auto submitStart = std::chrono::steady_clock::now();
 	auto& renderer = Renderer::Get();
+	struct SubmitTimer
+	{
+		RHI* Device;
+		std::chrono::steady_clock::time_point Start;
+
+		~SubmitTimer()
+		{
+			if (!Device) return;
+			const auto elapsed = std::chrono::steady_clock::now() - Start;
+			Device->RecordTerrainSubmitCPUMs(std::chrono::duration<f32, std::milli>(elapsed).count());
+		}
+	} submitTimer{ renderer.GetRHI(), submitStart };
+
 	struct TargetPassEntry
 	{
 		RenderPass* pass = nullptr;

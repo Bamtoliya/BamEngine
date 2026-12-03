@@ -177,6 +177,12 @@
 - **Spherical Canopy Normals**는 메시의 로컬 경계를 기준으로 윗부분에 구형 법선을 생성해 혼합한다. 메시 에셋 자체의 정점은 바뀌지 않는다. 그림자는 CPU에서 같은 거리 기준으로 메쉬 LOD를 고르며 빌보드 대신 마지막 메시를 사용한다. GPU Geometry 경로는 정적 개체의 모션 벡터 목록과 M1 CPU/GPU 가시 수 비교에서 빠진다.
 - 정적으로 바이트 배치 및 분기 대응을 확인하고 `TerrainDataCheck`의 결정적 배치 검사에 LOD 경계·크로스페이드 검사를 추가했다. 빌드·CTest·Scene View/PIE/Client·GPU 시간과 60fps 달성 여부는 미검증이다. 1만·10만 인스턴스 씬에서 같은 카메라로 CPU 경로와 GPU 경로의 Geometry·Shadow CPU/GPU ms, 드로우 수와 프레임 시간 P95를 비교한다. PIX에서는 카메라만 이동할 때 원본 버퍼가 재사용되고, 한 타일을 칠할 때 해당 타일 버퍼만 새로 생성되는지 확인한다.
 
+### F4 스트레스 씬 지형 제출 계측
+
+1. Release Editor에서 `FoliageStress`를 열고 Scene View 카메라, 뷰포트 크기와 VSync를 고정한다. TAA 및 Shadow 패스는 끄고, GPU Geometry는 켠다. CPU 컬링 비교는 끈다.
+2. 초기 로딩이 끝난 뒤 메트릭 패널에서 300프레임을 기록한다. 같은 설정에서 지형은 유지하고 Foliage만 모두 끈 뒤 300프레임을 한 번 더 기록한다.
+3. `Saved/PerfCaptures`의 `TerrainSubmitCPUMs`와 `TotalCPUMs` 평균·P95를 비교한다. 전자는 같은 렌더 호출의 `TerrainSystem::OnSubmit` CPU 경과 시간이며 지형과 식생 제출을 함께 포함한다. 식생 On/Off 차이가 전체 제출 시간 차이에 가까우면 지형 제출 내부를 추가로 계측한다. 차이가 작으면 다른 렌더 호출 구간을 조사한다.
+
 ---
 
 ## 4. Part B — 환경 퀄리티 전반 고도화 계획 (`E1` ~ `E4`)
