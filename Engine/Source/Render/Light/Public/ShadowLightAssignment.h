@@ -27,6 +27,7 @@ namespace Engine
         uint32 CascadeLight = INVALID_SHADOW_LIGHT;
         uint32 SpotLight = INVALID_SHADOW_LIGHT;
         uint32 PointLight = INVALID_SHADOW_LIGHT;
+        vec4 PointShadowPosRange{ 0.0f }; // xyz: 광원 위치, w: 큐브맵 면의 원거리 클립 거리
 
         [[nodiscard]] bool HasShadowMap(uint32 lightIndex) const
         {

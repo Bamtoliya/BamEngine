@@ -93,7 +93,6 @@ private:
 
 	CameraBuffer m_PointShadowCameraBuffers[6]{};
 	vec4 m_PointShadowParams{ 0.0f };
-	vec4 m_PointShadowPosRange{ 0.0f };
 	bool m_HasPointShadow = false;
 private:
 	RHI* m_RHI = { nullptr };

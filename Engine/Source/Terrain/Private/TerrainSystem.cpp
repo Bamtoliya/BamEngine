@@ -11,6 +11,7 @@
 #include "RenderPass.h"
 #include "RenderTargetManager.h"
 #include "LightManager.h"
+#include "Collision.h"
 #include "PickingManager.h"
 #include "Texture.h"
 #include "MotionHistory.h"
@@ -844,6 +845,7 @@ void TerrainSystem::OnSubmit(entt::registry& registry, const vector<Scene*>& act
 		bool hasLODCamera = false;
 		bool isShadow = false;
 		bool acceptsFoliage = true;
+		std::optional<BoundingBox> pointShadowBounds;
 		RHIFoliagePassMetric foliageMetric{};
 	};
 	vector<TargetPassEntry> targetPasses;
@@ -866,6 +868,7 @@ void TerrainSystem::OnSubmit(entt::registry& registry, const vector<Scene*>& act
 		if (exists == targetPasses.end())
 		{
 			bool acceptsFoliage = true;
+			std::optional<BoundingBox> pointShadowBounds;
 			if (isShadowPass)
 			{
 				// Render updates the light buffer after terrain submission, so select from the current scenes.
@@ -880,9 +883,17 @@ void TerrainSystem::OnSubmit(entt::registry& registry, const vector<Scene*>& act
 					? shadowLights->PointLight != INVALID_SHADOW_LIGHT
 					: (shadowLights->CascadeLight != INVALID_SHADOW_LIGHT || shadowLights->SpotLight != INVALID_SHADOW_LIGHT);
 				acceptsFoliage = pass->IsEnabled() && hasShadowLight;
+				if (acceptsFoliage && isPointShadow)
+				{
+					// Use the bounds of all six cube faces, including their corners.
+					const vec3 center(shadowLights->PointShadowPosRange);
+					const vec3 halfExtent(shadowLights->PointShadowPosRange.w);
+					const BoundingBox bounds(center - halfExtent, center + halfExtent);
+					if (bounds.IsValid()) pointShadowBounds = bounds;
+				}
 			}
 			targetPasses.push_back({ pass, viewport.cameraBuffer, viewport.hasCamera,
-				viewport.lodCamera, viewport.hasLODCamera, isShadowPass, acceptsFoliage });
+				viewport.lodCamera, viewport.hasLODCamera, isShadowPass, acceptsFoliage, pointShadowBounds });
 		}
 	}
 
@@ -1090,6 +1101,9 @@ void TerrainSystem::OnSubmit(entt::registry& registry, const vector<Scene*>& act
 							for (TargetPassEntry& target : targetPasses)
 							{
 								if (!target.acceptsFoliage || !target.pass->IsAcceptsBlendMode(source->materials[0]->GetBlendMode())) continue;
+								if (target.pointShadowBounds && source->bounds && source->bounds->IsValid() &&
+									!Collision::Intersects(*target.pointShadowBounds, *source->bounds))
+									continue;
 								const bool geometry = target.pass->GetPassType() == ERenderPassType::Geometry;
 								const bool acceptsLastLod = target.pass->IsAcceptsBlendMode(source->materials[source->lodCount - 1u]->GetBlendMode());
 								if (geometry && acceptsLastLod && (batch.allowGpu || renderer.IsGpuDrivenGeometryEnabled()))

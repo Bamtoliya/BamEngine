@@ -1,4 +1,6 @@
 ﻿#include "ShadowLightAssignment.h"
+#include "LightComponent.h"
+#include "LightManager.h"
 
 #include <cstdio>
 
@@ -52,6 +54,24 @@ int main()
     const auto spot = AssignRaytracedShadows(single, {});
     Expect(spot.Lights[0] == 0 && spot.Lights[1] == INVALID_SHADOW_LIGHT && spot.Contains(single.SpotLight), "a single spot light must use one channel");
     Expect(!spot.Contains(single.CascadeLight) && !spot.Contains(single.PointLight), "missing lights must not be traced");
+
+    ShadowLightSet pointLights;
+    LightComponent pointLight;
+    pointLight.LightType = ELightType::Point;
+    GPULight gpuLight{};
+    gpuLight.PackedFlags = static_cast<uint32>(ELightFlags::UseInDeferredRendering);
+    LightManager::AddShadowLight(pointLights, pointLight, gpuLight, 0);
+    Expect(pointLights.PointLight == INVALID_SHADOW_LIGHT, "a point light without shadows must not own the shadow cube");
+    gpuLight.PackedFlags |= static_cast<uint32>(ELightFlags::CastShadows);
+    gpuLight.Position = vec3(2.0f, 3.0f, 4.0f);
+    gpuLight.Range = 0.05f;
+    LightManager::AddShadowLight(pointLights, pointLight, gpuLight, 1);
+    gpuLight.Position = vec3(8.0f);
+    gpuLight.Range = 20.0f;
+    LightManager::AddShadowLight(pointLights, pointLight, gpuLight, 2);
+    Expect(pointLights.PointLight == 1, "the first shadow casting point light must own the shadow cube");
+    Expect(pointLights.PointShadowPosRange == vec4(2.0f, 3.0f, 4.0f, 0.1f),
+        "shadow cube bounds must use the selected light position and the same minimum far plane as rendering");
 
     return g_Failures == 0 ? 0 : 1;
 }
