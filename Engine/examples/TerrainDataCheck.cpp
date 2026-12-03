@@ -930,6 +930,28 @@ int CheckMultiTileSeamsAndProxy()
 		tileA.SplatData[(8 * 17 + 16) * 4 + 0] != 150 || tileB.SplatData[(8 * 17 + 0) * 4 + 0] != 150)
 		return Fail("SyncTileEdgeSeam(+X) did not average shared edge heights/splats accurately.");
 
+	const mat4 identity(1.0f);
+	mat4 east = identity;
+	east[3].x += tileA.Width;
+	mat4 south = identity;
+	south[3].z += tileA.Length;
+	if (!TerrainUtility::CanShareTerrainNormalEdge(tileA, tileB, identity, east, 1, 0) ||
+		!TerrainUtility::CanShareTerrainNormalEdge(tileB, tileA, east, identity, -1, 0) ||
+		!TerrainUtility::CanShareTerrainNormalEdge(tileA, tileB, identity, south, 0, 1) ||
+		!TerrainUtility::CanShareTerrainNormalEdge(tileB, tileA, south, identity, 0, -1))
+		return Fail("Touching terrain tiles must share normal samples in both directions.");
+
+	east[3].x += 0.25f;
+	if (TerrainUtility::CanShareTerrainNormalEdge(tileA, tileB, identity, east, 1, 0))
+		return Fail("A gap between terrain tiles must prevent normal sample sharing.");
+	south[2] *= 2.0f;
+	if (TerrainUtility::CanShareTerrainNormalEdge(tileA, tileB, identity, south, 0, 1))
+		return Fail("Different terrain bases must prevent normal sample sharing.");
+	east[3].x = tileA.Width;
+	tileB.MaxHeight += 1.0f;
+	if (TerrainUtility::CanShareTerrainNormalEdge(tileA, tileB, identity, east, 1, 0))
+		return Fail("Different terrain height scales must prevent normal sample sharing.");
+
 	// 3. L4-1 씬 단위 인접 4방향 타일 자동 심 동기화 (멀리 있는 타일은 제외)
 	entt::registry reg;
 	const auto makeTile = [&](int32 tx, int32 tz, f32 h)

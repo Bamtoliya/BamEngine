@@ -34,7 +34,10 @@ inline constexpr uint32 TerrainHeightmapSlot = MAX_MATERIAL_TEXTURE_SLOTS + 8;  
 inline constexpr uint32 TerrainSplatSlot = MAX_MATERIAL_TEXTURE_SLOTS + 9;           // t9, space3 (레이어 0~3)
 inline constexpr uint32 TerrainSplatExtraSlot = MAX_MATERIAL_TEXTURE_SLOTS + 10;     // t10, space3 (레이어 4~7)
 inline constexpr uint32 TerrainHoleMaskSlot = MAX_MATERIAL_TEXTURE_SLOTS + 11;       // t11, space3 (구멍 마스크 R8_UNORM)
+inline constexpr uint32 TerrainNormalNeighborBaseSlot = MAX_MATERIAL_TEXTURE_SLOTS + 12; // t12~t15, space3
 inline constexpr uint32 TerrainLayerOrmhBaseSlot = MAX_MATERIAL_TEXTURE_SLOTS + 16;  // t16~t23, space3 (레이어 0~7 ORMH)
+
+using HeightfieldNormalNeighbors = std::array<std::shared_ptr<class RHITexture>, 4>;
 
 struct HeightfieldDrawData
 {
@@ -60,6 +63,7 @@ struct HeightfieldDrawData
 	vec4 shadingParams{ 0.25f, 0.2f, 40.0f, 140.0f };
 	// x: MacroBlendStrength, yzw: reserved
 	vec4 shadingExtra{ 0.5f, 0.0f, 0.0f, 0.0f };
+	std::shared_ptr<const HeightfieldNormalNeighbors> normalNeighbors;
 };
 
 struct StaticDrawCommand

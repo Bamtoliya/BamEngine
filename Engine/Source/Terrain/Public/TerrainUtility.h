@@ -229,6 +229,9 @@ public:
 	static bool SyncTileEdgeSeam(TerrainComponent& a, TerrainComponent& b, int32 dirX, int32 dirZ);
 	// 씬 내에서 편집된 타일 엔티티와 인접한 4방향 타일(TileX±1, TileZ±1)의 경계 심을 자동 동기화한다(L4-1).
 	static uint32 SyncSceneTerrainSeams(entt::registry& registry, entt::entity editedEntity);
+	// 두 타일의 격자와 월드 변환이 경계 높이 샘플을 공유할 수 있는지 검사한다.
+	static bool CanShareTerrainNormalEdge(const TerrainComponent& a, const TerrainComponent& b,
+		const mat4& aWorld, const mat4& bWorld, int32 dirX, int32 dirZ);
 	// 청크 좌표 (chunkX, chunkZ)의 정점 인덱스 범위와 전체 지형 기준 UV 서브영역을 계산한다.
 	static bool ComputeChunkRange(uint32 resolution, uint32 chunkCountPerAxis, uint32 chunkX, uint32 chunkZ, uint32& outMinVertexX, uint32& outMaxVertexX, uint32& outMinVertexZ, uint32& outMaxVertexZ, vec2& outUVOffset, vec2& outUVScale);
 	// 청크 범위의 높이 데이터를 기반으로 로컬 공간 AABB를 계산한다.
