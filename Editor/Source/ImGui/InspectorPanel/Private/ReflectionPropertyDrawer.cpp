@@ -1165,10 +1165,38 @@ namespace Editor
 		s_EventBindingGraphTags = m_Previous;
 	}
 
+	bool ReflectionPropertyDrawer::DrawValue(bool& value)
+	{
+		return ImGui::Checkbox("##Value", &value);
+	}
+
+	bool ReflectionPropertyDrawer::DrawValue(std::int64_t& value)
+	{
+		return ImGui::InputScalar("##Value", ImGuiDataType_S64, &value);
+	}
+
+	bool ReflectionPropertyDrawer::DrawValue(float& value, const char* format)
+	{
+		return ImGui::InputFloat("##Value", &value, 0.0f, 0.0f, format);
+	}
+
+	bool ReflectionPropertyDrawer::DrawValue(std::string& value)
+	{
+		return DrawInspectorText(value);
+	}
+
+	bool ReflectionPropertyDrawer::DrawValue(std::span<float> value)
+	{
+		static const reflection::Metadata metadata;
+		return DrawVectorComponents(metadata, value, nullptr);
+	}
+
 	bool ReflectionPropertyDrawer::DrawVectorComponents(const reflection::Metadata& metadata, std::span<float> value, ReflectionVectorEditSettings* editSettings)
 	{
 		const int componentCount = static_cast<int>(value.size());
 		static const char* axisNames[] = { "X", "Y", "Z", "W" };
+		IM_ASSERT(componentCount >= 2 && componentCount <= IM_ARRAYSIZE(axisNames));
+		if (componentCount < 2 || componentCount > IM_ARRAYSIZE(axisNames)) return false;
 
 		static const ImVec4 axisColors[] =
 		{
@@ -1763,7 +1791,7 @@ namespace Editor
 			if (const auto* current = value.Get<bool>())
 			{
 				return DrawValueEditorWithCommit(*current, canEdit, true,
-					[](bool& candidate) { return ImGui::Checkbox("##Value", &candidate); },
+					[](bool& candidate) { return ReflectionPropertyDrawer::DrawValue(candidate); },
 					[&](const bool& candidate) { return commitValue(reflection::ValueView::From(candidate)); });
 			}
 			if (const auto* current = value.Get<std::int8_t>()) return DrawInlineScalar(*current, canEdit, ImGuiDataType_S8, commitValue);
@@ -2230,10 +2258,7 @@ namespace Editor
 		else if (const auto* current = read.Value.Get<bool>())
 		{
 			changed = DrawReflectionPropertyEditor(property, object, *current, canEdit,
-				[](bool& candidate)
-				{
-					return ImGui::Checkbox("##Value", &candidate);
-				});
+				[](bool& candidate) { return DrawValue(candidate); });
 		}
 		else if (const auto* current = read.Value.Get<std::int8_t>())
 			changed = DrawReflectionScalarProperty(property, object, *current, canEdit, ImGuiDataType_S8);

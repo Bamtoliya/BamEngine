@@ -44,6 +44,11 @@ This document tracks implementation details, architectural decisions, and techni
 - 셰이더 그래프는 Material Editor에서 연결하고, 후처리 프리셋 에셋은 Post FX 패널에서 열고 다시 저장한다. 스프라이트 애니메이션은 선택한 스프라이트를 첫 프레임으로 저장한다.
 - 세 메뉴의 대상 경로 전달, 파일 저장·열기 연결과 로캘 CSV를 정적으로 대조했다. 빌드, 실제 파일 생성·재열기, 읽기 제한 경로와 소스 선택 취소는 사용자 검증 대기다. [에셋 작업 가이드](UserGuide/AssetWorkflow.md#생성)
 
+### [2026-12-04] 로직 그래프 우측 입력 핀에 공용 PropertyDrawer 적용
+
+- `EditorUI` 속성 표의 값 열에서 Bool·Int·Float·String과 Float2/3/4를 `ReflectionPropertyDrawer`로 그린다. 벡터는 인스펙터의 축별 위젯을 재사용하고 핀 전체 기본값 복원은 벡터 아래에 둔다. 실행 설정의 이벤트 델타와 추적 토글도 공용 값 위젯을 사용한다.
+- 값 적용·복원과 문서 이력 연결을 정적으로 대조했다. 빌드와 실제 UI에서의 좁은 폭, 연결 잠금, Undo는 사용자 검증 대기다. [그래프 패널](GraphPanel.md#조작과-확인할-결과)
+
 ### [2026-12-03] 공간 안티앨리어싱 FXAA
 
 - Scene View, Game View, 네이티브 Client의 장면 후처리에 FXAA를 연결했다. 톤 매핑 뒤, UI와 격자 합성 앞에서 기존 LDR 타깃을 교대로 사용한다. 픽셀 퍼펙트 Game View와 Client는 FXAA를 건너뛴다.

@@ -1,6 +1,7 @@
 ﻿#include "GraphPanel.h"
 #include "IconsFontAwesome7.h"
 #include "EditorUI.h"
+#include "ReflectionPropertyDrawer.h"
 #include <cfloat>
 #include "GraphMessageLocalization.h"
 #include "LocalizationManager.h"
@@ -244,13 +245,17 @@ void GraphPanel::DrawExecutionTrace()
 		ImGui::BeginDisabled(state == EGraphExecutionState::Running || state == EGraphExecutionState::Paused);
 		EditorUI::PropertyRow("GraphPanel.EventDelta");
 		ImGui::SetNextItemWidth(-FLT_MIN);
-		ImGui::InputFloat("##EventDelta", &m_ExecutionDelta);
+		ImGui::PushID("EventDelta");
+		ReflectionPropertyDrawer::DrawValue(m_ExecutionDelta, "%.3f");
+		ImGui::PopID();
 		EditorUI::PropertyRow("GraphPanel.TaskBudget");
 		ImGui::SetNextItemWidth(-FLT_MIN);
 		ImGui::DragInt("##TaskBudget", &m_ExecutionBudget, 100.0f, 1, 100000, "%d", ImGuiSliderFlags_AlwaysClamp);
 		ImGui::EndDisabled();
 		EditorUI::PropertyRow("GraphPanel.FollowTrace");
-		ImGui::Checkbox("##FollowTrace", &m_FollowTrace);
+		ImGui::PushID("FollowTrace");
+		ReflectionPropertyDrawer::DrawValue(m_FollowTrace);
+		ImGui::PopID();
 		EditorUI::EndPropertyTable();
 	}
 	if (ImGui::BeginChild("##GraphTraceList", ImVec2(0.0f, ImGui::GetTextLineHeightWithSpacing() * 12),

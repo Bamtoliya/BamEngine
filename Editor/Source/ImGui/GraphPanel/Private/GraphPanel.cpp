@@ -6,6 +6,7 @@
 #include "AssetPathRelocation.h"
 #include "GraphMessageLocalization.h"
 #include "GraphSystem.h"
+#include "ReflectionPropertyDrawer.h"
 #include "PlatformPath.h"
 #include <algorithm>
 #include <cfloat>
@@ -757,7 +758,9 @@ void GraphPanel::DrawProperties()
 	{
 		const auto* definition = m_Registry.Find(node->Type);
 		if (definition && !definition->Tooltip.empty()) ImGui::TextWrapped("%s", LOCAL_CSTR(definition->Tooltip));
-		if (EditorUI::BeginPropertyTable("##GraphNodeProperties", EditorUI::InspectorPropertyTableStyle()))
+		auto tableStyle = EditorUI::InspectorPropertyTableStyle();
+		tableStyle.LabelWidth = (std::min)(tableStyle.LabelWidth, ImGui::GetContentRegionAvail().x * 0.4f);
+		if (EditorUI::BeginPropertyTable("##GraphNodeProperties", tableStyle))
 		{
 			EditorUI::PropertyRow("EditorCommon.Type");
 			ImGui::TextWrapped("%s", node->Type.c_str());
@@ -935,9 +938,18 @@ void GraphPanel::DrawInputValue(const GraphNode& node, const GraphPin& pin)
 	const bool hasAction = !connected && (overridden || missing);
 	const float actionWidth = hasAction ? EditorUI::GetIconButtonSize(actionIcon, true).x : 0.0f;
 	const float spacing = ImGui::GetStyle().ItemSpacing.x;
-	const bool inlineAction = hasAction && ImGui::GetContentRegionAvail().x >= actionWidth + spacing + ImGui::GetFrameHeight();
-	ImGui::SetNextItemWidth(inlineAction ? -actionWidth - spacing : -FLT_MIN);
-	if (DrawValue(pin.Type, value)) ApplyResult(graph.SetInputValue(m_Registry, reference, value));
+	const bool vectorPin = pin.Type == EGraphPinType::Float2 || pin.Type == EGraphPinType::Float3 ||
+		pin.Type == EGraphPinType::Float4;
+	const bool inlineAction = hasAction && !vectorPin &&
+		ImGui::GetContentRegionAvail().x >= actionWidth + spacing + ImGui::GetFrameHeight();
+	if (!vectorPin) ImGui::SetNextItemWidth(inlineAction ? -actionWidth - spacing : -FLT_MIN);
+	const bool changed = std::visit([](auto& item)
+	{
+		if constexpr (requires { ReflectionPropertyDrawer::DrawValue(item); })
+			return ReflectionPropertyDrawer::DrawValue(item);
+		return false;
+	}, value);
+	if (changed) ApplyResult(graph.SetInputValue(m_Registry, reference, value));
 	ImGui::EndDisabled();
 	if (hasAction)
 	{
@@ -955,9 +967,9 @@ bool GraphPanel::DrawValue(EGraphPinType type, GraphValue& value)
 {
 	switch (type)
 	{
-	case EGraphPinType::Bool: return ImGui::Checkbox("##Value", &std::get<bool>(value));
-	case EGraphPinType::Int: return ImGui::InputScalar("##Value", ImGuiDataType_S64, &std::get<std::int64_t>(value));
-	case EGraphPinType::Float: return ImGui::InputFloat("##Value", &std::get<float>(value), 0.0f, 0.0f, "%.6g");
+	case EGraphPinType::Bool: return ReflectionPropertyDrawer::DrawValue(std::get<bool>(value));
+	case EGraphPinType::Int: return ReflectionPropertyDrawer::DrawValue(std::get<std::int64_t>(value));
+	case EGraphPinType::Float: return ReflectionPropertyDrawer::DrawValue(std::get<float>(value));
 	case EGraphPinType::Float2: return ImGui::InputFloat2("##Value", std::get<std::array<float, 2>>(value).data(), "%.6g");
 	case EGraphPinType::Float3: return ImGui::InputFloat3("##Value", std::get<std::array<float, 3>>(value).data(), "%.6g");
 	case EGraphPinType::Float4: return ImGui::InputFloat4("##Value", std::get<std::array<float, 4>>(value).data(), "%.6g");

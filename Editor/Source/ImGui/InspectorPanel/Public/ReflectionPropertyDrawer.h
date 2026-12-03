@@ -3,6 +3,7 @@
 #include "EventBindingComponent.h"
 #include "ReflectionEditState.h"
 #include <glm/glm.hpp>
+#include <cstdint>
 #include <functional>
 #include <span>
 #include <string>
@@ -72,6 +73,14 @@ namespace Editor
             const reflection::Registry* registry = nullptr, ReflectionObjectEditSettings* editSettings = nullptr,
             const reflection::PropertyInfo* headerProperty = nullptr);
         static bool DrawValue(const reflection::PropertyInfo& property, const reflection::ObjectView& object, const reflection::Registry* registry = nullptr, ReflectionObjectEditSettings* editSettings = nullptr);
+
+        // 독립 값 위젯의 ID와 폭은 호출자가 정하고, 변경된 값의 저장도 호출자가 담당합니다.
+        static bool DrawValue(bool& value);
+        static bool DrawValue(std::int64_t& value);
+        static bool DrawValue(float& value, const char* format = "%.6g");
+        static bool DrawValue(std::string& value);
+        // 벡터 위젯은 값 열의 가용 폭을 사용합니다.
+        static bool DrawValue(std::span<float> value);
 
         // 호출자가 객체와 프로퍼티를 구분하는 ImGui ID를 설정해야 합니다.
         static bool DrawVector3(const reflection::Metadata& metadata, glm::vec3& value, ReflectionVectorEditSettings* editSettings = nullptr);
