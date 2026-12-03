@@ -192,6 +192,38 @@ int main()
 		Expect(gbufferSource.find("2.50000000e-01f") != std::string::npos, "BreakFloat4 x roughness failed.");
 		Expect(gbufferSource.find("7.50000000e-01f") != std::string::npos, "BreakFloat4 y metallic failed.");
 
+		// ── 3-1. 비주얼 스크립트와 공용인 노드: 셰이더 팔레트의 공용 노드는 모두 컴파일되고, 표의 식으로 내보낸다 ──
+		for (const auto& type : registry.GetTypes(EGraphDomain::Shader))
+		{
+			const auto& domains = registry.Find(type)->Domains;
+			if (std::find(domains.begin(), domains.end(), EGraphDomain::Logic) != domains.end() && !ShaderGraphCompiler::SupportsNode(type))
+				throw std::runtime_error("Common node is not compiled by shader graphs: " + type);
+		}
+		{
+			Graph commonGraph(EGraphDomain::Shader);
+			const auto commonOutput = Add(commonGraph, registry, "Shader.MaterialOutput");
+			const auto vector = Add(commonGraph, registry, "Core.Float3");
+			const auto z = Add(commonGraph, registry, "Math.ZFloat3");
+			const auto floor = Add(commonGraph, registry, "Math.FloorFloat");
+			const auto greater = Add(commonGraph, registry, "Math.GreaterFloat");
+			const auto select = Add(commonGraph, registry, "Logic.SelectFloat");
+			Accept(commonGraph.SetInputValue(registry, { vector, "value" }, std::array<float, 3>{ 0.0f, 0.0f, 1.5f }));
+			Accept(commonGraph.SetInputValue(registry, { select, "true" }, 0.75f));
+			Accept(commonGraph.Connect(registry, { vector, "result" }, { z, "value" }));
+			Accept(commonGraph.Connect(registry, { z, "result" }, { floor, "value" }));
+			Accept(commonGraph.Connect(registry, { floor, "result" }, { greater, "a" }));
+			Accept(commonGraph.Connect(registry, { greater, "result" }, { select, "condition" }));
+			Accept(commonGraph.Connect(registry, { select, "result" }, { commonOutput, "roughness" }));
+			std::string commonSource;
+			{
+				LocaleScope locale;
+				Accept(ShaderGraphCompiler::GenerateGBufferMaterialHlsl(commonGraph, registry, commonSource));
+			}
+			Expect(commonSource.find("floor(((float3(0.00000000e+00f, 0.00000000e+00f, 1.50000000e+00f)).z))") != std::string::npos &&
+				commonSource.find("bool(") != std::string::npos && commonSource.find(" ? (7.50000000e-01f) : (0.00000000e+00f)") != std::string::npos,
+				"Common logic nodes were not emitted as HLSL expressions.");
+		}
+
 		// ── 4. MaterialOutput VS (WorldPositionOffset) 검증 ──
 		std::string vsSource;
 		Accept(ShaderGraphCompiler::GenerateGBufferMaterialVS(matGraph, registry, vsSource));

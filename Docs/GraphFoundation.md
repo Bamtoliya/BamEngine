@@ -102,6 +102,16 @@ Logic 실행기와 추적 미리보기는 `Docs/GraphExecution.md`에 기록한�
 GraphLogicLibrary의 Math.AbsFloat와 Logic.Xor는 리플렉션 변환으로 Logic에 추가된다.
 RegisterBuiltins 자체는 리플렉션 레지스트리를 조회하지 않는다.
 
+### 5.1 로직·셰이더 공용 노드 규칙 (2026-12-04)
+
+- 공용(`common`) 노드는 비주얼 스크립트와 셰이더 그래프 양쪽에서 실제로 실행·컴파일되어야 한다. 팔레트에 보이는데 한쪽에서 실패하는 노드를 두지 않는다.
+- 로직 실행은 ① 같은 id의 리플렉션 순수 함수(`RegisterReflectedGraphNodes`가 내장 정의를 함수 바인딩으로 바꾸고 두 도메인을 유지한다) 또는 ② `GraphExecutor`의 내장 계산(`SupportsBuiltin`·`GraphExecutorValues.cpp`)으로 한다. 출력이 여러 개인 `Math.BreakFloat3/4`는 ②다.
+- 셰이더 컴파일은 `ShaderGraphCompiler.cpp`의 전용 분기 또는 `ShaderExpressions` 표(`{핀 키}` 치환)로 한다. 머티리얼 에디터 레지스트리는 내장 정의만 쓰므로, 비주얼 스크립트 함수를 셰이더에 열려면 `GraphRegistry.cpp`에 같은 핀 키·종류·기본값의 공용 정의를 둔다.
+- 2026-12-04 기준 공용으로 연 것: 분해(`BreakFloat3/4`)의 로직 실행, 성분별 곱(`MultiplyFloat2/3/4`)의 로직 실행, 비주얼 스크립트의 실수·정수·비교·논리·벡터 순수 노드 66개(`RandomFloatInRange` 제외)와 `Core.Bool/Int`, `Math.Greater/LessFloat`, `Logic.And/Or/Not/SelectFloat`, `Core.Reroute.Bool/Int`의 셰이더 컴파일.
+- 셰이더 전용으로 남기는 것: `Shader.*`, `Terrain.*`(화면·정점 입력). 로직 전용: 이벤트·흐름·결과·게임플레이 노드.
+- 잘못된 입력: 로직 실행은 0으로 나누기·음수 제곱근 등에서 진단을 내고 멈추지만 셰이더는 HLSL 규칙대로 NaN·무한대(정수는 정의되지 않은 값)를 낸다. 정수는 로직이 int64, 셰이더가 int(32비트)다.
+- 회귀 검사: `GraphExecutionCheck`의 `CheckCommonNodes`(공용 노드마다 로직 로드 + 셰이더 지원, 분해 노드 실행), `ShaderGraphCheck` 3-1(공용 노드 셰이더 지원, 식 생성).
+
 출력 핀 이름과 자료형은 `GraphRegistry.cpp`의 정의가 기준이다.
 노드를 추가하려면 사용자 코드에서 `GraphNodeDefinition`을 만들어 `Register()`에 전달한다.
 엔진의 기본 노드 목록을 수정할 필요는 없다. 자유/static 함수는 어노테이션으로 실행을 연결할 수 있다.

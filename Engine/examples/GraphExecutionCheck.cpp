@@ -1,6 +1,7 @@
 ﻿#include "GraphExecutor.h"
 #include "GraphReflection.h"
 #include "GraphExecutionCheck.gen.h"
+#include "ShaderGraphCompiler.h"
 #include <algorithm>
 #include <cmath>
 #include <iostream>
@@ -406,6 +407,37 @@ void CheckGateFlipFlopAndStop(const GraphRegistry& registry)
 		"Re-entry into an active node was accepted.");
 }
 
+// 공용(로직·셰이더) 노드는 비주얼 스크립트에서도 실행 바인딩이 있어야 한다(팔레트에 보이는데 로드에서 실패하지 않게).
+void CheckCommonNodes(const GraphRegistry& registry, const reflection::Registry& reflection)
+{
+	for (const auto& type : registry.GetTypes(EGraphDomain::Shader))
+	{
+		const auto& domains = registry.Find(type)->Domains;
+		if (std::find(domains.begin(), domains.end(), EGraphDomain::Logic) == domains.end()) continue;
+		Graph graph(EGraphDomain::Logic);
+		(void)Add(graph, registry, type);
+		GraphExecutor executor;
+		const auto loaded = executor.Load(graph, registry, &reflection);
+		Expect(loaded.Succeeded(), "Common node has no logic execution binding: " + type + " (" + loaded.Message + ")");
+		Expect(ShaderGraphCompiler::SupportsNode(type), "Common node is not compiled by shader graphs: " + type);
+	}
+
+	// 출력이 여러 개인 분해 노드는 실행기가 출력 핀마다 성분을 고른다.
+	Graph graph(EGraphDomain::Logic);
+	const auto start = Add(graph, registry, "Event.Start");
+	const auto breaker = Add(graph, registry, "Math.BreakFloat4");
+	const auto result = Add(graph, registry, "Logic.FloatResult");
+	Accept(graph.SetInputValue(registry, { breaker, "value" }, std::array<float, 4>{ 1.0f, 2.0f, 3.0f, 4.0f }));
+	Link(graph, registry, start, "exec", result, "exec");
+	Link(graph, registry, breaker, "w", result, "value");
+	GraphExecutor executor;
+	Accept(executor.Load(graph, registry, &reflection));
+	Accept(executor.Begin(start));
+	Drain(executor);
+	const auto* w = std::get_if<float>(&executor.GetResult());
+	Expect(executor.GetState() == EGraphExecutionState::Completed && w && *w == 4.0f, "BreakFloat4 did not return the w component.");
+}
+
 void CheckFailuresAndVectors(const GraphRegistry& registry, const reflection::Registry& reflection)
 {
 	Graph graph;
@@ -657,6 +689,7 @@ int main()
 		CheckStateAndSequence(registry);
 		CheckGateFlipFlopAndStop(registry);
 		CheckFailuresAndVectors(registry, reflection);
+		CheckCommonNodes(registry, reflection);
 		CheckGameplayComponents();
 		CheckGameplayGraphNodes();
 		CheckEditorStripContracts();

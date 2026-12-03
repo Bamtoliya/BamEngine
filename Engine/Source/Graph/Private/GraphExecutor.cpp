@@ -17,7 +17,7 @@ namespace
 
 		const char* types[]{ "Core.Bool", "Core.Int", "Core.Float", "Core.Float2", "Core.Float3", "Core.Float4",
 			"Math.AddFloat", "Math.MultiplyFloat", "Math.GreaterFloat", "Math.LessFloat", "Logic.And", "Logic.Or",
-			"Logic.Not", "Logic.SelectFloat",
+			"Logic.Not", "Logic.SelectFloat", "Math.BreakFloat3", "Math.BreakFloat4",
 			"Event.Start", "Event.Update", "Event.OnTriggerEnter", "Event.OnTriggerStay", "Event.OnTriggerExit",
 			"Flow.Branch", "Flow.Sequence", "Flow.ForLoop", "Flow.WhileLoop", "Flow.DoOnce", "Flow.Gate", "Flow.FlipFlop",
 			"Logic.FloatResult", "Logic.BoolResult", "Logic.IntResult", "Logic.Float2Result", "Logic.Float3Result", "Logic.Float4Result" };

@@ -366,11 +366,11 @@ GraphDiagnostic GraphRegistry::RegisterBuiltins()
 			{ "b", Direction::Input, Type::Float2, std::array<float, 2>{}, {}, "PIN_B" },
 			{ "result", Direction::Output, Type::Float2, {}, {}, "PIN_RESULT" }
 		}, "NODE_MATH_SUBTRACT_FLOAT2", "CATEGORY_MATH/CATEGORY_MATH_VECTOR2" },
-		{ "Math.MultiplyFloat2", shader, {
+		{ "Math.MultiplyFloat2", common, {
 			{ "a", Direction::Input, Type::Float2, std::array<float, 2>{}, {}, "PIN_A" },
 			{ "b", Direction::Input, Type::Float2, std::array<float, 2>{}, {}, "PIN_B" },
 			{ "result", Direction::Output, Type::Float2, {}, {}, "PIN_RESULT" }
-		}, "NODE_MATH_MULTIPLY_FLOAT2", "CATEGORY_MATH" },
+		}, "NODE_MATH_MULTIPLY_FLOAT2", "CATEGORY_MATH/CATEGORY_MATH_VECTOR2" },
 		{ "Math.DotFloat2", common, {
 			{ "a", Direction::Input, Type::Float2, std::array<float, 2>{}, {}, "PIN_A" },
 			{ "b", Direction::Input, Type::Float2, std::array<float, 2>{}, {}, "PIN_B" },
@@ -460,11 +460,11 @@ GraphDiagnostic GraphRegistry::RegisterBuiltins()
 			{ "b", Direction::Input, Type::Float3, std::array<float, 3>{}, {}, "PIN_B" },
 			{ "result", Direction::Output, Type::Float3, {}, {}, "PIN_RESULT" }
 		}, "NODE_MATH_SUBTRACT_FLOAT3", "CATEGORY_MATH/CATEGORY_MATH_VECTOR3" },
-		{ "Math.MultiplyFloat3", shader, {
+		{ "Math.MultiplyFloat3", common, {
 			{ "a", Direction::Input, Type::Float3, std::array<float, 3>{ 1.0f, 1.0f, 1.0f }, {}, "PIN_A" },
 			{ "b", Direction::Input, Type::Float3, std::array<float, 3>{ 1.0f, 1.0f, 1.0f }, {}, "PIN_B" },
 			{ "result", Direction::Output, Type::Float3, {}, {}, "PIN_RESULT" }
-		}, "NODE_MATH_MULTIPLY_FLOAT3", "CATEGORY_MATH" },
+		}, "NODE_MATH_MULTIPLY_FLOAT3", "CATEGORY_MATH/CATEGORY_MATH_VECTOR3" },
 		{ "Math.ScaleFloat3", common, {
 			{ "value", Direction::Input, Type::Float3, std::array<float, 3>{}, {}, "PIN_VALUE" },
 			{ "scale", Direction::Input, Type::Float, 1.0f, {}, "PIN_SCALE" },
@@ -495,11 +495,11 @@ GraphDiagnostic GraphRegistry::RegisterBuiltins()
 			{ "b", Direction::Input, Type::Float4, std::array<float, 4>{}, {}, "PIN_B" },
 			{ "result", Direction::Output, Type::Float4, {}, {}, "PIN_RESULT" }
 		}, "NODE_MATH_SUBTRACT_FLOAT4", "CATEGORY_MATH/CATEGORY_MATH_VECTOR4" },
-		{ "Math.MultiplyFloat4", shader, {
+		{ "Math.MultiplyFloat4", common, {
 			{ "a", Direction::Input, Type::Float4, std::array<float, 4>{ 1.0f, 1.0f, 1.0f, 1.0f }, {}, "PIN_A" },
 			{ "b", Direction::Input, Type::Float4, std::array<float, 4>{ 1.0f, 1.0f, 1.0f, 1.0f }, {}, "PIN_B" },
 			{ "result", Direction::Output, Type::Float4, {}, {}, "PIN_RESULT" }
-		}, "NODE_MATH_MULTIPLY_FLOAT4", "CATEGORY_MATH" },
+		}, "NODE_MATH_MULTIPLY_FLOAT4", "CATEGORY_MATH/CATEGORY_MATH_VECTOR4" },
 		{ "Math.ScaleFloat4", common, {
 			{ "value", Direction::Input, Type::Float4, std::array<float, 4>{}, {}, "PIN_VALUE" },
 			{ "scale", Direction::Input, Type::Float, 1.0f, {}, "PIN_SCALE" },
@@ -524,6 +524,308 @@ GraphDiagnostic GraphRegistry::RegisterBuiltins()
 			{ "uv", Direction::Output, Type::Float2, {}, {}, "PIN_UV0" }
 		}, "NODE_SHADER_TEX_COORD0", "CATEGORY_SHADER" },
 		{ "Shader.TexCoord1", shader, {
+		// 비주얼 스크립트(GraphMathLibrary·GraphVectorLibrary·GraphLogicLibrary)의 순수 노드를 셰이더 그래프에도 연다. 핀 키·종류·기본값은 같은 id의
+		// 리플렉션 함수와 같아야 한다: 로직 레지스트리에서는 RegisterReflectedGraphNodes가 이 정의를 함수 바인딩으로 바꾸고 두 도메인을 유지한다.
+		// 셰이더 식은 ShaderGraphCompiler.cpp의 ShaderExpressions 표에 있다.
+		{ "Math.NegateFloat", common, {
+			{ "value", Direction::Input, Type::Float, 0.0f, {}, "PIN_VALUE" },
+			{ "result", Direction::Output, Type::Float, {}, {}, "PIN_RESULT" }
+		}, "NODE_MATH_NEGATE_FLOAT", "CATEGORY_MATH/CATEGORY_MATH_FLOAT" },
+		{ "Math.SqrtFloat", common, {
+			{ "value", Direction::Input, Type::Float, 0.0f, {}, "PIN_VALUE" },
+			{ "result", Direction::Output, Type::Float, {}, {}, "PIN_RESULT" }
+		}, "NODE_MATH_SQRT_FLOAT", "CATEGORY_MATH/CATEGORY_MATH_FLOAT" },
+		{ "Math.ExpFloat", common, {
+			{ "value", Direction::Input, Type::Float, 0.0f, {}, "PIN_VALUE" },
+			{ "result", Direction::Output, Type::Float, {}, {}, "PIN_RESULT" }
+		}, "NODE_MATH_EXP_FLOAT", "CATEGORY_MATH/CATEGORY_MATH_FLOAT" },
+		{ "Math.LogFloat", common, {
+			{ "value", Direction::Input, Type::Float, 1.0f, {}, "PIN_VALUE" },
+			{ "result", Direction::Output, Type::Float, {}, {}, "PIN_RESULT" }
+		}, "NODE_MATH_LOG_FLOAT", "CATEGORY_MATH/CATEGORY_MATH_FLOAT" },
+		{ "Math.Log2Float", common, {
+			{ "value", Direction::Input, Type::Float, 1.0f, {}, "PIN_VALUE" },
+			{ "result", Direction::Output, Type::Float, {}, {}, "PIN_RESULT" }
+		}, "NODE_MATH_LOG2_FLOAT", "CATEGORY_MATH/CATEGORY_MATH_FLOAT" },
+		{ "Math.FloorFloat", common, {
+			{ "value", Direction::Input, Type::Float, 0.0f, {}, "PIN_VALUE" },
+			{ "result", Direction::Output, Type::Float, {}, {}, "PIN_RESULT" }
+		}, "NODE_MATH_FLOOR_FLOAT", "CATEGORY_MATH/CATEGORY_MATH_FLOAT" },
+		{ "Math.CeilFloat", common, {
+			{ "value", Direction::Input, Type::Float, 0.0f, {}, "PIN_VALUE" },
+			{ "result", Direction::Output, Type::Float, {}, {}, "PIN_RESULT" }
+		}, "NODE_MATH_CEIL_FLOAT", "CATEGORY_MATH/CATEGORY_MATH_FLOAT" },
+		{ "Math.RoundFloat", common, {
+			{ "value", Direction::Input, Type::Float, 0.0f, {}, "PIN_VALUE" },
+			{ "result", Direction::Output, Type::Float, {}, {}, "PIN_RESULT" }
+		}, "NODE_MATH_ROUND_FLOAT", "CATEGORY_MATH/CATEGORY_MATH_FLOAT" },
+		{ "Math.TruncFloat", common, {
+			{ "value", Direction::Input, Type::Float, 0.0f, {}, "PIN_VALUE" },
+			{ "result", Direction::Output, Type::Float, {}, {}, "PIN_RESULT" }
+		}, "NODE_MATH_TRUNC_FLOAT", "CATEGORY_MATH/CATEGORY_MATH_FLOAT" },
+		{ "Math.TanFloat", common, {
+			{ "value", Direction::Input, Type::Float, 0.0f, {}, "PIN_VALUE" },
+			{ "result", Direction::Output, Type::Float, {}, {}, "PIN_RESULT" }
+		}, "NODE_MATH_TAN_FLOAT", "CATEGORY_MATH/CATEGORY_MATH_FLOAT" },
+		{ "Math.AtanFloat", common, {
+			{ "value", Direction::Input, Type::Float, 0.0f, {}, "PIN_VALUE" },
+			{ "result", Direction::Output, Type::Float, {}, {}, "PIN_RESULT" }
+		}, "NODE_MATH_ATAN_FLOAT", "CATEGORY_MATH/CATEGORY_MATH_FLOAT" },
+		{ "Math.AsinFloat", common, {
+			{ "value", Direction::Input, Type::Float, 0.0f, {}, "PIN_VALUE" },
+			{ "result", Direction::Output, Type::Float, {}, {}, "PIN_RESULT" }
+		}, "NODE_MATH_ASIN_FLOAT", "CATEGORY_MATH/CATEGORY_MATH_FLOAT" },
+		{ "Math.AcosFloat", common, {
+			{ "value", Direction::Input, Type::Float, 0.0f, {}, "PIN_VALUE" },
+			{ "result", Direction::Output, Type::Float, {}, {}, "PIN_RESULT" }
+		}, "NODE_MATH_ACOS_FLOAT", "CATEGORY_MATH/CATEGORY_MATH_FLOAT" },
+		{ "Math.RadiansFloat", common, {
+			{ "degrees", Direction::Input, Type::Float, 0.0f, {}, "PIN_DEGREES" },
+			{ "result", Direction::Output, Type::Float, {}, {}, "PIN_RESULT" }
+		}, "NODE_MATH_RADIANS_FLOAT", "CATEGORY_MATH/CATEGORY_MATH_FLOAT" },
+		{ "Math.DegreesFloat", common, {
+			{ "radians", Direction::Input, Type::Float, 0.0f, {}, "PIN_RADIANS" },
+			{ "result", Direction::Output, Type::Float, {}, {}, "PIN_RESULT" }
+		}, "NODE_MATH_DEGREES_FLOAT", "CATEGORY_MATH/CATEGORY_MATH_FLOAT" },
+		{ "Math.SignFloat", common, {
+			{ "value", Direction::Input, Type::Float, 0.0f, {}, "PIN_VALUE" },
+			{ "result", Direction::Output, Type::Float, {}, {}, "PIN_RESULT" }
+		}, "NODE_MATH_SIGN_FLOAT", "CATEGORY_MATH/CATEGORY_MATH_FLOAT" },
+		{ "Math.FractFloat", common, {
+			{ "value", Direction::Input, Type::Float, 0.0f, {}, "PIN_VALUE" },
+			{ "result", Direction::Output, Type::Float, {}, {}, "PIN_RESULT" }
+		}, "NODE_MATH_FRACT_FLOAT", "CATEGORY_MATH/CATEGORY_MATH_FLOAT" },
+		{ "Math.SinDeg", common, {
+			{ "deg", Direction::Input, Type::Float, 0.0f, {}, "PIN_DEG" },
+			{ "result", Direction::Output, Type::Float, {}, {}, "PIN_RESULT" }
+		}, "NODE_MATH_SIN_DEG", "CATEGORY_MATH/CATEGORY_MATH_TRIG" },
+		{ "Math.CosDeg", common, {
+			{ "deg", Direction::Input, Type::Float, 0.0f, {}, "PIN_DEG" },
+			{ "result", Direction::Output, Type::Float, {}, {}, "PIN_RESULT" }
+		}, "NODE_MATH_COS_DEG", "CATEGORY_MATH/CATEGORY_MATH_TRIG" },
+		{ "Math.RemainderFloat", common, {
+			{ "a", Direction::Input, Type::Float, 0.0f, {}, "PIN_A" },
+			{ "b", Direction::Input, Type::Float, 1.0f, {}, "PIN_B" },
+			{ "result", Direction::Output, Type::Float, {}, {}, "PIN_RESULT" }
+		}, "NODE_MATH_REMAINDER_FLOAT", "CATEGORY_MATH/CATEGORY_MATH_FLOAT" },
+		{ "Math.Atan2Float", common, {
+			{ "y", Direction::Input, Type::Float, 0.0f, {}, "PIN_Y" },
+			{ "x", Direction::Input, Type::Float, 1.0f, {}, "PIN_X" },
+			{ "result", Direction::Output, Type::Float, {}, {}, "PIN_RESULT" }
+		}, "NODE_MATH_ATAN2_FLOAT", "CATEGORY_MATH/CATEGORY_MATH_FLOAT" },
+		{ "Math.InverseLerpFloat", common, {
+			{ "a", Direction::Input, Type::Float, 0.0f, {}, "PIN_A" },
+			{ "b", Direction::Input, Type::Float, 1.0f, {}, "PIN_B" },
+			{ "value", Direction::Input, Type::Float, 0.0f, {}, "PIN_VALUE" },
+			{ "result", Direction::Output, Type::Float, {}, {}, "PIN_RESULT" }
+		}, "NODE_MATH_INVERSE_LERP_FLOAT", "CATEGORY_MATH/CATEGORY_MATH_FLOAT" },
+		{ "Math.RemapFloat", common, {
+			{ "value", Direction::Input, Type::Float, 0.0f, {}, "PIN_VALUE" },
+			{ "inMin", Direction::Input, Type::Float, 0.0f, {}, "PIN_IN_MIN" },
+			{ "inMax", Direction::Input, Type::Float, 1.0f, {}, "PIN_IN_MAX" },
+			{ "outMin", Direction::Input, Type::Float, 0.0f, {}, "PIN_OUT_MIN" },
+			{ "outMax", Direction::Input, Type::Float, 1.0f, {}, "PIN_OUT_MAX" },
+			{ "result", Direction::Output, Type::Float, {}, {}, "PIN_RESULT" }
+		}, "NODE_MATH_REMAP_FLOAT", "CATEGORY_MATH/CATEGORY_MATH_FLOAT" },
+		{ "Math.PiFloat", common, {
+			{ "result", Direction::Output, Type::Float, {}, {}, "PIN_RESULT" }
+		}, "NODE_MATH_PI_FLOAT", "CATEGORY_MATH/CATEGORY_MATH_FLOAT" },
+		{ "Math.EqualFloat", common, {
+			{ "a", Direction::Input, Type::Float, 0.0f, {}, "PIN_A" },
+			{ "b", Direction::Input, Type::Float, 0.0f, {}, "PIN_B" },
+			{ "result", Direction::Output, Type::Bool, {}, {}, "PIN_RESULT" }
+		}, "NODE_MATH_EQUAL_FLOAT", "CATEGORY_MATH/CATEGORY_MATH_FLOAT" },
+		{ "Math.NotEqualFloat", common, {
+			{ "a", Direction::Input, Type::Float, 0.0f, {}, "PIN_A" },
+			{ "b", Direction::Input, Type::Float, 0.0f, {}, "PIN_B" },
+			{ "result", Direction::Output, Type::Bool, {}, {}, "PIN_RESULT" }
+		}, "NODE_MATH_NOT_EQUAL_FLOAT", "CATEGORY_MATH/CATEGORY_MATH_FLOAT" },
+		{ "Math.LessOrEqualFloat", common, {
+			{ "a", Direction::Input, Type::Float, 0.0f, {}, "PIN_A" },
+			{ "b", Direction::Input, Type::Float, 0.0f, {}, "PIN_B" },
+			{ "result", Direction::Output, Type::Bool, {}, {}, "PIN_RESULT" }
+		}, "NODE_MATH_LESS_OR_EQUAL_FLOAT", "CATEGORY_MATH/CATEGORY_MATH_FLOAT" },
+		{ "Math.GreaterOrEqualFloat", common, {
+			{ "a", Direction::Input, Type::Float, 0.0f, {}, "PIN_A" },
+			{ "b", Direction::Input, Type::Float, 0.0f, {}, "PIN_B" },
+			{ "result", Direction::Output, Type::Bool, {}, {}, "PIN_RESULT" }
+		}, "NODE_MATH_GREATER_OR_EQUAL_FLOAT", "CATEGORY_MATH/CATEGORY_MATH_FLOAT" },
+		{ "Math.NearlyEqualFloat", common, {
+			{ "a", Direction::Input, Type::Float, 0.0f, {}, "PIN_A" },
+			{ "b", Direction::Input, Type::Float, 0.0f, {}, "PIN_B" },
+			{ "tolerance", Direction::Input, Type::Float, 0.0001f, {}, "PIN_TOLERANCE" },
+			{ "result", Direction::Output, Type::Bool, {}, {}, "PIN_RESULT" }
+		}, "NODE_MATH_NEARLY_EQUAL_FLOAT", "CATEGORY_MATH/CATEGORY_MATH_FLOAT" },
+		{ "Math.AddInt", common, {
+			{ "a", Direction::Input, Type::Int, std::int64_t{ 0 }, {}, "PIN_A" },
+			{ "b", Direction::Input, Type::Int, std::int64_t{ 0 }, {}, "PIN_B" },
+			{ "result", Direction::Output, Type::Int, {}, {}, "PIN_RESULT" }
+		}, "NODE_MATH_ADD_INT", "CATEGORY_MATH/CATEGORY_MATH_INT" },
+		{ "Math.SubtractInt", common, {
+			{ "a", Direction::Input, Type::Int, std::int64_t{ 0 }, {}, "PIN_A" },
+			{ "b", Direction::Input, Type::Int, std::int64_t{ 0 }, {}, "PIN_B" },
+			{ "result", Direction::Output, Type::Int, {}, {}, "PIN_RESULT" }
+		}, "NODE_MATH_SUBTRACT_INT", "CATEGORY_MATH/CATEGORY_MATH_INT" },
+		{ "Math.MultiplyInt", common, {
+			{ "a", Direction::Input, Type::Int, std::int64_t{ 1 }, {}, "PIN_A" },
+			{ "b", Direction::Input, Type::Int, std::int64_t{ 1 }, {}, "PIN_B" },
+			{ "result", Direction::Output, Type::Int, {}, {}, "PIN_RESULT" }
+		}, "NODE_MATH_MULTIPLY_INT", "CATEGORY_MATH/CATEGORY_MATH_INT" },
+		{ "Math.DivideInt", common, {
+			{ "a", Direction::Input, Type::Int, std::int64_t{ 0 }, {}, "PIN_A" },
+			{ "b", Direction::Input, Type::Int, std::int64_t{ 1 }, {}, "PIN_B" },
+			{ "result", Direction::Output, Type::Int, {}, {}, "PIN_RESULT" }
+		}, "NODE_MATH_DIVIDE_INT", "CATEGORY_MATH/CATEGORY_MATH_INT" },
+		{ "Math.RemainderInt", common, {
+			{ "a", Direction::Input, Type::Int, std::int64_t{ 0 }, {}, "PIN_A" },
+			{ "b", Direction::Input, Type::Int, std::int64_t{ 1 }, {}, "PIN_B" },
+			{ "result", Direction::Output, Type::Int, {}, {}, "PIN_RESULT" }
+		}, "NODE_MATH_REMAINDER_INT", "CATEGORY_MATH/CATEGORY_MATH_INT" },
+		{ "Math.MinInt", common, {
+			{ "a", Direction::Input, Type::Int, std::int64_t{ 0 }, {}, "PIN_A" },
+			{ "b", Direction::Input, Type::Int, std::int64_t{ 0 }, {}, "PIN_B" },
+			{ "result", Direction::Output, Type::Int, {}, {}, "PIN_RESULT" }
+		}, "NODE_MATH_MIN_INT", "CATEGORY_MATH/CATEGORY_MATH_INT" },
+		{ "Math.MaxInt", common, {
+			{ "a", Direction::Input, Type::Int, std::int64_t{ 0 }, {}, "PIN_A" },
+			{ "b", Direction::Input, Type::Int, std::int64_t{ 0 }, {}, "PIN_B" },
+			{ "result", Direction::Output, Type::Int, {}, {}, "PIN_RESULT" }
+		}, "NODE_MATH_MAX_INT", "CATEGORY_MATH/CATEGORY_MATH_INT" },
+		{ "Math.ClampInt", common, {
+			{ "value", Direction::Input, Type::Int, std::int64_t{ 0 }, {}, "PIN_VALUE" },
+			{ "minimum", Direction::Input, Type::Int, std::int64_t{ 0 }, {}, "PIN_MINIMUM" },
+			{ "maximum", Direction::Input, Type::Int, std::int64_t{ 1 }, {}, "PIN_MAXIMUM" },
+			{ "result", Direction::Output, Type::Int, {}, {}, "PIN_RESULT" }
+		}, "NODE_MATH_CLAMP_INT", "CATEGORY_MATH/CATEGORY_MATH_INT" },
+		{ "Math.IntToFloat", common, {
+			{ "value", Direction::Input, Type::Int, std::int64_t{ 0 }, {}, "PIN_VALUE" },
+			{ "result", Direction::Output, Type::Float, {}, {}, "PIN_RESULT" }
+		}, "NODE_MATH_INT_TO_FLOAT", "CATEGORY_MATH/CATEGORY_MATH_INT" },
+		{ "Math.FloatToInt", common, {
+			{ "value", Direction::Input, Type::Float, 0.0f, {}, "PIN_VALUE" },
+			{ "result", Direction::Output, Type::Int, {}, {}, "PIN_RESULT" }
+		}, "NODE_MATH_FLOAT_TO_INT", "CATEGORY_MATH/CATEGORY_MATH_INT" },
+		{ "Math.NegateInt", common, {
+			{ "value", Direction::Input, Type::Int, std::int64_t{ 0 }, {}, "PIN_VALUE" },
+			{ "result", Direction::Output, Type::Int, {}, {}, "PIN_RESULT" }
+		}, "NODE_MATH_NEGATE_INT", "CATEGORY_MATH/CATEGORY_MATH_INT" },
+		{ "Math.AbsInt", common, {
+			{ "value", Direction::Input, Type::Int, std::int64_t{ 0 }, {}, "PIN_VALUE" },
+			{ "result", Direction::Output, Type::Int, {}, {}, "PIN_RESULT" }
+		}, "NODE_MATH_ABS_INT", "CATEGORY_MATH/CATEGORY_MATH_INT" },
+		{ "Math.EqualInt", common, {
+			{ "a", Direction::Input, Type::Int, std::int64_t{ 0 }, {}, "PIN_A" },
+			{ "b", Direction::Input, Type::Int, std::int64_t{ 0 }, {}, "PIN_B" },
+			{ "result", Direction::Output, Type::Bool, {}, {}, "PIN_RESULT" }
+		}, "NODE_MATH_EQUAL_INT", "CATEGORY_MATH/CATEGORY_MATH_INT" },
+		{ "Math.NotEqualInt", common, {
+			{ "a", Direction::Input, Type::Int, std::int64_t{ 0 }, {}, "PIN_A" },
+			{ "b", Direction::Input, Type::Int, std::int64_t{ 0 }, {}, "PIN_B" },
+			{ "result", Direction::Output, Type::Bool, {}, {}, "PIN_RESULT" }
+		}, "NODE_MATH_NOT_EQUAL_INT", "CATEGORY_MATH/CATEGORY_MATH_INT" },
+		{ "Math.GreaterInt", common, {
+			{ "a", Direction::Input, Type::Int, std::int64_t{ 0 }, {}, "PIN_A" },
+			{ "b", Direction::Input, Type::Int, std::int64_t{ 0 }, {}, "PIN_B" },
+			{ "result", Direction::Output, Type::Bool, {}, {}, "PIN_RESULT" }
+		}, "NODE_MATH_GREATER_INT", "CATEGORY_MATH/CATEGORY_MATH_INT" },
+		{ "Math.LessInt", common, {
+			{ "a", Direction::Input, Type::Int, std::int64_t{ 0 }, {}, "PIN_A" },
+			{ "b", Direction::Input, Type::Int, std::int64_t{ 0 }, {}, "PIN_B" },
+			{ "result", Direction::Output, Type::Bool, {}, {}, "PIN_RESULT" }
+		}, "NODE_MATH_LESS_INT", "CATEGORY_MATH/CATEGORY_MATH_INT" },
+		{ "Math.GreaterOrEqualInt", common, {
+			{ "a", Direction::Input, Type::Int, std::int64_t{ 0 }, {}, "PIN_A" },
+			{ "b", Direction::Input, Type::Int, std::int64_t{ 0 }, {}, "PIN_B" },
+			{ "result", Direction::Output, Type::Bool, {}, {}, "PIN_RESULT" }
+		}, "NODE_MATH_GREATER_OR_EQUAL_INT", "CATEGORY_MATH/CATEGORY_MATH_INT" },
+		{ "Math.LessOrEqualInt", common, {
+			{ "a", Direction::Input, Type::Int, std::int64_t{ 0 }, {}, "PIN_A" },
+			{ "b", Direction::Input, Type::Int, std::int64_t{ 0 }, {}, "PIN_B" },
+			{ "result", Direction::Output, Type::Bool, {}, {}, "PIN_RESULT" }
+		}, "NODE_MATH_LESS_OR_EQUAL_INT", "CATEGORY_MATH/CATEGORY_MATH_INT" },
+		{ "Math.MakeFloat2", common, {
+			{ "x", Direction::Input, Type::Float, 0.0f, {}, "PIN_X" },
+			{ "y", Direction::Input, Type::Float, 0.0f, {}, "PIN_Y" },
+			{ "result", Direction::Output, Type::Float2, {}, {}, "PIN_RESULT" }
+		}, "NODE_MATH_MAKE_FLOAT2", "CATEGORY_MATH/CATEGORY_MATH_VECTOR2" },
+		{ "Math.ScaleFloat2", common, {
+			{ "value", Direction::Input, Type::Float2, std::array<float, 2>{}, {}, "PIN_VALUE" },
+			{ "scale", Direction::Input, Type::Float, 1.0f, {}, "PIN_SCALE" },
+			{ "result", Direction::Output, Type::Float2, {}, {}, "PIN_RESULT" }
+		}, "NODE_MATH_SCALE_FLOAT2", "CATEGORY_MATH/CATEGORY_MATH_VECTOR2" },
+		{ "Math.LengthFloat2", common, {
+			{ "value", Direction::Input, Type::Float2, std::array<float, 2>{}, {}, "PIN_VALUE" },
+			{ "result", Direction::Output, Type::Float, {}, {}, "PIN_RESULT" }
+		}, "NODE_MATH_LENGTH_FLOAT2", "CATEGORY_MATH/CATEGORY_MATH_VECTOR2" },
+		{ "Math.LengthFloat3", common, {
+			{ "value", Direction::Input, Type::Float3, std::array<float, 3>{}, {}, "PIN_VALUE" },
+			{ "result", Direction::Output, Type::Float, {}, {}, "PIN_RESULT" }
+		}, "NODE_MATH_LENGTH_FLOAT3", "CATEGORY_MATH/CATEGORY_MATH_VECTOR3" },
+		{ "Math.LengthFloat4", common, {
+			{ "value", Direction::Input, Type::Float4, std::array<float, 4>{}, {}, "PIN_VALUE" },
+			{ "result", Direction::Output, Type::Float, {}, {}, "PIN_RESULT" }
+		}, "NODE_MATH_LENGTH_FLOAT4", "CATEGORY_MATH/CATEGORY_MATH_VECTOR4" },
+		{ "Math.DistanceFloat2", common, {
+			{ "a", Direction::Input, Type::Float2, std::array<float, 2>{}, {}, "PIN_A" },
+			{ "b", Direction::Input, Type::Float2, std::array<float, 2>{}, {}, "PIN_B" },
+			{ "result", Direction::Output, Type::Float, {}, {}, "PIN_RESULT" }
+		}, "NODE_MATH_DISTANCE_FLOAT2", "CATEGORY_MATH/CATEGORY_MATH_VECTOR2" },
+		{ "Math.DistanceFloat3", common, {
+			{ "a", Direction::Input, Type::Float3, std::array<float, 3>{}, {}, "PIN_A" },
+			{ "b", Direction::Input, Type::Float3, std::array<float, 3>{}, {}, "PIN_B" },
+			{ "result", Direction::Output, Type::Float, {}, {}, "PIN_RESULT" }
+		}, "NODE_MATH_DISTANCE_FLOAT3", "CATEGORY_MATH/CATEGORY_MATH_VECTOR3" },
+		{ "Math.DistanceFloat4", common, {
+			{ "a", Direction::Input, Type::Float4, std::array<float, 4>{}, {}, "PIN_A" },
+			{ "b", Direction::Input, Type::Float4, std::array<float, 4>{}, {}, "PIN_B" },
+			{ "result", Direction::Output, Type::Float, {}, {}, "PIN_RESULT" }
+		}, "NODE_MATH_DISTANCE_FLOAT4", "CATEGORY_MATH/CATEGORY_MATH_VECTOR4" },
+		{ "Math.XFloat2", common, {
+			{ "value", Direction::Input, Type::Float2, std::array<float, 2>{}, {}, "PIN_VALUE" },
+			{ "result", Direction::Output, Type::Float, {}, {}, "PIN_RESULT" }
+		}, "NODE_MATH_X_FLOAT2", "CATEGORY_MATH/CATEGORY_MATH_VECTOR2" },
+		{ "Math.YFloat2", common, {
+			{ "value", Direction::Input, Type::Float2, std::array<float, 2>{}, {}, "PIN_VALUE" },
+			{ "result", Direction::Output, Type::Float, {}, {}, "PIN_RESULT" }
+		}, "NODE_MATH_Y_FLOAT2", "CATEGORY_MATH/CATEGORY_MATH_VECTOR2" },
+		{ "Math.XFloat3", common, {
+			{ "value", Direction::Input, Type::Float3, std::array<float, 3>{}, {}, "PIN_VALUE" },
+			{ "result", Direction::Output, Type::Float, {}, {}, "PIN_RESULT" }
+		}, "NODE_MATH_X_FLOAT3", "CATEGORY_MATH/CATEGORY_MATH_VECTOR3" },
+		{ "Math.YFloat3", common, {
+			{ "value", Direction::Input, Type::Float3, std::array<float, 3>{}, {}, "PIN_VALUE" },
+			{ "result", Direction::Output, Type::Float, {}, {}, "PIN_RESULT" }
+		}, "NODE_MATH_Y_FLOAT3", "CATEGORY_MATH/CATEGORY_MATH_VECTOR3" },
+		{ "Math.ZFloat3", common, {
+			{ "value", Direction::Input, Type::Float3, std::array<float, 3>{}, {}, "PIN_VALUE" },
+			{ "result", Direction::Output, Type::Float, {}, {}, "PIN_RESULT" }
+		}, "NODE_MATH_Z_FLOAT3", "CATEGORY_MATH/CATEGORY_MATH_VECTOR3" },
+		{ "Math.XFloat4", common, {
+			{ "value", Direction::Input, Type::Float4, std::array<float, 4>{}, {}, "PIN_VALUE" },
+			{ "result", Direction::Output, Type::Float, {}, {}, "PIN_RESULT" }
+		}, "NODE_MATH_X_FLOAT4", "CATEGORY_MATH/CATEGORY_MATH_VECTOR4" },
+		{ "Math.YFloat4", common, {
+			{ "value", Direction::Input, Type::Float4, std::array<float, 4>{}, {}, "PIN_VALUE" },
+			{ "result", Direction::Output, Type::Float, {}, {}, "PIN_RESULT" }
+		}, "NODE_MATH_Y_FLOAT4", "CATEGORY_MATH/CATEGORY_MATH_VECTOR4" },
+		{ "Math.ZFloat4", common, {
+			{ "value", Direction::Input, Type::Float4, std::array<float, 4>{}, {}, "PIN_VALUE" },
+			{ "result", Direction::Output, Type::Float, {}, {}, "PIN_RESULT" }
+		}, "NODE_MATH_Z_FLOAT4", "CATEGORY_MATH/CATEGORY_MATH_VECTOR4" },
+		{ "Math.WFloat4", common, {
+			{ "value", Direction::Input, Type::Float4, std::array<float, 4>{}, {}, "PIN_VALUE" },
+			{ "result", Direction::Output, Type::Float, {}, {}, "PIN_RESULT" }
+		}, "NODE_MATH_W_FLOAT4", "CATEGORY_MATH/CATEGORY_MATH_VECTOR4" },
+		{ "Math.CrossFloat3", common, {
+			{ "a", Direction::Input, Type::Float3, std::array<float, 3>{}, {}, "PIN_A" },
+			{ "b", Direction::Input, Type::Float3, std::array<float, 3>{}, {}, "PIN_B" },
+			{ "result", Direction::Output, Type::Float3, {}, {}, "PIN_RESULT" }
+		}, "NODE_MATH_CROSS_FLOAT3", "CATEGORY_MATH/CATEGORY_MATH_VECTOR3" },
+		{ "Logic.Xor", common, {
+			{ "a", Direction::Input, Type::Bool, false, {}, "PIN_A" },
+			{ "b", Direction::Input, Type::Bool, false, {}, "PIN_B" },
+			{ "result", Direction::Output, Type::Bool, {}, {}, "PIN_RESULT" }
+		}, "NODE_LOGIC_XOR", "CATEGORY_LOGIC/CATEGORY_LOGIC_BOOL" },
 			{ "uv", Direction::Output, Type::Float2, {}, {}, "PIN_UV1" }
 		}, "NODE_SHADER_TEX_COORD1", "CATEGORY_SHADER" },
 		{ "Shader.Time", shader, {

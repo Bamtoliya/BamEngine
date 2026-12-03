@@ -52,6 +52,16 @@ inline Float2 SubtractFloat2(Float2 a, Float2 b)
 	return a;
 }
 
+// 성분별 곱(셰이더의 Float2 * Float2과 같다).
+FUNCTION(GRAPH_PURE("Math.MultiplyFloat2"), DISPLAY_NAME("NODE_MATH_MULTIPLY_FLOAT2"),
+	CATEGORY("CATEGORY_MATH/CATEGORY_MATH_VECTOR2"),
+	GRAPH_PIN_NAME("a", "PIN_A"), GRAPH_PIN_NAME("b", "PIN_B"))
+inline Float2 MultiplyFloat2(Float2 a, Float2 b)
+{
+	for (std::size_t i = 0; i < a.size(); ++i) a[i] = GraphMath::MultiplyFloat(a[i], b[i]);
+	return a;
+}
+
 FUNCTION(GRAPH_PURE("Math.ScaleFloat2"), DISPLAY_NAME("NODE_MATH_SCALE_FLOAT2"),
 	CATEGORY("CATEGORY_MATH/CATEGORY_MATH_VECTOR2"),
 	GRAPH_PIN_DEFAULT("scale", 1.0f), GRAPH_PIN_NAME("value", "PIN_VALUE"), GRAPH_PIN_NAME("scale", "PIN_SCALE"))
@@ -150,6 +160,16 @@ FUNCTION(GRAPH_PURE("Math.SubtractFloat3"), DISPLAY_NAME("NODE_MATH_SUBTRACT_FLO
 inline Float3 SubtractFloat3(Float3 a, Float3 b)
 {
 	for (std::size_t i = 0; i < a.size(); ++i) a[i] = GraphMath::SubtractFloat(a[i], b[i]);
+	return a;
+}
+
+// 성분별 곱(셰이더의 Float3 * Float3과 같다).
+FUNCTION(GRAPH_PURE("Math.MultiplyFloat3"), DISPLAY_NAME("NODE_MATH_MULTIPLY_FLOAT3"),
+	CATEGORY("CATEGORY_MATH/CATEGORY_MATH_VECTOR3"),
+	GRAPH_PIN_NAME("a", "PIN_A"), GRAPH_PIN_NAME("b", "PIN_B"))
+inline Float3 MultiplyFloat3(Float3 a, Float3 b)
+{
+	for (std::size_t i = 0; i < a.size(); ++i) a[i] = GraphMath::MultiplyFloat(a[i], b[i]);
 	return a;
 }
 
@@ -270,6 +290,16 @@ FUNCTION(GRAPH_PURE("Math.SubtractFloat4"), DISPLAY_NAME("NODE_MATH_SUBTRACT_FLO
 inline Float4 SubtractFloat4(Float4 a, Float4 b)
 {
 	for (std::size_t i = 0; i < a.size(); ++i) a[i] = GraphMath::SubtractFloat(a[i], b[i]);
+	return a;
+}
+
+// 성분별 곱(셰이더의 Float4 * Float4과 같다).
+FUNCTION(GRAPH_PURE("Math.MultiplyFloat4"), DISPLAY_NAME("NODE_MATH_MULTIPLY_FLOAT4"),
+	CATEGORY("CATEGORY_MATH/CATEGORY_MATH_VECTOR4"),
+	GRAPH_PIN_NAME("a", "PIN_A"), GRAPH_PIN_NAME("b", "PIN_B"))
+inline Float4 MultiplyFloat4(Float4 a, Float4 b)
+{
+	for (std::size_t i = 0; i < a.size(); ++i) a[i] = GraphMath::MultiplyFloat(a[i], b[i]);
 	return a;
 }
 

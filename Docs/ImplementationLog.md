@@ -2,6 +2,14 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-04] 비주얼 스크립트·셰이더 공용 노드 정리
+
+- 사용자 보고: 로직 그래프에 `Math.BreakFloat3`을 놓으면 로드에서 "실행 바인딩이 없는 노드 유형"으로 실패했다. 원인은 공용(`common`)으로 등록된 노드가 한쪽 도메인에만 구현된 것이다. 반대로 공용 `Core.Bool/Int`·비교·논리 노드는 셰이더 컴파일러가 지원하지 않아 머티리얼 팔레트에서 숨겨져 있었다.
+- 로직: `GraphExecutor`가 `Math.BreakFloat3/4`를 출력 핀별 성분으로 계산한다. `Math.MultiplyFloat2/3/4`를 공용으로 바꾸고 리플렉션 함수를 추가했다.
+- 셰이더: 비주얼 스크립트의 순수 수학·정수·비교·논리·벡터 노드 66개를 같은 핀의 공용 내장 정의로 등록하고, `ShaderGraphCompiler`의 `ShaderExpressions` 표(`{핀 키}` 치환)로 HLSL을 만든다. 기존 공용 `Core.Bool/Int`, `Math.Greater/LessFloat`, `Logic.And/Or/Not/SelectFloat`, `Core.Reroute.Bool/Int`도 컴파일한다.
+- 규칙과 차이(잘못된 입력에서 CPU는 진단, 셰이더는 NaN·무한대, 정수 폭)는 [GraphFoundation 5.1절](GraphFoundation.md)에 기록했다. 표의 자리표시와 레지스트리 핀 키, 생성 정의의 로캘 키는 정적으로 대조했다.
+- `GraphExecutionCheck`(`CheckCommonNodes`)와 `ShaderGraphCheck` 3-1에 회귀 검사를 추가했다. 빌드, 두 검사 실행, 에디터 팔레트 확인은 하지 않았다.
+
 ### [2026-12-03] 공간 안티앨리어싱 FXAA
 
 - Scene View, Game View, 네이티브 Client의 장면 후처리에 FXAA를 연결했다. 톤 매핑 뒤, UI와 격자 합성 앞에서 기존 LDR 타깃을 교대로 사용한다. 픽셀 퍼펙트 Game View와 Client는 FXAA를 건너뛴다.

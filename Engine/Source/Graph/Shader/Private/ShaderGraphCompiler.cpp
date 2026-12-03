@@ -6,6 +6,7 @@
 #include <iomanip>
 #include <optional>
 #include <sstream>
+#include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
@@ -203,9 +204,56 @@ namespace
 			"float3 N = normalize(mul(tangentSpaceNormal, TBN));";
 	}
 
+	// 비주얼 스크립트와 공용인 순수 노드의 HLSL 식. {핀 키}는 그 입력의 식으로 바뀌고(괄호로 감싼다) 결과 핀은 "result" 하나다.
+	// 불은 머티리얼 매개변수(uint)도 받으므로 bool()로 바꿔 쓴다. CPU 실행은 잘못된 입력(0으로 나누기, 음수 제곱근 등)에서 오류로 멈추지만
+	// 셰이더는 HLSL 규칙대로 NaN·무한대·정의되지 않은 정수 값을 낸다.
+	const std::unordered_map<std::string, std::string>& ShaderExpressions()
+	{
+		static const std::unordered_map<std::string, std::string> expressions{
+			{ "Core.Bool", "{value}" }, { "Core.Int", "{value}" },
+			{ "Logic.And", "bool({a}) && bool({b})" }, { "Logic.Or", "bool({a}) || bool({b})" },
+			{ "Logic.Xor", "bool({a}) != bool({b})" }, { "Logic.Not", "!bool({value})" },
+			{ "Logic.SelectFloat", "bool({condition}) ? {true} : {false}" },
+			{ "Math.GreaterFloat", "{a} > {b}" }, { "Math.LessFloat", "{a} < {b}" },
+			{ "Math.GreaterOrEqualFloat", "{a} >= {b}" }, { "Math.LessOrEqualFloat", "{a} <= {b}" },
+			{ "Math.EqualFloat", "{a} == {b}" }, { "Math.NotEqualFloat", "{a} != {b}" },
+			{ "Math.NearlyEqualFloat", "abs({a} - {b}) <= {tolerance}" },
+			{ "Math.NegateFloat", "-{value}" }, { "Math.SqrtFloat", "sqrt({value})" }, { "Math.ExpFloat", "exp({value})" },
+			{ "Math.LogFloat", "log({value})" }, { "Math.Log2Float", "log2({value})" }, { "Math.FloorFloat", "floor({value})" },
+			{ "Math.CeilFloat", "ceil({value})" }, { "Math.TruncFloat", "trunc({value})" }, { "Math.FractFloat", "frac({value})" },
+			{ "Math.RoundFloat", "sign({value}) * floor(abs({value}) + 0.5f)" }, // std::round처럼 0.5는 0에서 멀어지는 쪽
+			{ "Math.SignFloat", "float(sign({value}))" },
+			{ "Math.TanFloat", "tan({value})" }, { "Math.AtanFloat", "atan({value})" }, { "Math.AsinFloat", "asin({value})" },
+			{ "Math.AcosFloat", "acos({value})" }, { "Math.Atan2Float", "atan2({y}, {x})" },
+			{ "Math.RadiansFloat", "radians({degrees})" }, { "Math.DegreesFloat", "degrees({radians})" },
+			{ "Math.SinDeg", "sin(radians({deg}))" }, { "Math.CosDeg", "cos(radians({deg}))" },
+			{ "Math.RemainderFloat", "fmod({a}, {b})" }, { "Math.PiFloat", "3.14159265f" },
+			{ "Math.InverseLerpFloat", "({value} - {a}) / ({b} - {a})" },
+			{ "Math.RemapFloat", "lerp({outMin}, {outMax}, ({value} - {inMin}) / ({inMax} - {inMin}))" },
+			{ "Math.AddInt", "{a} + {b}" }, { "Math.SubtractInt", "{a} - {b}" }, { "Math.MultiplyInt", "{a} * {b}" },
+			{ "Math.DivideInt", "{a} / {b}" }, { "Math.RemainderInt", "{a} % {b}" },
+			{ "Math.MinInt", "min({a}, {b})" }, { "Math.MaxInt", "max({a}, {b})" },
+			{ "Math.ClampInt", "clamp({value}, {minimum}, {maximum})" }, { "Math.NegateInt", "-{value}" },
+			{ "Math.AbsInt", "abs({value})" }, { "Math.IntToFloat", "float({value})" }, { "Math.FloatToInt", "int({value})" },
+			{ "Math.EqualInt", "{a} == {b}" }, { "Math.NotEqualInt", "{a} != {b}" }, { "Math.GreaterInt", "{a} > {b}" },
+			{ "Math.LessInt", "{a} < {b}" }, { "Math.GreaterOrEqualInt", "{a} >= {b}" }, { "Math.LessOrEqualInt", "{a} <= {b}" },
+			{ "Math.MakeFloat2", "float2({x}, {y})" }, { "Math.ScaleFloat2", "{value} * {scale}" },
+			{ "Math.LengthFloat2", "length({value})" }, { "Math.LengthFloat3", "length({value})" },
+			{ "Math.LengthFloat4", "length({value})" }, { "Math.DistanceFloat2", "distance({a}, {b})" },
+			{ "Math.DistanceFloat3", "distance({a}, {b})" }, { "Math.DistanceFloat4", "distance({a}, {b})" },
+			{ "Math.XFloat2", "{value}.x" }, { "Math.YFloat2", "{value}.y" },
+			{ "Math.XFloat3", "{value}.x" }, { "Math.YFloat3", "{value}.y" }, { "Math.ZFloat3", "{value}.z" },
+			{ "Math.XFloat4", "{value}.x" }, { "Math.YFloat4", "{value}.y" }, { "Math.ZFloat4", "{value}.z" },
+			{ "Math.WFloat4", "{value}.w" }, { "Math.CrossFloat3", "cross({a}, {b})" },
+		};
+		return expressions;
+	}
+
 	bool IsSupportedShaderNode(const std::string& type)
 	{
 		if (type.rfind("Variable.Get.", 0) == 0 && type.size() > 13)
+			return true;
+		if (ShaderExpressions().contains(type))
 			return true;
 
 		static const std::unordered_set<std::string> supported{
@@ -214,7 +262,7 @@ namespace
 			"Shader.TexCoord0", "Shader.TexCoord1",
 			"Shader.Time", "Shader.InstanceCustomData", "Shader.WorldPosition", "Shader.WorldNormal", "Shader.ViewDirection", "Shader.Fresnel",
 			"Core.Float", "Core.Float2", "Core.Float3", "Core.Float4",
-			"Core.Reroute.Float", "Core.Reroute.Float2", "Core.Reroute.Float3", "Core.Reroute.Float4", "Core.Comment",
+			"Core.Reroute.Bool", "Core.Reroute.Int", "Core.Reroute.Float", "Core.Reroute.Float2", "Core.Reroute.Float3", "Core.Reroute.Float4", "Core.Comment",
 			"Math.AddFloat", "Math.SubtractFloat", "Math.MultiplyFloat", "Math.DivideFloat",
 			"Math.LerpFloat", "Math.ClampFloat", "Math.SaturateFloat", "Math.PowFloat",
 			"Math.AbsFloat", "Math.MinFloat", "Math.MaxFloat",
@@ -372,7 +420,7 @@ namespace
 			return resolvePin("value", expectedType, outExpression);
 		}
 
-		if (type == "Core.Reroute.Float" || type == "Core.Reroute.Float2" || type == "Core.Reroute.Float3" || type == "Core.Reroute.Float4")
+		if (type.rfind("Core.Reroute.", 0) == 0)
 		{
 			if (outputPin.Pin != "Out")
 				return { EGraphError::UnsupportedCompilation, outputPin.Node, outputPin.Pin, 0, "GRAPH_ERROR_SHADER_UNSUPPORTED_NODE" };
@@ -619,6 +667,30 @@ namespace
 			{
 				return { EGraphError::UnsupportedCompilation, outputPin.Node, outputPin.Pin, 0, "GRAPH_ERROR_SHADER_UNSUPPORTED_NODE" };
 			}
+			return {};
+		}
+
+		// 비주얼 스크립트와 공용인 순수 노드: 표의 식에 입력 식을 끼워 넣는다.
+		if (const auto expression = ShaderExpressions().find(type); expression != ShaderExpressions().end())
+		{
+			if (outputPin.Pin != "result")
+				return { EGraphError::UnsupportedCompilation, outputPin.Node, outputPin.Pin, 0, "GRAPH_ERROR_SHADER_UNSUPPORTED_NODE" };
+			std::string text = expression->second;
+			for (const auto& pin : registry.Find(type)->Pins)
+			{
+				if (pin.Direction != EGraphPinDirection::Input) continue;
+				const std::string placeholder = "{" + pin.Key + "}";
+				if (text.find(placeholder) == std::string::npos) continue;
+				std::string input;
+				const auto res = ResolveInputExpression(graph, registry, { outputPin.Node, pin.Key }, pin.Type, stage, callStack, input);
+				if (!res.Succeeded()) return res;
+				for (std::size_t at = text.find(placeholder); at != std::string::npos; at = text.find(placeholder, at + input.size() + 2))
+					text.replace(at, placeholder.size(), "(" + input + ")");
+			}
+			// 표의 핀 키가 레지스트리 정의와 다르면 자리표시가 남는다(HLSL 식에는 중괄호가 없다).
+			if (text.find('{') != std::string::npos)
+				return { EGraphError::UnsupportedCompilation, outputPin.Node, outputPin.Pin, 0, "GRAPH_ERROR_SHADER_UNSUPPORTED_NODE" };
+			outExpression = "(" + text + ")";
 			return {};
 		}
 

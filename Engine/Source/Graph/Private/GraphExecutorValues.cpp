@@ -146,6 +146,15 @@ GraphValue GraphExecutor::Evaluate(GraphNodeId node, const std::string& pin)
 		else if (type == "Logic.Not") value = !std::get<bool>(ReadInput(node, "value"));
 		else if (type == "Logic.SelectFloat")
 			value = ReadInput(node, std::get<bool>(ReadInput(node, "condition")) ? "true" : "false");
+		// 출력이 여러 개라 리플렉션 함수(결과 하나)로 만들 수 없는 공용 노드. 셰이더는 (value).x처럼 같은 성분을 고른다.
+		else if (type == "Math.BreakFloat3" || type == "Math.BreakFloat4")
+		{
+			const GraphValue input = ReadInput(node, "value");
+			const std::size_t index = pin == "x" ? 0u : pin == "y" ? 1u : pin == "z" ? 2u : 3u;
+			if (type == "Math.BreakFloat3" && index < 3u) value = std::get<std::array<float, 3>>(input)[index];
+			else if (type == "Math.BreakFloat4" && (index < 3u || pin == "w")) value = std::get<std::array<float, 4>>(input)[index];
+			else throw std::runtime_error("GRAPH_ERROR_OUTPUT_IS_NOT_AVAILABLE_IN_THIS_EXECUTION_CONTEXT_DETAIL: " + type + "." + pin);
+		}
 		else if (m_Functions.contains(type) && (!m_Registry.FindPin(type, "exec") ||
 			m_Registry.FindPin(type, "exec")->Type != EGraphPinType::Execution)) value = Invoke(node);
 		else if (type == "Flow.FlipFlop" && pin == "isA")
