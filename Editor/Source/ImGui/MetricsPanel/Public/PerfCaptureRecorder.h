@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Editor_Includes.h"
+#include "RHIFrameMetrics.h"
 
 #include <map>
 #include <string>
@@ -71,6 +72,7 @@ private:
         uint64 GdRuns = 0;
         uint64 GdMismatches = 0;
         std::map<std::wstring, PassSample> Passes;
+        std::map<std::wstring, Engine::RHIFoliagePassMetric> FoliagePasses;
     };
 
     void Save();

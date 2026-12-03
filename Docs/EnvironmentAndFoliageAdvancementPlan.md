@@ -182,7 +182,8 @@
 1. Release Editor에서 `FoliageStress`를 열고 Scene View 카메라, 뷰포트 크기와 VSync를 고정한다. TAA 및 Shadow 패스는 끄고, GPU Geometry는 켠다. CPU 컬링 비교는 끈다.
 2. 초기 로딩이 끝난 뒤 메트릭 패널에서 300프레임을 기록한다. 같은 설정에서 지형은 유지하고 Foliage만 모두 끈 뒤 300프레임을 한 번 더 기록한다.
 3. `Saved/PerfCaptures`에서 `TerrainSubmitCPUMs`(지형과 식생 제출 전체), `FoliagePrepareCPUMs`(설정 해시, 배치 재생성과 드로우 소스 갱신), `FoliagePassSubmitCPUMs`(패스별 경로 선택, CPU 드로우 명령 생성·해제와 렌더러 큐 제출)를 비교한다. 식생 두 항목은 전체 지형 제출 시간에 포함된다. CPU 드로우가 없는 타일도 GPU 큐 제출 시간이 집계된다.
-4. CSV 끝의 평균·P95를 비교한다. 식생이 없는 경우 두 식생 항목은 0이다. 두 항목이 전체 지형 제출 시간에서 차지하는 비중으로 다음 최적화 대상을 고른다.
+4. CSV 끝의 평균·P95를 비교한다. 식생 레이어를 제거한 경우 두 식생 항목은 0이며, 비활성 레이어가 남아 있으면 설정을 확인하는 시간이 기록될 수 있다.
+5. `Foliage.<패스 이름>.*` 열에서 패스별 CPU 경로 호출 수(`CpuBatches`), 생성·제출한 CPU 명령 수(`CpuCommands`), GPU 제출 배치 수(`GpuBatches`)를 비교한다. `CpuBuildMs`는 이전 임시 명령 초기화와 새 명령 생성을, `CpuQueueMs`는 렌더러 큐 등록을 포함한다. 기존 `FoliagePassSubmitCPUMs`에는 경로 선택 및 임시 버퍼 정리 등도 포함된다. 이 열은 렌더러가 패스를 실행하기 전 제출 루프를 측정하므로 실제로 그려진 인스턴스 수나 렌더 실행 중 CPU 대체 비용은 별도다.
 
 ---
 

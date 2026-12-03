@@ -1,6 +1,7 @@
 ﻿#pragma once
 
 #include "Types.h"
+#include <map>
 #include <string>
 #include <vector>
 
@@ -13,6 +14,15 @@ namespace Engine
         f32 CPUTimeMs = 0.0f;
         f32 GPUTimeMs = 0.0f;
         uint32 Depth = 0; // 0 = 최상위 패스. 중첩된 패스의 시간은 부모에 포함되므로 합계는 Depth 0만 더한다.
+    };
+
+    struct RHIFoliagePassMetric
+    {
+        uint64 CpuBatches = 0;
+        uint64 CpuCommands = 0;
+        uint64 GpuBatches = 0;
+        f32 CpuBuildMs = 0.0f;
+        f32 CpuQueueMs = 0.0f;
     };
 
     // 하드웨어 및 렌더 드라이버 기능 지원 여부
@@ -64,6 +74,7 @@ namespace Engine
         f32 TerrainSubmitCPUTimeMs = 0.0f;
         f32 FoliagePrepareCPUTimeMs = 0.0f;
         f32 FoliagePassSubmitCPUTimeMs = 0.0f;
+        std::map<std::wstring, RHIFoliagePassMetric> FoliagePassMetrics;
 
         // 패스별 세부 메트릭 목록
         std::vector<RHIPassMetric> PassMetrics;

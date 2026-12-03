@@ -40,6 +40,12 @@ This document tracks implementation details, architectural decisions, and techni
 - 식생 거리 페이드가 추가한 공용 `InterleavedGradientNoise`와 `lightingPS`의 로컬 정의가 충돌했다. 로컬 정의를 제거하고 기존 방향광·스포트·접촉 그림자 호출이 같은 수식의 공용 함수를 쓰도록 했다.
 - 정적으로 정의가 하나이고 호출부가 그대로임을 확인했다. 사용자 DXIL 재빌드는 대기 중이다.
 
+### [2026-12-03] FoliageStress 패스별 CPU 명령 계측
+
+- 사용자 A/B에서 Foliage On 패스 제출이 평균 39.70 ms(P95 44.73 ms), 배치 준비는 평균 0.014 ms였다.
+- 기존 성능 CSV에 대상 패스별 CPU 경로 호출·생성 명령·GPU 배치 수와 CPU 명령 생성·큐 등록 시간을 추가했다. 패스가 제출 대상이었으나 명령이 없으면 해당 값은 0이다.
+- 정적 검토와 CSV 열 순서 대조를 마쳤다. Release 빌드와 새 CSV 측정은 사용자 검증 대기 중이다. [측정 방법](EnvironmentAndFoliageAdvancementPlan.md#f4-스트레스-씬-지형-제출-계측)
+
 ### [2026-12-03] FoliageStress 식생 준비·패스 제출 분리 계측
 
 - 사용자 300프레임 A/B에서 `TerrainSubmitCPUMs` 평균은 Foliage On 40.77 ms, Off 0.044 ms였다. 같은 CSV의 전체 CPU 제출은 각각 43.84 ms, 6.93 ms였다.

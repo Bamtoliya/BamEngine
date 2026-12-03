@@ -243,6 +243,7 @@ public:
         m_CurrentFrameMetrics.FoliagePrepareCPUTimeMs += foliagePrepareMs;
         m_CurrentFrameMetrics.FoliagePassSubmitCPUTimeMs += foliagePassSubmitMs;
     }
+    void RecordFoliagePassMetric(const std::wstring& passName, const RHIFoliagePassMetric& metric);
     virtual void BeginPassMetrics(const std::wstring& passName);
     virtual void EndPassMetrics();
     virtual const RHICapabilities& GetCapabilities() const { return m_Capabilities; }

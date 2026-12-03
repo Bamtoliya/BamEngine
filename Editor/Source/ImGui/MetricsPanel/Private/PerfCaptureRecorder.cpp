@@ -102,6 +102,7 @@ void PerfCaptureRecorder::Sample(f32 dt)
     row.TerrainSubmitCPUMs = frame.TerrainSubmitCPUTimeMs;
     row.FoliagePrepareCPUMs = frame.FoliagePrepareCPUTimeMs;
     row.FoliagePassSubmitCPUMs = frame.FoliagePassSubmitCPUTimeMs;
+    row.FoliagePasses = frame.FoliagePassMetrics;
     row.DrawCalls = frame.DrawCalls;
     row.IndexedDrawCalls = frame.IndexedDrawCalls;
     row.Vertices = frame.SubmittedVertices;
@@ -236,9 +237,14 @@ void PerfCaptureRecorder::Save()
     }
 
     std::set<std::wstring> passNames;
+    std::set<std::wstring> foliagePassNames;
     for (const auto& row : m_Rows)
+    {
         for (const auto& [name, sample] : row.Passes)
             passNames.insert(name);
+        for (const auto& [name, sample] : row.FoliagePasses)
+            foliagePassNames.insert(name);
+    }
 
     out << "# label=" << m_Label << "\n";
     out << "# time=" << stamp << "\n";
@@ -260,7 +266,15 @@ void PerfCaptureRecorder::Save()
         const std::string utf8 = Engine::Unicode::WideToUtf8(name);
         out << "," << CsvField(utf8 + ".CPU") << "," << CsvField(utf8 + ".GPU");
     }
-    out << ",TerrainSubmitCPUMs,FoliagePrepareCPUMs,FoliagePassSubmitCPUMs\n";
+    out << ",TerrainSubmitCPUMs,FoliagePrepareCPUMs,FoliagePassSubmitCPUMs";
+    for (const auto& name : foliagePassNames)
+    {
+        const std::string prefix = "Foliage." + Engine::Unicode::WideToUtf8(name);
+        out << "," << CsvField(prefix + ".CpuBatches") << "," << CsvField(prefix + ".CpuCommands")
+            << "," << CsvField(prefix + ".GpuBatches") << "," << CsvField(prefix + ".CpuBuildMs")
+            << "," << CsvField(prefix + ".CpuQueueMs");
+    }
+    out << "\n";
 
     char buffer[64];
     const auto number = [&](double value) { std::snprintf(buffer, sizeof(buffer), "%.4f", value); return std::string(buffer); };
@@ -291,7 +305,16 @@ void PerfCaptureRecorder::Save()
             out << "," << number(sample.CPUTimeMs) << "," << number(sample.GPUTimeMs);
         }
         out << "," << number(row.TerrainSubmitCPUMs) << "," << number(row.FoliagePrepareCPUMs)
-            << "," << number(row.FoliagePassSubmitCPUMs) << "\n";
+            << "," << number(row.FoliagePassSubmitCPUMs);
+        for (const auto& name : foliagePassNames)
+        {
+            const auto found = row.FoliagePasses.find(name);
+            const Engine::RHIFoliagePassMetric sample = found != row.FoliagePasses.end()
+                ? found->second : Engine::RHIFoliagePassMetric{};
+            out << "," << sample.CpuBatches << "," << sample.CpuCommands << "," << sample.GpuBatches
+                << "," << number(sample.CpuBuildMs) << "," << number(sample.CpuQueueMs);
+        }
+        out << "\n";
     }
 
     // 표 도구 없이 바로 비교할 수 있게 주요 값의 요약을 끝에 남긴다.
