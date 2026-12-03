@@ -2384,13 +2384,26 @@ void ImGuiManager::DrawResourceQuitConfirmation()
 		return;
 	}
 
+	const float fontSize = ImGui::GetFontSize();
+	const float editorWidth = fontSize * 10.0f;
+	const float fileWidth = fontSize * 20.0f;
+	const auto showLabel = LOCAL("ResourceEditor.QuitShowEditor");
+	const float showWidth = EditorUI::GetTextButtonSize(showLabel.c_str()).x + 1.0f;
+	ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + editorWidth + fileWidth + showWidth);
 	ImGui::TextUnformatted(LOCAL_CSTR("ResourceEditor.QuitUnsavedMessage"));
+	ImGui::PopTextWrapPos();
 	ImGui::Spacing();
 
 	ResourceEditorInterface* showTarget = nullptr;
-	constexpr ImGuiTableFlags tableFlags = ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV;
-	if (ImGui::BeginTable("UnsavedResourceEditors", 3, tableFlags))
+	EditorUI::TableStyle tableStyle;
+	tableStyle.Resizable = false;
+	constexpr ImGuiTableFlags tableFlags = ImGuiTableFlags_SizingFixedFit |
+		ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_NoSavedSettings;
+	if (EditorUI::BeginSettingsTable("UnsavedResourceEditors", 3, tableFlags, tableStyle))
 	{
+		ImGui::TableSetupColumn("##Editor", ImGuiTableColumnFlags_WidthFixed, editorWidth);
+		ImGui::TableSetupColumn("##File", ImGuiTableColumnFlags_WidthFixed, fileWidth);
+		ImGui::TableSetupColumn("##Show", ImGuiTableColumnFlags_WidthFixed, showWidth);
 		for (auto* editor : editors)
 		{
 			const auto& target = editor->GetTargetResource();
@@ -2402,14 +2415,15 @@ void ImGuiManager::DrawResourceQuitConfirmation()
 			ImGui::AlignTextToFramePadding();
 			EditorUI::TextEllipsis(editor->GetDisplayName().c_str());
 			ImGui::TableNextColumn();
+			ImGui::AlignTextToFramePadding();
 			const std::string targetFullPath = target.empty() ? std::string() : Engine::Unicode::WideToUtf8(target.wstring());
 			EditorUI::TextEllipsis(targetName.c_str(), 0.0f, targetFullPath.empty() ? nullptr : targetFullPath.c_str());
 			ImGui::TableNextColumn();
-			if (EditorUI::TextButton("QuitShowEditor", "ResourceEditor.QuitShowEditor"))
+			if (EditorUI::TextButtonRaw("QuitShowEditor", showLabel.c_str()))
 				showTarget = editor;
 			ImGui::PopID();
 		}
-		ImGui::EndTable();
+		EditorUI::EndSettingsTable();
 	}
 
 	ImGui::Spacing();
