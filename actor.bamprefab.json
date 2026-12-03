@@ -8,7 +8,7 @@
                             "HitHeight": 2.75,
                             "HitRadius": 3.25,
                             "RequiredHits": 5,
-                            "TargetEntity": 0,
+                            "TargetEntity": 2,
                             "UseGraphAttackInput": true
                         },
                         "Type": "Engine::AttackChallengeComponent"

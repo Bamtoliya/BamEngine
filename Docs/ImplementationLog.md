@@ -2,6 +2,12 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-02] 프리팹 내부 참조 테스트 기대값 정정
+
+- 사용자 CTest에서 `SceneArchiveCheck::CheckPrefabRoundTrip`이 내부 참조의 대상 ID가 0이어야 한다는 기존 조건으로 실패했다. 검사 경로를 컴포넌트 설정과 대상 ID 검사로 나눴다. 내부 참조가 새로 인스턴스화된 둘째 자식의 ID와 같은지 확인한다.
+- 저장 검사로 갱신된 추적 대상 `actor.bamprefab.json`에서 `TargetEntity`가 프리팹의 둘째 자식 로컬 ID를 가리키는 것도 확인했다.
+- 테스트 코드와 변경 범위를 정적으로 확인했다. 재빌드와 CTest 결과는 대기 중이다.
+
 ### [2026-12-03] 액션 타임라인 파티클 에셋 노티파이
 
 - `Particle` 노티파이에서 `.bameffect`를 선택하고 게임과 타임라인 미리보기의 소켓에서 재생한다. 에셋의 방출 길이가 지나고 CPU·GPU 입자가 사라지면 자동 정리한다. 에셋 경로가 없는 기존 노티파이는 게임에서 이전 버스트 값으로 재생한다. [파티클 에셋 노티파이](AnimationTimelineEditorPlan.md#13-파티클-에셋-노티파이)

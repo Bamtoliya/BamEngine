@@ -1735,12 +1735,12 @@ namespace
         if (!camera || camera->FOV != 73.0f || cameraEntry->IsEnabled(world, instantiatedRoot))
             return Fail("Instantiated prefab lost the camera settings or enabled state.");
         const auto* instantiatedChallenge = world.try_get<Engine::AttackChallengeComponent>(instantiatedRoot);
-        if (!instantiatedChallenge || instantiatedChallenge->TargetEntity.PersistentId != 0 ||
+        if (!instantiatedChallenge ||
             instantiatedChallenge->RequiredHits != 5 ||
             std::abs(instantiatedChallenge->HitRadius - 3.25f) > 1.0e-4f ||
             std::abs(instantiatedChallenge->HitHeight - 2.75f) > 1.0e-4f ||
             !instantiatedChallenge->UseGraphAttackInput)
-            return Fail("Instantiated prefab lost AttackChallengeComponent settings or leaked persistent target ID.");
+            return Fail("Instantiated prefab lost AttackChallengeComponent settings.");
         world.remove<Engine::CameraComponent>(instantiatedRoot);
         world.emplace<Engine::CameraComponent>(instantiatedRoot);
         if (!cameraEntry->IsEnabled(world, instantiatedRoot) || cameraEntry->IsEnabled(world, rootHandle))
@@ -1758,6 +1758,10 @@ namespace
             world.get<Engine::HierarchyComponent>(child0).parent != instantiatedRoot ||
             world.get<Engine::HierarchyComponent>(child1).parent != instantiatedRoot)
             return Fail("Instantiated prefab children names or parent links mismatch.");
+        const auto* targetId = world.try_get<Engine::IDComponent>(child0);
+        if (!targetId || targetId->id == 0 || targetId->id == SecondChildId ||
+            instantiatedChallenge->TargetEntity.PersistentId != targetId->id)
+            return Fail("Instantiated AttackChallengeComponent did not target the new second child.");
 
         // Verify rollback when prefab contains an invalid component
         const std::size_t countBefore = world.storage<Engine::IDComponent>().size();
