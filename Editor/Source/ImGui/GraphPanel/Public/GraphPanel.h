@@ -98,6 +98,8 @@ public:
 	}
 	virtual void SetTargetResource(const std::filesystem::path& assetPath) override;
 	bool PrepareAssetPathRelocation(AssetPathRelocation& relocation) override;
+	void CaptureState(EditorWorkspace& workspace) const override;
+	void RestoreState(const EditorWorkspace& workspace) override;
 	bool LoadDocument(const std::filesystem::path& path);
 	bool SaveDocument(bool saveAs);
 	void RequestOpenDocument(); // 미저장 변경이 있으면 교체 확인 후 열기
@@ -126,6 +128,7 @@ private:
 	const Engine::GraphValue* FindObservedValue(const Engine::GraphPinReference& pin) const;
 	void PrepareNodeMenu(Engine::GraphPinReference source = {});
 	void DrawNodeMenu();
+	void DrawDetails();
 	void DrawProperties();
 	void DrawVariables();
 	void DrawInputValue(const Engine::GraphNode& node, const Engine::GraphPin& pin);
@@ -184,6 +187,8 @@ private:
 	ResourceDocumentHistory<Engine::Graph> m_LogicHistory;
 	Engine::GraphDiagnostic m_LastDiagnostic;
 	bool m_Ready = false;
+	float m_DetailsWidthInFonts = 24.0f;
+	float m_PropertiesHeightInFonts = 17.0f;
 	Engine::GraphExecutor m_Executor;
 	reflection::Registry m_ExecutionReflection;
 	Engine::GraphNodeId m_TraceNode = 0;

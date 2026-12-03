@@ -3,6 +3,7 @@
 #include "EditorPanelPluginApi.h"
 #include "AssetReferenceValidator.h"
 #include <chrono>
+#include <cmath>
 #include <optional>
 #include <unordered_map>
 #include <vector>
@@ -21,6 +22,11 @@ public:
     void ShowReferences(const std::filesystem::path& asset);
     void RequestScanRefresh(AssetReferenceChanges changes = { true, {} });
     void PrepareAssetPathRelocation(const PanelRelocationV2& relocation);
+    float GetUsedByHeight() const { return m_UsedByHeight; }
+    void SetUsedByHeight(float height)
+    {
+        if (std::isfinite(height) && height > 0.0f) m_UsedByHeight = height;
+    }
 
 private:
     using ReferencePaths = std::vector<std::filesystem::path>;
@@ -77,6 +83,7 @@ private:
     ReferenceAdjacency m_Users;
     ReferencePaths m_MatchingDependencies;
     ReferencePaths m_MatchingUsers;
+    float m_UsedByHeight = 180.0f;
     char m_ReferenceSearch[256] = "";
     bool m_ReferenceSearchDirty = false;
     bool m_SelectReferencesTab = false;

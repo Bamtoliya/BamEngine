@@ -1,5 +1,7 @@
 ﻿#include "GraphPanel.h"
 #include "EditorUI.h"
+#include "EditorSettings.h"
+#include "ImGuiSplitter.h"
 #include "NodeEditorUI.h"
 #include "AssetPathRelocation.h"
 #include "GraphMessageLocalization.h"
@@ -7,6 +9,7 @@
 #include "PlatformPath.h"
 #include <algorithm>
 #include <cfloat>
+#include <cmath>
 #include "LocalizationManager.h"
 #include "ReflectionRegistry.h"
 #include "FileDialogs.h"
@@ -236,32 +239,37 @@ void GraphPanel::DrawCustomContent()
 		UpdateExecution();
 		UpdateLiveDebugging();
 
+		const auto avail = ImGui::GetContentRegionAvail();
+		const auto& style = ImGui::GetStyle();
 		const float footerHeight = ImGui::GetTextLineHeightWithSpacing() * 2 +
-			ImGui::GetStyle().CellPadding.y * 2 + ImGui::GetStyle().ItemSpacing.y;
-		const float height = std::max(1.0f, ImGui::GetContentRegionAvail().y - footerHeight);
+			style.CellPadding.y * 2 + style.ItemSpacing.y;
+		const float height = avail.y - footerHeight;
+		const float paneWidth = avail.x - GetSplitterExtent();
 		ImGui::PushID(static_cast<int>(EGraphDomain::Logic));
-		if (ImGui::BeginTable("##GraphWorkspace", 2, ImGuiTableFlags_Resizable, ImVec2(0.0f, height)))
+		if (paneWidth >= 2.0f && height > GetSplitterExtent() + 2.0f)
 		{
-			// 다국어 변경 시에도 캔버스/프로퍼티 비율이 보존되도록 ##Canvas, ##Properties 추가
-			const std::string colCanvas = LOCAL("GraphPanel.Canvas") + "##Canvas";
-			const std::string colProps = LOCAL("GraphPanel.Properties") + "##Properties";
-			ImGui::TableSetupColumn(colCanvas.c_str(), ImGuiTableColumnFlags_WidthStretch, 3.0f);
-			ImGui::TableSetupColumn(colProps.c_str(), ImGuiTableColumnFlags_WidthStretch, 1.0f);
-			ImGui::TableNextColumn();
-			DrawCanvas(height);
-			ImGui::TableNextColumn();
-			if (ImGui::BeginChild("##GraphProperties", ImVec2(0.0f, height)))
+			const float fontSize = ImGui::GetFontSize();
+			const float minDetails = std::min(fontSize * 16.0f, paneWidth * 0.5f);
+			const float minCanvas = std::min(fontSize * 14.0f, paneWidth * 0.5f);
+			const float maxDetails = paneWidth - minCanvas;
+			const float detailsWidth = std::clamp(m_DetailsWidthInFonts * fontSize, minDetails, maxDetails);
+
+			constexpr ImGuiWindowFlags containerFlags = ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse;
+			if (ImGui::BeginChild("##GraphCanvasPane", ImVec2(paneWidth - detailsWidth, height),
+				ImGuiChildFlags_None, containerFlags))
+				DrawCanvas(ImGui::GetContentRegionAvail().y);
+			else
 			{
-				DrawProperties();
-				ImGui::Separator();
-				DrawVariables();
-				ImGui::Separator();
-				DrawDiagnostics();
-				ImGui::Separator();
-				DrawExecutionTrace();
+				SuspendDocument();
+				m_Executor.Pause();
 			}
 			ImGui::EndChild();
-			ImGui::EndTable();
+
+			if (const float drag = SplitterBar("##GraphCanvasSplitter", ImGuiAxis_X, height); drag != 0.0f)
+				m_DetailsWidthInFonts = std::clamp(detailsWidth - drag, minDetails, maxDetails) / fontSize;
+			if (ImGui::BeginChild("##GraphDetailsPane", ImVec2(0.0f, height), ImGuiChildFlags_None, containerFlags))
+				DrawDetails();
+			ImGui::EndChild();
 		}
 		else
 		{
@@ -271,6 +279,55 @@ void GraphPanel::DrawCustomContent()
 		ImGui::PopID();
 	}
 	DrawStatus();
+}
+
+void GraphPanel::DrawDetails()
+{
+	const auto avail = ImGui::GetContentRegionAvail();
+	const float height = avail.y - GetSplitterExtent();
+	if (height < 2.0f) return;
+
+	const float fontSize = ImGui::GetFontSize();
+	const float minProperties = std::min(fontSize * 6.0f, height * 0.5f);
+	const float minTools = std::min(fontSize * 5.0f, height * 0.5f);
+	const float maxProperties = height - minTools;
+	const float propertiesHeight = std::clamp(m_PropertiesHeightInFonts * fontSize, minProperties, maxProperties);
+
+	if (ImGui::BeginChild("##GraphProperties", ImVec2(0.0f, propertiesHeight), ImGuiChildFlags_Borders))
+	{
+		ImGui::SeparatorText(LOCAL_CSTR("GraphPanel.Properties"));
+		DrawProperties();
+	}
+	ImGui::EndChild();
+
+	if (const float drag = SplitterBar("##GraphDetailsSplitter", ImGuiAxis_Y, avail.x); drag != 0.0f)
+		m_PropertiesHeightInFonts = std::clamp(propertiesHeight + drag, minProperties, maxProperties) / fontSize;
+
+	if (ImGui::BeginChild("##GraphDetailsTools", ImVec2(0.0f, 0.0f), ImGuiChildFlags_Borders))
+	{
+		DrawVariables();
+		ImGui::Separator();
+		DrawDiagnostics();
+		ImGui::Separator();
+		DrawExecutionTrace();
+	}
+	ImGui::EndChild();
+}
+
+void GraphPanel::CaptureState(EditorWorkspace& workspace) const
+{
+	IImGui::CaptureState(workspace);
+	workspace.SetSplitter("Graph.DetailsWidthInFonts", m_DetailsWidthInFonts);
+	workspace.SetSplitter("Graph.PropertiesHeightInFonts", m_PropertiesHeightInFonts);
+}
+
+void GraphPanel::RestoreState(const EditorWorkspace& workspace)
+{
+	IImGui::RestoreState(workspace);
+	const float width = workspace.GetSplitter("Graph.DetailsWidthInFonts", 24.0f);
+	const float height = workspace.GetSplitter("Graph.PropertiesHeightInFonts", 17.0f);
+	if (std::isfinite(width) && width > 0.0f) m_DetailsWidthInFonts = width;
+	if (std::isfinite(height) && height > 0.0f) m_PropertiesHeightInFonts = height;
 }
 #pragma endregion
 

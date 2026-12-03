@@ -221,29 +221,34 @@ namespace
 	void SpriteAnimationPanelUi::DrawCustomContent()
 	{
 		const ImVec2 contentAvail = ImGui::GetContentRegionAvail();
-		const float splitterThickness = 4.0f;
-		const float spacingY = ImGui::GetStyle().ItemSpacing.y;
-		const float spacingX = ImGui::GetStyle().ItemSpacing.x;
-		// 1. 상하 높이 계산 (상단 메인 최소 180px, 하단 필름스트립 최소 60px)
-		const float minMainH = 180.0f;
-		const float minFilmH = 60.0f;
-		float mainHeight = (std::max)(minMainH, contentAvail.y - m_State.FilmstripHeight - splitterThickness - spacingY);
-		// 2. 좌우 너비 계산 (좌측 캔버스 최소 200px, 우측 인스펙터 최소 180px)
-		const float minCanvasW = 200.0f;
-		const float minInspectorW = 180.0f;
-		float inspectorWidth = (std::max)(minInspectorW, contentAvail.x - m_State.CanvasWidth - splitterThickness - spacingX);
-		// ── [상단 좌측] 2D 스프라이트 프리뷰 캔버스 ──
-		DrawPreviewCanvas(m_State.CanvasWidth, mainHeight);
-		ImGui::SameLine();
-		// ── [좌우 스플리터] 캔버스 ↔ 프레임 목록 ──
-		Editor::SplitterV("##AnimCanvasSplitter", &m_State.CanvasWidth, &inspectorWidth, minCanvasW, minInspectorW, mainHeight, splitterThickness);
-		ImGui::SameLine();
-		// ── [상단 우측] 키프레임 인스펙터 목록 ──
+		const float splitter = Editor::GetSplitterExtent();
+		const float paneWidth = contentAvail.x - splitter;
+		const float paneHeight = contentAvail.y - splitter;
+		if (paneWidth < 2.0f || paneHeight < 2.0f) return;
+
+		const float minCanvasW = (std::min)(200.0f, paneWidth * 0.5f);
+		const float minInspectorW = (std::min)(180.0f, paneWidth * 0.5f);
+		const float minMainH = (std::min)(180.0f, paneHeight * 0.5f);
+		const float minFilmH = (std::min)(60.0f, paneHeight * 0.5f);
+		const float canvasWidth = std::clamp(m_State.CanvasWidth, minCanvasW, paneWidth - minInspectorW);
+		const float filmstripHeight = std::clamp(m_State.FilmstripHeight, minFilmH, paneHeight - minMainH);
+		const float inspectorWidth = paneWidth - canvasWidth;
+		const float mainHeight = paneHeight - filmstripHeight;
+
+		DrawPreviewCanvas(canvasWidth, mainHeight);
+		float resizedCanvasWidth = canvasWidth;
+		float resizedInspectorWidth = inspectorWidth;
+		if (Editor::SplitterV("##AnimCanvasSplitter", &resizedCanvasWidth, &resizedInspectorWidth,
+			minCanvasW, minInspectorW, mainHeight) && resizedCanvasWidth != canvasWidth)
+			m_State.CanvasWidth = resizedCanvasWidth;
 		DrawFramesList(inspectorWidth, mainHeight);
-		// ── [상하 스플리터] 상단 메인 ↔ 하단 필름스트립 ──
-		Editor::SplitterH("##AnimFilmstripSplitter", &mainHeight, &m_State.FilmstripHeight, minMainH, minFilmH, contentAvail.x, splitterThickness);
-		// ── [하단] 애니메이션 타임라인 필름스트립 ──
-		DrawFilmstrip(m_State.FilmstripHeight);
+
+		float resizedMainHeight = mainHeight;
+		float resizedFilmstripHeight = filmstripHeight;
+		if (Editor::SplitterH("##AnimFilmstripSplitter", &resizedMainHeight, &resizedFilmstripHeight,
+			minMainH, minFilmH, contentAvail.x) && resizedFilmstripHeight != filmstripHeight)
+			m_State.FilmstripHeight = resizedFilmstripHeight;
+		DrawFilmstrip(filmstripHeight);
 	}
 
 	void SpriteAnimationPanelUi::DrawCustomToolbar()

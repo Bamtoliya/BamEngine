@@ -4,35 +4,70 @@
 
 namespace Editor
 {
-    // 모든 패널 스플리터의 공통 규격: 레이아웃이 차지하는 보이는 막대 두께, 막대 양옆으로 넓힌 잡기 영역
+    // 선, 배치 여백, 마우스 판정 여유는 각각의 규격을 사용한다.
     inline constexpr float SplitterThickness = 2.0f;
-    inline constexpr float SplitterHoverExtend = 4.0f;
+    inline constexpr float SplitterPadding = 4.0f;
+    inline constexpr float SplitterHoverExtend = 2.0f;
 
-    /**
-     * @brief 크기 계산을 호출자가 하는 레이아웃용 스플리터 막대
-     * @param str_id 위젯 고유 식별자
-     * @param axis ImGuiAxis_X면 세로 막대(좌우 분할), ImGuiAxis_Y면 가로 막대(상하 분할)
-     * @param length 막대 길이 (0.0f 이하이면 가용 영역 전체)
-     * @return 이번 프레임에 끈 거리(축 방향 px). 드래그 중이 아니면 0
-     */
-    inline float SplitterBar(const char* str_id, ImGuiAxis axis, float length = 0.0f)
+    inline constexpr float GetSplitterExtent() { return SplitterThickness + SplitterPadding * 2.0f; }
+    inline constexpr float GetSplitterHitExtent() { return SplitterThickness + SplitterHoverExtend * 2.0f; }
+
+    namespace Detail
     {
-        ImGuiWindow* window = ImGui::GetCurrentWindow();
-        if (window->SkipItems) return 0.0f;
-        const ImVec2 avail = ImGui::GetContentRegionAvail();
-        if (length <= 0.0f) length = (axis == ImGuiAxis_X) ? avail.y : avail.x;
-        const ImVec2 pos = window->DC.CursorPos;
-        const ImVec2 size = (axis == ImGuiAxis_X) ? ImVec2(SplitterThickness, length) : ImVec2(length, SplitterThickness);
-        const ImRect bb(pos, ImVec2(pos.x + size.x, pos.y + size.y));
-        ImGui::ItemSize(bb);
+        inline bool DrawLayoutSplitter(const char* id, ImGuiAxis axis, float length,
+            float* before, float* after, float minBefore, float minAfter)
+        {
+            ImGuiWindow* window = ImGui::GetCurrentWindow();
+            if (window->SkipItems) return false;
 
+            if (axis == ImGuiAxis_X)
+                ImGui::SameLine(0.0f, 0.0f);
+            else
+                ImGui::SetCursorPosY(ImGui::GetCursorPosY() - ImGui::GetStyle().ItemSpacing.y);
+
+            const ImVec2 avail = ImGui::GetContentRegionAvail();
+            if (length <= 0.0f) length = (axis == ImGuiAxis_X) ? avail.y : avail.x;
+            length = std::max(1.0f, length);
+            const ImVec2 pos = window->DC.CursorPos;
+            const ImRect layout = axis == ImGuiAxis_X
+                ? ImRect(pos, ImVec2(pos.x + GetSplitterExtent(), pos.y + length))
+                : ImRect(pos, ImVec2(pos.x + length, pos.y + GetSplitterExtent()));
+            ImRect line = layout;
+            line.Min[axis] += SplitterPadding;
+            line.Max[axis] -= SplitterPadding;
+            if (axis == ImGuiAxis_Y)
+            {
+                // 앞 항목의 간격은 위에서 제거했다. 이 항목 뒤에도 기본 간격을 더하지 않는다.
+                ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(ImGui::GetStyle().ItemSpacing.x, 0.0f));
+                ImGui::ItemSize(layout);
+                ImGui::PopStyleVar();
+            }
+            else
+            {
+                ImGui::ItemSize(layout);
+            }
+
+            const bool active = ImGui::SplitterBehavior(line, window->GetID(id), axis,
+                before, after, minBefore, minAfter, SplitterHoverExtend);
+            const bool hovered = ImGui::IsItemHovered();
+            const ImU32 color = ImGui::GetColorU32(active ? ImGuiCol_SeparatorActive :
+                (hovered ? ImGuiCol_SeparatorHovered : ImGuiCol_Separator));
+            window->DrawList->AddRectFilled(line.Min, line.Max, color);
+
+            if (axis == ImGuiAxis_X)
+                ImGui::SameLine(0.0f, 0.0f);
+            return active;
+        }
+    }
+
+    // 두 패널 사이에 배치하고 드래그 거리만 반환한다. 패널 크기는 호출부에서 제한한다.
+    inline float SplitterBar(const char* id, ImGuiAxis axis, float length = 0.0f)
+    {
         // 넉넉한 가상 크기 두 개를 넘겨 끈 거리만 얻는다. 실제 패널 크기의 제한은 호출자가 한다.
         constexpr float virtualSize = 10000.0f;
         float before = virtualSize, after = virtualSize;
-        const bool active = ImGui::SplitterBehavior(bb, window->GetID(str_id), axis, &before, &after, 0.0f, 0.0f, SplitterHoverExtend);
-        const bool hovered = ImGui::IsItemHovered();
-        window->DrawList->AddRectFilled(bb.Min, bb.Max, ImGui::GetColorU32(active ? ImGuiCol_SeparatorActive : (hovered ? ImGuiCol_SeparatorHovered : ImGuiCol_Separator)));
-        return active ? before - virtualSize : 0.0f;
+        return Detail::DrawLayoutSplitter(id, axis, length, &before, &after, 0.0f, 0.0f)
+            ? before - virtualSize : 0.0f;
     }
 
     // 다른 자식 창 위에 겹쳐 놓는 스플리터 손잡이. 판정만 하고 그리기는 호출자가 한다.
@@ -61,38 +96,15 @@ namespace Editor
         draw.AddRectFilled(ImVec2(x - half, top), ImVec2(x + half, bottom), color);
     }
 
-    /**
-     * @brief ImGui 순정 SplitterBehavior 기반 수직 스플리터 (좌우 분할)
-     * @param str_id 위젯 고유 식별자 (예: "##LeftSplitter")
-     * @param size1 좌측 영역 너비 포인터
-     * @param size2 우측 영역 너비 포인터
-     * @param min_size1 좌측 최소 너비
-     * @param min_size2 우측 최소 너비
-     * @param height 스플리터 막대 높이 (0.0f 이하이면 가용 세로 높이 자동 사용)
-     * @param thickness 스플리터 막대 두께 (기본 4.0f)
-     * @param hover_extend 마우스 호버 감지 여유 폭 (기본 4.0f)
-     * @return 현재 스플리터를 드래그 중이면 true
-     */
-    inline bool SplitterV(const char* str_id, float* size1, float* size2,
-        float min_size1, float min_size2, float height = 0.0f,
-        float thickness = SplitterThickness, float hover_extend = SplitterHoverExtend)
+    // 두 영역의 크기를 직접 갱신하고 드래그 중이면 true를 반환한다.
+    inline bool SplitterV(const char* id, float* left, float* right, float minLeft, float minRight, float height = 0.0f)
     {
-        ImGuiContext& g = *GImGui;
-        ImGuiWindow* window = g.CurrentWindow;
-        if (window->SkipItems) return false;
-        const ImGuiID id = window->GetID(str_id);
-        if (height <= 0.0f) height = ImGui::GetContentRegionAvail().y;
-        const ImVec2 pos = window->DC.CursorPos;
-        const ImRect bb(pos, ImVec2(pos.x + thickness, pos.y + height));
-        ImGui::ItemSize(bb);
-        const bool active = ImGui::SplitterBehavior(bb, id, ImGuiAxis_X, size1, size2, min_size1, min_size2, hover_extend);
-        const bool hovered = ImGui::IsItemHovered();
-        // 얇은 세퍼레이터 라인 시각화
-        const ImU32 col = active ? ImGui::GetColorU32(ImGuiCol_SeparatorActive)
-            : (hovered ? ImGui::GetColorU32(ImGuiCol_SeparatorHovered)
-                : ImGui::GetColorU32(ImGuiCol_Separator));
-        window->DrawList->AddRectFilled(bb.Min, bb.Max, col);
-        return active;
+        return Detail::DrawLayoutSplitter(id, ImGuiAxis_X, height, left, right, minLeft, minRight);
+    }
+
+    inline bool SplitterH(const char* id, float* top, float* bottom, float minTop, float minBottom, float width = 0.0f)
+    {
+        return Detail::DrawLayoutSplitter(id, ImGuiAxis_Y, width, top, bottom, minTop, minBottom);
     }
 
     template<typename DrawSidebar, typename DrawContent>
@@ -102,10 +114,8 @@ namespace Editor
         ImGuiWindowFlags sidebarWindowFlags = ImGuiWindowFlags_HorizontalScrollbar,
         bool reserveHalfForContent = true)
     {
-        constexpr float splitterThickness = SplitterThickness;
-        const float spacing = ImGui::GetStyle().ItemSpacing.x;
         const float availableWidth = ImGui::GetContentRegionAvail().x;
-        const float paneWidth = std::max(1.0f, availableWidth - splitterThickness - spacing * 2.0f);
+        const float paneWidth = std::max(1.0f, availableWidth - GetSplitterExtent());
         const float halfWidth = paneWidth * 0.5f;
 
         const float minSidebar = std::min(minSidebarWidth, halfWidth);
@@ -120,50 +130,35 @@ namespace Editor
         }
         ImGui::EndChild();
 
-        ImGui::SameLine();
-        if (SplitterV(splitterId, &sidebarWidth, &contentWidth, minSidebar, minContent, height, splitterThickness) &&
+        if (SplitterV(splitterId, &sidebarWidth, &contentWidth, minSidebar, minContent, height) &&
             sidebarWidth != previousSidebarWidth)
         {
             preferredSidebarWidth = sidebarWidth;
         }
 
-        ImGui::SameLine();
         if (ImGui::BeginChild(contentId, ImVec2(0.0f, height), ImGuiChildFlags_Borders))
             drawContent();
         ImGui::EndChild();
     }
 
-    /**
-     * @brief ImGui 순정 SplitterBehavior 기반 수평 스플리터 (상하 분할)
-     * @param str_id 위젯 고유 식별자 (예: "##BottomSplitter")
-     * @param size1 상단 영역 높이 포인터
-     * @param size2 하단 영역 높이 포인터
-     * @param min_size1 상단 최소 높이
-     * @param min_size2 하단 최소 높이
-     * @param width 스플리터 막대 너비 (0.0f 이하이면 가용 가로 너비 자동 사용)
-     * @param thickness 스플리터 막대 두께 (기본 4.0f)
-     * @param hover_extend 마우스 호버 감지 여유 높이 (기본 4.0f)
-     * @return 현재 스플리터를 드래그 중이면 true
-     */
-    inline bool SplitterH(const char* str_id, float* size1, float* size2,
-        float min_size1, float min_size2, float width = 0.0f,
-        float thickness = SplitterThickness, float hover_extend = SplitterHoverExtend)
+    template<typename DrawTop, typename DrawBottom>
+    inline void DrawStackedLayout(const char* topId, const char* splitterId, const char* bottomId,
+        float& preferredTopHeight, float minTopHeight, float minBottomHeight, DrawTop&& drawTop, DrawBottom&& drawBottom)
     {
-        ImGuiContext& g = *GImGui;
-        ImGuiWindow* window = g.CurrentWindow;
-        if (window->SkipItems) return false;
-        const ImGuiID id = window->GetID(str_id);
-        if (width <= 0.0f) width = ImGui::GetContentRegionAvail().x;
-        const ImVec2 pos = window->DC.CursorPos;
-        const ImRect bb(pos, ImVec2(pos.x + width, pos.y + thickness));
-        ImGui::ItemSize(bb);
-        const bool active = ImGui::SplitterBehavior(bb, id, ImGuiAxis_Y, size1, size2, min_size1, min_size2, hover_extend);
-        const bool hovered = ImGui::IsItemHovered();
-        // 얇은 세퍼레이터 라인 시각화
-        const ImU32 col = active ? ImGui::GetColorU32(ImGuiCol_SeparatorActive)
-            : (hovered ? ImGui::GetColorU32(ImGuiCol_SeparatorHovered)
-                : ImGui::GetColorU32(ImGuiCol_Separator));
-        window->DrawList->AddRectFilled(bb.Min, bb.Max, col);
-        return active;
+        const float paneHeight = std::max(minTopHeight + minBottomHeight,
+            ImGui::GetContentRegionAvail().y - GetSplitterExtent());
+        const float maxTopHeight = paneHeight - minBottomHeight;
+        const float topHeight = std::clamp(preferredTopHeight, minTopHeight, maxTopHeight);
+
+        if (ImGui::BeginChild(topId, ImVec2(0.0f, topHeight), ImGuiChildFlags_Borders))
+            drawTop();
+        ImGui::EndChild();
+
+        if (const float drag = SplitterBar(splitterId, ImGuiAxis_Y); drag != 0.0f)
+            preferredTopHeight = std::clamp(topHeight + drag, minTopHeight, maxTopHeight);
+
+        if (ImGui::BeginChild(bottomId, ImVec2(0.0f, paneHeight - topHeight), ImGuiChildFlags_Borders))
+            drawBottom();
+        ImGui::EndChild();
     }
 }

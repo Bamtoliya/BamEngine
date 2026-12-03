@@ -569,8 +569,8 @@ Editor는 프로젝트의 대상 플랫폼과 빌드 구성을 선택하고
 
 ### 공통 구현 (`ImGuiSplitter.h`)
 
-- 두께와 판정 여유는 `Editor::SplitterThickness`(2px)와 `SplitterHoverExtend`를 쓴다. 패널마다 두께를 상수로 다시 정하지 않는다.
-- 자식 창 사이의 경계는 `SplitterBar`(드래그 이동량 반환)를 쓴다. 폭 계산에서는 `SameLine` 간격 수를 실제 배치와 맞춘다(간격 하나라도 빠지면 패널에 가로 넘침이 생긴다).
+- 좌우·상하 경계는 2px 선과 양쪽 2px 배치 여백을 합쳐 6px을 사용한다. 마우스 판정은 선에서 양쪽으로 `SplitterHoverExtend`만큼 넓어진다.
+- 자식 창 사이에서는 `SplitterBar` 또는 양쪽 크기를 갱신하는 `SplitterV`·`SplitterH`를 사용한다. 공용 함수가 앞뒤 배치 여백을 적용하므로 호출부는 경계마다 `GetSplitterExtent()`만 빼고 별도 `SameLine`·`Spacing`을 경계 앞뒤에 넣지 않는다.
 - 다른 항목이나 자식 창 위에 겹치는 경계(타임라인 이름 칸 폭 등)는 `SplitterHandle`을 겹치는 항목보다 먼저 제출하고, `DrawVerticalSplitterLine`으로 각 창에 막대를 그린다. `SplitterBar`는 겹침 허용이라 나중에 제출된 항목에 호버를 빼앗긴다.
 
 ## 18. 에디터 패널 반응형 UI(Responsive UI) 및 텍스트 클리핑 방지 기준

@@ -290,18 +290,15 @@ void PluginManagerPanel::Draw()
 		}
 		ImGui::Separator();
 
-		const float spacing = ImGui::GetStyle().ItemSpacing.x;
-		const float paneWidth = ImGui::GetContentRegionAvail().x - Editor::SplitterThickness - spacing * 2.0f;
+		const float paneWidth = ImGui::GetContentRegionAvail().x - Editor::GetSplitterExtent();
 		if (paneWidth > 2.0f)
 		{
 			const float minWidth = std::min(ImGui::GetFontSize() * 9.0f, paneWidth * 0.5f);
 			const float sidebarWidth = std::clamp(m_PreferredSidebarWidth, minWidth, paneWidth - minWidth);
 			DrawMasterList(sidebarWidth);
-			ImGui::SameLine();
 			const float delta = Editor::SplitterBar("##PluginManagerSplitter", ImGuiAxis_X);
 			if (delta != 0.0f)
 				m_PreferredSidebarWidth = std::clamp(sidebarWidth + delta, minWidth, paneWidth - minWidth);
-			ImGui::SameLine();
 			DrawDetailView();
 		}
 		else

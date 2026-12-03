@@ -1444,27 +1444,21 @@ void AnimationTimelinePanel::DrawCustomContent()
 {
 	const float availWidth = ImGui::GetContentRegionAvail().x;
 	const float availHeight = ImGui::GetContentRegionAvail().y;
-	const float spacingX = ImGui::GetStyle().ItemSpacing.x;
-
-	const float splitterThickness = Editor::SplitterThickness;
-	const float upperHeight = std::max(120.0f, availHeight - m_TimelineHeight - splitterThickness - 4.0f);
+	const float splitter = Editor::GetSplitterExtent();
+	const float upperHeight = std::max(120.0f, availHeight - m_TimelineHeight - splitter);
 	m_LeftPanelWidth = std::clamp(m_LeftPanelWidth, 140.0f, std::max(140.0f, availWidth * 0.35f));
 	m_InspectorWidth = std::clamp(m_InspectorWidth, 180.0f, std::max(180.0f, availWidth * 0.40f));
-	// 한 줄에 [좌측][간격][스플리터][간격][뷰포트][간격][스플리터][간격][인스펙터]: SameLine 간격은 4번이다.
-	const float previewWidth = std::max(150.0f, availWidth - m_LeftPanelWidth - m_InspectorWidth - splitterThickness * 2.0f - spacingX * 4.0f);
+	const float previewWidth = std::max(150.0f, availWidth - m_LeftPanelWidth - m_InspectorWidth - splitter * 2.0f);
 
 	// ── 상단 좌측: 스켈레톤 본 계층 트리 영역 ──
 	ImGui::BeginChild("##LeftPanelRegion", ImVec2(m_LeftPanelWidth, upperHeight), true);
 	DrawBoneHierarchyTree();
 	ImGui::EndChild();
 
-	ImGui::SameLine();
-
 	// ── [스플리터 1] 좌측 패널 vs 중앙 뷰포트 (2px 슬림) ──
 	if (const float drag = Editor::SplitterBar("##VerticalSplitter_Left", ImGuiAxis_X, upperHeight); drag != 0.0f)
-		m_LeftPanelWidth = std::clamp(m_LeftPanelWidth + drag, 140.0f, std::max(140.0f, availWidth - m_InspectorWidth - 250.0f));
-
-	ImGui::SameLine();
+		m_LeftPanelWidth = std::clamp(m_LeftPanelWidth + drag, 140.0f,
+			std::max(140.0f, availWidth - m_InspectorWidth - splitter * 2.0f - 250.0f));
 
 	// ── 상단 중앙: 3D 오프스크린 뷰포트 영역 ──
 	ImGui::BeginChild("##ViewportRegion", ImVec2(previewWidth, upperHeight), false);
@@ -1473,13 +1467,10 @@ void AnimationTimelinePanel::DrawCustomContent()
 	ImGui::EndChild();
 	HandleModelDragDrop();
 
-	ImGui::SameLine();
-
 	// ── [스플리터 2] 중앙 뷰포트 vs 우측 인스펙터 (2px 슬림) ──
 	if (const float drag = Editor::SplitterBar("##VerticalSplitter_Inspector", ImGuiAxis_X, upperHeight); drag != 0.0f)
-		m_InspectorWidth = std::clamp(m_InspectorWidth - drag, 180.0f, std::max(180.0f, availWidth - m_LeftPanelWidth - 250.0f));
-
-	ImGui::SameLine();
+		m_InspectorWidth = std::clamp(m_InspectorWidth - drag, 180.0f,
+			std::max(180.0f, availWidth - m_LeftPanelWidth - splitter * 2.0f - 250.0f));
 
 	// ── 상단 우측: 인스펙터 영역 ──
 	ImGui::BeginChild("##InspectorRegion", ImVec2(m_InspectorWidth, upperHeight), true);
@@ -1488,7 +1479,7 @@ void AnimationTimelinePanel::DrawCustomContent()
 
 	// ── [스플리터 3] 상단 영역 vs 하단 타임라인 (2px 슬림) ──
 	if (const float drag = Editor::SplitterBar("##HorizontalSplitter_Timeline", ImGuiAxis_Y); drag != 0.0f)
-		m_TimelineHeight = std::clamp(m_TimelineHeight - drag, 130.0f, std::max(130.0f, availHeight - 140.0f));
+		m_TimelineHeight = std::clamp(m_TimelineHeight - drag, 130.0f, std::max(130.0f, availHeight - splitter - 140.0f));
 
 	// ── 하단: 다중 트랙 타임라인 영역 ──
 	DrawTimelineTrackArea();
@@ -2184,7 +2175,7 @@ void AnimationTimelinePanel::DrawTimelineTrackArea()
 	}
 
 	// 이름 칸 폭 스플리터: 눈금자부터 행 영역 끝까지 덮는다. 눈금자와 행 자식 창보다 먼저 제출해야 겹친 자리에서 우선 잡힌다.
-	const float splitterHitWidth = Editor::SplitterThickness + Editor::SplitterHoverExtend * 2.0f;
+	const float splitterHitWidth = Editor::GetSplitterHitExtent();
 	const ImRect splitterRect(ImVec2(timelineMin.x - splitterHitWidth * 0.5f, areaMin.y), ImVec2(timelineMin.x + splitterHitWidth * 0.5f, timelineMax.y));
 	const auto headerSplitter = Editor::SplitterHandle("##HeaderSplitterHitbox", splitterRect, ImGuiAxis_X);
 	if (headerSplitter.Held)

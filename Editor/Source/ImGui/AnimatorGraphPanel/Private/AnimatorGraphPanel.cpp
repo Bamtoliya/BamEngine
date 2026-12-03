@@ -261,10 +261,7 @@ void AnimatorGraphPanel::DrawCustomContent()
 	const float contentHeight = ImGui::GetContentRegionAvail().y;
 	if (totalWidth <= 0.0f || contentHeight <= 0.0f) return;
 
-	const float splitterThickness = Editor::SplitterThickness;
-	const float spacingX = ImGui::GetStyle().ItemSpacing.x;
-	// 3단 패널(좌/중/우)과 2개 스플리터 사이에 총 4개의 ItemSpacing이 존재하므로 정확히 차감
-	const float overhead = (splitterThickness * 2.0f) + (spacingX * 4.0f);
+	const float overhead = Editor::GetSplitterExtent() * 2.0f;
 
 	const float minCanvasWidth = 200.0f;
 	const float minPaneWidth = 160.0f;
@@ -297,11 +294,9 @@ void AnimatorGraphPanel::DrawCustomContent()
 		ImGui::EndTabBar();
 	}
 	ImGui::EndChild();
-	ImGui::SameLine();
 
 	// ── [좌측 스플리터: 좌측 ↔ 캔버스] ──
-	Editor::SplitterV("##LeftSplitter", &m_LeftPaneWidth, &canvasWidth, minPaneWidth, minCanvasWidth, contentHeight, splitterThickness);
-	ImGui::SameLine();
+	Editor::SplitterV("##LeftSplitter", &m_LeftPaneWidth, &canvasWidth, minPaneWidth, minCanvasWidth, contentHeight);
 
 	// ── [중앙 영역] 상태 머신 노드 캔버스 및 레이어 탭 ──
 	ImGui::BeginChild("CanvasPanel", ImVec2(canvasWidth, contentHeight), true,
@@ -392,11 +387,9 @@ void AnimatorGraphPanel::DrawCustomContent()
 		ImGui::Checkbox(LOCAL_LABEL("AnimatorGraph.Playing").c_str(), &layer.isPlaying);
 	}
 	ImGui::EndChild();
-	ImGui::SameLine();
 
 	// ── [우측 스플리터: 캔버스 ↔ 우측 인스펙터] ──
-	Editor::SplitterV("##RightSplitter", &canvasWidth, &m_InspectorWidth, minCanvasWidth, minPaneWidth, contentHeight, splitterThickness);
-	ImGui::SameLine();
+	Editor::SplitterV("##RightSplitter", &canvasWidth, &m_InspectorWidth, minCanvasWidth, minPaneWidth, contentHeight);
 
 	// ── [우측 영역] 인스펙터 패널 ──
 	ImGui::BeginChild("InspectorPanel", ImVec2(m_InspectorWidth, contentHeight), true);

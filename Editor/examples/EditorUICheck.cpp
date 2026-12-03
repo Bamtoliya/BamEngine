@@ -8,6 +8,7 @@
 #endif
 
 #include "EditorUI.h"
+#include "ImGuiSplitter.h"
 #include "InputManager.h"
 #include "IconsFontAwesome7.h"
 #include "LocalizationManager.h"
@@ -64,6 +65,39 @@ namespace
         event.key.scancode = key;
         input.ProcessEvent(event);
         input.Update(1.0f / 60.0f);
+    }
+
+    void TestSplitterLayoutSpacing()
+    {
+        HeadlessImGuiContext env;
+        ImGui::NewFrame();
+        ImGui::SetNextWindowSize(ImVec2(400.0f, 300.0f));
+        ImGui::Begin("TestSplitterLayout", nullptr, ImGuiWindowFlags_NoDecoration);
+        ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(17.0f, 13.0f));
+
+        for (const auto axis : { ImGuiAxis_X, ImGuiAxis_Y })
+        {
+            ImGui::PushID(static_cast<int>(axis));
+            ImGui::Dummy(ImVec2(44.0f, 24.0f));
+            const ImVec2 previousMin = ImGui::GetItemRectMin();
+            const ImVec2 previousMax = ImGui::GetItemRectMax();
+            Editor::SplitterBar("Splitter", axis, 24.0f);
+            ImGui::Dummy(ImVec2(44.0f, 24.0f));
+            const ImVec2 nextMin = ImGui::GetItemRectMin();
+            const auto crossAxis = (axis == ImGuiAxis_X) ? ImGuiAxis_Y : ImGuiAxis_X;
+            const float gap = nextMin[axis] - previousMax[axis];
+            if (std::abs(gap - Editor::GetSplitterExtent()) > 0.1f ||
+                std::abs(nextMin[crossAxis] - previousMin[crossAxis]) > 0.1f)
+            {
+                std::cerr << "[FAIL] Splitter layout inherited extra item spacing or shifted the next pane.\n";
+                std::exit(1);
+            }
+            ImGui::PopID();
+        }
+
+        ImGui::PopStyleVar();
+        ImGui::End();
+        ImGui::Render();
     }
 
     // ── 1. DialogButtonBar 계약 검증 ──
@@ -424,6 +458,7 @@ int main()
     std::cout << "==================================================" << std::endl;
 
     TestDialogButtonBar();
+    TestSplitterLayoutSpacing();
     TestDrawSearchBar();
     TestIconButtonScaling();
     TestToolbarLayoutBounds();

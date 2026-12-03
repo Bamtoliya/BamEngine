@@ -346,8 +346,6 @@ void ConsolePanel::DrawLog()
 {
     const float rowHeight = ImGui::GetTextLineHeight() + 8.0f;
     const bool hasSelection = (m_SelectedRowIndex >= 0 && m_SelectedRowIndex < static_cast<int>(m_Items.size()));
-    const float splitterHeight = 6.0f;
-    const float spacingY = ImGui::GetStyle().ItemSpacing.y;
     const ImVec2 avail = ImGui::GetContentRegionAvail();
     if (avail.x < 1.0f || avail.y < 1.0f)
         return;
@@ -358,7 +356,7 @@ void ConsolePanel::DrawLog()
 
     const float minTableHeight = (std::max)(60.0f, rowHeight * 2.0f);
     const float minDetailHeight = 60.0f;
-    const float detailOverhead = splitterHeight + spacingY * 2.0f;
+    const float detailOverhead = Editor::GetSplitterExtent();
     const float maxDetailHeight = totalAvailY - minTableHeight - detailOverhead;
     const bool showDetail = hasSelection && maxDetailHeight >= minDetailHeight;
 
@@ -405,24 +403,13 @@ void ConsolePanel::DrawLog()
     // ── 하단 로그 상세 보기 창 및 상하 인터랙티브 스플리터 ──
     if (showDetail)
     {
-        const ImVec2 splitterPos = ImGui::GetCursorScreenPos();
-        const float splitterWidth = contentWidth;
-
         float resizedTableHeight = tableHeight;
         float resizedDetailHeight = activeDetailHeight;
         const bool dragging = Editor::SplitterH("##ConsoleDetailSplitter", &resizedTableHeight, &resizedDetailHeight,
-            minTableHeight, minDetailHeight, splitterWidth, splitterHeight, 0.0f);
+            minTableHeight, minDetailHeight, contentWidth);
 
         if (dragging && resizedDetailHeight != activeDetailHeight)
             m_DetailViewHeight = resizedDetailHeight;
-
-        const float gripWidth = std::min(40.0f, splitterWidth);
-        const float centerX = splitterPos.x + splitterWidth * 0.5f;
-        const float centerY = splitterPos.y + splitterHeight * 0.5f + (resizedTableHeight - tableHeight);
-        const ImU32 gripColor = ImGui::GetColorU32(dragging ? ImGuiCol_Text : ImGuiCol_TextDisabled);
-        ImGui::GetWindowDrawList()->AddRectFilled(
-            ImVec2(centerX - gripWidth * 0.5f, centerY - 1.5f),
-            ImVec2(centerX + gripWidth * 0.5f, centerY + 1.5f), gripColor, 2.0f);
 
         // 2. 상세 뷰 본문
         const auto& selected = m_Items[m_SelectedRowIndex];

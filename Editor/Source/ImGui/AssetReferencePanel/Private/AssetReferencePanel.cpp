@@ -1,6 +1,7 @@
 ﻿#include "AssetReferencePanel.h"
 #include "AssetReferenceTimings.h"
 #include "EditorUI.h"
+#include "ImGuiSplitter.h"
 #include "Functions.h"
 #include "PlatformPath.h"
 #include "LocalizationManager.h"
@@ -398,22 +399,20 @@ namespace Editor
         }
 
         std::filesystem::path next;
-        if (ImGui::BeginChild(searching ? "AssetReferenceSearchResults" : "AssetReferenceLists"))
-        {
-            if (searching)
+        const float minHeight = ImGui::GetTextLineHeightWithSpacing() * 4.0f;
+        Editor::DrawStackedLayout(searching ? "##AssetReferenceUsedBySearch" : "##AssetReferenceUsedByTree",
+            "##AssetReferenceSplitter", searching ? "##AssetReferenceUsesSearch" : "##AssetReferenceUsesTree",
+            m_UsedByHeight, minHeight, minHeight,
+            [&]
             {
-                DrawReferenceMatches("AssetRef.UsedBy", m_MatchingUsers, next);
-                ImGui::Separator();
-                DrawReferenceMatches("AssetRef.Uses", m_MatchingDependencies, next);
-            }
-            else
+                if (searching) DrawReferenceMatches("AssetRef.UsedBy", m_MatchingUsers, next);
+                else DrawReferenceTree("AssetRef.UsedBy", m_Users, next);
+            },
+            [&]
             {
-                DrawReferenceTree("AssetRef.UsedBy", m_Users, next);
-                ImGui::Separator();
-                DrawReferenceTree("AssetRef.Uses", m_Dependencies, next);
-            }
-        }
-        ImGui::EndChild();
+                if (searching) DrawReferenceMatches("AssetRef.Uses", m_MatchingDependencies, next);
+                else DrawReferenceTree("AssetRef.Uses", m_Dependencies, next);
+            });
         NavigateToReference(next);
     }
 

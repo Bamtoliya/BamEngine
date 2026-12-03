@@ -17,6 +17,7 @@
 #include "PIEManager.h"
 #include "Editor_Macros.h"
 #include "EditorSettings.h"
+#include "ImGuiSplitter.h"
 #include <stb_image.h>
 #include "LocalizationManager.h"
 #include "AssetManager.h"
@@ -481,49 +482,34 @@ void ContentBrowserPanel::Draw()
 		m_LastDirectory = m_CurrentDirectory;
 	}
 	RefreshCacheIfNeeded();
-	static ImGuiTableFlags tableFlags = ImGuiTableFlags_Resizable | ImGuiTableFlags_ContextMenuInBody | ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV;
-	if (ImGui::BeginTable("ContentBrowserTableLayout", 2, tableFlags))
-	{
-		// 다국어 변경 시에도 폴더 트리 너비가 보존되도록 ##Folders, ##Files 추가
-		const std::string colFolders = LOCAL("ContentBrowser.Folders") + "##Folders";
-		const std::string colFiles = LOCAL("ContentBrowser.Files") + "##Files";
-		ImGui::TableSetupColumn(colFolders.c_str(), ImGuiTableColumnFlags_WidthFixed, 250.0f);
-		ImGui::TableSetupColumn(colFiles.c_str(), ImGuiTableColumnFlags_WidthStretch);
-		ImGui::TableNextRow();
-		ImGui::TableNextColumn();
-		ImGui::BeginChild("TreeArea", ImVec2(0, 0), false);
-
-		// 1. Engine Resources (상위 배치)
-		if (m_HasEngineRootDir)
+	const float fontSize = ImGui::GetFontSize();
+	Editor::DrawSidebarLayout("TreeArea", "##ContentBrowserFolderSplitter", "ContentBrowserFilesArea",
+		m_FolderTreeWidth, 0.0f, fontSize * 8.0f, fontSize * 14.0f,
+		[this]
 		{
-			DrawDirectoryTree(m_EngineRootPath, m_EngineRootPath);
+			if (m_HasEngineRootDir)
+			{
+				DrawDirectoryTree(m_EngineRootPath, m_EngineRootPath);
+				ImGui::Spacing();
+				ImGui::Separator();
+				ImGui::Spacing();
+			}
+
+			if (m_HasEditorRootDir)
+			{
+				DrawDirectoryTree(m_EditorRootPath, m_EditorRootPath);
+				ImGui::Spacing();
+				ImGui::Separator();
+				ImGui::Spacing();
+			}
+
+			DrawDirectoryTree(m_RootPath, m_RootPath);
 			ImGui::Spacing();
 			ImGui::Separator();
 			ImGui::Spacing();
-		}
-
-		// 2. Editor Resources (상위 배치)
-		if (m_HasEditorRootDir)
-		{
-			DrawDirectoryTree(m_EditorRootPath, m_EditorRootPath);
-			ImGui::Spacing();
-			ImGui::Separator();
-			ImGui::Spacing();
-		}
-
-		// 3. Project Assets
-		DrawDirectoryTree(m_RootPath, m_RootPath);
-
-		// 4. External Mounts
-		ImGui::Spacing();
-		ImGui::Separator();
-		ImGui::Spacing();
-		DrawExternalMountsTree();
-		ImGui::EndChild();
-		ImGui::TableNextColumn();
-		DrawDirectoryGrid();
-		ImGui::EndTable();
-	}
+			DrawExternalMountsTree();
+		},
+		[this] { DrawDirectoryGrid(); }, ImGuiWindowFlags_None, false);
 	if (ImGui::IsWindowAppearing()) m_NeedToExpandTree = true;
 	ImGui::End();
 	m_NeedToExpandTree = false;
@@ -3712,12 +3698,14 @@ void ContentBrowserPanel::CaptureState(EditorWorkspace& workspace) const
 	workspace.ContentBrowserDirectory = GetRelativeDirectory();
 	workspace.ContentBrowserThumbnailSize = GetThumbnailSize();
 	workspace.SetSplitter("ContentBrowser.ShowEngineContent", m_ShowEngineContent ? 1.0f : 0.0f);
+	workspace.SetSplitter("ContentBrowser.FolderTreeWidth", m_FolderTreeWidth);
 }
 
 void ContentBrowserPanel::RestoreState(const EditorWorkspace& workspace)
 {
 	IImGui::RestoreState(workspace);
 	m_ShowEngineContent = workspace.GetSplitter("ContentBrowser.ShowEngineContent", 1.0f) > 0.5f;
+	m_FolderTreeWidth = workspace.GetSplitter("ContentBrowser.FolderTreeWidth", 250.0f);
 	RestoreViewState(workspace.ContentBrowserDirectory, workspace.ContentBrowserThumbnailSize);
 }
 #pragma endregion

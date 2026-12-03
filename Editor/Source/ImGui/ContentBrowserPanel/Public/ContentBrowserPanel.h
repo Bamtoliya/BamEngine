@@ -288,6 +288,7 @@ private:
 	filesystem::path m_LastDirectory;
 	bool m_NeedToExpandTree = false;
 	bool m_ShowEngineContent = true;
+	float m_FolderTreeWidth = 250.0f;
 private:
 	filesystem::path m_RenameTargetPath;
 	filesystem::path m_RenamingPath;

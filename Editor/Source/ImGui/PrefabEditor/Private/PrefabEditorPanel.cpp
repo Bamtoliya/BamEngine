@@ -1,5 +1,7 @@
 ﻿#include "PrefabEditorPanel.h"
 #include "EditorUI.h"
+#include "EditorSettings.h"
+#include "ImGuiSplitter.h"
 #include "Scene.h"
 #include "Entity.h"
 #include "WorldComponents.h"
@@ -112,22 +114,28 @@ void PrefabEditorPanel::DrawCustomContent()
 {
     if (m_PrefabScene && m_RootEntity)
     {
-        const float hierarchyWidth = 260.0f;
-        ImGui::BeginChild("PrefabHierarchyRegion", ImVec2(hierarchyWidth, 0.0f), true);
-        DrawPrefabHierarchy();
-        ImGui::EndChild();
-
-        ImGui::SameLine();
-
-        ImGui::BeginChild("PrefabInspectorRegion", ImVec2(0.0f, 0.0f), true);
-        DrawPrefabInspector();
-        ImGui::EndChild();
+        const float fontSize = ImGui::GetFontSize();
+        Editor::DrawSidebarLayout("PrefabHierarchyRegion", "##PrefabHierarchySplitter", "PrefabInspectorRegion",
+            m_HierarchyWidth, 0.0f, fontSize * 8.0f, fontSize * 14.0f,
+            [this] { DrawPrefabHierarchy(); }, [this] { DrawPrefabInspector(); }, ImGuiWindowFlags_None, false);
     }
     else
     {
         ImGui::TextDisabled("%s", LOCAL_CSTR("PrefabEditor.NoPrefabLoaded"));
     }
     if (!IsHistoryGestureActive()) CommitDocumentEdit();
+}
+
+void PrefabEditorPanel::CaptureState(EditorWorkspace& workspace) const
+{
+    IImGui::CaptureState(workspace);
+    workspace.SetSplitter("PrefabEditor.HierarchyWidth", m_HierarchyWidth);
+}
+
+void PrefabEditorPanel::RestoreState(const EditorWorkspace& workspace)
+{
+    IImGui::RestoreState(workspace);
+    m_HierarchyWidth = workspace.GetSplitter("PrefabEditor.HierarchyWidth", 260.0f);
 }
 
 std::optional<std::string> PrefabEditorPanel::CaptureDocument() const

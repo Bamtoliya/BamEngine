@@ -1,5 +1,7 @@
 ﻿#include "PostProcessPanel.h"
 #include "EditorUI.h"
+#include "EditorSettings.h"
+#include "ImGuiSplitter.h"
 #include "ImGuiManager.h"
 #include "LocalizationManager.h"
 #include "BaseViewportPanel.h"
@@ -210,27 +212,33 @@ void PostProcessPanel::Draw()
 	ImGui::Separator();
 	ImGui::Spacing();
 
-	// 3. 중단: 파이프라인 체인 순서/활성화 테이블
-	DrawPipelineList(chain);
-
-	ImGui::Spacing();
-	ImGui::Separator();
-	ImGui::Spacing();
-
-	// 4. 하단: 선택된 효과의 세부 파라미터 인스펙터
-	auto& effects = chain->GetPipeline().GetEffects();
-	if (m_SelectedEffectIndex >= 0 && m_SelectedEffectIndex < static_cast<int32>(effects.size()))
-	{
-		DrawEffectInspector(*chain, effects[m_SelectedEffectIndex]);
-	}
-	else
-	{
-		ImGui::TextDisabled("%s", LOCAL_CSTR("PostProcess.SelectEffectPrompt"));
-	}
-
-	DrawSceneApplyButton(chain);
+	const float lineHeight = ImGui::GetFrameHeightWithSpacing();
+	Editor::DrawStackedLayout("##PostProcessEffects", "##PostProcessEffectsSplitter", "##PostProcessEffectProperties",
+		m_EffectsHeight, lineHeight * 4.0f, lineHeight * 4.0f,
+		[this, chain] { DrawPipelineList(chain); },
+		[this, chain]
+		{
+			auto& effects = chain->GetPipeline().GetEffects();
+			if (m_SelectedEffectIndex >= 0 && m_SelectedEffectIndex < static_cast<int32>(effects.size()))
+				DrawEffectInspector(*chain, effects[m_SelectedEffectIndex]);
+			else
+				ImGui::TextDisabled("%s", LOCAL_CSTR("PostProcess.SelectEffectPrompt"));
+			DrawSceneApplyButton(chain);
+		});
 
 	ImGui::End();
+}
+
+void PostProcessPanel::CaptureState(EditorWorkspace& workspace) const
+{
+	IImGui::CaptureState(workspace);
+	workspace.SetSplitter("PostProcess.EffectsHeight", m_EffectsHeight);
+}
+
+void PostProcessPanel::RestoreState(const EditorWorkspace& workspace)
+{
+	IImGui::RestoreState(workspace);
+	m_EffectsHeight = workspace.GetSplitter("PostProcess.EffectsHeight", 220.0f);
 }
 
 void PostProcessPanel::RefreshPresetList()
@@ -287,7 +295,7 @@ void PostProcessPanel::DrawPipelineList(PostProcessChain* chain)
 		return;
 	}
 
-	const float listHeight = ImMin(180.f, ImGui::GetTextLineHeightWithSpacing() * (effects.size() + 2) + 10.f);
+	const float listHeight = std::max(1.0f, ImGui::GetContentRegionAvail().y - ImGui::GetFrameHeightWithSpacing());
 	if (!ImGui::BeginChild("##PipelineListFrame", ImVec2(0.f, listHeight), true))
 	{
 		ImGui::EndChild();

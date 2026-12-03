@@ -82,7 +82,7 @@ namespace EditorUI
 
         // 이름 칸 폭 스플리터: 눈금자부터 행 영역 끝까지 덮는다 (애니메이션 타임라인과 같은 손잡이).
 // 머리 입력 영역과 행 자식 창보다 먼저 제출해야 겹친 자리에서 우선 잡힌다.
-        const float splitterHitWidth = Editor::SplitterThickness + Editor::SplitterHoverExtend * 2.0f;
+        const float splitterHitWidth = Editor::GetSplitterHitExtent();
         const ImRect splitterRect(ImVec2(scale.Left - splitterHitWidth * 0.5f, origin.y), ImVec2(scale.Left + splitterHitWidth * 0.5f, origin.y + avail.y));
         const auto headerSplitter = Editor::SplitterHandle("##EffectTimelineHeaderSplitter", splitterRect, ImGuiAxis_X);
         if (headerSplitter.Held) state.HeaderWidth = std::clamp(header + input.GetMouseDelta().x, headerMin, headerMax);
@@ -468,17 +468,16 @@ namespace EditorUI
     {
         const auto avail = ImGui::GetContentRegionAvail();
         if (avail.x < 2.0f || avail.y < 4.0f) return;
-        const auto spacing = ImGui::GetStyle().ItemSpacing;
         const float font = ImGui::GetFontSize();
-        const float splitter = Editor::SplitterThickness;
-        const float height = std::max(2.0f, avail.y - splitter - spacing.y * 2.0f);
+        const float splitter = Editor::GetSplitterExtent();
+        const float height = std::max(2.0f, avail.y - splitter);
         // 재생 바(약 1행) + 눈금자(1.25행) + 트랙 2행 이상이 보이도록 한다.
         const float minTimeline = std::min(GetTimelineRowHeight() * 5.0f, height * 0.5f);
         const float maxTimeline = std::max(minTimeline, height - font * 5.0f);
         const float timelineSize = std::clamp(timelineHeight, minTimeline, maxTimeline);
         const float topSize = height - timelineSize;
 
-        const float horizontalReserve = 2.0f * splitter + 4.0f * spacing.x;
+        const float horizontalReserve = 2.0f * splitter;
         if (avail.x >= font * 32.0f + horizontalReserve)
         {
             const float maxSides = avail.x - horizontalReserve - font * 12.0f;
@@ -488,17 +487,13 @@ namespace EditorUI
             const float center = avail.x - horizontalReserve - left - right;
             if (ImGui::BeginChild("##EffectList", ImVec2(left, topSize), ImGuiChildFlags_Borders)) list();
             ImGui::EndChild();
-            ImGui::SameLine();
             if (const float drag = Editor::SplitterBar("##EffectLeftSplitter", ImGuiAxis_X, topSize); drag != 0.0f)
                 listWidth = std::clamp(left + drag, minSide, maxSides - right);
-            ImGui::SameLine();
             if (ImGui::BeginChild("##EffectPreview", ImVec2(center, topSize), ImGuiChildFlags_Borders,
                 ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse)) preview();
             ImGui::EndChild();
-            ImGui::SameLine();
             if (const float drag = Editor::SplitterBar("##EffectRightSplitter", ImGuiAxis_X, topSize); drag != 0.0f)
                 inspectorWidth = std::clamp(right - drag, minSide, maxSides - left);
-            ImGui::SameLine();
             if (ImGui::BeginChild("##EffectInspector", ImVec2(0.0f, topSize), ImGuiChildFlags_Borders)) inspector();
             ImGui::EndChild();
         }

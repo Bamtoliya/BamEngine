@@ -1,15 +1,25 @@
 #include "AssetReferencePanel.h"
 #include "ModuleApiExport.h"
 #include <imgui.h>
+#include <cstring>
 #include <iterator>
 
 namespace
 {
     using namespace Editor;
 
-    void* CreateAssetReferencePanel(const void*, std::uint64_t)
+    constexpr char UsedByHeightKey[] = "AssetReference.UsedByHeight";
+
+    void* CreateAssetReferencePanel(const void* state, std::uint64_t stateSize)
     {
-        return new AssetReferencePanel();
+        auto* panel = new AssetReferencePanel();
+        if (state && stateSize == sizeof(float))
+        {
+            float height;
+            std::memcpy(&height, state, sizeof(height));
+            panel->SetUsedByHeight(height);
+        }
+        return panel;
     }
 
     void DestroyAssetReferencePanel(void* instance)
@@ -17,15 +27,18 @@ namespace
         delete static_cast<AssetReferencePanel*>(instance);
     }
 
-    // 스캔 결과는 다시 만들 수 있어 리로드 시 보존할 상태가 없다.
+    // 스캔 결과는 다시 만들고 리로드에는 스플리터 위치만 넘긴다.
     std::uint64_t GetAssetReferencePanelStateSize(const void*)
     {
-        return 0;
+        return sizeof(float);
     }
 
-    bool CaptureAssetReferencePanelState(const void*, void*, std::uint64_t stateSize)
+    bool CaptureAssetReferencePanelState(const void* instance, void* state, std::uint64_t stateSize)
     {
-        return stateSize == 0;
+        if (!instance || !state || stateSize != sizeof(float)) return false;
+        const float height = static_cast<const AssetReferencePanel*>(instance)->GetUsedByHeight();
+        std::memcpy(state, &height, sizeof(height));
+        return true;
     }
 
     void UpdateAssetReferencePanel(void*, float)
@@ -39,12 +52,15 @@ namespace
         static_cast<AssetReferencePanel*>(instance)->Draw(*context.Host);
     }
 
-    void SaveEmptyWorkspace(const void*, void*, SetWorkspaceFloatV2)
+    void SaveAssetReferenceWorkspace(const void* instance, void* context, SetWorkspaceFloatV2 setFloat)
     {
+        setFloat(context, UsedByHeightKey, static_cast<const AssetReferencePanel*>(instance)->GetUsedByHeight());
     }
 
-    void RestoreEmptyWorkspace(void*, const void*, GetWorkspaceFloatV2)
+    void RestoreAssetReferenceWorkspace(void* instance, const void* context, GetWorkspaceFloatV2 getFloat)
     {
+        auto* panel = static_cast<AssetReferencePanel*>(instance);
+        panel->SetUsedByHeight(getFloat(context, UsedByHeightKey, panel->GetUsedByHeight()));
     }
 
     bool CommandAssetReferencePanel(void* instance, PanelCommandV2 command, const wchar_t* const* paths, std::uint32_t pathCount,
@@ -87,15 +103,15 @@ namespace
             .InitialWidth = 800.0f,
             .InitialHeight = 500.0f,
             .WindowFlags = 0,
-            .StateVersion = 1,
+            .StateVersion = 2,
             .Create = &CreateAssetReferencePanel,
             .Destroy = &DestroyAssetReferencePanel,
             .GetStateSize = &GetAssetReferencePanelStateSize,
             .CaptureState = &CaptureAssetReferencePanelState,
             .Update = &UpdateAssetReferencePanel,
             .Draw = &DrawAssetReferencePanel,
-            .SaveWorkspace = &SaveEmptyWorkspace,
-            .RestoreWorkspace = &RestoreEmptyWorkspace,
+            .SaveWorkspace = &SaveAssetReferenceWorkspace,
+            .RestoreWorkspace = &RestoreAssetReferenceWorkspace,
             .Command = &CommandAssetReferencePanel,
             .PrepareRelocation = &PrepareAssetReferenceRelocation,
         },

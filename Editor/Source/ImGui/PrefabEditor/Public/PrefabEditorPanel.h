@@ -28,6 +28,8 @@ public:
         return !m_PrefabScene && ResourceEditorInterface::PrepareAssetPathRelocation(relocation);
     }
     bool SaveDocument();
+    void CaptureState(EditorWorkspace& workspace) const override;
+    void RestoreState(const EditorWorkspace& workspace) override;
 
 private:
     void LoadPrefab(const std::filesystem::path& path);
@@ -50,6 +52,7 @@ private:
     Engine::Entity* m_RootEntity = nullptr;
     entt::entity m_SelectedEntity = entt::null;
     EntityHierarchyView m_HierarchyView;
+    float m_HierarchyWidth = 260.0f;
 
     ResourceDocumentHistory<std::string> m_History;
     bool CommitDocumentEdit();

@@ -433,9 +433,7 @@ void SpriteEditor::FitView(float canvasW, float canvasH, float texW, float texH)
 void SpriteEditor::DrawCustomContent()
 {
 	const ImVec2 contentAvail = ImGui::GetContentRegionAvail();
-	const float splitterThickness = Editor::SplitterThickness;
-	const float spacing = ImGui::GetStyle().ItemSpacing.x;
-	const float overhead = splitterThickness + spacing * 2.0f;
+	const float overhead = Editor::GetSplitterExtent();
 
 	if (contentAvail.x > overhead + 2.0f && contentAvail.y > 0.0f)
 	{
@@ -447,14 +445,12 @@ void SpriteEditor::DrawCustomContent()
 		const float displayedSidebarWidth = sidebarWidth;
 
 		DrawCanvas(canvasWidth, contentAvail.y);
-		ImGui::SameLine();
 
 		if (SplitterV("##SpriteEditorSplitter", &canvasWidth, &sidebarWidth, minCanvasW, minSidebarW,
-			contentAvail.y, splitterThickness) && sidebarWidth != displayedSidebarWidth)
+			contentAvail.y) && sidebarWidth != displayedSidebarWidth)
 		{
 			m_SidebarWidth = sidebarWidth;
 		}
-		ImGui::SameLine();
 
 		ImGui::BeginDisabled(Engine::PlatformPath::IsReadOnlyTarget(m_TargetResourcePath));
 		DrawSidebar(displayedSidebarWidth, contentAvail.y);

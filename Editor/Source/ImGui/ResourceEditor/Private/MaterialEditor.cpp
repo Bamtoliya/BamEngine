@@ -463,13 +463,10 @@ void MaterialEditor::DrawCustomContent()
 
 	const ImVec2 avail = ImGui::GetContentRegionAvail();
 	const float availHeight = avail.y;
-	const float spacing = ImGui::GetStyle().ItemSpacing.x;
-	constexpr float splitterThickness = Editor::SplitterThickness;
 	constexpr float minSideWidth = 200.0f;
 	constexpr float minCenterWidth = 260.0f;
 
-	// 세 영역 + 스플리터 두 개를 SameLine으로 잇으면 항목 간격이 네 번 들어간다. 그만큼 빼야 우측 패널이 창 밖으로 밀리지 않는다.
-	const float paneWidth = (std::max)(1.0f, avail.x - splitterThickness * 2.0f - spacing * 4.0f);
+	const float paneWidth = (std::max)(1.0f, avail.x - Editor::GetSplitterExtent() * 2.0f);
 	float leftWidth = (std::max)(m_LeftPaneWidth, minSideWidth);
 	float rightWidth = (std::max)(m_RightPaneWidth, minSideWidth);
 	if (paneWidth >= minSideWidth * 2.0f + minCenterWidth)
@@ -494,10 +491,8 @@ void MaterialEditor::DrawCustomContent()
 	DrawLeftPane(leftWidth, availHeight);
 
 	// 수직 스플리터 1: 좌측 ↔ 중앙 (드래그했을 때만 선호 폭을 갱신)
-	ImGui::SameLine();
-	if (Editor::SplitterV("##SplitterLeftCenter", &leftWidth, &centerWidth, minSideWidth, minCenterWidth, availHeight, splitterThickness))
+	if (Editor::SplitterV("##SplitterLeftCenter", &leftWidth, &centerWidth, minSideWidth, minCenterWidth, availHeight))
 		m_LeftPaneWidth = leftWidth;
-	ImGui::SameLine();
 
 	// 2. [중앙 패널]: 셰이더 그래프 캔버스. 그래프가 없는 머티리얼은 안내와 만들기 버튼을 보여 준다.
 	if (m_GraphReady)
@@ -506,10 +501,8 @@ void MaterialEditor::DrawCustomContent()
 		DrawNoShaderGraphState(centerWidth, availHeight);
 
 	// 수직 스플리터 2: 중앙 ↔ 우측
-	ImGui::SameLine();
-	if (Editor::SplitterV("##SplitterCenterRight", &centerWidth, &rightWidth, minCenterWidth, minSideWidth, availHeight, splitterThickness))
+	if (Editor::SplitterV("##SplitterCenterRight", &centerWidth, &rightWidth, minCenterWidth, minSideWidth, availHeight))
 		m_RightPaneWidth = rightWidth;
-	ImGui::SameLine();
 
 	// 3. [우측 패널]: 선택한 노드 속성 + 셰이더 빌드 정보
 	DrawRightInspectorPane(rightWidth, availHeight);
@@ -525,9 +518,7 @@ void MaterialEditor::DrawLeftPane(float width, float height)
 	{
 		const float minPreviewH = 120.0f;
 		const float minSettingsH = 150.0f;
-		constexpr float splitterH = Editor::SplitterThickness;
-
-		const float usableHeight = (std::max)(1.0f, height - splitterH - ImGui::GetStyle().ItemSpacing.y * 2.0f);
+		const float usableHeight = (std::max)(1.0f, ImGui::GetContentRegionAvail().y - Editor::GetSplitterExtent());
 		m_PreviewHeight = std::clamp(m_PreviewHeight, minPreviewH, (std::max)(minPreviewH, usableHeight - minSettingsH));
 		const float settingsHeight = (std::max)(1.0f, usableHeight - m_PreviewHeight);
 
@@ -540,7 +531,7 @@ void MaterialEditor::DrawLeftPane(float width, float height)
 
 		// ── 수평 스플리터: 프리뷰 ↕ 파이프라인/셰이더 설정 ──
 		float curSettingsH = settingsHeight;
-		Editor::SplitterH("##SplitterPreviewSettings", &m_PreviewHeight, &curSettingsH, minPreviewH, minSettingsH, 0.0f, splitterH);
+		Editor::SplitterH("##SplitterPreviewSettings", &m_PreviewHeight, &curSettingsH, minPreviewH, minSettingsH);
 
 		// ── 1-B. 하단: 파이프라인 / 셰이더 / 바인딩 / 파라미터 상세 설정 ──
 		if (ImGui::BeginChild("##MaterialDetailsScroll", ImVec2(0.0f, curSettingsH), true))
@@ -1025,8 +1016,7 @@ void MaterialEditor::DrawShaderSettings()
 			const ImGuiStyle& style = ImGui::GetStyle();
 			const float btnWidth = (std::max)(ImGui::GetFrameHeight(),
 				ImGui::CalcTextSize(ICON_FA_TRASH).x + style.FramePadding.x * 2.0f);
-			// 스플리터 핸들(SplitterThickness) 및 우측 스크롤바와 겹치지 않고 좌우 스크롤을 유발하지 않도록 여유 마진 확보
-			const float rightMargin = Editor::SplitterThickness + style.ItemInnerSpacing.x;
+			const float rightMargin = style.ItemInnerSpacing.x;
 			ImGui::SameLine();
 			const float remaining = ImGui::GetContentRegionAvail().x;
 			const float offsetX = remaining - btnWidth - rightMargin;
@@ -1699,11 +1689,7 @@ void MaterialEditor::DrawRightInspectorPane(float width, float height)
 		constexpr float minNodePropsH = 100.0f;
 		constexpr float minDiagnosticsH = 80.0f;
 		constexpr float minHlslH = 100.0f;
-		constexpr float splitterH = Editor::SplitterThickness;
-		const float spacingY = ImGui::GetStyle().ItemSpacing.y;
-
-		// 상단, 스플리터1, 중단, 스플리터2, 하단 총 5개 요소 간 세로 간격(spacing * 4) 및 스플리터 두께 제외
-		const float usableHeight = (std::max)(1.0f, height - splitterH * 2.0f - spacingY * 4.0f);
+		const float usableHeight = (std::max)(1.0f, ImGui::GetContentRegionAvail().y - Editor::GetSplitterExtent() * 2.0f);
 		if (usableHeight < minNodePropsH + minDiagnosticsH + minHlslH)
 		{
 			m_RightNodePropsHeight = usableHeight * 0.4f;

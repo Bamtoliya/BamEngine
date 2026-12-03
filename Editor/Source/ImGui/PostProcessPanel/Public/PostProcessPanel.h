@@ -14,6 +14,8 @@ public:
 public:
 	void Update(f32 dt) override;
 	void Draw() override;
+	void CaptureState(EditorWorkspace& workspace) const override;
+	void RestoreState(const EditorWorkspace& workspace) override;
 	EPanelMenuCategory GetPanelMenuCategory() const override { return EPanelMenuCategory::SceneEditing; }
 private:
 	void RefreshPresetList();
@@ -29,6 +31,7 @@ private:
 
 	int32 m_SelectedEffectIndex = 0;
 	int32 m_SelectedViewportIndex = 0;
+	float m_EffectsHeight = 220.0f;
 	std::string m_SelectedPresetName;
 
 	char m_NewPresetName[64] = "DefaultPreset";
