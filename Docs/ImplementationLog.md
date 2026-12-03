@@ -135,6 +135,10 @@ This document tracks implementation details, architectural decisions, and techni
 - 파티클 에셋의 마찰과 SubUV 반복 횟수, 네트워크 최대 외삽 시간, NavMesh 링크 점프 높이의 표시 조건을 런타임 사용 경로에 맞췄다. Sky Atmosphere는 동기화할 방향광이 없을 때 쓰는 기본 태양 색과 강도를 계속 편집할 수 있다.
 - 현재 헤더의 표시 대상 컴포넌트 86개와 `Engine.csv`를 정적으로 대조했다. 이번 메타데이터 범위에서 카테고리 예외와 키의 누락·빈 번역·중복을 확인하고 `ReflectionInspectorCheck`에 파티클 조건과 로캘 조회 사례를 추가했다. 빌드, 번역 JSON 재생성, CTest, 에디터 언어 전환과 토글 실측은 사용자 실행 대기다. [리플렉션 Inspector 동작](EngineReflectionIntegration.md) · [Editor UX 검증](EditorUXTestGuidelines.md)
 
+### [2026-12-03] 에디터 알파 배포 전 UI 조사와 UX 개선
+
+- 에디터 자체의 알파 패키징 또는 Shipping 빌드 전에 UI 조사, 핵심 UX 문제 개선, 동일 시나리오 재확인을 완료하도록 개발 순서에 명시했다. 조사와 개선은 계획 단계다. [개발 우선순위](DevelopmentPriorities.md) · [에디터 알파 배포 선행 조건](EditorUXTestGuidelines.md#11-에디터-알파-배포-선행-조건)
+
 ### [2026-12-03] 지형 타일 공유 경계 노멀 보정
 
 - 사용자 `GBuffer_Normal` 캡처에서 식생이 없어도 타일 경계의 노멀 색이 갈렸다. FoliageStress의 인접 경계 680쌍에서 높이·스플랫은 일치했고, 280쌍에서 양쪽 한 칸 기울기가 달랐다.
