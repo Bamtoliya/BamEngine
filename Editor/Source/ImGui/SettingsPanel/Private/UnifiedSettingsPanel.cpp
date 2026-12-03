@@ -195,7 +195,8 @@ void UnifiedSettingsPanel::Draw()
     }
     ImGui::Separator();
 
-    const float footerHeight = ImGui::GetFrameHeightWithSpacing() + 8.0f;
+    // 본문 자식 영역과 구분선 뒤의 간격을 한 번씩 더한다.
+    const float footerHeight = EditorUI::GetTextButtonSize(" ").y + ImGui::GetStyle().ItemSpacing.y * 2.0f;
     const float contentHeight = std::max(1.0f, ImGui::GetContentRegionAvail().y - footerHeight);
 
     Editor::DrawSidebarLayout("SettingsSidebarRegion", "##SidebarSplitter", "SettingsContentRegion",
@@ -317,48 +318,40 @@ void UnifiedSettingsPanel::DrawSettingsStorageStatus() const
 
 void UnifiedSettingsPanel::DrawFooter()
 {
-    ImGui::Separator();
-    ImGui::Spacing();
     const bool hasChanges = IsAnyDirty();
     auto& loc = Engine::LocalizationManager::Get();
     const std::string textReset = loc.GetText("Settings.Btn.ResetDefaults");
     const std::string textDiscard = loc.GetText("Settings.Btn.Discard");
     const std::string textApply = loc.GetText("Settings.Btn.Apply");
 
-    EditorUI::TextButtonOptions footerBtnOpt;
-    footerBtnOpt.MinWidth = ImGui::GetFontSize() * 5.5f;
-    const float btnDiscardW = EditorUI::GetTextButtonSize(textDiscard.c_str(), footerBtnOpt).x;
-    const float btnApplyW = EditorUI::GetTextButtonSize(textApply.c_str(), footerBtnOpt).x;
+    EditorUI::TextButtonOptions options;
+    options.MinWidth = ImGui::GetFontSize() * 5.5f;
+    const float resetWidth = EditorUI::GetTextButtonSize(textReset.c_str(), options).x;
+    const float discardWidth = EditorUI::GetTextButtonSize(textDiscard.c_str(), options).x;
+    const float applyWidth = EditorUI::GetTextButtonSize(textApply.c_str(), options).x;
+    const float available = ImGui::GetContentRegionAvail().x;
+    const float spacing = std::min(ImGui::GetStyle().ItemSpacing.x, std::max(0.0f, (available - 3.0f) * 0.5f));
 
-    if (EditorUI::TextButtonRaw("SettingsResetDefaults", textReset.c_str(), footerBtnOpt))
+    float rightGroupWidth = discardWidth + spacing + applyWidth;
+    if (resetWidth + spacing + rightGroupWidth > available)
     {
+        options.MaxWidth = std::max(1.0f, (available - spacing * 2.0f) / 3.0f);
+        rightGroupWidth = std::min(discardWidth, options.MaxWidth) + spacing + std::min(applyWidth, options.MaxWidth);
+    }
+
+    const float rightGroupX = ImGui::GetCursorPosX() + available - rightGroupWidth;
+    if (EditorUI::TextButtonRaw("SettingsResetDefaults", textReset.c_str(), options))
         ResetToDefaults();
-    }
-    const float rightGroupWidth = btnDiscardW + ImGui::GetStyle().ItemSpacing.x + btnApplyW;
-    const float availWidth = ImGui::GetContentRegionAvail().x;
-    if (availWidth > rightGroupWidth)
-    {
-        ImGui::SameLine(ImGui::GetCursorPosX() + availWidth - rightGroupWidth);
-    }
-    else
-    {
-        ImGui::SameLine();
-    }
 
-    EditorUI::TextButtonOptions discardOpt = footerBtnOpt;
-    discardOpt.Enabled = hasChanges;
-    if (EditorUI::TextButtonRaw("SettingsDiscard", textDiscard.c_str(), discardOpt))
-    {
-        ResetDrafts(); // 저장된 기존 설정으로 초안 복원
-    }
-    EditorUI::TextButtonOptions applyOpt = footerBtnOpt;
-    applyOpt.Enabled = hasChanges;
-    applyOpt.SameLine = true;
-    applyOpt.Style = EditorUI::EButtonStyle::Primary;
-    if (EditorUI::TextButtonRaw("SettingsApply", textApply.c_str(), applyOpt))
-    {
-        ApplySettings(); // 모든 변경 사항 적용 및 저장
-    }
+    ImGui::SameLine(rightGroupX);
+    options.Enabled = hasChanges;
+    if (EditorUI::TextButtonRaw("SettingsDiscard", textDiscard.c_str(), options))
+        ResetDrafts();
+
+    ImGui::SameLine(0.0f, spacing);
+    options.Style = EditorUI::EButtonStyle::Primary;
+    if (EditorUI::TextButtonRaw("SettingsApply", textApply.c_str(), options))
+        ApplySettings();
 }
 
 void UnifiedSettingsPanel::CaptureState(EditorWorkspace& workspace) const

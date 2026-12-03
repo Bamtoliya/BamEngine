@@ -2,6 +2,11 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-03] 통합 설정 패널 바깥 스크롤 수정
+
+- 하단 공간을 공통 텍스트 버튼의 실제 높이와 본문·구분선 뒤 간격으로 계산한다. 좁은 창에서는 레이블을 말줄임하고 버튼을 한 줄에 유지한다. [통합 설정 레이아웃](ImGuiDevelopmentPlan.md#31-레이아웃-구조)
+- 사용자가 에디터에서 패널 바깥 스크롤바가 사라졌음을 확인했다. 높이 계산과 내부 스크롤 구조는 정적으로 확인했다. 좁은 창·UI 배율별 재확인 및 자동 검사는 별도 실행 기록이 없다.
+
 ### [2026-12-03] GPU 파티클 G1·G2·G4(생성·적분 Compute, 컬 노이즈, 스킨드 추종) (사용자 확인: 시뮬레이션 시간 감소, 렌더링 정상)
 
 - 배경: Release 2만 입자에서 CPU 시뮬레이션 6ms. 여러 변환이 동시에 돌 때 5만 이상을 감당하려고 GPU로 옮겼다. [계획](MeshAndSplineParticlePlan.md#124-순서)
