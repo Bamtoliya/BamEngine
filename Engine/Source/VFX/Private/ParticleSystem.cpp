@@ -954,14 +954,16 @@ void Engine::ParticleSystem::UpdateEmitter(Scene* scene, ParticleEmitterComponen
 				else if (emitter.collisionResponse == EParticleCollisionResponse::Slide)
 				{
 					const f32 vn = glm::dot(stepVelWorld, hitNormal);
+					vec3 slideVelWorld = stepVelWorld;
 					if (vn < 0.0f)
 					{
 						const vec3 vt = stepVelWorld - vn * hitNormal;
 						const f32 frictionFactor = glm::clamp(1.0f - emitter.friction * dt, 0.0f, 1.0f);
-						const vec3 newVelWorld = vt * frictionFactor;
-						p.velocity = isWorld ? newVelWorld : vec3(invWorldMat * vec4(newVelWorld, 0.0f));
+						slideVelWorld = vt * frictionFactor;
+						p.velocity = isWorld ? slideVelWorld : vec3(invWorldMat * vec4(slideVelWorld, 0.0f));
 					}
-					nextPosWorld = hitPoint;
+					// 충돌 뒤 남은 시간만큼 면을 따라 움직인다(바닥에 붙어 hitFraction이 0이어도 미끄러진다).
+					nextPosWorld = hitPoint + slideVelWorld * (dt * (1.0f - hitFraction));
 				}
 			}
 		}
@@ -1529,14 +1531,16 @@ void Engine::ParticleSystem::UpdateEffectComponent(Scene* scene, ParticleEffectC
 					else if (emitterData.collisionResponse == EParticleCollisionResponse::Slide)
 					{
 						const f32 vn = glm::dot(stepVelWorld, hitNormal);
+						vec3 slideVelWorld = stepVelWorld;
 						if (vn < 0.0f)
 						{
 							const vec3 vt = stepVelWorld - vn * hitNormal;
 							const f32 frictionFactor = glm::clamp(1.0f - emitterData.friction * effectiveDt, 0.0f, 1.0f);
-							const vec3 newVelWorld = vt * frictionFactor;
-							p.velocity = isWorld ? newVelWorld : vec3(invWorldMat * vec4(newVelWorld, 0.0f));
+							slideVelWorld = vt * frictionFactor;
+							p.velocity = isWorld ? slideVelWorld : vec3(invWorldMat * vec4(slideVelWorld, 0.0f));
 						}
-						nextPosWorld = hitPoint;
+						// 충돌 뒤 남은 시간만큼 면을 따라 움직인다(바닥에 붙어 hitFraction이 0이어도 미끄러진다).
+						nextPosWorld = hitPoint + slideVelWorld * (effectiveDt * (1.0f - hitFraction));
 					}
 				}
 			}

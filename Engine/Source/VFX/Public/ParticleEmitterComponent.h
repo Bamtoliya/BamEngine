@@ -1,8 +1,9 @@
-#pragma once
+﻿#pragma once
 
 #include "ComponentAnnotations.h"
 #include "ResourceHandle.h"
 #include "SpriteRendererComponent.h"
+#include <entt/entity/entity.hpp>
 #include <random>
 #include <vector>
 

@@ -2,6 +2,12 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-04] 파티클 게임플레이 상호작용 검증과 미끄러짐 수정
+
+- 7절 1~5단계를 사용자가 실행 확인했다(검증 목록 1, 2, 4~12 통과, 3 히트스톱 보류). 결과는 [ParticleAndEffectSystemPlan 7.7절](ParticleAndEffectSystemPlan.md)에 기록했다.
+- `ParticleEmitterComponent.h`에 `entt::entity` 포함이 빠져 생긴 빌드 오류(C2039)를 고쳤다.
+- 미끄러짐 충돌 응답이 위치를 충돌 지점에 고정해 바닥에 붙은 입자가 움직이지 않던 문제를 CPU 두 경로와 GPU Compute에서 고쳤다(남은 시간만큼 면을 따라 이동). 사용자가 가상 바닥면에서 실행 확인했다.
+
 ### [2026-12-04] 비주얼 스크립트·셰이더 공용 노드 정리
 
 - 사용자 보고: 로직 그래프에 `Math.BreakFloat3`을 놓으면 로드에서 "실행 바인딩이 없는 노드 유형"으로 실패했다. 원인은 공용(`common`)으로 등록된 노드가 한쪽 도메인에만 구현된 것이다. 반대로 공용 `Core.Bool/Int`·비교·논리 노드는 셰이더 컴파일러가 지원하지 않아 머티리얼 팔레트에서 숨겨져 있었다.

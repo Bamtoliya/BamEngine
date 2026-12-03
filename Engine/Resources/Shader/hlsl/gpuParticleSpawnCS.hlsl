@@ -324,13 +324,14 @@ bool RespondToCollision(inout GpuParticleState p, inout float3 next, float3 hitP
         }
         return true;
     }
-    // ResponseSlide
+    // ResponseSlide: 충돌 뒤 남은 시간만큼 면을 따라 움직인다(바닥에 붙어 hitFraction이 0이어도 미끄러진다).
+    float3 velocity = stepVelocity;
     if (vn < 0.0f)
     {
-        const float3 velocity = (stepVelocity - vn * normal) * saturate(1.0f - Collision.y * dt);
+        velocity = (stepVelocity - vn * normal) * saturate(1.0f - Collision.y * dt);
         p.Velocity = worldSpace ? velocity : mul((float3x3)InvWorld, velocity);
     }
-    next = hitPoint;
+    next = hitPoint + velocity * dt * (1.0f - hitFraction);
     return true;
 }
 
