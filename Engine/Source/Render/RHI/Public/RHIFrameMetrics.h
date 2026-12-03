@@ -62,6 +62,8 @@ namespace Engine
         f32 TotalCPUTimeMs = 0.0f;
         f32 TotalGPUTimeMs = 0.0f;
         f32 TerrainSubmitCPUTimeMs = 0.0f;
+        f32 FoliagePrepareCPUTimeMs = 0.0f;
+        f32 FoliagePassSubmitCPUTimeMs = 0.0f;
 
         // 패스별 세부 메트릭 목록
         std::vector<RHIPassMetric> PassMetrics;

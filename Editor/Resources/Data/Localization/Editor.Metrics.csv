@@ -157,6 +157,8 @@ Metrics,CaptureMetricCPU,Total CPU (ms),총 CPU (ms)
 Metrics,CaptureMetricGPU,Total GPU (ms),총 GPU (ms)
 Metrics,CaptureMetricDraws,Draw calls,드로우 호출
 Metrics,CaptureMetricTerrainSubmitCPU,Terrain submit CPU (ms),지형 제출 CPU (ms)
+Metrics,CaptureMetricFoliagePrepareCPU,Foliage preparation CPU (ms),식생 준비 CPU (ms)
+Metrics,CaptureMetricFoliagePassSubmitCPU,Foliage pass submission CPU (ms),식생 패스 제출 CPU (ms)
 Metrics,CaptureMetricGeoCPU,Geometry pass CPU (ms),Geometry 패스 CPU (ms)
 Metrics,CaptureMetricGeoGPU,Geometry pass GPU (ms),Geometry 패스 GPU (ms)
 Metrics,CaptureMetricCullCpu,GPU driven cull CPU (ms),GPU 드리븐 컬링 CPU (ms)

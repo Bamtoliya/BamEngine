@@ -819,12 +819,16 @@ void TerrainSystem::OnSubmit(entt::registry& registry, const vector<Scene*>& act
 	{
 		RHI* Device;
 		std::chrono::steady_clock::time_point Start;
+		std::chrono::steady_clock::duration FoliagePrepare{};
+		std::chrono::steady_clock::duration FoliagePassSubmit{};
 
 		~SubmitTimer()
 		{
 			if (!Device) return;
 			const auto elapsed = std::chrono::steady_clock::now() - Start;
-			Device->RecordTerrainSubmitCPUMs(std::chrono::duration<f32, std::milli>(elapsed).count());
+			using Milliseconds = std::chrono::duration<f32, std::milli>;
+			Device->RecordTerrainSubmitCPUMs(Milliseconds(elapsed).count(), Milliseconds(FoliagePrepare).count(),
+				Milliseconds(FoliagePassSubmit).count());
 		}
 	} submitTimer{ renderer.GetRHI(), submitStart };
 
@@ -1041,6 +1045,7 @@ void TerrainSystem::OnSubmit(entt::registry& registry, const vector<Scene*>& act
 						terrain.FoliageDrawSources.clear();
 						return;
 					}
+					const auto prepareStart = std::chrono::steady_clock::now();
 					const uint64 cfgHash = TerrainUtility::ComputeFoliageConfigHash(terrain);
 					const bool regenerate = terrain.IsFoliageDirty || terrain.FoliageConfigHash != cfgHash;
 					if (regenerate)
@@ -1052,29 +1057,34 @@ void TerrainSystem::OnSubmit(entt::registry& registry, const vector<Scene*>& act
 					if (regenerate || terrain.FoliageDrawWorld != worldTransform.worldMatrix)
 						RebuildFoliageDrawSources(terrain, worldTransform.worldMatrix);
 
-					std::vector<StaticDrawCommand> cpuCommands;
-					for (const auto& source : terrain.FoliageDrawSources)
+					const auto passSubmitStart = std::chrono::steady_clock::now();
+					submitTimer.FoliagePrepare += passSubmitStart - prepareStart;
 					{
-						if (!source || source->instances.empty()) continue;
-						const FoliageDrawBatch batch{ source, { sceneHash, entityId, 0u }, pickingId, terrain.EnableGpuFoliage };
-						for (const TargetPassEntry& target : targetPasses)
+						std::vector<StaticDrawCommand> cpuCommands;
+						for (const auto& source : terrain.FoliageDrawSources)
 						{
-							if (!target.pass->IsAcceptsBlendMode(source->materials[0]->GetBlendMode())) continue;
-							const bool geometry = target.pass->GetPassType() == ERenderPassType::Geometry;
-							const bool acceptsLastLod = target.pass->IsAcceptsBlendMode(source->materials[source->lodCount - 1u]->GetBlendMode());
-							if (geometry && acceptsLastLod && (batch.allowGpu || renderer.IsGpuDrivenGeometryEnabled()))
+							if (!source || source->instances.empty()) continue;
+							const FoliageDrawBatch batch{ source, { sceneHash, entityId, 0u }, pickingId, terrain.EnableGpuFoliage };
+							for (const TargetPassEntry& target : targetPasses)
 							{
-								renderer.SubmitFoliage(batch, target.pass->GetID());
-								continue;
+								if (!target.pass->IsAcceptsBlendMode(source->materials[0]->GetBlendMode())) continue;
+								const bool geometry = target.pass->GetPassType() == ERenderPassType::Geometry;
+								const bool acceptsLastLod = target.pass->IsAcceptsBlendMode(source->materials[source->lodCount - 1u]->GetBlendMode());
+								if (geometry && acceptsLastLod && (batch.allowGpu || renderer.IsGpuDrivenGeometryEnabled()))
+								{
+									renderer.SubmitFoliage(batch, target.pass->GetID());
+									continue;
+								}
+								const vec3* eye = target.hasLODCamera ? &target.lodCamera.cameraPosition
+									: (target.hasCamera ? &target.camera.cameraPosition : nullptr);
+								cpuCommands.clear();
+								AppendFoliageCpuDraws(batch, eye, !geometry || !acceptsLastLod, cpuCommands);
+								for (const auto& command : cpuCommands)
+									renderer.SubmitStatic(command, target.pass->GetID());
 							}
-							const vec3* eye = target.hasLODCamera ? &target.lodCamera.cameraPosition
-								: (target.hasCamera ? &target.camera.cameraPosition : nullptr);
-							cpuCommands.clear();
-							AppendFoliageCpuDraws(batch, eye, !geometry || !acceptsLastLod, cpuCommands);
-							for (const auto& command : cpuCommands)
-								renderer.SubmitStatic(command, target.pass->GetID());
 						}
 					}
+					submitTimer.FoliagePassSubmit += std::chrono::steady_clock::now() - passSubmitStart;
 				};
 
 			const bool useChunks = terrain.EnableChunkLOD && terrain.ChunkCountPerAxis > 1 && terrain.Resolution > 1 && !terrain.Chunks.empty();
