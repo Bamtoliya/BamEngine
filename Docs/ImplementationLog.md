@@ -2,6 +2,11 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-04] 3인칭 컨트롤러 인스펙터 정리
+
+- 카메라 입력, 이동과 회전, 락온 속성을 기존 로캘 카테고리로 묶었다. 몸체 회전 보간 속도는 이동 방향 정렬이나 락온 중 하나가 활성화되면 표시한다. 파라미터의 기본값과 저장 키는 기존과 같다.
+- 이동 방향 정렬과 락온에서 `RotationSmoothSpeed`를 사용하는 위치를 정적으로 대조했다. 빌드와 인스펙터 표시 전환은 사용자 검증 대기다. [3인칭 캐릭터 계획](ThirdPersonCharacterSystemPlan.md#21-주요-컴포넌트-역할)
+
 ### [2026-12-04] 셰이더 UV 노드 등록 복구
 
 - `Shader.TexCoord0`과 `Shader.TexCoord1`을 공통 순수 노드 목록 뒤의 독립 항목으로 선언했다. 기존 노드 ID와 UV 출력 핀을 사용한다. 등록 목록을 정적으로 대조했으며 빌드와 셰이더 그래프 로드는 사용자 검증 대기다. [머티리얼·셰이더 그래프 계획](MaterialShaderGraphIntegrationPlan.md)
