@@ -69,6 +69,8 @@ void ProjectSettingsWidget::ReloadDraft(const EditorSettingsService& settings)
     m_DraftStreamingBudget = project.ResourceStreamingBudgetMB;
     m_DraftMeshToParticlesMaxParticles = project.MeshToParticlesMaxParticles;
     m_DraftMeshToParticlesMaxConcurrent = project.MeshToParticlesMaxConcurrent;
+    m_DraftParticleMaxCpuParticles = project.ParticleMaxCpuParticles;
+    m_DraftParticleSimulationDistance = project.ParticleSimulationDistance;
     m_Dirty = false;
 }
 
@@ -89,6 +91,8 @@ void ProjectSettingsWidget::Apply(EditorSettingsService& settings)
     project.ResourceStreamingBudgetMB = m_DraftStreamingBudget;
     project.MeshToParticlesMaxParticles = m_DraftMeshToParticlesMaxParticles;
     project.MeshToParticlesMaxConcurrent = m_DraftMeshToParticlesMaxConcurrent;
+    project.ParticleMaxCpuParticles = m_DraftParticleMaxCpuParticles;
+    project.ParticleSimulationDistance = m_DraftParticleSimulationDistance;
 
     const auto result = settings.SaveProjectSettings(project);
     if (result == EEditorSettingsSaveStatus::Saved)
@@ -173,6 +177,20 @@ void ProjectSettingsWidget::DrawRendering()
             EditorUI::EndPropertyTable();
         }
         ImGui::TextWrapped("%s", LOCAL_CSTR("GraphicsSettings.MeshToParticlesBudgetHint"));
+        ImGui::Spacing();
+    }
+
+    if (ImGui::CollapsingHeader(LOCAL_LABEL("GraphicsSettings.SectionParticleBudget").c_str(), ImGuiTreeNodeFlags_DefaultOpen))
+    {
+        if (EditorUI::BeginPropertyTable("##ProjectParticleBudgetTable"))
+        {
+            EditorUI::PropertyRow("GraphicsSettings.ParticleMaxCpuParticles");
+            m_Dirty |= ImGui::DragInt("###ProjectParticleMaxCpuParticles", &m_DraftParticleMaxCpuParticles, 100.0f, 0, 1000000, "%d", ImGuiSliderFlags_AlwaysClamp);
+            EditorUI::PropertyRow("GraphicsSettings.ParticleSimulationDistance");
+            m_Dirty |= ImGui::DragInt("###ProjectParticleSimulationDistance", &m_DraftParticleSimulationDistance, 1.0f, 0, 100000, "%d m", ImGuiSliderFlags_AlwaysClamp);
+            EditorUI::EndPropertyTable();
+        }
+        ImGui::TextWrapped("%s", LOCAL_CSTR("GraphicsSettings.ParticleBudgetHint"));
         ImGui::Spacing();
     }
 }

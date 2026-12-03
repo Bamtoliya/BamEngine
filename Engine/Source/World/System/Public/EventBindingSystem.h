@@ -22,8 +22,10 @@ public:
     static constexpr std::string_view CollisionStay = "Collision.Stay";
     static constexpr std::string_view CollisionExit = "Collision.Exit";
     static constexpr std::string_view UIClick = "UI.Click"; // RuntimeUIInput::Update가 Click 이벤트의 대상 엔티티에 보낸다
+    // 파티클 이펙트 엔티티에 보낸다(충돌 이벤트를 켠 이미터만). 값은 충돌 속력, 위치는 충돌 지점, 상대는 레이캐스트로 맞은 엔티티(바닥 평면이면 없음)
+    static constexpr std::string_view ParticleCollision = "Particle.Collision";
 
-    static void Dispatch(Scene& scene, entt::entity self, entt::entity other, std::string_view eventName, float value = 0.f);
+    static void Dispatch(Scene& scene, entt::entity self, entt::entity other, std::string_view eventName, float value = 0.f, const vec3& position = vec3(0.f));
 
     // EVENT_CALLABLE 함수가 호출되는 동안만 유효하다. 호출 밖에서는 null.
     static Scene* GetCurrentScene();
@@ -32,6 +34,7 @@ public:
     static entt::entity GetCurrentTarget(); // 바인딩의 대상 엔티티(targetEntity, 비어 있으면 self)
     static float GetCurrentValue();         // 값 인자: 이벤트 소스가 준 값(Collision.*은 상대 속력). 주지 않으면 0
     static float GetCurrentConstant();      // 상수 인자: 지금 실행 중인 바인딩의 constant
+    static vec3 GetCurrentPosition();       // 위치 인자: 이벤트 소스가 준 월드 위치(Particle.Collision은 충돌 지점). 주지 않으면 0
 
     // 인스펙터 목록용. 이벤트 소스가 Dispatch로 실제로 보내는 이벤트 이름만 돌려준다.
     static std::vector<std::string> GetRegisteredEvents();

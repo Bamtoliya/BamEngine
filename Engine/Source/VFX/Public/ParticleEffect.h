@@ -66,8 +66,8 @@ struct ENGINE_API ParticleEmitterData
 	PROPERTY(EDITABLE, CATEGORY("CATEGORY_PARTICLE_EMISSION"), RANGE(10, 200000, 10), DISPLAY_NAME("PROP_MAX_PARTICLES"))
 	uint32 maxParticles = 500;
 
-	// 켜면 입자를 GPU Compute가 만들고 매 프레임 적분한다(중력, 항력, 바람, 컬 노이즈, 바닥 지우기. CPU 갱신·제출 비용 없음). 연속 방출과 메시→파티클 즉시 교체에 쓴다.
-	// 커스텀 메시, 스플라인 형상, 연속이 아닌 트리거, 방출률+버스트 동시 사용, 바닥 '지우기'가 아닌 충돌, DX12가 아닌 장치에서는 CPU로 돌린다.
+	// 켜면 입자를 GPU Compute가 만들고 매 프레임 적분한다(중력, 항력, 바람, 컬 노이즈, 바닥·화면 깊이 충돌. CPU 갱신·제출 비용 없음). 연속 방출과 메시→파티클 즉시 교체에 쓴다.
+	// 커스텀 메시, 스플라인 형상, 연속이 아닌 트리거, 방출률+버스트 동시 사용, 물리 레이캐스트 충돌, 충돌 이벤트·이벤트 자식, DX12가 아닌 장치에서는 CPU로 돌린다.
 	// 칸(maxParticles)이 모자라면 CPU처럼 생성을 멈추지 않고 가장 오래된 입자를 덮어쓴다.
 	PROPERTY(EDITABLE, ALLOW_MISSING, CATEGORY("CATEGORY_PARTICLE_EMISSION"), DISPLAY_NAME("PROP_GPU_SIMULATION"))
 	bool gpuSimulation = false;
@@ -168,6 +168,17 @@ struct ENGINE_API ParticleEmitterData
 	PROPERTY(EDITABLE, CATEGORY("CATEGORY_PARTICLE_COLLISION"), EDITCONDITION(collisionMode != None), DISPLAY_NAME("PROP_COLLISION_RESPONSE"))
 	EParticleCollisionResponse collisionResponse = EParticleCollisionResponse::Bounce;
 
+	// 물리 레이캐스트는 입자마다 질의하므로 프레임당 상한을 둔다(넘은 입자는 이번 프레임 충돌 없이 움직인다)
+	PROPERTY(EDITABLE, ALLOW_MISSING, CATEGORY("CATEGORY_PARTICLE_COLLISION"), EDITCONDITION(collisionMode == PhysicsRaycast || collisionMode == SceneDepth), DISPLAY_NAME("PROP_MAX_COLLISION_CHECKS"))
+	uint32 maxCollisionChecksPerFrame = 100;
+
+	// 이펙트 엔티티의 EventBindingComponent에 Particle.Collision을 보낸다(파편이 땅에 닿을 때 소리·데칼 등). CPU 이미터만(GPU는 충돌 이벤트를 만들지 않는다)
+	PROPERTY(EDITABLE, ALLOW_MISSING, CATEGORY("CATEGORY_PARTICLE_COLLISION"), EDITCONDITION(collisionMode != None), DISPLAY_NAME("PROP_SEND_COLLISION_EVENTS"))
+	bool sendCollisionEvents = false;
+
+	PROPERTY(EDITABLE, ALLOW_MISSING, CATEGORY("CATEGORY_PARTICLE_COLLISION"), EDITCONDITION(collisionMode != None && sendCollisionEvents), RANGE(1, 128), DISPLAY_NAME("PROP_MAX_COLLISION_EVENTS"))
+	uint32 maxCollisionEventsPerFrame = 4;
+
 	PROPERTY(EDITABLE, CATEGORY("CATEGORY_PARTICLE_COLLISION"), EDITCONDITION(collisionMode != None && collisionResponse == Bounce), RANGE(0.0, 1.0, 0.01), DISPLAY_NAME("PROP_RESTITUTION"))
 	f32 restitution = 0.5f;
 
@@ -183,6 +194,10 @@ struct ENGINE_API ParticleEmitterData
 
 	PROPERTY(EDITABLE, CATEGORY("CATEGORY_PARTICLE_COLLISION"), EDITCONDITION(collisionMode != None && collisionResponse == Bounce), RANGE(0.0, 2.0, 0.01), DISPLAY_NAME("PROP_MIN_BOUNCE_SPEED"))
 	f32 minBounceSpeed = 0.15f;
+
+	// 화면 깊이 충돌에서 표면 뒤로 이만큼(m)까지만 부딪힌 것으로 본다. 너무 크면 기둥 뒤를 지나는 입자가 기둥 앞면에 막힌다
+	PROPERTY(EDITABLE, ALLOW_MISSING, CATEGORY("CATEGORY_PARTICLE_COLLISION"), EDITCONDITION(collisionMode == SceneDepth), RANGE(0.01, 10.0, 0.01), DISPLAY_NAME("PROP_SCENE_DEPTH_THICKNESS"))
+	f32 sceneDepthThickness = 0.5f;
 
 	// ── 크기 및 회전 ──
 	PROPERTY(EDITABLE, CATEGORY("CATEGORY_PARTICLE_SIZE"), RANGE(0.01, 20.0, 0.02), DISPLAY_NAME("PROP_SIZE_START"))

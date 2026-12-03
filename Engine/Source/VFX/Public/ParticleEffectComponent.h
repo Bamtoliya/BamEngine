@@ -5,6 +5,7 @@
 #include "ParticleEffect.h"
 #include "MeshSurfaceSampler.h"
 #include "SplineDistanceTable.h"
+#include "BoundingBox.h"
 #include <algorithm>
 #include <cmath>
 #include <memory>
@@ -73,6 +74,7 @@ namespace Engine
 	{
 		std::vector<Particle> particles;
 		std::vector<ParticleCollisionEvent> collisionEvents;
+		std::vector<ParticleCollisionEvent> deathEvents; // 수명이 끝난 입자(월드 위치·속도). OnParentDeath 자식 이미터가 읽는다
 		f32 emissionAccumulator = 0.0f;
 		f32 burstTimer = 0.0f;
 		f64 elapsedTime = 0.0;
@@ -108,15 +110,24 @@ namespace Engine
 		f32 gpuSurfaceArea = 0.0f;
 		bool gpuReset = true; // 다음 생성 Compute가 모든 칸을 다시 쓴다
 		bool gpuVisible = false; // 이번 갱신에 그릴 입자가 있을 수 있다
+		// GPU 그리기 경계(월드, 프러스텀 컬링용). 즉시 교체(hold)는 두지 않는다(항상 그린다).
+		// 월드 시뮬레이션 입자는 태어난 자리에 남으므로 최근 두 수명 구간의 이미터 위치를 모은다([0] 이전 구간, [1] 지금 구간).
+		std::optional<BoundingBox> gpuWorldBounds;
+		vec3 gpuTrailMin[2]{};
+		vec3 gpuTrailMax[2]{};
+		f32 gpuTrailStart = -1.0f;
 
 		void Reset()
 		{
+			gpuTrailStart = -1.0f;
+			gpuWorldBounds.reset();
 			gpuClock = 0.0f; // 칸 버퍼는 두고(되감기마다 다시 만들지 않는다) 다음 Compute가 모두 다시 쓴다
 			gpuEmitEnd = -1.0f;
 			gpuReset = true;
 			gpuVisible = false;
 			particles.clear();
 			collisionEvents.clear();
+			deathEvents.clear();
 			emissionAccumulator = 0.0f;
 			burstTimer = 0.0f;
 			elapsedTime = 0.0;
@@ -126,6 +137,7 @@ namespace Engine
 		void ClearEvents()
 		{
 			collisionEvents.clear();
+			deathEvents.clear();
 		}
 	};
 
@@ -152,6 +164,11 @@ namespace Engine
 		// 메시→파티클 변환의 디졸브 경계 필터(런타임 값). noise가 없으면 표면 전체에서 생성한다.
 		ParticleSurfaceEdgeFilter surfaceEdge;
 		bool stopEmission = false;
+		// 게임플레이 인스턴스 배율(런타임 값, 저장하지 않음). 같은 에셋을 상황마다 다르게 쓴다. 그래프 노드 VFX.SetParameters가 채운다.
+		f32 emissionScale = 1.0f; // 0~1. 연속 방출의 방출률·버스트 개수에 곱한다(GPU는 입자 번호별로 솎아 같은 비율을 낸다)
+		vec4 colorScale = vec4(1.0f); // 수명 색에 곱한다
+		f32 sizeScale = 1.0f; // 수명 크기에 곱한다
+		bool allowGpu = true; // false면 gpuSimulation 이미터도 CPU로 돈다(복합 VFX 트랙은 GPU 입자를 그리지 않는다)
 
 		// 런타임 제어 API
 		void Play() { playState = EParticlePlayState::Playing; }

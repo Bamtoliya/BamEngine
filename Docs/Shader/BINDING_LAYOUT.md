@@ -294,9 +294,10 @@ G-Buffer 정점 셰이더(`gbufferVS`, `gbufferSkinningVS`, 셰이더 그래프 
 
 | Register | 셰이더 | 내용 |
 | --- | --- | --- |
-| `b0, space3` | `gpuParticleSpawnCS` | 320바이트 `GpuParticleSpawnConstants` + 뼈 행렬(뼈마다 3×4 행 `float4` 3개, 최대 256개, `float4 Bones[768]`). RHI CBV slot `2` |
+| `b0, space3` | `gpuParticleSpawnCS` | 416바이트 `GpuParticleSpawnConstants`(2026-12-03 충돌 응답·반발/마찰/최소 튕김/반경, 화면 깊이 카메라 viewProj·위치·두께 추가) + 뼈 행렬(뼈마다 3×4 행 `float4` 3개, 최대 256개, `float4 Bones[768]`). RHI CBV slot `2` |
 | `t6, space3` | `gpuParticleSpawnCS` | 표면 표 `ByteAddressBuffer`: 헤더 16바이트(삼각형 수, 정점 간격 바이트 32/64, 전체 면적, 0) → 정규화 누적 면적 `float` × 삼각형 수 → 삼각형마다 정점 3개(위치·법선·UV, 스킨드면 본 번호 `uint4`·가중치 `float4`). 표가 없는 이미터는 16바이트 빈 버퍼 (`BindStorageBuffer` slot `0`) |
 | `t0`, `t1, space1` | `gpuParticleSpawnCS` | 노이즈(R)·알베도 텍스처. Compute에는 샘플러가 없어 `Load`로 최근접 표본(Wrap)을 읽는다. 쓰지 않으면 비운다 (`BindTexture` slot `0`·`1`) |
+| `t0`·`t1`·`t4, space3` | `gpuParticleSpawnCS` | 화면 깊이 충돌(`EParticleCollisionMode::SceneDepth`): 같은 장면을 그린 지난 프레임 G-Buffer 디퓨즈(알파로 하늘 판정)·법선·위치. `Renderer::SetParticleCollisionView`로 장면마다 처음 등록한 뷰포트를 쓰고, 없으면 플래그를 꺼 비운다 (`BindTexture` slot `MAX_MATERIAL_TEXTURE_SLOTS + 0·1·4`) |
 | `u0, space3` | `gpuParticleSpawnCS` | 칸 버퍼 `RWStructuredBuffer<GpuParticleState>` (`BindComputeStorageBuffer` slot `0`, `ERHIBufferType::Storage`) |
 | `t0, space2` | `gbufferGpuParticleVS` | 같은 칸 버퍼를 `BindInstanceBuffer(buffer, 0)`로 읽는다 |
 | `b0, space2` | `gbufferGpuParticleVS` | 672바이트 `GpuParticleConstants`: 월드 행렬(월드 시뮬레이션이면 단위), 시계, 크기 배율·색 전환 초·플래그, 시작·끝 크기, 시작·끝 색, 하위 UV·피킹 번호, 수명 곡선 32칸 (RHI CBV slot `1`) |

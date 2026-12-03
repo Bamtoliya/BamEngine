@@ -484,6 +484,7 @@ void ImGuiManager::Draw()
 	{
 		const auto& project = EditorSettingsService::Get().GetProjectSettings();
 		Engine::ParticleSystem::SetMeshToParticlesBudget(static_cast<uint32>((std::max)(project.MeshToParticlesMaxParticles, 0)), static_cast<uint32>((std::max)(project.MeshToParticlesMaxConcurrent, 0)));
+		Engine::ParticleSystem::SetScaleBudget(static_cast<uint32>((std::max)(project.ParticleMaxCpuParticles, 0)), static_cast<float>((std::max)(project.ParticleSimulationDistance, 0)));
 	}
 	UpdateSceneLoad();
 	DrawSceneLoadingModal();

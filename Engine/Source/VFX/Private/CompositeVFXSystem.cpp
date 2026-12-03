@@ -26,6 +26,8 @@
 #include "Logger.h"
 #include "Scene.h"
 #include "PickingManager.h"
+#include "ActionCombatHelpers.h"
+#include "EventBindingSystem.h"
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/quaternion.hpp>
 #include <cmath>
@@ -108,6 +110,8 @@ void CompositeVFXSystem::SimulateSceneVFX(Scene* scene, f32 dt)
 {
 	if (!scene) return;
 
+	// 파티클 트랙의 충돌 이벤트는 순회가 끝난 뒤 보낸다(바인딩이 엔티티를 지울 수 있다). 이번에 갱신한 엔티티만 모은다.
+	std::vector<entt::entity> eventSources;
 	auto view = scene->GetRegistry().view<CompositeVFXComponent, WorldTransformComponent, FlagComponent>();
 	for (auto [entity, vfxComp, transform, flag] : view.each())
 	{
@@ -117,7 +121,29 @@ void CompositeVFXSystem::SimulateSceneVFX(Scene* scene, f32 dt)
 			vfxComp.StopSoundTracks();
 			continue;
 		}
-		UpdateVFXEntity(scene, entity, vfxComp, transform, dt);
+		// 엔티티별 히트스톱(계층 루트 배율). 0이면 전역 히트스톱처럼 이번 프레임을 건너뛴다.
+		const f32 entityDt = dt * CombatEffectService::GetEntityTimeScale(scene->GetRegistry(), entity);
+		// 반복 재생 중인 복합 VFX만 시뮬레이션 거리 밖에서 멈춘다(1회 재생은 끝나야 정리된다).
+		if (vfxComp.isLooping && !vfxComp.isDraining && ParticleSystem::IsBeyondSimulationDistance(vec3(transform.worldMatrix[3]))) continue;
+		if (entityDt <= 0.0f) continue;
+		UpdateVFXEntity(scene, entity, vfxComp, transform, entityDt);
+		if (scene->GetRegistry().all_of<EventBindingComponent>(entity)) eventSources.push_back(entity);
+	}
+	for (const entt::entity entity : eventSources)
+	{
+		auto& world = scene->GetRegistry();
+		const auto* vfxComp = world.valid(entity) ? world.try_get<CompositeVFXComponent>(entity) : nullptr;
+		const CompositeEffect* effect = vfxComp ? vfxComp->effectHandle.Get() : nullptr;
+		if (!effect) continue;
+		const auto& tracks = effect->GetParticleTracks();
+		for (size_t tIdx = 0; tIdx < tracks.size(); ++tIdx)
+		{
+			// 바인딩이 엔티티를 지우거나 컴포넌트를 바꿀 수 있으므로 트랙마다 다시 가져온다.
+			vfxComp = world.valid(entity) ? world.try_get<CompositeVFXComponent>(entity) : nullptr;
+			if (!vfxComp || tIdx >= vfxComp->particleRuntimes.size()) break;
+			const ParticleEffect* trackEffect = tracks[tIdx].effectHandle.Get();
+			if (trackEffect && !ParticleSystem::DispatchCollisionEvents(*scene, entity, *trackEffect, vfxComp->particleRuntimes[tIdx].emitterInstances)) break;
+		}
 	}
 
 	const f32 safeDt = std::max(0.0f, dt);
@@ -296,6 +322,10 @@ void CompositeVFXSystem::UpdateVFXEntity(Scene* scene, entt::entity entity, Comp
 		tempComp.instances = std::move(rt.emitterInstances);
 		tempComp.isInitialized = rt.isInitialized;
 		tempComp.previewSeed = vfxComp.previewSeed;
+		tempComp.emissionScale = vfxComp.emissionScale;
+		tempComp.colorScale = vfxComp.colorScale;
+		tempComp.sizeScale = vfxComp.sizeScale;
+		tempComp.allowGpu = false; // shortcut: 복합 VFX 렌더는 CPU 입자만 그린다, 트랙에 GPU 입자가 필요해지면 렌더 루프에 GpuParticleDrawCommand 제출을 추가한다
 		// 환경 외력(바람 및 중력 배율)이 설정되어 있을 경우 각 이미터 인스턴스에 실시간 합성
 		if (vfxComp.gravityMultiplier != 1.0f || glm::length2(vfxComp.externalWind) > 0.0001f)
 		{

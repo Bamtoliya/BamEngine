@@ -167,9 +167,12 @@ struct GpuParticleSpawnConstants
 	vec4 windStep{ 0.0f };         // xyz 바람(시뮬레이션 공간), w 이번 적분 초(dt)
 	vec4 curlFloor{ 0.0f };        // x 와류 세기, y 주파수, z 흐름 속도, w 바닥 높이(충돌 반경 포함)
 	glm::uvec4 counts{ 0u };       // x 칸 수, y 시드, z 버스트 개수, w 뼈 수
-	glm::uvec4 control{ 0u };      // x 플래그(GpuParticleSpawnFlag)
+	glm::uvec4 control{ 0u };      // x 플래그(GpuParticleSpawnFlag), y 방출 비율(float 비트), z 충돌 응답(EParticleCollisionResponse)
+	vec4 collision{ 0.0f };        // x 반발, y 마찰, z 최소 튕김 속력, w 충돌 반경
+	mat4 collisionViewProj{ 1.0f }; // 화면 깊이 충돌: G-Buffer를 그린 이전 프레임 카메라. Renderer가 Dispatch 직전에 채운다
+	vec4 collisionCamera{ 0.0f };  // xyz 그 카메라 위치(Renderer가 채움), w 깊이 두께(이미터)
 };
-static_assert(sizeof(GpuParticleSpawnConstants) == 320, "GpuParticleSpawnConstants must match gpuParticleSpawnCS.hlsl");
+static_assert(sizeof(GpuParticleSpawnConstants) == 416, "GpuParticleSpawnConstants must match gpuParticleSpawnCS.hlsl");
 
 enum GpuParticleSpawnFlag : uint32
 {
@@ -180,7 +183,8 @@ enum GpuParticleSpawnFlag : uint32
 	GpuParticleSpawnNoise = 1u << 4,        // 노이즈 텍스처(t0, space1)가 있다. 없으면 UV 해시
 	GpuParticleSpawnAlbedo = 1u << 5,       // 알베도 텍스처(t1, space1)가 있다
 	GpuParticleSpawnCurl = 1u << 6,         // 와류(컬 노이즈)를 이동에 더한다
-	GpuParticleSpawnFloorKill = 1u << 7,    // 바닥 높이를 지나 내려가면 죽인다(월드 시뮬레이션만)
+	GpuParticleSpawnFloor = 1u << 7,        // 바닥 평면 충돌(높이 curlFloor.w, 응답 control.z)
+	GpuParticleSpawnSceneDepth = 1u << 8,   // 화면 깊이 충돌. 이 장면을 그린 G-Buffer가 없으면 Renderer가 끈다
 };
 
 // 이미터 하나의 생성·적분 Compute. 시뮬레이션 단계마다 하나씩 제출하고 제출 순서대로 실행한다(미리보기는 한 프레임에 여러 단계).
@@ -188,6 +192,7 @@ struct GpuParticleUpdateCommand
 {
 	std::shared_ptr<class RHIBuffer> state;   // GpuParticleState × count (Storage)
 	std::shared_ptr<class RHIBuffer> surface; // 표면 표(ByteAddressBuffer). 없으면 nullptr
+	const class Scene* scene = nullptr;       // 화면 깊이 충돌에 쓸 G-Buffer를 고른다(같은 장면을 그린 뷰포트만)
 	class Texture* noise = { nullptr };
 	class Texture* albedo = { nullptr };
 	uint32 count = 0;
@@ -225,6 +230,7 @@ struct GpuParticleDrawCommand
 	std::shared_ptr<class RHIBuffer> state;
 	uint32 count = 0;
 	GpuParticleConstants constants;
+	std::optional<BoundingBox> worldBounds{}; // 있으면 카메라 프러스텀 밖에서 그리지 않는다
 };
 
 struct UIImageDrawCommand

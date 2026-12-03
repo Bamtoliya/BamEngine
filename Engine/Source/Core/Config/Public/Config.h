@@ -77,5 +77,11 @@ namespace Engine
         std::int32_t MeshToParticlesMaxParticles = 20000;
         PROPERTY(META("Optional", true))
         std::int32_t MeshToParticlesMaxConcurrent = 8;
+
+        // 파티클 규모 예산: 씬 전체 CPU 입자 상한(넘으면 새 방출을 멈춘다)과 시뮬레이션 거리(m, 모든 카메라에서 이보다 먼 반복 이펙트는 멈춘다). 0이면 제한 없음
+        PROPERTY(META("Optional", true))
+        std::int32_t ParticleMaxCpuParticles = 50000;
+        PROPERTY(META("Optional", true))
+        std::int32_t ParticleSimulationDistance = 0;
     };
 }

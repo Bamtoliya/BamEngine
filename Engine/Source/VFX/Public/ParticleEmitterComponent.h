@@ -32,7 +32,8 @@ namespace Engine
 	{
 		None,
 		FloorPlane,
-		PhysicsRaycast
+		PhysicsRaycast,
+		SceneDepth // GPU 이미터는 이전 프레임 G-Buffer(화면에 보이는 표면)로 충돌한다. CPU로 돌면 물리 레이캐스트로 대신한다
 	};
 
 	ENUM()
@@ -74,6 +75,7 @@ namespace Engine
 		vec3 hitNormal = vec3(0.0f, 1.0f, 0.0f);
 		vec3 velocity = vec3(0.0f);
 		f32 time = 0.0f;
+		entt::entity hitEntity = entt::null; // 레이캐스트로 맞은 엔티티(바닥 평면·사망 이벤트는 null)
 	};
 
 	STRUCT(COMPONENT, DISPLAY_NAME("STRUCT_PARTICLE_EMITTER"), CATEGORY("CATEGORY_RENDER"))
@@ -196,7 +198,7 @@ namespace Engine
 		PROPERTY(EDITABLE, ALLOW_MISSING, CATEGORY("CATEGORY_PARTICLE_COLLISION"), DISPLAY_NAME("PROP_MIN_BOUNCE_SPEED"), EDITCONDITION(collisionMode != None && collisionResponse == Bounce))
 		f32 minBounceSpeed = 0.15f;
 
-		PROPERTY(EDITABLE, ALLOW_MISSING, CATEGORY("CATEGORY_PARTICLE_COLLISION"), DISPLAY_NAME("PROP_MAX_COLLISION_CHECKS"), EDITCONDITION(collisionMode == PhysicsRaycast))
+		PROPERTY(EDITABLE, ALLOW_MISSING, CATEGORY("CATEGORY_PARTICLE_COLLISION"), DISPLAY_NAME("PROP_MAX_COLLISION_CHECKS"), EDITCONDITION(collisionMode == PhysicsRaycast || collisionMode == SceneDepth))
 		uint32 maxCollisionChecksPerFrame = 100;
 
 		// ── 크기 및 회전 (Size & Rotation) ──

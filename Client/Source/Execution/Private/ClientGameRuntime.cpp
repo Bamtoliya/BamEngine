@@ -154,6 +154,7 @@ Engine::EResult Client::ClientGameRuntime::Initialize(const Engine::RendererDesc
     }
     Engine::ResourceStreamer::Get().SetBudgetMB(static_cast<Engine::uint32>((std::max)(m_ProjectSettings.ResourceStreamingBudgetMB, 0)));
     Engine::ParticleSystem::SetMeshToParticlesBudget(static_cast<Engine::uint32>((std::max)(m_ProjectSettings.MeshToParticlesMaxParticles, 0)), static_cast<Engine::uint32>((std::max)(m_ProjectSettings.MeshToParticlesMaxConcurrent, 0)));
+    Engine::ParticleSystem::SetScaleBudget(static_cast<Engine::uint32>((std::max)(m_ProjectSettings.ParticleMaxCpuParticles, 0)), static_cast<float>((std::max)(m_ProjectSettings.ParticleSimulationDistance, 0)));
     m_RenderPipeline.SetRaytracedShadowMode(Engine::ToRaytracedShadowMode(m_ProjectSettings.RaytracedShadowMode));
     m_RenderPipeline.SetRaytracedReflectionMode(Engine::ToRaytracedShadowMode(m_ProjectSettings.RaytracedReflectionMode));
     m_RenderPipeline.SetTemporalAAMode(Engine::ToRaytracedShadowMode(m_ProjectSettings.TemporalAAMode));

@@ -23,6 +23,7 @@ namespace
         entt::entity target = entt::null;
         float value = 0.f;
         float constant = 0.f;
+        Engine::vec3 position = Engine::vec3(0.f);
     };
     thread_local EventContext t_Context;
 
@@ -68,7 +69,7 @@ namespace
 
 BEGIN(Engine)
 
-void EventBindingSystem::Dispatch(Scene& scene, entt::entity self, entt::entity other, std::string_view eventName, float value)
+void EventBindingSystem::Dispatch(Scene& scene, entt::entity self, entt::entity other, std::string_view eventName, float value, const vec3& position)
 {
     auto& world = scene.GetRegistry();
     const auto* component = TryGetEnabledComponent<EventBindingComponent>(world, self);
@@ -76,7 +77,7 @@ void EventBindingSystem::Dispatch(Scene& scene, entt::entity self, entt::entity 
 
     // 함수가 컴포넌트를 바꾸거나 엔티티를 지울 수 있으므로 사본을 순회한다.
     const auto bindings = component->bindings;
-    const ContextScope scope(EventContext{ &scene, self, other, self, value, 0.f });
+    const ContextScope scope(EventContext{ &scene, self, other, self, value, 0.f, position });
     for (const auto& binding : bindings)
     {
         if (!binding.enabled || binding.event != eventName || binding.target.empty()) continue;
@@ -105,11 +106,13 @@ entt::entity EventBindingSystem::GetCurrentOther() { return t_Context.other; }
 entt::entity EventBindingSystem::GetCurrentTarget() { return t_Context.target; }
 float EventBindingSystem::GetCurrentValue() { return t_Context.value; }
 float EventBindingSystem::GetCurrentConstant() { return t_Context.constant; }
+vec3 EventBindingSystem::GetCurrentPosition() { return t_Context.position; }
 
 std::vector<std::string> EventBindingSystem::GetRegisteredEvents()
 {
     return { std::string(TriggerEnter), std::string(TriggerStay), std::string(TriggerExit),
-             std::string(CollisionEnter), std::string(CollisionStay), std::string(CollisionExit), std::string(UIClick) };
+             std::string(CollisionEnter), std::string(CollisionStay), std::string(CollisionExit), std::string(UIClick),
+             std::string(ParticleCollision) };
 }
 
 std::vector<std::string> EventBindingSystem::GetTargetCandidates(EEventBindingKind kind, const entt::registry* world, entt::entity entity)

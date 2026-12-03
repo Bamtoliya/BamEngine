@@ -41,7 +41,8 @@ public:
 	// 지난 호출 이후 누적된 파티클 CPU 비용(모든 씬·미리보기 포함)을 돌려주고 0으로 되돌린다. 메트릭 패널이 매 프레임 부른다.
 	// particles는 시뮬레이션 직후 살아 있는 입자 수의 합이라, 한 프레임에 여러 번 시뮬레이션하면(미리보기 되감기) 그만큼 커진다.
 	// gpuParticles는 GPU 버퍼에 올라간 입자 수(이미 수명이 끝난 입자 포함)다.
-	struct FrameStats { f64 simulateMs = 0.0; f64 submitMs = 0.0; uint64 particles = 0; uint64 gpuParticles = 0; };
+	// culledEffects: 시뮬레이션 거리 밖이라 멈춘 이미터·이펙트 수, budgetLimited: 전역 CPU 입자 예산 때문에 새 방출을 멈췄다
+	struct FrameStats { f64 simulateMs = 0.0; f64 submitMs = 0.0; uint64 particles = 0; uint64 gpuParticles = 0; uint64 culledEffects = 0; bool budgetLimited = false; };
 	static FrameStats ConsumeFrameStats();
 	// 메시→파티클 변환(즉시 교체): source의 메시 렌더러(정적·스킨드)를 끄고, 그 표면 모양으로 effect의 MeshSurface 이미터 입자를 전부 만들어
 	// settings.holdTime초 멈춰 둔 뒤 settings.duration초에 걸쳐 노이즈 순서로 날린다. 스킨드는 시작 순간 애니메이터 포즈의 스냅샷이다.
@@ -50,6 +51,11 @@ public:
 	// 진행 중인 변환이 maxConcurrent개면 새 변환을 시작하지 않는다(메시는 그대로 보인다). 0이면 제한 없음.
 	static void SetMeshToParticlesBudget(uint32 maxParticles, uint32 maxConcurrent);
 	static uint32 GetMeshToParticlesMaxParticles();
+	// 규모 예산(ProjectSettings::ParticleMaxCpuParticles·ParticleSimulationDistance). 0이면 제한 없음.
+	// maxCpuParticles: 씬 전체 CPU 입자가 이 수 이상이면 새 연속 방출·이벤트 생성을 멈춘다(GPU 입자, 메시→파티클 표면 입자는 제외).
+	// simulationDistance: 모든 카메라에서 이보다 먼 무한 반복 이펙트·단일 이미터·반복 복합 VFX는 갱신을 멈춘다.
+	static void SetScaleBudget(uint32 maxCpuParticles, f32 simulationDistance);
+	static bool IsBeyondSimulationDistance(const vec3& worldPosition);
 	static entt::entity StartMeshToParticles(Scene* scene, entt::entity source, const ResourceHandle<ParticleEffect>& effect, const MeshToParticlesSettings& settings);
 	// owner와 그 자손 중 정적 또는 스킨드 메시가 있는 첫 엔티티. name이 비어 있지 않으면 이름이 같은 엔티티만 찾는다. 없으면 entt::null.
 	static entt::entity FindMeshSurfaceSource(entt::registry& world, entt::entity owner, const std::string& name);
@@ -67,6 +73,9 @@ public:
 	static constexpr f32 MeshFragmentOrderScale = 0.6f;
 	static ResourceHandle<Mesh> CreateFragmentMesh(const Mesh& source, const struct ParticleSurfaceEdgeFilter& edge);
 	static void UpdateEffectComponent(Scene* scene, struct ParticleEffectComponent& effectComp, const struct WorldTransformComponent& transform, f32 dt);
+	// sendCollisionEvents를 켠 이미터의 이번 갱신 충돌을 entity의 EventBindingComponent에 Particle.Collision으로 보낸다(이미터마다 maxCollisionEventsPerFrame개까지).
+	// 바인딩이 엔티티를 지우거나 컴포넌트를 바꿀 수 있으므로 보낼 이벤트를 먼저 복사하고, 엔티티 순회 밖에서 부른다. entity가 지워지면 멈추고 false를 돌려준다.
+	static bool DispatchCollisionEvents(Scene& scene, entt::entity entity, const class ParticleEffect& effect, const std::vector<struct ParticleEmitterInstance>& instances);
 
 private:
 	static void UpdateMeshToParticles(Scene* scene, f32 dt);

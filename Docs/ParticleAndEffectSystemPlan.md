@@ -142,3 +142,81 @@ flowchart TD
 - 시간축 표시 범위는 예상 꼬리까지 확장하지만 저장된 전체 길이와 프리뷰 종료는 변경하지 않는다. 프리뷰 종료 이후의 꼬리는 빗금으로 구분하고 툴팁으로 안내한다. 이 표시는 프리뷰의 자동 연장이나 실제 이벤트 마커를 구현하지 않는다.
 - 새 단축키 기본값은 ActionTimeline과 동일한 Space, 좌/우, Home/End, Ctrl+L, F, Delete다. Ctrl+Z/Y, Ctrl+S도 파티클 편집기 문맥에 등록한다.
 - 사용자 검증은 기존 파일 재생과 새 파일 저장/재열기, 종료 경계에서 신규 방출만 멈추는지, 부모 참조가 있는 에미터 삭제 후 Undo, 0.5×/1×/2× 배속, 동일 시간 앞뒤 탐색, 좁은 도킹 폭·큰 배율에서 조작 가능 여부를 포함한다. 실행 확인은 남아 있다.
+
+## 7. 게임플레이 상호작용 중심 후속 로드맵 (2026-12-03)
+
+GPU 파티클(`MeshAndSplineParticlePlan.md` 12절) 이후의 후속은 그래픽 품질보다 게임플레이와의 연결을 먼저 한다(사용자 결정). 점검 결과 게임 → 파티클 제어(정지·부착·파라미터), 파티클 → 게임 출력(충돌 이벤트), 동시 다수 이펙트의 규모 관리가 비어 있었다.
+
+| 순서 | 묶음 | 내용 | 상태 |
+|---|---|---|---|
+| 1 | 결함·계약 정리 | `OnParentDeath` 구현, 이펙트 경로 레이캐스트 프레임당 상한, 엔티티별 히트스톱 적용 | 빌드 확인, 실행 검증 전 |
+| 2 | 제어 API | 그래프 노드: 단일·복합 이펙트 생성(엔티티·소켓 부착), 정지, 방출 정지, 재생 속도. 인스턴스 파라미터 최소 3종(방출량·색·크기 배율, CPU·GPU 공통) | 빌드 확인, 실행 검증 전 |
+| 3 | 규모 관리 | 이펙트 경계(형상 + 최대 속도 × 수명), 화면 밖·거리에서 시뮬레이션 건너뛰기·방출 감소, 프로젝트 전역 입자 예산과 통계 | 코드 작성(빌드·실행 전) |
+| 4 | 충돌 이벤트 출력 | 이펙트 단위 충돌 이벤트를 그래프 이벤트·이벤트 바인딩 소스로 노출(프레임당 상한) | 코드 작성(빌드·실행 전) |
+| 5 | GPU 상호작용 정책 + 깊이 충돌 | "이벤트가 필요한 이미터는 CPU, 대량 시각 효과는 GPU" 문서화. GPU는 깊이 버퍼 충돌(튕김·멈춤)만, 이벤트는 만들지 않음 | 코드 작성(빌드·실행 전) |
+| 6 | 힘 영역 | 바람·항력은 환경 E4(`EnvironmentAndFoliageAdvancementPlan.md`). 끌어당김·소용돌이 영역은 E4와 함께 설계 | E4로 이관 |
+| 7 | 품질 | 알파 정렬, GPU 그림자, GPU 메시 파티클, 스플라인 Flow·Swirl, 응집 | 필요 확인 시 |
+
+### 7.1 1단계 구현 (2026-12-03, 빌드·실행 전)
+- **`OnParentDeath`:** 이펙트 이미터가 수명 만료 입자의 월드 위치·속도를 `ParticleEmitterInstance::deathEvents`(프레임당 128개 상한, 충돌 이벤트와 같은 구조)에 쌓고, 자식 이미터가 `OnParentCollision`과 같은 경로로 그 위치에서 `triggerBurstCount`개를 만든다. 바닥 지우기·`DieOnContact`로 사라진 입자는 사망 이벤트가 아니다(수명 만료만). 단일 `ParticleEmitterComponent`에는 하위 이미터가 없으므로 해당 없음.
+- **GPU 정책:** 이벤트 트리거 자식이 있는 부모 이미터는 GPU 이미터라도 CPU로 돈다(GPU는 이벤트를 만들지 않는다). 자식 자체는 원래대로 CPU다(`CanSimulateOnGpu`).
+- **레이캐스트 상한:** `ParticleEmitterData::maxCollisionChecksPerFrame`(기본 100, 기존 로캘 키 `PROP_MAX_COLLISION_CHECKS` 재사용). 상한을 넘은 입자는 그 프레임에 충돌 없이 움직인다.
+- **엔티티별 히트스톱:** `ParticleEffectComponent`·`ParticleEmitterComponent`·`CompositeVFXComponent` 갱신 dt에 `CombatEffectService::GetEntityTimeScale`(계층 루트 기준)을 곱하고, 0이면 그 프레임을 건너뛴다(전역 히트스톱과 같은 동작). 히트스톱 루트 탐색(`CombatEffectService::FindHitstopRoot`)은 계층 부모 외에 소켓 부착(`SocketAttachmentComponent::targetEntity`)도 따라간다(2단계에서 보완, 최대 64단계). 부착도 계층도 없이 월드 위치에 생성된 이펙트는 캐릭터의 히트스톱을 따르지 않는다.
+- **에디터:** 파티클 타임라인의 꼬리 추정이 사망 트리거도 대상으로 한다(6절의 "부모 사망 트리거는 별도 구현 대상" 해소).
+
+### 7.2 2단계 구현 (2026-12-03, 빌드·실행 전)
+- **그래프 노드(`GraphGameplayLibrary.h`, 범주 VFX):** 생성 노드는 엔티티 번호(실패 시 -1)를 돌려주고 나머지 노드가 그 번호를 받는다.
+
+  | 노드 | 동작 |
+  |---|---|
+  | `VFX.SpawnParticleEffect` | 단일 `.bameffect`를 위치에 생성. 재생 길이가 있으면 끝나고 입자가 사라진 뒤 지워지고, 길이 0(무한)이면 `StopVFX`로 멈춘다 |
+  | `VFX.AttachToSocket` | 타임라인 노티파이와 같은 `SocketAttachmentComponent`를 붙인다(대상 -1 = 그래프 엔티티, 뼈 이름 비면 원점). 위치는 다음 액션 타임라인 갱신부터 따라간다 |
+  | `VFX.StopVFX` | `immediate=false`: 복합은 `Release()`, 단일은 `stopEmission` 후 남은 입자가 사라지면 지운다. `true`: 바로 지운다 |
+  | `VFX.SetPlayRate` | 복합·단일 `playRate`(0 이상) |
+  | `VFX.SetParameters` | 방출 비율(0~1), 색 배율(RGBA), 크기 배율 |
+
+  기존 `VFX.SpawnCompositeVFX`는 엔티티 생성부를 공통 함수(`Detail::CreateVFXEntity`)로 옮겼고 동작은 같다.
+- **인스턴스 배율(런타임 값, 저장 안 함):** `ParticleEffectComponent`·`CompositeVFXComponent`의 `emissionScale`·`colorScale`·`sizeScale`. CPU는 연속 방출의 방출률 누적과 버스트 개수(반올림)에 방출 비율을, 매 갱신 수명 색·크기에 배율을 곱한다. GPU는 그리기 상수의 시작·끝 색과 크기 배율에 곱하고, 방출 비율은 `GpuParticleSpawnConstants::control.y`(float 비트)로 넘겨 Compute가 입자 번호의 난수(stream 9)로 솎아낸다. GPU는 "태어난 수 = 경과 시간 × 방출률"로 입자 번호를 정하므로 방출률 자체를 바꾸면 재생 중 번호가 건너뛴다. 그래서 비율을 0~1로 제한하고 솎아내기를 쓴다(늘리려면 에셋 방출률을 올린다). 이벤트 트리거 버스트와 메시→파티클 경계 방출에는 방출 비율을 적용하지 않는다. 이벤트로 생성된 입자는 다음 갱신까지 한 프레임 동안 배율 없는 색·크기로 그려질 수 있다.
+- **결함 수정(복합 VFX 안의 GPU 이미터):** 복합 VFX 파티클 트랙도 `UpdateEffectComponent`를 거쳐 GPU로 시뮬레이션되었지만, 복합 VFX 렌더 루프는 CPU 입자만 그려 GPU 이미터가 보이지 않았다. 트랙의 임시 컴포넌트에 `allowGpu = false`를 두어 CPU로 돌린다. 복합 트랙에서 대량 GPU 입자가 필요해지면 렌더 루프에 GPU 그리기 제출을 추가한다.
+- **정지 판정:** `IsActionTimelineParticleFinished`가 `stopEmission`이면 재생 길이(0 포함)와 무관하게 남은 입자가 사라졌을 때 끝으로 본다.
+- **검사:** `GraphExecutionCheck`의 노드 등록 목록에 새 노드 5개를 추가했다.
+
+### 7.3 3단계 구현 (2026-12-03, 빌드·실행 전)
+- **프로젝트 설정(`ProjectSettings`, 그래픽 설정의 "파티클 예산" 묶음):** `ParticleMaxCpuParticles`(기본 50000), `ParticleSimulationDistance`(m, 기본 0 = 끔). 에디터(`ImGuiManager`)와 Client(`ClientGameRuntime`)가 `ParticleSystem::SetScaleBudget`으로 넘긴다.
+- **전역 CPU 입자 예산:** `ParticleSystem::OnUpdate`가 직전 프레임에 센 CPU 입자 수(단일 이미터, 파티클 이펙트, 복합 VFX 트랙. `UpdateEffectComponent`가 갱신 전에 센다)가 상한 이상이면 이번 프레임의 새 연속 방출과 이벤트 생성을 멈춘다. 이미 있는 입자는 수명대로 산다. 한 프레임 늦게 판정하므로 상한을 조금 넘을 수 있다. GPU 입자와 메시→파티클 경계 방출은 제외한다(각자 칸 수·변환 예산이 있다). 판정은 0.5초가 지나면 버려 `OnUpdate`가 돌지 않는 에디터 편집 중 미리보기 방출을 막지 않는다. 다만 미리보기 입자도 집계에 들어간다.
+- **시뮬레이션 거리:** 모든 활성 뷰포트 카메라에서 거리보다 먼 무한 반복 이펙트(재생 길이 0, 방출 정지 전), 단일 이미터, 반복 재생 복합 VFX(방출 정지 전)는 갱신을 건너뛴다. 남은 입자는 그 자리에 멈춘 채 그려진다. 재생 길이가 있는 이펙트는 끝나야 정리되므로 계속 돈다. 카메라가 없으면 멈추지 않는다. 에디터에서는 미리보기 뷰포트 카메라도 포함되므로 덜 멈출 수 있다.
+- **GPU 그리기 경계:** GPU 이미터(즉시 교체 제외)마다 `형상 + (최대 속력 + |바람| + 와류 세기) × 수명 + ½|중력+부력|·수명² + 최대 크기`(× 이미터 최대 축척, 최소 1) 반경의 경계를 만들어 `GpuParticleDrawCommand::worldBounds`로 넘기고, `Renderer::RenderGpuParticles`가 카메라 프러스텀 밖이면 그리지 않는다. 월드 시뮬레이션은 입자가 태어난 자리에 남으므로 최근 두 수명 구간의 이미터 위치 범위를 감싼다. Compute 갱신은 그대로 돈다.
+- **통계(메트릭 패널):** 거리 때문에 멈춘 이미터·이펙트 수, CPU 입자 예산 도달 경고.
+- **하지 않은 것:** CPU 입자의 화면 밖 시뮬레이션 정지(CPU 경계 계산이 없다), 거리별 방출 감소(LOD), GPU 칸 수 전역 예산.
+
+### 7.4 4단계 구현 (2026-12-03, 빌드·실행 전)
+- **이벤트 `Particle.Collision`(`EventBindingSystem`):** 이펙트 엔티티(`ParticleEffectComponent` 또는 `CompositeVFXComponent`)에 붙은 `EventBindingComponent`로 보낸다. 값은 충돌 속력, 상대는 레이캐스트로 맞은 엔티티(`ParticleCollisionEvent::hitEntity`, 바닥 평면이면 없음), 위치는 충돌 지점이다. 위치 인자를 위해 `Dispatch`에 `position`(기본 0)을, 읽기용으로 `GetCurrentPosition()`을 더했다. 인스펙터의 이벤트 이름 목록에 나온다.
+- **이미터 옵션:** `sendCollisionEvents`(기본 끔), `maxCollisionEventsPerFrame`(기본 4, 1~128). 켠 이미터만 보내고 이미터마다 프레임당 상한까지만 보낸다(파편 100개가 한 번에 닿아도 소리 4개). 충돌 이벤트는 CPU 경로만 만들므로, 이 옵션을 켠 이미터는 GPU 시뮬레이션을 켜도 CPU로 돈다(1단계의 이벤트 자식 정책과 같다).
+- **발행 시점:** `SimulateSceneParticles`·`SimulateSceneVFX`가 이번 프레임에 갱신한 엔티티만 모아 순회가 끝난 뒤 보낸다. 보낼 이벤트를 먼저 복사하고, 바인딩이 엔티티를 지우면 멈춘다. 갱신하지 않은(히트스톱 0, 거리 밖) 엔티티는 지난 이벤트를 다시 보내지 않는다.
+- **그래프 노드(범주 이벤트):** `EventBinding.GetPosition`, `EventBinding.GetValue`, `EventBinding.GetOther`(엔티티 번호, 없으면 -1). 이벤트 바인딩의 Graph 대상(`Event.OnCustomEvent`)이 실행되는 동안만 유효하다. 함수·스크립트 대상은 `EventBindingSystem::GetCurrent*`를 직접 쓴다.
+- **런타임 생성 이펙트:** 그래프 `VFX.Spawn*` 노드로 만든 엔티티에는 바인딩이 없으므로 이벤트를 받으려면 이펙트와 `EventBindingComponent`·`GraphBindingComponent`를 가진 프리팹을 `Entity.SpawnPrefab`으로 생성한다.
+- **알려진 한계:** 복합 VFX 트랙은 한 프레임에 방출·잔여 두 번 갱신될 수 있어 첫 갱신의 충돌 이벤트가 지워질 수 있다. 바인딩 실행 시간이 파티클 시뮬레이션 통계(ms)에 포함된다.
+
+### 7.5 5단계 구현 (2026-12-03, 빌드·실행 전)
+- **GPU 상호작용 정책(코드 기준):** GPU 이미터는 게임플레이로 아무것도 돌려주지 않는다. 충돌 이벤트(`sendCollisionEvents`), 이벤트 자식(`OnParentDeath`·`OnParentCollision`), 물리 레이캐스트 충돌, 복합 VFX 트랙은 CPU로 돈다. 바닥 평면과 화면 깊이 충돌은 GPU에서 시각 응답만 한다.
+- **GPU 바닥 평면:** 이전에는 월드 시뮬레이션 + 소멸만 GPU였다. 이제 튕김·미끄러짐·멈춤·소멸 모두, 로컬 시뮬레이션도 CPU와 같은 식으로 처리한다(`RespondToCollision`).
+- **화면 깊이 충돌(`SceneDepth`):** Compute가 모든 패스보다 먼저 돌아서 **지난 프레임** G-Buffer(위치·법선·디퓨즈 알파)와 그 카메라로 판정한다. 입자가 보이는 표면 뒤 `반경 + 깊이 두께` 안에 있고 표면 쪽으로 움직이면 닿은 것으로 본다. 디퍼드 뷰포트가 `Renderer::SetParticleCollisionView`로 장면마다 처음 등록한 뷰포트 하나를 쓰고, 명령의 `scene`이 같을 때만 묶는다(미리보기·다른 장면 G-Buffer에 잘못 부딪히지 않는다).
+- **CPU 대체:** `SceneDepth` 이미터가 CPU로 돌면(GPU 끔, 이벤트·이벤트 자식, DX12 아님) 물리 레이캐스트로 대신한다(`maxCollisionChecksPerFrame` 적용). 구형 `ParticleEmitterComponent`도 같다.
+- **알려진 한계:** 화면 밖·하늘·가려진 표면 뒤에서는 통과한다. 한 프레임 늦은 표면이라 빠르게 움직이는 물체에는 늦게 닿는다. 같은 장면을 두 뷰포트가 그리면 먼저 등록한 쪽만 쓴다(`shortcut:` 주석). 표면에 닿은 순간을 모르므로 튕김의 남은 이동은 단계 전체로 계산한다. 직교 카메라는 카메라 위치에서 표면 방향으로 거리를 재므로 두께가 정확하지 않다. 상수 320→416바이트(`BINDING_LAYOUT.md`).
+
+### 7.6 검증 대기 목록 (1~5단계, 사용자 실행)
+빌드는 1·2단계 확인. 3~5단계는 빌드 전. 아래는 모두 실행 확인 전이다.
+1. **사망 트리거:** 자식 이미터를 "On Parent Death"·부모 0으로 두면 부모 입자가 사라진 자리마다 버스트가 나온다. 부모에 GPU를 켜도 동작하고(부모가 CPU로 돈다) GPU 입자 통계에 그 이미터가 잡히지 않는다.
+2. **레이캐스트 상한:** PhysicsRaycast 이미터 입자 2000개에서 시뮬레이션 시간이 크게 늘지 않고, 상한 10이면 일부가 통과한다.
+3. **히트스톱:** 소켓에 붙은 이펙트(타임라인 노티파이, `VFX.AttachToSocket`)가 캐릭터 히트스톱 동안 멈추고 다른 이펙트는 계속 움직인다. 루프 사운드가 있는 복합 VFX의 소리 상태도 본다.
+4. **그래프 노드:** `SpawnParticleEffect` → `AttachToSocket` → `StopVFX(immediate=false)`에서 입자가 자연스럽게 사라지고 엔티티가 지워진다. `immediate=true`면 바로 지워진다. 길이 0인 이펙트도 정지 후 지워진다. `SetPlayRate`, `SetParameters`(색·크기) 반영.
+5. **방출 비율:** GPU 이미터에서 `emissionScale` 0.5로 입자가 절반 정도로 줄고, 재생 중에 바꿔도 끊기거나 튀지 않는다. CPU 이미터도 같다.
+6. **복합 VFX 안 GPU 이미터:** GPU를 켠 이미터가 복합 VFX에서 보인다(CPU로 돈다).
+7. **CPU 입자 예산:** 상한을 1000으로 낮추면 메트릭에 예산 경고가 뜨고 입자 수가 1000 근처에서 멈춘다. 예산을 넘긴 뒤 PIE를 끄면 파티클 에디터 미리보기가 정상 방출한다.
+8. **시뮬레이션 거리:** 거리를 20 m로 두고 반복 이펙트에서 멀어지면 메트릭의 "멈춘 이미터·이펙트" 수가 늘고, 다가가면 다시 움직인다. 1회 재생 이펙트는 멀어도 끝까지 재생되고 지워진다.
+9. **GPU 경계 컬링:** GPU 이미터를 화면 밖으로 돌리면 그리기 횟수가 줄고, 화면 가장자리·빠르게 움직이는 월드 이미터의 꼬리에서 입자가 갑자기 사라지지 않는다.
+10. **충돌 이벤트:** 바닥 평면 충돌 이미터에 "충돌 이벤트 보내기"를 켜고, 이펙트 엔티티에 `Particle.Collision` → Graph(`Event.OnCustomEvent` 태그) 바인딩을 두면 그래프가 실행되고 `Get Event Position`이 충돌 지점, `Get Event Value`가 속력을 준다. 입자 100개가 동시에 닿아도 프레임당 4번까지만 실행된다. 레이캐스트 충돌이면 `Get Event Other`가 맞은 엔티티다. 복합 VFX 엔티티에서도 같다. 바인딩에서 이펙트 엔티티를 지워도 충돌하지 않는다.
+11. **GPU 바닥 응답:** GPU 시뮬레이션 이미터에 바닥 평면 + 튕김/미끄러짐/멈춤을 켜면 통계에서 GPU 입자로 남고(CPU로 떨어지지 않음) CPU로 돌릴 때와 비슷하게 튕긴다. 로컬 시뮬레이션에서도 같다.
+12. **GPU 화면 깊이:** `화면 깊이 (GPU)` + 튕김으로 경사·계단 메시 위에 뿌리면 표면 법선 방향으로 튕긴다. 카메라를 돌려 표면이 화면 밖으로 나가면 통과한다(정상). 두께를 크게 하면 기둥 뒤를 지나는 입자가 기둥 앞에 막히는지로 두께 효과를 확인한다. 파티클 에디터 미리보기에서는 충돌하지 않는다(정상). PIE 중 편집 씬과 플레이 씬이 각자 자기 G-Buffer로 부딪힌다. GPU를 끄면 레이캐스트로 대신 부딪힌다.
+13. **공통:** `GraphExecutionCheck` 통과, `gpuParticleSpawnCS` 셰이더 컴파일, 로캘 JSON 재생성 후 키 누락 없음, 기존 `.bameffect` 열림.
+

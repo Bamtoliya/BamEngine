@@ -1,5 +1,6 @@
 #include "ActionCombatHelpers.h"
 #include "HierarchyComponent.h"
+#include "ActionTimelineComponent.h"
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -202,13 +203,18 @@ namespace Engine
 	{
 		entt::entity FindHitstopRoot(const entt::registry& registry, entt::entity entity)
 		{
-			// shortcut: 부모 체인이 순환하면 안 끝난다. 계층 생성 단계에서 순환을 막는다고 가정한다.
-			while (entity != entt::null && registry.valid(entity))
+			// 계층 부모를 따라 올라가고, 소켓 부착(SocketAttachmentComponent)은 위치만 따라가는 관계라 부착 대상으로 넘어간다.
+			// 소켓 대상 사이의 순환은 계층에서 막지 않으므로 단계 수를 제한한다.
+			for (int32 step = 0; step < 64 && entity != entt::null && registry.valid(entity); ++step)
 			{
-				const auto* hierarchy = registry.try_get<HierarchyComponent>(entity);
-				if (!hierarchy || hierarchy->parent == entt::null || !registry.valid(hierarchy->parent))
+				entt::entity next = entt::null;
+				if (const auto* hierarchy = registry.try_get<HierarchyComponent>(entity); hierarchy && hierarchy->parent != entt::null)
+					next = hierarchy->parent;
+				else if (const auto* attach = registry.try_get<SocketAttachmentComponent>(entity))
+					next = attach->targetEntity;
+				if (next == entt::null || !registry.valid(next))
 					break;
-				entity = hierarchy->parent;
+				entity = next;
 			}
 			return entity;
 		}

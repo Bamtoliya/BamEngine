@@ -645,7 +645,12 @@ void Engine::DeferredSceneRenderer::Submit(const CameraBuffer& cameraBuffer, Sce
 	// 2. GeometryPass 카메라 등록 (씬 메쉬들이 GBuffer에 렌더링됨)
 	auto* geomPass = rpm.GetRenderPassByID(passes.Geometry);
 	if (geomPass && geomPass->IsEnabled())
+	{
 		renderer.RegisterViewportCamera(sceneCamera, geomPass, passes.AcceptSceneMeshes, passes.Geometry);
+		// 화면 깊이 파티클 충돌: 이 G-Buffer를 다음 프레임 GPU 입자 Compute가 읽는다. 장면 메시를 그리지 않는 미리보기 뷰는 제외한다.
+		if (passes.AcceptSceneMeshes)
+			renderer.SetParticleCollisionView(sceneToQuery, sceneCamera, passes.LightingInputs[0], passes.LightingInputs[1], passes.LightingInputs[4]);
+	}
 
 	// 2-1. 데칼: G-Buffer 뒤·조명 앞. G-Buffer 위치를 화면 좌표로 다시 찾으므로 G-Buffer를 그린 카메라를 쓴다.
 	SubmitDecalPass(sceneCamera, sceneToQuery, passes);

@@ -168,6 +168,9 @@ EResult Renderer::Render(f32 dt)
 	}
 
 	DispatchGpuParticleUpdates();
+	// 이번 프레임 패스가 그릴 G-Buffer를 다음 프레임 Compute의 충돌 원본으로 넘긴다.
+	m_ParticleCollisionViews = std::move(m_PendingParticleCollisionViews);
+	m_PendingParticleCollisionViews.clear();
 
 	auto& jobsPerPass = m_ViewportJobsPerPass;
 	for (auto& [passID, jobs] : jobsPerPass)
@@ -711,7 +714,9 @@ EResult Renderer::Render(f32 dt)
 
 				if (const auto gpuIt = m_GpuParticleDrawCommands.find(pass->GetID()); gpuIt != m_GpuParticleDrawCommands.end())
 				{
-					const EResult result = RenderGpuParticles(gpuIt->second, pass);
+					// 카메라가 있으면 이미터 경계로 프러스텀 밖 그리기를 건너뛴다(그림자 패스는 RenderGpuParticles가 이미 제외한다).
+					const Frustum particleFrustum = FrustumCuller::ExtractFrustum(cameraBuffer.viewProjMatrix);
+					const EResult result = RenderGpuParticles(gpuIt->second, pass, job.hasCamera ? &particleFrustum : nullptr);
 					if (IsFailure(result))
 					{
 						ENGINE_LOG_ERROR("GPU particle rendering failed. Pass ID: {}", pass->GetID());
@@ -1406,7 +1411,7 @@ EResult Renderer::RenderSprite(f32 dt, vector<SpriteDrawCommand>& commands, ERen
 	return flushBatch();
 }
 
-EResult Renderer::RenderGpuParticles(const vector<GpuParticleDrawCommand>& commands, RenderPass* renderPass)
+EResult Renderer::RenderGpuParticles(const vector<GpuParticleDrawCommand>& commands, RenderPass* renderPass, const Frustum* frustum)
 {
 	if (!m_RHI || !renderPass) return EResult::Fail;
 	// shortcut: 그림자를 드리우지 않는다(섀도 VS가 입자 위치를 모른다), 필요하면 섀도용 GPU 입자 VS를 따로 만든다.
@@ -1429,6 +1434,7 @@ EResult Renderer::RenderGpuParticles(const vector<GpuParticleDrawCommand>& comma
 	for (const auto& command : commands)
 	{
 		if (!command.mesh || !command.material || !command.texture || !command.state || command.count == 0) continue;
+		if (frustum && command.worldBounds && !FrustumCuller::TestBoundingBox(*frustum, *command.worldBounds)) continue;
 		RHITexture* texture = command.texture->GetRHITexture();
 		if (!texture || !command.mesh->GetIndexBuffer()) continue;
 
@@ -1893,6 +1899,7 @@ void Renderer::ClearFrameQueues()
 	for (auto& [passID, queue] : m_SpriteDrawCommands) queue.clear();
 	for (auto& [passID, queue] : m_GpuParticleDrawCommands) queue.clear();
 	m_GpuParticleUpdates.clear();
+	m_PendingParticleCollisionViews.clear();
 	for (auto& [passID, queue] : m_DynamicGeometryDrawCommands) queue.clear();
 	for (auto& [passID, queue] : m_UIImageDrawCommands) queue.clear();
 	for (auto& [passID, jobs] : m_ViewportJobsPerPass) jobs.clear();
@@ -1993,6 +2000,12 @@ void Renderer::SubmitGpuParticleUpdate(GpuParticleUpdateCommand command)
 	// 적분은 단계마다 쌓이므로 합치지 않는다(미리보기는 한 프레임에 같은 버퍼를 여러 단계 보낸다). 제출 순서대로 실행한다.
 	m_GpuParticleUpdates.push_back(std::move(command));
 }
+void Renderer::SetParticleCollisionView(const Scene* scene, const CameraBuffer& camera, const wstring& diffuse, const wstring& normal, const wstring& position)
+{
+	// shortcut: 장면마다 처음 등록한 뷰포트 하나만 쓴다(같은 장면을 두 뷰포트가 그리면 먼저 제출한 쪽). 뷰포트별 충돌이 필요하면 이미터 명령을 뷰포트마다 나눈다.
+	if (!scene || std::any_of(m_PendingParticleCollisionViews.begin(), m_PendingParticleCollisionViews.end(), [scene](const ParticleCollisionView& v) { return v.scene == scene; })) return;
+	m_PendingParticleCollisionViews.push_back({ scene, diffuse, normal, position, camera.viewProjMatrix, camera.cameraPosition });
+}
 void Renderer::SubmitGpuParticles(GpuParticleDrawCommand command, RenderPassID passID)
 {
 	m_GpuParticleDrawCommands[passID].push_back(std::move(command));
@@ -2036,12 +2049,31 @@ void Renderer::DispatchGpuParticleUpdates()
 		RHITexture* albedo = update.albedo ? update.albedo->GetRHITexture() : nullptr;
 		if (noise) constants->control.x |= GpuParticleSpawnNoise;
 		if (albedo) constants->control.x |= GpuParticleSpawnAlbedo;
+		// 화면 깊이 충돌: 같은 장면을 그린 지난 프레임 G-Buffer(t0·t1·t4, space3, 조명 패스와 같은 자리)와 그 카메라. 없으면 이번 단계는 충돌 없이 움직인다.
+		RHITexture* sceneTextures[3] = {};
+		if (constants->control.x & GpuParticleSpawnSceneDepth)
+		{
+			const auto view = std::find_if(m_ParticleCollisionViews.begin(), m_ParticleCollisionViews.end(), [&update](const ParticleCollisionView& v) { return v.scene == update.scene; });
+			if (view != m_ParticleCollisionViews.end())
+			{
+				auto& targets = RenderTargetManager::Get();
+				const wstring* names[3] = { &view->diffuse, &view->normal, &view->position };
+				for (uint32 t = 0; t < 3; ++t)
+					if (const auto* target = targets.GetRenderTarget(*names[t])) sceneTextures[t] = target->GetTexture();
+				constants->collisionViewProj = view->viewProj;
+				constants->collisionCamera = vec4(view->cameraPosition, constants->collisionCamera.w);
+			}
+			if (!sceneTextures[0] || !sceneTextures[1] || !sceneTextures[2]) constants->control.x &= ~GpuParticleSpawnSceneDepth;
+		}
 
 		// t6, space3 = 표면 표, u0 = 입자 칸, t0·t1, space1 = 노이즈·알베도(Load로 읽어 샘플러가 필요 없다), b0, space3 = 상수 + 뼈
 		EResult status = m_RHI->BindPipeline(m_GpuParticleSpawnPipeline);
 		if (IsSuccess(status)) status = m_RHI->BindStorageBuffer(update.surface ? update.surface.get() : m_GpuParticleEmptySurface, 0);
 		if (IsSuccess(status)) status = m_RHI->BindTexture(noise, 0);
 		if (IsSuccess(status)) status = m_RHI->BindTexture(albedo, 1);
+		if (IsSuccess(status)) status = m_RHI->BindTexture(sceneTextures[0], MAX_MATERIAL_TEXTURE_SLOTS + 0);
+		if (IsSuccess(status)) status = m_RHI->BindTexture(sceneTextures[1], MAX_MATERIAL_TEXTURE_SLOTS + 1);
+		if (IsSuccess(status)) status = m_RHI->BindTexture(sceneTextures[2], MAX_MATERIAL_TEXTURE_SLOTS + 4);
 		if (IsSuccess(status)) status = m_RHI->BindComputeStorageBuffer(update.state.get(), 0);
 		if (IsSuccess(status)) status = m_RHI->BindConstantBuffer(update.constants.data(), static_cast<uint32>(update.constants.size()), 2);
 		if (IsSuccess(status)) status = m_RHI->Dispatch((update.count + GroupSize - 1u) / GroupSize, 1, 1);
@@ -2063,6 +2095,9 @@ void Renderer::DispatchGpuParticleUpdates()
 	m_RHI->BindStorageBuffer(nullptr, 0);
 	m_RHI->BindTexture(nullptr, 0);
 	m_RHI->BindTexture(nullptr, 1);
+	m_RHI->BindTexture(nullptr, MAX_MATERIAL_TEXTURE_SLOTS + 0);
+	m_RHI->BindTexture(nullptr, MAX_MATERIAL_TEXTURE_SLOTS + 1);
+	m_RHI->BindTexture(nullptr, MAX_MATERIAL_TEXTURE_SLOTS + 4);
 }
 void Renderer::SubmitDynamicGeometry(DynamicGeometryDrawCommand command, RenderPassID passID)
 {

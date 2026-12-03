@@ -37,6 +37,8 @@
 #include <tuple>
 #include <unordered_map>
 #include "SplineCurve.h"
+#include "ActionCombatHelpers.h"
+#include "EventBindingSystem.h"
 #include "MaterialInterface.h"
 #include "Texture.h"
 #include "Scene.h"
@@ -181,8 +183,28 @@ Engine::ParticleSystem* Engine::ParticleSystem::Create(void* arg)
 	return instance;
 }
 
+namespace
+{
+	// 규모 예산(SetScaleBudget). 0이면 제한 없음.
+	// CPU 입자 예산은 직전 OnUpdate에서 센 입자 수로 판정한다(한 프레임 늦게 멈추므로 상한을 조금 넘을 수 있다).
+	Engine::uint32 s_MaxCpuParticles = 0;
+	Engine::f32 s_SimulationDistance = 0.0f;
+	Engine::uint64 s_CpuParticlesCounted = 0;
+	bool s_CpuBudgetExceeded = false;
+	std::chrono::steady_clock::time_point s_CpuBudgetCheckedAt{};
+	// 판정은 OnUpdate가 매 프레임 갱신한다. OnUpdate가 돌지 않으면(에디터 편집 중) 0.5초 뒤 판정을 버려 미리보기 방출을 막지 않는다.
+	bool IsCpuBudgetExceeded()
+	{
+		return s_CpuBudgetExceeded && std::chrono::steady_clock::now() - s_CpuBudgetCheckedAt < std::chrono::milliseconds(500);
+	}
+}
+
 void Engine::ParticleSystem::OnUpdate(entt::registry& registry, const vector<Scene*>& activeScenes, f32 dt)
 {
+	// 직전 프레임에 센 CPU 입자(단일 이미터, 파티클 이펙트, 복합 VFX 트랙)로 이번 프레임의 예산을 정한다.
+	s_CpuBudgetExceeded = s_MaxCpuParticles > 0 && s_CpuParticlesCounted >= s_MaxCpuParticles;
+	s_CpuBudgetCheckedAt = std::chrono::steady_clock::now();
+	s_CpuParticlesCounted = 0;
 	for (Scene* scene : activeScenes)
 	{
 		SimulateSceneParticles(scene, dt);
@@ -305,9 +327,8 @@ namespace
 		if (emitterData.triggerMode != EParticleEmitterTrigger::Continuous || emitterData.spawnShape == EParticleSpawnShape::Spline) return false;
 		if (edgeMode && !hold) return false;
 		if (!edgeMode && emitterData.emissionRate > 0.0f && emitterData.burstCount > 0) return false; // 방출률과 버스트를 함께 쓰면 태어나는 시각을 칸 번호로 풀 수 없다
-		const bool floorKill = emitterData.collisionMode == EParticleCollisionMode::FloorPlane && emitterData.collisionResponse == EParticleCollisionResponse::DieOnContact &&
-			emitterData.simulationSpace == EParticleSimulationSpace::World;
-		if (emitterData.collisionMode != EParticleCollisionMode::None && !floorKill) return false;
+		// 물리 레이캐스트는 CPU만 한다. 바닥 평면·화면 깊이는 Compute가 CPU와 같은 응답식으로 처리한다.
+		if (emitterData.collisionMode == EParticleCollisionMode::PhysicsRaycast) return false;
 		return Renderer::IsCreated() && Renderer::Get().SupportsGpuParticles();
 	}
 
@@ -442,6 +463,26 @@ void Engine::ParticleSystem::SetMeshToParticlesBudget(uint32 maxParticles, uint3
 Engine::uint32 Engine::ParticleSystem::GetMeshToParticlesMaxParticles()
 {
 	return s_MeshToParticlesMaxParticles;
+}
+
+void Engine::ParticleSystem::SetScaleBudget(uint32 maxCpuParticles, f32 simulationDistance)
+{
+	s_MaxCpuParticles = maxCpuParticles;
+	s_SimulationDistance = std::max(0.0f, simulationDistance);
+}
+
+bool Engine::ParticleSystem::IsBeyondSimulationDistance(const vec3& worldPosition)
+{
+	if (s_SimulationDistance <= 0.0f || !Renderer::IsCreated()) return false;
+	const f32 limitSq = s_SimulationDistance * s_SimulationDistance;
+	bool anyCamera = false;
+	for (const auto& viewport : Renderer::Get().GetActiveViewportCameras())
+	{
+		if (!viewport.hasCamera) continue;
+		anyCamera = true;
+		if (glm::distance2(viewport.cameraBuffer.cameraPosition, worldPosition) <= limitSq) return false;
+	}
+	return anyCamera; // 카메라가 없으면(헤드리스 등) 멈추지 않는다
 }
 
 entt::entity Engine::ParticleSystem::StartMeshToParticles(Scene* scene, entt::entity source, const ResourceHandle<ParticleEffect>& effect, const MeshToParticlesSettings& settings)
@@ -660,6 +701,7 @@ void Engine::ParticleSystem::SimulateSceneParticles(Scene* scene, f32 dt)
 {
 	if (!scene || dt <= 0.0f) return;
 	const ParticleTimer timer{ s_FrameStats.simulateMs };
+	s_FrameStats.budgetLimited |= IsCpuBudgetExceeded();
 	UpdateMeshToParticles(scene, dt);
 
 	auto view = scene->GetRegistry().view<ParticleEmitterComponent, WorldTransformComponent, FlagComponent>();
@@ -668,6 +710,15 @@ void Engine::ParticleSystem::SimulateSceneParticles(Scene* scene, f32 dt)
 		if (!IsComponentEnabled<ParticleEmitterComponent>(scene->GetRegistry(), entity)) continue;
 		if (!flag.IsActiveInHierarchy() || HasFlag(flag.effectiveFlags, EEntityFlag::Dead)) continue;
 		emitter.ClearEvents();
+		const f32 entityDt = dt * CombatEffectService::GetEntityTimeScale(scene->GetRegistry(), entity);
+		if (entityDt <= 0.0f) continue;
+		// 단일 이미터는 끝이 없는 방출이라 시뮬레이션 거리 밖이면 멈춘다(남은 입자는 그 자리에 그대로 그려진다).
+		if (IsBeyondSimulationDistance(vec3(transform.worldMatrix[3])))
+		{
+			++s_FrameStats.culledEffects;
+			s_CpuParticlesCounted += emitter.particles.size();
+			continue;
+		}
 		// 최초 1회 예열(Warmup) 시뮬레이션
 		if (emitter.warmupTime > 0.0f && !emitter.warmupDone && emitter.playState == EParticlePlayState::Playing)
 		{
@@ -677,22 +728,42 @@ void Engine::ParticleSystem::SimulateSceneParticles(Scene* scene, f32 dt)
 			for (f32 simTime = 0.0f; simTime < maxWarmup; simTime += step)
 				UpdateEmitter(scene, emitter, transform, step);
 		}
-		UpdateEmitter(scene, emitter, transform, dt);
+		UpdateEmitter(scene, emitter, transform, entityDt);
 		s_FrameStats.particles += emitter.particles.size();
+		s_CpuParticlesCounted += emitter.particles.size();
 	}
 
-	// 모듈형 파티클 이펙트 컴포넌트 시뮬레이션
+	// 모듈형 파티클 이펙트 컴포넌트 시뮬레이션. 충돌 이벤트는 순회가 끝난 뒤 보낸다(바인딩이 엔티티를 지울 수 있다).
+	std::vector<entt::entity> eventSources;
 	auto effectView = scene->GetRegistry().view<ParticleEffectComponent, WorldTransformComponent, FlagComponent>();
 	for (auto [entity, effectComp, transform, flag] : effectView.each())
 	{
 		if (!IsComponentEnabled<ParticleEffectComponent>(scene->GetRegistry(), entity)) continue;
 		if (!flag.IsActiveInHierarchy() || HasFlag(flag.effectiveFlags, EEntityFlag::Dead)) continue;
-		UpdateEffectComponent(scene, effectComp, transform, dt);
+		// 엔티티별 히트스톱: 이펙트가 붙은 계층 루트의 배율을 따른다. 0이면 전역 히트스톱처럼 이번 프레임을 건너뛴다.
+		const f32 entityDt = dt * CombatEffectService::GetEntityTimeScale(scene->GetRegistry(), entity);
+		// 무한 반복(재생 길이 0) 이펙트만 시뮬레이션 거리 밖에서 멈춘다. 길이가 있는 이펙트는 끝나야 정리되므로 계속 돈다.
+		const ParticleEffect* asset = effectComp.effectHandle.Get();
+		const bool culled = asset && asset->GetPlaybackDuration() <= 0.0f && !effectComp.stopEmission && IsBeyondSimulationDistance(vec3(transform.worldMatrix[3]));
+		if (culled) ++s_FrameStats.culledEffects;
+		else if (entityDt > 0.0f)
+		{
+			UpdateEffectComponent(scene, effectComp, transform, entityDt);
+			if (scene->GetRegistry().all_of<EventBindingComponent>(entity)) eventSources.push_back(entity);
+		}
 		for (const auto& inst : effectComp.instances)
 		{
 			s_FrameStats.particles += inst.particles.size();
+			if (culled || entityDt <= 0.0f) s_CpuParticlesCounted += inst.particles.size(); // 갱신한 이펙트는 UpdateEffectComponent가 센다
 			if (inst.gpuVisible) s_FrameStats.gpuParticles += inst.gpuCount;
 		}
+	}
+	for (const entt::entity entity : eventSources)
+	{
+		auto& world = scene->GetRegistry();
+		const auto* effectComp = world.valid(entity) ? world.try_get<ParticleEffectComponent>(entity) : nullptr;
+		if (const ParticleEffect* effect = effectComp ? effectComp->effectHandle.Get() : nullptr)
+			DispatchCollisionEvents(*scene, entity, *effect, effectComp->instances);
 	}
 }
 
@@ -713,8 +784,8 @@ void Engine::ParticleSystem::UpdateEmitter(Scene* scene, ParticleEmitterComponen
 		emitter.rngInitialized = true;
 	}
 
-	// 1. 파티클 방출 (Playing 상태일 때만)
-	if (emitter.playState == EParticlePlayState::Playing)
+	// 1. 파티클 방출 (Playing 상태이고 전역 CPU 입자 예산 안일 때만)
+	if (emitter.playState == EParticlePlayState::Playing && !IsCpuBudgetExceeded())
 	{
 		// 지속 방출 계산
 		if (emitter.emissionRate > 0.0f)
@@ -807,7 +878,7 @@ void Engine::ParticleSystem::UpdateEmitter(Scene* scene, ParticleEmitterComponen
 					hitPoint.y = floorLevel;
 				}
 			}
-			else if (emitter.collisionMode == EParticleCollisionMode::PhysicsRaycast && scene)
+			else if ((emitter.collisionMode == EParticleCollisionMode::PhysicsRaycast || emitter.collisionMode == EParticleCollisionMode::SceneDepth) && scene) // CPU는 G-Buffer를 읽지 못해 화면 깊이를 레이캐스트로 대신한다
 			{
 				if (raycastChecksThisFrame < emitter.maxCollisionChecksPerFrame)
 				{
@@ -981,7 +1052,40 @@ static bool PrepareParticleEdgePoints(const Engine::ParticleEmitterData& emitter
 
 // GPU 이미터를 한 번 갱신하고 이번 프레임의 생성 Compute를 제출한다. CPU로 돌려야 하면 GPU 버퍼를 놓고 false.
 // 메시→파티클(즉시 교체)은 교체 뒤 시계로, 연속 방출은 이미터 경과 시간으로 돈다. 표면 메시가 아직 상주하지 않았으면 이번 갱신은 그리지 않는다.
-static bool UpdateGpuEmitter(const Engine::ParticleEffectComponent& effectComp, const Engine::ParticleEmitterData& emitterData, Engine::ParticleEmitterInstance& inst,
+// GPU 이미터 그리기 경계(보수적). 입자는 생성 형상 + (최대 속력 + 바람 + 와류 세기) × 수명 + ½|중력|·수명² + 최대 크기 안에 머문다.
+// 로컬 시뮬레이션은 이미터와 함께 움직이므로 지금 위치만, 월드 시뮬레이션은 최근 두 수명 구간 동안의 이미터 위치를 모두 감싼다.
+// shortcut: 반사 충돌·스플라인은 GPU 경로에 없어 고려하지 않는다, 경계 밖으로 나가는 기능이 GPU에 생기면 여기에 더한다.
+static Engine::BoundingBox ComputeGpuEmitterBounds(const Engine::ParticleEmitterData& d, Engine::ParticleEmitterInstance& inst, const Engine::mat4& world, Engine::f32 life, Engine::f32 sizeScale)
+{
+	using namespace Engine;
+	const f32 scale = std::max({ glm::length(vec3(world[0])), glm::length(vec3(world[1])), glm::length(vec3(world[2])), 1.0f });
+	f32 shape = std::max(d.spawnShapeRadius, glm::length(d.spawnShapeExtents));
+	if (d.spawnShape == EParticleSpawnShape::MeshSurface)
+		if (const Mesh* mesh = inst.surfaceMeshOverride ? inst.surfaceMeshOverride : d.spawnSurfaceMesh.Get(); mesh && mesh->IsResident())
+			shape = glm::length(glm::max(glm::abs(mesh->GetMin()), glm::abs(mesh->GetMax())));
+	f32 sizeCurveMax = 1.0f;
+	if (d.useSizeCurve)
+		for (uint32 i = 0; i < 32; ++i) sizeCurveMax = std::max(sizeCurveMax, d.sizeCurve.Evaluate(i / 31.0f, 1.0f));
+	const f32 size = std::max({ d.sizeStart.x, d.sizeStart.y, d.sizeEnd.x, d.sizeEnd.y }) * sizeCurveMax * sizeScale;
+	const f32 travel = (std::max(d.speedMin, d.speedMax) + glm::length(d.wind) + std::max(d.curlNoiseStrength, 0.0f)) * life
+		+ 0.5f * glm::length(d.gravity + vec3(0.0f, d.buoyancy, 0.0f)) * life * life;
+	const f32 radius = (shape + travel + size) * scale;
+
+	const vec3 pos(world[3]);
+	const bool restart = d.simulationSpace != EParticleSimulationSpace::World || inst.gpuTrailStart < 0.0f || inst.gpuClock < inst.gpuTrailStart;
+	if (restart || inst.gpuClock - inst.gpuTrailStart >= life)
+	{
+		inst.gpuTrailMin[0] = restart ? pos : inst.gpuTrailMin[1];
+		inst.gpuTrailMax[0] = restart ? pos : inst.gpuTrailMax[1];
+		inst.gpuTrailMin[1] = inst.gpuTrailMax[1] = pos;
+		inst.gpuTrailStart = inst.gpuClock;
+	}
+	inst.gpuTrailMin[1] = glm::min(inst.gpuTrailMin[1], pos);
+	inst.gpuTrailMax[1] = glm::max(inst.gpuTrailMax[1], pos);
+	return BoundingBox(glm::min(inst.gpuTrailMin[0], inst.gpuTrailMin[1]) - vec3(radius), glm::max(inst.gpuTrailMax[0], inst.gpuTrailMax[1]) + vec3(radius));
+}
+
+static bool UpdateGpuEmitter(const Engine::Scene* scene, const Engine::ParticleEffectComponent& effectComp, const Engine::ParticleEmitterData& emitterData, Engine::ParticleEmitterInstance& inst,
 	const Engine::WorldTransformComponent& transform, Engine::f32 dt, Engine::f32 effectDuration)
 {
 	using namespace Engine;
@@ -1094,12 +1198,17 @@ static bool UpdateGpuEmitter(const Engine::ParticleEffectComponent& effectComp, 
 	if (emitterData.spawnAlignToSurfaceNormal) flags |= GpuParticleSpawnAlignSurface;
 	if (hold) flags |= GpuParticleSpawnHold;
 	if (emitterData.enableCurlNoise && emitterData.curlNoiseStrength > 0.0f) flags |= GpuParticleSpawnCurl;
-	if (emitterData.collisionMode == EParticleCollisionMode::FloorPlane) flags |= GpuParticleSpawnFloorKill; // 허용 조건상 월드·지우기뿐이다
-	constants.control = glm::uvec4(flags, 0u, 0u, 0u);
+	if (emitterData.collisionMode == EParticleCollisionMode::FloorPlane) flags |= GpuParticleSpawnFloor;
+	if (emitterData.collisionMode == EParticleCollisionMode::SceneDepth) flags |= GpuParticleSpawnSceneDepth;
+	// y: 방출 비율(0~1, float 비트). Compute가 입자 번호의 난수로 솎아내므로 재생 중에 바꿔도 이미 태어난 입자 번호가 흔들리지 않는다.
+	constants.control = glm::uvec4(flags, glm::floatBitsToUint(glm::clamp(effectComp.emissionScale, 0.0f, 1.0f)), static_cast<uint32>(emitterData.collisionResponse), 0u);
+	constants.collision = vec4(glm::clamp(emitterData.restitution, 0.0f, 1.0f), glm::clamp(emitterData.friction, 0.0f, 1.0f), emitterData.minBounceSpeed, emitterData.collisionRadius);
+	constants.collisionCamera = vec4(0.0f, 0.0f, 0.0f, std::max(emitterData.sceneDepthThickness, 0.01f));
 
 	GpuParticleUpdateCommand update;
 	update.state = inst.gpuState;
 	update.surface = inst.gpuSurface;
+	update.scene = scene;
 	update.count = count;
 	update.reset = std::exchange(inst.gpuReset, false);
 	if (hold)
@@ -1120,11 +1229,34 @@ static bool UpdateGpuEmitter(const Engine::ParticleEffectComponent& effectComp, 
 		}
 	}
 	Renderer::Get().SubmitGpuParticleUpdate(std::move(update));
+	inst.gpuWorldBounds.reset();
+	if (!hold) inst.gpuWorldBounds = ComputeGpuEmitterBounds(emitterData, inst, transform.worldMatrix, lifetimeMax, effectComp.sizeScale);
 	return true;
+}
+
+bool Engine::ParticleSystem::DispatchCollisionEvents(Scene& scene, entt::entity entity, const ParticleEffect& effect, const std::vector<ParticleEmitterInstance>& instances)
+{
+	const auto& emitters = effect.GetEmitters();
+	std::vector<ParticleCollisionEvent> events;
+	for (size_t i = 0; i < emitters.size() && i < instances.size(); ++i)
+	{
+		const auto& emitterData = emitters[i];
+		if (!emitterData.enabled || !emitterData.sendCollisionEvents) continue;
+		const auto& source = instances[i].collisionEvents;
+		events.insert(events.end(), source.begin(), source.begin() + std::min<size_t>(source.size(), std::max(emitterData.maxCollisionEventsPerFrame, 1u)));
+	}
+	for (const auto& ev : events)
+	{
+		if (!scene.GetRegistry().valid(entity)) return false;
+		EventBindingSystem::Dispatch(scene, entity, ev.hitEntity, EventBindingSystem::ParticleCollision, glm::length(ev.velocity), ev.hitPosition);
+	}
+	return scene.GetRegistry().valid(entity);
 }
 
 void Engine::ParticleSystem::UpdateEffectComponent(Scene* scene, ParticleEffectComponent& effectComp, const WorldTransformComponent& transform, f32 dt)
 {
+	// 전역 CPU 입자 예산 집계(복합 VFX 트랙도 이 함수를 거친다). 갱신 전 입자 수로 센다.
+	for (const auto& inst : effectComp.instances) s_CpuParticlesCounted += inst.particles.size();
 	if (effectComp.playState == EParticlePlayState::Paused || effectComp.playState == EParticlePlayState::Stopped) return;
 	ParticleEffect* effect = effectComp.effectHandle.Get();
 	if (!effect) return;
@@ -1145,7 +1277,7 @@ void Engine::ParticleSystem::UpdateEffectComponent(Scene* scene, ParticleEffectC
 	const f32 effectDuration = effect->GetPlaybackDuration();
 	const auto emissionDelta = [&](const ParticleEmitterData& data, const ParticleEmitterInstance& instance)
 	{
-		if (effectComp.stopEmission) return 0.0f;
+		if (effectComp.stopEmission || IsCpuBudgetExceeded()) return 0.0f; // 전역 CPU 입자 예산을 넘으면 새 방출을 멈춘다(GPU 이미터는 이 경로를 쓰지 않는다)
 		const f64 start = std::isfinite(data.emissionStartTime) ? std::max(0.0f, data.emissionStartTime) : 0.0;
 		const bool bounded = std::isfinite(data.emissionDuration) && data.emissionDuration > 0.0f;
 		if (start == 0.0 && !bounded && effectDuration <= 0.0f) return effectiveDt;
@@ -1176,7 +1308,12 @@ void Engine::ParticleSystem::UpdateEffectComponent(Scene* scene, ParticleEffectC
 		}
 
 		// GPU 이미터면 CPU 방출·적분을 건너뛴다(생성 Compute 제출까지 여기서 끝난다).
-		if (UpdateGpuEmitter(effectComp, emitterData, inst, transform, effectiveDt, effectDuration)) continue;
+		// 충돌·사망 이벤트를 받는 자식 이미터가 있으면 이벤트를 CPU에서 만들어야 하므로 CPU로 둔다(GPU는 이벤트를 만들지 않는다).
+		const bool hasEventChildren = std::any_of(emitters.begin(), emitters.end(), [eIdx](const ParticleEmitterData& child)
+			{ return child.enabled && child.triggerMode != EParticleEmitterTrigger::Continuous && child.parentEmitterIndex == static_cast<int32>(eIdx); });
+		const bool gpuAllowed = effectComp.allowGpu && !hasEventChildren && !emitterData.sendCollisionEvents; // 충돌 이벤트를 게임에 보내는 이미터도 CPU
+		if (gpuAllowed && UpdateGpuEmitter(scene, effectComp, emitterData, inst, transform, effectiveDt, effectDuration)) continue;
+		if (!gpuAllowed && inst.gpuState) { inst.gpuState.reset(); inst.gpuSurface.reset(); inst.gpuVisible = false; inst.gpuReset = true; }
 		if (inst.surfaceEdge) EnsureCpuSurfaceTextures(effectComp.surfaceEdge);
 
 		// 메시→파티클 변환: 방출률 대신 이번 갱신에 경계가 지나간 표면 점을 모두 내보낸다. 넓게 사라지면 많이, 조금 사라지면 적게 나오고
@@ -1220,9 +1357,10 @@ void Engine::ParticleSystem::UpdateEffectComponent(Scene* scene, ParticleEffectC
 		const float emitDt = emissionDelta(emitterData, inst);
 		if (!edgeMode && emitDt > 0.0f && emitterData.triggerMode == EParticleEmitterTrigger::Continuous)
 		{
+			const f32 emissionScale = glm::clamp(effectComp.emissionScale, 0.0f, 1.0f);
 			if (emitterData.emissionRate > 0.0f)
 			{
-				inst.emissionAccumulator += emitDt;
+				inst.emissionAccumulator += emitDt * emissionScale;
 				f32 spawnInterval = 1.0f / emitterData.emissionRate;
 				while (inst.emissionAccumulator >= spawnInterval && inst.particles.size() < emitterData.maxParticles)
 				{
@@ -1237,7 +1375,8 @@ void Engine::ParticleSystem::UpdateEffectComponent(Scene* scene, ParticleEffectC
 				if (inst.burstTimer >= emitterData.burstInterval)
 				{
 					inst.burstTimer -= emitterData.burstInterval;
-					uint32 spawnBurst = std::min(emitterData.burstCount, emitterData.maxParticles - static_cast<uint32>(inst.particles.size()));
+					const uint32 scaledBurst = static_cast<uint32>(std::round(emitterData.burstCount * emissionScale));
+					uint32 spawnBurst = std::min(scaledBurst, emitterData.maxParticles - static_cast<uint32>(inst.particles.size()));
 					for (uint32 b = 0; b < spawnBurst; ++b)
 						SpawnEffectParticle(emitterData, inst, transform);
 				}
@@ -1250,6 +1389,7 @@ void Engine::ParticleSystem::UpdateEffectComponent(Scene* scene, ParticleEffectC
 		const vec3 totalGravity = emitterData.gravity + vec3(0.0f, emitterData.buoyancy, 0.0f);
 		const vec3 localWind = isWorld ? emitterData.wind : vec3(invWorldMat * vec4(emitterData.wind, 0.0f));
 		const f32 surfaceColorBlend = edgeMode ? inst.surfaceEdge->colorBlendTime : 0.0f;
+		uint32 raycastChecks = 0;
 
 		for (size_t i = 0; i < inst.particles.size();)
 		{
@@ -1268,6 +1408,9 @@ void Engine::ParticleSystem::UpdateEffectComponent(Scene* scene, ParticleEffectC
 
 			if (!p.IsAlive())
 			{
+				// OnParentDeath 자식 이미터용(충돌 이벤트와 같은 상한). 위치·속도는 월드로 둔다.
+				if (inst.deathEvents.size() < 128)
+					inst.deathEvents.push_back({ isWorld ? p.position : vec3(worldMat * vec4(p.position, 1.0f)), vec3(0.0f, 1.0f, 0.0f), isWorld ? p.velocity : mat3(worldMat) * p.velocity, p.age });
 				std::swap(inst.particles[i], inst.particles.back());
 				inst.particles.pop_back();
 				continue;
@@ -1299,6 +1442,7 @@ void Engine::ParticleSystem::UpdateEffectComponent(Scene* scene, ParticleEffectC
 				bool hasCollision = false;
 				vec3 hitNormal(0.0f, 1.0f, 0.0f);
 				vec3 hitPoint = nextPosWorld;
+				entt::entity hitEntity = entt::null;
 				f32 hitFraction = 1.0f;
 
 				if (emitterData.collisionMode == EParticleCollisionMode::FloorPlane)
@@ -1314,8 +1458,11 @@ void Engine::ParticleSystem::UpdateEffectComponent(Scene* scene, ParticleEffectC
 						hitPoint.y = floorLevel;
 					}
 				}
-				else if (emitterData.collisionMode == EParticleCollisionMode::PhysicsRaycast && scene)
+				// CPU는 G-Buffer를 읽지 못해 화면 깊이를 레이캐스트로 대신한다
+				else if ((emitterData.collisionMode == EParticleCollisionMode::PhysicsRaycast || emitterData.collisionMode == EParticleCollisionMode::SceneDepth) && scene &&
+					raycastChecks < emitterData.maxCollisionChecksPerFrame)
 				{
+					++raycastChecks;
 					const vec3 rayDelta = nextPosWorld - prevPosWorld;
 					const f32 rayDist = glm::length(rayDelta);
 					if (rayDist > 0.0001f)
@@ -1330,6 +1477,7 @@ void Engine::ParticleSystem::UpdateEffectComponent(Scene* scene, ParticleEffectC
 						{
 							hasCollision = true;
 							hitNormal = hit.Hit.normal;
+							hitEntity = hit.Entity;
 							hitPoint = hit.Hit.point + hitNormal * emitterData.collisionRadius;
 							hitFraction = glm::clamp(hit.Hit.distance / rayDist, 0.0f, 1.0f);
 						}
@@ -1340,7 +1488,7 @@ void Engine::ParticleSystem::UpdateEffectComponent(Scene* scene, ParticleEffectC
 				{
 					if (inst.collisionEvents.size() < 128)
 					{
-						inst.collisionEvents.push_back({ hitPoint, hitNormal, stepVelWorld, p.age });
+						inst.collisionEvents.push_back({ hitPoint, hitNormal, stepVelWorld, p.age, hitEntity });
 					}
 
 					p.bounceCount++;
@@ -1400,7 +1548,8 @@ void Engine::ParticleSystem::UpdateEffectComponent(Scene* scene, ParticleEffectC
 			const f32 t = p.GetNormalizedAge();
 			// 메시→파티클 표면 입자는 풀린 뒤(나이는 풀린 순간부터) colorBlendTime 동안 표면 색에서 수명 색으로 넘어간다.
 			p.color = surfaceColorBlend > 0.0f ? glm::mix(p.tint, emitterData.EvaluateColor(t), glm::clamp(p.age / surfaceColorBlend, 0.0f, 1.0f)) : emitterData.EvaluateColor(t);
-			p.size = emitterData.EvaluateSize(t) * (edgeMode ? inst.edgeSizeScale : 1.0f);
+			p.color *= effectComp.colorScale;
+			p.size = emitterData.EvaluateSize(t) * (edgeMode ? inst.edgeSizeScale : 1.0f) * effectComp.sizeScale;
 			p.scale3D = vec3(p.size.x, p.size.y, (p.size.x + p.size.y) * 0.5f);
 
 			if (emitterData.alignToVelocity)
@@ -1428,12 +1577,14 @@ void Engine::ParticleSystem::UpdateEffectComponent(Scene* scene, ParticleEffectC
 		auto& inst = effectComp.instances[eIdx];
 		if (!emitterData.enabled) continue;
 
-		if (emissionDelta(emitterData, inst) > 0.0f && emitterData.triggerMode == EParticleEmitterTrigger::OnParentCollision)
+		const bool eventTrigger = emitterData.triggerMode == EParticleEmitterTrigger::OnParentCollision || emitterData.triggerMode == EParticleEmitterTrigger::OnParentDeath;
+		if (eventTrigger && emissionDelta(emitterData, inst) > 0.0f)
 		{
 			const int32 pIdx = emitterData.parentEmitterIndex;
 			if (pIdx >= 0 && pIdx < static_cast<int32>(emitters.size()) && pIdx != static_cast<int32>(eIdx))
 			{
-				const auto& parentEvents = effectComp.instances[pIdx].collisionEvents;
+				const auto& parentInst = effectComp.instances[pIdx];
+				const auto& parentEvents = emitterData.triggerMode == EParticleEmitterTrigger::OnParentDeath ? parentInst.deathEvents : parentInst.collisionEvents;
 				for (const auto& ev : parentEvents)
 				{
 					const uint32 burst = emitterData.triggerBurstCount;
@@ -1801,6 +1952,7 @@ void Engine::ParticleSystem::SubmitSceneParticles(Scene* scene, const CameraBuff
 				command.material = material;
 				command.state = inst.gpuState;
 				command.count = inst.gpuCount;
+				command.worldBounds = inst.gpuWorldBounds;
 				GpuParticleConstants& c = command.constants;
 				c.world = isWorldSpace ? mat4(1.0f) : transform.worldMatrix;
 				c.clock = vec4(inst.gpuClock, 0.0f, 0.0f, 0.0f);
@@ -1809,10 +1961,10 @@ void Engine::ParticleSystem::SubmitSceneParticles(Scene* scene, const CameraBuff
 				if (emitterData.alignToSurfaceDisk) flags |= GpuParticleSurfaceDisk;
 				if (emitterData.alignToVelocity) flags |= GpuParticleAlignVelocity;
 				const f32 colorBlend = inst.surfaceEdge ? inst.surfaceEdge->colorBlendTime : 0.0f;
-				c.sizeFlags = vec4(inst.edgeSizeScale, colorBlend, 0.0f, static_cast<f32>(flags));
+				c.sizeFlags = vec4(inst.edgeSizeScale * effectComp.sizeScale, colorBlend, 0.0f, static_cast<f32>(flags));
 				c.sizeStartEnd = vec4(emitterData.sizeStart, emitterData.sizeEnd);
-				c.colorStart = emitterData.colorStart;
-				c.colorEnd = emitterData.colorEnd;
+				c.colorStart = emitterData.colorStart * effectComp.colorScale;
+				c.colorEnd = emitterData.colorEnd * effectComp.colorScale;
 				c.subUV = vec4(static_cast<f32>(emitterData.subUVColumns), static_cast<f32>(emitterData.subUVRows), emitterData.subUVCycles, static_cast<f32>(pickingId));
 				for (uint32 i = 0; i < 32; ++i)
 				{

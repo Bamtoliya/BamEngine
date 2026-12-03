@@ -2,6 +2,15 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-03] 파티클 상호작용 후속 1~5단계
+
+- 1단계 결함·계약 정리: 수명이 다한 입자의 사망 이벤트를 `OnParentDeath` 자식에 연결하고, 레이캐스트 충돌에 프레임당 상한(`maxCollisionChecksPerFrame`)을 두었다. 이벤트 자식이 있는 이미터는 CPU로 돈다. 파티클·복합 VFX가 붙은 계층 루트의 히트스톱 배율을 따르고, 소켓 부착 대상도 루트 탐색에 포함한다. 액션 타임라인의 파티클 종료 판정을 재생 길이·`stopEmission` 기준으로 고쳤다.
+- 2단계 제어 API: 그래프 노드 `VFX.SpawnParticleEffect`·`AttachToSocket`·`StopVFX`·`SetPlayRate`·`SetParameters`와 컴포넌트의 방출·색·크기 배율을 추가했다. GPU 방출 배율은 Compute가 입자 번호 난수로 솎아낸다. 복합 VFX 트랙은 CPU로 돌려 기존에 GPU 이미터가 보이지 않던 문제를 없앴다.
+- 3단계 규모 관리: 프로젝트 설정의 CPU 입자 예산(넘으면 새 방출 중지, 0.5초 유효)과 시뮬레이션 거리(무한 반복 이펙트·반복 복합 VFX 정지), GPU 이미터의 보수적 월드 경계와 절두체 컬링을 추가했다. 지표 패널에 정지 수·예산 도달을 표시한다.
+- 4단계 충돌 이벤트: 이미터 옵션 `sendCollisionEvents`·`maxCollisionEventsPerFrame`으로 `Particle.Collision`을 이펙트 엔티티의 `EventBindingComponent`에 보낸다(값 속력, 상대 맞은 엔티티, 위치 충돌 지점). 순회가 끝난 뒤 복사본으로 보내며, 그래프 노드 `EventBinding.GetPosition`·`GetValue`·`GetOther`로 읽는다.
+- 5단계 GPU 충돌: GPU 바닥 평면이 튕김·미끄러짐·멈춤·소멸과 로컬 시뮬레이션을 CPU와 같은 식으로 처리한다. 새 모드 `SceneDepth`는 같은 장면을 그린 지난 프레임 G-Buffer(t0·t1·t4, space3)와 카메라로 충돌하며, CPU로 돌면 레이캐스트로 대신한다. `GpuParticleSpawnConstants`는 416바이트가 됐다.
+- 세부 설계·한계는 [파티클 계획 7절](ParticleAndEffectSystemPlan.md), 바인딩은 `Shader/BINDING_LAYOUT.md`에 기록했다. 사용자가 1·2단계 빌드를 확인했다. 3~5단계 빌드, 셰이더 컴파일, `GraphExecutionCheck`, 실행 검증은 하지 않았고 계획 7.6절에 13개 항목으로 남겼다. 로캘 JSON은 재생성하지 않았다.
+
 ### [2026-12-03] TerrainDataCheck와 ReflectionInspectorCheck 실패 수정
 
 - `TerrainDataCheck`의 저지대·정상 검사 정점과 경사 계산에 쓰이는 이웃의 높이를 맞춰 `Water`와 정상 레이어를 평탄한 지점에서 검사한다. [L6 지형 계획](TerrainLandscapeAdvancementPlan.md)

@@ -25,6 +25,8 @@ private:
     int32 m_DraftStreamingBudget = 0;
     int32 m_DraftMeshToParticlesMaxParticles = 0;
     int32 m_DraftMeshToParticlesMaxConcurrent = 0;
+    int32 m_DraftParticleMaxCpuParticles = 0;
+    int32 m_DraftParticleSimulationDistance = 0;
 
     string m_DraftProjectName;
     string m_DraftStartupScenePath;

@@ -1,7 +1,7 @@
 ﻿#include "gpuParticle.hlsli"
 
 // GPU 입자 생성·적분(칸마다 한 스레드). 생성은 ParticleSystem::SpawnEffectParticle의 GPU판이고(난수는 (시드, 입자 번호) 해시라 배치는 CPU와 다르다),
-// 적분은 CPU UpdateEffectComponent와 같은 식이다(중력, 바람 쪽 항력, 와류, 바닥 아래 죽이기).
+// 적분은 CPU UpdateEffectComponent와 같은 식이다(중력, 바람 쪽 항력, 와류, 바닥·화면 깊이 충돌과 같은 응답).
 // - 즉시 교체(Hold): 칸 i = 입자 i, 시계 0에 모두 태어난다. 풀리기 전에는 매 프레임 지금 포즈로 다시 써서 스킨드 캐릭터를 따라가고,
 //   풀린 뒤에는 풀린 순간의 위치에서 적분한다. 풀리는 시각은 노이즈(UV)로 정한다(CPU 경계식과 같다).
 // - 연속 방출: k번째 입자는 방출률(또는 버스트)로 정해진 시각에 태어나 칸 k mod 칸 수를 차지한다. 칸의 주인이 바뀔 때만 생성값을 쓴다.
@@ -11,8 +11,12 @@ ByteAddressBuffer g_Surface : register(t6, space3);
 RWStructuredBuffer<GpuParticleState> g_State : register(u0, space3);
 Texture2D<float4> g_Noise : register(t0, space1);
 Texture2D<float4> g_Albedo : register(t1, space1);
+// 화면 깊이 충돌: 같은 장면을 그린 지난 프레임 G-Buffer(조명 패스와 같은 자리). 쓰지 않으면 비어 있다.
+Texture2D<float4> g_SceneDiffuse : register(t0, space3);
+Texture2D<float4> g_SceneNormal : register(t1, space3);
+Texture2D<float4> g_ScenePosition : register(t4, space3);
 
-// RenderCommands.h의 GpuParticleSpawnConstants(320바이트) 뒤에 뼈 행렬(뼈마다 3×4 행 3개)이 이어진다.
+// RenderCommands.h의 GpuParticleSpawnConstants(416바이트) 뒤에 뼈 행렬(뼈마다 3×4 행 3개)이 이어진다.
 cbuffer GpuParticleSpawnConstants : register(b0, space3)
 {
     float4x4 World;
@@ -28,7 +32,10 @@ cbuffer GpuParticleSpawnConstants : register(b0, space3)
     float4 WindStep;
     float4 CurlFloor;
     uint4 Counts;
-    uint4 Control;
+    uint4 Control;            // x 플래그, y 방출 비율(float 비트), z 충돌 응답
+    float4 Collision;         // x 반발, y 마찰, z 최소 튕김 속력, w 충돌 반경
+    float4x4 CollisionViewProj; // G-Buffer를 그린 지난 프레임 카메라
+    float4 CollisionCamera;   // xyz 그 카메라 위치, w 깊이 두께
     float4 Bones[768];
 };
 
@@ -39,7 +46,13 @@ static const uint FlagReset = 8u;
 static const uint FlagNoise = 16u;
 static const uint FlagAlbedo = 32u;
 static const uint FlagCurl = 64u;
-static const uint FlagFloorKill = 128u;
+static const uint FlagFloor = 128u;
+static const uint FlagSceneDepth = 256u;
+// EParticleCollisionResponse와 같은 순서
+static const uint ResponseBounce = 0u;
+static const uint ResponseSlide = 1u;
+static const uint ResponseDie = 2u;
+static const uint ResponseStop = 3u;
 static const uint ShapeSphere = 1u;
 static const uint ShapeBox = 2u;
 static const uint ShapeMeshSurface = 3u;
@@ -254,6 +267,73 @@ float3 CurlNoise(float3 position, float frequency, float strength)
     return float3(curlX, curlY, curlZ) * strength;
 }
 
+// 화면 깊이 충돌: next가 지난 프레임에 보이던 표면 바로 뒤(반경 + 두께 안)에 있고 표면 쪽으로 움직이면 그 표면에 닿은 것으로 본다.
+// 화면 밖·하늘·가려진 표면 뒤는 판정하지 않으므로 입자가 통과한다.
+bool FindSceneDepthHit(float3 next, float3 moveVelocity, out float3 hitPoint, out float3 normal)
+{
+    hitPoint = next;
+    normal = float3(0.0f, 1.0f, 0.0f);
+    const float4 clip = mul(CollisionViewProj, float4(next, 1.0f));
+    if (clip.w <= 0.0f) return false;
+    const float2 uv = clip.xy / clip.w * float2(0.5f, -0.5f) + 0.5f;
+    if (any(uv < 0.0f) || any(uv >= 1.0f)) return false;
+    uint width, height;
+    g_ScenePosition.GetDimensions(width, height);
+    const int3 pixel = int3(int2(uv * float2(width, height)), 0);
+    if (g_SceneDiffuse.Load(pixel).a < 0.01f) return false; // 하늘(조명 패스와 같은 판정)
+    const float3 encoded = g_SceneNormal.Load(pixel).xyz * 2.0f - 1.0f;
+    if (dot(encoded, encoded) < 1e-4f) return false;
+    normal = normalize(encoded);
+    if (dot(moveVelocity, normal) >= 0.0f) return false; // 표면에서 멀어지는 중
+    const float3 surface = g_ScenePosition.Load(pixel).xyz;
+    const float3 ray = surface - CollisionCamera.xyz;
+    const float rayLength = length(ray);
+    if (rayLength <= 1e-4f) return false;
+    const float behind = dot(next - surface, ray / rayLength) + Collision.w; // 반경만큼 앞에서 닿는다
+    if (behind <= 0.0f || behind > Collision.w + CollisionCamera.w) return false;
+    hitPoint = surface + normal * Collision.w;
+    return true;
+}
+
+// CPU UpdateEffectComponent의 충돌 응답과 같은 식. stepVelocity·next·hitPoint는 월드이고, 속도는 시뮬레이션 공간으로 돌려 쓴다. 지우면 false.
+bool RespondToCollision(inout GpuParticleState p, inout float3 next, float3 hitPoint, float3 normal, float hitFraction, float3 stepVelocity, float dt, bool worldSpace)
+{
+    const uint response = Control.z;
+    if (response == ResponseDie)
+    {
+        p.Lifetime = 0.0f; // Index는 두어 연속 방출이 같은 입자를 다시 만들지 않게 한다
+        return false;
+    }
+    if (response == ResponseStop)
+    {
+        p.Velocity = 0.0f;
+        next = hitPoint;
+        return true;
+    }
+    const float vn = dot(stepVelocity, normal);
+    if (response == ResponseBounce)
+    {
+        next = hitPoint;
+        if (vn < 0.0f)
+        {
+            float bounce = -vn * Collision.x;
+            if (bounce < Collision.z) bounce = 0.0f;
+            const float3 velocity = (stepVelocity - vn * normal) * saturate(1.0f - Collision.y) + bounce * normal;
+            p.Velocity = worldSpace ? velocity : mul((float3x3)InvWorld, velocity);
+            next = hitPoint + velocity * dt * (1.0f - hitFraction);
+        }
+        return true;
+    }
+    // ResponseSlide
+    if (vn < 0.0f)
+    {
+        const float3 velocity = (stepVelocity - vn * normal) * saturate(1.0f - Collision.y * dt);
+        p.Velocity = worldSpace ? velocity : mul((float3x3)InvWorld, velocity);
+    }
+    next = hitPoint;
+    return true;
+}
+
 // 이번 단계(시계 clock - dt ~ clock) 중 입자가 움직인 구간만큼 CPU 적분(UpdateEffectComponent)과 같은 순서로 적분한다.
 // 멈춘 입자는 움직이지 않고, 이번 단계 안에서 태어나거나 풀린 입자는 그 순간부터만 적분한다.
 void Integrate(inout GpuParticleState p, float clock, uint flags)
@@ -275,12 +355,24 @@ void Integrate(inout GpuParticleState p, float clock, uint flags)
         const float scroll = age * CurlFloor.z;
         moveVelocity += CurlNoise(previous + float3(0.3f, 0.15f, 0.2f) * scroll, CurlFloor.y, CurlFloor.x);
     }
-    const float3 next = previous + moveVelocity * dt;
-    if ((flags & FlagFloorKill) != 0u && next.y < CurlFloor.w && (previous.y >= CurlFloor.w || moveVelocity.y < 0.0f))
+    float3 next = previous + moveVelocity * dt;
+    float3 hitPoint = next;
+    float3 normal = float3(0.0f, 1.0f, 0.0f);
+    float hitFraction = 0.0f; // 화면 깊이는 닿은 순간을 모르므로 단계 처음에 닿은 것으로 본다
+    bool hit = false;
+    if ((flags & FlagFloor) != 0u && next.y < CurlFloor.w && (previous.y >= CurlFloor.w || moveVelocity.y < 0.0f))
     {
-        p.Lifetime = 0.0f; // Index는 두어 연속 방출이 같은 입자를 다시 만들지 않게 한다
-        return;
+        const float dy = next.y - previous.y;
+        hitFraction = abs(dy) > 0.0001f ? saturate((CurlFloor.w - previous.y) / dy) : 0.0f;
+        hitPoint = lerp(previous, next, hitFraction);
+        hitPoint.y = CurlFloor.w;
+        hit = true;
     }
+    else if ((flags & FlagSceneDepth) != 0u)
+    {
+        hit = FindSceneDepthHit(next, moveVelocity, hitPoint, normal);
+    }
+    if (hit && !RespondToCollision(p, next, hitPoint, normal, hitFraction, moveVelocity, dt, worldSpace)) return;
     p.Position = worldSpace ? next : mul(InvWorld, float4(next, 1.0f)).xyz;
 }
 
@@ -321,6 +413,8 @@ void main(uint3 dispatchId : SV_DispatchThreadID)
         {
             const float birth = Emission.z > 0.0f ? Emission.x + (particle + 1u) / Emission.z : Emission.x + (particle / Counts.z + 1u) * Emission.w;
             state = Spawn(particle, birth, flags);
+            // 방출 비율(Control.y): 솎아낸 입자는 빈 칸으로 두되 Index는 남겨 같은 입자를 다시 판정하지 않는다.
+            if (Random(particle, 9u) >= asfloat(Control.y)) state.Lifetime = 0.0f;
         }
     }
     // 즉시 교체: 풀리기 전에는 지금 포즈로 다시 쓴다(추종). 풀린 뒤에는 남은 위치에서 적분한다.

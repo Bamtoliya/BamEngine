@@ -102,7 +102,7 @@ private: //Entity Render
 	EResult RenderSkinnedMeshes(f32 dt, vector<SkinnedDrawCommand>& commands, ERenderSortType sortType, RenderPass* renderPass);
 	EResult RenderSprite(f32 dt, vector<SpriteDrawCommand>& commands, ERenderSortType sortType, RenderPass* renderPass);
 	EResult RenderDynamicGeometry(const vector<DynamicGeometryDrawCommand>& commands, RenderPass* renderPass);
-	EResult RenderGpuParticles(const vector<GpuParticleDrawCommand>& commands, RenderPass* renderPass);
+	EResult RenderGpuParticles(const vector<GpuParticleDrawCommand>& commands, RenderPass* renderPass, const Frustum* frustum = nullptr);
 	// 이번 프레임에 제출된 GPU 입자 생성 Compute를 패스보다 먼저 실행한다(버퍼마다 한 번).
 	void DispatchGpuParticleUpdates();
 	EResult RenderUIImages(const vector<UIImageDrawCommand>& commands, RenderPass* renderPass, uint32 width, uint32 height);
@@ -128,6 +128,9 @@ public: //Entity Submit
 	void SubmitGpuParticleUpdate(GpuParticleUpdateCommand command);
 	void SubmitGpuParticles(GpuParticleDrawCommand command, RenderPassID passID);
 	bool SupportsGpuParticles() const;
+	// 화면 깊이 파티클 충돌의 원본. 장면마다 처음 등록한 뷰포트의 G-Buffer(디퓨즈·법선·위치 이름)와 그것을 그린 카메라를 다음 프레임 Compute가 읽는다
+	// (Compute가 모든 패스보다 먼저 돌아 이번 프레임 G-Buffer는 아직 없다).
+	void SetParticleCollisionView(const class Scene* scene, const CameraBuffer& camera, const wstring& diffuse, const wstring& normal, const wstring& position);
 	void SubmitDynamicGeometry(DynamicGeometryDrawCommand command, RenderPassID passID);
 	void SubmitUIImage(const UIImageDrawCommand& command, RenderPassID passID);
 	bool HasDrawCommands(RenderPassID passID) const;
@@ -238,6 +241,15 @@ private: //ECS Based Render Queue
 	class RHIPipeline* m_GpuParticleSpawnPipeline = { nullptr };
 	class RHIBuffer* m_GpuParticleEmptySurface = { nullptr }; // 표면 표가 없는 이미터용(Compute의 t6 자리를 채운다)
 	bool m_GpuParticlesFailed = false; // 셰이더·파이프라인을 만들지 못하면 GPU 입자를 그리지 않는다
+	struct ParticleCollisionView
+	{
+		const class Scene* scene = nullptr;
+		wstring diffuse, normal, position;
+		mat4 viewProj{ 1.0f };
+		vec3 cameraPosition{ 0.0f };
+	};
+	vector<ParticleCollisionView> m_ParticleCollisionViews;        // 지난 프레임에 그린 G-Buffer(이번 Compute가 읽는다)
+	vector<ParticleCollisionView> m_PendingParticleCollisionViews; // 이번 프레임에 그릴 G-Buffer(다음 Compute가 읽는다)
 	map<RenderPassID, vector<DynamicGeometryDrawCommand>> m_DynamicGeometryDrawCommands;
 	map<RenderPassID, vector<UIImageDrawCommand>> m_UIImageDrawCommands;
 private:

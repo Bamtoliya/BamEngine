@@ -166,6 +166,10 @@ void RenderMetricsWidget::DrawDetails() const
         ImGui::TextUnformatted(LOCAL_FMT("Metrics.SpriteRender", m_SpriteStats.cpuMs, m_SpriteStats.instances, m_SpriteStats.draws).c_str());
         if (m_ParticleStats.gpuParticles > 0)
             ImGui::TextUnformatted(LOCAL_FMT("Metrics.GpuParticles", m_ParticleStats.gpuParticles, m_SpriteStats.gpuInstances, m_SpriteStats.gpuDraws).c_str());
+        if (m_ParticleStats.culledEffects > 0)
+            ImGui::TextUnformatted(LOCAL_FMT("Metrics.ParticleCulled", m_ParticleStats.culledEffects).c_str());
+        if (m_ParticleStats.budgetLimited)
+            ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.2f, 1.0f), "%s", LOCAL_CSTR("Metrics.ParticleBudgetLimited"));
     }
 
     if (Engine::RaytracingSceneManager::IsCreated() && Engine::RaytracingSceneManager::Get().GetLastStats().TopLevelCount > 0)

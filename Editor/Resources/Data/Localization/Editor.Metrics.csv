@@ -114,6 +114,8 @@ Metrics,ParticleCount,Live particles: {},살아 있는 입자: {}
 Metrics,ParticleCpu,CPU simulate: {:.2f} ms · submit: {:.2f} ms,CPU 시뮬레이션: {:.2f} ms · 제출: {:.2f} ms
 Metrics,SpriteRender,Sprite draw (CPU): {:.2f} ms · {} instances · {} draws,스프라이트 그리기(CPU): {:.2f} ms · 인스턴스 {}개 · 그리기 {}회
 Metrics,GpuParticles,GPU particles: {} slots · {} instances · {} draws,GPU 입자: 칸 {}개 · 인스턴스 {}개 · 그리기 {}회
+Metrics,ParticleCulled,Paused by distance: {} emitters/effects,거리 때문에 멈춘 이미터·이펙트: {}개
+Metrics,ParticleBudgetLimited,CPU particle budget reached: new emission is paused.,CPU 입자 예산에 도달해 새 방출을 멈췄습니다.
 Metrics,StreamingStats,Resource streaming:,리소스 스트리밍:
 Metrics,StreamingUnmet,Limited by the budget: {},한도 때문에 줄인 수: {}
 Metrics,StreamingWork,Loading: {} · Loaded: {} · Reduced: {},읽는 중: {} · 읽음: {} · 내림: {}

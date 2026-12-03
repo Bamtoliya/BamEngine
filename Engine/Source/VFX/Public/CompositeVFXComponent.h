@@ -104,6 +104,10 @@ namespace Engine
 
 		PROPERTY(EDITABLE, CATEGORY("CATEGORY_RENDER"), DISPLAY_NAME("PROP_GRAVITY_MULTIPLIER"))
 		f32 gravityMultiplier = 1.0f;
+		// 게임플레이 인스턴스 배율(런타임 값). 모든 파티클 트랙에 넘긴다(ParticleEffectComponent의 같은 이름 필드 참고).
+		f32 emissionScale = 1.0f;
+		vec4 colorScale = vec4(1.0f);
+		f32 sizeScale = 1.0f;
 
 		f32 prevTime = 0.0f;
 		bool isFinished = false;

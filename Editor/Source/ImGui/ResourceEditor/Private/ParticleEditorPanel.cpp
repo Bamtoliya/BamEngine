@@ -838,9 +838,7 @@ void ParticleEditorPanel::DrawTimeline()
 			m_SelectedEmitterIndex == static_cast<int>(i),
 			bounded ? EditorUI::TimelineRowKind::Interval : EditorUI::TimelineRowKind::OpenEnd });
 		rows.back().ParticleTiming = EditorUI::ParticleTimelineTiming{
-			emitter.lifetimeMin, emitter.lifetimeMax, effect->GetPlaybackDuration(), !continuous, emitter.enabled,
-			emitter.triggerMode == Engine::EParticleEmitterTrigger::Continuous ||
-				emitter.triggerMode == Engine::EParticleEmitterTrigger::OnParentCollision };
+			emitter.lifetimeMin, emitter.lifetimeMax, effect->GetPlaybackDuration(), !continuous, emitter.enabled, true };
 	}
 	m_TimelineMarks = EditorUI::CollectTimelineRowBoundaries(rows);
 	m_TimelineSelectedStart = EditorUI::SelectedTimelineRowStart(rows);

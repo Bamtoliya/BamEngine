@@ -1039,8 +1039,10 @@ entt::entity Engine::SpawnActionTimelineParticle(Scene& scene, const ResourceHan
 bool Engine::IsActionTimelineParticleFinished(const ParticleEffectComponent& particle)
 {
 	const auto* asset = particle.effectHandle.Get();
-	if (!asset || asset->GetPlaybackDuration() <= 0.0f || asset->GetEmitters().empty()) return true;
-	if (particle.instances.empty() || particle.instances.front().elapsedTime < asset->GetPlaybackDuration()) return false;
+	if (!asset || asset->GetEmitters().empty()) return true;
+	if (!particle.stopEmission && asset->GetPlaybackDuration() <= 0.0f) return true;
+	// 방출을 멈춘(stopEmission) 이펙트는 재생 길이와 무관하게 남은 입자가 사라지면 끝이다(길이 0인 무한 이펙트 포함).
+	if (particle.instances.empty() || (!particle.stopEmission && particle.instances.front().elapsedTime < asset->GetPlaybackDuration())) return false;
 	return std::none_of(particle.instances.begin(), particle.instances.end(), [](const ParticleEmitterInstance& emitter)
 	{
 		return !emitter.particles.empty() || emitter.gpuVisible;
