@@ -19,6 +19,8 @@ struct VS_OUTPUT
     float4 Color : COLOR0;
     nointerpolation float PickingId : TEXCOORD5;
     float Jacobian : TEXCOORD6;
+    nointerpolation float2 WaveShading : TEXCOORD8;
+    float2 RestXZ : TEXCOORD9;
 };
 
 VS_OUTPUT main(VS_INPUT input, uint instanceId : SV_InstanceID)
@@ -38,5 +40,7 @@ VS_OUTPUT main(VS_INPUT input, uint instanceId : SV_InstanceID)
     output.Color = float4(input.Color.rgb, 1.0f);
     output.PickingId = instance.PickingData.x;
     output.Jacobian = lerp(1.0f, wave.Jacobian, edgeWeight * 0.55f);
+    output.WaveShading = float2(commonData.Time, 0.0f);
+    output.RestXZ = origin.xz;
     return output;
 }

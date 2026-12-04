@@ -54,7 +54,8 @@ float4 main(PS_INPUT input, bool frontFace : SV_IsFrontFace) : SV_TARGET
     float3 worldNormal = N;
     if (WATER_MICRO_NORMALS && (gMaterial.materialFlags & 0x02u) != 0u)
     {
-        const float3 ripple = SampleWaveNormal(g_NormalMap, g_MaterialSampler, worldUV, time);
+        const float3 ripple = SampleWaveNormal(g_NormalMap, g_MaterialSampler, worldUV, time,
+            IsBC5MaterialTexture(gMaterial.materialFlags, 1u));
         worldNormal = normalize(lerp(N, mul(ripple, TBN), 0.35f));
     }
 

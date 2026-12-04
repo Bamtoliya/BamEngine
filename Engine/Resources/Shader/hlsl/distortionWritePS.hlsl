@@ -1,5 +1,11 @@
 // 디스토션 V2: 반투명 메시·파티클·트레일이 UV 오프셋 버퍼(R16G16_FLOAT)에 Additive(One/One)로 왜곡 오프셋을 누적 기록한다.
 #include "common.hlsli"
+#include "shading_flags.hlsli"
+
+cbuffer DistortionMaterial : register(b0, space3)
+{
+	uint MaterialFlags;
+};
 
 struct PS_INPUT
 {
@@ -26,8 +32,8 @@ float2 main(PS_INPUT input) : SV_TARGET0
 	const float edgeFade = widthFade * lengthFade;
 
 	// 노멀맵 텍스처(RG 편차 + B>0.5)는 그대로 방향 벡터로 쓰고, 흑백 노이즈/마스크 텍스처는 시간 기반 파동 방향을 생성한다.
-	const bool isNormalMap = (texSample.b > 0.5f) &&
-		((abs(texSample.r - texSample.b) + abs(texSample.g - texSample.b)) > 0.08f);
+	const bool isNormalMap = IsBC5MaterialTexture(MaterialFlags, 0u) ||
+		((texSample.b > 0.5f) && ((abs(texSample.r - texSample.b) + abs(texSample.g - texSample.b)) > 0.08f));
 
 	float2 dir;
 	float mask;

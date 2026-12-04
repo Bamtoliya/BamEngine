@@ -472,7 +472,7 @@ wstring PostProcessPipeline::Execute(f32 dt, const wstring& inputRT, bool useFXA
 		effect->SetSceneInputs(sceneInputs);
 		const EResult result = effect->SubmitPass(dt, m_PassIDs[slot], currentRT);
 		effect->SetSceneInputs(nullptr);
-		if (IsFailure(result))
+		if (!IsSuccess(result))
 			continue;
 
 		currentRT = writeRT;

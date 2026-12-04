@@ -127,6 +127,10 @@ DX12 Deferred의 별도 후처리인 `Volumetric Atmosphere`는 G-Buffer 거리�
 | `LayerBottomAltitude`, `LayerHeight` | 사용 | 구름층 고도와 두께(m). 월드 Y=0이 지표 |
 | `CloudCoverage`, `CloudDensity` | 사용 | 구름 양과 농도 |
 | `WeatherMapSize`, `ShapeNoiseSize`, `DetailNoiseSize` | 사용 | 노이즈 크기(m). 역수로 변환 |
+| `WeatherMapClearThreshold` | 사용 | 0에서는 날씨맵 마스크를 끈다. 양수에서는 날씨맵 R이 임계값 이하인 영역의 구름 밀도를 0으로 만들고, 임계값 위 0.08 범위에서 부드럽게 전환한다. 화면과 IBL, 지면 구름 그림자에서 공유한다. |
+| `DetailErosionStrength` | 사용 | 구름 가장자리를 깎는 디테일 침식의 배율. 1은 기존 강도, 0은 침식 샘플 생략 |
+| `VerticalShapeStrength` | 사용 | 구름층 안에서 밀도가 약한 곳의 밑면은 높이고 윗면은 낮춘다. 짙은 곳은 밑면이 낮게 유지되고 윗면이 솟는다. 기본값 0. |
+| `AmbientOcclusionStrength` | 사용 | 기존 밀도 샘플로 내부 차광을 근사해 화면·IBL의 앰비언트 산란을 줄인다. 기본값 0. |
 | `WindDirection`, `WindSpeed`, `MorphSpeed` | 사용 | 이동과 형태 변화 |
 | `CloudAlbedo`, `ExtinctionFactor`, `PowderExtinction` | 사용 | 음영 |
 | `TracingMaxDistance` | 조건부 | 구름층 진입점부터 추적할 거리다. 추적 길이는 최대 25km이고 카메라 기준 30km에서 종료한다 |

@@ -5,6 +5,8 @@
 #include "fog.hlsli"
 #undef BAM_FOG_NO_GLOBAL_BUFFER
 #include "aerialPerspective.hlsli"
+#include "normalMapDecode.hlsli"
+#include "shading_flags.hlsli"
 
 struct WaterLightingData
 {
@@ -136,13 +138,13 @@ bool WaterVisibleFace(bool frontFace, float restWaterLevel)
     return frontFace != underwater;
 }
 
-float3 SampleWaveNormal(Texture2D normalMap, SamplerState materialSampler, float2 worldXZ, float time)
+float3 SampleWaveNormal(Texture2D normalMap, SamplerState materialSampler, float2 worldXZ, float time, bool isBC5)
 {
     const float2 uv = worldXZ * 1.5f;
     const float2 scrollA = uv + float2(0.04f, 0.03f) * (time * 0.8f);
     const float2 scrollB = uv * 1.5f + float2(-0.03f, 0.045f) * (time * 0.8f);
-    const float3 a = normalMap.Sample(materialSampler, scrollA).xyz * 2.0f - 1.0f;
-    const float3 b = normalMap.Sample(materialSampler, scrollB).xyz * 2.0f - 1.0f;
+    const float3 a = DecodeTangentNormal(normalMap.Sample(materialSampler, scrollA).xyz, isBC5);
+    const float3 b = DecodeTangentNormal(normalMap.Sample(materialSampler, scrollB).xyz, isBC5);
     return normalize(float3(a.xy + b.xy, max(a.z * b.z, 0.1f)));
 }
 

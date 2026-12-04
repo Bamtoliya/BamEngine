@@ -26,5 +26,6 @@ ConstantBuffer<DecalParams> gDecal : register(b1, space3);
 static const uint DECAL_HAS_BASE_COLOR_TEXTURE = 1u << 0u;
 static const uint DECAL_HAS_NORMAL_TEXTURE     = 1u << 1u;
 static const uint DECAL_HAS_PBR_TEXTURE        = 1u << 2u;
+static const uint DECAL_NORMAL_TEXTURE_BC5     = 1u << 3u;
 
 #endif

@@ -2,6 +2,7 @@
 // 쓰기 마스크가 RGB라 각 타깃의 a(하늘 판정·셰이딩 플래그·AO)는 그대로 남고, 출력 알파는 섞는 비율로만 쓰인다.
 #include "shading_flags.hlsli"
 #include "decal.hlsli"
+#include "normalMapDecode.hlsli"
 
 Texture2D gPosition : register(t0, space3);   // G-Buffer 위치
 Texture2D gNormalCopy : register(t1, space3); // 데칼을 그리기 전 G-Buffer 법선(a에 셰이딩 플래그)
@@ -92,7 +93,8 @@ PS_OUTPUT main(PS_INPUT input)
 		float3 bitangent = cross(surfaceNormal, tangent);
 		if (dot(bitangent, gDecal.AxisY) < 0.0f)
 			bitangent = -bitangent;
-		const float3 tangentNormal = gNormalMap.SampleGrad(gDecalSampler, uv, uvDx, uvDy).xyz * 2.0f - 1.0f;
+		const float3 tangentNormal = DecodeTangentNormal(gNormalMap.SampleGrad(gDecalSampler, uv, uvDx, uvDy).xyz,
+			(gDecal.TextureFlags & DECAL_NORMAL_TEXTURE_BC5) != 0u);
 		const float3 mapped = tangentNormal.x * tangent + tangentNormal.y * bitangent + tangentNormal.z * surfaceNormal;
 		if (dot(mapped, mapped) > 1e-6f)
 		{

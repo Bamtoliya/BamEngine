@@ -21,9 +21,13 @@ struct VolumetricCloudData
     float MorphSpeed;
     float PowderExtinction;
     uint EnableClouds;
-    float _pad0;
+    float DetailErosionStrength;
     
-    float4 _pad1[3];
+    float WeatherMapClearThreshold;
+    float VerticalShapeStrength;
+    float AmbientOcclusionStrength;
+    float _pad1;
+    float4 _pad2[2];
 };
 
 static const float CLOUD_PI = 3.14159265359f;
@@ -85,9 +89,9 @@ float HenyeyGreensteinPhase(float cosAngle, float g)
     return (1.0f - g2) / (4.0f * CLOUD_PI * pow(max(1.0f + g2 - 2.0f * g * cosAngle, 0.0001f), 1.5f));
 }
 
-float CumulusHeightGradient(float h, float cloudTop, float baseNoise)
+float CumulusHeightGradient(float h, float cloudBase, float cloudTop, float baseNoise)
 {
-    float baseCut = smoothstep(0.0f, 0.15f, h);
+    float baseCut = smoothstep(cloudBase, cloudBase + 0.15f, h);
     // 약한 형상은 윗면에서 먼저 옅어지고, 짙은 봉우리는 밀도를 더 높은 곳까지 유지한다.
     float topFadeStart = cloudTop * lerp(0.50f, 0.75f, smoothstep(0.35f, 0.65f, baseNoise));
     float topRound = 1.0f - smoothstep(topFadeStart, cloudTop, h);
@@ -106,36 +110,51 @@ float SampleCloudDensity(
     if (h <= 0.005f || h >= 0.995f) return 0.0f;
     float3 relPos = float3(pos.x, dist - layerBottom, pos.z);
     float3 advectedPos = relPos - windOffset;
+    float2 weatherUV = advectedPos.xz * cloud.WeatherScale;
+    float4 weather = weatherMapTex.SampleLevel(smp, weatherUV, 0);
+    float weatherMask = 1.0f;
+    if (cloud.WeatherMapClearThreshold > 0.0f)
+    {
+        if (weather.r <= cloud.WeatherMapClearThreshold) return 0.0f;
+        weatherMask = smoothstep(cloud.WeatherMapClearThreshold, cloud.WeatherMapClearThreshold + 0.08f, weather.r);
+    }
     float3 shapeCoord = advectedPos * cloud.ShapeScale;
     float phase = time * cloud.MorphSpeed;
     float3 evolutionCoord = shapeCoord * 0.25f + phase * float3(0.11f, 0.07f, 0.13f);
     float4 evolution = baseShapeTex.SampleLevel(smp, evolutionCoord, 0);
-    float2 weatherUV = advectedPos.xz * cloud.WeatherScale;
-    float4 weather = weatherMapTex.SampleLevel(smp, weatherUV, 0);
     float growth = (evolution.r - 0.5f) * 0.5f;
     float localCoverage = saturate(weather.r * (cloud.CloudCoverage * 1.6f) + growth);
     if (cloud.CloudCoverage <= 0.0f || localCoverage <= 0.04f) return 0.0f;
     float cloudTop = max(weather.g, 0.5f);
-    if (h >= cloudTop) return 0.0f;
+    const float peakRise = (1.0f - cloudTop) * (0.65f * cloud.VerticalShapeStrength);
+    if (h >= cloudTop + peakRise) return 0.0f;
     float3 warp = (evolution.gba - 0.5f) * 0.15f;
     float baseNoise = baseShapeTex.SampleLevel(smp, shapeCoord + warp, 0).r;
-    float baseShape = baseNoise * CumulusHeightGradient(h, cloudTop, baseNoise);
+    float cloudBase = 0.0f;
+    if (cloud.VerticalShapeStrength > 0.0f)
+    {
+        const float core = smoothstep(0.48f, 0.85f, lerp(evolution.r, baseNoise, 0.65f));
+        cloudBase = (1.0f - core) * (0.18f * cloud.VerticalShapeStrength);
+        cloudTop += lerp(-cloudTop * (0.20f * cloud.VerticalShapeStrength), peakRise, core);
+    }
+    float baseShape = baseNoise * CumulusHeightGradient(h, cloudBase, cloudTop, baseNoise);
     // 낮은 밀도가 뭉게구름 덩어리 사이를 잇지 않도록 기본 형상을 더 깊게 깎는다.
     float densityCutoff = (1.0f - localCoverage) * 0.60f;
     float cloudShape = saturate((baseShape - densityCutoff) / (1.0f - densityCutoff));
     if (cloudShape <= 0.0f) return 0.0f;
     // 가중치가 0이면 디테일 텍스처 샘플링을 건너뛴다.
-    if (detailWeight > 0.0f)
+    const float erosionWeight = detailWeight * cloud.DetailErosionStrength;
+    if (erosionWeight > 0.0f)
     {
         float3 detailCoord = advectedPos * cloud.DetailScale + warp * 2.0f;
         float3 detailNoise = baseShapeTex.SampleLevel(smp, detailCoord, 0).gba;
         float worley = dot(detailNoise, float3(0.625f, 0.25f, 0.125f));
         float erosion = (1.0f - worley) * 0.20f * (1.0f - cloudShape);
-        cloudShape = saturate(cloudShape - erosion * detailWeight);
+        cloudShape = saturate(cloudShape - erosion * erosionWeight);
     }
     // 실루엣 근처의 밀도를 부드럽게 0으로 줄인다.
     float edgeFade = smoothstep(0.0f, 0.15f, cloudShape);
-    return cloudShape * edgeFade * cloud.CloudDensity;
+    return cloudShape * edgeFade * cloud.CloudDensity * weatherMask;
 }
 
 float2 ComputeCloudSunTransmittance(
@@ -290,7 +309,9 @@ float4 RenderCloudLayer(
         float multipleWeight = MULTIPLE_SCATTERING_STRENGTH * (1.0f - lightTransmittance.x);
         float3 multipleScattering = sunLight * cloud.CloudAlbedo *
             (lightTransmittance.y * multiplePhase * multipleWeight);
-        float3 stepLight = singleScattering + multipleScattering + ambientLight;
+        // Local density approximates how much ambient light reaches the cloud interior.
+        const float ambientVisibility = lerp(1.0f, rcp(1.0f + 2.0f * sampleDensity), cloud.AmbientOcclusionStrength);
+        float3 stepLight = singleScattering + multipleScattering + ambientLight * ambientVisibility;
         if (moonEnabled)
         {
             const float2 moonTransmittance = ComputeCloudSunTransmittance(

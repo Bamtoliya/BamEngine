@@ -3,6 +3,8 @@
 #ifndef BAM_RAYTRACING_SURFACE_HLSLI
 #define BAM_RAYTRACING_SURFACE_HLSLI
 
+#include "normalMapDecode.hlsli"
+
 // 광선이 닿은 곳에서 표본 하나가 덮는 넓이에 맞는 밉
 float SelectMip(uint width, uint height, uint levels, float uvArea, float worldArea, float coneWidth)
 {
@@ -92,9 +94,9 @@ HitSurface LoadHitSurface(RaytracedInstance instance, uint primitiveIndex, float
 		{
 			const float3 T = tangent / tangentLength;
 			const float3x3 TBN = float3x3(T, cross(normal, T), normal);
-			const float4 normalSample = SampleInstanceTexture(instance.NormalTexture, uv, uvArea, worldArea, coneWidth);
-			const float3 tangentNormal = normalSample.xyz * 2.0f - 1.0f;
-			if (normalSample.z > 0.45f && abs(length(tangentNormal) - 1.0f) < 0.4f)
+			const float3 normalSample = SampleInstanceTexture(instance.NormalTexture, uv, uvArea, worldArea, coneWidth).xyz;
+			float3 tangentNormal;
+			if (TryDecodeTangentNormal(normalSample, IsBC5MaterialTexture(instance.MaterialFlags, 1u), tangentNormal))
 				normal = normalize(mul(tangentNormal, TBN));
 		}
 	}

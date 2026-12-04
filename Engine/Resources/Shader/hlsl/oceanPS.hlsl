@@ -5,6 +5,7 @@
 // 머티리얼 상수는 wavePS와 같다: baseColor = 얕은 물 틴트, emissiveColor = 깊은 물 색, ao = 수심 색 변화 거리 배율.
 #include "common.hlsli"
 #include "waterLighting.hlsli"
+#include "oceanWaves.hlsli"
 
 struct PS_INPUT
 {
@@ -17,6 +18,8 @@ struct PS_INPUT
     nointerpolation float PickingId : TEXCOORD5;
     float Jacobian  : TEXCOORD6;
     nointerpolation float RestWaterLevel : TEXCOORD7;
+    nointerpolation float2 WaveShading : TEXCOORD8;
+    float2 RestXZ : TEXCOORD9;
 };
 
 struct MaterialConstants
@@ -67,21 +70,33 @@ float4 main(PS_INPUT input, bool frontFace : SV_IsFrontFace) : SV_TARGET
     g_SceneColor.GetDimensions(width, height);
     const float2 screenUV = input.Position.xy / float2(width, height);
 
-    const float time = commonData.Time;
+    const float time = input.WaveShading.x;
     const float3 V = normalize(commonData.CameraPos - input.WorldPos);
     const float waterDist = length(input.WorldPos - commonData.CameraPos);
     const float detail = saturate(1.0f - waterDist / MICRO_NORMAL_FADE_DISTANCE);
 
     // 1. 법선: 파도 법선 + 거리에 따라 줄어드는 잔물결
-    const float3 N = normalize(input.Normal);
-    const float3 T = normalize(input.Tangent - dot(input.Tangent, N) * N);
+    float3 N = normalize(input.Normal);
+    float3 tangent = input.Tangent;
+    const float2 restDx = ddx(input.RestXZ);
+    const float2 restDy = ddy(input.RestXZ);
+    const float pixelNormalWeight = input.WaveShading.y * (1.0f - smoothstep(120.0f, 220.0f, waterDist));
+    [branch] if (pixelNormalWeight > 0.0f)
+    {
+        // The wave phase is defined in the original plane, before Gerstner displacement.
+        const OceanSurface shadingSurface = EvaluateOcean(input.RestXZ, time, restDx, restDy);
+        N = normalize(lerp(N, normalize(shadingSurface.Normal), pixelNormalWeight));
+        tangent = lerp(tangent, normalize(shadingSurface.Tangent), pixelNormalWeight);
+    }
+    const float3 T = normalize(tangent - dot(tangent, N) * N);
     const float3 B = cross(N, T);
     const float3x3 TBN = float3x3(T, B, N);
 
     float3 worldNormal = N;
     if (WATER_MICRO_NORMALS && (gMaterial.materialFlags & 0x02u) != 0u)
     {
-        const float3 ripple = SampleWaveNormal(g_NormalMap, g_MaterialSampler, input.WorldPos.xz, time);
+        const float3 ripple = SampleWaveNormal(g_NormalMap, g_MaterialSampler, input.WorldPos.xz, time,
+            IsBC5MaterialTexture(gMaterial.materialFlags, 1u));
         worldNormal = normalize(lerp(N, mul(ripple, TBN), detail * 0.35f));
     }
     if (dot(worldNormal, V) < 0.0f)

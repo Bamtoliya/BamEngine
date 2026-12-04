@@ -145,6 +145,7 @@ rootParams[13].InitAsDescriptorTable(1, &bindlessBufferRange, D3D12_SHADER_VISIB
 
 `space4`·`space5`는 Compute에서만 묶는다. `RaytracingInstanceData`(96바이트, 2026-11-23 법선 맵 번호 추가)는 `raytracing.hlsli`의 `RaytracedInstance`와,
 광선 마스크는 세 셰이더 파일의 상수와 일치해야 한다. 버퍼 번호는 최대 16,384개이며 버퍼가 해제되면 지연 반환한다.
+`MaterialFlags` 비트 8은 인스턴스 표에 기록한 `NormalTexture`의 실제 GPU 포맷이 BC5인지 나타낸다. 반사와 프로브 GI의 적중 표면이 이 비트로 Z를 복원한다.
 
 파일명이 `RTCS`로 끝나는 셰이더는 `cs_6_5`로 컴파일하고 DXIL만 생성한다.
 `LightingPassData`는 656바이트이며 `DeferredSceneRenderer.cpp`의 `DeferredLightingPassData`와 일치해야 한다(2026-11-23 앰비언트 오클루전 추가로 544 → 560, 프로브 GI 추가로 560 → 624, Aerial Perspective 추가로 624 → 656).
@@ -181,6 +182,12 @@ rootParams[13].InitAsDescriptorTable(1, &bindlessBufferRange, D3D12_SHADER_VISIB
 | `t0`·`s0, space1` | `skyIblFilterCS` | 완성된 HDR 캡처 큐브와 선형 샘플러. 필터 출력과 캡처 입력은 서로 다른 텍스처 |
 | `t10`~`t12, space3` | `lightingPS` 등 기존 IBL 소비자 | 확산광·반사 큐브와 BRDF LUT. 수동 IBL과 같은 슬롯 사용 |
 
+`VolumetricCloudData.DetailErosionStrength`는 128바이트 구름 블록의 오프셋 76에 있다. `SkyAtmosphereData` 전체에서는 오프셋 204다. 화면과 동적 IBL 캡처가 사용하는 침식 배율이며 지면 구름 그림자의 밀도 평가는 기존 디테일 가중치 0을 사용한다.
+
+`VolumetricCloudData.WeatherMapClearThreshold`는 구름 블록의 오프셋 80에 있다. `SkyAtmosphereData` 전체에서는 오프셋 208이다. 버퍼 크기를 유지하며 화면, 동적 IBL 캡처, 지면 구름 그림자가 동일한 날씨맵 마스크를 평가한다.
+
+`VerticalShapeStrength`와 `AmbientOcclusionStrength`는 구름 블록의 오프셋 84·88에 있다. `SkyAtmosphereData` 전체에서는 212·216이다. 상하 굴곡은 공통 밀도에서 평가하며 내부 차광은 화면·동적 IBL의 산란에 적용한다.
+
 DX12는 큐브 SRV를 `TextureCube`, 큐브 UAV를 선택한 밉의 `Texture2DArray`로 바인딩한다. 캡처는 구름이 비활성화된 경우에도 `BindSampler`로 Compute 샘플러 테이블을 설정한다. `BindTextureSampler`는 Compute 파이프라인이 활성일 때 Compute 샘플러 테이블에도 값을 설정한다. 기존 2D Compute 텍스처의 기본 mip는 0이다.
 
 ### Sky-View LUT 바인딩 (D3D12 전용)
@@ -212,6 +219,7 @@ Compute는 생성 뒤 입력 SRV와 출력 UAV를 해제한다. 조명 패스에
 
 - 일반 ForwardTransparent와 OIT 누적 패스의 `b1, space3`에 176바이트 `WaterLightingData`를 전달한다. `FogData`는 0~47, 태양 방향은 48, 큐브 활성 플래그는 108, 씬 조명 활성 플래그는 124, 달 방향은 128, 카메라 침수 비율은 140, 대기 원근감은 144바이트부터다. 재질 `b0, space3`는 굴절·수심에 계속 사용한다.
 - DX12의 `t11, space3`에는 디퍼드 조명과 같은 정반사 IBL 큐브를 전달한다. 큐브가 없는 경우 플래그를 끄고 하늘색으로 복귀한다. 정렬 반투명에서 씬 컬러를 다시 복사할 때 `RenderPass`의 상수와 큐브를 함께 바인딩한다.
+- `oceanVS`는 `InstanceData.CustomData.w`가 유한한 음수이면 절댓값을 고정 파도 시간(초)으로 사용한다. `WaveShading : TEXCOORD8`의 X는 파도 시간, Y는 `CustomData.z`에서 읽은 픽셀 법선 가중치다. `RestXZ : TEXCOORD9`는 변위 전 월드 좌표로 픽셀 법선 재평가에 쓰인다. 기본 Z=0은 정점 법선을 쓰고 기본 W=0은 공통 시간을 쓴다. `coastalDioramaOceanVS`는 공통 시간과 가중치 0을 전달한다.
 
 ### 프로브 GI 바인딩 (D3D12 전용)
 
@@ -293,7 +301,7 @@ When adding or moving a binding:
 | 바인딩 | 셰이더 | 내용 |
 | --- | --- | --- |
 | `b0, space2` | `terrainVS`, `terrainShadowDepthVS`, `motionVectorTerrainVS` | `ObjectData`: 월드 행렬, `PickingData`, `HeightfieldData`(x 최대 높이, yz 칸 간격, w Geometry 경계 플래그) 96바이트 (RHI CBV slot `1`) |
-| `b0, space2` | `terrainPS` | `TerrainObjectData` 416바이트: 위 96바이트 + `LayerTiling[2]`(레이어 0~7 반복 길이 m, `[i/4][i%4]`) + `LayerTint[8]` + `LayerPbrParams[8]`(x 거칠기, y 금속성, z 노멀 유무, w 플래그: bit0=ORMH 유무, bit1=Triplanar) + `TerrainShadingParams`(x HeightBlendContrast, y MacroTilingScale, z MacroStart, w MacroEnd) + `TerrainShadingExtra`(x MacroBlendStrength). `Renderer.cpp`의 같은 이름 구조와 일치해야 한다. 지형 드로우만 이 길이로 묶고, VS 쪽은 앞 96바이트만 읽는다 |
+| `b0, space2` | `terrainPS` | `TerrainObjectData` 416바이트: 위 96바이트 + `LayerTiling[2]`(레이어 0~7 반복 길이 m, `[i/4][i%4]`) + `LayerTint[8]` + `LayerPbrParams[8]`(x 거칠기, y 금속성, z 노멀 유무, w 플래그: bit0=ORMH 유무, bit1=Triplanar, bit2=BC5 노멀, bit3=평면 타일 반복 완화) + `TerrainShadingParams`(x HeightBlendContrast, y MacroTilingScale, z MacroStart, w MacroEnd) + `TerrainShadingExtra`(x MacroBlendStrength). `Renderer.cpp`의 같은 이름 구조와 일치해야 한다. 지형 드로우만 이 길이로 묶고, VS 쪽은 앞 96바이트만 읽는다 |
 | `t0`~`t7, space3` | `terrainPS` | 레이어 0~7 접선 공간 노멀(`TerrainLayerAsset::NormalTexture`, `BindTexture` slot `TerrainLayerNormalBaseSlot` = 16~23). 없으면 폴백 텍스처, `LayerPbrParams[i].z`로 무시. 샘플러는 `s0, space1` |
 | `t8, space3` | `terrainVS`, `terrainShadowDepthVS`, `motionVectorTerrainVS` | 높이맵 `R32_FLOAT`, `Load`로 읽음 (`BindTexture` slot `TerrainHeightmapSlot` = 24) |
 | `t9`, `t10, space3` | `terrainPS` | 스플랫 가중치: 레이어 0~3, 4~7 (`RGBA8`, `BindTexture` slot 25·26). 샘플러는 `s0, space1` |
@@ -301,6 +309,8 @@ When adding or moving a binding:
 | `t12`~`t15, space3` | `terrainVS`, 지형 웅덩이 픽셀 셰이더 | `-X`, `+X`, `-Z`, `+Z` 호환 이웃 높이맵(`R32_FLOAT`). `HeightfieldData.w`의 비트 0~3이 켜진 방향만 읽는다. 정점 법선은 `Load`, 웅덩이는 지형 샘플러로 `SampleLevel`을 사용한다 (`TerrainNormalNeighborBaseSlot` = 28~31) |
 | `t16`~`t23, space3` | `terrainPS` | 레이어 0~7 ORMH 팩 텍스처(`TerrainLayerAsset::ORMHTexture`: R=AO, G=Roughness, B=Metallic, A=Height, `BindTexture` slot `TerrainLayerOrmhBaseSlot` = 32~39). 없으면 폴백 텍스처, `LayerPbrParams[i].w` bit0으로 무시. 샘플러는 `s0, space1` |
 | `t8`~`t15, space1` | `terrainPS` | 레이어 0~7 알베도(`TerrainLayerAsset`). 없으면 흰 텍스처와 기본 색 배율 (slot `8`~`15`) |
+
+평면 타일 반복 완화를 켠 레이어는 타일 격자의 인접한 세 점에서 고정된 회전과 오프셋을 구한다. Albedo·Normal·ORMH에 같은 UV와 기울기를 적용하고, 노멀은 지형 접선 공간에 맞춰 회전한다. 원거리 매크로 혼합 구간에서는 세 맵에 같은 매크로 UV를 쓴다. Triplanar가 동시에 켜져 있으면 Triplanar 매핑을 사용한다.
 | `s0, space1` | `terrainPS`, `terrainShadowDepthPS` | 기본 샘플러. 레이어는 분기 안에서 읽으므로 `SampleGrad`(Planar/Triplanar 월드 기울기) |
 
 머티리얼 텍스처 범위 `t0`~`t7, space1`(셰이더 그래프 `TextureSample` 슬롯 0~7)에는 지형 데이터를 두지 않는다(2026-11-24 T3-a). `space3` 샘플러 표는 `s0`~`s7`뿐이라 슬롯 16 이상(`t8`~`t10, space3`)은 `BindTexture`로 텍스처만 묶는다. 지형을 그리는 G-Buffer·그림자·모션 벡터 패스는 `space3`의 `t8`~`t10`을 쓰지 않는다(포워드 패스의 `t10`~`t12` IBL은 불투명 지형과 겹치지 않음). `t0`·`t2`·`t3, space1`은 지형 머티리얼(`TerrainMaterial`) 자리로 `terrainPS`는 읽지 않는다.
@@ -312,7 +322,7 @@ When adding or moving a binding:
 | `b0, space0` | `decalVS` | G-Buffer를 그린 카메라(TAA를 켜면 지터 포함) |
 | `b1, space3` | `decalVS`, `decalPS` | `DecalParams` 224바이트(`decal.hlsli`). `DeferredSceneRenderer.cpp`의 `DecalParams`와 일치해야 한다 |
 | `t0`, `t1, space3` | `decalPS` | G-Buffer 위치, 데칼 패스 직전에 복사한 G-Buffer 법선(a에 셰이딩 플래그) |
-| `t0`~`t2`, `s0, space1` | `decalPS` | 기본 색, 접선 공간 법선, 표면(R 거칠기·G 금속성·B 캐비티) 텍스처. 없으면 흰 텍스처를 묶고 `TextureFlags`로 무시한다 |
+| `t0`~`t2`, `s0, space1` | `decalPS` | 기본 색, 접선 공간 법선, 표면(R 거칠기·G 금속성·B 캐비티) 텍스처. 없으면 흰 텍스처를 묶고 `TextureFlags`로 무시한다. `TextureFlags` 비트 3은 노멀 텍스처의 BC5 여부를 전달한다 |
 
 `decalPS`는 `SV_Target0~2`로 G-Buffer 디퓨즈·법선·PBR에 쓴다. 쓰기 마스크가 RGB라 각 타깃의 a는 바뀌지 않고, 출력 알파는 섞는 비율로만 쓰인다.
 `decalVS`는 정점 버퍼 없이 `Draw(36)`로 단위 상자를 만들며 상자 삼각형 순서는 `DecalProjection.h`의 `DecalBoxIndices`와 같다.
@@ -377,4 +387,5 @@ G-Buffer 정점 셰이더(`gbufferVS`, `gbufferSkinningVS`, 셰이더 그래프 
 | 바인딩 | 셰이더 | 내용 |
 | --- | --- | --- |
 | `t0`, `s0, space1` | `distortionWritePS` | 노멀맵 또는 마스크 텍스처. `R16G16_FLOAT` 오프셋 버퍼에 Additive(`One/One`), 깊이 테스트 `LessOrEqual`, 깊이 쓰기 `Off`로 누적 |
+| `b0, space3` | `distortionWritePS` | `MaterialConstants` 첫 필드의 비트 9로 슬롯 0의 BC5 여부를 확인한다. BC5는 RG를 왜곡 방향으로 사용한다 |
 | `t0`, `t1`, `s0, space3` | `distortionCompositePS` | `SceneColorCopy`(HDR), `DistortionOffset`(`R16G16_FLOAT`), Clamp 선형 샘플러. `DistortionWritePass` 제출이 1건 이상일 때만 실행 |

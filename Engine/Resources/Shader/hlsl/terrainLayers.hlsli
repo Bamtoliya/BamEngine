@@ -2,6 +2,7 @@
 #define TERRAIN_LAYERS_HLSLI
 
 #include "common.hlsli"
+#include "normalMapDecode.hlsli"
 
 // 지형 픽셀 셰이더 공용 선언: terrainPS.hlsl과 셰이더 그래프 Terrain 도메인 생성 코드가 함께 포함한다.
 // 바인딩은 BINDING_LAYOUT.md "지형 바인딩"과 Renderer.cpp의 TerrainObjectData·지형 슬롯 상수와 같아야 한다.
@@ -15,7 +16,7 @@ struct TerrainObjectData
 	float4 HeightfieldData;      // x 최대 높이, yz 칸 간격
 	float4 LayerTiling[2];       // 레이어 0~7 반복 길이(m): [i / 4][i % 4]
 	float4 LayerTint[8];         // 레이어 색 배율(알베도가 없으면 기본 색)
-	float4 LayerPbrParams[8];    // x: Roughness, y: Metallic, z: HasNormalMap(0/1), w: Flags(bit0=HasORMH, bit1=UseTriplanar)
+	float4 LayerPbrParams[8];    // x: Roughness, y: Metallic, z: HasNormalMap, w: Flags(0=ORMH, 1=Triplanar, 2=BC5, 3=StochasticTiling)
 	float4 TerrainShadingParams; // x: HeightBlendContrast, y: MacroTilingScale, z: MacroStart, w: MacroEnd
 	float4 TerrainShadingExtra;  // x: MacroBlendStrength, yzw: reserved
 };
@@ -127,6 +128,11 @@ bool TerrainLayerUseTriplanar(uint layer)
 	return (TerrainLayerFlags(layer) & 2u) != 0u;
 }
 
+bool TerrainLayerUseStochasticTiling(uint layer)
+{
+	return (TerrainLayerFlags(layer) & 8u) != 0u && !TerrainLayerUseTriplanar(layer);
+}
+
 float TerrainLayerWeight(TerrainPixel pixel, uint layer)
 {
 	return layer < 4 ? pixel.Weights0[layer] : pixel.Weights1[layer - 4];
@@ -211,34 +217,34 @@ float4 TerrainSampleAlbedoAtScale(TerrainPixel pixel, uint layer, float scale)
 	return TerrainSampleAlbedoRawUV(layer, pixel.WorldPos.xz * invTiling, pixel.WorldDx.xz * invTiling, pixel.WorldDy.xz * invTiling);
 }
 
-float3 TerrainDecodeNormalSample(float4 normalSample)
+float3 TerrainDecodeNormalSample(float4 normalSample, bool isBC5)
 {
-	const float3 tangentNormal = normalSample.xyz * 2.0f - 1.0f;
-	const bool isNormalValid = (normalSample.z > 0.45f && abs(length(tangentNormal) - 1.0f) < 0.4f);
-	return isNormalValid ? normalize(tangentNormal) : float3(0.0f, 0.0f, 1.0f);
+	float3 tangentNormal;
+	return TryDecodeTangentNormal(normalSample.xyz, isBC5, tangentNormal) ? normalize(tangentNormal) : float3(0.0f, 0.0f, 1.0f);
 }
 
 float3 TerrainSampleNormalAtScale(TerrainPixel pixel, uint layer, float scale)
 {
 	const float invTiling = scale / TerrainLayerTiling(layer);
+	const bool isBC5 = (TerrainLayerFlags(layer) & 4u) != 0u;
 	[branch] if (TerrainLayerUseTriplanar(layer))
 	{
 		const float3 tw = TerrainTriplanarWeights(pixel.WorldNormal);
 		float3 accum = 0.0f.xxx;
 		[branch] if (tw.x > 0.01f)
-			accum += TerrainDecodeNormalSample(TerrainSampleNormalRawUV(layer, pixel.WorldPos.zy * invTiling, pixel.WorldDx.zy * invTiling, pixel.WorldDy.zy * invTiling)) * tw.x;
+			accum += TerrainDecodeNormalSample(TerrainSampleNormalRawUV(layer, pixel.WorldPos.zy * invTiling, pixel.WorldDx.zy * invTiling, pixel.WorldDy.zy * invTiling), isBC5) * tw.x;
 		[branch] if (tw.y > 0.01f)
-			accum += TerrainDecodeNormalSample(TerrainSampleNormalRawUV(layer, pixel.WorldPos.xz * invTiling, pixel.WorldDx.xz * invTiling, pixel.WorldDy.xz * invTiling)) * tw.y;
+			accum += TerrainDecodeNormalSample(TerrainSampleNormalRawUV(layer, pixel.WorldPos.xz * invTiling, pixel.WorldDx.xz * invTiling, pixel.WorldDy.xz * invTiling), isBC5) * tw.y;
 		[branch] if (tw.z > 0.01f)
-			accum += TerrainDecodeNormalSample(TerrainSampleNormalRawUV(layer, pixel.WorldPos.xy * invTiling, pixel.WorldDx.xy * invTiling, pixel.WorldDy.xy * invTiling)) * tw.z;
+			accum += TerrainDecodeNormalSample(TerrainSampleNormalRawUV(layer, pixel.WorldPos.xy * invTiling, pixel.WorldDx.xy * invTiling, pixel.WorldDy.xy * invTiling), isBC5) * tw.z;
 		const float lenSq = dot(accum, accum);
 		return lenSq > 1e-6f ? accum * rsqrt(lenSq) : float3(0.0f, 0.0f, 1.0f);
 	}
-	return TerrainDecodeNormalSample(TerrainSampleNormalRawUV(layer, pixel.WorldPos.xz * invTiling, pixel.WorldDx.xz * invTiling, pixel.WorldDy.xz * invTiling));
+	return TerrainDecodeNormalSample(TerrainSampleNormalRawUV(layer, pixel.WorldPos.xz * invTiling, pixel.WorldDx.xz * invTiling, pixel.WorldDy.xz * invTiling), isBC5);
 }
 
 // 레이어 하나의 알베도 × 색 배율. 원거리 매크로 타일링과 Triplanar 옵션을 반영한다.
-float4 TerrainSampleLayer(TerrainPixel pixel, uint layer)
+float4 TerrainSampleRegularLayerAlbedo(TerrainPixel pixel, uint layer)
 {
 	float4 albedo = TerrainSampleAlbedoAtScale(pixel, layer, 1.0f);
 	[branch] if (pixel.MacroBlend > 0.01f)
@@ -290,6 +296,101 @@ float4 TerrainSampleLayerOrmh(TerrainPixel pixel, uint layer, float fallbackHeig
 	return float4(saturate(sampleVal.r), clamp(sampleVal.g, 0.04f, 1.0f), saturate(sampleVal.b), saturate(sampleVal.a));
 }
 
+uint TerrainTilingHash(int2 cell)
+{
+	uint hash = asuint(cell.x) * 0x8da6b343u ^ asuint(cell.y) * 0xd8163841u;
+	hash = (hash ^ (hash >> 16u)) * 0x7feb352du;
+	hash = (hash ^ (hash >> 15u)) * 0x846ca68bu;
+	return hash ^ (hash >> 16u);
+}
+
+void TerrainSampleLayerSurface(TerrainPixel pixel, uint layer, out float4 albedo, out float3 normal, out float4 ormh)
+{
+	[branch] if (!TerrainLayerUseStochasticTiling(layer))
+	{
+		albedo = TerrainSampleRegularLayerAlbedo(pixel, layer);
+		normal = TerrainSampleLayerNormalTS(pixel, layer);
+		ormh = TerrainSampleLayerOrmh(pixel, layer, dot(albedo.rgb, float3(0.299f, 0.587f, 0.114f)));
+		return;
+	}
+
+	const float invTiling = 1.0f / TerrainLayerTiling(layer);
+	const float2 uv = pixel.WorldPos.xz * invTiling;
+	const float2 uvDx = pixel.WorldDx.xz * invTiling;
+	const float2 uvDy = pixel.WorldDy.xz * invTiling;
+	const float2 grid = uv * 0.5f;
+	const int2 cell = int2(floor(grid));
+	const float2 fraction = frac(grid);
+	const float diagonal = fraction.x + fraction.y;
+	const bool upper = diagonal > 1.0f;
+	const int2 corners[3] = { cell + int2(1, 0), cell + int2(0, 1), cell + (upper ? int2(1, 1) : int2(0, 0)) };
+	// Neighboring triangles share their two edge samples, so the pattern stays continuous across cell boundaries.
+	float3 weights = upper ? float3(1.0f - fraction.y, 1.0f - fraction.x, diagonal - 1.0f)
+		: float3(fraction, 1.0f - diagonal);
+	weights = smoothstep(0.0f, 1.0f, weights);
+	weights /= dot(weights, 1.0f.xxx);
+
+	const bool hasNormal = TerrainLayerHasNormal(layer);
+	const bool hasOrmh = TerrainLayerHasOrmh(layer);
+	const bool isBC5 = (TerrainLayerFlags(layer) & 4u) != 0u;
+	albedo = 0.0f.xxxx;
+	normal = 0.0f.xxx;
+	ormh = 0.0f.xxxx;
+	[unroll] for (uint i = 0; i < 3; ++i)
+	{
+		const uint hash = TerrainTilingHash(corners[i]);
+		const float direction = (hash & (1u << 21u)) != 0u ? -1.0f : 1.0f;
+		const float2 axis = (hash & (1u << 20u)) != 0u ? float2(0.0f, -direction) : float2(direction, 0.0f);
+		const float2x2 rotation = float2x2(axis.x, axis.y, -axis.y, axis.x);
+		const float2 offset = float2(hash & 1023u, (hash >> 10u) & 1023u) / 1024.0f;
+		const float2 mappedUV = mul(rotation, uv) + offset;
+		const float2 mappedDx = mul(rotation, uvDx);
+		const float2 mappedDy = mul(rotation, uvDy);
+		albedo += weights[i] * TerrainSampleAlbedoRawUV(layer, mappedUV, mappedDx, mappedDy);
+		[branch] if (hasNormal)
+		{
+			const float3 mappedNormal = TerrainDecodeNormalSample(TerrainSampleNormalRawUV(layer, mappedUV, mappedDx, mappedDy), isBC5);
+			// The terrain TBN's green axis points against V, so the inverse UV rotation is conjugated by a green-axis flip.
+			normal += weights[i] * float3(mul(rotation, mappedNormal.xy), mappedNormal.z);
+		}
+		[branch] if (hasOrmh)
+			ormh += weights[i] * TerrainSampleOrmhRawUV(layer, mappedUV, mappedDx, mappedDy);
+	}
+
+	[branch] if (pixel.MacroBlend > 0.01f)
+	{
+		const float scale = TerrainMacroTilingScale();
+		const float2 macroUV = uv * scale;
+		const float2 macroDx = uvDx * scale;
+		const float2 macroDy = uvDy * scale;
+		albedo = lerp(albedo, TerrainSampleAlbedoRawUV(layer, macroUV, macroDx, macroDy), pixel.MacroBlend);
+		[branch] if (hasNormal)
+		{
+			const float3 macroNormal = TerrainDecodeNormalSample(TerrainSampleNormalRawUV(layer, macroUV, macroDx, macroDy), isBC5);
+			normal = lerp(normal, macroNormal, pixel.MacroBlend);
+		}
+		[branch] if (hasOrmh)
+			ormh = lerp(ormh, TerrainSampleOrmhRawUV(layer, macroUV, macroDx, macroDy), pixel.MacroBlend);
+	}
+
+	albedo *= terrainObject.LayerTint[layer];
+	const float normalLenSq = dot(normal, normal);
+	normal = normalLenSq > 1e-6f ? normal * rsqrt(normalLenSq) : float3(0.0f, 0.0f, 1.0f);
+	if (hasOrmh)
+		ormh = float4(saturate(ormh.r), clamp(ormh.g, 0.04f, 1.0f), saturate(ormh.b), saturate(ormh.a));
+	else
+		ormh = float4(1.0f, TerrainLayerRoughness(layer), TerrainLayerMetallic(layer), dot(albedo.rgb, float3(0.299f, 0.587f, 0.114f)));
+}
+
+float4 TerrainSampleLayer(TerrainPixel pixel, uint layer)
+{
+	float4 albedo;
+	float3 unusedNormal;
+	float4 unusedOrmh;
+	TerrainSampleLayerSurface(pixel, layer, albedo, unusedNormal, unusedOrmh);
+	return albedo;
+}
+
 // 가중치가 있는 레이어의 알베도·접선 노멀·거칠기·금속성·AO를 Height-based Blending으로 섞는다.
 void TerrainBlendLayersPBR(TerrainPixel pixel, out float4 outAlbedo, out float3 outTangentNormal, out float outRoughness, out float outMetallic, out float outAO)
 {
@@ -311,11 +412,12 @@ void TerrainBlendLayersPBR(TerrainPixel pixel, out float4 outAlbedo, out float3 
 
 		[branch] if (weight > 0.0f)
 		{
-			const float4 albedo = TerrainSampleLayer(pixel, layer);
-			const float fallbackHeight = dot(albedo.rgb, float3(0.299f, 0.587f, 0.114f));
-			const float4 ormh = TerrainSampleLayerOrmh(pixel, layer, fallbackHeight);
+			float4 albedo;
+			float3 normal;
+			float4 ormh;
+			TerrainSampleLayerSurface(pixel, layer, albedo, normal, ormh);
 			layerAlbedos[layer] = albedo;
-			layerNormals[layer] = TerrainSampleLayerNormalTS(pixel, layer);
+			layerNormals[layer] = normal;
 			layerOrmhs[layer] = ormh;
 			const float score = weight + ormh.a * saturate(weight * 4.0f);
 			heightScores[layer] = score;

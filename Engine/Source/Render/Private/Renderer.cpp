@@ -920,7 +920,7 @@ EResult Renderer::RenderMeshes(const vector<StaticDrawCommand>& commands, Render
 				SceneUBO object;
 				vec4 layerTiling[2];                                // 레이어 0~7 반복 길이(m)
 				vec4 layerTint[HeightfieldDrawData::MaxLayers];     // 레이어 색 배율
-				vec4 layerPbrParams[HeightfieldDrawData::MaxLayers]; // z: 노멀 유무, w: bit 0 ORMH, bit 1 Triplanar, bit 2 BC5
+				vec4 layerPbrParams[HeightfieldDrawData::MaxLayers]; // z: 노멀 유무, w: bit 0 ORMH, bit 1 Triplanar, bit 2 BC5, bit 3 StochasticTiling
 				vec4 terrainShadingParams;                          // x: HeightBlendContrast, y: MacroTilingScale, z: MacroStart, w: MacroEnd
 				vec4 terrainShadingExtra;                           // x: MacroBlendStrength, yzw: reserved
 			};

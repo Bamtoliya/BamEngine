@@ -31,7 +31,7 @@ struct OceanSurface
     float Jacobian;   // 수평 변위의 야코비안 행렬식. 1 미만이면 파도가 모이고 0 이하면 마루가 말린다.
 };
 
-OceanSurface EvaluateOcean(float2 originXZ, float time)
+OceanSurface EvaluateOcean(float2 originXZ, float time, float2 footprintDx, float2 footprintDy)
 {
     OceanSurface s;
     s.Offset = float3(0.0f, 0.0f, 0.0f);
@@ -54,8 +54,10 @@ OceanSurface EvaluateOcean(float2 originXZ, float time)
         const float c = sqrt(9.81f / k) * OCEAN_WAVE_MOTION[i].y;
         const float f = k * (dot(d, originXZ) - c * time);
         const float q = steepness / (k * a * 4.0f + 0.001f);
-        const float cosF = cos(f);
-        const float sinF = sin(f);
+        const float phaseFootprint = k * (abs(dot(d, footprintDx)) + abs(dot(d, footprintDy)));
+        const float waveWeight = 1.0f - smoothstep(1.57079633f, 3.14159265f, phaseFootprint);
+        const float cosF = cos(f) * waveWeight;
+        const float sinF = sin(f) * waveWeight;
 
         s.Offset.x += q * a * d.x * cosF;
         s.Offset.y += a * sinF;
@@ -78,6 +80,11 @@ OceanSurface EvaluateOcean(float2 originXZ, float time)
 
     s.Jacobian = (1.0f + jxx) * (1.0f + jzz) - jxz * jxz;
     return s;
+}
+
+OceanSurface EvaluateOcean(float2 originXZ, float time)
+{
+    return EvaluateOcean(originXZ, time, 0.0f.xx, 0.0f.xx);
 }
 
 #endif

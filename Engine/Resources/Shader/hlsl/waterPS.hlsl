@@ -64,8 +64,9 @@ float4 main(PS_INPUT input) : SV_TARGET
     {
         float2 scrollUV1 = uv1 + float2(0.035f, 0.02f) * (time * waveSpeed);
         float2 scrollUV2 = uv2 + float2(-0.025f, 0.03f) * (time * waveSpeed);
-        float3 n1 = g_NormalMap.Sample(g_MaterialSampler, scrollUV1).xyz * 2.0f - 1.0f;
-        float3 n2 = g_NormalMap.Sample(g_MaterialSampler, scrollUV2).xyz * 2.0f - 1.0f;
+        const bool isBC5 = IsBC5MaterialTexture(gMaterial.materialFlags, 1u);
+        const float3 n1 = DecodeTangentNormal(g_NormalMap.Sample(g_MaterialSampler, scrollUV1).xyz, isBC5);
+        const float3 n2 = DecodeTangentNormal(g_NormalMap.Sample(g_MaterialSampler, scrollUV2).xyz, isBC5);
         waveNormalTangent = normalize(float3(n1.xy + n2.xy, n1.z * n2.z));
     }
     else

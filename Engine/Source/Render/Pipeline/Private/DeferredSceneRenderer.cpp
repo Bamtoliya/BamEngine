@@ -946,6 +946,10 @@ Engine::SkyAtmosphereData Engine::DeferredSceneRenderer::BuildSkyAtmosphereData(
 		skyData.Cloud.DetailScale = 1.0f / std::max(cloud.DetailNoiseSize, 10.0f);
 		skyData.Cloud.DetailErosionStrength = std::isfinite(cloud.DetailErosionStrength)
 			? std::clamp(cloud.DetailErosionStrength, 0.0f, 1.0f) : 1.0f;
+		skyData.Cloud.VerticalShapeStrength = std::isfinite(cloud.VerticalShapeStrength)
+			? std::clamp(cloud.VerticalShapeStrength, 0.0f, 1.0f) : 0.0f;
+		skyData.Cloud.AmbientOcclusionStrength = std::isfinite(cloud.AmbientOcclusionStrength)
+			? std::clamp(cloud.AmbientOcclusionStrength, 0.0f, 1.0f) : 0.0f;
 		skyData.Cloud.WindDirection = cloud.WindDirection;
 		skyData.Cloud.WindSpeed = cloud.WindSpeed;
 		const vec2 direction(wind.directionSpeedStrength);

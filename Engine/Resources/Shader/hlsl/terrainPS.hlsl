@@ -49,11 +49,12 @@ PS_OUTPUT main(PS_INPUT input)
 	float finalAO = paintedAO;
 	[branch] if (cliffWeight > 0.0f)
 	{
-		const float4 cliffColor = TerrainSampleLayer(pixel, 1);
-		const float cliffFallbackHeight = dot(cliffColor.rgb, float3(0.299f, 0.587f, 0.114f));
-		const float4 cliffOrmh = TerrainSampleLayerOrmh(pixel, 1, cliffFallbackHeight);
+		float4 cliffColor;
+		float3 cliffNormalTS;
+		float4 cliffOrmh;
+		TerrainSampleLayerSurface(pixel, 1, cliffColor, cliffNormalTS, cliffOrmh);
 		finalColor = lerp(paintedColor, cliffColor, cliffWeight);
-		finalNormalTS = normalize(lerp(paintedNormalTS, TerrainSampleLayerNormalTS(pixel, 1), cliffWeight));
+		finalNormalTS = normalize(lerp(paintedNormalTS, cliffNormalTS, cliffWeight));
 		finalAO = lerp(paintedAO, cliffOrmh.r, cliffWeight);
 		finalRoughness = lerp(paintedRoughness, cliffOrmh.g, cliffWeight);
 		finalMetallic = lerp(paintedMetallic, cliffOrmh.b, cliffWeight);

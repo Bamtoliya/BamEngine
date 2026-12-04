@@ -24,15 +24,22 @@ struct VS_OUTPUT
     nointerpolation float PickingId : TEXCOORD5;
     float Jacobian : TEXCOORD6;
     nointerpolation float RestWaterLevel : TEXCOORD7;
+    nointerpolation float2 WaveShading : TEXCOORD8; // x: wave time, y: per-pixel normal weight
+    float2 RestXZ : TEXCOORD9;
 };
 
 VS_OUTPUT main(VS_INPUT input, uint instanceId : SV_InstanceID)
 {
     VS_OUTPUT output;
-    const float4x4 world = g_Instances[instanceId].WorldMatrix;
+    const InstanceData instance = g_Instances[instanceId];
+    const float4x4 world = instance.WorldMatrix;
     const float4 worldPosition = mul(world, float4(input.Position, 1.0f));
 
-    const OceanSurface surface = EvaluateOcean(worldPosition.xz, commonData.Time);
+    // Negative material custom data W freezes the ocean phase for mesh comparisons.
+    const float4 customData = GetInstanceMaterialCustomData(instance);
+    const float fixedWaveTime = -customData.w;
+    const float waveTime = fixedWaveTime > 0.0f && isfinite(fixedWaveTime) ? fixedWaveTime : commonData.Time;
+    const OceanSurface surface = EvaluateOcean(worldPosition.xz, waveTime);
     const float3 displaced = worldPosition.xyz + surface.Offset;
 
     output.Position = mul(commonData.ViewProjection, float4(displaced, 1.0f));
@@ -41,8 +48,10 @@ VS_OUTPUT main(VS_INPUT input, uint instanceId : SV_InstanceID)
     output.Tangent = normalize(surface.Tangent);
     output.TexCoord = input.TexCoord;
     output.Color = input.Color;
-    output.PickingId = g_Instances[instanceId].PickingData.x;
+    output.PickingId = instance.PickingData.x;
     output.Jacobian = surface.Jacobian;
     output.RestWaterLevel = worldPosition.y;
+    output.WaveShading = float2(waveTime, saturate(customData.z));
+    output.RestXZ = worldPosition.xz;
     return output;
 }

@@ -1,5 +1,6 @@
 #include "common.hlsli"
 #include "shading_flags.hlsli"
+#include "normalMapDecode.hlsli"
 
 struct PS_INPUT
 {
@@ -48,7 +49,8 @@ float4 main(PS_INPUT input) : SV_TARGET
     float3 N = normalize(input.Normal);
     if ((gMaterial.materialFlags & 0x02u) != 0u) // FLAG_HAS_NORMAL_MAP
     {
-        float3 normalSample = g_NormalMap.Sample(g_MaterialSampler, input.TexCoord).xyz * 2.0f - 1.0f;
+        const float3 normalSample = DecodeTangentNormal(g_NormalMap.Sample(g_MaterialSampler, input.TexCoord).xyz,
+            IsBC5MaterialTexture(gMaterial.materialFlags, 1u));
         float3 T = normalize(input.Tangent);
         float3 B = cross(N, T);
         float3x3 TBN = float3x3(T, B, N);

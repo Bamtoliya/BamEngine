@@ -290,20 +290,31 @@ bool RaytracingSceneManager::BuildInstanceData(const Mesh& mesh, const MaterialI
 
 	const auto* instance = dynamic_cast<const MaterialInstance*>(&material);
 	const auto* base = instance ? instance->GetBaseMaterial() : nullptr;
-	const auto findTexture = [&](uint32 slot) -> uint32
+	const auto findTexture = [&](uint32 slot) -> RHITexture*
 		{
 			const Texture* texture = material.GetTextureBySlot(slot);
 			if (!texture && base && !material.HasTextureBindingBySlot(slot))
 				texture = base->GetTextureBySlot(slot);
 			// 스트리밍 중이면 지금 올라가 있는 밉을 쓴다.
-			return texture ? m_RHI->GetBindlessIndex(texture->GetAvailableRHITexture()) : RHI::INVALID_BINDLESS_INDEX;
+			return texture ? texture->GetAvailableRHITexture() : nullptr;
 		};
-	data.BaseColorTexture = findTexture(0);
-	data.PbrTexture = findTexture(2);
-	data.EmissiveTexture = findTexture(3);
+	const auto textureIndex = [&](RHITexture* texture)
+		{
+			return texture ? m_RHI->GetBindlessIndex(texture) : RHI::INVALID_BINDLESS_INDEX;
+		};
+	data.BaseColorTexture = textureIndex(findTexture(0));
+	data.PbrTexture = textureIndex(findTexture(2));
+	data.EmissiveTexture = textureIndex(findTexture(3));
 	// G-Buffer와 같이 재질 플래그가 법선 맵을 가리킬 때만 쓴다.
+	const uint32 bc5Flag = static_cast<uint32>(EMaterialFeatureFlags::NormalMapBC5);
+	data.MaterialFlags &= ~bc5Flag;
 	if (HasFlag(static_cast<EMaterialFeatureFlags>(constants.materialFlags), EMaterialFeatureFlags::HasNormal))
-		data.NormalTexture = findTexture(1);
+	{
+		auto* normalTexture = findTexture(1);
+		data.NormalTexture = textureIndex(normalTexture);
+		if (normalTexture && normalTexture->GetFormat() == ETextureFormat::BC5_RG_UNORM)
+			data.MaterialFlags |= bc5Flag;
+	}
 	return true;
 }
 

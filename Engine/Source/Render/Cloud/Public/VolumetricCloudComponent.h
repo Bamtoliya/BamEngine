@@ -2,6 +2,7 @@
 
 #include "ComponentAnnotations.h"
 #include "Types.h"
+#include <cstddef>
 
 namespace Engine
 {
@@ -24,12 +25,19 @@ namespace Engine
         float MorphSpeed = 0.05f;            // 대류 피어오름 속도
         float PowderExtinction = 0.5f;       // 파우더 효과 강도
         uint32 EnableClouds = 1u;            // 활성화 여부
-        float _pad0 = 0.0f;
-        float _pad1[12] = { 0.0f };
+        float DetailErosionStrength = 1.0f; // 기존 디테일 침식에 곱하는 배율
+        float WeatherMapClearThreshold = 0.0f;
+        float VerticalShapeStrength = 0.0f;
+        float AmbientOcclusionStrength = 0.0f;
+        float _pad1[9] = { 0.0f };
 
         bool operator==(const VolumetricCloudData&) const = default;
     };
     static_assert(sizeof(VolumetricCloudData) == 128, "VolumetricCloudData must be 128 bytes");
+    static_assert(offsetof(VolumetricCloudData, DetailErosionStrength) == 76);
+    static_assert(offsetof(VolumetricCloudData, WeatherMapClearThreshold) == 80);
+    static_assert(offsetof(VolumetricCloudData, VerticalShapeStrength) == 84);
+    static_assert(offsetof(VolumetricCloudData, AmbientOcclusionStrength) == 88);
 
     STRUCT(COMPONENT, DISPLAY_NAME("STRUCT_VOLUMETRIC_CLOUD"), CATEGORY("CATEGORY_RENDER"))
         struct VolumetricCloudComponent
@@ -60,11 +68,20 @@ namespace Engine
         PROPERTY(EDITABLE, ALLOW_MISSING, CATEGORY("CATEGORY_CLOUD_SHAPE"), DISPLAY_NAME("PROP_WEATHER_SIZE"))
         f32 WeatherMapSize = 25000.0f; // 거시적 구름 군집 크기 (미터 단위, 기본 25km)
 
+        PROPERTY(EDITABLE, ALLOW_MISSING, RANGE(0.0f, 1.0f, 0.01f), CATEGORY("CATEGORY_CLOUD_SHAPE"), DISPLAY_NAME("PROP_CLOUD_WEATHER_CLEAR_THRESHOLD"))
+        f32 WeatherMapClearThreshold = 0.0f; // Weather R이 이 값 이하면 맑음. 0은 마스크 비활성.
+
         PROPERTY(EDITABLE, ALLOW_MISSING, CATEGORY("CATEGORY_CLOUD_SHAPE"), DISPLAY_NAME("PROP_SHAPE_SIZE"))
         f32 ShapeNoiseSize = 1500.0f; // 기본 뭉게구름 덩어리 크기 (미터 단위, 기본 1.5km)
 
         PROPERTY(EDITABLE, ALLOW_MISSING, CATEGORY("CATEGORY_CLOUD_SHAPE"), DISPLAY_NAME("PROP_DETAIL_SIZE"))
         f32 DetailNoiseSize = 150.0f; // 솜털 디테일 크기 (미터 단위, 기본 150m)
+
+        PROPERTY(EDITABLE, ALLOW_MISSING, RANGE(0.0f, 1.0f, 0.01f), CATEGORY("CATEGORY_CLOUD_SHAPE"), DISPLAY_NAME("PROP_CLOUD_DETAIL_EROSION"))
+        f32 DetailErosionStrength = 1.0f;
+
+        PROPERTY(EDITABLE, ALLOW_MISSING, RANGE(0.0f, 1.0f, 0.01f), CATEGORY("CATEGORY_CLOUD_SHAPE"), DISPLAY_NAME("PROP_CLOUD_VERTICAL_SHAPE"))
+        f32 VerticalShapeStrength = 0.0f;
 
         // ── 대류 및 바람 ──
         PROPERTY(EDITABLE, ALLOW_MISSING, CATEGORY("CATEGORY_WIND_EVOLUTION"), DISPLAY_NAME("PROP_WIND_DIR"))
@@ -88,6 +105,9 @@ namespace Engine
 
         PROPERTY(EDITABLE, ALLOW_MISSING, CATEGORY("CATEGORY_LIGHTING"), DISPLAY_NAME("PROP_POWDER_EFFECT"))
         f32 PowderExtinction = 0.5f; // 파우더 슈가 효과 (구름 테두리 보슬보슬한 산란)
+
+        PROPERTY(EDITABLE, ALLOW_MISSING, RANGE(0.0f, 1.0f, 0.01f), CATEGORY("CATEGORY_LIGHTING"), DISPLAY_NAME("PROP_CLOUD_AMBIENT_OCCLUSION"))
+        f32 AmbientOcclusionStrength = 0.0f;
 
         PROPERTY(EDITABLE, ALLOW_MISSING, CATEGORY("CATEGORY_LIGHTING"), DISPLAY_NAME("PROP_CAST_CLOUD_SHADOWS"))
         bool CastCloudShadows = false;

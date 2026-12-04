@@ -52,7 +52,7 @@ struct HeightfieldDrawData
 	vec2 cellSpacing = vec2(1.f);
 
 	// 레이어 i의 알베도(t8+i, space1), 노멀(t0+i, space3), ORMH(t16+i, space3), 반복 길이(m), 색 배율,
-	// PBR(x=Roughness, y=Metallic, z=HasNormalMap, w=Flags: bit0=HasORMH, bit1=UseTriplanar).
+	// PBR(x=Roughness, y=Metallic, z=HasNormalMap, w=Flags: bit0=HasORMH, bit1=UseTriplanar, bit2=BC5, bit3=StochasticTiling).
 	std::array<class RHITexture*, MaxLayers> layerTextures{};
 	std::array<class RHITexture*, MaxLayers> layerNormalTextures{};
 	std::array<class RHITexture*, MaxLayers> layerOrmhTextures{};
