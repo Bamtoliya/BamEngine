@@ -2,26 +2,169 @@
 
 #include <meshoptimizer.h>
 
+#include <assimp/GltfMaterial.h>
 #include <assimp/Importer.hpp>
 #include <assimp/postprocess.h>
 #include <assimp/scene.h>
 
 #include <algorithm>
 #include <cctype>
+#include <charconv>
 #include <cmath>
 #include <fstream>
 #include <limits>
+#include <memory>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
 #include "../../Common/DdcCommon.h"
 
+#define STB_IMAGE_STATIC
+#define STB_IMAGE_IMPLEMENTATION
+#include <stb_image.h>
+#define STB_IMAGE_WRITE_STATIC
+#define STB_IMAGE_WRITE_IMPLEMENTATION
+#include <stb_image_write.h>
+
 namespace Tools::ModelConversion
 {
+    bool IsGltfSource(const std::filesystem::path& path)
+    {
+        std::string extension = path.extension().string();
+        for (char& character : extension)
+            character = static_cast<char>(std::tolower(static_cast<unsigned char>(character)));
+        return extension == ".gltf" || extension == ".glb";
+    }
+
     namespace
     {
         constexpr uint32_t MODEL_DDC_MAGIC = 0x43444D42; // "BMDC"
         constexpr uint32_t MODEL_DDC_VERSION = 4;
+
+        struct RgbaImage
+        {
+            std::unique_ptr<stbi_uc, decltype(&stbi_image_free)> Pixels{ nullptr, stbi_image_free };
+            int Width = 0;
+            int Height = 0;
+        };
+
+        RgbaImage ReadMaterialImage(const TextureBindingInfo& texture, const std::filesystem::path& sourcePath)
+        {
+            std::vector<uint8_t> fileBytes;
+            const auto* encoded = &texture.EmbeddedData;
+            if (!texture.IsEmbedded)
+            {
+                std::string decodedPath;
+                for (size_t index = 0; index < texture.Path.size(); ++index)
+                {
+                    if (texture.Path[index] == '%' && texture.Path.size() - index >= 3)
+                    {
+                        const auto* first = texture.Path.data() + index + 1;
+                        unsigned int value = 0;
+                        const auto parsed = std::from_chars(first, first + 2, value, 16);
+                        if (parsed.ec == std::errc{} && parsed.ptr == first + 2)
+                        {
+                            if (value == 0)
+                                return {};
+                            decodedPath.push_back(static_cast<char>(value));
+                            index += 2;
+                            continue;
+                        }
+                    }
+                    decodedPath.push_back(texture.Path[index]);
+                }
+                const auto texturePath = sourcePath.parent_path() / std::filesystem::u8path(decodedPath);
+                std::ifstream file(texturePath, std::ios::binary | std::ios::ate);
+                const auto size = file.tellg();
+                if (size <= 0 || size > std::numeric_limits<int>::max())
+                    return {};
+                fileBytes.resize(static_cast<size_t>(size));
+                file.seekg(0);
+                if (!file.read(reinterpret_cast<char*>(fileBytes.data()), static_cast<std::streamsize>(fileBytes.size())))
+                    return {};
+                encoded = &fileBytes;
+            }
+
+            RgbaImage image;
+            if (!encoded->empty() && encoded->size() <= static_cast<size_t>(std::numeric_limits<int>::max()))
+                image.Pixels.reset(stbi_load_from_memory(encoded->data(), static_cast<int>(encoded->size()), &image.Width, &image.Height, nullptr, STBI_rgb_alpha));
+            return image;
+        }
+
+        constexpr uint8_t ScaleChannel(uint8_t channel, float factor)
+        {
+            return static_cast<uint8_t>(channel * std::clamp(factor, 0.0f, 1.0f) + 0.5f);
+        }
+
+        constexpr std::array<uint8_t, 4> PackGltfPbr(uint8_t roughness, uint8_t metallic, uint8_t ao,
+            float roughnessFactor, float metallicFactor, float aoStrength)
+        {
+            // The current Lit shader treats AO <= 0.01 as an absent channel.
+            const auto packedAo = static_cast<uint8_t>(255 - ScaleChannel(static_cast<uint8_t>(255 - ao), aoStrength));
+            return { ScaleChannel(roughness, roughnessFactor), ScaleChannel(metallic, metallicFactor), 255,
+                std::max<uint8_t>(3, packedAo) };
+        }
+
+        static_assert(PackGltfPbr(200, 255, 80, 0.5f, 0.0f, 1.0f) == std::array<uint8_t, 4>{100, 0, 255, 80});
+
+        bool BuildGltfPbrTexture(MaterialData& material, const TextureBindingInfo& occlusion,
+            const std::filesystem::path& sourcePath, float occlusionStrength)
+        {
+            auto& mr = material.MetallicRoughnessTexture;
+            if (mr.Path.empty() && occlusion.Path.empty())
+                return true;
+
+            const RgbaImage mrImage = mr.Path.empty() ? RgbaImage{} : ReadMaterialImage(mr, sourcePath);
+            const bool sharedImage = !mr.Path.empty() && mr.Path == occlusion.Path;
+            const RgbaImage aoImage = occlusion.Path.empty() || sharedImage ? RgbaImage{} : ReadMaterialImage(occlusion, sourcePath);
+            if ((!mr.Path.empty() && !mrImage.Pixels) || (!occlusion.Path.empty() && !sharedImage && !aoImage.Pixels))
+                return false;
+
+            const int width = std::max(mrImage.Width, aoImage.Width);
+            const int height = std::max(mrImage.Height, aoImage.Height);
+            const auto pixelCount = static_cast<size_t>(width) * height;
+            if (pixelCount > static_cast<size_t>(std::numeric_limits<int>::max()) / 4)
+                return false;
+            std::vector<uint8_t> pixels(pixelCount * 4);
+            const auto sample = [width, height](const RgbaImage& image, int x, int y, size_t channel) -> uint8_t
+                {
+                    if (!image.Pixels)
+                        return 255;
+                    if (image.Width == width && image.Height == height)
+                        return image.Pixels.get()[(static_cast<size_t>(y) * width + x) * 4 + channel];
+
+                    const float u = std::clamp((x + 0.5f) * image.Width / width - 0.5f, 0.0f, static_cast<float>(image.Width - 1));
+                    const float v = std::clamp((y + 0.5f) * image.Height / height - 0.5f, 0.0f, static_cast<float>(image.Height - 1));
+                    const int left = static_cast<int>(u), top = static_cast<int>(v);
+                    const int right = std::min(left + 1, image.Width - 1), bottom = std::min(top + 1, image.Height - 1);
+                    const auto at = [&](int col, int row) { return static_cast<float>(image.Pixels.get()[(static_cast<size_t>(row) * image.Width + col) * 4 + channel]); };
+                    return static_cast<uint8_t>(std::lerp(std::lerp(at(left, top), at(right, top), u - left),
+                        std::lerp(at(left, bottom), at(right, bottom), u - left), v - top) + 0.5f);
+                };
+            for (int y = 0; y < height; ++y)
+            {
+                for (int x = 0; x < width; ++x)
+                {
+                    const auto pbr = PackGltfPbr(sample(mrImage, x, y, 1), sample(mrImage, x, y, 2),
+                        sample(sharedImage ? mrImage : aoImage, x, y, 0), material.RoughnessFactor, material.MetallicFactor, occlusionStrength);
+                    std::copy(pbr.begin(), pbr.end(), pixels.data() + (static_cast<size_t>(y) * width + x) * 4);
+                }
+            }
+
+            TextureBindingInfo packed;
+            const auto appendPng = [](void* context, void* bytes, int size)
+                {
+                    auto& output = *static_cast<std::vector<uint8_t>*>(context);
+                    const auto* begin = static_cast<const uint8_t*>(bytes);
+                    output.insert(output.end(), begin, begin + size);
+                };
+            if (!stbi_write_png_to_func(appendPng, &packed.EmbeddedData, width, height, 4, pixels.data(), width * 4))
+                return false;
+            packed.Path = "PBR.png";
+            packed.IsEmbedded = true;
+            mr = std::move(packed);
+            return true;
+        }
 
         struct LegacyVertexData
         {
@@ -57,17 +200,23 @@ namespace Tools::ModelConversion
         {
             const uint32_t count = static_cast<uint32_t>(vec.size());
             os.write(reinterpret_cast<const char*>(&count), sizeof(count));
-            if (count > 0) os.write(reinterpret_cast<const char*>(vec.data()), sizeof(T) * count);
+            if (count > 0)
+            {
+                const std::size_t byteCount = static_cast<std::size_t>(count) * sizeof(T);
+                os.write(reinterpret_cast<const char*>(vec.data()), static_cast<std::streamsize>(byteCount));
+            }
         }
 
         template<typename T>
-        bool ReadPodVector(std::istream& is, std::vector<T>& vec)
+        bool ReadPodVector(std::istream& is, std::vector<T>& vec, std::size_t maxBytes = 512ull * 1024 * 1024)
         {
             uint32_t count = 0;
             is.read(reinterpret_cast<char*>(&count), sizeof(count));
-            if (!is || count > 50'000'000) return false;
+            if (!is) return false;
+            if (static_cast<std::size_t>(count) > maxBytes / sizeof(T)) return false;
+            const std::size_t byteCount = static_cast<std::size_t>(count) * sizeof(T);
             vec.resize(count);
-            if (count > 0) is.read(reinterpret_cast<char*>(vec.data()), sizeof(T) * count);
+            if (count > 0) is.read(reinterpret_cast<char*>(vec.data()), static_cast<std::streamsize>(byteCount));
             return is.good();
         }
 
@@ -147,6 +296,8 @@ namespace Tools::ModelConversion
             hasher.CombinePod(options.TargetError);
             for (float rate : options.LODReductionRates) hasher.CombinePod(rate);
             hasher.CombineString("model_ddc_v4");
+            if (IsGltfSource(sourcePath))
+                hasher.CombineString("packed_gltf_pbr_v2");
 
             return hasher.ResolvePath(Tools::Ddc::FindDdcDirectory("models"));
         }
@@ -535,12 +686,9 @@ namespace Tools::ModelConversion
         if (scene->mNumMeshes == 0 || !scene->mMeshes)
             return Fail(Error::InvalidData, "The model contains no meshes.");
 
-        std::string extension = sourcePath.extension().string();
-        for (char& character : extension)
-            character = static_cast<char>(std::tolower(static_cast<unsigned char>(character)));
-
+        const bool isGltf = IsGltfSource(sourcePath);
         // Assimp mirrors Z for left-handed conversion. Turning glTF around Y preserves its +Z front.
-        const bool gltfHeadingCorrection = options.ConvertToLeftHanded && (extension == ".gltf" || extension == ".glb");
+        const bool gltfHeadingCorrection = options.ConvertToLeftHanded && isGltf;
         const bool flipHeading = options.FlipHeading != gltfHeadingCorrection;
         const aiVector3D axisSign(flipHeading ? -1.0f : 1.0f, options.FlipPitch ? -1.0f : 1.0f,
             flipHeading != options.FlipPitch ? -1.0f : 1.0f);
@@ -828,6 +976,7 @@ namespace Tools::ModelConversion
 
         // 3-1. 머티리얼 및 텍스처(임베디드 포함) 정보 추출
         model.Materials.reserve(scene->mNumMaterials);
+        bool hasExternalPbrImages = false;
         for (unsigned int matIdx = 0; matIdx < scene->mNumMaterials; ++matIdx)
         {
             const aiMaterial* srcMat = scene->mMaterials[matIdx];
@@ -875,9 +1024,31 @@ namespace Tools::ModelConversion
             extractTexture(aiTextureType_NORMALS, mat.NormalTexture);
             if (mat.NormalTexture.Path.empty())
                 extractTexture(aiTextureType_HEIGHT, mat.NormalTexture);
-            extractTexture(aiTextureType_UNKNOWN, mat.MetallicRoughnessTexture);
-            if (mat.MetallicRoughnessTexture.Path.empty())
-                extractTexture(aiTextureType_METALNESS, mat.MetallicRoughnessTexture);
+            if (isGltf)
+            {
+                extractTexture(aiTextureType_GLTF_METALLIC_ROUGHNESS, mat.MetallicRoughnessTexture);
+                TextureBindingInfo occlusion;
+                extractTexture(aiTextureType_LIGHTMAP, occlusion);
+                float occlusionStrength = 1.0f;
+                if (srcMat->Get(AI_MATKEY_GLTF_TEXTURE_STRENGTH(aiTextureType_LIGHTMAP, 0), occlusionStrength) != AI_SUCCESS)
+                {
+                    // Assimp 6.0.4 writes the strength under the texture file key.
+                    srcMat->Get("$tex.file.strength", aiTextureType_LIGHTMAP, 0, occlusionStrength);
+                }
+                if (!std::isfinite(mat.RoughnessFactor) || !std::isfinite(mat.MetallicFactor) || !std::isfinite(occlusionStrength))
+                    return Fail(Error::InvalidData, "A glTF material contains a non-finite PBR factor: " + mat.Name);
+
+                const auto& mr = mat.MetallicRoughnessTexture;
+                hasExternalPbrImages |= (!mr.Path.empty() && !mr.IsEmbedded) || (!occlusion.Path.empty() && !occlusion.IsEmbedded);
+                if (!BuildGltfPbrTexture(mat, occlusion, sourcePath, occlusionStrength))
+                    return Fail(Error::InvalidData, "Could not pack glTF PBR textures for material: " + mat.Name);
+            }
+            else
+            {
+                extractTexture(aiTextureType_UNKNOWN, mat.MetallicRoughnessTexture);
+                if (mat.MetallicRoughnessTexture.Path.empty())
+                    extractTexture(aiTextureType_METALNESS, mat.MetallicRoughnessTexture);
+            }
             extractTexture(aiTextureType_EMISSIVE, mat.EmissiveTexture);
             model.Materials.push_back(std::move(mat));
         }
@@ -955,7 +1126,8 @@ namespace Tools::ModelConversion
         }
 
         // ── DDC 캐시 저장 (원자적 쓰기) ──
-        if (writeCache && !ddcPath.empty())
+        // The model cache key does not track changes to images referenced by the source file.
+        if (writeCache && !ddcPath.empty() && !hasExternalPbrImages)
         {
             SaveModelToDdc(ddcPath, model);
         }
