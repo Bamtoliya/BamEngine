@@ -30,6 +30,12 @@ static const float CLOUD_PI = 3.14159265359f;
 static const float CLOUD_DISTANCE_FADE_START = 20000.0f;
 static const float CLOUD_DISTANCE_FADE_END = 30000.0f;
 
+float3 GetCloudWindOffset(VolumetricCloudData cloud, float time)
+{
+    float3 windDirection = cloud.WindDirection / max(length(cloud.WindDirection), 0.0001f);
+    return windDirection * (time * cloud.WindSpeed);
+}
+
 float GetCloudDistanceWeight(float viewDistance)
 {
     return 1.0f - smoothstep(CLOUD_DISTANCE_FADE_START, CLOUD_DISTANCE_FADE_END, viewDistance);
@@ -190,8 +196,8 @@ float2 ComputeCloudSunTransmittance(
 
 // ── 언리얼 엔진 규격의 볼류메트릭 클라우드 레이마칭 ──
 float4 RenderCloudLayer(
-    float3 rayOrigin, float3 rayDir, float3 sunDir, float3 sunColor, float sunIntensity, float skyIntensity,
-    float time, float planetRadius, VolumetricCloudData cloud, float2 pixelPosition,
+    float3 rayOrigin, float3 rayDir, float3 sunDir, float3 sunColor, float sunIntensity, float3 ambientRadiance,
+    float3 moonDir, float3 moonRadiance, float time, float planetRadius, VolumetricCloudData cloud, float jitter,
     bool hitPlanet, float tPlanet0,
     Texture3D<float4> baseShapeTex, Texture2D<float4> weatherMapTex, SamplerState smp)
 {
@@ -247,7 +253,6 @@ float4 RenderCloudLayer(
     // 한 스텝이 디테일 타일 크기에 가까워지면 미세한 밀도 변화를 해상할 수 없다.
     float detailTileStep = stepSize * cloud.DetailScale;
     float stepDetailWeight = 1.0f - smoothstep(0.5f, 1.0f, detailTileStep);
-    float jitter = frac(52.9829189f * frac(dot(floor(pixelPosition), float2(0.06711056f, 0.00583715f))));
     float cosAngle = dot(rayDir, sunDir);
     float phase = lerp(HenyeyGreensteinPhase(cosAngle, 0.76f), HenyeyGreensteinPhase(cosAngle, -0.2f), 0.30f);
     float multiplePhase = lerp(HenyeyGreensteinPhase(cosAngle, 0.38f), HenyeyGreensteinPhase(cosAngle, -0.1f), 0.30f);
@@ -255,11 +260,11 @@ float4 RenderCloudLayer(
     float transmittance = 1.0f;
     float3 cloudScattering = float3(0.0f, 0.0f, 0.0f);
     float3 sunLight = sunColor * (sunIntensity * 24.0f) * cloud.CloudAlbedo;
-    float3 ambientLight = float3(0.38f, 0.46f, 0.60f) * (skyIntensity * 0.75f) * cloud.CloudAlbedo;
+    float3 ambientLight = ambientRadiance * cloud.CloudAlbedo;
+    const float3 moonLight = moonRadiance * cloud.CloudAlbedo * (2.0f * HenyeyGreensteinPhase(dot(rayDir, moonDir), 0.45f));
+    const bool moonEnabled = any(moonLight > 0.0001f);
     float extinctionCoeff = max(cloud.ExtinctionFactor, 0.0f) * 0.004f;
-    float windLength = length(cloud.WindDirection);
-    float3 windDirection = cloud.WindDirection / max(windLength, 0.0001f);
-    float3 windOffset = windDirection * (time * cloud.WindSpeed);
+    float3 windOffset = GetCloudWindOffset(cloud, time);
     // 3. Space-Skipping 레이마칭 루프
     float currentT = tStart + jitter * stepSize;
     for (int i = 0; i < marchSteps && currentT < tEnd; ++i)
@@ -286,6 +291,13 @@ float4 RenderCloudLayer(
         float3 multipleScattering = sunLight * cloud.CloudAlbedo *
             (lightTransmittance.y * multiplePhase * multipleWeight);
         float3 stepLight = singleScattering + multipleScattering + ambientLight;
+        if (moonEnabled)
+        {
+            const float2 moonTransmittance = ComputeCloudSunTransmittance(
+                pos, moonDir, planetRadius, layerBottom, layerTop, extinctionCoeff,
+                cloud, windOffset, time, baseShapeTex, weatherMapTex, smp);
+            stepLight += moonLight * moonTransmittance.x;
+        }
         float stepExtinction = sampleDensity * extinctionCoeff * stepSize;
         float stepTransmittance = exp(-stepExtinction);
         cloudScattering += stepLight * (1.0f - stepTransmittance) * transmittance;

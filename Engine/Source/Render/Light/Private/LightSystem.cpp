@@ -2,9 +2,12 @@
 #include "ComponentEnable.h"
 #include "LightComponent.h"
 #include "LightSourceSize.h"
+#include "SceneEnvironment.h"
+#include "SkyAtmosphereComponent.h"
 #include "WorldTransformComponent.h"
 #include "FlagComponent.h"
 
+#include <cmath>
 #include <glm/ext/matrix_clip_space.hpp>
 #include <glm/ext/matrix_transform.hpp>
 
@@ -82,6 +85,24 @@ void LightSystem::Free()
 {
 }
 
+void LightSystem::OnUpdate(entt::registry&, const vector<Scene*>& activeScenes, f32 dt)
+{
+	if (!std::isfinite(dt) || dt <= 0.0f) return;
+
+	for (Scene* scene : activeScenes)
+	{
+		if (!scene || scene->IsPaused()) continue;
+		auto& registry = scene->GetRegistry();
+		auto* sky = registry.try_get<SkyAtmosphereComponent>(FindSceneSky(registry));
+		if (!sky || !sky->EnableTimeProgression || !std::isfinite(sky->TimeOfDay) ||
+			!std::isfinite(sky->DayCycleDuration) || sky->DayCycleDuration <= 0.1f)
+			continue;
+
+		const double hours = std::fmod(sky->TimeOfDay + 24.0 * dt / sky->DayCycleDuration, 24.0);
+		sky->TimeOfDay = static_cast<f32>(hours < 0.0 ? hours + 24.0 : hours);
+	}
+}
+
 void LightSystem::OnLateUpdate(entt::registry& globalRegistry, const vector<Scene*>& activeScenes, f32 dt)
 {
 	UpdateLights(globalRegistry);
@@ -95,6 +116,8 @@ void LightSystem::OnLateUpdate(entt::registry& globalRegistry, const vector<Scen
 
 void LightSystem::UpdateLights(entt::registry& registry)
 {
+	const auto celestial = UpdateSceneCelestialLighting(registry);
+	const f32 sunTransmission = ReadSceneWeather(registry).SunTransmission();
 	auto view = registry.view<LightComponent>();
 
 	for (auto entity : view)
@@ -119,6 +142,14 @@ void LightSystem::UpdateLights(entt::registry& registry)
 		// Sky Light의 방향은 하늘 쪽(엔티티의 위)이고, 나머지 광원은 빛이 나아가는 쪽(엔티티의 전방)이다.
 		const bool isSkyLight = light.LightType == ELightType::Sky;
 		vec3 direction(transform->worldMatrix[isSkyLight ? 1 : 2]);
+		const bool syncSun = celestial.SyncDirectionalLights && entity == celestial.Sun;
+		const bool syncMoon = celestial.SyncDirectionalLights && entity == celestial.Moon;
+		if ((syncSun && celestial.SunVisibility <= 0.0f) || (syncMoon && celestial.MoonVisibility <= 0.0f))
+			continue;
+		if (syncSun)
+			direction = -celestial.SunDirection;
+		else if (syncMoon)
+			direction = -celestial.MoonDirection;
 		const f32 directionLength = glm::length(direction);
 
 		if (!std::isfinite(directionLength) || directionLength <= 0.000001f)
@@ -139,6 +170,12 @@ void LightSystem::UpdateLights(entt::registry& registry)
 		result.Direction = direction;
 		result.Color = glm::max(light.Color, vec3(0.f));
 		result.Intensity = glm::max(light.Intensity, 0.f);
+		if (entity == celestial.Sun)
+			result.Intensity *= sunTransmission;
+		if (syncSun)
+			result.Intensity *= celestial.SunVisibility;
+		else if (syncMoon)
+			result.Intensity *= celestial.MoonVisibility;
 		result.ShadowStrength = glm::clamp(light.ShadowStrength, 0.0f, 1.0f);
 		result.SourceSize = GetLightSourceSize(light.LightType, light.SourceAngle, light.SourceRadius);
 

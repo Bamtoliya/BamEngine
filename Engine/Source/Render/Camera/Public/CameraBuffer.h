@@ -26,6 +26,8 @@ struct CameraBuffer
 	Engine::vec3 cameraPosition;
 	Engine::f32 time;
 	Engine::FoliageWindData foliageWind{};
+	Engine::f32 surfaceWetness = 0.0f;
+	Engine::f32 environmentPadding[3]{};
 
     static CameraBuffer FromMatrices(const Engine::mat4& view, const Engine::mat4& proj,
         const Engine::vec3& position, Engine::f32 frameTime)
@@ -42,4 +44,4 @@ struct CameraBuffer
         return buffer;
     }
 };
-static_assert(offsetof(CameraBuffer, foliageWind) == 400 && sizeof(CameraBuffer) == 560);
+static_assert(offsetof(CameraBuffer, foliageWind) == 400 && offsetof(CameraBuffer, surfaceWetness) == 560 && sizeof(CameraBuffer) == 576);

@@ -23,6 +23,7 @@ struct VS_OUTPUT
     float4 Color : COLOR0;
     nointerpolation float PickingId : TEXCOORD5;
     float Jacobian : TEXCOORD6;
+    nointerpolation float RestWaterLevel : TEXCOORD7;
 };
 
 VS_OUTPUT main(VS_INPUT input, uint instanceId : SV_InstanceID)
@@ -42,5 +43,6 @@ VS_OUTPUT main(VS_INPUT input, uint instanceId : SV_InstanceID)
     output.Color = input.Color;
     output.PickingId = g_Instances[instanceId].PickingData.x;
     output.Jacobian = surface.Jacobian;
+    output.RestWaterLevel = worldPosition.y;
     return output;
 }

@@ -590,67 +590,39 @@ EResult Renderer::Render(f32 dt)
 				}
 
 				cameraBuffer.time = static_cast<f32>(TimeManager::Get().GetTotalTime());
-				if (IsFailure(m_RHI->BindConstantBuffer(&cameraBuffer, sizeof(CameraBuffer), 0)))
+				const auto bindPassState = [this, pass, cameraBuffer, rtWidth, rtHeight]() -> EResult
 				{
-					ENGINE_LOG_ERROR("Failed to bind camera constant buffer.");
-					return EResult::Fail;
-				}
-
-				for (const auto& [slot, buffer] : pass->GetAllPassConstants())
-				{
-					if (buffer.empty()) continue;
-
-					const EResult result = m_RHI->BindConstantBuffer(buffer.data(), static_cast<uint32>(buffer.size()), slot);
-					if (IsFailure(result))
+					if (IsFailure(m_RHI->BindConstantBuffer(&cameraBuffer, sizeof(CameraBuffer), 0)))
+						return EResult::Fail;
+					for (const auto& [slot, buffer] : pass->GetAllPassConstants())
 					{
-						ENGINE_LOG_ERROR("Failed to bind pass constant buffer. Slot: {}, Pass ID: {}", slot, pass->GetID());
-						return result;
+						if (!buffer.empty() && IsFailure(m_RHI->BindConstantBuffer(buffer.data(), static_cast<uint32>(buffer.size()), slot)))
+							return EResult::Fail;
 					}
-				}
-
-				if (!pass->GetAllPassTextures().empty())
-				{
-					RHISampler* defaultSampler = SamplerManager::Get().GetDefaultSampler();
+					RHISampler* sampler = SamplerManager::Get().GetDefaultSampler();
 					for (const auto& [slot, rtName] : pass->GetAllPassTextures())
 					{
 						if (rtName.empty()) continue;
-						RenderTarget* sourceRT = RenderTargetManager::Get().GetRenderTarget(rtName);
-						if (sourceRT && sourceRT->GetTexture())
-							m_RHI->BindTextureSampler(sourceRT->GetTexture(), defaultSampler, slot);
+						auto* target = RenderTargetManager::Get().GetRenderTarget(rtName);
+						if (target && target->GetTexture())
+							m_RHI->BindTextureSampler(target->GetTexture(), sampler, slot);
 					}
-				}
-
-				const EResult viewportResult = m_RHI->SetViewport(0, 0, rtWidth, rtHeight);
-				if (IsFailure(viewportResult))
+					for (const auto& [slot, texture] : pass->GetPassSampledTextures())
+						if (IsFailure(m_RHI->BindTextureSampler(texture.get(), sampler, slot)))
+							return EResult::Fail;
+					return m_RHI->SetViewport(0, 0, rtWidth, rtHeight);
+				};
+				const EResult bindResult = bindPassState();
+				if (IsFailure(bindResult))
 				{
-					ENGINE_LOG_ERROR("Failed to set viewport. Pass ID: {}", pass->GetID());
-					return viewportResult;
+					ENGINE_LOG_ERROR("Failed to bind camera or pass resources. Pass ID: {}", pass->GetID());
+					return bindResult;
 				}
 
-				// 다층 굴절: 반투명 패스를 끊고 다시 열 때 위에서 묶은 패스 상태를 그대로 다시 묶는다.
+				// Reopening a transparent pass for scene-color recopy must restore the same inputs.
 				m_PassStateRebind = nullptr;
 				if (passType == ERenderPassType::ForwardTransparent && pass->HasPrePassCopy())
-				{
-					m_PassStateRebind = [this, pass, cameraBuffer, rtWidth, rtHeight]() -> EResult
-						{
-							if (IsFailure(m_RHI->BindConstantBuffer(&cameraBuffer, sizeof(CameraBuffer), 0)))
-								return EResult::Fail;
-							for (const auto& [slot, buffer] : pass->GetAllPassConstants())
-							{
-								if (!buffer.empty() && IsFailure(m_RHI->BindConstantBuffer(buffer.data(), static_cast<uint32>(buffer.size()), slot)))
-									return EResult::Fail;
-							}
-							RHISampler* defaultSampler = SamplerManager::Get().GetDefaultSampler();
-							for (const auto& [slot, rtName] : pass->GetAllPassTextures())
-							{
-								if (rtName.empty()) continue;
-								RenderTarget* sourceRT = RenderTargetManager::Get().GetRenderTarget(rtName);
-								if (sourceRT && sourceRT->GetTexture())
-									m_RHI->BindTextureSampler(sourceRT->GetTexture(), defaultSampler, slot);
-							}
-							return m_RHI->SetViewport(0, 0, rtWidth, rtHeight);
-						};
-				}
+					m_PassStateRebind = bindPassState;
 
 				auto meshIt = m_StaticDrawCommands.find(pass->GetID());
 				if (meshIt != m_StaticDrawCommands.end())

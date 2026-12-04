@@ -17,10 +17,14 @@
 BEGIN(Engine)
 
 class RHIBuffer;
+class RHI;
+class RHISampler;
+class RHITexture;
 class RHIPipeline;
 class RenderPass;
 class Scene;
 struct SkyAtmosphereData;
+struct SceneEnvironment;
 
 // 반사가 닿은 면의 밝기를 정하는 값
 struct RaytracedReflectionInputs
@@ -117,11 +121,11 @@ public:
 	bool IsTranslucentShadowMapActive() const { return m_TranslucentShadowActive; }
 
 private:
-	SkyAtmosphereData BuildSkyAtmosphereData(Scene* scene, const FoliageWindData& wind);
+	SkyAtmosphereData BuildSkyAtmosphereData(const SceneEnvironment& environment, const FoliageWindData& wind);
 	// sceneCamera는 G-Buffer를 그린 카메라다. G-Buffer를 화면 좌표로 다시 찾는 계산은 이 카메라를 써야 맞는다.
 	void SubmitLightingPass(const CameraBuffer& camera, const CameraBuffer& sceneCamera, Scene* scene, const SkyAtmosphereData& sky,
-		const DeferredScenePassBindings& passes, bool useRaytracedShadow, bool useRaytracedReflection, EAmbientOcclusionMode ambientOcclusion,
-		const vec2& previousJitterNDC, bool useProbeGI);
+		const SceneEnvironment& environment, const DeferredScenePassBindings& passes, bool useRaytracedShadow, bool useRaytracedReflection,
+		EAmbientOcclusionMode ambientOcclusion, const vec2& previousJitterNDC, bool useProbeGI, class RHITexture* transmittanceLut, RHITexture* multipleScatteringLut);
 
 	// 레이트레이싱 그림자 마스크를 G-Buffer 크기로 계산한다. 성공하면 마스크 텍스처를 반환한다.
 	// denoise가 참이면(크기가 있는 광원이 있음) 누적·필터까지 거친 결과를 반환한다. camera는 지터가 없는 카메라다.
@@ -168,7 +172,28 @@ private:
 	RHIPipeline* GetRaytracedShadowPipeline();
 	RHIPipeline* GetRaytracedReflectionPipeline();
 
+	struct AtmosphereViewLut
+	{
+		RHITexture* Texture = nullptr;
+		const RHIPipeline* Pipeline = nullptr;
+		vec3 Camera{ 0.0f };
+		vec3 Sun{ 0.0f };
+		uint32 UseMultipleScattering = 0;
+		bool FailureLogged = false;
+	};
+
+	RHITexture* UpdateAtmosphereViewLut(AtmosphereViewLut& lut, bool aerial, RHI& rhi, RHIPipeline& pipeline, RHISampler& sampler,
+		const vec3& cameraPosition, const SkyAtmosphereData& skyData, RHITexture* transmittanceLut, RHITexture* multipleScatteringLut);
+
 	RHIPipeline* m_LightingPipeline = nullptr;
+	AtmosphereViewLut m_SkyViewLut;
+	AtmosphereViewLut m_AerialPerspectiveLut;
+	bool m_SkyViewShaderMissing = false;
+	bool m_AerialPerspectiveShaderMissing = false;
+	bool m_SkyIblCaptureShaderMissing = false;
+	bool m_TransmittanceLutUnavailable = false;
+	bool m_MultipleScatteringLutUnavailable = false;
+	bool m_SkyIblFilterShaderMissing = false;
 	RHIBuffer* m_LocalLightBuffer[MAX_SWAPCHAIN_BUFFERS] = {};
 	// 이 뷰포트의 조명 버퍼에 들어갈 그림자 광원
 	ShadowLightSet CollectViewShadowLights(Scene* scene, bool usesGlobalLights) const;

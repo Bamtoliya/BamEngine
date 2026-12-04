@@ -1,4 +1,5 @@
 #include "common.hlsli"
+#include "waterLighting.hlsli"
 
 struct PS_INPUT
 {
@@ -28,7 +29,6 @@ ConstantBuffer<MaterialConstants> gMaterial : register(b0, space3);
 // Pass Textures (Space 3)
 // Slot 16 (t0, space3): SceneColorCopy (불투명 씬 컬러 복사 버퍼)
 Texture2D g_SceneColor : register(t0, space3);
-SamplerState g_PassSampler : register(s0, space3);
 
 // Slot 20 (t4, space3): GBuffer_Position (불투명 물체의 월드 위치 xyz)
 Texture2D g_ScenePosition : register(t4, space3);
@@ -58,7 +58,9 @@ float4 main(PS_INPUT input) : SV_TARGET
     float3x3 TBN = float3x3(T, B, N);
 
     float3 waveNormalTangent;
-    if ((gMaterial.materialFlags & 0x02u) != 0u) // FLAG_HAS_NORMAL_MAP
+    if (!WATER_MICRO_NORMALS)
+        waveNormalTangent = float3(0.0f, 0.0f, 1.0f);
+    else if ((gMaterial.materialFlags & 0x02u) != 0u) // FLAG_HAS_NORMAL_MAP
     {
         float2 scrollUV1 = uv1 + float2(0.035f, 0.02f) * (time * waveSpeed);
         float2 scrollUV2 = uv2 + float2(-0.025f, 0.03f) * (time * waveSpeed);
@@ -78,8 +80,9 @@ float4 main(PS_INPUT input) : SV_TARGET
         float p2 = dot(uv1, dir2) * 8.5f - t * 1.25f;
         float p3 = dot(uv2, dir3) * 11.0f + t * 0.85f;
 
-        float dHdx = cos(p1) * dir1.x * 0.05f + cos(p2) * dir2.x * 0.04f + cos(p3) * dir3.x * 0.035f;
-        float dHdy = cos(p1) * dir1.y * 0.05f + cos(p2) * dir2.y * 0.04f + cos(p3) * dir3.y * 0.035f;
+        const float3 waves = float3(WaterFilteredCos(p1), WaterFilteredCos(p2), WaterFilteredCos(p3));
+        float dHdx = waves.x * dir1.x * 0.05f + waves.y * dir2.x * 0.04f + waves.z * dir3.x * 0.035f;
+        float dHdy = waves.x * dir1.y * 0.05f + waves.y * dir2.y * 0.04f + waves.z * dir3.y * 0.035f;
         waveNormalTangent = normalize(float3(-dHdx, -dHdy, 1.0f));
     }
 
@@ -91,8 +94,8 @@ float4 main(PS_INPUT input) : SV_TARGET
         worldNormal = -worldNormal;
 
     // 3. Depth Fade: 수면과 뒤쪽 불투명 지형/물체 간의 수심(Optical Depth) 계산
-    float4 bgPosSample = g_ScenePosition.Sample(g_PassSampler, screenUV);
-    bool hasBackground = (dot(bgPosSample.xyz, bgPosSample.xyz) > 0.001f);
+    float4 bgPosSample = ReadWaterBackground(g_ScenePosition, screenUV);
+    const bool hasBackground = HasWaterBackground(bgPosSample);
 
     float waterDist = length(input.WorldPos - commonData.CameraPos);
     float bgDist = hasBackground ? length(bgPosSample.xyz - commonData.CameraPos) : (waterDist + 50.0f);
@@ -113,16 +116,13 @@ float4 main(PS_INPUT input) : SV_TARGET
     float2 refractedUV = clamp(screenUV + uvOffset, float2(0.001f, 0.001f), float2(0.999f, 0.999f));
 
     // 물 앞쪽 물체의 고스트 아티팩트 방지: 굴절 샘플이 수면보다 앞쪽이면 왜곡 취소
-    float4 refrBgPos = g_ScenePosition.Sample(g_PassSampler, refractedUV);
-    if (dot(refrBgPos.xyz, refrBgPos.xyz) > 0.001f)
-    {
-        float refrDist = length(refrBgPos.xyz - commonData.CameraPos);
-        if (refrDist < waterDist - 0.02f)
-            refractedUV = screenUV;
-    }
+    const float4 refractedBottom = ResolveWaterRefraction(g_ScenePosition, screenUV, bgPosSample,
+        commonData.CameraPos, waterDist, refractedUV);
 
     // 5. 굴절된 배경 씬 컬러 샘플링
     float3 sceneColor = g_SceneColor.Sample(g_PassSampler, refractedUV).rgb;
+    const float3 causticColor = ApplyWaterCaustics(sceneColor, refractedBottom, input.WorldPos.y, commonData.CameraPos, time);
+    const float foamNoise = WaterFoamPattern(worldUV, 6.0f, time);
 
     // 만약 바닥 평면 아래로 파묻힌 관통 영역(bgDist < waterDist)이라면:
     // 하얗게 칠하지 않고 배경 씬 컬러를 그대로 통과시켜 하얗게 새는 현상을 원천 방어
@@ -141,18 +141,22 @@ float4 main(PS_INPUT input) : SV_TARGET
         deepColor = float3(0.02f, 0.12f, 0.32f);   // 깊은 곳으로 갈수록 짙어지는 바다빛 네이비
 
     // 얕은 물에서는 씬 컬러의 디테일과 고유 색상을 온전히 유지하고, 깊어질수록 deepColor로 흡수
-    float3 waterBodyColor = lerp(sceneColor * shallowTint, deepColor, depthFactor);
+    const float3 legacyZenith = float3(0.65f, 0.78f, 0.92f);
+    const float3 ambientScale = WaterAmbientScale(legacyZenith);
+    const float3 tintedRefraction = causticColor * shallowTint;
+    float3 waterBodyColor = lerp(tintedRefraction, deepColor * ambientScale, depthFactor);
 
     // 7. 파도 및 해안선 거품 노이즈 (월드 좌표 기준)
     // 7. 해안선 접촉 거품 (상향 수면 윗면에서만 얇게 발생)
     float isTopSurface = saturate((N.y - 0.4f) * 2.5f);
+    float foamWeight = 0.0f;
     float foamDist = 0.04f; // 4cm 초미세 림 거품
-    if (isTopSurface > 0.05f && waterDepth < foamDist && waterDepth > 0.001f)
+    if (WATER_FOAM && isTopSurface > 0.05f && waterDepth < foamDist && waterDepth > 0.001f)
     {
         float foamT = saturate(1.0f - waterDepth / foamDist);
-        float foamNoise = saturate(sin(worldUV.x * 6.0f + time * 3.0f) * sin(worldUV.y * 6.0f - time * 2.5f) * 0.5f + 0.5f);
         float3 foamColor = float3(0.92f, 0.96f, 1.0f);
-        waterBodyColor = lerp(waterBodyColor, foamColor, foamT * foamNoise * 0.4f * isTopSurface);
+        foamWeight = foamT * foamNoise * 0.4f * isTopSurface;
+        waterBodyColor = lerp(waterBodyColor, foamColor * ambientScale, foamWeight);
     }
 
     // 8. Schlick Fresnel 반사율 (물 IOR 1.333 -> F0 = 0.02)
@@ -160,17 +164,11 @@ float4 main(PS_INPUT input) : SV_TARGET
     float F0 = 0.02f;
     float fresnel = F0 + (1.0f - F0) * pow(1.0f - NdotV, 5.0f);
 
-    // 9. 하늘 반사광 및 태양광 스페큘러 (차분한 조도 밸런스)
-    float3 skyReflection = lerp(float3(0.35f, 0.48f, 0.65f), float3(0.65f, 0.78f, 0.92f), saturate(worldNormal.y));
-
-    float3 sunDir = normalize(float3(0.4f, 0.85f, 0.35f));
-    float3 H = normalize(sunDir + V);
-    float NdotH = saturate(dot(worldNormal, H));
-    float sunSpecular = pow(NdotH, 256.0f) * 0.6f * isTopSurface;
-    float3 sunHighlight = float3(1.0f, 0.96f, 0.88f) * sunSpecular;
-
-    // 10. 최종 색상 합성 (투과된 씬 컬러 90% 보존 + 은은한 프레넬 반사)
-    float3 finalColor = lerp(waterBodyColor, skyReflection, fresnel * 0.35f) + sunHighlight;
-
-    return float4(finalColor, 1.0f);
+    const float3 reflection = SampleWaterSky(reflect(-V, worldNormal), max(gMaterial.roughness, 0.04f), legacyZenith);
+    const float reflectionWeight = fresnel * 0.35f;
+    const float3 glints = WaterDirectGlints(worldNormal, V) * (0.6f * isTopSurface);
+    const float3 finalColor = lerp(waterBodyColor, reflection, reflectionWeight) + glints;
+    const float surfaceWeight = 1.0f - (1.0f - depthFactor) * (1.0f - foamWeight) * (1.0f - reflectionWeight);
+    return float4(ApplyWaterAtmosphere(finalColor, input.WorldPos, commonData.CameraPos, surfaceWeight,
+        tintedRefraction), 1.0f);
 }

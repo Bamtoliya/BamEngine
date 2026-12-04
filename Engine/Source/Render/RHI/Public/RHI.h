@@ -119,7 +119,7 @@ public:
     virtual EResult BindComputeStorageBuffer(RHIBuffer* buffer, uint32 slot = 0) { return EResult::NotImplemented; }
     // Compute 셰이더의 쓰기용 2D 텍스처(RWTexture2D, u2~u5 space3)를 slot 0~3에 묶는다.
     // 텍스처는 ETextureUsage::ComputeReadWrite로 생성해야 하며, 바인딩은 다음 Dispatch 한 번에만 적용된다.
-    virtual EResult BindComputeStorageTexture(RHITexture* texture, uint32 slot) { return EResult::NotImplemented; }
+    virtual EResult BindComputeStorageTexture(RHITexture* texture, uint32 slot, uint32 mip = 0) { return EResult::NotImplemented; }
     // 프레임마다 바뀌는 정점 데이터를 링 버퍼에 복사해 slot에 묶는다. 지원하지 않는 백엔드는 NotImplemented.
     virtual EResult BindDynamicVertexBuffer(uint32 slot, const void* data, uint32 vertexCount, uint32 stride) { return EResult::NotImplemented; }
     virtual bool SupportsDynamicVertexBuffers() const { return false; }

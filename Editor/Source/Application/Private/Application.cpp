@@ -912,6 +912,7 @@ void Application::Run(int argc, char* argv[])
             m_Runtime->LateUpdate(dt);
         }
         const auto renderStart = measurePIE ? Clock::now() : Clock::time_point{};
+        imgui.SubmitSceneAndGameViews(dt);
         m_Runtime->Render(dt);
         if (measurePIE)
         {

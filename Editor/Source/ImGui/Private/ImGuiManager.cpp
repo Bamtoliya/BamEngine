@@ -36,6 +36,8 @@
 #include "PIEManager.h"
 
 #include "ImGuiPanels.h"
+#include "GameViewportPanel.h"
+#include "SceneViewportPanel.h"
 #include "NotificationManager.h"
 #include "ResourceEditors.h"
 #include "ResourceManager.h"
@@ -382,7 +384,18 @@ void ImGuiManager::Update(f32 dt)
 		panel->Update(dt);
 	}
 
-	settings.CompleteViewportResolutionChange();
+}
+
+void ImGuiManager::SubmitSceneAndGameViews(f32 dt)
+{
+	for (IImGui* panel : m_ImGuiPanels)
+	{
+		if (auto* scene = dynamic_cast<SceneViewportPanel*>(panel))
+			scene->SubmitFrame(dt);
+		else if (auto* game = dynamic_cast<GameViewportPanel*>(panel))
+			game->SubmitFrame(dt);
+	}
+	EditorSettingsService::Get().CompleteViewportResolutionChange();
 }
 
 void ImGuiManager::NotifyBeforeSceneUnload()

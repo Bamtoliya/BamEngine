@@ -283,6 +283,8 @@ int main()
 		Expect(matPsSource.find("Texture2D diffuseMap : register(t0, space1);") != std::string::npos &&
 			matPsSource.find("diffuseMap.Sample(materialSampler, input.TexCoord)") != std::string::npos,
 			"Generated GBuffer PS must sample the material diffuse texture using interpolated UV0.");
+		Expect(matPsSource.find("ApplySurfaceWetness(diffuse.rgb, roughness, metallic)") != std::string::npos,
+			"Generated mesh GBuffer shaders must apply scene surface wetness.");
 		std::string transparentPsSource;
 		Accept(ShaderGraphCompiler::GenerateForwardTransparentMaterialHlsl(matGraph, registry, transparentPsSource));
 		Expect(transparentPsSource.find("diffuseMap.Sample(materialSampler, input.TexCoord)") != std::string::npos,
@@ -734,6 +736,11 @@ int main()
 			std::string terrainSource;
 			Accept(ShaderGraphCompiler::GenerateTerrainMaterialHlsl(terrainGraph, registry, terrainSource));
 			Expect(terrainSource.find("#include \"terrainLayers.hlsli\"") != std::string::npos, "Terrain shader must include the shared terrain header.");
+			Expect(terrainSource.find("#include \"terrainPuddles.hlsli\"") != std::string::npos &&
+				terrainSource.find("ApplyWetTerrainSurface(terrainPixel, input.TexCoord, metallic, diffuse.rgb, roughness, N)") != std::string::npos,
+				"Generated terrain GBuffer shaders must share wetness and puddle shading with built-in terrain.");
+			Expect(terrainSource.find("if (TerrainIsHole(terrainPixel)) clip(-1);") != std::string::npos,
+				"Generated terrain must discard holes before shading puddles.");
 			Expect(terrainSource.find("TerrainBlendLayers(terrainPixel)") != std::string::npos, "Unlinked terrain baseColor must blend painted layers.");
 			Expect(terrainSource.find("TexCoord1") == std::string::npos, "Terrain pixel input must match terrainVS (no second UV).");
 			Expect(terrainSource.find("#define TERRAIN_SAMPLER") == std::string::npos, "Terrain shader must not alias the sampler without a graph texture.");

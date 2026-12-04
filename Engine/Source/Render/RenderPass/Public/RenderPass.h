@@ -2,10 +2,13 @@
 
 #include "Base.h"
 #include "RenderTypes.h"
+#include <memory>
 #include <vector>
 #include <unordered_map>
 
 BEGIN(Engine)
+class RHITexture;
+
 class ENGINE_API RenderPass : public Base
 {
 	using DESC = RenderPassDesc;
@@ -102,6 +105,8 @@ public:
 	void ClearPassTexture(uint32 slot) { m_PassTextures.erase(slot); }
 	void ClearAllPassTextures() { m_PassTextures.clear(); }
 	const std::unordered_map<uint32, wstring>& GetAllPassTextures() const { return m_PassTextures; }
+	void SetPassSampledTexture(uint32 slot, RHITexture* texture);
+	const std::unordered_map<uint32, std::shared_ptr<RHITexture>>& GetPassSampledTextures() const { return m_PassSampledTextures; }
 #pragma endregion
 
 #pragma region PrePass Copy
@@ -129,6 +134,7 @@ private:
 	DESC m_Desc;
 	std::unordered_map<uint32, std::vector<uint8>> m_PassConstants;
 	std::unordered_map<uint32, wstring> m_PassTextures;
+	std::unordered_map<uint32, std::shared_ptr<RHITexture>> m_PassSampledTextures;
 	bool m_PointSpriteSampling = false;
 	bool m_SkipsRaytracedShadowCasters = false;
 	bool m_UsesTransmittanceShadow = false;

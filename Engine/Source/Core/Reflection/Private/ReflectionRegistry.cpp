@@ -466,6 +466,10 @@ bool ReflectionRegistry::RegisterComponentOperations()
         &AddSpatialComponent<SkyAtmosphereComponent>);
     append.template operator()<WindComponent>("STRUCT_SCENE_WIND", "CATEGORY_RENDER",
         &AddSpatialComponent<WindComponent>);
+    append.template operator()<SurfaceWetnessComponent>("STRUCT_SURFACE_WETNESS", "CATEGORY_RENDER");
+    append.template operator()<SceneWeatherComponent>("STRUCT_SCENE_WEATHER", "CATEGORY_RENDER");
+    append.template operator()<RainVolumeComponent>("STRUCT_RAIN_VOLUME", "CATEGORY_RENDER",
+        &AddSpatialComponent<RainVolumeComponent>);
     append.template operator()<FoliageInteractorComponent>("STRUCT_FOLIAGE_INTERACTOR", "CATEGORY_RENDER",
         &AddSpatialComponent<FoliageInteractorComponent>);
     append.template operator()<TerrainComponent>("STRUCT_TERRAIN", "CATEGORY_RENDER",
@@ -474,6 +478,8 @@ bool ReflectionRegistry::RegisterComponentOperations()
         &AddSpatialComponent<PostProcessComponent>);
     append.template operator()<LocalFogVolumeComponent>("STRUCT_LOCAL_FOG_VOLUME", "CATEGORY_RENDER",
         &AddSpatialComponent<LocalFogVolumeComponent>);
+    append.template operator()<UnderwaterVolumeComponent>("STRUCT_UNDERWATER_VOLUME", "CATEGORY_RENDER",
+        &AddSpatialComponent<UnderwaterVolumeComponent>);
     // 볼륨 중심은 엔티티의 월드 위치다.
     append.template operator()<ProbeGIVolumeComponent>("STRUCT_PROBE_GI_VOLUME", "CATEGORY_RENDER",
         &AddSpatialComponent<ProbeGIVolumeComponent>);

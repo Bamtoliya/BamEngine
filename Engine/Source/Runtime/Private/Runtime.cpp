@@ -4,6 +4,7 @@
 #include "Logger.h"
 #include "RuntimeSettingsManager.h"
 #include "ActionCombatHelpers.h"
+#include "SceneEnvironment.h"
 #if BAM_EDITOR
 #include <chrono>
 #endif
@@ -164,7 +165,10 @@ void Runtime::Update(f32 dt, bool updateInput, uint8 phaseMask)
 	// 엔티티별 히트스톱은 전역 배율과 무관하게 비스케일 dt로 만료시킨다. 각 시스템이 GetEntityTimeScale로 자기 dt에 곱한다.
 	for (Scene* scene : activeScenes)
 	{
-		if (scene) CombatEffectService::UpdateEntityHitstops(scene->GetRegistry(), dt);
+		if (!scene) continue;
+		CombatEffectService::UpdateEntityHitstops(scene->GetRegistry(), dt);
+		if (!scene->IsPaused() && (phaseMask & static_cast<uint8>(ESystemPhase::Presentation)) != 0)
+			UpdateSceneWeather(scene->GetRegistry(), scaledDt);
 	}
 	systems.Update(m_GlobalRegistry, activeScenes, scaledDt, phaseMask);
 }

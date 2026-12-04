@@ -8,7 +8,6 @@
 #include "Logger.h"
 #include "SystemManager.h"
 #include "BaselineChallengeSystem.h"
-#include "SkyAtmosphereSystem.h"
 #include "GameGameplayLibrary.h"
 #include "ReflectionRegistry.h"
 #include "ActionTimelineEvents.h"
@@ -147,7 +146,6 @@ public:
 
 		// 2. 시스템 등록
 		BAM_LOG(Info, "GameModule", "Lifecycle", "[GameModule] Registering Systems...");
-		Engine::SystemManager::Get().AddSystem<SkyAtmosphereSystem>();
 		Engine::SystemManager::Get().AddSystem<BaselineJumpVFXSystem>();
 		Engine::SystemManager::Get().AddSystem<BaselineChallengeSystem>();
 
@@ -172,7 +170,6 @@ public:
 		{
 			Engine::SystemManager::Get().RemoveSystem<BaselineChallengeSystem>();
 			Engine::SystemManager::Get().RemoveSystem<BaselineJumpVFXSystem>();
-			Engine::SystemManager::Get().RemoveSystem<SkyAtmosphereSystem>();
 		}
 		BaselineChallengeSystem::ClearSceneState();
 		// 3. 모듈 언로드 시 컴포넌트 및 리플렉션 심볼 일괄 해제

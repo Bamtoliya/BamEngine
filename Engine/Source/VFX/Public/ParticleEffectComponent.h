@@ -115,6 +115,7 @@ namespace Engine
 		std::optional<BoundingBox> gpuWorldBounds;
 		vec3 gpuTrailMin[2]{};
 		vec3 gpuTrailMax[2]{};
+		f32 gpuTrailWindSpeed[2]{};
 		f32 gpuTrailStart = -1.0f;
 
 		void Reset()

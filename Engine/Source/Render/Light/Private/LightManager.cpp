@@ -7,6 +7,7 @@
 #include "RHI.h"
 #include "SceneManager.h"
 #include "Scene.h"
+#include "SceneEnvironment.h"
 #include "LightComponent.h"
 #include "ResourceManager.h"
 #include "Shader.h"
@@ -70,10 +71,19 @@ EResult LightManager::Bind(uint32 slot)
 	return m_RHI->BindStorageBuffer(m_LightBuffers[frameIndex], slot);
 }
 
+uint32 LightManager::GetAtmosphereSunIndex(const Scene* scene) const
+{
+	const auto& indices = m_AtmosphereSunIndices[m_RHI->GetFrameResourceIndex()];
+	const auto found = indices.find(scene);
+	return found != indices.end() ? found->second : INVALID_SHADOW_LIGHT;
+}
+
 EResult LightManager::UpdateLightBuffer(Scene* targetScene)
 {
 	if (IsFailure(EnsureBuffer())) return EResult::Fail;
 	const uint32 frameIndex = m_RHI->GetFrameResourceIndex();
+	auto& atmosphereSunIndices = m_AtmosphereSunIndices[frameIndex];
+	atmosphereSunIndices.clear();
 	constexpr uint32 headerSize = sizeof(LightBufferHeader);
 	const uint32 totalSize = headerSize + static_cast<uint32>(sizeof(GPULight)) * MAX_LIGHTS;
 	std::vector<uint8> data(totalSize, 0);
@@ -98,6 +108,7 @@ EResult LightManager::UpdateLightBuffer(Scene* targetScene)
 	for (Scene* scene : scenesToQuery)
 	{
 		if (!scene) continue;
+		const auto atmosphereSun = ReadSceneCelestialLighting(scene->GetRegistry()).Sun;
 		auto view = scene->GetRegistry().view<LightComponent>();
 		for (const auto entity : view)
 		{
@@ -109,6 +120,8 @@ EResult LightManager::UpdateLightBuffer(Scene* targetScene)
 
 			const uint32 lightIndex = currentLightIndex++;
 			gpuLights[lightIndex] = optGpuLight.value();
+			if (entity == atmosphereSun)
+				atmosphereSunIndices.emplace(scene, lightIndex);
 			AddShadowLight(m_ShadowLights, light, *optGpuLight, lightIndex);
 			if (lightIndex == m_ShadowLights.CascadeLight)
 			{

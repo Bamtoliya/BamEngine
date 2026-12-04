@@ -1686,6 +1686,8 @@ EResult DirectX12RHI::BindTextureSampler(RHITexture* texture, RHISampler* sample
 
     const uint32 rootParameter = slot < MAX_MATERIAL_TEXTURE_SLOTS ? 2 : 8;
     m_CommandList->SetGraphicsRootDescriptorTable(rootParameter, handle);
+    if (m_CurrentPipeline && m_CurrentPipeline->GetPipelineType() == EPipelineType::Compute)
+        m_CommandList->SetComputeRootDescriptorTable(rootParameter, handle);
     return EResult::Success;
 }
 
@@ -1764,8 +1766,19 @@ EResult DirectX12RHI::BindSampler(RHISampler* sampler)
 {
     if (!m_CommandList || !sampler)
         return EResult::Fail;
-    DirectX12Sampler* dxSampler = static_cast<DirectX12Sampler*>(sampler);
-    m_CommandList->SetGraphicsRootDescriptorTable(8, dxSampler->GetGPUHandle());
+    auto* dxSampler = static_cast<DirectX12Sampler*>(sampler);
+    const D3D12_GPU_DESCRIPTOR_HANDLE handle = dxSampler->GetGPUHandle();
+    if (handle.ptr == 0) return EResult::Fail;
+
+    if (m_CurrentPipeline && m_CurrentPipeline->GetPipelineType() == EPipelineType::Compute)
+    {
+        m_CommandList->SetComputeRootDescriptorTable(2, handle);
+        m_CommandList->SetComputeRootDescriptorTable(8, handle);
+    }
+    else
+    {
+        m_CommandList->SetGraphicsRootDescriptorTable(8, handle);
+    }
     return EResult::Success;
 }
 EResult DirectX12RHI::BindConstantRangeBuffer(void* arg, uint32 slot, uint32 offset, uint32 size)
@@ -1828,11 +1841,11 @@ EResult DirectX12RHI::BindComputeStorageBuffer(RHIBuffer* buffer, uint32 slot)
     m_CommandList->SetComputeRootUnorderedAccessView(rootParamIndex, resource->GetGPUVirtualAddress());
     return EResult::Success;
 }
-EResult DirectX12RHI::BindComputeStorageTexture(RHITexture* texture, uint32 slot)
+EResult DirectX12RHI::BindComputeStorageTexture(RHITexture* texture, uint32 slot, uint32 mip)
 {
     if (!m_CommandList || !m_FrameRecording)
         return EResult::Fail;
-    if (slot >= UAV_TABLE_SIZE)
+    if (slot >= UAV_TABLE_SIZE || (texture && mip >= texture->GetMipLevels()))
         return EResult::InvalidArgument;
     if (texture && !HasFlag(texture->GetUsage(), ETextureUsage::ComputeReadWrite))
     {
@@ -1840,6 +1853,7 @@ EResult DirectX12RHI::BindComputeStorageTexture(RHITexture* texture, uint32 slot
         return EResult::InvalidArgument;
     }
     m_ComputeStorageTextures[slot] = texture;
+    m_ComputeStorageTextureMips[slot] = mip;
     return EResult::Success;
 }
 #pragma endregion
@@ -2413,7 +2427,10 @@ EResult DirectX12RHI::ApplyShaderResources()
 
         // 사용하지 않는 슬롯도 유효한 null SRV로 채웁니다.
         view.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
-        if (isLighting && (slot == MAX_MATERIAL_TEXTURE_SLOTS + 7 || slot == MAX_MATERIAL_TEXTURE_SLOTS + 10 || slot == MAX_MATERIAL_TEXTURE_SLOTS + 11))
+        const bool isWaterReflectionSlot = m_CurrentRenderPass && m_CurrentRenderPass->GetPassType() == ERenderPassType::ForwardTransparent &&
+            slot == MAX_MATERIAL_TEXTURE_SLOTS + 11;
+        if (isWaterReflectionSlot ||
+            (isLighting && (slot == MAX_MATERIAL_TEXTURE_SLOTS + 7 || slot == MAX_MATERIAL_TEXTURE_SLOTS + 10 || slot == MAX_MATERIAL_TEXTURE_SLOTS + 11)))
         {
             view.ViewDimension = D3D12_SRV_DIMENSION_TEXTURECUBE;
             view.TextureCube.MipLevels = 1;
@@ -2515,17 +2532,28 @@ EResult DirectX12RHI::ApplyShaderResources()
             if (!resource) return EResult::Fail;
 
             const auto resourceDesc = resource->GetDesc();
+            const bool isCube = texture->GetDimension() == ETextureDimension::TextureCube && resourceDesc.DepthOrArraySize == 6;
             const bool isTex2D = resourceDesc.Dimension == D3D12_RESOURCE_DIMENSION_TEXTURE2D
-                && resourceDesc.DepthOrArraySize == 1 && resourceDesc.SampleDesc.Count == 1;
+                && (resourceDesc.DepthOrArraySize == 1 || isCube) && resourceDesc.SampleDesc.Count == 1;
             if (!isTex2D || IsDepthFormat(ToDXGIFormat(texture->GetFormat())) ||
                 (resourceDesc.Flags & D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS) == 0)
             {
-                ENGINE_LOG_ERROR("Compute storage texture must be a single-sample color Texture2D created with UAV access.");
+                ENGINE_LOG_ERROR("Compute storage texture must be a single-sample color Texture2D or TextureCube created with UAV access.");
                 return EResult::NotImplemented;
             }
 
             uavView.Format = resourceDesc.Format;
-            uavView.Texture2D.MipSlice = 0;
+            const uint32 mip = m_ComputeStorageTextureMips[slot];
+            if (isCube)
+            {
+                uavView.ViewDimension = D3D12_UAV_DIMENSION_TEXTURE2DARRAY;
+                uavView.Texture2DArray.MipSlice = mip;
+                uavView.Texture2DArray.ArraySize = resourceDesc.DepthOrArraySize;
+            }
+            else
+            {
+                uavView.Texture2D.MipSlice = mip;
+            }
             uavResources[slot] = resource;
             storageTextures[slot] = texture;
         }

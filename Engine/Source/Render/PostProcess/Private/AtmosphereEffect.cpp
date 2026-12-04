@@ -1,5 +1,6 @@
 #include "AtmosphereEffect.h"
 #include "ComponentEnable.h"
+#include "FlagComponent.h"
 #include "LightComponent.h"
 #include "LightManager.h"
 #include "LocalFogVolumeComponent.h"
@@ -11,15 +12,25 @@
 #include "ResourceManager.h"
 #include "SamplerManager.h"
 #include "Scene.h"
+#include "SceneEnvironment.h"
 #include "Shader.h"
 #include "SkyAtmosphereComponent.h"
 #include "WorldTransformComponent.h"
 #include <cmath>
 #include <cstring>
-#include <limits>
 
 namespace
 {
+	constexpr uint32 MaxLocalFogVolumes = 8;
+
+	struct LocalFogData
+	{
+		vec4 CenterAndRadius{ 0.0f };
+		vec4 ColorAndDensity{ 0.0f };
+		vec4 Falloff{ 0.0f };
+	};
+	static_assert(sizeof(LocalFogData) == 48);
+
 	struct AtmosphereParams
 	{
 		vec4 FogSettings{ 0.0f }; // 밀도, 높이, 높이 감쇠, 최대 거리
@@ -30,15 +41,18 @@ namespace
 		vec4 FlareColorAndRadius{ 0.0f };
 		mat4 ShadowMatrices[MAX_SHADOW_CASCADES]{};
 		vec4 ShadowSplitsAndBias{ 0.0f };
-		vec4 LocalFogCenterAndRadius{ 0.0f };
-		vec4 LocalFogColorAndDensity{ 0.0f };
-		vec4 LocalFogFalloff{ 0.0f };
+		uint32 LocalFogCount = 0;
+		uint32 UnderwaterEnabled = 0;
+		uint32 LocalFogPadding[2]{};
+		LocalFogData LocalFogVolumes[MaxLocalFogVolumes]{};
+		Engine::UnderwaterViewData Underwater;
 	};
 	static_assert(MAX_SHADOW_CASCADES == 3);
 	static_assert(offsetof(AtmosphereParams, ShadowMatrices) == 96);
 	static_assert(offsetof(AtmosphereParams, ShadowSplitsAndBias) == 288);
-	static_assert(offsetof(AtmosphereParams, LocalFogCenterAndRadius) == 304);
-	static_assert(sizeof(AtmosphereParams) == 352);
+	static_assert(offsetof(AtmosphereParams, LocalFogCount) == 304 && offsetof(AtmosphereParams, UnderwaterEnabled) == 308);
+	static_assert(offsetof(AtmosphereParams, LocalFogVolumes) == 320);
+	static_assert(offsetof(AtmosphereParams, Underwater) == 704 && sizeof(AtmosphereParams) == 752);
 }
 
 Engine::AtmosphereEffect::AtmosphereEffect()
@@ -154,8 +168,17 @@ Engine::EResult Engine::AtmosphereEffect::SubmitPass(f32, RenderPassID passID, c
 
 	auto& world = m_Inputs->SourceScene->GetRegistry();
 	const CameraBuffer camera = m_Inputs->Camera;
-	f32 nearestDistanceSquared = std::numeric_limits<f32>::max();
-	// shortcut: only the nearest active volume is sent per view; use a culled volume list when multiple volumes must overlap.
+	if (camera.projMatrix[3][3] == 0.0f)
+		params.Underwater = ResolveUnderwaterView(world, camera.cameraPosition);
+	const float immersion = params.Underwater.MinimumAndImmersion.w;
+	params.UnderwaterEnabled = immersion > 0.0f ? 1u : 0u;
+	if (immersion > 0.0f && FindSceneSky(world) != entt::null)
+	{
+		const auto sky = ReadSceneCelestialLighting(world);
+		const float daylight = glm::smoothstep(-0.14f, 0.31f, sky.SunDirection.y);
+		params.Underwater.ScatterColor *= glm::mix(0.24f, 1.0f, daylight);
+	}
+	// shortcut: keep a camera-independent set of eight volumes until larger scenes need spatial culling.
 	for (auto [entity, volume, transform] : world.view<const LocalFogVolumeComponent, const WorldTransformComponent>().each())
 	{
 		if (!IsComponentEnabled(world, entity, volume) || !std::isfinite(volume.Radius) || volume.Radius <= 0.0f ||
@@ -163,18 +186,22 @@ Engine::EResult Engine::AtmosphereEffect::SubmitPass(f32, RenderPassID passID, c
 			!std::isfinite(volume.FogColor.x) || !std::isfinite(volume.FogColor.y) || !std::isfinite(volume.FogColor.z))
 			continue;
 
-		const vec3 center(transform.worldMatrix[3]);
-		const vec3 offset = center - camera.cameraPosition;
-		const f32 distanceSquared = glm::dot(offset, offset);
-		if (!std::isfinite(distanceSquared) || distanceSquared >= nearestDistanceSquared)
+		const auto* flags = world.try_get<FlagComponent>(entity);
+		if (flags && (!flags->IsActiveInHierarchy() || HasFlag(flags->effectiveFlags, EEntityFlag::Dead)))
 			continue;
 
-		nearestDistanceSquared = distanceSquared;
-		params.LocalFogCenterAndRadius = vec4(center, glm::clamp(volume.Radius, 0.05f, 1000.0f));
-		params.LocalFogColorAndDensity = vec4(glm::clamp(volume.FogColor, vec3(0.0f), vec3(1.0f)), glm::min(volume.Density, 2.0f));
-		params.LocalFogFalloff.x = glm::clamp(volume.EdgeFalloff, 0.01f, 1.0f);
+		const vec3 center(transform.worldMatrix[3]);
+		if (!std::isfinite(center.x) || !std::isfinite(center.y) || !std::isfinite(center.z))
+			continue;
+
+		auto& fog = params.LocalFogVolumes[params.LocalFogCount++];
+		fog.CenterAndRadius = vec4(center, glm::clamp(volume.Radius, 0.05f, 1000.0f));
+		fog.ColorAndDensity = vec4(glm::clamp(volume.FogColor, vec3(0.0f), vec3(1.0f)), glm::min(volume.Density, 2.0f));
+		fog.Falloff.x = glm::clamp(volume.EdgeFalloff, 0.01f, 1.0f);
+		if (params.LocalFogCount == MaxLocalFogVolumes)
+			break;
 	}
-	const bool hasFog = params.FogSettings.x > 0.0f || params.LocalFogCenterAndRadius.w > 0.0f;
+	const bool hasFog = params.FogSettings.x > 0.0f || params.LocalFogCount != 0u;
 	const LightComponent* primaryLight = nullptr;
 	bool wantsDirectionalShadow = false;
 	if (hasFog && params.FogColorAndScattering.w > 0.0f)
@@ -197,38 +224,24 @@ Engine::EResult Engine::AtmosphereEffect::SubmitPass(f32, RenderPassID passID, c
 	}
 
 	const f32 flareIntensity = ReadFloat("FlareIntensity");
-	if (flareIntensity > 0.0f)
+	if (const auto* sky = flareIntensity > 0.0f ? world.try_get<SkyAtmosphereComponent>(FindSceneSky(world)) : nullptr)
 	{
-		for (auto [entity, sky] : world.view<SkyAtmosphereComponent>().each())
+		const auto celestial = ReadSceneCelestialLighting(world);
+		const vec3 sun = celestial.SunDirection;
+		const vec4 clip = camera.viewProjMatrix * vec4(sun, 0.0f);
+		if (sun.y > 0.0f && clip.w > 0.001f)
 		{
-			if (!IsComponentEnabled(world, entity, sky))
-				continue;
-			const vec3 sun = sky.GetSunDirection();
-			const vec4 clip = camera.viewProjMatrix * vec4(sun, 0.0f);
-			if (sun.y > 0.0f && clip.w > 0.001f)
-			{
-				const vec2 uv = vec2(clip) / clip.w * vec2(0.5f, -0.5f) + 0.5f;
-				const f32 edge = glm::min(glm::min(uv.x, uv.y), 1.0f - glm::max(uv.x, uv.y));
-				params.Flare = vec4(uv, flareIntensity * glm::smoothstep(0.0f, 0.07f, edge),
-					static_cast<f32>(src->GetWidth()) / static_cast<f32>(src->GetHeight()));
-				const f32 sunRadius = glm::clamp(std::sqrt(glm::max(sky.SunSize, 0.001f) * 0.5f) *
-					std::abs(camera.projMatrix[1][1]) * 0.5f, 0.006f, 0.09f);
-				params.FlareColorAndRadius = vec4(sky.CustomSunColor, sunRadius);
-				if (sky.AutoSyncDirectionalLight)
-				{
-					for (auto [lightEntity, light] : world.view<LightComponent>().each())
-					{
-						if (light.LightType != ELightType::Directional || !IsComponentEnabled(world, lightEntity, light))
-							continue;
-						params.FlareColorAndRadius = vec4(light.Color, sunRadius);
-						break;
-					}
-				}
-			}
-			break;
+			const vec2 uv = vec2(clip) / clip.w * vec2(0.5f, -0.5f) + 0.5f;
+			const f32 edge = glm::min(glm::min(uv.x, uv.y), glm::min(1.0f - uv.x, 1.0f - uv.y));
+			params.Flare = vec4(uv, flareIntensity * glm::smoothstep(0.0f, 0.07f, edge),
+				static_cast<f32>(src->GetWidth()) / static_cast<f32>(src->GetHeight()));
+			const f32 sunRadius = glm::clamp(std::sqrt(glm::max(sky->SunSize, 0.001f) * 0.5f) *
+				std::abs(camera.projMatrix[1][1]) * 0.5f, 0.006f, 0.09f);
+			params.FlareColorAndRadius = vec4(celestial.SunColor, sunRadius);
 		}
 	}
-	if (!hasFog && params.Flare.z <= 0.0f)
+	params.Flare.z *= 1.0f - immersion;
+	if (!hasFog && params.Flare.z <= 0.0f && immersion <= 0.0f)
 		return EResult::Fail;
 
 	const wstring shadowName = wantsDirectionalShadow ? m_Inputs->DirectionalShadowRT : wstring{};

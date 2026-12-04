@@ -1,5 +1,6 @@
 #include "shading_flags.hlsli"
 #include "foliageCard.hlsli"
+#include "surfaceWetness.hlsli"
 
 struct PS_INPUT
 {
@@ -108,8 +109,11 @@ PS_OUTPUT main(PS_INPUT input, bool isFrontFace : SV_IsFrontFace)
 	uint defaultMeshFlags = FLAG_RECEIVE_SHADOWS | FLAG_APPLY_SSAO | (input.NoDecals > 0.5f ? 0u : FLAG_RECEIVE_DECALS);
 
 	BlendGrassCardRoot(input.GrassRoot, input.TexCoord.y, diffuse.rgb, worldNormal);
+	const uint shadingModel = GetMaterialShadingModel(gMaterial.materialFlags);
+	if (shadingModel != SHADING_MODEL_UNLIT)
+		ApplySurfaceWetness(diffuse.rgb, roughness, metallic);
 	output.Diffuse = diffuse;
-	output.Normal = float4(worldNormal * 0.5f + 0.5f, PackShadingData(GetMaterialShadingModel(gMaterial.materialFlags), defaultMeshFlags));
+	output.Normal = float4(worldNormal * 0.5f + 0.5f, PackShadingData(shadingModel, defaultMeshFlags));
 	output.PBR = float4(roughness, metallic, cavity, ao);
 	output.Emission = float4(emission, 1.0f);
 	output.Position = float4(input.WorldPos, input.PickingId);

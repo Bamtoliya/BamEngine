@@ -42,15 +42,24 @@
 #include "MaterialInterface.h"
 #include "Texture.h"
 #include "Scene.h"
+#include "SceneEnvironment.h"
 #include "PickingManager.h"
 #include "PhysicsSystem.h"
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/constants.hpp>
 #include <algorithm>
 #include <cmath>
+#include <optional>
 
 namespace
 {
+	vec3 ReadParticleSceneWind(const Engine::Scene* scene)
+	{
+		if (!scene) return vec3(0.0f);
+		const vec4 wind = Engine::ReadSceneWindMotion(Engine::FindSceneWind(scene->GetRegistry()));
+		return vec3(wind.x, 0.0f, wind.y) * (wind.z * wind.w);
+	}
+
 	// 결정론적 O(1) 비트 해시 함수
 	inline f32 FastHash3D(int x, int y, int z)
 	{
@@ -820,7 +829,8 @@ void Engine::ParticleSystem::UpdateEmitter(Scene* scene, ParticleEmitterComponen
 	const mat4 invWorldMat = isWorld ? mat4(1.0f) : glm::inverse(worldMat);
 
 	const vec3 totalGravity = emitter.gravity + vec3(0.0f, emitter.buoyancy, 0.0f);
-	const vec3 localWind = isWorld ? emitter.wind : vec3(invWorldMat * vec4(emitter.wind, 0.0f));
+	const vec3 worldWind = emitter.useSceneWind ? emitter.wind + ReadParticleSceneWind(scene) : emitter.wind;
+	const vec3 localWind = isWorld ? worldWind : vec3(invWorldMat * vec4(worldWind, 0.0f));
 
 	for (size_t i = 0; i < emitter.particles.size();)
 	{
@@ -1057,7 +1067,8 @@ static bool PrepareParticleEdgePoints(const Engine::ParticleEmitterData& emitter
 // GPU 이미터 그리기 경계(보수적). 입자는 생성 형상 + (최대 속력 + 바람 + 와류 세기) × 수명 + ½|중력|·수명² + 최대 크기 안에 머문다.
 // 로컬 시뮬레이션은 이미터와 함께 움직이므로 지금 위치만, 월드 시뮬레이션은 최근 두 수명 구간 동안의 이미터 위치를 모두 감싼다.
 // shortcut: 반사 충돌·스플라인은 GPU 경로에 없어 고려하지 않는다, 경계 밖으로 나가는 기능이 GPU에 생기면 여기에 더한다.
-static Engine::BoundingBox ComputeGpuEmitterBounds(const Engine::ParticleEmitterData& d, Engine::ParticleEmitterInstance& inst, const Engine::mat4& world, Engine::f32 life, Engine::f32 sizeScale)
+static Engine::BoundingBox ComputeGpuEmitterBounds(const Engine::ParticleEmitterData& d, Engine::ParticleEmitterInstance& inst,
+	const Engine::mat4& world, Engine::f32 life, Engine::f32 sizeScale, Engine::f32 windSpeed)
 {
 	using namespace Engine;
 	const f32 scale = std::max({ glm::length(vec3(world[0])), glm::length(vec3(world[1])), glm::length(vec3(world[2])), 1.0f });
@@ -1069,26 +1080,33 @@ static Engine::BoundingBox ComputeGpuEmitterBounds(const Engine::ParticleEmitter
 	if (d.useSizeCurve)
 		for (uint32 i = 0; i < 32; ++i) sizeCurveMax = std::max(sizeCurveMax, d.sizeCurve.Evaluate(i / 31.0f, 1.0f));
 	const f32 size = std::max({ d.sizeStart.x, d.sizeStart.y, d.sizeEnd.x, d.sizeEnd.y }) * sizeCurveMax * sizeScale;
-	const f32 travel = (std::max(d.speedMin, d.speedMax) + glm::length(d.wind) + std::max(d.curlNoiseStrength, 0.0f)) * life
-		+ 0.5f * glm::length(d.gravity + vec3(0.0f, d.buoyancy, 0.0f)) * life * life;
-	const f32 radius = (shape + travel + size) * scale;
-
 	const vec3 pos(world[3]);
-	const bool restart = d.simulationSpace != EParticleSimulationSpace::World || inst.gpuTrailStart < 0.0f || inst.gpuClock < inst.gpuTrailStart;
+	const bool restart = inst.gpuTrailStart < 0.0f || inst.gpuClock < inst.gpuTrailStart;
 	if (restart || inst.gpuClock - inst.gpuTrailStart >= life)
 	{
 		inst.gpuTrailMin[0] = restart ? pos : inst.gpuTrailMin[1];
 		inst.gpuTrailMax[0] = restart ? pos : inst.gpuTrailMax[1];
 		inst.gpuTrailMin[1] = inst.gpuTrailMax[1] = pos;
+		inst.gpuTrailWindSpeed[0] = restart ? 0.0f : inst.gpuTrailWindSpeed[1];
+		inst.gpuTrailWindSpeed[1] = 0.0f;
 		inst.gpuTrailStart = inst.gpuClock;
 	}
+	// Particles already moved by stronger wind still need the wider bounds after the wind drops.
+	inst.gpuTrailWindSpeed[1] = std::max(inst.gpuTrailWindSpeed[1], windSpeed);
+	const f32 peakWindSpeed = std::max(inst.gpuTrailWindSpeed[0], inst.gpuTrailWindSpeed[1]);
+	const f32 travel = (std::max(d.speedMin, d.speedMax) + peakWindSpeed + std::max(d.curlNoiseStrength, 0.0f)) * life
+		+ 0.5f * glm::length(d.gravity + vec3(0.0f, d.buoyancy, 0.0f)) * life * life;
+	const vec3 radius((shape + travel + size) * scale);
+	if (d.simulationSpace != EParticleSimulationSpace::World)
+		return BoundingBox(pos - radius, pos + radius);
+
 	inst.gpuTrailMin[1] = glm::min(inst.gpuTrailMin[1], pos);
 	inst.gpuTrailMax[1] = glm::max(inst.gpuTrailMax[1], pos);
-	return BoundingBox(glm::min(inst.gpuTrailMin[0], inst.gpuTrailMin[1]) - vec3(radius), glm::max(inst.gpuTrailMax[0], inst.gpuTrailMax[1]) + vec3(radius));
+	return BoundingBox(glm::min(inst.gpuTrailMin[0], inst.gpuTrailMin[1]) - radius, glm::max(inst.gpuTrailMax[0], inst.gpuTrailMax[1]) + radius);
 }
 
 static bool UpdateGpuEmitter(const Engine::Scene* scene, const Engine::ParticleEffectComponent& effectComp, const Engine::ParticleEmitterData& emitterData, Engine::ParticleEmitterInstance& inst,
-	const Engine::WorldTransformComponent& transform, Engine::f32 dt, Engine::f32 effectDuration)
+	const Engine::WorldTransformComponent& transform, Engine::f32 dt, Engine::f32 effectDuration, const Engine::vec3& worldWind)
 {
 	using namespace Engine;
 	const ParticleSurfaceEdgeFilter* edge = inst.surfaceEdge;
@@ -1192,7 +1210,7 @@ static bool UpdateGpuEmitter(const Engine::Scene* scene, const Engine::ParticleE
 	constants.surfaceColor = hold ? edge->surfaceColor : vec4(1.0f);
 	// CPU 적분과 같게 중력은 시뮬레이션 공간에 그대로 더하고, 바람만 로컬로 돌린다.
 	constants.gravityDrag = vec4(emitterData.gravity + vec3(0.0f, emitterData.buoyancy, 0.0f), emitterData.drag);
-	constants.windStep = vec4(worldSpace ? emitterData.wind : vec3(constants.invWorld * vec4(emitterData.wind, 0.0f)), dt);
+	constants.windStep = vec4(worldSpace ? worldWind : vec3(constants.invWorld * vec4(worldWind, 0.0f)), dt);
 	constants.curlFloor = vec4(emitterData.curlNoiseStrength, emitterData.curlNoiseFrequency, emitterData.curlNoiseScrollSpeed, emitterData.floorHeight + emitterData.collisionRadius);
 	constants.counts = glm::uvec4(count, inst.gpuSeed, emitterData.burstCount, boneCount);
 	uint32 flags = 0;
@@ -1232,7 +1250,8 @@ static bool UpdateGpuEmitter(const Engine::Scene* scene, const Engine::ParticleE
 	}
 	Renderer::Get().SubmitGpuParticleUpdate(std::move(update));
 	inst.gpuWorldBounds.reset();
-	if (!hold) inst.gpuWorldBounds = ComputeGpuEmitterBounds(emitterData, inst, transform.worldMatrix, lifetimeMax, effectComp.sizeScale);
+	if (!hold)
+		inst.gpuWorldBounds = ComputeGpuEmitterBounds(emitterData, inst, transform.worldMatrix, lifetimeMax, effectComp.sizeScale, glm::length(worldWind));
 	return true;
 }
 
@@ -1277,6 +1296,8 @@ void Engine::ParticleSystem::UpdateEffectComponent(Scene* scene, ParticleEffectC
 
 	const mat4& worldMat = transform.worldMatrix;
 	const f32 effectDuration = effect->GetPlaybackDuration();
+	std::optional<vec3> sceneWind;
+	std::optional<f32> sceneRain;
 	const auto emissionDelta = [&](const ParticleEmitterData& data, const ParticleEmitterInstance& instance)
 	{
 		if (effectComp.stopEmission || IsCpuBudgetExceeded()) return 0.0f; // 전역 CPU 입자 예산을 넘으면 새 방출을 멈춘다(GPU 이미터는 이 경로를 쓰지 않는다)
@@ -1300,6 +1321,15 @@ void Engine::ParticleSystem::UpdateEffectComponent(Scene* scene, ParticleEffectC
 		inst.elapsedTime += effectiveDt;
 
 		if (!emitterData.enabled) continue;
+		if (emitterData.useSceneWind && !sceneWind)
+			sceneWind = ReadParticleSceneWind(scene);
+		const vec3 worldWind = emitterData.useSceneWind ? emitterData.wind + *sceneWind : emitterData.wind;
+		const bool edgeMode = inst.surfaceEdge && emitterData.spawnShape == EParticleSpawnShape::MeshSurface;
+		const bool continuous = emitterData.triggerMode == EParticleEmitterTrigger::Continuous;
+		const bool followsRain = !edgeMode && continuous && emitterData.useSceneRain;
+		if (followsRain && !sceneRain)
+			sceneRain = scene ? ReadSceneWeather(scene->GetRegistry()).Rain : 0.0f;
+		const f32 rainScale = followsRain ? *sceneRain : 1.0f;
 
 		// RNG 초기화
 		if (!inst.rngInitialized)
@@ -1313,14 +1343,14 @@ void Engine::ParticleSystem::UpdateEffectComponent(Scene* scene, ParticleEffectC
 		// 충돌·사망 이벤트를 받는 자식 이미터가 있으면 이벤트를 CPU에서 만들어야 하므로 CPU로 둔다(GPU는 이벤트를 만들지 않는다).
 		const bool hasEventChildren = std::any_of(emitters.begin(), emitters.end(), [eIdx](const ParticleEmitterData& child)
 			{ return child.enabled && child.triggerMode != EParticleEmitterTrigger::Continuous && child.parentEmitterIndex == static_cast<int32>(eIdx); });
-		const bool gpuAllowed = effectComp.allowGpu && !hasEventChildren && !emitterData.sendCollisionEvents; // 충돌 이벤트를 게임에 보내는 이미터도 CPU
-		if (gpuAllowed && UpdateGpuEmitter(scene, effectComp, emitterData, inst, transform, effectiveDt, effectDuration)) continue;
+		// GPU birth times use a fixed rate and would change the identities of live particles as rain varies.
+		const bool gpuAllowed = effectComp.allowGpu && !hasEventChildren && !emitterData.sendCollisionEvents && !followsRain;
+		if (gpuAllowed && UpdateGpuEmitter(scene, effectComp, emitterData, inst, transform, effectiveDt, effectDuration, worldWind)) continue;
 		if (!gpuAllowed && inst.gpuState) { inst.gpuState.reset(); inst.gpuSurface.reset(); inst.gpuVisible = false; inst.gpuReset = true; }
 		if (inst.surfaceEdge) EnsureCpuSurfaceTextures(effectComp.surfaceEdge);
 
 		// 메시→파티클 변환: 방출률 대신 이번 갱신에 경계가 지나간 표면 점을 모두 내보낸다. 넓게 사라지면 많이, 조금 사라지면 적게 나오고
 		// 디졸브가 끝나면 maxParticles개를 다 낸다. 방출 시간·방출률·버스트·stopEmission은 쓰지 않는다.
-		const bool edgeMode = inst.surfaceEdge && emitterData.spawnShape == EParticleSpawnShape::MeshSurface;
 		if (edgeMode && PrepareParticleEdgePoints(emitterData, inst))
 		{
 			// 입자 원판이 표면을 덮도록 크기를 표면적 ÷ 입자 수에 맞춘다. shortcut: 메시 로컬 면적이라 소스 배율은 무시한다.
@@ -1357,9 +1387,9 @@ void Engine::ParticleSystem::UpdateEffectComponent(Scene* scene, ParticleEffectC
 
 		// 지속 방출 (Continuous 모드일 때)
 		const float emitDt = emissionDelta(emitterData, inst);
-		if (!edgeMode && emitDt > 0.0f && emitterData.triggerMode == EParticleEmitterTrigger::Continuous)
+		if (!edgeMode && continuous && emitDt > 0.0f && rainScale > 0.0f)
 		{
-			const f32 emissionScale = glm::clamp(effectComp.emissionScale, 0.0f, 1.0f);
+			const f32 emissionScale = glm::clamp(effectComp.emissionScale, 0.0f, 1.0f) * rainScale;
 			if (emitterData.emissionRate > 0.0f)
 			{
 				inst.emissionAccumulator += emitDt * emissionScale;
@@ -1369,9 +1399,11 @@ void Engine::ParticleSystem::UpdateEffectComponent(Scene* scene, ParticleEffectC
 					SpawnEffectParticle(emitterData, inst, transform);
 					inst.emissionAccumulator -= spawnInterval;
 				}
+				if (followsRain && spawnInterval > 0.0f && inst.particles.size() >= emitterData.maxParticles && inst.emissionAccumulator >= spawnInterval)
+					inst.emissionAccumulator = std::fmod(inst.emissionAccumulator, spawnInterval);
 			}
 
-			if (emitterData.burstCount > 0 && emitterData.burstInterval > 0.0f)
+			if (!followsRain && emitterData.burstCount > 0 && emitterData.burstInterval > 0.0f)
 			{
 				inst.burstTimer += emitDt;
 				if (inst.burstTimer >= emitterData.burstInterval)
@@ -1389,7 +1421,7 @@ void Engine::ParticleSystem::UpdateEffectComponent(Scene* scene, ParticleEffectC
 		const bool isWorld = (emitterData.simulationSpace == EParticleSimulationSpace::World);
 		const mat4 invWorldMat = isWorld ? mat4(1.0f) : glm::inverse(worldMat);
 		const vec3 totalGravity = emitterData.gravity + vec3(0.0f, emitterData.buoyancy, 0.0f);
-		const vec3 localWind = isWorld ? emitterData.wind : vec3(invWorldMat * vec4(emitterData.wind, 0.0f));
+		const vec3 localWind = isWorld ? worldWind : vec3(invWorldMat * vec4(worldWind, 0.0f));
 		const f32 surfaceColorBlend = edgeMode ? inst.surfaceEdge->colorBlendTime : 0.0f;
 		uint32 raycastChecks = 0;
 

@@ -9,7 +9,7 @@
 
 namespace Engine
 {
-    // HLSL register(b1, space3)와 메모리 배치가 일치하는 256바이트 GPU 구조체
+    // HLSL register(b1, space3)와 메모리 배치가 일치하는 GPU 구조체
     struct SkyAtmosphereData
     {
         vec3 ZenithColor{ 0.18f, 0.42f, 0.85f };  float _pad0 = 0.0f;
@@ -19,20 +19,29 @@ namespace Engine
         vec3 SunColor{ 1.0f, 0.95f, 0.85f };      float SunIntensity = 2.5f;
         float SkyIntensity = 1.0f; float SunSize = 0.035f; vec2 _pad3{ 0.0f };
 
-        // ── 채우지 않는 이전 구름 필드 (32바이트). 실제 값은 아래 Cloud에 있다 ──
-        float CloudCoverage = 0.45f;
-        float CloudDensity = 0.8f;
-        float CloudSpeed = 0.03f;
-        float CloudAltitude = 2500.0f; // <-- 구름 층 고도 반영!
-
-        uint32 EnableClouds = 1u;
-        vec3 _pad4{ 0.0f };
+        vec3 MoonColor{ 0.0f }; float MoonIntensity = 0.0f;
+        uint32 UseTransmittanceLut = 0u;
+        uint32 UseMultipleScatteringLut = 0u;
+        uint32 UseSkyViewLut = 0u;
+        float _pad4 = 0.0f;
 
         // ── 볼류메트릭 클라우드 데이터 (128바이트) ──
         VolumetricCloudData Cloud{};
+
+        vec3 MoonDirection{ 0.0f, -1.0f, 0.0f }; float MoonAngularRadius = 0.75f;
+        vec3 MoonTangent{ 1.0f, 0.0f, 0.0f }; float MoonDiscIntensity = 1.25f;
+        vec2 MoonPhaseLight{ 0.0f, 1.0f }; float MoonHaloRadius = 9.0f; float MoonHaloIntensity = 0.05f;
     };
-    static_assert(sizeof(SkyAtmosphereData) == 256, "SkyAtmosphereData size must be 256 bytes");
+    static_assert(sizeof(SkyAtmosphereData) == 304, "SkyAtmosphereData size must be 304 bytes");
+    static_assert(offsetof(SkyAtmosphereData, MoonColor) == 96 && offsetof(SkyAtmosphereData, MoonIntensity) == 108);
+    static_assert(offsetof(SkyAtmosphereData, UseTransmittanceLut) == 112);
+    static_assert(offsetof(SkyAtmosphereData, UseMultipleScatteringLut) == 116);
+    static_assert(offsetof(SkyAtmosphereData, UseSkyViewLut) == 120);
     static_assert(offsetof(SkyAtmosphereData, Cloud) == 128, "SkyAtmosphereData::Cloud offset must be 128 bytes");
+    static_assert(offsetof(SkyAtmosphereData, MoonDirection) == 256 && offsetof(SkyAtmosphereData, MoonAngularRadius) == 268);
+    static_assert(offsetof(SkyAtmosphereData, MoonTangent) == 272 && offsetof(SkyAtmosphereData, MoonDiscIntensity) == 284);
+    static_assert(offsetof(SkyAtmosphereData, MoonPhaseLight) == 288 && offsetof(SkyAtmosphereData, MoonHaloRadius) == 296);
+    static_assert(offsetof(SkyAtmosphereData, MoonHaloIntensity) == 300);
 
     // 구름은 VolumetricCloudComponent에서만 설정한다.
     STRUCT(COMPONENT, DISPLAY_NAME("STRUCT_SKY_ATMOSPHERE"), CATEGORY("CATEGORY_RENDER"))
@@ -59,6 +68,21 @@ namespace Engine
         PROPERTY(EDITABLE, CATEGORY("CATEGORY_ATMOSPHERE"), DISPLAY_NAME("PROP_SKY_INTENSITY"))
         f32 SkyIntensity = 1.0f;
 
+        PROPERTY(EDITABLE, ALLOW_MISSING, CATEGORY("CATEGORY_ATMOSPHERE"), DISPLAY_NAME("PROP_USE_ATMOSPHERE_TRANSMITTANCE_LUT"))
+        bool EnableTransmittanceLut = true;
+
+        PROPERTY(EDITABLE, ALLOW_MISSING, CATEGORY("CATEGORY_ATMOSPHERE"),
+            DISPLAY_NAME("PROP_USE_ATMOSPHERE_MULTIPLE_SCATTERING_LUT"), EDITCONDITION(EnableTransmittanceLut))
+        bool EnableMultipleScatteringLut = true;
+
+        PROPERTY(EDITABLE, ALLOW_MISSING, CATEGORY("CATEGORY_ATMOSPHERE"),
+            DISPLAY_NAME("PROP_USE_ATMOSPHERE_SKY_VIEW_LUT"), EDITCONDITION(EnableTransmittanceLut))
+        bool EnableSkyViewLut = true;
+
+        PROPERTY(EDITABLE, ALLOW_MISSING, CATEGORY("CATEGORY_ATMOSPHERE"),
+            DISPLAY_NAME("PROP_ENABLE_AERIAL_PERSPECTIVE"), EDITCONDITION(EnableTransmittanceLut))
+        bool EnableAerialPerspective = false;
+
         PROPERTY(EDITABLE, CATEGORY("CATEGORY_SUN_DISC"), DISPLAY_NAME("PROP_SUN_SIZE"))
         f32 SunSize = 0.035f;
 
@@ -84,6 +108,27 @@ namespace Engine
         PROPERTY(EDITABLE, ALLOW_MISSING, CATEGORY("CATEGORY_TIME_OF_DAY"), DISPLAY_NAME("PROP_SUN_LATITUDE"))
         f32 Latitude = 45.0f; // 태양 궤도 기울기(위도, 도 단위: 45도)
 
+        PROPERTY(EDITABLE, ALLOW_MISSING, CATEGORY("CATEGORY_MOON"), DISPLAY_NAME("PROP_MOON_ORBIT_OFFSET_HOURS"), RANGE(0.0f, 24.0f, 0.1f))
+        f32 MoonOrbitOffsetHours = 12.0f;
+
+        PROPERTY(EDITABLE, ALLOW_MISSING, CATEGORY("CATEGORY_MOON"), DISPLAY_NAME("PROP_MOON_ORBIT_TILT"), RANGE(-90.0f, 90.0f, 0.5f))
+        f32 MoonOrbitTilt = 0.0f;
+
+        PROPERTY(EDITABLE, ALLOW_MISSING, CATEGORY("CATEGORY_MOON"), DISPLAY_NAME("PROP_MOON_PHASE"), RANGE(0.0f, 1.0f, 0.01f))
+        f32 MoonPhase = 0.5f;
+
+        PROPERTY(EDITABLE, ALLOW_MISSING, CATEGORY("CATEGORY_MOON"), DISPLAY_NAME("PROP_MOON_ANGULAR_RADIUS"), RANGE(0.05f, 10.0f, 0.05f))
+        f32 MoonAngularRadius = 0.75f;
+
+        PROPERTY(EDITABLE, ALLOW_MISSING, CATEGORY("CATEGORY_MOON"), DISPLAY_NAME("PROP_MOON_DISC_INTENSITY"), RANGE(0.0f, 20.0f, 0.05f))
+        f32 MoonDiscIntensity = 1.25f;
+
+        PROPERTY(EDITABLE, ALLOW_MISSING, CATEGORY("CATEGORY_MOON"), DISPLAY_NAME("PROP_MOON_HALO_RADIUS"), RANGE(0.1f, 30.0f, 0.1f))
+        f32 MoonHaloRadius = 9.0f;
+
+        PROPERTY(EDITABLE, ALLOW_MISSING, CATEGORY("CATEGORY_MOON"), DISPLAY_NAME("PROP_MOON_HALO_INTENSITY"), RANGE(0.0f, 2.0f, 0.01f))
+        f32 MoonHaloIntensity = 0.05f;
+
         // ── 환경광: IBL 맵, Sky Light, ZenithColor 순으로 하나만 사용하며 아래 강도는 세 경로에 공통으로 적용한다 ──
         PROPERTY(EDITABLE, COLOR_PROPERTY, CATEGORY("CATEGORY_AMBIENT"), DISPLAY_NAME("PROP_FALLBACK_AMBIENT_COLOR"))
         vec3 ZenithColor{ 0.18f, 0.42f, 0.85f };
@@ -95,6 +140,13 @@ namespace Engine
         ResourceHandle<Texture> BRDFLutMap;
         PROPERTY(EDITABLE, ALLOW_MISSING, CATEGORY("CATEGORY_AMBIENT"), DISPLAY_NAME("PROP_IBL_INTENSITY"))
         f32 IBLIntensity = 1.0f;
+
+        PROPERTY(EDITABLE, ALLOW_MISSING, CATEGORY("CATEGORY_AMBIENT"), DISPLAY_NAME("PROP_DYNAMIC_SKY_IBL"))
+        bool EnableDynamicSkyIBL = false;
+
+        PROPERTY(EDITABLE, ALLOW_MISSING, CATEGORY("CATEGORY_AMBIENT"), DISPLAY_NAME("PROP_DYNAMIC_SKY_IBL_THRESHOLD"),
+            EDITCONDITION(EnableDynamicSkyIBL), RANGE(0.1f, 45.0f, 0.1f))
+        f32 DynamicIBLUpdateThresholdDeg = 1.0f;
 
         PROPERTY(EDITABLE, ALLOW_MISSING, CATEGORY("CATEGORY_AMBIENT"), DISPLAY_NAME("PROP_SHADOW_AMBIENT_FLOOR"), RANGE(0.0f, 1.0f, 0.01f))
         f32 ShadowAmbientFloor = 0.15f;

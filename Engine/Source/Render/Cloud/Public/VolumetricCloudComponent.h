@@ -26,6 +26,8 @@ namespace Engine
         uint32 EnableClouds = 1u;            // 활성화 여부
         float _pad0 = 0.0f;
         float _pad1[12] = { 0.0f };
+
+        bool operator==(const VolumetricCloudData&) const = default;
     };
     static_assert(sizeof(VolumetricCloudData) == 128, "VolumetricCloudData must be 128 bytes");
 
@@ -86,5 +88,14 @@ namespace Engine
 
         PROPERTY(EDITABLE, ALLOW_MISSING, CATEGORY("CATEGORY_LIGHTING"), DISPLAY_NAME("PROP_POWDER_EFFECT"))
         f32 PowderExtinction = 0.5f; // 파우더 슈가 효과 (구름 테두리 보슬보슬한 산란)
+
+        PROPERTY(EDITABLE, ALLOW_MISSING, CATEGORY("CATEGORY_LIGHTING"), DISPLAY_NAME("PROP_CAST_CLOUD_SHADOWS"))
+        bool CastCloudShadows = false;
+
+        PROPERTY(EDITABLE, ALLOW_MISSING, RANGE(0.0f, 1.0f), CATEGORY("CATEGORY_LIGHTING"), DISPLAY_NAME("PROP_CLOUD_SHADOW_STRENGTH"))
+        f32 CloudShadowStrength = 0.65f;
+
+        PROPERTY(EDITABLE, ALLOW_MISSING, RANGE(0.0f, 4.0f), CATEGORY("CATEGORY_LIGHTING"), DISPLAY_NAME("PROP_CLOUD_SHADOW_SCALE"))
+        f32 CloudShadowScale = 1.0f; // Optical path length multiplier.
     };
 }

@@ -1,0 +1,177 @@
+#ifndef BAM_WATER_LIGHTING_HLSLI
+#define BAM_WATER_LIGHTING_HLSLI
+
+#define BAM_FOG_NO_GLOBAL_BUFFER
+#include "fog.hlsli"
+#undef BAM_FOG_NO_GLOBAL_BUFFER
+#include "aerialPerspective.hlsli"
+
+struct WaterLightingData
+{
+    FogData Fog;
+    float3 SunDirection; float SunIntensity;
+    float3 SunColor; float MoonIntensity;
+    float3 MoonColor; float IBLIntensity;
+    float3 SkyZenith; uint HasPrefilteredMap;
+    float3 SkyHorizon; uint HasSceneLighting;
+    float3 MoonDirection; float UnderwaterImmersion;
+    AerialPerspectiveData Aerial;
+};
+ConstantBuffer<WaterLightingData> waterLighting : register(b1, space3);
+#ifdef _DX12_
+TextureCube<float4> waterPrefiltered : register(t11, space3);
+#endif
+SamplerState g_PassSampler : register(s0, space3);
+
+// Bitmask for repeatable captures of normal detail (1), foam (2) and caustics (4).
+static const uint WATER_DETAIL_CAPTURE_MASK = 7u;
+static const bool WATER_MICRO_NORMALS = (WATER_DETAIL_CAPTURE_MASK & 1u) != 0u;
+static const bool WATER_FOAM = (WATER_DETAIL_CAPTURE_MASK & 2u) != 0u;
+static const bool WATER_CAUSTICS = (WATER_DETAIL_CAPTURE_MASK & 4u) != 0u;
+
+float WaterPhaseWeight(float phaseFootprint)
+{
+    return 1.0f - smoothstep(0.7f, 3.14159265f, phaseFootprint);
+}
+
+float WaterFilteredSin(float phase)
+{
+    return sin(phase) * WaterPhaseWeight(fwidth(phase));
+}
+
+float WaterFilteredCos(float phase)
+{
+    return cos(phase) * WaterPhaseWeight(fwidth(phase));
+}
+
+float WaterFoamPattern(float2 worldXZ, float frequency, float time)
+{
+    const float2 phase = worldXZ * frequency + float2(3.0f, -2.5f) * time;
+    return WATER_FOAM ? (0.5f + 0.5f * WaterFilteredSin(phase.x) * WaterFilteredSin(phase.y)) : 0.0f;
+}
+
+float4 ReadWaterBackground(Texture2D positionBuffer, float2 uv)
+{
+    uint width, height;
+    positionBuffer.GetDimensions(width, height);
+    const uint2 size = uint2(width, height);
+    const uint2 pixel = min(uint2(saturate(uv) * float2(size)), size - 1u);
+    // G-Buffer clears to zero. Load preserves the actual position and picking ID at silhouettes.
+    return positionBuffer.Load(int3(pixel, 0));
+}
+
+bool HasWaterBackground(float4 background)
+{
+    return any(background != 0.0f);
+}
+
+float4 ResolveWaterRefraction(Texture2D positionBuffer, float2 screenUV, float4 originalBackground,
+    float3 cameraPosition, float waterDistance, inout float2 refractedUV)
+{
+    const float4 refractedBackground = ReadWaterBackground(positionBuffer, refractedUV);
+    if (HasWaterBackground(refractedBackground) && length(refractedBackground.xyz - cameraPosition) < waterDistance - 0.02f)
+    {
+        refractedUV = screenUV;
+        return originalBackground;
+    }
+    return refractedBackground;
+}
+
+float3 ApplyWaterCaustics(float3 backgroundColor, float4 bottom, float waterHeight, float3 cameraPosition, float time)
+{
+    const float depth = waterHeight - bottom.y;
+    const float sunElevation = waterLighting.SunDirection.y;
+    // The scene-light test is uniform for this draw. Derivatives are taken before per-pixel depth tests.
+    if (!WATER_CAUSTICS || waterLighting.HasSceneLighting == 0u || waterLighting.SunIntensity <= 0.0f || sunElevation <= 0.0f)
+        return backgroundColor;
+
+    const float2 projected = bottom.xz + waterLighting.SunDirection.xz * (clamp(depth, 0.0f, 2.5f) / max(sunElevation, 0.2f));
+    const float2 footprint = fwidth(projected);
+    if (!HasWaterBackground(bottom) || cameraPosition.y <= waterHeight ||
+        depth <= 0.0f || depth >= 2.5f)
+        return backgroundColor;
+
+    const float rangeFade = 1.0f - smoothstep(35.0f, 80.0f, length(bottom.xyz - cameraPosition));
+    if (rangeFade <= 0.0f)
+        return backgroundColor;
+
+    // shortcut: stylized light ridges, use shadowed light transport when per-floor visibility is available.
+    const float2 p = projected * 4.5f + float2(0.7f, -0.45f) * time;
+    const float2 q = projected * 5.8f + float2(-0.35f, 0.55f) * time;
+    const float ridgeA = saturate(1.0f - abs(sin(p.x + 0.75f * sin(p.y))));
+    const float ridgeB = saturate(1.0f - abs(sin(q.y + 0.65f * sin(q.x))));
+    const float weightA = 1.0f - smoothstep(0.2f, 0.9f, 4.5f * (footprint.x + 0.75f * footprint.y));
+    const float weightB = 1.0f - smoothstep(0.2f, 0.9f, 5.8f * (footprint.y + 0.65f * footprint.x));
+    const float ridge = max(pow(ridgeA, 8.0f) * weightA, pow(ridgeB, 8.0f) * weightB);
+    const float depthFade = 1.0f - smoothstep(0.35f, 2.5f, depth);
+    const float sunlight = min(waterLighting.SunIntensity * 0.12f, 0.28f) * smoothstep(0.0f, 0.25f, sunElevation);
+    return backgroundColor * (1.0f + waterLighting.SunColor * (ridge * depthFade * rangeFade * sunlight));
+}
+
+float3 SampleWaterSky(float3 reflectionDir, float roughness, float3 legacyZenith)
+{
+#ifdef _DX12_
+    if (waterLighting.HasPrefilteredMap != 0u)
+        return waterPrefiltered.SampleLevel(g_PassSampler, reflectionDir, roughness * 4.0f).rgb * waterLighting.IBLIntensity;
+#endif
+    const float up = saturate(reflectionDir.y);
+    if (waterLighting.HasSceneLighting == 0u)
+        return lerp(float3(0.35f, 0.48f, 0.65f), legacyZenith, up);
+    const float day = smoothstep(-0.16f, 0.10f, waterLighting.SunDirection.y);
+    const float3 night = lerp(float3(0.010f, 0.015f, 0.024f), float3(0.018f, 0.027f, 0.046f), up);
+    return lerp(night, lerp(waterLighting.SkyHorizon, waterLighting.SkyZenith, up), day) * waterLighting.IBLIntensity;
+}
+
+float3 WaterAmbientScale(float3 legacyZenith)
+{
+    if (waterLighting.HasSceneLighting == 0u)
+        return float3(1.0f, 1.0f, 1.0f);
+    return clamp(SampleWaterSky(float3(0.0f, 1.0f, 0.0f), 0.85f, legacyZenith) * 1.5f, 0.035f, 1.25f);
+}
+
+bool WaterVisibleFace(bool frontFace, float restWaterLevel)
+{
+    // Pool and ocean meshes use a horizontal rest level. Underwater volumes also supply the view state.
+    const bool underwater = waterLighting.UnderwaterImmersion > 0.0f || commonData.CameraPos.y < restWaterLevel - 0.015f;
+    return frontFace != underwater;
+}
+
+float3 SampleWaveNormal(Texture2D normalMap, SamplerState materialSampler, float2 worldXZ, float time)
+{
+    const float2 uv = worldXZ * 1.5f;
+    const float2 scrollA = uv + float2(0.04f, 0.03f) * (time * 0.8f);
+    const float2 scrollB = uv * 1.5f + float2(-0.03f, 0.045f) * (time * 0.8f);
+    const float3 a = normalMap.Sample(materialSampler, scrollA).xyz * 2.0f - 1.0f;
+    const float3 b = normalMap.Sample(materialSampler, scrollB).xyz * 2.0f - 1.0f;
+    return normalize(float3(a.xy + b.xy, max(a.z * b.z, 0.1f)));
+}
+
+float WaterGlint(float3 normal, float3 viewDirection, float3 lightDirection, float power)
+{
+    const float3 halfVector = lightDirection + viewDirection;
+    const float halfLengthSquared = dot(halfVector, halfVector);
+    const float nDotH = saturate(dot(normal, halfVector) * rsqrt(max(halfLengthSquared, 0.0001f)));
+    return step(0.0001f, halfLengthSquared) * pow(nDotH, power) * saturate(dot(normal, lightDirection) * 8.0f);
+}
+
+float3 WaterDirectGlints(float3 normal, float3 viewDirection, float power = 256.0f)
+{
+    if (waterLighting.HasSceneLighting == 0u)
+        return float3(1.0f, 0.96f, 0.88f) * WaterGlint(normal, viewDirection, normalize(float3(0.4f, 0.85f, 0.35f)), power);
+
+    const float3 sunDirection = waterLighting.SunDirection;
+    return waterLighting.SunColor * waterLighting.SunIntensity * WaterGlint(normal, viewDirection, sunDirection, power) +
+        waterLighting.MoonColor * waterLighting.MoonIntensity * WaterGlint(normal, viewDirection, waterLighting.MoonDirection, power);
+}
+
+float3 ApplyWaterAtmosphere(float3 color, float3 worldPosition, float3 cameraPosition, float surfaceWeight, float3 tintedRefraction)
+{
+    // Scene color already contains aerial perspective from the opaque pass.
+    color = ApplyAerialPerspective(color, worldPosition, cameraPosition, waterLighting.Aerial, g_PassSampler,
+        tintedRefraction * (1.0f - surfaceWeight), surfaceWeight);
+    const float4 fog = CalculateFog(waterLighting.Fog, worldPosition, cameraPosition);
+    // The refracted scene color already contains fog from the opaque lighting pass.
+    return lerp(color, fog.rgb, fog.a * saturate(surfaceWeight));
+}
+
+#endif

@@ -85,6 +85,7 @@ private:
 #pragma region Loop
 public:
 	virtual void Update(f32 dt) override;
+	void SubmitFrame(f32 dt);
 public:
 	virtual void Draw() override;
 #pragma endregion

@@ -20,6 +20,7 @@ struct VS_OUTPUT
     float3 Tangent : TANGENT;
     float4 Color : COLOR0;
     nointerpolation float PickingId : TEXCOORD5;
+    nointerpolation float RestWaterLevel : TEXCOORD6;
 };
 
 // 거스트너 파도 단일 파동 평가 함수 (Trochoidal Gerstner Wave)
@@ -95,5 +96,6 @@ VS_OUTPUT main(VS_INPUT input, uint instanceId : SV_InstanceID)
     output.TexCoord = input.TexCoord;
     output.Color = input.Color;
     output.PickingId = g_Instances[instanceId].PickingData.x;
+    output.RestWaterLevel = worldPosition.y;
     return output;
 }

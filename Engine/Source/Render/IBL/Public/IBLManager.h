@@ -11,6 +11,17 @@
 BEGIN(Engine)
 
 class RHI;
+class RHIPipeline;
+class RHISampler;
+class RHITexture;
+class Scene;
+struct SkyAtmosphereData;
+
+struct DynamicSkyIblMaps
+{
+	RHITexture* Irradiance = nullptr;
+	RHITexture* Prefiltered = nullptr;
+};
 
 CLASS()
 class ENGINE_API IBLManager final
@@ -39,6 +50,11 @@ public:
 	// Equirectangular RGB32F 선형 HDR 데이터를 UTF-8/한글 경로에 안전하게 Radiance .hdr 파일로 저장한다.
 	static bool SaveEquirectangularHDR(const std::filesystem::path& outputPath, const float* rgb32f,
 		uint32 width, uint32 height);
+
+	// Captures at most one face per scene per frame. Returns the last complete pair.
+	DynamicSkyIblMaps UpdateDynamicSky(RHI& rhi, Scene& scene, const SkyAtmosphereData& sky, f32 thresholdDegrees,
+		double frameTime, RHIPipeline* capture, RHIPipeline* filter, RHISampler* sampler,
+		RHITexture* cloudShape, RHITexture* cloudWeather, RHITexture* transmittanceLut, RHITexture* multipleScatteringLut);
 
 	// 리소스 해제
 	void Free();

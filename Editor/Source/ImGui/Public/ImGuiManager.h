@@ -45,6 +45,7 @@ public:
 #pragma region Loop
 public:
 	void Update(f32 dt);
+	void SubmitSceneAndGameViews(f32 dt);
 	void NotifyBeforeSceneUnload();
 public:
 	void Begin();

@@ -273,6 +273,36 @@ namespace
             second.get<Engine::FoliageInteractorComponent>(other).Radius != 2.5f)
             return Fail("Foliage component archive did not preserve wind strength and interaction radius.");
 
+        const auto* wetness = registry.FindComponent(std::type_index(typeid(Engine::SurfaceWetnessComponent)));
+        const auto environmentEntity = first.create();
+        if (!wetness || !wetness->TryAdd(first, environmentEntity) || first.all_of<Engine::WorldTransformComponent>(environmentEntity))
+            return Fail("Surface wetness must be addable without spatial data.");
+        first.get<Engine::SurfaceWetnessComponent>(environmentEntity).Wetness = 0.5f;
+        archive::JsonArchive wetnessArchive;
+        if (!registry.WriteComponent<Engine::SurfaceWetnessComponent>(wetnessArchive, "Wetness", first, environmentEntity) ||
+            !registry.ReadComponent<Engine::SurfaceWetnessComponent>(wetnessArchive, "Wetness", second, other) ||
+            second.get<Engine::SurfaceWetnessComponent>(other).Wetness != 0.5f)
+            return Fail("Surface wetness must survive the component archive round trip.");
+
+        const auto* weather = registry.FindComponent(std::type_index(typeid(Engine::SceneWeatherComponent)));
+        if (!weather || !weather->TryAdd(first, environmentEntity))
+            return Fail("Scene weather must be editor-addable.");
+        auto& sceneWeather = first.get<Engine::SceneWeatherComponent>(environmentEntity);
+        sceneWeather.Condition = Engine::ESceneWeather::Rain;
+        sceneWeather.TransitionSeconds = 3.0f;
+        sceneWeather.RenderRain = true;
+        archive::JsonArchive weatherArchive;
+        if (!registry.WriteComponent<Engine::SceneWeatherComponent>(weatherArchive, "Weather", first, environmentEntity) ||
+            !registry.ReadComponent<Engine::SceneWeatherComponent>(weatherArchive, "Weather", second, other))
+            return Fail("Scene weather must support the component archive.");
+        const auto& restoredWeather = second.get<Engine::SceneWeatherComponent>(other);
+        if (restoredWeather.Condition != Engine::ESceneWeather::Rain || restoredWeather.TransitionSeconds != 3.0f || !restoredWeather.RenderRain)
+            return Fail("The authored weather target and transition time must survive loading.");
+
+        const auto* rainVolume = registry.FindComponent(std::type_index(typeid(Engine::RainVolumeComponent)));
+        if (!rainVolume || !rainVolume->TryAdd(first, environmentEntity) || !first.all_of<Engine::WorldTransformComponent>(environmentEntity))
+            return Fail("Rain volumes must be editor-addable with a world transform.");
+
         const auto view = registry.GetComponentObject(std::as_const(first), camera->StorageId, entity);
         if (!view.Is<Engine::CameraComponent>() || !view.IsReadOnly() ||
             !registry.GetComponentObject(first, camera->StorageId, entity).Is<Engine::CameraComponent>())

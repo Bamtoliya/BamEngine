@@ -7,6 +7,7 @@
 #include "ShadowLightAssignment.h"
 #include <span>
 #include <optional>
+#include <unordered_map>
 
 #define MAX_LIGHTS 1024
 
@@ -44,6 +45,7 @@ public:
 	static ShadowLightSet CollectShadowLights(std::span<class Scene* const> scenes);
 	// 마지막 UpdateLightBuffer가 버퍼에 넣은 그림자 광원
 	const ShadowLightSet& GetShadowLights() const { return m_ShadowLights; }
+	uint32 GetAtmosphereSunIndex(const class Scene* scene) const;
 private:
 	EResult EnsureBuffer();
 #pragma endregion
@@ -77,6 +79,7 @@ private:
 private:
 	class RHIBuffer* m_LightBuffers[MAX_SWAPCHAIN_BUFFERS] = {};
 	bool m_BufferDirty[MAX_SWAPCHAIN_BUFFERS] = {};
+	std::unordered_map<const class Scene*, uint32> m_AtmosphereSunIndices[MAX_SWAPCHAIN_BUFFERS];
 	std::optional<DirectionalShadowSettings> m_DirectionalShadow;
 	ShadowLightSet m_ShadowLights;
 

@@ -34,6 +34,7 @@
 #include "FogComponent.h"
 #include "VolumetricCloudComponent.h"
 #include "SkyAtmosphereComponent.h"
+#include "LightComponent.h"
 #include "AttackChallengeComponent.h"
 #include "EventBindingComponent.h"
 
@@ -292,6 +293,9 @@ namespace
         cloud.CloudAlbedo = glm::vec3(0.92f, 0.92f, 0.96f);
         cloud.ExtinctionFactor = 0.88f;
         cloud.MorphSpeed = 0.065f;
+        cloud.CastCloudShadows = true;
+        cloud.CloudShadowStrength = 0.4f;
+        cloud.CloudShadowScale = 1.5f;
         cloud.PowderExtinction = 0.58f;
 
         const auto& components = Engine::ReflectionRegistry::Get();
@@ -374,6 +378,8 @@ namespace
             std::abs(resCloud->ShapeNoiseSize - 1800.0f) > 1.0e-4f ||
             std::abs(resCloud->DetailNoiseSize - 180.0f) > 1.0e-4f ||
             std::abs(resCloud->WindSpeed - 14.5f) > 1.0e-4f ||
+            !resCloud->CastCloudShadows || std::abs(resCloud->CloudShadowStrength - 0.4f) > 1.0e-4f ||
+            std::abs(resCloud->CloudShadowScale - 1.5f) > 1.0e-4f ||
             glm::distance(resCloud->CloudAlbedo, glm::vec3(0.92f, 0.92f, 0.96f)) > 1.0e-4f)
             return Fail("VolumetricCloudComponent parameters mismatch after loading.");
 
@@ -540,7 +546,7 @@ namespace
         if (!restored || cloudCount(*restored) != 1) return Fail("Legacy sky clouds were not migrated.");
         const auto* cloud = restored->GetRegistry().try_get<Engine::VolumetricCloudComponent>(
             restored->FindEntityById(2001ULL)->GetEntityHandle());
-        if (!cloud || !cloud->IsEnabled || cloud->CloudCoverage != 0.25f || cloud->CloudDensity != 0.5f ||
+        if (!cloud || !cloud->IsEnabled || cloud->CastCloudShadows || cloud->CloudCoverage != 0.25f || cloud->CloudDensity != 0.5f ||
             cloud->WindSpeed != 12.5f || cloud->LayerBottomAltitude != 3000.0f)
             return Fail("Migrated cloud settings changed.");
 
@@ -567,6 +573,97 @@ namespace
         if (!restored || cloudCount(*restored) != 1 || restored->GetRegistry().get<Engine::VolumetricCloudComponent>(
             restored->FindEntityById(2002ULL)->GetEntityHandle()).CloudCoverage != 0.75f)
             return Fail("An active volumetric cloud was not preferred over legacy clouds.");
+        return true;
+    }
+
+    bool CheckSkyIblArchive()
+    {
+        ScenePtr source(Engine::Scene::Create());
+        const auto entity = AddSpatialEntity(*source, 2010ULL, L"Sky IBL", { 0.0f, 0.0f, 0.0f });
+        auto& sky = source->GetRegistry().emplace<Engine::SkyAtmosphereComponent>(entity);
+        sky.EnableTransmittanceLut = false;
+        sky.EnableMultipleScatteringLut = false;
+        sky.EnableSkyViewLut = false;
+        sky.EnableAerialPerspective = true;
+        sky.EnableDynamicSkyIBL = true;
+        sky.DynamicIBLUpdateThresholdDeg = 2.5f;
+        sky.MoonOrbitOffsetHours = 9.0f;
+        sky.MoonOrbitTilt = 10.0f;
+        sky.MoonPhase = 0.25f;
+        sky.MoonAngularRadius = 1.5f;
+        sky.MoonDiscIntensity = 2.0f;
+        sky.MoonHaloRadius = 12.0f;
+        sky.MoonHaloIntensity = 0.125f;
+        source->GetRegistry().emplace<Engine::LightComponent>(entity).AtmosphereRole = Engine::EAtmosphereLightRole::Moon;
+
+        archive::JsonArchive writer;
+        std::string json;
+        if (!source->WriteArchive(writer) || !writer.Encode(json))
+            return Fail("Sky IBL scene serialization failed.");
+
+        const auto load = [](const std::string& text) -> ScenePtr
+            {
+                archive::JsonArchive reader;
+                Engine::Scene* output = nullptr;
+                if (!reader.Decode(text) || !Engine::Scene::CreateFromArchive(reader, output)) return nullptr;
+                return ScenePtr(output);
+            };
+        const auto readSky = [](ScenePtr& scene) -> const Engine::SkyAtmosphereComponent*
+            {
+                const auto entity = scene ? scene->FindEntityById(2010ULL) : nullptr;
+                return entity ? scene->GetRegistry().try_get<Engine::SkyAtmosphereComponent>(entity->GetEntityHandle()) : nullptr;
+            };
+
+        const auto readLight = [](ScenePtr& scene) -> const Engine::LightComponent*
+            {
+                const auto entity = scene ? scene->FindEntityById(2010ULL) : nullptr;
+                return entity ? scene->GetRegistry().try_get<Engine::LightComponent>(entity->GetEntityHandle()) : nullptr;
+            };
+
+        auto restored = load(json);
+        const auto* restoredSky = readSky(restored);
+        const auto* restoredLight = readLight(restored);
+        if (!restoredLight || restoredLight->AtmosphereRole != Engine::EAtmosphereLightRole::Moon)
+            return Fail("The atmosphere light role was not restored.");
+        if (!restoredSky || restoredSky->EnableTransmittanceLut || restoredSky->EnableMultipleScatteringLut ||
+            restoredSky->EnableSkyViewLut || !restoredSky->EnableAerialPerspective || !restoredSky->EnableDynamicSkyIBL ||
+            restoredSky->DynamicIBLUpdateThresholdDeg != 2.5f)
+            return Fail("Sky IBL controls were not restored.");
+
+        if (restoredSky->MoonOrbitOffsetHours != 9.0f || restoredSky->MoonOrbitTilt != 10.0f ||
+            restoredSky->MoonPhase != 0.25f || restoredSky->MoonAngularRadius != 1.5f ||
+            restoredSky->MoonDiscIntensity != 2.0f || restoredSky->MoonHaloRadius != 12.0f || restoredSky->MoonHaloIntensity != 0.125f)
+            return Fail("The moon controls were not restored.");
+
+        for (const auto* key : { "\"EnableDynamicSkyIBL\"", "\"DynamicIBLUpdateThresholdDeg\"", "\"AtmosphereRole\"",
+            "\"EnableTransmittanceLut\"", "\"EnableMultipleScatteringLut\"", "\"EnableSkyViewLut\"", "\"EnableAerialPerspective\"",
+            "\"MoonOrbitOffsetHours\"", "\"MoonOrbitTilt\"", "\"MoonPhase\"", "\"MoonAngularRadius\"",
+            "\"MoonDiscIntensity\"", "\"MoonHaloRadius\"", "\"MoonHaloIntensity\"" })
+        {
+            const auto start = json.find(key);
+            const auto end = start != std::string::npos ? json.find_first_of(",}", start) : std::string::npos;
+            if (end == std::string::npos) return Fail("Sky IBL JSON member missing.");
+            if (json[end] == ',') json.erase(start, end - start + 1);
+            else
+            {
+                const auto comma = json.rfind(',', start);
+                if (comma == std::string::npos) return Fail("Sky IBL JSON member has no separator.");
+                json.erase(comma, end - comma);
+            }
+        }
+        restored = load(json);
+        restoredSky = readSky(restored);
+        restoredLight = readLight(restored);
+        if (!restoredLight || restoredLight->AtmosphereRole != Engine::EAtmosphereLightRole::Automatic)
+            return Fail("Legacy directional lights must default to automatic atmosphere selection.");
+        if (!restoredSky || !restoredSky->EnableTransmittanceLut || !restoredSky->EnableMultipleScatteringLut ||
+            !restoredSky->EnableSkyViewLut || restoredSky->EnableAerialPerspective || restoredSky->EnableDynamicSkyIBL ||
+            restoredSky->DynamicIBLUpdateThresholdDeg != 1.0f)
+            return Fail("Legacy sky must default to atmosphere LUTs on and dynamic IBL off.");
+        if (restoredSky->MoonOrbitOffsetHours != 12.0f || restoredSky->MoonOrbitTilt != 0.0f || restoredSky->MoonPhase != 0.5f ||
+            restoredSky->MoonAngularRadius != 0.75f || restoredSky->MoonDiscIntensity != 1.25f ||
+            restoredSky->MoonHaloRadius != 9.0f || restoredSky->MoonHaloIntensity != 0.05f)
+            return Fail("Legacy sky must default to the original full moon appearance.");
         return true;
     }
 
@@ -2653,6 +2750,7 @@ int main()
 
     if (!run("CheckManagerAndWriteFailure", CheckManagerAndWriteFailure)) return 1;
     if (!run("CheckLegacySkyCloudMigration", CheckLegacySkyCloudMigration)) return 1;
+    if (!run("CheckSkyIblArchive", CheckSkyIblArchive)) return 1;
     if (!run("CheckEmptyScene", CheckEmptyScene)) return 1;
     if (!run("CheckHierarchyDepthAndIds", CheckHierarchyDepthAndIds)) return 1;
     if (!run("CheckResourceRuntimeVersion", CheckResourceRuntimeVersion)) return 1;

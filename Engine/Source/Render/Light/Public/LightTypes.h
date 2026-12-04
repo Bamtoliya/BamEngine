@@ -15,6 +15,15 @@ namespace Engine
 		Sky = 3
 	};
 
+	ENUM(DISPLAY_NAME("ENUM_ATMOSPHERE_LIGHT_ROLE"))
+	enum class EAtmosphereLightRole : uint8
+	{
+		Automatic = 0,
+		Sun = 1,
+		Moon = 2,
+		None = 3
+	};
+
 	ENUM(DISPLAY_NAME("ENUM_ATTENUATION_MODE"))
 	enum class EAttenuationMode : uint8
 	{

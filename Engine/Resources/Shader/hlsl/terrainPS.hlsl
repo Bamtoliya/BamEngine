@@ -1,5 +1,5 @@
 #include "shading_flags.hlsli"
-#include "terrainLayers.hlsli"
+#include "terrainPuddles.hlsli"
 
 // 기본 지형 표면. 셰이더 그래프 Terrain 도메인이 같은 함수(terrainLayers.hlsli)로 같은 결과를 만들 수 있다.
 
@@ -59,16 +59,19 @@ PS_OUTPUT main(PS_INPUT input)
 		finalMetallic = lerp(paintedMetallic, cliffOrmh.b, cliffWeight);
 	}
 	finalColor *= input.Color;
+	finalRoughness = clamp(finalRoughness, 0.04f, 1.0f);
+	finalMetallic = saturate(finalMetallic);
 
 	const float3 T = normalize(input.Tangent - dot(input.Tangent, N) * N);
 	const float3 B = cross(N, T);
 	const float3x3 TBN = float3x3(T, B, N);
-	const float3 worldNormal = normalize(mul(finalNormalTS, TBN));
+	float3 worldNormal = normalize(mul(finalNormalTS, TBN));
+	ApplyWetTerrainSurface(pixel, input.TexCoord, finalMetallic, finalColor.rgb, finalRoughness, worldNormal);
 
 	const uint defaultMeshFlags = FLAG_RECEIVE_SHADOWS | FLAG_RECEIVE_DECALS | FLAG_APPLY_SSAO;
 	output.Diffuse = finalColor;
 	output.Normal = float4(worldNormal * 0.5f + 0.5f, PackShadingData(SHADING_MODEL_DEFAULT_LIT, defaultMeshFlags));
-	output.PBR = float4(clamp(finalRoughness, 0.04f, 1.0f), saturate(finalMetallic), 0.5f, saturate(finalAO));
+	output.PBR = float4(finalRoughness, finalMetallic, 0.5f, saturate(finalAO));
 	output.Emission = float4(0.0f, 0.0f, 0.0f, 0.0f);
 	output.Position = float4(input.WorldPos, input.PickingId);
 	return output;

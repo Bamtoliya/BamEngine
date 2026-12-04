@@ -75,7 +75,7 @@ public:
 	EResult BindConstantRangeBuffer(void* arg, uint32 slot, uint32 offset, uint32 size) override;
 	EResult BindInstanceBuffer(RHIBuffer* buffer, uint32 offset = 0) override;
 	EResult BindComputeStorageBuffer(RHIBuffer* buffer, uint32 slot = 0) override;
-	EResult BindComputeStorageTexture(RHITexture* texture, uint32 slot) override;
+	EResult BindComputeStorageTexture(RHITexture* texture, uint32 slot, uint32 mip = 0) override;
 	EResult BindDynamicVertexBuffer(uint32 slot, const void* data, uint32 vertexCount, uint32 stride) override;
 	bool SupportsDynamicVertexBuffers() const override { return true; }
 #pragma endregion
@@ -279,6 +279,7 @@ private:
 	static constexpr uint32 COMPUTE_UAV_TABLE_ROOT_INDEX = 11;
 	// 다음 Dispatch 한 번에만 적용되는 쓰기 텍스처. Dispatch와 프레임 시작 시 비운다(참조를 보유하지 않음).
 	RHITexture* m_ComputeStorageTextures[UAV_TABLE_SIZE] = {};
+	uint32 m_ComputeStorageTextureMips[UAV_TABLE_SIZE] = {};
 	// 다음 Dispatch 한 번에만 적용되는 TLAS SRV(참조를 보유하지 않음). Dispatch와 프레임 시작 시 비운다.
 	RHIAccelerationStructure* m_ComputeAccelerationStructure = nullptr;
 	uint32 m_ComputeAccelerationStructureSlot = UINT32_MAX;

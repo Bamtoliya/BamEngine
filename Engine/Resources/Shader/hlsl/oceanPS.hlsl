@@ -4,6 +4,7 @@
 //  3) 거리에 따라 잔물결 법선·거품 노이즈를 줄여 먼 바다의 반짝임(앨리어싱)을 막고, 수평선 쪽은 하늘색으로 섞는다.
 // 머티리얼 상수는 wavePS와 같다: baseColor = 얕은 물 틴트, emissiveColor = 깊은 물 색, ao = 수심 색 변화 거리 배율.
 #include "common.hlsli"
+#include "waterLighting.hlsli"
 
 struct PS_INPUT
 {
@@ -15,6 +16,7 @@ struct PS_INPUT
     float4 Color    : COLOR0;
     nointerpolation float PickingId : TEXCOORD5;
     float Jacobian  : TEXCOORD6;
+    nointerpolation float RestWaterLevel : TEXCOORD7;
 };
 
 struct MaterialConstants
@@ -31,7 +33,6 @@ struct MaterialConstants
 ConstantBuffer<MaterialConstants> gMaterial : register(b0, space3);
 
 Texture2D g_SceneColor : register(t0, space3);
-SamplerState g_PassSampler : register(s0, space3);
 Texture2D g_ScenePosition : register(t4, space3);
 
 Texture2D g_NormalMap : register(t1, space1);
@@ -60,7 +61,7 @@ float ValueNoise(float2 p)
                 lerp(Hash21(i + float2(0.0f, 1.0f)), Hash21(i + float2(1.0f, 1.0f)), u.x), u.y);
 }
 
-float4 main(PS_INPUT input) : SV_TARGET
+float4 main(PS_INPUT input, bool frontFace : SV_IsFrontFace) : SV_TARGET
 {
     float width, height;
     g_SceneColor.GetDimensions(width, height);
@@ -77,31 +78,18 @@ float4 main(PS_INPUT input) : SV_TARGET
     const float3 B = cross(N, T);
     const float3x3 TBN = float3x3(T, B, N);
 
-    const float2 microUV = input.WorldPos.xz * 1.5f;
-    float3 microNormalTangent;
-    if ((gMaterial.materialFlags & 0x02u) != 0u)
+    float3 worldNormal = N;
+    if (WATER_MICRO_NORMALS && (gMaterial.materialFlags & 0x02u) != 0u)
     {
-        const float2 scrollUV1 = microUV + float2(0.04f, 0.03f) * (time * 0.8f);
-        const float2 scrollUV2 = microUV * 1.5f + float2(-0.03f, 0.045f) * (time * 0.8f);
-        const float3 n1 = g_NormalMap.Sample(g_MaterialSampler, scrollUV1).xyz * 2.0f - 1.0f;
-        const float3 n2 = g_NormalMap.Sample(g_MaterialSampler, scrollUV2).xyz * 2.0f - 1.0f;
-        microNormalTangent = normalize(float3(n1.xy + n2.xy, n1.z * n2.z));
+        const float3 ripple = SampleWaveNormal(g_NormalMap, g_MaterialSampler, input.WorldPos.xz, time);
+        worldNormal = normalize(lerp(N, mul(ripple, TBN), detail * 0.35f));
     }
-    else
-    {
-        const float t = time * 1.2f;
-        const float p1 = dot(microUV, float2(1.0f, 0.2f)) * 8.0f + t;
-        const float p2 = dot(microUV, float2(-0.4f, 0.9f)) * 11.0f - t * 1.2f;
-        microNormalTangent = normalize(float3(-(cos(p1) * 0.04f - sin(p2) * 0.035f), -(cos(p1) * 0.015f + cos(p2) * 0.04f), 1.0f));
-    }
-    microNormalTangent = normalize(lerp(float3(0.0f, 0.0f, 1.0f), microNormalTangent, detail));
-    float3 worldNormal = normalize(mul(microNormalTangent, TBN));
     if (dot(worldNormal, V) < 0.0f)
         worldNormal = -worldNormal;
 
     // 2. 뒤쪽 불투명 표면까지의 거리(Depth Fade)와 수직 수심
-    const float4 bgPosSample = g_ScenePosition.Sample(g_PassSampler, screenUV);
-    const bool hasBackground = dot(bgPosSample.xyz, bgPosSample.xyz) > 0.001f;
+    const float4 bgPosSample = ReadWaterBackground(g_ScenePosition, screenUV);
+    const bool hasBackground = HasWaterBackground(bgPosSample);
     const float bgDist = hasBackground ? length(bgPosSample.xyz - commonData.CameraPos) : (waterDist + 50.0f);
     const bool occluded = hasBackground && (bgDist < waterDist - 0.02f);
     const float waterDepth = occluded ? 0.0f : max(0.0f, bgDist - waterDist);
@@ -110,16 +98,22 @@ float4 main(PS_INPUT input) : SV_TARGET
     // 수면과 바닥의 높이 차. 바닥이 수면보다 낮을 때만 의미가 있다.
     const float verticalDepth = (hasBackground && !occluded) ? max(0.0f, input.WorldPos.y - bgPosSample.y) : 1.0e3f;
 
+    const float2 foamUV = input.WorldPos.xz;
+    const float2 foamFootprint = fwidth(foamUV);
+    const float noiseFootprint = max(foamFootprint.x, foamFootprint.y);
+    const float depthFootprint = fwidth(input.WorldPos.y - bgPosSample.y);
+
     // 3. 굴절
     const float3 viewNormal = mul((float3x3)commonData.View, worldNormal);
     const float2 uvOffset = float2(viewNormal.x, -viewNormal.y) * (0.02f * (1.0f - depthFactor * 0.35f));
     float2 refractedUV = clamp(screenUV + uvOffset, float2(0.001f, 0.001f), float2(0.999f, 0.999f));
-    const float4 refrBgPos = g_ScenePosition.Sample(g_PassSampler, refractedUV);
-    if (dot(refrBgPos.xyz, refrBgPos.xyz) > 0.001f && length(refrBgPos.xyz - commonData.CameraPos) < waterDist - 0.02f)
-        refractedUV = screenUV;
+    const float4 refractedBottom = ResolveWaterRefraction(g_ScenePosition, screenUV, bgPosSample,
+        commonData.CameraPos, waterDist, refractedUV);
+
     const float3 sceneColor = g_SceneColor.Sample(g_PassSampler, refractedUV).rgb;
-    if (occluded)
-        return float4(sceneColor, 1.0f);
+    const float3 causticColor = ApplyWaterCaustics(sceneColor, refractedBottom, input.WorldPos.y, commonData.CameraPos, time);
+    if (occluded || !WaterVisibleFace(frontFace, input.RestWaterLevel))
+        discard;
 
     // 4. 수심별 색
     float3 shallowTint = gMaterial.baseColor.rgb;
@@ -128,32 +122,46 @@ float4 main(PS_INPUT input) : SV_TARGET
     float3 deepColor = gMaterial.emissiveColor;
     if (dot(deepColor, deepColor) < 0.001f)
         deepColor = float3(0.01f, 0.07f, 0.20f);
-    float3 waterBodyColor = lerp(sceneColor * shallowTint, deepColor, depthFactor);
+    const float3 legacyZenith = float3(0.68f, 0.80f, 0.94f);
+    const float3 ambientScale = WaterAmbientScale(legacyZenith);
+    const float3 tintedRefraction = causticColor * shallowTint;
+    float3 waterBodyColor = lerp(tintedRefraction, deepColor * ambientScale, depthFactor);
 
-    // 5. 쇄파 거품: 야코비안이 작아져 마루가 모이는 곳. 거품 무늬는 가까울수록 자세하다.
-    const float2 foamUV = input.WorldPos.xz;
-    const float foamNoise = lerp(0.65f, ValueNoise(foamUV * 1.7f + float2(time * 0.35f, -time * 0.2f)) * 0.7f + ValueNoise(foamUV * 5.3f - time * 0.5f) * 0.3f, detail);
-    const float whitecap = smoothstep(WHITECAP_JACOBIAN_START, WHITECAP_JACOBIAN_END, input.Jacobian) * foamNoise;
+    float totalFoam = 0.0f;
+    if (WATER_FOAM)
+    {
+        const float lowWeight = 1.0f - smoothstep(0.45f, 1.0f, noiseFootprint * 1.7f);
+        const float highWeight = 1.0f - smoothstep(0.45f, 1.0f, noiseFootprint * 5.3f);
+        const float lowNoise = lerp(0.5f, ValueNoise(foamUV * 1.7f + float2(time * 0.35f, -time * 0.2f)), lowWeight);
+        const float highNoise = lerp(0.5f, ValueNoise(foamUV * 5.3f - time * 0.5f), highWeight);
+        const float foamNoise = lerp(0.65f, lowNoise * 0.7f + highNoise * 0.3f, detail);
+        const float whitecap = smoothstep(WHITECAP_JACOBIAN_START, WHITECAP_JACOBIAN_END, input.Jacobian) * foamNoise;
 
-    // 6. 해안 쇄파: 수심이 얕아질수록 거품 띠가 넓어지고 해안선을 향해 줄무늬가 밀려온다.
-    const float shoreT = saturate(1.0f - verticalDepth / BREAKER_DEPTH);
-    const float surge = 0.5f + 0.5f * sin(verticalDepth * 14.0f - time * 2.6f + ValueNoise(foamUV * 0.8f) * 6.2832f);
-    const float shoreFoam = shoreT * shoreT * lerp(0.45f, 1.0f, surge) * lerp(0.7f, 1.0f, foamNoise);
-    const float edgeFoam = (verticalDepth < 0.08f) ? 1.0f : 0.0f;
-
-    const float totalFoam = saturate(max(max(whitecap * 0.85f, shoreFoam), edgeFoam * 0.8f));
-    waterBodyColor = lerp(waterBodyColor, float3(0.95f, 0.98f, 1.0f), totalFoam);
+        const float shoreT = saturate(1.0f - verticalDepth / BREAKER_DEPTH);
+        const float surgePhase = verticalDepth * 14.0f - time * 2.6f + ValueNoise(foamUV * 0.8f) * 6.2831853f;
+        // The derivative of the smooth value-noise interpolation is bounded by 1.5 per cell.
+        const float noisePhaseFootprint = (foamFootprint.x + foamFootprint.y) * (0.8f * 1.5f * 6.2831853f);
+        const float surgeFootprint = depthFootprint * 14.0f + noisePhaseFootprint;
+        const float surge = 0.5f + 0.5f * sin(surgePhase) * WaterPhaseWeight(surgeFootprint);
+        const float shoreFoam = shoreT * shoreT * lerp(0.45f, 1.0f, surge) * lerp(0.7f, 1.0f, foamNoise);
+        const float edgeWidth = clamp(depthFootprint * 0.5f, 0.005f, 0.08f);
+        const float edgeFoam = 1.0f - smoothstep(0.08f - edgeWidth, 0.08f + edgeWidth, verticalDepth);
+        totalFoam = saturate(max(max(whitecap * 0.85f, shoreFoam), edgeFoam * 0.8f));
+    }
+    waterBodyColor = lerp(waterBodyColor, float3(0.95f, 0.98f, 1.0f) * ambientScale, totalFoam);
 
     // 7. 프레넬 반사 + 태양 반짝임. 거품 낀 곳은 반사를 줄인다.
     const float NdotV = saturate(dot(worldNormal, V));
     const float fresnel = 0.02f + 0.98f * pow(1.0f - NdotV, 5.0f);
-    const float3 skyReflection = lerp(float3(0.35f, 0.48f, 0.65f), float3(0.68f, 0.80f, 0.94f), saturate(worldNormal.y));
-    const float3 sunDir = normalize(float3(0.4f, 0.85f, 0.35f));
-    const float3 H = normalize(sunDir + V);
-    const float sunSpecular = pow(saturate(dot(worldNormal, H)), 256.0f) * 0.8f * (1.0f - totalFoam) * detail;
-    float3 finalColor = lerp(waterBodyColor, skyReflection, fresnel * 0.4f * (1.0f - totalFoam)) + float3(1.0f, 0.96f, 0.88f) * sunSpecular;
+    const float3 reflection = SampleWaterSky(reflect(-V, worldNormal), max(gMaterial.roughness, 0.04f), legacyZenith);
+    const float reflectionWeight = fresnel * 0.4f * (1.0f - totalFoam);
+    const float3 glints = WaterDirectGlints(worldNormal, V, 96.0f) * (0.28f * (1.0f - totalFoam) * detail);
+    float3 finalColor = lerp(waterBodyColor, reflection, reflectionWeight) + glints;
 
-    // 8. 수평선: 먼 곳은 하늘색으로 섞는다.
-    finalColor = lerp(finalColor, skyReflection, saturate((waterDist - HORIZON_FADE_START) / HORIZON_FADE_RANGE));
-    return float4(finalColor, 1.0f);
+    const float horizonWeight = saturate((waterDist - HORIZON_FADE_START) / HORIZON_FADE_RANGE);
+    finalColor = lerp(finalColor, reflection, horizonWeight);
+    const float surfaceWeight = 1.0f - (1.0f - depthFactor) * (1.0f - totalFoam) *
+        (1.0f - reflectionWeight) * (1.0f - horizonWeight);
+    return float4(ApplyWaterAtmosphere(finalColor, input.WorldPos, commonData.CameraPos, surfaceWeight,
+        tintedRefraction), 1.0f);
 }

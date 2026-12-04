@@ -4,6 +4,7 @@
 #include "fog.hlsli"
 #include "cloud.hlsli"
 #include "probeGISample.hlsli"
+#include "aerialPerspective.hlsli"
 
 struct PS_INPUT
 {
@@ -40,7 +41,8 @@ struct LightingPassData
 {
     ShadowData Shadow;
     VolumetricCloudData Cloud;
-    float3 SunDirection;
+    uint CloudShadowLight;
+    uint2 _CloudShadowPad;
     float PlanetRadius;
     uint HasIBLMaps;
     float IBLIntensity;
@@ -56,8 +58,10 @@ struct LightingPassData
     uint UseRaytracedReflections; // 1이면 t15의 반사를 환경광 반사 대신 합성한다
     uint UseAmbientOcclusion;     // 1이면 t13의 앰비언트 오클루전(r)을 환경광에 곱한다
     uint UseTranslucentShadow;    // 1이면 t5(space1)의 투과율 섀도맵을 섀도맵 필터에 곱한다
-    uint2 _TranslucentShadowPad;
+    float CloudShadowStrength;
+    float CloudShadowScale;
     ProbeGILightingData ProbeGI;  // Enabled가 1이면 space1 t2·t3의 아틀라스로 볼륨 안의 확산 환경광을 바꾼다
+    AerialPerspectiveData Aerial;
 };
 
 Texture2D gDiffuse : register(t0, space3);
@@ -91,41 +95,6 @@ Texture2D<float4> gShadowTransmittance : register(t5, space1);
 
 static const float PI = 3.14159265359f;
 static const uint INVALID_LIGHT_INDEX = 0xFFFFFFFFu;
-
-uint FindAtmosphereSunLightIndex(uint numLights)
-{
-	float sunLength = length(gLightingData.SunDirection);
-	if (sunLength <= 0.0001f)
-		return INVALID_LIGHT_INDEX;
-
-	float3 sunDirection = gLightingData.SunDirection / sunLength;
-	uint selectedIndex = INVALID_LIGHT_INDEX;
-
-	for (uint lightIndex = 0u; lightIndex < numLights; ++lightIndex)
-	{
-		Light light = LoadLight(lightIndex);
-		if (GetLightType(light.PackedFlags) != LIGHT_TYPE_DIRECTIONAL ||
-			!HasLightFlag(light.PackedFlags, LIGHT_FLAG_USE_IN_DEFERRED))
-		{
-			continue;
-		}
-
-		float directionLength = length(light.Direction);
-		if (directionLength <= 0.0001f)
-			continue;
-
-		float3 toLight = -light.Direction / directionLength;
-		if (dot(toLight, sunDirection) < 0.9999f)
-			continue;
-
-		if (selectedIndex != INVALID_LIGHT_INDEX)
-			return INVALID_LIGHT_INDEX;
-
-		selectedIndex = lightIndex;
-	}
-
-	return selectedIndex;
-}
 
 float DistributionGGX(float3 normal, float3 halfVector, float roughness)
 {
@@ -836,7 +805,7 @@ float3 CalcSubsurfaceLight(Light light, float3 worldPosition, float3 normal, flo
 	return result;
 }
 
-float CalcCloudShadowFactor(float3 worldPosition)
+float CalcCloudShadowFactor(float3 worldPosition, float3 toLight)
 {
 	VolumetricCloudData cloud = gLightingData.Cloud;
 	float extinctionCoeff = max(cloud.ExtinctionFactor, 0.0f) * 0.004f;
@@ -848,29 +817,40 @@ float CalcCloudShadowFactor(float3 worldPosition)
 	}
 
 	float planetRadius = gLightingData.PlanetRadius;
-	float sunLength = length(gLightingData.SunDirection);
-	if (planetRadius <= 0.0f || sunLength <= 0.0001f)
+	float sunLength = length(toLight);
+	if (planetRadius <= 0.0f || sunLength <= 0.0001f || toLight.y <= 0.0f)
 		return 1.0f;
 
-	float3 sunDirection = gLightingData.SunDirection / sunLength;
+	float3 sunDirection = toLight / sunLength;
 	float layerBottom = planetRadius + cloud.LayerBottomAltitude;
 	float layerTop = layerBottom + cloud.LayerHeight;
 
-	float windLength = length(cloud.WindDirection);
-	float3 windDirection = cloud.WindDirection / max(windLength, 0.0001f);
-	float3 windOffset = windDirection * (commonData.Time * cloud.WindSpeed);
-
-	// 월드 원점은 행성 표면에 있으므로 행성 중심 기준 좌표로 변환한다.
 	float3 planetPosition = worldPosition + float3(0.0f, planetRadius, 0.0f);
+	float tTopNear, tTopFar;
+	if (!IntersectSphere(planetPosition, sunDirection, layerTop, tTopNear, tTopFar) || tTopFar <= 0.0f)
+		return 1.0f;
 
-	// 행성 표면에서 발생하는 교차 오차를 줄이는 작은 시작점 바이어스.
-	planetPosition += normalize(planetPosition) * 2.0f;
+	float tStart = max(tTopNear, 0.0f);
+	float tBottomNear, tBottomFar;
+	if (IntersectSphere(planetPosition, sunDirection, layerBottom, tBottomNear, tBottomFar) && tBottomFar > tStart)
+	{
+		if (tBottomNear > tStart)
+			tTopFar = min(tTopFar, tBottomNear);
+		else
+			tStart = tBottomFar;
+	}
+	float pathLength = tTopFar - tStart;
+	if (pathLength <= 0.0f)
+		return 1.0f;
 
-	float2 transmittance = ComputeCloudSunTransmittance(
-		planetPosition, sunDirection, planetRadius, layerBottom, layerTop, extinctionCoeff,
-		cloud, windOffset, commonData.Time, gCloudBaseShape, gCloudWeatherMap, gCloudSampler);
-
-	return transmittance.x;
+	// shortcut: one density sample near the cloud base, add integration if low sun exposes missing coverage.
+	float3 samplePosition = planetPosition + sunDirection * (tStart + pathLength * 0.3f);
+	float3 windOffset = GetCloudWindOffset(cloud, commonData.Time);
+	float density = SampleCloudDensity(samplePosition, layerBottom, layerTop, cloud, windOffset, commonData.Time,
+		gCloudBaseShape, gCloudWeatherMap, gCloudSampler, 0.0f);
+	float opticalDepth = density * extinctionCoeff * min(pathLength, cloud.LayerHeight * 4.0f) * gLightingData.CloudShadowScale;
+	float strength = gLightingData.CloudShadowStrength * smoothstep(0.0f, 0.07f, sunDirection.y);
+	return lerp(1.0f, exp(-opticalDepth), strength);
 }
 
 float4 main(PS_INPUT input) : SV_TARGET
@@ -913,12 +893,6 @@ float4 main(PS_INPUT input) : SV_TARGET
     const bool hasRaytracedShadow = gLightingData.RaytracedShadowLights.x != INVALID_LIGHT_INDEX;
     const float4 raytracedShadow = hasRaytracedShadow ? gRaytracedShadowMask.Load(pixelCoord) : float4(1.0f, 1.0f, 1.0f, 1.0f);
     uint numLights = gLightBuffer.Load(0u);
-
-	uint cloudSunLightIndex = INVALID_LIGHT_INDEX;
-	if (receiveShadow && gLightingData.Cloud.EnableClouds != 0u)
-	{
-		cloudSunLightIndex = FindAtmosphereSunLightIndex(numLights);
-	}
 
     uint loopCount = 0u;
     uint tileStart = 0u;
@@ -1020,6 +994,10 @@ float4 main(PS_INPUT input) : SV_TARGET
                 shadowFactor = lerp(1.0f - light.ShadowStrength, 1.0f, rawShadow);
             }
         }
+
+        [branch]
+        if (receiveShadow && lightIndex == gLightingData.CloudShadowLight && light.Intensity > 0.0f)
+            shadowFactor *= CalcCloudShadowFactor(worldPosition, -light.Direction);
 
         if (shadingModel == SHADING_MODEL_TOON)
         {
@@ -1143,6 +1121,7 @@ float4 main(PS_INPUT input) : SV_TARGET
 
     float3 ambient = (diffuseIBL + specularIBL) * ambientOcclusion + raytracedSpecular;
     float3 color = ambient + directLighting + emission;
+    color = ApplyAerialPerspective(color, worldPosition, commonData.CameraPos, gLightingData.Aerial, gBufferSampler, 0.0f, 1.0f);
     float4 fog = CalculateFog(worldPosition, commonData.CameraPos);
     color = lerp(color, fog.rgb, fog.a);
 #if DEBUG_CASCADE_COLORS

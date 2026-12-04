@@ -19,6 +19,8 @@ struct CommonData
 	float3 CameraPos;
 	float Time;
 	FoliageWindData FoliageWind;
+	float SurfaceWetness;
+	float3 EnvironmentPadding;
 };
 
 #ifdef BAM_COMMON_SDL_VERTEX_BINDING

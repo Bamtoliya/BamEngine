@@ -98,7 +98,10 @@ void GameViewportPanel::Update(f32 dt)
 {
 	if (PIEManager::Get().IsPlaying() && Engine::SceneTransitionManager::IsCreated())
 		Engine::SceneTransitionManager::Get().Update(dt);
+}
 
+void GameViewportPanel::SubmitFrame(f32 dt)
+{
 	// 1. 창이 닫혔거나 다른 탭 뒤에 숨겨진 경우 렌더링 100% 차단 (0 FPS)
 	if (!m_Open || !m_IsVisibleOnScreen)
 		return;

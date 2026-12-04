@@ -1463,6 +1463,7 @@ GraphDiagnostic ShaderGraphCompiler::GenerateGBufferMaterialHlsl(
 	std::string source = R"(#include "common.hlsli"
 #include "shading_flags.hlsli"
 #include "foliageCard.hlsli"
+#include "surfaceWetness.hlsli"
 
 struct PS_INPUT
 {
@@ -1512,8 +1513,10 @@ float3 emission = )" + emissive + R"(;
 uint defaultMeshFlags = FLAG_RECEIVE_SHADOWS | FLAG_APPLY_SSAO | (input.NoDecals > 0.5f ? 0u : FLAG_RECEIVE_DECALS);
 
 BlendGrassCardRoot(input.GrassRoot, input.CardHeight, diffuse.rgb, N);
+const uint shadingModel = GetMaterialShadingModel(gMaterial.materialFlags);
+if (shadingModel != SHADING_MODEL_UNLIT) ApplySurfaceWetness(diffuse.rgb, roughness, metallic);
 output.Diffuse = diffuse;
-output.Normal = float4(N * 0.5f + 0.5f, PackShadingData(GetMaterialShadingModel(gMaterial.materialFlags), defaultMeshFlags));
+output.Normal = float4(N * 0.5f + 0.5f, PackShadingData(shadingModel, defaultMeshFlags));
 output.PBR = float4(roughness, metallic, cavity, ao);
 output.Emission = float4(emission, 1.0f);
 output.Position = float4(input.WorldPos, input.PickingId);
@@ -1731,11 +1734,13 @@ float4 Position : SV_TARGET4;
 };
 
 )" + BuildMaterialConstantsHlsl(layout) + textureBlock + samplerAlias + R"(#include "terrainLayers.hlsli"
+#include "terrainPuddles.hlsli"
 
 PS_OUTPUT main(PS_INPUT input)
 {
 PS_OUTPUT output;
 const TerrainPixel terrainPixel = TerrainBeginPixel(input.WorldPos, normalize(input.Normal), input.TexCoord);
+if (TerrainIsHole(terrainPixel)) clip(-1);
 float4 diffuse = ()" + baseColor + R"() * input.Color;
 
 )" + BuildNormalCalculationHlsl(normalExpr, hasNormalLink) + R"(
@@ -1747,6 +1752,7 @@ float3 emission = )" + emissive + R"(;
 
 uint defaultMeshFlags = FLAG_RECEIVE_SHADOWS | FLAG_RECEIVE_DECALS | FLAG_APPLY_SSAO;
 
+ApplyWetTerrainSurface(terrainPixel, input.TexCoord, metallic, diffuse.rgb, roughness, N);
 output.Diffuse = diffuse;
 output.Normal = float4(N * 0.5f + 0.5f, PackShadingData(SHADING_MODEL_DEFAULT_LIT, defaultMeshFlags));
 output.PBR = float4(roughness, metallic, cavity, ao);

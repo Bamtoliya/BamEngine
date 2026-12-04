@@ -1,5 +1,14 @@
 #include "common.hlsli"
 
+static const uint MAX_LOCAL_FOG_VOLUMES = 8u;
+
+struct LocalFogData
+{
+    float4 CenterAndRadius;
+    float4 ColorAndDensity;
+    float4 Falloff;
+};
+
 struct AtmosphereParams
 {
     float4 FogSettings;
@@ -10,9 +19,13 @@ struct AtmosphereParams
     float4 FlareColorAndRadius;
     float4x4 ShadowMatrices[3];
     float4 ShadowSplitsAndBias;
-    float4 LocalFogCenterAndRadius;
-    float4 LocalFogColorAndDensity;
-    float4 LocalFogFalloff;
+    uint LocalFogCount;
+    uint UnderwaterEnabled;
+    uint2 LocalFogPadding;
+    LocalFogData LocalFogVolumes[MAX_LOCAL_FOG_VOLUMES];
+    float4 WaterMinimumAndImmersion;
+    float4 WaterMaximumAndDensity;
+    float4 WaterScatterColor;
 };
 
 struct PSInput
@@ -60,14 +73,11 @@ float LightVisibility(float3 worldPosition)
     return visibility;
 }
 
-bool ClipLocalFog(float3 start, float3 direction, float limit, out float2 interval)
+bool ClipLocalFog(float3 start, float3 direction, float limit, float4 centerAndRadius, out float2 interval)
 {
     interval = 0.0f;
-    float radius = gAtmosphere.LocalFogCenterAndRadius.w;
-    if (radius <= 0.0f)
-        return false;
-
-    float3 fromCenter = start - gAtmosphere.LocalFogCenterAndRadius.xyz;
+    float radius = centerAndRadius.w;
+    float3 fromCenter = start - centerAndRadius.xyz;
     float alongRay = dot(fromCenter, direction);
     float3 closestOffset = fromCenter - direction * alongRay;
     float halfChordSquared = radius * radius - dot(closestOffset, closestOffset);
@@ -79,9 +89,10 @@ bool ClipLocalFog(float3 start, float3 direction, float limit, out float2 interv
     return interval.y > interval.x;
 }
 
-void IntegrateFogRange(float3 start, float3 direction, float2 interval, uint stepCount, bool hasLocalFog,
+void IntegrateFogRange(float3 start, float3 direction, float2 interval, uint stepCount, uint localMask,
     float3 globalAmbient, float3 sun, inout float3 scattering, inout float transmittance)
 {
+    const bool hasLocalFog = localMask != 0u;
     if (interval.y <= interval.x || (!hasLocalFog && gAtmosphere.FogSettings.x <= 0.0f))
         return;
 
@@ -94,19 +105,21 @@ void IntegrateFogRange(float3 start, float3 direction, float2 interval, uint ste
         float3 samplePosition = start + direction * ((previous + end) * 0.5f);
         float height = (gAtmosphere.FogSettings.y - samplePosition.y) * gAtmosphere.FogSettings.z;
         float density = min(gAtmosphere.FogSettings.x * exp(clamp(height, -16.0f, 8.0f)), 2.0f);
-        float3 ambient = globalAmbient;
-
-        if (hasLocalFog)
+        float3 weightedAmbient = density * globalAmbient;
+        uint remainingVolumes = localMask;
+        [loop]
+        while (remainingVolumes != 0u)
         {
-            float radius = gAtmosphere.LocalFogCenterAndRadius.w;
-            float fraction = distance(samplePosition, gAtmosphere.LocalFogCenterAndRadius.xyz) / radius;
-            float edgeWeight = 1.0f - smoothstep(1.0f - gAtmosphere.LocalFogFalloff.x, 1.0f, fraction);
-            float localDensity = edgeWeight * gAtmosphere.LocalFogColorAndDensity.w;
-            float totalDensity = density + localDensity;
-            float3 localAmbient = gAtmosphere.LocalFogColorAndDensity.rgb * 0.58f;
-            ambient = (density * globalAmbient + localDensity * localAmbient) / max(totalDensity, 0.00001f);
-            density = totalDensity;
+            const uint index = firstbitlow(remainingVolumes);
+            remainingVolumes &= remainingVolumes - 1u;
+            const LocalFogData fog = gAtmosphere.LocalFogVolumes[index];
+            const float fraction = distance(samplePosition, fog.CenterAndRadius.xyz) / fog.CenterAndRadius.w;
+            const float edgeWeight = 1.0f - smoothstep(1.0f - fog.Falloff.x, 1.0f, fraction);
+            const float localDensity = edgeWeight * fog.ColorAndDensity.w;
+            weightedAmbient += localDensity * fog.ColorAndDensity.rgb * 0.58f;
+            density += localDensity;
         }
+        const float3 ambient = hasLocalFog ? weightedAmbient / max(density, 0.00001f) : globalAmbient;
 
         float segmentT = exp(-density * (end - previous));
         float visibility = 1.0f;
@@ -147,15 +160,49 @@ float3 ResolveVolume(float3 sceneColor, float2 uv, bool hasSurface, float3 surfa
     float3 ambient = gAtmosphere.FogColorAndScattering.rgb * 0.58f;
     float3 scattering = 0.0f;
     float transmittance = 1.0f;
-    float2 localInterval;
-    if (ClipLocalFog(start, direction, distanceLimit, localInterval))
+    float2 intervals[MAX_LOCAL_FOG_VOLUMES];
+    uint hitMask = 0u;
+    [loop]
+    for (uint index = 0u; index < gAtmosphere.LocalFogCount; ++index)
     {
-        IntegrateFogRange(start, direction, float2(0.0f, localInterval.x), 8u, false, ambient, sun, scattering, transmittance);
-        IntegrateFogRange(start, direction, localInterval, 8u, true, ambient, sun, scattering, transmittance);
-        IntegrateFogRange(start, direction, float2(localInterval.y, distanceLimit), 8u, false, ambient, sun, scattering, transmittance);
+        const float4 sphere = gAtmosphere.LocalFogVolumes[index].CenterAndRadius;
+        if (ClipLocalFog(start, direction, distanceLimit, sphere, intervals[index]))
+            hitMask |= 1u << index;
     }
-    else
-        IntegrateFogRange(start, direction, float2(0.0f, distanceLimit), 16u, false, ambient, sun, scattering, transmittance);
+    if (hitMask == 0u)
+    {
+        IntegrateFogRange(start, direction, float2(0.0f, distanceLimit), 16u, 0u, ambient, sun, scattering, transmittance);
+        return sceneColor * transmittance + scattering;
+    }
+
+    const uint hitCount = countbits(hitMask);
+    const uint globalSteps = 16u / (hitCount + 1u);
+    const uint localSteps = min(8u, 32u / (2u * hitCount - 1u));
+    float intervalStart = 0.0f;
+    [loop]
+    for (uint segment = 0u; segment <= 2u * hitCount && intervalStart < distanceLimit && transmittance >= 0.005f; ++segment)
+    {
+        float intervalEnd = distanceLimit;
+        uint activeMask = 0u;
+        uint remainingHits = hitMask;
+        [loop]
+        while (remainingHits != 0u)
+        {
+            const uint index = firstbitlow(remainingHits);
+            remainingHits &= remainingHits - 1u;
+            const float2 range = intervals[index];
+            if (intervalStart < range.x)
+                intervalEnd = min(intervalEnd, range.x);
+            else if (intervalStart < range.y)
+            {
+                intervalEnd = min(intervalEnd, range.y);
+                activeMask |= 1u << index;
+            }
+        }
+        IntegrateFogRange(start, direction, float2(intervalStart, intervalEnd),
+            activeMask != 0u ? localSteps : globalSteps, activeMask, ambient, sun, scattering, transmittance);
+        intervalStart = intervalEnd;
+    }
     return sceneColor * transmittance + scattering;
 }
 
@@ -192,14 +239,54 @@ float3 ResolveFlare(float2 uv)
         (gAtmosphere.Flare.z * visibility);
 }
 
+float WaterExitDistance(float origin, float direction, float minimum, float maximum)
+{
+    if (abs(direction) < 1e-5f)
+        return 1e6f;
+    return ((direction > 0.0f ? maximum : minimum) - origin) / direction;
+}
+
+float3 ResolveUnderwater(float3 sceneColor, float2 uv, bool hasSurface, float3 surface)
+{
+    const float2 ndc = uv * float2(2.0f, -2.0f) + float2(-1.0f, 1.0f);
+    const float4 target = mul(commonData.InvViewProjection, float4(ndc, 0.5f, 1.0f));
+    const float3 origin = commonData.CameraPos;
+    const float3 ray = normalize(target.xyz / target.w - origin);
+    const float3 lower = gAtmosphere.WaterMinimumAndImmersion.xyz;
+    const float3 upper = gAtmosphere.WaterMaximumAndDensity.xyz;
+    const float x = WaterExitDistance(origin.x, ray.x, lower.x, upper.x);
+    const float y = WaterExitDistance(origin.y, ray.y, lower.y, upper.y);
+    const float z = WaterExitDistance(origin.z, ray.z, lower.z, upper.z);
+    float distance = min(min(x, y), z);
+    if (hasSurface)
+        distance = min(distance, dot(surface - origin, ray));
+    if (gAtmosphere.LightColor.w > 0.5f)
+    {
+        const float translucentDepth = gTranslucentDepth.SampleLevel(gPointClamp, uv, 0);
+        const float viewRayZ = mul((float3x3)commonData.View, ray).z;
+        if (translucentDepth > 0.0f && viewRayZ > 0.0001f)
+            distance = min(distance, translucentDepth / viewRayZ);
+    }
+
+    const float path = max(distance, 0.0f) * gAtmosphere.WaterMaximumAndDensity.w;
+    const float3 transmission = exp(-path * float3(1.9f, 0.85f, 0.55f));
+    const float3 submerged = sceneColor * transmission + gAtmosphere.WaterScatterColor.rgb * (1.0f - transmission);
+    return lerp(sceneColor, submerged, gAtmosphere.WaterMinimumAndImmersion.w);
+}
+
 float4 main(PSInput input) : SV_TARGET
 {
     float4 source = gScene.SampleLevel(gPointClamp, input.TexCoord, 0);
-    if (gAtmosphere.FogSettings.x > 0.0f || gAtmosphere.LocalFogCenterAndRadius.w > 0.0f)
+    const bool fog = gAtmosphere.FogSettings.x > 0.0f || gAtmosphere.LocalFogCount != 0u;
+    const bool underwater = gAtmosphere.UnderwaterEnabled != 0u;
+    if (fog || underwater)
     {
         bool hasSurface = gDiffuse.SampleLevel(gPointClamp, input.TexCoord, 0).a >= 0.01f;
         float3 surface = gPosition.SampleLevel(gPointClamp, input.TexCoord, 0).xyz;
-        source.rgb = ResolveVolume(source.rgb, input.TexCoord, hasSurface, surface);
+        if (fog)
+            source.rgb = ResolveVolume(source.rgb, input.TexCoord, hasSurface, surface);
+        if (underwater)
+            source.rgb = ResolveUnderwater(source.rgb, input.TexCoord, hasSurface, surface);
     }
     if (gAtmosphere.Flare.z > 0.0f)
         source.rgb += ResolveFlare(input.TexCoord);
