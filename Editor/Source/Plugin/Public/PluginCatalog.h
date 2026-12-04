@@ -43,13 +43,14 @@ namespace Editor
         std::string Version;
         std::filesystem::path PackageDirectory;
         std::filesystem::path BinaryPath;
+        std::string ModuleEnvironment; // "Editor" 또는 "Runtime"
         std::optional<PluginDevelopmentEntry> Development;
         EPluginManifestResult ManifestResult = EPluginManifestResult::Success;
     };
     std::filesystem::path ResolvePluginSourceDirectory(const std::filesystem::path& projectRoot,
         const std::filesystem::path& relativeSource);
     std::vector<PluginPackageLocation> DiscoverPluginPackages(const std::filesystem::path& executableDirectory,
-        const std::filesystem::path& projectRoot);
+        const std::filesystem::path& projectRoot, std::span<const std::filesystem::path> extraDirectories = {});
     EPluginCatalogStatus ResolveDevelopmentPluginBinary(const std::filesystem::path& executableDirectory,
         const PluginDevelopmentEntry& entry, std::filesystem::path& binary);
     std::vector<PluginCatalogEntry> BuildPluginCatalog(const std::filesystem::path& executableDirectory,

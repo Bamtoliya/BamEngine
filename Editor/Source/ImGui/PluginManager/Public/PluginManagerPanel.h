@@ -57,6 +57,7 @@ private:
 	void DrawDetailView();
 	void DrawApprovalDialog();
 	void DrawCreatePluginDialog();
+	void DrawExternalFoldersDialog();
 	void DrawHeaderToolbar(const PluginModuleItem& item);
 	void DrawMetadataTable(const PluginModuleItem& item);
 	void DrawProvidedFeatures(const PluginModuleItem& item);
@@ -78,6 +79,8 @@ private:
 	int m_NewPanelHeight = 480;
 	const char* m_CreateErrorKey = nullptr;
 	std::filesystem::path m_PartialPluginDirectory;
+	char m_ExternalFolderInput[512] = "";
+	bool m_ExternalFolderError = false;
 };
 
 END

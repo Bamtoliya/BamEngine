@@ -54,30 +54,37 @@ namespace Editor
         }
 
         CatalogStatus InspectPackageModule(const PluginManifest& manifest, std::string_view sdkCompatibility,
-            const fs::path& directory, fs::path& binary)
+            const fs::path& directory, fs::path& binary, std::string& outEnvironment)
         {
             const PluginManifestModule* editorModule = nullptr;
+            const PluginManifestModule* runtimeModule = nullptr;
             for (const auto& module : manifest.modules)
             {
-                if (module.environment != "Editor")
-                    continue;
-                if (editorModule)
-                    return CatalogStatus::UnsupportedEditorModules;
-
-                editorModule = &module;
+                if (module.environment == "Editor")
+                {
+                    if (editorModule) return CatalogStatus::UnsupportedEditorModules;
+                    editorModule = &module;
+                }
+                else if (module.environment == "Runtime")
+                {
+                    if (runtimeModule) return CatalogStatus::UnsupportedEditorModules;
+                    runtimeModule = &module;
+                }
             }
 
-            if (!editorModule)
+            const PluginManifestModule* targetModule = editorModule ? editorModule : runtimeModule;
+            if (!targetModule)
                 return CatalogStatus::UnsupportedEditorModules;
-            if (sdkCompatibility.empty() || editorModule->apiVersion != 1 ||
-                editorModule->sdkCompatibility != sdkCompatibility)
+            if (sdkCompatibility.empty() || targetModule->apiVersion != 1 ||
+                targetModule->sdkCompatibility != sdkCompatibility)
             {
                 return CatalogStatus::IncompatibleSdk;
             }
 
+            outEnvironment = targetModule->environment;
             try
             {
-                return ResolvePluginFile(directory, Engine::Utf8ToPath(editorModule->binary), binary);
+                return ResolvePluginFile(directory, Engine::Utf8ToPath(targetModule->binary), binary);
             }
             catch (const std::system_error&)
             {
@@ -122,7 +129,7 @@ namespace Editor
             entry.Id = manifest.id;
             entry.DisplayName = manifest.name;
             entry.Version = manifest.version;
-            entry.Status = InspectPackageModule(manifest, sdkCompatibility, location.Directory, entry.BinaryPath);
+            entry.Status = InspectPackageModule(manifest, sdkCompatibility, location.Directory, entry.BinaryPath, entry.ModuleEnvironment);
             if (entry.Status == CatalogStatus::Ready && entry.Origin == EPluginOrigin::Custom)
                 entry.Status = CatalogStatus::NeedsApproval;
 
@@ -184,14 +191,23 @@ namespace Editor
     }
 
     std::vector<PluginPackageLocation> DiscoverPluginPackages(const std::filesystem::path& executableDirectory,
-        const std::filesystem::path& projectRoot)
+        const std::filesystem::path& projectRoot, std::span<const std::filesystem::path> extraDirectories)
     {
         std::vector<PluginPackageLocation> packages;
 
-        const auto appendPackages = [&packages](const std::filesystem::path& base,
-            const std::filesystem::path& folder, bool isBuiltin)
+        const auto addPackageIfNew = [&packages](const std::filesystem::path& directory, bool isBuiltin)
             {
-                const auto root = ResolvePluginSourceDirectory(base, folder);
+                if (directory.empty() || FindPackageManifestPath(directory).empty())
+                    return;
+
+                const bool alreadyDiscovered = std::any_of(packages.begin(), packages.end(),
+                    [&directory](const PluginPackageLocation& package) { return package.Directory == directory; });
+                if (!alreadyDiscovered)
+                    packages.push_back({ directory, isBuiltin });
+            };
+
+        const auto appendPackagesFromRoot = [&addPackageIfNew](const std::filesystem::path& root, bool isBuiltin)
+            {
                 if (root.empty())
                     return;
 
@@ -203,18 +219,27 @@ namespace Editor
                 for (; !error && it != end; it.increment(error))
                 {
                     const auto directory = ResolvePluginSourceDirectory(root, it->path().filename());
-                    if (directory.empty() || FindPackageManifestPath(directory).empty())
-                        continue;
-
-                    const bool alreadyDiscovered = std::any_of(packages.begin(), packages.end(),
-                        [&directory](const PluginPackageLocation& package) { return package.Directory == directory; });
-                    if (!alreadyDiscovered)
-                        packages.push_back({ directory, isBuiltin });
+                    addPackageIfNew(directory, isBuiltin);
                 }
             };
 
-        appendPackages(executableDirectory, "BuiltinPlugins", true);
-        appendPackages(projectRoot, "Plugins", false);
+        appendPackagesFromRoot(ResolvePluginSourceDirectory(executableDirectory, "BuiltinPlugins"), true);
+        appendPackagesFromRoot(ResolvePluginSourceDirectory(projectRoot, "Plugins"), false);
+
+        for (const auto& extraDir : extraDirectories)
+        {
+            if (extraDir.empty())
+                continue;
+            std::error_code error;
+            const auto canonicalDir = std::filesystem::canonical(extraDir, error);
+            if (error || !std::filesystem::is_directory(canonicalDir, error) || error)
+                continue;
+
+            if (!FindPackageManifestPath(canonicalDir).empty())
+                addPackageIfNew(canonicalDir, false);
+            else
+                appendPackagesFromRoot(canonicalDir, false);
+        }
 
         std::sort(packages.begin(), packages.end(),
             [](const PluginPackageLocation& a, const PluginPackageLocation& b) { return a.Directory < b.Directory; });

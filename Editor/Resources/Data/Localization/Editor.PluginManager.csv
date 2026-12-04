@@ -102,3 +102,13 @@ PluginManager,SkyAtmosphereComponentDesc,- SkyAtmosphereComponent (Atmosphere Sc
 PluginManager,SkyAtmosphereComponent,- SkyAtmosphereComponent,- SkyAtmosphereComponent
 PluginManager,AutoApproveRebuilds,Auto-approve rebuilds,재빌드 자동 승인
 PluginManager,AutoApproveRebuildsTip,A rebuilt DLL of this plugin loads without the approval prompt. Enable it only for plugins you build yourself.,이 플러그인의 DLL을 다시 빌드하면 승인 창 없이 로드합니다. 직접 빌드하는 플러그인에만 켜세요.
+PluginManager,AutoBuildOnSave,Auto-build on save,저장 시 자동 빌드
+PluginManager,AutoBuildOnSaveTip,Automatically build and reload when plugin source files are saved.,플러그인 소스 파일 저장 시 자동으로 빌드하고 다시 로드합니다.
+PluginManager,ExternalFolders,External plugin folders,외부 플러그인 폴더
+PluginManager,ExternalFoldersTitle,External Plugin Folders,외부 플러그인 폴더 등록
+PluginManager,ExternalFoldersDesc,Register a single plugin folder (containing plugin.json) or a parent folder containing multiple plugins.,단일 플러그인 폴더(plugin.json 포함) 또는 여러 플러그인이 들어 있는 상위 폴더를 등록합니다.
+PluginManager,ExternalFoldersEmpty,No external plugin folders registered.,등록된 외부 플러그인 폴더가 없습니다.
+PluginManager,ExternalFolderPathHint,Enter full folder path...,전체 폴더 경로 입력...
+PluginManager,AddExternalFolder,Add,추가
+PluginManager,RemoveExternalFolder,Remove folder,폴더 제거
+PluginManager,ExternalFolderInvalid,Invalid or already registered folder path.,유효하지 않거나 이미 등록된 폴더 경로입니다.

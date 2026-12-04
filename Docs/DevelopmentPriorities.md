@@ -1,6 +1,6 @@
 # 통합 개발 우선순위와 완료 기준
 
-- 작성일: 2026-10-24 (최종 갱신: 2026-12-04)
+- 작성일: 2026-10-24 (최종 갱신: 2026-12-05)
 - 상태: 2026-11-05~11-07 우선순위 0~1(CrashHandler·Recovery, A01~A10 후속) 및 2026-11-08~11-15 리소스/에셋 경로 분리, 2D 확장(Phase 1~5), 파티클 물리·CompositeVFX(Phase 1~4), 3줄 리소스 편집기·공용 UI·PluginHost, Render Pipeline Profile 및 독립 클라이언트 패키징/종료 수명주기 안정화, 2026-11-19~11-22 머티리얼 에디터/셰이더 그래프·KCC·신규 6대 엔진 시스템(스프린트 C)에 이어, 2026-11-23 스프린트 D(카메라 시퀀서·RL 벡터화·`.bampak` 2-팩 패키징·노드/기즈모), 그룹 1(카메라 트랙 UI·독립 Client `.bampak` 부트스트랩·NavGrid 베이크/오버레이), 그룹 A(1~3: 비주얼 스크립팅 확장·RL 커리큘럼/SaveGame·`BAM_EDITOR`/`BAM_SHIPPING` 스텁/스트립), 그룹 B-4(`ResolveResourceHandle` 리팩터링) 및 렌더링·스트리밍 개선(`57fafba5`~`a7547fb7`)이 `main`(`c18c8ea2`)에 반영되었다.
 - 최신 근거: [MaterialShaderGraphIntegrationPlan.md](MaterialShaderGraphIntegrationPlan.md), [MaterialGraphSynchronizationAndStageDesign.md](MaterialGraphSynchronizationAndStageDesign.md), [MaterialPrimaryPassTypeDesign.md](MaterialPrimaryPassTypeDesign.md), [BuildConfigurationAndPreprocessing.md](BuildConfigurationAndPreprocessing.md), [CodeRefactoringPlan.md](CodeRefactoringPlan.md), 최신 커밋선(`c2058594` $\to$ `c5f714e6` $\to$ `40c91851` $\to$ `c18c8ea2`), [ImplementationLog.md](ImplementationLog.md) 2026-11-23 항목. **현재 작업 선택은 11절을 우선한다.** 위 상태와 10절의 과거 완료 표시는 당시 기록이며 미검증 빌드/실행 항목(x64-release·독립 Shipping Client·`RLSimulationCheck` 실패 해소·Emscripten 툴체인·실 크래시·수동 비교)을 해소한 뜻이 아니다.
 - 공통 기준: [EngineEditorClientGuidelines.md](EngineEditorClientGuidelines.md)
@@ -612,7 +612,7 @@ P4는 삭제된 목표나 구현 불필요 판정이 아니다. 선행 조건·�
   - Phase 2 [완료]: 마스터-디테일 2열 레이아웃(좌측 270px 목록 + 필터 + 상태 뱃지, 우측 상세 인스펙터 및 제어 툴바) 구축.
   - Phase 3 [완료]: `HotReloadManager` 4대 엔진 매니저(`ModuleHotReloadManager`, `ModuleBuildManager`, `ShaderHotReloadManager`, `AssetHotReloadManager`) 및 에디터 패널 플러그인 연동 (`Reload`, `Rebuild & Reload`, `Load / Unload`, `Auto-Reload`).
   - Phase 4 [완료]: 비동기 컴파일 콘솔 전문 스트리밍, 에러/경고 하이라이트 및 `[Retry Compile]` 에러 복구 파이프라인, 메뉴바(`Edit -> Plugins`, `Window -> Panels -> Diagnostics -> Plugin Manager`) 및 로캘 키 40여 종 연동 완료.
-  - 공용 패널과 Builtin·Custom 수동 활성화, V2 패널 템플릿 생성은 코드에 반영했다. 생성 패널의 독립 빌드·설치형 활성화는 [실행 확인](EditorPluginArchitecturePlan.md#사용자-실행-검증)이 필요하다. DLL이 없는 사용자 소스 패키지의 관리자 내 구성·빌드·게시·로드는 [별도 계획](EditorPluginArchitecturePlan.md#사용자-소스-패키지-빌드로드-계획)이며 미구현이다. Client 작업은 빌드·패키징 단계에서 재개한다.
+  - 공용 패널과 Builtin·Custom 수동 활성화, V2 패널 템플릿 생성, `PluginSourceBuilder` 기반 사용자 소스 패키지 빌드·게시·로드, 저장 시 자동 빌드(Auto-Build), 외부 폴더 플러그인 등록, 패널 없는 Blank Editor/Runtime 라이프사이클 모듈(`BamPlugin_GetLifecycleApiV1`) 진입점이 코드에 반영되었다(2026-12-05). Client 작업은 빌드·패키징 단계에서 재개한다.
 - **트랙 F (계층형 통합 비주얼 이펙트 시스템 — [CompositeVisualEffectPlan.md](CompositeVisualEffectPlan.md)) [Phase 1~4 완료 / Phase 5 Step 1~3·블렌드 패스 교정·Air Mode 반영 / Step 4 통합·검증 잔여: 2026-11-20]**:
   - 배경: 기존 파티클(입자) 중심 시스템에서 스프라이트 플립북, 메쉬 이펙트(마법진, 충격파 링, UV 스크롤), 순간 조명 섬광, 사운드, 트레일, 데칼, 카메라 셰이크를 타임라인 시간축으로 오케스트레이션하는 계층형 통합 아키텍처 채택.
   - Phase 1 [완료]: `CompositeEffect` 에셋(JSON 아카이브), `CompositeVFXComponent` 및 `CompositeVFXSystem` 런타임 오케스트레이터, 스프라이트 플립북·파티클·라이트 섬광 연동, `VFXEditorPanel` 저작 도구 구축 완료.
@@ -907,26 +907,26 @@ ProjectSlime의 다음 게임 제작 작업은 첫 코스, 체크포인트·리�
 
 실제 게임 개발 단계에 진입할 때, 엔진 코어 기능과 별개로 게임플레이 완성도·조작감·출시 품질을 위해 사전 확인 또는 보강이 필요한 항목들을 전 장르 공통 기반과 장르별 특화 항목으로 나누어 정리한다.
 
-#### 전 장르 공통 (출시·완성도 기반)
+#### 전 장르 공통 (출시·완성도 기반 — 2026-12-05 코드 대조 갱신)
 
-| 영역 | 현재 상태 및 확인 필요 사항 | 게임 제작 시 보강 방향 |
+| 영역 | 현재 상태 (코드 대조 기준) | 확인된 구현 위치 / 비고 |
 |---|---|---|
-| **오브젝트 풀링 (Entity/VFX)** | ECS 기반 엔티티 생성·파괴는 존재하나 고속 재사용 풀은 게임 측 설계 영역. | 탄환·적·파티클 등이 빈번히 생성·소멸될 때 프레임 히치를 막기 위해 게임 모듈에 재사용 풀을 구축한다. |
-| **오디오 동시 발음 제어 & BGM 전환** | `Audio` 모듈과 믹서 설정은 존재. 동일 SFX 다중 중첩 시 볼륨 폭주 방지(쿨다운/보이스 제한)와 BGM 크로스페이드 지원 여부 확인 필요. | 피격음·폭발음 중첩 시 클리핑을 막는 최소 재발음 간격·동시 보이스 수 제한과 스테이지/보스전 BGM 크로스페이드 유틸리티를 확인·보강한다. |
-| **UI 트위닝 & 월드-스크린 투영** | UI Editor(위젯/레이아웃)는 존재. 콤보 스케일 펀치, 데미지 플로팅 텍스트·월드 마커용 3D→2D 화면 투영 헬퍼 확인 필요. | 타격감 및 HUD 피드백 강화를 위해 3D→2D 좌표 변환 헬퍼와 간단한 UI 스케일/알파 트위닝 유틸리티를 마련한다. |
-| **씬 전환 & 로딩 흐름** | 씬 로드·저장과 `SaveGame`은 존재. 스테이지 전환 시 페이드 인/아웃 및 비동기 로딩 연출은 게임 측 구현 필요. | 타이틀 ↔ 스테이지 ↔ 결과 화면 전환 시 페이드 오버레이와 씬 전환 상태 머신을 게임 모듈에 구성한다. |
-| **런타임 입력 리매핑 & 게임패드 지원** | 에디터용 `ShortcutManager`와 `Input` 모듈은 존재. 런타임 플레이어용 키 재바인딩 UI/저장 및 게임패드(아날로그 스틱·데드존·진동) 대응 확인 필요. | 옵션 메뉴에서 플레이어 조작 키를 변경·저장할 수 있는 입력 매핑 레이어와 컨트롤러 지원 범위를 점검·보강한다. |
-| **세이브 버전 관리** | `SaveGame` 직렬화는 존재. 업데이트로 세이브 구조체가 바뀔 때 기존 세이브 파일 손상/무시 방지 규칙 필요. | 세이브 데이터에 `SchemaVersion` 필드를 포함하고 버전 업그레이드(마이그레이션) 및 안전한 기본값 폴백 경로를 둔다. |
+| **오브젝트 풀링 (Entity/VFX)** | **코드 구현됨** | `Engine/Source/World/Scene/Public/EntityPool.h` (`EntityPool`) |
+| **오디오 동시 발음 제어 & BGM 전환** | **코드 구현됨** | `Engine/Source/Audio/Public/SoundConcurrency.h` (`SoundConcurrencyConfig`, `ShouldSkipSoundPlay`), `AudioManager.h` (`CrossfadeBGM`, `UpdateCrossfade`) |
+| **UI 트위닝 & 월드-스크린 투영** | **코드 구현됨** | `Engine/Source/UI/Public/UITween.h` (`UITweenPlayer`, `UITweenComponent`), `UIProjection.h` |
+| **씬 전환 & 로딩 흐름** | **코드 구현됨** (엔진 비동기 로드·페이드 상태 API 노출, UI 연출은 게임 측 책임) | `SceneTransitionManager`, `SceneManager::BeginAsyncLoadScene` (11.9절 참조) |
+| **런타임 입력 리매핑 & 게임패드 지원** | **코드 구현됨** | `Engine/Source/Input/Public/InputMap.h` (`EGamepadButton`), `InputActionSettings.h`, `Engine/Source/UI/Public/UISettingsMenuSystem.h` |
+| **세이브 버전 관리** | **코드 구현됨** | `Engine/Source/Gameplay/Public/SaveGameTypes.h` (`formatVersion`, `schemaVersion`, `CurrentSchemaVersion`) |
 
-#### 장르별 추가 보강·확인 항목
+#### 장르별 추가 보강·확인 항목 (2026-12-05 코드 대조 갱신)
 
-| 대상 장르 | 보강·확인 항목 | 세부 내용 및 적용 방향 |
+| 대상 장르 | 보강·확인 항목 | 현재 상태 및 확인된 구현 위치 |
 |---|---|---|
-| **3D 쿼터뷰 / 아케이드 / 디펜스** | 동적 NavGrid 장애물 갱신 | 정적 베이크(`.bamnavgrid`) 외에 런타임 구조물(비콘·벽) 설치 시 셀 차단 및 경로 재계산 API 또는 Steering 기반 국소 회피 보완 여부를 확인한다. |
-| **3D 3인칭 액션 / 어드벤처** | 타깃 락온·카메라 오클루전·히트스톱 | 스프링암 카메라 벽 충돌/투명화 보정, 타깃 락온 전환, 타격 시 짧은 프레임 정지(Hitstop)·카메라 셰이크, 루트 모션/커브 이동 보정을 준비한다. |
-| **2D 플랫포머 / 2D 탑다운** | 2D 조작감·타일맵 충돌 확장 | 타일맵 원웨이(단방향) 플랫폼, 코요테 타임·점프 버퍼링, 2D 카메라 룸 경계 클램핑 및 픽셀 퍼펙트 스케일링 유지 규칙을 보강한다. |
-| **RPG / 전략 / 시뮬레이션** | 데이터 테이블·다중 선택·상태 관리 | 외부 밸런스 시트(CSV/JSON) 로더 및 검증기, RTS/전략용 드래그 박스 다중 피킹·미니맵, 인벤토리·퀘스트·대화 상태 머신을 게임 계층에 구성한다. |
-| **멀티플레이 / 코옵 (후순위)** | `Network` 리플리케이션 & 세션 | 싱글플레이 완성 이후 `Network` 모듈의 ECS 상태 리플리케이션, 클라이언트 예측·보정, 로비/세션 흐름을 단계적으로 연결한다. |
+| **3D 쿼터뷰 / 아케이드 / 디펜스** | 동적 NavGrid 장애물 갱신 | **코드 구현됨** — `Engine/Source/Navigation/Public/NavGrid.h` (`IsDynamicBlocked`, `SetDynamicObstacleBox`, `SetDynamicObstacleCircle`, `ClearDynamicObstacles`) |
+| **3D 3인칭 액션 / 어드벤처** | 타깃 락온·카메라 오클루전·히트스톱 | **코드 구현됨** — `Engine/Source/Gameplay/Public/ActionCombatHelpers.h` (`HitstopState`, `LocalHitstopComponent`, `CameraShakeState`, `CombatEffectService`, `TargetLockOnSelector`) |
+| **2D 플랫포머 / 2D 탑다운** | 2D 조작감·타일맵 충돌 확장 | **코드 구현됨** — `Engine/Source/Gameplay/Public/Platformer2DHelpers.h`, 2D 타일맵 원웨이 플랫폼 충돌(11.9절) |
+| **RPG / 전략 / 시뮬레이션** | 데이터 테이블·다중 선택·상태 관리 | **코드 구현됨** — `Engine/Source/Gameplay/Public/DataTable.h`, `StrategyRpgHelpers.h`, `DataTableEditor` |
+| **멀티플레이 / 코옵 (후순위)** | `Network` 리플리케이션 & 세션 | **미구현 (후속 후보)** — 기초 소켓/RPC(`NetworkRpc`)는 존재하나, ECS 상태 리플리케이션·클라이언트 예측/보정·로비/세션 흐름은 미연결. |
 
 ### 11.9 후속 신규 기능 후보 (2026-11-27 보류 기록)
 

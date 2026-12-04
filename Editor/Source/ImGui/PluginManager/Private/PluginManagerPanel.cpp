@@ -268,6 +268,12 @@ void PluginManagerPanel::Draw()
 			m_PartialPluginDirectory.clear();
 			ImGui::OpenPopup("###CreatePanelPlugin");
 		}
+		if (toolbar.Icon("ExternalPluginFolders", ICON_FA_FOLDER_PLUS, "PluginManager.ExternalFolders"))
+		{
+			m_ExternalFolderInput[0] = '\0';
+			m_ExternalFolderError = false;
+			ImGui::OpenPopup("###ExternalPluginFolders");
+		}
 		ImGui::EndDisabled();
 
 		if (toolbar.Icon("PluginInfo", ICON_FA_CIRCLE_INFO, "PluginManager.PackageInformation"))
@@ -307,8 +313,84 @@ void PluginManagerPanel::Draw()
 		}
 		DrawApprovalDialog();
 		DrawCreatePluginDialog();
+		DrawExternalFoldersDialog();
 	}
 	ImGui::End();
+}
+
+void PluginManagerPanel::DrawExternalFoldersDialog()
+{
+	if (!ImGui::IsPopupOpen("###ExternalPluginFolders"))
+		return;
+
+	const auto title = LOCAL("PluginManager.ExternalFoldersTitle") + "###ExternalPluginFolders";
+	ImGui::SetNextWindowSize(ImVec2(ImGui::GetFontSize() * 38.0f, 0.0f), ImGuiCond_FirstUseEver);
+	if (!ImGui::BeginPopupModal(title.c_str(), nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+		return;
+
+	auto& host = ImGuiManager::Get().GetPluginHost();
+	ImGui::TextWrapped("%s", LOCAL_CSTR("PluginManager.ExternalFoldersDesc"));
+	ImGui::Spacing();
+
+	const auto dirs = host.GetExternalPluginDirectories();
+	if (dirs.empty())
+	{
+		ImGui::TextDisabled("%s", LOCAL_CSTR("PluginManager.ExternalFoldersEmpty"));
+	}
+	else if (ImGui::BeginChild("##ExternalPluginDirList", ImVec2(0.0f, ImGui::GetFontSize() * 10.0f), ImGuiChildFlags_Borders))
+	{
+		for (std::size_t i = 0; i < dirs.size(); ++i)
+		{
+			ImGui::PushID(static_cast<int>(i));
+			const std::string utf8Path = Engine::Unicode::WideToUtf8(dirs[i].wstring());
+			ImGui::AlignTextToFramePadding();
+			ImGui::TextUnformatted(utf8Path.c_str());
+			ImGui::SameLine(ImGui::GetContentRegionAvail().x - ImGui::GetFrameHeight());
+			if (ImGui::Button("X", ImVec2(ImGui::GetFrameHeight(), ImGui::GetFrameHeight())))
+			{
+				if (host.RemoveExternalPluginDirectory(dirs[i]))
+					InitModuleList();
+			}
+			if (ImGui::IsItemHovered())
+				ImGui::SetTooltip("%s", LOCAL_CSTR("PluginManager.RemoveExternalFolder"));
+			ImGui::PopID();
+		}
+		ImGui::EndChild();
+	}
+
+	ImGui::Spacing();
+	ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - ImGui::GetFontSize() * 6.0f);
+	ImGui::InputTextWithHint("##ExternalFolderPath", LOCAL_CSTR("PluginManager.ExternalFolderPathHint"),
+		m_ExternalFolderInput, sizeof(m_ExternalFolderInput));
+	ImGui::SameLine();
+	if (ImGui::Button(LOCAL_CSTR("PluginManager.AddExternalFolder"), ImVec2(ImGui::GetFontSize() * 5.5f, 0.0f)))
+	{
+		const auto targetPath = Engine::Utf8ToPath(m_ExternalFolderInput);
+		if (host.AddExternalPluginDirectory(targetPath))
+		{
+			m_ExternalFolderInput[0] = '\0';
+			m_ExternalFolderError = false;
+			InitModuleList();
+		}
+		else
+		{
+			m_ExternalFolderError = true;
+		}
+	}
+
+	if (m_ExternalFolderError)
+	{
+		ImGui::TextColored(ImVec4(0.95f, 0.35f, 0.35f, 1.0f), "%s", LOCAL_CSTR("PluginManager.ExternalFolderInvalid"));
+	}
+
+	ImGui::Spacing();
+	ImGui::Separator();
+	const float closeWidth = ImGui::GetFontSize() * 6.0f;
+	ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::max(0.0f, ImGui::GetContentRegionAvail().x - closeWidth));
+	if (ImGui::Button(LOCAL_CSTR("Common.Close"), ImVec2(closeWidth, 0.0f)))
+		ImGui::CloseCurrentPopup();
+
+	ImGui::EndPopup();
 }
 
 void PluginManagerPanel::DrawCreatePluginDialog()
@@ -802,6 +884,15 @@ void PluginManagerPanel::DrawHeaderToolbar(const PluginModuleItem& item)
 				host.SetAutoApproveEnabled(index, autoApprove);
 			if (ImGui::IsItemHovered())
 				ImGui::SetTooltip("%s", LOCAL_CSTR("PluginManager.AutoApproveRebuildsTip"));
+		}
+
+		if (host.SupportsAutoBuild(index))
+		{
+			bool autoBuild = host.IsAutoBuildEnabled(index);
+			if (ImGui::Checkbox(LOCAL_LABEL("PluginManager.AutoBuildOnSave").c_str(), &autoBuild))
+				host.SetAutoBuildEnabled(index, autoBuild);
+			if (ImGui::IsItemHovered())
+				ImGui::SetTooltip("%s", LOCAL_CSTR("PluginManager.AutoBuildOnSaveTip"));
 		}
 
 		if (builder)

@@ -82,6 +82,17 @@ namespace Editor
 
     inline constexpr std::uint32_t PanelCommandFullScanV2 = 1;
 
+    // 패널 없는 Blank Editor 모듈 및 Runtime 모듈용 경량 라이프사이클 진입점 계약
+    struct PluginLifecycleApiV1
+    {
+        std::uint32_t ApiVersion;   // 1
+        bool (*Startup)();          // 모듈 로드 시 1회 호출 (nullptr 허용)
+        void (*Shutdown)();         // 모듈 언로드/교체 전 1회 호출 (nullptr 허용)
+    };
+
+    inline constexpr const char* PluginLifecycleEntryPointName = "BamPlugin_GetLifecycleApiV1";
+    using GetPluginLifecycleApiV1Fn = const PluginLifecycleApiV1* (*)();
+
     struct PanelDrawContextV1
     {
         std::uint32_t FrameNumber;

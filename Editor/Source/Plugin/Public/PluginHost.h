@@ -15,7 +15,9 @@
 namespace Editor
 {
     class ImGuiManager;
+    class PluginModule;
     class PluginPanelModule;
+    struct PluginLifecycleApiV1;
 
     enum class EPluginHostAction
     {
@@ -59,6 +61,11 @@ namespace Editor
         std::filesystem::path GetProjectPluginDirectory() const;
         void RefreshInstalledPackages();
 
+        // 외부 폴더 플러그인 등록 (단일 패키지 폴더 또는 플러그인 루트 폴더)
+        const std::vector<std::filesystem::path>& GetExternalPluginDirectories() const { return m_ExternalPluginDirectories; }
+        bool AddExternalPluginDirectory(const std::filesystem::path& directory);
+        bool RemoveExternalPluginDirectory(const std::filesystem::path& directory);
+
         void Request(std::size_t index, EPluginHostAction action);
         void FocusPanel(std::size_t index, const std::wstring& panelId, ImGuiManager& gui) const;
         const PluginApprovalPrompt* GetApprovalPrompt() const;
@@ -68,6 +75,11 @@ namespace Editor
         bool SupportsAutoApprove(std::size_t index) const;
         bool IsAutoApproveEnabled(std::size_t index) const;
         bool SetAutoApproveEnabled(std::size_t index, bool enabled);
+
+        // 소스 저장 시 자동 빌드(사용자 소스 패키지만): 켜면 소스 파일 변경 후 안정화 시 자동으로 빌드·리로드한다.
+        bool SupportsAutoBuild(std::size_t index) const;
+        bool IsAutoBuildEnabled(std::size_t index) const;
+        void SetAutoBuildEnabled(std::size_t index, bool enabled);
 
         // One-click plugin source build, safe staging & reload
         bool BuildAndReloadPluginSource(const std::string& pluginId);
@@ -83,6 +95,8 @@ namespace Editor
         {
             PluginCatalogEntry Catalog;
             std::shared_ptr<PluginPanelModule> Module;
+            std::shared_ptr<PluginModule> LifecycleModule;
+            const PluginLifecycleApiV1* LifecycleApi = nullptr;
             std::optional<EPluginHostAction> PendingAction;
             bool LastActionFailed = false;
             bool IsContentMounted = false;
@@ -94,11 +108,18 @@ namespace Editor
             std::filesystem::file_time_type PendingStamp{};
             std::uintmax_t PendingSize = 0;
             mutable std::optional<bool> AutoApproveCache; // 재빌드 자동 승인 설정(파일을 매 프레임 읽지 않도록 캐시한다)
+            bool AutoBuildEnabled = false;
+            std::filesystem::file_time_type SourceStamp{};
+            bool SourceChangePending = false;
+            std::filesystem::file_time_type PendingSourceStamp{};
         };
 
         // 로드된 사용자 플러그인의 DLL이 다시 빌드되었는지 0.5초마다 보고, 빌드가 끝난 것으로 보이면(한 번의 폴링 동안 더 바뀌지 않음) Reload를 요청한다.
         // 승인이 필요하면 기존 경로가 승인 창을 띄운다(재빌드 자동 승인을 켠 플러그인은 제외).
         void PollInstalledBinaries();
+        void PollPluginSources();
+        void LoadExternalPluginDirectories();
+        bool SaveExternalPluginDirectories() const;
         bool Load(Entry& entry, ImGuiManager& gui);
         bool Reload(Entry& entry);
         void Unload(Entry& entry, ImGuiManager& gui);
@@ -108,10 +129,12 @@ namespace Editor
         std::filesystem::path m_ExecutableDirectory;
         std::filesystem::path m_ProjectRoot;
         std::filesystem::path m_UserDataDirectory;
+        std::vector<std::filesystem::path> m_ExternalPluginDirectories;
         std::vector<Entry> m_Entries;
         std::optional<PluginApprovalPrompt> m_ApprovalPrompt;
         bool m_ApprovalConfirmed = false;
         std::chrono::steady_clock::time_point m_LastBinaryPoll{};
+        std::chrono::steady_clock::time_point m_LastSourcePoll{};
         PluginSourceBuilder m_SourceBuilder;
         std::string m_PendingBuildPluginId;
         std::unordered_map<std::string, std::string> m_PluginBuildLogs;

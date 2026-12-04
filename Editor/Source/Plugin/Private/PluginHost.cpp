@@ -9,6 +9,7 @@
 #include "PlatformPath.h"
 
 #include <algorithm>
+#include <fstream>
 #include <system_error>
 #include <utility>
 
@@ -20,6 +21,43 @@ namespace Editor
         {
             panel->Close();
             gui.RemoveImGuiPanel(panel);
+        }
+
+        bool IsWatchedPluginSourceFile(const std::filesystem::path& path)
+        {
+            const auto name = path.filename().string();
+            if (name == "CMakeLists.txt") return true;
+            const auto ext = path.extension().string();
+            return ext == ".cpp" || ext == ".c" || ext == ".h" || ext == ".hpp" || ext == ".inl";
+        }
+
+        bool IsIgnoredPluginBuildDir(const std::filesystem::path& dirName)
+        {
+            const auto name = dirName.string();
+            return name == "build" || name == "out" || name == "bin" || name == ".git" || name == ".vs";
+        }
+
+        std::optional<std::filesystem::file_time_type> ComputeLatestPluginSourceStamp(const std::filesystem::path& packageDir)
+        {
+            std::error_code ec;
+            if (packageDir.empty() || !std::filesystem::exists(packageDir, ec)) return std::nullopt;
+
+            std::optional<std::filesystem::file_time_type> latest;
+            std::filesystem::recursive_directory_iterator it(packageDir, std::filesystem::directory_options::skip_permission_denied, ec);
+            std::filesystem::recursive_directory_iterator end;
+            for (; !ec && it != end; it.increment(ec))
+            {
+                if (it->is_directory(ec))
+                {
+                    if (IsIgnoredPluginBuildDir(it->path().filename())) it.disable_recursion_pending();
+                    continue;
+                }
+                if (!it->is_regular_file(ec) || !IsWatchedPluginSourceFile(it->path())) continue;
+
+                const auto writeTime = it->last_write_time(ec);
+                if (!ec && (!latest || writeTime > *latest)) latest = writeTime;
+            }
+            return latest;
         }
 
         std::string ResolvePluginPanelWindowId(const std::wstring& panelId)
@@ -147,7 +185,7 @@ namespace Editor
         for (std::size_t index = 0; index < m_Entries.size(); ++index)
         {
             auto& entry = m_Entries[index];
-            if (!entry.Module || entry.PendingAction || entry.Catalog.Origin != EPluginOrigin::Custom || entry.Catalog.Development ||
+            if ((!entry.Module && !entry.LifecycleModule) || entry.PendingAction || entry.Catalog.Origin != EPluginOrigin::Custom || entry.Catalog.Development ||
                 entry.Catalog.BinaryPath.empty())
                 continue;
 
@@ -187,7 +225,8 @@ namespace Editor
         std::error_code error;
         m_ProjectRoot = projectRoot.empty() ? std::filesystem::path{} : std::filesystem::canonical(projectRoot, error);
         m_UserDataDirectory = preferencesPath.is_absolute() ? preferencesPath.parent_path() : std::filesystem::path{};
-        const auto packages = DiscoverPluginPackages(executableDirectory, m_ProjectRoot);
+        LoadExternalPluginDirectories();
+        const auto packages = DiscoverPluginPackages(executableDirectory, m_ProjectRoot, m_ExternalPluginDirectories);
         auto catalog = BuildPluginCatalog(executableDirectory, packages, PluginSdkCompatibility);
         m_Entries.reserve(catalog.size());
 
@@ -226,7 +265,7 @@ namespace Editor
     PluginHostStatus PluginHost::GetStatus(std::size_t index) const
     {
         const auto& entry = m_Entries.at(index);
-        return { entry.Module != nullptr || entry.IsContentMounted, entry.LastActionFailed, entry.IsContentMounted };
+        return { entry.Module != nullptr || entry.LifecycleModule != nullptr || entry.IsContentMounted, entry.LastActionFailed, entry.IsContentMounted };
     }
 
     bool PluginHost::IsPluginContentMounted(std::size_t index) const
@@ -254,12 +293,74 @@ namespace Editor
         return m_ProjectRoot.empty() ? std::filesystem::path{} : m_ProjectRoot / "Plugins";
     }
 
+    void PluginHost::LoadExternalPluginDirectories()
+    {
+        m_ExternalPluginDirectories.clear();
+        if (m_UserDataDirectory.empty()) return;
+
+        std::ifstream file(m_UserDataDirectory / "ExternalPluginDirectories.txt");
+        if (!file.is_open()) return;
+
+        std::string line;
+        while (std::getline(file, line))
+        {
+            while (!line.empty() && (line.back() == '\r' || line.back() == '\n' || line.back() == ' ' || line.back() == '\t'))
+                line.pop_back();
+            if (line.empty()) continue;
+
+            const auto path = Engine::Utf8ToPath(line);
+            if (std::find(m_ExternalPluginDirectories.begin(), m_ExternalPluginDirectories.end(), path) == m_ExternalPluginDirectories.end())
+                m_ExternalPluginDirectories.push_back(path);
+        }
+    }
+
+    bool PluginHost::SaveExternalPluginDirectories() const
+    {
+        if (m_UserDataDirectory.empty()) return false;
+        std::error_code ec;
+        std::filesystem::create_directories(m_UserDataDirectory, ec);
+
+        std::ofstream file(m_UserDataDirectory / "ExternalPluginDirectories.txt", std::ios::trunc);
+        if (!file.is_open()) return false;
+
+        for (const auto& dir : m_ExternalPluginDirectories)
+            file << Engine::Unicode::WideToUtf8(dir.wstring()) << '\n';
+        return file.good();
+    }
+
+    bool PluginHost::AddExternalPluginDirectory(const std::filesystem::path& directory)
+    {
+        if (directory.empty()) return false;
+        std::error_code ec;
+        const auto canonicalDir = std::filesystem::canonical(directory, ec);
+        if (ec || !std::filesystem::is_directory(canonicalDir, ec) || ec) return false;
+
+        if (std::find(m_ExternalPluginDirectories.begin(), m_ExternalPluginDirectories.end(), canonicalDir) != m_ExternalPluginDirectories.end())
+            return false;
+
+        m_ExternalPluginDirectories.push_back(canonicalDir);
+        SaveExternalPluginDirectories();
+        RefreshInstalledPackages();
+        return true;
+    }
+
+    bool PluginHost::RemoveExternalPluginDirectory(const std::filesystem::path& directory)
+    {
+        const auto it = std::find(m_ExternalPluginDirectories.begin(), m_ExternalPluginDirectories.end(), directory);
+        if (it == m_ExternalPluginDirectories.end()) return false;
+
+        m_ExternalPluginDirectories.erase(it);
+        SaveExternalPluginDirectories();
+        RefreshInstalledPackages();
+        return true;
+    }
+
     void PluginHost::RefreshInstalledPackages()
     {
         if (m_ApprovalPrompt)
             return;
 
-        const auto packages = DiscoverPluginPackages(m_ExecutableDirectory, m_ProjectRoot);
+        const auto packages = DiscoverPluginPackages(m_ExecutableDirectory, m_ProjectRoot, m_ExternalPluginDirectories);
         auto catalog = BuildPluginCatalog(m_ExecutableDirectory, packages, PluginSdkCompatibility);
         for (auto& entry : m_Entries)
         {
@@ -329,6 +430,7 @@ namespace Editor
     void PluginHost::Update(ImGuiManager& gui)
     {
         PollInstalledBinaries();
+        PollPluginSources();
 
         // Poll source builder for completed async builds
         if (m_SourceBuilder.HasNewResult())
@@ -383,11 +485,11 @@ namespace Editor
             switch (*action)
             {
             case EPluginHostAction::Load:
-                if (!entry.Module)
+                if (!entry.Module && !entry.LifecycleModule)
                     entry.LastActionFailed = entry.Catalog.Development ? !Load(entry, gui) : !ActivateInstalled(index, gui);
                 break;
             case EPluginHostAction::Reload:
-                if (entry.Module)
+                if (entry.Module || entry.LifecycleModule)
                     entry.LastActionFailed = entry.Catalog.Development ? !Reload(entry) : !ActivateInstalled(index, gui);
                 break;
             case EPluginHostAction::Unload:
@@ -509,7 +611,7 @@ namespace Editor
 
         auto& entry = m_Entries[index];
         auto& catalog = entry.Catalog;
-        const auto packages = DiscoverPluginPackages(m_ExecutableDirectory, m_ProjectRoot);
+        const auto packages = DiscoverPluginPackages(m_ExecutableDirectory, m_ProjectRoot, m_ExternalPluginDirectories);
         const auto current = BuildPluginCatalog(m_ExecutableDirectory, packages, PluginSdkCompatibility);
         const auto found = std::find_if(current.begin(), current.end(), [&catalog](const PluginCatalogEntry& item)
         {
@@ -580,7 +682,39 @@ namespace Editor
         if (!candidate.OpenApproved(approval.sha256))
             return false;
 
-        if (entry.Module)
+        // 패널 없는 Blank Editor 모듈 / Runtime 모듈 라이프사이클 진입점 확인
+        if (const auto lifecycleSym = candidate.FindSymbol(PluginLifecycleEntryPointName))
+        {
+            const auto getApi = reinterpret_cast<GetPluginLifecycleApiV1Fn>(lifecycleSym);
+            const auto* api = getApi ? getApi() : nullptr;
+            if (!api || api->ApiVersion != 1)
+            {
+                EDITOR_LOG_ERROR("[PluginHost] Plugin '{}' returned an invalid lifecycle API", catalog.Id);
+                return false;
+            }
+
+            if (entry.LifecycleModule)
+            {
+                if (entry.LifecycleApi && entry.LifecycleApi->Shutdown)
+                    entry.LifecycleApi->Shutdown();
+                entry.LifecycleApi = nullptr;
+                entry.LifecycleModule.reset();
+            }
+
+            if (api->Startup && !api->Startup())
+            {
+                EDITOR_LOG_ERROR("[PluginHost] Plugin '{}' lifecycle Startup() returned false", catalog.Id);
+                return false;
+            }
+
+            auto ownedModule = std::make_shared<PluginModule>();
+            ownedModule->Swap(candidate);
+            entry.LifecycleModule = std::move(ownedModule);
+            entry.LifecycleApi = api;
+            EDITOR_LOG_INFO("[PluginHost] Loaded {} lifecycle module '{}'",
+                catalog.ModuleEnvironment.empty() ? "Editor" : catalog.ModuleEnvironment, catalog.Id);
+        }
+        else if (entry.Module)
         {
             if (!entry.Module->Adopt(candidate))
                 return false;
@@ -609,6 +743,14 @@ namespace Editor
             entry.IsContentMounted = false;
         }
 
+        if (entry.LifecycleModule)
+        {
+            if (entry.LifecycleApi && entry.LifecycleApi->Shutdown)
+                entry.LifecycleApi->Shutdown();
+            entry.LifecycleApi = nullptr;
+            entry.LifecycleModule.reset();
+        }
+
         if (!entry.Module)
             return;
 
@@ -619,6 +761,77 @@ namespace Editor
         }
 
         entry.Module.reset();
+    }
+
+    bool PluginHost::SupportsAutoBuild(std::size_t index) const
+    {
+        if (index >= m_Entries.size()) return false;
+        const auto& catalog = m_Entries[index].Catalog;
+        if (catalog.Origin != EPluginOrigin::Custom || catalog.Development || catalog.PackageDirectory.empty())
+            return false;
+
+        std::error_code ec;
+        return std::filesystem::exists(catalog.PackageDirectory / "CMakeLists.txt", ec);
+    }
+
+    bool PluginHost::IsAutoBuildEnabled(std::size_t index) const
+    {
+        if (index >= m_Entries.size()) return false;
+        return m_Entries[index].AutoBuildEnabled;
+    }
+
+    void PluginHost::SetAutoBuildEnabled(std::size_t index, bool enabled)
+    {
+        if (!SupportsAutoBuild(index)) return;
+        auto& entry = m_Entries[index];
+        entry.AutoBuildEnabled = enabled;
+        entry.SourceChangePending = false;
+        if (enabled)
+        {
+            if (const auto stamp = ComputeLatestPluginSourceStamp(entry.Catalog.PackageDirectory))
+                entry.SourceStamp = *stamp;
+        }
+    }
+
+    void PluginHost::PollPluginSources()
+    {
+        if (m_SourceBuilder.IsBuilding()) return;
+
+        const auto now = std::chrono::steady_clock::now();
+        if (m_LastSourcePoll != std::chrono::steady_clock::time_point{} &&
+            (now - m_LastSourcePoll) < std::chrono::milliseconds(500))
+            return;
+        m_LastSourcePoll = now;
+
+        for (std::size_t i = 0; i < m_Entries.size(); ++i)
+        {
+            auto& entry = m_Entries[i];
+            if (!entry.AutoBuildEnabled || !SupportsAutoBuild(i)) continue;
+
+            const auto latest = ComputeLatestPluginSourceStamp(entry.Catalog.PackageDirectory);
+            if (!latest) continue;
+
+            if (*latest != entry.SourceStamp)
+            {
+                if (!entry.SourceChangePending || *latest != entry.PendingSourceStamp)
+                {
+                    entry.SourceChangePending = true;
+                    entry.PendingSourceStamp = *latest;
+                }
+                else
+                {
+                    entry.SourceStamp = *latest;
+                    entry.SourceChangePending = false;
+                    EDITOR_LOG_INFO("[PluginHost] Source change detected for '{}'. Starting auto-build...", entry.Catalog.Id);
+                    BuildAndReloadPluginSource(entry.Catalog.Id);
+                    break;
+                }
+            }
+            else
+            {
+                entry.SourceChangePending = false;
+            }
+        }
     }
 
     bool PluginHost::BuildAndReloadPluginSource(const std::string& pluginId)

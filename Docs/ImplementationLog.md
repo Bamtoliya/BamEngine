@@ -2,6 +2,13 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-05] 에디터 플러그인 후속 3단계 (저장 시 자동 빌드·외부 폴더 등록·Blank/Runtime 라이프사이클 모듈)
+
+- **1단계(소스 저장 시 자동 빌드)**: `PluginHost`에 `SupportsAutoBuild`/`IsAutoBuildEnabled`/`SetAutoBuildEnabled`/`PollPluginSources`를 추가해 0.5초 폴링 + 1회 안정화 디바운스(`build`/`out`/`bin`/`.git`/`.vs` 제외) 후 기존 `BuildAndReloadPluginSource`로 자동 빌드·리로드되도록 연결했다. `PluginManagerPanel`에 체크박스와 `Editor.PluginManager.csv` 로캘 키 2종을 추가했다.
+- **2단계(외부 폴더 플러그인 등록)**: `PluginCatalog::DiscoverPluginPackages`에 `extraDirectories` 인자(기본값 `{}`)를 추가해 단일 플러그인 폴더(`plugin.json` 포함)와 복수 플러그인 루트 폴더를 모두 스캔하도록 확장했다. `PluginHost`에 `ExternalPluginDirectories.txt` 영속 저장·복원 및 `Add/Remove/GetExternalPluginDirectories` API를 추가하고, `PluginManagerPanel`에 등록/제거 모달과 로캘 키 8종을 추가했다.
+- **3단계(패널 없는 Blank Editor / Runtime 모듈 지원)**: `EditorPanelPluginApi.h`에 경량 C ABI 계약 `PluginLifecycleApiV1`(`Startup`/`Shutdown`)과 심볼 `BamPlugin_GetLifecycleApiV1`을 정의했다. `PluginCatalog`에서 `"Editor"`/`"Runtime"` 모듈 환경을 모두 인식하도록 확장하고, `PluginHost`의 `ActivateInstalled`/`Unload`/`PollInstalledBinaries`/`GetStatus`에 라이프사이클 모듈 로드·핫 리로드·언로드 경로를 연결했다.
+- **검증 상태**: 사용자 빌드 및 기본 동작 확인 완료. 패널 없는 외부 Blank/Runtime DLL의 실제 `Startup()`/`Shutdown()` 호출 시나리오와 다국어 외부 폴더 경로 회귀는 후속 실환경 검증 범위다.
+
 ### [2026-12-05] Render Graph A/B 실행 토글 및 RHI 배리어·Transient 풀 브리지 추가
 
 - `DeferredProfilePasses`에 `SetRenderGraphExecutionEnabled`/`IsRenderGraphExecutionEnabled` A/B 토글(기본값 `false`), `ExecutePassPreBarriers()`, `SyncTransientPool()` 브리지 API를 추가했다.
