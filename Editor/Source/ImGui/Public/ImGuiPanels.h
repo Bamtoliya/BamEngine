@@ -14,3 +14,4 @@
 #include "UnifiedSettingsPanel.h"
 #include "AnimationTimelinePanel.h"
 #include "BuildProfilePanel.h"
+#include "RenderGraphViewerPanel.h"

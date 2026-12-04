@@ -1,0 +1,25 @@
+Group,Key,English,Korean
+RenderGraphViewer,Title,Render Graph Viewer,렌더 그래프 뷰어
+RenderGraphViewer,Refresh,Refresh,새로고침
+RenderGraphViewer,Empty,No compiled render graph snapshot.,컴파일된 렌더 그래프 스냅샷이 없습니다.
+RenderGraphViewer,Tab.Passes,Passes & Barriers,패스 및 배리어
+RenderGraphViewer,Tab.Resources,Resources & Lifetime,리소스 및 수명
+RenderGraphViewer,Summary.Passes,Active Passes,활성 패스
+RenderGraphViewer,Summary.Culled,Culled,컬링됨
+RenderGraphViewer,Summary.Slots,Transient Slots,임시 슬롯
+RenderGraphViewer,Summary.Reused,Reused,재사용
+RenderGraphViewer,Col.PassName,Pass,패스
+RenderGraphViewer,Col.Status,Status,상태
+RenderGraphViewer,Col.Barriers,Pre-Barriers,진입 배리어
+RenderGraphViewer,Status.Active,Active,활성
+RenderGraphViewer,Status.Culled,Culled,컬링됨
+RenderGraphViewer,Col.Resource,Resource,리소스
+RenderGraphViewer,Col.Kind,Kind,종류
+RenderGraphViewer,Col.Slot,Pool Slot,풀 슬롯
+RenderGraphViewer,Col.Lifetime,Lifetime,수명
+RenderGraphViewer,Col.Timeline,Timeline,타임라인
+RenderGraphViewer,Kind.Imported,Imported,외부 리소스
+RenderGraphViewer,Kind.Transient,Transient,임시 리소스
+RenderGraphViewer,SlotFormat,Slot #%d,슬롯 #%d
+RenderGraphViewer,UavFormat,[UAV] %s,[UAV] %s
+RenderGraphViewer,TexSizeFormat,%s (%ux%u),%s (%ux%u)

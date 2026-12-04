@@ -2,6 +2,19 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-05] Render Graph Phase 0·2-a·3-a·4 구현 및 에디터 뷰어 확인
+
+- **Phase 0 (`8dfa320f`)**: `IRHI::ResourceBarriers` 배치 API 및 `DirectX12RHI::ResourceBarriers` 상태 추적 기반 Transition/UAV 배리어 제출 구현.
+- **Phase 2-a (`8dfa320f`)**: `RenderPipelineGraphAdapter` (`BuildRenderGraphFromProfile`)로 `Deferred.bamrenderpipeline.json` 7개 패스를 `RenderGraph`로 변환·컴파일 및 `RenderGraphCheck` 검증.
+- **Phase 3-a (`ed4b76b2`)**: `RGTransientResourcePool` (`BuildTransientAllocationPlan`)로 수명 비겹침 Transient 리소스 슬롯 재사용 및 통계 집계 구현·검증.
+- **Phase 4**: `RenderGraphViewerPanel` (`Editor/Source/ImGui/RenderGraphViewerPanel/`) 및 `Editor.RenderGraphViewer.csv` 로캘 키 24종 추가(`audit_localization.py --strict` 0건). 에디터 빌드·패널 표시·모든 테스트 통과를 사용자가 확인했다.
+
+### [2026-12-04] 공용 그래프 노드 기본값과 셰이더 거부 검사 수정
+
+- 리플렉션 실행 바인딩을 등록할 때 같은 키와 타입을 가진 공용 입력 핀의 빌트인 기본값을 유지한다. 리플렉션에 기본값을 명시한 경우 해당 값을 우선한다.
+- `ShaderGraphCheck`의 미지원 노드 거부 검사에 테스트 전용 노드를 사용한다. 사용자 로그의 두 실패 경로를 소스에서 대조했고, 수정 후 Debug 빌드와 `GraphExecutionCheck`, `ShaderGraphCheck` 실행은 확인 대기 중이다.
+- 사용자 재실행에서 셰이더 거부 검사를 통과했다. 이어서 발견한 공용 노드의 roughness 식 비교는 생성기의 괄호와 연산 연결을 반영하도록 수정했다. 실패 시 실제 식과 기대 식을 출력한다. 변경 이후의 테스트 통과는 확인 대기 중이다.
+
 ### [2026-12-04] Render Graph Phase 1 (CPU-Only 코어 + RenderGraphCheck) 구현 및 검증
 
 - `Engine/Source/Render/RenderGraph/` 신규 모듈(`RenderGraphTypes.h`, `RenderGraphBuilder.h`, `RenderGraphDebugSnapshot.h`, `RenderGraph.h`, `RenderGraph.cpp`)을 구현했다.

@@ -231,7 +231,7 @@ flowchart LR
 - [x] **Phase 1**: `RenderGraph` 코어 + `RenderGraphCheck` CTest 통과 (Cycle, Read-before-Write, Culling, Barrier Plan — 2026-12-04 사용자 빌드·통과 확인)
 - [ ] **Phase 2**: `RenderPipelineGraphAdapter` 완료 (`8dfa320f`) / Game View 런타임 파일럿 Image Parity 대기
 - [ ] **Phase 3**: `RGTransientResourcePool` 슬롯 풀링·통계 및 단위 테스트 통과 / 실제 GPU 풀 바인딩·VRAM 계측 대기
-- [ ] **Phase 4**: `Render Graph Viewer` 에디터 패널 연동
+- [x] **Phase 4**: `Render Graph Viewer` 에디터 패널 연동 (`RenderGraphViewerPanel` + `Editor.RenderGraphViewer.csv`, 2026-12-05 사용자 빌드·실행 확인)
 
 ---
 

@@ -984,6 +984,7 @@ EResult ImGuiManager::CreateDefaultPanels()
 		!InitializePanel(new HistoryPanel()) ||
 		!InitializePanel(new UnifiedSettingsPanel()) ||
 		!InitializePanel(new BuildProfilePanel()) ||
+		!InitializePanel(new RenderGraphViewerPanel()) ||
 		!InitializePanel(new AnimationTimelinePanel()) ||
 		!InitializePanel(new TilePalettePanel()) ||
 		!InitializePanel(new ModelImportModal()))
