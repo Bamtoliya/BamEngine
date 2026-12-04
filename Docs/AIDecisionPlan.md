@@ -2,7 +2,7 @@
 
 ## 0. 상태
 
-- 계획 확정(2026-12-05). A1~A3 구현·`AIDecisionCheck` 통과, A4 코드 반영·Lab 씬에서 Blackboard 표시 확인(A4 CTest 결과 미보고), KCC 회전 수정 검증 대기([ImplementationLog.md](ImplementationLog.md) 2026-12-05 A1~A4 항목). B1 이후 미구현.
+- 계획 확정(2026-12-05). A1~A3 구현·`AIDecisionCheck` 통과, A1~A4 구현·CTest 통과·Lab 씬 확인(커밋 `fd2edfb3`). B1 구현·`AIDecisionCheck` 통과([ImplementationLog.md](ImplementationLog.md) 2026-12-05 항목). B2 이후 미구현.
 - 2026-12-05 방향 변경: 그래프 편집기는 [GraphEditorCommonPlan.md](GraphEditorCommonPlan.md)를 따른다(공용 캔버스 층 G1·G2 후 AI 그래프 편집기 E1·E2). AI 에셋은 `Engine::Graph`가 아닌 전용 에셋을 유지한다.
 - 근거 문서: [EngineDevelopmentPlan.md](EngineDevelopmentPlan.md) F절, [ExpansionPlan FP-11](ExpansionPlan/BamEngineFeatureExpansionPlans-2026-11-26.md)(StateTree 제안, 비교 참고만), [DevelopmentPriorities.md](DevelopmentPriorities.md)의 게임 AI 항목.
 
@@ -84,6 +84,14 @@
 - 매 Tick 루트부터 재평가한다. 이전 Tick의 Running Task와 이번 경로가 다르면 이전 Task를 먼저 `Abort`한다.
 - Sequence는 자식 진행 인덱스를 기억하며, 재평가로 더 높은 우선순위 분기가 선택되면 이전 Sequence 진행을 초기화한다.
 - 의도적으로 제외: 이벤트 기반 재평가, Abort 모드 선택, Parallel. 매 Tick 재평가 비용은 B3에서 측정해 판단한다.
+- B1 구현에서 확정한 세부 규칙(2026-12-05, `AIBehaviorTree`):
+  - 자식 순서(우선순위)는 추가 순서다. 루트는 하나, Decorator 자식은 하나, Task는 자식이 없다.
+  - Running Task는 트리 전체에서 하나다. 경로가 다른 Task에 닿으면 이전 Task를 Abort한 **뒤** 새 Task를 Enter한다(이동 명령 충돌 방지). 새 Task가 같은 Tick에 바로 실패해 Selector가 이전 Task로 돌아오면 그 Task는 다시 Enter된다(Patrol은 웨이포인트 위치를 유지한다).
+  - 경로에서 빠졌지만 다른 Task로 대체되지 않은 Running Task는 Tick 끝에 Abort한다.
+  - Sequence 진행 위치는 직전 Tick에 그 Sequence가 방문됐을 때만 이어간다. 완료·실패·Stop 후에는 처음부터다. 이미 지난 자식은 다시 평가하지 않으므로, 실행 중에도 유지돼야 하는 조건은 Task를 Decorator로 감싼다.
+  - 자식 없는 Decorator는 조건 노드로 동작한다(참 Success, 거짓 Failure).
+  - 끝난 Task는 Exit하고, 다음에 방문되면 다시 Enter한다(FSM과 달리 머물지 않는다).
+  - 컨트롤러 연결(컴포넌트가 FSM 또는 BT 인스턴스를 보유)은 BT 에셋과 함께 B2에서 한다.
 
 ### 2.5 컴포넌트와 시스템
 
@@ -120,9 +128,9 @@
 | A2 | FSM 런타임(코드 정의) | CTest: 순찰→추적→복귀 전환, 동시 참 전환의 결정적 우선순위, 전환 시 Abort |
 | A3 | AIControllerComponent + AIDecisionSystem + 인지 동기화 | CTest: 비활성화/재활성화, Dead, 컴포넌트 제거·복사, 대상 기억 시간, tickInterval. (PIE 예제 씬은 에셋 연결이 필요하므로 A4로 이동) |
 | A4 | FSM 에셋 저장/로드 + 인스펙터의 현재 상태·Blackboard 표시 + PIE 예제 | CTest: 저장·로드 왕복(한글 경로), 검증 실패 8종, 타입 등록·해제, 경로 변경·잘못된 에셋·복제 재로드. 실환경: Test 프로젝트 `Assets/Samples/AI/AIDecisionLab` 씬(B3에서 BT 적 추가)의 PIE에서 순찰→추적→복귀, 씬 저장·재열기, 패키징 Client |
-| B1 | BT 런타임(코드 정의), A1 Task 재사용 | CTest: Selector 상위 분기 복귀 시 하위 Task Abort, Sequence 진행 초기화 |
+| B1 | BT 런타임(코드 정의), A1 Task 재사용 | CTest: 구성 규칙·경로 이탈 Abort, Selector 분기 전환 시 Abort→Enter 순서, Sequence 진행 유지·초기화(완료·끼어들기·실패), FSM과 같은 순찰·추적 |
 | G1·G2 | 그래프 편집기 공용 층과 공통 단축키 ([GraphEditorCommonPlan.md](GraphEditorCommonPlan.md)) | 해당 문서 4절 |
-| B2 | BT 에셋 `.bamaibt.json` + FSM·BT Desc 노드 위치 + 인스펙터 디버그(실행 경로) | A4와 같은 기준, Lab 씬 BT 적 |
+| B2 | BT 에셋 `.bamaibt.json` + 컨트롤러 BT 연결 + FSM·BT Desc 노드 위치 + 인스펙터 디버그(실행 경로) | A4와 같은 기준, Lab 씬 BT 적 |
 | E1·E2 | AI 그래프 편집기 보기(PIE 실행 강조) → 편집(조건 속성 패널, Undo, 저장) | [GraphEditorCommonPlan.md](GraphEditorCommonPlan.md) 4절 |
 | B3 | 같은 예제를 FSM·BT로 작성해 비교 기록 | 저작 편의, 디버깅, 실행 비용(에이전트 N개, p50/p95) 기록 |
 

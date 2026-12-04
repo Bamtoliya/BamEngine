@@ -1,3 +1,4 @@
+#include "AIBehaviorTree.h"
 #include "AIBlackboard.h"
 #include "AIBuiltinConditions.h"
 #include "AIBuiltinTasks.h"
@@ -20,6 +21,8 @@
 
 #include <iostream>
 #include <memory>
+#include <string>
+#include <vector>
 
 namespace
 {
@@ -904,6 +907,233 @@ namespace
 		step();
 		return Expect(controller().runtime.machine && controller().runtime.machine->GetCurrentState() == 0, "Restoring a valid asset path must reload and restart.");
 	}
+
+	// ── B1: Behavior Tree ──
+
+	// Enter·Abort·Exit 순서를 이름과 함께 기록한다. 끝나지 않는 Task다.
+	class TraceTask final : public AITask
+	{
+	public:
+		TraceTask(std::vector<std::string>& events, std::string name) : m_Events(events), m_Name(std::move(name)) {}
+
+		void Enter(AITaskContext&) override { m_Events.push_back(m_Name + ".Enter"); }
+		EAITaskStatus Tick(AITaskContext&) override { return EAITaskStatus::Running; }
+		void Exit(AITaskContext&) override { m_Events.push_back(m_Name + ".Exit"); }
+		void Abort(AITaskContext&) override { m_Events.push_back(m_Name + ".Abort"); }
+
+	private:
+		std::vector<std::string>& m_Events;
+		std::string m_Name;
+	};
+
+	bool ExpectEvents(const std::vector<std::string>& events, const std::vector<std::string>& expected, const char* message)
+	{
+		if (events == expected)
+		{
+			return true;
+		}
+		std::cerr << message << " Got:";
+		for (const std::string& event : events)
+		{
+			std::cerr << ' ' << event;
+		}
+		std::cerr << "\n";
+		return false;
+	}
+
+	bool TestBehaviorTreeBuildRules()
+	{
+		entt::registry world;
+		AIBlackboard blackboard;
+		blackboard.AddKey("Alert", false);
+		AITaskContext context{ world, world.create(), blackboard, 0.1f };
+		TaskLog log;
+
+		AIBehaviorTree empty;
+		if (!Expect(empty.Tick(context) == EAITaskStatus::Failure, "Empty tree must fail."))
+		{
+			return false;
+		}
+
+		AIBehaviorTree tree;
+		const AIBTNodeIndex guard = tree.AddDecorator(AIInvalidBTNode, "Guard", std::make_unique<AIBoolKeyCondition>("Alert"));
+		const AIBTNodeIndex work = tree.AddTask(guard, "Work", std::make_unique<ScriptedTask>(log, EAITaskStatus::Success, 0));
+		if (!Expect(guard == 0 && work == 1 && tree.GetNodeName(work) == "Work", "Valid nodes must be added in order.") ||
+			!Expect(tree.AddSelector(AIInvalidBTNode, "SecondRoot") == AIInvalidBTNode, "Second root must be rejected.") ||
+			!Expect(tree.AddSequence(guard, "SecondChild") == AIInvalidBTNode, "Decorator must accept only one child.") ||
+			!Expect(tree.AddSequence(work, "UnderTask") == AIInvalidBTNode, "Task must not have children.") ||
+			!Expect(tree.AddSequence(42, "Orphan") == AIInvalidBTNode, "Invalid parent must be rejected.") ||
+			!Expect(tree.AddTask(guard, "Null", nullptr) == AIInvalidBTNode, "Null task must be rejected.") ||
+			!Expect(tree.AddDecorator(guard, "Null", nullptr) == AIInvalidBTNode, "Null condition must be rejected."))
+		{
+			return false;
+		}
+
+		// 위쪽 Decorator가 실패해 다른 Task 없이 경로에서 빠진 Running Task는 Tick 끝에 Abort된다.
+		if (!Expect(tree.Tick(context) == EAITaskStatus::Failure && log.enter == 0, "Closed decorator must not run its child."))
+		{
+			return false;
+		}
+		blackboard.Set("Alert", true);
+		if (!Expect(tree.Tick(context) == EAITaskStatus::Running && tree.GetRunningTask() == work, "Open decorator must run its child."))
+		{
+			return false;
+		}
+		blackboard.Set("Alert", false);
+		return Expect(tree.Tick(context) == EAITaskStatus::Failure, "Closing the decorator must fail the tree.") &&
+			Expect(log.abort == 1 && log.exit == 0 && tree.GetRunningTask() == AIInvalidBTNode, "Task dropped from the path must be aborted once.");
+	}
+
+	bool TestBehaviorTreeSelectorAbort()
+	{
+		entt::registry world;
+		AIBlackboard blackboard;
+		blackboard.AddKey("Alert", false);
+		AITaskContext context{ world, world.create(), blackboard, 0.1f };
+		std::vector<std::string> events;
+
+		AIBehaviorTree tree;
+		const AIBTNodeIndex root = tree.AddSelector(AIInvalidBTNode, "Root");
+		const AIBTNodeIndex alert = tree.AddDecorator(root, "IfAlert", std::make_unique<AIBoolKeyCondition>("Alert"));
+		tree.AddTask(alert, "High", std::make_unique<TraceTask>(events, "High"));
+		const AIBTNodeIndex low = tree.AddTask(root, "Low", std::make_unique<TraceTask>(events, "Low"));
+
+		tree.Tick(context);
+		tree.Tick(context);
+		if (!ExpectEvents(events, { "Low.Enter" }, "Running task must not re-enter on later ticks.") ||
+			!Expect(tree.GetRunningTask() == low, "Low must be the running task."))
+		{
+			return false;
+		}
+
+		// 높은 분기가 열리면 이전 Task를 먼저 Abort하고 새 Task를 Enter한다.
+		blackboard.Set("Alert", true);
+		tree.Tick(context);
+		blackboard.Set("Alert", false);
+		tree.Tick(context);
+		if (!ExpectEvents(events, { "Low.Enter", "Low.Abort", "High.Enter", "High.Abort", "Low.Enter" }, "Selector must abort before switching branches."))
+		{
+			return false;
+		}
+
+		tree.Stop(context);
+		return ExpectEvents(events, { "Low.Enter", "Low.Abort", "High.Enter", "High.Abort", "Low.Enter", "Low.Abort" }, "Stop must abort the running task.") &&
+			Expect(tree.GetRunningTask() == AIInvalidBTNode, "Stop must clear the running task.");
+	}
+
+	bool TestBehaviorTreeSequenceProgress()
+	{
+		entt::registry world;
+		AIBlackboard blackboard;
+		blackboard.AddKey("Alert", false);
+		blackboard.AddKey("Ready", true);
+		AITaskContext context{ world, world.create(), blackboard, 0.1f };
+		TaskLog highLog;
+		TaskLog firstLog;
+		TaskLog secondLog;
+
+		// Root: [IfAlert → High] or [Work: First(1 Tick) → IfReady → Second(2 Tick)]
+		AIBehaviorTree tree;
+		const AIBTNodeIndex root = tree.AddSelector(AIInvalidBTNode, "Root");
+		tree.AddTask(tree.AddDecorator(root, "IfAlert", std::make_unique<AIBoolKeyCondition>("Alert")), "High", std::make_unique<ScriptedTask>(highLog, EAITaskStatus::Success, 0));
+		const AIBTNodeIndex work = tree.AddSequence(root, "Work");
+		tree.AddTask(work, "First", std::make_unique<ScriptedTask>(firstLog, EAITaskStatus::Success, 1));
+		tree.AddDecorator(work, "IfReady", std::make_unique<AIBoolKeyCondition>("Ready"));
+		tree.AddTask(work, "Second", std::make_unique<ScriptedTask>(secondLog, EAITaskStatus::Success, 2));
+
+		// 같은 Tick에 First 성공 → 조건 통과 → Second 시작. 다음 Tick은 Second부터 이어간다.
+		if (!Expect(tree.Tick(context) == EAITaskStatus::Running, "Sequence must be running on the second task.") ||
+			!Expect(tree.Tick(context) == EAITaskStatus::Success, "Sequence must finish when the last task succeeds.") ||
+			!Expect(firstLog.enter == 1 && firstLog.exit == 1 && secondLog.enter == 1 && secondLog.exit == 1, "Sequence must resume from its progress, not restart."))
+		{
+			return false;
+		}
+
+		// 완료 후에는 처음부터 다시 실행한다.
+		tree.Tick(context);
+		if (!Expect(firstLog.enter == 2 && secondLog.enter == 2, "Completed sequence must restart from the first child."))
+		{
+			return false;
+		}
+
+		// 높은 분기가 끼어들면 진행 중이던 Sequence는 다음 방문에서 처음부터 시작한다.
+		blackboard.Set("Alert", true);
+		tree.Tick(context);
+		blackboard.Set("Alert", false);
+		tree.Tick(context);
+		if (!Expect(secondLog.abort == 1 && highLog.enter == 1 && highLog.abort == 1, "Higher branch must abort the sequence task and be aborted in turn.") ||
+			!Expect(firstLog.enter == 3, "Interrupted sequence must restart from the first child."))
+		{
+			return false;
+		}
+
+		// 중간 조건이 실패하면 Sequence와 트리가 실패하고 진행이 초기화된다.
+		tree.Stop(context);
+		blackboard.Set("Ready", false);
+		if (!Expect(tree.Tick(context) == EAITaskStatus::Failure && firstLog.enter == 4, "Failing condition must fail the sequence."))
+		{
+			return false;
+		}
+		blackboard.Set("Ready", true);
+		tree.Tick(context);
+		return Expect(firstLog.enter == 5 && secondLog.enter == 4, "Failed sequence must restart from the first child.");
+	}
+
+	bool TestBehaviorTreePatrolChase()
+	{
+		MoveFixture fixture;
+		if (!fixture.Initialize())
+		{
+			return false;
+		}
+
+		auto& world = fixture.scene->GetRegistry();
+		AIBlackboard blackboard;
+		blackboard.AddKey("Target", static_cast<entt::entity>(entt::null));
+		AITaskContext context{ world, fixture.agentEntity, blackboard, 0.05f };
+
+		// FSM 테스트의 Patrol·Chase와 같은 행동: 대상이 있으면 추적, 없으면 순찰.
+		AIBehaviorTree tree;
+		const AIBTNodeIndex root = tree.AddSelector(AIInvalidBTNode, "Root");
+		const AIBTNodeIndex chase = tree.AddTask(tree.AddDecorator(root, "HasTarget", std::make_unique<AIHasEntityCondition>("Target")), "Chase", std::make_unique<AIMoveToTask>("Target"));
+		const AIBTNodeIndex patrol = tree.AddTask(root, "Patrol", std::make_unique<AIPatrolTask>(std::vector<vec3>{ vec3(1.0f, 0.0f, 8.0f), vec3(1.0f, 0.0f, 1.0f) }));
+
+		const auto step = [&](int count)
+		{
+			for (int i = 0; i < count; ++i)
+			{
+				NavigationSystem::ProcessScene(*fixture.scene, context.deltaTime);
+				tree.Tick(context);
+			}
+		};
+
+		step(5);
+		if (!Expect(tree.GetRunningTask() == patrol && fixture.Agent().hasDestination, "Agent must be patrolling."))
+		{
+			return false;
+		}
+
+		const entt::entity target = fixture.CreatePositioned(vec3(8.0f, 0.0f, 8.0f));
+		blackboard.Set("Target", target);
+		step(1);
+		if (!Expect(tree.GetRunningTask() == chase, "Detecting a target must switch to Chase.") ||
+			!Expect(glm::distance(fixture.Agent().targetPosition, vec3(8.0f, 0.0f, 8.0f)) < 1e-4f, "Chase must retarget the agent to the target."))
+		{
+			return false;
+		}
+
+		step(5);
+		world.destroy(target);
+		step(1);
+		if (!Expect(tree.GetRunningTask() == patrol && fixture.Agent().hasDestination, "Losing the target must resume Patrol.") ||
+			!Expect(glm::distance(fixture.Agent().targetPosition, vec3(8.0f, 0.0f, 8.0f)) > 1e-4f, "Patrol must replace the chase destination."))
+		{
+			return false;
+		}
+
+		tree.Stop(context);
+		return Expect(!fixture.Agent().hasDestination, "Stopping the tree must stop the agent.");
+	}
 }
 
 int main()
@@ -924,6 +1154,10 @@ int main()
 		{ "StateMachine asset round trip", TestStateMachineAssetRoundTrip },
 		{ "StateMachine asset validation", TestStateMachineAssetValidation },
 		{ "Controller decision asset", TestControllerDecisionAsset },
+		{ "BehaviorTree build rules", TestBehaviorTreeBuildRules },
+		{ "BehaviorTree selector abort", TestBehaviorTreeSelectorAbort },
+		{ "BehaviorTree sequence progress", TestBehaviorTreeSequenceProgress },
+		{ "BehaviorTree patrol-chase", TestBehaviorTreePatrolChase },
 	};
 
 	for (const Case& testCase : cases)
