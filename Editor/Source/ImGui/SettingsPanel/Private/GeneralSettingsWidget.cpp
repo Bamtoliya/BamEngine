@@ -128,14 +128,14 @@ void GeneralSettingsWidget::Draw()
 
             ImGui::TableSetColumnIndex(1);
             ImGui::AlignTextToFramePadding();
-            const float browseW = EditorUI::GetTextButtonSize(LOCAL_CSTR("Settings.FontBrowse")).x;
+            const EditorUI::TextButtonOptions fontButtonOptions{ .SameLine = true };
+            const float browseW = EditorUI::GetTextButtonSize(LOCAL_CSTR("Settings.FontBrowse"), fontButtonOptions).x;
             const float resetW = !m_DraftCustomFontPath.empty()
                 ? (EditorUI::GetTextButtonSize(LOCAL_CSTR("Settings.FontReset")).x + ImGui::GetStyle().ItemSpacing.x)
                 : 0.0f;
-            const float pathMaxW = std::max(1.0f, ImGui::GetContentRegionAvail().x - browseW - resetW - ImGui::GetStyle().ItemSpacing.x);
+            const float pathMaxW = EditorUI::GetLeadingItemWidth(browseW + resetW + ImGui::GetStyle().ItemSpacing.x);
             EditorUI::TextEllipsisDisabled(m_DraftCustomFontPath.empty() ? "System Default (malgun.ttf)" : m_DraftCustomFontPath.c_str(), pathMaxW);
-            ImGui::SameLine();
-            if (EditorUI::TextButton("FontBrowse", "Settings.FontBrowse"))
+            if (EditorUI::TextButton("FontBrowse", "Settings.FontBrowse", fontButtonOptions))
             {
                 std::wstring selectedPath;
                 if (FileDialogs::OpenFileDialog(selectedPath, { { Engine::Unicode::Utf8ToWide(LOCAL("FileDialog.FontFiles")), L"*.ttf;*.otf" } }))
@@ -146,8 +146,7 @@ void GeneralSettingsWidget::Draw()
             }
             if (!m_DraftCustomFontPath.empty())
             {
-                ImGui::SameLine();
-                if (EditorUI::TextButton("FontReset", "Settings.FontReset"))
+                if (EditorUI::TextButton("FontReset", "Settings.FontReset", fontButtonOptions))
                 {
                     m_DraftCustomFontPath.clear();
                     m_FontDirty = true;

@@ -228,8 +228,8 @@ void InspectorPanel::DrawHeaderBar(Engine::Entity* currentEntity, std::size_t se
 	if (selectionCount > 1)
 	{
 		ImGui::AlignTextToFramePadding();
-		ImGui::TextUnformatted(LOCAL_FMT("Inspector.MultipleSelection", selectionCount).c_str());
-		ImGui::SameLine();
+		EditorUI::TextEllipsis(LOCAL_FMT("Inspector.MultipleSelection", selectionCount).c_str(),
+			std::max(1.0f, ImGui::GetContentRegionAvail().x - btnSize - spacing));
 	}
 	else if (currentEntity != nullptr && currentEntity->GetScene() != nullptr)
 	{
@@ -254,8 +254,7 @@ void InspectorPanel::DrawHeaderBar(Engine::Entity* currentEntity, std::size_t se
 		const std::string idText = fmt::format("ID: {}", entityIdNum);
 		const float idTextWidth = ImGui::CalcTextSize(idText.c_str()).x;
 		const float rightReservedWidth = btnSize + spacing + idTextWidth + spacing;
-		const float availWidth = ImGui::GetContentRegionAvail().x;
-		const float nameInputWidth = std::max(60.0f, availWidth - rightReservedWidth);
+		const float nameInputWidth = EditorUI::GetLeadingItemWidth(rightReservedWidth);
 
 		// 3. 엔티티 이름 입력 필드 (NameComponent)
 		if (auto* nameComp = world.try_get<Engine::NameComponent>(handle))
@@ -267,22 +266,22 @@ void InspectorPanel::DrawHeaderBar(Engine::Entity* currentEntity, std::size_t se
 			ImGui::SetNextItemWidth(nameInputWidth);
 			if (ImGui::InputText("##EntityName", nameBuf, sizeof(nameBuf)))
 				nameComp->name = Engine::Unicode::Utf8ToWide(nameBuf);
-			ImGui::SameLine();
+			EditorUI::SameLineIfFits(rightReservedWidth - spacing);
 		}
 
-		// 4. ID 표시 (버튼 높이와 세로 정렬 맞춤 + SameLine 추가)
+		// 4. ID 표시
 		ImGui::AlignTextToFramePadding();
-		ImGui::TextDisabled("%s", idText.c_str());
-		ImGui::SameLine();
+		EditorUI::TextEllipsisDisabled(idText.c_str(), std::max(1.0f, ImGui::GetContentRegionAvail().x - btnSize - spacing));
 	}
 	else
 	{
 		ImGui::AlignTextToFramePadding();
-		ImGui::TextDisabled("%s", LOCAL_CSTR("Inspector.NoSelection"));
-		ImGui::SameLine();
+		EditorUI::TextEllipsisDisabled(LOCAL_CSTR("Inspector.NoSelection"),
+			std::max(1.0f, ImGui::GetContentRegionAvail().x - btnSize - spacing));
 	}
 
 	// 5. 우측 끝 자물쇠 버튼
+	EditorUI::SameLineIfFits(btnSize);
 	const float finalAvail = ImGui::GetContentRegionAvail().x;
 	if (finalAvail > btnSize)
 		ImGui::SetCursorPosX(ImGui::GetCursorPosX() + finalAvail - btnSize);

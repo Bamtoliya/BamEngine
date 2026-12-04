@@ -100,6 +100,85 @@ namespace
         ImGui::Render();
     }
 
+    void TestPropertyTableValueWidth()
+    {
+        HeadlessImGuiContext env(2.0f);
+        constexpr float preferredLabelWidth = 400.0f;
+        const float windowWidths[] = { 640.0f, 260.0f, 640.0f };
+
+        for (int frame = 0; frame < IM_ARRAYSIZE(windowWidths); ++frame)
+        {
+            ImGui::NewFrame();
+            ImGui::SetNextWindowSize(ImVec2(windowWidths[frame], 180.0f));
+            ImGui::Begin("TestPropertyTableValueWidth", nullptr, ImGuiWindowFlags_NoDecoration);
+
+            if (!EditorUI::BeginPropertyTable("ViewportFields", EditorUI::InspectorPropertyTableStyle()))
+            {
+                std::cerr << "[FAIL] Property table did not open.\n";
+                std::exit(1);
+            }
+            EditorUI::PropertyLabel("Viewport");
+            const float labelWidth = ImGui::GetContentRegionAvail().x;
+            EditorUI::PropertyValue();
+            ImGui::SetNextItemWidth(-FLT_MIN);
+            if (ImGui::BeginCombo("##Viewport", "Scene View"))
+                ImGui::EndCombo();
+            if (frame == 1 && ImGui::GetItemRectSize().x < ImGui::GetFrameHeight() * 2.0f)
+            {
+                std::cerr << "[FAIL] Combo collapsed after narrowing a property table.\n";
+                std::exit(1);
+            }
+            if (frame == 2 && std::abs(labelWidth - preferredLabelWidth) > 1.0f)
+            {
+                std::cerr << "[FAIL] Property table did not restore the preferred label width.\n";
+                std::exit(1);
+            }
+            ImGuiTable* table = ImGui::GetCurrentTable();
+            EditorUI::EndPropertyTable();
+            if (frame == 0)
+            {
+                // ImGui applies the drag result at the beginning of the next table frame.
+                table->ResizedColumn = 0;
+                table->ResizedColumnNextWidth = preferredLabelWidth;
+            }
+            ImGui::End();
+            ImGui::Render();
+        }
+    }
+
+    void TestInputAndButtonWrapping()
+    {
+        HeadlessImGuiContext env(2.0f);
+        char input[32] = "Resources";
+        const char* buttonText = "Browse selected folder...";
+        const EditorUI::TextButtonOptions buttonOptions{ .SameLine = true };
+
+        for (const float windowWidth : { 720.0f, 260.0f })
+        {
+            ImGui::NewFrame();
+            ImGui::SetNextWindowSize(ImVec2(windowWidth, 180.0f));
+            ImGui::Begin("TestInputAndButtonWrapping", nullptr, ImGuiWindowFlags_NoDecoration);
+            const float contentRight = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
+            const float buttonWidth = EditorUI::GetTextButtonSize(buttonText, buttonOptions).x;
+            ImGui::SetNextItemWidth(EditorUI::GetLeadingItemWidth(buttonWidth + ImGui::GetStyle().ItemSpacing.x));
+            ImGui::InputText("##Path", input, sizeof(input));
+            const float inputWidth = ImGui::GetItemRectSize().x;
+            const float inputBottom = ImGui::GetItemRectMax().y;
+            EditorUI::TextButtonRaw("Browse", buttonText, buttonOptions);
+
+            const bool wrapped = ImGui::GetItemRectMin().y >= inputBottom;
+            if (wrapped != (windowWidth == 260.0f) || inputWidth < ImGui::GetFrameHeight() * 4.0f ||
+                ImGui::GetItemRectMax().x > contentRight + 1.0f)
+            {
+                std::cerr << "[FAIL] Input or trailing button lost usable space.\n";
+                std::exit(1);
+            }
+
+            ImGui::End();
+            ImGui::Render();
+        }
+    }
+
     // ── 1. DialogButtonBar 계약 검증 ──
     void TestDialogButtonBar()
     {
@@ -459,6 +538,8 @@ int main()
 
     TestDialogButtonBar();
     TestSplitterLayoutSpacing();
+    TestPropertyTableValueWidth();
+    TestInputAndButtonWrapping();
     TestDrawSearchBar();
     TestIconButtonScaling();
     TestToolbarLayoutBounds();

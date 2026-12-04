@@ -1981,12 +1981,12 @@ void ImGuiManager::DrawMissingResourceRecoveryModal()
 				return false;
 
 			auto candidate = *current;
+			const EditorUI::TextButtonOptions clearOptions{ .SameLine = true };
 			const float keepNullWidth = candidate.IsValid()
-				? ImGui::CalcTextSize(LOCAL_CSTR("EditorDocument.MissingResourcesKeepNull")).x +
-					ImGui::GetStyle().FramePadding.x * 2.0f + ImGui::GetStyle().ItemSpacing.x
+				? EditorUI::GetTextButtonSize(LOCAL_CSTR("EditorDocument.MissingResourcesKeepNull"), clearOptions).x +
+					ImGui::GetStyle().ItemSpacing.x
 				: 0.0f;
-			const float pickerWidth = std::max(120.0f, ImGui::GetContentRegionAvail().x - keepNullWidth);
-			ImGui::SetNextItemWidth(pickerWidth);
+			const float pickerWidth = EditorUI::GetLeadingItemWidth(keepNullWidth);
 
 			bool changed = false;
 			if (ImGui::BeginChild("##PickerWrap", ImVec2(pickerWidth, ImGui::GetFrameHeight()), ImGuiChildFlags_None,
@@ -1998,8 +1998,7 @@ void ImGuiManager::DrawMissingResourceRecoveryModal()
 
 			if (candidate.IsValid())
 			{
-				ImGui::SameLine();
-				if (ImGui::Button(LOCAL_CSTR("EditorDocument.MissingResourcesKeepNull")))
+				if (EditorUI::TextButton("MissingResourcesKeepNull", "EditorDocument.MissingResourcesKeepNull", clearOptions))
 				{
 					candidate.Reset();
 					changed = true;

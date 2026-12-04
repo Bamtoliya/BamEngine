@@ -228,18 +228,17 @@ void ProjectSettingsWidget::DrawMetadata(const EditorSettingsService& settings)
 
         // 3. Startup Scene
         EditorUI::PropertyRow("Settings.StartupScene");
-        const std::string browseSceneBtnText = LOCAL("Settings.BrowseScene");
-        const float browseSceneBtnW = ImGui::CalcTextSize(browseSceneBtnText.c_str()).x + ImGui::GetStyle().FramePadding.x * 2.0f + 8.0f;
+        const EditorUI::TextButtonOptions browseOptions{ .SameLine = true };
+        const float browseSceneBtnW = EditorUI::GetTextButtonSize(LOCAL_CSTR("Settings.BrowseScene"), browseOptions).x;
         char sceneBuffer[512];
         strncpy_s(sceneBuffer, m_DraftStartupScenePath.c_str(), sizeof(sceneBuffer));
-        ImGui::SetNextItemWidth(std::max(100.0f, ImGui::GetContentRegionAvail().x - browseSceneBtnW - ImGui::GetStyle().ItemSpacing.x));
+        ImGui::SetNextItemWidth(EditorUI::GetLeadingItemWidth(browseSceneBtnW + ImGui::GetStyle().ItemSpacing.x));
         if (ImGui::InputText("###StartupScene", sceneBuffer, sizeof(sceneBuffer)))
         {
             m_DraftStartupScenePath = sceneBuffer;
             m_Dirty = true;
         }
-        ImGui::SameLine();
-        if (ImGui::Button((browseSceneBtnText + "###BrowseStartupScene").c_str(), ImVec2(browseSceneBtnW, 0.0f)))
+        if (EditorUI::TextButton("BrowseStartupScene", "Settings.BrowseScene", browseOptions))
         {
             std::wstring scenePath;
             const auto scenesDir = projectRoot / "Resources" / "Scenes";
@@ -254,18 +253,16 @@ void ProjectSettingsWidget::DrawMetadata(const EditorSettingsService& settings)
         const auto drawFolderRow = [&](const char* labelKey, const char* inputId, const char* buttonId, std::string& draft)
             {
                 EditorUI::PropertyRow(labelKey);
-                const std::string browseFolderBtnText = LOCAL("Settings.BrowseFolder");
-                const float browseFolderBtnW = ImGui::CalcTextSize(browseFolderBtnText.c_str()).x + ImGui::GetStyle().FramePadding.x * 2.0f + 8.0f;
+                const float browseFolderBtnW = EditorUI::GetTextButtonSize(LOCAL_CSTR("Settings.BrowseFolder"), browseOptions).x;
                 char buffer[256];
                 strncpy_s(buffer, draft.c_str(), sizeof(buffer));
-                ImGui::SetNextItemWidth(std::max(100.0f, ImGui::GetContentRegionAvail().x - browseFolderBtnW - ImGui::GetStyle().ItemSpacing.x));
+                ImGui::SetNextItemWidth(EditorUI::GetLeadingItemWidth(browseFolderBtnW + ImGui::GetStyle().ItemSpacing.x));
                 if (ImGui::InputText(inputId, buffer, sizeof(buffer)))
                 {
                     draft = buffer;
                     m_Dirty = true;
                 }
-                ImGui::SameLine();
-                if (ImGui::Button((browseFolderBtnText + buttonId).c_str(), ImVec2(browseFolderBtnW, 0.0f)))
+                if (EditorUI::TextButton(buttonId, "Settings.BrowseFolder", browseOptions))
                 {
                     std::wstring folderPath;
                     if (FileDialogs::OpenFolderDialog(folderPath, projectRoot.wstring()))
@@ -274,10 +271,10 @@ void ProjectSettingsWidget::DrawMetadata(const EditorSettingsService& settings)
             };
 
         // 4. Asset Directory
-        drawFolderRow("Settings.AssetDirectory", "###AssetDirectory", "###BrowseAssetDir", m_DraftAssetDirectory);
+        drawFolderRow("Settings.AssetDirectory", "###AssetDirectory", "BrowseAssetDir", m_DraftAssetDirectory);
 
         // 5. Shader Directory
-        drawFolderRow("Settings.ShaderDirectory", "###ShaderDirectory", "###BrowseShaderDir", m_DraftShaderSourceDirectory);
+        drawFolderRow("Settings.ShaderDirectory", "###ShaderDirectory", "BrowseShaderDir", m_DraftShaderSourceDirectory);
 
         EditorUI::EndPropertyTable();
     }

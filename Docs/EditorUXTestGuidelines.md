@@ -75,6 +75,8 @@ python Tools/Audit/LocalizationAuditor/audit_localization.py --strict
 | **UX-1.2 반응형 툴바 줄바꿈** | `ToolbarLayout` 적용 편집기(12종+)와 뷰포트 상단 바의 패널 폭을 `800px` → `260px`로 축소 | 가용 폭 부족 시 우측 버튼이 잘리지 않고 다음 줄로 개행되거나 아이콘+툴팁으로 전환됨. 줄바꿈 시 하단 캔버스/프리뷰 시작 Y좌표가 늘어난 높이만큼 내려감 | 우측 버튼이 창 밖으로 잘려 클릭할 수 없거나, 툴바가 아래 프리뷰/캔버스 위를 덮음 |
 | **UX-1.3 속성 테이블 및 단일 행 오버플로 생략·툴팁** | `BeginPropertyTable`·경로·테이블 셀·트리·리스트·상태바 패널 폭을 `260px`로 줄이고 긴 텍스트에 마우스 호버(비활성 항목 포함) | 라벨 열(`WidthFixed`)이 우측 예약 버튼(`↺`, 잠금 등)을 침범하지 않고, 가용 폭을 초과한 단일 행 텍스트는 `...`으로 안전하게 생략되며 호버 시 전체 문구 툴팁이 표시됨. 값 열은 `-FLT_MIN` 또는 예약 폭 차감으로 우측 끝까지 채움 | 라벨과 입력 위젯이 겹치거나, 단일 행 텍스트가 `...`·툴팁 없이 경계에서 뚝 잘리거나, 고정 오프셋(`-65.0f` 등) 때문에 `2.0x` 배율에서 우측 버튼이 잘림 |
 | **UX-1.4 스플리터 클램프 및 선호 폭 보존** | 스플리터가 있는 창(`ModelEditor`, `ModelImportModal`, `ConsolePanel`, `UnifiedSettingsPanel`)에서 ① 경계 끝까지 드래그, ② 창 축소 후 다시 확대 | ① 양쪽 영역이 모두 `minSize` 이상을 유지해 사라지지 않음.<br>② 창 축소 중 표시용 클램프가 저장용 선호 폭(`preferredWidth`/`Height`)을 덮어쓰지 않아 창을 다시 넓히면 원래 비율로 복원됨 | 한쪽 영역이 `0px`가 되어 복구할 수 없거나, 창을 잠깐 줄였다 키웠을 때 사이드바가 최소 크기로 고정됨 |
+| **UX-1.5 콤보 폭 유지와 열 폭 복구** | 후처리 씬·게임 뷰가 모두 선택 가능한 씬에서 뷰포트·프리셋 콤보를 확인한다. 텍스처 인스펙터와 작업 공간의 뷰포트 해상도 표에서도 라벨 열을 넓힌 뒤 패널을 `2.0x` 배율에서 `260px`로 줄였다가 다시 넓힌다. | 현재 선택과 화살표가 보이고 목록을 열어 항목을 선택할 수 있다. 프리셋 버튼은 공간이 부족하면 개행한다. 패널을 다시 넓히면 이전 라벨 폭이 돌아온다. | 값 열이 몇 픽셀로 줄어 선택 영역이 사라지거나, 다시 넓혀도 라벨 폭이 축소된 상태로 남는다. |
+| **UX-1.6 입력창과 옆 버튼의 개행** | 배율 `2.0x`에서 콘텐츠 브라우저 검색, 리소스 피커, 프로젝트 경로, 입력 액션 추가, 인스펙터 이름·잠금, 계층 이름 변경의 폭을 줄였다 넓힌다. 영문과 한글에서 확인한다. | 넓을 때 한 줄로 배치되고 좁을 때 입력창에 계속 타이핑할 수 있다. 옆 버튼이나 썸네일 슬라이더는 필요 시 다음 줄로 이동하며 클릭 가능하다. 계층에서 이름을 바꾸는 동안 공간이 부족하면 우측 토글을 숨기고, 편집을 끝내면 다시 표시한다. | 검색창·이름 입력이 몇 픽셀로 줄거나 찾아보기·추가·삭제·자물쇠 버튼이 오른쪽 경계에서 잘린다. |
 
 ### 4.2 입력·포커스·단축키 일관성 (지침 14절)
 
@@ -135,11 +137,17 @@ python Tools/Audit/LocalizationAuditor/audit_localization.py --strict
 
 ```powershell
 cmake --preset x64-debug -DBUILD_TESTING=ON
-cmake --build out/build/x64-debug --config Debug --target Editor AuditLocalization ReflectionInspectorCheck MainMenuBarLayoutCheck ShortcutManagerCheck HierarchyEditorCheck EditorHistoryCheck CanvasViewCheck GraphMessageLocalizationCheck AssetReferenceCheck BamAssetWorker
-ctest --test-dir out/build/x64-debug -C Debug --output-on-failure -R "LocalizationAuditUtility|MainMenuBarLayoutCheck|ShortcutManagerCheck|ReflectionInspectorCheck|HierarchyEditorCheck|EditorHistoryCheck|CanvasViewCheck|GraphMessageLocalizationCheck|AssetReferenceCheck|AssetWorkerModelCheck"
+cmake --build out/build/x64-debug --config Debug --target Editor AuditLocalization ReflectionInspectorCheck MainMenuBarLayoutCheck ShortcutManagerCheck HierarchyEditorCheck EditorUICheck EditorHistoryCheck CanvasViewCheck GraphMessageLocalizationCheck AssetReferenceCheck BamAssetWorker
+ctest --test-dir out/build/x64-debug -C Debug --output-on-failure -R "LocalizationAuditUtility|MainMenuBarLayoutCheck|ShortcutManagerCheck|ReflectionInspectorCheck|HierarchyEditorCheck|EditorUICheck|EditorHistoryCheck|CanvasViewCheck|GraphMessageLocalizationCheck|AssetReferenceCheck|AssetWorkerModelCheck"
 ```
 
 ### 5.2 Tier 3 대화형 UI 점검 체크리스트
+
+**좁은 패널의 콤보·입력창·버튼**
+
+- [ ] 후처리의 뷰포트와 프리셋을 고른다. 뷰포트 선택의 라벨 열을 넓힌 뒤 패널을 UI 배율 `2.0x`에서 약 `260px`까지 좁힌다. 두 콤보의 화살표와 클릭 영역이 유지되고 프리셋 저장·내보내기·삭제 버튼은 필요할 때 개행한다. 패널을 다시 넓히면 이전 라벨 폭으로 돌아온다.
+- [ ] 같은 조건에서 콘텐츠 브라우저 검색, 리소스 피커, 프로젝트 경로, 입력 액션 추가, 글꼴 찾아보기를 점검한다. 입력하고 버튼을 누를 수 있어야 하며, 패널을 넓히면 한 줄 배치로 돌아온다. 한·영 전환 후에도 반복한다.
+- [ ] 인스펙터에서 이름을 입력하고 잠금을 전환한다. 계층의 좁은 행에서 이름을 바꿔 편집 종료 후 우측 토글이 복구되고 스크롤이 한 행씩 유지되는지 확인한다.
 
 **리소스 문서 닫기와 편집 이력**
 

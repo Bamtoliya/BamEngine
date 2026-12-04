@@ -120,11 +120,11 @@ void InputActionSettingsWidget::Draw()
     ImGui::BeginDisabled(shortcuts.IsCapturing());
     EditorUI::TextButtonOptions addCatOptions;
     addCatOptions.Icon = ICON_FA_PLUS;
+    addCatOptions.SameLine = true;
     const float addCatBtnW = EditorUI::GetTextButtonSize(LOCAL_CSTR("InputActions.AddCategory"), addCatOptions).x;
-    ImGui::SetNextItemWidth(std::max(180.0f, ImGui::GetContentRegionAvail().x - addCatBtnW - style.ItemSpacing.x));
+    ImGui::SetNextItemWidth(EditorUI::GetLeadingItemWidth(addCatBtnW + style.ItemSpacing.x));
     ImGui::InputTextWithHint("###NewCategoryInput", LOCAL_CSTR("InputActions.NewCategoryHint"), &m_NewCategoryName);
 
-    ImGui::SameLine();
     const bool emptyCategory = m_NewCategoryName.find_first_not_of(" \t\r\n") == std::string::npos;
     const bool duplicateCategory = std::ranges::any_of(m_DraftInputActions.Maps, [this](const auto& m) { return m.Id == m_NewCategoryName; });
 
@@ -181,23 +181,22 @@ void InputActionSettingsWidget::Draw()
         auto& newActionId = m_NewInputActionIds[map.Id];
         EditorUI::TextButtonOptions addActionOptions;
         addActionOptions.Icon = ICON_FA_PLUS;
+        addActionOptions.SameLine = true;
         const float addActionBtnW = EditorUI::GetTextButtonSize(LOCAL_CSTR("InputActions.AddAction"), addActionOptions).x;
         EditorUI::TextButtonOptions delCatOptions;
         delCatOptions.Icon = ICON_FA_TRASH;
+        delCatOptions.SameLine = true;
         delCatOptions.Style = EditorUI::EButtonStyle::Danger;
         const float delCatBtnW = EditorUI::GetTextButtonSize(LOCAL_CSTR("InputActions.DeleteCategory"), delCatOptions).x;
 
         ImGui::BeginDisabled(shortcuts.IsCapturing());
-        const float availW = ImGui::GetContentRegionAvail().x;
-        const float inputW = std::max(120.0f, availW - addActionBtnW - delCatBtnW - style.ItemSpacing.x * 2.0f);
-        ImGui::SetNextItemWidth(inputW);
+        ImGui::SetNextItemWidth(EditorUI::GetLeadingItemWidth(addActionBtnW + delCatBtnW + style.ItemSpacing.x * 2.0f));
         ImGui::InputTextWithHint("###NewActionInput", LOCAL_CSTR("InputActions.ActionId"), &newActionId);
 
         const bool emptyId = newActionId.find_first_not_of(" \t\r\n") == std::string::npos;
         const bool duplicateId =
             std::ranges::find(map.Actions, newActionId, &Engine::InputAction::Id) != map.Actions.end();
 
-        ImGui::SameLine();
         addActionOptions.Enabled = !(emptyId || duplicateId);
         if (EditorUI::TextButton("AddActionBtn", "InputActions.AddAction", addActionOptions))
         {
@@ -206,7 +205,6 @@ void InputActionSettingsWidget::Draw()
             m_InputActionsDirty = true;
         }
 
-        ImGui::SameLine();
         if (EditorUI::TextButton("DeleteCategoryBtn", "InputActions.DeleteCategory", delCatOptions))
         {
             removedMapIndex = mapIdx;

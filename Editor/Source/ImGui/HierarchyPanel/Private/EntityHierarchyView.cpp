@@ -584,6 +584,7 @@ Editor::EntityHierarchyAction Editor::EntityHierarchyView::Draw(Engine::Scene& s
             bool opened = false;
             bool isNameTruncated = false;
             const bool renaming = m_RenamingEntity == entity;
+            bool showRightControls = hasRightControls;
             if (renaming)
             {
                 // 리네임 중일 때는 아이콘만 노드로 그리고 바로 옆에 인라인 텍스트 입력창 배치
@@ -596,7 +597,12 @@ Editor::EntityHierarchyAction Editor::EntityHierarchyView::Draw(Engine::Scene& s
                     ImGui::SetKeyboardFocusHere();
                     m_FocusRenameInput = false;
                 }
-                ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - 60.0f);
+                const float reservedWidth = hasRightControls ? controlsWidth + spacing : 0.0f;
+                const float availableWidth = ImGui::GetContentRegionAvail().x;
+                const float renameWidth = EditorUI::GetLeadingItemWidth(reservedWidth);
+                // The hierarchy clipper requires every row to keep the same height.
+                showRightControls = hasRightControls && renameWidth < availableWidth;
+                ImGui::SetNextItemWidth(renameWidth);
                 if (ImGui::InputText("##EntityRenameInput", m_RenameBuffer, sizeof(m_RenameBuffer),
                     ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll))
                 {
@@ -824,7 +830,7 @@ Editor::EntityHierarchyAction Editor::EntityHierarchyView::Draw(Engine::Scene& s
             }
 
             // --- 2. 우측 정렬 컨트롤: Active & Visible 토글 아이콘 버튼 ---
-            if (hasRightControls)
+            if (showRightControls)
             {
                 if (alignX > ImGui::GetCursorPosX())
                 {

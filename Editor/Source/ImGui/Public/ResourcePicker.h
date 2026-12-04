@@ -695,13 +695,13 @@ namespace Editor
 			}
 
 			// 검색 바 오른쪽에 썸네일 크기 조절 공간을 예약한다.
-			const float sliderWidth = 110.0f;
+			const float sliderWidth = std::min(110.0f, ImGui::GetContentRegionAvail().x);
 			EditorUI::SearchBarOptions searchOptions;
-			searchOptions.Width = std::max(1.0f, ImGui::GetContentRegionAvail().x - sliderWidth - ImGui::GetStyle().ItemSpacing.x);
+			searchOptions.Width = EditorUI::GetLeadingItemWidth(sliderWidth + ImGui::GetStyle().ItemSpacing.x);
 			searchOptions.FocusOnDraw = isAppearing;
 			EditorUI::DrawSearchBar("ResourcePickerSearch", s_SearchBuffer, sizeof(s_SearchBuffer), "ResourcePicker.SearchHint", searchOptions);
-			ImGui::SameLine();
-			ImGui::SetNextItemWidth(sliderWidth);
+			EditorUI::SameLineIfFits(sliderWidth);
+			ImGui::SetNextItemWidth(std::max(1.0f, sliderWidth));
 			ImGui::SliderFloat("##ThumbSizeSlider", &s_ThumbnailSize, 40.0f, 120.0f, "%.0f px");
 			if (ImGui::IsItemHovered())
 			{

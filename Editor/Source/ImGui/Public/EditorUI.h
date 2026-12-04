@@ -40,6 +40,8 @@ namespace EditorUI
     bool SmallIconButton(const char* id, const char* icon, const char* tooltipKey, bool enabled = true);
     // 직전 항목 뒤에 필요한 폭이 남아 있을 때만 같은 줄로 이동한다.
     void SameLineIfFits(float width);
+    // reservedWidth includes the spacing before and between trailing items.
+    float GetLeadingItemWidth(float reservedWidth);
     bool IconButton(const char* id, const char* icon, const char* tooltipKey, const IconButtonOptions& options = {});
 
     enum class EButtonStyle

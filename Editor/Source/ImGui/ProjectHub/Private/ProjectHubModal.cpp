@@ -202,15 +202,15 @@ void ProjectHubModal::RefreshRecentProjectStatus()
 
 void ProjectHubModal::DrawRecentProjectsSection()
 {
-	if (ImGui::Button(LOCAL_LABEL("ProjectHub.OpenProject").c_str()))
+	const EditorUI::TextButtonOptions wrapOptions{ .SameLine = true };
+	if (EditorUI::TextButton("ProjectHub.OpenProject", "ProjectHub.OpenProject"))
 	{
 		std::wstring selectedFile;
 		const std::vector<FileDialogFilter> filters = { { L"BamEngine Project (*.bamproject)", L"*.bamproject" } };
 		if (FileDialogs::OpenFileDialog(selectedFile, filters, L"", "ProjectHub.OpenProject") && !selectedFile.empty())
 			TrySwitchProject(std::filesystem::path(selectedFile));
 	}
-	ImGui::SameLine();
-	if (ImGui::Button(LOCAL_LABEL("ProjectHub.OpenFolder").c_str()))
+	if (EditorUI::TextButton("ProjectHub.OpenFolder", "ProjectHub.OpenFolder", wrapOptions))
 	{
 		std::wstring selectedFolder;
 		if (FileDialogs::OpenFolderDialog(selectedFolder, L"", "ProjectHub.OpenFolder") && !selectedFolder.empty())
@@ -226,8 +226,7 @@ void ProjectHubModal::DrawRecentProjectsSection()
 
 	if (m_MissingProjectCount > 0 && EditorSettingsService::IsCreated())
 	{
-		ImGui::SameLine();
-		if (ImGui::Button(LOCAL_LABEL("ProjectHub.CleanMissing").c_str()))
+		if (EditorUI::TextButton("ProjectHub.CleanMissing", "ProjectHub.CleanMissing", wrapOptions))
 		{
 			std::vector<std::filesystem::path> missingTargets;
 			missingTargets.reserve(m_MissingProjectCount);
@@ -279,7 +278,8 @@ void ProjectHubModal::DrawRecentProjectsSection()
 			removeBtnOpt.Style = EditorUI::EButtonStyle::Danger;
 			const float removeButtonWidth = !exists ? EditorUI::GetTextButtonSize(LOCAL_CSTR("ProjectHub.RemoveFromList"), removeBtnOpt).x : 0.0f;
 			const float totalButtonsWidth = openButtonWidth + (!exists ? (removeButtonWidth + style.ItemSpacing.x) : 0.0f);
-			const float textMaxW = std::max(1.0f, ImGui::GetContentRegionAvail().x - totalButtonsWidth - style.ItemSpacing.x);
+			const float availableWidth = ImGui::GetContentRegionAvail().x;
+			const float textMaxW = EditorUI::GetLeadingItemWidth(totalButtonsWidth + style.ItemSpacing.x);
 
 			ImGui::BeginGroup();
 			float tagsWidth = 0.0f;
@@ -302,12 +302,13 @@ void ProjectHubModal::DrawRecentProjectsSection()
 			EditorUI::TextEllipsisDisabled(!entry.ProjectFilePath.empty() ? entry.ProjectFilePath.c_str() : entry.ProjectRoot.c_str(), textMaxW);
 			ImGui::EndGroup();
 
-			ImGui::SameLine(std::max(ImGui::GetCursorPosX(), ImGui::GetContentRegionMax().x - totalButtonsWidth));
+			if (textMaxW < availableWidth)
+				ImGui::SameLine(ImGui::GetCursorPosX() + availableWidth - totalButtonsWidth);
 			if (!exists)
 			{
 				if (EditorUI::TextButton("RemoveProject", "ProjectHub.RemoveFromList", removeBtnOpt))
 					pendingRemoveTarget = entryTarget;
-				ImGui::SameLine();
+				openBtnOpt.SameLine = true;
 			}
 
 			if (EditorUI::TextButton("OpenProject", "ProjectHub.Open", openBtnOpt))
@@ -336,11 +337,11 @@ void ProjectHubModal::DrawCreateProjectSection()
 		ImGui::InputText("##ProjectNameInput", m_ProjectNameBuffer, sizeof(m_ProjectNameBuffer));
 
 		EditorUI::PropertyRow("ProjectHub.TargetFolder");
-		const float browseWidth = ImGui::CalcTextSize(LOCAL_CSTR("ProjectHub.Browse")).x + ImGui::GetStyle().FramePadding.x * 2.0f + 10.0f;
-		ImGui::SetNextItemWidth(std::max(80.0f, ImGui::GetContentRegionAvail().x - browseWidth - ImGui::GetStyle().ItemSpacing.x));
+		const EditorUI::TextButtonOptions browseOptions{ .SameLine = true };
+		const float browseWidth = EditorUI::GetTextButtonSize(LOCAL_CSTR("ProjectHub.Browse"), browseOptions).x;
+		ImGui::SetNextItemWidth(EditorUI::GetLeadingItemWidth(browseWidth + ImGui::GetStyle().ItemSpacing.x));
 		ImGui::InputText("##TargetFolderInput", m_TargetFolderBuffer, sizeof(m_TargetFolderBuffer));
-		ImGui::SameLine();
-		if (ImGui::Button(LOCAL_LABEL("ProjectHub.Browse").c_str(), ImVec2(browseWidth, 0.0f)))
+		if (EditorUI::TextButton("ProjectHub.Browse", "ProjectHub.Browse", browseOptions))
 		{
 			std::wstring selectedFolder;
 			const std::wstring initialDir = Engine::Unicode::Utf8ToWide(m_TargetFolderBuffer);

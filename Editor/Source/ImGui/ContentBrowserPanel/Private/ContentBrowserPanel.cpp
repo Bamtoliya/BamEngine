@@ -890,11 +890,11 @@ void ContentBrowserPanel::DrawMountAddModal()
 		ImGui::InputText("##MountNameInput", m_MountNameBuffer, sizeof(m_MountNameBuffer));
 
 		EditorUI::PropertyRow("ContentBrowser.MountFolder");
-		const float browseWidth = ImGui::CalcTextSize("...").x + ImGui::GetStyle().FramePadding.x * 2.0f + 12.0f;
-		ImGui::SetNextItemWidth(std::max(80.0f, ImGui::GetContentRegionAvail().x - browseWidth - ImGui::GetStyle().ItemSpacing.x));
+		const EditorUI::TextButtonOptions browseOptions{ .TooltipKey = "ContentBrowser.MountFolder", .SameLine = true };
+		const float browseWidth = EditorUI::GetTextButtonSize("...", browseOptions).x;
+		ImGui::SetNextItemWidth(EditorUI::GetLeadingItemWidth(browseWidth + ImGui::GetStyle().ItemSpacing.x));
 		ImGui::InputText("##MountPathInput", m_MountPathBuffer, sizeof(m_MountPathBuffer));
-		ImGui::SameLine();
-		if (ImGui::Button("...##BrowseMountFolder", ImVec2(browseWidth, 0.0f)))
+		if (EditorUI::TextButtonRaw("BrowseMountFolder", "...", browseOptions))
 		{
 			std::wstring selectedFolder;
 			if (FileDialogs::OpenFolderDialog(selectedFolder, Engine::Unicode::Utf8ToWide(m_MountPathBuffer), "ContentBrowser.MountFolder") && !selectedFolder.empty())
@@ -1107,11 +1107,11 @@ void ContentBrowserPanel::DrawSpriteSheetBakeModal()
 		ImGui::DragFloat2("##SpriteBakePivot", &m_SpriteBakePivot.x, 0.01f, 0.0f, 1.0f, "%.2f");
 
 		EditorUI::PropertyRow("ContentBrowser.BakeSpriteSheetOutputPng");
-		const float browseWidth = ImGui::CalcTextSize("...").x + ImGui::GetStyle().FramePadding.x * 2.0f + 12.0f;
-		ImGui::SetNextItemWidth(std::max(80.0f, ImGui::GetContentRegionAvail().x - browseWidth - ImGui::GetStyle().ItemSpacing.x));
+		const EditorUI::TextButtonOptions browseOptions{ .TooltipKey = "ContentBrowser.BakeSpriteSheetOutputPng", .SameLine = true };
+		const float browseWidth = EditorUI::GetTextButtonSize("...", browseOptions).x;
+		ImGui::SetNextItemWidth(EditorUI::GetLeadingItemWidth(browseWidth + ImGui::GetStyle().ItemSpacing.x));
 		ImGui::InputText("##SpriteBakeOutputPng", m_SpriteBakeOutputPngBuffer, sizeof(m_SpriteBakeOutputPngBuffer));
-		ImGui::SameLine();
-		if (ImGui::Button("...##BrowseSpriteBakeOutput", ImVec2(browseWidth, 0.0f)))
+		if (EditorUI::TextButtonRaw("BrowseSpriteBakeOutput", "...", browseOptions))
 		{
 			const filesystem::path currentOut = Engine::Unicode::Utf8ToWide(m_SpriteBakeOutputPngBuffer);
 			std::wstring selectedPath;
@@ -1656,24 +1656,22 @@ void ContentBrowserPanel::AddressBar(float width)
 bool ContentBrowserPanel::SearchBar()
 {
 	const char* scopeKey = m_SearchAllFolders ? "ContentBrowser.ScopeAll" : "ContentBrowser.ScopeCurrent";
-	const string scopeLabel = LOCAL(scopeKey) + "###ContentSearchScope";
-	const float scopeWidth = ImGui::CalcTextSize(scopeLabel.c_str(), nullptr, true).x + ImGui::GetStyle().FramePadding.x * 2.0f;
+	const EditorUI::TextButtonOptions scopeOptions{
+		.TooltipKey = m_SearchAllFolders ? "ContentBrowser.ScopeAllHint" : "ContentBrowser.ScopeCurrentHint",
+		.SameLine = true
+	};
+	const float scopeWidth = EditorUI::GetTextButtonSize(LOCAL_CSTR(scopeKey), scopeOptions).x;
 	EditorUI::SearchBarOptions searchOptions;
-	searchOptions.Width = std::max(1.0f, ImGui::GetContentRegionAvail().x - scopeWidth - ImGui::GetStyle().ItemSpacing.x);
+	searchOptions.Width = EditorUI::GetLeadingItemWidth(scopeWidth + ImGui::GetStyle().ItemSpacing.x);
 	const auto search = EditorUI::DrawSearchBar("ContentSearch", m_SearchBuffer, sizeof(m_SearchBuffer),
 		"EditorCommon.Search", searchOptions);
 	bool enter = search.Submitted || search.Cleared;
 
-	ImGui::SameLine();
-	if (ImGui::Button(scopeLabel.c_str()))
+	if (EditorUI::TextButton("ContentSearchScope", scopeKey, scopeOptions))
 	{
 		m_SearchAllFolders = !m_SearchAllFolders;
 		enter = true; // 검색 범위 전환 시 즉시 재검색 실행
 	}
-	if (ImGui::IsItemHovered())
-		ImGui::SetTooltip("%s", LOCAL_CSTR(m_SearchAllFolders ?
-			"ContentBrowser.ScopeAllHint" : "ContentBrowser.ScopeCurrentHint"));
-
 	return enter;
 }
 

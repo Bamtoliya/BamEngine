@@ -618,7 +618,7 @@ void PostProcessPanel::DrawPresetToolbar(PostProcessChain* chain)
 	const float buttonWidth = EditorUI::GetIconButtonSize(ICON_FA_FLOPPY_DISK).x +
 		EditorUI::GetIconButtonSize(ICON_FA_FILE_EXPORT).x + EditorUI::GetIconButtonSize(ICON_FA_TRASH_CAN).x +
 		ImGui::GetStyle().ItemSpacing.x * 3.0f;
-	toolbar.SetNextItemWidth(std::max(1.0f, ImGui::GetContentRegionAvail().x - buttonWidth));
+	toolbar.SetNextItemWidth(EditorUI::GetLeadingItemWidth(buttonWidth));
 	const char* currentPresetName = m_SelectedPresetName.empty()
 		? LOCAL_CSTR("PostProcess.SelectPresetPrompt") : m_SelectedPresetName.c_str();
 

@@ -262,6 +262,13 @@ void EditorUI::SameLineIfFits(float width)
         ImGui::SameLine();
 }
 
+float EditorUI::GetLeadingItemWidth(float reservedWidth)
+{
+    const float availableWidth = std::max(1.0f, ImGui::GetContentRegionAvail().x);
+    const float inlineWidth = availableWidth - reservedWidth;
+    return inlineWidth >= ImGui::GetFrameHeight() * 4.0f ? inlineWidth : availableWidth;
+}
+
 bool EditorUI::IconButton(const char* id, const char* icon, const char* tooltipKey, const IconButtonOptions& options)
 {
     const auto minimum = GetIconButtonSize(icon, options.Compact);
@@ -581,8 +588,24 @@ bool EditorUI::BeginPropertyTable(const char* id, const PropertyTableStyle& styl
     if (!EditorUI::BeginSettingsTable(id, 2, flags, style))
         return false;
 
-    ImGui::TableSetupColumn("##Label", ImGuiTableColumnFlags_WidthFixed, style.LabelWidth);
+    ImGuiTable* table = ImGui::GetCurrentTable();
+    const float usableWidth = table->WorkRect.GetWidth() - table->OuterPaddingX * 2.0f -
+        table->CellPaddingX * 4.0f - table->CellSpacingX1 - table->CellSpacingX2;
+    const float minValueWidth = std::min(ImGui::GetFrameHeight() * 4.0f, usableWidth * 0.5f);
+    const float maxLabelWidth = std::max(1.0f, usableWidth - minValueWidth);
+    const float labelWidth = style.Resizable ? style.LabelWidth : std::min(style.LabelWidth, maxLabelWidth);
+    ImGui::TableSetupColumn("##Label", ImGuiTableColumnFlags_WidthFixed, labelWidth);
     ImGui::TableSetupColumn("##Widget", ImGuiTableColumnFlags_WidthStretch);
+
+    auto& label = table->Columns[0];
+    const float requestedWidth = label.WidthRequest;
+    if (requestedWidth > maxLabelWidth)
+    {
+        // Clamp this layout without losing the user's preferred width when the panel grows again.
+        label.WidthRequest = maxLabelWidth;
+        ImGui::TableUpdateLayout(table);
+        label.WidthRequest = requestedWidth;
+    }
     return true;
 }
 
