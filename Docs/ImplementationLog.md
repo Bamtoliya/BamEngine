@@ -204,6 +204,7 @@ This document tracks implementation details, architectural decisions, and techni
 - 로컬 `EnvironmentCloudErosionReference`와 `EnvironmentCloudErosionOff`는 같은 14시 조명, 고정 노출, 정면·역광 카메라로 침식 강도 1과 0을 비교한다. 구름의 바람과 형태 변화는 멈춰 있다.
 - 적운 형태 비교용 `EnvironmentCloudCumulusStudy`를 추가했다. 사용자가 하늘을 채운 구름 때문에 덩어리 형태를 판단하기 어렵다고 보고해 이 씬의 구름 커버리지를 0.42에서 0.28로 낮췄다. 카메라, 노출, 날씨맵과 구름 형태 설정을 고정한 상태에서 덩어리 사이의 빈 하늘을 비교한다. 조정 후 화면은 미확인이다.
 - 커버리지 조정 후 사용자 캡처에서도 넓은 영역에 옅은 구름이 이어졌다. 날씨맵 R의 낮은 구간을 밀도 0으로 만드는 `WeatherMapClearThreshold`를 추가했다. 화면 하늘, IBL, 지면 구름 그림자가 같은 마스크를 사용한다. 적운 씬은 0.55를 적용하며, 기존 씬의 기본값은 0이다. 날씨맵 데이터와 바인딩을 정적으로 확인했으며 변경 후 화면과 빌드는 미확인이다.
+- 사용자는 날씨맵 조정 후 원하는 형태에 가까워졌고 아래에서 본 밑면은 여전히 평평하다고 보고했다. 적운 씬에 `VerticalShapeStrength` 0.65와 `AmbientOcclusionStrength` 0.45를 적용했다. 기존 밀도 샘플로 밑면과 봉우리 높이를 바꾸고, 짙은 내부에서 앰비언트 산란을 낮췄다. 기본값은 0이며 저장·복원 확인을 `SceneArchiveCheck`에 추가했다. 변경 후 빌드·CTest·화면은 미확인이다.
 - 두 씬의 설정 일치, GPU 상수 오프셋, 기존 강도와 0의 셰이더 수식을 정적으로 확인했다. `SceneArchiveCheck`에 저장·복원 및 레거시 기본값 검사를 추가했다. 빌드·CTest와 실제 화면·GPU 시간은 미확인이다.
 
 ### [2026-12-05] 일반 바다 픽셀 파도 법선 비교
