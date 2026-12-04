@@ -208,15 +208,37 @@ namespace Tools::ModelConversion
         }
 
         template<typename T>
-        bool ReadPodVector(std::istream& is, std::vector<T>& vec, std::size_t maxBytes = 512ull * 1024 * 1024)
+        bool ReadPodVector(std::istream& is, std::vector<T>& vec)
         {
             uint32_t count = 0;
             is.read(reinterpret_cast<char*>(&count), sizeof(count));
             if (!is) return false;
-            if (static_cast<std::size_t>(count) > maxBytes / sizeof(T)) return false;
+            if (count == 0)
+            {
+                vec.clear();
+                return is.good();
+            }
+
+            if (static_cast<std::size_t>(count) > std::numeric_limits<std::size_t>::max() / sizeof(T))
+                return false;
             const std::size_t byteCount = static_cast<std::size_t>(count) * sizeof(T);
+
+            // Guard against corrupted counts by checking remaining stream size on large payloads.
+            if (byteCount > 64ull * 1024 * 1024)
+            {
+                const std::streampos curPos = is.tellg();
+                is.seekg(0, std::ios::end);
+                const std::streampos endPos = is.tellg();
+                is.seekg(curPos, std::ios::beg);
+                if (curPos < 0 || endPos < curPos)
+                    return false;
+                const auto remaining = static_cast<std::size_t>(endPos - curPos);
+                if (byteCount > remaining)
+                    return false;
+            }
+
             vec.resize(count);
-            if (count > 0) is.read(reinterpret_cast<char*>(vec.data()), static_cast<std::streamsize>(byteCount));
+            is.read(reinterpret_cast<char*>(vec.data()), static_cast<std::streamsize>(byteCount));
             return is.good();
         }
 

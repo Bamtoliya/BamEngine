@@ -93,3 +93,20 @@ flowchart LR
    cmake --preset x64-debug -DBAMENGINE_WITH_FSR=ON
    cmake --build out/build/x64-debug --config Debug --target Engine Editor TemporalUpscalingCheck
    ```
+
+---
+
+## 6. FSR 화질 향상 후속 과제 (보류 — 별도 요청 시 착수)
+
+현재 `FSRUpscaler`는 AMD FidelityFX SDK 2.4.0 (`ffx_api`)의 기본 DX12 업스케일링 디스패치까지 동작한다. 아래 5가지는 FSR 화질·고스팅 억제를 상용 수준으로 끌어올리기 위한 후속 항목이며, 별도 요청이 있을 때까지 보류한다.
+
+1. **카메라 실파라미터 전달 (`cameraNear`, `cameraFar`, `cameraFovAngleVertical`)**:
+   - 현재 `FSRUpscaler.cpp`의 고정값(`0.1f`, `1000.0f`, `1.0472f`) 대신 활성 `CameraBuffer`의 실제 Near/Far 클립 거리와 수직 FOV(라디안)를 `UpscalerDispatchDesc`로 전달해 깊이 선형화 정확도를 높인다.
+2. **모션 벡터 부호·스케일 및 정지 픽셀 규약 검증**:
+   - 현재 `TemporalMotion` 텍스처의 `NO_MOTION = 100.0f` 클리어 값과 UV 이동량 방향(`prevUV - currUV`)을 FSR `ffx_upscale` 기대 규약(카메라 이동 포함 전체 픽셀 모션 벡터, `NO_MOTION` 제거)과 1:1 정렬한다.
+3. **Reactive Mask (`dispatch.reactive`) 연동**:
+   - 반투명·파티클·수면·식생 알파 등 모션 벡터로 표현되지 않는 영역의 반응성 마스크(R8_UNORM)를 생성해 FSR에 전달함으로써 고스팅(잔상)을 억제한다.
+4. **샘플러 Mipmap LOD Bias 적용 (`ComputeTemporalMipBias`)**:
+   - 저해상도 렌더링 시 텍스처 샘플러에 $\log_2(\text{RenderWidth} / \text{DisplayWidth}) - 1.0$ 음수 Mip Bias를 적용해 텍스처 선명도를 네이티브 수준으로 복원한다.
+5. **Pre-Exposure / Auto-Exposure 및 Jitter 부호 확인**:
+   - 씬의 실제 Exposure 값(`preExposure`) 연동 및 Halton Jitter X/Y 부호가 FSR 내부 언지터 방향과 정확히 일치하는지 픽셀 단위 검증한다.

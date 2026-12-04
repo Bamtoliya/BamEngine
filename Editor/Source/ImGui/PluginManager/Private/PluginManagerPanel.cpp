@@ -387,7 +387,7 @@ void PluginManagerPanel::DrawExternalFoldersDialog()
 	ImGui::Separator();
 	const float closeWidth = ImGui::GetFontSize() * 6.0f;
 	ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::max(0.0f, ImGui::GetContentRegionAvail().x - closeWidth));
-	if (ImGui::Button(LOCAL_CSTR("Common.Close"), ImVec2(closeWidth, 0.0f)))
+	if (ImGui::Button(LOCAL_CSTR("EditorCommon.Close"), ImVec2(closeWidth, 0.0f)))
 		ImGui::CloseCurrentPopup();
 
 	ImGui::EndPopup();

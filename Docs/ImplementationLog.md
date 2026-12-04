@@ -2,6 +2,12 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-05] PluginManager 로캘 키 교정·ModelConverter 동적 스트림 크기 가드·FSR 후속 문서화
+
+- `Editor/Source/ImGui/PluginManager/Private/PluginManagerPanel.cpp:390`의 누락 로캘 키 `"Common.Close"`를 `"EditorCommon.Close"`로 교정해 로캘 감사(`Missing Keys`/`Untranslated`/`Hardcoded`/`Duplicate`/`Layout`) 0건을 복원했다.
+- `Tools/Converters/ModelConverter/Private/ModelConverter.cpp`의 `ReadPodVector()` 고정 512MB 상한을 64MB 초과 페이로드 시 실제 스트림 남은 바이트(`endPos - curPos`)와 비교하는 동적 가드로 교체해 수 GB `_raw.glb` 스냅샷을 안전하게 읽을 수 있도록 보강했다.
+- `Docs/TemporalUpscalingPlan.md` 6절에 FSR 화질 향상 후속 과제 5종(카메라 실파라미터, 모션 벡터 규약, Reactive Mask, Mip Bias, Pre-Exposure/Jitter 부호)을 보류 항목으로 기록했다.
+
 ### [2026-12-05] Temporal Upscaling Phase 3 실연동 (AMD FidelityFX SDK 2.4.0 DX12 런타임 디스패치 & 힙 복원)
 
 - `CMakePresets.json`(`windows-base`/`windows-ninja-base`)에 `BAMENGINE_WITH_FSR=ON`을 추가하고 `Engine/CMakeLists.txt`를 `if(EXISTS ...)` 무캐시 탐색 + `amd_fidelityfx_loader_dx12.dll`/`amd_fidelityfx_upscaler_dx12.dll` Post-Build 자동 복사로 전환했다. 대용량 외부 SDK 추적을 막기 위해 `.gitignore`에 `ThirdParty/FidelityFX/`를 추가했다.
