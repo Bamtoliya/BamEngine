@@ -1,0 +1,226 @@
+#include "AIDecisionSystem.h"
+#include "AIControllerComponent.h"
+#include "AIPerceptionComponent.h"
+#include "AIStateMachineAsset.h"
+#include "ComponentEnable.h"
+#include "FlagComponent.h"
+#include "Logger.h"
+#include "Scene.h"
+#include "SystemManager.h"
+
+BEGIN(Engine)
+
+namespace
+{
+	// 컴포넌트 제거 시 실행 중 Task를 정리하는 신호를 레지스트리당 한 번만 연결하기 위한 표식.
+	struct AIControllerSignalsConnected {};
+
+	void StopRuntime(entt::registry& world, entt::entity entity, AIControllerRuntime& runtime)
+	{
+		if (runtime.machine && runtime.started)
+		{
+			AITaskContext context{ world, entity, runtime.blackboard, 0.0f };
+			runtime.machine->Stop(context);
+		}
+		runtime.started = false;
+		runtime.tickAccumulator = 0.0f;
+	}
+
+	void OnControllerDestroyed(entt::registry& world, entt::entity entity)
+	{
+		StopRuntime(world, entity, world.get<AIControllerComponent>(entity).runtime);
+	}
+
+	bool EnsureKey(AIBlackboard& blackboard, const char* key, AIBlackboardValue initialValue)
+	{
+		const auto type = blackboard.GetKeyType(key);
+		if (!type.has_value())
+		{
+			return blackboard.AddKey(key, std::move(initialValue));
+		}
+		if (*type != AIBlackboard::TypeOf(initialValue))
+		{
+			BAM_LOG(Warn, "Engine", "AI", "Reserved blackboard key '{}' already exists with a different type.", key);
+			return false;
+		}
+		return true;
+	}
+
+	// decisionAssetPath가 바뀌었거나 복제된 컴포넌트가 아직 로드하지 않았으면 에셋에서 상태 머신을 다시 만든다.
+	// 실패하면 상태 머신 없이 남고, 같은 경로는 경로가 바뀔 때까지 다시 읽지 않는다.
+	void SyncDecisionAsset(entt::registry& world, entt::entity entity, AIControllerComponent& controller)
+	{
+		auto& runtime = controller.runtime;
+		if (controller.decisionAssetPath == runtime.loadedAssetPath)
+		{
+			return;
+		}
+		StopRuntime(world, entity, runtime);
+		runtime.machine.reset();
+		runtime.blackboard = AIBlackboard();
+		runtime.loadedAssetPath = controller.decisionAssetPath;
+		if (controller.decisionAssetPath.empty())
+		{
+			return;
+		}
+
+		// shortcut: 엔티티마다 파일을 읽는다. 같은 에셋을 쓰는 NPC가 많아 로드 비용이 보이면 경로별 에셋 캐시를 둔다.
+		AIStateMachineAsset asset;
+		if (!asset.LoadFromFile(controller.decisionAssetPath))
+		{
+			return;
+		}
+		std::string error;
+		auto machine = asset.Instantiate(runtime.blackboard, error);
+		if (!machine)
+		{
+			BAM_LOG(Error, "Engine", "AI", "AI state machine '{}' could not be instantiated: {}", controller.decisionAssetPath, error);
+			runtime.blackboard = AIBlackboard();
+			return;
+		}
+		AIDecisionSystem::AssignStateMachine(world, entity, std::move(machine));
+	}
+
+	// 컴포넌트가 없으면 다른 코드가 키를 관리한다고 보고 건드리지 않는다. 비활성 인지는 "감지 없음"으로 쓴다.
+	void SyncPerception(const entt::registry& world, entt::entity entity, AIBlackboard& blackboard)
+	{
+		const auto* perception = world.try_get<AIPerceptionComponent>(entity);
+		if (!perception)
+		{
+			return;
+		}
+
+		const bool sensing = IsComponentEnabled(world, entity, *perception) && perception->HasTarget() && world.valid(perception->detectedTarget);
+		blackboard.Set(AIBlackboardKeys::TargetEntity, sensing ? perception->detectedTarget : static_cast<entt::entity>(entt::null));
+		blackboard.Set(AIBlackboardKeys::TargetLastKnownPos, sensing ? perception->lastKnownTargetPos : vec3(0.0f));
+		blackboard.Set(AIBlackboardKeys::HasLineOfSight, sensing && perception->hasLineOfSight);
+		blackboard.Set(AIBlackboardKeys::TimeSinceLastSeen, sensing ? perception->timeSinceLastSeen : 0.0f);
+	}
+}
+
+EResult AIDecisionSystem::Initialize(void* arg)
+{
+	(void)arg;
+	return EResult::Success;
+}
+
+AIDecisionSystem* AIDecisionSystem::Create(void* arg)
+{
+	AIDecisionSystem* instance = new AIDecisionSystem();
+	if (FAILED(instance->Initialize(arg)))
+	{
+		Safe_Release(instance);
+		return nullptr;
+	}
+	return instance;
+}
+
+void AIDecisionSystem::Free()
+{
+	ISystem::Free();
+}
+
+void AIDecisionSystem::OnUpdate(entt::registry& registry, const vector<Scene*>& activeScenes, f32 dt)
+{
+	if (SystemManager::IsCreated() &&
+		(SystemManager::Get().GetUpdatePhaseMask() & static_cast<uint8>(ESystemPhase::Gameplay)) == 0)
+	{
+		return;
+	}
+
+	if (activeScenes.empty())
+	{
+		ProcessRegistry(registry, dt);
+		return;
+	}
+	for (Scene* scene : activeScenes)
+	{
+		if (scene && scene->IsActive() && !scene->IsPaused())
+		{
+			ProcessScene(*scene, dt);
+		}
+	}
+}
+
+bool AIDecisionSystem::AssignStateMachine(entt::registry& world, entt::entity entity, std::unique_ptr<AIStateMachine> machine)
+{
+	auto* controller = world.valid(entity) ? world.try_get<AIControllerComponent>(entity) : nullptr;
+	if (!controller || !machine)
+	{
+		BAM_LOG(Warn, "Engine", "AI", "AssignStateMachine requires an AIControllerComponent and a state machine.");
+		return false;
+	}
+
+	auto& blackboard = controller->runtime.blackboard;
+	const bool keysReady =
+		EnsureKey(blackboard, AIBlackboardKeys::TargetEntity, static_cast<entt::entity>(entt::null)) &&
+		EnsureKey(blackboard, AIBlackboardKeys::TargetLastKnownPos, vec3(0.0f)) &&
+		EnsureKey(blackboard, AIBlackboardKeys::HasLineOfSight, false) &&
+		EnsureKey(blackboard, AIBlackboardKeys::TimeSinceLastSeen, 0.0f);
+	if (!keysReady)
+	{
+		return false;
+	}
+
+	if (!world.ctx().contains<AIControllerSignalsConnected>())
+	{
+		world.ctx().emplace<AIControllerSignalsConnected>();
+		world.on_destroy<AIControllerComponent>().connect<&OnControllerDestroyed>();
+	}
+
+	StopRuntime(world, entity, controller->runtime);
+	controller->runtime.machine = std::move(machine);
+	return true;
+}
+
+void AIDecisionSystem::ProcessScene(Scene& scene, f32 dt)
+{
+	ProcessRegistry(scene.GetRegistry(), dt);
+}
+
+void AIDecisionSystem::ProcessRegistry(entt::registry& world, f32 dt)
+{
+	auto view = world.view<AIControllerComponent>();
+	for (const entt::entity entity : view)
+	{
+		auto& controller = view.get<AIControllerComponent>(entity);
+		auto& runtime = controller.runtime;
+		SyncDecisionAsset(world, entity, controller);
+		if (!runtime.machine)
+		{
+			continue;
+		}
+
+		const auto* flag = world.try_get<FlagComponent>(entity);
+		const bool alive = !flag || (flag->IsActiveInHierarchy() && !HasFlag(flag->effectiveFlags, EEntityFlag::Dead));
+		if (!alive || !IsComponentEnabled(world, entity, controller))
+		{
+			StopRuntime(world, entity, runtime);
+			continue;
+		}
+		if (flag && HasFlag(flag->effectiveFlags, EEntityFlag::Paused))
+		{
+			continue;
+		}
+
+		SyncPerception(world, entity, runtime.blackboard);
+		AITaskContext context{ world, entity, runtime.blackboard, 0.0f };
+		if (!runtime.started)
+		{
+			runtime.machine->Start(context);
+			runtime.started = true;
+			runtime.tickAccumulator = 0.0f;
+		}
+
+		runtime.tickAccumulator += dt;
+		if (controller.tickInterval > 0.0f && runtime.tickAccumulator < controller.tickInterval)
+		{
+			continue;
+		}
+		context.deltaTime = runtime.tickAccumulator;
+		runtime.tickAccumulator = 0.0f;
+		runtime.machine->Tick(context);
+	}
+}
+
+END

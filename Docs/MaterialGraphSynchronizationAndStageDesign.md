@@ -221,6 +221,8 @@ private:
 
 ### 3.2 공통화 레이어 설계 (`Editor::GraphCommon`)
 
+> 2026-12-05: 이 절은 미구현 설계다. 범위·단계·완료 기준은 [GraphEditorCommonPlan.md](GraphEditorCommonPlan.md)가 이어받았다(AI 그래프 편집기 포함, 데이터 모델을 모르는 L1 도구부터 진행).
+
 ```
 Editor/Source/ImGui/GraphCommon/
 ├── Public/

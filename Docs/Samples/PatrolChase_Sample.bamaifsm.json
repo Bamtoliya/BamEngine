@@ -1,0 +1,38 @@
+{
+    "AIStateMachine": {
+        "schemaVersion": 1,
+        "initialState": "Patrol",
+        "blackboardKeys": [
+            { "name": "Home", "type": 3, "boolValue": false, "intValue": 0, "floatValue": 0, "vec3Value": [0, 0, 0] }
+        ],
+        "states": [
+            {
+                "name": "Patrol",
+                "task": {
+                    "type": "Patrol", "key": "", "duration": 0, "repathDistance": 0.5,
+                    "waypoints": [ { "position": [5, 0, 0] }, { "position": [5, 0, 5] }, { "position": [0, 0, 5] }, { "position": [0, 0, 0] } ]
+                }
+            },
+            {
+                "name": "Chase",
+                "task": { "type": "MoveTo", "key": "TargetEntity", "duration": 0, "repathDistance": 0.5, "waypoints": [] }
+            },
+            {
+                "name": "Return",
+                "task": { "type": "MoveTo", "key": "Home", "duration": 0, "repathDistance": 0.5, "waypoints": [] }
+            }
+        ],
+        "transitions": [
+            {
+                "from": "*", "to": "Chase", "priority": 10, "requiredResult": 0,
+                "conditions": [ { "type": "HasEntity", "key": "TargetEntity", "expected": true, "compare": 0, "distance": 0 } ]
+            },
+            {
+                "from": "Chase", "to": "Return", "priority": 10, "requiredResult": 0,
+                "conditions": [ { "type": "HasEntity", "key": "TargetEntity", "expected": false, "compare": 0, "distance": 0 } ]
+            },
+            { "from": "Chase", "to": "Return", "priority": 0, "requiredResult": 2, "conditions": [] },
+            { "from": "Return", "to": "Patrol", "priority": 0, "requiredResult": 1, "conditions": [] }
+        ]
+    }
+}

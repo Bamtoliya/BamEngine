@@ -616,6 +616,9 @@ void NavigationSystem::ProcessRegistry(entt::registry& world, f32 dt, const Scen
 				FollowPathWithCharacterController(agent, *controller, currentPos,
 					traversal != agent.pathTraversals.end() ? &*traversal : nullptr,
 					useNavMesh ? defaultNavMesh.get() : nullptr, world, entity, dt);
+				// KCC 이동도 KCC 없는 경로처럼 진행 방향(+Z 전방)을 바라본다.
+				if (const vec2 facing(controller->MoveInput.x, controller->MoveInput.z); glm::length2(facing) > 1e-4f)
+					(void)transform.SetEulerRotation(vec3(0.0f, glm::degrees(std::atan2(facing.x, facing.y)), 0.0f));
 				continue;
 			}
 			if (traversal != agent.pathTraversals.end() &&
@@ -886,7 +889,7 @@ void NavigationSystem::ProcessRegistry(entt::registry& world, f32 dt, const Scen
 			if (perception.detectedTarget != entt::null)
 			{
 				perception.timeSinceLastSeen += dt;
-				if (perception.timeSinceLastSeen > 10.0f || !world.valid(perception.detectedTarget))
+				if (perception.timeSinceLastSeen > perception.targetMemoryDuration || !world.valid(perception.detectedTarget))
 				{
 					perception.ClearTarget();
 				}

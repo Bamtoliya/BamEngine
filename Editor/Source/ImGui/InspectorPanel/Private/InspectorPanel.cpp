@@ -37,6 +37,8 @@
 #include "SplineCurve.h"
 #include "AssetPathPicker.h"
 #include "GraphBindingComponent.h"
+#include "AIControllerComponent.h"
+#include "AIStateMachineAsset.h"
 #include "EventBindingSystem.h"
 #include <algorithm>
 #include <cctype>
@@ -104,10 +106,75 @@ namespace
 		return isLogic;
 	}
 
+	bool IsAIStateMachineFile(const std::filesystem::path& path)
+	{
+		return Engine::ToLowerStr(Engine::Unicode::WideToUtf8(path.filename().wstring())).ends_with(".bamaifsm.json");
+	}
+
+	// 고른 에셋이 실제로 읽히고 런타임 인스턴스를 만들 수 있을 때만 받는다. 거부 사유는 로그에 남긴다.
+	bool CanInstantiateAIStateMachine(const std::string& path)
+	{
+		Engine::AIStateMachineAsset asset;
+		if (!asset.LoadFromFile(path)) return false;
+		Engine::AIBlackboard blackboard;
+		std::string error;
+		if (asset.Instantiate(blackboard, error)) return true;
+		BAM_LOG(Warn, "Editor", "AI", "AI state machine '{}' rejected: {}", path, error);
+		return false;
+	}
+
+	std::string FormatAIBlackboardValue(const Engine::AIBlackboardValue& value)
+	{
+		return std::visit([](const auto& v) -> std::string
+		{
+			using T = std::decay_t<decltype(v)>;
+			if constexpr (std::is_same_v<T, bool>) return v ? "true" : "false";
+			else if constexpr (std::is_same_v<T, Engine::int32>) return std::to_string(v);
+			else if constexpr (std::is_same_v<T, Engine::f32>) return fmt::format("{:.2f}", v);
+			else if constexpr (std::is_same_v<T, Engine::vec3>) return fmt::format("({:.2f}, {:.2f}, {:.2f})", v.x, v.y, v.z);
+			else return v == entt::null ? LOCAL("AIController.NoEntity") : fmt::format("#{}", entt::to_integral(v));
+		}, value);
+	}
+
+	// PIE 중 실행 상태를 읽기 전용으로 표시한다. 편집 모드에서는 시스템이 돌지 않으므로 안내 문구만 보인다.
+	void DrawAIControllerRuntime(const Engine::AIControllerRuntime& runtime)
+	{
+		ImGui::Spacing();
+		ImGui::TextColored(ImVec4(0.4f, 0.8f, 1.0f, 1.0f), "%s", LOCAL_CSTR("AIController.Runtime"));
+		const Engine::AIStateIndex state = runtime.machine ? runtime.machine->GetCurrentState() : Engine::AIInvalidState;
+		if (!runtime.started || state == Engine::AIInvalidState)
+		{
+			EditorUI::TextWrappedDisabled(LOCAL_CSTR("AIController.NotRunning"));
+			return;
+		}
+
+		const std::string stateText = fmt::format("{}: {}", LOCAL("AIController.CurrentState"), runtime.machine->GetStateName(state));
+		EditorUI::TextEllipsis(stateText.c_str());
+
+		std::vector<const std::pair<const std::string, Engine::AIBlackboardValue>*> entries;
+		for (const auto& entry : runtime.blackboard.GetValues()) entries.push_back(&entry);
+		std::ranges::sort(entries, {}, [](const auto* entry) { return entry->first; });
+
+		ImGui::TextDisabled("%s", LOCAL_CSTR("AIController.Blackboard"));
+		if (EditorUI::BeginPropertyTable("AIControllerBlackboard", EditorUI::InspectorPropertyTableStyle()))
+		{
+			for (const auto* entry : entries)
+			{
+				ImGui::PushID(entry->first.c_str());
+				EditorUI::PropertyLabel(entry->first.c_str());
+				EditorUI::PropertyValue();
+				EditorUI::TextEllipsis(FormatAIBlackboardValue(entry->second).c_str());
+				ImGui::PopID();
+			}
+			EditorUI::EndPropertyTable();
+		}
+	}
+
 	// 아이콘과 색은 콘텐츠 브라우저의 Animator·Timeline 표시와 맞춘다.
 	const Editor::AssetPathPickerDesc AnimatorControllerPicker{ { ICON_FA_DIAGRAM_PROJECT, ImVec4(0.95f, 0.50f, 0.85f, 1.0f), "ANIMATOR" }, IsAnimatorControllerFile };
 	const Editor::AssetPathPickerDesc ActionTimelinePicker{ { ICON_FA_STOPWATCH, ImVec4(1.00f, 0.82f, 0.25f, 1.0f), "TIMELINE" }, IsActionTimelineFile };
 	const Editor::AssetPathPickerDesc LogicGraphPicker{ { ICON_FA_CIRCLE_NODES, ImVec4(0.60f, 0.55f, 1.00f, 1.0f), "GRAPH" }, IsLogicGraphFile };
+	const Editor::AssetPathPickerDesc AIStateMachinePicker{ { ICON_FA_BRAIN, ImVec4(0.45f, 0.85f, 0.95f, 1.0f), "AI FSM" }, IsAIStateMachineFile };
 }
 
 InspectorPanel::InspectorPanel(uint32 panelId) : m_PanelId(panelId)
@@ -1656,6 +1723,32 @@ void InspectorPanel::DrawEntityProperties(Engine::Entity& entity)
 					binding.graphFile = Engine::Unicode::Utf8ToWide(pickedGraph);
 					changed = true;
 				}
+			}
+		}
+		else if (object.Is<Engine::AIControllerComponent>())
+		{
+			// 경로 문자열 대신 상태 머신 에셋만 보여주는 피커를 쓴다. 인스턴스를 만들 수 없는 에셋은 받지 않는다.
+			componentSettings.HiddenProperties.insert("decisionAssetPath");
+			bool isOpen = false;
+			changed = ReflectionPropertyDrawer::DrawObject(type, object, registry, &componentSettings, &headerActions, &isOpen);
+			if (isOpen)
+			{
+				auto& controller = world.get<Engine::AIControllerComponent>(handle);
+				ImGui::Text("%s", LOCAL_CSTR("PROP_AI_DECISION_ASSET"));
+				std::string pickedAsset;
+				if (Editor::DrawInspectorAssetPathPicker(controller.decisionAssetPath, pickedAsset, AIStateMachinePicker))
+				{
+					if (pickedAsset.empty() || CanInstantiateAIStateMachine(pickedAsset))
+					{
+						controller.decisionAssetPath = pickedAsset;
+						changed = true;
+					}
+					else
+					{
+						NotificationManager::Get().AddNotification(LOCAL("PROP_AI_DECISION_ASSET"), LOCAL("ResourcePicker.Rejected"), ELogLevel::Warn);
+					}
+				}
+				DrawAIControllerRuntime(controller.runtime);
 			}
 		}
 		else if (object.Is<Engine::SplineComponent>())

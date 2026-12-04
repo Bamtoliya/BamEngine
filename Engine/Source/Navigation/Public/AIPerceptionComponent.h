@@ -33,6 +33,10 @@ namespace Engine
 		PROPERTY(EDITABLE, DISPLAY_NAME("PROP_REQUIRE_LOS"), CATEGORY("CATEGORY_AI"))
 		bool requireLineOfSight = true;
 
+		// 대상을 놓친 뒤 이 시간(초)이 지나면 대상을 잊는다.
+		PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_TARGET_MEMORY_DURATION"), RANGE(0.0f, 600.0f), CATEGORY("CATEGORY_AI"))
+		f32 targetMemoryDuration = 10.0f;
+
 		// 비직렬화 런타임 상태
 		entt::entity detectedTarget = entt::null;
 		vec3 lastKnownTargetPos = vec3(0.0f);

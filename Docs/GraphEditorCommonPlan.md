@@ -1,0 +1,90 @@
+# 그래프 편집기 공용 층(GraphCommon)과 AI 그래프 편집기 계획
+
+- 작성일: 2026-12-05
+- 상태: 계획 확정, 미구현. 진행 순서는 [AIDecisionPlan.md](AIDecisionPlan.md) 3절과 함께 본다.
+- 공통 기준: [EngineEditorClientGuidelines.md](EngineEditorClientGuidelines.md) 14·19절, [EditorUXTestGuidelines.md](EditorUXTestGuidelines.md), [EditorUndoRedo.md](EditorUndoRedo.md)
+- 이전 설계: [MaterialGraphSynchronizationAndStageDesign.md](MaterialGraphSynchronizationAndStageDesign.md) 3.2절(`Editor::GraphCommon`, 2026-11-20 설계, 미구현). 이 문서가 그 범위를 이어받고 AI 편집기 요구를 더한다.
+
+## 1. 배경과 결정
+
+AI 의사결정(FSM·BT)을 그래프로 보고 편집하려면 네 번째 그래프 편집기가 필요하다. 현재 편집기는 다음과 같다.
+
+| 편집기 | 데이터 | 캔버스 코드 |
+|---|---|---|
+| `GraphPanel` (Logic 전용, 다른 도메인 파일은 `GraphPanel.FileDomainMismatch`로 거부) | `Engine::Graph` (`.bamgraph.json`, Domain 0) | `GraphPanelNodeEditor.cpp` |
+| `MaterialEditor` (셰이더 그래프를 GraphPanel에서 이관) | `Engine::Graph` (Domain 1) | `MaterialEditorCanvas.cpp` |
+| `AnimatorGraphPanel` | `AnimatorStateMachine` | `AnimatorGraphPanel.cpp` |
+
+결정(2026-12-05, 사용자 확정):
+
+1. **편집기를 하나로 합치지 않는다.** 그래프는 그 에셋을 소유한 편집기가 다룬다(셰이더 그래프 → MaterialEditor 이관과 같은 방향, Unreal의 에셋별 편집기와 같은 방식).
+2. **데이터 모델을 `Engine::Graph`로 통일하지 않는다.** `GraphLink`는 `Id/From/To`만 있어 전환 조건을 담을 수 없고, Execution 출력 핀은 링크 하나만 허용하며(`ExecutionOutputAlreadyConnected`), `GraphNode::InputValues`는 단일 값만 담는다. AI는 전용 에셋(`.bamaifsm.json`, `.bamaibt.json`)을 유지한다.
+3. **캔버스 공용 층을 만든다.** 공유하는 것은 그래프를 그리고 조작하는 도구이고, 데이터 반영·연결 규칙·Undo 기록은 각 편집기가 맡는다.
+4. 실행기는 공유하지 않는다. BT·FSM의 Running·Abort는 Logic 그래프 실행기(`GraphExecutor`)에 넣지 않는다.
+
+## 2. 현재 중복과 불일치 (2026-12-05 코드 확인)
+
+| 기능 | GraphPanel | Material | Animator | 차이 |
+|---|---|---|---|---|
+| 노드 정렬 `AlignSelectedNodes` | 4방향 + 가로·세로 균등 | 좌·상단만 | 4방향 + 균등 | Material만 기능이 적다 |
+| 화면 초기화 `ResetCanvasView` | ✓ | ✓ | ✓ | 동작 같음, 컨텍스트 전환 방식 3가지(`RestoreEditorContext`, `RestoreMaterialContext`, 수동 저장·복원) |
+| 선택 읽기 `ReadSelection` | ✓ | ✓ | (직접 조회) | 같은 일을 다른 코드로 |
+| 복제·주석·리라우트·연결 처리·노드 메뉴·선택 삭제 | ✓ | ✓ | 일부 | 이름만 비교, 본문 미비교 |
+| 단축키 문맥 | `GraphEditor` (`Graph.*` 액션) | `MaterialEditor` | `AnimatorGraph` | 정렬·삭제 등 같은 동작이 편집기마다 다르게 등록 |
+| Undo | 자체 | `ResourceDocumentHistory<DocumentSnapshot>` | 같음 | 공용 템플릿 이미 존재 |
+
+이 중복은 코드량 문제와 함께 AGENTS 12절의 유사 UI 파편화(같은 동작의 기능 차이)에 해당한다.
+
+## 3. 구조
+
+```
+Editor/Source/ImGui/GraphCommon/            (새 폴더)
+  L1. 데이터 모델을 모르는 도구
+    GraphCanvasScope    노드 편집기 컨텍스트 전환 RAII (세 가지 방식을 하나로)
+    GraphNodeAlign      선택 노드 {id, 위치, 크기} → 새 위치. 순수 계산
+    GraphCommentBounds  선택 노드 경계 → 주석 박스 위치·크기. 순수 계산
+    GraphNavigation     처음 열 때 한 프레임 늦춘 화면 맞춤, 화면 초기화
+    GraphToolbar        공통 툴바 항목(화면 맞춤, 정렬, 와이어 스타일)
+    GraphSelection      선택된 ed::NodeId / ed::LinkId 읽기
+
+편집기별: 노드·핀 그리기, 연결 규칙, 데이터 반영, Undo 기록, 속성 패널
+```
+
+원칙:
+
+- L1 함수는 결과만 돌려준다. 정렬은 새 위치 목록을 돌려주고, 데이터 반영과 Undo 기록은 호출한 편집기가 한다. 각 편집기의 데이터 모델과 Undo 방식을 바꾸지 않는다.
+- 어댑터 인터페이스(Unreal Schema 같은 추상화)는 만들지 않는다. 데이터 모델이 셋이고 공유 부분은 L1로 해결된다. 필요성이 측정되면 G3에서 다시 판단한다.
+- 기존 `NodeEditorUI`(헤더·핀·링크 그리기, 테마, 노드 팔레트)는 그대로 두고 L1에서 사용한다. 폴더 이동은 하지 않는다.
+- 표시 문구·단축키는 EngineEditorClientGuidelines 14절과 AGENTS 11절(ShortcutManager 등록, CSV 원본)을 따른다.
+
+## 4. 단계
+
+AI 단계(A·B)와 섞어 진행한다. 각 단계는 별도로 검증·커밋한다.
+
+| 단계 | 내용 | 완료 기준 |
+|---|---|---|
+| A4 마무리 | KCC 에이전트 진행 방향 회전, Lab 씬 PIE 확인, A1~A4 커밋 | 적이 진행 방향을 바라본다 |
+| B1 | BT 런타임(코드 정의). 편집기와 무관 | `AIDecisionCheck` BT 테스트 |
+| **G1** | GraphCommon L1 추가, GraphPanel·Material·Animator를 교체 | 세 편집기의 정렬·주석·화면 맞춤 결과가 같다. 정렬·주석 경계 계산 헤드리스 테스트 통과 |
+| **G2** | 정렬·복제·삭제·주석·화면 맞춤을 ShortcutManager 공통 액션으로 등록하고 세 편집기 문맥에서 동작 | 단축키 설정 창에서 한 번 바꾸면 세 편집기에 모두 적용, 텍스트 입력 중 미동작 |
+| B2 | BT 에셋 `.bamaibt.json`(Desc·검증·타입 등록소 재사용). FSM·BT Desc에 노드 위치(`ALLOW_MISSING`) 추가 | 저장·로드 왕복, Lab 씬 BT 적 동작 |
+| **E1** | AI 그래프 편집기 보기: FSM(상태·전환)과 BT(트리) 표시, PIE 중 현재 상태·실행 노드 강조. G1 도구 사용 | Lab 씬 PIE에서 순찰→추적→복귀가 그래프에 실시간 표시 |
+| **E2** | AI 그래프 편집기 편집: 상태·노드 추가·삭제, 연결, 선택한 전환·노드의 조건을 속성 패널에서 편집, `ResourceDocumentHistory` Undo, 저장 | 편집 → 저장 → PIE 반영, Undo/Redo 왕복, 잘못된 연결(미등록 타입, 없는 상태) 거부 |
+| B3 | Lab 씬에서 FSM 적과 BT 적 비교 | 비교 기록 |
+| G3 (보류) | GraphPanel·Material의 `Engine::Graph` 캔버스(노드 그리기, 연결 처리) 공용화 | E2 이후 중복량을 측정해 결정 |
+
+순서 근거: B1은 편집기와 무관해 먼저 진행한다. G1은 E1보다 반드시 먼저 해 AI 편집기가 네 번째 중복 구현이 되지 않게 한다. G1은 동작 중인 편집기 세 개를 바꾸므로 AI 기능과 섞지 않는다.
+
+### FSM·BT를 그래프로 표현하는 규칙 (E1·E2)
+
+- FSM: 상태는 노드, 전환은 화살표다. 조건은 핀으로 잇지 않고 선택한 전환의 속성 패널에서 목록으로 편집한다(`AITransitionDesc.conditions`와 대응). Any 전환은 별도 Any 노드에서 나가는 화살표로 그린다(Animator의 AnyState 표시 규칙 재사용).
+- BT: 부모 출력 하나에서 자식 여러 개로 연결한다. 자식 순서(우선순위)는 Desc의 배열 순서가 기준이며, 캔버스 위치로 정하지 않는다. 조건(Decorator)은 노드에 붙은 속성으로 편집한다.
+- 다른 엔진 참고(2026-12-05 확인): Unreal StateTree는 전환 조건을 디테일 패널에서 편집하고, Unity Behavior 패키지는 전용 그래프 편집기와 실시간 디버깅을 제공한다.
+
+## 5. 위험과 미확인 사항
+
+- G1 회귀: 세 편집기 실환경 확인이 필요하다(정렬, 주석, 화면 맞춤, Undo 후 위치). Material은 정렬 방식이 늘어나며 의도된 동작 변경이다.
+- G2: 패널은 `GetShortcutContext()`로 문맥 하나만 보고한다. 액션 하나를 여러 문맥에 등록할 수 있는지 확인하지 않았다. 안 되면 문맥별 액션 등록이나 ShortcutManager 확장이 필요하다.
+- E2가 가장 크다. 노드 그리기·연결 처리·속성 패널은 새로 작성한다. Animator 수준의 정렬 외 기능(리라우트 등)은 넣지 않고 시작한다.
+- 중복 판단 중 본문까지 비교한 것은 정렬·화면 초기화·선택 읽기뿐이다. G1 착수 시 나머지 함수를 비교해 L1 범위를 확정한다.
+- `NodeEditorUI::DrawNodePalette`는 `GraphRegistry`를 받으므로 AI 편집기에서는 그대로 쓸 수 없을 수 있다.

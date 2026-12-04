@@ -15,6 +15,12 @@ This document tracks implementation details, architectural decisions, and techni
 - **3단계(로비·세션 흐름)**: `PacketHeader.h`에 `LobbyState(20)`·`LobbySetReady(21)`·`LobbySceneChange(22)`를 추가하고, `NetworkSystem`에 `NetworkLobbyPlayer`, `AddOrUpdateLobbyPlayer`, `RemoveLobbyPlayer`, `SetLobbyPlayerReady`, `AreAllLobbyPlayersReady`, `BroadcastLobbyState`, `BroadcastSceneChange` 및 콜백(`SetOnLobbyStateChanged`, `SetOnSceneChangeRequested`)을 신뢰성 채널 기반으로 연결했다.
 - **검증 상태**: 사용자 `Engine`/`Editor`/`NetworkRpcCheck` 빌드 및 `NetworkRpcCheck` 통과 확인 완료. 실제 다중 프로세스 간 컴포넌트 델타·예측 보정·로비 씬 전환 연동은 실환경 검증 범위다.
 
+### [2026-12-05] AI 의사결정 A4 마무리(KCC 회전) 및 그래프 편집기 공용화 계획
+
+- `NavigationSystem.cpp`: KCC 경로 추종(`FollowPathWithCharacterController`) 뒤 `controller->MoveInput`의 수평 방향으로 Yaw를 설정한다. KCC 없는 경로와 같은 +Z 전방 기준이다. Lab 씬에서 적이 진행 방향을 바라보지 않아 시야각 판정이 초기 방향으로 고정되던 문제. 즉시 회전이며 양보 후진 시 잠시 뒤를 본다.
+- 계획 문서 [GraphEditorCommonPlan.md](GraphEditorCommonPlan.md) 신설: 편집기 통합·`Engine::Graph` 데이터 통일은 하지 않고, 데이터 모델을 모르는 캔버스 공용 층(G1)과 공통 단축키(G2)를 만든 뒤 AI 그래프 편집기(E1 보기, E2 편집)를 올린다. `AIDecisionPlan.md` 순서 갱신, 머티리얼 계획 두 문서에 셰이더 그래프 이관 상태와 GraphCommon 이관을 표시.
+- **검증 상태**: A1~A3 CTest는 사용자 통과 보고. A4는 Editor 빌드 후 Lab 씬 PIE에서 인스펙터 Blackboard 갱신·Player 클릭 이동을 사용자가 확인했고, A4 CTest 결과는 보고되지 않았다. 회전 수정은 미검증: `NavigationAICheck`·`AIDecisionCheck` 재실행과 Lab 씬에서 적 정면 표시 확인 필요.
+
 ### [2026-12-05] AI 의사결정 A4: FSM 에셋 저장·로드·인스펙터 표시
 
 - 계획: [AIDecisionPlan.md](AIDecisionPlan.md) A4. 2.5·2.6절에 에셋 형식·연결 규칙·알려진 제약을 기록했다.
@@ -24,9 +30,10 @@ This document tracks implementation details, architectural decisions, and techni
 - `AIControllerComponent::decisionAssetPath`(`ALLOW_MISSING`): `AIDecisionSystem`이 경로 변경·복제 컴포넌트를 감지해 에셋을 다시 읽는다. 실패한 경로는 바뀔 때까지 재시도하지 않는다.
 - 에디터: 인스펙터 AI 컨트롤러에 에셋 피커(인스턴스 생성 실패 시 거부 알림)와 PIE 실행 상태(현재 상태·Blackboard 값, 비실행 안내) 표시, 콘텐츠 브라우저 `AI FSM` 표시. 로캘: `Engine.csv` `PROP_AI_DECISION_ASSET`, 새 `Editor.AIController.csv`.
 - 샘플: `Docs/Samples/PatrolChase_Sample.bamaifsm.json`(웨이포인트·Home은 예시 좌표).
+- Lab 씬(저장소 밖 Test 프로젝트, git 미관리): `Assets/Samples/AI/AIDecisionLab.bamscene.json`과 그 좌표에 맞춘 `Assets/Samples/AI/PatrolChase.bamaifsm.json`. 24×24 바닥, 시야 차단 벽·기둥, 클릭 이동 Player(`Player` 태그), FSM 적(시야 8, 청각 2, 기억 3초). `NavMeshClickMoveTest` 씬의 컴포넌트 데이터를 복사해 생성했고 NavMesh는 에디터에서 베이크해야 한다. FSM 대 BT 비교(B3) 때 BT 적을 같은 씬에 추가한다.
 - 검사: `AIDecisionCheck`에 에셋 왕복(한글 경로)·실패 시 기존 내용 보존, 검증 실패 8종·타입 등록/중복/해제, 컨트롤러 에셋 로드·경로 변경·잘못된 에셋·복제 재로드 3종 추가.
 - **제약**: 같은 에셋을 쓰는 엔티티는 웨이포인트·Vec3 기본값(월드 좌표)을 공유한다. 엔티티마다 파일을 읽는다(경로별 캐시 없음).
-- **검증 상태**: 미검증. 사용자 실행 대기: `cmake --build --preset x64-ninja-debug --target GenerateLocalization Editor Client AIDecisionCheck`, `ctest --test-dir out/build/x64-ninja-debug -R "^(AIDecisionCheck|SceneArchiveCheck|NavigationAICheck)$" --output-on-failure`. 실환경: 샘플 에셋을 프로젝트에 복사해 PIE에서 순찰→추적→복귀, 인스펙터 상태·Blackboard 표시, 씬 저장·재열기, 패키징 Client 동작.
+- **검증 상태**: 미검증. 사용자 실행 대기: `cmake --build --preset x64-ninja-debug --target GenerateLocalization Editor Client AIDecisionCheck`, `ctest --test-dir out/build/x64-ninja-debug -R "^(AIDecisionCheck|SceneArchiveCheck|NavigationAICheck)$" --output-on-failure`. 실환경: Lab 씬에서 NavMesh 베이크·저장 후 PIE에서 순찰→추적→복귀, 인스펙터 상태·Blackboard 표시, 씬 저장·재열기, 패키징 Client 동작.
 
 ### [2026-12-05] 네트워크 3단계 (스폰·파괴 리플리케이션, 신뢰성 UDP ACK/재전송, `Net.IsLocallyControlled` 노드)
 

@@ -397,6 +397,7 @@ Engine::EResult Client::ClientGameRuntime::InitializeSystems()
     if (!systemManager.AddSystem<Engine::CompositeVFXSystem>()) return Engine::EResult::Fail;
     if (!systemManager.AddSystem<Engine::ThirdPersonControllerSystem>()) return Engine::EResult::Fail;
     if (!systemManager.AddSystem<Engine::NavigationSystem>()) return Engine::EResult::Fail;
+    if (!systemManager.AddSystem<Engine::AIDecisionSystem>()) return Engine::EResult::Fail;
     if (!systemManager.AddSystem<Engine::KinematicCharacterSystem>()) return Engine::EResult::Fail;
     if (!systemManager.AddSystem<Engine::RagdollSystem>()) return Engine::EResult::Fail;
     if (!systemManager.AddSystem<Engine::BuoyancySystem>()) return Engine::EResult::Fail;

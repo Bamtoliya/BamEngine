@@ -33,3 +33,4 @@
 #include "SplineFollowSystem.h"
 #include "GameplayCombatSystem.h"
 #include "NavigationSystem.h"
+#include "AIDecisionSystem.h"
