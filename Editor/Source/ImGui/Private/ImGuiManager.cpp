@@ -931,8 +931,10 @@ void ImGuiManager::OpenPendingResourceEditor()
 			{
 				ImGui::FocusWindow(window, ImGuiFocusRequestFlags_UnlessBelowModal);
 				ImGui::BringWindowToDisplayFront(window);
-				if (window->Viewport && ImGui::GetPlatformIO().Platform_SetWindowFocus)
-					ImGui::GetPlatformIO().Platform_SetWindowFocus(window->Viewport);
+				ImGuiViewport* viewport = window->Viewport;
+				const auto setWindowFocus = ImGui::GetPlatformIO().Platform_SetWindowFocus;
+				if (viewport && viewport->PlatformWindowCreated && viewport->PlatformUserData && setWindowFocus)
+					setWindowFocus(viewport);
 			}
 
 			editor->RunWithDiscardConfirmation(openTarget);
@@ -947,8 +949,10 @@ void ImGuiManager::OpenPendingResourceEditor()
 	{
 		ImGui::FocusWindow(window, ImGuiFocusRequestFlags_UnlessBelowModal);
 		ImGui::BringWindowToDisplayFront(window);
-		if (window->Viewport && ImGui::GetPlatformIO().Platform_SetWindowFocus)
-			ImGui::GetPlatformIO().Platform_SetWindowFocus(window->Viewport);
+		ImGuiViewport* viewport = window->Viewport;
+		const auto setWindowFocus = ImGui::GetPlatformIO().Platform_SetWindowFocus;
+		if (viewport && viewport->PlatformWindowCreated && viewport->PlatformUserData && setWindowFocus)
+			setWindowFocus(viewport);
 	}
 }
 
@@ -2476,8 +2480,10 @@ void ImGuiManager::DrawResourceQuitConfirmation()
 		{
 			ImGui::FocusWindow(window, ImGuiFocusRequestFlags_UnlessBelowModal);
 			ImGui::BringWindowToDisplayFront(window);
-			if (window->Viewport && ImGui::GetPlatformIO().Platform_SetWindowFocus)
-				ImGui::GetPlatformIO().Platform_SetWindowFocus(window->Viewport);
+			ImGuiViewport* viewport = window->Viewport;
+			const auto setWindowFocus = ImGui::GetPlatformIO().Platform_SetWindowFocus;
+			if (viewport && viewport->PlatformWindowCreated && viewport->PlatformUserData && setWindowFocus)
+				setWindowFocus(viewport);
 		}
 	}
 
