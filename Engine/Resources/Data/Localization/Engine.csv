@@ -1066,10 +1066,14 @@
 ,PROP_CHALLENGE_HIT_HEIGHT,Vertical Hit Distance,수직 판정 거리
 ,PROP_CHALLENGE_HIT_RADIUS,Horizontal Hit Radius,수평 판정 반경
 ,PROP_CHALLENGE_REQUIRED_HITS,Required Hits,목표 적중 횟수
+,PROP_CLOUD_DETAIL_EROSION,Detail Erosion Strength,디테일 침식 강도
 ,PROP_CLOUD_SHADOW_SCALE,Cloud Shadow Optical Depth Scale,구름 그림자 광학 깊이 배율
 ,PROP_CLOUD_SHADOW_STRENGTH,Cloud Shadow Strength,구름 그림자 강도
 ,PROP_CLOUD_TRACING_MAX_DISTANCE,Maximum Tracing Distance,최대 추적 거리
 ,PROP_CLOUD_USE_SCENE_WIND,Use Scene Wind,씬 바람 사용
+,PROP_CLOUD_WEATHER_CLEAR_THRESHOLD,Weather Map Clear Threshold,날씨맵 맑음 임계값
+,PROP_CLOUD_VERTICAL_SHAPE,Vertical Shape Strength,구름 상하 굴곡 강도
+,PROP_CLOUD_AMBIENT_OCCLUSION,Ambient Occlusion Strength,구름 내부 차광 강도
 ,PROP_COLLISION_LAYER,Collision Layer,충돌 레이어
 ,PROP_COLLISION_MASK,Collision Mask,충돌 마스크
 ,PROP_COLLISION_MODE,Collision Mode,충돌 모드
@@ -1651,6 +1655,7 @@
 ,PROP_TERRAIN_FOLIAGE_SEED,Seed,시드
 ,PROP_TERRAIN_FOLIAGE_TERRAIN_LAYER,Target Terrain Layer,대상 지형 레이어
 ,PROP_TERRAIN_FOLIAGE_TREE_WIND,Tree Wind,나무 바람
+,PROP_TERRAIN_FOLIAGE_WEIGHTED_DENSITY,Scale Density by Layer Weight,레이어 가중치에 따른 밀도
 ,PROP_TERRAIN_GPU_FOLIAGE,GPU Foliage Culling,GPU 식생 컬링
 ,PROP_TERRAIN_HEIGHT_BLEND_CONTRAST,Height Blend Contrast,높이 블렌드 대비
 ,PROP_TERRAIN_LAYERS,Layers,레이어
@@ -1661,6 +1666,7 @@
 ,PROP_TERRAIN_LAYER_NORMAL,Normal Texture,노멀 텍스처
 ,PROP_TERRAIN_LAYER_ORMH,ORMH Texture (AO/Rough/Metal/Height),ORMH 텍스처 (AO/거칠기/금속/높이)
 ,PROP_TERRAIN_LAYER_ROUGHNESS,Roughness,거칠기
+,PROP_TERRAIN_LAYER_STOCHASTIC_TILING,Reduce Planar Tiling,평면 타일 반복 완화
 ,PROP_TERRAIN_LAYER_SURFACE,Surface Type,표면 종류
 ,PROP_TERRAIN_LAYER_TILING,Tiling (m),반복 길이 (m)
 ,PROP_TERRAIN_LAYER_TRIPLANAR,Use Triplanar Mapping,Triplanar 매핑 사용
