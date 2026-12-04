@@ -8,6 +8,7 @@
 #include "ResourceManagerInspector.h"
 #include "EditorActionRegistry.h"
 #include "PostProcessPanel.h"
+#include "CameraManagerPanel.h"
 #include "HistoryPanel.h"
 #include "AnimatorGraphPanel.h"
 #include "UnifiedSettingsPanel.h"

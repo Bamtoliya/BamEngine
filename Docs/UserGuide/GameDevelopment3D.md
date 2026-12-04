@@ -23,6 +23,15 @@
 
 Collider 형상과 RigidBody 설정은 [물리와 충돌](Physics.md)을 참고한다.
 
+## 씬 카메라 지정과 편집
+
+1. 씬 편집 모드에서 **창 → 패널 → 씬 편집 → 카메라 매니저**를 엽니다.
+2. **메인 카메라** 목록에서 게임에 사용할 카메라를 고릅니다. 카메라 또는 해당 엔티티가 비활성이면 목록에서 지정할 수 없습니다.
+3. **편집할 카메라**에서 값을 확인할 대상을 고릅니다. 트랜스폼과 카메라 속성을 바로 편집할 수 있고, 이 카메라를 메인으로 사용하려면 **메인 카메라로 지정**을 누릅니다.
+4. 씬을 저장하고 게임 뷰 또는 PIE에서 시점을 확인합니다. 메인 카메라 교체는 Ctrl+Z 한 번으로 되돌릴 수 있습니다.
+
+플레이 및 일시정지 중에는 패널에서 카메라 속성을 확인할 수 있습니다. 편집을 재개하려면 PIE를 종료합니다. [카메라 매니저 검증 절차](../ImGuiDevelopmentPlan.md#씬-카메라-매니저-2026-12-04)
+
 ## 3인칭 캐릭터
 
 **코드 확인:** `ThirdPersonControllerComponent`는 `TransformComponent`, `WorldTransformComponent`, `CharacterControllerComponent`를 요구하며 SpringArmEntity를 지정할 수 있다.

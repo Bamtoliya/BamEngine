@@ -1,0 +1,14 @@
+Group,Key,English,Korean
+CameraManager,Title,Camera Manager,카메라 매니저
+CameraManager,MainCamera,Main Camera,메인 카메라
+CameraManager,EditTarget,Camera to Edit,편집할 카메라
+CameraManager,SetMain,Set as Main Camera,메인 카메라로 지정
+CameraManager,EditCamera,Edit Camera Settings,카메라 설정 편집
+CameraManager,NoCameras,This scene has no cameras.,이 씬에 카메라가 없습니다.
+CameraManager,UnnamedCamera,Unnamed Camera,이름 없는 카메라
+CameraManager,MultipleMain,Multiple Main Cameras,메인 카메라 여러 개
+CameraManager,InactiveCamera,Select an active and enabled camera to set it as main.,활성화된 카메라를 메인으로 지정할 수 있습니다.
+CameraManager,RotationRejected,Invalid camera rotation was rejected.,잘못된 카메라 회전 입력은 반영하지 않았습니다.
+CameraManager,PlayMode,Stop play mode to edit scene cameras.,씬 카메라를 편집하려면 플레이 모드를 종료하세요.
+CameraManager,PrefabMode,Open a scene to manage its cameras.,씬을 열면 해당 씬의 카메라를 관리할 수 있습니다.
+CameraManager,EditFailed,Camera changes could not be recorded. No changes were applied.,카메라 변경을 기록하지 못해 이전 상태를 유지했습니다.

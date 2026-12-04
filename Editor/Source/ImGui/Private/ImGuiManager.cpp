@@ -966,6 +966,7 @@ EResult ImGuiManager::CreateDefaultPanels()
 		!InitializePanel(new TerrainEditor()) ||
 		!InitializePanel(new WorldLandscapeMapPanel()) ||
 		!InitializePanel(new PostProcessPanel()) ||
+		!InitializePanel(new CameraManagerPanel()) ||
 		!InitializePanel(new AnimatorGraphPanel()) ||
 		!InitializePanel(new HistoryPanel()) ||
 		!InitializePanel(new UnifiedSettingsPanel()) ||
