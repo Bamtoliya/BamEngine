@@ -1,6 +1,8 @@
 #include "DynamicResolution.h"
+#include "FSRUpscaler.h"
 #include "TemporalAA.h"
 #include "TemporalUpscaling.h"
+#include "UpscalerFactory.h"
 
 #include <cmath>
 #include <iostream>
@@ -112,6 +114,22 @@ namespace
 
         return true;
     }
+
+    bool TestFSRUpscalerAdapter()
+    {
+        using namespace Engine;
+        FSRUpscaler fsr;
+        if (!Expect(fsr.GetBackend() == EUpscalerBackend::FSR, "FSRUpscaler backend should be FSR"))
+            return false;
+
+        const auto support = QueryUpscalerSupport(nullptr);
+        if (!Expect(support.NativeTSRSupported && !support.FSRSupported,
+            "Without RHI device, NativeTSR should be supported and FSR should be false"))
+            return false;
+
+        const auto created = CreateExternalUpscaler(EUpscalerBackend::FSR, nullptr);
+        return Expect(created == nullptr, "CreateExternalUpscaler without RHI should safely return nullptr for NativeTSR fallback");
+    }
 }
 
 int main()
@@ -120,6 +138,7 @@ int main()
     if (!TestJitterPhasesAndMipBias()) return 1;
     if (!TestFallbackPolicy()) return 1;
     if (!TestDynamicResolutionController()) return 1;
+    if (!TestFSRUpscalerAdapter()) return 1;
     std::cout << "TemporalUpscalingCheck passed.\n";
     return 0;
 }

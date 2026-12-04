@@ -2,6 +2,11 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-05] Temporal Upscaling Phase 3 (선택적 `BAMENGINE_WITH_FSR` CMake 옵션 및 `FSRUpscaler` 어댑터)
+
+- `Engine/CMakeLists.txt`에 `option(BAMENGINE_WITH_FSR ... OFF)`와 `ThirdParty/FidelityFX` 자동 탐색(미설치 시 `BAMENGINE_WITH_FSR=0` 폴백)을 추가했다. (공식 `microsoft/vcpkg` 레지스트리에는 FidelityFX FSR2/FSR3 포트가 없으므로 `ThirdParty/FidelityFX/` 배치를 표준 경로로 확정)
+- `FSRUpscaler : IUpscaler` (`Engine/Source/Render/Pipeline/Public|Private/FSRUpscaler.*`), `UpscalerFactory::CreateExternalUpscaler()`, `TemporalUpscalingCheck::TestFSRUpscalerAdapter()`, `Docs/TemporalUpscalingPlan.md` 5절 설치 가이드를 추가했고, 기본 구성(`BAMENGINE_WITH_FSR=0`) 빌드 및 전체 테스트 통과를 사용자가 확인했다.
+
 ### [2026-12-05] Temporal Upscaling 동적 해상도(Dynamic Resolution) 및 업스케일러 지원 조회 계층 추가
 
 - `Engine/Source/Render/Pipeline/Public/DynamicResolution.h` (`DynamicResolutionController`: `TotalGPUTimeMs` EMA, 95%/75% 히스테리시스, 15프레임 쿨다운, `[50%, 100%]` 클램프) 및 `UpscalerFactory.h` (`QueryUpscalerSupport`)를 구현했다.
@@ -35,6 +40,12 @@ This document tracks implementation details, architectural decisions, and techni
 - **2단계(클라이언트 예측 실연동)**: `PacketHeader.h`에 `ClientMoveInput(15)`·`ServerMoveSnapshot(16)`을 추가하고, `NetworkSystem`에 `SubmitPredictedMoveInput`, `HandleClientMoveInput`, `HandleServerMoveSnapshot`을 구현해 `NetworkPredictionBuffer::Reconcile` 기반 오차 보정(`0.05m` 임계값)을 연결했다.
 - **3단계(로비·세션 흐름)**: `PacketHeader.h`에 `LobbyState(20)`·`LobbySetReady(21)`·`LobbySceneChange(22)`를 추가하고, `NetworkSystem`에 `NetworkLobbyPlayer`, `AddOrUpdateLobbyPlayer`, `RemoveLobbyPlayer`, `SetLobbyPlayerReady`, `AreAllLobbyPlayersReady`, `BroadcastLobbyState`, `BroadcastSceneChange` 및 콜백(`SetOnLobbyStateChanged`, `SetOnSceneChangeRequested`)을 신뢰성 채널 기반으로 연결했다.
 - **검증 상태**: 사용자 `Engine`/`Editor`/`NetworkRpcCheck` 빌드 및 `NetworkRpcCheck` 통과 확인 완료. 실제 다중 프로세스 간 컴포넌트 델타·예측 보정·로비 씬 전환 연동은 실환경 검증 범위다.
+
+### [2026-12-05] G1 후속: MaterialEditor·AnimatorGraphPanel 정렬 Undo 수정
+
+- MaterialEditor 원인: Undo/Redo(`ApplyDocumentSnapshot`)가 문서의 노드 위치만 되돌리고 캔버스(imgui-node-editor) 위치는 그대로 뒀다. 캔버스는 매 프레임 `ReserveEditorIds`에서 자기 위치를 문서로 다시 써서, 되돌린 위치가 곧바로 정렬 후 위치로 덮였다. 수정: 스냅샷 적용 시 문서 위치를 캔버스에도 적용한다. 정렬뿐 아니라 노드 위치가 바뀐 모든 Undo에 해당한다.
+- AnimatorGraphPanel 원인: `ed::SetNodePosition`은 위치를 정수로 내린다(`PlaceNode`의 `ImRect_Floor`). 균등 배치·아래/오른쪽 맞춤은 소수 위치를 만드는데, 소수 값을 `m_NodePositions`에 저장하면 다음 프레임 위치 동기화가 0.5 이상 차이를 편집으로 기록한다. 그러면 Undo 직후 같은 일이 반복돼 정렬 결과로 되돌아온다. 수정: 정렬 후 캔버스가 실제로 둔 위치를 저장한다.
+- **검증 상태**: 미검증. 정적 분석과 라이브러리 소스 확인만 했다.
 
 ### [2026-12-05] 그래프 편집기 공용 층 G1 (GraphCommon L1)
 
@@ -150,11 +161,16 @@ This document tracks implementation details, architectural decisions, and techni
 - `RenderGraphViewerPanel` 상단 요약 바에 `RG 실행 (A/B)` 토글 체크박스와 `Editor.RenderGraphViewer.csv` 로캘 키를 추가했고, `audit_localization.py --strict` 0건 통과 및 사용자 빌드·토글 전환 안정성을 확인했다.
 - **미전환 범위(후속)**: 현재 단계는 A/B 토글과 브리지 API 구축까지이며, `Renderer::Render()` 패스 실행 루프에서 기존 `BeginRenderPass` 암묵 전이를 대체해 `ExecutePassPreBarriers()`/`SyncTransientPool()`을 매 프레임 직접 호출하는 교체 작업은 후속 단계다.
 
+### [2026-12-05] 일반 바다 격자 밀도 비교
+
+- `EnvironmentOceanGrid64`와 `EnvironmentOceanGrid128`은 같은 카메라·태양·`OceanMaterial`과 280m × 240m 바다를 사용한다. 기준은 내장 64×64 `WaterGridMesh`, 비교는 같은 바운드·UV·와인딩의 128×128 메시다. Ocean 사용자 데이터 W=-2를 사용해 두 씬을 같은 파도 시점에 고정했다.
+- 두 씬의 엔티티 차이가 메시 참조 한 곳인지 확인했다. 수평 변위를 제외하고 동일 위상의 정점 높이를 삼각형으로 보간한 계산에서 RMS 높이 오차는 약 7.3cm에서 3.2cm로 감소했다. 셰이더 빌드, 실제 하이라이트·실루엣 변화와 GPU 비용은 미확인이다.
+
 ### [2026-12-05] Landscape 근경 풀 카드와 잎 재질
 
 - 로컬 `EnvironmentLandscapeGrassDetailReference`와 `EnvironmentLandscapeGrassDetail`을 구성했다. 저장된 지표면 높이에 맞춰 근접 카메라를 올리고 태양 방향을 기준으로 역광 카메라를 추가했다. 두 씬의 높이·스플랫·광원·풀 배치 규칙은 동일하다.
 - 적용 씬은 Meadow와 Woodland 모두에 같은 `BentCluster` 카드와 `MeadowGrassDetail` 재질을 사용한다. 폭과 굽힘을 달리한 잎의 512px 알파·접선 노멀을 만들고 양면 Masked·Subsurface로 설정했다. 뿌리 블렌딩·바람·마스킹 그림자는 기존 경로를 사용한다.
-- 정적 검사에서 카메라·광원·페인팅 일치, 에셋 참조, 뿌리 마스크, 노멀 길이와 역광 방향을 확인했다. Editor의 잎 실루엣, 역광 투과, 접촉 그림자와 카메라 이동 중 깜빡임은 미확인이다.
+- 정적 검사에서 카메라·광원·페인팅 일치, 에셋 참조, 뿌리 마스크, 노멀 길이와 역광 방향을 확인했다. 사용자가 비교 씬 확인을 보고했다. 역광·접촉 그림자 항목별 판정, 이동 중 깜빡임과 GPU 비용은 기록되지 않았다.
 
 ### [2026-12-05] Landscape 흙·잔디 경계 밀도 전환
 
