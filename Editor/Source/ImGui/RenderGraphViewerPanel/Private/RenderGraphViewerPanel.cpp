@@ -60,6 +60,9 @@ void Editor::RenderGraphViewerPanel::SetSnapshot(Engine::RGDebugSnapshot snapsho
 {
 	m_Snapshot = std::move(snapshot);
 	m_PoolPlan = Engine::BuildTransientAllocationPlan(m_Snapshot);
+	m_SmoothedTimings.clear();
+	m_DisplayedTimings.clear();
+	m_LastDisplayRefreshSec = -1.0;
 	m_StatusMessage.clear();
 	m_Initialized = true;
 }
@@ -175,15 +178,57 @@ void Editor::RenderGraphViewerPanel::DrawSummaryBar()
 		LOCAL_CSTR("RenderGraphViewer.Summary.Vram"), logicalMb, physicalMb);
 }
 
+void Editor::RenderGraphViewerPanel::UpdatePassTimings()
+{
+	if (!m_LiveTimings)
+	{
+		m_SmoothedTimings.clear();
+		m_DisplayedTimings.clear();
+		m_LastDisplayRefreshSec = -1.0;
+		return;
+	}
+
+	if (!Engine::Renderer::IsCreated() || !Engine::Renderer::Get().GetRHI())
+		return;
+
+	const auto& last = Engine::Renderer::Get().GetRHI()->GetLastFrameMetrics();
+	if (!last.Available)
+		return;
+
+	constexpr float kEmaAlpha = 0.15f;
+	for (const auto& pass : m_Snapshot.Passes)
+	{
+		if (pass.Culled)
+			continue;
+		const Engine::RHIPassMetric* metric = FindPassMetric(last, pass.Name);
+		if (!metric)
+			continue;
+
+		auto& entry = m_SmoothedTimings[pass.Name];
+		if (!entry.Valid)
+		{
+			entry.CpuMs = metric->CPUTimeMs;
+			entry.GpuMs = metric->GPUTimeMs;
+			entry.Valid = true;
+		}
+		else
+		{
+			entry.CpuMs += kEmaAlpha * (metric->CPUTimeMs - entry.CpuMs);
+			entry.GpuMs += kEmaAlpha * (metric->GPUTimeMs - entry.GpuMs);
+		}
+	}
+
+	const double now = ImGui::GetTime();
+	if (m_LastDisplayRefreshSec < 0.0 || (now - m_LastDisplayRefreshSec) >= 0.25)
+	{
+		m_DisplayedTimings = m_SmoothedTimings;
+		m_LastDisplayRefreshSec = now;
+	}
+}
+
 void Editor::RenderGraphViewerPanel::DrawPassesTab()
 {
-	const Engine::RHIFrameMetrics* frameMetrics = nullptr;
-	if (m_LiveTimings && Engine::Renderer::IsCreated() && Engine::Renderer::Get().GetRHI())
-	{
-		const auto& last = Engine::Renderer::Get().GetRHI()->GetLastFrameMetrics();
-		if (last.Available)
-			frameMetrics = &last;
-	}
+	UpdatePassTimings();
 
 	constexpr ImGuiTableFlags flags = ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg |
 		ImGuiTableFlags_Resizable | ImGuiTableFlags_ScrollY;
@@ -223,25 +268,28 @@ void Editor::RenderGraphViewerPanel::DrawPassesTab()
 				ImGui::TextColored(ImVec4(0.4f, 0.85f, 0.45f, 1.0f), "%s", LOCAL_CSTR("RenderGraphViewer.Status.Active"));
 			}
 
-			const Engine::RHIPassMetric* metric = (!pass.Culled && frameMetrics)
-				? FindPassMetric(*frameMetrics, pass.Name)
-				: nullptr;
+			const SmoothedPassTiming* timing = nullptr;
+			if (!pass.Culled && m_LiveTimings)
+			{
+				if (const auto it = m_DisplayedTimings.find(pass.Name); it != m_DisplayedTimings.end() && it->second.Valid)
+					timing = &it->second;
+			}
 
 			ImGui::TableNextColumn();
-			if (metric)
-				ImGui::Text("%.2f", metric->CPUTimeMs);
+			if (timing)
+				ImGui::Text("%.2f", timing->CpuMs);
 			else
 				ImGui::TextDisabled("-");
 
 			ImGui::TableNextColumn();
-			if (metric)
+			if (timing)
 			{
-				if (metric->GPUTimeMs >= 5.0f)
-					ImGui::TextColored(ImVec4(1.0f, 0.35f, 0.35f, 1.0f), "%.2f", metric->GPUTimeMs);
-				else if (metric->GPUTimeMs >= 2.0f)
-					ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.25f, 1.0f), "%.2f", metric->GPUTimeMs);
+				if (timing->GpuMs >= 5.0f)
+					ImGui::TextColored(ImVec4(1.0f, 0.35f, 0.35f, 1.0f), "%.2f", timing->GpuMs);
+				else if (timing->GpuMs >= 2.0f)
+					ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.25f, 1.0f), "%.2f", timing->GpuMs);
 				else
-					ImGui::Text("%.2f", metric->GPUTimeMs);
+					ImGui::Text("%.2f", timing->GpuMs);
 			}
 			else
 			{

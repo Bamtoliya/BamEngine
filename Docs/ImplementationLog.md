@@ -2,6 +2,12 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-05] Render Graph Viewer 타이밍 스무딩·ModelConverter 스냅샷 상한·스크립트 리플렉션 자동 노출 정리
+
+- **RenderGraphViewerPanel 스무딩**: 매 프레임 원시 타이밍에 EMA(`alpha=0.15`)와 0.25초 표시 갱신 주기를 적용해 숫자 깜빡임을 완화했고, `Docs/RenderGraphPlan.md` 6절에 후속 디버그 시각화 후보(LOD 색상, Shadow Cascade, Wireframe/Overdraw, Bounds, Mipmap/Texel)를 기록했다.
+- **ModelConverter 대용량 스냅샷 보강**: `Tools/Converters/ModelConverter/Private/ModelConverter.cpp`의 `ReadPodVector()` 기존 `50'000'000` 개수 제한을 총 바이트 상한(`512 MB`) + 오버플로우 방어 및 `std::streamsize` 캐스팅으로 보강해 대용량 Quixel `_raw.glb` 임베디드 텍스처 읽기 실패를 해소했다.
+- **비주얼 스크립팅 노드 & NativeScript 리플렉션 자동 노출**: `GraphGameplayLibrary`에 `EventBinding.GetConstant`·`Audio.SetSoundConcurrency` 노드와 `Engine.csv` 로캘 키 4종(`audit_localization.py --strict` 0건)을 추가했다. `ObjectView::FromRaw` + `NativeScriptRegistry::CreateSettings()` 폴백 + `ApplyReflectedSettings()`를 `NativeScriptSystem::GetOrCreate()`에 연결해 `CLASS()`/`PROPERTY(EDITABLE)` 선언만으로 인스펙터 편집 및 `OnCreate()` 직전 자동 주입이 동작하도록 구현했다.
+
 ### [2026-12-05] Render Graph Viewer 패스별 CPU/GPU 실시간 타이밍 연동
 
 - `RenderGraphViewerPanel`에 `RHI::GetLastFrameMetrics().PassMetrics`를 연결해 각 패스의 `CPU (ms)` / `GPU (ms)` 컬럼과 실시간 타이밍(`Live Timings`) 토글을 추가했다(`GPU >= 2.0ms` 주황, `>= 5.0ms` 빨강 하이라이트).
@@ -10,7 +16,9 @@ This document tracks implementation details, architectural decisions, and techni
 ### [2026-12-05] 해안 절개면 POM 비교 씬
 
 - `EnvironmentCoastalRelief`에 해안 디오라마의 앞 절개면을 별도 메시로 분리하고 동일 UV의 비교용 Albedo·Normal·Height 맵을 연결했다. 샘플은 외부 Quixel 에셋 없이 로컬 디오라마 리소스로 구성된다.
-- 전용 G-Buffer 변형은 슬롯 4의 선형 Height를 8~24단계로 탐색하고, 교차점 사이를 보간해 색·노멀·PBR에 같은 UV를 전달한다. `ParallaxDepth=0`은 탐색을 생략한다. 정적 리소스 참조, 메시 분할 및 버퍼 계약을 확인했으며 셰이더 빌드와 동일 카메라 A/B, GPU 시간은 확인 대기 중이다.
+- 전용 G-Buffer 변형은 슬롯 4의 선형 Height를 8~24단계로 탐색하고, 교차점 사이를 보간해 색·노멀·PBR에 같은 UV를 전달한다. 리소스 참조, 메시 분할 및 버퍼 계약을 정적으로 확인했다.
+- 사용자가 같은 Game View 구도에서 `ParallaxDepth` 0, 0.02, 0.045의 정지 화면을 제공했다. 0.02에서는 균열의 깊이가 보이고 암층 선이 비교적 안정적이었다. 0.045에서는 중앙에서 오른쪽으로 이어지는 일부 층에 어긋남이 보여 이 샘플의 비교 기준을 0.02로 잡았다. 카메라 이동 중 텍스처 미끄러짐과 `GeometryPass` GPU 비용은 미검증이다.
+- 다음 품질 검증은 바위 절개면의 윗선과 옆면에 실제 암층 단차를 만들고, `ParallaxDepth=0`에서 기존·새 메시의 실루엣과 그림자를 비교하는 것이다. 이후 0.02를 다시 적용해 표면 디테일과 결합한 결과를 본다.
 
 ### [2026-12-05] Render Graph Phase 3-b (`RGGpuTransientPool` 및 VRAM 절감 계측·뷰어 표시)
 

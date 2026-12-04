@@ -240,3 +240,16 @@ flowchart LR
 1. `DeferredSceneRenderer`의 Temporal History(TAA, MotionHistory, SSAO/SSR 히스토리)가 뷰별로 어떻게 소유·리사이즈되는지 최신 Plan E 머지 후 재확인.
 2. `Renderer::Render()` 내부의 `DispatchGpuParticleUpdates()` 및 GPU-Driven 컬링 Compute 디스패치를 Render Graph의 독립 Compute 패스로 승격할지, Phase 2에서는 기존 `CustomCommand` 래핑으로 유지할지 결정.
 3. `RenderPass::m_RenderTargets`와 `RenderTargetManager`의 기존 참조부(예: Picking, Debug Overlay, ImGui 텍스처 바인딩)를 `Imported` 핸들로 안전하게 브리지하는 범위 확정.
+
+---
+
+## 6. 후속 디버그 시각화 후보 (필요 시 선택 구현)
+
+> 기존 `SceneViewportPanel`에 렌더타겟 선택기와 RGBA 채널뷰가 이미 구현되어 있으므로, G-Buffer 단순 표시·채널 분리는 별도 뷰 모드로 중복 추가하지 않는다. 아래 항목은 렌더타겟 자체에 기록되지 않는 런타임·성능·경계 정보로, 실제 튜닝 요구가 생길 때 선택적으로 도입한다.
+
+1. **메시 LOD 색상 시각화 (`LOD Coloration`)**: 현재 카메라 거리별 활성 LOD 단계(LOD0~3)를 색상으로 표시해 `screenCoverageThresholds` 및 원거리 고폴리곤 병목 점검.
+2. **방향광 그림자 캐스케이드 시각화 (`Shadow Cascade View`)**: 픽셀별 샘플링 중인 CSM 캐스케이드(0~3)를 반투명 틴트로 표시해 분할 거리·경계선·바이어스 튜닝.
+3. **와이어프레임 / 오버드로우 (`Wireframe` / `Overdraw`)**: 지형·자동 LOD·스캔 메시 삼각형 밀도 및 반투명 파티클·식생 픽셀 중복 그리기 열지도 확인.
+4. **바운딩 볼륨 시각화 (`Bounds`)**: 메시·광원·Fog/Rain/GI 볼륨의 AABB/Sphere 와이어 표시로 프러스텀 컬링 오류 점검.
+5. **밉맵/텍셀 밀도 시각화 (`Mipmap / Texel Density`)**: 픽셀별 샘플링 Mip 레벨 색상 표시로 4K/8K 텍스처 VRAM 낭비 및 텍셀 부족 구간 점검.
+6. **`RenderGraphViewerPanel` 타이밍 스무딩**: 패스별 실시간 CPU/GPU 타이밍의 매 프레임 깜빡임을 줄이기 위한 지수 이동 평균(EMA) 및 표시 갱신 주기(예: 0.25초) 조절.
