@@ -181,6 +181,14 @@ void Editor::RenderGraphViewerPanel::DrawSummaryBar()
 	ImGui::SameLine(0.0f, 0.0f);
 	ImGui::Text(LOCAL_CSTR("RenderGraphViewer.Summary.VramFormat"),
 		LOCAL_CSTR("RenderGraphViewer.Summary.Vram"), logicalMb, physicalMb);
+	if (Engine::DeferredProfilePasses::IsRenderGraphExecutionEnabled())
+	{
+		ImGui::SameLine(0.0f, 0.0f);
+		ImGui::TextColored(ImVec4(0.4f, 0.9f, 0.55f, 1.0f),
+			LOCAL_CSTR("RenderGraphViewer.Summary.LiveExecFormat"),
+			Engine::DeferredProfilePasses::GetLastFrameSubmittedBarrierCount(),
+			Engine::DeferredProfilePasses::GetLatestGpuTransientCachedCount());
+	}
 }
 
 void Editor::RenderGraphViewerPanel::UpdatePassTimings()

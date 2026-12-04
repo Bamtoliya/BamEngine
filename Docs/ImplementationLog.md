@@ -2,6 +2,12 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-05] Render Graph `Renderer::Render()` 실실행 루프 연동 및 실시간 배리어/GPU 풀 검증
+
+- `DeferredProfilePasses::Initialize()`에서 `RenderPassID → GraphPassId` (`m_PassIdToGraphId`)와 논리 텍스처 → 실제 `RenderTarget` 매핑(`m_LogicalTextureTargets`)을 자동 구성하도록 연결했다.
+- `Renderer::Render()` 시작 시 `DeferredProfilePasses::BeginRenderGraphFrame()`으로 `RGGpuTransientPool` 프레임 동기화·지연 해제를 수행하고, 각 패스 `BeginRenderPass()` 직전에 `ExecuteLatestPassPreBarriers()`로 `IRHI::ResourceBarriers()` 배치를 제출하도록 연결했다(`RG 실행 (A/B)` 토글 OFF 시 즉시 no-op).
+- `RenderGraphViewerPanel` 상단 요약 바에 실시간 `RG 배리어: N / GPU 풀: M` 카운터를 추가했고, 사용자 실환경에서 Game View 기준 `RG 배리어: 9 / GPU 풀: 6` 안정 유지 및 화면 동일성을 확인했다.
+
 ### [2026-12-05] 에디터 플러그인 후속 3단계 (저장 시 자동 빌드·외부 폴더 등록·Blank/Runtime 라이프사이클 모듈)
 
 - **1단계(소스 저장 시 자동 빌드)**: `PluginHost`에 `SupportsAutoBuild`/`IsAutoBuildEnabled`/`SetAutoBuildEnabled`/`PollPluginSources`를 추가해 0.5초 폴링 + 1회 안정화 디바운스(`build`/`out`/`bin`/`.git`/`.vs` 제외) 후 기존 `BuildAndReloadPluginSource`로 자동 빌드·리로드되도록 연결했다. `PluginManagerPanel`에 체크박스와 `Editor.PluginManager.csv` 로캘 키 2종을 추가했다.
@@ -14,6 +20,11 @@ This document tracks implementation details, architectural decisions, and techni
 - `DeferredProfilePasses`에 `SetRenderGraphExecutionEnabled`/`IsRenderGraphExecutionEnabled` A/B 토글(기본값 `false`), `ExecutePassPreBarriers()`, `SyncTransientPool()` 브리지 API를 추가했다.
 - `RenderGraphViewerPanel` 상단 요약 바에 `RG 실행 (A/B)` 토글 체크박스와 `Editor.RenderGraphViewer.csv` 로캘 키를 추가했고, `audit_localization.py --strict` 0건 통과 및 사용자 빌드·토글 전환 안정성을 확인했다.
 - **미전환 범위(후속)**: 현재 단계는 A/B 토글과 브리지 API 구축까지이며, `Renderer::Render()` 패스 실행 루프에서 기존 `BeginRenderPass` 암묵 전이를 대체해 `ExecutePassPreBarriers()`/`SyncTransientPool()`을 매 프레임 직접 호출하는 교체 작업은 후속 단계다.
+
+### [2026-12-05] 해안 절개면 매크로 변주와 디테일 노멀
+
+- 사용자가 `EnvironmentCoastalBlend`의 정지 화면에서 기존 모래·암층 블렌딩을 확인했다. 같은 재질에 암층 색·거칠기를 조절하는 월드 좌표 변주와 기존 모래 노멀을 더 촘촘하게 읽어 합성하는 디테일 노멀을 추가했다. 두 강도를 따로 조절할 수 있다.
+- 재질의 80바이트 버퍼 배치, 강도 0일 때의 분기, 평탄한 디테일 노멀을 합성했을 때의 수식 항등 조건을 정적으로 확인했다. 새 셰이더의 컴파일, Editor 화면과 카메라 이동 중 깜빡임, `GeometryPass` GPU 비용은 미검증이다.
 
 ### [2026-12-05] 해안 절개면 모래·암층 블렌딩 비교
 

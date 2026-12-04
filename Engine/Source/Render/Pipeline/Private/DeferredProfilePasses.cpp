@@ -15,8 +15,10 @@ namespace Engine
 {
     namespace
     {
-        const DeferredProfilePasses* g_LatestDeferredProfileInstance = nullptr;
+        DeferredProfilePasses* g_LatestDeferredProfileInstance = nullptr;
         std::atomic<bool> g_RenderGraphExecutionEnabled{ false };
+        std::atomic<std::uint32_t> g_LastFrameSubmittedBarriers{ 0 };
+        std::uint32_t g_CurrentFrameSubmittedBarriers = 0;
 
         RHI::ERHIResourceState ToRHIResourceState(ERGResourceState state) noexcept
         {
@@ -57,14 +59,42 @@ namespace Engine
         return g_LatestDeferredProfileInstance ? g_LatestDeferredProfileInstance->m_GpuTransientPool.GetCachedTextureCount() : 0;
     }
 
-    void DeferredProfilePasses::ExecutePassPreBarriers(std::string_view passId) const
+    std::uint32_t DeferredProfilePasses::GetLastFrameSubmittedBarrierCount() noexcept
+    {
+        return g_LastFrameSubmittedBarriers.load(std::memory_order_relaxed);
+    }
+
+    void DeferredProfilePasses::BeginRenderGraphFrame(std::uint64_t frameIndex)
+    {
+        if (!IsRenderGraphExecutionEnabled())
+            g_LastFrameSubmittedBarriers.store(0, std::memory_order_relaxed);
+        else if (g_CurrentFrameSubmittedBarriers > 0)
+            g_LastFrameSubmittedBarriers.store(g_CurrentFrameSubmittedBarriers, std::memory_order_relaxed);
+        g_CurrentFrameSubmittedBarriers = 0;
+        if (g_LatestDeferredProfileInstance)
+            g_LatestDeferredProfileInstance->SyncTransientPool(frameIndex);
+    }
+
+    void DeferredProfilePasses::ExecuteLatestPassPreBarriers(RenderPassID passID)
+    {
+        if (!IsRenderGraphExecutionEnabled() || !g_LatestDeferredProfileInstance)
+            return;
+
+        const auto it = g_LatestDeferredProfileInstance->m_PassIdToGraphId.find(passID);
+        if (it == g_LatestDeferredProfileInstance->m_PassIdToGraphId.end())
+            return;
+
+        g_CurrentFrameSubmittedBarriers += g_LatestDeferredProfileInstance->ExecutePassPreBarriers(it->second);
+    }
+
+    std::uint32_t DeferredProfilePasses::ExecutePassPreBarriers(std::string_view passId) const
     {
         if (!IsRenderGraphExecutionEnabled() || !Renderer::IsCreated() || !RenderTargetManager::IsCreated())
-            return;
+            return 0;
 
         RHI* rhi = Renderer::Get().GetRHI();
         if (!rhi)
-            return;
+            return 0;
 
         const auto& snap = m_RenderGraph.GetDebugSnapshot();
         const auto& targets = RenderTargetManager::Get();
@@ -98,6 +128,7 @@ namespace Engine
 
         if (!batch.empty())
             (void)rhi->ResourceBarriers(batch.data(), static_cast<uint32>(batch.size()));
+        return static_cast<std::uint32_t>(batch.size());
     }
 
     void DeferredProfilePasses::SyncTransientPool(std::uint64_t frameIndex)
@@ -319,6 +350,15 @@ namespace Engine
                 }
             }
             m_Passes.emplace_back(type, id);
+            m_PassIdToGraphId[id] = pass.Id;
+        }
+
+        const auto& snapTextures = m_RenderGraph.GetDebugSnapshot().Textures;
+        m_LogicalTextureTargets.assign(snapTextures.size(), {});
+        for (std::size_t i = 0; i < snapTextures.size(); ++i)
+        {
+            if (const auto outIt = outputs.find(snapTextures[i].Name); outIt != outputs.end() && !outIt->second.empty())
+                m_LogicalTextureTargets[i] = outIt->second.front();
         }
 
         m_ColorTarget = outputs.at(profile.Output).front();
@@ -344,6 +384,7 @@ namespace Engine
             g_LatestDeferredProfileInstance = nullptr;
         m_GpuTransientPool.ReleaseAll();
         m_LogicalTextureTargets.clear();
+        m_PassIdToGraphId.clear();
         m_RenderGraph.Reset();
         m_Profile = {};
         m_Passes.clear();

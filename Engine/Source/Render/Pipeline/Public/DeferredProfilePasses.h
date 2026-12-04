@@ -6,6 +6,7 @@
 #include "RenderPipelineProfile.h"
 #include <array>
 #include <string_view>
+#include <unordered_map>
 #include <utility>
 
 namespace Engine
@@ -43,8 +44,12 @@ namespace Engine
         static void SetRenderGraphExecutionEnabled(bool enabled) noexcept;
         [[nodiscard]] static bool IsRenderGraphExecutionEnabled() noexcept;
         [[nodiscard]] static std::size_t GetLatestGpuTransientCachedCount() noexcept;
+        [[nodiscard]] static std::uint32_t GetLastFrameSubmittedBarrierCount() noexcept;
 
-        void ExecutePassPreBarriers(std::string_view passId) const;
+        static void BeginRenderGraphFrame(std::uint64_t frameIndex);
+        static void ExecuteLatestPassPreBarriers(RenderPassID passID);
+
+        std::uint32_t ExecutePassPreBarriers(std::string_view passId) const;
         void SyncTransientPool(std::uint64_t frameIndex);
 
     private:
@@ -52,6 +57,7 @@ namespace Engine
         RenderGraph m_RenderGraph;
         RGGpuTransientPool m_GpuTransientPool;
         std::vector<std::wstring> m_LogicalTextureTargets;
+        std::unordered_map<RenderPassID, std::string> m_PassIdToGraphId;
         std::vector<std::wstring> m_Targets;
         std::vector<std::pair<std::string, RenderPassID>> m_Passes;
         std::array<std::wstring, 6> m_LightingInputs;

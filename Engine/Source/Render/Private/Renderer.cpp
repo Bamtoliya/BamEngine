@@ -14,6 +14,7 @@
 #include "RenderTargetManager.h"
 #include "InstanceData.h"
 //Pipeline
+#include "DeferredProfilePasses.h"
 #include "RHIPipeline.h"
 #include "PipelineManager.h"
 //Resource
@@ -183,6 +184,9 @@ EResult Renderer::Render(f32 dt)
 			viewportInfo.lodCamera, viewportInfo.hasLODCamera });
 	}
 
+	static uint64 s_RenderGraphFrameCounter = 0;
+	DeferredProfilePasses::BeginRenderGraphFrame(++s_RenderGraphFrameCounter);
+
 	const vector<RenderPass*>& renderPasses = m_RenderPassManager->GetAllRenderPasses();
 
 	for (const auto& pass : renderPasses)
@@ -343,6 +347,8 @@ EResult Renderer::Render(f32 dt)
 					m_RHI->CopyTexture(srcRT->GetTexture(), dstRT->GetTexture());
 				}
 			}
+
+			DeferredProfilePasses::ExecuteLatestPassPreBarriers(pass->GetID());
 
 			const EResult beginResult = m_RHI->BeginRenderPass(pass);
 			if (IsFailure(beginResult))
@@ -914,7 +920,7 @@ EResult Renderer::RenderMeshes(const vector<StaticDrawCommand>& commands, Render
 				SceneUBO object;
 				vec4 layerTiling[2];                                // 레이어 0~7 반복 길이(m)
 				vec4 layerTint[HeightfieldDrawData::MaxLayers];     // 레이어 색 배율
-				vec4 layerPbrParams[HeightfieldDrawData::MaxLayers];// x: Roughness, y: Metallic, z: HasNormalMap(0/1), w: Flags(bit0=HasORMH, bit1=UseTriplanar)
+				vec4 layerPbrParams[HeightfieldDrawData::MaxLayers]; // z: 노멀 유무, w: bit 0 ORMH, bit 1 Triplanar, bit 2 BC5
 				vec4 terrainShadingParams;                          // x: HeightBlendContrast, y: MacroTilingScale, z: MacroStart, w: MacroEnd
 				vec4 terrainShadingExtra;                           // x: MacroBlendStrength, yzw: reserved
 			};
