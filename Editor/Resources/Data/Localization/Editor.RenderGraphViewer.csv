@@ -2,6 +2,7 @@ Group,Key,English,Korean
 RenderGraphViewer,Title,Render Graph Viewer,렌더 그래프 뷰어
 RenderGraphViewer,Refresh,Refresh,새로고침
 RenderGraphViewer,LiveTimings,Live Timings,실시간 타이밍
+RenderGraphViewer,AbToggle,RG Execution (A/B),RG 실행 (A/B)
 RenderGraphViewer,Col.CpuMs,CPU (ms),CPU (ms)
 RenderGraphViewer,Col.GpuMs,GPU (ms),GPU (ms)
 RenderGraphViewer,Empty,No compiled render graph snapshot.,컴파일된 렌더 그래프 스냅샷이 없습니다.

@@ -1,12 +1,14 @@
 #include "DeferredProfilePasses.h"
 
 #include "Functions.h"
+#include "RHI.h"
 #include "RenderPassManager.h"
 #include "RenderPipelineGraphAdapter.h"
 #include "RenderTargetManager.h"
 #include "RenderTargetTypes.h"
 #include "Renderer.h"
 #include <algorithm>
+#include <atomic>
 #include <set>
 
 namespace Engine
@@ -14,11 +16,107 @@ namespace Engine
     namespace
     {
         const DeferredProfilePasses* g_LatestDeferredProfileInstance = nullptr;
+        std::atomic<bool> g_RenderGraphExecutionEnabled{ false };
+
+        RHI::ERHIResourceState ToRHIResourceState(ERGResourceState state) noexcept
+        {
+            switch (state)
+            {
+            case ERGResourceState::Common:           return RHI::ERHIResourceState::Common;
+            case ERGResourceState::RenderTarget:     return RHI::ERHIResourceState::RenderTarget;
+            case ERGResourceState::DepthWrite:       return RHI::ERHIResourceState::DepthWrite;
+            case ERGResourceState::DepthRead:        return RHI::ERHIResourceState::DepthRead;
+            case ERGResourceState::ShaderResource:   return RHI::ERHIResourceState::ShaderResource;
+            case ERGResourceState::UnorderedAccess:  return RHI::ERHIResourceState::UnorderedAccess;
+            case ERGResourceState::CopySource:       return RHI::ERHIResourceState::CopySource;
+            case ERGResourceState::CopyDest:         return RHI::ERHIResourceState::CopyDest;
+            case ERGResourceState::IndirectArgument: return RHI::ERHIResourceState::IndirectArgument;
+            case ERGResourceState::Present:          return RHI::ERHIResourceState::Present;
+            default:                                 return RHI::ERHIResourceState::Common;
+            }
+        }
     }
 
     const RGDebugSnapshot* DeferredProfilePasses::GetLatestCompiledGraphSnapshot() noexcept
     {
         return g_LatestDeferredProfileInstance ? &g_LatestDeferredProfileInstance->GetCompiledGraphSnapshot() : nullptr;
+    }
+
+    void DeferredProfilePasses::SetRenderGraphExecutionEnabled(bool enabled) noexcept
+    {
+        g_RenderGraphExecutionEnabled.store(enabled, std::memory_order_relaxed);
+    }
+
+    bool DeferredProfilePasses::IsRenderGraphExecutionEnabled() noexcept
+    {
+        return g_RenderGraphExecutionEnabled.load(std::memory_order_relaxed);
+    }
+
+    std::size_t DeferredProfilePasses::GetLatestGpuTransientCachedCount() noexcept
+    {
+        return g_LatestDeferredProfileInstance ? g_LatestDeferredProfileInstance->m_GpuTransientPool.GetCachedTextureCount() : 0;
+    }
+
+    void DeferredProfilePasses::ExecutePassPreBarriers(std::string_view passId) const
+    {
+        if (!IsRenderGraphExecutionEnabled() || !Renderer::IsCreated() || !RenderTargetManager::IsCreated())
+            return;
+
+        RHI* rhi = Renderer::Get().GetRHI();
+        if (!rhi)
+            return;
+
+        const auto& snap = m_RenderGraph.GetDebugSnapshot();
+        const auto& targets = RenderTargetManager::Get();
+        std::vector<RHI::RHIResourceBarrier> batch;
+
+        for (const auto& pass : snap.Passes)
+        {
+            if (pass.Culled || pass.Name != passId)
+                continue;
+
+            batch.reserve(pass.PreBarriers.size());
+            for (const auto& b : pass.PreBarriers)
+            {
+                if (!b.IsTexture || b.ResourceIndex >= m_LogicalTextureTargets.size())
+                    continue;
+                const auto& targetName = m_LogicalTextureTargets[b.ResourceIndex];
+                if (targetName.empty())
+                    continue;
+                auto* rt = targets.GetRenderTarget(targetName);
+                if (!rt || !rt->GetTexture())
+                    continue;
+
+                RHI::RHIResourceBarrier rhiBarrier{};
+                rhiBarrier.texture = rt->GetTexture();
+                rhiBarrier.targetState = ToRHIResourceState(b.After);
+                rhiBarrier.isUAV = b.IsUAV;
+                batch.push_back(rhiBarrier);
+            }
+            break;
+        }
+
+        if (!batch.empty())
+            (void)rhi->ResourceBarriers(batch.data(), static_cast<uint32>(batch.size()));
+    }
+
+    void DeferredProfilePasses::SyncTransientPool(std::uint64_t frameIndex)
+    {
+        if (!IsRenderGraphExecutionEnabled())
+        {
+            if (m_GpuTransientPool.GetCachedTextureCount() > 0)
+                m_GpuTransientPool.ReleaseAll();
+            return;
+        }
+
+        if (!Renderer::IsCreated() || !Renderer::Get().GetRHI() || !m_RenderGraph.IsCompiled())
+            return;
+
+        RHI* rhi = Renderer::Get().GetRHI();
+        const auto plan = BuildTransientAllocationPlan(m_RenderGraph.GetDebugSnapshot());
+        m_GpuTransientPool.BeginFrame(frameIndex);
+        (void)m_GpuTransientPool.AcquireForPlan(*rhi, plan);
+        m_GpuTransientPool.TrimUnused(3);
     }
 
     DeferredProfilePasses::~DeferredProfilePasses()
@@ -244,6 +342,8 @@ namespace Engine
 
         if (g_LatestDeferredProfileInstance == this)
             g_LatestDeferredProfileInstance = nullptr;
+        m_GpuTransientPool.ReleaseAll();
+        m_LogicalTextureTargets.clear();
         m_RenderGraph.Reset();
         m_Profile = {};
         m_Passes.clear();

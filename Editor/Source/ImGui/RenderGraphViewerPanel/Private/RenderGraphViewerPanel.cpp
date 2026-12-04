@@ -160,6 +160,11 @@ void Editor::RenderGraphViewerPanel::DrawSummaryBar()
 	ImGui::Checkbox(LOCAL_CSTR("RenderGraphViewer.LiveTimings"), &m_LiveTimings);
 
 	ImGui::SameLine();
+	bool rgExec = Engine::DeferredProfilePasses::IsRenderGraphExecutionEnabled();
+	if (ImGui::Checkbox(LOCAL_CSTR("RenderGraphViewer.AbToggle"), &rgExec))
+		Engine::DeferredProfilePasses::SetRenderGraphExecutionEnabled(rgExec);
+
+	ImGui::SameLine();
 	const auto totalPasses = static_cast<int>(m_Snapshot.Passes.size());
 	const auto activePasses = static_cast<int>(m_Snapshot.ExecutionOrder.size());
 	const auto culledPasses = totalPasses - activePasses;

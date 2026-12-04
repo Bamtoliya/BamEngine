@@ -1,5 +1,6 @@
 #pragma once
 
+#include "RGGpuTransientPool.h"
 #include "RenderGraph.h"
 #include "RenderPassTypes.h"
 #include "RenderPipelineProfile.h"
@@ -38,9 +39,19 @@ namespace Engine
         [[nodiscard]] const RGDebugSnapshot& GetCompiledGraphSnapshot() const noexcept { return m_RenderGraph.GetDebugSnapshot(); }
         [[nodiscard]] static const RGDebugSnapshot* GetLatestCompiledGraphSnapshot() noexcept;
 
+        // A/B toggle: when enabled, executes RenderGraph-planned RHI::ResourceBarriers and syncs RGGpuTransientPool.
+        static void SetRenderGraphExecutionEnabled(bool enabled) noexcept;
+        [[nodiscard]] static bool IsRenderGraphExecutionEnabled() noexcept;
+        [[nodiscard]] static std::size_t GetLatestGpuTransientCachedCount() noexcept;
+
+        void ExecutePassPreBarriers(std::string_view passId) const;
+        void SyncTransientPool(std::uint64_t frameIndex);
+
     private:
         RenderPipelineProfile m_Profile;
         RenderGraph m_RenderGraph;
+        RGGpuTransientPool m_GpuTransientPool;
+        std::vector<std::wstring> m_LogicalTextureTargets;
         std::vector<std::wstring> m_Targets;
         std::vector<std::pair<std::string, RenderPassID>> m_Passes;
         std::array<std::wstring, 6> m_LightingInputs;

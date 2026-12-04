@@ -2,6 +2,17 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-05] Render Graph A/B 실행 토글 및 RHI 배리어·Transient 풀 브리지 추가
+
+- `DeferredProfilePasses`에 `SetRenderGraphExecutionEnabled`/`IsRenderGraphExecutionEnabled` A/B 토글(기본값 `false`), `ExecutePassPreBarriers()`, `SyncTransientPool()` 브리지 API를 추가했다.
+- `RenderGraphViewerPanel` 상단 요약 바에 `RG 실행 (A/B)` 토글 체크박스와 `Editor.RenderGraphViewer.csv` 로캘 키를 추가했고, `audit_localization.py --strict` 0건 통과 및 사용자 빌드·토글 전환 안정성을 확인했다.
+- **미전환 범위(후속)**: 현재 단계는 A/B 토글과 브리지 API 구축까지이며, `Renderer::Render()` 패스 실행 루프에서 기존 `BeginRenderPass` 암묵 전이를 대체해 `ExecutePassPreBarriers()`/`SyncTransientPool()`을 매 프레임 직접 호출하는 교체 작업은 후속 단계다.
+
+### [2026-12-05] 해안 절개면 모래·암층 블렌딩 비교
+
+- `EnvironmentCoastalBlend`에 동일한 절개면과 카메라 구도를 사용하고, 절개면의 정점 알파에 모래 마스크를 넣었다. `CoastSandRock`은 암층 Height가 낮은 곳에 모래가 더 남도록 가중치를 조절하고 G-Buffer에서 색·노멀·거칠기를 함께 섞는다. `SandBlend`와 `RockHeightInfluence`로 각 효과를 따로 비교할 수 있다.
+- 정적 검사에서 기존 절개면과 같은 정점 위치·인덱스, 모래 마스크 범위, 로컬 에셋 참조, 텍스처 슬롯과 64바이트 버퍼 배치를 확인했다. 셰이더 컴파일, DX12 Editor 화면, `GeometryPass` GPU 시간 비교는 미검증이다. DXR 히트 머티리얼은 기존 암층 입력을 사용한다.
+
 ### [2026-12-05] Render Graph Viewer 타이밍 스무딩·ModelConverter 스냅샷 상한·스크립트 리플렉션 자동 노출 정리
 
 - **RenderGraphViewerPanel 스무딩**: 매 프레임 원시 타이밍에 EMA(`alpha=0.15`)와 0.25초 표시 갱신 주기를 적용해 숫자 깜빡임을 완화했고, `Docs/RenderGraphPlan.md` 6절에 후속 디버그 시각화 후보(LOD 색상, Shadow Cascade, Wireframe/Overdraw, Bounds, Mipmap/Texel)를 기록했다.
