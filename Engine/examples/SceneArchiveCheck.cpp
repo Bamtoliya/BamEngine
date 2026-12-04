@@ -288,6 +288,10 @@ namespace
         cloud.WeatherMapSize = 28000.0f;
         cloud.ShapeNoiseSize = 1800.0f;
         cloud.DetailNoiseSize = 180.0f;
+        cloud.DetailErosionStrength = 0.35f;
+        cloud.WeatherMapClearThreshold = 0.55f;
+        cloud.VerticalShapeStrength = 0.65f;
+        cloud.AmbientOcclusionStrength = 0.45f;
         cloud.WindDirection = glm::vec3(0.7f, 0.0f, 0.7f);
         cloud.WindSpeed = 14.5f;
         cloud.CloudAlbedo = glm::vec3(0.92f, 0.92f, 0.96f);
@@ -377,6 +381,10 @@ namespace
             std::abs(resCloud->WeatherMapSize - 28000.0f) > 1.0e-4f ||
             std::abs(resCloud->ShapeNoiseSize - 1800.0f) > 1.0e-4f ||
             std::abs(resCloud->DetailNoiseSize - 180.0f) > 1.0e-4f ||
+            std::abs(resCloud->DetailErosionStrength - 0.35f) > 1.0e-4f ||
+            std::abs(resCloud->WeatherMapClearThreshold - 0.55f) > 1.0e-4f ||
+            std::abs(resCloud->VerticalShapeStrength - 0.65f) > 1.0e-4f ||
+            std::abs(resCloud->AmbientOcclusionStrength - 0.45f) > 1.0e-4f ||
             std::abs(resCloud->WindSpeed - 14.5f) > 1.0e-4f ||
             !resCloud->CastCloudShadows || std::abs(resCloud->CloudShadowStrength - 0.4f) > 1.0e-4f ||
             std::abs(resCloud->CloudShadowScale - 1.5f) > 1.0e-4f ||
@@ -547,7 +555,8 @@ namespace
         const auto* cloud = restored->GetRegistry().try_get<Engine::VolumetricCloudComponent>(
             restored->FindEntityById(2001ULL)->GetEntityHandle());
         if (!cloud || !cloud->IsEnabled || cloud->CastCloudShadows || cloud->CloudCoverage != 0.25f || cloud->CloudDensity != 0.5f ||
-            cloud->WindSpeed != 12.5f || cloud->LayerBottomAltitude != 3000.0f)
+            cloud->WindSpeed != 12.5f || cloud->LayerBottomAltitude != 3000.0f || cloud->DetailErosionStrength != 1.0f ||
+            cloud->WeatherMapClearThreshold != 0.0f || cloud->VerticalShapeStrength != 0.0f || cloud->AmbientOcclusionStrength != 0.0f)
             return Fail("Migrated cloud settings changed.");
 
         // 다시 저장하면 이전 필드가 남지 않고 그대로 복원된다.

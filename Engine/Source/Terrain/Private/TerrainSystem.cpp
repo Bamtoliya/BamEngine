@@ -130,7 +130,9 @@ namespace
 			const f32 rawMetallic = asset ? asset->GetSettings().Metallic : DefaultLayerMetallic;
 			const f32 roughness = std::isfinite(rawRoughness) ? std::clamp(rawRoughness, 0.04f, 1.0f) : DefaultLayerRoughness;
 			const f32 metallic = std::isfinite(rawMetallic) ? std::clamp(rawMetallic, 0.0f, 1.0f) : DefaultLayerMetallic;
-			const uint32 flags = (ormhTexture ? 1u : 0u) | ((asset && asset->GetSettings().UseTriplanar) ? 2u : 0u);
+			const uint32 flags = (ormhTexture ? 1u : 0u) | ((asset && asset->GetSettings().UseTriplanar) ? 2u : 0u) |
+				((normalTexture && normalTexture->GetFormat() == ETextureFormat::BC5_RG_UNORM) ? 4u : 0u) |
+				((asset && asset->GetSettings().UseStochasticTiling) ? 8u : 0u);
 			draw.layerPbrParams[layer] = vec4(roughness, metallic, normalTexture ? 1.0f : 0.0f, static_cast<f32>(flags));
 		}
 

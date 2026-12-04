@@ -880,6 +880,7 @@ GraphDiagnostic GraphRegistry::RegisterBuiltins()
 			{ "name", Direction::Input, Type::String, std::string{}, {}, "PIN_TEXTURE_NAME", true },
 			{ "rgba", Direction::Output, Type::Float4, {}, {}, "PIN_RGBA" },
 			{ "rgb", Direction::Output, Type::Float3, {}, {}, "PIN_RGB" },
+			{ "normal", Direction::Output, Type::Float3, {}, {}, "PIN_NORMAL" },
 			{ "r", Direction::Output, Type::Float, {}, {}, "PIN_R" },
 			{ "g", Direction::Output, Type::Float, {}, {}, "PIN_G" },
 			{ "b", Direction::Output, Type::Float, {}, {}, "PIN_B" },

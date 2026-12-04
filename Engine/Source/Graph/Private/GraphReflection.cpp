@@ -230,14 +230,27 @@ GraphDiagnostic RegisterFunction(GraphRegistry& graph, const reflection::Functio
 	if (callable) node.Pins.push_back({ "then", Direction::Output, Type::Execution, {}, {}, "PIN_THEN" });
 
 	const auto* existing = graph.Find(node.Type);
+	const bool hasShaderDomain = existing && std::find(existing->Domains.begin(), existing->Domains.end(),
+		EGraphDomain::Shader) != existing->Domains.end();
 	GraphDiagnostic result;
-	if (updateExisting || (existing && existing->Reflection.Kind == EGraphReflectionKind::None &&
-		std::find(existing->Domains.begin(), existing->Domains.end(), EGraphDomain::Shader) != existing->Domains.end()))
+	if (updateExisting || (hasShaderDomain && existing->Reflection.Kind == EGraphReflectionKind::None))
 	{
 		if (existing)
 		{
-			// 셰이더/공통 빌트인 노드에 CPU 실행 리플렉션 바인딩을 결합할 경우, 빌트인의 기존 도메인(예: Shader)을 유지합니다.
 			node.Domains = existing->Domains;
+		}
+		if (hasShaderDomain)
+		{
+			// 공용 노드의 리플렉션에 생략된 기본값은 셰이더 정의에서 가져온다.
+			for (auto& pin : node.Pins)
+			{
+				if (pin.Direction != Direction::Input || !std::holds_alternative<std::monostate>(pin.DefaultValue))
+					continue;
+
+				const auto* previous = graph.FindPin(node.Type, pin.Key);
+				if (previous && previous->Direction == Direction::Input && previous->Type == pin.Type)
+					pin.DefaultValue = previous->DefaultValue;
+			}
 		}
 		result = graph.RegisterOrUpdate(std::move(node));
 	}

@@ -17,20 +17,21 @@ namespace
 	void Expect(bool condition, const char* message,
 		const std::source_location& location = std::source_location::current())
 	{
-		std::cerr << "[EXPECT] Line " << location.line()
-			<< ": " << message << std::endl;
-
 		if (!condition)
+		{
+			std::cerr << "[EXPECT] Line " << location.line() << ": " << message << '\n';
 			throw std::runtime_error(message);
+		}
 	}
 
 	void Accept(const GraphDiagnostic& result,
 		const std::source_location& location = std::source_location::current())
 	{
-		std::cerr << "[ACCEPT] Line " << location.line() << std::endl;
-
 		if (!result.Succeeded())
+		{
+			std::cerr << "[ACCEPT] Line " << location.line() << ": " << result.Message << '\n';
 			throw std::runtime_error(result.Message);
+		}
 	}
 
 	GraphNodeId Add(Graph& graph, const GraphRegistry& registry, const char* type)
@@ -127,7 +128,8 @@ int main()
 			"Material generation changed the resolved color or decimal formatting.");
 
 		// ── 2. 미지원 노드 및 다중 출력 노드 거부 검증 ──
-		const auto unsupported = Add(graph, registry, "Core.Int");
+		Accept(registry.Register({ "Test.UnsupportedShaderNode", { EGraphDomain::Shader }, {}, "Unsupported shader test node" }));
+		const auto unsupported = Add(graph, registry, "Test.UnsupportedShaderNode");
 		Reject(graph, registry, source, EGraphError::UnsupportedCompilation);
 		Accept(graph.RemoveNode(unsupported));
 
@@ -219,9 +221,17 @@ int main()
 				LocaleScope locale;
 				Accept(ShaderGraphCompiler::GenerateGBufferMaterialHlsl(commonGraph, registry, commonSource));
 			}
-			Expect(commonSource.find("floor(((float3(0.00000000e+00f, 0.00000000e+00f, 1.50000000e+00f)).z))") != std::string::npos &&
-				commonSource.find("bool(") != std::string::npos && commonSource.find(" ? (7.50000000e-01f) : (0.00000000e+00f)") != std::string::npos,
-				"Common logic nodes were not emitted as HLSL expressions.");
+			const std::string roughnessPrefix = "float roughness = ";
+			const auto roughnessStart = commonSource.find(roughnessPrefix);
+			Expect(roughnessStart != std::string::npos, "Common logic nodes did not emit a roughness expression.");
+			const auto roughnessEnd = commonSource.find('\n', roughnessStart);
+			const auto roughnessLine = commonSource.substr(roughnessStart, roughnessEnd - roughnessStart);
+			const std::string expectedRoughness =
+				"float roughness = clamp((bool(((((floor((((float3(0.00000000e+00f, 0.00000000e+00f, 1.50000000e+00f)).z)))))"
+				" > (0.00000000e+00f)))) ? (7.50000000e-01f) : (0.00000000e+00f)), 0.04f, 1.0f);";
+			if (roughnessLine != expectedRoughness)
+				std::cerr << "Expected: " << expectedRoughness << "\nActual:   " << roughnessLine << '\n';
+			Expect(roughnessLine == expectedRoughness, "Common logic nodes were not emitted as the expected HLSL expression.");
 		}
 
 		// ── 4. MaterialOutput VS (WorldPositionOffset) 검증 ──
@@ -327,6 +337,14 @@ int main()
 				shader->find("register(s2, space1)") != std::string::npos &&
 				shader->find("SampleGraphTexture2(input.TexCoord1)") != std::string::npos,
 				"Texture sample must use the selected material slot and connected UV in both pixel shaders.");
+		Accept(textureGraph.Connect(registry, { sample, "normal" }, { textureOutput, "normal" }));
+		Accept(ShaderGraphCompiler::GenerateGBufferMaterialHlsl(textureGraph, registry, matPsSource));
+		Accept(ShaderGraphCompiler::GenerateForwardTransparentMaterialHlsl(textureGraph, registry, transparentPsSource));
+		for (const auto* shader : { &matPsSource, &transparentPsSource })
+			Expect(shader->find("SampleGraphTextureNormal2(input.TexCoord1)") != std::string::npos &&
+				shader->find("IsBC5MaterialTexture(gMaterial.materialFlags, 2u)") != std::string::npos &&
+				shader->find("SampleGraphTexture2(input.TexCoord1)") != std::string::npos,
+				"Texture Sample Normal must decode the selected slot without changing raw color sampling.");
 		Accept(textureGraph.SetInputValue(registry, { sample, "slot" }, std::int64_t{ 4 }));
 		Expect(!ShaderGraphCompiler::GenerateGBufferMaterialHlsl(textureGraph, registry, matPsSource).Succeeded(),
 			"Texture sample accepted a slot outside the supported material flags.");

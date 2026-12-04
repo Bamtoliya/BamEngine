@@ -1012,6 +1012,25 @@ int CheckProceduralFoliageAndResnap()
 			return Fail("Generated foliage height did not match flat terrain height.");
 	}
 
+	const uint64 legacyHash = TerrainUtility::ComputeFoliageConfigHash(terrain);
+	terrain.FoliageLayers.front().ScaleDensityByLayerWeight = true;
+	if (TerrainUtility::ComputeFoliageConfigHash(terrain) == legacyHash ||
+		!TerrainUtility::GenerateFoliageInstances(terrain, secondPass) || secondPass.size() != firstPass.size())
+		return Fail("Weighted foliage must invalidate the cache and preserve full density at full weight.");
+
+	const auto fullWeights = terrain.SplatData;
+	for (std::size_t i = 0; i < terrain.SplatData.size(); i += 4)
+	{
+		terrain.SplatData[i] = 191u;
+		terrain.SplatData[i + 1] = 64u;
+	}
+	if (!TerrainUtility::GenerateFoliageInstances(terrain, secondPass) || secondPass.empty() || secondPass.size() >= firstPass.size())
+		return Fail("Weighted foliage must lower density between the minimum and full layer weights.");
+	terrain.FoliageLayers.front().ScaleDensityByLayerWeight = false;
+	if (!TerrainUtility::GenerateFoliageInstances(terrain, secondPass) || secondPass.size() != firstPass.size())
+		return Fail("Turning weighted foliage off must restore the fixed-density placement rule.");
+	terrain.SplatData = fullWeights;
+
 	// L5-2: 지형 높이를 0.75(7.5m)로 올리고 중앙에 Hole을 칠한 뒤 Resnap 검증
 	terrain.IsFoliageDirty = false;
 	std::fill(terrain.HeightData.begin(), terrain.HeightData.end(), 0.75f);

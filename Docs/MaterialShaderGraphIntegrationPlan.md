@@ -196,6 +196,10 @@ GraphPanel.TargetMaterial,"Target Material","대상 머티리얼","현재 그래
 머티리얼 핀에서 우클릭하면 연결할 수 있는 셰이더 노드 추가, 해당 핀의 와이어 해제, 미연결 입력값 복원을 실행할 수 있다. 한 핀의 연결을 해제한 뒤 같은 노드의 다른 핀과 Undo 복원을 확인한다.
 
 ### 6.1 정적 분석 및 안정성 검증
+
+- `Texture Sample`의 `Normal` 출력은 선택한 슬롯의 텍스처를 접선 공간 법선으로 디코딩한다. `Material Output`의 `Normal`에 연결한다. BC5에서는 R·G에서 Z를 복원하고 RGB에서는 XYZ를 직접 읽는다. 기존 `RGB`, `RGBA` 및 개별 채널 출력은 원본 샘플 값을 전달한다.
+
+- 셰이더와 비주얼 스크립트의 공용 노드는 리플렉션 실행 바인딩을 등록할 때 기존 입력 기본값을 이어받는다. `GraphExecutionCheck`는 공용 노드를 로직 그래프에 로드할 수 있는지 검증하고, `ShaderGraphCheck`는 테스트 전용 미지원 노드로 컴파일 거부 경로를 검증한다.
 - `MaterialInterface`에 `m_ShaderGraphPath` 추가 후 기존 머티리얼 JSON 에셋과의 하위 호환성 검증 (필드 누락 시 빈 문자열 기본값 처리).
 - `GraphPanel` 닫힘 및 도메인 전환 시 `MaterialPreviewRenderer::Free()` 정상 호출 및 GPU 리소스 누수 방지 확인.
 

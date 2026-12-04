@@ -2051,6 +2051,25 @@ namespace
 			return targetLayer == 0u ? 1.0f : 0.0f;
 		return static_cast<float>(plane[index * 4u + (targetLayer % 4u)]) / 255.0f;
 	}
+
+	float SampleInterpolatedFoliageLayerWeight(const Engine::TerrainComponent& terrain, uint32 axisCount, float u, float v,
+		uint32 targetLayer)
+	{
+		const float x = std::clamp(u, 0.0f, 1.0f) * terrain.Resolution;
+		const float z = std::clamp(v, 0.0f, 1.0f) * terrain.Resolution;
+		const auto x0 = static_cast<uint32>(x);
+		const auto z0 = static_cast<uint32>(z);
+		const uint32 x1 = (std::min)(x0 + 1u, terrain.Resolution);
+		const uint32 z1 = (std::min)(z0 + 1u, terrain.Resolution);
+		const std::size_t row0 = static_cast<std::size_t>(z0) * axisCount;
+		const std::size_t row1 = static_cast<std::size_t>(z1) * axisCount;
+		const float tx = x - static_cast<float>(x0);
+		const float nearWeight = glm::mix(SampleFoliageLayerWeight(terrain, axisCount, row0 + x0, targetLayer),
+			SampleFoliageLayerWeight(terrain, axisCount, row0 + x1, targetLayer), tx);
+		const float farWeight = glm::mix(SampleFoliageLayerWeight(terrain, axisCount, row1 + x0, targetLayer),
+			SampleFoliageLayerWeight(terrain, axisCount, row1 + x1, targetLayer), tx);
+		return glm::mix(nearWeight, farWeight, z - static_cast<float>(z0));
+	}
 }
 
 Mesh* TerrainUtility::CreateFoliageCardMesh(ETerrainFoliageCardPreset preset)
@@ -2177,6 +2196,7 @@ uint64 TerrainUtility::ComputeFoliageConfigHash(const TerrainComponent& terrain)
 		mix(&layer.LodCrossFadeDistance, sizeof(layer.LodCrossFadeDistance));
 		mix(&layer.TargetTerrainLayer, sizeof(layer.TargetTerrainLayer));
 		mix(&layer.MinLayerWeight, sizeof(layer.MinLayerWeight));
+		mix(&layer.ScaleDensityByLayerWeight, sizeof(layer.ScaleDensityByLayerWeight));
 		mix(&layer.Density, sizeof(layer.Density));
 		mix(&layer.MinHeight, sizeof(layer.MinHeight));
 		mix(&layer.MaxHeight, sizeof(layer.MaxHeight));
@@ -2249,8 +2269,19 @@ bool TerrainUtility::GenerateFoliageInstances(const TerrainComponent& terrain, s
 				const std::size_t index = FoliageSampleIndex(terrain, axisCount, u, v);
 				if (IsFoliageBlockedByAttribute(terrain, axisCount, index))
 					continue;
-				if (SampleFoliageLayerWeight(terrain, axisCount, index, rule.TargetTerrainLayer) < minWeight)
+				const f32 weight = rule.ScaleDensityByLayerWeight
+					? SampleInterpolatedFoliageLayerWeight(terrain, axisCount, u, v, rule.TargetTerrainLayer)
+					: SampleFoliageLayerWeight(terrain, axisCount, index, rule.TargetTerrainLayer);
+				if (weight < minWeight)
 					continue;
+				if (rule.ScaleDensityByLayerWeight && minWeight < 1.0f)
+				{
+					const f32 keepProbability = (weight - minWeight) / (1.0f - minWeight);
+					// Yaw consumes the low half of this hash. Using the other half keeps position and yaw stable when toggled.
+					const f32 densitySample = static_cast<f32>(h1 >> 16u) / 65536.0f;
+					if (densitySample >= keepProbability)
+						continue;
+				}
 
 				f32 normH = 0.0f, slopeDeg = 0.0f;
 				vec3 localNormal(0.0f, 1.0f, 0.0f);

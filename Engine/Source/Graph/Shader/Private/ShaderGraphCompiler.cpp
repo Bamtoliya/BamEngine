@@ -148,14 +148,23 @@ namespace
 	std::string BuildGraphTextureHlsl(const Graph& graph, bool declareDiffuse = false)
 	{
 		std::array<bool, GraphTextureSlotCount> slots{};
+		std::array<bool, GraphTextureSlotCount> normalSlots{};
+		const auto links = graph.GetLinks();
 		for (const auto& node : graph.GetNodes())
 		{
 			if (node.Type != "Shader.TextureSample") continue;
 			const int slot = GraphTextureSlot(node);
-			if (slot >= 0) slots[slot] = true;
+			if (slot < 0) continue;
+			slots[slot] = true;
+			normalSlots[slot] |= std::any_of(links.begin(), links.end(), [&](const GraphLink& link)
+			{
+				return link.From.Node == node.Id && link.From.Pin == "normal";
+			});
 		}
 
 		std::ostringstream out;
+		if (std::any_of(normalSlots.begin(), normalSlots.end(), [](bool used) { return used; }))
+			out << "#include \"shading_flags.hlsli\"\n#include \"normalMapDecode.hlsli\"\n";
 		if (declareDiffuse || slots[0]) out << DiffuseTextureDeclaration;
 		for (int slot = 0; slot < GraphTextureSlotCount; ++slot)
 		{
@@ -171,6 +180,13 @@ namespace
 			out << "float4 SampleGraphTexture" << slot << "(float2 uv)\n{\n"
 				<< "\tif ((gMaterial.materialFlags & " << (1u << slot) << "u) == 0u) return float4(1, 1, 1, 1);\n"
 				<< "\treturn " << texture << ".Sample(" << sampler << ", uv);\n}\n";
+			if (normalSlots[slot])
+			{
+				out << "float3 SampleGraphTextureNormal" << slot << "(float2 uv)\n{\n"
+					<< "\tif ((gMaterial.materialFlags & " << (1u << slot) << "u) == 0u) return float3(0, 0, 1);\n"
+					<< "\treturn DecodeTangentNormal(" << texture << ".Sample(" << sampler << ", uv).xyz, "
+					<< "IsBC5MaterialTexture(gMaterial.materialFlags, " << slot << "u));\n}\n";
+			}
 		}
 		return out.str();
 	}
@@ -567,6 +583,12 @@ namespace
 				if (expectedType != EGraphPinType::Float3)
 					return { EGraphError::UnsupportedCompilation, outputPin.Node, outputPin.Pin, 0, "GRAPH_ERROR_SHADER_UNSUPPORTED_NODE" };
 				outExpression = "(" + sampleCall + ").rgb";
+			}
+			else if (outputPin.Pin == "normal")
+			{
+				if (expectedType != EGraphPinType::Float3)
+					return { EGraphError::UnsupportedCompilation, outputPin.Node, outputPin.Pin, 0, "GRAPH_ERROR_SHADER_UNSUPPORTED_NODE" };
+				outExpression = "SampleGraphTextureNormal" + std::to_string(slot) + "(" + uv + ")";
 			}
 			else if (outputPin.Pin == "r")
 			{
