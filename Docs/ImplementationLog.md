@@ -2,6 +2,22 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-05] 빌드 및 패키징 파이프라인 3단계 (`BuildTarget` 표·증분 스테이징·Web Preview 내보내기)
+
+- **1단계(`BuildTarget` 표 및 플랫폼/Shipping 영속화)**: `Editor/Source/Build/Public/BuildTarget.h`에 `windows-x64`·`web-preview`·`linux-x64`·`macos-arm64`용 `constexpr` 데이터 테이블을 신설하고, `ProjectDescriptor`의 `ProjectModuleBuildVariant`(`Platform`/`ModuleExtension`), `ClientBuildJob`, `ClientPackage`의 Windows 고정 리터럴을 표 참조로 치환했다. `BuildProfileWorkspace`에 `BuildPlatform`·`ShippingBuild` 필드를 추가하고 `BuildProfilePanel`의 빌드 대상 콤보박스와 `Editor.BuildProfile.csv` 로캘 키 5종을 연결했다.
+- **2단계(증분 스테이징)**: `ClientPackage.cpp`에 `IncrementalStagingStats`와 `TryReusePreviousFileHardlink()`를 추가해 동일 출력 폴더 재내보내기 시 크기·수정 시각이 일치하는 불변 리소스(셰이더·텍스처·모델·오디오·지형·폰트)를 `CreateHardLinkW`로 재사용(실패 시 `CopyFileW` 폴백, `.json` 설정 파일은 항상 독립 복사)하고 `[Package inventory]` 로그에 재사용·복사 통계를 출력하도록 했다.
+- **3단계(`Web (Preview)` 내보내기 배관)**: `Client/Web/CMakeLists.txt`에 `BAM_WEB_PROJECT_ROOT` 캐시 옵션과 `InputActions.json` 존재 가드를 추가하고, `ClientBuildJob`에 `target.IsWebPreview` 분기(`Client/Web` CMake 구성 → `site/` 생성 → 지정 폴더 복사 + `.bam-web-preview` 마커 + 로컬 서버 실행 안내) 및 `ClientPackage`의 기존 Web Preview 패키지 덮어쓰기 인식을 연결했다.
+- **검증 상태**: 사용자 `Engine`/`Editor` 빌드 통과 확인 완료. 에디터 재시작 후 플랫폼/Shipping 복원, 2회 연속 내보내기 시 증분 스테이징 하드링크 적중률, Web Preview 내보내기 및 로컬 HTTP 서버 구동은 실환경 수동 검증 대기.
+
+### [2026-12-05] AI 의사결정 A1: Blackboard·Task 인터페이스·MoveTo/Wait
+
+- 계획: [AIDecisionPlan.md](AIDecisionPlan.md) A1. 새 기능 폴더 `Engine/Source/AI`(GLOB·Public 자동 include로 CMake 수정 없음).
+- `AIBlackboard`: Bool/Int/Float/Vec3/Entity typed 키. 중복 키·타입 불일치·누락 키의 쓰기/읽기를 거부하고 `Warn` 로그를 남긴다. `GetKeyType`(경고 없는 타입 조회), `GetValidEntity`(삭제된 엔티티는 `entt::null`).
+- `AITask`/`AICondition`(`AITask.h`): `Enter`/`Tick`(Running·Success·Failure)/`Exit`/`Abort`(기본은 Exit). Task 객체가 엔티티별 런타임 인스턴스이며, Exit/Abort 1회 호출은 실행기(A2 이후) 책임이다.
+- `AIMoveToTask`: Vec3 또는 Entity 키로 `NavAgentComponent::SetDestination`. Entity 대상은 0.5m 이상 이동 시 재설정. 키 누락·대상 삭제·NavAgent 비활성·`movementFailed`·외부 `Stop()`은 Failure, 이동 중 Exit/Abort는 `Stop()`. `AIWaitTask`: 경과 시간 누적.
+- 검사: `Engine/examples/AIDecisionCheck.cpp`(`Checks.cmake` 목록 등록) — Blackboard 타입 규칙·삭제 엔티티, Wait 재시작, MoveTo 도착·Abort 정지·실패 경로 3종.
+- **검증 상태**: 미검증. AI는 빌드·테스트를 실행하지 않았다. 사용자 실행 대기: `cmake --preset x64-ninja-debug` 재구성 후 `cmake --build --preset x64-ninja-debug --target Engine AIDecisionCheck`, `ctest --test-dir out/build/x64-ninja-debug -R "^AIDecisionCheck$" --output-on-failure`.
+
 ### [2026-12-05] Render Graph 실행 기본값 ON 승격 및 멀티 뷰포트 레지스트리·뷰어 선택기 추가
 
 - `DeferredProfilePasses`의 `RG 실행 (A/B)` 기본값을 `true`로 승격하고, 단일 인스턴스 포인터를 `g_ActiveDeferredProfiles` 멀티 뷰 레지스트리로 확장했다(`GetActiveViewNames`, `GetCompiledGraphSnapshotForView`, `GetGpuTransientCachedCountForView`).

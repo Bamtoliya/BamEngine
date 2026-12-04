@@ -3,6 +3,11 @@ BuildProfile,Open,Build and Package…,빌드 및 패키징…
 BuildProfile,Title,Build and Package,빌드 및 패키징
 BuildProfile,Target,Build Target,빌드 대상
 BuildProfile,WindowsRelease,Windows x64 / Release,Windows x64 / Release
+BuildProfile,TargetWindowsX64,Windows x64 (D3D12),Windows x64 (D3D12)
+BuildProfile,TargetWebPreview,Web (WebGPU Preview),Web (WebGPU 프리뷰)
+BuildProfile,TargetLinuxX64,Linux x64 (Vulkan),Linux x64 (Vulkan)
+BuildProfile,TargetMacOSArm64,macOS arm64,macOS arm64
+BuildProfile,TargetUnsupported,Not supported on this host,현재 OS에서 미지원
 BuildProfile,Format,Output Format,출력 형식
 BuildProfile,Folder,Folder,폴더
 BuildProfile,RenderPipelineProfile,Render Pipeline Profile,렌더 파이프라인 프로필

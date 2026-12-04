@@ -1,4 +1,5 @@
 ﻿#include "BuildProfilePanel.h"
+#include "BuildTarget.h"
 #include "EditorSettingsService.h"
 #include "FileDialogs.h"
 #include "Functions.h"
@@ -49,6 +50,9 @@ EResult BuildProfilePanel::OnInitialize(void*)
         m_PackageDirectoryName = profile.PackageDirectoryName;
     if (!profile.ProgramName.empty())
         m_ProgramName = profile.ProgramName;
+    if (!profile.BuildPlatform.empty())
+        m_BuildTargetId = std::string(FindBuildTarget(profile.BuildPlatform).Id);
+    m_ShippingBuild = profile.ShippingBuild;
     return EResult::Success;
 }
 
@@ -261,7 +265,8 @@ void BuildProfilePanel::SaveSelection()
 
     const BuildProfileWorkspace profile{
         scene, std::string(output.begin(), output.end()),
-        m_PackageDirectoryName, m_ProgramName, m_AdditionalScenes, m_AdditionalAssets
+        m_PackageDirectoryName, m_ProgramName, m_AdditionalScenes, m_AdditionalAssets,
+        m_BuildTargetId, m_ShippingBuild
     };
     if (EditorSettingsService::Get().SetBuildProfileWorkspace(profile) != EEditorSettingsSaveStatus::Saved)
     {
@@ -361,7 +366,7 @@ void BuildProfilePanel::DrawHeaderBar()
     buildClientOpt.Enabled = !running;
     if (EditorUI::TextButton("BuildClient", "BuildProfile.BuildClient", buildClientOpt))
     {
-        m_ClientBuild.Start(projectRoot, std::nullopt, m_ShippingBuild);
+        m_ClientBuild.Start(projectRoot, std::nullopt, m_ShippingBuild, m_BuildTargetId);
         m_ScrollBuildLogToEnd = true;
         m_BuildLogText.clear();
         m_ActiveCategory = EBuildProfileCategory::BuildLog;
@@ -382,6 +387,7 @@ void BuildProfilePanel::DrawHeaderBar()
             request.AdditionalAssets = m_AdditionalAssets;
             request.PackAssetsIntoBamPak = m_PackAssetsIntoBamPak;
             request.OnlyReferencedAssets = m_OnlyReferencedAssets;
+            request.TargetId = m_BuildTargetId;
             request.Shipping = m_ShippingBuild;
             request.Destination = InspectClientPackageDestination(projectRoot, request);
             if (request.Destination.ExistingPackage)
@@ -655,7 +661,8 @@ void BuildProfilePanel::DrawPackagingCategory()
         EditorUI::PropertyLabel(LOCAL_CSTR("BuildProfile.ShippingBuild"), LOCAL_CSTR("BuildProfile.ShippingBuildTooltip"));
         EditorUI::PropertyValue();
         ImGui::BeginDisabled(running);
-        ImGui::Checkbox(LOCAL_LABEL("BuildProfile.ShippingBuildCheckbox").c_str(), &m_ShippingBuild);
+        if (ImGui::Checkbox(LOCAL_LABEL("BuildProfile.ShippingBuildCheckbox").c_str(), &m_ShippingBuild))
+            SaveSelection();
         ImGui::EndDisabled();
 
         EditorUI::PropertyLabel(LOCAL_CSTR("BuildProfile.OnlyReferencedAssets"), LOCAL_CSTR("BuildProfile.OnlyReferencedAssetsTooltip"));
@@ -904,7 +911,30 @@ void BuildProfilePanel::DrawPackagingOptions()
     if (EditorUI::BeginPropertyTable("##PackagingOptions"))
     {
         EditorUI::PropertyRow("BuildProfile.Target");
-        ImGui::TextUnformatted(LOCAL_CSTR("BuildProfile.WindowsRelease"));
+        ImGui::BeginDisabled(running);
+        const auto& currentTarget = FindBuildTarget(m_BuildTargetId);
+        ImGui::SetNextItemWidth(-1.0f);
+        if (ImGui::BeginCombo("##BuildTargetCombo", LOCAL_CSTR(std::string(currentTarget.LocaleKey).c_str())))
+        {
+            for (const auto& target : GetAllBuildTargets())
+            {
+                const bool selected = (target.Id == m_BuildTargetId);
+                ImGui::BeginDisabled(!target.IsSupportedOnCurrentHost);
+                std::string label = LOCAL(std::string(target.LocaleKey).c_str());
+                if (!target.IsSupportedOnCurrentHost)
+                    label += " (" + LOCAL("BuildProfile.TargetUnsupported") + ")";
+                if (ImGui::Selectable(label.c_str(), selected))
+                {
+                    m_BuildTargetId = std::string(target.Id);
+                    SaveSelection();
+                }
+                if (selected)
+                    ImGui::SetItemDefaultFocus();
+                ImGui::EndDisabled();
+            }
+            ImGui::EndCombo();
+        }
+        ImGui::EndDisabled();
 
         EditorUI::PropertyRow("BuildProfile.RenderPipelineProfile");
         const auto& profile = EditorSettingsService::Get().GetProjectSettings().RenderPipelineProfilePath;
@@ -1200,7 +1230,7 @@ void BuildProfilePanel::StartExport(ClientPackageRequest request)
     const auto& settings = EditorSettingsService::Get();
     m_LastPakSummary.reset();
     m_LastPakSummaryDirectory.clear();
-    m_ClientBuild.Start(settings.GetProjectRoot(), std::move(request), m_ShippingBuild);
+    m_ClientBuild.Start(settings.GetProjectRoot(), std::move(request), m_ShippingBuild, m_BuildTargetId);
     m_ScrollBuildLogToEnd = true;
     m_BuildLogText.clear();
 }

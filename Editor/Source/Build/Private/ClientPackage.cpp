@@ -1,6 +1,7 @@
 ﻿#include "ClientPackage.h"
 
 #include "AssetReferenceValidator.h"
+#include "BuildTarget.h"
 #include "ClientBuildJob.h"
 #include "Config.h"
 #include "DeferredProfilePasses.h"
@@ -71,40 +72,36 @@ namespace
         }
     }
 
-    constexpr const wchar_t* CoreRuntimeBinaries[] = {
-        L"Client.exe", L"Engine.dll", L"SDL3.dll", L"fmod.dll",
-        L"fmt.dll", L"lz4.dll", L"lua.dll"
-    };
     constexpr auto PackageMarker = L".bam-client-package";
 
     bool IsValidWindowsName(const std::wstring& name, std::size_t maxLength);
 
     std::vector<std::pair<fs::path, fs::path>> CollectRuntimeBinarySources(
         const fs::path& projectRoot, const fs::path& binDirectory, const fs::path& executableName,
-        bool shipping, fs::path& outProjectFileToStage)
+        bool shipping, const Editor::BuildTarget& target, fs::path& outProjectFileToStage)
     {
         std::vector<std::pair<fs::path, fs::path>> binaries;
-        const auto addBinary = [&](const fs::path& source, const fs::path& target)
+        const auto addBinary = [&](const fs::path& source, const fs::path& targetPath)
         {
             if (!fs::is_regular_file(source))
                 throw std::runtime_error("Required binary is missing: " + Engine::Unicode::WideToUtf8(source.wstring()));
 
             for (const auto& [existingSource, existingTarget] : binaries)
             {
-                if (CompareStringOrdinal(existingTarget.c_str(), -1, target.c_str(), -1, TRUE) != CSTR_EQUAL)
+                if (CompareStringOrdinal(existingTarget.c_str(), -1, targetPath.c_str(), -1, TRUE) != CSTR_EQUAL)
                     continue;
                 if (fs::equivalent(existingSource, source))
                     return;
                 throw std::runtime_error(fmt::format("Conflicting package DLL sources for '{}': '{}' and '{}'.",
-                    Engine::Unicode::WideToUtf8(target.wstring()), Engine::Unicode::WideToUtf8(existingSource.wstring()),
+                    Engine::Unicode::WideToUtf8(targetPath.wstring()), Engine::Unicode::WideToUtf8(existingSource.wstring()),
                     Engine::Unicode::WideToUtf8(source.wstring())));
             }
-            binaries.emplace_back(source, target);
+            binaries.emplace_back(source, targetPath);
         };
 
-        for (const auto* name : CoreRuntimeBinaries)
+        for (const auto* name : target.CoreRuntimeBinaries)
         {
-            const auto targetName = std::wstring_view(name) == L"Client.exe" ? executableName : fs::path(name);
+            const auto targetName = std::wstring_view(name) == target.ClientBinaryName ? executableName : fs::path(name);
             addBinary(binDirectory / name, targetName);
         }
 
@@ -213,8 +210,10 @@ namespace
             const DWORD value = GetFileAttributesW((directory / relative).c_str());
             return value != INVALID_FILE_ATTRIBUTES && (value & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) == 0;
         };
-        if ((!regularFile(PackageMarker) && !regularFile(L"Client.exe")) ||
-            !regularFile(L"Engine.dll") || !regularFile(L"Config/Project.json"))
+        const bool isWebPreviewPackage = regularFile(L".bam-web-preview") && regularFile(L"index.html");
+        const bool isClientPackage = (regularFile(PackageMarker) || regularFile(L"Client.exe")) &&
+            regularFile(L"Engine.dll") && regularFile(L"Config/Project.json");
+        if (!isClientPackage && !isWebPreviewPackage)
             throw std::runtime_error("The existing folder is not a BamEngine Client package: " + DisplayPath(directory));
 
         const HANDLE handle = CreateFileW(directory.c_str(), FILE_READ_ATTRIBUTES,
@@ -446,7 +445,46 @@ namespace
         std::uintmax_t Size = 0;
     };
 
-    void CopyFileTasksParallel(const std::vector<FileCopyTask>& tasks)
+    struct IncrementalStagingStats
+    {
+        std::atomic<std::uint64_t> ReusedFiles{ 0 };
+        std::atomic<std::uint64_t> ReusedBytes{ 0 };
+        std::atomic<std::uint64_t> CopiedFiles{ 0 };
+        std::atomic<std::uint64_t> CopiedBytes{ 0 };
+    };
+
+    bool IsImmutableHardlinkableResource(const fs::path& path)
+    {
+        const auto ext = Engine::ToLowerWStr(path.extension().wstring());
+        return ext == L".cso" || ext == L".spv" || ext == L".wgsl" || ext == L".dds" || ext == L".png" ||
+            ext == L".jpg" || ext == L".jpeg" || ext == L".hdr" || ext == L".tga" || ext == L".bmp" ||
+            ext == L".glb" || ext == L".gltf" || ext == L".fbx" || ext == L".obj" || ext == L".bammodel" ||
+            ext == L".wav" || ext == L".ogg" || ext == L".mp3" || ext == L".flac" ||
+            ext == L".bamterrain" || ext == L".ttf" || ext == L".otf";
+    }
+
+    bool TryReusePreviousFileHardlink(const fs::path& source, const fs::path& previousCandidate, const fs::path& target, std::uint64_t sourceSize)
+    {
+        if (!IsImmutableHardlinkableResource(source))
+            return false;
+
+        std::error_code ec;
+        if (!fs::is_regular_file(previousCandidate, ec) || ec)
+            return false;
+        if (fs::file_size(previousCandidate, ec) != sourceSize || ec)
+            return false;
+
+        const auto srcTime = fs::last_write_time(source, ec);
+        if (ec) return false;
+        const auto prevTime = fs::last_write_time(previousCandidate, ec);
+        if (ec || prevTime != srcTime)
+            return false;
+
+        return CreateHardLinkW(target.c_str(), previousCandidate.c_str(), nullptr) != FALSE;
+    }
+
+    void CopyFileTasksParallel(const std::vector<FileCopyTask>& tasks,
+        const fs::path* previousRoot = nullptr, IncrementalStagingStats* stats = nullptr)
     {
         if (tasks.empty())
             return;
@@ -471,13 +509,27 @@ namespace
             if (start >= end)
                 break;
 
-            workers.emplace_back([&tasks, start, end, &copyError, &failedSource, &failedTarget, &errorMutex]() {
+            workers.emplace_back([&tasks, start, end, previousRoot, stats, &copyError, &failedSource, &failedTarget, &errorMutex]() {
                 for (size_t i = start; i < end; ++i)
                 {
                     if (copyError.load(std::memory_order_relaxed) != ERROR_SUCCESS)
                         return;
 
                     const auto& task = tasks[i];
+                    if (previousRoot && !previousRoot->empty())
+                    {
+                        const auto prevCandidate = *previousRoot / task.Relative;
+                        if (TryReusePreviousFileHardlink(task.Source, prevCandidate, task.Target, task.Size))
+                        {
+                            if (stats)
+                            {
+                                stats->ReusedFiles.fetch_add(1, std::memory_order_relaxed);
+                                stats->ReusedBytes.fetch_add(task.Size, std::memory_order_relaxed);
+                            }
+                            continue;
+                        }
+                    }
+
                     if (!CopyFileW(task.Source.c_str(), task.Target.c_str(), FALSE))
                     {
                         const DWORD err = GetLastError();
@@ -489,6 +541,12 @@ namespace
                             failedTarget = task.Target;
                         }
                         return;
+                    }
+
+                    if (stats)
+                    {
+                        stats->CopiedFiles.fetch_add(1, std::memory_order_relaxed);
+                        stats->CopiedBytes.fetch_add(task.Size, std::memory_order_relaxed);
                     }
                 }
                 });
@@ -634,7 +692,8 @@ namespace
 
     void StageSelectedResources(const fs::path& sourceRoot, const fs::path& targetRoot,
         const std::vector<fs::path>& selectedFiles, PackageResourceInventory& inventory,
-        std::set<fs::path, PackageResourceInventory::PathLess>& outStagedRelatives)
+        std::set<fs::path, PackageResourceInventory::PathLess>& outStagedRelatives,
+        const fs::path* previousRoot = nullptr, IncrementalStagingStats* stats = nullptr)
     {
         fs::create_directories(targetRoot);
         std::vector<FileCopyTask> tasks;
@@ -660,7 +719,7 @@ namespace
         for (const auto& dir : dirsToCreate)
             fs::create_directories(dir);
 
-        CopyFileTasksParallel(tasks);
+        CopyFileTasksParallel(tasks, previousRoot, stats);
 
         for (const auto& task : tasks)
             inventory.Record(task.Relative, task.Size);
@@ -702,7 +761,7 @@ namespace
     }
 
     void CopyRuntimeResources(const fs::path& sourceRoot, const fs::path& targetRoot, PackageResourceInventory& inventory,
-        bool includeProjectCatalogs = false)
+        bool includeProjectCatalogs = false, const fs::path* previousRoot = nullptr, IncrementalStagingStats* stats = nullptr)
     {
         fs::create_directories(targetRoot);
         std::vector<FileCopyTask> tasks;
@@ -741,7 +800,7 @@ namespace
         for (const auto& dir : dirsToCreate)
             fs::create_directories(dir);
 
-        CopyFileTasksParallel(tasks);
+        CopyFileTasksParallel(tasks, previousRoot, stats);
 
         for (const auto& task : tasks)
             inventory.Record(task.Relative, task.Size);
@@ -1584,9 +1643,11 @@ namespace Editor
                 "Explicit runtime asset: {}\n", uri));
         }
 
-        const auto executableName = Engine::Utf8ToPath(request.ProgramName + ".exe");
+        const auto& buildTarget = Editor::FindBuildTarget(request.TargetId);
+        const auto executableName = Engine::Utf8ToPath(request.ProgramName + std::string(buildTarget.ExecutableExtension));
         fs::path projectFileToStage;
-        const auto runtimeBinarySources = CollectRuntimeBinarySources(projectRoot, binDirectory, executableName, request.Shipping, projectFileToStage);
+        const auto runtimeBinarySources = CollectRuntimeBinarySources(
+            projectRoot, binDirectory, executableName, request.Shipping, buildTarget, projectFileToStage);
         const auto startupSceneRelative = RelativeToInput(scene, assetRoot);
         PackageProfile packageProfile;
         PackageStartupPipeline startupPipeline;
@@ -1638,6 +1699,11 @@ namespace Editor
         const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
         const auto staging = destination.parent_path() / (L".bam-staging-" + std::to_wstring(suffix));
         const auto backup = destination.parent_path() / (L".bam-previous-" + std::to_wstring(suffix));
+        const bool canReusePrevious = request.Destination.ExistingPackage.has_value();
+        const fs::path prevAssetsDir = canReusePrevious ? (destination / "Assets") : fs::path{};
+        const fs::path prevEngineDir = canReusePrevious ? (destination / "Engine" / "Resources") : fs::path{};
+        const fs::path prevMountsDir = canReusePrevious ? (destination / "Mounts") : fs::path{};
+        IncrementalStagingStats incrementalStats;
         if (!fs::create_directory(staging))
             throw std::runtime_error("Could not create a fresh staging folder: " + DisplayPath(staging));
 
@@ -1697,10 +1763,12 @@ namespace Editor
 
             emit(PackageText(messages, "BuildProfile.PackageStagingReferencedAssets",
                 "Staging referenced project assets (dependency-based, parallel)...\n"));
-            StageSelectedResources(assetRoot, stagedAssets, selectedProjectFiles, projectInventory, stagedProjectRelatives);
+            StageSelectedResources(assetRoot, stagedAssets, selectedProjectFiles, projectInventory, stagedProjectRelatives,
+                canReusePrevious ? &prevAssetsDir : nullptr, &incrementalStats);
             emit(PackageText(messages, "BuildProfile.PackageStagingRequiredEngine",
                 "Staging required engine resources (dependency-based, parallel)...\n"));
-            StageSelectedResources(engineRoot, stagedEngine, selectedEngineFiles, engineInventory, stagedEngineRelatives);
+            StageSelectedResources(engineRoot, stagedEngine, selectedEngineFiles, engineInventory, stagedEngineRelatives,
+                canReusePrevious ? &prevEngineDir : nullptr, &incrementalStats);
 
             if (!selectedMountFiles.empty())
             {
@@ -1723,7 +1791,7 @@ namespace Editor
                 }
                 for (const auto& dir : mountDirs)
                     fs::create_directories(dir);
-                CopyFileTasksParallel(mountTasks);
+                CopyFileTasksParallel(mountTasks, canReusePrevious ? &prevMountsDir : nullptr, &incrementalStats);
                 for (const auto& task : mountTasks)
                     mountInventory.Record(task.Relative, task.Size);
             }
@@ -1735,10 +1803,12 @@ namespace Editor
         {
             emit(PackageText(messages, "BuildProfile.PackageStagingAllAssets",
                 "Staging project assets (full scan, parallel)...\n"));
-            CopyRuntimeResources(assetRoot, stagedAssets, projectInventory, true);
+            CopyRuntimeResources(assetRoot, stagedAssets, projectInventory, true,
+                canReusePrevious ? &prevAssetsDir : nullptr, &incrementalStats);
             emit(PackageText(messages, "BuildProfile.PackageStagingAllEngine",
                 "Staging engine resources (full scan, parallel)...\n"));
-            CopyRuntimeResources(engineRoot, stagedEngine, engineInventory);
+            CopyRuntimeResources(engineRoot, stagedEngine, engineInventory, false,
+                canReusePrevious ? &prevEngineDir : nullptr, &incrementalStats);
         }
 
         const auto ensureStaged = [&](const fs::path& source)
@@ -1907,6 +1977,9 @@ namespace Editor
         }
 
         output += PackageText(messages, "BuildProfile.PackageInventorySection", "\n[Package inventory]\n");
+        output += fmt::format("Incremental staging: reused {} file(s) ({} bytes) via hardlink, copied {} file(s) ({} bytes).\n",
+            incrementalStats.ReusedFiles.load(), incrementalStats.ReusedBytes.load(),
+            incrementalStats.CopiedFiles.load(), incrementalStats.CopiedBytes.load());
         output += request.OnlyReferencedAssets
             ? PackageText(messages, "BuildProfile.PackageSelectivePolicy",
                 "Current collection policy: dependency-based selective packaging. Listed paths are examples.\n")

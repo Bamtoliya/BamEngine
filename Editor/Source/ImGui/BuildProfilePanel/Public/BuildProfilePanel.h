@@ -67,6 +67,7 @@ private:
     std::filesystem::path m_OutputDirectory;
     std::string m_PackageDirectoryName = ClientPackageRequest::DefaultDirectoryName;
     std::string m_ProgramName = ClientPackageRequest::DefaultProgramName;
+    std::string m_BuildTargetId = "windows-x64";
     bool m_PackAssetsIntoBamPak = false;
     bool m_OnlyReferencedAssets = true;
     bool m_ShippingBuild = false;

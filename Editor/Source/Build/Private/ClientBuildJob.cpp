@@ -1,4 +1,5 @@
 ﻿#include "ClientBuildJob.h"
+#include "BuildTarget.h"
 #include "ClientPackage.h"
 #include "Functions.h"
 #include "PlatformPath.h"
@@ -15,6 +16,7 @@
 #include <windows.h>
 #include <chrono>
 #include <exception>
+#include <fstream>
 #include <memory>
 #include <utility>
 
@@ -152,7 +154,8 @@ namespace Editor
         m_LiveOutput.append(text);
     }
 
-    void ClientBuildJob::Start(const std::filesystem::path& projectRoot, std::optional<ClientPackageRequest> package, bool shipping)
+    void ClientBuildJob::Start(const std::filesystem::path& projectRoot, std::optional<ClientPackageRequest> package,
+        bool shipping, std::string targetId)
     {
         if (m_Status == Status::Running)
             return;
@@ -169,14 +172,18 @@ namespace Editor
         m_IsExport = package.has_value();
         m_IsFinished.store(false, std::memory_order_relaxed);
 
+        if (package && !package->TargetId.empty())
+            targetId = package->TargetId;
+
         try
         {
-            auto input = package ? PrepareClientPackageInput(projectRoot, *package) : ClientPackageInput{};
-            m_WorkerThread = std::thread([this, projectRoot, shipping, package = std::move(package), input = std::move(input)] {
+            const auto& target = FindBuildTarget(targetId);
+            auto input = (package && !target.IsWebPreview) ? PrepareClientPackageInput(projectRoot, *package) : ClientPackageInput{};
+            m_WorkerThread = std::thread([this, projectRoot, shipping, targetId = std::move(targetId), package = std::move(package), input = std::move(input)] {
                 Result res;
                 try
                 {
-                    res = Build(projectRoot, package, input, shipping, [this](std::string_view text) { AppendOutput(text); });
+                    res = Build(projectRoot, package, input, shipping, targetId, [this](std::string_view text) { AppendOutput(text); });
                 }
                 catch (const std::exception& error)
                 {
@@ -244,7 +251,7 @@ namespace Editor
         m_IsFinished.store(false, std::memory_order_relaxed);
     }
 
-    ClientBuildJob::Result ClientBuildJob::Build(const std::filesystem::path& projectRoot, const std::optional<ClientPackageRequest>& package, const ClientPackageInput& input, bool shipping, OutputCallback onOutput)
+    ClientBuildJob::Result ClientBuildJob::Build(const std::filesystem::path& projectRoot, const std::optional<ClientPackageRequest>& package, const ClientPackageInput& input, bool shipping, const std::string& targetId, OutputCallback onOutput)
     {
         struct SdlTlsCleanup
         {
@@ -253,6 +260,13 @@ namespace Editor
         const SdlTlsCleanup tlsCleanup{};
 
         Result result;
+        const auto& target = FindBuildTarget(targetId);
+
+        if (!target.IsSupportedOnCurrentHost)
+        {
+            result.ErrorMessage = fmt::format("Build target '{}' is not supported on this host OS.", target.Id);
+            return result;
+        }
 
         const auto engineRoot = Engine::PlatformPath::GetEngineRoot();
 
@@ -266,16 +280,111 @@ namespace Editor
 
         const auto workingDirectory = Engine::Unicode::WideToUtf8(engineRoot.wstring());
 
-        const auto engineBuildPath = engineRoot / "out" / "build" / (shipping ? "x64-client-shipping" : "x64-client-release");
+        const std::string buildDirName(shipping ? target.BuildDirShipping : target.BuildDirRelease);
+        const auto engineBuildPath = engineRoot / "out" / "build" / buildDirName;
 
         const auto buildDirectory = Engine::Unicode::WideToUtf8(engineBuildPath.wstring());
+
+        if (target.IsWebPreview)
+        {
+            const auto webSourceDir = Engine::Unicode::WideToUtf8((engineRoot / "Client" / "Web").wstring());
+            const auto projectRootArg = "-DBAM_WEB_PROJECT_ROOT=" + Engine::Unicode::WideToUtf8(projectRoot.wstring());
+            std::string startupSceneArg;
+            if (package && !package->StartupScene.empty())
+            {
+                std::error_code ec;
+                const auto assetRoot = Engine::PlatformPath::GetProjectAssetRoot();
+                const auto relScene = std::filesystem::relative(package->StartupScene, assetRoot, ec);
+                if (!ec && !relScene.empty())
+                    startupSceneArg = "-DBAM_WEB_STARTUP_SCENE=" + Engine::Unicode::WideToUtf8(relScene.generic_wstring());
+            }
+
+            std::vector<const char*> webArgs = {
+                cmake.c_str(),
+                "-S", webSourceDir.c_str(),
+                "-B", buildDirectory.c_str(),
+                projectRootArg.c_str()
+            };
+            if (!startupSceneArg.empty())
+                webArgs.push_back(startupSceneArg.c_str());
+            webArgs.push_back(nullptr);
+
+            if (onOutput) onOutput("[Web Preview configure]\n");
+            if (!RunCMake(webArgs.data(), workingDirectory, onOutput))
+                return result;
+
+            const auto siteDir = engineBuildPath / "site";
+            std::error_code ec;
+            if (!std::filesystem::is_regular_file(siteDir / "index.html", ec))
+            {
+                result.ErrorMessage = "Web Preview output (site/index.html) was not generated.";
+                return result;
+            }
+
+            if (package)
+            {
+                try
+                {
+                    const auto destination = InspectClientPackageDestination(projectRoot, *package);
+                    if (destination.Directory != package->Destination.Directory ||
+                        destination.ExistingPackage != package->Destination.ExistingPackage)
+                    {
+                        if (onOutput) onOutput("Export destination changed after selection. Start the export again.\n");
+                        return result;
+                    }
+
+                    std::filesystem::create_directories(destination.Directory, ec);
+                    if (ec)
+                    {
+                        result.ErrorMessage = "Could not create Web Preview export directory: " + ec.message();
+                        return result;
+                    }
+
+                    std::filesystem::copy(siteDir, destination.Directory,
+                        std::filesystem::copy_options::recursive | std::filesystem::copy_options::overwrite_existing, ec);
+                    if (ec)
+                    {
+                        result.ErrorMessage = "Could not copy Web Preview files: " + ec.message();
+                        return result;
+                    }
+
+                    std::ofstream marker(destination.Directory / target.PackageMarker, std::ios::binary | std::ios::trunc);
+                    marker << "BamEngine Web Preview\n";
+                    result.ExportedDirectory = destination.Directory;
+
+                    if (onOutput)
+                    {
+                        const auto exportUtf8 = Engine::Unicode::WideToUtf8(destination.Directory.wstring());
+                        onOutput("\n[Web Preview Exported]\nOutput: " + exportUtf8 + "\n");
+                        onOutput("Run locally: py -m http.server 8765 --bind 127.0.0.1 --directory \"" + exportUtf8 + "\"\n");
+                    }
+                }
+                catch (const std::exception& error)
+                {
+                    if (onOutput) onOutput(std::string(error.what()) + "\n");
+                    return result;
+                }
+            }
+            else if (onOutput)
+            {
+                const auto siteUtf8 = Engine::Unicode::WideToUtf8(siteDir.wstring());
+                onOutput("\nWeb Preview site: " + siteUtf8 + "\n");
+                onOutput("Run locally: py -m http.server 8765 --bind 127.0.0.1 --directory \"" + siteUtf8 + "\"\n");
+            }
+
+            result.Success = true;
+            return result;
+        }
+
+        const std::string presetStr(target.CMakePreset);
+        const std::string archStr(target.CMakeArch);
 
         const char* configureArgs[] =
         {
             cmake.c_str(),
-            "--preset", "x64-release",
+            "--preset", presetStr.c_str(),
             "-B", buildDirectory.c_str(),
-            "-A", "x64",
+            "-A", archStr.c_str(),
             "-DBAMENGINE_WITH_EDITOR=OFF",
             shipping ? "-DBAMENGINE_SHIPPING=ON" : "-DBAMENGINE_SHIPPING=OFF",
             shipping ? "-DBAMENGINE_BUILD_REFLECTION_CHECK=OFF" : "-DBAMENGINE_BUILD_REFLECTION_CHECK=ON",
@@ -312,7 +421,7 @@ namespace Editor
             return result;
 
         const auto binDirectory = engineBuildPath / "bin" / "Release";
-        for (const wchar_t* fileName : { L"Client.exe", L"Engine.dll", L"GameModule.dll" })
+        for (const wchar_t* fileName : target.RequiredBuildOutputs)
         {
             const auto filePath = binDirectory / fileName;
             std::error_code error;
@@ -351,8 +460,12 @@ namespace Editor
                 }
             }
 
-            const auto modules = descriptor.ResolveModules(projectRoot,
-                { shipping ? Engine::EProjectModuleRole::Shipping : Engine::EProjectModuleRole::Client, false });
+            Engine::ProjectModuleBuildVariant moduleVariant{};
+            moduleVariant.Role = shipping ? Engine::EProjectModuleRole::Shipping : Engine::EProjectModuleRole::Client;
+            moduleVariant.Debug = false;
+            moduleVariant.Platform = std::string(target.PlatformFolder);
+            moduleVariant.ModuleExtension = std::string(target.ModuleExtension);
+            const auto modules = descriptor.ResolveModules(projectRoot, moduleVariant);
 
             bool configured = false;
 

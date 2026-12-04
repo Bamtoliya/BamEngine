@@ -216,8 +216,11 @@ namespace Engine
         const auto normRoot = PlatformPath::Normalize(projectRoot);
         const auto cmakeSourceRoot = PlatformPath::Normalize(normRoot / "Source");
 
+        const std::string& platformFolder = variant.Platform.empty() ? std::string("Win64") : variant.Platform;
+        const std::string& moduleExt = variant.ModuleExtension.empty() ? std::string(".dll") : variant.ModuleExtension;
+
         const auto binariesDir = PlatformPath::Normalize(
-            normRoot / "Binaries" / "Win64" / roleName / configName);
+            normRoot / "Binaries" / Utf8ToPath(platformFolder) / roleName / configName);
 
         const auto buildDir = PlatformPath::Normalize(
             normRoot / "Build" / roleName / configName);
@@ -253,7 +256,7 @@ namespace Engine
             }
 
             resolved.BinaryPath = PlatformPath::Normalize(
-                binariesDir / (Utf8ToPath(entry.Name).wstring() + L".dll"));
+                binariesDir / (Utf8ToPath(entry.Name).wstring() + Utf8ToPath(moduleExt).wstring()));
 
             result.push_back(std::move(resolved));
         }

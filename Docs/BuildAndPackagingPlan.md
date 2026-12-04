@@ -1,7 +1,7 @@
 # 다음 목표: Client 실행 설정과 빌드·패키징
 
-- 작성일: 2026-10-24 (최종 갱신: 2026-11-24)
-- 상태: Editor의 Windows x64 Release 빌드 및 폴더 내보내기에 의존성 기반 선택적 패키징(기본 활성화)과 2-팩(.bampak) 패키징을 연결했다. 저장소 밖 실행과 Editor·Client 렌더링 일치 검증은 사용자 검증 대기 상태다.
+- 작성일: 2026-10-24 (최종 갱신: 2026-12-05)
+- 상태: Editor의 Windows x64 Release 빌드 및 폴더 내보내기에 의존성 기반 선택적 패키징(기본 활성화), 2-팩(.bampak) 패키징, `BuildTarget` 표 치환 및 플랫폼/Shipping 영속화, 불변 리소스 증분 스테이징(하드링크 재사용), `Web (Preview)` 패널 내보내기 배관을 연결했다. 저장소 밖 실행과 Editor·Client 렌더링 일치, 증분 스테이징·Web Preview 실환경 동작은 사용자 검증 대기 상태다.
 - 렌더링 공유 후속 설계: [Render Pipeline Profile](RenderPipelineProfilePlan.md)
 - WebGPU 진행 상태: `Client/Web`에는 저장된 씬을 읽는 독립 프리뷰가 있다. Client의 공유 실행 계층을 플랫폼 호스트에서 분리했지만, 실제 Wasm Client·WebGPU 렌더링과 Editor 내보내기는 후속 범위다.
 - 관련 지침: [EngineEditorClientGuidelines.md](EngineEditorClientGuidelines.md)의 3절, 12절, 13절

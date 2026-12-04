@@ -1,7 +1,7 @@
 # 멀티 플랫폼 패키징 · RHI 확장 · Web · Slang 통합 계획
 
-- 작성일: 2026-11-29
-- 상태: **계획만 있다. 코드 변경, 빌드, 테스트는 수행하지 않았다.** 아래 현황은 정적 조사(읽기 전용)이며 실행 검증이 아니다.
+- 작성일: 2026-11-29 (최종 갱신: 2026-12-05)
+- 상태: **3절 1a~2단계(`BuildTarget` 표, `ClientBuildJob`/`ClientPackage`/`ProjectDescriptor` 치환, `BuildProfileWorkspace` 플랫폼·Shipping 영속화 및 패널 콤보박스)와 5절 `Web (Preview)` 내보내기 패널 배관은 코드 반영 및 빌드 확인 완료(실환경 수동 검증 대기).** 나머지(RHI 확장·Vulkan·Linux 패키징·Wasm Client·Slang PoC)는 미구현이다.
 - 근거: 4개 조사(Slang, Web 빌드, 멀티 플랫폼 패키징, RHI 확장)와 2026-11-29 사용자 결정.
 - 관련 문서: [BuildAndPackagingPlan.md](BuildAndPackagingPlan.md), [ShaderToolchainEvaluation.md](ShaderToolchainEvaluation.md), [RenderingDevelopmentPlan.md](RenderingDevelopmentPlan.md), [Shader/BINDING_LAYOUT.md](Shader/BINDING_LAYOUT.md), [BuildConfigurationAndPreprocessing.md](BuildConfigurationAndPreprocessing.md), [DevelopmentPriorities.md](DevelopmentPriorities.md)
 

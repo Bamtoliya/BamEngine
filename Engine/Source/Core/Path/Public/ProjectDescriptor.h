@@ -36,6 +36,8 @@ namespace Engine
     {
         EProjectModuleRole Role = EProjectModuleRole::Client;
         bool Debug = false;
+        std::string Platform = "Win64";
+        std::string ModuleExtension = ".dll";
     };
 
     struct ResolvedProjectModule

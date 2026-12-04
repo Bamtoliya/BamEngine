@@ -40,6 +40,7 @@ namespace Editor
         ClientPackageDestination Destination;
         std::vector<std::string> AdditionalScenes;
         std::vector<std::string> AdditionalAssets;
+        std::string TargetId = "windows-x64";
         bool PackAssetsIntoBamPak = false;
         bool OnlyReferencedAssets = true;
         bool Shipping = false;
@@ -86,7 +87,8 @@ namespace Editor
         ClientBuildJob(const ClientBuildJob&) = delete;
         ClientBuildJob& operator=(const ClientBuildJob&) = delete;
 
-        void Start(const std::filesystem::path& projectRoot, std::optional<ClientPackageRequest> package = std::nullopt, bool shipping = false);
+        void Start(const std::filesystem::path& projectRoot, std::optional<ClientPackageRequest> package = std::nullopt,
+            bool shipping = false, std::string targetId = "windows-x64");
         void SetExportPreparationError(std::string output);
         void Update();
 
@@ -104,7 +106,8 @@ namespace Editor
         };
 
         static Result Build(const std::filesystem::path& projectRoot,
-            const std::optional<ClientPackageRequest>& package, const ClientPackageInput& input, bool shipping, OutputCallback onOutput);
+            const std::optional<ClientPackageRequest>& package, const ClientPackageInput& input,
+            bool shipping, const std::string& targetId, OutputCallback onOutput);
         void AppendOutput(std::string_view text);
 
         Status m_Status = Status::Idle;

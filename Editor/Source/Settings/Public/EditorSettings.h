@@ -212,6 +212,12 @@ namespace Editor
 
         PROPERTY(META("Optional", true))
         std::vector<std::string> AdditionalAssets;
+
+        PROPERTY(META("Optional", true))
+        std::string BuildPlatform = "windows-x64";
+
+        PROPERTY(META("Optional", true))
+        bool ShippingBuild = false;
     };
 
     STRUCT()
