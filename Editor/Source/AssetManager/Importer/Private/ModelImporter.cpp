@@ -548,8 +548,9 @@ namespace
 				if (embedded)
 				{
 					static constexpr const wchar_t* slotNames[] = { L"Albedo", L"Normal", L"ORM", L"Emissive" };
+					const auto* slotName = slot == 2 && Tools::ModelConversion::IsGltfSource(data.SourcePath) ? L"PBR" : slotNames[slot];
 					sourcePath = Engine::PlatformPath::ResolveProjectRelative(
-						textureDir / (matStem + L"_" + slotNames[slot] + L".png"));
+						textureDir / (matStem + L"_" + slotName + L".png"));
 
 					std::error_code ec;
 					const bool exists = filesystem::exists(sourcePath, ec);
@@ -1084,6 +1085,7 @@ namespace
 		if (HasFlag(settings.ImportOptions, EModelImportOption::Materials) && !data.Materials.empty())
 		{
 			const auto& baseMat = state.BaseMaterial;
+			const bool isGltf = Tools::ModelConversion::IsGltfSource(data.SourcePath);
 
 			const auto textureDir = modelDesc.UseTextureSubfolder ? outputDir / L"Textures" : outputDir;
 			// 텍스처 로드/추출 헬퍼 람다
@@ -1313,13 +1315,18 @@ namespace
 					return result;
 				if (const auto result = bindTexture(*matInst, 1, srcMat.NormalTexture, matStem, L"Normal"); result != EResult::Success)
 					return result;
-				if (const auto result = bindTexture(*matInst, 2, srcMat.MetallicRoughnessTexture, matStem, L"ORM"); result != EResult::Success)
+				if (const auto result = bindTexture(*matInst, 2, srcMat.MetallicRoughnessTexture, matStem, isGltf ? L"PBR" : L"ORM"); result != EResult::Success)
 					return result;
 				if (const auto result = bindTexture(*matInst, 3, srcMat.EmissiveTexture, matStem, L"Emissive"); result != EResult::Success)
 					return result;
 
 				// PBR 기본 인자 설정 (BaseColor 등)
 				matInst->SetFloat4("BaseColor", vec4(srcMat.BaseColorFactor[0], srcMat.BaseColorFactor[1], srcMat.BaseColorFactor[2], srcMat.BaseColorFactor[3]));
+				if (isGltf)
+				{
+					matInst->SetFloat("Roughness", srcMat.RoughnessFactor);
+					matInst->SetFloat("Metallic", srcMat.MetallicFactor);
+				}
 
 				if (settings.SaveToFile)
 				{

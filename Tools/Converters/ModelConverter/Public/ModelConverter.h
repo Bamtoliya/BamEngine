@@ -9,6 +9,8 @@
 
 namespace Tools::ModelConversion
 {
+    [[nodiscard]] bool IsGltfSource(const std::filesystem::path& path);
+
     struct VertexData
     {
         std::array<float, 3> Position{};
