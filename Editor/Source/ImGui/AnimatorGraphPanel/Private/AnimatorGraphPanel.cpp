@@ -3,6 +3,7 @@
 #include "EditorUI.h"
 #include "EditorAssetFactory.h"
 #include "NodeEditorUI.h"
+#include "GraphCanvas.h"
 #include "AssetPathRelocation.h"
 #include "IconsFontAwesome7.h"
 #include "FileDialogs.h"
@@ -82,141 +83,50 @@ ax::NodeEditor::EditorContext* AnimatorGraphPanel::CreateEditorContext()
 void AnimatorGraphPanel::ResetCanvasView()
 {
 	if (!m_EditorContext) return;
-	auto* previous = ed::GetCurrentEditor();
-	ed::SetCurrentEditor(m_EditorContext);
+	const GraphCommon::GraphCanvasScope restore(m_EditorContext);
 	ed::NavigateToContent(0.5f);
-	ed::SetCurrentEditor(previous);
 }
 
 void AnimatorGraphPanel::AlignNodes(char direction)
 {
 	if (!CanUseCanvas() || !m_EditorContext) return;
-	auto* previous = ed::GetCurrentEditor();
-	ed::SetCurrentEditor(m_EditorContext);
+	const GraphCommon::GraphCanvasScope restore(m_EditorContext);
 	AlignSelectedNodes(direction);
-	ed::SetCurrentEditor(previous);
 }
 
 void AnimatorGraphPanel::AlignSelectedNodes(char direction)
 {
 	if (!m_StateMachine) return;
 
-	const int totalSelected = ed::GetSelectedObjectCount();
-	if (totalSelected <= 0) return;
-
-	std::vector<ed::NodeId> selectedNodes(totalSelected);
-	const int nodeCount = ed::GetSelectedNodes(selectedNodes.data(), totalSelected);
-	selectedNodes.resize(nodeCount);
-
-	struct NodeLayout
-	{
-		ed::NodeId EdId;
-		std::string Name;
-		ImVec2 Pos;
-		ImVec2 Size;
-	};
-	std::vector<NodeLayout> selected;
-	selected.reserve(selectedNodes.size());
-
-	for (const auto& edId : selectedNodes)
+	// 노드 ID: 1 = Entry, 2 = AnyState, 100 + i = 상태 i. 위치는 이름으로 저장한다.
+	std::vector<std::pair<ed::NodeId, std::string>> selected;
+	std::vector<GraphCommon::GraphNodeRect> rects;
+	for (const auto& edId : GraphCommon::GetSelectedNodeIds())
 	{
 		const uintptr_t rawId = edId.Get();
 		std::string name;
 		if (rawId == 1) name = "__Entry__";
 		else if (rawId == 2) name = "__AnyState__";
-		else if (rawId >= 100)
-		{
-			const size_t idx = static_cast<size_t>(rawId - 100);
-			if (idx < m_StateMachine->states.size())
-				name = m_StateMachine->states[idx].name;
-		}
-		if (name.empty()) continue;
+		else if (rawId >= 100 && static_cast<size_t>(rawId - 100) < m_StateMachine->states.size())
+			name = m_StateMachine->states[static_cast<size_t>(rawId - 100)].name;
 
-		const ImVec2 pos = ed::GetNodePosition(edId);
-		const ImVec2 size = ed::GetNodeSize(edId);
-		if (pos.x == FLT_MAX || size.x <= 0.0f) continue;
-		selected.push_back({ edId, std::move(name), pos, size });
+		GraphCommon::GraphNodeRect rect;
+		if (name.empty() || !GraphCommon::TryGetNodeRect(edId, rect)) continue;
+		selected.emplace_back(edId, std::move(name));
+		rects.push_back(rect);
 	}
 
-	if (direction == 'H' || direction == 'V')
+	const auto positions = GraphCommon::AlignNodeRects(direction, rects);
+	bool moved = false;
+	for (size_t i = 0; i < selected.size(); ++i)
 	{
-		if (selected.size() < 3) return;
+		if (positions[i] == rects[i].position) continue;
+		const ImVec2 position(positions[i].x, positions[i].y);
+		ed::SetNodePosition(selected[i].first, position);
+		m_NodePositions[selected[i].second] = position;
+		moved = true;
 	}
-	else if (selected.size() < 2)
-	{
-		return;
-	}
-
-	const auto moveNode = [&](const NodeLayout& item, const ImVec2& newPos)
-		{
-			ed::SetNodePosition(item.EdId, newPos);
-			m_NodePositions[item.Name] = newPos;
-		};
-
-	switch (direction)
-	{
-	case 'W': // Align Top
-	{
-		float minY = FLT_MAX;
-		for (const auto& item : selected) minY = std::min(minY, item.Pos.y);
-		for (const auto& item : selected) moveNode(item, ImVec2(item.Pos.x, minY));
-		break;
-	}
-	case 'S': // Align Bottom
-	{
-		float maxBottom = -FLT_MAX;
-		for (const auto& item : selected) maxBottom = std::max(maxBottom, item.Pos.y + item.Size.y);
-		for (const auto& item : selected) moveNode(item, ImVec2(item.Pos.x, maxBottom - item.Size.y));
-		break;
-	}
-	case 'A': // Align Left
-	{
-		float minX = FLT_MAX;
-		for (const auto& item : selected) minX = std::min(minX, item.Pos.x);
-		for (const auto& item : selected) moveNode(item, ImVec2(minX, item.Pos.y));
-		break;
-	}
-	case 'D': // Align Right
-	{
-		float maxRight = -FLT_MAX;
-		for (const auto& item : selected) maxRight = std::max(maxRight, item.Pos.x + item.Size.x);
-		for (const auto& item : selected) moveNode(item, ImVec2(maxRight - item.Size.x, item.Pos.y));
-		break;
-	}
-	case 'H': // Distribute Horizontally
-	{
-		std::sort(selected.begin(), selected.end(), [](const NodeLayout& a, const NodeLayout& b) { return a.Pos.x < b.Pos.x; });
-		float totalWidth = 0.0f;
-		for (const auto& item : selected) totalWidth += item.Size.x;
-		const float span = (selected.back().Pos.x + selected.back().Size.x) - selected.front().Pos.x;
-		const float gap = (span - totalWidth) / static_cast<float>(selected.size() - 1);
-		float currentX = selected.front().Pos.x;
-		for (size_t i = 1; i + 1 < selected.size(); ++i)
-		{
-			currentX += selected[i - 1].Size.x + gap;
-			moveNode(selected[i], ImVec2(currentX, selected[i].Pos.y));
-		}
-		break;
-	}
-	case 'V': // Distribute Vertically
-	{
-		std::sort(selected.begin(), selected.end(), [](const NodeLayout& a, const NodeLayout& b) { return a.Pos.y < b.Pos.y; });
-		float totalHeight = 0.0f;
-		for (const auto& item : selected) totalHeight += item.Size.y;
-		const float span = (selected.back().Pos.y + selected.back().Size.y) - selected.front().Pos.y;
-		const float gap = (span - totalHeight) / static_cast<float>(selected.size() - 1);
-		float currentY = selected.front().Pos.y;
-		for (size_t i = 1; i + 1 < selected.size(); ++i)
-		{
-			currentY += selected[i - 1].Size.y + gap;
-			moveNode(selected[i], ImVec2(selected[i].Pos.x, currentY));
-		}
-		break;
-	}
-	default: return;
-	}
-
-	m_History.MarkEdited();
+	if (moved) m_History.MarkEdited();
 }
 
 void AnimatorGraphPanel::SetStateMachine(const std::shared_ptr<Engine::AnimatorStateMachine>& sm)
@@ -437,10 +347,8 @@ bool AnimatorGraphPanel::ApplyDocumentSnapshot(const DocumentSnapshot& snapshot)
 	m_NeedNodePositionSync = true;
 	if (m_EditorContext)
 	{
-		auto* previous = ed::GetCurrentEditor();
-		ed::SetCurrentEditor(m_EditorContext);
+		const GraphCommon::GraphCanvasScope restore(m_EditorContext);
 		ed::ClearSelection();
-		ed::SetCurrentEditor(previous);
 	}
 	SyncPreviewStateMachine();
 	return true;
@@ -1934,30 +1842,11 @@ void AnimatorGraphPanel::DrawCanvasContextMenu()
 			}
 		}
 
-		int selectedNodeCount = 0;
-		const int totalSelected = ed::GetSelectedObjectCount();
-		if (totalSelected > 0)
-		{
-			std::vector<ed::NodeId> selNodes(totalSelected);
-			selectedNodeCount = ed::GetSelectedNodes(selNodes.data(), totalSelected);
-		}
+		const size_t selectedNodeCount = GraphCommon::GetSelectedNodeIds().size();
 		if (selectedNodeCount >= 2)
 		{
 			if (validState) ImGui::Separator();
-			if (ImGui::BeginMenu(LOCAL_LABEL("GraphPanel.Alignment").c_str()))
-			{
-				auto& sm = ShortcutManager::Get();
-				if (ImGui::MenuItem(LOCAL_LABEL("Action.Graph.AlignTop").c_str(), sm.GetShortcutHint("Animator.AlignTop"))) AlignSelectedNodes('W');
-				if (ImGui::MenuItem(LOCAL_LABEL("Action.Graph.AlignBottom").c_str(), sm.GetShortcutHint("Animator.AlignBottom"))) AlignSelectedNodes('S');
-				if (ImGui::MenuItem(LOCAL_LABEL("Action.Graph.AlignLeft").c_str(), sm.GetShortcutHint("Animator.AlignLeft"))) AlignSelectedNodes('A');
-				if (ImGui::MenuItem(LOCAL_LABEL("Action.Graph.AlignRight").c_str(), sm.GetShortcutHint("Animator.AlignRight"))) AlignSelectedNodes('D');
-				const bool canDistribute = selectedNodeCount >= 3;
-				if (ImGui::MenuItem(LOCAL_LABEL("Action.Graph.DistributeHoriz").c_str(), sm.GetShortcutHint("Animator.DistributeHoriz"), false, canDistribute))
-					AlignSelectedNodes('H');
-				if (ImGui::MenuItem(LOCAL_LABEL("Action.Graph.DistributeVert").c_str(), sm.GetShortcutHint("Animator.DistributeVert"), false, canDistribute))
-					AlignSelectedNodes('V');
-				ImGui::EndMenu();
-			}
+			if (const char direction = GraphCommon::DrawAlignmentMenu(selectedNodeCount, "Animator")) AlignSelectedNodes(direction);
 		}
 
 		if (validState)
@@ -2106,10 +1995,8 @@ void AnimatorGraphPanel::AddState(const ImVec2& position)
 
 	if (m_EditorContext)
 	{
-		auto* previous = ed::GetCurrentEditor();
-		ed::SetCurrentEditor(m_EditorContext);
+		const GraphCommon::GraphCanvasScope restore(m_EditorContext);
 		ed::SetNodePosition(100 + static_cast<uintptr_t>(newIdx), position);
-		ed::SetCurrentEditor(previous);
 	}
 
 	m_History.MarkEdited();

@@ -1,5 +1,6 @@
 ﻿#include "MaterialEditor.h"
 #include "NodeEditorUI.h"
+#include "GraphCanvas.h"
 #include "EditorUI.h"
 #include "ShortcutManager.h"
 #include "GraphMessageLocalization.h"
@@ -19,11 +20,6 @@ namespace ed = ax::NodeEditor;
 
 namespace
 {
-struct RestoreMaterialContext
-{
-	ed::EditorContext* Previous = ed::GetCurrentEditor();
-	~RestoreMaterialContext() { ed::SetCurrentEditor(Previous); }
-};
 
 float GetMaterialPinValueWidth(Engine::EGraphPinType type)
 {
@@ -120,7 +116,7 @@ void MaterialEditor::DrawShaderGraphCanvas(float height)
 		config.NavigateButtonIndex = 2; // 마우스 휠 클릭 드래그로 팬
 		m_ShaderGraph.Context = NodeEditorUI::CreateDefaultEditor(&config);
 
-		const RestoreMaterialContext restore;
+		const GraphCommon::GraphCanvasScope restore;
 		ed::SetCurrentEditor(m_ShaderGraph.Context);
 		for (const auto& node : m_ShaderGraph.Data.GetNodes())
 		{
@@ -129,7 +125,7 @@ void MaterialEditor::DrawShaderGraphCanvas(float height)
 		m_NeedsNavigateToContent = true;
 	}
 
-	const RestoreMaterialContext restore;
+	const GraphCommon::GraphCanvasScope restore;
 	ed::SetCurrentEditor(m_ShaderGraph.Context);
 	ed::EnableShortcuts(false);
 	ed::GetStyle().LinkStrength = (m_WireStyle == EWireStyle::Straight) ? 0.0f : 100.0f;
@@ -658,18 +654,13 @@ void MaterialEditor::HandleConnections()
 
 void MaterialEditor::ReadSelection()
 {
-	std::vector<ed::NodeId> selectedNodes(ed::GetSelectedObjectCount());
-	std::vector<ed::LinkId> selectedLinks(ed::GetSelectedObjectCount());
-	const int nodeCount = ed::GetSelectedNodes(selectedNodes.data(), static_cast<int>(selectedNodes.size()));
-	const int linkCount = ed::GetSelectedLinks(selectedLinks.data(), static_cast<int>(selectedLinks.size()));
-
 	m_SelectedNodes.clear();
-	for (int i = 0; i < nodeCount; ++i)
-		m_SelectedNodes.push_back(static_cast<Engine::GraphNodeId>(selectedNodes[i].Get()));
+	for (const auto id : GraphCommon::GetSelectedNodeIds())
+		m_SelectedNodes.push_back(static_cast<Engine::GraphNodeId>(id.Get()));
 
 	m_SelectedLinks.clear();
-	for (int i = 0; i < linkCount; ++i)
-		m_SelectedLinks.push_back(static_cast<Engine::GraphLinkId>(selectedLinks[i].Get()));
+	for (const auto id : GraphCommon::GetSelectedLinkIds())
+		m_SelectedLinks.push_back(static_cast<Engine::GraphLinkId>(id.Get()));
 
 	m_SelectedNode = m_SelectedNodes.empty() ? 0 : m_SelectedNodes.front();
 	m_SelectedLink = m_SelectedLinks.empty() ? 0 : m_SelectedLinks.front();
@@ -786,29 +777,16 @@ void MaterialEditor::DrawCommentNode(const Engine::GraphNode& node)
 void MaterialEditor::CreateCommentBoxFromSelection(const ImVec2* anchor)
 {
 	if (!CanEditShaderGraph() || !m_GraphReady || !m_ShaderGraph.Context) return;
-	const RestoreMaterialContext restore;
+	const GraphCommon::GraphCanvasScope restore;
 	ed::SetCurrentEditor(m_ShaderGraph.Context);
 
 	const auto mouse = Engine::InputManager::Get().GetScreenMousePosition();
 	ImVec2 position = anchor ? *anchor : ed::ScreenToCanvas(ImVec2(mouse.x, mouse.y));
 	ImVec2 size(400.0f, 250.0f);
-	ImVec2 min(FLT_MAX, FLT_MAX), max(-FLT_MAX, -FLT_MAX);
-	for (const auto id : m_SelectedNodes)
+	if (const auto bounds = GraphCommon::CommentBoundsAround(CollectSelectedNodeRects(nullptr)))
 	{
-		const auto* node = m_ShaderGraph.Data.FindNode(id);
-		if (!node || node->Type == "Core.Comment" || node->Type == "System.Comment") continue;
-		const auto nodePosition = ed::GetNodePosition(ed::NodeId(id));
-		const auto nodeSize = ed::GetNodeSize(ed::NodeId(id));
-		if (nodePosition.x == FLT_MAX || nodePosition.y == FLT_MAX || nodeSize.x <= 0 || nodeSize.y <= 0) continue;
-		min.x = (std::min)(min.x, nodePosition.x);
-		min.y = (std::min)(min.y, nodePosition.y);
-		max.x = (std::max)(max.x, nodePosition.x + nodeSize.x);
-		max.y = (std::max)(max.y, nodePosition.y + nodeSize.y);
-	}
-	if (min.x != FLT_MAX)
-	{
-		position = ImVec2(min.x - 35.0f, min.y - 57.0f);
-		size = ImVec2(max.x - min.x + 70.0f, max.y - min.y + 82.0f);
+		position = ImVec2(bounds->position.x, bounds->position.y);
+		size = ImVec2(bounds->size.x, bounds->size.y);
 	}
 	const auto added = m_ShaderGraph.Data.AddNode(m_GraphRegistry, "Core.Comment");
 	if (!added.Succeeded()) return;
@@ -868,25 +846,31 @@ void MaterialEditor::InsertRerouteNodeOnLink(Engine::GraphLinkId linkId)
 {
 }
 
-void MaterialEditor::AlignSelectedNodes(int alignment)
+std::vector<GraphCommon::GraphNodeRect> MaterialEditor::CollectSelectedNodeRects(std::vector<Engine::GraphNodeId>* ids) const
 {
-	if (m_SelectedNodes.size() < 2 || !m_ShaderGraph.Context) return;
-	const RestoreMaterialContext restore;
-	ed::SetCurrentEditor(m_ShaderGraph.Context);
-	float targetX = 0.0f, targetY = 0.0f;
-	for (auto id : m_SelectedNodes)
+	std::vector<GraphCommon::GraphNodeRect> rects;
+	for (const auto id : m_SelectedNodes)
 	{
-		const auto pos = ed::GetNodePosition(ed::NodeId(id));
-		targetX = pos.x;
-		targetY = pos.y;
-		break;
+		const auto* node = m_ShaderGraph.Data.FindNode(id);
+		GraphCommon::GraphNodeRect rect;
+		if (!node || node->Type == "Core.Comment" || node->Type == "System.Comment" || !GraphCommon::TryGetNodeRect(ed::NodeId(id), rect)) continue;
+		rects.push_back(rect);
+		if (ids) ids->push_back(id);
 	}
-	for (auto id : m_SelectedNodes)
+	return rects;
+}
+
+void MaterialEditor::AlignSelectedNodes(char direction)
+{
+	if (!CanEditShaderGraph() || !m_ShaderGraph.Context) return;
+	const GraphCommon::GraphCanvasScope restore(m_ShaderGraph.Context);
+	std::vector<Engine::GraphNodeId> ids;
+	const auto positions = GraphCommon::AlignNodeRects(direction, CollectSelectedNodeRects(&ids));
+	for (size_t i = 0; i < ids.size(); ++i)
 	{
-		auto pos = ed::GetNodePosition(ed::NodeId(id));
-		if (alignment == 0) pos.x = targetX; // 좌측 정렬
-		else if (alignment == 1) pos.y = targetY; // 상단 정렬
-		ed::SetNodePosition(ed::NodeId(id), pos);
+		ed::SetNodePosition(ed::NodeId(ids[i]), ImVec2(positions[i].x, positions[i].y));
+		// Undo 스냅샷이 새 위치를 담도록 문서에도 바로 반영한다.
+		(void)m_ShaderGraph.Data.SetNodePosition(ids[i], positions[i].x, positions[i].y);
 	}
 	CommitShaderGraphEdit();
 }
@@ -894,7 +878,7 @@ void MaterialEditor::AlignSelectedNodes(int alignment)
 void MaterialEditor::DuplicateSelection()
 {
 	if (!m_GraphReady || !m_ShaderGraph.Context) return;
-	const RestoreMaterialContext restore;
+	const GraphCommon::GraphCanvasScope restore;
 	ed::SetCurrentEditor(m_ShaderGraph.Context);
 
 	std::vector<Engine::GraphNodeId> newNodes;
@@ -1000,6 +984,13 @@ void MaterialEditor::DrawNodeMenu()
 		{
 			BreakAllNodeLinks(m_SelectedNode);
 		}
+		if (CanEditShaderGraph() && m_SelectedNodes.size() >= 2)
+		{
+			ImGui::Separator();
+			// 단축키는 G2에서 공통 액션으로 등록한다.
+			if (const char direction = GraphCommon::DrawAlignmentMenu(m_SelectedNodes.size(), nullptr)) AlignSelectedNodes(direction);
+			ImGui::Separator();
+		}
 		if (ImGui::MenuItem(LOCAL_CSTR("EditorCommon.Delete")))
 		{
 			DeleteSelectedElements();
@@ -1078,7 +1069,7 @@ void MaterialEditor::OpenAddNodeMenu()
 void MaterialEditor::ResetCanvasView()
 {
 	if (!m_ShaderGraph.Context) return;
-	const RestoreMaterialContext restore;
+	const GraphCommon::GraphCanvasScope restore;
 	ed::SetCurrentEditor(m_ShaderGraph.Context);
 	ed::NavigateToContent(0.5f);
 }

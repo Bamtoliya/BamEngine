@@ -2488,7 +2488,7 @@ void MaterialEditor::RestoreState(const EditorWorkspace& workspace)
 	m_RightPaneWidth = workspace.GetSplitter("Material.RightPaneWidth", 300.0f);
 }
 
-void MaterialEditor::AlignNodes(int alignment) { if (!IsAsyncLoading()) AlignSelectedNodes(alignment); }
+void MaterialEditor::AlignNodes(char direction) { if (!IsAsyncLoading()) AlignSelectedNodes(direction); }
 void MaterialEditor::DuplicateSelectedNodes() { if (!IsAsyncLoading()) DuplicateSelection(); }
 void MaterialEditor::CreateCommentBox() { if (!IsAsyncLoading()) CreateCommentBoxFromSelection(); }
 

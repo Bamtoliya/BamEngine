@@ -44,7 +44,8 @@ This document tracks implementation details, architectural decisions, and techni
 - 동작 변경: MaterialEditor 노드 우클릭 메뉴에 정렬(6방향)이 생겼다. 기존 Material 정렬 함수는 호출되지 않았고 좌·상단만 지원했다. Animator 정렬은 위치가 실제로 바뀐 경우에만 편집 이력을 남긴다.
 - 검사: `GraphLayoutCheck`(Editor Checks) 추가.
 - 편집 도구로 `GraphPanelNodeEditor.cpp`의 줄바꿈이 한때 LF로 바뀌었다가 CRLF로 되돌렸다.
-- **검증 상태**: 미검증. 사용자 실행 대기: `cmake --build --preset x64-ninja-debug --target Editor GraphLayoutCheck`, `ctest --test-dir out/build/x64-ninja-debug -R "^(GraphLayoutCheck|GraphPaletteCheck|ShortcutManagerCheck)$" --output-on-failure`. 실환경 정렬·주석·Undo 확인 필요.
+- **검증 상태**: 사용자가 Editor 빌드와 `GraphLayoutCheck`·`GraphPaletteCheck`·`ShortcutManagerCheck` 통과를 확인했다. 실환경: MaterialEditor 노드 메뉴에 정렬이 보이고 동작하며, Animator 정렬도 동작한다.
+- **알려진 문제(후속 수정 대상)**: MaterialEditor와 AnimatorGraphPanel에서 정렬 후 Undo(단축키·버튼)로 노드 위치가 되돌아가지 않는다. GraphPanel의 정렬 Undo는 보고되지 않았다.
 
 ### [2026-12-05] AI 의사결정 B1: Behavior Tree 런타임(코드 정의)
 

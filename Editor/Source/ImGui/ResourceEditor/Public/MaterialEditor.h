@@ -5,6 +5,7 @@
 #include "MaterialInterface.h"
 #include "MaterialPreviewRenderer.h"
 #include "NodeEditorUI.h"
+#include "GraphLayout.h"
 #include "Graph.h"
 #include "GraphLink.h"
 #include "GraphPin.h"
@@ -135,7 +136,7 @@ public:
 
 	// 단축키 액션 핸들러 (Public)
 	void LiveHotReloadShader();
-	void AlignNodes(int alignment);
+	void AlignNodes(char direction);
 	void DuplicateSelectedNodes();
 	void CreateCommentBox();
 	void DeleteSelectedElements();
@@ -187,7 +188,9 @@ private:
 	void CreateCommentBoxFromSelection(const ImVec2* anchor = nullptr);
 	void DrawRerouteNode(const Engine::GraphNode& node);
 	void InsertRerouteNodeOnLink(Engine::GraphLinkId linkId);
-	void AlignSelectedNodes(int alignment);
+	void AlignSelectedNodes(char direction);
+	// 선택 노드 중 주석을 뺀, 배치된 노드의 사각형. ids가 있으면 같은 순서로 노드 ID를 채운다.
+	std::vector<Editor::GraphCommon::GraphNodeRect> CollectSelectedNodeRects(std::vector<Engine::GraphNodeId>* ids) const;
 	void DuplicateSelection();
 	void BreakAllNodeLinks(Engine::GraphNodeId nodeId);
 	void PrepareNodeMenu(const Engine::GraphPinReference& sourcePin);

@@ -1,7 +1,7 @@
 # 그래프 편집기 공용 층(GraphCommon)과 AI 그래프 편집기 계획
 
 - 작성일: 2026-12-05
-- 상태: 계획 확정, 미구현. 진행 순서는 [AIDecisionPlan.md](AIDecisionPlan.md) 3절과 함께 본다.
+- 상태: 계획 확정. G1 구현·빌드·CTest 통과(2026-12-05), 정렬 Undo 결함 수정 중. G2 이후 미구현. 진행 순서는 [AIDecisionPlan.md](AIDecisionPlan.md) 3절과 함께 본다.
 - 공통 기준: [EngineEditorClientGuidelines.md](EngineEditorClientGuidelines.md) 14·19절, [EditorUXTestGuidelines.md](EditorUXTestGuidelines.md), [EditorUndoRedo.md](EditorUndoRedo.md)
 - 이전 설계: [MaterialGraphSynchronizationAndStageDesign.md](MaterialGraphSynchronizationAndStageDesign.md) 3.2절(`Editor::GraphCommon`, 2026-11-20 설계, 미구현). 이 문서가 그 범위를 이어받고 AI 편집기 요구를 더한다.
 
@@ -80,6 +80,26 @@ AI 단계(A·B)와 섞어 진행한다. 각 단계는 별도로 검증·커밋�
 - FSM: 상태는 노드, 전환은 화살표다. 조건은 핀으로 잇지 않고 선택한 전환의 속성 패널에서 목록으로 편집한다(`AITransitionDesc.conditions`와 대응). Any 전환은 별도 Any 노드에서 나가는 화살표로 그린다(Animator의 AnyState 표시 규칙 재사용).
 - BT: 부모 출력 하나에서 자식 여러 개로 연결한다. 자식 순서(우선순위)는 Desc의 배열 순서가 기준이며, 캔버스 위치로 정하지 않는다. 조건(Decorator)은 노드에 붙은 속성으로 편집한다.
 - 다른 엔진 참고(2026-12-05 확인): Unreal StateTree는 전환 조건을 디테일 패널에서 편집하고, Unity Behavior 패키지는 전용 그래프 편집기와 실시간 디버깅을 제공한다.
+
+### G1 구현 결과 (2026-12-05)
+
+착수 시 본문을 비교해 범위를 조정했다.
+
+| 계획한 L1 도구 | 결과 |
+|---|---|
+| GraphCanvasScope | 구현. GraphPanel `RestoreEditorContext`·Material `RestoreMaterialContext`를 대체하고, Animator의 단순 저장·복원 4곳을 바꿨다. 함수 중간에서 복원하는 Animator `DeleteSelection`·`DrawCanvas`는 회귀 위험 때문에 그대로 두었다. |
+| GraphNodeAlign | `GraphLayout.h`의 `AlignNodeRects`(glm, 헤더 전용). 세 편집기가 사용한다. |
+| GraphCommentBounds | `CommentBoundsAround`. GraphPanel·Material의 같은 수치(좌우 35, 아래 25, 위 25+머리글 32)를 옮겼다. |
+| GraphSelection | `GetSelectedNodeIds`·`GetSelectedLinkIds`, 배치 여부를 거르는 `TryGetNodeRect`. |
+| (추가) 정렬 메뉴 | `DrawAlignmentMenu(선택 수, 단축키 접두사)`. GraphPanel·Animator의 같은 하위 메뉴를 대체했다. |
+| GraphNavigation | 제외. 화면 맞춤은 플래그와 호출 1~3줄 패턴이라 공용화 이득이 없다. |
+| GraphToolbar | G2로 이동. 툴바는 편집기별 도메인 버튼과 섞여 있고 와이어 스타일 UI도 다르다(GraphPanel 메뉴, Material 아이콘 순환, Animator 없음). |
+
+발견 사항: Material의 `AlignSelectedNodes`는 메뉴·단축키 어디에서도 호출되지 않는 코드였고 좌·상단 맞춤만 지원했다(첫 선택 노드 기준). G1에서 노드 우클릭 메뉴에 정렬 하위 메뉴를 붙였고 6방향 모두 지원한다. 문서 위치도 바로 갱신해 Undo 스냅샷에 새 위치가 담긴다. Material 정렬 단축키는 G2에서 등록한다.
+
+알려진 문제: MaterialEditor·AnimatorGraphPanel에서 정렬 후 Undo로 위치가 되돌아가지 않는다(사용자 확인, 수정 예정).
+
+검증: `Editor/examples/GraphLayoutCheck.cpp`(맞춤 4방향, 입력 순서와 다른 균등 배치, 개수 부족·잘못된 방향, 주석 경계). 실환경: 세 편집기에서 노드 2·3개 선택 후 정렬, 주석 박스 생성, Undo/Redo 후 위치.
 
 ## 5. 위험과 미확인 사항
 

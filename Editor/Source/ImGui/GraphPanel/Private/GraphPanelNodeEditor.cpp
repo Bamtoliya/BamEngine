@@ -1,6 +1,7 @@
 ﻿#include "GraphPanel.h"
 #include "EditorUI.h"
 #include "NodeEditorUI.h"
+#include "GraphCanvas.h"
 #include "ShortcutManager.h"
 #include "GraphMessageLocalization.h"
 #include "GraphValue.h"
@@ -13,12 +14,6 @@ namespace ed = ax::NodeEditor;
 
 namespace
 {
-	struct RestoreEditorContext
-	{
-		ed::EditorContext* Previous = ed::GetCurrentEditor();
-		~RestoreEditorContext() { ed::SetCurrentEditor(Previous); }
-	};
-
 	float GetPinValueDefaultWidth(Engine::EGraphPinType type)
 	{
 		switch (type)
@@ -57,7 +52,7 @@ void GraphPanel::ActivateDocument()
 void GraphPanel::OpenAddNodeMenu()
 {
 	if (!CanUseCanvas()) return;
-	const RestoreEditorContext restore;
+	const GraphCommon::GraphCanvasScope restore;
 	ActivateDocument();
 	const auto mouse = Engine::InputManager::Get().GetScreenMousePosition();
 	m_AddPosition = ed::ScreenToCanvas(ImVec2(mouse.x, mouse.y));
@@ -69,7 +64,7 @@ void GraphPanel::OpenAddNodeMenu()
 void GraphPanel::ResetCanvasView()
 {
 	if (!CanUseCanvas()) return;
-	const RestoreEditorContext restore;
+	const GraphCommon::GraphCanvasScope restore;
 	ActivateDocument();
 	ed::NavigateToContent(0.5f);
 }
@@ -77,7 +72,7 @@ void GraphPanel::ResetCanvasView()
 void GraphPanel::AlignNodes(char dir)
 {
 	if (!CanUseCanvas()) return;
-	const RestoreEditorContext restore;
+	const GraphCommon::GraphCanvasScope restore;
 	ActivateDocument();
 	AlignSelectedNodes(dir);
 }
@@ -85,7 +80,7 @@ void GraphPanel::AlignNodes(char dir)
 void GraphPanel::DuplicateSelectedNodes()
 {
 	if (!CanUseCanvas()) return;
-	const RestoreEditorContext restore;
+	const GraphCommon::GraphCanvasScope restore;
 	ActivateDocument();
 	DuplicateSelection();
 }
@@ -93,7 +88,7 @@ void GraphPanel::DuplicateSelectedNodes()
 void GraphPanel::CreateCommentBox()
 {
 	if (!CanUseCanvas()) return;
-	const RestoreEditorContext restore;
+	const GraphCommon::GraphCanvasScope restore;
 	ActivateDocument();
 	CreateCommentBoxFromSelection();
 }
@@ -101,7 +96,7 @@ void GraphPanel::CreateCommentBox()
 void GraphPanel::DeleteSelectedElements()
 {
 	if (!CanUseCanvas()) return;
-	const RestoreEditorContext restore;
+	const GraphCommon::GraphCanvasScope restore;
 	ActivateDocument();
 	DeleteSelection();
 }
@@ -272,19 +267,7 @@ void GraphPanel::DrawCanvas(float height)
 		if (document.SelectedNodes.size() >= 2)
 		{
 			ImGui::Separator();
-			if (ImGui::BeginMenu(LOCAL_LABEL("GraphPanel.Alignment").c_str()))
-			{
-				if (ImGui::MenuItem(LOCAL_LABEL("Action.Graph.AlignTop").c_str(), sm.GetShortcutHint("Graph.AlignTop"))) AlignSelectedNodes('W');
-				if (ImGui::MenuItem(LOCAL_LABEL("Action.Graph.AlignBottom").c_str(), sm.GetShortcutHint("Graph.AlignBottom"))) AlignSelectedNodes('S');
-				if (ImGui::MenuItem(LOCAL_LABEL("Action.Graph.AlignLeft").c_str(), sm.GetShortcutHint("Graph.AlignLeft"))) AlignSelectedNodes('A');
-				if (ImGui::MenuItem(LOCAL_LABEL("Action.Graph.AlignRight").c_str(), sm.GetShortcutHint("Graph.AlignRight"))) AlignSelectedNodes('D');
-				const bool canDistribute = document.SelectedNodes.size() >= 3;
-				if (ImGui::MenuItem(LOCAL_LABEL("Action.Graph.DistributeHoriz").c_str(), sm.GetShortcutHint("Graph.DistributeHoriz"), false, canDistribute))
-					AlignSelectedNodes('H');
-				if (ImGui::MenuItem(LOCAL_LABEL("Action.Graph.DistributeVert").c_str(), sm.GetShortcutHint("Graph.DistributeVert"), false, canDistribute))
-					AlignSelectedNodes('V');
-				ImGui::EndMenu();
-			}
+			if (const char direction = GraphCommon::DrawAlignmentMenu(document.SelectedNodes.size(), "Graph")) AlignSelectedNodes(direction);
 		}
 		ImGui::Separator();
 		if (ImGui::MenuItem(LOCAL_CSTR("GraphPanel.Delete"), sm.GetShortcutHint("Graph.Delete"))) DeleteSelection();
@@ -751,13 +734,7 @@ void GraphPanel::ReadSelection()
 	auto& document = GetDocument();
 	document.SelectedNodes.clear();
 	document.SelectedLinks.clear();
-	const int nodeCount = ed::GetSelectedNodes(nullptr, 0);
-	const int linkCount = ed::GetSelectedLinks(nullptr, 0);
-	std::vector<ed::NodeId> nodes(nodeCount);
-	std::vector<ed::LinkId> links(linkCount);
-	if (nodeCount > 0) ed::GetSelectedNodes(nodes.data(), nodeCount);
-	if (linkCount > 0) ed::GetSelectedLinks(links.data(), linkCount);
-	for (auto id : nodes)
+	for (auto id : GraphCommon::GetSelectedNodeIds())
 	{
 		const int viewId = static_cast<int>(id.Get());
 		for (const auto& [nodeId, view] : document.Nodes)
@@ -765,7 +742,7 @@ void GraphPanel::ReadSelection()
 			if (view.Id == viewId) { document.SelectedNodes.push_back(nodeId); break; }
 		}
 	}
-	for (auto id : links)
+	for (auto id : GraphCommon::GetSelectedLinkIds())
 	{
 		const int linkEdId = static_cast<int>(id.Get());
 		for (const auto& [linkId, link] : document.Links)
@@ -913,42 +890,23 @@ void GraphPanel::CreateCommentBoxFromSelection()
 	ImVec2 commentPos = m_AddPosition;
 	ImVec2 commentSize(400.0f, 250.0f);
 
-	// 1. 선택된 노드들이 있다면, 그 노드들을 모두 감싸는 Bounding Box 계산
+	// 1. 선택된 노드들이 있다면, 그 노드들을 모두 감싸는 Bounding Box 계산(기존 코멘트 노드는 제외)
 	if (!document.SelectedNodes.empty())
 	{
-		ImVec2 minPos(FLT_MAX, FLT_MAX);
-		ImVec2 maxPos(-FLT_MAX, -FLT_MAX);
-		bool hasValidNode = false;
-
+		std::vector<GraphCommon::GraphNodeRect> rects;
 		for (auto selNodeId : document.SelectedNodes)
 		{
 			const auto it = document.Nodes.find(selNodeId);
-			if (it == document.Nodes.end()) continue;
-
-			// 기존 코멘트 노드는 Bounding Box 계산에서 제외
 			const auto* node = document.Data.FindNode(selNodeId);
-			if (node && node->Type == "Core.Comment") continue;
-
-			const ImVec2 pos = ed::GetNodePosition(it->second.Id);
-			const ImVec2 size = ed::GetNodeSize(it->second.Id);
-			if (pos.x == FLT_MAX) continue;
-
-			minPos.x = std::min(minPos.x, pos.x);
-			minPos.y = std::min(minPos.y, pos.y);
-			maxPos.x = std::max(maxPos.x, pos.x + size.x);
-			maxPos.y = std::max(maxPos.y, pos.y + size.y);
-			hasValidNode = true;
+			GraphCommon::GraphNodeRect rect;
+			if (it == document.Nodes.end() || (node && node->Type == "Core.Comment") || !GraphCommon::TryGetNodeRect(it->second.Id, rect)) continue;
+			rects.push_back(rect);
 		}
 
-		if (hasValidNode)
+		if (const auto bounds = GraphCommon::CommentBoundsAround(rects))
 		{
-			const float paddingX = 35.0f;
-			const float paddingY = 25.0f;
-			const float headerExtraY = 32.0f;
-
-			commentPos = ImVec2(minPos.x - paddingX, minPos.y - paddingY - headerExtraY);
-			commentSize = ImVec2(maxPos.x - minPos.x + paddingX * 2.0f,
-				maxPos.y - minPos.y + paddingY * 2.0f + headerExtraY);
+			commentPos = ImVec2(bounds->position.x, bounds->position.y);
+			commentSize = ImVec2(bounds->size.x, bounds->size.y);
 		}
 	}
 	else
@@ -1082,92 +1040,20 @@ void GraphPanel::InsertRerouteNodeOnLink(uintptr_t hoveredLinkEdId, const ImVec2
 void GraphPanel::AlignSelectedNodes(char direction)
 {
 	auto& document = GetDocument();
-	struct NodeLayout { Engine::GraphNodeId Id; ed::NodeId EdId; ImVec2 Pos; ImVec2 Size; };
-	std::vector<NodeLayout> selected;
+	std::vector<ed::NodeId> ids;
+	std::vector<GraphCommon::GraphNodeRect> rects;
 	for (auto nodeId : document.SelectedNodes)
 	{
 		const auto* node = document.Data.FindNode(nodeId);
-		if (!node || node->Type == "Core.Comment") continue;
 		const auto it = document.Nodes.find(nodeId);
-		if (it == document.Nodes.end()) continue;
-		const ed::NodeId edId = it->second.Id;
-		const ImVec2 pos = ed::GetNodePosition(edId);
-		const ImVec2 size = ed::GetNodeSize(edId);
-		if (pos.x == FLT_MAX || size.x <= 0.0f) continue;
-		selected.push_back({ nodeId, edId, pos, size });
+		GraphCommon::GraphNodeRect rect;
+		if (!node || node->Type == "Core.Comment" || it == document.Nodes.end() || !GraphCommon::TryGetNodeRect(it->second.Id, rect)) continue;
+		ids.push_back(it->second.Id);
+		rects.push_back(rect);
 	}
-	if (direction == 'H' || direction == 'V')
-	{
-		if (selected.size() < 3) return;
-	}
-	else
-	{
-		if (selected.size() < 2) return;
-	}
-	switch (direction)
-	{
-	case 'W': // Align Top: Y 최소값 기준
-	{
-		float minY = FLT_MAX;
-		for (const auto& item : selected) minY = std::min(minY, item.Pos.y);
-		for (const auto& item : selected) ed::SetNodePosition(item.EdId, ImVec2(item.Pos.x, minY));
-		break;
-	}
-	case 'S': // Align Bottom: Y 최대 바텀값 기준
-	{
-		float maxBottom = -FLT_MAX;
-		for (const auto& item : selected) maxBottom = std::max(maxBottom, item.Pos.y + item.Size.y);
-		for (const auto& item : selected) ed::SetNodePosition(item.EdId, ImVec2(item.Pos.x, maxBottom - item.Size.y));
-		break;
-	}
-	case 'A': // Align Left: X 최소값 기준
-	{
-		float minX = FLT_MAX;
-		for (const auto& item : selected) minX = std::min(minX, item.Pos.x);
-		for (const auto& item : selected) ed::SetNodePosition(item.EdId, ImVec2(minX, item.Pos.y));
-		break;
-	}
-	case 'D': // Align Right: X 최대 라이트값 기준
-	{
-		float maxRight = -FLT_MAX;
-		for (const auto& item : selected) maxRight = std::max(maxRight, item.Pos.x + item.Size.x);
-		for (const auto& item : selected) ed::SetNodePosition(item.EdId, ImVec2(maxRight - item.Size.x, item.Pos.y));
-		break;
-	}
-	case 'H': // Distribute Horizontally: 가로 균등 분배
-	{
-		std::sort(selected.begin(), selected.end(), [](const NodeLayout& a, const NodeLayout& b) { return a.Pos.x < b.Pos.x; });
-		float totalWidth = 0.0f;
-		for (const auto& item : selected) totalWidth += item.Size.x;
-		const float span = (selected.back().Pos.x + selected.back().Size.x) - selected.front().Pos.x;
-		const float totalGap = span - totalWidth;
-		const float gap = totalGap / static_cast<float>(selected.size() - 1);
-		float currentX = selected.front().Pos.x;
-		for (size_t i = 1; i < selected.size() - 1; ++i)
-		{
-			currentX += selected[i - 1].Size.x + gap;
-			ed::SetNodePosition(selected[i].EdId, ImVec2(currentX, selected[i].Pos.y));
-		}
-		break;
-	}
-	case 'V': // Distribute Vertically: 세로 균등 분배
-	{
-		std::sort(selected.begin(), selected.end(), [](const NodeLayout& a, const NodeLayout& b) { return a.Pos.y < b.Pos.y; });
-		float totalHeight = 0.0f;
-		for (const auto& item : selected) totalHeight += item.Size.y;
-		const float span = (selected.back().Pos.y + selected.back().Size.y) - selected.front().Pos.y;
-		const float totalGap = span - totalHeight;
-		const float gap = totalGap / static_cast<float>(selected.size() - 1);
-		float currentY = selected.front().Pos.y;
-		for (size_t i = 1; i < selected.size() - 1; ++i)
-		{
-			currentY += selected[i - 1].Size.y + gap;
-			ed::SetNodePosition(selected[i].EdId, ImVec2(selected[i].Pos.x, currentY));
-		}
-		break;
-	}
-	default: break;
-	}
+	// 문서 위치는 DrawCanvas의 캔버스 위치 반영 단계에서 갱신된다.
+	const auto positions = GraphCommon::AlignNodeRects(direction, rects);
+	for (size_t i = 0; i < ids.size(); ++i) ed::SetNodePosition(ids[i], ImVec2(positions[i].x, positions[i].y));
 }
 #pragma endregion
 
