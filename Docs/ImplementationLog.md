@@ -2,6 +2,13 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-04] Render Graph Phase 1 (CPU-Only 코어 + RenderGraphCheck) 구현 및 검증
+
+- `Engine/Source/Render/RenderGraph/` 신규 모듈(`RenderGraphTypes.h`, `RenderGraphBuilder.h`, `RenderGraphDebugSnapshot.h`, `RenderGraph.h`, `RenderGraph.cpp`)을 구현했다.
+  - 버전 핸들(`RGTextureHandle`, `RGBufferHandle`), RAW/WAW/WAR DAG 구축, 결정론적 위상 정렬, 미도달 패스 컬링(`Output`/`Imported`/`NeverCull`), Transient 수명 계산, Transition/UAV/Epilogue 배리어 플래닝, `RGDebugSnapshot` 추출을 지원한다.
+  - `ERGPassFlags`는 엔진 표준 `EnumBit.h`의 `ENABLE_BITMASK_OPERATORS`를 사용해 Unity Build 이름 가림 충돌을 방지했다.
+- `Engine/examples/RenderGraphCheck.cpp` 및 `Engine/CMake/Checks.cmake`에 `RenderGraphCheck` CTest를 등록했고, 사용자 Debug 빌드 및 통과를 확인했다.
+
 ### [2026-12-04] Render Graph 상세 설계 문서 작성 및 애니메이터·그래프 에디터 구현 현황 동기화
 
 - 현재 렌더링 구조(`RenderPipelineProfile`, `DeferredProfilePasses`, `RenderPassManager`, `RenderTargetManager`, `Renderer`, `RHI`/`DirectX12RHI`)를 분석하고, 버전 핸들 기반 DAG·컴파일 파이프라인(7단계)·RHI 명시적 배리어 확장·Phase 0~4 로드맵을 담은 [RenderGraphPlan.md](RenderGraphPlan.md)를 신규 작성했다.

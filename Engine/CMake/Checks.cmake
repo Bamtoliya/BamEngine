@@ -269,3 +269,11 @@ endif()
 if(BUILD_TESTING)
     add_test(NAME EventBusCheck COMMAND EventBusCheck)
 endif()
+
+add_executable(RenderGraphCheck examples/RenderGraphCheck.cpp)
+target_link_libraries(RenderGraphCheck PRIVATE BamEngine)
+set_target_properties(RenderGraphCheck PROPERTIES UNITY_BUILD OFF FOLDER "Checks")
+
+if(BUILD_TESTING)
+    add_test(NAME RenderGraphCheck COMMAND RenderGraphCheck)
+endif()
