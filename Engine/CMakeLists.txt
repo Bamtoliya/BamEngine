@@ -177,32 +177,34 @@ if(WIN32)
         $<$<NOT:$<CONFIG:Debug>>:${CMAKE_SOURCE_DIR}/ThirdParty/FMOD/lib/x64/fmod_vc.lib>
     )
 
-    option(BAMENGINE_WITH_FSR "Enable AMD FidelityFX FSR temporal upscaler integration" OFF)
+    option(BAMENGINE_WITH_FSR "Enable AMD FidelityFX FSR temporal upscaler integration" ON)
     set(BAMENGINE_FSR_ROOT "${CMAKE_SOURCE_DIR}/ThirdParty/FidelityFX" CACHE PATH "Path to AMD FidelityFX SDK")
+    set(BAMENGINE_FSR_ENABLED FALSE)
     if(BAMENGINE_WITH_FSR)
-        find_path(BAMENGINE_FSR_INCLUDE_DIR
-            NAMES ffx_fsr2.h ffx_fsr2_api/ffx_fsr2.h
-            PATHS "${BAMENGINE_FSR_ROOT}/include" "${BAMENGINE_FSR_ROOT}/sdk/include"
-            NO_DEFAULT_PATH
+        set(_fsr_kit_candidates
+            "${BAMENGINE_FSR_ROOT}/FidelityFX-SDK-2.4.0/Kits/FidelityFX"
+            "${BAMENGINE_FSR_ROOT}/Kits/FidelityFX"
+            "${BAMENGINE_FSR_ROOT}"
         )
-        find_library(BAMENGINE_FSR_API_LIB
-            NAMES ffx_fsr2_api_x64 ffx_fsr2_api_x64d
-            PATHS "${BAMENGINE_FSR_ROOT}/lib" "${BAMENGINE_FSR_ROOT}/bin"
-            NO_DEFAULT_PATH
-        )
-        find_library(BAMENGINE_FSR_DX12_LIB
-            NAMES ffx_fsr2_api_dx12_x64 ffx_fsr2_api_dx12_x64d
-            PATHS "${BAMENGINE_FSR_ROOT}/lib" "${BAMENGINE_FSR_ROOT}/bin"
-            NO_DEFAULT_PATH
-        )
-        if(BAMENGINE_FSR_INCLUDE_DIR AND BAMENGINE_FSR_API_LIB AND BAMENGINE_FSR_DX12_LIB)
-            target_compile_definitions(Engine PUBLIC BAMENGINE_WITH_FSR=1)
-            target_include_directories(Engine PRIVATE "${BAMENGINE_FSR_INCLUDE_DIR}")
-            target_link_libraries(Engine PRIVATE "${BAMENGINE_FSR_API_LIB}" "${BAMENGINE_FSR_DX12_LIB}")
-            message(STATUS "BamEngine: AMD FidelityFX FSR enabled (${BAMENGINE_FSR_ROOT})")
-        else()
+        foreach(_fsr_kit IN LISTS _fsr_kit_candidates)
+            if(EXISTS "${_fsr_kit}/api/include/ffx_api.h" AND
+               EXISTS "${_fsr_kit}/upscalers/include/ffx_upscale.h" AND
+               EXISTS "${_fsr_kit}/signedbin/amd_fidelityfx_loader_dx12.lib")
+                set(BAMENGINE_FSR_ENABLED TRUE)
+                set(BAMENGINE_FSR_BIN_DIR "${_fsr_kit}/signedbin")
+                target_compile_definitions(Engine PUBLIC BAMENGINE_WITH_FSR=1)
+                target_include_directories(Engine PRIVATE
+                    "${_fsr_kit}/api/include"
+                    "${_fsr_kit}/upscalers/include"
+                )
+                target_link_libraries(Engine PRIVATE "${BAMENGINE_FSR_BIN_DIR}/amd_fidelityfx_loader_dx12.lib")
+                message(STATUS "BamEngine: AMD FidelityFX SDK enabled (${BAMENGINE_FSR_BIN_DIR})")
+                break()
+            endif()
+        endforeach()
+        if(NOT BAMENGINE_FSR_ENABLED)
             target_compile_definitions(Engine PUBLIC BAMENGINE_WITH_FSR=0)
-            message(WARNING "BAMENGINE_WITH_FSR=ON requested, but FidelityFX SDK was not found under '${BAMENGINE_FSR_ROOT}'. Falling back to NativeTSR.")
+            message(STATUS "BamEngine: AMD FidelityFX SDK not found under '${BAMENGINE_FSR_ROOT}'. Using NativeTSR fallback.")
         endif()
     else()
         target_compile_definitions(Engine PUBLIC BAMENGINE_WITH_FSR=0)
@@ -248,4 +250,15 @@ if(WIN32)
             "$<TARGET_FILE_DIR:Engine>/"
         COMMENT "Copying FMOD runtime DLL to target output directory"
     )
+    if(BAMENGINE_FSR_ENABLED)
+        add_custom_command(TARGET Engine POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                "${BAMENGINE_FSR_BIN_DIR}/amd_fidelityfx_loader_dx12.dll"
+                "$<TARGET_FILE_DIR:Engine>/"
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                "${BAMENGINE_FSR_BIN_DIR}/amd_fidelityfx_upscaler_dx12.dll"
+                "$<TARGET_FILE_DIR:Engine>/"
+            COMMENT "Copying AMD FidelityFX runtime DLLs to target output directory"
+        )
+    endif()
 endif()

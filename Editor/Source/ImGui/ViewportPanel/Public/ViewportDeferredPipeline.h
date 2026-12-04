@@ -50,6 +50,9 @@ public:
 	[[nodiscard]] Engine::EUpscalingQuality GetUpscalingQuality() const { return m_UpscalingQuality; }
 	void SetUpscalingSharpness(float sharpness) { m_UpscalingSharpness = sharpness; }
 	[[nodiscard]] float GetUpscalingSharpness() const { return m_UpscalingSharpness; }
+	void SetUpscalerBackend(Engine::EUpscalerBackend backend) { m_SceneRenderer.SetUpscalerBackend(backend); }
+	[[nodiscard]] Engine::EUpscalerBackend GetUpscalerBackend() const { return m_SceneRenderer.GetUpscalerBackend(); }
+	[[nodiscard]] bool IsFSRActive() const { return m_SceneRenderer.IsFSRActive(); }
 	void SetDynamicResolutionEnabled(bool enabled);
 	[[nodiscard]] bool IsDynamicResolutionEnabled() const { return m_DynamicResolutionEnabled; }
 	void SetDynamicResolutionTargetFPS(float fps) { m_DynamicResolution.SetTargetFPS(fps); }
@@ -72,7 +75,12 @@ public:
 	[[nodiscard]] Engine::EAmbientOcclusionMode GetActiveAmbientOcclusion() const { return m_SceneRenderer.GetActiveAmbientOcclusion(); }
 
 	// 4. 게터 (최종 조명 합성 완료 텍스처 및 주요 패스 정보)
-	[[nodiscard]] const std::wstring& GetFinalColorRTName() const { return m_LightingColorName; }
+	[[nodiscard]] const std::wstring& GetFinalColorRTName() const
+	{
+		return (m_SceneRenderer.IsFSRActive() && !m_SceneRenderer.GetFSROutputRTName().empty())
+			? m_SceneRenderer.GetFSROutputRTName()
+			: m_LightingColorName;
+	}
 	[[nodiscard]] const std::wstring& GetSceneColorCopyRTName() const { return m_SceneColorCopyName; }
 	[[nodiscard]] const std::wstring& GetDepthRTName() const { return m_DepthName; }
 	[[nodiscard]] const std::wstring& GetDiffuseRTName() const { return m_LightingInputs[0]; }

@@ -94,3 +94,5 @@ GraphicsSettings,DynamicResolution,Dynamic Resolution (Auto),동적 해상도 (�
 GraphicsSettings,DynamicRes60,Target 60 FPS,목표 60 FPS
 GraphicsSettings,DynamicRes90,Target 90 FPS,목표 90 FPS
 GraphicsSettings,DynamicRes120,Target 120 FPS,목표 120 FPS
+GraphicsSettings,UpscalerNativeTSR,Native TSR (Built-in),기본 TSR (내장)
+GraphicsSettings,UpscalerFSR,AMD FidelityFX FSR,AMD FidelityFX FSR

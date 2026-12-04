@@ -1,7 +1,7 @@
 # Temporal Upscaling (TSR / FSR / DLSS) 개발 계획
 
 - 작성일: 2026-12-05
-- 상태: **Phase 1·2 구현 및 사용자 빌드·테스트·GPU 프레임 시간 단축 실환경 확인 완료 (2026-12-05) / Phase 3(FSR)·4(DLSS) 대기**
+- 상태: **Phase 1·2·3 (AMD FidelityFX SDK 2.4.0 DX12 실연동) 및 Phase 4 Dynamic Resolution 구현·실환경 확인 완료 (2026-12-05) / DLSS 선택적 플러그인 대기**
 - 관련 문서:
   - [RenderGraphPlan.md](RenderGraphPlan.md)
   - [RenderPipelineProfilePlan.md](RenderPipelineProfilePlan.md)
@@ -72,22 +72,23 @@ flowchart LR
 
 - [x] **Phase 1**: `TemporalUpscaling.h`, `TemporalAA.h` 동적 Jitter 확장, `TemporalUpscalingCheck` CTest 통과 (2026-12-05 사용자 빌드·통과 확인)
 - [x] **Phase 2**: 동적 Jitter Phase + `ViewportDeferredPipeline` 내부 해상도 스케일링 + `SceneViewportPanel` 업스케일링 품질 프리셋 UI (`Native`/`Quality`/`Balanced`/`Performance`/`UltraPerformance`) — 2026-12-05 사용자 빌드·테스트·GPU 프레임 시간 단축 및 화면 정상 확인
-- [x] **Phase 3 (어댑터·CMake 통합)**: `BAMENGINE_WITH_FSR` 선택적 CMake 옵션 + `FSRUpscaler : IUpscaler` DX12 어댑터 + `CreateExternalUpscaler()` 자동 폴백 구현 / 외부 FidelityFX SDK 배치 후 실실행 검증 대기
+- [x] **Phase 3 (FidelityFX SDK 2.4.0 DX12 실연동)**: `CMakePresets.json` + `Engine/CMakeLists.txt` 무캐시 자동 탐색 및 DLL 복사, `FSRUpscaler` (`ffx_api` v4.1.2 `ffxCreateContext`/`ffxDispatch`/`ffxDestroyContext`), `RHI::RestoreDescriptorHeaps()` D3D12 힙 복원, `DeferredSceneRenderer`/`ViewportDeferredPipeline`/`SceneViewportPanel` 백엔드 선택 UI — 2026-12-05 사용자 `x64-ninja-debug` 빌드 및 크래시 없는 실환경 동작 확인
 - [x] **Phase 4 (부분)**: `DynamicResolutionController` (`TotalGPUTimeMs` EMA + 히스테리시스·쿨다운) 및 `UpscalerFactory::QueryUpscalerSupport()`, 뷰포트 `동적 해상도 (자동)` + 목표 60/90/120 FPS UI — 2026-12-05 사용자 빌드·테스트·실환경 확인 / DLSS 선택적 플러그인 대기
 
 ---
 
-## 5. AMD FidelityFX FSR SDK 설치 및 활성화 가이드
+## 5. AMD FidelityFX SDK 2.4.0 설치 및 활성화 가이드
 
-`BAMENGINE_WITH_FSR`은 기본 `OFF`이며, SDK가 없을 때는 자동으로 `NativeTSR`로 폴백된다.
+`BAMENGINE_WITH_FSR`은 기본 `ON`이며, `ThirdParty/FidelityFX/`에 SDK가 있으면 자동 활성화되고 없으면 `NativeTSR`로 폴백된다.
 
-1. AMD GPUOpen FidelityFX SDK (MIT 라이선스)를 내려받아 `ThirdParty/FidelityFX/`에 배치한다:
+1. AMD GPUOpen FidelityFX SDK 2.4.0 (MIT 라이선스)을 내려받아 `ThirdParty/FidelityFX/`에 압축 해제한다:
    ```text
-   ThirdParty/FidelityFX/
-   ├── include/          # ffx_fsr2.h, dx12/ffx_fsr2_dx12.h
-   └── lib/              # ffx_fsr2_api_x64.lib, ffx_fsr2_api_dx12_x64.lib
+   ThirdParty/FidelityFX/FidelityFX-SDK-2.4.0/Kits/FidelityFX/
+   ├── api/include/         # ffx_api.h, dx12/ffx_api_dx12.h
+   ├── upscalers/include/   # ffx_upscale.h
+   └── signedbin/           # amd_fidelityfx_loader_dx12.lib/.dll, amd_fidelityfx_upscaler_dx12.dll
    ```
-2. CMake 구성 시 `-DBAMENGINE_WITH_FSR=ON`을 전달해 빌드한다:
+2. 빌드 시 `amd_fidelityfx_loader_dx12.dll`과 `amd_fidelityfx_upscaler_dx12.dll`이 자동으로 출력 디렉터리에 복사된다:
    ```powershell
    cmake --preset x64-debug -DBAMENGINE_WITH_FSR=ON
    cmake --build out/build/x64-debug --config Debug --target Engine Editor TemporalUpscalingCheck

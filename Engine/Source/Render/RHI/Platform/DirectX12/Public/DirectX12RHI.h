@@ -175,6 +175,8 @@ public:
 #pragma region Getter
 public:
 	virtual void* GetNativeRHI() const override { return m_Device.Get(); }
+	virtual void* GetNativeCommandList() const override { return m_CommandList.Get(); }
+	void RestoreDescriptorHeaps() override;
 	virtual void* GetWindowHandle() const override { return m_WindowHandle; }
 public:
 	ID3D12CommandQueue* GetCommandQueue() const { return m_CommandQueue.Get(); }

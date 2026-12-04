@@ -35,6 +35,7 @@
 #include "SkyAtmosphereComponent.h"
 #include "TemporalAA.h"
 #include "TemporalUpscaling.h"
+#include "UpscalerFactory.h"
 #include "TimeManager.h"
 #include "VolumetricCloudComponent.h"
 #include "WindComponent.h"
@@ -580,6 +581,16 @@ Engine::DeferredSceneRenderer::~DeferredSceneRenderer()
 
 void Engine::DeferredSceneRenderer::Free()
 {
+	if (m_ExternalUpscaler)
+	{
+		m_ExternalUpscaler->Shutdown();
+		m_ExternalUpscaler.reset();
+	}
+	m_ExternalUpscalerWidth = m_ExternalUpscalerHeight = 0;
+	if (!m_FSROutputRTName.empty() && Engine::RenderTargetManager::IsCreated())
+		Engine::RenderTargetManager::Get().RemoveRenderTarget(m_FSROutputRTName);
+	m_FSROutputRTName.clear();
+	m_FSRActive = false;
 	for (auto* lut : { &m_SkyViewLut, &m_AerialPerspectiveLut })
 	{
 		Safe_Release(lut->Texture);
@@ -621,6 +632,7 @@ void Engine::DeferredSceneRenderer::Free()
 	m_TemporalHistory.Reset();
 	m_MotionHistory.Reset();
 	m_TemporalAAActive = false;
+	m_FSRActive = false;
 	m_TemporalJitterNDC = vec2(0.0f);
 	for (auto& name : m_AmbientOcclusionTargetNames)
 		removeTarget(name);
@@ -928,8 +940,12 @@ Engine::SkyAtmosphereData Engine::DeferredSceneRenderer::BuildSkyAtmosphereData(
 			skyData.Cloud.CloudDensity *= 1.0f + 0.2f * environment.Weather.Overcast;
 		}
 		skyData.Cloud.WeatherScale = 1.0f / std::max(cloud.WeatherMapSize, 100.0f);
+		skyData.Cloud.WeatherMapClearThreshold = std::isfinite(cloud.WeatherMapClearThreshold)
+			? std::clamp(cloud.WeatherMapClearThreshold, 0.0f, 1.0f) : 0.0f;
 		skyData.Cloud.ShapeScale = 1.0f / std::max(cloud.ShapeNoiseSize, 50.0f);
 		skyData.Cloud.DetailScale = 1.0f / std::max(cloud.DetailNoiseSize, 10.0f);
+		skyData.Cloud.DetailErosionStrength = std::isfinite(cloud.DetailErosionStrength)
+			? std::clamp(cloud.DetailErosionStrength, 0.0f, 1.0f) : 1.0f;
 		skyData.Cloud.WindDirection = cloud.WindDirection;
 		skyData.Cloud.WindSpeed = cloud.WindSpeed;
 		const vec2 direction(wind.directionSpeedStrength);
@@ -2774,9 +2790,110 @@ CameraBuffer Engine::DeferredSceneRenderer::PrepareTemporalAA(const CameraBuffer
 	params.JitterPixels = jitter;
 	params.Sharpness = std::clamp(m_UpscalingSharpness, 0.0f, 1.0f);
 	const std::array<std::wstring, 5> inputs{ passes.LightingInputs[0], copyName, historyName, m_TemporalTargetNames[TemporalMotion], passes.LightingInputs[4] };
-	renderer.SubmitCustomCommand([this, pipeline, params, inputs](f32, RenderPass*) -> EResult
+
+	// AMD FidelityFX FSR 경로 준비 (선택 시 출력 해상도 UAV 텍스처 확보 + 컨텍스트 초기화)
+	bool tryFSR = false;
+	const uint32 dispW = m_UpscalingDisplayWidth > 0u ? m_UpscalingDisplayWidth : width;
+	const uint32 dispH = m_UpscalingDisplayHeight > 0u ? m_UpscalingDisplayHeight : height;
+	const std::wstring depthRTName = transparent->GetDepthStencilName();
+	if (m_UpscalerBackend == EUpscalerBackend::FSR && !depthRTName.empty() && Renderer::IsCreated() && Renderer::Get().GetRHI())
+	{
+		RHI* rhi = Renderer::Get().GetRHI();
+		if (QueryUpscalerSupport(rhi).FSRSupported)
+		{
+			if (!m_ExternalUpscaler || m_ExternalUpscaler->GetBackend() != EUpscalerBackend::FSR)
+				m_ExternalUpscaler = CreateExternalUpscaler(EUpscalerBackend::FSR, rhi);
+
+			if (m_ExternalUpscaler &&
+				(m_ExternalUpscalerWidth != dispW || m_ExternalUpscalerHeight != dispH))
+			{
+				if (m_ExternalUpscaler->Initialize(*rhi, dispW, dispH))
+				{
+					m_ExternalUpscalerWidth = dispW;
+					m_ExternalUpscalerHeight = dispH;
+				}
+				else
+				{
+					m_ExternalUpscaler.reset();
+					m_ExternalUpscalerWidth = m_ExternalUpscalerHeight = 0;
+				}
+			}
+
+			if (m_ExternalUpscaler)
+			{
+				if (m_FSROutputRTName.empty())
+					m_FSROutputRTName = colorName + L"_FSROutput";
+				auto& rtMgr = RenderTargetManager::Get();
+				auto* fsrRT = rtMgr.GetRenderTarget(m_FSROutputRTName);
+				if (!fsrRT)
+				{
+					RenderTargetDesc fsrDesc{};
+					fsrDesc.name = m_FSROutputRTName;
+					fsrDesc.textureDesc.width = dispW;
+					fsrDesc.textureDesc.height = dispH;
+					fsrDesc.textureDesc.format = ETextureFormat::R16G16B16A16_FLOAT;
+					fsrDesc.textureDesc.dimension = ETextureDimension::Texture2D;
+					fsrDesc.textureDesc.arraySize = 1;
+					fsrDesc.textureDesc.usage = ETextureUsage::Sampler | ETextureUsage::RenderTarget | ETextureUsage::ComputeReadWrite;
+					fsrRT = rtMgr.CreateRenderTarget(&fsrDesc);
+				}
+				else if (fsrRT->GetTexture() &&
+					(fsrRT->GetTexture()->GetWidth() != dispW || fsrRT->GetTexture()->GetHeight() != dispH))
+				{
+					(void)fsrRT->Resize(dispW, dispH);
+				}
+				tryFSR = fsrRT && fsrRT->GetTexture() && fsrRT->GetTexture()->GetNativeHandle();
+			}
+		}
+	}
+	m_FSRActive = tryFSR;
+
+	renderer.SubmitCustomCommand([this, pipeline, params, inputs, tryFSR, depthRTName, width, height, dispW, dispH, resetHistory = !frame.Valid](f32 dt, RenderPass*) -> EResult
 		{
 			auto* rhi = Renderer::Get().GetRHI();
+			if (tryFSR && rhi && m_ExternalUpscaler)
+			{
+				auto& rtMgr = RenderTargetManager::Get();
+				auto* colorRT = rtMgr.GetRenderTarget(inputs[1]);
+				auto* depthRT = rtMgr.GetRenderTarget(depthRTName);
+				auto* motionRT = rtMgr.GetRenderTarget(inputs[3]);
+				auto* outRT = rtMgr.GetRenderTarget(m_FSROutputRTName);
+				if (colorRT && colorRT->GetTexture() && depthRT && depthRT->GetTexture() &&
+					motionRT && motionRT->GetTexture() && outRT && outRT->GetTexture())
+				{
+					RHI::RHIResourceBarrier preBarriers[4]{};
+					preBarriers[0] = { colorRT->GetTexture(), nullptr, RHI::ERHIResourceState::ShaderResource, false };
+					preBarriers[1] = { depthRT->GetTexture(), nullptr, RHI::ERHIResourceState::ShaderResource, false };
+					preBarriers[2] = { motionRT->GetTexture(), nullptr, RHI::ERHIResourceState::ShaderResource, false };
+					preBarriers[3] = { outRT->GetTexture(), nullptr, RHI::ERHIResourceState::UnorderedAccess, false };
+					(void)rhi->ResourceBarriers(preBarriers, 4);
+
+					UpscalerDispatchDesc fsrDesc{};
+					fsrDesc.ColorInput = colorRT->GetTexture();
+					fsrDesc.DepthInput = depthRT->GetTexture();
+					fsrDesc.MotionVectors = motionRT->GetTexture();
+					fsrDesc.OutputColor = outRT->GetTexture();
+					fsrDesc.RenderWidth = width;
+					fsrDesc.RenderHeight = height;
+					fsrDesc.DisplayWidth = dispW;
+					fsrDesc.DisplayHeight = dispH;
+					fsrDesc.JitterOffsetPixels = params.JitterPixels;
+					fsrDesc.DeltaTimeSeconds = dt > 0.0f ? dt : 0.016f;
+					fsrDesc.Sharpness = params.Sharpness;
+					fsrDesc.ResetHistory = resetHistory;
+
+					const bool fsrOk = m_ExternalUpscaler->Dispatch(*rhi, fsrDesc);
+					RHI::RHIResourceBarrier postBarrier{ outRT->GetTexture(), nullptr, RHI::ERHIResourceState::ShaderResource, false };
+					(void)rhi->ResourceBarriers(&postBarrier, 1);
+					if (fsrOk)
+					{
+						m_TemporalHistory.Commit();
+						return EResult::Success;
+					}
+				}
+				m_FSRActive = false;
+			}
+
 			SamplerDesc samplerDesc{};
 			samplerDesc.AddressU = samplerDesc.AddressV = samplerDesc.AddressW = ESamplerAddressMode::Clamp;
 			auto* sampler = SamplerManager::Get().GetOrCreateSampler(samplerDesc);

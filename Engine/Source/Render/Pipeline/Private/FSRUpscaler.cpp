@@ -5,9 +5,9 @@
 
 #if defined(BAMENGINE_WITH_FSR) && BAMENGINE_WITH_FSR
 #include <d3d12.h>
-#include <ffx_fsr2.h>
-#include <dx12/ffx_fsr2_dx12.h>
-#include <vector>
+#include <ffx_api.h>
+#include <dx12/ffx_api_dx12.h>
+#include <ffx_upscale.h>
 #endif
 
 namespace Engine
@@ -15,8 +15,7 @@ namespace Engine
     struct FSRUpscaler::Impl
     {
 #if defined(BAMENGINE_WITH_FSR) && BAMENGINE_WITH_FSR
-        FfxFsr2Context Context{};
-        std::vector<std::uint8_t> ScratchBuffer;
+        ffxContext Context = nullptr;
 #else
         std::uint8_t Placeholder = 0;
 #endif
@@ -48,26 +47,28 @@ namespace Engine
             return false;
 
 #if defined(BAMENGINE_WITH_FSR) && BAMENGINE_WITH_FSR
-        auto* device = static_cast<ID3D12Device*>(rhi.GetNativeDevice());
+        auto* device = static_cast<ID3D12Device*>(rhi.GetNativeRHI());
         if (!device)
             return false;
 
-        const std::size_t scratchSize = ffxFsr2GetScratchMemorySizeDX12();
-        m_Impl->ScratchBuffer.resize(scratchSize);
+        ffxCreateBackendDX12Desc backendDesc{};
+        backendDesc.header.type = FFX_API_CREATE_CONTEXT_DESC_TYPE_BACKEND_DX12;
+        backendDesc.header.pNext = nullptr;
+        backendDesc.device = device;
 
-        FfxFsr2ContextDescription desc{};
-        desc.flags = FFX_FSR2_ENABLE_HIGH_DYNAMIC_RANGE | FFX_FSR2_ENABLE_AUTO_EXPOSURE;
-        desc.maxRenderSize = { maxDisplayWidth, maxDisplayHeight };
-        desc.displaySize = { maxDisplayWidth, maxDisplayHeight };
-        desc.device = ffxGetDeviceDX12(device);
-        if (ffxFsr2GetInterfaceDX12(&desc.callbacks, device, m_Impl->ScratchBuffer.data(), scratchSize) != FFX_OK)
+        ffxCreateContextDescUpscale upscaleDesc{};
+        upscaleDesc.header.type = FFX_API_CREATE_CONTEXT_DESC_TYPE_UPSCALE;
+        upscaleDesc.header.pNext = &backendDesc.header;
+        upscaleDesc.flags = FFX_UPSCALE_ENABLE_HIGH_DYNAMIC_RANGE |
+            FFX_UPSCALE_ENABLE_AUTO_EXPOSURE |
+            FFX_UPSCALE_ENABLE_DYNAMIC_RESOLUTION;
+        upscaleDesc.maxRenderSize = { maxDisplayWidth, maxDisplayHeight };
+        upscaleDesc.maxUpscaleSize = { maxDisplayWidth, maxDisplayHeight };
+        upscaleDesc.fpMessage = nullptr;
+
+        if (ffxCreateContext(&m_Impl->Context, &upscaleDesc.header, nullptr) != FFX_API_RETURN_OK)
         {
-            m_Impl->ScratchBuffer.clear();
-            return false;
-        }
-        if (ffxFsr2ContextCreate(&m_Impl->Context, &desc) != FFX_OK)
-        {
-            m_Impl->ScratchBuffer.clear();
+            m_Impl->Context = nullptr;
             return false;
         }
         m_Initialized = true;
@@ -86,31 +87,38 @@ namespace Engine
 
 #if defined(BAMENGINE_WITH_FSR) && BAMENGINE_WITH_FSR
         auto* cmdList = static_cast<ID3D12GraphicsCommandList*>(rhi.GetNativeCommandList());
-        if (!cmdList)
+        if (!cmdList || !m_Impl->Context)
             return false;
 
-        FfxFsr2DispatchDescription dispatch{};
-        dispatch.commandList = ffxGetCommandListDX12(cmdList);
-        dispatch.color = ffxGetResourceDX12(&m_Impl->Context,
-            static_cast<ID3D12Resource*>(desc.ColorInput->GetNativeHandle()), L"FSR_Color");
-        dispatch.depth = ffxGetResourceDX12(&m_Impl->Context,
-            static_cast<ID3D12Resource*>(desc.DepthInput->GetNativeHandle()), L"FSR_Depth");
-        dispatch.motionVectors = ffxGetResourceDX12(&m_Impl->Context,
-            static_cast<ID3D12Resource*>(desc.MotionVectors->GetNativeHandle()), L"FSR_Motion");
+        ffxDispatchDescUpscale dispatch{};
+        dispatch.header.type = FFX_API_DISPATCH_DESC_TYPE_UPSCALE;
+        dispatch.header.pNext = nullptr;
+        dispatch.commandList = cmdList;
+        dispatch.color = ffxApiGetResourceDX12(
+            static_cast<ID3D12Resource*>(desc.ColorInput->GetNativeHandle()),
+            FFX_API_RESOURCE_STATE_PIXEL_COMPUTE_READ);
+        dispatch.depth = ffxApiGetResourceDX12(
+            static_cast<ID3D12Resource*>(desc.DepthInput->GetNativeHandle()),
+            FFX_API_RESOURCE_STATE_PIXEL_COMPUTE_READ);
+        dispatch.motionVectors = ffxApiGetResourceDX12(
+            static_cast<ID3D12Resource*>(desc.MotionVectors->GetNativeHandle()),
+            FFX_API_RESOURCE_STATE_PIXEL_COMPUTE_READ);
         if (desc.ReactiveMask)
         {
-            dispatch.reactive = ffxGetResourceDX12(&m_Impl->Context,
-                static_cast<ID3D12Resource*>(desc.ReactiveMask->GetNativeHandle()), L"FSR_Reactive");
+            dispatch.reactive = ffxApiGetResourceDX12(
+                static_cast<ID3D12Resource*>(desc.ReactiveMask->GetNativeHandle()),
+                FFX_API_RESOURCE_STATE_PIXEL_COMPUTE_READ);
         }
-        dispatch.output = ffxGetResourceDX12(&m_Impl->Context,
-            static_cast<ID3D12Resource*>(desc.OutputColor->GetNativeHandle()), L"FSR_Output",
-            FFX_RESOURCE_STATE_UNORDERED_ACCESS);
+        dispatch.output = ffxApiGetResourceDX12(
+            static_cast<ID3D12Resource*>(desc.OutputColor->GetNativeHandle()),
+            FFX_API_RESOURCE_STATE_UNORDERED_ACCESS);
         dispatch.jitterOffset = { desc.JitterOffsetPixels.x, desc.JitterOffsetPixels.y };
         dispatch.motionVectorScale = {
             static_cast<float>(desc.RenderWidth),
             static_cast<float>(desc.RenderHeight)
         };
         dispatch.renderSize = { desc.RenderWidth, desc.RenderHeight };
+        dispatch.upscaleSize = { desc.DisplayWidth, desc.DisplayHeight };
         dispatch.enableSharpening = desc.Sharpness > 0.001f;
         dispatch.sharpness = desc.Sharpness;
         dispatch.frameTimeDelta = desc.DeltaTimeSeconds * 1000.0f;
@@ -119,9 +127,13 @@ namespace Engine
         dispatch.cameraNear = 0.1f;
         dispatch.cameraFar = 1000.0f;
         dispatch.cameraFovAngleVertical = 1.0472f;
+        dispatch.viewSpaceToMetersFactor = 1.0f;
+        dispatch.flags = 0u;
 
         m_PendingReset = false;
-        return ffxFsr2ContextDispatch(&m_Impl->Context, &dispatch) == FFX_OK;
+        const bool ok = ffxDispatch(&m_Impl->Context, &dispatch.header) == FFX_API_RETURN_OK;
+        rhi.RestoreDescriptorHeaps();
+        return ok;
 #else
         (void)rhi;
         return false;
@@ -138,8 +150,11 @@ namespace Engine
         if (!m_Initialized)
             return;
 #if defined(BAMENGINE_WITH_FSR) && BAMENGINE_WITH_FSR
-        ffxFsr2ContextDestroy(&m_Impl->Context);
-        m_Impl->ScratchBuffer.clear();
+        if (m_Impl->Context)
+        {
+            ffxDestroyContext(&m_Impl->Context, nullptr);
+            m_Impl->Context = nullptr;
+        }
 #endif
         m_Initialized = false;
         m_PendingReset = true;

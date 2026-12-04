@@ -244,6 +244,9 @@ public:
 
 #pragma region Getter
     virtual void* GetNativeRHI() const BAM_PURE;
+    virtual void* GetNativeCommandList() const { return nullptr; }
+    // Restores RHI-owned descriptor heaps and invalidates cached pipeline state after external SDK dispatches (e.g. FSR/DLSS).
+    virtual void RestoreDescriptorHeaps() {}
     virtual void* GetWindowHandle() const BAM_PURE;
     virtual void* GetCurrentCommandBuffer() const { return nullptr; }
 	virtual RHITexture* GetBackBuffer() const { return m_BackBuffer; }

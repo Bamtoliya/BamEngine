@@ -2,6 +2,12 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-05] Temporal Upscaling Phase 3 실연동 (AMD FidelityFX SDK 2.4.0 DX12 런타임 디스패치 & 힙 복원)
+
+- `CMakePresets.json`(`windows-base`/`windows-ninja-base`)에 `BAMENGINE_WITH_FSR=ON`을 추가하고 `Engine/CMakeLists.txt`를 `if(EXISTS ...)` 무캐시 탐색 + `amd_fidelityfx_loader_dx12.dll`/`amd_fidelityfx_upscaler_dx12.dll` Post-Build 자동 복사로 전환했다. 대용량 외부 SDK 추적을 막기 위해 `.gitignore`에 `ThirdParty/FidelityFX/`를 추가했다.
+- `FSRUpscaler.cpp`를 FidelityFX SDK 2.4.0 공식 `ffx_api` (`ffxCreateContext`, `ffxDispatch`, `ffxDestroyContext`, `ffxApiGetResourceDX12`)로 구현하고, `DeferredSceneRenderer` / `ViewportDeferredPipeline` / `SceneViewportPanel` (`Editor.GraphicsSettings.csv`)에 `기본 TSR (내장)` ↔ `AMD FidelityFX FSR` 실시간 전환과 출력 해상도 UAV 타깃(`_FSROutput`) 라우팅을 연결했다.
+- `ffxDispatch` 이후 D3D12 디스크립터 힙 불일치 예외(`0x0000087A`)를 해결하기 위해 `RHI::RestoreDescriptorHeaps()` / `DirectX12RHI::RestoreDescriptorHeaps()`를 추가해 SRV/Sampler 힙 재바인딩 및 `m_CurrentPipeline = nullptr` 무효화를 수행하도록 수정했고, 사용자 `x64-ninja-debug` 빌드 및 크래시 없는 실환경 동작을 확인했다.
+
 ### [2026-12-05] Temporal Upscaling Phase 3 (선택적 `BAMENGINE_WITH_FSR` CMake 옵션 및 `FSRUpscaler` 어댑터)
 
 - `Engine/CMakeLists.txt`에 `option(BAMENGINE_WITH_FSR ... OFF)`와 `ThirdParty/FidelityFX` 자동 탐색(미설치 시 `BAMENGINE_WITH_FSR=0` 폴백)을 추가했다. (공식 `microsoft/vcpkg` 레지스트리에는 FidelityFX FSR2/FSR3 포트가 없으므로 `ThirdParty/FidelityFX/` 배치를 표준 경로로 확정)
@@ -170,6 +176,21 @@ This document tracks implementation details, architectural decisions, and techni
 - `DeferredProfilePasses`에 `SetRenderGraphExecutionEnabled`/`IsRenderGraphExecutionEnabled` A/B 토글(기본값 `false`), `ExecutePassPreBarriers()`, `SyncTransientPool()` 브리지 API를 추가했다.
 - `RenderGraphViewerPanel` 상단 요약 바에 `RG 실행 (A/B)` 토글 체크박스와 `Editor.RenderGraphViewer.csv` 로캘 키를 추가했고, `audit_localization.py --strict` 0건 통과 및 사용자 빌드·토글 전환 안정성을 확인했다.
 - **미전환 범위(후속)**: 현재 단계는 A/B 토글과 브리지 API 구축까지이며, `Renderer::Render()` 패스 실행 루프에서 기존 `BeginRenderPass` 암묵 전이를 대체해 `ExecutePassPreBarriers()`/`SyncTransientPool()`을 매 프레임 직접 호출하는 교체 작업은 후속 단계다.
+
+### [2026-12-05] 볼류메트릭 구름 디테일 침식 비교
+
+- `VolumetricCloudComponent`에 **디테일 침식 강도**를 추가했다. 기본값 1은 기존 침식 강도이며, 0은 디테일 텍스처 샘플을 생략한다. 128바이트 구름 버퍼의 기존 패딩을 사용하고 화면·동적 IBL에서 같은 밀도 함수를 읽는다.
+- 로컬 `EnvironmentCloudErosionReference`와 `EnvironmentCloudErosionOff`는 같은 14시 조명, 고정 노출, 정면·역광 카메라로 침식 강도 1과 0을 비교한다. 구름의 바람과 형태 변화는 멈춰 있다.
+- 적운 형태 비교용 `EnvironmentCloudCumulusStudy`를 추가했다. 사용자가 하늘을 채운 구름 때문에 덩어리 형태를 판단하기 어렵다고 보고해 이 씬의 구름 커버리지를 0.42에서 0.28로 낮췄다. 카메라, 노출, 날씨맵과 구름 형태 설정을 고정한 상태에서 덩어리 사이의 빈 하늘을 비교한다. 조정 후 화면은 미확인이다.
+- 커버리지 조정 후 사용자 캡처에서도 넓은 영역에 옅은 구름이 이어졌다. 날씨맵 R의 낮은 구간을 밀도 0으로 만드는 `WeatherMapClearThreshold`를 추가했다. 화면 하늘, IBL, 지면 구름 그림자가 같은 마스크를 사용한다. 적운 씬은 0.55를 적용하며, 기존 씬의 기본값은 0이다. 날씨맵 데이터와 바인딩을 정적으로 확인했으며 변경 후 화면과 빌드는 미확인이다.
+- 두 씬의 설정 일치, GPU 상수 오프셋, 기존 강도와 0의 셰이더 수식을 정적으로 확인했다. `SceneArchiveCheck`에 저장·복원 및 레거시 기본값 검사를 추가했다. 빌드·CTest와 실제 화면·GPU 시간은 미확인이다.
+
+### [2026-12-05] 일반 바다 픽셀 파도 법선 비교
+
+- 사용자가 공유한 64×64와 128×128 캡처에서 각진 하이라이트가 모두 보였다. 128×128 메시와 카메라·위상을 고정하고 `EnvironmentOceanGrid128PixelNormals`에서 바다 사용자 데이터 Z를 1로 설정해 반사 법선만 비교한다.
+- 픽셀 셰이더는 변위 전 XZ에서 기존 파도 식으로 법선·접선을 재평가한다. 픽셀의 투영 범위가 큰 곳에서는 짧은 파장 기여를 줄이고, 120~220m 구간에서 기존 정점 법선으로 복귀한다. 정점 변위·거품에 쓰는 야코비안·반사 함수는 같은 기준을 사용한다.
+- 두 씬의 데이터 차이, VS·PS 연결과 파장 감쇠 수식을 정적으로 확인했다. 사용자 캡처에서는 각진 하이라이트가 완화됐지만 길고 규칙적인 반사 띠가 남았다. 이동 중 깜빡임과 GPU 비용은 미확인이다.
+- 후속 후보는 낮은 강도의 월드 좌표 잔물결 노멀이다. 기존 `SampleWaveNormal`의 두 샘플을 서로 다른 방향과 스케일로 배치하고, 픽셀 범위·거리에 따라 감쇠하는 조합을 같은 위상에서 비교한다.
 
 ### [2026-12-05] 일반 바다 격자 밀도 비교
 
@@ -10399,3 +10420,8 @@ Use this as the primary execution list until a playable 2D vertical slice is com
 - 변경(겹침 입력 차단): `PreviewViewportWidget.cpp`의 `m_IsHovered` 판정에 `ImGui::IsWindowHovered(ImGuiHoveredFlags_None)`를 추가해 다른 창에 가려진 프리뷰가 마우스 입력·포커스를 가로채는 문제를 차단했다. `AnimationTimelinePanel.cpp`의 트랙 클릭 판정 4곳을 `ImGuiHoveredFlags_AllowWhenBlockedByActiveItem`에서 `ImGuiHoveredFlags_None`으로 변경했다.
 - 사용자 확인: `x64-ninja-debug` Editor 빌드 후 이미 열린 리소스 에디터/패널 포커스 및 최상단 이동, 겹친 패널 뒤쪽 조작 차단 동작을 확인했다.
 - 미검증: `GraphPanel`, `AnimatorGraphPanel`, `UIViewportPanel` 등 기타 커스텀 캔버스 패널의 겹침 입력 전수 검증 및 Release 빌드 검증.
+
+### [2026-12-05] 리소스 에디터 분리 창 포커스 중단 수정
+
+- `ImGui::Begin()` 직후에는 뷰포트가 있어도 SDL 창이 아직 생성되지 않을 수 있다. 공용 패널 및 리소스 에디터의 OS 포커스 호출 네 곳에서 `PlatformWindowCreated`와 `PlatformUserData`를 확인한다.
+- 정적 검증은 호출부 네 곳과 SDL3 백엔드의 창 생성 순서를 대조했다. Debug 빌드, 분리 창 최초 열기 및 기존 분리 창 전면 이동은 실행 확인이 필요하다.

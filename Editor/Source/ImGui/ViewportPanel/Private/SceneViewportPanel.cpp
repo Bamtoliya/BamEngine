@@ -1,6 +1,7 @@
 ﻿#pragma once
 
 #include "SceneViewportPanel.h"
+#include "UpscalerFactory.h"
 #include "EntityFactory.h"
 #include "ComponentEnable.h"
 #include "EditorUI.h"
@@ -1007,6 +1008,20 @@ void SceneViewportPanel::DrawRenderPassMenu()
 		}
 		if (ImGui::BeginMenu(LOCAL_LABEL("GraphicsSettings.TemporalUpscaling").c_str()))
 		{
+			const auto support = Engine::QueryUpscalerSupport(
+				Engine::Renderer::IsCreated() ? Engine::Renderer::Get().GetRHI() : nullptr);
+			const auto currentBackend = m_Pipeline.GetUpscalerBackend();
+			if (ImGui::MenuItem(LOCAL_LABEL("GraphicsSettings.UpscalerNativeTSR").c_str(), nullptr,
+				currentBackend == Engine::EUpscalerBackend::NativeTSR))
+			{
+				m_Pipeline.SetUpscalerBackend(Engine::EUpscalerBackend::NativeTSR);
+			}
+			if (ImGui::MenuItem(LOCAL_LABEL("GraphicsSettings.UpscalerFSR").c_str(), nullptr,
+				currentBackend == Engine::EUpscalerBackend::FSR, support.FSRSupported))
+			{
+				m_Pipeline.SetUpscalerBackend(Engine::EUpscalerBackend::FSR);
+			}
+			ImGui::Separator();
 			static constexpr const char* UpscalingQualityKeys[] = {
 				"GraphicsSettings.UpscalingNative",
 				"GraphicsSettings.UpscalingQuality",

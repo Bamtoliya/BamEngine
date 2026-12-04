@@ -1773,7 +1773,6 @@ EResult DirectX12RHI::BindSampler(RHISampler* sampler)
     if (m_CurrentPipeline && m_CurrentPipeline->GetPipelineType() == EPipelineType::Compute)
     {
         m_CommandList->SetComputeRootDescriptorTable(2, handle);
-        m_CommandList->SetComputeRootDescriptorTable(8, handle);
     }
     else
     {
@@ -3028,6 +3027,15 @@ EResult DirectX12RHI::ResourceBarriers(const RHIResourceBarrier* barriers, uint3
         m_CommandList->ResourceBarrier(static_cast<UINT>(nativeBarriers.size()), nativeBarriers.data());
 
     return EResult::Success;
+}
+
+void DirectX12RHI::RestoreDescriptorHeaps()
+{
+    if (!m_CommandList || !m_FrameRecording || !m_SrvAllocator || !m_SamplerAllocator)
+        return;
+    ID3D12DescriptorHeap* heaps[] = { m_SrvAllocator->GetHeap(), m_SamplerAllocator->GetHeap() };
+    m_CommandList->SetDescriptorHeaps(_countof(heaps), heaps);
+    m_CurrentPipeline = nullptr;
 }
 
 EResult DirectX12RHI::ResourceBarrierUAV(RHITexture* texture)

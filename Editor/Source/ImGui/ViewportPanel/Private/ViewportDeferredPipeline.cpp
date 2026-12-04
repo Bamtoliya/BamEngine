@@ -25,7 +25,7 @@ bool ViewportDeferredPipeline::Initialize(const std::wstring& viewportPrefix, ui
 	m_AcceptSceneMeshes = acceptSceneMeshes;
 
 	CreateRenderTargets(m_Width, m_Height);
-	m_SceneRenderer.SetUpscalingDisplayWidth(m_DisplayWidth);
+	m_SceneRenderer.SetUpscalingDisplaySize(m_DisplayWidth, m_DisplayHeight);
 	bool ready = m_SceneRenderer.Initialize();
 	auto& targets = Engine::RenderTargetManager::Get();
 
@@ -289,7 +289,7 @@ EResult ViewportDeferredPipeline::Resize(uint32 width, uint32 height)
 
 	m_Width = renderWidth;
 	m_Height = renderHeight;
-	m_SceneRenderer.SetUpscalingDisplayWidth(m_DisplayWidth);
+	m_SceneRenderer.SetUpscalingDisplaySize(m_DisplayWidth, m_DisplayHeight);
 	return EResult::Success;
 }
 

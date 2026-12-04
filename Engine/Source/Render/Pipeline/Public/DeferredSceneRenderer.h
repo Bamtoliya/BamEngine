@@ -12,6 +12,8 @@
 #include "ShaderReflection.h"
 #include "ShadowLightAssignment.h"
 #include "TemporalHistory.h"
+#include "TemporalUpscaling.h"
+#include <memory>
 #include <array>
 
 BEGIN(Engine)
@@ -90,8 +92,17 @@ public:
 	// 시간 누적 안티앨리어싱도 기본이 꺼짐이고 같은 순서로 덮어쓴다.
 	void SetTemporalAAEnabled(bool enabled) { m_TemporalAAEnabled = enabled; }
 	bool IsTemporalAAActive() const { return m_TemporalAAActive; }
+	void SetUpscalingDisplaySize(uint32 displayWidth, uint32 displayHeight)
+	{
+		m_UpscalingDisplayWidth = displayWidth;
+		m_UpscalingDisplayHeight = displayHeight;
+	}
 	void SetUpscalingDisplayWidth(uint32 displayWidth) { m_UpscalingDisplayWidth = displayWidth; }
 	void SetUpscalingSharpness(f32 sharpness) { m_UpscalingSharpness = sharpness; }
+	void SetUpscalerBackend(EUpscalerBackend backend) { m_UpscalerBackend = backend; }
+	[[nodiscard]] EUpscalerBackend GetUpscalerBackend() const { return m_UpscalerBackend; }
+	[[nodiscard]] bool IsFSRActive() const { return m_FSRActive; }
+	[[nodiscard]] const std::wstring& GetFSROutputRTName() const { return m_FSROutputRTName; }
 	// 프로브 GI도 기본이 꺼짐이고 같은 순서로 덮어쓴다. 켜져 있어도 활성 ProbeGIVolumeComponent가 없거나 장치가 반사를 지원하지 않으면 쓰지 않는다.
 	// 프로브를 광선으로 갱신해 아틀라스(렌더 타깃 목록의 <위치 타깃>_ProbeGIIrradiance·_ProbeGIDistance)에 쓰고,
 	// 조명 패스가 볼륨 안의 확산 환경광을 프로브 조도로 바꾼다.
@@ -246,8 +257,15 @@ private:
 
 	bool m_TemporalAAEnabled = false;
 	bool m_TemporalAAActive = false;
+	bool m_FSRActive = false;
 	uint32 m_UpscalingDisplayWidth = 0;
+	uint32 m_UpscalingDisplayHeight = 0;
 	f32 m_UpscalingSharpness = 0.0f;
+	EUpscalerBackend m_UpscalerBackend = EUpscalerBackend::NativeTSR;
+	std::unique_ptr<IUpscaler> m_ExternalUpscaler;
+	uint32 m_ExternalUpscalerWidth = 0;
+	uint32 m_ExternalUpscalerHeight = 0;
+	std::wstring m_FSROutputRTName;
 	vec2 m_TemporalJitterNDC{ 0.0f };
 	// 움직인 물체의 이동량, 이전 결과(두 장을 번갈아 쓴다)
 	enum ETemporalTarget { TemporalMotion, TemporalColor0, TemporalColor1, TemporalTargetCount };
