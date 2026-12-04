@@ -8,11 +8,12 @@
 #include "GraphExecutor.h"
 #include "GraphFile.h"
 #include "NodeEditorUI.h"
+#include "GraphCanvasCommands.h"
 
 namespace ax::NodeEditor { struct EditorContext; }
 
 BEGIN(Editor)
-class GraphPanel : public ResourceEditorInterface
+class GraphPanel : public ResourceEditorInterface, public GraphCommon::GraphCanvasCommands
 {
 public:
 	GraphPanel();
@@ -29,14 +30,15 @@ public:
 	virtual EShortcutContext GetShortcutContext() const override { return EShortcutContext::GraphEditor; }
 	static GraphPanel* GetActiveGraphPanel() { return s_ActiveGraphPanel; }
 	bool CanUseCanvas() const { return m_Open && m_Ready; }
-	void AlignNodes(char dir);
-	void DuplicateSelectedNodes();
-	void CreateCommentBox();
-	void DeleteSelectedElements();
+	bool CanRunCanvasCommand(GraphCommon::EGraphCanvasCommand) const override { return CanUseCanvas(); }
+	void AlignNodes(char dir) override;
+	void DuplicateSelectedNodes() override;
+	void CreateCommentBox() override;
+	void DeleteSelectedElements() override;
 	void ToggleBreakpointOnSelected();
 	void OpenAddNodeMenu();
 	void ValidateGraph() { RefreshValidation(); }
-	void ResetCanvasView();
+	void ResetCanvasView() override;
 	bool CanRunExecution() const;
 	void RunExecution();
 	bool CanPauseExecution() const;

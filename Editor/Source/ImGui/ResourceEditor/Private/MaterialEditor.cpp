@@ -309,6 +309,7 @@ void MaterialEditor::Update(f32 dt)
 void MaterialEditor::OnResourceWindowVisibility(bool visible)
 {
 	m_IsVisibleOnScreen = visible;
+	if (visible && m_Focused) MarkActiveCanvas();
 }
 
 void MaterialEditor::ReleaseResourceDocument()
@@ -432,7 +433,10 @@ void MaterialEditor::DrawCustomQuickAccess()
 			shortcuts.ExecuteAction(id);
 	};
 	drawAction("MaterialEditor.CompileHotReload", ICON_FA_BOLT, "MaterialEditor.CompileHotReload");
-	drawAction("MaterialEditor.ResetView", ICON_FA_DIAGRAM_PROJECT, "MaterialEditor.ResetView");
+	// 화면 맞춤은 그래프 공용 액션이다. 공용 액션은 마지막으로 포커스된 그래프 편집기를 대상으로 하므로 이 버튼은 자기 캔버스를 직접 맞춘다.
+	EditorUI::IconButtonOptions resetViewOptions;
+	resetViewOptions.ShortcutHint = shortcuts.GetShortcutHint("Graph.ResetView");
+	if (toolbar.Icon("MaterialEditor.ResetView", ICON_FA_DIAGRAM_PROJECT, "MaterialEditor.ResetView", resetViewOptions)) ResetCanvasView();
 
 	if (toolbar.Icon("FocusMaterial", ICON_FA_CROSSHAIRS, "MaterialEditor.ResetCamera"))
 		m_PreviewRenderer.GetWidget().FocusTarget(Engine::vec3(0.0f, 0.0f, 0.0f), 3.0f);

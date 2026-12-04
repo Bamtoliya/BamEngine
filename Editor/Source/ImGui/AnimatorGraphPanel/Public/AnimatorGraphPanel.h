@@ -4,6 +4,7 @@
 #include "ResourceDocumentHistory.h"
 #include "AnimatorStateMachine.h"
 #include "PreviewViewportWidget.h"
+#include "GraphCanvasCommands.h"
 #include <memory>
 #include <string>
 #include <unordered_map>
@@ -20,7 +21,7 @@ namespace ax::NodeEditor { struct EditorContext; }
 
 BEGIN(Editor)
 
-class AnimatorGraphPanel : public ResourceEditorInterface
+class AnimatorGraphPanel : public ResourceEditorInterface, public GraphCommon::GraphCanvasCommands
 {
 public:
 	AnimatorGraphPanel();
@@ -40,8 +41,11 @@ public:
 	bool CanDeleteSelection() const;
 	bool CanUseCanvas() const { return m_Open && m_StateMachine != nullptr && m_SelectedLayerIndex == 0; }
 	void DeleteSelection();
-	void ResetCanvasView();
-	void AlignNodes(char direction);
+	void ResetCanvasView() override;
+	void AlignNodes(char direction) override;
+	// 상태 머신에는 노드 복제·주석이 없다.
+	bool CanRunCanvasCommand(GraphCommon::EGraphCanvasCommand command) const override;
+	void DeleteSelectedElements() override { DeleteSelection(); }
 private:
 	void AlignSelectedNodes(char direction);
 	// GraphPanel 스타일 2단 메뉴/툴바

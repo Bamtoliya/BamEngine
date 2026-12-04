@@ -267,7 +267,7 @@ void GraphPanel::DrawCanvas(float height)
 		if (document.SelectedNodes.size() >= 2)
 		{
 			ImGui::Separator();
-			if (const char direction = GraphCommon::DrawAlignmentMenu(document.SelectedNodes.size(), "Graph")) AlignSelectedNodes(direction);
+			if (const char direction = GraphCommon::DrawAlignmentMenu(document.SelectedNodes.size())) AlignSelectedNodes(direction);
 		}
 		ImGui::Separator();
 		if (ImGui::MenuItem(LOCAL_CSTR("GraphPanel.Delete"), sm.GetShortcutHint("Graph.Delete"))) DeleteSelection();

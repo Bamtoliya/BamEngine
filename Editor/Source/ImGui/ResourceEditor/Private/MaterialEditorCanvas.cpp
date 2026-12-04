@@ -936,7 +936,7 @@ void MaterialEditor::DrawNodeMenu()
 		EditorUI::DrawSearchBar("NodeSearch", m_NodeSearch, IM_ARRAYSIZE(m_NodeSearch),
 			"GraphPanel.SearchNodes", searchOptions);
 		if (m_MenuSourcePin.Node == 0 && ImGui::MenuItem(LOCAL_LABEL("GraphPanel.CreateCommentBox").c_str(),
-			ShortcutManager::Get().GetShortcutHint("MaterialEditor.CreateComment"), false, CanEditShaderGraph()))
+			ShortcutManager::Get().GetShortcutHint("Graph.CreateComment"), false, CanEditShaderGraph()))
 			CreateCommentBoxFromSelection(&m_AddPosition);
 		if (m_MenuSourcePin.Node == 0 && ImGui::BeginMenu(LOCAL_LABEL("MaterialEditor.AddParameterNode").c_str(), CanEditShaderGraph()))
 		{
@@ -978,7 +978,7 @@ void MaterialEditor::DrawNodeMenu()
 	if (ImGui::BeginPopup("##MaterialNodePopup"))
 	{
 		if (ImGui::MenuItem(LOCAL_LABEL("GraphPanel.CreateCommentBox").c_str(),
-			ShortcutManager::Get().GetShortcutHint("MaterialEditor.CreateComment"), false, CanEditShaderGraph()))
+			ShortcutManager::Get().GetShortcutHint("Graph.CreateComment"), false, CanEditShaderGraph()))
 			CreateCommentBoxFromSelection();
 		if (ImGui::MenuItem(LOCAL_CSTR("GraphPanel.BreakAllPinLinks")))
 		{
@@ -987,8 +987,7 @@ void MaterialEditor::DrawNodeMenu()
 		if (CanEditShaderGraph() && m_SelectedNodes.size() >= 2)
 		{
 			ImGui::Separator();
-			// 단축키는 G2에서 공통 액션으로 등록한다.
-			if (const char direction = GraphCommon::DrawAlignmentMenu(m_SelectedNodes.size(), nullptr)) AlignSelectedNodes(direction);
+			if (const char direction = GraphCommon::DrawAlignmentMenu(m_SelectedNodes.size())) AlignSelectedNodes(direction);
 			ImGui::Separator();
 		}
 		if (ImGui::MenuItem(LOCAL_CSTR("EditorCommon.Delete")))

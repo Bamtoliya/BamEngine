@@ -124,13 +124,13 @@ void ShortcutManager::ProcessShortcuts(EShortcutContext activeContext, bool supp
         return;
     }
     auto& input = Engine::InputManager::Get();
-    // 1. Local Context 검사
-    if (activeContext != EShortcutContext::Global)
+    // 1. Local Context 검사: 현재 문맥부터 상위 문맥 순서로(하위 문맥이 우선)
+    for (auto context = activeContext; context != EShortcutContext::Global; context = GetParentContext(context))
     {
         for (const auto& [id, chord] : m_ActiveBindings)
         {
             const auto* action = FindAction(id);
-            if (!action || action->Context != activeContext) continue;
+            if (!action || action->Context != context) continue;
             if (!action->PanelScope.empty() && action->PanelScope != activePanel) continue;
             if (chord.Evaluate(input, action->AllowRepeat))
             {
@@ -138,7 +138,7 @@ void ShortcutManager::ProcessShortcuts(EShortcutContext activeContext, bool supp
                 {
                     if (action->ExecuteHandler) action->ExecuteHandler();
                 }
-                // A disabled local command must not fall through to a scene command.
+                // A disabled local or parent command must not fall through to a scene command.
                 return;
             }
         }

@@ -6,6 +6,7 @@
 #include "MaterialPreviewRenderer.h"
 #include "NodeEditorUI.h"
 #include "GraphLayout.h"
+#include "GraphCanvasCommands.h"
 #include "Graph.h"
 #include "GraphLink.h"
 #include "GraphPin.h"
@@ -26,7 +27,7 @@ END
 
 BEGIN(Editor)
 
-class MaterialEditor final : public ResourceEditorInterface
+class MaterialEditor final : public ResourceEditorInterface, public GraphCommon::GraphCanvasCommands
 {
 public:
 	struct NodeView
@@ -136,12 +137,14 @@ public:
 
 	// 단축키 액션 핸들러 (Public)
 	void LiveHotReloadShader();
-	void AlignNodes(char direction);
-	void DuplicateSelectedNodes();
-	void CreateCommentBox();
-	void DeleteSelectedElements();
+	// 각 명령 함수가 읽기 전용·비동기 로드 상태를 직접 거른다.
+	bool CanRunCanvasCommand(GraphCommon::EGraphCanvasCommand) const override { return IsOpen(); }
+	void AlignNodes(char direction) override;
+	void DuplicateSelectedNodes() override;
+	void CreateCommentBox() override;
+	void DeleteSelectedElements() override;
 	void OpenAddNodeMenu();
-	void ResetCanvasView();
+	void ResetCanvasView() override;
 
 private:
 	void DrawCustomToolbar() override;

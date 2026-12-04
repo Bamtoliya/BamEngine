@@ -29,7 +29,7 @@ namespace Editor::GraphCommon
 		return true;
 	}
 
-	char DrawAlignmentMenu(size_t selectedNodeCount, const char* shortcutPrefix)
+	char DrawAlignmentMenu(size_t selectedNodeCount)
 	{
 		if (selectedNodeCount < 2 || !ImGui::BeginMenu(LOCAL_LABEL("GraphPanel.Alignment").c_str())) return 0;
 
@@ -45,7 +45,7 @@ namespace Editor::GraphCommon
 		{
 			const std::string key = std::string("Action.Graph.") + item.action;
 			const std::string label = LOCAL_LABEL(key.c_str());
-			const char* hint = shortcutPrefix ? shortcuts.GetShortcutHint(std::string(shortcutPrefix) + "." + item.action) : nullptr;
+			const char* hint = shortcuts.GetShortcutHint(std::string("Graph.") + item.action);
 			if (ImGui::MenuItem(label.c_str(), hint, false, !item.distribute || selectedNodeCount >= 3)) picked = item.direction;
 		}
 		ImGui::EndMenu();

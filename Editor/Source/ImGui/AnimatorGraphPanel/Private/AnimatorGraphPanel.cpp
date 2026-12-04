@@ -158,7 +158,21 @@ string AnimatorGraphPanel::BuildResourceWindowTitle() const
 
 void AnimatorGraphPanel::OnResourceWindowVisibility(bool visible)
 {
-	if (visible && m_Focused) s_ActivePanel = this;
+	if (!visible || !m_Focused) return;
+	s_ActivePanel = this;
+	MarkActiveCanvas();
+}
+
+bool AnimatorGraphPanel::CanRunCanvasCommand(GraphCommon::EGraphCanvasCommand command) const
+{
+	switch (command)
+	{
+	case GraphCommon::EGraphCanvasCommand::Align: return CanUseCanvas();
+	// 프리뷰 뷰포트 맞춤도 이 액션이 처리하므로 캔버스를 쓸 수 없는 레이어에서도 허용한다.
+	case GraphCommon::EGraphCanvasCommand::ResetView: return m_Open;
+	case GraphCommon::EGraphCanvasCommand::Delete: return CanDeleteSelection();
+	default: return false;
+	}
 }
 
 void AnimatorGraphPanel::DrawCustomContent()
@@ -510,13 +524,13 @@ void AnimatorGraphPanel::DrawCustomToolbar()
 	{
 		DrawHistoryMenuItems("Animator");
 		ImGui::Separator();
-		ACTION_MENU_ITEM((ICON_FA_TRASH " " + LOCAL_LABEL("EditorCommon.Delete")).c_str(), "Animator.DeleteSelection");
+		ACTION_MENU_ITEM((ICON_FA_TRASH " " + LOCAL_LABEL("EditorCommon.Delete")).c_str(), "Graph.Delete");
 		ImGui::EndMenu();
 	}
 
 	if (ImGui::BeginMenu(LOCAL_CSTR("EditorMenu.View")))
 	{
-		ACTION_MENU_ITEM((ICON_FA_MAXIMIZE " " + LOCAL_LABEL("AnimatorGraph.ResetView")).c_str(), "Animator.ResetView");
+		ACTION_MENU_ITEM((ICON_FA_MAXIMIZE " " + LOCAL_LABEL("AnimatorGraph.ResetView")).c_str(), "Graph.ResetView");
 		ImGui::EndMenu();
 	}
 }
@@ -1847,13 +1861,13 @@ void AnimatorGraphPanel::DrawCanvasContextMenu()
 		if (selectedNodeCount >= 2)
 		{
 			if (validState) ImGui::Separator();
-			if (const char direction = GraphCommon::DrawAlignmentMenu(selectedNodeCount, "Animator")) AlignSelectedNodes(direction);
+			if (const char direction = GraphCommon::DrawAlignmentMenu(selectedNodeCount)) AlignSelectedNodes(direction);
 		}
 
 		if (validState)
 		{
 			ImGui::Separator();
-			ACTION_MENU_ITEM((ICON_FA_TRASH " " + LOCAL_LABEL("EditorCommon.Delete")).c_str(), "Animator.DeleteSelection");
+			ACTION_MENU_ITEM((ICON_FA_TRASH " " + LOCAL_LABEL("EditorCommon.Delete")).c_str(), "Graph.Delete");
 		}
 		ImGui::EndPopup();
 	}
@@ -1878,7 +1892,7 @@ void AnimatorGraphPanel::DrawCanvasContextMenu()
 		{
 			AddState(m_ContextMenuPosition);
 		}
-		ACTION_MENU_ITEM((ICON_FA_MAXIMIZE " " + LOCAL_LABEL("AnimatorGraph.ResetView")).c_str(), "Animator.ResetView");
+		ACTION_MENU_ITEM((ICON_FA_MAXIMIZE " " + LOCAL_LABEL("AnimatorGraph.ResetView")).c_str(), "Graph.ResetView");
 		ImGui::EndPopup();
 	}
 }

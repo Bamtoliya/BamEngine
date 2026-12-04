@@ -170,7 +170,11 @@ void GraphPanel::OnResourceWindowVisibility(bool visible)
 {
 	if (visible)
 	{
-		if (m_Focused) s_ActiveGraphPanel = this;
+		if (m_Focused)
+		{
+			s_ActiveGraphPanel = this;
+			MarkActiveCanvas();
+		}
 		return;
 	}
 

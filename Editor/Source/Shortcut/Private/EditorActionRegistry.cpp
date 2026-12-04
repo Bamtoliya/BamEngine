@@ -37,6 +37,7 @@
 #include "NotificationManager.h"
 #include "ProjectSessionManager.h"
 #include <fmt/core.h>
+#include <tuple>
 
 BEGIN(Editor)
 
@@ -364,21 +365,6 @@ void EditorActionRegistry::RegisterAll()
     });
 
     sm.RegisterAction({
-        .Id = "MaterialEditor.ResetView",
-        .DisplayNameKey = "MaterialEditor.ResetView",
-        .CategoryKey = "ResourceEditor.MaterialTitle",
-        .Context = EShortcutContext::MaterialEditor,
-        .DefaultChord = ShortcutChord(Engine::EKeyCode::F),
-        .ExecuteHandler = [findMaterialEditor]() {
-            if (auto* panel = findMaterialEditor()) panel->ResetCanvasView();
-        },
-        .CanExecute = [findMaterialEditor]() {
-            const auto* panel = findMaterialEditor();
-            return panel && panel->IsOpen();
-        }
-    });
-
-    sm.RegisterAction({
         .Id = "MaterialEditor.AddNode",
         .DisplayNameKey = "MaterialEditor.AddNode",
         .CategoryKey = "ResourceEditor.MaterialTitle",
@@ -393,50 +379,6 @@ void EditorActionRegistry::RegisterAll()
         }
     });
 
-    sm.RegisterAction({
-        .Id = "MaterialEditor.Delete",
-        .DisplayNameKey = "EditorCommon.Delete",
-        .CategoryKey = "ResourceEditor.MaterialTitle",
-        .Context = EShortcutContext::MaterialEditor,
-        .DefaultChord = ShortcutChord(Engine::EKeyCode::Delete),
-        .ExecuteHandler = [findMaterialEditor]() {
-            if (auto* panel = findMaterialEditor()) panel->DeleteSelectedElements();
-        },
-        .CanExecute = [findMaterialEditor]() {
-            const auto* panel = findMaterialEditor();
-            return panel && panel->IsOpen();
-        }
-    });
-
-    sm.RegisterAction({
-        .Id = "MaterialEditor.Duplicate",
-        .DisplayNameKey = "Action.Edit.Duplicate",
-        .CategoryKey = "ResourceEditor.MaterialTitle",
-        .Context = EShortcutContext::MaterialEditor,
-        .DefaultChord = ShortcutChord(Engine::EKeyCode::D, EModifierKey::Ctrl),
-        .ExecuteHandler = [findMaterialEditor]() {
-            if (auto* panel = findMaterialEditor()) panel->DuplicateSelectedNodes();
-        },
-        .CanExecute = [findMaterialEditor]() {
-            const auto* panel = findMaterialEditor();
-            return panel && panel->IsOpen();
-        }
-    });
-
-    sm.RegisterAction({
-        .Id = "MaterialEditor.CreateComment",
-        .DisplayNameKey = "GraphPanel.CreateCommentBox",
-        .CategoryKey = "ResourceEditor.MaterialTitle",
-        .Context = EShortcutContext::MaterialEditor,
-        .DefaultChord = ShortcutChord(Engine::EKeyCode::C),
-        .ExecuteHandler = [findMaterialEditor]() {
-            if (auto* panel = findMaterialEditor()) panel->CreateCommentBox();
-        },
-        .CanExecute = [findMaterialEditor]() {
-            const auto* panel = findMaterialEditor();
-            return panel && panel->IsOpen();
-        }
-    });
     registerResourceSave("SpriteEditor.Save", EShortcutContext::SpriteEditor, [] {
         return dynamic_cast<SpriteEditor*>(ImGuiManager::Get().GetImGuiPanel(L"Sprite Editor"));
     });
@@ -866,20 +808,6 @@ void EditorActionRegistry::RegisterAll()
             return;
         }
 
-        auto* graph = GraphPanel::GetActiveGraphPanel();
-        if (graph && graph->CanUseCanvas() && graph->IsFocused())
-        {
-            graph->ResetCanvasView();
-            return;
-        }
-
-        auto* animator = AnimatorGraphPanel::GetActivePanel();
-        if (animator && animator->IsOpen() && animator->IsFocused())
-        {
-            animator->ResetCanvasView();
-            return;
-        }
-
         auto* ui = dynamic_cast<UIViewportPanel*>(ImGuiManager::Get().GetImGuiPanel(L"UI View"));
         if (ui && ui->IsOpen() && ui->IsFocused())
         {
@@ -1020,140 +948,51 @@ void EditorActionRegistry::RegisterAll()
             return panel && panel->CanUseCanvas() && panel->IsFocused();
         }
     });
-    sm.RegisterAction({
-        .Id = "Graph.AlignTop",
-        .DisplayNameKey = "Action.Graph.AlignTop",
-        .CategoryKey = "Shortcuts.CategoryGraph",
-        .Context = EShortcutContext::GraphEditor,
-        .DefaultChord = ShortcutChord(Engine::EKeyCode::W, EModifierKey::Shift),
-        .ExecuteHandler = []() {
-            if (auto* gp = GraphPanel::GetActiveGraphPanel()) gp->AlignNodes('W');
-        },
-        .CanExecute = []() {
-            const auto* panel = GraphPanel::GetActiveGraphPanel();
-            return panel && panel->CanUseCanvas();
-        }
-    });
-
-    sm.RegisterAction({
-        .Id = "Graph.AlignBottom",
-        .DisplayNameKey = "Action.Graph.AlignBottom",
-        .CategoryKey = "Shortcuts.CategoryGraph",
-        .Context = EShortcutContext::GraphEditor,
-        .DefaultChord = ShortcutChord(Engine::EKeyCode::S, EModifierKey::Shift),
-        .ExecuteHandler = []() {
-            if (auto* gp = GraphPanel::GetActiveGraphPanel()) gp->AlignNodes('S');
-        },
-        .CanExecute = []() {
-            const auto* panel = GraphPanel::GetActiveGraphPanel();
-            return panel && panel->CanUseCanvas();
-        }
-    });
-
-    sm.RegisterAction({
-        .Id = "Graph.AlignLeft",
-        .DisplayNameKey = "Action.Graph.AlignLeft",
-        .CategoryKey = "Shortcuts.CategoryGraph",
-        .Context = EShortcutContext::GraphEditor,
-        .DefaultChord = ShortcutChord(Engine::EKeyCode::A, EModifierKey::Shift),
-        .ExecuteHandler = []() {
-            if (auto* gp = GraphPanel::GetActiveGraphPanel()) gp->AlignNodes('A');
-        },
-        .CanExecute = []() {
-            const auto* panel = GraphPanel::GetActiveGraphPanel();
-            return panel && panel->CanUseCanvas();
-        }
-    });
-
-    sm.RegisterAction({
-        .Id = "Graph.AlignRight",
-        .DisplayNameKey = "Action.Graph.AlignRight",
-        .CategoryKey = "Shortcuts.CategoryGraph",
-        .Context = EShortcutContext::GraphEditor,
-        .DefaultChord = ShortcutChord(Engine::EKeyCode::D, EModifierKey::Shift),
-        .ExecuteHandler = []() {
-            if (auto* gp = GraphPanel::GetActiveGraphPanel()) gp->AlignNodes('D');
-        },
-        .CanExecute = []() {
-            const auto* panel = GraphPanel::GetActiveGraphPanel();
-            return panel && panel->CanUseCanvas();
-        }
-    });
-
-    sm.RegisterAction({
-        .Id = "Graph.DistributeHoriz",
-        .DisplayNameKey = "Action.Graph.DistributeHoriz",
-        .CategoryKey = "Shortcuts.CategoryGraph",
-        .Context = EShortcutContext::GraphEditor,
-        .DefaultChord = ShortcutChord(Engine::EKeyCode::H, EModifierKey::Shift),
-        .ExecuteHandler = []() {
-            if (auto* gp = GraphPanel::GetActiveGraphPanel()) gp->AlignNodes('H');
-        },
-        .CanExecute = []() {
-            const auto* panel = GraphPanel::GetActiveGraphPanel();
-            return panel && panel->CanUseCanvas();
-        }
-    });
-
-    sm.RegisterAction({
-        .Id = "Graph.DistributeVert",
-        .DisplayNameKey = "Action.Graph.DistributeVert",
-        .CategoryKey = "Shortcuts.CategoryGraph",
-        .Context = EShortcutContext::GraphEditor,
-        .DefaultChord = ShortcutChord(Engine::EKeyCode::V, EModifierKey::Shift),
-        .ExecuteHandler = []() {
-            if (auto* gp = GraphPanel::GetActiveGraphPanel()) gp->AlignNodes('V');
-        },
-        .CanExecute = []() {
-            const auto* panel = GraphPanel::GetActiveGraphPanel();
-            return panel && panel->CanUseCanvas();
-        }
-    });
-
-    sm.RegisterAction({
-        .Id = "Graph.Duplicate",
-        .DisplayNameKey = "Action.Graph.Duplicate",
-        .CategoryKey = "Shortcuts.CategoryGraph",
-        .Context = EShortcutContext::GraphEditor,
-        .DefaultChord = ShortcutChord(Engine::EKeyCode::D, EModifierKey::Ctrl),
-        .ExecuteHandler = []() {
-            if (auto* gp = GraphPanel::GetActiveGraphPanel()) gp->DuplicateSelectedNodes();
-        },
-        .CanExecute = []() {
-            const auto* panel = GraphPanel::GetActiveGraphPanel();
-            return panel && panel->CanUseCanvas();
-        }
-    });
-
-    sm.RegisterAction({
-        .Id = "Graph.CreateComment",
-        .DisplayNameKey = "Action.Graph.CreateComment",
-        .CategoryKey = "Shortcuts.CategoryGraph",
-        .Context = EShortcutContext::GraphEditor,
-        .DefaultChord = ShortcutChord(Engine::EKeyCode::C),
-        .ExecuteHandler = []() {
-            if (auto* gp = GraphPanel::GetActiveGraphPanel()) gp->CreateCommentBox();
-        },
-        .CanExecute = []() {
-            const auto* panel = GraphPanel::GetActiveGraphPanel();
-            return panel && panel->CanUseCanvas();
-        }
-    });
-
-    sm.RegisterAction({
-        .Id = "Graph.Delete",
-        .DisplayNameKey = "Action.Graph.Delete",
-        .CategoryKey = "Shortcuts.CategoryGraph",
-        .Context = EShortcutContext::GraphEditor,
-        .DefaultChord = ShortcutChord(Engine::EKeyCode::Delete),
-        .ExecuteHandler = []() {
-            if (auto* gp = GraphPanel::GetActiveGraphPanel()) gp->DeleteSelectedElements();
-        },
-        .CanExecute = []() {
-            const auto* panel = GraphPanel::GetActiveGraphPanel();
-            return panel && panel->CanUseCanvas();
-        }
-    });
+    // ── [노드 그래프 공용 액션] (NodeGraph 문맥: GraphEditor·MaterialEditor·AnimatorGraph의 상위 문맥)
+    // 한 번 등록하면 세 편집기에 같은 단축키가 적용된다. 편집기별 지역 액션이 같은 키를 쓰면 지역 액션이 우선한다.
+    const auto registerCanvasAction = [&](const char* id, const char* key, ShortcutChord chord,
+        GraphCommon::EGraphCanvasCommand command, std::function<void(GraphCommon::GraphCanvasCommands&)> run)
+        {
+            sm.RegisterAction({
+                .Id = id,
+                .DisplayNameKey = key,
+                .CategoryKey = "Shortcuts.CategoryGraph",
+                .Context = EShortcutContext::NodeGraph,
+                .DefaultChord = chord,
+                .ExecuteHandler = [run]() {
+                    if (auto* canvas = GraphCommon::GraphCanvasCommands::GetActive()) run(*canvas);
+                },
+                .CanExecute = [command]() {
+                    const auto* canvas = GraphCommon::GraphCanvasCommands::GetActive();
+                    return canvas && canvas->CanRunCanvasCommand(command);
+                }
+                });
+        };
+    using GraphCommon::EGraphCanvasCommand;
+    for (const auto& [id, key, keyCode, direction] : {
+        std::tuple{ "Graph.AlignTop", "Action.Graph.AlignTop", Engine::EKeyCode::W, 'W' },
+        std::tuple{ "Graph.AlignBottom", "Action.Graph.AlignBottom", Engine::EKeyCode::S, 'S' },
+        std::tuple{ "Graph.AlignLeft", "Action.Graph.AlignLeft", Engine::EKeyCode::A, 'A' },
+        std::tuple{ "Graph.AlignRight", "Action.Graph.AlignRight", Engine::EKeyCode::D, 'D' },
+        std::tuple{ "Graph.DistributeHoriz", "Action.Graph.DistributeHoriz", Engine::EKeyCode::H, 'H' },
+        std::tuple{ "Graph.DistributeVert", "Action.Graph.DistributeVert", Engine::EKeyCode::V, 'V' } })
+    {
+        const char dir = direction;
+        registerCanvasAction(id, key, ShortcutChord(keyCode, EModifierKey::Shift), EGraphCanvasCommand::Align,
+            [dir](auto& canvas) { canvas.AlignNodes(dir); });
+    }
+    registerCanvasAction("Graph.Duplicate", "Action.Graph.Duplicate", ShortcutChord(Engine::EKeyCode::D, EModifierKey::Ctrl),
+        EGraphCanvasCommand::Duplicate, [](auto& canvas) { canvas.DuplicateSelectedNodes(); });
+    registerCanvasAction("Graph.CreateComment", "Action.Graph.CreateComment", ShortcutChord(Engine::EKeyCode::C),
+        EGraphCanvasCommand::CreateComment, [](auto& canvas) { canvas.CreateCommentBox(); });
+    registerCanvasAction("Graph.Delete", "Action.Graph.Delete", ShortcutChord(Engine::EKeyCode::Delete),
+        EGraphCanvasCommand::Delete, [](auto& canvas) { canvas.DeleteSelectedElements(); });
+    // 편집기 안의 프리뷰 뷰포트가 대상이면 전역 Viewport.Focus와 같이 프리뷰 카메라를 맞춘다.
+    registerCanvasAction("Graph.ResetView", "GraphPanel.ResetView", ShortcutChord(Engine::EKeyCode::F),
+        EGraphCanvasCommand::ResetView, [](auto& canvas) {
+            if (auto* preview = PreviewViewportWidget::GetShortcutTarget()) preview->RefocusTarget();
+            else canvas.ResetCanvasView();
+        });
 
     sm.RegisterAction({
         .Id = "Graph.ToggleBreakpoint",
@@ -1183,23 +1022,6 @@ void EditorActionRegistry::RegisterAll()
         }
         });
 
-    sm.RegisterAction({
-    .Id = "Animator.DeleteSelection",
-    .DisplayNameKey = "EditorCommon.Delete",
-    .CategoryKey = "AnimatorGraph.Title",
-    .Context = EShortcutContext::AnimatorGraph,
-    .DefaultChord = ShortcutChord(Engine::EKeyCode::Delete),
-    .ExecuteHandler = []() {
-        if (auto* panel = AnimatorGraphPanel::GetActivePanel())
-            panel->DeleteSelection();
-    },
-    .CanExecute = []() {
-        const auto* panel = AnimatorGraphPanel::GetActivePanel();
-        return panel && panel->CanDeleteSelection();
-    }
-        });
-
-    // [Graph Editor Actions] (포커스 시 우선 실행)
     sm.RegisterAction({
         .Id = "Graph.Save",
         .DisplayNameKey = "EditorCommon.Save",
@@ -1568,45 +1390,6 @@ void EditorActionRegistry::RegisterAll()
                 panel->SaveDocument(true);
         }
         });
-    sm.RegisterAction({
-        .Id = "Animator.ResetView",
-        .DisplayNameKey = "AnimatorGraph.ResetView",
-        .CategoryKey = "Shortcuts.CategoryGraph",
-        .Context = EShortcutContext::AnimatorGraph,
-        .DefaultChord = ShortcutChord(Engine::EKeyCode::F),
-        .ExecuteHandler = []() {
-            if (auto* panel = AnimatorGraphPanel::GetActivePanel())
-                panel->ResetCanvasView();
-        },
-        .CanExecute = []() {
-            const auto* panel = AnimatorGraphPanel::GetActivePanel();
-            return panel && panel->CanUseCanvas();
-        }
-        });
-    const auto registerAnimatorAlign = [&](const char* id, const char* key, ShortcutChord chord, char dir)
-        {
-            sm.RegisterAction({
-                .Id = id,
-                .DisplayNameKey = key,
-                .CategoryKey = "Shortcuts.CategoryGraph",
-                .Context = EShortcutContext::AnimatorGraph,
-                .DefaultChord = chord,
-                .ExecuteHandler = [dir]() {
-                    if (auto* panel = AnimatorGraphPanel::GetActivePanel())
-                        panel->AlignNodes(dir);
-                },
-                .CanExecute = []() {
-                    const auto* panel = AnimatorGraphPanel::GetActivePanel();
-                    return panel && panel->CanUseCanvas();
-                }
-                });
-        };
-    registerAnimatorAlign("Animator.AlignTop", "Action.Graph.AlignTop", ShortcutChord(Engine::EKeyCode::W, EModifierKey::Shift), 'W');
-    registerAnimatorAlign("Animator.AlignBottom", "Action.Graph.AlignBottom", ShortcutChord(Engine::EKeyCode::S, EModifierKey::Shift), 'S');
-    registerAnimatorAlign("Animator.AlignLeft", "Action.Graph.AlignLeft", ShortcutChord(Engine::EKeyCode::A, EModifierKey::Shift), 'A');
-    registerAnimatorAlign("Animator.AlignRight", "Action.Graph.AlignRight", ShortcutChord(Engine::EKeyCode::D, EModifierKey::Shift), 'D');
-    registerAnimatorAlign("Animator.DistributeHoriz", "Action.Graph.DistributeHoriz", ShortcutChord(Engine::EKeyCode::H, EModifierKey::Shift), 'H');
-    registerAnimatorAlign("Animator.DistributeVert", "Action.Graph.DistributeVert", ShortcutChord(Engine::EKeyCode::V, EModifierKey::Shift), 'V');
     // ── [Visual Script Graph Actions] ──
     sm.RegisterAction({
         .Id = "Graph.Open",

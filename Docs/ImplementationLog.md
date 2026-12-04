@@ -41,6 +41,16 @@ This document tracks implementation details, architectural decisions, and techni
 - **3단계(로비·세션 흐름)**: `PacketHeader.h`에 `LobbyState(20)`·`LobbySetReady(21)`·`LobbySceneChange(22)`를 추가하고, `NetworkSystem`에 `NetworkLobbyPlayer`, `AddOrUpdateLobbyPlayer`, `RemoveLobbyPlayer`, `SetLobbyPlayerReady`, `AreAllLobbyPlayersReady`, `BroadcastLobbyState`, `BroadcastSceneChange` 및 콜백(`SetOnLobbyStateChanged`, `SetOnSceneChangeRequested`)을 신뢰성 채널 기반으로 연결했다.
 - **검증 상태**: 사용자 `Engine`/`Editor`/`NetworkRpcCheck` 빌드 및 `NetworkRpcCheck` 통과 확인 완료. 실제 다중 프로세스 간 컴포넌트 델타·예측 보정·로비 씬 전환 연동은 실환경 검증 범위다.
 
+### [2026-12-05] 그래프 편집기 공통 단축키 G2 (NodeGraph 상위 문맥)
+
+- 설계와 비교 근거: [GraphEditorCommonPlan.md](GraphEditorCommonPlan.md) 4절 "G2 설계와 구현 결과".
+- `ShortcutTypes.h`: `EShortcutContext::NodeGraph`, `GetParentContext()`. `ShortcutManager::ProcessShortcuts`가 현재 문맥→상위 문맥→Global 순서로 검사한다.
+- `GraphCommon/Public/GraphCanvasCommands.h`: GraphPanel·MaterialEditor·AnimatorGraphPanel이 구현하는 명령 인터페이스. 포커스된 편집기가 `MarkActiveCanvas()`로 대상이 된다.
+- `EditorActionRegistry.cpp`: 정렬 6·복제·삭제·주석·화면 맞춤(`Graph.ResetView` 새로 추가)을 NodeGraph에 한 번 등록하고 편집기별 중복 액션 12개와 `Viewport.Focus`의 그래프 분기를 지웠다. 메뉴·툴바·힌트를 공용 ID로 바꿨다.
+- 동작 변경: Animator 포커스 중 Ctrl+D·C가 전역 액션으로 넘어가지 않는다. Material 정렬 단축키 추가. 편집기별로 저장했던 `Animator.*`·`MaterialEditor.*` 단축키 설정은 무시된다.
+- 계획 변경: 실행 대상을 `ImGuiManager` 포커스 패널 대신 마지막으로 포커스된 그래프 편집기로 정했다(우클릭 메뉴 팝업이 포커스를 가져가기 때문).
+- **검증 상태**: 미검증. 사용자 실행 대기: Editor·`ShortcutManagerCheck` 빌드와 CTest, 세 편집기 실환경 단축키 확인.
+
 ### [2026-12-05] G1 후속: MaterialEditor·AnimatorGraphPanel 정렬 Undo 수정
 
 - MaterialEditor 원인: Undo/Redo(`ApplyDocumentSnapshot`)가 문서의 노드 위치만 되돌리고 캔버스(imgui-node-editor) 위치는 그대로 뒀다. 캔버스는 매 프레임 `ReserveEditorIds`에서 자기 위치를 문서로 다시 써서, 되돌린 위치가 곧바로 정렬 후 위치로 덮였다. 수정: 스냅샷 적용 시 문서 위치를 캔버스에도 적용한다. 정렬뿐 아니라 노드 위치가 바뀐 모든 Undo에 해당한다.

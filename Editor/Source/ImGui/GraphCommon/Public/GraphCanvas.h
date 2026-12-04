@@ -32,6 +32,6 @@ namespace Editor::GraphCommon
 	bool TryGetNodeRect(ed::NodeId node, GraphNodeRect& rect);
 
 	// 맞춤·균등 배치 하위 메뉴. 고른 방향 문자('W','S','A','D','H','V')를 돌려주고, 고르지 않으면 0.
-	// shortcutPrefix("Graph", "Animator" 등)가 있으면 "<prefix>.AlignTop" 같은 액션의 단축키 힌트를 표시한다.
-	char DrawAlignmentMenu(size_t selectedNodeCount, const char* shortcutPrefix);
+	// 단축키 힌트는 그래프 공용 액션("Graph.AlignTop" 등)에서 읽는다.
+	char DrawAlignmentMenu(size_t selectedNodeCount);
 }

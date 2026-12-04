@@ -108,6 +108,35 @@ int main()
     Tap(input, SDL_SCANCODE_H);
     manager.ProcessModalPreviewShortcuts();
     if (!Check(modalBlockedCount == 0, "Actions without modal permission must stay blocked while a popup is open.")) return 16;
-    std::cout << "Shortcut context priority, disabled-local isolation, suppression, rebinding, hint and modal preview checks passed.\n";
+    // 상위 문맥: 그래프 편집기 문맥들이 NodeGraph 액션을 공유하고, 지역 액션이 우선하며, 실행 불가여도 전역으로 넘어가지 않는다
+    int parentCount = 0, parentGlobalCount = 0, materialLocalCount = 0;
+    bool parentEnabled = true;
+    const ShortcutChord parentChord(Engine::EKeyCode::N);
+    manager.RegisterAction({ .Id = "Test.Parent", .Context = EShortcutContext::NodeGraph, .DefaultChord = parentChord,
+        .ExecuteHandler = [&]() { ++parentCount; }, .CanExecute = [&]() { return parentEnabled; } });
+    manager.RegisterAction({ .Id = "Test.ParentGlobal", .Context = EShortcutContext::Global, .DefaultChord = parentChord,
+        .ExecuteHandler = [&]() { ++parentGlobalCount; } });
+    if (!Check(GetParentContext(EShortcutContext::MaterialEditor) == EShortcutContext::NodeGraph &&
+        GetParentContext(EShortcutContext::NodeGraph) == EShortcutContext::Global &&
+        GetParentContext(EShortcutContext::ModelEditor) == EShortcutContext::Global, "Parent context chain mismatch.")) return 17;
+    Tap(input, SDL_SCANCODE_N);
+    manager.ProcessShortcuts(EShortcutContext::GraphEditor);
+    manager.ProcessShortcuts(EShortcutContext::MaterialEditor);
+    manager.ProcessShortcuts(EShortcutContext::AnimatorGraph);
+    if (!Check(parentCount == 3 && parentGlobalCount == 0, "Graph contexts must run the shared parent action before Global.")) return 18;
+    manager.ProcessShortcuts(EShortcutContext::AnimationTimeline);
+    if (!Check(parentCount == 3 && parentGlobalCount == 1, "Contexts outside the parent must skip its actions.")) return 19;
+    parentEnabled = false;
+    manager.ProcessShortcuts(EShortcutContext::AnimatorGraph);
+    if (!Check(parentCount == 3 && parentGlobalCount == 1, "A disabled parent action must consume its chord.")) return 20;
+    parentEnabled = true;
+    manager.RegisterAction({ .Id = "Test.MaterialLocal", .Context = EShortcutContext::MaterialEditor, .DefaultChord = parentChord,
+        .ExecuteHandler = [&]() { ++materialLocalCount; } });
+    if (!Check(manager.FindConflict(parentChord, EShortcutContext::NodeGraph, "Test.Parent").empty(),
+        "A local override of a parent action is not a conflict.")) return 21;
+    manager.ProcessShortcuts(EShortcutContext::MaterialEditor);
+    manager.ProcessShortcuts(EShortcutContext::GraphEditor);
+    if (!Check(materialLocalCount == 1 && parentCount == 4, "A local action must override the parent only in its own context.")) return 22;
+    std::cout << "Shortcut context priority, parent context, disabled-local isolation, suppression, rebinding, hint and modal preview checks passed.\n";
     return 0;
 }

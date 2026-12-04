@@ -1,7 +1,7 @@
 # 그래프 편집기 공용 층(GraphCommon)과 AI 그래프 편집기 계획
 
 - 작성일: 2026-12-05
-- 상태: 계획 확정. G1 구현·빌드·CTest 통과(2026-12-05), 정렬 Undo 결함 수정 중. G2 이후 미구현. 진행 순서는 [AIDecisionPlan.md](AIDecisionPlan.md) 3절과 함께 본다.
+- 상태: 계획 확정. G1 구현·빌드·CTest·실환경 확인(2026-12-05, 정렬 Undo 수정 포함). G2 코드 반영·검증 대기. B2 이후 미구현. 진행 순서는 [AIDecisionPlan.md](AIDecisionPlan.md) 3절과 함께 본다.
 - 공통 기준: [EngineEditorClientGuidelines.md](EngineEditorClientGuidelines.md) 14·19절, [EditorUXTestGuidelines.md](EditorUXTestGuidelines.md), [EditorUndoRedo.md](EditorUndoRedo.md)
 - 이전 설계: [MaterialGraphSynchronizationAndStageDesign.md](MaterialGraphSynchronizationAndStageDesign.md) 3.2절(`Editor::GraphCommon`, 2026-11-20 설계, 미구현). 이 문서가 그 범위를 이어받고 AI 편집기 요구를 더한다.
 
@@ -91,7 +91,7 @@ AI 단계(A·B)와 섞어 진행한다. 각 단계는 별도로 검증·커밋�
 | GraphNodeAlign | `GraphLayout.h`의 `AlignNodeRects`(glm, 헤더 전용). 세 편집기가 사용한다. |
 | GraphCommentBounds | `CommentBoundsAround`. GraphPanel·Material의 같은 수치(좌우 35, 아래 25, 위 25+머리글 32)를 옮겼다. |
 | GraphSelection | `GetSelectedNodeIds`·`GetSelectedLinkIds`, 배치 여부를 거르는 `TryGetNodeRect`. |
-| (추가) 정렬 메뉴 | `DrawAlignmentMenu(선택 수, 단축키 접두사)`. GraphPanel·Animator의 같은 하위 메뉴를 대체했다. |
+| (추가) 정렬 메뉴 | `DrawAlignmentMenu(선택 수)`. GraphPanel·Animator의 같은 하위 메뉴를 대체했다. G2에서 단축키 접두사 인자를 없애고 공용 `Graph.*` 힌트를 쓴다. |
 | GraphNavigation | 제외. 화면 맞춤은 플래그와 호출 1~3줄 패턴이라 공용화 이득이 없다. |
 | GraphToolbar | G2로 이동. 툴바는 편집기별 도메인 버튼과 섞여 있고 와이어 스타일 UI도 다르다(GraphPanel 메뉴, Material 아이콘 순환, Animator 없음). |
 
@@ -101,10 +101,33 @@ AI 단계(A·B)와 섞어 진행한다. 각 단계는 별도로 검증·커밋�
 
 검증: `Editor/examples/GraphLayoutCheck.cpp`(맞춤 4방향, 입력 순서와 다른 균등 배치, 개수 부족·잘못된 방향, 주석 경계). 실환경: 세 편집기에서 노드 2·3개 선택 후 정렬, 주석 박스 생성, Undo/Redo 후 위치.
 
+### G2 설계와 구현 결과 (2026-12-05)
+
+확인한 사실: 액션은 문맥 하나(`EditorAction::Context`)만 가지고, 실행 함수는 어느 문맥에서 눌렸는지 모른다. 같은 기능이 `Graph.*`·`Animator.*`·`MaterialEditor.*`로 따로 등록되어 있었고 기본 키는 이미 같았다.
+
+비교한 안: 편집기별 액션 유지(완료 기준 미충족), 종속 액션이 대표 액션의 키를 따르는 공유(편집기마다 액션 약 10개 반복), 액션 하나에 여러 문맥(실행 함수가 편집기를 분기), 전역 액션(Delete·C가 다른 패널과 충돌). E1·E2에서 그래프 편집기가 늘어나므로 상위 문맥 안을 택했다.
+
+구조:
+
+- `EShortcutContext::NodeGraph`와 `GetParentContext()`. GraphEditor·MaterialEditor·AnimatorGraph의 상위가 NodeGraph이고 나머지는 Global이다. `ProcessShortcuts`는 현재 문맥부터 상위 문맥을 따라 Global 전까지 검사한다. 하위 문맥 액션이 우선하고, 키가 맞은 액션은 실행 불가여도 키를 소비한다(기존 지역 규칙과 같다). 충돌 검사는 기존처럼 같은 문맥끼리만 한다.
+- `GraphCommon/Public/GraphCanvasCommands.h`: 세 편집기가 구현하는 명령 인터페이스. 편집기는 포커스된 프레임에 `MarkActiveCanvas()`를 불러 대상이 된다.
+- 공용 액션(NodeGraph, ID는 기존 `Graph.*` 유지): 정렬 6, `Graph.Duplicate`, `Graph.Delete`, `Graph.CreateComment`, 새 `Graph.ResetView`(F, 편집기 안 프리뷰 뷰포트가 대상이면 프리뷰 카메라를 맞춘다).
+- 삭제한 액션: `Animator.Align*` 6개, `Animator.DeleteSelection`, `Animator.ResetView`, `MaterialEditor.Delete/Duplicate/CreateComment/ResetView`. 전역 `Viewport.Focus`의 GraphPanel·Animator 분기도 지웠다.
+
+계획과 달라진 점: 대상 편집기를 `ImGuiManager`의 포커스 패널로 찾으려 했으나, 편집기 안의 우클릭 메뉴가 열리면 포커스가 팝업으로 옮겨 가서 메뉴의 `ACTION_MENU_ITEM` 실행이 대상을 잃는다. 그래서 마지막으로 포커스된 그래프 편집기를 기억하는 방식으로 바꿨다. 단축키는 그래프 편집기가 포커스된 때만 NodeGraph 문맥에 닿으므로 대상이 어긋나지 않는다.
+
+동작 변경: Animator에 포커스가 있을 때 Ctrl+D·C가 더 이상 전역 액션(씬 엔티티 복제 등)으로 넘어가지 않는다. Material에도 정렬 단축키(Shift+W/S/A/D/H/V)가 생겼다. 편집기별로 바꿔 저장한 `Animator.*`·`MaterialEditor.*` 단축키 설정은 적용되지 않는다(`Graph.*` 설정은 유지).
+
+제외: 툴바 공용화는 완료 기준에 없고 편집기별 도메인 버튼과 섞여 있어 보류한다. 노드 추가(Space)도 공용화할 수 있으나 범위 밖이다.
+
+후속 후보: 리소스 편집기 공통 Undo·Redo·Save는 9개 편집기가 `ResourceEditorInterface`로 같은 처리를 하므로 `ResourceEditor` 상위 문맥으로 묶을 수 있다. 편집기별 Save 처리 함수 차이와 플러그인 편집기의 `PanelScope` 동작을 먼저 확인해야 한다. 키만 같고 의미가 다른 액션(Delete·F·Space·F2의 다른 도메인 사용)은 묶지 않는다.
+
+검증: `ShortcutManagerCheck`에 상위 문맥 실행, 범위 밖 문맥, 실행 불가 상위 액션의 키 소비, 지역 액션 우선을 추가했다.
+
 ## 5. 위험과 미확인 사항
 
 - G1 회귀: 세 편집기 실환경 확인이 필요하다(정렬, 주석, 화면 맞춤, Undo 후 위치). Material은 정렬 방식이 늘어나며 의도된 동작 변경이다.
-- G2: 패널은 `GetShortcutContext()`로 문맥 하나만 보고한다. 액션 하나를 여러 문맥에 등록할 수 있는지 확인하지 않았다. 안 되면 문맥별 액션 등록이나 ShortcutManager 확장이 필요하다.
+- G2: 확인 완료. 액션 하나는 문맥 하나만 가지므로 상위 문맥(NodeGraph)으로 확장했다(4절 G2 항목).
 - E2가 가장 크다. 노드 그리기·연결 처리·속성 패널은 새로 작성한다. Animator 수준의 정렬 외 기능(리라우트 등)은 넣지 않고 시작한다.
 - 중복 판단 중 본문까지 비교한 것은 정렬·화면 초기화·선택 읽기뿐이다. G1 착수 시 나머지 함수를 비교해 L1 범위를 확정한다.
 - `NodeEditorUI::DrawNodePalette`는 `GraphRegistry`를 받으므로 AI 편집기에서는 그대로 쓸 수 없을 수 있다.
