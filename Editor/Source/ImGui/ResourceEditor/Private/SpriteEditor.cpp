@@ -966,12 +966,13 @@ void SpriteEditor::DrawSliceModal()
 {
 	if (!m_ShowSliceModal) return;
 
-	ImGui::OpenPopup(LOCAL_CSTR("SpriteEditor.SliceModalTitle"));
+	const std::string modalTitle = LOCAL("SpriteEditor.SliceModalTitle") + "###SpriteEditorSliceModal";
+	ImGui::OpenPopup(modalTitle.c_str());
 	ImVec2 center = ImGui::GetMainViewport()->GetCenter();
 	ImGui::SetNextWindowPos(center, ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
 	ImGui::SetNextWindowSize(ImVec2(380.0f, 320.0f), ImGuiCond_Appearing);
 
-	if (ImGui::BeginPopupModal(LOCAL_CSTR("SpriteEditor.SliceModalTitle"), &m_ShowSliceModal, ImGuiWindowFlags_AlwaysAutoResize))
+	if (ImGui::BeginPopupModal(modalTitle.c_str(), &m_ShowSliceModal, ImGuiWindowFlags_AlwaysAutoResize))
 	{
 		const char* methods[] = {
 			LOCAL_CSTR("SpriteEditor.GridByCellSize"),
@@ -1070,12 +1071,13 @@ void SpriteEditor::DrawCreateAnimationModal()
 {
 	if (!m_ShowCreateAnimModal) return;
 
-	ImGui::OpenPopup(LOCAL_CSTR("SpriteEditor.CreateAnimModalTitle"));
+	const std::string modalTitle = LOCAL("SpriteEditor.CreateAnimModalTitle") + "###SpriteEditorCreateAnimModal";
+	ImGui::OpenPopup(modalTitle.c_str());
 	ImVec2 center = ImGui::GetMainViewport()->GetCenter();
 	ImGui::SetNextWindowPos(center, ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
 	ImGui::SetNextWindowSize(ImVec2(420.0f, 320.0f), ImGuiCond_Appearing);
 
-	if (ImGui::BeginPopupModal(LOCAL_CSTR("SpriteEditor.CreateAnimModalTitle"), &m_ShowCreateAnimModal, ImGuiWindowFlags_AlwaysAutoResize))
+	if (ImGui::BeginPopupModal(modalTitle.c_str(), &m_ShowCreateAnimModal, ImGuiWindowFlags_AlwaysAutoResize))
 	{
 		int mode = static_cast<int>(m_AnimParams.mode);
 		ImGui::RadioButton(LOCAL_CSTR("SpriteEditor.AnimModeSingle"), &mode, 0);

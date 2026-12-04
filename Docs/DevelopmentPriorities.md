@@ -1,6 +1,6 @@
 # 통합 개발 우선순위와 완료 기준
 
-- 작성일: 2026-10-24 (최종 갱신: 2026-12-02)
+- 작성일: 2026-10-24 (최종 갱신: 2026-12-04)
 - 상태: 2026-11-05~11-07 우선순위 0~1(CrashHandler·Recovery, A01~A10 후속) 및 2026-11-08~11-15 리소스/에셋 경로 분리, 2D 확장(Phase 1~5), 파티클 물리·CompositeVFX(Phase 1~4), 3줄 리소스 편집기·공용 UI·PluginHost, Render Pipeline Profile 및 독립 클라이언트 패키징/종료 수명주기 안정화, 2026-11-19~11-22 머티리얼 에디터/셰이더 그래프·KCC·신규 6대 엔진 시스템(스프린트 C)에 이어, 2026-11-23 스프린트 D(카메라 시퀀서·RL 벡터화·`.bampak` 2-팩 패키징·노드/기즈모), 그룹 1(카메라 트랙 UI·독립 Client `.bampak` 부트스트랩·NavGrid 베이크/오버레이), 그룹 A(1~3: 비주얼 스크립팅 확장·RL 커리큘럼/SaveGame·`BAM_EDITOR`/`BAM_SHIPPING` 스텁/스트립), 그룹 B-4(`ResolveResourceHandle` 리팩터링) 및 렌더링·스트리밍 개선(`57fafba5`~`a7547fb7`)이 `main`(`c18c8ea2`)에 반영되었다.
 - 최신 근거: [MaterialShaderGraphIntegrationPlan.md](MaterialShaderGraphIntegrationPlan.md), [MaterialGraphSynchronizationAndStageDesign.md](MaterialGraphSynchronizationAndStageDesign.md), [MaterialPrimaryPassTypeDesign.md](MaterialPrimaryPassTypeDesign.md), [BuildConfigurationAndPreprocessing.md](BuildConfigurationAndPreprocessing.md), [CodeRefactoringPlan.md](CodeRefactoringPlan.md), 최신 커밋선(`c2058594` $\to$ `c5f714e6` $\to$ `40c91851` $\to$ `c18c8ea2`), [ImplementationLog.md](ImplementationLog.md) 2026-11-23 항목. **현재 작업 선택은 11절을 우선한다.** 위 상태와 10절의 과거 완료 표시는 당시 기록이며 미검증 빌드/실행 항목(x64-release·독립 Shipping Client·`RLSimulationCheck` 실패 해소·Emscripten 툴체인·실 크래시·수동 비교)을 해소한 뜻이 아니다.
 - 공통 기준: [EngineEditorClientGuidelines.md](EngineEditorClientGuidelines.md)
@@ -31,8 +31,8 @@ Engine·Render·Editor·Client 계획에서 무엇을 먼저 연결하고 무엇
 - [InteractiveModelImportPreviewPlan.md](InteractiveModelImportPreviewPlan.md): 대화형 3D 모델 임포트 프리뷰 시스템, 실시간 축/스케일 변환 및 뷰포트 일원화 계획.
 - [Utf8PathHandlingPlan.md](Utf8PathHandlingPlan.md): UTF-8 파일 경로, 다국어('새 폴더' 등) 입출력 및 비동기 파일 감시자(efsw) 크래시 방어 계획.
 - [EditorWorkflowAndInteractionPlan.md](EditorWorkflowAndInteractionPlan.md): PIE 에디터 시점 분리, 계층/인스펙터 전면화 연계, F/F2 상호작용 및 단축키(ShortcutManager) 일원화 계획.
-- [MeshAndSplineParticlePlan.md](MeshAndSplineParticlePlan.md): 메시 파티클 보강, 스플라인 파티클, 정적·스킨드 메시↔파티클 변환 계획(2026-12-02: P1·P2-a·P2-b 사용자 확인 완료, 스플라인 기즈모는 빌드 후 동작 보고, GPU 파티클 도입 방향 포함).
-- [EventBindingPlan.md](EventBindingPlan.md): 인스펙터 기반 이벤트 바인딩(함수·Native Script·그래프 대상, 트리거·UI 클릭·충돌 소스) 설계 및 구현 계획(2026-12-02: 1~4단계 PIE 확인, 5단계 사용자 확인 보고, 6단계 충돌 소스 코드 작성·미빌드).
+- [MeshAndSplineParticlePlan.md](MeshAndSplineParticlePlan.md): 메시 파티클 보강, 스플라인 파티클, 정적·스킨드 메시↔파티클 변환 계획(P1·P2-a·P2-b 확인, P2-c 코드 작성, 2026-12-04 파티클 게임플레이 상호작용·GPU 충돌 및 표면 슬라이딩 반영, GPU 파티클 도입 방향 포함).
+- [EventBindingPlan.md](EventBindingPlan.md): 인스펙터 기반 이벤트 바인딩(함수·Native Script·그래프 대상, 트리거·UI 클릭·충돌 소스, 값/상수 인자, 대상 엔티티 지정·프리팹 중첩 참조 재매핑) 설계 및 구현 계획(2026-12-02: 1~7단계 구현·검증 완료).
 - [ParticleAndEffectSystemPlan.md](ParticleAndEffectSystemPlan.md): 모듈형 파티클 & 비주얼 이펙트 시스템, 물리 충돌/기류 상호작용 및 독립 에디터 계획.
 - [CompositeVisualEffectPlan.md](CompositeVisualEffectPlan.md): 계층형 통합 비주얼 이펙트 시스템(VFX Composite), 메쉬 이펙트/트레일/라이트 섬광 및 트랙 기반 오케스트레이터 계획.
 - [SpriteAnd2DSystemPlan.md](SpriteAnd2DSystemPlan.md): 스프라이트 시트 슬라이싱, 9-Slice/Filled 렌더링, 픽셀 퍼펙트 카메라, 2D 타일맵 시스템 및 애니메이션 자동 연동 계획.
@@ -48,7 +48,9 @@ Engine·Render·Editor·Client 계획에서 무엇을 먼저 연결하고 무엇
 - [MaterialShaderGraphIntegrationPlan.md](MaterialShaderGraphIntegrationPlan.md): 머티리얼-셰이더 그래프 통합, 원클릭 진입 및 실시간 3D 프리뷰(PBR Live Hot-Reload) 개발 계획.
 - [ResourceEditorAsyncOpenPlan.md](ResourceEditorAsyncOpenPlan.md): 리소스 편집기 창 우선 표시, 백그라운드 문서 준비, 패널 공유 프레임 예산과 요청 수명 계획.
 - [TerrainSystemExpansionPlan.md](TerrainSystemExpansionPlan.md): 지형 데이터 저장·하이트맵 입출력·스플랫 레이어·팔레트·머티리얼 그래프 지형 도메인·지형 대응 내비게이션 계획(T1~T4 기반).
-- [TerrainLandscapeAdvancementPlan.md](TerrainLandscapeAdvancementPlan.md): 터레인·랜드스케이프 고도화 가이드라인(데이터·바인딩·다중 뷰포트·SSOT·부분 업로드·UI·워크트리) 및 단계별 개발 계획(L0 코어 안정화 ~ L7 편집기·브러시 전문 고도화).
+- [TerrainLandscapeAdvancementPlan.md](TerrainLandscapeAdvancementPlan.md): 터레인·랜드스케이프 고도화 가이드라인(데이터·바인딩·다중 뷰포트·SSOT·부분 업로드·UI·워크트리) 및 단계별 개발 계획(Phase L0~L7 전체 `main` 병합 완료, L7 빌드·테스트·실환경 검증 대기).
+- [EnvironmentAndFoliageAdvancementPlan.md](EnvironmentAndFoliageAdvancementPlan.md): Foliage·Tree(F1~F4 코드 반영) 및 환경 렌더링 고도화(E1b 작업 마무리, E2 얕은 수면 디테일 반영 및 실환경 검증 대기, E3 구름/접지 그림자·E4 전역 날씨/다중 국소 안개·E5 파도/부력 후속 계획).
+- [AtmosphereAndLensEffectsPlan.md](AtmosphereAndLensEffectsPlan.md): 볼류메트릭 포그, 갓레이, 렌즈 플레어 및 배치형 국소 볼류메트릭 포그 구현 계획(엔진 소스·Stage01 반영, 실환경 확인 대기).
 - [MultiPlatformAndRHIExpansionPlan.md](MultiPlatformAndRHIExpansionPlan.md): `BuildTarget` 기반 멀티 플랫폼 패키징, 직접 구현 Vulkan RHI, WebGPU Web 빌드(빌드 패널), Slang PoC 통합 계획(계획만, 미구현).
 - [QtEditorMigrationPlan.md](QtEditorMigrationPlan.md): Qt 도입과 ImGui 단계적 대체(하이브리드) 계획. 창 프레임·폼형 패널은 Qt, 커스텀 편집기와 오버레이는 ImGui 유지(계획만, 미구현).
 - [BamEngineProgressScorecard-2026-12-01.md](BamEngineProgressScorecard-2026-12-01.md): 목표 대비 종합·영역별 진행도 채점표(주관적 추정, 가중치는 평가자 가정).
@@ -892,7 +894,7 @@ ctest --test-dir out/build/x64-ninja-debug -R "^RLSimulationCheck$" --output-on-
 | Thumb-HDR | `.hdr` Equirectangular 파일의 콘텐츠 브라우저/피커 2D 톤매핑 썸네일 생성 지원 | `.hdr` 에셋 및 피커 항목이 빈 아이콘이 아닌 톤매핑된 미리보기 썸네일로 표시된다 | 코드 반영 / 확인 대기 |
 | IBL-Capture | 인게임 특정 지점(카메라/엔티티 위치)에서 6면 HDR 렌더 → Equirectangular `.hdr` 캡처·저장 기능 | 선택한 기준점에서 생성한 `.hdr` 파일을 `SkyAtmosphereComponent` IBL 슬롯에 바로 적용 가능 | 실행·확인 완료 (2026-11-25) |
 | MatBall | 머티리얼 프리뷰 기본 모델 `material_ball_in_3d-coat.glb` 연동 및 피커 HDR 썸네일 폴백 | 머티리얼 에디터 기본 프리뷰가 `MaterialBall`로 표시되고 로드 실패 시 `SphereMesh`로 폴백 | 코드 반영 / 확인 대기 |
-| Scene-MissingRef | 씬 로딩 시 누락 리소스 관대 로드 및 로딩 직후 대체 리소스 지정/변수 초기화 복구 UI | 에디터에서 누락 `ResourceHandle`·경로 필드가 있어도 씬이 중단 없이 열리고, 로딩 직후 모달에서 타입별 대체 에셋 지정 또는 Null/기본값 치환 후 수정 표시(`*`)가 유지된다. 단, 패키징/무결성 CTest 엄격 모드는 기존 실패 정책 유지 | 후속 과제 |
+| Scene-MissingRef | 씬 로딩 시 누락 리소스 관대 로드 및 로딩 직후 대체 리소스 지정/변수 초기화 복구 UI | 에디터에서 누락 `ResourceHandle`·경로 필드가 있어도 씬이 중단 없이 열리고, 로딩 직후 모달에서 타입별 대체 에셋 지정 또는 Null/기본값 치환 후 수정 표시(`*`)가 유지된다. 단, 패키징/무결성 CTest 엄격 모드는 기존 실패 정책 유지 | 구현 완료 (`MissingResourceRecoveryContext`, `OpenMissingResourceRecoveryModal`, `CheckMissingResourceStrictAndLenientRecovery`) |
 
 - **`Scene-MissingRef` 계획 요약**: (1) `Scene::CreateFromArchive`에 에디터용 누락 리소스 수집 컨텍스트(`MissingReferenceInfo`: 엔티티·컴포넌트·필드명·기대 타입·원본 URI)를 두고, 해석 실패한 핸들/경로는 일단 빈 핸들(또는 기본 폴백)로 역직렬화를 통과시켜 씬이 화면에 뜨게 한다. (2) 에디터(`ImGuiManager`/`SceneDocument`)는 씬 로드 직후 수집된 누락 목록이 있으면 **누락 리소스 복구 모달**을 띄워 항목별로 `ResourcePicker`로 대체 에셋을 고르거나 `Null/비우기`(일괄 기본값 대체 포함)를 선택·적용할 수 있게 한다. (3) 복구 적용 시 씬을 미저장(`Dirty`) 상태로 표시해 사용자가 새 참조로 저장하도록 유도하며, `Client` Shipping 패키징/자동 검증(`SceneArchiveCheck` 등)은 누락 참조를 그대로 오류로 보고하는 엄격 모드를 유지한다.
 
@@ -900,7 +902,7 @@ ctest --test-dir out/build/x64-ninja-debug -R "^RLSimulationCheck$" --output-on-
 
 ### 11.8 게임 제작 실전 보강·확인 항목 (공통 및 장르별)
 
-ProjectSlime의 다음 게임 제작 작업은 첫 코스, 체크포인트·리스폰, 클리어·재시작 순서로 진행한다. [ProjectSlime 첫 스테이지 개발 계획](ProjectSlimeStageDevelopmentPlan.md) 첫 코스의 클리어·재시작과 결과 화면까지 구현·1차 확인을 마쳤다(2026-12-01). 인스펙터 이벤트 바인딩은 1~4단계(함수·그래프 대상, 트리거·UI 클릭 소스, 인스펙터 콤보) PIE 확인 및 5단계(Native Script 대상, `bamengine_add_game_module` 자동 Glob 파이프라인) 커밋(`da223c6c`, `1bf0b613`)을 마쳤고, 6단계(충돌 소스·값 인자)는 잔여다. [이벤트 바인딩 설계](EventBindingPlan.md)
+ProjectSlime의 다음 게임 제작 작업은 첫 코스, 체크포인트·리스폰, 클리어·재시작 순서로 진행한다. [ProjectSlime 첫 스테이지 개발 계획](ProjectSlimeStageDevelopmentPlan.md) 첫 코스의 클리어·재시작과 결과 화면까지 구현·1차 확인을 마쳤다(2026-12-01). 인스펙터 이벤트 바인딩은 1~7단계(함수·그래프·Native Script 대상, 트리거·UI 클릭·충돌 소스, 값/상수 인자, 대상 엔티티 지정 및 프리팹 중첩 참조 재매핑)까지 구현·검증을 마쳤다(2026-12-02, `da223c6c`, `1bf0b613`, `db40b192`, `7acb49f3`). [이벤트 바인딩 설계](EventBindingPlan.md)
 
 실제 게임 개발 단계에 진입할 때, 엔진 코어 기능과 별개로 게임플레이 완성도·조작감·출시 품질을 위해 사전 확인 또는 보강이 필요한 항목들을 전 장르 공통 기반과 장르별 특화 항목으로 나누어 정리한다.
 
