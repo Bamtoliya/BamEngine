@@ -105,6 +105,8 @@ Engine::NativeScriptSystem::Execution Engine::NativeScriptSystem::GetOrCreate(Sc
 
     instance->m_Entity = entity;
     instance->m_Scene = &scene;
+    if (!script->scriptTypeId.empty())
+        NativeScriptRegistry::ApplyReflectedSettings(*script, *instance);
     instance->OnCreate();
 
     if (FindRunnableScript(scene, entity) != script)

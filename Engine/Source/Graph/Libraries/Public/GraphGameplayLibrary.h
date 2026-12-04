@@ -111,8 +111,9 @@ namespace Engine
 		static bool TransitionToScene(const std::string& scenePath, f32 fadeOutDuration = 0.5f, f32 fadeInDuration = 0.5f);
 		static bool IsSceneTransitioning();
 
-		// Audio BGM
+		// Audio BGM & Concurrency
 		static bool CrossfadeBGMByPath(const std::string& audioPath, f32 fadeDuration = 1.0f, f32 volume = 1.0f);
+		static bool SetSoundConcurrencyByPath(const std::string& audioPath, int32 maxConcurrentVoices = 0, f32 minRetriggerInterval = 0.0f);
 		static void StopBGM();
 		static bool IsBGMPlaying();
 		static bool IsBGMCrossfading();
@@ -1080,6 +1081,12 @@ namespace Engine::GraphGameplay
 		return EventBindingSystem::GetCurrentValue();
 	}
 
+	FUNCTION(GRAPH_PURE("EventBinding.GetConstant"), DISPLAY_NAME("NODE_EVENT_BINDING_GET_CONSTANT"), CATEGORY("CATEGORY_EVENT"))
+		inline float GetEventBindingConstant()
+	{
+		return EventBindingSystem::GetCurrentConstant();
+	}
+
 	FUNCTION(GRAPH_PURE("EventBinding.GetOther"), DISPLAY_NAME("NODE_EVENT_BINDING_GET_OTHER"), CATEGORY("CATEGORY_EVENT"))
 		inline std::int64_t GetEventBindingOther()
 	{
@@ -1430,6 +1437,16 @@ namespace Engine::GraphGameplay
 	inline bool IsBGMCrossfading()
 	{
 		return GraphGameplayLibrary::IsBGMCrossfading();
+	}
+
+	FUNCTION(GRAPH_CALLABLE("Audio.SetSoundConcurrency"), DISPLAY_NAME("NODE_AUDIO_SET_SOUND_CONCURRENCY"), CATEGORY("CATEGORY_AUDIO"),
+		META("Graph.PinAsset.audioPath", "Audio"),
+		GRAPH_PIN_DEFAULT("audioPath", ""), GRAPH_PIN_DEFAULT("maxConcurrentVoices", 0), GRAPH_PIN_DEFAULT("minRetriggerInterval", 0.0f),
+		GRAPH_PIN_NAME("audioPath", "PIN_AUDIO_PATH"), GRAPH_PIN_NAME("maxConcurrentVoices", "PIN_MAX_CONCURRENT_VOICES"),
+		GRAPH_PIN_NAME("minRetriggerInterval", "PIN_MIN_RETRIGGER_INTERVAL"))
+	inline bool SetSoundConcurrencyByPath(std::string audioPath, std::int64_t maxConcurrentVoices, float minRetriggerInterval)
+	{
+		return GraphGameplayLibrary::SetSoundConcurrencyByPath(audioPath, static_cast<int32>(maxConcurrentVoices), minRetriggerInterval);
 	}
 
 	// ── 게임패드 진동 노드 (Input) ──

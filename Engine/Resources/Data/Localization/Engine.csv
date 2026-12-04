@@ -509,6 +509,7 @@
 ,NODE_AUDIO_SET_BUS_MUTED,Set Bus Muted,버스 음소거 설정
 ,NODE_AUDIO_SET_BUS_VOLUME,Set Bus Volume,버스 볼륨 설정
 ,NODE_AUDIO_SET_MASTER_VOLUME,Set Master Volume,마스터 볼륨 설정
+,NODE_AUDIO_SET_SOUND_CONCURRENCY,Set Sound Concurrency,사운드 동시 발음 설정
 ,NODE_AUDIO_STOP_ALL,Stop All Audio,모든 오디오 정지
 ,NODE_AUDIO_STOP_BGM,Stop BGM,배경 음악 정지
 ,NODE_CAMERA_SEQUENCER_IS_PLAYING,Is Camera Sequence Playing,카메라 시퀀스 재생 중 여부
@@ -546,6 +547,7 @@
 ,NODE_ENTITY_DESTROY_ENTITY,Destroy Entity,엔티티 파괴
 ,NODE_ENTITY_DESTROY_SELF,Destroy Actor,액터 파괴
 ,NODE_ENTITY_SPAWN_PREFAB,Spawn Prefab,프리팹 스폰
+,NODE_EVENT_BINDING_GET_CONSTANT,Get Event Constant,이벤트 상수 가져오기
 ,NODE_EVENT_BINDING_GET_OTHER,Get Event Other,이벤트 상대 가져오기
 ,NODE_EVENT_BINDING_GET_POSITION,Get Event Position,이벤트 위치 가져오기
 ,NODE_EVENT_BINDING_GET_VALUE,Get Event Value,이벤트 값 가져오기
@@ -889,12 +891,14 @@
 ,PIN_MAX,Max,최댓값
 ,PIN_MAXIMUM,Maximum,최댓값
 ,PIN_MAX_BOUNDS,Max Bounds,최대 경계
+,PIN_MAX_CONCURRENT_VOICES,Max Voices,최대 동시 보이스
 ,PIN_MAX_DISTANCE,Max Distance,최대 거리
 ,PIN_MAX_STACK,Max Stack,최대 중첩 수
 ,PIN_METALLIC,Metallic,금속성
 ,PIN_MIN,Min,최솟값
 ,PIN_MINIMUM,Minimum,최솟값
 ,PIN_MIN_BOUNDS,Min Bounds,최소 경계
+,PIN_MIN_RETRIGGER_INTERVAL,Min Interval (s),최소 재발음 간격 (초)
 ,PIN_MUTED,Muted,음소거
 ,PIN_NAME,Name,이름
 ,PIN_NET_ID,Net Id,네트워크 ID

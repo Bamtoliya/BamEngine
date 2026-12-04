@@ -62,7 +62,20 @@ bool Engine::NativeScriptRegistry::Register(const std::string& id, Factory facto
 Engine::NativeScriptRegistry::SettingsObject Engine::NativeScriptRegistry::CreateSettings(const std::string& id)
 {
     const auto it = Factories().find(id);
-    return it == Factories().end() || !it->second.settingsFactory ? SettingsObject{} : it->second.settingsFactory();
+    if (it == Factories().end()) return SettingsObject{};
+    if (it->second.settingsFactory) return it->second.settingsFactory();
+
+    if (!ReflectionRegistry::IsCreated() || !it->second.factory) return SettingsObject{};
+    std::shared_ptr<ScriptableEntity> instance(it->second.factory());
+    if (!instance) return SettingsObject{};
+
+    const std::type_index cppType(typeid(*instance));
+    const auto* type = ReflectionRegistry::Get().GetRegistry().FindType(cppType);
+    if (!type || type->Properties.empty()) return SettingsObject{};
+
+    void* address = dynamic_cast<void*>(instance.get());
+    if (!address) return SettingsObject{};
+    return SettingsObject{ instance, reflection::ObjectView::FromRaw(address, cppType) };
 }
 
 bool Engine::NativeScriptRegistry::ReadSettings(const NativeScriptComponent& script, const reflection::ObjectView& settings)
@@ -108,6 +121,18 @@ bool Engine::NativeScriptRegistry::WriteSettings(const reflection::ObjectView& s
     archive::JsonArchive writer;
     return archive_reflection::WriteObject(writer, "Settings", *type, settings, &registry, &reflection.GetPropertyCodecs()) &&
         writer.ToJson(json);
+}
+
+bool Engine::NativeScriptRegistry::ApplyReflectedSettings(const NativeScriptComponent& script, ScriptableEntity& instance)
+{
+    if (!ReflectionRegistry::IsCreated()) return false;
+    const std::type_index cppType(typeid(instance));
+    const auto* type = ReflectionRegistry::Get().GetRegistry().FindType(cppType);
+    if (!type || type->Properties.empty()) return false;
+
+    void* address = dynamic_cast<void*>(&instance);
+    if (!address) return false;
+    return ReadSettings(script, reflection::ObjectView::FromRaw(address, cppType));
 }
 
 bool Engine::NativeScriptRegistry::Unregister(const std::string& id, Factory factory)

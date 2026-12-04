@@ -518,6 +518,25 @@ namespace Engine
 		return AudioManager::Get().CrossfadeBGM(sound, safeFade, clampedVol, true) == EResult::Success;
 	}
 
+	bool GraphGameplayLibrary::SetSoundConcurrencyByPath(const std::string& audioPath, int32 maxConcurrentVoices, f32 minRetriggerInterval)
+	{
+		if (audioPath.empty() || !AudioManager::IsCreated() || !ResourceManager::IsCreated()) return false;
+
+		const auto handle = ResourceManager::Get().LoadFile(audioPath);
+		if (!handle.IsValid()) return false;
+
+		auto* clip = dynamic_cast<AudioClip*>(ResourceManager::Get().GetResource(handle));
+		if (!clip) return false;
+
+		auto* sound = clip->GetFMODSound();
+		if (!sound) return false;
+
+		const uint32 safeMaxVoices = (maxConcurrentVoices > 0) ? static_cast<uint32>(maxConcurrentVoices) : 0u;
+		const f32 safeInterval = (std::isfinite(minRetriggerInterval) && minRetriggerInterval > 0.0f) ? minRetriggerInterval : 0.0f;
+		AudioManager::Get().SetSoundConcurrency(sound, safeMaxVoices, safeInterval);
+		return true;
+	}
+
 	void GraphGameplayLibrary::StopBGM()
 	{
 		if (!AudioManager::IsCreated()) return;

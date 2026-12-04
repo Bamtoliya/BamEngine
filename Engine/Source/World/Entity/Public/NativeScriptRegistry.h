@@ -28,6 +28,7 @@ namespace Engine
         static ENGINE_API SettingsObject CreateSettings(const std::string& id);
         static ENGINE_API bool ReadSettings(const NativeScriptComponent& script, const reflection::ObjectView& settings);
         static ENGINE_API bool WriteSettings(const reflection::ObjectView& settings, std::string& json);
+        static ENGINE_API bool ApplyReflectedSettings(const NativeScriptComponent& script, ScriptableEntity& instance);
         static ENGINE_API bool Unregister(const std::string& id, Factory factory);
         static ENGINE_API std::vector<std::string> GetRegisteredIds();
         static ENGINE_API InstanceSlot Create(const std::string& id);

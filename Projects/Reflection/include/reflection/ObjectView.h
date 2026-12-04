@@ -39,6 +39,18 @@ namespace reflection
         template<typename T>
         static ObjectView From(const T&&) = delete;
 
+        // 다형성 객체의 가장 파생된 주소(dynamic_cast<void*>)와 런타임 type_index로 뷰를 만든다.
+        [[nodiscard]]
+        static ObjectView FromRaw(void* address, std::type_index type) noexcept
+        {
+            ObjectView view;
+            if (!address) return view;
+            view.m_type = type;
+            view.m_readAddress = address;
+            view.m_writeAddress = address;
+            return view;
+        }
+
         [[nodiscard]]
         bool IsValid() const noexcept
         {
