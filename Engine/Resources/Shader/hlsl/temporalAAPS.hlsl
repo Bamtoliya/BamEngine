@@ -12,6 +12,8 @@ struct TemporalAAParams
 	float2 JitterPixels;             // 이번 프레임이 옮겨진 거리(y는 아래 방향)
 	float StillBlend;                // 멈춘 픽셀에 섞는 이번 프레임의 비율
 	float MovingBlend;
+	float Sharpness;                 // CAS 샤프닝 강도 (0=꺼짐, 0~1). History에는 미적용
+	float3 _Pad0;
 };
 ConstantBuffer<TemporalAAParams> gParams : register(b1, space3);
 
@@ -168,6 +170,7 @@ PS_OUTPUT main(PS_INPUT input)
 
 	// 2. 이전 결과
 	float3 result = filtered;
+	float motionSpeed = 0.0f;
 	float2 motion;
 	if (gParams.HasHistory != 0u && FindMotion(nearestPixel, uv, hasSurface, motion))
 	{
@@ -186,14 +189,27 @@ PS_OUTPUT main(PS_INPUT input)
 			if (outside > 1.0f)
 				history = boxCenter + direction / outside;
 
-			const float speed = length(motion * float2(size));
-			result = lerp(history, filtered, lerp(gParams.StillBlend, gParams.MovingBlend, saturate(speed / 8.0f)));
+			motionSpeed = length(motion * float2(size));
+			result = lerp(history, filtered, lerp(gParams.StillBlend, gParams.MovingBlend, saturate(motionSpeed / 8.0f)));
 		}
 	}
 
 	const float3 compressed = clamp(FromYCoCg(result), 0.0f, 0.99998f);
+	float3 displayCompressed = compressed;
+	if (gParams.Sharpness > 0.001f)
+	{
+		// 휘도(Y) 채널만 대비 적응형 샤프닝하고 이웃 [minimum.x, maximum.x] 안에 엄격히 가둬 링잉(오버슈트)을 차단한다.
+		// 프레임 드랍/고속 이동 시 모션 속도에 비례해 샤프닝을 감쇠한다.
+		const float motionAtten = 1.0f - saturate(motionSpeed / 6.0f);
+		const float lumaContrast = saturate(1.0f - (maximum.x - minimum.x) * 2.0f);
+		const float lumaHighPass = result.x - mean.x;
+		const float sharpenedY = clamp(
+			result.x + lumaHighPass * (gParams.Sharpness * 0.65f) * lumaContrast * motionAtten,
+			minimum.x, maximum.x);
+		displayCompressed = clamp(FromYCoCg(float3(sharpenedY, result.y, result.z)), 0.0f, 0.99998f);
+	}
 	PS_OUTPUT output;
-	output.Color = float4(Expand(compressed), center.a);
+	output.Color = float4(Expand(displayCompressed), center.a);
 	output.History = float4(compressed, 1.0f);
 	return output;
 }

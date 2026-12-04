@@ -311,6 +311,7 @@ void ViewportDeferredPipeline::Submit(const CameraBuffer& cameraBuffer, Engine::
 	const bool forceTemporalForUpscaling =
 		(m_UpscalingQuality != Engine::EUpscalingQuality::Native) && (m_AntiAliasingMode == Engine::EAntiAliasingMode::Inherit);
 	m_SceneRenderer.SetTemporalAAEnabled(m_EffectiveAntiAliasingMode == Engine::EAntiAliasingMode::TAA || forceTemporalForUpscaling);
+	m_SceneRenderer.SetUpscalingSharpness(m_UpscalingQuality == Engine::EUpscalingQuality::Native ? 0.0f : m_UpscalingSharpness);
 	m_SceneRenderer.SetAmbientOcclusionOverrides(occlusionOverrides);
 	m_SceneRenderer.SetProbeGIOverrides(probeGIOverrides);
 	m_SceneRenderer.SetOrderIndependentTransparency(m_OrderIndependentTransparency);

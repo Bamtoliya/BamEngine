@@ -412,8 +412,10 @@ namespace
 		// 이번 프레임을 섞는 비율. 작을수록 매끈하지만 잔상이 길다. 측정 전 시작값이다.
 		f32 StillBlend = 0.06f;
 		f32 MovingBlend = 0.15f;
+		f32 Sharpness = 0.0f;
+		f32 Pad0[3] = { 0.0f, 0.0f, 0.0f };
 	};
-	static_assert(sizeof(TemporalAAParams) == 224);
+	static_assert(sizeof(TemporalAAParams) == 240);
 	static_assert(offsetof(TemporalAAParams, CameraPosition) == 192);
 	static_assert(offsetof(TemporalAAParams, JitterPixels) == 208);
 
@@ -2770,6 +2772,7 @@ CameraBuffer Engine::DeferredSceneRenderer::PrepareTemporalAA(const CameraBuffer
 	params.CameraPosition = camera.cameraPosition;
 	params.HasHistory = frame.Valid ? 1u : 0u;
 	params.JitterPixels = jitter;
+	params.Sharpness = std::clamp(m_UpscalingSharpness, 0.0f, 1.0f);
 	const std::array<std::wstring, 5> inputs{ passes.LightingInputs[0], copyName, historyName, m_TemporalTargetNames[TemporalMotion], passes.LightingInputs[4] };
 	renderer.SubmitCustomCommand([this, pipeline, params, inputs](f32, RenderPass*) -> EResult
 		{

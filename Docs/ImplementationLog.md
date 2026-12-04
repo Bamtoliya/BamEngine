@@ -2,6 +2,12 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-05] Temporal Upscaling Phase 2-b (Zero-Overshoot 휘도 CAS 샤프닝 및 뷰포트 슬라이더)
+
+- `Engine/Resources/Shader/hlsl/temporalAAPS.hlsl`에 추가 텍스처 샘플링 없이 기존 3×3 이웃 통계를 재활용하는 휘도(Y) 채널 대비 적응형 샤프닝(CAS)을 추가했다(`TemporalAAParams::Sharpness`, `sizeof == 240`).
+- History 버퍼에는 샤프닝 전 원본을 기록하고, 출력 휘도를 이웃 `[minimum.x, maximum.x]` 안에 엄격히 클램핑(Zero-Overshoot)하며 `motionSpeed` 비례 감쇠(`1.0 - saturate(motionSpeed / 6.0)`)를 적용해 프레임 드랍 시 링잉을 해소했다.
+- `ViewportDeferredPipeline`과 `SceneViewportPanel`의 `시간축 업스케일링` 메뉴에 `샤프닝 (0.00~1.00)` 슬라이더(`Editor.GraphicsSettings.csv`)를 추가했고, 사용자 빌드 및 실환경 확인을 완료했다.
+
 ### [2026-12-05] Temporal Upscaling Phase 2 (동적 Jitter · 내부 해상도 스케일링 · 뷰포트 프리셋 UI)
 
 - `DeferredSceneRenderer::PrepareTemporalAA()`에 `SetUpscalingDisplayWidth()`와 `ComputeTemporalJitterPhaseCount()`를 연결해 업스케일 비율별 동적 Halton 지터 시퀀스(8/18/32/64)를 적용했다.
@@ -15,11 +21,19 @@ This document tracks implementation details, architectural decisions, and techni
 - **3단계(로비·세션 흐름)**: `PacketHeader.h`에 `LobbyState(20)`·`LobbySetReady(21)`·`LobbySceneChange(22)`를 추가하고, `NetworkSystem`에 `NetworkLobbyPlayer`, `AddOrUpdateLobbyPlayer`, `RemoveLobbyPlayer`, `SetLobbyPlayerReady`, `AreAllLobbyPlayersReady`, `BroadcastLobbyState`, `BroadcastSceneChange` 및 콜백(`SetOnLobbyStateChanged`, `SetOnSceneChangeRequested`)을 신뢰성 채널 기반으로 연결했다.
 - **검증 상태**: 사용자 `Engine`/`Editor`/`NetworkRpcCheck` 빌드 및 `NetworkRpcCheck` 통과 확인 완료. 실제 다중 프로세스 간 컴포넌트 델타·예측 보정·로비 씬 전환 연동은 실환경 검증 범위다.
 
+### [2026-12-05] AI 의사결정 B1: Behavior Tree 런타임(코드 정의)
+
+- `Engine/Source/AI/Public/AIBehaviorTree.h`, `Private/AIBehaviorTree.cpp`: Selector·Sequence·Decorator(invert, 자식 없으면 조건 노드)·Task. 노드는 평면 배열(0번 루트)이고 추가 순서가 우선순위다. A1 Task·Condition을 그대로 사용한다.
+- 실행 규칙: 매 Tick 루트부터 재평가, Running Task 하나, 경로가 바뀌면 이전 Task Abort 후 새 Task Enter, 경로에서 빠진 Task는 Tick 끝 Abort, Sequence 진행은 직전 Tick 방문 시에만 이어감. 세부는 [AIDecisionPlan.md](AIDecisionPlan.md) 2.4절.
+- `AIDecisionCheck`에 4종 추가: 구성 규칙(루트 1개, Decorator 자식 1개, Task 자식 금지, null 거부)과 경로 이탈 Abort, Selector 분기 전환의 Abort→Enter 순서·Stop, Sequence 진행 유지·완료 후 재시작·끼어들기 후 초기화·조건 실패, NavGrid에서 FSM과 같은 순찰·추적.
+- 컨트롤러 연결과 에셋은 B2에서 한다.
+- **검증 상태**: 사용자가 빌드와 `AIDecisionCheck`(18개) 통과를 확인했다.
+
 ### [2026-12-05] AI 의사결정 A4 마무리(KCC 회전) 및 그래프 편집기 공용화 계획
 
 - `NavigationSystem.cpp`: KCC 경로 추종(`FollowPathWithCharacterController`) 뒤 `controller->MoveInput`의 수평 방향으로 Yaw를 설정한다. KCC 없는 경로와 같은 +Z 전방 기준이다. Lab 씬에서 적이 진행 방향을 바라보지 않아 시야각 판정이 초기 방향으로 고정되던 문제. 즉시 회전이며 양보 후진 시 잠시 뒤를 본다.
 - 계획 문서 [GraphEditorCommonPlan.md](GraphEditorCommonPlan.md) 신설: 편집기 통합·`Engine::Graph` 데이터 통일은 하지 않고, 데이터 모델을 모르는 캔버스 공용 층(G1)과 공통 단축키(G2)를 만든 뒤 AI 그래프 편집기(E1 보기, E2 편집)를 올린다. `AIDecisionPlan.md` 순서 갱신, 머티리얼 계획 두 문서에 셰이더 그래프 이관 상태와 GraphCommon 이관을 표시.
-- **검증 상태**: A1~A3 CTest는 사용자 통과 보고. A4는 Editor 빌드 후 Lab 씬 PIE에서 인스펙터 Blackboard 갱신·Player 클릭 이동을 사용자가 확인했고, A4 CTest 결과는 보고되지 않았다. 회전 수정은 미검증: `NavigationAICheck`·`AIDecisionCheck` 재실행과 Lab 씬에서 적 정면 표시 확인 필요.
+- **검증 상태**: 커밋 `fd2edfb3` 이후 사용자가 `AIDecisionCheck`·`NavigationAICheck`·`SceneArchiveCheck` 통과와 Lab 씬에서 적이 진행 방향을 바라보는 것을 확인했다. A4 Blackboard 표시·Player 클릭 이동도 확인됨.
 
 ### [2026-12-05] AI 의사결정 A4: FSM 에셋 저장·로드·인스펙터 표시
 
@@ -110,11 +124,18 @@ This document tracks implementation details, architectural decisions, and techni
 - `RenderGraphViewerPanel` 상단 요약 바에 `RG 실행 (A/B)` 토글 체크박스와 `Editor.RenderGraphViewer.csv` 로캘 키를 추가했고, `audit_localization.py --strict` 0건 통과 및 사용자 빌드·토글 전환 안정성을 확인했다.
 - **미전환 범위(후속)**: 현재 단계는 A/B 토글과 브리지 API 구축까지이며, `Renderer::Render()` 패스 실행 루프에서 기존 `BeginRenderPass` 암묵 전이를 대체해 `ExecutePassPreBarriers()`/`SyncTransientPool()`을 매 프레임 직접 호출하는 교체 작업은 후속 단계다.
 
+### [2026-12-05] Landscape 흙·잔디 경계 밀도 전환
+
+- `EnvironmentLandscapeFoliage`는 기존 Soil 페인팅과 지형 데이터를 복제해 Meadow와 Woodland에 풀 카드를 배치한다. Soil 경계를 향한 근접 카메라를 설정했고, 풀 뿌리색은 기존 지형색 합성 경로를 사용한다.
+- 식생 규칙에 **레이어 가중치에 따른 밀도**를 추가했다. 활성 상태에서는 주변 스플랫 가중치를 보간하고, 최소 가중치에서 0부터 완전 가중치에서 최대까지 후보를 결정적으로 남긴다. 토글을 캐시 키에 포함했다. 기본값은 꺼짐이다.
+- 기존 `TerrainDataCheck`에 가중치 1의 기존 밀도 유지, 중간 가중치의 감밀, 옵션 해제와 캐시 무효화 검사를 추가했다. 사용자가 빌드 완료와 테스트 결과·Editor 화면 확인을 보고했다. 세부 테스트 출력과 GPU 비용은 기록되지 않았다.
+
 ### [2026-12-05] Landscape Soil 타일 반복 완화
 
 - 사용자가 실제 Landscape의 Quixel Soil 레이어 적용을 확인했다. 같은 씬의 `CoastalSoil`에 **평면 타일 반복 완화**를 활성화했다. 월드 XZ 격자의 이웃 세 점에 고정 회전과 오프셋을 할당해 색·노멀·ORMH를 함께 섞는다. Triplanar 사용 시 기존 투영을 따른다.
 - 설정의 기본값은 꺼짐이다. 기존 `TerrainObjectData`의 플래그 비트 3을 사용한다. 동일 카메라에서 옵션을 끄고 켜면 텍스처 반복만 비교할 수 있다.
 - 격자 경계의 가중치 연속성, 접선 노멀 회전 방향과 플래그 연결을 정적으로 확인했다. 셰이더·Editor 빌드, 실제 반복무늬와 근접 선명도, `GeometryPass` GPU 비용은 미확인이다.
+- 사용자는 화면에서 차이를 명확히 판단하기 어렵다고 보고했다. 반복 완화의 시각 판정은 보류하고 흙과 잔디 경계 작업을 진행했다.
 
 ### [2026-12-05] Landscape Quixel Soil 레이어 비교
 

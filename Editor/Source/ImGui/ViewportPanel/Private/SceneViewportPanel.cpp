@@ -1022,6 +1022,10 @@ void SceneViewportPanel::DrawRenderPassMenu()
 					m_Pipeline.SetUpscalingQuality(quality);
 			}
 			ImGui::Separator();
+			float sharpness = m_Pipeline.GetUpscalingSharpness();
+			ImGui::SetNextItemWidth(160.0f);
+			if (ImGui::SliderFloat(LOCAL_LABEL("GraphicsSettings.UpscalingSharpness").c_str(), &sharpness, 0.0f, 1.0f, "%.2f"))
+				m_Pipeline.SetUpscalingSharpness(sharpness);
 			ImGui::TextDisabled(LOCAL_CSTR("GraphicsSettings.UpscalingResolutionFormat"),
 				m_Pipeline.GetWidth(), m_Pipeline.GetHeight(),
 				m_Pipeline.GetDisplayWidth(), m_Pipeline.GetDisplayHeight());
