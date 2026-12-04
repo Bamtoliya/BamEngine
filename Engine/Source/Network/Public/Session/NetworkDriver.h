@@ -10,8 +10,10 @@
 #include <memory>
 #include <unordered_map>
 #include <vector>
+#include <deque>
 #include <functional>
 #include <string>
+#include <unordered_set>
 
 namespace Engine::Network
 {
@@ -37,10 +39,16 @@ namespace Engine::Network
         // 매 프레임 호출되는 네트워크 업데이트 틱 (수신 폴링, 타임아웃 검출, 핑 전송)
         void Update(float deltaTime);
 
-        // 패킷 송신 API
+        // 패킷 송신 API (비신뢰성)
         bool SendToClient(ClientId clientId, PacketWriter& writer);
         void Broadcast(PacketWriter& writer, ClientId ignoreClient = InvalidClientId);
         bool SendToServer(PacketWriter& writer);
+
+        // 신뢰성 패킷 송신 API (ACK 수신 시까지 재전송)
+        bool SendReliableToClient(ClientId clientId, PacketWriter& writer);
+        void BroadcastReliable(PacketWriter& writer, ClientId ignoreClient = InvalidClientId);
+        bool SendReliableToServer(PacketWriter& writer);
+        [[nodiscard]] std::size_t GetPendingReliableCount() const { return m_PendingReliablePackets.size(); }
 
         // RPC 송신 API (타깃에 따라 서버 또는 특정 클라이언트로 전송)
         bool SendRpc(const RpcMessage& message, ClientId targetClientId = InvalidClientId);
@@ -88,10 +96,24 @@ namespace Engine::Network
             bool isOutgoing = false;
         };
 
+        struct PendingReliablePacket
+        {
+            std::uint16_t sequence = 0;
+            ClientId targetClientId = InvalidClientId;
+            NetworkAddress targetAddress;
+            std::vector<std::uint8_t> rawPacket;
+            float lastSentTime = 0.0f;
+            std::uint8_t retryCount = 0;
+        };
+
         void RegisterInternalHandlers();
         void PollIncomingPackets();
         void UpdateHeartbeat(float deltaTime);
+        void UpdateReliableRetransmissions();
         void CheckTimeouts();
+        bool SendRawToAddress(const std::uint8_t* data, std::size_t size, const NetworkAddress& address, ClientId targetClientId);
+        std::uint16_t AllocateReliableSequence();
+        void HandleReliableAck(const PacketHeader& header, PacketReader& reader, const NetworkAddress& sender);
 
         // 시뮬레이터 내부 처리
         bool ShouldDropPacket();
@@ -139,5 +161,10 @@ namespace Engine::Network
         std::vector<SimulatedDelayedPacket> m_SimulatedIncomingQueue;
         std::vector<SimulatedDelayedPacket> m_SimulatedOutgoingQueue;
         std::uint32_t m_SimRngState = 1337;
+
+        // 신뢰성 채널 상태 (재전송 큐 및 중복 수신 필터)
+        std::uint16_t m_NextReliableSequence = 1;
+        std::vector<PendingReliablePacket> m_PendingReliablePackets;
+        std::unordered_map<std::string, std::deque<std::uint16_t>> m_RecentReliableSeqs;
     };
 }

@@ -2,6 +2,13 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-05] 네트워크 3단계 (스폰·파괴 리플리케이션, 신뢰성 UDP ACK/재전송, `Net.IsLocallyControlled` 노드)
+
+- **1단계(엔티티 스폰·파괴 리플리케이션)**: `NetworkIdentityComponent`에 `PrefabUri` 속성을 추가하고, `NetworkSystem`에 `BroadcastSpawnEntity`, `BroadcastDestroyEntity`, `SendInitialSnapshotToClient`, 커스텀 `SetSpawnFactory` 훅과 `HandleSpawnEntity`/`HandleDestroyEntity` 수신 핸들러를 구현했다.
+- **2단계(신뢰성 UDP 채널)**: `PacketHeader.h`에 `EPacketId::ReliableAck = 8`을 추가하고, `NetworkDriver`에 `SendReliableToClient`/`BroadcastReliable`/`SendReliableToServer`, 250ms 간격(최대 8회) 재전송 큐, 즉시 `ReliableAck` 회신 및 최근 256개 시퀀스 기반 중복 수신 필터를 구현했다. `NetworkSystem`의 `SpawnEntity`/`DestroyEntity` 송신을 신뢰성 채널로 연결했다.
+- **3단계(비주얼 스크립팅 노드 보강)**: `NetworkSystem::GetActive()` 정적 접근자를 추가하고, 기존 `Net.IsServer`/`Net.IsClient`/`Net.SendServerRpc`/`Net.SendMulticastRpc`와 함께 `GraphGameplayLibrary.h`에 `Net.IsLocallyControlled` 노드(`#if !defined(__EMSCRIPTEN__)` 가드 포함)와 `Engine.csv` 로캘 키(`NODE_NET_IS_LOCALLY_CONTROLLED`, `PROP_PREFAB_URI`)를 추가했다.
+- **검증 상태**: 사용자 빌드, `NetworkRpcCheck` 통과 및 에디터 `GraphPanel` 4개 네트워크 노드 표시 확인 완료. 실제 다중 프로세스 간 `SpawnEntity`/`DestroyEntity`·패킷 손실 시 재전송 복구는 후속 실환경 검증 범위다.
+
 ### [2026-12-05] Temporal Upscaling 설계 문서 작성 및 Phase 1 코어·CTest 완료
 
 - [TemporalUpscalingPlan.md](TemporalUpscalingPlan.md)를 신규 작성하고 [DevelopmentPriorities.md](DevelopmentPriorities.md) 1절에 등록했다.

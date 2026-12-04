@@ -5,7 +5,9 @@
 #include "NetworkIdentityComponent.h"
 #include "NetworkTransformComponent.h"
 #include "NetworkRpc.h"
+#include <functional>
 #include <memory>
+#include <string>
 #include <unordered_map>
 
 BEGIN(Engine)
@@ -19,6 +21,7 @@ private:
 
 public:
     static NetworkSystem* Create(void* arg = nullptr);
+    static NetworkSystem* GetActive() noexcept { return s_ActiveInstance; }
     virtual void Free() override;
 
 public:
@@ -42,11 +45,20 @@ public:
     // 서버 전용: 엔티티에 고유 NetId 자동 발급
     Network::NetId AssignNetId(entt::registry& registry, entt::entity entity, Network::ClientId ownerClientId = Network::ServerClientId);
 
+    // 엔티티 스폰/파괴 리플리케이션 및 신규 접속 초기 스냅샷
+    using SpawnFactoryCallback = std::function<entt::entity(entt::registry&, Network::NetId, Network::ClientId, const std::string&, const vec3&, const quat&)>;
+    void SetSpawnFactory(SpawnFactoryCallback factory) { m_SpawnFactory = std::move(factory); }
+    void BroadcastSpawnEntity(entt::registry& registry, entt::entity entity, Network::ClientId targetClientId = Network::InvalidClientId);
+    void BroadcastDestroyEntity(entt::registry& registry, Network::NetId netId);
+    void SendInitialSnapshotToClient(entt::registry& registry, Network::ClientId clientId);
+
 private:
     void RegisterNetworkHandlers(entt::registry& registry);
     void UpdateServerSync(entt::registry& registry, f32 dt);
     void UpdateClientInterpolation(entt::registry& registry, f32 dt);
 
+    void HandleSpawnEntity(const Network::PacketHeader& header, Network::PacketReader& reader, entt::registry& registry);
+    void HandleDestroyEntity(const Network::PacketHeader& header, Network::PacketReader& reader, entt::registry& registry);
     void HandleSyncTransform(const Network::PacketHeader& header, Network::PacketReader& reader, entt::registry& registry);
     void HandleRpcMessage(const Network::PacketHeader& header, Network::PacketReader& reader);
 
@@ -55,6 +67,8 @@ private:
     Network::NetworkRpcRegistry m_RpcRegistry;
     std::unordered_map<Network::NetId, entt::entity> m_NetIdToEntity;
     Network::NetId m_NextServerNetId = 1;
+    SpawnFactoryCallback m_SpawnFactory;
+    static NetworkSystem* s_ActiveInstance;
 };
 
 END

@@ -5,6 +5,8 @@
 
 BEGIN(Engine)
 
+NetworkSystem* NetworkSystem::s_ActiveInstance = nullptr;
+
 NetworkSystem* NetworkSystem::Create(void* arg)
 {
     NetworkSystem* instance = new NetworkSystem();
@@ -18,6 +20,8 @@ NetworkSystem* NetworkSystem::Create(void* arg)
 
 void NetworkSystem::Free()
 {
+    if (s_ActiveInstance == this)
+        s_ActiveInstance = nullptr;
     if (m_Driver)
     {
         m_Driver->Stop(Network::EDisconnectReason::Requested);
@@ -30,11 +34,22 @@ void NetworkSystem::Free()
 EResult NetworkSystem::Initialize(void* arg)
 {
     m_Driver = std::make_unique<Network::NetworkDriver>();
+    s_ActiveInstance = this;
     return EResult::Success;
 }
 
 void NetworkSystem::RegisterNetworkHandlers(entt::registry& registry)
 {
+    m_Driver->GetDispatcher().RegisterHandler(Network::EPacketId::SpawnEntity,
+        [this, &registry](const Network::PacketHeader& header, Network::PacketReader& reader, const Network::NetworkAddress& sender) {
+            HandleSpawnEntity(header, reader, registry);
+        });
+
+    m_Driver->GetDispatcher().RegisterHandler(Network::EPacketId::DestroyEntity,
+        [this, &registry](const Network::PacketHeader& header, Network::PacketReader& reader, const Network::NetworkAddress& sender) {
+            HandleDestroyEntity(header, reader, registry);
+        });
+
     m_Driver->GetDispatcher().RegisterHandler(Network::EPacketId::SyncTransform,
         [this, &registry](const Network::PacketHeader& header, Network::PacketReader& reader, const Network::NetworkAddress& sender) {
             HandleSyncTransform(header, reader, registry);
@@ -309,6 +324,135 @@ Network::NetId NetworkSystem::AssignNetId(entt::registry& registry, entt::entity
 
     RegisterEntity(newNetId, entity);
     return newNetId;
+}
+
+void NetworkSystem::BroadcastSpawnEntity(entt::registry& registry, entt::entity entity, Network::ClientId targetClientId)
+{
+    if (!m_Driver || !m_Driver->IsServer() || !registry.valid(entity)) return;
+    const auto* netId = registry.try_get<NetworkIdentityComponent>(entity);
+    if (!netId || netId->NetworkId == Network::InvalidNetId || netId->IsServerOnly) return;
+
+    vec3 pos{ 0.0f };
+    quat rot = glm::identity<quat>();
+    vec3 scale{ 1.0f };
+    if (const auto* trans = registry.try_get<TransformComponent>(entity))
+    {
+        pos = trans->position;
+        rot = trans->rotation;
+        scale = trans->scale;
+    }
+
+    Network::PacketWriter writer(Network::EPacketId::SpawnEntity);
+    writer.Write<Network::NetId>(netId->NetworkId);
+    writer.Write<Network::ClientId>(netId->OwnerClientId);
+    writer.WriteString(netId->PrefabUri);
+    writer.WriteVec3(pos);
+    writer.WriteQuat(rot);
+    writer.WriteVec3(scale);
+
+    if (targetClientId == Network::InvalidClientId)
+        m_Driver->BroadcastReliable(writer);
+    else
+        m_Driver->SendReliableToClient(targetClientId, writer);
+}
+
+void NetworkSystem::BroadcastDestroyEntity(entt::registry& registry, Network::NetId netId)
+{
+    if (!m_Driver || !m_Driver->IsServer() || netId == Network::InvalidNetId) return;
+
+    UnregisterEntity(netId);
+
+    Network::PacketWriter writer(Network::EPacketId::DestroyEntity);
+    writer.Write<Network::NetId>(netId);
+    m_Driver->BroadcastReliable(writer);
+}
+
+void NetworkSystem::SendInitialSnapshotToClient(entt::registry& registry, Network::ClientId clientId)
+{
+    if (!m_Driver || !m_Driver->IsServer() || clientId == Network::InvalidClientId) return;
+
+    auto view = registry.view<NetworkIdentityComponent>();
+    for (auto entity : view)
+    {
+        const auto& netId = view.get<NetworkIdentityComponent>(entity);
+        if (netId.NetworkId == Network::InvalidNetId || netId.IsServerOnly) continue;
+        BroadcastSpawnEntity(registry, entity, clientId);
+    }
+}
+
+void NetworkSystem::HandleSpawnEntity(const Network::PacketHeader& header, Network::PacketReader& reader, entt::registry& registry)
+{
+    if (!m_Driver || !m_Driver->IsClient()) return;
+
+    Network::NetId netId = Network::InvalidNetId;
+    Network::ClientId ownerClientId = Network::ServerClientId;
+    std::string prefabUri;
+    vec3 pos{ 0.0f };
+    quat rot = glm::identity<quat>();
+    vec3 scale{ 1.0f };
+
+    if (!reader.Read<Network::NetId>(netId) || netId == Network::InvalidNetId) return;
+    if (!reader.Read<Network::ClientId>(ownerClientId)) return;
+    if (!reader.ReadString(prefabUri)) return;
+    if (!reader.ReadVec3(pos)) return;
+    if (!reader.ReadQuat(rot)) return;
+    if (!reader.ReadVec3(scale)) return;
+
+    entt::entity existing = FindEntityByNetId(netId);
+    if (existing != entt::null && registry.valid(existing))
+    {
+        if (auto* trans = registry.try_get<TransformComponent>(existing))
+        {
+            trans->position = pos;
+            trans->rotation = rot;
+            trans->eulerRotation = glm::degrees(glm::eulerAngles(rot));
+            trans->scale = scale;
+        }
+        return;
+    }
+
+    entt::entity entity = entt::null;
+    if (m_SpawnFactory)
+        entity = m_SpawnFactory(registry, netId, ownerClientId, prefabUri, pos, rot);
+
+    if (entity == entt::null || !registry.valid(entity))
+    {
+        entity = registry.create();
+        auto& trans = registry.emplace<TransformComponent>(entity);
+        trans.position = pos;
+        trans.rotation = rot;
+        trans.eulerRotation = glm::degrees(glm::eulerAngles(rot));
+        trans.scale = scale;
+    }
+
+    auto& idComp = registry.get_or_emplace<NetworkIdentityComponent>(entity);
+    idComp.NetworkId = netId;
+    idComp.OwnerClientId = ownerClientId;
+    idComp.PrefabUri = prefabUri;
+
+    auto& netTrans = registry.get_or_emplace<NetworkTransformComponent>(entity);
+    netTrans.PreviousPosition = pos;
+    netTrans.PreviousRotation = rot;
+    netTrans.TargetPosition = pos;
+    netTrans.TargetRotation = rot;
+    netTrans.HasInitialState = true;
+
+    RegisterEntity(netId, entity);
+}
+
+void NetworkSystem::HandleDestroyEntity(const Network::PacketHeader& header, Network::PacketReader& reader, entt::registry& registry)
+{
+    if (!m_Driver || !m_Driver->IsClient()) return;
+
+    Network::NetId netId = Network::InvalidNetId;
+    if (!reader.Read<Network::NetId>(netId) || netId == Network::InvalidNetId) return;
+
+    entt::entity entity = FindEntityByNetId(netId);
+    UnregisterEntity(netId);
+    if (entity != entt::null && registry.valid(entity))
+    {
+        registry.destroy(entity);
+    }
 }
 
 END

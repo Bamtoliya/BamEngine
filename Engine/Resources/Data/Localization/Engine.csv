@@ -716,6 +716,7 @@
 ,NODE_NAV_STOP,Stop Navigation,내비게이션 중지
 ,NODE_NET_GET_SIMULATED_LATENCY,Get Simulated Latency (ms),시뮬레이션 지연 시간 가져오기 (ms)
 ,NODE_NET_IS_CLIENT,Is Network Client,네트워크 클라이언트 여부
+,NODE_NET_IS_LOCALLY_CONTROLLED,Is Locally Controlled,로컬 제어 엔티티 여부
 ,NODE_NET_IS_SERVER,Is Network Server,네트워크 서버 여부
 ,NODE_NET_SEND_MULTICAST_RPC,Send Multicast RPC,멀티캐스트 RPC 전송
 ,NODE_NET_SEND_SERVER_RPC,Send Server RPC,서버 RPC 전송
@@ -996,6 +997,7 @@
 ,PROP_ACCUMULATED_FORCE,Accumulated Force,누적 힘
 ,PROP_ACCUMULATED_TORQUE,Accumulated Torque,누적 토크
 ,PROP_AGENT_RADIUS,Agent Radius,에이전트 반경
+,PROP_AI_TICK_INTERVAL,AI Tick Interval,AI 판단 간격
 ,PROP_ALBEDO,Albedo,알베도 (반사색)
 ,PROP_ALIGN_TO_SURFACE_DISK,Align To Surface Disk,표면 밀착 디스크 렌더링
 ,PROP_ALIGN_TO_SURFACE_NORMAL,Align To Surface Normal,표면 법선 방향 정렬
@@ -1470,6 +1472,7 @@
 ,PROP_POS_THRESHOLD,Position Threshold,위치 동기화 오차 한계
 ,PROP_POWDER_EFFECT,Powder Effect,파우더 슈가 효과
 ,PROP_PREFAB_PATH,Prefab Path,프리팹 파일 경로
+,PROP_PREFAB_URI,Prefab URI,프리팹 URI
 ,PROP_PREFILTERED_MAP,Prefiltered Environment Map,사전 필터링 환경 맵
 ,PROP_PRESET_NAME,Preset Name,프리셋 이름
 ,PROP_PRESS_COLOR,Press Color,Press 색
@@ -1614,6 +1617,7 @@
 ,PROP_TARGET_ARM_LENGTH,Target Arm Length,목표 암 길이
 ,PROP_TARGET_ENTITY,Target Entity,타깃 엔티티
 ,PROP_TARGET_FOV,Target FOV,목표 시야각
+,PROP_TARGET_MEMORY_DURATION,Target Memory Duration,대상 기억 시간
 ,PROP_TARGET_OFFSET,Target Offset,타깃 오프셋
 ,PROP_TARGET_POSITION,Target Position,타겟 위치
 ,PROP_TARGET_TAG,Target Tag,타겟 태그
@@ -1816,6 +1820,7 @@
 ,STRUCT_ACTION_TIMELINE,Action Timeline,액션 타임라인
 ,STRUCT_ACTION_VFX_HOLD,Action VFX Hold,액션 VFX 유지
 ,STRUCT_ACTION_VFX_LIFECYCLE,Action VFX Lifecycle,액션 VFX 수명 주기
+,STRUCT_AI_CONTROLLER,AI Controller,AI 컨트롤러
 ,STRUCT_AI_PERCEPTION,AI Perception,AI 인지
 ,STRUCT_ANIMATION_IK,Animation IK,애니메이션 IK
 ,STRUCT_ANIMATOR,Animator,애니메이터

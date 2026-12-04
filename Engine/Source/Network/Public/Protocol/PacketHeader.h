@@ -35,6 +35,7 @@ namespace Engine::Network
         HeartbeatPing = 5,
         HeartbeatPong = 6,
         Disconnect = 7,
+        ReliableAck = 8,
 
         // [10 ~ 19] ECS 월드 엔티티 동기화
         SpawnEntity = 10,

@@ -3,6 +3,7 @@
 #include "ComponentAnnotations.h"
 #include "NetworkTypes.h"
 #include <cstdint>
+#include <string>
 
 namespace Engine
 {
@@ -22,6 +23,10 @@ namespace Engine
         // 클라이언트 월드에 스폰하지 않는 서버 전용 엔티티 여부
         PROPERTY(EDITABLE, DISPLAY_NAME("PROP_IS_SERVER_ONLY"), CATEGORY("CATEGORY_NETWORK"))
             bool IsServerOnly = false;
+
+        // 클라이언트 원격 스폰 시 사용할 프리팹 URI (비어 있으면 기본 프록시 엔티티 생성)
+        PROPERTY(EDITABLE, DISPLAY_NAME("PROP_PREFAB_URI"), CATEGORY("CATEGORY_NETWORK"))
+            std::string PrefabUri;
 
         // 로컬 플레이어가 직접 조작하는 엔티티인지 판별 (클라이언트 ID 비교)
         bool IsLocallyControlled(Network::ClientId localClientId) const

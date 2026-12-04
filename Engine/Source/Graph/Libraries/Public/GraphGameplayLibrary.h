@@ -43,6 +43,9 @@
 #include "SceneManager.h"
 #include "ScenePersistenceComponent.h"
 #include "PakArchive.h"
+#if !defined(__EMSCRIPTEN__)
+#include "NetworkSystem.h"
+#endif
 
 namespace Engine
 {
@@ -1748,5 +1751,29 @@ namespace Engine::GraphGameplay
 		const entt::entity target = entityId == 0 ? GraphSystem::GetCurrentEntity() : static_cast<entt::entity>(static_cast<uint32>(entityId));
 		if (target == entt::null) return;
 		CombatEffectService::TriggerEntityHitstop(scene->GetRegistry(), std::span<const entt::entity>(&target, 1), duration, timeScale);
+	}
+
+	// ── 네트워크 노드 보강 (Network) ──
+	FUNCTION(GRAPH_PURE("Net.IsLocallyControlled"), DISPLAY_NAME("NODE_NET_IS_LOCALLY_CONTROLLED"), CATEGORY("CATEGORY_NETWORK"))
+	inline bool IsNetworkLocallyControlled()
+	{
+#if !defined(__EMSCRIPTEN__)
+		const auto* net = NetworkSystem::GetActive();
+		if (!net || net->GetDriver().GetNetworkMode() == Network::ENetworkMode::Standalone)
+			return true;
+
+		Scene* scene = GraphSystem::GetCurrentScene();
+		const entt::entity entity = GraphSystem::GetCurrentEntity();
+		if (!scene || entity == entt::null || !scene->GetRegistry().valid(entity))
+			return false;
+
+		const auto* netId = TryGetEnabledComponent<NetworkIdentityComponent>(scene->GetRegistry(), entity);
+		if (!netId)
+			return true;
+
+		return netId->IsLocallyControlled(net->GetDriver().GetLocalClientId());
+#else
+		return true;
+#endif
 	}
 }

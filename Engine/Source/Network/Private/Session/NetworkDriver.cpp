@@ -1,6 +1,7 @@
 ﻿#include "NetworkDriver.h"
 #include "SocketTransport.h"
 #include <algorithm>
+#include <cstring>
 #include <vector>
 
 namespace Engine::Network
@@ -23,6 +24,7 @@ namespace Engine::Network
         m_Dispatcher.RegisterHandler(EPacketId::HeartbeatPing, [this](const PacketHeader& h, PacketReader& r, const NetworkAddress& s) { HandleHeartbeatPing(h, r, s); });
         m_Dispatcher.RegisterHandler(EPacketId::HeartbeatPong, [this](const PacketHeader& h, PacketReader& r, const NetworkAddress& s) { HandleHeartbeatPong(h, r, s); });
         m_Dispatcher.RegisterHandler(EPacketId::Disconnect, [this](const PacketHeader& h, PacketReader& r, const NetworkAddress& s) { HandleDisconnect(h, r, s); });
+        m_Dispatcher.RegisterHandler(EPacketId::ReliableAck, [this](const PacketHeader& h, PacketReader& r, const NetworkAddress& s) { HandleReliableAck(h, r, s); });
     }
 
     bool NetworkDriver::StartServer(std::uint16_t port, const NetworkSessionConfig& config)
@@ -106,6 +108,9 @@ namespace Engine::Network
         }
 
         ClearSimulatedQueues();
+        m_PendingReliablePackets.clear();
+        m_RecentReliableSeqs.clear();
+        m_NextReliableSequence = 1;
 
         m_Mode = ENetworkMode::Standalone;
         m_LocalClientId = InvalidClientId;
@@ -122,6 +127,7 @@ namespace Engine::Network
         if (m_Mode == ENetworkMode::Standalone || !m_Transport) return;
 
         PollIncomingPackets();
+        UpdateReliableRetransmissions();
         UpdateHeartbeat(deltaTime);
         CheckTimeouts();
     }
@@ -184,6 +190,30 @@ namespace Engine::Network
         else if (IsClient() && sender == m_ServerConnection.GetAddress())
         {
             m_ServerConnection.OnPacketReceived(m_CurrentTime, size);
+        }
+
+        // 신뢰성 패킷(Sequence != 0) 수신 시 즉시 ACK 회신 및 중복 패킷 필터링
+        if (size >= PacketHeader::HeaderSize)
+        {
+            PacketHeader hdr{};
+            std::memcpy(&hdr, data, PacketHeader::HeaderSize);
+            if (hdr.IsValid() && hdr.Sequence != 0 && hdr.PacketId != static_cast<std::uint16_t>(EPacketId::ReliableAck))
+            {
+                PacketWriter ackWriter(EPacketId::ReliableAck);
+                ackWriter.Write<std::uint16_t>(hdr.Sequence);
+                std::size_t ackSize = 0;
+                const std::uint8_t* ackData = ackWriter.FinalizePacket(ackSize);
+                SendRawToAddress(ackData, ackSize, sender, IsServer() ? FindClientIdByAddress(sender) : InvalidClientId);
+
+                const std::string senderKey = sender.ToString();
+                auto& recent = m_RecentReliableSeqs[senderKey];
+                if (std::find(recent.begin(), recent.end(), hdr.Sequence) != recent.end())
+                    return; // 이미 처리한 신뢰성 패킷 중복 수신 무시
+
+                recent.push_back(hdr.Sequence);
+                if (recent.size() > 256)
+                    recent.pop_front();
+            }
         }
 
         m_Dispatcher.DispatchPacket(data, size, sender);
@@ -378,6 +408,163 @@ namespace Engine::Network
                 m_ServerConnection.SetState(EConnectionState::Disconnected);
                 if (m_OnConnectionStateChanged) m_OnConnectionStateChanged(EConnectionState::Disconnected, EDisconnectReason::TimedOut);
             }
+        }
+    }
+
+    std::uint16_t NetworkDriver::AllocateReliableSequence()
+    {
+        const std::uint16_t seq = m_NextReliableSequence++;
+        if (m_NextReliableSequence == 0)
+            m_NextReliableSequence = 1;
+        return seq;
+    }
+
+    bool NetworkDriver::SendRawToAddress(const std::uint8_t* data, std::size_t size, const NetworkAddress& address, ClientId targetClientId)
+    {
+        if (!m_Transport || !data || size == 0) return false;
+
+        if (m_SimSettings.IsActive())
+        {
+            if (ShouldDropPacket()) return true;
+
+            float delay = CalculateSimulatedDelaySeconds();
+            if (delay > 0.0f)
+            {
+                SimulatedDelayedPacket delayed;
+                delayed.buffer.assign(data, data + size);
+                delayed.address = address;
+                delayed.deliverTime = m_CurrentTime + delay;
+                delayed.targetClientId = targetClientId;
+                delayed.isOutgoing = true;
+                m_SimulatedOutgoingQueue.push_back(std::move(delayed));
+                return true;
+            }
+        }
+
+        std::size_t sent = 0;
+        ENetworkResult res = m_Transport->SendTo(data, size, address, sent);
+        if (res == ENetworkResult::Success)
+        {
+            if (targetClientId != InvalidClientId)
+            {
+                auto it = m_Connections.find(targetClientId);
+                if (it != m_Connections.end())
+                    it->second.OnPacketSent(m_CurrentTime, sent);
+            }
+            else if (IsClient())
+            {
+                m_ServerConnection.OnPacketSent(m_CurrentTime, sent);
+            }
+            return true;
+        }
+        return false;
+    }
+
+    bool NetworkDriver::SendReliableToClient(ClientId clientId, PacketWriter& writer)
+    {
+        if (!IsServer() || !m_Transport) return false;
+        auto it = m_Connections.find(clientId);
+        if (it == m_Connections.end() || it->second.GetState() != EConnectionState::Connected) return false;
+
+        std::size_t totalSize = 0;
+        const std::uint8_t* finalized = writer.FinalizePacket(totalSize);
+        if (!finalized || totalSize < PacketHeader::HeaderSize) return false;
+
+        const std::uint16_t seq = AllocateReliableSequence();
+        std::vector<std::uint8_t> raw(finalized, finalized + totalSize);
+        PacketHeader hdr{};
+        std::memcpy(&hdr, raw.data(), PacketHeader::HeaderSize);
+        hdr.Sequence = seq;
+        std::memcpy(raw.data(), &hdr, PacketHeader::HeaderSize);
+
+        const bool sent = SendRawToAddress(raw.data(), raw.size(), it->second.GetAddress(), clientId);
+        m_PendingReliablePackets.push_back({ seq, clientId, it->second.GetAddress(), std::move(raw), m_CurrentTime, 0 });
+        return sent;
+    }
+
+    void NetworkDriver::BroadcastReliable(PacketWriter& writer, ClientId ignoreClient)
+    {
+        if (!IsServer() || !m_Transport) return;
+        std::size_t totalSize = 0;
+        const std::uint8_t* finalized = writer.FinalizePacket(totalSize);
+        if (!finalized || totalSize < PacketHeader::HeaderSize) return;
+
+        for (auto& [cid, conn] : m_Connections)
+        {
+            if (cid == ignoreClient || conn.GetState() != EConnectionState::Connected) continue;
+            const std::uint16_t seq = AllocateReliableSequence();
+            std::vector<std::uint8_t> raw(finalized, finalized + totalSize);
+            PacketHeader hdr{};
+            std::memcpy(&hdr, raw.data(), PacketHeader::HeaderSize);
+            hdr.Sequence = seq;
+            std::memcpy(raw.data(), &hdr, PacketHeader::HeaderSize);
+
+            SendRawToAddress(raw.data(), raw.size(), conn.GetAddress(), cid);
+            m_PendingReliablePackets.push_back({ seq, cid, conn.GetAddress(), std::move(raw), m_CurrentTime, 0 });
+        }
+    }
+
+    bool NetworkDriver::SendReliableToServer(PacketWriter& writer)
+    {
+        if (!IsClient() || !m_Transport || m_ServerConnection.GetState() != EConnectionState::Connected) return false;
+
+        std::size_t totalSize = 0;
+        const std::uint8_t* finalized = writer.FinalizePacket(totalSize);
+        if (!finalized || totalSize < PacketHeader::HeaderSize) return false;
+
+        const std::uint16_t seq = AllocateReliableSequence();
+        std::vector<std::uint8_t> raw(finalized, finalized + totalSize);
+        PacketHeader hdr{};
+        std::memcpy(&hdr, raw.data(), PacketHeader::HeaderSize);
+        hdr.Sequence = seq;
+        std::memcpy(raw.data(), &hdr, PacketHeader::HeaderSize);
+
+        const bool sent = SendRawToAddress(raw.data(), raw.size(), m_ServerConnection.GetAddress(), InvalidClientId);
+        m_PendingReliablePackets.push_back({ seq, ServerClientId, m_ServerConnection.GetAddress(), std::move(raw), m_CurrentTime, 0 });
+        return sent;
+    }
+
+    void NetworkDriver::UpdateReliableRetransmissions()
+    {
+        if (m_PendingReliablePackets.empty()) return;
+
+        constexpr float retransmitInterval = 0.25f;
+        constexpr std::uint8_t maxRetries = 8;
+
+        for (auto it = m_PendingReliablePackets.begin(); it != m_PendingReliablePackets.end();)
+        {
+            if ((m_CurrentTime - it->lastSentTime) < retransmitInterval)
+            {
+                ++it;
+                continue;
+            }
+
+            if (it->retryCount >= maxRetries)
+            {
+                it = m_PendingReliablePackets.erase(it);
+                continue;
+            }
+
+            const ClientId targetCid = IsServer() ? it->targetClientId : InvalidClientId;
+            SendRawToAddress(it->rawPacket.data(), it->rawPacket.size(), it->targetAddress, targetCid);
+            it->lastSentTime = m_CurrentTime;
+            ++it->retryCount;
+            ++it;
+        }
+    }
+
+    void NetworkDriver::HandleReliableAck(const PacketHeader& header, PacketReader& reader, const NetworkAddress& sender)
+    {
+        std::uint16_t ackedSeq = 0;
+        if (!reader.Read<std::uint16_t>(ackedSeq) || ackedSeq == 0) return;
+
+        const auto it = std::find_if(m_PendingReliablePackets.begin(), m_PendingReliablePackets.end(),
+            [ackedSeq, &sender](const PendingReliablePacket& pkt) {
+                return pkt.sequence == ackedSeq && pkt.targetAddress == sender;
+            });
+        if (it != m_PendingReliablePackets.end())
+        {
+            m_PendingReliablePackets.erase(it);
         }
     }
 

@@ -1,7 +1,7 @@
 # 네트워크 기반 및 멀티플레이어 개발 계획
 
-- 작성일: 2026-11-01 (최종 갱신: 2026-11-03)
-- 상태: 2026-11-03 Phase 1(전송 추상화), Phase 2(바이너리 프로토콜/디스패처), Phase 3(세션/3-Way 핸드셰이크), Phase 4(ECS 트랜스폼 동기화/NetworkSystem), Phase 5(NetworkProfilerPanel) 구축 완료 반영
+- 작성일: 2026-11-01 (최종 갱신: 2026-12-05)
+- 상태: 2026-11-03 Phase 1~5 기본 구축 완료에 이어, 2026-12-05 엔티티 스폰·파괴 리플리케이션(`SpawnEntity`/`DestroyEntity` + 초기 스냅샷), 신뢰성 UDP ACK/재전송 채널(`EPacketId::ReliableAck`), 비주얼 스크립팅 `Net.IsLocallyControlled` 노드 보강 및 `NetworkRpcCheck` 통과 확인 완료.
 - 공통 기준: [EngineEditorClientGuidelines.md](EngineEditorClientGuidelines.md), [SourceOrganizationGuidelines.md](SourceOrganizationGuidelines.md)
 - 선행 기반: [EngineDevelopmentPlan.md](EngineDevelopmentPlan.md) 14절 M, [GraphFoundation.md](GraphFoundation.md), [VisualScriptingBlueprintPlan.md](VisualScriptingBlueprintPlan.md)
 - 통합 우선순위 연결: [DevelopmentPriorities.md](DevelopmentPriorities.md) (P3/P4 네트워크 기반 및 규모 확장)
