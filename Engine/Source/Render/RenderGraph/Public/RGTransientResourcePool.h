@@ -25,10 +25,15 @@ namespace Engine
         std::uint32_t LogicalTextureCount = 0;
         std::uint32_t PhysicalTextureSlotCount = 0;
         std::uint32_t ReusedTextureCount = 0;
+        std::uint64_t LogicalTextureBytes = 0;
+        std::uint64_t PhysicalTextureBytes = 0;
+        std::uint64_t SavedTextureBytes = 0;
         std::uint32_t LogicalBufferCount = 0;
         std::uint32_t PhysicalBufferSlotCount = 0;
         std::uint32_t ReusedBufferCount = 0;
     };
+
+    [[nodiscard]] ENGINE_API std::uint64_t EstimateRGTextureBytes(const RGTextureDesc& desc) noexcept;
 
     struct RGTransientAllocationPlan
     {

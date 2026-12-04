@@ -287,6 +287,13 @@ namespace
         if (!Expect(plan.TextureToSlot[out.Index] == -1, "Imported texture should not occupy transient pool slot"))
             return false;
 
+        const std::uint64_t expectedOne = 1280ull * 720ull * 8ull;
+        if (!Expect(plan.Stats.LogicalTextureBytes == expectedOne * 4ull &&
+            plan.Stats.PhysicalTextureBytes == expectedOne * 2ull &&
+            plan.Stats.SavedTextureBytes == expectedOne * 2ull,
+            "Transient pool VRAM byte estimate should report 50% savings"))
+            return false;
+
         return true;
     }
 }

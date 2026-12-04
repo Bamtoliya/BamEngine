@@ -139,7 +139,9 @@ void Editor::RenderGraphViewerPanel::DrawSummaryBar()
 	const auto totalPasses = static_cast<int>(m_Snapshot.Passes.size());
 	const auto activePasses = static_cast<int>(m_Snapshot.ExecutionOrder.size());
 	const auto culledPasses = totalPasses - activePasses;
-	ImGui::Text("%s: %d / %d (%s: %d)  |  %s: %u -> %u (%s: %u)",
+	const double logicalMb = static_cast<double>(m_PoolPlan.Stats.LogicalTextureBytes) / (1024.0 * 1024.0);
+	const double physicalMb = static_cast<double>(m_PoolPlan.Stats.PhysicalTextureBytes) / (1024.0 * 1024.0);
+	ImGui::Text("%s: %d / %d (%s: %d)  |  %s: %u -> %u (%s: %u)  |  ",
 		LOCAL_CSTR("RenderGraphViewer.Summary.Passes"), activePasses, totalPasses,
 		LOCAL_CSTR("RenderGraphViewer.Summary.Culled"), culledPasses,
 		LOCAL_CSTR("RenderGraphViewer.Summary.Slots"),
@@ -147,6 +149,9 @@ void Editor::RenderGraphViewerPanel::DrawSummaryBar()
 		m_PoolPlan.Stats.PhysicalTextureSlotCount,
 		LOCAL_CSTR("RenderGraphViewer.Summary.Reused"),
 		m_PoolPlan.Stats.ReusedTextureCount);
+	ImGui::SameLine(0.0f, 0.0f);
+	ImGui::Text(LOCAL_CSTR("RenderGraphViewer.Summary.VramFormat"),
+		LOCAL_CSTR("RenderGraphViewer.Summary.Vram"), logicalMb, physicalMb);
 }
 
 void Editor::RenderGraphViewerPanel::DrawPassesTab()

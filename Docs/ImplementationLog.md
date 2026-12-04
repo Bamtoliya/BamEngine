@@ -2,6 +2,17 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-05] Render Graph Phase 3-b (`RGGpuTransientPool` 및 VRAM 절감 계측·뷰어 표시)
+
+- `RGTransientResourcePool`에 `EstimateRGTextureBytes()` 및 `LogicalTextureBytes`/`PhysicalTextureBytes`/`SavedTextureBytes` 집계를 추가하고, `RenderGraphCheck`에서 50% VRAM 절감 검증을 통과했다.
+- `RGGpuTransientPool` (`Engine/Source/Render/RenderGraph/Public|Private/RGGpuTransientPool.*`)을 구현해 물리 슬롯별 `RHITexture*` 캐싱·재사용 및 `TrimUnused()` 지연 해제를 지원한다.
+- `RenderGraphViewerPanel` 상단 요약 바에 추정 VRAM 절감 수치(`RenderGraphViewer.Summary.Vram` / `VramFormat`)를 추가했고, `audit_localization.py --strict` 0건 통과 및 사용자 빌드·테스트·에디터 뷰어 표시 확인을 완료했다.
+
+### [2026-12-05] 원본 노멀을 읽는 셰이더의 BC5 지원 확장
+
+- 지형 레이어와 Terrain 그래프, 물·파도·바다·유리, 디퍼드 데칼, DXR 반사·프로브 GI의 적중 표면이 슬롯 또는 레이어별 실제 포맷으로 BC5를 구분하고 공용 함수에서 Z를 복원한다. 디스토션은 슬롯 0이 BC5일 때 RG를 방향으로 직접 사용한다.
+- 일반 `Texture Sample`에는 `Normal` 출력을 추가했다. 셰이더 생성 검사는 이 출력을 사용하는 동안 기존 색상 출력을 그대로 생성하는지도 확인한다. 변경 뒤 ShaderGraphCheck, DXIL·SPIR-V 빌드, 씬별 RGB/BC5 비교는 확인 대기 중이다.
+
 ### [2026-12-05] Render Graph Phase 2-b (`DeferredProfilePasses` 런타임 통합 및 라이브 뷰어 연동)
 
 - `DeferredProfilePasses::Initialize()`에서 `BuildRenderGraphFromProfile()` → `RenderGraph::Compile()`을 실행하고, 각 패스의 `priority`를 Render Graph 위상 정렬 순서(`ExecutionIndex`)로 부여하도록 전환했다.
@@ -11,7 +22,8 @@ This document tracks implementation details, architectural decisions, and techni
 ### [2026-12-05] 일반 메시의 BC5 노멀 복원
 
 - 재질과 재질 인스턴스는 슬롯 1의 실제 GPU 포맷이 BC5 UNORM일 때 `materialFlags` 비트 8을 설정한다. 슬롯을 덮어쓰면 상속된 노멀 플래그를 함께 지운다.
-- 기본 G-Buffer는 BC5의 X·Y로 Z를 복원하며 RGB 노멀의 기존 디코딩을 유지한다. 코드와 바인딩 계약을 정적으로 대조했다. Debug 빌드와 Quixel 바위에서 `t1`을 연결한 경우와 제거한 경우의 G-Buffer·조명 화면 비교는 확인 대기 중이다.
+- 기본 G-Buffer는 BC5의 X·Y로 Z를 복원하며 RGB 노멀의 기존 디코딩을 유지한다. 코드와 바인딩 계약을 정적으로 대조했다. 사용자는 화면에서 Quixel 바위의 노멀이 복원되어 적용된 것으로 보인다고 확인했다. `t1` 연결·제거 비교 캡처와 GPU 시간은 기록되지 않았다.
+- RGB 이미지에 XY만 담긴 노멀을 직접 연결하는 경우와 선형 BC5를 이용한 우회 방법, `t1`의 수동 디코딩 설정 후보를 [렌더링 개발 목표](RenderingDevelopmentPlan.md#rgb-이미지에-저장된-xy-노멀)에 기록했다.
 
 ### [2026-12-05] Render Graph Phase 0·2-a·3-a·4 구현 및 에디터 뷰어 확인
 

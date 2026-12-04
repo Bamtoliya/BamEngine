@@ -8,6 +8,8 @@ RenderGraphViewer,Summary.Passes,Active Passes,활성 패스
 RenderGraphViewer,Summary.Culled,Culled,컬링됨
 RenderGraphViewer,Summary.Slots,Transient Slots,임시 슬롯
 RenderGraphViewer,Summary.Reused,Reused,재사용
+RenderGraphViewer,Summary.Vram,Est. VRAM,추정 VRAM
+RenderGraphViewer,Summary.VramFormat,%s: %.1f -> %.1f MB,%s: %.1f -> %.1f MB
 RenderGraphViewer,Col.PassName,Pass,패스
 RenderGraphViewer,Col.Status,Status,상태
 RenderGraphViewer,Col.Barriers,Pre-Barriers,진입 배리어
