@@ -10366,3 +10366,10 @@ Use this as the primary execution list until a playable 2D vertical slice is com
 - 변경: `Docs/BamEngineProgressScorecard-2026-12-01.md` 신규. 2026-11-25 달성률 평가를 기준으로 종합 약 60%(강화학습 45→50% 조정)와 영역별 세부 점수를 기록했다. `DevelopmentPriorities.md` 1절 문서 목록에 연결을 추가했다.
 - 검증: 문서 작업이며 코드·빌드·테스트는 실행하지 않았다. 점수는 문서 기록 기반 추정이다.
 - 미검증: 2026-11-25 이후 변경의 빌드·CTest 통과, 강화학습 학습 결과의 수치, 락온 동작.
+
+### [2026-12-05] 에디터 패널 포커스·최상단 전환 및 겹침 입력 차단
+
+- 변경(포커스·최상단 전환): `IImGui::BeginPanelWindow()`(`ImGuiInterface.cpp`)와 `ImGuiManager.cpp`의 리소스 에디터/패널 포커스 경로에서 `FocusWindow()`와 함께 `BringWindowToDisplayFront()` 및 멀티뷰포트 OS 창 포커스(`Platform_SetWindowFocus(window->Viewport)`)를 호출하도록 보강했다. `ToolBar.cpp`(PluginManager)와 `PostProcess.cpp`(Post Process) 메뉴 열기 경로를 `Focus()`로 통일했다.
+- 변경(겹침 입력 차단): `PreviewViewportWidget.cpp`의 `m_IsHovered` 판정에 `ImGui::IsWindowHovered(ImGuiHoveredFlags_None)`를 추가해 다른 창에 가려진 프리뷰가 마우스 입력·포커스를 가로채는 문제를 차단했다. `AnimationTimelinePanel.cpp`의 트랙 클릭 판정 4곳을 `ImGuiHoveredFlags_AllowWhenBlockedByActiveItem`에서 `ImGuiHoveredFlags_None`으로 변경했다.
+- 사용자 확인: `x64-ninja-debug` Editor 빌드 후 이미 열린 리소스 에디터/패널 포커스 및 최상단 이동, 겹친 패널 뒤쪽 조작 차단 동작을 확인했다.
+- 미검증: `GraphPanel`, `AnimatorGraphPanel`, `UIViewportPanel` 등 기타 커스텀 캔버스 패널의 겹침 입력 전수 검증 및 Release 빌드 검증.

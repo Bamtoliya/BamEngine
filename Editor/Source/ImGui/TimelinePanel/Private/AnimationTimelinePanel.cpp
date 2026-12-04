@@ -2426,7 +2426,7 @@ void AnimationTimelinePanel::DrawNotifyTrackRow(ImDrawList* drawList, int trackI
 	auto& input = Engine::InputManager::Get();
 	const auto mousePos = input.GetScreenMousePosition();
 	const bool isMouseDown = input.IsMouseButtonPressed(Engine::EMouseButton::Left);
-	const bool windowHovered = ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem);
+	const bool windowHovered = ImGui::IsWindowHovered(ImGuiHoveredFlags_None);
 	const bool isMouseClicked = windowHovered && input.IsMouseButtonDown(Engine::EMouseButton::Left);
 
 	// 트랙 종류 아이콘 하나만 표시한다. 음소거는 우클릭 메뉴에서 바꾸고, 음소거 상태는 흐린 색으로 나타낸다.
@@ -2656,7 +2656,7 @@ void AnimationTimelinePanel::DrawCameraTrackRow(ImDrawList* drawList, int camIdx
 	auto& input = Engine::InputManager::Get();
 	const auto mousePos = input.GetScreenMousePosition();
 	const bool isMouseDown = input.IsMouseButtonPressed(Engine::EMouseButton::Left);
-	const bool windowHovered = ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem);
+	const bool windowHovered = ImGui::IsWindowHovered(ImGuiHoveredFlags_None);
 	const bool isMouseClicked = windowHovered && input.IsMouseButtonDown(Engine::EMouseButton::Left);
 
 	// 카메라 아이콘 하나만 표시한다. 활성 여부는 우클릭 메뉴에서 바꾸고, 비활성 샷은 흐린 색으로 나타낸다.
@@ -2757,7 +2757,7 @@ void AnimationTimelinePanel::DrawCameraCutTrackRow(ImDrawList* drawList, int cut
 	auto& input = Engine::InputManager::Get();
 	const auto mousePos = input.GetScreenMousePosition();
 	const bool isMouseDown = input.IsMouseButtonPressed(Engine::EMouseButton::Left);
-	const bool windowHovered = ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem);
+	const bool windowHovered = ImGui::IsWindowHovered(ImGuiHoveredFlags_None);
 	const bool isMouseClicked = windowHovered && input.IsMouseButtonDown(Engine::EMouseButton::Left);
 
 	const auto labelState = rowSelected ? EditorUI::TimelineLabelState::Selected
@@ -2926,7 +2926,7 @@ void AnimationTimelinePanel::DrawCameraSplineTrackRow(ImDrawList* drawList, int 
 	auto& input = Engine::InputManager::Get();
 	const auto mousePos = input.GetScreenMousePosition();
 	const bool isMouseDown = input.IsMouseButtonPressed(Engine::EMouseButton::Left);
-	const bool windowHovered = ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem);
+	const bool windowHovered = ImGui::IsWindowHovered(ImGuiHoveredFlags_None);
 	const bool isMouseClicked = windowHovered && input.IsMouseButtonDown(Engine::EMouseButton::Left);
 
 	const auto labelState = rowSelected ? EditorUI::TimelineLabelState::Selected

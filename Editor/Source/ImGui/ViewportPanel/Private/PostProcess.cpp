@@ -17,7 +17,7 @@ void PostProcessChain::DrawImGuiMenu()
 		if (ImGui::MenuItem(LOCAL_LABEL("PostProcess.OpenPanel").c_str()))
 		{
 			if (auto* panel = ImGuiManager::Get().GetImGuiPanel(L"Post Process"))
-				panel->Open();
+				panel->Focus();
 		}
 
 		ImGui::Separator();

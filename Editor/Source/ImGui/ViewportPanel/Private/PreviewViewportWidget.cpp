@@ -646,9 +646,10 @@ void PreviewViewportWidget::Draw(const ImVec2& size)
 	const bool overToolbar = isOver(channelX, margin, channelSize) ||
 		(showToolbar && isOver(margin, margin + toolbarOffset, toolbarSize));
 
+	const bool windowHovered = ImGui::IsWindowHovered(ImGuiHoveredFlags_None);
 	const bool mouseInViewport = (mousePos.x >= m_ViewportScreenPos.x && mousePos.x <= m_ViewportScreenPos.x + widgetSize.x &&
 		mousePos.y >= m_ViewportScreenPos.y && mousePos.y <= m_ViewportScreenPos.y + widgetSize.y);
-	m_IsHovered = mouseInViewport && !overToolbar;
+	m_IsHovered = windowHovered && mouseInViewport && !overToolbar;
 	m_IsFocused = ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows);
 
 	const bool popupAbove = ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId);

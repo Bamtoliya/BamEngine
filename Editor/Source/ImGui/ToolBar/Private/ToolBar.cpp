@@ -336,7 +336,7 @@ void ToolBar::DrawEditMenu()
 		if (ImGui::MenuItem(LOCAL_LABEL("EditorMenu.Plugins").c_str()))
 		{
 			if (auto* panel = ImGuiManager::Get().GetImGuiPanel(L"PluginManager"))
-				panel->SetOpen(true);
+				panel->Focus();
 		}
 		ImGui::EndMenu();
 	}

@@ -928,7 +928,12 @@ void ImGuiManager::OpenPendingResourceEditor()
 			editor->Open();
 			editor->Focus();
 			if (auto* window = ImGui::FindWindowByID(editor->m_PanelWindowId))
+			{
 				ImGui::FocusWindow(window, ImGuiFocusRequestFlags_UnlessBelowModal);
+				ImGui::BringWindowToDisplayFront(window);
+				if (window->Viewport && ImGui::GetPlatformIO().Platform_SetWindowFocus)
+					ImGui::GetPlatformIO().Platform_SetWindowFocus(window->Viewport);
+			}
 
 			editor->RunWithDiscardConfirmation(openTarget);
 			return;
@@ -939,7 +944,12 @@ void ImGuiManager::OpenPendingResourceEditor()
 
 	editor->Focus();
 	if (auto* window = ImGui::FindWindowByID(editor->m_PanelWindowId))
+	{
 		ImGui::FocusWindow(window, ImGuiFocusRequestFlags_UnlessBelowModal);
+		ImGui::BringWindowToDisplayFront(window);
+		if (window->Viewport && ImGui::GetPlatformIO().Platform_SetWindowFocus)
+			ImGui::GetPlatformIO().Platform_SetWindowFocus(window->Viewport);
+	}
 }
 
 EResult ImGuiManager::CreateDefaultPanels()
@@ -2463,7 +2473,12 @@ void ImGuiManager::DrawResourceQuitConfirmation()
 	{
 		showTarget->Focus();
 		if (auto* window = ImGui::FindWindowByID(showTarget->m_PanelWindowId))
+		{
 			ImGui::FocusWindow(window, ImGuiFocusRequestFlags_UnlessBelowModal);
+			ImGui::BringWindowToDisplayFront(window);
+			if (window->Viewport && ImGui::GetPlatformIO().Platform_SetWindowFocus)
+				ImGui::GetPlatformIO().Platform_SetWindowFocus(window->Viewport);
+		}
 	}
 
 	if (continueQuit)

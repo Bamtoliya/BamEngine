@@ -35,14 +35,25 @@ void IImGui::RestoreState(const EditorWorkspace& workspace)
 
 bool IImGui::BeginPanelWindow(const char* title, bool& open, ImGuiWindowFlags flags)
 {
-	if (m_FocusRequested)
+	const bool focusRequested = m_FocusRequested;
+	if (focusRequested)
 	{
 		ImGui::SetNextWindowFocus();
 		m_FocusRequested = false;
 	}
 
 	const bool visible = ImGui::Begin(title, &open, flags);
-	m_PanelWindowId = ImGui::GetCurrentWindowRead()->ID;
+	if (ImGuiWindow* window = ImGui::GetCurrentWindow())
+	{
+		m_PanelWindowId = window->ID;
+		if (focusRequested)
+		{
+			ImGui::FocusWindow(window, ImGuiFocusRequestFlags_UnlessBelowModal);
+			ImGui::BringWindowToDisplayFront(window);
+			if (window->Viewport && ImGui::GetPlatformIO().Platform_SetWindowFocus)
+				ImGui::GetPlatformIO().Platform_SetWindowFocus(window->Viewport);
+		}
+	}
 
 	if (m_CloseRequestFrame == ImGui::GetFrameCount())
 		open = false;
