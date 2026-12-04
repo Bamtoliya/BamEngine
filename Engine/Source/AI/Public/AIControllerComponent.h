@@ -3,6 +3,7 @@
 #include "ComponentAnnotations.h"
 #include "AIBlackboard.h"
 #include "AIStateMachine.h"
+#include "AIBehaviorTree.h"
 #include <memory>
 #include <string>
 
@@ -24,7 +25,9 @@ namespace Engine
 	struct AIControllerRuntime
 	{
 		AIBlackboard blackboard;
+		// 둘 중 하나만 있다(AIDecisionSystem::AssignStateMachine·AssignBehaviorTree가 다른 쪽을 비운다).
 		std::unique_ptr<AIStateMachine> machine;
+		std::unique_ptr<AIBehaviorTree> tree;
 		// 마지막으로 로드를 시도한 decisionAssetPath. 실패한 경로를 매 프레임 다시 읽지 않도록 실패해도 기록한다.
 		std::string loadedAssetPath;
 		f32 tickAccumulator = 0.0f;
@@ -47,7 +50,8 @@ namespace Engine
 
 		static constexpr auto ComponentEnableMember = &AIControllerComponent::enabled;
 
-		// 상태 머신 에셋(.bamaifsm.json) 경로. 비어 있으면 코드에서 AssignStateMachine으로 연결한다.
+		// 상태 머신(.bamaifsm.json) 또는 Behavior Tree(.bamaibt.json) 에셋 경로. 종류는 확장자로 정한다.
+		// 비어 있으면 코드에서 AIDecisionSystem::AssignStateMachine·AssignBehaviorTree로 연결한다.
 		PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_AI_DECISION_ASSET"), CATEGORY("CATEGORY_ASSET_REFERENCES"))
 		std::string decisionAssetPath;
 

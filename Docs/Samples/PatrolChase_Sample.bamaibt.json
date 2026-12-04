@@ -1,0 +1,96 @@
+{
+    "AIBehaviorTree": {
+        "schemaVersion": 1,
+        "blackboardKeys": [],
+        "nodes": [
+            {
+                "name": "Root",
+                "type": 0,
+                "parent": "",
+                "invert": false,
+                "editorPosition": [
+                    0,
+                    0
+                ]
+            },
+            {
+                "name": "HasTarget",
+                "type": 2,
+                "parent": "Root",
+                "invert": false,
+                "condition": {
+                    "type": "HasEntity",
+                    "key": "TargetEntity",
+                    "expected": true,
+                    "compare": 0,
+                    "distance": 0
+                },
+                "editorPosition": [
+                    -160,
+                    140
+                ]
+            },
+            {
+                "name": "Chase",
+                "type": 3,
+                "parent": "HasTarget",
+                "task": {
+                    "type": "MoveTo",
+                    "key": "TargetEntity",
+                    "duration": 0,
+                    "repathDistance": 0.5,
+                    "waypoints": []
+                },
+                "editorPosition": [
+                    -160,
+                    280
+                ]
+            },
+            {
+                "name": "Patrol",
+                "type": 3,
+                "parent": "Root",
+                "task": {
+                    "type": "Patrol",
+                    "key": "",
+                    "duration": 0,
+                    "repathDistance": 0.5,
+                    "waypoints": [
+                        {
+                            "position": [
+                                9,
+                                0,
+                                -9
+                            ]
+                        },
+                        {
+                            "position": [
+                                9,
+                                0,
+                                -2
+                            ]
+                        },
+                        {
+                            "position": [
+                                5,
+                                0,
+                                -2
+                            ]
+                        },
+                        {
+                            "position": [
+                                5,
+                                0,
+                                -9
+                            ]
+                        }
+                    ]
+                },
+                "editorPosition": [
+                    160,
+                    140
+                ]
+            }
+        ]
+    }
+}

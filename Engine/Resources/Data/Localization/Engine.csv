@@ -997,7 +997,7 @@
 ,PROP_ACCUMULATED_FORCE,Accumulated Force,누적 힘
 ,PROP_ACCUMULATED_TORQUE,Accumulated Torque,누적 토크
 ,PROP_AGENT_RADIUS,Agent Radius,에이전트 반경
-,PROP_AI_DECISION_ASSET,AI State Machine,AI 상태 머신
+,PROP_AI_DECISION_ASSET,AI Decision Asset,AI 판단 에셋
 ,PROP_AI_TICK_INTERVAL,AI Tick Interval,AI 판단 간격
 ,PROP_ALBEDO,Albedo,알베도 (반사색)
 ,PROP_ALIGN_TO_SURFACE_DISK,Align To Surface Disk,표면 밀착 디스크 렌더링

@@ -11,6 +11,7 @@ namespace Engine
 	using AIBTNodeIndex = int32;
 	inline constexpr AIBTNodeIndex AIInvalidBTNode = -1;
 
+	ENUM()
 	enum class EAIBTNodeType : uint8 { Selector, Sequence, Decorator, Task };
 
 	// 엔티티별 Behavior Tree 인스턴스(코드 정의). 노드는 추가 순서가 자식 우선순위다.
@@ -44,12 +45,15 @@ namespace Engine
 
 		[[nodiscard]] AIBTNodeIndex GetRunningTask() const { return m_RunningTask; }
 		[[nodiscard]] std::string_view GetNodeName(AIBTNodeIndex node) const;
+		// 루트는 AIInvalidBTNode를 반환한다. 실행 경로 표시(인스펙터·그래프 편집기)에 쓴다.
+		[[nodiscard]] AIBTNodeIndex GetParent(AIBTNodeIndex node) const;
 
 	private:
 		struct Node
 		{
 			EAIBTNodeType type = EAIBTNodeType::Task;
 			std::string name;
+			AIBTNodeIndex parent = AIInvalidBTNode;
 			std::vector<AIBTNodeIndex> children;
 			std::unique_ptr<AICondition> condition;
 			std::unique_ptr<AITask> task;

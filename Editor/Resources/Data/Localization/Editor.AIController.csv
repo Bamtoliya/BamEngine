@@ -1,6 +1,7 @@
 Group,Key,English,Korean
 AIController,Blackboard,Blackboard,블랙보드
 AIController,CurrentState,Current State,현재 상태
+AIController,ExecutionPath,Execution Path,실행 경로
 AIController,NoEntity,None,없음
-AIController,NotRunning,Not running. The state machine runs during Play.,실행 중이 아닙니다. 상태 머신은 플레이 중에 실행됩니다.
+AIController,NotRunning,Not running. The AI decision logic runs during Play.,실행 중이 아닙니다. AI 판단 로직은 플레이 중에 실행됩니다.
 AIController,Runtime,AI Runtime,AI 실행 상태

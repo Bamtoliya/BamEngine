@@ -1,4 +1,5 @@
 #include "AIBehaviorTree.h"
+#include "AIBehaviorTreeAsset.h"
 #include "AIBlackboard.h"
 #include "AIBuiltinConditions.h"
 #include "AIBuiltinTasks.h"
@@ -714,6 +715,7 @@ namespace
 		AIStateDesc patrol;
 		patrol.name = "Patrol";
 		patrol.task.type = "Patrol";
+		patrol.editorPosition = vec2(120.0f, -40.0f);
 		for (const vec3& point : { vec3(1.0f, 0.0f, 8.0f), vec3(1.0f, 0.0f, 1.0f) })
 		{
 			patrol.task.waypoints.emplace_back().position = point;
@@ -779,7 +781,8 @@ namespace
 			!Expect(loaded.states[0].task.waypoints.size() == 2 && loaded.states[0].task.waypoints[0].position == vec3(1.0f, 0.0f, 8.0f), "Waypoints mismatch after round trip.") ||
 			!Expect(loaded.transitions[0].from == "*" && loaded.transitions[0].conditions.size() == 1, "Any transition mismatch after round trip.") ||
 			!Expect(loaded.transitions[3].requiredResult == EAITransitionResult::Success, "Transition result mismatch after round trip.") ||
-			!Expect(loaded.blackboardKeys.size() == 1 && loaded.blackboardKeys[0].vec3Value == vec3(1.0f, 0.0f, 1.0f), "Blackboard key mismatch after round trip."))
+			!Expect(loaded.blackboardKeys.size() == 1 && loaded.blackboardKeys[0].vec3Value == vec3(1.0f, 0.0f, 1.0f), "Blackboard key mismatch after round trip.") ||
+			!Expect(loaded.states[0].editorPosition == vec2(120.0f, -40.0f) && loaded.states[1].editorPosition == vec2(0.0f), "State editor positions mismatch after round trip."))
 		{
 			return false;
 		}
@@ -1136,6 +1139,176 @@ namespace
 	}
 }
 
+namespace
+{
+	// ── B2: Behavior Tree 에셋 ──
+
+	AIBTNodeDesc MakeBTNodeDesc(const char* name, EAIBTNodeType type, const char* parent)
+	{
+		AIBTNodeDesc desc;
+		desc.name = name;
+		desc.type = type;
+		desc.parent = parent;
+		return desc;
+	}
+
+	// Root(Selector) ─ HasTarget(Decorator) ─ Chase(MoveTo TargetEntity)
+	//                └ Patrol(Patrol)
+	AIBehaviorTreeAsset MakePatrolChaseTreeAsset()
+	{
+		AIBehaviorTreeAsset asset;
+		AIBTNodeDesc root = MakeBTNodeDesc("Root", EAIBTNodeType::Selector, "");
+		AIBTNodeDesc hasTarget = MakeBTNodeDesc("HasTarget", EAIBTNodeType::Decorator, "Root");
+		hasTarget.condition = MakeConditionDesc("HasEntity", AIBlackboardKeys::TargetEntity);
+		hasTarget.editorPosition = vec2(-80.0f, 120.0f);
+		AIBTNodeDesc chase = MakeBTNodeDesc("Chase", EAIBTNodeType::Task, "HasTarget");
+		chase.task.type = "MoveTo";
+		chase.task.key = AIBlackboardKeys::TargetEntity;
+		AIBTNodeDesc patrol = MakeBTNodeDesc("Patrol", EAIBTNodeType::Task, "Root");
+		patrol.task.type = "Patrol";
+		for (const vec3& point : { vec3(1.0f, 0.0f, 8.0f), vec3(1.0f, 0.0f, 1.0f) })
+		{
+			patrol.task.waypoints.emplace_back().position = point;
+		}
+		asset.nodes = { root, hasTarget, chase, patrol };
+		return asset;
+	}
+
+	bool ExpectTreeInstantiateFails(const AIBehaviorTreeAsset& asset, const char* message)
+	{
+		AIBlackboard blackboard;
+		std::string error;
+		const bool failed = asset.Instantiate(blackboard, error) == nullptr && !error.empty();
+		if (!failed)
+		{
+			std::cerr << message << "\n";
+		}
+		return failed;
+	}
+
+	bool TestBehaviorTreeAssetRoundTrip()
+	{
+		ReflectionScope reflection;
+		if (!Expect(reflection.registry != nullptr, "Reflection initialization failed."))
+		{
+			return false;
+		}
+
+		const std::string path = ToUtf8(PrepareTempFolder() / L"추적_PatrolChase.bamaibt.json");
+		AIBehaviorTreeAsset loaded;
+		if (!Expect(MakePatrolChaseTreeAsset().SaveToFile(path), "Tree asset save failed.") ||
+			!Expect(loaded.LoadFromFile(path), "Tree asset load failed."))
+		{
+			return false;
+		}
+		if (!Expect(loaded.nodes.size() == 4 && loaded.nodes[1].type == EAIBTNodeType::Decorator && loaded.nodes[1].parent == "Root", "Tree structure mismatch after round trip.") ||
+			!Expect(loaded.nodes[1].condition.type == "HasEntity" && loaded.nodes[3].task.waypoints.size() == 2, "Tree node parameters mismatch after round trip.") ||
+			!Expect(loaded.nodes[1].editorPosition == vec2(-80.0f, 120.0f), "Tree editor position mismatch after round trip."))
+		{
+			return false;
+		}
+		if (!Expect(!loaded.LoadFromFile(ToUtf8(PrepareTempFolder() / L"Missing.bamaibt.json")) && loaded.nodes.size() == 4, "Failed tree load must keep the previous content."))
+		{
+			return false;
+		}
+
+		AIBlackboard blackboard;
+		std::string error;
+		auto tree = loaded.Instantiate(blackboard, error);
+		return Expect(tree != nullptr, "Valid tree asset must instantiate.") &&
+			Expect(tree->GetNodeName(2) == "Chase" && tree->GetParent(2) == 1 && tree->GetParent(0) == AIInvalidBTNode, "Instantiated tree hierarchy mismatch.") &&
+			Expect(IsAIBehaviorTreeAssetPath("Enemy.BAMAIBT.JSON") && !IsAIBehaviorTreeAssetPath("Enemy.bamaifsm.json"), "Tree asset extension check mismatch.");
+	}
+
+	bool TestBehaviorTreeAssetValidation()
+	{
+		const AIBehaviorTreeAsset valid = MakePatrolChaseTreeAsset();
+		AIBehaviorTreeAsset empty;
+		AIBehaviorTreeAsset rootNotFirst = valid;
+		std::swap(rootNotFirst.nodes[0], rootNotFirst.nodes[3]);
+		AIBehaviorTreeAsset twoRoots = valid;
+		twoRoots.nodes[3].parent.clear();
+		AIBehaviorTreeAsset parentAfterChild = valid;
+		std::swap(parentAfterChild.nodes[1], parentAfterChild.nodes[2]);
+		AIBehaviorTreeAsset unknownParent = valid;
+		unknownParent.nodes[3].parent = "Missing";
+		AIBehaviorTreeAsset taskParent = valid;
+		taskParent.nodes[3].parent = "Chase";
+		AIBehaviorTreeAsset decoratorTwoChildren = valid;
+		decoratorTwoChildren.nodes[3].parent = "HasTarget";
+		AIBehaviorTreeAsset duplicateName = valid;
+		duplicateName.nodes[3].name = "Chase";
+		AIBehaviorTreeAsset unknownTask = valid;
+		unknownTask.nodes[2].task.type = "Teleport";
+		AIBehaviorTreeAsset unknownCondition = valid;
+		unknownCondition.nodes[1].condition.type = "IsHungry";
+		AIBehaviorTreeAsset futureSchema = valid;
+		futureSchema.schemaVersion = AIBehaviorTreeAsset::CurrentSchemaVersion + 1;
+
+		return ExpectTreeInstantiateFails(empty, "Empty tree must be rejected.") &&
+			ExpectTreeInstantiateFails(rootNotFirst, "Root must be the first node.") &&
+			ExpectTreeInstantiateFails(twoRoots, "Second root must be rejected.") &&
+			ExpectTreeInstantiateFails(parentAfterChild, "Parent listed after its child must be rejected.") &&
+			ExpectTreeInstantiateFails(unknownParent, "Unknown parent must be rejected.") &&
+			ExpectTreeInstantiateFails(taskParent, "Task parent must be rejected.") &&
+			ExpectTreeInstantiateFails(decoratorTwoChildren, "Decorator second child must be rejected.") &&
+			ExpectTreeInstantiateFails(duplicateName, "Duplicate node name must be rejected.") &&
+			ExpectTreeInstantiateFails(unknownTask, "Unknown task type must be rejected.") &&
+			ExpectTreeInstantiateFails(unknownCondition, "Unknown condition type must be rejected.") &&
+			ExpectTreeInstantiateFails(futureSchema, "Unsupported tree schema version must be rejected.");
+	}
+
+	bool TestControllerBehaviorTreeAsset()
+	{
+		ReflectionScope reflection;
+		ControllerFixture fixture;
+		if (!Expect(reflection.registry != nullptr, "Reflection initialization failed.") || !fixture.Initialize())
+		{
+			return false;
+		}
+
+		const auto folder = PrepareTempFolder();
+		const std::string treePath = ToUtf8(folder / L"Controller.bamaibt.json");
+		const std::string machinePath = ToUtf8(folder / L"ControllerSwitch.bamaifsm.json");
+		if (!Expect(MakePatrolChaseTreeAsset().SaveToFile(treePath) && MakePatrolChaseReturnAsset().SaveToFile(machinePath), "Asset save failed."))
+		{
+			return false;
+		}
+
+		auto& world = fixture.scene->GetRegistry();
+		auto& perception = world.emplace<AIPerceptionComponent>(fixture.agentEntity);
+		perception.sightRange = 20.0f;
+		perception.sightHalfAngleDegrees = 180.0f;
+		perception.hearingRange = 0.0f;
+		perception.targetTag = "Player";
+		perception.requireLineOfSight = false;
+		world.emplace<AIControllerComponent>(fixture.agentEntity).decisionAssetPath = treePath;
+		const auto runningName = [&]
+		{
+			const auto& tree = fixture.Controller().runtime.tree;
+			return tree ? std::string(tree->GetNodeName(tree->GetRunningTask())) : std::string();
+		};
+
+		fixture.Step(2);
+		if (!Expect(!fixture.Controller().runtime.machine && runningName() == "Patrol" && fixture.Agent().hasDestination, "Controller must run the tree asset's Patrol branch."))
+		{
+			return false;
+		}
+
+		fixture.SpawnPlayer(vec3(8.0f, 0.0f, 8.0f));
+		fixture.Step(2);
+		if (!Expect(runningName() == "Chase" && glm::distance(fixture.Agent().targetPosition, vec3(8.0f, 0.0f, 8.0f)) < 1e-4f, "Perceived target must switch the tree to Chase."))
+		{
+			return false;
+		}
+
+		// 같은 컨트롤러를 상태 머신 에셋으로 바꾸면 트리를 Stop하고 제거한다.
+		fixture.Controller().decisionAssetPath = machinePath;
+		fixture.Step(1);
+		return Expect(!fixture.Controller().runtime.tree && fixture.Controller().runtime.machine, "Switching to a state machine asset must replace the tree.");
+	}
+}
+
 int main()
 {
 	struct Case { const char* name; bool (*run)(); };
@@ -1158,6 +1331,9 @@ int main()
 		{ "BehaviorTree selector abort", TestBehaviorTreeSelectorAbort },
 		{ "BehaviorTree sequence progress", TestBehaviorTreeSequenceProgress },
 		{ "BehaviorTree patrol-chase", TestBehaviorTreePatrolChase },
+		{ "BehaviorTree asset round trip", TestBehaviorTreeAssetRoundTrip },
+		{ "BehaviorTree asset validation", TestBehaviorTreeAssetValidation },
+		{ "Controller behavior tree asset", TestControllerBehaviorTreeAsset },
 	};
 
 	for (const Case& testCase : cases)

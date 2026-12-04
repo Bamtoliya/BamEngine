@@ -102,6 +102,10 @@ struct ENGINE_API AIStateDesc
 
 	PROPERTY(EDITABLE, ALLOW_MISSING)
 	AITaskDesc task;
+
+	// AI 그래프 편집기의 노드 위치. 실행에는 쓰지 않는다.
+	PROPERTY(EDITABLE, ALLOW_MISSING)
+	vec2 editorPosition = vec2(0.0f);
 };
 
 // 상태는 이름으로 참조한다. from이 "*"이면 Any 전환이다.

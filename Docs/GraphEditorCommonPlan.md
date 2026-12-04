@@ -1,7 +1,7 @@
 # 그래프 편집기 공용 층(GraphCommon)과 AI 그래프 편집기 계획
 
 - 작성일: 2026-12-05
-- 상태: 계획 확정. G1 구현·빌드·CTest·실환경 확인(2026-12-05, 정렬 Undo 수정 포함). G2 코드 반영·검증 대기. B2 이후 미구현. 진행 순서는 [AIDecisionPlan.md](AIDecisionPlan.md) 3절과 함께 본다.
+- 상태: 계획 확정. G1 구현·빌드·CTest·실환경 확인(2026-12-05, 정렬 Undo 수정 포함). G2 구현·CTest·실환경 확인(커밋 `194ba8b6`). B2 진행 중, E1 이후 미구현. 진행 순서는 [AIDecisionPlan.md](AIDecisionPlan.md) 3절과 함께 본다.
 - 공통 기준: [EngineEditorClientGuidelines.md](EngineEditorClientGuidelines.md) 14·19절, [EditorUXTestGuidelines.md](EditorUXTestGuidelines.md), [EditorUndoRedo.md](EditorUndoRedo.md)
 - 이전 설계: [MaterialGraphSynchronizationAndStageDesign.md](MaterialGraphSynchronizationAndStageDesign.md) 3.2절(`Editor::GraphCommon`, 2026-11-20 설계, 미구현). 이 문서가 그 범위를 이어받고 AI 편집기 요구를 더한다.
 

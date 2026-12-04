@@ -39,6 +39,7 @@
 #include "GraphBindingComponent.h"
 #include "AIControllerComponent.h"
 #include "AIStateMachineAsset.h"
+#include "AIBehaviorTreeAsset.h"
 #include "EventBindingSystem.h"
 #include <algorithm>
 #include <cctype>
@@ -106,21 +107,36 @@ namespace
 		return isLogic;
 	}
 
-	bool IsAIStateMachineFile(const std::filesystem::path& path)
+	bool IsAIDecisionFile(const std::filesystem::path& path)
 	{
-		return Engine::ToLowerStr(Engine::Unicode::WideToUtf8(path.filename().wstring())).ends_with(".bamaifsm.json");
+		const std::string name = Engine::ToLowerStr(Engine::Unicode::WideToUtf8(path.filename().wstring()));
+		return name.ends_with(".bamaifsm.json") || Engine::IsAIBehaviorTreeAssetPath(name);
 	}
 
-	// 고른 에셋이 실제로 읽히고 런타임 인스턴스를 만들 수 있을 때만 받는다. 거부 사유는 로그에 남긴다.
-	bool CanInstantiateAIStateMachine(const std::string& path)
+	// 고른 에셋(상태 머신·Behavior Tree)이 실제로 읽히고 런타임 인스턴스를 만들 수 있을 때만 받는다. 거부 사유는 로그에 남긴다.
+	bool CanInstantiateAIDecisionAsset(const std::string& path)
 	{
-		Engine::AIStateMachineAsset asset;
-		if (!asset.LoadFromFile(path)) return false;
-		Engine::AIBlackboard blackboard;
-		std::string error;
-		if (asset.Instantiate(blackboard, error)) return true;
-		BAM_LOG(Warn, "Editor", "AI", "AI state machine '{}' rejected: {}", path, error);
-		return false;
+		const auto check = [&](auto asset)
+		{
+			if (!asset.LoadFromFile(path)) return false;
+			Engine::AIBlackboard blackboard;
+			std::string error;
+			if (asset.Instantiate(blackboard, error)) return true;
+			BAM_LOG(Warn, "Editor", "AI", "AI decision asset '{}' rejected: {}", path, error);
+			return false;
+		};
+		return Engine::IsAIBehaviorTreeAssetPath(path) ? check(Engine::AIBehaviorTreeAsset()) : check(Engine::AIStateMachineAsset());
+	}
+
+	// 루트부터 실행 중 Task까지의 노드 이름. 실행 중 Task가 없으면 빈 문자열.
+	std::string FormatAIBehaviorTreePath(const Engine::AIBehaviorTree& tree)
+	{
+		std::string path;
+		for (Engine::AIBTNodeIndex node = tree.GetRunningTask(); node != Engine::AIInvalidBTNode; node = tree.GetParent(node))
+		{
+			path = path.empty() ? std::string(tree.GetNodeName(node)) : fmt::format("{} > {}", tree.GetNodeName(node), path);
+		}
+		return path;
 	}
 
 	std::string FormatAIBlackboardValue(const Engine::AIBlackboardValue& value)
@@ -142,14 +158,23 @@ namespace
 		ImGui::Spacing();
 		ImGui::TextColored(ImVec4(0.4f, 0.8f, 1.0f, 1.0f), "%s", LOCAL_CSTR("AIController.Runtime"));
 		const Engine::AIStateIndex state = runtime.machine ? runtime.machine->GetCurrentState() : Engine::AIInvalidState;
-		if (!runtime.started || state == Engine::AIInvalidState)
+		if (!runtime.started || (!runtime.tree && state == Engine::AIInvalidState))
 		{
 			EditorUI::TextWrappedDisabled(LOCAL_CSTR("AIController.NotRunning"));
 			return;
 		}
 
-		const std::string stateText = fmt::format("{}: {}", LOCAL("AIController.CurrentState"), runtime.machine->GetStateName(state));
-		EditorUI::TextEllipsis(stateText.c_str());
+		if (runtime.tree)
+		{
+			const std::string path = FormatAIBehaviorTreePath(*runtime.tree);
+			const std::string pathText = fmt::format("{}: {}", LOCAL("AIController.ExecutionPath"), path.empty() ? LOCAL("AIController.NoEntity") : path);
+			EditorUI::TextEllipsis(pathText.c_str());
+		}
+		else
+		{
+			const std::string stateText = fmt::format("{}: {}", LOCAL("AIController.CurrentState"), runtime.machine->GetStateName(state));
+			EditorUI::TextEllipsis(stateText.c_str());
+		}
 
 		std::vector<const std::pair<const std::string, Engine::AIBlackboardValue>*> entries;
 		for (const auto& entry : runtime.blackboard.GetValues()) entries.push_back(&entry);
@@ -174,7 +199,7 @@ namespace
 	const Editor::AssetPathPickerDesc AnimatorControllerPicker{ { ICON_FA_DIAGRAM_PROJECT, ImVec4(0.95f, 0.50f, 0.85f, 1.0f), "ANIMATOR" }, IsAnimatorControllerFile };
 	const Editor::AssetPathPickerDesc ActionTimelinePicker{ { ICON_FA_STOPWATCH, ImVec4(1.00f, 0.82f, 0.25f, 1.0f), "TIMELINE" }, IsActionTimelineFile };
 	const Editor::AssetPathPickerDesc LogicGraphPicker{ { ICON_FA_CIRCLE_NODES, ImVec4(0.60f, 0.55f, 1.00f, 1.0f), "GRAPH" }, IsLogicGraphFile };
-	const Editor::AssetPathPickerDesc AIStateMachinePicker{ { ICON_FA_BRAIN, ImVec4(0.45f, 0.85f, 0.95f, 1.0f), "AI FSM" }, IsAIStateMachineFile };
+	const Editor::AssetPathPickerDesc AIDecisionPicker{ { ICON_FA_BRAIN, ImVec4(0.45f, 0.85f, 0.95f, 1.0f), "AI" }, IsAIDecisionFile };
 }
 
 InspectorPanel::InspectorPanel(uint32 panelId) : m_PanelId(panelId)
@@ -1727,7 +1752,7 @@ void InspectorPanel::DrawEntityProperties(Engine::Entity& entity)
 		}
 		else if (object.Is<Engine::AIControllerComponent>())
 		{
-			// 경로 문자열 대신 상태 머신 에셋만 보여주는 피커를 쓴다. 인스턴스를 만들 수 없는 에셋은 받지 않는다.
+			// 경로 문자열 대신 상태 머신·Behavior Tree 에셋만 보여주는 피커를 쓴다. 인스턴스를 만들 수 없는 에셋은 받지 않는다.
 			componentSettings.HiddenProperties.insert("decisionAssetPath");
 			bool isOpen = false;
 			changed = ReflectionPropertyDrawer::DrawObject(type, object, registry, &componentSettings, &headerActions, &isOpen);
@@ -1736,9 +1761,9 @@ void InspectorPanel::DrawEntityProperties(Engine::Entity& entity)
 				auto& controller = world.get<Engine::AIControllerComponent>(handle);
 				ImGui::Text("%s", LOCAL_CSTR("PROP_AI_DECISION_ASSET"));
 				std::string pickedAsset;
-				if (Editor::DrawInspectorAssetPathPicker(controller.decisionAssetPath, pickedAsset, AIStateMachinePicker))
+				if (Editor::DrawInspectorAssetPathPicker(controller.decisionAssetPath, pickedAsset, AIDecisionPicker))
 				{
-					if (pickedAsset.empty() || CanInstantiateAIStateMachine(pickedAsset))
+					if (pickedAsset.empty() || CanInstantiateAIDecisionAsset(pickedAsset))
 					{
 						controller.decisionAssetPath = pickedAsset;
 						changed = true;

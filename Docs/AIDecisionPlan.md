@@ -2,7 +2,7 @@
 
 ## 0. 상태
 
-- 계획 확정(2026-12-05). A1~A3 구현·`AIDecisionCheck` 통과, A1~A4 구현·CTest 통과·Lab 씬 확인(커밋 `fd2edfb3`). B1 구현·`AIDecisionCheck` 통과([ImplementationLog.md](ImplementationLog.md) 2026-12-05 항목). B2 이후 미구현.
+- 계획 확정(2026-12-05). A1~A3 구현·`AIDecisionCheck` 통과, A1~A4 구현·CTest 통과·Lab 씬 확인(커밋 `fd2edfb3`). B1 구현·`AIDecisionCheck` 통과([ImplementationLog.md](ImplementationLog.md) 2026-12-05 항목). B2 구현·`AIDecisionCheck` 통과·Lab 씬 BT 적 확인. E1 이후 미구현.
 - 2026-12-05 방향 변경: 그래프 편집기는 [GraphEditorCommonPlan.md](GraphEditorCommonPlan.md)를 따른다(공용 캔버스 층 G1·G2 후 AI 그래프 편집기 E1·E2). AI 에셋은 `Engine::Graph`가 아닌 전용 에셋을 유지한다.
 - 근거 문서: [EngineDevelopmentPlan.md](EngineDevelopmentPlan.md) F절, [ExpansionPlan FP-11](ExpansionPlan/BamEngineFeatureExpansionPlans-2026-11-26.md)(StateTree 제안, 비교 참고만), [DevelopmentPriorities.md](DevelopmentPriorities.md)의 게임 AI 항목.
 
@@ -91,7 +91,7 @@
   - Sequence 진행 위치는 직전 Tick에 그 Sequence가 방문됐을 때만 이어간다. 완료·실패·Stop 후에는 처음부터다. 이미 지난 자식은 다시 평가하지 않으므로, 실행 중에도 유지돼야 하는 조건은 Task를 Decorator로 감싼다.
   - 자식 없는 Decorator는 조건 노드로 동작한다(참 Success, 거짓 Failure).
   - 끝난 Task는 Exit하고, 다음에 방문되면 다시 Enter한다(FSM과 달리 머물지 않는다).
-  - 컨트롤러 연결(컴포넌트가 FSM 또는 BT 인스턴스를 보유)은 BT 에셋과 함께 B2에서 한다.
+  - 컨트롤러 연결(B2): `AIControllerRuntime`이 상태 머신 또는 트리 하나만 보유한다. BT는 시작 단계 없이 첫 Tick부터 루트를 평가하고, Stop·비활성화 규칙은 FSM과 같다.
 
 ### 2.5 컴포넌트와 시스템
 
@@ -117,6 +117,13 @@
   - `Instantiate`는 알 수 없는 타입·잘못된 매개변수·없는 상태·중복 이름·지원하지 않는 schemaVersion을 실패로 돌려준다. 읽기 실패 시 기존 에셋 내용은 보존된다.
   - enum은 정수, `vec3`는 배열로 저장된다. 예시: [Samples/PatrolChase_Sample.bamaifsm.json](Samples/PatrolChase_Sample.bamaifsm.json).
   - 알려진 제약: Patrol 웨이포인트와 Vec3 키 기본값은 에셋에 담긴 월드 좌표라 같은 에셋을 쓰는 엔티티가 같은 경로·Home을 공유한다. 엔티티별 Blackboard 초기값 덮어쓰기는 필요해질 때 추가한다. 엔티티마다 파일을 읽으며 경로별 캐시는 없다.
+- B2 BT 에셋 구현(2026-12-05): `AIBehaviorTreeAsset`(루트 키 `AIBehaviorTree`, `schemaVersion` 1).
+  - 노드는 평평한 목록이며 부모를 이름으로 참조한다. 루트는 부모가 빈 첫 노드 하나, 부모는 자식보다 앞에 있어야 하고 같은 부모의 자식 순서가 우선순위다. 그래프 편집기에서 엣지를 이름 참조로 저장하기 쉽고 FSM의 이름 참조 방식과 같다.
+  - Decorator는 `condition`·`invert`, Task는 `task`를 쓴다. `type` enum은 Selector 0, Sequence 1, Decorator 2, Task 3.
+  - `Instantiate` 실패: 지원하지 않는 schemaVersion, 빈·중복 이름, 루트 위치·개수 위반, 앞에 없는 부모, Task 부모·두 번째 Decorator 자식, 알 수 없는 타입과 잘못된 매개변수.
+  - 에셋 종류는 확장자로 구분한다(`.bamaibt.json`이면 BT, 아니면 FSM).
+  - 노드 위치: FSM 상태와 BT 노드에 `editorPosition`(`vec2`, `ALLOW_MISSING`)을 두었다. E1 그래프 편집기가 쓰며 실행에는 영향이 없다.
+  - 예시: [Samples/PatrolChase_Sample.bamaibt.json](Samples/PatrolChase_Sample.bamaibt.json). FSM의 Return 상태 없이, 대상이 없으면 Selector가 Patrol로 돌아간다.
 - Task·Condition 종류는 문자열 타입 ID로 저장한다. 알 수 없는 타입은 로드 실패로 진단하고 건너뛰지 않는다.
 - 표시 문구는 Engine 로캘 CSV에 키를 추가한다(JSON 직접 수정 금지, EngineEditorClientGuidelines 14절).
 

@@ -127,6 +127,7 @@ ContentBrowserGridItem::AssetVisualDesc ContentBrowserGridItem::DescribeAssetVis
 			{ ".bamskel",            ICON_FA_BONE,                ImVec4(0.80f, 0.75f, 0.60f, 0.38f), ImVec4(0.92f, 0.88f, 0.72f, 1.0f), "SKEL" },
 			// AI
 			{ ".bamaifsm.json",      ICON_FA_BRAIN,               ImVec4(0.30f, 0.70f, 0.85f, 0.38f), ImVec4(0.45f, 0.85f, 0.95f, 1.0f), "AI FSM" },
+			{ ".bamaibt.json",       ICON_FA_SITEMAP,             ImVec4(0.30f, 0.70f, 0.85f, 0.38f), ImVec4(0.45f, 0.85f, 0.95f, 1.0f), "AI BT" },
 			// Script
 			{ ".bamscript.json",     ICON_FA_SCROLL,              ImVec4(0.20f, 0.75f, 0.65f, 0.38f), ImVec4(0.35f, 0.95f, 0.82f, 1.0f), "SCRIPT" },
 			{ ".script.json",        ICON_FA_SCROLL,              ImVec4(0.20f, 0.75f, 0.65f, 0.38f), ImVec4(0.35f, 0.95f, 0.82f, 1.0f), "SCRIPT" },

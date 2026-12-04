@@ -1,11 +1,6 @@
 #include "AIStateMachineAsset.h"
 #include "AIBuiltinTasks.h"
-#include "Logger.h"
-#include "PakArchive.h"
-#include "PlatformPath.h"
-#include "ReflectionRegistry.h"
-#include <archive/JsonArchive.h>
-#include <reflection_archive/ReflectionArchiveAdapter.h>
+#include "AIDecisionAssetIO.h"
 #include <format>
 #include <unordered_map>
 
@@ -63,31 +58,6 @@ namespace
 		}();
 		return factories;
 	}
-
-	AIBlackboardValue MakeInitialValue(const AIBlackboardKeyDesc& desc)
-	{
-		switch (desc.type)
-		{
-		case EAIBlackboardType::Bool: return desc.boolValue;
-		case EAIBlackboardType::Int: return desc.intValue;
-		case EAIBlackboardType::Float: return desc.floatValue;
-		case EAIBlackboardType::Vec3: return desc.vec3Value;
-		case EAIBlackboardType::Entity: break;
-		}
-		return static_cast<entt::entity>(entt::null);
-	}
-
-	std::filesystem::path ResolveAssetPath(const std::string& filePath)
-	{
-		const auto path = Utf8ToPath(filePath);
-		if (!PlatformPath::IsVirtualUri(path.wstring()))
-		{
-			const auto projectRelative = PlatformPath::ResolveProjectRelative(path);
-			if (PakMountManager::Get().ExistsOrOnDisk(projectRelative))
-				return projectRelative;
-		}
-		return PlatformPath::ResolveUri(path);
-	}
 }
 
 bool AIDecisionTypeRegistry::RegisterTask(const std::string& type, TaskFactory factory)
@@ -128,59 +98,12 @@ std::unique_ptr<AICondition> AIDecisionTypeRegistry::CreateCondition(const AICon
 
 bool AIStateMachineAsset::SaveToFile(const std::string& filePath) const
 {
-	const auto& refl = ReflectionRegistry::Get();
-	const auto* type = refl.GetRegistry().FindType<AIStateMachineAsset>();
-	if (!type)
-	{
-		BAM_LOG(Error, "Engine", "AI", "Reflection type not found for AIStateMachineAsset.");
-		return false;
-	}
-	const auto path = Utf8ToPath(filePath);
-	const auto resolvedPath = PlatformPath::IsVirtualUri(filePath) ? PlatformPath::ResolveUri(path) : PlatformPath::ResolveProjectRelative(path);
-	archive::JsonArchive ar;
-	const auto writeRes = archive_reflection::WriteObject(ar, AssetArchiveKey, *type, reflection::ObjectView::From(*this), &refl.GetRegistry(), &refl.GetPropertyCodecs());
-	if (!writeRes)
-	{
-		BAM_LOG(Error, "Engine", "AI", "AI state machine write failed: code={}, field={}", static_cast<int>(writeRes.Code), writeRes.Field);
-		return false;
-	}
-	const auto saveRes = ar.SaveToFile(resolvedPath);
-	if (!saveRes)
-	{
-		BAM_LOG(Error, "Engine", "AI", "AI state machine save failed: code={}, field={}, path={}", static_cast<int>(saveRes.Code), saveRes.Field, Unicode::WideToUtf8(resolvedPath.wstring()));
-		return false;
-	}
-	return true;
+	return AIDecisionAssetIO::Save(*this, AssetArchiveKey, filePath);
 }
 
 bool AIStateMachineAsset::LoadFromFile(const std::string& filePath)
 {
-	const auto resolvedPath = ResolveAssetPath(filePath);
-	archive::JsonArchive ar;
-	const auto loadRes = PakMountManager::Get().LoadArchiveWithFallback(ar, resolvedPath);
-	if (!loadRes)
-	{
-		BAM_LOG(Error, "Engine", "AI", "AI state machine load failed: code={}, field={}, reference='{}', resolved='{}'",
-			static_cast<int>(loadRes.Code), loadRes.Field, filePath, Unicode::WideToUtf8(resolvedPath.wstring()));
-		return false;
-	}
-	const auto& refl = ReflectionRegistry::Get();
-	const auto* type = refl.GetRegistry().FindType<AIStateMachineAsset>();
-	if (!type)
-	{
-		BAM_LOG(Error, "Engine", "AI", "Reflection type not found for AIStateMachineAsset.");
-		return false;
-	}
-	// 실패 시 기존 내용을 보존하도록 임시 객체에 읽는다.
-	AIStateMachineAsset temp;
-	const auto readRes = archive_reflection::ReadObject(ar, AssetArchiveKey, *type, temp, &refl.GetRegistry(), &refl.GetPropertyCodecs());
-	if (!readRes)
-	{
-		BAM_LOG(Error, "Engine", "AI", "AI state machine read failed: code={}, field={}, reference='{}'", static_cast<int>(readRes.Code), readRes.Field, filePath);
-		return false;
-	}
-	*this = std::move(temp);
-	return true;
+	return AIDecisionAssetIO::Load(*this, AssetArchiveKey, filePath);
 }
 
 std::unique_ptr<AIStateMachine> AIStateMachineAsset::Instantiate(AIBlackboard& blackboard, std::string& error) const
@@ -196,13 +119,9 @@ std::unique_ptr<AIStateMachine> AIStateMachineAsset::Instantiate(AIBlackboard& b
 		return nullptr;
 	}
 
-	for (const AIBlackboardKeyDesc& key : blackboardKeys)
+	if (!AIDecisionAssetIO::AddBlackboardKeys(blackboardKeys, blackboard, error))
 	{
-		if (!blackboard.AddKey(key.name, MakeInitialValue(key)))
-		{
-			error = std::format("blackboard key '{}' is empty or duplicated", key.name);
-			return nullptr;
-		}
+		return nullptr;
 	}
 
 	auto machine = std::make_unique<AIStateMachine>();

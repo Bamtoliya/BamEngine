@@ -47,6 +47,21 @@ This document tracks implementation details, architectural decisions, and techni
 - **3단계(로비·세션 흐름)**: `PacketHeader.h`에 `LobbyState(20)`·`LobbySetReady(21)`·`LobbySceneChange(22)`를 추가하고, `NetworkSystem`에 `NetworkLobbyPlayer`, `AddOrUpdateLobbyPlayer`, `RemoveLobbyPlayer`, `SetLobbyPlayerReady`, `AreAllLobbyPlayersReady`, `BroadcastLobbyState`, `BroadcastSceneChange` 및 콜백(`SetOnLobbyStateChanged`, `SetOnSceneChangeRequested`)을 신뢰성 채널 기반으로 연결했다.
 - **검증 상태**: 사용자 `Engine`/`Editor`/`NetworkRpcCheck` 빌드 및 `NetworkRpcCheck` 통과 확인 완료. 실제 다중 프로세스 간 컴포넌트 델타·예측 보정·로비 씬 전환 연동은 실환경 검증 범위다.
 
+### [2026-12-05] AI 의사결정 B2 (Behavior Tree 에셋·컨트롤러 연결·실행 경로 표시)
+
+- 설계: [AIDecisionPlan.md](AIDecisionPlan.md) 2.6절 "B2 BT 에셋 구현".
+- `AIBehaviorTreeAsset`(`.bamaibt.json`, 루트 키 `AIBehaviorTree`, `schemaVersion` 1): 노드 목록(`AIBTNodeDesc`)에 부모 이름을 적고 목록 순서가 자식 우선순위다. Task·Condition은 FSM의 `AITaskDesc`·`AIConditionDesc`와 `AIDecisionTypeRegistry`를 그대로 쓴다.
+- `AIDecisionAssetIO.h`(Private): FSM·BT 에셋 저장·로드·Blackboard 키 생성을 공용화했다. FSM 동작은 같고 로그 문구만 "AI decision asset"으로 바뀌었다.
+- `AIBehaviorTree`: `EAIBTNodeType`을 리플렉션 enum으로 등록하고 `GetParent()`를 추가했다(실행 경로 표시용).
+- 컨트롤러: `AIControllerRuntime`에 `tree`를 추가했다. `decisionAssetPath` 확장자로 FSM/BT를 고르며(`IsAIBehaviorTreeAssetPath`), `AIDecisionSystem::AssignBehaviorTree`와 `AssignStateMachine`은 연결 전에 다른 쪽을 Stop 후 제거한다.
+- FSM `AIStateDesc`·BT `AIBTNodeDesc`에 `editorPosition`(`vec2`, `ALLOW_MISSING`)을 추가했다. 기존 `.bamaifsm.json`은 그대로 읽힌다.
+- 에디터: 인스펙터 피커가 두 확장자를 받고 인스턴스를 만들 수 없는 에셋을 거부한다. PIE 중 BT는 "실행 경로: Root > HasTarget > Chase" 형식으로 표시한다. 콘텐츠 브라우저에 `.bamaibt.json`(AI BT) 항목을 추가했다.
+- 로캘(CSV만 수정): `AIController.ExecutionPath` 추가, `AIController.NotRunning`·`PROP_AI_DECISION_ASSET` 문구를 FSM·BT 공용으로 변경.
+- 샘플: [Samples/PatrolChase_Sample.bamaibt.json](Samples/PatrolChase_Sample.bamaibt.json). Test 프로젝트 `Samples/AI/PatrolChase.bamaibt.json`과 `AIDecisionLab` 씬 `BT Enemy`(Id 11, 시작 (9, 0, -9)).
+- `AIDecisionCheck`: FSM 위치 왕복 확인 추가, `BehaviorTree asset round trip`·`BehaviorTree asset validation`·`Controller behavior tree asset` 추가.
+- **검증 상태**: 사용자가 빌드(리플렉션 코드 생성 포함), `AIDecisionCheck` 통과, Lab 씬 PIE에서 BT 적 순찰·추적·복귀, 인스펙터 실행 경로 표시, 기존 FSM 적 동작을 확인했다.
+- 남은 제약: 엔티티마다 에셋 파일을 읽는다(경로별 캐시 없음, A4와 같음).
+
 ### [2026-12-05] 그래프 편집기 공통 단축키 G2 (NodeGraph 상위 문맥)
 
 - 설계와 비교 근거: [GraphEditorCommonPlan.md](GraphEditorCommonPlan.md) 4절 "G2 설계와 구현 결과".
@@ -55,7 +70,7 @@ This document tracks implementation details, architectural decisions, and techni
 - `EditorActionRegistry.cpp`: 정렬 6·복제·삭제·주석·화면 맞춤(`Graph.ResetView` 새로 추가)을 NodeGraph에 한 번 등록하고 편집기별 중복 액션 12개와 `Viewport.Focus`의 그래프 분기를 지웠다. 메뉴·툴바·힌트를 공용 ID로 바꿨다.
 - 동작 변경: Animator 포커스 중 Ctrl+D·C가 전역 액션으로 넘어가지 않는다. Material 정렬 단축키 추가. 편집기별로 저장했던 `Animator.*`·`MaterialEditor.*` 단축키 설정은 무시된다.
 - 계획 변경: 실행 대상을 `ImGuiManager` 포커스 패널 대신 마지막으로 포커스된 그래프 편집기로 정했다(우클릭 메뉴 팝업이 포커스를 가져가기 때문).
-- **검증 상태**: 미검증. 사용자 실행 대기: Editor·`ShortcutManagerCheck` 빌드와 CTest, 세 편집기 실환경 단축키 확인.
+- **검증 상태**: 사용자가 Editor 빌드, `ShortcutManagerCheck` 통과, 세 편집기 실환경 단축키 동작을 확인했다(커밋 `194ba8b6`).
 
 ### [2026-12-05] G1 후속: MaterialEditor·AnimatorGraphPanel 정렬 Undo 수정
 

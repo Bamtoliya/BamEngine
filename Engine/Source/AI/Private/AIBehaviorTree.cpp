@@ -60,6 +60,7 @@ namespace Engine
 		}
 
 		const auto index = static_cast<AIBTNodeIndex>(m_Nodes.size());
+		node.parent = parent;
 		m_Nodes.push_back(std::move(node));
 		if (parent != AIInvalidBTNode)
 		{
@@ -95,6 +96,11 @@ namespace Engine
 	std::string_view AIBehaviorTree::GetNodeName(AIBTNodeIndex node) const
 	{
 		return IsValidNode(node) ? std::string_view(m_Nodes[node].name) : std::string_view();
+	}
+
+	AIBTNodeIndex AIBehaviorTree::GetParent(AIBTNodeIndex node) const
+	{
+		return IsValidNode(node) ? m_Nodes[node].parent : AIInvalidBTNode;
 	}
 
 	bool AIBehaviorTree::IsValidNode(AIBTNodeIndex node) const
