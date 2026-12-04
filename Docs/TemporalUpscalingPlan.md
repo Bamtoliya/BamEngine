@@ -73,4 +73,4 @@ flowchart LR
 - [x] **Phase 1**: `TemporalUpscaling.h`, `TemporalAA.h` 동적 Jitter 확장, `TemporalUpscalingCheck` CTest 통과 (2026-12-05 사용자 빌드·통과 확인)
 - [x] **Phase 2**: 동적 Jitter Phase + `ViewportDeferredPipeline` 내부 해상도 스케일링 + `SceneViewportPanel` 업스케일링 품질 프리셋 UI (`Native`/`Quality`/`Balanced`/`Performance`/`UltraPerformance`) — 2026-12-05 사용자 빌드·테스트·GPU 프레임 시간 단축 및 화면 정상 확인
 - [ ] **Phase 3**: AMD FSR DX12 통합, Reactive Mask 고스팅 비교, 1080p→4K 성능 계측
-- [ ] **Phase 4**: DLSS 선택적 플러그인 및 미지원 환경 자동 폴백 검증
+- [x] **Phase 4 (부분)**: `DynamicResolutionController` (`TotalGPUTimeMs` EMA + 히스테리시스·쿨다운) 및 `UpscalerFactory::QueryUpscalerSupport()`, 뷰포트 `동적 해상도 (자동)` + 목표 60/90/120 FPS UI — 2026-12-05 사용자 빌드·테스트·실환경 확인 / DLSS 선택적 플러그인 대기

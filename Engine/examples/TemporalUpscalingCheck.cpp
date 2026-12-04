@@ -1,3 +1,4 @@
+#include "DynamicResolution.h"
 #include "TemporalAA.h"
 #include "TemporalUpscaling.h"
 
@@ -85,6 +86,32 @@ namespace
 
         return true;
     }
+    bool TestDynamicResolutionController()
+    {
+        using namespace Engine;
+        DynamicResolutionConfig cfg{};
+        cfg.TargetFrameTimeMs = 16.67f;
+        cfg.CooldownFrames = 3u;
+        cfg.EmaAlpha = 1.0f; // deterministic immediate step for unit test
+        DynamicResolutionController ctrl(cfg);
+
+        // Over budget -> should step down after cooldown
+        bool changed = false;
+        for (int i = 0; i < 3; ++i)
+            changed = ctrl.Update(20.0f);
+        if (!Expect(changed && ctrl.GetCurrentScale() < 1.0f, "Dynamic resolution should scale down when over GPU budget"))
+            return false;
+
+        // Well under budget -> should step back up after cooldown
+        const float lowered = ctrl.GetCurrentScale();
+        changed = false;
+        for (int i = 0; i < 3; ++i)
+            changed = ctrl.Update(8.0f);
+        if (!Expect(changed && ctrl.GetCurrentScale() > lowered, "Dynamic resolution should scale up when under GPU budget"))
+            return false;
+
+        return true;
+    }
 }
 
 int main()
@@ -92,6 +119,7 @@ int main()
     if (!TestResolutions()) return 1;
     if (!TestJitterPhasesAndMipBias()) return 1;
     if (!TestFallbackPolicy()) return 1;
+    if (!TestDynamicResolutionController()) return 1;
     std::cout << "TemporalUpscalingCheck passed.\n";
     return 0;
 }

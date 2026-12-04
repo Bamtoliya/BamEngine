@@ -90,3 +90,7 @@ GraphicsSettings,UpscalingPerformance,Performance (50%),성능 (50%)
 GraphicsSettings,UpscalingUltraPerformance,Ultra Performance (33%),초고성능 (33%)
 GraphicsSettings,UpscalingResolutionFormat,Render %ux%u -> Display %ux%u,렌더 %ux%u -> 출력 %ux%u
 GraphicsSettings,UpscalingSharpness,Sharpness,샤프닝
+GraphicsSettings,DynamicResolution,Dynamic Resolution (Auto),동적 해상도 (자동)
+GraphicsSettings,DynamicRes60,Target 60 FPS,목표 60 FPS
+GraphicsSettings,DynamicRes90,Target 90 FPS,목표 90 FPS
+GraphicsSettings,DynamicRes120,Target 120 FPS,목표 120 FPS

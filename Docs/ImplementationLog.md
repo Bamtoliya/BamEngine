@@ -2,6 +2,11 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-05] Temporal Upscaling 동적 해상도(Dynamic Resolution) 및 업스케일러 지원 조회 계층 추가
+
+- `Engine/Source/Render/Pipeline/Public/DynamicResolution.h` (`DynamicResolutionController`: `TotalGPUTimeMs` EMA, 95%/75% 히스테리시스, 15프레임 쿨다운, `[50%, 100%]` 클램프) 및 `UpscalerFactory.h` (`QueryUpscalerSupport`)를 구현했다.
+- `ViewportDeferredPipeline`과 `SceneViewportPanel`에 `동적 해상도 (자동)` 토글 및 목표 60/90/120 FPS 선택(`Editor.GraphicsSettings.csv`)을 추가했고, `TemporalUpscalingCheck`에 `TestDynamicResolutionController()`를 추가해 사용자 빌드·CTest·실환경 확인을 완료했다.
+
 ### [2026-12-05] `NetworkRpcCheck` 로컬루프백 UDP 통합 검증 5종(Step 5~9) 추가 및 Release 통과
 
 - `Engine/examples/NetworkRpcCheck.cpp`에 서버·클라이언트 `NetworkSystem` 2개를 실제 로컬루프백 UDP 소켓(`127.0.0.1`)으로 3-Way 핸드셰이크(양측 `Connected` 확정) 후 검증하는 5개 통합 테스트를 추가했다:
@@ -30,6 +35,16 @@ This document tracks implementation details, architectural decisions, and techni
 - **2단계(클라이언트 예측 실연동)**: `PacketHeader.h`에 `ClientMoveInput(15)`·`ServerMoveSnapshot(16)`을 추가하고, `NetworkSystem`에 `SubmitPredictedMoveInput`, `HandleClientMoveInput`, `HandleServerMoveSnapshot`을 구현해 `NetworkPredictionBuffer::Reconcile` 기반 오차 보정(`0.05m` 임계값)을 연결했다.
 - **3단계(로비·세션 흐름)**: `PacketHeader.h`에 `LobbyState(20)`·`LobbySetReady(21)`·`LobbySceneChange(22)`를 추가하고, `NetworkSystem`에 `NetworkLobbyPlayer`, `AddOrUpdateLobbyPlayer`, `RemoveLobbyPlayer`, `SetLobbyPlayerReady`, `AreAllLobbyPlayersReady`, `BroadcastLobbyState`, `BroadcastSceneChange` 및 콜백(`SetOnLobbyStateChanged`, `SetOnSceneChangeRequested`)을 신뢰성 채널 기반으로 연결했다.
 - **검증 상태**: 사용자 `Engine`/`Editor`/`NetworkRpcCheck` 빌드 및 `NetworkRpcCheck` 통과 확인 완료. 실제 다중 프로세스 간 컴포넌트 델타·예측 보정·로비 씬 전환 연동은 실환경 검증 범위다.
+
+### [2026-12-05] 그래프 편집기 공용 층 G1 (GraphCommon L1)
+
+- 계획: [GraphEditorCommonPlan.md](GraphEditorCommonPlan.md) G1. 착수 시 본문 비교로 범위를 조정했다(화면 맞춤 공용화 제외, 툴바는 G2로 이동).
+- 새 폴더 `Editor/Source/ImGui/GraphCommon`: `GraphLayout.h`(노드 맞춤·균등 배치·주석 경계, glm 헤더 전용), `GraphCanvas.h/.cpp`(컨텍스트 범위 RAII, 선택 ID 읽기, 노드 사각형 읽기, 정렬 하위 메뉴).
+- GraphPanel·MaterialEditor·AnimatorGraphPanel이 같은 정렬 계산·정렬 메뉴·컨텍스트 범위를 쓴다. GraphPanel·Material은 주석 경계와 선택 읽기도 공용 함수로 바꿨다.
+- 동작 변경: MaterialEditor 노드 우클릭 메뉴에 정렬(6방향)이 생겼다. 기존 Material 정렬 함수는 호출되지 않았고 좌·상단만 지원했다. Animator 정렬은 위치가 실제로 바뀐 경우에만 편집 이력을 남긴다.
+- 검사: `GraphLayoutCheck`(Editor Checks) 추가.
+- 편집 도구로 `GraphPanelNodeEditor.cpp`의 줄바꿈이 한때 LF로 바뀌었다가 CRLF로 되돌렸다.
+- **검증 상태**: 미검증. 사용자 실행 대기: `cmake --build --preset x64-ninja-debug --target Editor GraphLayoutCheck`, `ctest --test-dir out/build/x64-ninja-debug -R "^(GraphLayoutCheck|GraphPaletteCheck|ShortcutManagerCheck)$" --output-on-failure`. 실환경 정렬·주석·Undo 확인 필요.
 
 ### [2026-12-05] AI 의사결정 B1: Behavior Tree 런타임(코드 정의)
 
@@ -133,6 +148,12 @@ This document tracks implementation details, architectural decisions, and techni
 - `DeferredProfilePasses`에 `SetRenderGraphExecutionEnabled`/`IsRenderGraphExecutionEnabled` A/B 토글(기본값 `false`), `ExecutePassPreBarriers()`, `SyncTransientPool()` 브리지 API를 추가했다.
 - `RenderGraphViewerPanel` 상단 요약 바에 `RG 실행 (A/B)` 토글 체크박스와 `Editor.RenderGraphViewer.csv` 로캘 키를 추가했고, `audit_localization.py --strict` 0건 통과 및 사용자 빌드·토글 전환 안정성을 확인했다.
 - **미전환 범위(후속)**: 현재 단계는 A/B 토글과 브리지 API 구축까지이며, `Renderer::Render()` 패스 실행 루프에서 기존 `BeginRenderPass` 암묵 전이를 대체해 `ExecutePassPreBarriers()`/`SyncTransientPool()`을 매 프레임 직접 호출하는 교체 작업은 후속 단계다.
+
+### [2026-12-05] Landscape 근경 풀 카드와 잎 재질
+
+- 로컬 `EnvironmentLandscapeGrassDetailReference`와 `EnvironmentLandscapeGrassDetail`을 구성했다. 저장된 지표면 높이에 맞춰 근접 카메라를 올리고 태양 방향을 기준으로 역광 카메라를 추가했다. 두 씬의 높이·스플랫·광원·풀 배치 규칙은 동일하다.
+- 적용 씬은 Meadow와 Woodland 모두에 같은 `BentCluster` 카드와 `MeadowGrassDetail` 재질을 사용한다. 폭과 굽힘을 달리한 잎의 512px 알파·접선 노멀을 만들고 양면 Masked·Subsurface로 설정했다. 뿌리 블렌딩·바람·마스킹 그림자는 기존 경로를 사용한다.
+- 정적 검사에서 카메라·광원·페인팅 일치, 에셋 참조, 뿌리 마스크, 노멀 길이와 역광 방향을 확인했다. Editor의 잎 실루엣, 역광 투과, 접촉 그림자와 카메라 이동 중 깜빡임은 미확인이다.
 
 ### [2026-12-05] Landscape 흙·잔디 경계 밀도 전환
 

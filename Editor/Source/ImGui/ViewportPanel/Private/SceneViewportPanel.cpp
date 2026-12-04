@@ -1022,6 +1022,20 @@ void SceneViewportPanel::DrawRenderPassMenu()
 					m_Pipeline.SetUpscalingQuality(quality);
 			}
 			ImGui::Separator();
+			bool dynRes = m_Pipeline.IsDynamicResolutionEnabled();
+			if (ImGui::MenuItem(LOCAL_LABEL("GraphicsSettings.DynamicResolution").c_str(), nullptr, dynRes))
+				m_Pipeline.SetDynamicResolutionEnabled(!dynRes);
+			if (m_Pipeline.IsDynamicResolutionEnabled())
+			{
+				const float currentTarget = m_Pipeline.GetDynamicResolutionTargetFPS();
+				if (ImGui::MenuItem(LOCAL_LABEL("GraphicsSettings.DynamicRes60").c_str(), nullptr, currentTarget < 75.0f))
+					m_Pipeline.SetDynamicResolutionTargetFPS(60.0f);
+				if (ImGui::MenuItem(LOCAL_LABEL("GraphicsSettings.DynamicRes90").c_str(), nullptr, currentTarget >= 75.0f && currentTarget < 105.0f))
+					m_Pipeline.SetDynamicResolutionTargetFPS(90.0f);
+				if (ImGui::MenuItem(LOCAL_LABEL("GraphicsSettings.DynamicRes120").c_str(), nullptr, currentTarget >= 105.0f))
+					m_Pipeline.SetDynamicResolutionTargetFPS(120.0f);
+			}
+			ImGui::Separator();
 			float sharpness = m_Pipeline.GetUpscalingSharpness();
 			ImGui::SetNextItemWidth(160.0f);
 			if (ImGui::SliderFloat(LOCAL_LABEL("GraphicsSettings.UpscalingSharpness").c_str(), &sharpness, 0.0f, 1.0f, "%.2f"))

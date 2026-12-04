@@ -233,9 +233,21 @@ void ViewportDeferredPipeline::RegisterRenderPasses()
 
 void ViewportDeferredPipeline::SetUpscalingQuality(Engine::EUpscalingQuality quality)
 {
-	if (m_UpscalingQuality == quality)
+	if (m_UpscalingQuality == quality && !m_DynamicResolutionEnabled)
 		return;
 	m_UpscalingQuality = quality;
+	m_DynamicResolutionEnabled = false;
+	m_DynamicResolution.Reset();
+	if (m_DisplayWidth > 0 && m_DisplayHeight > 0)
+		(void)Resize(m_DisplayWidth, m_DisplayHeight);
+}
+
+void ViewportDeferredPipeline::SetDynamicResolutionEnabled(bool enabled)
+{
+	if (m_DynamicResolutionEnabled == enabled)
+		return;
+	m_DynamicResolutionEnabled = enabled;
+	m_DynamicResolution.Reset();
 	if (m_DisplayWidth > 0 && m_DisplayHeight > 0)
 		(void)Resize(m_DisplayWidth, m_DisplayHeight);
 }
@@ -247,7 +259,9 @@ EResult ViewportDeferredPipeline::Resize(uint32 width, uint32 height)
 
 	m_DisplayWidth = width;
 	m_DisplayHeight = height;
-	const auto scaled = Engine::ComputeRenderResolution(width, height, m_UpscalingQuality);
+	const auto scaled = m_DynamicResolutionEnabled
+		? Engine::ComputeRenderResolution(width, height, Engine::EUpscalingQuality::Custom, m_DynamicResolution.GetCurrentScale())
+		: Engine::ComputeRenderResolution(width, height, m_UpscalingQuality);
 	const uint32 renderWidth = scaled.RenderWidth > 0 ? scaled.RenderWidth : width;
 	const uint32 renderHeight = scaled.RenderHeight > 0 ? scaled.RenderHeight : height;
 
@@ -307,11 +321,24 @@ void ViewportDeferredPipeline::Submit(const CameraBuffer& cameraBuffer, Engine::
 	}
 	m_SceneRenderer.SetRaytracedShadowOverrides(overrides);
 	m_SceneRenderer.SetRaytracedReflectionOverrides(reflectionOverrides);
+	if (m_DynamicResolutionEnabled && Engine::Renderer::IsCreated() && Engine::Renderer::Get().GetRHI())
+	{
+		const auto& lastMetrics = Engine::Renderer::Get().GetRHI()->GetLastFrameMetrics();
+		if (lastMetrics.Available && m_DynamicResolution.Update(lastMetrics.TotalGPUTimeMs))
+		{
+			if (m_DisplayWidth > 0 && m_DisplayHeight > 0)
+				(void)Resize(m_DisplayWidth, m_DisplayHeight);
+		}
+	}
+
 	m_EffectiveAntiAliasingMode = Engine::ResolveAntiAliasingMode(projectAA, graphicsAA, m_AntiAliasingMode);
+	const bool isUpscalingActive = m_DynamicResolutionEnabled
+		? (m_DynamicResolution.GetCurrentScale() < 0.999f)
+		: (m_UpscalingQuality != Engine::EUpscalingQuality::Native);
 	const bool forceTemporalForUpscaling =
-		(m_UpscalingQuality != Engine::EUpscalingQuality::Native) && (m_AntiAliasingMode == Engine::EAntiAliasingMode::Inherit);
+		isUpscalingActive && (m_AntiAliasingMode == Engine::EAntiAliasingMode::Inherit);
 	m_SceneRenderer.SetTemporalAAEnabled(m_EffectiveAntiAliasingMode == Engine::EAntiAliasingMode::TAA || forceTemporalForUpscaling);
-	m_SceneRenderer.SetUpscalingSharpness(m_UpscalingQuality == Engine::EUpscalingQuality::Native ? 0.0f : m_UpscalingSharpness);
+	m_SceneRenderer.SetUpscalingSharpness(isUpscalingActive ? m_UpscalingSharpness : 0.0f);
 	m_SceneRenderer.SetAmbientOcclusionOverrides(occlusionOverrides);
 	m_SceneRenderer.SetProbeGIOverrides(probeGIOverrides);
 	m_SceneRenderer.SetOrderIndependentTransparency(m_OrderIndependentTransparency);
