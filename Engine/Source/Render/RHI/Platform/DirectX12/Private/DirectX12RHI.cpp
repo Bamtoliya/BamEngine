@@ -2942,6 +2942,94 @@ EResult DirectX12RHI::BindAccelerationStructure(RHIAccelerationStructure* topLev
     m_ComputeAccelerationStructureSlot = topLevel ? slot : UINT32_MAX;
     return EResult::Success;
 }
+static D3D12_RESOURCE_STATES ToD3D12ResourceState(RHI::ERHIResourceState state) noexcept
+{
+    switch (state)
+    {
+    case RHI::ERHIResourceState::Common:           return D3D12_RESOURCE_STATE_COMMON;
+    case RHI::ERHIResourceState::RenderTarget:     return D3D12_RESOURCE_STATE_RENDER_TARGET;
+    case RHI::ERHIResourceState::DepthWrite:       return D3D12_RESOURCE_STATE_DEPTH_WRITE;
+    case RHI::ERHIResourceState::DepthRead:        return D3D12_RESOURCE_STATE_DEPTH_READ;
+    case RHI::ERHIResourceState::ShaderResource:   return D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE | D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
+    case RHI::ERHIResourceState::UnorderedAccess:  return D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
+    case RHI::ERHIResourceState::CopySource:       return D3D12_RESOURCE_STATE_COPY_SOURCE;
+    case RHI::ERHIResourceState::CopyDest:         return D3D12_RESOURCE_STATE_COPY_DEST;
+    case RHI::ERHIResourceState::IndirectArgument: return D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT;
+    case RHI::ERHIResourceState::Present:          return D3D12_RESOURCE_STATE_PRESENT;
+    default:                                       return D3D12_RESOURCE_STATE_COMMON;
+    }
+}
+
+EResult DirectX12RHI::ResourceBarriers(const RHIResourceBarrier* barriers, uint32 count)
+{
+    if (count == 0)
+        return EResult::Success;
+    if (!m_CommandList || !m_FrameRecording || !barriers)
+        return EResult::Fail;
+
+    std::vector<D3D12_RESOURCE_BARRIER> nativeBarriers;
+    nativeBarriers.reserve(count);
+
+    for (uint32 i = 0; i < count; ++i)
+    {
+        const auto& req = barriers[i];
+        if (req.isUAV)
+        {
+            ID3D12Resource* resource = nullptr;
+            if (req.texture)
+                resource = static_cast<ID3D12Resource*>(req.texture->GetNativeHandle());
+            else if (req.buffer)
+                resource = static_cast<ID3D12Resource*>(req.buffer->GetNativeHandle());
+
+            D3D12_RESOURCE_BARRIER uavBarrier = {};
+            uavBarrier.Type = D3D12_RESOURCE_BARRIER_TYPE_UAV;
+            uavBarrier.UAV.pResource = resource;
+            nativeBarriers.push_back(uavBarrier);
+            continue;
+        }
+
+        const D3D12_RESOURCE_STATES targetState = ToD3D12ResourceState(req.targetState);
+        if (req.texture && req.texture->GetNativeHandle())
+        {
+            auto* dxTex = static_cast<DirectX12Texture*>(req.texture);
+            const D3D12_RESOURCE_STATES currentState = dxTex->GetCurrentState();
+            if (currentState != targetState)
+            {
+                D3D12_RESOURCE_BARRIER trans = {};
+                trans.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+                trans.Transition.pResource = static_cast<ID3D12Resource*>(req.texture->GetNativeHandle());
+                trans.Transition.StateBefore = currentState;
+                trans.Transition.StateAfter = targetState;
+                trans.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+                nativeBarriers.push_back(trans);
+                dxTex->SetCurrentState(targetState);
+            }
+        }
+        else if (req.buffer && req.buffer->GetNativeHandle())
+        {
+            auto* dxBuf = static_cast<DirectX12Buffer*>(req.buffer);
+            const D3D12_RESOURCE_STATES currentState = dxBuf->GetCurrentState();
+            if (currentState != targetState)
+            {
+                D3D12_RESOURCE_BARRIER trans = {};
+                trans.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+                trans.Transition.pResource = static_cast<ID3D12Resource*>(req.buffer->GetNativeHandle());
+                trans.Transition.StateBefore = currentState;
+                trans.Transition.StateAfter = targetState;
+                trans.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+                nativeBarriers.push_back(trans);
+                dxBuf->SetCurrentState(targetState);
+                MarkBufferStateRecordedThisFrame(req.buffer);
+            }
+        }
+    }
+
+    if (!nativeBarriers.empty())
+        m_CommandList->ResourceBarrier(static_cast<UINT>(nativeBarriers.size()), nativeBarriers.data());
+
+    return EResult::Success;
+}
+
 EResult DirectX12RHI::ResourceBarrierUAV(RHITexture* texture)
 {
     if (!m_CommandList || !m_FrameRecording || !texture)

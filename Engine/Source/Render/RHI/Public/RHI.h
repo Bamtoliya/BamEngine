@@ -165,6 +165,29 @@ public:
 
 #pragma region Compute
 public:
+    enum class ERHIResourceState : uint32
+    {
+        Common = 0,
+        RenderTarget,
+        DepthWrite,
+        DepthRead,
+        ShaderResource,
+        UnorderedAccess,
+        CopySource,
+        CopyDest,
+        IndirectArgument,
+        Present
+    };
+
+    struct RHIResourceBarrier
+    {
+        RHITexture* texture = nullptr;
+        RHIBuffer* buffer = nullptr;
+        ERHIResourceState targetState = ERHIResourceState::Common;
+        bool isUAV = false;
+    };
+
+    virtual EResult ResourceBarriers(const RHIResourceBarrier* barriers, uint32 count) { return EResult::NotImplemented; }
     virtual EResult Dispatch(uint32 threadGroupCountX, uint32 threadGroupCountY, uint32 threadGroupCountZ) { return EResult::NotImplemented; }
     virtual EResult ResourceBarrierUAV(RHIBuffer* buffer) { return EResult::NotImplemented; }
     // 같은 텍스처를 연속된 Dispatch가 쓰고 읽을 때 사이에 기록한다. SRV로 읽기 전환은 바인딩 시 자동으로 처리된다.

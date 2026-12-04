@@ -148,6 +148,7 @@ public:
 
 #pragma region Compute
 public:
+	EResult ResourceBarriers(const RHIResourceBarrier* barriers, uint32 count) override;
 	EResult Dispatch(uint32 threadGroupCountX, uint32 threadGroupCountY, uint32 threadGroupCountZ) override;
 	EResult ResourceBarrierUAV(RHIBuffer* buffer) override;
 	EResult ResourceBarrierUAV(RHITexture* texture) override;

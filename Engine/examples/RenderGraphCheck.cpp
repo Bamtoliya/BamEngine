@@ -1,4 +1,5 @@
 #include "RenderGraph.h"
+#include "RenderPipelineGraphAdapter.h"
 
 #include <iostream>
 #include <string>
@@ -198,6 +199,55 @@ namespace
 
         return true;
     }
+    bool TestProfileAdapter()
+    {
+        using namespace Engine;
+        RenderPipelineProfile profile;
+        profile.Passes = {
+            RenderPipelinePassProfile{ "Shadow", "DirectionalShadow", {}, 4096 },
+            RenderPipelinePassProfile{ "PointShadow", "PointShadow", {}, 1024 },
+            RenderPipelinePassProfile{ "Geometry", "GBuffer", {}, std::nullopt },
+            RenderPipelinePassProfile{ "Lighting", "DeferredLighting", {
+                { "GBuffer", "Geometry.GBuffer" },
+                { "DirectionalShadow", "Shadow.Depth" },
+                { "PointShadow", "PointShadow.Depth" }
+            }, std::nullopt },
+            RenderPipelinePassProfile{ "Opaque", "ForwardOpaque", {
+                { "Color", "Lighting.HdrColor" },
+                { "Depth", "Geometry.Depth" }
+            }, std::nullopt },
+            RenderPipelinePassProfile{ "Transparent", "ForwardTransparent", {
+                { "Color", "Opaque.Color" },
+                { "Depth", "Opaque.Depth" }
+            }, std::nullopt },
+            RenderPipelinePassProfile{ "PostProcess", "ScenePostProcess", {
+                { "Color", "Transparent.Color" }
+            }, std::nullopt }
+        };
+        profile.Output = "PostProcess.Color";
+
+        RenderGraph rg;
+        std::vector<std::string> ran;
+        std::unordered_map<std::string, RenderGraph::ExecuteCallback> cbs;
+        for (const auto& p : profile.Passes)
+            cbs[p.Id] = [&, id = p.Id](const RGPassContext&) { ran.push_back(id); };
+
+        const auto buildRes = BuildRenderGraphFromProfile(profile, 1920, 1080, rg, cbs);
+        if (!Expect(static_cast<bool>(buildRes), "Profile adapter should build graph: " + buildRes.ErrorMessage))
+            return false;
+
+        const auto compileRes = rg.Compile();
+        if (!Expect(static_cast<bool>(compileRes), "Adapted profile graph should compile: " + compileRes.ErrorMessage))
+            return false;
+
+        const auto& snap = rg.GetDebugSnapshot();
+        if (!Expect(snap.ExecutionOrder.size() == 7, "All 7 Deferred profile passes should survive"))
+            return false;
+
+        rg.Execute();
+        return Expect(ran.size() == 7 && ran.front() == "Shadow" && ran.back() == "PostProcess",
+            "Adapted profile should execute from Shadow to PostProcess");
+    }
 }
 
 int main()
@@ -205,6 +255,7 @@ int main()
     if (!TestDeferredGraphAndBarriers()) return 1;
     if (!TestUavBarrierAndNeverCull()) return 1;
     if (!TestValidationErrors()) return 1;
+    if (!TestProfileAdapter()) return 1;
     std::cout << "RenderGraphCheck passed.\n";
     return 0;
 }
