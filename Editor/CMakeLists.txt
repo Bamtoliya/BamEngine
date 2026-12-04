@@ -63,7 +63,9 @@ add_subdirectory(Plugins)
 # ==============================================================================
 set_source_files_properties(
     "${EDITOR_SOURCE_DIR}/AssetManager/Private/StbImageImpl.cpp"
-    PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON
+    PROPERTIES
+        SKIP_UNITY_BUILD_INCLUSION ON
+        SKIP_PRECOMPILE_HEADERS ON
 )
 
 set_target_properties(Editor PROPERTIES
@@ -74,8 +76,6 @@ set_target_properties(Editor PROPERTIES
 
 if(MSVC)
     target_compile_options(Editor PRIVATE
-        $<$<CONFIG:Debug>:/ZI>
-        $<$<CONFIG:Debug>:/FS>
         /Zc:preprocessor
         /utf-8
         /MP
@@ -89,6 +89,8 @@ endif()
 # ==============================================================================
 # 5. Target Includes & Linking
 # ==============================================================================
+target_precompile_headers(Editor PRIVATE "${EDITOR_SOURCE_DIR}/Editor_Includes.h")
+
 target_include_directories(Editor
     PUBLIC
         ${EDITOR_PUBLIC_INCLUDE_DIRS}
