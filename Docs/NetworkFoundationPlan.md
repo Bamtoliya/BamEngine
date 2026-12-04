@@ -244,4 +244,4 @@ namespace Engine
 - [x] **다중 세션 관리:** 복수의 클라이언트가 접속하고 비정상 종료(강제 종료, 케이블 분리 모의)되었을 때 `NetworkDriver`가 크래시 없이 타임아웃 처리하는가? (구축 완료)
 - [x] **트랜스폼 증분 복제:** 정지해 있는 엔티티는 패킷을 전송하지 않고, 움직이는 엔티티만 변경 사항을 효율적으로 브로드캐스트하며 클라이언트에서 LERP/SLERP로 부드럽게 보간하는가? (구축 완료)
 - [x] **네트워크 프로파일러:** 에디터 내 `NetworkProfilerPanel`을 통해 실시간 핑(Smoothed RTT) 그래프, 대역폭(KB/s), 접속 클라이언트 목록 테이블을 시각화하는가? (구축 완료)
-- [x] **고급 RPC 및 클라이언트 예측:** `NetworkSystem`에 `NetworkPredictionBuffer` 기반 입력 예측·스냅샷 화해(Reconciliation), 범용 컴포넌트 `DirtyMask` 델타 리플리케이션 및 로비·씬 전환 동기화 연결 완료 (2026-12-05, `NetworkRpcCheck` 통과 / 다중 프로세스 실환경 검증 대기)
+- [x] **고급 RPC 및 클라이언트 예측:** `NetworkSystem`에 `NetworkPredictionBuffer` 기반 입력 예측·스냅샷 화해(Reconciliation), 범용 컴포넌트 `DirtyMask` 델타 리플리케이션 및 로비·씬 전환 동기화 연결 완료 (2026-12-05, `NetworkRpcCheck` 로컬루프백 UDP Step 5~9 Release 통과)

@@ -4,12 +4,15 @@
 #include "NetworkIdentityComponent.h"
 #include "NetworkTransformComponent.h"
 #include "TransformComponent.h"
+#include "HealthComponent.h"
 #include "PacketStream.h"
 #include "PacketHeader.h"
 #include <entt/entity/registry.hpp>
+#include <chrono>
 #include <iostream>
 #include <cassert>
 #include <cmath>
+#include <thread>
 #include <vector>
 
 using namespace Engine;
@@ -17,6 +20,16 @@ using namespace Engine::Network;
 
 namespace
 {
+    void CheckOrExit(bool cond, const char* expr, int line)
+    {
+        if (!cond)
+        {
+            std::cerr << "[FAIL] NetworkRpcCheck line " << line << ": " << expr << std::endl;
+            std::exit(1);
+        }
+    }
+    #define NET_CHECK(expr) CheckOrExit((expr), #expr, __LINE__)
+
     void TestRpcSerializationRoundtrip()
     {
         std::cout << "[Step 1] Verifying RpcMessage Serialization Roundtrip...\n";
@@ -326,6 +339,257 @@ namespace
 
         std::cout << "  -> Network simulator latency queue and packet drop passed!\n";
     }
+
+    struct LoopbackPair
+    {
+        NetworkSystem* server = nullptr;
+        NetworkSystem* client = nullptr;
+        entt::registry serverReg;
+        entt::registry clientReg;
+        std::vector<Scene*> emptyScenes;
+        std::uint16_t port = 0;
+
+        bool Connect()
+        {
+            server = NetworkSystem::Create();
+            client = NetworkSystem::Create();
+            if (!server || !client) return false;
+
+            for (std::uint16_t candidate = 39177; candidate <= 39199; ++candidate)
+            {
+                if (server->GetDriver().StartServer(candidate))
+                {
+                    port = candidate;
+                    break;
+                }
+            }
+            if (port == 0) return false;
+            if (!client->GetDriver().ConnectToServer(NetworkAddress::Loopback(port))) return false;
+
+            auto isBothConnected = [&]() {
+                if (!client->GetDriver().IsConnected()) return false;
+                const ClientId cliId = client->GetDriver().GetLocalClientId();
+                const auto* srvConn = cliId != InvalidClientId ? server->GetDriver().GetConnection(cliId) : nullptr;
+                return srvConn && srvConn->GetState() == EConnectionState::Connected;
+            };
+
+            for (int i = 0; i < 60 && !isBothConnected(); ++i)
+            {
+                Tick(0.016f);
+                std::this_thread::sleep_for(std::chrono::milliseconds(5));
+            }
+            return isBothConnected();
+        }
+
+        void Tick(float dt = 0.016f)
+        {
+            server->OnUpdate(serverReg, emptyScenes, dt);
+            client->OnUpdate(clientReg, emptyScenes, dt);
+        }
+
+        void PumpUntil(const std::function<bool()>& pred, int maxSteps = 80, float dt = 0.02f)
+        {
+            for (int i = 0; i < maxSteps && !pred(); ++i)
+            {
+                Tick(dt);
+                std::this_thread::sleep_for(std::chrono::milliseconds(5));
+            }
+        }
+
+        ~LoopbackPair()
+        {
+            Safe_Release(client);
+            Safe_Release(server);
+        }
+    };
+
+    void TestSpawnDestroyAndInitialSnapshot()
+    {
+        std::cout << "[Step 5] Verifying SpawnEntity, DestroyEntity, and Initial Snapshot...\n";
+
+        LoopbackPair pair;
+        NET_CHECK(pair.Connect());
+
+        const entt::entity srvEntity = pair.serverReg.create();
+        auto& srvTrans = pair.serverReg.emplace<TransformComponent>(srvEntity);
+        srvTrans.position = vec3(5.0f, 1.0f, -3.0f);
+        const NetId netId = pair.server->AssignNetId(pair.serverReg, srvEntity, pair.client->GetDriver().GetLocalClientId());
+        pair.serverReg.get<NetworkIdentityComponent>(srvEntity).PrefabUri = "Project://Prefabs/Hero.bamprefab.json";
+
+        // 서버 전용 엔티티는 초기 스냅샷에서 제외되어야 한다.
+        const entt::entity srvOnly = pair.serverReg.create();
+        const NetId srvOnlyId = pair.server->AssignNetId(pair.serverReg, srvOnly);
+        pair.serverReg.get<NetworkIdentityComponent>(srvOnly).IsServerOnly = true;
+
+        pair.server->SendInitialSnapshotToClient(pair.serverReg, pair.client->GetDriver().GetLocalClientId());
+        pair.PumpUntil([&]() { return pair.client->FindEntityByNetId(netId) != entt::null; });
+
+        const entt::entity cliEntity = pair.client->FindEntityByNetId(netId);
+        NET_CHECK(cliEntity != entt::null && pair.clientReg.valid(cliEntity));
+        NET_CHECK(pair.client->FindEntityByNetId(srvOnlyId) == entt::null);
+        const auto& cliTrans = pair.clientReg.get<TransformComponent>(cliEntity);
+        NET_CHECK(std::fabs(cliTrans.position.x - 5.0f) < 1e-4f);
+        NET_CHECK(pair.clientReg.get<NetworkIdentityComponent>(cliEntity).PrefabUri == "Project://Prefabs/Hero.bamprefab.json");
+
+        // 같은 NetId 재스폰 시 중복 엔티티 생성 금지
+        pair.server->BroadcastSpawnEntity(pair.serverReg, srvEntity);
+        pair.Tick();
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        pair.Tick();
+        NET_CHECK(pair.client->FindEntityByNetId(netId) == cliEntity);
+
+        // 파괴 브로드캐스트 검증
+        pair.server->BroadcastDestroyEntity(pair.serverReg, netId);
+        pair.PumpUntil([&]() { return pair.client->FindEntityByNetId(netId) == entt::null; });
+        NET_CHECK(!pair.clientReg.valid(cliEntity));
+
+        std::cout << "  -> SpawnEntity, DestroyEntity, and Initial Snapshot passed!\n";
+    }
+
+    void TestReliableUdpAckRetransmitAndDedup()
+    {
+        std::cout << "[Step 6] Verifying Reliable UDP ACK, Retransmission, and Dedup...\n";
+
+        LoopbackPair pair;
+        NET_CHECK(pair.Connect());
+
+        int receivedCount = 0;
+        std::string lastText;
+        pair.client->GetDriver().GetDispatcher().RegisterHandler(EPacketId::CustomStart,
+            [&](const PacketHeader&, PacketReader& reader, const NetworkAddress&) {
+                if (reader.ReadString(lastText)) ++receivedCount;
+            });
+
+        // 50% 패킷 손실 주입 후 재전송으로 최종 도달 및 PendingReliableCount == 0 수렴 확인
+        NetworkSimSettings lossSim;
+        lossSim.simulatedPacketLossPercent = 50.0f;
+        pair.server->GetDriver().SetSimSettings(lossSim);
+        pair.server->GetDriver().SetSimRandomSeed(42);
+
+        PacketWriter reliableWriter(EPacketId::CustomStart);
+        reliableWriter.WriteString("ReliablePayload");
+        pair.server->GetDriver().BroadcastReliable(reliableWriter);
+        NET_CHECK(pair.server->GetDriver().GetPendingReliableCount() == 1);
+
+        // 0.1초 간격으로 틱 진행하여 재전송 트리거(0.25s) 및 ACK 회수 확인 (타임아웃 미만 유지)
+        pair.PumpUntil([&]() {
+            return receivedCount == 1 && pair.server->GetDriver().GetPendingReliableCount() == 0;
+        }, 50, 0.1f);
+
+        NET_CHECK(receivedCount == 1);
+        NET_CHECK(lastText == "ReliablePayload");
+        NET_CHECK(pair.server->GetDriver().GetPendingReliableCount() == 0);
+
+        std::cout << "  -> Reliable UDP ACK, retransmission, and dedup passed!\n";
+    }
+
+    void TestDirtyMaskHealthReplication()
+    {
+        std::cout << "[Step 7] Verifying Generic DirtyMask HealthComponent Replication...\n";
+
+        LoopbackPair pair;
+        NET_CHECK(pair.Connect());
+
+        const entt::entity srvEntity = pair.serverReg.create();
+        pair.serverReg.emplace<TransformComponent>(srvEntity);
+        auto& srvHp = pair.serverReg.emplace<HealthComponent>(srvEntity);
+        srvHp.maxHealth = 100.0f;
+        srvHp.currentHealth = 100.0f;
+        const NetId netId = pair.server->AssignNetId(pair.serverReg, srvEntity);
+
+        pair.server->BroadcastSpawnEntity(pair.serverReg, srvEntity);
+        pair.PumpUntil([&]() { return pair.client->FindEntityByNetId(netId) != entt::null; });
+
+        const entt::entity cliEntity = pair.client->FindEntityByNetId(netId);
+        srvHp.ApplyDamage(30.0f);
+        NET_CHECK(std::fabs(srvHp.currentHealth - 70.0f) < 1e-4f);
+
+        pair.PumpUntil([&]() {
+            const auto* hp = pair.clientReg.try_get<HealthComponent>(cliEntity);
+            return hp && std::fabs(hp->currentHealth - 70.0f) < 1e-4f;
+        });
+
+        const auto& cliHp = pair.clientReg.get<HealthComponent>(cliEntity);
+        NET_CHECK(std::fabs(cliHp.currentHealth - 70.0f) < 1e-4f);
+        NET_CHECK(!cliHp.isDead);
+
+        std::cout << "  -> DirtyMask HealthComponent replication passed!\n";
+    }
+
+    void TestClientPredictionAndReconciliation()
+    {
+        std::cout << "[Step 8] Verifying Client Prediction and Server Reconciliation...\n";
+
+        LoopbackPair pair;
+        NET_CHECK(pair.Connect());
+
+        const entt::entity srvEntity = pair.serverReg.create();
+        pair.serverReg.emplace<TransformComponent>(srvEntity);
+        const NetId netId = pair.server->AssignNetId(pair.serverReg, srvEntity, pair.client->GetDriver().GetLocalClientId());
+
+        pair.server->BroadcastSpawnEntity(pair.serverReg, srvEntity);
+        pair.PumpUntil([&]() { return pair.client->FindEntityByNetId(netId) != entt::null; });
+
+        const entt::entity cliEntity = pair.client->FindEntityByNetId(netId);
+        // 클라이언트가 3회 예측 이동 (각 +1m)
+        const std::uint32_t seq1 = pair.client->SubmitPredictedMoveInput(pair.clientReg, cliEntity, vec3(1.0f, 0.0f, 0.0f), 0.016f);
+        const std::uint32_t seq2 = pair.client->SubmitPredictedMoveInput(pair.clientReg, cliEntity, vec3(1.0f, 0.0f, 0.0f), 0.016f);
+        const std::uint32_t seq3 = pair.client->SubmitPredictedMoveInput(pair.clientReg, cliEntity, vec3(1.0f, 0.0f, 0.0f), 0.016f);
+        NET_CHECK(seq1 == 1 && seq2 == 2 && seq3 == 3);
+        NET_CHECK(pair.client->GetPredictionPendingCount(netId) == 3);
+        NET_CHECK(std::fabs(pair.clientReg.get<TransformComponent>(cliEntity).position.x - 3.0f) < 1e-4f);
+
+        // 서버가 모두 처리하고 스냅샷 회신 완료 대기
+        pair.PumpUntil([&]() { return pair.client->GetPredictionPendingCount(netId) == 0; });
+        NET_CHECK(std::fabs(pair.serverReg.get<TransformComponent>(srvEntity).position.x - 3.0f) < 1e-4f);
+        NET_CHECK(std::fabs(pair.clientReg.get<TransformComponent>(cliEntity).position.x - 3.0f) < 1e-4f);
+
+        // 의도적 서버 오차(벽 충돌 등으로 서버 위치가 x=1.5로 밀린 상태) 후 예측(+2.0 -> 클라 5.0, 서버 3.5) 보정 검증
+        pair.serverReg.get<TransformComponent>(srvEntity).position.x = 1.5f;
+        const std::uint32_t seq4 = pair.client->SubmitPredictedMoveInput(pair.clientReg, cliEntity, vec3(2.0f, 0.0f, 0.0f), 0.016f);
+        NET_CHECK(seq4 == 4);
+        NET_CHECK(std::fabs(pair.clientReg.get<TransformComponent>(cliEntity).position.x - 5.0f) < 1e-4f);
+
+        pair.PumpUntil([&]() {
+            return pair.client->GetPredictionPendingCount(netId) == 0 &&
+                std::fabs(pair.clientReg.get<TransformComponent>(cliEntity).position.x - 3.5f) < 1e-3f;
+        });
+        NET_CHECK(std::fabs(pair.clientReg.get<TransformComponent>(cliEntity).position.x - 3.5f) < 1e-3f);
+
+        std::cout << "  -> Client prediction and reconciliation passed!\n";
+    }
+
+    void TestLobbyStateAndSceneSync()
+    {
+        std::cout << "[Step 9] Verifying Lobby Ready State and Scene Change Broadcast...\n";
+
+        LoopbackPair pair;
+        NET_CHECK(pair.Connect());
+
+        const ClientId cliId = pair.client->GetDriver().GetLocalClientId();
+        pair.server->AddOrUpdateLobbyPlayer(ServerClientId, "Host", true);
+        pair.server->AddOrUpdateLobbyPlayer(cliId, "Player2", false);
+        NET_CHECK(!pair.server->AreAllLobbyPlayersReady());
+
+        std::string receivedSceneUri;
+        pair.client->SetOnSceneChangeRequested([&](const std::string& uri) { receivedSceneUri = uri; });
+
+        // 클라이언트가 Ready 전송 -> 서버 전원 Ready 확인
+        pair.client->SetLobbyPlayerReady(true);
+        pair.PumpUntil([&]() { return pair.server->AreAllLobbyPlayersReady(); });
+        NET_CHECK(pair.server->AreAllLobbyPlayersReady());
+
+        // 서버가 씬 전환 브로드캐스트 -> 클라이언트 콜백 수신 확인
+        pair.server->BroadcastSceneChange("Project://Scenes/Stage1.bamscene.json");
+        pair.PumpUntil([&]() { return !receivedSceneUri.empty(); });
+        NET_CHECK(receivedSceneUri == "Project://Scenes/Stage1.bamscene.json");
+
+        // 클라이언트 퇴장 시 로비 목록 정리 확인
+        pair.server->RemoveLobbyPlayer(cliId);
+        NET_CHECK(pair.server->GetLobbyPlayers().size() == 1);
+
+        std::cout << "  -> Lobby state and scene change broadcast passed!\n";
+    }
 }
 
 int main()
@@ -338,6 +602,11 @@ int main()
     TestRpcDispatchAndAuthorityFiltering();
     TestSnapshotInterpolationAndDeadReckoning();
     TestNetworkSimulatorDelayAndLoss();
+    TestSpawnDestroyAndInitialSnapshot();
+    TestReliableUdpAckRetransmitAndDedup();
+    TestDirtyMaskHealthReplication();
+    TestClientPredictionAndReconciliation();
+    TestLobbyStateAndSceneSync();
 
     std::cout << "\n[PASS] NetworkRpcCheck: All RPC and interpolation/simulation tests passed successfully!\n";
     return 0;

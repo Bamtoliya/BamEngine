@@ -2,6 +2,16 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-05] `NetworkRpcCheck` 로컬루프백 UDP 통합 검증 5종(Step 5~9) 추가 및 Release 통과
+
+- `Engine/examples/NetworkRpcCheck.cpp`에 서버·클라이언트 `NetworkSystem` 2개를 실제 로컬루프백 UDP 소켓(`127.0.0.1`)으로 3-Way 핸드셰이크(양측 `Connected` 확정) 후 검증하는 5개 통합 테스트를 추가했다:
+  - Step 5: `SpawnEntity`/`DestroyEntity`/초기 스냅샷(`IsServerOnly` 제외·동일 `NetId` 중복 스폰 방지).
+  - Step 6: 50% 패킷 손실 주입 시 신뢰성 UDP 재전송·ACK 회수(`GetPendingReliableCount() == 0`) 및 중복 수신 필터링.
+  - Step 7: `HealthComponent` `DirtyMask` 델타 리플리케이션(`ApplyDamage(30)` → 클라이언트 `70` 반영).
+  - Step 8: 클라이언트 예측 입력 송신(`SubmitPredictedMoveInput`) 및 서버 오차 발생 시 `NetworkPredictionBuffer::Reconcile` 보정.
+  - Step 9: 로비 Ready 상태 동기화(`AreAllLobbyPlayersReady`), 서버 주도 씬 전환 브로드캐스트(`BroadcastSceneChange`), 퇴장 시 목록 정리.
+- Release(`NDEBUG`) 구성에서 `assert` 내 함수 호출이 제거되는 문제를 막기 위해 `NET_CHECK` 헬퍼를 도입했고, 사용자 `x64-ninja-release` 빌드 및 `NetworkRpcCheck` 전체(Step 1~9) 통과를 확인했다.
+
 ### [2026-12-05] Temporal Upscaling Phase 2-b (Zero-Overshoot 휘도 CAS 샤프닝 및 뷰포트 슬라이더)
 
 - `Engine/Resources/Shader/hlsl/temporalAAPS.hlsl`에 추가 텍스처 샘플링 없이 기존 3×3 이웃 통계를 재활용하는 휘도(Y) 채널 대비 적응형 샤프닝(CAS)을 추가했다(`TemporalAAParams::Sharpness`, `sizeof == 240`).
