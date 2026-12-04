@@ -2,6 +2,7 @@
 
 #include "Functions.h"
 #include "RenderPassManager.h"
+#include "RenderPipelineGraphAdapter.h"
 #include "RenderTargetManager.h"
 #include "RenderTargetTypes.h"
 #include "Renderer.h"
@@ -10,6 +11,16 @@
 
 namespace Engine
 {
+    namespace
+    {
+        const DeferredProfilePasses* g_LatestDeferredProfileInstance = nullptr;
+    }
+
+    const RGDebugSnapshot* DeferredProfilePasses::GetLatestCompiledGraphSnapshot() noexcept
+    {
+        return g_LatestDeferredProfileInstance ? &g_LatestDeferredProfileInstance->GetCompiledGraphSnapshot() : nullptr;
+    }
+
     DeferredProfilePasses::~DeferredProfilePasses()
     {
         Free();
@@ -48,10 +59,17 @@ namespace Engine
             !RenderPassManager::IsCreated() || width == 0 || height == 0)
             return { {}, {}, "An active RHI, render managers and a valid viewport size are required." };
 
+        m_Profile = profile;
         m_InternalWidth = profile.InternalWidth;
         m_InternalHeight = profile.InternalHeight;
         const uint32 sceneWidth = HasInternalResolution() ? m_InternalWidth : width;
         const uint32 sceneHeight = HasInternalResolution() ? m_InternalHeight : height;
+
+        if (const auto rgBuild = BuildRenderGraphFromProfile(profile, sceneWidth, sceneHeight, m_RenderGraph); !rgBuild)
+            return { {}, "RenderGraph", rgBuild.ErrorMessage };
+        if (const auto rgCompile = m_RenderGraph.Compile(); !rgCompile)
+            return { {}, "RenderGraph", rgCompile.ErrorMessage };
+        g_LatestDeferredProfileInstance = this;
 
         auto& targets = RenderTargetManager::Get();
         auto& passes = RenderPassManager::Get();
@@ -110,7 +128,11 @@ namespace Engine
 
             RenderPassDesc desc{};
             desc.name = name;
-            desc.priority = 100u + static_cast<uint32>(index); // Deferred passes run before bloom and post-processing.
+            const auto& rgSnapshot = m_RenderGraph.GetDebugSnapshot();
+            const std::int32_t rgExecIdx = (index < rgSnapshot.Passes.size() && rgSnapshot.Passes[index].ExecutionIndex >= 0)
+                ? rgSnapshot.Passes[index].ExecutionIndex
+                : static_cast<std::int32_t>(index);
+            desc.priority = 100u + static_cast<uint32>(rgExecIdx); // Ordered by RenderGraph topological sort.
             desc.loadOperation = ERenderPassLoadOperation::RPLO_Clear;
             desc.stencilLoadOperation = ERenderPassLoadOperation::RPLO_Clear;
             desc.sortType = ERenderSortType::FrontToBack;
@@ -220,6 +242,10 @@ namespace Engine
                 targets.RemoveRenderTarget(*target);
         }
 
+        if (g_LatestDeferredProfileInstance == this)
+            g_LatestDeferredProfileInstance = nullptr;
+        m_RenderGraph.Reset();
+        m_Profile = {};
         m_Passes.clear();
         m_Targets.clear();
         m_SceneColorCopyTarget.clear();
@@ -248,6 +274,11 @@ namespace Engine
             auto* target = targets.GetRenderTarget(name);
             if (!target || target->Resize(targetWidth, targetHeight) != EResult::Success)
                 succeeded = false;
+        }
+        if (succeeded && !m_Profile.Passes.empty())
+        {
+            if (BuildRenderGraphFromProfile(m_Profile, targetWidth, targetHeight, m_RenderGraph))
+                (void)m_RenderGraph.Compile();
         }
         return succeeded ? EResult::Success : EResult::Fail;
     }

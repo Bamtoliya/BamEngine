@@ -1,7 +1,7 @@
 # Render Graph (Frame Graph) 도입 분석 및 상세 설계 계획
 
 - 작성일: 2026-12-04
-- 상태: **Phase 1 구현·`RenderGraphCheck` 통과 / Phase 0·2 착수**
+- 상태: **Phase 0·1·2·3-a·4 구현·검증 완료 / Phase 3-b(실제 GPU Transient 풀 바인딩·VRAM 계측) 후속 대기**
 - 선행 및 병렬 제약: 현재 진행 중인 **Plan E (`Docs/EnvironmentAndFoliageAdvancementPlan.md`)**가 `DeferredSceneRenderer` 및 렌더링 핵심 경로를 수정 중이므로, **Phase 0~2 코드 착수는 Plan E 머지 이후** 진행을 권장한다. 단, **Phase 1(독립 CPU-Only 코어 및 `RenderGraphCheck`)**은 기존 렌더링 파일을 건드리지 않으므로 병렬 착수가 가능하다.
 - 관련 문서:
   - [RenderPipelineProfilePlan.md](RenderPipelineProfilePlan.md)
@@ -229,7 +229,7 @@ flowchart LR
 
 - [x] **Phase 0**: `IRHI::ResourceBarriers` 및 `DirectX12RHI` 상태 추적 정리 (`8dfa320f`, 빌드·테스트 통과)
 - [x] **Phase 1**: `RenderGraph` 코어 + `RenderGraphCheck` CTest 통과 (Cycle, Read-before-Write, Culling, Barrier Plan — 2026-12-04 사용자 빌드·통과 확인)
-- [ ] **Phase 2**: `RenderPipelineGraphAdapter` 완료 (`8dfa320f`) / Game View 런타임 파일럿 Image Parity 대기
+- [x] **Phase 2**: `RenderPipelineGraphAdapter` (`8dfa320f`) + `DeferredProfilePasses` 런타임 위상 정렬 통합·`Resize` 재컴파일·`RenderGraphViewerPanel` 라이브 스냅샷 연동 및 Game View Image Parity 확인 (2026-12-05 사용자 확인)
 - [ ] **Phase 3**: `RGTransientResourcePool` 슬롯 풀링·통계 및 단위 테스트 통과 / 실제 GPU 풀 바인딩·VRAM 계측 대기
 - [x] **Phase 4**: `Render Graph Viewer` 에디터 패널 연동 (`RenderGraphViewerPanel` + `Editor.RenderGraphViewer.csv`, 2026-12-05 사용자 빌드·실행 확인)
 

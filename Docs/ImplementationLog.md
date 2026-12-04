@@ -2,6 +2,17 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-05] Render Graph Phase 2-b (`DeferredProfilePasses` 런타임 통합 및 라이브 뷰어 연동)
+
+- `DeferredProfilePasses::Initialize()`에서 `BuildRenderGraphFromProfile()` → `RenderGraph::Compile()`을 실행하고, 각 패스의 `priority`를 Render Graph 위상 정렬 순서(`ExecutionIndex`)로 부여하도록 전환했다.
+- `DeferredProfilePasses::Resize()` 시 새 뷰포트 해상도로 `RenderGraph`를 재컴파일하고, `GetLatestCompiledGraphSnapshot()`을 통해 `RenderGraphViewerPanel`이 실제 런타임 Game View 라이브 스냅샷을 우선 표시하도록 연결했다.
+- 사용자 빌드 및 Game View 실환경 Image Parity(기존과 동일한 화면 출력) 확인을 완료했다.
+
+### [2026-12-05] 일반 메시의 BC5 노멀 복원
+
+- 재질과 재질 인스턴스는 슬롯 1의 실제 GPU 포맷이 BC5 UNORM일 때 `materialFlags` 비트 8을 설정한다. 슬롯을 덮어쓰면 상속된 노멀 플래그를 함께 지운다.
+- 기본 G-Buffer는 BC5의 X·Y로 Z를 복원하며 RGB 노멀의 기존 디코딩을 유지한다. 코드와 바인딩 계약을 정적으로 대조했다. Debug 빌드와 Quixel 바위에서 `t1`을 연결한 경우와 제거한 경우의 G-Buffer·조명 화면 비교는 확인 대기 중이다.
+
 ### [2026-12-05] Render Graph Phase 0·2-a·3-a·4 구현 및 에디터 뷰어 확인
 
 - **Phase 0 (`8dfa320f`)**: `IRHI::ResourceBarriers` 배치 API 및 `DirectX12RHI::ResourceBarriers` 상태 추적 기반 Transition/UAV 배리어 제출 구현.

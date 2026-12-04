@@ -1,5 +1,6 @@
 #include "RenderGraphViewerPanel.h"
 
+#include "DeferredProfilePasses.h"
 #include "EditorUI.h"
 #include "LocalizationManager.h"
 #include "RenderGraph.h"
@@ -48,6 +49,13 @@ void Editor::RenderGraphViewerPanel::SetSnapshot(Engine::RGDebugSnapshot snapsho
 void Editor::RenderGraphViewerPanel::RefreshFromDefaultProfile()
 {
 	m_Initialized = true;
+	if (const auto* liveSnapshot = Engine::DeferredProfilePasses::GetLatestCompiledGraphSnapshot();
+		liveSnapshot && !liveSnapshot->Passes.empty())
+	{
+		SetSnapshot(*liveSnapshot);
+		return;
+	}
+
 	Engine::RenderPipelineProfile profile;
 	const auto resolvedPath = Engine::PlatformPath::ResolveUri(L"Engine://RenderPipelines/Deferred.bamrenderpipeline.json");
 	const auto loaded = Engine::LoadRenderPipelineProfile(resolvedPath, profile);

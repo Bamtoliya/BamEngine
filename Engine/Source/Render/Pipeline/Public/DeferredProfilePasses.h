@@ -1,5 +1,6 @@
 #pragma once
 
+#include "RenderGraph.h"
 #include "RenderPassTypes.h"
 #include "RenderPipelineProfile.h"
 #include <array>
@@ -34,8 +35,12 @@ namespace Engine
         [[nodiscard]] uint32 GetInternalWidth() const { return m_InternalWidth; }
         [[nodiscard]] uint32 GetInternalHeight() const { return m_InternalHeight; }
         [[nodiscard]] bool HasInternalResolution() const { return m_InternalWidth > 0 && m_InternalHeight > 0; }
+        [[nodiscard]] const RGDebugSnapshot& GetCompiledGraphSnapshot() const noexcept { return m_RenderGraph.GetDebugSnapshot(); }
+        [[nodiscard]] static const RGDebugSnapshot* GetLatestCompiledGraphSnapshot() noexcept;
 
     private:
+        RenderPipelineProfile m_Profile;
+        RenderGraph m_RenderGraph;
         std::vector<std::wstring> m_Targets;
         std::vector<std::pair<std::string, RenderPassID>> m_Passes;
         std::array<std::wstring, 6> m_LightingInputs;
