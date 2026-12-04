@@ -21,7 +21,7 @@ GLSL `layout(set = 2, binding = 0)`.
 
 | Space / set | Update scope | Root Parameter Index (`DirectX12RHI`) | Current resources |
 | --- | --- | --- | --- |
-| `0` | Global / Per-frame camera data | `[0]` Root CBV (`b0, space0`) | `b0`: `CommonData` / `CameraBuffer` 560바이트 (RHI CBV slot `0`) |
+| `0` | Global / Per-frame camera data | `[0]` Root CBV (`b0, space0`) | `b0`: `CommonData` / `CameraBuffer` 576바이트 (RHI CBV slot `0`) |
 | `1` | Material textures, LUTs, and material samplers | `[1]` SRV Table (`t0-t15, space1`)<br>`[2]` Sampler Table (`s0-s7, space1`) | `t0-t15`: Material SRVs (or Cloud `shapeNoiseTex`/`weatherMapTex` in LightingPass)<br>`s0-s7`: Material Samplers (RHI texture slots `0..15`) |
 | `2` | Per-object draw constants and instancing buffer | `[3]` Root CBV (`b0, space2`)<br>`[4]` Root SRV (`t0, space2`) | `b0`: `ObjectData` / `SceneUBO` (RHI CBV slot `1`)<br>`t0`: `StructuredBuffer<InstanceData> g_Instances` (`BindInstanceBuffer`) |
 | `3` | Pass-specific constants, G-Buffer/Shadow/Light SRVs, Samplers, and Compute UAVs | `[5]` Root CBV (`b0, space3`)<br>`[6]` Root CBV (`b1, space3`)<br>`[7]` SRV Table (`t0-t15, space3`)<br>`[8]` Sampler Table (`s0-s7, space3`)<br>`[9]` Root UAV (`u0, space3`)<br>`[10]` Root UAV (`u1, space3`)<br>`[11]` UAV Table (`u2-u5, space3`) | `b0`: `FogData` / PostProcess params / `CullingConstants` / GeometryPass `MaterialConstants` (RHI CBV slot `2`)<br>`b1`: `LightingPassData` / Shadow / Sky data (RHI CBV slot `3`) ...<br>`u0`/`u1`: Compute 버퍼 UAV (`BindComputeStorageBuffer`)<br>`u2-u5`: Compute `RWTexture2D` (`BindComputeStorageTexture` slot `0..3`, D3D12 전용) |
@@ -113,7 +113,7 @@ rootParams[13].InitAsDescriptorTable(1, &bindlessBufferRange, D3D12_SHADER_VISIB
 | `u2, space3` | `autoExposureAdaptCS` | 1x1 `R32_FLOAT` 노출(EV). 이전 값을 읽고 새 값을 씀 (`BindComputeStorageTexture` slot `0`) |
 | `t0`·`t1, space3` | `autoExposurePS` | 장면 색과 노출 텍스처. 장면 색에 `exp2(EV)`를 곱함 |
 
-`postProcessAtmospherePS`는 `CommonData`(`b0, space0`)와 대기·플레어·캐스케이드·국소 포그 설정(`b0, space3`, 352바이트)을 읽는다. 국소 포그에 쓰는 `float4` 3개는 바이트 304부터 중심·반경, 색·밀도, 가장자리 감쇠 순이다. `t0`부터 `t4, space3`는 HDR 장면 색, G-Buffer 위치, 알베도, 방향광 섀도 아틀라스, 반투명 깊이 순이다. 캐스케이드 거리가 0이면 섀도 샘플을 건너뛰고, `LightColor.w`가 0이면 반투명 깊이를 읽지 않는다.
+`postProcessAtmospherePS`는 `CommonData`(`b0, space0`)와 대기·플레어·캐스케이드·국소 포그·수중 설정(`b0, space3`, 752바이트)을 읽는다. 바이트 304에 활성 국소 포그 개수, 308에 수중 활성, 320부터 최대 8개 국소 포그가 있다. 수중 볼륨 최소점·침수 비율은 704, 최대점·밀도는 720, 산란색은 736부터다. 볼륨마다 48바이트로 중심·반경, 색·밀도, 가장자리 감쇠 순이다. `t0`부터 `t4, space3`는 HDR 장면 색, G-Buffer 위치, 알베도, 방향광 섀도 아틀라스, 반투명 깊이 순이다. 캐스케이드 거리가 0이면 섀도 샘플을 건너뛰고, `LightColor.w`가 0이면 반투명 깊이를 읽지 않는다.
 
 ### 레이트레이싱 반사와 번호로 읽는 리소스 (D3D12 전용)
 
@@ -147,7 +147,9 @@ rootParams[13].InitAsDescriptorTable(1, &bindlessBufferRange, D3D12_SHADER_VISIB
 광선 마스크는 세 셰이더 파일의 상수와 일치해야 한다. 버퍼 번호는 최대 16,384개이며 버퍼가 해제되면 지연 반환한다.
 
 파일명이 `RTCS`로 끝나는 셰이더는 `cs_6_5`로 컴파일하고 DXIL만 생성한다.
-`LightingPassData`는 624바이트이며 `DeferredSceneRenderer.cpp`의 `DeferredLightingPassData`와 일치해야 한다(2026-11-23 앰비언트 오클루전 추가로 544 → 560, 프로브 GI 추가로 560 → 624).
+`LightingPassData`는 656바이트이며 `DeferredSceneRenderer.cpp`의 `DeferredLightingPassData`와 일치해야 한다(2026-11-23 앰비언트 오클루전 추가로 544 → 560, 프로브 GI 추가로 560 → 624, Aerial Perspective 추가로 624 → 656).
+
+지면 구름 그림자는 `LightingPassData`의 오프셋 464에 `CloudShadowLight`(`uint`, 광원 버퍼 인덱스), 552·556에 강도와 광학 깊이 배율(`float`)을 둔다. 총 크기와 기존 상수 오프셋은 유지한다. 활성화 시 `t0, space1`의 3D Shape, `t1, space1`의 2D Weather, `s0, space1`의 샘플러를 사용한다. 텍스처 두 개가 준비되고 바인딩에 성공했을 때만 태양 인덱스를 전달한다.
 
 ### 앰비언트 오클루전 바인딩 (D3D12 전용)
 
@@ -164,6 +166,52 @@ rootParams[13].InitAsDescriptorTable(1, &bindlessBufferRange, D3D12_SHADER_VISIB
 
 `t13`은 그래픽 패스에서는 AO 텍스처, Compute에서는 TLAS가 쓴다. 조명 명령은 AO 디스패치 전에 `t13`~`t15`를 비우고, 그림자·반사 Compute가 끝난 뒤 그리기 직전에 AO를 `t13`에 묶으며, 그린 뒤 다시 비운다.
 `screenSpaceAmbientOcclusionCS`와 `ambientOcclusionTemporalCS`는 `cs_6_0`이라 SPIR-V도 생성되지만 실행 경로는 DirectX12뿐이다(쓰기 텍스처 `u2`가 D3D12 전용).
+
+### 동적 하늘 IBL 바인딩 (D3D12 전용)
+
+| 바인딩 | 셰이더 | 내용 |
+| --- | --- | --- |
+| `b0, space3` | `skyIblCaptureCS`, `skyIblFilterCS` | 16바이트. 캡처는 큐브 면 번호와 첫 면의 시각(초), 필터는 거칠기와 확산광 구분 (`BindConstantBuffer` slot 2) |
+| `b1, space3` | `skyIblCaptureCS` | 화면 하늘과 같은 304바이트 `SkyAtmosphereData` (`BindConstantBuffer` slot 3). `MoonColor`·`MoonIntensity`는 바이트 96·108, `UseTransmittanceLut`·`UseMultipleScatteringLut`는 112·116, 구름 데이터는 128~255, 달 방향·각반경은 256·268, 접선·원반 밝기는 272·284, 위상·후광 반경·밝기는 288·296·300 |
+| `t12, space3` | `atmosphereSkyPS`, `skyIblCaptureCS` | DX12의 256×64 RGBA16F 대기 투과율 LUT. 같은 `t12`를 쓰는 조명 BRDF LUT는 캡처 바인딩을 해제한 뒤 설정 |
+| `t13, space3` | `atmosphereSkyPS`, `skyIblCaptureCS` | DX12의 32×32 RGBA16F 다중 산란 LUT. 캡처에서 해제한 뒤 같은 슬롯에 AO·TLAS를 설정 |
+| `s0, space3` / `s0, space1` | `atmosphereSkyPS` / `skyIblCaptureCS` | 화면은 픽셀 전용 패스 샘플러를 사용하고 Compute 캡처는 구름과 같은 머티리얼 샘플러를 사용 |
+| `u2, space3` | 두 Compute 셰이더 | 6슬라이스 RGBA16F 큐브의 한 밉을 `RWTexture2DArray` UAV로 쓰며, `BindComputeStorageTexture` slot 0과 mip 인자를 사용 |
+| `t0`·`t1`·`s0, space1` | `skyIblCaptureCS` | 화면 하늘과 같은 3D 구름 노이즈, 2D 웨더 맵, 샘플러. 텍스처가 준비되지 않으면 구름 경로를 비활성화 |
+| `t0`·`s0, space1` | `skyIblFilterCS` | 완성된 HDR 캡처 큐브와 선형 샘플러. 필터 출력과 캡처 입력은 서로 다른 텍스처 |
+| `t10`~`t12, space3` | `lightingPS` 등 기존 IBL 소비자 | 확산광·반사 큐브와 BRDF LUT. 수동 IBL과 같은 슬롯 사용 |
+
+DX12는 큐브 SRV를 `TextureCube`, 큐브 UAV를 선택한 밉의 `Texture2DArray`로 바인딩한다. 캡처는 구름이 비활성화된 경우에도 `BindSampler`로 Compute 샘플러 테이블을 설정한다. `BindTextureSampler`는 Compute 파이프라인이 활성일 때 Compute 샘플러 테이블에도 값을 설정한다. 기존 2D Compute 텍스처의 기본 mip는 0이다.
+
+### Sky-View LUT 바인딩 (D3D12 전용)
+
+| 바인딩 | 셰이더 | 내용 |
+| --- | --- | --- |
+| `b0, space3` | `skyViewLutCS` | 현재 뷰 카메라의 월드 위치와 패딩 16바이트 |
+| `b1, space3` | `skyViewLutCS`, `atmosphereSkyPS` | 공용 304바이트 `SkyAtmosphereData`. 화면 플래그 `UseSkyViewLut`는 바이트 120 |
+| `t12`·`t13, space3`, `s0, space1` | `skyViewLutCS` | 투과율·다중 산란 LUT 및 Compute 샘플러 |
+| `u2, space3` | `skyViewLutCS` | 192×64 RGBA16F 산란 텍스처. 조명 시작 시 생성. `BindComputeStorageTexture` slot 0 |
+| `t14, space3`, `s0, space3` | `atmosphereSkyPS` | ForwardOpaque에서 읽는 Sky-View LUT와 픽셀 전용 패스 샘플러 |
+
+Compute는 생성 뒤 입력 SRV와 출력 UAV를 해제한다. 조명 패스에서 `t14`는 AO·반사용이며 Sky-View 결과는 ForwardOpaque에서 바인딩한다.
+
+### Aerial Perspective 바인딩 (D3D12 전용)
+
+| 바인딩 | 셰이더 | 내용 |
+| --- | --- | --- |
+| `b0, space3` | `aerialPerspectiveLutCS` | 카메라 월드 위치와 패딩 16바이트 |
+| `b1, space3` | `aerialPerspectiveLutCS` | 304바이트 `SkyAtmosphereData` |
+| `t12`·`t13, space3`, `s0, space1` | `aerialPerspectiveLutCS` | 기존 대기 투과율·다중 산란과 Compute 샘플러 |
+| `u2, space3` | `aerialPerspectiveLutCS` | 128×1056 RGBA16F 2D 아틀라스. 64×33 방향에 32개 거리 슬라이스를 저장하며 각 슬라이스의 좌우에 각각 산란과 RGB 투과율을 기록 |
+| `t16, space3`, `s0, space3` | `lightingPS`, 물·파도·바다 PS | 아틀라스와 패스 샘플러. 지형의 같은 슬롯은 G-Buffer 패스에서 레이어 텍스처로 사용 |
+| `b1, space3` | 조명 PS / 수면 PS | `AerialPerspectiveData` 32바이트를 각각 바이트 624 / 144에 배치 |
+
+아틀라스 출력 UAV를 해제한 뒤 조명과 수면에서 SRV로 읽는다. 2D 아틀라스는 현재 DX12 RHI의 Compute UAV가 지원하는 텍스처 형식을 사용한다.
+
+### 수면 환경 조명 바인딩
+
+- 일반 ForwardTransparent와 OIT 누적 패스의 `b1, space3`에 176바이트 `WaterLightingData`를 전달한다. `FogData`는 0~47, 태양 방향은 48, 큐브 활성 플래그는 108, 씬 조명 활성 플래그는 124, 달 방향은 128, 카메라 침수 비율은 140, 대기 원근감은 144바이트부터다. 재질 `b0, space3`는 굴절·수심에 계속 사용한다.
+- DX12의 `t11, space3`에는 디퍼드 조명과 같은 정반사 IBL 큐브를 전달한다. 큐브가 없는 경우 플래그를 끄고 하늘색으로 복귀한다. 정렬 반투명에서 씬 컬러를 다시 복사할 때 `RenderPass`의 상수와 큐브를 함께 바인딩한다.
 
 ### 프로브 GI 바인딩 (D3D12 전용)
 
@@ -250,7 +298,7 @@ When adding or moving a binding:
 | `t8, space3` | `terrainVS`, `terrainShadowDepthVS`, `motionVectorTerrainVS` | 높이맵 `R32_FLOAT`, `Load`로 읽음 (`BindTexture` slot `TerrainHeightmapSlot` = 24) |
 | `t9`, `t10, space3` | `terrainPS` | 스플랫 가중치: 레이어 0~3, 4~7 (`RGBA8`, `BindTexture` slot 25·26). 샘플러는 `s0, space1` |
 | `t11, space3` | `terrainPS`, `terrainShadowDepthPS` | 구멍 마스크 `R8_UNORM`(255=`ETerrainAttribute::Hole`, 0=표면, `BindTexture` slot `TerrainHoleMaskSlot` = 27). `terrainPS`와 `terrainShadowDepthPS` 모두 픽셀 단위 `Sample >= 0.5` 시 `clip(-1)` |
-| `t12`~`t15, space3` | `terrainVS` | `-X`, `+X`, `-Z`, `+Z` 이웃 높이맵(`R32_FLOAT`). `HeightfieldData.w`의 비트 0~3이 켜진 경계에만 `Load`로 읽음 (`TerrainNormalNeighborBaseSlot` = 28~31) |
+| `t12`~`t15, space3` | `terrainVS`, 지형 웅덩이 픽셀 셰이더 | `-X`, `+X`, `-Z`, `+Z` 호환 이웃 높이맵(`R32_FLOAT`). `HeightfieldData.w`의 비트 0~3이 켜진 방향만 읽는다. 정점 법선은 `Load`, 웅덩이는 지형 샘플러로 `SampleLevel`을 사용한다 (`TerrainNormalNeighborBaseSlot` = 28~31) |
 | `t16`~`t23, space3` | `terrainPS` | 레이어 0~7 ORMH 팩 텍스처(`TerrainLayerAsset::ORMHTexture`: R=AO, G=Roughness, B=Metallic, A=Height, `BindTexture` slot `TerrainLayerOrmhBaseSlot` = 32~39). 없으면 폴백 텍스처, `LayerPbrParams[i].w` bit0으로 무시. 샘플러는 `s0, space1` |
 | `t8`~`t15, space1` | `terrainPS` | 레이어 0~7 알베도(`TerrainLayerAsset`). 없으면 흰 텍스처와 기본 색 배율 (slot `8`~`15`) |
 | `s0, space1` | `terrainPS`, `terrainShadowDepthPS` | 기본 샘플러. 레이어는 분기 안에서 읽으므로 `SampleGrad`(Planar/Triplanar 월드 기울기) |
@@ -282,7 +330,7 @@ G-Buffer 정점 셰이더(`gbufferVS`, `gbufferSkinningVS`, 셰이더 그래프 
 
 ### 식생 바람과 그림자
 
-- `b0, space0`의 `CommonData` / `CameraBuffer` 560바이트 중 처음 400바이트는 카메라 행렬·위치·시간이다. 오프셋 400부터 160바이트는 `FoliageWindData`. 방향(XZ)·속도·세기의 float4, 돌풍 주파수·돌풍 세기·난류·인터랙터 수의 float4, 위치 xyz·반경 w의 float4[8] 순서다. 렌더러는 같은 뷰의 데이터를 기본 Geometry, 방향광 캐스케이드, 스폿, 포인트 섀도맵 카메라에 전달한다.
+- `b0, space0`의 `CommonData` / `CameraBuffer` 576바이트 중 처음 400바이트는 카메라 행렬·위치·시간이다. 오프셋 400부터 160바이트는 `FoliageWindData`. 방향(XZ)·속도·세기의 float4, 돌풍 주파수·돌풍 세기·난류·인터랙터 수의 float4, 위치 xyz·반경 w의 float4[8] 순서다. 렌더러는 같은 뷰의 바람 데이터를 기본 Geometry, 방향광 캐스케이드, 스폿, 포인트 섀도맵 카메라에 전달한다. 오프셋 560의 `SurfaceWetness`는 `float`이며 뒤에 패딩 12바이트를 둔다. 기본 메시·지형 및 생성된 불투명 그래프 G-Buffer 셰이더가 기존 공통 CBV로 읽는다.
 - `InstanceData` 96바이트 계약에서 `PickingData.w`가 0이면 일반 메시, 양수면 F2 카드 색, 음수면 나무 바람이다. 나무 플래그가 있을 때만 `CustomData.xy`를 로컬 최저 Y와 로컬 높이의 역수로 사용한다. Surface 그래프의 `Shader.InstanceCustomData`는 이 내부 값을 0으로 가린다. 일반 메시의 사용자 데이터 및 CPU/GPU Driven 복사는 그대로다.
 
 

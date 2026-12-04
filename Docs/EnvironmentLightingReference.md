@@ -9,7 +9,7 @@
 
 ```mermaid
 flowchart LR
-    SA[Sky Atmosphere] -- "TimeOfDay·Latitude로 회전을 덮어씀<br/>(AutoSyncDirectionalLight)" --> DL[Directional Light]
+    SA[Sky Atmosphere] -- "TimeOfDay·Latitude로 유효 광원 방향을 계산<br/>(AutoSyncDirectionalLight)" --> DL[Directional Light]
     DL -- "Color·Intensity를 읽음<br/>(AutoSyncDirectionalLight)" --> SA
     SA -- "태양 방향·색·강도" --> SKY[하늘 셰이더]
     VC[Volumetric Cloud] -- "구름" --> SKY
@@ -21,33 +21,34 @@ flowchart LR
 ```
 
 - 하늘은 `SkyMaterial`(`atmosphereSkyPS`)을 쓰는 **메시가 있어야** 그려진다. `SkyAtmosphereComponent`만 있으면 하늘은 보이지 않고 조명 값만 바뀐다.
-- `SkyAtmosphereSystem`은 엔진이 아니라 **GameModule**에 있다. 모듈이 없으면 시간 흐름과 광원 회전 동기화가 동작하지 않는다. 구름 노이즈 텍스처는 엔진의 `CloudResources`가 구름을 처음 그릴 때 준비해 하늘 재질에 연결한다.
+- Engine의 `ResolveSceneEnvironment`가 씬별 대표 하늘·태양·구름·바람·전역 안개를 고른다. 구름 노이즈 텍스처는 Engine의 `CloudResources`가 준비한다.
 - 각 요소는 씬에서 **처음 찾은 활성 컴포넌트 하나**를 쓴다. 순서는 레지스트리 순회 순서이며 사용자가 정할 수 없다.
 
 ## 2. 태양 방향은 누가 정하는가
 
 | 쓰는 곳 | 방향의 출처 | 코드 |
 | --- | --- | --- |
-| 하늘·구름 | 항상 `TimeOfDay`·`Latitude` | `DeferredSceneRenderer::BuildSkyAtmosphereData` |
-| 직접광·그림자 | Directional Light의 트랜스폼 | `LightSystem::UpdateLights` |
-| 광원 트랜스폼 | `AutoSyncDirectionalLight`가 켜져 있고 시스템이 실행될 때 위와 같은 식으로 덮어씀 | `SkyAtmosphereSystem::OnUpdate` |
+| 하늘·구름 | 대표 하늘의 `TimeOfDay`·`Latitude` | `ResolveSceneEnvironment`, `GetSunDirection()` |
+| 직접광·그림자 | 자동 동기화 시 대표 태양에 하늘 계산값 적용. 그 외 광원은 월드 Transform 사용 | `LightSystem::UpdateLights` |
+| 시간 진행 | Gameplay 업데이트에서 대표 하늘의 `EnableTimeProgression`·`DayCycleDuration` 사용 | `LightSystem::OnUpdate` |
 
-같은 계산식이 두 곳에 있다. `AutoSyncDirectionalLight`를 끄거나 시스템이 실행되지 않으면 **하늘의 태양과 실제 광원 방향이 어긋난다**. 이 시스템은 기본 실행 단계(Gameplay)라 **편집 상태에서는 Realtime을 켜도 실행되지 않고** PIE와 모듈을 포함한 실행에서만 동작한다.
-
-동기화는 양방향이다. 회전은 Sky Atmosphere → 광원, 색과 강도는 광원 → Sky Atmosphere로 흐른다. 대상은 첫 활성 Directional Light다.
+대표값은 각 씬에서 컴포넌트가 활성화돼 있고 계층에서 활성인 첫 후보를 사용한다. 태양은 대기 역할 `Sun`을 우선하고, 없으면 기존 `Automatic` 방향광 중 첫 후보를 사용한다. `Moon`과 `None`은 태양 후보에서 제외한다. 자동 동기화 시 태양 직접광은 고도 +4°에서 0°까지 줄고 지평선 아래에서 꺼진다. 하늘·구름의 산란은 원래 태양 밝기를 계속 사용한다. 동기화된 달 방향광은 씬의 달 궤도를 따른다. 직접광에는 태양 고도 −3°~−12°의 야간 전환, 달 고도 0°~+3°의 감쇠, 위상의 조명 면적 비율을 곱한다. 하늘과 플레어는 조명 갱신 때 씬별로 저장한 태양 방향·색을 읽는다. 편집 상태에서 `TimeOfDay`를 수동 조절하면 LateUpdate가 직접광과 그림자 방향을 다시 계산한다. 자동 진행은 PIE와 Client의 Gameplay 업데이트에만 적용된다. 씬에 저장된 광원 회전은 직접 편집값이며, 자동 동기화를 끄면 해당 방향을 다시 사용한다.
 
 ## 3. 환경광의 우선순위
 
 조명 패스(`lightingPS`)는 아래 순서로 **하나만** 선택한다.
 
-1. `IrradianceMap`·`PrefilteredMap`이 있는 Sky Atmosphere의 IBL 맵
-2. Sky Light (반구 보간)
-3. Sky Atmosphere의 `ZenithColor` × `SkyIntensity` (지면은 천정색의 25%)
+1. 대표 Sky Atmosphere의 유효한 수동 `IrradianceMap`·`PrefilteredMap`. 한 맵만 지정하면 두 슬롯에서 해당 맵을 사용한다.
+2. **동적 하늘 IBL**. DX12 주 씬의 대표 하늘에서 `EnableDynamicSkyIBL`를 켜면 사용한다. 유효한 수동 맵이 있으면 1번이 우선한다.
+3. Sky Light (반구 보간)
+4. Sky Atmosphere의 `ZenithColor` × `SkyIntensity` (지면은 천정색의 25%)
 
-- `IBLIntensity`는 **세 경로 모두**에 곱한다. Sky Light만 써도 Sky Atmosphere의 값이 적용된다.
+- `IBLIntensity`는 환경광 경로에 공통으로 곱한다. Sky Light만 써도 Sky Atmosphere의 값이 적용된다.
 - IBL 맵이 있으면 Sky Light는 환경광에 영향을 주지 않는다.
 - 마지막으로 `ShadowAmbientFloor`(최소 0.02)보다 어두운 확산 환경광을 끌어올린다. Sky Light를 0으로 낮춰도 이 값은 남는다.
-- 하늘 화면의 색(대기 산란 결과)은 환경광에 쓰이지 않는다.
+- 동적 IBL은 야간 하늘과 활성 볼류메트릭 구름을 포함한 하늘을 톤매핑 전 HDR로 캡처한다. 태양 고도 +4°~−16° 사이에는 태양 쪽 지평선의 따뜻한 황혼광과 상공의 청보라색을 공용 HDR 계산에 합성한다. 구름에도 같은 황혼 환경광을 적용한다. 태양 고도가 −3°에서 −12°로 내려가면 야간 복사휘도와 지정된 달의 구름 산란광이 점차 커진다. 설정된 달 궤도의 방향에 위상 원반과 후광을 같은 야간 전환으로 합성한다. 기본 궤도와 위상은 태양 맞은편의 보름달이다. 후광은 저해상도 반사 큐브맵에서도 달의 방향을 읽을 수 있도록 원반보다 넓게 잡았다. 달은 하늘 HDR과 IBL에 기여하며, 원반과 후광은 구름에 가려진다. 구름 캡처에는 화면의 구름 레이어를 사용하며, 대기 산란에 드리우는 구름 그림자는 화면에서만 계산한다.
+- 태양이 고정되어도 구름 설정 변경이나 바람·모핑에 따라 IBL을 갱신한다. 구름 애니메이션만 변하면 캡처 시작 사이에 최소 1초를 둔다. 여섯 면은 같은 설정과 시각을 사용한다. 첫 완료 전에는 기존 Sky Light/천정색을 사용하며, 재캡처 중에는 마지막 완성 맵을 유지한다.
+- 갱신 임계값은 기본 1°다. 태양 방향 외에 태양색·강도·크기, 하늘 강도 또는 지면색이 바뀌면 갱신한다. 캡처 상태는 씬이 소유하므로 Viewport를 추가해도 씬당 캡처 횟수는 그대로다.
 
 ## 4. 변수 표
 
@@ -57,7 +58,8 @@ flowchart LR
 
 | 변수 | 상태 | 쓰임 |
 | --- | --- | --- |
-| `Color`, `Intensity` | 사용 | 직접광. `AutoSyncDirectionalLight`면 하늘·구름의 태양 색·강도로도 사용 |
+| `Color`, `Intensity` | 사용 | 직접광. `AutoSyncDirectionalLight`면 대표 태양의 값을 하늘·구름에도 사용 |
+| `AtmosphereRole` | 조건부 | 방향광을 자동 선택·태양·달·대기 역할 없음으로 지정 |
 | 트랜스폼 회전 | 사용 | 직접광·그림자 방향. 동기화 중에는 Sky Atmosphere가 덮어씀 |
 | `Flags.CastShadows` | 사용 | 섀도맵과 레이트레이싱 그림자의 전제 |
 | `ShadowStrength`, `ShadowBias`, `ShadowSlopeBias`, `ShadowNormalBias` | 사용 | 그림자 농도와 바이어스 |
@@ -82,11 +84,19 @@ flowchart LR
 | 변수 | 상태 | 쓰임 |
 | --- | --- | --- |
 | `TimeOfDay`, `Latitude` | 사용 | 태양 방향 |
-| `EnableTimeProgression`, `DayCycleDuration` | 조건부 | `SkyAtmosphereSystem`이 실행될 때 시간 진행 |
+| `EnableTimeProgression`, `DayCycleDuration` | 조건부 | Gameplay 업데이트에서 대표 하늘의 시간 진행 |
 | `AutoSyncDirectionalLight` | 사용 | 2절의 양방향 동기화 |
 | `CustomSunColor`, `CustomSunIntensity` | 조건부 | 동기화를 끄거나 Directional Light가 없을 때 |
 | `SunSize` | 사용 | 태양 원반 크기 |
-| `SkyIntensity` | 사용 | 하늘 밝기, 구름 환경광, 대체 환경광 |
+| `MoonOrbitOffsetHours`, `MoonOrbitTilt` | 사용 | 하늘 시계에 더하는 시간 오프셋과 태양 궤도 기울기에 더하는 각도. 기본 12시간, 0도 |
+| `MoonPhase` | 사용 | 0/1 삭, 0.25 상현, 0.5 보름, 0.75 하현. 인스펙터에서 지정하는 값 |
+| `MoonAngularRadius`, `MoonDiscIntensity` | 사용 | 달 원반 각반경(도)과 HDR 밝기 |
+| `MoonHaloRadius`, `MoonHaloIntensity` | 사용 | 후광 각반경(도)과 HDR 밝기. 달 직접광 기본 강도는 Moon 역할 Directional Light의 `Intensity`에서 지정 |
+| `EnableTransmittanceLut` | 조건부 | DX12 화면 하늘과 IBL에서 대기 투과율 LUT를 공유한다. 끄면 기존 4샘플 적분으로 돌아간다. |
+| `EnableMultipleScatteringLut` | 조건부 | 기본값 On. DX12에서 투과율 LUT를 쓰는 화면 하늘과 동적 IBL에 태양광의 2차 이상 대기 산란을 더한다. Off로 바꾸면 단일 산란과 기존 황혼 보정으로 돌아간다. |
+| `EnableSkyViewLut` | 조건부 | 기본값 On. DX12에서 투과율 LUT를 켜고 볼류메트릭 구름을 끈 경우, 시점별 Sky-View LUT로 열린 하늘의 산란을 읽는다. 태양 원반·지표 방향과 동적 IBL은 기존 적분을 사용한다. |
+| `EnableAerialPerspective` | 조건부 | 기본값 Off. DX12 원근 카메라에서 투과율 LUT를 켜면 거리별 대기 원근감을 불투명 조명과 물·파도·바다 표면에 합성한다. 전체 하늘과 별도의 거리 LUT이며 전역·국소 안개와 함께 사용할 수 있다. |
+| `SkyIntensity` | 사용 | 하늘 밝기, 구름 환경광, 대체 환경광, 대기 원근감의 산란 밝기 |
 | `GroundColor` (지표 색상) | 조건부 | 지평선 아래로 지표를 볼 때 |
 | `ZenithColor` (대체 환경광 색상) | 조건부 | 하늘에는 미사용. 3절의 대체 환경광(3번)에만 사용 |
 | `HorizonColor` (안개 혼합 색상) | 조건부 | 하늘에는 미사용. Fog 색 혼합에만 사용 |
@@ -169,17 +179,17 @@ DX12 Deferred의 별도 후처리인 `Volumetric Atmosphere`는 G-Buffer 거리�
 | --- | --- | --- | --- |
 | 1 | 높음 | 하늘이 자체 ACES 톤매핑을 하고 후처리 톤매핑을 한 번 더 거침 | `atmosphereSkyPS` 끝부분. 후처리 톤매핑이 켜진 씬에서 하늘의 밝기·대비가 물체와 다른 기준으로 처리되고 HDR 값이 잘려 Bloom에도 영향 |
 | 2 | 수정함 (2026-11-22) | Sky Light의 반구 '위쪽'이 엔티티 전방(+Z)이던 문제 | `LightSystem`이 Sky Light에 엔티티의 위를 넘긴다. Scene View의 방향 표시도 하늘에서 내려오는 쪽으로 바꿨다. 셰이더는 그대로다 |
-| 3 | 높음 | 하늘의 태양과 광원 방향이 어긋날 수 있음 | 2절. 동기화를 껐을 때, 편집 상태에서 `TimeOfDay`를 바꿀 때, GameModule이 없을 때 |
+| 3 | E1 코드 반영 | 자동 동기화 시 대표 하늘과 태양 방향을 공유 | Editor·PIE·Client 실환경 확인 대기 |
 | 4 | 보통 | Sky Atmosphere가 둘 이상일 때 선택 규칙이 다름 | 하늘·Fog는 첫 항목, 환경광은 IBL 맵이 있는 항목을 찾을 때까지 순회하므로 맵이 없으면 **마지막** 항목의 `IBLIntensity`·`ShadowAmbientFloor`를 사용. 현재 Sponza에 두 개가 있음 |
-| 5 | 보통 | 구름의 지면 그림자가 연결되지 않음 | `CalcCloudShadowFactor`를 호출하는 곳이 없음. `cloudSunLightIndex`는 계산만 하고 쓰지 않아 픽셀마다 광원을 순회하는 비용만 남음 |
+| 5 | E3 코드 반영 | 지면 구름 그림자를 씬 태양의 직접광에 합성 | 구름 컴포넌트의 `CastCloudShadows`로 활성화한다. 광원 버퍼의 씬 태양 인덱스만 비교하며 화면과 GPU 비용은 검증 대기 |
 | 6 | 보통 | Fog 색이 하늘과 맞지 않음 | 실제 하늘 색이 아니라 고정 `HorizonColor`를 섞음. 시간이 바뀌어도 그대로이고 하늘에는 Fog가 없어 지평선에서 경계가 보일 수 있음 |
 | 7 | 보통 | 해가 진 뒤에도 Directional Light 강도가 그대로 | 동기화는 회전만 바꿈. 광원이 지면 아래에서 비춤 |
 | 8 | 수정함 (2026-11-22) | 캐스케이드가 첫 Geometry 카메라 하나만 기준 | 그림자 패스와 조명 패스가 자기 뷰의 카메라로 캐스케이드를 만든다. 카메라를 옮길 때 가장자리가 떨리지 않게 하던 텍셀 맞춤이 효과가 없던 문제도 고쳤다. 바운딩 구보다 태양 쪽에 있는 캐스터는 잘릴 수 있다 |
 | 9 | 보통 | Sky Atmosphere·Fog·Cloud가 엔티티의 활성·숨김 상태를 확인하지 않음 | 컴포넌트 활성만 검사. 광원은 계층 활성 상태를 검사 |
-| 10 | 낮음 | 태양 계산 중복 | `SkyAtmosphereSystem`과 `BuildSkyAtmosphereData` |
+| 10 | 수정 | 태양 방향 계산 공유 | `SkyAtmosphereComponent::GetSunDirection()` |
 | 11 | 수정함 (2026-11-22) | 이름·편집 항목 혼동 | 표시 이름을 실제 쓰임에 맞추고, 광원 종류와 `CastShadows`에 따라 관련 없는 항목을 숨긴다. `HorizonBlend`도 숨긴다 |
 | 12 | 수정함 (2026-11-22) | 구름 값이 두 컴포넌트에 중복 | Volumetric Cloud로 통일하고 이전 문서를 변환한다 (4.6절) |
-| 13 | 일부 수정 (2026-11-22) | 엔진 기능이 GameModule에 있음 | 구름 텍스처 준비는 엔진 `CloudResources`로 옮겼다. `SkyAtmosphereSystem`은 GameModule에 남아 있다 |
+| 13 | E1 코드 반영 | 환경 시간 진행과 광원 동기화를 Engine으로 이동 | `LightSystem`과 `ResolveSceneEnvironment` |
 | 14 | 수정함 (2026-11-22) | Volumetric Cloud를 추가해도 구름이 보이지 않음 | 시작 시 로드한 하늘 재질의 키는 `Engine://Material/SkyMaterial.bammat.json`인데 GameModule은 `Resources/...` 키로 찾아 텍스처를 연결하지 못했다. 구름 텍스처도 같은 이유로 실행할 때마다 다시 만들었다 |
 
 ## 7. 현재 구조에서의 권장 설정
