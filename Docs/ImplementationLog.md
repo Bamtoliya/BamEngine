@@ -2,6 +2,16 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-05] Render Graph Viewer 패스별 CPU/GPU 실시간 타이밍 연동
+
+- `RenderGraphViewerPanel`에 `RHI::GetLastFrameMetrics().PassMetrics`를 연결해 각 패스의 `CPU (ms)` / `GPU (ms)` 컬럼과 실시간 타이밍(`Live Timings`) 토글을 추가했다(`GPU >= 2.0ms` 주황, `>= 5.0ms` 빨강 하이라이트).
+- `Editor.RenderGraphViewer.csv` 로캘 키 3종 추가 및 `audit_localization.py --strict` 0건 통과, 사용자 빌드 및 에디터 표시 확인을 완료했다(매 프레임 갱신 깜빡임 완화용 EMA/스무딩은 후속 개선 여지).
+
+### [2026-12-05] 해안 절개면 POM 비교 씬
+
+- `EnvironmentCoastalRelief`에 해안 디오라마의 앞 절개면을 별도 메시로 분리하고 동일 UV의 비교용 Albedo·Normal·Height 맵을 연결했다. 샘플은 외부 Quixel 에셋 없이 로컬 디오라마 리소스로 구성된다.
+- 전용 G-Buffer 변형은 슬롯 4의 선형 Height를 8~24단계로 탐색하고, 교차점 사이를 보간해 색·노멀·PBR에 같은 UV를 전달한다. `ParallaxDepth=0`은 탐색을 생략한다. 정적 리소스 참조, 메시 분할 및 버퍼 계약을 확인했으며 셰이더 빌드와 동일 카메라 A/B, GPU 시간은 확인 대기 중이다.
+
 ### [2026-12-05] Render Graph Phase 3-b (`RGGpuTransientPool` 및 VRAM 절감 계측·뷰어 표시)
 
 - `RGTransientResourcePool`에 `EstimateRGTextureBytes()` 및 `LogicalTextureBytes`/`PhysicalTextureBytes`/`SavedTextureBytes` 집계를 추가하고, `RenderGraphCheck`에서 50% VRAM 절감 검증을 통과했다.

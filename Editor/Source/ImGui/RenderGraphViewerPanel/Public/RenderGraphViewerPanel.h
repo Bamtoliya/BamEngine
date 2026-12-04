@@ -26,6 +26,7 @@ private:
 	Engine::RGTransientAllocationPlan m_PoolPlan;
 	std::string m_StatusMessage;
 	bool m_Initialized = false;
+	bool m_LiveTimings = true;
 };
 
 END

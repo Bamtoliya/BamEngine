@@ -2,11 +2,14 @@
 
 #include "DeferredProfilePasses.h"
 #include "EditorUI.h"
+#include "Functions.h"
 #include "LocalizationManager.h"
+#include "PlatformPath.h"
+#include "RHI.h"
 #include "RenderGraph.h"
 #include "RenderPipelineGraphAdapter.h"
 #include "RenderPipelineProfile.h"
-#include "PlatformPath.h"
+#include "Renderer.h"
 
 #include <imgui.h>
 
@@ -28,6 +31,21 @@ namespace
 		case Engine::ERGResourceState::Present:          return "Present";
 		default:                                         return "Unknown";
 		}
+	}
+
+	const Engine::RHIPassMetric* FindPassMetric(const Engine::RHIFrameMetrics& metrics, const std::string& passName)
+	{
+		const std::wstring wideName = Engine::Utf8ToPath(passName).wstring();
+		const std::wstring suffix = L"_" + wideName;
+		for (const auto& m : metrics.PassMetrics)
+		{
+			if (m.PassName == wideName)
+				return &m;
+			if (m.PassName.size() >= suffix.size() &&
+				m.PassName.compare(m.PassName.size() - suffix.size(), suffix.size(), suffix) == 0)
+				return &m;
+		}
+		return nullptr;
 	}
 }
 
@@ -136,6 +154,9 @@ void Editor::RenderGraphViewerPanel::DrawSummaryBar()
 		RefreshFromDefaultProfile();
 
 	ImGui::SameLine();
+	ImGui::Checkbox(LOCAL_CSTR("RenderGraphViewer.LiveTimings"), &m_LiveTimings);
+
+	ImGui::SameLine();
 	const auto totalPasses = static_cast<int>(m_Snapshot.Passes.size());
 	const auto activePasses = static_cast<int>(m_Snapshot.ExecutionOrder.size());
 	const auto culledPasses = totalPasses - activePasses;
@@ -156,16 +177,26 @@ void Editor::RenderGraphViewerPanel::DrawSummaryBar()
 
 void Editor::RenderGraphViewerPanel::DrawPassesTab()
 {
+	const Engine::RHIFrameMetrics* frameMetrics = nullptr;
+	if (m_LiveTimings && Engine::Renderer::IsCreated() && Engine::Renderer::Get().GetRHI())
+	{
+		const auto& last = Engine::Renderer::Get().GetRHI()->GetLastFrameMetrics();
+		if (last.Available)
+			frameMetrics = &last;
+	}
+
 	constexpr ImGuiTableFlags flags = ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg |
 		ImGuiTableFlags_Resizable | ImGuiTableFlags_ScrollY;
 
-	if (ImGui::BeginTable("##RGPassesTable", 4, flags))
+	if (ImGui::BeginTable("##RGPassesTable", 6, flags))
 	{
 		ImGui::TableSetupScrollFreeze(0, 1);
 		ImGui::TableSetupColumn("#", ImGuiTableColumnFlags_WidthFixed, 36.0f);
-		ImGui::TableSetupColumn(LOCAL_CSTR("RenderGraphViewer.Col.PassName"), ImGuiTableColumnFlags_WidthStretch, 0.35f);
-		ImGui::TableSetupColumn(LOCAL_CSTR("RenderGraphViewer.Col.Status"), ImGuiTableColumnFlags_WidthFixed, 90.0f);
-		ImGui::TableSetupColumn(LOCAL_CSTR("RenderGraphViewer.Col.Barriers"), ImGuiTableColumnFlags_WidthStretch, 0.65f);
+		ImGui::TableSetupColumn(LOCAL_CSTR("RenderGraphViewer.Col.PassName"), ImGuiTableColumnFlags_WidthStretch, 0.28f);
+		ImGui::TableSetupColumn(LOCAL_CSTR("RenderGraphViewer.Col.Status"), ImGuiTableColumnFlags_WidthFixed, 80.0f);
+		ImGui::TableSetupColumn(LOCAL_CSTR("RenderGraphViewer.Col.CpuMs"), ImGuiTableColumnFlags_WidthFixed, 76.0f);
+		ImGui::TableSetupColumn(LOCAL_CSTR("RenderGraphViewer.Col.GpuMs"), ImGuiTableColumnFlags_WidthFixed, 76.0f);
+		ImGui::TableSetupColumn(LOCAL_CSTR("RenderGraphViewer.Col.Barriers"), ImGuiTableColumnFlags_WidthStretch, 0.52f);
 		ImGui::TableHeadersRow();
 
 		for (const auto& pass : m_Snapshot.Passes)
@@ -190,6 +221,31 @@ void Editor::RenderGraphViewerPanel::DrawPassesTab()
 			else
 			{
 				ImGui::TextColored(ImVec4(0.4f, 0.85f, 0.45f, 1.0f), "%s", LOCAL_CSTR("RenderGraphViewer.Status.Active"));
+			}
+
+			const Engine::RHIPassMetric* metric = (!pass.Culled && frameMetrics)
+				? FindPassMetric(*frameMetrics, pass.Name)
+				: nullptr;
+
+			ImGui::TableNextColumn();
+			if (metric)
+				ImGui::Text("%.2f", metric->CPUTimeMs);
+			else
+				ImGui::TextDisabled("-");
+
+			ImGui::TableNextColumn();
+			if (metric)
+			{
+				if (metric->GPUTimeMs >= 5.0f)
+					ImGui::TextColored(ImVec4(1.0f, 0.35f, 0.35f, 1.0f), "%.2f", metric->GPUTimeMs);
+				else if (metric->GPUTimeMs >= 2.0f)
+					ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.25f, 1.0f), "%.2f", metric->GPUTimeMs);
+				else
+					ImGui::Text("%.2f", metric->GPUTimeMs);
+			}
+			else
+			{
+				ImGui::TextDisabled("-");
 			}
 
 			ImGui::TableNextColumn();
