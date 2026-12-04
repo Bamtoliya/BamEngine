@@ -2,6 +2,33 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-05] Temporal Upscaling 설계 문서 작성 및 Phase 1 코어·CTest 완료
+
+- [TemporalUpscalingPlan.md](TemporalUpscalingPlan.md)를 신규 작성하고 [DevelopmentPriorities.md](DevelopmentPriorities.md) 1절에 등록했다.
+- `Engine/Source/Render/Pipeline/Public/TemporalUpscaling.h` (`EUpscalerBackend`, `EUpscalingQuality`, `ComputeRenderResolution`, `ComputeTemporalJitterPhaseCount`, `ComputeTemporalMipBias`, `ResolveUpscalerBackend`, `IUpscaler`) 및 `TemporalAA.h` 동적 `phaseCount` 오버로드를 구현했다.
+- `Engine/examples/TemporalUpscalingCheck.cpp` 및 `Engine/CMake/Checks.cmake`에 `TemporalUpscalingCheck`를 등록했고, 사용자 Debug 빌드 및 CTest 통과를 확인했다.
+
+### [2026-12-05] AI 의사결정 A3: AIControllerComponent·AIDecisionSystem·인지 동기화
+
+- 계획: [AIDecisionPlan.md](AIDecisionPlan.md) A3. 2.5절에 런타임 보관 방식과 실행 순서 결정을 기록했다.
+- `AIControllerComponent`(리플렉션 컴포넌트, `CATEGORY_AI`): `enabled`(`META("ComponentEnable")`), `tickInterval`(0이면 매 프레임). 실행 상태 `AIControllerRuntime`(Blackboard·상태 머신·누적 시간)은 비리플렉션 멤버다. 별도 런타임 컴포넌트는 `SceneArchive::CollectComponents`가 `UnsupportedType`으로 거부하므로 쓰지 않았다. 복사 생성은 빈 상태, 복사 대입은 대상의 실행 상태 유지.
+- `AIDecisionSystem`(Gameplay 단계): Editor·Client·`RegisterCommonRuntimeSystems`에서 `NavigationSystem` 바로 다음에 등록, `Systems.h`에 포함. 비활성화·Active 해제·Dead는 `Stop()`(실행 중 Task Abort) 후 재활성화 시 초기 상태부터 시작하고, Paused는 상태를 유지한 채 건너뛴다. 컴포넌트 제거는 `on_destroy<AIControllerComponent>` 신호(레지스트리당 1회 연결)에서 `Stop()`한다. `AssignStateMachine`이 예약 키(`TargetEntity`·`TargetLastKnownPos`·`HasLineOfSight`·`TimeSinceLastSeen`)를 준비하고 타입 충돌 시 거부한다. 매 Tick 인지 결과를 예약 키에 복사하며 비활성 인지는 "감지 없음"으로 쓴다.
+- `AIPerceptionComponent::targetMemoryDuration`(기본 10초, `ALLOW_MISSING`)을 추가해 `NavigationSystem`의 하드코딩 10초를 대체했다.
+- 로캘: `Engine.csv`에 `STRUCT_AI_CONTROLLER`·`PROP_AI_TICK_INTERVAL`·`PROP_TARGET_MEMORY_DURATION` 행 추가(JSON은 생성 단계에서 갱신).
+- 검사: `AIDecisionCheck`에 인지→Blackboard→추적·기억 시간 경과 후 순찰 복귀, 비활성화/재활성화·Dead·복사 생성/대입·컴포넌트 제거, tickInterval·예약 키 충돌 3종 추가.
+- **보류**: PIE 예제 씬은 에셋 연결(A4)이 필요해 A4로 옮겼다. 현재 PIE 씬 복제 시 상태 머신은 비어 있으므로 코드로 `AssignStateMachine`을 호출하기 전에는 동작하지 않는다.
+- **검증 상태**: 미검증(A1·A2 포함). 사용자 실행 대기: `cmake --build --preset x64-ninja-debug --target GenerateLocalization Editor Client AIDecisionCheck NavigationAICheck`, `ctest --test-dir out/build/x64-ninja-debug -R "^(AIDecisionCheck|NavigationAICheck|SceneArchiveCheck)$" --output-on-failure`. 에디터에서 AI Controller·AI Perception 인스펙터 표시(한국어 이름, Target Memory Duration)와 기존 씬 로드 확인.
+
+### [2026-12-05] AI 의사결정 A2: 상태 머신 런타임·기본 Condition·Patrol Task
+
+- 계획: [AIDecisionPlan.md](AIDecisionPlan.md) A2(코드 정의 FSM). 2.3절에 세부 실행 규칙을 추가 기록했다.
+- `AIStateMachine`: 상태 = Task 1개, 전환 = from(상태 또는 `AIAnyState`)·to·priority·requiredResult(Any/Success/Failure)·Condition AND 목록. 전환은 우선순위 내림차순·추가 순서로 저장해 동시 참일 때 결정적으로 선택하고 Tick당 1회만 적용한다. Running Task는 전환·`Stop()` 시 Abort, 끝난 Task는 Tick에서 Exit 후 전환까지 머문다. 잘못된 상태·null Condition 전환은 거부(`Warn`). `dllexport` 클래스의 `unique_ptr` 멤버 때문에 복사를 명시적으로 삭제했다.
+- Condition: `AIHasEntityCondition`(HasTarget/대상 없음), `AIBoolKeyCondition`(HasLineOfSight 등), `AIDistanceToKeyCondition`(Less/Greater). 범용 BlackboardCompare(Int/Float 비교)는 사용처가 생길 때 추가한다.
+- `AIPatrolTask`: 웨이포인트 순환(끝나지 않음), 중단 후 재진입 시 가던 웨이포인트부터 재개.
+- `Private/AIWorldQuery.h`: MoveTo와 DistanceToKey가 공유하는 키 위치 해석(Engine Unity 빌드에서 익명 함수 중복 정의 방지).
+- 검사: `AIDecisionCheck`에 우선순위·Tick당 1회 전환, Task 수명주기(Abort/Exit 횟수·결과 전환), 순찰→추적→대상 삭제→복귀→순찰 재개 통합 시나리오 3종 추가.
+- **검증 상태**: 미검증. A1 결과도 아직 받지 못했다. 사용자 실행 대기: `cmake --build --preset x64-ninja-debug --target Engine AIDecisionCheck`, `ctest --test-dir out/build/x64-ninja-debug -R "^AIDecisionCheck$" --output-on-failure`.
+
 ### [2026-12-05] 빌드 및 패키징 파이프라인 3단계 (`BuildTarget` 표·증분 스테이징·Web Preview 내보내기)
 
 - **1단계(`BuildTarget` 표 및 플랫폼/Shipping 영속화)**: `Editor/Source/Build/Public/BuildTarget.h`에 `windows-x64`·`web-preview`·`linux-x64`·`macos-arm64`용 `constexpr` 데이터 테이블을 신설하고, `ProjectDescriptor`의 `ProjectModuleBuildVariant`(`Platform`/`ModuleExtension`), `ClientBuildJob`, `ClientPackage`의 Windows 고정 리터럴을 표 참조로 치환했다. `BuildProfileWorkspace`에 `BuildPlatform`·`ShippingBuild` 필드를 추가하고 `BuildProfilePanel`의 빌드 대상 콤보박스와 `Editor.BuildProfile.csv` 로캘 키 5종을 연결했다.
@@ -42,6 +69,12 @@ This document tracks implementation details, architectural decisions, and techni
 - `DeferredProfilePasses`에 `SetRenderGraphExecutionEnabled`/`IsRenderGraphExecutionEnabled` A/B 토글(기본값 `false`), `ExecutePassPreBarriers()`, `SyncTransientPool()` 브리지 API를 추가했다.
 - `RenderGraphViewerPanel` 상단 요약 바에 `RG 실행 (A/B)` 토글 체크박스와 `Editor.RenderGraphViewer.csv` 로캘 키를 추가했고, `audit_localization.py --strict` 0건 통과 및 사용자 빌드·토글 전환 안정성을 확인했다.
 - **미전환 범위(후속)**: 현재 단계는 A/B 토글과 브리지 API 구축까지이며, `Renderer::Render()` 패스 실행 루프에서 기존 `BeginRenderPass` 암묵 전이를 대체해 `ExecutePassPreBarriers()`/`SyncTransientPool()`을 매 프레임 직접 호출하는 교체 작업은 후속 단계다.
+
+### [2026-12-05] Landscape Quixel Soil 레이어 비교
+
+- 사용자가 디오라마 윗면에 Quixel Soil이 적용된 모습을 확인했다. 로컬 `EnvironmentLandscapeSurfaceReference`와 `EnvironmentLandscapeSurface`에서 동일한 지형 높이·카메라·조명을 사용하고, 적용 씬의 세 번째 레이어에 Soil을 칠했다.
+- 기존 `TerrainLayerAsset`을 사용한다. 디오라마의 선형 Albedo를 공유하고, Landscape의 XZ 매핑과 접선축에 맞춰 노멀 G를 반전했다. ORMH G에는 같은 Roughness를 옮겼으며 AO·Metallic·Height는 중립값을 쓴다.
+- 정적 검사에서 R16 높이·속성 데이터 보존, 페인팅 가중치 합계, 카메라 중앙의 Soil 영역, 에셋 참조와 텍스처 채널을 확인했다. Editor에서의 레이어 경계, 카메라 이동 시 타일 반복과 GPU 비용은 미확인이다.
 
 ### [2026-12-05] 디오라마 윗면 Quixel Soil 재질 비교
 

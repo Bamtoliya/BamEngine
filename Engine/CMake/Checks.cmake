@@ -229,6 +229,7 @@ foreach(sprint_c_check IN ITEMS
     PakArchiveCheck
     SaveGameCheck
     NavigationAICheck
+    AIDecisionCheck
     AudioMixerCheck
     FootIKCheck
     RagdollCheck
@@ -276,4 +277,12 @@ set_target_properties(RenderGraphCheck PROPERTIES UNITY_BUILD OFF FOLDER "Checks
 
 if(BUILD_TESTING)
     add_test(NAME RenderGraphCheck COMMAND RenderGraphCheck)
+endif()
+
+add_executable(TemporalUpscalingCheck examples/TemporalUpscalingCheck.cpp)
+target_link_libraries(TemporalUpscalingCheck PRIVATE BamEngine)
+set_target_properties(TemporalUpscalingCheck PROPERTIES UNITY_BUILD OFF FOLDER "Checks")
+
+if(BUILD_TESTING)
+    add_test(NAME TemporalUpscalingCheck COMMAND TemporalUpscalingCheck)
 endif()

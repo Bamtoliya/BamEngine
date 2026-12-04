@@ -23,10 +23,16 @@ namespace Engine
 	inline constexpr uint32 TemporalJitterCount = 8u;
 
 	// 프레임마다 화면을 옮기는 픽셀 안쪽 거리(-0.5~0.5, y는 아래 방향)
+	inline vec2 TemporalJitterPixels(uint32 frameIndex, uint32 phaseCount)
+	{
+		const uint32 count = phaseCount > 0u ? phaseCount : TemporalJitterCount;
+		const uint32 index = frameIndex % count + 1u;
+		return vec2(HaltonSequence(index, 2u) - 0.5f, HaltonSequence(index, 3u) - 0.5f);
+	}
+
 	inline vec2 TemporalJitterPixels(uint32 frameIndex)
 	{
-		const uint32 index = frameIndex % TemporalJitterCount + 1u;
-		return vec2(HaltonSequence(index, 2u) - 0.5f, HaltonSequence(index, 3u) - 0.5f);
+		return TemporalJitterPixels(frameIndex, TemporalJitterCount);
 	}
 
 	// 직교 투영(2D·픽셀 퍼펙트)은 흔들면 픽셀이 흐려지므로 TAA를 쓰지 않는다.

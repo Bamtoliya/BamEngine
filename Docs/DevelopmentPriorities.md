@@ -40,7 +40,8 @@ Engine·Render·Editor·Client 계획에서 무엇을 먼저 연결하고 무엇
 - [ResourceAndAssetSeparationPlan.md](ResourceAndAssetSeparationPlan.md): 빌트인 리소스(`Engine/Resources`)와 프로젝트 애셋(`Assets`) 분리 및 가상 마운트 URI(`Engine://`, `Project://`) 계획.
 - [EditorPluginArchitecturePlan.md](EditorPluginArchitecturePlan.md): Builtin·Custom·개발용 에디터 DLL 플러그인 발견, 승인, 핫리로드 및 런타임 모듈 확장 계획.
 - [RenderPipelineProfilePlan.md](RenderPipelineProfilePlan.md): Game View와 Client의 공용 Deferred 렌더 파이프라인 프로필 검증 및 실행 계획.
-- [RenderGraphPlan.md](RenderGraphPlan.md): 현재 렌더링 구조 분석 및 Render Graph(Frame Graph) 도입 상세 설계·단계별 로드맵(Phase 0~4, 상세 설계 완료 / 코드 미착수).
+- [RenderGraphPlan.md](RenderGraphPlan.md): 현재 렌더링 구조 분석 및 Render Graph(Frame Graph) 도입 상세 설계·단계별 로드맵(Phase 0~4 + 기본 ON 실실행 연동 완료).
+- [TemporalUpscalingPlan.md](TemporalUpscalingPlan.md): Temporal Upscaling(자체 TSR / AMD FSR / NVIDIA DLSS) 기반 분석 및 Phase 1~4 구현 계획(Phase 1 착수).
 - [EditorUXTestGuidelines.md](EditorUXTestGuidelines.md): 에디터 사용성(UX) 테스트 3계층, 환경 매트릭스, 6대 영역별 Pass/Fail 기준 및 미검증 UI 회귀 체크리스트.
 - [ShaderToolchainEvaluation.md](ShaderToolchainEvaluation.md): 셰이더 다중 백엔드(WebGPU/Vulkan/D3D12/Metal) 컴파일 툴체인 비교 및 Slang 도입 타당성 검토.
 - [OutOfProcessAssetPipelinePlan.md](OutOfProcessAssetPipelinePlan.md): 독립 워커 프로세스 기반 대용량 에셋 임포트 파이프라인, Job Object 수명주기 및 60FPS 무간섭 격리 계획.
@@ -375,6 +376,7 @@ Engine·Render·Editor·Client 계획에서 무엇을 먼저 연결하고 무엇
 - 중첩 프리팹·Variant·복잡한 포즈 그래프·상태 이전 핫 리로드는 안정된 식별·평가·복구 계약 이후다.
 - 씬(`.bamscene.json`)과 나머지 JSON 리소스(프리팹·애니메이터 그래프·스프라이트 등)의 외부 수정 핫 리로드는 필요해지면 진행한다(2026-12-01 사용자 결정으로 보류). 현재 `AssetHotReloadManager`는 텍스처·머티리얼·메시·액션 타임라인·지형 레이어·물리 머티리얼·현지화만 감시하고 씬 등은 `Unsupported`로 무시한다. 씬 제안: 미저장 변경 없음·PIE 아님이면 자동으로 다시 열고, 미저장 변경이 있으면 모달로 선택(다시 불러오기/유지), PIE 중에는 종료 후 처리, 에디터 자신의 저장 이벤트는 무시, 쓰기 도중의 불완전한 파일은 재시도 후 경고만 하고 기존 씬을 유지한다. 배경: 외부에서 고친 씬이 열려 있으면 감지되지 않아 다음 저장이 외부 변경을 덮어쓴다(학습 구역 씬에 골을 추가할 때 확인). 학습용 헤드리스 서버는 씬을 시작 때 한 번 읽으므로 대상이 아니다. 코드는 읽기만 했고 구현·검증하지 않았다.
 - 내비게이션·게임 AI·씬 스트리밍은 대상 게임의 요구에 따라 진행하고, 멀티플레이어 고급 확장(클라이언트 예측, 랙 보상, 대역폭 최적화)은 기본 네트워크 세션 및 리플리케이션 검증 이후 단계로 확장한다 ([NetworkFoundationPlan.md](NetworkFoundationPlan.md) Phase 5).
+- 게임 AI 의사결정(상태 머신 → Behavior Tree)은 [AIDecisionPlan.md](AIDecisionPlan.md)를 따른다. 공통 Blackboard·Task 위에 FSM을 먼저 완성하고 BT를 올린다(2026-12-05 계획, 미구현).
 - 학습의 대규모 병렬화·다중 에이전트·관절/모션 최적화, 아바타의 고급 추적·제작 연산·장시간 출력은 첫 예제 이후다.
 
 P4는 삭제된 목표나 구현 불필요 판정이 아니다. 선행 조건·콘텐츠·측정이 갖춰지면 우선순위를 올릴 수 있다.

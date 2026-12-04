@@ -1,0 +1,76 @@
+# Temporal Upscaling (TSR / FSR / DLSS) 개발 계획
+
+- 작성일: 2026-12-05
+- 상태: **Phase 1 구현·`TemporalUpscalingCheck` 통과 (2026-12-05) / Phase 2 대기**
+- 관련 문서:
+  - [RenderGraphPlan.md](RenderGraphPlan.md)
+  - [RenderPipelineProfilePlan.md](RenderPipelineProfilePlan.md)
+  - [RenderingDevelopmentPlan.md](RenderingDevelopmentPlan.md)
+  - [BamEngineFeatureExpansionPlans-2026-11-26.md](ExpansionPlan/BamEngineFeatureExpansionPlans-2026-11-26.md) (`FP-15`)
+
+---
+
+## 1. 목적 및 현재 기반 분석
+
+저해상도(예: 67% Quality, 50% Performance)로 씬을 렌더링한 뒤, 이전 프레임 히스토리·깊이(Depth)·모션 벡터(Motion Vector)·서브픽셀 지터(Halton Jitter)를 결합해 출력 해상도로 복원함으로써 **GPU 프레임 시간을 대폭 절감하면서 네이티브에 근접한 화질**을 얻는 것이 목표다.
+
+### 1.1 이미 구축된 BamEngine 기반
+- **Halton(2, 3) Jitter & 투영 행렬**: `Engine/Source/Render/Pipeline/Public/TemporalAA.h` (`HaltonSequence`, `TemporalJitterPixels`, `MakeJitteredCamera`, `SupportsTemporalAA`)
+- **Temporal History**: `Engine/Source/Render/Pipeline/Public/TemporalHistory.h` (Ping-pong 인덱스, 씬/해상도 변경 및 카메라 텔레포트 시 자동 리셋)
+- **Motion Vector**: `Renderer::RenderMotionVectors()` (`MotionVectorInfo`, 정적·스킨드·지형·반투명 대응)
+- **내부 해상도 분리**: `RenderPipelineProfile::InternalWidth` / `InternalHeight` 및 `DeferredProfilePasses::Resize()`
+- **RHI 배리어 배치**: `IRHI::ResourceBarriers()` + `DirectX12RHI::ResourceBarriers()`
+
+### 1.2 도입을 위해 보강할 핵심 계약
+1. **동적 Jitter Phase 수**: 업스케일 비율 $s = \text{DisplayWidth} / \text{RenderWidth}$에 따라 $\text{PhaseCount} = \text{clamp}(\lceil 8 \cdot s^2 \rceil, 8, 64)$로 확장.
+2. **Mipmap LOD Bias 보정**: $\text{MipBias} = \log_2(\text{RenderWidth} / \text{DisplayWidth}) - 1.0$ (Native 100%일 때는 `0.0`).
+3. **공통 추상화 (`IUpscaler`)**: `NativeTSR`, `FSR`, `DLSS`를 동일 인터페이스로 캡슐화하고, SDK 미설치·하드웨어 미지원 시 자동 폴백(`DLSS -> FSR -> NativeTSR -> Off`).
+4. **UI 해상도 분리**: 게임 UI와 에디터 오버레이는 항상 출력(Display) 해상도에서 합성한다.
+
+---
+
+## 2. 아키텍처 설계
+
+```mermaid
+flowchart LR
+    LowRes["저해상도 렌더링\n(RenderWidth x RenderHeight)\nHDR Color + Depth + MotionVector"] --> Upscale["IUpscaler::Dispatch\n(NativeTSR / FSR / DLSS)"]
+    History["출력 해상도 History\n(DisplayWidth x DisplayHeight)"] --> Upscale
+    Upscale --> Post["톤매핑 / 후처리\n(Display 해상도)"]
+    Post --> UI["UI & 에디터 오버레이\n(Display 해상도)"]
+```
+
+### 핵심 타입 (`Engine/Source/Render/Pipeline/Public/TemporalUpscaling.h`)
+- `EUpscalerBackend`: `Off`, `NativeTSR`, `FSR`, `DLSS`
+- `EUpscalingQuality`: `Native` (1.00), `Quality` (0.67), `Balanced` (0.59), `Performance` (0.50), `UltraPerformance` (0.33), `Custom`
+- `UpscalerDispatchDesc`: `ColorInput`, `DepthInput`, `MotionVectors`, `ReactiveMask`(선택), `OutputColor`, `RenderWidth/Height`, `DisplayWidth/Height`, `JitterOffsetPixels`, `DeltaTimeSeconds`, `ResetHistory`, `Sharpness`
+- `IUpscaler`: `GetBackend()`, `Initialize()`, `Dispatch()`, `Reset()`, `Shutdown()`
+
+---
+
+## 3. 단계별 구현 로드맵
+
+### Phase 1: SDK 독립 기반 (`TemporalUpscaling` 코어 + 동적 Jitter + 단위 테스트)
+- `TemporalUpscaling.h` (`EUpscalerBackend`, `EUpscalingQuality`, `IUpscaler`, 해상도·Jitter Phase·MipBias 계산, 자동 폴백 정책)
+- `TemporalAA.h`에 동적 `phaseCount` 오버로드 추가 (기존 `TemporalJitterPixels(frameIndex)` 하위 호환 유지)
+- `TemporalUpscalingCheck` CTest 타깃 작성 및 통과
+
+### Phase 2: 자체 Temporal Super Resolution (TSR) 셰이더 베이스라인 & 에디터 설정 연동
+- 기존 TAA 패스를 확장해 `RenderScale < 1.0` 입력을 출력 해상도 히스토리로 업스케일(Catmull-Rom + YCoCg Variance Clipping + CAS 샤프닝)
+- `GraphicsSettings` / `SceneViewportPanel`에 업스케일링 품질 프리셋 UI 추가
+
+### Phase 3: AMD FidelityFX FSR 2.x / 3.x (DX12) 선택적 통합
+- `BAMENGINE_WITH_FSR` CMake 옵션으로 선택적 연동 (`FSRUpscaler : IUpscaler`)
+- Reactive Mask(반투명·VFX·수면) 및 샘플러 Mip LOD Bias 적용
+
+### Phase 4: NVIDIA Streamline DLSS (선택적 플러그인) & Dynamic Resolution
+- 선택적 DLL 플러그인으로 DLSS 연동, 미지원 GPU 자동 폴백
+- `RHIFrameMetrics::TotalGPUTimeMs` 기반 선택적 Dynamic Resolution Scale
+
+---
+
+## 4. 완료 및 검증 체크리스트
+
+- [x] **Phase 1**: `TemporalUpscaling.h`, `TemporalAA.h` 동적 Jitter 확장, `TemporalUpscalingCheck` CTest 통과 (2026-12-05 사용자 빌드·통과 확인)
+- [ ] **Phase 2**: 자체 TSR 업스케일링 Game View 67%/50% 동작 및 UI 출력 해상도 유지 확인
+- [ ] **Phase 3**: AMD FSR DX12 통합, Reactive Mask 고스팅 비교, 1080p→4K 성능 계측
+- [ ] **Phase 4**: DLSS 선택적 플러그인 및 미지원 환경 자동 폴백 검증
