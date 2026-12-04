@@ -36,6 +36,7 @@ private:
 	std::unordered_map<std::string, SmoothedPassTiming> m_SmoothedTimings;
 	std::unordered_map<std::string, SmoothedPassTiming> m_DisplayedTimings;
 	double m_LastDisplayRefreshSec = -1.0;
+	std::string m_SelectedViewName;
 	std::string m_StatusMessage;
 	bool m_Initialized = false;
 	bool m_LiveTimings = true;

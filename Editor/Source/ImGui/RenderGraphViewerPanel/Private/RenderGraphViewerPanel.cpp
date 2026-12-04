@@ -11,6 +11,7 @@
 #include "RenderPipelineProfile.h"
 #include "Renderer.h"
 
+#include <algorithm>
 #include <imgui.h>
 
 namespace
@@ -70,11 +71,20 @@ void Editor::RenderGraphViewerPanel::SetSnapshot(Engine::RGDebugSnapshot snapsho
 void Editor::RenderGraphViewerPanel::RefreshFromDefaultProfile()
 {
 	m_Initialized = true;
-	if (const auto* liveSnapshot = Engine::DeferredProfilePasses::GetLatestCompiledGraphSnapshot();
-		liveSnapshot && !liveSnapshot->Passes.empty())
+	const auto activeViews = Engine::DeferredProfilePasses::GetActiveViewNames();
+	if (!activeViews.empty())
 	{
-		SetSnapshot(*liveSnapshot);
-		return;
+		if (m_SelectedViewName.empty() ||
+			std::find(activeViews.begin(), activeViews.end(), m_SelectedViewName) == activeViews.end())
+		{
+			m_SelectedViewName = activeViews.front();
+		}
+		if (const auto* liveSnapshot = Engine::DeferredProfilePasses::GetCompiledGraphSnapshotForView(m_SelectedViewName);
+			liveSnapshot && !liveSnapshot->Passes.empty())
+		{
+			SetSnapshot(*liveSnapshot);
+			return;
+		}
 	}
 
 	Engine::RenderPipelineProfile profile;
@@ -156,6 +166,30 @@ void Editor::RenderGraphViewerPanel::DrawSummaryBar()
 	if (ImGui::Button(LOCAL_CSTR("RenderGraphViewer.Refresh")))
 		RefreshFromDefaultProfile();
 
+	const auto activeViews = Engine::DeferredProfilePasses::GetActiveViewNames();
+	if (!activeViews.empty())
+	{
+		if (m_SelectedViewName.empty())
+			m_SelectedViewName = activeViews.front();
+		ImGui::SameLine();
+		ImGui::SetNextItemWidth(140.0f);
+		if (ImGui::BeginCombo("##RGViewSelector", m_SelectedViewName.c_str()))
+		{
+			for (const auto& view : activeViews)
+			{
+				const bool selected = (view == m_SelectedViewName);
+				if (ImGui::Selectable(view.c_str(), selected))
+				{
+					m_SelectedViewName = view;
+					RefreshFromDefaultProfile();
+				}
+				if (selected)
+					ImGui::SetItemDefaultFocus();
+			}
+			ImGui::EndCombo();
+		}
+	}
+
 	ImGui::SameLine();
 	ImGui::Checkbox(LOCAL_CSTR("RenderGraphViewer.LiveTimings"), &m_LiveTimings);
 
@@ -184,10 +218,13 @@ void Editor::RenderGraphViewerPanel::DrawSummaryBar()
 	if (Engine::DeferredProfilePasses::IsRenderGraphExecutionEnabled())
 	{
 		ImGui::SameLine(0.0f, 0.0f);
+		const std::size_t gpuPoolCount = m_SelectedViewName.empty()
+			? Engine::DeferredProfilePasses::GetLatestGpuTransientCachedCount()
+			: Engine::DeferredProfilePasses::GetGpuTransientCachedCountForView(m_SelectedViewName);
 		ImGui::TextColored(ImVec4(0.4f, 0.9f, 0.55f, 1.0f),
 			LOCAL_CSTR("RenderGraphViewer.Summary.LiveExecFormat"),
 			Engine::DeferredProfilePasses::GetLastFrameSubmittedBarrierCount(),
-			Engine::DeferredProfilePasses::GetLatestGpuTransientCachedCount());
+			gpuPoolCount);
 	}
 }
 

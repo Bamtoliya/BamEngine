@@ -2,6 +2,12 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-05] Render Graph 실행 기본값 ON 승격 및 멀티 뷰포트 레지스트리·뷰어 선택기 추가
+
+- `DeferredProfilePasses`의 `RG 실행 (A/B)` 기본값을 `true`로 승격하고, 단일 인스턴스 포인터를 `g_ActiveDeferredProfiles` 멀티 뷰 레지스트리로 확장했다(`GetActiveViewNames`, `GetCompiledGraphSnapshotForView`, `GetGpuTransientCachedCountForView`).
+- `RenderGraphViewerPanel` 상단에 활성 뷰 선택 콤보박스(`##RGViewSelector`)를 추가해 뷰별 라이브 스냅샷과 GPU Transient 풀 카운트를 전환 표시할 수 있도록 했다(현재 `DeferredProfilePasses` 경로를 사용하는 Game View가 표시되며, 향후 Scene View 통합 시 자동 노출).
+- 사용자 빌드·`RenderGraphCheck` 통과 및 에디터 실환경 확인을 완료했다.
+
 ### [2026-12-05] Render Graph `Renderer::Render()` 실실행 루프 연동 및 실시간 배리어/GPU 풀 검증
 
 - `DeferredProfilePasses::Initialize()`에서 `RenderPassID → GraphPassId` (`m_PassIdToGraphId`)와 논리 텍스처 → 실제 `RenderTarget` 매핑(`m_LogicalTextureTargets`)을 자동 구성하도록 연결했다.
@@ -20,6 +26,12 @@ This document tracks implementation details, architectural decisions, and techni
 - `DeferredProfilePasses`에 `SetRenderGraphExecutionEnabled`/`IsRenderGraphExecutionEnabled` A/B 토글(기본값 `false`), `ExecutePassPreBarriers()`, `SyncTransientPool()` 브리지 API를 추가했다.
 - `RenderGraphViewerPanel` 상단 요약 바에 `RG 실행 (A/B)` 토글 체크박스와 `Editor.RenderGraphViewer.csv` 로캘 키를 추가했고, `audit_localization.py --strict` 0건 통과 및 사용자 빌드·토글 전환 안정성을 확인했다.
 - **미전환 범위(후속)**: 현재 단계는 A/B 토글과 브리지 API 구축까지이며, `Renderer::Render()` 패스 실행 루프에서 기존 `BeginRenderPass` 암묵 전이를 대체해 `ExecutePassPreBarriers()`/`SyncTransientPool()`을 매 프레임 직접 호출하는 교체 작업은 후속 단계다.
+
+### [2026-12-05] 디오라마 윗면 Quixel Soil 재질 비교
+
+- 로컬 `EnvironmentCoastalSurface`를 만들어 `EnvironmentCoastalBlend`와 같은 카메라·조명을 사용한다. 지형 윗면의 삼각형 1,152개에만 기존 G-Buffer용 `CoastSoil` 재질을 연결했다. 옆면·바닥과 앞 절개면은 기존 재질을 사용한다.
+- Quixel Soil `pjut20`의 4K Base Color·Normal·Roughness에서 2K 텍스처를 만들었다. 윗면은 1m 타일 UV와 그에 맞는 접선 공간을 쓰고, 선형 Albedo는 절개면 모래색에 맞춰 보정했다. 기존 지형 정점색 일부를 남겨 육지와 수중의 색 변화가 이어지게 했다.
+- 정적 검사에서 원본과 동일한 삼각형 위치 및 와인딩, 옆면 정점 데이터, 윗면 접선 공간, 로컬 에셋 참조, PBR 채널을 확인했다. Editor에서의 타일 반복, 윗면과 절개면 색 접합, 수중 화면은 미확인이다.
 
 ### [2026-12-05] 해안 절개면 매크로 변주와 디테일 노멀
 

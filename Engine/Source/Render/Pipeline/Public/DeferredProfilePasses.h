@@ -38,9 +38,13 @@ namespace Engine
         [[nodiscard]] uint32 GetInternalHeight() const { return m_InternalHeight; }
         [[nodiscard]] bool HasInternalResolution() const { return m_InternalWidth > 0 && m_InternalHeight > 0; }
         [[nodiscard]] const RGDebugSnapshot& GetCompiledGraphSnapshot() const noexcept { return m_RenderGraph.GetDebugSnapshot(); }
+        [[nodiscard]] const std::string& GetViewName() const noexcept { return m_ViewName; }
         [[nodiscard]] static const RGDebugSnapshot* GetLatestCompiledGraphSnapshot() noexcept;
+        [[nodiscard]] static std::vector<std::string> GetActiveViewNames();
+        [[nodiscard]] static const RGDebugSnapshot* GetCompiledGraphSnapshotForView(std::string_view viewName) noexcept;
+        [[nodiscard]] static std::size_t GetGpuTransientCachedCountForView(std::string_view viewName) noexcept;
 
-        // A/B toggle: when enabled, executes RenderGraph-planned RHI::ResourceBarriers and syncs RGGpuTransientPool.
+        // A/B toggle: enabled by default; can be toggled off in RenderGraphViewerPanel for A/B comparison.
         static void SetRenderGraphExecutionEnabled(bool enabled) noexcept;
         [[nodiscard]] static bool IsRenderGraphExecutionEnabled() noexcept;
         [[nodiscard]] static std::size_t GetLatestGpuTransientCachedCount() noexcept;
@@ -53,6 +57,7 @@ namespace Engine
         void SyncTransientPool(std::uint64_t frameIndex);
 
     private:
+        std::string m_ViewName;
         RenderPipelineProfile m_Profile;
         RenderGraph m_RenderGraph;
         RGGpuTransientPool m_GpuTransientPool;

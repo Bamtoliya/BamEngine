@@ -15,8 +15,8 @@ namespace Engine
 {
     namespace
     {
-        DeferredProfilePasses* g_LatestDeferredProfileInstance = nullptr;
-        std::atomic<bool> g_RenderGraphExecutionEnabled{ false };
+        std::vector<DeferredProfilePasses*> g_ActiveDeferredProfiles;
+        std::atomic<bool> g_RenderGraphExecutionEnabled{ true };
         std::atomic<std::uint32_t> g_LastFrameSubmittedBarriers{ 0 };
         std::uint32_t g_CurrentFrameSubmittedBarriers = 0;
 
@@ -41,7 +41,36 @@ namespace Engine
 
     const RGDebugSnapshot* DeferredProfilePasses::GetLatestCompiledGraphSnapshot() noexcept
     {
-        return g_LatestDeferredProfileInstance ? &g_LatestDeferredProfileInstance->GetCompiledGraphSnapshot() : nullptr;
+        return !g_ActiveDeferredProfiles.empty() ? &g_ActiveDeferredProfiles.back()->GetCompiledGraphSnapshot() : nullptr;
+    }
+
+    std::vector<std::string> DeferredProfilePasses::GetActiveViewNames()
+    {
+        std::vector<std::string> names;
+        names.reserve(g_ActiveDeferredProfiles.size());
+        for (const auto* inst : g_ActiveDeferredProfiles)
+            names.push_back(inst->GetViewName());
+        return names;
+    }
+
+    const RGDebugSnapshot* DeferredProfilePasses::GetCompiledGraphSnapshotForView(std::string_view viewName) noexcept
+    {
+        for (const auto* inst : g_ActiveDeferredProfiles)
+        {
+            if (inst->GetViewName() == viewName)
+                return &inst->GetCompiledGraphSnapshot();
+        }
+        return GetLatestCompiledGraphSnapshot();
+    }
+
+    std::size_t DeferredProfilePasses::GetGpuTransientCachedCountForView(std::string_view viewName) noexcept
+    {
+        for (const auto* inst : g_ActiveDeferredProfiles)
+        {
+            if (inst->GetViewName() == viewName)
+                return inst->m_GpuTransientPool.GetCachedTextureCount();
+        }
+        return GetLatestGpuTransientCachedCount();
     }
 
     void DeferredProfilePasses::SetRenderGraphExecutionEnabled(bool enabled) noexcept
@@ -56,7 +85,10 @@ namespace Engine
 
     std::size_t DeferredProfilePasses::GetLatestGpuTransientCachedCount() noexcept
     {
-        return g_LatestDeferredProfileInstance ? g_LatestDeferredProfileInstance->m_GpuTransientPool.GetCachedTextureCount() : 0;
+        std::size_t total = 0;
+        for (const auto* inst : g_ActiveDeferredProfiles)
+            total += inst->m_GpuTransientPool.GetCachedTextureCount();
+        return total;
     }
 
     std::uint32_t DeferredProfilePasses::GetLastFrameSubmittedBarrierCount() noexcept
@@ -71,20 +103,24 @@ namespace Engine
         else if (g_CurrentFrameSubmittedBarriers > 0)
             g_LastFrameSubmittedBarriers.store(g_CurrentFrameSubmittedBarriers, std::memory_order_relaxed);
         g_CurrentFrameSubmittedBarriers = 0;
-        if (g_LatestDeferredProfileInstance)
-            g_LatestDeferredProfileInstance->SyncTransientPool(frameIndex);
+        for (auto* inst : g_ActiveDeferredProfiles)
+            inst->SyncTransientPool(frameIndex);
     }
 
     void DeferredProfilePasses::ExecuteLatestPassPreBarriers(RenderPassID passID)
     {
-        if (!IsRenderGraphExecutionEnabled() || !g_LatestDeferredProfileInstance)
+        if (!IsRenderGraphExecutionEnabled())
             return;
 
-        const auto it = g_LatestDeferredProfileInstance->m_PassIdToGraphId.find(passID);
-        if (it == g_LatestDeferredProfileInstance->m_PassIdToGraphId.end())
-            return;
-
-        g_CurrentFrameSubmittedBarriers += g_LatestDeferredProfileInstance->ExecutePassPreBarriers(it->second);
+        for (auto* inst : g_ActiveDeferredProfiles)
+        {
+            const auto it = inst->m_PassIdToGraphId.find(passID);
+            if (it != inst->m_PassIdToGraphId.end())
+            {
+                g_CurrentFrameSubmittedBarriers += inst->ExecutePassPreBarriers(it->second);
+                return;
+            }
+        }
     }
 
     std::uint32_t DeferredProfilePasses::ExecutePassPreBarriers(std::string_view passId) const
@@ -188,6 +224,10 @@ namespace Engine
             !RenderPassManager::IsCreated() || width == 0 || height == 0)
             return { {}, {}, "An active RHI, render managers and a valid viewport size are required." };
 
+        const auto u8View = std::filesystem::path(prefix).u8string();
+        m_ViewName.assign(reinterpret_cast<const char*>(u8View.data()), u8View.size());
+        if (m_ViewName.empty())
+            m_ViewName = "DefaultView";
         m_Profile = profile;
         m_InternalWidth = profile.InternalWidth;
         m_InternalHeight = profile.InternalHeight;
@@ -198,7 +238,8 @@ namespace Engine
             return { {}, "RenderGraph", rgBuild.ErrorMessage };
         if (const auto rgCompile = m_RenderGraph.Compile(); !rgCompile)
             return { {}, "RenderGraph", rgCompile.ErrorMessage };
-        g_LatestDeferredProfileInstance = this;
+        if (std::find(g_ActiveDeferredProfiles.begin(), g_ActiveDeferredProfiles.end(), this) == g_ActiveDeferredProfiles.end())
+            g_ActiveDeferredProfiles.push_back(this);
 
         auto& targets = RenderTargetManager::Get();
         auto& passes = RenderPassManager::Get();
@@ -380,13 +421,15 @@ namespace Engine
                 targets.RemoveRenderTarget(*target);
         }
 
-        if (g_LatestDeferredProfileInstance == this)
-            g_LatestDeferredProfileInstance = nullptr;
+        g_ActiveDeferredProfiles.erase(
+            std::remove(g_ActiveDeferredProfiles.begin(), g_ActiveDeferredProfiles.end(), this),
+            g_ActiveDeferredProfiles.end());
         m_GpuTransientPool.ReleaseAll();
         m_LogicalTextureTargets.clear();
         m_PassIdToGraphId.clear();
         m_RenderGraph.Reset();
         m_Profile = {};
+        m_ViewName.clear();
         m_Passes.clear();
         m_Targets.clear();
         m_SceneColorCopyTarget.clear();
