@@ -2,6 +2,20 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-04] Render Graph 상세 설계 문서 작성 및 애니메이터·그래프 에디터 구현 현황 동기화
+
+- 현재 렌더링 구조(`RenderPipelineProfile`, `DeferredProfilePasses`, `RenderPassManager`, `RenderTargetManager`, `Renderer`, `RHI`/`DirectX12RHI`)를 분석하고, 버전 핸들 기반 DAG·컴파일 파이프라인(7단계)·RHI 명시적 배리어 확장·Phase 0~4 로드맵을 담은 [RenderGraphPlan.md](RenderGraphPlan.md)를 신규 작성했다.
+- 코드 대조로 확인된 미문서화 구현 현황을 [AnimatorGraphPlan.md](AnimatorGraphPlan.md)와 [DevelopmentPriorities.md](DevelopmentPriorities.md)에 동기화했다:
+  - `AnimatorGraphPanel` 메인 캔버스의 `imgui-node-editor` (`ax::NodeEditor`) 전환 완료 확인 (`GraphPanel`, `MaterialEditor` 포함 에디터 그래프 3종 통일).
+  - `BlendTree2D`의 임의 좌표 배치 보간(`EvaluateGradientBand`, Johansen 2009 Freeform Cartesian Gradient Band) 및 `AnimationIK`, `AnimationRetarget`, `RootMotion`, `BoneMask` 구현 확인.
+  - `DevelopmentPriorities.md` 1절 문서 색인에 `RenderGraphPlan.md`를 등록했다.
+
+### [2026-12-04] 개발 우선순위 문서 동기화 및 SpriteEditor 모달 고정 ID 보강
+
+- `Docs/DevelopmentPriorities.md`의 1절·11.7절·11.8절을 최신 커밋 및 개별 계획 문서 상태와 동기화했다(`EventBindingPlan` 1~7단계 완료, `TerrainLandscapeAdvancementPlan` L0~L7 병합 완료, `Scene-MissingRef` 구현 완료, `EnvironmentAndFoliageAdvancementPlan`·`AtmosphereAndLensEffectsPlan` 진입점 등록).
+- `Editor/Source/ImGui/ResourceEditor/Private/SpriteEditor.cpp`의 `DrawSliceModal`, `DrawCreateAnimationModal`에 고정 ImGui ID(`###SpriteEditorSliceModal`, `###SpriteEditorCreateAnimModal`)를 부여해 언어 전환 시 팝업 ID가 깨지는 `UX-5.1` 결함을 수정했다.
+- `Tools/Audit/LocalizationAuditor/audit_localization.py --strict` 정적 감사 전 항목 통과(0건)를 확인했다. 빌드·CTest 및 실환경 언어 전환 확인은 사용자 검증 대기다.
+
 ### [2026-12-04] 환경 E1~E4 기본 구현 마감과 품질 인계
 
 - 씬 환경·하늘/IBL, 물·디오라마, 구름 그림자, 날씨·젖음·전역 및 박스 강우를 기본 구현 기준으로 묶었다. 사용자 확인과 남은 Editor·PIE·Client 및 GPU 계측을 계획에 따로 기록했다.

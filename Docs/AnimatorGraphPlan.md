@@ -1,7 +1,7 @@
 # 애니메이터 그래프와 애니메이션 상태 머신 개발 계획
 
-- 작성일: 2026-11-01 (갱신: 2026-11-05)
-- 상태: 2D 사각 블렌드, 독립 프리뷰의 레이어 합성, 조건 그룹과 `Any State` 저작 기능 구현. `BlendTree2DCheck` 통과. 에디터에서 저장·재열기와 레이어 합성의 시각 확인은 후속이다.
+- 작성일: 2026-11-01 (갱신: 2026-12-04)
+- 상태: 2D 사각·Freeform(Gradient Band) 블렌드, `imgui-node-editor` 기반 캔버스 전환, IK·리타게팅·루트 모션·본 마스크·레이어 합성, 조건 그룹과 `Any State` 저작 기능 구현. `BlendTree2DCheck` 통과. 에디터에서 저장·재열기와 레이어 합성의 시각 확인은 후속이다.
 - 공통 기준: [EngineEditorClientGuidelines.md](EngineEditorClientGuidelines.md), [SourceOrganizationGuidelines.md](SourceOrganizationGuidelines.md)
 - 선행 기반: [EngineDevelopmentPlan.md](EngineDevelopmentPlan.md) 9·10절, [GraphFoundation.md](GraphFoundation.md), [GraphPanel.md](GraphPanel.md), [VisualScriptingBlueprintPlan.md](VisualScriptingBlueprintPlan.md)
 - 통합 우선순위 연결: [DevelopmentPriorities.md](DevelopmentPriorities.md) (P2-D 및 P3/P4 애니메이션 및 콘텐츠 확장)
@@ -30,8 +30,9 @@
 ### 2.1 이미 구축된 기반
 - **애니메이션 원천 데이터:** `Engine/Source/Resource/Model/Public/Animation.h`, `Skeleton.h`, `Bone.h`에 뼈 계층, 포지션/로테이션/스케일 키프레임, 지속 시간(`Duration`), `TicksPerSecond` 정의 완비.
 - **런타임 포즈 평가 및 GPU 스키닝 (Phase 1 기본 구현):** `AnimationEvaluator`, `AnimatorComponent`, `AnimationSystem`, `MeshRenderSystem`과 Renderer의 스키닝 제출이 있다. `InstantiateModel()`은 루트에 Animator, 하위 메시 노드에 SkinnedMeshRenderer를 생성한다. 재생 경계·부분 트랙 정확성은 별도 잔여다.
-- **상태 머신 및 블렌드 트리:** `AnimState`는 `BlendTree1D`와 `BlendTree2D`를 값으로 소유한다. `.animator`는 리플렉션으로 읽고 쓰며, 새 필드를 생략한 구버전 데이터는 기본값으로 복원한다.
-- **에디터 시각 저작 패널:** `AnimatorGraphPanel`은 자체 `ImDrawList` 캔버스, 저장·문서 교체 보호, 파라미터·상태·전이 편집과 독립 3D 프리뷰를 제공한다.
+- **상태 머신 및 블렌드 트리:** `AnimState`는 `BlendTree1D`와 `BlendTree2D`(사각 격자 `EvaluateGrid` 및 임의 좌표 `EvaluateGradientBand` — Johansen 2009 Freeform Cartesian Gradient Band)를 값으로 소유한다. `.animator`는 리플렉션으로 읽고 쓰며, 새 필드를 생략한 구버전 데이터는 기본값으로 복원한다.
+- **고급 애니메이션 런타임 모듈:** `AnimationIK.h`, `AnimationRetarget.h/.cpp`, `RootMotion.h`, `BoneMask.h`, `AnimatorPoseUpdate.h/.cpp`가 `Engine/Source/Animation/`에 구현되어 있다.
+- **에디터 시각 저작 패널:** `AnimatorGraphPanel`은 `imgui-node-editor`(`ax::NodeEditor`, `ed::Begin("##AnimatorCanvas")`) 기반 캔버스, 저장·문서 교체 보호, 파라미터·상태·전이 편집과 독립 3D 프리뷰를 제공한다. (에디터의 `GraphPanel`, `MaterialEditor` 포함 그래프 에디터 3종 모두 `imgui-node-editor`로 통일 완료)
 - **비주얼 스크립팅 연동 인프라:** `GraphGameplayLibrary`에 `Animator.Play/Pause/Stop/SetPlayRate/SetTime/IsPlaying/GetCurrentTime` 및 `Animator.SetFloat/SetInt/SetBool/SetTrigger/GetFloat/GetBool` 노드가 등록되었고, `EGraphPinType::String` 지원(`d3fc6bd2`)을 통해 블루프린트에서 문자열 파라미터 이름을 직접 전달할 수 있음.
 - **2D 프레임 애니메이션:** 독립 `SpriteAnimation` 에셋(`.spriteanim`), `SpriteAnimationComponent`/`System`, 전용 `SpriteAnimationEditor` 구축 완료.
 
@@ -39,7 +40,7 @@
 
 1. 에디터에서 `Any State`와 일반 전이가 함께 있는 컨트롤러를 저장·재열기하고, 두 출발 상태에서 같은 트리거로 전이하는지 확인한다.
 2. 독립 프리뷰의 2D 블렌드와 본 마스크 합성을 실제 모델로 확인하고, 에셋을 공유하는 엔티티 사이에서 프리뷰 조작이 격리되는지 검증한다.
-3. 애니메이터 캔버스를 `imgui-node-editor`로 전환한다. 2D 블렌드 샘플의 임의 배치와 삼각망 보간은 이후 확장으로 둔다.
+3. *(완료됨, 2026-12-04 정적 확인)* 애니메이터 캔버스 `imgui-node-editor` 전환(`AnimatorGraphPanel.cpp`) 및 2D Freeform 임의 배치 보간(`BlendTree2D::EvaluateGradientBand`) 반영 확인.
 
 ---
 
