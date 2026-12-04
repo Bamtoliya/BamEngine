@@ -2,6 +2,26 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-05] 네트워크 2차 3단계 (범용 컴포넌트 `DirtyMask` 델타 동기화·클라이언트 예측 실연동·로비/세션 흐름)
+
+- **1단계(범용 컴포넌트 `DirtyMask` 리플리케이션)**: `Engine/Source/Network/Public/NetworkComponentReplication.h` (`ComponentReplicationHandler`, `NetworkComponentReplicator`)를 신설하고, `PacketHeader.h`에 `SyncComponentDelta(14)`를 추가했다. `NetworkSystem`에 `HealthComponent` 기본 4비트 `DirtyMask` 리플리케이터를 내장 등록하고 서버 `UpdateServerSync` / 클라이언트 `HandleSyncComponentDelta`를 연결했다.
+- **2단계(클라이언트 예측 실연동)**: `PacketHeader.h`에 `ClientMoveInput(15)`·`ServerMoveSnapshot(16)`을 추가하고, `NetworkSystem`에 `SubmitPredictedMoveInput`, `HandleClientMoveInput`, `HandleServerMoveSnapshot`을 구현해 `NetworkPredictionBuffer::Reconcile` 기반 오차 보정(`0.05m` 임계값)을 연결했다.
+- **3단계(로비·세션 흐름)**: `PacketHeader.h`에 `LobbyState(20)`·`LobbySetReady(21)`·`LobbySceneChange(22)`를 추가하고, `NetworkSystem`에 `NetworkLobbyPlayer`, `AddOrUpdateLobbyPlayer`, `RemoveLobbyPlayer`, `SetLobbyPlayerReady`, `AreAllLobbyPlayersReady`, `BroadcastLobbyState`, `BroadcastSceneChange` 및 콜백(`SetOnLobbyStateChanged`, `SetOnSceneChangeRequested`)을 신뢰성 채널 기반으로 연결했다.
+- **검증 상태**: 사용자 `Engine`/`Editor`/`NetworkRpcCheck` 빌드 및 `NetworkRpcCheck` 통과 확인 완료. 실제 다중 프로세스 간 컴포넌트 델타·예측 보정·로비 씬 전환 연동은 실환경 검증 범위다.
+
+### [2026-12-05] AI 의사결정 A4: FSM 에셋 저장·로드·인스펙터 표시
+
+- 계획: [AIDecisionPlan.md](AIDecisionPlan.md) A4. 2.5·2.6절에 에셋 형식·연결 규칙·알려진 제약을 기록했다.
+- `AIStateMachineAsset`(`.bamaifsm.json`, ReflectionArchive, `schemaVersion` 1): Blackboard 키·상태·전환 정의를 이름 기반으로 저장하고, `Instantiate`가 런타임 `AIStateMachine`과 Blackboard 키를 만든다. 알 수 없는 타입·잘못된 매개변수·없는 상태·중복 이름·미지원 schemaVersion은 실패. 저장·로드는 `AnimatorStateMachine`과 같은 가상 URI·프로젝트 상대 경로·pak 폴백 경로를 쓴다.
+- `AIDecisionTypeRegistry`: Task·Condition 문자열 타입 → 생성 함수. 내장 `MoveTo`·`Wait`·`Patrol`·`HasEntity`·`BoolKey`·`DistanceToKey`, 게임 모듈용 `Register`/`Unregister`.
+- `EAIBlackboardType`·`EAITransitionResult`·`EAIDistanceCompare`에 `ENUM()`을 붙여 에셋에 저장한다(정수 값).
+- `AIControllerComponent::decisionAssetPath`(`ALLOW_MISSING`): `AIDecisionSystem`이 경로 변경·복제 컴포넌트를 감지해 에셋을 다시 읽는다. 실패한 경로는 바뀔 때까지 재시도하지 않는다.
+- 에디터: 인스펙터 AI 컨트롤러에 에셋 피커(인스턴스 생성 실패 시 거부 알림)와 PIE 실행 상태(현재 상태·Blackboard 값, 비실행 안내) 표시, 콘텐츠 브라우저 `AI FSM` 표시. 로캘: `Engine.csv` `PROP_AI_DECISION_ASSET`, 새 `Editor.AIController.csv`.
+- 샘플: `Docs/Samples/PatrolChase_Sample.bamaifsm.json`(웨이포인트·Home은 예시 좌표).
+- 검사: `AIDecisionCheck`에 에셋 왕복(한글 경로)·실패 시 기존 내용 보존, 검증 실패 8종·타입 등록/중복/해제, 컨트롤러 에셋 로드·경로 변경·잘못된 에셋·복제 재로드 3종 추가.
+- **제약**: 같은 에셋을 쓰는 엔티티는 웨이포인트·Vec3 기본값(월드 좌표)을 공유한다. 엔티티마다 파일을 읽는다(경로별 캐시 없음).
+- **검증 상태**: 미검증. 사용자 실행 대기: `cmake --build --preset x64-ninja-debug --target GenerateLocalization Editor Client AIDecisionCheck`, `ctest --test-dir out/build/x64-ninja-debug -R "^(AIDecisionCheck|SceneArchiveCheck|NavigationAICheck)$" --output-on-failure`. 실환경: 샘플 에셋을 프로젝트에 복사해 PIE에서 순찰→추적→복귀, 인스펙터 상태·Blackboard 표시, 씬 저장·재열기, 패키징 Client 동작.
+
 ### [2026-12-05] 네트워크 3단계 (스폰·파괴 리플리케이션, 신뢰성 UDP ACK/재전송, `Net.IsLocallyControlled` 노드)
 
 - **1단계(엔티티 스폰·파괴 리플리케이션)**: `NetworkIdentityComponent`에 `PrefabUri` 속성을 추가하고, `NetworkSystem`에 `BroadcastSpawnEntity`, `BroadcastDestroyEntity`, `SendInitialSnapshotToClient`, 커스텀 `SetSpawnFactory` 훅과 `HandleSpawnEntity`/`HandleDestroyEntity` 수신 핸들러를 구현했다.
@@ -24,7 +44,7 @@ This document tracks implementation details, architectural decisions, and techni
 - 로캘: `Engine.csv`에 `STRUCT_AI_CONTROLLER`·`PROP_AI_TICK_INTERVAL`·`PROP_TARGET_MEMORY_DURATION` 행 추가(JSON은 생성 단계에서 갱신).
 - 검사: `AIDecisionCheck`에 인지→Blackboard→추적·기억 시간 경과 후 순찰 복귀, 비활성화/재활성화·Dead·복사 생성/대입·컴포넌트 제거, tickInterval·예약 키 충돌 3종 추가.
 - **보류**: PIE 예제 씬은 에셋 연결(A4)이 필요해 A4로 옮겼다. 현재 PIE 씬 복제 시 상태 머신은 비어 있으므로 코드로 `AssignStateMachine`을 호출하기 전에는 동작하지 않는다.
-- **검증 상태**: 미검증(A1·A2 포함). 사용자 실행 대기: `cmake --build --preset x64-ninja-debug --target GenerateLocalization Editor Client AIDecisionCheck NavigationAICheck`, `ctest --test-dir out/build/x64-ninja-debug -R "^(AIDecisionCheck|NavigationAICheck|SceneArchiveCheck)$" --output-on-failure`. 에디터에서 AI Controller·AI Perception 인스펙터 표시(한국어 이름, Target Memory Duration)와 기존 씬 로드 확인.
+- **검증 상태**: 2026-12-05 사용자 실행으로 `AIDecisionCheck`(A1~A3 11종)·`NavigationAICheck`·`SceneArchiveCheck` 통과. 에디터 인스펙터 표시·기존 씬 로드의 실환경 확인 결과는 별도로 받지 않았다. 실행 명령: `cmake --build --preset x64-ninja-debug --target GenerateLocalization Editor Client AIDecisionCheck NavigationAICheck`, `ctest --test-dir out/build/x64-ninja-debug -R "^(AIDecisionCheck|NavigationAICheck|SceneArchiveCheck)$" --output-on-failure`. 에디터에서 AI Controller·AI Perception 인스펙터 표시(한국어 이름, Target Memory Duration)와 기존 씬 로드 확인.
 
 ### [2026-12-05] AI 의사결정 A2: 상태 머신 런타임·기본 Condition·Patrol Task
 
@@ -34,7 +54,7 @@ This document tracks implementation details, architectural decisions, and techni
 - `AIPatrolTask`: 웨이포인트 순환(끝나지 않음), 중단 후 재진입 시 가던 웨이포인트부터 재개.
 - `Private/AIWorldQuery.h`: MoveTo와 DistanceToKey가 공유하는 키 위치 해석(Engine Unity 빌드에서 익명 함수 중복 정의 방지).
 - 검사: `AIDecisionCheck`에 우선순위·Tick당 1회 전환, Task 수명주기(Abort/Exit 횟수·결과 전환), 순찰→추적→대상 삭제→복귀→순찰 재개 통합 시나리오 3종 추가.
-- **검증 상태**: 미검증. A1 결과도 아직 받지 못했다. 사용자 실행 대기: `cmake --build --preset x64-ninja-debug --target Engine AIDecisionCheck`, `ctest --test-dir out/build/x64-ninja-debug -R "^AIDecisionCheck$" --output-on-failure`.
+- **검증 상태**: 2026-12-05 사용자 실행으로 `AIDecisionCheck` 통과(A3 항목 참고). 실행 명령: `cmake --build --preset x64-ninja-debug --target Engine AIDecisionCheck`, `ctest --test-dir out/build/x64-ninja-debug -R "^AIDecisionCheck$" --output-on-failure`.
 
 ### [2026-12-05] 빌드 및 패키징 파이프라인 3단계 (`BuildTarget` 표·증분 스테이징·Web Preview 내보내기)
 
@@ -50,7 +70,7 @@ This document tracks implementation details, architectural decisions, and techni
 - `AITask`/`AICondition`(`AITask.h`): `Enter`/`Tick`(Running·Success·Failure)/`Exit`/`Abort`(기본은 Exit). Task 객체가 엔티티별 런타임 인스턴스이며, Exit/Abort 1회 호출은 실행기(A2 이후) 책임이다.
 - `AIMoveToTask`: Vec3 또는 Entity 키로 `NavAgentComponent::SetDestination`. Entity 대상은 0.5m 이상 이동 시 재설정. 키 누락·대상 삭제·NavAgent 비활성·`movementFailed`·외부 `Stop()`은 Failure, 이동 중 Exit/Abort는 `Stop()`. `AIWaitTask`: 경과 시간 누적.
 - 검사: `Engine/examples/AIDecisionCheck.cpp`(`Checks.cmake` 목록 등록) — Blackboard 타입 규칙·삭제 엔티티, Wait 재시작, MoveTo 도착·Abort 정지·실패 경로 3종.
-- **검증 상태**: 미검증. AI는 빌드·테스트를 실행하지 않았다. 사용자 실행 대기: `cmake --preset x64-ninja-debug` 재구성 후 `cmake --build --preset x64-ninja-debug --target Engine AIDecisionCheck`, `ctest --test-dir out/build/x64-ninja-debug -R "^AIDecisionCheck$" --output-on-failure`.
+- **검증 상태**: 2026-12-05 사용자 실행으로 `AIDecisionCheck` 통과(A3 항목 참고). 실행 명령: `cmake --preset x64-ninja-debug` 재구성 후 `cmake --build --preset x64-ninja-debug --target Engine AIDecisionCheck`, `ctest --test-dir out/build/x64-ninja-debug -R "^AIDecisionCheck$" --output-on-failure`.
 
 ### [2026-12-05] Render Graph 실행 기본값 ON 승격 및 멀티 뷰포트 레지스트리·뷰어 선택기 추가
 
@@ -76,6 +96,12 @@ This document tracks implementation details, architectural decisions, and techni
 - `DeferredProfilePasses`에 `SetRenderGraphExecutionEnabled`/`IsRenderGraphExecutionEnabled` A/B 토글(기본값 `false`), `ExecutePassPreBarriers()`, `SyncTransientPool()` 브리지 API를 추가했다.
 - `RenderGraphViewerPanel` 상단 요약 바에 `RG 실행 (A/B)` 토글 체크박스와 `Editor.RenderGraphViewer.csv` 로캘 키를 추가했고, `audit_localization.py --strict` 0건 통과 및 사용자 빌드·토글 전환 안정성을 확인했다.
 - **미전환 범위(후속)**: 현재 단계는 A/B 토글과 브리지 API 구축까지이며, `Renderer::Render()` 패스 실행 루프에서 기존 `BeginRenderPass` 암묵 전이를 대체해 `ExecutePassPreBarriers()`/`SyncTransientPool()`을 매 프레임 직접 호출하는 교체 작업은 후속 단계다.
+
+### [2026-12-05] Landscape Soil 타일 반복 완화
+
+- 사용자가 실제 Landscape의 Quixel Soil 레이어 적용을 확인했다. 같은 씬의 `CoastalSoil`에 **평면 타일 반복 완화**를 활성화했다. 월드 XZ 격자의 이웃 세 점에 고정 회전과 오프셋을 할당해 색·노멀·ORMH를 함께 섞는다. Triplanar 사용 시 기존 투영을 따른다.
+- 설정의 기본값은 꺼짐이다. 기존 `TerrainObjectData`의 플래그 비트 3을 사용한다. 동일 카메라에서 옵션을 끄고 켜면 텍스처 반복만 비교할 수 있다.
+- 격자 경계의 가중치 연속성, 접선 노멀 회전 방향과 플래그 연결을 정적으로 확인했다. 셰이더·Editor 빌드, 실제 반복무늬와 근접 선명도, `GeometryPass` GPU 비용은 미확인이다.
 
 ### [2026-12-05] Landscape Quixel Soil 레이어 비교
 

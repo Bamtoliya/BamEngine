@@ -1,7 +1,7 @@
 # 네트워크 기반 및 멀티플레이어 개발 계획
 
 - 작성일: 2026-11-01 (최종 갱신: 2026-12-05)
-- 상태: 2026-11-03 Phase 1~5 기본 구축 완료에 이어, 2026-12-05 엔티티 스폰·파괴 리플리케이션(`SpawnEntity`/`DestroyEntity` + 초기 스냅샷), 신뢰성 UDP ACK/재전송 채널(`EPacketId::ReliableAck`), 비주얼 스크립팅 `Net.IsLocallyControlled` 노드 보강 및 `NetworkRpcCheck` 통과 확인 완료.
+- 상태: 2026-11-03 Phase 1~5 기본 구축 완료에 이어, 2026-12-05 1차(엔티티 스폰·파괴 리플리케이션, 신뢰성 UDP ACK/재전송, `Net.IsLocallyControlled` 노드) 및 2차(범용 컴포넌트 `DirtyMask` 델타 동기화, `NetworkPredictionBuffer` 실연동, 로비·세션/씬 전환 동기화) 구현 및 `NetworkRpcCheck` 통과 확인 완료.
 - 공통 기준: [EngineEditorClientGuidelines.md](EngineEditorClientGuidelines.md), [SourceOrganizationGuidelines.md](SourceOrganizationGuidelines.md)
 - 선행 기반: [EngineDevelopmentPlan.md](EngineDevelopmentPlan.md) 14절 M, [GraphFoundation.md](GraphFoundation.md), [VisualScriptingBlueprintPlan.md](VisualScriptingBlueprintPlan.md)
 - 통합 우선순위 연결: [DevelopmentPriorities.md](DevelopmentPriorities.md) (P3/P4 네트워크 기반 및 규모 확장)
@@ -244,4 +244,4 @@ namespace Engine
 - [x] **다중 세션 관리:** 복수의 클라이언트가 접속하고 비정상 종료(강제 종료, 케이블 분리 모의)되었을 때 `NetworkDriver`가 크래시 없이 타임아웃 처리하는가? (구축 완료)
 - [x] **트랜스폼 증분 복제:** 정지해 있는 엔티티는 패킷을 전송하지 않고, 움직이는 엔티티만 변경 사항을 효율적으로 브로드캐스트하며 클라이언트에서 LERP/SLERP로 부드럽게 보간하는가? (구축 완료)
 - [x] **네트워크 프로파일러:** 에디터 내 `NetworkProfilerPanel`을 통해 실시간 핑(Smoothed RTT) 그래프, 대역폭(KB/s), 접속 클라이언트 목록 테이블을 시각화하는가? (구축 완료)
-- [ ] **고급 RPC 및 클라이언트 예측:** 클라이언트 입력 예측(Client-Side Prediction) 및 스냅샷 화해(Reconciliation) 심화 확장 (Phase 5 후속 연구 과제)
+- [x] **고급 RPC 및 클라이언트 예측:** `NetworkSystem`에 `NetworkPredictionBuffer` 기반 입력 예측·스냅샷 화해(Reconciliation), 범용 컴포넌트 `DirtyMask` 델타 리플리케이션 및 로비·씬 전환 동기화 연결 완료 (2026-12-05, `NetworkRpcCheck` 통과 / 다중 프로세스 실환경 검증 대기)

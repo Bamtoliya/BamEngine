@@ -42,6 +42,14 @@ namespace Engine::Network
         DestroyEntity = 11,
         SyncTransform = 12,
         RPCMessage = 13,
+        SyncComponentDelta = 14,
+        ClientMoveInput = 15,
+        ServerMoveSnapshot = 16,
+
+        // [20 ~ 29] 로비 및 세션 흐름
+        LobbyState = 20,
+        LobbySetReady = 21,
+        LobbySceneChange = 22,
 
         // [100 ~] 사용자 정의 게임플레이 메시지 시작 번호
         CustomStart = 100
