@@ -45,7 +45,7 @@ This document tracks implementation details, architectural decisions, and techni
 
 - MaterialEditor 원인: Undo/Redo(`ApplyDocumentSnapshot`)가 문서의 노드 위치만 되돌리고 캔버스(imgui-node-editor) 위치는 그대로 뒀다. 캔버스는 매 프레임 `ReserveEditorIds`에서 자기 위치를 문서로 다시 써서, 되돌린 위치가 곧바로 정렬 후 위치로 덮였다. 수정: 스냅샷 적용 시 문서 위치를 캔버스에도 적용한다. 정렬뿐 아니라 노드 위치가 바뀐 모든 Undo에 해당한다.
 - AnimatorGraphPanel 원인: `ed::SetNodePosition`은 위치를 정수로 내린다(`PlaceNode`의 `ImRect_Floor`). 균등 배치·아래/오른쪽 맞춤은 소수 위치를 만드는데, 소수 값을 `m_NodePositions`에 저장하면 다음 프레임 위치 동기화가 0.5 이상 차이를 편집으로 기록한다. 그러면 Undo 직후 같은 일이 반복돼 정렬 결과로 되돌아온다. 수정: 정렬 후 캔버스가 실제로 둔 위치를 저장한다.
-- **검증 상태**: 미검증. 정적 분석과 라이브러리 소스 확인만 했다.
+- **검증 상태**: 사용자가 Release 빌드에서 MaterialEditor·AnimatorGraphPanel 정렬과 Undo를 확인했다.
 
 ### [2026-12-05] 그래프 편집기 공용 층 G1 (GraphCommon L1)
 

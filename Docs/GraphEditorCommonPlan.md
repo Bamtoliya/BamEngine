@@ -97,7 +97,7 @@ AI 단계(A·B)와 섞어 진행한다. 각 단계는 별도로 검증·커밋�
 
 발견 사항: Material의 `AlignSelectedNodes`는 메뉴·단축키 어디에서도 호출되지 않는 코드였고 좌·상단 맞춤만 지원했다(첫 선택 노드 기준). G1에서 노드 우클릭 메뉴에 정렬 하위 메뉴를 붙였고 6방향 모두 지원한다. 문서 위치도 바로 갱신해 Undo 스냅샷에 새 위치가 담긴다. Material 정렬 단축키는 G2에서 등록한다.
 
-알려진 문제: MaterialEditor·AnimatorGraphPanel에서 정렬 후 Undo로 위치가 되돌아가지 않는다(사용자 확인, 수정 예정).
+알려진 문제(해결): MaterialEditor·AnimatorGraphPanel에서 정렬 후 Undo로 위치가 되돌아가지 않았다. 원인과 수정은 ImplementationLog의 'G1 후속' 항목에 있고, 사용자가 실환경에서 정렬·Undo를 확인했다.
 
 검증: `Editor/examples/GraphLayoutCheck.cpp`(맞춤 4방향, 입력 순서와 다른 균등 배치, 개수 부족·잘못된 방향, 주석 경계). 실환경: 세 편집기에서 노드 2·3개 선택 후 정렬, 주석 박스 생성, Undo/Redo 후 위치.
 

@@ -1,4 +1,5 @@
 ﻿#include "MaterialEditor.h"
+#include "GraphCanvas.h"
 #include "EditorAssetFactory.h"
 #include "NodeEditorUI.h"
 #include "AsyncResourceOpenService.h"
@@ -2405,6 +2406,13 @@ bool MaterialEditor::ApplyDocumentSnapshot(const DocumentSnapshot& snapshot)
 		m_ShaderGraph.FilePath = snapshot.GraphFilePath;
 		m_ShaderGraph.LoadedPath = snapshot.GraphFilePath;
 		m_GraphReady = true;
+		// 캔버스는 매 프레임 노드 위치를 문서로 다시 읽어 가므로(ReserveEditorIds) 되돌린 위치를 캔버스에도 적용한다.
+		if (m_ShaderGraph.Context)
+		{
+			const GraphCommon::GraphCanvasScope restore(m_ShaderGraph.Context);
+			for (const auto& node : m_ShaderGraph.Data.GetNodes())
+				ax::NodeEditor::SetNodePosition(ax::NodeEditor::NodeId(node.Id), ImVec2(node.PositionX, node.PositionY));
+		}
 		InvalidateShaderBuild();
 		if (m_AutoCompileEnabled) m_LiveCompileCooldown = 0.05f;
 	}

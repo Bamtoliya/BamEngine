@@ -123,7 +123,8 @@ void AnimatorGraphPanel::AlignSelectedNodes(char direction)
 		if (positions[i] == rects[i].position) continue;
 		const ImVec2 position(positions[i].x, positions[i].y);
 		ed::SetNodePosition(selected[i].first, position);
-		m_NodePositions[selected[i].second] = position;
+		// 캔버스는 위치를 정수로 내린다. 그 값을 저장해야 다음 프레임 위치 동기화가 별도 편집을 하나 더 기록하지 않는다.
+		m_NodePositions[selected[i].second] = ed::GetNodePosition(selected[i].first);
 		moved = true;
 	}
 	if (moved) m_History.MarkEdited();
