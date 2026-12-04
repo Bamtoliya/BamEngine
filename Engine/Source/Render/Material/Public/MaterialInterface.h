@@ -70,6 +70,14 @@ enum class EMaterialFeatureFlags : uint32
 	HasNormal = 1 << 1, // 슬롯 1: Normal Map
 	HasPBR = 1 << 2, // 슬롯 2: PBR Map (Roughness/Metallic/Cavity/AO)
 	HasEmissive = 1 << 3, // 슬롯 3: Emissive Map
+	NormalMapBC5 = 1 << 8, // 슬롯 1: BC5 XY 노멀, 셰이더에서 Z 복원
+	Texture0BC5 = 1 << 9,
+	Texture2BC5 = 1 << 10,
+	Texture3BC5 = 1 << 11,
+	HasParallaxHeight = 1 << 12, // 슬롯 4: POM 높이 맵
+	HasSandColor = 1 << 13, // 슬롯 5: 절개면 모래색
+	HasSandNormal = 1 << 14, // 슬롯 6: 절개면 모래 노멀
+	SandNormalBC5 = 1 << 15,
 };
 ENABLE_BITMASK_OPERATORS(EMaterialFeatureFlags)
 ENUM()
@@ -329,6 +337,8 @@ public:
 
 protected:
 	friend class MaterialInstance;
+	// texture가 없으면 슬롯을 비울 때 사용할 전체 비트 마스크를 반환한다.
+	static uint32 TextureFeatureFlags(uint32 slot, const Texture* texture);
 	void ApplyParameterConstants(MaterialConstants& outConstants) const;
 	std::optional<f32> FindAlphaCutoffParameter() const;
 	void ApplyCustomParametersToBlob(vector<uint8>& outBlob, const MaterialBufferLayout& layout) const;

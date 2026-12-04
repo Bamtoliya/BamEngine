@@ -5,6 +5,7 @@
 #include "Renderer.h"
 #include "ResourceManager.h"
 #include "ResourceStreamer.h"
+#include <array>
 
 #pragma region Constructor&Destructor
 EResult MaterialInstance::Initialize(void* arg)
@@ -73,25 +74,15 @@ void MaterialInstance::BuildMaterialConstants(MaterialConstants& outConstants) c
 	{
 		outConstants = MaterialConstants{};
 	}
-	const auto flagForSlot = [](uint32 slot)
-	{
-		switch (slot)
-		{
-		case 0: return static_cast<uint32>(EMaterialFeatureFlags::HasDiffuse);
-		case 1: return static_cast<uint32>(EMaterialFeatureFlags::HasNormal);
-		case 2: return static_cast<uint32>(EMaterialFeatureFlags::HasPBR);
-		case 3: return static_cast<uint32>(EMaterialFeatureFlags::HasEmissive);
-		default: return 0u;
-		}
-	};
 	if (base)
 	{
 		for (const auto& binding : base->GetTextureBindings())
 			if (HasTextureBindingBySlot(binding.slot) || (!binding.name.empty() && HasTextureBinding(binding.name)))
-				outConstants.materialFlags &= ~flagForSlot(binding.slot);
+				outConstants.materialFlags &= ~TextureFeatureFlags(binding.slot, nullptr);
 	}
 	for (const auto& binding : m_TextureBindings)
-		if (binding.texture.Get()) outConstants.materialFlags |= flagForSlot(binding.slot);
+		if (const auto* texture = binding.texture.Get())
+			outConstants.materialFlags |= TextureFeatureFlags(binding.slot, texture);
 	// 3. 인스턴스 자신의 파라미터 오버라이드 반영
 	ApplyParameterConstants(outConstants);
 	// 블렌드 모드와 알파 기준값은 인스턴스 오버라이드를 반영한 값으로 다시 담는다.
@@ -162,19 +153,7 @@ EResult MaterialInstance::Bind(uint32 slot)
 	if (!m_TextureBindings.empty() && FindTextureBindingIndexBySlot(m_TextureBindings[0].slot) < 0)
 		RebuildTextureBindingCache();
 
-	const auto flagForSlot = [](uint32 texSlot) -> uint32
-	{
-		switch (texSlot)
-		{
-		case 0: return static_cast<uint32>(EMaterialFeatureFlags::HasDiffuse);
-		case 1: return static_cast<uint32>(EMaterialFeatureFlags::HasNormal);
-		case 2: return static_cast<uint32>(EMaterialFeatureFlags::HasPBR);
-		case 3: return static_cast<uint32>(EMaterialFeatureFlags::HasEmissive);
-		default: return 0u;
-		}
-	};
-
-	bool slotBound[4] = { false, false, false, false };
+	std::array<bool, 5> slotBound{};
 	uint32 liveTextureFlagMask = 0u;
 
 	// 1단계: Base Material의 텍스처 슬롯 순회 (인스턴스 오버라이드가 없는 경우만)
@@ -186,21 +165,20 @@ EResult MaterialInstance::Bind(uint32 slot)
 		Texture* texture = baseBinding.texture.Get();
 		if (!texture) continue;
 
-		liveTextureFlagMask |= flagForSlot(baseBinding.slot);
-
 		RHISampler* sampler = baseBinding.hasCustomSampler
 			? SamplerManager::Get().GetOrCreateSampler(baseBinding.samplerDesc)
 			: defaultSampler;
 		if (!sampler) return EResult::Fail;
 
 		ResourceStreamer::NoteBound(*texture);
+		liveTextureFlagMask |= TextureFeatureFlags(baseBinding.slot, texture);
 		RHITexture* rhiTex = texture->GetAvailableRHITexture();
 		if (!rhiTex) continue;
 
 		if (IsFailure(rhi->BindTextureSampler(rhiTex, sampler, baseBinding.slot)))
 			return EResult::Fail;
 
-		if (baseBinding.slot < 4)
+		if (baseBinding.slot < slotBound.size())
 			slotBound[baseBinding.slot] = true;
 	}
 
@@ -210,26 +188,25 @@ EResult MaterialInstance::Bind(uint32 slot)
 		Texture* texture = binding.texture.Get();
 		if (!texture) continue;
 
-		liveTextureFlagMask |= flagForSlot(binding.slot);
-
 		RHISampler* sampler = binding.hasCustomSampler
 			? SamplerManager::Get().GetOrCreateSampler(binding.samplerDesc)
 			: defaultSampler;
 		if (!sampler) return EResult::Fail;
 
 		ResourceStreamer::NoteBound(*texture);
+		liveTextureFlagMask |= TextureFeatureFlags(binding.slot, texture);
 		RHITexture* rhiTex = texture->GetAvailableRHITexture();
 		if (!rhiTex) continue;
 
 		if (IsFailure(rhi->BindTextureSampler(rhiTex, sampler, binding.slot)))
 			return EResult::Fail;
 
-		if (binding.slot < 4)
+		if (binding.slot < slotBound.size())
 			slotBound[binding.slot] = true;
 	}
 
 	// 3단계: [상태 누수 방지] 지정되지 않은 빈 슬롯을 nullptr로 해제
-	for (uint32 s = 0; s < 4; ++s)
+	for (uint32 s = 0; s < slotBound.size(); ++s)
 	{
 		if (!slotBound[s])
 			(void)rhi->BindTexture(nullptr, s);

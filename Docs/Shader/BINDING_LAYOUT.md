@@ -319,9 +319,20 @@ When adding or moving a binding:
 G-Buffer 정점 셰이더(`gbufferVS`, `gbufferSkinningVS`, 셰이더 그래프 VS)는 `NoDecals : TEXCOORD6`(인스턴스·오브젝트 `PickingData.y`)를 낸다.
 `gbufferPS`와 셰이더 그래프 G-Buffer PS는 이 값이 1이면 `FLAG_RECEIVE_DECALS`를 빼고 기록한다.
 
+### 해안 절개면 POM 샘플
+
+- `coastalDioramaPomPS`의 `t4, s4, space1`은 선형 Height 텍스처와 샘플러다. R=0은 가장 깊은 곳, R=1은 원래 표면이다. 슬롯 4의 텍스처가 바인딩 가능한 경우 `materialFlags` 비트 12가 켜진다.
+- `CoastRelief` 재질의 `b0, space3`은 표준 48바이트 뒤 오프셋 48에 `ParallaxDepth(float)`를 둔다. `MaterialBufferLayout.TotalBufferSize`는 64다. POM은 정적 메시의 색상·노멀·PBR 샘플에 같은 보정 UV를 전달한다. G-Buffer의 월드 위치와 그림자 깊이는 메시 표면을 유지한다.
+
+### 해안 절개면 모래·암층 블렌딩 샘플
+
+- `coastalDioramaBlendPS`는 `t4/s4`, `t5/s5`, `t6/s6`의 `space1`에서 각각 선형 암층 Height(R), 모래 Albedo(RGB), 접선 공간 모래 Normal을 읽는다. `materialFlags` 비트 12~14는 해당 슬롯의 텍스처 상태, 비트 15는 모래 노멀의 BC5 여부다.
+- `CoastSandRock`의 `b0, space3`은 80바이트다. 표준 48바이트 뒤 오프셋 48·52·56·60·64에 `SandBlend`·`SandRoughness`·`RockHeightInfluence`·`MacroVariationStrength`·`DetailNormalStrength`를 float로 둔다. 정점 알파와 암층 Height로 모래 비율을 정한다. 암층의 색과 거칠기에는 월드 좌표 변주를 더하고, 미세 노멀에는 슬롯 6을 더 촘촘한 UV로 다시 샘플링한다. G-Buffer의 월드 위치와 그림자 깊이는 메시 표면을 따른다.
+- 로컬 `EnvironmentCoastalBlend` 씬에서 `MacroVariationStrength`를 0과 0.75로 전환하고 `GBuffer_Diffuse` RGB와 `GBuffer_PBR` R로 각각 색과 거칠기를 비교한다. `DetailNormalStrength`는 0과 0.65로 전환해 `GBuffer_Normal`을 비교한다. 씬과 샘플 재질·텍스처는 Git에서 제외되는 프로젝트 `Assets/Samples/EnvironmentLab`에 있다.
+
 ### 식생 거리 페이드와 머티리얼 셰이딩 모델
 
-- `MaterialConstants`는 48바이트이고 `b0, space3`에 바인딩한다. `materialFlags`의 비트 16~19는 셰이딩 모델(0 DefaultLit, 1 Unlit, 2 Toon, 3 Subsurface)이다. 텍스처 플래그(비트 0~3)와 Masked 알파 기준값(비트 24~31)은 기존 위치를 쓴다.
+- `MaterialConstants`는 48바이트이고 `b0, space3`에 바인딩한다. `materialFlags`의 비트 16~19는 셰이딩 모델(0 DefaultLit, 1 Unlit, 2 Toon, 3 Subsurface)이다. 텍스처 유무는 비트 0~3, Masked 알파 기준값은 비트 24~31이다. 비트 8·9·10·11은 각각 슬롯 1·0·2·3의 실제 GPU 텍스처가 `BC5_RG_UNORM`인 경우를 나타낸다. 노멀을 직접 읽는 셰이더는 `normalMapDecode.hlsli`로 XY에서 양의 Z를 복원한다.
 - `InstanceData`는 96바이트이고 `t0, space2`에 바인딩한다. `PickingData.z`는 폐기할 픽셀의 비율(0은 전체 표시, 1은 전체 폐기)이다. 일반 정적 및 GPU Driven 제출이 같은 값을 전달한다. 기본 G-Buffer, Surface 그래프 및 기본 Masked 섀도맵 VS/PS는 `DistanceFade : TEXCOORD8`로 연결한다. 기본 스키닝 VS는 0을 전달한다.
 - F2 카드의 `PickingData.w`는 선형 RGB8을 숫자형 float로 담은 값에 1을 더한 것이다. 0은 일반 메시다. 기본·그래프 VS의 `GrassRoot : TEXCOORD9`는 xyz에 월드 뿌리 법선, w에 이 값을 전달한다. 그래프 VS는 UV 재매핑 전의 높이를 `CardHeight : TEXCOORD10`에 별도로 전달한다. 스키닝 VS는 0을 전달한다.
 - 카드의 각도 디더링은 `CommonData`(`b0, space0`)에서 카메라를 읽고 G-Buffer 화면 미분으로 실제 삼각형 면을 계산한다. 기존 Masked 섀도맵 VS도 `PickingData.w`를 읽어 카드 정점 알파를 머티리얼 알파에서 분리한다. 인스턴스 스트라이드와 CBV/SRV 슬롯을 유지한다.

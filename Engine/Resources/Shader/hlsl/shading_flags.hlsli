@@ -18,6 +18,17 @@ static const uint FLAG_HAS_DIFFUSE_MAP      = 1u << 0u; // 슬롯 0: Base Color 
 static const uint FLAG_HAS_NORMAL_MAP       = 1u << 1u; // 슬롯 1: Normal Map
 static const uint FLAG_HAS_PBR_MAP          = 1u << 2u; // 슬롯 2: PBR Map (Roughness/Metallic/Cavity/AO)
 static const uint FLAG_HAS_EMISSIVE_MAP     = 1u << 3u; // 슬롯 3: Emissive Map
+static const uint FLAG_NORMAL_MAP_BC5       = 1u << 8u; // 슬롯 1: XY에서 Z 복원
+static const uint FLAG_HAS_PARALLAX_HEIGHT  = 1u << 12u; // 슬롯 4: POM 높이 맵
+static const uint FLAG_HAS_SAND_COLOR       = 1u << 13u; // 슬롯 5: 절개면 모래색
+static const uint FLAG_HAS_SAND_NORMAL      = 1u << 14u; // 슬롯 6: 절개면 모래 노멀
+static const uint FLAG_SAND_NORMAL_BC5      = 1u << 15u;
+
+bool IsBC5MaterialTexture(uint materialFlags, uint slot)
+{
+	const uint mask = slot == 1u ? FLAG_NORMAL_MAP_BC5 : 1u << (slot == 0u ? 9u : 8u + slot);
+	return (materialFlags & mask) != 0u;
+}
 
 // 상위 8비트는 Masked 재질의 알파 기준값(1~255). 0이면 Masked가 아니다(C++ PackMaterialAlphaCutoff와 일치).
 static const uint MATERIAL_ALPHA_CUTOFF_SHIFT = 24u;

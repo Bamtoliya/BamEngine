@@ -4,6 +4,8 @@
 #include "ResourceManager.h"
 #include "ResourceStreamer.h"
 #include "Renderer.h"
+#include <array>
+#include <iterator>
 #include <string_view>
 
 namespace
@@ -20,18 +22,6 @@ namespace
 			if (ca != cb) return false;
 		}
 		return true;
-	}
-
-	uint32 FeatureFlagForTextureSlot(uint32 slot)
-	{
-		switch (slot)
-		{
-		case 0: return static_cast<uint32>(EMaterialFeatureFlags::HasDiffuse);
-		case 1: return static_cast<uint32>(EMaterialFeatureFlags::HasNormal);
-		case 2: return static_cast<uint32>(EMaterialFeatureFlags::HasPBR);
-		case 3: return static_cast<uint32>(EMaterialFeatureFlags::HasEmissive);
-		default: return 0u;
-		}
 	}
 }
 
@@ -810,6 +800,30 @@ BlendState MaterialInterface::GetBlendState()
 #pragma endregion
 
 #pragma region Bind
+uint32 MaterialInterface::TextureFeatureFlags(uint32 slot, const Texture* texture)
+{
+    const auto* rhiTexture = texture ? texture->GetAvailableRHITexture() : nullptr;
+    const bool isBC5 = !texture || (rhiTexture && rhiTexture->GetFormat() == ETextureFormat::BC5_RG_UNORM);
+    if (slot >= 4)
+    {
+        if (texture && !rhiTexture) return 0u;
+        switch (slot)
+        {
+        case 4: return static_cast<uint32>(EMaterialFeatureFlags::HasParallaxHeight);
+        case 5: return static_cast<uint32>(EMaterialFeatureFlags::HasSandColor);
+        case 6: return static_cast<uint32>(EMaterialFeatureFlags::HasSandNormal) |
+            (isBC5 ? static_cast<uint32>(EMaterialFeatureFlags::SandNormalBC5) : 0u);
+        default: return 0u;
+        }
+    }
+    constexpr EMaterialFeatureFlags bc5Flags[] = { EMaterialFeatureFlags::Texture0BC5, EMaterialFeatureFlags::NormalMapBC5,
+        EMaterialFeatureFlags::Texture2BC5, EMaterialFeatureFlags::Texture3BC5 };
+    uint32 flags = 1u << slot;
+    if (isBC5)
+        flags |= static_cast<uint32>(bc5Flags[slot]);
+    return flags;
+}
+
 void MaterialInterface::BuildMaterialConstants(MaterialConstants& outConstants) const
 {
     outConstants = MaterialConstants{};
@@ -817,15 +831,8 @@ void MaterialInterface::BuildMaterialConstants(MaterialConstants& outConstants) 
     // 1. 등록된 유효 텍스처 슬롯에 따라 비트 플래그 설정
     for (const auto& binding : m_TextureBindings)
     {
-        if (!binding.texture.Get()) continue;
-        switch (binding.slot)
-        {
-        case 0: outConstants.materialFlags |= static_cast<uint32>(EMaterialFeatureFlags::HasDiffuse); break;
-        case 1: outConstants.materialFlags |= static_cast<uint32>(EMaterialFeatureFlags::HasNormal); break;
-        case 2: outConstants.materialFlags |= static_cast<uint32>(EMaterialFeatureFlags::HasPBR); break;
-        case 3: outConstants.materialFlags |= static_cast<uint32>(EMaterialFeatureFlags::HasEmissive); break;
-        default: break;
-        }
+        if (const auto* texture = binding.texture.Get())
+            outConstants.materialFlags |= TextureFeatureFlags(binding.slot, texture);
     }
 
     ApplyParameterConstants(outConstants);
@@ -842,7 +849,7 @@ EResult MaterialInterface::Bind(uint32 slot)
     if (!rhi) return EResult::Fail;
 
     auto* defaultSampler = SamplerManager::Get().GetDefaultSampler();
-    bool slotBound[4] = { false, false, false, false };
+    std::array<bool, 5> slotBound{};
     uint32 liveTextureFlagMask = 0u;
 
     // 1. 등록된 텍스처 바인딩
@@ -851,26 +858,25 @@ EResult MaterialInterface::Bind(uint32 slot)
         Texture* texture = binding.texture.Get();
         if (!texture) continue;
 
-        liveTextureFlagMask |= FeatureFlagForTextureSlot(binding.slot);
-
         RHISampler* sampler = binding.hasCustomSampler
             ? SamplerManager::Get().GetOrCreateSampler(binding.samplerDesc)
             : defaultSampler;
         if (!sampler) return EResult::Fail;
 
         ResourceStreamer::NoteBound(*texture);
+        liveTextureFlagMask |= TextureFeatureFlags(binding.slot, texture);
         RHITexture* rhiTexture = texture->GetAvailableRHITexture();
         if (!rhiTexture) continue;
 
         if (IsFailure(rhi->BindTextureSampler(rhiTexture, sampler, binding.slot)))
             return EResult::Fail;
 
-        if (binding.slot < 4)
+        if (binding.slot < slotBound.size())
             slotBound[binding.slot] = true;
     }
 
     // 2. [상태 누수 방지]: 머티리얼에 지정되지 않은 빈 슬롯을 nullptr로 해제하여 이전 드로우콜 잔류 방지
-    for (uint32 s = 0; s < 4; ++s)
+    for (uint32 s = 0; s < slotBound.size(); ++s)
     {
         if (!slotBound[s])
             (void)rhi->BindTexture(nullptr, s);
