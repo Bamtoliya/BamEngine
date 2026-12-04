@@ -1,5 +1,6 @@
 #include "RenderGraph.h"
 #include "RenderPipelineGraphAdapter.h"
+#include "RGTransientResourcePool.h"
 
 #include <iostream>
 #include <string>
@@ -248,6 +249,46 @@ namespace
         return Expect(ran.size() == 7 && ran.front() == "Shadow" && ran.back() == "PostProcess",
             "Adapted profile should execute from Shadow to PostProcess");
     }
+
+    bool TestTransientResourcePool()
+    {
+        using namespace Engine;
+        RenderGraph rg;
+
+        const RGTextureDesc desc{ 1280, 720, 3 };
+        RGTextureHandle tA = rg.CreateTexture("TempA", desc);
+        RGTextureHandle tB = rg.CreateTexture("TempB", desc);
+        RGTextureHandle tC = rg.CreateTexture("TempC", desc);
+        RGTextureHandle tD = rg.CreateTexture("TempD", desc);
+        RGTextureHandle out = rg.ImportTexture("Final", desc, ERGResourceState::Common, ERGResourceState::Present);
+
+        rg.AddPass("P0", ERGPassFlags::Graphics, [&](RGPassBuilder& b) { tA = b.Write(tA, ERGResourceState::RenderTarget); });
+        rg.AddPass("P1", ERGPassFlags::Graphics, [&](RGPassBuilder& b) { b.Read(tA); tB = b.Write(tB, ERGResourceState::RenderTarget); });
+        rg.AddPass("P2", ERGPassFlags::Graphics, [&](RGPassBuilder& b) { b.Read(tB); tC = b.Write(tC, ERGResourceState::RenderTarget); });
+        rg.AddPass("P3", ERGPassFlags::Graphics, [&](RGPassBuilder& b) { b.Read(tC); tD = b.Write(tD, ERGResourceState::RenderTarget); });
+        rg.AddPass("P4", ERGPassFlags::Graphics, [&](RGPassBuilder& b) { b.Read(tD); out = b.Write(out, ERGResourceState::RenderTarget); });
+        rg.MarkOutput(out);
+
+        const auto res = rg.Compile();
+        if (!Expect(static_cast<bool>(res), "Ping-pong graph should compile"))
+            return false;
+
+        const auto plan = BuildTransientAllocationPlan(rg.GetDebugSnapshot());
+        if (!Expect(plan.Stats.LogicalTextureCount == 4, "4 logical transient textures expected"))
+            return false;
+        if (!Expect(plan.Stats.PhysicalTextureSlotCount == 2, "4 chained textures should alias into 2 physical slots"))
+            return false;
+        if (!Expect(plan.Stats.ReusedTextureCount == 2, "2 textures should reuse earlier slots"))
+            return false;
+        if (!Expect(plan.TextureToSlot[tA.Index] == plan.TextureToSlot[tC.Index], "TempA and TempC should share slot 0"))
+            return false;
+        if (!Expect(plan.TextureToSlot[tB.Index] == plan.TextureToSlot[tD.Index], "TempB and TempD should share slot 1"))
+            return false;
+        if (!Expect(plan.TextureToSlot[out.Index] == -1, "Imported texture should not occupy transient pool slot"))
+            return false;
+
+        return true;
+    }
 }
 
 int main()
@@ -256,6 +297,7 @@ int main()
     if (!TestUavBarrierAndNeverCull()) return 1;
     if (!TestValidationErrors()) return 1;
     if (!TestProfileAdapter()) return 1;
+    if (!TestTransientResourcePool()) return 1;
     std::cout << "RenderGraphCheck passed.\n";
     return 0;
 }

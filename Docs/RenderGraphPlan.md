@@ -227,10 +227,10 @@ flowchart LR
 
 ## 4. 완료 및 검증 체크리스트
 
-- [ ] **Phase 0**: `IRHI::ResourceBarriers` 및 `DirectX12RHI` 상태 추적 정리, Debug Layer clean
+- [x] **Phase 0**: `IRHI::ResourceBarriers` 및 `DirectX12RHI` 상태 추적 정리 (`8dfa320f`, 빌드·테스트 통과)
 - [x] **Phase 1**: `RenderGraph` 코어 + `RenderGraphCheck` CTest 통과 (Cycle, Read-before-Write, Culling, Barrier Plan — 2026-12-04 사용자 빌드·통과 확인)
-- [ ] **Phase 2**: Game View 파일럿 Image Parity + 리사이즈/PIE 안정성 확인
-- [ ] **Phase 3**: `RGTransientResourcePool` + 멀티 뷰포트/Client 통합 + VRAM·Compile Time 계측 기록
+- [ ] **Phase 2**: `RenderPipelineGraphAdapter` 완료 (`8dfa320f`) / Game View 런타임 파일럿 Image Parity 대기
+- [ ] **Phase 3**: `RGTransientResourcePool` 슬롯 풀링·통계 및 단위 테스트 통과 / 실제 GPU 풀 바인딩·VRAM 계측 대기
 - [ ] **Phase 4**: `Render Graph Viewer` 에디터 패널 연동
 
 ---

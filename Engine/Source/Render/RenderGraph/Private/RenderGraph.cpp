@@ -527,7 +527,7 @@ namespace Engine
             const auto& tex = m_Textures[i];
             m_Snapshot.Textures.push_back(RGDebugResourceInfo{
                 true, static_cast<std::uint16_t>(i), tex.Name, tex.Imported, tex.IsOutput,
-                texFirstUse[i], texLastUse[i], tex.InitialState, tex.FinalState
+                texFirstUse[i], texLastUse[i], tex.InitialState, tex.FinalState, tex.TextureDesc, {}
             });
         }
 
@@ -537,7 +537,7 @@ namespace Engine
             const auto& buf = m_Buffers[i];
             m_Snapshot.Buffers.push_back(RGDebugResourceInfo{
                 false, static_cast<std::uint16_t>(i), buf.Name, buf.Imported, buf.IsOutput,
-                bufFirstUse[i], bufLastUse[i], buf.InitialState, buf.FinalState
+                bufFirstUse[i], bufLastUse[i], buf.InitialState, buf.FinalState, {}, buf.BufferDesc
             });
         }
 

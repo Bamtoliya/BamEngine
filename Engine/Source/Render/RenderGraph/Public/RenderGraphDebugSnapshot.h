@@ -18,6 +18,8 @@ namespace Engine
         std::int32_t LastUseExecutionIndex = -1;
         ERGResourceState InitialState = ERGResourceState::Common;
         ERGResourceState FinalState = ERGResourceState::Common;
+        RGTextureDesc TextureDesc{};
+        RGBufferDesc BufferDesc{};
     };
 
     struct RGDebugPassInfo
