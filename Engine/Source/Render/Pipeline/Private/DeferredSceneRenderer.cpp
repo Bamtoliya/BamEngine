@@ -34,6 +34,7 @@
 #include "SceneManager.h"
 #include "SkyAtmosphereComponent.h"
 #include "TemporalAA.h"
+#include "TemporalUpscaling.h"
 #include "TimeManager.h"
 #include "VolumetricCloudComponent.h"
 #include "WindComponent.h"
@@ -508,6 +509,7 @@ namespace
 	// decal.hlsli의 DECAL_HAS_*_TEXTURE
 	constexpr Engine::uint32 DecalHasBaseColorTexture = 1u << 0u;
 	constexpr Engine::uint32 DecalHasNormalTexture = 1u << 1u;
+	constexpr Engine::uint32 DecalNormalTextureBC5 = 1u << 3u;
 	constexpr Engine::uint32 DecalHasPBRTexture = 1u << 2u;
 
 	constexpr const wchar_t* DecalVSKey = L"Resources/Shader/DecalVS";
@@ -1855,7 +1857,11 @@ void Engine::DeferredSceneRenderer::SubmitDecalPass(const CameraBuffer& sceneCam
 				{
 					RHITexture* texture = textures[slot] ? textures[slot]->GetRHITexture() : nullptr;
 					if (texture)
+					{
 						params.TextureFlags |= textureFlags[slot];
+						if (slot == 1 && texture->GetFormat() == ETextureFormat::BC5_RG_UNORM)
+							params.TextureFlags |= DecalNormalTextureBC5;
+					}
 					succeeded = IsSuccess(rhi->BindTextureSampler(texture ? texture : fallback, sampler, slot));
 				}
 				succeeded = succeeded && IsSuccess(rhi->BindConstantBuffer(&params, sizeof(params), 3)) && IsSuccess(rhi->Draw(36));
@@ -2702,7 +2708,9 @@ CameraBuffer Engine::DeferredSceneRenderer::PrepareTemporalAA(const CameraBuffer
 		return disable();
 
 	const auto frame = m_TemporalHistory.Begin(camera, scene, width, height);
-	const vec2 jitter = TemporalJitterPixels(frame.FrameIndex);
+	const uint32 jitterPhases = ComputeTemporalJitterPhaseCount(
+		width, m_UpscalingDisplayWidth > 0u ? m_UpscalingDisplayWidth : width);
+	const vec2 jitter = TemporalJitterPixels(frame.FrameIndex, jitterPhases);
 	const CameraBuffer jittered = MakeJitteredCamera(camera, jitter, width, height);
 	const std::wstring historyName = m_TemporalTargetNames[TemporalColor0 + frame.ReadIndex];
 	const std::wstring writeName = m_TemporalTargetNames[TemporalColor0 + frame.WriteIndex];

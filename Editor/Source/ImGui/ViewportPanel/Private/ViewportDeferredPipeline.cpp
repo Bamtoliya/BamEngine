@@ -17,11 +17,15 @@ bool ViewportDeferredPipeline::Initialize(const std::wstring& viewportPrefix, ui
 		return false;
 
 	m_Prefix = viewportPrefix.empty() ? L"VP_" : viewportPrefix + L"_";
-	m_Width = width;
-	m_Height = height;
+	m_DisplayWidth = width;
+	m_DisplayHeight = height;
+	const auto scaled = Engine::ComputeRenderResolution(width, height, m_UpscalingQuality);
+	m_Width = scaled.RenderWidth;
+	m_Height = scaled.RenderHeight;
 	m_AcceptSceneMeshes = acceptSceneMeshes;
 
-	CreateRenderTargets(width, height);
+	CreateRenderTargets(m_Width, m_Height);
+	m_SceneRenderer.SetUpscalingDisplayWidth(m_DisplayWidth);
 	bool ready = m_SceneRenderer.Initialize();
 	auto& targets = Engine::RenderTargetManager::Get();
 
@@ -70,6 +74,7 @@ void ViewportDeferredPipeline::Free()
 	m_LightingColorName.clear();
 	m_SceneColorCopyName.clear();
 	m_Width = m_Height = 0;
+	m_DisplayWidth = m_DisplayHeight = 0;
 
 	m_SceneRenderer.Free();
 
@@ -97,6 +102,8 @@ Engine::RenderPipelineProfileResult ViewportDeferredPipeline::Initialize(const E
 		return { {}, "DeferredLighting", "Could not create the lighting pipeline. Check FullscreenQuadVS and LightingPS." };
 	}
 
+	m_DisplayWidth = width;
+	m_DisplayHeight = height;
 	m_Width = width;
 	m_Height = height;
 	m_AcceptSceneMeshes = true;
@@ -224,17 +231,32 @@ void ViewportDeferredPipeline::RegisterRenderPasses()
 	}
 }
 
+void ViewportDeferredPipeline::SetUpscalingQuality(Engine::EUpscalingQuality quality)
+{
+	if (m_UpscalingQuality == quality)
+		return;
+	m_UpscalingQuality = quality;
+	if (m_DisplayWidth > 0 && m_DisplayHeight > 0)
+		(void)Resize(m_DisplayWidth, m_DisplayHeight);
+}
+
 EResult ViewportDeferredPipeline::Resize(uint32 width, uint32 height)
 {
 	if (width == 0 || height == 0 || m_OwnedRTNames.empty())
 		return EResult::InvalidArgument;
+
+	m_DisplayWidth = width;
+	m_DisplayHeight = height;
+	const auto scaled = Engine::ComputeRenderResolution(width, height, m_UpscalingQuality);
+	const uint32 renderWidth = scaled.RenderWidth > 0 ? scaled.RenderWidth : width;
+	const uint32 renderHeight = scaled.RenderHeight > 0 ? scaled.RenderHeight : height;
 
 	auto& rtMgr = Engine::RenderTargetManager::Get();
 	bool succeeded = true;
 
 	if (!m_ProfilePasses.GetTargets().empty())
 	{
-		succeeded = m_ProfilePasses.Resize(width, height) == EResult::Success;
+		succeeded = m_ProfilePasses.Resize(renderWidth, renderHeight) == EResult::Success;
 	}
 	else
 	{
@@ -244,15 +266,16 @@ EResult ViewportDeferredPipeline::Resize(uint32 width, uint32 height)
 				continue;
 
 			auto* target = rtMgr.GetRenderTarget(name);
-			if (!target || target->Resize(width, height) != EResult::Success)
+			if (!target || target->Resize(renderWidth, renderHeight) != EResult::Success)
 				succeeded = false;
 		}
 	}
 
 	if (!succeeded) return EResult::Fail;
 
-	m_Width = width;
-	m_Height = height;
+	m_Width = renderWidth;
+	m_Height = renderHeight;
+	m_SceneRenderer.SetUpscalingDisplayWidth(m_DisplayWidth);
 	return EResult::Success;
 }
 
@@ -285,7 +308,9 @@ void ViewportDeferredPipeline::Submit(const CameraBuffer& cameraBuffer, Engine::
 	m_SceneRenderer.SetRaytracedShadowOverrides(overrides);
 	m_SceneRenderer.SetRaytracedReflectionOverrides(reflectionOverrides);
 	m_EffectiveAntiAliasingMode = Engine::ResolveAntiAliasingMode(projectAA, graphicsAA, m_AntiAliasingMode);
-	m_SceneRenderer.SetTemporalAAEnabled(m_EffectiveAntiAliasingMode == Engine::EAntiAliasingMode::TAA);
+	const bool forceTemporalForUpscaling =
+		(m_UpscalingQuality != Engine::EUpscalingQuality::Native) && (m_AntiAliasingMode == Engine::EAntiAliasingMode::Inherit);
+	m_SceneRenderer.SetTemporalAAEnabled(m_EffectiveAntiAliasingMode == Engine::EAntiAliasingMode::TAA || forceTemporalForUpscaling);
 	m_SceneRenderer.SetAmbientOcclusionOverrides(occlusionOverrides);
 	m_SceneRenderer.SetProbeGIOverrides(probeGIOverrides);
 	m_SceneRenderer.SetOrderIndependentTransparency(m_OrderIndependentTransparency);

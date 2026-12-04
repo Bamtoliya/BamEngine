@@ -82,3 +82,10 @@ GraphicsSettings,ViewportRequestRejected,The viewport change cannot be requested
 GraphicsSettings,ViewportRestoreFailed,Viewport render targets could not be restored.,뷰포트 렌더 타깃을 복구하지 못했습니다.
 GraphicsSettings,ViewportSaved,Viewport settings applied and saved.,뷰포트 설정을 적용하고 저장했습니다.
 GraphicsSettings,ViewportTitle,Viewport Resolution,뷰포트 해상도
+GraphicsSettings,TemporalUpscaling,Temporal Upscaling,시간축 업스케일링
+GraphicsSettings,UpscalingNative,Native (100%),네이티브 (100%)
+GraphicsSettings,UpscalingQuality,Quality (67%),품질 (67%)
+GraphicsSettings,UpscalingBalanced,Balanced (59%),균형 (59%)
+GraphicsSettings,UpscalingPerformance,Performance (50%),성능 (50%)
+GraphicsSettings,UpscalingUltraPerformance,Ultra Performance (33%),초고성능 (33%)
+GraphicsSettings,UpscalingResolutionFormat,Render %ux%u -> Display %ux%u,렌더 %ux%u -> 출력 %ux%u

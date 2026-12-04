@@ -1005,6 +1005,28 @@ void SceneViewportPanel::DrawRenderPassMenu()
 			}
 			ImGui::EndMenu();
 		}
+		if (ImGui::BeginMenu(LOCAL_LABEL("GraphicsSettings.TemporalUpscaling").c_str()))
+		{
+			static constexpr const char* UpscalingQualityKeys[] = {
+				"GraphicsSettings.UpscalingNative",
+				"GraphicsSettings.UpscalingQuality",
+				"GraphicsSettings.UpscalingBalanced",
+				"GraphicsSettings.UpscalingPerformance",
+				"GraphicsSettings.UpscalingUltraPerformance"
+			};
+			const auto current = m_Pipeline.GetUpscalingQuality();
+			for (int32 index = 0; index < IM_ARRAYSIZE(UpscalingQualityKeys); ++index)
+			{
+				const auto quality = static_cast<Engine::EUpscalingQuality>(index);
+				if (ImGui::MenuItem(LOCAL_LABEL(UpscalingQualityKeys[index]).c_str(), nullptr, current == quality))
+					m_Pipeline.SetUpscalingQuality(quality);
+			}
+			ImGui::Separator();
+			ImGui::TextDisabled(LOCAL_CSTR("GraphicsSettings.UpscalingResolutionFormat"),
+				m_Pipeline.GetWidth(), m_Pipeline.GetHeight(),
+				m_Pipeline.GetDisplayWidth(), m_Pipeline.GetDisplayHeight());
+			ImGui::EndMenu();
+		}
 		// 확인용 화면이라 저장하지 않는다. 켜면 알파 반투명 메시를 정렬 없이 평균으로 합성한다.
 		if (ImGui::MenuItem(LOCAL_LABEL("GraphicsSettings.OrderIndependentTransparency").c_str(), nullptr, m_Pipeline.IsOrderIndependentTransparency()))
 			m_Pipeline.SetOrderIndependentTransparency(!m_Pipeline.IsOrderIndependentTransparency());

@@ -1,7 +1,7 @@
 # Temporal Upscaling (TSR / FSR / DLSS) 개발 계획
 
 - 작성일: 2026-12-05
-- 상태: **Phase 1 구현·`TemporalUpscalingCheck` 통과 (2026-12-05) / Phase 2 대기**
+- 상태: **Phase 1·2 구현 및 사용자 빌드·테스트·GPU 프레임 시간 단축 실환경 확인 완료 (2026-12-05) / Phase 3(FSR)·4(DLSS) 대기**
 - 관련 문서:
   - [RenderGraphPlan.md](RenderGraphPlan.md)
   - [RenderPipelineProfilePlan.md](RenderPipelineProfilePlan.md)
@@ -71,6 +71,6 @@ flowchart LR
 ## 4. 완료 및 검증 체크리스트
 
 - [x] **Phase 1**: `TemporalUpscaling.h`, `TemporalAA.h` 동적 Jitter 확장, `TemporalUpscalingCheck` CTest 통과 (2026-12-05 사용자 빌드·통과 확인)
-- [ ] **Phase 2**: 자체 TSR 업스케일링 Game View 67%/50% 동작 및 UI 출력 해상도 유지 확인
+- [x] **Phase 2**: 동적 Jitter Phase + `ViewportDeferredPipeline` 내부 해상도 스케일링 + `SceneViewportPanel` 업스케일링 품질 프리셋 UI (`Native`/`Quality`/`Balanced`/`Performance`/`UltraPerformance`) — 2026-12-05 사용자 빌드·테스트·GPU 프레임 시간 단축 및 화면 정상 확인
 - [ ] **Phase 3**: AMD FSR DX12 통합, Reactive Mask 고스팅 비교, 1080p→4K 성능 계측
 - [ ] **Phase 4**: DLSS 선택적 플러그인 및 미지원 환경 자동 폴백 검증

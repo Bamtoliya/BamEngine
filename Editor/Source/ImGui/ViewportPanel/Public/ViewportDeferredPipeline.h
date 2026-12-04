@@ -2,6 +2,7 @@
 
 #include "Editor_Includes.h"
 #include "AntiAliasingMode.h"
+#include "TemporalUpscaling.h"
 #include "RenderPassTypes.h"
 #include "CameraBuffer.h"
 #include "DeferredProfilePasses.h"
@@ -44,6 +45,10 @@ public:
 	[[nodiscard]] Engine::EAntiAliasingMode GetAntiAliasingMode() const { return m_AntiAliasingMode; }
 	[[nodiscard]] bool UsesFXAA() const { return m_EffectiveAntiAliasingMode == Engine::EAntiAliasingMode::FXAA; }
 	[[nodiscard]] bool IsTemporalAAActive() const { return m_SceneRenderer.IsTemporalAAActive(); }
+	void SetUpscalingQuality(Engine::EUpscalingQuality quality);
+	[[nodiscard]] Engine::EUpscalingQuality GetUpscalingQuality() const { return m_UpscalingQuality; }
+	[[nodiscard]] uint32 GetDisplayWidth() const { return m_DisplayWidth > 0 ? m_DisplayWidth : m_Width; }
+	[[nodiscard]] uint32 GetDisplayHeight() const { return m_DisplayHeight > 0 ? m_DisplayHeight : m_Height; }
 	// 알파 반투명 메시를 정렬 없이 가중 평균으로 합성한다. 뷰포트 확인용이라 저장하지 않는다.
 	void SetOrderIndependentTransparency(bool enabled) { m_OrderIndependentTransparency = enabled; }
 	[[nodiscard]] bool IsOrderIndependentTransparency() const { return m_OrderIndependentTransparency; }
@@ -99,6 +104,9 @@ private:
 	std::wstring m_Prefix;
 	uint32 m_Width = 0;
 	uint32 m_Height = 0;
+	uint32 m_DisplayWidth = 0;
+	uint32 m_DisplayHeight = 0;
+	Engine::EUpscalingQuality m_UpscalingQuality = Engine::EUpscalingQuality::Native;
 	bool m_AcceptSceneMeshes = true;
 	Engine::ERaytracedShadowMode m_RaytracedShadowMode = Engine::ERaytracedShadowMode::Inherit;
 	Engine::ERaytracedShadowMode m_RaytracedReflectionMode = Engine::ERaytracedShadowMode::Inherit;

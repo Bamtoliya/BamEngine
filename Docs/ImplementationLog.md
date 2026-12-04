@@ -2,6 +2,12 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-05] Temporal Upscaling Phase 2 (동적 Jitter · 내부 해상도 스케일링 · 뷰포트 프리셋 UI)
+
+- `DeferredSceneRenderer::PrepareTemporalAA()`에 `SetUpscalingDisplayWidth()`와 `ComputeTemporalJitterPhaseCount()`를 연결해 업스케일 비율별 동적 Halton 지터 시퀀스(8/18/32/64)를 적용했다.
+- `ViewportDeferredPipeline`에 `SetUpscalingQuality()` / `Resize()` 내부 해상도 분리 및 비-Native 시 자동 TAA 누적을 연결했고, `SceneViewportPanel` 설정 메뉴에 `시간축 업스케일링` 프리셋(100%/67%/59%/50%/33%)과 실시간 `렌더 WxH -> 출력 WxH` 표시(`Editor.GraphicsSettings.csv` 로캘 7종)를 추가했다.
+- 사용자 Debug 빌드, `TemporalUpscalingCheck` 통과, 실환경 GPU 프레임 시간 감소 및 화면 정상 동작을 확인했다.
+
 ### [2026-12-05] 네트워크 2차 3단계 (범용 컴포넌트 `DirtyMask` 델타 동기화·클라이언트 예측 실연동·로비/세션 흐름)
 
 - **1단계(범용 컴포넌트 `DirtyMask` 리플리케이션)**: `Engine/Source/Network/Public/NetworkComponentReplication.h` (`ComponentReplicationHandler`, `NetworkComponentReplicator`)를 신설하고, `PacketHeader.h`에 `SyncComponentDelta(14)`를 추가했다. `NetworkSystem`에 `HealthComponent` 기본 4비트 `DirtyMask` 리플리케이터를 내장 등록하고 서버 `UpdateServerSync` / 클라이언트 `HandleSyncComponentDelta`를 연결했다.
