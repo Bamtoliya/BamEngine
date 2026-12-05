@@ -17,6 +17,7 @@ AIGraph,DebugNotPlaying,Start Play to see the running state.,플레이를 시작
 AIGraph,DebugNoController,No AI controller in the scene uses this asset.,씬에 이 에셋을 쓰는 AI 컨트롤러가 없습니다.
 AIGraph,InvalidAsset,This asset cannot run: {},이 에셋은 실행할 수 없습니다: {}
 AIGraph,LoadFailed,Could not open {} as an AI asset.,{} 파일을 AI 에셋으로 열지 못했습니다.
+AIGraph,SaveFailed,Could not save {}.,{} 파일을 저장하지 못했습니다.
 AIGraph,SelectHint,Select a node or connection to see its details.,노드나 연결을 선택하면 세부 정보가 표시됩니다.
 AIGraph,Name,Name,이름
 AIGraph,Type,Type,종류

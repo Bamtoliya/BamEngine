@@ -19,6 +19,7 @@
 #include "ShortcutManager.h"
 #include <imgui_node_editor.h>
 #include <algorithm>
+#include <cmath>
 #include <functional>
 
 namespace ed = ax::NodeEditor;
@@ -181,25 +182,108 @@ bool AIGraphEditor::LoadDocument()
 {
 	m_Kind = EKind::None;
 	m_InstantiateError.clear();
+	m_History.Clear();
 	if (m_TargetResourcePath.empty()) return false;
 
-	// 실행할 수 없는 에셋도 구조를 보여주고, 원인은 세부 정보 창에 표시한다.
 	const std::string path = Engine::Unicode::WideToUtf8(m_TargetResourcePath.wstring());
-	Engine::AIBlackboard blackboard;
 	if (Engine::IsAIBehaviorTreeAssetPath(path))
 	{
 		if (!m_Tree.LoadFromFile(path)) return false;
 		m_Kind = EKind::BehaviorTree;
-		(void)m_Tree.Instantiate(blackboard, m_InstantiateError);
 	}
 	else
 	{
 		if (!m_Machine.LoadFromFile(path)) return false;
 		m_Kind = EKind::StateMachine;
-		(void)m_Machine.Instantiate(blackboard, m_InstantiateError);
 	}
+	AutoLayoutIfMissing();
+	RefreshValidation();
+	m_History.Reset(CaptureDocument());
+	m_ReadOnly = Engine::PlatformPath::IsReadOnlyTarget(m_TargetResourcePath);
+	m_AnyNodePlaced = false;
+	m_NeedLayout = true;
+	m_NeedNavigate = true;
+	return true;
+}
+
+// 실행할 수 없는 에셋도 구조를 보여주고, 원인은 세부 정보 창에 표시한다.
+void AIGraphEditor::RefreshValidation()
+{
+	m_InstantiateError.clear();
+	Engine::AIBlackboard blackboard;
+	if (m_Kind == EKind::BehaviorTree)
+		(void)m_Tree.Instantiate(blackboard, m_InstantiateError);
+	else if (m_Kind == EKind::StateMachine)
+		(void)m_Machine.Instantiate(blackboard, m_InstantiateError);
+}
+
+AIGraphEditor::DocumentSnapshot AIGraphEditor::CaptureDocument() const
+{
+	return { m_Machine, m_Tree };
+}
+
+bool AIGraphEditor::CommitDocumentEdit()
+{
+	if (!m_History.HasPendingEdit()) return true;
+	const bool recorded = m_History.Record(CaptureDocument(), [this](const DocumentSnapshot& snapshot) { return ApplyDocumentSnapshot(snapshot); },
+		LOCAL("History.Command.EditProperty"));
+	RefreshValidation();
+	return recorded;
+}
+
+// Undo/Redo로 되돌린 위치는 캔버스에도 적용해야 한다(캔버스 위치가 다시 문서로 동기화되므로).
+bool AIGraphEditor::ApplyDocumentSnapshot(const DocumentSnapshot& snapshot)
+{
+	m_Machine = snapshot.machine;
+	m_Tree = snapshot.tree;
+	RefreshValidation();
 	m_NeedLayout = true;
 	return true;
+}
+
+bool AIGraphEditor::CanSaveDocument() const
+{
+	return m_Open && m_Kind != EKind::None && !m_ReadOnly;
+}
+
+// shortcut: 실행할 수 없는 에셋도 그대로 저장한다. 저장 전 검증 정책은 E2 4단계에서 정한다.
+void AIGraphEditor::SaveResource()
+{
+	if (!CanSaveDocument() || !CommitDocumentEdit()) return;
+	const std::string path = Engine::Unicode::WideToUtf8(m_TargetResourcePath.wstring());
+	const bool saved = m_Kind == EKind::BehaviorTree ? m_Tree.SaveToFile(path) : m_Machine.SaveToFile(path);
+	if (!saved)
+	{
+		NotificationManager::Get().AddNotification(LOCAL("ResourceEditor.AIGraphTitle"),
+			LOCAL_FMT("AIGraph.SaveFailed", Engine::Unicode::WideToUtf8(m_TargetResourcePath.filename().wstring())), ELogLevel::Warn);
+		return;
+	}
+	m_History.MarkSaved();
+}
+
+bool AIGraphEditor::CanUndoDocument() const
+{
+	return m_Kind != EKind::None && m_History.CanUndo() && (!m_History.HasPendingEdit() || !IsHistoryGestureActive());
+}
+
+bool AIGraphEditor::CanRedoDocument() const
+{
+	return m_Kind != EKind::None && m_History.CanRedo();
+}
+
+void AIGraphEditor::UndoDocument()
+{
+	if (CanUndoDocument() && CommitDocumentEdit()) m_History.Undo();
+}
+
+void AIGraphEditor::RedoDocument()
+{
+	if (CanRedoDocument()) m_History.Redo();
+}
+
+bool AIGraphEditor::RestoreSavedResource()
+{
+	return LoadDocument();
 }
 
 void AIGraphEditor::ReleaseResourceDocument()
@@ -208,6 +292,7 @@ void AIGraphEditor::ReleaseResourceDocument()
 	m_Machine = {};
 	m_Tree = {};
 	m_InstantiateError.clear();
+	m_History.Clear();
 }
 
 void AIGraphEditor::OnResourceWindowVisibility(bool visible)
@@ -227,10 +312,21 @@ void AIGraphEditor::ResetCanvasView()
 	ed::NavigateToContent(0.5f);
 }
 
+void AIGraphEditor::DrawCustomToolbar()
+{
+	if (ImGui::BeginMenu(LOCAL_LABEL("EditorMenu.Edit").c_str()))
+	{
+		DrawHistoryMenuItems("AIGraph");
+		ImGui::EndMenu();
+	}
+}
+
 void AIGraphEditor::DrawCustomQuickAccess()
 {
 	EditorUI::ToolbarLayout toolbar;
 	DrawCopyResourcePath(toolbar);
+	DrawSaveButton(toolbar);
+	DrawHistoryButtons(toolbar, "AIGraph");
 	EditorUI::IconButtonOptions resetViewOptions;
 	resetViewOptions.ShortcutHint = ShortcutManager::Get().GetShortcutHint("Graph.ResetView");
 	if (toolbar.Icon("AIGraph.ResetView", ICON_FA_CROSSHAIRS, "AIGraph.ResetView", resetViewOptions)) ResetCanvasView();
@@ -247,6 +343,9 @@ void AIGraphEditor::DrawCustomContent()
 	const DebugView debug = ReadDebugView();
 	Editor::DrawSidebarLayout("AIGraphDetails", "##AIGraphSplitter", "AIGraphCanvas", m_DetailsWidth, ImGui::GetContentRegionAvail().y, 200.0f, 300.0f,
 		[&] { DrawDetails(debug); }, [&] { DrawCanvas(debug); }, ImGuiWindowFlags_HorizontalScrollbar, false);
+
+	// 드래그·입력이 끝난 프레임에 한 건으로 기록한다(다른 리소스 편집기와 같은 규칙).
+	if (!IsHistoryGestureActive()) CommitDocumentEdit();
 }
 
 AIGraphEditor::DebugView AIGraphEditor::ReadDebugView() const
@@ -312,27 +411,35 @@ const Engine::AIControllerComponent* AIGraphEditor::FindDebugController(std::str
 	return nullptr;
 }
 
-// 저장된 editorPosition이 하나라도 있으면 그대로 쓰고, 없으면 자동 배치한다(FSM 격자, BT 왼쪽→오른쪽 트리).
-void AIGraphEditor::ApplyLayout()
+size_t AIGraphEditor::GetNodeCount() const
 {
+	return m_Kind == EKind::StateMachine ? m_Machine.states.size() : m_Tree.nodes.size();
+}
+
+glm::vec2& AIGraphEditor::NodePosition(size_t node)
+{
+	return m_Kind == EKind::StateMachine ? m_Machine.states[node].editorPosition : m_Tree.nodes[node].editorPosition;
+}
+
+// 저장된 editorPosition이 하나도 없으면 자동 배치해 문서에 쓴다(FSM 격자, BT 왼쪽→오른쪽 트리).
+// 캔버스가 정수 위치로 내리므로(ed::SetNodePosition) 정수로 계산해 열자마자 수정됨으로 보이지 않게 한다.
+void AIGraphEditor::AutoLayoutIfMissing()
+{
+	for (size_t i = 0; i < GetNodeCount(); ++i)
+	{
+		if (NodePosition(i) != glm::vec2(0.0f)) return;
+	}
+
 	if (m_Kind == EKind::StateMachine)
 	{
-		const auto& states = m_Machine.states;
-		const bool stored = std::ranges::any_of(states, [](const Engine::AIStateDesc& state) { return state.editorPosition != glm::vec2(0.0f); });
-		ImVec2 minPosition(0.0f, 0.0f);
-		for (size_t i = 0; i < states.size(); ++i)
+		for (size_t i = 0; i < m_Machine.states.size(); ++i)
 		{
-			const ImVec2 position = stored ? ImVec2(states[i].editorPosition.x, states[i].editorPosition.y)
-				: ImVec2(260.0f * static_cast<float>(i % 4), 180.0f * static_cast<float>(i / 4));
-			minPosition = i == 0 ? position : ImVec2((std::min)(minPosition.x, position.x), (std::min)(minPosition.y, position.y));
-			ed::SetNodePosition(AIGraphNodeId(i), position);
+			m_Machine.states[i].editorPosition = glm::vec2(260.0f * static_cast<float>(i % 4), 180.0f * static_cast<float>(i / 4));
 		}
-		ed::SetNodePosition(AIGraphAnyNode, ImVec2(minPosition.x - 300.0f, minPosition.y));
 		return;
 	}
 
 	const auto& nodes = m_Tree.nodes;
-	const bool stored = std::ranges::any_of(nodes, [](const Engine::AIBTNodeDesc& node) { return node.editorPosition != glm::vec2(0.0f); });
 	std::vector<std::vector<size_t>> children(nodes.size());
 	std::vector<float> depth(nodes.size(), 0.0f);
 	for (size_t i = 1; i < nodes.size(); ++i)
@@ -355,12 +462,43 @@ void AIGraphEditor::ApplyLayout()
 			return;
 		}
 		for (const size_t child : children[node]) place(child);
-		y[node] = (y[children[node].front()] + y[children[node].back()]) * 0.5f;
+		y[node] = std::floor((y[children[node].front()] + y[children[node].back()]) * 0.5f);
 	};
 	if (!nodes.empty()) place(0);
 	for (size_t i = 0; i < nodes.size(); ++i)
 	{
-		ed::SetNodePosition(AIGraphNodeId(i), stored ? ImVec2(nodes[i].editorPosition.x, nodes[i].editorPosition.y) : ImVec2(280.0f * depth[i], y[i]));
+		m_Tree.nodes[i].editorPosition = glm::vec2(280.0f * depth[i], y[i]);
+	}
+}
+
+// 문서의 위치를 캔버스에 적용한다. FSM Any 노드 위치는 저장하지 않으므로 상태들의 왼쪽 위에 둔다.
+void AIGraphEditor::ApplyLayout()
+{
+	ImVec2 minPosition(0.0f, 0.0f);
+	for (size_t i = 0; i < GetNodeCount(); ++i)
+	{
+		const glm::vec2& position = NodePosition(i);
+		minPosition = i == 0 ? ImVec2(position.x, position.y) : ImVec2((std::min)(minPosition.x, position.x), (std::min)(minPosition.y, position.y));
+		ed::SetNodePosition(AIGraphNodeId(i), ImVec2(position.x, position.y));
+	}
+	if (m_Kind == EKind::StateMachine && !m_AnyNodePlaced)
+	{
+		ed::SetNodePosition(AIGraphAnyNode, ImVec2(minPosition.x - 300.0f, minPosition.y));
+		m_AnyNodePlaced = true;
+	}
+}
+
+// 끌어 옮긴 노드 위치를 문서에 반영한다. 기록은 드래그가 끝난 프레임에 한 번 한다(CommitDocumentEdit).
+void AIGraphEditor::SyncNodePositions()
+{
+	if (m_ReadOnly) return;
+	for (size_t i = 0; i < GetNodeCount(); ++i)
+	{
+		const ImVec2 canvas = ed::GetNodePosition(AIGraphNodeId(i));
+		glm::vec2& position = NodePosition(i);
+		if (canvas.x == FLT_MAX || (std::floor(position.x) == canvas.x && std::floor(position.y) == canvas.y)) continue;
+		position = glm::vec2(canvas.x, canvas.y);
+		m_History.MarkEdited();
 	}
 }
 
@@ -377,18 +515,18 @@ void AIGraphEditor::DrawCanvas(const DebugView& debug)
 	{
 		ApplyLayout();
 		m_NeedLayout = false;
-		m_NeedNavigate = true;
 	}
 	if (m_Kind == EKind::StateMachine)
 		DrawStateMachineNodes(debug);
 	else
 		DrawBehaviorTreeNodes(debug);
+	if (!laidOut) SyncNodePositions();
 	if (m_NeedNavigate && !laidOut)
 	{
 		ed::NavigateToContent(0.0f);
 		m_NeedNavigate = false;
 	}
-	// 보기 전용: 연결 생성·삭제 요청(BeginCreate·BeginDelete)은 처리하지 않는다.
+	// 연결 생성·삭제 요청(BeginCreate·BeginDelete)은 E2 3단계에서 처리한다.
 	ed::End();
 }
 

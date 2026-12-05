@@ -25,6 +25,7 @@
 #include "SpriteEditor.h"
 #include "TerrainLayerEditor.h"
 #include "PhysicsMaterialEditor.h"
+#include "AIGraphEditor.h"
 #include "PluginResourceEditor.h"
 #include "ContentBrowserPanel.h"
 #include "PreviewViewportWidget.h"
@@ -101,6 +102,9 @@ void EditorActionRegistry::RegisterAll()
     });
     RegisterDocumentHistory("PhysicsMaterialEditor", "ResourceEditor.PhysicsMaterialTitle", EShortcutContext::PhysicsMaterialEditor, [] {
         return dynamic_cast<PhysicsMaterialEditor*>(ImGuiManager::Get().GetImGuiPanel(L"Physics Material Editor"));
+    });
+    RegisterDocumentHistory("AIGraph", "ResourceEditor.AIGraphTitle", EShortcutContext::AIGraphEditor, [] {
+        return dynamic_cast<AIGraphEditor*>(ImGuiManager::Get().GetImGuiPanel(L"AI Graph Editor"));
     });
     RegisterDocumentHistory("Prefab", "ResourceEditor.PrefabTitle", EShortcutContext::PrefabEditor, [] {
         return dynamic_cast<PrefabEditorPanel*>(ImGuiManager::Get().GetImGuiPanel(L"Prefab Editor"));
@@ -343,6 +347,9 @@ void EditorActionRegistry::RegisterAll()
     });
     registerResourceSave("PhysicsMaterialEditor.Save", EShortcutContext::PhysicsMaterialEditor, [] {
         return dynamic_cast<PhysicsMaterialEditor*>(ImGuiManager::Get().GetImGuiPanel(L"Physics Material Editor"));
+    });
+    registerResourceSave("AIGraph.Save", EShortcutContext::AIGraphEditor, [] {
+        return dynamic_cast<AIGraphEditor*>(ImGuiManager::Get().GetImGuiPanel(L"AI Graph Editor"));
     });
 
     auto findMaterialEditor = []() -> MaterialEditor* {

@@ -83,7 +83,7 @@ This document tracks implementation details, architectural decisions, and techni
 - 설계: [GraphEditorCommonPlan.md](GraphEditorCommonPlan.md) 4절 "E2 진행".
 - `AIGraphEditor`: `ResourceDocumentHistory`로 Desc 사본 기록, 노드 이동 → `editorPosition`, 불러올 때 자동 배치를 문서에 씀, Undo/Redo 시 캔버스 위치 재적용, 저장·되돌리기(`RestoreSavedResource`), 편집 메뉴·툴바 버튼.
 - `EditorActionRegistry`: `AIGraph.Undo/Redo`(Ctrl+Z/Y), `AIGraph.Save`(Ctrl+S). 로캘 `AIGraph.SaveFailed`(CSV).
-- **검증 상태**: 미검증. 사용자 실행 대기: Editor 빌드, 노드 이동 → 수정됨 표시 → Ctrl+Z/Y → Ctrl+S → 다시 열어 위치 유지, 저장 직후 열었을 때 수정됨 없음.
+- **검증 상태**: 사용자가 Editor 빌드 후 확인하고 커밋을 요청했다(노드 이동·Undo/Redo·저장 후 위치 유지).
 
 ### [2026-12-05] AI 그래프 편집기 E1 (보기·PIE 실행 강조)
 
