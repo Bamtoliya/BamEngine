@@ -39,4 +39,5 @@ ResourceEditor,DataTableRemoveColumnWarning,Deleting this column removes its val
 ResourceEditor,DataTableDuplicateId,Another row has the same ID.,다른 행에 동일한 ID가 있습니다.
 ResourceEditor,DataTableTooManyColumns,There are too many columns to display. Remove columns to view the table.,표시 가능한 열 수를 초과했습니다. 열을 삭제하면 테이블을 볼 수 있습니다.
 ResourceEditor,PhysicsMaterialTitle,Physics Material Editor,물리 재질 편집기
+ResourceEditor,AIGraphTitle,AI Graph Editor,AI 그래프 편집기
 ResourceEditor,DataTableRowCount,{0} / {1} rows,{0} / {1}행

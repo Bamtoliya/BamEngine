@@ -1,7 +1,7 @@
 # 그래프 편집기 공용 층(GraphCommon)과 AI 그래프 편집기 계획
 
 - 작성일: 2026-12-05
-- 상태: 계획 확정. G1 구현·빌드·CTest·실환경 확인(2026-12-05, 정렬 Undo 수정 포함). G2 구현·CTest·실환경 확인(커밋 `194ba8b6`). B2 진행 중, E1 이후 미구현. 진행 순서는 [AIDecisionPlan.md](AIDecisionPlan.md) 3절과 함께 본다.
+- 상태: 계획 확정. G1 구현·빌드·CTest·실환경 확인(2026-12-05, 정렬 Undo 수정 포함). G2 구현·CTest·실환경 확인(커밋 `194ba8b6`). B2 완료(커밋 `32c7d3d0`). E1 구현·실환경 확인. E2 진행 중. 진행 순서는 [AIDecisionPlan.md](AIDecisionPlan.md) 3절과 함께 본다.
 - 공통 기준: [EngineEditorClientGuidelines.md](EngineEditorClientGuidelines.md) 14·19절, [EditorUXTestGuidelines.md](EditorUXTestGuidelines.md), [EditorUndoRedo.md](EditorUndoRedo.md)
 - 이전 설계: [MaterialGraphSynchronizationAndStageDesign.md](MaterialGraphSynchronizationAndStageDesign.md) 3.2절(`Editor::GraphCommon`, 2026-11-20 설계, 미구현). 이 문서가 그 범위를 이어받고 AI 편집기 요구를 더한다.
 
@@ -123,6 +123,18 @@ AI 단계(A·B)와 섞어 진행한다. 각 단계는 별도로 검증·커밋�
 후속 후보: 리소스 편집기 공통 Undo·Redo·Save는 9개 편집기가 `ResourceEditorInterface`로 같은 처리를 하므로 `ResourceEditor` 상위 문맥으로 묶을 수 있다. 편집기별 Save 처리 함수 차이와 플러그인 편집기의 `PanelScope` 동작을 먼저 확인해야 한다. 키만 같고 의미가 다른 액션(Delete·F·Space·F2의 다른 도메인 사용)은 묶지 않는다.
 
 검증: `ShortcutManagerCheck`에 상위 문맥 실행, 범위 밖 문맥, 실행 불가 상위 액션의 키 소비, 지역 액션 우선을 추가했다.
+
+### E1 구현 결과 (2026-12-05)
+
+- `ResourceEditor/AIGraphEditor`(패널 이름 `AI Graph Editor`): `.bamaifsm.json`·`.bamaibt.json`을 콘텐츠 브라우저에서 열면 읽기 전용 그래프로 보인다. 데이터는 엔진 에셋 Desc(`AIStateMachineAsset`·`AIBehaviorTreeAsset`)를 그대로 읽는다(1절 원칙 2).
+- FSM: Any 노드 + 상태 노드(시작 상태는 배지·주황 헤더, 본문은 Task 요약), 전환은 출력 → 입력 화살표(Any 전환은 보라색). 핀은 왼쪽 입력·오른쪽 출력 한 쌍만 둔다(Animator의 4방향 핀은 E2에서 필요해지면 검토).
+- BT: 부모 출력 하나에서 자식 입력으로 연결하고, 같은 부모 아래 자식 순서(우선순위)를 `#n` 배지로 보인다. 종류별 헤더 색(Selector·Sequence·Decorator·Task).
+- 배치: Desc의 `editorPosition`이 하나라도 있으면 그대로 쓰고, 없으면 자동 배치한다(FSM 4열 격자, BT 왼쪽 → 오른쪽 트리, 잎을 위에서부터 놓고 부모는 자식 가운데). 노드를 끌어 옮길 수 있으나 저장하지 않는다(E2).
+- PIE 강조: 선택한 엔티티(또는 부모)의 `AIControllerComponent`가 이 에셋을 쓰면 그것을, 아니면 씬에서 이 에셋을 쓰는 첫 컨트롤러를 관찰한다. FSM은 현재 상태, BT는 루트 → 실행 중 Task 경로의 노드와 링크를 강조한다. 런타임 이름으로 Desc 노드를 찾는다.
+- 세부 정보 창(왼쪽): 디버그 대상 엔티티, `Instantiate` 실패 원인(실행할 수 없는 에셋도 구조는 표시), 선택한 상태·전환(우선순위·필요 결과·조건 목록)·BT 노드의 내용.
+- 단축키: `EShortcutContext::AIGraphEditor`(상위 NodeGraph). 공용 액션 중 화면 맞춤(`Graph.ResetView`)만 지원하고 나머지는 보기 전용이라 실행하지 않는다(키는 소비). 툴바에 화면 맞춤 버튼.
+- 로캘: `Editor.AIGraph.csv`, `ResourceEditor.AIGraphTitle`.
+- 알려진 제약: 같은 두 상태 사이 전환이 여럿이거나 양방향이면 선이 겹친다. 경로 정규화를 매 프레임 컨트롤러마다 한다(컨트롤러가 많으면 캐시).
 
 ## 5. 위험과 미확인 사항
 

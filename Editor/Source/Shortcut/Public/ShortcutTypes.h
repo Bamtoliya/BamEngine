@@ -24,7 +24,8 @@ enum class EShortcutContext : uint8
     SpriteEditor,
     TerrainLayerEditor, // 지형 레이어 에셋 편집기 활성 시
     PhysicsMaterialEditor, // 물리 재질 에셋 편집기 활성 시
-    NodeGraph,      // 노드 그래프 편집기(GraphEditor·MaterialEditor·AnimatorGraph) 공용 상위 문맥. 패널이 직접 보고하지 않는다.
+    NodeGraph,      // 노드 그래프 편집기(GraphEditor·MaterialEditor·AnimatorGraph·AIGraphEditor) 공용 상위 문맥. 패널이 직접 보고하지 않는다.
+    AIGraphEditor,  // AI 상태 머신·Behavior Tree 그래프 편집기 활성 시
     Count
 };
 
@@ -36,6 +37,7 @@ inline EShortcutContext GetParentContext(EShortcutContext context)
     case EShortcutContext::GraphEditor:
     case EShortcutContext::MaterialEditor:
     case EShortcutContext::AnimatorGraph:
+    case EShortcutContext::AIGraphEditor:
         return EShortcutContext::NodeGraph;
     default:
         return EShortcutContext::Global;

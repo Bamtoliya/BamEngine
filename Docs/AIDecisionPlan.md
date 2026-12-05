@@ -2,7 +2,7 @@
 
 ## 0. 상태
 
-- 계획 확정(2026-12-05). A1~A3 구현·`AIDecisionCheck` 통과, A1~A4 구현·CTest 통과·Lab 씬 확인(커밋 `fd2edfb3`). B1 구현·`AIDecisionCheck` 통과([ImplementationLog.md](ImplementationLog.md) 2026-12-05 항목). B2 구현·`AIDecisionCheck` 통과·Lab 씬 BT 적 확인. E1 이후 미구현.
+- 계획 확정(2026-12-05). A1~A3 구현·`AIDecisionCheck` 통과, A1~A4 구현·CTest 통과·Lab 씬 확인(커밋 `fd2edfb3`). B1 구현·`AIDecisionCheck` 통과([ImplementationLog.md](ImplementationLog.md) 2026-12-05 항목). B2 구현·`AIDecisionCheck` 통과·Lab 씬 BT 적 확인(커밋 `32c7d3d0`). E1 구현·실환경 확인([GraphEditorCommonPlan.md](GraphEditorCommonPlan.md) 'E1 구현 결과'). E2 진행 중.
 - 2026-12-05 방향 변경: 그래프 편집기는 [GraphEditorCommonPlan.md](GraphEditorCommonPlan.md)를 따른다(공용 캔버스 층 G1·G2 후 AI 그래프 편집기 E1·E2). AI 에셋은 `Engine::Graph`가 아닌 전용 에셋을 유지한다.
 - 근거 문서: [EngineDevelopmentPlan.md](EngineDevelopmentPlan.md) F절, [ExpansionPlan FP-11](ExpansionPlan/BamEngineFeatureExpansionPlans-2026-11-26.md)(StateTree 제안, 비교 참고만), [DevelopmentPriorities.md](DevelopmentPriorities.md)의 게임 AI 항목.
 

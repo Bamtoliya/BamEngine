@@ -11,3 +11,4 @@
 #include "TerrainLayerEditor.h"
 #include "PhysicsMaterialEditor.h"
 #include "DataTableEditor.h"
+#include "AIGraphEditor.h"

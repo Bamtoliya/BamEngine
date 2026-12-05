@@ -1036,6 +1036,7 @@ EResult ImGuiManager::CreateResourceEditors()
 		!initializeClosed(new VFXEditorPanel()) ||
 		!initializeClosed(new TerrainLayerEditor()) ||
 		!initializeClosed(new PhysicsMaterialEditor()) ||
+		!initializeClosed(new AIGraphEditor()) ||
 		!initializeClosed(new DataTableEditor()))
 		return EResult::Fail;
 

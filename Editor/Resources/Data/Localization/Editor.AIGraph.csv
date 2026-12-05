@@ -1,0 +1,30 @@
+Group,Key,English,Korean
+AIGraph,AnyState,Any State,모든 상태
+AIGraph,AnyStateHint,Transitions from any state,모든 상태에서 나가는 전환
+AIGraph,InitialBadge,Start,시작
+AIGraph,NoTask,No task,Task 없음
+AIGraph,Active,Running,실행 중
+AIGraph,WaypointCount,{} waypoints,웨이포인트 {}개
+AIGraph,Selector,Selector,셀렉터
+AIGraph,Sequence,Sequence,시퀀스
+AIGraph,Decorator,Decorator,데코레이터
+AIGraph,Task,Task,태스크
+AIGraph,ResultAny,Any,무관
+AIGraph,ResultSuccess,Success,성공
+AIGraph,ResultFailure,Failure,실패
+AIGraph,DebugTarget,Debug Target,디버그 대상
+AIGraph,DebugNotPlaying,Start Play to see the running state.,플레이를 시작하면 실행 상태가 표시됩니다.
+AIGraph,DebugNoController,No AI controller in the scene uses this asset.,씬에 이 에셋을 쓰는 AI 컨트롤러가 없습니다.
+AIGraph,InvalidAsset,This asset cannot run: {},이 에셋은 실행할 수 없습니다: {}
+AIGraph,LoadFailed,Could not open {} as an AI asset.,{} 파일을 AI 에셋으로 열지 못했습니다.
+AIGraph,SelectHint,Select a node or connection to see its details.,노드나 연결을 선택하면 세부 정보가 표시됩니다.
+AIGraph,Name,Name,이름
+AIGraph,Type,Type,종류
+AIGraph,Condition,Condition,조건
+AIGraph,Conditions,Conditions,조건 목록
+AIGraph,NoConditions,None,없음
+AIGraph,From,From,출발 상태
+AIGraph,To,To,도착 상태
+AIGraph,Priority,Priority,우선순위
+AIGraph,RequiredResult,Required Task Result,필요한 Task 결과
+AIGraph,ResetView,Fit Graph to View,그래프 화면 맞춤

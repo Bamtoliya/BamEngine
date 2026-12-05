@@ -64,7 +64,7 @@ This document tracks implementation details, architectural decisions, and techni
 - 설계와 결과: [GraphEditorCommonPlan.md](GraphEditorCommonPlan.md) 4절 "E1 구현 결과".
 - 새 파일: `Editor/Source/ImGui/ResourceEditor/Public/AIGraphEditor.h`, `Private/AIGraphEditor.cpp`, `Editor/Resources/Data/Localization/Editor.AIGraph.csv`.
 - 변경: `ShortcutTypes.h`(`AIGraphEditor` 문맥, 상위 NodeGraph), `ResourceEditors.h`·`ImGuiManager::CreateResourceEditors`(등록), `Editor.ResourceEditor.csv`(`AIGraphTitle`).
-- **검증 상태**: 미검증. 사용자 실행 대기: Editor 빌드, Lab 씬에서 `PatrolChase.bamaifsm.json`·`PatrolChase.bamaibt.json` 열기, PIE 중 FSM 현재 상태·BT 실행 경로 강조, 적 선택 전환, F(화면 맞춤), 잘못된 에셋 표시.
+- **검증 상태**: 사용자가 Editor 빌드와 실환경(두 에셋 열기, PIE 중 FSM 현재 상태·BT 실행 경로 강조, 선택 엔티티 기준 관찰, 전환 세부 정보, F 화면 맞춤)을 확인했다. 미검증: `AIGraphEditor` 문맥의 `ShortcutManagerCheck` 전용 테스트는 없다.
 
 ### [2026-12-05] AI 의사결정 B2 (Behavior Tree 에셋·컨트롤러 연결·실행 경로 표시)
 
