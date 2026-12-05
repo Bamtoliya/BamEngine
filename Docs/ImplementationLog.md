@@ -2,6 +2,12 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-05] 무한 그리드(`infiniteGridPS.hlsl`) 원거리 정밀도·모아레 근본 해결
+
+- `InvViewProjection` 기반 월드 절대 좌표 언프로젝션에서 발생하던 원거리 부동소수점 정밀도 소실(Catastrophic Cancellation)을 제거하고, `InvProjection` + `(float3x3)InvView` 기반 **카메라 상대 광선(`ComputeCameraRelativeRay`)** 및 **카메라 상대 깊이 투영**으로 전면 전환했다.
+- 큰 월드 좌표를 거치지 않는 `relXZ * scale + frac(cameraXZ * scale)` 격자 계산, 나이퀴스트 한계 자동 페이드아웃(`smoothstep(0.2, 0.65, maxDeriv)`), 레이어 알파 오버 블렌딩(`BlendOver`), 카메라 높이 기준 거리 페이드 및 지평선 각도 페이드를 적용했다.
+- 사용자 셰이더 재빌드 및 원거리 이동 실환경 확인에서 모아레·지평선 찢어짐·원거리 깨짐 해소를 확인했다.
+
 ### [2026-12-05] PluginManager 로캘 키 교정·ModelConverter 동적 스트림 크기 가드·FSR 후속 문서화
 
 - `Editor/Source/ImGui/PluginManager/Private/PluginManagerPanel.cpp:390`의 누락 로캘 키 `"Common.Close"`를 `"EditorCommon.Close"`로 교정해 로캘 감사(`Missing Keys`/`Untranslated`/`Hardcoded`/`Duplicate`/`Layout`) 0건을 복원했다.
@@ -52,6 +58,13 @@ This document tracks implementation details, architectural decisions, and techni
 - **2단계(클라이언트 예측 실연동)**: `PacketHeader.h`에 `ClientMoveInput(15)`·`ServerMoveSnapshot(16)`을 추가하고, `NetworkSystem`에 `SubmitPredictedMoveInput`, `HandleClientMoveInput`, `HandleServerMoveSnapshot`을 구현해 `NetworkPredictionBuffer::Reconcile` 기반 오차 보정(`0.05m` 임계값)을 연결했다.
 - **3단계(로비·세션 흐름)**: `PacketHeader.h`에 `LobbyState(20)`·`LobbySetReady(21)`·`LobbySceneChange(22)`를 추가하고, `NetworkSystem`에 `NetworkLobbyPlayer`, `AddOrUpdateLobbyPlayer`, `RemoveLobbyPlayer`, `SetLobbyPlayerReady`, `AreAllLobbyPlayersReady`, `BroadcastLobbyState`, `BroadcastSceneChange` 및 콜백(`SetOnLobbyStateChanged`, `SetOnSceneChangeRequested`)을 신뢰성 채널 기반으로 연결했다.
 - **검증 상태**: 사용자 `Engine`/`Editor`/`NetworkRpcCheck` 빌드 및 `NetworkRpcCheck` 통과 확인 완료. 실제 다중 프로세스 간 컴포넌트 델타·예측 보정·로비 씬 전환 연동은 실환경 검증 범위다.
+
+### [2026-12-05] AI 그래프 편집기 E1 (보기·PIE 실행 강조)
+
+- 설계와 결과: [GraphEditorCommonPlan.md](GraphEditorCommonPlan.md) 4절 "E1 구현 결과".
+- 새 파일: `Editor/Source/ImGui/ResourceEditor/Public/AIGraphEditor.h`, `Private/AIGraphEditor.cpp`, `Editor/Resources/Data/Localization/Editor.AIGraph.csv`.
+- 변경: `ShortcutTypes.h`(`AIGraphEditor` 문맥, 상위 NodeGraph), `ResourceEditors.h`·`ImGuiManager::CreateResourceEditors`(등록), `Editor.ResourceEditor.csv`(`AIGraphTitle`).
+- **검증 상태**: 미검증. 사용자 실행 대기: Editor 빌드, Lab 씬에서 `PatrolChase.bamaifsm.json`·`PatrolChase.bamaibt.json` 열기, PIE 중 FSM 현재 상태·BT 실행 경로 강조, 적 선택 전환, F(화면 맞춤), 잘못된 에셋 표시.
 
 ### [2026-12-05] AI 의사결정 B2 (Behavior Tree 에셋·컨트롤러 연결·실행 경로 표시)
 
@@ -205,6 +218,9 @@ This document tracks implementation details, architectural decisions, and techni
 - 적운 형태 비교용 `EnvironmentCloudCumulusStudy`를 추가했다. 사용자가 하늘을 채운 구름 때문에 덩어리 형태를 판단하기 어렵다고 보고해 이 씬의 구름 커버리지를 0.42에서 0.28로 낮췄다. 카메라, 노출, 날씨맵과 구름 형태 설정을 고정한 상태에서 덩어리 사이의 빈 하늘을 비교한다. 조정 후 화면은 미확인이다.
 - 커버리지 조정 후 사용자 캡처에서도 넓은 영역에 옅은 구름이 이어졌다. 날씨맵 R의 낮은 구간을 밀도 0으로 만드는 `WeatherMapClearThreshold`를 추가했다. 화면 하늘, IBL, 지면 구름 그림자가 같은 마스크를 사용한다. 적운 씬은 0.55를 적용하며, 기존 씬의 기본값은 0이다. 날씨맵 데이터와 바인딩을 정적으로 확인했으며 변경 후 화면과 빌드는 미확인이다.
 - 사용자는 날씨맵 조정 후 원하는 형태에 가까워졌고 아래에서 본 밑면은 여전히 평평하다고 보고했다. 적운 씬에 `VerticalShapeStrength` 0.65와 `AmbientOcclusionStrength` 0.45를 적용했다. 기존 밀도 샘플로 밑면과 봉우리 높이를 바꾸고, 짙은 내부에서 앰비언트 산란을 낮췄다. 기본값은 0이며 저장·복원 확인을 `SceneArchiveCheck`에 추가했다. 변경 후 빌드·CTest·화면은 미확인이다.
+- 낮은 태양각에서 보고된 구름 내부의 띠와 입자감을 비교하기 위해 `SunTransmittanceMaxSteps`를 추가했다. 적운 씬은 8, 기존 씬의 기본값은 4다. 시간·카메라·노출을 고정한 뒤 4와 8의 구름 화면 및 GPU 시간을 비교한다. 저장·복원과 레거시 기본값 검사 코드를 추가했으며 빌드·CTest·화면·GPU 비용은 미확인이다.
+- 사용자 빌드에서 대기 산란의 구름 차폐 호출에 샘플 상한 인자가 빠져 HLSL 컴파일 오류가 발생했다. 이 호출에도 씬의 `SunTransmittanceMaxSteps`를 전달했다. 전체 셰이더 호출부를 정적으로 확인했으며 수정 후 빌드는 미확인이다.
+- 태양 방향 샘플을 늘린 뒤에도 석양 캡처의 구름 윤곽과 내부에 입자감이 남았다. 시선 샘플 배율 2를 적운 씬에 적용해 샘플 간격을 절반으로 줄이고 빈 구간의 보폭을 일정하게 했다. 기본값은 1이다. 새 설정의 저장·복원 검사를 추가했으며 셰이더 빌드, 화면과 GPU 비용은 미확인이다.
 - 두 씬의 설정 일치, GPU 상수 오프셋, 기존 강도와 0의 셰이더 수식을 정적으로 확인했다. `SceneArchiveCheck`에 저장·복원 및 레거시 기본값 검사를 추가했다. 빌드·CTest와 실제 화면·GPU 시간은 미확인이다.
 
 ### [2026-12-05] 일반 바다 픽셀 파도 법선 비교
