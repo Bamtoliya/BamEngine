@@ -79,3 +79,4 @@ Action,Timeline.PrevMarker,Previous Marker,이전 마커로 이동
 Action,Timeline.NextMarker,Next Marker,다음 마커로 이동
 Action,Timeline.GoToSelection,Go to Selected Item,선택 항목으로 이동
 Action,Timeline.ToggleSnap,Toggle Snap,스냅 켜기/끄기
+Action,Viewport.Screenshot,Save Viewport Screenshot,뷰포트 스크린샷 저장

@@ -803,6 +803,16 @@ void EditorActionRegistry::RegisterAll()
         });
 
     sm.RegisterAction({
+        .Id = "Viewport.Screenshot",
+        .DisplayNameKey = "Action.Viewport.Screenshot",
+        .CategoryKey = "Shortcuts.CategoryViewport",
+        .Context = EShortcutContext::Viewport,
+        .DefaultChord = ShortcutChord(Engine::EKeyCode::F11),
+        .ExecuteHandler = []() { if (auto* viewport = BaseViewportPanel::GetActiveViewport()) viewport->RequestScreenshot(); },
+        .CanExecute = []() { const auto* viewport = BaseViewportPanel::GetActiveViewport(); return viewport && viewport->IsOpen(); }
+        });
+
+    sm.RegisterAction({
     .Id = "Viewport.Focus",
     .DisplayNameKey = "Action.Viewport.Focus",
     .CategoryKey = "Shortcuts.CategoryViewport",

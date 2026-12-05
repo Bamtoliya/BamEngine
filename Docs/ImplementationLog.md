@@ -2,6 +2,19 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-06] 뷰포트 스크린샷(`Viewport.Screenshot`)과 렌더링 품질 평가표
+
+- **목적**: 렌더링 품질 비교를 같은 조건의 캡처로 하기 위해 뷰포트 표시 이미지를 파일로 저장한다. 평가 항목과 촬영 조건은 [RenderingQualityScorecard.md](RenderingQualityScorecard.md)에 새로 정리했다.
+- **동작**: Scene·Game·Camera 뷰포트에 포커스를 두고 `F11` 또는 Render Target 메뉴의 스크린샷 저장을 실행하면 현재 표시 렌더 타깃을 렌더 해상도 그대로 `<프로젝트>/Saved/Screenshots/<패널이름>_<날짜_시간>_<ms>.png`로 저장하고 알림에 경로를 표시한다.
+- **구현**:
+  - `BaseViewportPanel`: 마지막으로 포커스된 뷰포트(`s_ActiveViewport`)와 요청 플래그를 두고, `ProcessScreenshotRequest()`가 `RHI::ReadTexturePixels`로 읽어 `stbi_write_png_to_func` + wide 경로 `std::ofstream`으로 저장한다(한글 경로 대응). 알파는 255로 고정한다.
+  - `ReadTexturePixels`는 프레임 기록 중 호출할 수 없으므로 단축키 처리기는 플래그만 세우고, 읽기는 다음 프레임 `ImGuiManager::Update`에서 `panel->Update(dt)` 앞(해상도 변경으로 RT가 재생성되기 전)에 수행한다.
+  - RGBA8(`R8G8B8A8_UNORM`/`_SRGB`) 최종 출력만 저장하고 HDR·float RT 표시 중에는 경고 알림만 띄운다.
+  - `EditorActionRegistry`: `Viewport.Screenshot`(Viewport 문맥, 기본 `F11`)을 등록했다. F12는 디버거 연결 시 Windows가 중단 키로 가로채므로 쓰지 않았다.
+  - 로캘: `Editor.Viewport.csv`에 `Viewport.Screenshot*` 7개, `Editor.Action.csv`에 `Action.Viewport.Screenshot`을 추가했다.
+- **제약**: Scene View 캡처에는 표시 RT에 직접 그리는 그리드·디버그 선·선택 외곽선이 포함된다(평가 촬영은 Game View). 캡처 시 GPU 동기 대기로 짧은 끊김이 있다. DX12 외 RHI는 `ReadTexturePixels` 미구현으로 실패 알림을 띄운다.
+- **검증 상태**: 사용자 빌드(`GenerateLocalization`, `Editor`)와 실환경에서 Game View 저장·알림, FHD 프리셋 1920×1080 출력, 뷰포트와 동일한 색·감마 및 불투명, 연속 캡처 파일 분리, 텍스트 입력 중 미동작, HDR RT 표시 중 미저장 경고, 메뉴 항목 단축키 힌트, 단축키 설정 창 재바인딩·충돌 감지, Scene View 오버레이 포함을 확인했다. 미검증: DX12 외 RHI, 기존 사용자 단축키 설정 파일에 F11이 이미 지정된 경우.
+
 ### [2026-12-05] 프로젝트 전수 점검 및 문서 정합성 동기화 (`b1deac22`)
 
 - **대조 기준**: 최신 커밋 `b1deac22` 및 실제 소스 코드·CMake 프리셋(`x64-debug`/`x64-ninja-debug` 기준 CTest 89개 등록) 정적 대조. (문서 전용 동기화 작업이며 빌드·테스트·Git 변경은 실행하지 않음. 기존 미커밋 작업 트리의 `EnvironmentAndFoliageAdvancementPlan.md`, `EnvironmentLightingReference.md`, `GraphEditorCommonPlan.md`, `EnvironmentQualityHandoff.md`는 보존.)

@@ -381,6 +381,9 @@ void ImGuiManager::Update(f32 dt)
 		if (!panel->IsOpen() && !panel->ShouldUpdateWhenClosed())
 			continue;
 
+		// Update가 해상도 변경으로 RT를 다시 만들기 전에, 직전 프레임에 표시한 이미지를 저장한다.
+		if (auto* viewport = dynamic_cast<BaseViewportPanel*>(panel))
+			viewport->ProcessScreenshotRequest();
 		panel->Update(dt);
 	}
 

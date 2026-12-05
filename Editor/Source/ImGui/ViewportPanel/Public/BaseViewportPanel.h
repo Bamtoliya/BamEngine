@@ -58,7 +58,7 @@ class BaseViewportPanel : public IImGui
 #pragma region Constructor&Destructor
 public:
 	BaseViewportPanel() { m_Name = L"Base Viewport Panel"; }
-	virtual ~BaseViewportPanel() = default;
+	virtual ~BaseViewportPanel() { if (s_ActiveViewport == this) s_ActiveViewport = nullptr; }
 	virtual void Free();
 	// 중복 패널 이름을 자동 해소해 동적 뷰포트 패널을 생성·초기화하고 등록한다.
 	static BaseViewportPanel* CreateAndRegister(ViewportPanelDesc desc);
@@ -125,6 +125,17 @@ public:
 	void RestoreState(const EditorWorkspace& workspace) override;
 	virtual void RestoreViewportState(const ViewportWorkspace& state);
 	virtual ViewportWorkspace CaptureViewportState() const;
+#pragma endregion
+
+#pragma region Screenshot
+public:
+	static BaseViewportPanel* GetActiveViewport() { return s_ActiveViewport; }
+	void RequestScreenshot() { m_ScreenshotRequested = true; }
+	// 프레임 기록 밖(ImGuiManager::Update)에서 호출한다. 직전 프레임에 표시한 이미지를 PNG로 저장한다.
+	void ProcessScreenshotRequest();
+private:
+	inline static BaseViewportPanel* s_ActiveViewport = nullptr;
+	bool m_ScreenshotRequested = false;
 #pragma endregion
 
 #pragma region Variables

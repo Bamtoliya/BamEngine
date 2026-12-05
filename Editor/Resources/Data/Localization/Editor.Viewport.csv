@@ -151,3 +151,10 @@ Viewport,CaptureHDRReadbackFailed,Failed to read back HDR face {} from GPU.,GPU�
 Viewport,CaptureHDRSaveFailed,Failed to save captured HDR file: {},캡처한 HDR 파일을 저장하지 못했습니다: {}
 Viewport,CaptureHDRSucceeded,Saved HDR environment map: {},HDR 환경 맵을 저장했습니다: {}
 Viewport,ShowGameplayGizmos,Show Gameplay Gizmos,게임플레이 기즈모 표시
+Viewport,ScreenshotMenu,Save Viewport Screenshot,뷰포트 스크린샷 저장
+Viewport,ScreenshotTitle,Screenshot,스크린샷
+Viewport,ScreenshotNoImage,No viewport image is available to capture.,캡처할 뷰포트 이미지가 없습니다.
+Viewport,ScreenshotUnsupportedFormat,Only the final color output (RGBA8) can be saved. Switch the viewport to the final image.,최종 색상 출력(RGBA8)만 저장할 수 있습니다. 뷰포트를 최종 이미지로 전환하세요.
+Viewport,ScreenshotReadbackFailed,Failed to read the viewport image from the GPU.,GPU에서 뷰포트 이미지를 읽어오지 못했습니다.
+Viewport,ScreenshotSaveFailed,Failed to save screenshot: {},스크린샷을 저장하지 못했습니다: {}
+Viewport,ScreenshotSaved,Saved screenshot: {},스크린샷을 저장했습니다: {}
