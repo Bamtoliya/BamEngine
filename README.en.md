@@ -15,9 +15,8 @@ The immediate goal is a shared foundation for creating and shipping games. Long-
 
 ## Demo
 
-<!-- Replace YOUTUBE_VIDEO_ID with the uploaded video's ID to enable the thumbnail and link.
-[![BamEngine Demo](https://img.youtube.com/vi/YOUTUBE_VIDEO_ID/maxresdefault.jpg)](https://www.youtube.com/watch?v=YOUTUBE_VIDEO_ID)
--->
+https://github.com/user-attachments/assets/905b768b-487f-4b3b-8b1d-44f6cb54f924
+
 > Main demo video will be added here.
 
 ## Features
@@ -28,10 +27,10 @@ The following features have implementation paths in the repository. See [Current
 
 | Area | Implementation scope |
 | --- | --- |
-| Rendering architecture | DirectX 12 RHI, partial SDL GPU backend, deferred/forward rendering, render passes and targets, shared render pipeline profiles |
+| Rendering architecture | DirectX 12 RHI, partial SDL GPU backend, deferred/forward rendering, Render Graph (runtime execution, barriers, transient pool), render passes and targets, shared render pipeline profiles |
 | Materials and lighting | PBR, IBL, HDR, directional/point-light shadows, tiled light culling, material flags and shader graphs |
-| Advanced rendering | DXR shadows and reflections, BLAS/TLAS, probe GI, TAA and motion vectors, ambient occlusion, deferred decals |
-| Environment and post-processing | Atmospheric scattering, volumetric-cloud resources, auto exposure, depth of field, tone mapping, distortion, HDR environment capture |
+| Advanced rendering | DXR shadows and reflections, BLAS/TLAS, probe GI, TAA and motion vectors, Temporal Upscaling (native TSR, CAS sharpening, optional FidelityFX SDK 2.4.0 DX12 FSR, dynamic resolution), FXAA, ambient occlusion, deferred decals |
+| Environment and post-processing | Atmospheric scattering, volumetric clouds, volumetric fog/god rays/local fog volumes/lens flare, auto exposure, depth of field, tone mapping, distortion, HDR environment capture, GPU foliage culling |
 | Performance and GPU resources | Mesh instancing, screen-size LOD, GPU skinning, PSO cache, dynamic buffers, fence-based deferred release, GPU heap pages, CPU/GPU pass timing, VRAM and descriptor metrics |
 
 ### Game Runtime
@@ -42,21 +41,21 @@ The following features have implementation paths in the repository. See [Current
 | Physics and characters | 2D/3D collision queries, raycast/sweep/overlap, triggers, kinematic character controller |
 | Animation and sequencing | Skeletal animation, animator state machines, blend trees, action timelines, camera tracks, splines |
 | 2D and UI | Sprite atlases and animation, tilemaps and autotiling, pixel-perfect camera, canvas/rect transforms, UI widgets and layout |
-| Game systems | Input, FMOD audio and mixer, save games, runtime settings, scene streaming, NavGrid/NavMesh and AI perception |
-| Scripting | Logic graph execution, reflection-backed nodes, execution budgets and debugging |
-| Networking | Socket transport, packet protocol, connections/sessions, ECS replication and RPC foundations (production multiplayer validation pending) |
+| Game systems | Input, FMOD audio and mixer, save games, runtime settings, async scene loading and streaming, NavGrid/NavMesh and AI perception, AI decision-making (Blackboard, FSM `.bamaifsm.json`, Behavior Tree `.bamaibt.json`) |
+| Scripting | Logic graph execution, reflection-backed nodes, inspector event bindings (`EventBindingComponent`), Lua and optional .NET/C# hosting, execution budgets and debugging |
+| Networking | Socket transport, packet protocol, connections/sessions, spawn/destroy replication, reliable UDP ACK/retransmit, `DirtyMask` component deltas, client prediction and lobby/scene sync (validated via local loopback `NetworkRpcCheck`; production WAN/multi-process validation pending) |
 
 ### Editor and Authoring
 
 | Area | Implementation scope |
 | --- | --- |
 | Scene authoring | Scene/Game View, hierarchy, inspector, multi-selection, gizmos, picking, Play In Editor |
-| Editing data | Reflection-backed property editing, undo/redo, dirty-state tracking, prefab creation, isolated editing and instance overrides |
+| Editing data | Reflection-backed property editing, undo/redo, dirty-state tracking, lenient scene loading with missing-resource recovery modal, prefab creation, isolated editing and instance overrides |
 | Content creation | Content browser, resource picker, model/texture import and previews, sprite slicing, tile palette |
-| Graphs and timelines | Logic, animator and shader graphs, material editing, action/animation timelines and VFX authoring |
+| Graphs and timelines | Logic, animator, shader and AI (FSM/BT) graphs, shared canvas helpers (`GraphCommon`), material editing, action/animation timelines and CPU/GPU particle/VFX authoring |
 | Terrain | Heightmaps and terrain data, layer editing, terrain material graphs, navigation baking and overlays |
-| Developer tools | Project hub, project/game-module management, shortcuts and settings, Korean/English localization, metrics panel, editor plugins |
-| Build and delivery | Windows client build/export, selective asset packaging, .bampak, shipping configuration |
+| Developer tools | Project hub, project/game-module management, shortcuts and unified settings, Korean/English localization, metrics panel, `RenderGraphViewerPanel`, editor plugins (auto-build on save, external folders, blank/runtime lifecycle modules) |
+| Build and delivery | `BuildTarget` table, Windows client build/export, incremental hardlink staging, Web (Preview) export, selective asset packaging, .bampak, shipping configuration |
 
 ### Reflection and Data Pipeline
 
@@ -120,11 +119,11 @@ BamEngine/
 | --- | --- |
 | Language/build | C++20 baseline, selected C++23 targets, CMake 3.21+, vcpkg manifest |
 | Development | Windows, Visual Studio 18 2026, MSVC, Windows SDK |
-| Graphics/shaders | DirectX 12, SDL3 GPU, HLSL, DXC, Vulkan SDK, glslang, SPIRV-Tools, SPIRV-Cross |
+| Graphics/shaders | DirectX 12, SDL3 GPU, HLSL, DXC, Vulkan SDK, glslang, SPIRV-Tools, SPIRV-Cross, optional AMD FidelityFX SDK 2.4.0 |
 | ECS/math/data | EnTT, GLM, Glaze, fmt, LZ4 |
-| Editor | Dear ImGui, ImGuizmo, imnodes, Qt6 Widgets |
+| Editor | Dear ImGui, ImGuizmo, imgui-node-editor, Qt6 Widgets (optional, `BAM_ENABLE_QT_EDITOR=OFF` by default) |
 | Assets | Assimp, DirectXTex, stb, meshoptimizer, efsw |
-| Codegen/audio | LLVM/Clang 20.1.8, Python 3, FMOD SDK |
+| Scripting/codegen/audio | Lua, optional .NET Host (`hostfxr`), LLVM/Clang 20.1.8, Python 3, FMOD SDK |
 
 Before configuring, prepare vcpkg, LLVM/Clang libraries and resource directory, DXC/Vulkan SDK, and local FMOD SDK files. The Windows presets currently use I:/vcpkg/scripts/buildsystems/vcpkg.cmake for CMAKE_TOOLCHAIN_FILE; adjust it for your installation. See [Getting Started](Docs/UserGuide/GettingStarted.en.md) and [CMakePresets.json](CMakePresets.json).
 
@@ -158,22 +157,24 @@ These commands illustrate selected checks; they do not replace the full suite or
 
 ## Current Status
 
-**As of 2026-11-25 · Work in progress**
+**As of 2026-12-05 · Work in progress**
 
 | Area | Status |
 | --- | --- |
 | Windows / DirectX 12 | Primary development and validation path |
 | 2D/3D game creation and editor | Core authoring features implemented; real-game and regression validation ongoing |
-| Standalone Windows shipping client | Build, export and launch recorded as verified on 2026-11-25 |
+| Render Graph · Temporal Upscaling | Render Graph enabled by default with live viewer; native TSR, CAS, dynamic resolution and FidelityFX SDK 2.4.0 DX12 FSR verified (DLSS plugin pending) |
+| AI decision-making · Networking | Blackboard, FSM/BT assets and `AIGraphEditor` view (E1) verified (E2 in progress); networking phase 1–2 extensions passed loopback `NetworkRpcCheck` (multi-process/WAN validation pending) |
+| Standalone Windows shipping client | Build, export and launch recorded as verified on 2026-11-25 (re-verification pending for `BuildTarget` and incremental staging additions) |
 | .bampak packaging | Loading without loose original Assets recorded as verified on 2026-11-25 |
 | HDR environment capture | Execution recorded as verified on 2026-11-25 |
 | SDL GPU | Partial backend; feature parity including instancing and compute not established |
-| Web / WebGPU | Independent web preview and shader-conversion draft; full Wasm client and WebGPU renderer unfinished |
+| Web / WebGPU | Independent web preview (including `Web (Preview)` export plumbing) and shader-conversion draft; full Wasm client and WebGPU renderer unfinished |
 | Native Vulkan / Metal | Stubs; Linux/macOS presets do not establish platform support |
-| AI reinforcement learning | Environment, external control and vectorization foundations; recorded RLSimulationCheck failure and follow-up validation |
+| AI reinforcement learning | Environment, external control, vectorization, and Slime RL environment/monitor foundations; user reported `RLSimulationCheck` fix on 2026-11-30, full training and parallel stability validation pending |
 | VTuber / model and rig authoring | Long-term goals; VRM, tracking, lip sync, 2D deformation, broadcasting and specialized authoring unfinished |
 
-A user-confirmed x64-ninja-debug build and 44/44 CTest pass was recorded on 2026-11-20. It does not establish that all subsequent changes or GPU/UI workflows pass. See [Development Priorities](Docs/DevelopmentPriorities.md) (section 11) and [Implementation Log](Docs/ImplementationLog.md) for current checks, failures and pending manual validation.
+A user-confirmed `x64-ninja-debug` build and 44/44 CTest pass was recorded on 2026-11-20. The CMake presets (`x64-debug`/`x64-ninja-debug`) now register 89 CTest targets with subsequent feature-level passes (`RenderGraphCheck`, `TemporalUpscalingCheck`, `NetworkRpcCheck`, `AIDecisionCheck`, `GraphLayoutCheck`, etc.) logged in `ImplementationLog.md`, which does not certify a full-suite rerun or all GPU/UI workflows. See [Development Priorities](Docs/DevelopmentPriorities.md#11-현재-작업-트리-기준-우선순위-재평가-2026-11-14-갱신) and [Implementation Log](Docs/ImplementationLog.md) for current checks, failures and pending manual validation.
 
 ## Development Direction
 
@@ -188,8 +189,9 @@ The design documents below define scope and priorities.
 
 | Document | Purpose |
 | --- | --- |
-| [Documentation index](Docs/README.en.md) | User and developer documentation entry point |
-| [Getting Started](Docs/UserGuide/GettingStarted.en.md) · [Editor Workflow](Docs/UserGuide/EditorWorkflow.en.md) | Setup, builds and authoring |
+| [Documentation index](Docs/README.md) | User and developer documentation entry point |
+| [User Guide Index](Docs/UserGuide/README.md) · [Getting Started](Docs/UserGuide/GettingStarted.md) · [Editor Workflow](Docs/UserGuide/EditorWorkflow.md) | System guides (Korean), setup, builds and authoring |
+| [C++ API Reference](Docs/APIReference/README.md) | Per-system public C++ API reference (Korean) |
 | [Architecture](Docs/Technical/Architecture.en.md) · [Scene Persistence](Docs/Technical/ScenePersistence.en.md) | Internal structure and data contracts |
 | [Engine Development Plan](Docs/EngineDevelopmentPlan.md) · [Rendering Development Plan](Docs/RenderingDevelopmentPlan.md) | Final goals and graphics roadmap |
 | [Editor Development Plan](Docs/ImGuiDevelopmentPlan.md) · [Build and Packaging](Docs/BuildAndPackagingPlan.md) | Authoring and delivery |

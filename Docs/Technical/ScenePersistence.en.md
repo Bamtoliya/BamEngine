@@ -74,6 +74,10 @@ The Engine's `SceneManager::SaveScene` is a separate path that accepts `archive:
 
 If a requested `.json` path does not exist, `SceneManager::LoadScene` checks once for a same-name `.bamscene.json` file. See [`SceneManager.cpp`](../../Engine/Source/World/Scene/Private/SceneManager.cpp) for path resolution and this compatibility behavior.
 
+- **Asynchronous scene loading**: `SceneManager::BeginAsyncLoadScene`, `StepAsyncLoadScene`, `CancelAsyncLoadScene`, `GetAsyncLoadState`, and `GetAsyncLoadProgress` perform file reading and parsing on a background thread while constructing and opening the scene on the main thread when `StepAsyncLoadScene` runs.
+- **Lenient editor load & missing-resource recovery**: The Editor collects unresolved references via `MissingResourceRecoveryContext` ([`ResourceReference.h`](../../Engine/Source/Resource/Public/ResourceReference.h)) so scenes still open with a recovery modal to assign replacements or clear values, whereas standalone Client packaging and strict `SceneArchiveCheck` keep failing on missing references.
+- **Prefab & duplication reference remapping**: In addition to hierarchy links, fields using `SceneEntityReference` (such as `EventBindingComponent::targetEntity`) are remapped during prefab save/instantiation and entity duplication (`SceneArchiveCheck` covers this path). Arbitrary unregistered `entt::entity`, raw pointers, or custom container references remain unsupported.
+
 ## Current constraints
 
 - The scene and Prefab Archive version is currently `1`; other scene versions are rejected. Do not assume an automatic migration path.

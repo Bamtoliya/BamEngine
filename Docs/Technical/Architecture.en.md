@@ -51,13 +51,13 @@ Reflection Runtime, Generator, Archive, and the ReflectionArchive Adapter are se
 
 ## Rendering boundary
 
-`Renderer` manages RHI-created resources, per-render-pass submission queues, and cameras. The current default initialization path for the Editor and Windows Client is DirectX 12. The existence of another Backend in an RHI enum or platform folder does not mean the complete platform rendering path is implemented and verified.
+`Renderer` manages RHI-created resources, per-render-pass submission queues, and cameras. The current default initialization path for the Editor and Windows Client is DirectX 12. The `DeferredProfilePasses` path enables runtime `RenderGraph` pass compilation, barriers, and transient resource pooling by default, and connects temporal upscaling (`TemporalUpscaling`, `DynamicResolutionController`, optional DX12 `FSRUpscaler`). The existence of another Backend in an RHI enum or platform folder does not mean the complete platform rendering path is implemented and verified.
 
-See [Shader Binding Layout](../Shader/BINDING_LAYOUT.md) for shader resource contracts and the [Rendering Development Plan](../RenderingDevelopmentPlan.md) for rendering status.
+See [Shader Binding Layout](../Shader/BINDING_LAYOUT.md) for shader resource contracts, [RenderGraphPlan.md](../RenderGraphPlan.md) for the Render Graph design, and the [Rendering Development Plan](../RenderingDevelopmentPlan.md) for rendering status.
 
 ## Verification scope
 
-The implementation log records a user-confirmed `x64-ninja-debug` build and 44/44 CTest pass on 2026-11-20. This record applies to that check set and point in time. It must not be generalized to all recent UI changes, GPU behavior, Release, standalone Client packages, or Emscripten/WebGPU. Builds and tests were not rerun for this documentation change.
+The implementation log records a user-confirmed `x64-ninja-debug` build and 44/44 CTest pass on 2026-11-20. Current `x64-debug`/`x64-ninja-debug` CMake presets register 89 CTest targets with later per-feature check passes recorded in the log, but that must not be generalized to all recent UI changes, GPU behavior, Release, standalone Client packages, or Emscripten/WebGPU. Builds and tests were not rerun for this documentation synchronization.
 
 ## 한국어
 

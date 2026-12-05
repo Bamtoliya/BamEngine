@@ -51,13 +51,13 @@ Reflection Runtime, Generator, Archive 및 ReflectionArchive Adapter는 별도 �
 
 ## 렌더링 경계
 
-`Renderer`는 RHI 생성 리소스, 렌더 패스별 제출 큐와 카메라를 관리합니다. 현재 Editor와 Windows Client의 기본 초기화 경로는 DirectX 12입니다. RHI 열거형 또는 플랫폼 폴더에 다른 Backend 코드가 있다는 사실만으로 해당 플랫폼의 전체 렌더링 경로가 완성·검증되었다고 볼 수 없습니다.
+`Renderer`는 RHI 생성 리소스, 렌더 패스별 제출 큐와 카메라를 관리합니다. 현재 Editor와 Windows Client의 기본 초기화 경로는 DirectX 12입니다. `DeferredProfilePasses` 경로는 `RenderGraph`를 통한 런타임 패스 컴파일·배리어·Transient 자원 풀 실행을 기본 활성화하며, 업스케일링 계층(`TemporalUpscaling`, `DynamicResolutionController`, 선택적 DX12 `FSRUpscaler`)을 연결합니다. RHI 열거형 또는 플랫폼 폴더에 다른 Backend 코드가 있다는 사실만으로 해당 플랫폼의 전체 렌더링 경로가 완성·검증되었다고 볼 수 없습니다.
 
-셰이더 리소스의 바인딩 계약은 [Shader Binding Layout](../Shader/BINDING_LAYOUT.md), 전체 렌더링 개발 상태는 [Rendering Development Plan](../RenderingDevelopmentPlan.md)을 참고하세요.
+셰이더 리소스의 바인딩 계약은 [Shader Binding Layout](../Shader/BINDING_LAYOUT.md), Render Graph 설계는 [RenderGraphPlan.md](../RenderGraphPlan.md), 전체 렌더링 개발 상태는 [Rendering Development Plan](../RenderingDevelopmentPlan.md)을 참고하세요.
 
 ## 검증 기준
 
-2026-11-20 구현 기록에는 사용자가 `x64-ninja-debug` 빌드와 CTest 44/44 통과를 확인한 것으로 기록되어 있습니다. 이 결과는 해당 검사 집합과 시점의 확인입니다. 최신 UI, GPU, Release, Client 패키지 외부 실행 및 Emscripten/WebGPU에 대한 포괄적 검증으로 확대 해석하지 않습니다. 문서 작성 작업 자체에서도 빌드와 테스트는 다시 실행하지 않았습니다.
+2026-11-20 구현 기록에는 사용자가 `x64-ninja-debug` 빌드와 CTest 44/44 통과를 확인한 것으로 기록되어 있습니다. 현재 `x64-debug`/`x64-ninja-debug` CMake 구성에는 총 89개 CTest 타깃이 등록되어 있으며 이후 기능별 단위 검사 통과가 누적되어 있으나, 이는 최신 UI, GPU, Release, Client 패키지 외부 실행 및 Emscripten/WebGPU에 대한 포괄적 검증을 뜻하지 않습니다. 문서 동기화 작업 자체에서도 빌드와 테스트는 다시 실행하지 않았습니다.
 
 ## English
 

@@ -29,3 +29,10 @@ NavigationAICheck에는 10x10 NavGrid, 목적지 지정, 우회, NavMesh 및 파
 
 ## 검증 및 참고 예제
 - [NavigationAICheck.cpp](https://github.com/Bamtoliya/BamEngine/blob/770e3adb81e3a4e9ea692996df09942e74587f28/Engine/examples/NavigationAICheck.cpp)
+- [AIDecisionCheck.cpp](../../../Engine/examples/AIDecisionCheck.cpp)
+
+## AI 의사결정 (FSM · Behavior Tree · Blackboard, 2026-12-05 보강)
+- `AIPerceptionComponent::targetMemoryDuration` (기본 `10.0f`, `ALLOW_MISSING`): 대상 상실 후 기억 유지 시간.
+- `AIControllerComponent` (`decisionAssetPath`, `tickInterval`, 비직렬화 `runtime`): `.bamaifsm.json` 또는 `.bamaibt.json` 에셋을 지정하거나 코드에서 `AIDecisionSystem::AssignStateMachine(world, entity, machine)` / `AssignBehaviorTree(world, entity, tree)`로 실행기 연결.
+- `AIDecisionSystem`: Gameplay 페이즈에서 `NavigationSystem` 다음에 실행되며 인지 예약 키(`TargetEntity`, `TargetLastKnownPos`, `HasLineOfSight`, `TimeSinceLastSeen`)를 `AIBlackboard`에 동기화하고 FSM/BT를 Tick한다.
+- 관련 헤더·문서: [AIBlackboard.h](../../../Engine/Source/AI/Public/AIBlackboard.h) · [AITask.h](../../../Engine/Source/AI/Public/AITask.h) · [AIBuiltinTasks.h](../../../Engine/Source/AI/Public/AIBuiltinTasks.h) · [AIBuiltinConditions.h](../../../Engine/Source/AI/Public/AIBuiltinConditions.h) · [AIStateMachine.h](../../../Engine/Source/AI/Public/AIStateMachine.h) · [AIStateMachineAsset.h](../../../Engine/Source/AI/Public/AIStateMachineAsset.h) · [AIBehaviorTree.h](../../../Engine/Source/AI/Public/AIBehaviorTree.h) · [AIBehaviorTreeAsset.h](../../../Engine/Source/AI/Public/AIBehaviorTreeAsset.h) · [AIControllerComponent.h](../../../Engine/Source/AI/Public/AIControllerComponent.h) · [AIDecisionSystem.h](../../../Engine/Source/AI/Public/AIDecisionSystem.h) · [AIDecisionPlan.md](../../AIDecisionPlan.md) (A1~A4, B1~B2 구현 및 `AIDecisionCheck`·Lab 씬 확인 완료)

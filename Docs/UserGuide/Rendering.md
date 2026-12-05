@@ -2,7 +2,7 @@
 
 [사용자 가이드 목차](README.md)
 
-> 기준: [main / 770e3adb](https://github.com/Bamtoliya/BamEngine/commit/770e3adb81e3a4e9ea692996df09942e74587f28), 2026-11-28 KST. 정적 조사 기반이며 빌드·실행 검증은 별도다. [상태 표기](README.md#상태-표기)
+> 기준: `b1deac22`, 2026-12-05 KST. 정적 조사 및 구현 기록 대조 기반이며 이번 문서 동기화에서 신규 빌드·실행 검증은 수행하지 않았다. [상태 표기](README.md#상태-표기)
 
 ## 재질 및 조명
 
@@ -16,18 +16,23 @@ Directional / Point / Spot / Sky Light의 생성 함수가 존재한다. 기본 
 
 | 기능군 | 관련 코드 | 제작 시 확인할 것 |
 |---|---|---|
-| 안개·대기 | FogComponent, SkyAtmosphereComponent | 카메라, 광원, 밀도 및 색 |
+| 안개·대기 | FogComponent, SkyAtmosphereComponent, LocalFogVolumeComponent | 카메라, 광원, 밀도·색, 볼류메트릭 포그·갓레이·국소 안개·렌즈 플레어 |
 | 구름 | VolumetricCloudComponent | 노이즈/렌더 프로필/성능 |
 | 후처리 | BloomEffect, DepthOfFieldEffect, AutoExposureEffect, OutlineEffect | 활성화, 적용 순서, 카메라/씬 설정 |
+| 안티앨리어싱·업스케일링 | TemporalAA, TemporalUpscaling, DynamicResolutionController, FSRUpscaler, FXAA | 뷰포트 설정 메뉴의 품질 프리셋(100%/67%/59%/50%/33%), CAS 샤프닝, 동적 해상도(60/90/120 FPS), 백엔드 전환(NativeTSR / 선택적 FidelityFX FSR, DLSS 대기) |
+| Render Graph | RenderGraph, DeferredProfilePasses, RenderGraphViewerPanel | 기본 ON 실행, A/B 전환, 패스별 CPU/GPU 시간·배리어·GPU Transient 풀 조회 |
 | 데칼 | DecalComponent | 표면 투영 및 머티리얼 |
 | GI | ProbeGIVolumeComponent | 프로브 범위 및 지원 프로필 |
-| 시간 누적 | TemporalAA, TemporalHistory | 카메라 이동 및 잔상 |
+| GPU 파티클·식생 컬링 | ParticleEmitter(gpuSimulation), Foliage GPU Culling | `gpuParticleSpawnCS`, `foliageCullCS` (DX12 전용, 프레임 예산 확인) |
 | 레이 트레이싱 | RaytracedShadowSettings, DirectX12AccelerationStructure | GPU 기능과 backend별 지원 |
 | RHI | DirectX12RHI, SDLGPURHI, VulkanRHI, MetalRHI | 구현/플랫폼별 기능 차이, 실제 빌드 |
 
-RHI 클래스 파일의 존재는 해당 백엔드가 완성되었음을 의미하지 않는다. 현재 GPU 및 플랫폼에서 지원되는 렌더러부터 사용한다. Metrics와 렌더 타겟 디버그 뷰를 통해 비용과 중간 결과를 확인한다.
+RHI 클래스 파일의 존재는 해당 백엔드가 완성되었음을 의미하지 않는다. 현재 GPU 및 플랫폼에서 지원되는 렌더러부터 사용한다. `MetricsPanel`, `RenderGraphViewerPanel`, 렌더 타겟 디버그 뷰를 통해 비용과 중간 결과를 확인한다.
 
 ## 관련 문서 및 소스
 
+- [Render Graph 도입 설계·로드맵](../RenderGraphPlan.md)
+- [Temporal Upscaling 개발 계획](../TemporalUpscalingPlan.md)
+- [볼류메트릭 포그·갓레이·렌즈 플레어 계획](../AtmosphereAndLensEffectsPlan.md)
 - [전체 근거 및 검토 범위](Sources.md)
 

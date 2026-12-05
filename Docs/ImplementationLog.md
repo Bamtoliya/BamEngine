@@ -2,6 +2,19 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-05] 프로젝트 전수 점검 및 문서 정합성 동기화 (`b1deac22`)
+
+- **대조 기준**: 최신 커밋 `b1deac22` 및 실제 소스 코드·CMake 프리셋(`x64-debug`/`x64-ninja-debug` 기준 CTest 89개 등록) 정적 대조. (문서 전용 동기화 작업이며 빌드·테스트·Git 변경은 실행하지 않음. 기존 미커밋 작업 트리의 `EnvironmentAndFoliageAdvancementPlan.md`, `EnvironmentLightingReference.md`, `GraphEditorCommonPlan.md`, `EnvironmentQualityHandoff.md`는 보존.)
+- **셰이더 바인딩·우선순위·진입 문서**:
+  - `Docs/Shader/BINDING_LAYOUT.md`: Pass SRV 테이블(`t0-t23, space3`, 24슬롯) 및 `TemporalAAParams`(240바이트) 크기·상단 갱신 요약을 실제 `DirectX12RHI.cpp`/`temporalAAPS.hlsl`와 정합화.
+  - `Docs/DevelopmentPriorities.md`: 상단 상태(2026-11-24~12-05 반영 내역), 1절 기준 문서 목록(`TemporalUpscalingPlan`, `MultiPlatformAndRHIExpansionPlan`, `AIDecisionPlan`, `GraphEditorCommonPlan`, `PrefabSceneWorkflowPlan`, `ProjectSlimeStageDevelopmentPlan`, `SlimeRLPlan`), 11.7.1 구형 미커밋 경고 및 11.8절 멀티플레이 상태 현행화.
+  - `README.md` / `README.en.md` / `Docs/README.md` / `Docs/README.en.md`: `imgui-node-editor`·선택적 `Qt6`/`FidelityFX SDK 2.4.0`/Lua/`.NET Host`·Render Graph·Temporal Upscaling·AI FSM/BT·네트워크 2차 확장·`BuildTarget`/Web Preview 반영, `RLSimulationCheck` 11-30 해소 반영, CMake 등록 CTest 89개 현황 및 `UserGuide`/`APIReference` 진입점 추가.
+- **사용자 가이드·도메인 계획서·기술·API 문서**:
+  - `Docs/UserGuide/` (`README.md`, `Rendering.md`, `BuildAndPackaging.md`, `PluginDevelopment.md`, `AdvancedSystems.md`): 깨진 구형 단일 문서 목차 앵커 제거, Render Graph·업스케일링·`BuildTarget`·증분 스테이징·플러그인 자동 빌드/외부 폴더/`PluginLifecycleApiV1`·AI/EventBinding/Network 2차 반영.
+  - 도메인 계획서(`EditorPluginArchitecturePlan`, `RenderingDevelopmentPlan`, `EngineDevelopmentPlan`, `ImGuiDevelopmentPlan`, `NetworkFoundationPlan`): 상단 상태·연계 문서 갱신, 이동된 파일 링크(`MeshRenderSystem.cpp`, `LODGroupComponent.h`, `AnimationSystem.h`) 교정, `UnifiedSettingsPanel` 중복/2.2절 초기 공백 문구 정리.
+  - `Docs/Technical/` (`Architecture.md`/`.en.md`, `ScenePersistence.md`/`.en.md`) 및 `Docs/APIReference/` 7종(`README.md`, `Core/Event.md`, `Core/EntityScene.md`, `Navigation/Navigation.md`, `Network/Network.md`, `Rendering/RendererRHI.md`, `Editor/Plugin.md`): RenderGraph/Upscaling, 비동기 씬 로드, 누락 리소스 관대 로드, `EventBinding`, `AI` FSM/BT, Network 2차 API, `PluginLifecycleApiV1` 증분 보강.
+- **검증 상태**: 정적 대조 및 수정된 `.md` 28개 파일의 상대 링크 검사(깨진 링크 0건)만 수행(신규 빌드·CTest·실환경 확인 미수행).
+
 ### [2026-12-05] 자동노출(`AutoExposureEffect`) TurnOn 크래시 수정 및 PP 이펙트 Compute 상태 격리
 
 - `AutoExposureEffect::SubmitPass()`에서 Compute(`adapt`) 직후 `BindTextureSampler()`가 `BindPipeline(m_ApplyPipeline)`보다 먼저 호출되어 `DirectX12RHI::BindTextureSampler()`가 `SetComputeRootDescriptorTable()`을 오호출하던 D3D12 예외(`0x0000087A`)를 `BindPipeline` 선행 호출로 수정했다.

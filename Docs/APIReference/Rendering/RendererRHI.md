@@ -38,7 +38,15 @@ DX12/SDL GPU 외 백엔드 파일이 존재한다고 기능 동등성을 보장�
 
 ## 검증 및 참고 예제
 - [RenderPipelineProfileCheck.cpp](https://github.com/Bamtoliya/BamEngine/blob/770e3adb81e3a4e9ea692996df09942e74587f28/Engine/examples/RenderPipelineProfileCheck.cpp)
-- [GpuHeapPageAllocatorCheck.cpp](https://github.com/Bamtoliya/BamEngine/blob/770e3adb81e3a4e9ea692996df09942e74587f28/Engine/examples/GpuHeapPageAllocatorCheck.cpp)
+- [GpuHeapPageAllocatorCheck.cpp](https://github.com/BamtoliyaGithub\BamEngine/blob/770e3adb81e3a4e9ea692996df09942e74587f28/Engine/examples/GpuHeapPageAllocatorCheck.cpp)
 - [MeshInstancingCheck.cpp](https://github.com/Bamtoliya/BamEngine/blob/770e3adb81e3a4e9ea692996df09942e74587f28/Engine/examples/MeshInstancingCheck.cpp)
 - [TemporalAACheck.cpp](https://github.com/Bamtoliya/BamEngine/blob/770e3adb81e3a4e9ea692996df09942e74587f28/Engine/examples/TemporalAACheck.cpp)
 - [RaytracingBuildPolicyCheck.cpp](https://github.com/Bamtoliya/BamEngine/blob/770e3adb81e3a4e9ea692996df09942e74587f28/Engine/examples/RaytracingBuildPolicyCheck.cpp)
+- [RenderGraphCheck.cpp](../../../Engine/examples/RenderGraphCheck.cpp)
+- [TemporalUpscalingCheck.cpp](../../../Engine/examples/TemporalUpscalingCheck.cpp)
+
+## Render Graph 및 Temporal Upscaling (2026-12-05 보강)
+- **Render Graph**: `RenderGraph`(`CreateTexture`, `ImportTexture`, `AddPass`, `Compile`, `Execute`, `GetDebugSnapshot`), `BuildRenderGraphFromProfile`, `RGTransientResourcePool`, `RGGpuTransientPool`, 및 `RHI::ResourceBarriers` / `RHI::RestoreDescriptorHeaps`. `DeferredProfilePasses`는 RG 실행을 기본 활성화하며 `RenderGraphViewerPanel`로 뷰별 패스/배리어/GPU 풀 통계를 노출한다.
+  - 헤더: [RenderGraph.h](../../../Engine/Source/Render/RenderGraph/Public/RenderGraph.h) · [RenderGraphBuilder.h](../../../Engine/Source/Render/RenderGraph/Public/RenderGraphBuilder.h) · [RenderPipelineGraphAdapter.h](../../../Engine/Source/Render/RenderGraph/Public/RenderPipelineGraphAdapter.h) · [RGTransientResourcePool.h](../../../Engine/Source/Render/RenderGraph/Public/RGTransientResourcePool.h) · [RGGpuTransientPool.h](../../../Engine/Source/Render/RenderGraph/Public/RGGpuTransientPool.h) · [RenderGraphDebugSnapshot.h](../../../Engine/Source/Render/RenderGraph/Public/RenderGraphDebugSnapshot.h)
+- **Temporal Upscaling & 동적 해상도**: `EUpscalerBackend`(`Off`, `NativeTSR`, `FSR`, `DLSS`), `EUpscalingQuality`, `ComputeRenderResolution`, `ComputeTemporalJitterPhaseCount`, `ComputeTemporalMipBias`, `IUpscaler`, `DynamicResolutionController`, `QueryUpscalerSupport` / `CreateExternalUpscaler`, DX12 `FSRUpscaler` (`BAMENGINE_WITH_FSR`), `AntiAliasingMode` (`FXAA`).
+  - 헤더: [TemporalUpscaling.h](../../../Engine/Source/Render/Pipeline/Public/TemporalUpscaling.h) · [DynamicResolution.h](../../../Engine/Source/Render/Pipeline/Public/DynamicResolution.h) · [UpscalerFactory.h](../../../Engine/Source/Render/Pipeline/Public/UpscalerFactory.h) · [FSRUpscaler.h](../../../Engine/Source/Render/Pipeline/Public/FSRUpscaler.h) · [AntiAliasingMode.h](../../../Engine/Source/Render/Pipeline/Public/AntiAliasingMode.h) · [RenderGraphPlan.md](../../RenderGraphPlan.md) · [TemporalUpscalingPlan.md](../../TemporalUpscalingPlan.md)

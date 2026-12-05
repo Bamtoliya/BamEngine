@@ -2,7 +2,7 @@
 
 [사용자 가이드 목차](README.md)
 
-> 기준: [main / 770e3adb](https://github.com/Bamtoliya/BamEngine/commit/770e3adb81e3a4e9ea692996df09942e74587f28), 2026-11-28 KST. 정적 조사 기반이며 빌드·실행 검증은 별도다. [상태 표기](README.md#상태-표기)
+> 기준: `b1deac22`, 2026-12-05 KST. 정적 조사 및 구현 기록 대조 기반이며 이번 문서 동기화에서 신규 빌드·실행 검증은 수행하지 않았다. [상태 표기](README.md#상태-표기)
 
 ## PIE
 
@@ -19,9 +19,12 @@
 
 ## Build Profile
 
-`File → Build Profile`에서 패널을 연다. `BuildProfilePanel.cpp`에 Windows Release, Build Client, Build and Export, Check Scene References 등의 경로가 있다.
+`File → Build Profile`에서 패널을 연다. `BuildTarget.h` 테이블을 통해 대상 플랫폼을 선택하며, `BuildProfileWorkspace`에 선택한 플랫폼과 `ShippingBuild` 설정을 저장·복원한다.
 
-1. General에서 게임 이름 등의 설정을 확인한다.
+- **빌드 대상(`BuildTarget`)**: `Windows x64 (D3D12)`(주력 빌드/내보내기 경로), `Web (WebGPU Preview)`(`Client/Web` CMake 구성 및 `.bam-web-preview` 마커 생성). `Linux x64 (Vulkan)`와 `macOS arm64`는 현재 호스트에서 미지원으로 표시된다.
+- **증분 하드링크 스테이징**: 동일 출력 폴더로 재내보내기 시 크기·수정 시각이 일치하는 불변 리소스(셰이더·텍스처·모델·오디오·지형·폰트)는 `CreateHardLinkW`로 재사용하며(`.json` 설정은 항상 독립 복사), `[Package inventory]` 로그에 재사용/복사 통계를 출력한다. (증분 스테이징 적중률 및 `Web (Preview)` 로컬 HTTP 서버 구동은 실환경 수동 검증 대기 상태다.)
+
+1. General에서 빌드 대상 플랫폼·Shipping 여부·게임 이름 등의 설정을 확인한다.
 2. Scenes 카테고리에서 현재 씬 또는 씬 파일을 추가한다. 시작 씬이 지정되어 있는지 확인한다.
 3. Assets 카테고리에서 추가로 포함할 파일/폴더를 지정한다. 런타임 코드에서 문자열로만 로드하는 에셋은 자동 참조 수집에서 누락될 수 있으므로 별도 추가한다.
 4. Packaging에서 출력 디렉터리, 실행 이름, 패키지 폴더 이름을 설정한다.
@@ -44,8 +47,9 @@ Lua 파일은 전체 에셋 패키징에 포함된다. Only Referenced Assets에
 
 ## 관련 문서 및 소스
 
-- [MultiProjectArchitecturePlan.md](https://github.com/Bamtoliya/BamEngine/blob/770e3adb81e3a4e9ea692996df09942e74587f28/Docs/MultiProjectArchitecturePlan.md)
-- [`ToolBar.cpp`](https://github.com/Bamtoliya/BamEngine/blob/770e3adb81e3a4e9ea692996df09942e74587f28/Editor/Source/ImGui/ToolBar/Private/ToolBar.cpp) — `Editor/Source/ImGui/ToolBar/Private/ToolBar.cpp`
-- [`BuildProfilePanel.cpp`](https://github.com/Bamtoliya/BamEngine/blob/770e3adb81e3a4e9ea692996df09942e74587f28/Editor/Source/ImGui/BuildProfilePanel/Private/BuildProfilePanel.cpp) — `Editor/Source/ImGui/BuildProfilePanel/Private/BuildProfilePanel.cpp`
+- [MultiPlatformAndRHIExpansionPlan.md](../MultiPlatformAndRHIExpansionPlan.md)
+- [BuildAndPackagingPlan.md](../BuildAndPackagingPlan.md)
+- [MultiProjectArchitecturePlan.md](../MultiProjectArchitecturePlan.md)
+- [`BuildTarget.h`](../../Editor/Source/Build/Public/BuildTarget.h) · [`ToolBar.cpp`](../../Editor/Source/ImGui/ToolBar/Private/ToolBar.cpp) · [`BuildProfilePanel.cpp`](../../Editor/Source/ImGui/BuildProfilePanel/Private/BuildProfilePanel.cpp)
 - [전체 근거 및 검토 범위](Sources.md)
 

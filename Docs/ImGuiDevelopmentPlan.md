@@ -1,12 +1,12 @@
 ﻿# 차기 ImGui 개발 목표
 
-- 작성일: 2026-10-24 (최종 갱신: 2026-11-14)
-- 상태: 개발 계획 및 2026-11-14 정적 반영(`ResourceEditorInterface` 3줄 편집기 12종·`EditorUI` 공용 위젯·`ContentBrowser` 분리/읽기 전용·`PluginManagerPanel`·`RecoveryManager` 모달·`BuildProfilePanel`) / 항목별 실제 UI·GPU·재실행 검증 상태는 별도 확인
-- 우선 목표: `GraphicsSettingPanel`, 프리팹 편집, 콘텐츠 브라우저·리소스 선택과 제작 작업 흐름 보완
+- 작성일: 2026-10-24 (최종 갱신: 2026-12-05)
+- 상태: 개발 계획 및 2026-11-15~12-05 UI·에디터 반영(`ResourceEditorInterface` 3줄 편집기 전환·`EditorUI` 공용 위젯·`ContentBrowser` 분리·`PluginManagerPanel` 자동 빌드/외부 폴더·`RecoveryManager` 모달·`BuildProfilePanel` `BuildTarget`/증분 스테이징/`Web (Preview)`·`RenderGraphViewerPanel`·`AIGraphEditor` E1/E2-1·`GraphCommon` G1/G2·뷰포트 업스케일링/CAS/동적 해상도 UI·누락 리소스 복구 모달) / 항목별 실제 UI·GPU·재실행 검증 상태는 별도 확인
+- 우선 목표: `UnifiedSettingsPanel`, 프리팹 편집, 콘텐츠 브라우저·리소스 선택, 그래프 편집기 공용 층 및 제작 작업 흐름 보완
 - 관련 지침: [EngineEditorClientGuidelines.md](EngineEditorClientGuidelines.md), [EditorUXTestGuidelines.md](EditorUXTestGuidelines.md), [ReflectionArchiveGuidelines.md](ReflectionArchiveGuidelines.md)
 - Client 후속 범위: [BuildAndPackagingPlan.md](BuildAndPackagingPlan.md)
 - Engine 실행 기능 계획: [EngineDevelopmentPlan.md](EngineDevelopmentPlan.md)
-- 애니메이터 그래프 계획: [AnimatorGraphPlan.md](AnimatorGraphPlan.md)
+- 애니메이터·그래프 계획: [AnimatorGraphPlan.md](AnimatorGraphPlan.md), [GraphEditorCommonPlan.md](GraphEditorCommonPlan.md)
 - 분류·이관 기준: [SourceOrganizationGuidelines.md](SourceOrganizationGuidelines.md)
 - 통합 우선순위: [DevelopmentPriorities.md](DevelopmentPriorities.md)
 - 최신 정적 대조: [2026-11-14 코드·원칙·계획 점검](CodeDocumentationAudit-2026-11-14.md) (B02·B04·B06) 및 [2026-11-06 점검](CodeDocumentationAudit-2026-11-06.md). 공용 `EditorUI`/`ResourceEditorInterface`, `PluginManagerPanel`, `RecoveryManager` 모달, `BuildProfilePanel`의 반영 범위와 실 UI·GPU 미검증 상태를 구분한다.
@@ -25,9 +25,7 @@
 ## 2. 현재 코드에서 확인한 상태
 
 - 확인일: 2026-11-03.
-- 통합 설정 패널(`UnifiedSettingsPanel`)이 전면 구현되어 환경설정 7대 카테고리가 일원화되었으며, ImGui 커스텀 스타일 영속화(`EditorStyle.json`) 및 Unscaled SSOT 아키텍처가 구축되었다.
-- 화면 설정은 독립 GraphicSettingPanel에서 편집한다.
-  파일 메뉴와 창 메뉴가 같은 패널에 연결되어 있다 (후속으로 3절의 카테고리 기반 `UnifiedSettingsPanel` 통합 예정).
+- 통합 설정 창(`UnifiedSettingsPanel`)이 구현되어 환경설정 7대 카테고리가 일원화되었으며, ImGui 커스텀 스타일 영속화(`EditorStyle.json`) 및 Unscaled SSOT 아키텍처가 구축되었다. 화면 설정(`Graphic` 카테고리)을 포함한 설정 패널은 파일 메뉴와 창 메뉴 모두에서 같은 `UnifiedSettingsPanel`로 열린다(구 `GraphicSettingPanel` 통합 완료).
 - EditorPreferences는 언어·UI 배율·목표 FPS·VSync를 사용자 설정 경로에 저장한다.
 - EditorWorkspace는 창 상태·패널 열림·도킹·콘텐츠 브라우저·뷰포트 상태를 프로젝트별로 저장한다.
 - 프리팹 에디터의 계층·인스펙터, 콘텐츠 브라우저의 폴더 트리·파일 목록, Post FX의 효과 목록·속성, 에셋 참조의 사용처·의존성은 공용 스플리터로 조절한다. 사용처와 의존성은 검색 중에도 각각 스크롤한다. 마지막으로 드래그한 크기는 프로젝트 워크스페이스에 기록한다.

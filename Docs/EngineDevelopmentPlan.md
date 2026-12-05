@@ -1,12 +1,12 @@
 # 엔진 기능 개발 계획
 
-- 작성일: 2026-10-24 (최종 갱신: 2026-11-14)
-- 상태: 개발 목표 및 2026-11-14 정적 점검 반영(리소스/에셋 URI 분리, KCC/3인칭, 파티클/CompositeVFX Phase 1~4, 2D 확장, `CrashHandler`, `ClientGameRuntime` 분리, FMOD 2.03.15·Emscripten 경계 초안) / 기능별 구현·빌드·실행·성능 검증은 별도 기록
+- 작성일: 2026-10-24 (최종 갱신: 2026-12-05)
+- 상태: 개발 목표 및 2026-11-15~12-05 엔진 런타임 반영(리소스/에셋 URI 분리, KCC/3인칭 보행, GPU 파티클·표면 슬라이딩·CompositeVFX, 2D 타일맵 원웨이 충돌·GPU 배칭, `.bampak` 팩 마운트, `SaveGameManager`, `AudioMixer`, 인스펙터 이벤트 바인딩 1~7단계, AI 의사결정 Blackboard·FSM `.bamaifsm.json`·BT `.bamaibt.json`, 네트워크 1·2차 확장 및 `NetworkRpcCheck` 루프백 UDP 검증, Lua 및 선택적 `.NET` 호스트, 비동기 씬 로드·누락 리소스 관대 로드, 지형/식생/환경 확장) / 기능별 구현·빌드·실행·성능 검증은 별도 기록
 - 최종 결과물: 2D·3D 게임, AI 강화학습 시뮬레이터, 2D·3D V-Tuber 실행·방송 및 모델·리깅 제작 도구
 - 범위: 공통 실행 기반, 게임 제작 모듈, 학습 환경·외부 학습 연동, 아바타 제작·추적·표현·출력
 - 조사 갱신: 2026-11-01 / 공식 규격·제품 문서를 기능과 경계의 근거로 사용하며 구현 시 의존성 버전을 다시 확정
 - 공통 지침: [EngineEditorClientGuidelines.md](EngineEditorClientGuidelines.md), [ReflectionArchiveGuidelines.md](ReflectionArchiveGuidelines.md)
-- 연계 계획: [ImGuiDevelopmentPlan.md](ImGuiDevelopmentPlan.md), [RenderingDevelopmentPlan.md](RenderingDevelopmentPlan.md), [BuildAndPackagingPlan.md](BuildAndPackagingPlan.md)
+- 연계 계획: [ImGuiDevelopmentPlan.md](ImGuiDevelopmentPlan.md), [RenderingDevelopmentPlan.md](RenderingDevelopmentPlan.md), [BuildAndPackagingPlan.md](BuildAndPackagingPlan.md), [AIDecisionPlan.md](AIDecisionPlan.md), [EventBindingPlan.md](EventBindingPlan.md), [TerrainLandscapeAdvancementPlan.md](TerrainLandscapeAdvancementPlan.md), [EnvironmentAndFoliageAdvancementPlan.md](EnvironmentAndFoliageAdvancementPlan.md)
 - 그래프 기반: [GraphFoundation.md](GraphFoundation.md), [GraphExecution.md](GraphExecution.md), [GraphReflection.md](GraphReflection.md), [VisualScriptingBlueprintPlan.md](VisualScriptingBlueprintPlan.md)
 - 애니메이터 그래프 계획: [AnimatorGraphPlan.md](AnimatorGraphPlan.md)
 - 네트워크 기반 계획: [NetworkFoundationPlan.md](NetworkFoundationPlan.md)
@@ -59,7 +59,7 @@ Inspector·전용 패널·콘텐츠 브라우저의 열기·검색·썸네일은
 - `Engine/Source/Physics/Public/Collision.h`, `Engine/Source/System/Physics/Public/PhysicsSystem.h`, `Private/PhysicsSystem.cpp`
 - `Engine/Source/Resource/Sprite/Public/Sprite.h`, `SpriteAnimation.h`, `Engine/Source/System/Render/Private/SpriteAnimationSystem.cpp`
 - `Engine/Source/Resource/Model/Public/Animation.h`, `AnimationEvaluator.h`, `AnimatorStateMachine.h`, `BlendTree1D.h`
-- `Engine/Source/System/Render/Public/AnimationSystem.h`, `Private/MeshRenderSystem.cpp`, `Engine/Source/World/Scene/Private/SceneModel.cpp`
+- `Engine/Source/Animation/Public/AnimationSystem.h`, `Engine/Source/Render/Mesh/Private/MeshRenderSystem.cpp`, `Engine/Source/World/Scene/Private/SceneModel.cpp`
 - `Engine/Source/Graph/Public/GraphExecutor.h`, `GraphFile.h`, `GraphGameplayLibrary.h`, `Engine/Source/System/Graph/Public/GraphSystem.h`
 - `Engine/Source/Simulation/Public/RLEnvironment.h`, `CartPoleEnvironment.h`, `RLServer.h`, `Tools/RL/bam_gym_env.py`
 - `Engine/Source/Resource/Script/Public/Script.h`, `Engine/Source/System/Manager/Public/SystemManager.h`, `Client/Source/Main.cpp`
@@ -177,7 +177,7 @@ Niagara 에셋 호환이나 같은 수준의 기능 전체 구현을 초기 완�
 
 재검증에서는 열린 경로의 급한 굽이와 닫힌 경로의 이음부에서 도로 가장자리, 중앙선, 텍스처 연결을 확인한다.
 위 수치는 에셋 파일과 현재 코드에서 확인했다. 길이 방향 재분할 후의 에디터 비교는 보류 중이다.
-관련 코드 [메시 변형](../Engine/Source/Spline/Private/SplineMeshDeformer.cpp), [변형 캐시](../Engine/Source/Spline/Private/SplineMeshDeformCache.cpp), [렌더 제출](../Engine/Source/System/Render/Private/MeshRenderSystem.cpp), [테스트 스트립](../Editor/Source/Application/Private/Application.cpp), [경로 표시](../Editor/Source/ImGui/ViewportPanel/Private/SceneViewportPanel.cpp).
+관련 코드 [메시 변형](../Engine/Source/Spline/Private/SplineMeshDeformer.cpp), [변형 캐시](../Engine/Source/Spline/Private/SplineMeshDeformCache.cpp), [렌더 제출](../Engine/Source/Render/Mesh/Private/MeshRenderSystem.cpp), [테스트 스트립](../Editor/Source/Application/Private/Application.cpp), [경로 표시](../Editor/Source/ImGui/ViewportPanel/Private/SceneViewportPanel.cpp).
 
 ## 6. 게임용 레이캐스터와 씬 충돌 질의
 

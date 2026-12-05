@@ -36,4 +36,9 @@ Broadcast는 listener vector를 snapshot으로 복사하며 호출 직전 현재
 - [Delegate.h](https://github.com/Bamtoliya/BamEngine/blob/770e3adb81e3a4e9ea692996df09942e74587f28/Engine/Source/Core/Event/Public/Delegate.h) — `Engine/Source/Core/Event/Public/Delegate.h`
 
 ## 검증 및 참고 예제
-- 이번 조사에서 이 API에 직접 대응하는 테스트를 확인하지 못함.
+- [EventBusCheck.cpp](../../../Engine/examples/EventBusCheck.cpp)
+
+## 인스펙터 이벤트 바인딩 (EventBinding, 2026-12-05 보강)
+- `EventBindingComponent` / `EventBinding`: 인스펙터에서 `Trigger.*`, `Collision.*`, `UI.Click`, `Particle.Collision` 이벤트에 `Function` (`EVENT_CALLABLE`), `Script` (`EVENT_METHOD`), `Graph` (`Event.OnCustomEvent` 태그) 대상을 연결한다. `targetEntity`(`SceneEntityReference`)는 프리팹 저장·인스턴스화 및 엔티티 복사 시 재매핑된다.
+- `EventBindingSystem::Dispatch(scene, self, other, eventName, value = 0.f, position = vec3(0.f))`: 이벤트 소스(`PhysicsSystem`, `RuntimeUIInput`, `ParticleSystem`)가 호출하며, 실행 중 `GetCurrentScene()`, `GetCurrentSelf()`, `GetCurrentOther()`, `GetCurrentTarget()`, `GetCurrentValue()`, `GetCurrentConstant()`, `GetCurrentPosition()` 문맥을 제공한다.
+- 관련 헤더·문서: [EventBindingComponent.h](../../../Engine/Source/World/Entity/Public/EventBindingComponent.h) · [EventBindingSystem.h](../../../Engine/Source/World/System/Public/EventBindingSystem.h) · [EventBindingAnnotations.h](../../../Engine/Source/World/System/Public/EventBindingAnnotations.h) · [EventBindingPlan.md](../../EventBindingPlan.md) (1~7단계 구현·사용자 확인)

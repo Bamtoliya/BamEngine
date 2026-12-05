@@ -27,10 +27,10 @@ https://github.com/user-attachments/assets/905b768b-487f-4b3b-8b1d-44f6cb54f924
 
 | 영역 | 구현 범위 |
 | --- | --- |
-| 렌더링 구조 | DirectX 12 RHI, 부분 구현 SDL GPU 백엔드, Deferred / Forward, RenderPass·RenderTarget·공용 렌더 파이프라인 프로필 |
+| 렌더링 구조 | DirectX 12 RHI, 부분 구현 SDL GPU 백엔드, Deferred / Forward, Render Graph(런타임 실행·배리어·Transient 풀), RenderPass·RenderTarget·공용 렌더 파이프라인 프로필 |
 | 재질 및 조명 | PBR, IBL, HDR, 방향·점광원 그림자, Tiled Light Culling, 재질 플래그 및 셰이더 그래프 |
-| 고급 렌더링 | DXR 기반 그림자·반사, BLAS/TLAS, Probe GI, TAA 및 모션 벡터, Ambient Occlusion, 디퍼드 데칼 |
-| 환경 및 후처리 | 대기 산란, 볼류메트릭 구름 관련 리소스, 자동 노출, 피사계 심도, 톤 매핑, 디스토션, HDR 환경맵 캡처 |
+| 고급 렌더링 | DXR 기반 그림자·반사, BLAS/TLAS, Probe GI, TAA 및 모션 벡터, Temporal Upscaling(자체 TSR·CAS 샤프닝·선택적 FidelityFX SDK 2.4.0 DX12 FSR·동적 해상도), FXAA, Ambient Occlusion, 디퍼드 데칼 |
+| 환경 및 후처리 | 대기 산란, 볼류메트릭 구름·볼류메트릭 포그·갓레이·국소 안개·렌즈 플레어, 자동 노출, 피사계 심도, 톤 매핑, 디스토션, HDR 환경맵 캡처, 식생 GPU 컬링 |
 | 성능 및 GPU 자원 | 메시 인스턴싱, 화면 크기 기반 LOD, GPU 스키닝, PSO 캐시, Dynamic Buffer, Fence 기반 지연 해제, GPU Heap Page 관리, CPU/GPU 패스 계측, VRAM·디스크립터 통계 |
 
 ### 게임 런타임
@@ -41,21 +41,21 @@ https://github.com/user-attachments/assets/905b768b-487f-4b3b-8b1d-44f6cb54f924
 | 물리 및 캐릭터 | 2D·3D 충돌 질의, Raycast·Sweep·Overlap, Trigger, Kinematic Character Controller |
 | 애니메이션 및 시퀀스 | 스켈레탈 애니메이션, Animator 상태 머신, Blend Tree, 액션 타임라인, 카메라 트랙, 스플라인 |
 | 2D 및 UI | Sprite Atlas·Animation, 타일맵·오토타일, Pixel Perfect Camera, Canvas·RectTransform, UI 위젯·레이아웃 |
-| 게임 시스템 | 입력, FMOD 오디오·믹서, SaveGame, 런타임 설정, 씬 스트리밍, NavGrid/NavMesh 및 AI Perception |
-| 스크립팅 | Logic 그래프 실행, Reflection 기반 노드, 실행 예산 및 디버깅 |
-| 네트워크 | 소켓 전송, 패킷 프로토콜, 연결·세션, ECS 복제 및 RPC 기반 (실전 멀티플레이 검증은 후속) |
+| 게임 시스템 | 입력, FMOD 오디오·믹서, SaveGame, 런타임 설정, 비동기 씬 로드·스트리밍, NavGrid/NavMesh·AI Perception, AI 의사결정(Blackboard·FSM `.bamaifsm.json`·Behavior Tree `.bamaibt.json`) |
+| 스크립팅 | Logic 그래프 실행, Reflection 기반 노드, 인스펙터 이벤트 바인딩(`EventBindingComponent`), Lua 및 선택적 .NET/C# 호스트, 실행 예산 및 디버깅 |
+| 네트워크 | 소켓 전송, 패킷 프로토콜, 연결·세션, 스폰/파괴 리플리케이션, 신뢰성 UDP ACK/재전송, `DirtyMask` 컴포넌트 델타·클라이언트 예측·로비/씬 동기화 (`NetworkRpcCheck` 루프백 검증, 실전 WAN·다중 프로세스 검증은 후속) |
 
 ### 에디터 및 제작 도구
 
 | 영역 | 구현 범위 |
 | --- | --- |
 | 씬 제작 | Scene/Game View, Hierarchy, Inspector, 다중 선택, Gizmo, 피킹, PIE |
-| 편집 데이터 | Reflection 기반 속성 편집, Undo/Redo, 미저장 변경 추적, Prefab 생성·격리 편집·인스턴스 오버라이드 |
+| 편집 데이터 | Reflection 기반 속성 편집, Undo/Redo, 미저장 변경 추적, 누락 리소스 관대 로드·복구 UI, Prefab 생성·격리 편집·인스턴스 오버라이드 |
 | 콘텐츠 제작 | Content Browser, Resource Picker, 모델·텍스처 임포트 및 미리보기, 스프라이트 슬라이싱, Tile Palette |
-| 그래프 및 타임라인 | Logic·Animator·Shader 그래프, 머티리얼 편집, 액션·애니메이션 타임라인, VFX 제작 |
+| 그래프 및 타임라인 | Logic·Animator·Shader·AI(FSM/BT) 그래프, 공용 캔버스(`GraphCommon`), 머티리얼 편집, 액션·애니메이션 타임라인, CPU/GPU 파티클·VFX 제작 |
 | 지형 | 하이트맵 및 지형 데이터, 레이어 편집, 지형 머티리얼 그래프, 내비게이션 베이크·오버레이 |
-| 개발 도구 | Project Hub, 프로젝트/게임 모듈 관리, 단축키·설정, 한/영 현지화, MetricsPanel, 에디터 플러그인 |
-| 빌드 및 배포 | Windows Client 빌드·내보내기, 선택적 리소스 패키징, .bampak, Shipping 구성 |
+| 개발 도구 | Project Hub, 프로젝트/게임 모듈 관리, 단축키·통합 설정, 한/영 현지화, MetricsPanel, RenderGraphViewerPanel, 에디터 플러그인(자동 빌드·외부 폴더·Blank/Runtime 모듈) |
+| 빌드 및 배포 | `BuildTarget` 플랫폼 표, Windows Client 빌드·내보내기, 증분 하드링크 스테이징, Web (Preview) 내보내기, 선택적 리소스 패키징, .bampak, Shipping 구성 |
 
 ### Reflection 및 데이터 파이프라인
 
@@ -119,11 +119,11 @@ BamEngine/
 | --- | --- |
 | 언어·빌드 | C++20 기반 / 일부 C++23 타깃, CMake 3.21+, vcpkg manifest |
 | 개발 환경 | Windows, Visual Studio 18 2026, MSVC, Windows SDK |
-| 그래픽스·셰이더 | DirectX 12, SDL3 GPU, HLSL, DXC, Vulkan SDK, glslang, SPIRV-Tools, SPIRV-Cross |
+| 그래픽스·셰이더 | DirectX 12, SDL3 GPU, HLSL, DXC, Vulkan SDK, glslang, SPIRV-Tools, SPIRV-Cross, 선택적 AMD FidelityFX SDK 2.4.0 |
 | ECS·수학·데이터 | EnTT, GLM, Glaze, fmt, LZ4 |
-| 에디터 | Dear ImGui, ImGuizmo, imnodes, Qt6 Widgets |
+| 에디터 | Dear ImGui, ImGuizmo, imgui-node-editor, Qt6 Widgets (선택, `BAM_ENABLE_QT_EDITOR=OFF` 기본) |
 | 에셋 | Assimp, DirectXTex, stb, meshoptimizer, efsw |
-| 코드 생성·오디오 | LLVM/Clang 20.1.8, Python 3, FMOD SDK |
+| 스크립팅·코드 생성·오디오 | Lua, 선택적 .NET Host (`hostfxr`), LLVM/Clang 20.1.8, Python 3, FMOD SDK |
 
 빌드 전 vcpkg 설치 경로, LLVM/Clang 라이브러리와 resource 디렉터리, DXC/Vulkan SDK 및 로컬 FMOD SDK를 준비해야 합니다. 현재 Windows 프리셋의 CMAKE_TOOLCHAIN_FILE은 I:/vcpkg/scripts/buildsystems/vcpkg.cmake를 사용하므로 환경에 맞게 조정하세요. 상세 요구사항은 [시작하기](Docs/UserGuide/GettingStarted.md)와 [CMakePresets.json](CMakePresets.json)을 참고합니다.
 
@@ -157,22 +157,24 @@ ctest --test-dir out/build/x64-debug -C Debug -R '^(SceneReflection|SceneArchive
 
 ## 현재 개발 상태
 
-**2026-11-25 기준 · WIP**
+**2026-12-05 기준 · WIP**
 
 | 구분 | 상태 |
 | --- | --- |
 | Windows / DirectX 12 | 주력 개발·검증 경로 |
 | 2D·3D 게임 제작 및 에디터 | 핵심 제작 기능 구현, 실제 게임 제작과 회귀 검증 진행 |
-| Windows 독립 Shipping Client | 2026-11-25 빌드·내보내기·구동 확인 기록 |
+| Render Graph · Temporal Upscaling | Render Graph 기본 ON 실행·뷰어 확인, 자체 TSR·CAS·동적 해상도 및 FidelityFX SDK 2.4.0 DX12 FSR 실연동 확인 (DLSS 플러그인 대기) |
+| AI 의사결정 · 네트워크 | Blackboard·FSM·BT 에셋 및 `AIGraphEditor` 보기(E1) 확인(E2 진행 중); 네트워크 1·2차 확장 `NetworkRpcCheck` 루프백 UDP 검증 (다중 프로세스/WAN 검증 후속) |
+| Windows 독립 Shipping Client | 2026-11-25 빌드·내보내기·구동 확인 기록 (`BuildTarget`·증분 스테이징 추가분 재검증 대기) |
 | .bampak 패키징 | 2026-11-25 원본 Assets 없이 팩 로딩 확인 기록 |
 | HDR 환경맵 캡처 | 2026-11-25 실행 확인 기록 |
 | SDL GPU | 부분 구현; 인스턴싱·Compute 등 기능 동등성 미확보 |
-| Web / WebGPU | 독립 Web 프리뷰 및 셰이더 변환 경로 초안; 실제 Wasm Client와 전체 WebGPU 렌더링 미완료 |
+| Web / WebGPU | 독립 Web 프리뷰(`Web (Preview)` 내보내기 배관 포함) 및 셰이더 변환 경로 초안; 실제 Wasm Client와 전체 WebGPU 렌더링 미완료 |
 | Native Vulkan / Metal | 스텁; Linux/macOS 프리셋이 실제 플랫폼 지원을 의미하지 않음 |
-| AI 강화학습 | 환경·외부 제어·벡터화 기반 구현; RLSimulationCheck 실패 기록 및 후속 검증 |
+| AI 강화학습 | 환경·외부 제어·벡터화·Slime RL 환경 및 모니터 기반 구현; 2026-11-30 사용자 해소 보고 후 전체 학습·병렬 안정성 후속 검증 |
 | VTuber / 모델·리깅 제작 | 장기 목표; VRM, 추적, 립싱크, 2D 변형·방송 및 전문 제작 도구 미완료 |
 
-2026-11-20의 x64-ninja-debug 빌드 및 CTest 44/44 통과는 당시 기록입니다. 이후 변경까지 모두 검증됐다는 의미는 아닙니다. 최신 수동 확인, 실패 및 검증 대기 항목은 [통합 개발 우선순위 11절](Docs/DevelopmentPriorities.md#11-현재-작업-트리-기준-우선순위-재평가-2026-11-14-갱신)과 [구현 기록](Docs/ImplementationLog.md)을 참고하세요.
+2026-11-20의 x64-ninja-debug 빌드 및 CTest 44/44 통과는 당시 시점의 기록입니다. 이후 `x64-debug`/`x64-ninja-debug` 프리셋 기준 CMake 등록 CTest 타깃은 총 89개로 확대되었고 개별 기능 검사(`RenderGraphCheck`, `TemporalUpscalingCheck`, `NetworkRpcCheck`, `AIDecisionCheck`, `GraphLayoutCheck` 등) 통과가 누적되었으나, 최근 변경 전체의 일괄 실행이나 GPU·UI 전체 동작을 보증하지는 않습니다. 최신 수동 확인, 실패 및 검증 대기 항목은 [통합 개발 우선순위 11절](Docs/DevelopmentPriorities.md#11-현재-작업-트리-기준-우선순위-재평가-2026-11-14-갱신)과 [구현 기록](Docs/ImplementationLog.md)을 참고하세요.
 
 ## 개발 방향
 
@@ -190,7 +192,8 @@ ctest --test-dir out/build/x64-debug -C Debug -R '^(SceneReflection|SceneArchive
 | 문서 | 내용 |
 | --- | --- |
 | [문서 색인](Docs/README.md) | 사용자 및 개발자 문서 진입점 |
-| [시작하기](Docs/UserGuide/GettingStarted.md) · [에디터 기본 작업](Docs/UserGuide/EditorWorkflow.md) | 설치·빌드·제작 흐름 |
+| [사용자 가이드 목차](Docs/UserGuide/README.md) · [시작하기](Docs/UserGuide/GettingStarted.md) · [에디터 기본 작업](Docs/UserGuide/EditorWorkflow.md) | 시스템별 사용 가이드, 설치·빌드·제작 흐름 |
+| [C++ API 레퍼런스](Docs/APIReference/README.md) | 시스템별 공개 C++ API 문서 |
 | [아키텍처](Docs/Technical/Architecture.md) · [씬 저장](Docs/Technical/ScenePersistence.md) | 내부 구조 및 데이터 계약 |
 | [엔진 개발 계획](Docs/EngineDevelopmentPlan.md) · [렌더링 개발 계획](Docs/RenderingDevelopmentPlan.md) | 최종 목표 및 렌더링 로드맵 |
 | [에디터 개발 계획](Docs/ImGuiDevelopmentPlan.md) · [빌드·패키징](Docs/BuildAndPackagingPlan.md) | 제작 도구 및 배포 |

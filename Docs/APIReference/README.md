@@ -1,6 +1,6 @@
 # BamEngine API Reference
 
-기준: [`770e3adb`](https://github.com/Bamtoliya/BamEngine/commit/770e3adb81e3a4e9ea692996df09942e74587f28) · 2026-11-28 KST.
+기준: 기반 스냅샷 [`770e3adb`](https://github.com/Bamtoliya/BamEngine/commit/770e3adb81e3a4e9ea692996df09942e74587f28) (2026-11-28 KST) + 핵심 확장 API 증분 동기화 `b1deac22` (2026-12-05 KST: EventBinding, 비동기 씬 로드/복구, AI FSM/BT, Network 2차, RenderGraph/Upscaling, Editor Plugin Lifecycle).
 
 게임 개발자 및 AI 에이전트가 C++ 코드에서 엔진을 사용하는 방법을 설명한다. 기존 `Docs/UserGuide`(에디터 사용법), `Docs/Technical`(내부 구조)와 분리한다.
 

@@ -29,4 +29,10 @@ Protocol/RPC 검사 파일 존재만으로 실제 WAN, 인증, 암호화, anti-c
 
 ## 검증 및 참고 예제
 - [NetworkProtocolCheck.cpp](https://github.com/Bamtoliya/BamEngine/blob/770e3adb81e3a4e9ea692996df09942e74587f28/Engine/examples/NetworkProtocolCheck.cpp)
-- [NetworkRpcCheck.cpp](https://github.com/Bamtoliya/BamEngine/blob/770e3adb81e3a4e9ea692996df09942e74587f28/Engine/examples/NetworkRpcCheck.cpp)
+- [NetworkRpcCheck.cpp](https://github.com/Bamtoliya/BamEngine/blob/770e3adb81e3a4e9ea692996df09942e74587f28/Engine/examples/NetworkRpcCheck.cpp) (`Step 1~9` 로컬루프백 UDP 통합 검증 통과)
+
+## 2026-12-05 확장 API (스폰 · 신뢰성 UDP · DirtyMask · 예측 · 로비)
+- **엔티티 스폰/파괴 리플리케이션 및 신뢰성 UDP**: `NetworkIdentityComponent::PrefabUri` 및 `NetworkSystem`의 `SetSpawnFactory(...)`, `BroadcastSpawnEntity(...)`, `BroadcastDestroyEntity(...)`, `SendInitialSnapshotToClient(...)`. 내부적으로 신뢰성 UDP 채널(`ReliableAck`)을 통해 손실 시 재전송·중복 필터링한다.
+- **범용 컴포넌트 `DirtyMask` 델타 동기화**: `GetComponentReplicator()`([NetworkComponentReplication.h](../../../Engine/Source/Network/Public/NetworkComponentReplication.h))에 `ComponentReplicationHandler`를 등록해 변경 필드만 델타 전송한다(`HealthComponent` 기본 등록).
+- **클라이언트 예측 및 보정**: `NetworkPredictionBuffer<TInput, TState>`([NetworkPrediction.h](../../../Engine/Source/Network/Public/NetworkPrediction.h)) 및 `NetworkSystem::SubmitPredictedMoveInput(...)`, `GetPredictionPendingCount(...)`.
+- **로비·세션·씬 전환**: `NetworkLobbyPlayer`, `AddOrUpdateLobbyPlayer`, `RemoveLobbyPlayer`, `SetLobbyPlayerReady`, `AreAllLobbyPlayersReady`, `BroadcastLobbyState`, `BroadcastSceneChange`, `SetOnLobbyStateChanged`, `SetOnSceneChangeRequested` ([NetworkSystem.h](../../../Engine/Source/Network/Public/NetworkSystem.h)). 실제 다중 프로세스·WAN·인증/암호화·매칭은 후속 검증 범위다.

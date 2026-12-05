@@ -1,6 +1,6 @@
 ﻿# Shader Resource Binding Layout
 
-- 최종 갱신: 2026-11-24 (지형 높이맵·스플랫을 `t8`~`t10, space3`로 이동해 머티리얼 범위 `t0`~`t7, space1`에서 분리; 지형 레이어 `terrainPS` `TerrainObjectData` 256바이트·`t8`~`t15, space1`; 지형 모션 벡터 `motionVectorTerrainVS`, 반사 누적 `ReflectionDenoiseParams` 128바이트; 2026-11-23: 프로브 GI 아틀라스·상태 `t2`~`t4, space1`, `LightingPassData` 624바이트)
+- 최종 갱신: 2026-12-05 (Pass SRV 테이블 `t0-t23, space3` 24슬롯 정합화, `TemporalAAParams` 240바이트(CAS `Sharpness` 포함), 지형 `TerrainObjectData` 416바이트·ORMH `t16-t23, space3`·평면 타일 반복 완화, `LightingPassData` 656바이트, BC5 노멀 플래그, GPU 파티클·식생 GPU 컬링·수면 픽셀 파도 법선 반영)
 - 관련 문서: [BuiltInResourcesAndShaders.md](../BuiltInResourcesAndShaders.md) (기본 리소스 및 셰이더 전체 명세서)
 
 This document defines the shared resource-group order for HLSL/D3D12 and
@@ -24,7 +24,7 @@ GLSL `layout(set = 2, binding = 0)`.
 | `0` | Global / Per-frame camera data | `[0]` Root CBV (`b0, space0`) | `b0`: `CommonData` / `CameraBuffer` 576바이트 (RHI CBV slot `0`) |
 | `1` | Material textures, LUTs, and material samplers | `[1]` SRV Table (`t0-t15, space1`)<br>`[2]` Sampler Table (`s0-s7, space1`) | `t0-t15`: Material SRVs (or Cloud `shapeNoiseTex`/`weatherMapTex` in LightingPass)<br>`s0-s7`: Material Samplers (RHI texture slots `0..15`) |
 | `2` | Per-object draw constants and instancing buffer | `[3]` Root CBV (`b0, space2`)<br>`[4]` Root SRV (`t0, space2`) | `b0`: `ObjectData` / `SceneUBO` (RHI CBV slot `1`)<br>`t0`: `StructuredBuffer<InstanceData> g_Instances` (`BindInstanceBuffer`) |
-| `3` | Pass-specific constants, G-Buffer/Shadow/Light SRVs, Samplers, and Compute UAVs | `[5]` Root CBV (`b0, space3`)<br>`[6]` Root CBV (`b1, space3`)<br>`[7]` SRV Table (`t0-t15, space3`)<br>`[8]` Sampler Table (`s0-s7, space3`)<br>`[9]` Root UAV (`u0, space3`)<br>`[10]` Root UAV (`u1, space3`)<br>`[11]` UAV Table (`u2-u5, space3`) | `b0`: `FogData` / PostProcess params / `CullingConstants` / GeometryPass `MaterialConstants` (RHI CBV slot `2`)<br>`b1`: `LightingPassData` / Shadow / Sky data (RHI CBV slot `3`) ...<br>`u0`/`u1`: Compute 버퍼 UAV (`BindComputeStorageBuffer`)<br>`u2-u5`: Compute `RWTexture2D` (`BindComputeStorageTexture` slot `0..3`, D3D12 전용) |
+| `3` | Pass-specific constants, G-Buffer/Shadow/Light SRVs, Samplers, and Compute UAVs | `[5]` Root CBV (`b0, space3`)<br>`[6]` Root CBV (`b1, space3`)<br>`[7]` SRV Table (`t0-t23, space3`)<br>`[8]` Sampler Table (`s0-s7, space3`)<br>`[9]` Root UAV (`u0, space3`)<br>`[10]` Root UAV (`u1, space3`)<br>`[11]` UAV Table (`u2-u5, space3`) | `b0`: `FogData` / PostProcess params / `CullingConstants` / GeometryPass `MaterialConstants` (RHI CBV slot `2`)<br>`b1`: `LightingPassData` / Shadow / Sky data (RHI CBV slot `3`) ...<br>`u0`/`u1`: Compute 버퍼 UAV (`BindComputeStorageBuffer`)<br>`u2-u5`: Compute `RWTexture2D` (`BindComputeStorageTexture` slot `0..3`, D3D12 전용) |
 
 > **Note on Skinning & Backend Parity (2026-10-30)**:
 > - **2026-11-06 정정:** 현재 `skinningVS.hlsl`의 `boneMatrices`는 `t0, space2`를 사용한다. `Renderer.cpp`는 본 행렬을 `BindInstanceBuffer(..., sizeof(mat4))`로 제출하고 D3D12 root parameter `[4]`가 이를 받는다. 같은 슬롯은 정적 인스턴싱의 `InstanceData`에도 사용되므로 드로우의 셰이더와 stride 계약을 맞춘다. 두 데이터의 동시 사용 지원을 의미하지 않는다. 과거 `t0, space0` 미연결 설명을 현재 상태로 적용하지 않는다.
@@ -57,7 +57,7 @@ CD3DX12_DESCRIPTOR_RANGE matSampRange;
 matSampRange.Init(D3D12_DESCRIPTOR_RANGE_TYPE_SAMPLER, 8, 0, 1); // s0-s7, space1
 
 CD3DX12_DESCRIPTOR_RANGE passSrvRange;
-passSrvRange.Init(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 16, 0, 3);    // t0-t15, space3
+passSrvRange.Init(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 24, 0, 3);    // t0-t23, space3 (MAX_PASS_TEXTURE_SLOTS)
 CD3DX12_DESCRIPTOR_RANGE passSampRange;
 passSampRange.Init(D3D12_DESCRIPTOR_RANGE_TYPE_SAMPLER, 8, 0, 3);// s0-s7, space3
 
@@ -236,7 +236,7 @@ Compute는 생성 뒤 입력 SRV와 출력 UAV를 해제한다. 조명 패스에
 | `b1, space3` | `probeGI*RTCS` | `ProbeGIUpdateParams` 192바이트(`probeGI.hlsli`). 추적은 상태·지난 프레임 아틀라스를 번호로 읽는다(다중 반사) |
 
 아틀라스에서 프로브 (x, y, z)의 칸은 열 `x + y × 개수X`, 행 `z`이며 `ProbeGrid.h`와 `probeGI.hlsli`가 같은 규칙을 쓴다.
-`lightingPS`는 조명 패스의 `t0~t15, space3`이 모두 쓰이므로(`t6`은 광원 버퍼) 재질 슬롯 `t2`(조도)·`t3`(거리)·`t4`(프로브 상태) `space1`에 묶는다(구름이 `t0`·`t1`을 씀). 재질 샘플러 표는 마지막으로 묶은 샘플러 하나만 믿을 수 있어 아틀라스는 `gBufferSampler`(`s0, space3`, 기본 선형)로 읽는다. `LightingPassData.ProbeGI`(`ProbeGILightingData`, 64바이트)의 `Enabled`가 1일 때만 읽고, 그리기 뒤 세 슬롯을 비운다.
+`lightingPS`는 조명 패스의 기본 슬롯 `t0~t15, space3`이 모두 쓰이고 `t16`은 Aerial Perspective가 사용하므로(`t6`은 광원 버퍼) 재질 슬롯 `t2`(조도)·`t3`(거리)·`t4`(프로브 상태) `space1`에 묶는다(구름이 `t0`·`t1`을 씀). 재질 샘플러 표는 마지막으로 묶은 샘플러 하나만 믿을 수 있어 아틀라스는 `gBufferSampler`(`s0, space3`, 기본 선형)로 읽는다. `LightingPassData.ProbeGI`(`ProbeGILightingData`, 64바이트)의 `Enabled`가 1일 때만 읽고, 그리기 뒤 세 슬롯을 비운다.
 
 ### GPU 드리븐 지오메트리 바인딩 (D3D12 전용, 2026-11-29)
 
@@ -286,7 +286,7 @@ When adding or moving a binding:
 | `t0, space2` | `motionVectorSkinningVS` | 이번 프레임 뼈 256개 뒤에 이전 프레임 256개 |
 | `b1, space3` | `motionVector*` | `MotionConstants` 192바이트 |
 | `t4, space3` | `motionVectorPS` | G-Buffer 위치 |
-| `b1, space3` | `temporalAAPS` | `TemporalAAParams` 224바이트 |
+| `b1, space3` | `temporalAAPS` | `TemporalAAParams` 240바이트 (`Sharpness` 및 패딩 포함) |
 | `t0`~`t4`, `s0`, `space3` | `temporalAAPS` | 디퓨즈, 장면 색 복사본, 이전 결과, 모션 벡터, 위치 |
 | `b1, space3` | `infiniteGridPS` | `GridDepthParams` 16바이트. 깊이 타깃의 TAA 지터(NDC), 끄면 0 |
 

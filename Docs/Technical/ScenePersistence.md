@@ -74,6 +74,10 @@ Engine의 `SceneManager::SaveScene`은 `archive::IArchive`를 받아 `Scene::Wri
 
 `SceneManager::LoadScene`은 존재하지 않는 `.json` 경로에 대해 같은 이름의 `.bamscene.json` 파일을 한 번 확인합니다. 경로 해석과 해당 호환 동작은 [`SceneManager.cpp`](../../Engine/Source/World/Scene/Private/SceneManager.cpp)에 있습니다.
 
+- **비동기 씬 로드**: `SceneManager::BeginAsyncLoadScene` / `StepAsyncLoadScene` / `CancelAsyncLoadScene` / `GetAsyncLoadState` / `GetAsyncLoadProgress`로 파일 읽기·파싱을 백그라운드 스레드에서 수행하고, 씬 생성·열기는 `StepAsyncLoadScene` 호출 시 메인 스레드에서 완료합니다.
+- **에디터 누락 리소스 관대 로드·복구**: 에디터에서는 `MissingResourceRecoveryContext`([`ResourceReference.h`](../../Engine/Source/Resource/Public/ResourceReference.h))를 통해 누락 참조를 수집하면서 씬을 중단 없이 열고 복구 모달에서 대체 에셋 지정 또는 초기화를 허용합니다. 반대로 Client 패키징과 `SceneArchiveCheck` 엄격 모드는 누락 참조 오류 정책을 유지합니다.
+- **프리팹·복사 내부 참조 재매핑**: 계층 외에 `SceneEntityReference`(`EventBindingComponent::targetEntity` 등)처럼 명시적으로 리플렉션·재매핑을 지원하는 필드는 프리팹 저장/인스턴스화 및 엔티티 복사 시 새 엔티티 ID로 재매핑됩니다(`SceneArchiveCheck` 검증 경로 존재). 단, 임의 컴포넌트의 미등록 `entt::entity`·포인터·임의 컨테이너 참조까지 자동 재매핑되지는 않습니다.
+
 ## 현재 제약과 주의점
 
 - 씬과 Prefab의 Archive 버전은 현재 `1`이며 다른 씬 버전은 거부됩니다. 자동 마이그레이션 경로가 있다고 가정하지 마세요.

@@ -1,7 +1,7 @@
 # 에디터 플러그인 아키텍처 설계
 
-- 작성일: 2026-11-10
-- 상태: Editor 공용 발견·수동 활성화·DLL 교체와 Custom 승인 저장 구현. Console·Metrics·Network Profiler는 V2 개발용 패널 DLL로 분리하고 자동 로드하도록 연결했으며, 새 패널 DLL 빌드와 Editor 실환경 검증은 대기 중. [현재 진행 상태](#8-현재-진행-상태-2026-11-20)
+- 작성일: 2026-11-10 (최종 갱신: 2026-12-05)
+- 상태: Editor 공용 발견·수동 활성화·DLL 교체·Custom 승인 저장 및 Console/Metrics/Network Profiler V2 개발용 DLL 분리 구현에 이어, 2026-12-05(`f7202447`) 저장 시 자동 빌드(`SupportsAutoBuild`/`PollPluginSources`), 외부 플러그인 폴더 등록(`ExternalPluginDirectories.txt`), 패널 없는 Blank Editor/Runtime 라이프사이클 모듈(`PluginLifecycleApiV1` / `BamPlugin_GetLifecycleApiV1`) 진입점이 구현·기본 확인되었다. 외부 Blank/Runtime DLL의 실제 `Startup()`/`Shutdown()` 호출 시나리오·다국어 외부 경로 회귀·Metrics/Network Profiler 리로드 상태 보존은 실환경 검증 대기 중이다. [현재 진행 상태](#8-현재-진행-상태-2026-11-20)
 - 대상: Windows x64 네이티브 Editor·Runtime 확장과 코드 없는 콘텐츠 패키지. Builtin과 Custom을 같은 발견·활성화 경로에서 다룬다.
 - 관련 문서: [엔진·에디터·클라이언트 기준](EngineEditorClientGuidelines.md), [소스 구성 기준](SourceOrganizationGuidelines.md), [에디터 UI 계획](ImGuiDevelopmentPlan.md), [개발 우선순위](DevelopmentPriorities.md).
 
@@ -14,7 +14,7 @@
 ## 2. 플러그인, 모듈, 등록 기능
 
 - **플러그인**은 관리자에 표시되고 설치·활성화되는 단위다. 안정적인 플러그인 ID, 버전, 호환 범위와 DLL 위치를 선언한다.
-- **모듈**은 빌드와 코드 교체의 단위다. 패키지 형식은 모듈 목록을 표현한다. 현재 Editor 호스트는 Editor 모듈 선언이 하나인 패키지를 처리하고, DLL 하나로 여러 패널을 등록할 수 있다. 콘텐츠 전용 활성화와 Runtime 모듈 선택은 후속 범위다.
+- **모듈**은 빌드와 코드 교체의 단위다. 패키지 형식은 모듈 목록을 표현한다. 2026-12-05 기준 Editor 호스트는 Editor 모듈 선언 외에 `"Editor"`/`"Runtime"` 환경의 패널 없는 경량 라이프사이클 모듈(`PluginLifecycleApiV1` / `BamPlugin_GetLifecycleApiV1`) 로드·핫리로드·언로드를 지원하며, DLL 하나로 여러 패널을 등록할 수 있다. 콘텐츠 전용 활성화와 프로젝트 패키지 기반 Runtime 모듈 자동 선택은 후속 범위다.
 - **등록 기능**은 Editor가 사용할 구체적인 동작이다. 패널, 액션, 속성 편집기, 임포터처럼 호출 시점과 소유권이 다른 기능을 각각 등록한다. 리소스 편집은 일반 패널에 붙이는 선택 기능이다.
 - **Builtin Plugin**은 에디터 설치본이 제공하는 확장이다. **Custom Plugin**은 사용자가 명시적으로 설치하거나 연결한 확장이다. 두 출처는 같은 패키지 형식과 기능 등록 계약을 사용한다. 네이티브 모듈은 공용 SDK를 사용한다. 에디터의 기본 도킹·문서·입력 기반은 본체가 소유한다. 관리자에 표시되는 GameModule, 셰이더 재컴파일, 에셋 변경 감시는 각 서비스의 기존 수명 주기를 사용한다. [게임 모듈 로더](../Editor/Source/HotReload/Private/ModuleHotReloadManager.cpp)
 

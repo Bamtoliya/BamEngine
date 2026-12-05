@@ -1,8 +1,8 @@
 # 통합 개발 우선순위와 완료 기준
 
 - 작성일: 2026-10-24 (최종 갱신: 2026-12-05)
-- 상태: 2026-11-05~11-07 우선순위 0~1(CrashHandler·Recovery, A01~A10 후속) 및 2026-11-08~11-15 리소스/에셋 경로 분리, 2D 확장(Phase 1~5), 파티클 물리·CompositeVFX(Phase 1~4), 3줄 리소스 편집기·공용 UI·PluginHost, Render Pipeline Profile 및 독립 클라이언트 패키징/종료 수명주기 안정화, 2026-11-19~11-22 머티리얼 에디터/셰이더 그래프·KCC·신규 6대 엔진 시스템(스프린트 C)에 이어, 2026-11-23 스프린트 D(카메라 시퀀서·RL 벡터화·`.bampak` 2-팩 패키징·노드/기즈모), 그룹 1(카메라 트랙 UI·독립 Client `.bampak` 부트스트랩·NavGrid 베이크/오버레이), 그룹 A(1~3: 비주얼 스크립팅 확장·RL 커리큘럼/SaveGame·`BAM_EDITOR`/`BAM_SHIPPING` 스텁/스트립), 그룹 B-4(`ResolveResourceHandle` 리팩터링) 및 렌더링·스트리밍 개선(`57fafba5`~`a7547fb7`)이 `main`(`c18c8ea2`)에 반영되었다.
-- 최신 근거: [MaterialShaderGraphIntegrationPlan.md](MaterialShaderGraphIntegrationPlan.md), [MaterialGraphSynchronizationAndStageDesign.md](MaterialGraphSynchronizationAndStageDesign.md), [MaterialPrimaryPassTypeDesign.md](MaterialPrimaryPassTypeDesign.md), [BuildConfigurationAndPreprocessing.md](BuildConfigurationAndPreprocessing.md), [CodeRefactoringPlan.md](CodeRefactoringPlan.md), 최신 커밋선(`c2058594` $\to$ `c5f714e6` $\to$ `40c91851` $\to$ `c18c8ea2`), [ImplementationLog.md](ImplementationLog.md) 2026-11-23 항목. **현재 작업 선택은 11절을 우선한다.** 위 상태와 10절의 과거 완료 표시는 당시 기록이며 미검증 빌드/실행 항목(x64-release·독립 Shipping Client·`RLSimulationCheck` 실패 해소·Emscripten 툴체인·실 크래시·수동 비교)을 해소한 뜻이 아니다.
+- 상태: 2026-11-05~11-07 우선순위 0~1(CrashHandler·Recovery, A01~A10 후속) 및 2026-11-08~11-15 리소스/에셋 경로 분리, 2D 확장(Phase 1~5), 파티클 물리·CompositeVFX(Phase 1~4), 3줄 리소스 편집기·공용 UI·PluginHost, Render Pipeline Profile 및 독립 클라이언트 패키징/종료 수명주기 안정화, 2026-11-19~11-22 머티리얼 에디터/셰이더 그래프·KCC·신규 6대 엔진 시스템(스프린트 C), 2026-11-23 스프린트 D·그룹 1·그룹 A·그룹 B-4(`c18c8ea2`)에 이어, 2026-11-24~12-05 기간 동안 터레인 T1~T4·랜드스케이프 L0~L7, 식생 F1~F4·환경 E1~E4, 볼류메트릭 포그·국소 안개, GPU 파티클·표면 슬라이딩, 인스펙터 이벤트 바인딩(1~7단계), Render Graph 기본 ON 실행·뷰어, Temporal Upscaling Phase 1~3(AMD FidelityFX SDK 2.4.0 DX12)·CAS 샤프닝·동적 해상도, FXAA, `infiniteGridPS` 카메라 상대 정밀도·`AutoExposure` Compute 상태 격리 수정, 네트워크 1·2차 확장 및 `NetworkRpcCheck` 루프백 UDP 검증, AI 의사결정 FSM/BT 에셋·`AIGraphEditor` E1·`GraphCommon` G1/G2, `BuildTarget`·증분 하드링크 스테이징·Web Preview 배관, 에디터 플러그인 자동 빌드·외부 폴더·Blank/Runtime 라이프사이클 모듈이 `main`(`b1deac22`)에 반영되었다.
+- 최신 근거: [MaterialShaderGraphIntegrationPlan.md](MaterialShaderGraphIntegrationPlan.md), [MaterialGraphSynchronizationAndStageDesign.md](MaterialGraphSynchronizationAndStageDesign.md), [MaterialPrimaryPassTypeDesign.md](MaterialPrimaryPassTypeDesign.md), [BuildConfigurationAndPreprocessing.md](BuildConfigurationAndPreprocessing.md), [CodeRefactoringPlan.md](CodeRefactoringPlan.md), [RenderGraphPlan.md](RenderGraphPlan.md), [TemporalUpscalingPlan.md](TemporalUpscalingPlan.md), [AIDecisionPlan.md](AIDecisionPlan.md), [GraphEditorCommonPlan.md](GraphEditorCommonPlan.md), 최신 커밋선(`c18c8ea2` $\to$ `b1deac22`), [ImplementationLog.md](ImplementationLog.md) 2026-11-23~12-05 항목. **현재 작업 선택은 11절을 우선한다.** 위 상태와 10절의 과거 완료 표시는 당시 기록이며 미검증 빌드/실행 항목(x64-release 전체·독립 Shipping Client 추가 변경·실환경 WAN/멀티프로세스·Emscripten 툴체인·수동 비교)을 해소한 뜻이 아니다.
 - 공통 기준: [EngineEditorClientGuidelines.md](EngineEditorClientGuidelines.md)
 - 분류와 이관: [SourceOrganizationGuidelines.md](SourceOrganizationGuidelines.md), [BuildConfigurationAndPreprocessing.md](BuildConfigurationAndPreprocessing.md)
 
@@ -41,7 +41,7 @@ Engine·Render·Editor·Client 계획에서 무엇을 먼저 연결하고 무엇
 - [EditorPluginArchitecturePlan.md](EditorPluginArchitecturePlan.md): Builtin·Custom·개발용 에디터 DLL 플러그인 발견, 승인, 핫리로드 및 런타임 모듈 확장 계획.
 - [RenderPipelineProfilePlan.md](RenderPipelineProfilePlan.md): Game View와 Client의 공용 Deferred 렌더 파이프라인 프로필 검증 및 실행 계획.
 - [RenderGraphPlan.md](RenderGraphPlan.md): 현재 렌더링 구조 분석 및 Render Graph(Frame Graph) 도입 상세 설계·단계별 로드맵(Phase 0~4 + 기본 ON 실실행 연동 완료).
-- [TemporalUpscalingPlan.md](TemporalUpscalingPlan.md): Temporal Upscaling(자체 TSR / AMD FSR / NVIDIA DLSS) 기반 분석 및 Phase 1~4 구현 계획(Phase 1 착수).
+- [TemporalUpscalingPlan.md](TemporalUpscalingPlan.md): Temporal Upscaling(자체 TSR / AMD FSR / NVIDIA DLSS) 기반 분석 및 Phase 1~4 구현 계획(Phase 1~3 AMD FidelityFX SDK 2.4.0 DX12 실연동·CAS 샤프닝·Phase 4 Dynamic Resolution 구현 및 실환경 확인 완료, DLSS 플러그인 대기).
 - [EditorUXTestGuidelines.md](EditorUXTestGuidelines.md): 에디터 사용성(UX) 테스트 3계층, 환경 매트릭스, 6대 영역별 Pass/Fail 기준 및 미검증 UI 회귀 체크리스트.
 - [ShaderToolchainEvaluation.md](ShaderToolchainEvaluation.md): 셰이더 다중 백엔드(WebGPU/Vulkan/D3D12/Metal) 컴파일 툴체인 비교 및 Slang 도입 타당성 검토.
 - [OutOfProcessAssetPipelinePlan.md](OutOfProcessAssetPipelinePlan.md): 독립 워커 프로세스 기반 대용량 에셋 임포트 파이프라인, Job Object 수명주기 및 60FPS 무간섭 격리 계획.
@@ -53,7 +53,11 @@ Engine·Render·Editor·Client 계획에서 무엇을 먼저 연결하고 무엇
 - [TerrainLandscapeAdvancementPlan.md](TerrainLandscapeAdvancementPlan.md): 터레인·랜드스케이프 고도화 가이드라인(데이터·바인딩·다중 뷰포트·SSOT·부분 업로드·UI·워크트리) 및 단계별 개발 계획(Phase L0~L7 전체 `main` 병합 완료, L7 빌드·테스트·실환경 검증 대기).
 - [EnvironmentAndFoliageAdvancementPlan.md](EnvironmentAndFoliageAdvancementPlan.md): 식생 F1~F4 및 환경 E1~E4 기본 구현 마감. 구름·수면·웅덩이·강우 품질과 실환경 검증을 후속으로 기록했으며, E5 Ocean·River·Water·부력은 재수립 대기 상태다.
 - [AtmosphereAndLensEffectsPlan.md](AtmosphereAndLensEffectsPlan.md): 볼류메트릭 포그, 갓레이, 렌즈 플레어 및 배치형 국소 볼류메트릭 포그 구현 계획(엔진 소스·Stage01 반영, 실환경 확인 대기).
-- [MultiPlatformAndRHIExpansionPlan.md](MultiPlatformAndRHIExpansionPlan.md): `BuildTarget` 기반 멀티 플랫폼 패키징, 직접 구현 Vulkan RHI, WebGPU Web 빌드(빌드 패널), Slang PoC 통합 계획(계획만, 미구현).
+- [MultiPlatformAndRHIExpansionPlan.md](MultiPlatformAndRHIExpansionPlan.md): `BuildTarget` 기반 멀티 플랫폼 패키징, 직접 구현 Vulkan RHI, WebGPU Web 빌드(빌드 패널), Slang PoC 통합 계획(3절 `BuildTarget` 표·플랫폼/Shipping 영속화 및 5절 `Web (Preview)` 내보내기 배관 코드 반영·빌드 확인 완료, RHI 확장·Vulkan·Linux·Wasm Client·Slang PoC 미구현).
+- [AIDecisionPlan.md](AIDecisionPlan.md): AI 의사결정(Blackboard, FSM `.bamaifsm.json`, Behavior Tree `.bamaibt.json`, `AIControllerComponent`, `AIDecisionSystem`) 개발 계획(A1~A4·B1~B2 구현 및 `AIDecisionCheck`·Lab 씬 확인 완료).
+- [GraphEditorCommonPlan.md](GraphEditorCommonPlan.md): 그래프 편집기 공용 층(`GraphCommon` G1, `NodeGraph` 상위 단축키 문맥 G2) 및 AI 그래프 편집기(`AIGraphEditor` E1 보기 완료·E2 편집 진행 중) 개발 계획.
+- [PrefabSceneWorkflowPlan.md](PrefabSceneWorkflowPlan.md): 프리팹 생성·격리 편집·인스턴스 오버라이드·참조 재매핑 및 씬 워크플로 계획.
+- [ProjectSlimeStageDevelopmentPlan.md](ProjectSlimeStageDevelopmentPlan.md) 및 [SlimeRLPlan.md](SlimeRLPlan.md): ProjectSlime 첫 스테이지 실전 검증(1차 클리어·재시작 확인) 및 Slime 강화학습 연동 계획.
 - [QtEditorMigrationPlan.md](QtEditorMigrationPlan.md): Qt 도입과 ImGui 단계적 대체(하이브리드) 계획. 창 프레임·폼형 패널은 Qt, 커스텀 편집기와 오버레이는 ImGui 유지(계획만, 미구현).
 - [BamEngineProgressScorecard-2026-12-01.md](BamEngineProgressScorecard-2026-12-01.md): 목표 대비 종합·영역별 진행도 채점표(주관적 추정, 가중치는 평가자 가정).
 
@@ -901,7 +905,7 @@ ctest --test-dir out/build/x64-ninja-debug -R "^RLSimulationCheck$" --output-on-
 
 - **`Scene-MissingRef` 계획 요약**: (1) `Scene::CreateFromArchive`에 에디터용 누락 리소스 수집 컨텍스트(`MissingReferenceInfo`: 엔티티·컴포넌트·필드명·기대 타입·원본 URI)를 두고, 해석 실패한 핸들/경로는 일단 빈 핸들(또는 기본 폴백)로 역직렬화를 통과시켜 씬이 화면에 뜨게 한다. (2) 에디터(`ImGuiManager`/`SceneDocument`)는 씬 로드 직후 수집된 누락 목록이 있으면 **누락 리소스 복구 모달**을 띄워 항목별로 `ResourcePicker`로 대체 에셋을 고르거나 `Null/비우기`(일괄 기본값 대체 포함)를 선택·적용할 수 있게 한다. (3) 복구 적용 시 씬을 미저장(`Dirty`) 상태로 표시해 사용자가 새 참조로 저장하도록 유도하며, `Client` Shipping 패키징/자동 검증(`SceneArchiveCheck` 등)은 누락 참조를 그대로 오류로 보고하는 엄격 모드를 유지한다.
 
-**커밋 전 주의:** 1-A는 커밋 `cda1467f`로 main에 있다. 1-B·1-C·T1(a~d)·T2(a~e)·T3(a~c)·T4·V1·B-5·Pak 로더 연결은 미커밋이다. 새 파일 `Engine/Source/Terrain/{Public,Private}/TerrainDataFile.*`·`TerrainLayerAsset.*`, `Editor/Source/ImGui/ResourceEditor/{Public,Private}/TerrainLayerEditor.*`, `Engine/Resources/Material/TerrainMaterial.bammat.json`, `Engine/Resources/Shader/hlsl/terrainLayers.hlsli`도 커밋 대상이다. 메인 워크트리에는 MultiProject/ProjectHub 변경과 `Engine.csv`의 타 작업 행이 혼재되어 있으므로 커밋 시 기능 단위로 선별 스테이징한다.
+**커밋 전 주의 (현행화):** 위 표의 1-A·1-B·1-C·T1(a~d)·T2(a~e)·T3(a~c)·T4·V1·B-5·Pak 로더 연결은 모두 `main`에 병합 완료되었다. 현재 작업 트리에 혼재된 신규 변경분(환경·강우/젖음·`AIGraphEditor` E2·로캘 동기화 등)을 커밋할 때는 기능 단위로 선별 스테이징한다.
 
 ### 11.8 게임 제작 실전 보강·확인 항목 (공통 및 장르별)
 
@@ -928,7 +932,7 @@ ProjectSlime의 다음 게임 제작 작업은 첫 코스, 체크포인트·리�
 | **3D 3인칭 액션 / 어드벤처** | 타깃 락온·카메라 오클루전·히트스톱 | **코드 구현됨** — `Engine/Source/Gameplay/Public/ActionCombatHelpers.h` (`HitstopState`, `LocalHitstopComponent`, `CameraShakeState`, `CombatEffectService`, `TargetLockOnSelector`) |
 | **2D 플랫포머 / 2D 탑다운** | 2D 조작감·타일맵 충돌 확장 | **코드 구현됨** — `Engine/Source/Gameplay/Public/Platformer2DHelpers.h`, 2D 타일맵 원웨이 플랫폼 충돌(11.9절) |
 | **RPG / 전략 / 시뮬레이션** | 데이터 테이블·다중 선택·상태 관리 | **코드 구현됨** — `Engine/Source/Gameplay/Public/DataTable.h`, `StrategyRpgHelpers.h`, `DataTableEditor` |
-| **멀티플레이 / 코옵 (후순위)** | `Network` 리플리케이션 & 세션 | **미구현 (후속 후보)** — 기초 소켓/RPC(`NetworkRpc`)는 존재하나, ECS 상태 리플리케이션·클라이언트 예측/보정·로비/세션 흐름은 미연결. |
+| **멀티플레이 / 코옵 (후순위)** | `Network` 리플리케이션 & 세션 | **코드 구현·루프백 UDP 통합 검증 통과** (다중 프로세스·WAN 실환경 검증 후속) — `Engine/Source/Network/` (스폰·파괴 리플리케이션, 신뢰성 UDP ACK/재전송, `DirtyMask` 컴포넌트 델타, `NetworkPredictionBuffer` 오차 보정, 로비·씬 전환 동기화, `NetworkRpcCheck` Step 1~9 통과) |
 
 ### 11.9 후속 신규 기능 후보 (2026-11-27 보류 기록)
 

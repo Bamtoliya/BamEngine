@@ -38,6 +38,11 @@ void Spawn(Engine::Scene& scene) {
 `SceneManager::GetCurrentScene()`의 null을 처리한다. `ChangeScene(archive::IArchive&, const wstring&)`, `LoadSceneAdditive(path, name)`, `UnloadAdditiveScene(name)`, `GetAdditiveScene(name)`은 결과를 확인한다. `MarkDontDestroyOnLoad(scene, entity, group)` 및 `TransferPersistentEntities(from, to)`가 있지만 모든 외부 참조가 보존된다는 보장은 없다.
 `SavePrefab(ar, path, root)` / `InstantiatePrefab(ar, path, outRoot, parent)`의 EResult와 outRoot를 함께 확인한다. 저장 데이터는 원본 씬/프리팹과 구별한다. 인스턴스의 직접 갱신 계약은 [기존 프리팹 계획](https://github.com/Bamtoliya/BamEngine/blob/770e3adb81e3a4e9ea692996df09942e74587f28/Docs/PrefabSceneWorkflowPlan.md)를 참고한다.
 
+### 비동기 씬 로드 · 전환 · 누락 리소스 복구 (2026-12-05 보강)
+- `SceneManager`: `BeginAsyncLoadScene(filePath)`, `StepAsyncLoadScene()`, `CancelAsyncLoadScene()`, `IsAsyncLoadingScene()`, `GetAsyncLoadState()`, `GetAsyncLoadProgress()` — 파일 읽기·파싱만 백그라운드에서 수행하고 씬 생성·열기는 `StepAsyncLoadScene()` 호출 시 메인 스레드에서 완료한다.
+- `SceneTransitionManager`: `TransitionToScene(...)`, `GetState()`, `GetFadeAlpha()`, `GetProgress()`, `GetTargetScenePath()` — 페이드·로딩 상태 수치만 노출하며 로딩 화면 UI는 게임/클라이언트 책임이다([SceneTransitionManager.h](../../../Engine/Source/World/Scene/Public/SceneTransitionManager.h)).
+- `MissingResourceRecoveryContext` / `MissingResourceRecoveryScope` ([ResourceReference.h](../../../Engine/Source/Resource/Public/ResourceReference.h)): 에디터에서 씬 로드 중 누락 참조를 수집해 관대 로드·복구 모달을 지원하는 스레드 로컬 컨텍스트다. Client/엄격 검증 경로에서는 사용하지 않는다.
+
 ## 주의
 registry 직접 조작은 reflection 의존성, hierarchy 및 archive 불변식을 건너뛸 수 있다. 엔티티 삭제 중 순회 변경은 지연 처리하는 것을 권장한다. 씬 참조를 보관하는 이벤트 구독도 씬 종료에 맞춰 정리한다. 씬 객체 생성/Free를 게임 코드에서 직접 수행하기보다 SceneManager 수명주기를 따른다.
 

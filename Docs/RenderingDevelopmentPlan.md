@@ -1,10 +1,10 @@
 # 렌더링 개발 목표
 
-- 작성일: 2026-10-24 (최종 갱신: 2026-11-17)
-- 상태: 개발 계획 및 2026-11-14 정적 점검 반영(S2-D CPU 밉맵/자동 LOD, Deferred Render Pipeline Profile·ClientRenderPipeline 연결, 스키닝 `t0, space2`·하늘 앞 파티클 보강, WGSL sidecar 초안) / 일부 코드·셰이더 존재 여부는 전체 GPU 실행·성능 측정·WebGPU 검증 완료를 의미하지 않는다.
+- 작성일: 2026-10-24 (최종 갱신: 2026-12-05)
+- 상태: 개발 계획 및 2026-11-14 정적 점검 이후 2026-11-18~12-05 주요 반영(S2-D 밉맵·BC1~7/DDS 오프라인 베이킹, S3 GPU 인스턴싱·다중 뷰포트 LOD, S4 Tiled Light Culling 256+ 폴백, S5 Karis BRDF LUT·HDR 포스트프로세스, M3 DXR 그림자/반사·M4 Probe GI, Render Graph 기본 ON 실실행·뷰어, Temporal Upscaling Phase 1~3 FidelityFX SDK 2.4.0 DX12 FSR·CAS·동적 해상도, FXAA, 볼류메트릭 포그·국소 안개, 지형 T1~T4·L0~L7, 식생 F1~F4·환경 E1~E4, GPU 파티클, `infiniteGridPS` 원거리 정밀도·`AutoExposure` Compute 상태 격리 수정) / 코드·단위 검사·일부 실환경 확인과 미검증 범위(DLSS, 다수 RHI 동등성, GPU 비용 비교)는 각 계획 및 [ImplementationLog.md](ImplementationLog.md)에서 구분한다.
 - 범위: 후처리 효과 추가보다 장면 제출, 가시성, 기하 처리, 재질, 조명과 GPU 자원 관리에 집중한다.
 - 관련 지침: [EngineEditorClientGuidelines.md](EngineEditorClientGuidelines.md), [Shader/BINDING_LAYOUT.md](Shader/BINDING_LAYOUT.md)
-- 연계 계획: [ImGuiDevelopmentPlan.md](ImGuiDevelopmentPlan.md), [BuildAndPackagingPlan.md](BuildAndPackagingPlan.md), [RenderPipelineProfilePlan.md](RenderPipelineProfilePlan.md), [ShaderToolchainEvaluation.md](ShaderToolchainEvaluation.md)
+- 연계 계획: [ImGuiDevelopmentPlan.md](ImGuiDevelopmentPlan.md), [BuildAndPackagingPlan.md](BuildAndPackagingPlan.md), [RenderPipelineProfilePlan.md](RenderPipelineProfilePlan.md), [RenderGraphPlan.md](RenderGraphPlan.md), [TemporalUpscalingPlan.md](TemporalUpscalingPlan.md), [AtmosphereAndLensEffectsPlan.md](AtmosphereAndLensEffectsPlan.md), [EnvironmentAndFoliageAdvancementPlan.md](EnvironmentAndFoliageAdvancementPlan.md), [TerrainLandscapeAdvancementPlan.md](TerrainLandscapeAdvancementPlan.md), [ShaderToolchainEvaluation.md](ShaderToolchainEvaluation.md)
 - 분류·이관 기준: [SourceOrganizationGuidelines.md](SourceOrganizationGuidelines.md)
 - 통합 우선순위: [DevelopmentPriorities.md](DevelopmentPriorities.md)
 - 최신 정적 대조: [2026-11-14 코드·원칙·계획 점검](CodeDocumentationAudit-2026-11-14.md) (B01~B03 해소 완료) 및 [2026-11-06 점검](CodeDocumentationAudit-2026-11-06.md) A06·A09 (타일 컬링 257개 초과 폴백 A06 본체 2026-11-15 해소 완료). GPU/WebGPU 실측 검증은 잔여 범위다.
@@ -63,7 +63,7 @@ IBL처럼 비교적 독립적인 화질 개선은 측정·바인딩 기반이 �
 주요 확인 파일:
 
 - [Renderer.cpp](../Engine/Source/Render/Private/Renderer.cpp), [LightManager.cpp](../Engine/Source/Render/Light/Private/LightManager.cpp)
-- [MeshRenderSystem.cpp](../Engine/Source/System/Render/Private/MeshRenderSystem.cpp), [LODGroupComponent.h](../Engine/Source/Core/Public/Components/Render/LODGroupComponent.h)
+- [MeshRenderSystem.cpp](../Engine/Source/Render/Mesh/Private/MeshRenderSystem.cpp), [LODGroupComponent.h](../Engine/Source/Render/Mesh/Public/LODGroupComponent.h)
 - [RHI.h](../Engine/Source/Render/RHI/Public/RHI.h), [RHIFrameMetrics.h](../Engine/Source/Render/RHI/Public/RHIFrameMetrics.h)
 - [DirectX12RHI.cpp](../Engine/Source/Render/RHI/Platform/DirectX12/Private/DirectX12RHI.cpp), [SDLGPURHI.cpp](../Engine/Source/Render/RHI/Platform/SDLGPU/Private/SDLGPURHI.cpp)
 - [tiledLightCullingCS.hlsl](../Engine/Resources/Shader/hlsl/tiledLightCullingCS.hlsl), [lightingPS.hlsl](../Engine/Resources/Shader/hlsl/lightingPS.hlsl), [ShaderBuild.cmake](../Engine/CMake/ShaderBuild.cmake)
