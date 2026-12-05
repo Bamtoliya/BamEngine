@@ -1861,6 +1861,8 @@ EResult DirectX12RHI::BindComputeStorageTexture(RHITexture* texture, uint32 slot
 EResult  DirectX12RHI::BeginRenderPass(RenderPass* renderPass)
 {
     if (!m_CommandList || !renderPass) return EResult::Fail;
+    if (m_CurrentPipeline && m_CurrentPipeline->GetPipelineType() == EPipelineType::Compute)
+        m_CurrentPipeline = nullptr;
     for (uint32 slot = 0; slot < MAX_TEXTURE_SLOTS; ++slot)
     {
         if (IsFailure(BindTexture(nullptr, slot)))

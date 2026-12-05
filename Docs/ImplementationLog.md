@@ -2,6 +2,12 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-05] 자동노출(`AutoExposureEffect`) TurnOn 크래시 수정 및 PP 이펙트 Compute 상태 격리
+
+- `AutoExposureEffect::SubmitPass()`에서 Compute(`adapt`) 직후 `BindTextureSampler()`가 `BindPipeline(m_ApplyPipeline)`보다 먼저 호출되어 `DirectX12RHI::BindTextureSampler()`가 `SetComputeRootDescriptorTable()`을 오호출하던 D3D12 예외(`0x0000087A`)를 `BindPipeline` 선행 호출로 수정했다.
+- `DirectX12RHI::BeginRenderPass()` 시작 시 직전 파이프라인이 `EPipelineType::Compute`이면 `m_CurrentPipeline = nullptr`로 리셋해, 동일한 호출 순서를 가진 다른 PP 이펙트(`Atmosphere`, `Bloom`, `DepthOfField`, `Outline`, `PostProcessMaterial`)에서도 Compute 패스 직후 크래시가 재발하지 않도록 일괄 보호했다.
+- 사용자 빌드 및 자동노출/PP 조합 실환경 정상 동작을 확인했다.
+
 ### [2026-12-05] 무한 그리드(`infiniteGridPS.hlsl`) 원거리 정밀도·모아레 근본 해결
 
 - `InvViewProjection` 기반 월드 절대 좌표 언프로젝션에서 발생하던 원거리 부동소수점 정밀도 소실(Catastrophic Cancellation)을 제거하고, `InvProjection` + `(float3x3)InvView` 기반 **카메라 상대 광선(`ComputeCameraRelativeRay`)** 및 **카메라 상대 깊이 투영**으로 전면 전환했다.
@@ -58,6 +64,13 @@ This document tracks implementation details, architectural decisions, and techni
 - **2단계(클라이언트 예측 실연동)**: `PacketHeader.h`에 `ClientMoveInput(15)`·`ServerMoveSnapshot(16)`을 추가하고, `NetworkSystem`에 `SubmitPredictedMoveInput`, `HandleClientMoveInput`, `HandleServerMoveSnapshot`을 구현해 `NetworkPredictionBuffer::Reconcile` 기반 오차 보정(`0.05m` 임계값)을 연결했다.
 - **3단계(로비·세션 흐름)**: `PacketHeader.h`에 `LobbyState(20)`·`LobbySetReady(21)`·`LobbySceneChange(22)`를 추가하고, `NetworkSystem`에 `NetworkLobbyPlayer`, `AddOrUpdateLobbyPlayer`, `RemoveLobbyPlayer`, `SetLobbyPlayerReady`, `AreAllLobbyPlayersReady`, `BroadcastLobbyState`, `BroadcastSceneChange` 및 콜백(`SetOnLobbyStateChanged`, `SetOnSceneChangeRequested`)을 신뢰성 채널 기반으로 연결했다.
 - **검증 상태**: 사용자 `Engine`/`Editor`/`NetworkRpcCheck` 빌드 및 `NetworkRpcCheck` 통과 확인 완료. 실제 다중 프로세스 간 컴포넌트 델타·예측 보정·로비 씬 전환 연동은 실환경 검증 범위다.
+
+### [2026-12-05] AI 그래프 편집기 E2 1단계 (Undo·저장·노드 위치)
+
+- 설계: [GraphEditorCommonPlan.md](GraphEditorCommonPlan.md) 4절 "E2 진행".
+- `AIGraphEditor`: `ResourceDocumentHistory`로 Desc 사본 기록, 노드 이동 → `editorPosition`, 불러올 때 자동 배치를 문서에 씀, Undo/Redo 시 캔버스 위치 재적용, 저장·되돌리기(`RestoreSavedResource`), 편집 메뉴·툴바 버튼.
+- `EditorActionRegistry`: `AIGraph.Undo/Redo`(Ctrl+Z/Y), `AIGraph.Save`(Ctrl+S). 로캘 `AIGraph.SaveFailed`(CSV).
+- **검증 상태**: 미검증. 사용자 실행 대기: Editor 빌드, 노드 이동 → 수정됨 표시 → Ctrl+Z/Y → Ctrl+S → 다시 열어 위치 유지, 저장 직후 열었을 때 수정됨 없음.
 
 ### [2026-12-05] AI 그래프 편집기 E1 (보기·PIE 실행 강조)
 
@@ -221,7 +234,25 @@ This document tracks implementation details, architectural decisions, and techni
 - 낮은 태양각에서 보고된 구름 내부의 띠와 입자감을 비교하기 위해 `SunTransmittanceMaxSteps`를 추가했다. 적운 씬은 8, 기존 씬의 기본값은 4다. 시간·카메라·노출을 고정한 뒤 4와 8의 구름 화면 및 GPU 시간을 비교한다. 저장·복원과 레거시 기본값 검사 코드를 추가했으며 빌드·CTest·화면·GPU 비용은 미확인이다.
 - 사용자 빌드에서 대기 산란의 구름 차폐 호출에 샘플 상한 인자가 빠져 HLSL 컴파일 오류가 발생했다. 이 호출에도 씬의 `SunTransmittanceMaxSteps`를 전달했다. 전체 셰이더 호출부를 정적으로 확인했으며 수정 후 빌드는 미확인이다.
 - 태양 방향 샘플을 늘린 뒤에도 석양 캡처의 구름 윤곽과 내부에 입자감이 남았다. 시선 샘플 배율 2를 적운 씬에 적용해 샘플 간격을 절반으로 줄이고 빈 구간의 보폭을 일정하게 했다. 기본값은 1이다. 새 설정의 저장·복원 검사를 추가했으며 셰이더 빌드, 화면과 GPU 비용은 미확인이다.
+- 사용자는 태양광 샘플 8과 시선 배율 2에서 개선을 확인했으며 구름 음영을 더 부드럽게 해 달라고 했다. 기존 태양광 투과율을 재사용하는 `MultipleScatteringSoftness`를 추가해 적운 씬에서 0.65를 적용했다. 샘플 수와 노출을 고정하고 0과 0.65에서 그늘 전이를 비교한다. 저장·복원 검사 코드를 추가했으며 빌드와 변경 후 화면은 미확인이다.
+- 석양의 자체 그림자 밴딩을 비교할 수 있도록 기존과 같은 태양광 샘플 예산에서 직선과 원뿔을 선택하게 했다. 적운 씬은 원뿔 반각 1.5°를 사용한다. 불투명도, 현재 투과율, 직선 128샘플 기준 투과율을 화면 진단에 추가했다. 호출 경로와 데이터는 정적으로 확인했으며 빌드·화면·GPU 비용 비교는 미확인이다.
+- 사용자 확인에서 불투명도(1)에는 띠가 없었고, 현재 투과율(2)에서 가장 뚜렷했으며 기준 투과율(3)에도 띠가 남았다. 3과 같은 태양 방향 샘플을 쓰면서 시선 방향 샘플만 두 배 늘리는 진단 보기 4를 추가했다. 3과 4의 동일 구도 비교와 빌드는 미확인이다.
+- 후속 사용자 캡처에서 구름 외곽의 입자감은 줄었으나 저각도 태양광 투과율의 가로 띠는 남았다. 잔여 원인과 GPU 비용은 미확인으로 두고 [E3 후속 과제](EnvironmentAndFoliageAdvancementPlan.md#phase-e3-구름-그림자cloud-shadow--근거리-접지감contact-shadow)에 보류했다. 다음 그래픽 품질 작업은 E4 전역·국소 강우 비교다.
+- 낮은 태양 고도에서 구름이 층층이 분리되어 보인다는 사용자 제보를 E3 보류 항목에 추가했다. 일반 화면·불투명도·투과율에서 층 경계를 비교하는 재현 절차를 기록했다. 가로 띠와의 원인 연관성은 미확인이다.
 - 두 씬의 설정 일치, GPU 상수 오프셋, 기존 강도와 0의 셰이더 수식을 정적으로 확인했다. `SceneArchiveCheck`에 저장·복원 및 레거시 기본값 검사를 추가했다. 빌드·CTest와 실제 화면·GPU 시간은 미확인이다.
+
+### [2026-12-05] E4 전역·국소 강우 비교 씬
+
+- `EnvironmentRainStudy`에 고정 카메라·노출, 강도 1과 0인 강우 볼륨, 비 상태의 씬 날씨를 배치했다. 씬 전체 강우 표시를 끈 상태에서 시작해 같은 카메라에서 전역 강우를 추가하고, 강도 0인 볼륨 내부의 빗줄기 차단과 카메라 이동 시 월드 경계를 비교한다. 씬 데이터와 리소스 참조는 정적으로 확인했고 Editor 화면은 미확인이다.
+
+- `EnvironmentRainImpactStudy`에 CPU 충돌 물방울, 정적 콜라이더, 강우 충돌 젖음 옵션을 추가했다. 충돌 직전의 전역·국소 강우 강도를 읽고 씬별 충돌 자국의 강도를 누적·감쇠한다. 메시·지형과 생성된 G-Buffer 그래프에 알베도·거칠기 반응을 연결했다. 저장·복원, 건조 구역, 누적과 만료 검사 코드를 추가했으며 빌드·PIE·성능은 미확인이다.
+- 사용자 확인에서 충돌 젖음이 보이지 않았다. 비교 씬의 바닥에 표면과 높이가 일치하는 박스 콜라이더를 사용하고, 충돌면 법선을 입사면 방향으로 정리했으며, 첫 자국의 강도·반경·색 대비를 높였다. 씬 날씨와 강우 볼륨에 0~4 강도를 지원하고 시각 빗줄기와 CPU 충돌 방출량에 반영했다. 비교 씬은 강도 2로 시작한다. 미표시의 실제 원인과 수정 후 PIE 화면·GPU 비용은 미확인이다.
+- 폭우 비교를 위해 전역·국소 강우 강도 상한을 16으로 높였다. 강도 16의 저장·복원과 볼륨 상한 검사 코드를 갱신했다. 강도 16의 PIE 화면과 비용은 미확인이다.
+- 사용자 캡처에서 충돌 젖음은 보였으나 둥근 자국 사이의 경계와 자국 교체가 눈에 띄었다. 겹치는 젖음을 셰이더에서 누적하고, CPU 자국을 마를 때까지 유지하도록 수정했다. 화면 빗줄기는 낙하 속도를 투영해 방향과 길이를 정하고, 길고 가느다란 형태와 낮은 알파를 사용한다. 변경 후 정지 카메라·이동·건조 화면은 미확인이다.
+- `EnvironmentSkinnedWetnessStudy`에서 동일한 스킨드 메시 두 인스턴스를 개방된 공간과 콜라이더가 있는 지붕 아래에 배치했다. 부위별 노출, 흡수 수분·표면수의 누적과 건조, 천과 코팅 가죽의 렌더링 반응을 추가했다. 저장·복원 검사 코드를 추가했으며 PIE의 천·가죽, 차폐·건조 화면은 미확인이다. 충돌점별 UV 확산과 정적 환경의 월드 젖음 맵은 후속 과제다.
+- 사용자 근접 캡처에서 얼굴이 울퉁불퉁하게 보였다. 샘플에서 머리 서브메시에 코팅 가죽 반응이 지정되어 있던 것을 확인해 제거했다. 가죽도 법선 변형 대신 작은 거칠기 마스크로 반사점을 표현하고, 멀리서 반사점이 모아레를 만들지 않도록 픽셀 투영 크기에 따라 감쇠한다. 수정 후 화면은 미확인이다.
+- 캐릭터 비교 씬에서 전역 강우를 켜도 빗줄기가 보이지 않는다는 제보를 조사했다. 강우 제출 시 기존 키로 찾지 못한 기본 텍스처와 머티리얼을 엔진 URI로 로드하도록 수정했다. 정적으로 조회·로드 경로를 확인했다. 후속 사용자 확인에서 빗줄기가 보였다.
+- 평면 바닥의 강우 노출을 16×16 월드 격자에 누적하고 건조하도록 구현했다. 캐릭터 비교 씬의 영역 폭은 8m다. 지붕 차폐, 누적·건조, 비활성화, 설정 직렬화 검사 코드를 추가했다. 바인딩 배치와 씬 설정은 정적으로 확인했고, 빌드·CTest·실제 화면과 비용은 미검증이다.
 
 ### [2026-12-05] 일반 바다 픽셀 파도 법선 비교
 
@@ -10463,3 +10494,5 @@ Use this as the primary execution list until a playable 2D vertical slice is com
 
 - `ImGui::Begin()` 직후에는 뷰포트가 있어도 SDL 창이 아직 생성되지 않을 수 있다. 공용 패널 및 리소스 에디터의 OS 포커스 호출 네 곳에서 `PlatformWindowCreated`와 `PlatformUserData`를 확인한다.
 - 정적 검증은 호출부 네 곳과 SDL3 백엔드의 창 생성 순서를 대조했다. Debug 빌드, 분리 창 최초 열기 및 기존 분리 창 전면 이동은 실행 확인이 필요하다.
+
+- 2026-12-05 충돌 누적 후속 — 평균 강우에 의한 격자 전체 증가를 제거하고 실제 충돌점 주변에 수분을 누적한다. CPU 64×64 격자와 네 이웃 확산을 사용하며 건조는 유지한다. 같은 위치의 반복 충돌, 원거리 건조 유지, 이웃 확산, 건조 검사 코드를 갱신했다. 빌드·CTest·화면·GPU/CPU 비용은 미확인이다. 비교 씬과 에셋은 로컬 Git 무시 대상이다.

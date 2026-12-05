@@ -299,10 +299,10 @@ EResult AutoExposureEffect::SubmitPass(f32 dt, RenderPassID passID, const wstrin
 			if (!succeeded)
 				return EResult::Fail;
 
-			// 4. 장면 색에 노출을 곱한다. 노출 텍스처는 바인딩할 때 읽기 상태로 바뀐다.
-			if (IsFailure(rhi->BindTextureSampler(src->GetTexture(), clampSampler, MAX_MATERIAL_TEXTURE_SLOTS)) ||
-				IsFailure(rhi->BindTextureSampler(exposure->GetTexture(), clampSampler, MAX_MATERIAL_TEXTURE_SLOTS + 1)) ||
-				IsFailure(rhi->BindPipeline(m_ApplyPipeline)))
+			// 4. 장면 색에 노출을 곱한다. 그래픽스 파이프라인을 먼저 바인딩해 직전 Compute 상태가 남지 않게 한다.
+			if (IsFailure(rhi->BindPipeline(m_ApplyPipeline)) ||
+				IsFailure(rhi->BindTextureSampler(src->GetTexture(), clampSampler, MAX_MATERIAL_TEXTURE_SLOTS)) ||
+				IsFailure(rhi->BindTextureSampler(exposure->GetTexture(), clampSampler, MAX_MATERIAL_TEXTURE_SLOTS + 1)))
 				return EResult::Fail;
 			return rhi->Draw(3);
 		}, passID);
