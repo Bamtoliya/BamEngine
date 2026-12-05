@@ -1,6 +1,7 @@
 #include "AIStateMachineAsset.h"
 #include "AIBuiltinTasks.h"
 #include "AIDecisionAssetIO.h"
+#include <algorithm>
 #include <format>
 #include <unordered_map>
 
@@ -94,6 +95,29 @@ std::unique_ptr<AICondition> AIDecisionTypeRegistry::CreateCondition(const AICon
 	const auto& conditions = GetFactories().conditions;
 	const auto found = conditions.find(desc.type);
 	return found != conditions.end() ? found->second(desc) : nullptr;
+}
+
+namespace
+{
+	template<class TMap>
+	std::vector<std::string> SortedAIDecisionTypes(const TMap& map)
+	{
+		std::vector<std::string> keys;
+		keys.reserve(map.size());
+		for (const auto& [key, factory] : map) keys.push_back(key);
+		std::ranges::sort(keys);
+		return keys;
+	}
+}
+
+std::vector<std::string> AIDecisionTypeRegistry::GetTaskTypes()
+{
+	return SortedAIDecisionTypes(GetFactories().tasks);
+}
+
+std::vector<std::string> AIDecisionTypeRegistry::GetConditionTypes()
+{
+	return SortedAIDecisionTypes(GetFactories().conditions);
 }
 
 bool AIStateMachineAsset::SaveToFile(const std::string& filePath) const

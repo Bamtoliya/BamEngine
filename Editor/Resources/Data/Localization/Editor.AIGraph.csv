@@ -29,3 +29,38 @@ AIGraph,To,To,도착 상태
 AIGraph,Priority,Priority,우선순위
 AIGraph,RequiredResult,Required Task Result,필요한 Task 결과
 AIGraph,ResetView,Fit Graph to View,그래프 화면 맞춤
+AIGraph,TaskType,Task,태스크 종류
+AIGraph,Key,Blackboard Key,블랙보드 키
+AIGraph,RepathDistance,Repath Distance,경로 재계산 거리
+AIGraph,Duration,Duration,지속 시간
+AIGraph,Waypoints,Waypoints,웨이포인트
+AIGraph,AddWaypoint,Add waypoint,웨이포인트 추가
+AIGraph,RemoveWaypoint,Remove waypoint,웨이포인트 삭제
+AIGraph,ConditionType,Condition,조건 종류
+AIGraph,Expected,Expected Value,기대값
+AIGraph,Compare,Compare,비교
+AIGraph,CompareLess,Closer than (<),더 가까움 (<)
+AIGraph,CompareGreater,Farther than (>),더 멂 (>)
+AIGraph,Distance,Distance,거리
+AIGraph,InitialState,Start State,시작 상태
+AIGraph,NoConditionsHint,No conditions: the transition is always true.,조건이 없으면 전환은 항상 참입니다.
+AIGraph,AddCondition,Add Condition,조건 추가
+AIGraph,RemoveCondition,Remove condition,조건 삭제
+AIGraph,Invert,Invert,반전
+AIGraph,BlackboardKeys,Blackboard Keys,블랙보드 키
+AIGraph,BlackboardHint,Perception keys (TargetEntity and others) are added automatically.,인지 키(TargetEntity 등)는 자동으로 추가됩니다.
+AIGraph,AddKey,Add Key,키 추가
+AIGraph,RemoveKey,Remove key,키 삭제
+AIGraph,DefaultValue,Default Value,기본값
+AIGraph,EntityDefault,Always starts empty.,항상 빈 값으로 시작합니다.
+AIGraph,NameRejected,'{}' is empty or already used.,'{}' 이름이 비어 있거나 이미 쓰이고 있습니다.
+AIGraph,AddState,Add State,상태 추가
+AIGraph,AddNode,Add {},{} 추가
+AIGraph,ConnectInvalid,Connect an output pin to an input pin.,출력 핀을 입력 핀에 연결하세요.
+AIGraph,ConnectDuplicate,Already connected.,이미 연결되어 있습니다.
+AIGraph,ConnectCycle,A node cannot be the child of itself or its descendant.,노드를 자기 자신이나 자손의 자식으로 둘 수 없습니다.
+AIGraph,ConnectDecoratorChild,A decorator can have only one child.,Decorator는 자식을 하나만 가질 수 있습니다.
+AIGraph,ChildOrder,Child Order,자식 순서
+AIGraph,MoveEarlier,Run earlier (higher priority),먼저 실행 (높은 우선순위)
+AIGraph,MoveLater,Run later (lower priority),나중에 실행 (낮은 우선순위)
+AIGraph,SavedInvalid,"Saved, but the asset cannot run: {}","저장했지만 실행할 수 없는 에셋입니다: {}"

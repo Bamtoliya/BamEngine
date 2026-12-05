@@ -180,6 +180,10 @@ public:
 
 	[[nodiscard]] static std::unique_ptr<AITask> CreateTask(const AITaskDesc& desc);
 	[[nodiscard]] static std::unique_ptr<AICondition> CreateCondition(const AIConditionDesc& desc);
+
+	// 등록된 타입 ID(이름순). 편집기의 타입 선택 목록에 쓴다.
+	[[nodiscard]] static std::vector<std::string> GetTaskTypes();
+	[[nodiscard]] static std::vector<std::string> GetConditionTypes();
 };
 
 END

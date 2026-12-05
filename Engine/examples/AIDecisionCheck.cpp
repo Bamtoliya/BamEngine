@@ -20,6 +20,7 @@
 #include "TransformSystem.h"
 #include "WorldTransformComponent.h"
 
+#include <algorithm>
 #include <iostream>
 #include <memory>
 #include <string>
@@ -848,8 +849,15 @@ namespace
 		AIBlackboard blackboard;
 		std::string error;
 		const bool created = custom.Instantiate(blackboard, error) != nullptr;
+		const auto taskTypes = AIDecisionTypeRegistry::GetTaskTypes();
+		const auto conditionTypes = AIDecisionTypeRegistry::GetConditionTypes();
+		const bool listed = std::ranges::is_sorted(taskTypes) && std::find(taskTypes.begin(), taskTypes.end(), "CheckIdle") != taskTypes.end() &&
+			std::find(conditionTypes.begin(), conditionTypes.end(), "DistanceToKey") != conditionTypes.end();
 		AIDecisionTypeRegistry::UnregisterTask("CheckIdle");
+		const auto remainingTypes = AIDecisionTypeRegistry::GetTaskTypes();
 		return Expect(created, "Asset using a registered custom task must instantiate.") &&
+			Expect(listed, "Registered types must be listed in name order.") &&
+			Expect(std::find(remainingTypes.begin(), remainingTypes.end(), "CheckIdle") == remainingTypes.end(), "Unregistered type must leave the list.") &&
 			ExpectInstantiateFails(custom, "Unregistered custom task must be rejected.");
 	}
 

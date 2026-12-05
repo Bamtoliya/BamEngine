@@ -78,6 +78,27 @@ This document tracks implementation details, architectural decisions, and techni
 - **3단계(로비·세션 흐름)**: `PacketHeader.h`에 `LobbyState(20)`·`LobbySetReady(21)`·`LobbySceneChange(22)`를 추가하고, `NetworkSystem`에 `NetworkLobbyPlayer`, `AddOrUpdateLobbyPlayer`, `RemoveLobbyPlayer`, `SetLobbyPlayerReady`, `AreAllLobbyPlayersReady`, `BroadcastLobbyState`, `BroadcastSceneChange` 및 콜백(`SetOnLobbyStateChanged`, `SetOnSceneChangeRequested`)을 신뢰성 채널 기반으로 연결했다.
 - **검증 상태**: 사용자 `Engine`/`Editor`/`NetworkRpcCheck` 빌드 및 `NetworkRpcCheck` 통과 확인 완료. 실제 다중 프로세스 간 컴포넌트 델타·예측 보정·로비 씬 전환 연동은 실환경 검증 범위다.
 
+### [2026-12-05] AI 그래프 편집기 E2 4단계 (저장 검증 경고·PIE 다시 읽기)
+
+- 설계: [GraphEditorCommonPlan.md](GraphEditorCommonPlan.md) 4절 "E2 진행" 4단계(사용자 결정: 저장 A, PIE A).
+- `AIGraphEditor::SaveResource`: 저장 후 검증 오류가 있으면 `AIGraph.SavedInvalid` 경고 알림. `ReloadPlayingControllers`: PIE 중 같은 에셋을 쓰는 컨트롤러의 `runtime.loadedAssetPath`를 비워 다음 Tick에 다시 읽게 한다.
+- **검증 상태**: 사용자 실행 확인(2026-12-06, 빌드·편집기·PIE 동작 보고). 항목별 결과는 전달받지 않았다.
+
+### [2026-12-05] AI 그래프 편집기 E2 3단계 (구조 편집)
+
+- 설계: [GraphEditorCommonPlan.md](GraphEditorCommonPlan.md) 4절 "E2 진행" 3단계.
+- `AIGraphEditor`: 우클릭 메뉴(노드 추가·삭제·정렬·화면 맞춤), 핀 끌기 연결과 거부 사유 툴팁, `Graph.Delete`·`Graph.Align*` 지원, BT 종류 변경·자식 순서 이동, 구조 변경 후 전위 순서 정렬과 이름 기반 선택 복원. BT 모든 노드에 입력 핀을 두어 부모 없는 노드도 연결할 수 있다.
+- 로캘: `Editor.AIGraph.csv`에 메뉴·거부 사유·순서 문구 추가(CSV만 수정).
+- **검증 상태**: 사용자 실행 확인(2026-12-05, 빌드·편집기 동작 보고). 항목별 결과는 전달받지 않았다.
+
+### [2026-12-05] AI 그래프 편집기 E2 2단계 (속성 패널 편집)
+
+- 설계: [GraphEditorCommonPlan.md](GraphEditorCommonPlan.md) 4절 "E2 진행" 2단계.
+- 엔진: `AIDecisionTypeRegistry::GetTaskTypes()`·`GetConditionTypes()`(등록 타입 이름순). `AIDecisionCheck` "StateMachine asset validation"에 목록 정렬·등록·해제 반영 확인 추가.
+- `AIGraphEditor`: 이름 변경(참조 함께 갱신), FSM 시작 상태·Task, 전환 우선순위·필요 결과·조건 목록, BT Decorator 반전·조건·Task, Blackboard 키 목록 편집. 읽기 전용 대상은 위젯 비활성.
+- 로캘: `Editor.AIGraph.csv`에 편집 UI 문구 추가(CSV만 수정).
+- **검증 상태**: 사용자 실행 확인(2026-12-05, 빌드·편집기 동작 보고). `AIDecisionCheck` 개별 결과는 전달받지 않았다.
+
 ### [2026-12-05] AI 그래프 편집기 E2 1단계 (Undo·저장·노드 위치)
 
 - 설계: [GraphEditorCommonPlan.md](GraphEditorCommonPlan.md) 4절 "E2 진행".

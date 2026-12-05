@@ -154,3 +154,5 @@
 ## 5. 결정 필요
 
 - 공격 Task를 등록할 Example/게임 모듈의 위치와 `GameplayCombatSystem` 이관 범위 (별도 작업)
+- 편집기에서 새 Task 종류(동작)를 만드는 방법(2026-12-05 사용자 요청). 현재 Task 종류는 C++ 등록(`AIDecisionTypeRegistry::RegisterTask`)뿐이다. Logic Graph Task 등 방식은 B3 비교 결과를 보고 정한다.
+- 문서와 코드 차이: 2절의 1차 내장 Task 목록에 `StopMove`가 있으나 구현되지 않았다.
