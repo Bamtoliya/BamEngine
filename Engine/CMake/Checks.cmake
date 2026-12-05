@@ -251,6 +251,14 @@ foreach(sprint_c_check IN ITEMS
     endif()
 endforeach()
 
+# B3 FSM·BT 판단 비용 측정. 시간 측정이라 CTest에 넣지 않고 직접 실행한다.
+add_executable(AIDecisionBenchmark examples/AIDecisionBenchmark.cpp)
+target_link_libraries(AIDecisionBenchmark PRIVATE BamEngine)
+set_target_properties(AIDecisionBenchmark PROPERTIES UNITY_BUILD OFF FOLDER "Checks")
+if(MSVC)
+    target_compile_options(AIDecisionBenchmark PRIVATE /utf-8 /Zc:preprocessor)
+endif()
+
 add_executable(EventBusCheck examples/EventBusCheck.cpp)
 
 target_include_directories(EventBusCheck PRIVATE

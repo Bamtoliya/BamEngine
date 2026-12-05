@@ -143,6 +143,43 @@
 
 각 단계는 별도로 검증·커밋한다. 진행 순서: A4 마무리 → B1 → G1 → G2 → B2 → E1 → E2 → B3. Logic Graph Task(로직 그래프에서 AI Task 호출)는 B3 결과를 보고 결정한다.
 
+### 3.1 B3 진행 (2026-12-06)
+
+1. 실행 비용 측정(구현, 결과 대기): `Engine/examples/AIDecisionBenchmark.cpp`(CTest 미등록, Release에서 직접 실행).
+   - 같은 행동: 대상이 있으면 Chase(MoveTo TargetEntity), 없으면 Patrol(웨이포인트 4개). FSM은 상태 2·전환 2(Any→Chase, Chase→Patrol), BT는 Selector·Decorator·Task 2개.
+   - 64×64 NavGrid에 에이전트 1·100·1000개를 같은 씨앗으로 배치하고, 대상이 맵 중앙을 원으로 돌며 발견·상실을 계속 만든다. 시야 8m·360°·기억 1초, `tickInterval` 0(매 프레임 판단).
+   - 워밍업 60프레임 후 600프레임(인자로 변경)의 `AIDecisionSystem::ProcessScene` 시간을 p50·p95·최대로, 참고로 `NavigationSystem` p50과 평균 추적 비율을 출력한다. 인지·이동은 측정 구간에 넣지 않는다.
+   - 결과(2026-12-06 사용자 실행, Release, 1회):
+
+     | 방식 | 에이전트 | 판단 p50 (ms) | p95 (ms) | 최대 (ms) | p50/에이전트 (µs) | Nav p50 (ms) | 추적 (%) |
+     |---|---|---|---|---|---|---|---|
+     | FSM | 1 | 0.0002 | 0.0003 | 0.0027 | 0.200 | 0.0004 | 23.8 |
+     | BT | 1 | 0.0002 | 0.0003 | 0.0006 | 0.200 | 0.0004 | 23.8 |
+     | FSM | 100 | 0.0172 | 0.0296 | 0.9073 | 0.172 | 0.1122 | 17.3 |
+     | BT | 100 | 0.0176 | 0.0263 | 0.3322 | 0.176 | 0.1129 | 17.3 |
+     | FSM | 1000 | 0.2864 | 0.6796 | 3.0690 | 0.286 | 5.4283 | 16.7 |
+     | BT | 1000 | 0.2467 | 0.5785 | 1.8762 | 0.247 | 5.3131 | 16.8 |
+
+   - 해석: 이 행동(노드 4개)에서 판단 비용은 에이전트당 약 0.2~0.3µs, 1000개 p95 약 0.6~0.7ms(60fps 프레임의 약 4%)다. FSM과 BT 차이는 1회 측정의 흔들림 범위로 보며 BT 재평가가 더 비싸다는 근거는 없다. 같은 조건의 `NavigationSystem` p50(5.3ms)이 판단의 약 19배로 병목은 인지·경로 쪽이다. 최대값(최대 3ms)은 1회 측정의 일시 지연으로 원인은 확인하지 않았다. 추적 비율이 두 방식에서 같아 같은 상황을 비교했다.
+   - 한계: 얕은 트리 하나만 측정했다. 깊은 트리·조건이 많은 경우 비용은 평가 경로 길이에 비례해 늘 것으로 추정하며 측정하지 않았다.
+2. 저작 비교(분석 초안, 사용자 사용 경험 추가 필요):
+   - 같은 Patrol↔Chase 행동에 FSM은 전환 2개에 조건을 각각 적고(반대 조건 `expected=false` 포함), BT는 Decorator 하나의 조건으로 우선순위가 표현된다. 조건을 추가할 때 FSM은 관련 전환마다 고쳐야 한다.
+   - "상실 후 Home 복귀 → 순찰"은 FSM에서 Return 상태와 결과 전환(Success·Failure)으로 직접 표현된다. BT는 2.4절 규칙상 `Selector{HasTarget→Chase, Sequence{MoveTo Home, Patrol}}`로 표현 가능하나, 시작 시에도 Home부터 가며 Sequence 진행 유지 규칙을 알아야 한다(실행 검증 전 분석).
+   - 새 동작은 두 방식 모두 C++ Task 등록이 필요하다(5절 결정 대상).
+3. 디버깅 비교(사용자 확인 필요): 그래프 편집기의 PIE 강조는 FSM 현재 상태 하나, BT 실행 경로(루트→Task)를 보인다. 인스펙터는 Blackboard 값과 상태/경로를 보인다.
+4. 결정(2026-12-06):
+   - 매 Tick 재평가: 유지(추천안). 판단 비용이 내비게이션보다 한 자릿수 작다. 다시 검토할 조건: 실제 게임 트리에서 판단 p95가 1ms를 넘을 때(제안 기준, 사용자 확정 필요). 에이전트가 많으면 `tickInterval`로 줄인다.
+   - Task 저작 방식: **A+B 병행(사용자 결정)**. A = 범용 내장 Task 추가(B4), B = 엔티티 로직 그래프로 Task 동작 작성(B5). 게임 고유 C++ Task 등록 경로는 그대로 둔다.
+   - 병목인 내비게이션 개선은 [DevelopmentPriorities.md](DevelopmentPriorities.md) 11절 게임 AI 항목에 후속 작업으로 등록했다.
+
+### 3.2 B4·B5 (계획, 2026-12-06)
+
+- B4 범용 내장 Task(A안). 후보(사용자 선택 대기): `StopMove`(2절 목록에 있으나 미구현), `SetBlackboard`(키에 값 쓰기, `AITaskDesc`에 값 필드 추가 필요), `LookAt`(대상 방향 회전). 완료 기준: `AIDecisionCheck` 사례, 편집기 Task 종류 목록·매개변수 표시.
+- B5 Logic Graph Task(B안). 현재 `GraphExecutor`에는 여러 프레임에 걸친 latent 노드가 없으므로 latent를 만들지 않는 구성을 우선 검토한다(설계 초안, 사용자 확인 필요):
+  - Task 종류 `GraphEvent`: 엔티티의 `GraphBindingComponent` 그래프에 `GraphSystem::DispatchCustomEvent`로 `<이름>.Enter`·`<이름>.Tick`·`<이름>.Abort` 사용자 이벤트를 보낸다.
+  - 결과는 그래프 변수(예: `AITaskStatus` 0 Running·1 Success·2 Failure)를 매 Tick 읽는다. 여러 프레임 동작은 그래프가 Tick 이벤트마다 이어서 처리한다.
+  - 확인할 제약: `AITaskContext`에 `Scene*`가 없다(`DispatchCustomEvent`는 Scene을 받는다). AI → Graph 의존 방향(2절은 AI → Navigation·World만 정했다). Blackboard 값을 그래프에서 읽고 쓰는 노드. 그래프가 없거나 이벤트가 없을 때의 Failure 규칙.
+
 ## 4. 검증 시나리오 (`AIDecisionCheck` 제안)
 
 - 순찰 중 대상 발견 → 추적 → 시야 상실 → `TimeSinceLastSeen` 초과 → 복귀.
@@ -154,5 +191,5 @@
 ## 5. 결정 필요
 
 - 공격 Task를 등록할 Example/게임 모듈의 위치와 `GameplayCombatSystem` 이관 범위 (별도 작업)
-- 편집기에서 새 Task 종류(동작)를 만드는 방법(2026-12-05 사용자 요청). 현재 Task 종류는 C++ 등록(`AIDecisionTypeRegistry::RegisterTask`)뿐이다. Logic Graph Task 등 방식은 B3 비교 결과를 보고 정한다.
+- 편집기에서 새 Task 종류(동작)를 만드는 방법(2026-12-05 사용자 요청) → 2026-12-06 A+B 병행으로 결정(3.1·3.2절). B4 Task 목록과 B5 설계 초안 확인이 남았다.
 - 문서와 코드 차이: 2절의 1차 내장 Task 목록에 `StopMove`가 있으나 구현되지 않았다.

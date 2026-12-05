@@ -78,6 +78,13 @@ This document tracks implementation details, architectural decisions, and techni
 - **3단계(로비·세션 흐름)**: `PacketHeader.h`에 `LobbyState(20)`·`LobbySetReady(21)`·`LobbySceneChange(22)`를 추가하고, `NetworkSystem`에 `NetworkLobbyPlayer`, `AddOrUpdateLobbyPlayer`, `RemoveLobbyPlayer`, `SetLobbyPlayerReady`, `AreAllLobbyPlayersReady`, `BroadcastLobbyState`, `BroadcastSceneChange` 및 콜백(`SetOnLobbyStateChanged`, `SetOnSceneChangeRequested`)을 신뢰성 채널 기반으로 연결했다.
 - **검증 상태**: 사용자 `Engine`/`Editor`/`NetworkRpcCheck` 빌드 및 `NetworkRpcCheck` 통과 확인 완료. 실제 다중 프로세스 간 컴포넌트 델타·예측 보정·로비 씬 전환 연동은 실환경 검증 범위다.
 
+### [2026-12-06] AI 의사결정 B3 1단계 (FSM·BT 실행 비용 측정 도구)
+
+- 설계: [AIDecisionPlan.md](AIDecisionPlan.md) 3.1절.
+- `Engine/examples/AIDecisionBenchmark.cpp`, `Engine/CMake/Checks.cmake`에 실행 파일만 추가(CTest 미등록). 같은 Patrol↔Chase 행동의 FSM·BT 에이전트 1·100·1000개에서 `AIDecisionSystem` 프레임 시간 p50·p95·최대를 출력한다.
+- **검증 상태**: 사용자 Release 빌드·실행(2026-12-06, 1회). 1000개에서 판단 p50 FSM 0.286ms·BT 0.247ms, p95 0.680·0.579ms, Nav p50 약 5.3~5.4ms. 전체 표는 AIDecisionPlan.md 3.1절.
+- 결정(2026-12-06): 매 Tick 재평가 유지(추천안), Task 저작은 A+B 병행(B4 범용 내장 Task, B5 Logic Graph Task, AIDecisionPlan.md 3.2절). 내비게이션 성능 개선을 DevelopmentPriorities.md 11절에 후속 작업으로 등록.
+
 ### [2026-12-05] AI 그래프 편집기 E2 4단계 (저장 검증 경고·PIE 다시 읽기)
 
 - 설계: [GraphEditorCommonPlan.md](GraphEditorCommonPlan.md) 4절 "E2 진행" 4단계(사용자 결정: 저장 A, PIE A).
