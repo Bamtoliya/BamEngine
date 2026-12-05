@@ -760,7 +760,7 @@ void GraphSystem::DispatchTriggerEvent(Scene* scene, entt::entity self, entt::en
 	}
 }
 
-void GraphSystem::DispatchCustomEvent(Scene* scene, entt::entity self, std::string_view tag, bool allowDestroy)
+void GraphSystem::DispatchCustomEvent(Scene* scene, entt::entity self, std::string_view tag, bool allowDestroy, float deltaTime)
 {
 	if (!scene || tag.empty()) return;
 	auto& world = scene->GetRegistry();
@@ -784,11 +784,11 @@ void GraphSystem::DispatchCustomEvent(Scene* scene, entt::entity self, std::stri
 	}
 	const auto nodes = found->second; // 실행 중 런타임이 교체돼도 안전하도록 사본을 쓴다
 
-	SetCurrentContext(scene, self, 0.0f);
+	SetCurrentContext(scene, self, deltaTime);
 	for (const GraphNodeId nodeId : nodes)
 	{
 		if (s_CurrentEntityDestroyRequested) break;
-		if (!runtime->executor.Begin(nodeId, 0.0f).Succeeded()) continue;
+		if (!runtime->executor.Begin(nodeId, deltaTime).Succeeded()) continue;
 		runtime->executor.Resume();
 		while (runtime->executor.GetState() == EGraphExecutionState::Running)
 			runtime->executor.Tick();

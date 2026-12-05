@@ -2,7 +2,7 @@
 
 ## 0. 상태
 
-- 계획 확정(2026-12-05). A1~A3 구현·`AIDecisionCheck` 통과, A1~A4 구현·CTest 통과·Lab 씬 확인(커밋 `fd2edfb3`). B1 구현·`AIDecisionCheck` 통과([ImplementationLog.md](ImplementationLog.md) 2026-12-05 항목). B2 구현·`AIDecisionCheck` 통과·Lab 씬 BT 적 확인(커밋 `32c7d3d0`). E1 구현·실환경 확인([GraphEditorCommonPlan.md](GraphEditorCommonPlan.md) 'E1 구현 결과'). E2 진행 중.
+- 계획 확정(2026-12-05). A1~A3 구현·`AIDecisionCheck` 통과, A1~A4 구현·CTest 통과·Lab 씬 확인(커밋 `fd2edfb3`). B1 구현·`AIDecisionCheck` 통과([ImplementationLog.md](ImplementationLog.md) 2026-12-05 항목). B2 구현·`AIDecisionCheck` 통과·Lab 씬 BT 적 확인(커밋 `32c7d3d0`). E1 구현·실환경 확인([GraphEditorCommonPlan.md](GraphEditorCommonPlan.md) 'E1 구현 결과'). E2 1~4단계 사용자 확인(`71952b2c`·`11fe0760`). B3 측정·결정(`86c75348`). B5 Logic Graph Task(GraphEvent) 1·2단계 사용자 확인(3.2절).
 - 2026-12-05 방향 변경: 그래프 편집기는 [GraphEditorCommonPlan.md](GraphEditorCommonPlan.md)를 따른다(공용 캔버스 층 G1·G2 후 AI 그래프 편집기 E1·E2). AI 에셋은 `Engine::Graph`가 아닌 전용 에셋을 유지한다.
 - 근거 문서: [EngineDevelopmentPlan.md](EngineDevelopmentPlan.md) F절, [ExpansionPlan FP-11](ExpansionPlan/BamEngineFeatureExpansionPlans-2026-11-26.md)(StateTree 제안, 비교 참고만), [DevelopmentPriorities.md](DevelopmentPriorities.md)의 게임 AI 항목.
 
@@ -188,7 +188,15 @@
   - 그래프 노드(`AI` 분류): `AI.Get/SetBlackboardBool·Int·Float·Vector`, `AI.GetBlackboardEntity`, `AI.FinishTask`.
   - 이벤트 안에서 그래프의 자기 엔티티 파괴 요청은 경고 후 무시한다(`DispatchCustomEvent`의 `allowDestroy=false`). 이벤트 안에서 AI 컨트롤러가 붙은 다른 엔티티를 만들거나 지우는 경우는 다루지 않는다(`shortcut:` 주석).
   - 편집기: Task 종류 `GraphEvent`는 이벤트 이름 입력과 보낼 이벤트 이름 3개를 보인다.
-  - 남은 단계: 2단계 Lab 예제(적의 공격 흉내를 그래프로: 사거리 도달 → `GraphEvent "Attack"` → `Nav.Stop`·대기·`AI.FinishTask`), 3단계 문서·검증 정리.
+- B5 2단계(2026-12-06, 사용자 PIE 확인): Lab 예제와 이벤트 시간.
+  - `GraphSystem::DispatchCustomEvent`에 `deltaTime`을 추가했다. 사용자 이벤트 안의 `Time.GetDeltaSeconds`가 0이라 여러 프레임 동작을 만들 수 없었기 때문이다. GraphEvent는 AI Tick의 시간을 넘긴다(기존 호출은 0 유지).
+  - Test 프로젝트 `Assets/Samples/AI`(저장소 밖)에 새 파일을 만들었다. 기존 `PatrolChase.*`는 그대로 둔다.
+    - `EnemyAttack.bamgraph.json`: `Attack.Enter`(Nav.Stop, AttackTimer=0) → `Attack.Tick`(AttackTimer += dt, 1초 넘으면 `AI.FinishTask(true)`) → `Attack.Abort`(AttackTimer=0).
+    - `PatrolChaseAttack.bamaifsm.json`: Patrol·Chase·Attack(GraphEvent "Attack")·Return. Any→Chase 대신 Patrol·Return→Chase를 쓴다(Any 전환은 Attack 중에도 대상이 있으면 Chase로 끊기 때문). 사거리 2m에서 Attack, 성공하면 Chase로 돌아가 다시 사거리를 판정한다.
+    - `PatrolChaseAttack.bamaibt.json`: Selector{InRange(2m)→Attack, HasTarget→Chase, Patrol}. 끝난 Task는 다시 방문되면 Enter하므로 사거리 안에서는 1초마다 공격을 반복한다.
+  - 저작 비교 관찰(B3 2단계 보강): 공격을 끼우는 데 FSM은 Any 전환을 출발 상태별 전환으로 바꾸고 전환 4개를 추가해야 했고, BT는 Decorator·Task 2개를 Selector 맨 앞에 넣는 것으로 끝났다.
+  - 확인(2026-12-06 사용자 보고): Lab 씬 FSM·BT 적에 `PatrolChaseAttack` 에셋과 `EnemyAttack` 그래프를 연결해 PIE에서 정상 동작. 항목별(공격 반복·Abort 시 AttackTimer 초기화·경고 로그 없음) 결과는 따로 전달받지 않았다.
+- B5 완료(2026-12-06). 남은 후속: B4 범용 Task는 필요가 드러나면 재검토, 이벤트 안 엔티티 생성·파괴(`shortcut:`), 저작·디버깅 사용 경험(B3 2·3단계) 수집.
 
 ## 4. 검증 시나리오 (`AIDecisionCheck` 제안)
 

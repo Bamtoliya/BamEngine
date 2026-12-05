@@ -74,7 +74,8 @@ public:
 	static void DispatchTriggerEvent(Scene* scene, entt::entity self, entt::entity other, uint8 triggerType);
 	// 같은 엔티티 그래프의 Event.OnCustomEvent 중 태그가 일치하는 노드를 즉시 실행한다. 그래프가 아직 로드되지 않았으면 무시한다.
 	// allowDestroy가 false이면 그래프의 자기 엔티티 파괴 요청을 경고 후 무시한다(호출자가 그 엔티티의 컴포넌트를 실행 중일 때).
-	static void DispatchCustomEvent(Scene* scene, entt::entity self, std::string_view tag, bool allowDestroy = true);
+	// deltaTime은 이벤트 안의 Time.GetDeltaSeconds 값이다(프레임마다 보내는 호출자가 넘긴다).
+	static void DispatchCustomEvent(Scene* scene, entt::entity self, std::string_view tag, bool allowDestroy = true, float deltaTime = 0.0f);
 	// 인스펙터 목록용: 그래프 파일의 Event.OnCustomEvent 태그(정렬, 중복 없음). 파일이 없거나 로드 실패 시 빈 목록.
 	std::vector<std::string> GetCustomEventTags(const std::wstring& graphFile);
 	static Scene* GetCurrentScene();

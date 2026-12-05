@@ -91,6 +91,13 @@ This document tracks implementation details, architectural decisions, and techni
 - **3단계(로비·세션 흐름)**: `PacketHeader.h`에 `LobbyState(20)`·`LobbySetReady(21)`·`LobbySceneChange(22)`를 추가하고, `NetworkSystem`에 `NetworkLobbyPlayer`, `AddOrUpdateLobbyPlayer`, `RemoveLobbyPlayer`, `SetLobbyPlayerReady`, `AreAllLobbyPlayersReady`, `BroadcastLobbyState`, `BroadcastSceneChange` 및 콜백(`SetOnLobbyStateChanged`, `SetOnSceneChangeRequested`)을 신뢰성 채널 기반으로 연결했다.
 - **검증 상태**: 사용자 `Engine`/`Editor`/`NetworkRpcCheck` 빌드 및 `NetworkRpcCheck` 통과 확인 완료. 실제 다중 프로세스 간 컴포넌트 델타·예측 보정·로비 씬 전환 연동은 실환경 검증 범위다.
 
+### [2026-12-06] AI 의사결정 B5 2단계 (Lab 공격 예제·이벤트 시간)
+
+- 설계: [AIDecisionPlan.md](AIDecisionPlan.md) 3.2절 B5 2단계.
+- 엔진: `GraphSystem::DispatchCustomEvent(..., deltaTime)`, `GraphAITask`가 AI Tick 시간을 넘긴다.
+- Test 프로젝트(저장소 밖) `Assets/Samples/AI`: `EnemyAttack.bamgraph.json`, `PatrolChaseAttack.bamaifsm.json`, `PatrolChaseAttack.bamaibt.json` 새로 작성. 씬 연결은 사용자가 인스펙터에서 한다.
+- **검증 상태**: 사용자 빌드·Lab PIE 확인(2026-12-06, 정상 동작 보고). 항목별 결과는 전달받지 않았다.
+
 ### [2026-12-06] AI 의사결정 B5 1단계 (Logic Graph Task: GraphEvent)
 
 - 설계: [AIDecisionPlan.md](AIDecisionPlan.md) 3.2절. B4는 사용자 결정으로 보류(그래프 노드로 대체).

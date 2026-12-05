@@ -94,7 +94,7 @@ namespace
 		// 이 Task를 실행 중인 컴포넌트가 지워지지 않도록 그래프의 자기 파괴 요청은 무시한다.
 		void Dispatch(AITaskContext& context, const char* suffix)
 		{
-			GraphSystem::DispatchCustomEvent(context.scene, context.self, m_EventName + suffix, false);
+			GraphSystem::DispatchCustomEvent(context.scene, context.self, m_EventName + suffix, false, context.deltaTime);
 		}
 
 		std::string m_EventName;
