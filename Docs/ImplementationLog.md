@@ -78,6 +78,14 @@ This document tracks implementation details, architectural decisions, and techni
 - **3단계(로비·세션 흐름)**: `PacketHeader.h`에 `LobbyState(20)`·`LobbySetReady(21)`·`LobbySceneChange(22)`를 추가하고, `NetworkSystem`에 `NetworkLobbyPlayer`, `AddOrUpdateLobbyPlayer`, `RemoveLobbyPlayer`, `SetLobbyPlayerReady`, `AreAllLobbyPlayersReady`, `BroadcastLobbyState`, `BroadcastSceneChange` 및 콜백(`SetOnLobbyStateChanged`, `SetOnSceneChangeRequested`)을 신뢰성 채널 기반으로 연결했다.
 - **검증 상태**: 사용자 `Engine`/`Editor`/`NetworkRpcCheck` 빌드 및 `NetworkRpcCheck` 통과 확인 완료. 실제 다중 프로세스 간 컴포넌트 델타·예측 보정·로비 씬 전환 연동은 실환경 검증 범위다.
 
+### [2026-12-06] AI 의사결정 B5 1단계 (Logic Graph Task: GraphEvent)
+
+- 설계: [AIDecisionPlan.md](AIDecisionPlan.md) 3.2절. B4는 사용자 결정으로 보류(그래프 노드로 대체).
+- 엔진: `AITaskContext::scene`, `AIDecisionSystem::ProcessRegistry(world, dt, scene)`, `GraphSystem::DispatchCustomEvent(..., allowDestroy)`, `GraphAITask`(Task 종류 `GraphEvent`, GraphSystem 초기화 시 등록), `GraphGameplayLibrary.h`의 AI Blackboard·`AI.FinishTask` 노드 10개, `Engine.csv` 로캘.
+- 편집기: `AIGraphEditor` Task 필드에 GraphEvent 이벤트 이름, `Editor.AIGraph.csv` 2행.
+- 검사: `AIDecisionCheck` "GraphEvent task"(대기·실패 규칙, FinishTask, 재진입 초기화, scene 없음, Blackboard 노드 타입 규칙). 실제 그래프 실행은 2단계 Lab 예제에서 확인한다.
+- **검증 상태**: 사용자 확인(2026-12-06, 빌드·CTest·편집기 노드 표시 보고). 항목별 결과는 전달받지 않았다.
+
 ### [2026-12-06] AI 의사결정 B3 1단계 (FSM·BT 실행 비용 측정 도구)
 
 - 설계: [AIDecisionPlan.md](AIDecisionPlan.md) 3.1절.

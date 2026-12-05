@@ -4,6 +4,7 @@
 #include "GraphReflection.h"
 #include "ReflectionRegistry.h"
 #include "GraphBindingComponent.h"
+#include "GraphAITask.h"
 #include "Scene.h"
 #include "Logger.h"
 #include "LocalizationManager.h"
@@ -297,6 +298,7 @@ void GraphSystem::Free()
 	m_TimelineEndHandle = 0;
 	m_GraphCache.clear();
 	ClearCurrentContext();
+	if (m_Initialized) GraphAITask::Unregister();
 	m_Initialized = false;
 }
 void GraphSystem::OnInitialize()
@@ -324,6 +326,7 @@ void GraphSystem::OnInitialize()
 		{
 			if (IsActive()) QueueTimelineEnd(event);
 		});
+	GraphAITask::Register();
 	m_Initialized = true;
 }
 
@@ -757,7 +760,7 @@ void GraphSystem::DispatchTriggerEvent(Scene* scene, entt::entity self, entt::en
 	}
 }
 
-void GraphSystem::DispatchCustomEvent(Scene* scene, entt::entity self, std::string_view tag)
+void GraphSystem::DispatchCustomEvent(Scene* scene, entt::entity self, std::string_view tag, bool allowDestroy)
 {
 	if (!scene || tag.empty()) return;
 	auto& world = scene->GetRegistry();
@@ -798,7 +801,11 @@ void GraphSystem::DispatchCustomEvent(Scene* scene, entt::entity self, std::stri
 
 	const bool destroyRequested = s_CurrentEntityDestroyRequested;
 	ClearCurrentContext();
-	if (destroyRequested)
+	if (destroyRequested && !allowDestroy)
+	{
+		BAM_LOG(Warn, "GraphSystem", "CustomEvent", "Tag '{}': destroying the entity is not supported from this event and was ignored.", tag);
+	}
+	else if (destroyRequested)
 	{
 		if (auto* wrapper = scene->FindEntity(self)) (void)scene->DestroyEntity(*wrapper);
 	}

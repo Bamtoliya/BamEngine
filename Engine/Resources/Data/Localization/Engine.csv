@@ -478,8 +478,18 @@
 ,NODE_ACTOR_SET_ACTIVE,Set Actor Active,액터 활성화 설정
 ,NODE_ACTOR_SET_VISIBLE,Set Actor Visible,액터 가시성 설정
 ,NODE_AI_GET_DETECTED_TARGET,Get Detected Target,감지된 타겟 가져오기
+,NODE_AI_FINISH_TASK,Finish AI Task,AI 태스크 완료
+,NODE_AI_GET_BLACKBOARD_BOOL,Get Blackboard Bool,블랙보드 Bool 가져오기
+,NODE_AI_GET_BLACKBOARD_ENTITY,Get Blackboard Entity,블랙보드 엔티티 가져오기
+,NODE_AI_GET_BLACKBOARD_FLOAT,Get Blackboard Float,블랙보드 Float 가져오기
+,NODE_AI_GET_BLACKBOARD_INT,Get Blackboard Int,블랙보드 Int 가져오기
+,NODE_AI_GET_BLACKBOARD_VECTOR,Get Blackboard Vector,블랙보드 벡터 가져오기
 ,NODE_AI_HAS_LINE_OF_SIGHT,Has Line Of Sight,시야 확보 여부
 ,NODE_ANIMATION_IK_SET_ENABLED,Set Animation IK Enabled,애니메이션 IK 활성화 설정
+,NODE_AI_SET_BLACKBOARD_BOOL,Set Blackboard Bool,블랙보드 Bool 설정
+,NODE_AI_SET_BLACKBOARD_FLOAT,Set Blackboard Float,블랙보드 Float 설정
+,NODE_AI_SET_BLACKBOARD_INT,Set Blackboard Int,블랙보드 Int 설정
+,NODE_AI_SET_BLACKBOARD_VECTOR,Set Blackboard Vector,블랙보드 벡터 설정
 ,NODE_ANIMATION_IK_SET_FOOT_GROUND_IK_ENABLED,Set Foot Ground IK Enabled,발 지면 IK 활성화 설정
 ,NODE_ANIMATION_IK_SET_LOOK_AT_IK_TARGET,Set Look-At IK Target,주시(Look-At) IK 타겟 설정
 ,NODE_ANIMATION_IK_SET_TWO_BONE_IK_TARGET,Set Two-Bone IK Target,2본(Two-Bone) IK 타겟 설정
@@ -951,6 +961,7 @@
 ,PIN_START_TIME,Start Time,시작 시간
 ,PIN_SUB_SCENE_NAME,Sub Scene Name,하위 씬 이름
 ,PIN_T,T,진행도
+,PIN_SUCCESS,Success,성공
 ,PIN_TABLE_ID,Table Id,테이블 ID
 ,PIN_TARGET,Target,대상
 ,PIN_TARGET_COUNT,Target Count,목표 수량

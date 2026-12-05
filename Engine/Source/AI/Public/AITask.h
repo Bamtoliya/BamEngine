@@ -8,6 +8,7 @@
 namespace Engine
 {
 	class AIBlackboard;
+	class Scene;
 
 	enum class EAITaskStatus : uint8 { Running, Success, Failure };
 
@@ -17,6 +18,8 @@ namespace Engine
 		entt::entity self = entt::null;
 		AIBlackboard& blackboard;
 		f32 deltaTime = 0.0f;
+		// 시스템 Tick 경로에서만 채워진다. 컴포넌트 제거·교체로 인한 Stop에서는 nullptr이다(그래프 이벤트 Task가 사용).
+		Scene* scene = nullptr;
 	};
 
 	// Task 객체는 엔티티별 런타임 인스턴스다. 생성 인자가 에셋의 상수 매개변수, 멤버가 실행 상태다.

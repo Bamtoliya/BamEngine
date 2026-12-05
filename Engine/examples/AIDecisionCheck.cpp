@@ -9,6 +9,10 @@
 #include "AIStateMachine.h"
 #include "AIStateMachineAsset.h"
 #include "FlagComponent.h"
+#include "GraphAITask.h"
+#include "GraphBindingComponent.h"
+#include "GraphGameplayLibrary.h"
+#include "GraphSystem.h"
 #include "ReflectionRegistry.h"
 #include "Unicode.h"
 #include "TagComponent.h"
@@ -1317,6 +1321,92 @@ namespace
 	}
 }
 
+namespace
+{
+	// B5: GraphEvent Task의 대기·실패 규칙과 AI.FinishTask·Blackboard 그래프 노드. 실제 그래프 대신 런타임 상태를 직접 둔다.
+	bool TestGraphEventTask()
+	{
+		ControllerFixture fixture;
+		if (!fixture.Initialize())
+		{
+			return false;
+		}
+		GraphAITask::Register();
+		struct UnregisterScope { ~UnregisterScope() { GraphAITask::Unregister(); } } unregister;
+
+		AITaskDesc desc;
+		desc.type = GraphAITask::TypeId;
+		desc.key = "Attack";
+		auto task = AIDecisionTypeRegistry::CreateTask(desc);
+		desc.key.clear();
+		if (!Expect(task != nullptr, "GraphEvent task must be registered.") ||
+			!Expect(AIDecisionTypeRegistry::CreateTask(desc) == nullptr, "GraphEvent without an event name must be rejected."))
+		{
+			return false;
+		}
+
+		auto& world = fixture.scene->GetRegistry();
+		const entt::entity self = fixture.agentEntity;
+		auto& blackboard = world.emplace<AIControllerComponent>(self).runtime.blackboard;
+		AITaskContext context{ world, self, blackboard, 0.05f, fixture.scene.get() };
+		const auto run = [&] { task->Enter(context); return task->Tick(context); };
+
+		if (!Expect(run() == EAITaskStatus::Failure, "Missing GraphBindingComponent must fail."))
+		{
+			return false;
+		}
+		const std::wstring graphFile = L"Fake.bamgraph";
+		world.emplace<GraphBindingComponent>(self).graphFile = graphFile;
+		if (!Expect(run() == EAITaskStatus::Running, "A graph that is not loaded yet must wait."))
+		{
+			return false;
+		}
+		auto& runtime = world.emplace<GraphRuntimeState>(self);
+		runtime.loadedPath = graphFile;
+		if (!Expect(run() == EAITaskStatus::Failure, "A graph without Attack.Enter/Attack.Tick events must fail."))
+		{
+			return false;
+		}
+
+		runtime.customEventEntries["Attack.Tick"] = {};
+		if (!Expect(run() == EAITaskStatus::Running && task->Tick(context) == EAITaskStatus::Running, "Without FinishTask the task keeps running."))
+		{
+			return false;
+		}
+		{
+			GraphSystem::SetCurrentContext(fixture.scene.get(), self, 0.05f);
+			GraphGameplay::FinishTask(-1, true);
+			GraphSystem::ClearCurrentContext();
+		}
+		if (!Expect(task->Tick(context) == EAITaskStatus::Success, "FinishTask(true) must end the task with Success."))
+		{
+			return false;
+		}
+		task->Exit(context);
+		if (!Expect(run() == EAITaskStatus::Running, "Re-entering must reset the previous result."))
+		{
+			return false;
+		}
+		AITaskContext noScene{ world, self, blackboard, 0.05f };
+		task->Abort(noScene);
+		task->Enter(noScene);
+		if (!Expect(task->Tick(noScene) == EAITaskStatus::Failure, "A context without a scene must fail."))
+		{
+			return false;
+		}
+
+		// Blackboard 노드: 정의된 키만 쓰고, 타입이 맞을 때만 읽는다.
+		blackboard.AddKey("Alert", 0.0f);
+		GraphSystem::SetCurrentContext(fixture.scene.get(), self, 0.05f);
+		GraphGameplay::SetBlackboardFloat(-1, "Alert", 2.5f);
+		GraphGameplay::SetBlackboardFloat(-1, "Missing", 1.0f);
+		const float alert = GraphGameplay::GetBlackboardFloat(-1, "Alert");
+		const bool wrongType = GraphGameplay::GetBlackboardBool(-1, "Alert");
+		GraphSystem::ClearCurrentContext();
+		return Expect(alert == 2.5f && !wrongType && !blackboard.HasKey("Missing"), "Blackboard graph nodes must read and write typed keys only.");
+	}
+}
+
 int main()
 {
 	struct Case { const char* name; bool (*run)(); };
@@ -1342,6 +1432,7 @@ int main()
 		{ "BehaviorTree asset round trip", TestBehaviorTreeAssetRoundTrip },
 		{ "BehaviorTree asset validation", TestBehaviorTreeAssetValidation },
 		{ "Controller behavior tree asset", TestControllerBehaviorTreeAsset },
+		{ "GraphEvent task", TestGraphEventTask },
 	};
 
 	for (const Case& testCase : cases)

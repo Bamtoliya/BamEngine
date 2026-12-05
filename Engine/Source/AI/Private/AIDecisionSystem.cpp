@@ -16,11 +16,11 @@ namespace
 	// 컴포넌트 제거 시 실행 중 Task를 정리하는 신호를 레지스트리당 한 번만 연결하기 위한 표식.
 	struct AIControllerSignalsConnected {};
 
-	void StopRuntime(entt::registry& world, entt::entity entity, AIControllerRuntime& runtime)
+	void StopRuntime(entt::registry& world, entt::entity entity, AIControllerRuntime& runtime, Scene* scene = nullptr)
 	{
 		if (runtime.started)
 		{
-			AITaskContext context{ world, entity, runtime.blackboard, 0.0f };
+			AITaskContext context{ world, entity, runtime.blackboard, 0.0f, scene };
 			if (runtime.machine) runtime.machine->Stop(context);
 			if (runtime.tree) runtime.tree->Stop(context);
 		}
@@ -50,14 +50,14 @@ namespace
 
 	// decisionAssetPath가 바뀌었거나 복제된 컴포넌트가 아직 로드하지 않았으면 에셋에서 상태 머신을 다시 만든다.
 	// 실패하면 상태 머신 없이 남고, 같은 경로는 경로가 바뀔 때까지 다시 읽지 않는다.
-	void SyncDecisionAsset(entt::registry& world, entt::entity entity, AIControllerComponent& controller)
+	void SyncDecisionAsset(entt::registry& world, entt::entity entity, AIControllerComponent& controller, Scene* scene)
 	{
 		auto& runtime = controller.runtime;
 		if (controller.decisionAssetPath == runtime.loadedAssetPath)
 		{
 			return;
 		}
-		StopRuntime(world, entity, runtime);
+		StopRuntime(world, entity, runtime, scene);
 		runtime.machine.reset();
 		runtime.tree.reset();
 		runtime.blackboard = AIBlackboard();
@@ -203,17 +203,17 @@ bool AIDecisionSystem::AssignBehaviorTree(entt::registry& world, entt::entity en
 
 void AIDecisionSystem::ProcessScene(Scene& scene, f32 dt)
 {
-	ProcessRegistry(scene.GetRegistry(), dt);
+	ProcessRegistry(scene.GetRegistry(), dt, &scene);
 }
 
-void AIDecisionSystem::ProcessRegistry(entt::registry& world, f32 dt)
+void AIDecisionSystem::ProcessRegistry(entt::registry& world, f32 dt, Scene* scene)
 {
 	auto view = world.view<AIControllerComponent>();
 	for (const entt::entity entity : view)
 	{
 		auto& controller = view.get<AIControllerComponent>(entity);
 		auto& runtime = controller.runtime;
-		SyncDecisionAsset(world, entity, controller);
+		SyncDecisionAsset(world, entity, controller, scene);
 		if (!runtime.machine && !runtime.tree)
 		{
 			continue;
@@ -223,7 +223,7 @@ void AIDecisionSystem::ProcessRegistry(entt::registry& world, f32 dt)
 		const bool alive = !flag || (flag->IsActiveInHierarchy() && !HasFlag(flag->effectiveFlags, EEntityFlag::Dead));
 		if (!alive || !IsComponentEnabled(world, entity, controller))
 		{
-			StopRuntime(world, entity, runtime);
+			StopRuntime(world, entity, runtime, scene);
 			continue;
 		}
 		if (flag && HasFlag(flag->effectiveFlags, EEntityFlag::Paused))
@@ -232,7 +232,7 @@ void AIDecisionSystem::ProcessRegistry(entt::registry& world, f32 dt)
 		}
 
 		SyncPerception(world, entity, runtime.blackboard);
-		AITaskContext context{ world, entity, runtime.blackboard, 0.0f };
+		AITaskContext context{ world, entity, runtime.blackboard, 0.0f, scene };
 		if (!runtime.started)
 		{
 			// Behavior Tree는 시작 단계 없이 매 Tick 루트부터 평가한다.

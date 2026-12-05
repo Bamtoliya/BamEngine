@@ -64,3 +64,5 @@ AIGraph,ChildOrder,Child Order,자식 순서
 AIGraph,MoveEarlier,Run earlier (higher priority),먼저 실행 (높은 우선순위)
 AIGraph,MoveLater,Run later (lower priority),나중에 실행 (낮은 우선순위)
 AIGraph,SavedInvalid,"Saved, but the asset cannot run: {}","저장했지만 실행할 수 없는 에셋입니다: {}"
+AIGraph,GraphEventName,Graph Event,그래프 이벤트
+AIGraph,GraphEventEvents,Custom Events,사용자 이벤트

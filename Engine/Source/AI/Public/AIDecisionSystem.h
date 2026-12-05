@@ -37,7 +37,8 @@ public:
 	static bool AssignBehaviorTree(entt::registry& world, entt::entity entity, std::unique_ptr<AIBehaviorTree> tree);
 
 	static void ProcessScene(Scene& scene, f32 dt);
-	static void ProcessRegistry(entt::registry& world, f32 dt);
+	// scene은 그래프 이벤트 Task(GraphEvent)가 쓴다. 없으면 그 Task는 실패한다.
+	static void ProcessRegistry(entt::registry& world, f32 dt, Scene* scene = nullptr);
 };
 
 END

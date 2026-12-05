@@ -174,11 +174,21 @@
 
 ### 3.2 B4·B5 (계획, 2026-12-06)
 
-- B4 범용 내장 Task(A안). 후보(사용자 선택 대기): `StopMove`(2절 목록에 있으나 미구현), `SetBlackboard`(키에 값 쓰기, `AITaskDesc`에 값 필드 추가 필요), `LookAt`(대상 방향 회전). 완료 기준: `AIDecisionCheck` 사례, 편집기 Task 종류 목록·매개변수 표시.
+- 2026-12-06 사용자 결정: B5로 같은 동작을 만들 수 있으면 B4를 미리 추가하지 않는다. `StopMove`는 그래프의 `Nav.Stop`, `SetBlackboard`는 B5의 Blackboard 노드로 대체되므로 B4는 보류한다.
+- B4 범용 내장 Task(A안, 보류). 후보: `StopMove`(2절 목록에 있으나 미구현), `SetBlackboard`(키에 값 쓰기, `AITaskDesc`에 값 필드 추가 필요), `LookAt`(대상 방향 회전). 완료 기준: `AIDecisionCheck` 사례, 편집기 Task 종류 목록·매개변수 표시.
 - B5 Logic Graph Task(B안). 현재 `GraphExecutor`에는 여러 프레임에 걸친 latent 노드가 없으므로 latent를 만들지 않는 구성을 우선 검토한다(설계 초안, 사용자 확인 필요):
   - Task 종류 `GraphEvent`: 엔티티의 `GraphBindingComponent` 그래프에 `GraphSystem::DispatchCustomEvent`로 `<이름>.Enter`·`<이름>.Tick`·`<이름>.Abort` 사용자 이벤트를 보낸다.
   - 결과는 그래프 변수(예: `AITaskStatus` 0 Running·1 Success·2 Failure)를 매 Tick 읽는다. 여러 프레임 동작은 그래프가 Tick 이벤트마다 이어서 처리한다.
   - 확인할 제약: `AITaskContext`에 `Scene*`가 없다(`DispatchCustomEvent`는 Scene을 받는다). AI → Graph 의존 방향(2절은 AI → Navigation·World만 정했다). Blackboard 값을 그래프에서 읽고 쓰는 노드. 그래프가 없거나 이벤트가 없을 때의 Failure 규칙.
+- B5 1단계 구현(2026-12-06, 사용자 확인):
+  - 의존 방향은 Graph → AI로 정했다. AI 모듈은 Graph를 모른다. `GraphAITask`(`Engine/Source/Graph`)가 `GraphSystem::OnInitialize`에서 Task 종류 `GraphEvent`를 등록하고 `Free`에서 해제한다. GraphSystem이 없는 실행(일부 CTest)에서는 이 종류가 없다.
+  - `AITaskContext::scene`을 추가했다. `AIDecisionSystem::ProcessScene` Tick 경로에서만 채워지고, 컴포넌트 제거·교체로 인한 Stop에서는 nullptr이라 `.Abort` 이벤트를 보내지 않는다.
+  - 결과 전달: 그래프 변수 대신 Blackboard Int 키 `GraphTaskResult`(0 실행 중, 1 성공, 2 실패)를 쓴다. Enter에서 없으면 만들고 0으로 되돌린다. 인스펙터 Blackboard 표시로 디버깅할 수 있다.
+  - 규칙: 바인딩 없음·그래프 무효·`.Enter`와 `.Tick`이 모두 없음·scene 없음은 Failure, 그래프 로드 대기는 Running. 첫 Tick에 `.Enter`, 이후 `.Tick`을 보내고 같은 Tick에 결과를 읽는다.
+  - 그래프 노드(`AI` 분류): `AI.Get/SetBlackboardBool·Int·Float·Vector`, `AI.GetBlackboardEntity`, `AI.FinishTask`.
+  - 이벤트 안에서 그래프의 자기 엔티티 파괴 요청은 경고 후 무시한다(`DispatchCustomEvent`의 `allowDestroy=false`). 이벤트 안에서 AI 컨트롤러가 붙은 다른 엔티티를 만들거나 지우는 경우는 다루지 않는다(`shortcut:` 주석).
+  - 편집기: Task 종류 `GraphEvent`는 이벤트 이름 입력과 보낼 이벤트 이름 3개를 보인다.
+  - 남은 단계: 2단계 Lab 예제(적의 공격 흉내를 그래프로: 사거리 도달 → `GraphEvent "Attack"` → `Nav.Stop`·대기·`AI.FinishTask`), 3단계 문서·검증 정리.
 
 ## 4. 검증 시나리오 (`AIDecisionCheck` 제안)
 

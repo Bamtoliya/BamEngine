@@ -3,6 +3,7 @@
 #include "EditorUI.h"
 #include "Entity.h"
 #include "Functions.h"
+#include "GraphAITask.h"
 #include "GraphCanvas.h"
 #include "GraphLayout.h"
 #include "HierarchyComponent.h"
@@ -188,6 +189,17 @@ namespace
 		bool changed = false;
 		EditorUI::PropertyRow("AIGraph.TaskType");
 		changed |= AIGraphStringCombo("##TaskType", task.type, Engine::AIDecisionTypeRegistry::GetTaskTypes(), allowNone ? "AIGraph.NoTask" : nullptr);
+		// GraphEvent는 key를 Blackboard 키가 아닌 그래프 사용자 이벤트 이름으로 쓴다.
+		if (task.type == Engine::GraphAITask::TypeId)
+		{
+			EditorUI::PropertyRow("AIGraph.GraphEventName");
+			ImGui::SetNextItemWidth(-FLT_MIN);
+			ImGui::InputText("##GraphEventName", &task.key);
+			changed |= ImGui::IsItemDeactivatedAfterEdit();
+			EditorUI::PropertyRow("AIGraph.GraphEventEvents");
+			EditorUI::TextEllipsisDisabled(fmt::format("{0}.Enter / {0}.Tick / {0}.Abort", task.key.empty() ? "?" : task.key).c_str());
+			return changed;
+		}
 		const bool custom = !task.type.empty() && task.type != "MoveTo" && task.type != "Wait" && task.type != "Patrol";
 		if (task.type == "MoveTo" || custom)
 		{
