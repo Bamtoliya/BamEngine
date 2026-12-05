@@ -164,6 +164,9 @@ namespace Engine
 			captureSky.UseTransmittanceLut = useTransmittance;
 			captureSky.UseMultipleScatteringLut = useMultipleScattering;
 			auto& cloud = captureSky.Cloud;
+			cloud.CloudDebugView = 0;
+			cloud.DebugViewStepMeters = 100.0f;
+			cloud.DebugLightStepMeters = 100.0f;
 			if (!cloudTexturesReady || cloud.CloudCoverage <= 0.0f || cloud.CloudDensity <= 0.0f ||
 				cloud.LayerHeight <= 0.0f || cloud.TracingMaxDistance <= 0.0f || cloud.ExtinctionFactor <= 0.0f)
 				cloud.EnableClouds = 0u;

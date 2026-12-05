@@ -1,4 +1,4 @@
-﻿#ifndef BAM_CLOUD_HLSLI
+#ifndef BAM_CLOUD_HLSLI
 #define BAM_CLOUD_HLSLI
 
 struct VolumetricCloudData
@@ -26,13 +26,31 @@ struct VolumetricCloudData
     float WeatherMapClearThreshold;
     float VerticalShapeStrength;
     float AmbientOcclusionStrength;
-    float _pad1;
-    float4 _pad2[2];
+    int SunTransmittanceMaxSteps;
+    int ViewRaySampleMultiplier;
+    float MultipleScatteringSoftness;
+    float SunShadowConeAngle;
+    int CloudDebugView;
+    float DebugViewStepMeters;
+    float DebugLightStepMeters;
+    float2 _pad2;
 };
 
 static const float CLOUD_PI = 3.14159265359f;
 static const float CLOUD_DISTANCE_FADE_START = 20000.0f;
 static const float CLOUD_DISTANCE_FADE_END = 30000.0f;
+static const int CLOUD_DEBUG_SHADED = 0;
+static const int CLOUD_DEBUG_OPACITY = 1;
+static const int CLOUD_DEBUG_SUN_TRANSMITTANCE = 2;
+static const int CLOUD_DEBUG_SUN_REFERENCE = 3;
+static const int CLOUD_DEBUG_DENSE_VIEW_REFERENCE = 4;
+static const int CLOUD_REFERENCE_LIGHT_STEPS = 128;
+static const int CLOUD_DEBUG_PLANET_SHADOW = 5;
+static const int CLOUD_DEBUG_CLOUD_ONLY = 6;
+static const int CLOUD_DEBUG_INTEGRATION_A = 7;
+static const int CLOUD_DEBUG_INTEGRATION_B = 8;
+static const int CLOUD_DEBUG_INTEGRATION_C = 9;
+static const int CLOUD_DEBUG_INTEGRATION_D = 10;
 
 float3 GetCloudWindOffset(VolumetricCloudData cloud, float time)
 {
@@ -48,7 +66,8 @@ float GetCloudDistanceWeight(float viewDistance)
 bool IntersectSphere(float3 rayOrigin, float3 rayDir, float sphereRadius, out float t0, out float t1)
 {
     float b = dot(rayOrigin, rayDir);
-    float c = dot(rayOrigin, rayOrigin) - sphereRadius * sphereRadius;
+    float radius = length(rayOrigin);
+    float c = (radius - sphereRadius) * (radius + sphereRadius);
     float d = b * b - c;
     if (d < 0.0f) { t0 = -1.0f; t1 = -1.0f; return false; }
     float sqrtD = sqrt(d);
@@ -159,13 +178,13 @@ float SampleCloudDensity(
 
 float2 ComputeCloudSunTransmittance(
     float3 pos, float3 sunDir, float planetRadius, float layerBottom, float layerTop, float extinctionCoeff,
-    VolumetricCloudData cloud, float3 windOffset, float time,
-    Texture3D<float4> baseShapeTex, Texture2D<float4> weatherMapTex, SamplerState smp)
+    VolumetricCloudData cloud, float3 windOffset, float time, int maxLightSteps, float coneSlope, bool includePlanetShadow,
+    Texture3D<float4> baseShapeTex, Texture2D<float4> weatherMapTex, SamplerState smp, float referenceStepMeters)
 {
     const float MULTIPLE_EXTINCTION_SCALE = 0.5f;
 
     float groundHitDistance;
-    if (GetPlanetGroundHitDistance(pos, sunDir, planetRadius, groundHitDistance))
+    if (includePlanetShadow && GetPlanetGroundHitDistance(pos, sunDir, planetRadius, groundHitDistance))
         return float2(0.0f, 0.0f);
 
     float tTop0, tTop1;
@@ -188,38 +207,95 @@ float2 ComputeCloudSunTransmittance(
     float pathLength = firstLength + (tTop1 - secondStart);
     if (pathLength <= 0.0f || extinctionCoeff <= 0.0f) return float2(1.0f, 1.0f);
 
-    const float TARGET_LIGHT_STEP_LENGTH = 600.0f;
-    const int MIN_LIGHT_STEPS = 2;
-    const int MAX_LIGHT_STEPS = 4;
-    int lightSteps = clamp(int(ceil(pathLength / TARGET_LIGHT_STEP_LENGTH)), MIN_LIGHT_STEPS, MAX_LIGHT_STEPS);
-    float opticalDepth = 0.0f;
-    for (int j = 0; j < lightSteps; ++j)
+    const int lightSteps = max(maxLightSteps, 2);
+    float3 coneRight = float3(0.0f, 0.0f, 0.0f);
+    float3 coneUp = float3(0.0f, 0.0f, 0.0f);
+    if (coneSlope > 0.0f)
     {
-        float u0 = float(j) / float(lightSteps);
-        float u1 = float(j + 1) / float(lightSteps);
-        float s0 = pathLength * u0 * u0;
-        float s1 = pathLength * u1 * u1;
-        float s = (s0 + s1) * 0.5f;
-        float t = s < firstLength ? tStart + s : secondStart + (s - firstLength);
-        float3 lightPos = pos + sunDir * t;
-        float density = SampleCloudDensity(
-            lightPos, layerBottom, layerTop, cloud, windOffset, time, baseShapeTex, weatherMapTex, smp, 0.0f);
-        opticalDepth += density * extinctionCoeff * (s1 - s0);
-        if (opticalDepth * MULTIPLE_EXTINCTION_SCALE >= 8.0f)
-            return float2(0.0f, 0.0f);
+        const float3 axis = abs(sunDir.y) < 0.95f ? float3(0, 1, 0) : float3(1, 0, 0);
+        coneRight = normalize(cross(sunDir, axis));
+        coneUp = cross(coneRight, sunDir);
+    }
+    float opticalDepth = 0.0f;
+    // Keep samples within each continuous shell interval.
+    for (int segment = 0; segment < 2; ++segment)
+    {
+        const float segmentStart = segment == 0 ? tStart : secondStart;
+        const float segmentLength = segment == 0 ? firstLength : tTop1 - secondStart;
+        if (segmentLength <= 0.0f) continue;
+        const bool fixedStep = referenceStepMeters > 0.0f;
+        const int segmentSteps = fixedStep ? int(ceil(segmentLength / max(referenceStepMeters, 1.0f))) : lightSteps;
+        [loop]
+        for (int j = 0; j < segmentSteps; ++j)
+        {
+            float u0 = float(j) / float(lightSteps);
+            float u1 = float(j + 1) / float(lightSteps);
+            float s0 = segmentLength * u0 * u0;
+            float s1 = segmentLength * u1 * u1;
+            if (fixedStep)
+            {
+                s0 = float(j) * referenceStepMeters;
+                s1 = min(float(j + 1) * referenceStepMeters, segmentLength);
+            }
+            float s = (s0 + s1) * 0.5f;
+            float t = segmentStart + s;
+            float3 lightPos = pos + sunDir * t;
+            if (coneSlope > 0.0f)
+            {
+                float sinAngle, cosAngle;
+                sincos(float(j) * 2.39996323f, sinAngle, cosAngle);
+                const float radius = min(t * coneSlope, 300.0f) * sqrt((u0 + u1) * 0.5f);
+                lightPos += radius * (cosAngle * coneRight + sinAngle * coneUp);
+            }
+            float density = SampleCloudDensity(
+                lightPos, layerBottom, layerTop, cloud, windOffset, time, baseShapeTex, weatherMapTex, smp, 0.0f);
+            opticalDepth += density * extinctionCoeff * (s1 - s0);
+            if (opticalDepth * MULTIPLE_EXTINCTION_SCALE >= 8.0f)
+                return float2(0.0f, 0.0f);
+        }
+
     }
 
     // x: 단일 산란용 투과율, y: 다중 산란 근사용 투과율
     return exp(-opticalDepth * float2(1.0f, MULTIPLE_EXTINCTION_SCALE));
 }
 
+#ifdef BAM_CLOUD_SUN_CACHE_LOOKUP
+float LookupCloudSunCache(float3 worldPosition, SamplerState smp, out float opticalDepth)
+{
+    opticalDepth = 0.0f;
+    if (SunCache.CenterAndEnabled.w == 0.0f) return 0.0f;
+
+    const float3 offset = worldPosition - SunCache.CenterAndEnabled.xyz;
+    const float3 uvw = float3(dot(offset, SunCache.RightAndWidth.xyz) / SunCache.RightAndWidth.w,
+        dot(offset, SunCache.UpAndHeight.xyz) / SunCache.UpAndHeight.w,
+        dot(offset, SunCache.DepthAndLength.xyz) / SunCache.DepthAndLength.w) + 0.5f;
+    const float3 edgeTexels = min(uvw, 1.0f - uvw) *
+        float3(CLOUD_SUN_CACHE_WIDTH, CLOUD_SUN_CACHE_HEIGHT, CLOUD_SUN_CACHE_SLICES - 1u);
+    const float weight = smoothstep(0.0f, 2.0f, min(edgeTexels.x, min(edgeTexels.y, edgeTexels.z)));
+    if (weight <= 0.0f) return 0.0f;
+
+    const float slice = uvw.z * float(CLOUD_SUN_CACHE_SLICES - 1u);
+    const float first = floor(slice);
+    const float second = min(first + 1.0f, float(CLOUD_SUN_CACHE_SLICES - 1u));
+    const float row = clamp(uvw.y * float(CLOUD_SUN_CACHE_HEIGHT), 0.5f, float(CLOUD_SUN_CACHE_HEIGHT) - 0.5f);
+    const float x = clamp(uvw.x, 0.5f / CLOUD_SUN_CACHE_WIDTH, 1.0f - 0.5f / CLOUD_SUN_CACHE_WIDTH);
+    const float scale = 1.0f / float(CLOUD_SUN_CACHE_HEIGHT * CLOUD_SUN_CACHE_SLICES);
+    const float a = CloudSunCache.SampleLevel(smp, float2(x, (row + first * CLOUD_SUN_CACHE_HEIGHT) * scale), 0);
+    const float b = CloudSunCache.SampleLevel(smp, float2(x, (row + second * CLOUD_SUN_CACHE_HEIGHT) * scale), 0);
+    opticalDepth = lerp(a, b, frac(slice));
+    return weight;
+}
+#endif
+
 // ── 언리얼 엔진 규격의 볼류메트릭 클라우드 레이마칭 ──
 float4 RenderCloudLayer(
     float3 rayOrigin, float3 rayDir, float3 sunDir, float3 sunColor, float sunIntensity, float3 ambientRadiance,
     float3 moonDir, float3 moonRadiance, float time, float planetRadius, VolumetricCloudData cloud, float jitter,
-    bool hitPlanet, float tPlanet0,
+    bool hitPlanet, float tPlanet0, int debugView, bool trackDistance, out float cloudDistance,
     Texture3D<float4> baseShapeTex, Texture2D<float4> weatherMapTex, SamplerState smp)
 {
+    cloudDistance = 0.0f;
     if (cloud.EnableClouds == 0u || cloud.CloudCoverage <= 0.0f || cloud.CloudDensity <= 0.0f ||
         cloud.LayerHeight <= 0.0f || cloud.TracingMaxDistance <= 0.0f)
     {
@@ -267,10 +343,23 @@ float4 RenderCloudLayer(
     int minSteps = int(lerp(24.0f, 16.0f, distanceFactor));
     const float TARGET_STEP_LENGTH = lerp(60.0f, 150.0f, distanceFactor);
     float rayLength = tEnd - tStart;
-    int marchSteps = clamp(int(ceil(rayLength / TARGET_STEP_LENGTH)), minSteps, maxSteps);
+    int baseSteps = clamp(int(ceil(rayLength / TARGET_STEP_LENGTH)), minSteps, maxSteps);
+    const bool denseViewSampling = cloud.ViewRaySampleMultiplier > 1;
+    const bool debugDenseView = debugView == CLOUD_DEBUG_DENSE_VIEW_REFERENCE;
+    int marchSteps = baseSteps * (denseViewSampling ? 2 : 1) * (debugDenseView ? 2 : 1);
     float stepSize = rayLength / float(marchSteps);
+    const bool integrationDebug = debugView >= CLOUD_DEBUG_INTEGRATION_A && debugView <= CLOUD_DEBUG_INTEGRATION_D;
+    const bool referenceView = debugView == CLOUD_DEBUG_INTEGRATION_B || debugView == CLOUD_DEBUG_INTEGRATION_D;
+    const bool referenceLight = debugView == CLOUD_DEBUG_INTEGRATION_C || debugView == CLOUD_DEBUG_INTEGRATION_D;
+    if (referenceView)
+    {
+        stepSize = clamp(cloud.DebugViewStepMeters, 25.0f, 1000.0f);
+        marchSteps = int(ceil(rayLength / stepSize));
+    }
+    const float emptyStepSize = denseViewSampling || integrationDebug ? stepSize : stepSize * 1.5f;
     // 한 스텝이 디테일 타일 크기에 가까워지면 미세한 밀도 변화를 해상할 수 없다.
-    float detailTileStep = stepSize * cloud.DetailScale;
+    // Keep the detail filter comparable when changing the sample count.
+    float detailTileStep = (rayLength / float(baseSteps)) * cloud.DetailScale;
     float stepDetailWeight = 1.0f - smoothstep(0.5f, 1.0f, detailTileStep);
     float cosAngle = dot(rayDir, sunDir);
     float phase = lerp(HenyeyGreensteinPhase(cosAngle, 0.76f), HenyeyGreensteinPhase(cosAngle, -0.2f), 0.30f);
@@ -284,31 +373,84 @@ float4 RenderCloudLayer(
     const bool moonEnabled = any(moonLight > 0.0001f);
     float extinctionCoeff = max(cloud.ExtinctionFactor, 0.0f) * 0.004f;
     float3 windOffset = GetCloudWindOffset(cloud, time);
+    const bool debugReference = debugView == CLOUD_DEBUG_SUN_REFERENCE || debugDenseView || debugView == CLOUD_DEBUG_CLOUD_ONLY;
+    const int sunMaxSteps = debugReference ? CLOUD_REFERENCE_LIGHT_STEPS : cloud.SunTransmittanceMaxSteps;
+    const float coneSlope = debugReference || integrationDebug ? 0.0f : tan(radians(cloud.SunShadowConeAngle));
+    const float lightStepMeters = referenceLight ? clamp(cloud.DebugLightStepMeters, 25.0f, 1000.0f) : 0.0f;
     // 3. Space-Skipping 레이마칭 루프
-    float currentT = tStart + jitter * stepSize;
+    float currentT = integrationDebug ? tStart : tStart + jitter * stepSize;
+    [loop]
     for (int i = 0; i < marchSteps && currentT < tEnd; ++i)
     {
-        float3 pos = rayOrigin + rayDir * currentT;
-        float detailWeight = stepDetailWeight * (1.0f - smoothstep(12000.0f, CLOUD_DISTANCE_FADE_START, currentT));
-        float distanceWeight = GetCloudDistanceWeight(currentT);
+        const float integrationLength = integrationDebug ? min(stepSize, tEnd - currentT) : stepSize;
+        const float sampleT = integrationDebug ? currentT + 0.5f * integrationLength : currentT;
+        float3 pos = rayOrigin + rayDir * sampleT;
+        float detailWeight = stepDetailWeight * (1.0f - smoothstep(12000.0f, CLOUD_DISTANCE_FADE_START, sampleT));
         float sampleDensity = SampleCloudDensity(
             pos, layerBottom, layerTop, cloud, windOffset, time, baseShapeTex, weatherMapTex, smp, detailWeight);
-        sampleDensity *= distanceWeight;
-        // 빈 공간은 1.5배 보폭으로 건너뜀 (Space Skipping)
+        sampleDensity *= GetCloudDistanceWeight(sampleT);
         if (sampleDensity <= 0.001f)
         {
-            currentT += stepSize * 1.5f;
+            currentT += emptyStepSize;
             continue;
         }
-        // 태양광 투과 마칭 (경량 2~4 스텝)
-        float2 lightTransmittance = ComputeCloudSunTransmittance(
-            pos, sunDir, planetRadius, layerBottom, layerTop, extinctionCoeff,
-            cloud, windOffset, time, baseShapeTex, weatherMapTex, smp);
+        const float stepTransmittance = exp(-sampleDensity * extinctionCoeff * integrationLength);
+        const float stepOpacity = (1.0f - stepTransmittance) * transmittance;
+        if (trackDistance) cloudDistance += stepOpacity * sampleT;
+        transmittance *= stepTransmittance;
+        currentT += stepSize;
+        if (debugView == CLOUD_DEBUG_OPACITY)
+        {
+            if (transmittance < 0.01f) break;
+            continue;
+        }
+        // 광로 길이에 따라 태양광 투과 마칭 스텝 수를 정한다.
+        if (debugView == CLOUD_DEBUG_PLANET_SHADOW)
+        {
+            float groundDistance;
+            const float visibility = GetPlanetGroundHitDistance(pos, sunDir, planetRadius, groundDistance) ? 0.0f : 1.0f;
+            cloudScattering += visibility * stepOpacity;
+            if (transmittance < 0.01f) break;
+            continue;
+        }
+        float2 lightTransmittance;
+#ifdef BAM_CLOUD_SUN_CACHE_LOOKUP
+        float cachedOpticalDepth;
+        const float cacheWeight = LookupCloudSunCache(pos - float3(0.0f, planetRadius, 0.0f), smp, cachedOpticalDepth);
+        float2 cachedTransmittance = 0.0f;
+        if (cacheWeight > 0.0f)
+        {
+            float planetDistance;
+            if (!GetPlanetGroundHitDistance(pos, sunDir, planetRadius, planetDistance))
+                cachedTransmittance = exp(-cachedOpticalDepth * float2(1.0f, 0.5f));
+        }
+        [branch]
+        if (cacheWeight >= 1.0f)
+            lightTransmittance = cachedTransmittance;
+        else
+#endif
+        {
+            lightTransmittance = ComputeCloudSunTransmittance(
+                pos, sunDir, planetRadius, layerBottom, layerTop, extinctionCoeff,
+                cloud, windOffset, time, sunMaxSteps, coneSlope, debugView != CLOUD_DEBUG_CLOUD_ONLY,
+                baseShapeTex, weatherMapTex, smp, lightStepMeters);
+#ifdef BAM_CLOUD_SUN_CACHE_LOOKUP
+            lightTransmittance = lerp(lightTransmittance, cachedTransmittance, cacheWeight);
+#endif
+        }
+        if (debugView != CLOUD_DEBUG_SHADED)
+        {
+            cloudScattering += lightTransmittance.x * stepOpacity;
+            if (transmittance < (integrationDebug ? 0.00001f : 0.01f)) break;
+            continue;
+        }
         float powderSugar = 1.0f - exp(-sampleDensity * max(cloud.PowderExtinction, 0.0f) * 1.25f);
         float3 singleScattering = sunLight * (lightTransmittance.x * phase * (1.0f + powderSugar));
         float multipleWeight = MULTIPLE_SCATTERING_STRENGTH * (1.0f - lightTransmittance.x);
+        // The square root halves the optical depth of the diffuse multiple-scattering term.
+        const float softTransmittance = lerp(lightTransmittance.y, sqrt(lightTransmittance.y), cloud.MultipleScatteringSoftness);
         float3 multipleScattering = sunLight * cloud.CloudAlbedo *
-            (lightTransmittance.y * multiplePhase * multipleWeight);
+            (softTransmittance * multiplePhase * multipleWeight);
         // Local density approximates how much ambient light reaches the cloud interior.
         const float ambientVisibility = lerp(1.0f, rcp(1.0f + 2.0f * sampleDensity), cloud.AmbientOcclusionStrength);
         float3 stepLight = singleScattering + multipleScattering + ambientLight * ambientVisibility;
@@ -316,18 +458,15 @@ float4 RenderCloudLayer(
         {
             const float2 moonTransmittance = ComputeCloudSunTransmittance(
                 pos, moonDir, planetRadius, layerBottom, layerTop, extinctionCoeff,
-                cloud, windOffset, time, baseShapeTex, weatherMapTex, smp);
+                cloud, windOffset, time, 4, 0.0f, true, baseShapeTex, weatherMapTex, smp, 0.0f);
             stepLight += moonLight * moonTransmittance.x;
         }
-        float stepExtinction = sampleDensity * extinctionCoeff * stepSize;
-        float stepTransmittance = exp(-stepExtinction);
-        cloudScattering += stepLight * (1.0f - stepTransmittance) * transmittance;
-        transmittance *= stepTransmittance;
-        currentT += stepSize;
+        cloudScattering += stepLight * stepOpacity;
         if (transmittance < 0.01f) break;
     }
     float cloudAlpha = saturate(1.0f - transmittance);
     if (cloudAlpha <= 0.001f) return float4(0.0f, 0.0f, 0.0f, 0.0f);
+    if (trackDistance) cloudDistance /= cloudAlpha;
     float3 finalCloudColor = cloudScattering / cloudAlpha;
     return float4(finalCloudColor, cloudAlpha);
 }

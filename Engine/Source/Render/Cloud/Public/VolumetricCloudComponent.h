@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 
 #include "ComponentAnnotations.h"
 #include "Types.h"
@@ -29,7 +29,14 @@ namespace Engine
         float WeatherMapClearThreshold = 0.0f;
         float VerticalShapeStrength = 0.0f;
         float AmbientOcclusionStrength = 0.0f;
-        float _pad1[9] = { 0.0f };
+        int32 SunTransmittanceMaxSteps = 4;
+        int32 ViewRaySampleMultiplier = 1;
+        float MultipleScatteringSoftness = 0.0f;
+        float SunShadowConeAngle = 0.0f;
+        int32 CloudDebugView = 0;
+        float DebugViewStepMeters = 100.0f;
+        float DebugLightStepMeters = 100.0f;
+        float _pad1[2] = { 0.0f };
 
         bool operator==(const VolumetricCloudData&) const = default;
     };
@@ -38,6 +45,13 @@ namespace Engine
     static_assert(offsetof(VolumetricCloudData, WeatherMapClearThreshold) == 80);
     static_assert(offsetof(VolumetricCloudData, VerticalShapeStrength) == 84);
     static_assert(offsetof(VolumetricCloudData, AmbientOcclusionStrength) == 88);
+    static_assert(offsetof(VolumetricCloudData, SunTransmittanceMaxSteps) == 92);
+    static_assert(offsetof(VolumetricCloudData, ViewRaySampleMultiplier) == 96);
+    static_assert(offsetof(VolumetricCloudData, MultipleScatteringSoftness) == 100);
+    static_assert(offsetof(VolumetricCloudData, SunShadowConeAngle) == 104);
+    static_assert(offsetof(VolumetricCloudData, CloudDebugView) == 108);
+    static_assert(offsetof(VolumetricCloudData, DebugViewStepMeters) == 112);
+    static_assert(offsetof(VolumetricCloudData, DebugLightStepMeters) == 116);
 
     STRUCT(COMPONENT, DISPLAY_NAME("STRUCT_VOLUMETRIC_CLOUD"), CATEGORY("CATEGORY_RENDER"))
         struct VolumetricCloudComponent
@@ -57,6 +71,18 @@ namespace Engine
 
         PROPERTY(EDITABLE, ALLOW_MISSING, CATEGORY("CATEGORY_LAYER_PLACEMENT"), DISPLAY_NAME("PROP_CLOUD_TRACING_MAX_DISTANCE"))
         f32 TracingMaxDistance = 50000.0f; // 최대 추적 거리 (50km)
+
+        PROPERTY(EDITABLE, ALLOW_MISSING, RANGE(1, 2), CATEGORY("CATEGORY_LAYER_PLACEMENT"), DISPLAY_NAME("PROP_CLOUD_VIEW_RAY_SAMPLE_MULTIPLIER"))
+        int32 ViewRaySampleMultiplier = 1;
+
+        PROPERTY(EDITABLE, ALLOW_MISSING, RANGE(0, 2), CATEGORY("CATEGORY_LAYER_PLACEMENT"), DISPLAY_NAME("PROP_CLOUD_RENDER_PASS_MODE"))
+        int32 CloudRenderPassMode = 0; // Inline, full-resolution target, half-resolution target.
+
+        PROPERTY(EDITABLE, ALLOW_MISSING, CATEGORY("CATEGORY_LAYER_PLACEMENT"), DISPLAY_NAME("PROP_CLOUD_TEMPORAL_RECONSTRUCTION"))
+        bool EnableCloudTemporalReconstruction = false;
+
+        PROPERTY(EDITABLE, ALLOW_MISSING, CATEGORY("CATEGORY_LIGHTING"), DISPLAY_NAME("PROP_CLOUD_SUN_TRANSMITTANCE_CACHE"))
+        bool EnableCloudSunCache = false;
 
         // ── 뭉게구름 형태 및 스케일 ──
         PROPERTY(EDITABLE, ALLOW_MISSING, RANGE(0.0f, 1.0f), CATEGORY("CATEGORY_CLOUD_SHAPE"), DISPLAY_NAME("PROP_COVERAGE"))
@@ -108,6 +134,24 @@ namespace Engine
 
         PROPERTY(EDITABLE, ALLOW_MISSING, RANGE(0.0f, 1.0f, 0.01f), CATEGORY("CATEGORY_LIGHTING"), DISPLAY_NAME("PROP_CLOUD_AMBIENT_OCCLUSION"))
         f32 AmbientOcclusionStrength = 0.0f;
+
+        PROPERTY(EDITABLE, ALLOW_MISSING, RANGE(0.0f, 1.0f, 0.01f), CATEGORY("CATEGORY_LIGHTING"), DISPLAY_NAME("PROP_CLOUD_MULTIPLE_SCATTERING_SOFTNESS"))
+        f32 MultipleScatteringSoftness = 0.0f;
+
+        PROPERTY(EDITABLE, ALLOW_MISSING, RANGE(4, 8), CATEGORY("CATEGORY_LIGHTING"), DISPLAY_NAME("PROP_CLOUD_SUN_TRANSMITTANCE_MAX_STEPS"))
+        int32 SunTransmittanceMaxSteps = 4;
+
+        PROPERTY(EDITABLE, ALLOW_MISSING, RANGE(0.0f, 3.0f, 0.1f), CATEGORY("CATEGORY_LIGHTING"), DISPLAY_NAME("PROP_CLOUD_SUN_SHADOW_CONE_ANGLE"))
+        f32 SunShadowConeAngle = 0.0f;
+
+        PROPERTY(EDITABLE, ALLOW_MISSING, RANGE(0, 10), CATEGORY("CATEGORY_LIGHTING"), DISPLAY_NAME("PROP_CLOUD_DEBUG_VIEW"))
+        int32 CloudDebugView = 0;
+
+        PROPERTY(EDITABLE, ALLOW_MISSING, RANGE(25.0f, 1000.0f), CATEGORY("CATEGORY_LIGHTING"), DISPLAY_NAME("PROP_CLOUD_DEBUG_VIEW_STEP"))
+        f32 DebugViewStepMeters = 100.0f;
+
+        PROPERTY(EDITABLE, ALLOW_MISSING, RANGE(25.0f, 1000.0f), CATEGORY("CATEGORY_LIGHTING"), DISPLAY_NAME("PROP_CLOUD_DEBUG_LIGHT_STEP"))
+        f32 DebugLightStepMeters = 100.0f;
 
         PROPERTY(EDITABLE, ALLOW_MISSING, CATEGORY("CATEGORY_LIGHTING"), DISPLAY_NAME("PROP_CAST_CLOUD_SHADOWS"))
         bool CastCloudShadows = false;

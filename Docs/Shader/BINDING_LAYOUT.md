@@ -188,6 +188,17 @@ rootParams[13].InitAsDescriptorTable(1, &bindlessBufferRange, D3D12_SHADER_VISIB
 
 `VerticalShapeStrength`와 `AmbientOcclusionStrength`는 구름 블록의 오프셋 84·88에 있다. `SkyAtmosphereData` 전체에서는 212·216이다. 상하 굴곡은 공통 밀도에서 평가하며 내부 차광은 화면·동적 IBL의 산란에 적용한다.
 
+`SunTransmittanceMaxSteps`는 구름 블록 오프셋 92의 32비트 정수다. `SkyAtmosphereData` 전체에서는 220이며 화면·동적 IBL의 태양 방향 투과율 계산에 사용한다.
+
+
+`ViewRaySampleMultiplier`는 구름 블록 오프셋 96의 32비트 정수다. `SkyAtmosphereData` 전체에서는 224이며 화면·동적 IBL의 시선 방향 레이마칭에 사용한다.
+
+`MultipleScatteringSoftness`는 구름 블록 오프셋 100의 `float`다. `SkyAtmosphereData` 전체에서는 228이며 화면·동적 IBL의 태양 다중 산란에 사용한다.
+
+`SunShadowConeAngle`과 `CloudDebugView`는 구름 블록 오프셋 104(`float`)·108(`int`)에 있다. `SkyAtmosphereData` 전체에서는 232·236이다. IBL은 화면 진단 모드를 0으로 정규화한 값을 사용한다.
+
+`DebugViewStepMeters`·`DebugLightStepMeters`는 기존 패딩의 오프셋 112·116(`float`)을 사용한다. 구름 블록은 128바이트 그대로다. 화면 진단 7~10의 시선/광원 고정 간격에 사용하며 IBL에서는 둘 다 기본값 100으로 정규화해 진단 설정 변경이 캡처 갱신을 유발하지 않게 한다.
+
 DX12는 큐브 SRV를 `TextureCube`, 큐브 UAV를 선택한 밉의 `Texture2DArray`로 바인딩한다. 캡처는 구름이 비활성화된 경우에도 `BindSampler`로 Compute 샘플러 테이블을 설정한다. `BindTextureSampler`는 Compute 파이프라인이 활성일 때 Compute 샘플러 테이블에도 값을 설정한다. 기존 2D Compute 텍스처의 기본 mip는 0이다.
 
 ### Sky-View LUT 바인딩 (D3D12 전용)
@@ -201,6 +212,25 @@ DX12는 큐브 SRV를 `TextureCube`, 큐브 UAV를 선택한 밉의 `Texture2DAr
 | `t14, space3`, `s0, space3` | `atmosphereSkyPS` | ForwardOpaque에서 읽는 Sky-View LUT와 픽셀 전용 패스 샘플러 |
 
 Compute는 생성 뒤 입력 SRV와 출력 UAV를 해제한다. 조명 패스에서 `t14`는 AO·반사용이며 Sky-View 결과는 ForwardOpaque에서 바인딩한다.
+
+구름이 활성일 때는 하늘 대기의 `EnableSkyViewLutWithClouds`가 켜지고 해당 프레임의 구름 타깃이 준비된 경우에만 열린 하늘에서 LUT를 사용한다. `UseSkyViewLut`와 `CloudTargetDivisor`는 두 SRV의 준비 상태에 맞춰 같은 화면 상수 버퍼에 기록한다. 바인딩과 버퍼 레이아웃은 동일하다.
+
+### 화면 구름 추적 (D3D12 전용)
+
+| 레지스터 | 셰이더 | 내용 |
+| --- | --- | --- |
+| `b0, space0` | `cloudTraceCS` | 월드 광선 복원에 쓰는 `CommonData`. ForwardOpaque와 같은 카메라 행렬을 사용한다. |
+| `b0, space3` | `cloudTraceCS` | 176바이트 `CloudTraceParams`. 이전 실제 뷰 투영 행렬(0), 이전 카메라 위치와 유효 플래그(64/76), 바람 이동과 패딩(80/92), 뷰 해상도 역수와 제수 및 이력 기록 플래그(96/104/108), 태양광 캐시 좌표(112). |
+| `b1, space3` | `cloudTraceCS`, `atmosphereSkyPS` | 기존 304바이트 `SkyAtmosphereData`. 오프셋 124의 `CloudTargetDivisor`는 화면 합성에만 사용한다. 0은 기존 경로, 1은 원본 크기, 2는 가로·세로 절반 크기다. |
+| `t0`, `t1`, `s0, space1` | `cloudTraceCS` | 기존 형상 노이즈와 웨더 맵, 구름 샘플러. |
+| `u2, space3` → `t22, space3` | `cloudTraceCS` → `atmosphereSkyPS` | 뷰별 RGBA16F. RGB는 불투명도가 곱해진 HDR 산란광, A는 불투명도다. Compute가 UAV를 해제한 뒤 ForwardOpaque가 SRV로 읽는다. 절반 모드는 `s0, space3`으로 선형 확대한다. |
+| `t20`·`t21, space3` | `cloudTraceCS` | 직전 산란광/불투명도(RGBA16F)와 대표 거리(R32F). 유효한 시간 복원 이력이 있는 프레임에만 바인딩한다. |
+| `u3, space3` | `cloudTraceCS` | 시간 복원 시 현재 대표 거리를 R32F에 기록한다. 색과 거리 각각 두 타깃을 교대하므로 같은 텍스처를 SRV와 UAV에 동시에 묶지 않는다. |
+| `b0, space0`, `b0`·`b1, space3` | `cloudSunCacheCS` | 공용 카메라/시간, `CloudSunCacheData` 64바이트(중심과 활성 여부, 단위 축 3개와 축별 길이), 공용 하늘·구름 설정. |
+| `t0`·`t1`·`s0, space1` | `cloudSunCacheCS` | 구름 형상 및 웨더 입력. GPU에 준비된 기존 텍스처를 사용한다. |
+| `u2, space3` → `t23, space3` | `cloudSunCacheCS` → `cloudTraceCS` | 태양 방향 누적 광학 깊이. R32F 256×6144에 256×64 슬라이스 96개를 쌓는다. 생성 성공 시에만 조회하고, C++는 추적 후 캐시 SRV를 해제한다. |
+
+Lighting의 Compute 명령이 출력에 성공하면 해당 프레임의 ForwardOpaque에만 바인딩한다. 빌드나 리소스 준비 실패 시 제수 0의 기존 경로를 사용한다. 아틀라스나 IBL 캡처에는 화면 타깃을 묶지 않는다.
 
 ### Aerial Perspective 바인딩 (D3D12 전용)
 

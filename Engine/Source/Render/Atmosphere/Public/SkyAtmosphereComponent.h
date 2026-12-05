@@ -23,7 +23,7 @@ namespace Engine
         uint32 UseTransmittanceLut = 0u;
         uint32 UseMultipleScatteringLut = 0u;
         uint32 UseSkyViewLut = 0u;
-        float _pad4 = 0.0f;
+        uint32 CloudTargetDivisor = 0u;
 
         // ── 볼류메트릭 클라우드 데이터 (128바이트) ──
         VolumetricCloudData Cloud{};
@@ -37,6 +37,7 @@ namespace Engine
     static_assert(offsetof(SkyAtmosphereData, UseTransmittanceLut) == 112);
     static_assert(offsetof(SkyAtmosphereData, UseMultipleScatteringLut) == 116);
     static_assert(offsetof(SkyAtmosphereData, UseSkyViewLut) == 120);
+    static_assert(offsetof(SkyAtmosphereData, CloudTargetDivisor) == 124);
     static_assert(offsetof(SkyAtmosphereData, Cloud) == 128, "SkyAtmosphereData::Cloud offset must be 128 bytes");
     static_assert(offsetof(SkyAtmosphereData, MoonDirection) == 256 && offsetof(SkyAtmosphereData, MoonAngularRadius) == 268);
     static_assert(offsetof(SkyAtmosphereData, MoonTangent) == 272 && offsetof(SkyAtmosphereData, MoonDiscIntensity) == 284);
@@ -78,6 +79,10 @@ namespace Engine
         PROPERTY(EDITABLE, ALLOW_MISSING, CATEGORY("CATEGORY_ATMOSPHERE"),
             DISPLAY_NAME("PROP_USE_ATMOSPHERE_SKY_VIEW_LUT"), EDITCONDITION(EnableTransmittanceLut))
         bool EnableSkyViewLut = true;
+
+        PROPERTY(EDITABLE, ALLOW_MISSING, CATEGORY("CATEGORY_ATMOSPHERE"),
+            DISPLAY_NAME("PROP_USE_ATMOSPHERE_SKY_VIEW_LUT_WITH_CLOUDS"), EDITCONDITION(EnableSkyViewLut))
+        bool EnableSkyViewLutWithClouds = false;
 
         PROPERTY(EDITABLE, ALLOW_MISSING, CATEGORY("CATEGORY_ATMOSPHERE"),
             DISPLAY_NAME("PROP_ENABLE_AERIAL_PERSPECTIVE"), EDITCONDITION(EnableTransmittanceLut))

@@ -10,26 +10,38 @@ namespace
 {
     using CloudTextureFactory = Engine::Texture* (*)(Engine::RHI* rhi, const std::wstring& key);
 
-    Engine::ResourceHandle<Engine::Texture> GetOrCreateCloudTexture(const std::wstring& key, CloudTextureFactory create, bool& attempted)
+    Engine::ResourceHandle<Engine::Texture> GetOrCreateCloudTexture(const std::wstring& key, CloudTextureFactory create,
+        std::filesystem::path& failedPath)
     {
         auto& resources = Engine::ResourceManager::Get();
         auto handle = resources.GetResourceHandle<Engine::Texture>(key);
-        if (handle.IsValid() || attempted) return handle;
+        if (handle.IsValid())
+        {
+            failedPath.clear();
+            return handle;
+        }
 
-        // 실패해도 매 프레임 다시 시도하지 않는다.
-        attempted = true;
+        // 성공한 핸들은 프로젝트 전환에서 해제될 수 있다. 같은 경로의 실제 실패만 반복하지 않는다.
+        const auto path = Engine::PlatformPath::ResolveUri(key);
+        if (!failedPath.empty() && path == failedPath) return {};
         std::error_code error;
-        if (std::filesystem::is_regular_file(Engine::PlatformPath::ResolveUri(key), error))
+        if (std::filesystem::is_regular_file(path, error))
         {
             handle = Engine::ResourceHandle<Engine::Texture>(resources.LoadFile(key));
-            if (handle.IsValid()) return handle;
+            if (handle.IsValid())
+            {
+                failedPath.clear();
+                return handle;
+            }
         }
 
         auto* rhi = Engine::Renderer::IsCreated() ? Engine::Renderer::Get().GetRHI() : nullptr;
         auto* texture = rhi ? create(rhi, key) : nullptr;
         if (!texture)
         {
-            ENGINE_LOG_ERROR("Cloud texture could not be created: {}", Engine::Unicode::WideToUtf8(key));
+            failedPath = path;
+            ENGINE_LOG_ERROR("Cloud texture could not be created: {} ({})", Engine::Unicode::WideToUtf8(key),
+                Engine::Unicode::WideToUtf8(path.wstring()));
             return {};
         }
 
@@ -37,7 +49,16 @@ namespace
         handle = resources.AddResource<Engine::Texture>(key, texture);
 
         if (handle.IsValid())
+        {
+            failedPath.clear();
             resources.SaveToBinaryFile(handle.Get(), key);
+        }
+        else
+        {
+            failedPath = path;
+            ENGINE_LOG_ERROR("Cloud texture could not be registered: {} ({})", Engine::Unicode::WideToUtf8(key),
+                Engine::Unicode::WideToUtf8(path.wstring()));
+        }
 
         return handle;
     }
@@ -47,12 +68,12 @@ bool Engine::CloudResources::Prepare()
 {
     if (!ResourceManager::IsCreated()) return false;
 
-    static bool s_BaseShapeAttempted = false;
-    static bool s_WeatherMapAttempted = false;
+    static std::filesystem::path s_BaseShapeFailedPath;
+    static std::filesystem::path s_WeatherMapFailedPath;
     const auto baseShape = GetOrCreateCloudTexture(BaseShapeKey,
-        [](RHI* rhi, const std::wstring& key) { return CloudTextureGenerator::CreateBaseShapeTexture(rhi, key); }, s_BaseShapeAttempted);
+        [](RHI* rhi, const std::wstring& key) { return CloudTextureGenerator::CreateBaseShapeTexture(rhi, key); }, s_BaseShapeFailedPath);
     const auto weatherMap = GetOrCreateCloudTexture(WeatherMapKey,
-        [](RHI* rhi, const std::wstring& key) { return CloudTextureGenerator::CreateWeatherMapTexture(rhi, key); }, s_WeatherMapAttempted);
+        [](RHI* rhi, const std::wstring& key) { return CloudTextureGenerator::CreateWeatherMapTexture(rhi, key); }, s_WeatherMapFailedPath);
     if (!baseShape.IsValid() || !weatherMap.IsValid()) return false;
 
     auto& resources = ResourceManager::Get();

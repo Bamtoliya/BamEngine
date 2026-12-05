@@ -292,6 +292,16 @@ namespace
         cloud.WeatherMapClearThreshold = 0.55f;
         cloud.VerticalShapeStrength = 0.65f;
         cloud.AmbientOcclusionStrength = 0.45f;
+        cloud.SunTransmittanceMaxSteps = 8;
+        cloud.ViewRaySampleMultiplier = 2;
+        cloud.CloudRenderPassMode = 2;
+        cloud.EnableCloudTemporalReconstruction = true;
+        cloud.EnableCloudSunCache = true;
+        cloud.MultipleScatteringSoftness = 0.65f;
+        cloud.SunShadowConeAngle = 1.5f;
+        cloud.CloudDebugView = 10;
+        cloud.DebugViewStepMeters = 50.0f;
+        cloud.DebugLightStepMeters = 25.0f;
         cloud.WindDirection = glm::vec3(0.7f, 0.0f, 0.7f);
         cloud.WindSpeed = 14.5f;
         cloud.CloudAlbedo = glm::vec3(0.92f, 0.92f, 0.96f);
@@ -385,6 +395,12 @@ namespace
             std::abs(resCloud->WeatherMapClearThreshold - 0.55f) > 1.0e-4f ||
             std::abs(resCloud->VerticalShapeStrength - 0.65f) > 1.0e-4f ||
             std::abs(resCloud->AmbientOcclusionStrength - 0.45f) > 1.0e-4f ||
+            resCloud->SunTransmittanceMaxSteps != 8 ||
+            resCloud->ViewRaySampleMultiplier != 2 || resCloud->CloudRenderPassMode != 2 ||
+            !resCloud->EnableCloudTemporalReconstruction || !resCloud->EnableCloudSunCache ||
+            std::abs(resCloud->MultipleScatteringSoftness - 0.65f) > 1.0e-4f ||
+            resCloud->SunShadowConeAngle != 1.5f || resCloud->CloudDebugView != 10 ||
+            resCloud->DebugViewStepMeters != 50.0f || resCloud->DebugLightStepMeters != 25.0f ||
             std::abs(resCloud->WindSpeed - 14.5f) > 1.0e-4f ||
             !resCloud->CastCloudShadows || std::abs(resCloud->CloudShadowStrength - 0.4f) > 1.0e-4f ||
             std::abs(resCloud->CloudShadowScale - 1.5f) > 1.0e-4f ||
@@ -556,7 +572,11 @@ namespace
             restored->FindEntityById(2001ULL)->GetEntityHandle());
         if (!cloud || !cloud->IsEnabled || cloud->CastCloudShadows || cloud->CloudCoverage != 0.25f || cloud->CloudDensity != 0.5f ||
             cloud->WindSpeed != 12.5f || cloud->LayerBottomAltitude != 3000.0f || cloud->DetailErosionStrength != 1.0f ||
-            cloud->WeatherMapClearThreshold != 0.0f || cloud->VerticalShapeStrength != 0.0f || cloud->AmbientOcclusionStrength != 0.0f)
+            cloud->WeatherMapClearThreshold != 0.0f || cloud->VerticalShapeStrength != 0.0f || cloud->AmbientOcclusionStrength != 0.0f ||
+            cloud->SunTransmittanceMaxSteps != 4 || cloud->ViewRaySampleMultiplier != 1 || cloud->MultipleScatteringSoftness != 0.0f ||
+            cloud->SunShadowConeAngle != 0.0f || cloud->CloudDebugView != 0 || cloud->CloudRenderPassMode != 0 ||
+            cloud->EnableCloudTemporalReconstruction || cloud->EnableCloudSunCache ||
+            cloud->DebugViewStepMeters != 100.0f || cloud->DebugLightStepMeters != 100.0f)
             return Fail("Migrated cloud settings changed.");
 
         // 다시 저장하면 이전 필드가 남지 않고 그대로 복원된다.
@@ -593,6 +613,7 @@ namespace
         sky.EnableTransmittanceLut = false;
         sky.EnableMultipleScatteringLut = false;
         sky.EnableSkyViewLut = false;
+        sky.EnableSkyViewLutWithClouds = true;
         sky.EnableAerialPerspective = true;
         sky.EnableDynamicSkyIBL = true;
         sky.DynamicIBLUpdateThresholdDeg = 2.5f;
@@ -635,7 +656,8 @@ namespace
         if (!restoredLight || restoredLight->AtmosphereRole != Engine::EAtmosphereLightRole::Moon)
             return Fail("The atmosphere light role was not restored.");
         if (!restoredSky || restoredSky->EnableTransmittanceLut || restoredSky->EnableMultipleScatteringLut ||
-            restoredSky->EnableSkyViewLut || !restoredSky->EnableAerialPerspective || !restoredSky->EnableDynamicSkyIBL ||
+            restoredSky->EnableSkyViewLut || !restoredSky->EnableSkyViewLutWithClouds ||
+            !restoredSky->EnableAerialPerspective || !restoredSky->EnableDynamicSkyIBL ||
             restoredSky->DynamicIBLUpdateThresholdDeg != 2.5f)
             return Fail("Sky IBL controls were not restored.");
 
@@ -646,6 +668,7 @@ namespace
 
         for (const auto* key : { "\"EnableDynamicSkyIBL\"", "\"DynamicIBLUpdateThresholdDeg\"", "\"AtmosphereRole\"",
             "\"EnableTransmittanceLut\"", "\"EnableMultipleScatteringLut\"", "\"EnableSkyViewLut\"", "\"EnableAerialPerspective\"",
+            "\"EnableSkyViewLutWithClouds\"",
             "\"MoonOrbitOffsetHours\"", "\"MoonOrbitTilt\"", "\"MoonPhase\"", "\"MoonAngularRadius\"",
             "\"MoonDiscIntensity\"", "\"MoonHaloRadius\"", "\"MoonHaloIntensity\"" })
         {
@@ -666,7 +689,8 @@ namespace
         if (!restoredLight || restoredLight->AtmosphereRole != Engine::EAtmosphereLightRole::Automatic)
             return Fail("Legacy directional lights must default to automatic atmosphere selection.");
         if (!restoredSky || !restoredSky->EnableTransmittanceLut || !restoredSky->EnableMultipleScatteringLut ||
-            !restoredSky->EnableSkyViewLut || restoredSky->EnableAerialPerspective || restoredSky->EnableDynamicSkyIBL ||
+            !restoredSky->EnableSkyViewLut || restoredSky->EnableSkyViewLutWithClouds ||
+            restoredSky->EnableAerialPerspective || restoredSky->EnableDynamicSkyIBL ||
             restoredSky->DynamicIBLUpdateThresholdDeg != 1.0f)
             return Fail("Legacy sky must default to atmosphere LUTs on and dynamic IBL off.");
         if (restoredSky->MoonOrbitOffsetHours != 12.0f || restoredSky->MoonOrbitTilt != 0.0f || restoredSky->MoonPhase != 0.5f ||

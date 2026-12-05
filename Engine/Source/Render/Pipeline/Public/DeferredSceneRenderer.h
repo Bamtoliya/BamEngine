@@ -13,6 +13,7 @@
 #include "ShadowLightAssignment.h"
 #include "TemporalHistory.h"
 #include "TemporalUpscaling.h"
+#include "VolumetricCloudComponent.h"
 #include <memory>
 #include <array>
 
@@ -197,9 +198,33 @@ private:
 
 	RHITexture* UpdateAtmosphereViewLut(AtmosphereViewLut& lut, bool aerial, RHI& rhi, RHIPipeline& pipeline, RHISampler& sampler,
 		const vec3& cameraPosition, const SkyAtmosphereData& skyData, RHITexture* transmittanceLut, RHITexture* multipleScatteringLut);
+	RHITexture* TraceCloudView(RHI& rhi, RHIPipeline& pipeline, RHISampler& sampler, const std::wstring& colorName,
+		const CameraBuffer& camera, const mat4& projection, const Scene* scene, double frameTime, const SkyAtmosphereData& skyData,
+		RHITexture& shape, RHITexture& weather, uint32 divisor, bool temporal, RHIPipeline* sunCachePipeline);
+
+	struct CloudTemporalState
+	{
+		TemporalHistory History;
+		std::array<std::wstring, 2> ColorTargets;
+		std::array<std::wstring, 2> DistanceTargets;
+		VolumetricCloudData Cloud{};
+		mat4 Projection{ 1.0f };
+		vec3 Forward{ 0.0f };
+		vec4 SunDirectionAndIntensity{ 0.0f };
+		vec4 MoonDirectionAndIntensity{ 0.0f };
+		vec4 SunColorAndSkyIntensity{ 0.0f };
+		vec3 MoonColor{ 0.0f };
+		double Time = 0.0;
+		bool SunCacheActive = false;
+	};
 
 	RHIPipeline* m_LightingPipeline = nullptr;
 	AtmosphereViewLut m_SkyViewLut;
+	std::wstring m_CloudTraceTargetName;
+	std::wstring m_CloudSunCacheTargetName;
+	CloudTemporalState m_CloudTemporal;
+	bool m_CloudTraceShaderMissing = false;
+	bool m_CloudSunCacheShaderMissing = false;
 	AtmosphereViewLut m_AerialPerspectiveLut;
 	bool m_SkyViewShaderMissing = false;
 	bool m_AerialPerspectiveShaderMissing = false;

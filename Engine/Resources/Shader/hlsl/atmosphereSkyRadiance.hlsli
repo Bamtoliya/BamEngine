@@ -9,6 +9,7 @@ Texture2D<float4> transmittanceLut      : register(t12, space3);
 Texture2D<float4> multipleScatteringLut : register(t13, space3);
 #ifndef BAM_ATMOSPHERE_COMPUTE
 Texture2D<float4> skyViewLut : register(t14, space3);
+Texture2D<float4> cloudRadianceTarget : register(t22, space3);
 SamplerState transmittanceSampler : register(s0, space3);
 #endif
 #endif
@@ -23,7 +24,7 @@ struct SkyAtmosphereData
     float SkyIntensity;     float SunSize;      float2 _pad3;
 
     float3 MoonColor;       float MoonIntensity;
-    uint UseTransmittanceLut; uint UseMultipleScatteringLut; uint UseSkyViewLut; float _pad4;
+    uint UseTransmittanceLut; uint UseMultipleScatteringLut; uint UseSkyViewLut; uint CloudTargetDivisor;
 
     VolumetricCloudData Cloud;
 
@@ -196,7 +197,8 @@ float3 AccumulateAtmosphere(float3 rayOrigin, float3 rayDir, float3 sunDir, floa
             {
                 float2 cloudLightTransmittance = ComputeCloudSunTransmittance(
                     samplePos, sunDir, PLANET_RADIUS, cloudLayerBottom, cloudLayerTop, cloudExtinctionCoeff,
-                    sky.Cloud, cloudWindOffset, time, baseShapeTex, weatherMapTex, cloudSampler);
+                    sky.Cloud, cloudWindOffset, time, sky.Cloud.SunTransmittanceMaxSteps, 0.0f, true,
+                    baseShapeTex, weatherMapTex, cloudSampler, 0.0f);
                 cloudSunTransmittance = lerp(1.0f, cloudLightTransmittance.x, GetCloudDistanceWeight(t));
             }
 #endif
@@ -283,6 +285,47 @@ float3 EvaluateMoon(float3 rayDir)
     return moonTint * (disc + halo * sky.MoonHaloIntensity * illuminated);
 }
 
+static const float3 NIGHT_SKY_COLOR = float3(0.012f, 0.018f, 0.030f);
+static const float3 TWILIGHT_BLUE = float3(0.029f, 0.043f, 0.105f);
+
+float AtmosphereTwilightWeight(float sinSunElevation)
+{
+    return (1.0f - smoothstep(sin(radians(-1.0f)), sin(radians(4.0f)), sinSunElevation)) *
+        smoothstep(sin(radians(-16.0f)), sin(radians(-5.0f)), sinSunElevation);
+}
+
+float3 AtmosphereTwilightColor(float3 rayDir, float3 localUp, float cosAngle)
+{
+    const float horizonGlow = 1.0f - smoothstep(0.02f, 0.38f, abs(dot(rayDir, localUp)));
+    const float sunwardGlow = smoothstep(0.1f, 0.9f, cosAngle);
+    return lerp(TWILIGHT_BLUE, float3(0.16f, 0.053f, 0.036f), horizonGlow * sunwardGlow);
+}
+
+float4 EvaluateAtmosphereClouds(float3 rayOrigin, float3 rayDir, float3 sunDir, float3 sunColor, float sunIntensity,
+    float skyIntensity, float time, float2 pixel, bool hitPlanet, float tPlanet0, int cloudDebugView,
+    bool trackDistance, out float cloudDistance)
+{
+    const float3 localUp = normalize(rayOrigin);
+    const float sinSunElevation = dot(sunDir, localUp);
+    const float twilightWeight = AtmosphereTwilightWeight(sinSunElevation);
+    const float3 twilightSky = AtmosphereTwilightColor(rayDir, localUp, dot(rayDir, sunDir));
+    const float cloudDayWeight = smoothstep(sin(radians(-5.0f)), sin(radians(7.0f)), sinSunElevation);
+    const float3 dayCloudAmbient = float3(0.38f, 0.46f, 0.60f) * 0.75f;
+    const float3 cloudTwilight = lerp(TWILIGHT_BLUE, twilightSky, 0.35f);
+    const float3 cloudAmbient = lerp(NIGHT_SKY_COLOR + twilightWeight * cloudTwilight, dayCloudAmbient, cloudDayWeight) * skyIntensity;
+    const float3 cloudSunTint = lerp(float3(0.56f, 0.20f, 0.10f), float3(1.0f, 1.0f, 1.0f),
+        smoothstep(sin(radians(-2.0f)), sin(radians(12.0f)), sinSunElevation));
+#ifdef BAM_SKY_IBL_CAPTURE
+    const float cloudJitter = 0.5f;
+#else
+    const float cloudJitter = frac(52.9829189f * frac(dot(floor(pixel), float2(0.06711056f, 0.00583715f))));
+#endif
+    return RenderCloudLayer(rayOrigin, rayDir, sunDir, sunColor * cloudSunTint, sunIntensity, cloudAmbient,
+        sky.MoonDirection, sky.MoonColor * sky.MoonIntensity, time,
+        PLANET_RADIUS, sky.Cloud, cloudJitter, hitPlanet, tPlanet0, cloudDebugView, trackDistance, cloudDistance,
+        baseShapeTex, weatherMapTex, cloudSampler);
+}
+
 float3 EvaluateAtmosphereSky(float3 rayDir, float3 cameraPos, float time, float2 pixel, out bool tracedAtmosphere)
 {
     tracedAtmosphere = false;
@@ -352,40 +395,47 @@ float3 EvaluateAtmosphereSky(float3 rayDir, float3 cameraPos, float time, float2
     const float3 localUp = normalize(rayOrigin);
     const float sinSunElevation = dot(sunDir, localUp);
     // Retain the authored twilight colors for the transition into night.
-    const float twilightWeight = (1.0f - smoothstep(sin(radians(-1.0f)), sin(radians(4.0f)), sinSunElevation)) *
-        smoothstep(sin(radians(-16.0f)), sin(radians(-5.0f)), sinSunElevation);
+    const float twilightWeight = AtmosphereTwilightWeight(sinSunElevation);
     const float nightWeight = 1.0f - smoothstep(sin(radians(-12.0f)), sin(radians(-3.0f)), sunDir.y);
-    const float3 nightSky = float3(0.012f, 0.018f, 0.030f);
-    const float3 twilightBlue = float3(0.029f, 0.043f, 0.105f);
-    const float3 twilightWarm = float3(0.16f, 0.053f, 0.036f);
-    const float horizonGlow = 1.0f - smoothstep(0.02f, 0.38f, abs(dot(rayDir, localUp)));
-    const float sunwardGlow = smoothstep(0.1f, 0.9f, cosAngle);
-    const float3 twilightSky = lerp(twilightBlue, twilightWarm, horizonGlow * sunwardGlow);
+    const float3 twilightSky = AtmosphereTwilightColor(rayDir, localUp, cosAngle);
     color += hitPlanet ? groundColor * (0.03f * nightWeight + 0.025f * twilightWeight)
-        : nightWeight * nightSky + twilightWeight * twilightSky;
+        : nightWeight * NIGHT_SKY_COLOR + twilightWeight * twilightSky;
 
     if (!hitPlanet && nightWeight > 0.0f)
         color += nightWeight * EvaluateMoon(rayDir);
     color *= skyIntensity;
 
-    const float cloudDayWeight = smoothstep(sin(radians(-5.0f)), sin(radians(7.0f)), sinSunElevation);
-    const float3 dayCloudAmbient = float3(0.38f, 0.46f, 0.60f) * 0.75f;
-    const float3 cloudTwilight = lerp(twilightBlue, twilightSky, 0.35f);
-    const float3 cloudAmbient = lerp(nightSky + twilightWeight * cloudTwilight, dayCloudAmbient, cloudDayWeight) * skyIntensity;
-    const float3 cloudSunTint = lerp(float3(0.56f, 0.20f, 0.10f), float3(1.0f, 1.0f, 1.0f),
-        smoothstep(sin(radians(-2.0f)), sin(radians(12.0f)), sinSunElevation));
-    const float3 cloudMoonRadiance = sky.MoonColor * sky.MoonIntensity;
-#ifdef BAM_SKY_IBL_CAPTURE
-    // Use the same ray-march offset for every face to avoid face-local jitter seams.
-    const float cloudJitter = 0.5f;
-#else
-    const float cloudJitter = frac(52.9829189f * frac(dot(floor(pixel), float2(0.06711056f, 0.00583715f))));
+#if defined(_DX12_) && !defined(BAM_ATMOSPHERE_COMPUTE)
+    [branch]
+    if (sky.CloudTargetDivisor != 0u)
+    {
+        if (sky.CloudTargetDivisor == 1u)
+        {
+            const float4 cloud = cloudRadianceTarget.Load(int3(int2(pixel), 0));
+            return cloud.rgb + color * (1.0f - cloud.a);
+        }
+        uint width, height;
+        cloudRadianceTarget.GetDimensions(width, height);
+        const float2 size = float2(width, height);
+        const float2 texel = clamp(pixel / float(sky.CloudTargetDivisor), 0.5f, size - 0.5f);
+        const float4 cloud = cloudRadianceTarget.SampleLevel(transmittanceSampler, texel / size, 0);
+        return cloud.rgb + color * (1.0f - cloud.a);
+    }
 #endif
-    const float4 clouds = RenderCloudLayer(
-        rayOrigin, rayDir, sunDir, sunColor * cloudSunTint, sunIntensity, cloudAmbient,
-        sky.MoonDirection, cloudMoonRadiance, time,
-        PLANET_RADIUS, sky.Cloud, cloudJitter, hitPlanet, tPlanet0,
-        baseShapeTex, weatherMapTex, cloudSampler);
+#ifdef BAM_SKY_IBL_CAPTURE
+    const int cloudDebugView = CLOUD_DEBUG_SHADED;
+#else
+    const int cloudDebugView = sky.Cloud.CloudDebugView;
+#endif
+    float unusedCloudDistance;
+    const float4 clouds = EvaluateAtmosphereClouds(rayOrigin, rayDir, sunDir, sunColor, sunIntensity, skyIntensity,
+        time, pixel, hitPlanet, tPlanet0, cloudDebugView, false, unusedCloudDistance);
+    if (cloudDebugView != CLOUD_DEBUG_SHADED)
+    {
+        tracedAtmosphere = false;
+        const float value = cloudDebugView == CLOUD_DEBUG_OPACITY ? clouds.a : (clouds.a > 0.01f ? clouds.r : 0.15f);
+        return float3(value, value, value);
+    }
     return lerp(color, clouds.rgb, clouds.a);
 }
 #endif

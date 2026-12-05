@@ -94,7 +94,8 @@ flowchart LR
 | `MoonHaloRadius`, `MoonHaloIntensity` | 사용 | 후광 각반경(도)과 HDR 밝기. 달 직접광 기본 강도는 Moon 역할 Directional Light의 `Intensity`에서 지정 |
 | `EnableTransmittanceLut` | 조건부 | DX12 화면 하늘과 IBL에서 대기 투과율 LUT를 공유한다. 끄면 기존 4샘플 적분으로 돌아간다. |
 | `EnableMultipleScatteringLut` | 조건부 | 기본값 On. DX12에서 투과율 LUT를 쓰는 화면 하늘과 동적 IBL에 태양광의 2차 이상 대기 산란을 더한다. Off로 바꾸면 단일 산란과 기존 황혼 보정으로 돌아간다. |
-| `EnableSkyViewLut` | 조건부 | 기본값 On. DX12에서 투과율 LUT를 켜고 볼류메트릭 구름을 끈 경우, 시점별 Sky-View LUT로 열린 하늘의 산란을 읽는다. 태양 원반·지표 방향과 동적 IBL은 기존 적분을 사용한다. |
+| `EnableSkyViewLut` | 조건부 | 기본값 On. DX12에서 투과율 LUT를 켜면 열린 하늘의 산란을 캐시할 수 있다. 태양 원반·지표 방향과 동적 IBL은 기존 적분을 사용한다. |
+| `EnableSkyViewLutWithClouds` | 조건부 | 기본값 Off. 별도 구름 패스가 성공한 프레임에는 구름이 켜져 있어도 열린 하늘에 Sky-View LUT를 사용한다. LUT로 평가하는 영역에는 대기 산란에 드리우는 구름 그림자가 생략된다. |
 | `EnableAerialPerspective` | 조건부 | 기본값 Off. DX12 원근 카메라에서 투과율 LUT를 켜면 거리별 대기 원근감을 불투명 조명과 물·파도·바다 표면에 합성한다. 전체 하늘과 별도의 거리 LUT이며 전역·국소 안개와 함께 사용할 수 있다. |
 | `SkyIntensity` | 사용 | 하늘 밝기, 구름 환경광, 대체 환경광, 대기 원근감의 산란 밝기 |
 | `GroundColor` (지표 색상) | 조건부 | 지평선 아래로 지표를 볼 때 |
@@ -131,6 +132,14 @@ DX12 Deferred의 별도 후처리인 `Volumetric Atmosphere`는 G-Buffer 거리�
 | `DetailErosionStrength` | 사용 | 구름 가장자리를 깎는 디테일 침식의 배율. 1은 기존 강도, 0은 침식 샘플 생략 |
 | `VerticalShapeStrength` | 사용 | 구름층 안에서 밀도가 약한 곳의 밑면은 높이고 윗면은 낮춘다. 짙은 곳은 밑면이 낮게 유지되고 윗면이 솟는다. 기본값 0. |
 | `AmbientOcclusionStrength` | 사용 | 기존 밀도 샘플로 내부 차광을 근사해 화면·IBL의 앰비언트 산란을 줄인다. 기본값 0. |
+| `SunTransmittanceMaxSteps` | 사용 | 화면·IBL의 태양 방향 구름 투과율 계산에 쓰는 샘플 수 상한. 범위 4~8, 기본값 4. 실제 샘플 수는 광로 길이에 따라 선택한다. |
+| `ViewRaySampleMultiplier` | 사용 | 화면·IBL의 시선 방향 구름 레이마칭. 1은 기존 방식이며, 2는 샘플 수를 두 배로 늘리고 빈 구간에서도 일정한 간격을 유지한다. 디테일 필터 기준은 기본 샘플 간격을 사용한다. |
+| `CloudRenderPassMode` | 조건부 | 0은 하늘 픽셀에서 바로 계산하는 기존 방식이며 기본값이다. 1은 화면과 같은 크기의 구름 타깃, 2는 가로·세로 절반 크기의 타깃을 사용한다. DX12 원근 뷰의 일반 화면에 적용한다. |
+| `EnableCloudTemporalReconstruction` | 조건부 | 기본값 Off. 구름 패스 2에서 구름 거리와 바람으로 이전 산란광을 재투영한다. 거리나 불투명도가 맞지 않는 샘플은 제외한다. |
+| `EnableCloudSunCache` | 조건부 | 기본값 Off. 구름 패스 2, 구름 진단 0에서 태양 방향 누적 광학 깊이를 뷰별 캐시로 평가한다. 생성 실패 또는 범위 밖은 기존 광원 적분, 가장자리는 두 결과를 혼합한다. |
+| `MultipleScatteringSoftness` | 사용 | 구름 내부에서 다중 산란으로 근사하는 태양광의 감쇠를 줄인다. 0은 기존 투과율, 1은 해당 항의 광학 깊이를 절반으로 줄인 투과율이다. 화면·IBL에 적용하며 추가 레이 샘플은 사용하지 않는다. |
+| `SunShadowConeAngle` | 사용 | 구름 자체 조명에서 태양 방향 밀도 샘플을 배치하는 원뿔 반각(0~3°). 0은 직선이며 번짐 반경은 최대 300m다. 화면·IBL에 적용한다. |
+| `CloudDebugView` | 사용 | 화면 하늘의 진단 표시. 0은 일반 화면, 1은 불투명도, 2는 불투명도로 가중한 투과율, 3은 균등한 직선 128샘플을 사용하는 기준 투과율이다. 4는 3과 같은 태양 방향 샘플을 쓰고 시선 샘플만 두 배로 늘린다. |
 | `WindDirection`, `WindSpeed`, `MorphSpeed` | 사용 | 이동과 형태 변화 |
 | `CloudAlbedo`, `ExtinctionFactor`, `PowderExtinction` | 사용 | 음영 |
 | `TracingMaxDistance` | 조건부 | 구름층 진입점부터 추적할 거리다. 추적 길이는 최대 25km이고 카메라 기준 30km에서 종료한다 |
@@ -211,3 +220,5 @@ DX12 Deferred의 별도 후처리인 `Volumetric Atmosphere`는 G-Buffer 거리�
 2. **규칙 통일:** 4, 9, 3 (태양 방향의 출처를 하나로)
 3. **화면이 바뀌는 수정:** 1 → 6 → 7 (2는 수정함). 항목마다 기준 화면을 비교한다.
 4. **기능 연결과 이전:** 5의 구름 그림자, 13의 엔진 이전
+
+구름 진단 보기의 추가 값은 5(행성 차폐 가시성), 6(행성 차폐를 제외한 구름 투과율)이다. 3·4·6의 기준 광원 적분은 각 연속 구름층 구간당 128샘플이다. 두 구간에서는 총 광원 샘플 수가 증가한다.

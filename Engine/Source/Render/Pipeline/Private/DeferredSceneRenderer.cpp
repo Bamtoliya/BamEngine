@@ -50,6 +50,14 @@ namespace
 	constexpr uint32 SkyTransmittanceSlot = MAX_MATERIAL_TEXTURE_SLOTS + 12;
 	constexpr uint32 SkyMultipleScatteringSlot = MAX_MATERIAL_TEXTURE_SLOTS + 13;
 	constexpr uint32 SkyViewSlot = MAX_MATERIAL_TEXTURE_SLOTS + 14;
+	constexpr uint32 CloudHistoryColorSlot = MAX_MATERIAL_TEXTURE_SLOTS + 20;
+	constexpr uint32 CloudHistoryDistanceSlot = MAX_MATERIAL_TEXTURE_SLOTS + 21;
+	constexpr uint32 CloudTraceSlot = MAX_MATERIAL_TEXTURE_SLOTS + 22;
+	constexpr uint32 CloudSunCacheSlot = MAX_MATERIAL_TEXTURE_SLOTS + 23;
+	// Match cloudSunCache.hlsli.
+	constexpr uint32 CloudSunCacheWidth = 256u;
+	constexpr uint32 CloudSunCacheHeight = 64u;
+	constexpr uint32 CloudSunCacheSlices = 96u;
 	constexpr uint32 SkyViewWidth = 192;
 	constexpr uint32 SkyViewHeight = 64;
 	constexpr uint32 AerialPerspectiveSlot = MAX_MATERIAL_TEXTURE_SLOTS + 16;
@@ -57,6 +65,73 @@ namespace
 	constexpr uint32 AerialWidth = 64;
 	constexpr uint32 AerialHeight = 33;
 	constexpr uint32 AerialSlices = 32;
+
+	struct CloudSunCacheData
+	{
+		vec4 CenterAndEnabled{ 0.0f };
+		vec4 RightAndWidth{ 0.0f };
+		vec4 UpAndHeight{ 0.0f };
+		vec4 DepthAndLength{ 0.0f };
+	};
+	static_assert(sizeof(CloudSunCacheData) == 64);
+
+	CloudSunCacheData MakeCloudSunCacheData(const vec3& cameraPosition, const Engine::SkyAtmosphereData& sky)
+	{
+		constexpr f32 radius = 6360000.0f; // Match PLANET_RADIUS in atmosphereSkyRadiance.hlsli.
+		constexpr f32 extent = 30000.0f; // Match CLOUD_DISTANCE_FADE_END in cloud.hlsli.
+		const vec2 horizontal = glm::abs(vec2(cameraPosition.x, cameraPosition.z));
+		const vec2 farthest = horizontal + extent;
+		const vec2 closest = glm::max(horizontal - extent, vec2(0.0f));
+		const f32 innerRadius = radius + sky.Cloud.LayerBottomAltitude;
+		const f32 outerRadius = innerRadius + sky.Cloud.LayerHeight;
+		const f32 lowerSquare = innerRadius * innerRadius - glm::dot(farthest, farthest);
+		const f32 upperSquare = outerRadius * outerRadius - glm::dot(closest, closest);
+		if (!(innerRadius > 0.0f && lowerSquare > 0.0f && upperSquare > lowerSquare) || !std::isfinite(upperSquare))
+			return {};
+		const f32 low = std::sqrt(lowerSquare) - radius;
+		const f32 high = std::sqrt(upperSquare) - radius;
+		const vec3 center(cameraPosition.x, (low + high) * 0.5f, cameraPosition.z);
+		const vec3 halfExtent(extent, (high - low) * 0.5f, extent);
+		const f32 sunLength = glm::length(sky.SunDirection);
+		const vec3 sun = sunLength > 0.001f && std::isfinite(sunLength) ? sky.SunDirection / sunLength
+			: glm::normalize(vec3(0.4f, 0.7f, -0.5f));
+		const vec3 axis = std::abs(sun.y) < 0.95f ? vec3(0.0f, 1.0f, 0.0f) : vec3(1.0f, 0.0f, 0.0f);
+		const vec3 right = glm::normalize(glm::cross(axis, sun));
+		const vec3 up = glm::cross(sun, right);
+		const vec3 depth = -sun;
+		const auto span = [&](const vec3& direction, uint32 intervals)
+		{
+			// Leave two cells at each boundary for the fallback transition and center snapping.
+			return 2.0f * glm::dot(glm::abs(direction), halfExtent) * (static_cast<f32>(intervals) / (intervals - 4u));
+		};
+		const f32 width = span(right, CloudSunCacheWidth);
+		const f32 height = span(up, CloudSunCacheHeight);
+		const f32 length = span(depth, CloudSunCacheSlices - 1u);
+		const auto snap = [&](const vec3& direction, f32 size, uint32 intervals)
+		{
+			const f32 step = size / intervals;
+			return std::round(glm::dot(center, direction) / step) * step;
+		};
+		const vec3 snappedCenter = right * snap(right, width, CloudSunCacheWidth) + up * snap(up, height, CloudSunCacheHeight) +
+			depth * snap(depth, length, CloudSunCacheSlices - 1u);
+		return { vec4(snappedCenter, 1.0f), vec4(right, width), vec4(up, height), vec4(depth, length) };
+	}
+
+	struct CloudTraceParams
+	{
+		mat4 PrevViewProjection{ 1.0f };
+		vec3 PrevCameraPosition{ 0.0f };
+		uint32 HistoryValid = 0;
+		vec3 WindDelta{ 0.0f };
+		f32 Padding = 0.0f;
+		vec2 InverseViewportSize{ 0.0f };
+		f32 TraceDivisor = 1.0f;
+		uint32 WriteHistory = 0;
+		CloudSunCacheData SunCache;
+	};
+	static_assert(sizeof(CloudTraceParams) == 176 && offsetof(CloudTraceParams, HistoryValid) == 76 &&
+		offsetof(CloudTraceParams, WindDelta) == 80 && offsetof(CloudTraceParams, InverseViewportSize) == 96 &&
+		offsetof(CloudTraceParams, WriteHistory) == 108 && offsetof(CloudTraceParams, SunCache) == 112);
 
 	struct AerialPerspectiveData
 	{
@@ -612,6 +687,13 @@ void Engine::DeferredSceneRenderer::Free()
 			name.clear();
 		};
 	removeTarget(m_RaytracedShadowMaskName);
+	removeTarget(m_CloudTraceTargetName);
+	removeTarget(m_CloudSunCacheTargetName);
+	for (auto& name : m_CloudTemporal.ColorTargets)
+		removeTarget(name);
+	for (auto& name : m_CloudTemporal.DistanceTargets)
+		removeTarget(name);
+	m_CloudTemporal.History.Reset();
 	for (auto& name : m_ShadowTargetNames)
 		removeTarget(name);
 	m_ShadowHistory.Reset();
@@ -651,6 +733,8 @@ bool Engine::DeferredSceneRenderer::Initialize()
 	m_LightingPipeline = nullptr;
 	m_SkyIblCaptureShaderMissing = false;
 	m_SkyViewShaderMissing = false;
+	m_CloudTraceShaderMissing = false;
+	m_CloudSunCacheShaderMissing = false;
 	m_AerialPerspectiveShaderMissing = false;
 	m_TransmittanceLutUnavailable = false;
 	m_MultipleScatteringLutUnavailable = false;
@@ -821,6 +905,7 @@ void Engine::DeferredSceneRenderer::Submit(const CameraBuffer& cameraBuffer, Sce
 		forwardPass->SetPassSampledTexture(SkyTransmittanceSlot, transmittanceLut);
 		forwardPass->SetPassSampledTexture(SkyMultipleScatteringSlot, multipleScatteringLut);
 		forwardPass->SetPassSampledTexture(SkyViewSlot, nullptr);
+		forwardPass->SetPassSampledTexture(CloudTraceSlot, nullptr);
 		renderer.RegisterViewportCamera(sceneCamera, forwardPass, passes.AcceptSceneMeshes, passes.Geometry);
 	}
 
@@ -891,6 +976,8 @@ void Engine::DeferredSceneRenderer::Submit(const CameraBuffer& cameraBuffer, Sce
 			useRaytracedReflection, ambientOcclusion,
 			previousJitterNDC, useProbeGI, transmittanceLut, multipleScatteringLut);
 	}
+	else
+		m_CloudTemporal.History.Reset();
 }
 
 Engine::SkyAtmosphereData Engine::DeferredSceneRenderer::BuildSkyAtmosphereData(const SceneEnvironment& environment, const FoliageWindData& wind)
@@ -932,6 +1019,7 @@ Engine::SkyAtmosphereData Engine::DeferredSceneRenderer::BuildSkyAtmosphereData(
 		skyData.Cloud.LayerBottomAltitude = cloud.LayerBottomAltitude;
 		skyData.Cloud.LayerHeight = cloud.LayerHeight;
 		skyData.Cloud.TracingMaxDistance = cloud.TracingMaxDistance;
+		skyData.Cloud.ViewRaySampleMultiplier = std::clamp(cloud.ViewRaySampleMultiplier, int32{ 1 }, int32{ 2 });
 		skyData.Cloud.CloudCoverage = cloud.CloudCoverage;
 		skyData.Cloud.CloudDensity = cloud.CloudDensity;
 		if (environment.Weather.Overcast > 0.0f)
@@ -950,6 +1038,16 @@ Engine::SkyAtmosphereData Engine::DeferredSceneRenderer::BuildSkyAtmosphereData(
 			? std::clamp(cloud.VerticalShapeStrength, 0.0f, 1.0f) : 0.0f;
 		skyData.Cloud.AmbientOcclusionStrength = std::isfinite(cloud.AmbientOcclusionStrength)
 			? std::clamp(cloud.AmbientOcclusionStrength, 0.0f, 1.0f) : 0.0f;
+		skyData.Cloud.SunTransmittanceMaxSteps = std::clamp(cloud.SunTransmittanceMaxSteps, int32{ 4 }, int32{ 8 });
+		skyData.Cloud.SunShadowConeAngle = std::isfinite(cloud.SunShadowConeAngle)
+			? std::clamp(cloud.SunShadowConeAngle, 0.0f, 3.0f) : 0.0f;
+		skyData.Cloud.CloudDebugView = std::clamp(cloud.CloudDebugView, int32{ 0 }, int32{ 10 });
+		skyData.Cloud.DebugViewStepMeters = std::isfinite(cloud.DebugViewStepMeters)
+			? std::clamp(cloud.DebugViewStepMeters, 25.0f, 1000.0f) : 100.0f;
+		skyData.Cloud.DebugLightStepMeters = std::isfinite(cloud.DebugLightStepMeters)
+			? std::clamp(cloud.DebugLightStepMeters, 25.0f, 1000.0f) : 100.0f;
+		skyData.Cloud.MultipleScatteringSoftness = std::isfinite(cloud.MultipleScatteringSoftness)
+			? std::clamp(cloud.MultipleScatteringSoftness, 0.0f, 1.0f) : 0.0f;
 		skyData.Cloud.WindDirection = cloud.WindDirection;
 		skyData.Cloud.WindSpeed = cloud.WindSpeed;
 		const vec2 direction(wind.directionSpeedStrength);
@@ -1011,9 +1109,24 @@ void Engine::DeferredSceneRenderer::SubmitLightingPass(const CameraBuffer& camer
 
 	RHIPipeline* skyView = nullptr;
 	const auto* forwardPass = RenderPassManager::Get().GetRenderPassByID(passes.ForwardOpaque);
-	if (sky && sky->EnableSkyViewLut && transmittanceLut && skyData.Cloud.EnableClouds == 0u &&
+	const int32 cloudTraceDivisor = environment.Clouds ? std::clamp(environment.Clouds->CloudRenderPassMode, int32{ 0 }, int32{ 2 }) : 0;
+	const bool cloudTemporal = cloudTraceDivisor == 2 && environment.Clouds->EnableCloudTemporalReconstruction;
+	RHIPipeline* cloudTrace = nullptr;
+	const auto& cloud = skyData.Cloud;
+	if (sky && cloud.EnableClouds != 0u && cloud.CloudDebugView == 0 && cloudTraceDivisor > 0 &&
+		cloud.CloudCoverage > 0.0f && cloud.CloudDensity > 0.0f && cloud.LayerHeight > 0.0f && cloud.TracingMaxDistance > 0.0f &&
+		passes.AcceptSceneMeshes && forwardPass && forwardPass->IsEnabled() && forwardPass->GetRenderTargetCount() > 0 &&
+		sceneCamera.projMatrix[3][3] == 0.0f && Renderer::Get().GetRHIType() == ERHIType::DirectX12)
+	{
+		cloudTrace = GetRaytracingPipeline(L"Resources/Shader/CloudTraceCS", L"cloudTraceCS.cso", m_CloudTraceShaderMissing);
+	}
+	if (sky && sky->EnableSkyViewLut && transmittanceLut &&
+		(cloud.EnableClouds == 0u || (sky->EnableSkyViewLutWithClouds && cloudTrace)) &&
 		passes.AcceptSceneMeshes && forwardPass && forwardPass->IsEnabled())
 		skyView = GetRaytracingPipeline(L"Resources/Shader/SkyViewLutCS", L"skyViewLutCS.cso", m_SkyViewShaderMissing);
+	RHIPipeline* cloudSunCache = nullptr;
+	if (cloudTrace && cloudTraceDivisor == 2 && environment.Clouds->EnableCloudSunCache && cloud.ExtinctionFactor > 0.0f)
+		cloudSunCache = GetRaytracingPipeline(L"Resources/Shader/CloudSunCacheCS", L"cloudSunCacheCS.cso", m_CloudSunCacheShaderMissing);
 
 	RHIPipeline* aerialPipeline = nullptr;
 	// The LUT rays start at the camera position, as in the perspective projection.
@@ -1041,7 +1154,7 @@ void Engine::DeferredSceneRenderer::SubmitLightingPass(const CameraBuffer& camer
 		[this, cameraBuffer, sceneCamera, targetScene, skyData, fogData, irradiance, prefiltered, brdfLut, defaultLut, getCube,
 			cloudShape, cloudWeather, transmittanceLut, multipleScatteringLut, waterData, waterPassID = passes.ForwardTransparent, waterOitPassID = m_OitAccumPassID,
 			iblIntensity, shadowAmbientFloor, skyIblThreshold, skyCapture, skyFilter, skyView, aerialPipeline, cloudShadow, atmosphereSun,
-			forwardOpaque = passes.ForwardOpaque, inputs = passes.LightingInputs,
+			forwardOpaque = passes.ForwardOpaque, cloudTrace, cloudTraceDivisor, cloudTemporal, cloudSunCache, inputs = passes.LightingInputs,
 			pointDepth = passes.PointShadowInput, acceptSceneMeshes = passes.AcceptSceneMeshes, viewID = passes.Geometry, useRaytracedShadow, useRaytracedReflection,
 			raytracedOverrides = m_RaytracedShadowOverrides, ambientOcclusion, previousJitterNDC, useProbeGI,
 			probeGIVolume = m_ProbeGIVolume, probeGIDebugView = m_ProbeGIDebugView](f32, Engine::RenderPass*) -> Engine::EResult
@@ -1054,22 +1167,6 @@ void Engine::DeferredSceneRenderer::SubmitLightingPass(const CameraBuffer& camer
 			// DX12's shared compute resource table requires the light buffer before the sky dispatch.
 			if (acceptSceneMeshes && Engine::IsFailure(lightManager.Bind(0)))
 				return Engine::EResult::Fail;
-
-			if (skyView)
-			{
-				auto* pass = RenderPassManager::Get().GetRenderPassByID(forwardOpaque);
-				if (pass && pass->IsEnabled())
-				{
-					if (auto* lut = UpdateAtmosphereViewLut(m_SkyViewLut, false, *rhi, *skyView, *sampler, sceneCamera.cameraPosition,
-						skyData, transmittanceLut, multipleScatteringLut))
-					{
-						auto screenSky = skyData;
-						screenSky.UseSkyViewLut = 1u;
-						pass->SetPassConstantStruct(3, screenSky);
-						pass->SetPassSampledTexture(SkyViewSlot, lut);
-					}
-				}
-			}
 
 			auto* aerialLut = aerialPipeline
 				? UpdateAtmosphereViewLut(m_AerialPerspectiveLut, true, *rhi, *aerialPipeline, *sampler,
@@ -1090,6 +1187,32 @@ void Engine::DeferredSceneRenderer::SubmitLightingPass(const CameraBuffer& camer
 			camBuf.time = static_cast<f32>(frameTime);
 			CameraBuffer sceneCamBuf = sceneCamera;
 			sceneCamBuf.time = camBuf.time;
+			auto* skyPass = (cloudTrace || skyView) ? RenderPassManager::Get().GetRenderPassByID(forwardOpaque) : nullptr;
+			RHITexture* cloudTexture = nullptr;
+			if (skyPass && skyPass->IsEnabled() && cloudTrace && shapeRHI && weatherRHI)
+			{
+				cloudTexture = TraceCloudView(*rhi, *cloudTrace, *sampler, skyPass->GetRenderTargetName(0), sceneCamBuf,
+					cameraBuffer.projMatrix, targetScene, frameTime, skyData, *shapeRHI, *weatherRHI,
+					static_cast<uint32>(cloudTraceDivisor), cloudTemporal, cloudSunCache);
+			}
+			else
+				m_CloudTemporal.History.Reset();
+			if (skyPass && skyPass->IsEnabled())
+			{
+				// The cloud-free LUT is optional when the separate cloud target was produced this frame.
+				auto* lut = skyView && (skyData.Cloud.EnableClouds == 0u || cloudTexture)
+					? UpdateAtmosphereViewLut(m_SkyViewLut, false, *rhi, *skyView, *sampler, sceneCamera.cameraPosition,
+						skyData, transmittanceLut, multipleScatteringLut) : nullptr;
+				if (cloudTexture || lut)
+				{
+					auto screenSky = skyData;
+					screenSky.CloudTargetDivisor = cloudTexture ? static_cast<uint32>(cloudTraceDivisor) : 0u;
+					screenSky.UseSkyViewLut = lut ? 1u : 0u;
+					skyPass->SetPassConstantStruct(3, screenSky);
+					skyPass->SetPassSampledTexture(CloudTraceSlot, cloudTexture);
+					skyPass->SetPassSampledTexture(SkyViewSlot, lut);
+				}
+			}
 			const auto& sourceNames = inputs;
 			bool useTiledCulling = false;
 			// 1. 타일 기반 광원 컬링 Compute Shader 디스패치 (메인 씬인 경우에만 그래픽스 상태 확립 전에 선행 실행)
@@ -1565,6 +1688,155 @@ bool Engine::DeferredSceneRenderer::DispatchProbeGIUpdate(Engine::RHI& rhi, Engi
 	atlases.Distance = textures[ProbeGIDistance];
 	atlases.ProbeData = textures[ProbeGIProbeData];
 	return true;
+}
+
+Engine::RHITexture* Engine::DeferredSceneRenderer::TraceCloudView(RHI& rhi, RHIPipeline& pipeline, RHISampler& sampler,
+	const std::wstring& colorName, const CameraBuffer& camera, const mat4& projection, const Scene* scene,
+	double frameTime, const SkyAtmosphereData& skyData, RHITexture& shape, RHITexture& weather, uint32 divisor,
+	bool temporal, RHIPipeline* sunCachePipeline)
+{
+	auto& state = m_CloudTemporal;
+	const auto* viewport = RenderTargetManager::Get().GetRenderTarget(colorName);
+	if (!viewport || viewport->GetWidth() == 0 || viewport->GetHeight() == 0)
+	{
+		state.History.Reset();
+		return nullptr;
+	}
+	const uint32 viewportWidth = viewport->GetWidth();
+	const uint32 viewportHeight = viewport->GetHeight();
+	const uint32 width = (viewportWidth + divisor - 1u) / divisor;
+	const uint32 height = (viewportHeight + divisor - 1u) / divisor;
+	const auto usage = ETextureUsage::Sampler | ETextureUsage::ComputeReadWrite;
+	const std::wstring traceName = colorName + L"_CloudTrace";
+	const auto makeTarget = [&](const std::wstring& name, ETextureFormat format, std::wstring& ownedName) -> RHITexture*
+	{
+		auto* target = EnsureOwnedTarget(name, format, width, height, ownedName, usage, vec4(0.0f));
+		return target ? target->GetTexture() : nullptr;
+	};
+
+	CloudTraceParams params{};
+	params.InverseViewportSize = vec2(1.0f / viewportWidth, 1.0f / viewportHeight);
+	params.TraceDivisor = static_cast<f32>(divisor);
+	RHITexture* sunCache = nullptr;
+	if (sunCachePipeline)
+	{
+		const auto cacheData = MakeCloudSunCacheData(camera.cameraPosition, skyData);
+		if (cacheData.CenterAndEnabled.w != 0.0f)
+		{
+			const std::wstring cacheName = colorName + L"_CloudSunCache";
+			auto* target = EnsureOwnedTarget(cacheName, ETextureFormat::R32_FLOAT, CloudSunCacheWidth,
+				CloudSunCacheHeight * CloudSunCacheSlices, m_CloudSunCacheTargetName, usage, vec4(0.0f));
+			if (target)
+			{
+				rhi.BeginPassMetrics(cacheName);
+				const bool baked = IsSuccess(rhi.BindPipeline(sunCachePipeline)) && IsSuccess(rhi.BindSampler(&sampler)) &&
+					IsSuccess(rhi.BindTexture(&shape, 0)) && IsSuccess(rhi.BindTexture(&weather, 1)) &&
+					IsSuccess(rhi.BindConstantBuffer(&camera, sizeof(camera), 0)) &&
+					IsSuccess(rhi.BindConstantBuffer(&cacheData, sizeof(cacheData), 2)) &&
+					IsSuccess(rhi.BindConstantBuffer(&skyData, sizeof(skyData), 3)) &&
+					IsSuccess(rhi.BindComputeStorageTexture(target->GetTexture(), 0)) &&
+					IsSuccess(rhi.Dispatch(CloudSunCacheWidth / 8u, CloudSunCacheHeight / 8u, 1u));
+				(void)rhi.BindComputeStorageTexture(nullptr, 0);
+				(void)rhi.BindTexture(nullptr, 0);
+				(void)rhi.BindTexture(nullptr, 1);
+				rhi.EndPassMetrics();
+				if (baked)
+				{
+					sunCache = target->GetTexture();
+					params.SunCache = cacheData;
+				}
+			}
+		}
+	}
+	RHITexture* output = nullptr;
+	RHITexture* outputDistance = nullptr;
+	RHITexture* previousColor = nullptr;
+	RHITexture* previousDistance = nullptr;
+	auto cloudKey = skyData.Cloud;
+	cloudKey.DebugViewStepMeters = 100.0f;
+	cloudKey.DebugLightStepMeters = 100.0f;
+	const vec3 forward(camera.invViewMatrix[2]);
+	const vec4 sunDirectionAndIntensity(skyData.SunDirection, skyData.SunIntensity);
+	const vec4 moonDirectionAndIntensity(skyData.MoonDirection, skyData.MoonIntensity);
+	const vec4 sunColorAndSkyIntensity(skyData.SunColor, skyData.SkyIntensity);
+	if (temporal)
+	{
+		const double elapsed = frameTime - state.Time;
+		if (state.ColorTargets[0] != traceName + L"History0" || state.Cloud != cloudKey || state.Projection != projection ||
+			state.SunCacheActive != (sunCache != nullptr) ||
+			elapsed < 0.0 || elapsed > 0.25 || glm::distance(state.Forward, forward) > 0.35f ||
+			glm::distance(state.SunDirectionAndIntensity, sunDirectionAndIntensity) > 0.025f ||
+			glm::distance(state.MoonDirectionAndIntensity, moonDirectionAndIntensity) > 0.025f ||
+			glm::distance(state.SunColorAndSkyIntensity, sunColorAndSkyIntensity) > 0.05f ||
+			glm::distance(state.MoonColor, skyData.MoonColor) > 0.05f)
+			state.History.Reset();
+
+		std::array<RHITexture*, 2> colors{};
+		std::array<RHITexture*, 2> distances{};
+		for (uint32 i = 0; i < 2; ++i)
+		{
+			const std::wstring suffix = std::to_wstring(i);
+			colors[i] = makeTarget(traceName + L"History" + suffix, ETextureFormat::R16G16B16A16_FLOAT, state.ColorTargets[i]);
+			distances[i] = makeTarget(traceName + L"Distance" + suffix, ETextureFormat::R32_FLOAT, state.DistanceTargets[i]);
+		}
+		if (colors[0] && colors[1] && distances[0] && distances[1])
+		{
+			// Store the jittered projection actually used to trace the cloud texture.
+			const auto frame = state.History.Begin(camera, scene, viewportWidth, viewportHeight);
+			output = colors[frame.WriteIndex];
+			outputDistance = distances[frame.WriteIndex];
+			params.WriteHistory = 1u;
+			if (frame.Valid)
+			{
+				previousColor = colors[frame.ReadIndex];
+				previousDistance = distances[frame.ReadIndex];
+				params.HistoryValid = 1u;
+				params.PrevViewProjection = frame.PrevViewProjection;
+				params.PrevCameraPosition = frame.PrevCameraPosition;
+				const float dt = camera.time - static_cast<f32>(state.Time);
+				params.WindDelta = skyData.Cloud.WindDirection *
+					(dt * skyData.Cloud.WindSpeed / std::max(glm::length(skyData.Cloud.WindDirection), 0.0001f));
+			}
+		}
+	}
+	if (!output)
+	{
+		state.History.Reset();
+		output = makeTarget(traceName, ETextureFormat::R16G16B16A16_FLOAT, m_CloudTraceTargetName);
+	}
+	if (!output) return nullptr;
+
+	rhi.BeginPassMetrics(traceName);
+	const bool traced = IsSuccess(rhi.BindPipeline(&pipeline)) && IsSuccess(rhi.BindSampler(&sampler)) &&
+		IsSuccess(rhi.BindTexture(&shape, 0)) && IsSuccess(rhi.BindTexture(&weather, 1)) &&
+		IsSuccess(rhi.BindTexture(previousColor, CloudHistoryColorSlot)) && IsSuccess(rhi.BindTexture(previousDistance, CloudHistoryDistanceSlot)) &&
+		IsSuccess(rhi.BindTexture(sunCache, CloudSunCacheSlot)) &&
+		IsSuccess(rhi.BindConstantBuffer(&camera, sizeof(camera), 0)) && IsSuccess(rhi.BindConstantBuffer(&params, sizeof(params), 2)) &&
+		IsSuccess(rhi.BindConstantBuffer(&skyData, sizeof(skyData), 3)) &&
+		IsSuccess(rhi.BindComputeStorageTexture(output, 0)) && IsSuccess(rhi.BindComputeStorageTexture(outputDistance, 1)) &&
+		IsSuccess(rhi.Dispatch((width + 7u) / 8u, (height + 7u) / 8u, 1u));
+	(void)rhi.BindComputeStorageTexture(nullptr, 0);
+	(void)rhi.BindComputeStorageTexture(nullptr, 1);
+	(void)rhi.BindTexture(nullptr, CloudHistoryColorSlot);
+	(void)rhi.BindTexture(nullptr, CloudHistoryDistanceSlot);
+	(void)rhi.BindTexture(nullptr, CloudSunCacheSlot);
+	(void)rhi.BindTexture(nullptr, 0);
+	(void)rhi.BindTexture(nullptr, 1);
+	rhi.EndPassMetrics();
+	if (traced && params.WriteHistory != 0u)
+	{
+		state.Cloud = cloudKey;
+		state.Projection = projection;
+		state.Forward = forward;
+		state.SunDirectionAndIntensity = sunDirectionAndIntensity;
+		state.MoonDirectionAndIntensity = moonDirectionAndIntensity;
+		state.SunColorAndSkyIntensity = sunColorAndSkyIntensity;
+		state.MoonColor = skyData.MoonColor;
+		state.Time = frameTime;
+		state.SunCacheActive = sunCache != nullptr;
+		state.History.Commit();
+	}
+	return traced ? output : nullptr;
 }
 
 Engine::RHITexture* Engine::DeferredSceneRenderer::UpdateAtmosphereViewLut(AtmosphereViewLut& lut, bool aerial,
