@@ -182,6 +182,8 @@ void WorldLandscapeMapPanel::Draw()
 	const ImVec2 origin = ImGui::GetCursorScreenPos();
 	const ImVec2 mapMax(origin.x + mapSize, origin.y + mapSize);
 	ImDrawList* drawList = ImGui::GetWindowDrawList();
+	// 엔진은 왼손 좌표계(+X 오른쪽, +Z 앞)다. 위에서 내려다본 모습과 맞추려면 +Z를 화면 위쪽에 둔다.
+	const auto toScreen = [&](float u, float v) { return ImVec2(origin.x + u * mapSize, origin.y + (1.0f - v) * mapSize); };
 
 	ImGui::InvisibleButton("##TerrainMinimapCanvas", ImVec2(mapSize, mapSize));
 	const bool hovered = ImGui::IsItemHovered();
@@ -221,7 +223,7 @@ void WorldLandscapeMapPanel::Draw()
 						color = IM_COL32(55, 130, 225, 255);
 				}
 
-				const ImVec2 p0(origin.x + gx * cellPx, origin.y + gz * cellPx);
+				const ImVec2 p0 = toScreen(static_cast<float>(gx) / cells, static_cast<float>(gz + 1u) / cells);
 				const ImVec2 p1(p0.x + cellPx + 0.5f, p0.y + cellPx + 0.5f);
 				drawList->AddRectFilled(p0, p1, color);
 			}
@@ -233,8 +235,8 @@ void WorldLandscapeMapPanel::Draw()
 	{
 		for (const auto& chunk : terrain->Chunks)
 		{
-			const ImVec2 cMin(origin.x + chunk.UVOffset.x * mapSize, origin.y + chunk.UVOffset.y * mapSize);
-			const ImVec2 cMax(origin.x + (chunk.UVOffset.x + chunk.UVScale.x) * mapSize, origin.y + (chunk.UVOffset.y + chunk.UVScale.y) * mapSize);
+			const ImVec2 cMin = toScreen(chunk.UVOffset.x, chunk.UVOffset.y + chunk.UVScale.y);
+			const ImVec2 cMax = toScreen(chunk.UVOffset.x + chunk.UVScale.x, chunk.UVOffset.y);
 			const ImU32 fillCol = chunk.IsLoaded ? GetLodColor(chunk.CurrentLOD, 55) : IM_COL32(15, 15, 20, 170);
 			const ImU32 borderCol = chunk.IsLoaded ? GetLodColor(chunk.CurrentLOD, 210) : IM_COL32(110, 110, 120, 180);
 			drawList->AddRectFilled(cMin, cMax, fillCol);
@@ -264,7 +266,7 @@ void WorldLandscapeMapPanel::Draw()
 			const glm::vec3 localCam = glm::vec3(invWorld * glm::vec4(*camPos, 1.0f));
 			const float u = (localCam.x + terrain->Width * 0.5f) / std::max(terrain->Width, 1e-4f);
 			const float v = (localCam.z + terrain->Length * 0.5f) / std::max(terrain->Length, 1e-4f);
-			const ImVec2 camScr(origin.x + std::clamp(u, 0.0f, 1.0f) * mapSize, origin.y + std::clamp(v, 0.0f, 1.0f) * mapSize);
+			const ImVec2 camScr = toScreen(std::clamp(u, 0.0f, 1.0f), std::clamp(v, 0.0f, 1.0f));
 			drawList->AddCircleFilled(camScr, 5.0f, IM_COL32(255, 235, 70, 255));
 			drawList->AddCircle(camScr, 6.0f, IM_COL32(20, 20, 20, 255), 16, 1.5f);
 
@@ -276,7 +278,7 @@ void WorldLandscapeMapPanel::Draw()
 				if (len > 1e-4f)
 				{
 					const glm::vec2 nDir = dirXZ / len;
-					const ImVec2 tip(camScr.x + nDir.x * 16.0f, camScr.y + nDir.y * 16.0f);
+					const ImVec2 tip(camScr.x + nDir.x * 16.0f, camScr.y - nDir.y * 16.0f);
 					drawList->AddLine(camScr, tip, IM_COL32(255, 235, 70, 240), 2.0f);
 				}
 			}
@@ -292,7 +294,7 @@ void WorldLandscapeMapPanel::Draw()
 		const bool useScreenCoordinates = (ImGui::GetIO().ConfigFlags & ImGuiConfigFlags_ViewportsEnable) != 0;
 		const auto mouse = useScreenCoordinates ? input.GetPointerScreenPosition() : input.GetMousePosition();
 		const float u = std::clamp((mouse.x - origin.x) / mapSize, 0.0f, 1.0f);
-		const float v = std::clamp((mouse.y - origin.y) / mapSize, 0.0f, 1.0f);
+		const float v = std::clamp(1.0f - (mouse.y - origin.y) / mapSize, 0.0f, 1.0f);
 		const float localX = (u - 0.5f) * terrain->Width;
 		const float localZ = (v - 0.5f) * terrain->Length;
 		float localY = 0.0f;
@@ -444,7 +446,7 @@ void WorldLandscapeMapPanel::DrawWorldTilePartitionView(Engine::Scene* scene, co
 		for (int32 gx = gridMinX; gx <= gridMaxX; ++gx)
 		{
 			const int32 col = gx - gridMinX;
-			const int32 row = gz - gridMinZ;
+			const int32 row = gridMaxZ - gz;
 			const ImVec2 p0(origin.x + col * cellSize + 2.0f, origin.y + row * cellSize + 2.0f);
 			const ImVec2 p1(p0.x + cellSize - 4.0f, p0.y + cellSize - 4.0f);
 
