@@ -83,6 +83,7 @@ if(MSVC)
     )
     target_link_options(Editor PRIVATE
         $<$<CONFIG:Debug>:/INCREMENTAL>
+        /STACK:8388608
     )
 endif()
 

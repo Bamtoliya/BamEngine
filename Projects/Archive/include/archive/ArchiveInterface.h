@@ -14,6 +14,7 @@
 #include <set>
 #include <unordered_set>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <utility>
 #include <span>
@@ -526,12 +527,12 @@ namespace archive
         requires (std::copy_constructible<T>&& std::assignable_from<T&, T> && std::invocable<Reader&, IArchive&, T&>)
         [[nodiscard]] ArchiveResult ReadObject(std::string_view key, T& value, Reader&& readObject) const
         {
-            std::optional<T> candidate;
+            std::unique_ptr<T> candidate;
 
             const auto result = ReadObjectValue(key, [&value, &readObject, &candidate, key](IArchive& temporary)
                 -> ArchiveResult
                 {
-                    candidate.emplace(value);
+                    candidate = std::make_unique<T>(value);
                     const auto readResult = std::invoke(readObject, temporary, *candidate);
 
                     if (!readResult)
