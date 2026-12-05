@@ -3,6 +3,7 @@
 #include "WorldComponents.h"
 #include "Resources.h"
 #include "RenderComponents.h"
+#include "LandscapeComponent.h"
 #include "PhysicsComponent.h"
 #include "TransformSystem.h"
 #include "NavMeshLinkComponent.h"
@@ -474,6 +475,9 @@ bool ReflectionRegistry::RegisterComponentOperations()
         &AddSpatialComponent<FoliageInteractorComponent>);
     append.template operator()<TerrainComponent>("STRUCT_TERRAIN", "CATEGORY_RENDER",
         &AddSpatialComponent<TerrainComponent>);
+    // 랜드스케이프 Transform이 타일 격자의 원점이므로 Transform을 함께 붙인다.
+    append.template operator()<LandscapeComponent>("STRUCT_LANDSCAPE", "CATEGORY_RENDER",
+        &AddSpatialComponent<LandscapeComponent>);
     append.template operator()<PostProcessComponent>("STRUCT_POST_PROCESS", "CATEGORY_RENDER",
         &AddSpatialComponent<PostProcessComponent>);
     append.template operator()<LocalFogVolumeComponent>("STRUCT_LOCAL_FOG_VOLUME", "CATEGORY_RENDER",

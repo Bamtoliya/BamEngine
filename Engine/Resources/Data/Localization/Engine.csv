@@ -1312,6 +1312,9 @@
 ,PROP_KCC_WALK_SPEED,Walk Speed,걷기 속도
 ,PROP_KEYS,Keys,키프레임 목록
 ,PROP_KNOCKBACK_FORCE,Knockback Force,넉백 힘
+,PROP_LANDSCAPE_TILE_LENGTH,Tile Length,타일 길이
+,PROP_LANDSCAPE_TILE_RESOLUTION,Tile Resolution,타일 해상도
+,PROP_LANDSCAPE_TILE_WIDTH,Tile Width,타일 너비
 ,PROP_LANGUAGE,Language,언어
 ,PROP_LAYER_BOTTOM,Layer Bottom Altitude,구름 시작 고도
 ,PROP_LAYER_CLIP,Layer Clip,레이어 클립
@@ -1893,6 +1896,7 @@
 ,STRUCT_INTERACTABLE,Interactable,상호작용 대상
 ,STRUCT_JOINT_2D,Distance Joint 2D,2D 거리 조인트
 ,STRUCT_JOINT_3D,Distance Joint,거리 조인트
+,STRUCT_LANDSCAPE,Landscape,랜드스케이프
 ,STRUCT_LIGHT,Light,빛
 ,STRUCT_LOCAL_FOG_VOLUME,Local Fog Volume,국소 안개 볼륨
 ,STRUCT_LOD_GROUP,LOD Group,LOD 그룹
