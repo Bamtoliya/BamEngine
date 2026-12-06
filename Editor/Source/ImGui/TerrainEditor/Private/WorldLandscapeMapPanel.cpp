@@ -8,6 +8,7 @@
 #include "TerrainComponent.h"
 #include "TerrainUtility.h"
 #include "EntityFactory.h"
+#include "Application.h"
 #include "WorldComponents.h"
 #include "LocalizationManager.h"
 #include "InputManager.h"
@@ -127,7 +128,12 @@ void WorldLandscapeMapPanel::Draw()
 
 	if (m_ViewMode == 1)
 	{
-		DrawWorldTilePartitionView(scene, terrainEntities);
+		// 대상 지형이 속한 랜드스케이프의 타일만 보인다(R1-4).
+		const entt::entity targetLandscape = Engine::TerrainUtility::FindOwningLandscape(registry, m_TargetEntity->GetEntityHandle());
+		std::vector<Engine::Entity*> landscapeTiles;
+		for (Engine::Entity* ent : terrainEntities)
+			if (Engine::TerrainUtility::FindOwningLandscape(registry, ent->GetEntityHandle()) == targetLandscape) landscapeTiles.push_back(ent);
+		DrawWorldTilePartitionView(scene, landscapeTiles);
 		ImGui::End();
 		return;
 	}
@@ -429,6 +435,9 @@ void WorldLandscapeMapPanel::DrawWorldTilePartitionView(Engine::Scene* scene, co
 	ImDrawList* drawList = ImGui::GetWindowDrawList();
 	SceneViewportPanel* viewport = FindPrimarySceneViewport();
 
+	// 새 타일은 랜드스케이프 격자에만 만든다. 랜드스케이프가 없는 지형은 + 칸을 보이지 않는다.
+	Engine::Entity* landscapeEntity = terrainEntities.empty() ? nullptr :
+		scene->FindEntity(Engine::TerrainUtility::FindOwningLandscape(registry, terrainEntities.front()->GetEntityHandle()));
 	const auto hasAdjacentTile = [&](int32 tx, int32 tz) -> Engine::Entity*
 		{
 			static constexpr int32 dx[4] = { -1, 1, 0, 0 };
@@ -512,47 +521,27 @@ void WorldLandscapeMapPanel::DrawWorldTilePartitionView(Engine::Scene* scene, co
 					ImGui::SetTooltip("%s (%d, %d)\n%s", nameStr.c_str(), gx, gz, LOCAL_CSTR(stateKey));
 				}
 			}
-			else if (Engine::Entity* neighbor = hasAdjacentTile(gx, gz))
+			else if (landscapeEntity && hasAdjacentTile(gx, gz))
 			{
 				if (ImGui::InvisibleButton("##AddTileCell", ImVec2(cellSize - 4.0f, cellSize - 4.0f)))
 				{
-					const auto* srcTc = registry.try_get<Engine::TerrainComponent>(neighbor->GetEntityHandle());
-					const auto* srcTransform = registry.try_get<Engine::TransformComponent>(neighbor->GetEntityHandle());
-					if (srcTc)
+					try
 					{
-						const std::wstring tileName = L"Terrain_" + std::to_wstring(gx) + L"_" + std::to_wstring(gz);
-						Engine::Entity& created = EntityFactory::CreateTerrainEntity(scene, tileName);
-						if (auto* newTc = registry.try_get<Engine::TerrainComponent>(created.GetEntityHandle()))
-						{
-							newTc->Width = srcTc->Width;
-							newTc->Length = srcTc->Length;
-							newTc->MaxHeight = srcTc->MaxHeight;
-							newTc->Resolution = srcTc->Resolution;
-							newTc->ChunkCountPerAxis = srcTc->ChunkCountPerAxis;
-							newTc->TerrainMaterial = srcTc->TerrainMaterial;
-							newTc->Layers = srcTc->Layers;
-							newTc->TileX = gx;
-							newTc->TileZ = gz;
-							newTc->TileStreamingDistance = srcTc->TileStreamingDistance;
-							newTc->ProxyLodDistance = srcTc->ProxyLodDistance;
-							const std::size_t samples = static_cast<std::size_t>(newTc->Resolution + 1u) * (newTc->Resolution + 1u);
-							newTc->HeightData.assign(samples, 0.25f);
-							Engine::TerrainUtility::EnsureLayerData(*newTc);
-							newTc->MarkHeightDirty();
-							newTc->IsDataDirty = true;
-						}
-						if (auto* newTr = registry.try_get<Engine::TransformComponent>(created.GetEntityHandle()))
-						{
-							const Engine::vec3 basePos = srcTransform ? srcTransform->position : Engine::vec3(0.0f);
-							const Engine::vec3 delta(
-								static_cast<float>(gx - srcTc->TileX) * srcTc->Width,
-								0.0f,
-								static_cast<float>(gz - srcTc->TileZ) * srcTc->Length);
-							(void)newTr->SetLocalPosition(basePos + delta);
-						}
+						SceneEditScope edit(Application::Get().GetEditHistory(), *scene, "History.Command.CreateEntity");
+						Engine::Entity& created = EntityFactory::CreateLandscapeTileEntity(scene, *landscapeEntity, gx, gz);
+						auto& newTc = registry.get<Engine::TerrainComponent>(created.GetEntityHandle());
+						const std::size_t samples = static_cast<std::size_t>(newTc.Resolution + 1u) * (newTc.Resolution + 1u);
+						newTc.HeightData.assign(samples, 0.25f);
+						Engine::TerrainUtility::EnsureLayerData(newTc);
+						newTc.MarkHeightDirty();
+						newTc.IsDataDirty = true;
 						Engine::TerrainUtility::SyncSceneTerrainSeams(registry, created.GetEntityHandle());
 						m_TargetEntity = &created;
 						SelectionManager::Get().SetSelectedEntity(&created);
+					}
+					catch (const std::exception& error)
+					{
+						EDITOR_LOG_ERROR("Landscape tile creation failed: {}", error.what());
 					}
 				}
 				const bool hovered = ImGui::IsItemHovered();

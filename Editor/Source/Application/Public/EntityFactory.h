@@ -34,7 +34,10 @@ public:
 	static Entity& CreateSpotLightEntity(class Scene* scene, const wstring& name = L"Spot Light");
 	static Entity& CreateSkyLightEntity(class Scene* scene, const wstring& name = L"Sky Light");
 	static Entity& CreateCameraEntity(class Scene* scene, const wstring& name = L"Camera", bool isMainCamera = false);
+	// 랜드스케이프 엔티티와 (0, 0) 타일 하나를 만들고 타일을 돌려준다(R1-4).
 	static Entity& CreateTerrainEntity(class Scene* scene, const wstring& name = L"Terrain");
+	// 랜드스케이프 아래에 (tileX, tileZ) 타일을 만든다. 크기·설정·위치는 랜드스케이프가 정한다. 높이 데이터는 비어 있다.
+	static Entity& CreateLandscapeTileEntity(class Scene* scene, Entity& landscape, int32 tileX, int32 tileZ);
 	static Entity& CreatePostProcessVolumeEntity(class Scene* scene, const wstring& name = L"PostProcessVolume",
 		const std::string& pipelineSettings = "");
 	static Entity* InstantiateModelEntity(class Scene* scene, const ResourceHandle<Model>& modelHandle);

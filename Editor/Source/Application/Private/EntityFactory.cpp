@@ -17,6 +17,8 @@
 #include "UIDropdownComponent.h"
 #include "PrefabModeManager.h"
 #include "CameraComponent.h"
+#include "LandscapeComponent.h"
+#include "TerrainUtility.h"
 #include <stdexcept>
 
 Entity& EntityFactory::CreateCanvasEntity(Scene* scene, const wstring& name)
@@ -422,10 +424,29 @@ Entity& EntityFactory::CreateCameraEntity(Scene* scene, const wstring& name, boo
 
 Entity& EntityFactory::CreateTerrainEntity(Scene* scene, const wstring& name)
 {
-	Entity& entity = CreateEmptyEntity(scene, name);
-	auto& terrain = scene->AddComponent<TerrainComponent>(entity);
+	SceneEditScope edit(Application::Get().GetEditHistory(), *scene, "History.Command.CreateEntity");
+	Entity& landscapeEntity = CreateEmptyEntity(scene, name);
+	auto& landscape = scene->AddComponent<LandscapeComponent>(landscapeEntity);
 	// 키 조회(GetResourceHandle)는 미리 불러온 리소스만 찾으므로 파일에서 불러온다. 기본 머티리얼은 추적되는 엔진 리소스다.
-	terrain.TerrainMaterial = ResourceHandle<MaterialInterface>(ResourceManager::Get().LoadFile(TerrainComponent::DefaultMaterialUri));
+	landscape.TerrainMaterial = ResourceHandle<MaterialInterface>(ResourceManager::Get().LoadFile(TerrainComponent::DefaultMaterialUri));
+	return CreateLandscapeTileEntity(scene, landscapeEntity, 0, 0);
+}
+
+Entity& EntityFactory::CreateLandscapeTileEntity(Scene* scene, Entity& landscape, int32 tileX, int32 tileZ)
+{
+	SceneEditScope edit(Application::Get().GetEditHistory(), *scene, "History.Command.CreateEntity");
+	Entity& entity = CreateEmptyEntity(scene, L"Terrain_" + std::to_wstring(tileX) + L"_" + std::to_wstring(tileZ));
+	auto& terrain = scene->AddComponent<TerrainComponent>(entity);
+	terrain.TileX = tileX;
+	terrain.TileZ = tileZ;
+	const auto result = scene->ReparentEntity(entity, &landscape);
+	if (result != EntityReparentResult::Success)
+	{
+		static_cast<void>(scene->DestroyEntity(entity));
+		throw std::runtime_error("Could not attach the new terrain tile to its landscape.");
+	}
+	// 공유 설정과 격자 위치를 바로 받아 호출자가 Resolution에 맞춰 데이터를 채울 수 있게 한다.
+	TerrainUtility::SyncLandscapeTiles(scene->GetRegistry());
 	return entity;
 }
 

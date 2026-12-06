@@ -306,7 +306,8 @@ public:
 	// 높이·경사 규칙 기반으로 8레이어 스플랫맵과 Water/Blocked 속성맵을 자동 베이크한다(L6-2).
 	static bool ApplyBiomeAutoSplat(TerrainComponent& terrain, const std::vector<TerrainBiomeRule>& rules, bool preserveHoles = true);
 	// 씬의 모든 멀티 타일에 동일 레시피·바이옴을 월드 연속 좌표로 일괄 생성한다(L6-3).
-	static uint32 GenerateWorldProceduralTiles(entt::registry& registry, const TerrainProceduralRecipe& recipe, const std::vector<TerrainBiomeRule>& biomeRules, bool applyAutoSplat = true);
+	// landscape의 타일만 생성한다. entt::null이면 랜드스케이프에 속하지 않은 지형만 생성한다(R1-4).
+	static uint32 GenerateWorldProceduralTiles(entt::registry& registry, entt::entity landscape, const TerrainProceduralRecipe& recipe, const std::vector<TerrainBiomeRule>& biomeRules, bool applyAutoSplat = true);
 	// 높이맵을 읽어 terrain.HeightData를 채운다(크기가 다르면 바이리니어로 맞춘다). PNG 등은 16비트까지, .raw·.r16은 리틀 엔디언 uint16 정사각형이다.
 	// 넓은 문자 경로로 읽으므로 한글 경로를 쓸 수 있다. 실패하면 기존 높이를 바꾸지 않는다.
 	static bool LoadHeightmapFromFile(TerrainComponent& terrain, const std::wstring& filePath);

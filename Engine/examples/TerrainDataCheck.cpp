@@ -1214,7 +1214,7 @@ int CheckProceduralRecipeAndBiomes()
 			t.TileX = tx; t.TileZ = 0;
 		}
 		const uint32 built = TerrainUtility::GenerateWorldProceduralTiles(
-			reg, TerrainUtility::MakeProceduralRecipePreset(2u, 42u), TerrainUtility::MakeDefaultBiomeRules(), true);
+			reg, entt::null, TerrainUtility::MakeProceduralRecipePreset(2u, 42u), TerrainUtility::MakeDefaultBiomeRules(), true);
 		if (built != 2u)
 			return Fail("GenerateWorldProceduralTiles did not generate all terrain tiles.");
 	}
@@ -1420,6 +1420,12 @@ int CheckLandscapeConversion()
 	const auto again = ConvertLegacyTerrainsToLandscapes(scene);
 	if (again.LandscapeCount != 0 || again.TerrainCount != 0 || world.view<IDComponent>().size() != entityCount)
 		return Fail("Landscape conversion is not idempotent.");
+
+	// R1-4: d01(0,1)은 TileX·TileZ로는 a00(0,0)의 이웃이지만 다른 랜드스케이프이므로 이음새를 맞추지 않는다.
+	for (const auto tile : { a10, a01, d01 }) world.get<TerrainComponent>(tile).HeightData.assign(25, 0.5f);
+	world.get<TerrainComponent>(a00).HeightData.assign(25, 0.0f);
+	if (TerrainUtility::SyncSceneTerrainSeams(world, a00) != 2u || world.get<TerrainComponent>(d01).HeightData.front() != 0.5f)
+		return Fail("Seam sync crossed a landscape boundary.");
 	return 0;
 }
 

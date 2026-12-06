@@ -696,14 +696,17 @@ void TerrainEditor::Draw()
 			}
 			if (EditorUI::TextButton("GenerateWorldTiles", "TerrainEditor.GenerateWorldTiles", fileActionOpt))
 			{
+				// 대상 지형이 속한 랜드스케이프의 타일만 생성한다(R1-4).
+				const entt::entity landscape = Engine::TerrainUtility::FindOwningLandscape(registry, m_TargetEntity->GetEntityHandle());
 				std::vector<entt::entity> allTerrainHandles;
-				for (auto h : registry.view<Engine::TerrainComponent>()) allTerrainHandles.push_back(h);
+				for (auto h : registry.view<Engine::TerrainComponent>())
+					if (Engine::TerrainUtility::FindOwningLandscape(registry, h) == landscape) allTerrainHandles.push_back(h);
 				if (!allTerrainHandles.empty())
 				{
 					SceneEditSnapshot before = SceneEditSnapshot::Capture(*scene, allTerrainHandles);
 					const auto recipe = Engine::TerrainUtility::MakeProceduralRecipePreset(static_cast<uint32>(m_RecipePreset), m_ProceduralParams.Seed);
 					const uint32 count = Engine::TerrainUtility::GenerateWorldProceduralTiles(
-						registry, recipe, Engine::TerrainUtility::MakeDefaultBiomeRules(), m_RecipeApplyAutoSplat);
+						registry, landscape, recipe, Engine::TerrainUtility::MakeDefaultBiomeRules(), m_RecipeApplyAutoSplat);
 					if (count > 0u)
 					{
 						SceneEditSnapshot after = SceneEditSnapshot::Capture(*scene, allTerrainHandles);

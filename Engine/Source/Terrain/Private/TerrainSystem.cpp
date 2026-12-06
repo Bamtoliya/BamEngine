@@ -1080,6 +1080,7 @@ void TerrainSystem::OnSubmit(entt::registry& registry, const vector<Scene*>& act
 			baseHeightfield.cellSpacing = cellSpacing;
 
 			std::shared_ptr<HeightfieldNormalNeighbors> normalNeighbors;
+			const entt::entity landscape = TerrainUtility::FindOwningLandscape(scene->GetRegistry(), entity);
 			for (std::size_t edge = 0; edge < neighborOffsets.size(); ++edge)
 			{
 				const auto [dx, dz] = neighborOffsets[edge];
@@ -1088,6 +1089,8 @@ void TerrainSystem::OnSubmit(entt::registry& registry, const vector<Scene*>& act
 				for (auto it = first; it != last; ++it)
 				{
 					const auto& neighbor = preparedTiles[it->second];
+					// 다른 랜드스케이프의 타일과는 노멀을 공유하지 않는다(R1-4).
+					if (TerrainUtility::FindOwningLandscape(scene->GetRegistry(), neighbor.entity) != landscape) continue;
 					if (!TerrainUtility::CanShareTerrainNormalEdge(terrain, neighbor.terrain,
 						worldTransform.worldMatrix, neighbor.worldTransform.worldMatrix, dx, dz))
 						continue;

@@ -637,10 +637,13 @@ uint32 TerrainUtility::SyncSceneTerrainSeams(entt::registry& registry, entt::ent
 	if (!edited) return 0u;
 
 	uint32 syncedNeighbors = 0u;
+	const entt::entity landscape = FindOwningLandscape(registry, editedEntity);
 	auto view = registry.view<TerrainComponent>();
 	for (auto [otherEntity, other] : view.each())
 	{
 		if (otherEntity == editedEntity) continue;
+		// 같은 랜드스케이프의 타일끼리만 잇는다. 랜드스케이프가 없는 지형끼리는 기존처럼 TileX·TileZ로 잇는다(R1-4).
+		if (FindOwningLandscape(registry, otherEntity) != landscape) continue;
 		const int32 dx = other.TileX - edited->TileX;
 		const int32 dz = other.TileZ - edited->TileZ;
 		if ((std::abs(dx) + std::abs(dz)) != 1) continue;
@@ -2781,7 +2784,7 @@ bool TerrainUtility::ApplyBiomeAutoSplat(TerrainComponent& terrain, const std::v
 	return true;
 }
 
-uint32 TerrainUtility::GenerateWorldProceduralTiles(entt::registry& registry, const TerrainProceduralRecipe& recipe,
+uint32 TerrainUtility::GenerateWorldProceduralTiles(entt::registry& registry, entt::entity landscape, const TerrainProceduralRecipe& recipe,
 	const std::vector<TerrainBiomeRule>& biomeRules, bool applyAutoSplat)
 {
 	uint32 generatedCount = 0u;
@@ -2789,6 +2792,7 @@ uint32 TerrainUtility::GenerateWorldProceduralTiles(entt::registry& registry, co
 	auto view = registry.view<TerrainComponent>();
 	for (auto [entity, terrain] : view.each())
 	{
+		if (FindOwningLandscape(registry, entity) != landscape) continue;
 		const vec2 worldOrigin(static_cast<f32>(terrain.TileX) * terrain.Width, static_cast<f32>(terrain.TileZ) * terrain.Length);
 		if (EvaluateProceduralRecipe(terrain, recipe, worldOrigin))
 		{

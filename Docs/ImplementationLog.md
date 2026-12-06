@@ -2,6 +2,17 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-06] 랜드스케이프 개편 R1-4: 지형 소비 코드의 랜드스케이프 격자 전환
+
+- **계획**: [LandscapeRestructurePlan.md](LandscapeRestructurePlan.md) 6.1절 R1-4.
+- **이음새·노멀**: `SyncSceneTerrainSeams`와 `TerrainSystem::OnSubmit`의 노멀 이웃 탐색이 같은 랜드스케이프(`FindOwningLandscape`가 같은 지형)끼리만 잇는다. 랜드스케이프가 없는 지형끼리는 기존처럼 TileX·TileZ로 잇는다.
+- **월드 절차 생성**: `GenerateWorldProceduralTiles(registry, landscape, ...)`로 인자를 추가해 한 랜드스케이프의 타일만 생성한다. 원점은 그대로 `TileX·Width`(랜드스케이프 로컬 격자). `TerrainEditor`는 대상 지형의 랜드스케이프를 넘기고 그 타일만 Undo 스냅샷에 담는다.
+- **생성 경로**: `EntityFactory::CreateTerrainEntity`는 랜드스케이프 엔티티와 (0, 0) 타일을 만들고 타일을 돌려준다. 새 `CreateLandscapeTileEntity(scene, landscape, x, z)`는 타일을 랜드스케이프 아래에 붙이고 `SyncLandscapeTiles`로 설정·격자 위치를 바로 받는다.
+- **미니맵 타일 뷰**: 대상 지형이 속한 랜드스케이프의 타일만 보인다. `+` 칸은 `CreateLandscapeTileEntity`로 격자 위치에 타일을 만들며, 생성·높이 초기화·이음새 동기화를 한 Undo 단위(`SceneEditScope`)로 묶었다. 랜드스케이프가 없는 지형에는 `+` 칸을 보이지 않는다.
+- **검사**: `TerrainDataCheck`의 `CheckLandscapeConversion` 끝에 TileX·TileZ로는 이웃이지만 다른 랜드스케이프인 타일과 이음새를 맞추지 않는지 확인을 추가했다. `GenerateWorldProceduralTiles` 검사는 `entt::null`(랜드스케이프 없는 지형)으로 호출한다.
+- **검증 상태**: 정적 추적만 했다. 빌드·CTest·에디터 실행은 하지 않았다.
+- **남은 위험**: 타일을 복제하면 같은 TileX·TileZ 타일이 같은 랜드스케이프에 생길 수 있다(막지 않음). 한 랜드스케이프 안에서도 `SyncSceneTerrainSeams`는 모서리 대각 타일을 다루지 않는다(R2-5).
+
 ### [2026-12-06] 랜드스케이프 개편 R0~R1-3: 미니맵 방향, `LandscapeComponent`, 타일 격자 고정, 기존 씬 자동 변환
 
 - **계획**: [LandscapeRestructurePlan.md](LandscapeRestructurePlan.md) 6.1절 R0~R1-3, 5절 자동 변환 규칙.
