@@ -2,6 +2,11 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-06] 하단 바 워커 임포트 취소 버튼 정렬
+
+- **코드 작성:** `ToolBar::DrawFooterControls`의 워커 임포트 취소 버튼을 하단 바 높이의 정사각형(`IconButtonOptions::Size`)으로 고정하고, 진행 막대를 `SameLine` 대신 버튼 오른쪽 고정 좌표에 배치해 세로 어긋남을 없앴다. 상단·하단 바 창에 `NoScrollWithMouse`를 추가해 휠 입력으로 바 내용이 밀리지 않게 했다.
+- **검증 상태**: 정적 확인만 했다. 에디터에서 텍스처 임포트 중 하단 바 표시·휠 입력 확인은 미검증.
+
 ### [2026-12-06] 리소스 편집기 분할 폭·높이의 작업 공간 저장
 
 - **코드 작성:** `AIGraphEditor`(`AIGraph.DetailsWidth`)와 `SpriteEditor`(`SpriteEditor.SidebarWidth`)에 `CaptureState`/`RestoreState`를 추가해 세부 패널 폭을 `EditorWorkspace` 분할 값으로 저장·복원한다. `MaterialEditor`는 기존 미리보기 높이·우측 폭에 더해 우측 노드 속성 높이(`Material.RightNodePropsHeight`)와 진단 높이(`Material.RightDiagnosticsHeight`)를 저장한다. 기본값은 기존 멤버 초기값과 같다.

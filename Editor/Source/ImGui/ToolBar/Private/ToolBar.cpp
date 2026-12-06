@@ -120,7 +120,8 @@ float ToolBar::Draw(SDL_Window* window)
 	const float footerBarH = GetFooterBarHeight();
 
 	ImGuiWindowFlags barFlags = ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize |
-		ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoNavFocus;
+		ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse |
+		ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoNavFocus;
 
 	ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.0f);
 	ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
@@ -697,10 +698,10 @@ void ToolBar::DrawFooterControls()
 			EditorUI::IconButtonOptions cancelOptions;
 			cancelOptions.Compact = true;
 			cancelOptions.NoWrap = true;
-			const auto cancelSize = EditorUI::GetIconButtonSize(ICON_FA_XMARK, true);
+			cancelOptions.Size = ImVec2(btnHeight, btnHeight);
 			constexpr float gap = 6.0f;
-			const float detailsWidth = maxTextWidth - cancelSize.x - gap;
-			if (maxTextWidth >= cancelSize.x &&
+			const float detailsWidth = maxTextWidth - cancelOptions.Size.x - gap;
+			if (maxTextWidth >= cancelOptions.Size.x &&
 				EditorUI::IconButton("CancelWorkerImport", ICON_FA_XMARK, "EditorCommon.Cancel", cancelOptions))
 			{
 				AssetWorkerHost::Get().CancelActiveImport(workerStatus.RequestId);
@@ -708,7 +709,7 @@ void ToolBar::DrawFooterControls()
 
 			if (detailsWidth >= ImGui::GetFontSize() * 3.0f)
 			{
-				ImGui::SameLine(0.0f, gap);
+				ImGui::SetCursorScreenPos(ImVec2(clipMin.x + cancelOptions.Size.x + gap, clipMin.y));
 				const float barWidth = std::min(80.0f, detailsWidth);
 				ImGui::ProgressBar(workerStatus.Progress, ImVec2(barWidth, btnHeight), "");
 				if (ImGui::IsItemHovered())
