@@ -468,7 +468,9 @@ bool ReflectionRegistry::RegisterComponentOperations()
     append.template operator()<WindComponent>("STRUCT_SCENE_WIND", "CATEGORY_RENDER",
         &AddSpatialComponent<WindComponent>);
     append.template operator()<SurfaceWetnessComponent>("STRUCT_SURFACE_WETNESS", "CATEGORY_RENDER");
-    append.template operator()<SceneWeatherComponent>("STRUCT_SCENE_WEATHER", "CATEGORY_RENDER");
+    append.template operator()<SurfaceWetnessReceiverComponent>("STRUCT_SURFACE_WETNESS_RECEIVER", "CATEGORY_RENDER");
+    append.template operator()<SceneWeatherComponent>("STRUCT_SCENE_WEATHER", "CATEGORY_RENDER",
+        &AddSpatialComponent<SceneWeatherComponent>);
     append.template operator()<RainVolumeComponent>("STRUCT_RAIN_VOLUME", "CATEGORY_RENDER",
         &AddSpatialComponent<RainVolumeComponent>);
     append.template operator()<FoliageInteractorComponent>("STRUCT_FOLIAGE_INTERACTOR", "CATEGORY_RENDER",

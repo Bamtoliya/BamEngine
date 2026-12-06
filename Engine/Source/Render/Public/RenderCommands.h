@@ -114,6 +114,7 @@ struct SkinnedDrawCommand
 	MaterialConstants materialConstants{};
 	mat4 worldMatrix = { glm::identity<mat4>() };
 	const std::vector<mat4>* boneMatrices = { nullptr };
+	vec4 surfaceWetness{ 0.0f }; // x/y: absorbed/surface water, z: vertex mask, w: negative response code.
 	RenderObjectId objectId{};
 	uint32 pickingId = 0;
 	// StaticDrawCommand와 같다. TLAS를 요청한 씬의 그림자 캐스터일 때만 설정하고,

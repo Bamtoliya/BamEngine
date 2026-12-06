@@ -534,6 +534,11 @@ void MeshRenderSystem::OnSubmit(entt::registry& registry, const vector<Scene*>& 
 
             command.worldMatrix = renderWorldMatrix;
             command.boneMatrices = boneMatrices;
+			if (const auto* wetness = TryGetEnabledComponent<SurfaceWetnessReceiverComponent>(world, entity))
+			{
+				const f32 response = wetness->Response == EWetSurfaceResponse::Cloth ? -1.0f : -2.0f;
+				command.surfaceWetness = vec4(wetness->AbsorbedWater, wetness->SurfaceWater, wetness->UseVertexAlpha ? 1.0f : 0.0f, response);
+			}
             command.pickingId = PickingManager::Get().RegisterPickingEntity<SkinnedMeshRendererComponent>(scene, entity);
             command.receiveDecals = skinnedRenderer.receiveDecals;
             command.objectId = { motionSceneId, static_cast<uint32>(entt::to_integral(entity)) };

@@ -1,6 +1,6 @@
 ﻿# Shader Resource Binding Layout
 
-- 최종 갱신: 2026-12-05 (Pass SRV 테이블 `t0-t23, space3` 24슬롯 정합화, `TemporalAAParams` 240바이트(CAS `Sharpness` 포함), 지형 `TerrainObjectData` 416바이트·ORMH `t16-t23, space3`·평면 타일 반복 완화, `LightingPassData` 656바이트, BC5 노멀 플래그, GPU 파티클·식생 GPU 컬링·수면 픽셀 파도 법선 반영)
+- 최종 갱신: 2026-12-05 (`CommonData` 17,744바이트 및 강우·젖음 반영, Pass SRV 테이블 `t0-t23, space3` 24슬롯 정합화, `TemporalAAParams` 240바이트(CAS `Sharpness` 포함), 지형 `TerrainObjectData` 416바이트·ORMH `t16-t23, space3`·평면 타일 반복 완화, `LightingPassData` 656바이트, BC5 노멀 플래그, GPU 파티클·식생 GPU 컬링·수면 픽셀 파도 법선 반영)
 - 관련 문서: [BuiltInResourcesAndShaders.md](../BuiltInResourcesAndShaders.md) (기본 리소스 및 셰이더 전체 명세서)
 
 This document defines the shared resource-group order for HLSL/D3D12 and
@@ -21,7 +21,7 @@ GLSL `layout(set = 2, binding = 0)`.
 
 | Space / set | Update scope | Root Parameter Index (`DirectX12RHI`) | Current resources |
 | --- | --- | --- | --- |
-| `0` | Global / Per-frame camera data | `[0]` Root CBV (`b0, space0`) | `b0`: `CommonData` / `CameraBuffer` 576바이트 (RHI CBV slot `0`) |
+| `0` | Global / Per-frame camera data | `[0]` Root CBV (`b0, space0`) | `b0`: `CommonData` / `CameraBuffer` 17,744바이트 (RHI CBV slot `0`) |
 | `1` | Material textures, LUTs, and material samplers | `[1]` SRV Table (`t0-t15, space1`)<br>`[2]` Sampler Table (`s0-s7, space1`) | `t0-t15`: Material SRVs (or Cloud `shapeNoiseTex`/`weatherMapTex` in LightingPass)<br>`s0-s7`: Material Samplers (RHI texture slots `0..15`) |
 | `2` | Per-object draw constants and instancing buffer | `[3]` Root CBV (`b0, space2`)<br>`[4]` Root SRV (`t0, space2`) | `b0`: `ObjectData` / `SceneUBO` (RHI CBV slot `1`)<br>`t0`: `StructuredBuffer<InstanceData> g_Instances` (`BindInstanceBuffer`) |
 | `3` | Pass-specific constants, G-Buffer/Shadow/Light SRVs, Samplers, and Compute UAVs | `[5]` Root CBV (`b0, space3`)<br>`[6]` Root CBV (`b1, space3`)<br>`[7]` SRV Table (`t0-t23, space3`)<br>`[8]` Sampler Table (`s0-s7, space3`)<br>`[9]` Root UAV (`u0, space3`)<br>`[10]` Root UAV (`u1, space3`)<br>`[11]` UAV Table (`u2-u5, space3`) | `b0`: `FogData` / PostProcess params / `CullingConstants` / GeometryPass `MaterialConstants` (RHI CBV slot `2`)<br>`b1`: `LightingPassData` / Shadow / Sky data (RHI CBV slot `3`) ...<br>`u0`/`u1`: Compute 버퍼 UAV (`BindComputeStorageBuffer`)<br>`u2-u5`: Compute `RWTexture2D` (`BindComputeStorageTexture` slot `0..3`, D3D12 전용) |
@@ -172,14 +172,14 @@ rootParams[13].InitAsDescriptorTable(1, &bindlessBufferRange, D3D12_SHADER_VISIB
 
 | 바인딩 | 셰이더 | 내용 |
 | --- | --- | --- |
-| `b0, space3` | `skyIblCaptureCS`, `skyIblFilterCS` | 16바이트. 캡처는 큐브 면 번호와 첫 면의 시각(초), 필터는 거칠기와 확산광 구분 (`BindConstantBuffer` slot 2) |
+| `b0, space3` | `skyIblCaptureCS`, `skyIblFilterCS` | 16바이트. 캡처는 큐브 면 번호와 첫 면의 시각(초), 필터는 거칠기(float), 모드(uint, 0 정반사·1 확산광·2 시간 보간), 보간 가중치(float), 밉 번호(uint) (`BindConstantBuffer` slot 2) |
 | `b1, space3` | `skyIblCaptureCS` | 화면 하늘과 같은 304바이트 `SkyAtmosphereData` (`BindConstantBuffer` slot 3). `MoonColor`·`MoonIntensity`는 바이트 96·108, `UseTransmittanceLut`·`UseMultipleScatteringLut`는 112·116, 구름 데이터는 128~255, 달 방향·각반경은 256·268, 접선·원반 밝기는 272·284, 위상·후광 반경·밝기는 288·296·300 |
 | `t12, space3` | `atmosphereSkyPS`, `skyIblCaptureCS` | DX12의 256×64 RGBA16F 대기 투과율 LUT. 같은 `t12`를 쓰는 조명 BRDF LUT는 캡처 바인딩을 해제한 뒤 설정 |
 | `t13, space3` | `atmosphereSkyPS`, `skyIblCaptureCS` | DX12의 32×32 RGBA16F 다중 산란 LUT. 캡처에서 해제한 뒤 같은 슬롯에 AO·TLAS를 설정 |
 | `s0, space3` / `s0, space1` | `atmosphereSkyPS` / `skyIblCaptureCS` | 화면은 픽셀 전용 패스 샘플러를 사용하고 Compute 캡처는 구름과 같은 머티리얼 샘플러를 사용 |
 | `u2, space3` | 두 Compute 셰이더 | 6슬라이스 RGBA16F 큐브의 한 밉을 `RWTexture2DArray` UAV로 쓰며, `BindComputeStorageTexture` slot 0과 mip 인자를 사용 |
 | `t0`·`t1`·`s0, space1` | `skyIblCaptureCS` | 화면 하늘과 같은 3D 구름 노이즈, 2D 웨더 맵, 샘플러. 텍스처가 준비되지 않으면 구름 경로를 비활성화 |
-| `t0`·`s0, space1` | `skyIblFilterCS` | 완성된 HDR 캡처 큐브와 선형 샘플러. 필터 출력과 캡처 입력은 서로 다른 텍스처 |
+| `t0`·`t1`·`s0, space1` | `skyIblFilterCS` | 필터 모드는 t0의 HDR 캡처를 사용한다. 시간 보간 모드는 t0의 현재 표시 큐브와 t1의 목표 큐브를 같은 밉에서 보간한다. 입력과 출력은 서로 다른 텍스처다. |
 | `t10`~`t12, space3` | `lightingPS` 등 기존 IBL 소비자 | 확산광·반사 큐브와 BRDF LUT. 수동 IBL과 같은 슬롯 사용 |
 
 `VolumetricCloudData.DetailErosionStrength`는 128바이트 구름 블록의 오프셋 76에 있다. `SkyAtmosphereData` 전체에서는 오프셋 204다. 화면과 동적 IBL 캡처가 사용하는 침식 배율이며 지면 구름 그림자의 밀도 평가는 기존 디테일 가중치 0을 사용한다.
@@ -374,14 +374,15 @@ G-Buffer 정점 셰이더(`gbufferVS`, `gbufferSkinningVS`, 셰이더 그래프 
 
 - `MaterialConstants`는 48바이트이고 `b0, space3`에 바인딩한다. `materialFlags`의 비트 16~19는 셰이딩 모델(0 DefaultLit, 1 Unlit, 2 Toon, 3 Subsurface)이다. 텍스처 유무는 비트 0~3, Masked 알파 기준값은 비트 24~31이다. 비트 8·9·10·11은 각각 슬롯 1·0·2·3의 실제 GPU 텍스처가 `BC5_RG_UNORM`인 경우를 나타낸다. 노멀을 직접 읽는 셰이더는 `normalMapDecode.hlsli`로 XY에서 양의 Z를 복원한다.
 - `InstanceData`는 96바이트이고 `t0, space2`에 바인딩한다. `PickingData.z`는 폐기할 픽셀의 비율(0은 전체 표시, 1은 전체 폐기)이다. 일반 정적 및 GPU Driven 제출이 같은 값을 전달한다. 기본 G-Buffer, Surface 그래프 및 기본 Masked 섀도맵 VS/PS는 `DistanceFade : TEXCOORD8`로 연결한다. 기본 스키닝 VS는 0을 전달한다.
-- F2 카드의 `PickingData.w`는 선형 RGB8을 숫자형 float로 담은 값에 1을 더한 것이다. 0은 일반 메시다. 기본·그래프 VS의 `GrassRoot : TEXCOORD9`는 xyz에 월드 뿌리 법선, w에 이 값을 전달한다. 그래프 VS는 UV 재매핑 전의 높이를 `CardHeight : TEXCOORD10`에 별도로 전달한다. 스키닝 VS는 0을 전달한다.
+- F2 카드의 `PickingData.w`는 선형 RGB8을 숫자형 float로 담은 값에 1을 더한 것이다. 0은 일반 메시다. 기본·그래프 VS의 `GrassRoot : TEXCOORD9`는 xyz에 월드 뿌리 법선, w에 이 값을 전달한다. 그래프 VS는 UV 재매핑 전의 높이를 `CardHeight : TEXCOORD10`에 별도로 전달한다. 스키닝 VS는 같은 시맨틱에 `SceneUBO.HeightfieldData`를 전달한다. 스킨드 젖음에서 x는 흡수 수분, y는 표면수, z는 정점 알파 마스크 활성화, w는 천(-1)·코팅 가죽(-2) 또는 미사용(0)이다. `SceneUBO`의 오프셋과 크기는 같다.
 - 카드의 각도 디더링은 `CommonData`(`b0, space0`)에서 카메라를 읽고 G-Buffer 화면 미분으로 실제 삼각형 면을 계산한다. 기존 Masked 섀도맵 VS도 `PickingData.w`를 읽어 카드 정점 알파를 머티리얼 알파에서 분리한다. 인스턴스 스트라이드와 CBV/SRV 슬롯을 유지한다.
 - 기본 G-Buffer PS와 Surface 그래프 PS는 `SV_IsFrontFace`로 뒷면 법선을 뒤집고, 그 법선으로 노멀맵용 TBN을 계산한다. 셰이딩 모델은 G-Buffer Normal.a에 기존 플래그와 함께 기록한다.
 
 
 ### 식생 바람과 그림자
 
-- `b0, space0`의 `CommonData` / `CameraBuffer` 576바이트 중 처음 400바이트는 카메라 행렬·위치·시간이다. 오프셋 400부터 160바이트는 `FoliageWindData`. 방향(XZ)·속도·세기의 float4, 돌풍 주파수·돌풍 세기·난류·인터랙터 수의 float4, 위치 xyz·반경 w의 float4[8] 순서다. 렌더러는 같은 뷰의 바람 데이터를 기본 Geometry, 방향광 캐스케이드, 스폿, 포인트 섀도맵 카메라에 전달한다. 오프셋 560의 `SurfaceWetness`는 `float`이며 뒤에 패딩 12바이트를 둔다. 기본 메시·지형 및 생성된 불투명 그래프 G-Buffer 셰이더가 기존 공통 CBV로 읽는다.
+- `b0, space0`의 `CommonData` / `CameraBuffer`는 17,744바이트다. 처음 400바이트는 카메라 행렬·위치·시간이고, 오프셋 400부터 160바이트는 `FoliageWindData`다. 오프셋 560은 전역 `SurfaceWetness`(`float`), 564는 `RainWetnessCount`(`uint`), 568은 8바이트 패딩이다. 오프셋 576부터 충돌 자국 24개가 있고 자국 하나는 위치·강도의 `float4`와 월드 법선·건조 대기 시간의 `float4`로 32바이트다. 기본 메시·지형·생성된 G-Buffer 그래프에서 읽는다.
+- 평면 바닥 수분 격자는 기존 충돌 자국 뒤 오프셋 1344부터 이어진다. 첫 `float4`는 월드 중심 xyz와 폭(m), 이어지는 `float4[1024]`는 X 우선으로 묶은 64×64 수분이다. 폭 0은 비활성이다. 셰이더는 바닥 높이 ±4cm의 위쪽 표면에서 보간한다.
 - `InstanceData` 96바이트 계약에서 `PickingData.w`가 0이면 일반 메시, 양수면 F2 카드 색, 음수면 나무 바람이다. 나무 플래그가 있을 때만 `CustomData.xy`를 로컬 최저 Y와 로컬 높이의 역수로 사용한다. Surface 그래프의 `Shader.InstanceCustomData`는 이 내부 값을 0으로 가린다. 일반 메시의 사용자 데이터 및 CPU/GPU Driven 복사는 그대로다.
 
 

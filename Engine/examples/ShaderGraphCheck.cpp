@@ -293,7 +293,7 @@ int main()
 		Expect(matPsSource.find("Texture2D diffuseMap : register(t0, space1);") != std::string::npos &&
 			matPsSource.find("diffuseMap.Sample(materialSampler, input.TexCoord)") != std::string::npos,
 			"Generated GBuffer PS must sample the material diffuse texture using interpolated UV0.");
-		Expect(matPsSource.find("ApplySurfaceWetness(diffuse.rgb, roughness, metallic)") != std::string::npos,
+		Expect(matPsSource.find("ApplySurfaceWetness(diffuse.rgb, roughness, metallic, input.WorldPos, normalize(input.Normal))") != std::string::npos,
 			"Generated mesh GBuffer shaders must apply scene surface wetness.");
 		std::string transparentPsSource;
 		Accept(ShaderGraphCompiler::GenerateForwardTransparentMaterialHlsl(matGraph, registry, transparentPsSource));

@@ -45,6 +45,7 @@
 #include "SceneEnvironment.h"
 #include "PickingManager.h"
 #include "PhysicsSystem.h"
+#include "RigidBodyComponent.h"
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/constants.hpp>
 #include <algorithm>
@@ -1297,7 +1298,10 @@ void Engine::ParticleSystem::UpdateEffectComponent(Scene* scene, ParticleEffectC
 	const mat4& worldMat = transform.worldMatrix;
 	const f32 effectDuration = effect->GetPlaybackDuration();
 	std::optional<vec3> sceneWind;
-	std::optional<f32> sceneRain;
+	std::optional<SceneWeather> weather;
+	std::vector<SceneRainBox> rainBoxes;
+	f32 globalImpactRain = 0.0f;
+	f32 maxImpactRain = 0.0f;
 	const auto emissionDelta = [&](const ParticleEmitterData& data, const ParticleEmitterInstance& instance)
 	{
 		if (effectComp.stopEmission || IsCpuBudgetExceeded()) return 0.0f; // 전역 CPU 입자 예산을 넘으면 새 방출을 멈춘다(GPU 이미터는 이 경로를 쓰지 않는다)
@@ -1327,9 +1331,20 @@ void Engine::ParticleSystem::UpdateEffectComponent(Scene* scene, ParticleEffectC
 		const bool edgeMode = inst.surfaceEdge && emitterData.spawnShape == EParticleSpawnShape::MeshSurface;
 		const bool continuous = emitterData.triggerMode == EParticleEmitterTrigger::Continuous;
 		const bool followsRain = !edgeMode && continuous && emitterData.useSceneRain;
-		if (followsRain && !sceneRain)
-			sceneRain = scene ? ReadSceneWeather(scene->GetRegistry()).Rain : 0.0f;
-		const f32 rainScale = followsRain ? *sceneRain : 1.0f;
+		if (followsRain && !weather)
+		{
+			weather = scene ? ReadSceneWeather(scene->GetRegistry()) : SceneWeather{};
+			if (weather->UseImpactWetness)
+			{
+				rainBoxes = CollectSceneRainBoxes(scene->GetRegistry());
+				globalImpactRain = weather->RenderRain ? weather->Rain : 0.0f;
+				maxImpactRain = globalImpactRain;
+				for (const auto& box : rainBoxes) maxImpactRain = std::max(maxImpactRain, box.Intensity);
+			}
+		}
+		const bool depositsRain = followsRain && weather->UseImpactWetness &&
+			(emitterData.collisionMode == EParticleCollisionMode::PhysicsRaycast || emitterData.collisionMode == EParticleCollisionMode::SceneDepth);
+		const f32 rainScale = followsRain ? (depositsRain ? maxImpactRain : weather->Rain) : 1.0f;
 
 		// RNG 초기화
 		if (!inst.rngInitialized)
@@ -1396,7 +1411,15 @@ void Engine::ParticleSystem::UpdateEffectComponent(Scene* scene, ParticleEffectC
 				f32 spawnInterval = 1.0f / emitterData.emissionRate;
 				while (inst.emissionAccumulator >= spawnInterval && inst.particles.size() < emitterData.maxParticles)
 				{
+					const size_t before = inst.particles.size();
 					SpawnEffectParticle(emitterData, inst, transform);
+					if (depositsRain && inst.particles.size() > before)
+					{
+						const vec3 born = inst.particles.back().position;
+						const vec3 worldBorn = emitterData.simulationSpace == EParticleSimulationSpace::World ? born : vec3(worldMat * vec4(born, 1.0f));
+						const f32 bornIntensity = ResolveSceneRainAt(worldBorn, globalImpactRain, rainBoxes);
+						if (std::generate_canonical<f32, 24>(inst.rng) * maxImpactRain >= bornIntensity) inst.particles.pop_back();
+					}
 					inst.emissionAccumulator -= spawnInterval;
 				}
 				if (followsRain && spawnInterval > 0.0f && inst.particles.size() >= emitterData.maxParticles && inst.emissionAccumulator >= spawnInterval)
@@ -1514,6 +1537,19 @@ void Engine::ParticleSystem::UpdateEffectComponent(Scene* scene, ParticleEffectC
 							hitEntity = hit.Entity;
 							hitPoint = hit.Hit.point + hitNormal * emitterData.collisionRadius;
 							hitFraction = glm::clamp(hit.Hit.distance / rayDist, 0.0f, 1.0f);
+							if (depositsRain && hitEntity != entt::null)
+							{
+								auto& world = scene->GetRegistry();
+								const auto* body = world.try_get<RigidBodyComponent>(hitEntity);
+								if (!body || body->BodyType == ERigidBodyType::Static)
+								{
+									// Sample just before contact so a surface on the box floor receives rain.
+									const vec3 incomingPoint = hit.Hit.point - ray.direction * 0.01f;
+									const f32 rain = ResolveSceneRainAt(incomingPoint, globalImpactRain, rainBoxes);
+									const vec3 surfaceNormal = glm::dot(hitNormal, ray.direction) > 0.0f ? -hitNormal : hitNormal;
+									AddRainWetnessImpact(world, hit.Hit.point, surfaceNormal, rain);
+								}
+							}
 						}
 					}
 				}

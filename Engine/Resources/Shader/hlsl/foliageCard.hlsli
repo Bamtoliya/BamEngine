@@ -49,7 +49,7 @@ float3 GrassCardFacingNormal(float3 normal, float4 grassRoot, bool isFrontFace)
 
 void BlendGrassCardRoot(float4 grassRoot, float height, inout float3 albedo, inout float3 normal)
 {
-	[branch] if (grassRoot.w == 0.0f || height >= 0.35f)
+	[branch] if (grassRoot.w <= 0.0f || height >= 0.35f)
 		return;
 
 	const uint rgb = (uint)grassRoot.w - 1u;

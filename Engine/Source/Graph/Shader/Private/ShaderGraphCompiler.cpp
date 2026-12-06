@@ -1536,7 +1536,13 @@ uint defaultMeshFlags = FLAG_RECEIVE_SHADOWS | FLAG_APPLY_SSAO | (input.NoDecals
 
 BlendGrassCardRoot(input.GrassRoot, input.CardHeight, diffuse.rgb, N);
 const uint shadingModel = GetMaterialShadingModel(gMaterial.materialFlags);
-if (shadingModel != SHADING_MODEL_UNLIT) ApplySurfaceWetness(diffuse.rgb, roughness, metallic);
+if (shadingModel != SHADING_MODEL_UNLIT)
+{
+    if (input.GrassRoot.w < 0.0f)
+        ApplySkinnedSurfaceWetness(diffuse.rgb, roughness, metallic, input.GrassRoot, input.TexCoord, input.Color.a);
+    else
+        ApplySurfaceWetness(diffuse.rgb, roughness, metallic, input.WorldPos, normalize(input.Normal));
+}
 output.Diffuse = diffuse;
 output.Normal = float4(N * 0.5f + 0.5f, PackShadingData(shadingModel, defaultMeshFlags));
 output.PBR = float4(roughness, metallic, cavity, ao);

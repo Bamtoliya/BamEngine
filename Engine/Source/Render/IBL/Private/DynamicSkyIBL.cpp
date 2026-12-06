@@ -22,6 +22,17 @@ namespace Engine
 		constexpr uint32 SpecularSize = 32;
 		constexpr uint32 SpecularMips = 5;
 		constexpr double MovingCloudRefreshSeconds = 1.0;
+		constexpr double BlendSeconds = 0.35;
+
+		constexpr f32 BlendWeight(double elapsed, double dt)
+		{
+			return elapsed >= BlendSeconds ? 1.0f :
+				static_cast<f32>(std::clamp(dt / (BlendSeconds - elapsed), 0.0, 1.0));
+		}
+		static_assert(BlendWeight(0.0, 0.0) == 0.0f && BlendWeight(0.0, -1.0) == 0.0f);
+		static_assert(BlendWeight(0.0, BlendSeconds / 2.0) == 0.5f);
+		static_assert(BlendWeight(BlendSeconds / 2.0, BlendSeconds / 2.0) == 1.0f);
+		static_assert(BlendWeight(BlendSeconds, 0.0) == 1.0f && BlendWeight(0.0, 1.0) == 1.0f);
 
 		using IblTexture = std::shared_ptr<RHITexture>;
 
@@ -36,6 +47,8 @@ namespace Engine
 			IblTexture Capture;
 			IblMaps Staging;
 			IblMaps Published;
+			IblMaps BlendOutput;
+			double BlendElapsed = BlendSeconds;
 			SkyAtmosphereData CapturedSky;
 			double CapturedTime = 0.0;
 			double LastFrameTime = -1.0;
@@ -53,9 +66,11 @@ namespace Engine
 		{
 			f32 Roughness;
 			uint32 Diffuse;
-			uint32 Padding[2]{};
+			f32 Blend = 0.0f;
+			uint32 Mip = 0;
 		};
 		static_assert(sizeof(CaptureParams) == 16 && offsetof(CaptureParams, Time) == 4 && sizeof(FilterParams) == 16);
+		static_assert(offsetof(FilterParams, Blend) == 8 && offsetof(FilterParams, Mip) == 12);
 
 		IblTexture CreateSkyCube(RHI& rhi, uint32 size, uint32 mips)
 		{
@@ -132,6 +147,35 @@ namespace Engine
 			}
 			return true;
 		}
+
+		bool BlendSky(RHI& rhi, RHIPipeline* pipeline, RHISampler* sampler, DynamicSkyState& state, f32 weight)
+		{
+			if (!state.BlendOutput.Irradiance) state.BlendOutput.Irradiance = CreateSkyCube(rhi, DiffuseSize, 1);
+			if (!state.BlendOutput.Prefiltered) state.BlendOutput.Prefiltered = CreateSkyCube(rhi, SpecularSize, SpecularMips);
+			if (!state.BlendOutput.Irradiance || !state.BlendOutput.Prefiltered || IsFailure(rhi.BindPipeline(pipeline)))
+				return false;
+			const auto blend = [&](const IblTexture& previous, const IblTexture& target, const IblTexture& output, uint32 mips)
+			{
+				if (IsFailure(rhi.BindTextureSampler(previous.get(), sampler, 0)) ||
+					IsFailure(rhi.BindTexture(target.get(), 1))) return false;
+				for (uint32 mip = 0; mip < mips; ++mip)
+				{
+					const FilterParams params{ 0.0f, 2u, weight, mip };
+					const uint32 side = output->GetWidth() >> mip;
+					if (IsFailure(rhi.BindConstantBuffer(&params, sizeof(params), 2)) ||
+						IsFailure(rhi.BindComputeStorageTexture(output.get(), 0, mip)) ||
+						IsFailure(rhi.Dispatch((side + 7) / 8, (side + 7) / 8, FaceCount))) return false;
+				}
+				return true;
+			};
+			const bool ok = blend(state.Published.Irradiance, state.Staging.Irradiance, state.BlendOutput.Irradiance, 1) &&
+				blend(state.Published.Prefiltered, state.Staging.Prefiltered, state.BlendOutput.Prefiltered, SpecularMips);
+			(void)rhi.BindTexture(nullptr, 0);
+			(void)rhi.BindTexture(nullptr, 1);
+			(void)rhi.BindComputeStorageTexture(nullptr, 0);
+			if (ok) std::swap(state.Published, state.BlendOutput);
+			return ok;
+		}
 	}
 
 	DynamicSkyIblMaps IBLManager::UpdateDynamicSky(RHI& rhi, Scene& scene, const SkyAtmosphereData& sky,
@@ -147,7 +191,22 @@ namespace Engine
 				return { state.Published.Irradiance.get(), state.Published.Prefiltered.get() };
 			};
 		if (state.Failed || state.LastFrameTime == frameTime) return published();
+		const double dt = state.LastFrameTime >= 0.0 ? std::max(0.0, frameTime - state.LastFrameTime) : 0.0;
 		state.LastFrameTime = frameTime;
+		if (state.BlendElapsed < BlendSeconds && dt > 0.0)
+		{
+			const f32 weight = BlendWeight(state.BlendElapsed, dt);
+			rhi.BeginPassMetrics(L"DynamicSkyIBLBlend");
+			const bool ok = BlendSky(rhi, filter, sampler, state, weight);
+			rhi.EndPassMetrics();
+			if (!ok)
+			{
+				state.Failed = true;
+				ENGINE_LOG_ERROR("Dynamic sky IBL blending failed; retaining the last published maps.");
+				return published();
+			}
+			state.BlendElapsed = std::min(BlendSeconds, state.BlendElapsed + dt);
+		}
 
 		const bool cloudTexturesReady = cloudShape && cloudWeather;
 		const uint32 useTransmittance = transmittanceLut ? sky.UseTransmittanceLut : 0u;
@@ -198,7 +257,11 @@ namespace Engine
 		if (captured && ++state.NextFace == FaceCount)
 		{
 			ok = FilterSky(rhi, filter, sampler, state);
-			if (ok) std::swap(state.Published, state.Staging);
+			if (ok)
+			{
+				if (!state.Published.Irradiance) std::swap(state.Published, state.Staging);
+				else state.BlendElapsed = 0.0;
+			}
 			state.NextFace = 0;
 		}
 		(void)rhi.BindTexture(nullptr, 0);

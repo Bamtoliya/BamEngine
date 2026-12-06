@@ -75,6 +75,7 @@ VS_OUTPUT main(VS_INPUT input)
     output.PickingId = ubo.PickingData.x;
     output.NoDecals = ubo.PickingData.y;
     output.DistanceFade = 0.0f;
-    output.GrassRoot = 0.0f;
+    // Skinned draws reuse the otherwise unused grass-root varying for surface wetness.
+    output.GrassRoot = ubo.HeightfieldData;
     return output;
 }

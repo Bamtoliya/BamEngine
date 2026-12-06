@@ -168,7 +168,11 @@ void Runtime::Update(f32 dt, bool updateInput, uint8 phaseMask)
 		if (!scene) continue;
 		CombatEffectService::UpdateEntityHitstops(scene->GetRegistry(), dt);
 		if (!scene->IsPaused() && (phaseMask & static_cast<uint8>(ESystemPhase::Presentation)) != 0)
+		{
 			UpdateSceneWeather(scene->GetRegistry(), scaledDt);
+			UpdateGroundWetness(*scene, scaledDt);
+			UpdateSurfaceWetnessReceivers(*scene, scaledDt);
+		}
 	}
 	systems.Update(m_GlobalRegistry, activeScenes, scaledDt, phaseMask);
 }

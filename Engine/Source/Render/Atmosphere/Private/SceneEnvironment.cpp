@@ -10,6 +10,11 @@
 #include "VolumetricCloudComponent.h"
 #include "WindComponent.h"
 #include "SurfaceWetnessComponent.h"
+#include "SurfaceWetnessReceiverComponent.h"
+#include "AnimationSceneQuery.h"
+#include "PhysicsSystem.h"
+#include "Scene.h"
+#include "SkinnedMeshRendererComponent.h"
 #include "SceneWeatherComponent.h"
 #include "WorldTransformComponent.h"
 
@@ -53,6 +58,11 @@ namespace
 		case ESceneWeather::Clearing: return { 0.2f, 0.0f };
 		default: return { 0.0f, 0.0f };
 		}
+	}
+
+	Engine::f32 ReadRainIntensity(const Engine::SceneWeatherComponent& weather)
+	{
+		return std::isfinite(weather.RainIntensity) ? std::clamp(weather.RainIntensity, 0.0f, Engine::MaxSceneRainIntensity) : 1.0f;
 	}
 
 	Engine::SceneCelestialLighting ResolveCelestialLighting(const entt::registry& registry)
@@ -209,17 +219,33 @@ namespace Engine
 	{
 		const auto entity = FindEnabledEnvironmentComponent<SceneWeatherComponent>(registry);
 		const auto* weather = registry.try_get<SceneWeatherComponent>(entity);
+		if (!weather || !weather->UseImpactWetness)
+			registry.ctx().erase<RainImpactWetness>();
 		if (!weather)
 		{
 			registry.ctx().erase<SceneWeatherTransition>();
 			return;
 		}
 		if (!std::isfinite(dt) || dt <= 0.0f) return;
+		if (auto* wetness = registry.ctx().find<RainImpactWetness>())
+		{
+			uint32 count = 0;
+			for (uint32 i = 0; i < wetness->Count; ++i)
+			{
+				auto patch = wetness->Patches[i];
+				const f32 dryingTime = std::max(dt - patch.NormalAndHold.w, 0.0f);
+				patch.NormalAndHold.w = std::max(patch.NormalAndHold.w - dt, 0.0f);
+				patch.PositionAndStrength.w -= dryingTime / 12.0f;
+				if (patch.PositionAndStrength.w > 0.0f) wetness->Patches[count++] = patch;
+			}
+			wetness->Count = count;
+		}
 
 		const vec2 target = WeatherTarget(weather->Condition);
 		auto& state = registry.ctx().emplace<SceneWeatherTransition>();
 		if (state.Source != entity)
 		{
+			registry.ctx().erase<GroundWetnessGrid>();
 			state = { entity, weather->Condition, target, { target.x, target.y, 0.0f } };
 		}
 		else if (state.Target != weather->Condition)
@@ -235,7 +261,8 @@ namespace Engine
 		const vec2 current = glm::mix(state.Start, target, progress);
 		state.Current.Overcast = current.x;
 		state.Current.Rain = current.y;
-		state.Current.Wetness += std::clamp(current.y - state.Current.Wetness, -dt / 24.0f, dt / 8.0f);
+		const f32 wetnessTarget = std::min(current.y * ReadRainIntensity(*weather), 1.0f);
+		state.Current.Wetness += std::clamp(wetnessTarget - state.Current.Wetness, -dt / 24.0f, dt / 8.0f);
 	}
 
 	SceneWeather ReadSceneWeather(const entt::registry& registry)
@@ -243,14 +270,17 @@ namespace Engine
 		const auto entity = FindEnabledEnvironmentComponent<SceneWeatherComponent>(registry);
 		const auto* weather = registry.try_get<SceneWeatherComponent>(entity);
 		if (!weather) return {};
+		const f32 intensity = ReadRainIntensity(*weather);
 		if (const auto* state = registry.ctx().find<SceneWeatherTransition>(); state && state->Source == entity)
 		{
 			auto result = state->Current;
+			result.Rain *= intensity;
 			result.RenderRain = weather->RenderRain;
+			result.UseImpactWetness = weather->UseImpactWetness;
 			return result;
 		}
 		const vec2 target = WeatherTarget(weather->Condition);
-		return { target.x, target.y, 0.0f, weather->RenderRain };
+		return { target.x, target.y * intensity, 0.0f, weather->RenderRain, weather->UseImpactWetness };
 	}
 
 	std::vector<SceneRainBox> CollectSceneRainBoxes(const entt::registry& registry)
@@ -267,7 +297,7 @@ namespace Engine
 				glm::any(glm::lessThanEqual(extent, vec3(0.0f))))
 				continue;
 			const vec3 halfExtents = glm::min(extent, vec3(1000.0f));
-			boxes.push_back({ center - halfExtents, center + halfExtents, std::clamp(rain.Intensity, 0.0f, 1.0f) });
+			boxes.push_back({ center - halfExtents, center + halfExtents, std::clamp(rain.Intensity, 0.0f, MaxSceneRainIntensity) });
 		}
 		return boxes;
 	}
@@ -281,6 +311,167 @@ namespace Engine
 		return localRain >= 0.0f ? localRain : sceneRain;
 	}
 
+	void UpdateGroundWetness(Scene& scene, f32 dt)
+	{
+		auto& registry = scene.GetRegistry();
+		auto& context = registry.ctx();
+		auto* transition = context.find<SceneWeatherTransition>();
+		const auto entity = transition ? transition->Source : entt::entity(entt::null);
+		const auto* config = registry.try_get<SceneWeatherComponent>(entity);
+		const auto* transform = registry.try_get<WorldTransformComponent>(entity);
+		const vec3 center = transform ? vec3(transform->worldMatrix[3]) : vec3(0.0f);
+		if (!config || !config->UseImpactWetness || !transform || !std::isfinite(config->GroundWetnessWidth) ||
+			config->GroundWetnessWidth <= 0.0f || !std::isfinite(center.x) || !std::isfinite(center.y) || !std::isfinite(center.z))
+		{
+			context.erase<GroundWetnessGrid>();
+			return;
+		}
+		if (!std::isfinite(dt) || dt <= 0.0f) return;
+
+		auto& grid = context.emplace<GroundWetnessGrid>();
+		const f32 width = std::clamp(config->GroundWetnessWidth, 0.5f, 32.0f);
+		const vec4 region(center, width);
+		if (grid.CenterAndWidth != region)
+		{
+			grid.CenterAndWidth = region;
+			grid.Water.fill(vec4(0.0f));
+		}
+		// shortcut: a CPU grid for a single plane, move to tiled textures for larger wet surfaces.
+		const f32 cellSize = width / GroundWetnessGrid::Side;
+		const f32 maxStep = std::min(0.1f, cellSize * cellSize / 0.08f);
+		f32 remaining = dt;
+		while (remaining > 0.0f)
+		{
+			const f32 step = std::min(remaining, maxStep);
+			const f32 diffusion = 0.01f * step / (cellSize * cellSize);
+			const f32 retention = std::exp(-0.69314718f * step / 30.0f);
+			const auto previous = grid.Water;
+			for (uint32 z = 0; z < grid.Side; ++z)
+			for (uint32 x = 0; x < grid.Side; ++x)
+			{
+				const uint32 i = z * grid.Side + x;
+				const f32 water = previous[i / 4][i % 4];
+				f32 flow = 0.0f;
+				const uint32 neighbors[] = { x > 0 ? i - 1 : i, x + 1 < grid.Side ? i + 1 : i,
+					z > 0 ? i - grid.Side : i, z + 1 < grid.Side ? i + grid.Side : i };
+				for (const auto neighbor : neighbors)
+					flow += previous[neighbor / 4][neighbor % 4] - water;
+				grid.Water[i / 4][i % 4] = std::clamp((water + diffusion * flow) * retention, 0.0f, 1.0f);
+			}
+			remaining -= step;
+		}
+	}
+
+	void UpdateSurfaceWetnessReceivers(Scene& scene, f32 dt)
+	{
+		if (!std::isfinite(dt) || dt <= 0.0f) return;
+		auto& registry = scene.GetRegistry();
+		auto receivers = registry.view<SurfaceWetnessReceiverComponent, const SkinnedMeshRendererComponent, const WorldTransformComponent>();
+		if (receivers.size_hint() == 0) return;
+		const auto weather = ReadSceneWeather(registry);
+		const auto boxes = CollectSceneRainBoxes(registry);
+		for (auto [entity, receiver, mesh, transform] : receivers.each())
+		{
+			if (!IsEnvironmentEntityActive(registry, entity) || !IsComponentEnabled(registry, entity, receiver) ||
+				!IsComponentEnabled(registry, entity, mesh)) continue;
+
+			const auto animator = FindAnimatorEntityInAncestors(registry, entity);
+			const auto* rootTransform = registry.try_get<WorldTransformComponent>(animator);
+			const mat4& world = rootTransform ? rootTransform->worldMatrix : transform.worldMatrix;
+			const vec3 sample(world * vec4(receiver.SamplePoint, 1.0f));
+			const f32 exposure = std::isfinite(receiver.Exposure) ? std::clamp(receiver.Exposure, 0.0f, 1.0f) : 0.0f;
+			f32 rain = 0.0f;
+			if (exposure > 0.0f && std::isfinite(sample.x) && std::isfinite(sample.y) && std::isfinite(sample.z))
+			{
+				rain = ResolveSceneRainAt(sample, weather.Rain, boxes) * exposure;
+				if (rain > 0.0f)
+				{
+					const vec3 up(0.0f, 1.0f, 0.0f);
+					RaycastQuery query;
+					query.maxDistance = 30.0f;
+					query.ignoreEntity = animator != entt::null ? animator : entity;
+					SceneRaycastHit hit;
+					if (PhysicsSystem::Raycast(scene, Ray(sample + up * 0.05f, up), hit, query)) rain = 0.0f;
+				}
+			}
+
+			const bool cloth = receiver.Response == EWetSurfaceResponse::Cloth;
+			const auto integrate = [dt](f32 current, f32 supply, f32 drying)
+			{
+				const f32 rate = supply + drying;
+				return glm::mix(supply / rate, current, std::exp(-rate * dt));
+			};
+			const f32 absorbed = rain * (cloth ? 0.38f : 0.025f);
+			const f32 film = rain * (cloth ? 0.10f + 0.12f * receiver.AbsorbedWater : 0.56f);
+			receiver.AbsorbedWater = integrate(receiver.AbsorbedWater, absorbed, 0.055f);
+			receiver.SurfaceWater = integrate(receiver.SurfaceWater, film, cloth ? 0.40f : 0.24f);
+		}
+	}
+
+	const RainImpactWetness* ReadRainImpactWetness(const entt::registry& registry)
+	{
+		return registry.ctx().find<RainImpactWetness>();
+	}
+
+	void AddRainWetnessImpact(entt::registry& registry, const vec3& position, const vec3& normal, f32 intensity)
+	{
+		const f32 normalLength = glm::dot(normal, normal);
+		if (!std::isfinite(position.x) || !std::isfinite(position.y) || !std::isfinite(position.z) ||
+			!std::isfinite(normalLength) || normalLength < 1e-6f || !std::isfinite(intensity) || intensity <= 0.0f)
+			return;
+
+		const vec3 direction = normal * glm::inversesqrt(normalLength);
+		if (auto* grid = registry.ctx().find<GroundWetnessGrid>(); grid && grid->CenterAndWidth.w > 0.0f &&
+			direction.y >= 0.9f && std::abs(position.y - grid->CenterAndWidth.y) <= 0.04f)
+		{
+			const vec2 uv = (vec2(position.x, position.z) - vec2(grid->CenterAndWidth.x, grid->CenterAndWidth.z)) /
+				grid->CenterAndWidth.w + 0.5f;
+			if (glm::all(glm::greaterThanEqual(uv, vec2(0.0f))) && glm::all(glm::lessThanEqual(uv, vec2(1.0f))))
+			{
+				const f32 cellSize = grid->CenterAndWidth.w / grid->Side;
+				const vec2 cell = uv * static_cast<f32>(grid->Side) - 0.5f;
+				const f32 radius = std::max(0.18f / cellSize, 1.0f);
+				const glm::ivec2 first = glm::max(glm::ivec2(glm::floor(cell - radius)), glm::ivec2(0));
+				const glm::ivec2 last = glm::min(glm::ivec2(glm::ceil(cell + radius)), glm::ivec2(grid->Side - 1));
+				for (int z = first.y; z <= last.y; ++z)
+				for (int x = first.x; x <= last.x; ++x)
+				{
+					const f32 weight = 1.0f - glm::smoothstep(0.0f, radius, glm::length(vec2(x, z) - cell));
+					const uint32 i = z * grid->Side + x;
+					auto& water = grid->Water[i / 4][i % 4];
+					water = std::min(1.0f, water + 0.65f * weight);
+				}
+				return;
+			}
+		}
+
+		const f32 amount = std::min(intensity, 1.5f) * 0.32f;
+		constexpr f32 holdSeconds = 1.5f;
+		auto& wetness = registry.ctx().emplace<RainImpactWetness>();
+		RainWetnessPatch* receiver = nullptr;
+		f32 nearestDistanceSquared = 0.42f * 0.42f;
+		for (uint32 i = 0; i < wetness.Count; ++i)
+		{
+			auto& patch = wetness.Patches[i];
+			const vec3 delta = position - vec3(patch.PositionAndStrength);
+			const f32 distanceSquared = glm::dot(delta, delta);
+			if (distanceSquared < nearestDistanceSquared && glm::dot(direction, vec3(patch.NormalAndHold)) > 0.9f &&
+				std::abs(glm::dot(delta, direction)) < 0.04f)
+			{
+				receiver = &patch;
+				nearestDistanceSquared = distanceSquared;
+			}
+		}
+		if (receiver)
+		{
+			receiver->PositionAndStrength.w = std::min(1.0f, receiver->PositionAndStrength.w + amount);
+			receiver->NormalAndHold.w = holdSeconds;
+		}
+		// shortcut: keep wet patches until they dry, use a surface mask for broader coverage.
+		else if (wetness.Count < RainImpactWetness::Capacity)
+			wetness.Patches[wetness.Count++] = { vec4(position, amount), vec4(direction, holdSeconds) };
+	}
+
 	SceneEnvironment ResolveSceneEnvironment(const entt::registry& registry)
 	{
 		const auto* wetness = registry.try_get<SurfaceWetnessComponent>(FindEnabledEnvironmentComponent<SurfaceWetnessComponent>(registry));
@@ -292,7 +483,7 @@ namespace Engine
 			registry.try_get<VolumetricCloudComponent>(FindEnabledEnvironmentComponent<VolumetricCloudComponent>(registry)),
 			FindSceneWind(registry),
 			registry.try_get<FogComponent>(FindEnabledEnvironmentComponent<FogComponent>(registry)),
-			std::max(surfaceWetness, weather.Wetness),
+			weather.UseImpactWetness ? surfaceWetness : std::max(surfaceWetness, weather.Wetness),
 			weather
 		};
 	}

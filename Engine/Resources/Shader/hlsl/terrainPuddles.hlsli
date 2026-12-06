@@ -30,7 +30,7 @@ float TerrainPuddleHeight(float2 texel, float2 lastTexel, uint neighbors)
 void ApplyWetTerrainSurface(TerrainPixel pixel, float2 terrainUV, float metallic,
 	inout float3 albedo, inout float roughness, inout float3 normal)
 {
-	ApplySurfaceWetness(albedo, roughness, metallic);
+	ApplySurfaceWetness(albedo, roughness, metallic, pixel.WorldPos, pixel.WorldNormal);
 	const float wet = smoothstep(0.55f, 0.95f, commonData.SurfaceWetness) * (1.0f - metallic);
 	const float flatness = smoothstep(0.95f, 0.995f, pixel.Slope);
 	[branch] if (wet * flatness <= 0.0f)

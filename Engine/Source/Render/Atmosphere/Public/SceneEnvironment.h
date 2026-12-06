@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Engine_API.h"
+#include "RainImpactWetness.h"
 #include "Types.h"
 #include <entt/entity/registry.hpp>
 #include <span>
@@ -8,6 +9,8 @@
 
 namespace Engine
 {
+	class Scene;
+	inline constexpr f32 MaxSceneRainIntensity = 16.0f;
 	struct SkyAtmosphereComponent;
 	struct VolumetricCloudComponent;
 	struct WindComponent;
@@ -37,6 +40,7 @@ namespace Engine
 		f32 Rain = 0.0f;
 		f32 Wetness = 0.0f;
 		bool RenderRain = false;
+		bool UseImpactWetness = false;
 
 		f32 SunTransmission() const { return 1.0f - 0.7f * Overcast; }
 	};
@@ -77,8 +81,12 @@ namespace Engine
 	// Normalized world XZ direction, speed, then strength.
 	ENGINE_API vec4 ReadSceneWindMotion(const WindComponent* wind);
 	ENGINE_API void UpdateSceneWeather(entt::registry& registry, f32 dt);
+	ENGINE_API void UpdateSurfaceWetnessReceivers(Scene& scene, f32 dt);
+	ENGINE_API void UpdateGroundWetness(Scene& scene, f32 dt);
 	ENGINE_API SceneWeather ReadSceneWeather(const entt::registry& registry);
 	ENGINE_API std::vector<SceneRainBox> CollectSceneRainBoxes(const entt::registry& registry);
 	ENGINE_API f32 ResolveSceneRainAt(const vec3& position, f32 sceneRain, std::span<const SceneRainBox> boxes);
+	ENGINE_API const RainImpactWetness* ReadRainImpactWetness(const entt::registry& registry);
+	ENGINE_API void AddRainWetnessImpact(entt::registry& registry, const vec3& position, const vec3& normal, f32 intensity);
 	ENGINE_API SceneEnvironment ResolveSceneEnvironment(const entt::registry& registry);
 }

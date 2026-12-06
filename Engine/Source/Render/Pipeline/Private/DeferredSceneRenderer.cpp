@@ -182,7 +182,7 @@ namespace
 			data.FogMaxOpacity = fog->FogMaxOpacity;
 			if (environment.Weather.Rain > 0.0f)
 			{
-				const f32 rainHaze = 1.0f + 1.5f * environment.Weather.Rain;
+				const f32 rainHaze = 1.0f + 1.5f * std::min(environment.Weather.Rain, 1.0f);
 				if (fog->FogType == Engine::EFogType::Linear)
 					data.FogEndDistance = data.FogStartDistance + (data.FogEndDistance - data.FogStartDistance) / rainHaze;
 				else
@@ -780,6 +780,18 @@ void Engine::DeferredSceneRenderer::Submit(const CameraBuffer& cameraBuffer, Sce
 	CameraBuffer viewCamera = cameraBuffer;
 	viewCamera.foliageWind = passes.AcceptSceneMeshes ? CollectFoliageWind(sceneToQuery, environment.Wind) : FoliageWindData{};
 	viewCamera.surfaceWetness = passes.AcceptSceneMeshes ? environment.SurfaceWetness : 0.0f;
+	viewCamera.rainWetnessCount = 0;
+	viewCamera.groundWetness.CenterAndWidth.w = 0.0f;
+	if (passes.AcceptSceneMeshes && environment.Weather.UseImpactWetness && sceneToQuery)
+	{
+		if (const auto* grid = sceneToQuery->GetRegistry().ctx().find<GroundWetnessGrid>())
+			viewCamera.groundWetness = *grid;
+		if (const auto* wetness = ReadRainImpactWetness(sceneToQuery->GetRegistry()))
+		{
+			viewCamera.rainWetnessCount = wetness->Count;
+			viewCamera.rainWetnessPatches = wetness->Patches;
+		}
+	}
 	Engine::SkyAtmosphereData skyData = BuildSkyAtmosphereData(environment, viewCamera.foliageWind);
 	RHITexture* transmittanceLut = nullptr;
 	RHITexture* multipleScatteringLut = nullptr;

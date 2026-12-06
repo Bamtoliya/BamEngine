@@ -1,6 +1,7 @@
 ﻿#pragma once
 
 #include "Types.h"
+#include "RainImpactWetness.h"
 #include <cstddef>
 
 namespace Engine
@@ -27,7 +28,10 @@ struct CameraBuffer
 	Engine::f32 time;
 	Engine::FoliageWindData foliageWind{};
 	Engine::f32 surfaceWetness = 0.0f;
-	Engine::f32 environmentPadding[3]{};
+	Engine::uint32 rainWetnessCount = 0;
+	Engine::f32 environmentPadding[2]{};
+	std::array<Engine::RainWetnessPatch, Engine::RainImpactWetness::Capacity> rainWetnessPatches{};
+	Engine::GroundWetnessGrid groundWetness{};
 
     static CameraBuffer FromMatrices(const Engine::mat4& view, const Engine::mat4& proj,
         const Engine::vec3& position, Engine::f32 frameTime)
@@ -44,4 +48,6 @@ struct CameraBuffer
         return buffer;
     }
 };
-static_assert(offsetof(CameraBuffer, foliageWind) == 400 && offsetof(CameraBuffer, surfaceWetness) == 560 && sizeof(CameraBuffer) == 576);
+static_assert(offsetof(CameraBuffer, foliageWind) == 400 && offsetof(CameraBuffer, surfaceWetness) == 560);
+static_assert(offsetof(CameraBuffer, rainWetnessCount) == 564 && offsetof(CameraBuffer, rainWetnessPatches) == 576);
+static_assert(offsetof(CameraBuffer, groundWetness) == 1344 && sizeof(CameraBuffer) == 17744);

@@ -1,5 +1,7 @@
 ﻿#include "Scene.h"
 #include "NameComponent.h"
+#include "SceneEnvironment.h"
+#include "ColliderComponent.h"
 #include "TransformComponent.h"
 #include "ReflectionRegistry.h"
 #include <archive/JsonArchive.h>
@@ -68,6 +70,58 @@ namespace
         }
 
         return true;
+    }
+
+    int CheckGroundWetness()
+    {
+        using namespace Engine;
+        std::unique_ptr<Scene, SceneDeleter> scene{ Scene::Create() };
+        if (!scene) return Fail("Ground wetness scene creation failed.");
+        auto& world = scene->GetRegistry();
+        const auto source = world.create();
+        auto& weather = world.emplace<SceneWeatherComponent>(source);
+        weather.Condition = ESceneWeather::Rain;
+        weather.UseImpactWetness = true;
+        weather.GroundWetnessWidth = 8.0f;
+        weather.TransitionSeconds = 0.0f;
+        world.emplace<WorldTransformComponent>(source).worldMatrix = mat4(1.0f);
+        const auto advance = [&](float dt)
+        {
+            UpdateSceneWeather(world, dt);
+            UpdateGroundWetness(*scene, dt);
+        };
+        advance(0.25f);
+        const auto* grid = world.ctx().find<GroundWetnessGrid>();
+        if (!grid || grid->Water[0].x != 0.0f)
+            return Fail("Rain without an impact must leave the ground dry.");
+        const vec3 point(-3.9375f, 0.0f, -3.9375f);
+        AddRainWetnessImpact(world, point, vec3(0, 1, 0), 1.0f);
+        const float initial = grid->Water[0].x;
+        AddRainWetnessImpact(world, point, vec3(0, 1, 0), 1.0f);
+        if (!(initial > 0.0f && grid->Water[0].x > initial && grid->Water.back().w == 0.0f))
+            return Fail("Impacts must accumulate at their position and preserve distant dry cells.");
+        const float wet = grid->Water[0].x;
+        advance(0.1f);
+        if (!(grid->Water[0].x < wet && grid->Water[0].z > 0.0f))
+            return Fail("Water must diffuse from a hit toward neighboring dry cells.");
+        const auto totalWater = [&]()
+        {
+            float total = 0.0f;
+            for (const auto& water : grid->Water) total += water.x + water.y + water.z + water.w;
+            return total;
+        };
+        const float beforeDrying = totalWater();
+        weather.RainIntensity = 0.1f;
+        advance(30.0f);
+        if (std::abs(totalWater() - beforeDrying * 0.5f) > beforeDrying * 0.001f)
+            return Fail("Lower rain intensity must preserve history with a 30-second drying half-life.");
+        weather.Condition = ESceneWeather::Clear;
+        advance(30.0f);
+        if (std::abs(totalWater() - beforeDrying * 0.25f) > beforeDrying * 0.001f)
+            return Fail("Drying must continue proportionally after rain stops.");
+        weather.GroundWetnessWidth = 0.0f;
+        advance(0.25f);
+        return world.ctx().find<GroundWetnessGrid>() ? Fail("A disabled ground region must release its history.") : 0;
     }
 
     int CheckHierarchyFlagRoot()
@@ -291,17 +345,37 @@ namespace
         sceneWeather.Condition = Engine::ESceneWeather::Rain;
         sceneWeather.TransitionSeconds = 3.0f;
         sceneWeather.RenderRain = true;
+        sceneWeather.RainIntensity = 16.0f;
+        sceneWeather.UseImpactWetness = true;
+        sceneWeather.GroundWetnessWidth = 8.0f;
         archive::JsonArchive weatherArchive;
         if (!registry.WriteComponent<Engine::SceneWeatherComponent>(weatherArchive, "Weather", first, environmentEntity) ||
             !registry.ReadComponent<Engine::SceneWeatherComponent>(weatherArchive, "Weather", second, other))
             return Fail("Scene weather must support the component archive.");
         const auto& restoredWeather = second.get<Engine::SceneWeatherComponent>(other);
-        if (restoredWeather.Condition != Engine::ESceneWeather::Rain || restoredWeather.TransitionSeconds != 3.0f || !restoredWeather.RenderRain)
+        if (restoredWeather.Condition != Engine::ESceneWeather::Rain || restoredWeather.TransitionSeconds != 3.0f ||
+            !restoredWeather.RenderRain || restoredWeather.RainIntensity != 16.0f || !restoredWeather.UseImpactWetness ||
+            restoredWeather.GroundWetnessWidth != 8.0f)
             return Fail("The authored weather target and transition time must survive loading.");
 
         const auto* rainVolume = registry.FindComponent(std::type_index(typeid(Engine::RainVolumeComponent)));
         if (!rainVolume || !rainVolume->TryAdd(first, environmentEntity) || !first.all_of<Engine::WorldTransformComponent>(environmentEntity))
             return Fail("Rain volumes must be editor-addable with a world transform.");
+
+        const auto* wetReceiver = registry.FindComponent(std::type_index(typeid(Engine::SurfaceWetnessReceiverComponent)));
+        if (!wetReceiver || !wetReceiver->TryAdd(first, environmentEntity)) return Fail("Wetness receivers must be editor-addable.");
+        auto& receiver = first.get<Engine::SurfaceWetnessReceiverComponent>(environmentEntity);
+        receiver.Response = Engine::EWetSurfaceResponse::CoatedLeather;
+        receiver.Exposure = 0.5f;
+        receiver.SurfaceWater = 0.7f;
+        archive::JsonArchive receiverArchive;
+        if (!registry.WriteComponent<Engine::SurfaceWetnessReceiverComponent>(receiverArchive, "Receiver", first, environmentEntity) ||
+            !registry.ReadComponent<Engine::SurfaceWetnessReceiverComponent>(receiverArchive, "Receiver", second, other))
+            return Fail("Wetness receivers must support the component archive.");
+        const auto& restoredReceiver = second.get<Engine::SurfaceWetnessReceiverComponent>(other);
+        if (restoredReceiver.Response != Engine::EWetSurfaceResponse::CoatedLeather ||
+            restoredReceiver.Exposure != 0.5f || restoredReceiver.SurfaceWater != 0.0f)
+            return Fail("Only authored wetness receiver settings may survive loading.");
 
         const auto view = registry.GetComponentObject(std::as_const(first), camera->StorageId, entity);
         if (!view.Is<Engine::CameraComponent>() || !view.IsReadOnly() ||
@@ -434,7 +508,7 @@ int main()
         return Fail("Engine core reflection lookup failed.");
     }
 
-    if (CheckHierarchyFlagRoot() != 0 ||
+    if (CheckGroundWetness() != 0 || CheckHierarchyFlagRoot() != 0 ||
         CheckUnifiedRegistry(*engineRegistry) != 0 ||
         CheckTransformArchive<archive::JsonArchive>(*engineRegistry) != 0 ||
         CheckTransformArchive<archive::BeveArchive>(*engineRegistry) != 0)

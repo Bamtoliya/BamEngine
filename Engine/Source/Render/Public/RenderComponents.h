@@ -9,6 +9,7 @@
 #include "SkyAtmosphereComponent.h"
 #include "WindComponent.h"
 #include "SurfaceWetnessComponent.h"
+#include "SurfaceWetnessReceiverComponent.h"
 #include "SceneWeatherComponent.h"
 #include "RainVolumeComponent.h"
 #include "FogComponent.h"

@@ -251,7 +251,13 @@ PS_OUTPUT main(PS_INPUT input, bool isFrontFace : SV_IsFrontFace)
 	BlendGrassCardRoot(input.GrassRoot, input.TexCoord.y, diffuse.rgb, worldNormal);
 	const uint shadingModel = GetMaterialShadingModel(gMaterial.materialFlags);
 	if (shadingModel != SHADING_MODEL_UNLIT)
-		ApplySurfaceWetness(diffuse.rgb, roughness, metallic);
+	{
+		if (input.GrassRoot.w < 0.0f)
+			ApplySkinnedSurfaceWetness(diffuse.rgb, roughness, metallic,
+				input.GrassRoot, input.TexCoord, input.Color.a);
+		else
+			ApplySurfaceWetness(diffuse.rgb, roughness, metallic, input.WorldPos, normalize(input.Normal));
+	}
 	output.Diffuse = diffuse;
 	output.Normal = float4(worldNormal * 0.5f + 0.5f, PackShadingData(shadingModel, defaultMeshFlags));
 	output.PBR = float4(roughness, metallic, cavity, ao);

@@ -193,6 +193,7 @@
 ,ENUM_LIGHT_TYPE,Light Type,조명 타입
 ,ENUM_SCENE_WEATHER,Scene Weather,씬 날씨
 ,ENUM_TRANSFORM_ABSOLUTE,Absolute Transform Channels,월드 기준 Transform 채널
+,ENUM_WET_SURFACE_RESPONSE,Wet Surface Response,젖음 재질 반응
 ,Engine::EAnimNotifyType.AnimatorLayer,Animator Layer,애니메이터 레이어
 ,Engine::EAnimNotifyType.CameraShake,Camera Shake,카메라 셰이크
 ,Engine::EAnimNotifyType.CustomEvent,Custom Event,커스텀 이벤트
@@ -1519,7 +1520,9 @@
 ,PROP_PROBE_VIEW_BIAS,View Bias,시선 바이어스
 ,PROP_RADIUS,Radius,반지름
 ,PROP_RAGDOLL_SOLVER_ITERATIONS,Solver Iterations,솔버 반복 횟수
+,PROP_RAIN_GROUND_WIDTH,Ground Wetness Width (m),바닥 수분 영역 폭 (m)
 ,PROP_RAIN_HALF_EXTENTS,Rain Half Extents (m),강우 반쪽 크기 (m)
+,PROP_RAIN_IMPACT_WETNESS,Use Rain Impact Wetness,강우 충돌 젖음 사용
 ,PROP_RAIN_INTENSITY,Rain Intensity,강우 강도
 ,PROP_RANGE,Range,범위
 ,PROP_RATIO,Ratio,비율
@@ -1823,6 +1826,10 @@
 ,PROP_WEATHER_CONDITION,Weather Condition,날씨 상태
 ,PROP_WEATHER_SIZE,Weather Map Size,웨더 맵 군집 크기
 ,PROP_WEATHER_TRANSITION_SECONDS,Weather Transition (s),날씨 전환 시간 (초)
+,PROP_WET_SURFACE_EXPOSURE,Rain Exposure,강우 노출도
+,PROP_WET_SURFACE_RESPONSE,Wet Surface Response,젖음 재질 반응
+,PROP_WET_SURFACE_SAMPLE_POINT,Rain Sample Point,강우 노출 검사 위치
+,PROP_WET_SURFACE_VERTEX_ALPHA,Use Vertex Alpha Wetness Mask,정점 알파 젖음 마스크 사용
 ,PROP_WIDTH,Width,너비
 ,PROP_WIND_DIR,Wind Direction,바람 방향
 ,PROP_WIND_FORCE,Air Velocity (m/s),공기 속도 (m/s)
@@ -1938,6 +1945,7 @@
 ,STRUCT_SPRITE_RENDERER,Sprite Renderer,스프라이트 렌더러
 ,STRUCT_STATIC_MESH_RENDERER,Static Mesh Renderer,정적 메쉬 렌더러
 ,STRUCT_SURFACE_WETNESS,Surface Wetness,표면 젖음
+,STRUCT_SURFACE_WETNESS_RECEIVER,Surface Wetness Receiver,표면 젖음 수신기
 ,STRUCT_TAG,Tags,태그
 ,STRUCT_TERRAIN,Terrain,지형
 ,STRUCT_THIRD_PERSON_CONTROLLER,Third Person Controller,3인칭 컨트롤러

@@ -8,6 +8,12 @@ struct FoliageWindData
 	float4 Interactors[8];
 };
 
+struct RainWetnessPatch
+{
+	float4 PositionAndStrength;
+	float4 NormalAndHold;
+};
+
 struct CommonData
 {
 	float4x4 View;
@@ -20,7 +26,11 @@ struct CommonData
 	float Time;
 	FoliageWindData FoliageWind;
 	float SurfaceWetness;
-	float3 EnvironmentPadding;
+	uint RainWetnessCount;
+	float2 EnvironmentPadding;
+	RainWetnessPatch RainWetnessPatches[24];
+	float4 GroundWetnessCenterAndWidth;
+	float4 GroundWetnessWater[1024];
 };
 
 #ifdef BAM_COMMON_SDL_VERTEX_BINDING

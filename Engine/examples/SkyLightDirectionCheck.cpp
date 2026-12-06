@@ -11,6 +11,7 @@
 #include "UnderwaterVolumeComponent.h"
 #include "WorldTransformComponent.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <entt/entt.hpp>
@@ -159,6 +160,42 @@ int main()
             ResolveSceneRainAt(vec3(20.0f, 0.0f, 0.0f), 0.8f, boxes) == 0.0f &&
             ResolveSceneRainAt(vec3(0.0f), 0.8f, boxes) == 0.8f,
             "local rain, including a dry box, must override scene rain only within its world bounds");
+
+        auto& weather = rainScene.emplace<SceneWeatherComponent>(rainScene.create());
+        weather.Condition = ESceneWeather::Rain;
+        weather.UseImpactWetness = true;
+        weather.RainIntensity = 16.0f;
+        UpdateSceneWeather(rainScene, 8.0f);
+        Expect(ResolveSceneEnvironment(rainScene).SurfaceWetness == 0.0f && ReadSceneWeather(rainScene).Rain == 16.0f,
+            "impact mode must preserve rain while omitting the weather's automatic global wetness");
+        addBox(30.0f, 12.0f);
+        addBox(40.0f, 17.0f);
+        const auto stormBoxes = CollectSceneRainBoxes(rainScene);
+        Expect(ResolveSceneRainAt(vec3(30.0f, 0.0f, 0.0f), 16.0f, stormBoxes) == 12.0f &&
+            ResolveSceneRainAt(vec3(40.0f, 0.0f, 0.0f), 16.0f, stormBoxes) == 16.0f,
+            "strong local rain must exceed one and respect the configured limit");
+        const vec3 normal(0.0f, 1.0f, 0.0f);
+        AddRainWetnessImpact(rainScene, vec3(20.0f, 0.0f, 0.0f), normal, ResolveSceneRainAt(vec3(20.0f, 0.0f, 0.0f), 1.0f, boxes));
+        Expect(ReadRainImpactWetness(rainScene) == nullptr, "a dry box must not create a wetness patch");
+        AddRainWetnessImpact(rainScene, vec3(0.0f), normal, 1.0f);
+        AddRainWetnessImpact(rainScene, vec3(0.1f, 0.0f, 0.0f), normal, 1.0f);
+        auto* impacts = ReadRainImpactWetness(rainScene);
+        Expect(impacts && impacts->Count == 1 && std::abs(impacts->Patches[0].PositionAndStrength.w - 0.64f) < 1e-5f,
+            "nearby rain hits must accumulate in one patch");
+        UpdateSceneWeather(rainScene, 1.0f);
+        impacts = ReadRainImpactWetness(rainScene);
+        Expect(impacts && impacts->Count == 1 && std::abs(impacts->Patches[0].PositionAndStrength.w - 0.64f) < 1e-5f,
+            "a fresh impact must stay wet for the hold period");
+        for (uint32 i = 1; i < RainImpactWetness::Capacity; ++i)
+            AddRainWetnessImpact(rainScene, vec3(static_cast<f32>(i), 0.0f, 0.0f), normal, 1.0f);
+        AddRainWetnessImpact(rainScene, vec3(100.0f, 0.0f, 0.0f), normal, 16.0f);
+        const bool preserved = impacts && impacts->Count == RainImpactWetness::Capacity &&
+            std::ranges::none_of(impacts->Patches, [](const RainWetnessPatch& patch) { return patch.PositionAndStrength.x == 100.0f; });
+        Expect(preserved,
+            "a new impact must not replace a visible patch when the buffer is full");
+        UpdateSceneWeather(rainScene, 14.0f);
+        impacts = ReadRainImpactWetness(rainScene);
+        Expect(impacts && impacts->Count == 0, "impact wetness must expire without more hits");
     }
 
     LightSystem::UpdateLights(registry);

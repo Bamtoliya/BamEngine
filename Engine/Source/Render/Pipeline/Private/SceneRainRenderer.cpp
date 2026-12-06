@@ -22,6 +22,7 @@ namespace
 	constexpr f32 RainFallSpeed = 12.0f;
 	constexpr f32 RainCellHeight = 12.0f;
 	constexpr f32 MaxRainWindSpeed = 5.0f;
+	constexpr uint32 RainDropsPerIntensity = 4u;
 	const vec3 RainCellSize(4.0f, RainCellHeight, 4.0f);
 
 	f32 RainRandom(uint32 seed)
@@ -51,13 +52,18 @@ void Engine::SubmitSceneRain(const Scene& scene, const SceneEnvironment& environ
 		});
 	if (sceneRain <= 0.0f && std::ranges::none_of(boxes, [](const SceneRainBox& box) { return box.Intensity > 0.0f; }))
 		return;
+	f32 peakRain = sceneRain;
+	for (const auto& box : boxes) peakRain = std::max(peakRain, box.Intensity);
+	const uint32 dropCount = RainDropsPerIntensity * static_cast<uint32>(std::ceil(peakRain));
 
 	auto& resources = ResourceManager::Get();
 	auto* mesh = resources.GetResourceHandle<Mesh>(L"QuadMesh").Get();
 	auto* texture = resources.GetResourceHandle<Texture>(L"Engine://Texture/Particle_SoftCircle.png").Get();
 	if (!texture) texture = resources.GetResourceHandle<Texture>(L"Resources/Texture/Particle_SoftCircle.png").Get();
+	if (!texture) texture = ResourceHandle<Texture>(resources.LoadFile(L"Engine://Texture/Particle_SoftCircle.png")).Get();
 	auto* material = resources.GetResourceHandle<MaterialInterface>(L"Engine://Material/ParticleMaterial_AlphaBlend.bammat.json").Get();
 	if (!material) material = resources.GetResourceHandle<MaterialInterface>(L"Resources/Material/ParticleMaterial_AlphaBlend.bammat.json").Get();
+	if (!material) material = ResourceHandle<MaterialInterface>(resources.LoadFile(L"Engine://Material/ParticleMaterial_AlphaBlend.bammat.json")).Get();
 	if (!mesh || !mesh->GetIndexBuffer() || !texture || !texture->GetRHITexture() || !material ||
 		IsFailure(material->EnsureResident()) || !pass.IsAcceptsBlendMode(material->GetBlendMode()))
 		return;
@@ -68,10 +74,9 @@ void Engine::SubmitSceneRain(const Scene& scene, const SceneEnvironment& environ
 	const vec3 right = glm::normalize(vec3(camera.invViewMatrix[0]));
 	const vec3 up = glm::normalize(vec3(camera.invViewMatrix[1]));
 	const vec3 forward = glm::normalize(vec3(camera.invViewMatrix[2]));
-	vec2 direction(glm::dot(velocity, right), glm::dot(velocity, up));
-	const f32 projectedLength = glm::length(direction);
-	if (!std::isfinite(projectedLength) || projectedLength <= 0.01f) return;
-	direction /= projectedLength;
+	const vec2 cameraPlaneVelocity(glm::dot(velocity, right), glm::dot(velocity, up));
+	const f32 cameraDepthVelocity = glm::dot(velocity, forward);
+	const bool perspective = camera.projMatrix[3][3] == 0.0f;
 
 	const double fallTime = RainCellHeight / RainFallSpeed;
 	const f32 phase = static_cast<f32>(std::fmod(TimeManager::Get().GetTotalTime() / fallTime, 1.0));
@@ -84,9 +89,7 @@ void Engine::SubmitSceneRain(const Scene& scene, const SceneEnvironment& environ
 	command.mesh = mesh;
 	command.texture = texture;
 	command.material = material;
-	command.color = vec4(0.78f, 0.85f, 0.93f, 0.0f);
-	command.worldMatrix[0] = vec4((right * direction.x + up * direction.y) * (0.21f * projectedLength / glm::length(velocity)), 0.0f);
-	command.worldMatrix[1] = vec4((-right * direction.y + up * direction.x) * 0.015f, 0.0f);
+	command.color = vec4(0.72f, 0.80f, 0.89f, 0.0f);
 	command.worldMatrix[2] = vec4(forward, 0.0f);
 
 	auto& renderer = Renderer::Get();
@@ -97,7 +100,7 @@ void Engine::SubmitSceneRain(const Scene& scene, const SceneEnvironment& environ
 		const vec3 cell = vec3(x, y, z) * RainCellSize;
 		const uint32 seed = static_cast<uint32>(x) * 73856093u ^ static_cast<uint32>(y) * 19349663u ^ static_cast<uint32>(z) * 83492791u;
 		// The camera selects world cells. Each drop keeps its phase as cells enter or leave the view.
-		for (uint32 drop = 0; drop < 4u; ++drop)
+		for (uint32 drop = 0; drop < dropCount; ++drop)
 		{
 			const uint32 sample = seed ^ ((drop + 1u) * 2654435761u);
 			const f32 age = glm::fract(phase + RainRandom(sample));
@@ -110,13 +113,27 @@ void Engine::SubmitSceneRain(const Scene& scene, const SceneEnvironment& environ
 				continue;
 
 			const f32 intensity = ResolveSceneRainAt(position, sceneRain, boxes);
-			const f32 visibility = glm::smoothstep(0.0f, 0.22f, intensity - RainRandom(sample + 3u) * 0.78f);
+			const f32 layerIntensity = intensity - static_cast<f32>(drop / RainDropsPerIntensity);
+			const f32 visibility = glm::smoothstep(0.0f, 0.22f, layerIntensity - RainRandom(sample + 3u) * 0.78f);
 			if (visibility <= 0.0f) continue;
 			const f32 distance = std::sqrt(distanceSquared);
 			const f32 fade = glm::smoothstep(0.7f, 2.0f, distance) * (1.0f - glm::smoothstep(15.0f, RainViewDistance, distance));
 			const f32 fallFade = glm::smoothstep(0.0f, 0.08f, age) * (1.0f - glm::smoothstep(0.91f, 1.0f, age));
-			command.color.a = 0.62f * visibility * fade * fallFade;
+			vec2 screenVelocity = cameraPlaneVelocity;
+			if (perspective)
+			{
+				const vec2 lateral(glm::dot(offset, right), glm::dot(offset, up));
+				screenVelocity -= lateral * (cameraDepthVelocity / std::max(glm::dot(offset, forward), 0.1f));
+			}
+			const f32 projectedSpeed = glm::length(screenVelocity);
+			if (!std::isfinite(projectedSpeed) || projectedSpeed <= 0.1f) continue;
+			command.color.a = 0.38f * visibility * fade * fallFade * glm::smoothstep(0.5f, 4.0f, projectedSpeed);
 			if (command.color.a < 0.015f) continue;
+			const vec2 direction = screenVelocity / projectedSpeed;
+			const f32 halfLength = std::min(projectedSpeed * glm::mix(0.030f, 0.045f, RainRandom(sample + 4u)), 0.75f);
+			const f32 halfWidth = glm::min(glm::mix(0.005f, 0.008f, RainRandom(sample + 5u)), halfLength * 0.15f);
+			command.worldMatrix[0] = vec4((right * direction.x + up * direction.y) * halfLength, 0.0f);
+			command.worldMatrix[1] = vec4((-right * direction.y + up * direction.x) * halfWidth, 0.0f);
 			command.worldMatrix[3] = vec4(position, 1.0f);
 			renderer.SubmitSprite(command, pass.GetID());
 		}

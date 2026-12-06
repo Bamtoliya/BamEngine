@@ -1,6 +1,7 @@
 #include "skyIblCube.hlsli"
 
 TextureCube<float4> SkyCube : register(t0, space1);
+TextureCube<float4> TargetCube : register(t1, space1);
 SamplerState SkySampler : register(s0, space1);
 RWTexture2DArray<float4> OutputCube : register(u2, space3);
 
@@ -8,7 +9,8 @@ cbuffer FilterParams : register(b0, space3)
 {
     float Roughness;
     uint Diffuse;
-    uint2 Padding;
+    float Blend;
+    uint Mip;
 };
 
 [numthreads(8, 8, 1)]
@@ -20,6 +22,12 @@ void main(uint3 id : SV_DispatchThreadID)
         return;
 
     const float3 normal = SkyIblCubeDirection(id.z, id.xy, uint2(width, height));
+    if (Diffuse == 2u)
+    {
+        OutputCube[id] = lerp(SkyCube.SampleLevel(SkySampler, normal, Mip),
+            TargetCube.SampleLevel(SkySampler, normal, Mip), Blend);
+        return;
+    }
     if (Diffuse == 0u && Roughness == 0.0f)
     {
         OutputCube[id] = SkyCube.SampleLevel(SkySampler, normal, 0.0f);
