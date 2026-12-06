@@ -29,6 +29,13 @@
             "EntryPoint": "main"
         },
         {
+            "Key": "Resources/Shader/GBufferParallaxPS",
+            "DxilPath": "Engine://Shader/bin/dxil/gbufferParallaxPS.cso",
+            "SpirvPath": "Engine://Shader/bin/spirv/gbufferParallaxPS.spv",
+            "Type": "Fragment",
+            "EntryPoint": "main"
+        },
+        {
             "Key": "Resources/Shader/GBufferSkinningVS",
             "DxilPath": "Engine://Shader/bin/dxil/gbufferSkinningVS.cso",
             "SpirvPath": "Engine://Shader/bin/spirv/gbufferSkinningVS.spv",

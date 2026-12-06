@@ -83,7 +83,7 @@ struct ModelImportDesc
 	bool Overwrite = true;
 	bool OverwriteMaterials = false;
 	bool BakeTexturesToDDS = true;
-	ETextureCompressionMode TextureCompression = ETextureCompressionMode::CpuStandard;
+	ETextureCompressionMode TextureCompression = ETextureCompressionMode::GpuBC7;
 	bool FlipPitch = false;
 	bool FlipHeading = false;
 

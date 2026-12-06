@@ -19,6 +19,8 @@
 
 #include "SelectionManager.h"
 #include "AssetManager.h"
+#include "AssetOutputRedirect.h"
+#include "ModelImporter.h"
 
 #include "PIEManager.h"
 #include "HotReloadManager.h"
@@ -265,14 +267,16 @@ void ToolBar::ImportAsset()
 	const bool isModel = extension == L".fbx" || extension == L".obj" || extension == L".gltf" || extension == L".glb";
 	const bool isTexture = extension == L".png" || extension == L".jpg" || extension == L".jpeg" ||
 		extension == L".tga" || extension == L".bmp";
-	const filesystem::path destination = isModel ? sourcePath.parent_path() : sourcePath;
+	// 읽기 전용 위치의 모델·텍스처는 프로젝트 애셋 아래 같은 하위 경로로 출력을 돌린다.
+	bool redirected = false;
+	const filesystem::path destination = isModel
+		? ModelImporter::ResolveWritableDestinationDirectory(sourcePath, sourcePath.parent_path(), &redirected)
+		: isTexture ? Editor::ResolveReadOnlyOutputDirectory(sourcePath.parent_path(), L"Texture", &redirected) : sourcePath;
+	if (redirected)
+		NotificationManager::Get().AddNotification(LOCAL("ContentBrowser.Title"), LOCAL_FMT("ContentBrowser.ImportRedirected",
+			Engine::Unicode::WideToUtf8(Engine::PlatformPath::ToVirtualUri(destination))), ELogLevel::Warn);
 
-	if (isModel)
-	{
-		AssetManager::Get().ImportAsync(sourcePath, destination);
-		return;
-	}
-	if (isTexture)
+	if (isModel || isTexture)
 	{
 		AssetManager::Get().ImportAsync(sourcePath, destination);
 		return;

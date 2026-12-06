@@ -116,6 +116,13 @@ HitSurface LoadHitSurface(RaytracedInstance instance, uint primitiveIndex, float
 		surface.Metallic = saturate(pbr.g);
 		surface.AmbientOcclusion = pbr.a > 0.01f ? pbr.a : surface.AmbientOcclusion;
 	}
+	// G-Buffer와 같은 우선순위: 분리 맵이 묶음 값을 덮는다.
+	if (instance.RoughnessTexture != INVALID_BINDLESS_INDEX)
+		surface.Roughness = clamp(SampleInstanceTexture(instance.RoughnessTexture, uv, uvArea, worldArea, coneWidth).r, 0.04f, 1.0f);
+	if (instance.MetallicTexture != INVALID_BINDLESS_INDEX)
+		surface.Metallic = saturate(SampleInstanceTexture(instance.MetallicTexture, uv, uvArea, worldArea, coneWidth).r);
+	if (instance.AOTexture != INVALID_BINDLESS_INDEX)
+		surface.AmbientOcclusion = saturate(SampleInstanceTexture(instance.AOTexture, uv, uvArea, worldArea, coneWidth).r);
 
 	surface.Emission = instance.EmissiveColor;
 	if (instance.EmissiveTexture != INVALID_BINDLESS_INDEX)

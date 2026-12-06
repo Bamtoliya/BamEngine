@@ -1,6 +1,7 @@
 ﻿#pragma once
 
 #include "TextureImporter.h"
+#include "TextureMapRole.h"
 #include "TextureConverter.h"
 #include "ResourceManager.h"
 #include "Texture.h"
@@ -12,18 +13,21 @@
 tagTextureImportDesc TextureImporter::GetDefaultImportDesc(const filesystem::path& sourcePath)
 {
 	tagTextureImportDesc desc{};
-	const std::string stem = sourcePath.stem().string();
-	if (stem.find("_Normal") != std::string::npos || stem.find("_normal") != std::string::npos ||
-		stem.find("_Norm") != std::string::npos || stem.find("_norm") != std::string::npos ||
-		stem.find("_nrm") != std::string::npos || stem.find("_N") != std::string::npos)
+	const ETextureMapRole role = ClassifyTextureMapRole(sourcePath);
+	desc.CompressFlags = ECompressFlags::GenerateMipMaps | ECompressFlags::HighQuality;
+	if (role == ETextureMapRole::Normal)
 	{
 		desc.TargetFormat = Engine::ETextureFormat::BC5_RG_UNORM;
-		desc.CompressFlags = ECompressFlags::GenerateMipMaps | ECompressFlags::HighQuality | ECompressFlags::NormalMap;
+		desc.CompressFlags |= ECompressFlags::NormalMap;
 	}
+	else if (role == ETextureMapRole::PackedPbr)
+		desc.TargetFormat = Engine::ETextureFormat::BC7_RGBA_UNORM;
+	else if (IsLinearDataRole(role))
+		desc.TargetFormat = Engine::ETextureFormat::BC4_R_UNORM; // 단일 채널 데이터: R만 쓴다
 	else
 	{
 		desc.TargetFormat = Engine::ETextureFormat::BC7_RGBA_UNORM;
-		desc.CompressFlags = ECompressFlags::GenerateMipMaps | ECompressFlags::HighQuality | ECompressFlags::SRGB;
+		desc.CompressFlags |= ECompressFlags::SRGB;
 	}
 	return desc;
 }

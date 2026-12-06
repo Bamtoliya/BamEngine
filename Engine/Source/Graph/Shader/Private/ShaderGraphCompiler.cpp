@@ -106,7 +106,8 @@ namespace
 		return out.str();
 	}
 
-	constexpr int GraphTextureSlotCount = 4;
+	// 슬롯마다 샘플러 s<slot>을 선언하므로 재질 샘플러 표(s0~s7) 크기가 상한이다.
+	constexpr int GraphTextureSlotCount = 8;
 	constexpr std::string_view DiffuseTextureDeclaration =
 		"Texture2D diffuseMap : register(t0, space1);\nSamplerState materialSampler : register(s0, space1);\n";
 
@@ -178,12 +179,12 @@ namespace
 				out << "SamplerState " << sampler << " : register(s" << slot << ", space1);\n";
 			}
 			out << "float4 SampleGraphTexture" << slot << "(float2 uv)\n{\n"
-				<< "\tif ((gMaterial.materialFlags & " << (1u << slot) << "u) == 0u) return float4(1, 1, 1, 1);\n"
+				<< "\tif ((gMaterial.materialFlags & " << MaterialTextureFlag(static_cast<uint32>(slot)) << "u) == 0u) return float4(1, 1, 1, 1);\n"
 				<< "\treturn " << texture << ".Sample(" << sampler << ", uv);\n}\n";
 			if (normalSlots[slot])
 			{
 				out << "float3 SampleGraphTextureNormal" << slot << "(float2 uv)\n{\n"
-					<< "\tif ((gMaterial.materialFlags & " << (1u << slot) << "u) == 0u) return float3(0, 0, 1);\n"
+					<< "\tif ((gMaterial.materialFlags & " << MaterialTextureFlag(static_cast<uint32>(slot)) << "u) == 0u) return float3(0, 0, 1);\n"
 					<< "\treturn DecodeTangentNormal(" << texture << ".Sample(" << sampler << ", uv).xyz, "
 					<< "IsBC5MaterialTexture(gMaterial.materialFlags, " << slot << "u));\n}\n";
 			}

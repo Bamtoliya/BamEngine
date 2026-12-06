@@ -454,7 +454,7 @@ void MaterialEditor::DrawPinValue(const Engine::GraphNode& node, const Engine::G
 	case Engine::EGraphPinType::Int:
 	{
 		std::int64_t slot = std::holds_alternative<std::int64_t>(value) ? std::get<std::int64_t>(value) : 0;
-		const std::int64_t minSlot = 0, maxSlot = 3;
+		const std::int64_t minSlot = 0, maxSlot = 7;
 		if (node.Type == "Shader.TextureSample" &&
 			ImGui::DragScalar("##pVal", ImGuiDataType_S64, &slot, 1.0f, &minSlot, &maxSlot, nullptr, ImGuiSliderFlags_AlwaysClamp))
 		{

@@ -1,0 +1,80 @@
+#include "MaterialInterface.h"
+
+#include <fstream>
+#include <iostream>
+#include <regex>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+// C++ EMaterialFeatureFlags와 shading_flags.hlsli의 같은 비트가 일치하는지 검사한다.
+int main()
+{
+	std::ifstream file(BAM_SHADING_FLAGS_PATH);
+	if (!file)
+	{
+		std::cout << "[FAIL] cannot open " << BAM_SHADING_FLAGS_PATH << std::endl;
+		return 1;
+	}
+
+	std::unordered_map<std::string, uint32> hlsl;
+	std::vector<uint32> hlslBC5Bits; // IsBC5MaterialTexture의 슬롯별 비트 표
+	const std::regex pattern(R"(static const uint (FLAG_\w+)\s*=\s*1u\s*<<\s*(\d+)u)");
+	const std::regex bc5Table(R"(static const uint bits\[8\]\s*=\s*\{([^}]*)\})");
+	for (std::string line; std::getline(file, line);)
+	{
+		std::smatch match;
+		if (std::regex_search(line, match, pattern))
+			hlsl[match[1].str()] = 1u << std::stoul(match[2].str());
+		else if (std::regex_search(line, match, bc5Table))
+		{
+			const std::string list = match[1].str();
+			const std::regex number(R"((\d+)u)");
+			for (auto it = std::sregex_iterator(list.begin(), list.end(), number); it != std::sregex_iterator(); ++it)
+				hlslBC5Bits.push_back(std::stoul((*it)[1].str()));
+		}
+	}
+
+	using F = EMaterialFeatureFlags;
+	const std::pair<const char*, F> expected[] = {
+		{ "FLAG_HAS_DIFFUSE_MAP", F::HasDiffuse }, { "FLAG_HAS_NORMAL_MAP", F::HasNormal },
+		{ "FLAG_HAS_PBR_MAP", F::HasPBR }, { "FLAG_HAS_EMISSIVE_MAP", F::HasEmissive },
+		{ "FLAG_HAS_ROUGHNESS_MAP", F::HasRoughnessMap }, { "FLAG_HAS_METALLIC_MAP", F::HasMetallicMap },
+		{ "FLAG_HAS_AO_MAP", F::HasAOMap }, { "FLAG_HAS_CAVITY_MAP", F::HasCavityMap },
+		{ "FLAG_NORMAL_MAP_BC5", F::NormalMapBC5 }, { "FLAG_HAS_PARALLAX_HEIGHT", F::HasParallaxHeight },
+		{ "FLAG_HAS_SAND_COLOR", F::HasSandColor }, { "FLAG_HAS_SAND_NORMAL", F::HasSandNormal },
+		{ "FLAG_SAND_NORMAL_BC5", F::SandNormalBC5 }, { "FLAG_TEXTURE4_BC5", F::Texture4BC5 },
+		{ "FLAG_TEXTURE5_BC5", F::Texture5BC5 }, { "FLAG_TEXTURE7_BC5", F::Texture7BC5 },
+	};
+	int failures = 0;
+	for (const auto& [name, flag] : expected)
+	{
+		const auto it = hlsl.find(name);
+		const bool ok = it != hlsl.end() && it->second == static_cast<uint32>(flag);
+		std::cout << (ok ? "[PASS] " : "[FAIL] ") << name << std::endl;
+		if (!ok) ++failures;
+	}
+
+	// 슬롯 표: 존재 비트는 열거형 순서와, BC5 비트는 HLSL IsBC5MaterialTexture 표와 같아야 한다.
+	const F slotFlags[] = { F::HasDiffuse, F::HasNormal, F::HasPBR, F::HasEmissive, F::HasParallaxHeight, F::HasSandColor,
+		F::HasSandNormal, F::HasRoughnessMap, F::HasMetallicMap, F::HasAOMap, F::HasCavityMap };
+	for (uint32 slot = 0; slot < 11u; ++slot)
+	{
+		const bool ok = MaterialTextureFlag(slot) == static_cast<uint32>(slotFlags[slot]);
+		if (!ok) { std::cout << "[FAIL] MaterialTextureFlag(" << slot << ")" << std::endl; ++failures; }
+	}
+	const bool tableSized = hlslBC5Bits.size() == 8u;
+	std::cout << (tableSized ? "[PASS] " : "[FAIL] ") << "IsBC5MaterialTexture table" << std::endl;
+	if (!tableSized) ++failures;
+	for (uint32 slot = 0; tableSized && slot < 8u; ++slot)
+	{
+		const bool ok = MaterialTextureBC5Flag(slot) == (1u << hlslBC5Bits[slot]);
+		if (!ok) { std::cout << "[FAIL] MaterialTextureBC5Flag(" << slot << ")" << std::endl; ++failures; }
+	}
+	if (MaterialTextureFlag(11) != 0u || MaterialTextureBC5Flag(8) != 0u)
+	{
+		std::cout << "[FAIL] out-of-range slot must give 0" << std::endl;
+		++failures;
+	}
+	return failures == 0 ? 0 : 1;
+}

@@ -1,6 +1,7 @@
 ﻿#include "MaterialEditor.h"
 #include "GraphCanvas.h"
 #include "EditorAssetFactory.h"
+#include "TextureMapRole.h"
 #include "NodeEditorUI.h"
 #include "AsyncResourceOpenService.h"
 #include "EditorUI.h"
@@ -1134,7 +1135,7 @@ std::optional<Engine::MaterialTextureBinding> MaterialEditor::GetTextureSampleBi
 	const auto stored = node.InputValues.find("slot");
 	const auto* value = stored == node.InputValues.end() ? nullptr : std::get_if<std::int64_t>(&stored->second);
 	const auto slot = value ? *value : 0;
-	if (!m_Material || slot < 0 || slot > 3) return std::nullopt;
+	if (!m_Material || slot < 0 || slot > 7) return std::nullopt;
 
 	const auto nameStored = node.InputValues.find("name");
 	const auto* nameVal = nameStored == node.InputValues.end() ? nullptr : std::get_if<std::string>(&nameStored->second);
@@ -1216,7 +1217,22 @@ void MaterialEditor::DrawTextureBindings()
 	const bool readOnly = m_IsReadOnly || !m_Material;
 	ImGui::BeginDisabled(readOnly);
 
-	// 상단 컨트롤: 슬롯 번호 + 바인딩 이름 + [+ 바인딩 추가]
+	// 상단 컨트롤: 표준 Lit 슬롯 프리셋 + 슬롯 번호 + 바인딩 이름 + [+ 바인딩 추가]
+	ImGui::SetNextItemWidth(ImGui::GetFontSize() * 6.0f);
+	if (ImGui::BeginCombo("##SlotPreset", LOCAL_CSTR("MaterialEditor.SlotPreset")))
+	{
+		for (const uint32 slot : { 0u, 1u, 2u, 3u, 4u, 7u, 8u, 9u, 10u })
+		{
+			const std::string label = std::to_string(slot) + " " + Editor::GetMaterialBindingName(slot);
+			if (ImGui::Selectable(label.c_str()))
+			{
+				m_NewTextureSlotNumber = static_cast<int>(slot);
+				strncpy_s(m_NewTextureSlotName, Editor::GetMaterialBindingName(slot), _TRUNCATE);
+			}
+		}
+		ImGui::EndCombo();
+	}
+	ImGui::SameLine();
 	ImGui::SetNextItemWidth(ImGui::GetFontSize() * 3.5f);
 	ImGui::InputInt("##NewSlotNum", &m_NewTextureSlotNumber, 0, 0);
 	ImGui::SameLine();
@@ -1876,7 +1892,7 @@ void MaterialEditor::DrawPinInspectorValue(const Engine::GraphNode& node, const 
 		std::int64_t current = std::holds_alternative<std::int64_t>(value) ? std::get<std::int64_t>(value) : 0;
 		ImGui::SetNextItemWidth(-FLT_MIN);
 		const bool textureSlot = node.Type == "Shader.TextureSample" && pin.Key == "slot";
-		const std::int64_t minSlot = 0, maxSlot = 3;
+		const std::int64_t minSlot = 0, maxSlot = 7;
 		if (ImGui::DragScalar("##PinValue", ImGuiDataType_S64, &current, 1.0f,
 			textureSlot ? &minSlot : nullptr, textureSlot ? &maxSlot : nullptr, nullptr,
 			textureSlot ? ImGuiSliderFlags_AlwaysClamp : ImGuiSliderFlags_None))

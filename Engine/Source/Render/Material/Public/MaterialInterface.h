@@ -70,6 +70,10 @@ enum class EMaterialFeatureFlags : uint32
 	HasNormal = 1 << 1, // 슬롯 1: Normal Map
 	HasPBR = 1 << 2, // 슬롯 2: PBR Map (Roughness/Metallic/Cavity/AO)
 	HasEmissive = 1 << 3, // 슬롯 3: Emissive Map
+	HasRoughnessMap = 1 << 4, // 슬롯 7: 분리 Roughness (R)
+	HasMetallicMap = 1 << 5, // 슬롯 8: 분리 Metallic (R)
+	HasAOMap = 1 << 6, // 슬롯 9: 분리 AO (R)
+	HasCavityMap = 1 << 7, // 슬롯 10: 분리 Cavity (R)
 	NormalMapBC5 = 1 << 8, // 슬롯 1: BC5 XY 노멀, 셰이더에서 Z 복원
 	Texture0BC5 = 1 << 9,
 	Texture2BC5 = 1 << 10,
@@ -78,8 +82,27 @@ enum class EMaterialFeatureFlags : uint32
 	HasSandColor = 1 << 13, // 슬롯 5: 절개면 모래색
 	HasSandNormal = 1 << 14, // 슬롯 6: 절개면 모래 노멀
 	SandNormalBC5 = 1 << 15,
+	// 비트 16~19는 셰이딩 모델, 24~31은 알파 기준값. 20~22는 셰이더 그래프 슬롯 4·5·7의 BC5 노멀 표시.
+	Texture4BC5 = 1 << 20,
+	Texture5BC5 = 1 << 21,
+	Texture7BC5 = 1 << 22,
 };
 ENABLE_BITMASK_OPERATORS(EMaterialFeatureFlags)
+
+// 재질 텍스처 슬롯(t0~t10)에 텍스처가 묶였음을 나타내는 비트. 슬롯마다 비트 위치가 달라(4→12, 7→4 등) 표로 둔다.
+// shading_flags.hlsli·ShaderGraphCompiler가 같은 값을 써야 한다(MaterialFeatureFlagsCheck가 검사).
+constexpr uint32 MaterialTextureFlag(uint32 slot)
+{
+	constexpr uint32 bits[] = { 0, 1, 2, 3, 12, 13, 14, 4, 5, 6, 7 };
+	return slot < 11u ? 1u << bits[slot] : 0u;
+}
+
+// 슬롯의 텍스처가 BC5 노멀(XY만 저장)일 때 켜는 비트. 없는 슬롯(8~10)은 0.
+constexpr uint32 MaterialTextureBC5Flag(uint32 slot)
+{
+	constexpr uint32 bits[] = { 9, 8, 10, 11, 20, 21, 15, 22 };
+	return slot < 8u ? 1u << bits[slot] : 0u;
+}
 ENUM()
 enum class EShadingModel : uint8
 {

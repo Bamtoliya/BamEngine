@@ -41,6 +41,145 @@
 3. **실시간 핫스왑 파이프라인 부재:** 노드 수정 시 자동으로 셰이더를 재컴파일하여 프리뷰 머티리얼에 즉각 주입하는 디바운스 메커니즘이 없음.
 4. **노출 파라미터 연동 부재:** 그래프 내 `ConstantFloat`, `Color`, `Texture2D` 노드를 "Parameter"로 지정했을 때 머티리얼 프로퍼티 창에 슬라이더로 자동 노출되는 시스템이 연결되지 않음.
 
+### 2.3 G-Buffer 그래프 재질의 표현 한계 (2026-12-06 코드 확인)
+
+맵을 따로 받는 실사 재질(Quixel/Megascans)을 그래프로 구성하면서 확인한 한계다. 채널 분리·재조합(`Math.BreakFloat4`/`MakeFloat4`), UV 타일링, 출력 핀(baseColor·normal·roughness·metallic·cavity·ao·emissive·opacityMask)은 갖춰져 있어, 텍스처 4장 안에 들어오는 재질은 표준 재질과 같은 G-Buffer 값을 낼 수 있다.
+
+| 한계 | 근거 | 영향 |
+|---|---|---|
+| 텍스처 슬롯 4개 (2026-12-06 8개로 확장, 아래 상태 참고) | `ShaderGraphCompiler.cpp` `GraphTextureSlotCount = 4`. 표준 재질의 t0~t3(Albedo·Normal·PBR 묶음·Emissive)에 맞춘 값이며, 바인딩 자체는 `t0-t15, space1`까지 가능 | 분리 맵(Albedo·Normal·Roughness·AO·Metalness·Cavity·Displacement)을 모두 연결할 수 없음. 금속 재질은 AO 대신 Metalness를 쓴다 |
+| POM 없음 | 표준 `gbufferPS.hlsl`은 `heightMap`(t4)과 `FLAG_HAS_PARALLAX_HEIGHT`로 POM을 수행하지만, 그래프 PS 템플릿에는 해당 경로와 Height 출력 핀이 없음 | 그래프 재질의 깊이감은 노멀맵으로만 표현. POM 평가는 표준 재질로 한다 |
+| 데이터 맵의 sRGB 기본값 | `TextureImporter::GetDefaultImportDesc`는 노멀 접미사가 없는 텍스처를 모두 `BC7 + SRGB`로 임포트 | Roughness·AO·Metalness·Displacement를 그대로 쓰면 값이 감마 디코딩되어 틀어진다(0.5 → 약 0.21). Texture 인스펙터에서 sRGB를 끄고 재임포트해야 한다 |
+| 노멀 접미사 판정 | 같은 함수가 `stem.find("_N")`로 판정 | `_Nature`처럼 `_N`으로 시작하는 이름도 노멀맵(BC5)으로 임포트될 수 있음 |
+
+슬롯 확장은 상수 변경만으로 끝나지 않는다. `shading_flags.hlsli`에서 슬롯별 유효 플래그는 비트 0~3이고, `IsBC5MaterialTexture`의 BC5 비트는 `8 + slot`이라 슬롯 4가 `FLAG_HAS_PARALLAX_HEIGHT`(비트 12)와 충돌한다. 확장하려면 `materialFlags` 비트 배치와 C++ 재질 쪽 텍스처 수집(`CollectTextureParameters` 등, 미확인)을 함께 재설계해야 한다.
+
+권장(미확정): 렌더링 품질 R0 기준선은 현재 4슬롯으로 진행하고, 이 한계가 평가 점수를 실제로 깎는 것이 확인되면 슬롯 확장 또는 그래프 POM을 별도 작업으로 계획한다. 관련 평가 기준은 `Docs/RenderingQualityScorecard.md`.
+
+> 2026-12-06 갱신: 분리 맵은 그래프 슬롯이 아니라 **표준 Lit 재질의 슬롯 확장**으로 받기로 결정했다(2.4절). 그래프 4슬롯 한계는 이 절의 내용대로 별개 과제로 남는다.
+
+### 2.4 표준 재질의 분리 맵 슬롯 확장 계획 (2026-12-06 결정·코드 조사)
+
+- 상태: 계획 확정, 구현 전. 아래 코드 근거는 2026-12-06 작업 트리 기준 정적 확인이며 빌드·실행 검증은 하지 않았다.
+- 목적: Quixel 등에서 받은 분리 맵(BaseColor·Normal·Roughness·Metalness·AO·Cavity·Displacement)을 **패킹 없이** 표준 Lit 재질에 연결한다. 개발 계획 단계라 원본 맵이 자주 바뀌므로 재패킹 단계를 두지 않는다.
+- 결정 사항
+  - 채널 패킹이 아니라 슬롯 확장으로 간다. 기존 t2 PBR 묶음 경로(glTF 임포트 등)는 유지한다.
+  - POM은 기본 재질의 상수 버퍼를 늘리지 않고 **POM 전용 변형 셰이더·재질**로 제공한다(선택지 A).
+  - 레이트레이싱 히트 표면(반사·GI)도 이번 범위에 포함한다.
+  - 머티리얼 인스턴스 자동 생성은 Quixel 폴더 전용이 아니라 **접미사 규칙**으로 일반화한다.
+  - 텍스처 임포트도 모델처럼 읽기 전용 위치일 때 프로젝트 애셋 폴더로 출력 경로를 돌린다.
+- 사용하지 않는 맵: Gloss(= 1 − Roughness, Roughness가 없을 때만 반전 대체 후보), Specular(스펙큘러·글로스 워크플로용, 메탈릭·러프니스에서는 비금속 F0 0.04 고정), Bump(Normal과 중복).
+
+#### 2.4.1 현재 코드 상태
+
+| 항목 | 현재 상태 | 근거 |
+|---|---|---|
+| 재질 텍스처 자리 | `t0-t15, space1` 중 `gbufferPS`는 t0~t6만 선언. t7~t15 비어 있음 | `gbufferPS.hlsl:57-67`, `BINDING_LAYOUT.md` |
+| 샘플러 | `s0-s7, space1`. t0~t3은 공용 `s0`, t4~t6은 전용 `s4~s6` | `gbufferPS.hlsl:63-72` |
+| `materialFlags` 빈 비트 | 비트 4~7, 20~23. 0~3 텍스처, 8~15 BC5·Height·모래, 16~19 셰이딩 모델, 24~31 알파 기준값. `FLAG_RECEIVE_SHADOWS` 등 같은 파일의 비트 4~7 상수는 G-Buffer `packedData`용으로 `materialFlags`와 다른 변수 | `shading_flags.hlsli`, `MaterialInterface.h` `EMaterialFeatureFlags` |
+| 슬롯별 플래그 | `TextureFeatureFlags`는 슬롯 4~6만 처리하고 7 이상은 0 반환. 인스턴스는 `TextureFeatureFlags(slot, nullptr)`로 기본 재질 플래그를 지우므로 nullptr 입력에도 같은 플래그를 돌려줘야 함 | `MaterialInterface.cpp:803-825`, `MaterialInstance.cpp:76-85` |
+| BC5 판정 | `IsBC5MaterialTexture`가 슬롯 2 이상에 `8 + slot` 비트를 써서 슬롯 4 이상과 충돌 | `shading_flags.hlsli` |
+| 빈 슬롯 해제 | `slotBound`가 5칸이라 슬롯 0~4만 nullptr로 해제. 재질·인스턴스 두 곳 | `MaterialInterface.cpp` `Bind`, `MaterialInstance.cpp` `Bind` |
+| 슬롯 저장 | `MaterialTextureBinding.slot`은 `uint32`로 직렬화되어 7 이상도 저장 가능. 머티리얼 에디터는 번호·이름으로 임의 슬롯 추가 가능 | `MaterialInterface.h:23-40`, `MaterialEditor.cpp:1224-1236` |
+| POM | `ParallaxDepth`는 `BAM_GBUFFER_PARALLAX` 변형에서만 상수 버퍼(64바이트)에 존재. 엔진 기본 재질에는 없음. 프로젝트 샘플 `coastalDioramaPomPS`가 유일한 사용처 | `gbufferPS.hlsl:44-46`, `Assets/Samples/EnvironmentLab/CoastalRelief/` |
+| 레이트레이싱 | 인스턴스 표 96바이트 중 `PbrTexture` 하나만 PBR 값을 공급. 끝의 `Padding[3]`(오프셋 84~95)이 비어 있음. 히트 표면은 Roughness·Metallic·AO만 쓰고 Cavity는 쓰지 않음 | `RaytracingInstanceData.h`, `raytracing.hlsli:14-71`, `raytracingSurface.hlsli:109-117`, `RaytracingSceneManager.cpp:285-320` |
+| 데이터 맵 임포트 | 노멀 접미사가 아니면 모두 `BC7 + SRGB`. `_N` 부분 일치 오판정 | `TextureImporter.cpp:12-29` |
+| 텍스처 출력 위치 | 원본 옆(`sourcePath.parent_path()`)에 그대로 출력. 읽기 전용 위치 재지정 없음 | `TextureImporter::ResolveOutputPath`, `AssetManager::ImportAsync` 텍스처 분기, 호출부 `TextureInspector.cpp:177`, `TextureEditor.cpp:483`, `ContentBrowserPanel.cpp:3443-3493` |
+| 재지정 선례 | 모델: `ModelImporter::ResolveWritableDestinationDirectory`(Engine·Editor URI의 하위 경로를 프로젝트에 재현, 그 외 `Model`). 범용: `AssetFactory::ResolveWritableDirectory`(고정 하위 폴더) | `ModelImporter.cpp:2069-2098`, `EditorAssetFactory.cpp:131-148` |
+| 인스턴스 생성 선례 | `AssetFactory::CreateMaterialInstanceFile`, `MaterialInterface::SetTextureBinding` | `EditorAssetFactory.cpp:361-400`, `ModelImporter.cpp:1300-1330` |
+
+#### 2.4.2 슬롯과 플래그 배치
+
+| 슬롯 | 맵 | 기본 임포트 포맷 | `materialFlags` | 샘플러 |
+|---|---|---|---|---|
+| t0~t3 | BaseColor·Normal·PBR 묶음·Emissive (변경 없음) | 기존 | 기존 비트 0~3 | `s0` |
+| t4 | Displacement / Height | BC4 선형 | 기존 비트 12 `HasParallaxHeight` | `s4` |
+| t5·t6 | 모래 색·노멀 (변경 없음) | 기존 | 기존 비트 13~15 | `s5`·`s6` |
+| **t7** | Roughness | BC4 선형 | **비트 4** `HasRoughnessMap` | `s0` |
+| **t8** | Metalness | BC4 선형 | **비트 5** `HasMetallicMap` | `s0` |
+| **t9** | AO | BC4 선형 | **비트 6** `HasAOMap` | `s0` |
+| **t10** | Cavity | BC4 선형 | **비트 7** `HasCavityMap` | `s0` |
+
+채널 결정 순서는 **분리 맵 → t2 PBR 묶음 → 재질 상수**다. 분리 맵 플래그가 켜진 채널은 t2 값보다 우선한다. 새 슬롯은 `IsBC5MaterialTexture`를 호출하지 않는다. 비트 20~23은 이후 확장용으로 남긴다.
+
+#### 2.4.3 단계별 계획
+
+**0단계. 텍스처 임포트의 읽기 전용 출력 재지정**
+- 상태(2026-12-06): 코드 작성 완료, 빌드·실행 미검증. 공용 함수 `Editor::ResolveReadOnlyOutputDirectory`(`AssetOutputRedirect.h/.cpp`), 검사 `AssetOutputRedirectCheck`. 툴바 가져오기(`ToolBar::ImportAsset`)의 모델·텍스처 재지정과 텍스처 편집기의 읽기 전용 안내 문구(`TextureEditor.ReadOnlySourceRedirect`)까지 반영. 기록은 `ImplementationLog.md` 같은 날짜 항목.
+- 작업: 원본이 `PlatformPath::IsReadOnlyTarget`이면 프로젝트 애셋 루트 아래로 출력 폴더를 돌리는 함수를 하나 두고 텍스처 임포트 호출부가 모두 쓰게 한다.
+  - 모델 함수(`ResolveWritableDestinationDirectory`)처럼 **원본의 상대 경로를 재현**한다. 분리 맵은 `..._Albedo.png`처럼 이름이 겹치기 쉬워, 고정 폴더 하나(`AssetFactory::ResolveWritableDirectory` 방식)에 모으면 충돌한다.
+  - 현재 모델 함수는 `Engine://`·`Editor://`만 하위 경로를 재현하고 읽기 전용 `Mount://`는 `Model`로 떨어진다. 공용화하면서 Mount 이름과 하위 경로를 재현하도록 넓히고, 모델·텍스처가 같은 함수를 쓴다.
+  - 호출부(`TextureInspector`, `TextureEditor`, 콘텐츠 브라우저 드롭 임포트)는 임포트 뒤 `.bamtex` 경로를 직접 계산해 후처리(스프라이트 생성, 캐시 무효화)에 쓰므로, `AssetManager::ImportAsync` 내부에서만 바꾸지 않고 **호출부가 재지정된 경로를 받아 같은 경로로 후처리**하게 한다.
+- 완료 기준: 읽기 전용 위치의 PNG를 임포트하면 `.bamtex`·`.dds`가 프로젝트 애셋 아래 재현 경로에 생기고 원본 폴더에는 아무 파일도 생기지 않는다. 쓰기 가능 위치는 지금처럼 원본 옆에 생긴다. 재지정 사실을 알림으로 표시한다(로캘 CSV).
+
+**1단계. 데이터 맵 선형 임포트와 접미사 규칙**
+- 상태(2026-12-06): 코드 작성 완료, 빌드·실행 미검증. 접미사 표 `Editor::ClassifyTextureMapRole`(`Importer/Public|Private/TextureMapRole.*`), 검사 `TextureMapRoleCheck`. 선형 대상은 PNG의 sRGB 표시를 무시하고 읽도록 `DirectXTexCompressor`를 고쳤다(아래 "추가 발견").
+- 추가 발견: `LoadFromWICFile(WIC_FLAGS_NONE)`은 sRGB 표시가 있는 PNG를 `_SRGB` 형식으로 읽고, 선형 대상(BC4·BC5)으로 압축하면 감마 디코딩된다. 임포트 설정의 sRGB만 끄는 것으로는 데이터 맵이 바로잡히지 않으므로, SRGB 플래그가 없을 때 `WIC_FLAGS_IGNORE_SRGB`로 읽고 DDC 키를 분리했다.
+- 작업: `TextureImporter::GetDefaultImportDesc`를 접미사 표 기반으로 바꾼다. 같은 표를 5단계 자동 생성이 재사용한다.
+  - 표의 항목: 역할(BaseColor·Normal·Roughness·Metalness·AO·Cavity·Height·ORM 묶음·무시), 대소문자 무시 접미사 목록, 기본 포맷·sRGB 여부.
+  - 접미사는 파일 이름 끝의 토큰 단위(`_`·`-`·공백 구분)로 비교해 `_N`이 `_Nature`에 걸리지 않게 한다.
+  - 데이터 맵은 BC4 선형, Normal은 BC5, BaseColor·Emissive는 BC7 sRGB.
+- 완료 기준: 각 접미사 예시 파일의 `.bamtex` 포맷·sRGB 여부가 표와 같다. `_Nature.png`는 BC7 sRGB로 임포트된다. 순수 함수 검사(접미사 → 역할)를 예제 또는 테스트로 남긴다.
+- 확인 필요: BC4 경로가 워커·DDS·RHI까지 끝까지 동작하는지(`main.cpp` 허용 목록에는 `BC4_R_UNORM`이 있다).
+
+**2단계. 플래그·바인딩 (C++과 HLSL 상수 동기화)**
+- 상태(2026-12-06): 코드 작성 완료, 빌드·실행 미검증. 비트 4~7(`HasRoughnessMap`·`HasMetallicMap`·`HasAOMap`·`HasCavityMap`), `slotBound` 11칸. 정적 검사는 `static_assert` 대신 HLSL 파일을 읽어 비교하는 `MaterialFeatureFlagsCheck`(Engine 예제)로 남겼다.
+- 작업: `EMaterialFeatureFlags`와 `shading_flags.hlsli`에 비트 4~7을 추가한다. `TextureFeatureFlags`의 `switch`에 슬롯 7~10을 추가한다(nullptr 입력에도 같은 플래그). `MaterialInterface`·`MaterialInstance`의 `slotBound`를 11칸으로 늘린다.
+- 완료 기준: 슬롯 7~10에 텍스처를 묶은 재질·인스턴스의 `materialFlags`에 해당 비트가 켜지고, 인스턴스가 기본 재질의 같은 슬롯을 덮을 때 기본 재질 비트가 지워진다. 정적 검사(`static_assert` 또는 예제)로 C++·HLSL 비트 값 일치를 확인한다.
+
+**3단계. `gbufferPS.hlsl` 샘플링**
+- 상태(2026-12-06): 코드 작성 완료, 빌드·화면 미검증. t7~t10은 공용 샘플러 `s0`을 쓴다(재질 샘플러 표는 마지막 샘플러만 믿을 수 있음, `BINDING_LAYOUT.md`). 셰이더 그래프로 만든 재질은 분리 맵을 읽지 않는다.
+- 작업: t7~t10을 선언하고 2.4.2의 우선순위로 Roughness·Metallic·AO·Cavity를 정한다. 기존 `pbrSample.b/a > 0.01` 규칙은 t2 묶음에만 적용한다.
+- 완료 기준: 같은 값을 t2 묶음으로 준 재질과 분리 맵으로 준 재질의 G-Buffer PBR 출력이 같다. 분리 맵이 없는 재질은 셰이더 변경 전과 출력이 같다.
+- 비용: 분리 맵을 모두 쓰면 픽셀당 최대 4번 샘플이 늘어난다. 플래그 분기는 드로우 단위로 균일하다. 실제 GPU 비용은 측정한다(추정만 있음).
+
+**4단계. POM 전용 변형 재질 (선택지 A)**
+- 상태(2026-12-06): 파일 작성 완료, 빌드·화면 미검증. 셰이더 `gbufferParallaxPS.hlsl`(키 `Resources/Shader/GBufferParallaxPS`, `02_Shaders.json` 등록), 재질 `Engine://Material/ParallaxMaterial.bammat.json`(`DefaultMaterial` 복사본 + `ParallaxDepth` 기본 0.02, 범위 0~0.1). `04_Materials.json` 사전 로드 목록에는 넣지 않았다(`GlassMaterial` 등과 같이 필요 시 로드). 샘플 `coastalDioramaPomPS`는 그대로 둔다.
+- 작업: `Engine/Resources/Shader/hlsl/`에 `BAM_GBUFFER_PARALLAX`를 정의하고 `gbufferPS.hlsl`을 포함하는 엔진 변형 셰이더를 추가하고, `Config/Startup/02_Shaders.json`에 등록한다. 이 셰이더를 쓰고 `ParallaxDepth` 버퍼 레이아웃(64바이트)을 가진 엔진 기본 재질(`.bammat.json`)을 추가한다. 프로젝트 샘플 `coastalDioramaPomPS`·`CoastRelief`의 구성을 따른다.
+- 완료 기준: Height가 없으면 일반 Lit과 같은 출력, 있으면 `ParallaxDepth` 0·0.02·0.045에서 깊이 차이가 보인다. 기본 Lit 재질의 상수 버퍼 크기(48바이트)는 변하지 않는다.
+- 확인 필요: 스키닝 재질에는 POM 변형을 두지 않는다(정적 메시 전용).
+
+**5단계. 접미사 기반 머티리얼 인스턴스 자동 생성**
+- 상태(2026-12-06): 코드 작성 완료, 빌드·실행 미검증. 묶기 `Editor::GroupTextureMaps`(`TextureMapRole.*`, 검사 `TextureMapRoleCheck`), 모달 `ContentBrowserTextureMaterial.cpp`, 머티리얼 에디터 슬롯 프리셋. 인스턴스는 원본 PNG가 아니라 임포트된 `.bamtex`를 연결한다(PNG 직접 로드는 압축·sRGB 설정 없이 RGBA8로 읽힘). 노멀 Y 방향은 미결(아래 2.4.5).
+- 상태(2026-12-06 추가): 입력으로 `.bamtex`도 받는다(`Editor::IsTextureMapFile`). 이미 임포트된 텍스처는 그 자리의 `.bamtex`를 그대로 연결하고, 같은 폴더에 같은 이름의 원본 이미지가 있으면 원본 쪽을 남긴다(`GroupTextureMaps`). `.dds`는 받지 않는다. 역할별 기본 포맷(1단계) 이전에 임포트한 `.bamtex`는 그때 포맷(예: 노멀이 BC7 sRGB)이 그대로 쓰이므로 다시 임포트해야 한다. 빌드·실행 미검증.
+- 셰이더 그래프 텍스처 슬롯 4 → 8(2026-12-06): `GraphTextureSlotCount = 8`(재질 샘플러 표 `s0-s7` 크기가 상한). 생성 코드의 존재 비트를 `MaterialTextureFlag(slot)` 표로 바꿨다(슬롯 4~7 → 비트 12·13·14·4). 슬롯 4·5·7의 BC5 비트 20~22를 추가했다. 머티리얼 에디터 슬롯 입력 상한 7, 오류 문구(`GRAPH_ERROR_SHADER_TEXTURE_SLOT_RANGE`) 0~7. 레이트레이싱 인스턴스 표는 셰이더 그래프 재질이면 슬롯 7~9를 분리 맵으로 읽지 않는다. 빌드·실행 미검증.
+- 작업: 콘텐츠 브라우저에서 텍스처 여러 장 또는 폴더를 선택해 "텍스처로 머티리얼 만들기"를 실행한다.
+  - 1단계 접미사 표로 역할을 판정하고, 같은 접두어(파일 이름에서 역할 접미사를 뗀 부분)끼리 한 재질로 묶는다.
+  - 확인 모달에서 슬롯 배정·무시된 맵(Gloss·Specular·Bump)·충돌(같은 역할 2장)을 보여 주고, Height가 있으면 기본 재질을 4단계 POM 재질로 제안한다.
+  - 확인 시 아직 임포트되지 않은 맵은 1·0단계 규칙으로 임포트하고, `CreateMaterialInstanceFile`과 `SetTextureBinding`으로 인스턴스를 만든다. 출력 폴더는 0단계 재지정을 따른다.
+  - 머티리얼 에디터의 슬롯 추가에 역할 프리셋(Roughness=7 등)을 넣는다.
+  - UI는 지침 19절(모달 `[취소]` `[확인]` 우측 정렬, 빈 상태 안내)과 로캘 CSV를 따른다.
+- 완료 기준: Quixel 폴더와 다른 명명 규칙(예: `_Color`·`_Rough`·`_Disp`) 폴더 모두에서 접미사대로 슬롯이 배정된 인스턴스가 생기고, 원본 맵을 교체해 재임포트하면 인스턴스 수정 없이 반영된다.
+- 확인 필요: 노멀맵 Y 방향(OpenGL·DirectX). 엔진의 기대 방향을 확인하고, 접미사(`_nor_gl` 등)나 모달 옵션으로 뒤집기를 지원할지 정한다.
+
+**6단계. 레이트레이싱 히트 표면 반영**
+- 상태(2026-12-06): 코드 작성 완료, 빌드·화면 미검증. `Padding[3]`을 `RoughnessTexture`·`MetallicTexture`·`AOTexture`(기본값 무효 번호)로 바꾸고 오프셋 84 `static_assert`를 더했다. 무효 번호 기본값은 `RaytracingSkinnedPolicyCheck`가 확인한다.
+- 작업: `RaytracingInstanceData`의 `Padding[3]`을 `RoughnessTexture`·`MetallicTexture`·`AOTexture` 번호로 바꾼다(크기 96바이트 유지). `RaytracingSceneManager`가 슬롯 7~9를 채우고, `raytracing.hlsli` 로드와 `raytracingSurface.hlsli`가 G-Buffer와 같은 우선순위로 읽는다. Cavity는 히트 표면에서 쓰지 않으므로 넣지 않는다.
+- 완료 기준: `static_assert`(크기 96, 기존 오프셋)와 `RaytracingSkinnedPolicyCheck`가 그대로 통과하고, 분리 맵 재질의 RT 반사에서 Roughness 차이가 보인다.
+
+#### 2.4.4 순서와 범위 밖
+
+- 순서: 0 → 1 → 2 → 3 → 6 → 4 → 5. 0·1은 독립적으로 가치가 있어 먼저 한다. 5는 1의 접미사 표와 4의 POM 재질에 의존한다.
+- 범위 밖: Shader Graph 재질의 4슬롯 한계와 그래프 POM(2.3절), 스펙큘러·글로스 워크플로 지원, 오프라인 채널 패킹 도구.
+- 각 단계가 끝나면 `ImplementationLog.md`에 변경·검증 결과·미검증 항목을 기록한다(AGENTS.md 13절).
+
+#### 2.4.5 실행 확인 목록 (2026-12-06, 0~6단계 공통)
+
+빌드·CTest는 통과했다(사용자 보고). 아래는 에디터를 실행해서만 확인할 수 있는 항목이다.
+
+1. 0단계 재지정: 읽기 전용 Mount(또는 `Engine://`)의 PNG를 텍스처 인스펙터·텍스처 에디터·콘텐츠 브라우저 드롭·툴바 가져오기로 각각 임포트 → `.bamtex`·`.dds`가 `<Assets>/<Mount 이름>/<하위 경로>`에 생기고 원본 폴더에 새 파일이 없으며 재지정 알림이 뜬다. 쓰기 가능 폴더는 원본 옆에 생긴다.
+2. 1단계 포맷: Quixel `_Roughness`·`_AO`·`_Cavity`·`_Displacement`는 BC4(sRGB 아님), `_Normal`은 BC5, `_Albedo`는 BC7 sRGB(텍스처 에디터 표시). `Rock_Nature.png`는 BC7 sRGB.
+3. 1단계 값: BC4 Roughness를 텍스처 에디터에서 보면 원본 PNG와 밝기가 같다(감마로 어두워지지 않음). 이전에 임포트한 노멀맵을 재임포트해 경사가 달라지는지 본다.
+4. 2·3단계: 머티리얼 에디터 슬롯 프리셋으로 7 Roughness·9 AO에 BC4 맵을 연결 → 뷰포트 거칠기·차폐가 맵대로 바뀌고, 연결을 빼면 상수 값으로 돌아간다. 분리 맵 없는 기존 씬은 이전과 같다.
+5. 2단계 인스턴스 덮기: 기본 재질 t2 묶음 + 인스턴스 슬롯 7 → 인스턴스 값이 우선한다. 인스턴스에서 슬롯 7을 지우면 기본 재질 값으로 돌아간다.
+6. 6단계 RT: 레이트레이싱 반사·프로브 GI를 켜고 분리 맵 재질을 비춘다 → 반사 속 거칠기 패턴이 G-Buffer와 같다. 스키닝 메시도 확인.
+7. 4단계 POM: `ParallaxMaterial`에 Height 없음 → 일반 Lit과 같음. 슬롯 4 BC4 Displacement + `ParallaxDepth` 0·0.02·0.045 → 깊이 차이. 분리 맵(7~10)도 같은 UV로 따라 움직인다. 머티리얼 선택 목록에 보이는지.
+8. 5단계 자동 생성: Quixel 폴더 우클릭 → "텍스처로 머티리얼 만들기" → 모달에 슬롯 배정, Gloss·Specular·Bump 제외, (POM) 표시 → 만들기 → 미임포트 맵이 임포트된 뒤 인스턴스가 생기고 알림이 뜬다. 인스턴스를 열어 슬롯 0·1·4·7·9가 `.bamtex`로 연결됐는지 본다.
+9. 5단계 다른 명명: `_diff`·`_nor_gl`·`_rough`·`_disp` 폴더, 파일 여러 장 선택(폴더가 아닌 다중 선택), 접두어가 둘인 폴더(인스턴스 2개), 같은 역할 2장(충돌 표시), 접미사 없는 파일(인식 못 함 목록).
+10. 5단계 읽기 전용: 읽기 전용 Mount 폴더에서 실행 → 텍스처와 인스턴스가 모두 재지정 폴더에 생긴다.
+11. 5단계 재임포트 반영: 원본 Roughness PNG를 바꾸고 재임포트 → 인스턴스 수정 없이 화면에 반영된다.
+12. 노멀 Y 방향(미결): 같은 표면을 Quixel 노멀과 Poly Haven `_nor_gl`·`_nor_dx`로 각각 만들어 빛 방향에 대해 요철이 뒤집히는지 본다. 결과에 따라 Y 뒤집기 옵션(접미사 `gl` 자동 또는 모달 체크)을 결정한다.
+
 ---
 
 ## 3. 아키텍처 및 워크플로우
@@ -180,7 +319,7 @@ GraphPanel.TargetMaterial,"Target Material","대상 머티리얼","현재 그래
 
 - 그래프와 머티리얼 편집기는 같은 검색·분류 트리를 사용한다. 분류 ID는 번역 키를 기준으로 하고 기존 물리 키 두 종류는 하나로 합친다. 리라우트는 정리 아래에서 핀 타입별로 고른다.
 - 빈 캔버스의 매개변수 노드 만들기는 이름과 Float 계열 타입을 받아 그래프 변수와 읽기 노드를 한 번에 만든다. 값은 머티리얼 매개변수에 표시되며 기존 동적 상수 버퍼를 사용한다.
-- 텍스처 샘플은 좌측 텍스처 바인딩의 슬롯 0~3에 연결한다. UV 미연결 시 UV0을 쓰고 좌표 노드나 그래프 연산으로 UV를 바꿀 수 있다. 출력은 Float4이며 픽셀 경로에서 쓴다. 미할당 슬롯은 흰색을 반환한다. Base Color에서 슬롯 0을 명시적으로 샘플링하면 기존 자동 슬롯 0 곱셈을 생략한다.
+- 텍스처 샘플은 좌측 텍스처 바인딩의 슬롯 0~7에 연결한다(2026-12-06 확장, 이전 0~3). UV 미연결 시 UV0을 쓰고 좌표 노드나 그래프 연산으로 UV를 바꿀 수 있다. 출력은 Float4이며 픽셀 경로에서 쓴다. 미할당 슬롯은 흰색을 반환한다. Base Color에서 슬롯 0을 명시적으로 샘플링하면 기존 자동 슬롯 0 곱셈을 생략한다.
 
 ## 6. 검증 및 테스트 계획
 

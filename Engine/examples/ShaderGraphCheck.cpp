@@ -345,7 +345,15 @@ int main()
 				shader->find("IsBC5MaterialTexture(gMaterial.materialFlags, 2u)") != std::string::npos &&
 				shader->find("SampleGraphTexture2(input.TexCoord1)") != std::string::npos,
 				"Texture Sample Normal must decode the selected slot without changing raw color sampling.");
-		Accept(textureGraph.SetInputValue(registry, { sample, "slot" }, std::int64_t{ 4 }));
+		// 슬롯 7: 존재 비트는 1<<4(HasRoughnessMap 자리), BC5 판정은 슬롯 번호로 한다.
+		Accept(textureGraph.SetInputValue(registry, { sample, "slot" }, std::int64_t{ 7 }));
+		Accept(ShaderGraphCompiler::GenerateGBufferMaterialHlsl(textureGraph, registry, matPsSource));
+		Expect(matPsSource.find("register(t7, space1)") != std::string::npos &&
+			matPsSource.find("register(s7, space1)") != std::string::npos &&
+			matPsSource.find("materialFlags & " + std::to_string(MaterialTextureFlag(7)) + "u") != std::string::npos &&
+			matPsSource.find("IsBC5MaterialTexture(gMaterial.materialFlags, 7u)") != std::string::npos,
+			"Texture slot 7 must bind t7/s7 and test the slot 7 availability bit.");
+		Accept(textureGraph.SetInputValue(registry, { sample, "slot" }, std::int64_t{ 8 }));
 		Expect(!ShaderGraphCompiler::GenerateGBufferMaterialHlsl(textureGraph, registry, matPsSource).Succeeded(),
 			"Texture sample accepted a slot outside the supported material flags.");
 		Accept(textureGraph.SetInputValue(registry, { sample, "slot" }, std::int64_t{ 0 }));

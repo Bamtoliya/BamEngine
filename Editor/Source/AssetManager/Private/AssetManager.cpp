@@ -367,6 +367,9 @@ void AssetManager::ImportAsync(const filesystem::path& sourcePath, const filesys
 					m_PendingTasks.push_back(std::move(pending));
 					return;
 				}
+				// 읽기 전용 원본에서 재지정된 출력 폴더는 아직 없을 수 있다. 실패하면 이후 쓰기 단계가 실패를 보고한다.
+				std::error_code directoryError;
+				filesystem::create_directories(outputPath.parent_path(), directoryError);
 				filesystem::path finalBamtexPath = outputPath;
 				finalBamtexPath.replace_extension(".bamtex");
 				filesystem::path finalDdsPath = outputPath;

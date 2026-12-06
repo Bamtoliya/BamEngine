@@ -134,6 +134,9 @@ namespace
 		hasher.CombinePod(flags);
 		hasher.CombineString(HasFlag(flags, ECompressFlags::UseGPU) ? "tex_ddc_v2_gpu"
 			: targetFormat == Engine::ETextureFormat::R8G8B8A8_UNORM ? "tex_ddc_v2_uncompressed" : "tex_ddc_v1");
+		// 선형 대상은 sRGB 표시를 무시하고 읽도록 바뀌었으므로 이전 캐시를 쓰지 않는다.
+		if (!HasFlag(flags, ECompressFlags::SRGB))
+			hasher.CombineString("linear_ignore_srgb");
 
 		return hasher.ResolvePath(Tools::Ddc::FindDdcDirectory("textures"));
 	}
@@ -315,7 +318,9 @@ bool DirectXTexCompressor::GetRawCompressedData(const std::wstring& inputFilePat
 	DirectX::ScratchImage image;
 
 	// 1. 이미지 로드
-	hr = DirectX::LoadFromWICFile(inputFilePath.c_str(), DirectX::WIC_FLAGS_NONE, nullptr, image);
+	// 선형 대상(데이터 맵·노멀)은 PNG의 sRGB 표시를 무시해 압축 단계의 감마 디코딩을 막는다.
+	const DirectX::WIC_FLAGS wicFlags = HasFlag(flags, ECompressFlags::SRGB) ? DirectX::WIC_FLAGS_NONE : DirectX::WIC_FLAGS_IGNORE_SRGB;
+	hr = DirectX::LoadFromWICFile(inputFilePath.c_str(), wicFlags, nullptr, image);
 	if (FAILED(hr)) return false;
 
 	DirectX::ScratchImage mipChain;

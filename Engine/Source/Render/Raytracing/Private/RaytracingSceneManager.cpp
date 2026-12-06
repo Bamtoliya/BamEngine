@@ -305,6 +305,11 @@ bool RaytracingSceneManager::BuildInstanceData(const Mesh& mesh, const MaterialI
 	data.BaseColorTexture = textureIndex(findTexture(0));
 	data.PbrTexture = textureIndex(findTexture(2));
 	data.EmissiveTexture = textureIndex(findTexture(3));
+	// 슬롯 7~9가 분리 Roughness·Metallic·AO인 것은 표준 재질뿐이다. 셰이더 그래프는 같은 슬롯을 임의 용도로 쓴다.
+	const bool graphMaterial = material.HasShaderGraph() || (base && base->HasShaderGraph());
+	data.RoughnessTexture = graphMaterial ? RHI::INVALID_BINDLESS_INDEX : textureIndex(findTexture(7));
+	data.MetallicTexture = graphMaterial ? RHI::INVALID_BINDLESS_INDEX : textureIndex(findTexture(8));
+	data.AOTexture = graphMaterial ? RHI::INVALID_BINDLESS_INDEX : textureIndex(findTexture(9));
 	// G-Buffer와 같이 재질 플래그가 법선 맵을 가리킬 때만 쓴다.
 	const uint32 bc5Flag = static_cast<uint32>(EMaterialFeatureFlags::NormalMapBC5);
 	data.MaterialFlags &= ~bc5Flag;

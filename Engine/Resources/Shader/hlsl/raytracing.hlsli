@@ -27,6 +27,9 @@ struct RaytracedInstance
 	float3 EmissiveColor;
 	float AmbientOcclusion;
 	uint NormalTexture;
+	uint RoughnessTexture; // 분리 맵(R). 있으면 PbrTexture보다 우선
+	uint MetallicTexture;
+	uint AOTexture;
 };
 static const uint RAYTRACED_INSTANCE_STRIDE = 96u;
 
@@ -66,6 +69,10 @@ RaytracedInstance LoadRaytracedInstance(uint tableIndex, uint instanceIndex)
 	instance.EmissiveColor = asfloat(e.xyz);
 	instance.AmbientOcclusion = asfloat(e.w);
 	instance.NormalTexture = table.Load(address + 80u);
+	const uint3 dataMaps = table.Load3(address + 84u);
+	instance.RoughnessTexture = dataMaps.x;
+	instance.MetallicTexture = dataMaps.y;
+	instance.AOTexture = dataMaps.z;
 	return instance;
 }
 

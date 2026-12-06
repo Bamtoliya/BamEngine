@@ -40,6 +40,79 @@ This document tracks implementation details, architectural decisions, and techni
 - **검증 상태**: 사용자가 빌드(`GenerateLocalization`, `Editor`, `Client`, `TerrainDataCheck`)와 테스트를 완료했다고 보고했다(2026-12-06). 개별 실환경 항목(규칙 1 알림·저장 후 재열기, 규칙 8 PIE·Undo·복구 스냅샷 보존, 혼합 설정 허용 범위)의 결과는 따로 보고받지 않았다.
 - **알려진 위험**: 이음새 동기화(`SyncSceneTerrainSeams`)는 아직 씬 전체에서 TileX·TileZ로 이웃을 찾으므로, 서로 다른 랜드스케이프의 타일을 이웃으로 볼 수 있다. R1-4에서 해결한다.
 
+### [2026-12-06] 텍스처 임포트의 읽기 전용 출력 재지정 (재질 분리 맵 계획 0단계)
+
+- **목적**: [MaterialShaderGraphIntegrationPlan.md](MaterialShaderGraphIntegrationPlan.md) 2.4.3 0단계. 읽기 전용 위치(`Engine://`, 읽기 전용 `Mount://`)의 텍스처를 임포트하면 `.bamtex`·`.dds`를 원본 옆이 아니라 프로젝트 애셋 루트 아래 같은 하위 경로에 만든다.
+- **공용 함수**: `Editor::ResolveReadOnlyOutputDirectory(sourceDirectory, fallbackSubdir, outRedirected)`(`Editor/Source/AssetManager/Public|Private/AssetOutputRedirect.*`). 쓰기 가능하면 입력을 그대로 돌려주고, 읽기 전용이면 `ToVirtualUri` 결과에서 스키마만 떼어 하위 경로를 재현한다(`Mount://Quixel/A` → `<Assets>/Quixel/A`). 하위 경로가 없거나 결과도 읽기 전용이면 `<Assets>/<fallbackSubdir>`.
+- **모델**: `ModelImporter::ResolveWritableDestinationDirectory`는 이 함수에 `Model`을 넘기는 얇은 래퍼가 되었다. 반환 형식(재지정 시 `ToProjectRelative`, 아니면 `destDir`)은 그대로다. 차이: 읽기 전용 `Mount://`와 읽기 전용 `Plugin://`·사용자 스키마도 이제 하위 경로를 재현한다(이전에는 `Model`).
+- **텍스처 호출부**: 재지정된 폴더를 받아 임포트와 후처리에 같은 경로를 쓴다.
+  - `TextureInspector`: `destDir`·스프라이트용 `.bamtex` 경로를 재지정 폴더 기준으로 계산.
+  - `TextureEditor`: 확인 창 표시 경로, `.bamtex`·`.dds`·`.bamsprite`, 캐시 무효화·리로드·스프라이트 생성이 같은 경로를 쓴다. 원본이 읽기 전용이면 변환을 막던 조건을 없앴다(출력 경로의 읽기 전용 검사는 유지).
+  - `ContentBrowserPanel::OnExteranalDropped`: 읽기 전용 폴더에 놓인 텍스처는 재지정 폴더로 임포트하고, 텍스처·모델이 아닌 파일은 기존처럼 거부(`ContentBrowser.ReadOnlyProtected`)한다. 모델은 임포트 창이 같은 함수로 돌린다(이전에는 읽기 전용 폴더 드롭 자체를 거부).
+  - `AssetManager::ImportAsync` 텍스처 분기는 출력 폴더가 없으면 만든다(재지정 폴더는 처음에 없을 수 있음).
+- **알림·로캘**: 재지정 시 `ContentBrowser.ImportRedirected`(경로는 가상 URI) 경고 알림. `Editor.ContentBrowser.csv`에 행 추가(JSON은 생성 단계에서 갱신).
+- **검사**: `Editor/examples/AssetOutputRedirectCheck.cpp`(CTest `AssetOutputRedirectCheck`). Engine 하위 경로·Engine 루트 대체·읽기 전용 Mount 물리 경로와 URI·쓰기 가능 Mount·프로젝트 경로 6가지를 경로 계산만으로 확인한다.
+- **후속 보완**: `ToolBar::ImportAsset`도 모델은 `ModelImporter::ResolveWritableDestinationDirectory`, 텍스처는 `ResolveReadOnlyOutputDirectory(..., L"Texture")`로 출력 폴더를 정하고 재지정 시 같은 알림을 띄운다. `TextureEditor`의 읽기 전용 표시는 엔진 전용 문구(`ContentBrowser.EngineReadOnlyBadge`) 대신 재지정을 안내하는 `TextureEditor.ReadOnlySourceRedirect`(`Editor.TextureEditor.csv`)를 줄바꿈 표시한다. `AssetFactory::ResolveWritableDirectory`는 고정 폴더에 모으는 다른 용도(머티리얼 인스턴스·스프라이트 생성)라 통합하지 않았다.
+- **검증 상태**: 정적 추적만 했다. 빌드·CTest·에디터 실행은 하지 않았다. 미검증: 실제 Engine·Mount PNG 임포트 시 원본 폴더에 파일이 생기지 않는지, 알림 표시, 워커 미사용 경로(`TextureImporter::Import` 대체).
+
+### [2026-12-06] 셰이더 그래프 텍스처 슬롯 8개, 텍스처 머티리얼 자동 생성의 .bamtex 입력
+
+- **목적**: 분리 맵 재질(Quixel 아스팔트 등)을 셰이더 그래프로 구성할 때 텍스처 4장 제한을 푼다. 원본 이미지를 지운 뒤 `.bamtex`만 남은 폴더에서도 자동 생성이 동작하게 한다.
+- **슬롯 표**: `MaterialInterface.h`에 `MaterialTextureFlag(slot)`(슬롯 0~10 존재 비트)과 `MaterialTextureBC5Flag(slot)`(슬롯 0~7 BC5 비트)을 두고, `EMaterialFeatureFlags`에 `Texture4BC5`(20)·`Texture5BC5`(21)·`Texture7BC5`(22)를 추가했다. `MaterialInterface::TextureFeatureFlags`의 슬롯별 switch를 이 표로 바꿨다(슬롯 0~10 결과는 이전과 같고 슬롯 4·5·7 BC5만 새로 켜진다). HLSL `IsBC5MaterialTexture`도 같은 표를 쓴다. 기존 공식 `1 << (8 + slot)`은 슬롯 4에서 비트 12(POM 높이 유무)를 가리켰다.
+- **그래프**: `GraphTextureSlotCount = 8`. 생성 코드 `SampleGraphTexture<slot>`의 존재 판정을 `1u << slot`에서 `MaterialTextureFlag(slot)`로 바꿨다. 슬롯 4~7을 `1u << slot`으로 판정하면 분리 맵·셰이딩 모델 비트와 겹쳤다. 머티리얼 에디터(`MaterialEditor.cpp` 두 곳, `MaterialEditorCanvas.cpp`) 슬롯 상한 3 → 7, `Engine.csv` 오류 문구 0~7.
+- **레이트레이싱**: `RaytracingSceneManager`가 셰이더 그래프 재질(인스턴스는 기본 재질 포함)이면 `RoughnessTexture`·`MetallicTexture`·`AOTexture`를 비운다. 그래프는 슬롯 7~9를 임의 용도로 쓴다.
+- **.bamtex 입력**: `Editor::IsTextureMapFile`(png·jpg·jpeg·tga·bmp·bamtex, 대소문자 무시)을 모달·콘텐츠 브라우저 메뉴가 함께 쓴다. `.bamtex` 입력은 임포트 없이 그 경로를 연결한다. `GroupTextureMaps`는 같은 폴더·같은 이름의 원본 이미지와 `.bamtex`가 함께 오면 원본을 남긴다(기존 경로가 출력 `.bamtex`를 재사용).
+- **검사**: `MaterialFeatureFlagsCheck`가 새 BC5 비트와 C++/HLSL 슬롯 표 일치를, `ShaderGraphCheck`가 슬롯 7 생성(t7/s7, 비트 16, BC5 판정)과 슬롯 8 거부를, `TextureMapRoleCheck`가 `.bamtex` 묶기·중복 제거·확장자 판정을 본다.
+- **알려진 위험(기존)**: DX12 `BindTextureSampler`는 마지막으로 묶은 슬롯의 샘플러 하나를 재질 샘플러 표(`s0-s7`)의 시작으로 잡는다. 슬롯별 샘플러(`s1`~`s7`, `gbufferPS`의 `s4`~`s6` 포함)는 힙에서 그 뒤 칸을 읽으므로 의도한 샘플러가 아닐 수 있다. 이번 변경 전부터 있던 문제이며 손대지 않았다.
+- **검증 상태**: 정적 확인만 했다. 빌드·검사 실행·화면 확인 미검증.
+
+### [2026-12-06] 텍스처 접미사로 머티리얼 인스턴스 자동 생성 (재질 분리 맵 계획 5단계)
+
+- **목적**: [MaterialShaderGraphIntegrationPlan.md](MaterialShaderGraphIntegrationPlan.md) 2.4.3 5단계. 분리 맵 폴더나 파일 선택에서 접미사대로 슬롯을 채운 머티리얼 인스턴스를 만든다.
+- **묶기**(`TextureMapRole.*`): `GroupTextureMaps`가 같은 폴더·같은 접두어(역할 토큰 앞부분, 대소문자 무시)로 묶는다. 역할 → 슬롯은 `GetMaterialSlotForRole`(BaseColor 0, Normal 1, ORM 2, Emissive 3, Height 4, Roughness 7, Metallic 8, AO 9, Cavity 10), 바인딩 이름은 `GetMaterialBindingName`(슬롯 0은 기본 재질과 같은 `Diffuse`). 같은 슬롯의 두 번째 파일은 충돌, Gloss·Specular·Bump는 제외, 역할을 모르는 파일과 슬롯 없는 묶음은 인식 실패로 분리한다. 파일 이름은 UTF-8로 다룬다.
+- **콘텐츠 브라우저**: 폴더·원본 이미지(단일 또는 다중 선택) 우클릭 메뉴 "텍스처로 머티리얼 만들기" → 모달(`ContentBrowserTextureMaterial.cpp`)이 묶음별 슬롯·제외·충돌·인식 실패를 보여 준다. 폴더는 직속 이미지만 읽는다. Height가 있으면 `ParallaxMaterial`을 기본 재질로 쓰는 체크(기본 켬). 하단 `[취소]` `[만들기]`(`DialogButtonBar`), 묶음이 없으면 `EmptyState`.
+- **생성**: 출력 폴더는 `ResolveReadOnlyOutputDirectory(..., L"Texture")`. 이미 `.bamtex`가 있는 맵은 그대로 쓰고, 없는 맵만 `ImportAsync`(접미사 기본 설정)로 임포트한다. 완료 콜백(에디터 스레드)이 모두 끝나면 `CreateMaterialInstanceFile`(새 `configure` 인자로 저장 직전에 `SetTextureBinding`)로 `<접두어>.bammatinst.json`을 만든다. 바인딩은 원본 PNG가 아니라 `.bamtex`를 가리킨다 — PNG는 엔진이 압축·sRGB 없이 RGBA8로 직접 읽기 때문이다. 일부 맵을 연결하지 못하면 경고 알림과 로그.
+- **머티리얼 에디터**: 바인딩 추가 줄 앞에 "슬롯 프리셋" 콤보(0~4, 7~10)를 두어 번호와 이름을 채운다.
+- **로캘**: `Editor.ContentBrowser.csv` 11행, `Editor.MaterialEditor.csv` 1행.
+- **검사**: `TextureMapRoleCheck`에 묶기(폴더·대소문자 혼합 접두어, 제외 2, 충돌 1, 인식 실패 2)와 슬롯 표 확인 추가.
+- **미결**: 노멀맵 Y 방향(OpenGL·DirectX). 뒤집기 옵션은 넣지 않았다(계획 2.4.5 12번에서 확인 후 결정).
+- **검증 상태**: 정적 확인만 했다. 빌드·CTest·에디터 실행은 하지 않았다. 실행 확인 항목은 계획 2.4.5에 정리했다.
+
+### [2026-12-06] POM 엔진 변형 재질 (재질 분리 맵 계획 4단계)
+
+- **목적**: [MaterialShaderGraphIntegrationPlan.md](MaterialShaderGraphIntegrationPlan.md) 2.4.3 4단계(선택지 A). Height/Displacement 맵이 있는 재질이 프로젝트 샘플 없이 엔진 기본 재질로 시차 차폐 매핑을 쓴다.
+- **셰이더**: `Engine/Resources/Shader/hlsl/gbufferParallaxPS.hlsl` — `BAM_GBUFFER_PARALLAX`를 정의하고 `gbufferPS.hlsl`을 포함한다(샘플 `coastalDioramaPomPS.hlsl`과 같은 내용, 엔진 이름으로 분리). `ShaderBuild.cmake`의 글롭이 자동으로 컴파일하며, `02_Shaders.json`에 `Resources/Shader/GBufferParallaxPS`로 등록했다.
+- **재질**: `Engine/Resources/Material/ParallaxMaterial.bammat.json` — `DefaultMaterial`과 같은 패스·파라미터에 `m_BufferLayout`(오프셋 48 `ParallaxDepth`, 총 64바이트)과 `ParallaxDepth` 파라미터(기본 0.02, 0~0.1)를 더했다. Height는 슬롯 4에 묶는다. 기본 Lit(48바이트)은 바뀌지 않았다. 스키닝 변형은 두지 않았다(정적 메시 전용).
+- **검증 상태**: 파일 작성만 했다. 빌드·화면 확인은 하지 않았다. 미검증: 셰이더 컴파일, 재질 로드, Height 없을 때 일반 Lit과 같은 출력, `ParallaxDepth` 0·0.02·0.045의 깊이 차이, 머티리얼 선택 목록에 표시되는지.
+
+### [2026-12-06] 레이트레이싱 히트 표면의 분리 데이터 맵 (재질 분리 맵 계획 6단계)
+
+- **목적**: [MaterialShaderGraphIntegrationPlan.md](MaterialShaderGraphIntegrationPlan.md) 2.4.3 6단계. RT 반사·프로브 GI의 히트 표면이 G-Buffer와 같은 Roughness·Metallic·AO를 쓴다.
+- **인스턴스 표**: `RaytracingInstanceData`의 `Padding[3]`(오프셋 84~95)을 `RoughnessTexture`·`MetallicTexture`·`AOTexture`로 바꿨다. 크기 96바이트와 기존 오프셋은 그대로이며 오프셋 84 `static_assert`를 추가했다. `RaytracingSceneManager`가 슬롯 7~9를 기존 `findTexture`(인스턴스 → 기본 재질, 현재 올라간 밉)로 채운다. Cavity(슬롯 10)는 히트 표면에서 쓰지 않아 넣지 않았다.
+- **셰이더**: `raytracing.hlsli`의 `RaytracedInstance`에 세 필드를 더하고 `LoadRaytracedInstance`가 `Load3(address + 84)`로 읽는다. `raytracingSurface.hlsli`는 t2 묶음 뒤에 분리 맵이 값을 덮는다(G-Buffer와 같은 순서, 분리 맵에는 0.01 규칙 없음).
+- **검사**: `RaytracingSkinnedPolicyCheck`에 새 필드의 기본값이 무효 번호인지 확인을 추가했다. `BINDING_LAYOUT.md`의 인스턴스 표 설명을 갱신했다.
+- **검증 상태**: 정적 확인만 했다. 빌드·CTest·화면 확인은 하지 않았다. 미검증: 분리 맵 재질의 RT 반사·프로브 GI에서 Roughness 차이, 분리 맵이 없는 재질의 RT 출력 불변.
+
+### [2026-12-06] 분리 데이터 맵 슬롯 t7~t10: 플래그·바인딩·G-Buffer 샘플링 (재질 분리 맵 계획 2·3단계)
+
+- **목적**: [MaterialShaderGraphIntegrationPlan.md](MaterialShaderGraphIntegrationPlan.md) 2.4.3 2·3단계. 표준 Lit 재질이 Roughness·Metallic·AO·Cavity를 각각 따로 받는다(패킹 없음).
+- **플래그**: `EMaterialFeatureFlags`(`MaterialInterface.h`)와 `shading_flags.hlsli`에 비트 4~7 추가. `TextureFeatureFlags`가 슬롯 7~10에 각 비트를 돌려준다(nullptr 입력에도 같은 값이라 인스턴스의 기본 재질 비트 지우기가 그대로 동작). HLSL의 `FLAG_RECEIVE_SHADOWS` 등도 비트 4~7이지만 G-Buffer `packedData` 전용이라 `materialFlags`와 섞이지 않는다.
+- **바인딩**: `MaterialInterface::Bind`·`MaterialInstance::Bind`의 `slotBound`를 5→11칸으로 늘려 t5~t10의 빈 슬롯도 nullptr로 비운다(이전 드로우의 텍스처 잔류 방지).
+- **셰이더**: `gbufferPS.hlsl`에 `roughnessMap`~`cavityMap`(`t7`~`t10, space1`)을 선언하고, t2 묶음을 읽은 뒤 켜진 분리 맵이 값을 덮는다. 분리 맵에는 t2의 "0.01 이하는 없음" 규칙을 적용하지 않는다. 샘플러는 공용 `s0`. `BINDING_LAYOUT.md`에 기록.
+- **검사**: `Engine/examples/MaterialFeatureFlagsCheck.cpp`(CTest `MaterialFeatureFlagsCheck`). `shading_flags.hlsli`를 읽어 13개 플래그의 비트가 C++ 열거형과 같은지 비교한다.
+- **범위 밖**: 셰이더 그래프 G-Buffer PS와 레이트레이싱 표면(6단계)은 분리 맵을 읽지 않는다.
+- **검증 상태**: 정적 확인만 했다. 빌드·CTest·화면 확인은 하지 않았다. 미검증: 분리 맵 재질과 t2 묶음 재질의 G-Buffer 출력 비교, 분리 맵이 없는 재질의 출력 불변, SDL GPU 경로의 t7~t10 바인딩(이 경로는 슬롯 번호를 샘플러 바인딩 순서로 그대로 쓴다).
+
+### [2026-12-06] 텍스처 접미사 역할 판정과 데이터 맵 선형 임포트 (재질 분리 맵 계획 1단계)
+
+- **목적**: [MaterialShaderGraphIntegrationPlan.md](MaterialShaderGraphIntegrationPlan.md) 2.4.3 1단계. Roughness·AO 등 데이터 맵이 BC7 sRGB로 임포트되어 값이 감마 디코딩되던 문제와 `_N` 부분 일치 오판정을 고친다.
+- **역할 판정**: `Editor::ClassifyTextureMapRole`(`Editor/Source/AssetManager/Importer/Public|Private/TextureMapRole.*`). 확장자를 뺀 이름을 `_`·`-`·공백·`.`로 나눠 끝 토큰부터 표와 비교한다. 해상도(`4k`, `2048`)·노멀 규약(`gl`, `dx`) 토큰은 건너뛰고, 첫 토큰(에셋 이름)은 판정하지 않는다(토큰이 하나뿐이면 예외). 역할: BaseColor·Normal·Roughness·Metallic·AmbientOcclusion·Cavity·Height·PackedPbr(ORM·ARM·PBR)·Emissive·Ignored(Gloss·Specular·Bump)·Unknown. 5단계 분리 맵 머티리얼 생성이 같은 함수를 쓴다.
+- **기본 임포트 설정**(`TextureImporter::GetDefaultImportDesc`): Normal은 BC5(기존), PackedPbr는 BC7 선형, 그 밖의 데이터 역할은 BC4 선형, BaseColor·Emissive·Unknown은 BC7 sRGB(기존).
+  - 동작 변화: 이전에는 이름 어디든 `_Normal`·`_N` 등이 있으면 노멀이었다. 이제 끝 토큰만 보므로 `Rock_Normal_LOD0`처럼 접미사 뒤에 다른 토큰이 붙은 이름은 Unknown(BC7 sRGB)이 된다.
+- **압축기**(`DirectXTexCompressor::GetRawCompressedData`): SRGB 플래그가 없는 대상은 `WIC_FLAGS_IGNORE_SRGB`로 읽는다. 이전에는 sRGB 표시가 있는 PNG가 `_SRGB` 형식으로 읽혀 BC4·BC5 압축 때 감마 디코딩되었다(노멀맵 포함). DDC 키에 `linear_ignore_srgb`를 더해 이전 선형 캐시를 쓰지 않는다.
+- **검사**: `Editor/examples/TextureMapRoleCheck.cpp`(CTest `TextureMapRoleCheck`). Quixel 9종, Poly Haven식 이름, 대소문자, `Rock_Nature`·`Landscape` 오판정 방지, `IsLinearDataRole`.
+- **검증 상태**: 정적 확인만 했다. 빌드·CTest·실제 임포트는 하지 않았다. 미검증: BC4 `.bamtex`·`.dds`가 워커·RHI·DDS 로더에서 끝까지 동작하는지(포맷 매핑은 `DirectXTexCompressor`·`DirectX12Types.h`·`DDSLoader.cpp`에 존재), 그레이스케일 PNG가 BC4로 압축될 때 R 채널 값이 원본과 같은지, 기존에 BC5로 임포트한 노멀맵의 재임포트 결과 차이.
+
 ### [2026-12-06] 뷰포트 스크린샷(`Viewport.Screenshot`)과 렌더링 품질 평가표
 
 - **목적**: 렌더링 품질 비교를 같은 조건의 캡처로 하기 위해 뷰포트 표시 이미지를 파일로 저장한다. 평가 항목과 촬영 조건은 [RenderingQualityScorecard.md](RenderingQualityScorecard.md)에 새로 정리했다.

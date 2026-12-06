@@ -1,6 +1,7 @@
 #pragma once
 
 #include <filesystem>
+#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -8,6 +9,7 @@
 namespace Engine
 {
 	class Resource;
+	class MaterialInstance;
 	class Scene;
 	class PostProcessPipeline;
 	class AnimatorStateMachine;
@@ -61,7 +63,8 @@ namespace Editor
 			const std::wstring& baseStem = L"NewMaterial");
 		std::optional<std::filesystem::path> CreateMaterialInstanceFile(const std::filesystem::path& directory,
 			const std::wstring& baseMaterialKeyOrPath = DefaultMaterialUri,
-			const std::wstring& baseStem = L"NewMaterialInstance");
+			const std::wstring& baseStem = L"NewMaterialInstance",
+			const std::function<void(Engine::MaterialInstance&)>& configure = {}); // 저장 직전에 바인딩 등을 채운다
 		std::optional<std::filesystem::path> CreateSpriteFile(const std::filesystem::path& directory,
 			const std::filesystem::path& texturePath, const std::wstring& baseStem = L"");
 		std::optional<std::filesystem::path> CreateSpriteAnimationFile(const std::filesystem::path& directory,

@@ -58,6 +58,11 @@ Texture2D diffuseMap  : register(t0, space1); // Base Color (Albedo)
 Texture2D normalMap   : register(t1, space1); // Tangent Space Normal Map
 Texture2D pbrMap      : register(t2, space1); // R: Roughness, G: Metallic, B: Cavity, A: AO
 Texture2D emissiveMap : register(t3, space1); // Emission RGB
+// 분리 데이터 맵(BC4 선형, R만 사용). 샘플러는 공용 s0.
+Texture2D roughnessMap : register(t7, space1);
+Texture2D metallicMap  : register(t8, space1);
+Texture2D aoMap        : register(t9, space1);
+Texture2D cavityMap    : register(t10, space1);
 #if defined(BAM_GBUFFER_PARALLAX) || defined(BAM_GBUFFER_COAST_BLEND)
 Texture2D heightMap : register(t4, space1); // R: Linear Height
 SamplerState heightSampler : register(s4, space1);
@@ -166,6 +171,15 @@ PS_OUTPUT main(PS_INPUT input, bool isFrontFace : SV_IsFrontFace)
 		cavity = (pbrSample.b > 0.01f) ? pbrSample.b : cavity;
 		ao = (pbrSample.a > 0.01f) ? pbrSample.a : ao;
 	}
+	// 분리 데이터 맵은 t2 묶음보다 우선한다. 묶음의 "0.01 이하는 없음" 규칙은 적용하지 않고 값을 그대로 쓴다.
+	[branch] if (gMaterial.materialFlags & FLAG_HAS_ROUGHNESS_MAP)
+		roughness = clamp(SAMPLE_SURFACE(roughnessMap).r, 0.04f, 1.0f);
+	[branch] if (gMaterial.materialFlags & FLAG_HAS_METALLIC_MAP)
+		metallic = saturate(SAMPLE_SURFACE(metallicMap).r);
+	[branch] if (gMaterial.materialFlags & FLAG_HAS_AO_MAP)
+		ao = saturate(SAMPLE_SURFACE(aoMap).r);
+	[branch] if (gMaterial.materialFlags & FLAG_HAS_CAVITY_MAP)
+		cavity = saturate(SAMPLE_SURFACE(cavityMap).r);
 
 #ifdef BAM_GBUFFER_COAST_BLEND
 	const float coverage = saturate(input.Color.a);

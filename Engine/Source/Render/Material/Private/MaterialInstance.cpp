@@ -153,7 +153,7 @@ EResult MaterialInstance::Bind(uint32 slot)
 	if (!m_TextureBindings.empty() && FindTextureBindingIndexBySlot(m_TextureBindings[0].slot) < 0)
 		RebuildTextureBindingCache();
 
-	std::array<bool, 5> slotBound{};
+	std::array<bool, 11> slotBound{}; // gbufferPS가 읽는 t0~t10
 	uint32 liveTextureFlagMask = 0u;
 
 	// 1단계: Base Material의 텍스처 슬롯 순회 (인스턴스 오버라이드가 없는 경우만)

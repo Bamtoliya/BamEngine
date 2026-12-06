@@ -36,6 +36,18 @@ namespace
 		for (char c : str) out.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
 		return out;
 	}
+	// 폴더나 원본 이미지·.bamtex가 하나라도 있으면 "텍스처로 머티리얼 만들기"를 보인다.
+	void DrawTextureMaterialMenuItem(Editor::ContentBrowserPanel& browser, const std::vector<std::filesystem::path>& paths, bool enabled)
+	{
+		const bool applicable = std::ranges::any_of(paths, [](const std::filesystem::path& path)
+		{
+			std::error_code ec;
+			return std::filesystem::is_directory(path, ec) || Editor::IsTextureMapFile(path);
+		});
+		if (applicable && ImGui::MenuItem((ICON_FA_PALETTE " " + LOCAL_LABEL("ContentBrowser.CreateMaterialsFromTextures")).c_str(),
+			nullptr, false, enabled))
+			browser.OpenTextureMaterialModal(paths);
+	}
 	bool StripMatchedSuffix(std::string_view rawFilename, std::string_view lowerFilename, std::string_view lowerSuffix, std::string& outCleanName)
 	{
 		if (lowerFilename.size() > lowerSuffix.size() && lowerFilename.ends_with(lowerSuffix))
@@ -604,6 +616,7 @@ void ContentBrowserGridItem::ContextMenu(ContentBrowserPanel& browser, ImGuiSele
 		{
 			browser.SetRenameTarget({});
 			browser.DrawPathCopyMenu(browser.m_ContextMenuPaths);
+			DrawTextureMaterialMenuItem(browser, browser.m_ContextMenuPaths, browser.CanUseFileCommands());
 			ImGui::EndPopup();
 			return;
 		}
@@ -614,6 +627,7 @@ void ContentBrowserGridItem::ContextMenu(ContentBrowserPanel& browser, ImGuiSele
 		if (ImGui::MenuItem((ICON_FA_FOLDER_OPEN " " + LOCAL_LABEL("EditorCommon.Open")).c_str()))
 			OpenAssetOrFolder(browser, path, isDir);
 		if (isDir) browser.DrawCreateMenu(path);
+		DrawTextureMaterialMenuItem(browser, { path }, browser.CanUseFileCommands());
 		if (!isDir && ImGui::MenuItem((ICON_FA_LINK " " + LOCAL_LABEL("AssetRef.ShowReferences")).c_str()))
 		{
 			auto* panel = ImGuiManager::Get().GetImGuiPanel(L"AssetReferenceChecker");

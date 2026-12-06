@@ -359,7 +359,8 @@ namespace Editor::AssetFactory
 	}
 
 	std::optional<std::filesystem::path> CreateMaterialInstanceFile(const std::filesystem::path& directory,
-		const std::wstring& baseMaterialKeyOrPath, const std::wstring& baseStem)
+		const std::wstring& baseMaterialKeyOrPath, const std::wstring& baseStem,
+		const std::function<void(Engine::MaterialInstance&)>& configure)
 	{
 		const std::filesystem::path outputPath = GenerateUniquePath(directory, baseStem, L".bammatinst.json");
 		auto& rm = ResourceManager::Get();
@@ -390,6 +391,8 @@ namespace Editor::AssetFactory
 			return std::nullopt;
 
 		AssignAssetIdentity(*instance, outputPath);
+		if (configure)
+			configure(*instance);
 		const EResult result = rm.SaveToJsonFile(instance, outputPath.wstring());
 		rm.DestroyResource(instance);
 		if (result != EResult::Success)

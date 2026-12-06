@@ -150,3 +150,15 @@ ContentBrowser,CreateYamlFile,YAML (.yaml),YAML (.yaml)
 ContentBrowser,CreateXmlFile,XML (.xml),XML (.xml)
 ContentBrowser,AssetCreateFailed,Could not create an asset in {}.,{}에 에셋을 생성하지 못했습니다.
 ContentBrowser,OpenShaderGraphHint,Open a material and select this asset in its Shader Graph field.,머티리얼을 열고 셰이더 그래프 필드에서 이 에셋을 선택하세요.
+ContentBrowser,ImportRedirected,Read-only location. Import output was redirected to {}.,읽기 전용 위치라 임포트 결과를 {}에 저장합니다.
+ContentBrowser,CreateMaterialsFromTextures,Create Materials from Textures,텍스처로 머티리얼 만들기
+ContentBrowser,TextureMaterialTitle,Create Materials from Textures,텍스처로 머티리얼 만들기
+ContentBrowser,TextureMaterialUseParallax,Use the parallax material when a height map is present,높이 맵이 있으면 시차(POM) 재질 사용
+ContentBrowser,TextureMaterialEmpty,No texture sets were recognized by file name suffix.,파일 이름 접미사로 인식한 텍스처 묶음이 없습니다.
+ContentBrowser,TextureMaterialSkipped,Skipped: {},제외: {}
+ContentBrowser,TextureMaterialConflict,Duplicate role ignored: {},역할 중복으로 제외: {}
+ContentBrowser,TextureMaterialUnrecognized,Unrecognized files ({}),인식하지 못한 파일 ({})
+ContentBrowser,TextureMaterialConfirm,Create,만들기
+ContentBrowser,TextureMaterialCreated,Created material instance {}.,머티리얼 인스턴스 {}를 만들었습니다.
+ContentBrowser,TextureMaterialPartial,Created {} but some maps could not be bound. See the log.,{}를 만들었지만 일부 맵을 연결하지 못했습니다. 로그를 확인하세요.
+ContentBrowser,TextureMaterialFailed,Could not create a material instance for {}.,{}의 머티리얼 인스턴스를 만들지 못했습니다.

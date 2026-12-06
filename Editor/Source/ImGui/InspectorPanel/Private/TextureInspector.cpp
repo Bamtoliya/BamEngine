@@ -6,6 +6,9 @@
 #include "TextureImporter.h"
 #include "TextureCompressorInterface.h"
 #include "AssetManager.h"
+#include "AssetOutputRedirect.h"
+#include "NotificationManager.h"
+#include "PlatformPath.h"
 
 static Engine::ETextureFormat s_TargetFormat = Engine::ETextureFormat::BC1_RGBA_UNORM;
 static uint32 s_CompressFlagsValue = static_cast<uint32>(ECompressFlags::GenerateMipMaps | ECompressFlags::HighQuality);
@@ -174,7 +177,13 @@ bool TextureInspector::OnInspectorGUI(const std::filesystem::path& assetPath)
                 s_ShowSuccessPopup = true;
                 return true;
             }
-            const std::filesystem::path destDir = sourcePath.parent_path();
+            bool redirected = false;
+            const std::filesystem::path destDir = Editor::ResolveReadOnlyOutputDirectory(sourcePath.parent_path(), L"Texture", &redirected);
+            if (redirected)
+                NotificationManager::Get().AddNotification(LOCAL("TextureInspector.Title"), LOCAL_FMT("ContentBrowser.ImportRedirected",
+                    Engine::Unicode::WideToUtf8(Engine::PlatformPath::ToVirtualUri(destDir))), ELogLevel::Warn);
+            std::filesystem::path outputPath = destDir / sourcePath.filename();
+            outputPath.replace_extension(".bamtex");
 
             bool autoGenSprite = s_AutoGenerateSprite;
             s_IsImporting = true;
@@ -185,14 +194,12 @@ bool TextureInspector::OnInspectorGUI(const std::filesystem::path& assetPath)
                 static_cast<ECompressFlags>(s_CompressFlagsValue), s_CompressionMode, desc.TargetFormat);
 
             AssetManager::Get().ImportAsync(sourcePath, destDir, &desc,
-                [sourcePath, autoGenSprite](EResult result)
+                [outputPath, autoGenSprite](EResult result)
                 {
                     s_IsImporting = false;
                     s_ImportSucceeded = false;
                     s_ImportedSprite = autoGenSprite;
                     s_ShowSuccessPopup = true;
-                    std::filesystem::path outputPath = sourcePath;
-                    outputPath.replace_extension(".bamtex");
                     if (result == EResult::Success && autoGenSprite)
                         result = AssetManager::Get().Import(outputPath, outputPath, nullptr);
                     s_ImportSucceeded = result == EResult::Success;

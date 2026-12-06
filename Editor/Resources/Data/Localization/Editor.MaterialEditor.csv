@@ -136,3 +136,4 @@ MaterialEditor,TerrainNeedsGeometry,Terrain materials must use the Geometry (G-B
 MaterialEditor,Quad,Quad,사각형 (Quad)
 MaterialEditor,CreateInstance,Create Instance,인스턴스 생성
 MaterialEditor,CreateInstanceFailed,Failed to create material instance.,머티리얼 인스턴스 생성에 실패했습니다.
+MaterialEditor,SlotPreset,Slot Preset,슬롯 프리셋

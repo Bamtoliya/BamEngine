@@ -27,6 +27,7 @@
 #include "ShortcutManager.h"
 #include "MaterialInstance.h"
 #include "ModelImportModal.h"
+#include "AssetOutputRedirect.h"
 #include "NotificationManager.h"
 #include "ProjectSessionManager.h"
 #include "FileDialogs.h"
@@ -475,6 +476,7 @@ void ContentBrowserPanel::Draw()
 	DrawFileDeletionConfirmation();
 	DrawFileMoveConfirmation();
 	DrawMountAddModal();
+	DrawTextureMaterialModal();
 	DrawSpriteSheetBakeModal();
 
 	if (m_CurrentDirectory != m_LastDirectory)
@@ -3422,12 +3424,17 @@ void ContentBrowserPanel::RefreshCacheIfNeeded()
 }
 void ContentBrowserPanel::OnExteranalDropped(const vector<string>& droppedFiles)
 {
-	if (Engine::PlatformPath::IsReadOnlyTarget(m_CurrentDirectory) || IsExternalUnregisteredDirectory(m_CurrentDirectory))
+	if (IsExternalUnregisteredDirectory(m_CurrentDirectory))
 	{
 		NotificationManager::Get().AddNotification(LOCAL("ContentBrowser.Title"),
 			LOCAL("ContentBrowser.ReadOnlyProtected"), ELogLevel::Warn, 3.0f);
 		return;
 	}
+	// 읽기 전용 폴더에는 텍스처만 프로젝트 애셋 아래 재현 경로로 돌려 임포트한다. 모델은 임포트 창이 같은 규칙으로 돌린다.
+	bool redirected = false;
+	const filesystem::path importDirectory = Editor::ResolveReadOnlyOutputDirectory(m_CurrentDirectory, L"Texture", &redirected);
+	bool skippedReadOnly = false;
+	bool importedRedirected = false;
 
 	for (const string& filepathStr : droppedFiles)
 	{
@@ -3448,7 +3455,13 @@ void ContentBrowserPanel::OnExteranalDropped(const vector<string>& droppedFiles)
 					modal->Open(sourcePath, m_CurrentDirectory);
 				continue;
 			}
-			filesystem::path destinationPath = m_CurrentDirectory / sourcePath.filename();
+			if (redirected && !isTexture)
+			{
+				skippedReadOnly = true;
+				continue;
+			}
+			importedRedirected |= redirected;
+			filesystem::path destinationPath = importDirectory / sourcePath.filename();
 
 			std::error_code ec;
 			if (filesystem::exists(destinationPath, ec) && filesystem::equivalent(sourcePath, destinationPath, ec))
@@ -3463,9 +3476,9 @@ void ContentBrowserPanel::OnExteranalDropped(const vector<string>& droppedFiles)
 			for (auto& c : srcStem) c = tolower(c);
 			for (auto& c : srcExt) c = tolower(c);
 
-			if (filesystem::exists(m_CurrentDirectory, ec))
+			if (filesystem::exists(importDirectory, ec))
 			{
-				for (const auto& entry : filesystem::directory_iterator(m_CurrentDirectory, ec))
+				for (const auto& entry : filesystem::directory_iterator(importDirectory, ec))
 				{
 					std::string existingStem = entry.path().stem().string();
 					std::string existingExt = entry.path().extension().string();
@@ -3514,6 +3527,11 @@ void ContentBrowserPanel::CreateFolder(const filesystem::path& directory)
 		NotificationManager::Get().AddNotification(LOCAL("ContentBrowser.Title"),
 			LOCAL("ContentBrowser.FileHistoryFailed"), ELogLevel::Warn);
 	}
+	if (skippedReadOnly)
+		NotificationManager::Get().AddNotification(LOCAL("ContentBrowser.Title"), LOCAL("ContentBrowser.ReadOnlyProtected"), ELogLevel::Warn, 3.0f);
+	if (importedRedirected)
+		NotificationManager::Get().AddNotification(LOCAL("ContentBrowser.Title"), LOCAL_FMT("ContentBrowser.ImportRedirected",
+			Engine::Unicode::WideToUtf8(Engine::PlatformPath::ToVirtualUri(importDirectory))), ELogLevel::Warn);
 }
 
 filesystem::path ContentBrowserPanel::GenerateUniqueAssetPath(const filesystem::path& directory, const wstring& baseStem, const wstring& extension)

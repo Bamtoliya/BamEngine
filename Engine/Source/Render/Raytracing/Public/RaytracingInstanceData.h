@@ -31,9 +31,12 @@ namespace Engine
 		vec3 EmissiveColor{ 0.0f };
 		f32 AmbientOcclusion = 1.0f;
 		uint32 NormalTexture = 0xFFFFFFFFu;     // 재질에 법선 맵이 있을 때만(HasNormal). 접선은 MaterialBuffer에서 읽는다
-		uint32 Padding[3] = {};
+		uint32 RoughnessTexture = 0xFFFFFFFFu;  // 분리 맵 슬롯 7~9(R 채널). 있으면 PbrTexture 값보다 우선한다
+		uint32 MetallicTexture = 0xFFFFFFFFu;
+		uint32 AOTexture = 0xFFFFFFFFu;
 	};
 	static_assert(sizeof(RaytracingInstanceData) == 96);
 	static_assert(offsetof(RaytracingInstanceData, BaseColor) == 48);
 	static_assert(offsetof(RaytracingInstanceData, NormalTexture) == 80);
+	static_assert(offsetof(RaytracingInstanceData, RoughnessTexture) == 84);
 }

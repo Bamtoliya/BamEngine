@@ -25,6 +25,8 @@ int main()
     // raytracing.hlsli의 RaytracedInstance가 같은 위치에서 법선 맵 번호를 읽는다.
     static_assert(sizeof(RaytracingInstanceData) == 96 && offsetof(RaytracingInstanceData, NormalTexture) == 80);
     Expect(RaytracingInstanceData{}.NormalTexture == 0xFFFFFFFFu, "a missing normal map must use the invalid bindless index");
+    Expect(RaytracingInstanceData{}.RoughnessTexture == 0xFFFFFFFFu && RaytracingInstanceData{}.MetallicTexture == 0xFFFFFFFFu &&
+        RaytracingInstanceData{}.AOTexture == 0xFFFFFFFFu, "missing data maps must use the invalid bindless index");
 
     // BLAS가 없거나 기하가 바뀌면 새로 만든다(refit은 삼각형 구성을 바꾸지 못한다).
     Expect(ChooseSkinnedBottomLevelAction(false, true, 0, Interval) == Action::Build, "a mesh without a BLAS must build");

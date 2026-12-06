@@ -143,7 +143,7 @@ rootParams[13].InitAsDescriptorTable(1, &bindlessBufferRange, D3D12_SHADER_VISIB
 
 출력 버퍼는 `ERHIBufferType::Storage`이며, 쓰기 뒤 `RHI::TransitionStorageBufferToShaderRead`로 읽기 상태로 바꾼 다음 BLAS를 refit한다.
 
-`space4`·`space5`는 Compute에서만 묶는다. `RaytracingInstanceData`(96바이트, 2026-11-23 법선 맵 번호 추가)는 `raytracing.hlsli`의 `RaytracedInstance`와,
+`space4`·`space5`는 Compute에서만 묶는다. `RaytracingInstanceData`(96바이트, 2026-11-23 법선 맵 번호 추가, 2026-12-06 오프셋 84~95에 분리 Roughness·Metallic·AO 번호 추가)는 `raytracing.hlsli`의 `RaytracedInstance`와,
 광선 마스크는 세 셰이더 파일의 상수와 일치해야 한다. 버퍼 번호는 최대 16,384개이며 버퍼가 해제되면 지연 반환한다.
 `MaterialFlags` 비트 8은 인스턴스 표에 기록한 `NormalTexture`의 실제 GPU 포맷이 BC5인지 나타낸다. 반사와 프로브 GI의 적중 표면이 이 비트로 Z를 복원한다.
 
@@ -292,6 +292,10 @@ Geometry 패스의 정적 메시를 GPU에서 컬링하는 Compute 두 개(`gpuD
 `PackMaterialAlphaCutoff`(`MaterialInterface.h`)와 `GetAlphaDiscardThreshold`(`shading_flags.hlsli`)가 일치해야 한다.
 `shadowDepthMaskedPS`는 `gbufferPS`와 같은 재질 상수, `t0`·`s0, space1`을 읽는다.
 
+### 분리 데이터 맵 (`gbufferPS`)
+
+`gbufferPS`는 `t7`~`t10, space1`에서 분리 Roughness·Metallic·AO·Cavity(R 채널, BC4 선형)를 `s0, space1`로 읽는다. `materialFlags` 비트 4~7(`FLAG_HAS_ROUGHNESS_MAP`~`FLAG_HAS_CAVITY_MAP`)이 켜진 슬롯만 읽으며, 켜져 있으면 `t2` 묶음 값보다 우선한다. C++ `EMaterialFeatureFlags`와의 일치는 `MaterialFeatureFlagsCheck`가 검사한다.
+
 ## Change Checklist
 
 When adding or moving a binding:
@@ -363,6 +367,7 @@ G-Buffer 정점 셰이더(`gbufferVS`, `gbufferSkinningVS`, 셰이더 그래프 
 
 - `coastalDioramaPomPS`의 `t4, s4, space1`은 선형 Height 텍스처와 샘플러다. R=0은 가장 깊은 곳, R=1은 원래 표면이다. 슬롯 4의 텍스처가 바인딩 가능한 경우 `materialFlags` 비트 12가 켜진다.
 - `CoastRelief` 재질의 `b0, space3`은 표준 48바이트 뒤 오프셋 48에 `ParallaxDepth(float)`를 둔다. `MaterialBufferLayout.TotalBufferSize`는 64다. POM은 정적 메시의 색상·노멀·PBR 샘플에 같은 보정 UV를 전달한다. G-Buffer의 월드 위치와 그림자 깊이는 메시 표면을 유지한다.
+- 엔진 변형 `gbufferParallaxPS`(`Resources/Shader/GBufferParallaxPS`)와 기본 재질 `Engine://Material/ParallaxMaterial.bammat.json`은 같은 `t4, s4, space1`·오프셋 48 `ParallaxDepth`(기본 0.02, 64바이트 버퍼) 규칙을 따른다. 분리 데이터 맵(`t7`~`t10`)도 같은 보정 UV로 읽는다.
 
 ### 해안 절개면 모래·암층 블렌딩 샘플
 
@@ -372,7 +377,7 @@ G-Buffer 정점 셰이더(`gbufferVS`, `gbufferSkinningVS`, 셰이더 그래프 
 
 ### 식생 거리 페이드와 머티리얼 셰이딩 모델
 
-- `MaterialConstants`는 48바이트이고 `b0, space3`에 바인딩한다. `materialFlags`의 비트 16~19는 셰이딩 모델(0 DefaultLit, 1 Unlit, 2 Toon, 3 Subsurface)이다. 텍스처 유무는 비트 0~3, Masked 알파 기준값은 비트 24~31이다. 비트 8·9·10·11은 각각 슬롯 1·0·2·3의 실제 GPU 텍스처가 `BC5_RG_UNORM`인 경우를 나타낸다. 노멀을 직접 읽는 셰이더는 `normalMapDecode.hlsli`로 XY에서 양의 Z를 복원한다.
+- `MaterialConstants`는 48바이트이고 `b0, space3`에 바인딩한다. `materialFlags`의 비트 16~19는 셰이딩 모델(0 DefaultLit, 1 Unlit, 2 Toon, 3 Subsurface)이다. 텍스처 유무는 비트 0~3, Masked 알파 기준값은 비트 24~31이다. 비트 8·9·10·11은 각각 슬롯 1·0·2·3의 실제 GPU 텍스처가 `BC5_RG_UNORM`인 경우를 나타낸다. 비트 20·21·22는 슬롯 4·5·7의 BC5 여부(셰이더 그래프 노멀 디코드용), 비트 15는 슬롯 6이다. 슬롯 → 존재 비트·BC5 비트 표는 C++ `MaterialTextureFlag`·`MaterialTextureBC5Flag`(`MaterialInterface.h`)와 HLSL `IsBC5MaterialTexture`가 같아야 하며 `MaterialFeatureFlagsCheck`가 검사한다. 셰이더 그래프 `TextureSample` 슬롯 0~7은 이 존재 비트로 텍스처 유무를 판정한다(슬롯 4~7은 비트 12·13·14·4). 노멀을 직접 읽는 셰이더는 `normalMapDecode.hlsli`로 XY에서 양의 Z를 복원한다.
 - `InstanceData`는 96바이트이고 `t0, space2`에 바인딩한다. `PickingData.z`는 폐기할 픽셀의 비율(0은 전체 표시, 1은 전체 폐기)이다. 일반 정적 및 GPU Driven 제출이 같은 값을 전달한다. 기본 G-Buffer, Surface 그래프 및 기본 Masked 섀도맵 VS/PS는 `DistanceFade : TEXCOORD8`로 연결한다. 기본 스키닝 VS는 0을 전달한다.
 - F2 카드의 `PickingData.w`는 선형 RGB8을 숫자형 float로 담은 값에 1을 더한 것이다. 0은 일반 메시다. 기본·그래프 VS의 `GrassRoot : TEXCOORD9`는 xyz에 월드 뿌리 법선, w에 이 값을 전달한다. 그래프 VS는 UV 재매핑 전의 높이를 `CardHeight : TEXCOORD10`에 별도로 전달한다. 스키닝 VS는 같은 시맨틱에 `SceneUBO.HeightfieldData`를 전달한다. 스킨드 젖음에서 x는 흡수 수분, y는 표면수, z는 정점 알파 마스크 활성화, w는 천(-1)·코팅 가죽(-2) 또는 미사용(0)이다. `SceneUBO`의 오프셋과 크기는 같다.
 - 카드의 각도 디더링은 `CommonData`(`b0, space0`)에서 카메라를 읽고 G-Buffer 화면 미분으로 실제 삼각형 면을 계산한다. 기존 Masked 섀도맵 VS도 `PickingData.w`를 읽어 카드 정점 알파를 머티리얼 알파에서 분리한다. 인스턴스 스트라이드와 CBV/SRV 슬롯을 유지한다.

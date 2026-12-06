@@ -9,6 +9,7 @@
 #include "ResourceManager.h"
 #include "Logger.h"
 #include "PlatformPath.h"
+#include "AssetOutputRedirect.h"
 #include "ModelSubfolderHelper.h"
 #include "AssetCache.h"
 
@@ -2069,33 +2070,11 @@ Tools::ModelConversion::Options ModelImporter::MakeConversionOptions(const Model
 std::filesystem::path ModelImporter::ResolveWritableDestinationDirectory(const std::filesystem::path& sourcePath,
 	const std::filesystem::path& destDir, bool* outRedirected)
 {
-	if (outRedirected) *outRedirected = false;
-
 	const std::filesystem::path candidate = destDir.empty() ? sourcePath.parent_path() : destDir;
-	if (candidate.empty() || !Engine::PlatformPath::IsReadOnlyTarget(candidate))
-		return destDir;
-
-	if (outRedirected) *outRedirected = true;
-
-	std::wstring subPath;
-	const std::wstring virtualUri = Engine::PlatformPath::ToVirtualUri(candidate);
-	if (Engine::PlatformPath::IsEngineUri(virtualUri))
-		subPath = virtualUri.substr(9); // strip "Engine://"
-	else if (Engine::PlatformPath::IsVirtualSchemeUri(virtualUri, L"Editor"))
-		subPath = virtualUri.substr(9); // strip "Editor://"
-
-	while (!subPath.empty() && (subPath.front() == L'/' || subPath.front() == L'\\'))
-		subPath.erase(subPath.begin());
-
-	if (subPath.empty() || subPath == L".")
-		subPath = L"Model";
-
-	const auto& projectRoot = Engine::PlatformPath::GetProjectAssetRoot();
-	std::filesystem::path redirected = Engine::PlatformPath::ToProjectRelative(projectRoot / subPath);
-	if (Engine::PlatformPath::IsReadOnlyTarget(redirected))
-		redirected = Engine::PlatformPath::ToProjectRelative(projectRoot / L"Model");
-
-	return redirected;
+	bool redirected = false;
+	const std::filesystem::path resolved = Editor::ResolveReadOnlyOutputDirectory(candidate, L"Model", &redirected);
+	if (outRedirected) *outRedirected = redirected;
+	return redirected ? Engine::PlatformPath::ToProjectRelative(resolved) : destDir;
 }
 
 EResult ModelImporter::CreateJob(const filesystem::path& sourcePath, const filesystem::path& destDir, void* arg, std::unique_ptr<ImportJob>& outJob)

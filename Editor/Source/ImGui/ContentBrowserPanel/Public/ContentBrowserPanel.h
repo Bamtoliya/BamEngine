@@ -17,6 +17,7 @@
 #include "AssetReferenceValidator.h"
 #include "AssetPathRelocation.h"
 #include "ContentBrowserGridItem.h"
+#include "TextureMapRole.h"
 
 BEGIN(Editor)
 
@@ -83,6 +84,8 @@ public:
 	const filesystem::path& GetActiveRootForPath(const filesystem::path& path) const;
 	bool IsExternalUnregisteredDirectory(const filesystem::path& path) const;
 	void OpenMountAddModal(const filesystem::path& initialPath = {});
+	// 텍스처 파일·폴더(직속 이미지)를 접미사로 묶어 머티리얼 인스턴스 생성 확인 창을 연다.
+	void OpenTextureMaterialModal(const std::vector<filesystem::path>& paths);
 	void OpenSpriteSheetBakeModal(const filesystem::path& modelPath);
 	EPanelMenuCategory GetPanelMenuCategory() const override { return EPanelMenuCategory::Assets; }
 #pragma endregion
@@ -213,6 +216,8 @@ private:
 	void DrawDirectoryTree(const filesystem::path& path, const filesystem::path& rootPath);
 	void DrawExternalMountsTree();
 	void DrawMountAddModal();
+	void DrawTextureMaterialModal();
+	void CreateTextureMaterials();
 #pragma endregion
 
 #pragma region GridView
@@ -353,6 +358,9 @@ private:
 	bool m_MountReadOnly = true;
 	bool m_MountShowUnderAssets = false;
 	std::string m_MountError;
+	bool m_OpenTextureMaterialModal = false;
+	bool m_TextureMaterialUseParallax = true;
+	TextureMapGrouping m_TextureMaterialGrouping;
 private:
 	void DrawSpriteSheetBakeModal();
 	bool m_OpenSpriteSheetBakeModal = false;

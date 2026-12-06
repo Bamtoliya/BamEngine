@@ -804,24 +804,9 @@ uint32 MaterialInterface::TextureFeatureFlags(uint32 slot, const Texture* textur
 {
     const auto* rhiTexture = texture ? texture->GetAvailableRHITexture() : nullptr;
     const bool isBC5 = !texture || (rhiTexture && rhiTexture->GetFormat() == ETextureFormat::BC5_RG_UNORM);
-    if (slot >= 4)
-    {
-        if (texture && !rhiTexture) return 0u;
-        switch (slot)
-        {
-        case 4: return static_cast<uint32>(EMaterialFeatureFlags::HasParallaxHeight);
-        case 5: return static_cast<uint32>(EMaterialFeatureFlags::HasSandColor);
-        case 6: return static_cast<uint32>(EMaterialFeatureFlags::HasSandNormal) |
-            (isBC5 ? static_cast<uint32>(EMaterialFeatureFlags::SandNormalBC5) : 0u);
-        default: return 0u;
-        }
-    }
-    constexpr EMaterialFeatureFlags bc5Flags[] = { EMaterialFeatureFlags::Texture0BC5, EMaterialFeatureFlags::NormalMapBC5,
-        EMaterialFeatureFlags::Texture2BC5, EMaterialFeatureFlags::Texture3BC5 };
-    uint32 flags = 1u << slot;
-    if (isBC5)
-        flags |= static_cast<uint32>(bc5Flags[slot]);
-    return flags;
+    // 슬롯 4 이상은 GPU에 아직 올라가지 않은 텍스처를 없는 것으로 본다(기존 동작 유지).
+    if (slot >= 4 && texture && !rhiTexture) return 0u;
+    return MaterialTextureFlag(slot) | (isBC5 ? MaterialTextureBC5Flag(slot) : 0u);
 }
 
 void MaterialInterface::BuildMaterialConstants(MaterialConstants& outConstants) const
@@ -849,7 +834,7 @@ EResult MaterialInterface::Bind(uint32 slot)
     if (!rhi) return EResult::Fail;
 
     auto* defaultSampler = SamplerManager::Get().GetDefaultSampler();
-    std::array<bool, 5> slotBound{};
+    std::array<bool, 11> slotBound{}; // gbufferPS가 읽는 t0~t10
     uint32 liveTextureFlagMask = 0u;
 
     // 1. 등록된 텍스처 바인딩
