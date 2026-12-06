@@ -1259,7 +1259,8 @@ void SceneViewportPanel::DrawImGuizmo(bool imageHovered)
 	ImGuizmo::SetID(static_cast<int>(ImGui::GetID("EntityGizmo")));
 	auto& history = Application::Get().GetEditHistory();
 	const std::array targets{ entity };
-	const bool operationLocked = TransformPropertyEditor::IsLocked(world, entity, editMode);
+	// 랜드스케이프 타일은 격자로 위치가 정해지므로 기즈모로 옮기지 않는다(R1-2).
+	const bool operationLocked = TransformPropertyEditor::IsLocked(world, entity, editMode) || Engine::TerrainUtility::IsLandscapeTile(world, entity);
 	const bool changed = !operationLocked && ImGuizmo::Manipulate(glm::value_ptr(viewMatrix), glm::value_ptr(projectionMatrix),
 		m_GizmoOperation, m_GizmoMode, glm::value_ptr(gizmoMatrix), nullptr,
 		useSnap ? glm::value_ptr(snapValues) : nullptr, showBounds ? bounds : nullptr,

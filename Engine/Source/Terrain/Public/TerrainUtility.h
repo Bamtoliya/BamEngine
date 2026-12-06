@@ -229,6 +229,13 @@ public:
 	static bool SyncTileEdgeSeam(TerrainComponent& a, TerrainComponent& b, int32 dirX, int32 dirZ);
 	// 씬 내에서 편집된 타일 엔티티와 인접한 4방향 타일(TileX±1, TileZ±1)의 경계 심을 자동 동기화한다(L4-1).
 	static uint32 SyncSceneTerrainSeams(entt::registry& registry, entt::entity editedEntity);
+	// 부모 엔티티에 LandscapeComponent가 있는 지형이 랜드스케이프 타일이다. 타일이 아니면 entt::null(R1-2).
+	static entt::entity FindOwningLandscape(const entt::registry& registry, entt::entity terrainEntity);
+	static bool IsLandscapeTile(const entt::registry& registry, entt::entity terrainEntity) { return FindOwningLandscape(registry, terrainEntity) != entt::null; }
+	// 랜드스케이프가 소유해 타일에 써 넣는 TerrainComponent 프로퍼티 이름. 타일 인스펙터는 이 항목을 읽기 전용으로 보인다(R1-2).
+	static std::span<const char* const> GetLandscapeOwnedTerrainProperties();
+	// 모든 랜드스케이프의 공유 설정과 격자 Transform(TileX·TileZ 오프셋, 회전 없음, 스케일 1)을 자식 타일에 쓴다(R1-2).
+	static void SyncLandscapeTiles(entt::registry& registry);
 	// 두 타일의 격자와 월드 변환이 경계 높이 샘플을 공유할 수 있는지 검사한다.
 	static bool CanShareTerrainNormalEdge(const TerrainComponent& a, const TerrainComponent& b,
 		const mat4& aWorld, const mat4& bWorld, int32 dirX, int32 dirZ);

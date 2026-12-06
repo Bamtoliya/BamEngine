@@ -2,6 +2,7 @@
 #include "WorldComponents.h"
 #include "TransformSystem.h"
 #include "ReflectionRegistry.h"
+#include "TerrainUtility.h"
 
 #include <reflection/Registry.h>
 
@@ -430,6 +431,8 @@ namespace Editor
     {
         const auto* source = world.valid(entity) ? world.try_get<Engine::TransformComponent>(entity) : nullptr;
         if (!source || !candidate.HasValidAbsoluteFlags()) return false;
+        // 랜드스케이프 타일의 Transform은 격자에서 계산되므로 직접 편집을 받지 않는다(R1-2).
+        if (Engine::TerrainUtility::IsLandscapeTile(world, entity)) return false;
         const auto current = *source;
         if (candidate.absolute != current.absolute)
         {

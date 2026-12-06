@@ -813,6 +813,16 @@ void TerrainSystem::OnUpdate(entt::registry& registry, const vector<Scene*>& act
 	}
 }
 
+void TerrainSystem::OnLateUpdate(entt::registry& registry, const vector<Scene*>& activeScenes, f32 dt)
+{
+	(void)registry;
+	(void)dt;
+	// shortcut: TransformSystem의 LateUpdate가 먼저 돌아 타일 Transform 교정은 다음 프레임 월드 행렬에 반영된다.
+	// 기즈모·인스펙터가 타일 Transform 편집을 막으므로 교정은 드물다. 1프레임 지연이 문제되면 TransformSystem 앞으로 옮긴다.
+	for (Scene* scene : activeScenes)
+		if (scene) TerrainUtility::SyncLandscapeTiles(scene->GetRegistry());
+}
+
 void TerrainSystem::OnSubmit(entt::registry& registry, const vector<Scene*>& activeScenes, f32 dt)
 {
 	(void)registry;

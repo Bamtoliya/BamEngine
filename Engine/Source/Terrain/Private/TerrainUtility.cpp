@@ -1,6 +1,9 @@
 #include "TerrainUtility.h"
 #include "Vertex.h"
 #include "TerrainComponent.h"
+#include "LandscapeComponent.h"
+#include "HierarchyComponent.h"
+#include "TransformComponent.h"
 #include "SplineComponent.h"
 #include "SplineCurve.h"
 #include <stb_image.h>
@@ -645,6 +648,71 @@ uint32 TerrainUtility::SyncSceneTerrainSeams(entt::registry& registry, entt::ent
 			++syncedNeighbors;
 	}
 	return syncedNeighbors;
+}
+
+entt::entity TerrainUtility::FindOwningLandscape(const entt::registry& registry, entt::entity terrainEntity)
+{
+	if (!registry.valid(terrainEntity) || !registry.all_of<TerrainComponent>(terrainEntity)) return entt::null;
+	const auto* hierarchy = registry.try_get<HierarchyComponent>(terrainEntity);
+	if (!hierarchy || !registry.valid(hierarchy->parent) || !registry.all_of<LandscapeComponent>(hierarchy->parent)) return entt::null;
+	return hierarchy->parent;
+}
+
+std::span<const char* const> TerrainUtility::GetLandscapeOwnedTerrainProperties()
+{
+	// SyncLandscapeTiles가 쓰는 필드와 같은 목록을 유지한다.
+	static constexpr const char* names[] = { "Width", "Length", "MaxHeight", "Resolution", "EnableChunkLOD", "ChunkCountPerAxis",
+		"LOD0Distance", "LOD1Distance", "LOD2Distance", "LODHysteresis", "StreamingLoadDistance", "TileStreamingDistance",
+		"ProxyLodDistance", "TerrainMaterial", "Layers", "HeightBlendContrast", "MacroTilingScale", "MacroBlendStartDistance",
+		"MacroBlendEndDistance", "MacroBlendStrength", "FoliageLayers", "EnableGpuFoliage" };
+	return names;
+}
+
+void TerrainUtility::SyncLandscapeTiles(entt::registry& registry)
+{
+	const glm::quat identity = glm::quat::wxyz(1.0f, 0.0f, 0.0f, 0.0f);
+	for (auto [entity, landscape, hierarchy] : registry.view<LandscapeComponent, HierarchyComponent>().each())
+	{
+		for (const entt::entity child : hierarchy.children)
+		{
+			auto* tile = registry.valid(child) ? registry.try_get<TerrainComponent>(child) : nullptr;
+			if (!tile) continue;
+
+			// 같은 값을 다시 써도 TerrainSystem은 Built* 값과 비교해 바뀐 경우에만 다시 만든다.
+			// shortcut: Layers·FoliageLayers를 매 프레임 복사한다. 타일 수가 많아 프로파일에 보이면 설정 해시가 바뀔 때만 쓰도록 바꾼다.
+			tile->Width = landscape.TileWidth;
+			tile->Length = landscape.TileLength;
+			tile->MaxHeight = landscape.MaxHeight;
+			tile->Resolution = landscape.TileResolution;
+			tile->EnableChunkLOD = landscape.EnableChunkLOD;
+			tile->ChunkCountPerAxis = landscape.ChunkCountPerAxis;
+			tile->LOD0Distance = landscape.LOD0Distance;
+			tile->LOD1Distance = landscape.LOD1Distance;
+			tile->LOD2Distance = landscape.LOD2Distance;
+			tile->LODHysteresis = landscape.LODHysteresis;
+			tile->StreamingLoadDistance = landscape.StreamingLoadDistance;
+			tile->TileStreamingDistance = landscape.TileStreamingDistance;
+			tile->ProxyLodDistance = landscape.ProxyLodDistance;
+			tile->TerrainMaterial = landscape.TerrainMaterial;
+			tile->Layers = landscape.Layers;
+			tile->HeightBlendContrast = landscape.HeightBlendContrast;
+			tile->MacroTilingScale = landscape.MacroTilingScale;
+			tile->MacroBlendStartDistance = landscape.MacroBlendStartDistance;
+			tile->MacroBlendEndDistance = landscape.MacroBlendEndDistance;
+			tile->MacroBlendStrength = landscape.MacroBlendStrength;
+			tile->FoliageLayers = landscape.FoliageLayers;
+			tile->EnableGpuFoliage = landscape.EnableGpuFoliage;
+
+			// 타일 위치는 격자에서만 계산한다. 랜드스케이프를 옮기려면 부모 Transform을, 타일을 옮기려면 TileX·TileZ를 바꾼다.
+			auto* transform = registry.try_get<TransformComponent>(child);
+			if (!transform) continue;
+			const vec3 gridPosition(static_cast<f32>(tile->TileX) * landscape.TileWidth, 0.0f, static_cast<f32>(tile->TileZ) * landscape.TileLength);
+			transform->absolute = ETransformAbsolute::None;
+			if (transform->position != gridPosition) static_cast<void>(transform->SetLocalPosition(gridPosition));
+			if (transform->rotation != identity) static_cast<void>(transform->SetLocalRotation(identity));
+			if (transform->scale != vec3(1.0f)) static_cast<void>(transform->SetLocalScale(vec3(1.0f)));
+		}
+	}
 }
 
 bool TerrainUtility::CanShareTerrainNormalEdge(const TerrainComponent& a, const TerrainComponent& b,

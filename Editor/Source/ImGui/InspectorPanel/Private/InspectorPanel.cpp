@@ -37,6 +37,8 @@
 #include "SplineCurve.h"
 #include "AssetPathPicker.h"
 #include "GraphBindingComponent.h"
+#include "TerrainComponent.h"
+#include "TerrainUtility.h"
 #include "AIControllerComponent.h"
 #include "AIStateMachineAsset.h"
 #include "AIBehaviorTreeAsset.h"
@@ -1311,8 +1313,12 @@ void InspectorPanel::DrawEntityProperties(Engine::Entity& entity)
 		if (transform)
 		{
 			auto candidate = *transform;
+			// 랜드스케이프 타일 Transform은 격자에서 계산되므로 읽기 전용으로 보인다(R1-2). 저장되는 편집 상태는 건드리지 않는다.
+			auto tileSettings = componentSettings;
+			const bool landscapeTile = Engine::TerrainUtility::IsLandscapeTile(world, handle);
+			if (landscapeTile) tileSettings.ReadOnlyProperties.insert({ "position", "eulerRotation", "scale", "absolute" });
 			if (ReflectionPropertyDrawer::DrawObject(type, reflection::ObjectView::From(candidate),
-				registry, &componentSettings, &headerActions))
+				registry, landscapeTile ? &tileSettings : &componentSettings, &headerActions))
 			{
 				changed = TransformPropertyEditor::ApplyCandidate(world, handle, candidate);
 				if (!changed) EditorUI::TextWrappedDisabled(LOCAL_CSTR("Inspector.TransformRejected"));
@@ -1889,6 +1895,13 @@ void InspectorPanel::DrawEntityProperties(Engine::Entity& entity)
 				if (changed && material != previousMaterial)
 					source->useModelMaterial = false;
 }
+		else if (object.Is<Engine::TerrainComponent>() && Engine::TerrainUtility::IsLandscapeTile(world, handle))
+		{
+			// 공유 설정은 부모 랜드스케이프가 소유한다. 타일에서는 TileX·TileZ 등 타일 고유 값만 편집한다(R1-2).
+			auto settings = componentSettings;
+			for (const char* name : Engine::TerrainUtility::GetLandscapeOwnedTerrainProperties()) settings.ReadOnlyProperties.insert(name);
+			changed = ReflectionPropertyDrawer::DrawObject(type, object, registry, &settings, &headerActions);
+		}
 		else
 			changed = ReflectionPropertyDrawer::DrawObject(type, object, registry, &componentSettings, &headerActions);
 
