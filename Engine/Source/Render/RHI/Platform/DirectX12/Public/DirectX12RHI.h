@@ -8,6 +8,8 @@
 #include <unordered_map>
 #include <unordered_set>
 #include <cstddef>
+#include <cstring>
+#include <string_view>
 
 struct DirectX12RHIDesc : public RHIDesc
 {
@@ -132,6 +134,8 @@ private:
 #pragma region Draw
 private:
 	EResult ApplyShaderResources();
+	// 슬롯별로 기록한 샘플러 설정으로 재질·패스 샘플러 표를 찾거나 만들어 루트 파라미터 2·8에 묶는다.
+	EResult BindSamplerTables(bool isCompute);
 	D3D12_VERTEX_BUFFER_VIEW GetBoundVertexBufferView(uint32 slot) const;
 public:
 	EResult Draw(uint32 count) override;
@@ -289,6 +293,27 @@ private:
 	// 이번 프레임 커맨드 리스트에서 상태 전환을 기록한 버퍼(주소 비교만 하며 역참조하지 않는다). BeginFrame에서 비운다.
 	std::unordered_set<const RHIBuffer*> m_BuffersTransitionedThisFrame;
 	static constexpr uint32 FRAME_SRV_DESCRIPTOR_COUNT = SRV_TABLE_SIZE * 1024;
+	// 재질(s0-s7, space1)·패스(s0-s7, space3) 샘플러 표. 루트 테이블은 연속 8칸을 읽으므로 샘플러 하나의 핸들을 표 시작으로 주면
+	// s1 이후가 힙에서 우연히 뒤에 있는 샘플러가 된다. 그래서 BindTextureSampler는 슬롯별 설정만 기록하고, 드로우 직전에
+	// 같은 설정 조합의 연속 표를 찾거나 만들어 묶는다(묶는 순서와 무관). 표는 설정 내용으로 찾으므로 샘플러 수명과 무관해 지우지 않는다.
+	static constexpr uint32 SAMPLER_TABLE_SIZE = 8;
+	static constexpr uint32 SAMPLER_HEAP_CAPACITY = 2048; // 셰이더가 보는 샘플러 힙의 D3D12 상한
+	using SamplerTableKey = std::array<D3D12_SAMPLER_DESC, SAMPLER_TABLE_SIZE>;
+	struct SamplerTableKeyHash
+	{
+		size_t operator()(const SamplerTableKey& key) const
+		{
+			return std::hash<std::string_view>()(std::string_view(reinterpret_cast<const char*>(key.data()), sizeof(SamplerTableKey)));
+		}
+	};
+	struct SamplerTableKeyEqual
+	{
+		bool operator()(const SamplerTableKey& a, const SamplerTableKey& b) const { return std::memcmp(a.data(), b.data(), sizeof(SamplerTableKey)) == 0; }
+	};
+	std::unordered_map<SamplerTableKey, uint32, SamplerTableKeyHash, SamplerTableKeyEqual> m_SamplerTables; // 값은 샘플러 힙 안의 표 시작 번호
+	SamplerTableKey m_BoundSamplers[2] = {}; // [0] 재질 s0-s7(space1), [1] 패스 s0-s7(space3). 묶지 않은 칸은 기본 샘플러 설정
+	uint32 m_BoundSamplerTables[2] = { UINT32_MAX, UINT32_MAX }; // m_BoundSamplers에 맞는 표 번호. 설정이 바뀌면 UINT32_MAX
+	bool m_SamplerHeapFullReported = false;
 	// 번호로 읽는 배열은 SRV 힙 전체를 가리킨다. 텍스처는 자기 SRV 번호를, 버퍼는 처음 요청할 때 만든 원시 SRV 번호를 쓴다.
 	static constexpr uint32 BINDLESS_TEXTURE_ROOT_INDEX = 12;
 	static constexpr uint32 BINDLESS_BUFFER_ROOT_INDEX = 13;

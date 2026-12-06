@@ -99,7 +99,17 @@ EResult DirectX12RHI::Initialize(void* arg)
     const uint32 srvHeapCapacity = FRAME_SRV_DESCRIPTOR_COUNT * m_SwapChainBufferCount + 4096 + MAX_BINDLESS_BUFFERS;
     m_SrvAllocator = new DirectX12DescriptorAllocator(
         m_Device.Get(), D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, srvHeapCapacity);
-    m_SamplerAllocator = new DirectX12DescriptorAllocator(m_Device.Get(), D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER, 128);
+    m_SamplerAllocator = new DirectX12DescriptorAllocator(m_Device.Get(), D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER, SAMPLER_HEAP_CAPACITY);
+    {
+        // 묶지 않은 표 칸의 기본 설정: 선형·반복(재질 기본 샘플러와 같은 의미)
+        D3D12_SAMPLER_DESC fallback = {};
+        fallback.Filter = D3D12_FILTER_MIN_MAG_MIP_LINEAR;
+        fallback.AddressU = fallback.AddressV = fallback.AddressW = D3D12_TEXTURE_ADDRESS_MODE_WRAP;
+        fallback.MaxAnisotropy = 1;
+        fallback.ComparisonFunc = D3D12_COMPARISON_FUNC_NEVER;
+        fallback.MaxLOD = D3D12_FLOAT32_MAX;
+        for (auto& group : m_BoundSamplers) group.fill(fallback);
+    }
 
     if (!m_RtvAllocator->GetHeap() || !m_DsvAllocator->GetHeap() ||
         !m_SrvAllocator->GetHeap() || !m_SamplerAllocator->GetHeap())
@@ -1680,14 +1690,18 @@ EResult DirectX12RHI::BindTextureSampler(RHITexture* texture, RHISampler* sample
     if (IsFailure(BindTexture(texture, slot)))
         return EResult::Fail;
 
-    auto* dxSampler = static_cast<DirectX12Sampler*>(sampler);
-    const D3D12_GPU_DESCRIPTOR_HANDLE handle = dxSampler->GetGPUHandle();
-    if (handle.ptr == 0) return EResult::Fail;
-
-    const uint32 rootParameter = slot < MAX_MATERIAL_TEXTURE_SLOTS ? 2 : 8;
-    m_CommandList->SetGraphicsRootDescriptorTable(rootParameter, handle);
-    if (m_CurrentPipeline && m_CurrentPipeline->GetPipelineType() == EPipelineType::Compute)
-        m_CommandList->SetComputeRootDescriptorTable(rootParameter, handle);
+    // 표는 ApplyShaderResources(BindSamplerTables)에서 확정한다. 여기서는 슬롯 설정만 기록한다.
+    // 재질 t0-t7은 같은 번호의 s0-s7에 기록한다. 재질 t8 이상은 s0(슬롯 0의 샘플러)을 함께 쓰므로 바꾸지 않는다.
+    // 패스 셰이더는 s0(space3)만 선언하고 지금까지 "마지막으로 묶은 샘플러 = s0"으로 동작했으므로 패스 슬롯은 모두 s0에 기록한다.
+    const uint32 group = slot < MAX_MATERIAL_TEXTURE_SLOTS ? 0 : 1;
+    const uint32 index = group == 0 ? slot : 0;
+    if (index >= SAMPLER_TABLE_SIZE) return EResult::Success;
+    const D3D12_SAMPLER_DESC& desc = static_cast<DirectX12Sampler*>(sampler)->GetD3D12Desc();
+    if (std::memcmp(&m_BoundSamplers[group][index], &desc, sizeof(desc)) != 0)
+    {
+        m_BoundSamplers[group][index] = desc;
+        m_BoundSamplerTables[group] = UINT32_MAX;
+    }
     return EResult::Success;
 }
 
@@ -1766,17 +1780,14 @@ EResult DirectX12RHI::BindSampler(RHISampler* sampler)
 {
     if (!m_CommandList || !sampler)
         return EResult::Fail;
-    auto* dxSampler = static_cast<DirectX12Sampler*>(sampler);
-    const D3D12_GPU_DESCRIPTOR_HANDLE handle = dxSampler->GetGPUHandle();
-    if (handle.ptr == 0) return EResult::Fail;
-
-    if (m_CurrentPipeline && m_CurrentPipeline->GetPipelineType() == EPipelineType::Compute)
+    // 이전과 같은 대상: Compute는 재질 표 s0(space1), 그래픽스는 패스 표 s0(space3).
+    const bool isCompute = m_CurrentPipeline && m_CurrentPipeline->GetPipelineType() == EPipelineType::Compute;
+    const uint32 group = isCompute ? 0 : 1;
+    const D3D12_SAMPLER_DESC& desc = static_cast<DirectX12Sampler*>(sampler)->GetD3D12Desc();
+    if (std::memcmp(&m_BoundSamplers[group][0], &desc, sizeof(desc)) != 0)
     {
-        m_CommandList->SetComputeRootDescriptorTable(2, handle);
-    }
-    else
-    {
-        m_CommandList->SetGraphicsRootDescriptorTable(8, handle);
+        m_BoundSamplers[group][0] = desc;
+        m_BoundSamplerTables[group] = UINT32_MAX;
     }
     return EResult::Success;
 }
@@ -2306,6 +2317,54 @@ void DirectX12RHI::SavePipelineLibrary()
 
 
 #pragma region Draw
+EResult DirectX12RHI::BindSamplerTables(bool isCompute)
+{
+    static constexpr uint32 rootParameters[2] = { 2, 8 };
+    const uint32 descriptorSize = m_Device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER);
+    // 루트 파라미터 8(패스 샘플러)은 PIXEL 가시성이라 Compute에서 설정하면 디버그 레이어가 멈춘다. Compute 셰이더는 space1 샘플러만 쓴다.
+    const uint32 groupCount = isCompute ? 1 : 2;
+    for (uint32 group = 0; group < groupCount; ++group)
+    {
+        uint32& tableIndex = m_BoundSamplerTables[group];
+        if (tableIndex == UINT32_MAX)
+        {
+            const auto cached = m_SamplerTables.find(m_BoundSamplers[group]);
+            if (cached != m_SamplerTables.end())
+            {
+                tableIndex = cached->second;
+            }
+            else
+            {
+                // shortcut: 표를 지우지 않는다. 설정 조합이 약 240개를 넘는 장면이 생기면 LRU 회수(GPU 완료 후)를 넣는다.
+                D3D12_CPU_DESCRIPTOR_HANDLE destination = {};
+                uint32 start = 0;
+                if (!m_SamplerAllocator->Allocate(destination, start, SAMPLER_TABLE_SIZE))
+                {
+                    if (!m_SamplerHeapFullReported)
+                        ENGINE_LOG_ERROR("Sampler heap is full: cannot create a new material/pass sampler table.");
+                    m_SamplerHeapFullReported = true;
+                    return EResult::OutOfMemory;
+                }
+                for (const auto& desc : m_BoundSamplers[group])
+                {
+                    m_Device->CreateSampler(&desc, destination);
+                    destination.ptr += descriptorSize;
+                }
+                m_SamplerTables.emplace(m_BoundSamplers[group], start);
+                tableIndex = start;
+            }
+        }
+
+        // 루트 시그니처를 다시 설정하면 루트 인자가 지워지므로 드로우마다 다시 묶는다(값 설정만이라 비용이 작다).
+        const D3D12_GPU_DESCRIPTOR_HANDLE handle = m_SamplerAllocator->GetGPUHandle(tableIndex);
+        if (isCompute)
+            m_CommandList->SetComputeRootDescriptorTable(rootParameters[group], handle);
+        else
+            m_CommandList->SetGraphicsRootDescriptorTable(rootParameters[group], handle);
+    }
+    return EResult::Success;
+}
+
 EResult DirectX12RHI::ApplyShaderResources()
 {
     if (!m_CommandList) return EResult::Fail;
@@ -2336,6 +2395,7 @@ EResult DirectX12RHI::ApplyShaderResources()
     }
 
     if (!m_CurrentRenderPass && !isCompute) return EResult::Fail;
+    if (const EResult samplerResult = BindSamplerTables(isCompute); IsFailure(samplerResult)) return samplerResult;
 
     // Compute는 SRV 테이블 뒤에 쓰기 텍스처 UAV 테이블(u2-u5)을 이어서 기록한다.
     const uint32 requiredDescriptors = SRV_TABLE_SIZE + (isCompute ? UAV_TABLE_SIZE : 0);

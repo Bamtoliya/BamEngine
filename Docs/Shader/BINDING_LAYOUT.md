@@ -87,6 +87,11 @@ rootParams[13].InitAsDescriptorTable(1, &bindlessBufferRange, D3D12_SHADER_VISIB
 > `[11]`은 Compute Dispatch마다 SRV 테이블 뒤에 4개 UAV 디스크립터로 기록되며, 빈 슬롯은 null UAV다.
 > 쓰기 텍스처 바인딩은 다음 `Dispatch` 한 번에만 적용된다. 구성이 바뀌면 `DirectX12RHI::GLOBAL_ROOT_SIGNATURE_LAYOUT_VERSION`을 올려 PSO 디스크 캐시 키를 분리한다.
 
+> **2026-12-06 샘플러 표(G6):** `[2]`·`[8]`은 연속 8칸 표다. 이전에는 `BindTextureSampler`·`BindSampler`가 샘플러 하나의 핸들을 표 시작으로 설정해 `s1` 이상이 힙에서 우연히 뒤에 있는 샘플러를 읽었다. 지금은 슬롯별 설정만 기록하고 `ApplyShaderResources`(`BindSamplerTables`)가 같은 설정 조합의 표를 찾거나 만들어 드로우·Dispatch마다 묶는다(묶는 순서와 무관). 규칙:
+> - 재질 텍스처 슬롯 `0~7` → `s0~s7, space1`. 슬롯 `8~15`는 `s0`(슬롯 0의 샘플러)을 함께 쓰며 샘플러를 바꾸지 않는다.
+> - 패스 텍스처 슬롯(`16` 이상)과 그래픽스 `BindSampler` → `s0, space3`(마지막으로 묶은 것, 이전과 같은 의미). Compute `BindSampler` → `s0, space1`. Compute Dispatch는 `[2]`만 설정한다(`[8]`은 PIXEL 가시성이고 Compute 셰이더는 `space3` 샘플러를 쓰지 않는다).
+> - 묶지 않은 칸은 선형·반복 샘플러. 표는 설정 내용으로 캐시하고 지우지 않는다. 샘플러 힙은 2048칸(D3D12 상한)이며 넘치면 오류 로그 후 드로우가 실패한다.
+
 ### 레이트레이싱 그림자 바인딩 (D3D12 전용)
 
 | Register | 셰이더 | 내용 |
@@ -266,7 +271,7 @@ Lighting의 Compute 명령이 출력에 성공하면 해당 프레임의 Forward
 | `b1, space3` | `probeGI*RTCS` | `ProbeGIUpdateParams` 192바이트(`probeGI.hlsli`). 추적은 상태·지난 프레임 아틀라스를 번호로 읽는다(다중 반사) |
 
 아틀라스에서 프로브 (x, y, z)의 칸은 열 `x + y × 개수X`, 행 `z`이며 `ProbeGrid.h`와 `probeGI.hlsli`가 같은 규칙을 쓴다.
-`lightingPS`는 조명 패스의 기본 슬롯 `t0~t15, space3`이 모두 쓰이고 `t16`은 Aerial Perspective가 사용하므로(`t6`은 광원 버퍼) 재질 슬롯 `t2`(조도)·`t3`(거리)·`t4`(프로브 상태) `space1`에 묶는다(구름이 `t0`·`t1`을 씀). 재질 샘플러 표는 마지막으로 묶은 샘플러 하나만 믿을 수 있어 아틀라스는 `gBufferSampler`(`s0, space3`, 기본 선형)로 읽는다. `LightingPassData.ProbeGI`(`ProbeGILightingData`, 64바이트)의 `Enabled`가 1일 때만 읽고, 그리기 뒤 세 슬롯을 비운다.
+`lightingPS`는 조명 패스의 기본 슬롯 `t0~t15, space3`이 모두 쓰이고 `t16`은 Aerial Perspective가 사용하므로(`t6`은 광원 버퍼) 재질 슬롯 `t2`(조도)·`t3`(거리)·`t4`(프로브 상태) `space1`에 묶는다(구름이 `t0`·`t1`을 씀). 아틀라스는 `gBufferSampler`(`s0, space3`, 기본 선형)로 읽는다(작성 당시 재질 샘플러 표 문제 때문이었으며 2026-12-06 G6 이후에도 그대로 둔다). `LightingPassData.ProbeGI`(`ProbeGILightingData`, 64바이트)의 `Enabled`가 1일 때만 읽고, 그리기 뒤 세 슬롯을 비운다.
 
 ### GPU 드리븐 지오메트리 바인딩 (D3D12 전용, 2026-11-29)
 
