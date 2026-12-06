@@ -234,7 +234,7 @@ std::vector<GraphDiagnostic> Graph::Validate(const GraphRegistry& registry) cons
 		}
 		for (const auto& pin : definition->Pins)
 		{
-			if (pin.Direction != EGraphPinDirection::Input || pin.Type == EGraphPinType::Execution ||
+			if (pin.Direction != EGraphPinDirection::Input || pin.Type == EGraphPinType::Execution || pin.Optional ||
 				!std::holds_alternative<std::monostate>(pin.DefaultValue) || node.InputValues.contains(pin.Key)) continue;
 			const GraphPinReference ref{ node.Id, pin.Key };
 			if (std::none_of(m_Links.begin(), m_Links.end(), [&](const GraphLink& link) { return link.To == ref; }))

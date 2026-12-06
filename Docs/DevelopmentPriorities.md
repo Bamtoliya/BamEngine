@@ -604,6 +604,8 @@ P4는 삭제된 목표나 구현 불필요 판정이 아니다. 선행 조건·�
 - **기하 와인딩 CW 표준화 — [AssetPipelineAndRenderingOptimizationPlan.md](AssetPipelineAndRenderingOptimizationPlan.md) 조치 1 [완료: 2026-11-16]**: 내장 메시·머티리얼 JSON·`MaterialInstance` FrontFace 상속·RHI 기본값을 CW로 통일하고 `BuiltInMeshWindingCheck`를 신설했다(`x64-debug` CTest 38/38 및 렌더링 실행 확인). `SplineTestStrip` 확인, 기본 머티리얼(`DefaultMaterial`) 재설계, 조치 2~4는 잔여다.
 - **에셋 썸네일 및 통합 디스크 캐시 인프라 구축 — [DiskCacheDevelopmentPlan.md](DiskCacheDevelopmentPlan.md) [Phase 1~4 구현 및 검증 완료: 2026-11-17]**: 에디터 재시작 시 콘텐츠 브라우저 3D 렌더링 및 2D 4K 이미지 재디코딩으로 인한 스터터링(프레임 드랍)을 제거하기 위해 128x128 썸네일 디스크 캐시(`.bam/cache/thumbnails/`)를 최우선(P0) 구축하고(Phase 1), 셰이더 컴파일 바이너리 타임스탬프 캐시(`dxc.exe` 스킵) 및 D3D12 `ID3D12PipelineLibrary` 기반 PSO 디스크 캐시(`.bam/cache/shaders/pipeline.library`, `pipeline.names`)를 완성했으며(Phase 2), 텍스처(DirectXTex BCn 압축 스킵) 및 모델(Assimp/LOD 파싱 스킵) 에셋 파생 데이터 캐시(`.bam/cache/ddc/`, Phase 3)를 구축했다. 이어 지형 그리드 메시 스트림 캐시(`.bam/cache/terrain/`, Phase 4), 모델/텍스처 DDC 공통 유틸리티(`DdcCommon.h`), 프로젝트 루트 오인식 방지 인프라 및 에디터 환경 설정 내 통합 캐시 모니터링/일괄 비우기 UI를 완성하여 전체 디스크 캐시 라이프사이클을 완결했다.
 
+- **셰이더 그래프 개편 [계획: 2026-12-06]**: 범용 원칙에 따라 셰이더 노드 등록 확장 지점(G0)을 먼저 만들고, 활성·용도별 출력(G1), 명시적 `ParallaxUV` 노드(G2), 기본 노드 라이브러리(G3), 서브그래프·정적 스위치·커스텀 HLSL(G4), 패스별·커스텀 출력(G5), DX12 재질별 샘플러 표(G6), 테셀레이션 실험(G7), G-Buffer 재설계(G8) 순. [MaterialShaderGraphIntegrationPlan.md 7절](MaterialShaderGraphIntegrationPlan.md#7-셰이더-그래프-개편-계획-2026-12-06-작성결정-미착수)
+
 ### 11.3 안정화 다음 기능 선택 (차기 5개 트랙)
 
 - **트랙 A (렌더링 품질 — S2-D) [완료: 2026-11-08]**: 텍스처 밉맵(Mipmap) 체인 생성 및 RHI 다중 서브리소스 업로드 (`stb_image_resize2` 기반 CPU 밉맵 체인 생성, `DirectX12RHI` 다중 서브리소스 업로드, 삼선형 필터링 연동 및 `TextureMipmapCheck` 단위 테스트 완결).

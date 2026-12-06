@@ -1705,6 +1705,19 @@ EResult DirectX12RHI::BindTextureSampler(RHITexture* texture, RHISampler* sample
     return EResult::Success;
 }
 
+EResult DirectX12RHI::BindMaterialSampler(RHISampler* sampler, uint32 samplerRegister)
+{
+    if (!sampler || samplerRegister >= SAMPLER_TABLE_SIZE)
+        return EResult::InvalidArgument;
+    const D3D12_SAMPLER_DESC& desc = static_cast<DirectX12Sampler*>(sampler)->GetD3D12Desc();
+    if (std::memcmp(&m_BoundSamplers[0][samplerRegister], &desc, sizeof(desc)) != 0)
+    {
+        m_BoundSamplers[0][samplerRegister] = desc;
+        m_BoundSamplerTables[0] = UINT32_MAX;
+    }
+    return EResult::Success;
+}
+
 EResult DirectX12RHI::BindRenderTargets(uint32 count, RHITexture** renderTargets, RHITexture* depthStencil)
 {
     if (!m_CommandList) return EResult::Fail;

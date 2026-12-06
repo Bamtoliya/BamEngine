@@ -1,4 +1,5 @@
 ﻿#include "ShaderGraphCompiler.h"
+#include "ShaderNodeLibrary.h"
 #include "MaterialInterface.h"
 #include "Vertex.h"
 #include <algorithm>
@@ -910,6 +911,282 @@ int main()
 			const auto vsReject = ShaderGraphCompiler::GenerateGBufferMaterialVS(distortGraph, registry, rejectedVsSource);
 			Expect(!vsReject.Succeeded() && vsReject.Code == EGraphError::UnsupportedCompilation,
 				"Distortion nodes must be rejected when compiling vertex shader stages.");
+		}
+
+		// ── G0. 셰이더 노드 저장소: 엔진 밖에서 등록한 노드를 컴파일한다 ──
+		{
+			using Direction = EGraphPinDirection;
+			using Type = EGraphPinType;
+			ShaderNodeDefinition plugin;
+			plugin.Node = { "Test.PluginScale", { EGraphDomain::Shader }, {
+				{ "value", Direction::Input, Type::Float, 1.0f, {}, "PIN_VALUE" },
+				{ "factor", Direction::Input, Type::Float, 2.0f, {}, "PIN_VALUE" },
+				{ "result", Direction::Output, Type::Float, {}, {}, "PIN_RESULT" } }, "Test Plugin Scale", "CATEGORY_SHADER" };
+			plugin.Outputs = { { "result", "TestPluginScale({value}, {factor})" } };
+			plugin.Functions = "float TestPluginScale(float v, float f) { return v * f; }";
+			Accept(ShaderNodeLibrary::Get().Register(plugin));
+			Expect(ShaderNodeLibrary::Get().Register(plugin).Code == EGraphError::DuplicateType, "Duplicate shader node type was accepted.");
+
+			ShaderNodeDefinition broken = plugin;
+			broken.Node.Type = "Test.BrokenTemplate";
+			broken.Outputs = { { "result", "{missing} * 2.0f" } };
+			Expect(ShaderNodeLibrary::Get().Register(broken).Code == EGraphError::InvalidDefinition,
+				"A template naming a missing pin was accepted.");
+			Expect(!ShaderNodeLibrary::Get().Find("Test.BrokenTemplate"), "A rejected definition was stored.");
+
+			// 플러그인 등록 뒤에 만든 레지스트리만 스키마를 갖는다.
+			GraphRegistry pluginRegistry;
+			Accept(pluginRegistry.RegisterBuiltins());
+			Graph pluginGraph{ EGraphDomain::Shader };
+			const auto out = Add(pluginGraph, pluginRegistry, "Shader.MaterialOutput");
+			const auto scale = Add(pluginGraph, pluginRegistry, "Test.PluginScale");
+			Accept(pluginGraph.SetInputValue(pluginRegistry, { scale, "value" }, 0.25f));
+			Accept(pluginGraph.Connect(pluginRegistry, { scale, "result" }, { out, "roughness" }));
+			std::string pluginSource;
+			Accept(ShaderGraphCompiler::GenerateGBufferMaterialHlsl(pluginGraph, pluginRegistry, pluginSource));
+			Expect(pluginSource.find("float TestPluginScale(float v, float f)") < pluginSource.find("PS_OUTPUT main("),
+				"Plugin node functions must precede main.");
+			Expect(pluginSource.find("TestPluginScale((2.50000000e-01f), (2.00000000e+00f))") != std::string::npos,
+				"Plugin node template was not expanded.");
+		}
+
+		// ── G1. 활성 출력과 용도별 출력 ──
+		{
+			const auto buildPair = [&](bool split, Graph& graph)
+			{
+				const auto roughness = Add(graph, registry, "Core.Float");
+				const auto offset = Add(graph, registry, "Core.Float3");
+				Accept(graph.SetInputValue(registry, { roughness, "value" }, 0.7f));
+				if (split)
+				{
+					const auto surface = Add(graph, registry, "Shader.SurfaceOutput");
+					const auto vertex = Add(graph, registry, "Shader.VertexOutput");
+					Accept(graph.Connect(registry, { roughness, "result" }, { surface, "roughness" }));
+					Accept(graph.Connect(registry, { offset, "result" }, { vertex, "worldPositionOffset" }));
+				}
+				else
+				{
+					const auto material = Add(graph, registry, "Shader.MaterialOutput");
+					Accept(graph.Connect(registry, { roughness, "result" }, { material, "roughness" }));
+					Accept(graph.Connect(registry, { offset, "result" }, { material, "worldPositionOffset" }));
+				}
+			};
+			Graph combined{ EGraphDomain::Shader };
+			Graph split{ EGraphDomain::Shader };
+			buildPair(false, combined);
+			buildPair(true, split);
+			std::string combinedPs, splitPs;
+			ShaderGraphCompiledVS combinedVs, splitVs;
+			Accept(ShaderGraphCompiler::GenerateGBufferMaterialHlsl(combined, registry, combinedPs));
+			Accept(ShaderGraphCompiler::GenerateGBufferMaterialHlsl(split, registry, splitPs));
+			Accept(ShaderGraphCompiler::GenerateGBufferMaterialVS(combined, registry, combinedVs));
+			Accept(ShaderGraphCompiler::GenerateGBufferMaterialVS(split, registry, splitVs));
+			Expect(combinedPs == splitPs, "Surface Output must generate the same pixel shader as Material Output.");
+			Expect(combinedVs.VertexShaderSource == splitVs.VertexShaderSource &&
+				combinedVs.ShadowVertexShaderSource == splitVs.ShadowVertexShaderSource && !splitVs.ShadowVertexShaderSource.empty(),
+				"Vertex Output must generate the same vertex shaders as Material Output.");
+			Expect(ShaderGraphCompiler::HasWorldPositionOffset(split), "Vertex Output WPO was not detected.");
+
+			// 같은 종류의 출력이 둘이면 active가 켜진 하나만 쓴다.
+			Graph twoOutputs{ EGraphDomain::Shader };
+			const auto first = Add(twoOutputs, registry, "Shader.MaterialOutput");
+			const auto second = Add(twoOutputs, registry, "Shader.MaterialOutput");
+			const auto value = Add(twoOutputs, registry, "Core.Float");
+			Accept(twoOutputs.SetInputValue(registry, { value, "value" }, 0.375f)); // float로 정확히 표현되는 값(0.3f는 3.00000012e-01f로 나온다)
+			Accept(twoOutputs.Connect(registry, { value, "result" }, { second, "roughness" }));
+			std::string twoSource = "unchanged";
+			const auto bothActive = ShaderGraphCompiler::GenerateGBufferMaterialHlsl(twoOutputs, registry, twoSource);
+			Expect(!bothActive.Succeeded() && bothActive.Code == EGraphError::InvalidDocument && twoSource == "unchanged",
+				"Two active outputs of one kind must be rejected.");
+			Accept(twoOutputs.SetInputValue(registry, { first, "active" }, false));
+			Accept(ShaderGraphCompiler::GenerateGBufferMaterialHlsl(twoOutputs, registry, twoSource));
+			Expect(twoSource.find("3.75000000e-01f") != std::string::npos, "The active output was not compiled.");
+
+			Graph conflict{ EGraphDomain::Shader };
+			Add(conflict, registry, "Shader.MaterialOutput");
+			Add(conflict, registry, "Shader.SurfaceOutput");
+			std::string conflictSource;
+			Expect(ShaderGraphCompiler::GenerateGBufferMaterialHlsl(conflict, registry, conflictSource).Code == EGraphError::InvalidDocument,
+				"Material Output with Surface Output must be rejected.");
+		}
+
+		// ── G2. ParallaxUV와 샘플 방식 ──
+		{
+			Graph pom{ EGraphDomain::Shader };
+			const auto out = Add(pom, registry, "Shader.MaterialOutput");
+			const auto parallax = Add(pom, registry, "Shader.ParallaxUV");
+			const auto color = Add(pom, registry, "Shader.TextureSample");
+			const auto rough = Add(pom, registry, "Shader.TextureSample");
+			Accept(pom.SetInputValue(registry, { rough, "slot" }, std::int64_t{ 2 }));
+			Accept(pom.Connect(registry, { parallax, "result" }, { color, "uv" }));
+			Accept(pom.Connect(registry, { parallax, "result" }, { rough, "uv" }));
+			Accept(pom.Connect(registry, { color, "rgba" }, { out, "baseColor" }));
+			Accept(pom.Connect(registry, { rough, "r" }, { out, "roughness" }));
+			std::string pomSource;
+			Accept(ShaderGraphCompiler::GenerateGBufferMaterialHlsl(pom, registry, pomSource));
+			const auto count = [&](const std::string& text)
+			{
+				std::size_t n = 0;
+				for (auto at = pomSource.find(text); at != std::string::npos; at = pomSource.find(text, at + 1)) ++n;
+				return n;
+			};
+			Expect(count("#include \"parallaxOcclusion.hlsli\"") == 1, "ParallaxUV include missing or repeated.");
+			Expect(count("GraphParallaxUV(") == 1, "ParallaxUV must be hoisted and traced once.");
+			Expect(pomSource.find("Texture2D graphTexture4") != std::string::npos, "ParallaxUV height slot was not declared.");
+			const std::string local = "graphNode" + std::to_string(parallax) + "_result";
+			Expect(pomSource.find("float2 " + local + " = ") < pomSource.find("SampleGraphTexture0(" + local + ")"),
+				"Hoisted UV must be declared before it is sampled.");
+			const auto descriptors = ShaderGraphCompiler::CollectTextureDescriptors(pom);
+			Expect(std::any_of(descriptors.begin(), descriptors.end(), [](const MaterialTextureDescriptor& d) { return d.Slot == 4; }),
+				"ParallaxUV height slot is missing from texture descriptors.");
+
+			Accept(pom.Connect(registry, { parallax, "result" }, { out, "customUV0" }));
+			ShaderGraphCompiledVS pomVs;
+			Expect(ShaderGraphCompiler::GenerateGBufferMaterialVS(pom, registry, pomVs).Code == EGraphError::UnsupportedCompilation,
+				"ParallaxUV must be rejected in the vertex stage.");
+
+			Graph level{ EGraphDomain::Shader };
+			const auto levelOut = Add(level, registry, "Shader.MaterialOutput");
+			const auto levelSample = Add(level, registry, "Shader.TextureSample");
+			Accept(level.Connect(registry, { levelSample, "rgba" }, { levelOut, "baseColor" }));
+			std::string modeZero;
+			Accept(ShaderGraphCompiler::GenerateGBufferMaterialHlsl(level, registry, modeZero));
+			Expect(modeZero.find("SampleGraphTextureLevel") == std::string::npos, "Mode 0 must not emit level helpers.");
+			Accept(level.SetInputValue(registry, { levelSample, "mode" }, std::int64_t{ 1 }));
+			Accept(level.SetInputValue(registry, { levelSample, "lod" }, 2.0f));
+			std::string levelSource;
+			Accept(ShaderGraphCompiler::GenerateGBufferMaterialHlsl(level, registry, levelSource));
+			Expect(levelSource.find("float4 SampleGraphTextureLevel0(float2 uv, float lod)") != std::string::npos &&
+				levelSource.find("SampleGraphTextureLevel0(input.TexCoord, 2.00000000e+00f)") != std::string::npos,
+				"Texture Sample level mode was not generated.");
+			Expect(levelSource.find("diffuse *= diffuseMap.Sample") == std::string::npos, "Level sample of slot 0 applied the diffuse map twice.");
+			Accept(level.SetInputValue(registry, { levelSample, "mode" }, std::int64_t{ 3 }));
+			Expect(ShaderGraphCompiler::GenerateGBufferMaterialHlsl(level, registry, levelSource).Code == EGraphError::InvalidDefault,
+				"Out-of-range sample mode must be rejected.");
+		}
+
+		// ── G6b. Shader.Sampler 노드 ──
+		{
+			Graph samplerGraph{ EGraphDomain::Shader };
+			const auto out = Add(samplerGraph, registry, "Shader.MaterialOutput");
+			const auto sample = Add(samplerGraph, registry, "Shader.TextureSample");
+			const auto sampler = Add(samplerGraph, registry, "Shader.Sampler");
+			Accept(samplerGraph.SetInputValue(registry, { sample, "slot" }, std::int64_t{ 1 }));
+			Accept(samplerGraph.SetInputValue(registry, { sampler, "filter" }, std::int64_t{ 0 }));
+			Accept(samplerGraph.SetInputValue(registry, { sampler, "wrapU" }, std::int64_t{ 2 }));
+			Accept(samplerGraph.Connect(registry, { sample, "rgba" }, { out, "baseColor" }));
+			Expect(!samplerGraph.Connect(registry, { sampler, "sampler" }, { out, "roughness" }).Succeeded(),
+				"A sampler output must not connect to a data input.");
+
+			std::string plain;
+			Accept(ShaderGraphCompiler::GenerateGBufferMaterialHlsl(samplerGraph, registry, plain));
+			Expect(plain.find("graphNodeSampler") == std::string::npos && plain.find("SampleGraphTexture1(input.TexCoord)") != std::string::npos,
+				"An unlinked Sampler node must not change the generated HLSL.");
+			Expect(ShaderGraphCompiler::CollectSamplerDescriptors(samplerGraph).empty(), "An unlinked Sampler node was collected.");
+
+			Accept(samplerGraph.Connect(registry, { sampler, "sampler" }, { sample, "sampler" }));
+			std::string linked;
+			Accept(ShaderGraphCompiler::GenerateGBufferMaterialHlsl(samplerGraph, registry, linked));
+			// s0(재질 기본)·s1(슬롯 1)은 비워 두고 s2를 배정한다.
+			Expect(linked.find("SamplerState graphNodeSampler2 : register(s2, space1);") != std::string::npos &&
+				linked.find("float4 SampleGraphTexture1S(SamplerState s, float2 uv)") != std::string::npos &&
+				linked.find("SampleGraphTexture1S(graphNodeSampler2, input.TexCoord)") != std::string::npos,
+				"A linked Sampler node must sample through its own register.");
+			const auto descriptors = ShaderGraphCompiler::CollectSamplerDescriptors(samplerGraph);
+			Expect(descriptors.size() == 1 && descriptors[0].Register == 2 && descriptors[0].Desc.MinFilter == ESamplerFilter::Point &&
+				descriptors[0].Desc.AddressU == ESamplerAddressMode::Clamp && descriptors[0].Desc.AddressV == ESamplerAddressMode::Wrap,
+				"Sampler descriptor register or settings were wrong.");
+
+			// 설정이 같은 Sampler 노드는 한 레지스터를 같이 쓴다.
+			const auto twin = Add(samplerGraph, registry, "Shader.Sampler");
+			const auto second = Add(samplerGraph, registry, "Shader.TextureSample");
+			Accept(samplerGraph.SetInputValue(registry, { twin, "filter" }, std::int64_t{ 0 }));
+			Accept(samplerGraph.SetInputValue(registry, { twin, "wrapU" }, std::int64_t{ 2 }));
+			Accept(samplerGraph.SetInputValue(registry, { second, "slot" }, std::int64_t{ 1 }));
+			Accept(samplerGraph.Connect(registry, { twin, "sampler" }, { second, "sampler" }));
+			Accept(samplerGraph.Connect(registry, { second, "r" }, { out, "roughness" }));
+			Expect(ShaderGraphCompiler::CollectSamplerDescriptors(samplerGraph).size() == 1, "Identical Sampler nodes were not merged.");
+
+			Accept(samplerGraph.SetInputValue(registry, { twin, "filter" }, std::int64_t{ 5 }));
+			Expect(ShaderGraphCompiler::GenerateGBufferMaterialHlsl(samplerGraph, registry, linked).Code == EGraphError::InvalidDefault,
+				"An out-of-range Sampler setting must be rejected.");
+
+			// 슬롯 1~7을 모두 쓰면 Sampler 노드에 줄 레지스터가 없다.
+			Graph fullGraph{ EGraphDomain::Shader };
+			Add(fullGraph, registry, "Shader.MaterialOutput");
+			const auto fullSampler = Add(fullGraph, registry, "Shader.Sampler");
+			for (std::int64_t slot = 1; slot < 8; ++slot)
+			{
+				const auto node = Add(fullGraph, registry, "Shader.TextureSample");
+				Accept(fullGraph.SetInputValue(registry, { node, "slot" }, slot));
+				if (slot == 1) Accept(fullGraph.Connect(registry, { fullSampler, "sampler" }, { node, "sampler" }));
+			}
+			std::string fullSource;
+			Expect(ShaderGraphCompiler::GenerateGBufferMaterialHlsl(fullGraph, registry, fullSource).Code == EGraphError::InvalidDocument,
+				"Running out of sampler registers must be rejected.");
+		}
+
+		// ── G3. 기본 노드 라이브러리 ──
+		{
+			// 노드 하나의 출력을 MaterialOutput 핀에 연결해 G-Buffer PS를 만든다.
+			const auto generate = [&](const char* type, const char* output, const char* target, std::string& source)
+			{
+				Graph graph{ EGraphDomain::Shader };
+				const auto out = Add(graph, registry, "Shader.MaterialOutput");
+				const auto node = Add(graph, registry, type);
+				Accept(graph.Connect(registry, { node, output }, { out, target }));
+				Accept(ShaderGraphCompiler::GenerateGBufferMaterialHlsl(graph, registry, source));
+			};
+			const struct { const char* Type; const char* Output; const char* Target; const char* Expected; } cases[] = {
+				{ "Shader.VertexColor", "color", "baseColor", "(input.Color)" },
+				{ "Shader.WorldTangent", "tangent", "emissive", "GraphWorldTangent(input.Normal, input.Tangent)" },
+				{ "Shader.WorldBitangent", "bitangent", "emissive", "GraphWorldBitangent(input.Normal, input.Tangent)" },
+				{ "Shader.CameraDistance", "distance", "roughness", "distance(commonData.CameraPos, input.WorldPos)" },
+				{ "Shader.NormalStrength", "result", "normal", "GraphNormalStrength(" },
+				{ "Shader.NormalBlend", "result", "normal", "GraphBlendNormalsRNM(" },
+				{ "Shader.TriplanarSample", "rgba", "baseColor", "GraphTriplanarSample(diffuseMap, materialSampler, " },
+				{ "Shader.TriplanarNormal", "normal", "normal", "IsBC5MaterialTexture(gMaterial.materialFlags, 1u)" },
+				{ "Shader.ValueNoise", "result", "roughness", "GraphValueNoise((input.TexCoord) * (" },
+				{ "Shader.GradientNoise", "result", "roughness", "GraphGradientNoise(" },
+				{ "Shader.CellularNoise", "result", "roughness", "GraphCellularNoise(" },
+				{ "Shader.HeightBlend", "result", "baseColor", "lerp(" },
+				{ "Shader.HeightBlend", "weight", "roughness", "GraphHeightBlendWeight(" },
+			};
+			for (const auto& item : cases)
+			{
+				Expect(registry.Find(item.Type) != nullptr, (std::string("G3 node was not registered: ") + item.Type).c_str());
+				std::string source;
+				generate(item.Type, item.Output, item.Target, source);
+				Expect(source.find(item.Expected) != std::string::npos, (std::string("G3 node HLSL is missing for ") + item.Type).c_str());
+				Expect(source.find("#include \"shaderGraphNodes.hlsli\"") != std::string::npos ||
+					source.find("#include \"shaderGraphTriplanar.hlsli\"") != std::string::npos, (std::string("G3 include is missing for ") + item.Type).c_str());
+			}
+
+			// 트라이플래너 노멀은 슬롯 텍스처를 선언하고, 그 슬롯을 텍스처 설명자로 내보낸다.
+			std::string triplanar;
+			generate("Shader.TriplanarNormal", "normal", "normal", triplanar);
+			Expect(triplanar.find("Texture2D graphTexture1") != std::string::npos, "Triplanar normal slot was not declared.");
+
+			// 텍스처를 읽지 않는 노드는 정점 단계에서도 쓸 수 있고, 정점 셰이더에는 픽셀 전용 include가 들어가지 않는다.
+			Graph vertex{ EGraphDomain::Shader };
+			const auto vertexOut = Add(vertex, registry, "Shader.MaterialOutput");
+			const auto strength = Add(vertex, registry, "Shader.NormalStrength");
+			Add(vertex, registry, "Shader.TriplanarSample");
+			Accept(vertex.Connect(registry, { strength, "result" }, { vertexOut, "worldPositionOffset" }));
+			ShaderGraphCompiledVS vertexVs;
+			Accept(ShaderGraphCompiler::GenerateGBufferMaterialVS(vertex, registry, vertexVs));
+			Expect(vertexVs.VertexShaderSource.find("GraphNormalStrength(") != std::string::npos &&
+				vertexVs.VertexShaderSource.find("shaderGraphTriplanar.hlsli") == std::string::npos,
+				"Vertex stage must include only the sample-free G3 functions.");
+
+			// 색상 미리보기 생성기도 정점 색·탄젠트를 읽을 수 있다.
+			Graph colorGraph{ EGraphDomain::Shader };
+			const auto colorOut = Add(colorGraph, registry, "Shader.MaterialOutput");
+			const auto vertexColor = Add(colorGraph, registry, "Shader.VertexColor");
+			Accept(colorGraph.Connect(registry, { vertexColor, "color" }, { colorOut, "baseColor" }));
+			std::string colorSource;
+			Accept(ShaderGraphCompiler::GenerateColorHlsl(colorGraph, registry, colorSource));
+			Expect(colorSource.find("float4 Color : COLOR0;") != std::string::npos, "Color preview input lacks vertex color.");
 		}
 
 		std::cout << "Shader graph checks passed.\n";

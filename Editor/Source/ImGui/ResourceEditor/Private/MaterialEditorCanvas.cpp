@@ -9,6 +9,7 @@
 #include "NotificationManager.h"
 #include "IconsFontAwesome7.h"
 #include "ShaderGraphCompiler.h"
+#include "ShaderNodeLibrary.h"
 #include "GraphNodePalette.h"
 #include <imgui_node_editor.h>
 #include <imgui_internal.h>
@@ -35,6 +36,70 @@ float GetMaterialPinValueWidth(Engine::EGraphPinType type)
 	default: return 80.0f;
 	}
 }
+}
+
+const std::vector<const char*>* MaterialEditor::GetEnumPinLabelKeys(const std::string& type, const std::string& pin)
+{
+	// 순서는 Engine::ESamplerFilter·ESamplerAddressMode와 TextureSample mode 값과 같다.
+	static const std::vector<const char*> filters = {
+		"MaterialEditor.SamplerFilterPoint", "MaterialEditor.SamplerFilterLinear", "MaterialEditor.SamplerFilterAnisotropic" };
+	static const std::vector<const char*> wraps = {
+		"MaterialEditor.SamplerWrapWrap", "MaterialEditor.SamplerWrapMirror", "MaterialEditor.SamplerWrapClamp",
+		"MaterialEditor.SamplerWrapBorder", "MaterialEditor.SamplerWrapMirrorOnce" };
+	static const std::vector<const char*> modes = {
+		"MaterialEditor.TextureSampleModeSample", "MaterialEditor.TextureSampleModeLevel", "MaterialEditor.TextureSampleModeGrad" };
+	if (type == "Shader.Sampler")
+	{
+		if (pin == "filter") return &filters;
+		if (pin == "wrapU" || pin == "wrapV") return &wraps;
+	}
+	if (type == "Shader.TextureSample" && pin == "mode") return &modes;
+	return nullptr;
+}
+
+bool MaterialEditor::UsesDefaultUV(const std::string& type, const std::string& pin)
+{
+	if (type == "Shader.TextureSample") return pin == "uv";
+	const auto* definition = Engine::ShaderNodeLibrary::Get().Find(type);
+	return definition && std::any_of(definition->DefaultExpressions.begin(), definition->DefaultExpressions.end(),
+		[&](const auto& item) { return item.first == pin && item.second == "input.TexCoord"; });
+}
+
+bool MaterialEditor::DrawEnumPinCombo(const char* id, const std::vector<const char*>& keys, std::int64_t& value)
+{
+	const bool valid = value >= 0 && value < static_cast<std::int64_t>(keys.size());
+	const std::string preview = valid ? LOCAL(keys[static_cast<size_t>(value)]) : std::to_string(value);
+	bool changed = false;
+	if (ImGui::BeginCombo(id, preview.c_str()))
+	{
+		for (size_t index = 0; index < keys.size(); ++index)
+		{
+			const bool selected = valid && static_cast<size_t>(value) == index;
+			if (ImGui::Selectable(LOCAL_LABEL(keys[index]).c_str(), selected) && !selected)
+			{
+				value = static_cast<std::int64_t>(index);
+				changed = true;
+			}
+			if (selected) ImGui::SetItemDefaultFocus();
+		}
+		ImGui::EndCombo();
+	}
+	return changed;
+}
+
+std::string MaterialEditor::DescribeSlotSampler(const Engine::GraphNode& node) const
+{
+	// 슬롯 바인딩에 사용자 샘플러가 없으면 SamplerManager 기본 샘플러(선형·반복)를 쓴다. SamplerDesc 기본값과 같다.
+	const auto binding = GetTextureSampleBinding(node);
+	const Engine::SamplerDesc desc = binding && binding->hasCustomSampler ? binding->samplerDesc : Engine::SamplerDesc{};
+	const auto& filters = *GetEnumPinLabelKeys("Shader.Sampler", "filter");
+	const auto& wraps = *GetEnumPinLabelKeys("Shader.Sampler", "wrapU");
+	const auto label = [](const std::vector<const char*>& keys, auto value)
+	{
+		const auto index = static_cast<size_t>(value);
+		return index < keys.size() ? LOCAL(keys[index]) : std::to_string(index);
+	};
+	return LOCAL_FMT("MaterialEditor.SamplerAuto", label(filters, desc.MinFilter), label(wraps, desc.AddressU), label(wraps, desc.AddressV));
 }
 
 void MaterialEditor::DrawCenterCanvasPane(float width, float height)
@@ -245,6 +310,32 @@ void MaterialEditor::DrawShaderGraphCanvas(float height)
 	m_OpenTexturePicker = false;
 	if (ImGui::IsPopupOpen("##MaterialSampleBinding"))
 		ImGui::SetNextWindowSize(ImVec2(ImGui::GetFontSize() * 20.0f, 0.0f), ImGuiCond_Always);
+	if (m_OpenEnumPinPopup) ImGui::OpenPopup("##MaterialEnumPin");
+	m_OpenEnumPinPopup = false;
+	if (ImGui::IsPopupOpen("##MaterialEnumPin"))
+		ImGui::SetNextWindowPos(m_EnumPinPopupPosition, ImGuiCond_Appearing);
+	if (ImGui::BeginPopup("##MaterialEnumPin"))
+	{
+		const auto* node = m_ShaderGraph.Data.FindNode(m_EnumPin.Node);
+		const auto* keys = node ? GetEnumPinLabelKeys(node->Type, m_EnumPin.Pin) : nullptr;
+		if (!keys) ImGui::CloseCurrentPopup();
+		else
+		{
+			const auto stored = node->InputValues.find(m_EnumPin.Pin);
+			const auto* current = stored == node->InputValues.end() ? nullptr : std::get_if<std::int64_t>(&stored->second);
+			const auto* pin = m_GraphRegistry.FindPin(node->Type, m_EnumPin.Pin);
+			const auto* fallback = pin ? std::get_if<std::int64_t>(&pin->DefaultValue) : nullptr;
+			const std::int64_t value = current ? *current : fallback ? *fallback : 0;
+			for (size_t index = 0; index < keys->size(); ++index)
+			{
+				const bool selected = static_cast<size_t>(value) == index;
+				if (ImGui::Selectable(LOCAL_LABEL(keys->at(index)).c_str(), selected) && !selected &&
+					m_ShaderGraph.Data.SetInputValue(m_GraphRegistry, m_EnumPin, static_cast<std::int64_t>(index)).Succeeded())
+					CommitShaderGraphEdit();
+			}
+		}
+		ImGui::EndPopup();
+	}
 	if (ImGui::BeginPopup("##MaterialSampleBinding"))
 	{
 		const auto* node = m_ShaderGraph.Data.FindNode(m_TexturePickerNode);
@@ -393,8 +484,10 @@ void MaterialEditor::DrawNode(const Engine::GraphNode& node)
 
 			if (!isConnected(*pin))
 			{
-				if (node.Type == "Shader.TextureSample" && pin->Key == "uv")
+				if (UsesDefaultUV(node.Type, pin->Key))
 					ImGui::TextDisabled("%s", LOCAL_CSTR("MaterialEditor.TextureDefaultUV"));
+				else if (node.Type == "Shader.TextureSample" && pin->Key == "sampler")
+					ImGui::TextDisabled("%s", DescribeSlotSampler(node).c_str());
 				else
 					DrawPinValue(node, *pin);
 			}
@@ -454,9 +547,22 @@ void MaterialEditor::DrawPinValue(const Engine::GraphNode& node, const Engine::G
 	case Engine::EGraphPinType::Int:
 	{
 		std::int64_t slot = std::holds_alternative<std::int64_t>(value) ? std::get<std::int64_t>(value) : 0;
-		const std::int64_t minSlot = 0, maxSlot = 7;
-		if (node.Type == "Shader.TextureSample" &&
-			ImGui::DragScalar("##pVal", ImGuiDataType_S64, &slot, 1.0f, &minSlot, &maxSlot, nullptr, ImGuiSliderFlags_AlwaysClamp))
+		if (const auto* keys = GetEnumPinLabelKeys(node.Type, pin.Key))
+		{
+			const bool valid = slot >= 0 && slot < static_cast<std::int64_t>(keys->size());
+			const std::string preview = valid ? LOCAL(keys->at(static_cast<size_t>(slot))) : std::to_string(slot);
+			if (ImGui::Button((preview + " " ICON_FA_CARET_DOWN "##pVal").c_str(), ImVec2(110.0f, 0.0f)))
+			{
+				m_EnumPin = { node.Id, pin.Key };
+				m_EnumPinPopupPosition = ed::CanvasToScreen(ImVec2(ImGui::GetItemRectMin().x, ImGui::GetItemRectMax().y));
+				m_OpenEnumPinPopup = true;
+			}
+			break;
+		}
+		const std::int64_t minSlot = 0, maxSlot = 7; // ShaderGraphCompiler GraphTextureSlotCount - 1
+		const bool textureSlot = Engine::ShaderGraphCompiler::IsTextureSlotPin(node.Type, pin.Key);
+		if (ImGui::DragScalar("##pVal", ImGuiDataType_S64, &slot, 1.0f, textureSlot ? &minSlot : nullptr, textureSlot ? &maxSlot : nullptr,
+			nullptr, textureSlot ? ImGuiSliderFlags_AlwaysClamp : ImGuiSliderFlags_None))
 		{
 			if (m_ShaderGraph.Data.SetInputValue(m_GraphRegistry, { node.Id, pin.Key }, slot).Succeeded())
 				CommitShaderGraphEdit();

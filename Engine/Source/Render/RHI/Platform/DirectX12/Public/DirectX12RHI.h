@@ -74,6 +74,7 @@ public:
 			m_CurrentPipeline = nullptr;
 	}
 	EResult BindSampler(RHISampler* sampler) override;
+	EResult BindMaterialSampler(RHISampler* sampler, uint32 samplerRegister) override;
 	EResult BindConstantRangeBuffer(void* arg, uint32 slot, uint32 offset, uint32 size) override;
 	EResult BindInstanceBuffer(RHIBuffer* buffer, uint32 offset = 0) override;
 	EResult BindComputeStorageBuffer(RHIBuffer* buffer, uint32 slot = 0) override;

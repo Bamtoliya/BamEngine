@@ -37,6 +37,21 @@
 
 namespace
 {
+// 머티리얼 상수와 값을 주고받는 표면 출력(MaterialOutput·SurfaceOutput). 여럿이면 active가 켜진 노드를 우선한다.
+const Engine::GraphNode* FindSurfaceOutputNode(const Engine::Graph& graph)
+{
+	const Engine::GraphNode* fallback = nullptr;
+	for (const auto& node : graph.GetNodes())
+	{
+		if (node.Type != "Shader.MaterialOutput" && node.Type != "Shader.SurfaceOutput") continue;
+		const auto value = node.InputValues.find("active");
+		const auto* active = value == node.InputValues.end() ? nullptr : std::get_if<bool>(&value->second);
+		if (!active || *active) return &node;
+		if (!fallback) fallback = &node;
+	}
+	return fallback;
+}
+
 std::pair<Engine::EGraphPinType, Engine::GraphValue> ReadGraphParameterDefault(const Engine::MaterialParameter& param)
 {
 	using Type = Engine::EGraphPinType;
@@ -145,6 +160,7 @@ void MaterialEditor::ApplyLoadedMaterial(const std::filesystem::path& assetPath,
 	m_EditingCommentNode = 0;
 	m_TexturePickerNode = 0;
 	m_OpenTexturePicker = false;
+	m_OpenEnumPinPopup = false;
 	m_GraphReady = false;
 	m_LiveCompileCooldown = 0.0f;
 	TryLoadLinkedShaderGraph();
@@ -1851,7 +1867,7 @@ void MaterialEditor::DrawSelectedNodeProperties()
 				ImGui::AlignTextToFramePadding();
 				ImGui::TextColored(ImVec4(0.4f, 0.8f, 1.0f, 1.0f), "%s", LOCAL_CSTR("MaterialEditor.PinConnected"));
 			}
-			else if (node->Type == "Shader.TextureSample" && pin.Key == "uv")
+			else if (UsesDefaultUV(node->Type, pin.Key))
 				ImGui::TextDisabled("%s", LOCAL_CSTR("MaterialEditor.TextureDefaultUV"));
 			else
 			{
@@ -1891,8 +1907,13 @@ void MaterialEditor::DrawPinInspectorValue(const Engine::GraphNode& node, const 
 		// GraphValue의 정수는 int64_t다.
 		std::int64_t current = std::holds_alternative<std::int64_t>(value) ? std::get<std::int64_t>(value) : 0;
 		ImGui::SetNextItemWidth(-FLT_MIN);
-		const bool textureSlot = node.Type == "Shader.TextureSample" && pin.Key == "slot";
-		const std::int64_t minSlot = 0, maxSlot = 7;
+		if (const auto* keys = GetEnumPinLabelKeys(node.Type, pin.Key))
+		{
+			if (DrawEnumPinCombo("##PinValue", *keys, current)) apply(current);
+			break;
+		}
+		const bool textureSlot = Engine::ShaderGraphCompiler::IsTextureSlotPin(node.Type, pin.Key);
+		const std::int64_t minSlot = 0, maxSlot = 7; // ShaderGraphCompiler GraphTextureSlotCount - 1
 		if (ImGui::DragScalar("##PinValue", ImGuiDataType_S64, &current, 1.0f,
 			textureSlot ? &minSlot : nullptr, textureSlot ? &maxSlot : nullptr, nullptr,
 			textureSlot ? ImGuiSliderFlags_AlwaysClamp : ImGuiSliderFlags_None))
@@ -2568,16 +2589,8 @@ void MaterialEditor::SyncParametersFromGraph()
 			m_Material->AddBool(var.Name, std::get<bool>(var.DefaultValue));
 	}
 
-	// 마스터 노드(Shader.MaterialOutput) 탐색
-	const Engine::GraphNode* masterNode = nullptr;
-	for (const auto& node : m_ShaderGraph.Data.GetNodes())
-	{
-		if (node.Type == "Shader.MaterialOutput")
-		{
-			masterNode = &node;
-			break;
-		}
-	}
+	// 마스터 노드(Shader.MaterialOutput·SurfaceOutput) 탐색
+	const Engine::GraphNode* masterNode = FindSurfaceOutputNode(m_ShaderGraph.Data);
 	if (!masterNode) return;
 
 	const auto* schema = m_GraphRegistry.Find(masterNode->Type);
@@ -2627,13 +2640,13 @@ void MaterialEditor::SyncGraphFromParameter(const std::string& name, const void*
 {
 	if (!CanEditShaderGraph() || !m_GraphReady || !data || m_ShaderGraph.Data.FindVariable(name)) return;
 
-	for (const auto& node : m_ShaderGraph.Data.GetNodes())
+	if (const auto* surfaceOutput = FindSurfaceOutputNode(m_ShaderGraph.Data))
 	{
-		if (node.Type == "Shader.MaterialOutput")
+		const auto& node = *surfaceOutput;
 		{
 			const std::string lower = Engine::ToLowerStr(name);
 			const auto* schema = m_GraphRegistry.Find(node.Type);
-			if (!schema) break;
+			if (!schema) return;
 
 			for (const auto& pin : schema->Pins)
 			{
@@ -2661,7 +2674,6 @@ void MaterialEditor::SyncGraphFromParameter(const std::string& name, const void*
 					break;
 				}
 			}
-			break;
 		}
 	}
 }

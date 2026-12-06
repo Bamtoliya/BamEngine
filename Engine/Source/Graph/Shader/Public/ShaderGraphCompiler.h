@@ -16,11 +16,15 @@ namespace Engine
 	{
 	public:
 		[[nodiscard]] static bool SupportsNode(const std::string& type);
+		// 재질 텍스처 슬롯 번호(0~7)를 받는 상수 핀인지(TextureSample.slot, 저장소 노드의 TextureSlotPins).
+		[[nodiscard]] static bool IsTextureSlotPin(const std::string& type, const std::string& pin);
 		[[nodiscard]] static bool HasWorldPositionOffset(const Graph& graph);
 
 		[[nodiscard]] static MaterialBufferLayout BuildMaterialBufferLayout(const Graph& graph);
 		[[nodiscard]] static std::vector<MaterialTextureDescriptor> CollectTextureDescriptors(const Graph& graph);
 		[[nodiscard]] static std::vector<MaterialTextureDescriptor> CollectTextureParameters(const Graph& graph);
+		// TextureSample에 연결된 Shader.Sampler 노드의 고정 샘플러와 배정한 레지스터(설정이 같은 노드는 하나로 합친다).
+		[[nodiscard]] static std::vector<MaterialSamplerDescriptor> CollectSamplerDescriptors(const Graph& graph);
 
 		[[nodiscard]] static GraphDiagnostic GenerateGBufferMaterialVS(
 			const Graph& graph, const GraphRegistry& registry, std::string& outSource);

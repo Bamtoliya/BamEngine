@@ -408,6 +408,7 @@ namespace Editor
 			m_Material->SetBufferLayout(std::move(layout));
 			auto texDescriptors = Engine::ShaderGraphCompiler::CollectTextureDescriptors(m_ShaderGraph.Data);
 			m_Material->SyncTextureBindings(texDescriptors);
+			m_Material->SetSamplerDescriptors(Engine::ShaderGraphCompiler::CollectSamplerDescriptors(m_ShaderGraph.Data));
 			m_Material->SetVertexShaderHandle(vs);
 			m_Material->SetPixelShaderHandle(ps);
 			m_LiveVertexShader = std::move(vs);

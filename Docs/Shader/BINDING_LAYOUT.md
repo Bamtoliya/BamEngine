@@ -90,6 +90,7 @@ rootParams[13].InitAsDescriptorTable(1, &bindlessBufferRange, D3D12_SHADER_VISIB
 > **2026-12-06 샘플러 표(G6):** `[2]`·`[8]`은 연속 8칸 표다. 이전에는 `BindTextureSampler`·`BindSampler`가 샘플러 하나의 핸들을 표 시작으로 설정해 `s1` 이상이 힙에서 우연히 뒤에 있는 샘플러를 읽었다. 지금은 슬롯별 설정만 기록하고 `ApplyShaderResources`(`BindSamplerTables`)가 같은 설정 조합의 표를 찾거나 만들어 드로우·Dispatch마다 묶는다(묶는 순서와 무관). 규칙:
 > - 재질 텍스처 슬롯 `0~7` → `s0~s7, space1`. 슬롯 `8~15`는 `s0`(슬롯 0의 샘플러)을 함께 쓰며 샘플러를 바꾸지 않는다.
 > - 패스 텍스처 슬롯(`16` 이상)과 그래픽스 `BindSampler` → `s0, space3`(마지막으로 묶은 것, 이전과 같은 의미). Compute `BindSampler` → `s0, space1`. Compute Dispatch는 `[2]`만 설정한다(`[8]`은 PIXEL 가시성이고 Compute 셰이더는 `space3` 샘플러를 쓰지 않는다).
+> - 셰이더 그래프 `Shader.Sampler` 노드(G6b)는 `MaterialInterface::Bind`가 텍스처 뒤에 `BindMaterialSampler(sampler, 레지스터)`로 `s_n, space1`을 덮는다. 레지스터는 그래프가 쓰지 않는 번호(`graphNodeSamplerN`)다.
 > - 묶지 않은 칸은 선형·반복 샘플러. 표는 설정 내용으로 캐시하고 지우지 않는다. 샘플러 힙은 2048칸(D3D12 상한)이며 넘치면 오류 로그 후 드로우가 실패한다.
 
 ### 레이트레이싱 그림자 바인딩 (D3D12 전용)

@@ -87,6 +87,8 @@
 ,CATEGORY_NETWORK,Network,네트워크
 ,CATEGORY_NETWORK_SMOOTHING,Network Smoothing,네트워크 보간
 ,CATEGORY_NETWORK_SYNC,Synchronization,동기화
+,CATEGORY_NOISE,Noise,노이즈
+,CATEGORY_NORMAL,Normal,법선
 ,CATEGORY_NOTIFY_COMBAT_EFFECT,Combat Effect,전투 이펙트
 ,CATEGORY_NOTIFY_EVENT,Event,이벤트
 ,CATEGORY_NOTIFY_LAYER,Animator Layer,애니메이터 레이어
@@ -427,16 +429,23 @@
 ,GRAPH_ERROR_SHADER_FORWARD_TRANSPARENT_ONLY,Scene Color and Screen UV nodes are only supported in ForwardTransparent pass.,씬 컬러 및 화면 UV 노드는 ForwardTransparent 패스에서만 지원됩니다.
 ,GRAPH_ERROR_SHADER_INVALID_COLOR,A finite Float4 color value is required.,유한한 Float4 색상 값이 필요합니다.
 ,GRAPH_ERROR_SHADER_INVALID_INPUT,The expected Float4 input is unavailable.,필요한 Float4 입력을 사용할 수 없습니다.
+,GRAPH_ERROR_SHADER_MULTIPLE_ACTIVE_OUTPUTS,Only one output node of each kind can be active.,같은 종류의 출력 노드는 하나만 활성화할 수 있습니다.
 ,GRAPH_ERROR_SHADER_NODES_CANNOT_DECLARE_EXECUTION_OBJECT_OR_CONNECTABLE_STRING_PINS,"Shader nodes cannot declare execution, object, or connectable string pins.","셰이더 노드는 실행, 객체 또는 연결 가능한 문자열 핀을 선언할 수 없습니다."
+,GRAPH_ERROR_SHADER_NODE_DEFINITION_DETAIL,Invalid shader node definition,잘못된 셰이더 노드 정의
+,GRAPH_ERROR_SHADER_NODE_PIXEL_ONLY,This node can only feed pixel shader inputs.,이 노드는 픽셀 셰이더 입력에만 연결할 수 있습니다.
+,GRAPH_ERROR_SHADER_OUTPUT_CONFLICT,"These output nodes cannot be used together (Color Output with material outputs, or Material Output with Surface/Vertex Output).",함께 쓸 수 없는 출력 노드입니다(색상 출력과 머티리얼 출력 또는 머티리얼 출력과 표면·정점 출력).
+,GRAPH_ERROR_SHADER_SAMPLER_LIMIT,Too many samplers: texture slots in use plus distinct Sampler nodes must fit in 8 sampler registers.,샘플러가 너무 많습니다. 사용 중인 텍스처 슬롯과 서로 다른 샘플러 노드를 합쳐 8개 레지스터 안에 들어가야 합니다.
+,GRAPH_ERROR_SHADER_SAMPLER_SETTING,Sampler node has an out-of-range filter/wrap/anisotropy value.,샘플러 노드의 필터·래핑·이방성 값이 범위를 벗어났습니다.
 ,GRAPH_ERROR_SHADER_SCENE_COLOR_PIXEL_ONLY,Scene Color can only feed pixel shader inputs.,씬 컬러 노드는 픽셀 셰이더 입력에만 연결할 수 있습니다.
 ,GRAPH_ERROR_SHADER_SCREEN_UV_PIXEL_ONLY,Screen UV can only feed pixel shader inputs.,화면 UV 노드는 픽셀 셰이더 입력에만 연결할 수 있습니다.
-,GRAPH_ERROR_SHADER_SINGLE_OUTPUT,Exactly one color output node is required.,색상 출력 노드가 정확히 하나 필요합니다.
+,GRAPH_ERROR_SHADER_SINGLE_OUTPUT,A color output or a material output node is required.,색상 출력 또는 머티리얼 출력 노드가 필요합니다.
 ,GRAPH_ERROR_SHADER_TERRAIN_DOMAIN_ONLY,Terrain nodes can only be used in a terrain material.,지형 노드는 지형 머티리얼에서만 쓸 수 있습니다.
 ,GRAPH_ERROR_SHADER_TERRAIN_LAYER_RANGE,Terrain layer must be from 0 to 7.,지형 레이어는 0부터 7까지 지정할 수 있습니다.
 ,GRAPH_ERROR_SHADER_TERRAIN_NO_UV1,Terrain materials have no second UV set.,지형 머티리얼에는 두 번째 UV가 없습니다.
 ,GRAPH_ERROR_SHADER_TERRAIN_PIXEL_ONLY,Terrain nodes can only feed pixel shader inputs.,지형 노드는 픽셀 셰이더 입력에만 연결할 수 있습니다.
+,GRAPH_ERROR_SHADER_TEXTURE_SAMPLE_MODE,Texture Sample mode must be 0 (Sample) 1 (Level) or 2 (Grad).,텍스처 샘플 방식은 0(Sample) 1(Level) 2(Grad) 중 하나여야 합니다.
 ,GRAPH_ERROR_SHADER_TEXTURE_SAMPLE_PIXEL_ONLY,Texture Sample can only feed pixel shader inputs.,텍스처 샘플은 픽셀 셰이더 입력에만 연결할 수 있습니다.
-,GRAPH_ERROR_SHADER_TEXTURE_SLOT_RANGE,Texture Sample requires a slot from 0 to 3.,텍스처 샘플 슬롯은 0부터 3까지 지정할 수 있습니다.
+,GRAPH_ERROR_SHADER_TEXTURE_SLOT_RANGE,Texture Sample requires a slot from 0 to 7.,텍스처 샘플 슬롯은 0부터 7까지 지정할 수 있습니다.
 ,GRAPH_ERROR_SHADER_UNSUPPORTED_NODE,This node is not supported by the color shader generator.,색상 셰이더 생성기가 지원하지 않는 노드입니다.
 ,GRAPH_ERROR_SMOOTHSTEP_REQUIRES_EDGE0_EDGE1,SmoothStep requires edge0 < edge1.,SmoothStep에서는 edge0가 edge1보다 작아야 합니다.
 ,GRAPH_ERROR_SPECIFY_EXACTLY_ONE_OF_GRAPH_PURE_ID_AND_GRAPH_CALLABLE_ID,Specify exactly one of GRAPH_PURE(id) and GRAPH_CALLABLE(id).,GRAPH_PURE(id)와 GRAPH_CALLABLE(id) 중 하나만 지정하세요.
@@ -478,19 +487,19 @@
 ,NODE_ACTOR_IS_VISIBLE,Is Actor Visible,액터 가시 여부
 ,NODE_ACTOR_SET_ACTIVE,Set Actor Active,액터 활성화 설정
 ,NODE_ACTOR_SET_VISIBLE,Set Actor Visible,액터 가시성 설정
-,NODE_AI_GET_DETECTED_TARGET,Get Detected Target,감지된 타겟 가져오기
 ,NODE_AI_FINISH_TASK,Finish AI Task,AI 태스크 완료
 ,NODE_AI_GET_BLACKBOARD_BOOL,Get Blackboard Bool,블랙보드 Bool 가져오기
 ,NODE_AI_GET_BLACKBOARD_ENTITY,Get Blackboard Entity,블랙보드 엔티티 가져오기
 ,NODE_AI_GET_BLACKBOARD_FLOAT,Get Blackboard Float,블랙보드 Float 가져오기
 ,NODE_AI_GET_BLACKBOARD_INT,Get Blackboard Int,블랙보드 Int 가져오기
 ,NODE_AI_GET_BLACKBOARD_VECTOR,Get Blackboard Vector,블랙보드 벡터 가져오기
+,NODE_AI_GET_DETECTED_TARGET,Get Detected Target,감지된 타겟 가져오기
 ,NODE_AI_HAS_LINE_OF_SIGHT,Has Line Of Sight,시야 확보 여부
-,NODE_ANIMATION_IK_SET_ENABLED,Set Animation IK Enabled,애니메이션 IK 활성화 설정
 ,NODE_AI_SET_BLACKBOARD_BOOL,Set Blackboard Bool,블랙보드 Bool 설정
 ,NODE_AI_SET_BLACKBOARD_FLOAT,Set Blackboard Float,블랙보드 Float 설정
 ,NODE_AI_SET_BLACKBOARD_INT,Set Blackboard Int,블랙보드 Int 설정
 ,NODE_AI_SET_BLACKBOARD_VECTOR,Set Blackboard Vector,블랙보드 벡터 설정
+,NODE_ANIMATION_IK_SET_ENABLED,Set Animation IK Enabled,애니메이션 IK 활성화 설정
 ,NODE_ANIMATION_IK_SET_FOOT_GROUND_IK_ENABLED,Set Foot Ground IK Enabled,발 지면 IK 활성화 설정
 ,NODE_ANIMATION_IK_SET_LOOK_AT_IK_TARGET,Set Look-At IK Target,주시(Look-At) IK 타겟 설정
 ,NODE_ANIMATION_IK_SET_TWO_BONE_IK_TARGET,Set Two-Bone IK Target,2본(Two-Bone) IK 타겟 설정
@@ -756,19 +765,36 @@
 ,NODE_SCENE_MARK_DONT_DESTROY_ON_LOAD,Mark Don't Destroy On Load,씬 로드 시 파괴 안 함 표시
 ,NODE_SCENE_TRANSITION_TO_SCENE,Transition To Scene,씬 전환
 ,NODE_SCENE_UNLOAD_ADDITIVE,Unload Additive Scene,추가 씬 언로드
+,NODE_SHADER_CAMERA_DISTANCE,Camera Distance,카메라 거리
+,NODE_SHADER_CELLULAR_NOISE,Cellular Noise,셀룰러 노이즈
 ,NODE_SHADER_COLOR_OUTPUT,Color Output,색상 출력
+,NODE_SHADER_DISPLACEMENT_OUTPUT,Displacement Output,변위 출력
 ,NODE_SHADER_FRESNEL,Fresnel,프레넬
+,NODE_SHADER_GRADIENT_NOISE,Gradient Noise,그레디언트 노이즈
+,NODE_SHADER_HEIGHT_BLEND,Height Blend,높이 블렌드
 ,NODE_SHADER_INSTANCE_CUSTOM_DATA,Instance Custom Data,인스턴스 사용자 데이터
 ,NODE_SHADER_MATERIAL_OUTPUT,Material Output,머티리얼 출력
+,NODE_SHADER_NORMAL_BLEND,Normal Blend,법선 블렌드
+,NODE_SHADER_NORMAL_STRENGTH,Normal Strength,법선 강도
+,NODE_SHADER_PARALLAX_UV,Parallax UV,시차 UV
+,NODE_SHADER_SAMPLER,Sampler,샘플러
 ,NODE_SHADER_SCENE_COLOR,Scene Color,씬 컬러
 ,NODE_SHADER_SCREEN_UV,Screen UV,화면 UV
+,NODE_SHADER_SURFACE_OUTPUT,Surface Output,표면 출력
 ,NODE_SHADER_TEXTURE_SAMPLE,Texture Sample,텍스처 샘플
 ,NODE_SHADER_TEX_COORD0,Texture Coordinate 0,텍스처 좌표 0
 ,NODE_SHADER_TEX_COORD1,Texture Coordinate 1,텍스처 좌표 1
 ,NODE_SHADER_TIME,Time,시간
+,NODE_SHADER_TRIPLANAR_NORMAL,Triplanar Normal,트라이플래너 법선
+,NODE_SHADER_TRIPLANAR_SAMPLE,Triplanar Sample,트라이플래너 샘플
+,NODE_SHADER_VALUE_NOISE,Value Noise,값 노이즈
+,NODE_SHADER_VERTEX_COLOR,Vertex Color,정점 색
+,NODE_SHADER_VERTEX_OUTPUT,Vertex Output,정점 출력
 ,NODE_SHADER_VIEW_DIRECTION,View Direction,시선 방향
+,NODE_SHADER_WORLD_BITANGENT,World Bitangent,월드 바이탄젠트
 ,NODE_SHADER_WORLD_NORMAL,World Normal,월드 법선
 ,NODE_SHADER_WORLD_POSITION,World Position,월드 위치
+,NODE_SHADER_WORLD_TANGENT,World Tangent,월드 탄젠트
 ,NODE_SPRING_ARM_ADD_PITCH,SpringArm Add Pitch,스프링 암 상하 회전 추가
 ,NODE_SPRING_ARM_ADD_YAW,SpringArm Add Yaw,스프링 암 좌우 회전 추가
 ,NODE_SPRING_ARM_GET_ARM_LENGTH,Get Arm Length,암 길이 가져오기
@@ -816,6 +842,7 @@
 ,PIN_ACTION_TIMELINE_END_REASON,End Reason (0 Completed / 1 Stopped / 2 Interrupted),종료 사유 (0 완료 / 1 정지 / 2 중단)
 ,PIN_ACTION_TIMELINE_EVENT_TAG,Event Tag,이벤트 태그
 ,PIN_ACTIVE,Active,활성화
+,PIN_ACTIVE_OUTPUT,Active,활성
 ,PIN_ADD_OBSTACLE,Add Obstacle,장애물 추가
 ,PIN_AMOUNT,Amount,수량
 ,PIN_AO,AO,앰비언트 오클루전
@@ -823,6 +850,8 @@
 ,PIN_B,B,B
 ,PIN_BASE,Base,기준값
 ,PIN_BASE_COLOR,Base Color,기본 색
+,PIN_BITANGENT,Bitangent,바이탄젠트
+,PIN_BLEND,Blend,블렌드
 ,PIN_BODY,Body,본문
 ,PIN_BONE_NAME,Bone Name,본 이름
 ,PIN_BUS_NAME,Bus Name,버스 이름
@@ -836,6 +865,7 @@
 ,PIN_COLUMN,Column,열
 ,PIN_COMPLETED,Completed,완료
 ,PIN_CONDITION,Condition,조건
+,PIN_CONTRAST,Contrast,대비
 ,PIN_COUNT,Count,개수
 ,PIN_CUSTOM_EVENT_TAG,Event Tag,이벤트 태그
 ,PIN_CUSTOM_UV0,Custom UV0 (mesh UV when unconnected),사용자 UV0 (미연결 시 메시 UV)
@@ -845,10 +875,13 @@
 ,PIN_DEG,Deg,각도(도)
 ,PIN_DEGREES,Degrees,각도(도)
 ,PIN_DELTA,Delta,변화량
+,PIN_DETAIL,Detail,디테일
 ,PIN_DIRECTION,Direction,방향
 ,PIN_DIR_X,Dir X,방향 X
 ,PIN_DIR_Y,Dir Y,방향 Y
 ,PIN_DIR_Z,Dir Z,방향 Z
+,PIN_DISPLACEMENT,Displacement,변위
+,PIN_DISTANCE,Distance,거리
 ,PIN_DURATION,Duration,지속 시간
 ,PIN_DURATION_MS,Duration Ms,지속 시간(ms)
 ,PIN_EDGE,Edge,경계
@@ -880,6 +913,9 @@
 ,PIN_GAMEPAD_INDEX,Gamepad Index,게임패드 인덱스
 ,PIN_GROUP,Group,그룹
 ,PIN_HEIGHT,Height,높이
+,PIN_HEIGHT_A,Height A,높이 A
+,PIN_HEIGHT_B,Height B,높이 B
+,PIN_HEIGHT_SLOT,Height Slot,높이 슬롯
 ,PIN_HIGH_FREQ,High Freq,고주파 진동
 ,PIN_IMMEDIATE,Immediate,즉시
 ,PIN_IN,In,입력
@@ -928,6 +964,7 @@
 ,PIN_OUT_MAX,Out Max,출력 최댓값
 ,PIN_OUT_MIN,Out Min,출력 최솟값
 ,PIN_OUT_VALUE,Output Value,출력 값
+,PIN_PARALLAX_DEPTH,Depth,깊이
 ,PIN_PAYLOAD_TEXT,Payload Text,페이로드 텍스트
 ,PIN_PEAK_SCALE,Peak Scale,최대 배율
 ,PIN_PITCH,Pitch,피치
@@ -950,9 +987,15 @@
 ,PIN_ROUGHNESS,Roughness,거칠기
 ,PIN_RPC_NAME,Rpc Name,RPC 이름
 ,PIN_RUN,Run,달리기
+,PIN_SAMPLER,Sampler,샘플러
+,PIN_SAMPLER_FILTER,Filter,필터
+,PIN_SAMPLER_MAX_ANISOTROPY,Max Anisotropy,최대 이방성
+,PIN_SAMPLER_WRAP_U,Wrap U,래핑 U
+,PIN_SAMPLER_WRAP_V,Wrap V,래핑 V
 ,PIN_SCALE,Scale,배율
 ,PIN_SCENE_PATH,Scene Path,씬 경로
 ,PIN_SCREEN_UV,Screen UV,화면 UV
+,PIN_SHARPNESS,Sharpness,선명도
 ,PIN_SIZE,Size,크기
 ,PIN_SIZE_SCALE,Size Scale,크기 배율
 ,PIN_SLOPE,Slope,경사
@@ -960,10 +1003,12 @@
 ,PIN_START_CLOSED,Start Closed,닫힌 상태로 시작
 ,PIN_START_OPEN,Start Open,열린 상태로 시작
 ,PIN_START_TIME,Start Time,시작 시간
+,PIN_STRENGTH,Strength,강도
 ,PIN_SUB_SCENE_NAME,Sub Scene Name,하위 씬 이름
-,PIN_T,T,진행도
 ,PIN_SUCCESS,Success,성공
+,PIN_T,T,진행도
 ,PIN_TABLE_ID,Table Id,테이블 ID
+,PIN_TANGENT,Tangent,탄젠트
 ,PIN_TARGET,Target,대상
 ,PIN_TARGET_COUNT,Target Count,목표 수량
 ,PIN_TARGET_ENTITY_ID,Target Entity Id,대상 엔티티 ID
@@ -973,12 +1018,17 @@
 ,PIN_TARGET_Y,Target Y,대상 Y
 ,PIN_TARGET_Z,Target Z,대상 Z
 ,PIN_TERRAIN_LAYER,Layer (0-7),레이어 (0~7)
+,PIN_TEXTURE_DDX,UV ddx,UV ddx
+,PIN_TEXTURE_DDY,UV ddy,UV ddy
+,PIN_TEXTURE_LOD,LOD,LOD
 ,PIN_TEXTURE_NAME,Texture Name,텍스처 이름
+,PIN_TEXTURE_SAMPLE_MODE,Sample Mode,샘플 방식
 ,PIN_TEXTURE_SLOT,Texture Slot,텍스처 슬롯
 ,PIN_TEXTURE_UV,UV,UV
 ,PIN_THEN,Then,다음
 ,PIN_THEN0,Then0,다음 0
 ,PIN_THEN1,Then1,다음 1
+,PIN_TILING,Tiling,타일링
 ,PIN_TIME,Time,시간
 ,PIN_TIME_SCALE,Time Scale,시간 배율
 ,PIN_TOGGLE,Toggle,전환
@@ -987,6 +1037,7 @@
 ,PIN_TO_OFFSET,To Offset,종료 오프셋
 ,PIN_TRUE,True,참
 ,PIN_URI,Uri,URI
+,PIN_UV,UV,UV
 ,PIN_UV0,UV0,UV0
 ,PIN_UV1,UV1,UV1
 ,PIN_VALUE,Value,값

@@ -166,6 +166,14 @@ private:
 	void DrawTextureSampleBinding(const Engine::GraphNode& node);
 	std::optional<Engine::MaterialTextureBinding> GetTextureSampleBinding(const Engine::GraphNode& node) const;
 	void DrawTextureSampleThumbnail(const Engine::GraphNode& node) const;
+	// 상수 enum 핀(Shader.Sampler filter·wrap, TextureSample mode)의 항목 로캘 키. 해당하지 않으면 nullptr.
+	static const std::vector<const char*>* GetEnumPinLabelKeys(const std::string& type, const std::string& pin);
+	// 정수 enum 콤보. 값이 바뀌면 true.
+	static bool DrawEnumPinCombo(const char* id, const std::vector<const char*>& keys, std::int64_t& value);
+	// 연결하지 않으면 값 대신 TexCoord0을 쓰는 uv 입력(TextureSample, 저장소 노드의 기본 식 input.TexCoord)
+	static bool UsesDefaultUV(const std::string& type, const std::string& pin);
+	// 연결하지 않은 TextureSample.sampler가 쓰는 슬롯 재질 샘플러 요약
+	std::string DescribeSlotSampler(const Engine::GraphNode& node) const;
 	void DrawParameters();
 	void DrawMaterialParameterValue(const std::string& name, const Engine::MaterialParameter& param);
 	bool AddGraphParameter(const std::string& name, Engine::EGraphPinType type, Engine::GraphValue initial,
@@ -308,6 +316,10 @@ private:
 	Engine::GraphPinReference m_ContextPin;
 	Engine::GraphNodeId m_TexturePickerNode = 0;
 	bool m_OpenTexturePicker = false;
+	// 노드 안 enum 핀 목록. 노드 안에서 연 팝업은 캔버스 좌표로 떠서 위치가 어긋나므로 Suspend 구간에서 화면 좌표로 연다.
+	Engine::GraphPinReference m_EnumPin;
+	ImVec2 m_EnumPinPopupPosition{};
+	bool m_OpenEnumPinPopup = false;
 	std::string m_PendingParameterNode;
 	std::string m_ParameterToReveal;
 	std::string m_ParameterToDelete;

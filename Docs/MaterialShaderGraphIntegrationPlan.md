@@ -2,6 +2,7 @@
 
 - 작성일: 2026-11-19
 - 상태: Phase 1~3 및 Step 1~2 구현 완료, Phase 4 중 Custom UV0/1 경로 구현, 이번 변경의 빌드·셰이더 검사·실환경 검증 대기
+- 2026-12-06: 셰이더 그래프 개편(노드 확장 지점·출력 구조·POM·샘플러·테셀레이션) 계획을 7절에 추가. G2·G6 방향 확정, 진행 순서는 7.2절.
 - 공통 기준: [EngineEditorClientGuidelines.md](EngineEditorClientGuidelines.md), [SourceOrganizationGuidelines.md](SourceOrganizationGuidelines.md), [EditorUXTestGuidelines.md](EditorUXTestGuidelines.md)
 - 선행 기반: [EngineDevelopmentPlan.md](EngineDevelopmentPlan.md) 9·10절, [GraphFoundation.md](GraphFoundation.md), [GraphPanel.md](GraphPanel.md), [RenderingDevelopmentPlan.md](RenderingDevelopmentPlan.md)
 - 통합 우선순위 연결: [DevelopmentPriorities.md](DevelopmentPriorities.md) (머티리얼 및 셰이더 그래프 저작 파이프라인 고도화)
@@ -351,3 +352,179 @@ GraphPanel.TargetMaterial,"Target Material","대상 머티리얼","현재 그래
    - 노드 링크를 끊어 유효하지 않은 상태를 만들었을 때 크래시 없이 직전 셰이더가 유지되고 진단 로그 창에 컴파일 에러가 표시되는지 확인.
 4. **저장 및 재열기 검증:**
    - 그래프와 머티리얼을 저장한 뒤 에디터를 재시작하여 머티리얼을 열었을 때, 연결된 그래프 경로가 온전히 유지되는지 확인.
+
+---
+
+## 7. 셰이더 그래프 개편 계획 (2026-12-06 작성·결정, G0~G2 코드 작성)
+
+### 7.0 목표와 원칙
+
+- 목적: 실사 재질을 그래프로 표준 재질 이상 품질로 만들 수 있게 노드·출력 구조·형상 변위를 보강한다.
+- 범용성 원칙([EngineEditorClientGuidelines.md](EngineEditorClientGuidelines.md) 7·8절): 기능을 엔진 핵심에 계속 추가하지 않고, **클라이언트 개발자가 엔진 소스를 고치지 않고 셰이더 노드·출력을 추가할 수 있는 확장 지점**을 먼저 만든다. 엔진이 기본 제공하는 노드도 같은 확장 지점으로 등록한다(내장 노드와 사용자 노드의 경로가 같아야 확장 지점이 실제로 검증된다).
+- 결정 사항(2026-12-06 사용자 확정):
+  - G2 POM UV: **명시적 `ParallaxUV` 노드**. 컴파일러가 UV를 자동으로 바꾸지 않는다.
+  - G6 DX12 재질 샘플러: **재질별 연속 샘플러 표(가)**. 슬롯별 샘플러 설정을 유지한다.
+- 공통 완료 규칙: 각 단계는 `ShaderGraphCheck`(생성 HLSL 검사)를 보강하고, 기존 그래프 파일은 변환 없이 같은 HLSL을 생성해야 한다. 노드·핀·오류 이름은 `Engine.csv`, 에디터 문구는 `Editor.MaterialEditor.csv`에 넣는다(JSON 직접 수정 금지).
+
+### 7.1 현재 코드 상태 (2026-12-06 확인)
+
+| 항목 | 현재 | 근거 |
+|---|---|---|
+| 셰이더 노드 정의 | `GraphRegistry::RegisterBuiltins`에 `Shader.*` 13종과 공용 `Math.*`·`Core.*` | `GraphRegistry.cpp` |
+| 셰이더 노드 컴파일 | 허용 목록(`IsSupportedShaderNode`)과 `static const` 표현식 표(`ShaderExpressions()`)가 컴파일러 안에 고정. 특수 노드(TextureSample·Fresnel 등)는 생성 코드에 개별 분기 | `ShaderGraphCompiler.cpp:227~290, 697` |
+| 사용자 노드 | 로직 그래프는 리플렉션으로 사용자 코드가 노드를 추가(`RegisterReflectedGraphNodes`). 셰이더 그래프에는 해당 경로가 없음 | `GraphReflection.h` |
+| 레지스트리 인스턴스 | `MaterialEditor`·`GraphPanel`·`GraphSystem`·`GraphExecutor`가 각자 `GraphRegistry`를 소유하고, `EditorAssetFactory`는 임시로 만든다 | 각 헤더 |
+| 컴파일 위치 | 셰이더 그래프 → HLSL 생성은 에디터(`MaterialEditorShader.cpp`)에서만 호출. Engine 런타임은 생성된 셰이더를 쓴다 | grep |
+| 출력 노드 | `ColorOutput`·`MaterialOutput` 중 정확히 하나(`GRAPH_ERROR_SHADER_SINGLE_OUTPUT`). 모든 생성기가 같은 노드를 `outputNode->Id`로 직접 읽음 | `ValidateShaderGraph`, `ShaderGraphCompiler.cpp:1135~1476` |
+| 패스 선택 | 출력 노드가 아니라 머티리얼 기본 패스(`primaryPass`)와 지형 도메인이 생성기를 고름 | `MaterialEditorShader.cpp:187~203` |
+| 텍스처 | 슬롯 0~7, 슬롯별 `s<slot>` 샘플러 선언, `Sample`만 생성 | 2.4절 이후 변경 |
+| DX12 재질 샘플러 | `BindTextureSampler`가 마지막에 묶은 슬롯의 샘플러 하나를 `s0-s7, space1` 표의 시작으로 설정. `s1` 이상은 힙의 다음 칸을 읽음 | `DirectX12RHI.cpp:1675~1691` |
+| 테셀레이션 | `RHIPipelineDesc`의 `hullShader`·`domainShader` 필드만 있고 DX12·Vulkan 파이프라인 생성에서 쓰지 않음. `ETopology`에 Patch 없음. SDLGPU에는 테셀레이션 단계 없음 | `RHIPipeline.h:34-35`, `RHIPipelineTypes.h:46` |
+
+### 7.2 단계 요약
+
+| 단계 | 내용 | 선행 | 범용성 관점 |
+|---|---|---|---|
+| **G0** | 셰이더 노드 등록 확장 지점 | 없음 | 사용자 노드 추가 경로 |
+| **G1** | 출력 구조 1차: 활성 출력·용도별 출력 | G0(출력 노드도 등록 정의로) | 출력 종류도 등록 가능 |
+| **G2** | `ParallaxUV` 노드와 샘플링 방식 | G0 | 첫 등록 노드 사례 |
+| **G3** | 노멀·트라이플래너·입력·노이즈·높이 블렌드 노드 | G0 | 기본 노드 라이브러리 |
+| **G4** | 서브그래프·정적 스위치·커스텀 HLSL | G1 | 그래프 단위 재사용·탈출구 |
+| **G5** | 출력 구조 2차: 패스별 출력·커스텀 출력 | G1, G4 | 사용자 출력 |
+| **G6** | DX12 재질별 샘플러 표 | 없음(G2·G3 노드별 샘플러 사용 전 권장) | 기존 샘플러 설정 기능 보장 |
+| **G7** | 테셀레이션 실험(DX12) | G1, G6 | 실험. 범용 기능 확정은 결과 후 |
+| **G8** | G-Buffer 재설계·확장 셰이딩 모델 | 별도 설계 문서 | 엔진 핵심 |
+
+G0~G2가 최우선 묶음이다. G3·G6은 G0 이후 병행할 수 있다.
+
+### 7.3 G0. 셰이더 노드 등록 확장 지점
+
+- 상태(2026-12-06): 코드 작성 완료, 빌드·실행 미검증. `Engine::ShaderNodeLibrary`(`Graph/Shader/Public|Private/ShaderNodeLibrary.*`)와 `ShaderNodeDefinition`.
+  - 식 템플릿 하나로 두 생성 방식을 다룬다: 출력 핀별 템플릿 + `Functions`(한 번만 넣는 HLSL) + `Includes`. 자리표시 `{핀}`, `{슬롯핀.texture|sampler|bound}`, 미연결 입력의 `DefaultExpressions`, `PixelOnly`, `Hoist`(main 앞 지역 변수로 한 번 계산).
+  - `ShaderExpressions()` 고정 표를 라이브러리로 옮겼다(생성 HLSL 동일). 출력 노드·`TextureSample`·이항 연산 등 컴파일러 내부 처리 노드는 그대로다. 출력 노드의 용도·핀을 등록 정보로 정의하는 부분은 하지 않았다(G5에서).
+  - `GraphRegistry::RegisterBuiltins`가 라이브러리 스키마를 함께 등록한다. 플러그인은 레지스트리가 만들어지기 전에 등록해야 한다(이미 만든 레지스트리에는 들어가지 않음).
+  - 검사: `ShaderGraphCheck` G0 블록(외부 노드 등록·컴파일, 중복·잘못된 템플릿 거부). 팔레트 표시와 플러그인 셰이더 include 경로 등록은 미확인·미구현.
+
+- 목적: 노드 정의(핀·카테고리·로캘 키)와 **HLSL 생성 규칙**을 한 곳에서 등록한다. 엔진 기본 노드와 플러그인 노드가 같은 API를 쓴다.
+- 구성(제안, 이름은 착수 시 확정):
+  - 등록 정보 `ShaderNodeDefinition`: `GraphNodeDefinition`(기존 핀 정의) + 단계 허용(VS/PS/둘 다) + 생성 방식 + 필요한 include 목록 + 사용하는 리소스(텍스처 슬롯 등).
+  - 생성 방식 두 종류: (1) **식 템플릿** — 지금 `ShaderExpressions()`의 `"{a} + {b}"` 형식. 대부분의 수학·유틸 노드. (2) **함수 템플릿** — 노드가 HLSL 함수 본문을 제공하고 컴파일러가 한 번만 선언한 뒤 호출식을 만든다. 반복문·여러 출력 핀이 필요한 노드(`ParallaxUV`, 트라이플래너, 노이즈).
+  - 등록 저장소: 프로세스 하나에 하나인 셰이더 노드 라이브러리. 각 `GraphRegistry`(머티리얼 에디터·에셋 팩토리 등)는 생성 시 라이브러리에서 셰이더 노드 정의를 가져온다. 지금처럼 인스턴스마다 `RegisterBuiltins`만 부르면 플러그인 노드가 일부 레지스트리에서 빠진다.
+  - 컴파일러: `IsSupportedShaderNode`·`ShaderExpressions()` 고정 표 대신 라이브러리를 조회한다. 출력 노드·`TextureSample`처럼 컴파일러 구조와 묶인 노드는 내부 처리로 남기고, 그 외 기존 노드를 등록 방식으로 옮긴다.
+- 배포: 셰이더 그래프는 에디터에서 HLSL로 생성되므로 노드 등록은 에디터(또는 쿠킹 도구) 시점에만 필요하다. 노드가 쓰는 `.hlsli`는 셰이더 컴파일 경로(플러그인 셰이더 폴더 포함)에서 찾을 수 있어야 하고, 클라이언트 실행 파일에는 생성된 셰이더만 들어간다. 플러그인 셰이더 include 경로 등록 방식은 착수 시 확인한다(미확인).
+- 오류: 중복 노드 ID, 존재하지 않는 핀을 가리키는 템플릿, 허용되지 않은 단계에서 사용, include 누락은 등록 또는 컴파일 시 노드·핀을 식별하는 진단으로 거부한다.
+- 완료 기준:
+  - 기존 셰이더 노드 전부가 등록 경로를 거치고 기존 그래프의 생성 HLSL이 바뀌지 않는다(문자열 비교 검사).
+  - 엔진 소스를 고치지 않은 외부 예제(Engine `examples` 또는 플러그인 예제)가 노드 하나를 등록하고, 머티리얼 에디터 팔레트에 나타나며 컴파일된다.
+
+### 7.4 G1. 출력 구조 1차 (활성 출력·용도별 출력)
+
+블렌더는 출력 노드를 여러 개 두고 **활성 출력** 하나를 쓰며, 출력 노드에 Surface·Volume·Displacement 입력을 나누고, 임의 값은 AOV Output으로 별도 패스에 쓴다. 이 엔진에서는 G1에서 활성·용도별 출력을, G5에서 패스별·커스텀 출력을 만든다.
+
+- 상태(2026-12-06): 코드 작성 완료, 빌드·실행 미검증. 출력 노드에 `active`(연결 불가 bool, 기본 켜짐). `Shader.SurfaceOutput`·`Shader.VertexOutput`·`Shader.DisplacementOutput` 추가. `DisplacementOutput`은 `displacement` 핀 하나(`displacementScale`은 G7에서 필요하면 추가)이고 아직 읽는 생성기가 없다. 컴파일러는 `ShaderOutputs`(용도별 활성 출력 표)와 `ResolveLinkedOutput`(핀 이름으로 담당 출력 찾기)를 쓴다. 오류 키 `GRAPH_ERROR_SHADER_MULTIPLE_ACTIVE_OUTPUTS`·`GRAPH_ERROR_SHADER_OUTPUT_CONFLICT`. 에디터 우클릭 "활성 출력으로 지정"·비활성 흐림·미사용 노드 경고는 미구현(지금은 핀 체크박스로 고른다).
+
+**O1. 활성 출력**
+- 같은 용도의 출력 노드를 여러 개 허용한다. 노드 속성 `active`(링크 불가 bool 입력값)로 하나를 고른다.
+- 규칙: 같은 용도·같은 대상 안에서 활성은 하나. 활성 표시가 없고 노드가 하나뿐이면 그 노드를 쓴다(기존 파일 호환). 활성 중복은 오류.
+- 에디터: 출력 노드 우클릭 "활성 출력으로 지정", 활성 노드 강조, 비활성 출력은 흐리게. 비활성 출력에만 연결된 노드는 생성 코드에 들어가지 않고 진단에 경고로 표시한다.
+
+**O2. 용도별 출력**
+- 기존 `Shader.MaterialOutput`은 호환용으로 유지하고 새 노드를 추가한다.
+  - `Shader.SurfaceOutput`: `baseColor`·`roughness`·`metallic`·`cavity`·`ao`·`emissive`·`normal`·`opacityMask`. G8 이후 확장 셰이딩 핀이 붙는다.
+  - `Shader.VertexOutput`: `worldPositionOffset`·`customUV0/1`.
+  - `Shader.DisplacementOutput`: `displacement`(G7 테셀레이션 변위, m)·`displacementScale`. POM은 G2 결정에 따라 이 노드를 쓰지 않는다.
+- 규칙: 같은 용도에 `MaterialOutput`과 새 노드가 함께 활성이면 오류. 용도 출력이 없으면 해당 기능을 생성하지 않는다.
+- 컴파일러: `ValidateShaderGraph`가 "출력 노드 하나" 대신 "용도별 활성 출력 표"를 돌려준다. 생성기의 `outputNode->Id` 직접 참조를 "용도 + 핀 이름으로 입력식을 찾는 함수" 하나로 바꾼다. 출력 노드의 용도·핀도 G0 등록 정보로 정의해 G5 커스텀 출력이 같은 틀을 쓴다.
+- 완료 기준: 기존 그래프의 생성 HLSL 불변. 출력 노드 두 개 중 활성 노드만 반영. `SurfaceOutput`+`VertexOutput`이 `MaterialOutput` 하나와 같은 HLSL을 생성. 활성 중복·용도 충돌은 로캘 오류.
+
+### 7.5 G2. `ParallaxUV` 노드와 샘플링 방식 (결정: 명시적 연결)
+
+- 상태(2026-12-06): 코드 작성 완료, 빌드·화면 미검증. `Shader.ParallaxUV`는 `ShaderNodeLibrary` 기본 노드(입력 `heightSlot` 기본 4·`uv` 미연결 시 `input.TexCoord`·`depth` 기본 0.05, 출력 `result`)로, `parallaxOcclusion.hlsli`의 `GraphParallaxUV`를 부르고 Hoist로 한 번만 추적한다. 채널은 R 고정, 단계 수는 표준 POM과 같은 24→8 고정이다(아래 입력 목록 중 채널·단계 수는 미구현). `TextureSample`에 `mode`(0 Sample·1 SampleLevel·2 SampleGrad)·`lod`·`ddx`·`ddy`. 방식 0의 생성 HLSL은 바뀌지 않는다. 정점 단계 텍스처 샘플은 정점 셰이더에 재질 텍스처가 묶이지 않으므로 G7로 미뤘다(지금은 모든 방식이 픽셀 전용). 색상 출력 생성기의 `PS_INPUT`에는 `Tangent`가 없어 `ParallaxUV`를 쓸 수 없다.
+- `Shader.ParallaxUV`(G0 함수 템플릿 노드):
+  - 입력: 높이 텍스처 슬롯(상수), 채널(R/G/B/A), `uv`, `depth`(m 또는 UV 비율, 착수 시 표준 `ParallaxDepth`와 단위 맞춤), 최소·최대 단계 수.
+  - 출력: 옮긴 `uv`. 필요하면 `depthOffset`(G8 픽셀 깊이 오프셋용)을 후속으로 추가.
+  - 생성: 표준 `gbufferPS`의 POM(`BAM_GBUFFER_PARALLAX` 구간)과 같은 방식. 반복문 안의 높이 샘플은 원래 UV의 미분으로 `SampleGrad`를 쓴다. 픽셀 단계 전용.
+  - 높이 입력은 처음에는 **텍스처 슬롯 + 채널로 제한**한다. 임의 그래프 식을 반복문 안에서 평가하는 것은 비용과 생성 복잡도 때문에 범위 밖.
+- 사용: 옮긴 UV를 바꿀 샘플에 사용자가 직접 연결한다. 디테일 타일링(출력 UV × 4), 트라이플래너와의 조합, 서브그래프 안 사용이 그래프에 보이는 그대로 동작한다. 컴파일러는 UV를 자동으로 바꾸지 않는다.
+- `TextureSample` 확장: `mode` 입력(Sample / SampleLevel / SampleGrad)과 `lod`·`ddx`·`ddy` 핀. 정점 단계에서는 `SampleLevel`만 허용(G7 변위에서 사용).
+- 완료 기준: 같은 높이 맵·깊이에서 그래프 재질과 표준 `ParallaxMaterial`의 결과가 같은 경향(정면·비스듬한 각도 캡처 비교). 연결하지 않은 샘플은 UV가 바뀌지 않음을 생성 HLSL로 검사.
+
+### 7.6 G3. 기본 노드 라이브러리 확장
+
+G0 등록 경로로 추가한다.
+- 노멀: 노멀 강도, 노멀 블렌드(RNM), 디테일 노멀.
+- 투영: 트라이플래너 샘플(색·노멀). 지형의 `terrainLayers.hlsli` 함수 재사용을 검토한다.
+- 입력: 정점 색, 탄젠트·바이탄젠트, 오브젝트 위치·스케일, 카메라 거리.
+- 절차적: 노이즈(값·그레디언트·셀룰러).
+- 합성: 높이 기반 블렌드(두 재질을 높이 맵으로 섞기).
+- 완료 기준: 노드마다 생성 HLSL 검사 1건, 팔레트 분류·로캘 표시 확인.
+- 상태(2026-12-06): 코드 작성 완료, 빌드·화면 미검증. 모두 `ShaderNodeLibrary` 정의(`RegisterLibraryNodes`)이며 컴파일러 특수 처리는 없다. 함수는 `shaderGraphNodes.hlsli`(정점 단계에도 들어감)와 `shaderGraphTriplanar.hlsli`(텍스처 샘플, 픽셀 전용)에 있다. 검사 `ShaderGraphCheck` G3 블록.
+  - 입력: `VertexColor`·`WorldTangent`·`WorldBitangent`·`CameraDistance`(픽셀 전용). 탄젠트는 출력 노드 normal 변환과 같은 직교화 결과다.
+  - 노멀: `NormalStrength`, `NormalBlend`(RNM). 디테일 노멀은 별도 노드 없이 TextureSample 두 개 + NormalBlend로 만든다.
+  - 투영: `TriplanarSample`(색), `TriplanarNormal`(whiteout 블렌드 후 탄젠트 공간으로 돌려줘 출력 노드 normal에 바로 연결). 샘플러는 슬롯의 재질 샘플러이고 Sampler 노드는 받지 않는다. 템플릿 자리표시 `{슬롯 핀.index}`를 추가했다.
+  - 절차적: `ValueNoise`·`GradientNoise`·`CellularNoise`(2D, uv 미연결 시 TexCoord0, 픽셀 전용). 3D 노이즈·셀 ID 출력은 없다.
+  - 합성: `HeightBlend`(`result` = a·b 혼합, `weight` = b 비율로 다른 채널도 같은 비율로 섞는다).
+  - 범위 밖: 오브젝트 위치·스케일 노드(PS에 인스턴스 행렬이 없음). 색상 미리보기 생성기(`GenerateColorHlsl`)의 `PS_INPUT`에 `Tangent`·`Color`를 더해 이 노드들의 미리보기 HLSL도 컴파일되게 했다.
+
+### 7.7 G4. 서브그래프·정적 스위치·커스텀 HLSL
+
+- 서브그래프: 별도 그래프 파일 참조, 그룹 입력·출력 노드, 순환 참조 거부, 원본 변경 시 참조한 머티리얼 재컴파일 표시. 그룹 출력은 G1의 "이름·타입 출력" 정의를 공유한다.
+- 정적 스위치: 컴파일 시 분기를 제거한다. 머티리얼 인스턴스에서 바꾸면 그 조합을 다시 컴파일한다. 조합 수가 늘어나는 비용(셰이더 캐시 크기)을 기록한다.
+- 커스텀 HLSL 노드: 입력 핀 목록 + 코드 문자열 + 출력 타입. 생성 코드에 함수로 넣는다. 그래프 한 장 안의 탈출구이며, 여러 프로젝트가 재사용할 노드는 G0 등록을 쓴다.
+
+### 7.8 G5. 출력 구조 2차 (패스별 출력·커스텀 출력)
+
+**O3. 패스별 출력**
+- 출력 노드에 `target`: All(기본) / GBuffer / ForwardTransparent / ShadowDepth. 생성기는 자기 패스 대상의 활성 출력을 먼저 찾고 없으면 All을 쓴다.
+- 쓰임: 그림자에는 단순한 `opacityMask`를 쓰거나 반투명 전용 색 계산을 두는 경우. 블렌더의 EEVEE/Cycles 대상 지정과 같은 역할이다.
+- 정점 계열(WPO·변위)을 패스별로 다르게 연결하면 그림자가 표면에서 어긋나므로 경고한다.
+
+**O4. 커스텀 출력**
+- `Shader.CustomOutput`: 이름과 타입(Float~Float4).
+  1. **AOV 미리보기(에디터 전용)**: 머티리얼 에디터 프리뷰에서 선택한 커스텀 출력 값을 화면에 그대로 표시한다. 별도 렌더 타깃 없이 디버그용 PS 변형으로 만들고 게임 빌드에는 넣지 않는다.
+  2. **엔진·클라이언트가 읽는 커스텀 채널**: 예약 이름의 출력을 특정 패스나 클라이언트 렌더 패스가 읽는다. G-Buffer에 빈 채널이 없으므로 G8 이후로 미룬다. 그전에는 렌더 타깃을 추가하지 않는다.
+- 출력 종류 자체도 G0 등록 정보로 정의해, 클라이언트가 자기 렌더 패스용 출력 노드를 추가할 수 있게 한다(G8 이후 실제 채널 연결).
+
+### 7.9 G6. DX12 재질별 샘플러 표 (결정: 연속 표)
+
+- 상태(2026-12-06): 코드 작성 완료, 빌드·화면 미검증. `DirectX12RHI::BindSamplerTables`(작업 1~3). 표는 `D3D12_SAMPLER_DESC` 8개 내용으로 캐시하므로 샘플러 파괴·GPU 완료 대기와 무관해 무효화·해제를 두지 않았다(작업 2 대신). 대신 표를 지우지 않으므로 조합이 약 240개를 넘으면 오류가 난다(코드 `shortcut:` 주석). 샘플러 힙 128 → 2048. 재질 슬롯 8~15는 `s0`을 공유하고, 패스 슬롯은 이전처럼 마지막 샘플러가 `s0, space3`이다(`BINDING_LAYOUT.md`). 작업 4: SDLGPU는 `SDL_BindGPUFragmentSamplers`로 슬롯별 바인딩이라 해당 없음, Vulkan·Metal 백엔드에는 `BindTextureSampler` 구현이 없다(확인).
+- 문제: 7.1의 DX12 샘플러 표. 슬롯별 샘플러(그래프 `s1`~`s7`, `gbufferPS`의 `s4`~`s6`)와 텍스처별 커스텀 샘플러(`SetSamplerDescBySlot`)가 의도대로 동작한다고 보장할 수 없다.
+- 방식: 재질이 쓰는 샘플러 8개(빈 슬롯은 기본 샘플러)를 셰이더가 보는 샘플러 힙의 연속 8칸에 복사하고, 표 시작을 한 번 설정한다. 같은 조합은 해시로 캐시해 재사용한다.
+- 작업:
+  1. `BindTextureSampler`의 의미를 "슬롯별 샘플러 기록"으로 바꾸고, 드로우 직전에 재질 표를 확정해 설정한다(묶는 순서와 무관).
+  2. 조합 캐시와 수명: 샘플러 객체가 파괴되거나 설정이 바뀌면 해당 표를 무효화한다. 프레임 중 사용 중인 표는 GPU 완료 후 해제.
+  3. 힙 상한(셰이더가 보는 샘플러 힙 2048개) 관리와 초과 시 진단.
+  4. Vulkan·SDLGPU·Metal 백엔드가 같은 의미(슬롯별 독립 샘플러)를 이미 만족하는지 확인하고, 아니면 같은 단계에서 맞춘다(미확인).
+- 완료 기준: 슬롯마다 다른 래핑(반복·클램프)과 필터(점·선형)를 준 검사 재질에서 각 슬롯이 자기 설정대로 샘플링된다(화면 확인 + 가능하면 GPU 읽기 검사). 묶는 순서를 바꿔도 결과가 같다.
+
+### 7.9.1 G6b. 샘플러 노드 (결정: 별도 Sampler 노드 연결, 2026-12-06)
+
+- 목적: 그래프 안에서 샘플러를 보고 고른다(블렌더 Interpolation·Extension, UE·Unity Sampler State). 같은 텍스처를 서로 다른 샘플러로 읽을 수 있게 한다.
+- 결정: 새 핀 타입 대신 Object 핀(`ObjectType = ShaderSamplerObjectType`)을 쓴다. 셰이더 도메인에서 Object 핀은 이 타입만 허용한다(`GraphRegistry`). 연결 검사는 기존 `ObjectType` 일치 규칙을 쓴다.
+- 구성: `Shader.Sampler`(상수 `filter`·`wrapU`·`wrapV`·`maxAnisotropy` → `sampler`), `TextureSample.sampler`(미연결이면 슬롯의 재질 샘플러 = 인스턴스에서 바꿀 수 있음).
+- 레지스터: `s0`과 그래프가 쓰는 슬롯 k의 `s_k`는 그대로 두고, 연결된 Sampler 노드(같은 설정은 합침)에 남은 번호를 작은 것부터 준다. 넘치면 `GRAPH_ERROR_SHADER_SAMPLER_LIMIT`. Sampler 노드가 없는 그래프의 HLSL·바인딩은 바뀌지 않는다. 연결된 샘플은 `SampleGraphTexture{방식}{슬롯}S(graphNodeSamplerN, ...)`를 부른다.
+- 런타임: 컴파일 결과 `MaterialSamplerDescriptor`(레지스터·`SamplerDesc`)를 `MaterialInterface::m_SamplerDescriptors`에 저장하고, `Bind`가 텍스처 뒤에 `RHI::BindMaterialSampler`로 묶는다. 인스턴스는 자기 픽셀 셰이더가 없으면 기반 재질 목록을 쓴다.
+- 상태(2026-12-06): 구현 완료. 사용자가 빌드 후 에디터에서 확인(Point·Clamp 연결/해제, 서로 다른 샘플러 두 개, 저장 후 재시작 유지). 검사 `ShaderGraphCheck` G6b 블록. 미연결 `TextureSample.sampler`가 필수 입력 오류에 걸려 핀 공용 플래그 `GraphPin::Optional`을 추가했다. 노드 안 enum 목록은 캔버스 좌표로 뜨지 않도록 `ed::Suspend` 구간에서 화면 좌표로 연다. 에디터: enum 핀 콤보(샘플러 filter·wrap, TextureSample mode), 미연결 `sampler` 핀에 슬롯 샘플러 요약 표시.
+- 제약: `BindMaterialSampler`는 DX12만 구현했다(SDLGPU 등은 `NotImplemented` → 슬롯 샘플러로 남음, 경고 없음). 재질 바인딩을 거치지 않고 텍스처를 직접 묶는 패스(`DeferredSceneRenderer`의 일부 그림자·알파 경로)는 Sampler 노드 설정을 쓰지 않는다. Sampler 노드 값의 인스턴스 재정의·매개변수화는 없다. 레지스터 계산이 노드 설정 기본값을 `GraphRegistry` 스키마와 별도로 들고 있다(`GraphSamplerDesc`).
+
+### 7.10 G7. 테셀레이션 실험
+
+- 범위: DX12만. 대상은 지형 또는 단일 불투명 재질. SDLGPU·Metal은 테셀레이션 없는 대체 경로(POM 또는 변위 없음)로 그린다. Vulkan은 백엔드 확인 후 결정.
+- 작업:
+  1. RHI: `ETopology`에 Patch(3 제어점), HS/DS 셰이더 로드, DX12 파이프라인 생성에 HS/DS 연결, 지원 여부를 기능 정보로 노출.
+  2. 생성기: 그래프 VS를 VS → HS(거리·화면 크기 기반 분할 계수와 상한) → DS(`DisplacementOutput.displacement`를 `SampleLevel`로 평가해 법선 방향 이동)로 나눈 변형을 만든다.
+  3. 패스 일치: G-Buffer·그림자·깊이·모션 벡터·피킹이 같은 DS를 쓴다.
+  4. 균열 방지: UV 이음새·하드 엣지에서 변위 방향이 갈라지지 않도록 위치 기준 평균 법선을 정점 스트림에 두거나 이음새 정점의 변위를 맞춘다.
+  5. 컬링: 변위 최대치만큼 경계 상자를 키운다.
+  6. 레이트레이싱: BLAS는 변위 전 메시. 반사·RT 그림자 차이를 허용 범위로 기록하거나 별도 처리를 계획한다.
+- 완료 기준: 같은 장면에서 `ParallaxUV` 대비 GPU 비용·화질 기록([RenderingQualityScorecard.md](RenderingQualityScorecard.md)), 모든 패스의 형상 일치, 균열 없음.
+- 판단: [RenderingDevelopmentPlan.md](RenderingDevelopmentPlan.md)의 M5(메시렛)·L1(가상 지오메트리)과 겹친다. 범용 그래프 기능으로 확정할지는 이 실험 결과로 다시 판단한다.
+
+### 7.11 G8. G-Buffer 재설계 (별도 문서)
+
+클리어코트·이방성·시트·서브서피스 색·Specular Level·엔진/클라이언트가 읽는 커스텀 출력은 모두 G-Buffer 빈 채널이 필요하다. `MaterialConstants` 48바이트 고정과 그래프 파라미터 버퍼 오프셋(2026-12-06 Specular Level 보류 기록)도 함께 다룬다. 착수 시 별도 설계 문서를 만든다.
+
+### 7.12 범위 밖과 남은 확인
+
+- 범위 밖: 볼륨 출력(블렌더 Volume), 런타임(클라이언트)에서 그래프를 컴파일하는 기능, 셰이더 노드의 실행 중 DLL 교체.
+- 착수 전 확인: 플러그인이 에디터 레지스트리·셰이더 include 경로에 등록하는 실제 경로(G0), Vulkan·SDLGPU·Metal의 샘플러 바인딩 의미(G6), Vulkan 테셀레이션 지원 상태(G7).

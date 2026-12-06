@@ -1,5 +1,6 @@
 ﻿#include "ShaderGraphCompiler.h"
 #include "GraphValue.h"
+#include "ShaderNodeLibrary.h"
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -146,17 +147,179 @@ namespace
 		return slot && *slot >= 0 && *slot < GraphTextureSlotCount ? static_cast<int>(*slot) : -1;
 	}
 
+	// TextureSample 샘플 방식(0 Sample, 1 SampleLevel, 2 SampleGrad). 저장값이 없으면 0, 범위 밖이면 -1.
+	int GraphTextureMode(const GraphNode& node)
+	{
+		const auto value = node.InputValues.find("mode");
+		if (value == node.InputValues.end()) return 0;
+		const auto* mode = std::get_if<std::int64_t>(&value->second);
+		return mode && *mode >= 0 && *mode <= 2 ? static_cast<int>(*mode) : -1;
+	}
+
+	std::string GraphTextureName(int slot) { return slot == 0 ? "diffuseMap" : "graphTexture" + std::to_string(slot); }
+	std::string GraphSamplerName(int slot) { return slot == 0 ? "materialSampler" : "graphSampler" + std::to_string(slot); }
+
+	// 저장소 노드의 텍스처 슬롯 핀 값(0~7). 저장값이 없으면 스키마 기본값, 범위 밖이면 -1.
+	int LibraryTextureSlot(const GraphNode& node, const ShaderNodeDefinition& definition, const std::string& key)
+	{
+		const GraphValue* value = nullptr;
+		if (const auto stored = node.InputValues.find(key); stored != node.InputValues.end())
+			value = &stored->second;
+		else
+			for (const auto& pin : definition.Node.Pins)
+				if (pin.Key == key) value = &pin.DefaultValue;
+		const auto* slot = value ? std::get_if<std::int64_t>(value) : nullptr;
+		return slot && *slot >= 0 && *slot < GraphTextureSlotCount ? static_cast<int>(*slot) : -1;
+	}
+
+	void ReplaceAll(std::string& text, const std::string& from, const std::string& to)
+	{
+		for (std::size_t at = text.find(from); at != std::string::npos; at = text.find(from, at + to.size()))
+			text.replace(at, from.size(), to);
+	}
+
+	// 그래프가 선언하는 텍스처 슬롯(TextureSample 슬롯, 저장소 노드의 슬롯 핀). 슬롯 k는 graphSamplerK(s_k)도 차지한다.
+	std::array<bool, GraphTextureSlotCount> GraphTextureSlotsInUse(const Graph& graph)
+	{
+		std::array<bool, GraphTextureSlotCount> slots{};
+		for (const auto& node : graph.GetNodes())
+		{
+			if (const auto* definition = ShaderNodeLibrary::Get().Find(node.Type))
+				for (const auto& key : definition->TextureSlotPins)
+					if (const int slot = LibraryTextureSlot(node, *definition, key); slot >= 0) slots[slot] = true;
+			if (node.Type != "Shader.TextureSample") continue;
+			if (const int slot = GraphTextureSlot(node); slot >= 0) slots[slot] = true;
+		}
+		return slots;
+	}
+
+	// Shader.Sampler 노드 설정. 저장값이 없으면 스키마 기본값(GraphRegistry: filter 1, wrap 0, maxAnisotropy 8)을 쓴다. 범위 밖이면 nullopt.
+	std::optional<SamplerDesc> GraphSamplerDesc(const GraphNode& node)
+	{
+		const auto read = [&](const char* key, std::int64_t fallback, std::int64_t minimum, std::int64_t maximum) -> std::optional<std::int64_t>
+		{
+			const auto value = node.InputValues.find(key);
+			if (value == node.InputValues.end()) return fallback;
+			const auto* number = std::get_if<std::int64_t>(&value->second);
+			if (!number || *number < minimum || *number > maximum) return std::nullopt;
+			return *number;
+		};
+		const auto filter = read("filter", 1, 0, 2);
+		const auto wrapU = read("wrapU", 0, 0, 4);
+		const auto wrapV = read("wrapV", 0, 0, 4);
+		const auto anisotropy = read("maxAnisotropy", 8, 1, 16);
+		if (!filter || !wrapU || !wrapV || !anisotropy) return std::nullopt;
+
+		SamplerDesc desc;
+		desc.MinFilter = desc.MagFilter = desc.MipFilter = static_cast<ESamplerFilter>(*filter);
+		desc.AddressU = static_cast<ESamplerAddressMode>(*wrapU);
+		desc.AddressV = static_cast<ESamplerAddressMode>(*wrapV);
+		desc.AddressW = ESamplerAddressMode::Wrap;
+		desc.MaxAnisotropy = desc.MinFilter == ESamplerFilter::Anisotropic ? static_cast<uint32>(*anisotropy) : 1u;
+		return desc;
+	}
+
+	// TextureSample에 연결된 Shader.Sampler 노드의 레지스터 배정. s0(재질 기본·지형 샘플러)과 그래프가 쓰는 슬롯 k의 s_k는 비워 두고
+	// 남은 번호를 작은 것부터 쓴다. 그래서 Sampler 노드가 없는 그래프의 HLSL·바인딩은 바뀌지 않는다.
+	struct GraphSamplerPlan
+	{
+		std::vector<std::pair<GraphNodeId, uint32>> NodeRegisters;
+		std::vector<MaterialSamplerDescriptor> Samplers; // 레지스터마다 하나
+		GraphNodeId InvalidNode = 0;  // 설정 값이 범위 밖
+		GraphNodeId OverflowNode = 0; // 남은 레지스터가 없음
+
+		std::optional<uint32> Find(GraphNodeId node) const
+		{
+			for (const auto& [id, reg] : NodeRegisters)
+				if (id == node) return reg;
+			return std::nullopt;
+		}
+	};
+
+	std::string GraphNodeSamplerName(uint32 reg) { return "graphNodeSampler" + std::to_string(reg); }
+
+	GraphSamplerPlan BuildGraphSamplerPlan(const Graph& graph)
+	{
+		GraphSamplerPlan plan;
+		auto taken = GraphTextureSlotsInUse(graph);
+		taken[0] = true;
+		const auto links = graph.GetLinks();
+		for (const auto& node : graph.GetNodes())
+		{
+			if (node.Type != "Shader.Sampler") continue;
+			const bool used = std::any_of(links.begin(), links.end(), [&](const GraphLink& link)
+			{
+				const auto* target = link.From.Node == node.Id ? graph.FindNode(link.To.Node) : nullptr;
+				return target && target->Type == "Shader.TextureSample" && link.To.Pin == "sampler";
+			});
+			if (!used) continue;
+
+			const auto desc = GraphSamplerDesc(node);
+			if (!desc)
+			{
+				if (!plan.InvalidNode) plan.InvalidNode = node.Id;
+				continue;
+			}
+			const auto same = std::find_if(plan.Samplers.begin(), plan.Samplers.end(),
+				[&](const MaterialSamplerDescriptor& sampler) { return sampler.Desc == *desc; });
+			if (same != plan.Samplers.end())
+			{
+				plan.NodeRegisters.emplace_back(node.Id, same->Register);
+				continue;
+			}
+			const auto free = std::find(taken.begin(), taken.end(), false);
+			if (free == taken.end())
+			{
+				if (!plan.OverflowNode) plan.OverflowNode = node.Id;
+				continue;
+			}
+			*free = true;
+			const uint32 reg = static_cast<uint32>(free - taken.begin());
+			plan.Samplers.push_back({ reg, *desc, node.Id });
+			plan.NodeRegisters.emplace_back(node.Id, reg);
+		}
+		return plan;
+	}
+
+	// TextureSample.sampler에 연결된 Shader.Sampler 노드(없으면 0: 슬롯의 재질 샘플러)
+	GraphNodeId LinkedSamplerNode(const Graph& graph, GraphNodeId textureSample)
+	{
+		for (const auto& link : graph.GetLinks())
+			if (link.To.Node == textureSample && link.To.Pin == "sampler") return link.From.Node;
+		return 0;
+	}
+
+	// 식이 슬롯 0(diffuseMap)을 직접 샘플하는지. 그러면 머티리얼 기본 diffuse 곱을 생략한다.
+	bool SamplesGraphTexture0(const std::string& expression)
+	{
+		for (const char* call : { "SampleGraphTexture0(", "SampleGraphTextureLevel0(", "SampleGraphTextureGrad0(",
+			"SampleGraphTexture0S(", "SampleGraphTextureLevel0S(", "SampleGraphTextureGrad0S(" })
+			if (expression.find(call) != std::string::npos) return true;
+		return false;
+	}
+
 	std::string BuildGraphTextureHlsl(const Graph& graph, bool declareDiffuse = false)
 	{
 		std::array<bool, GraphTextureSlotCount> slots{};
 		std::array<bool, GraphTextureSlotCount> normalSlots{};
+		std::array<unsigned, GraphTextureSlotCount> modes{}; // 슬롯별로 쓰인 샘플 방식(1 << mode). 방식 0 함수는 늘 넣는다.
+		std::array<unsigned, GraphTextureSlotCount> samplerModes{}; // Shader.Sampler를 연결한 샘플의 방식(샘플러를 인자로 받는 함수)
 		const auto links = graph.GetLinks();
 		for (const auto& node : graph.GetNodes())
 		{
+			// 저장소 노드가 텍스처 슬롯을 직접 읽으면(예: ParallaxUV 높이) 그 슬롯 텍스처를 선언한다.
+			if (const auto* definition = ShaderNodeLibrary::Get().Find(node.Type))
+				for (const auto& key : definition->TextureSlotPins)
+					if (const int slot = LibraryTextureSlot(node, *definition, key); slot >= 0) slots[slot] = true;
 			if (node.Type != "Shader.TextureSample") continue;
 			const int slot = GraphTextureSlot(node);
 			if (slot < 0) continue;
 			slots[slot] = true;
+			const int mode = GraphTextureMode(node);
+			if (LinkedSamplerNode(graph, node.Id) != 0)
+				samplerModes[slot] |= 1u << std::max(mode, 0);
+			else if (mode > 0)
+				modes[slot] |= 1u << mode;
 			normalSlots[slot] |= std::any_of(links.begin(), links.end(), [&](const GraphLink& link)
 			{
 				return link.From.Node == node.Id && link.From.Pin == "normal";
@@ -167,26 +330,52 @@ namespace
 		if (std::any_of(normalSlots.begin(), normalSlots.end(), [](bool used) { return used; }))
 			out << "#include \"shading_flags.hlsli\"\n#include \"normalMapDecode.hlsli\"\n";
 		if (declareDiffuse || slots[0]) out << DiffuseTextureDeclaration;
+		for (const auto& sampler : BuildGraphSamplerPlan(graph).Samplers)
+			out << "SamplerState " << GraphNodeSamplerName(sampler.Register) << " : register(s" << sampler.Register << ", space1);\n";
 		for (int slot = 0; slot < GraphTextureSlotCount; ++slot)
 		{
 			if (!slots[slot]) continue;
-			const auto suffix = std::to_string(slot);
-			const auto texture = slot == 0 ? "diffuseMap" : "graphTexture" + suffix;
-			const auto sampler = slot == 0 ? "materialSampler" : "graphSampler" + suffix;
+			const auto texture = GraphTextureName(slot);
+			const auto sampler = GraphSamplerName(slot);
 			if (slot != 0)
 			{
 				out << "Texture2D " << texture << " : register(t" << slot << ", space1);\n";
 				out << "SamplerState " << sampler << " : register(s" << slot << ", space1);\n";
 			}
-			out << "float4 SampleGraphTexture" << slot << "(float2 uv)\n{\n"
-				<< "\tif ((gMaterial.materialFlags & " << MaterialTextureFlag(static_cast<uint32>(slot)) << "u) == 0u) return float4(1, 1, 1, 1);\n"
-				<< "\treturn " << texture << ".Sample(" << sampler << ", uv);\n}\n";
-			if (normalSlots[slot])
+			// 방식별 함수 이름 접미사·매개변수·샘플 호출. 방식 0의 출력은 방식 추가 전과 같다.
+			// Shader.Sampler를 연결한 샘플은 이름 끝에 S를 붙이고 샘플러를 첫 인자로 받는 함수를 쓴다.
+			const auto emit = [&](const char* suffix, const char* tail, const std::string& params, const std::string& call)
 			{
-				out << "float3 SampleGraphTextureNormal" << slot << "(float2 uv)\n{\n"
-					<< "\tif ((gMaterial.materialFlags & " << MaterialTextureFlag(static_cast<uint32>(slot)) << "u) == 0u) return float3(0, 0, 1);\n"
-					<< "\treturn DecodeTangentNormal(" << texture << ".Sample(" << sampler << ", uv).xyz, "
-					<< "IsBC5MaterialTexture(gMaterial.materialFlags, " << slot << "u));\n}\n";
+				out << "float4 SampleGraphTexture" << suffix << slot << tail << "(" << params << ")\n{\n"
+					<< "\tif ((gMaterial.materialFlags & " << MaterialTextureFlag(static_cast<uint32>(slot)) << "u) == 0u) return float4(1, 1, 1, 1);\n"
+					<< "\treturn " << texture << call << ";\n}\n";
+				if (normalSlots[slot])
+				{
+					out << "float3 SampleGraphTextureNormal" << suffix << slot << tail << "(" << params << ")\n{\n"
+						<< "\tif ((gMaterial.materialFlags & " << MaterialTextureFlag(static_cast<uint32>(slot)) << "u) == 0u) return float3(0, 0, 1);\n"
+						<< "\treturn DecodeTangentNormal(" << texture << call << ".xyz, "
+						<< "IsBC5MaterialTexture(gMaterial.materialFlags, " << slot << "u));\n}\n";
+				}
+			};
+			const struct { const char* Suffix; const char* Params; const char* Call; } variants[] = {
+				{ "", "float2 uv", ".Sample({s}, uv)" },
+				{ "Level", "float2 uv, float lod", ".SampleLevel({s}, uv, lod)" },
+				{ "Grad", "float2 uv, float2 uvDx, float2 uvDy", ".SampleGrad({s}, uv, uvDx, uvDy)" } };
+			for (unsigned mode = 0; mode < 3; ++mode)
+			{
+				const auto& variant = variants[mode];
+				std::string call = variant.Call;
+				if (mode == 0 || (modes[slot] & (1u << mode)) != 0)
+				{
+					std::string slotCall = call;
+					ReplaceAll(slotCall, "{s}", sampler);
+					emit(variant.Suffix, "", variant.Params, slotCall);
+				}
+				if ((samplerModes[slot] & (1u << mode)) != 0)
+				{
+					ReplaceAll(call, "{s}", "s");
+					emit(variant.Suffix, "S", std::string("SamplerState s, ") + variant.Params, call);
+				}
 			}
 		}
 		return out.str();
@@ -197,6 +386,61 @@ namespace
 		Vertex,
 		Pixel
 	};
+
+	// 그래프에 있는 저장소 노드의 #include와 함수 정의. 타입 이름 순으로 한 번씩 넣는다. 정점 단계에는 픽셀 전용 노드를 넣지 않는다.
+	std::string BuildGraphNodeHlsl(const Graph& graph, EShaderStage stage)
+	{
+		std::vector<std::string> types;
+		for (const auto& node : graph.GetNodes())
+			if (std::find(types.begin(), types.end(), node.Type) == types.end()) types.push_back(node.Type);
+		std::sort(types.begin(), types.end());
+
+		std::string includes;
+		std::string functions;
+		std::vector<std::string> included;
+		for (const auto& type : types)
+		{
+			const auto* definition = ShaderNodeLibrary::Get().Find(type);
+			if (!definition || (definition->PixelOnly && stage == EShaderStage::Vertex)) continue;
+			for (const auto& file : definition->Includes)
+			{
+				if (std::find(included.begin(), included.end(), file) != included.end()) continue;
+				included.push_back(file);
+				includes += "#include \"" + file + "\"\n";
+			}
+			if (!definition->Functions.empty()) functions += definition->Functions + "\n";
+		}
+		return includes + functions;
+	}
+
+	// Hoist 노드 출력을 main 앞부분에서 한 번 계산하는 지역 변수(이름, 선언문). 같은 출력을 여러 곳에서 써도 반복문을 한 번만 돈다.
+	thread_local std::vector<std::pair<std::string, std::string>> t_HoistedLocals;
+
+	struct HoistScope
+	{
+		HoistScope() { t_HoistedLocals.clear(); }
+		~HoistScope() { t_HoistedLocals.clear(); }
+	};
+
+	std::string HoistedLocalsHlsl()
+	{
+		std::string out;
+		for (const auto& [name, declaration] : t_HoistedLocals) out += declaration;
+		return out;
+	}
+
+	const char* HlslTypeForPin(EGraphPinType type)
+	{
+		switch (type)
+		{
+		case EGraphPinType::Bool: return "bool";
+		case EGraphPinType::Int: return "int";
+		case EGraphPinType::Float2: return "float2";
+		case EGraphPinType::Float3: return "float3";
+		case EGraphPinType::Float4: return "float4";
+		default: return "float";
+		}
+	}
 
 	bool HasInputLink(const Graph& graph, GraphNodeId nodeId, const std::string& pinName)
 	{
@@ -221,60 +465,16 @@ namespace
 			"float3 N = normalize(mul(tangentSpaceNormal, TBN));";
 	}
 
-	// 비주얼 스크립트와 공용인 순수 노드의 HLSL 식. {핀 키}는 그 입력의 식으로 바뀌고(괄호로 감싼다) 결과 핀은 "result" 하나다.
-	// 불은 머티리얼 매개변수(uint)도 받으므로 bool()로 바꿔 쓴다. CPU 실행은 잘못된 입력(0으로 나누기, 음수 제곱근 등)에서 오류로 멈추지만
-	// 셰이더는 HLSL 규칙대로 NaN·무한대·정의되지 않은 정수 값을 낸다.
-	const std::unordered_map<std::string, std::string>& ShaderExpressions()
-	{
-		static const std::unordered_map<std::string, std::string> expressions{
-			{ "Core.Bool", "{value}" }, { "Core.Int", "{value}" },
-			{ "Logic.And", "bool({a}) && bool({b})" }, { "Logic.Or", "bool({a}) || bool({b})" },
-			{ "Logic.Xor", "bool({a}) != bool({b})" }, { "Logic.Not", "!bool({value})" },
-			{ "Logic.SelectFloat", "bool({condition}) ? {true} : {false}" },
-			{ "Math.GreaterFloat", "{a} > {b}" }, { "Math.LessFloat", "{a} < {b}" },
-			{ "Math.GreaterOrEqualFloat", "{a} >= {b}" }, { "Math.LessOrEqualFloat", "{a} <= {b}" },
-			{ "Math.EqualFloat", "{a} == {b}" }, { "Math.NotEqualFloat", "{a} != {b}" },
-			{ "Math.NearlyEqualFloat", "abs({a} - {b}) <= {tolerance}" },
-			{ "Math.NegateFloat", "-{value}" }, { "Math.SqrtFloat", "sqrt({value})" }, { "Math.ExpFloat", "exp({value})" },
-			{ "Math.LogFloat", "log({value})" }, { "Math.Log2Float", "log2({value})" }, { "Math.FloorFloat", "floor({value})" },
-			{ "Math.CeilFloat", "ceil({value})" }, { "Math.TruncFloat", "trunc({value})" }, { "Math.FractFloat", "frac({value})" },
-			{ "Math.RoundFloat", "sign({value}) * floor(abs({value}) + 0.5f)" }, // std::round처럼 0.5는 0에서 멀어지는 쪽
-			{ "Math.SignFloat", "float(sign({value}))" },
-			{ "Math.TanFloat", "tan({value})" }, { "Math.AtanFloat", "atan({value})" }, { "Math.AsinFloat", "asin({value})" },
-			{ "Math.AcosFloat", "acos({value})" }, { "Math.Atan2Float", "atan2({y}, {x})" },
-			{ "Math.RadiansFloat", "radians({degrees})" }, { "Math.DegreesFloat", "degrees({radians})" },
-			{ "Math.SinDeg", "sin(radians({deg}))" }, { "Math.CosDeg", "cos(radians({deg}))" },
-			{ "Math.RemainderFloat", "fmod({a}, {b})" }, { "Math.PiFloat", "3.14159265f" },
-			{ "Math.InverseLerpFloat", "({value} - {a}) / ({b} - {a})" },
-			{ "Math.RemapFloat", "lerp({outMin}, {outMax}, ({value} - {inMin}) / ({inMax} - {inMin}))" },
-			{ "Math.AddInt", "{a} + {b}" }, { "Math.SubtractInt", "{a} - {b}" }, { "Math.MultiplyInt", "{a} * {b}" },
-			{ "Math.DivideInt", "{a} / {b}" }, { "Math.RemainderInt", "{a} % {b}" },
-			{ "Math.MinInt", "min({a}, {b})" }, { "Math.MaxInt", "max({a}, {b})" },
-			{ "Math.ClampInt", "clamp({value}, {minimum}, {maximum})" }, { "Math.NegateInt", "-{value}" },
-			{ "Math.AbsInt", "abs({value})" }, { "Math.IntToFloat", "float({value})" }, { "Math.FloatToInt", "int({value})" },
-			{ "Math.EqualInt", "{a} == {b}" }, { "Math.NotEqualInt", "{a} != {b}" }, { "Math.GreaterInt", "{a} > {b}" },
-			{ "Math.LessInt", "{a} < {b}" }, { "Math.GreaterOrEqualInt", "{a} >= {b}" }, { "Math.LessOrEqualInt", "{a} <= {b}" },
-			{ "Math.MakeFloat2", "float2({x}, {y})" }, { "Math.ScaleFloat2", "{value} * {scale}" },
-			{ "Math.LengthFloat2", "length({value})" }, { "Math.LengthFloat3", "length({value})" },
-			{ "Math.LengthFloat4", "length({value})" }, { "Math.DistanceFloat2", "distance({a}, {b})" },
-			{ "Math.DistanceFloat3", "distance({a}, {b})" }, { "Math.DistanceFloat4", "distance({a}, {b})" },
-			{ "Math.XFloat2", "{value}.x" }, { "Math.YFloat2", "{value}.y" },
-			{ "Math.XFloat3", "{value}.x" }, { "Math.YFloat3", "{value}.y" }, { "Math.ZFloat3", "{value}.z" },
-			{ "Math.XFloat4", "{value}.x" }, { "Math.YFloat4", "{value}.y" }, { "Math.ZFloat4", "{value}.z" },
-			{ "Math.WFloat4", "{value}.w" }, { "Math.CrossFloat3", "cross({a}, {b})" },
-		};
-		return expressions;
-	}
-
 	bool IsSupportedShaderNode(const std::string& type)
 	{
 		if (type.rfind("Variable.Get.", 0) == 0 && type.size() > 13)
 			return true;
-		if (ShaderExpressions().contains(type))
+		if (ShaderNodeLibrary::Get().Find(type))
 			return true;
 
 		static const std::unordered_set<std::string> supported{
-			"Shader.ColorOutput", "Shader.MaterialOutput", "Shader.TextureSample",
+			"Shader.ColorOutput", "Shader.MaterialOutput", "Shader.SurfaceOutput", "Shader.VertexOutput", "Shader.DisplacementOutput",
+			"Shader.TextureSample", "Shader.Sampler",
 			"Shader.ScreenUV", "Shader.SceneColor",
 			"Shader.TexCoord0", "Shader.TexCoord1",
 			"Shader.Time", "Shader.InstanceCustomData", "Shader.WorldPosition", "Shader.WorldNormal", "Shader.ViewDirection", "Shader.Fresnel",
@@ -297,33 +497,105 @@ namespace
 		return supported.contains(type);
 	}
 
-	GraphDiagnostic ValidateShaderGraph(
-		const Graph& graph, const GraphRegistry& registry, const GraphNode*& outOutputNode)
+	// 출력 노드의 active 값(연결 불가 bool). 저장값이 없으면 켜진 것으로 본다(기존 그래프 호환).
+	bool IsActiveOutput(const GraphNode& node)
 	{
-		outOutputNode = nullptr;
+		const auto value = node.InputValues.find("active");
+		const auto* active = value == node.InputValues.end() ? nullptr : std::get_if<bool>(&value->second);
+		return !active || *active;
+	}
+
+	// 용도별 활성 출력. 용도별 출력(Surface·Vertex·Displacement)의 핀 이름은 서로 겹치지 않고, MaterialOutput은 Surface+Vertex를 합친 것이다.
+	struct ShaderOutputs
+	{
+		const GraphNode* Color = nullptr;
+		const GraphNode* Material = nullptr;
+		const GraphNode* Surface = nullptr;
+		const GraphNode* Vertex = nullptr;
+		const GraphNode* Displacement = nullptr;
+
+		bool IsMaterial() const { return Color == nullptr; }
+
+		// 핀을 가진 활성 출력 노드. 없으면 nullptr(그 용도의 출력이 없음).
+		const GraphNode* Owner(const GraphRegistry& registry, const std::string& pin) const
+		{
+			for (const auto* node : { Color, Material, Surface, Vertex, Displacement })
+				if (node && registry.FindPin(node->Type, pin)) return node;
+			return nullptr;
+		}
+
+		bool Linked(const Graph& graph, const GraphRegistry& registry, const std::string& pin) const
+		{
+			const auto* owner = Owner(registry, pin);
+			return owner && HasInputLink(graph, owner->Id, pin);
+		}
+	};
+
+	GraphDiagnostic ValidateShaderGraph(const Graph& graph, const GraphRegistry& registry, ShaderOutputs& outOutputs)
+	{
+		outOutputs = {};
 		if (graph.GetDomain() != EGraphDomain::Shader)
 			return { EGraphError::UnsupportedDomain, 0, {}, 0, "GRAPH_ERROR_SHADER_DOMAIN_REQUIRED" };
 
 		const auto diagnostics = graph.Validate(registry);
 		if (!diagnostics.empty()) return diagnostics.front();
 
+		struct OutputKind { const char* Type; const GraphNode** Slot; int Count = 0; const GraphNode* Last = nullptr; };
+		OutputKind kinds[] = {
+			{ "Shader.ColorOutput", &outOutputs.Color }, { "Shader.MaterialOutput", &outOutputs.Material },
+			{ "Shader.SurfaceOutput", &outOutputs.Surface }, { "Shader.VertexOutput", &outOutputs.Vertex },
+			{ "Shader.DisplacementOutput", &outOutputs.Displacement } };
 		for (const auto& node : graph.GetNodes())
 		{
 			if (!IsSupportedShaderNode(node.Type))
 				return { EGraphError::UnsupportedCompilation, node.Id, {}, 0, "GRAPH_ERROR_SHADER_UNSUPPORTED_NODE" };
 
-			if (node.Type == "Shader.ColorOutput" || node.Type == "Shader.MaterialOutput")
+			for (auto& kind : kinds)
 			{
-				if (outOutputNode)
-					return { EGraphError::InvalidDocument, node.Id, {}, 0, "GRAPH_ERROR_SHADER_SINGLE_OUTPUT" };
-				outOutputNode = &node;
+				if (node.Type != kind.Type) continue;
+				++kind.Count;
+				kind.Last = &node;
+				if (!IsActiveOutput(node)) continue;
+				if (*kind.Slot)
+					return { EGraphError::InvalidDocument, node.Id, "active", 0, "GRAPH_ERROR_SHADER_MULTIPLE_ACTIVE_OUTPUTS" };
+				*kind.Slot = &node;
 			}
 		}
+		// Shader.Sampler 설정 범위와 레지스터 수(s0-s7)
+		if (const auto plan = BuildGraphSamplerPlan(graph); plan.InvalidNode)
+			return { EGraphError::InvalidDefault, plan.InvalidNode, {}, 0, "GRAPH_ERROR_SHADER_SAMPLER_SETTING" };
+		else if (plan.OverflowNode)
+			return { EGraphError::InvalidDocument, plan.OverflowNode, {}, 0, "GRAPH_ERROR_SHADER_SAMPLER_LIMIT" };
 
-		if (!outOutputNode)
+		// 같은 용도의 출력이 하나뿐이면 active를 꺼도 그 노드를 쓴다.
+		for (auto& kind : kinds)
+			if (!*kind.Slot && kind.Count == 1) *kind.Slot = kind.Last;
+
+		const auto& out = outOutputs;
+		const bool anyMaterial = out.Material || out.Surface || out.Vertex || out.Displacement;
+		if (!out.Color && !anyMaterial)
 			return { EGraphError::InvalidDocument, 0, {}, 0, "GRAPH_ERROR_SHADER_SINGLE_OUTPUT" };
-
+		// 색상 출력은 머티리얼 출력과 함께 쓸 수 없고, MaterialOutput은 같은 핀을 가진 Surface·Vertex 출력과 함께 쓸 수 없다.
+		if (out.Color && anyMaterial)
+			return { EGraphError::InvalidDocument, out.Color->Id, {}, 0, "GRAPH_ERROR_SHADER_OUTPUT_CONFLICT" };
+		if (out.Material && (out.Surface || out.Vertex))
+			return { EGraphError::InvalidDocument, out.Material->Id, {}, 0, "GRAPH_ERROR_SHADER_OUTPUT_CONFLICT" };
 		return {};
+	}
+
+	GraphDiagnostic ResolveInputExpression(
+		const Graph& graph, const GraphRegistry& registry,
+		GraphPinReference inputPin, EGraphPinType expectedType, EShaderStage stage,
+		std::vector<GraphPinReference>& callStack, std::string& outExpression);
+
+	// 출력 핀이 연결돼 있으면 그 식으로 바꾼다. 연결이 없으면 expression(기본 식)을 그대로 둔다.
+	GraphDiagnostic ResolveLinkedOutput(const Graph& graph, const GraphRegistry& registry, const ShaderOutputs& outputs,
+		const char* pin, EGraphPinType type, EShaderStage stage, std::vector<GraphPinReference>& callStack, std::string& expression,
+		bool* outLinked = nullptr)
+	{
+		if (!outputs.Linked(graph, registry, pin)) return {};
+		if (outLinked) *outLinked = true;
+		return ResolveInputExpression(graph, registry, { outputs.Owner(registry, pin)->Id, pin }, type, stage, callStack, expression);
 	}
 
 	GraphDiagnostic ResolveProducerOutput(
@@ -572,7 +844,36 @@ namespace
 				if (!result.Succeeded()) return result;
 			}
 
-			const std::string sampleCall = "SampleGraphTexture" + std::to_string(slot) + "(" + uv + ")";
+			const int mode = GraphTextureMode(*producer);
+			if (mode < 0)
+				return { EGraphError::InvalidDefault, producer->Id, "mode", 0, "GRAPH_ERROR_SHADER_TEXTURE_SAMPLE_MODE" };
+			// 방식 1·2는 LOD 또는 UV 미분을 직접 받는다(POM으로 바뀐 UV, 화면 미분이 없는 반복문 안).
+			std::string arguments = uv;
+			if (mode == 1)
+			{
+				std::string lod;
+				if (auto result = resolvePin("lod", EGraphPinType::Float, lod); !result.Succeeded()) return result;
+				arguments += ", " + lod;
+			}
+			else if (mode == 2)
+			{
+				std::string uvDx, uvDy;
+				if (auto result = resolvePin("ddx", EGraphPinType::Float2, uvDx); !result.Succeeded()) return result;
+				if (auto result = resolvePin("ddy", EGraphPinType::Float2, uvDy); !result.Succeeded()) return result;
+				arguments += ", " + uvDx + ", " + uvDy;
+			}
+			const char* modeSuffix = mode == 1 ? "Level" : mode == 2 ? "Grad" : "";
+			// Shader.Sampler가 연결되면 그 노드에 배정한 레지스터의 샘플러를 첫 인자로 넘기는 S 함수를 부른다.
+			std::string samplerSuffix;
+			if (const GraphNodeId samplerNode = LinkedSamplerNode(graph, producer->Id); samplerNode != 0)
+			{
+				const auto reg = BuildGraphSamplerPlan(graph).Find(samplerNode);
+				if (!reg)
+					return { EGraphError::InvalidDocument, samplerNode, "sampler", 0, "GRAPH_ERROR_SHADER_SAMPLER_LIMIT" };
+				samplerSuffix = "S";
+				arguments = GraphNodeSamplerName(*reg) + ", " + arguments;
+			}
+			const std::string sampleCall = "SampleGraphTexture" + std::string(modeSuffix) + std::to_string(slot) + samplerSuffix + "(" + arguments + ")";
 			if (outputPin.Pin == "rgba")
 			{
 				if (expectedType != EGraphPinType::Float4)
@@ -589,7 +890,7 @@ namespace
 			{
 				if (expectedType != EGraphPinType::Float3)
 					return { EGraphError::UnsupportedCompilation, outputPin.Node, outputPin.Pin, 0, "GRAPH_ERROR_SHADER_UNSUPPORTED_NODE" };
-				outExpression = "SampleGraphTextureNormal" + std::to_string(slot) + "(" + uv + ")";
+				outExpression = "SampleGraphTextureNormal" + std::string(modeSuffix) + std::to_string(slot) + samplerSuffix + "(" + arguments + ")";
 			}
 			else if (outputPin.Pin == "r")
 			{
@@ -693,27 +994,61 @@ namespace
 			return {};
 		}
 
-		// 비주얼 스크립트와 공용인 순수 노드: 표의 식에 입력 식을 끼워 넣는다.
-		if (const auto expression = ShaderExpressions().find(type); expression != ShaderExpressions().end())
+		// 셰이더 노드 저장소(엔진 기본 식·플러그인 노드): 출력 핀의 식 템플릿에 입력 식을 끼워 넣는다.
+		if (const auto* definition = ShaderNodeLibrary::Get().Find(type))
 		{
-			if (outputPin.Pin != "result")
+			const auto output = std::find_if(definition->Outputs.begin(), definition->Outputs.end(),
+				[&](const auto& item) { return item.first == outputPin.Pin; });
+			const auto* schema = registry.Find(type);
+			if (output == definition->Outputs.end() || !schema)
 				return { EGraphError::UnsupportedCompilation, outputPin.Node, outputPin.Pin, 0, "GRAPH_ERROR_SHADER_UNSUPPORTED_NODE" };
-			std::string text = expression->second;
-			for (const auto& pin : registry.Find(type)->Pins)
+			if (definition->PixelOnly && stage == EShaderStage::Vertex)
+				return { EGraphError::UnsupportedCompilation, producer->Id, outputPin.Pin, 0, "GRAPH_ERROR_SHADER_NODE_PIXEL_ONLY" };
+
+			const std::string hoistName = "graphNode" + std::to_string(producer->Id) + "_" + outputPin.Pin;
+			if (definition->Hoist && std::any_of(t_HoistedLocals.begin(), t_HoistedLocals.end(),
+				[&](const auto& local) { return local.first == hoistName; }))
+			{
+				outExpression = hoistName;
+				return {};
+			}
+
+			std::string text = output->second;
+			for (const auto& key : definition->TextureSlotPins)
+			{
+				const int slot = LibraryTextureSlot(*producer, *definition, key);
+				if (slot < 0)
+					return { EGraphError::InvalidDefault, producer->Id, key, 0, "GRAPH_ERROR_SHADER_TEXTURE_SLOT_RANGE" };
+				ReplaceAll(text, "{" + key + ".texture}", GraphTextureName(slot));
+				ReplaceAll(text, "{" + key + ".sampler}", GraphSamplerName(slot));
+				ReplaceAll(text, "{" + key + ".index}", std::to_string(slot));
+				ReplaceAll(text, "{" + key + ".bound}",
+					"((gMaterial.materialFlags & " + std::to_string(MaterialTextureFlag(static_cast<uint32>(slot))) + "u) != 0u)");
+			}
+			for (const auto& pin : schema->Pins)
 			{
 				if (pin.Direction != EGraphPinDirection::Input) continue;
 				const std::string placeholder = "{" + pin.Key + "}";
 				if (text.find(placeholder) == std::string::npos) continue;
 				std::string input;
-				const auto res = ResolveInputExpression(graph, registry, { outputPin.Node, pin.Key }, pin.Type, stage, callStack, input);
-				if (!res.Succeeded()) return res;
-				for (std::size_t at = text.find(placeholder); at != std::string::npos; at = text.find(placeholder, at + input.size() + 2))
-					text.replace(at, placeholder.size(), "(" + input + ")");
+				const auto fallback = std::find_if(definition->DefaultExpressions.begin(), definition->DefaultExpressions.end(),
+					[&](const auto& item) { return item.first == pin.Key; });
+				if (fallback != definition->DefaultExpressions.end() && !HasInputLink(graph, producer->Id, pin.Key))
+					input = fallback->second;
+				else if (const auto res = ResolveInputExpression(graph, registry, { outputPin.Node, pin.Key }, pin.Type, stage, callStack, input);
+					!res.Succeeded())
+					return res;
+				ReplaceAll(text, placeholder, "(" + input + ")");
 			}
-			// 표의 핀 키가 레지스트리 정의와 다르면 자리표시가 남는다(HLSL 식에는 중괄호가 없다).
+			// 템플릿의 핀 키가 스키마와 다르면 자리표시가 남는다(HLSL 식에는 중괄호가 없다).
 			if (text.find('{') != std::string::npos)
 				return { EGraphError::UnsupportedCompilation, outputPin.Node, outputPin.Pin, 0, "GRAPH_ERROR_SHADER_UNSUPPORTED_NODE" };
 			outExpression = "(" + text + ")";
+			if (definition->Hoist)
+			{
+				t_HoistedLocals.emplace_back(hoistName, std::string(HlslTypeForPin(outPinSchema->Type)) + " " + hoistName + " = " + outExpression + ";\n");
+				outExpression = hoistName;
+			}
 			return {};
 		}
 
@@ -948,17 +1283,25 @@ namespace
 	}
 
 	GraphDiagnostic ResolveShaderOutputColor(const Graph& graph, const GraphRegistry& registry,
-		const GraphNode*& outputNode, std::vector<GraphPinReference>& callStack, std::string& outColor)
+		ShaderOutputs& outputs, std::vector<GraphPinReference>& callStack, std::string& outColor)
 	{
-		const auto diagnostic = ValidateShaderGraph(graph, registry, outputNode);
+		const auto diagnostic = ValidateShaderGraph(graph, registry, outputs);
 		if (!diagnostic.Succeeded()) return diagnostic;
 
-		const char* colorPin = outputNode->Type == "Shader.MaterialOutput" ? "baseColor" : "color";
-		return ResolveInputExpression(graph, registry, { outputNode->Id, colorPin },
+		// 연결이 없으면 핀 기본값. 표면 출력이 없는 머티리얼(Vertex·Displacement만)은 흰색.
+		const char* colorPin = outputs.Color ? "color" : "baseColor";
+		const auto* owner = outputs.Owner(registry, colorPin);
+		if (!owner)
+		{
+			outColor = FormatFloat4({ 1.0f, 1.0f, 1.0f, 1.0f });
+			return {};
+		}
+		return ResolveInputExpression(graph, registry, { owner->Id, colorPin },
 			EGraphPinType::Float4, EShaderStage::Pixel, callStack, outColor);
 	}
 
-	std::string BuildShadowDepthMaterialVSHlsl(const std::string& materialConstantsBlock, const std::string& wpoExpression)
+	std::string BuildShadowDepthMaterialVSHlsl(const std::string& materialConstantsBlock, const std::string& wpoExpression,
+		const std::string& nodeHlsl, const std::string& locals)
 	{
 		return R"(#include "common.hlsli"
 
@@ -977,7 +1320,7 @@ float2 TexCoord1 : TEXCOORD1;
 #include "instanceData.hlsli"
 #include "foliageWind.hlsli"
 #include "foliageTree.hlsli"
-
+)" + nodeHlsl + R"(
 float4 main(VS_INPUT input, uint instanceId : SV_InstanceID) : SV_POSITION
 {
 const InstanceData instance = g_Instances[instanceId];
@@ -995,7 +1338,7 @@ float3 normalWorld = localNormal.x * cross(axisY, axisZ) +
 
 float determinantSign = dot(axisX, cross(axisY, axisZ)) < 0.0f ? -1.0f : 1.0f;
 float3 worldNormal = normalize(normalWorld * determinantSign);
-
+)" + locals + R"(
 // [World Position Offset (WPO) 그래프 표현식 주입]
 float3 worldPosOffset = )" + wpoExpression + R"(;
 worldPosition.xyz += worldPosOffset;
@@ -1040,6 +1383,11 @@ MaterialBufferLayout ShaderGraphCompiler::BuildMaterialBufferLayout(const Graph&
 
 	layout.TotalBufferSize = (cursor + 15u) & ~15u;
 	return layout;
+}
+
+std::vector<MaterialSamplerDescriptor> ShaderGraphCompiler::CollectSamplerDescriptors(const Graph& graph)
+{
+	return BuildGraphSamplerPlan(graph).Samplers;
 }
 
 std::vector<MaterialTextureDescriptor> ShaderGraphCompiler::CollectTextureDescriptors(const Graph& graph)
@@ -1094,6 +1442,21 @@ std::vector<MaterialTextureDescriptor> ShaderGraphCompiler::CollectTextureDescri
 		}
 	}
 
+	// 저장소 노드가 직접 읽는 슬롯(예: ParallaxUV 높이)도 바인딩 목록에 올린다. 이름은 텍스처 샘플 노드가 정한 것을 우선한다.
+	for (const auto& node : graph.GetNodes())
+	{
+		const auto* definition = ShaderNodeLibrary::Get().Find(node.Type);
+		if (!definition) continue;
+		for (const auto& key : definition->TextureSlotPins)
+		{
+			const int slot = LibraryTextureSlot(node, *definition, key);
+			if (slot < 0) continue;
+			const uint32 uSlot = static_cast<uint32>(slot);
+			if (std::none_of(descriptors.begin(), descriptors.end(), [uSlot](const MaterialTextureDescriptor& d) { return d.Slot == uSlot; }))
+				descriptors.push_back({ uSlot, GraphTextureName(slot), node.Id });
+		}
+	}
+
 	std::sort(descriptors.begin(), descriptors.end(),
 		[](const MaterialTextureDescriptor& a, const MaterialTextureDescriptor& b)
 		{
@@ -1110,10 +1473,12 @@ std::vector<MaterialTextureDescriptor> ShaderGraphCompiler::CollectTextureParame
 
 bool ShaderGraphCompiler::HasWorldPositionOffset(const Graph& graph)
 {
+	// 레지스트리 없이 부르는 빠른 판정: 활성인 정점 출력(MaterialOutput·VertexOutput) 중 하나라도 WPO가 연결돼 있는지.
 	for (const auto& node : graph.GetNodes())
 	{
-		if (node.Type == "Shader.MaterialOutput")
-			return HasInputLink(graph, node.Id, "worldPositionOffset");
+		if ((node.Type == "Shader.MaterialOutput" || node.Type == "Shader.VertexOutput") && IsActiveOutput(node) &&
+			HasInputLink(graph, node.Id, "worldPositionOffset"))
+			return true;
 	}
 	return false;
 }
@@ -1132,8 +1497,9 @@ GraphDiagnostic ShaderGraphCompiler::GenerateGBufferMaterialVS(
 GraphDiagnostic ShaderGraphCompiler::GenerateGBufferMaterialVS(
 	const Graph& graph, const GraphRegistry& registry, ShaderGraphCompiledVS& outCompiled)
 {
-	const GraphNode* outputNode = nullptr;
-	const auto diagnostic = ValidateShaderGraph(graph, registry, outputNode);
+	const HoistScope hoistScope;
+	ShaderOutputs outputs;
+	const auto diagnostic = ValidateShaderGraph(graph, registry, outputs);
 	if (!diagnostic.Succeeded()) return diagnostic;
 
 	const MaterialBufferLayout layout = BuildMaterialBufferLayout(graph);
@@ -1144,37 +1510,19 @@ GraphDiagnostic ShaderGraphCompiler::GenerateGBufferMaterialVS(
 	std::string uv0Expression = "input.TexCoord";
 	std::string uv1Expression = "input.TexCoord1";
 	bool hasWpoLink = false;
-	const auto links = graph.GetLinks();
-	const auto hasInputLink = [&](const char* pinName) {
-		return std::any_of(links.begin(), links.end(), [&](const GraphLink& link) {
-			return link.To.Node == outputNode->Id && link.To.Pin == pinName;
-		});
-	};
-
-	if (outputNode->Type == "Shader.MaterialOutput")
+	const struct { const char* Pin; EGraphPinType Type; std::string* Expression; bool* Linked; } vertexPins[] = {
+		{ "worldPositionOffset", EGraphPinType::Float3, &wpoExpression, &hasWpoLink },
+		{ "customUV0", EGraphPinType::Float2, &uv0Expression, nullptr },
+		{ "customUV1", EGraphPinType::Float2, &uv1Expression, nullptr } };
+	for (const auto& pin : vertexPins)
 	{
-		if (hasInputLink("worldPositionOffset"))
-		{
-			auto result = ResolveInputExpression(
-				graph, registry, { outputNode->Id, "worldPositionOffset" }, EGraphPinType::Float3, EShaderStage::Vertex, callStack, wpoExpression);
-			if (!result.Succeeded()) return result;
-			hasWpoLink = true;
-		}
-
-		if (hasInputLink("customUV0"))
-		{
-			auto result = ResolveInputExpression(
-				graph, registry, { outputNode->Id, "customUV0" }, EGraphPinType::Float2, EShaderStage::Vertex, callStack, uv0Expression);
-			if (!result.Succeeded()) return result;
-		}
-		if (hasInputLink("customUV1"))
-		{
-			auto result = ResolveInputExpression(
-				graph, registry, { outputNode->Id, "customUV1" }, EGraphPinType::Float2, EShaderStage::Vertex, callStack, uv1Expression);
-			if (!result.Succeeded()) return result;
-		}
+		const auto result = ResolveLinkedOutput(graph, registry, outputs, pin.Pin, pin.Type, EShaderStage::Vertex, callStack,
+			*pin.Expression, pin.Linked);
+		if (!result.Succeeded()) return result;
 	}
 
+	const std::string vertexNodeHlsl = BuildGraphNodeHlsl(graph, EShaderStage::Vertex);
+	const std::string vertexLocals = HoistedLocalsHlsl();
 	std::string source = R"(#include "common.hlsli"
 
 )" + materialConstantsBlock + R"(
@@ -1210,7 +1558,7 @@ float CardHeight : TEXCOORD10;
 #include "foliageWind.hlsli"
 #include "foliageTree.hlsli"
 #include "foliageCard.hlsli"
-
+)" + vertexNodeHlsl + R"(
 VS_OUTPUT main(VS_INPUT input, uint instanceId : SV_InstanceID)
 {
 VS_OUTPUT output;
@@ -1229,7 +1577,7 @@ float3 normalWorld = localNormal.x * cross(axisY, axisZ) +
 
 float determinantSign = dot(axisX, cross(axisY, axisZ)) < 0.0f ? -1.0f : 1.0f;
 float3 worldNormal = normalize(normalWorld * determinantSign);
-
+)" + vertexLocals + R"(
 // [World Position Offset (WPO) 그래프 표현식 주입]
 float3 worldPosOffset = )" + wpoExpression + R"(;
 worldPosition.xyz += worldPosOffset;
@@ -1256,7 +1604,7 @@ return output;
 
 	outCompiled.VertexShaderSource.swap(source);
 	if (hasWpoLink)
-		outCompiled.ShadowVertexShaderSource = BuildShadowDepthMaterialVSHlsl(materialConstantsBlock, wpoExpression);
+		outCompiled.ShadowVertexShaderSource = BuildShadowDepthMaterialVSHlsl(materialConstantsBlock, wpoExpression, vertexNodeHlsl, vertexLocals);
 	else
 		outCompiled.ShadowVertexShaderSource.clear();
 	return {};
@@ -1265,11 +1613,12 @@ return output;
 GraphDiagnostic ShaderGraphCompiler::GenerateShadowDepthMaterialVS(
 	const Graph& graph, const GraphRegistry& registry, std::string& outShadowVertexShaderSource)
 {
-	const GraphNode* outputNode = nullptr;
-	const auto diagnostic = ValidateShaderGraph(graph, registry, outputNode);
+	const HoistScope hoistScope;
+	ShaderOutputs outputs;
+	const auto diagnostic = ValidateShaderGraph(graph, registry, outputs);
 	if (!diagnostic.Succeeded()) return diagnostic;
 
-	if (outputNode->Type != "Shader.MaterialOutput" || !HasInputLink(graph, outputNode->Id, "worldPositionOffset"))
+	if (!outputs.Linked(graph, registry, "worldPositionOffset"))
 	{
 		outShadowVertexShaderSource.clear();
 		return {};
@@ -1277,13 +1626,14 @@ GraphDiagnostic ShaderGraphCompiler::GenerateShadowDepthMaterialVS(
 
 	std::vector<GraphPinReference> callStack;
 	std::string wpoExpression;
-	const auto result = ResolveInputExpression(
-		graph, registry, { outputNode->Id, "worldPositionOffset" }, EGraphPinType::Float3, EShaderStage::Vertex, callStack, wpoExpression);
+	const auto result = ResolveLinkedOutput(
+		graph, registry, outputs, "worldPositionOffset", EGraphPinType::Float3, EShaderStage::Vertex, callStack, wpoExpression);
 	if (!result.Succeeded()) return result;
 
 	const MaterialBufferLayout layout = BuildMaterialBufferLayout(graph);
 	const std::string materialConstantsBlock = BuildMaterialConstantsHlsl(layout);
-	outShadowVertexShaderSource = BuildShadowDepthMaterialVSHlsl(materialConstantsBlock, wpoExpression);
+	outShadowVertexShaderSource = BuildShadowDepthMaterialVSHlsl(materialConstantsBlock, wpoExpression,
+		BuildGraphNodeHlsl(graph, EShaderStage::Vertex), HoistedLocalsHlsl());
 	return {};
 }
 
@@ -1292,35 +1642,49 @@ bool ShaderGraphCompiler::SupportsNode(const std::string& type)
 	return IsSupportedShaderNode(type);
 }
 
+bool ShaderGraphCompiler::IsTextureSlotPin(const std::string& type, const std::string& pin)
+{
+	if (type == "Shader.TextureSample") return pin == "slot";
+	const auto* definition = ShaderNodeLibrary::Get().Find(type);
+	return definition && std::find(definition->TextureSlotPins.begin(), definition->TextureSlotPins.end(), pin) != definition->TextureSlotPins.end();
+}
+
 GraphDiagnostic ShaderGraphCompiler::GenerateColorHlsl(
 	const Graph& graph, const GraphRegistry& registry, std::string& outSource)
 {
-	const GraphNode* outputNode = nullptr;
+	const HoistScope hoistScope;
+	ShaderOutputs outputs;
 	std::string colorLiteral;
 	std::vector<GraphPinReference> callStack;
 
-	const auto diagnostic = ResolveShaderOutputColor(graph, registry, outputNode, callStack, colorLiteral);
+	const auto diagnostic = ResolveShaderOutputColor(graph, registry, outputs, callStack, colorLiteral);
 	if (!diagnostic.Succeeded()) return diagnostic;
 
+	// 지역 변수로 뺀 식도 같은 선언이 필요하므로 함께 본다.
+	const std::string locals = HoistedLocalsHlsl();
+	const std::string usedText = colorLiteral + locals;
 	std::string source;
-	if (colorLiteral.find("commonData.") != std::string::npos)
+	if (usedText.find("commonData.") != std::string::npos)
 	{
 		source += "#include \"common.hlsli\"\n";
 	}
-	if (colorLiteral.find("gMaterial.") != std::string::npos ||
-		colorLiteral.find("SampleGraphTexture") != std::string::npos)
+	if (usedText.find("gMaterial.") != std::string::npos ||
+		usedText.find("SampleGraphTexture") != std::string::npos)
 	{
 		source += BuildMaterialConstantsHlsl(BuildMaterialBufferLayout(graph));
 		source += BuildGraphTextureHlsl(graph);
 	}
-	const bool needsInput = colorLiteral.find("input.") != std::string::npos;
+	source += BuildGraphNodeHlsl(graph, EShaderStage::Pixel);
+	const bool needsInput = usedText.find("input.") != std::string::npos;
 	if (needsInput)
 	{
+		// 정점 셰이더와 연결하지 않는 미리보기·단독 컴파일용이다. 저장소 노드가 읽는 입력(Tangent·Color)도 둔다.
 		source += "struct PS_INPUT { float3 WorldPos : WORLD_POSITION; float3 Normal : NORMAL; "
-			"float2 TexCoord : TEXCOORD0; float2 TexCoord1 : TEXCOORD1; nointerpolation float4 CustomData : TEXCOORD7; };\n";
+			"float2 TexCoord : TEXCOORD0; float2 TexCoord1 : TEXCOORD1; float3 Tangent : TANGENT; float4 Color : COLOR0; "
+			"nointerpolation float4 CustomData : TEXCOORD7; };\n";
 	}
 	source += needsInput ? "float4 main(PS_INPUT input)" : "float4 main()";
-	source += " : SV_Target0\n{\n\treturn " + colorLiteral + ";\n}\n";
+	source += " : SV_Target0\n{\n" + locals + "\treturn " + colorLiteral + ";\n}\n";
 	outSource.swap(source);
 	return {};
 }
@@ -1328,11 +1692,12 @@ GraphDiagnostic ShaderGraphCompiler::GenerateColorHlsl(
 GraphDiagnostic ShaderGraphCompiler::GenerateUnlitMaterialHlsl(
 	const Graph& graph, const GraphRegistry& registry, std::string& outSource)
 {
-	const GraphNode* outputNode = nullptr;
+	const HoistScope hoistScope;
+	ShaderOutputs outputs;
 	std::string colorLiteral;
 	std::vector<GraphPinReference> callStack;
 
-	const auto diagnostic = ResolveShaderOutputColor(graph, registry, outputNode, callStack, colorLiteral);
+	const auto diagnostic = ResolveShaderOutputColor(graph, registry, outputs, callStack, colorLiteral);
 	if (!diagnostic.Succeeded()) return diagnostic;
 
 	std::string source = R"(#include "common.hlsli"
@@ -1361,11 +1726,12 @@ float4 Emission : SV_TARGET3;
 float4 Position : SV_TARGET4;
 };
 
-)" + BuildMaterialConstantsHlsl(BuildMaterialBufferLayout(graph)) + BuildGraphTextureHlsl(graph) + R"(
+)" + BuildMaterialConstantsHlsl(BuildMaterialBufferLayout(graph)) + BuildGraphTextureHlsl(graph) +
+		BuildGraphNodeHlsl(graph, EShaderStage::Pixel) + R"(
 PS_OUTPUT main(PS_INPUT input)
 {
 PS_OUTPUT output;
-output.Diffuse = )";
+)" + HoistedLocalsHlsl() + R"(output.Diffuse = )";
 
 	source += colorLiteral;
 	source += R"(;
@@ -1384,33 +1750,18 @@ return output;
 GraphDiagnostic ShaderGraphCompiler::GenerateGBufferMaterialHlsl(
 	const Graph& graph, const GraphRegistry& registry, std::string& outSource)
 {
-	const GraphNode* outputNode = nullptr;
-	std::string baseColor;
+	const HoistScope hoistScope;
+	ShaderOutputs outputs;
+	std::string baseColor = "gMaterial.baseColor";
 	std::vector<GraphPinReference> callStack;
 
-	const auto diagnostic = ValidateShaderGraph(graph, registry, outputNode);
+	const auto diagnostic = ValidateShaderGraph(graph, registry, outputs);
 	if (!diagnostic.Succeeded()) return diagnostic;
 
-	const auto links = graph.GetLinks();
-	const auto hasInputLink = [&](const std::string& pinName)
-		{
-			return std::any_of(links.begin(), links.end(), [&](const GraphLink& link)
-				{
-					return link.To.Node == outputNode->Id && link.To.Pin == pinName;
-				});
-		};
-
 	// 1. BaseColor: 링크가 있으면 노드 표현식 해결, 없으면 Fast-Path GPU 상수버퍼(gMaterial.baseColor) 참조
-	if (hasInputLink("baseColor"))
-	{
-		auto result = ResolveInputExpression(
-			graph, registry, { outputNode->Id, "baseColor" }, EGraphPinType::Float4, EShaderStage::Pixel, callStack, baseColor);
-		if (!result.Succeeded()) return result;
-	}
-	else
-	{
-		baseColor = "gMaterial.baseColor";
-	}
+	if (auto result = ResolveLinkedOutput(graph, registry, outputs, "baseColor", EGraphPinType::Float4, EShaderStage::Pixel, callStack, baseColor);
+		!result.Succeeded())
+		return result;
 
 	// 2. PBR 파라미터: 링크가 있으면 노드 표현식 해결, 없으면 gMaterial 상수버퍼 참조 (Fast-Path)
 	std::string roughness = "gMaterial.roughness";
@@ -1423,58 +1774,21 @@ GraphDiagnostic ShaderGraphCompiler::GenerateGBufferMaterialHlsl(
 	bool hasNormalLink = false;
 	bool hasOpacityMaskLink = false;
 
-	if (outputNode->Type == "Shader.MaterialOutput")
+	const struct { const char* Pin; EGraphPinType Type; std::string* Expression; bool* Linked; } surfacePins[] = {
+		{ "roughness", EGraphPinType::Float, &roughness, nullptr }, { "metallic", EGraphPinType::Float, &metallic, nullptr },
+		{ "cavity", EGraphPinType::Float, &cavity, nullptr }, { "ao", EGraphPinType::Float, &ao, nullptr },
+		{ "emissive", EGraphPinType::Float3, &emissive, nullptr }, { "normal", EGraphPinType::Float3, &normalExpr, &hasNormalLink },
+		{ "opacityMask", EGraphPinType::Float, &opacityMaskExpr, &hasOpacityMaskLink } };
+	for (const auto& pin : surfacePins)
 	{
-		if (hasInputLink("roughness"))
-		{
-			auto result = ResolveInputExpression(
-				graph, registry, { outputNode->Id, "roughness" }, EGraphPinType::Float, EShaderStage::Pixel, callStack, roughness);
-			if (!result.Succeeded()) return result;
-		}
-		if (hasInputLink("metallic"))
-		{
-			auto result = ResolveInputExpression(
-				graph, registry, { outputNode->Id, "metallic" }, EGraphPinType::Float, EShaderStage::Pixel, callStack, metallic);
-			if (!result.Succeeded()) return result;
-		}
-		if (hasInputLink("cavity"))
-		{
-			auto result = ResolveInputExpression(
-				graph, registry, { outputNode->Id, "cavity" }, EGraphPinType::Float, EShaderStage::Pixel, callStack, cavity);
-			if (!result.Succeeded()) return result;
-		}
-		if (hasInputLink("ao"))
-		{
-			auto result = ResolveInputExpression(
-				graph, registry, { outputNode->Id, "ao" }, EGraphPinType::Float, EShaderStage::Pixel, callStack, ao);
-			if (!result.Succeeded()) return result;
-		}
-		if (hasInputLink("emissive"))
-		{
-			auto result = ResolveInputExpression(
-				graph, registry, { outputNode->Id, "emissive" }, EGraphPinType::Float3, EShaderStage::Pixel, callStack, emissive);
-			if (!result.Succeeded()) return result;
-		}
-		if (hasInputLink("normal"))
-		{
-			auto result = ResolveInputExpression(
-				graph, registry, { outputNode->Id, "normal" }, EGraphPinType::Float3, EShaderStage::Pixel, callStack, normalExpr);
-			if (!result.Succeeded()) return result;
-			hasNormalLink = true;
-		}
-		if (hasInputLink("opacityMask"))
-		{
-			auto result = ResolveInputExpression(
-				graph, registry, { outputNode->Id, "opacityMask" }, EGraphPinType::Float, EShaderStage::Pixel, callStack, opacityMaskExpr);
-			if (!result.Succeeded()) return result;
-			hasOpacityMaskLink = true;
-		}
+		const auto result = ResolveLinkedOutput(graph, registry, outputs, pin.Pin, pin.Type, EShaderStage::Pixel, callStack,
+			*pin.Expression, pin.Linked);
+		if (!result.Succeeded()) return result;
 	}
 
 	const MaterialBufferLayout layout = BuildMaterialBufferLayout(graph);
 	const std::string materialConstantsBlock = BuildMaterialConstantsHlsl(layout);
-	const bool useMaterialTexture = outputNode->Type == "Shader.MaterialOutput" &&
-		baseColor.find("SampleGraphTexture0(") == std::string::npos;
+	const bool useMaterialTexture = outputs.IsMaterial() && !SamplesGraphTexture0(baseColor);
 	const char* materialDiffuseSample = useMaterialTexture
 		? "if ((gMaterial.materialFlags & FLAG_HAS_DIFFUSE_MAP) != 0u)\n{\n\tdiffuse *= diffuseMap.Sample(materialSampler, input.TexCoord);\n}\n"
 		: "";
@@ -1515,13 +1829,13 @@ float4 Emission : SV_TARGET3;
 float4 Position : SV_TARGET4;
 };
 
-)" + materialConstantsBlock + BuildGraphTextureHlsl(graph, useMaterialTexture) + R"(
+)" + materialConstantsBlock + BuildGraphTextureHlsl(graph, useMaterialTexture) + BuildGraphNodeHlsl(graph, EShaderStage::Pixel) + R"(
 PS_OUTPUT main(PS_INPUT input, bool isFrontFace : SV_IsFrontFace)
 {
 const float fade = GrassCardCombinedFade(input.DistanceFade, input.WorldPos, input.GrassRoot);
 if (IsDistanceFadeDiscarded(fade, input.Position.xy)) discard;
 input.Normal = GrassCardFacingNormal(input.Normal, input.GrassRoot, isFrontFace);
-PS_OUTPUT output;
+)" + HoistedLocalsHlsl() + R"(PS_OUTPUT output;
 float4 diffuse = ()" + baseColor + R"() * GrassCardMaterialColor(input.Color, input.GrassRoot.w);
 )" + materialDiffuseSample + opacityMaskClip + R"(
 const float alphaThreshold = input.GrassRoot.w > 0.0f ? GetAlphaDiscardThreshold(gMaterial.materialFlags) : MIN_ALPHA_DISCARD;
@@ -1561,34 +1875,19 @@ return output;
 GraphDiagnostic ShaderGraphCompiler::GenerateForwardTransparentMaterialHlsl(
 	const Graph& graph, const GraphRegistry& registry, std::string& outSource)
 {
+	const HoistScope hoistScope;
 	const ForwardTransparentScope transparentScope;
-	const GraphNode* outputNode = nullptr;
-	std::string baseColor;
+	ShaderOutputs outputs;
+	std::string baseColor = "gMaterial.baseColor";
 	std::vector<GraphPinReference> callStack;
 
-	const auto diagnostic = ValidateShaderGraph(graph, registry, outputNode);
+	const auto diagnostic = ValidateShaderGraph(graph, registry, outputs);
 	if (!diagnostic.Succeeded()) return diagnostic;
 
-	const auto links = graph.GetLinks();
-	const auto hasInputLink = [&](const std::string& pinName)
-	{
-		return std::any_of(links.begin(), links.end(), [&](const GraphLink& link)
-		{
-			return link.To.Node == outputNode->Id && link.To.Pin == pinName;
-		});
-	};
-
-	const char* colorPin = outputNode->Type == "Shader.MaterialOutput" ? "baseColor" : "color";
-	if (hasInputLink(colorPin))
-	{
-		auto result = ResolveInputExpression(
-			graph, registry, { outputNode->Id, colorPin }, EGraphPinType::Float4, EShaderStage::Pixel, callStack, baseColor);
-		if (!result.Succeeded()) return result;
-	}
-	else
-	{
-		baseColor = "gMaterial.baseColor";
-	}
+	const char* colorPin = outputs.Color ? "color" : "baseColor";
+	if (auto result = ResolveLinkedOutput(graph, registry, outputs, colorPin, EGraphPinType::Float4, EShaderStage::Pixel, callStack, baseColor);
+		!result.Succeeded())
+		return result;
 
 	std::string emissive = "gMaterial.emissiveColor";
 	std::string ao = "gMaterial.ao";
@@ -1596,40 +1895,20 @@ GraphDiagnostic ShaderGraphCompiler::GenerateForwardTransparentMaterialHlsl(
 	std::string opacityMaskExpr;
 	bool hasNormalLink = false;
 	bool hasOpacityMaskLink = false;
-	if (outputNode->Type == "Shader.MaterialOutput")
+	const struct { const char* Pin; EGraphPinType Type; std::string* Expression; bool* Linked; } surfacePins[] = {
+		{ "emissive", EGraphPinType::Float3, &emissive, nullptr }, { "ao", EGraphPinType::Float, &ao, nullptr },
+		{ "normal", EGraphPinType::Float3, &normalExpr, &hasNormalLink },
+		{ "opacityMask", EGraphPinType::Float, &opacityMaskExpr, &hasOpacityMaskLink } };
+	for (const auto& pin : surfacePins)
 	{
-		if (hasInputLink("emissive"))
-		{
-			auto result = ResolveInputExpression(
-				graph, registry, { outputNode->Id, "emissive" }, EGraphPinType::Float3, EShaderStage::Pixel, callStack, emissive);
-			if (!result.Succeeded()) return result;
-		}
-		if (hasInputLink("ao"))
-		{
-			auto result = ResolveInputExpression(
-				graph, registry, { outputNode->Id, "ao" }, EGraphPinType::Float, EShaderStage::Pixel, callStack, ao);
-			if (!result.Succeeded()) return result;
-		}
-		if (hasInputLink("normal"))
-		{
-			auto result = ResolveInputExpression(
-				graph, registry, { outputNode->Id, "normal" }, EGraphPinType::Float3, EShaderStage::Pixel, callStack, normalExpr);
-			if (!result.Succeeded()) return result;
-			hasNormalLink = true;
-		}
-		if (hasInputLink("opacityMask"))
-		{
-			auto result = ResolveInputExpression(
-				graph, registry, { outputNode->Id, "opacityMask" }, EGraphPinType::Float, EShaderStage::Pixel, callStack, opacityMaskExpr);
-			if (!result.Succeeded()) return result;
-			hasOpacityMaskLink = true;
-		}
+		const auto result = ResolveLinkedOutput(graph, registry, outputs, pin.Pin, pin.Type, EShaderStage::Pixel, callStack,
+			*pin.Expression, pin.Linked);
+		if (!result.Succeeded()) return result;
 	}
 
 	const MaterialBufferLayout layout = BuildMaterialBufferLayout(graph);
 	const std::string materialConstantsBlock = BuildMaterialConstantsHlsl(layout);
-	const bool useMaterialTexture = outputNode->Type == "Shader.MaterialOutput" &&
-		baseColor.find("SampleGraphTexture0(") == std::string::npos;
+	const bool useMaterialTexture = outputs.IsMaterial() && !SamplesGraphTexture0(baseColor);
 	const char* materialDiffuseSample = useMaterialTexture
 		? "if ((gMaterial.materialFlags & FLAG_HAS_DIFFUSE_MAP) != 0u)\n{\n\tdiffuse *= diffuseMap.Sample(materialSampler, input.TexCoord);\n}\n"
 		: "";
@@ -1667,13 +1946,13 @@ float4 SampleSceneColor(float2 uv, float2 baseScreenUV)
 	return g_SceneColor.Sample(g_SceneColorSampler, finalUV);
 }
 
-)" + materialConstantsBlock + BuildGraphTextureHlsl(graph, useMaterialTexture) + R"(
+)" + materialConstantsBlock + BuildGraphTextureHlsl(graph, useMaterialTexture) + BuildGraphNodeHlsl(graph, EShaderStage::Pixel) + R"(
 float4 main(PS_INPUT input) : SV_TARGET0
 {
 float _sceneWidth, _sceneHeight;
 g_SceneColor.GetDimensions(_sceneWidth, _sceneHeight);
 float2 screenUV = input.Position.xy / float2(max(_sceneWidth, 1.0f), max(_sceneHeight, 1.0f));
-
+)" + HoistedLocalsHlsl() + R"(
 float4 diffuse = ()" + baseColor + R"() * input.Color;
 )" + materialDiffuseSample + opacityMaskClip + R"(
 float alpha = saturate(diffuse.a);
@@ -1695,24 +1974,23 @@ return float4(litColor, alpha);
 GraphDiagnostic ShaderGraphCompiler::GenerateTerrainMaterialHlsl(
 	const Graph& graph, const GraphRegistry& registry, std::string& outSource)
 {
+	const HoistScope hoistScope;
 	const TerrainDomainScope terrainDomain;
-	const GraphNode* outputNode = nullptr;
+	ShaderOutputs outputs;
 	std::vector<GraphPinReference> callStack;
 
-	const auto diagnostic = ValidateShaderGraph(graph, registry, outputNode);
+	const auto diagnostic = ValidateShaderGraph(graph, registry, outputs);
 	if (!diagnostic.Succeeded()) return diagnostic;
 
 	// 연결된 출력 핀만 그래프 식으로 바꾸고, 나머지는 기본값을 쓴다. 정점 입력 핀은 지형 정점 셰이더가 고정이라 읽지 않는다.
-	const bool isMaterialOutput = outputNode->Type == "Shader.MaterialOutput";
-	const auto resolveIfLinked = [&](const char* pin, EGraphPinType type, std::string& expression) -> GraphDiagnostic
+	const auto resolveIfLinked = [&](const char* pin, EGraphPinType type, std::string& expression, bool* linked = nullptr)
 		{
-			if (!HasInputLink(graph, outputNode->Id, pin)) return {};
-			return ResolveInputExpression(graph, registry, { outputNode->Id, pin }, type, EShaderStage::Pixel, callStack, expression);
+			return ResolveLinkedOutput(graph, registry, outputs, pin, type, EShaderStage::Pixel, callStack, expression, linked);
 		};
 
 	// baseColor가 없으면 칠한 레이어 합성(지형의 기본 표면)
 	std::string baseColor = "TerrainBlendLayers(terrainPixel)";
-	if (auto result = resolveIfLinked(isMaterialOutput ? "baseColor" : "color", EGraphPinType::Float4, baseColor); !result.Succeeded())
+	if (auto result = resolveIfLinked(outputs.Color ? "color" : "baseColor", EGraphPinType::Float4, baseColor); !result.Succeeded())
 		return result;
 
 	std::string roughness = "gMaterial.roughness";
@@ -1722,16 +2000,12 @@ GraphDiagnostic ShaderGraphCompiler::GenerateTerrainMaterialHlsl(
 	std::string emissive = "gMaterial.emissiveColor";
 	std::string normalExpr;
 	bool hasNormalLink = false;
-	if (isMaterialOutput)
-	{
-		const struct { const char* Pin; EGraphPinType Type; std::string* Expression; } pins[] = {
-			{ "roughness", EGraphPinType::Float, &roughness }, { "metallic", EGraphPinType::Float, &metallic },
-			{ "cavity", EGraphPinType::Float, &cavity }, { "ao", EGraphPinType::Float, &ao },
-			{ "emissive", EGraphPinType::Float3, &emissive }, { "normal", EGraphPinType::Float3, &normalExpr } };
-		for (const auto& pin : pins)
-			if (auto result = resolveIfLinked(pin.Pin, pin.Type, *pin.Expression); !result.Succeeded()) return result;
-		hasNormalLink = HasInputLink(graph, outputNode->Id, "normal");
-	}
+	const struct { const char* Pin; EGraphPinType Type; std::string* Expression; bool* Linked; } pins[] = {
+		{ "roughness", EGraphPinType::Float, &roughness, nullptr }, { "metallic", EGraphPinType::Float, &metallic, nullptr },
+		{ "cavity", EGraphPinType::Float, &cavity, nullptr }, { "ao", EGraphPinType::Float, &ao, nullptr },
+		{ "emissive", EGraphPinType::Float3, &emissive, nullptr }, { "normal", EGraphPinType::Float3, &normalExpr, &hasNormalLink } };
+	for (const auto& pin : pins)
+		if (auto result = resolveIfLinked(pin.Pin, pin.Type, *pin.Expression, pin.Linked); !result.Succeeded()) return result;
 
 	const MaterialBufferLayout layout = BuildMaterialBufferLayout(graph);
 	const std::string textureBlock = BuildGraphTextureHlsl(graph, false);
@@ -1766,13 +2040,13 @@ float4 Position : SV_TARGET4;
 
 )" + BuildMaterialConstantsHlsl(layout) + textureBlock + samplerAlias + R"(#include "terrainLayers.hlsli"
 #include "terrainPuddles.hlsli"
-
+)" + BuildGraphNodeHlsl(graph, EShaderStage::Pixel) + R"(
 PS_OUTPUT main(PS_INPUT input)
 {
 PS_OUTPUT output;
 const TerrainPixel terrainPixel = TerrainBeginPixel(input.WorldPos, normalize(input.Normal), input.TexCoord);
 if (TerrainIsHole(terrainPixel)) clip(-1);
-float4 diffuse = ()" + baseColor + R"() * input.Color;
+)" + HoistedLocalsHlsl() + R"(float4 diffuse = ()" + baseColor + R"() * input.Color;
 
 )" + BuildNormalCalculationHlsl(normalExpr, hasNormalLink) + R"(
 float roughness = clamp()" + roughness + R"(, 0.04f, 1.0f);

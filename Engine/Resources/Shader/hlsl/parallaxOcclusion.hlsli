@@ -30,4 +30,24 @@ float2 TraceParallaxUV(Texture2D heightMap, SamplerState heightSampler, float2 u
 	return currentUv;
 }
 
+// 셰이더 그래프 ParallaxUV 노드용. 탄젠트 공간 시선을 정점 입력으로 만들고, 높이 텍스처가 없거나 탄젠트가 없으면 uv를 그대로 둔다.
+float2 GraphParallaxUV(bool heightBound, Texture2D heightMap, SamplerState heightSampler, float2 uv, float depthScale,
+	float3 worldPos, float3 normal, float3 tangent, float3 cameraPos)
+{
+	// 화면 미분은 분기 밖에서 구한다(분기 안 미분은 이웃 픽셀 값이 정의되지 않는다).
+	const float2 uvDx = ddx(uv);
+	const float2 uvDy = ddy(uv);
+	if (!heightBound || depthScale <= 0.0f)
+		return uv;
+	const float3 N = normalize(normal);
+	const float3 orthoTangent = tangent - dot(tangent, N) * N;
+	const float3 viewOffset = cameraPos - worldPos;
+	if (dot(orthoTangent, orthoTangent) <= 1e-6f || dot(viewOffset, viewOffset) <= 1e-6f)
+		return uv;
+	const float3 T = normalize(orthoTangent);
+	const float3 V = normalize(viewOffset);
+	const float3 viewTangent = float3(dot(V, T), dot(V, cross(N, T)), dot(V, N));
+	return TraceParallaxUV(heightMap, heightSampler, uv, uvDx, uvDy, viewTangent, depthScale);
+}
+
 #endif

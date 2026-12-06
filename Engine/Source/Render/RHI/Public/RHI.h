@@ -106,6 +106,9 @@ public:
     virtual void InvalidatePipelineBinding(const RHIPipeline* pipeline) {}
 public:
     virtual EResult BindSampler(RHISampler* sampler) BAM_PURE;
+    // 재질 샘플러 표(s0-s7, space1)의 한 칸에 텍스처 없이 샘플러만 묶는다(셰이더 그래프 Shader.Sampler 노드).
+    // 지원하지 않는 백엔드는 NotImplemented를 돌려주며, 그 칸은 슬롯 텍스처의 샘플러로 남는다.
+    virtual EResult BindMaterialSampler(RHISampler* sampler, uint32 samplerRegister) { return EResult::NotImplemented; }
 public:
     virtual EResult BindVertexBuffers(uint32 firstSlot, RHIBuffer** vertexBuffers, uint32 count);
     virtual EResult BindIndexBuffer(RHIBuffer* indexBuffer);

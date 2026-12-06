@@ -212,6 +212,10 @@ EResult MaterialInstance::Bind(uint32 slot)
 			(void)rhi->BindTexture(nullptr, s);
 	}
 
+	// 셰이더 그래프 고정 샘플러: 인스턴스가 자기 픽셀 셰이더를 가지면 자기 것, 아니면 기반 재질 셰이더의 것
+	if (IsFailure(BindGraphSamplers(m_PixelShaderHandle ? GetSamplerDescriptors() : baseMaterial->GetSamplerDescriptors())))
+		return EResult::Fail;
+
 	// 4단계: 캐시된 머티리얼 상수 버퍼 바인딩 (무할당 재사용)
 	const vector<uint8>& constantBlob = GetOrBuildConstantBufferBlob(liveTextureFlagMask);
 	return rhi->BindConstantBuffer(constantBlob.data(), static_cast<uint32>(constantBlob.size()), slot);

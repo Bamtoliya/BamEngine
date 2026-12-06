@@ -22,6 +22,8 @@ struct GraphPin
 	std::string DisplayName;
 	bool LiteralOnly = false;
 	EGraphPinAsset Asset = EGraphPinAsset::None;
+	// 기본값 없는 입력이라도 연결하지 않아도 된다(연결이 없으면 노드가 기본 동작을 한다. 예: TextureSample.sampler).
+	bool Optional = false;
 };
 
 STRUCT()

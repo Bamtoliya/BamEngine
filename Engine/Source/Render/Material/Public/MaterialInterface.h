@@ -230,6 +230,24 @@ struct ENGINE_API MaterialTextureDescriptor
 	bool operator==(const MaterialTextureDescriptor& other) const = default;
 };
 
+// 셰이더 그래프의 Shader.Sampler 노드가 정한 고정 샘플러. 재질 샘플러 표(s0-s7, space1)의 Register 칸에 묶는다.
+STRUCT()
+struct ENGINE_API MaterialSamplerDescriptor
+{
+	REFLECT_BODY()
+
+	PROPERTY()
+	uint32 Register = 0;
+
+	PROPERTY()
+	SamplerDesc Desc;
+
+	PROPERTY()
+	uint64 NodeId = 0;
+
+	bool operator==(const MaterialSamplerDescriptor& other) const = default;
+};
+
 // 셰이더 그래프에서 산출되는 동적 상수 버퍼 레이아웃 (앞 48바이트는 표준 MaterialConstants 유지)
 STRUCT()
 struct ENGINE_API MaterialBufferLayout
@@ -363,6 +381,8 @@ protected:
 	friend class MaterialInstance;
 	// texture가 없으면 슬롯을 비울 때 사용할 전체 비트 마스크를 반환한다.
 	static uint32 TextureFeatureFlags(uint32 slot, const Texture* texture);
+	// 셰이더 그래프 Shader.Sampler 노드의 고정 샘플러를 재질 샘플러 표 칸에 묶는다. 텍스처 바인딩 뒤에 불러 같은 칸을 덮는다.
+	static EResult BindGraphSamplers(const vector<MaterialSamplerDescriptor>& samplers);
 	void ApplyParameterConstants(MaterialConstants& outConstants) const;
 	std::optional<f32> FindAlphaCutoffParameter() const;
 	void ApplyCustomParametersToBlob(vector<uint8>& outBlob, const MaterialBufferLayout& layout) const;
@@ -407,6 +427,8 @@ public:
 	void SyncTextureBindings(const vector<MaterialTextureDescriptor>& descriptors);
 	const vector<MaterialTextureDescriptor>& GetTextureDescriptors() const { return m_TextureDescriptors; }
 	void SetTextureDescriptors(const vector<MaterialTextureDescriptor>& descriptors) { m_TextureDescriptors = descriptors; }
+	const vector<MaterialSamplerDescriptor>& GetSamplerDescriptors() const { return m_SamplerDescriptors; }
+	void SetSamplerDescriptors(const vector<MaterialSamplerDescriptor>& descriptors) { m_SamplerDescriptors = descriptors; }
 
 	const vector<MaterialTextureBinding>& GetTextureBindings() const { return m_TextureBindings; }
 #pragma endregion
@@ -547,6 +569,8 @@ private:
 	MaterialBufferLayout m_BufferLayout = {};
 	PROPERTY()
 	vector<MaterialTextureDescriptor> m_TextureDescriptors = {};
+	PROPERTY(ALLOW_MISSING)
+	vector<MaterialSamplerDescriptor> m_SamplerDescriptors = {};
 
 protected:
 	// 비직렬화 상수 버퍼 캐시: 드로우콜마다 동적 할당 및 파라미터 문자열 재스캔을 방지한다.

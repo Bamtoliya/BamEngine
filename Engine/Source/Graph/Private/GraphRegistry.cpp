@@ -1,5 +1,6 @@
 ﻿#include "GraphRegistry.h"
 #include "GraphValue.h"
+#include "ShaderNodeLibrary.h"
 
 namespace Engine
 {
@@ -56,7 +57,10 @@ namespace Engine
 					return invalid(pin.Key, "GRAPH_ERROR_INVALID_PIN_ASSET_DETAIL: " + pin.Key);
 				// 연결할 수 없는 문자열 입력은 HLSL로 내보내지 않는 노드 설정값(텍스처 이름 등)이므로 허용한다.
 				const bool literalString = pin.Type == EGraphPinType::String && pin.Direction == EGraphPinDirection::Input && pin.LiteralOnly;
-				if (shader && (pin.Type == EGraphPinType::Execution || pin.Type == EGraphPinType::Object || (pin.Type == EGraphPinType::String && !literalString)))
+				// Object 핀은 셰이더 샘플러 연결(ShaderSamplerObjectType)만 허용한다. HLSL 식이 아니라 컴파일러가 샘플러 레지스터로 바꾼다.
+				const bool shaderSampler = pin.Type == EGraphPinType::Object && pin.ObjectType == ShaderSamplerObjectType;
+				if (shader && (pin.Type == EGraphPinType::Execution || (pin.Type == EGraphPinType::Object && !shaderSampler) ||
+					(pin.Type == EGraphPinType::String && !literalString)))
 					return invalid(pin.Key, "GRAPH_ERROR_SHADER_NODES_CANNOT_DECLARE_EXECUTION_OBJECT_OR_CONNECTABLE_STRING_PINS");
 				if (!std::holds_alternative<std::monostate>(pin.DefaultValue))
 				{
@@ -324,7 +328,8 @@ GraphDiagnostic GraphRegistry::RegisterBuiltins()
 			{ "value", Direction::Input, Type::Float4, {}, {}, "PIN_VALUE" }
 		}, "NODE_LOGIC_FLOAT4_RESULT", "CATEGORY_LOGIC" },
 		{ "Shader.ColorOutput", { EGraphDomain::Shader }, {
-			{ "color", Direction::Input, Type::Float4, std::array<float, 4>{ 1.0f, 1.0f, 1.0f, 1.0f }, {}, "PIN_COLOR" }
+			{ "color", Direction::Input, Type::Float4, std::array<float, 4>{ 1.0f, 1.0f, 1.0f, 1.0f }, {}, "PIN_COLOR" },
+			{ "active", Direction::Input, Type::Bool, true, {}, "PIN_ACTIVE_OUTPUT", true }
 		}, "NODE_SHADER_COLOR_OUTPUT", "CATEGORY_SHADER" },
 		{ "Core.String", logic, {
 			{ "value", Direction::Input, Type::String, std::string{}, {}, "PIN_VALUE" },
@@ -526,7 +531,7 @@ GraphDiagnostic GraphRegistry::RegisterBuiltins()
 		}, "NODE_MATH_LERP_FLOAT4", "CATEGORY_MATH/CATEGORY_MATH_VECTOR4" },
 		// 비주얼 스크립트(GraphMathLibrary·GraphVectorLibrary·GraphLogicLibrary)의 순수 노드를 셰이더 그래프에도 연다. 핀 키·종류·기본값은 같은 id의
 		// 리플렉션 함수와 같아야 한다: 로직 레지스트리에서는 RegisterReflectedGraphNodes가 이 정의를 함수 바인딩으로 바꾸고 두 도메인을 유지한다.
-		// 셰이더 식은 ShaderGraphCompiler.cpp의 ShaderExpressions 표에 있다.
+		// 셰이더 식은 ShaderNodeLibrary.cpp의 기본 식 표에 있다.
 		{ "Math.NegateFloat", common, {
 			{ "value", Direction::Input, Type::Float, 0.0f, {}, "PIN_VALUE" },
 			{ "result", Direction::Output, Type::Float, {}, {}, "PIN_RESULT" }
@@ -878,6 +883,13 @@ GraphDiagnostic GraphRegistry::RegisterBuiltins()
 			{ "slot", Direction::Input, Type::Int, std::int64_t{ 0 }, {}, "PIN_TEXTURE_SLOT", true },
 			{ "uv", Direction::Input, Type::Float2, std::array<float, 2>{}, {}, "PIN_TEXTURE_UV" },
 			{ "name", Direction::Input, Type::String, std::string{}, {}, "PIN_TEXTURE_NAME", true },
+			// 샘플 방식: 0 Sample(화면 미분 자동), 1 SampleLevel(lod), 2 SampleGrad(ddx·ddy)
+			{ "mode", Direction::Input, Type::Int, std::int64_t{ 0 }, {}, "PIN_TEXTURE_SAMPLE_MODE", true },
+			{ "lod", Direction::Input, Type::Float, 0.0f, {}, "PIN_TEXTURE_LOD" },
+			{ "ddx", Direction::Input, Type::Float2, std::array<float, 2>{}, {}, "PIN_TEXTURE_DDX" },
+			{ "ddy", Direction::Input, Type::Float2, std::array<float, 2>{}, {}, "PIN_TEXTURE_DDY" },
+			// 연결하지 않으면 슬롯의 재질 샘플러(인스턴스에서 바꿀 수 있음), Shader.Sampler를 연결하면 그 설정의 고정 샘플러
+			{ "sampler", Direction::Input, Type::Object, {}, ShaderSamplerObjectType, "PIN_SAMPLER", false, EGraphPinAsset::None, true },
 			{ "rgba", Direction::Output, Type::Float4, {}, {}, "PIN_RGBA" },
 			{ "rgb", Direction::Output, Type::Float3, {}, {}, "PIN_RGB" },
 			{ "normal", Direction::Output, Type::Float3, {}, {}, "PIN_NORMAL" },
@@ -886,6 +898,14 @@ GraphDiagnostic GraphRegistry::RegisterBuiltins()
 			{ "b", Direction::Output, Type::Float, {}, {}, "PIN_B" },
 			{ "a", Direction::Output, Type::Float, {}, {}, "PIN_A" }
 		}, "NODE_SHADER_TEXTURE_SAMPLE", "CATEGORY_TEXTURE" },
+		// 샘플러 상태. 값은 SamplerDesc enum 순서: filter 0 Point·1 Linear·2 Anisotropic, wrap 0 Wrap·1 Mirror·2 Clamp·3 Border·4 MirrorOnce
+		{ "Shader.Sampler", shader, {
+			{ "filter", Direction::Input, Type::Int, std::int64_t{ 1 }, {}, "PIN_SAMPLER_FILTER", true },
+			{ "wrapU", Direction::Input, Type::Int, std::int64_t{ 0 }, {}, "PIN_SAMPLER_WRAP_U", true },
+			{ "wrapV", Direction::Input, Type::Int, std::int64_t{ 0 }, {}, "PIN_SAMPLER_WRAP_V", true },
+			{ "maxAnisotropy", Direction::Input, Type::Int, std::int64_t{ 8 }, {}, "PIN_SAMPLER_MAX_ANISOTROPY", true },
+			{ "sampler", Direction::Output, Type::Object, {}, ShaderSamplerObjectType, "PIN_SAMPLER" }
+		}, "NODE_SHADER_SAMPLER", "CATEGORY_TEXTURE" },
 		{ "Shader.ScreenUV", shader, {
 			{ "uv", Direction::Output, Type::Float2, {}, {}, "PIN_SCREEN_UV" }
 		}, "NODE_SHADER_SCREEN_UV", "CATEGORY_COORDINATES", "TOOLTIP_SHADER_SCREEN_UV" },
@@ -911,8 +931,33 @@ GraphDiagnostic GraphRegistry::RegisterBuiltins()
 			{ "ao", Direction::Input, Type::Float, 1.0f, {}, "PIN_AO" },
 			{ "emissive", Direction::Input, Type::Float3, std::array<float, 3>{ 0.0f, 0.0f, 0.0f }, {}, "PIN_EMISSIVE" },
 			{ "normal", Direction::Input, Type::Float3, std::array<float, 3>{ 0.0f, 0.0f, 1.0f }, {}, "PIN_NORMAL" },
-			{ "opacityMask", Direction::Input, Type::Float, 1.0f, {}, "PIN_OPACITY_MASK" }
+			{ "opacityMask", Direction::Input, Type::Float, 1.0f, {}, "PIN_OPACITY_MASK" },
+			// 같은 용도의 출력 노드가 여럿이면 active가 켜진 하나를 쓴다(ShaderGraphCompiler ValidateShaderGraph).
+			{ "active", Direction::Input, Type::Bool, true, {}, "PIN_ACTIVE_OUTPUT", true }
 		}, "NODE_SHADER_MATERIAL_OUTPUT", "CATEGORY_SHADER" },
+		// 용도별 출력: MaterialOutput의 픽셀 핀(Surface)과 정점 핀(Vertex)을 나눈 것과 형상 변위(Displacement). 핀 이름은 서로 겹치지 않는다.
+		{ "Shader.SurfaceOutput", { EGraphDomain::Shader }, {
+			{ "baseColor", Direction::Input, Type::Float4, std::array<float, 4>{ 1.0f, 1.0f, 1.0f, 1.0f }, {}, "PIN_BASE_COLOR" },
+			{ "roughness", Direction::Input, Type::Float, 0.2f, {}, "PIN_ROUGHNESS" },
+			{ "metallic", Direction::Input, Type::Float, 0.0f, {}, "PIN_METALLIC" },
+			{ "cavity", Direction::Input, Type::Float, 0.5f, {}, "PIN_CAVITY" },
+			{ "ao", Direction::Input, Type::Float, 1.0f, {}, "PIN_AO" },
+			{ "emissive", Direction::Input, Type::Float3, std::array<float, 3>{ 0.0f, 0.0f, 0.0f }, {}, "PIN_EMISSIVE" },
+			{ "normal", Direction::Input, Type::Float3, std::array<float, 3>{ 0.0f, 0.0f, 1.0f }, {}, "PIN_NORMAL" },
+			{ "opacityMask", Direction::Input, Type::Float, 1.0f, {}, "PIN_OPACITY_MASK" },
+			{ "active", Direction::Input, Type::Bool, true, {}, "PIN_ACTIVE_OUTPUT", true }
+		}, "NODE_SHADER_SURFACE_OUTPUT", "CATEGORY_SHADER" },
+		{ "Shader.VertexOutput", { EGraphDomain::Shader }, {
+			{ "worldPositionOffset", Direction::Input, Type::Float3, std::array<float, 3>{ 0.0f, 0.0f, 0.0f }, {}, "PIN_WORLD_POSITION_OFFSET" },
+			{ "customUV0", Direction::Input, Type::Float2, std::array<float, 2>{ 0.0f, 0.0f }, {}, "PIN_CUSTOM_UV0" },
+			{ "customUV1", Direction::Input, Type::Float2, std::array<float, 2>{ 0.0f, 0.0f }, {}, "PIN_CUSTOM_UV1" },
+			{ "active", Direction::Input, Type::Bool, true, {}, "PIN_ACTIVE_OUTPUT", true }
+		}, "NODE_SHADER_VERTEX_OUTPUT", "CATEGORY_SHADER" },
+		// 테셀레이션 변위(m, 법선 방향). 지금은 읽는 생성기가 없다(G7 테셀레이션 실험에서 사용).
+		{ "Shader.DisplacementOutput", { EGraphDomain::Shader }, {
+			{ "displacement", Direction::Input, Type::Float, 0.0f, {}, "PIN_DISPLACEMENT" },
+			{ "active", Direction::Input, Type::Bool, true, {}, "PIN_ACTIVE_OUTPUT", true }
+		}, "NODE_SHADER_DISPLACEMENT_OUTPUT", "CATEGORY_SHADER" },
 		{ "Event.OnTriggerEnter", logic, {
 			{ "exec", Direction::Output, Type::Execution, {}, {}, "PIN_EXEC" },
 			{ "other", Direction::Output, Type::Int, {}, {}, "PIN_OTHER" }
@@ -933,6 +978,8 @@ GraphDiagnostic GraphRegistry::RegisterBuiltins()
 		auto result = candidate.Register(definition);
 		if (!result.Succeeded()) return result;
 	}
+	// 셰이더 노드 저장소(엔진 기본 + 플러그인)의 스키마. 모든 레지스트리 인스턴스가 같은 셰이더 노드를 보게 한다.
+	if (auto result = ShaderNodeLibrary::Get().RegisterSchemas(candidate); !result.Succeeded()) return result;
 	m_Definitions.swap(candidate.m_Definitions);
 	return {};
 }

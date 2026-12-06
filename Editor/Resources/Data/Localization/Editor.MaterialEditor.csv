@@ -8,6 +8,15 @@ MaterialEditor,BaseMaterial,Base Material: {},기본 머티리얼: {}
 MaterialEditor,OpenBaseMaterial,Open Base Material,원본 머티리얼 열기
 MaterialEditor,AddParameterNode,Create Parameter Node,매개변수 노드 만들기
 MaterialEditor,ParameterNodeName,Name (A-Z 0-9 _),이름 (영문 숫자 _)
+MaterialEditor,SamplerAuto,Auto: {} {}/{},자동: {} {}/{}
+MaterialEditor,SamplerFilterAnisotropic,Anisotropic,이방성
+MaterialEditor,SamplerFilterLinear,Linear,선형
+MaterialEditor,SamplerFilterPoint,Point,포인트
+MaterialEditor,SamplerWrapBorder,Border,경계색
+MaterialEditor,SamplerWrapClamp,Clamp,클램프
+MaterialEditor,SamplerWrapMirror,Mirror,미러
+MaterialEditor,SamplerWrapMirrorOnce,Mirror Once,한 번 미러
+MaterialEditor,SamplerWrapWrap,Repeat,반복
 MaterialEditor,TextureDefaultUV,UV0 by default,기본값 UV0
 MaterialEditor,GraphPassRole,Graph target,그래프 대상
 MaterialEditor,GraphPassManual,Manual shader or engine default,수동 셰이더 또는 엔진 기본
@@ -29,6 +38,9 @@ MaterialEditor,GraphParameterDefault,Declaration Default,선언 기본값
 MaterialEditor,ParameterActions,Parameter Actions,매개변수 동작
 MaterialEditor,RevealParameter,Show in Graph,그래프에서 보기
 MaterialEditor,HideParameter,Hide from List,목록에서 감추기
+MaterialEditor,TextureSampleModeGrad,Grad,Grad
+MaterialEditor,TextureSampleModeLevel,Level,Level
+MaterialEditor,TextureSampleModeSample,Sample,Sample
 MaterialEditor,UnhideParameter,Show in List,목록에 다시 표시
 MaterialEditor,ShowHiddenParameters,Show hidden parameters,숨긴 매개변수 표시
 MaterialEditor,DeleteGraphParameterTitle,Delete Graph Parameter,그래프 매개변수 삭제

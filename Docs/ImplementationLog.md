@@ -17,6 +17,25 @@ This document tracks implementation details, architectural decisions, and techni
 - **한계:** 참조 검사 실행과 이동 준비는 아직 전체 프로젝트 문서를 검색한다. 기존 경로 전용 참조 이관, 미이관 탐지·복구 UI와 파일 이동 검색 제거는 구현하지 않았다.
 - **검증:** 사용자가 이 변경 이후 빌드 완료 및 모든 테스트 통과를 보고했다. 이 로그에서는 빌드·테스트를 직접 실행하지 않았다.
 
+### [2026-12-06] 셰이더 그래프 기본 노드 라이브러리 (G3)
+
+- **노드(13종):** 정점 색, 월드 탄젠트·바이탄젠트, 카메라 거리, 법선 강도, 법선 블렌드(RNM), 트라이플래너 샘플·법선, 값·그레디언트·셀룰러 노이즈, 높이 블렌드. 모두 `ShaderNodeLibrary::RegisterLibraryNodes` 정의다.
+- **HLSL:** `Engine/Resources/Shader/hlsl/shaderGraphNodes.hlsli`(정점에도 포함되는 순수 함수), `shaderGraphTriplanar.hlsli`(텍스처 샘플, 픽셀 전용 노드만 include).
+- **컴파일러:** 슬롯 핀 자리표시 `{key.index}` 추가(템플릿 검사 허용 목록 포함). 색상 미리보기 `PS_INPUT`에 `Tangent`·`Color` 추가.
+- **에디터:** uv를 연결하지 않으면 TexCoord0을 쓰는 핀은 값 대신 "기본 UV"를 표시한다(`MaterialEditor::UsesDefaultUV`, 저장소 노드 기본 식 기준).
+- **로캘:** `Engine.csv`에 분류 2개(`CATEGORY_NORMAL`·`CATEGORY_NOISE`), 노드 12개, 핀 11개.
+- **검증:** 정적 검토만 했다. `ShaderGraphCheck` G3 블록(노드별 생성 HLSL, 슬롯 선언, 정점 단계 include, 색상 미리보기 입력) 추가, 빌드·실행·화면 미검증.
+
+### [2026-12-06] 셰이더 그래프 Sampler 노드 (G6b)
+
+- **스키마:** `Shader.Sampler`(filter·wrapU·wrapV·maxAnisotropy → sampler), `TextureSample.sampler` 입력. 연결 핀은 Object 핀 + `ShaderSamplerObjectType`이며 셰이더 도메인에서 Object 핀은 이것만 허용한다.
+- **컴파일러:** `BuildGraphSamplerPlan`이 연결된 Sampler 노드(같은 설정은 합침)에 그래프가 쓰지 않는 `s1~s7`을 배정한다. 연결된 샘플은 샘플러를 인자로 받는 `...S` 함수를 쓴다. 범위 밖 설정·레지스터 부족은 로캘 오류. `CollectSamplerDescriptors` 추가.
+- **런타임:** `MaterialSamplerDescriptor`·`MaterialInterface::m_SamplerDescriptors`(직렬화), `MaterialInterface::BindGraphSamplers`, `RHI::BindMaterialSampler`(DX12 구현, 기본 `NotImplemented`).
+- **에디터:** 컴파일 시 샘플러 목록 저장, enum 핀 콤보(샘플러·TextureSample mode), 미연결 sampler 핀의 슬롯 샘플러 요약. 로캘은 `Engine.csv`·`Editor.MaterialEditor.csv`.
+- **검증:** 사용자가 빌드 후 에디터에서 확인(Point·Clamp 연결/해제, 서로 다른 샘플러 두 개, 저장 후 재시작 유지). `ShaderGraphCheck` G6b 블록 추가.
+- **후속 수정:** 미연결 `TextureSample.sampler`가 `GRAPH_ERROR_DATA_INPUT_REQUIRES_A_LINK_OR_VALUE`에 걸려 `GraphPin::Optional`(기본값 없이 비워 둘 수 있는 입력)을 추가했다. 노드 안 enum 콤보가 줌·이동한 캔버스에서 엉뚱한 위치에 떠서, 노드에는 버튼만 두고 목록은 `ed::Suspend` 구간에서 `ed::CanvasToScreen` 위치로 연다(`##MaterialEnumPin`).
+- **남은 제약:** DX12 외 백엔드 미지원(조용히 슬롯 샘플러), 재질 바인딩을 거치지 않는 패스는 미반영, Sampler 값 인스턴스 재정의 없음.
+
 ### [2026-12-06] DX12 재질·패스 샘플러 표 (셰이더 그래프 G6)
 
 - **문제:** `BindTextureSampler`가 샘플러 하나의 핸들을 `s0-s7` 표 시작으로 설정해 `s1` 이상(그래프 `graphSampler1~7`, `gbufferPS`의 `s4~s6`)이 힙에서 우연히 뒤에 있는 샘플러를 읽었다. `s0`도 마지막으로 묶은 슬롯의 샘플러였다.
@@ -110,6 +129,15 @@ This document tracks implementation details, architectural decisions, and techni
 - **검증:** 정적 검토만 했다. 빌드·검사는 사용자 실행 대기이며 에셋 생성·이동·브라우저에는 연결하지 않았다.
 - **이전 결과:** 사용자가 이전 `AssetIdCheck`와 `AssetIdentityMetadataCheck`의 빌드·테스트 통과를 보고했다. 실행 명령과 개별 출력은 확인하지 않았다.
 - **잔여:** 에셋 생성·이동·이관에 입출력을 호출하지 않는다. 색인·참조 연결과 강제 종료 후 임시 파일 복구는 아직 없다.
+
+### [2026-12-06] 셰이더 그래프 개편 G0~G2 (노드 저장소·활성/용도별 출력·ParallaxUV)
+
+- **G0:** `ShaderNodeLibrary`에 셰이더 노드의 스키마와 HLSL 템플릿을 등록한다. 컴파일러의 고정 식 표를 옮겼고, `GraphRegistry::RegisterBuiltins`가 저장소 스키마를 함께 등록한다. 템플릿 자리표시·슬롯 핀·기본 식·픽셀 전용·Hoist(지역 변수 한 번 계산)를 지원한다.
+- **G1:** 출력 노드에 `active` 핀, `SurfaceOutput`·`VertexOutput`·`DisplacementOutput` 추가. 생성기 전부가 용도별 활성 출력 표를 쓰도록 바꿨고 `HasWorldPositionOffset`도 `VertexOutput`을 본다. 머티리얼 에디터의 상수↔핀 동기화는 활성 `MaterialOutput`/`SurfaceOutput`을 찾는다.
+- **G2:** `Shader.ParallaxUV`(높이 슬롯·uv·depth → 옮긴 uv)와 `GraphParallaxUV` HLSL 래퍼. `TextureSample` 샘플 방식(Sample·SampleLevel·SampleGrad). 노드 캔버스의 정수 핀은 슬롯이 아니어도 편집할 수 있게 했다.
+- **로캘:** `Engine.csv`에 노드·핀·오류 키 18개 추가, `GRAPH_ERROR_SHADER_SINGLE_OUTPUT` 문구 수정. JSON은 생성 단계에서 갱신된다.
+- **검증:** 정적 검토만 했다. `ShaderGraphCheck`에 G0·G1·G2 블록을 추가했으나 빌드·실행하지 않았다. 생성 HLSL의 실제 셰이더 컴파일(DXC)·화면 결과와 기존 그래프 HLSL 불변은 미검증이다.
+- **남은 제약:** 플러그인 노드는 레지스트리 생성 전에 등록해야 한다. 비활성 출력 흐림·경고, 출력 노드의 등록 정보화(G5), 정점 텍스처 샘플(G7), 색상 출력 생성기의 `Tangent` 부재.
 
 ### [2026-12-06] 에셋 ID 메타데이터 형식
 

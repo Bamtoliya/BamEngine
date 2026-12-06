@@ -48,6 +48,7 @@ void MaterialInterface::Free()
 	m_ShaderGraphPathIdentity.reset();
 	m_BufferLayout.Clear();
 	m_TextureDescriptors.clear();
+	m_SamplerDescriptors.clear();
 	m_CachedConstantBlob.clear();
 	m_CachedConstantVersion = 0;
 	m_CachedTextureFlagMask = UINT32_MAX;
@@ -979,6 +980,21 @@ void MaterialInterface::BuildMaterialConstants(MaterialConstants& outConstants) 
         GetBlendMode() == EBlendMode::Masked, GetAlphaCutoff());
 }
 
+EResult MaterialInterface::BindGraphSamplers(const vector<MaterialSamplerDescriptor>& samplers)
+{
+    RHI* rhi = Renderer::Get().GetRHI();
+    if (!rhi) return EResult::Fail;
+    for (const auto& descriptor : samplers)
+    {
+        RHISampler* sampler = SamplerManager::Get().GetOrCreateSampler(descriptor.Desc);
+        if (!sampler) return EResult::Fail;
+        // 미지원 백엔드(NotImplemented)는 그 칸이 슬롯 텍스처의 샘플러로 남는다.
+        if (const EResult result = rhi->BindMaterialSampler(sampler, descriptor.Register); IsFailure(result) && result != EResult::NotImplemented)
+            return result;
+    }
+    return EResult::Success;
+}
+
 EResult MaterialInterface::Bind(uint32 slot)
 {
     RHI* rhi = Renderer::Get().GetRHI();
@@ -1017,6 +1033,8 @@ EResult MaterialInterface::Bind(uint32 slot)
         if (!slotBound[s])
             (void)rhi->BindTexture(nullptr, s);
     }
+    if (IsFailure(BindGraphSamplers(m_SamplerDescriptors)))
+        return EResult::Fail;
 
     // 3. 캐시된 머티리얼 상수 버퍼 바인딩 (무할당 재사용, 변경 시에만 재구성)
     const vector<uint8>& constantBlob = GetOrBuildConstantBufferBlob(liveTextureFlagMask);
