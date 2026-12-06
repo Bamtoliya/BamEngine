@@ -57,6 +57,33 @@ struct TerrainRegionStamp
 
 	bool IsValid() const { return Width > 0 && Height > 0 && HeightOffsets.size() == static_cast<std::size_t>(Width) * Height; }
 };
+
+// 랜드스케이프 정점 격자의 한 영역을 타일 경계와 무관하게 담는 버퍼(R2-1, PaintContext 방식).
+// 랜드스케이프 정점 좌표: 타일 (TileX, TileZ)의 로컬 정점 (x, z)는 (TileX·Resolution + x, TileZ·Resolution + z)이다.
+// 이웃 타일의 경계 정점은 같은 좌표를 가지므로 버퍼에서 한 칸이다. 행 우선(z * Width + x) 배치다.
+struct TerrainRegionBuffer
+{
+	int32 MinX = 0;
+	int32 MinZ = 0;
+	uint32 Width = 0;
+	uint32 Height = 0;
+	uint32 Resolution = 0;
+	std::vector<f32> Heights;
+	std::vector<uint8> Splat0;     // RGBA8 (레이어 0~3)
+	std::vector<uint8> Splat1;     // RGBA8 (레이어 4~7)
+	std::vector<uint8> Attributes; // 정점당 ETerrainAttribute
+	std::vector<uint8> Coverage;   // 1이면 타일이 있는 정점. 0인 정점은 쓰지 않는다.
+
+	// 모은 시점의 값. 분배할 때 이 값과 달라진 정점만 쓰므로, 모으고 바로 나눠 쓰면 타일 데이터가 그대로다.
+	std::vector<f32> OriginalHeights;
+	std::vector<uint8> OriginalSplat0;
+	std::vector<uint8> OriginalSplat1;
+	std::vector<uint8> OriginalAttributes;
+	std::vector<entt::entity> Tiles; // 영역에 걸친 타일
+
+	std::size_t Index(int32 x, int32 z) const { return static_cast<std::size_t>(z - MinZ) * Width + static_cast<std::size_t>(x - MinX); }
+};
+
 struct TerrainBrushParams
 {
 	ETerrainBrushMode Mode = ETerrainBrushMode::Raise;
@@ -236,6 +263,11 @@ public:
 	static std::span<const char* const> GetLandscapeOwnedTerrainProperties();
 	// 모든 랜드스케이프의 공유 설정과 격자 Transform(TileX·TileZ 오프셋, 회전 없음, 스케일 1)을 자식 타일에 쓴다(R1-2).
 	static void SyncLandscapeTiles(entt::registry& registry);
+	// 랜드스케이프 정점 좌표 [minX, maxX] x [minZ, maxZ](양 끝 포함)의 높이·스플랫·속성을 버퍼 하나로 모은다(R2-1).
+	// 경계 정점은 (TileZ, TileX)가 가장 작은 타일의 값을 쓴다. 스플랫·속성이 없는 타일은 EnsureLayerData 기본값으로 채우며 타일은 바꾸지 않는다.
+	static bool GatherLandscapeRegion(const entt::registry& registry, entt::entity landscape, int32 minX, int32 minZ, int32 maxX, int32 maxZ, TerrainRegionBuffer& out);
+	// 모은 시점과 달라진 정점만, 그 정점을 가진 모든 타일에 쓰고 바뀐 범위만 더티로 표시한다. 바뀐 타일 수를 돌려준다(R2-1).
+	static uint32 ScatterLandscapeRegion(entt::registry& registry, const TerrainRegionBuffer& region);
 	// 두 타일의 격자와 월드 변환이 경계 높이 샘플을 공유할 수 있는지 검사한다.
 	static bool CanShareTerrainNormalEdge(const TerrainComponent& a, const TerrainComponent& b,
 		const mat4& aWorld, const mat4& bWorld, int32 dirX, int32 dirZ);

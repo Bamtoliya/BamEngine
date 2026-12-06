@@ -1429,6 +1429,76 @@ int CheckLandscapeConversion()
 	return 0;
 }
 
+// R2-1: 랜드스케이프 영역 모으기·나눠 쓰기. 그대로 나눠 쓰면 비트 단위로 같고, 공유 모서리를 바꾸면 네 타일에 모두 쓴다.
+int CheckLandscapeRegionBuffer()
+{
+	using namespace Engine;
+	entt::registry world;
+	const auto landscapeEntity = world.create();
+	world.emplace<LandscapeComponent>(landscapeEntity).TileResolution = 4;
+	auto& children = world.emplace<HierarchyComponent>(landscapeEntity).children;
+	std::array<entt::entity, 4> tiles{};
+	for (int32 i = 0; i < 4; ++i)
+	{
+		const auto tile = world.create();
+		auto& terrain = world.emplace<TerrainComponent>(tile);
+		terrain.Resolution = 4;
+		terrain.TileX = i % 2;
+		terrain.TileZ = i / 2;
+		// 경계 값이 일부러 서로 다르다. 마지막 타일에는 스플랫·속성이 없다.
+		terrain.HeightData.resize(25);
+		for (std::size_t k = 0; k < 25; ++k) terrain.HeightData[k] = static_cast<f32>(i * 100 + static_cast<int32>(k)) * 0.001f;
+		if (i != 3)
+		{
+			terrain.SplatData.assign(100, static_cast<uint8>(10 + i));
+			terrain.SplatDataExtra.assign(100, static_cast<uint8>(20 + i));
+			terrain.AttributeData.assign(25, static_cast<uint8>(i));
+		}
+		world.emplace<HierarchyComponent>(tile).parent = landscapeEntity;
+		children.push_back(tile);
+		tiles[i] = tile;
+	}
+	std::array<TerrainComponent, 4> before{ world.get<TerrainComponent>(tiles[0]), world.get<TerrainComponent>(tiles[1]),
+		world.get<TerrainComponent>(tiles[2]), world.get<TerrainComponent>(tiles[3]) };
+
+	TerrainRegionBuffer region;
+	if (!TerrainUtility::GatherLandscapeRegion(world, landscapeEntity, -1, -1, 9, 9, region) || region.Width != 11 || region.Tiles.size() != 4)
+		return Fail("Landscape region gather failed.");
+	if (region.Coverage[region.Index(-1, -1)] != 0 || region.Coverage[region.Index(8, 8)] != 1 || region.Coverage[region.Index(9, 0)] != 0)
+		return Fail("Landscape region coverage is wrong.");
+	// 경계 정점 (4, 0)은 (TileZ, TileX)가 가장 작은 타일 0의 오른쪽 끝 값이다. 타일 3의 빈 스플랫은 기본값으로 채운다.
+	if (region.Heights[region.Index(4, 0)] != before[0].HeightData[4] || region.Splat0[region.Index(8, 8) * 4] != 255 || region.Splat1[region.Index(8, 8) * 4] != 0)
+		return Fail("Landscape region gather picked the wrong source values.");
+
+	if (TerrainUtility::ScatterLandscapeRegion(world, region) != 0u)
+		return Fail("Unchanged landscape region scatter reported changes.");
+	for (std::size_t i = 0; i < 4; ++i)
+	{
+		const auto& after = world.get<TerrainComponent>(tiles[i]);
+		if (after.HeightData != before[i].HeightData || after.SplatData != before[i].SplatData || after.SplatDataExtra != before[i].SplatDataExtra ||
+			after.AttributeData != before[i].AttributeData || after.IsDirty || after.IsSplatDirty || after.IsAttributeDirty || after.IsDataDirty)
+			return Fail("Landscape region round trip changed tile data.");
+	}
+
+	// 네 타일이 만나는 정점 (4, 4)와 타일 3 안쪽 (6, 6)을 바꾼다.
+	region.Heights[region.Index(4, 4)] = 0.75f;
+	region.Splat1[region.Index(6, 6) * 4 + 2] = 99;
+	if (TerrainUtility::ScatterLandscapeRegion(world, region) != 4u)
+		return Fail("Shared landscape corner was not written to every tile.");
+	const std::array<std::size_t, 4> cornerIndex{ 4 * 5 + 4, 4 * 5 + 0, 0 * 5 + 4, 0 };
+	for (std::size_t i = 0; i < 4; ++i)
+	{
+		const auto& after = world.get<TerrainComponent>(tiles[i]);
+		if (after.HeightData[cornerIndex[i]] != 0.75f || !after.IsDirty || !after.HeightDirtyRegion ||
+			after.HeightDirtyRegion->maxX - after.HeightDirtyRegion->minX != 1)
+			return Fail("Shared landscape corner write or dirty region is wrong.");
+	}
+	const auto& last = world.get<TerrainComponent>(tiles[3]);
+	if (last.SplatDataExtra.size() != 100 || last.SplatDataExtra[(2 * 5 + 2) * 4 + 2] != 99 || last.SplatData[0] != 255)
+		return Fail("Landscape region splat write did not create the missing layer data.");
+	return 0;
+}
+
 int main()
 {
 	using namespace Engine;
@@ -1522,6 +1592,9 @@ int main()
 		return checkResult;
 
 	if (const int checkResult = CheckLandscapeConversion(); checkResult != 0)
+		return checkResult;
+
+	if (const int checkResult = CheckLandscapeRegionBuffer(); checkResult != 0)
 		return checkResult;
 
 	std::cout << "Terrain data checks passed.\n";

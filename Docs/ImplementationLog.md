@@ -2,6 +2,17 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-06] 랜드스케이프 개편 R2-1: 영역 모으기·나눠 쓰기 API
+
+- **계획**: [LandscapeRestructurePlan.md](LandscapeRestructurePlan.md) 6.1절 R2-1.
+- **좌표**: 랜드스케이프 정점 좌표 `(TileX·Resolution + x, TileZ·Resolution + z)`. 이웃 타일의 경계 정점은 같은 좌표라 버퍼에서 한 칸이다.
+- **`TerrainRegionBuffer`**(`TerrainUtility.h`): 영역 원점·크기·해상도, 높이·스플랫(RGBA8 두 면)·속성·덮임(Coverage) 버퍼, 모은 시점의 원본 값, 걸친 타일 목록.
+- **`GatherLandscapeRegion(registry, landscape, minX, minZ, maxX, maxZ, out)`**: 랜드스케이프 자식 중 해상도와 높이 크기가 맞는 타일을 (TileZ, TileX) 순으로 읽는다. 경계 정점은 먼저 읽은 타일 값을 쓴다. 스플랫·속성이 없거나 크기가 다르면 `EnsureLayerData`와 같은 규칙(`FitLayerPlane`)으로 복사본을 맞춰 채우고 타일은 바꾸지 않는다. 버퍼 크기는 타일 16개 분량으로 제한한다.
+- **`ScatterLandscapeRegion(registry, region)`**: 원본과 비트 단위로 달라진 정점만, 그 정점을 가진 모든 타일에 쓴다. 높이·스플랫·속성의 바뀐 범위만 `Mark*Dirty(rect)`와 `IsDataDirty`로 표시하고, 스플랫·속성을 써야 하는 타일에는 먼저 `EnsureLayerData`를 부른다. 바뀐 타일 수를 돌려준다.
+- **검사**: `TerrainDataCheck`의 `CheckLandscapeRegionBuffer`. 경계 값이 서로 다르고 한 타일은 스플랫이 없는 2x2 타일에서 덮임·경계 원본 선택·기본 스플랫, 그대로 나눠 쓰면 데이터와 더티 플래그가 바뀌지 않음, 네 타일 공유 모서리 수정이 네 타일 모두에 1칸 더티 범위로 쓰임, 스플랫이 없던 타일에 레이어 데이터가 만들어짐을 확인한다.
+- **검증 상태**: 정적 추적만 했다. 빌드·CTest는 하지 않았다.
+- **제약**: 편집 레이어가 켜진 타일(`ActiveEditLayerIndex >= 0`)도 `HeightData`에 바로 쓴다. 브러시를 이 API로 옮기는 R2-2에서 편집 레이어 경로를 함께 정한다. 아직 호출하는 곳이 없다.
+
 ### [2026-12-06] 랜드스케이프 개편 R1-4: 지형 소비 코드의 랜드스케이프 격자 전환
 
 - **계획**: [LandscapeRestructurePlan.md](LandscapeRestructurePlan.md) 6.1절 R1-4.

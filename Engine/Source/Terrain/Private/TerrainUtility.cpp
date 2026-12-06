@@ -12,7 +12,10 @@
 #include <stb_image_write.h>
 #include <filesystem>
 #include <fstream>
+#include <algorithm>
 #include <cmath>
+#include <cstring>
+#include <optional>
 #include <cwctype>
 #include <vector>
 
@@ -716,6 +719,177 @@ void TerrainUtility::SyncLandscapeTiles(entt::registry& registry)
 			if (transform->scale != vec3(1.0f)) static_cast<void>(transform->SetLocalScale(vec3(1.0f)));
 		}
 	}
+}
+
+namespace
+{
+	using namespace Engine;
+
+	// 타일 (TileX, TileZ)가 덮는 랜드스케이프 정점 범위와 요청 영역의 겹침(양 끝 포함).
+	bool TileRegionOverlap(const TerrainComponent& tile, uint32 resolution, int32 minX, int32 minZ, int32 maxX, int32 maxZ,
+		int64& x0, int64& z0, int64& fromX, int64& fromZ, int64& toX, int64& toZ)
+	{
+		x0 = static_cast<int64>(tile.TileX) * resolution;
+		z0 = static_cast<int64>(tile.TileZ) * resolution;
+		fromX = (std::max)(x0, static_cast<int64>(minX));
+		fromZ = (std::max)(z0, static_cast<int64>(minZ));
+		toX = (std::min)(x0 + resolution, static_cast<int64>(maxX));
+		toZ = (std::min)(z0 + resolution, static_cast<int64>(maxZ));
+		return fromX <= toX && fromZ <= toZ;
+	}
+
+	void GrowRect(std::optional<PixelRect>& rect, uint32 x, uint32 z)
+	{
+		if (!rect) { rect = PixelRect{ x, z, x + 1, z + 1 }; return; }
+		rect->minX = (std::min)(rect->minX, x);
+		rect->minY = (std::min)(rect->minY, z);
+		rect->maxX = (std::max)(rect->maxX, x + 1);
+		rect->maxY = (std::max)(rect->maxY, z + 1);
+	}
+}
+
+bool TerrainUtility::GatherLandscapeRegion(const entt::registry& registry, entt::entity landscapeEntity, int32 minX, int32 minZ, int32 maxX, int32 maxZ, TerrainRegionBuffer& out)
+{
+	const auto* landscape = registry.valid(landscapeEntity) ? registry.try_get<LandscapeComponent>(landscapeEntity) : nullptr;
+	const auto* hierarchy = landscape ? registry.try_get<HierarchyComponent>(landscapeEntity) : nullptr;
+	if (!hierarchy || maxX < minX || maxZ < minZ) return false;
+	const uint32 resolution = landscape->TileResolution;
+	uint32 axisCount = 0;
+	std::size_t sampleCount = 0;
+	if (!TryGetHeightmapSize(resolution, axisCount, sampleCount)) return false;
+	const int64 width = static_cast<int64>(maxX) - minX + 1;
+	const int64 height = static_cast<int64>(maxZ) - minZ + 1;
+	// 브러시 영역은 타일 몇 개 크기면 충분하다. 잘못된 좌표로 거대한 버퍼를 만들지 않는다.
+	if (width * height > static_cast<int64>(sampleCount) * 16) return false;
+
+	TerrainRegionBuffer region;
+	region.MinX = minX;
+	region.MinZ = minZ;
+	region.Width = static_cast<uint32>(width);
+	region.Height = static_cast<uint32>(height);
+	region.Resolution = resolution;
+	const std::size_t count = static_cast<std::size_t>(width * height);
+	region.Heights.assign(count, 0.0f);
+	region.Splat0.assign(count * 4, 0);
+	region.Splat1.assign(count * 4, 0);
+	region.Attributes.assign(count, 0);
+	region.Coverage.assign(count, 0);
+
+	for (const entt::entity child : hierarchy->children)
+	{
+		const auto* tile = registry.valid(child) ? registry.try_get<TerrainComponent>(child) : nullptr;
+		int64 x0, z0, fromX, fromZ, toX, toZ;
+		if (!tile || tile->Resolution != resolution || tile->HeightData.size() != sampleCount ||
+			!TileRegionOverlap(*tile, resolution, minX, minZ, maxX, maxZ, x0, z0, fromX, fromZ, toX, toZ)) continue;
+		region.Tiles.push_back(child);
+	}
+	std::ranges::sort(region.Tiles, [&](entt::entity l, entt::entity r)
+	{
+		const auto& a = registry.get<TerrainComponent>(l);
+		const auto& b = registry.get<TerrainComponent>(r);
+		return a.TileZ != b.TileZ ? a.TileZ < b.TileZ : a.TileX < b.TileX;
+	});
+
+	for (const entt::entity entity : region.Tiles)
+	{
+		const auto& tile = registry.get<TerrainComponent>(entity);
+		// EnsureLayerData가 만들 값과 같게 채우되 타일은 바꾸지 않는다.
+		std::vector<uint8> fitted0, fitted1, fittedAttributes;
+		const auto* splat0 = &tile.SplatData;
+		const auto* splat1 = &tile.SplatDataExtra;
+		const auto* attributes = &tile.AttributeData;
+		if (splat0->size() != sampleCount * 4) { fitted0 = *splat0; FitLayerPlane(fitted0, 4, resolution, sampleCount, 255); splat0 = &fitted0; }
+		if (splat1->size() != sampleCount * 4) { fitted1 = *splat1; FitLayerPlane(fitted1, 4, resolution, sampleCount, 0); splat1 = &fitted1; }
+		if (attributes->size() != sampleCount) { fittedAttributes = *attributes; FitLayerPlane(fittedAttributes, 1, resolution, sampleCount, 0); attributes = &fittedAttributes; }
+
+		int64 x0, z0, fromX, fromZ, toX, toZ;
+		TileRegionOverlap(tile, resolution, minX, minZ, maxX, maxZ, x0, z0, fromX, fromZ, toX, toZ);
+		for (int64 z = fromZ; z <= toZ; ++z)
+			for (int64 x = fromX; x <= toX; ++x)
+			{
+				const std::size_t i = region.Index(static_cast<int32>(x), static_cast<int32>(z));
+				if (region.Coverage[i]) continue;
+				region.Coverage[i] = 1;
+				const std::size_t local = static_cast<std::size_t>(z - z0) * axisCount + static_cast<std::size_t>(x - x0);
+				region.Heights[i] = tile.HeightData[local];
+				std::copy_n(splat0->begin() + local * 4, 4, region.Splat0.begin() + i * 4);
+				std::copy_n(splat1->begin() + local * 4, 4, region.Splat1.begin() + i * 4);
+				region.Attributes[i] = (*attributes)[local];
+			}
+	}
+
+	region.OriginalHeights = region.Heights;
+	region.OriginalSplat0 = region.Splat0;
+	region.OriginalSplat1 = region.Splat1;
+	region.OriginalAttributes = region.Attributes;
+	out = std::move(region);
+	return true;
+}
+
+uint32 TerrainUtility::ScatterLandscapeRegion(entt::registry& registry, const TerrainRegionBuffer& region)
+{
+	const std::size_t count = static_cast<std::size_t>(region.Width) * region.Height;
+	uint32 axisCount = 0;
+	std::size_t sampleCount = 0;
+	if (count == 0 || !TryGetHeightmapSize(region.Resolution, axisCount, sampleCount) ||
+		region.Heights.size() != count || region.OriginalHeights.size() != count || region.Coverage.size() != count ||
+		region.Splat0.size() != count * 4 || region.OriginalSplat0.size() != count * 4 ||
+		region.Splat1.size() != count * 4 || region.OriginalSplat1.size() != count * 4 ||
+		region.Attributes.size() != count || region.OriginalAttributes.size() != count)
+		return 0u;
+	const int32 maxX = region.MinX + static_cast<int32>(region.Width) - 1;
+	const int32 maxZ = region.MinZ + static_cast<int32>(region.Height) - 1;
+
+	uint32 changedTiles = 0u;
+	for (const entt::entity entity : region.Tiles)
+	{
+		auto* tile = registry.valid(entity) ? registry.try_get<TerrainComponent>(entity) : nullptr;
+		int64 x0, z0, fromX, fromZ, toX, toZ;
+		if (!tile || tile->Resolution != region.Resolution || tile->HeightData.size() != sampleCount ||
+			!TileRegionOverlap(*tile, region.Resolution, region.MinX, region.MinZ, maxX, maxZ, x0, z0, fromX, fromZ, toX, toZ)) continue;
+
+		std::optional<PixelRect> heightRect, splatRect, attributeRect;
+		for (int64 z = fromZ; z <= toZ; ++z)
+			for (int64 x = fromX; x <= toX; ++x)
+			{
+				const std::size_t i = region.Index(static_cast<int32>(x), static_cast<int32>(z));
+				if (!region.Coverage[i]) continue;
+				const uint32 lx = static_cast<uint32>(x - x0);
+				const uint32 lz = static_cast<uint32>(z - z0);
+				const std::size_t local = static_cast<std::size_t>(lz) * axisCount + lx;
+				// 비트 단위로 비교해 바뀌지 않은 정점은 건드리지 않는다(NaN·-0.0도 그대로 둔다).
+				if (std::memcmp(&region.Heights[i], &region.OriginalHeights[i], sizeof(f32)) != 0)
+				{
+					tile->HeightData[local] = region.Heights[i];
+					GrowRect(heightRect, lx, lz);
+				}
+				const bool splatChanged = !std::equal(region.Splat0.begin() + i * 4, region.Splat0.begin() + i * 4 + 4, region.OriginalSplat0.begin() + i * 4) ||
+					!std::equal(region.Splat1.begin() + i * 4, region.Splat1.begin() + i * 4 + 4, region.OriginalSplat1.begin() + i * 4);
+				const bool attributeChanged = region.Attributes[i] != region.OriginalAttributes[i];
+				if (splatChanged || attributeChanged) EnsureLayerData(*tile);
+				if (splatChanged)
+				{
+					std::copy_n(region.Splat0.begin() + i * 4, 4, tile->SplatData.begin() + local * 4);
+					std::copy_n(region.Splat1.begin() + i * 4, 4, tile->SplatDataExtra.begin() + local * 4);
+					GrowRect(splatRect, lx, lz);
+				}
+				if (attributeChanged)
+				{
+					tile->AttributeData[local] = region.Attributes[i];
+					GrowRect(attributeRect, lx, lz);
+				}
+			}
+
+		if (heightRect) tile->MarkHeightDirty(*heightRect);
+		if (splatRect) tile->MarkSplatDirty(*splatRect);
+		if (attributeRect) tile->MarkAttributeDirty(*attributeRect);
+		if (heightRect || splatRect || attributeRect)
+		{
+			tile->IsDataDirty = true;
+			++changedTiles;
+		}
+	}
+	return changedTiles;
 }
 
 bool TerrainUtility::CanShareTerrainNormalEdge(const TerrainComponent& a, const TerrainComponent& b,
