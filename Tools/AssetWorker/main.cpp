@@ -14,15 +14,20 @@
 #include "ModelConverter.h"
 #include "TextureCompressorInterface.h"
 
+#include <chrono>
 #include <cmath>
+#include <condition_variable>
 #include <cstdint>
 #include <cstdlib>
 #include <filesystem>
 #include <iostream>
 #include <locale>
 #include <memory>
+#include <mutex>
 #include <sstream>
+#include <stop_token>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace
@@ -118,8 +123,20 @@ namespace
             std::vector<uint8> compressedData;
             Engine::TextureBinaryHeader header{};
             TextureCompressionResult compressionResult{};
-            if (!compressor->GetRawCompressedData(sourcePath.wstring(), compressedData, header, format, flags, &compressionResult))
-                return false;
+            {
+                // 압축은 중간 진행률이 없는 단일 호출이므로, 호스트가 멈춤과 구분할 수 있게 살아 있음을 주기적으로 알립니다.
+                std::jthread heartbeat([requestId](std::stop_token stop)
+                {
+                    std::mutex mutex;
+                    std::condition_variable_any wake;
+                    std::unique_lock lock(mutex);
+                    while (!wake.wait_for(lock, stop, std::chrono::seconds(5), [&stop] { return stop.stop_requested(); }))
+                        std::cout << "ALIVE\t" << requestId << "\t0\n" << std::flush;
+                });
+                // 하트비트 스레드는 이 블록을 나가며 종료·합류하므로 이후 stdout 쓰기와 겹치지 않습니다.
+                if (!compressor->GetRawCompressedData(sourcePath.wstring(), compressedData, header, format, flags, &compressionResult))
+                    return false;
+            }
 
             std::cout << "BACKEND\t" << requestId << "\t" << static_cast<unsigned>(compressionResult.Backend)
                 << "\t" << compressionResult.GpuError << "\n" << std::flush;
@@ -209,9 +226,9 @@ namespace
                 const bool ok = HandleImportModel(requestId, fields[2], fields[3], fields[4]);
                 std::cout << "RESULT\t" << requestId << "\t" << (ok ? 1 : 0) << "\n" << std::flush;
             }
-            else if (fields.size() == 2 && fields[0] == "TEXTURE_WORKER_VERSION" && fields[1] == "2")
+            else if (fields.size() == 2 && fields[0] == "TEXTURE_WORKER_VERSION" && fields[1] == "3")
             {
-                std::cout << "TEXTURE_WORKER_VERSION\t2\n" << std::flush;
+                std::cout << "TEXTURE_WORKER_VERSION\t3\n" << std::flush;
             }
             else if (fields.size() == 9 && fields[0] == "IMPORT_TEXTURE")
             {

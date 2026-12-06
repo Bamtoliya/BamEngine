@@ -228,11 +228,14 @@ void AssetManager::Update(f32 dt)
 #pragma endregion
 
 #pragma region Codec
-void AssetManager::ExecuteAsync(std::function<EResult()> task)
+void AssetManager::ExecuteAsync(std::function<EResult()> task, std::function<void(EResult)> finished)
 {
 	auto futureTask = std::async(std::launch::async, task);
+	AsyncTask pending;
+	pending.Future = std::move(futureTask);
+	pending.Finished = std::move(finished);
 	std::lock_guard lock(m_PendingMutex);
-	m_PendingTasks.push_back({ std::move(futureTask), {} });
+	m_PendingTasks.push_back(std::move(pending));
 }
 EResult AssetManager::Import(const filesystem::path& sourcePath, const filesystem::path& destDir, void* arg)
 {

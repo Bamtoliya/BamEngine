@@ -55,7 +55,7 @@ def main():
         _write_test_png(second_source, 7, 5)
 
         commands = [
-            "TEXTURE_WORKER_VERSION\t2",
+            "TEXTURE_WORKER_VERSION\t3",
             f"IMPORT_TEXTURE\t1\t{source}\t{final_bamtex}\t{final_dds}\t{staged_bamtex}\t{staged_dds}\t18\t11",
             f"IMPORT_TEXTURE\t2\t{source}\t{final_bamtex}\t{final_dds}\t{cached_bamtex}\t{cached_dds}\t18\t11",
             f"IMPORT_TEXTURE\t3\t{second_source}\t{final_bamtex}\t{final_dds}\t{second_bamtex}\t{second_dds}\t17\t67",
@@ -79,7 +79,7 @@ def main():
             timeout=120,
         )
         responses = run.stdout.splitlines()
-        required = ["TEXTURE_WORKER_VERSION\t2"]
+        required = ["TEXTURE_WORKER_VERSION\t3"]
         for request_id in (1, 2, 3, 4, 5, 6, 7, 8, 9):
             required.extend(f"PROGRESS\t{request_id}\t{step}" for step in (1, 2, 3, 4))
             required.append(f"RESULT\t{request_id}\t1")

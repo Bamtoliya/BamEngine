@@ -28,3 +28,61 @@ TextureEditor,SpriteGenerationSucceeded,Sprite created: {},스프라이트 생�
 TextureEditor,TgaCodecRequired,TGA conversion requires an available WIC codec.,TGA 변환에는 사용 가능한 WIC 코덱이 필요합니다.
 TextureEditor,AutomaticSlicingFailed,Automatic slicing failed or found no regions. Existing slices were kept.,자동 슬라이싱에 실패했거나 영역을 찾지 못해 기존 슬라이스를 유지했습니다.
 TextureEditor,SlicingNoRegions,No slice regions were generated. Existing slices were kept.,생성된 슬라이스 영역이 없어 기존 슬라이스를 유지했습니다.
+TextureEditor,ReadOnlySourceRedirect,Read-only source. Converted files are saved under the same path in project assets.,읽기 전용 원본입니다. 변환 결과는 프로젝트 애셋의 같은 하위 경로에 저장됩니다.
+TextureEditor,CompressionMode,Compression mode,압축 방식
+TextureEditor,CompressionGpu,GPU BC7,GPU BC7
+TextureEditor,CompressionCpuFast,CPU fast BC7,CPU 빠른 BC7
+TextureEditor,CompressionCpuStandard,CPU standard,CPU 표준
+TextureEditor,CompressionModeTooltip,Fast BC7 may reduce quality. GPU BC7 falls back to CPU standard if unavailable.,빠른 BC7은 화질이 낮아질 수 있습니다. GPU BC7을 사용할 수 없으면 CPU 표준으로 대체합니다.
+TextureEditor,CompressionNonBc7,Non-BC7 formats use CPU standard compression.,BC7 이외의 형식은 CPU 표준 압축을 사용합니다.
+TextureEditor,ChannelTools,Channel tools,채널 도구
+TextureEditor,ChannelSupport,Preview supports 8-bit PNG JPEG BMP and TGA. Data values are copied without color conversion. All source dimensions must match.,미리보기는 8비트 PNG JPEG BMP TGA를 지원합니다. 데이터 값은 색 공간 변환 없이 복사하며 모든 원본 크기가 같아야 합니다.
+TextureEditor,ChannelLayoutHelp,Layouts name the output channels; choose each source manually.,채널 배치는 출력 채널의 의미를 표시합니다. 각 원본은 직접 선택합니다.
+TextureEditor,ChannelOperation,Operation,작업
+TextureEditor,ChannelPack,Pack channels,채널 패킹
+TextureEditor,ChannelSplit,Extract image channel,이미지 채널 분리
+TextureEditor,ChannelPreset,Channel layout,채널 배치
+TextureEditor,ChannelLayoutLabel,{}: {},{}: {}
+TextureEditor,ChannelCustom,Custom,사용자 정의
+TextureEditor,ChannelPbr,Standard material PBR,표준 머티리얼 PBR
+TextureEditor,ChannelOrmh,Terrain ORMH,지형 ORMH
+TextureEditor,ChannelR,Output R,출력 R
+TextureEditor,ChannelG,Output G,출력 G
+TextureEditor,ChannelB,Output B,출력 B
+TextureEditor,ChannelA,Output A,출력 A
+TextureEditor,ChannelRoughness,Roughness,Roughness
+TextureEditor,ChannelMetallic,Metallic,Metallic
+TextureEditor,ChannelCavity,Cavity,Cavity
+TextureEditor,ChannelAO,Ambient occlusion,앰비언트 오클루전
+TextureEditor,ChannelHeight,Height,높이
+TextureEditor,ChannelConstant,Constant,상수
+TextureEditor,ChannelImage,Image,이미지
+TextureEditor,ChannelBrowseExternal,Browse external file...,외부 파일 찾아보기...
+TextureEditor,ChannelBrowseExternalHint,Choose an image file from outside the asset picker.,에셋 피커 외부에서 이미지 파일을 선택합니다.
+TextureEditor,ChannelSource,Source image,원본 이미지
+TextureEditor,ChannelUseCurrent,Use current texture,현재 텍스처 사용
+TextureEditor,ChannelUseCurrentHint,Use the texture open in the information tab as the source.,정보 탭에 열린 텍스처를 원본으로 사용합니다.
+TextureEditor,ChannelUsingCurrent,Using current texture,현재 텍스처 사용 중
+TextureEditor,ChannelSelectSplitSource,Select an image to extract a channel.,채널을 분리할 이미지를 선택하세요.
+TextureEditor,ChannelExtract,Source channel,원본 채널
+TextureEditor,ChannelBuildPreview,Build preview,미리보기 생성
+TextureEditor,ChannelWorking,Building channel preview...,채널 미리보기를 생성하고 있습니다...
+TextureEditor,ChannelSaving,Saving channel output...,채널 결과를 저장하고 있습니다...
+TextureEditor,ChannelPreviewFailed,Channel preview failed. Check source files and dimensions; see the log.,채널 미리보기에 실패했습니다. 원본 파일과 크기를 확인하고 로그를 참조하세요.
+TextureEditor,ChannelOutput,Output format,출력 형식
+TextureEditor,ChannelPngOutput,PNG,PNG
+TextureEditor,ChannelBmpOutput,BMP,BMP
+TextureEditor,ChannelTgaOutput,TGA,TGA
+TextureEditor,ChannelJpegOutput,JPEG,JPEG
+TextureEditor,ChannelCompressedOutput,PNG + DDS + bamtex,PNG + DDS + bamtex
+TextureEditor,ChannelJpegWarning,JPEG is lossy and does not preserve alpha. Use a lossless format for channel data.,JPEG는 손실 압축이며 알파를 보존하지 않습니다. 채널 데이터에는 무손실 형식을 사용하세요.
+TextureEditor,ChannelCompressedHelp,DDS and bamtex use linear BC7 compression with mipmaps.,DDS와 bamtex는 밉맵을 생성하며 선형 BC7 압축을 사용합니다.
+TextureEditor,ChannelExport,Save channel output,채널 결과 저장
+TextureEditor,ChannelExportConfirmTitle,Confirm channel output,채널 결과 저장 확인
+TextureEditor,ChannelExportConfirmMessage,These files will be created or replaced. Continue?,다음 파일을 생성하거나 덮어씁니다. 계속하시겠습니까?
+TextureEditor,ChannelPartialOutput,If compression fails the PNG remains saved.,압축이 실패해도 PNG는 저장된 상태로 남습니다.
+TextureEditor,ChannelExportInvalid,Output must have the selected extension and be writable and distinct from the current image.,출력은 선택한 확장자를 가진 쓰기 가능한 경로여야 하며 현재 이미지와 달라야 합니다.
+TextureEditor,ChannelExportInputConflict,The output cannot replace a source image.,출력으로 원본 이미지를 덮어쓸 수 없습니다.
+TextureEditor,ChannelExportFailed,Channel output could not be saved. See the log.,채널 결과를 저장하지 못했습니다. 로그를 확인하세요.
+TextureEditor,ChannelCompressionFailed,PNG was saved but DDS and bamtex conversion failed. See the log.,PNG는 저장했지만 DDS와 bamtex 변환에 실패했습니다. 로그를 확인하세요.
+TextureEditor,ChannelExportSucceeded,Channel output saved: {},채널 결과 저장 완료: {}

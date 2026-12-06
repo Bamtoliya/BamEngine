@@ -29,7 +29,7 @@ public:
 
 #pragma region Codec
 public:
-	void ExecuteAsync(std::function<EResult()> task);
+	void ExecuteAsync(std::function<EResult()> task, std::function<void(EResult)> finished = {});
 	EResult Import(const filesystem::path& sourcePath, const filesystem::path& destDir = {}, void* arg = nullptr);
 	void ImportAsync(const filesystem::path& sourcePath, const filesystem::path& destDir = {}, void* arg = nullptr,
 		std::function<void(EResult)> finished = {});

@@ -20,3 +20,10 @@ target_link_libraries(TextureConverter PUBLIC
 )
 
 set_target_properties(TextureConverter PROPERTIES FOLDER "Tools")
+
+if(BUILD_TESTING)
+	add_executable(TextureChannelsCheck Checks/TextureChannelsCheck.cpp)
+	target_link_libraries(TextureChannelsCheck PRIVATE TextureConverter)
+	set_target_properties(TextureChannelsCheck PROPERTIES UNITY_BUILD OFF FOLDER "Checks")
+	add_test(NAME TextureChannelsCheck COMMAND TextureChannelsCheck)
+endif()

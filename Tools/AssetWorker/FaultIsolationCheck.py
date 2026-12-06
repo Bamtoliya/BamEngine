@@ -80,7 +80,7 @@ def _test_corrupt_inputs_and_preexisting_outputs(
     options = "1 0 1 0 0 0 0 1 0.02 0.5 0.25"
     commands = [
         "MODEL_WORKER_VERSION\t1",
-        "TEXTURE_WORKER_VERSION\t2",
+        "TEXTURE_WORKER_VERSION\t3",
         "UNKNOWN_CMD\t1\tignored",
         "IMPORT_MODEL\t10\ttruncated_field_count",
         "IMPORT_TEXTURE\t11\ttruncated_field_count",
@@ -112,7 +112,7 @@ def _test_corrupt_inputs_and_preexisting_outputs(
     responses = run.stdout.splitlines()
     expected = [
         "MODEL_WORKER_VERSION\t1",
-        "TEXTURE_WORKER_VERSION\t2",
+        "TEXTURE_WORKER_VERSION\t3",
         "RESULT\t12\t0",
         "RESULT\t13\t0",
         "RESULT\t14\t0",
@@ -221,10 +221,10 @@ def _test_pipe_eof_exit(worker: Path, root: Path) -> None:
     )
     try:
         assert proc.stdin is not None and proc.stdout is not None
-        proc.stdin.write(b"TEXTURE_WORKER_VERSION\t2\n")
+        proc.stdin.write(b"TEXTURE_WORKER_VERSION\t3\n")
         proc.stdin.flush()
         handshake = proc.stdout.readline().decode("utf-8", errors="replace").strip()
-        if handshake != "TEXTURE_WORKER_VERSION\t2":
+        if handshake != "TEXTURE_WORKER_VERSION\t3":
             raise RuntimeError(f"Unexpected handshake before stdin close: {handshake!r}")
 
         proc.stdin.close()

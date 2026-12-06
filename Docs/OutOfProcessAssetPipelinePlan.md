@@ -95,10 +95,11 @@ flowchart TD
 | Editor -> Worker | `IMPORT_MODEL\t<id>\t<sourceUtf8>\t<snapshotUtf8>\t<options>` | 모델 변환 후 요청별 임시 snapshot 생성 |
 | Worker -> Editor | `PROGRESS\t<id>\t1` / `PROGRESS\t<id>\t2` | 변환 시작 / snapshot 기록 완료 |
 | Worker -> Editor | `RESULT\t<id>\t1` / `RESULT\t<id>\t0` | 성공 / 실패 |
-| Editor -> Worker | `TEXTURE_WORKER_VERSION\t2` | 텍스처 변환 프로토콜 버전 확인 |
-| Worker -> Editor | `TEXTURE_WORKER_VERSION\t2` | 버전 2 지원 응답 |
+| Editor -> Worker | `TEXTURE_WORKER_VERSION\t3` | 텍스처 변환 프로토콜 버전 확인 (2026-12-06 v3: `ALIVE` 추가) |
+| Worker -> Editor | `TEXTURE_WORKER_VERSION\t3` | 버전 3 지원 응답. 호스트는 v2 워커를 거부한다 |
 | Editor -> Worker | `IMPORT_TEXTURE\t<id>\t<source>\t<finalBamtex>\t<finalDds>\t<stagedBamtex>\t<stagedDds>\t<format>\t<flags>` | `.bamtex` 및 `.dds`를 요청별 임시 파일로 변환 |
 | Worker -> Editor | `PROGRESS\t<id>\t1..4` | 압축 시작, `.bamtex` 저장, DDS 저장, 변환 완료 |
+| Worker -> Editor | `ALIVE\t<id>\t0` | 진행률이 없는 단일 압축 호출 중 5초마다 보내는 생존 신호. 호스트는 2분 무신호 타임아웃을 연장하고 진행 막대를 압축 구간(0.15~0.45) 안에서 천천히 움직인다 |
 | Worker -> Editor | `BACKEND\t<id>\t<backend>\t<gpuError>` | 실제 압축 방식 또는 캐시 적중, GPU 실패 HRESULT의 부호 없는 정수값 |
 | Worker -> Editor | `RESULT\t<id>\t1` / `RESULT\t<id>\t0` | 성공 / 실패 |
 | Editor -> Worker | `THUMB\t<id>\t<resolution>\t<sourceUtf8>\t<outputUtf8>` | 썸네일 베이킹 |

@@ -761,11 +761,12 @@ void AssetWorkerHost::WorkerThreadLoop(size_t workerIndex)
         {
             std::string response;
             const auto deadline = Clock::now() + std::chrono::seconds(2);
-            if (WriteAllToPipe(proc.StdInWrite, "TEXTURE_WORKER_VERSION\t2\n"))
+            // v3: 압축 중 ALIVE 하트비트를 보냅니다. 하트비트 없는 구버전 워커는 짧은 타임아웃에 걸리므로 거부합니다.
+            if (WriteAllToPipe(proc.StdInWrite, "TEXTURE_WORKER_VERSION\t3\n"))
             {
                 while (ReadLineFromPipe(proc, response, deadline))
                 {
-                    if (response == "TEXTURE_WORKER_VERSION\t2")
+                    if (response == "TEXTURE_WORKER_VERSION\t3")
                     {
                         proc.TextureImportSupported = true;
                         break;
@@ -808,7 +809,8 @@ void AssetWorkerHost::WorkerThreadLoop(size_t workerIndex)
         const auto startedAt = Clock::now();
         auto lastProgressAt = startedAt;
         int lastProgress = 0;
-        constexpr auto timeout = std::chrono::hours(1);
+        // 워커가 압축 중에도 5초마다 ALIVE를 보내므로, 이 시간 동안 아무 신호가 없으면 멈춘 것으로 판단합니다.
+        constexpr auto timeout = std::chrono::minutes(2);
         auto deadline = startedAt + timeout;
         const bool commandSent = WriteAllToPipe(proc.StdInWrite, command);
         if (commandSent)
@@ -827,6 +829,17 @@ void AssetWorkerHost::WorkerThreadLoop(size_t workerIndex)
                     success = value == 1;
                     gotResult = true;
                     break;
+                }
+                if (type == "ALIVE")
+                {
+                    const auto now = Clock::now();
+                    deadline = now + timeout;
+                    // 실제 백분율이 아니라 생존 표시: 압축 구간(0.15~0.45) 안에서 점점 느리게 움직이며 0.45에는 닿지 않습니다.
+                    const float seconds = std::chrono::duration<float>(now - lastProgressAt).count();
+                    const float localProgress = 0.15f + 0.3f * (1.0f - std::exp(-seconds / 300.0f));
+                    std::lock_guard lock(m_ImportStatusMutex);
+                    m_ActiveImportStatus.Progress = ComputeAggregatedProgress(localProgress, task.ProgressScope);
+                    continue;
                 }
                 if (type == "BACKEND")
                 {

@@ -10,6 +10,7 @@
 #include "ImGuiManager.h"
 #include "AssetCache.h"
 #include "AssetManager.h"
+#include "AssetOutputRedirect.h"
 #include "AssetPathRelocation.h"
 #include "AssetWorkerHost.h"
 #include <IconsFontAwesome7.h>
@@ -25,6 +26,13 @@ namespace
 	{
 		const auto ext = Engine::ToLowerStr(Engine::Unicode::WideToUtf8(path.extension().wstring()));
 		return ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".bmp" || ext == ".tga";
+	}
+
+	// 읽기 전용 원본의 출력은 프로젝트 애셋 아래 재현 경로로 돌린다(텍스처 인스펙터와 같은 규칙).
+	std::filesystem::path TextureEditorOutputPath(const std::filesystem::path& source, const wchar_t* extension)
+	{
+		auto output = ResolveReadOnlyOutputDirectory(source.parent_path(), L"Texture") / source.filename();
+		return output.replace_extension(extension);
 	}
 
 	struct TextureEditorStagedFile
@@ -77,7 +85,8 @@ bool TextureEditor::IsSupported(const std::filesystem::path& path) const
 bool TextureEditor::IsConversionOutput(const std::filesystem::path& path) const
 {
 	return m_Conversion->InProgress &&
-		(SameResourceEditorPath(path, m_Conversion->BamtexPath) || SameResourceEditorPath(path, m_Conversion->DdsPath) ||
+		((m_Conversion->GeneratedSource && SameResourceEditorPath(path, m_Conversion->SourcePath)) ||
+			SameResourceEditorPath(path, m_Conversion->BamtexPath) || SameResourceEditorPath(path, m_Conversion->DdsPath) ||
 			SameResourceEditorPath(path, m_Conversion->SpritePath));
 }
 
@@ -87,8 +96,8 @@ std::vector<std::filesystem::path> TextureEditor::GetRetainedResourcePaths() con
 	if (m_Conversion->InProgress)
 	{
 		paths.push_back(m_Conversion->SourcePath);
-		paths.push_back(m_Conversion->BamtexPath);
-		paths.push_back(m_Conversion->DdsPath);
+		if (!m_Conversion->BamtexPath.empty()) paths.push_back(m_Conversion->BamtexPath);
+		if (!m_Conversion->DdsPath.empty()) paths.push_back(m_Conversion->DdsPath);
 		if (!m_Conversion->SpritePath.empty()) paths.push_back(m_Conversion->SpritePath);
 	}
 	return paths;
@@ -101,7 +110,18 @@ bool TextureEditor::PrepareAssetPathRelocation(AssetPathRelocation& relocation)
 			relocation.Affects(m_Conversion->DdsPath) ||
 			(!m_Conversion->SpritePath.empty() && relocation.Affects(m_Conversion->SpritePath))))
 		return false;
-	return PrepareTargetPathRelocation(relocation);
+
+	bool affectsChannelInput = relocation.Affects(m_ChannelSplitPath);
+	for (const auto& input : m_ChannelInputs)
+		affectsChannelInput |= relocation.Affects(input.Path);
+	if (m_ChannelMode == 1 && m_UseCurrentSplitSource)
+		affectsChannelInput |= relocation.Affects(m_TargetResourcePath);
+	if (affectsChannelInput && m_ChannelJob.valid()) return false;
+	if (!PrepareTargetPathRelocation(relocation)) return false;
+	relocation.Add(m_ChannelSplitPath);
+	for (auto& input : m_ChannelInputs) relocation.Add(input.Path);
+	if (affectsChannelInput) relocation.AfterCommit([this] { InvalidateChannelPreview(); });
+	return true;
 }
 
 TextureEditor::~TextureEditor()
@@ -115,6 +135,7 @@ void TextureEditor::ReleaseResourceDocument()
 	m_TextureHandle.Reset();
 	m_ShowConversionConfirmation = false;
 	m_PendingSource.clear();
+	ResetTextureChannels();
 }
 
 void TextureEditor::ApplyLoadedTexture(const std::filesystem::path& path, ResourceHandle<Engine::Texture> handle)
@@ -122,6 +143,8 @@ void TextureEditor::ApplyLoadedTexture(const std::filesystem::path& path, Resour
 	m_TextureHandle.Reset();
 	m_ShowConversionConfirmation = false;
 	m_PendingSource.clear();
+	if (m_ChannelMode == 1 && m_UseCurrentSplitSource && !SameResourceEditorPath(path, m_TargetResourcePath))
+		InvalidateChannelPreview();
 	m_TargetResourcePath = path;
 	m_TextureHandle = std::move(handle);
 	if (IsTextureEditorConversionSource(path))
@@ -265,6 +288,23 @@ void TextureEditor::DrawCustomQuickAccess()
 
 void TextureEditor::DrawCustomContent()
 {
+	UpdateChannelPreview();
+	if (!ImGui::BeginTabBar("##TextureEditorTabs")) return;
+	if (ImGui::BeginTabItem(LOCAL_LABEL("TextureEditor.InformationMode").c_str()))
+	{
+		DrawTextureInformation();
+		ImGui::EndTabItem();
+	}
+	if (ImGui::BeginTabItem(LOCAL_LABEL("TextureEditor.ChannelTools").c_str()))
+	{
+		DrawTextureChannels();
+		ImGui::EndTabItem();
+	}
+	ImGui::EndTabBar();
+}
+
+void TextureEditor::DrawTextureInformation()
+{
 	if (m_TargetResourcePath.empty())
 	{
 		EditorUI::EmptyState("ResourceEditor.NoResource");
@@ -322,6 +362,23 @@ void TextureEditor::DrawCustomContent()
 	DrawTextureConversionConfirmation();
 }
 
+void TextureEditor::DrawCompressionMode(const char* id, ETextureCompressionMode& mode)
+{
+	constexpr ETextureCompressionMode values[] = { ETextureCompressionMode::GpuBC7,
+		ETextureCompressionMode::CpuFast, ETextureCompressionMode::CpuStandard };
+	const std::string labels[] = { LOCAL("TextureEditor.CompressionGpu"),
+		LOCAL("TextureEditor.CompressionCpuFast"), LOCAL("TextureEditor.CompressionCpuStandard") };
+	const char* names[] = { labels[0].c_str(), labels[1].c_str(), labels[2].c_str() };
+	int selected = 0;
+	for (int i = 0; i < IM_ARRAYSIZE(values); ++i)
+		if (values[i] == mode) selected = i;
+	ImGui::SetNextItemWidth(-FLT_MIN);
+	if (ImGui::Combo(id, &selected, names, IM_ARRAYSIZE(names)))
+		mode = values[selected];
+	if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+		ImGui::SetTooltip("%s", LOCAL_CSTR("TextureEditor.CompressionModeTooltip"));
+}
+
 void TextureEditor::DrawTextureConversion()
 {
 	ImGui::Separator();
@@ -332,8 +389,8 @@ void TextureEditor::DrawTextureConversion()
 		ImGui::TextDisabled("%s", LOCAL_CSTR("TextureEditor.ConversionUnsupported"));
 		return;
 	}
-	if (readOnly) ImGui::TextDisabled("%s", LOCAL_CSTR("ContentBrowser.EngineReadOnlyBadge"));
-	ImGui::BeginDisabled(m_Conversion->InProgress || readOnly);
+	if (readOnly) ImGui::TextWrapped("%s", LOCAL_CSTR("TextureEditor.ReadOnlySourceRedirect"));
+	ImGui::BeginDisabled(m_Conversion->InProgress);
 	const Engine::ETextureFormat values[] = {
 		Engine::ETextureFormat::BC1_RGBA_UNORM, Engine::ETextureFormat::BC2_RGBA_UNORM,
 		Engine::ETextureFormat::BC3_RGBA_UNORM, Engine::ETextureFormat::BC4_R_UNORM,
@@ -346,10 +403,6 @@ void TextureEditor::DrawTextureConversion()
 	int format = 0;
 	for (int i = 0; i < IM_ARRAYSIZE(values); ++i)
 		if (values[i] == m_ImportDesc.TargetFormat) format = i;
-	const std::string modeLabels[] = { LOCAL("TextureInspector.CompressionCpuStandard"),
-		LOCAL("TextureInspector.CompressionCpuFast"), LOCAL("TextureInspector.CompressionGpu") };
-	const char* modes[] = { modeLabels[0].c_str(), modeLabels[1].c_str(), modeLabels[2].c_str() };
-	int mode = static_cast<int>(m_CompressionMode);
 	if (EditorUI::BeginPropertyTable("TextureConversionSettings", EditorUI::InspectorPropertyTableStyle()))
 	{
 		EditorUI::PropertyRow("TextureInspector.TargetFormat");
@@ -360,11 +413,15 @@ void TextureEditor::DrawTextureConversion()
 			if (values[format] == Engine::ETextureFormat::BC4_R_UNORM || values[format] == Engine::ETextureFormat::BC5_RG_UNORM)
 				m_ImportDesc.CompressFlags &= ~ECompressFlags::SRGB;
 		}
-		EditorUI::PropertyRow("TextureInspector.CompressionMode");
-		ImGui::SetNextItemWidth(-FLT_MIN);
-		if (ImGui::Combo("##TextureCompressionMode", &mode, modes, IM_ARRAYSIZE(modes)))
-			m_CompressionMode = static_cast<ETextureCompressionMode>(mode);
-		if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", LOCAL_CSTR("TextureInspector.CompressionModeTooltip"));
+		EditorUI::PropertyRow("TextureEditor.CompressionMode");
+		const bool isBC7 = m_ImportDesc.TargetFormat == Engine::ETextureFormat::BC7_RGBA_UNORM;
+		auto displayedMode = isBC7 ? m_CompressionMode : ETextureCompressionMode::CpuStandard;
+		ImGui::BeginDisabled(!isBC7);
+		DrawCompressionMode("##TextureCompressionMode", displayedMode);
+		ImGui::EndDisabled();
+		if (isBC7) m_CompressionMode = displayedMode;
+		else
+			ImGui::TextWrapped("%s", LOCAL_CSTR("TextureEditor.CompressionNonBc7"));
 		const auto drawFlag = [this](const char* label, const char* id, ECompressFlags flag) {
 			EditorUI::PropertyRow(label);
 			bool enabled = (static_cast<uint32>(m_ImportDesc.CompressFlags) & static_cast<uint32>(flag)) != 0;
@@ -408,18 +465,15 @@ void TextureEditor::DrawTextureConversionConfirmation()
 			ImGui::EndPopup();
 			return;
 		}
-		auto bamtex = m_PendingSource;
-		auto dds = m_PendingSource;
-		bamtex.replace_extension(".bamtex");
-		dds.replace_extension(".dds");
+		const auto bamtex = TextureEditorOutputPath(m_PendingSource, L".bamtex");
+		const auto dds = TextureEditorOutputPath(m_PendingSource, L".dds");
 		ImGui::TextWrapped("%s", LOCAL_CSTR("TextureEditor.ConversionConfirmMessage"));
 		const float pathMaxW = ImGui::GetFontSize() * 34.0f;
 		EditorUI::TextEllipsis(Engine::Unicode::WideToUtf8(bamtex.wstring()).c_str(), pathMaxW);
 		EditorUI::TextEllipsis(Engine::Unicode::WideToUtf8(dds.wstring()).c_str(), pathMaxW);
 		if (m_AutoCreateSprite)
 		{
-			auto sprite = m_PendingSource;
-			sprite.replace_extension(".bamsprite");
+			const auto sprite = TextureEditorOutputPath(m_PendingSource, L".bamsprite");
 			EditorUI::TextEllipsis(Engine::Unicode::WideToUtf8(sprite.wstring()).c_str(), pathMaxW);
 			ImGui::TextWrapped("%s", LOCAL_CSTR("TextureEditor.SpriteNoOverwrite"));
 		}
@@ -439,16 +493,13 @@ void TextureEditor::DrawTextureConversionConfirmation()
 void TextureEditor::StartTextureConversion()
 {
 	const auto source = Engine::PlatformPath::ResolveUri(m_PendingSource);
-	auto bamtex = source;
-	auto dds = source;
-	auto sprite = source;
-	bamtex.replace_extension(".bamtex");
-	dds.replace_extension(".dds");
-	sprite.replace_extension(".bamsprite");
+	const auto bamtex = TextureEditorOutputPath(source, L".bamtex");
+	const auto dds = TextureEditorOutputPath(source, L".dds");
+	const auto sprite = TextureEditorOutputPath(source, L".bamsprite");
 	std::error_code error;
 	if (m_Conversion->InProgress || !SameResourceEditorPath(source, m_TargetResourcePath) ||
 		!IsTextureEditorConversionSource(source) || !std::filesystem::is_regular_file(source, error) || error ||
-		Engine::PlatformPath::IsReadOnlyTarget(source) || Engine::PlatformPath::IsReadOnlyTarget(bamtex) ||
+		Engine::PlatformPath::IsReadOnlyTarget(bamtex) ||
 		Engine::PlatformPath::IsReadOnlyTarget(dds) || (m_AutoCreateSprite && Engine::PlatformPath::IsReadOnlyTarget(sprite)))
 	{
 		NotificationManager::Get().AddNotification(GetDisplayName(), LOCAL("TextureEditor.ConversionRequestFailed"), ELogLevel::Error);
@@ -475,12 +526,16 @@ void TextureEditor::StartTextureConversion()
 	desc.CompressFlags = ApplyTextureCompressionMode(desc.CompressFlags, m_CompressionMode, desc.TargetFormat);
 	const auto state = m_Conversion;
 	state->InProgress = true;
+	state->GeneratedSource = false;
 	state->SourcePath = source;
 	state->BamtexPath = bamtex;
 	state->DdsPath = dds;
 	state->SpritePath = m_AutoCreateSprite ? sprite : std::filesystem::path{};
 	const bool createSprite = m_AutoCreateSprite;
-	AssetManager::Get().ImportAsync(source, source.parent_path(), &desc, [state, source, bamtex, dds, sprite, createSprite](EResult result) {
+	if (!SameResourceEditorPath(bamtex.parent_path(), source.parent_path()))
+		NotificationManager::Get().AddNotification(GetDisplayName(), LOCAL_FMT("ContentBrowser.ImportRedirected",
+			Engine::Unicode::WideToUtf8(Engine::PlatformPath::ToVirtualUri(bamtex.parent_path()))), ELogLevel::Warn);
+	AssetManager::Get().ImportAsync(source, bamtex.parent_path(), &desc, [state, source, bamtex, dds, sprite, createSprite](EResult result) {
 		state->InProgress = false;
 		if (result == EResult::Success && AssetCache::IsCreated())
 		{
