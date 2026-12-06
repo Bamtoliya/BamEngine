@@ -41,6 +41,7 @@ private:
     bool DrawIssueTypeFilter();
     void DrawSummaryStats();
     void DrawIssuesTable();
+    void DrawMigrationPreview();
     void UpdateVisibleIssues();
     void AppendVisibleIssues(size_t first);
     void CountAddedIssues(size_t first);
@@ -71,6 +72,7 @@ private:
     const PanelHostServicesV2* m_Host = nullptr;
     AssetReferenceScan m_Scan;
     AssetReferenceScanIndex m_ScanIndex;
+    AssetReferenceMigrationPreview m_MigrationPreview;
     AssetReferenceChanges m_PendingScanChanges;
     std::size_t m_IncrementalScans = 0;
     std::vector<size_t> m_VisibleIssueIndices;
@@ -89,6 +91,7 @@ private:
     bool m_SelectReferencesTab = false;
     std::optional<std::chrono::steady_clock::time_point> m_ScanAfter;
     bool m_HasScanned = false;
+    bool m_HasMigrationPreview = false;
     bool m_ReferenceTargetMissing = false;
     size_t m_IssueFilterIndex = 0;
     char m_SearchFilter[128] = "";

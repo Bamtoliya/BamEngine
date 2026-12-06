@@ -19,10 +19,17 @@
 #include <entt/core/type_info.hpp>
 #include <entt/entity/component.hpp>
 #include <sstream>
+#include <type_traits>
 
 
 namespace
 {
+    template<typename T>
+    struct IsResourceHandle : std::false_type {};
+
+    template<typename T>
+    struct IsResourceHandle<Engine::ResourceHandle<T>> : std::true_type {};
+
     template<typename T>
     bool AddComponentValue(entt::registry& world, entt::entity entity)
     {
@@ -244,6 +251,8 @@ EResult ReflectionRegistry::Initialize(void*)
     const bool registeredHandles = reflection_generated::ForEach_BamEngine_PropertyType(
         [this]<typename Owner, typename Value>(std::string_view)
         {
+            if constexpr (IsResourceHandle<Value>::value)
+                m_ResourceHandleTypes.emplace(typeid(Value));
             return archive_resource::DiscoveredHandleRegistration<Owner>::Register(m_Codecs) &&
                 archive_resource::DiscoveredHandleRegistration<Value>::Register(m_Codecs);
         });
@@ -541,6 +550,7 @@ void ReflectionRegistry::Free()
 {
     m_Components.clear();
     m_Codecs = archive_reflection::PropertyCodecs{};
+    m_ResourceHandleTypes.clear();
     m_Registry = reflection::Registry{};
 }
 

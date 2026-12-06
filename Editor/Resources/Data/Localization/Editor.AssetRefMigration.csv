@@ -1,0 +1,26 @@
+Group,Key,English,Korean
+AssetRefMigration,Tab,Legacy Migration,레거시 참조 이관
+AssetRefMigration,RunPreview,Generate Preview,미리보기 생성
+AssetRefMigration,ReadOnlyNotice,This preview does not modify files.,이 미리보기는 파일을 수정하지 않습니다.
+AssetRefMigration,CreatePrompt,Generate a preview to inspect path-only references.,경로 전용 참조를 확인하려면 미리보기를 생성하세요.
+AssetRefMigration,SnapshotWarning,This is a snapshot of supported documents only. Re-run after changes; it does not prove migration is safe.,지원 문서만 검사한 시점별 결과입니다. 변경 후 다시 검사하세요. 이 결과만으로 안전한 이관을 보장하지 않습니다.
+AssetRefMigration,ScanIncomplete,Some supported documents could not be read; treat this preview as incomplete.,일부 지원 문서를 읽지 못했습니다. 이 미리보기는 불완전합니다.
+AssetRefMigration,NoReferences,No path-only references were found in supported documents.,지원 문서에서 경로 전용 참조를 찾지 못했습니다.
+AssetRefMigration,Source,Source file,원본 파일
+AssetRefMigration,Field,Field,필드
+AssetRefMigration,Target,Current target,현재 대상
+AssetRefMigration,AssetId,Asset ID,에셋 ID
+AssetRefMigration,Status,Status,상태
+AssetRefMigration,Ready,Target ID verified,대상 ID 확인됨
+AssetRefMigration,MissingTarget,Target file is missing,대상 파일 없음
+AssetRefMigration,ExternalPath,External absolute path,프로젝트 외부 절대 경로
+AssetRefMigration,OutsideProjectRoot,Target is outside the project asset root,프로젝트 에셋 루트 외부 대상
+AssetRefMigration,MissingAssetId,Target has no asset ID metadata,대상 에셋 ID 메타데이터 없음
+AssetRefMigration,AssetIdNotFound,Asset ID is not in the index,에셋 ID가 색인에 없음
+AssetRefMigration,DuplicateAssetId,Asset ID is ambiguous,에셋 ID 중복
+AssetRefMigration,AssetIdIndexNotReady,Asset ID index is not ready,에셋 ID 색인 준비 안 됨
+AssetRefMigration,IdentityPathMismatch,Asset ID resolves to a different file,에셋 ID가 다른 파일을 가리킴
+AssetRefMigration,InvalidSerializedAssetId,Invalid serialized asset ID,저장된 에셋 ID가 잘못됨
+AssetRefMigration,UnverifiedDirectBinding,Direct path binding requires inspection,직접 경로 매핑 확인 필요
+AssetRefMigration,UnverifiedHandleBinding,Resource key and path require inspection,리소스 키와 경로 확인 필요
+AssetRefMigration,UnreadableDocument,Document could not be read,문서를 읽을 수 없음

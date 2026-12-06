@@ -5,6 +5,7 @@
 #include "GraphSystem.h"
 #include "ResourceBinaryHeader.h"
 #include "AssetIdResolver.h"
+#include "ReflectionRegistry.h"
 #include "Logger.h"
 #include <algorithm>
 #include <chrono>
@@ -12,10 +13,12 @@
 #include <fstream>
 #include <sstream>
 #include <utility>
+#include <unordered_map>
 #include <unordered_set>
 #include <map>
 #include "Functions.h"
 #include <archive/ArchiveValue.h>
+#include <reflection_archive/ReflectionArchiveAdapter.h>
 #include <glaze/beve.hpp>
 #include <glaze/glaze.hpp>
 #include <set>
@@ -68,6 +71,7 @@ namespace Editor
             if (!file.is_open()) return false;
             std::ostringstream ss;
             ss << file.rdbuf();
+            if (file.bad() || ss.bad()) return false;
             outContent = ss.str();
             return true;
         }
@@ -82,6 +86,167 @@ namespace Editor
                 text.remove_prefix(3);
             return !text.empty() && !glz::validate_json(text) && !glz::read_json(document, text) && document.is_object();
         }
+
+        class MigrationJsonLocator
+        {
+        public:
+            explicit MigrationJsonLocator(std::string_view text, bool trackObjects = false)
+                : m_Text(text), m_TrackObjects(trackObjects)
+            {
+                if (m_Text.starts_with("\xEF\xBB\xBF")) m_Position = 3;
+            }
+
+            bool Locate()
+            {
+                SkipWhitespace();
+                if (m_Position == m_Text.size() || m_Text[m_Position] != '{' || !ReadValue(0)) return false;
+                SkipWhitespace();
+                return m_Position == m_Text.size();
+            }
+
+            size_t RootEnd() const { return m_RootEnd; }
+            size_t MappingEnd() const { return m_MappingEnd; }
+            size_t SceneEnd() const { return m_SceneEnd; }
+            size_t SceneMappingEnd() const { return m_SceneMappingEnd; }
+            const std::vector<size_t>& ResourceReferenceEnds() const { return m_ResourceReferenceEnds; }
+            size_t ObjectEnd(const std::string& path) const
+            {
+                const auto found = m_ObjectEnds.find(path);
+                return found == m_ObjectEnds.end() ? std::string_view::npos : found->second;
+            }
+
+            static std::string PointerToken(std::string_view value)
+            {
+                std::string token;
+                for (const char character : value)
+                {
+                    if (character == '~') token += "~0";
+                    else if (character == '/') token += "~1";
+                    else token += character;
+                }
+                return token;
+            }
+
+        private:
+            void SkipWhitespace()
+            {
+                while (m_Position < m_Text.size() &&
+                    (m_Text[m_Position] == ' ' || m_Text[m_Position] == '\t' ||
+                        m_Text[m_Position] == '\r' || m_Text[m_Position] == '\n'))
+                    ++m_Position;
+            }
+
+            bool ReadString(std::string* decoded = nullptr)
+            {
+                if (m_Position == m_Text.size() || m_Text[m_Position] != '"') return false;
+                const auto begin = m_Position++;
+                while (m_Position < m_Text.size())
+                {
+                    const char character = m_Text[m_Position++];
+                    if (character == '\\')
+                    {
+                        if (m_Position == m_Text.size()) return false;
+                        ++m_Position;
+                    }
+                    else if (character == '"')
+                    {
+                        if (!decoded) return true;
+                        std::string encoded(m_Text.substr(begin, m_Position - begin));
+                        return !glz::read_json(*decoded, encoded);
+                    }
+                }
+                return false;
+            }
+
+            bool ReadValue(size_t depth, bool sceneContainer = false, bool referenceArray = false,
+                bool referenceEntry = false, const std::string& path = {})
+            {
+                if (depth > 128 || m_Position == m_Text.size()) return false;
+                if (m_Text[m_Position] == '"') return ReadString();
+                if (m_Text[m_Position] == '{')
+                {
+                    ++m_Position;
+                    SkipWhitespace();
+                    std::set<std::string> keys;
+                    if (m_Position < m_Text.size() && m_Text[m_Position] == '}')
+                    {
+                        if (depth == 0) m_RootEnd = m_Position;
+                        if (sceneContainer) m_SceneEnd = m_Position;
+                        if (referenceEntry) m_ResourceReferenceEnds.push_back(m_Position);
+                        if (m_TrackObjects) m_ObjectEnds.emplace(path, m_Position);
+                        ++m_Position;
+                        return true;
+                    }
+                    while (m_Position < m_Text.size())
+                    {
+                        std::string key;
+                        if (!ReadString(&key) || !keys.insert(key).second) return false;
+                        SkipWhitespace();
+                        if (m_Position == m_Text.size() || m_Text[m_Position++] != ':') return false;
+                        SkipWhitespace();
+                        const auto valueStart = m_Position;
+                        const auto childPath = m_TrackObjects ? path + "/" + PointerToken(key) : std::string{};
+                        if (!ReadValue(depth + 1, depth == 0 && (key == "Scene" || key == "Prefab"),
+                            sceneContainer && key == "ResourceReferences", false, childPath)) return false;
+                        if (depth == 0 && key == "AssetPathReferences")
+                        {
+                            if (m_Text[valueStart] == '[') m_MappingEnd = m_Position - 1;
+                        }
+                        if (sceneContainer && key == "AssetPathReferences" && m_Text[valueStart] == '[')
+                            m_SceneMappingEnd = m_Position - 1;
+                        SkipWhitespace();
+                        if (m_Position == m_Text.size()) return false;
+                        if (m_Text[m_Position] == '}')
+                        {
+                            if (depth == 0) m_RootEnd = m_Position;
+                            if (sceneContainer) m_SceneEnd = m_Position;
+                            if (referenceEntry) m_ResourceReferenceEnds.push_back(m_Position);
+                            if (m_TrackObjects) m_ObjectEnds.emplace(path, m_Position);
+                            ++m_Position;
+                            return true;
+                        }
+                        if (m_Text[m_Position++] != ',') return false;
+                        SkipWhitespace();
+                    }
+                    return false;
+                }
+                if (m_Text[m_Position] == '[')
+                {
+                    ++m_Position;
+                    SkipWhitespace();
+                    if (m_Position < m_Text.size() && m_Text[m_Position] == ']') { ++m_Position; return true; }
+                    size_t index = 0;
+                    while (m_Position < m_Text.size())
+                    {
+                        const auto childPath = m_TrackObjects ? path + "/" + std::to_string(index) : std::string{};
+                        if (!ReadValue(depth + 1, false, false, referenceArray, childPath)) return false;
+                        ++index;
+                        SkipWhitespace();
+                        if (m_Position == m_Text.size()) return false;
+                        if (m_Text[m_Position] == ']') { ++m_Position; return true; }
+                        if (m_Text[m_Position++] != ',') return false;
+                        SkipWhitespace();
+                    }
+                    return false;
+                }
+                const auto begin = m_Position;
+                while (m_Position < m_Text.size() && m_Text[m_Position] != ',' && m_Text[m_Position] != '}' &&
+                    m_Text[m_Position] != ']' && m_Text[m_Position] != ' ' && m_Text[m_Position] != '\t' &&
+                    m_Text[m_Position] != '\r' && m_Text[m_Position] != '\n')
+                    ++m_Position;
+                return m_Position != begin;
+            }
+
+            std::string_view m_Text;
+            bool m_TrackObjects = false;
+            size_t m_Position = 0;
+            size_t m_RootEnd = std::string_view::npos;
+            size_t m_MappingEnd = std::string_view::npos;
+            size_t m_SceneEnd = std::string_view::npos;
+            size_t m_SceneMappingEnd = std::string_view::npos;
+            std::vector<size_t> m_ResourceReferenceEnds;
+            std::map<std::string, size_t> m_ObjectEnds;
+        };
 
         bool IsBeveReferenceDocumentPath(const std::filesystem::path& path)
         {
@@ -191,66 +356,79 @@ namespace Editor
         }
 
         template<typename Value, typename Visitor>
-        void VisitDocumentReferences(Value& value, const Visitor& visit, bool includeLuaScripts = false)
+        bool VisitResourceDirectPaths(Value& value, const Visitor& visit)
         {
-            VisitComponentAndHandleReferences(value, visit, includeLuaScripts);
             auto& root = value.get_object();
             const auto header = root.find("AssetHeader");
-            if (header == root.end() || !header->second.is_object()) return;
+            if (header == root.end() || !header->second.is_object()) return true;
             const auto& headerFields = header->second.get_object();
             const auto type = headerFields.find("ResourceType");
             const auto* tag = type == headerFields.end() ? nullptr : type->second.template get_if<std::uint64_t>();
-            if (!tag) return;
+            if (!tag) return true;
 
-            const auto visitPath = [&visit](auto& fields, const char* key, ReferenceKind kind = ReferenceKind::DirectFile)
+            bool valid = true;
+            const auto visitPath = [&visit, &valid](auto& fields, const char* key, const std::string& selector,
+                ReferenceKind kind = ReferenceKind::DirectFile)
             {
                 const auto entry = fields.find(key);
                 if (entry == fields.end()) return;
                 const auto* path = entry->second.template get_if<std::string>();
-                if (path && !path->empty()) visit(fields, key, kind);
+                if (!path) valid = false;
+                else if (!path->empty()) visit(fields, key, kind, selector);
             };
 
             if (*tag == static_cast<std::uint64_t>(Engine::EResourceType::Material) ||
                 *tag == static_cast<std::uint64_t>(Engine::EResourceType::MaterialInstance))
             {
-                visitPath(root, "m_ShaderGraphPath", ReferenceKind::Graph);
-                return;
+                visitPath(root, "m_ShaderGraphPath", "m_ShaderGraphPath", ReferenceKind::Graph);
+                return valid;
             }
 
             if (*tag == static_cast<std::uint64_t>(Engine::EResourceType::Shader))
             {
-                visitPath(root, "m_DxilPath");
-                visitPath(root, "m_SpirvPath");
-                visitPath(root, "m_WgslPath");
-                return;
+                visitPath(root, "m_DxilPath", "m_DxilPath");
+                visitPath(root, "m_SpirvPath", "m_SpirvPath");
+                visitPath(root, "m_WgslPath", "m_WgslPath");
+                return valid;
             }
 
-            if (*tag != static_cast<std::uint64_t>(Engine::EResourceType::ActionTimeline)) return;
+            if (*tag != static_cast<std::uint64_t>(Engine::EResourceType::ActionTimeline)) return true;
 
-            visitPath(root, "m_ModelPath");
+            visitPath(root, "m_ModelPath", "m_ModelPath");
 
             const auto tracksField = root.find("m_NotifyTracks");
-            if (tracksField == root.end()) return;
+            if (tracksField == root.end()) return valid;
             auto* tracks = tracksField->second.template get_if<ReferenceJson::array_t>();
-            if (!tracks) return;
-            for (auto& track : *tracks)
+            if (!tracks) return false;
+            for (size_t trackIndex = 0; trackIndex < tracks->size(); ++trackIndex)
             {
-                auto* fields = track.template get_if<ReferenceJson::object_t>();
-                if (!fields) continue;
+                auto* fields = (*tracks)[trackIndex].template get_if<ReferenceJson::object_t>();
+                if (!fields) { valid = false; continue; }
                 const auto notifiesField = fields->find("Notifies");
                 if (notifiesField == fields->end()) continue;
                 auto* notifies = notifiesField->second.template get_if<ReferenceJson::array_t>();
-                if (!notifies) continue;
-                for (auto& notify : *notifies)
+                if (!notifies) { valid = false; continue; }
+                for (size_t notifyIndex = 0; notifyIndex < notifies->size(); ++notifyIndex)
                 {
-                    auto* notifyFields = notify.template get_if<ReferenceJson::object_t>();
-                    if (!notifyFields) continue;
-                    visitPath(*notifyFields, "SoundPath");
-                    visitPath(*notifyFields, "VFXPath");
-                    visitPath(*notifyFields, "ParticleEffectPath");
-                    visitPath(*notifyFields, "MeshParticleEffectPath");
+                    auto* notifyFields = (*notifies)[notifyIndex].template get_if<ReferenceJson::object_t>();
+                    if (!notifyFields) { valid = false; continue; }
+                    const auto prefix = "m_NotifyTracks[" + std::to_string(trackIndex) + "].Notifies[" +
+                        std::to_string(notifyIndex) + "].";
+                    for (const auto* key : { "SoundPath", "VFXPath", "ParticleEffectPath", "MeshParticleEffectPath" })
+                        visitPath(*notifyFields, key, prefix + key);
                 }
             }
+            return valid;
+        }
+
+        template<typename Value, typename Visitor>
+        void VisitDocumentReferences(Value& value, const Visitor& visit, bool includeLuaScripts = false)
+        {
+            VisitComponentAndHandleReferences(value, visit, includeLuaScripts);
+            VisitResourceDirectPaths(value, [&](auto& fields, const char* key, ReferenceKind kind, const std::string&)
+            {
+                visit(fields, key, kind);
+            });
         }
 
         std::filesystem::path ResolveDocumentReference(const std::filesystem::path& rawPath, ReferenceKind kind)
@@ -419,6 +597,252 @@ namespace Editor
             }
         }
 
+        template<typename Value>
+        size_t CountDirectPathMappingContainers(const Value& value)
+        {
+            size_t count = 0;
+            if (const auto* object = value.template get_if<ReferenceJson::object_t>())
+            {
+                if (object->contains("AssetPathReferences"))
+                    ++count;
+                for (const auto& field : *object)
+                    count += CountDirectPathMappingContainers(field.second);
+            }
+            else if (const auto* elements = value.template get_if<ReferenceJson::array_t>())
+            {
+                for (const auto& element : *elements)
+                    count += CountDirectPathMappingContainers(element);
+            }
+            return count;
+        }
+
+        struct DirectPreviewBinding
+        {
+            std::string Label;
+            bool HasId = false;
+            Engine::AssetId Id{};
+            std::uint64_t EntityId = 0;
+            std::string Component;
+            std::string Property;
+            ReferenceKind Kind = ReferenceKind::DirectFile;
+        };
+
+        struct DirectPreviewBindings
+        {
+            bool Applicable = false;
+            bool Valid = false;
+            std::unordered_map<const ReferenceJson::object_t*, std::map<std::string, DirectPreviewBinding>> Fields;
+        };
+
+        DirectPreviewBindings ReadScenePreviewBindings(ReferenceJson& document, bool includeUnmapped = false)
+        {
+            DirectPreviewBindings result;
+            auto& root = document.get_object();
+            auto scene = root.find("Scene");
+            auto prefab = root.find("Prefab");
+            if ((scene == root.end()) == (prefab == root.end()))
+                return result;
+            auto& value = scene != root.end() ? scene->second : prefab->second;
+            auto* object = value.get_if<ReferenceJson::object_t>();
+            if (!object || (!includeUnmapped && !object->contains("AssetPathReferences")))
+                return result;
+            result.Applicable = true;
+
+            const auto entitiesField = object->find("Entities");
+            auto* entities = entitiesField == object->end() ? nullptr :
+                entitiesField->second.get_if<ReferenceJson::array_t>();
+            const auto mappingsField = object->find("AssetPathReferences");
+            auto* mappings = mappingsField == object->end() ? nullptr :
+                mappingsField->second.get_if<ReferenceJson::array_t>();
+            if (!entities || (mappingsField != object->end() && !mappings))
+                return result;
+
+            using Selector = std::tuple<std::uint64_t, std::string, std::string>;
+            using FieldAddress = std::pair<const ReferenceJson::object_t*, std::string>;
+            std::map<Selector, FieldAddress> selectors;
+            std::set<std::uint64_t> entityIds;
+            for (auto& entity : *entities)
+            {
+                auto* entityFields = entity.get_if<ReferenceJson::object_t>();
+                if (!entityFields) return result;
+                const auto idField = entityFields->find("Id");
+                const auto* id = idField == entityFields->end() ? nullptr :
+                    idField->second.get_if<std::uint64_t>();
+                const auto componentsField = entityFields->find("Components");
+                auto* components = componentsField == entityFields->end() ? nullptr :
+                    componentsField->second.get_if<ReferenceJson::array_t>();
+                if (!id || *id == 0 || !entityIds.insert(*id).second || !components)
+                    return result;
+
+                for (auto& component : *components)
+                {
+                    auto* componentFields = component.get_if<ReferenceJson::object_t>();
+                    if (!componentFields) return result;
+                    const auto typeField = componentFields->find("Type");
+                    const auto* type = typeField == componentFields->end() ? nullptr :
+                        typeField->second.get_if<std::string>();
+                    const auto dataField = componentFields->find("Data");
+                    auto* data = dataField == componentFields->end() ? nullptr :
+                        dataField->second.get_if<ReferenceJson::object_t>();
+                    if (!type || !data) return result;
+                    if (!type->starts_with("Engine::")) continue;
+                    const char* directKey = nullptr;
+                    if (*type == "Engine::AnimatorComponent") directKey = "controllerPath";
+                    else if (*type == "Engine::ActionTimelineComponent") directKey = "timelinePath";
+                    else if (*type == "Engine::PrefabInstanceComponent") directKey = "prefabAssetPath";
+                    else if (*type == "Engine::GraphBindingComponent") directKey = "graphFile";
+                    else if (*type == "Engine::NativeScriptComponent")
+                    {
+                        const auto managed = data->find("csharpScriptFile");
+                        if (managed != data->end() && !managed->second.get_if<std::string>()) return result;
+                        directKey = "luaScriptFile";
+                    }
+                    else if (*type == "Engine::TerrainComponent") directKey = "DataPath";
+                    if (directKey)
+                    {
+                        const auto direct = data->find(directKey);
+                        if (direct != data->end() && !direct->second.get_if<std::string>()) return result;
+                    }
+                    const auto componentName = "Engine." + type->substr(8);
+                    bool valid = true;
+                    VisitComponentAndHandleReferences(component, [&](const auto& fields, const char* key, ReferenceKind kind)
+                    {
+                        if (kind == ReferenceKind::Handle || &fields != data) return;
+                        const auto selector = Selector{ *id, componentName, key };
+                        if (!selectors.emplace(selector, FieldAddress{ &fields, key }).second)
+                        {
+                            valid = false;
+                            return;
+                        }
+                        DirectPreviewBinding binding;
+                        binding.Label = "Entity[" + std::to_string(*id) + "]." + componentName + "." + key;
+                        binding.EntityId = *id;
+                        binding.Component = componentName;
+                        binding.Property = key;
+                        binding.Kind = kind;
+                        result.Fields[&fields].emplace(key, std::move(binding));
+                    }, true);
+                    if (!valid) return result;
+                }
+            }
+
+            if (!mappings)
+            {
+                result.Valid = true;
+                return result;
+            }
+            std::set<Selector> used;
+            for (auto& mapping : *mappings)
+            {
+                auto* fields = mapping.get_if<ReferenceJson::object_t>();
+                if (!fields) return result;
+                const auto readString = [&](const char* name) -> const std::string*
+                {
+                    const auto field = fields->find(name);
+                    return field == fields->end() ? nullptr : field->second.get_if<std::string>();
+                };
+                const auto idField = fields->find("EntityId");
+                const auto* entityId = idField == fields->end() ? nullptr :
+                    idField->second.get_if<std::uint64_t>();
+                const auto* component = readString("Component");
+                const auto* property = readString("Property");
+                const auto* path = readString("AssetPath");
+                const auto* idText = readString("AssetId");
+                Engine::AssetId id;
+                if (!entityId || *entityId == 0 || !component || !property || !path || path->empty() ||
+                    !idText || !Engine::AssetId::TryParse(*idText, id))
+                    return result;
+                const Selector selector{ *entityId, *component, *property };
+                const auto target = selectors.find(selector);
+                if (!used.insert(selector).second || target == selectors.end())
+                    return result;
+                const auto& [targetFields, targetKey] = target->second;
+                if (targetFields->at(targetKey).get_string() != *path)
+                    return result;
+                auto& binding = result.Fields.at(targetFields).at(targetKey);
+                binding.HasId = true;
+                binding.Id = id;
+            }
+            result.Valid = true;
+            return result;
+        }
+
+        DirectPreviewBindings ReadResourcePreviewBindings(ReferenceJson& document, bool includeUnmapped = false)
+        {
+            DirectPreviewBindings result;
+            auto& root = document.get_object();
+            const auto mappingField = root.find("AssetPathReferences");
+            if (mappingField == root.end() && !includeUnmapped)
+                return result;
+            const auto header = root.find("AssetHeader");
+            if (header == root.end() || !header->second.is_object())
+                return result;
+            const auto& headerFields = header->second.get_object();
+            const auto typeField = headerFields.find("ResourceType");
+            const auto* type = typeField == headerFields.end() ? nullptr :
+                typeField->second.get_if<std::uint64_t>();
+            if (!type)
+                return result;
+            const bool material = *type == static_cast<std::uint64_t>(Engine::EResourceType::Material) ||
+                *type == static_cast<std::uint64_t>(Engine::EResourceType::MaterialInstance);
+            const bool shader = *type == static_cast<std::uint64_t>(Engine::EResourceType::Shader);
+            const bool timeline = *type == static_cast<std::uint64_t>(Engine::EResourceType::ActionTimeline);
+            if (!material && !shader && !timeline)
+                return result;
+            result.Applicable = true;
+
+            auto* mappings = mappingField == root.end() ? nullptr :
+                mappingField->second.get_if<ReferenceJson::array_t>();
+            if (mappingField != root.end() &&
+                (!mappings || (material && mappings->size() != 1) || (shader && mappings->empty())))
+                return result;
+
+            using FieldAddress = std::pair<const ReferenceJson::object_t*, std::string>;
+            std::map<std::string, FieldAddress> selectors;
+            const bool validFields = VisitResourceDirectPaths(document,
+                [&](const auto& fields, const char* key, ReferenceKind, const std::string& selector)
+                {
+                    selectors.emplace(selector, FieldAddress{ &fields, key });
+                    result.Fields[&fields].emplace(key, DirectPreviewBinding{ selector, false });
+                });
+            if (!validFields)
+                return result;
+
+            if (!mappings)
+            {
+                result.Valid = true;
+                return result;
+            }
+            std::set<std::string> used;
+            for (const auto& mapping : *mappings)
+            {
+                const auto* fields = mapping.get_if<ReferenceJson::object_t>();
+                if (!fields) return result;
+                const auto readString = [&](const char* name) -> const std::string*
+                {
+                    const auto field = fields->find(name);
+                    return field == fields->end() ? nullptr : field->second.get_if<std::string>();
+                };
+                const auto* selector = readString("FieldPath");
+                const auto* path = readString("AssetPath");
+                const auto* idText = readString("AssetId");
+                Engine::AssetId id;
+                if (!selector || !path || path->empty() || !idText || !Engine::AssetId::TryParse(*idText, id))
+                    return result;
+                const auto target = selectors.find(*selector);
+                if (!used.insert(*selector).second || target == selectors.end())
+                    return result;
+                const auto& [targetFields, targetKey] = target->second;
+                if (targetFields->at(targetKey).get_string() != *path)
+                    return result;
+                auto& binding = result.Fields.at(targetFields).at(targetKey);
+                binding.HasId = true;
+                binding.Id = id;
+            }
+            result.Valid = true;
+            return result;
+        }
+
         enum class AssetIdResolutionResult { NoId, Found, Invalid, NotFound, Ambiguous, NotReady };
 
         AssetIdResolutionResult ResolveReferenceId(const std::string& reference, ReferenceKind kind,
@@ -497,6 +921,126 @@ namespace Editor
             if (root != Path::GetEngineResourceRoot() || root.empty())
                 return false;
             return IsInAssetTree(Path::Normalize(file), Path::Normalize(root));
+        }
+
+        void ClassifyLegacyReference(AssetReferenceMigrationItem& item, ReferenceKind kind,
+            const std::filesystem::path& root, Engine::IAssetIdResolver* resolver)
+        {
+            namespace fs = std::filesystem;
+            using Path = Engine::PlatformPath;
+            const auto rawPath = Engine::Utf8ToPath(item.TargetReference);
+            if (!Path::IsVirtualUri(rawPath.wstring()) && rawPath.has_root_path() && !IsMountedReference(rawPath))
+            {
+                item.Status = EAssetReferenceMigrationStatus::ExternalPath;
+                return;
+            }
+
+            std::error_code error;
+            const auto target = fs::canonical(ResolveDocumentReference(rawPath, kind), error);
+            if (error || !fs::is_regular_file(target, error))
+            {
+                item.Status = EAssetReferenceMigrationStatus::MissingTarget;
+                return;
+            }
+            item.ResolvedTarget = target;
+            if (!IsMountedReference(target) || !IsInAssetTree(target, root))
+            {
+                item.Status = EAssetReferenceMigrationStatus::OutsideProjectRoot;
+                return;
+            }
+            if (!resolver)
+            {
+                item.Status = EAssetReferenceMigrationStatus::AssetIdIndexNotReady;
+                return;
+            }
+
+            Engine::AssetId id;
+            if (!resolver->FindId(rawPath.wstring(), id) || !id.IsValid())
+            {
+                item.Status = EAssetReferenceMigrationStatus::MissingAssetId;
+                return;
+            }
+            std::wstring currentUri;
+            switch (resolver->FindPath(id, currentUri))
+            {
+            case Engine::AssetIdLookup::NotFound:
+                item.Status = EAssetReferenceMigrationStatus::AssetIdNotFound;
+                return;
+            case Engine::AssetIdLookup::Ambiguous:
+                item.Status = EAssetReferenceMigrationStatus::DuplicateAssetId;
+                return;
+            case Engine::AssetIdLookup::NotReady:
+                item.Status = EAssetReferenceMigrationStatus::AssetIdIndexNotReady;
+                return;
+            case Engine::AssetIdLookup::Found:
+                break;
+            }
+            const auto currentTarget = fs::canonical(ResolveDocumentReference(fs::path(currentUri), kind), error);
+            if (error || !fs::is_regular_file(currentTarget, error))
+                item.Status = EAssetReferenceMigrationStatus::AssetIdNotFound;
+            else if (!IsMountedReference(currentTarget) || !IsInAssetTree(currentTarget, root))
+                item.Status = EAssetReferenceMigrationStatus::OutsideProjectRoot;
+            else if (!Path::IsSamePath(currentTarget, target))
+                item.Status = EAssetReferenceMigrationStatus::IdentityPathMismatch;
+            else
+            {
+                item.ResolvedTarget = currentTarget;
+                item.AssetId = id.ToString();
+                item.Status = EAssetReferenceMigrationStatus::Ready;
+            }
+        }
+
+        void ClassifyExistingReference(AssetReferenceMigrationItem& item, const Engine::AssetId& id,
+            const std::filesystem::path& root, Engine::IAssetIdResolver* resolver)
+        {
+            namespace fs = std::filesystem;
+            using Path = Engine::PlatformPath;
+            using Status = EAssetReferenceMigrationStatus;
+            item.AssetId = id.ToString();
+            if (!resolver)
+            {
+                item.Status = Status::AssetIdIndexNotReady;
+                return;
+            }
+            std::wstring currentUri;
+            switch (resolver->FindPath(id, currentUri))
+            {
+            case Engine::AssetIdLookup::NotFound: item.Status = Status::AssetIdNotFound; return;
+            case Engine::AssetIdLookup::Ambiguous: item.Status = Status::DuplicateAssetId; return;
+            case Engine::AssetIdLookup::NotReady: item.Status = Status::AssetIdIndexNotReady; return;
+            case Engine::AssetIdLookup::Found: break;
+            default: item.Status = Status::AssetIdIndexNotReady; return;
+            }
+            if (!Path::IsProjectUri(currentUri))
+            {
+                item.Status = Status::OutsideProjectRoot;
+                return;
+            }
+            std::error_code error;
+            const auto target = fs::canonical(Path::ResolveUri(fs::path(currentUri)), error);
+            if (error || !fs::is_regular_file(target, error))
+            {
+                item.Status = Status::AssetIdNotFound;
+                return;
+            }
+            if (!IsMountedReference(target) || !IsInAssetTree(target, root))
+            {
+                item.Status = Status::OutsideProjectRoot;
+                return;
+            }
+            item.ResolvedTarget = target;
+            Engine::AssetId resolvedId;
+            if (!resolver->FindId(currentUri, resolvedId) || !resolvedId.IsValid())
+            {
+                item.Status = Status::MissingAssetId;
+                return;
+            }
+            if (resolvedId != id)
+            {
+                item.Status = Status::IdentityPathMismatch;
+                return;
+            }
+            item.Status = Status::Ready;
         }
 
         void ReportUnreadableDocument(const std::filesystem::path& source, AssetReferenceScan& scan)
@@ -1046,6 +1590,792 @@ namespace Editor
         }
         finishTiming();
         return scan;
+    }
+
+    AssetReferenceMigrationPreview AssetReferenceValidator::PreviewLegacyReferenceMigration()
+    {
+        namespace fs = std::filesystem;
+        using Path = Engine::PlatformPath;
+
+        AssetReferenceMigrationPreview preview;
+        std::error_code error;
+        const auto root = fs::canonical(Path::GetProjectAssetRoot(), error);
+        if (error || !fs::is_directory(root, error))
+        {
+            preview.IsComplete = false;
+            preview.Items.push_back({ Path::ToProjectRelative(Path::GetProjectAssetRoot()), {}, {}, {}, {},
+                EAssetReferenceMigrationKind::Handle, EAssetReferenceMigrationStatus::UnreadableDocument });
+            return preview;
+        }
+
+        auto* const resolver = Engine::GetAssetIdResolver();
+        std::set<fs::path> visited{ root };
+        std::vector<fs::path> pending{ root };
+        while (!pending.empty())
+        {
+            auto directory = std::move(pending.back());
+            pending.pop_back();
+            std::error_code iterationError;
+            for (auto entry = fs::directory_iterator(directory, iterationError);
+                !iterationError && entry != fs::directory_iterator{}; entry.increment(iterationError))
+            {
+                std::error_code entryError;
+                const auto status = entry->symlink_status(entryError);
+                if (entryError)
+                {
+                    preview.IsComplete = false;
+                    preview.Items.push_back({ Path::ToProjectRelative(entry->path()), {}, {}, {}, {},
+                        EAssetReferenceMigrationKind::Handle, EAssetReferenceMigrationStatus::UnreadableDocument });
+                    continue;
+                }
+                if (fs::is_symlink(status))
+                    continue;
+
+                if (fs::is_directory(status))
+                {
+                    const auto name = entry->path().filename().wstring();
+                    if (name == L".git" || name == L"Temp" || name == L"Logs" || name == L"out")
+                        continue;
+                    if (visited.insert(entry->path()).second)
+                        pending.push_back(entry->path());
+                    continue;
+                }
+
+                if (!fs::is_regular_file(status) ||
+                    (!IsReferenceDocumentPath(entry->path()) && !IsBeveReferenceDocumentPath(entry->path())))
+                    continue;
+
+                const auto& source = entry->path();
+                ReferenceJson document;
+                if (!ReadReferenceDocument(source, document))
+                {
+                    preview.IsComplete = false;
+                    preview.Items.push_back({ Path::ToProjectRelative(source), {}, {}, {}, {},
+                        EAssetReferenceMigrationKind::Handle, EAssetReferenceMigrationStatus::UnreadableDocument });
+                    continue;
+                }
+
+                const auto mappingContainers = CountDirectPathMappingContainers(document);
+                const auto sceneBindings = ReadScenePreviewBindings(document);
+                const auto resourceBindings = ReadResourcePreviewBindings(document);
+                const auto& directBindings = sceneBindings.Applicable ? sceneBindings : resourceBindings;
+                const bool unverifiedBindings = mappingContainers != 0 &&
+                    (mappingContainers != 1 || !directBindings.Applicable || !directBindings.Valid ||
+                        (sceneBindings.Applicable && resourceBindings.Applicable));
+                if (unverifiedBindings)
+                {
+                    AssetReferenceMigrationItem issue;
+                    issue.SourceFile = Path::ToProjectRelative(source);
+                    issue.PropertyName = "AssetPathReferences";
+                    issue.Kind = EAssetReferenceMigrationKind::DirectPath;
+                    issue.Status = EAssetReferenceMigrationStatus::UnverifiedDirectBinding;
+                    preview.Items.push_back(std::move(issue));
+                }
+                VisitDocumentReferences(document, [&](const auto& fields, const char* key, ReferenceKind kind)
+                {
+                    const auto& reference = fields.at(key).get_string();
+                    if (IsBuiltinResourceIdentifier(reference))
+                        return;
+
+                    AssetReferenceMigrationItem item;
+                    item.SourceFile = Path::ToProjectRelative(source);
+                    item.PropertyName = key;
+                    item.TargetReference = reference;
+                    item.Kind = kind == ReferenceKind::Handle ? EAssetReferenceMigrationKind::Handle :
+                        EAssetReferenceMigrationKind::DirectPath;
+
+                    if (kind == ReferenceKind::Handle)
+                    {
+                        const auto idField = fields.find("AssetId");
+                        if (idField != fields.end())
+                        {
+                            const auto* text = idField->second.template get_if<std::string>();
+                            Engine::AssetId id;
+                            if (text && Engine::AssetId::TryParse(*text, id))
+                                return;
+                            item.Status = EAssetReferenceMigrationStatus::InvalidSerializedAssetId;
+                            preview.Items.push_back(std::move(item));
+                            return;
+                        }
+                    }
+                    else if (mappingContainers != 0)
+                    {
+                        const auto component = directBindings.Fields.find(&fields);
+                        if (unverifiedBindings || component == directBindings.Fields.end() ||
+                            !component->second.contains(key))
+                        {
+                            item.Status = EAssetReferenceMigrationStatus::UnverifiedDirectBinding;
+                            preview.Items.push_back(std::move(item));
+                            return;
+                        }
+                        const auto& binding = component->second.at(key);
+                        if (binding.HasId)
+                            return;
+                        item.PropertyName = binding.Label;
+                    }
+
+                    ClassifyLegacyReference(item, kind, root, resolver);
+                    preview.Items.push_back(std::move(item));
+                }, true);
+            }
+
+            if (iterationError)
+            {
+                preview.IsComplete = false;
+                preview.Items.push_back({ Path::ToProjectRelative(directory), {}, {}, {}, {},
+                    EAssetReferenceMigrationKind::Handle, EAssetReferenceMigrationStatus::UnreadableDocument });
+            }
+        }
+        return preview;
+    }
+
+    EResourcePathMigrationPlanResult AssetReferenceValidator::PlanResourcePathMigration(
+        const std::filesystem::path& path, ResourcePathMigrationPlan& plan)
+    {
+        namespace fs = std::filesystem;
+        using Path = Engine::PlatformPath;
+        using Result = EResourcePathMigrationPlanResult;
+        plan = {};
+
+        std::error_code error;
+        const auto root = fs::canonical(Path::GetProjectAssetRoot(), error);
+        if (error || !fs::is_directory(root, error))
+            return Result::UnreadableDocument;
+        const auto source = fs::canonical(path, error);
+        if (error || !fs::is_regular_file(source, error))
+            return Result::UnreadableDocument;
+        const auto extension = Engine::ToLowerStr(Engine::Unicode::WideToUtf8(source.extension().wstring()));
+        if (!IsInAssetTree(source, root) || (extension != ".json" && extension != ".actiontimeline"))
+            return Result::UnsupportedDocument;
+
+        std::string before;
+        ReferenceJson document;
+        if (!ReadTextFile(source, before) || !ParseReferenceDocument(before, document))
+            return Result::UnreadableDocument;
+        MigrationJsonLocator locator(before);
+        if (!locator.Locate())
+            return Result::AmbiguousJson;
+        const auto containerCount = CountDirectPathMappingContainers(document);
+        if (containerCount > 1)
+            return Result::InvalidMappings;
+        const auto bindings = ReadResourcePreviewBindings(document, true);
+        if (!bindings.Applicable)
+            return Result::UnsupportedDocument;
+        if (extension == ".actiontimeline")
+        {
+            const auto& header = document.get_object().at("AssetHeader").get_object();
+            const auto* type = header.at("ResourceType").get_if<std::uint64_t>();
+            if (!type || *type != static_cast<std::uint64_t>(Engine::EResourceType::ActionTimeline))
+                return Result::UnsupportedDocument;
+        }
+        if (!bindings.Valid || (containerCount == 1 && !document.get_object().contains("AssetPathReferences")))
+            return Result::InvalidMappings;
+
+        ResourcePathMigrationPlan candidate;
+        bool unresolved = false;
+        bool invalidBinding = false;
+        auto* const resolver = Engine::GetAssetIdResolver();
+        VisitResourceDirectPaths(document, [&](const auto& fields, const char* key, ReferenceKind kind,
+            const std::string& selector)
+        {
+            const auto& reference = fields.at(key).get_string();
+            const auto field = bindings.Fields.find(&fields);
+            if (field == bindings.Fields.end() || !field->second.contains(key))
+            {
+                invalidBinding = true;
+                return;
+            }
+            AssetReferenceMigrationItem item;
+            item.SourceFile = Path::ToProjectRelative(source);
+            item.PropertyName = selector;
+            item.TargetReference = reference;
+            item.Kind = EAssetReferenceMigrationKind::DirectPath;
+            const auto& binding = field->second.at(key);
+            if (binding.HasId)
+            {
+                ClassifyExistingReference(item, binding.Id, root, resolver);
+                if (item.Status != EAssetReferenceMigrationStatus::Ready)
+                {
+                    unresolved = true;
+                    candidate.ExistingReferenceIssues.push_back(std::move(item));
+                }
+                return;
+            }
+            if (IsBuiltinResourceIdentifier(reference))
+                return;
+            ClassifyLegacyReference(item, kind, root, resolver);
+            if (item.Status != EAssetReferenceMigrationStatus::Ready)
+                unresolved = true;
+            candidate.References.push_back(std::move(item));
+        });
+        if (invalidBinding)
+            return Result::InvalidMappings;
+        if (unresolved)
+        {
+            plan = std::move(candidate);
+            return Result::UnresolvedReferences;
+        }
+        if (candidate.References.empty())
+            return Result::NoChanges;
+
+        const auto mappings = document.get_object().find("AssetPathReferences");
+        const bool hasMappings = mappings != document.get_object().end();
+        if (hasMappings != (locator.MappingEnd() != std::string_view::npos))
+            return Result::AmbiguousJson;
+        ReferenceJson::array_t entries;
+        for (const auto& item : candidate.References)
+        {
+            ReferenceJson entry;
+            entry = ReferenceJson::object_t{};
+            auto& fields = entry.get_object();
+            fields["FieldPath"] = item.PropertyName;
+            fields["AssetPath"] = item.TargetReference;
+            fields["AssetId"] = item.AssetId;
+            entries.push_back(std::move(entry));
+        }
+
+        std::string serialized;
+        if (glz::write_json(entries, serialized) || serialized.size() < 2)
+            return Result::SerializationFailed;
+        std::string after = before;
+        if (hasMappings)
+        {
+            const auto* previous = mappings->second.get_if<ReferenceJson::array_t>();
+            if (!previous) return Result::InvalidMappings;
+            const auto prefix = previous->empty() ? "" : ",";
+            after.insert(locator.MappingEnd(), prefix + serialized.substr(1, serialized.size() - 2));
+        }
+        else
+        {
+            after.insert(locator.RootEnd(), ",\"AssetPathReferences\":" + serialized);
+        }
+        ReferenceJson checked;
+        if (!ParseReferenceDocument(after, checked))
+            return Result::SerializationFailed;
+        const auto checkedBindings = ReadResourcePreviewBindings(checked);
+        if (!checkedBindings.Applicable || !checkedBindings.Valid)
+            return Result::SerializationFailed;
+        for (const auto& item : candidate.References)
+        {
+            bool found = false;
+            for (const auto& field : checkedBindings.Fields)
+                for (const auto& value : field.second)
+                    if (value.second.Label == item.PropertyName && value.second.HasId) found = true;
+            if (!found) return Result::SerializationFailed;
+        }
+        candidate.Edit = { source, source, std::move(before), std::move(after) };
+        plan = std::move(candidate);
+        return Result::Planned;
+    }
+
+    EResourcePathMigrationPlanResult AssetReferenceValidator::PlanScenePathMigration(
+        const std::filesystem::path& path, ResourcePathMigrationPlan& plan)
+    {
+        namespace fs = std::filesystem;
+        using Path = Engine::PlatformPath;
+        using Result = EResourcePathMigrationPlanResult;
+        plan = {};
+
+        std::error_code error;
+        const auto root = fs::canonical(Path::GetProjectAssetRoot(), error);
+        if (error || !fs::is_directory(root, error))
+            return Result::UnreadableDocument;
+        const auto source = fs::canonical(path, error);
+        if (error || !fs::is_regular_file(source, error))
+            return Result::UnreadableDocument;
+        const auto filename = Engine::ToLowerStr(Engine::Unicode::WideToUtf8(source.filename().wstring()));
+        const bool scene = filename.ends_with(".bamscene.json");
+        const bool prefab = filename.ends_with(".bamprefab.json");
+        if (!IsInAssetTree(source, root) || (!scene && !prefab))
+            return Result::UnsupportedDocument;
+
+        std::string before;
+        ReferenceJson document;
+        if (!ReadTextFile(source, before) || !ParseReferenceDocument(before, document))
+            return Result::UnreadableDocument;
+        MigrationJsonLocator locator(before);
+        if (!locator.Locate())
+            return Result::AmbiguousJson;
+        auto& rootFields = document.get_object();
+        const auto container = rootFields.find(scene ? "Scene" : "Prefab");
+        if (container == rootFields.end() || rootFields.contains(scene ? "Prefab" : "Scene"))
+            return Result::UnsupportedDocument;
+        auto* body = container->second.get_if<ReferenceJson::object_t>();
+        if (!body)
+            return Result::InvalidMappings;
+        const auto count = CountDirectPathMappingContainers(document);
+        const bool hasMappings = body->contains("AssetPathReferences");
+        if (count > 1 || (count == 1 && !hasMappings))
+            return Result::InvalidMappings;
+        const auto bindings = ReadScenePreviewBindings(document, true);
+        if (!bindings.Applicable || !bindings.Valid)
+            return Result::InvalidMappings;
+
+        ResourcePathMigrationPlan candidate;
+        ReferenceJson::array_t entries;
+        bool unresolved = false;
+        auto* const resolver = Engine::GetAssetIdResolver();
+        for (const auto& [fields, values] : bindings.Fields)
+        {
+            for (const auto& [key, binding] : values)
+            {
+                AssetReferenceMigrationItem item;
+                item.SourceFile = Path::ToProjectRelative(source);
+                item.PropertyName = binding.Label;
+                item.TargetReference = fields->at(key).get_string();
+                item.Kind = EAssetReferenceMigrationKind::DirectPath;
+                if (binding.HasId)
+                {
+                    ClassifyExistingReference(item, binding.Id, root, resolver);
+                    if (item.Status != EAssetReferenceMigrationStatus::Ready)
+                    {
+                        unresolved = true;
+                        candidate.ExistingReferenceIssues.push_back(std::move(item));
+                    }
+                    continue;
+                }
+                if (IsBuiltinResourceIdentifier(item.TargetReference))
+                    continue;
+                ClassifyLegacyReference(item, binding.Kind, root, resolver);
+                if (item.Status != EAssetReferenceMigrationStatus::Ready)
+                    unresolved = true;
+                else
+                {
+                    ReferenceJson entry;
+                    entry = ReferenceJson::object_t{};
+                    auto& mapping = entry.get_object();
+                    mapping["EntityId"] = binding.EntityId;
+                    mapping["Component"] = binding.Component;
+                    mapping["Property"] = binding.Property;
+                    mapping["AssetPath"] = item.TargetReference;
+                    mapping["AssetId"] = item.AssetId;
+                    entries.push_back(std::move(entry));
+                }
+                candidate.References.push_back(std::move(item));
+            }
+        }
+        if (unresolved)
+        {
+            plan = std::move(candidate);
+            return Result::UnresolvedReferences;
+        }
+        if (candidate.References.empty())
+            return Result::NoChanges;
+        if (locator.SceneEnd() == std::string_view::npos ||
+            hasMappings != (locator.SceneMappingEnd() != std::string_view::npos))
+            return Result::AmbiguousJson;
+
+        std::string serialized;
+        if (glz::write_json(entries, serialized) || serialized.size() < 2)
+            return Result::SerializationFailed;
+        std::string after = before;
+        if (hasMappings)
+        {
+            const auto* previous = body->at("AssetPathReferences").get_if<ReferenceJson::array_t>();
+            if (!previous) return Result::InvalidMappings;
+            after.insert(locator.SceneMappingEnd(), (previous->empty() ? "" : ",") +
+                serialized.substr(1, serialized.size() - 2));
+        }
+        else
+            after.insert(locator.SceneEnd(), ",\"AssetPathReferences\":" + serialized);
+
+        ReferenceJson checked;
+        if (!ParseReferenceDocument(after, checked))
+            return Result::SerializationFailed;
+        const auto checkedBindings = ReadScenePreviewBindings(checked);
+        if (!checkedBindings.Applicable || !checkedBindings.Valid)
+            return Result::SerializationFailed;
+        for (const auto& item : candidate.References)
+        {
+            bool found = false;
+            for (const auto& field : checkedBindings.Fields)
+                for (const auto& value : field.second)
+                    if (value.second.Label == item.PropertyName && value.second.HasId &&
+                        value.second.Id.ToString() == item.AssetId) found = true;
+            if (!found) return Result::SerializationFailed;
+        }
+        candidate.Edit = { source, source, std::move(before), std::move(after) };
+        plan = std::move(candidate);
+        return Result::Planned;
+    }
+
+    EResourcePathMigrationPlanResult AssetReferenceValidator::PlanSceneResourceReferencesMigration(
+        const std::filesystem::path& path, ResourcePathMigrationPlan& plan)
+    {
+        namespace fs = std::filesystem;
+        using Path = Engine::PlatformPath;
+        using Result = EResourcePathMigrationPlanResult;
+        using Status = EAssetReferenceMigrationStatus;
+        plan = {};
+
+        std::error_code error;
+        const auto root = fs::canonical(Path::GetProjectAssetRoot(), error);
+        if (error || !fs::is_directory(root, error))
+            return Result::UnreadableDocument;
+        const auto source = fs::canonical(path, error);
+        if (error || !fs::is_regular_file(source, error))
+            return Result::UnreadableDocument;
+        const auto filename = Engine::ToLowerStr(Engine::Unicode::WideToUtf8(source.filename().wstring()));
+        const bool scene = filename.ends_with(".bamscene.json");
+        const bool prefab = filename.ends_with(".bamprefab.json");
+        if (!IsInAssetTree(source, root) || (!scene && !prefab))
+            return Result::UnsupportedDocument;
+
+        std::string before;
+        ReferenceJson document;
+        if (!ReadTextFile(source, before) || !ParseReferenceDocument(before, document))
+            return Result::UnreadableDocument;
+        MigrationJsonLocator locator(before);
+        if (!locator.Locate())
+            return Result::AmbiguousJson;
+        const auto& rootFields = document.get_object();
+        const auto container = rootFields.find(scene ? "Scene" : "Prefab");
+        if (container == rootFields.end() || rootFields.contains(scene ? "Prefab" : "Scene"))
+            return Result::UnsupportedDocument;
+        const auto* body = container->second.get_if<ReferenceJson::object_t>();
+        if (!body) return Result::InvalidMappings;
+        const auto list = body->find("ResourceReferences");
+        if (list == body->end()) return Result::NoChanges;
+        const auto* references = list->second.get_if<ReferenceJson::array_t>();
+        if (!references || locator.ResourceReferenceEnds().size() != references->size())
+            return Result::InvalidMappings;
+
+        ResourcePathMigrationPlan candidate;
+        std::vector<std::pair<size_t, std::string>> insertions;
+        std::set<std::tuple<std::string, std::string, std::string>> originalEntries, proposedEntries;
+        bool unresolved = false;
+        auto* const resolver = Engine::GetAssetIdResolver();
+        for (size_t index = 0; index < references->size(); ++index)
+        {
+            const auto* fields = (*references)[index].get_if<ReferenceJson::object_t>();
+            if (!fields) return Result::InvalidMappings;
+            const auto readString = [&](const char* name, std::string& value)
+            {
+                const auto field = fields->find(name);
+                if (field == fields->end()) return true;
+                const auto* text = field->second.get_if<std::string>();
+                if (!text) return false;
+                value = *text;
+                return true;
+            };
+            std::string key, assetPath;
+            if (!readString("AssetKey", key) || !readString("AssetPath", assetPath) ||
+                (key.empty() && assetPath.empty()))
+                return Result::InvalidMappings;
+            const auto idField = fields->find("AssetId");
+            Engine::AssetId id;
+            std::string oldId;
+            if (idField != fields->end())
+            {
+                const auto* idText = idField->second.get_if<std::string>();
+                if (!idText || !Engine::AssetId::TryParse(*idText, id))
+                {
+                    AssetReferenceMigrationItem issue;
+                    issue.SourceFile = Path::ToProjectRelative(source);
+                    issue.PropertyName = std::string(scene ? "Scene" : "Prefab") +
+                        ".ResourceReferences[" + std::to_string(index) + "]";
+                    issue.TargetReference = assetPath.empty() ? key : assetPath;
+                    issue.Kind = EAssetReferenceMigrationKind::Handle;
+                    issue.Status = Status::InvalidSerializedAssetId;
+                    candidate.ExistingReferenceIssues.push_back(std::move(issue));
+                    unresolved = true;
+                    continue;
+                }
+                oldId = id.ToString();
+            }
+            if (!originalEntries.emplace(key, assetPath, oldId).second)
+                return Result::InvalidMappings;
+
+            AssetReferenceMigrationItem item;
+            item.SourceFile = Path::ToProjectRelative(source);
+            item.PropertyName = std::string(scene ? "Scene" : "Prefab") +
+                ".ResourceReferences[" + std::to_string(index) + "]";
+            item.TargetReference = assetPath.empty() ? key : assetPath;
+            item.Kind = EAssetReferenceMigrationKind::Handle;
+            item.AssetId = oldId;
+            if (!key.empty() && !assetPath.empty() && key != assetPath)
+                item.Status = Status::UnverifiedHandleBinding;
+            else if (idField != fields->end())
+                ClassifyExistingReference(item, id, root, resolver);
+            else if (IsBuiltinResourceIdentifier(item.TargetReference))
+            {
+                if (!proposedEntries.emplace(key, assetPath, oldId).second) return Result::InvalidMappings;
+                continue;
+            }
+            else
+                ClassifyLegacyReference(item, ReferenceKind::Handle, root, resolver);
+
+            if (item.Status != Status::Ready)
+            {
+                unresolved = true;
+                if (idField != fields->end()) candidate.ExistingReferenceIssues.push_back(std::move(item));
+                else candidate.References.push_back(std::move(item));
+                continue;
+            }
+            const auto proposedId = idField != fields->end() ? oldId : item.AssetId;
+            if (!proposedEntries.emplace(key, assetPath, proposedId).second)
+                return Result::InvalidMappings;
+            if (idField == fields->end())
+            {
+                std::string serialized;
+                if (glz::write_json(item.AssetId, serialized))
+                    return Result::SerializationFailed;
+                insertions.emplace_back(locator.ResourceReferenceEnds()[index], ",\"AssetId\":" + serialized);
+                candidate.References.push_back(std::move(item));
+            }
+        }
+        if (unresolved)
+        {
+            plan = std::move(candidate);
+            return Result::UnresolvedReferences;
+        }
+        if (insertions.empty())
+            return Result::NoChanges;
+        std::string after = before;
+        for (auto it = insertions.rbegin(); it != insertions.rend(); ++it)
+            after.insert(it->first, it->second);
+        ReferenceJson checked;
+        if (!ParseReferenceDocument(after, checked))
+            return Result::SerializationFailed;
+        const auto& checkedBody = checked.get_object().at(scene ? "Scene" : "Prefab").get_object();
+        const auto* checkedList = checkedBody.at("ResourceReferences").get_if<ReferenceJson::array_t>();
+        if (!checkedList || checkedList->size() != references->size())
+            return Result::SerializationFailed;
+        for (size_t index = 0; index < references->size(); ++index)
+        {
+            const auto* fields = (*checkedList)[index].get_if<ReferenceJson::object_t>();
+            if (!fields) return Result::SerializationFailed;
+            const auto idField = fields->find("AssetId");
+            const auto label = std::string(scene ? "Scene" : "Prefab") +
+                ".ResourceReferences[" + std::to_string(index) + "]";
+            for (const auto& item : candidate.References)
+            {
+                if (item.PropertyName != label) continue;
+                const auto* idText = idField == fields->end() ? nullptr : idField->second.get_if<std::string>();
+                if (!idText || *idText != item.AssetId) return Result::SerializationFailed;
+            }
+        }
+        candidate.Edit = { source, source, std::move(before), std::move(after) };
+        plan = std::move(candidate);
+        return Result::Planned;
+    }
+
+    static EResourcePathMigrationPlanResult PlanSceneComponentHandleMigration(
+        const std::filesystem::path& path, ResourcePathMigrationPlan& plan, bool spriteOnly)
+    {
+        namespace fs = std::filesystem;
+        using Path = Engine::PlatformPath;
+        using Result = EResourcePathMigrationPlanResult;
+        using Status = EAssetReferenceMigrationStatus;
+        plan = {};
+        if (!Engine::ReflectionRegistry::IsCreated())
+            return Result::UnsupportedDocument;
+        const auto& reflection = Engine::ReflectionRegistry::Get();
+
+        std::error_code error;
+        const auto root = fs::canonical(Path::GetProjectAssetRoot(), error);
+        if (error || !fs::is_directory(root, error)) return Result::UnreadableDocument;
+        const auto source = fs::canonical(path, error);
+        if (error || !fs::is_regular_file(source, error)) return Result::UnreadableDocument;
+        const auto filename = Engine::ToLowerStr(Engine::Unicode::WideToUtf8(source.filename().wstring()));
+        const bool scene = filename.ends_with(".bamscene.json");
+        const bool prefab = filename.ends_with(".bamprefab.json");
+        if (!IsInAssetTree(source, root) || (!scene && !prefab)) return Result::UnsupportedDocument;
+
+        std::string before;
+        ReferenceJson document;
+        if (!ReadTextFile(source, before) || !ParseReferenceDocument(before, document))
+            return Result::UnreadableDocument;
+        MigrationJsonLocator locator(before, true);
+        if (!locator.Locate()) return Result::AmbiguousJson;
+        const auto& rootFields = document.get_object();
+        const char* containerName = scene ? "Scene" : "Prefab";
+        const auto container = rootFields.find(containerName);
+        if (container == rootFields.end() || rootFields.contains(scene ? "Prefab" : "Scene"))
+            return Result::UnsupportedDocument;
+        const auto* body = container->second.get_if<ReferenceJson::object_t>();
+        if (!body) return Result::InvalidMappings;
+        const auto entitiesField = body->find("Entities");
+        const auto* entities = entitiesField == body->end() ? nullptr :
+            entitiesField->second.get_if<ReferenceJson::array_t>();
+        if (!entities) return Result::InvalidMappings;
+
+        ResourcePathMigrationPlan candidate;
+        std::vector<std::pair<size_t, std::string>> insertions;
+        struct InsertedHandle { size_t EntityIndex; size_t ComponentIndex; std::string Property; std::string Id; };
+        std::vector<InsertedHandle> insertedHandles;
+        std::set<std::uint64_t> entityIds;
+        bool unresolved = false;
+        auto* const resolver = Engine::GetAssetIdResolver();
+        for (size_t entityIndex = 0; entityIndex < entities->size(); ++entityIndex)
+        {
+            const auto* entity = (*entities)[entityIndex].get_if<ReferenceJson::object_t>();
+            if (!entity) return Result::InvalidMappings;
+            const auto idField = entity->find("Id");
+            const auto* entityId = idField == entity->end() ? nullptr : idField->second.get_if<std::uint64_t>();
+            const auto componentsField = entity->find("Components");
+            const auto* components = componentsField == entity->end() ? nullptr :
+                componentsField->second.get_if<ReferenceJson::array_t>();
+            if (!entityId || *entityId == 0 || !entityIds.insert(*entityId).second || !components)
+                return Result::InvalidMappings;
+            std::set<std::string> componentTypes;
+            for (size_t componentIndex = 0; componentIndex < components->size(); ++componentIndex)
+            {
+                const auto* component = (*components)[componentIndex].get_if<ReferenceJson::object_t>();
+                if (!component) return Result::InvalidMappings;
+                const auto typeField = component->find("Type");
+                const auto* type = typeField == component->end() ? nullptr : typeField->second.get_if<std::string>();
+                if (!type) return Result::InvalidMappings;
+                if (!componentTypes.insert(*type).second) return Result::InvalidMappings;
+                if (spriteOnly && *type != "Engine::SpriteRendererComponent") continue;
+                const auto* entry = reflection.FindComponent(*type);
+                if (!entry || !entry->ReflectionType) continue;
+                bool componentEnabled = true;
+                if (!archive_reflection::IsSerializationEnabled(entry->ReflectionType->Metadata, "Type", componentEnabled) ||
+                    !componentEnabled)
+                    return Result::InvalidMappings;
+                const auto dataField = component->find("Data");
+                const auto* data = dataField == component->end() ? nullptr :
+                    dataField->second.get_if<ReferenceJson::object_t>();
+                if (!data) return Result::InvalidMappings;
+                for (const auto& propertyInfo : entry->ReflectionType->Properties)
+                {
+                    if (!reflection.IsResourceHandleType(propertyInfo.GetValueCppType())) continue;
+                    if (!reflection.GetPropertyCodecs().HasCodec(propertyInfo.GetValueCppType()))
+                        return Result::UnsupportedDocument;
+                    bool enabled = true;
+                    if (!archive_reflection::IsSerializationEnabled(propertyInfo.Metadata, propertyInfo.Name, enabled))
+                        return Result::InvalidMappings;
+                    if (!enabled) continue;
+                    const auto& property = propertyInfo.Name;
+                    const auto field = data->find(property);
+                    if (field == data->end()) continue;
+                    const auto* fields = field->second.get_if<ReferenceJson::object_t>();
+                    if (!fields) return Result::InvalidMappings;
+                    const auto nullField = fields->find("Null");
+                    if (nullField != fields->end())
+                    {
+                        const auto* isNull = nullField->second.get_if<bool>();
+                        if (!isNull) return Result::InvalidMappings;
+                        if (*isNull) continue;
+                    }
+                    const auto readString = [&](const char* name, std::string& value)
+                    {
+                        const auto valueField = fields->find(name);
+                        if (valueField == fields->end()) return true;
+                        const auto* text = valueField->second.get_if<std::string>();
+                        if (!text) return false;
+                        value = *text;
+                        return true;
+                    };
+                    std::string key, assetPath;
+                    if (!readString("AssetKey", key) || !readString("AssetPath", assetPath))
+                        return Result::InvalidMappings;
+                    if (key.empty() && assetPath.empty())
+                    {
+                        if (nullField == fields->end() && !fields->contains("AssetId")) continue;
+                        return Result::InvalidMappings;
+                    }
+                    AssetReferenceMigrationItem item;
+                    item.SourceFile = Path::ToProjectRelative(source);
+                    item.PropertyName = "Entity[" + std::to_string(*entityId) + "]." + *type + "." + property;
+                    item.TargetReference = assetPath.empty() ? key : assetPath;
+                    item.Kind = EAssetReferenceMigrationKind::Handle;
+                    const auto id = fields->find("AssetId");
+                    if (id != fields->end())
+                    {
+                        const auto* idText = id->second.get_if<std::string>();
+                        Engine::AssetId assetId;
+                        if (!idText || !Engine::AssetId::TryParse(*idText, assetId))
+                            item.Status = Status::InvalidSerializedAssetId;
+                        else if (!key.empty() && !assetPath.empty() && key != assetPath)
+                        {
+                            item.AssetId = assetId.ToString();
+                            item.Status = Status::UnverifiedHandleBinding;
+                        }
+                        else
+                            ClassifyExistingReference(item, assetId, root, resolver);
+                        if (item.Status != Status::Ready)
+                        {
+                            unresolved = true;
+                            candidate.ExistingReferenceIssues.push_back(std::move(item));
+                        }
+                        continue;
+                    }
+                    if (!key.empty() && !assetPath.empty() && key != assetPath)
+                        item.Status = Status::UnverifiedHandleBinding;
+                    else if (IsBuiltinResourceIdentifier(item.TargetReference))
+                        continue;
+                    else
+                        ClassifyLegacyReference(item, ReferenceKind::Handle, root, resolver);
+                    if (item.Status != Status::Ready)
+                        unresolved = true;
+                    else
+                    {
+                        const auto pointer = "/" + std::string(containerName) + "/Entities/" +
+                            std::to_string(entityIndex) + "/Components/" + std::to_string(componentIndex) +
+                            "/Data/" + MigrationJsonLocator::PointerToken(property);
+                        const auto position = locator.ObjectEnd(pointer);
+                        if (position == std::string_view::npos) return Result::AmbiguousJson;
+                        std::string serialized;
+                        if (glz::write_json(item.AssetId, serialized)) return Result::SerializationFailed;
+                        insertions.emplace_back(position, ",\"AssetId\":" + serialized);
+                        insertedHandles.push_back({ entityIndex, componentIndex, property, item.AssetId });
+                    }
+                    candidate.References.push_back(std::move(item));
+                }
+            }
+        }
+        if (unresolved)
+        {
+            plan = std::move(candidate);
+            return Result::UnresolvedReferences;
+        }
+        if (insertions.empty()) return Result::NoChanges;
+        std::sort(insertions.begin(), insertions.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+        std::string after = before;
+        for (const auto& [position, insertion] : insertions) after.insert(position, insertion);
+        ReferenceJson checked;
+        if (!ParseReferenceDocument(after, checked)) return Result::SerializationFailed;
+        const auto& checkedBody = checked.get_object().at(containerName).get_object();
+        const auto* checkedEntities = checkedBody.at("Entities").get_if<ReferenceJson::array_t>();
+        if (!checkedEntities || checkedEntities->size() != entities->size()) return Result::SerializationFailed;
+        for (const auto& inserted : insertedHandles)
+        {
+            const auto* entity = (*checkedEntities)[inserted.EntityIndex].get_if<ReferenceJson::object_t>();
+            if (!entity) return Result::SerializationFailed;
+            const auto componentsField = entity->find("Components");
+            const auto* components = componentsField == entity->end() ? nullptr :
+                componentsField->second.get_if<ReferenceJson::array_t>();
+            if (!components || inserted.ComponentIndex >= components->size()) return Result::SerializationFailed;
+            const auto* component = (*components)[inserted.ComponentIndex].get_if<ReferenceJson::object_t>();
+            if (!component) return Result::SerializationFailed;
+            const auto dataField = component->find("Data");
+            const auto* data = dataField == component->end() ? nullptr :
+                dataField->second.get_if<ReferenceJson::object_t>();
+            if (!data) return Result::SerializationFailed;
+            const auto property = data->find(inserted.Property);
+            const auto* handle = property == data->end() ? nullptr : property->second.get_if<ReferenceJson::object_t>();
+            if (!handle) return Result::SerializationFailed;
+            const auto id = handle->find("AssetId");
+            const auto* text = id == handle->end() ? nullptr : id->second.get_if<std::string>();
+            if (!text || *text != inserted.Id) return Result::SerializationFailed;
+        }
+        candidate.Edit = { source, source, std::move(before), std::move(after) };
+        plan = std::move(candidate);
+        return Result::Planned;
+    }
+
+    EResourcePathMigrationPlanResult AssetReferenceValidator::PlanSpriteRendererHandleMigration(
+        const std::filesystem::path& path, ResourcePathMigrationPlan& plan)
+    {
+        return PlanSceneComponentHandleMigration(path, plan, true);
+    }
+
+    EResourcePathMigrationPlanResult AssetReferenceValidator::PlanSceneDirectHandleMigration(
+        const std::filesystem::path& path, ResourcePathMigrationPlan& plan)
+    {
+        return PlanSceneComponentHandleMigration(path, plan, false);
     }
 
     bool AssetReferenceValidator::RefreshProjectDocuments(const AssetReferenceScanIndex& index,

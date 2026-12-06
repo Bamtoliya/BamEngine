@@ -1117,17 +1117,13 @@ namespace
                 Engine::Unicode::WideToUtf8(oldPath))
             return Fail("Unavailable material ID index did not preserve the path hint.");
 
-        auto changedHintJson = json;
-        const auto oldPathUtf8 = Engine::Unicode::WideToUtf8(oldPath);
+        std::string changedHintJson;
         const auto newPathUtf8 = Engine::Unicode::WideToUtf8(newPath);
-        const auto propertyOffset = changedHintJson.find("\"m_ShaderGraphPath\"");
-        const auto metadataOffset = changedHintJson.find("\"AssetPathReferences\"");
-        const auto oldHintOffset = propertyOffset == std::string::npos ? std::string::npos :
-            changedHintJson.find(oldPathUtf8, propertyOffset);
-        if (propertyOffset == std::string::npos || metadataOffset == std::string::npos ||
-            oldHintOffset == std::string::npos || oldHintOffset > metadataOffset)
+        archive::JsonArchive changedHintArchive;
+        if (!changedHintArchive.Decode(json) ||
+            !changedHintArchive.Write("m_ShaderGraphPath", newPathUtf8) ||
+            !changedHintArchive.Encode(changedHintJson))
             return Fail("Material path-hint fixture could not be updated.");
-        changedHintJson.replace(oldHintOffset, oldPathUtf8.size(), newPathUtf8);
         std::unique_ptr<Engine::Resource, decltype(releaseResource)> notReadyChangedPath(
             Engine::Material::CreateEmpty(), releaseResource);
         archive::JsonArchive changedPathReader;
@@ -2442,6 +2438,135 @@ namespace
         return true;
     }
 
+    bool CheckShaderBinaryPathIdRemap()
+    {
+        Engine::AssetId dxilId;
+        Engine::AssetId spirvId;
+        Engine::AssetId wgslId;
+        Engine::AssetId replacementId;
+        if (!Engine::AssetId::TryParse("423e4567-e89b-42d3-a456-426614174000", dxilId) ||
+            !Engine::AssetId::TryParse("523e4567-e89b-42d3-a456-426614174000", spirvId) ||
+            !Engine::AssetId::TryParse("623e4567-e89b-42d3-a456-426614174000", wgslId) ||
+            !Engine::AssetId::TryParse("723e4567-e89b-42d3-a456-426614174000", replacementId))
+            return Fail("Shader binary-path test IDs did not parse.");
+
+        const auto temporaryRoot = std::filesystem::temp_directory_path();
+        const std::wstring oldDxilPath = (temporaryRoot / L"shader-id-old.cso").wstring();
+        const std::wstring oldSpirvPath = (temporaryRoot / L"shader-id-old.spv").wstring();
+        const std::wstring oldWgslPath = (temporaryRoot / L"shader-id-old.wgsl").wstring();
+        const std::wstring newDxilPath = (temporaryRoot / L"shader-id-renamed.cso").wstring();
+        const std::wstring newSpirvPath = (temporaryRoot / L"shader-id-renamed.spv").wstring();
+        const std::wstring newWgslPath = (temporaryRoot / L"shader-id-renamed.wgsl").wstring();
+
+        TimelineAssetPathTestResolver resolver;
+        resolver.ReplacementId = replacementId;
+        resolver.Mappings = {
+            { oldDxilPath, dxilId, newDxilPath },
+            { oldSpirvPath, spirvId, newSpirvPath },
+            { oldWgslPath, wgslId, newWgslPath }
+        };
+        struct ResolverScope
+        {
+            Engine::IAssetIdResolver* Previous = Engine::GetAssetIdResolver();
+            explicit ResolverScope(Engine::IAssetIdResolver* value) { Engine::SetAssetIdResolver(value); }
+            ~ResolverScope() { Engine::SetAssetIdResolver(Previous); }
+        } resolverScope(&resolver);
+
+        const auto releaseResource = [](Engine::Resource* resource)
+        {
+            if (resource)
+            {
+                resource->Free();
+                delete resource;
+            }
+        };
+        ShaderDesc desc{};
+        desc.Key = L"shader-id-remap";
+        desc.Path = L"shader-id-remap.bamshader.json";
+        desc.shaderType = EShaderType::Fragment;
+        desc.dxilPath = oldDxilPath;
+        desc.spirvPath = oldSpirvPath;
+        desc.wgslPath = oldWgslPath;
+        std::unique_ptr<Engine::Resource, decltype(releaseResource)> source(Engine::Shader::Create(&desc),
+            releaseResource);
+        if (!source)
+            return Fail("Shader binary-path ID test resource setup failed.");
+
+        archive::JsonArchive writer;
+        std::string json;
+        if (!source->WriteArchive(writer) || !writer.Encode(json) ||
+            json.find(dxilId.ToString()) == std::string::npos ||
+            json.find(spirvId.ToString()) == std::string::npos ||
+            json.find(wgslId.ToString()) == std::string::npos)
+            return Fail("Shader binary-path IDs were not written.");
+
+        resolver.StaleHints = true;
+        std::unique_ptr<Engine::Resource, decltype(releaseResource)> loaded(Engine::Shader::CreateEmpty(),
+            releaseResource);
+        archive::JsonArchive reader;
+        if (!reader.Decode(json) || !loaded->ReadArchive(reader))
+            return Fail("Shader binary-path ID archive could not be loaded.");
+        const auto* remapped = static_cast<const Engine::Shader*>(loaded.get());
+        if (remapped->GetDxilPath() != Engine::PlatformPath::ResolveUri(newDxilPath).wstring() ||
+            remapped->GetSpirvPath() != Engine::PlatformPath::ResolveUri(newSpirvPath).wstring() ||
+            remapped->GetWgslPath() != Engine::PlatformPath::ResolveUri(newWgslPath).wstring())
+            return Fail("Shader binary paths did not resolve from their asset IDs.");
+
+        resolver.LookupResult = Engine::AssetIdLookup::NotReady;
+        std::unique_ptr<Engine::Resource, decltype(releaseResource)> notReady(Engine::Shader::CreateEmpty(),
+            releaseResource);
+        archive::JsonArchive notReadyReader;
+        if (!notReadyReader.Decode(json) || !notReady->ReadArchive(notReadyReader))
+            return Fail("Shader binary-path archive failed while the asset index was not ready.");
+        const auto* preserved = static_cast<const Engine::Shader*>(notReady.get());
+        if (preserved->GetDxilPath() != oldDxilPath || preserved->GetSpirvPath() != oldSpirvPath ||
+            preserved->GetWgslPath() != oldWgslPath)
+            return Fail("Shader binary-path hints were not preserved while the asset index was not ready.");
+        archive::JsonArchive notReadyWriter;
+        std::string notReadyJson;
+        if (!notReady->WriteArchive(notReadyWriter) || !notReadyWriter.Encode(notReadyJson) ||
+            notReadyJson.find(dxilId.ToString()) == std::string::npos ||
+            notReadyJson.find(spirvId.ToString()) == std::string::npos ||
+            notReadyJson.find(wgslId.ToString()) == std::string::npos)
+            return Fail("Shader binary-path IDs were not preserved while the asset index was not ready.");
+
+        resolver.LookupResult = Engine::AssetIdLookup::Found;
+        archive::JsonArchive readyWriter;
+        std::string readyJson;
+        if (!notReady->WriteArchive(readyWriter) || !readyWriter.Encode(readyJson) ||
+            readyJson.find(dxilId.ToString()) == std::string::npos ||
+            readyJson.find(spirvId.ToString()) == std::string::npos ||
+            readyJson.find(wgslId.ToString()) == std::string::npos)
+            return Fail("Shader binary-path IDs were replaced by assets occupying stale paths.");
+
+        for (const auto lookup : { Engine::AssetIdLookup::NotFound, Engine::AssetIdLookup::Ambiguous })
+        {
+            resolver.LookupResult = lookup;
+            std::unique_ptr<Engine::Resource, decltype(releaseResource)> rejected(Engine::Shader::CreateEmpty(),
+                releaseResource);
+            archive::JsonArchive rejectedReader;
+            if (!rejectedReader.Decode(json) || rejected->ReadArchive(rejectedReader))
+                return Fail("Unresolved Shader binary-path IDs fell back to stale paths.");
+        }
+
+        Engine::SetAssetIdResolver(nullptr);
+        archive::JsonArchive legacyWriter;
+        std::string legacyJson;
+        if (!source->WriteArchive(legacyWriter) || !legacyWriter.Encode(legacyJson) ||
+            legacyJson.find("AssetPathReferences") != std::string::npos)
+            return Fail("Legacy Shader binary paths unexpectedly wrote ID metadata.");
+        Engine::SetAssetIdResolver(&resolver);
+        std::unique_ptr<Engine::Resource, decltype(releaseResource)> legacy(Engine::Shader::CreateEmpty(),
+            releaseResource);
+        archive::JsonArchive legacyReader;
+        if (!legacyReader.Decode(legacyJson) || !legacy->ReadArchive(legacyReader) ||
+            static_cast<const Engine::Shader*>(legacy.get())->GetDxilPath() != oldDxilPath ||
+            static_cast<const Engine::Shader*>(legacy.get())->GetSpirvPath() != oldSpirvPath ||
+            static_cast<const Engine::Shader*>(legacy.get())->GetWgslPath() != oldWgslPath)
+            return Fail("Path-only legacy Shader archive was not preserved.");
+        return true;
+    }
+
     bool CheckMeshArchiveValidation()
     {
         Engine::VertexPosition positions[3] = {
@@ -3662,6 +3787,7 @@ int main()
     if (!run("CheckHierarchyDepthAndIds", CheckHierarchyDepthAndIds)) return 1;
     if (!run("CheckResourceRuntimeVersion", CheckResourceRuntimeVersion)) return 1;
     if (!run("CheckShaderBinaryPaths", CheckShaderBinaryPaths)) return 1;
+    if (!run("CheckShaderBinaryPathIdRemap", CheckShaderBinaryPathIdRemap)) return 1;
     if (!run("CheckMeshArchiveValidation", CheckMeshArchiveValidation)) return 1;
     if (!run("CheckDirectGraphPathIdRemap", CheckDirectGraphPathIdRemap)) return 1;
     if (!run("CheckMaterialShaderGraphPathIdRemap", CheckMaterialShaderGraphPathIdRemap)) return 1;

@@ -47,6 +47,41 @@ namespace Editor
         std::vector<AssetReferenceLink> References;
     };
 
+    enum class EAssetReferenceMigrationKind { Handle, DirectPath };
+    enum class EAssetReferenceMigrationStatus
+    {
+        Ready,
+        MissingTarget,
+        ExternalPath,
+        OutsideProjectRoot,
+        MissingAssetId,
+        AssetIdNotFound,
+        DuplicateAssetId,
+        AssetIdIndexNotReady,
+        IdentityPathMismatch,
+        InvalidSerializedAssetId,
+        UnverifiedDirectBinding,
+        UnverifiedHandleBinding,
+        UnreadableDocument
+    };
+
+    struct AssetReferenceMigrationItem
+    {
+        std::filesystem::path SourceFile;
+        std::string PropertyName;
+        std::string TargetReference;
+        std::filesystem::path ResolvedTarget;
+        std::string AssetId;
+        EAssetReferenceMigrationKind Kind = EAssetReferenceMigrationKind::Handle;
+        EAssetReferenceMigrationStatus Status = EAssetReferenceMigrationStatus::MissingTarget;
+    };
+
+    struct AssetReferenceMigrationPreview
+    {
+        std::vector<AssetReferenceMigrationItem> Items;
+        bool IsComplete = true;
+    };
+
     struct AssetReferenceScanDelta
     {
         struct RemovedIssue
@@ -102,6 +137,27 @@ namespace Editor
         std::string AfterText;
     };
 
+    enum class EResourcePathMigrationPlanResult
+    {
+        Planned,
+        NoChanges,
+        UnsupportedDocument,
+        UnreadableDocument,
+        AmbiguousJson,
+        InvalidMappings,
+        UnresolvedReferences,
+        SerializationFailed
+    };
+
+    struct ResourcePathMigrationPlan
+    {
+        AssetReferenceEdit Edit;
+        // Path-only fields considered for migration.
+        std::vector<AssetReferenceMigrationItem> References;
+        // Existing ID-backed fields that could not be verified.
+        std::vector<AssetReferenceMigrationItem> ExistingReferenceIssues;
+    };
+
     enum class EAssetReferenceWriteResult { Success, Failed, RollbackFailed };
 
     class AssetReferenceValidator
@@ -121,6 +177,23 @@ namespace Editor
         // 프로젝트 에셋 루트에서 저장된 문서의 직접 참조와 문제를 수집한다.
         static AssetReferenceScan ScanProject(AssetReferenceScanTiming* timing = nullptr,
             AssetReferenceScanIndex* index = nullptr);
+        // Inspect path-only references in supported JSON/BEVE documents without modifying files.
+        static AssetReferenceMigrationPreview PreviewLegacyReferenceMigration();
+        // Experimental in-memory proposal for JSON resources and JSON .actiontimeline; do not apply it.
+        static EResourcePathMigrationPlanResult PlanResourcePathMigration(const std::filesystem::path& path,
+            ResourcePathMigrationPlan& plan);
+        // Experimental in-memory proposal for scene/prefab JSON direct paths only; do not apply it.
+        static EResourcePathMigrationPlanResult PlanScenePathMigration(const std::filesystem::path& path,
+            ResourcePathMigrationPlan& plan);
+        // Experimental scene/prefab ResourceReferences-only proposal; component handles remain untouched.
+        static EResourcePathMigrationPlanResult PlanSceneResourceReferencesMigration(const std::filesystem::path& path,
+            ResourcePathMigrationPlan& plan);
+        // Experimental direct SpriteRenderer handle proposal; other handle locations remain untouched.
+        static EResourcePathMigrationPlanResult PlanSpriteRendererHandleMigration(const std::filesystem::path& path,
+            ResourcePathMigrationPlan& plan);
+        // Experimental registered direct component handles only; nested handles remain untouched.
+        static EResourcePathMigrationPlanResult PlanSceneDirectHandleMigration(const std::filesystem::path& path,
+            ResourcePathMigrationPlan& plan);
         // Return false without modifying the scan or delta when an event cannot be matched to an existing source.
         static bool RefreshProjectDocuments(const AssetReferenceScanIndex& index,
             std::span<const std::filesystem::path> paths, AssetReferenceScan& scan,

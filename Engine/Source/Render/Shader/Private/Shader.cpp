@@ -1,10 +1,17 @@
 ﻿#pragma once
 
 #include "Shader.h"
+#include "AssetIdResolver.h"
 #include "Renderer.h"
 #include "RHIShader.h"
 #include "Logger.h"
 #include "PipelineManager.h"
+#include "Unicode.h"
+#include "PlatformPath.h"
+#include <archive/JsonArchive.h>
+#include <algorithm>
+#include <string_view>
+#include <utility>
 
 #pragma region Constructor&Destructor
 EResult Shader::Initialize(void* arg)
@@ -54,8 +61,186 @@ Shader* Shader::Create(void* arg)
 void Shader::Free()
 {
 	Safe_Release(m_RHIShader);
+	m_ShaderBinaryPathIdentities.clear();
+	m_PendingShaderBinaryPathIdentities.clear();
+	m_HasPendingShaderBinaryPathIdentities = false;
 }
 #pragma endregion
+
+archive::ArchiveResult Shader::WriteArchive(archive::IArchive& ar) const
+{
+	auto result = Resource::WriteArchive(ar);
+	if (!result)
+		return result;
+
+	const std::pair<std::string_view, const std::wstring*> fields[] = {
+		{ "m_DxilPath", &m_DxilPath },
+		{ "m_SpirvPath", &m_SpirvPath },
+		{ "m_WgslPath", &m_WgslPath }
+	};
+	auto* resolver = Engine::GetAssetIdResolver();
+	std::vector<ShaderBinaryPathIdentity> references;
+	for (const auto& [fieldPath, path] : fields)
+	{
+		if (path->empty())
+			continue;
+
+		ShaderBinaryPathIdentity reference;
+		reference.FieldPath = fieldPath;
+		reference.AssetPath = *path;
+		const auto cached = std::find_if(m_ShaderBinaryPathIdentities.begin(), m_ShaderBinaryPathIdentities.end(),
+			[fieldPath](const ShaderBinaryPathIdentity& value) { return value.FieldPath == fieldPath; });
+		bool hasId = false;
+		if (cached != m_ShaderBinaryPathIdentities.end() && cached->AssetPath == *path)
+		{
+			reference = *cached;
+			hasId = true;
+			if (resolver)
+			{
+				Engine::AssetId pathId;
+				const bool pathHasId = resolver->FindId(*path, pathId);
+				if (!pathHasId || pathId != cached->Id)
+				{
+					std::wstring currentUri;
+					const auto lookup = resolver->FindPath(cached->Id, currentUri);
+					if (lookup != Engine::AssetIdLookup::Found && lookup != Engine::AssetIdLookup::NotReady)
+						return { archive::ArchiveErrorCode::InvalidValue, "AssetPathReferences.AssetId" };
+				}
+			}
+		}
+		else if (resolver)
+		{
+			hasId = resolver->FindId(*path, reference.Id);
+			if (hasId && !reference.Id.IsValid())
+				return { archive::ArchiveErrorCode::InvalidValue, "AssetPathReferences.AssetId" };
+			if (!hasId && cached != m_ShaderBinaryPathIdentities.end())
+				return { archive::ArchiveErrorCode::InvalidValue, "AssetPathReferences.AssetPath" };
+		}
+		else if (cached != m_ShaderBinaryPathIdentities.end())
+		{
+			return { archive::ArchiveErrorCode::InvalidValue, "AssetPathReferences.AssetPath" };
+		}
+		if (!hasId)
+			continue;
+		references.push_back(std::move(reference));
+	}
+
+	if (references.empty())
+		return {};
+
+	return ar.WriteObjectArray("AssetPathReferences", references,
+		[](archive::IArchive& object, const ShaderBinaryPathIdentity& value)
+		{
+			auto field = object.Write("FieldPath", value.FieldPath);
+			std::string assetPath;
+			if (field && !Engine::Unicode::TryWideToUtf8(value.AssetPath, assetPath))
+				return archive::ArchiveResult{ archive::ArchiveErrorCode::InvalidValue, "AssetPath" };
+			if (field) field = object.Write("AssetPath", assetPath);
+			if (field) field = object.Write("AssetId", value.Id.ToString());
+			return field;
+		});
+}
+
+archive::ArchiveResult Shader::ReadArchive(const archive::IArchive& ar)
+{
+	bool hasReferences = false;
+	auto result = ar.HasField("AssetPathReferences", hasReferences);
+	if (!result)
+		return result;
+
+	std::vector<ShaderBinaryPathIdentity> references;
+	if (hasReferences)
+	{
+		result = ar.ReadObjectArray("AssetPathReferences", references,
+			[](const archive::IArchive& object, ShaderBinaryPathIdentity& reference) -> archive::ArchiveResult
+			{
+				auto field = object.Read("FieldPath", reference.FieldPath);
+				if (!field) return field;
+				if (reference.FieldPath != "m_DxilPath" && reference.FieldPath != "m_SpirvPath" &&
+					reference.FieldPath != "m_WgslPath")
+					return { archive::ArchiveErrorCode::InvalidValue, "AssetPathReferences.FieldPath" };
+				std::string assetId;
+				field = object.Read("AssetId", assetId);
+				if (!field) return field;
+				if (assetId.empty() || !Engine::AssetId::TryParse(assetId, reference.Id))
+					return { archive::ArchiveErrorCode::InvalidValue, "AssetPathReferences.AssetId" };
+				std::string assetPath;
+				field = object.Read("AssetPath", assetPath);
+				if (!field) return field;
+				if (!Engine::Unicode::TryUtf8ToWide(assetPath, reference.AssetPath) || reference.AssetPath.empty())
+					return { archive::ArchiveErrorCode::InvalidValue, "AssetPathReferences.AssetPath" };
+				return {};
+			});
+		if (!result)
+			return result;
+		if (references.empty())
+			return { archive::ArchiveErrorCode::InvalidValue, "AssetPathReferences" };
+		for (std::size_t index = 0; index < references.size(); ++index)
+		{
+			if (std::find_if(references.begin(), references.begin() + index,
+				[&references, index](const ShaderBinaryPathIdentity& value)
+				{
+					return value.FieldPath == references[index].FieldPath;
+				}) != references.begin() + index)
+				return { archive::ArchiveErrorCode::InvalidValue, "AssetPathReferences.FieldPath" };
+		}
+
+		auto* resolver = Engine::GetAssetIdResolver();
+		for (auto& reference : references)
+		{
+			std::wstring archivedPath;
+			result = ar.Read(reference.FieldPath, archivedPath);
+			if (!result)
+				return result;
+			if (archivedPath.empty())
+				return { archive::ArchiveErrorCode::InvalidValue, "AssetPathReferences.AssetPath" };
+
+			std::string archivedPathUtf8;
+			if (!Engine::Unicode::TryWideToUtf8(archivedPath, archivedPathUtf8))
+				return { archive::ArchiveErrorCode::InvalidValue, "AssetPathReferences.AssetPath" };
+			std::string identityPath;
+			if (!Engine::Unicode::TryWideToUtf8(reference.AssetPath, identityPath) ||
+				archivedPathUtf8 != identityPath)
+				return { archive::ArchiveErrorCode::InvalidValue, "AssetPathReferences.AssetPath" };
+			if (resolver)
+			{
+				Engine::AssetId hintId;
+				if (!resolver->FindId(archivedPath, hintId) || hintId != reference.Id)
+				{
+					std::wstring currentUri;
+					const auto lookup = resolver->FindPath(reference.Id, currentUri);
+					if (lookup != Engine::AssetIdLookup::Found && lookup != Engine::AssetIdLookup::NotReady)
+						return { archive::ArchiveErrorCode::InvalidValue, "AssetPathReferences.AssetId" };
+					if (lookup == Engine::AssetIdLookup::Found)
+					{
+						const auto resolvedPath = Engine::PlatformPath::ResolveUri(currentUri);
+						if (resolvedPath.empty())
+							return { archive::ArchiveErrorCode::InvalidValue, "AssetPathReferences.AssetPath" };
+						reference.AssetPath = resolvedPath.wstring();
+					}
+					else
+					{
+						reference.AssetPath = archivedPath;
+					}
+				}
+			}
+			else
+			{
+				reference.AssetPath = std::move(archivedPath);
+			}
+		}
+	}
+
+	m_PendingShaderBinaryPathIdentities = std::move(references);
+	m_HasPendingShaderBinaryPathIdentities = true;
+	result = Resource::ReadArchive(ar);
+	if (m_HasPendingShaderBinaryPathIdentities)
+	{
+		m_PendingShaderBinaryPathIdentities.clear();
+		m_HasPendingShaderBinaryPathIdentities = false;
+	}
+	return result;
+}
 
 #pragma region RHI
 
@@ -95,6 +280,19 @@ RHIShaderDesc Shader::BuildRHIShaderDesc() const
 
 EResult Shader::OnPostLoad()
 {
+	if (m_HasPendingShaderBinaryPathIdentities)
+	{
+		for (const auto& reference : m_PendingShaderBinaryPathIdentities)
+		{
+			if (reference.FieldPath == "m_DxilPath") m_DxilPath = reference.AssetPath;
+			else if (reference.FieldPath == "m_SpirvPath") m_SpirvPath = reference.AssetPath;
+			else if (reference.FieldPath == "m_WgslPath") m_WgslPath = reference.AssetPath;
+		}
+		m_ShaderBinaryPathIdentities = std::move(m_PendingShaderBinaryPathIdentities);
+		m_PendingShaderBinaryPathIdentities.clear();
+		m_HasPendingShaderBinaryPathIdentities = false;
+	}
+
 	Safe_Release(m_RHIShader);
 	ResolveLegacyBinaryPaths();
 	UpdateKeyFlags();

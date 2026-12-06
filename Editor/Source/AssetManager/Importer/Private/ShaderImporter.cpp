@@ -3,6 +3,7 @@
 #include "Shader.h"
 #include "ShaderCompiler.h"
 #include "ShaderReflection.h"
+#include "AssetIdentityMetadata.h"
 #include "ResourceManager.h"
 #include "PlatformPath.h"
 #include "Renderer.h"
@@ -42,6 +43,49 @@ namespace
         file.seekg(0, std::ios::beg);
         file.read(reinterpret_cast<char*>(outBytes.data()), fileSize);
         return file.good();
+    }
+
+    bool EnsureProjectShaderBinaryIdentities(const ShaderDesc& desc)
+    {
+        const auto root = PlatformPath::GetProjectAssetRoot();
+        if (root.empty())
+            return true;
+
+        const std::wstring* paths[] = { &desc.dxilPath, &desc.spirvPath, &desc.wgslPath };
+        for (const auto* path : paths)
+        {
+            if (path->empty())
+                continue;
+            const auto physicalPath = PlatformPath::ResolveUri(*path);
+            if (physicalPath.empty())
+                continue;
+            const auto uri = PlatformPath::ToVirtualUri(physicalPath);
+            if (!PlatformPath::IsProjectUri(uri))
+                continue;
+
+            std::error_code error;
+            if (!std::filesystem::is_regular_file(physicalPath, error))
+            {
+                if (error)
+                {
+                    BAM_LOG(Error, "Editor", "Asset", "Shader binary could not be inspected: path={}, error={}",
+                        physicalPath.string(), error.message());
+                    return false;
+                }
+                continue;
+            }
+
+            Engine::AssetId id;
+            bool created = false;
+            const auto result = Editor::EnsureAssetIdentityMetadataFile(root, physicalPath, id, created, error);
+            if (result != Editor::AssetIdentityMetadataResult::Success)
+            {
+                BAM_LOG(Error, "Editor", "Asset", "Shader binary ID issue failed: path={}, result={}, error={}",
+                    physicalPath.string(), static_cast<int>(result), error.message());
+                return false;
+            }
+        }
+        return true;
     }
 }
 
@@ -86,6 +130,8 @@ EResult ShaderImporter::Import(const filesystem::path& sourcePath, const filesys
         }
         desc.Path = (rhiType == ERHIType::DirectX12) ? desc.dxilPath :
             (rhiType == ERHIType::WebGPU ? desc.wgslPath : desc.spirvPath);
+        if (!EnsureProjectShaderBinaryIdentities(desc))
+            return EResult::Fail;
 
         ResourceManager& rm = ResourceManager::Get();
         const std::wstring candidateKeys[] = {
@@ -147,6 +193,9 @@ EResult ShaderImporter::Import(const filesystem::path& sourcePath, const filesys
     desc.numStorageTextures = info.NumStorageTextures;
     desc.numStorageBuffers = info.NumStorageBuffers;
     desc.numUniformBuffers = info.NumUniformBuffers;
+
+    if (!EnsureProjectShaderBinaryIdentities(desc))
+        return EResult::Fail;
 
     Shader* shader = Shader::Create(&desc);
     if (!shader)

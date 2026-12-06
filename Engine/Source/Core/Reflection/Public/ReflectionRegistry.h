@@ -11,6 +11,7 @@
 #include <span>
 #include <string>
 #include <typeindex>
+#include <unordered_set>
 #include <vector>
 
 BEGIN(Engine)
@@ -154,6 +155,10 @@ public:
     [[nodiscard]] const reflection::Registry& GetRegistry() const noexcept { return m_Registry; }
     [[nodiscard]] reflection::Registry& GetMutableRegistry() noexcept { return m_Registry; }
     [[nodiscard]] const archive_reflection::PropertyCodecs& GetPropertyCodecs() const noexcept { return m_Codecs; }
+    [[nodiscard]] bool IsResourceHandleType(std::type_index type) const noexcept
+    {
+        return m_ResourceHandleTypes.contains(type);
+    }
     [[nodiscard]] const reflection::RegistrationResult& GetRegistrationResult() const noexcept
     {
         return m_RegistrationResult;
@@ -233,6 +238,7 @@ private:
     reflection::RegistrationResult m_RegistrationResult;
     std::vector<ComponentReflectionEntry> m_Components;
     archive_reflection::PropertyCodecs m_Codecs;
+    std::unordered_set<std::type_index> m_ResourceHandleTypes;
 };
 
 END

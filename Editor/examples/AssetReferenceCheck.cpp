@@ -4,25 +4,37 @@
 #include "PlatformPath.h"
 #include "Engine_Includes.h"
 #include "ResourceManager.h"
+#include "ResourceHandleArchiveAdapter.h"
 #include "AssetPathRelocation.h"
 #include "AssetIdResolver.h"
+#include "ResourceBinaryHeader.h"
 #include "ActionTimelineAsset.h"
+#include "Material.h"
+#include "Shader.h"
 #include "ReflectionRegistry.h"
 #include "GraphFile.h"
 #include "GraphSystem.h"
 #include "GraphBindingComponent.h"
 #include "PrefabInstanceComponent.h"
+#include "SpriteRendererComponent.h"
+#include "Sprite.h"
+#include "UIImageComponent.h"
 #include "SceneManager.h"
 #include "Entity.h"
 #include <archive/JsonArchive.h>
+#include <glaze/beve.hpp>
+#include <glaze/glaze.hpp>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <map>
+#include <memory>
 #include <string_view>
+#include <utility>
 #include <Windows.h>
 
 namespace
@@ -52,6 +64,11 @@ namespace
         void MapUri(std::wstring uri, const Engine::AssetId& id)
         {
             m_UriIds[std::move(uri)] = id;
+        }
+
+        void UnmapUri(const std::wstring& uri)
+        {
+            m_UriIds.erase(uri);
         }
 
         Engine::AssetIdLookup FindPath(const Engine::AssetId& id, std::wstring& outUri) override
@@ -312,6 +329,1089 @@ namespace
         if (!WriteFixture(legacyScene, "{\"Scene\":{\"Texture\":{\"AssetPath\":\"" + legacyUri + "\"}}}") ||
             !Validator::ValidateBuildScene(legacyScene, &dependencies).empty() || dependencies.size() != 1 ||
             dependencies.front() != fs::canonical(currentAsset))
+            return false;
+        return true;
+    }
+
+    bool CheckLegacyReferenceMigrationPreview(const fs::path& assets)
+    {
+        using Kind = Editor::EAssetReferenceMigrationKind;
+        using Status = Editor::EAssetReferenceMigrationStatus;
+        using Lookup = Engine::AssetIdLookup;
+        using Validator = Editor::AssetReferenceValidator;
+
+        Fixture fixture{ assets / "LegacyReferenceMigrationPreview" };
+        const auto directory = fixture.Root;
+        if (!fs::create_directory(directory))
+            return false;
+
+        const auto currentAsset = directory / "Current.png";
+        const auto noIdAsset = directory / "NoId.png";
+        const auto ambiguousAsset = directory / "Ambiguous.png";
+        const auto notReadyAsset = directory / "NotReady.png";
+        const auto scene = directory / "LegacyScene.bamscene.json";
+        const auto noIdDocument = directory / "NoId.json";
+        const auto missingDocument = directory / "Missing.json";
+        const auto mixedDocument = directory / "Mixed.bamscene.json";
+        const auto prefabDocument = directory / "Mixed.bamprefab.json";
+        const auto duplicateDocument = directory / "Duplicate.bamscene.json";
+        const auto orphanDocument = directory / "Orphan.bamscene.json";
+        const auto mismatchDocument = directory / "Mismatch.bamscene.json";
+        const auto invalidMappingDocument = directory / "InvalidMapping.bamscene.json";
+        const auto timelineDocument = directory / "Mixed.actiontimeline";
+        const auto timelineBeveDocument = directory / "MixedTimeline.beve";
+        const auto shaderDocument = directory / "MixedShader.json";
+        const auto replayDocument = directory / "ReplayedShader.json";
+        const auto freshDocument = directory / "FreshShader.json";
+        const auto freshTimeline = directory / "FreshTimeline.json";
+        const auto freshMaterial = directory / "FreshMaterial.json";
+        const auto unresolvedDocument = directory / "UnresolvedShader.json";
+        const auto duplicateJson = directory / "DuplicateKey.json";
+        const auto nestedDuplicateJson = directory / "NestedDuplicateKey.json";
+        const auto emptyTimelineMappings = directory / "EmptyTimelineMappings.json";
+        const auto deepJson = directory / "DeepJson.json";
+        const auto staleMappingDocument = directory / "StaleMappingShader.json";
+        const auto wrongTimelineType = directory / "WrongType.actiontimeline";
+        const auto binaryTimeline = directory / "Binary.actiontimeline";
+        const auto upperTimeline = directory / "Upper.ACTIONTIMELINE";
+        const auto materialDocument = directory / "MappedMaterial.json";
+        const auto badTimelineDocument = directory / "BadTimeline.actiontimeline";
+        const auto malformedTimelineDocument = directory / "MalformedTimeline.actiontimeline";
+        const auto duplicateResourceDocument = directory / "DuplicateShader.json";
+        const auto mismatchResourceDocument = directory / "MismatchShader.json";
+        const auto invalidResourceDocument = directory / "InvalidShader.json";
+        const auto unsupportedDocument = directory / "Unsupported.json";
+        if (!WriteFixture(currentAsset, "current") || !WriteFixture(noIdAsset, "no-id") ||
+            !WriteFixture(ambiguousAsset, "ambiguous") || !WriteFixture(notReadyAsset, "not-ready"))
+            return false;
+
+        Engine::AssetId currentId;
+        Engine::AssetId ambiguousId;
+        Engine::AssetId notReadyId;
+        if (!Engine::AssetId::TryParse("00000000-0000-0000-0000-000000000011", currentId) ||
+            !Engine::AssetId::TryParse("00000000-0000-0000-0000-000000000012", ambiguousId) ||
+            !Engine::AssetId::TryParse("00000000-0000-0000-0000-000000000013", notReadyId))
+            return false;
+
+        const auto uriFor = [](const fs::path& path)
+        {
+            return Engine::Unicode::WideToUtf8(Engine::PlatformPath::ToVirtualUri(path));
+        };
+        const auto currentUri = uriFor(currentAsset);
+        const auto noIdUri = uriFor(noIdAsset);
+        const auto ambiguousUri = uriFor(ambiguousAsset);
+        const auto notReadyUri = uriFor(notReadyAsset);
+        const auto missingUri = uriFor(directory / "Missing.png");
+        const auto sceneText = "{\"Scene\":{\"Entities\":[{\"Components\":[{\"Type\":\"Engine::TerrainComponent\","
+            "\"Data\":{\"DataPath\":\"" + currentUri + "\"}}]}]},\"ResourceReferences\":[{\"AssetPath\":\"" +
+            currentUri + "\",\"Null\":false}]}";
+        const auto mixedText = "{\"Scene\":{\"Entities\":["
+            "{\"Id\":1,\"Components\":[{\"Type\":\"Engine::TerrainComponent\",\"Data\":{\"DataPath\":\"" +
+            currentUri + "\"}}]},{\"Id\":2,\"Components\":[{\"Type\":\"Engine::TerrainComponent\","
+            "\"Data\":{\"DataPath\":\"" + currentUri + "\"}}]}],\"AssetPathReferences\":[{\"EntityId\":1,"
+            "\"Component\":\"Engine.TerrainComponent\",\"Property\":\"DataPath\",\"AssetPath\":\"" + currentUri +
+            "\",\"AssetId\":\"" + currentId.ToString() + "\"}]},\"Handles\":[{\"AssetPath\":\"" + currentUri +
+            "\",\"AssetId\":\"" + currentId.ToString() + "\"},{\"AssetPath\":\"" + currentUri +
+            "\"},{\"AssetPath\":\"" + currentUri + "\",\"AssetId\":\"invalid\"}]}";
+        const auto mapping = [&](int entityId, const std::string& path)
+        {
+            return "{\"EntityId\":" + std::to_string(entityId) +
+                ",\"Component\":\"Engine.TerrainComponent\",\"Property\":\"DataPath\",\"AssetPath\":\"" + path +
+                "\",\"AssetId\":\"" + currentId.ToString() + "\"}";
+        };
+        const auto sceneWithMappings = [&](std::string_view root, const std::string& mappings)
+        {
+            return "{\"" + std::string(root) + "\":{\"Entities\":[{\"Id\":1,\"Components\":["
+                "{\"Type\":\"Engine::TerrainComponent\",\"Data\":{\"DataPath\":\"" + currentUri +
+                "\"}}]},{\"Id\":2,\"Components\":[{\"Type\":\"Engine::TerrainComponent\","
+                "\"Data\":{\"DataPath\":\"" + currentUri + "\"}}]}],\"AssetPathReferences\":[" + mappings + "]}}";
+        };
+        const auto fieldMapping = [&](std::string_view field, const std::string& path)
+        {
+            return "{\"FieldPath\":\"" + std::string(field) + "\",\"AssetPath\":\"" + path +
+                "\",\"AssetId\":\"" + currentId.ToString() + "\"}";
+        };
+        const auto resourceHeader = [](Engine::EResourceType type)
+        {
+            return "{\"AssetHeader\":{\"ResourceType\":" + std::to_string(static_cast<unsigned int>(type)) + "},";
+        };
+        const auto timelineFields = "\"m_ModelPath\":\"" + currentUri +
+            "\",\"m_NotifyTracks\":[{\"Notifies\":[{\"SoundPath\":\"" + currentUri +
+            "\"},{\"SoundPath\":\"" + currentUri + "\"}]}],";
+        const auto timelineText = resourceHeader(Engine::EResourceType::ActionTimeline) + timelineFields +
+            "\"AssetPathReferences\":[" + fieldMapping("m_NotifyTracks[0].Notifies[0].SoundPath", currentUri) + "]}";
+        const auto shaderFields = "\"m_DxilPath\":\"" + currentUri + "\",\"m_SpirvPath\":\"" + currentUri + "\",";
+        const auto shaderText = std::string("\xEF\xBB\xBF") + resourceHeader(Engine::EResourceType::Shader) +
+            "\"Keep\":18446744073709551615," + shaderFields +
+            "\"AssetPathReferences\":[" + fieldMapping("m_DxilPath", currentUri) + "]}";
+        const auto freshText = resourceHeader(Engine::EResourceType::Shader) +
+            "\"m_DxilPath\":\"" + currentUri + "\",\r\n\"Unknown\":{\"Text\":\"brace } and \\\"quote\\\"\","
+            "\"Number\":-0.125e+12} \r\n}";
+        const auto materialText = resourceHeader(Engine::EResourceType::Material) +
+            "\"m_ShaderGraphPath\":\"" + currentUri + "\",\"AssetPathReferences\":[" +
+            fieldMapping("m_ShaderGraphPath", currentUri) + "]}";
+        glz::generic_u64 timelineValue;
+        std::string timelineBeve;
+        if (glz::read_json(timelineValue, timelineText) || glz::write_beve(timelineValue, timelineBeve))
+            return false;
+        if (!WriteFixture(scene, sceneText) ||
+            !WriteFixture(noIdDocument, "{\"ResourceReferences\":[{\"AssetPath\":\"" + noIdUri +
+                "\",\"Null\":false},{\"AssetPath\":\"" + ambiguousUri +
+                "\",\"Null\":false},{\"AssetPath\":\"" + notReadyUri + "\",\"Null\":false}]}") ||
+            !WriteFixture(missingDocument, "{\"Resource\":{\"AssetPath\":\"" + missingUri + "\"}}") ||
+            !WriteFixture(mixedDocument, mixedText) ||
+            !WriteFixture(prefabDocument, sceneWithMappings("Prefab", mapping(1, currentUri))) ||
+            !WriteFixture(duplicateDocument, sceneWithMappings("Scene", mapping(1, currentUri) + "," + mapping(1, currentUri))) ||
+            !WriteFixture(orphanDocument, sceneWithMappings("Scene", mapping(3, currentUri))) ||
+            !WriteFixture(mismatchDocument, sceneWithMappings("Scene", mapping(1, noIdUri))) ||
+            !WriteFixture(invalidMappingDocument, sceneWithMappings("Scene", "{\"EntityId\":1}")) ||
+            !WriteFixture(timelineDocument, timelineText) || !WriteFixture(timelineBeveDocument, timelineBeve) ||
+            !WriteFixture(shaderDocument, shaderText) ||
+            !WriteFixture(materialDocument, materialText) ||
+            !WriteFixture(badTimelineDocument, resourceHeader(Engine::EResourceType::ActionTimeline) + timelineFields +
+                "\"AssetPathReferences\":[" + fieldMapping("m_NotifyTracks[0].Notifies[9].SoundPath", currentUri) + "]}") ||
+            !WriteFixture(malformedTimelineDocument, resourceHeader(Engine::EResourceType::ActionTimeline) +
+                "\"m_ModelPath\":\"" + currentUri + "\",\"m_NotifyTracks\":[{\"Notifies\":null}],"
+                "\"AssetPathReferences\":[" + fieldMapping("m_ModelPath", currentUri) + "]}") ||
+            !WriteFixture(duplicateResourceDocument, resourceHeader(Engine::EResourceType::Shader) + shaderFields +
+                "\"AssetPathReferences\":[" + fieldMapping("m_DxilPath", currentUri) + "," +
+                fieldMapping("m_DxilPath", currentUri) + "]}") ||
+            !WriteFixture(mismatchResourceDocument, resourceHeader(Engine::EResourceType::Shader) + shaderFields +
+                "\"AssetPathReferences\":[" + fieldMapping("m_DxilPath", noIdUri) + "]}") ||
+            !WriteFixture(invalidResourceDocument, resourceHeader(Engine::EResourceType::Shader) + shaderFields +
+                "\"AssetPathReferences\":[{\"FieldPath\":\"m_DxilPath\",\"AssetPath\":\"" + currentUri +
+                "\",\"AssetId\":\"invalid\"}]}") ||
+            !WriteFixture(freshDocument, freshText) ||
+            !WriteFixture(freshTimeline, resourceHeader(Engine::EResourceType::ActionTimeline) + timelineFields +
+                "\"Other\":1}") ||
+            !WriteFixture(freshMaterial, resourceHeader(Engine::EResourceType::Material) +
+                "\"m_ShaderGraphPath\":\"" + currentUri + "\"}") ||
+            !WriteFixture(unresolvedDocument, resourceHeader(Engine::EResourceType::Shader) +
+                "\"m_DxilPath\":\"" + currentUri + "\",\"m_SpirvPath\":\"" + noIdUri + "\"}") ||
+            !WriteFixture(unsupportedDocument, resourceHeader(Engine::EResourceType::Unknown) +
+                "\"AssetPathReferences\":[" + fieldMapping("Unknown", currentUri) + "]}"))
+            return false;
+
+        FixtureAssetIdResolver resolver;
+        resolver.MapUri(Engine::Utf8ToPath(currentUri).wstring(), currentId);
+        resolver.SetPath(currentId, Lookup::Found, Engine::Utf8ToPath(currentUri).wstring());
+        resolver.MapUri(Engine::Utf8ToPath(ambiguousUri).wstring(), ambiguousId);
+        resolver.SetPath(ambiguousId, Lookup::Ambiguous);
+        resolver.MapUri(Engine::Utf8ToPath(notReadyUri).wstring(), notReadyId);
+        resolver.SetPath(notReadyId, Lookup::NotReady);
+        auto* const previousResolver = Engine::GetAssetIdResolver();
+        Engine::SetAssetIdResolver(&resolver);
+        struct ResolverScope
+        {
+            Engine::IAssetIdResolver* Previous;
+            ~ResolverScope() { Engine::SetAssetIdResolver(Previous); }
+        } resolverScope{ previousResolver };
+
+        const auto originalScene = ReadFixture(scene);
+        const auto originalMixed = ReadFixture(mixedDocument);
+        const auto originalTimeline = ReadFixture(timelineDocument);
+        const auto preview = Validator::PreviewLegacyReferenceMigration();
+        const auto relativeScene = Engine::PlatformPath::ToProjectRelative(scene);
+        const auto relativeMixed = Engine::PlatformPath::ToProjectRelative(mixedDocument);
+        const auto hasItem = [&](const fs::path& source, const std::string& reference, Kind kind, Status status)
+        {
+            return std::ranges::any_of(preview.Items, [&](const auto& item)
+            {
+                return item.SourceFile == source && item.TargetReference == reference &&
+                    item.Kind == kind && item.Status == status;
+            });
+        };
+        const auto countMixed = [&](Kind kind, Status status)
+        {
+            return std::ranges::count_if(preview.Items, [&](const auto& item)
+            {
+                return item.SourceFile == relativeMixed && item.TargetReference == currentUri &&
+                    item.Kind == kind && item.Status == status;
+            });
+        };
+        const auto unverifiedDocument = [&](const fs::path& path)
+        {
+            const auto relative = Engine::PlatformPath::ToProjectRelative(path);
+            return std::ranges::any_of(preview.Items, [&](const auto& item)
+            {
+                return item.SourceFile == relative && item.PropertyName == "AssetPathReferences" &&
+                    item.Status == Status::UnverifiedDirectBinding;
+            }) && std::ranges::none_of(preview.Items, [&](const auto& item)
+            {
+                return item.SourceFile == relative && item.Kind == Kind::DirectPath && item.Status == Status::Ready;
+            });
+        };
+        const auto hasField = [&](const fs::path& path, std::string_view field)
+        {
+            const auto relative = Engine::PlatformPath::ToProjectRelative(path);
+            return std::ranges::any_of(preview.Items, [&](const auto& item)
+            {
+                return item.SourceFile == relative && item.PropertyName == field &&
+                    item.Kind == Kind::DirectPath && item.Status == Status::Ready;
+            });
+        };
+        const auto noDirectItems = [&](const fs::path& path)
+        {
+            const auto relative = Engine::PlatformPath::ToProjectRelative(path);
+            return std::ranges::none_of(preview.Items, [&](const auto& item)
+            {
+                return item.SourceFile == relative && item.Kind == Kind::DirectPath;
+            });
+        };
+        using PlanResult = Editor::EResourcePathMigrationPlanResult;
+        Editor::ResourcePathMigrationPlan proposal;
+        const auto sceneReplay = directory / "Replayed.bamscene.json";
+        const auto freshScene = directory / "Fresh.bamscene.json";
+        const auto unresolvedScene = directory / "Unresolved.bamscene.json";
+        const auto wrongSceneType = directory / "WrongSceneType.bamscene.json";
+        const auto emptySceneMappings = directory / "EmptyMappings.bamscene.json";
+        const auto invalidSceneField = directory / "InvalidField.bamscene.json";
+        const auto duplicateSceneKey = directory / "DuplicateKey.bamscene.json";
+        const auto sceneBody = [&](const std::string& path)
+        {
+            return "\"Entities\":[{\"Id\":42,\"Components\":[{\"Type\":\"Engine::TerrainComponent\","
+                "\"Data\":{\"DataPath\":\"" + path + "\"}}]}]";
+        };
+        const auto freshSceneText = std::string("\xEF\xBB\xBF") + "{\"Scene\":{" + sceneBody(currentUri) +
+            ",\"Keep\":18446744073709551615 \r\n},\"Unchanged\":{\"n\":-0.125e+12}}";
+        if (!WriteFixture(freshScene, freshSceneText) ||
+            !WriteFixture(unresolvedScene, "{\"Scene\":{" + sceneBody(missingUri) + "}}") ||
+            !WriteFixture(wrongSceneType, sceneWithMappings("Prefab", mapping(1, currentUri))) ||
+            !WriteFixture(invalidSceneField, "{\"Scene\":{\"Entities\":[{\"Id\":42,\"Components\":["
+                "{\"Type\":\"Engine::TerrainComponent\",\"Data\":{\"DataPath\":42}}]}]}}") ||
+            !WriteFixture(duplicateSceneKey, "{\"Scene\":{" + sceneBody(currentUri) +
+                ",\"Ent\\u0069ties\":[]}}") ||
+            !WriteFixture(emptySceneMappings, "{\"Scene\":{" + sceneBody(currentUri) +
+                ",\"AssetPathReferences\":[ \r\n ]}}") ||
+            Validator::PlanScenePathMigration(mixedDocument, proposal) != PlanResult::Planned ||
+            proposal.References.size() != 1 ||
+            proposal.References.front().PropertyName != "Entity[2].Engine.TerrainComponent.DataPath" ||
+            proposal.References.front().AssetId != currentId.ToString() ||
+            proposal.Edit.BeforeText != mixedText || ReadFixture(mixedDocument) != mixedText)
+        {
+            std::cerr << "Scene path migration proposal failed.\n";
+            return false;
+        }
+        const auto sceneInsert = mixedText.find("]},\"Handles\"");
+        const auto sceneAdded = proposal.Edit.AfterText.size() - mixedText.size();
+        if (sceneInsert == std::string::npos || proposal.Edit.AfterText.size() <= mixedText.size() ||
+            proposal.Edit.AfterText.substr(0, sceneInsert) != mixedText.substr(0, sceneInsert) ||
+            proposal.Edit.AfterText.substr(sceneInsert + sceneAdded) != mixedText.substr(sceneInsert) ||
+            !WriteFixture(sceneReplay, proposal.Edit.AfterText) ||
+            Validator::PlanScenePathMigration(sceneReplay, proposal) != PlanResult::NoChanges ||
+            Validator::PlanScenePathMigration(prefabDocument, proposal) != PlanResult::Planned ||
+            proposal.References.size() != 1 ||
+            proposal.References.front().PropertyName != "Entity[2].Engine.TerrainComponent.DataPath")
+        {
+            std::cerr << "Scene or prefab migration replay failed.\n";
+            return false;
+        }
+        if (Validator::PlanScenePathMigration(freshScene, proposal) != PlanResult::Planned ||
+            proposal.References.size() != 1 || proposal.Edit.BeforeText != freshSceneText ||
+            ReadFixture(freshScene) != freshSceneText)
+            return false;
+        const auto freshSceneInsert = freshSceneText.find("},\"Unchanged\"");
+        const auto freshSceneAdded = proposal.Edit.AfterText.size() - freshSceneText.size();
+        if (freshSceneInsert == std::string::npos || proposal.Edit.AfterText.size() <= freshSceneText.size() ||
+            proposal.Edit.AfterText.substr(0, freshSceneInsert) != freshSceneText.substr(0, freshSceneInsert) ||
+            proposal.Edit.AfterText.substr(freshSceneInsert + freshSceneAdded) != freshSceneText.substr(freshSceneInsert) ||
+            Validator::PlanScenePathMigration(emptySceneMappings, proposal) != PlanResult::Planned ||
+            proposal.Edit.AfterText.find("[ \r\n {") == std::string::npos ||
+            Validator::PlanScenePathMigration(unresolvedScene, proposal) != PlanResult::UnresolvedReferences ||
+            proposal.References.size() != 1 || proposal.References.front().Status != Status::MissingTarget ||
+            !proposal.Edit.AfterText.empty() ||
+            Validator::PlanScenePathMigration(duplicateDocument, proposal) != PlanResult::InvalidMappings ||
+            Validator::PlanScenePathMigration(orphanDocument, proposal) != PlanResult::InvalidMappings ||
+            Validator::PlanScenePathMigration(mismatchDocument, proposal) != PlanResult::InvalidMappings ||
+            Validator::PlanScenePathMigration(invalidMappingDocument, proposal) != PlanResult::InvalidMappings ||
+            Validator::PlanScenePathMigration(invalidSceneField, proposal) != PlanResult::InvalidMappings ||
+            Validator::PlanScenePathMigration(duplicateSceneKey, proposal) != PlanResult::AmbiguousJson ||
+            Validator::PlanScenePathMigration(wrongSceneType, proposal) != PlanResult::UnsupportedDocument)
+        {
+            std::cerr << "Scene path migration safety checks failed.\n";
+            return false;
+        }
+        resolver.SetPath(currentId, Lookup::Ambiguous);
+        const auto sceneAmbiguous = Validator::PlanScenePathMigration(mixedDocument, proposal);
+        resolver.SetPath(currentId, Lookup::Found, Engine::Utf8ToPath(currentUri).wstring());
+        if (sceneAmbiguous != PlanResult::UnresolvedReferences || proposal.ExistingReferenceIssues.size() != 1 ||
+            proposal.ExistingReferenceIssues.front().Status != Status::DuplicateAssetId ||
+            !proposal.Edit.BeforeText.empty() || !proposal.Edit.AfterText.empty())
+        {
+            std::cerr << "Existing scene ID failure was not reported.\n";
+            return false;
+        }
+        if (Validator::PlanResourcePathMigration(shaderDocument, proposal) != PlanResult::Planned ||
+            proposal.References.size() != 1 || proposal.References.front().PropertyName != "m_SpirvPath" ||
+            proposal.References.front().AssetId != currentId.ToString() || proposal.Edit.BeforeText != shaderText ||
+            !proposal.Edit.AfterText.starts_with("\xEF\xBB\xBF") || ReadFixture(shaderDocument) != shaderText)
+        {
+            std::cerr << "Resource path migration proposal failed.\n";
+            return false;
+        }
+        const auto insertPosition = shaderText.rfind("]}");
+        const auto insertedLength = proposal.Edit.AfterText.size() - shaderText.size();
+        if (insertPosition == std::string::npos || proposal.Edit.AfterText.size() <= shaderText.size() ||
+            proposal.Edit.AfterText.substr(0, insertPosition) != shaderText.substr(0, insertPosition) ||
+            proposal.Edit.AfterText.substr(insertPosition + insertedLength) != shaderText.substr(insertPosition))
+        {
+            std::cerr << "Existing mapping proposal changed original bytes.\n";
+            return false;
+        }
+        glz::generic_u64 proposedDocument;
+        const std::string_view proposedText(proposal.Edit.AfterText.data() + 3, proposal.Edit.AfterText.size() - 3);
+        if (glz::read_json(proposedDocument, proposedText) || !proposedDocument.is_object())
+            return false;
+        const auto& proposedFields = proposedDocument.get_object();
+        const auto keep = proposedFields.find("Keep");
+        const auto mappings = proposedFields.find("AssetPathReferences");
+        if (keep == proposedFields.end() || !keep->second.get_if<std::uint64_t>() ||
+            *keep->second.get_if<std::uint64_t>() != UINT64_MAX || mappings == proposedFields.end())
+            return false;
+        const auto* entriesPtr = mappings->second.get_if<glz::generic_u64::array_t>();
+        if (!entriesPtr || entriesPtr->size() != 2 || !WriteFixture(replayDocument, proposal.Edit.AfterText))
+            return false;
+        const auto& entries = *entriesPtr;
+        if (!entries[0].is_object() || !entries[1].is_object() ||
+            entries[0].get_object().at("FieldPath").get_string() != "m_DxilPath" ||
+            entries[1].get_object().at("FieldPath").get_string() != "m_SpirvPath" ||
+            entries[1].get_object().at("AssetPath").get_string() != currentUri ||
+            entries[1].get_object().at("AssetId").get_string() != currentId.ToString())
+            return false;
+        Editor::ResourcePathMigrationPlan replay;
+        if (!WriteFixture(duplicateJson, resourceHeader(Engine::EResourceType::Shader) +
+                "\"m_DxilPath\":\"" + currentUri + "\",\"m_\\u0044xilPath\":\"" + currentUri + "\"}") ||
+            !WriteFixture(nestedDuplicateJson, resourceHeader(Engine::EResourceType::Shader) +
+                "\"m_DxilPath\":\"" + currentUri + "\",\"Unknown\":{\"a\":1,\"\\u0061\":2}}") ||
+            !WriteFixture(emptyTimelineMappings, resourceHeader(Engine::EResourceType::ActionTimeline) +
+                "\"m_ModelPath\":\"" + currentUri + "\",\"AssetPathReferences\":[ \r\n ]}") ||
+            !WriteFixture(wrongTimelineType, shaderText) || !WriteFixture(binaryTimeline, timelineBeve) ||
+            !WriteFixture(upperTimeline, timelineText) ||
+            !WriteFixture(deepJson, resourceHeader(Engine::EResourceType::Shader) +
+                "\"m_DxilPath\":\"" + currentUri + "\",\"Unknown\":" +
+                std::string(129, '[') + "0" + std::string(129, ']') + "}") ||
+            Validator::PlanResourcePathMigration(duplicateJson, replay) != PlanResult::AmbiguousJson ||
+            Validator::PlanResourcePathMigration(nestedDuplicateJson, replay) != PlanResult::AmbiguousJson ||
+            Validator::PlanResourcePathMigration(deepJson, replay) != PlanResult::AmbiguousJson ||
+            !replay.Edit.BeforeText.empty() || !replay.Edit.AfterText.empty())
+        {
+            std::cerr << "Ambiguous or deeply nested JSON was not rejected.\n";
+            return false;
+        }
+        if (Validator::PlanResourcePathMigration(replayDocument, replay) != PlanResult::NoChanges ||
+            Validator::PlanResourcePathMigration(materialDocument, replay) != PlanResult::NoChanges ||
+            Validator::PlanResourcePathMigration(unresolvedDocument, replay) != PlanResult::UnresolvedReferences ||
+            replay.References.size() != 2 || !replay.Edit.BeforeText.empty() || !replay.Edit.AfterText.empty() ||
+            Validator::PlanResourcePathMigration(duplicateResourceDocument, replay) != PlanResult::InvalidMappings ||
+            Validator::PlanResourcePathMigration(mismatchResourceDocument, replay) != PlanResult::InvalidMappings ||
+            Validator::PlanResourcePathMigration(invalidResourceDocument, replay) != PlanResult::InvalidMappings ||
+            Validator::PlanResourcePathMigration(badTimelineDocument, replay) != PlanResult::InvalidMappings ||
+            Validator::PlanResourcePathMigration(malformedTimelineDocument, replay) != PlanResult::InvalidMappings ||
+            Validator::PlanResourcePathMigration(wrongTimelineType, replay) != PlanResult::UnsupportedDocument ||
+            Validator::PlanResourcePathMigration(binaryTimeline, replay) != PlanResult::UnreadableDocument ||
+            Validator::PlanResourcePathMigration(timelineBeveDocument, replay) != PlanResult::UnsupportedDocument)
+        {
+            std::cerr << "Resource path migration safety checks failed.\n";
+            return false;
+        }
+        if (Validator::PlanResourcePathMigration(timelineDocument, replay) != PlanResult::Planned ||
+            replay.References.size() != 2 || !replay.ExistingReferenceIssues.empty() ||
+            !std::ranges::any_of(replay.References, [](const auto& item) { return item.PropertyName == "m_ModelPath"; }) ||
+            !std::ranges::any_of(replay.References, [](const auto& item)
+                { return item.PropertyName == "m_NotifyTracks[0].Notifies[1].SoundPath"; }) ||
+            replay.Edit.BeforeText != timelineText || ReadFixture(timelineDocument) != timelineText)
+        {
+            std::cerr << "Action timeline migration proposal failed.\n";
+            return false;
+        }
+        const auto timelineInsert = timelineText.rfind("]}");
+        const auto timelineAdded = replay.Edit.AfterText.size() - timelineText.size();
+        if (timelineInsert == std::string::npos || replay.Edit.AfterText.size() <= timelineText.size() ||
+            replay.Edit.AfterText.substr(0, timelineInsert) != timelineText.substr(0, timelineInsert) ||
+            replay.Edit.AfterText.substr(timelineInsert + timelineAdded) != timelineText.substr(timelineInsert) ||
+            Validator::PlanResourcePathMigration(upperTimeline, replay) != PlanResult::Planned ||
+            replay.References.size() != 2)
+        {
+            std::cerr << "Action timeline proposal did not preserve source bytes or uppercase extension.\n";
+            return false;
+        }
+        if (Validator::PlanResourcePathMigration(freshTimeline, replay) != PlanResult::Planned ||
+            replay.References.size() != 3 ||
+            Validator::PlanResourcePathMigration(freshMaterial, replay) != PlanResult::Planned ||
+            replay.References.size() != 1 || replay.References.front().PropertyName != "m_ShaderGraphPath")
+            return false;
+        if (Validator::PlanResourcePathMigration(emptyTimelineMappings, replay) != PlanResult::Planned ||
+            replay.References.size() != 1 || replay.Edit.AfterText.find("[ \r\n {") == std::string::npos)
+        {
+            std::cerr << "Empty timeline mapping proposal failed.\n";
+            return false;
+        }
+        if (Validator::PlanResourcePathMigration(freshDocument, replay) != PlanResult::Planned ||
+            replay.References.size() != 1 || replay.References.front().PropertyName != "m_DxilPath" ||
+            ReadFixture(freshDocument) != replay.Edit.BeforeText)
+            return false;
+        const auto rootEnd = freshText.rfind('}');
+        const auto rootInserted = replay.Edit.AfterText.size() - freshText.size();
+        if (rootEnd == std::string::npos || replay.Edit.AfterText.size() <= freshText.size() ||
+            replay.Edit.AfterText.substr(0, rootEnd) != freshText.substr(0, rootEnd) ||
+            replay.Edit.AfterText.substr(rootEnd + rootInserted) != freshText.substr(rootEnd))
+        {
+            std::cerr << "New mapping proposal changed original bytes.\n";
+            return false;
+        }
+        const auto snapshot = replay.Edit;
+        if (!Validator::ValidateMoveReferences({ snapshot }, true) || !WriteFixture(freshDocument, "{}") ||
+            Validator::ValidateMoveReferences({ snapshot }, true))
+            return false;
+        resolver.SetPath(currentId, Lookup::Ambiguous);
+        const auto ambiguousPlan = Validator::PlanResourcePathMigration(shaderDocument, replay);
+        resolver.SetPath(currentId, Lookup::Found, Engine::Utf8ToPath(currentUri).wstring());
+        if (ambiguousPlan != PlanResult::UnresolvedReferences || replay.References.size() != 1 ||
+            replay.References.front().Status != Status::DuplicateAssetId || !replay.Edit.AfterText.empty() ||
+            ReadFixture(shaderDocument) != shaderText)
+            return false;
+        const auto checkExistingIssue = [&](const fs::path& path, Status status, std::string_view property)
+        {
+            Editor::ResourcePathMigrationPlan result;
+            const auto before = ReadFixture(path);
+            return Validator::PlanResourcePathMigration(path, result) == PlanResult::UnresolvedReferences &&
+                result.ExistingReferenceIssues.size() == 1 &&
+                result.ExistingReferenceIssues.front().Status == status &&
+                result.ExistingReferenceIssues.front().PropertyName == property &&
+                result.ExistingReferenceIssues.front().AssetId == currentId.ToString() &&
+                result.Edit.BeforeText.empty() && result.Edit.AfterText.empty() && ReadFixture(path) == before;
+        };
+        for (const auto& [lookup, status] : {
+            std::pair{ Lookup::NotFound, Status::AssetIdNotFound },
+            std::pair{ Lookup::Ambiguous, Status::DuplicateAssetId },
+            std::pair{ Lookup::NotReady, Status::AssetIdIndexNotReady } })
+        {
+            resolver.SetPath(currentId, lookup);
+            if (!checkExistingIssue(shaderDocument, status, "m_DxilPath") ||
+                !checkExistingIssue(materialDocument, status, "m_ShaderGraphPath"))
+            {
+                std::cerr << "Existing ID lookup failure was not reported.\n";
+                return false;
+            }
+        }
+        Engine::SetAssetIdResolver(nullptr);
+        const bool noResolverRejected = checkExistingIssue(shaderDocument, Status::AssetIdIndexNotReady, "m_DxilPath");
+        Engine::SetAssetIdResolver(&resolver);
+        if (!noResolverRejected) return false;
+        const auto currentWide = Engine::Utf8ToPath(currentUri).wstring();
+        resolver.SetPath(currentId, Lookup::Found, currentWide);
+        resolver.UnmapUri(currentWide);
+        if (!checkExistingIssue(shaderDocument, Status::MissingAssetId, "m_DxilPath")) return false;
+        resolver.MapUri(currentWide, ambiguousId);
+        resolver.SetPath(ambiguousId, Lookup::Found, currentWide);
+        if (!checkExistingIssue(shaderDocument, Status::IdentityPathMismatch, "m_DxilPath")) return false;
+        resolver.MapUri(currentWide, currentId);
+        resolver.SetPath(currentId, Lookup::Found, Engine::Utf8ToPath(missingUri).wstring());
+        if (!checkExistingIssue(materialDocument, Status::AssetIdNotFound, "m_ShaderGraphPath")) return false;
+        resolver.SetPath(currentId, Lookup::Found, L"Engine://builtin.png");
+        if (!checkExistingIssue(shaderDocument, Status::OutsideProjectRoot, "m_DxilPath")) return false;
+        resolver.SetPath(currentId, Lookup::Found, currentWide);
+        resolver.MapUri(Engine::Utf8ToPath(noIdUri).wstring(), ambiguousId);
+        if (!WriteFixture(staleMappingDocument, resourceHeader(Engine::EResourceType::Shader) +
+                "\"m_DxilPath\":\"" + noIdUri + "\",\"m_SpirvPath\":\"" + currentUri +
+                "\",\"AssetPathReferences\":[" + fieldMapping("m_DxilPath", noIdUri) + "]}") ||
+            Validator::PlanResourcePathMigration(staleMappingDocument, replay) != PlanResult::Planned ||
+            replay.References.size() != 1 || replay.References.front().PropertyName != "m_SpirvPath" ||
+            !replay.ExistingReferenceIssues.empty() ||
+            !WriteFixture(staleMappingDocument, resourceHeader(Engine::EResourceType::Shader) +
+                "\"m_DxilPath\":\"" + missingUri + "\",\"m_SpirvPath\":\"" + currentUri +
+                "\",\"AssetPathReferences\":[" + fieldMapping("m_DxilPath", missingUri) + "]}") ||
+            Validator::PlanResourcePathMigration(staleMappingDocument, replay) != PlanResult::Planned ||
+            replay.References.size() != 1 || !replay.ExistingReferenceIssues.empty())
+        {
+            std::cerr << "Stale existing ID hint blocked a valid proposal.\n";
+            return false;
+        }
+        return preview.IsComplete &&
+            hasItem(relativeScene, currentUri, Kind::DirectPath, Status::Ready) &&
+            hasItem(relativeScene, currentUri, Kind::Handle, Status::Ready) &&
+            hasItem(Engine::PlatformPath::ToProjectRelative(noIdDocument), noIdUri, Kind::Handle,
+                Status::MissingAssetId) &&
+            hasItem(Engine::PlatformPath::ToProjectRelative(missingDocument), missingUri, Kind::Handle,
+                Status::MissingTarget) &&
+            hasItem(Engine::PlatformPath::ToProjectRelative(noIdDocument), ambiguousUri, Kind::Handle,
+                Status::DuplicateAssetId) &&
+            hasItem(Engine::PlatformPath::ToProjectRelative(noIdDocument), notReadyUri, Kind::Handle,
+                Status::AssetIdIndexNotReady) &&
+            countMixed(Kind::Handle, Status::Ready) == 1 &&
+            countMixed(Kind::Handle, Status::InvalidSerializedAssetId) == 1 &&
+            countMixed(Kind::DirectPath, Status::Ready) == 1 &&
+            std::ranges::any_of(preview.Items, [&](const auto& item)
+            {
+                return item.SourceFile == relativeMixed && item.Kind == Kind::DirectPath &&
+                    item.Status == Status::Ready && item.PropertyName == "Entity[2].Engine.TerrainComponent.DataPath";
+            }) &&
+            hasItem(Engine::PlatformPath::ToProjectRelative(prefabDocument), currentUri, Kind::DirectPath, Status::Ready) &&
+            unverifiedDocument(duplicateDocument) && unverifiedDocument(orphanDocument) &&
+            unverifiedDocument(mismatchDocument) && unverifiedDocument(invalidMappingDocument) &&
+            hasField(timelineDocument, "m_ModelPath") &&
+            hasField(timelineDocument, "m_NotifyTracks[0].Notifies[1].SoundPath") &&
+            !hasField(timelineDocument, "m_NotifyTracks[0].Notifies[0].SoundPath") &&
+            hasField(timelineBeveDocument, "m_ModelPath") &&
+            hasField(timelineBeveDocument, "m_NotifyTracks[0].Notifies[1].SoundPath") &&
+            !hasField(timelineBeveDocument, "m_NotifyTracks[0].Notifies[0].SoundPath") &&
+            hasField(shaderDocument, "m_SpirvPath") && !hasField(shaderDocument, "m_DxilPath") &&
+            noDirectItems(materialDocument) && unverifiedDocument(badTimelineDocument) &&
+            unverifiedDocument(malformedTimelineDocument) && unverifiedDocument(duplicateResourceDocument) &&
+            unverifiedDocument(mismatchResourceDocument) && unverifiedDocument(invalidResourceDocument) &&
+            unverifiedDocument(unsupportedDocument) &&
+            ReadFixture(scene) == originalScene && ReadFixture(mixedDocument) == originalMixed &&
+            ReadFixture(timelineDocument) == originalTimeline && ReadFixture(timelineBeveDocument) == timelineBeve;
+    }
+
+    bool CheckResourceMigrationLoaderRoundTrip(const fs::path& assets)
+    {
+        using Validator = Editor::AssetReferenceValidator;
+        using PlanResult = Editor::EResourcePathMigrationPlanResult;
+        using Lookup = Engine::AssetIdLookup;
+        Fixture fixture{ assets / "MigrationLoaderRoundTrip" };
+        if (!fs::create_directory(fixture.Root)) return false;
+        const auto fail = [](const char* message)
+        {
+            std::cerr << "Migration loader round trip: " << message << '\n';
+            return false;
+        };
+        const std::array<fs::path, 4> oldFiles = {
+            fixture.Root / "old.bammodel.json", fixture.Root / "old.wav",
+            fixture.Root / "old.bamgraph.json", fixture.Root / "old.cso"
+        };
+        const std::array<fs::path, 4> newFiles = {
+            fixture.Root / "new.bammodel.json", fixture.Root / "new.wav",
+            fixture.Root / "new.bamgraph.json", fixture.Root / "new.cso"
+        };
+        const std::array<const char*, 4> idTexts = {
+            "00000000-0000-0000-0000-000000000101", "00000000-0000-0000-0000-000000000102",
+            "00000000-0000-0000-0000-000000000103", "00000000-0000-0000-0000-000000000104"
+        };
+        std::array<Engine::AssetId, 4> ids;
+        std::array<std::wstring, 4> oldUris, newUris;
+        FixtureAssetIdResolver resolver;
+        Engine::AssetId replacementId;
+        if (!Engine::AssetId::TryParse("00000000-0000-0000-0000-000000000105", replacementId))
+            return fail("replacement ID");
+        for (size_t index = 0; index < ids.size(); ++index)
+        {
+            if (!Engine::AssetId::TryParse(idTexts[index], ids[index]) ||
+                !WriteFixture(oldFiles[index], "{}") || !WriteFixture(newFiles[index], "{}"))
+                return fail("target fixtures");
+            oldUris[index] = Engine::PlatformPath::ToVirtualUri(oldFiles[index]);
+            newUris[index] = Engine::PlatformPath::ToVirtualUri(newFiles[index]);
+            resolver.MapUri(oldUris[index], ids[index]);
+            resolver.MapUri(newUris[index], ids[index]);
+            resolver.SetPath(ids[index], Lookup::Found, oldUris[index]);
+        }
+        struct ResolverScope
+        {
+            Engine::IAssetIdResolver* Previous = Engine::GetAssetIdResolver();
+            ~ResolverScope() { Engine::SetAssetIdResolver(Previous); }
+        } resolverScope;
+        Engine::SetAssetIdResolver(nullptr);
+        const auto release = [](Engine::Resource* resource)
+        {
+            if (resource) { resource->Free(); delete resource; }
+        };
+        using ResourcePtr = std::unique_ptr<Engine::Resource, decltype(release)>;
+
+        Engine::ActionTimelineCreateDesc timelineDesc;
+        timelineDesc.ModelPath = Engine::Unicode::WideToUtf8(oldUris[0]);
+        timelineDesc.Duration = 3.25f;
+        Engine::TimelineNotifyTrack track;
+        track.TrackName = "Migration track";
+        Engine::AnimNotifyData notify;
+        notify.Name = "Migration notify";
+        notify.TriggerTime = 0.75f;
+        notify.SoundPath = Engine::Unicode::WideToUtf8(oldUris[1]);
+        notify.VFXPath = notify.SoundPath;
+        notify.ParticleEffectPath = notify.SoundPath;
+        notify.MeshParticleEffectPath = notify.SoundPath;
+        track.Notifies.push_back(notify);
+        timelineDesc.NotifyTracks.push_back(track);
+        ResourcePtr timeline(Engine::ActionTimelineAsset::Create(&timelineDesc), release);
+        ResourcePtr material(Engine::Material::CreateEmpty(), release);
+        ShaderDesc shaderDesc{};
+        shaderDesc.Key = L"migration-loader-test";
+        shaderDesc.Path = L"migration-loader-test.bamshader.json";
+        shaderDesc.shaderType = EShaderType::Fragment;
+        shaderDesc.dxilPath = oldUris[3];
+        shaderDesc.spirvPath = oldUris[3];
+        shaderDesc.wgslPath = oldUris[3];
+        ResourcePtr shader(Engine::Shader::Create(&shaderDesc), release);
+        if (!timeline || !material || !shader) return fail("resource creation");
+        static_cast<Engine::Material*>(material.get())->SetShaderGraphPath(Engine::Unicode::WideToUtf8(oldUris[2]));
+
+        const std::array<fs::path, 3> documents = {
+            fixture.Root / "timeline.actiontimeline", fixture.Root / "material.bammat.json",
+            fixture.Root / "shader.bamshader.json"
+        };
+        const std::array<Engine::Resource*, 3> resources = { timeline.get(), material.get(), shader.get() };
+        for (size_t index = 0; index < resources.size(); ++index)
+        {
+            archive::JsonArchive writer;
+            std::string text;
+            if (!resources[index]->WriteArchive(writer) || !writer.Encode(text) ||
+                text.find("AssetPathReferences") != std::string::npos || !WriteFixture(documents[index], text))
+                return fail("legacy archive creation");
+        }
+        Engine::SetAssetIdResolver(&resolver);
+        std::array<Editor::ResourcePathMigrationPlan, 3> proposals;
+        const std::array<size_t, 3> expectedReferences = { 5, 1, 3 };
+        for (size_t index = 0; index < documents.size(); ++index)
+        {
+            if (Validator::PlanResourcePathMigration(documents[index], proposals[index]) != PlanResult::Planned ||
+                proposals[index].References.size() != expectedReferences[index] ||
+                ReadFixture(documents[index]) != proposals[index].Edit.BeforeText)
+                return fail("proposal generation");
+        }
+        ResourcePtr legacyTimeline(Engine::ActionTimelineAsset::CreateEmpty(), release);
+        ResourcePtr legacyMaterial(Engine::Material::CreateEmpty(), release);
+        ResourcePtr legacyShader(Engine::Shader::CreateEmpty(), release);
+        const std::array<Engine::Resource*, 3> legacy = {
+            legacyTimeline.get(), legacyMaterial.get(), legacyShader.get()
+        };
+        for (size_t index = 0; index < legacy.size(); ++index)
+        {
+            archive::JsonArchive reader;
+            if (!reader.Decode(proposals[index].Edit.BeforeText) || !legacy[index]->ReadArchive(reader))
+                return fail("legacy archive read");
+        }
+        const auto* originalTimeline = static_cast<Engine::ActionTimelineAsset*>(legacyTimeline.get());
+        if (originalTimeline->GetModelPath() != Engine::Unicode::WideToUtf8(oldUris[0]) ||
+            originalTimeline->GetNotifyTracks().size() != 1 ||
+            originalTimeline->GetNotifyTracks()[0].Notifies.size() != 1 ||
+            originalTimeline->GetNotifyTracks()[0].Notifies[0].SoundPath != Engine::Unicode::WideToUtf8(oldUris[1]) ||
+            static_cast<Engine::Material*>(legacyMaterial.get())->GetShaderGraphPath() !=
+                Engine::Unicode::WideToUtf8(oldUris[2]) ||
+            static_cast<Engine::Shader*>(legacyShader.get())->GetDxilPath() != oldUris[3])
+            return fail("legacy fields");
+        for (size_t index = 0; index < ids.size(); ++index)
+        {
+            resolver.MapUri(oldUris[index], replacementId);
+            resolver.SetPath(ids[index], Lookup::Found, newUris[index]);
+        }
+
+        ResourcePtr loadedTimeline(Engine::ActionTimelineAsset::CreateEmpty(), release);
+        ResourcePtr loadedMaterial(Engine::Material::CreateEmpty(), release);
+        ResourcePtr loadedShader(Engine::Shader::CreateEmpty(), release);
+        const std::array<Engine::Resource*, 3> loaded = {
+            loadedTimeline.get(), loadedMaterial.get(), loadedShader.get()
+        };
+        for (size_t index = 0; index < loaded.size(); ++index)
+        {
+            archive::JsonArchive reader;
+            if (!reader.Decode(proposals[index].Edit.AfterText) || !loaded[index]->ReadArchive(reader))
+                return fail("proposed archive read");
+        }
+        const auto* restoredTimeline = static_cast<Engine::ActionTimelineAsset*>(loadedTimeline.get());
+        if (restoredTimeline->GetModelPath() != Engine::Unicode::WideToUtf8(newUris[0]) ||
+            restoredTimeline->GetDuration() != 3.25f || restoredTimeline->GetNotifyTracks().size() != 1 ||
+            restoredTimeline->GetNotifyTracks()[0].TrackName != "Migration track" ||
+            restoredTimeline->GetNotifyTracks()[0].Notifies.size() != 1)
+            return fail("timeline fields");
+        const auto& restoredNotify = restoredTimeline->GetNotifyTracks()[0].Notifies[0];
+        const auto newSound = Engine::Unicode::WideToUtf8(newUris[1]);
+        if (restoredNotify.Name != "Migration notify" || restoredNotify.TriggerTime != 0.75f ||
+            restoredNotify.SoundPath != newSound || restoredNotify.VFXPath != newSound ||
+            restoredNotify.ParticleEffectPath != newSound || restoredNotify.MeshParticleEffectPath != newSound)
+            return fail("timeline notify fields");
+        const auto proposedTimeline = fixture.Root / "proposed.actiontimeline";
+        ResourcePtr fileTimeline(Engine::ActionTimelineAsset::CreateEmpty(), release);
+        auto* fileTimelineAsset = static_cast<Engine::ActionTimelineAsset*>(fileTimeline.get());
+        if (!WriteFixture(proposedTimeline, proposals[0].Edit.AfterText) ||
+            !fileTimelineAsset->LoadFromFile(Engine::Unicode::WideToUtf8(proposedTimeline.wstring())) ||
+            fileTimelineAsset->GetModelPath() != Engine::Unicode::WideToUtf8(newUris[0]) ||
+            fileTimelineAsset->GetNotifyTracks().size() != 1 ||
+            fileTimelineAsset->GetNotifyTracks()[0].Notifies.size() != 1 ||
+            fileTimelineAsset->GetNotifyTracks()[0].Notifies[0].SoundPath != newSound)
+            return fail("timeline file load");
+        Editor::ResourcePathMigrationPlan repeatedTimeline;
+        if (Validator::PlanResourcePathMigration(proposedTimeline, repeatedTimeline) != PlanResult::NoChanges)
+            return fail("timeline proposal replay");
+        if (static_cast<Engine::Material*>(loadedMaterial.get())->GetShaderGraphPath() !=
+            Engine::Unicode::WideToUtf8(newUris[2]))
+            return fail("material graph path");
+        const auto* restoredShader = static_cast<Engine::Shader*>(loadedShader.get());
+        const auto newShaderPath = Engine::PlatformPath::ResolveUri(newUris[3]).wstring();
+        if (restoredShader->GetDxilPath() != newShaderPath || restoredShader->GetSpirvPath() != newShaderPath ||
+            restoredShader->GetWgslPath() != newShaderPath)
+            return fail("shader binary paths");
+
+        resolver.SetPath(ids[2], Lookup::Ambiguous);
+        archive::JsonArchive rejected;
+        if (!rejected.Decode(proposals[1].Edit.AfterText) || loadedMaterial->ReadArchive(rejected) ||
+            static_cast<Engine::Material*>(loadedMaterial.get())->GetShaderGraphPath() !=
+                Engine::Unicode::WideToUtf8(newUris[2]))
+            return fail("ambiguous material ID");
+        resolver.SetPath(ids[0], Lookup::NotFound);
+        archive::JsonArchive rejectedTimeline;
+        if (!rejectedTimeline.Decode(proposals[0].Edit.AfterText) || loadedTimeline->ReadArchive(rejectedTimeline) ||
+            restoredTimeline->GetModelPath() != Engine::Unicode::WideToUtf8(newUris[0]))
+            return fail("missing timeline ID");
+        resolver.SetPath(ids[3], Lookup::Ambiguous);
+        archive::JsonArchive rejectedShader;
+        if (!rejectedShader.Decode(proposals[2].Edit.AfterText) || loadedShader->ReadArchive(rejectedShader) ||
+            restoredShader->GetDxilPath() != newShaderPath)
+            return fail("ambiguous shader ID");
+        for (size_t index = 0; index < documents.size(); ++index)
+            if (ReadFixture(documents[index]) != proposals[index].Edit.BeforeText)
+                return fail("source document changed");
+        return true;
+    }
+
+    bool CheckSceneMigrationLoaderRoundTrip(const fs::path& assets)
+    {
+        using Validator = Editor::AssetReferenceValidator;
+        using PlanResult = Editor::EResourcePathMigrationPlanResult;
+        using Lookup = Engine::AssetIdLookup;
+        Fixture fixture{ assets / "SceneMigrationLoaderRoundTrip" };
+        if (!fs::create_directory(fixture.Root)) return false;
+        const auto oldFile = fixture.Root / "old.bamgraph.json";
+        const auto newFile = fixture.Root / "new.bamgraph.json";
+        if (!WriteFixture(oldFile, "{}") || !WriteFixture(newFile, "{}")) return false;
+        const auto oldUri = Engine::PlatformPath::ToVirtualUri(oldFile);
+        const auto newUri = Engine::PlatformPath::ToVirtualUri(newFile);
+        Engine::AssetId id, replacement;
+        if (!Engine::AssetId::TryParse("00000000-0000-0000-0000-000000000201", id) ||
+            !Engine::AssetId::TryParse("00000000-0000-0000-0000-000000000202", replacement))
+            return false;
+        FixtureAssetIdResolver resolver;
+        resolver.MapUri(oldUri, id);
+        resolver.MapUri(newUri, id);
+        resolver.SetPath(id, Lookup::Found, oldUri);
+        struct ResolverScope
+        {
+            Engine::IAssetIdResolver* Previous = Engine::GetAssetIdResolver();
+            ~ResolverScope() { Engine::SetAssetIdResolver(Previous); }
+        } resolverScope;
+        Engine::SetAssetIdResolver(nullptr);
+        const auto release = [](Engine::Scene* scene) { if (scene) scene->Release(); };
+        using ScenePtr = std::unique_ptr<Engine::Scene, decltype(release)>;
+        ScenePtr source(Engine::Scene::Create(), release);
+        if (!source) return false;
+        auto& root = source->CreateEntity();
+        source->GetRegistry().emplace<Engine::GraphBindingComponent>(root.GetEntityHandle()).graphFile = oldUri;
+
+        archive::JsonArchive sceneWriter, prefabWriter;
+        std::string sceneText, prefabText;
+        if (!source->WriteArchive(sceneWriter) || !sceneWriter.Encode(sceneText) ||
+            !source->WritePrefabArchive(prefabWriter, root) || !prefabWriter.Encode(prefabText) ||
+            sceneText.find("AssetPathReferences") != std::string::npos ||
+            prefabText.find("AssetPathReferences") != std::string::npos)
+            return false;
+        const auto sceneFile = fixture.Root / "source.bamscene.json";
+        const auto prefabFile = fixture.Root / "source.bamprefab.json";
+        if (!WriteFixture(sceneFile, sceneText) || !WriteFixture(prefabFile, prefabText)) return false;
+        Engine::SetAssetIdResolver(&resolver);
+        Editor::ResourcePathMigrationPlan scenePlan, prefabPlan;
+        if (Validator::PlanScenePathMigration(sceneFile, scenePlan) != PlanResult::Planned ||
+            Validator::PlanScenePathMigration(prefabFile, prefabPlan) != PlanResult::Planned ||
+            scenePlan.References.size() != 1 || prefabPlan.References.size() != 1)
+            return false;
+        resolver.MapUri(oldUri, replacement);
+        resolver.SetPath(id, Lookup::Found, newUri);
+        archive::JsonArchive sceneReader, prefabReader;
+        Engine::Scene* loadedRaw = nullptr;
+        if (!sceneReader.Decode(scenePlan.Edit.AfterText) ||
+            !Engine::Scene::CreateFromArchive(sceneReader, loadedRaw))
+            return false;
+        ScenePtr loaded(loadedRaw, release);
+        const auto hasNewPath = [&](Engine::Scene& scene)
+        {
+            for (const auto [entity, binding] : scene.GetRegistry().view<const Engine::GraphBindingComponent>().each())
+            {
+                static_cast<void>(entity);
+                if (binding.graphFile == newUri) return true;
+            }
+            return false;
+        };
+        ScenePtr prefabTarget(Engine::Scene::Create(), release);
+        Engine::Entity* instantiated = nullptr;
+        if (!prefabTarget || !prefabReader.Decode(prefabPlan.Edit.AfterText) ||
+            !prefabTarget->InstantiatePrefabArchive(prefabReader, instantiated) || !instantiated ||
+            !hasNewPath(*loaded) || !hasNewPath(*prefabTarget))
+            return false;
+        resolver.SetPath(id, Lookup::Ambiguous);
+        archive::JsonArchive rejected;
+        Engine::Scene* rejectedRaw = nullptr;
+        if (!rejected.Decode(scenePlan.Edit.AfterText) || Engine::Scene::CreateFromArchive(rejected, rejectedRaw) ||
+            rejectedRaw != nullptr || ReadFixture(sceneFile) != sceneText || ReadFixture(prefabFile) != prefabText)
+            return false;
+        return true;
+    }
+
+    bool CheckSceneResourceReferencesMigration(const fs::path& assets)
+    {
+        using Validator = Editor::AssetReferenceValidator;
+        using Result = Editor::EResourcePathMigrationPlanResult;
+        using Status = Editor::EAssetReferenceMigrationStatus;
+        using Lookup = Engine::AssetIdLookup;
+        Fixture fixture{ assets / "SceneResourceReferencesMigration" };
+        if (!fs::create_directory(fixture.Root)) return false;
+        const auto firstFile = fixture.Root / "first.bammesh.json";
+        const auto secondFile = fixture.Root / "second.bammesh.json";
+        if (!WriteFixture(firstFile, "{}") || !WriteFixture(secondFile, "{}")) return false;
+        const auto firstUri = Engine::PlatformPath::ToVirtualUri(firstFile);
+        const auto secondUri = Engine::PlatformPath::ToVirtualUri(secondFile);
+        const auto first = Engine::Unicode::WideToUtf8(firstUri);
+        const auto second = Engine::Unicode::WideToUtf8(secondUri);
+        Engine::AssetId firstId, secondId;
+        if (!Engine::AssetId::TryParse("00000000-0000-0000-0000-000000000301", firstId) ||
+            !Engine::AssetId::TryParse("00000000-0000-0000-0000-000000000302", secondId))
+            return false;
+        FixtureAssetIdResolver resolver;
+        resolver.MapUri(firstUri, firstId);
+        resolver.MapUri(secondUri, secondId);
+        resolver.SetPath(firstId, Lookup::Found, firstUri);
+        resolver.SetPath(secondId, Lookup::Found, secondUri);
+        struct ResolverScope
+        {
+            Engine::IAssetIdResolver* Previous = Engine::GetAssetIdResolver();
+            ~ResolverScope() { Engine::SetAssetIdResolver(Previous); }
+        } scope;
+        Engine::SetAssetIdResolver(&resolver);
+        const auto item = [](const std::string& path, const std::string& id = std::string{})
+        {
+            return "{\"AssetKey\":\"" + path + "\",\"AssetPath\":\"" + path + "\"" +
+                (id.empty() ? "" : ",\"AssetId\":\"" + id + "\"") + "}";
+        };
+        const auto source = fixture.Root / "source.bamscene.json";
+        const auto replay = fixture.Root / "replay.bamscene.json";
+        const auto prefab = fixture.Root / "source.bamprefab.json";
+        const auto problematic = fixture.Root / "problem.bamscene.json";
+        const auto text = "{\"Scene\":{\"ResourceReferences\":[" + item(first) + "," +
+            item(second, secondId.ToString()) + "],\"Other\":{\"AssetPath\":\"" + first +
+            "\"}},\"Keep\":18446744073709551615}";
+        const auto prefabText = "{\"Prefab\":{\"ResourceReferences\":[" + item(first) + "," + item(second) + "]}}";
+        if (!WriteFixture(source, text) || !WriteFixture(prefab, prefabText)) return false;
+        Editor::ResourcePathMigrationPlan plan;
+        if (Validator::PlanSceneResourceReferencesMigration(source, plan) != Result::Planned ||
+            plan.References.size() != 1 || plan.References.front().AssetId != firstId.ToString() ||
+            plan.References.front().PropertyName != "Scene.ResourceReferences[0]" ||
+            plan.Edit.BeforeText != text || ReadFixture(source) != text)
+            return false;
+        const auto insertion = text.find("},");
+        const auto added = plan.Edit.AfterText.size() - text.size();
+        if (insertion == std::string::npos || plan.Edit.AfterText.size() <= text.size() ||
+            plan.Edit.AfterText.substr(0, insertion) != text.substr(0, insertion) ||
+            plan.Edit.AfterText.substr(insertion + added) != text.substr(insertion))
+            return false;
+        archive::JsonArchive reader;
+        Engine::ResourceReferenceSet loaded;
+        bool unused = false;
+        if (!reader.Decode(plan.Edit.AfterText) ||
+            !reader.ReadObject("Scene", unused, [&](archive::IArchive& object, bool&)
+                { return archive_resource::ReadResourceReferences(object, "ResourceReferences", loaded); }) ||
+            loaded.size() != 2 || !loaded.contains(Engine::ResourceReference{ firstUri, firstUri, firstId }) ||
+            !loaded.contains(Engine::ResourceReference{ secondUri, secondUri, secondId }) ||
+            !WriteFixture(replay, plan.Edit.AfterText) ||
+            Validator::PlanSceneResourceReferencesMigration(replay, plan) != Result::NoChanges ||
+            Validator::PlanSceneResourceReferencesMigration(prefab, plan) != Result::Planned ||
+            plan.References.size() != 2)
+            return false;
+        const auto missingUri = Engine::Unicode::WideToUtf8(
+            Engine::PlatformPath::ToVirtualUri(fixture.Root / "missing.bammesh.json"));
+        if (!WriteFixture(problematic, "{\"Scene\":{\"ResourceReferences\":[" + item(first) + "," +
+                item(first, firstId.ToString()) + "]}}") ||
+            Validator::PlanSceneResourceReferencesMigration(problematic, plan) != Result::InvalidMappings ||
+            !WriteFixture(problematic, "{\"Scene\":{\"ResourceReferences\":[" + item(first) + "," + item(first) + "]}}") ||
+            Validator::PlanSceneResourceReferencesMigration(problematic, plan) != Result::InvalidMappings ||
+            !WriteFixture(problematic, "{\"Scene\":{\"ResourceReferences\":[{\"AssetKey\":\"" + first +
+                "\",\"AssetPath\":\"" + second + "\"}]}}") ||
+            Validator::PlanSceneResourceReferencesMigration(problematic, plan) != Result::UnresolvedReferences ||
+            plan.References.size() != 1 || plan.References.front().Status != Status::UnverifiedHandleBinding ||
+            !plan.Edit.AfterText.empty() ||
+            !WriteFixture(problematic, "{\"Scene\":{\"ResourceReferences\":[" + item(first, "bad-id") + "]}}") ||
+            Validator::PlanSceneResourceReferencesMigration(problematic, plan) != Result::UnresolvedReferences ||
+            plan.ExistingReferenceIssues.size() != 1 ||
+            plan.ExistingReferenceIssues.front().Status != Status::InvalidSerializedAssetId ||
+            !plan.Edit.AfterText.empty() ||
+            !WriteFixture(problematic, "{\"Scene\":{\"ResourceReferences\":[" + item(first) + "," +
+                item(missingUri) + "]}}") ||
+            Validator::PlanSceneResourceReferencesMigration(problematic, plan) != Result::UnresolvedReferences ||
+            plan.References.size() != 2 || !plan.Edit.BeforeText.empty() || !plan.Edit.AfterText.empty() ||
+            !WriteFixture(problematic, "{\"Scene\":{\"ResourceReferences\":[{\"AssetPath\":\"" + first +
+                "\"},{\"AssetKey\":\"" + second + "\"}]}}") ||
+            Validator::PlanSceneResourceReferencesMigration(problematic, plan) != Result::Planned ||
+            plan.References.size() != 2 ||
+            !WriteFixture(problematic, "{\"Scene\":{\"ResourceReferences\":[{\"AssetPath\":\"" + first +
+                "\",\"Asset\\u0050ath\":\"" + first + "\"}]}}") ||
+            Validator::PlanSceneResourceReferencesMigration(problematic, plan) != Result::AmbiguousJson ||
+            !WriteFixture(problematic, "{\"Scene\":{\"ResourceReferences\":[false]}}") ||
+            Validator::PlanSceneResourceReferencesMigration(problematic, plan) != Result::InvalidMappings)
+            return false;
+        resolver.SetPath(secondId, Lookup::Ambiguous);
+        if (Validator::PlanSceneResourceReferencesMigration(source, plan) != Result::UnresolvedReferences ||
+            plan.ExistingReferenceIssues.size() != 1 ||
+            plan.ExistingReferenceIssues.front().Status != Status::DuplicateAssetId ||
+            !plan.Edit.AfterText.empty() || ReadFixture(source) != text)
+            return false;
+        return true;
+    }
+
+    bool CheckSpriteRendererHandleMigration(const fs::path& assets)
+    {
+        using Validator = Editor::AssetReferenceValidator;
+        using Result = Editor::EResourcePathMigrationPlanResult;
+        using Status = Editor::EAssetReferenceMigrationStatus;
+        using Lookup = Engine::AssetIdLookup;
+        Fixture fixture{ assets / "SpriteRendererHandleMigration" };
+        if (!fs::create_directory(fixture.Root)) return false;
+        const auto oldFile = fixture.Root / "old.bamsprite.json";
+        const auto newFile = fixture.Root / "new.bamsprite.json";
+        if (!WriteFixture(oldFile, "{}") || !WriteFixture(newFile, "{}")) return false;
+        const auto oldUri = Engine::PlatformPath::ToVirtualUri(oldFile);
+        const auto newUri = Engine::PlatformPath::ToVirtualUri(newFile);
+        const auto oldText = Engine::Unicode::WideToUtf8(oldUri);
+        const auto newText = Engine::Unicode::WideToUtf8(newUri);
+        Engine::AssetId id, replacement;
+        if (!Engine::AssetId::TryParse("00000000-0000-0000-0000-000000000401", id) ||
+            !Engine::AssetId::TryParse("00000000-0000-0000-0000-000000000402", replacement))
+            return false;
+        FixtureAssetIdResolver resolver;
+        resolver.MapUri(oldUri, id);
+        resolver.MapUri(newUri, id);
+        resolver.SetPath(id, Lookup::Found, oldUri);
+        struct ResolverScope
+        {
+            Engine::IAssetIdResolver* Previous = Engine::GetAssetIdResolver();
+            ~ResolverScope() { Engine::SetAssetIdResolver(Previous); }
+        } scope;
+        Engine::SetAssetIdResolver(nullptr);
+        auto& manager = Engine::ResourceManager::Get();
+        auto oldSprite = manager.AddResource<Engine::Sprite>(oldUri, Engine::Sprite::CreateEmpty());
+        auto newSprite = manager.AddResource<Engine::Sprite>(newUri, Engine::Sprite::CreateEmpty());
+        if (!oldSprite.IsValid() || !newSprite.IsValid()) return false;
+        const auto release = [](Engine::Scene* scene) { if (scene) scene->Release(); };
+        using ScenePtr = std::unique_ptr<Engine::Scene, decltype(release)>;
+        ScenePtr source(Engine::Scene::Create(), release);
+        if (!source) return false;
+        auto& root = source->CreateEntity();
+        source->GetRegistry().emplace<Engine::SpriteRendererComponent>(root.GetEntityHandle()).spriteHandle = oldSprite;
+        source->GetRegistry().emplace<Engine::UIImageComponent>(root.GetEntityHandle()).spriteHandle = oldSprite;
+        archive::JsonArchive sceneWriter, prefabWriter;
+        std::string sceneText, prefabText;
+        if (!source->WriteArchive(sceneWriter) || !sceneWriter.Encode(sceneText) ||
+            !source->WritePrefabArchive(prefabWriter, root) || !prefabWriter.Encode(prefabText) ||
+            sceneText.find("\"AssetId\"") != std::string::npos || prefabText.find("\"AssetId\"") != std::string::npos)
+            return false;
+        const auto sceneFile = fixture.Root / "scene.bamscene.json";
+        const auto prefabFile = fixture.Root / "prefab.bamprefab.json";
+        const auto replayFile = fixture.Root / "replay.bamscene.json";
+        const auto badFile = fixture.Root / "bad.bamscene.json";
+        if (!WriteFixture(sceneFile, sceneText) || !WriteFixture(prefabFile, prefabText)) return false;
+        Engine::SetAssetIdResolver(&resolver);
+        const auto& reflection = Engine::ReflectionRegistry::Get();
+        if (!reflection.IsResourceHandleType(typeid(decltype(Engine::UIImageComponent::spriteHandle))) ||
+            reflection.IsResourceHandleType(typeid(bool)) ||
+            reflection.IsResourceHandleType(typeid(std::vector<Engine::ResourceHandle<Engine::Sprite>>)))
+            return false;
+        Editor::ResourcePathMigrationPlan scenePlan, prefabPlan, directScenePlan, directPrefabPlan, replay;
+        if (Validator::PlanSpriteRendererHandleMigration(sceneFile, scenePlan) != Result::Planned ||
+            Validator::PlanSpriteRendererHandleMigration(prefabFile, prefabPlan) != Result::Planned ||
+            Validator::PlanSceneDirectHandleMigration(sceneFile, directScenePlan) != Result::Planned ||
+            Validator::PlanSceneDirectHandleMigration(prefabFile, directPrefabPlan) != Result::Planned ||
+            scenePlan.References.size() != 1 || prefabPlan.References.size() != 1 ||
+            directScenePlan.References.size() != 2 || directPrefabPlan.References.size() != 2 ||
+            !std::ranges::any_of(directScenePlan.References, [](const auto& reference)
+                { return reference.PropertyName.ends_with(".Engine::UIImageComponent.spriteHandle"); }) ||
+            scenePlan.References.front().AssetId != id.ToString() ||
+            ReadFixture(sceneFile) != sceneText || !WriteFixture(replayFile, scenePlan.Edit.AfterText) ||
+            Validator::PlanSpriteRendererHandleMigration(replayFile, replay) != Result::NoChanges)
+            return false;
+        resolver.MapUri(oldUri, replacement);
+        resolver.SetPath(id, Lookup::Found, newUri);
+        archive::JsonArchive sceneReader, prefabReader;
+        Engine::Scene* loadedRaw = nullptr;
+        if (!sceneReader.Decode(scenePlan.Edit.AfterText) || !Engine::Scene::CreateFromArchive(sceneReader, loadedRaw))
+            return false;
+        ScenePtr loaded(loadedRaw, release);
+        const auto hasNewSprite = [&](Engine::Scene& scene)
+        {
+            for (const auto [entity, renderer] : scene.GetRegistry().view<const Engine::SpriteRendererComponent>().each())
+            {
+                static_cast<void>(entity);
+                if (renderer.spriteHandle.Get() == newSprite.Get()) return true;
+            }
+            return false;
+        };
+        ScenePtr prefabTarget(Engine::Scene::Create(), release);
+        Engine::Entity* instantiated = nullptr;
+        if (!prefabTarget || !prefabReader.Decode(prefabPlan.Edit.AfterText) ||
+            !prefabTarget->InstantiatePrefabArchive(prefabReader, instantiated) || !instantiated ||
+            !hasNewSprite(*loaded) || !hasNewSprite(*prefabTarget))
+            return false;
+        archive::JsonArchive directSceneReader, directPrefabReader;
+        Engine::Scene* directRaw = nullptr;
+        if (!directSceneReader.Decode(directScenePlan.Edit.AfterText) ||
+            !Engine::Scene::CreateFromArchive(directSceneReader, directRaw))
+            return false;
+        ScenePtr directScene(directRaw, release);
+        ScenePtr directPrefab(Engine::Scene::Create(), release);
+        Engine::Entity* directRoot = nullptr;
+        const auto hasNewImage = [&](Engine::Scene& scene)
+        {
+            for (const auto [entity, image] : scene.GetRegistry().view<const Engine::UIImageComponent>().each())
+            {
+                static_cast<void>(entity);
+                if (image.spriteHandle.Get() == newSprite.Get()) return true;
+            }
+            return false;
+        };
+        if (!directPrefab || !directPrefabReader.Decode(directPrefabPlan.Edit.AfterText) ||
+            !directPrefab->InstantiatePrefabArchive(directPrefabReader, directRoot) || !directRoot ||
+            !hasNewSprite(*directScene) || !hasNewImage(*directScene) ||
+            !hasNewSprite(*directPrefab) || !hasNewImage(*directPrefab))
+            return false;
+        if (!WriteFixture(replayFile, directScenePlan.Edit.AfterText) ||
+            Validator::PlanSceneDirectHandleMigration(replayFile, replay) != Result::NoChanges ||
+            ReadFixture(sceneFile) != sceneText || ReadFixture(prefabFile) != prefabText)
+            return false;
+        const auto bad = [&](const std::string& value)
+        {
+            return "{\"Scene\":{\"Entities\":[{\"Id\":42,\"Components\":["
+                "{\"Type\":\"Engine::SpriteRendererComponent\",\"Data\":{\"spriteHandle\":" + value +
+                ",\"meshHandle\":{\"Null\":true},\"Unrelated\":{\"AssetPath\":\"" + oldText + "\"}}}]}]}}";
+        };
+        resolver.MapUri(oldUri, id);
+        resolver.SetPath(id, Lookup::Found, oldUri);
+        if (!WriteFixture(badFile, bad("{\"Null\":false,\"AssetKey\":\"" + oldText +
+                "\",\"AssetPath\":\"" + newText + "\"}")) ||
+            Validator::PlanSpriteRendererHandleMigration(badFile, replay) != Result::UnresolvedReferences ||
+            replay.References.size() != 1 || replay.References.front().Status != Status::UnverifiedHandleBinding ||
+            !replay.Edit.AfterText.empty() ||
+            !WriteFixture(badFile, bad("{\"Null\":false,\"AssetPath\":\"" + oldText + "\",\"AssetId\":\"bad\"}")) ||
+            Validator::PlanSpriteRendererHandleMigration(badFile, replay) != Result::UnresolvedReferences ||
+            replay.ExistingReferenceIssues.size() != 1 ||
+            replay.ExistingReferenceIssues.front().Status != Status::InvalidSerializedAssetId ||
+            !WriteFixture(badFile, bad("{\"Null\":true}")) ||
+            Validator::PlanSpriteRendererHandleMigration(badFile, replay) != Result::NoChanges ||
+            !WriteFixture(badFile, bad("{\"AssetId\":\"bad\"}")) ||
+            Validator::PlanSpriteRendererHandleMigration(badFile, replay) != Result::InvalidMappings ||
+            !WriteFixture(badFile, bad("{\"Null\":false,\"AssetPath\":\"" + oldText + "\"}")) ||
+            Validator::PlanSpriteRendererHandleMigration(badFile, replay) != Result::Planned ||
+            replay.References.size() != 1 || replay.Edit.AfterText.find(
+                "\"Unrelated\":{\"AssetPath\":\"" + oldText + "\"}") == std::string::npos)
+            return false;
+        const auto repeated = "{\"Scene\":{\"Entities\":[{\"Id\":42,\"Components\":["
+            "{\"Type\":\"Engine::SpriteRendererComponent\",\"Data\":{\"spriteHandle\":{\"AssetPath\":\"" + oldText +
+            "\"}}}]},{\"Id\":43,\"Components\":[{\"Type\":\"Engine::SpriteRendererComponent\","
+            "\"Data\":{\"spriteHandle\":{\"AssetPath\":\"" + oldText + "\"}}}]}]}}";
+        if (!WriteFixture(badFile, repeated) ||
+            Validator::PlanSpriteRendererHandleMigration(badFile, replay) != Result::Planned ||
+            replay.References.size() != 2 || ReadFixture(badFile) != repeated ||
+            !WriteFixture(replayFile, replay.Edit.AfterText) ||
+            Validator::PlanSpriteRendererHandleMigration(replayFile, replay) != Result::NoChanges)
+            return false;
+        if (!WriteFixture(replayFile, scenePlan.Edit.AfterText)) return false;
+        resolver.SetPath(id, Lookup::Ambiguous);
+        if (Validator::PlanSpriteRendererHandleMigration(replayFile, replay) != Result::UnresolvedReferences ||
+            replay.ExistingReferenceIssues.size() != 1 ||
+            replay.ExistingReferenceIssues.front().Status != Status::DuplicateAssetId ||
+            !replay.Edit.AfterText.empty())
             return false;
         return true;
     }
@@ -1106,6 +2206,11 @@ int RunAssetReferenceChecks()
     if (!CheckPrefabGraphRelocation(assets, root / L"PrefabGraphRecovery")) return 52;
     if (!CheckReferenceRepair(assets)) return 56;
     if (!CheckAssetIdReferenceResolution(assets)) return 75;
+    if (!CheckLegacyReferenceMigrationPreview(assets)) return 76;
+    if (!CheckResourceMigrationLoaderRoundTrip(assets)) return 77;
+    if (!CheckSceneMigrationLoaderRoundTrip(assets)) return 78;
+    if (!CheckSceneResourceReferencesMigration(assets)) return 79;
+    if (!CheckSpriteRendererHandleMigration(assets)) return 80;
     return 0;
 }
 

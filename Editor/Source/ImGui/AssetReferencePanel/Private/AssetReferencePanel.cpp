@@ -118,10 +118,99 @@ namespace Editor
                     DrawReferences();
                     ImGui::EndTabItem();
                 }
+
+                if (ImGui::BeginTabItem(LOCAL_LABEL("AssetRefMigration.Tab").c_str()))
+                {
+                    DrawMigrationPreview();
+                    ImGui::EndTabItem();
+                }
                 m_SelectReferencesTab = false;
                 ImGui::EndTabBar();
             }
         }
+    }
+
+    void AssetReferencePanel::DrawMigrationPreview()
+    {
+        if (ImGui::Button(LOCAL_LABEL("AssetRefMigration.RunPreview").c_str()))
+        {
+            m_MigrationPreview = AssetReferenceValidator::PreviewLegacyReferenceMigration();
+            m_HasMigrationPreview = true;
+        }
+        ImGui::SameLine();
+        EditorUI::TextEllipsisDisabled(LOCAL_CSTR("AssetRefMigration.ReadOnlyNotice"));
+
+        if (!m_HasMigrationPreview)
+        {
+            ImGui::TextDisabled("%s", LOCAL_CSTR("AssetRefMigration.CreatePrompt"));
+            return;
+        }
+
+        ImGui::TextWrapped("%s", LOCAL_CSTR("AssetRefMigration.SnapshotWarning"));
+        if (!m_MigrationPreview.IsComplete)
+        {
+            ImGui::TextColored(ImVec4(1.0f, 0.65f, 0.2f, 1.0f), "%s",
+                LOCAL_CSTR("AssetRefMigration.ScanIncomplete"));
+        }
+        if (m_MigrationPreview.Items.empty())
+        {
+            ImGui::TextDisabled("%s", LOCAL_CSTR("AssetRefMigration.NoReferences"));
+            return;
+        }
+
+        const auto statusKey = [](EAssetReferenceMigrationStatus status)
+        {
+            switch (status)
+            {
+            case EAssetReferenceMigrationStatus::Ready: return "AssetRefMigration.Ready";
+            case EAssetReferenceMigrationStatus::MissingTarget: return "AssetRefMigration.MissingTarget";
+            case EAssetReferenceMigrationStatus::ExternalPath: return "AssetRefMigration.ExternalPath";
+            case EAssetReferenceMigrationStatus::OutsideProjectRoot: return "AssetRefMigration.OutsideProjectRoot";
+            case EAssetReferenceMigrationStatus::MissingAssetId: return "AssetRefMigration.MissingAssetId";
+            case EAssetReferenceMigrationStatus::AssetIdNotFound: return "AssetRefMigration.AssetIdNotFound";
+            case EAssetReferenceMigrationStatus::DuplicateAssetId: return "AssetRefMigration.DuplicateAssetId";
+            case EAssetReferenceMigrationStatus::AssetIdIndexNotReady: return "AssetRefMigration.AssetIdIndexNotReady";
+            case EAssetReferenceMigrationStatus::IdentityPathMismatch: return "AssetRefMigration.IdentityPathMismatch";
+            case EAssetReferenceMigrationStatus::InvalidSerializedAssetId: return "AssetRefMigration.InvalidSerializedAssetId";
+            case EAssetReferenceMigrationStatus::UnverifiedDirectBinding: return "AssetRefMigration.UnverifiedDirectBinding";
+            case EAssetReferenceMigrationStatus::UnverifiedHandleBinding: return "AssetRefMigration.UnverifiedHandleBinding";
+            case EAssetReferenceMigrationStatus::UnreadableDocument: return "AssetRefMigration.UnreadableDocument";
+            }
+            return "AssetRefMigration.UnreadableDocument";
+        };
+
+        constexpr ImGuiTableFlags flags = ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg |
+            ImGuiTableFlags_Resizable | ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_ScrollY;
+        const float tableHeight = std::max(80.0f, ImGui::GetContentRegionAvail().y);
+        if (!ImGui::BeginTable("LegacyReferenceMigrationPreview", 5, flags, ImVec2(0.0f, tableHeight)))
+            return;
+
+        ImGui::TableSetupColumn(LOCAL_CSTR("AssetRefMigration.Source"));
+        ImGui::TableSetupColumn(LOCAL_CSTR("AssetRefMigration.Field"));
+        ImGui::TableSetupColumn(LOCAL_CSTR("AssetRefMigration.Target"));
+        ImGui::TableSetupColumn(LOCAL_CSTR("AssetRefMigration.AssetId"));
+        ImGui::TableSetupColumn(LOCAL_CSTR("AssetRefMigration.Status"));
+        ImGui::TableHeadersRow();
+
+        for (const auto& item : m_MigrationPreview.Items)
+        {
+            const auto source = Engine::Unicode::WideToUtf8(
+                (Engine::PlatformPath::GetProjectRoot() / item.SourceFile).wstring());
+            const auto target = item.ResolvedTarget.empty() ? item.TargetReference :
+                Engine::Unicode::WideToUtf8(item.ResolvedTarget.wstring());
+            ImGui::TableNextRow();
+            ImGui::TableSetColumnIndex(0);
+            EditorUI::TextEllipsis(source.empty() ? "-" : source.c_str(), 0.0f, source.c_str());
+            ImGui::TableSetColumnIndex(1);
+            EditorUI::TextEllipsis(item.PropertyName.empty() ? "-" : item.PropertyName.c_str());
+            ImGui::TableSetColumnIndex(2);
+            EditorUI::TextEllipsis(target.empty() ? "-" : target.c_str(), 0.0f, target.c_str());
+            ImGui::TableSetColumnIndex(3);
+            EditorUI::TextEllipsis(item.AssetId.empty() ? "-" : item.AssetId.c_str());
+            ImGui::TableSetColumnIndex(4);
+            EditorUI::TextEllipsis(LOCAL_CSTR(statusKey(item.Status)));
+        }
+        ImGui::EndTable();
     }
 
     void AssetReferencePanel::ShowReferences(const std::filesystem::path& asset)

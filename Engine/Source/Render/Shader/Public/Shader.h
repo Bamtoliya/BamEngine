@@ -1,5 +1,6 @@
 ﻿#pragma once 
 
+#include "AssetId.h"
 #include "Resource.h"
 #include "RHIShader.h"
 
@@ -125,6 +126,8 @@ public:
 	const ShaderResourceBindingInfo* FindResource(uint32 location) const;
 	const ShaderResourceBindingInfo* FindResource(const string& name) const;
 	RHIShaderDesc BuildRHIShaderDesc() const;
+	[[nodiscard]] archive::ArchiveResult WriteArchive(archive::IArchive& ar) const override;
+	[[nodiscard]] archive::ArchiveResult ReadArchive(const archive::IArchive& ar) override;
 protected:
 	void OnKeyChanged() noexcept override
 	{
@@ -150,6 +153,15 @@ private:
 	wstring m_SpirvPath = {};
 	PROPERTY(READONLY)
 	wstring m_WgslPath = {};
+	struct ShaderBinaryPathIdentity
+	{
+		std::string FieldPath;
+		wstring AssetPath;
+		AssetId Id;
+	};
+	vector<ShaderBinaryPathIdentity> m_ShaderBinaryPathIdentities;
+	vector<ShaderBinaryPathIdentity> m_PendingShaderBinaryPathIdentities;
+	bool m_HasPendingShaderBinaryPathIdentities = false;
 	PROPERTY()
 	string m_EntryPoint = "main";
 
