@@ -129,6 +129,13 @@ This document tracks implementation details, architectural decisions, and techni
 - **3단계(로비·세션 흐름)**: `PacketHeader.h`에 `LobbyState(20)`·`LobbySetReady(21)`·`LobbySceneChange(22)`를 추가하고, `NetworkSystem`에 `NetworkLobbyPlayer`, `AddOrUpdateLobbyPlayer`, `RemoveLobbyPlayer`, `SetLobbyPlayerReady`, `AreAllLobbyPlayersReady`, `BroadcastLobbyState`, `BroadcastSceneChange` 및 콜백(`SetOnLobbyStateChanged`, `SetOnSceneChangeRequested`)을 신뢰성 채널 기반으로 연결했다.
 - **검증 상태**: 사용자 `Engine`/`Editor`/`NetworkRpcCheck` 빌드 및 `NetworkRpcCheck` 통과 확인 완료. 실제 다중 프로세스 간 컴포넌트 델타·예측 보정·로비 씬 전환 연동은 실환경 검증 범위다.
 
+### [2026-12-06] 그래프 편집기 공용화 마무리와 복합 편집기 토의 (문서만)
+
+- 기록: [GraphEditorCommonPlan.md](GraphEditorCommonPlan.md) 6절. 상태 줄과 E2 제목을 완료로 고쳤다.
+- G3 1차 측정(정적 비교): GraphPanel·Material 캔버스는 같은 이름 함수 약 18개, 같은 줄 약 21%. G3는 보류 유지.
+- 토의 결론(사용자 확정): 복합 편집기·패널은 만들지 않고 이대로 마무리. 후속안(인스펙터 GraphEvent 이름 검사, 편집기 열기 동선)과 재검토 조건(프리팹이 행동 단위 에셋이 될 때)을 기록했다.
+- **검증 상태**: 코드 변경 없음.
+
 ### [2026-12-06] AI 의사결정 B5 2단계 (Lab 공격 예제·이벤트 시간)
 
 - 설계: [AIDecisionPlan.md](AIDecisionPlan.md) 3.2절 B5 2단계.

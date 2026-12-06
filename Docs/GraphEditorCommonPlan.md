@@ -1,7 +1,7 @@
 # 그래프 편집기 공용 층(GraphCommon)과 AI 그래프 편집기 계획
 
 - 작성일: 2026-12-05
-- 상태: 계획 확정. G1 구현·빌드·CTest·실환경 확인(2026-12-05, 정렬 Undo 수정 포함). G2 구현·CTest·실환경 확인(커밋 `194ba8b6`). B2 완료(커밋 `32c7d3d0`). E1 구현·실환경 확인. E2 진행 중. 진행 순서는 [AIDecisionPlan.md](AIDecisionPlan.md) 3절과 함께 본다.
+- 상태: 계획 확정. G1 구현·빌드·CTest·실환경 확인(2026-12-05, 정렬 Undo 수정 포함). G2 구현·CTest·실환경 확인(커밋 `194ba8b6`). B2 완료(커밋 `32c7d3d0`). E1 구현·실환경 확인. E2 완료(커밋 `71952b2c`·`11fe0760`). G3 보류 유지, 복합 편집기는 채택하지 않음(6절, 2026-12-06). 진행 순서는 [AIDecisionPlan.md](AIDecisionPlan.md) 3절과 함께 본다.
 - 공통 기준: [EngineEditorClientGuidelines.md](EngineEditorClientGuidelines.md) 14·19절, [EditorUXTestGuidelines.md](EditorUXTestGuidelines.md), [EditorUndoRedo.md](EditorUndoRedo.md)
 - 이전 설계: [MaterialGraphSynchronizationAndStageDesign.md](MaterialGraphSynchronizationAndStageDesign.md) 3.2절(`Editor::GraphCommon`, 2026-11-20 설계, 미구현). 이 문서가 그 범위를 이어받고 AI 편집기 요구를 더한다.
 
@@ -71,7 +71,7 @@ AI 단계(A·B)와 섞어 진행한다. 각 단계는 별도로 검증·커밋�
 | **E1** | AI 그래프 편집기 보기: FSM(상태·전환)과 BT(트리) 표시, PIE 중 현재 상태·실행 노드 강조. G1 도구 사용 | Lab 씬 PIE에서 순찰→추적→복귀가 그래프에 실시간 표시 |
 | **E2** | AI 그래프 편집기 편집: 상태·노드 추가·삭제, 연결, 선택한 전환·노드의 조건을 속성 패널에서 편집, `ResourceDocumentHistory` Undo, 저장 | 편집 → 저장 → PIE 반영, Undo/Redo 왕복, 잘못된 연결(미등록 타입, 없는 상태) 거부 |
 | B3 | Lab 씬에서 FSM 적과 BT 적 비교 | 비교 기록 |
-| G3 (보류) | GraphPanel·Material의 `Engine::Graph` 캔버스(노드 그리기, 연결 처리) 공용화 | E2 이후 중복량을 측정해 결정 |
+| G3 (보류) | GraphPanel·Material의 `Engine::Graph` 캔버스(노드 그리기, 연결 처리) 공용화 | E2 이후 중복량을 측정해 결정. 1차 측정은 6.2절 |
 
 순서 근거: B1은 편집기와 무관해 먼저 진행한다. G1은 E1보다 반드시 먼저 해 AI 편집기가 네 번째 중복 구현이 되지 않게 한다. G1은 동작 중인 편집기 세 개를 바꾸므로 AI 기능과 섞지 않는다.
 
@@ -136,7 +136,7 @@ AI 단계(A·B)와 섞어 진행한다. 각 단계는 별도로 검증·커밋�
 - 로캘: `Editor.AIGraph.csv`, `ResourceEditor.AIGraphTitle`.
 - 알려진 제약: 같은 두 상태 사이 전환이 여럿이거나 양방향이면 선이 겹친다. 경로 정규화를 매 프레임 컨트롤러마다 한다(컨트롤러가 많으면 캐시).
 
-### E2 진행 (2026-12-05)
+### E2 구현 결과 (2026-12-05, 완료)
 
 4단계로 나눠 각 단계를 검증한다: ① 편집 틀(Undo·저장·노드 위치) ② 속성 패널 편집 ③ 구조 편집(추가·삭제·연결·자식 순서) ④ 저장 전 검증·PIE 반영 정책.
 
@@ -171,3 +171,41 @@ AI 단계(A·B)와 섞어 진행한다. 각 단계는 별도로 검증·커밋�
 - E2가 가장 크다. 노드 그리기·연결 처리·속성 패널은 새로 작성한다. Animator 수준의 정렬 외 기능(리라우트 등)은 넣지 않고 시작한다.
 - 중복 판단 중 본문까지 비교한 것은 정렬·화면 초기화·선택 읽기뿐이다. G1 착수 시 나머지 함수를 비교해 L1 범위를 확정한다.
 - `NodeEditorUI::DrawNodePalette`는 `GraphRegistry`를 받으므로 AI 편집기에서는 그대로 쓸 수 없을 수 있다.
+
+## 6. 마무리와 후속 토의 (2026-12-06)
+
+### 6.1 결과
+
+- 계획한 단계(A4·B1·G1·G2·B2·E1·E2·B3)를 모두 마쳤다. AI 쪽 결과와 B3 결정, 추가 단계 B5(로직 그래프로 Task 작성, `GraphEvent`)는 [AIDecisionPlan.md](AIDecisionPlan.md) 3.1·3.2절에 있다.
+- 그래프 편집기 4개(GraphPanel, MaterialEditor, AnimatorGraphPanel, AIGraphEditor)는 모두 `ResourceEditorInterface`와 `GraphCommon::GraphCanvasCommands`를 상속한다. 정렬·주석·화면 맞춤·선택 읽기·컨텍스트 전환(G1)과 공통 단축키(G2)는 공유하고, 데이터 반영·연결 규칙·Undo·속성 패널은 편집기별로 둔다(1절 결정 그대로).
+
+### 6.2 G3 1차 측정 (정적 비교, 2026-12-06)
+
+- 대상: `GraphPanelNodeEditor.cpp`(1112줄)와 `MaterialEditorCanvas.cpp`(1074줄). 둘 다 `Engine::Graph`를 그린다.
+- 같은 이름의 함수가 약 18개다: `DrawNode`, `DrawLinks`, `DrawPinValue`, `DrawCommentNode`, `DrawRerouteNode`, `HandleConnections`, `GetConnectionPins`, `FindPinId`, `DuplicateSelection`, `DeleteSelectedElements`, `BreakAllNodeLinks`, `InsertRerouteNodeOnLink`, `CreateCommentBoxFromSelection`, `OpenAddNodeMenu`, `PinColor`, `ReserveEditorIds`, `ReadSelection`, `ResetCanvasView`, `AlignSelectedNodes`.
+- 공백을 제외한 15자 넘는 줄 중 다른 파일에 똑같이 있는 줄은 약 21%다. 복사 후 따로 고쳐 온 상태로 보이며, 한쪽 버그 수정이 다른 쪽에 반영되지 않는 위험이 있다.
+- 줄 일치율은 대략적인 지표다. 함수별로 의도된 차이(셰이더 미리보기, 실행 디버깅 등)와 갈라진 버그를 구분하는 분석은 하지 않았다. G3 착수 시 그 분석부터 하고 공용 범위를 정한다.
+- Animator·AI 편집기는 데이터 모델이 달라 G3 대상이 아니다.
+
+### 6.3 토의: 여러 편집기를 합친 복합 편집기·패널
+
+사용자 질문(2026-12-06): 블루프린트 편집기처럼 여러 편집기를 합친 복합 편집기·패널을 만드는 방안. 결론은 **지금은 만들지 않고 이대로 마무리한다**(사용자 확정).
+
+두 가지 해석으로 나눠 판단했다.
+
+1. 한 창에서 여러 종류의 그래프를 탭으로 여는 그래프 작업 공간
+   - 편집기 틀과 공통 동작·단축키는 이미 G1·G2로 공유한다. 새로 얻는 것은 창이 탭으로 모이는 정도이고, ImGui 도킹으로 지금도 할 수 있다.
+   - 비용: 서로 다른 툴바·속성 패널·Undo 방식(GraphPanel 자체 방식, 나머지 `ResourceDocumentHistory`)과 미리보기·디버깅 기능이 한 클래스에 섞인다. 1절 결정의 근거가 그대로 유효하다.
+2. 블루프린트처럼 하나의 대상을 중심으로 관련 그래프를 모아 보는 편집기
+   - 실제 필요가 드러난 방향이다. B5에서 적 하나에 AI 에셋(FSM·BT)과 로직 그래프를 각각 다른 편집기에서 편집하고, 이벤트 이름(예: `Attack`)을 두 곳에 문자열로 따로 적는다. 오타는 편집기에서 드러나지 않고 PIE에서 Task Failure로만 나타난다.
+   - Unreal 블루프린트 편집기는 블루프린트 클래스 에셋이 여러 그래프를 소유하기 때문에 성립한다. 이 엔진에는 그런 에셋이 없고, AI 에셋과 그래프는 엔티티의 두 컴포넌트(`AIControllerComponent`, `GraphBindingComponent`)로만 묶인다.
+
+대신 필요할 때 적용할 작은 후속안(미구현, 우선순위 미정):
+
+- 인스펙터 경고: 한 엔티티에 AI 컨트롤러와 그래프 바인딩이 함께 있으면, AI 에셋의 `GraphEvent` 이름에 대응하는 `<이름>.Enter`·`<이름>.Tick` 사용자 이벤트가 그래프에 있는지 검사해 경고한다. 이름 오타 문제를 해결한다.
+- 인스펙터의 AI 에셋·그래프 경로 옆 "편집기로 열기" 동선(이미 있는지는 확인하지 않았다).
+- 필요하면 AI 작업용 도킹 배치(AI 그래프 편집기 + GraphPanel).
+
+재검토 조건: 프리팹이 적 같은 행동 단위 에셋 역할을 맡고 그 단위로 작업하는 일이 잦아질 때. 그때는 새 편집기보다 PrefabEditor 안에 참조 그래프를 탭으로 보여 주는 방식을 먼저 검토하며, 그래프 그리기는 지금 편집기 코드를 재사용한다. `PrefabEditor`(`Editor/Source/ImGui/PrefabEditor`)의 구조는 확인하지 않았다.
+
+G3는 이 토의와 별개다. 화면 구성을 바꾸지 않고 내부 중복만 줄이므로 어느 방향에서도 유효하다.
