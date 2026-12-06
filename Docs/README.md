@@ -22,6 +22,8 @@
 - [셰이더 바인딩 레이아웃](Shader/BINDING_LAYOUT.md)
 - [씬 Undo/Redo 사용 범위와 제약](EditorUndoRedo.md)
 - [에디터 UX 검증 기준](EditorUXTestGuidelines.md)
+- [엔진 그래픽 퀄리티 개선 계획](GraphicsQualityImprovementPlan.md)
+- [렌더링 품질 평가표](RenderingQualityScorecard.md)
 - [Render Graph 도입 설계·로드맵](RenderGraphPlan.md)
 - [Temporal Upscaling (TSR / FSR / DLSS) 계획](TemporalUpscalingPlan.md)
 - [터레인 및 랜드스케이프 고도화 계획](TerrainLandscapeAdvancementPlan.md)
