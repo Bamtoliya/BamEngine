@@ -39,6 +39,7 @@
 - 씬 문서 보호(`SceneDocument`, `EditorDocumentManager`, `EditorDocumentController`)와 `HistoryPanel`(Undo/Redo 이력 및 저장 기준점 표시)이 구현되어 New/Load/Save/Close 및 종료 흐름에 연결되었다 (11절 A).
 - 프리팹 파이프라인(생성·배치, 뷰포트 격리 편집 모드 `PrefabModeManager`, 단일 원천 루트 `PrefabInstanceComponent` 및 Apply/Revert/Unpack, 저장 기준점 Undo 연동)과 엔티티 다중 복사·붙여넣기(`EntityClipboard`)가 구현 완료되었다 (10절, 17절).
 - 인스펙터 리소스 피커(`ResourcePicker.h`)의 템플릿 인자 `T`별 호환 확장자 필터링 및 공유 비동기 파일 목록과, 콘텐츠 브라우저(`ContentBrowserGridItem`/`ContentBrowserPanel`)의 공통 열기(`AssetFileActions::Open`), 외부 프로그램 실행(`ShellExecuteW`), 검색 범위 토글(`현재 폴더` vs `전체 리소스 폴더`)이 구현되었다 (14절 A, B, E).
+- 2026-12-06 경로 피커 선택 필드도 기존 썸네일 캐시와 리소스 피커의 표시 로직을 사용하도록 변경했다. 미지원·생성 중·실패 시 타입 아이콘을 유지하며 텍스트 전용 피커는 변경하지 않았다. 빌드와 실환경 검증은 남았다.
 - 전용 리소스/그래프 에디터로 2D `SpriteAnimationEditor`(필름스트립 타임라인·피벗 프리뷰, `ResourceHandle` 참조)와 3D `AnimatorGraphPanel`(상태 머신 캔버스·파라미터 독·트랜지션 인스펙터·활성 상태 하이라이트, 11절 H)이 구현되었으며, `GraphPanel` 상단 도구 모음이 윈도우 메뉴바(`File`, `Edit`, `View`, `Mode`, `Debug/Build`) + 1줄 퀵 액세스 툴바로 리팩터링되었다 (18절).
 - **2026-11-08~13 추가 반영(정적 기준)**: `ResourceEditorInterface` 기반 3줄 공통 헤더(12개 리소스 편집기 전환), `EditorUI` 공통 검색 바·모달 액션 바·반응형 툴바·테이블 확대, `ContentBrowser`의 `Assets/`/`Engine/Resources/` 분리 및 읽기 전용 보호·썸네일 재사용·다중 드롭, `PluginManagerPanel`/`PluginHost`, `RecoveryManager` 비정상 종료 복원 모달(`DrawRecoveryModal`), `BuildProfilePanel`의 Windows Release 패키지 내보내기 UI가 구현되었다.
 - EditorSettingsCheck의 파일 입출력·데이터 검사는 통과했다.

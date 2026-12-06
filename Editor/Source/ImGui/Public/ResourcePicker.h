@@ -174,6 +174,31 @@ namespace Editor
 				return { ICON_FA_FILE, ImVec4(0.65f, 0.65f, 0.65f, 1.0f), "ASSET" };
 		}
 
+		inline void DrawPickerFieldThumbnail(ImDrawList* drawList, const ImVec2& imageMin, const ImVec2& imageMax,
+			const ResourceFieldThumbnail& thumbnail, const ResourceVisual& visual)
+		{
+			const auto textureID = thumbnail.Texture != nullptr ?
+				GetResourcePickerTextureID(thumbnail.Texture) : ImTextureID{};
+			const float imageWidth = thumbnail.Texture != nullptr ?
+				thumbnail.Texture->GetWidth() * (thumbnail.UV1.x - thumbnail.UV0.x) : 0.0f;
+			const float imageHeight = thumbnail.Texture != nullptr ?
+				thumbnail.Texture->GetHeight() * (thumbnail.UV1.y - thumbnail.UV0.y) : 0.0f;
+			if (textureID != ImTextureID{} && imageWidth > 0.0f && imageHeight > 0.0f)
+			{
+				const float side = imageMax.x - imageMin.x;
+				const float scale = side / std::max(imageWidth, imageHeight);
+				const ImVec2 size(imageWidth * scale, imageHeight * scale);
+				const ImVec2 start(imageMin.x + (side - size.x) * 0.5f, imageMin.y + (side - size.y) * 0.5f);
+				const ImVec2 end(start.x + size.x, start.y + size.y);
+				drawList->AddImage(textureID, start, end, thumbnail.UV0, thumbnail.UV1,
+					ImGui::GetColorU32(ImVec4(1.0f, 1.0f, 1.0f, 1.0f)));
+			}
+			else
+			{
+				EditorUI::DrawCenteredGlyph(drawList, imageMin, imageMax, visual.Icon, ImGui::GetColorU32(visual.Color));
+			}
+		}
+
 		inline ResourceFieldThumbnail GetResourceFieldThumbnail(Engine::Resource* resource)
 		{
 			ResourceFieldThumbnail result;
@@ -480,29 +505,8 @@ namespace Editor
 			drawList->PushClipRect(min, max, true);
 			drawList->AddRectFilled(imageMin, imageMax, ImGui::GetColorU32(ImGuiCol_FrameBg), style.FrameRounding);
 
-			const auto thumbnail = Detail::GetResourceFieldThumbnail(current);
-			const auto textureID = thumbnail.Texture != nullptr ?
-				Detail::GetResourcePickerTextureID(thumbnail.Texture) : ImTextureID{};
-
-			const float imageWidth = thumbnail.Texture != nullptr ?
-				thumbnail.Texture->GetWidth() * (thumbnail.UV1.x - thumbnail.UV0.x) : 0.0f;
-			const float imageHeight = thumbnail.Texture != nullptr ?
-				thumbnail.Texture->GetHeight() * (thumbnail.UV1.y - thumbnail.UV0.y) : 0.0f;
-
-			if (textureID != ImTextureID{} && imageWidth > 0.0f && imageHeight > 0.0f)
-			{
-				const float scale = side / std::max(imageWidth, imageHeight);
-				const ImVec2 size(imageWidth * scale, imageHeight * scale);
-				const ImVec2 start(imageMin.x + (side - size.x) * 0.5f, imageMin.y + (side - size.y) * 0.5f);
-				const ImVec2 end(start.x + size.x, start.y + size.y);
-
-				drawList->AddImage(textureID, start, end, thumbnail.UV0, thumbnail.UV1,
-					ImGui::GetColorU32(ImVec4(1.0f, 1.0f, 1.0f, 1.0f)));
-			}
-			else
-			{
-				EditorUI::DrawCenteredGlyph(drawList, imageMin, imageMax, visual.Icon, ImGui::GetColorU32(visual.Color));
-			}
+			Detail::DrawPickerFieldThumbnail(drawList, imageMin, imageMax,
+				Detail::GetResourceFieldThumbnail(current), visual);
 
 			const auto separator = label.find_last_of("/\\");
 			const auto name = current != nullptr && separator != std::string::npos ?

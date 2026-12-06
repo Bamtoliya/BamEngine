@@ -15,7 +15,9 @@
 #include <limits>
 #include <utility>
 #include <cstdint>
+#include <vector>
 #include "ResourcePicker.h"
+#include "AssetPathPicker.h"
 #include "PlatformPath.h"
 #include "RectTransformComponent.h"
 #include "ParticleEffect.h"
@@ -24,8 +26,12 @@
 
 namespace Editor::Detail
 {
-    ResourceFieldThumbnail GetResourcePickerThumbnail(const std::filesystem::path&)
+    bool RecordThumbnailRequests = false;
+    std::vector<std::filesystem::path> ThumbnailRequests;
+
+    ResourceFieldThumbnail GetResourcePickerThumbnail(const std::filesystem::path& path)
     {
+        if (RecordThumbnailRequests) ThumbnailRequests.push_back(path);
         return {};
     }
 
@@ -134,6 +140,39 @@ namespace
         if (result.Code != archive::ArchiveErrorCode::UnsupportedType ||
             !writer.ToJson(after) || before != after)
             return Fail("Unresolved Joint references were silently omitted or corrupted the document.");
+        return true;
+    }
+
+    bool CheckAssetPathPickerThumbnail()
+    {
+        const auto frame = [](const std::string& current)
+        {
+            std::string selected = "unchanged";
+            Editor::AssetPathPickerOptions options;
+            options.Id = "ThumbnailCheck";
+            ImGui::NewFrame();
+            ImGui::SetNextWindowPos(ImVec2(0.0f, 0.0f));
+            ImGui::SetNextWindowSize(ImVec2(600.0f, 500.0f));
+            ImGui::Begin("AssetPathPickerThumbnailCheck");
+            const bool changed = Editor::DrawInspectorAssetPathPicker(current, selected, {}, true, options);
+            ImGui::End();
+            ImGui::Render();
+            return !changed && selected == "unchanged";
+        };
+
+        const std::string current = "Project://Textures/Preview.png";
+        Editor::Detail::RecordThumbnailRequests = true;
+        Editor::Detail::ThumbnailRequests.clear();
+        const bool selectedUnchanged = frame(current);
+        const auto expected = Engine::PlatformPath::ResolveUri(Engine::Utf8ToPath(current));
+        const bool requested = Editor::Detail::ThumbnailRequests.size() == 1 &&
+            Editor::Detail::ThumbnailRequests.front() == expected;
+        Editor::Detail::ThumbnailRequests.clear();
+        const bool emptyUnchanged = frame("");
+        const bool emptySkipped = Editor::Detail::ThumbnailRequests.empty();
+        Editor::Detail::RecordThumbnailRequests = false;
+        if (!selectedUnchanged || !requested || !emptyUnchanged || !emptySkipped)
+            return Fail("Asset path picker did not request the selected thumbnail or preserve the empty state.");
         return true;
     }
 
@@ -901,7 +940,7 @@ namespace
                 Editor::InspectorPropertyLabel(*targetOffset) != localization.GetText("PROP_TARGET_OFFSET"))
                 return Fail("Inspector property units were not formatted correctly.");
         }
-        if (!CheckInteractions(registry) || !CheckDragDrop(registry) ||
+        if (!CheckAssetPathPickerThumbnail() || !CheckInteractions(registry) || !CheckDragDrop(registry) ||
             !CheckCommonBoolDrawers(registry) || !CheckCommonFloatDrawers(registry))
             return false;
         ImGui::DestroyContext(context);

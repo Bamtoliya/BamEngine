@@ -2,6 +2,12 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-06] 경로 피커 선택 필드 썸네일
+
+- 공통 경로 피커의 선택 필드가 기존 썸네일 캐시와 프레임별 요청 예산을 사용하도록 변경하고, 리소스 피커와 이미지 비율·아틀라스 UV·아이콘 대체 표시를 공유한다. 채널 원본을 포함한 경로 피커 호출부에 적용되며 미지원·생성 중·실패 시 아이콘을 유지한다.
+- `ReflectionInspectorCheck`에 선택 URI의 물리 경로 썸네일 요청과 빈 선택의 무요청을 확인하는 헤드리스 검사를 추가했다. 텍스트 전용 리소스 피커는 그대로 둔다.
+- **검증 상태**: 빌드와 테스트는 실행하지 않았다. 외부 이미지, 아틀라스 UV, 비정방형 이미지, 선택 해제·변경, 지원하지 않는 에셋과 한·영·좁은 폭의 실제 UI 확인이 남았다.
+
 ### [2026-12-06] 랜드스케이프 개편 R2-3: 뷰포트 브러시의 랜드스케이프 전체 적용
 
 - **계획**: [LandscapeRestructurePlan.md](LandscapeRestructurePlan.md) 6.1절 R2-3.

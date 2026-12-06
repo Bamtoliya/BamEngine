@@ -44,7 +44,8 @@ namespace Editor
 			std::sort(entries.begin(), entries.end(), [](const PathEntry& a, const PathEntry& b) { return a.Reference < b.Reference; });
 		}
 
-		void DrawFieldContents(const std::string& current, const AssetPathPickerDesc& desc, float thumbnailSize, float fieldHeight)
+		void DrawFieldContents(const std::string& current, const std::filesystem::path& resolved,
+			const AssetPathPickerDesc& desc, float thumbnailSize, float fieldHeight)
 		{
 			if (!ImGui::IsItemVisible()) return;
 
@@ -60,7 +61,9 @@ namespace Editor
 
 			drawList->PushClipRect(min, max, true);
 			drawList->AddRectFilled(imageMin, imageMax, ImGui::GetColorU32(ImGuiCol_FrameBg), style.FrameRounding);
-			EditorUI::DrawCenteredGlyph(drawList, imageMin, imageMax, desc.Visual.Icon, ImGui::GetColorU32(desc.Visual.Color));
+			const auto thumbnail = resolved.empty() ? Detail::ResourceFieldThumbnail{} :
+				Detail::GetResourcePickerThumbnail(resolved);
+			Detail::DrawPickerFieldThumbnail(drawList, imageMin, imageMax, thumbnail, desc.Visual);
 
 			const auto separator = current.find_last_of("/\\");
 			const std::string name = current.empty() ? LocalizeInspectorText("ResourcePicker.None") : (separator == std::string::npos ? current : current.substr(separator + 1));
@@ -104,7 +107,7 @@ namespace Editor
 		if (!current.empty() && fieldHovered && InputManager::Get().IsMouseButtonDoubleClicked(EMouseButton::Left))
 			Detail::RequestOpenResourceEditor(resolved);
 
-		DrawFieldContents(current, desc, thumbnailSize, fieldHeight);
+		DrawFieldContents(current, resolved, desc, thumbnailSize, fieldHeight);
 
 		if (canEdit && ImGui::BeginDragDropTarget())
 		{
