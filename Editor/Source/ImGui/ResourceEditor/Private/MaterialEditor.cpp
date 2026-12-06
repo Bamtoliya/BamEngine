@@ -2506,6 +2506,8 @@ void MaterialEditor::CaptureState(EditorWorkspace& workspace) const
 	workspace.SetSplitter("Material.LeftPaneWidth", m_LeftPaneWidth);
 	workspace.SetSplitter("Material.PreviewHeight", m_PreviewHeight);
 	workspace.SetSplitter("Material.RightPaneWidth", m_RightPaneWidth);
+	workspace.SetSplitter("Material.RightNodePropsHeight", m_RightNodePropsHeight);
+	workspace.SetSplitter("Material.RightDiagnosticsHeight", m_RightDiagnosticsHeight);
 }
 
 void MaterialEditor::RestoreState(const EditorWorkspace& workspace)
@@ -2514,6 +2516,8 @@ void MaterialEditor::RestoreState(const EditorWorkspace& workspace)
 	m_LeftPaneWidth = workspace.GetSplitter("Material.LeftPaneWidth", 320.0f);
 	m_PreviewHeight = workspace.GetSplitter("Material.PreviewHeight", 280.0f);
 	m_RightPaneWidth = workspace.GetSplitter("Material.RightPaneWidth", 300.0f);
+	m_RightNodePropsHeight = workspace.GetSplitter("Material.RightNodePropsHeight", 300.0f);
+	m_RightDiagnosticsHeight = workspace.GetSplitter("Material.RightDiagnosticsHeight", 150.0f);
 }
 
 void MaterialEditor::AlignNodes(char direction) { if (!IsAsyncLoading()) AlignSelectedNodes(direction); }

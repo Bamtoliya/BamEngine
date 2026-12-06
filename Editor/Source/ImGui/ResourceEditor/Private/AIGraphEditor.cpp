@@ -1,6 +1,7 @@
 #include "AIGraphEditor.h"
 #include "AIControllerComponent.h"
 #include "EditorUI.h"
+#include "EditorSettings.h"
 #include "Entity.h"
 #include "Functions.h"
 #include "GraphAITask.h"
@@ -747,6 +748,18 @@ void AIGraphEditor::DrawCustomContent()
 
 	// 드래그·입력이 끝난 프레임에 한 건으로 기록한다(다른 리소스 편집기와 같은 규칙).
 	if (!IsHistoryGestureActive()) CommitDocumentEdit();
+}
+
+void AIGraphEditor::CaptureState(EditorWorkspace& workspace) const
+{
+	IImGui::CaptureState(workspace);
+	workspace.SetSplitter("AIGraph.DetailsWidth", m_DetailsWidth);
+}
+
+void AIGraphEditor::RestoreState(const EditorWorkspace& workspace)
+{
+	IImGui::RestoreState(workspace);
+	m_DetailsWidth = workspace.GetSplitter("AIGraph.DetailsWidth", 280.0f);
 }
 
 AIGraphEditor::DebugView AIGraphEditor::ReadDebugView() const

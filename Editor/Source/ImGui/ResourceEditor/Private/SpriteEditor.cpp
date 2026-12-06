@@ -420,6 +420,18 @@ void SpriteEditor::DrawAsyncLoadingOverlay()
 		m_AsyncStage == EAsyncStage::WaitingBackground, m_AsyncStage == EAsyncStage::Failed);
 }
 
+void SpriteEditor::CaptureState(EditorWorkspace& workspace) const
+{
+	IImGui::CaptureState(workspace);
+	workspace.SetSplitter("SpriteEditor.SidebarWidth", m_SidebarWidth);
+}
+
+void SpriteEditor::RestoreState(const EditorWorkspace& workspace)
+{
+	IImGui::RestoreState(workspace);
+	m_SidebarWidth = workspace.GetSplitter("SpriteEditor.SidebarWidth", 280.0f);
+}
+
 void SpriteEditor::FitView(float canvasW, float canvasH, float texW, float texH)
 {
 	if (texW <= 0.0f || texH <= 0.0f || canvasW <= 0.0f || canvasH <= 0.0f) return;

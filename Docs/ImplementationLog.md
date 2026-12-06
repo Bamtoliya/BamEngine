@@ -2,6 +2,11 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-06] 리소스 편집기 분할 폭·높이의 작업 공간 저장
+
+- **코드 작성:** `AIGraphEditor`(`AIGraph.DetailsWidth`)와 `SpriteEditor`(`SpriteEditor.SidebarWidth`)에 `CaptureState`/`RestoreState`를 추가해 세부 패널 폭을 `EditorWorkspace` 분할 값으로 저장·복원한다. `MaterialEditor`는 기존 미리보기 높이·우측 폭에 더해 우측 노드 속성 높이(`Material.RightNodePropsHeight`)와 진단 높이(`Material.RightDiagnosticsHeight`)를 저장한다. 기본값은 기존 멤버 초기값과 같다.
+- **검증 상태**: 정적 확인만 했다. 빌드와 에디터에서 폭 조절 → 재시작 후 유지 확인은 미검증.
+
 ### [2026-12-06] 경로 피커 선택 필드 썸네일
 
 - 공통 경로 피커의 선택 필드가 기존 썸네일 캐시와 프레임별 요청 예산을 사용하도록 변경하고, 리소스 피커와 이미지 비율·아틀라스 UV·아이콘 대체 표시를 공유한다. 채널 원본을 포함한 경로 피커 호출부에 적용되며 미지원·생성 중·실패 시 아이콘을 유지한다.

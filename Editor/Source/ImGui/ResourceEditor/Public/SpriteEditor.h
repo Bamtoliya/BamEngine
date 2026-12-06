@@ -46,6 +46,8 @@ public:
 	void DrawAsyncLoadingOverlay() override;
 	void CancelAsyncOpen() override;
 	virtual bool HasUnsavedResourceChanges() const override { return m_History.IsDirty(); }
+	void CaptureState(EditorWorkspace& workspace) const override;
+	void RestoreState(const EditorWorkspace& workspace) override;
 	void SaveResource() override { ApplySlices(); }
 	bool CanSaveDocument() const;
 	EShortcutContext GetShortcutContext() const override { return EShortcutContext::SpriteEditor; }

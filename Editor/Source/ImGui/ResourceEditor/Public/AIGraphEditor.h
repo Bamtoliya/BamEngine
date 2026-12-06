@@ -28,6 +28,8 @@ public:
 	void SetTargetResource(const std::filesystem::path& assetPath) override;
 	bool PrepareAssetPathRelocation(AssetPathRelocation& relocation) override { return PrepareTargetPathRelocation(relocation); }
 	EShortcutContext GetShortcutContext() const override { return EShortcutContext::AIGraphEditor; }
+	void CaptureState(EditorWorkspace& workspace) const override;
+	void RestoreState(const EditorWorkspace& workspace) override;
 
 	bool HasUnsavedResourceChanges() const override { return m_Kind != EKind::None && m_History.IsDirty(); }
 	void SaveResource() override;
