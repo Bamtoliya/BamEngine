@@ -1485,6 +1485,7 @@ GraphDiagnostic ShaderGraphCompiler::GenerateGBufferMaterialHlsl(
 
 	std::string source = R"(#include "common.hlsli"
 #include "shading_flags.hlsli"
+#include "specularAA.hlsli"
 #include "foliageCard.hlsli"
 #include "surfaceWetness.hlsli"
 
@@ -1546,7 +1547,7 @@ if (shadingModel != SHADING_MODEL_UNLIT)
 }
 output.Diffuse = diffuse;
 output.Normal = float4(N * 0.5f + 0.5f, PackShadingData(shadingModel, defaultMeshFlags));
-output.PBR = float4(roughness, metallic, cavity, ao);
+output.PBR = float4(ApplySpecularAntiAliasing(roughness, N), metallic, cavity, ao);
 output.Emission = float4(emission, 1.0f);
 output.Position = float4(input.WorldPos, input.PickingId);
 return output;
@@ -1740,6 +1741,7 @@ GraphDiagnostic ShaderGraphCompiler::GenerateTerrainMaterialHlsl(
 
 	std::string source = R"(#include "common.hlsli"
 #include "shading_flags.hlsli"
+#include "specularAA.hlsli"
 
 // 지형 정점 셰이더(terrainVS)의 출력과 같아야 한다.
 struct PS_INPUT
@@ -1784,7 +1786,7 @@ uint defaultMeshFlags = FLAG_RECEIVE_SHADOWS | FLAG_RECEIVE_DECALS | FLAG_APPLY_
 ApplyWetTerrainSurface(terrainPixel, input.TexCoord, metallic, diffuse.rgb, roughness, N);
 output.Diffuse = diffuse;
 output.Normal = float4(N * 0.5f + 0.5f, PackShadingData(SHADING_MODEL_DEFAULT_LIT, defaultMeshFlags));
-output.PBR = float4(roughness, metallic, cavity, ao);
+output.PBR = float4(ApplySpecularAntiAliasing(roughness, N), metallic, cavity, ao);
 output.Emission = float4(emission, 1.0f);
 output.Position = float4(input.WorldPos, input.PickingId);
 return output;

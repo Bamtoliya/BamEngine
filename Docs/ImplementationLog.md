@@ -66,6 +66,15 @@ This document tracks implementation details, architectural decisions, and techni
 - **알려진 위험(기존)**: DX12 `BindTextureSampler`는 마지막으로 묶은 슬롯의 샘플러 하나를 재질 샘플러 표(`s0-s7`)의 시작으로 잡는다. 슬롯별 샘플러(`s1`~`s7`, `gbufferPS`의 `s4`~`s6` 포함)는 힙에서 그 뒤 칸을 읽으므로 의도한 샘플러가 아닐 수 있다. 이번 변경 전부터 있던 문제이며 손대지 않았다.
 - **검증 상태**: 정적 확인만 했다. 빌드·검사 실행·화면 확인 미검증.
 
+### [2026-12-06] 조명 사실감 보강: Cavity 반영, 기하 스펙큘러 AA, 다중 산란 에너지 보정
+
+- **배경**: 분리 맵(Gloss·Specular·Bump 미사용 이유) 검토 중 확인한 사실. G-Buffer PBR 타깃의 B 채널(Cavity)은 `gbufferPS`·셰이더 그래프·지형이 쓰지만 `lightingPS`·레이트레이싱 반사·데칼 어디서도 읽지 않았다. 슬롯 10 Cavity 맵은 화면에 영향이 없었다.
+- **Cavity**(`lightingPS.hlsl`): `cavityOcclusion = saturate(PBR.b × 2)`. 0.5 이상은 1(영향 없음), 그 아래는 틈새로 본다. 직접광 정반사·환경 정반사·레이트레이싱 반사에 곱하고, 환경 확산광에는 미세 차폐로 곱한다. 직접 확산광은 그대로다. 기본값이 0.5(`MaterialConstants::cavity`, 그래프 출력 핀, `terrainPS`)이고 데칼은 1.0을 쓰므로 Cavity를 쓰지 않는 재질은 결과가 같다. PBR.b에 0을 쓰는 `gbufferSpritePS`·그래프 Unlit 경로는 Unlit이라 조명 전에 반환한다.
+- **다중 산란 에너지 보정**(`lightingPS.hlsl`): `energyCompensation = 1 + F0 × (1/Ess − 1)`, `Ess`는 `EnvBRDFApprox(F0=1)`(하한 0.1). 직접광 정반사(`CalcLight`의 새 인자 `specularScale`)·환경 정반사·레이트레이싱 반사에 곱한다. 거친 금속에서 최대 약 2.2배, 비금속·매끈한 면은 거의 1. 툰 셰이딩은 보정하지 않는다. 스킨(Subsurface)의 직접광 함수는 바꾸지 않았다(환경 정반사만 보정).
+- **기하 스펙큘러 AA**(새 파일 `specularAA.hlsli`, Tokuyoshi·Kaplanyan 2019): 픽셀 안 법선 변화량(`ddx`·`ddy`)으로 GGX alpha²에 커널(분산 0.25, 상한 0.18)을 더해 G-Buffer 거칠기를 키운다. `gbufferPS`·`terrainPS`·셰이더 그래프 G-Buffer·지형 그래프 PS가 PBR 출력 직전에 호출한다. 화면 미분을 쓰므로 컴퓨트 셰이더도 포함하는 `shading_flags.hlsli`와 분리했다.
+- **범위 밖**: 포워드·반투명 셰이더(`glassPS`, `waterLighting.hlsli` 등)와 레이트레이싱 히트 표면 셰이딩은 바뀌지 않았다. Specular Level(비금속 F0 조절)은 `MaterialConstants` 48바이트에 빈 자리가 없고 G-Buffer 채널도 남지 않아 설계 결정이 필요해 보류했다.
+- **검증 상태**: 정적 확인만 했다. 셰이더 컴파일·화면 확인은 하지 않았다. 미검증: Cavity 맵 재질의 틈새 하이라이트 감소, Cavity 없는 기존 씬 불변, 거친 금속의 밝기 증가 폭, 먼 노멀 표면의 하이라이트 반짝임 감소와 가까운 표면의 선명도 유지, 메시 실루엣에서 법선 미분이 커져 가장자리가 과하게 거칠어지지 않는지.
+
 ### [2026-12-06] 텍스처 접미사로 머티리얼 인스턴스 자동 생성 (재질 분리 맵 계획 5단계)
 
 - **목적**: [MaterialShaderGraphIntegrationPlan.md](MaterialShaderGraphIntegrationPlan.md) 2.4.3 5단계. 분리 맵 폴더나 파일 선택에서 접미사대로 슬롯을 채운 머티리얼 인스턴스를 만든다.

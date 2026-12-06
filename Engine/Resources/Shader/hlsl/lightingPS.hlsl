@@ -616,7 +616,8 @@ float CalcContactShadow(float3 worldPosition, float3 normal, float3 lightDirecti
 	return shadow;
 }
 
-float3 CalcLight(Light light, float3 worldPosition, float3 normal, float3 viewDirection, float3 albedo, float roughness, float metallic, float3 f0)
+// specularScale: 정반사에만 곱하는 배율(다중 산란 에너지 보정 × Cavity 차폐). 1이면 기존 결과와 같다.
+float3 CalcLight(Light light, float3 worldPosition, float3 normal, float3 viewDirection, float3 albedo, float roughness, float metallic, float3 f0, float3 specularScale)
 {
 	uint lightType = GetLightType(light.PackedFlags);
 	bool affectsDiffuse = HasLightFlag(light.PackedFlags, LIGHT_FLAG_AFFECT_DIFFUSE);
@@ -659,7 +660,7 @@ float3 CalcLight(Light light, float3 worldPosition, float3 normal, float3 viewDi
 	float3 result = float3(0.0f, 0.0f, 0.0f);
 
 	if (affectsDiffuse) result += diffuse * radiance;
-	if (affectsSpecular) result += specular * radiance;
+	if (affectsSpecular) result += specular * specularScale * radiance;
 	return result;
 }
 
@@ -886,6 +887,17 @@ float4 main(PS_INPUT input) : SV_TARGET
     float ambientOcclusion = pbr.a;
     float3 viewDirection = normalize(commonData.CameraPos - worldPosition);
     float3 f0 = lerp(float3(0.04f, 0.04f, 0.04f), albedo, metallic);
+    float normalDotView = max(dot(normal, viewDirection), 0.0f);
+    // Cavity(G-Buffer PBR.b): 기본값 0.5 이상은 영향 없음, 그 아래는 틈새로 보고 정반사와 환경 확산광을 줄인다.
+    // 0.5를 중립으로 두므로 Cavity를 쓰지 않는 재질(기본 0.5)·지형(0.5)·데칼(1.0)은 결과가 바뀌지 않는다.
+    const float cavityOcclusion = saturate(pbr.b * 2.0f);
+    // 다중 산란 에너지 보정(Fdez-Agüera 2019, Filament 방식): 단일 산란 GGX가 잃는 에너지를 F0 비율로 되돌린다.
+    // 방향 반사율 Ess는 EnvBRDFApprox(F0=1)의 scale+bias다. 거친 금속에서 최대 약 2.2배, 매끈하거나 비금속이면 거의 1이다.
+    // 툰 셰이딩은 양식화된 결과를 유지하도록 보정하지 않는다.
+    const float singleScatterEnergy = max(EnvBRDFApprox(float3(1.0f, 1.0f, 1.0f), roughness, normalDotView).x, 0.1f);
+    const float3 energyCompensation = shadingModel == SHADING_MODEL_TOON ? float3(1.0f, 1.0f, 1.0f)
+        : 1.0f + f0 * (1.0f / singleScatterEnergy - 1.0f);
+    const float3 specularScale = energyCompensation * cavityOcclusion;
     float3 directLighting = float3(0.0f, 0.0f, 0.0f);
     float3 skyDiffuseIrradiance = float3(0.0f, 0.0f, 0.0f);
     float3 skySpecularRadiance = float3(0.0f, 0.0f, 0.0f);
@@ -1009,11 +1021,10 @@ float4 main(PS_INPUT input) : SV_TARGET
         }
         else
         {
-            directLighting += CalcLight(light, worldPosition, normal, viewDirection, albedo, roughness, metallic, f0) * shadowFactor;
+            directLighting += CalcLight(light, worldPosition, normal, viewDirection, albedo, roughness, metallic, f0, specularScale) * shadowFactor;
         }
     }
 
-    float normalDotView = max(dot(normal, viewDirection), 0.0f);
     float3 kd = (1.0f - f0) * (1.0f - metallic);
     float3 diffuseIBL = float3(0.0f, 0.0f, 0.0f);
     float3 specularIBL = float3(0.0f, 0.0f, 0.0f);
@@ -1119,7 +1130,8 @@ float4 main(PS_INPUT input) : SV_TARGET
     if (probeGI.DebugView != 0u)
         return float4(diffuseIBL * ambientOcclusion, diffuseSample.a);
 
-    float3 ambient = (diffuseIBL + specularIBL) * ambientOcclusion + raytracedSpecular;
+    // Cavity는 환경 확산광에 미세 차폐로, 정반사(환경·레이트레이싱)에는 에너지 보정과 함께 곱한다.
+    float3 ambient = (diffuseIBL * cavityOcclusion + specularIBL * specularScale) * ambientOcclusion + raytracedSpecular * specularScale;
     float3 color = ambient + directLighting + emission;
     color = ApplyAerialPerspective(color, worldPosition, commonData.CameraPos, gLightingData.Aerial, gBufferSampler, 0.0f, 1.0f);
     float4 fog = CalculateFog(worldPosition, commonData.CameraPos);

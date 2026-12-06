@@ -1,4 +1,5 @@
 #include "shading_flags.hlsli"
+#include "specularAA.hlsli"
 #include "normalMapDecode.hlsli"
 #include "foliageCard.hlsli"
 #include "surfaceWetness.hlsli"
@@ -274,7 +275,7 @@ PS_OUTPUT main(PS_INPUT input, bool isFrontFace : SV_IsFrontFace)
 	}
 	output.Diffuse = diffuse;
 	output.Normal = float4(worldNormal * 0.5f + 0.5f, PackShadingData(shadingModel, defaultMeshFlags));
-	output.PBR = float4(roughness, metallic, cavity, ao);
+	output.PBR = float4(ApplySpecularAntiAliasing(roughness, worldNormal), metallic, cavity, ao);
 	output.Emission = float4(emission, 1.0f);
 	output.Position = float4(input.WorldPos, input.PickingId);
 
