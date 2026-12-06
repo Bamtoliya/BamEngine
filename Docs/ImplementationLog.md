@@ -2,6 +2,36 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-07] 셰이더 그래프 패스별 출력·커스텀 출력 (G5)
+
+- **코드 작성:** 출력 노드 `target` 핀과 `EShaderOutputTarget`, `ValidateShaderGraph` 패스별 선택, 그림자 VS를 ShadowDepth 대상으로 분리, `HasShadowVertexMismatch`. `Shader.CustomOutputFloat`~`Float4`와 `GenerateAovPreviewHlsl`(Unlit 변형 PS). 에디터: target enum 콤보, 반투명 머티리얼 VS에 ForwardTransparent 대상, `출력 미리보기` 콤보(`DrawOutputPreview`), 저장 전 표면 복귀, 그림자 불일치 경고. 로캘: `Engine.csv` 8행, `Editor.MaterialEditor.csv` 8행.
+- **문서:** [MaterialShaderGraphIntegrationPlan.md](MaterialShaderGraphIntegrationPlan.md) 7.8절.
+- **검증 상태**: 정적 확인만 했다. 빌드, `ShaderGraphCheck` G5 블록, 에디터에서 target 콤보·반투명 전용 출력·그림자 전용 WPO·출력 미리보기·저장 후 다시 열기는 미검증.
+- **알려진 제약:** AOV는 후처리를 거쳐 보인다. 지형·반투명·인스턴스는 미리보기 미지원. 그림자 알파 테스트·변위의 target은 쓰는 생성기가 없다. 커스텀 채널(O4-2)은 G8 이후.
+
+### [2026-12-07] 셰이더 그래프 서브그래프 (G4c)
+
+- **결정(사용자 확정):** 인라인 펼침, 텍스처·샘플러·Hoist 노드 첫 버전부터 허용, 문서 단위 입력·출력 목록.
+- **코드 작성:** `GraphSubgraph.h`(`GraphSubgraphPin`·`GraphSubgraphReference`)와 `GraphData.SubgraphInputs`·`SubgraphOutputs`·`Subgraphs`. `Graph::SetSubgraphInterface`·`SetSubgraphReference`·`RemoveSubgraphReference`·`SetResolvedSubgraph`·`ExpandSubgraphs`(경계 리루트로 노드를 새 ID로 복사, 순환·불일치·매개변수·함수 충돌 검사), `RegisterDocumentNodes`가 `Subgraph.Input`·`Output`·`Call` 노드를 등록. `ShaderGraphCompiler` 공개 생성·수집 함수가 호출이 있으면 펼친 그래프로 다시 부르고, 단독 미리보기에서 `Subgraph.Input`을 기본값으로 쓴다(상수 식 출력은 `LiteralExpression`으로 분리). 에디터: `MaterialEditorSubgraphs.cpp`(참조 파일 읽기·추가·새로 고침·제거, 인터페이스 편집 창), 팔레트 거르기, `DrawPinTypeCombo`·`DrawShaderGraphPathPicker` 공용화. 로캘: `Engine.csv` 13행, `Editor.MaterialEditor.csv` 20행.
+- **문서:** [MaterialShaderGraphIntegrationPlan.md](MaterialShaderGraphIntegrationPlan.md) 7.7절.
+- **검증 상태**: 정적 확인만 했다. 빌드, `ShaderGraphCheck` G4c 블록, 에디터에서 서브그래프 문서 만들기·호출·텍스처 사용·새로 고침·제거·저장 후 다시 열기·Undo, 인스턴스 정적 조합과 함께 쓰기는 미검증.
+- **알려진 제약:** 서브그래프 파일 변경은 호출하는 머티리얼에서 새로 고침·다시 열기 전까지 반영되지 않는다. 경로 참조라 파일 이동 시 끊긴다. 핀 기본값 편집 없음. 순환 참조 파일은 열 때 깊이 16까지 거듭 읽는다(`shortcut:`).
+
+### [2026-12-07] 셰이더 그래프 정적 스위치 (G4b)
+
+- **결정(사용자 확정):** 정적 Bool 매개변수 + 머티리얼 인스턴스 조합 재컴파일.
+- **코드 작성:** `GraphVariable.Static`, `Graph::SetVariableDefault`, 정적 변수 검증(셰이더 그래프 Bool만). `Shader.StaticSwitchFloat`~`Float4` 노드(`GraphRegistry`). `ShaderGraphCompiler`는 조건을 컴파일 시 값으로 구해 고른 입력만 생성하고, 정적 변수를 상수 버퍼에서 빼고 `Variable.Get`을 상수로 바꾼다. 머티리얼 에디터는 `정적 Bool` 매개변수 추가·표시·값 변경(그래프 편집으로 기록)을 지원한다. `LiveHotReloadShader` 본문을 `BuildGraphShaderPair`로 분리하고, 인스턴스는 물려받은 그래프를 읽어 덮어쓴 정적 값 조합의 셰이더를 만든다(`RefreshInstanceStaticVariant`). 로캘: `Engine.csv` 7행, `Editor.MaterialEditor.csv` 3행.
+- **문서:** [MaterialShaderGraphIntegrationPlan.md](MaterialShaderGraphIntegrationPlan.md) 7.7절.
+- **검증 상태**: 빌드와 테스트(`ShaderGraphCheck` G4b 블록 포함) 통과(2026-12-07, 사용자 실행). 미보고: 에디터에서 원본 정적 값 전환·인스턴스 덮어쓰기와 복원·저장 후 다시 열기·Undo, 원본 변경 뒤 인스턴스 다시 열기는 미검증.
+- **알려진 제약:** 원본 그래프가 바뀌어도 열지 않은 조합 인스턴스의 셰이더는 갱신되지 않는다(버퍼 레이아웃이 바뀌면 잘못된 값을 읽을 수 있음). 같은 조합 공유 캐시 없음.
+
+### [2026-12-07] 셰이더 그래프 커스텀 HLSL 함수 (G4a)
+
+- **결정(사용자 확정):** G4 순서는 커스텀 HLSL → 정적 스위치 → 서브그래프. 커스텀 HLSL은 고정 핀 노드가 아니라 문서 단위 정의(변수처럼 그래프 파일에 저장하고 문서 레지스트리에 노드 등록).
+- **코드 작성:** `GraphCustomFunction`(`Graph/Public/GraphCustomFunction.h`)과 `GraphData.CustomFunctions`(`ALLOW_MISSING`). `Graph::SetCustomFunction`/`RemoveCustomFunction`/`FindCustomFunction`/`CustomFunctionNodeType`, 검증(식별자·중복·`result` 금지·16개·타입·중괄호 짝), `ImportData` 검증·복원. `RegisterVariableNodes`를 `RegisterDocumentNodes`로 이름을 바꾸고 `Custom.<Name>` 노드도 등록한다(호출부 `GraphSystem`·`GraphPanel`·`MaterialEditor` 갱신). `ShaderGraphCompiler`는 노드가 있는 함수만 `GraphCustom_<Name>` 정의로 넣고 노드를 호출식으로 바꾼다. `LocalizationManager`가 `NODE_CUSTOM_FUNCTION: <이름>` 형식을 처리한다. 머티리얼 에디터에 함수 목록·편집 창(`MaterialEditorCustomFunctions.cpp`), 노드 인스펙터 편집 버튼, 팔레트의 삭제된 함수 거르기를 추가했다. 로캘: `Engine.csv` 8행, `Editor.MaterialEditor.csv` 19행.
+- **문서:** [MaterialShaderGraphIntegrationPlan.md](MaterialShaderGraphIntegrationPlan.md) 7.7절.
+- **검증 상태**: 빌드와 테스트(`ShaderGraphCheck` G4a 블록 포함) 통과(2026-12-07, 사용자 실행). 미보고: 에디터에서 함수 추가→노드 배치→컴파일·미리보기, 저장 후 다시 열기, Undo/Redo, 픽셀 전용 내장 함수를 쓴 함수의 정점 셰이더 컴파일은 미검증.
+
 ### [2026-12-07] 머티리얼 셰이더 그래프 경로의 에셋 ID 매핑
 
 - **코드 작성:** `MaterialInterface::WriteArchive/ReadArchive`가 `m_ShaderGraphPath`를 `AssetPathReferences`로 기록·복원한다. ID가 있는 경우 stale 경로를 현재 URI로 갱신하고, 경로 전용 구형 문서는 계속 읽는다. 색인 미준비 시 경로 힌트와 ID를 보존하지만, 캐시된 ID와 사용자가 변경한 경로가 불일치하면 오래된 ID로 저장하지 않고 오류를 반환한다.

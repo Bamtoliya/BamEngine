@@ -34,6 +34,7 @@
 ,CATEGORY_CONTROLLER_MOVEMENT,Movement and Rotation,이동 및 회전
 ,CATEGORY_COORDINATES,Coordinates,좌표
 ,CATEGORY_CORE,Core,기본
+,CATEGORY_CUSTOM_FUNCTIONS,Custom HLSL Functions,커스텀 HLSL 함수
 ,CATEGORY_DATA_TABLE,Data Table,데이터 테이블
 ,CATEGORY_DEBUG,Debug,디버그
 ,CATEGORY_DECAL_BASE_COLOR,Base Color,기본 색
@@ -142,6 +143,7 @@
 ,CATEGORY_SPRING_ARM_ROTATION,Arm Rotation,암 회전
 ,CATEGORY_SPRITE,Sprite,스프라이트
 ,CATEGORY_SPRITE_DRAW,Sprite Drawing,스프라이트 그리기
+,CATEGORY_SUBGRAPHS,Subgraphs,서브그래프
 ,CATEGORY_SUN_DISC,Sun Disc,태양 원반
 ,CATEGORY_TERRAIN,Terrain,지형
 ,CATEGORY_TERRAIN_FOLIAGE,Foliage,식생
@@ -341,6 +343,12 @@
 ,GRAPH_ERROR_CLAMP_MINIMUM_EXCEEDS_MAXIMUM,Clamp minimum exceeds maximum.,Clamp 최솟값이 최댓값보다 큽니다.
 ,GRAPH_ERROR_CONNECTION_MUST_END_AT_AN_INPUT_PIN,Connection must end at an input pin.,연결은 입력 핀에서 끝나야 합니다.
 ,GRAPH_ERROR_CONNECTION_MUST_START_AT_AN_OUTPUT_PIN,Connection must start at an output pin.,연결은 출력 핀에서 시작해야 합니다.
+,GRAPH_ERROR_CUSTOM_FUNCTION_CODE_INVALID,Custom function code has unbalanced braces.,커스텀 함수 코드의 중괄호 짝이 맞지 않습니다.
+,GRAPH_ERROR_CUSTOM_FUNCTION_INPUT_INVALID,Custom function inputs need unique HLSL identifier names (not result) and at most 16 entries.,커스텀 함수 입력 이름은 서로 다른 HLSL 식별자(result 제외)여야 하고 최대 16개입니다.
+,GRAPH_ERROR_CUSTOM_FUNCTION_NAME_INVALID,Custom function name must be a unique HLSL identifier of up to 64 characters.,커스텀 함수 이름은 64자 이하의 고유한 HLSL 식별자여야 합니다.
+,GRAPH_ERROR_CUSTOM_FUNCTION_NOT_FOUND,Custom function not found.,커스텀 함수를 찾을 수 없습니다.
+,GRAPH_ERROR_CUSTOM_FUNCTION_SHADER_ONLY,Custom HLSL functions are only available in shader graphs.,커스텀 HLSL 함수는 셰이더 그래프에서만 쓸 수 있습니다.
+,GRAPH_ERROR_CUSTOM_FUNCTION_TYPE_INVALID,Custom function inputs and output must be Bool / Int / Float to Float4.,커스텀 함수 입력·출력 타입은 Bool / Int / Float~Float4만 쓸 수 있습니다.
 ,GRAPH_ERROR_DATA_CONNECTIONS_MUST_BE_ACYCLIC,Data connections must be acyclic.,데이터 연결에는 순환이 없어야 합니다.
 ,GRAPH_ERROR_DATA_INPUTS_ACCEPT_ONE_SOURCE,Data inputs accept one source.,데이터 입력에는 하나의 출력만 연결할 수 있습니다.
 ,GRAPH_ERROR_DATA_INPUT_REQUIRES_A_LINK_OR_VALUE,Data input requires a link or value.,데이터 입력에 연결 또는 값이 필요합니다.
@@ -424,6 +432,7 @@
 ,GRAPH_ERROR_SELECT_A_SUPPORTED_EVENT_ENTRY,Select a supported event entry.,지원하는 이벤트 진입점을 선택하세요.
 ,GRAPH_ERROR_SELECT_A_VALID_TIMELINE_END_EVENT_ENTRY,Select a valid timeline end event entry.,유효한 타임라인 종료 이벤트 진입점을 선택하세요.
 ,GRAPH_ERROR_SELECT_A_VALID_TRIGGER_EVENT_ENTRY,Select a valid Trigger event entry.,유효한 Trigger 이벤트 항목을 선택하십시오.
+,GRAPH_ERROR_SHADER_AOV_OUTPUT,The node selected for output preview is not a custom output.,출력 미리보기로 고른 노드가 커스텀 출력이 아닙니다.
 ,GRAPH_ERROR_SHADER_CYCLE,A cycle was encountered while resolving the color input.,색상 입력을 찾는 중 순환 연결을 발견했습니다.
 ,GRAPH_ERROR_SHADER_DOMAIN_REQUIRED,A Shader graph is required.,Shader 도메인의 그래프가 필요합니다.
 ,GRAPH_ERROR_SHADER_FORWARD_TRANSPARENT_ONLY,Scene Color and Screen UV nodes are only supported in ForwardTransparent pass.,씬 컬러 및 화면 UV 노드는 ForwardTransparent 패스에서만 지원됩니다.
@@ -434,6 +443,7 @@
 ,GRAPH_ERROR_SHADER_NODE_DEFINITION_DETAIL,Invalid shader node definition,잘못된 셰이더 노드 정의
 ,GRAPH_ERROR_SHADER_NODE_PIXEL_ONLY,This node can only feed pixel shader inputs.,이 노드는 픽셀 셰이더 입력에만 연결할 수 있습니다.
 ,GRAPH_ERROR_SHADER_OUTPUT_CONFLICT,"These output nodes cannot be used together (Color Output with material outputs, or Material Output with Surface/Vertex Output).",함께 쓸 수 없는 출력 노드입니다(색상 출력과 머티리얼 출력 또는 머티리얼 출력과 표면·정점 출력).
+,GRAPH_ERROR_SHADER_OUTPUT_TARGET,The output target pass is out of range.,출력 대상 패스 값이 범위를 벗어났습니다.
 ,GRAPH_ERROR_SHADER_SAMPLER_LIMIT,Too many samplers: texture slots in use plus distinct Sampler nodes must fit in 8 sampler registers.,샘플러가 너무 많습니다. 사용 중인 텍스처 슬롯과 서로 다른 샘플러 노드를 합쳐 8개 레지스터 안에 들어가야 합니다.
 ,GRAPH_ERROR_SHADER_SAMPLER_SETTING,Sampler node has an out-of-range filter/wrap/anisotropy value.,샘플러 노드의 필터·래핑·이방성 값이 범위를 벗어났습니다.
 ,GRAPH_ERROR_SHADER_SCENE_COLOR_PIXEL_ONLY,Scene Color can only feed pixel shader inputs.,씬 컬러 노드는 픽셀 셰이더 입력에만 연결할 수 있습니다.
@@ -452,6 +462,17 @@
 ,GRAPH_ERROR_SPECIFY_EXACTLY_ONE_OF_GRAPH_READONLY_AND_GRAPH_READWRITE,Specify exactly one of GRAPH_READONLY and GRAPH_READWRITE.,GRAPH_READONLY와 GRAPH_READWRITE 중 하나만 지정하세요.
 ,GRAPH_ERROR_SQRT_REQUIRES_A_NON_NEGATIVE_INPUT,Sqrt requires a non-negative input.,Sqrt 입력은 0 이상이어야 합니다.
 ,GRAPH_ERROR_START_ALREADY_RAN_IN_THIS_INSTANCE_RELOAD_TO_RESTART,Start already ran in this instance. Reload to restart.,이 인스턴스에서 Start가 이미 실행됐습니다. 다시 시작하려면 다시 불러오세요.
+,GRAPH_ERROR_STATIC_SWITCH_NOT_CONSTANT,Static Switch condition must be a static parameter or a constant (Bool; Not and reroute are allowed).,정적 스위치 조건은 정적 매개변수나 상수여야 합니다(Bool·Not·리루트 허용).
+,GRAPH_ERROR_STATIC_VARIABLE_INVALID,Only Bool parameters of a shader graph can be static.,셰이더 그래프의 Bool 매개변수만 정적으로 만들 수 있습니다.
+,GRAPH_ERROR_SUBGRAPH_CUSTOM_FUNCTION_CONFLICT,A custom HLSL function in the subgraph has the same name as a different function in the calling graph.,서브그래프의 커스텀 HLSL 함수가 호출하는 그래프의 다른 함수와 이름이 같습니다.
+,GRAPH_ERROR_SUBGRAPH_CYCLE,Subgraphs reference each other in a cycle.,서브그래프가 서로를 순환 참조합니다.
+,GRAPH_ERROR_SUBGRAPH_INTERFACE_CHANGED,The subgraph inputs or outputs changed. Refresh the reference.,서브그래프의 입력·출력이 바뀌었습니다. 참조를 새로 고치세요.
+,GRAPH_ERROR_SUBGRAPH_NOT_LOADED,The subgraph file is not loaded.,서브그래프 파일을 읽지 못했습니다.
+,GRAPH_ERROR_SUBGRAPH_PIN_INVALID,Subgraph inputs and outputs need unique HLSL identifier names (up to 16 each) and Bool/Int/Float types with matching defaults.,서브그래프 입력·출력은 고유한 HLSL 식별자 이름(각 16개 이하)과 Bool·Int·Float 계열 타입·맞는 기본값이 필요합니다.
+,GRAPH_ERROR_SUBGRAPH_REFERENCE_INVALID,A subgraph reference needs an HLSL identifier name and a file path and must have at least one output.,서브그래프 참조에는 HLSL 식별자 이름과 파일 경로가 필요하고 출력이 하나 이상 있어야 합니다.
+,GRAPH_ERROR_SUBGRAPH_SHADER_ONLY,Subgraphs are available only in shader graphs.,서브그래프는 셰이더 그래프에서만 쓸 수 있습니다.
+,GRAPH_ERROR_SUBGRAPH_SINGLE_OUTPUT,A subgraph can have only one Subgraph Output node.,서브그래프에는 서브그래프 출력 노드가 하나만 있어야 합니다.
+,GRAPH_ERROR_SUBGRAPH_VARIABLES_UNSUPPORTED,A subgraph cannot declare parameters. Pass values through subgraph inputs.,서브그래프에는 매개변수를 둘 수 없습니다. 값은 서브그래프 입력으로 넘기세요.
 ,GRAPH_ERROR_THESE_PINS_ARE_ALREADY_CONNECTED,These pins are already connected.,이 핀들은 이미 연결되어 있습니다.
 ,GRAPH_ERROR_THE_REFLECTED_EXECUTION_SOURCE_IS_UNAVAILABLE,The reflected execution source is unavailable.,리플렉션 실행 소스를 사용할 수 없습니다.
 ,GRAPH_ERROR_THIS_INPUT_ACCEPTS_ONLY_A_LITERAL_VALUE,This input accepts only a literal value.,이 입력은 직접 입력한 값만 받습니다.
@@ -556,6 +577,7 @@
 ,NODE_CORE_INT,Int,정수
 ,NODE_CORE_REROUTE,Reroute,리라우트
 ,NODE_CORE_STRING,String,문자열
+,NODE_CUSTOM_FUNCTION,{} (HLSL),{} (HLSL)
 ,NODE_DATA_TABLE_EQUALS_STRING,DataTable String Equals,데이터 테이블 문자열 비교
 ,NODE_DATA_TABLE_GET_BOOL,Get DataTable Bool,데이터 테이블 불리언 값 가져오기
 ,NODE_DATA_TABLE_GET_FLOAT,Get DataTable Float,데이터 테이블 실수 값 가져오기
@@ -768,6 +790,10 @@
 ,NODE_SHADER_CAMERA_DISTANCE,Camera Distance,카메라 거리
 ,NODE_SHADER_CELLULAR_NOISE,Cellular Noise,셀룰러 노이즈
 ,NODE_SHADER_COLOR_OUTPUT,Color Output,색상 출력
+,NODE_SHADER_CUSTOM_OUTPUT_FLOAT,Custom Output (Float),커스텀 출력 (Float)
+,NODE_SHADER_CUSTOM_OUTPUT_FLOAT2,Custom Output (Float2),커스텀 출력 (Float2)
+,NODE_SHADER_CUSTOM_OUTPUT_FLOAT3,Custom Output (Float3),커스텀 출력 (Float3)
+,NODE_SHADER_CUSTOM_OUTPUT_FLOAT4,Custom Output (Float4),커스텀 출력 (Float4)
 ,NODE_SHADER_DISPLACEMENT_OUTPUT,Displacement Output,변위 출력
 ,NODE_SHADER_FRESNEL,Fresnel,프레넬
 ,NODE_SHADER_GRADIENT_NOISE,Gradient Noise,그레디언트 노이즈
@@ -780,6 +806,10 @@
 ,NODE_SHADER_SAMPLER,Sampler,샘플러
 ,NODE_SHADER_SCENE_COLOR,Scene Color,씬 컬러
 ,NODE_SHADER_SCREEN_UV,Screen UV,화면 UV
+,NODE_SHADER_STATIC_SWITCH_FLOAT,Static Switch Float,정적 스위치 Float
+,NODE_SHADER_STATIC_SWITCH_FLOAT2,Static Switch Float2,정적 스위치 Float2
+,NODE_SHADER_STATIC_SWITCH_FLOAT3,Static Switch Float3,정적 스위치 Float3
+,NODE_SHADER_STATIC_SWITCH_FLOAT4,Static Switch Float4,정적 스위치 Float4
 ,NODE_SHADER_SURFACE_OUTPUT,Surface Output,표면 출력
 ,NODE_SHADER_TEXTURE_SAMPLE,Texture Sample,텍스처 샘플
 ,NODE_SHADER_TEX_COORD0,Texture Coordinate 0,텍스처 좌표 0
@@ -806,6 +836,9 @@
 ,NODE_SPRITE_SET_FRAME,Set Sprite Frame,스프라이트 프레임 설정
 ,NODE_SPRITE_SET_PLAY_RATE,Set Sprite Play Rate,스프라이트 재생 속도 설정
 ,NODE_SPRITE_STOP_ANIMATION,Stop Sprite Animation,스프라이트 애니메이션 정지
+,NODE_SUBGRAPH_CALL,{} (Subgraph),{} (서브그래프)
+,NODE_SUBGRAPH_INPUT,Input: {},입력: {}
+,NODE_SUBGRAPH_OUTPUT,Subgraph Output,서브그래프 출력
 ,NODE_TERRAIN_HEIGHT,Terrain Height,지형 높이
 ,NODE_TERRAIN_LAYER_BLEND,Terrain Layer Blend,지형 레이어 합성
 ,NODE_TERRAIN_LAYER_SAMPLE,Terrain Layer Sample,지형 레이어 샘플
@@ -961,6 +994,7 @@
 ,PIN_ORIGIN_Z,Origin Z,원점 Z
 ,PIN_OTHER,Other,상대 엔티티
 ,PIN_OUT,Out,출력
+,PIN_OUTPUT_TARGET,Target Pass,대상 패스
 ,PIN_OUT_MAX,Out Max,출력 최댓값
 ,PIN_OUT_MIN,Out Min,출력 최솟값
 ,PIN_OUT_VALUE,Output Value,출력 값
@@ -2032,8 +2066,10 @@
 ,TOOLTIP_FLOW_WHILE_LOOP,Re-evaluate condition before each body iteration.,본문을 반복하기 전에 매번 조건을 다시 평가합니다.
 ,TOOLTIP_MATH_ABSOLUTE_VALUE,Return the absolute value.,절댓값을 반환합니다.
 ,TOOLTIP_MATH_ANGLES_IN_RADIANS,Angles use radians.,각도는 라디안 단위를 사용합니다.
+,TOOLTIP_SHADER_CUSTOM_OUTPUT,A named value. Pick it in the material editor output preview to see it on the preview mesh. It is not used in game rendering yet.,이름 붙은 값입니다. 머티리얼 에디터의 출력 미리보기에서 고르면 미리보기 메시에 그대로 보입니다. 게임 렌더링에서는 아직 쓰지 않습니다.
 ,TOOLTIP_SHADER_SCENE_COLOR,Sample the opaque scene background color buffer.,불투명 씬의 배경 색상 버퍼를 샘플링합니다.
 ,TOOLTIP_SHADER_SCREEN_UV,"Normalized screen-space coordinates [0, 1].",0~1 범위의 정규화된 화면 공간 좌표입니다.
+,TOOLTIP_SHADER_STATIC_SWITCH,Chooses an input when the shader is compiled. The unused input is not generated.,셰이더를 컴파일할 때 입력 하나를 고릅니다. 고르지 않은 입력은 생성하지 않습니다.
 ,UI_SETTINGS_APPLY,Apply,적용
 ,UI_SETTINGS_BACK,Back,뒤로
 ,UI_SETTINGS_BGM_VOLUME,BGM Volume,배경 음악 음량

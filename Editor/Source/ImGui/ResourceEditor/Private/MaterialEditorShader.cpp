@@ -15,6 +15,9 @@
 #include "Shader.h"
 #include "SamplerManager.h"
 #include "Logger.h"
+#include "MaterialInstance.h"
+#include "NotificationManager.h"
+#include <fmt/format.h>
 #include <fstream>
 #include <chrono>
 #include <algorithm>
@@ -186,7 +189,9 @@ namespace Editor
 
 		if (!terrainDomain)
 		{
-			m_LastGraphDiagnostic = Engine::ShaderGraphCompiler::GenerateGBufferMaterialVS(m_ShaderGraph.Data, m_GraphRegistry, candidateVs);
+			m_LastGraphDiagnostic = Engine::ShaderGraphCompiler::GenerateGBufferMaterialVS(m_ShaderGraph.Data, m_GraphRegistry, candidateVs,
+				primaryPass == Engine::ERenderPassType::ForwardTransparent ? Engine::EShaderOutputTarget::ForwardTransparent
+				: Engine::EShaderOutputTarget::GBuffer);
 			if (!m_LastGraphDiagnostic.Succeeded())
 			{
 				build.MaterialCurrent = false;
@@ -262,20 +267,16 @@ namespace Editor
 		}
 	}
 
-	void MaterialEditor::LiveHotReloadShader()
+	bool MaterialEditor::BuildGraphShaderPair(const Engine::Graph& graph, Engine::ResourceHandle<Engine::Shader>& outVs,
+		Engine::ResourceHandle<Engine::Shader>& outPs, ShaderCompileResult& outPsResult)
 	{
-		// 그래프가 연결되어 실제로 읽힌 머티리얼에만 컴파일 결과를 적용한다. 읽기 전용 머티리얼의 셰이더는 바꾸지 않는다.
-		if (!CanEditShaderGraph() || !m_GraphReady || !HasLinkedShaderGraph()) return;
-
 		auto& build = m_ShaderGraph.ShaderBuild;
-
-		build.MaterialCurrent = false;
 		const auto primaryPass = m_Material->GetPrimaryPassType();
 		if (!SupportsGraphPass(primaryPass))
 		{
 			build.StatusKey = "MaterialEditor.GraphPassUnsupported";
 			build.Details = LOCAL("MaterialEditor.GraphPassUnsupported");
-			return;
+			return false;
 		}
 
 		// 지형 도메인: 정점 셰이더는 엔진 terrainVS(높이 변위·그림자·모션 벡터와 같은 식)를 쓰고 픽셀 셰이더만 만든다.
@@ -284,33 +285,39 @@ namespace Editor
 		{
 			build.StatusKey = "MaterialEditor.TerrainNeedsGeometry";
 			build.Details = LOCAL("MaterialEditor.TerrainNeedsGeometry");
-			return;
+			return false;
 		}
 
 		// 1. VS 및 PS HLSL 소스 코드 동시 생성
 		std::string candidateVsHlsl;
 		if (!terrainDomain)
 		{
-			auto diagVs = Engine::ShaderGraphCompiler::GenerateGBufferMaterialVS(m_ShaderGraph.Data, m_GraphRegistry, candidateVsHlsl);
+			auto diagVs = Engine::ShaderGraphCompiler::GenerateGBufferMaterialVS(graph, m_GraphRegistry, candidateVsHlsl,
+				primaryPass == Engine::ERenderPassType::ForwardTransparent ? Engine::EShaderOutputTarget::ForwardTransparent
+				: Engine::EShaderOutputTarget::GBuffer);
 			if (!diagVs.Succeeded())
 			{
 				build.StatusKey = "MaterialEditor.CompileFailed";
 				build.Details = LocalizeGraphMessage(diagVs.Message);
-				return;
+				return false;
 			}
 		}
 
 		std::string candidatePsHlsl;
-		auto diagPs = terrainDomain
-			? Engine::ShaderGraphCompiler::GenerateTerrainMaterialHlsl(m_ShaderGraph.Data, m_GraphRegistry, candidatePsHlsl)
+		// 출력 미리보기는 편집 중인 그래프의 G-Buffer 패스에서만 쓴다(CanPreviewCustomOutput).
+		const bool aovPreview = m_AovPreviewNode != 0 && &graph == &m_ShaderGraph.Data && CanPreviewCustomOutput();
+		auto diagPs = aovPreview
+			? Engine::ShaderGraphCompiler::GenerateAovPreviewHlsl(graph, m_GraphRegistry, m_AovPreviewNode, candidatePsHlsl)
+			: terrainDomain
+			? Engine::ShaderGraphCompiler::GenerateTerrainMaterialHlsl(graph, m_GraphRegistry, candidatePsHlsl)
 			: (primaryPass == Engine::ERenderPassType::ForwardTransparent)
-			? Engine::ShaderGraphCompiler::GenerateForwardTransparentMaterialHlsl(m_ShaderGraph.Data, m_GraphRegistry, candidatePsHlsl)
-			: Engine::ShaderGraphCompiler::GenerateGBufferMaterialHlsl(m_ShaderGraph.Data, m_GraphRegistry, candidatePsHlsl);
+			? Engine::ShaderGraphCompiler::GenerateForwardTransparentMaterialHlsl(graph, m_GraphRegistry, candidatePsHlsl)
+			: Engine::ShaderGraphCompiler::GenerateGBufferMaterialHlsl(graph, m_GraphRegistry, candidatePsHlsl);
 		if (!diagPs.Succeeded())
 		{
 			build.StatusKey = "MaterialEditor.CompileFailed";
 			build.Details = LocalizeGraphMessage(diagPs.Message);
-			return;
+			return false;
 		}
 
 		try
@@ -341,7 +348,7 @@ namespace Editor
 				{
 					build.StatusKey = "MaterialEditor.CompileFailed";
 					build.Details = "[VS Compile Error] " + LocalizeShaderCompilerOutput(vsResult.ErrorMessage);
-					return;
+					return false;
 				}
 			}
 
@@ -351,7 +358,7 @@ namespace Editor
 			{
 				build.StatusKey = "MaterialEditor.CompileFailed";
 				build.Details = "[PS Compile Error] " + LocalizeShaderCompilerOutput(psResult.ErrorMessage);
-				return;
+				return false;
 			}
 
 			// 새 셰이더 쌍을 준비한 뒤에만 현재 바인딩을 교체한다.
@@ -375,22 +382,6 @@ namespace Editor
 				auto* shader = Engine::Shader::Create(&desc);
 				return shader ? rm.AddResource<Engine::Shader>(desc.Key, shader) : Engine::ResourceHandle<Engine::Shader>{};
 			};
-			auto layout = Engine::ShaderGraphCompiler::BuildMaterialBufferLayout(m_ShaderGraph.Data);
-			const auto& previousLayout = m_Material->GetBufferLayout();
-			const bool layoutChanged = layout.TotalBufferSize != previousLayout.TotalBufferSize ||
-				!std::ranges::equal(layout.Entries, previousLayout.Entries,
-					[](const auto& a, const auto& b)
-					{
-						return a.Name == b.Name && a.Type == b.Type && a.Offset == b.Offset && a.Size == b.Size;
-					});
-			std::vector<Engine::ERenderPassType> stalePasses;
-			if (layoutChanged)
-			{
-				for (const auto& pass : m_Material->GetPassShaders())
-					if (pass.passType != primaryPass && IsGraphShader(pass.vertexShader) && IsGraphShader(pass.pixelShader))
-						stalePasses.push_back(pass.passType);
-			}
-
 			auto vs = terrainDomain ? GetTerrainVertexShader() : create(vsResult, EShaderType::Vertex, L"/VS");
 			auto ps = vs.IsValid() ? create(psResult, EShaderType::Fragment, L"/PS") : Engine::ResourceHandle<Engine::Shader>{};
 			if (!vs.IsValid() || !ps.IsValid())
@@ -399,33 +390,184 @@ namespace Editor
 				if (vs.IsValid() && !terrainDomain) (void)rm.DestroyResource(vs.GetRawHandle());
 				build.StatusKey = "MaterialEditor.CompileFailed";
 				build.Details = LOCAL("MaterialEditor.GraphShaderPublishFailed");
-				return;
+				return false;
 			}
 
-			m_Material->SetPassShader(primaryPass, vs, ps);
-			for (const auto pass : stalePasses)
-				m_Material->RemovePassShader(pass);
-			m_Material->SetBufferLayout(std::move(layout));
-			auto texDescriptors = Engine::ShaderGraphCompiler::CollectTextureDescriptors(m_ShaderGraph.Data);
-			m_Material->SyncTextureBindings(texDescriptors);
-			m_Material->SetSamplerDescriptors(Engine::ShaderGraphCompiler::CollectSamplerDescriptors(m_ShaderGraph.Data));
-			m_Material->SetVertexShaderHandle(vs);
-			m_Material->SetPixelShaderHandle(ps);
-			m_LiveVertexShader = std::move(vs);
-			m_LivePixelShader = std::move(ps);
-			m_Material->IncreaseVersion();
-			m_PreviewDirtyTimer = 0.5f;
-
-			build.MaterialLastGood = std::move(psResult);
-			build.MaterialCurrent = true;
-			build.StatusKey = "MaterialEditor.CompilePassed";
-			build.Details.clear();
+			outVs = std::move(vs);
+			outPs = std::move(ps);
+			outPsResult = std::move(psResult);
+			return true;
 		}
 		catch (const std::exception& e)
 		{
 			build.StatusKey = "MaterialEditor.CompileFailed";
 			build.Details = e.what();
+			return false;
 		}
+	}
+
+	void MaterialEditor::LiveHotReloadShader()
+	{
+		// 그래프가 연결되어 실제로 읽힌 머티리얼에만 컴파일 결과를 적용한다. 읽기 전용 머티리얼의 셰이더는 바꾸지 않는다.
+		if (!CanEditShaderGraph() || !m_GraphReady || !HasLinkedShaderGraph()) return;
+
+		auto& build = m_ShaderGraph.ShaderBuild;
+		build.MaterialCurrent = false;
+		Engine::ResourceHandle<Engine::Shader> vs;
+		Engine::ResourceHandle<Engine::Shader> ps;
+		ShaderCompileResult psResult;
+		if (!BuildGraphShaderPair(m_ShaderGraph.Data, vs, ps, psResult)) return;
+
+		const auto primaryPass = m_Material->GetPrimaryPassType();
+		auto layout = Engine::ShaderGraphCompiler::BuildMaterialBufferLayout(m_ShaderGraph.Data);
+		const auto& previousLayout = m_Material->GetBufferLayout();
+		const bool layoutChanged = layout.TotalBufferSize != previousLayout.TotalBufferSize ||
+			!std::ranges::equal(layout.Entries, previousLayout.Entries,
+				[](const auto& a, const auto& b)
+				{
+					return a.Name == b.Name && a.Type == b.Type && a.Offset == b.Offset && a.Size == b.Size;
+				});
+		std::vector<Engine::ERenderPassType> stalePasses;
+		if (layoutChanged)
+		{
+			for (const auto& pass : m_Material->GetPassShaders())
+				if (pass.passType != primaryPass && IsGraphShader(pass.vertexShader) && IsGraphShader(pass.pixelShader))
+					stalePasses.push_back(pass.passType);
+		}
+
+		m_Material->SetPassShader(primaryPass, vs, ps);
+		for (const auto pass : stalePasses)
+			m_Material->RemovePassShader(pass);
+		m_Material->SetBufferLayout(std::move(layout));
+		auto texDescriptors = Engine::ShaderGraphCompiler::CollectTextureDescriptors(m_ShaderGraph.Data);
+		m_Material->SyncTextureBindings(texDescriptors);
+		m_Material->SetSamplerDescriptors(Engine::ShaderGraphCompiler::CollectSamplerDescriptors(m_ShaderGraph.Data));
+		m_Material->SetVertexShaderHandle(vs);
+		m_Material->SetPixelShaderHandle(ps);
+		m_LiveVertexShader = std::move(vs);
+		m_LivePixelShader = std::move(ps);
+		m_Material->IncreaseVersion();
+		m_PreviewDirtyTimer = 0.5f;
+
+		build.MaterialLastGood = std::move(psResult);
+		build.MaterialCurrent = true;
+		build.StatusKey = "MaterialEditor.CompilePassed";
+		// 그림자 패스만 다른 WPO를 쓰면 그림자가 표면에서 어긋난다(G5 O3). 컴파일은 성공으로 두고 상세에 경고를 남긴다.
+		const bool mismatch = Engine::ShaderGraphCompiler::HasShadowVertexMismatch(m_ShaderGraph.Data, m_GraphRegistry,
+			primaryPass == Engine::ERenderPassType::ForwardTransparent ? Engine::EShaderOutputTarget::ForwardTransparent
+			: Engine::EShaderOutputTarget::GBuffer);
+		build.Details = mismatch ? LOCAL("MaterialEditor.ShadowVertexMismatch") : std::string{};
+	}
+
+	bool MaterialEditor::CanPreviewCustomOutput() const
+	{
+		return m_Material && m_Material->GetPrimaryPassType() == Engine::ERenderPassType::Geometry && !IsTerrainDomain();
+	}
+
+	void MaterialEditor::DrawOutputPreview()
+	{
+		if (!m_GraphReady) return;
+		std::vector<const Engine::GraphNode*> outputs;
+		for (const auto& node : m_ShaderGraph.Data.GetNodes())
+			if (Engine::ShaderGraphCompiler::IsCustomOutputNode(node.Type)) outputs.push_back(&node);
+		const auto label = [](const Engine::GraphNode& node)
+		{
+			const auto name = node.InputValues.find("name");
+			const auto* text = name == node.InputValues.end() ? nullptr : std::get_if<std::string>(&name->second);
+			return fmt::format("{} ({})##{}", text && !text->empty() ? *text : std::string("AOV"), node.Type.substr(19), node.Id);
+		};
+		// 고른 노드가 지워졌으면 표면으로 되돌린다.
+		if (m_AovPreviewNode != 0 && std::ranges::none_of(outputs, [&](const auto* node) { return node->Id == m_AovPreviewNode; }))
+		{
+			m_AovPreviewNode = 0;
+			LiveHotReloadShader();
+		}
+		if (outputs.empty()) return;
+
+		ImGui::SeparatorText(LOCAL_CSTR("MaterialEditor.OutputPreview"));
+		const auto* current = m_ShaderGraph.Data.FindNode(m_AovPreviewNode);
+		const auto preview = current ? label(*current) : LOCAL("MaterialEditor.OutputPreviewSurface");
+		const bool canPreview = CanPreviewCustomOutput() && CanEditShaderGraph() && HasLinkedShaderGraph();
+		ImGui::BeginDisabled(!canPreview);
+		ImGui::SetNextItemWidth(-FLT_MIN);
+		if (ImGui::BeginCombo("##OutputPreview", preview.c_str()))
+		{
+			Engine::GraphNodeId picked = m_AovPreviewNode;
+			if (ImGui::Selectable(LOCAL_CSTR("MaterialEditor.OutputPreviewSurface"), m_AovPreviewNode == 0)) picked = 0;
+			for (const auto* node : outputs)
+				if (ImGui::Selectable(label(*node).c_str(), node->Id == m_AovPreviewNode)) picked = node->Id;
+			ImGui::EndCombo();
+			if (picked != m_AovPreviewNode)
+			{
+				m_AovPreviewNode = picked;
+				LiveHotReloadShader();
+			}
+		}
+		ImGui::EndDisabled();
+		if (!canPreview && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+			ImGui::SetTooltip("%s", LOCAL_CSTR("MaterialEditor.OutputPreviewUnsupported"));
+	}
+
+	const Engine::GraphVariable* MaterialEditor::FindStaticParameter(const std::string& name) const
+	{
+		const auto* variable = m_GraphReady ? m_ShaderGraph.Data.FindVariable(name) : (m_InheritedGraph ? m_InheritedGraph->FindVariable(name) : nullptr);
+		return variable && variable->Static ? variable : nullptr;
+	}
+
+	void MaterialEditor::RefreshInstanceStaticVariant()
+	{
+		// 인스턴스가 정적 값을 원본과 다르게 덮어쓰면 그 조합으로 원본 그래프를 다시 컴파일해 인스턴스 셰이더로 쓴다(G4b).
+		auto* instance = dynamic_cast<Engine::MaterialInstance*>(m_Material);
+		if (!instance || m_IsReadOnly || !m_InheritedGraph) return;
+
+		auto graph = *m_InheritedGraph;
+		bool customCombination = false;
+		for (const auto& variable : m_InheritedGraph->GetVariables())
+		{
+			const auto parameter = instance->GetParameters().find(variable.Name);
+			if (!variable.Static || parameter == instance->GetParameters().end() || parameter->second.data.empty()) continue;
+			const bool value = *reinterpret_cast<const bool*>(parameter->second.data.data());
+			if (std::holds_alternative<bool>(variable.DefaultValue) && value == std::get<bool>(variable.DefaultValue)) continue;
+			(void)graph.SetVariableDefault(variable.Name, value);
+			customCombination = true;
+		}
+
+		const auto primaryPass = instance->GetPrimaryPassType();
+		if (!customCombination)
+		{
+			// 원본과 같은 조합이면 인스턴스 셰이더를 지워 원본 셰이더를 쓴다. 그래프로 만든 셰이더만 지운다.
+			const auto& passes = instance->GetPassShaders();
+			const auto own = std::find_if(passes.begin(), passes.end(), [&](const auto& pass) { return pass.passType == primaryPass; });
+			if (own != passes.end() && IsGraphShader(own->pixelShader))
+			{
+				instance->RemovePassShader(primaryPass);
+				instance->SetVertexShaderHandle({});
+				instance->SetPixelShaderHandle({});
+				instance->SetSamplerDescriptors({});
+				instance->IncreaseVersion();
+				m_PreviewDirtyTimer = 0.2f;
+			}
+			return;
+		}
+
+		Engine::ResourceHandle<Engine::Shader> vs;
+		Engine::ResourceHandle<Engine::Shader> ps;
+		ShaderCompileResult psResult;
+		if (!BuildGraphShaderPair(graph, vs, ps, psResult))
+		{
+			NotificationManager::Get().AddNotification(GetDisplayName(),
+				LOCAL_FMT("MaterialEditor.StaticVariantFailed", m_ShaderGraph.ShaderBuild.Details), ELogLevel::Error);
+			return;
+		}
+		// 버퍼 레이아웃·텍스처는 정적 값과 무관해 원본 것을 그대로 쓰고, 샘플러만 인스턴스 셰이더 기준으로 둔다.
+		instance->SetPassShader(primaryPass, vs, ps);
+		instance->SetVertexShaderHandle(vs);
+		instance->SetPixelShaderHandle(ps);
+		instance->SetSamplerDescriptors(Engine::ShaderGraphCompiler::CollectSamplerDescriptors(graph));
+		m_LiveVertexShader = std::move(vs);
+		m_LivePixelShader = std::move(ps);
+		instance->IncreaseVersion();
+		m_PreviewDirtyTimer = 0.5f;
 	}
 
 	void MaterialEditor::CreateRuntimeMaterial()

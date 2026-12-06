@@ -8,7 +8,8 @@ namespace
 {
 	bool IsGraphNodeFormat(std::string_view key)
 	{
-		return key.starts_with("NODE_REFLECTED_PROPERTY_") || key.starts_with("NODE_VARIABLE_");
+		return key.starts_with("NODE_REFLECTED_PROPERTY_") || key.starts_with("NODE_VARIABLE_") ||
+			key.starts_with("NODE_CUSTOM_FUNCTION") || key.starts_with("NODE_SUBGRAPH_INPUT") || key.starts_with("NODE_SUBGRAPH_CALL");
 	}
 }
 

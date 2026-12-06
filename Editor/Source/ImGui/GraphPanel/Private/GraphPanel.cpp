@@ -572,7 +572,7 @@ bool GraphPanel::LoadDocument(const std::filesystem::path& path)
 bool GraphPanel::InitializeDocumentCanvas(GraphDocument& candidate)
 {
 	auto previousRegistry = m_Registry;
-	candidate.Data.RegisterVariableNodes(m_Registry);
+	candidate.Data.RegisterDocumentNodes(m_Registry);
 	const auto views = BuildDocumentViews(candidate);
 	if (!views.Succeeded())
 	{

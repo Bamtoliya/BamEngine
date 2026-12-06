@@ -469,7 +469,7 @@ void GraphSystem::OnUpdate(entt::registry& globalRegistry, const vector<Scene*>&
 				if (!graphTemplate) continue;
 
 				const auto executorStart = Clock::now();
-				graphTemplate->RegisterVariableNodes(m_Registry);
+				graphTemplate->RegisterDocumentNodes(m_Registry);
 
 				newState.loadedPath = binding.graphFile;
 #if BAM_EDITOR
@@ -685,7 +685,7 @@ void GraphSystem::ReloadReflectedNodes(const std::vector<Scene*>& activeScenes)
 			const Graph* graphTemplate = GetOrLoadGraph(binding.graphFile, &sourcePath);
 			if (!graphTemplate) continue;
 
-			graphTemplate->RegisterVariableNodes(m_Registry);
+			graphTemplate->RegisterDocumentNodes(m_Registry);
 
 			// 기존 런타임 변수 값 및 실행 상태 보존
 			auto oldVariables = runtime.executor.GetVariables();

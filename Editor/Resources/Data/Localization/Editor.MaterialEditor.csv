@@ -149,3 +149,53 @@ MaterialEditor,Quad,Quad,사각형 (Quad)
 MaterialEditor,CreateInstance,Create Instance,인스턴스 생성
 MaterialEditor,CreateInstanceFailed,Failed to create material instance.,머티리얼 인스턴스 생성에 실패했습니다.
 MaterialEditor,SlotPreset,Slot Preset,슬롯 프리셋
+MaterialEditor,CustomFunctions,Custom HLSL Functions,커스텀 HLSL 함수
+MaterialEditor,AddCustomFunction,Add Function,함수 추가
+MaterialEditor,CustomFunctionsEmpty,No custom functions. Add one to use HLSL code as a graph node.,커스텀 함수가 없습니다. 함수를 추가하면 HLSL 코드를 그래프 노드로 쓸 수 있습니다.
+MaterialEditor,CustomFunctionActions,Custom Function Actions,커스텀 함수 동작
+MaterialEditor,EditCustomFunction,Edit Function,함수 편집
+MaterialEditor,DeleteCustomFunction,Delete Function,함수 삭제
+MaterialEditor,DeleteCustomFunctionTitle,Delete Custom Function,커스텀 함수 삭제
+MaterialEditor,DeleteCustomFunctionMessage,Delete custom function '{}' and all of its nodes in this graph?,커스텀 함수 '{}'와 이 그래프에서 그 함수를 쓰는 노드를 모두 삭제할까요?
+MaterialEditor,CustomFunctionEditTitle,Custom HLSL Function,커스텀 HLSL 함수
+MaterialEditor,CustomFunctionName,Name,이름
+MaterialEditor,CustomFunctionNameHint,HLSL identifier,HLSL 식별자
+MaterialEditor,CustomFunctionOutput,Output Type,출력 타입
+MaterialEditor,CustomFunctionInputs,Inputs,입력
+MaterialEditor,CustomFunctionInputNameHint,Input name,입력 이름
+MaterialEditor,RemoveCustomFunctionInput,Remove Input,입력 제거
+MaterialEditor,AddCustomFunctionInput,Add Input,입력 추가
+MaterialEditor,CustomFunctionCode,Code,코드
+MaterialEditor,CustomFunctionCodeHelp,Function body. Use input names directly and return the output type.,함수 본문입니다. 입력 이름을 그대로 쓰고 출력 타입 값을 return 하세요.
+MaterialEditor,CustomFunctionNodeSummary,Custom HLSL function: {},커스텀 HLSL 함수: {}
+MaterialEditor,TypeStaticBool,Static Bool,정적 Bool
+MaterialEditor,StaticParameter,Static (recompiles when changed),정적 (바꾸면 다시 컴파일)
+MaterialEditor,StaticVariantFailed,Failed to compile the static switch combination for this instance: {},이 인스턴스의 정적 스위치 조합을 컴파일하지 못했습니다: {}
+MaterialEditor,Subgraphs,Subgraphs,서브그래프
+MaterialEditor,SubgraphInterface,This graph as a subgraph,이 그래프를 서브그래프로 쓸 때
+MaterialEditor,SubgraphInterfaceEmpty,No outputs. Add outputs to let other graphs call this graph as a subgraph.,출력이 없습니다. 출력을 추가하면 다른 그래프가 이 그래프를 서브그래프로 호출할 수 있습니다.
+MaterialEditor,EditSubgraphInterface,Edit Inputs and Outputs,입력·출력 편집
+MaterialEditor,SubgraphInterfaceTitle,Subgraph Inputs and Outputs,서브그래프 입력·출력
+MaterialEditor,SubgraphInterfaceHelp,Inputs become Input nodes in this graph and outputs become pins of the Subgraph Output node. When previewed on its own the inputs use zero.,입력은 이 그래프의 입력 노드가 되고 출력은 서브그래프 출력 노드의 핀이 됩니다. 단독으로 미리 볼 때 입력은 0입니다.
+MaterialEditor,SubgraphInputs,Inputs,입력
+MaterialEditor,SubgraphOutputs,Outputs,출력
+MaterialEditor,AddSubgraphPin,Add,추가
+MaterialEditor,RemoveSubgraphPin,Remove,제거
+MaterialEditor,SubgraphReferences,Called subgraphs,호출하는 서브그래프
+MaterialEditor,SubgraphReferencesEmpty,No subgraphs. Pick a shader graph file with outputs to add one.,서브그래프가 없습니다. 출력이 있는 셰이더 그래프 파일을 골라 추가하세요.
+MaterialEditor,SubgraphNoOutputs,The selected graph has no subgraph outputs.,고른 그래프에 서브그래프 출력이 없습니다.
+MaterialEditor,SubgraphMissing,File not loaded,파일을 읽지 못함
+MaterialEditor,SubgraphChanged,Inputs or outputs changed. Refresh,입력·출력이 바뀜. 새로 고치세요
+MaterialEditor,SubgraphActions,Subgraph Actions,서브그래프 동작
+MaterialEditor,RefreshSubgraph,Refresh,새로 고침
+MaterialEditor,RemoveSubgraph,Remove Subgraph,서브그래프 제거
+MaterialEditor,RemoveSubgraphTitle,Remove Subgraph,서브그래프 제거
+MaterialEditor,RemoveSubgraphMessage,Remove subgraph '{}' and all of its call nodes in this graph?,서브그래프 '{}'와 이 그래프의 호출 노드를 모두 제거할까요?
+MaterialEditor,OutputTargetAll,All Passes,모든 패스
+MaterialEditor,OutputTargetGBuffer,G-Buffer,G-Buffer
+MaterialEditor,OutputTargetForwardTransparent,Forward Transparent,반투명(포워드)
+MaterialEditor,OutputTargetShadowDepth,Shadow Depth,그림자 깊이
+MaterialEditor,ShadowVertexMismatch,The shadow pass uses a different world position offset than this pass. Shadows will not line up with the surface.,그림자 패스가 이 패스와 다른 월드 위치 오프셋을 씁니다. 그림자가 표면과 어긋납니다.
+MaterialEditor,OutputPreview,Output Preview,출력 미리보기
+MaterialEditor,OutputPreviewSurface,Surface (Default),표면 (기본)
+MaterialEditor,OutputPreviewUnsupported,Output preview works only for G-Buffer materials that are not terrain and whose graph is editable.,출력 미리보기는 그래프를 편집할 수 있는 지형이 아닌 G-Buffer 머티리얼에서만 됩니다.

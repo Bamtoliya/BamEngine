@@ -12,6 +12,9 @@ namespace Engine
 		std::string ShadowVertexShaderSource;
 	};
 
+	// 출력 노드의 target 핀 값(O3). 생성기는 자기 패스 대상의 활성 출력을 먼저 쓰고 없으면 All을 쓴다.
+	enum class EShaderOutputTarget : std::uint8_t { All = 0, GBuffer = 1, ForwardTransparent = 2, ShadowDepth = 3 };
+
 	class ENGINE_API ShaderGraphCompiler final
 	{
 	public:
@@ -26,11 +29,12 @@ namespace Engine
 		// TextureSample에 연결된 Shader.Sampler 노드의 고정 샘플러와 배정한 레지스터(설정이 같은 노드는 하나로 합친다).
 		[[nodiscard]] static std::vector<MaterialSamplerDescriptor> CollectSamplerDescriptors(const Graph& graph);
 
-		[[nodiscard]] static GraphDiagnostic GenerateGBufferMaterialVS(
-			const Graph& graph, const GraphRegistry& registry, std::string& outSource);
+		// target: 정점 출력을 고를 패스(반투명 머티리얼은 ForwardTransparent). 그림자 정점 셰이더는 항상 ShadowDepth 대상으로 만든다.
+		[[nodiscard]] static GraphDiagnostic GenerateGBufferMaterialVS(const Graph& graph, const GraphRegistry& registry, std::string& outSource,
+			EShaderOutputTarget target = EShaderOutputTarget::GBuffer);
 
-		[[nodiscard]] static GraphDiagnostic GenerateGBufferMaterialVS(
-			const Graph& graph, const GraphRegistry& registry, ShaderGraphCompiledVS& outCompiled);
+		[[nodiscard]] static GraphDiagnostic GenerateGBufferMaterialVS(const Graph& graph, const GraphRegistry& registry,
+			ShaderGraphCompiledVS& outCompiled, EShaderOutputTarget target = EShaderOutputTarget::GBuffer);
 
 		[[nodiscard]] static GraphDiagnostic GenerateShadowDepthMaterialVS(
 			const Graph& graph, const GraphRegistry& registry, std::string& outShadowVertexShaderSource);
@@ -46,6 +50,13 @@ namespace Engine
 
 		[[nodiscard]] static GraphDiagnostic GenerateForwardTransparentMaterialHlsl(
 			const Graph& graph, const GraphRegistry& registry, std::string& outSource);
+
+		// AOV 미리보기(O4, 에디터 전용): G-Buffer 픽셀 셰이더와 같되 고른 Shader.CustomOutput* 노드의 value를 Unlit 색으로 낸다.
+		[[nodiscard]] static GraphDiagnostic GenerateAovPreviewHlsl(const Graph& graph, const GraphRegistry& registry,
+			GraphNodeId customOutputNode, std::string& outSource);
+		[[nodiscard]] static bool IsCustomOutputNode(const std::string& type);
+		// 그림자(ShadowDepth)와 pass의 worldPositionOffset 연결이 다르면 true. 그림자가 표면에서 어긋나므로 에디터가 경고한다.
+		[[nodiscard]] static bool HasShadowVertexMismatch(const Graph& graph, const GraphRegistry& registry, EShaderOutputTarget pass);
 
 		// Terrain 도메인 픽셀 셰이더. 정점 셰이더는 엔진 terrainVS를 쓰므로(높이 변위·그림자·모션 벡터 공유) 픽셀 표면만 만든다.
 		// MaterialOutput의 정점 입력(worldPositionOffset·customUV)은 쓰지 않는다. baseColor가 연결되지 않으면 레이어 합성을 쓴다.

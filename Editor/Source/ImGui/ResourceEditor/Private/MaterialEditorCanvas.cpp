@@ -54,6 +54,11 @@ const std::vector<const char*>* MaterialEditor::GetEnumPinLabelKeys(const std::s
 		if (pin == "wrapU" || pin == "wrapV") return &wraps;
 	}
 	if (type == "Shader.TextureSample" && pin == "mode") return &modes;
+	// 출력 노드 대상 패스(Engine::EShaderOutputTarget 순서, G5 O3)
+	static const std::vector<const char*> targets = {
+		"MaterialEditor.OutputTargetAll", "MaterialEditor.OutputTargetGBuffer", "MaterialEditor.OutputTargetForwardTransparent",
+		"MaterialEditor.OutputTargetShadowDepth" };
+	if (pin == "target" && type.starts_with("Shader.") && type.ends_with("Output")) return &targets;
 	return nullptr;
 }
 
@@ -1024,8 +1029,19 @@ void MaterialEditor::BreakAllNodeLinks(Engine::GraphNodeId nodeId)
 void MaterialEditor::PrepareNodeMenu(const Engine::GraphPinReference& sourcePin)
 {
 	m_NodeCandidates = FindGraphNodeCandidates(m_ShaderGraph.Data, m_GraphRegistry, sourcePin);
-	std::erase_if(m_NodeCandidates, [](const GraphNodeCandidate& candidate)
+	std::erase_if(m_NodeCandidates, [this](const GraphNodeCandidate& candidate)
 	{
+		// 지운 커스텀 함수의 노드 정의는 레지스트리에 남으므로(GraphRegistry에 제거가 없음) 문서에 있는 함수만 보인다.
+		if (candidate.Type.starts_with("Custom."))
+			return !m_ShaderGraph.Data.FindCustomFunction(candidate.Type.substr(7));
+		// 서브그래프 노드도 레지스트리에 다른 문서 것이 남으므로 이 문서의 인터페이스·참조에 있는 것만 보인다.
+		const auto& graph = m_ShaderGraph.Data;
+		if (candidate.Type.starts_with("Subgraph.Call."))
+			return !graph.FindSubgraph(candidate.Type.substr(14));
+		if (candidate.Type.starts_with("Subgraph.Input."))
+			return std::ranges::none_of(graph.GetSubgraphInputs(), [&](const auto& pin) { return candidate.Type == Engine::Graph::SubgraphInputNodeType(pin.Name); });
+		if (candidate.Type == Engine::Graph::SubgraphOutputNodeType)
+			return graph.GetSubgraphOutputs().empty();
 		return !Engine::ShaderGraphCompiler::SupportsNode(candidate.Type);
 	});
 	m_NodeSearch[0] = '\0';

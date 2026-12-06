@@ -341,6 +341,7 @@ void MaterialEditor::ReleaseResourceDocument()
 	m_LivePixelShader.Reset();
 	m_History.Clear();
 	m_ShaderGraph = {};
+	m_InheritedGraph.reset();
 	m_GraphReady = false;
 	m_LiveCompileCooldown = 0.0f;
 	m_SelectedNode = 0;
@@ -639,8 +640,14 @@ void MaterialEditor::DrawLeftPane(float width, float height)
 			DrawShaderSettings();
 			DrawTextureBindings();
 			DrawParameters();
+			DrawOutputPreview();
+			DrawCustomFunctions();
+			DrawSubgraphs();
 		}
 		ImGui::EndChild();
+		// 노드 인스펙터에서도 열 수 있으므로 함수 목록 접힘과 무관하게 그린다.
+		DrawCustomFunctionEditor();
+		DrawSubgraphInterfaceEditor();
 	}
 	ImGui::EndChild();
 	ImGui::PopStyleVar();
@@ -1353,7 +1360,7 @@ void MaterialEditor::DrawTextureBindings()
 }
 
 bool MaterialEditor::AddGraphParameter(const std::string& name, Engine::EGraphPinType type,
-	Engine::GraphValue initial, const ImVec2* position, bool adoptExisting)
+	Engine::GraphValue initial, const ImVec2* position, bool adoptExisting, bool isStatic)
 {
 	if (!CanEditShaderGraph() || !m_GraphReady || name.empty() ||
 		name.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_") != std::string::npos)
@@ -1370,7 +1377,7 @@ bool MaterialEditor::AddGraphParameter(const std::string& name, Engine::EGraphPi
 		return false;
 
 	auto next = m_ShaderGraph.Data;
-	if (!next.AddVariable(m_GraphRegistry, { name, type, std::move(initial) }).Succeeded()) return false;
+	if (!next.AddVariable(m_GraphRegistry, { name, type, std::move(initial), isStatic }).Succeeded()) return false;
 	if (position)
 	{
 		const auto result = next.AddNode(m_GraphRegistry, "Variable.Get." + name);
@@ -1393,7 +1400,7 @@ void MaterialEditor::DrawParameters()
 
 	// 상단 컨트롤 행 1: 이름 + 타입 + [+ 추가]
 	constexpr const char* const typeKeys[] = { "EditorCommon.TypeFloat", "EditorCommon.TypeFloat2", "EditorCommon.TypeFloat3",
-		"EditorCommon.TypeFloat4", "EditorCommon.TypeInt", "EditorCommon.TypeBool" };
+		"EditorCommon.TypeFloat4", "EditorCommon.TypeInt", "EditorCommon.TypeBool", "MaterialEditor.TypeStaticBool" };
 	ImGui::SetNextItemWidth(ImGui::GetFontSize() * 7.0f);
 	ImGui::InputTextWithHint("##NewParamName", LOCAL_CSTR("MaterialEditor.ParamNameHint"), m_NewParamName, sizeof(m_NewParamName));
 	ImGui::SameLine();
@@ -1407,10 +1414,12 @@ void MaterialEditor::DrawParameters()
 		if (m_GraphReady)
 		{
 			using Type = Engine::EGraphPinType;
-			constexpr Type types[] = { Type::Float, Type::Float2, Type::Float3, Type::Float4, Type::Int, Type::Bool };
+			constexpr Type types[] = { Type::Float, Type::Float2, Type::Float3, Type::Float4, Type::Int, Type::Bool, Type::Bool };
 			const Engine::GraphValue defaults[] = { 0.0f, std::array<float, 2>{}, std::array<float, 3>{},
-				std::array<float, 4>{}, std::int64_t{ 0 }, false };
-			added = AddGraphParameter(m_NewParamName, types[m_NewParamTypeIndex], defaults[m_NewParamTypeIndex]);
+				std::array<float, 4>{}, std::int64_t{ 0 }, false, false };
+			// 마지막 항목은 정적 Bool(G4b): 셰이더에 상수로 들어가고 StaticSwitch 조건에 쓴다.
+			added = AddGraphParameter(m_NewParamName, types[m_NewParamTypeIndex], defaults[m_NewParamTypeIndex], nullptr, false,
+				m_NewParamTypeIndex == 6);
 		}
 		else
 		{
@@ -1421,7 +1430,7 @@ void MaterialEditor::DrawParameters()
 			case 2: m_Material->SetFloat3(m_NewParamName, Engine::vec3(0.0f)); break;
 			case 3: m_Material->SetFloat4(m_NewParamName, Engine::vec4(0.0f)); break;
 			case 4: m_Material->SetInt(m_NewParamName, 0); break;
-			case 5: m_Material->SetBool(m_NewParamName, false); break;
+			case 5: case 6: m_Material->SetBool(m_NewParamName, false); break; // 그래프가 없으면 정적 값이 쓰일 곳이 없다
 			}
 			m_Material->IncreaseVersion();
 			m_History.MarkEdited();
@@ -1485,6 +1494,8 @@ void MaterialEditor::DrawParameters()
 					return node && node->Type == getter;
 				}))
 					ImGui::TextDisabled("%s", LOCAL_CSTR("MaterialEditor.ParameterUnused"));
+				if (FindStaticParameter(name))
+					ImGui::TextDisabled("%s", LOCAL_CSTR("MaterialEditor.StaticParameter"));
 
 				ImGui::TableSetColumnIndex(1);
 				DrawMaterialParameterValue(name, param);
@@ -1546,6 +1557,7 @@ void MaterialEditor::DrawParameters()
 			{
 				m_Material->RemoveParameter(paramToRemove);
 				m_HiddenParameters.erase(paramToRemove);
+				if (!m_GraphReady && FindStaticParameter(paramToRemove)) RefreshInstanceStaticVariant();
 				m_Material->IncreaseVersion();
 				m_History.MarkEdited();
 				m_PreviewDirtyTimer = 0.2f;
@@ -1707,6 +1719,14 @@ void MaterialEditor::DrawMaterialParameterValue(const std::string& name, const E
 		if (ImGui::Checkbox("##val", &val))
 		{
 			m_Material->SetBool(name, val);
+			// 정적 값은 그래프 상수라 그래프 기본값을 바꾸고 다시 컴파일한다(Undo는 그래프 스냅샷으로 함께 되돌린다).
+			const auto* variable = m_GraphReady ? m_ShaderGraph.Data.FindVariable(name) : nullptr;
+			if (variable && variable->Static && CanEditShaderGraph() && m_ShaderGraph.Data.SetVariableDefault(name, val).Succeeded())
+			{
+				CommitShaderGraphEdit();
+				break;
+			}
+			if (!m_GraphReady && FindStaticParameter(name)) RefreshInstanceStaticVariant();
 			m_Material->IncreaseVersion();
 			m_History.MarkEdited();
 			m_PreviewDirtyTimer = 0.2f;
@@ -1808,6 +1828,15 @@ void MaterialEditor::DrawSelectedNodeProperties()
 	}
 
 	if (!schema) return;
+
+	if (const auto* function = node->Type.starts_with("Custom.") ? m_ShaderGraph.Data.FindCustomFunction(node->Type.substr(7)) : nullptr)
+	{
+		ImGui::TextWrapped("%s", LOCAL_FMT("MaterialEditor.CustomFunctionNodeSummary", function->Name).c_str());
+		ImGui::BeginDisabled(!CanEditShaderGraph());
+		if (ImGui::Button(LOCAL_LABEL("MaterialEditor.EditCustomFunction").c_str()))
+			OpenCustomFunctionEditor(function);
+		ImGui::EndDisabled();
+	}
 
 	if (node->Type.starts_with("Variable.Get."))
 	{
@@ -2110,7 +2139,23 @@ std::filesystem::path MaterialEditor::ResolveShaderGraphPath(const std::string& 
 void MaterialEditor::TryLoadLinkedShaderGraph()
 {
 	// 연결된 그래프를 읽기만 한다. 없는 파일을 만들거나 머티리얼 경로·셰이더를 바꾸지 않는다.
-	if (!HasLinkedShaderGraph() || HasInheritedShaderGraph()) return;
+	m_InheritedGraph.reset();
+	if (HasInheritedShaderGraph())
+	{
+		// 인스턴스: 원본 그래프를 읽어 정적 값 조합을 맞춘다(원본이 바뀐 뒤 열면 조합 셰이더를 새로 만든다).
+		Engine::Graph inherited(Engine::EGraphDomain::Shader);
+		const auto path = ResolveShaderGraphPath(m_Material->GetShaderGraphPath());
+		if (ReflectionRegistry::IsCreated() && std::filesystem::exists(path) && Engine::LoadGraphJson(path, inherited, m_GraphRegistry,
+			ReflectionRegistry::Get().GetRegistry(), ReflectionRegistry::Get().GetPropertyCodecs()).Succeeded())
+		{
+			ResolveSubgraphs(inherited);
+			inherited.RegisterDocumentNodes(m_GraphRegistry);
+			m_InheritedGraph = std::move(inherited);
+			RefreshInstanceStaticVariant();
+		}
+		return;
+	}
+	if (!HasLinkedShaderGraph()) return;
 
 	const std::string storedPath = m_Material->GetShaderGraphPath();
 	const auto targetPath = ResolveShaderGraphPath(storedPath);
@@ -2162,6 +2207,11 @@ void MaterialEditor::UnlinkShaderGraph()
 	m_SelectedLink = 0;
 	m_SelectedNodes.clear();
 	m_SelectedLinks.clear();
+}
+
+bool MaterialEditor::DrawShaderGraphPathPicker(const std::string& current, std::string& picked, bool canEdit)
+{
+	return DrawInspectorAssetPathPicker(current, picked, ShaderGraphPicker, canEdit);
 }
 
 void MaterialEditor::DrawShaderGraphLinkControls()
@@ -2262,7 +2312,10 @@ bool MaterialEditor::LoadShaderGraph(const std::filesystem::path& path)
 	}
 
 	m_ShaderGraph.Data = std::move(candidate);
-	m_ShaderGraph.Data.RegisterVariableNodes(m_GraphRegistry);
+	m_AovPreviewNode = 0;
+	ResolveSubgraphs(m_ShaderGraph.Data);
+	// 참조 문서가 등록한 Subgraph.Input·Output 정의를 이 문서 것으로 되돌린다.
+	m_ShaderGraph.Data.RegisterDocumentNodes(m_GraphRegistry);
 	m_ShaderGraph.FilePath = path;
 	m_ShaderGraph.LoadedPath = path;
 	m_GraphReady = true;
@@ -2334,6 +2387,12 @@ void MaterialEditor::SaveTarget()
 {
 	if (!CommitDocumentEdit()) return;
 	if (!m_Material || m_IsReadOnly) return;
+	// 출력 미리보기 셰이더가 머티리얼에 저장되지 않도록 표면 셰이더로 되돌린다.
+	if (m_AovPreviewNode != 0)
+	{
+		m_AovPreviewNode = 0;
+		LiveHotReloadShader();
+	}
 
 	if (!SaveShaderGraph())
 	{
@@ -2443,7 +2502,7 @@ bool MaterialEditor::ApplyDocumentSnapshot(const DocumentSnapshot& snapshot)
 	if (snapshot.HasGraph)
 	{
 		m_ShaderGraph.Data = snapshot.GraphData;
-		m_ShaderGraph.Data.RegisterVariableNodes(m_GraphRegistry);
+		m_ShaderGraph.Data.RegisterDocumentNodes(m_GraphRegistry);
 		m_ShaderGraph.FilePath = snapshot.GraphFilePath;
 		m_ShaderGraph.LoadedPath = snapshot.GraphFilePath;
 		m_GraphReady = true;
@@ -2564,6 +2623,12 @@ void MaterialEditor::SyncParametersFromGraph()
 	// 그래프에 선언된 사용자 정의 변수(GraphVariable)도 머티리얼 파라미터로 자동 노출
 	for (const auto& var : m_ShaderGraph.Data.GetVariables())
 	{
+		// 정적 값은 그래프가 원본이므로 머티리얼 쪽은 항상 그래프 값을 따른다.
+		if (var.Static && std::holds_alternative<bool>(var.DefaultValue))
+		{
+			m_Material->SetBool(var.Name, std::get<bool>(var.DefaultValue));
+			continue;
+		}
 		if (hasParam(var.Name)) continue;
 
 		if (var.Type == Engine::EGraphPinType::Float && std::holds_alternative<float>(var.DefaultValue))

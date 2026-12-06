@@ -853,6 +853,31 @@ GraphDiagnostic GraphRegistry::RegisterBuiltins()
 		{ "Shader.ViewDirection", shader, {
 			{ "direction", Direction::Output, Type::Float3, {}, {}, "PIN_DIRECTION" }
 		}, "NODE_SHADER_VIEW_DIRECTION", "CATEGORY_SHADER" },
+		// 정적 스위치(G4b): condition은 정적 Bool 변수·Core.Bool·Logic.Not·리루트 또는 상수여야 하고, 생성기는 고른 쪽 입력만 만든다.
+		{ "Shader.StaticSwitchFloat", shader, {
+			{ "condition", Direction::Input, Type::Bool, false, {}, "PIN_CONDITION" },
+			{ "true", Direction::Input, Type::Float, 0.0f, {}, "PIN_TRUE" },
+			{ "false", Direction::Input, Type::Float, 0.0f, {}, "PIN_FALSE" },
+			{ "result", Direction::Output, Type::Float, {}, {}, "PIN_RESULT" }
+		}, "NODE_SHADER_STATIC_SWITCH_FLOAT", "CATEGORY_SHADER", "TOOLTIP_SHADER_STATIC_SWITCH" },
+		{ "Shader.StaticSwitchFloat2", shader, {
+			{ "condition", Direction::Input, Type::Bool, false, {}, "PIN_CONDITION" },
+			{ "true", Direction::Input, Type::Float2, std::array<float, 2>{}, {}, "PIN_TRUE" },
+			{ "false", Direction::Input, Type::Float2, std::array<float, 2>{}, {}, "PIN_FALSE" },
+			{ "result", Direction::Output, Type::Float2, {}, {}, "PIN_RESULT" }
+		}, "NODE_SHADER_STATIC_SWITCH_FLOAT2", "CATEGORY_SHADER", "TOOLTIP_SHADER_STATIC_SWITCH" },
+		{ "Shader.StaticSwitchFloat3", shader, {
+			{ "condition", Direction::Input, Type::Bool, false, {}, "PIN_CONDITION" },
+			{ "true", Direction::Input, Type::Float3, std::array<float, 3>{}, {}, "PIN_TRUE" },
+			{ "false", Direction::Input, Type::Float3, std::array<float, 3>{}, {}, "PIN_FALSE" },
+			{ "result", Direction::Output, Type::Float3, {}, {}, "PIN_RESULT" }
+		}, "NODE_SHADER_STATIC_SWITCH_FLOAT3", "CATEGORY_SHADER", "TOOLTIP_SHADER_STATIC_SWITCH" },
+		{ "Shader.StaticSwitchFloat4", shader, {
+			{ "condition", Direction::Input, Type::Bool, false, {}, "PIN_CONDITION" },
+			{ "true", Direction::Input, Type::Float4, std::array<float, 4>{}, {}, "PIN_TRUE" },
+			{ "false", Direction::Input, Type::Float4, std::array<float, 4>{}, {}, "PIN_FALSE" },
+			{ "result", Direction::Output, Type::Float4, {}, {}, "PIN_RESULT" }
+		}, "NODE_SHADER_STATIC_SWITCH_FLOAT4", "CATEGORY_SHADER", "TOOLTIP_SHADER_STATIC_SWITCH" },
 		{ "Shader.Fresnel", shader, {
 			{ "normal", Direction::Input, Type::Float3, std::array<float, 3>{ 0.0f, 0.0f, 1.0f }, {}, "PIN_NORMAL" },
 			{ "viewDir", Direction::Input, Type::Float3, std::array<float, 3>{ 0.0f, 0.0f, 1.0f }, {}, "PIN_VIEW_DIR" },
@@ -933,7 +958,9 @@ GraphDiagnostic GraphRegistry::RegisterBuiltins()
 			{ "normal", Direction::Input, Type::Float3, std::array<float, 3>{ 0.0f, 0.0f, 1.0f }, {}, "PIN_NORMAL" },
 			{ "opacityMask", Direction::Input, Type::Float, 1.0f, {}, "PIN_OPACITY_MASK" },
 			// 같은 용도의 출력 노드가 여럿이면 active가 켜진 하나를 쓴다(ShaderGraphCompiler ValidateShaderGraph).
-			{ "active", Direction::Input, Type::Bool, true, {}, "PIN_ACTIVE_OUTPUT", true }
+			{ "active", Direction::Input, Type::Bool, true, {}, "PIN_ACTIVE_OUTPUT", true },
+			// 대상 패스(EShaderOutputTarget: 0 All, 1 GBuffer, 2 ForwardTransparent, 3 ShadowDepth, G5 O3)
+			{ "target", Direction::Input, Type::Int, std::int64_t{ 0 }, {}, "PIN_OUTPUT_TARGET", true }
 		}, "NODE_SHADER_MATERIAL_OUTPUT", "CATEGORY_SHADER" },
 		// 용도별 출력: MaterialOutput의 픽셀 핀(Surface)과 정점 핀(Vertex)을 나눈 것과 형상 변위(Displacement). 핀 이름은 서로 겹치지 않는다.
 		{ "Shader.SurfaceOutput", { EGraphDomain::Shader }, {
@@ -945,19 +972,39 @@ GraphDiagnostic GraphRegistry::RegisterBuiltins()
 			{ "emissive", Direction::Input, Type::Float3, std::array<float, 3>{ 0.0f, 0.0f, 0.0f }, {}, "PIN_EMISSIVE" },
 			{ "normal", Direction::Input, Type::Float3, std::array<float, 3>{ 0.0f, 0.0f, 1.0f }, {}, "PIN_NORMAL" },
 			{ "opacityMask", Direction::Input, Type::Float, 1.0f, {}, "PIN_OPACITY_MASK" },
-			{ "active", Direction::Input, Type::Bool, true, {}, "PIN_ACTIVE_OUTPUT", true }
+			{ "active", Direction::Input, Type::Bool, true, {}, "PIN_ACTIVE_OUTPUT", true },
+			{ "target", Direction::Input, Type::Int, std::int64_t{ 0 }, {}, "PIN_OUTPUT_TARGET", true }
 		}, "NODE_SHADER_SURFACE_OUTPUT", "CATEGORY_SHADER" },
 		{ "Shader.VertexOutput", { EGraphDomain::Shader }, {
 			{ "worldPositionOffset", Direction::Input, Type::Float3, std::array<float, 3>{ 0.0f, 0.0f, 0.0f }, {}, "PIN_WORLD_POSITION_OFFSET" },
 			{ "customUV0", Direction::Input, Type::Float2, std::array<float, 2>{ 0.0f, 0.0f }, {}, "PIN_CUSTOM_UV0" },
 			{ "customUV1", Direction::Input, Type::Float2, std::array<float, 2>{ 0.0f, 0.0f }, {}, "PIN_CUSTOM_UV1" },
-			{ "active", Direction::Input, Type::Bool, true, {}, "PIN_ACTIVE_OUTPUT", true }
+			{ "active", Direction::Input, Type::Bool, true, {}, "PIN_ACTIVE_OUTPUT", true },
+			{ "target", Direction::Input, Type::Int, std::int64_t{ 0 }, {}, "PIN_OUTPUT_TARGET", true }
 		}, "NODE_SHADER_VERTEX_OUTPUT", "CATEGORY_SHADER" },
 		// 테셀레이션 변위(m, 법선 방향). 지금은 읽는 생성기가 없다(G7 테셀레이션 실험에서 사용).
 		{ "Shader.DisplacementOutput", { EGraphDomain::Shader }, {
 			{ "displacement", Direction::Input, Type::Float, 0.0f, {}, "PIN_DISPLACEMENT" },
-			{ "active", Direction::Input, Type::Bool, true, {}, "PIN_ACTIVE_OUTPUT", true }
+			{ "active", Direction::Input, Type::Bool, true, {}, "PIN_ACTIVE_OUTPUT", true },
+			{ "target", Direction::Input, Type::Int, std::int64_t{ 0 }, {}, "PIN_OUTPUT_TARGET", true }
 		}, "NODE_SHADER_DISPLACEMENT_OUTPUT", "CATEGORY_SHADER" },
+		// 커스텀 출력(G5 O4): 이름 붙은 값. 지금은 에디터 AOV 미리보기만 읽는다(엔진 채널 연결은 G8 이후).
+		{ "Shader.CustomOutputFloat", { EGraphDomain::Shader }, {
+			{ "name", Direction::Input, Type::String, std::string{ "AOV" }, {}, "PIN_NAME", true },
+			{ "value", Direction::Input, Type::Float, 0.0f, {}, "PIN_VALUE" }
+		}, "NODE_SHADER_CUSTOM_OUTPUT_FLOAT", "CATEGORY_SHADER", "TOOLTIP_SHADER_CUSTOM_OUTPUT" },
+		{ "Shader.CustomOutputFloat2", { EGraphDomain::Shader }, {
+			{ "name", Direction::Input, Type::String, std::string{ "AOV" }, {}, "PIN_NAME", true },
+			{ "value", Direction::Input, Type::Float2, std::array<float, 2>{}, {}, "PIN_VALUE" }
+		}, "NODE_SHADER_CUSTOM_OUTPUT_FLOAT2", "CATEGORY_SHADER", "TOOLTIP_SHADER_CUSTOM_OUTPUT" },
+		{ "Shader.CustomOutputFloat3", { EGraphDomain::Shader }, {
+			{ "name", Direction::Input, Type::String, std::string{ "AOV" }, {}, "PIN_NAME", true },
+			{ "value", Direction::Input, Type::Float3, std::array<float, 3>{}, {}, "PIN_VALUE" }
+		}, "NODE_SHADER_CUSTOM_OUTPUT_FLOAT3", "CATEGORY_SHADER", "TOOLTIP_SHADER_CUSTOM_OUTPUT" },
+		{ "Shader.CustomOutputFloat4", { EGraphDomain::Shader }, {
+			{ "name", Direction::Input, Type::String, std::string{ "AOV" }, {}, "PIN_NAME", true },
+			{ "value", Direction::Input, Type::Float4, std::array<float, 4>{}, {}, "PIN_VALUE" }
+		}, "NODE_SHADER_CUSTOM_OUTPUT_FLOAT4", "CATEGORY_SHADER", "TOOLTIP_SHADER_CUSTOM_OUTPUT" },
 		{ "Event.OnTriggerEnter", logic, {
 			{ "exec", Direction::Output, Type::Execution, {}, {}, "PIN_EXEC" },
 			{ "other", Direction::Output, Type::Int, {}, {}, "PIN_OTHER" }

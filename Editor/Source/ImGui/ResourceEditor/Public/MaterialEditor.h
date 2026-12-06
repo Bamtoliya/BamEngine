@@ -137,6 +137,13 @@ public:
 
 	// 단축키 액션 핸들러 (Public)
 	void LiveHotReloadShader();
+	// 그래프로 기본 패스 셰이더 쌍을 생성·컴파일·등록한다. 실패하면 m_ShaderGraph.ShaderBuild에 이유를 남긴다.
+	bool BuildGraphShaderPair(const Engine::Graph& graph, Engine::ResourceHandle<Engine::Shader>& outVs,
+		Engine::ResourceHandle<Engine::Shader>& outPs, ShaderCompileResult& outPsResult);
+	// 정적 스위치(G4b): 편집 중 그래프 또는 인스턴스가 물려받은 그래프의 정적 변수
+	const Engine::GraphVariable* FindStaticParameter(const std::string& name) const;
+	// 인스턴스의 정적 값 조합이 원본과 다르면 그 조합으로 셰이더를 만들고, 같으면 원본 셰이더로 되돌린다.
+	void RefreshInstanceStaticVariant();
 	// 각 명령 함수가 읽기 전용·비동기 로드 상태를 직접 거른다.
 	bool CanRunCanvasCommand(GraphCommon::EGraphCanvasCommand) const override { return IsOpen(); }
 	void AlignNodes(char direction) override;
@@ -177,7 +184,25 @@ private:
 	void DrawParameters();
 	void DrawMaterialParameterValue(const std::string& name, const Engine::MaterialParameter& param);
 	bool AddGraphParameter(const std::string& name, Engine::EGraphPinType type, Engine::GraphValue initial,
-		const ImVec2* position = nullptr, bool adoptExisting = false);
+		const ImVec2* position = nullptr, bool adoptExisting = false, bool isStatic = false);
+	// 문서의 커스텀 HLSL 함수 목록·편집 창(G4a). MaterialEditorCustomFunctions.cpp
+	void DrawCustomFunctions();
+	// 출력 미리보기(G5 O4): 표면 대신 고른 커스텀 출력 값을 프리뷰에 Unlit으로 보인다. 저장 전에 표면으로 되돌린다.
+	void DrawOutputPreview();
+	bool CanPreviewCustomOutput() const;
+	void DrawCustomFunctionEditor();
+	void OpenCustomFunctionEditor(const Engine::GraphCustomFunction* existing);
+	// 커스텀 함수·서브그래프 핀에 쓰는 타입(Float~Float4, Int, Bool) 콤보
+	static bool DrawPinTypeCombo(const char* id, Engine::EGraphPinType& type);
+	// 서브그래프(G4c). MaterialEditorSubgraphs.cpp
+	static bool DrawShaderGraphPathPicker(const std::string& current, std::string& picked, bool canEdit);
+	// 그래프가 참조하는 서브그래프 문서를 파일에서 읽어 연결한다(중첩 참조 포함). 읽지 못한 참조는 컴파일 때 오류로 알린다.
+	void ResolveSubgraphs(Engine::Graph& graph, int depth = 0);
+	void AddSubgraphReference(const std::string& path);
+	void RefreshSubgraphReference(const std::string& name);
+	void DrawSubgraphs();
+	void DrawSubgraphInterfaceEditor();
+	static void DrawSubgraphPinList(const char* id, std::vector<Engine::GraphSubgraphPin>& pins);
 
 	// 중앙 패널 (셰이더 그래프 캔버스 워크스페이스)
 	void DrawCenterCanvasPane(float width, float height);
@@ -323,6 +348,20 @@ private:
 	std::string m_PendingParameterNode;
 	std::string m_ParameterToReveal;
 	std::string m_ParameterToDelete;
+	// 편집 중인 커스텀 함수 사본. 확인을 눌러 SetCustomFunction이 성공할 때만 문서에 반영한다.
+	Engine::GraphCustomFunction m_CustomFunctionDraft;
+	bool m_CustomFunctionDraftIsNew = true;
+	bool m_OpenCustomFunctionEditor = false;
+	std::string m_CustomFunctionError;
+	std::string m_CustomFunctionToDelete;
+	// 인스턴스가 물려받은 셰이더 그래프(읽기 전용). 정적 값 조합을 컴파일할 때만 쓴다.
+	std::optional<Engine::Graph> m_InheritedGraph;
+	// 서브그래프 인터페이스 편집 사본과 삭제 확인 대상
+	std::vector<Engine::GraphSubgraphPin> m_SubgraphInputsDraft;
+	std::vector<Engine::GraphSubgraphPin> m_SubgraphOutputsDraft;
+	bool m_OpenSubgraphInterfaceEditor = false;
+	std::string m_SubgraphInterfaceError;
+	std::string m_SubgraphToRemove;
 	std::unordered_set<std::string> m_HiddenParameters;
 	bool m_ShowHiddenParameters = false;
 	Engine::GraphNodeId m_EditingCommentNode = 0;
@@ -340,6 +379,7 @@ private:
 	std::uint64_t m_LastCompiledRevision = 0;
 	Engine::ResourceHandle<Engine::Shader> m_LiveVertexShader;
 	Engine::ResourceHandle<Engine::Shader> m_LivePixelShader;
+	Engine::GraphNodeId m_AovPreviewNode = 0;
 	bool m_NeedsNavigateToContent = true;
 
 	// 비동기 열기 상태

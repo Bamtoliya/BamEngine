@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstring>
 #include <iostream>
+#include <memory>
 #include <locale>
 #include <stdexcept>
 #include <initializer_list>
@@ -1187,6 +1188,337 @@ int main()
 			std::string colorSource;
 			Accept(ShaderGraphCompiler::GenerateColorHlsl(colorGraph, registry, colorSource));
 			Expect(colorSource.find("float4 Color : COLOR0;") != std::string::npos, "Color preview input lacks vertex color.");
+		}
+		// ── G4a. 커스텀 HLSL 함수(문서 정의) ──
+		{
+			GraphRegistry documentRegistry = registry;
+			Graph customGraph{ EGraphDomain::Shader };
+			GraphCustomFunction tint{ "Tint", { { "color", EGraphPinType::Float4 }, { "amount", EGraphPinType::Float } },
+				EGraphPinType::Float4, "return color * amount;" };
+			Accept(customGraph.SetCustomFunction(documentRegistry, tint));
+			Accept(customGraph.SetCustomFunction(documentRegistry, { "Unused", {}, EGraphPinType::Float, "return 0.0f;" }));
+			const auto out = Add(customGraph, documentRegistry, "Shader.MaterialOutput");
+			const auto custom = Add(customGraph, documentRegistry, "Custom.Tint");
+			const auto constant = Add(customGraph, documentRegistry, "Core.Float4");
+			Accept(customGraph.SetInputValue(documentRegistry, { constant, "value" }, std::array<float, 4>{ 1.0f, 0.5f, 0.25f, 1.0f }));
+			Accept(customGraph.Connect(documentRegistry, { constant, "result" }, { custom, "color" }));
+			Accept(customGraph.SetInputValue(documentRegistry, { custom, "amount" }, 2.0f));
+			Accept(customGraph.Connect(documentRegistry, { custom, "result" }, { out, "baseColor" }));
+
+			std::string customSource;
+			Accept(ShaderGraphCompiler::GenerateGBufferMaterialHlsl(customGraph, documentRegistry, customSource));
+			const auto definition = customSource.find("float4 GraphCustom_Tint(float4 color, float amount)\n{\nreturn color * amount;\n}\n");
+			Expect(definition != std::string::npos && customSource.find("GraphCustom_Tint(", definition + 1) != std::string::npos,
+				"A custom function must be defined once and called from the output expression.");
+			Expect(customSource.find("GraphCustom_Unused") == std::string::npos, "A custom function without nodes must not be emitted.");
+
+			// 잘못된 정의는 문서를 바꾸지 않고 거부한다.
+			const auto rejects = [&](GraphCustomFunction function, const char* message)
+			{
+				const auto before = customGraph.GetRevision();
+				Expect(!customGraph.SetCustomFunction(documentRegistry, std::move(function)).Succeeded() && customGraph.GetRevision() == before, message);
+			};
+			rejects({ "1Bad", {}, EGraphPinType::Float, "return 0.0f;" }, "A function name must be an HLSL identifier.");
+			rejects({ "Dup", { { "a", EGraphPinType::Float }, { "a", EGraphPinType::Float } }, EGraphPinType::Float, "return a;" },
+				"Duplicate input names must be rejected.");
+			rejects({ "Res", { { "result", EGraphPinType::Float } }, EGraphPinType::Float, "return result;" },
+				"An input named result would clash with the output pin.");
+			rejects({ "Exec", {}, EGraphPinType::Execution, "return 0;" }, "Execution output must be rejected.");
+			rejects({ "Brace", {}, EGraphPinType::Float, "return 0.0f; } float Escape() { return 1.0f;" }, "Unbalanced braces must be rejected.");
+			Graph logicGraph{ EGraphDomain::Logic };
+			Expect(!logicGraph.SetCustomFunction(documentRegistry, tint).Succeeded(), "Custom HLSL functions are shader-only.");
+
+			// 저장·불러오기: 기본 레지스트리만으로 문서 노드를 복원한다.
+			Graph reloaded{ EGraphDomain::Shader };
+			Accept(reloaded.ImportData(registry, customGraph.ExportData()));
+			Expect(reloaded.FindCustomFunction("Tint") && reloaded.FindCustomFunction("Tint")->Code == tint.Code &&
+				reloaded.FindCustomFunction("Tint")->Inputs.size() == 2, "Custom functions must survive export/import.");
+
+			// 입력을 지우면 그 핀의 연결이 정리되고 새 서명으로 생성된다.
+			tint.Inputs.erase(tint.Inputs.begin());
+			tint.Code = "return float4(amount, amount, amount, 1.0f);";
+			Accept(customGraph.SetCustomFunction(documentRegistry, tint));
+			const auto links = customGraph.GetLinks();
+			Expect(std::none_of(links.begin(), links.end(), [&](const GraphLink& link) { return link.To.Node == custom && link.To.Pin == "color"; }),
+				"Links to a removed custom input must be dropped.");
+			Accept(ShaderGraphCompiler::GenerateGBufferMaterialHlsl(customGraph, documentRegistry, customSource));
+			Expect(customSource.find("float4 GraphCustom_Tint(float amount)") != std::string::npos, "An updated custom function must use its new signature.");
+
+			// 함수를 지우면 그 노드와 연결도 지운다.
+			Accept(customGraph.RemoveCustomFunction("Tint"));
+			Expect(!customGraph.FindNode(custom) && !customGraph.FindCustomFunction("Tint"), "Removing a custom function must remove its nodes.");
+			Accept(ShaderGraphCompiler::GenerateGBufferMaterialHlsl(customGraph, documentRegistry, customSource));
+		}
+
+		// ── G4b. 정적 스위치(정적 Bool 매개변수) ──
+		{
+			GraphRegistry documentRegistry = registry;
+			Graph staticGraph{ EGraphDomain::Shader };
+			Accept(staticGraph.AddVariable(documentRegistry, { "UseTint", EGraphPinType::Bool, true, true }));
+			Accept(staticGraph.AddVariable(documentRegistry, { "Gloss", EGraphPinType::Float, 0.5f }));
+			const auto out = Add(staticGraph, documentRegistry, "Shader.MaterialOutput");
+			const auto staticSwitch = Add(staticGraph, documentRegistry, "Shader.StaticSwitchFloat4");
+			const auto useTint = Add(staticGraph, documentRegistry, "Variable.Get.UseTint");
+			Accept(staticGraph.Connect(documentRegistry, { useTint, "value" }, { staticSwitch, "condition" }));
+			Accept(staticGraph.SetInputValue(documentRegistry, { staticSwitch, "true" }, std::array<float, 4>{ 0.25f, 0.25f, 0.25f, 1.0f }));
+			Accept(staticGraph.SetInputValue(documentRegistry, { staticSwitch, "false" }, std::array<float, 4>{ 0.75f, 0.75f, 0.75f, 1.0f }));
+			Accept(staticGraph.Connect(documentRegistry, { staticSwitch, "result" }, { out, "baseColor" }));
+
+			std::string staticSource;
+			Accept(ShaderGraphCompiler::GenerateGBufferMaterialHlsl(staticGraph, documentRegistry, staticSource));
+			Expect(staticSource.find("0.25") != std::string::npos && staticSource.find("0.75") == std::string::npos,
+				"A static switch must emit only the chosen input.");
+			const auto layout = ShaderGraphCompiler::BuildMaterialBufferLayout(staticGraph);
+			Expect(std::none_of(layout.Entries.begin(), layout.Entries.end(), [](const auto& entry) { return entry.Name == "UseTint"; }) &&
+				std::any_of(layout.Entries.begin(), layout.Entries.end(), [](const auto& entry) { return entry.Name == "Gloss"; }),
+				"Static parameters must not occupy the material constant buffer.");
+
+			// 값을 바꾸면 다른 조합이 생성된다(인스턴스 조합도 사본에 같은 방식으로 적용).
+			Accept(staticGraph.SetVariableDefault("UseTint", false));
+			Accept(ShaderGraphCompiler::GenerateGBufferMaterialHlsl(staticGraph, documentRegistry, staticSource));
+			Expect(staticSource.find("0.75") != std::string::npos && staticSource.find("0.25") == std::string::npos,
+				"Changing a static value must switch the generated input.");
+			Expect(!staticGraph.SetVariableDefault("UseTint", 1.0f).Succeeded(), "A static value must keep its Bool type.");
+
+			// 저장·불러오기에서 Static이 유지된다.
+			Graph reloaded{ EGraphDomain::Shader };
+			Accept(reloaded.ImportData(registry, staticGraph.ExportData()));
+			Expect(reloaded.FindVariable("UseTint") && reloaded.FindVariable("UseTint")->Static && !reloaded.FindVariable("Gloss")->Static,
+				"Static flags must survive export/import.");
+
+			// 정적 변수는 셰이더 그래프의 Bool만 허용한다.
+			Expect(!staticGraph.AddVariable(documentRegistry, { "StaticFloat", EGraphPinType::Float, 0.0f, true }).Succeeded(),
+				"A static Float parameter must be rejected.");
+			Graph logicGraph{ EGraphDomain::Logic };
+			Expect(!logicGraph.AddVariable(documentRegistry, { "LogicStatic", EGraphPinType::Bool, false, true }).Succeeded(),
+				"Static parameters are shader-only.");
+
+			// 동적 Bool 조건은 컴파일 시 값을 알 수 없으므로 거부한다.
+			Graph dynamicGraph{ EGraphDomain::Shader };
+			Accept(dynamicGraph.AddVariable(documentRegistry, { "Dynamic", EGraphPinType::Bool, true }));
+			const auto dynamicOut = Add(dynamicGraph, documentRegistry, "Shader.MaterialOutput");
+			const auto dynamicSwitch = Add(dynamicGraph, documentRegistry, "Shader.StaticSwitchFloat4");
+			const auto dynamicGet = Add(dynamicGraph, documentRegistry, "Variable.Get.Dynamic");
+			const auto dynamicLink = dynamicGraph.Connect(documentRegistry, { dynamicGet, "value" }, { dynamicSwitch, "condition" });
+			Accept(dynamicLink);
+			Accept(dynamicGraph.Connect(documentRegistry, { dynamicSwitch, "result" }, { dynamicOut, "baseColor" }));
+			const auto dynamicResult = ShaderGraphCompiler::GenerateGBufferMaterialHlsl(dynamicGraph, documentRegistry, staticSource);
+			Expect(!dynamicResult.Succeeded() && dynamicResult.Message == "GRAPH_ERROR_STATIC_SWITCH_NOT_CONSTANT",
+				"A non-static switch condition must be rejected.");
+
+			// Logic.Not을 거친 정적 조건은 반전된다.
+			const auto notNode = Add(dynamicGraph, documentRegistry, "Logic.Not");
+			const auto constant = Add(dynamicGraph, documentRegistry, "Core.Bool");
+			Accept(dynamicGraph.Disconnect(dynamicLink.Link));
+			Accept(dynamicGraph.Connect(documentRegistry, { constant, "result" }, { notNode, "value" }));
+			Accept(dynamicGraph.Connect(documentRegistry, { notNode, "result" }, { dynamicSwitch, "condition" }));
+			Accept(dynamicGraph.SetInputValue(documentRegistry, { dynamicSwitch, "true" }, std::array<float, 4>{ 0.25f, 0.25f, 0.25f, 1.0f }));
+			Accept(dynamicGraph.SetInputValue(documentRegistry, { dynamicSwitch, "false" }, std::array<float, 4>{ 0.75f, 0.75f, 0.75f, 1.0f }));
+			Accept(ShaderGraphCompiler::GenerateGBufferMaterialHlsl(dynamicGraph, documentRegistry, staticSource));
+			Expect(staticSource.find("0.25") != std::string::npos && staticSource.find("0.75") == std::string::npos,
+				"Not(false) must choose the true input.");
+		}
+
+		// ── G4c. 서브그래프(문서 인터페이스·인라인 펼침) ──
+		{
+			GraphRegistry documentRegistry = registry;
+			const auto float4 = [](float v) { return std::array<float, 4>{ v, v, v, 1.0f }; };
+
+			// 서브그래프: color = tint * 0.4375, 그리고 슬롯 3 텍스처를 곱한다.
+			Graph sub{ EGraphDomain::Shader };
+			Accept(sub.SetSubgraphInterface(documentRegistry, { { "tint", EGraphPinType::Float4, float4(0.1875f) } },
+				{ { "color", EGraphPinType::Float4, float4(0.0f) } }));
+			const auto subInput = Add(sub, documentRegistry, "Subgraph.Input.tint");
+			const auto subMul = Add(sub, documentRegistry, "Math.MultiplyFloat4");
+			const auto subMul2 = Add(sub, documentRegistry, "Math.MultiplyFloat4");
+			const auto subConst = Add(sub, documentRegistry, "Core.Float4");
+			const auto subTexture = Add(sub, documentRegistry, "Shader.TextureSample");
+			const auto subOutput = Add(sub, documentRegistry, "Subgraph.Output");
+			Accept(sub.SetInputValue(documentRegistry, { subConst, "value" }, float4(0.4375f)));
+			Accept(sub.SetInputValue(documentRegistry, { subTexture, "slot" }, std::int64_t{ 3 }));
+			Accept(sub.Connect(documentRegistry, { subInput, "value" }, { subMul, "a" }));
+			Accept(sub.Connect(documentRegistry, { subConst, "result" }, { subMul, "b" }));
+			Accept(sub.Connect(documentRegistry, { subMul, "result" }, { subMul2, "a" }));
+			Accept(sub.Connect(documentRegistry, { subTexture, "rgba" }, { subMul2, "b" }));
+			Accept(sub.Connect(documentRegistry, { subMul2, "result" }, { subOutput, "color" }));
+
+			// 호출하는 그래프: Tinted(tint = 0.3125) → baseColor
+			Graph parent{ EGraphDomain::Shader };
+			const GraphSubgraphReference reference{ "Tinted", "Graphs/Tinted.bamgraph.json",
+				{ sub.GetSubgraphInputs().begin(), sub.GetSubgraphInputs().end() }, { sub.GetSubgraphOutputs().begin(), sub.GetSubgraphOutputs().end() } };
+			Accept(parent.SetSubgraphReference(documentRegistry, reference));
+			const auto out = Add(parent, documentRegistry, "Shader.MaterialOutput");
+			const auto call = Add(parent, documentRegistry, "Subgraph.Call.Tinted");
+			const auto tint = Add(parent, documentRegistry, "Core.Float4");
+			Accept(parent.SetInputValue(documentRegistry, { tint, "value" }, float4(0.3125f)));
+			Accept(parent.Connect(documentRegistry, { tint, "result" }, { call, "tint" }));
+			Accept(parent.Connect(documentRegistry, { call, "color" }, { out, "baseColor" }));
+
+			std::string subgraphSource;
+			const auto notLoaded = ShaderGraphCompiler::GenerateGBufferMaterialHlsl(parent, documentRegistry, subgraphSource);
+			Expect(!notLoaded.Succeeded() && notLoaded.Message.starts_with("GRAPH_ERROR_SUBGRAPH_NOT_LOADED"),
+				"A call without a loaded subgraph must be rejected.");
+
+			parent.SetResolvedSubgraph("Tinted", std::make_shared<const Graph>(sub));
+			Accept(ShaderGraphCompiler::GenerateGBufferMaterialHlsl(parent, documentRegistry, subgraphSource));
+			Expect(subgraphSource.find("0.3125") != std::string::npos && subgraphSource.find("0.4375") != std::string::npos &&
+				subgraphSource.find("0.1875") == std::string::npos && subgraphSource.find("SampleGraphTexture3(") != std::string::npos,
+				"A subgraph call must inline the subgraph with the caller's input.");
+			const auto descriptors = ShaderGraphCompiler::CollectTextureDescriptors(parent);
+			Expect(std::any_of(descriptors.begin(), descriptors.end(), [](const auto& descriptor) { return descriptor.Slot == 3; }),
+				"Texture slots used inside a subgraph must be collected for the caller.");
+			Expect(parent.FindNode(call) != nullptr, "Expanding must not change the caller document.");
+
+			// 연결 없는 호출 입력은 호출 노드 값(없으면 참조 기본값)을 쓴다.
+			Accept(parent.Disconnect(parent.GetLinks().front().Id));
+			Accept(ShaderGraphCompiler::GenerateGBufferMaterialHlsl(parent, documentRegistry, subgraphSource));
+			Expect(subgraphSource.find("0.1875") != std::string::npos, "An unlinked call input must use the reference default.");
+
+			// 서브그래프 단독 미리보기: 입력은 기본값이다.
+			Graph preview = sub;
+			const auto previewOut = Add(preview, documentRegistry, "Shader.MaterialOutput");
+			Accept(preview.Connect(documentRegistry, { subInput, "value" }, { previewOut, "baseColor" }));
+			Accept(ShaderGraphCompiler::GenerateGBufferMaterialHlsl(preview, documentRegistry, subgraphSource));
+			Expect(subgraphSource.find("0.1875") != std::string::npos, "A standalone subgraph must use its input defaults.");
+
+			// 인터페이스가 바뀌면 참조를 새로 고칠 때까지 펼치지 않는다.
+			Graph changed = sub;
+			Accept(changed.SetSubgraphInterface(documentRegistry, { { "tint", EGraphPinType::Float4, float4(0.1875f) } },
+				{ { "color", EGraphPinType::Float4, float4(0.0f) }, { "alpha", EGraphPinType::Float, 1.0f } }));
+			parent.SetResolvedSubgraph("Tinted", std::make_shared<const Graph>(changed));
+			const auto stale = ShaderGraphCompiler::GenerateGBufferMaterialHlsl(parent, documentRegistry, subgraphSource);
+			Expect(!stale.Succeeded() && stale.Message.starts_with("GRAPH_ERROR_SUBGRAPH_INTERFACE_CHANGED"),
+				"A changed subgraph interface must be rejected until the reference is refreshed.");
+			parent.SetResolvedSubgraph("Tinted", std::make_shared<const Graph>(sub));
+
+			// 서브그래프의 매개변수는 거부한다.
+			Graph withVariable = sub;
+			Accept(withVariable.AddVariable(documentRegistry, { "Gloss", EGraphPinType::Float, 0.5f }));
+			parent.SetResolvedSubgraph("Tinted", std::make_shared<const Graph>(withVariable));
+			const auto variableResult = ShaderGraphCompiler::GenerateGBufferMaterialHlsl(parent, documentRegistry, subgraphSource);
+			Expect(!variableResult.Succeeded() && variableResult.Message.starts_with("GRAPH_ERROR_SUBGRAPH_VARIABLES_UNSUPPORTED"),
+				"Subgraph parameters must be rejected.");
+			parent.SetResolvedSubgraph("Tinted", std::make_shared<const Graph>(sub));
+
+			// 순환 참조: A → B → A
+			const GraphSubgraphPin value{ "v", EGraphPinType::Float, 0.0f };
+			const auto makeCycleGraph = [&](const char* callee, const char* path)
+			{
+				auto graph = std::make_shared<Graph>(EGraphDomain::Shader);
+				Accept(graph->SetSubgraphInterface(documentRegistry, {}, { value }));
+				Accept(graph->SetSubgraphReference(documentRegistry, { callee, path, {}, { value } }));
+				const auto calleeNode = Add(*graph, documentRegistry, ("Subgraph.Call." + std::string(callee)).c_str());
+				const auto output = Add(*graph, documentRegistry, "Subgraph.Output");
+				Accept(graph->Connect(documentRegistry, { calleeNode, "v" }, { output, "v" }));
+				return graph;
+			};
+			const auto cycleA = makeCycleGraph("B", "Graphs/B.bamgraph.json");
+			const auto cycleB = makeCycleGraph("A", "Graphs/A.bamgraph.json");
+			cycleA->SetResolvedSubgraph("B", cycleB);
+			cycleB->SetResolvedSubgraph("A", cycleA);
+			Graph cycleParent{ EGraphDomain::Shader };
+			Accept(cycleParent.SetSubgraphReference(documentRegistry, { "A", "Graphs/A.bamgraph.json", {}, { value } }));
+			cycleParent.SetResolvedSubgraph("A", cycleA);
+			const auto cycleCall = Add(cycleParent, documentRegistry, "Subgraph.Call.A");
+			Graph cycleExpanded{ EGraphDomain::Shader };
+			const auto cycle = cycleParent.ExpandSubgraphs(cycleExpanded);
+			Expect(!cycle.Succeeded() && cycle.Node == cycleCall && cycle.Message.starts_with("GRAPH_ERROR_SUBGRAPH_CYCLE"),
+				"Cyclic subgraph references must be rejected.");
+			cycleA->SetResolvedSubgraph("B", nullptr); // 테스트 끝에 shared_ptr 순환을 끊는다
+
+			// 저장·불러오기: 인터페이스와 참조가 남고, 읽어 둔 문서는 저장하지 않는다.
+			Graph reloaded{ EGraphDomain::Shader };
+			Accept(reloaded.ImportData(registry, parent.ExportData()));
+			Expect(reloaded.FindSubgraph("Tinted") && reloaded.FindSubgraph("Tinted")->Path == reference.Path &&
+				!reloaded.FindResolvedSubgraph("Tinted"), "Subgraph references must survive export/import without the loaded document.");
+			Graph reloadedSub{ EGraphDomain::Shader };
+			Accept(reloadedSub.ImportData(registry, sub.ExportData()));
+			Expect(reloadedSub.GetSubgraphInputs().size() == 1 && reloadedSub.GetSubgraphOutputs().size() == 1,
+				"A subgraph interface must survive export/import.");
+
+			// 입력을 지우면 그 입력 노드도 지운다. 로직 그래프는 서브그래프를 쓰지 않는다.
+			Accept(sub.SetSubgraphInterface(documentRegistry, {}, { { "color", EGraphPinType::Float4, float4(0.0f) } }));
+			Expect(!sub.FindNode(subInput), "Removing a subgraph input must remove its input node.");
+			Expect(!sub.SetSubgraphInterface(documentRegistry, { { "color", EGraphPinType::Float, 0.0f } },
+				{ { "color", EGraphPinType::Float4, float4(0.0f) } }).Succeeded(), "Input and output names must be unique together.");
+			Graph logicGraph{ EGraphDomain::Logic };
+			Expect(!logicGraph.SetSubgraphReference(documentRegistry, reference).Succeeded(), "Subgraphs are shader-only.");
+
+			// 참조를 지우면 호출 노드도 지운다.
+			Accept(parent.RemoveSubgraphReference("Tinted"));
+			Expect(!parent.FindNode(call) && !parent.HasSubgraphCalls(), "Removing a subgraph reference must remove its call nodes.");
+		}
+
+		// ── G5. 패스별 출력(O3)·커스텀 출력(O4) ──
+		{
+			// 패스별 출력: 반투명 대상 출력은 반투명 패스만, All 출력은 나머지 패스가 쓴다.
+			Graph passGraph{ EGraphDomain::Shader };
+			const auto allOut = Add(passGraph, registry, "Shader.MaterialOutput");
+			const auto transparentOut = Add(passGraph, registry, "Shader.MaterialOutput");
+			Accept(passGraph.SetInputValue(registry, { transparentOut, "target" }, std::int64_t{ 2 }));
+			const auto allColor = Add(passGraph, registry, "Core.Float4");
+			const auto transparentColor = Add(passGraph, registry, "Core.Float4");
+			Accept(passGraph.SetInputValue(registry, { allColor, "value" }, std::array<float, 4>{ 0.5625f, 0.0f, 0.0f, 1.0f }));
+			Accept(passGraph.SetInputValue(registry, { transparentColor, "value" }, std::array<float, 4>{ 0.6875f, 0.0f, 0.0f, 1.0f }));
+			Accept(passGraph.Connect(registry, { allColor, "result" }, { allOut, "baseColor" }));
+			Accept(passGraph.Connect(registry, { transparentColor, "result" }, { transparentOut, "baseColor" }));
+			std::string gbufferPass, transparentPass;
+			Accept(ShaderGraphCompiler::GenerateGBufferMaterialHlsl(passGraph, registry, gbufferPass));
+			Accept(ShaderGraphCompiler::GenerateForwardTransparentMaterialHlsl(passGraph, registry, transparentPass));
+			Expect(gbufferPass.find("5.62500000e-01f") != std::string::npos && gbufferPass.find("6.87500000e-01f") == std::string::npos,
+				"The G-Buffer pass must use the All output.");
+			Expect(transparentPass.find("6.87500000e-01f") != std::string::npos && transparentPass.find("5.62500000e-01f") == std::string::npos,
+				"The forward transparent pass must prefer its own target output.");
+			Accept(passGraph.SetInputValue(registry, { transparentOut, "target" }, std::int64_t{ 0 }));
+			Expect(ShaderGraphCompiler::GenerateGBufferMaterialHlsl(passGraph, registry, gbufferPass).Code == EGraphError::InvalidDocument,
+				"Two active outputs for the same target must be rejected.");
+			Accept(passGraph.SetInputValue(registry, { transparentOut, "target" }, std::int64_t{ 7 }));
+			Expect(ShaderGraphCompiler::GenerateGBufferMaterialHlsl(passGraph, registry, gbufferPass).Code == EGraphError::InvalidDefault,
+				"An out-of-range output target must be rejected.");
+
+			// 그림자 대상 정점 출력: 그림자 정점 셰이더만 그 WPO를 쓰고, 연결이 다르면 경고 대상이다.
+			Graph shadowGraph{ EGraphDomain::Shader };
+			Add(shadowGraph, registry, "Shader.SurfaceOutput");
+			const auto mainVertex = Add(shadowGraph, registry, "Shader.VertexOutput");
+			const auto shadowVertex = Add(shadowGraph, registry, "Shader.VertexOutput");
+			Accept(shadowGraph.SetInputValue(registry, { shadowVertex, "target" }, std::int64_t{ 3 }));
+			const auto mainOffset = Add(shadowGraph, registry, "Core.Float3");
+			const auto shadowOffset = Add(shadowGraph, registry, "Core.Float3");
+			Accept(shadowGraph.SetInputValue(registry, { mainOffset, "value" }, std::array<float, 3>{ 0.0f, 0.5625f, 0.0f }));
+			Accept(shadowGraph.SetInputValue(registry, { shadowOffset, "value" }, std::array<float, 3>{ 0.0f, 0.8125f, 0.0f }));
+			Accept(shadowGraph.Connect(registry, { mainOffset, "result" }, { mainVertex, "worldPositionOffset" }));
+			ShaderGraphCompiledVS shadowVs;
+			Accept(ShaderGraphCompiler::GenerateGBufferMaterialVS(shadowGraph, registry, shadowVs));
+			Expect(shadowVs.VertexShaderSource.find("5.62500000e-01f") != std::string::npos && shadowVs.ShadowVertexShaderSource.empty(),
+				"An unlinked shadow-only vertex output must leave the shadow pass without WPO.");
+			Expect(ShaderGraphCompiler::HasShadowVertexMismatch(shadowGraph, registry, EShaderOutputTarget::GBuffer),
+				"Different WPO links for the shadow pass must be reported.");
+			Accept(shadowGraph.Connect(registry, { shadowOffset, "result" }, { shadowVertex, "worldPositionOffset" }));
+			Accept(ShaderGraphCompiler::GenerateGBufferMaterialVS(shadowGraph, registry, shadowVs));
+			Expect(shadowVs.ShadowVertexShaderSource.find("8.12500000e-01f") != std::string::npos &&
+				shadowVs.ShadowVertexShaderSource.find("5.62500000e-01f") == std::string::npos &&
+				shadowVs.VertexShaderSource.find("8.12500000e-01f") == std::string::npos, "The shadow vertex shader must use the shadow target output.");
+			Accept(shadowGraph.SetInputValue(registry, { shadowVertex, "active" }, false));
+			Expect(!ShaderGraphCompiler::HasShadowVertexMismatch(shadowGraph, registry, EShaderOutputTarget::GBuffer),
+				"Shared WPO must not be reported as a mismatch.");
+
+			// 커스텀 출력: 일반 셰이더는 바뀌지 않고, AOV 미리보기는 그 값을 Unlit 색으로 낸다.
+			Graph aovGraph{ EGraphDomain::Shader };
+			Add(aovGraph, registry, "Shader.MaterialOutput");
+			const auto custom = Add(aovGraph, registry, "Shader.CustomOutputFloat");
+			const auto customValue = Add(aovGraph, registry, "Core.Float");
+			Accept(aovGraph.SetInputValue(registry, { customValue, "value" }, 0.8125f));
+			Accept(aovGraph.Connect(registry, { customValue, "result" }, { custom, "value" }));
+			std::string plainSource, aovSource;
+			Accept(ShaderGraphCompiler::GenerateGBufferMaterialHlsl(aovGraph, registry, plainSource));
+			Expect(plainSource.find("8.12500000e-01f") == std::string::npos, "Custom outputs must not change the normal shader.");
+			Accept(ShaderGraphCompiler::GenerateAovPreviewHlsl(aovGraph, registry, custom, aovSource));
+			Expect(aovSource.find("float4((8.12500000e-01f).xxx, 1.0f)") != std::string::npos &&
+				aovSource.find("const uint shadingModel = SHADING_MODEL_UNLIT;") != std::string::npos, "AOV preview must output the custom value unlit.");
+			Expect(ShaderGraphCompiler::GenerateAovPreviewHlsl(aovGraph, registry, customValue, aovSource).Code == EGraphError::NodeNotFound,
+				"AOV preview must reject a node that is not a custom output.");
+			Expect(ShaderGraphCompiler::IsCustomOutputNode("Shader.CustomOutputFloat4") && !ShaderGraphCompiler::IsCustomOutputNode("Shader.MaterialOutput"),
+				"Custom output node detection is wrong.");
 		}
 
 		std::cout << "Shader graph checks passed.\n";
