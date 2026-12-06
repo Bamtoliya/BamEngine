@@ -70,6 +70,7 @@
 #include "LightComponent.h"
 #include "PostProcessComponent.h"
 #include "PluginDiscovery.h"
+#include "LandscapeConversion.h"
 
 #pragma region Imgui Header
 #include "imgui.h"
@@ -1773,6 +1774,9 @@ void ImGuiManager::UpdateSceneLoad()
 			return;
 		}
 
+		// 기존 씬의 독립 지형을 메모리에서만 랜드스케이프로 묶는다. 파일은 사용자가 저장할 때 새 형식으로 쓴다(R1-3).
+		// shortcut: 에디터 씬 열기 경로에서만 변환한다. Client가 변환 전 씬을 직접 읽으면 기존처럼 독립 지형으로 동작한다. 필요해지면 SceneManager 로드 경로에도 호출한다.
+		const auto landscapeConversion = Engine::ConvertLegacyTerrainsToLandscapes(*candidate);
 		const EResult openResult = SceneManager::Get().OpenScene(candidate);
 		Safe_Release(candidate);
 		if (openResult != EResult::Success)
@@ -1812,6 +1816,14 @@ void ImGuiManager::UpdateSceneLoad()
 
 		SelectionManager::Get().ClearSelection(true);
 		Application::Get().AdoptSceneDocument(state.RequestedPath);
+		if (landscapeConversion.LandscapeCount > 0)
+		{
+			Application::Get().GetEditHistory().NotifyUntrackedChange();
+			auto message = LOCAL_FMT("EditorDocument.LandscapeConverted", landscapeConversion.TerrainCount, landscapeConversion.LandscapeCount);
+			if (landscapeConversion.UsedRepresentativeSettings) message += "\n" + LOCAL("EditorDocument.LandscapeConvertedMixedSettings");
+			NotificationManager::Get().AddNotification(LOCAL("EditorDocument.Title"), message,
+				landscapeConversion.UsedRepresentativeSettings ? ELogLevel::Warn : ELogLevel::Info);
+		}
 		if (!recoveryContext.Entries.empty())
 		{
 			Application::Get().GetEditHistory().NotifyUntrackedChange();

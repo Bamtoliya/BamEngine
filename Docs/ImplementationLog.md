@@ -2,6 +2,22 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-06] 랜드스케이프 개편 R0~R1-3: 미니맵 방향, `LandscapeComponent`, 타일 격자 고정, 기존 씬 자동 변환
+
+- **계획**: [LandscapeRestructurePlan.md](LandscapeRestructurePlan.md) 6.1절 R0~R1-3, 5절 자동 변환 규칙.
+- **R0** (`869720d8`): `WorldLandscapeMapPanel.cpp`의 화면 변환을 `toScreen(u, v)` 하나로 모으고 +Z를 화면 위로 뒤집었다(높이 셀·청크·카메라 화살표·호버·타일 뷰 행).
+- **R1-1** (`508bf8f1`): `Engine/Source/Terrain/Public/LandscapeComponent.h` 선언(공유 필드 23개, 모두 `EDITABLE`·`ALLOW_MISSING`), `ReflectionRegistry.cpp`에 `AddSpatialComponent`로 등록, `Engine.csv`에 `STRUCT_LANDSCAPE`·`PROP_LANDSCAPE_TILE_*` 행 추가.
+- **R1-2**: 부모 엔티티에 `LandscapeComponent`가 있는 지형을 타일로 본다(`TerrainUtility::FindOwningLandscape`·`IsLandscapeTile`).
+  - `TerrainUtility::SyncLandscapeTiles`가 공유 필드 22개를 타일에 쓰고 타일 로컬 Transform을 `(TileX·TileWidth, 0, TileZ·TileLength)`, 회전 없음, 스케일 1, absolute 없음으로 맞춘다. `TerrainSystem::OnLateUpdate`에서 매 프레임 실행한다(편집 모드에서도 도는 단계).
+  - 기즈모(`SceneViewportPanel` `operationLocked`), 인스펙터 Transform(읽기 전용 표시 + `TransformPropertyEditor::ApplyCandidate` 거부), 타일 Terrain 인스펙터의 공유 필드(`GetLandscapeOwnedTerrainProperties`)를 막았다.
+  - 제약(`shortcut:` 주석): 격자 교정은 `TransformSystem` 뒤에 돌아 월드 행렬에 1프레임 늦게 반영된다. `Layers`·`FoliageLayers`를 매 프레임 복사한다. 전파는 Undo에 기록하지 않는다(계획 4.3).
+- **R1-3**: `Engine/Source/Terrain/Public|Private/LandscapeConversion.*`의 `ConvertLegacyTerrainsToLandscapes(Scene&)`가 5절 규칙 2~7을 수행한다. 대표 타일(TileZ, TileX 최소)로 원점을 역산하고 `ReparentEntities`로 월드 행렬을 보존해 옮긴 뒤 `SyncLandscapeTiles`로 격자 값을 정확히 맞춘다. 묶이지 않은 지형은 타일 1개짜리 랜드스케이프(TileX·TileZ=0)가 되고 이유를 경고 로그로 남긴다.
+  - 에디터 씬 열기(`ImGuiManager`, `OpenScene` 직전)에서만 호출한다. 변환 시 `NotifyUntrackedChange`와 `EditorDocument.LandscapeConverted`(설정이 달랐으면 `LandscapeConvertedMixedSettings` 덧붙여 경고) 알림. 로캘은 `Editor.EditorDocument.csv`에 추가.
+  - 제약(`shortcut:` 주석): Client 로드 경로는 변환하지 않는다. 대표 설정 비교에서 `FoliageLayers`는 개수만 본다.
+- **검사**: `TerrainDataCheck`에 `CheckLandscapeConversion` 추가(회전 격자, 격자 이탈, 해상도 차이, 부모 아래 타일, LOD 차이; 월드 행렬·높이 보존, 그룹·부모·단일 타일 초기화·대표 설정, 재실행 무변화).
+- **검증 상태**: 사용자가 빌드(`GenerateLocalization`, `Editor`, `Client`, `TerrainDataCheck`)와 테스트를 완료했다고 보고했다(2026-12-06). 개별 실환경 항목(규칙 1 알림·저장 후 재열기, 규칙 8 PIE·Undo·복구 스냅샷 보존, 혼합 설정 허용 범위)의 결과는 따로 보고받지 않았다.
+- **알려진 위험**: 이음새 동기화(`SyncSceneTerrainSeams`)는 아직 씬 전체에서 TileX·TileZ로 이웃을 찾으므로, 서로 다른 랜드스케이프의 타일을 이웃으로 볼 수 있다. R1-4에서 해결한다.
+
 ### [2026-12-06] 뷰포트 스크린샷(`Viewport.Screenshot`)과 렌더링 품질 평가표
 
 - **목적**: 렌더링 품질 비교를 같은 조건의 캡처로 하기 위해 뷰포트 표시 이미지를 파일로 저장한다. 평가 항목과 촬영 조건은 [RenderingQualityScorecard.md](RenderingQualityScorecard.md)에 새로 정리했다.

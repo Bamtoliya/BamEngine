@@ -43,3 +43,5 @@ EditorDocument,MissingResourcesKeepNull,Keep Null,Null 유지
 EditorDocument,MissingResourcesKeptNull,Kept as Null,Null 유지됨
 EditorDocument,MissingResourcesSelectEntity,Select Entity,엔티티 선택
 EditorDocument,OpenMissingResources,Missing Resources...,누락된 리소스...
+EditorDocument,LandscapeConverted,Grouped {} terrain(s) into {} landscape(s). Save the scene to keep the new layout.,지형 {}개를 랜드스케이프 {}개로 묶었습니다. 씬을 저장하면 새 구성이 유지됩니다.
+EditorDocument,LandscapeConvertedMixedSettings,Grouped tiles had different LOD/streaming/shading settings; the first tile's values were used.,묶인 타일의 LOD·스트리밍·셰이딩 설정이 달라 첫 타일의 값을 사용했습니다.

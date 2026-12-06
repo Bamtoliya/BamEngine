@@ -18,7 +18,13 @@
 #include "Functions.h"
 #include <filesystem>
 #include <fstream>
+#include <memory>
 #include <glm/gtc/matrix_transform.hpp>
+#include "LandscapeComponent.h"
+#include "LandscapeConversion.h"
+#include "Scene.h"
+#include "WorldComponents.h"
+#include "TransformSystem.h"
 
 namespace
 {
@@ -1317,6 +1323,106 @@ int CheckAdvancedBrushesAndEditLayers()
 	return 0;
 }
 
+// LandscapeRestructurePlan 5절 규칙 2~7: 기존 지형을 랜드스케이프로 묶는 변환(R1-3).
+int CheckLandscapeConversion()
+{
+	using namespace Engine;
+	std::unique_ptr<Scene, void (*)(Scene*)> owner(Scene::Create(), [](Scene* scene) { if (scene) scene->Release(); });
+	if (!owner) return Fail("Landscape conversion: scene creation failed.");
+	Scene& scene = *owner;
+	auto& world = scene.GetRegistry();
+
+	const quat yaw = glm::angleAxis(glm::radians(90.0f), vec3(0.0f, 1.0f, 0.0f));
+	const auto makeEntity = [&](const vec3& position, const quat& rotation, Entity* parent) -> Entity&
+		{
+			Entity& entity = scene.CreateEntity();
+			const auto handle = entity.GetEntityHandle();
+			world.emplace<NameComponent>(handle, L"Terrain");
+			world.emplace<FlagComponent>(handle, EEntityFlag::Default);
+			world.emplace<HierarchyComponent>(handle);
+			world.emplace<WorldTransformComponent>(handle);
+			auto& transform = world.emplace<TransformComponent>(handle);
+			static_cast<void>(transform.SetLocalRotation(rotation));
+			if (parent)
+			{
+				world.get<HierarchyComponent>(handle).parent = parent->GetEntityHandle();
+				world.get<HierarchyComponent>(parent->GetEntityHandle()).children.push_back(handle);
+			}
+			static_cast<void>(transform.SetLocalPosition(position));
+			return entity;
+		};
+	const auto makeTile = [&](int32 tileX, int32 tileZ, const vec3& position, const quat& rotation, Entity* parent, uint32 resolution = 4) -> entt::entity
+		{
+			const auto handle = makeEntity(position, rotation, parent).GetEntityHandle();
+			auto& terrain = world.emplace<TerrainComponent>(handle);
+			terrain.Width = 8.0f;
+			terrain.Length = 8.0f;
+			terrain.Resolution = resolution;
+			terrain.TileX = tileX;
+			terrain.TileZ = tileZ;
+			terrain.HeightData.assign((resolution + 1) * (resolution + 1), 0.1f * static_cast<f32>(entt::to_integral(handle) % 7));
+			return handle;
+		};
+
+	// A: 회전된 2x2 격자 중 3칸, 한 칸은 LOD 설정이 다르다. B: 격자에서 벗어난 칸. C: 해상도가 다른 칸. D: 부모 아래 두 칸.
+	const vec3 originA(100.0f, 5.0f, 200.0f);
+	const auto gridA = [&](int32 x, int32 z) { return originA + yaw * vec3(static_cast<f32>(x) * 8.0f, 0.0f, static_cast<f32>(z) * 8.0f); };
+	const auto a00 = makeTile(0, 0, gridA(0, 0), yaw, nullptr);
+	const auto a10 = makeTile(1, 0, gridA(1, 0), yaw, nullptr);
+	const auto a01 = makeTile(0, 1, gridA(0, 1), yaw, nullptr);
+	world.get<TerrainComponent>(a10).LOD0Distance = 55.0f;
+	const auto offGrid = makeTile(2, 0, gridA(2, 0) + vec3(0.5f, 0.0f, 0.0f), yaw, nullptr);
+	const auto otherResolution = makeTile(1, 1, gridA(1, 1), yaw, nullptr, 8);
+	Entity& parent = makeEntity(vec3(0.0f, 10.0f, 0.0f), quat::wxyz(1.0f, 0.0f, 0.0f, 0.0f), nullptr);
+	const auto d00 = makeTile(0, 0, vec3(-40.0f, 0.0f, 0.0f), quat::wxyz(1.0f, 0.0f, 0.0f, 0.0f), &parent);
+	const auto d01 = makeTile(0, 1, vec3(-40.0f, 0.0f, 8.0f), quat::wxyz(1.0f, 0.0f, 0.0f, 0.0f), &parent);
+	const std::array tiles{ a00, a10, a01, offGrid, otherResolution, d00, d01 };
+
+	if (!TransformSystem::UpdateHierarchy(world)) return Fail("Landscape conversion: initial transform update failed.");
+	std::vector<mat4> worldBefore;
+	std::vector<std::vector<f32>> heightsBefore;
+	for (const auto tile : tiles)
+	{
+		mat4 matrix;
+		if (!TransformSystem::TryGetWorldMatrix(world, tile, matrix)) return Fail("Landscape conversion: world matrix unavailable.");
+		worldBefore.push_back(matrix);
+		heightsBefore.push_back(world.get<TerrainComponent>(tile).HeightData);
+	}
+
+	const auto converted = ConvertLegacyTerrainsToLandscapes(scene);
+	if (converted.TerrainCount != 7 || converted.LandscapeCount != 4 || !converted.UsedRepresentativeSettings)
+		return Fail("Landscape conversion: unexpected group count or missing representative-settings warning.");
+
+	for (std::size_t i = 0; i < tiles.size(); ++i)
+	{
+		mat4 matrix;
+		if (!TerrainUtility::IsLandscapeTile(world, tiles[i]) || !TransformSystem::TryGetWorldMatrix(world, tiles[i], matrix))
+			return Fail("Landscape conversion: a terrain was not attached to a landscape.");
+		for (int c = 0; c < 4; ++c)
+			for (int r = 0; r < 4; ++r)
+				if (!Near(matrix[c][r], worldBefore[i][c][r], 1.0e-3f)) return Fail("Landscape conversion changed a tile world matrix.");
+		if (world.get<TerrainComponent>(tiles[i]).HeightData != heightsBefore[i]) return Fail("Landscape conversion changed height data.");
+	}
+
+	const auto landscapeOf = [&](entt::entity tile) { return TerrainUtility::FindOwningLandscape(world, tile); };
+	if (landscapeOf(a00) != landscapeOf(a10) || landscapeOf(a00) != landscapeOf(a01) || landscapeOf(d00) != landscapeOf(d01) ||
+		landscapeOf(offGrid) == landscapeOf(a00) || landscapeOf(otherResolution) == landscapeOf(a00) || landscapeOf(d00) == landscapeOf(a00))
+		return Fail("Landscape conversion grouped the wrong tiles.");
+	if (world.get<HierarchyComponent>(landscapeOf(d00)).parent != parent.GetEntityHandle())
+		return Fail("Landscape conversion did not keep the original parent.");
+	const auto& single = world.get<TerrainComponent>(offGrid);
+	if (single.TileX != 0 || single.TileZ != 0) return Fail("Single-tile landscape did not reset TileX/TileZ.");
+	if (world.get<TerrainComponent>(a10).LOD0Distance != world.get<TerrainComponent>(a00).LOD0Distance ||
+		world.get<LandscapeComponent>(landscapeOf(a00)).LOD0Distance != world.get<TerrainComponent>(a00).LOD0Distance)
+		return Fail("Landscape conversion did not apply the representative tile settings.");
+
+	const auto entityCount = world.view<IDComponent>().size();
+	const auto again = ConvertLegacyTerrainsToLandscapes(scene);
+	if (again.LandscapeCount != 0 || again.TerrainCount != 0 || world.view<IDComponent>().size() != entityCount)
+		return Fail("Landscape conversion is not idempotent.");
+	return 0;
+}
+
 int main()
 {
 	using namespace Engine;
@@ -1407,6 +1513,9 @@ int main()
 		return checkResult;
 
 	if (const int checkResult = CheckAdvancedBrushesAndEditLayers(); checkResult != 0)
+		return checkResult;
+
+	if (const int checkResult = CheckLandscapeConversion(); checkResult != 0)
 		return checkResult;
 
 	std::cout << "Terrain data checks passed.\n";
