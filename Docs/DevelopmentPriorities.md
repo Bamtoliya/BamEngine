@@ -16,6 +16,7 @@ Engine·Render·Editor·Client 계획에서 무엇을 먼저 연결하고 무엇
 
 - [EngineDevelopmentPlan.md](EngineDevelopmentPlan.md): 실행 기능·시간·수명·게임·학습·아바타·런타임 설정 계약.
 - [RenderingDevelopmentPlan.md](RenderingDevelopmentPlan.md): RHI·제출·가시성·기하·조명·GPU 자원·성능 기준.
+- [GraphicsQualityImprovementPlan.md](GraphicsQualityImprovementPlan.md) 및 [RenderingQualityScorecard.md](RenderingQualityScorecard.md): 톤매핑·광량·PBR/IBL·그림자·Probe GI·AO·반사·TAA/후처리·대기/구름/환경의 정적 결함 진단, Gate 0(R0 기준선) 및 Phase 1~5 화질 개선 로드맵과 동일 조건 캡처 판정표(계획·정적 진단 완료, R0 기준선 확보 대기).
 - [ImGuiDevelopmentPlan.md](ImGuiDevelopmentPlan.md): 편집·미리보기·문서 보호·탐색·리소스 선택과 제작 흐름.
 - [BuildAndPackagingPlan.md](BuildAndPackagingPlan.md): Client 경로·설정 기반 시작 씬은 일부 반영. 시작 매니페스트·실패 정책·Build/Cook/Stage/Package 및 배포 검증은 미완료.
 - [ReflectionArchiveGuidelines.md](ReflectionArchiveGuidelines.md): 독립 모듈과 엔진 연결·저장/복원 정확성.

@@ -3,7 +3,7 @@
 - 작성일: 2026-12-06
 - 목적: 렌더링 변경이 화면 품질을 실제로 개선했는지 같은 조건의 캡처로 판정한다. 기능 존재나 개별 결함 수정은 품질 개선의 근거가 아니다.
 - 기준 장면: `Assets/Scenes/RenderingFeatureLab.bamscene.json` (영역 구성은 [RenderingDevelopmentPlan.md](RenderingDevelopmentPlan.md) 7절)
-- 관련: [EnvironmentLightingReference.md](EnvironmentLightingReference.md), [ImplementationLog.md](ImplementationLog.md)
+- 관련: [GraphicsQualityImprovementPlan.md](GraphicsQualityImprovementPlan.md), [EnvironmentLightingReference.md](EnvironmentLightingReference.md), [ImplementationLog.md](ImplementationLog.md)
 - 상태: 평가 항목 확정, 기준 장면 고정(Git 추적·샷 카메라·조명 프리셋)과 R0 기준선 촬영은 미완료. 목표 레퍼런스 이미지는 미정이다.
 
 ## 1. 고정 조건
