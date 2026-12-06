@@ -1077,7 +1077,7 @@ EResult Renderer::RenderMeshesGpuDriven(const vector<StaticDrawCommand>& command
 
 	// 컬링은 아무 드로우도 기록하기 전에 끝나므로, 실패하면 CPU 기준 경로가 그대로 전체를 그린다.
 	GpuDrivenCullResult cull;
-	if (IsFailure(m_GpuDrivenGeometry.Cull(commands, frustum, cull)) || cull.batches.empty())
+	if (!IsSuccess(m_GpuDrivenGeometry.Cull(commands, frustum, cull)) || cull.batches.empty())
 		return RenderMeshes(commands, renderPass, &frustum);
 
 	const EResult drawn = DrawGpuDrivenBatches(cull, renderPass);

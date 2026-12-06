@@ -22,6 +22,7 @@
 #include "TransformComponent.h"
 #include "WorldTransformComponent.h"
 #include "NameComponent.h"
+#include "FlagComponent.h"
 #include "StaticMeshRendererComponent.h"
 #include "SkinnedMeshRendererComponent.h"
 #include "AnimatorComponent.h"

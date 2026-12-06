@@ -5,6 +5,7 @@
 #include "Shader.h"
 #include "Mesh.h"
 #include "MaterialInterface.h"
+#include "Unicode.h"
 #include <algorithm>
 #include <chrono>
 #include <cstring>
@@ -33,9 +34,14 @@ namespace
 
 		auto handle = ResourceManager::Get().GetResourceHandle<Shader>(key);
 		Shader* shader = handle.Get();
-		if (!shader || !shader->GetRHIShader())
+		if (!shader)
 		{
-			ENGINE_LOG_ERROR("GPU driven compute shader is not loaded.");
+			ENGINE_LOG_WARN("GPU driven shader resource is not loaded: {}", Unicode::WideToUtf8(key));
+			return EResult::Fail;
+		}
+		if (!shader->GetRHIShader())
+		{
+			ENGINE_LOG_WARN("GPU driven shader has no RHI shader: {}", Unicode::WideToUtf8(key));
 			return EResult::Fail;
 		}
 
@@ -43,6 +49,8 @@ namespace
 		desc.pipelineType = EPipelineType::Compute;
 		desc.computeShader = shader->GetRHIShader();
 		pipeline = rhi->CreatePipeline(desc);
+		if (!pipeline)
+			ENGINE_LOG_WARN("GPU driven compute pipeline creation failed: {}", Unicode::WideToUtf8(key));
 		return pipeline ? EResult::Success : EResult::Fail;
 	}
 }
@@ -76,6 +84,7 @@ void GpuDrivenGeometry::Free()
 	m_FoliagePipelineFailed = false;
 	Safe_Release(m_ArgsInitPipeline);
 	Safe_Release(m_CullPipeline);
+	m_PipelineFailed = false;
 	m_RHI = nullptr;
 }
 
@@ -93,13 +102,15 @@ bool GpuDrivenGeometry::CanUse()
 	if (!caps.SupportsIndirectDraw || !caps.SupportsCompute)
 		return false;
 	// 셰이더·파이프라인을 만들지 못하면 오류 로그가 매 프레임 쌓이지 않게 한 번만 시도한다.
-	m_PipelineFailed = IsFailure(EnsurePipelines());
+	m_PipelineFailed = !IsSuccess(EnsurePipelines());
+	if (m_PipelineFailed)
+		ENGINE_LOG_WARN("GPU driven geometry initialization failed. Static meshes will use CPU culling.");
 	return !m_PipelineFailed;
 }
 
 EResult GpuDrivenGeometry::EnsurePipelines()
 {
-	if (IsFailure(EnsureComputePipeline(m_RHI, L"Resources/Shader/gpuDrivenArgsInitCS", m_ArgsInitPipeline)))
+	if (!IsSuccess(EnsureComputePipeline(m_RHI, L"Resources/Shader/gpuDrivenArgsInitCS", m_ArgsInitPipeline)))
 		return EResult::Fail;
 	return EnsureComputePipeline(m_RHI, L"Resources/Shader/gpuDrivenFrustumCullCS", m_CullPipeline);
 }
