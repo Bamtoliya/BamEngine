@@ -68,6 +68,9 @@ struct TerrainRegionBuffer
 	uint32 Width = 0;
 	uint32 Height = 0;
 	uint32 Resolution = 0;
+	f32 TileWidth = 0.0f;  // 랜드스케이프 공유 설정(브러시가 정점 위치·높이를 계산할 때 쓴다)
+	f32 TileLength = 0.0f;
+	f32 MaxHeight = 0.0f;
 	std::vector<f32> Heights;
 	std::vector<uint8> Splat0;     // RGBA8 (레이어 0~3)
 	std::vector<uint8> Splat1;     // RGBA8 (레이어 4~7)
@@ -268,6 +271,13 @@ public:
 	static bool GatherLandscapeRegion(const entt::registry& registry, entt::entity landscape, int32 minX, int32 minZ, int32 maxX, int32 maxZ, TerrainRegionBuffer& out);
 	// 모은 시점과 달라진 정점만, 그 정점을 가진 모든 타일에 쓰고 바뀐 범위만 더티로 표시한다. 바뀐 타일 수를 돌려준다(R2-1).
 	static uint32 ScatterLandscapeRegion(entt::registry& registry, const TerrainRegionBuffer& region);
+	// 영역 버퍼에 직접 적용하는 브러시(R2-2). 위치는 랜드스케이프 로컬 공간(타일 (0, 0)의 중심이 원점)이다.
+	// 단일 지형 함수와 같은 핵심을 쓴다. 편집 레이어와 대칭(Mirror)은 다루지 않는다. 결과는 ScatterLandscapeRegion으로 타일에 쓴다.
+	static bool ApplyBrush(TerrainRegionBuffer& region, const vec3& localPos, const TerrainBrushParams& params, float dt);
+	static bool ApplyRamp(TerrainRegionBuffer& region, const vec3& localStart, const vec3& localEnd, f32 radius, f32 falloff);
+	static bool ApplyPaint(TerrainRegionBuffer& region, const vec3& localPos, uint32 targetLayer, f32 radius, f32 intensity, f32 falloff, const TerrainPaintMask& mask = {});
+	static bool ApplyAttributePaint(TerrainRegionBuffer& region, const vec3& localPos, uint8 attribute, f32 radius);
+	static bool PasteTerrainRegion(TerrainRegionBuffer& region, const vec3& localPos, const TerrainRegionStamp& stamp, f32 strength = 1.0f, f32 falloff = 0.35f, bool pasteSplat = true);
 	// 두 타일의 격자와 월드 변환이 경계 높이 샘플을 공유할 수 있는지 검사한다.
 	static bool CanShareTerrainNormalEdge(const TerrainComponent& a, const TerrainComponent& b,
 		const mat4& aWorld, const mat4& bWorld, int32 dirX, int32 dirZ);

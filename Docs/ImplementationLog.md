@@ -2,6 +2,26 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-06] 랜드스케이프 개편 R2-3: 뷰포트 브러시의 랜드스케이프 전체 적용
+
+- **계획**: [LandscapeRestructurePlan.md](LandscapeRestructurePlan.md) 6.1절 R2-3.
+- **대상**: `SceneViewportPanel::HandleTerrainSculpting`. 대상 지형이 랜드스케이프 타일이면 같은 랜드스케이프의 켜진 타일 전부에 레이캐스트하고 가장 가까운 면을 쓴다. 브러시 데칼은 이웃 타일 표면에도 붙고, 속성 오버레이는 모든 타일에 그린다.
+- **붓질**: 스컬프트·페인트·속성 페인트·붙여넣기·경사로가 붓질마다 `GatherLandscapeRegion` → 영역 함수(R2-2) → `ScatterLandscapeRegion`을 거친다. 모으는 범위는 반경(스컬프트는 지터를 고려해 1.75배)에 이웃 한 칸을 더한 정점 범위다. 대칭은 위치마다 따로 적용하며 중심은 지금처럼 대상 타일 중심이다(R2-4에서 바꾼다). Noise는 랜드스케이프 로컬 좌표로 계산되어 타일 경계에서 이어진다.
+- **Undo**: 스트로크 시작에 대상 하나를 찍던 방식을 바꿔, 붓질이 처음 건드리는 타일의 `TerrainComponent`를 복사해 둔다. 스트로크가 끝나면 복사본을 잠시 넣어 before를, 되돌려 after를 찍어 건드린 타일만 한 번의 Undo로 기록한다.
+- **기존 경로 유지**: 랜드스케이프가 아닌 지형, 그리고 편집 레이어가 켜진 타일이 있는 랜드스케이프는 맞은 지형 하나에 기존 단일 지형 함수를 쓴다(영역 경로는 편집 레이어를 거치지 않는다, R5-2). 스트로크 끝의 `SyncSceneTerrainSeams`는 건드린 타일마다 안전장치로 유지한다(R2-5).
+- **검증 상태**: 정적 추적만 했다. 빌드·에디터 실행은 하지 않았다. 뷰포트 입력 경로라 헤드리스 테스트는 더하지 않았다.
+- **제약**: 경사로 영역이 타일 16개 분량을 넘으면 적용되지 않는다(`shortcut:` 주석). Alt+클릭 높이 스포이드와 영역 복사는 맞은 타일 하나에서만 읽는다. 심 동기화가 이웃 타일을 고치면 그 변경은 Undo 대상 밖이다(기존과 같다).
+
+### [2026-12-06] 랜드스케이프 개편 R2-2: 브러시 핵심의 격자 공용화
+
+- **계획**: [LandscapeRestructurePlan.md](LandscapeRestructurePlan.md) 6.1절 R2-2.
+- **구조**: `TerrainUtility.cpp` 익명 네임스페이스에 정점 격자 `BrushGrid`(범위 `[Min, Max]`, 덮임, 높이·스플랫·속성 포인터)와 핵심 함수 `BrushHeights`, `RampHeights`, `PaintSplat`, `PaintAttribute`, `PasteStamp`를 두었다. 정점 위치는 단일 지형과 같은 식 `(x / Resolution - 0.5)·Width`이고, 범위 계산은 `[MinU, MaxU]` 클램프 뒤 floor/ceil이다. 단일 지형에서는 0~1·`[0, Resolution]`이 되어 기존 식과 같은 값을 낸다. 이웃(Smooth·Erode·경사 마스크)은 격자 범위 안이고 덮인 정점만 쓴다. Pinch는 덮이지 않은 표본을 현재 높이로 대신한다.
+- **단일 지형 함수**: `ApplyBrush`, `ApplyRamp`, `ApplyPaint`, `ApplyAttributePaint`, `PasteTerrainRegion`은 기존 검사·로컬 변환·대칭·편집 레이어 판단을 그대로 하고 핵심을 부른다. 편집 레이어 합성은 단일 지형 격자에서만 한다. 더티 범위는 합친 사각형으로 한 번 표시한다(기존 `Mark*Dirty`가 합집합이라 결과가 같다). 기존 `ForEachBrushVertex`는 `ForEachGridBrushVertex`로 바뀌었다.
+- **영역 함수**: 같은 이름의 `TerrainRegionBuffer&` 오버로드 5개. 위치는 랜드스케이프 로컬 공간(타일 (0, 0) 중심이 원점)이며 편집 레이어와 대칭은 다루지 않는다. `TerrainRegionBuffer`에 `TileWidth`·`TileLength`·`MaxHeight`를 더해 `GatherLandscapeRegion`이 랜드스케이프 값으로 채운다. 아직 에디터에서 부르지 않는다(R2-3).
+- **회귀 기준**: `Engine/examples/TerrainBrushLegacy.inl`에 변경 전(5112e5df) 구현을 그대로 복사했다. `TerrainDataCheck`의 `CheckBrushRegression`이 회전·이동한 지형에서 9개 높이 모드 × 가운데·가장자리·모서리 × 편집 레이어 유무(알파 스탬프·지터·대칭·폴오프 커브 포함, 두 번 연속), Ramp, 높이·경사 마스크 Paint(레이어 0·5), 속성 Paint, Paste, 레이어 데이터가 없는 Paint를 옛 구현과 비트 단위(데이터·편집 레이어 델타·더티 플래그와 범위)로 비교한다. 1타일 랜드스케이프 영역 Smooth가 단일 지형 결과와 같은지, 두 타일 경계를 넘는 Raise가 두 타일에 같은 경계 값으로 쓰이는지도 확인한다.
+- **검증 상태**: 사용자 빌드(`TerrainDataCheck`, `Editor`)·`TerrainDataCheck` 통과(2026-12-06). 빌드 중 R2-1의 `GatherLandscapeRegion`이 뒤에 정의된 `FitLayerPlane`을 찾지 못해(C3861) 앞쪽 익명 네임스페이스에 선언을 더했다.
+- **제약**: 영역 경로는 편집 레이어 타일도 `HeightData`에 바로 쓴다(R5-2에서 정한다). 대각선 모서리 이음새는 R2-5 범위다.
+
 ### [2026-12-06] 랜드스케이프 개편 R2-1: 영역 모으기·나눠 쓰기 API
 
 - **계획**: [LandscapeRestructurePlan.md](LandscapeRestructurePlan.md) 6.1절 R2-1.
@@ -10,7 +30,7 @@ This document tracks implementation details, architectural decisions, and techni
 - **`GatherLandscapeRegion(registry, landscape, minX, minZ, maxX, maxZ, out)`**: 랜드스케이프 자식 중 해상도와 높이 크기가 맞는 타일을 (TileZ, TileX) 순으로 읽는다. 경계 정점은 먼저 읽은 타일 값을 쓴다. 스플랫·속성이 없거나 크기가 다르면 `EnsureLayerData`와 같은 규칙(`FitLayerPlane`)으로 복사본을 맞춰 채우고 타일은 바꾸지 않는다. 버퍼 크기는 타일 16개 분량으로 제한한다.
 - **`ScatterLandscapeRegion(registry, region)`**: 원본과 비트 단위로 달라진 정점만, 그 정점을 가진 모든 타일에 쓴다. 높이·스플랫·속성의 바뀐 범위만 `Mark*Dirty(rect)`와 `IsDataDirty`로 표시하고, 스플랫·속성을 써야 하는 타일에는 먼저 `EnsureLayerData`를 부른다. 바뀐 타일 수를 돌려준다.
 - **검사**: `TerrainDataCheck`의 `CheckLandscapeRegionBuffer`. 경계 값이 서로 다르고 한 타일은 스플랫이 없는 2x2 타일에서 덮임·경계 원본 선택·기본 스플랫, 그대로 나눠 쓰면 데이터와 더티 플래그가 바뀌지 않음, 네 타일 공유 모서리 수정이 네 타일 모두에 1칸 더티 범위로 쓰임, 스플랫이 없던 타일에 레이어 데이터가 만들어짐을 확인한다.
-- **검증 상태**: 정적 추적만 했다. 빌드·CTest는 하지 않았다.
+- **검증 상태**: R2-2와 함께 사용자 빌드·`TerrainDataCheck` 통과(2026-12-06).
 - **제약**: 편집 레이어가 켜진 타일(`ActiveEditLayerIndex >= 0`)도 `HeightData`에 바로 쓴다. 브러시를 이 API로 옮기는 R2-2에서 편집 레이어 경로를 함께 정한다. 아직 호출하는 곳이 없다.
 
 ### [2026-12-06] 랜드스케이프 개편 R1-4: 지형 소비 코드의 랜드스케이프 격자 전환
@@ -21,7 +41,7 @@ This document tracks implementation details, architectural decisions, and techni
 - **생성 경로**: `EntityFactory::CreateTerrainEntity`는 랜드스케이프 엔티티와 (0, 0) 타일을 만들고 타일을 돌려준다. 새 `CreateLandscapeTileEntity(scene, landscape, x, z)`는 타일을 랜드스케이프 아래에 붙이고 `SyncLandscapeTiles`로 설정·격자 위치를 바로 받는다.
 - **미니맵 타일 뷰**: 대상 지형이 속한 랜드스케이프의 타일만 보인다. `+` 칸은 `CreateLandscapeTileEntity`로 격자 위치에 타일을 만들며, 생성·높이 초기화·이음새 동기화를 한 Undo 단위(`SceneEditScope`)로 묶었다. 랜드스케이프가 없는 지형에는 `+` 칸을 보이지 않는다.
 - **검사**: `TerrainDataCheck`의 `CheckLandscapeConversion` 끝에 TileX·TileZ로는 이웃이지만 다른 랜드스케이프인 타일과 이음새를 맞추지 않는지 확인을 추가했다. `GenerateWorldProceduralTiles` 검사는 `entt::null`(랜드스케이프 없는 지형)으로 호출한다.
-- **검증 상태**: 정적 추적만 했다. 빌드·CTest·에디터 실행은 하지 않았다.
+- **검증 상태**: R2-2와 함께 사용자 빌드·`TerrainDataCheck` 통과(2026-12-06). 에디터 실환경(미니맵 `+`, 생성 Undo) 결과는 따로 보고받지 않았다.
 - **남은 위험**: 타일을 복제하면 같은 TileX·TileZ 타일이 같은 랜드스케이프에 생길 수 있다(막지 않음). 한 랜드스케이프 안에서도 `SyncSceneTerrainSeams`는 모서리 대각 타일을 다루지 않는다(R2-5).
 
 ### [2026-12-06] 랜드스케이프 개편 R0~R1-3: 미니맵 방향, `LandscapeComponent`, 타일 격자 고정, 기존 씬 자동 변환

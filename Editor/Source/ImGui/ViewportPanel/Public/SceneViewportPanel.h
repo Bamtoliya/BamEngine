@@ -6,6 +6,7 @@
 #include "ViewportDeferredPipeline.h"
 #include "SceneEditHistory.h"
 #include "SplineComponent.h"
+#include "TerrainComponent.h"
 #include "GizmoHelper.h"
 
 #include <atomic>
@@ -259,7 +260,8 @@ protected:
 	bool m_ShowCameraOverlay = { true };
 	bool m_ShowVolumeOverlay = { true };
 private:
-	SceneEditSnapshot m_SculptBeforeSnapshot{};
+	// 스트로크가 처음 건드린 타일의 지형 값(R2-3). 스트로크가 끝나면 이 값으로 Undo의 before를 만든다.
+	std::vector<std::pair<entt::entity, Engine::TerrainComponent>> m_SculptTileBefore;
 	bool m_IsSculptStrokeActive = false;
 	bool m_SculptModified = false;
 #pragma endregion

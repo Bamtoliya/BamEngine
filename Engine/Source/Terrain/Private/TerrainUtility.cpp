@@ -1,4 +1,4 @@
-#include "TerrainUtility.h"
+﻿#include "TerrainUtility.h"
 #include "Vertex.h"
 #include "TerrainComponent.h"
 #include "LandscapeComponent.h"
@@ -725,6 +725,9 @@ namespace
 {
 	using namespace Engine;
 
+	// 정의는 EnsureLayerData 앞(같은 익명 네임스페이스). GatherLandscapeRegion이 먼저 쓴다.
+	bool FitLayerPlane(std::vector<uint8>& data, uint32 channels, uint32 resolution, std::size_t sampleCount, uint8 firstChannelDefault);
+
 	// 타일 (TileX, TileZ)가 덮는 랜드스케이프 정점 범위와 요청 영역의 겹침(양 끝 포함).
 	bool TileRegionOverlap(const TerrainComponent& tile, uint32 resolution, int32 minX, int32 minZ, int32 maxX, int32 maxZ,
 		int64& x0, int64& z0, int64& fromX, int64& fromZ, int64& toX, int64& toZ)
@@ -768,6 +771,9 @@ bool TerrainUtility::GatherLandscapeRegion(const entt::registry& registry, entt:
 	region.Width = static_cast<uint32>(width);
 	region.Height = static_cast<uint32>(height);
 	region.Resolution = resolution;
+	region.TileWidth = landscape->TileWidth;
+	region.TileLength = landscape->TileLength;
+	region.MaxHeight = landscape->MaxHeight;
 	const std::size_t count = static_cast<std::size_t>(width * height);
 	region.Heights.assign(count, 0.0f);
 	region.Splat0.assign(count * 4, 0);
@@ -1307,6 +1313,591 @@ bool TerrainUtility::CopyTerrainRegion(const TerrainComponent& terrain, const ve
 	return outStamp.IsValid();
 }
 
+namespace
+{
+	using namespace Engine;
+
+	// 브러시 핵심이 읽고 쓰는 정점 격자(R2-2). 단일 지형은 지형 데이터 전체를, 랜드스케이프는 TerrainRegionBuffer를 가리킨다.
+	// 로컬 공간에서 정점 (x, z)의 위치는 ((x / Resolution - 0.5)·Width, (z / Resolution - 0.5)·Length)다.
+	// 단일 지형은 범위가 [0, Resolution]이고 모든 정점이 있으므로 기존 단일 지형 계산과 같은 값을 낸다.
+	struct BrushGrid
+	{
+		f32 Width = 0.0f;
+		f32 Length = 0.0f;
+		f32 MaxHeight = 0.0f;
+		uint32 Resolution = 0;
+		int32 MinX = 0;
+		int32 MinZ = 0;
+		int32 MaxX = -1; // 포함
+		int32 MaxZ = -1; // 포함
+		f32* Heights = nullptr;
+		uint8* Splat0 = nullptr;
+		uint8* Splat1 = nullptr;
+		uint8* Attributes = nullptr;
+		const uint8* Coverage = nullptr; // 없으면 모든 정점이 있다
+		TerrainComponent* EditLayerTerrain = nullptr; // 활성 편집 레이어에 높이를 쓰는 단일 지형
+
+		std::size_t SampleCount() const { return static_cast<std::size_t>(MaxX - MinX + 1) * static_cast<std::size_t>(MaxZ - MinZ + 1); }
+		std::size_t Index(int32 x, int32 z) const { return static_cast<std::size_t>(z - MinZ) * static_cast<std::size_t>(MaxX - MinX + 1) + static_cast<std::size_t>(x - MinX); }
+		bool Has(int32 x, int32 z) const { return x >= MinX && x <= MaxX && z >= MinZ && z <= MaxZ && (!Coverage || Coverage[Index(x, z)]); }
+		f32 MinU() const { return static_cast<f32>(MinX) / static_cast<f32>(Resolution); }
+		f32 MaxU() const { return static_cast<f32>(MaxX) / static_cast<f32>(Resolution); }
+		f32 MinV() const { return static_cast<f32>(MinZ) / static_cast<f32>(Resolution); }
+		f32 MaxV() const { return static_cast<f32>(MaxZ) / static_cast<f32>(Resolution); }
+		// 정규화 좌표 u(0~1이 정점 0~Resolution)를 격자 범위 안의 정점 인덱스로 바꾼다.
+		int32 FloorX(f32 u) const { return std::clamp(static_cast<int32>(std::floor(u * static_cast<f32>(Resolution))), MinX, MaxX); }
+		int32 FloorZ(f32 v) const { return std::clamp(static_cast<int32>(std::floor(v * static_cast<f32>(Resolution))), MinZ, MaxZ); }
+		int32 CeilX(f32 u) const { return std::clamp(static_cast<int32>(std::ceil(u * static_cast<f32>(Resolution))), MinX, MaxX); }
+		int32 CeilZ(f32 v) const { return std::clamp(static_cast<int32>(std::ceil(v * static_cast<f32>(Resolution))), MinZ, MaxZ); }
+	};
+
+	// 끝 좌표를 포함하지 않는 수정 범위.
+	struct GridRect
+	{
+		int32 MinX, MinZ, MaxX, MaxZ;
+	};
+
+	void IncludeRect(std::optional<GridRect>& rect, int32 minX, int32 minZ, int32 maxX, int32 maxZ)
+	{
+		if (!rect) { rect = GridRect{ minX, minZ, maxX, maxZ }; return; }
+		rect->MinX = (std::min)(rect->MinX, minX);
+		rect->MinZ = (std::min)(rect->MinZ, minZ);
+		rect->MaxX = (std::max)(rect->MaxX, maxX);
+		rect->MaxZ = (std::max)(rect->MaxZ, maxZ);
+	}
+
+	PixelRect ToPixelRect(const GridRect& rect)
+	{
+		return PixelRect{ static_cast<uint32>(rect.MinX), static_cast<uint32>(rect.MinZ), static_cast<uint32>(rect.MaxX), static_cast<uint32>(rect.MaxZ) };
+	}
+
+	BrushGrid MakeTerrainGrid(TerrainComponent& terrain)
+	{
+		BrushGrid grid;
+		uint32 axisCount = 0;
+		std::size_t sampleCount = 0;
+		if (!TryGetHeightmapSize(terrain.Resolution, axisCount, sampleCount)) return grid;
+		grid.Width = terrain.Width;
+		grid.Length = terrain.Length;
+		grid.MaxHeight = terrain.MaxHeight;
+		grid.Resolution = terrain.Resolution;
+		grid.MaxX = static_cast<int32>(terrain.Resolution);
+		grid.MaxZ = static_cast<int32>(terrain.Resolution);
+		if (terrain.HeightData.size() == sampleCount) grid.Heights = terrain.HeightData.data();
+		if (terrain.SplatData.size() == sampleCount * 4) grid.Splat0 = terrain.SplatData.data();
+		if (terrain.SplatDataExtra.size() == sampleCount * 4) grid.Splat1 = terrain.SplatDataExtra.data();
+		if (terrain.AttributeData.size() == sampleCount) grid.Attributes = terrain.AttributeData.data();
+		return grid;
+	}
+
+	BrushGrid MakeRegionGrid(TerrainRegionBuffer& region)
+	{
+		BrushGrid grid;
+		const std::size_t count = static_cast<std::size_t>(region.Width) * region.Height;
+		if (count == 0 || region.Resolution == 0 || region.Coverage.size() != count) return grid;
+		grid.Width = region.TileWidth;
+		grid.Length = region.TileLength;
+		grid.MaxHeight = region.MaxHeight;
+		grid.Resolution = region.Resolution;
+		grid.MinX = region.MinX;
+		grid.MinZ = region.MinZ;
+		grid.MaxX = region.MinX + static_cast<int32>(region.Width) - 1;
+		grid.MaxZ = region.MinZ + static_cast<int32>(region.Height) - 1;
+		grid.Coverage = region.Coverage.data();
+		if (region.Heights.size() == count) grid.Heights = region.Heights.data();
+		if (region.Splat0.size() == count * 4) grid.Splat0 = region.Splat0.data();
+		if (region.Splat1.size() == count * 4) grid.Splat1 = region.Splat1.data();
+		if (region.Attributes.size() == count) grid.Attributes = region.Attributes.data();
+		return grid;
+	}
+
+	// 정점의 경사(도). 격자 끝이나 빈 이웃은 자기 자신을 이웃으로 쓴다.
+	float GridSlopeDeg(const BrushGrid& grid, int32 x, int32 z)
+	{
+		const int32 xL = x > grid.MinX && grid.Has(x - 1, z) ? x - 1 : x;
+		const int32 xR = x < grid.MaxX && grid.Has(x + 1, z) ? x + 1 : x;
+		const int32 zD = z > grid.MinZ && grid.Has(x, z - 1) ? z - 1 : z;
+		const int32 zU = z < grid.MaxZ && grid.Has(x, z + 1) ? z + 1 : z;
+		const float stepX = grid.Width / static_cast<float>(grid.Resolution);
+		const float stepZ = grid.Length / static_cast<float>(grid.Resolution);
+		const float hL = grid.Heights[grid.Index(xL, z)] * grid.MaxHeight;
+		const float hR = grid.Heights[grid.Index(xR, z)] * grid.MaxHeight;
+		const float hD = grid.Heights[grid.Index(x, zD)] * grid.MaxHeight;
+		const float hU = grid.Heights[grid.Index(x, zU)] * grid.MaxHeight;
+		const float dx = static_cast<float>((std::max)(1, xR - xL)) * stepX;
+		const float dz = static_cast<float>((std::max)(1, zU - zD)) * stepZ;
+		const float sx = (hR - hL) / dx;
+		const float sz = (hU - hD) / dz;
+		const float ny = 1.0f / std::sqrt(1.0f + sx * sx + sz * sz);
+		return glm::degrees(std::acos(std::clamp(ny, 0.0f, 1.0f)));
+	}
+
+	// 브러시 반경 안의 정점을 돈다. visit(index, falloffFactor 0~1, x, z)가 값을 바꿨으면 true를 돌려준다.
+	template <typename Visit>
+	bool ForEachGridBrushVertex(const BrushGrid& grid, const glm::vec3& local, float radius, float falloff, Visit&& visit, std::optional<GridRect>& dirty)
+	{
+		if (!(radius > 0.0f) || grid.Resolution == 0 || !(grid.Width > 0.0f) || !(grid.Length > 0.0f)) return false;
+		if (!std::isfinite(local.x) || !std::isfinite(local.z)) return false;
+		const float halfW = grid.Width * 0.5f;
+		const float halfL = grid.Length * 0.5f;
+		const float stepX = grid.Width / static_cast<float>(grid.Resolution);
+		const float stepZ = grid.Length / static_cast<float>(grid.Resolution);
+		const int32 minX = std::clamp(static_cast<int32>(std::floor((local.x + halfW - radius) / stepX)), grid.MinX, grid.MaxX);
+		const int32 maxX = std::clamp(static_cast<int32>(std::ceil((local.x + halfW + radius) / stepX)), grid.MinX, grid.MaxX);
+		const int32 minZ = std::clamp(static_cast<int32>(std::floor((local.z + halfL - radius) / stepZ)), grid.MinZ, grid.MaxZ);
+		const int32 maxZ = std::clamp(static_cast<int32>(std::ceil((local.z + halfL + radius) / stepZ)), grid.MinZ, grid.MaxZ);
+
+		bool modified = false;
+		for (int32 z = minZ; z <= maxZ; ++z)
+		{
+			for (int32 x = minX; x <= maxX; ++x)
+			{
+				if (!grid.Has(x, z)) continue;
+				const float dx = static_cast<float>(x) * stepX - halfW - local.x;
+				const float dz = static_cast<float>(z) * stepZ - halfL - local.z;
+				const float dist = std::sqrt(dx * dx + dz * dz);
+				if (dist > radius) continue;
+				const float factor = std::pow(std::clamp(1.0f - dist / radius, 0.0f, 1.0f), std::max(0.01f, falloff));
+				if (visit(grid.Index(x, z), factor, x, z))
+				{
+					modified = true;
+					IncludeRect(dirty, x, z, x + 1, z + 1);
+				}
+			}
+		}
+		return modified;
+	}
+
+	// 높이 브러시 핵심. centers는 격자 로컬 위치다. 바뀐 중심마다 그 브러시 범위를 dirty에 더한다.
+	bool BrushHeights(const BrushGrid& grid, const vec3* centers, uint32 centerCount, const TerrainBrushParams& params, float dt, std::optional<GridRect>& dirty)
+	{
+		if (!grid.Heights || grid.MaxHeight <= 0.0001f || params.Radius <= 0.0001f) return false;
+		const float halfWidth = grid.Width * 0.5f;
+		const float halfLength = grid.Length * 0.5f;
+
+		// L7-1: 결정적 스탬프 지터(스케일·회전)
+		const uint32 dabHash = (params.NoiseSeed * 2654435761u) ^ (params.DabIndex * 2246822519u + 374761393u);
+		const f32 rand0 = static_cast<f32>(dabHash & 0xFFFFu) / 65535.0f;
+		const f32 rand1 = static_cast<f32>((dabHash >> 16) & 0xFFFFu) / 65535.0f;
+		const f32 scaleJitterFactor = 1.0f + (rand0 * 2.0f - 1.0f) * std::clamp(params.ScaleJitter, 0.0f, 0.75f);
+		const f32 radius = (std::max)(0.05f, params.Radius * scaleJitterFactor);
+		const f32 baseRotRad = glm::radians(params.StampRotationDeg) + (params.FollowStrokeDirection ? params.StrokeAngleRad : 0.0f)
+			+ glm::radians((rand1 * 2.0f - 1.0f) * params.RotationJitterDeg);
+		const f32 cosRot = std::cos(-baseRotRad);
+		const f32 sinRot = std::sin(-baseRotRad);
+		const bool hasAlphaStamp = params.AlphaStamp && params.AlphaStamp->IsValid();
+
+		const std::size_t sampleCount = grid.SampleCount();
+		bool modified = false;
+		const float invMaxHeight = 1.0f / grid.MaxHeight;
+		const float heightDelta = (params.Strength * dt) * invMaxHeight;
+		const float resolution = static_cast<float>(grid.Resolution);
+
+		for (uint32 ci = 0; ci < centerCount; ++ci)
+		{
+			const vec3& localPos = centers[ci];
+			const float uMin = glm::clamp((localPos.x - radius + halfWidth) / grid.Width, grid.MinU(), grid.MaxU());
+			const float uMax = glm::clamp((localPos.x + radius + halfWidth) / grid.Width, grid.MinU(), grid.MaxU());
+			const float vMin = glm::clamp((localPos.z - radius + halfLength) / grid.Length, grid.MinV(), grid.MaxV());
+			const float vMax = glm::clamp((localPos.z + radius + halfLength) / grid.Length, grid.MinV(), grid.MaxV());
+			const int32 minX = grid.FloorX(uMin);
+			const int32 maxX = grid.CeilX(uMax);
+			const int32 minZ = grid.FloorZ(vMin);
+			const int32 maxZ = grid.CeilZ(vMax);
+
+			// Clay 브러시용 영역 평균 높이 사전 계산
+			f32 clayAvgHeight = 0.0f;
+			if (params.Mode == ETerrainBrushMode::Clay)
+			{
+				f32 sumH = 0.0f;
+				uint32 cnt = 0;
+				for (int32 z = minZ; z <= maxZ; ++z)
+				{
+					const float vz = (static_cast<float>(z) / resolution - 0.5f) * grid.Length;
+					const float dz = vz - localPos.z;
+					for (int32 x = minX; x <= maxX; ++x)
+					{
+						if (!grid.Has(x, z)) continue;
+						const float vx = (static_cast<float>(x) / resolution - 0.5f) * grid.Width;
+						const float dx = vx - localPos.x;
+						if (dx * dx + dz * dz <= radius * radius)
+						{
+							sumH += grid.Heights[grid.Index(x, z)];
+							++cnt;
+						}
+					}
+				}
+				clayAvgHeight = (cnt > 0) ? (sumH / static_cast<f32>(cnt)) : 0.0f;
+			}
+
+			// Pinch / Erode 안정성을 위해 영역 스냅샷 유지
+			const bool needSnapshot = (params.Mode == ETerrainBrushMode::Pinch || params.Mode == ETerrainBrushMode::Erode);
+			const std::size_t snapW = static_cast<std::size_t>(maxX - minX + 1);
+			const std::size_t snapH = static_cast<std::size_t>(maxZ - minZ + 1);
+			std::vector<f32> snapshot;
+			if (needSnapshot)
+			{
+				snapshot.resize(snapW * snapH);
+				for (int32 z = minZ; z <= maxZ; ++z)
+					for (int32 x = minX; x <= maxX; ++x)
+						snapshot[static_cast<std::size_t>(z - minZ) * snapW + static_cast<std::size_t>(x - minX)] = grid.Heights[grid.Index(x, z)];
+			}
+			const auto readSnap = [&](int32 nx, int32 nz) -> f32
+				{
+					if (nx >= minX && nx <= maxX && nz >= minZ && nz <= maxZ)
+						return snapshot[static_cast<std::size_t>(nz - minZ) * snapW + static_cast<std::size_t>(nx - minX)];
+					return grid.Heights[grid.Index(nx, nz)];
+				};
+
+			bool centerModified = false;
+			for (int32 z = minZ; z <= maxZ; ++z)
+			{
+				const float vz = (static_cast<float>(z) / resolution - 0.5f) * grid.Length;
+				const float dz = vz - localPos.z;
+				for (int32 x = minX; x <= maxX; ++x)
+				{
+					if (!grid.Has(x, z)) continue;
+					const float vx = (static_cast<float>(x) / resolution - 0.5f) * grid.Width;
+					const float dx = vx - localPos.x;
+					const float dist = std::sqrt(dx * dx + dz * dz);
+					if (dist > radius) continue;
+
+					float weight = TerrainUtility::EvaluateFalloff(dist / radius, params.Falloff, params.FalloffCurve);
+					if (hasAlphaStamp)
+					{
+						const f32 rx = (dx * cosRot - dz * sinRot) / radius;
+						const f32 rz = (dx * sinRot + dz * cosRot) / radius;
+						weight *= TerrainUtility::SampleAlphaStamp(*params.AlphaStamp, rx * 0.5f + 0.5f, rz * 0.5f + 0.5f);
+					}
+					if (weight <= 1e-5f) continue;
+
+					const std::size_t index = grid.Index(x, z);
+					const float oldHeight = grid.Heights[index];
+					float currentHeight = oldHeight;
+					switch (params.Mode)
+					{
+					case ETerrainBrushMode::Raise:
+						currentHeight += heightDelta * weight;
+						break;
+					case ETerrainBrushMode::Lower:
+						currentHeight -= heightDelta * weight;
+						break;
+					case ETerrainBrushMode::Flatten:
+					{
+						const float targetNorm = glm::clamp(params.TargetHeight * invMaxHeight, 0.0f, 1.0f);
+						currentHeight = glm::mix(currentHeight, targetNorm, glm::clamp(params.Strength * dt * weight, 0.0f, 1.0f));
+						break;
+					}
+					case ETerrainBrushMode::Smooth:
+					{
+						float sum = 0.0f;
+						int count = 0;
+						if (x > grid.MinX && grid.Has(x - 1, z)) { sum += grid.Heights[grid.Index(x - 1, z)]; ++count; }
+						if (x < grid.MaxX && grid.Has(x + 1, z)) { sum += grid.Heights[grid.Index(x + 1, z)]; ++count; }
+						if (z > grid.MinZ && grid.Has(x, z - 1)) { sum += grid.Heights[grid.Index(x, z - 1)]; ++count; }
+						if (z < grid.MaxZ && grid.Has(x, z + 1)) { sum += grid.Heights[grid.Index(x, z + 1)]; ++count; }
+						const float avg = (count > 0) ? (sum / static_cast<float>(count)) : currentHeight;
+						currentHeight = glm::mix(currentHeight, avg, glm::clamp(params.Strength * dt * weight, 0.0f, 1.0f));
+						break;
+					}
+					case ETerrainBrushMode::Noise:
+					{
+						const float scale = std::clamp(params.NoiseScale, 0.001f, 4.0f);
+						const float n = SampleValueNoise2D(vx * scale, vz * scale, params.NoiseSeed) * 2.0f - 1.0f;
+						currentHeight += heightDelta * weight * n;
+						break;
+					}
+					case ETerrainBrushMode::Terrace:
+					{
+						const float steps = (std::max)(1.0f, params.TerraceSteps);
+						const float snapped = std::round(currentHeight * steps) / steps;
+						currentHeight = glm::mix(currentHeight, snapped, glm::clamp(params.Strength * dt * weight, 0.0f, 1.0f));
+						break;
+					}
+					case ETerrainBrushMode::Erode:
+					{
+						// 국소 침식: 급경사·돌출부를 깎아 낮추고 완만한 저지대로 퇴적
+						f32 minNbr = oldHeight;
+						f32 sumNbr = 0.0f;
+						int cnt = 0;
+						if (x > grid.MinX && grid.Has(x - 1, z)) { const f32 nh = readSnap(x - 1, z); minNbr = (std::min)(minNbr, nh); sumNbr += nh; ++cnt; }
+						if (x < grid.MaxX && grid.Has(x + 1, z)) { const f32 nh = readSnap(x + 1, z); minNbr = (std::min)(minNbr, nh); sumNbr += nh; ++cnt; }
+						if (z > grid.MinZ && grid.Has(x, z - 1)) { const f32 nh = readSnap(x, z - 1); minNbr = (std::min)(minNbr, nh); sumNbr += nh; ++cnt; }
+						if (z < grid.MaxZ && grid.Has(x, z + 1)) { const f32 nh = readSnap(x, z + 1); minNbr = (std::min)(minNbr, nh); sumNbr += nh; ++cnt; }
+						const f32 avgNbr = cnt > 0 ? sumNbr / static_cast<f32>(cnt) : oldHeight;
+						const f32 slopeDrop = (std::max)(0.0f, oldHeight - minNbr);
+						const f32 blend = glm::clamp(params.Strength * dt * weight * 0.5f, 0.0f, 1.0f);
+						currentHeight = glm::mix(oldHeight, avgNbr, blend * 0.6f) - slopeDrop * blend * 0.45f;
+						break;
+					}
+					case ETerrainBrushMode::Pinch:
+					{
+						// 핀치: 브러시 중심 쪽으로 지형 윤곽을 모아 능선을 날카롭게 만든다. 빈 정점은 현재 높이로 대신한다.
+						const f32 pull = glm::clamp(params.Strength * dt * weight * 0.12f, 0.0f, 0.45f);
+						const f32 sampleX = vx + dx * pull;
+						const f32 sampleZ = vz + dz * pull;
+						const f32 su = glm::clamp((sampleX + halfWidth) / grid.Width, grid.MinU(), grid.MaxU()) * resolution;
+						const f32 sv = glm::clamp((sampleZ + halfLength) / grid.Length, grid.MinV(), grid.MaxV()) * resolution;
+						const int32 sx0 = std::clamp(static_cast<int32>(std::floor(su)), grid.MinX, grid.MaxX);
+						const int32 sz0 = std::clamp(static_cast<int32>(std::floor(sv)), grid.MinZ, grid.MaxZ);
+						const int32 sx1 = (std::min)(sx0 + 1, grid.MaxX);
+						const int32 sz1 = (std::min)(sz0 + 1, grid.MaxZ);
+						const f32 tx = su - static_cast<f32>(sx0);
+						const f32 tz = sv - static_cast<f32>(sz0);
+						const auto readPinch = [&](int32 nx, int32 nz) { return grid.Has(nx, nz) ? readSnap(nx, nz) : oldHeight; };
+						const f32 h0 = readPinch(sx0, sz0) * (1.0f - tx) + readPinch(sx1, sz0) * tx;
+						const f32 h1 = readPinch(sx0, sz1) * (1.0f - tx) + readPinch(sx1, sz1) * tx;
+						currentHeight = h0 * (1.0f - tz) + h1 * tz;
+						break;
+					}
+					case ETerrainBrushMode::Clay:
+					{
+						// 클레이: 영역 평균 높이 위로 평탄하게 살을 쌓아 올린다.
+						const f32 targetH = glm::clamp(clayAvgHeight + heightDelta * 0.65f, 0.0f, 1.0f);
+						currentHeight = glm::mix(oldHeight, targetH, glm::clamp(weight * 0.65f, 0.0f, 1.0f));
+						break;
+					}
+					case ETerrainBrushMode::Ramp:
+						break;
+					}
+					currentHeight = glm::clamp(currentHeight, 0.0f, 1.0f);
+					const f32 appliedDelta = currentHeight - oldHeight;
+					if (std::abs(appliedDelta) > 0.00001f)
+					{
+						if (grid.EditLayerTerrain)
+						{
+							auto& terrain = *grid.EditLayerTerrain;
+							auto& activeLayer = terrain.EditLayers[static_cast<std::size_t>(terrain.ActiveEditLayerIndex)];
+							const f32 invW = (std::abs(activeLayer.Weight) > 1e-4f) ? (1.0f / activeLayer.Weight) : 1.0f;
+							activeLayer.HeightDelta[index] += appliedDelta * invW;
+							f32 composed = terrain.BaseHeightData[index];
+							for (const auto& layer : terrain.EditLayers)
+							{
+								if (layer.Visible && layer.HeightDelta.size() == sampleCount)
+									composed += layer.HeightDelta[index] * layer.Weight;
+							}
+							grid.Heights[index] = std::clamp(composed, 0.0f, 1.0f);
+						}
+						else
+						{
+							grid.Heights[index] = currentHeight;
+						}
+						centerModified = true;
+					}
+				}
+			}
+
+			if (centerModified)
+			{
+				IncludeRect(dirty, minX, minZ, maxX + 1, maxZ + 1);
+				modified = true;
+			}
+		}
+		return modified;
+	}
+
+	// 두 로컬 점 사이를 경사로로 깎거나 채운다. 편집 레이어를 거치지 않는다.
+	bool RampHeights(const BrushGrid& grid, const vec3& localA, const vec3& localB, f32 radius, f32 falloff, std::optional<GridRect>& dirty)
+	{
+		if (!grid.Heights || grid.MaxHeight <= 0.0001f || radius <= 0.0001f) return false;
+		const vec2 segXZ(localB.x - localA.x, localB.z - localA.z);
+		const f32 segLenSq = glm::dot(segXZ, segXZ);
+		if (segLenSq < 1e-6f) return false;
+
+		const f32 halfW = grid.Width * 0.5f;
+		const f32 halfL = grid.Length * 0.5f;
+		const f32 invMaxHeight = 1.0f / grid.MaxHeight;
+		const f32 hA = std::clamp(localA.y * invMaxHeight, 0.0f, 1.0f);
+		const f32 hB = std::clamp(localB.y * invMaxHeight, 0.0f, 1.0f);
+		const f32 resolution = static_cast<f32>(grid.Resolution);
+
+		const f32 minLocalX = (std::min)(localA.x, localB.x) - radius;
+		const f32 maxLocalX = (std::max)(localA.x, localB.x) + radius;
+		const f32 minLocalZ = (std::min)(localA.z, localB.z) - radius;
+		const f32 maxLocalZ = (std::max)(localA.z, localB.z) + radius;
+
+		const int32 minX = grid.FloorX(glm::clamp((minLocalX + halfW) / grid.Width, grid.MinU(), grid.MaxU()));
+		const int32 maxX = grid.CeilX(glm::clamp((maxLocalX + halfW) / grid.Width, grid.MinU(), grid.MaxU()));
+		const int32 minZ = grid.FloorZ(glm::clamp((minLocalZ + halfL) / grid.Length, grid.MinV(), grid.MaxV()));
+		const int32 maxZ = grid.CeilZ(glm::clamp((maxLocalZ + halfL) / grid.Length, grid.MinV(), grid.MaxV()));
+
+		bool modified = false;
+		const f32 falloffExp = (std::max)(0.05f, falloff);
+		for (int32 z = minZ; z <= maxZ; ++z)
+		{
+			const f32 vz = (static_cast<f32>(z) / resolution - 0.5f) * grid.Length;
+			for (int32 x = minX; x <= maxX; ++x)
+			{
+				if (!grid.Has(x, z)) continue;
+				const f32 vx = (static_cast<f32>(x) / resolution - 0.5f) * grid.Width;
+				const vec2 ap(vx - localA.x, vz - localA.z);
+				const f32 t = std::clamp(glm::dot(ap, segXZ) / segLenSq, 0.0f, 1.0f);
+				const vec2 closest = vec2(localA.x, localA.z) + segXZ * t;
+				const f32 dist = glm::length(vec2(vx, vz) - closest);
+				if (dist > radius) continue;
+
+				const f32 w = std::pow(std::clamp(1.0f - dist / radius, 0.0f, 1.0f), falloffExp);
+				const f32 targetH = glm::mix(hA, hB, t);
+				const std::size_t idx = grid.Index(x, z);
+				const f32 nextH = std::clamp(glm::mix(grid.Heights[idx], targetH, w), 0.0f, 1.0f);
+				if (std::abs(nextH - grid.Heights[idx]) > 1e-5f)
+				{
+					grid.Heights[idx] = nextH;
+					modified = true;
+				}
+			}
+		}
+
+		if (modified) IncludeRect(dirty, minX, minZ, maxX + 1, maxZ + 1);
+		return modified;
+	}
+
+	// 스플랫 페인트 핵심. locals는 격자 로컬 위치이며 위치마다 바뀐 정점 범위를 dirty에 더한다.
+	bool PaintSplat(const BrushGrid& grid, const vec3* locals, uint32 localCount, uint32 targetLayer, f32 radius, f32 intensity, f32 falloff,
+		const TerrainPaintMask& mask, std::optional<GridRect>& dirty)
+	{
+		if (!(intensity > 0.0f) || targetLayer >= TerrainComponent::MaxLayers || !grid.Splat0 || !grid.Splat1) return false;
+		bool anyModified = false;
+		for (uint32 hi = 0; hi < localCount; ++hi)
+		{
+			anyModified |= ForEachGridBrushVertex(grid, locals[hi], radius, falloff, [&](std::size_t index, float factor, int32 x, int32 z)
+				{
+					if (grid.Heights && (mask.UseHeightMask || mask.UseSlopeMask))
+					{
+						if (mask.UseHeightMask)
+						{
+							const f32 h = grid.Heights[index];
+							if (h < mask.MinHeight || h > mask.MaxHeight) return false;
+						}
+						if (mask.UseSlopeMask)
+						{
+							const f32 slopeDeg = GridSlopeDeg(grid, x, z);
+							if (slopeDeg < mask.MinSlopeDeg || slopeDeg > mask.MaxSlopeDeg) return false;
+						}
+					}
+
+					uint8* planes[2] = { grid.Splat0 + index * 4, grid.Splat1 + index * 4 };
+					float weights[TerrainComponent::MaxLayers];
+					for (uint32 layer = 0; layer < TerrainComponent::MaxLayers; ++layer)
+						weights[layer] = static_cast<float>(planes[layer / 4][layer % 4]);
+
+					weights[targetLayer] = std::clamp(weights[targetLayer] + intensity * factor * 255.0f, 0.0f, 255.0f);
+					float sum = 0.0f;
+					for (const float weight : weights) sum += weight;
+					if (!(sum > 0.0f)) return false;
+
+					bool changed = false;
+					for (uint32 layer = 0; layer < TerrainComponent::MaxLayers; ++layer)
+					{
+						const auto value = static_cast<uint8>(std::lround(std::clamp(weights[layer] / sum * 255.0f, 0.0f, 255.0f)));
+						uint8& stored = planes[layer / 4][layer % 4];
+						changed |= stored != value;
+						stored = value;
+					}
+					return changed;
+				}, dirty);
+		}
+		return anyModified;
+	}
+
+	bool PaintAttribute(const BrushGrid& grid, const vec3& local, uint8 attribute, f32 radius, std::optional<GridRect>& dirty)
+	{
+		if (!grid.Attributes) return false;
+		return ForEachGridBrushVertex(grid, local, radius, 1.0f, [&](std::size_t index, float, int32, int32)
+			{
+				if (grid.Attributes[index] == attribute) return false;
+				grid.Attributes[index] = attribute;
+				return true;
+			}, dirty);
+	}
+
+	// 복사한 영역 스탬프를 로컬 중심에 붙인다. 높이는 중심 높이 기준 상대값으로 붙이며 편집 레이어를 거치지 않는다.
+	bool PasteStamp(const BrushGrid& grid, const vec3& localPos, const TerrainRegionStamp& stamp, f32 strength, f32 falloff, bool pasteSplat,
+		std::optional<GridRect>& heightDirty, std::optional<GridRect>& splatDirty)
+	{
+		if (!stamp.IsValid() || !grid.Heights || strength <= 0.0f) return false;
+		const f32 halfW = grid.Width * 0.5f;
+		const f32 halfL = grid.Length * 0.5f;
+		const f32 resolution = static_cast<f32>(grid.Resolution);
+		const f32 radius = (std::max)(0.01f, stamp.Radius);
+		const int32 minX = grid.FloorX(glm::clamp((localPos.x - radius + halfW) / grid.Width, grid.MinU(), grid.MaxU()));
+		const int32 maxX = grid.CeilX(glm::clamp((localPos.x + radius + halfW) / grid.Width, grid.MinU(), grid.MaxU()));
+		const int32 minZ = grid.FloorZ(glm::clamp((localPos.z - radius + halfL) / grid.Length, grid.MinV(), grid.MaxV()));
+		const int32 maxZ = grid.CeilZ(glm::clamp((localPos.z + radius + halfL) / grid.Length, grid.MinV(), grid.MaxV()));
+
+		const int32 cx = std::clamp(static_cast<int32>(std::lround(glm::clamp((localPos.x + halfW) / grid.Width, grid.MinU(), grid.MaxU()) * resolution)), grid.MinX, grid.MaxX);
+		const int32 cz = std::clamp(static_cast<int32>(std::lround(glm::clamp((localPos.z + halfL) / grid.Length, grid.MinV(), grid.MaxV()) * resolution)), grid.MinZ, grid.MaxZ);
+		if (!grid.Has(cx, cz)) return false;
+		const f32 dstCenterH = grid.Heights[grid.Index(cx, cz)];
+
+		const bool doSplat = pasteSplat && stamp.HasSplat && grid.Splat0 && grid.Splat1;
+		bool heightMod = false;
+		bool splatMod = false;
+		const f32 clampedStr = std::clamp(strength, 0.0f, 1.0f);
+
+		for (int32 z = minZ; z <= maxZ; ++z)
+		{
+			const f32 vz = (static_cast<f32>(z) / resolution - 0.5f) * grid.Length;
+			const f32 dz = vz - localPos.z;
+			const f32 sv = (dz / (2.0f * radius)) + 0.5f;
+			if (sv < 0.0f || sv > 1.0f) continue;
+			const uint32 sz = (std::min)(static_cast<uint32>(sv * static_cast<f32>(stamp.Height - 1u)), stamp.Height - 1u);
+
+			for (int32 x = minX; x <= maxX; ++x)
+			{
+				if (!grid.Has(x, z)) continue;
+				const f32 vx = (static_cast<f32>(x) / resolution - 0.5f) * grid.Width;
+				const f32 dx = vx - localPos.x;
+				const f32 dist = std::sqrt(dx * dx + dz * dz);
+				if (dist > radius) continue;
+				const f32 su = (dx / (2.0f * radius)) + 0.5f;
+				if (su < 0.0f || su > 1.0f) continue;
+				const uint32 sx = (std::min)(static_cast<uint32>(su * static_cast<f32>(stamp.Width - 1u)), stamp.Width - 1u);
+
+				const f32 w = TerrainUtility::EvaluateFalloff(dist / radius, falloff, ETerrainFalloffCurve::Smooth) * clampedStr;
+				if (w <= 1e-5f) continue;
+
+				const std::size_t srcIdx = static_cast<std::size_t>(sz) * stamp.Width + sx;
+				const std::size_t dstIdx = grid.Index(x, z);
+				const f32 targetH = std::clamp(dstCenterH + stamp.HeightOffsets[srcIdx], 0.0f, 1.0f);
+				const f32 blendedH = std::clamp(glm::mix(grid.Heights[dstIdx], targetH, w), 0.0f, 1.0f);
+				if (std::abs(blendedH - grid.Heights[dstIdx]) > 1e-5f)
+				{
+					grid.Heights[dstIdx] = blendedH;
+					heightMod = true;
+				}
+
+				if (doSplat)
+				{
+					f32 weights[TerrainComponent::MaxLayers]{};
+					f32 sum = 0.0f;
+					for (uint32 c = 0; c < 4; ++c)
+					{
+						weights[c] = glm::mix(static_cast<f32>(grid.Splat0[dstIdx * 4 + c]), static_cast<f32>(stamp.Splat0[srcIdx * 4 + c]), w);
+						weights[c + 4] = glm::mix(static_cast<f32>(grid.Splat1[dstIdx * 4 + c]), static_cast<f32>(stamp.Splat1[srcIdx * 4 + c]), w);
+						sum += weights[c] + weights[c + 4];
+					}
+					if (sum > 0.0f)
+					{
+						for (uint32 c = 0; c < 4; ++c)
+						{
+							const uint8 v0 = static_cast<uint8>(std::lround(std::clamp(weights[c] / sum * 255.0f, 0.0f, 255.0f)));
+							const uint8 v1 = static_cast<uint8>(std::lround(std::clamp(weights[c + 4] / sum * 255.0f, 0.0f, 255.0f)));
+							splatMod |= (grid.Splat0[dstIdx * 4 + c] != v0) || (grid.Splat1[dstIdx * 4 + c] != v1);
+							grid.Splat0[dstIdx * 4 + c] = v0;
+							grid.Splat1[dstIdx * 4 + c] = v1;
+						}
+					}
+				}
+			}
+		}
+
+		if (heightMod) IncludeRect(heightDirty, minX, minZ, maxX + 1, maxZ + 1);
+		if (splatMod) IncludeRect(splatDirty, minX, minZ, maxX + 1, maxZ + 1);
+		return heightMod || splatMod;
+	}
+}
+
 bool TerrainUtility::PasteTerrainRegion(TerrainComponent& terrain, const vec3& centerWorldPos, const glm::mat4& worldMatrix, const TerrainRegionStamp& stamp, f32 strength, f32 falloff, bool pasteSplat)
 {
 	uint32 axisCount = 0;
@@ -1321,90 +1912,19 @@ bool TerrainUtility::PasteTerrainRegion(TerrainComponent& terrain, const vec3& c
 	if (localPos.x < -halfW || localPos.x > halfW || localPos.z < -halfL || localPos.z > halfL)
 		return false;
 
-	const f32 radius = (std::max)(0.01f, stamp.Radius);
-	const uint32 minX = static_cast<uint32>(glm::clamp((localPos.x - radius + halfW) / terrain.Width, 0.0f, 1.0f) * terrain.Resolution);
-	const uint32 maxX = (std::min)(static_cast<uint32>(std::ceil(glm::clamp((localPos.x + radius + halfW) / terrain.Width, 0.0f, 1.0f) * terrain.Resolution)), terrain.Resolution);
-	const uint32 minZ = static_cast<uint32>(glm::clamp((localPos.z - radius + halfL) / terrain.Length, 0.0f, 1.0f) * terrain.Resolution);
-	const uint32 maxZ = (std::min)(static_cast<uint32>(std::ceil(glm::clamp((localPos.z + radius + halfL) / terrain.Length, 0.0f, 1.0f) * terrain.Resolution)), terrain.Resolution);
+	if (pasteSplat && stamp.HasSplat) EnsureLayerData(terrain);
+	std::optional<GridRect> heightDirty, splatDirty;
+	const bool modified = PasteStamp(MakeTerrainGrid(terrain), localPos, stamp, strength, falloff, pasteSplat, heightDirty, splatDirty);
+	if (heightDirty) terrain.MarkHeightDirty(ToPixelRect(*heightDirty));
+	if (splatDirty) terrain.MarkSplatDirty(ToPixelRect(*splatDirty));
+	if (modified) terrain.IsDataDirty = true;
+	return modified;
+}
 
-	const uint32 cx = (std::min)(static_cast<uint32>(std::lround(glm::clamp((localPos.x + halfW) / terrain.Width, 0.0f, 1.0f) * terrain.Resolution)), terrain.Resolution);
-	const uint32 cz = (std::min)(static_cast<uint32>(std::lround(glm::clamp((localPos.z + halfL) / terrain.Length, 0.0f, 1.0f) * terrain.Resolution)), terrain.Resolution);
-	const f32 dstCenterH = terrain.HeightData[static_cast<std::size_t>(cz) * axisCount + cx];
-
-	const bool doSplat = pasteSplat && stamp.HasSplat;
-	if (doSplat) EnsureLayerData(terrain);
-
-	bool heightMod = false;
-	bool splatMod = false;
-	const f32 clampedStr = std::clamp(strength, 0.0f, 1.0f);
-
-	for (uint32 z = minZ; z <= maxZ; ++z)
-	{
-		const f32 vz = (static_cast<f32>(z) / static_cast<f32>(terrain.Resolution) - 0.5f) * terrain.Length;
-		const f32 dz = vz - localPos.z;
-		const f32 sv = (dz / (2.0f * radius)) + 0.5f;
-		if (sv < 0.0f || sv > 1.0f) continue;
-		const uint32 sz = (std::min)(static_cast<uint32>(sv * static_cast<f32>(stamp.Height - 1u)), stamp.Height - 1u);
-
-		for (uint32 x = minX; x <= maxX; ++x)
-		{
-			const f32 vx = (static_cast<f32>(x) / static_cast<f32>(terrain.Resolution) - 0.5f) * terrain.Width;
-			const f32 dx = vx - localPos.x;
-			const f32 dist = std::sqrt(dx * dx + dz * dz);
-			if (dist > radius) continue;
-			const f32 su = (dx / (2.0f * radius)) + 0.5f;
-			if (su < 0.0f || su > 1.0f) continue;
-			const uint32 sx = (std::min)(static_cast<uint32>(su * static_cast<f32>(stamp.Width - 1u)), stamp.Width - 1u);
-
-			const f32 w = EvaluateFalloff(dist / radius, falloff, ETerrainFalloffCurve::Smooth) * clampedStr;
-			if (w <= 1e-5f) continue;
-
-			const std::size_t srcIdx = static_cast<std::size_t>(sz) * stamp.Width + sx;
-			const std::size_t dstIdx = static_cast<std::size_t>(z) * axisCount + x;
-			const f32 targetH = std::clamp(dstCenterH + stamp.HeightOffsets[srcIdx], 0.0f, 1.0f);
-			const f32 blendedH = std::clamp(glm::mix(terrain.HeightData[dstIdx], targetH, w), 0.0f, 1.0f);
-			if (std::abs(blendedH - terrain.HeightData[dstIdx]) > 1e-5f)
-			{
-				terrain.HeightData[dstIdx] = blendedH;
-				heightMod = true;
-			}
-
-			if (doSplat)
-			{
-				f32 weights[TerrainComponent::MaxLayers]{};
-				f32 sum = 0.0f;
-				for (uint32 c = 0; c < 4; ++c)
-				{
-					weights[c] = glm::mix(static_cast<f32>(terrain.SplatData[dstIdx * 4 + c]), static_cast<f32>(stamp.Splat0[srcIdx * 4 + c]), w);
-					weights[c + 4] = glm::mix(static_cast<f32>(terrain.SplatDataExtra[dstIdx * 4 + c]), static_cast<f32>(stamp.Splat1[srcIdx * 4 + c]), w);
-					sum += weights[c] + weights[c + 4];
-				}
-				if (sum > 0.0f)
-				{
-					for (uint32 c = 0; c < 4; ++c)
-					{
-						const uint8 v0 = static_cast<uint8>(std::lround(std::clamp(weights[c] / sum * 255.0f, 0.0f, 255.0f)));
-						const uint8 v1 = static_cast<uint8>(std::lround(std::clamp(weights[c + 4] / sum * 255.0f, 0.0f, 255.0f)));
-						splatMod |= (terrain.SplatData[dstIdx * 4 + c] != v0) || (terrain.SplatDataExtra[dstIdx * 4 + c] != v1);
-						terrain.SplatData[dstIdx * 4 + c] = v0;
-						terrain.SplatDataExtra[dstIdx * 4 + c] = v1;
-					}
-				}
-			}
-		}
-	}
-
-	if (heightMod)
-	{
-		terrain.MarkHeightDirty(PixelRect{ minX, minZ, maxX + 1u, maxZ + 1u });
-		terrain.IsDataDirty = true;
-	}
-	if (splatMod)
-	{
-		terrain.MarkSplatDirty(PixelRect{ minX, minZ, maxX + 1u, maxZ + 1u });
-		terrain.IsDataDirty = true;
-	}
-	return heightMod || splatMod;
+bool TerrainUtility::PasteTerrainRegion(TerrainRegionBuffer& region, const vec3& localPos, const TerrainRegionStamp& stamp, f32 strength, f32 falloff, bool pasteSplat)
+{
+	std::optional<GridRect> heightDirty, splatDirty;
+	return PasteStamp(MakeRegionGrid(region), localPos, stamp, strength, falloff, pasteSplat, heightDirty, splatDirty);
 }
 
 bool TerrainUtility::ApplyBrush(TerrainComponent& terrain, const glm::vec3& hitWorldPos, const glm::mat4& worldMatrix, const TerrainBrushParams& params, float dt)
@@ -1422,18 +1942,6 @@ bool TerrainUtility::ApplyBrush(TerrainComponent& terrain, const glm::vec3& hitW
 	if (baseLocalPos.x < -halfWidth || baseLocalPos.x > halfWidth || baseLocalPos.z < -halfLength || baseLocalPos.z > halfLength)
 		return false;
 
-	// L7-1: 결정적 스탬프 지터(스케일·회전)
-	const uint32 dabHash = (params.NoiseSeed * 2654435761u) ^ (params.DabIndex * 2246822519u + 374761393u);
-	const f32 rand0 = static_cast<f32>(dabHash & 0xFFFFu) / 65535.0f;
-	const f32 rand1 = static_cast<f32>((dabHash >> 16) & 0xFFFFu) / 65535.0f;
-	const f32 scaleJitterFactor = 1.0f + (rand0 * 2.0f - 1.0f) * std::clamp(params.ScaleJitter, 0.0f, 0.75f);
-	const f32 radius = (std::max)(0.05f, params.Radius * scaleJitterFactor);
-	const f32 baseRotRad = glm::radians(params.StampRotationDeg) + (params.FollowStrokeDirection ? params.StrokeAngleRad : 0.0f)
-		+ glm::radians((rand1 * 2.0f - 1.0f) * params.RotationJitterDeg);
-	const f32 cosRot = std::cos(-baseRotRad);
-	const f32 sinRot = std::sin(-baseRotRad);
-	const bool hasAlphaStamp = params.AlphaStamp && params.AlphaStamp->IsValid();
-
 	// L7-3: X/Z 대칭(Mirror) 중심점 목록 구성
 	vec3 centers[4];
 	uint32 centerCount = 0;
@@ -1447,215 +1955,19 @@ bool TerrainUtility::ApplyBrush(TerrainComponent& terrain, const glm::vec3& hitW
 		&& terrain.BaseHeightData.size() == sampleCount
 		&& terrain.EditLayers[static_cast<std::size_t>(terrain.ActiveEditLayerIndex)].HeightDelta.size() == sampleCount;
 
-	bool modified = false;
-	const float invMaxHeight = 1.0f / terrain.MaxHeight;
-	const float heightDelta = (params.Strength * dt) * invMaxHeight;
+	BrushGrid grid = MakeTerrainGrid(terrain);
+	if (useEditLayer) grid.EditLayerTerrain = &terrain;
+	std::optional<GridRect> dirty;
+	if (!BrushHeights(grid, centers, centerCount, params, dt, dirty)) return false;
+	terrain.MarkHeightDirty(ToPixelRect(*dirty));
+	terrain.IsDataDirty = true;
+	return true;
+}
 
-	for (uint32 ci = 0; ci < centerCount; ++ci)
-	{
-		const vec3& localPos = centers[ci];
-		const float uMin = glm::clamp((localPos.x - radius + halfWidth) / terrain.Width, 0.0f, 1.0f);
-		const float uMax = glm::clamp((localPos.x + radius + halfWidth) / terrain.Width, 0.0f, 1.0f);
-		const float vMin = glm::clamp((localPos.z - radius + halfLength) / terrain.Length, 0.0f, 1.0f);
-		const float vMax = glm::clamp((localPos.z + radius + halfLength) / terrain.Length, 0.0f, 1.0f);
-		const uint32 minX = static_cast<uint32>(uMin * static_cast<float>(terrain.Resolution));
-		const uint32 maxX = glm::min(static_cast<uint32>(std::ceil(uMax * static_cast<float>(terrain.Resolution))), terrain.Resolution);
-		const uint32 minZ = static_cast<uint32>(vMin * static_cast<float>(terrain.Resolution));
-		const uint32 maxZ = glm::min(static_cast<uint32>(std::ceil(vMax * static_cast<float>(terrain.Resolution))), terrain.Resolution);
-
-		// Clay 브러시용 영역 평균 높이 사전 계산
-		f32 clayAvgHeight = 0.0f;
-		if (params.Mode == ETerrainBrushMode::Clay)
-		{
-			f32 sumH = 0.0f;
-			uint32 cnt = 0;
-			for (uint32 z = minZ; z <= maxZ; ++z)
-			{
-				const float vz = (static_cast<float>(z) / static_cast<float>(terrain.Resolution) - 0.5f) * terrain.Length;
-				const float dz = vz - localPos.z;
-				for (uint32 x = minX; x <= maxX; ++x)
-				{
-					const float vx = (static_cast<float>(x) / static_cast<float>(terrain.Resolution) - 0.5f) * terrain.Width;
-					const float dx = vx - localPos.x;
-					if (dx * dx + dz * dz <= radius * radius)
-					{
-						sumH += terrain.HeightData[static_cast<std::size_t>(z) * vertexAxisCount + x];
-						++cnt;
-					}
-				}
-			}
-			clayAvgHeight = (cnt > 0) ? (sumH / static_cast<f32>(cnt)) : 0.0f;
-		}
-
-		// Pinch / Erode / Smooth 안정성을 위해 영역 스냅샷 유지
-		const bool needSnapshot = (params.Mode == ETerrainBrushMode::Pinch || params.Mode == ETerrainBrushMode::Erode);
-		const uint32 snapW = maxX - minX + 1u;
-		const uint32 snapH = maxZ - minZ + 1u;
-		std::vector<f32> snapshot;
-		if (needSnapshot)
-		{
-			snapshot.resize(static_cast<std::size_t>(snapW) * snapH);
-			for (uint32 z = minZ; z <= maxZ; ++z)
-				for (uint32 x = minX; x <= maxX; ++x)
-					snapshot[static_cast<std::size_t>(z - minZ) * snapW + (x - minX)] = terrain.HeightData[static_cast<std::size_t>(z) * vertexAxisCount + x];
-		}
-
-		bool centerModified = false;
-		for (uint32 z = minZ; z <= maxZ; ++z)
-		{
-			const float vz = (static_cast<float>(z) / static_cast<float>(terrain.Resolution) - 0.5f) * terrain.Length;
-			const float dz = vz - localPos.z;
-			for (uint32 x = minX; x <= maxX; ++x)
-			{
-				const float vx = (static_cast<float>(x) / static_cast<float>(terrain.Resolution) - 0.5f) * terrain.Width;
-				const float dx = vx - localPos.x;
-				const float dist = std::sqrt(dx * dx + dz * dz);
-				if (dist > radius) continue;
-
-				float weight = EvaluateFalloff(dist / radius, params.Falloff, params.FalloffCurve);
-				if (hasAlphaStamp)
-				{
-					const f32 rx = (dx * cosRot - dz * sinRot) / radius;
-					const f32 rz = (dx * sinRot + dz * cosRot) / radius;
-					weight *= SampleAlphaStamp(*params.AlphaStamp, rx * 0.5f + 0.5f, rz * 0.5f + 0.5f);
-				}
-				if (weight <= 1e-5f) continue;
-
-				const uint32 index = z * vertexAxisCount + x;
-				const float oldHeight = terrain.HeightData[index];
-				float currentHeight = oldHeight;
-				switch (params.Mode)
-				{
-				case ETerrainBrushMode::Raise:
-					currentHeight += heightDelta * weight;
-					break;
-				case ETerrainBrushMode::Lower:
-					currentHeight -= heightDelta * weight;
-					break;
-				case ETerrainBrushMode::Flatten:
-				{
-					const float targetNorm = glm::clamp(params.TargetHeight * invMaxHeight, 0.0f, 1.0f);
-					currentHeight = glm::mix(currentHeight, targetNorm, glm::clamp(params.Strength * dt * weight, 0.0f, 1.0f));
-					break;
-				}
-				case ETerrainBrushMode::Smooth:
-				{
-					float sum = 0.0f;
-					int count = 0;
-					if (x > 0) { sum += terrain.HeightData[index - 1]; ++count; }
-					if (x < terrain.Resolution) { sum += terrain.HeightData[index + 1]; ++count; }
-					if (z > 0) { sum += terrain.HeightData[index - vertexAxisCount]; ++count; }
-					if (z < terrain.Resolution) { sum += terrain.HeightData[index + vertexAxisCount]; ++count; }
-					const float avg = (count > 0) ? (sum / static_cast<float>(count)) : currentHeight;
-					currentHeight = glm::mix(currentHeight, avg, glm::clamp(params.Strength * dt * weight, 0.0f, 1.0f));
-					break;
-				}
-				case ETerrainBrushMode::Noise:
-				{
-					const float scale = std::clamp(params.NoiseScale, 0.001f, 4.0f);
-					const float n = SampleValueNoise2D(vx * scale, vz * scale, params.NoiseSeed) * 2.0f - 1.0f;
-					currentHeight += heightDelta * weight * n;
-					break;
-				}
-				case ETerrainBrushMode::Terrace:
-				{
-					const float steps = (std::max)(1.0f, params.TerraceSteps);
-					const float snapped = std::round(currentHeight * steps) / steps;
-					currentHeight = glm::mix(currentHeight, snapped, glm::clamp(params.Strength * dt * weight, 0.0f, 1.0f));
-					break;
-				}
-				case ETerrainBrushMode::Erode:
-				{
-					// 국소 침식: 급경사·돌출부를 깎아 낮추고 완만한 저지대로 퇴적
-					f32 minNbr = oldHeight;
-					f32 sumNbr = 0.0f;
-					int cnt = 0;
-					const auto readSnap = [&](uint32 nx, uint32 nz) -> f32
-						{
-							if (nx >= minX && nx <= maxX && nz >= minZ && nz <= maxZ)
-								return snapshot[static_cast<std::size_t>(nz - minZ) * snapW + (nx - minX)];
-							return terrain.HeightData[static_cast<std::size_t>(nz) * vertexAxisCount + nx];
-						};
-					if (x > 0) { const f32 nh = readSnap(x - 1, z); minNbr = (std::min)(minNbr, nh); sumNbr += nh; ++cnt; }
-					if (x < terrain.Resolution) { const f32 nh = readSnap(x + 1, z); minNbr = (std::min)(minNbr, nh); sumNbr += nh; ++cnt; }
-					if (z > 0) { const f32 nh = readSnap(x, z - 1); minNbr = (std::min)(minNbr, nh); sumNbr += nh; ++cnt; }
-					if (z < terrain.Resolution) { const f32 nh = readSnap(x, z + 1); minNbr = (std::min)(minNbr, nh); sumNbr += nh; ++cnt; }
-					const f32 avgNbr = cnt > 0 ? sumNbr / static_cast<f32>(cnt) : oldHeight;
-					const f32 slopeDrop = (std::max)(0.0f, oldHeight - minNbr);
-					const f32 blend = glm::clamp(params.Strength * dt * weight * 0.5f, 0.0f, 1.0f);
-					currentHeight = glm::mix(oldHeight, avgNbr, blend * 0.6f) - slopeDrop * blend * 0.45f;
-					break;
-				}
-				case ETerrainBrushMode::Pinch:
-				{
-					// 핀치: 브러시 중심 쪽으로 지형 윤곽을 모아 능선을 날카롭게 만든다.
-					const f32 pull = glm::clamp(params.Strength * dt * weight * 0.12f, 0.0f, 0.45f);
-					const f32 sampleX = vx + dx * pull;
-					const f32 sampleZ = vz + dz * pull;
-					const f32 su = glm::clamp((sampleX + halfWidth) / terrain.Width, 0.0f, 1.0f) * static_cast<f32>(terrain.Resolution);
-					const f32 sv = glm::clamp((sampleZ + halfLength) / terrain.Length, 0.0f, 1.0f) * static_cast<f32>(terrain.Resolution);
-					const uint32 sx0 = (std::min)(static_cast<uint32>(su), terrain.Resolution);
-					const uint32 sz0 = (std::min)(static_cast<uint32>(sv), terrain.Resolution);
-					const uint32 sx1 = (std::min)(sx0 + 1u, terrain.Resolution);
-					const uint32 sz1 = (std::min)(sz0 + 1u, terrain.Resolution);
-					const f32 tx = su - static_cast<f32>(sx0);
-					const f32 tz = sv - static_cast<f32>(sz0);
-					const auto readSnap = [&](uint32 nx, uint32 nz) -> f32
-						{
-							if (nx >= minX && nx <= maxX && nz >= minZ && nz <= maxZ)
-								return snapshot[static_cast<std::size_t>(nz - minZ) * snapW + (nx - minX)];
-							return terrain.HeightData[static_cast<std::size_t>(nz) * vertexAxisCount + nx];
-						};
-					const f32 h0 = readSnap(sx0, sz0) * (1.0f - tx) + readSnap(sx1, sz0) * tx;
-					const f32 h1 = readSnap(sx0, sz1) * (1.0f - tx) + readSnap(sx1, sz1) * tx;
-					currentHeight = h0 * (1.0f - tz) + h1 * tz;
-					break;
-				}
-				case ETerrainBrushMode::Clay:
-				{
-					// 클레이: 영역 평균 높이 위로 평탄하게 살을 쌓아 올린다.
-					const f32 targetH = glm::clamp(clayAvgHeight + heightDelta * 0.65f, 0.0f, 1.0f);
-					currentHeight = glm::mix(oldHeight, targetH, glm::clamp(weight * 0.65f, 0.0f, 1.0f));
-					break;
-				}
-				case ETerrainBrushMode::Ramp:
-					break;
-				}
-				currentHeight = glm::clamp(currentHeight, 0.0f, 1.0f);
-				const f32 appliedDelta = currentHeight - oldHeight;
-				if (std::abs(appliedDelta) > 0.00001f)
-				{
-					if (useEditLayer)
-					{
-						auto& activeLayer = terrain.EditLayers[static_cast<std::size_t>(terrain.ActiveEditLayerIndex)];
-						const f32 invW = (std::abs(activeLayer.Weight) > 1e-4f) ? (1.0f / activeLayer.Weight) : 1.0f;
-						activeLayer.HeightDelta[index] += appliedDelta * invW;
-						f32 composed = terrain.BaseHeightData[index];
-						for (const auto& layer : terrain.EditLayers)
-						{
-							if (layer.Visible && layer.HeightDelta.size() == sampleCount)
-								composed += layer.HeightDelta[index] * layer.Weight;
-						}
-						terrain.HeightData[index] = std::clamp(composed, 0.0f, 1.0f);
-					}
-					else
-					{
-						terrain.HeightData[index] = currentHeight;
-					}
-					centerModified = true;
-				}
-			}
-		}
-
-		if (centerModified)
-		{
-			terrain.MarkHeightDirty(PixelRect{ minX, minZ, maxX + 1, maxZ + 1 });
-			terrain.IsDataDirty = true;
-			modified = true;
-		}
-	}
-
-	return modified;
+bool TerrainUtility::ApplyBrush(TerrainRegionBuffer& region, const vec3& localPos, const TerrainBrushParams& params, float dt)
+{
+	std::optional<GridRect> dirty;
+	return BrushHeights(MakeRegionGrid(region), &localPos, 1u, params, dt, dirty);
 }
 
 bool TerrainUtility::ApplyRamp(TerrainComponent& terrain, const vec3& startWorldPos, const vec3& endWorldPos, const glm::mat4& worldMatrix, f32 radius, f32 falloff)
@@ -1669,58 +1981,17 @@ bool TerrainUtility::ApplyRamp(TerrainComponent& terrain, const vec3& startWorld
 	const glm::mat4 invWorld = glm::inverse(worldMatrix);
 	const vec3 localA = vec3(invWorld * vec4(startWorldPos, 1.0f));
 	const vec3 localB = vec3(invWorld * vec4(endWorldPos, 1.0f));
-	const vec2 segXZ(localB.x - localA.x, localB.z - localA.z);
-	const f32 segLenSq = glm::dot(segXZ, segXZ);
-	if (segLenSq < 1e-6f) return false;
+	std::optional<GridRect> dirty;
+	if (!RampHeights(MakeTerrainGrid(terrain), localA, localB, radius, falloff, dirty)) return false;
+	terrain.MarkHeightDirty(ToPixelRect(*dirty));
+	terrain.IsDataDirty = true;
+	return true;
+}
 
-	const f32 halfW = terrain.Width * 0.5f;
-	const f32 halfL = terrain.Length * 0.5f;
-	const f32 invMaxHeight = 1.0f / terrain.MaxHeight;
-	const f32 hA = std::clamp(localA.y * invMaxHeight, 0.0f, 1.0f);
-	const f32 hB = std::clamp(localB.y * invMaxHeight, 0.0f, 1.0f);
-
-	const f32 minLocalX = (std::min)(localA.x, localB.x) - radius;
-	const f32 maxLocalX = (std::max)(localA.x, localB.x) + radius;
-	const f32 minLocalZ = (std::min)(localA.z, localB.z) - radius;
-	const f32 maxLocalZ = (std::max)(localA.z, localB.z) + radius;
-
-	const uint32 minX = static_cast<uint32>(glm::clamp((minLocalX + halfW) / terrain.Width, 0.0f, 1.0f) * terrain.Resolution);
-	const uint32 maxX = (std::min)(static_cast<uint32>(std::ceil(glm::clamp((maxLocalX + halfW) / terrain.Width, 0.0f, 1.0f) * terrain.Resolution)), terrain.Resolution);
-	const uint32 minZ = static_cast<uint32>(glm::clamp((minLocalZ + halfL) / terrain.Length, 0.0f, 1.0f) * terrain.Resolution);
-	const uint32 maxZ = (std::min)(static_cast<uint32>(std::ceil(glm::clamp((maxLocalZ + halfL) / terrain.Length, 0.0f, 1.0f) * terrain.Resolution)), terrain.Resolution);
-
-	bool modified = false;
-	const f32 falloffExp = (std::max)(0.05f, falloff);
-	for (uint32 z = minZ; z <= maxZ; ++z)
-	{
-		const f32 vz = (static_cast<f32>(z) / static_cast<f32>(terrain.Resolution) - 0.5f) * terrain.Length;
-		for (uint32 x = minX; x <= maxX; ++x)
-		{
-			const f32 vx = (static_cast<f32>(x) / static_cast<f32>(terrain.Resolution) - 0.5f) * terrain.Width;
-			const vec2 ap(vx - localA.x, vz - localA.z);
-			const f32 t = std::clamp(glm::dot(ap, segXZ) / segLenSq, 0.0f, 1.0f);
-			const vec2 closest = vec2(localA.x, localA.z) + segXZ * t;
-			const f32 dist = glm::length(vec2(vx, vz) - closest);
-			if (dist > radius) continue;
-
-			const f32 w = std::pow(std::clamp(1.0f - dist / radius, 0.0f, 1.0f), falloffExp);
-			const f32 targetH = glm::mix(hA, hB, t);
-			const std::size_t idx = static_cast<std::size_t>(z) * axisCount + x;
-			const f32 nextH = std::clamp(glm::mix(terrain.HeightData[idx], targetH, w), 0.0f, 1.0f);
-			if (std::abs(nextH - terrain.HeightData[idx]) > 1e-5f)
-			{
-				terrain.HeightData[idx] = nextH;
-				modified = true;
-			}
-		}
-	}
-
-	if (modified)
-	{
-		terrain.MarkHeightDirty(PixelRect{ minX, minZ, maxX + 1u, maxZ + 1u });
-		terrain.IsDataDirty = true;
-	}
-	return modified;
+bool TerrainUtility::ApplyRamp(TerrainRegionBuffer& region, const vec3& localStart, const vec3& localEnd, f32 radius, f32 falloff)
+{
+	std::optional<GridRect> dirty;
+	return RampHeights(MakeRegionGrid(region), localStart, localEnd, radius, falloff, dirty);
 }
 
 bool TerrainUtility::GenerateProceduralHeightmap(TerrainComponent& terrain, const TerrainProceduralParams& params)
@@ -3098,59 +3369,6 @@ namespace
 		}
 		return true;
 	}
-
-	// 브러시 반경 안의 정점을 돈다. visit(index, falloffFactor 0~1)가 값을 바꿨으면 true를 돌려준다.
-	template <typename Visit>
-	bool ForEachBrushVertex(const Engine::TerrainComponent& terrain, const glm::vec3& hitWorldPos, const glm::mat4& worldMatrix, float radius, float falloff, Visit&& visit, Engine::PixelRect* outDirtyRegion = nullptr)
-	{
-		uint32 axisCount = 0;
-		std::size_t sampleCount = 0;
-		if (!(radius > 0.0f) || !TryGetHeightmapSize(terrain.Resolution, axisCount, sampleCount) ||
-			!(terrain.Width > 0.0f) || !(terrain.Length > 0.0f))
-			return false;
-
-		const glm::vec3 local = glm::vec3(glm::inverse(worldMatrix) * glm::vec4(hitWorldPos, 1.0f));
-		if (!std::isfinite(local.x) || !std::isfinite(local.z)) return false;
-		const float halfW = terrain.Width * 0.5f;
-		const float halfL = terrain.Length * 0.5f;
-		const float stepX = terrain.Width / static_cast<float>(terrain.Resolution);
-		const float stepZ = terrain.Length / static_cast<float>(terrain.Resolution);
-		const int32 maxIndex = static_cast<int32>(terrain.Resolution);
-		const int32 minX = std::clamp(static_cast<int32>(std::floor((local.x + halfW - radius) / stepX)), 0, maxIndex);
-		const int32 maxX = std::clamp(static_cast<int32>(std::ceil((local.x + halfW + radius) / stepX)), 0, maxIndex);
-		const int32 minZ = std::clamp(static_cast<int32>(std::floor((local.z + halfL - radius) / stepZ)), 0, maxIndex);
-		const int32 maxZ = std::clamp(static_cast<int32>(std::ceil((local.z + halfL + radius) / stepZ)), 0, maxIndex);
-
-		bool modified = false;
-		uint32 dirtyMinX = axisCount;
-		uint32 dirtyMinZ = axisCount;
-		uint32 dirtyMaxX = 0;
-		uint32 dirtyMaxZ = 0;
-		for (int32 z = minZ; z <= maxZ; ++z)
-		{
-			for (int32 x = minX; x <= maxX; ++x)
-			{
-				const float dx = static_cast<float>(x) * stepX - halfW - local.x;
-				const float dz = static_cast<float>(z) * stepZ - halfL - local.z;
-				const float dist = std::sqrt(dx * dx + dz * dz);
-				if (dist > radius) continue;
-				const float factor = std::pow(std::clamp(1.0f - dist / radius, 0.0f, 1.0f), std::max(0.01f, falloff));
-				if (visit(static_cast<std::size_t>(z) * axisCount + static_cast<std::size_t>(x), factor))
-				{
-					modified = true;
-					const uint32 ux = static_cast<uint32>(x);
-					const uint32 uz = static_cast<uint32>(z);
-					dirtyMinX = (std::min)(dirtyMinX, ux);
-					dirtyMinZ = (std::min)(dirtyMinZ, uz);
-					dirtyMaxX = (std::max)(dirtyMaxX, ux + 1u);
-					dirtyMaxZ = (std::max)(dirtyMaxZ, uz + 1u);
-				}
-			}
-		}
-		if (modified && outDirtyRegion)
-			*outDirtyRegion = Engine::PixelRect{ dirtyMinX, dirtyMinZ, dirtyMaxX, dirtyMaxZ };
-		return modified;
-	}
 }
 
 bool TerrainUtility::EnsureLayerData(TerrainComponent& terrain)
@@ -3171,10 +3389,6 @@ bool TerrainUtility::ApplyPaint(TerrainComponent& terrain, const vec3& hitWorldP
 	if (!(intensity > 0.0f) || targetLayer >= TerrainComponent::MaxLayers) return false;
 	EnsureLayerData(terrain);
 
-	uint32 axisCount = 0;
-	std::size_t sampleCount = 0;
-	const bool hasHeights = TryGetHeightDataLayout(terrain, axisCount, sampleCount);
-
 	const glm::mat4 invWorld = glm::inverse(worldMatrix);
 	const vec3 baseLocal = vec3(invWorld * vec4(hitWorldPos, 1.0f));
 	vec3 worldHits[4];
@@ -3183,76 +3397,39 @@ bool TerrainUtility::ApplyPaint(TerrainComponent& terrain, const vec3& hitWorldP
 	if (mirrorX) worldHits[hitCount++] = vec3(worldMatrix * vec4(-baseLocal.x, baseLocal.y, baseLocal.z, 1.0f));
 	if (mirrorZ) worldHits[hitCount++] = vec3(worldMatrix * vec4(baseLocal.x, baseLocal.y, -baseLocal.z, 1.0f));
 	if (mirrorX && mirrorZ) worldHits[hitCount++] = vec3(worldMatrix * vec4(-baseLocal.x, baseLocal.y, -baseLocal.z, 1.0f));
-
-	bool anyModified = false;
+	// 대칭 위치는 월드로 보냈다가 다시 로컬로 가져온다(기존 계산과 같은 값).
+	vec3 locals[4];
 	for (uint32 hi = 0; hi < hitCount; ++hi)
-	{
-		PixelRect dirtyRegion{};
-		const bool modified = ForEachBrushVertex(terrain, worldHits[hi], worldMatrix, radius, falloff, [&](std::size_t index, float factor)
-			{
-				if (hasHeights && (mask.UseHeightMask || mask.UseSlopeMask))
-				{
-					if (mask.UseHeightMask)
-					{
-						const f32 h = terrain.HeightData[index];
-						if (h < mask.MinHeight || h > mask.MaxHeight) return false;
-					}
-					if (mask.UseSlopeMask)
-					{
-						const uint32 vx = static_cast<uint32>(index % axisCount);
-						const uint32 vz = static_cast<uint32>(index / axisCount);
-						const f32 slopeDeg = ComputeVertexSlopeDeg(terrain, vx, vz, axisCount);
-						if (slopeDeg < mask.MinSlopeDeg || slopeDeg > mask.MaxSlopeDeg) return false;
-					}
-				}
+		locals[hi] = glm::vec3(glm::inverse(worldMatrix) * glm::vec4(worldHits[hi], 1.0f));
 
-				uint8* planes[2] = { terrain.SplatData.data() + index * 4, terrain.SplatDataExtra.data() + index * 4 };
-				float weights[TerrainComponent::MaxLayers];
-				for (uint32 layer = 0; layer < TerrainComponent::MaxLayers; ++layer)
-					weights[layer] = static_cast<float>(planes[layer / 4][layer % 4]);
+	std::optional<GridRect> dirty;
+	if (!PaintSplat(MakeTerrainGrid(terrain), locals, hitCount, targetLayer, radius, intensity, falloff, mask, dirty)) return false;
+	terrain.MarkSplatDirty(ToPixelRect(*dirty));
+	terrain.IsDataDirty = true;
+	return true;
+}
 
-				weights[targetLayer] = std::clamp(weights[targetLayer] + intensity * factor * 255.0f, 0.0f, 255.0f);
-				float sum = 0.0f;
-				for (const float weight : weights) sum += weight;
-				if (!(sum > 0.0f)) return false;
-
-				bool changed = false;
-				for (uint32 layer = 0; layer < TerrainComponent::MaxLayers; ++layer)
-				{
-					const auto value = static_cast<uint8>(std::lround(std::clamp(weights[layer] / sum * 255.0f, 0.0f, 255.0f)));
-					uint8& stored = planes[layer / 4][layer % 4];
-					changed |= stored != value;
-					stored = value;
-				}
-				return changed;
-			}, &dirtyRegion);
-
-		if (modified)
-		{
-			terrain.MarkSplatDirty(dirtyRegion);
-			terrain.IsDataDirty = true;
-			anyModified = true;
-		}
-	}
-	return anyModified;
+bool TerrainUtility::ApplyPaint(TerrainRegionBuffer& region, const vec3& localPos, uint32 targetLayer, f32 radius, f32 intensity, f32 falloff, const TerrainPaintMask& mask)
+{
+	std::optional<GridRect> dirty;
+	return PaintSplat(MakeRegionGrid(region), &localPos, 1u, targetLayer, radius, intensity, falloff, mask, dirty);
 }
 
 bool TerrainUtility::ApplyAttributePaint(TerrainComponent& terrain, const vec3& hitWorldPos, const glm::mat4& worldMatrix, uint8 attribute, f32 radius)
 {
 	EnsureLayerData(terrain);
-	PixelRect dirtyRegion{};
-	const bool modified = ForEachBrushVertex(terrain, hitWorldPos, worldMatrix, radius, 1.0f, [&](std::size_t index, float)
-		{
-			if (terrain.AttributeData[index] == attribute) return false;
-			terrain.AttributeData[index] = attribute;
-			return true;
-		}, &dirtyRegion);
-	if (modified)
-	{
-		terrain.MarkAttributeDirty(dirtyRegion);
-		terrain.IsDataDirty = true;
-	}
-	return modified;
+	const vec3 local = glm::vec3(glm::inverse(worldMatrix) * glm::vec4(hitWorldPos, 1.0f));
+	std::optional<GridRect> dirty;
+	if (!PaintAttribute(MakeTerrainGrid(terrain), local, attribute, radius, dirty)) return false;
+	terrain.MarkAttributeDirty(ToPixelRect(*dirty));
+	terrain.IsDataDirty = true;
+	return true;
+}
+
+bool TerrainUtility::ApplyAttributePaint(TerrainRegionBuffer& region, const vec3& localPos, uint8 attribute, f32 radius)
+{
+	std::optional<GridRect> dirty;
+	return PaintAttribute(MakeRegionGrid(region), localPos, attribute, radius, dirty);
 }
 
 bool TerrainUtility::ResampleHeightData(const std::vector<f32>& source, uint32 sourceResolution,

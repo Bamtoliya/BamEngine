@@ -37,7 +37,10 @@
 #include "TerrainEditor.h"
 #include "TerrainComponent.h"
 #include "TerrainUtility.h"
+#include "LandscapeComponent.h"
+#include "HierarchyComponent.h"
 #include "Collision.h"
+#include <algorithm>
 #include "SceneEditHistory.h"
 #include "EditorSettings.h"
 #include "PostProcessComponent.h"
@@ -2092,6 +2095,75 @@ void SceneViewportPanel::DrawTerrainAttributeOverlay(const Engine::TerrainCompon
 	}
 }
 
+namespace
+{
+	using TerrainTileBefore = std::vector<std::pair<entt::entity, Engine::TerrainComponent>>;
+
+	// 스트로크에서 처음 바뀌기 전의 타일 지형을 Undo용으로 복사해 둔다.
+	void RememberTileBefore(const entt::registry& registry, entt::entity tile, TerrainTileBefore& before)
+	{
+		if (std::ranges::none_of(before, [tile](const auto& entry) { return entry.first == tile; }))
+			before.emplace_back(tile, registry.get<Engine::TerrainComponent>(tile));
+	}
+
+	struct TerrainBrushTargets
+	{
+		std::vector<entt::entity> Tiles;      // 레이캐스트할 지형(랜드스케이프면 켜진 타일 전부)
+		entt::entity Landscape = entt::null;  // 영역 경로로 편집할 랜드스케이프. null이면 맞은 지형 하나만 편집한다
+		glm::mat4 ToLandscapeLocal{ 1.0f };
+	};
+
+	// R2-3: 대상이 랜드스케이프 타일이면 같은 랜드스케이프의 타일 전체를 브러시 대상으로 삼는다.
+	TerrainBrushTargets CollectTerrainBrushTargets(entt::registry& registry, entt::entity target)
+	{
+		TerrainBrushTargets out;
+		const entt::entity landscape = Engine::TerrainUtility::FindOwningLandscape(registry, target);
+		const auto* hierarchy = landscape != entt::null ? registry.try_get<Engine::HierarchyComponent>(landscape) : nullptr;
+		if (!hierarchy)
+		{
+			out.Tiles.push_back(target);
+			return out;
+		}
+		for (const entt::entity child : hierarchy->children)
+			if (registry.valid(child) && TryGetEnabledComponent<Engine::TerrainComponent>(registry, child) && registry.all_of<Engine::WorldTransformComponent>(child))
+				out.Tiles.push_back(child);
+
+		// 영역 경로는 편집 레이어를 거치지 않는다(R5-2). 편집 레이어가 켜진 타일이 있으면 맞은 타일 하나씩 편집한다.
+		const bool usesEditLayer = std::ranges::any_of(out.Tiles, [&](entt::entity tile) { return registry.get<Engine::TerrainComponent>(tile).ActiveEditLayerIndex >= 0; });
+		const auto* transform = registry.try_get<Engine::WorldTransformComponent>(landscape);
+		if (transform && !usesEditLayer)
+		{
+			out.Landscape = landscape;
+			out.ToLandscapeLocal = glm::inverse(transform->worldMatrix);
+		}
+		return out;
+	}
+
+	// 랜드스케이프 로컬 범위 [minLocal, maxLocal]에 reach와 이웃 한 칸을 더한 정점 영역을 모아 op를 적용하고 타일에 나눠 쓴다.
+	template <typename Op>
+	bool ApplyLandscapeDab(entt::registry& registry, entt::entity landscape, const glm::vec3& minLocal, const glm::vec3& maxLocal, float reach, TerrainTileBefore& before, Op&& op)
+	{
+		const auto& settings = registry.get<Engine::LandscapeComponent>(landscape);
+		if (!(settings.TileWidth > 0.0f) || !(settings.TileLength > 0.0f) || settings.TileResolution == 0) return false;
+		const float resolution = static_cast<float>(settings.TileResolution);
+		const float x0 = ((minLocal.x - reach) / settings.TileWidth + 0.5f) * resolution;
+		const float x1 = ((maxLocal.x + reach) / settings.TileWidth + 0.5f) * resolution;
+		const float z0 = ((minLocal.z - reach) / settings.TileLength + 0.5f) * resolution;
+		const float z1 = ((maxLocal.z + reach) / settings.TileLength + 0.5f) * resolution;
+		// 정수 변환 전에 비정상 좌표를 거른다. 실제 크기 제한은 GatherLandscapeRegion이 한다.
+		for (const float v : { x0, x1, z0, z1 })
+			if (!(std::abs(v) < 1.0e8f)) return false;
+
+		Engine::TerrainRegionBuffer region;
+		if (!Engine::TerrainUtility::GatherLandscapeRegion(registry, landscape, static_cast<int32>(std::floor(x0)) - 1, static_cast<int32>(std::floor(z0)) - 1,
+			static_cast<int32>(std::ceil(x1)) + 1, static_cast<int32>(std::ceil(z1)) + 1, region) || !op(region))
+			return false;
+		for (const entt::entity tile : region.Tiles)
+			RememberTileBefore(registry, tile, before);
+		return Engine::TerrainUtility::ScatterLandscapeRegion(registry, region) > 0;
+	}
+}
+
 void SceneViewportPanel::HandleTerrainSculpting(bool imageHovered)
 {
 	auto* terrainEditor = TerrainEditor::Get();
@@ -2103,14 +2175,26 @@ void SceneViewportPanel::HandleTerrainSculpting(bool imageHovered)
 	// 1. 마우스 좌클릭을 떼었을 때 (Stroke 종료): Undo/Redo 히스토리에 단일 작업으로 등록
 	if (m_IsSculptStrokeActive && !InputManager::Get().IsMouseButtonPressed(EMouseButton::Left))
 	{
-		if (m_IsRampDragging && activeScene && targetEntity && targetEntity->GetScene() == activeScene)
+		if (m_IsRampDragging && activeScene && targetEntity && targetEntity->GetScene() == activeScene && terrainEditor)
 		{
 			auto& reg = activeScene->GetRegistry();
-			auto* rampTerrain = TryGetEnabledComponent<Engine::TerrainComponent>(reg, targetEntity->GetEntityHandle());
-			auto* rampTransform = reg.try_get<Engine::WorldTransformComponent>(targetEntity->GetEntityHandle());
-			if (rampTerrain && rampTransform && terrainEditor)
+			const entt::entity rampEntity = targetEntity->GetEntityHandle();
+			auto* rampTerrain = TryGetEnabledComponent<Engine::TerrainComponent>(reg, rampEntity);
+			auto* rampTransform = reg.try_get<Engine::WorldTransformComponent>(rampEntity);
+			const auto& brush = terrainEditor->GetBrushParams();
+			const TerrainBrushTargets brushTargets = rampTerrain ? CollectTerrainBrushTargets(reg, rampEntity) : TerrainBrushTargets{};
+			if (brushTargets.Landscape != entt::null)
 			{
-				const auto& brush = terrainEditor->GetBrushParams();
+				const glm::vec3 a = glm::vec3(brushTargets.ToLandscapeLocal * glm::vec4(m_RampStartWorldPos, 1.0f));
+				const glm::vec3 b = glm::vec3(brushTargets.ToLandscapeLocal * glm::vec4(m_RampEndWorldPos, 1.0f));
+				// shortcut: 경사로 영역이 타일 16개 분량을 넘으면 GatherLandscapeRegion이 거부해 적용되지 않는다. 긴 경사로가 필요해지면 구간을 나눠 적용한다.
+				if (ApplyLandscapeDab(reg, brushTargets.Landscape, glm::min(a, b), glm::max(a, b), brush.Radius, m_SculptTileBefore,
+					[&](Engine::TerrainRegionBuffer& region) { return Engine::TerrainUtility::ApplyRamp(region, a, b, brush.Radius, brush.Falloff); }))
+					m_SculptModified = true;
+			}
+			else if (rampTerrain && rampTransform)
+			{
+				RememberTileBefore(reg, rampEntity, m_SculptTileBefore);
 				if (Engine::TerrainUtility::ApplyRamp(*rampTerrain, m_RampStartWorldPos, m_RampEndWorldPos, rampTransform->worldMatrix, brush.Radius, brush.Falloff))
 					m_SculptModified = true;
 			}
@@ -2119,19 +2203,32 @@ void SceneViewportPanel::HandleTerrainSculpting(bool imageHovered)
 
 		if (m_SculptModified && activeScene && targetEntity && targetEntity->GetScene() == activeScene)
 		{
-			// L4-1: 멀티 타일 경계에 편집이 걸렸을 때 인접 타일의 높이·스플랫 심을 자동 동기화한다.
-			Engine::TerrainUtility::SyncSceneTerrainSeams(activeScene->GetRegistry(), targetEntity->GetEntityHandle());
-			const std::array targets{ targetEntity->GetEntityHandle() };
+			auto& reg = activeScene->GetRegistry();
+			std::erase_if(m_SculptTileBefore, [&](const auto& entry) { return !reg.valid(entry.first) || !reg.all_of<Engine::TerrainComponent>(entry.first); });
+			std::vector<entt::entity> targets;
+			for (const auto& entry : m_SculptTileBefore) targets.push_back(entry.first);
+			// L4-1: 인접 타일 심 동기화는 안전장치로 유지한다(R2-5).
+			for (const entt::entity tile : targets)
+				Engine::TerrainUtility::SyncSceneTerrainSeams(reg, tile);
+			// 건드린 타일에 처음 값을 잠시 넣어 before를 찍고, 다시 바꿔 현재 값으로 after를 찍는다.
+			const auto swapBefore = [&]
+				{
+					for (auto& [tile, terrain] : m_SculptTileBefore)
+						std::swap(reg.get<Engine::TerrainComponent>(tile), terrain);
+				};
+			swapBefore();
+			SceneEditSnapshot before = SceneEditSnapshot::Capture(*activeScene, targets);
+			swapBefore();
 			SceneEditSnapshot after = SceneEditSnapshot::Capture(*activeScene, targets);
 			const char* labelKey = "TerrainEditor.Sculpt";
 			if (terrainEditor && terrainEditor->GetTool() == ETerrainTool::Paint) labelKey = "TerrainEditor.PaintTool";
 			else if (terrainEditor && terrainEditor->GetTool() == ETerrainTool::Attribute) labelKey = "TerrainEditor.AttributeTool";
-			Application::Get().GetEditHistory().Record(m_SculptBeforeSnapshot, after, LOCAL(labelKey));
+			Application::Get().GetEditHistory().Record(std::move(before), std::move(after), LOCAL(labelKey));
 		}
 		m_IsSculptStrokeActive = false;
 		m_SculptModified = false;
 		m_HasLastSculptDab = false;
-		m_SculptBeforeSnapshot = {};
+		m_SculptTileBefore.clear();
 	}
 
 	if (!canSculpt || !activeScene || !targetEntity || targetEntity->GetScene() != activeScene)
@@ -2140,13 +2237,15 @@ void SceneViewportPanel::HandleTerrainSculpting(bool imageHovered)
 	}
 
 	auto& registry = activeScene->GetRegistry();
-	auto* terrain = TryGetEnabledComponent<Engine::TerrainComponent>(registry, targetEntity->GetEntityHandle());
-	auto* transform = registry.try_get<Engine::WorldTransformComponent>(targetEntity->GetEntityHandle());
-	if (!terrain || !transform) return;
+	const entt::entity targetHandle = targetEntity->GetEntityHandle();
+	auto* targetTransform = registry.try_get<Engine::WorldTransformComponent>(targetHandle);
+	if (!TryGetEnabledComponent<Engine::TerrainComponent>(registry, targetHandle) || !targetTransform) return;
+	const TerrainBrushTargets brushTargets = CollectTerrainBrushTargets(registry, targetHandle);
 
 	// 속성 페인트 중에는 보이지 않는 속성 맵을 정점 점으로 보여준다(이동 불가 빨강, 물 파랑). 커서 위치와 무관하게 그린다.
 	if (terrainEditor->GetTool() == ETerrainTool::Attribute)
-		DrawTerrainAttributeOverlay(*terrain, transform->worldMatrix);
+		for (const entt::entity tile : brushTargets.Tiles)
+			DrawTerrainAttributeOverlay(registry.get<Engine::TerrainComponent>(tile), registry.get<Engine::WorldTransformComponent>(tile).worldMatrix);
 
 	Engine::Ray ray;
 	float maxDist = 1000.0f;
@@ -2154,9 +2253,53 @@ void SceneViewportPanel::HandleTerrainSculpting(bool imageHovered)
 	const ImVec2 mousePos(screenMouse.x, screenMouse.y);
 	if (!ScreenPosToRay(mousePos, ray, maxDist)) return;
 
+	// R2-3: 랜드스케이프의 모든 타일에 레이캐스트해 가장 가까운 면을 쓴다.
 	Engine::HitResult hitResult;
-	if (!Engine::Collision::Raycast(ray, *terrain, transform->worldMatrix, hitResult, maxDist))
-		return;
+	entt::entity hitTile = entt::null;
+	float hitDistance = 0.0f;
+	for (const entt::entity tile : brushTargets.Tiles)
+	{
+		Engine::HitResult tileHit;
+		if (!Engine::Collision::Raycast(ray, registry.get<Engine::TerrainComponent>(tile), registry.get<Engine::WorldTransformComponent>(tile).worldMatrix, tileHit, maxDist))
+			continue;
+		const float distance = glm::length(tileHit.point - ray.origin);
+		if (hitTile == entt::null || distance < hitDistance)
+		{
+			hitResult = tileHit;
+			hitTile = tile;
+			hitDistance = distance;
+		}
+	}
+	if (hitTile == entt::null) return;
+	auto* terrain = &registry.get<Engine::TerrainComponent>(hitTile);
+	auto* transform = &registry.get<Engine::WorldTransformComponent>(hitTile);
+
+	// 랜드스케이프면 맞은 위치(와 대칭 위치)마다 영역을 모아 적용하고, 아니면 맞은 지형 하나에 적용한다.
+	// 대칭 중심은 대상 타일의 중심이다(R2-4에서 랜드스케이프 중심으로 바꾼다).
+	const auto applyDab = [&](float reach, bool mirrorX, bool mirrorZ, const auto& regionOp, const auto& terrainOp) -> bool
+		{
+			if (brushTargets.Landscape == entt::null)
+			{
+				RememberTileBefore(registry, hitTile, m_SculptTileBefore);
+				return terrainOp(*terrain, transform->worldMatrix);
+			}
+			const glm::vec3 local = glm::vec3(brushTargets.ToLandscapeLocal * glm::vec4(hitResult.point, 1.0f));
+			const glm::vec3 pivot = glm::vec3(brushTargets.ToLandscapeLocal * targetTransform->worldMatrix * glm::vec4(0.0f, 0.0f, 0.0f, 1.0f));
+			glm::vec3 centers[4];
+			uint32 centerCount = 0;
+			centers[centerCount++] = local;
+			if (mirrorX) centers[centerCount++] = glm::vec3(2.0f * pivot.x - local.x, local.y, local.z);
+			if (mirrorZ) centers[centerCount++] = glm::vec3(local.x, local.y, 2.0f * pivot.z - local.z);
+			if (mirrorX && mirrorZ) centers[centerCount++] = glm::vec3(2.0f * pivot.x - local.x, local.y, 2.0f * pivot.z - local.z);
+			bool modified = false;
+			for (uint32 i = 0; i < centerCount; ++i)
+			{
+				const glm::vec3 center = centers[i];
+				modified |= ApplyLandscapeDab(registry, brushTargets.Landscape, center, center, reach, m_SculptTileBefore,
+					[&](Engine::TerrainRegionBuffer& region) { return regionOp(region, center); });
+			}
+			return modified;
+		};
 
 	auto& input = InputManager::Get();
 	const bool altHeld = input.IsAltPressed();
@@ -2211,6 +2354,11 @@ void SceneViewportPanel::HandleTerrainSculpting(bool imageHovered)
 				float surfY = fallbackY;
 				if (Engine::TerrainUtility::SampleHeightWorld(*terrain, transform->worldMatrix, wx, wz, surfY))
 					return glm::vec3(wx, surfY + 0.08f, wz);
+				// 데칼이 이웃 타일로 넘어가면 그 타일 표면에 붙인다.
+				for (const entt::entity tile : brushTargets.Tiles)
+					if (tile != hitTile && Engine::TerrainUtility::SampleHeightWorld(registry.get<Engine::TerrainComponent>(tile),
+						registry.get<Engine::WorldTransformComponent>(tile).worldMatrix, wx, wz, surfY))
+						return glm::vec3(wx, surfY + 0.08f, wz);
 				return glm::vec3(wx, fallbackY + 0.08f, wz);
 			};
 
@@ -2257,11 +2405,13 @@ void SceneViewportPanel::HandleTerrainSculpting(bool imageHovered)
 		if ((brushParams.MirrorX || brushParams.MirrorZ) &&
 			(terrainEditor->GetTool() == ETerrainTool::Sculpt || terrainEditor->GetTool() == ETerrainTool::Paint))
 		{
-			const glm::mat4 invWorld = glm::inverse(transform->worldMatrix);
+			// 대칭 중심: 랜드스케이프면 대상 타일, 아니면 맞은 지형(applyDab과 같다).
+			const glm::mat4& mirrorWorld = brushTargets.Landscape != entt::null ? targetTransform->worldMatrix : transform->worldMatrix;
+			const glm::mat4 invWorld = glm::inverse(mirrorWorld);
 			const glm::vec3 localHit = glm::vec3(invWorld * glm::vec4(hitResult.point, 1.0f));
 			const auto drawMirrorAt = [&](float lx, float lz)
 				{
-					const glm::vec3 mw = glm::vec3(transform->worldMatrix * glm::vec4(lx, localHit.y, lz, 1.0f));
+					const glm::vec3 mw = glm::vec3(mirrorWorld * glm::vec4(lx, localHit.y, lz, 1.0f));
 					drawProjectedRing(mw, radius, innerRingColor, 1.4f);
 				};
 			if (brushParams.MirrorX) drawMirrorAt(-localHit.x, localHit.z);
@@ -2302,8 +2452,7 @@ void SceneViewportPanel::HandleTerrainSculpting(bool imageHovered)
 			return;
 		}
 
-		const std::array targets{ targetEntity->GetEntityHandle() };
-		m_SculptBeforeSnapshot = SceneEditSnapshot::Capture(*activeScene, targets);
+		m_SculptTileBefore.clear();
 		m_IsSculptStrokeActive = true;
 		m_SculptModified = false;
 		m_HasLastSculptDab = false;
@@ -2315,8 +2464,13 @@ void SceneViewportPanel::HandleTerrainSculpting(bool imageHovered)
 		}
 		else if (terrainEditor->GetTool() == ETerrainTool::CopyPaste && terrainEditor->GetRegionStamp().IsValid())
 		{
-			if (Engine::TerrainUtility::PasteTerrainRegion(*terrain, hitResult.point, transform->worldMatrix,
-				terrainEditor->GetRegionStamp(), terrainEditor->GetPasteStrength(), terrainEditor->GetBrushParams().Falloff, terrainEditor->GetPasteSplat()))
+			const auto& stamp = terrainEditor->GetRegionStamp();
+			const float strength = terrainEditor->GetPasteStrength();
+			const float falloff = terrainEditor->GetBrushParams().Falloff;
+			const bool pasteSplat = terrainEditor->GetPasteSplat();
+			if (applyDab((std::max)(0.01f, stamp.Radius), false, false,
+				[&](Engine::TerrainRegionBuffer& region, const glm::vec3& center) { return Engine::TerrainUtility::PasteTerrainRegion(region, center, stamp, strength, falloff, pasteSplat); },
+				[&](Engine::TerrainComponent& t, const glm::mat4& world) { return Engine::TerrainUtility::PasteTerrainRegion(t, hitResult.point, world, stamp, strength, falloff, pasteSplat); }))
 			{
 				m_SculptModified = true;
 			}
@@ -2365,15 +2519,32 @@ void SceneViewportPanel::HandleTerrainSculpting(bool imageHovered)
 			if (brush.Mode == Engine::ETerrainBrushMode::Ramp)
 				m_RampEndWorldPos = hitResult.point;
 			else
-				modified = Engine::TerrainUtility::ApplyBrush(*terrain, hitResult.point, transform->worldMatrix, brush, dt);
+				// ScaleJitter(최대 0.75)가 반경을 키울 수 있어 영역을 1.75배로 모은다.
+				modified = applyDab(brush.Radius * 1.75f, brush.MirrorX, brush.MirrorZ,
+					[&](Engine::TerrainRegionBuffer& region, const glm::vec3& center) { return Engine::TerrainUtility::ApplyBrush(region, center, brush, dt); },
+					[&](Engine::TerrainComponent& t, const glm::mat4& world) { return Engine::TerrainUtility::ApplyBrush(t, hitResult.point, world, brush, dt); });
 			break;
 		case ETerrainTool::Paint:
-			modified = Engine::TerrainUtility::ApplyPaint(*terrain, hitResult.point, transform->worldMatrix, terrainEditor->GetPaintLayer(),
-				brush.Radius, terrainEditor->GetPaintStrength() * dt, brush.Falloff, terrainEditor->GetPaintMask(), brush.MirrorX, brush.MirrorZ);
+		{
+			const uint32 layer = terrainEditor->GetPaintLayer();
+			const float intensity = terrainEditor->GetPaintStrength() * dt;
+			const auto& mask = terrainEditor->GetPaintMask();
+			modified = applyDab(brush.Radius, brush.MirrorX, brush.MirrorZ,
+				[&](Engine::TerrainRegionBuffer& region, const glm::vec3& center) { return Engine::TerrainUtility::ApplyPaint(region, center, layer, brush.Radius, intensity, brush.Falloff, mask); },
+				[&](Engine::TerrainComponent& t, const glm::mat4& world)
+				{
+					return Engine::TerrainUtility::ApplyPaint(t, hitResult.point, world, layer, brush.Radius, intensity, brush.Falloff, mask, brush.MirrorX, brush.MirrorZ);
+				});
 			break;
+		}
 		case ETerrainTool::Attribute:
-			modified = Engine::TerrainUtility::ApplyAttributePaint(*terrain, hitResult.point, transform->worldMatrix, terrainEditor->GetPaintAttribute(), brush.Radius);
+		{
+			const uint8 attribute = terrainEditor->GetPaintAttribute();
+			modified = applyDab(brush.Radius, false, false,
+				[&](Engine::TerrainRegionBuffer& region, const glm::vec3& center) { return Engine::TerrainUtility::ApplyAttributePaint(region, center, attribute, brush.Radius); },
+				[&](Engine::TerrainComponent& t, const glm::mat4& world) { return Engine::TerrainUtility::ApplyAttributePaint(t, hitResult.point, world, attribute, brush.Radius); });
 			break;
+		}
 		case ETerrainTool::CopyPaste:
 			break;
 		}

@@ -25,6 +25,7 @@
 #include "Scene.h"
 #include "WorldComponents.h"
 #include "TransformSystem.h"
+#include "TerrainBrushLegacy.inl"
 
 namespace
 {
@@ -1499,6 +1500,200 @@ int CheckLandscapeRegionBuffer()
 	return 0;
 }
 
+// R2-2 회귀: 격자 공용 경로로 옮긴 단일 지형 브러시가 옮기기 전 구현(TerrainBrushLegacy.inl)과 비트 단위로 같다.
+namespace
+{
+	bool SameRect(const std::optional<Engine::PixelRect>& a, const std::optional<Engine::PixelRect>& b)
+	{
+		if (a.has_value() != b.has_value()) return false;
+		return !a || (a->minX == b->minX && a->minY == b->minY && a->maxX == b->maxX && a->maxY == b->maxY);
+	}
+
+	bool SameTerrainEdit(const Engine::TerrainComponent& a, const Engine::TerrainComponent& b)
+	{
+		if (a.EditLayers.size() != b.EditLayers.size()) return false;
+		for (std::size_t i = 0; i < a.EditLayers.size(); ++i)
+			if (a.EditLayers[i].HeightDelta != b.EditLayers[i].HeightDelta) return false;
+		return a.HeightData == b.HeightData && a.SplatData == b.SplatData && a.SplatDataExtra == b.SplatDataExtra &&
+			a.AttributeData == b.AttributeData && a.IsDirty == b.IsDirty && a.IsSplatDirty == b.IsSplatDirty &&
+			a.IsAttributeDirty == b.IsAttributeDirty && a.IsDataDirty == b.IsDataDirty && SameRect(a.HeightDirtyRegion, b.HeightDirtyRegion) &&
+			SameRect(a.SplatDirtyRegion, b.SplatDirtyRegion) && SameRect(a.AttributeDirtyRegion, b.AttributeDirtyRegion);
+	}
+
+	Engine::TerrainComponent MakeRegressionTerrain(bool withEditLayer)
+	{
+		using namespace Engine;
+		TerrainComponent terrain;
+		terrain.Width = 32.0f;
+		terrain.Length = 24.0f;
+		terrain.MaxHeight = 20.0f;
+		terrain.Resolution = 32;
+		const uint32 axis = 33;
+		terrain.HeightData.resize(axis * axis);
+		terrain.SplatData.resize(axis * axis * 4);
+		terrain.SplatDataExtra.resize(axis * axis * 4);
+		terrain.AttributeData.assign(axis * axis, 0);
+		uint32 seed = 12345u;
+		for (uint32 z = 0; z < axis; ++z)
+			for (uint32 x = 0; x < axis; ++x)
+			{
+				const std::size_t i = static_cast<std::size_t>(z) * axis + x;
+				terrain.HeightData[i] = 0.5f + 0.3f * std::sin(static_cast<f32>(x) * 0.37f) * std::cos(static_cast<f32>(z) * 0.23f);
+				for (uint32 c = 0; c < 4; ++c)
+				{
+					seed = seed * 1664525u + 1013904223u;
+					terrain.SplatData[i * 4 + c] = static_cast<uint8>(seed >> 24);
+					terrain.SplatDataExtra[i * 4 + c] = static_cast<uint8>((seed >> 16) & 0x3Fu);
+				}
+			}
+		if (withEditLayer)
+		{
+			terrain.BaseHeightData = terrain.HeightData;
+			terrain.EditLayers.push_back({ "Base", true, 1.0f, std::vector<f32>(axis * axis, 0.0f) });
+			terrain.EditLayers.push_back({ "Sculpt", true, 0.7f, std::vector<f32>(axis * axis, 0.0f) });
+			terrain.ActiveEditLayerIndex = 1;
+		}
+		return terrain;
+	}
+}
+
+int CheckBrushRegression()
+{
+	using namespace Engine;
+	const mat4 world = glm::translate(mat4(1.0f), vec3(5.0f, 1.0f, -3.0f)) * glm::rotate(mat4(1.0f), 0.3f, vec3(0.0f, 1.0f, 0.0f));
+	const auto toWorld = [&](f32 x, f32 y, f32 z) { return vec3(world * vec4(x, y, z, 1.0f)); };
+	// 가운데, 가장자리에 걸침, 모서리에 걸침
+	const std::array<vec3, 3> hits{ toWorld(1.3f, 4.0f, -0.7f), toWorld(14.5f, 6.0f, 2.0f), toWorld(-15.2f, 2.0f, -11.4f) };
+	const TerrainAlphaStamp stamp = TerrainUtility::MakeBuiltinAlphaStamp(1u, 16u);
+
+	const ETerrainBrushMode modes[] = { ETerrainBrushMode::Raise, ETerrainBrushMode::Lower, ETerrainBrushMode::Smooth, ETerrainBrushMode::Flatten,
+		ETerrainBrushMode::Noise, ETerrainBrushMode::Terrace, ETerrainBrushMode::Erode, ETerrainBrushMode::Pinch, ETerrainBrushMode::Clay };
+	for (const bool editLayer : { false, true })
+		for (const ETerrainBrushMode mode : modes)
+			for (std::size_t h = 0; h < hits.size(); ++h)
+			{
+				TerrainBrushParams params;
+				params.Mode = mode;
+				params.Radius = 6.0f;
+				params.Strength = 3.0f;
+				params.TargetHeight = 8.0f;
+				params.NoiseScale = 0.3f;
+				params.NoiseSeed = 7u;
+				params.TerraceSteps = 5.0f;
+				params.DabIndex = static_cast<uint32>(h) + 3u;
+				params.ScaleJitter = 0.3f;
+				params.RotationJitterDeg = 20.0f;
+				params.FalloffCurve = static_cast<ETerrainFalloffCurve>(h % 4);
+				params.AlphaStamp = h == 1 ? &stamp : nullptr;
+				params.MirrorX = h != 2;
+				params.MirrorZ = h == 0;
+				auto legacy = MakeRegressionTerrain(editLayer);
+				auto current = legacy;
+				// 같은 지형에 두 번 칠해 앞선 더티 범위와의 합치기도 비교한다.
+				for (int pass = 0; pass < 2; ++pass)
+				{
+					const bool a = TerrainLegacy::ApplyBrush(legacy, hits[h], world, params, 0.1f);
+					const bool b = TerrainUtility::ApplyBrush(current, hits[h], world, params, 0.1f);
+					if (a != b || !SameTerrainEdit(legacy, current)) return Fail("ApplyBrush differs from the pre-R2-2 implementation.");
+				}
+			}
+
+	for (std::size_t h = 0; h < hits.size(); ++h)
+	{
+		auto legacy = MakeRegressionTerrain(false);
+		auto current = legacy;
+		const vec3 end = hits[(h + 1) % hits.size()];
+		if (TerrainLegacy::ApplyRamp(legacy, hits[h], end, world, 4.0f, 0.8f) != TerrainUtility::ApplyRamp(current, hits[h], end, world, 4.0f, 0.8f) ||
+			!SameTerrainEdit(legacy, current))
+			return Fail("ApplyRamp differs from the pre-R2-2 implementation.");
+
+		TerrainPaintMask mask;
+		mask.UseHeightMask = h == 1;
+		mask.MinHeight = 0.3f;
+		mask.MaxHeight = 0.7f;
+		mask.UseSlopeMask = h != 1;
+		mask.MinSlopeDeg = 2.0f;
+		mask.MaxSlopeDeg = 60.0f;
+		for (uint32 layer : { 0u, 5u })
+			if (TerrainLegacy::ApplyPaint(legacy, hits[h], world, layer, 5.0f, 0.4f, 0.6f, mask, h != 2, h == 0) !=
+				TerrainUtility::ApplyPaint(current, hits[h], world, layer, 5.0f, 0.4f, 0.6f, mask, h != 2, h == 0) || !SameTerrainEdit(legacy, current))
+				return Fail("ApplyPaint differs from the pre-R2-2 implementation.");
+
+		if (TerrainLegacy::ApplyAttributePaint(legacy, hits[h], world, 2u, 3.5f) != TerrainUtility::ApplyAttributePaint(current, hits[h], world, 2u, 3.5f) ||
+			!SameTerrainEdit(legacy, current))
+			return Fail("ApplyAttributePaint differs from the pre-R2-2 implementation.");
+
+		TerrainRegionStamp copied;
+		if (!TerrainUtility::CopyTerrainRegion(MakeRegressionTerrain(false), hits[0], world, 4.0f, copied, true))
+			return Fail("CopyTerrainRegion failed for the regression stamp.");
+		if (TerrainLegacy::PasteTerrainRegion(legacy, hits[h], world, copied, 0.8f, 0.4f, true) !=
+			TerrainUtility::PasteTerrainRegion(current, hits[h], world, copied, 0.8f, 0.4f, true) || !SameTerrainEdit(legacy, current))
+			return Fail("PasteTerrainRegion differs from the pre-R2-2 implementation.");
+	}
+
+	// 스플랫·속성이 없는 지형: 페인트 전에 레이어 데이터를 만드는 순서도 같다.
+	{
+		auto legacy = MakeRegressionTerrain(false);
+		legacy.SplatData.clear();
+		legacy.SplatDataExtra.clear();
+		legacy.AttributeData.clear();
+		auto current = legacy;
+		if (TerrainLegacy::ApplyPaint(legacy, hits[0], world, 3u, 5.0f, 0.0f, 0.6f, {}, false, false) !=
+			TerrainUtility::ApplyPaint(current, hits[0], world, 3u, 5.0f, 0.0f, 0.6f, {}, false, false) || !SameTerrainEdit(legacy, current))
+			return Fail("ApplyPaint early-out differs from the pre-R2-2 implementation.");
+		if (TerrainLegacy::ApplyPaint(legacy, hits[0], world, 3u, 5.0f, 0.5f, 0.6f, {}, false, false) !=
+			TerrainUtility::ApplyPaint(current, hits[0], world, 3u, 5.0f, 0.5f, 0.6f, {}, false, false) || !SameTerrainEdit(legacy, current))
+			return Fail("ApplyPaint on missing layer data differs from the pre-R2-2 implementation.");
+	}
+
+	// 랜드스케이프 영역 경로: 1타일 영역은 단일 지형 경로와 같은 결과, 2타일에 걸친 붓질은 경계가 같은 값으로 남는다.
+	{
+		entt::registry reg;
+		const auto landscapeEntity = reg.create();
+		auto& landscape = reg.emplace<LandscapeComponent>(landscapeEntity);
+		landscape.TileWidth = 32.0f;
+		landscape.TileLength = 24.0f;
+		landscape.MaxHeight = 20.0f;
+		landscape.TileResolution = 32;
+		auto& children = reg.emplace<HierarchyComponent>(landscapeEntity).children;
+		for (int32 tx = 0; tx < 2; ++tx)
+		{
+			const auto tile = reg.create();
+			auto& terrain = reg.emplace<TerrainComponent>(tile, MakeRegressionTerrain(false));
+			terrain.TileX = tx;
+			reg.emplace<HierarchyComponent>(tile).parent = landscapeEntity;
+			children.push_back(tile);
+		}
+		auto single = MakeRegressionTerrain(false);
+		TerrainBrushParams params;
+		params.Mode = ETerrainBrushMode::Smooth;
+		params.Radius = 6.0f;
+		params.Strength = 3.0f;
+		const vec3 local(1.3f, 4.0f, -0.7f);
+		TerrainRegionBuffer region;
+		if (!TerrainUtility::GatherLandscapeRegion(reg, landscapeEntity, 0, 0, 32, 32, region) ||
+			!TerrainUtility::ApplyBrush(region, local, params, 0.1f) ||
+			!TerrainUtility::ApplyBrush(single, local, mat4(1.0f), params, 0.1f))
+			return Fail("Landscape region brush did not apply.");
+		TerrainUtility::ScatterLandscapeRegion(reg, region);
+		if (reg.get<TerrainComponent>(children[0]).HeightData != single.HeightData)
+			return Fail("Single-tile landscape region brush differs from the single-terrain brush.");
+
+		// 타일 0의 오른쪽 끝(로컬 x = 16)에 Raise. 공유 경계 정점이 두 타일에서 같은 값이어야 한다.
+		params.Mode = ETerrainBrushMode::Raise;
+		if (!TerrainUtility::GatherLandscapeRegion(reg, landscapeEntity, 20, 0, 44, 32, region) ||
+			!TerrainUtility::ApplyBrush(region, vec3(16.0f, 0.0f, 0.0f), params, 0.1f) ||
+			TerrainUtility::ScatterLandscapeRegion(reg, region) != 2u)
+			return Fail("Landscape region brush across a tile edge did not write both tiles.");
+		const auto& left = reg.get<TerrainComponent>(children[0]);
+		const auto& right = reg.get<TerrainComponent>(children[1]);
+		for (uint32 z = 0; z <= 32; ++z)
+			if (left.HeightData[z * 33 + 32] != right.HeightData[z * 33] && (z >= 11 && z <= 21))
+				return Fail("Landscape region brush left a seam between tiles.");
+	}
+	return 0;
+}
+
 int main()
 {
 	using namespace Engine;
@@ -1595,6 +1790,9 @@ int main()
 		return checkResult;
 
 	if (const int checkResult = CheckLandscapeRegionBuffer(); checkResult != 0)
+		return checkResult;
+
+	if (const int checkResult = CheckBrushRegression(); checkResult != 0)
 		return checkResult;
 
 	std::cout << "Terrain data checks passed.\n";
