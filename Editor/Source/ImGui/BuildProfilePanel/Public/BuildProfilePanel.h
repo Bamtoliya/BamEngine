@@ -26,6 +26,8 @@ public:
     void SaveSelection();
     void Draw() override;
     void Update(f32 dt) override;
+    void CaptureState(EditorWorkspace& workspace) const override;
+    void RestoreState(const EditorWorkspace& workspace) override;
     bool ShouldUpdateWhenClosed() const override { return m_ClientBuild.GetStatus() == ClientBuildJob::Status::Running; }
     EPanelMenuCategory GetPanelMenuCategory() const override { return EPanelMenuCategory::Hidden; }
 

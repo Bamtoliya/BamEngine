@@ -17,7 +17,11 @@ namespace Editor
         ExternalAbsolutePath, // 프로젝트 루트 외부의 절대 경로가 하드코딩됨
         InvalidExtension,      // 확장자가 누락되었거나 구형/손상 바이너리 참조
         UnreadableDocument,
-        OutsideRuntimeRoots
+        OutsideRuntimeRoots,
+        InvalidAssetId,
+        AssetIdNotFound,
+        DuplicateAssetId,
+        AssetIdIndexNotReady
     };
 
     struct AssetReferenceIssue

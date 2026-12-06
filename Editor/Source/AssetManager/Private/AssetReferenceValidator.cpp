@@ -4,6 +4,7 @@
 #include "AnimatorStateMachine.h"
 #include "GraphSystem.h"
 #include "ResourceBinaryHeader.h"
+#include "AssetIdResolver.h"
 #include "Logger.h"
 #include <algorithm>
 #include <chrono>
@@ -130,19 +131,25 @@ namespace Editor
                         return field == fields.end() ? nullptr : field->second.template get_if<std::string>();
                     };
 
-                const auto* assetKey = readString(*object, "AssetKey");
-                const auto* assetPath = readString(*object, "AssetPath");
+                const bool directPathIdEntry = object->contains("FieldPath") ||
+                    (object->contains("Component") && object->contains("Property"));
+                if (!directPathIdEntry)
+                {
+                    const auto* assetKey = readString(*object, "AssetKey");
+                    const auto* assetPath = readString(*object, "AssetPath");
 
-                const std::string* reference = nullptr;
-                if (assetKey && !assetKey->empty() && Engine::PlatformPath::IsVirtualUri(Engine::Utf8ToPath(*assetKey).wstring()))
-                    reference = assetKey;
-                else if (assetPath && !assetPath->empty())
-                    reference = assetPath;
-                else
-                    reference = assetKey;
+                    const std::string* reference = nullptr;
+                    if (assetKey && !assetKey->empty() &&
+                        Engine::PlatformPath::IsVirtualUri(Engine::Utf8ToPath(*assetKey).wstring()))
+                        reference = assetKey;
+                    else if (assetPath && !assetPath->empty())
+                        reference = assetPath;
+                    else
+                        reference = assetKey;
 
-                if (reference && !reference->empty())
-                    visit(*object, reference == assetKey ? "AssetKey" : "AssetPath", ReferenceKind::Handle);
+                    if (reference && !reference->empty())
+                        visit(*object, reference == assetKey ? "AssetKey" : "AssetPath", ReferenceKind::Handle);
+                }
 
                 const auto* type = readString(*object, "Type");
                 const auto data = object->find("Data");
@@ -297,6 +304,172 @@ namespace Editor
             return references;
         }
 
+        struct SerializedReferenceId
+        {
+            Engine::AssetId Id;
+            bool IsValid = false;
+            bool IsConflicting = false;
+        };
+
+        using ReferenceIdKey = std::pair<std::string, ReferenceKind>;
+        using ReferenceIds = std::map<ReferenceIdKey, SerializedReferenceId>;
+
+        struct SerializedReferenceIdIssue
+        {
+            std::string Reference;
+            std::string Property;
+            ReferenceKind Kind = ReferenceKind::Handle;
+        };
+
+        ReferenceKind GetDirectPathReferenceKind(const std::string* component, const std::string* property,
+            const std::string* fieldPath)
+        {
+            if ((component && property && *component == "Engine.GraphBindingComponent" && *property == "graphFile") ||
+                (fieldPath && *fieldPath == "m_ShaderGraphPath"))
+                return ReferenceKind::Graph;
+            if (component && property && *component == "Engine.AnimatorComponent" && *property == "controllerPath")
+                return ReferenceKind::AnimatorController;
+            return ReferenceKind::DirectFile;
+        }
+
+        void AddReferenceId(ReferenceIds& references, const std::string& reference, ReferenceKind kind,
+            const Engine::AssetId& id)
+        {
+            const auto [entry, inserted] = references.emplace(ReferenceIdKey{ reference, kind },
+                SerializedReferenceId{ id, id.IsValid(), false });
+            if (!inserted && entry->second.Id != id)
+                entry->second.IsConflicting = true;
+        }
+
+        template<typename Value>
+        void CollectSerializedReferenceIds(const Value& value, ReferenceIds& references,
+            std::vector<SerializedReferenceIdIssue>& issues)
+        {
+            using Json = glz::generic_u64;
+            if (const auto* object = value.template get_if<Json::object_t>())
+            {
+                const auto readString = [](const auto& fields, const char* key) -> const std::string*
+                {
+                    const auto field = fields.find(key);
+                    return field == fields.end() ? nullptr : field->second.template get_if<std::string>();
+                };
+                const auto* assetPath = readString(*object, "AssetPath");
+                const auto* assetKey = readString(*object, "AssetKey");
+                const auto* fieldPath = readString(*object, "FieldPath");
+                const auto* component = readString(*object, "Component");
+                const auto* property = readString(*object, "Property");
+                const bool directPathIdEntry = fieldPath != nullptr || (component != nullptr && property != nullptr);
+                const auto idField = object->find("AssetId");
+                const auto* idText = idField == object->end() ? nullptr :
+                    idField->second.template get_if<std::string>();
+
+                if (directPathIdEntry || (idField != object->end() && (assetPath || assetKey)))
+                {
+                    const std::string* path = assetPath;
+                    std::string propertyName = fieldPath ? *fieldPath :
+                        (property ? *property : "AssetId");
+                    const auto kind = GetDirectPathReferenceKind(component, property, fieldPath);
+                    if (directPathIdEntry)
+                    {
+                        if (path == nullptr || path->empty() || idText == nullptr)
+                        {
+                            issues.push_back({ path ? *path : std::string{}, std::move(propertyName), kind });
+                        }
+                        else
+                        {
+                            Engine::AssetId id;
+                            if (!Engine::AssetId::TryParse(*idText, id))
+                                issues.push_back({ *path, std::move(propertyName), kind });
+                            else
+                                AddReferenceId(references, *path, kind, id);
+                        }
+                    }
+                    else if (idText == nullptr)
+                    {
+                        const std::string* reference = assetPath && !assetPath->empty() ? assetPath : assetKey;
+                        if (reference && !reference->empty())
+                            issues.push_back({ *reference, "AssetId", ReferenceKind::Handle });
+                    }
+                    else
+                    {
+                        Engine::AssetId id;
+                        if (!Engine::AssetId::TryParse(*idText, id))
+                        {
+                            const std::string* reference = assetPath && !assetPath->empty() ? assetPath : assetKey;
+                            if (reference && !reference->empty())
+                                issues.push_back({ *reference, "AssetId", ReferenceKind::Handle });
+                        }
+                        else
+                        {
+                            if (assetPath && !assetPath->empty())
+                                AddReferenceId(references, *assetPath, ReferenceKind::Handle, id);
+                            if (assetKey && !assetKey->empty())
+                                AddReferenceId(references, *assetKey, ReferenceKind::Handle, id);
+                        }
+                    }
+                }
+
+                for (const auto& field : *object)
+                    CollectSerializedReferenceIds(field.second, references, issues);
+            }
+            else if (const auto* elements = value.template get_if<Json::array_t>())
+            {
+                for (const auto& element : *elements)
+                    CollectSerializedReferenceIds(element, references, issues);
+            }
+        }
+
+        enum class AssetIdResolutionResult { NoId, Found, Invalid, NotFound, Ambiguous, NotReady };
+
+        AssetIdResolutionResult ResolveReferenceId(const std::string& reference, ReferenceKind kind,
+            const ReferenceIds& references, std::string& outCurrentUri, Engine::AssetId& outId)
+        {
+            const auto entry = references.find({ reference, kind });
+            if (entry == references.end())
+                return AssetIdResolutionResult::NoId;
+            if (!entry->second.IsValid || entry->second.IsConflicting)
+                return AssetIdResolutionResult::Invalid;
+
+            outId = entry->second.Id;
+            auto* resolver = Engine::GetAssetIdResolver();
+            if (resolver == nullptr)
+                return AssetIdResolutionResult::NotReady;
+
+            Engine::AssetId hintId;
+            if (resolver->FindId(Engine::Utf8ToPath(reference).wstring(), hintId) && hintId == outId)
+            {
+                outCurrentUri = reference;
+                return AssetIdResolutionResult::Found;
+            }
+
+            std::wstring currentUri;
+            switch (resolver->FindPath(outId, currentUri))
+            {
+            case Engine::AssetIdLookup::Found:
+                outCurrentUri = Engine::Unicode::WideToUtf8(currentUri);
+                return AssetIdResolutionResult::Found;
+            case Engine::AssetIdLookup::NotFound:
+                return AssetIdResolutionResult::NotFound;
+            case Engine::AssetIdLookup::Ambiguous:
+                return AssetIdResolutionResult::Ambiguous;
+            case Engine::AssetIdLookup::NotReady:
+                return AssetIdResolutionResult::NotReady;
+            }
+            return AssetIdResolutionResult::NotReady;
+        }
+
+        EAssetReferenceIssueType ToAssetIdIssueType(AssetIdResolutionResult result)
+        {
+            switch (result)
+            {
+            case AssetIdResolutionResult::Invalid: return EAssetReferenceIssueType::InvalidAssetId;
+            case AssetIdResolutionResult::NotFound: return EAssetReferenceIssueType::AssetIdNotFound;
+            case AssetIdResolutionResult::Ambiguous: return EAssetReferenceIssueType::DuplicateAssetId;
+            case AssetIdResolutionResult::NotReady: return EAssetReferenceIssueType::AssetIdIndexNotReady;
+            default: return EAssetReferenceIssueType::InvalidAssetId;
+            }
+        }
+
         bool IsInAssetTree(const std::filesystem::path& file, const std::filesystem::path& root)
         {
             const auto relative = file.lexically_relative(root);
@@ -334,6 +507,15 @@ namespace Editor
             scan.Issues.push_back(std::move(issue));
         }
 
+        bool IsIncompleteReferenceScanIssue(EAssetReferenceIssueType type)
+        {
+            return type == EAssetReferenceIssueType::UnreadableDocument ||
+                type == EAssetReferenceIssueType::InvalidAssetId ||
+                type == EAssetReferenceIssueType::AssetIdNotFound ||
+                type == EAssetReferenceIssueType::DuplicateAssetId ||
+                type == EAssetReferenceIssueType::AssetIdIndexNotReady;
+        }
+
         void InspectReferenceDocument(const std::filesystem::path& source, const ReferenceJson& document,
             AssetReferenceScan& scan)
         {
@@ -342,10 +524,27 @@ namespace Editor
 
             const auto relativeSource = Path::ToProjectRelative(source);
             std::set<std::filesystem::path> targets;
-            for (const auto& [identity, property] : ReadReferenceFields(document))
+            ReferenceIds referenceIds;
+            std::vector<SerializedReferenceIdIssue> idIssues;
+            CollectSerializedReferenceIds(document, referenceIds, idIssues);
+            std::set<ReferenceIdKey> invalidIdReferences;
+            for (const auto& idIssue : idIssues)
+            {
+                invalidIdReferences.emplace(idIssue.Reference, idIssue.Kind);
+                AssetReferenceIssue issue;
+                issue.SourceFile = relativeSource;
+                issue.PropertyName = idIssue.Property;
+                issue.TargetReference = idIssue.Reference;
+                issue.IssueType = Issue::InvalidAssetId;
+                scan.Issues.push_back(std::move(issue));
+            }
+
+            for (const auto& [identity, property] : ReadReferenceFields(document, true))
             {
                 const auto& [reference, kind] = identity;
                 if (IsBuiltinResourceIdentifier(reference))
+                    continue;
+                if (invalidIdReferences.contains({ reference, kind }))
                     continue;
 
                 AssetReferenceIssue issue;
@@ -353,7 +552,20 @@ namespace Editor
                 issue.PropertyName = property;
                 issue.TargetReference = reference;
 
-                const auto rawPath = Engine::Utf8ToPath(reference);
+                std::string currentReference;
+                Engine::AssetId id;
+                const auto idResult = ResolveReferenceId(reference, kind, referenceIds, currentReference, id);
+                if (idResult != AssetIdResolutionResult::NoId && idResult != AssetIdResolutionResult::Found)
+                {
+                    issue.IssueType = ToAssetIdIssueType(idResult);
+                    if (id.IsValid())
+                        issue.TargetReference += " [AssetId " + id.ToString() + "]";
+                    scan.Issues.push_back(std::move(issue));
+                    continue;
+                }
+
+                const auto rawPath = Engine::Utf8ToPath(idResult == AssetIdResolutionResult::Found ?
+                    currentReference : reference);
                 const bool hasUri = Path::IsVirtualUri(rawPath.wstring());
                 if (!hasUri && rawPath.has_root_path() && !IsMountedReference(rawPath))
                 {
@@ -611,13 +823,37 @@ namespace Editor
                 continue;
             }
 
+            ReferenceIds referenceIds;
+            std::vector<SerializedReferenceIdIssue> idIssues;
+            CollectSerializedReferenceIds(document, referenceIds, idIssues);
+            std::set<ReferenceIdKey> invalidIdReferences;
+            for (const auto& idIssue : idIssues)
+            {
+                invalidIdReferences.emplace(idIssue.Reference, idIssue.Kind);
+                report(source, idIssue.Reference, Issue::InvalidAssetId);
+            }
+
             for (const auto& referenceField : ReadReferenceFields(document, true))
             {
                 const auto& [reference, kind] = referenceField.first;
                 if (IsBuiltinResourceIdentifier(reference))
                     continue;
+                if (invalidIdReferences.contains({ reference, kind }))
+                    continue;
 
-                const auto rawPath = Engine::Utf8ToPath(reference);
+                std::string currentReference;
+                Engine::AssetId id;
+                const auto idResult = ResolveReferenceId(reference, kind, referenceIds, currentReference, id);
+                if (idResult != AssetIdResolutionResult::NoId && idResult != AssetIdResolutionResult::Found)
+                {
+                    const auto target = id.IsValid() ?
+                        reference + " [AssetId " + id.ToString() + "]" : reference;
+                    report(source, target, ToAssetIdIssueType(idResult));
+                    continue;
+                }
+
+                const auto rawPath = Engine::Utf8ToPath(idResult == AssetIdResolutionResult::Found ?
+                    currentReference : reference);
                 if (!Path::IsVirtualUri(rawPath.wstring()) && rawPath.has_root_path())
                 {
                     const auto virtualUri = Path::ToVirtualUri(rawPath);
@@ -923,7 +1159,7 @@ namespace Editor
         auto scan = AssetReferenceValidator::ScanProject();
         impact.IsComplete = impact.IsComplete && std::ranges::none_of(scan.Issues, [](const auto& issue)
         {
-            return issue.IssueType == EAssetReferenceIssueType::UnreadableDocument;
+            return IsIncompleteReferenceScanIssue(issue.IssueType);
         });
 
         const auto isAffected = [&affected](const auto& path)
@@ -988,7 +1224,7 @@ namespace Editor
             auto scan = ScanProject();
             const bool complete = std::ranges::none_of(scan.Issues, [](const auto& issue)
             {
-                return issue.IssueType == EAssetReferenceIssueType::UnreadableDocument;
+                return IsIncompleteReferenceScanIssue(issue.IssueType);
             });
 
             std::set<fs::path> documents;
@@ -1017,9 +1253,16 @@ namespace Editor
                 ReferenceJson document;
                 if (!ParseReferenceDocument(edit.BeforeText, document))
                     return false;
+                ReferenceIds referenceIds;
+                std::vector<SerializedReferenceIdIssue> idIssues;
+                CollectSerializedReferenceIds(document, referenceIds, idIssues);
                 bool changed = false;
                 VisitDocumentReferences(document, [&](auto& fields, const char* key, ReferenceKind kind)
                 {
+                    const auto reference = fields.at(key).get_string();
+                    const auto id = referenceIds.find({ reference, kind });
+                    if (id != referenceIds.end() && id->second.IsValid && !id->second.IsConflicting)
+                        return;
                     const auto raw = Engine::Utf8ToPath(fields.at(key).get_string());
                     std::error_code error;
                     const auto resolved = fs::canonical(ResolveDocumentReference(raw, kind), error);

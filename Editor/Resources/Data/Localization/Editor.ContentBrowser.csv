@@ -2,6 +2,9 @@ Group,Key,English,Korean
 ContentBrowser,ParentFolder,Go to parent folder,상위 폴더로 이동
 ContentBrowser,ApplyToAll,Apply To All,전체적용
 ContentBrowser,Assets,Assets,에셋
+ContentBrowser,IssueAssetId,Issue Asset ID,에셋 ID 발급
+ContentBrowser,AssetIdentityProblems,Asset ID problems: {} duplicate IDs and {} invalid or orphan metadata files. See the log.,에셋 ID 문제: 중복 ID {}개 / 손상·고아 메타데이터 {}개. 로그를 확인하세요.
+ContentBrowser,IssueAssetIdResult,Issued {}. Already had an ID {}. Failed {}.,발급 {}개. 기존 ID 유지 {}개. 실패 {}개.
 ContentBrowser,BakeToBinary,Bake to Binary,바이너리로 변환
 ContentBrowser,Cancel,Cancel,취소
 ContentBrowser,ClearSearch,Clear,지우기

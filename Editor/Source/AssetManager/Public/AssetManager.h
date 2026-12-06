@@ -6,17 +6,20 @@
 #include "AssetCache.h"
 #include "AssetTaskMetrics.h"
 #include "AssetReferenceTimings.h"
+#include "AssetIdentityIndex.h"
 #include <chrono>
+#include <memory>
 
 BEGIN(Editor)
+class EditorAssetIdResolver;
 class AssetManager : public Base
 {
 	DECLARE_SINGLETON(AssetManager)
 
 #pragma region Constructor&Destructor
 private:
-	AssetManager() = default;
-	virtual ~AssetManager() = default;
+	AssetManager();
+	virtual ~AssetManager();
 	virtual EResult Initialize(void* arg = nullptr);
 public:
 	virtual void Free() override;
@@ -38,6 +41,15 @@ public:
 public:
 	Engine::MulticastDelegate<> GetAsyncDelegate() { return m_OnAsyncDelegate; }
 	Engine::MulticastDelegate<>& OnAsyncCompleted() { return m_OnAsyncDelegate; }
+#pragma endregion
+
+#pragma region Identity
+public:
+	// 프로젝트 에셋 루트의 .bamassetid를 다시 읽어 색인을 만든다. 편집기 스레드에서 호출한다.
+	bool RebuildAssetIdentityIndex(const filesystem::path& root);
+	bool IsAssetIdentityIndexReadyFor(const filesystem::path& root) const;
+	const AssetIdentityIndex& GetAssetIdentityIndex() const { return m_AssetIdentityIndex; }
+	const std::vector<AssetIdentityIssue>& GetAssetIdentityIssues() const { return m_AssetIdentityIssues; }
 #pragma endregion
 
 #pragma region Metrics
@@ -79,6 +91,10 @@ private:
 	mutable std::mutex m_PendingMutex;
 
 	AssetReferenceTimings m_AssetReferenceTimings;
+	AssetIdentityIndex m_AssetIdentityIndex;
+	std::vector<AssetIdentityIssue> m_AssetIdentityIssues;
+	std::filesystem::path m_AssetIdentityRoot;
+	std::unique_ptr<EditorAssetIdResolver> m_AssetIdResolver;
 	Engine::uint64 m_SucceededTasks = 0;
 	Engine::uint64 m_FailedTasks = 0;
 #pragma endregion

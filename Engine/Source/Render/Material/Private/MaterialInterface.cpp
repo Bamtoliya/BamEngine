@@ -1,9 +1,11 @@
 ﻿#pragma once
 #include "MaterialInterface.h"
+#include "AssetIdResolver.h"
 #include "SamplerManager.h"
 #include "ResourceManager.h"
 #include "ResourceStreamer.h"
 #include "Renderer.h"
+#include <archive/JsonArchive.h>
 #include <array>
 #include <iterator>
 #include <string_view>
@@ -43,6 +45,7 @@ void MaterialInterface::Free()
 	m_TextureSlotToIndex.clear();
 	m_Parameters.clear();
 	m_ShaderGraphPath.clear();
+	m_ShaderGraphPathIdentity.reset();
 	m_BufferLayout.Clear();
 	m_TextureDescriptors.clear();
 	m_CachedConstantBlob.clear();
@@ -63,6 +66,154 @@ EResult MaterialInterface::Reload(const std::filesystem::path& filePath)
     return Resource::Reload(fallbackPath);
 }
 #pragma endregion
+
+archive::ArchiveResult MaterialInterface::WriteArchive(archive::IArchive& ar) const
+{
+	auto result = Resource::WriteArchive(ar);
+	if (!result || m_ShaderGraphPath.empty())
+		return result;
+
+	ShaderGraphPathIdentity reference;
+	bool foundId = false;
+	if (auto* resolver = Engine::GetAssetIdResolver())
+	{
+		std::wstring path;
+		if (!Engine::Unicode::TryUtf8ToWide(m_ShaderGraphPath, path))
+			return { archive::ArchiveErrorCode::InvalidValue, "AssetPathReferences.AssetPath" };
+		foundId = resolver->FindId(path, reference.Id) && reference.Id.IsValid();
+	}
+	if (foundId)
+	{
+		reference.AssetPath = m_ShaderGraphPath;
+	}
+	else if (m_ShaderGraphPathIdentity && m_ShaderGraphPathIdentity->AssetPath == m_ShaderGraphPath)
+	{
+		reference = *m_ShaderGraphPathIdentity;
+	}
+	else if (m_ShaderGraphPathIdentity)
+	{
+		auto* resolver = Engine::GetAssetIdResolver();
+		if (!resolver)
+			return { archive::ArchiveErrorCode::InvalidValue, "AssetPathReferences.AssetPath" };
+
+		std::wstring currentUri;
+		const auto lookup = resolver->FindPath(m_ShaderGraphPathIdentity->Id, currentUri);
+		if (lookup == AssetIdLookup::NotReady)
+		{
+			if (m_ShaderGraphPathIdentity->AssetPath != m_ShaderGraphPath)
+				return { archive::ArchiveErrorCode::InvalidValue, "AssetPathReferences.AssetPath" };
+			reference = *m_ShaderGraphPathIdentity;
+		}
+		else if (lookup != AssetIdLookup::Found)
+		{
+			return { archive::ArchiveErrorCode::InvalidValue, "AssetPathReferences.AssetId" };
+		}
+		else
+		{
+			std::string resolvedPath;
+			if (!Engine::Unicode::TryWideToUtf8(currentUri, resolvedPath) || resolvedPath != m_ShaderGraphPath)
+				return { archive::ArchiveErrorCode::InvalidValue, "AssetPathReferences.AssetPath" };
+			reference = { m_ShaderGraphPath, m_ShaderGraphPathIdentity->Id };
+		}
+	}
+	else
+	{
+		return {};
+	}
+
+	return ar.WriteObjectArray("AssetPathReferences", std::vector<ShaderGraphPathIdentity>{ reference },
+		[](archive::IArchive& object, const ShaderGraphPathIdentity& value)
+		{
+			const std::string fieldPath = "m_ShaderGraphPath";
+			auto field = object.Write("FieldPath", fieldPath);
+			if (field) field = object.Write("AssetPath", value.AssetPath);
+			if (field) field = object.Write("AssetId", value.Id.ToString());
+			return field;
+		});
+}
+
+archive::ArchiveResult MaterialInterface::ReadArchive(const archive::IArchive& ar)
+{
+	bool hasReferences = false;
+	auto result = ar.HasField("AssetPathReferences", hasReferences);
+	if (!result)
+		return result;
+
+	std::optional<ShaderGraphPathIdentity> identity;
+	std::string resolvedPath;
+	if (hasReferences)
+	{
+		std::vector<ShaderGraphPathIdentity> references;
+		result = ar.ReadObjectArray("AssetPathReferences", references,
+			[](const archive::IArchive& object, ShaderGraphPathIdentity& reference) -> archive::ArchiveResult
+			{
+				std::string fieldPath;
+				auto field = object.Read("FieldPath", fieldPath);
+				if (!field) return field;
+				if (fieldPath != "m_ShaderGraphPath")
+					return { archive::ArchiveErrorCode::InvalidValue, "AssetPathReferences.FieldPath" };
+				field = object.Read("AssetPath", reference.AssetPath);
+				if (!field) return field;
+				std::string id;
+				field = object.Read("AssetId", id);
+				if (!field) return field;
+				if (reference.AssetPath.empty() || !Engine::AssetId::TryParse(id, reference.Id))
+					return { archive::ArchiveErrorCode::InvalidValue, "AssetPathReferences.AssetId" };
+				return {};
+			});
+		if (!result)
+			return result;
+		if (references.size() != 1)
+			return { archive::ArchiveErrorCode::InvalidValue, "AssetPathReferences" };
+
+		identity = std::move(references.front());
+		result = ar.Read("m_ShaderGraphPath", resolvedPath);
+		if (!result)
+			return result;
+		if (resolvedPath.empty())
+			return { archive::ArchiveErrorCode::InvalidValue, "AssetPathReferences.AssetPath" };
+
+		if (auto* resolver = Engine::GetAssetIdResolver())
+		{
+			std::wstring hintPath;
+			if (!Engine::Unicode::TryUtf8ToWide(resolvedPath, hintPath))
+				return { archive::ArchiveErrorCode::InvalidValue, "AssetPathReferences.AssetPath" };
+			Engine::AssetId hintId;
+			if (resolver->FindId(hintPath, hintId) && hintId == identity->Id)
+			{
+				if (resolvedPath != identity->AssetPath)
+					return { archive::ArchiveErrorCode::InvalidValue, "AssetPathReferences.AssetPath" };
+			}
+			else
+			{
+				std::wstring currentUri;
+				const auto lookup = resolver->FindPath(identity->Id, currentUri);
+				if (lookup != Engine::AssetIdLookup::Found && lookup != Engine::AssetIdLookup::NotReady)
+					return { archive::ArchiveErrorCode::InvalidValue, "AssetPathReferences.AssetId" };
+				if (lookup == Engine::AssetIdLookup::Found)
+				{
+					if (resolvedPath != identity->AssetPath)
+						return { archive::ArchiveErrorCode::InvalidValue, "AssetPathReferences.AssetPath" };
+					if (!Engine::Unicode::TryWideToUtf8(currentUri, resolvedPath) || resolvedPath.empty())
+						return { archive::ArchiveErrorCode::InvalidValue, "AssetPathReferences.AssetPath" };
+				}
+			}
+		}
+	}
+
+	result = Resource::ReadArchive(ar);
+	if (!result)
+		return result;
+
+	m_ShaderGraphPathIdentity = std::move(identity);
+	if (hasReferences)
+	{
+		m_ShaderGraphPath = std::move(resolvedPath);
+		m_ShaderGraphPathIdentity->AssetPath = m_ShaderGraphPath;
+		MarkConstantBlobDirty();
+	}
+	return {};
+}
 
 #pragma region Internal Helpers
 void MaterialInterface::RebuildTextureBindingCache()

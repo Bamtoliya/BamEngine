@@ -22,6 +22,7 @@
 #include <stb_image.h>
 #include "LocalizationManager.h"
 #include "AssetManager.h"
+#include "AssetIdentityMetadata.h"
 #include "ImGuiManager.h"
 #include "EditorSettingsService.h"
 #include "ShortcutManager.h"
@@ -190,6 +191,22 @@ static void ResolveConflict(const FileDropConflict& conflict, int action)
 	catch (...) {}
 }
 
+namespace
+{
+	void RebuildIdentityIndexAndReport(const filesystem::path& root)
+	{
+		auto& manager = AssetManager::Get();
+		if (!manager.IsAssetIdentityIndexReadyFor(root) && !manager.RebuildAssetIdentityIndex(root))
+			return;
+		const auto duplicates = manager.GetAssetIdentityIndex().DuplicateCount();
+		const auto issues = manager.GetAssetIdentityIssues().size();
+		if (duplicates == 0 && issues == 0)
+			return;
+		NotificationManager::Get().AddNotification(LOCAL("ContentBrowser.Title"),
+			LOCAL_FMT("ContentBrowser.AssetIdentityProblems", duplicates, issues), ELogLevel::Warn);
+	}
+}
+
 EResult ContentBrowserPanel::OnInitialize(void*)
 {
 	m_Name = L"Content Browser"; m_DisplayNameKey = "ContentBrowser.Title";
@@ -223,6 +240,7 @@ EResult ContentBrowserPanel::OnInitialize(void*)
 			RequestRefresh();
 		});
 	m_ImportPreviewWidget.Initialize(L"ImportModalPreview", 380, 380, true);
+	RebuildIdentityIndexAndReport(m_RootPath);
 	return EResult::Success;
 }
 
@@ -242,6 +260,7 @@ void ContentBrowserPanel::RebindProjectRoot(const filesystem::path& newAssetRoot
 	m_CurrentDirectory = m_RootPath;
 	m_LastDirectory = m_CurrentDirectory;
 	m_NeedToExpandTree = true;
+	RebuildIdentityIndexAndReport(m_RootPath);
 	RequestRefresh();
 }
 
@@ -1841,7 +1860,7 @@ static bool IsBrowserCaseOnlyRename(const filesystem::path& source, const filesy
 		CompareStringOrdinal(source.c_str(), -1, target.c_str(), -1, TRUE) == CSTR_EQUAL;
 }
 
-static void MoveContentBrowserEntry(const filesystem::path& source, const filesystem::path& target,
+static void MoveContentBrowserPath(const filesystem::path& source, const filesystem::path& target,
 	bool* historyInvalid = nullptr)
 {
 	const auto nativeSource = filesystem::path(source).make_preferred();
@@ -1881,6 +1900,51 @@ static void MoveContentBrowserEntry(const filesystem::path& source, const filesy
 	{
 		throw filesystem::filesystem_error("MoveFileExW", source, target,
 			{ static_cast<int>(GetLastError()), std::system_category() });
+	}
+}
+
+// 파일을 옮길 때 ID 메타데이터를 함께 옮기고, 하나라도 실패하면 원래 위치로 되돌린다.
+static void MoveContentBrowserEntry(const filesystem::path& source, const filesystem::path& target,
+	bool* historyInvalid = nullptr)
+{
+	const auto sourceMetadata = Editor::GetAssetIdentityMetadataPath(source);
+	const auto targetMetadata = Editor::GetAssetIdentityMetadataPath(target);
+	std::error_code error;
+	const bool carryMetadata = sourceMetadata && targetMetadata &&
+		filesystem::is_regular_file(filesystem::symlink_status(source, error)) &&
+		filesystem::exists(filesystem::symlink_status(*sourceMetadata, error));
+	if (!carryMetadata)
+	{
+		MoveContentBrowserPath(source, target, historyInvalid);
+		return;
+	}
+
+	CheckContentBrowserEntry(*sourceMetadata);
+	if (filesystem::exists(filesystem::symlink_status(*targetMetadata, error)) &&
+		!IsBrowserCaseOnlyRename(*sourceMetadata, *targetMetadata))
+	{
+		throw filesystem::filesystem_error("Asset identity metadata target exists", *sourceMetadata, *targetMetadata,
+			std::make_error_code(std::errc::file_exists));
+	}
+
+	MoveContentBrowserPath(source, target, historyInvalid);
+	try
+	{
+		MoveContentBrowserPath(*sourceMetadata, *targetMetadata, historyInvalid);
+	}
+	catch (...)
+	{
+		try
+		{
+			MoveContentBrowserPath(target, source, historyInvalid);
+		}
+		catch (const filesystem::filesystem_error& rollbackError)
+		{
+			if (historyInvalid)
+				*historyInvalid = true;
+			EDITOR_LOG_ERROR("Asset identity metadata move rollback failed: {}", rollbackError.what());
+		}
+		throw;
 	}
 }
 
@@ -1973,6 +2037,18 @@ static BY_HANDLE_FILE_INFORMATION CopyContentBrowserEntry(const filesystem::path
 	{
 		const auto stagedEntry = staging / L"entry";
 		filesystem::copy(source, stagedEntry, filesystem::copy_options::recursive);
+		// 복사본은 새 에셋이므로 원본의 ID 메타데이터를 가져오지 않는다.
+		if (filesystem::is_directory(stagedEntry))
+		{
+			std::vector<filesystem::path> copiedMetadata;
+			for (const auto& entry : filesystem::recursive_directory_iterator(stagedEntry))
+			{
+				if (Editor::IsAssetIdentityMetadataPath(entry.path()) && entry.is_regular_file())
+					copiedMetadata.push_back(entry.path());
+			}
+			for (const auto& metadata : copiedMetadata)
+				filesystem::remove(metadata);
+		}
 		identity = ReadBrowserFileIdentity(stagedEntry);
 		MoveContentBrowserEntry(stagedEntry, target);
 	}
@@ -2947,6 +3023,21 @@ void ContentBrowserPanel::DrawFileClipboardMenu(const vector<filesystem::path>& 
 		{
 			QueueFileDeletion(paths);
 		}
+
+		if (ImGui::MenuItem((ICON_FA_FINGERPRINT " " + LOCAL_LABEL("ContentBrowser.IssueAssetId")).c_str()))
+		{
+			Editor::AssetIdentityIssueSummary total;
+			for (const auto& path : paths)
+			{
+				const auto summary = Editor::IssueAssetIdentities(GetActiveRootForPath(path), path);
+				total.Issued += summary.Issued;
+				total.Existing += summary.Existing;
+				total.Failed += summary.Failed;
+			}
+			NotificationManager::Get().AddNotification(LOCAL("ContentBrowser.Title"),
+				LOCAL_FMT("ContentBrowser.IssueAssetIdResult", total.Issued, total.Existing, total.Failed),
+				total.Failed ? ELogLevel::Warn : ELogLevel::Info);
+		}
 	}
 
 	if (ImGui::MenuItem((ICON_FA_PASTE " " + LOCAL_LABEL("EditorCommon.Paste")).c_str(),
@@ -3120,6 +3211,7 @@ void ContentBrowserPanel::DrawGrid(bool enterPressed)
 				}
 			}
 		}
+		std::erase_if(m_SearchResults, [](const auto& entry) { return Editor::IsAssetIdentityMetadataPath(entry.path()); });
 	}
 
 	if (!isSearching)
@@ -3402,6 +3494,8 @@ void ContentBrowserPanel::RefreshCacheIfNeeded()
 	{
 		for (auto& directoryEntry : filesystem::directory_iterator(m_CurrentDirectory, ec))
 		{
+			if (Editor::IsAssetIdentityMetadataPath(directoryEntry.path()))
+				continue;
 			m_CachedEntries.push_back(directoryEntry);
 		}
 
@@ -3509,6 +3603,11 @@ void ContentBrowserPanel::OnExteranalDropped(const vector<string>& droppedFiles)
 			}
 		}
 	}
+	if (skippedReadOnly)
+		NotificationManager::Get().AddNotification(LOCAL("ContentBrowser.Title"), LOCAL("ContentBrowser.ReadOnlyProtected"), ELogLevel::Warn, 3.0f);
+	if (importedRedirected)
+		NotificationManager::Get().AddNotification(LOCAL("ContentBrowser.Title"), LOCAL_FMT("ContentBrowser.ImportRedirected",
+			Engine::Unicode::WideToUtf8(Engine::PlatformPath::ToVirtualUri(importDirectory))), ELogLevel::Warn);
 }
 void ContentBrowserPanel::CreateFolder(const filesystem::path& directory)
 {
@@ -3527,11 +3626,6 @@ void ContentBrowserPanel::CreateFolder(const filesystem::path& directory)
 		NotificationManager::Get().AddNotification(LOCAL("ContentBrowser.Title"),
 			LOCAL("ContentBrowser.FileHistoryFailed"), ELogLevel::Warn);
 	}
-	if (skippedReadOnly)
-		NotificationManager::Get().AddNotification(LOCAL("ContentBrowser.Title"), LOCAL("ContentBrowser.ReadOnlyProtected"), ELogLevel::Warn, 3.0f);
-	if (importedRedirected)
-		NotificationManager::Get().AddNotification(LOCAL("ContentBrowser.Title"), LOCAL_FMT("ContentBrowser.ImportRedirected",
-			Engine::Unicode::WideToUtf8(Engine::PlatformPath::ToVirtualUri(importDirectory))), ELogLevel::Warn);
 }
 
 filesystem::path ContentBrowserPanel::GenerateUniqueAssetPath(const filesystem::path& directory, const wstring& baseStem, const wstring& extension)
@@ -3552,6 +3646,8 @@ void ContentBrowserPanel::DrawCreateMenu(const filesystem::path& directory)
 				CheckContentBrowserPath(directory, m_RootPath.lexically_normal());
 				if (const auto path = factory())
 				{
+					if (Editor::IssueAssetIdentities(m_RootPath, *path).Failed != 0)
+						EDITOR_LOG_WARN("Asset ID issue failed: {}", path->string());
 					QueueCreatedAssetRename(*path);
 					return;
 				}

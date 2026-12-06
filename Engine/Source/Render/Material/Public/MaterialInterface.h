@@ -5,6 +5,7 @@
 #include "Texture.h"
 #include "RHITypes.h"
 #include "ResourceHandle.h"
+#include "AssetId.h"
 #include "RHISampler.h"
 #include "RenderPassTypes.h"
 #include <optional>
@@ -367,6 +368,13 @@ protected:
 	void ApplyCustomParametersToBlob(vector<uint8>& outBlob, const MaterialBufferLayout& layout) const;
 
 private:
+	struct ShaderGraphPathIdentity
+	{
+		string AssetPath;
+		AssetId Id;
+	};
+	std::optional<ShaderGraphPathIdentity> m_ShaderGraphPathIdentity;
+
 	// 다음 파라미터가 배치될 최적의 정렬 오프셋을 계산하는 내부 헬퍼
 	uint32 CalculateNextOffset(size_t typeSize, size_t alignment) const;
 #pragma endregion
@@ -435,7 +443,13 @@ public:
 	ResourceHandle<Shader> GetVertexShaderHandle(ERenderPassType passType = ERenderPassType::Geometry) const { return m_VertexShaderHandle; };
 	ResourceHandle<Shader> GetPixelShaderHandle(ERenderPassType passType = ERenderPassType::Geometry) const { return m_PixelShaderHandle; };
 	virtual string GetShaderGraphPath() const { return m_ShaderGraphPath; }
-	virtual void SetShaderGraphPath(const string& path) { m_ShaderGraphPath = path; MarkConstantBlobDirty(); }
+	virtual void SetShaderGraphPath(const string& path)
+	{
+		if (path.empty())
+			m_ShaderGraphPathIdentity.reset();
+		m_ShaderGraphPath = path;
+		MarkConstantBlobDirty();
+	}
 	bool HasShaderGraph() const { return !m_ShaderGraphPath.empty(); }
 public:
 	virtual void SetVertexShaderHandle(const ResourceHandle<Shader>& shader) { m_VertexShaderHandle = shader; }
@@ -447,6 +461,9 @@ public:
 #pragma endregion
 
 #pragma region Save&Load
+public:
+	archive::ArchiveResult WriteArchive(archive::IArchive& ar) const override;
+	archive::ArchiveResult ReadArchive(const archive::IArchive& ar) override;
 protected:
 	EResult OnPostLoad() override;
 	void RebuildTextureBindingCache();

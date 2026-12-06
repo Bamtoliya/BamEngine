@@ -165,6 +165,7 @@ if(NOT EMSCRIPTEN)
 endif()
 
 if(WIN32)
+    target_link_libraries(Engine PRIVATE ole32.lib)
     target_link_libraries(Engine PUBLIC
         Microsoft::DirectX-Headers
         d3d12.lib

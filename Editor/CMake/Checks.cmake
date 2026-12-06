@@ -13,6 +13,34 @@ if(BUILD_TESTING)
     add_test(NAME AssetReferenceCheck COMMAND AssetReferenceCheck)
 endif()
 
+add_executable(AssetIdentityMetadataCheck examples/AssetIdentityMetadataCheck.cpp
+    Source/AssetManager/Private/AssetIdentityMetadata.cpp Source/AssetManager/Private/AssetIdentityMetadataFile.cpp
+    Source/AssetManager/Private/AssetIdentityIndex.cpp)
+target_include_directories(AssetIdentityMetadataCheck PRIVATE "${EDITOR_SOURCE_DIR}/AssetManager/Public")
+target_link_libraries(AssetIdentityMetadataCheck PRIVATE BamEngine)
+set_target_properties(AssetIdentityMetadataCheck PROPERTIES UNITY_BUILD OFF FOLDER "Checks")
+if(MSVC)
+    target_compile_options(AssetIdentityMetadataCheck PRIVATE /utf-8)
+endif()
+if(BUILD_TESTING)
+    add_test(NAME AssetIdentityMetadataCheck COMMAND AssetIdentityMetadataCheck)
+endif()
+
+add_executable(EditorAssetIdResolverCheck examples/EditorAssetIdResolverCheck.cpp
+    Source/AssetManager/Private/EditorAssetIdResolver.cpp
+    Source/AssetManager/Private/AssetIdentityMetadata.cpp Source/AssetManager/Private/AssetIdentityMetadataFile.cpp
+    Source/AssetManager/Private/AssetIdentityIndex.cpp)
+target_include_directories(EditorAssetIdResolverCheck PRIVATE
+    "${EDITOR_SOURCE_DIR}/AssetManager/Public" "${EDITOR_SOURCE_DIR}/AssetManager/Private")
+target_link_libraries(EditorAssetIdResolverCheck PRIVATE BamEngine)
+set_target_properties(EditorAssetIdResolverCheck PROPERTIES UNITY_BUILD OFF FOLDER "Checks")
+if(MSVC)
+    target_compile_options(EditorAssetIdResolverCheck PRIVATE /utf-8)
+endif()
+if(BUILD_TESTING)
+    add_test(NAME EditorAssetIdResolverCheck COMMAND EditorAssetIdResolverCheck)
+endif()
+
 if(WIN32)
     add_executable(PanelPluginGeneratorCheck examples/PanelPluginGeneratorCheck.cpp
         Source/Plugin/Private/PanelPluginGenerator.cpp Source/Plugin/Private/PluginDiscovery.cpp)

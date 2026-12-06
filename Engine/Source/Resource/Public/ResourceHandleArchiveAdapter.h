@@ -4,6 +4,7 @@
 #include <archive/ArchiveInterface.h>
 #include <reflection_archive/PropertyArchiveCodecs.h>
 #include "ResourceReference.h"
+#include "AssetIdResolver.h"
 #include "Runtime.h"
 
 #include <array>
@@ -183,6 +184,71 @@ namespace archive_resource
         return {};
     }
 
+    // 저장된 ID가 있으면 경로는 힌트로만 쓴다. ID가 확인되지 않으면 다른 에셋으로 대체 로드하지 않는다.
+    inline Engine::Handle ResolveResourceReference(Engine::ResourceManager& manager,
+        const Engine::ResourceReference& reference)
+    {
+        if (reference.Id.IsValid())
+        {
+            if (auto* resolver = Engine::GetAssetIdResolver())
+            {
+                Engine::AssetId hintId;
+                const bool hintHasId = (!reference.AssetPath.empty() && resolver->FindId(reference.AssetPath, hintId)) ||
+                    (!reference.AssetKey.empty() && resolver->FindId(reference.AssetKey, hintId));
+                if (hintHasId && hintId == reference.Id)
+                    return ResolveResourceHandle(manager, reference.AssetKey, reference.AssetPath);
+
+                std::wstring uri;
+                const auto lookup = resolver->FindPath(reference.Id, uri);
+                if (lookup == Engine::AssetIdLookup::Found)
+                    return ResolveResourceHandle(manager, uri, uri);
+                if (lookup != Engine::AssetIdLookup::NotReady)
+                {
+                    ENGINE_LOG_WARN("Asset ID unresolved ({}): id={} key=\"{}\" path=\"{}\"",
+                        lookup == Engine::AssetIdLookup::Ambiguous ? "ambiguous" : "not found", reference.Id.ToString(),
+                        Engine::Unicode::WideToUtf8(reference.AssetKey), Engine::Unicode::WideToUtf8(reference.AssetPath));
+                    return {};
+                }
+            }
+        }
+        return ResolveResourceHandle(manager, reference.AssetKey, reference.AssetPath);
+    }
+
+    inline Engine::AssetId FindReferenceId(const Engine::ResourceReference& reference)
+    {
+        Engine::AssetId id;
+        if (auto* resolver = Engine::GetAssetIdResolver())
+        {
+            if (!reference.AssetPath.empty() && resolver->FindId(reference.AssetPath, id))
+                return id;
+            if (!reference.AssetKey.empty() && resolver->FindId(reference.AssetKey, id))
+                return id;
+        }
+        return {};
+    }
+
+    inline archive::ArchiveResult WriteReferenceId(archive::IArchive& object, const Engine::AssetId& id)
+    {
+        if (!id.IsValid())
+            return {};
+        return object.Write("AssetId", id.ToString());
+    }
+
+    inline archive::ArchiveResult ReadReferenceId(const archive::IArchive& object, Engine::AssetId& id)
+    {
+        bool hasField = false;
+        auto result = object.HasField("AssetId", hasField);
+        if (!result || !hasField)
+            return result;
+        std::string text;
+        result = object.Read("AssetId", text);
+        if (!result)
+            return result;
+        if (!Engine::AssetId::TryParse(text, id))
+            return { archive::ArchiveErrorCode::InvalidValue, "AssetId" };
+        return {};
+    }
+
     inline archive::ArchiveResult WriteResourceReferences(archive::IArchive& ar, std::string_view key,
         const Engine::ResourceReferenceSet& references)
     {
@@ -193,6 +259,7 @@ namespace archive_resource
             {
                 auto result = object.Write("AssetKey", current->AssetKey);
                 if (result) result = object.Write("AssetPath", current->AssetPath);
+                if (result) result = WriteReferenceId(object, current->Id);
                 if (result) ++current;
                 return result;
             });
@@ -219,6 +286,7 @@ namespace archive_resource
                     if (read && hasField) read = object.Read("AssetKey", reference.AssetKey);
                     if (read) read = object.HasField("AssetPath", hasField);
                     if (read && hasField) read = object.Read("AssetPath", reference.AssetPath);
+                    if (read) read = ReadReferenceId(object, reference.Id);
                     if (!read) return read;
 
                     if (reference.AssetKey.empty() && reference.AssetPath.empty())
@@ -256,7 +324,7 @@ namespace archive_resource
 
             try
             {
-                const auto handle = ResolveResourceHandle(manager, reference.AssetKey, reference.AssetPath);
+                const auto handle = ResolveResourceReference(manager, reference);
                 if (manager.IsValid(handle))
                     continue;
             }
@@ -299,12 +367,14 @@ namespace archive_resource
                 if (Engine::PlatformPath::IsEngineUri(uri) || Engine::PlatformPath::IsProjectUri(uri))
                     reference.AssetPath = uri;
             }
+            reference.Id = FindReferenceId(reference);
         }
         const auto result = ar.WriteObject(key, empty, [&](archive::IArchive& object, bool isNull) -> archive::ArchiveResult
             {
                 auto written = object.Write("Null", isNull);
                 if (written && !isNull) written = object.Write("AssetKey", reference.AssetKey);
                 if (written && !isNull) written = object.Write("AssetPath", reference.AssetPath);
+                if (written && !isNull) written = WriteReferenceId(object, reference.Id);
                 return written;
             });
 
@@ -342,6 +412,8 @@ namespace archive_resource
                 if (read && hasField) read = object.Read("AssetKey", assetKey);
                 if (read) read = object.HasField("AssetPath", hasField);
                 if (read && hasField) read = object.Read("AssetPath", assetPath);
+                Engine::AssetId assetId;
+                if (read) read = ReadReferenceId(object, assetId);
                 if (!read) return read;
 
                 if (assetKey.empty() && !assetPath.empty()) assetKey = assetPath;
@@ -357,7 +429,7 @@ namespace archive_resource
                     return { archive::ArchiveErrorCode::InvalidOperation, "ResourceManager" };
 
                 auto& manager = Engine::ResourceManager::Get();
-                const auto handle = ResolveResourceHandle(manager, assetKey, assetPath);
+                const auto handle = ResolveResourceReference(manager, Engine::ResourceReference{ assetKey, assetPath, assetId });
                 if (!manager.IsValid(handle) || !dynamic_cast<T*>(manager.GetResource(handle)))
                 {
 #if BAM_EDITOR

@@ -56,6 +56,18 @@ EResult BuildProfilePanel::OnInitialize(void*)
     return EResult::Success;
 }
 
+void BuildProfilePanel::CaptureState(EditorWorkspace& workspace) const
+{
+    IImGui::CaptureState(workspace);
+    workspace.SetSplitter("BuildProfile.SidebarWidth", m_SidebarWidth);
+}
+
+void BuildProfilePanel::RestoreState(const EditorWorkspace& workspace)
+{
+    IImGui::RestoreState(workspace);
+    m_SidebarWidth = workspace.GetSplitter("BuildProfile.SidebarWidth", 200.0f);
+}
+
 std::size_t BuildProfilePanel::GetTotalSceneCount() const
 {
     return (m_StartupScene.empty() ? 0 : 1) + m_AdditionalScenes.size();
@@ -1148,6 +1160,14 @@ void BuildProfilePanel::DrawSceneReferenceCheck()
             reasonKey = "BuildProfile.ReferenceUnreadable";
         else if (issue.IssueType == Issue::OutsideRuntimeRoots)
             reasonKey = "BuildProfile.ReferenceOutsideRoots";
+        else if (issue.IssueType == Issue::InvalidAssetId)
+            reasonKey = "BuildProfile.ReferenceInvalidAssetId";
+        else if (issue.IssueType == Issue::AssetIdNotFound)
+            reasonKey = "BuildProfile.ReferenceAssetIdNotFound";
+        else if (issue.IssueType == Issue::DuplicateAssetId)
+            reasonKey = "BuildProfile.ReferenceDuplicateAssetId";
+        else if (issue.IssueType == Issue::AssetIdIndexNotReady)
+            reasonKey = "BuildProfile.ReferenceAssetIdIndexNotReady";
 
         ImGui::BulletText("%s", LOCAL_CSTR(reasonKey));
         ImGui::TextWrapped("%s", Engine::Unicode::WideToUtf8(issue.SourceFile.wstring()).c_str());

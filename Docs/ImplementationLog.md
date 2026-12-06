@@ -2,6 +2,126 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-07] 머티리얼 셰이더 그래프 경로의 에셋 ID 매핑
+
+- **코드 작성:** `MaterialInterface::WriteArchive/ReadArchive`가 `m_ShaderGraphPath`를 `AssetPathReferences`로 기록·복원한다. ID가 있는 경우 stale 경로를 현재 URI로 갱신하고, 경로 전용 구형 문서는 계속 읽는다. 색인 미준비 시 경로 힌트와 ID를 보존하지만, 캐시된 ID와 사용자가 변경한 경로가 불일치하면 오래된 ID로 저장하지 않고 오류를 반환한다.
+- **검사 작성:** `SceneArchiveCheck::CheckMaterialShaderGraphPathIdRemap`에 stale 경로, NotReady, Ambiguous, 잘못된 ID, path-only 호환, 미준비 색인 중 경로 갱신 보존 및 경로 변경 저장 거부를 추가했다.
+- **검증:** 코드와 회귀 검사를 작성했으며 빌드·테스트는 실행하지 않았다. 사용자 검증 대기다. 기존 참조 검사·빌드 의존성 단계의 통과 보고와 이 변경의 검증을 혼동하지 않는다.
+- **후속:** 사용자 검증 후 셰이더 바이너리 경로 등 남은 직접 경로 소비자를 조사한다. 전체 참조 이관과 이동 시 프로젝트 전체 검색 제거는 아직 미완료다.
+
+### [2026-12-07] 참조 검사·빌드 의존성의 에셋 ID 해석
+
+- **코드 작성:** `ScanProject`와 `ValidateBuildRoot`가 `ResourceReferences`의 `AssetId` 및 `AssetPathReferences`의 ID를 리졸버로 해석하고 현재 URI를 검사·패키징 의존성에 사용한다. 잘못된 ID, ID 미발견, 중복 및 색인 미준비를 구분하며 해당 상태는 이동 분석을 불완전하게 만든다. ID 기반 참조의 stale 경로 힌트는 이동 준비가 문서에 다시 쓰지 않는다.
+- **UI·로캘:** 참조 검사 필터/상태와 빌드 프로필 오류 설명을 추가하고 `Editor.AssetRef.csv`, `Editor.BuildProfile.csv` 원본만 갱신했다. 생성 JSON은 직접 수정하지 않았다.
+- **회귀 검사:** `AssetReferenceCheck`에 가짜 리졸버를 사용한 stale handle·Terrain 직접 경로, 누락·중복·미준비·잘못된 ID, legacy path-only 검사를 추가했다.
+- **한계:** 참조 검사 실행과 이동 준비는 아직 전체 프로젝트 문서를 검색한다. 기존 경로 전용 참조 이관, 미이관 탐지·복구 UI와 파일 이동 검색 제거는 구현하지 않았다.
+- **검증:** 사용자가 이 변경 이후 빌드 완료 및 모든 테스트 통과를 보고했다. 이 로그에서는 빌드·테스트를 직접 실행하지 않았다.
+
+### [2026-12-06] 에셋 ID 메타데이터 파일 입출력
+
+- **코드 작성:** Windows에서 지정 루트 안의 에셋에 대한 메타데이터 읽기와 명시적 신규 생성을 추가했다. 생성은 임시 파일을 플러시하고 열린 파일 핸들로 덮어쓰기 없이 게시하며, 정리 실패 시 복구 경로를 반환한다. 재분석 지점과 파일 하드링크는 거부한다.
+- **검사:** 기존 검사에 파일 생성·재읽기·중복 생성 거부·루트 밖 거부·손상 메타데이터를 추가했다. 사용자가 빌드 중 배치 `new`에서 C2061·C2143·C3536 오류를 보고해 에디터 PCH의 `new` 매크로와 충돌하는 부분을 `std::construct_at`으로 바꿨다. 이후 사용자가 확장된 `AssetIdentityMetadataCheck` 실패를 보고해 단계별 결과·오류·복구 경로 진단을 추가했다.
+- **실패 조사와 수정:** 사용자가 생성 직후 읽기에서 Windows 오류 2를 보고했다. 검사 임시 폴더에는 예상 메타데이터 이름 뒤에 추가 문자가 붙은 파일이 남았다. `FILE_RENAME_INFO`의 파일명 버퍼에 널 종료 문자를 추가하고 디렉터리의 정확한 파일명 및 잔여 파일 검사도 추가했다. 사용자가 수정 후 빌드·`AssetIdentityMetadataCheck` 통과를 보고했다. 기존 실패 검사에서 남은 임시 폴더는 자동 삭제하지 않았다.
+
+### [2026-12-06] 참조 직렬화의 에셋 ID 필드 (2단계 1조각)
+
+- **코드 작성:** `AssetId`에 `<=>` 추가, `IAssetIdResolver`(`FindPath`/`FindId`, `Found/NotFound/Ambiguous/NotReady`)와 `Set/GetAssetIdResolver` 추가. `ResourceReference`에 `Id` 필드를 넣고 정렬·비교에 포함했다. 쓰기: 리졸버가 ID를 알 때만 `AssetId` 문자열을 추가한다(리졸버·ID가 없으면 기존 문서와 동일). 읽기: `AssetId`는 선택 필드이며 파싱 불가 값은 `InvalidValue`. `ResolveResourceReference`가 힌트 경로의 ID가 저장 ID와 같으면 기존 해석을 쓰고, 다르면 ID로 경로를 찾으며, NotFound·Ambiguous는 이름·경로 폴백 없이 누락으로 처리한다. NotReady만 구형 폴백. `ReadHandle`, `PreloadResourceReferences`, `ImGuiManager`(1730행 부근)가 이를 사용한다. `SceneArchiveCheck`에 ID 읽기·왕복·잘못된 값 검사를 추가했다.
+- **미구현:** 에디터 리졸버(`AssetManager` 색인 연결, 등록)가 없어 현재는 리졸버가 nullptr이므로 동작 변화가 없다. 직접 경로 소비자(`controllerPath` 등), 가짜 리졸버로 ID 해석(이동 후 해석·Ambiguous·NotReady) 테스트도 남았다.
+- **검증:** 빌드·테스트 대기.
+
+### [2026-12-06] 에디터 ID 리졸버 연결
+
+- **코드 작성:** `EditorAssetIdResolver`가 `AssetManager`의 색인으로 ID→`Project://` URI를 해석하고 URI·경로→ID는 사이드카를 읽어 캐시한다. 캐시된 ID는 사이드카의 수정 시각 변경 시 다시 읽는다. 색인 미스와 오래된 경로는 최대 초당 1회 색인을 재구축하고, 중복은 `Ambiguous`, 준비되지 않은 색인은 `NotReady`로 남긴다. `AssetManager` 초기화 때 색인을 만들고 전역 엔진 리졸버를 등록하며 해제 때 등록을 해제한다. 프로젝트 루트 변경 시 리졸버·색인을 다시 연결한다. 콘텐츠 브라우저 초기화에서 같은 루트를 중복 순회하지 않는다.
+- **검사 작성:** `EditorAssetIdResolverCheck`가 ID→URI, URI→ID, 이동된 사이드카의 지연 재색인, 누락 및 중복 ID를 검사한다. 실제 참조 로드와 기존 경로가 다른 파일에 재사용된 상황은 다음 단계의 엔진 가짜 리졸버 검사에서 다룬다.
+- **검증:** 사용자가 이 변경의 빌드 및 전체 테스트 통과를 보고했다. 이전 참조 직렬화 단계도 사용자가 통과를 보고했다.
+
+### [2026-12-07] 씬 그래프 직접 경로의 ID 매핑
+
+- **코드 작성:** 씬과 프리팹의 `ResourceReferences`(선로드 대상)와 분리된 `AssetPathReferences` 배열을 추가했다. 항목은 영속 엔티티 ID·컴포넌트·속성·경로 힌트·에셋 ID로 구성된다. 첫 소비자인 `GraphBindingComponent.graphFile`은 씬/프리팹 저장 때 ID를 기록하고, 로드 때 해당 필드만 ID로 해석해 현재 URI로 갱신한다. ID 누락·중복은 문서 로드를 실패시켜 옛 경로의 다른 그래프를 로드하지 않는다. 리졸버가 준비되지 않은 경우에만 저장 경로를 유지한다.
+- **검사 작성:** `SceneArchiveCheck`에 JSON·BEVE 씬 및 프리팹의 오래된 경로 ID 재해석을 추가했다. 직접 경로가 리소스 선로드 목록에 섞이지 않는지, ID 누락·중복에서 로드가 실패하는지, 리졸버가 없을 때 구형 경로를 유지하는지도 확인한다.
+- **검증:** 사용자가 빌드 및 전체 검사 통과를 보고했다.
+
+### [2026-12-07] Animator 컨트롤러 경로의 ID 매핑
+
+- **코드 작성:** `SceneArchive`의 `AssetPathReferences`에 `AnimatorComponent.controllerPath`를 추가했다. `std::string` 가상 경로는 ID 조회 시 UTF-8/와이드 경로 변환을 거치며, 로드 시 같은 ID의 현재 URI를 UTF-8로 복원한다. ID 누락·중복에서는 저장 경로로 폴백하지 않는다.
+- **검사 작성:** `SceneArchiveCheck`에 오래된 컨트롤러 경로가 다른 ID를 가리킬 때 ID로 현재 URI를 복원하고, ID 누락·중복이면 씬 로드가 실패하는 검사를 추가했다.
+- **검증:** 사용자가 빌드 및 전체 검사 통과를 보고했다.
+
+### [2026-12-07] 액션 타임라인 경로의 ID 매핑
+
+- **코드 작성:** `SceneArchive`의 공통 `AssetPathReferences`에 `ActionTimelineComponent.timelinePath`를 추가했다. 저장 문자열을 가상 경로로 변환해 ID를 기록하고, 로드 시 같은 ID의 현재 URI를 UTF-8 경로로 복원한다. 씬과 프리팹 모두 지원하며 ID 누락·중복에서는 저장 경로로 폴백하지 않는다.
+- **검사 작성:** `SceneArchiveCheck`에 JSON·BEVE 씬 및 프리팹의 오래된 경로 재해석과 누락·중복 ID 검사를 추가했다.
+- **검증:** 사용자가 빌드 및 전체 검사 통과를 보고했다. 타임라인 내부 의존 경로는 후속이다.
+
+### [2026-12-07] 프리팹 인스턴스 경로의 ID 매핑
+
+- **코드 작성:** `SceneArchive`의 공통 `AssetPathReferences`에 `PrefabInstanceComponent.prefabAssetPath`를 추가했다. 씬에 저장된 인스턴스 경로와 프리팹 내 중첩 인스턴스 경로는 ID로 재해석한다. 프리팹 아카이브 루트의 연결 컴포넌트는 컴포넌트 직렬화에서 제외되므로 ID 매핑에서도 제외해 루트 자기 참조를 만들지 않는다.
+- **검사 작성:** `SceneArchiveCheck`에 씬 저장·로드 후 루트/하위 경로 갱신, 프리팹 저장 시 루트 연결 제외와 중첩 연결 보존, 누락·중복 ID 실패를 추가했다.
+- **검증:** 사용자가 빌드 및 전체 검사 통과를 보고했다. 타임라인 내부 의존 경로 및 참조 이관은 후속이다.
+
+### [2026-12-07] 타임라인 에셋 내부 경로의 ID 매핑
+
+- **코드 작성:** `ActionTimelineAsset::WriteArchive/ReadArchive`가 모델 경로와 `SoundPath`, `VFXPath`, `ParticleEffectPath`, `MeshParticleEffectPath`에 선택적 `AssetPathReferences`를 기록·해석한다. 필드 경로는 트랙/노티파이 인덱스를 포함하며, 기존 매핑이 없는 파일은 경로 전용으로 읽는다. 리졸버 미준비만 저장 경로를 유지하고, 누락·중복 ID 또는 잘못된 필드 선택자는 로드를 거부한다. 후보 객체에서 역직렬화하여 실패 시 기존 리소스 상태를 보존한다.
+- **인접 수정:** `PrepareNotifyPathRelocation`에서 빠져 있던 `MeshParticleEffectPath` 갱신을 추가했다.
+- **검사 작성:** `SceneArchiveCheck`에 다섯 경로 필드 기록·오래된 경로 재해석, ID 조회 실패 시 기존 객체 보존, 리졸버 미준비 시 힌트 경로 유지 사례를 추가했다.
+- **검증:** 사용자가 빌드 완료와 전체 테스트 통과를 보고했다.
+
+### [2026-12-07] 씬 스크립트·지형 경로의 ID 매핑
+
+- **코드 작성:** `SceneArchive`의 공통 `AssetPathReferences` 수집·해석 경로에 `NativeScriptComponent.luaScriptFile`과 `TerrainComponent.DataPath`를 추가했다. 스크립트는 C# 경로가 비어 Lua 경로가 실제 바인딩인 경우에만 연결한다. 씬과 프리팹이 같은 경로를 사용하며, 기존 경로 필드와 포맷 버전은 바꾸지 않았다.
+- **검사 작성:** `SceneArchiveCheck`에서 씬 JSON·BEVE와 프리팹 JSON의 두 경로 ID 저장 및 stale 경로 힌트의 현재 URI 해석을 검사한다.
+- **검증:** 이후 사용자가 머티리얼 경로 변경 전 누적 변경의 빌드 완료와 전체 테스트 통과를 보고했다. 이 결과는 뒤에 추가한 머티리얼 경로 변경의 검증으로 간주하지 않는다.
+
+### [2026-12-06] 에셋 ID 색인 시작 시 구축
+
+- **코드 작성:** `AssetManager::RebuildAssetIdentityIndex`가 색인과 문제 목록을 보관한다. 콘텐츠 브라우저가 초기화와 프로젝트 루트 변경 때 호출하고, 중복 ID·손상·고아 메타데이터가 있으면 알림(`ContentBrowser.AssetIdentityProblems`)을 띄운다. 텍스처 머티리얼 인스턴스 생성도 ID를 발급한다.
+- **한계:** 색인은 이동·생성 때 갱신하지 않고 시작 시점 기준이다(조회 소비자는 아직 없음). 동기 순회이므로 큰 프로젝트의 시작 비용은 측정하지 않았다. 문제 항목을 보여주는 UI는 로그와 알림뿐이다.
+- **검증:** 빌드·실행 대기.
+
+### [2026-12-06] 에셋 ID 자동 발급 연결
+
+- **코드 작성:** `IssueAssetIdentities(root, path)`가 파일 또는 폴더 하위의 `.bam*` 확장자 파일에 ID가 없을 때만 발급한다(메타데이터·심볼릭 링크 제외). 콘텐츠 브라우저의 생성 메뉴, 툴바 임포트(동기·비동기), 모델 임포트 모달이 성공 후 호출한다. 우클릭 `에셋 ID 발급`도 같은 함수를 쓴다. `AssetIdentityMetadataCheck`에 `CheckIssueTree`를 추가했다.
+- **후속 (2026-12-06):** 브라우저 드롭·그리드 항목·텍스처 머티리얼 임포트가 툴바·모달 호출 지점을 거치지 않아 발급되지 않음을 사용자가 확인했다. 발급을 `AssetManager::Import`/`ImportAsync` 내부(성공 후, 대상 폴더가 프로젝트 에셋 루트 안일 때)로 옮기고 툴바·모달의 개별 호출은 제거했다. 텍스처 머티리얼 인스턴스 생성(`FinishTextureMaterial`)은 임포트가 아니므로 아직 발급하지 않는다. 빌드 대기.
+- **한계:** 외부 복사·파일 감시로 나타난 파일, 팩토리 외 경로(예: 편집기 내부 저장)는 발급하지 않는다. 이동 중 감시 이벤트와의 경합을 피하려고 감시 기반 자동 발급은 보류했다. 임포트는 대상 폴더 전체를 훑어 기존 무ID 에셋에도 발급한다.
+- **검증:** 사용자가 이전 단계(수동 발급, 이동·이력) 동작을 확인했다. 이번 변경은 빌드·테스트 대기.
+
+### [2026-12-06] 에셋 ID 수동 발급과 예시 메타데이터
+
+- **코드 작성:** `EnsureAssetIdentityMetadataFile`(없을 때만 발급, 손상·읽기 실패 시 덮어쓰지 않음, 동시 생성 경쟁 시 기존 ID 재사용)을 추가하고 `AssetIdentityMetadataCheck`에 손상 유지·누락 발급·재사용 검사를 넣었다. 콘텐츠 브라우저 파일 우클릭 메뉴에 `에셋 ID 발급`(`ContentBrowser.IssueAssetId`, `Editor.ContentBrowser.csv`)을 추가해 선택한 일반 파일에 `.bamassetid`를 만든다. 결과는 알림으로 발급/기존/실패 개수를 보여준다.
+- **범위:** 에셋 생성·임포트 시 자동 발급은 아직 없다. 이 메뉴가 예시 메타데이터를 만드는 수단이다.
+- **검증:** 빌드와 테스트 대기.
+
+### [2026-12-06] 에셋 ID 메타데이터 콘텐츠 브라우저 이동 연결
+
+- **코드 작성:** `MoveContentBrowserEntry`가 `.bamassetid`를 파일과 함께 이동하고 실패 시 되돌린다. 대상 메타데이터가 있으면 이동 전에 거부한다. 폴더 복사에서 복사된 메타데이터를 제거하고 브라우저 목록·검색에서 `.bamassetid`를 숨긴다. 이동·이름 변경·삭제 보관·Undo/Redo가 이 함수를 공유한다.
+- **범위:** ID 발급이 없으므로 메타데이터가 이미 있는 파일에만 영향을 준다. 기존 참조 검사·재기록은 그대로다.
+- **검증:** 정적 검토만 했다. 빌드와 이동·이름 변경·삭제/복원·Undo/Redo·폴더 복사 동작은 사용자 실행 대기다. 이 함수는 패널 내부 정적 함수라 자동 검사가 없다.
+
+### [2026-12-06] 에셋 ID 색인 재구축
+
+- **코드 작성:** `AssetIdentityIndex`와 `RebuildAssetIdentityIndex`를 추가했다. 중복 ID는 임의 선택 없이 모호 상태로 두고, 고아·손상·읽기 실패 메타데이터를 분류한다. 순회 실패 시 기존 색인을 보존한다. `AssetIdentityMetadataCheck`에 대응 검사를 추가했다.
+- **검증:** 정적 검토만 했다. 빌드·검사는 사용자 실행 대기이며 에셋 생성·이동·브라우저에는 연결하지 않았다.
+- **이전 결과:** 사용자가 이전 `AssetIdCheck`와 `AssetIdentityMetadataCheck`의 빌드·테스트 통과를 보고했다. 실행 명령과 개별 출력은 확인하지 않았다.
+- **잔여:** 에셋 생성·이동·이관에 입출력을 호출하지 않는다. 색인·참조 연결과 강제 종료 후 임시 파일 복구는 아직 없다.
+
+### [2026-12-06] 에셋 ID 메타데이터 형식
+
+- **결정:** 에셋 옆 별도 메타데이터 파일을 사용한다. 파일명은 원본 전체 이름에 `.bamassetid`를 붙이고, 버전 1 텍스트에 ID를 기록한다.
+- **코드 작성:** `AssetIdentityMetadata`에 경로 계산과 버전·형식·ID 검사를 추가하고 `AssetIdentityMetadataCheck`를 등록했다. 아직 파일을 읽거나 생성하지 않으며 에셋 이동과 기존 참조 처리는 바뀌지 않는다.
+- **검증:** 정적 검토만 했다. `AssetIdCheck`와 `AssetIdentityMetadataCheck`의 빌드·실행은 확인되지 않았다. 디스크 입출력과 파일 이동·복사·색인 연계는 후속 단계다.
+
+### [2026-12-06] 에셋 고유 ID 값 타입 시작
+
+- **코드 작성:** `Engine::AssetId`에 16바이트 ID, 표준 문자열 변환·파싱, Windows `CoCreateGuid` 생성과 실패 코드를 추가했다. Windows 이외에서 생성은 명시적 미지원이며 파싱은 가능하다. `AssetIdCheck`에 유효·잘못된 문자열과 생성 결과 확인을 추가했다.
+- **범위:** 아직 메타데이터·색인·참조 직렬화·로드·이관에 연결하지 않았다. 기존 이동 검사와 참조 보호는 유지된다. [상세 계획](AssetIdentityAndDeferredReferencesPlan.md)에 확인한 소비자와 남은 조사를 기록했다.
+- **검증:** 코드와 빌드 설정을 정적으로 확인했다. 빌드·테스트와 Windows ID 생성 실행은 하지 않았다.
+
+### [2026-12-06] 에셋 고유 ID와 지연 참조 해석 계획
+
+- **결정:** 에셋 이동·이름 변경 때마다 참조를 검색하는 대신, 고유 ID를 참조 검사와 씬·에셋 로드에서 해석한다. [상세 계획](AssetIdentityAndDeferredReferencesPlan.md)에 이관 선행 조건, 파일 이력·열린 상태·배포와 단계별 완료 기준을 기록했다.
+- **현재 상태:** 구현은 변경하지 않았다. 이관과 지원 범위가 확인되기 전에는 기존 참조 검색·문서 보호를 유지한다. 관련 파일 작업·이력·UX·패키징 문서에는 기존 동작과 새 목표를 구분해 연결했다.
+- **검증:** 관련 코드와 문서를 정적으로 대조했다. 빌드·테스트·에디터 실행 및 성능 측정은 하지 않았다.
+
 ### [2026-12-06] 하단 바 워커 임포트 취소 버튼 정렬
 
 - **코드 작성:** `ToolBar::DrawFooterControls`의 워커 임포트 취소 버튼을 하단 바 높이의 정사각형(`IconButtonOptions::Size`)으로 고정하고, 진행 막대를 `SameLine` 대신 버튼 오른쪽 고정 좌표에 배치해 세로 어긋남을 없앴다. 상단·하단 바 창에 `NoScrollWithMouse`를 추가해 휠 입력으로 바 내용이 밀리지 않게 했다.

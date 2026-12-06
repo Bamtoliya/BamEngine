@@ -4,6 +4,8 @@
 - 상태 · 설계안. 현재 폴더 내보내기와 개별 바이너리 리소스 로드를 확인했다. 통합 쿠커, 팩 작성기와 Client 팩 읽기는 구현 예정이다.
 - 첫 대상 · Windows x64 Release, DirectX 12, Editor의 기존 빌드 및 패키징 화면.
 
+**후속 연계 (2026-12-06):** 에셋 고유 ID 도입 시 의존성 수집과 개별 파일·팩 배포에 필요한 ID→URI 해석 및 누락·충돌 진단은 [고유 ID 전환 계획](AssetIdentityAndDeferredReferencesPlan.md)의 5단계를 따른다. 아래 URI 기반 설명은 현재 계획이며 ID 지원이 이미 구현되었다는 뜻이 아니다.
+
 ## 1. 현재 구현과 목표
 
 `ClientPackage.cpp`는 Windows 실행 파일과 DLL, 설정, 시작 매니페스트 및 리소스를 배포 폴더에 준비한다. `CopyRuntimeResources()`는 `Assets/`와 `Engine/Resources/`에서 허용 확장자를 가진 개별 파일을 복사한다. 시작 씬에서 확인할 수 있는 참조를 수집하고 `[Package inventory]`에 범위를 기록한다. 일부 모델·메시·머티리얼·스켈레톤·애니메이션은 임포트 시 이미 BEVE 바이너리로 저장된다. 현재 확인한 Client 로드 경로는 실제 디렉터리와 파일을 읽으며, 팩을 마운트하는 경로는 검색에서 확인되지 않았다. [기존 배포와 선택 수집 계획](BuildAndPackagingPlan.md) · [ClientPackage](../Editor/Source/Build/Private/ClientPackage.cpp) · [모델 임포터](../Editor/Source/AssetManager/Importer/Private/ModelImporter.cpp) · [리소스 로더](../Engine/Source/Resource/Private/ResourceManager.cpp)

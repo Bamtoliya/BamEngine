@@ -1,6 +1,7 @@
 ﻿#include "Scene.h"
 #include "SceneManager.h"
 #include "WorldComponents.h"
+#include "GraphBindingComponent.h"
 #include "PhysicsComponent.h"
 #include "RenderComponents.h"
 #include "PickingManager.h"
@@ -9,10 +10,15 @@
 #include "Resources.h"
 #include "ResourceManager.h"
 #include "TransformSystem.h"
+#include "Unicode.h"
 #include <archive/JsonArchive.h>
 #include <archive/BeveArchive.h>
 #include "ResourceHandleArchiveAdapter.h"
+#include "AssetIdResolver.h"
 #include "ResourceReference.h"
+#include "Material.h"
+#include <algorithm>
+#include <array>
 #include <map>
 #include <cstring>
 #include <fstream>
@@ -27,6 +33,9 @@
 #include "Vertex.h"
 #include "PlatformPath.h"
 #include "ActionTimelineComponent.h"
+#include "ActionTimelineAsset.h"
+#include "NativeScriptComponent.h"
+#include "TerrainComponent.h"
 #include "SpringArmComponent.h"
 #include "CompositeVFXComponent.h"
 #include "ParticleEffectComponent.h"
@@ -37,6 +46,8 @@
 #include "LightComponent.h"
 #include "AttackChallengeComponent.h"
 #include "EventBindingComponent.h"
+#include "AnimatorComponent.h"
+#include "PrefabInstanceComponent.h"
 
 namespace
 {
@@ -821,6 +832,869 @@ namespace
         return true;
     }
 
+    bool CheckResourceReferenceIds()
+    {
+        const char* uuid = "123e4567-e89b-42d3-a456-426614174000";
+        Engine::AssetId id;
+        if (!Engine::AssetId::TryParse(uuid, id))
+            return Fail("Test asset ID did not parse.");
+
+        archive::JsonArchive reader;
+        Engine::ResourceReferenceSet references;
+        const std::string json = std::string(R"({"ResourceReferences":[{"AssetKey":"A","AssetPath":"p.json","AssetId":")") + uuid + R"("}]})";
+        if (!reader.Decode(json) ||
+            !archive_resource::ReadResourceReferences(reader, "ResourceReferences", references) ||
+            references.size() != 1 || references.begin()->Id != id)
+            return Fail("Resource reference AssetId was not read.");
+
+        archive::JsonArchive writer;
+        std::string encoded;
+        archive::JsonArchive again;
+        Engine::ResourceReferenceSet roundTrip;
+        if (!archive_resource::WriteResourceReferences(writer, "ResourceReferences", references) ||
+            !writer.Encode(encoded) || encoded.find("AssetId") == std::string::npos ||
+            !again.Decode(encoded) ||
+            !archive_resource::ReadResourceReferences(again, "ResourceReferences", roundTrip) || roundTrip != references)
+            return Fail("Resource reference AssetId did not round trip.");
+
+        if (!reader.Decode(R"({"ResourceReferences":[{"AssetKey":"A","AssetId":"not-an-id"}]})"))
+            return Fail("Invalid-ID fixture was not valid JSON.");
+        references.clear();
+        const auto bad = archive_resource::ReadResourceReferences(reader, "ResourceReferences", references);
+        if (bad || bad.Code != archive::ArchiveErrorCode::InvalidValue)
+            return Fail("Invalid AssetId text was accepted.");
+
+        return true;
+    }
+
+    class DirectPathTestResolver final : public Engine::IAssetIdResolver
+    {
+    public:
+        std::wstring HintPath;
+        Engine::AssetId HintId;
+        Engine::AssetId TargetId;
+        std::wstring TargetUri;
+        Engine::AssetIdLookup LookupResult = Engine::AssetIdLookup::Found;
+
+        Engine::AssetIdLookup FindPath(const Engine::AssetId& id, std::wstring& outUri) override
+        {
+            if (id != TargetId)
+                return Engine::AssetIdLookup::NotFound;
+            if (LookupResult != Engine::AssetIdLookup::Found)
+                return LookupResult;
+            outUri = TargetUri;
+            return LookupResult;
+        }
+
+        bool FindId(const std::wstring& uriOrPath, Engine::AssetId& outId) override
+        {
+            if (uriOrPath != HintPath)
+                return false;
+            outId = HintId;
+            return true;
+        }
+    };
+
+    class TimelineAssetPathTestResolver final : public Engine::IAssetIdResolver
+    {
+    public:
+        struct Mapping
+        {
+            std::wstring HintPath;
+            Engine::AssetId Id;
+            std::wstring CurrentUri;
+        };
+
+        std::vector<Mapping> Mappings;
+        Engine::AssetId ReplacementId;
+        Engine::AssetIdLookup LookupResult = Engine::AssetIdLookup::Found;
+        bool StaleHints = false;
+
+        Engine::AssetIdLookup FindPath(const Engine::AssetId& id, std::wstring& outUri) override
+        {
+            if (LookupResult != Engine::AssetIdLookup::Found)
+                return LookupResult;
+            const auto mapping = std::find_if(Mappings.begin(), Mappings.end(),
+                [&id](const Mapping& value) { return value.Id == id; });
+            if (mapping == Mappings.end())
+                return Engine::AssetIdLookup::NotFound;
+            outUri = mapping->CurrentUri;
+            return Engine::AssetIdLookup::Found;
+        }
+
+        bool FindId(const std::wstring& uriOrPath, Engine::AssetId& outId) override
+        {
+            const auto mapping = std::find_if(Mappings.begin(), Mappings.end(),
+                [&uriOrPath](const Mapping& value) { return value.HintPath == uriOrPath; });
+            if (mapping == Mappings.end())
+                return false;
+            outId = StaleHints ? ReplacementId : mapping->Id;
+            return true;
+        }
+    };
+
+    bool CheckDirectGraphPathIdRemap()
+    {
+        Engine::AssetId graphId;
+        Engine::AssetId replacementId;
+        if (!Engine::AssetId::TryParse("123e4567-e89b-42d3-a456-426614174000", graphId) ||
+            !Engine::AssetId::TryParse("987e6543-e89b-42d3-a456-426614174000", replacementId))
+            return Fail("Direct path test IDs did not parse.");
+
+        const std::wstring oldPath = L"Project://Graphs/Old.bamgraph.json";
+        const std::wstring newPath = L"Project://Graphs/Renamed.bamgraph.json";
+        DirectPathTestResolver resolver;
+        resolver.HintPath = oldPath;
+        resolver.HintId = graphId;
+        resolver.TargetId = graphId;
+        resolver.TargetUri = newPath;
+        struct ResolverScope
+        {
+            Engine::IAssetIdResolver* Previous = Engine::GetAssetIdResolver();
+            explicit ResolverScope(Engine::IAssetIdResolver* resolver) { Engine::SetAssetIdResolver(resolver); }
+            ~ResolverScope() { Engine::SetAssetIdResolver(Previous); }
+        } resolverScope(&resolver);
+
+        ScenePtr source = MakeScene();
+        const auto entity = source->FindEntityById(FirstChildId)->GetEntityHandle();
+        source->GetRegistry().emplace<Engine::GraphBindingComponent>(entity).graphFile = oldPath;
+
+        archive::JsonArchive writer;
+        std::string json;
+        if (!source->WriteArchive(writer) || !writer.Encode(json) ||
+            json.find("AssetPathReferences") == std::string::npos ||
+            json.find("Engine.GraphBindingComponent") == std::string::npos ||
+            json.find(graphId.ToString()) == std::string::npos)
+            return Fail("Graph direct-path ID mapping was not written.");
+        archive::JsonArchive preloadCheck;
+        Engine::ResourceReferenceSet preloadedReferences;
+        bool unused = false;
+        if (!preloadCheck.Decode(json) ||
+            !preloadCheck.ReadObject("Scene", unused, [&](archive::IArchive& object, bool&)
+                {
+                    return archive_resource::ReadResourceReferences(object, "ResourceReferences", preloadedReferences);
+                }) || !preloadedReferences.empty())
+            return Fail("Direct graph paths were incorrectly added to resource preload references.");
+
+        resolver.HintId = replacementId;
+        archive::JsonArchive reader;
+        Scene* loadedRaw = nullptr;
+        if (!reader.Decode(json) || !Engine::Scene::CreateFromArchive(reader, loadedRaw))
+            return Fail("Scene with graph direct-path ID mapping did not load.");
+        ScenePtr loaded(loadedRaw);
+        const auto* loadedEntity = loaded->FindEntityById(FirstChildId);
+        if (loadedEntity == nullptr ||
+            loaded->GetRegistry().get<Engine::GraphBindingComponent>(loadedEntity->GetEntityHandle()).graphFile != newPath)
+            return Fail("Graph direct path did not resolve by ID after its hint became stale.");
+
+        resolver.HintId = graphId;
+        archive::BeveArchive beveWriter;
+        std::string beve;
+        if (!source->WriteArchive(beveWriter) || !beveWriter.Encode(beve))
+            return Fail("BEVE graph direct-path ID mapping was not written.");
+        resolver.HintId = replacementId;
+        archive::BeveArchive beveReader;
+        Scene* beveLoadedRaw = nullptr;
+        if (!beveReader.Decode(beve) || !Engine::Scene::CreateFromArchive(beveReader, beveLoadedRaw))
+            return Fail("BEVE scene with graph direct-path ID mapping did not load.");
+        ScenePtr beveLoaded(beveLoadedRaw);
+        const auto* beveEntity = beveLoaded->FindEntityById(FirstChildId);
+        if (beveEntity == nullptr ||
+            beveLoaded->GetRegistry().get<Engine::GraphBindingComponent>(beveEntity->GetEntityHandle()).graphFile != newPath)
+            return Fail("BEVE graph direct path did not resolve by ID after its hint became stale.");
+
+        resolver.HintId = graphId;
+        archive::JsonArchive prefabWriter;
+        std::string prefabJson;
+        const auto* prefabRoot = source->FindEntityById(RootId);
+        if (prefabRoot == nullptr || !source->WritePrefabArchive(prefabWriter, *prefabRoot) ||
+            !prefabWriter.Encode(prefabJson))
+            return Fail("Prefab graph direct-path ID mapping was not written.");
+
+        resolver.HintId = replacementId;
+        archive::JsonArchive prefabReader;
+        ScenePtr prefabTarget(Engine::Scene::Create());
+        if (!prefabTarget)
+            return Fail("Could not create the prefab graph-reference target.");
+        Engine::Entity* instantiatedRoot = nullptr;
+        if (!prefabReader.Decode(prefabJson) ||
+            !prefabTarget->InstantiatePrefabArchive(prefabReader, instantiatedRoot) || instantiatedRoot == nullptr)
+            return Fail("Prefab with graph direct-path ID mapping did not instantiate.");
+        bool remappedPrefabGraphPath = false;
+        for (const auto [prefabEntity, binding] :
+            prefabTarget->GetRegistry().view<const Engine::GraphBindingComponent>().each())
+        {
+            static_cast<void>(prefabEntity);
+            remappedPrefabGraphPath = remappedPrefabGraphPath || binding.graphFile == newPath;
+        }
+        if (!remappedPrefabGraphPath)
+            return Fail("Prefab graph direct path did not resolve by ID after its hint became stale.");
+
+        for (const auto lookup : { Engine::AssetIdLookup::NotFound, Engine::AssetIdLookup::Ambiguous })
+        {
+            resolver.LookupResult = lookup;
+            archive::JsonArchive unresolvedReader;
+            Scene* unresolvedRaw = nullptr;
+            if (!unresolvedReader.Decode(json))
+                return Fail("Graph direct-path unresolved fixture was not valid JSON.");
+            const auto unresolved = Engine::Scene::CreateFromArchive(unresolvedReader, unresolvedRaw);
+            if (unresolved || unresolved.Code != archive::ArchiveErrorCode::InvalidValue || unresolvedRaw != nullptr)
+                return Fail("Missing or ambiguous graph ID fell back to the stale path.");
+        }
+
+        Engine::SetAssetIdResolver(nullptr);
+        archive::JsonArchive legacyReader;
+        Scene* legacyRaw = nullptr;
+        if (!legacyReader.Decode(json) || !Engine::Scene::CreateFromArchive(legacyReader, legacyRaw))
+            return Fail("Graph direct-path mapping did not tolerate an unavailable resolver.");
+        ScenePtr legacyScene(legacyRaw);
+        const auto* legacyEntity = legacyScene->FindEntityById(FirstChildId);
+        if (legacyEntity == nullptr ||
+            legacyScene->GetRegistry().get<Engine::GraphBindingComponent>(legacyEntity->GetEntityHandle()).graphFile != oldPath)
+            return Fail("Unavailable resolver did not preserve the stored graph path.");
+        Engine::SetAssetIdResolver(&resolver);
+
+        return true;
+    }
+
+    bool CheckMaterialShaderGraphPathIdRemap()
+    {
+        Engine::AssetId graphId;
+        Engine::AssetId replacementId;
+        if (!Engine::AssetId::TryParse("123e4567-e89b-42d3-a456-426614174000", graphId) ||
+            !Engine::AssetId::TryParse("987e6543-e89b-42d3-a456-426614174000", replacementId))
+            return Fail("Material graph-path test IDs did not parse.");
+
+        const std::wstring oldPath = L"Project://Graphs/Old.bamgraph.json";
+        const std::wstring newPath = L"Project://Graphs/Renamed.bamgraph.json";
+        DirectPathTestResolver resolver;
+        resolver.HintPath = oldPath;
+        resolver.HintId = graphId;
+        resolver.TargetId = graphId;
+        resolver.TargetUri = oldPath;
+        struct ResolverScope
+        {
+            Engine::IAssetIdResolver* Previous = Engine::GetAssetIdResolver();
+            explicit ResolverScope(Engine::IAssetIdResolver* value) { Engine::SetAssetIdResolver(value); }
+            ~ResolverScope() { Engine::SetAssetIdResolver(Previous); }
+        } resolverScope(&resolver);
+
+        const auto releaseResource = [](Engine::Resource* resource)
+        {
+            if (resource)
+            {
+                resource->Free();
+                delete resource;
+            }
+        };
+        std::unique_ptr<Engine::Resource, decltype(releaseResource)> source(Engine::Material::CreateEmpty(),
+            releaseResource);
+        auto* sourceMaterial = static_cast<Engine::Material*>(source.get());
+        sourceMaterial->SetShaderGraphPath(Engine::Unicode::WideToUtf8(oldPath));
+        archive::JsonArchive writer;
+        std::string json;
+        if (!sourceMaterial->WriteArchive(writer) || !writer.Encode(json) ||
+            json.find("AssetPathReferences") == std::string::npos ||
+            json.find(graphId.ToString()) == std::string::npos)
+            return Fail("Material shader-graph ID mapping was not written.");
+
+        resolver.HintId = replacementId;
+        resolver.TargetUri = newPath;
+        std::unique_ptr<Engine::Resource, decltype(releaseResource)> loaded(Engine::Material::CreateEmpty(),
+            releaseResource);
+        archive::JsonArchive reader;
+        if (!reader.Decode(json) || !loaded->ReadArchive(reader) ||
+            static_cast<Engine::Material*>(loaded.get())->GetShaderGraphPath() !=
+                Engine::Unicode::WideToUtf8(newPath))
+            return Fail("Material shader-graph path did not resolve from its ID.");
+
+        resolver.LookupResult = Engine::AssetIdLookup::NotReady;
+        std::unique_ptr<Engine::Resource, decltype(releaseResource)> notReady(Engine::Material::CreateEmpty(),
+            releaseResource);
+        archive::JsonArchive notReadyReader;
+        if (!notReadyReader.Decode(json) || !notReady->ReadArchive(notReadyReader) ||
+            static_cast<Engine::Material*>(notReady.get())->GetShaderGraphPath() !=
+                Engine::Unicode::WideToUtf8(oldPath))
+            return Fail("Unavailable material ID index did not preserve the path hint.");
+
+        auto changedHintJson = json;
+        const auto oldPathUtf8 = Engine::Unicode::WideToUtf8(oldPath);
+        const auto newPathUtf8 = Engine::Unicode::WideToUtf8(newPath);
+        const auto propertyOffset = changedHintJson.find("\"m_ShaderGraphPath\"");
+        const auto metadataOffset = changedHintJson.find("\"AssetPathReferences\"");
+        const auto oldHintOffset = propertyOffset == std::string::npos ? std::string::npos :
+            changedHintJson.find(oldPathUtf8, propertyOffset);
+        if (propertyOffset == std::string::npos || metadataOffset == std::string::npos ||
+            oldHintOffset == std::string::npos || oldHintOffset > metadataOffset)
+            return Fail("Material path-hint fixture could not be updated.");
+        changedHintJson.replace(oldHintOffset, oldPathUtf8.size(), newPathUtf8);
+        std::unique_ptr<Engine::Resource, decltype(releaseResource)> notReadyChangedPath(
+            Engine::Material::CreateEmpty(), releaseResource);
+        archive::JsonArchive changedPathReader;
+        if (!changedPathReader.Decode(changedHintJson) || !notReadyChangedPath->ReadArchive(changedPathReader) ||
+            static_cast<Engine::Material*>(notReadyChangedPath.get())->GetShaderGraphPath() != newPathUtf8)
+            return Fail("Not-ready material ID index did not preserve an updated path hint.");
+        archive::JsonArchive changedPathWriter;
+        std::string changedPathJson;
+        if (!notReadyChangedPath->WriteArchive(changedPathWriter) || !changedPathWriter.Encode(changedPathJson) ||
+            changedPathJson.find(newPathUtf8) == std::string::npos ||
+            changedPathJson.find(graphId.ToString()) == std::string::npos)
+            return Fail("Not-ready material ID index did not preserve the updated path identity.");
+
+        std::unique_ptr<Engine::Resource, decltype(releaseResource)> editedPath(Engine::Material::CreateEmpty(),
+            releaseResource);
+        archive::JsonArchive editedPathReader;
+        if (!editedPathReader.Decode(json) || !editedPath->ReadArchive(editedPathReader))
+            return Fail("Material path-edit fixture could not be loaded.");
+        static_cast<Engine::Material*>(editedPath.get())->SetShaderGraphPath(newPathUtf8);
+        archive::JsonArchive editedPathWriter;
+        if (editedPath->WriteArchive(editedPathWriter))
+            return Fail("Material path edit silently kept the old ID while its index was unavailable.");
+
+        std::unique_ptr<Engine::Resource, decltype(releaseResource)> rejected(Engine::Material::CreateEmpty(),
+            releaseResource);
+        auto* rejectedMaterial = static_cast<Engine::Material*>(rejected.get());
+        rejectedMaterial->SetShaderGraphPath("Project://Graphs/Unchanged.bamgraph.json");
+        for (const auto lookup : { Engine::AssetIdLookup::NotFound, Engine::AssetIdLookup::Ambiguous })
+        {
+            resolver.LookupResult = lookup;
+            archive::JsonArchive unresolvedReader;
+            if (!unresolvedReader.Decode(json) || rejected->ReadArchive(unresolvedReader) ||
+                rejectedMaterial->GetShaderGraphPath() != "Project://Graphs/Unchanged.bamgraph.json")
+                return Fail("Missing or ambiguous material graph ID was accepted or mutated the existing resource.");
+        }
+
+        resolver.LookupResult = Engine::AssetIdLookup::Found;
+        const auto idOffset = json.find(graphId.ToString());
+        auto malformedJson = json;
+        malformedJson.replace(idOffset, graphId.ToString().size(), "not-an-id");
+        archive::JsonArchive malformedReader;
+        if (!malformedReader.Decode(malformedJson) || rejected->ReadArchive(malformedReader) ||
+            rejectedMaterial->GetShaderGraphPath() != "Project://Graphs/Unchanged.bamgraph.json")
+            return Fail("Malformed material graph ID was accepted or mutated the existing resource.");
+
+        Engine::SetAssetIdResolver(nullptr);
+        archive::JsonArchive legacyWriter;
+        std::string legacyJson;
+        if (!sourceMaterial->WriteArchive(legacyWriter) || !legacyWriter.Encode(legacyJson) ||
+            legacyJson.find("AssetPathReferences") != std::string::npos)
+            return Fail("Legacy material path-only archive unexpectedly wrote ID metadata.");
+        Engine::SetAssetIdResolver(&resolver);
+
+        std::unique_ptr<Engine::Resource, decltype(releaseResource)> legacy(Engine::Material::CreateEmpty(),
+            releaseResource);
+        archive::JsonArchive legacyReader;
+        if (!legacyReader.Decode(legacyJson) || !legacy->ReadArchive(legacyReader) ||
+            static_cast<Engine::Material*>(legacy.get())->GetShaderGraphPath() !=
+                Engine::Unicode::WideToUtf8(oldPath))
+            return Fail("Path-only legacy material did not retain its graph path.");
+        return true;
+    }
+
+    bool CheckAnimatorControllerPathIdRemap()
+    {
+        Engine::AssetId controllerId;
+        Engine::AssetId replacementId;
+        if (!Engine::AssetId::TryParse("223e4567-e89b-42d3-a456-426614174000", controllerId) ||
+            !Engine::AssetId::TryParse("887e6543-e89b-42d3-a456-426614174000", replacementId))
+            return Fail("Animator direct-path test IDs did not parse.");
+
+        const std::wstring oldPath = L"Project://Animations/Old.animator";
+        const std::wstring newPath = L"Project://Animations/Renamed.animator";
+        DirectPathTestResolver resolver;
+        resolver.HintPath = oldPath;
+        resolver.HintId = controllerId;
+        resolver.TargetId = controllerId;
+        resolver.TargetUri = newPath;
+        struct ResolverScope
+        {
+            Engine::IAssetIdResolver* Previous = Engine::GetAssetIdResolver();
+            explicit ResolverScope(Engine::IAssetIdResolver* resolver) { Engine::SetAssetIdResolver(resolver); }
+            ~ResolverScope() { Engine::SetAssetIdResolver(Previous); }
+        } resolverScope(&resolver);
+
+        ScenePtr source = MakeScene();
+        const auto entity = source->FindEntityById(FirstChildId)->GetEntityHandle();
+        source->GetRegistry().emplace<Engine::AnimatorComponent>(entity).controllerPath =
+            "Project://Animations/Old.animator";
+
+        archive::JsonArchive writer;
+        std::string json;
+        if (!source->WriteArchive(writer) || !writer.Encode(json) ||
+            json.find("Engine.AnimatorComponent") == std::string::npos ||
+            json.find("AssetPathReferences") == std::string::npos ||
+            json.find(controllerId.ToString()) == std::string::npos)
+            return Fail("Animator controller path ID mapping was not written.");
+
+        resolver.HintId = replacementId;
+        archive::JsonArchive reader;
+        Scene* loadedRaw = nullptr;
+        if (!reader.Decode(json) || !Engine::Scene::CreateFromArchive(reader, loadedRaw))
+            return Fail("Scene with animator controller path ID mapping did not load.");
+        ScenePtr loaded(loadedRaw);
+        const auto* loadedEntity = loaded->FindEntityById(FirstChildId);
+        if (loadedEntity == nullptr ||
+            loaded->GetRegistry().get<Engine::AnimatorComponent>(loadedEntity->GetEntityHandle()).controllerPath !=
+                "Project://Animations/Renamed.animator")
+            return Fail("Animator controller path did not resolve by ID after its hint became stale.");
+
+        for (const auto lookup : { Engine::AssetIdLookup::NotFound, Engine::AssetIdLookup::Ambiguous })
+        {
+            resolver.LookupResult = lookup;
+            archive::JsonArchive unresolvedReader;
+            Scene* unresolvedRaw = nullptr;
+            if (!unresolvedReader.Decode(json))
+                return Fail("Animator unresolved fixture was not valid JSON.");
+            const auto unresolved = Engine::Scene::CreateFromArchive(unresolvedReader, unresolvedRaw);
+            if (unresolved || unresolved.Code != archive::ArchiveErrorCode::InvalidValue || unresolvedRaw != nullptr)
+                return Fail("Missing or ambiguous animator ID fell back to the stale path.");
+        }
+
+        return true;
+    }
+
+    bool CheckActionTimelinePathIdRemap()
+    {
+        Engine::AssetId timelineId;
+        Engine::AssetId replacementId;
+        if (!Engine::AssetId::TryParse("323e4567-e89b-42d3-a456-426614174000", timelineId) ||
+            !Engine::AssetId::TryParse("778e6543-e89b-42d3-a456-426614174000", replacementId))
+            return Fail("Action timeline direct-path test IDs did not parse.");
+
+        const std::wstring oldPath = L"Project://Timelines/Old.bamtimeline";
+        const std::wstring newPath = L"Project://Timelines/Renamed.bamtimeline";
+        DirectPathTestResolver resolver;
+        resolver.HintPath = oldPath;
+        resolver.HintId = timelineId;
+        resolver.TargetId = timelineId;
+        resolver.TargetUri = newPath;
+        struct ResolverScope
+        {
+            Engine::IAssetIdResolver* Previous = Engine::GetAssetIdResolver();
+            explicit ResolverScope(Engine::IAssetIdResolver* resolver) { Engine::SetAssetIdResolver(resolver); }
+            ~ResolverScope() { Engine::SetAssetIdResolver(Previous); }
+        } resolverScope(&resolver);
+
+        ScenePtr source = MakeScene();
+        const auto entity = source->FindEntityById(FirstChildId)->GetEntityHandle();
+        source->GetRegistry().emplace<Engine::ActionTimelineComponent>(entity).timelinePath =
+            "Project://Timelines/Old.bamtimeline";
+
+        archive::JsonArchive writer;
+        std::string json;
+        if (!source->WriteArchive(writer) || !writer.Encode(json) ||
+            json.find("Engine.ActionTimelineComponent") == std::string::npos ||
+            json.find("AssetPathReferences") == std::string::npos ||
+            json.find(timelineId.ToString()) == std::string::npos)
+            return Fail("Action timeline path ID mapping was not written.");
+
+        resolver.HintId = replacementId;
+        archive::JsonArchive reader;
+        Scene* loadedRaw = nullptr;
+        if (!reader.Decode(json) || !Engine::Scene::CreateFromArchive(reader, loadedRaw))
+            return Fail("Scene with action timeline path ID mapping did not load.");
+        ScenePtr loaded(loadedRaw);
+        const auto* loadedEntity = loaded->FindEntityById(FirstChildId);
+        if (loadedEntity == nullptr ||
+            loaded->GetRegistry().get<Engine::ActionTimelineComponent>(loadedEntity->GetEntityHandle()).timelinePath !=
+                "Project://Timelines/Renamed.bamtimeline")
+            return Fail("Action timeline path did not resolve by ID after its hint became stale.");
+
+        resolver.HintId = timelineId;
+        archive::BeveArchive beveWriter;
+        std::string beve;
+        if (!source->WriteArchive(beveWriter) || !beveWriter.Encode(beve))
+            return Fail("BEVE action timeline path ID mapping was not written.");
+        resolver.HintId = replacementId;
+        archive::BeveArchive beveReader;
+        Scene* beveLoadedRaw = nullptr;
+        if (!beveReader.Decode(beve) || !Engine::Scene::CreateFromArchive(beveReader, beveLoadedRaw))
+            return Fail("BEVE scene with action timeline path ID mapping did not load.");
+        ScenePtr beveLoaded(beveLoadedRaw);
+        const auto* beveEntity = beveLoaded->FindEntityById(FirstChildId);
+        if (beveEntity == nullptr ||
+            beveLoaded->GetRegistry().get<Engine::ActionTimelineComponent>(beveEntity->GetEntityHandle()).timelinePath !=
+                "Project://Timelines/Renamed.bamtimeline")
+            return Fail("BEVE action timeline path did not resolve by ID after its hint became stale.");
+
+        resolver.HintId = timelineId;
+        archive::JsonArchive prefabWriter;
+        std::string prefabJson;
+        const auto* prefabRoot = source->FindEntityById(RootId);
+        if (prefabRoot == nullptr || !source->WritePrefabArchive(prefabWriter, *prefabRoot) ||
+            !prefabWriter.Encode(prefabJson))
+            return Fail("Prefab action timeline path ID mapping was not written.");
+
+        resolver.HintId = replacementId;
+        archive::JsonArchive prefabReader;
+        ScenePtr prefabTarget(Engine::Scene::Create());
+        if (!prefabTarget)
+            return Fail("Could not create the prefab action-timeline target.");
+        Engine::Entity* instantiatedRoot = nullptr;
+        if (!prefabReader.Decode(prefabJson) ||
+            !prefabTarget->InstantiatePrefabArchive(prefabReader, instantiatedRoot) || instantiatedRoot == nullptr)
+            return Fail("Prefab with action timeline path ID mapping did not instantiate.");
+        bool remappedTimelinePath = false;
+        for (const auto [timelineEntity, timeline] :
+            prefabTarget->GetRegistry().view<const Engine::ActionTimelineComponent>().each())
+        {
+            static_cast<void>(timelineEntity);
+            remappedTimelinePath = remappedTimelinePath ||
+                timeline.timelinePath == "Project://Timelines/Renamed.bamtimeline";
+        }
+        if (!remappedTimelinePath)
+            return Fail("Prefab action timeline path did not resolve by ID after its hint became stale.");
+
+        for (const auto lookup : { Engine::AssetIdLookup::NotFound, Engine::AssetIdLookup::Ambiguous })
+        {
+            resolver.LookupResult = lookup;
+            archive::JsonArchive unresolvedReader;
+            Scene* unresolvedRaw = nullptr;
+            if (!unresolvedReader.Decode(json))
+                return Fail("Action timeline unresolved fixture was not valid JSON.");
+            const auto unresolved = Engine::Scene::CreateFromArchive(unresolvedReader, unresolvedRaw);
+            if (unresolved || unresolved.Code != archive::ArchiveErrorCode::InvalidValue || unresolvedRaw != nullptr)
+                return Fail("Missing or ambiguous action timeline ID fell back to the stale path.");
+        }
+
+        return true;
+    }
+
+    bool CheckPrefabInstancePathIdRemap()
+    {
+        Engine::AssetId prefabId;
+        Engine::AssetId replacementId;
+        if (!Engine::AssetId::TryParse("423e4567-e89b-42d3-a456-426614174000", prefabId) ||
+            !Engine::AssetId::TryParse("667e6543-e89b-42d3-a456-426614174000", replacementId))
+            return Fail("Prefab-instance direct-path test IDs did not parse.");
+
+        const std::wstring oldPath = L"Project://Prefabs/Old.bamprefab";
+        const std::wstring newPath = L"Project://Prefabs/Renamed.bamprefab";
+        DirectPathTestResolver resolver;
+        resolver.HintPath = oldPath;
+        resolver.HintId = prefabId;
+        resolver.TargetId = prefabId;
+        resolver.TargetUri = newPath;
+        struct ResolverScope
+        {
+            Engine::IAssetIdResolver* Previous = Engine::GetAssetIdResolver();
+            explicit ResolverScope(Engine::IAssetIdResolver* resolver) { Engine::SetAssetIdResolver(resolver); }
+            ~ResolverScope() { Engine::SetAssetIdResolver(Previous); }
+        } resolverScope(&resolver);
+
+        ScenePtr source = MakeScene();
+        const auto* sourceRoot = source->FindEntityById(RootId);
+        const auto* sourceChild = source->FindEntityById(FirstChildId);
+        if (sourceRoot == nullptr || sourceChild == nullptr)
+            return Fail("Prefab-instance fixture entities were not created.");
+        auto& rootPrefabInstance = source->GetRegistry().emplace<Engine::PrefabInstanceComponent>(sourceRoot->GetEntityHandle());
+        rootPrefabInstance.prefabAssetPath = oldPath;
+        auto& nestedPrefabInstance = source->GetRegistry().emplace<Engine::PrefabInstanceComponent>(sourceChild->GetEntityHandle());
+        nestedPrefabInstance.prefabAssetPath = oldPath;
+
+        archive::JsonArchive writer;
+        std::string json;
+        if (!source->WriteArchive(writer) || !writer.Encode(json) ||
+            json.find("Engine.PrefabInstanceComponent") == std::string::npos ||
+            json.find("AssetPathReferences") == std::string::npos ||
+            json.find(prefabId.ToString()) == std::string::npos)
+            return Fail("Prefab-instance path ID mappings were not written to the scene.");
+
+        resolver.HintId = replacementId;
+        archive::JsonArchive reader;
+        Scene* loadedRaw = nullptr;
+        if (!reader.Decode(json) || !Engine::Scene::CreateFromArchive(reader, loadedRaw))
+            return Fail("Scene with prefab-instance path ID mappings did not load.");
+        ScenePtr loaded(loadedRaw);
+        const auto* loadedRoot = loaded->FindEntityById(RootId);
+        const auto* loadedChild = loaded->FindEntityById(FirstChildId);
+        const auto* loadedRootPrefab = loadedRoot == nullptr ? nullptr :
+            loaded->GetRegistry().try_get<Engine::PrefabInstanceComponent>(loadedRoot->GetEntityHandle());
+        const auto* loadedChildPrefab = loadedChild == nullptr ? nullptr :
+            loaded->GetRegistry().try_get<Engine::PrefabInstanceComponent>(loadedChild->GetEntityHandle());
+        if (loadedRootPrefab == nullptr || loadedChildPrefab == nullptr ||
+            loadedRootPrefab->prefabAssetPath != newPath || loadedChildPrefab->prefabAssetPath != newPath)
+            return Fail("Scene prefab-instance paths did not resolve by ID after their hints became stale.");
+
+        resolver.HintId = prefabId;
+        archive::JsonArchive prefabWriter;
+        std::string prefabJson;
+        if (!source->WritePrefabArchive(prefabWriter, *sourceRoot) || !prefabWriter.Encode(prefabJson))
+            return Fail("Nested prefab-instance path ID mapping was not written.");
+
+        resolver.HintId = replacementId;
+        archive::JsonArchive prefabReader;
+        ScenePtr prefabTarget(Engine::Scene::Create());
+        if (!prefabTarget)
+            return Fail("Could not create the nested-prefab target.");
+        Engine::Entity* instantiatedRoot = nullptr;
+        if (!prefabReader.Decode(prefabJson) ||
+            !prefabTarget->InstantiatePrefabArchive(prefabReader, instantiatedRoot) || instantiatedRoot == nullptr)
+            return Fail("Prefab with a nested prefab-instance path mapping did not instantiate.");
+        bool remappedNestedPath = false;
+        std::size_t nestedInstanceCount = 0;
+        for (const auto [prefabEntity, prefabInstance] :
+            prefabTarget->GetRegistry().view<const Engine::PrefabInstanceComponent>().each())
+        {
+            static_cast<void>(prefabEntity);
+            ++nestedInstanceCount;
+            remappedNestedPath = remappedNestedPath || prefabInstance.prefabAssetPath == newPath;
+        }
+        if (nestedInstanceCount != 1 || !remappedNestedPath)
+            return Fail("Prefab root metadata was serialized or its nested prefab path was not remapped.");
+
+        for (const auto lookup : { Engine::AssetIdLookup::NotFound, Engine::AssetIdLookup::Ambiguous })
+        {
+            resolver.LookupResult = lookup;
+            archive::JsonArchive unresolvedReader;
+            Scene* unresolvedRaw = nullptr;
+            if (!unresolvedReader.Decode(json))
+                return Fail("Prefab-instance unresolved fixture was not valid JSON.");
+            const auto unresolved = Engine::Scene::CreateFromArchive(unresolvedReader, unresolvedRaw);
+            if (unresolved || unresolved.Code != archive::ArchiveErrorCode::InvalidValue || unresolvedRaw != nullptr)
+                return Fail("Missing or ambiguous prefab ID fell back to the stale path.");
+        }
+
+        return true;
+    }
+
+    bool CheckActionTimelineAssetPathIdRemap()
+    {
+        const std::array<const char*, 6> idTexts = {
+            "523e4567-e89b-42d3-a456-426614174000",
+            "623e4567-e89b-42d3-a456-426614174000",
+            "723e4567-e89b-42d3-a456-426614174000",
+            "823e4567-e89b-42d3-a456-426614174000",
+            "923e4567-e89b-42d3-a456-426614174000",
+            "a23e4567-e89b-42d3-a456-426614174000"
+        };
+        std::array<Engine::AssetId, 6> ids;
+        for (std::size_t index = 0; index < ids.size(); ++index)
+            if (!Engine::AssetId::TryParse(idTexts[index], ids[index]))
+                return Fail("Action timeline asset path test IDs did not parse.");
+
+        const std::array<std::wstring, 5> oldPaths = {
+            L"Project://Models/Old.bammodel.json",
+            L"Project://Audio/Old.wav",
+            L"Project://VFX/Old.bamvfx",
+            L"Project://Particles/Old.bamparticle",
+            L"Project://Effects/Old.bameffect"
+        };
+        const std::array<std::wstring, 5> currentUris = {
+            L"Project://Models/Renamed.bammodel.json",
+            L"Project://Audio/Renamed.wav",
+            L"Project://VFX/Renamed.bamvfx",
+            L"Project://Particles/Renamed.bamparticle",
+            L"Project://Effects/Renamed.bameffect"
+        };
+
+        TimelineAssetPathTestResolver resolver;
+        resolver.ReplacementId = ids.back();
+        for (std::size_t index = 0; index < oldPaths.size(); ++index)
+            resolver.Mappings.push_back({ oldPaths[index], ids[index], currentUris[index] });
+        struct ResolverScope
+        {
+            Engine::IAssetIdResolver* Previous = Engine::GetAssetIdResolver();
+            explicit ResolverScope(Engine::IAssetIdResolver* resolver) { Engine::SetAssetIdResolver(resolver); }
+            ~ResolverScope() { Engine::SetAssetIdResolver(Previous); }
+        } resolverScope(&resolver);
+
+        Engine::ActionTimelineCreateDesc desc;
+        desc.ModelPath = Engine::Unicode::WideToUtf8(oldPaths[0]);
+        Engine::TimelineNotifyTrack track;
+        Engine::AnimNotifyData notify;
+        notify.SoundPath = Engine::Unicode::WideToUtf8(oldPaths[1]);
+        notify.VFXPath = Engine::Unicode::WideToUtf8(oldPaths[2]);
+        notify.ParticleEffectPath = Engine::Unicode::WideToUtf8(oldPaths[3]);
+        notify.MeshParticleEffectPath = Engine::Unicode::WideToUtf8(oldPaths[4]);
+        track.Notifies.push_back(notify);
+        desc.NotifyTracks.push_back(track);
+
+        const auto destroyTimeline = [](Engine::ActionTimelineAsset* asset)
+        {
+            if (asset)
+            {
+                asset->Free();
+                delete static_cast<Engine::Resource*>(asset);
+            }
+        };
+        std::unique_ptr<Engine::ActionTimelineAsset, decltype(destroyTimeline)> source(
+            Engine::ActionTimelineAsset::Create(&desc), destroyTimeline);
+        if (!source)
+            return Fail("Could not create the action timeline path mapping fixture.");
+
+        archive::JsonArchive writer;
+        std::string json;
+        if (!source->WriteArchive(writer) || !writer.Encode(json) ||
+            json.find("m_ModelPath") == std::string::npos ||
+            json.find("m_NotifyTracks[0].Notifies[0].SoundPath") == std::string::npos ||
+            json.find("m_NotifyTracks[0].Notifies[0].VFXPath") == std::string::npos ||
+            json.find("m_NotifyTracks[0].Notifies[0].ParticleEffectPath") == std::string::npos ||
+            json.find("m_NotifyTracks[0].Notifies[0].MeshParticleEffectPath") == std::string::npos)
+            return Fail("Action timeline asset path ID mappings were not written for every path field.");
+        for (std::size_t index = 0; index < oldPaths.size(); ++index)
+            if (json.find(ids[index].ToString()) == std::string::npos)
+                return Fail("Action timeline asset path mapping omitted an asset ID.");
+
+        resolver.StaleHints = true;
+        std::unique_ptr<Engine::ActionTimelineAsset, decltype(destroyTimeline)> target(
+            Engine::ActionTimelineAsset::CreateEmpty(), destroyTimeline);
+        archive::JsonArchive reader;
+        if (!reader.Decode(json) || !target->ReadArchive(reader))
+            return Fail("Action timeline asset with stale path hints did not load by ID.");
+
+        if (target->GetNotifyTracks().empty() || target->GetNotifyTracks().front().Notifies.empty())
+            return Fail("Action timeline asset path fixture did not restore its notify track.");
+        const auto& loadedNotify = target->GetNotifyTracks().front().Notifies.front();
+        if (target->GetModelPath() != Engine::Unicode::WideToUtf8(currentUris[0]) ||
+            loadedNotify.SoundPath != Engine::Unicode::WideToUtf8(currentUris[1]) ||
+            loadedNotify.VFXPath != Engine::Unicode::WideToUtf8(currentUris[2]) ||
+            loadedNotify.ParticleEffectPath != Engine::Unicode::WideToUtf8(currentUris[3]) ||
+            loadedNotify.MeshParticleEffectPath != Engine::Unicode::WideToUtf8(currentUris[4]))
+            return Fail("Action timeline asset internal paths did not resolve to their current URIs.");
+
+        for (const auto lookup : { Engine::AssetIdLookup::NotFound, Engine::AssetIdLookup::Ambiguous })
+        {
+            resolver.LookupResult = lookup;
+            archive::JsonArchive unresolvedReader;
+            if (!unresolvedReader.Decode(json))
+                return Fail("Action timeline unresolved fixture was not valid JSON.");
+            const auto unresolved = target->ReadArchive(unresolvedReader);
+            if (unresolved || unresolved.Code != archive::ArchiveErrorCode::InvalidValue ||
+                target->GetModelPath() != Engine::Unicode::WideToUtf8(currentUris[0]) ||
+                target->GetNotifyTracks().front().Notifies.front().MeshParticleEffectPath !=
+                    Engine::Unicode::WideToUtf8(currentUris[4]))
+                return Fail("Unresolved timeline asset ID either succeeded or changed the existing object.");
+        }
+
+        resolver.LookupResult = Engine::AssetIdLookup::NotReady;
+        std::unique_ptr<Engine::ActionTimelineAsset, decltype(destroyTimeline)> fallback(
+            Engine::ActionTimelineAsset::CreateEmpty(), destroyTimeline);
+        archive::JsonArchive fallbackReader;
+        if (!fallbackReader.Decode(json) || !fallback->ReadArchive(fallbackReader) ||
+            fallback->GetModelPath() != Engine::Unicode::WideToUtf8(oldPaths[0]))
+            return Fail("Timeline asset did not preserve its path hint while the resolver was not ready.");
+        return true;
+    }
+
+    bool CheckNativeScriptAndTerrainPathIdRemap()
+    {
+        Engine::AssetId scriptId;
+        Engine::AssetId terrainId;
+        Engine::AssetId replacementId;
+        if (!Engine::AssetId::TryParse("b23e4567-e89b-42d3-a456-426614174000", scriptId) ||
+            !Engine::AssetId::TryParse("c23e4567-e89b-42d3-a456-426614174000", terrainId) ||
+            !Engine::AssetId::TryParse("d23e4567-e89b-42d3-a456-426614174000", replacementId))
+            return Fail("Native-script and terrain path test IDs did not parse.");
+
+        const std::wstring oldScriptPath = L"Project://Scripts/Old.lua";
+        const std::wstring oldTerrainPath = L"Project://Terrain/Old.bamterrain";
+        const std::wstring currentScriptUri = L"Project://Scripts/Renamed.lua";
+        const std::wstring currentTerrainUri = L"Project://Terrain/Renamed.bamterrain";
+        TimelineAssetPathTestResolver resolver;
+        resolver.ReplacementId = replacementId;
+        resolver.Mappings = {
+            { oldScriptPath, scriptId, currentScriptUri },
+            { oldTerrainPath, terrainId, currentTerrainUri }
+        };
+        struct ResolverScope
+        {
+            Engine::IAssetIdResolver* Previous = Engine::GetAssetIdResolver();
+            explicit ResolverScope(Engine::IAssetIdResolver* resolver) { Engine::SetAssetIdResolver(resolver); }
+            ~ResolverScope() { Engine::SetAssetIdResolver(Previous); }
+        } resolverScope(&resolver);
+
+        ScenePtr source = MakeScene();
+        const auto* sourceEntity = source->FindEntityById(FirstChildId);
+        if (sourceEntity == nullptr)
+            return Fail("Native-script and terrain fixture entity was not created.");
+        const auto handle = sourceEntity->GetEntityHandle();
+        auto& script = source->GetRegistry().emplace<Engine::NativeScriptComponent>(handle);
+        script.luaScriptFile = Engine::Unicode::WideToUtf8(oldScriptPath);
+        source->GetRegistry().emplace<Engine::TerrainComponent>(handle).DataPath =
+            Engine::Unicode::WideToUtf8(oldTerrainPath);
+
+        const auto verifyPaths = [&](const Engine::Scene& loaded)
+        {
+            const auto* entity = loaded.FindEntityById(FirstChildId);
+            if (entity == nullptr) return false;
+            const auto* loadedScript = loaded.GetRegistry().try_get<Engine::NativeScriptComponent>(entity->GetEntityHandle());
+            const auto* loadedTerrain = loaded.GetRegistry().try_get<Engine::TerrainComponent>(entity->GetEntityHandle());
+            return loadedScript != nullptr && loadedTerrain != nullptr &&
+                loadedScript->luaScriptFile == Engine::Unicode::WideToUtf8(currentScriptUri) &&
+                loadedTerrain->DataPath == Engine::Unicode::WideToUtf8(currentTerrainUri);
+        };
+
+        archive::JsonArchive jsonWriter;
+        std::string json;
+        if (!source->WriteArchive(jsonWriter) || !jsonWriter.Encode(json) ||
+            json.find("luaScriptFile") == std::string::npos || json.find("DataPath") == std::string::npos ||
+            json.find(scriptId.ToString()) == std::string::npos || json.find(terrainId.ToString()) == std::string::npos)
+            return Fail("Native-script and terrain path ID mappings were not written.");
+
+        resolver.StaleHints = true;
+        archive::JsonArchive jsonReader;
+        Scene* jsonLoadedRaw = nullptr;
+        if (!jsonReader.Decode(json) || !Engine::Scene::CreateFromArchive(jsonReader, jsonLoadedRaw))
+            return Fail("Scene with native-script and terrain path IDs did not load.");
+        ScenePtr jsonLoaded(jsonLoadedRaw);
+        if (!verifyPaths(*jsonLoaded))
+            return Fail("Native-script or terrain path did not resolve from its stale hint.");
+
+        resolver.StaleHints = false;
+        archive::BeveArchive beveWriter;
+        std::string beve;
+        if (!source->WriteArchive(beveWriter) || !beveWriter.Encode(beve))
+            return Fail("BEVE native-script and terrain path mappings were not written.");
+        resolver.StaleHints = true;
+        archive::BeveArchive beveReader;
+        Scene* beveLoadedRaw = nullptr;
+        if (!beveReader.Decode(beve) || !Engine::Scene::CreateFromArchive(beveReader, beveLoadedRaw))
+            return Fail("BEVE scene with native-script and terrain path IDs did not load.");
+        ScenePtr beveLoaded(beveLoadedRaw);
+        if (!verifyPaths(*beveLoaded))
+            return Fail("BEVE native-script or terrain path did not resolve from its stale hint.");
+
+        resolver.StaleHints = false;
+        archive::JsonArchive prefabWriter;
+        std::string prefabJson;
+        const auto* prefabRoot = source->FindEntityById(RootId);
+        if (prefabRoot == nullptr || !source->WritePrefabArchive(prefabWriter, *prefabRoot) ||
+            !prefabWriter.Encode(prefabJson) ||
+            prefabJson.find(scriptId.ToString()) == std::string::npos ||
+            prefabJson.find(terrainId.ToString()) == std::string::npos)
+            return Fail("Prefab native-script and terrain path mappings were not written.");
+
+        resolver.StaleHints = true;
+        archive::JsonArchive prefabReader;
+        ScenePtr prefabTarget(Engine::Scene::Create());
+        if (!prefabTarget)
+            return Fail("Could not create the native-script and terrain prefab target.");
+        Engine::Entity* instantiatedRoot = nullptr;
+        if (!prefabReader.Decode(prefabJson) ||
+            !prefabTarget->InstantiatePrefabArchive(prefabReader, instantiatedRoot) || instantiatedRoot == nullptr)
+            return Fail("Prefab with native-script and terrain path IDs did not instantiate.");
+        bool remappedScriptPath = false;
+        for (const auto [entity, loadedScript] :
+            prefabTarget->GetRegistry().view<const Engine::NativeScriptComponent>().each())
+        {
+            static_cast<void>(entity);
+            remappedScriptPath = remappedScriptPath ||
+                loadedScript.luaScriptFile == Engine::Unicode::WideToUtf8(currentScriptUri);
+        }
+        bool remappedTerrainPath = false;
+        for (const auto [entity, loadedTerrain] :
+            prefabTarget->GetRegistry().view<const Engine::TerrainComponent>().each())
+        {
+            static_cast<void>(entity);
+            remappedTerrainPath = remappedTerrainPath ||
+                loadedTerrain.DataPath == Engine::Unicode::WideToUtf8(currentTerrainUri);
+        }
+        if (!remappedScriptPath || !remappedTerrainPath)
+            return Fail("Prefab native-script or terrain path did not resolve from its stale hint.");
+        return true;
+    }
+
     bool CheckResourceReferenceReading()
     {
         archive::JsonArchive reader;
@@ -876,7 +1750,7 @@ namespace
                 return Fail("Invalid resource references were accepted or changed the previous output.");
         }
 
-        return true;
+        return CheckResourceReferenceIds();
     }
 
     bool CheckRejectedResourceReferenceDocuments()
@@ -2789,6 +3663,13 @@ int main()
     if (!run("CheckResourceRuntimeVersion", CheckResourceRuntimeVersion)) return 1;
     if (!run("CheckShaderBinaryPaths", CheckShaderBinaryPaths)) return 1;
     if (!run("CheckMeshArchiveValidation", CheckMeshArchiveValidation)) return 1;
+    if (!run("CheckDirectGraphPathIdRemap", CheckDirectGraphPathIdRemap)) return 1;
+    if (!run("CheckMaterialShaderGraphPathIdRemap", CheckMaterialShaderGraphPathIdRemap)) return 1;
+    if (!run("CheckAnimatorControllerPathIdRemap", CheckAnimatorControllerPathIdRemap)) return 1;
+    if (!run("CheckActionTimelinePathIdRemap", CheckActionTimelinePathIdRemap)) return 1;
+    if (!run("CheckPrefabInstancePathIdRemap", CheckPrefabInstancePathIdRemap)) return 1;
+    if (!run("CheckActionTimelineAssetPathIdRemap", CheckActionTimelineAssetPathIdRemap)) return 1;
+    if (!run("CheckNativeScriptAndTerrainPathIdRemap", CheckNativeScriptAndTerrainPathIdRemap)) return 1;
     if (!run("CheckResourceReferenceReading", CheckResourceReferenceReading)) return 1;
     if (!run("CheckRejectedResourceReferenceDocuments", CheckRejectedResourceReferenceDocuments)) return 1;
     if (!run("CheckResourcesAndHandlesRoundTrip", CheckResourcesAndHandlesRoundTrip)) return 1;

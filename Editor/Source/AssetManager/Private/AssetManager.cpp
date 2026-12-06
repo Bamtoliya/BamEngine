@@ -1,6 +1,10 @@
 ﻿#pragma once
 
 #include "AssetManager.h"
+#include "AssetIdentityMetadata.h"
+#include "AssetIdResolver.h"
+#include "EditorAssetIdResolver.h"
+#include "PlatformPath.h"
 #include "Logger.h"
 #include "ModelImportTask.h"
 #include "ThumbnailRenderer.h"
@@ -27,6 +31,10 @@
 IMPLEMENT_SINGLETON(AssetManager);
 
 #pragma region Constructor&Destructor
+AssetManager::AssetManager() = default;
+
+AssetManager::~AssetManager() = default;
+
 EResult AssetManager::Initialize(void* arg)
 {
 	m_Importers[".png"] = TextureImporter::Create();
@@ -68,10 +76,29 @@ EResult AssetManager::Initialize(void* arg)
 		return EResult::Fail;
 	}
 
+	auto assetRoot = Engine::PlatformPath::GetProjectAssetRoot();
+	if (assetRoot.empty())
+	{
+		auto projectRoot = Engine::PlatformPath::GetProjectRoot();
+		if (projectRoot.empty())
+			projectRoot = Engine::PlatformPath::GetExecutableDirectory();
+		assetRoot = projectRoot / L"Resources";
+	}
+	m_AssetIdResolver = std::make_unique<EditorAssetIdResolver>(m_AssetIdentityIndex,
+		[this](const filesystem::path& root) { return RebuildAssetIdentityIndex(root); });
+	m_AssetIdResolver->SetAssetRoot(assetRoot);
+	Engine::SetAssetIdResolver(m_AssetIdResolver.get());
+	if (!assetRoot.empty())
+		RebuildAssetIdentityIndex(assetRoot);
+
 	return EResult::Success;
 }
 void AssetManager::Free()
 {
+	if (Engine::GetAssetIdResolver() == m_AssetIdResolver.get())
+		Engine::SetAssetIdResolver(nullptr);
+	m_AssetIdResolver.reset();
+
 	// Stop worker-backed promises before waiting on the import jobs that use them.
 	if (AssetWorkerHost::IsCreated()) AssetWorkerHost::Destroy();
 
@@ -97,6 +124,33 @@ void AssetManager::Free()
 	m_AssetCache = nullptr;
 }
 
+#pragma endregion
+
+#pragma region Identity
+bool AssetManager::RebuildAssetIdentityIndex(const filesystem::path& root)
+{
+	if (m_AssetIdResolver)
+		m_AssetIdResolver->SetAssetRoot(root);
+
+	std::error_code error;
+	if (!Editor::RebuildAssetIdentityIndex(root, m_AssetIdentityIndex, m_AssetIdentityIssues, error))
+	{
+		BAM_LOG(Warn, "Editor", "Asset", "Asset ID index rebuild failed: root={}, error={}", root.string(), error.message());
+		return false;
+	}
+	m_AssetIdentityRoot = Engine::PlatformPath::Normalize(root);
+	if (m_AssetIdResolver)
+		m_AssetIdResolver->NotifyIndexRebuilt(m_AssetIdentityRoot);
+	BAM_LOG(Info, "Editor", "Asset", "Asset ID index rebuilt: ids={}, duplicates={}, issues={}",
+		m_AssetIdentityIndex.Size(), m_AssetIdentityIndex.DuplicateCount(), m_AssetIdentityIssues.size());
+	return true;
+}
+
+bool AssetManager::IsAssetIdentityIndexReadyFor(const filesystem::path& root) const
+{
+	return !m_AssetIdentityRoot.empty() && Engine::PlatformPath::IsSamePath(m_AssetIdentityRoot, root) &&
+		m_AssetIdResolver && m_AssetIdResolver->IsIndexReady();
+}
 #pragma endregion
 
 #pragma region Loop
@@ -237,13 +291,30 @@ void AssetManager::ExecuteAsync(std::function<EResult()> task, std::function<voi
 	std::lock_guard lock(m_PendingMutex);
 	m_PendingTasks.push_back(std::move(pending));
 }
+namespace
+{
+	// 임포트 결과물에 ID를 발급한다. 대상이 프로젝트 에셋 루트 밖이면 건너뛴다.
+	void IssueImportedAssetIdentities(const filesystem::path& destDir, EResult result)
+	{
+		if (result != EResult::Success || destDir.empty())
+			return;
+		const auto root = Engine::PlatformPath::GetProjectAssetRoot();
+		if (root.empty())
+			return;
+		if (Editor::IssueAssetIdentities(root, destDir).Failed != 0)
+			BAM_LOG(Warn, "Editor", "Asset", "Imported asset ID issue failed: destination={}", destDir.string());
+	}
+}
+
 EResult AssetManager::Import(const filesystem::path& sourcePath, const filesystem::path& destDir, void* arg)
 {
 	string extension = sourcePath.extension().string();
 	for (char& c : extension) c = tolower(c);
 	if (m_Importers.find(extension) != m_Importers.end())
 	{
-		return m_Importers[extension]->Import(sourcePath, destDir, arg);
+		const EResult result = m_Importers[extension]->Import(sourcePath, destDir, arg);
+		IssueImportedAssetIdentities(destDir, result);
+		return result;
 	}
 	return EResult::Fail;
 }
@@ -251,6 +322,12 @@ EResult AssetManager::Import(const filesystem::path& sourcePath, const filesyste
 void AssetManager::ImportAsync(const filesystem::path& sourcePath, const filesystem::path& destDir, void* arg,
 	std::function<void(EResult)> finished)
 {
+	finished = [destDir, finished = std::move(finished)](EResult result)
+		{
+			IssueImportedAssetIdentities(destDir, result);
+			if (finished)
+				finished(result);
+		};
 	std::string extension = sourcePath.extension().string();
 	for (char& character : extension)
 		character = static_cast<char>(std::tolower(static_cast<unsigned char>(character)));

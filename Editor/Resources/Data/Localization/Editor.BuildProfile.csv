@@ -30,6 +30,10 @@ BuildProfile,CheckSceneReferences,Check Scene References,씬 참조 검사
 BuildProfile,SceneReferencesPassed,No issues found in checked JSON references.,검사한 JSON 참조에 문제가 없습니다.
 BuildProfile,SceneReferenceIssueCount,Reference issues found ({0}),참조 문제 {0}건
 BuildProfile,ReferenceMissing,Referenced file is missing,참조 파일이 없습니다
+BuildProfile,ReferenceInvalidAssetId,Reference contains an invalid asset ID,참조에 잘못된 에셋 ID가 있습니다
+BuildProfile,ReferenceAssetIdNotFound,Referenced asset ID was not found,참조 에셋 ID를 찾을 수 없습니다
+BuildProfile,ReferenceDuplicateAssetId,Referenced asset ID is ambiguous,참조 에셋 ID가 중복되었습니다
+BuildProfile,ReferenceAssetIdIndexNotReady,Asset ID index is not ready,에셋 ID 색인이 준비되지 않았습니다
 BuildProfile,ReferenceAbsolute,Reference uses an absolute path,참조가 절대 경로를 사용합니다
 BuildProfile,ReferenceUnreadable,Cannot read the JSON document,JSON 문서를 읽을 수 없습니다
 BuildProfile,ReferenceOutsideRoots,File is outside the project and engine resource folders,프로젝트 및 엔진 리소스 폴더 밖의 파일입니다

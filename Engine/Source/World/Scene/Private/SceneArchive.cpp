@@ -1,8 +1,13 @@
 ﻿#include "Scene.h"
 #include "WorldComponents.h"
+#include "GraphBindingComponent.h"
+#include "AnimatorComponent.h"
+#include "ActionTimelineComponent.h"
+#include "NativeScriptComponent.h"
 #include "TransformSystem.h"
 #include "UIComponents.h"
 #include "PrefabInstanceComponent.h"
+#include "TerrainComponent.h"
 #include "SkyAtmosphereComponent.h"
 #include "VolumetricCloudComponent.h"
 #include <archive/ArchiveInterface.h>
@@ -13,6 +18,10 @@
 #include "NavigationSystem.h"
 #include "EntityIdRemapContext.h"
 #include "EntityReferenceWalker.h"
+
+#include <algorithm>
+#include <set>
+#include <tuple>
 
 namespace
 {
@@ -38,6 +47,28 @@ namespace
         std::vector<uint64> Children;
         std::vector<const Engine::ComponentReflectionEntry*> Components;
     };
+
+    struct DirectAssetPathReference
+    {
+        uint64 EntityId = 0;
+        std::string Component;
+        std::string Property;
+        std::wstring AssetPath;
+        Engine::AssetId Id;
+    };
+
+    constexpr std::string_view GraphBindingReferenceComponent = "Engine.GraphBindingComponent";
+    constexpr std::string_view GraphBindingReferenceProperty = "graphFile";
+    constexpr std::string_view AnimatorReferenceComponent = "Engine.AnimatorComponent";
+    constexpr std::string_view AnimatorReferenceProperty = "controllerPath";
+    constexpr std::string_view ActionTimelineReferenceComponent = "Engine.ActionTimelineComponent";
+    constexpr std::string_view ActionTimelineReferenceProperty = "timelinePath";
+    constexpr std::string_view PrefabInstanceReferenceComponent = "Engine.PrefabInstanceComponent";
+    constexpr std::string_view PrefabInstanceReferenceProperty = "prefabAssetPath";
+    constexpr std::string_view NativeScriptReferenceComponent = "Engine.NativeScriptComponent";
+    constexpr std::string_view NativeScriptReferenceProperty = "luaScriptFile";
+    constexpr std::string_view TerrainReferenceComponent = "Engine.TerrainComponent";
+    constexpr std::string_view TerrainReferenceProperty = "DataPath";
 
     struct SceneDeleter
     {
@@ -186,6 +217,207 @@ namespace
                         return data;
                     });
             });
+    }
+
+    std::vector<DirectAssetPathReference> CollectDirectAssetPathReferences(const entt::registry& world,
+        const std::unordered_map<entt::entity, uint64>& persistentIds, entt::entity prefabRoot = entt::null)
+    {
+        std::vector<DirectAssetPathReference> references;
+        auto* resolver = Engine::GetAssetIdResolver();
+        if (resolver == nullptr)
+            return references;
+
+        const auto addReference = [&](entt::entity entity, std::string_view component, std::string_view property,
+            const std::wstring& path)
+        {
+            if (path.empty())
+                return;
+            const auto persistentId = persistentIds.find(entity);
+            if (persistentId == persistentIds.end())
+                return;
+
+            Engine::AssetId id;
+            if (!resolver->FindId(path, id) || !id.IsValid())
+                return;
+
+            references.push_back({ persistentId->second, std::string(component), std::string(property), path, id });
+        };
+
+        for (const auto [entity, binding] : world.view<const Engine::GraphBindingComponent>().each())
+            addReference(entity, GraphBindingReferenceComponent, GraphBindingReferenceProperty, binding.graphFile);
+        for (const auto [entity, animator] : world.view<const Engine::AnimatorComponent>().each())
+            addReference(entity, AnimatorReferenceComponent, AnimatorReferenceProperty,
+                Engine::Unicode::Utf8ToWide(animator.controllerPath));
+        for (const auto [entity, timeline] : world.view<const Engine::ActionTimelineComponent>().each())
+            addReference(entity, ActionTimelineReferenceComponent, ActionTimelineReferenceProperty,
+                Engine::Unicode::Utf8ToWide(timeline.timelinePath));
+        // A prefab archive omits its root component, so it must also omit that path mapping.
+        for (const auto [entity, prefabInstance] : world.view<const Engine::PrefabInstanceComponent>().each())
+            if (entity != prefabRoot)
+                addReference(entity, PrefabInstanceReferenceComponent, PrefabInstanceReferenceProperty,
+                    prefabInstance.prefabAssetPath);
+        for (const auto [entity, script] : world.view<const Engine::NativeScriptComponent>().each())
+            if (script.csharpScriptFile.empty())
+                addReference(entity, NativeScriptReferenceComponent, NativeScriptReferenceProperty,
+                    Engine::Unicode::Utf8ToWide(script.luaScriptFile));
+        for (const auto [entity, terrain] : world.view<const Engine::TerrainComponent>().each())
+            addReference(entity, TerrainReferenceComponent, TerrainReferenceProperty,
+                Engine::Unicode::Utf8ToWide(terrain.DataPath));
+
+        std::sort(references.begin(), references.end(), [](const auto& left, const auto& right)
+        {
+            return std::tie(left.EntityId, left.Component, left.Property, left.AssetPath, left.Id) <
+                std::tie(right.EntityId, right.Component, right.Property, right.AssetPath, right.Id);
+        });
+        return references;
+    }
+
+    archive::ArchiveResult WriteDirectAssetPathReferences(archive::IArchive& object,
+        const std::vector<DirectAssetPathReference>& references)
+    {
+        if (references.empty())
+            return {};
+
+        return object.WriteObjectArray("AssetPathReferences", references,
+            [](archive::IArchive& entry, const DirectAssetPathReference& reference) -> archive::ArchiveResult
+            {
+                auto result = entry.Write("EntityId", reference.EntityId);
+                if (result) result = entry.Write("Component", reference.Component);
+                if (result) result = entry.Write("Property", reference.Property);
+                if (result) result = entry.Write("AssetPath", reference.AssetPath);
+                if (result) result = entry.Write("AssetId", reference.Id.ToString());
+                return result;
+            });
+    }
+
+    archive::ArchiveResult ReadDirectAssetPathReferences(const archive::IArchive& object,
+        std::vector<DirectAssetPathReference>& references)
+    {
+        bool hasField = false;
+        auto result = object.HasField("AssetPathReferences", hasField);
+        if (!result || !hasField)
+            return result;
+
+        std::vector<DirectAssetPathReference> candidate;
+        std::set<std::tuple<uint64, std::string, std::string>> uniqueBindings;
+        result = object.ReadObjectArray("AssetPathReferences",
+            [&](archive::IArchive& entry, std::size_t) -> archive::ArchiveResult
+            {
+                DirectAssetPathReference reference;
+                auto read = entry.Read("EntityId", reference.EntityId);
+                if (read) read = entry.Read("Component", reference.Component);
+                if (read) read = entry.Read("Property", reference.Property);
+                if (read) read = entry.Read("AssetPath", reference.AssetPath);
+                std::string assetId;
+                if (read) read = entry.Read("AssetId", assetId);
+                if (!read)
+                    return read;
+                if (reference.EntityId == 0 || reference.AssetPath.empty() ||
+                    !Engine::AssetId::TryParse(assetId, reference.Id) ||
+                    !uniqueBindings.emplace(reference.EntityId, reference.Component, reference.Property).second)
+                    return { archive::ArchiveErrorCode::InvalidValue, "AssetPathReferences" };
+                candidate.push_back(std::move(reference));
+                return {};
+            });
+        if (result)
+            references = std::move(candidate);
+        return result;
+    }
+
+    archive::ArchiveResult ResolveDirectAssetPathReferences(entt::registry& world,
+        const std::vector<DirectAssetPathReference>& references)
+    {
+        if (references.empty())
+            return {};
+
+        std::unordered_map<uint64, entt::entity> entitiesByPersistentId;
+        for (const auto [entity, id] : world.view<const Engine::IDComponent>().each())
+            entitiesByPersistentId.emplace(id.id, entity);
+
+        auto* resolver = Engine::GetAssetIdResolver();
+        for (const auto& reference : references)
+        {
+            const auto entity = entitiesByPersistentId.find(reference.EntityId);
+            if (entity == entitiesByPersistentId.end())
+                return { archive::ArchiveErrorCode::InvalidValue, "AssetPathReferences.EntityId" };
+
+            Engine::GraphBindingComponent* binding = nullptr;
+            Engine::AnimatorComponent* animator = nullptr;
+            Engine::ActionTimelineComponent* timeline = nullptr;
+            Engine::PrefabInstanceComponent* prefabInstance = nullptr;
+            Engine::NativeScriptComponent* nativeScript = nullptr;
+            Engine::TerrainComponent* terrain = nullptr;
+            if (reference.Component == GraphBindingReferenceComponent &&
+                reference.Property == GraphBindingReferenceProperty)
+                binding = world.try_get<Engine::GraphBindingComponent>(entity->second);
+            else if (reference.Component == AnimatorReferenceComponent &&
+                reference.Property == AnimatorReferenceProperty)
+                animator = world.try_get<Engine::AnimatorComponent>(entity->second);
+            else if (reference.Component == ActionTimelineReferenceComponent &&
+                reference.Property == ActionTimelineReferenceProperty)
+                timeline = world.try_get<Engine::ActionTimelineComponent>(entity->second);
+            else if (reference.Component == PrefabInstanceReferenceComponent &&
+                reference.Property == PrefabInstanceReferenceProperty)
+                prefabInstance = world.try_get<Engine::PrefabInstanceComponent>(entity->second);
+            else if (reference.Component == NativeScriptReferenceComponent &&
+                reference.Property == NativeScriptReferenceProperty)
+                nativeScript = world.try_get<Engine::NativeScriptComponent>(entity->second);
+            else if (reference.Component == TerrainReferenceComponent &&
+                reference.Property == TerrainReferenceProperty)
+                terrain = world.try_get<Engine::TerrainComponent>(entity->second);
+            else
+                return { archive::ArchiveErrorCode::UnsupportedType, "AssetPathReferences" };
+
+            std::wstring currentPath;
+            if (binding != nullptr)
+                currentPath = binding->graphFile;
+            else if (animator != nullptr)
+                currentPath = Engine::Unicode::Utf8ToWide(animator->controllerPath);
+            else if (timeline != nullptr)
+                currentPath = Engine::Unicode::Utf8ToWide(timeline->timelinePath);
+            else if (prefabInstance != nullptr)
+                currentPath = prefabInstance->prefabAssetPath;
+            else if (nativeScript != nullptr && nativeScript->csharpScriptFile.empty())
+                currentPath = Engine::Unicode::Utf8ToWide(nativeScript->luaScriptFile);
+            else if (terrain != nullptr)
+                currentPath = Engine::Unicode::Utf8ToWide(terrain->DataPath);
+            if (currentPath.empty() || currentPath != reference.AssetPath)
+                return { archive::ArchiveErrorCode::InvalidValue, "AssetPathReferences.AssetPath" };
+
+            if (resolver == nullptr)
+                continue;
+
+            Engine::AssetId hintId;
+            if (resolver->FindId(reference.AssetPath, hintId) && hintId == reference.Id)
+                continue;
+
+            std::wstring resolvedUri;
+            const auto lookup = resolver->FindPath(reference.Id, resolvedUri);
+            if (lookup == Engine::AssetIdLookup::Found)
+            {
+                if (binding != nullptr)
+                    binding->graphFile = std::move(resolvedUri);
+                else if (animator != nullptr)
+                    animator->controllerPath = Engine::Unicode::WideToUtf8(resolvedUri);
+                else if (timeline != nullptr)
+                    timeline->timelinePath = Engine::Unicode::WideToUtf8(resolvedUri);
+                else if (prefabInstance != nullptr)
+                    prefabInstance->prefabAssetPath = std::move(resolvedUri);
+                else if (nativeScript != nullptr)
+                    nativeScript->luaScriptFile = Engine::Unicode::WideToUtf8(resolvedUri);
+                else
+                    terrain->DataPath = Engine::Unicode::WideToUtf8(resolvedUri);
+                continue;
+            }
+            if (lookup == Engine::AssetIdLookup::NotReady)
+                continue;
+
+            ENGINE_LOG_WARN("Direct asset path reference could not be resolved: entity={} id={} path=\"{}\" status={}",
+                reference.EntityId, reference.Id.ToString(), Engine::Unicode::WideToUtf8(reference.AssetPath),
+                lookup == Engine::AssetIdLookup::Ambiguous ? "ambiguous" : "not found");
+            return { archive::ArchiveErrorCode::InvalidValue, "AssetPathReferences.AssetId" };
+        }
+        return {};
     }
 
     // Sky Atmosphere에서 구름을 설정하던 이전 데이터
@@ -404,7 +636,8 @@ namespace
     }
 
     template<typename Writer>
-    archive::ArchiveResult WriteDocumentWithResourceReferences(archive::IArchive& ar, std::string_view key, Writer&& writeDocument)
+    archive::ArchiveResult WriteDocumentWithResourceReferences(archive::IArchive& ar, std::string_view key,
+        const std::vector<DirectAssetPathReference>& directReferences, Writer&& writeDocument)
     {
         Engine::ResourceReferenceArchiveContext context;
         context.WritingPrefab = key == "Prefab";
@@ -414,6 +647,8 @@ namespace
                 object.SetWriteContext(&context);
 
                 auto written = writeDocument(object);
+                if (written)
+                    written = WriteDirectAssetPathReferences(object, directReferences);
                 if (written)
                     written = archive_resource::WriteResourceReferences(object, "ResourceReferences", context.References);
 
@@ -514,7 +749,8 @@ archive::ArchiveResult Scene::WriteArchive(archive::IArchive& ar) const
     remapContext.IsPrefab = false;
     EntityIdRemapScope remapScope(&remapContext);
 
-    return WriteDocumentWithResourceReferences(ar, "Scene", [&](archive::IArchive& object) -> archive::ArchiveResult
+    const auto directReferences = CollectDirectAssetPathReferences(m_LocalRegistry, ids);
+    return WriteDocumentWithResourceReferences(ar, "Scene", directReferences, [&](archive::IArchive& object) -> archive::ArchiveResult
     {
         auto written = object.Write("Version", SceneArchiveVersion);
         if (written) written = object.Write("Name", m_Name);
@@ -537,6 +773,7 @@ archive::ArchiveResult Scene::CreateFromArchive(const archive::IArchive& ar, Sce
     std::vector<SceneEntityRecord> entities;
     bool unused = false;
     ResourceReferenceSet resourceReferences;
+    std::vector<DirectAssetPathReference> directReferences;
     auto result = ar.ReadObject("Scene", unused, [&](archive::IArchive& object, bool&) -> archive::ArchiveResult
     {
         uint32 version = 0;
@@ -545,6 +782,8 @@ archive::ArchiveResult Scene::CreateFromArchive(const archive::IArchive& ar, Sce
         if (version != SceneArchiveVersion)
             return { archive::ArchiveErrorCode::InvalidValue, "Version" };
         field = archive_resource::ReadResourceReferences(object, "ResourceReferences", resourceReferences);
+        if (!field) return field;
+        field = ReadDirectAssetPathReferences(object, directReferences);
         if (!field) return field;
         field = object.Read("Name", candidate->m_Name);
         bool active = true;
@@ -558,8 +797,10 @@ archive::ArchiveResult Scene::CreateFromArchive(const archive::IArchive& ar, Sce
         if (!field) return field;
         candidate->SetActive(active);
         PreloadDocumentResources("Scene", resourceReferences);
-        return ReadEntityRecords(object, candidate->m_LocalRegistry, candidate->m_NextEntityId, entities,
+        field = ReadEntityRecords(object, candidate->m_LocalRegistry, candidate->m_NextEntityId, entities,
             [&](uint64 id) { return candidate->CreateEntityWithId(id).GetEntityHandle(); });
+        if (field) field = ResolveDirectAssetPathReferences(candidate->m_LocalRegistry, directReferences);
+        return field;
     });
     if (!result) return result;
     candidate->m_LocalRegistry.ctx().erase<DeferredComponentTransformUpdate>();
@@ -680,7 +921,8 @@ archive::ArchiveResult Scene::WritePrefabArchive(archive::IArchive& ar, const En
     remapContext.IsPrefab = true;
     EntityIdRemapScope remapScope(&remapContext);
 
-    return WriteDocumentWithResourceReferences(ar, "Prefab", [&](archive::IArchive& object) -> archive::ArchiveResult
+    const auto directReferences = CollectDirectAssetPathReferences(m_LocalRegistry, subtreeIds, rootHandle);
+    return WriteDocumentWithResourceReferences(ar, "Prefab", directReferences, [&](archive::IArchive& object) -> archive::ArchiveResult
     {
         auto written = object.Write("Version", SceneArchiveVersion);
         if (written) written = object.Write("RootId", uint64(1));
@@ -707,6 +949,7 @@ archive::ArchiveResult Scene::InstantiatePrefabArchive(const archive::IArchive& 
     uint64 rootId = 0;
     bool unused = false;
     ResourceReferenceSet resourceReferences;
+    std::vector<DirectAssetPathReference> directReferences;
     auto result = ar.ReadObject("Prefab", unused, [&](archive::IArchive& object, bool&) -> archive::ArchiveResult
     {
         uint32 version = 0;
@@ -716,13 +959,17 @@ archive::ArchiveResult Scene::InstantiatePrefabArchive(const archive::IArchive& 
             return { archive::ArchiveErrorCode::InvalidValue, "Version" };
         field = archive_resource::ReadResourceReferences(object, "ResourceReferences", resourceReferences);
         if (!field) return field;
+        field = ReadDirectAssetPathReferences(object, directReferences);
+        if (!field) return field;
         field = object.Read("RootId", rootId);
         if (!field) return field;
         if (rootId == 0)
             return { archive::ArchiveErrorCode::InvalidValue, "RootId" };
         PreloadDocumentResources("Prefab", resourceReferences);
-        return ReadEntityRecords(object, staging->m_LocalRegistry, staging->m_NextEntityId, entities,
+        field = ReadEntityRecords(object, staging->m_LocalRegistry, staging->m_NextEntityId, entities,
             [&](uint64 id) { return staging->CreateEntityWithId(id).GetEntityHandle(); }, &m_LocalRegistry);
+        if (field) field = ResolveDirectAssetPathReferences(staging->m_LocalRegistry, directReferences);
+        return field;
     });
     if (!result) return result;
     staging->m_LocalRegistry.ctx().erase<DeferredComponentTransformUpdate>();

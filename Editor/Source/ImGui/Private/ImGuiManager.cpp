@@ -1727,7 +1727,7 @@ void ImGuiManager::UpdateSceneLoad()
 				const auto resourceStart = std::chrono::steady_clock::now();
 				try
 				{
-					(void)archive_resource::ResolveResourceHandle(manager, ref.AssetKey, ref.AssetPath);
+					(void)archive_resource::ResolveResourceReference(manager, ref);
 				}
 				catch (const std::filesystem::filesystem_error& error)
 				{

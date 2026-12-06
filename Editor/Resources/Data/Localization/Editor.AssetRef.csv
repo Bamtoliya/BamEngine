@@ -1,10 +1,17 @@
 Group,Key,English,Korean
 AssetRef,AutoFixable,Auto-fix candidates: {},자동 복구 후보: {}
+AssetRef,AssetIdIndexNotReadyStatus,%s Asset ID index not ready,%s 에셋 ID 색인이 준비되지 않음
+AssetRef,AssetIdNotFoundStatus,%s Asset ID not found,%s 에셋 ID를 찾을 수 없음
 AssetRef,BtnFix,Fix,복구
+AssetRef,DuplicateAssetIdStatus,%s Duplicate asset ID,%s 중복 에셋 ID
 AssetRef,ExternalStatus,%s External,%s 외부 경로
 AssetRef,FilterAll,All,전체
 AssetRef,FilterCount,{} ({}),{} ({})
 AssetRef,FilterExternal,External,외부 경로
+AssetRef,FilterAssetIdIndexNotReady,ID index unavailable,ID 색인 준비 안 됨
+AssetRef,FilterAssetIdNotFound,ID not found,ID를 찾을 수 없음
+AssetRef,FilterDuplicateAssetId,Duplicate ID,중복 ID
+AssetRef,FilterInvalidAssetId,Invalid ID,잘못된 ID
 AssetRef,FilterInvalid,Invalid Ext,잘못된 확장자
 AssetRef,FilterMissing,Missing,누락
 AssetRef,FixAction,Fix Action,복구 동작
@@ -14,6 +21,7 @@ AssetRef,FixedIssues,Repaired {} resource references.,리소스 참조 {}개를 
 AssetRef,RepairBlocked,Some sources are in use. Switch away from those assets and finish play or document operations before repairing.,사용 중인 원본이 있습니다. 해당 에셋에서 전환하고 재생이나 문서 작업을 마친 뒤 복구하세요.
 AssetRef,RepairFailed,No references were repaired. Refresh the scan or check the log for file write errors.,복구한 참조가 없습니다. 다시 검사하거나 로그에서 파일 기록 오류를 확인하세요.
 AssetRef,InvalidExtensionStatus,%s InvalidExt,%s 잘못된 확장자
+AssetRef,InvalidAssetIdStatus,%s Invalid asset ID,%s 잘못된 에셋 ID
 AssetRef,IssueType,Issue Type,문제 유형
 AssetRef,IssueSearchHint,Search paths or properties...,경로나 속성명 검색...
 AssetRef,MissingStatus,%s Missing,%s 누락

@@ -3,6 +3,7 @@
 #include "Engine_API.h"
 #include "Resource.h"
 #include "ResourceHandle.h"
+#include "AssetId.h"
 #include <string>
 #include <vector>
 
@@ -341,6 +342,8 @@ public:
 	// JsonArchive 기반 파일 저장 / 불러오기
 	bool SaveToFile(const std::string& filePath) const;
 	bool LoadFromFile(const std::string& filePath);
+	archive::ArchiveResult WriteArchive(archive::IArchive& ar) const override;
+	archive::ArchiveResult ReadArchive(const archive::IArchive& ar) override;
 
 	// Getters & Setters
 	const std::string& GetModelPath() const { return m_ModelPath; }
@@ -411,6 +414,15 @@ private:
 
 	PROPERTY(EDITABLE, ALLOW_MISSING)
 		std::vector<TimelineCameraSplineSection> m_CameraSplineTracks;
+
+		struct AssetPathReference
+		{
+			std::string FieldPath;
+			std::string AssetPath;
+			AssetId Id;
+		};
+
+		std::vector<AssetPathReference> m_AssetPathReferences;
 };
 
 END

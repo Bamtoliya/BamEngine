@@ -1,6 +1,7 @@
 ﻿#pragma once
 
 #include "Base.h"
+#include "AssetId.h"
 
 #include <cstdint>
 #include <set>
@@ -13,12 +14,16 @@ namespace Engine
     {
         std::wstring AssetKey;
         std::wstring AssetPath;
+        // 유효하면 AssetKey·AssetPath는 힌트다. 비어 있으면 ID 이전의 경로 전용 참조다.
+        AssetId Id;
 
         bool operator==(const ResourceReference&) const = default;
 
         bool operator<(const ResourceReference& other) const
         {
-            return AssetKey != other.AssetKey ? AssetKey < other.AssetKey : AssetPath < other.AssetPath;
+            if (AssetKey != other.AssetKey) return AssetKey < other.AssetKey;
+            if (AssetPath != other.AssetPath) return AssetPath < other.AssetPath;
+            return Id < other.Id;
         }
     };
 

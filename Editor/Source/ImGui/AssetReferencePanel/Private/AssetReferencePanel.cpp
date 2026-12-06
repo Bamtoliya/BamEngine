@@ -27,6 +27,10 @@ namespace Editor
         { EAssetReferenceIssueType::InvalidExtension, "AssetRef.FilterInvalid" },
         { EAssetReferenceIssueType::UnreadableDocument, "AssetRef.UnreadableDocument" },
         { EAssetReferenceIssueType::OutsideRuntimeRoots, "AssetRef.OutsideMounts" },
+        { EAssetReferenceIssueType::InvalidAssetId, "AssetRef.FilterInvalidAssetId" },
+        { EAssetReferenceIssueType::AssetIdNotFound, "AssetRef.FilterAssetIdNotFound" },
+        { EAssetReferenceIssueType::DuplicateAssetId, "AssetRef.FilterDuplicateAssetId" },
+        { EAssetReferenceIssueType::AssetIdIndexNotReady, "AssetRef.FilterAssetIdIndexNotReady" },
     };
 
     static std::wstring NormalizeReferenceSearch(std::wstring text)
@@ -696,6 +700,14 @@ namespace Editor
                 ImGui::TableSetColumnIndex(0);
                 if (issue.IssueType == EAssetReferenceIssueType::MissingFile)
                     ImGui::TextColored(ImVec4(0.95f, 0.3f, 0.3f, 1.0f), LOCAL_CSTR("AssetRef.MissingStatus"), ICON_FA_TRIANGLE_EXCLAMATION);
+                else if (issue.IssueType == EAssetReferenceIssueType::InvalidAssetId)
+                    ImGui::TextColored(ImVec4(0.9f, 0.9f, 0.3f, 1.0f), LOCAL_CSTR("AssetRef.InvalidAssetIdStatus"), ICON_FA_FILE_CIRCLE_QUESTION);
+                else if (issue.IssueType == EAssetReferenceIssueType::AssetIdNotFound)
+                    ImGui::TextColored(ImVec4(0.95f, 0.3f, 0.3f, 1.0f), LOCAL_CSTR("AssetRef.AssetIdNotFoundStatus"), ICON_FA_TRIANGLE_EXCLAMATION);
+                else if (issue.IssueType == EAssetReferenceIssueType::DuplicateAssetId)
+                    ImGui::TextColored(ImVec4(0.95f, 0.3f, 0.3f, 1.0f), LOCAL_CSTR("AssetRef.DuplicateAssetIdStatus"), ICON_FA_TRIANGLE_EXCLAMATION);
+                else if (issue.IssueType == EAssetReferenceIssueType::AssetIdIndexNotReady)
+                    ImGui::TextDisabled("%s", LOCAL_CSTR("AssetRef.AssetIdIndexNotReadyStatus"));
                 else if (issue.IssueType == EAssetReferenceIssueType::ExternalAbsolutePath)
                     ImGui::TextColored(ImVec4(0.95f, 0.7f, 0.2f, 1.0f), LOCAL_CSTR("AssetRef.ExternalStatus"), ICON_FA_ARROW_UP_RIGHT_FROM_SQUARE);
                 else if (issue.IssueType == EAssetReferenceIssueType::InvalidExtension)

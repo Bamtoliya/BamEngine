@@ -38,6 +38,7 @@ Engine·Render·Editor·Client 계획에서 무엇을 먼저 연결하고 무엇
 - [SpriteAnd2DSystemPlan.md](SpriteAnd2DSystemPlan.md): 스프라이트 시트 슬라이싱, 9-Slice/Filled 렌더링, 픽셀 퍼펙트 카메라, 2D 타일맵 시스템 및 애니메이션 자동 연동 계획.
 - [CrashHandlingAndRecoveryPlan.md](CrashHandlingAndRecoveryPlan.md): 비정상 종료 진단(SEH/미니덤프, 크래시 리포트) 및 에디터 하트비트 자동 저장/작업 복원 계획.
 - [ResourceAndAssetSeparationPlan.md](ResourceAndAssetSeparationPlan.md): 빌트인 리소스(`Engine/Resources`)와 프로젝트 애셋(`Assets`) 분리 및 가상 마운트 URI(`Engine://`, `Project://`) 계획.
+- [AssetIdentityAndDeferredReferencesPlan.md](AssetIdentityAndDeferredReferencesPlan.md): 고유 에셋 ID와 지연 참조 전환 단계별 계획(참조 검사·빌드 의존성 및 Lua/Terrain 경로 매핑은 사용자 전체 테스트 통과 보고; Material 경로 매핑은 검증 대기, 셰이더 바이너리 등 잔여 경로·레거시 이관·이동 전체 검색 제거는 미완료).
 - [EditorPluginArchitecturePlan.md](EditorPluginArchitecturePlan.md): Builtin·Custom·개발용 에디터 DLL 플러그인 발견, 승인, 핫리로드 및 런타임 모듈 확장 계획.
 - [RenderPipelineProfilePlan.md](RenderPipelineProfilePlan.md): Game View와 Client의 공용 Deferred 렌더 파이프라인 프로필 검증 및 실행 계획.
 - [RenderGraphPlan.md](RenderGraphPlan.md): 현재 렌더링 구조 분석 및 Render Graph(Frame Graph) 도입 상세 설계·단계별 로드맵(Phase 0~4 + 기본 ON 실실행 연동 완료).

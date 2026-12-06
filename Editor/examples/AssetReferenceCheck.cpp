@@ -5,6 +5,7 @@
 #include "Engine_Includes.h"
 #include "ResourceManager.h"
 #include "AssetPathRelocation.h"
+#include "AssetIdResolver.h"
 #include "ActionTimelineAsset.h"
 #include "ReflectionRegistry.h"
 #include "GraphFile.h"
@@ -20,6 +21,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <map>
 #include <string_view>
 #include <Windows.h>
 
@@ -37,6 +39,43 @@ namespace
             if (!Root.empty())
                 fs::remove_all(Root, error);
         }
+    };
+
+    class FixtureAssetIdResolver final : public Engine::IAssetIdResolver
+    {
+    public:
+        void SetPath(const Engine::AssetId& id, Engine::AssetIdLookup result, std::wstring uri = {})
+        {
+            m_IdResults[id.ToString()] = { result, std::move(uri) };
+        }
+
+        void MapUri(std::wstring uri, const Engine::AssetId& id)
+        {
+            m_UriIds[std::move(uri)] = id;
+        }
+
+        Engine::AssetIdLookup FindPath(const Engine::AssetId& id, std::wstring& outUri) override
+        {
+            const auto result = m_IdResults.find(id.ToString());
+            if (result == m_IdResults.end())
+                return Engine::AssetIdLookup::NotFound;
+            if (result->second.first == Engine::AssetIdLookup::Found)
+                outUri = result->second.second;
+            return result->second.first;
+        }
+
+        bool FindId(const std::wstring& uriOrPath, Engine::AssetId& outId) override
+        {
+            const auto result = m_UriIds.find(uriOrPath);
+            if (result == m_UriIds.end())
+                return false;
+            outId = result->second;
+            return true;
+        }
+
+    private:
+        std::map<std::string, std::pair<Engine::AssetIdLookup, std::wstring>> m_IdResults;
+        std::map<std::wstring, Engine::AssetId> m_UriIds;
     };
 
     // 문자열 리터럴과 std::string을 모두 받도록 string_view를 사용한다
@@ -177,6 +216,104 @@ namespace
         std::filesystem::path suggestion;
         return WriteFixture(outside, "{}") &&
             !AssetReferenceValidator::TryResolveFallbackPath(Engine::Unicode::WideToUtf8(outside.wstring()), suggestion);
+    }
+
+    bool CheckAssetIdReferenceResolution(const fs::path& assets)
+    {
+        using Issue = Editor::EAssetReferenceIssueType;
+        using Lookup = Engine::AssetIdLookup;
+        using Validator = Editor::AssetReferenceValidator;
+
+        Fixture fixture{ assets / "AssetIdReferenceResolution" };
+        const auto directory = fixture.Root;
+        if (!fs::create_directory(directory))
+            return false;
+
+        const auto currentAsset = directory / "Current.png";
+        const auto staleAsset = directory / "Old.png";
+        const auto scene = directory / "IdScene.bamscene.json";
+        const auto legacyScene = directory / "LegacyScene.bamscene.json";
+        if (!WriteFixture(currentAsset, "current") || !WriteFixture(staleAsset, "stale"))
+            return false;
+
+        Engine::AssetId primaryId;
+        Engine::AssetId otherId;
+        Engine::AssetId missingId;
+        if (!Engine::AssetId::TryParse("00000000-0000-0000-0000-000000000001", primaryId) ||
+            !Engine::AssetId::TryParse("00000000-0000-0000-0000-000000000002", otherId) ||
+            !Engine::AssetId::TryParse("00000000-0000-0000-0000-000000000003", missingId))
+            return false;
+
+        const auto currentUri = Engine::Unicode::WideToUtf8(Engine::PlatformPath::ToVirtualUri(currentAsset));
+        const auto staleUri = Engine::Unicode::WideToUtf8(Engine::PlatformPath::ToVirtualUri(staleAsset));
+        FixtureAssetIdResolver resolver;
+        resolver.SetPath(primaryId, Lookup::Found, Engine::Utf8ToPath(currentUri).wstring());
+        resolver.SetPath(otherId, Lookup::Found, Engine::Utf8ToPath(staleUri).wstring());
+        resolver.MapUri(Engine::Utf8ToPath(currentUri).wstring(), primaryId);
+        resolver.MapUri(Engine::Utf8ToPath(staleUri).wstring(), otherId);
+        auto* const previousResolver = Engine::GetAssetIdResolver();
+        Engine::SetAssetIdResolver(&resolver);
+        struct ResolverScope
+        {
+            Engine::IAssetIdResolver* Previous;
+            ~ResolverScope() { Engine::SetAssetIdResolver(Previous); }
+        } resolverScope{ previousResolver };
+
+        const auto writeIdScene = [&](std::string_view serializedId)
+        {
+            const auto text = std::string("{\"Scene\":{\"Entities\":[{\"Components\":[{\"Type\":\"Engine::TerrainComponent\",") +
+                "\"Data\":{\"DataPath\":\"" + staleUri + "\"}}]}]},\"TerrainHandle\":{\"AssetKey\":\"" + staleUri +
+                "\",\"AssetPath\":\"" + staleUri + "\",\"AssetId\":\"" + std::string(serializedId) +
+                "\",\"Null\":false},\"AssetPathReferences\":[{\"EntityId\":\"entity\",\"Component\":\"Engine::TerrainComponent\","
+                "\"Property\":\"DataPath\",\"AssetPath\":\"" + staleUri + "\",\"AssetId\":\"" +
+                std::string(serializedId) + "\"}]}";
+            return WriteFixture(scene, text);
+        };
+        const auto checkIssue = [&](std::string_view serializedId, Lookup result, Issue expected)
+        {
+            resolver.SetPath(missingId, result);
+            if (!writeIdScene(serializedId))
+                return false;
+            std::vector<fs::path> dependencies;
+            const auto issues = Validator::ValidateBuildScene(scene, &dependencies);
+            return issues.size() == 2 &&
+                std::ranges::all_of(issues, [expected](const auto& issue) { return issue.IssueType == expected; }) &&
+                dependencies.empty();
+        };
+
+        resolver.SetPath(primaryId, Lookup::Found, Engine::Utf8ToPath(currentUri).wstring());
+        if (!writeIdScene(primaryId.ToString()))
+            return false;
+        std::vector<fs::path> dependencies;
+        if (!Validator::ValidateBuildScene(scene, &dependencies).empty() || dependencies.size() != 1 ||
+            dependencies.front() != fs::canonical(currentAsset))
+            return false;
+        const auto scan = Validator::ScanProject();
+        const auto relativeScene = Engine::PlatformPath::ToProjectRelative(scene);
+        if (std::ranges::none_of(scan.References, [&](const auto& reference)
+            { return reference.Source == fs::canonical(scene) && reference.Target == fs::canonical(currentAsset); }) ||
+            std::ranges::any_of(scan.Issues, [&](const auto& issue) { return issue.SourceFile == relativeScene; }))
+            return false;
+
+        if (!checkIssue(missingId.ToString(), Lookup::NotFound, Issue::AssetIdNotFound) ||
+            !checkIssue(missingId.ToString(), Lookup::Ambiguous, Issue::DuplicateAssetId) ||
+            !checkIssue(missingId.ToString(), Lookup::NotReady, Issue::AssetIdIndexNotReady))
+            return false;
+
+        if (!writeIdScene("not-an-asset-id"))
+            return false;
+        const auto malformedIssues = Validator::ValidateBuildScene(scene);
+        if (malformedIssues.size() != 2 ||
+            !std::ranges::all_of(malformedIssues, [](const auto& issue)
+                { return issue.IssueType == Issue::InvalidAssetId; }))
+            return false;
+
+        const auto legacyUri = Engine::Unicode::WideToUtf8(Engine::PlatformPath::ToVirtualUri(currentAsset));
+        if (!WriteFixture(legacyScene, "{\"Scene\":{\"Texture\":{\"AssetPath\":\"" + legacyUri + "\"}}}") ||
+            !Validator::ValidateBuildScene(legacyScene, &dependencies).empty() || dependencies.size() != 1 ||
+            dependencies.front() != fs::canonical(currentAsset))
+            return false;
+        return true;
     }
 
     class RelocationProbe final : public Engine::Resource
@@ -968,6 +1105,7 @@ int RunAssetReferenceChecks()
     if (!CheckTimelineRelocation(assets, root / L"TimelineRecovery")) return 51;
     if (!CheckPrefabGraphRelocation(assets, root / L"PrefabGraphRecovery")) return 52;
     if (!CheckReferenceRepair(assets)) return 56;
+    if (!CheckAssetIdReferenceResolution(assets)) return 75;
     return 0;
 }
 

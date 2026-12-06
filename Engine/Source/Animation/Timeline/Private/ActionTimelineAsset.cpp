@@ -1,11 +1,14 @@
 ﻿#include "ActionTimelineAsset.h"
+#include "AssetIdResolver.h"
 #include "PlatformPath.h"
 #include "ReflectionRegistry.h"
 #include <archive/JsonArchive.h>
 #include <reflection_archive/ReflectionArchiveAdapter.h>
 #include <algorithm>
+#include <charconv>
 #include <cmath>
 #include <system_error>
+#include <string_view>
 
 BEGIN(Engine)
 
@@ -60,6 +63,7 @@ void ActionTimelineAsset::Free()
 	m_CameraTracks.clear();
 	m_CameraCutTracks.clear();
 	m_CameraSplineTracks.clear();
+	m_AssetPathReferences.clear();
 }
 
 #if BAM_EDITOR
@@ -72,6 +76,7 @@ void ActionTimelineAsset::PrepareNotifyPathRelocation(std::vector<TimelineNotify
 			PlatformPath::PrepareUtf8FilePathUpdate(notify.SoundPath, changes, updates, true);
 			PlatformPath::PrepareUtf8FilePathUpdate(notify.VFXPath, changes, updates, true);
 			PlatformPath::PrepareUtf8FilePathUpdate(notify.ParticleEffectPath, changes, updates, true);
+			PlatformPath::PrepareUtf8FilePathUpdate(notify.MeshParticleEffectPath, changes, updates, true);
 		}
 }
 
@@ -179,10 +184,225 @@ bool ActionTimelineAsset::LoadFromFile(const std::string& filePath)
 	const auto loadRes = ar.LoadFromFile(fullPath);
 	if (!loadRes) return false;
 
-	// Resource 베이스 클래스의 리플렉션 역직렬화 자동 수행 (this 객체에 직접 복원). 트랙 종류 판정은 OnPostLoad에서 수행된다.
+	// Resource 베이스 클래스의 리플렉션 역직렬화 자동 수행. 트랙 종류 판정은 OnPostLoad에서 수행된다.
 	const auto readRes = ReadArchive(ar);
 	if (readRes) m_ModelPath = NormalizeModelPath(m_ModelPath);
 	return static_cast<bool>(readRes);
+}
+
+archive::ArchiveResult ActionTimelineAsset::WriteArchive(archive::IArchive& ar) const
+{
+	auto result = Resource::WriteArchive(ar);
+	if (!result) return result;
+
+	std::vector<AssetPathReference> references;
+	auto* resolver = GetAssetIdResolver();
+	const auto appendReference = [&](const std::string& fieldPath, const std::string& assetPath) -> archive::ArchiveResult
+	{
+		if (assetPath.empty()) return {};
+
+		const auto cached = std::find_if(m_AssetPathReferences.begin(), m_AssetPathReferences.end(),
+			[&fieldPath](const AssetPathReference& reference) { return reference.FieldPath == fieldPath; });
+		AssetId id;
+		bool foundId = false;
+		if (resolver)
+		{
+			std::wstring widePath;
+			if (!Unicode::TryUtf8ToWide(assetPath, widePath))
+				return { archive::ArchiveErrorCode::InvalidValue, "AssetPathReferences.AssetPath" };
+			foundId = resolver->FindId(widePath, id) && id.IsValid();
+		}
+		if (foundId)
+		{
+			references.push_back({ fieldPath, assetPath, id });
+		}
+		else if (cached != m_AssetPathReferences.end() && cached->AssetPath == assetPath)
+		{
+			references.push_back(*cached);
+		}
+		else if (cached != m_AssetPathReferences.end())
+		{
+			if (!resolver)
+				return { archive::ArchiveErrorCode::InvalidValue, "AssetPathReferences.AssetPath" };
+
+			std::wstring currentUri;
+			const auto lookup = resolver->FindPath(cached->Id, currentUri);
+			if (lookup == AssetIdLookup::NotReady)
+			{
+				references.push_back(*cached);
+				return {};
+			}
+			if (lookup != AssetIdLookup::Found)
+				return { archive::ArchiveErrorCode::InvalidValue, "AssetPathReferences.AssetId" };
+
+			std::string resolvedPath;
+			if (!Unicode::TryWideToUtf8(currentUri, resolvedPath) || resolvedPath != assetPath)
+				return { archive::ArchiveErrorCode::InvalidValue, "AssetPathReferences.AssetPath" };
+			references.push_back({ fieldPath, assetPath, cached->Id });
+		}
+		return {};
+	};
+
+	result = appendReference("m_ModelPath", m_ModelPath);
+	if (!result) return result;
+	for (size_t trackIndex = 0; trackIndex < m_NotifyTracks.size(); ++trackIndex)
+	{
+		const auto& track = m_NotifyTracks[trackIndex];
+		for (size_t notifyIndex = 0; notifyIndex < track.Notifies.size(); ++notifyIndex)
+		{
+			const auto prefix = "m_NotifyTracks[" + std::to_string(trackIndex) + "].Notifies[" +
+				std::to_string(notifyIndex) + "].";
+			const auto& notify = track.Notifies[notifyIndex];
+			result = appendReference(prefix + "SoundPath", notify.SoundPath);
+			if (!result) return result;
+			result = appendReference(prefix + "VFXPath", notify.VFXPath);
+			if (!result) return result;
+			result = appendReference(prefix + "ParticleEffectPath", notify.ParticleEffectPath);
+			if (!result) return result;
+			result = appendReference(prefix + "MeshParticleEffectPath", notify.MeshParticleEffectPath);
+			if (!result) return result;
+		}
+	}
+
+	if (references.empty()) return {};
+	return ar.WriteObjectArray("AssetPathReferences", references,
+		[](archive::IArchive& object, const AssetPathReference& reference)
+		{
+			auto field = object.Write("FieldPath", reference.FieldPath);
+			if (!field) return field;
+			field = object.Write("AssetPath", reference.AssetPath);
+			if (!field) return field;
+			return object.Write("AssetId", reference.Id.ToString());
+		});
+}
+
+archive::ArchiveResult ActionTimelineAsset::ReadArchive(const archive::IArchive& ar)
+{
+	ActionTimelineAsset candidate(*this);
+	auto result = candidate.Resource::ReadArchive(ar);
+	if (!result) return result;
+
+	candidate.m_AssetPathReferences.clear();
+	bool hasReferences = false;
+	result = ar.HasField("AssetPathReferences", hasReferences);
+	if (!result) return result;
+	if (hasReferences)
+	{
+		result = ar.ReadObjectArray("AssetPathReferences", candidate.m_AssetPathReferences,
+			[](const archive::IArchive& object, AssetPathReference& reference) -> archive::ArchiveResult
+			{
+				auto field = object.Read("FieldPath", reference.FieldPath);
+				if (!field) return field;
+				field = object.Read("AssetPath", reference.AssetPath);
+				if (!field) return field;
+				std::string assetId;
+				field = object.Read("AssetId", assetId);
+				if (!field) return field;
+				if (!AssetId::TryParse(assetId, reference.Id))
+					return { archive::ArchiveErrorCode::InvalidValue, "AssetId" };
+				return {};
+			});
+		if (!result) return result;
+	}
+
+	const auto getPathField = [&candidate](const std::string& fieldPath) -> std::string*
+	{
+		if (fieldPath == "m_ModelPath") return &candidate.m_ModelPath;
+
+		constexpr std::string_view trackPrefix = "m_NotifyTracks[";
+		if (!fieldPath.starts_with(trackPrefix)) return nullptr;
+		std::string_view remaining(fieldPath);
+		remaining.remove_prefix(trackPrefix.size());
+
+		const auto parseIndex = [](std::string_view& text, size_t& index) -> bool
+		{
+			const auto closing = text.find(']');
+			if (closing == std::string_view::npos || closing == 0) return false;
+			const auto number = text.substr(0, closing);
+			const auto parsed = std::from_chars(number.data(), number.data() + number.size(), index);
+			if (parsed.ec != std::errc{} || parsed.ptr != number.data() + number.size() ||
+				std::to_string(index) != number)
+				return false;
+			text.remove_prefix(closing + 1);
+			return true;
+		};
+
+		size_t trackIndex = 0;
+		if (!parseIndex(remaining, trackIndex) || !remaining.starts_with(".Notifies[")) return nullptr;
+		remaining.remove_prefix(std::string_view(".Notifies[").size());
+		size_t notifyIndex = 0;
+		if (!parseIndex(remaining, notifyIndex) || !remaining.starts_with('.')) return nullptr;
+		remaining.remove_prefix(1);
+		if (trackIndex >= candidate.m_NotifyTracks.size() ||
+			notifyIndex >= candidate.m_NotifyTracks[trackIndex].Notifies.size())
+			return nullptr;
+
+		auto& notify = candidate.m_NotifyTracks[trackIndex].Notifies[notifyIndex];
+		if (remaining == "SoundPath") return &notify.SoundPath;
+		if (remaining == "VFXPath") return &notify.VFXPath;
+		if (remaining == "ParticleEffectPath") return &notify.ParticleEffectPath;
+		if (remaining == "MeshParticleEffectPath") return &notify.MeshParticleEffectPath;
+		return nullptr;
+	};
+
+	std::vector<std::string> seenFields;
+	auto* resolver = GetAssetIdResolver();
+	for (auto& reference : candidate.m_AssetPathReferences)
+	{
+		auto* path = getPathField(reference.FieldPath);
+		if (!path || path->empty() || reference.AssetPath.empty() || !reference.Id.IsValid() ||
+			std::find(seenFields.begin(), seenFields.end(), reference.FieldPath) != seenFields.end())
+			return { archive::ArchiveErrorCode::InvalidValue, "AssetPathReferences" };
+		seenFields.push_back(reference.FieldPath);
+		if (!resolver)
+		{
+			reference.AssetPath = *path;
+			continue;
+		}
+
+		std::wstring widePath;
+		if (!Unicode::TryUtf8ToWide(*path, widePath))
+			return { archive::ArchiveErrorCode::InvalidValue, "AssetPathReferences.AssetPath" };
+		AssetId currentId;
+		const bool currentPathHasId = resolver->FindId(widePath, currentId);
+		if (currentPathHasId && currentId == reference.Id)
+		{
+			reference.AssetPath = *path;
+			continue;
+		}
+
+		std::wstring currentUri;
+		const auto lookup = resolver->FindPath(reference.Id, currentUri);
+		if (lookup == AssetIdLookup::NotReady) continue;
+		if (*path != reference.AssetPath || lookup != AssetIdLookup::Found)
+			return { archive::ArchiveErrorCode::InvalidValue, "AssetPathReferences.AssetId" };
+
+		std::string resolvedPath;
+		if (!Unicode::TryWideToUtf8(currentUri, resolvedPath) || resolvedPath.empty())
+			return { archive::ArchiveErrorCode::InvalidValue, "AssetPathReferences.AssetPath" };
+		*path = std::move(resolvedPath);
+		reference.AssetPath = *path;
+	}
+
+	using std::swap;
+	swap(m_Version, candidate.m_Version);
+	swap(m_ResourceType, candidate.m_ResourceType);
+	if (!IsManagerOwned())
+	{
+		swap(m_Key, candidate.m_Key);
+		swap(m_Path, candidate.m_Path);
+	}
+	swap(m_ModelPath, candidate.m_ModelPath);
+	swap(m_ClipName, candidate.m_ClipName);
+	swap(m_Duration, candidate.m_Duration);
+	swap(m_BlendOutTime, candidate.m_BlendOutTime);
+	swap(m_EndPolicy, candidate.m_EndPolicy);
+	swap(m_NotifyTracks, candidate.m_NotifyTracks);
+	swap(m_CameraTracks, candidate.m_CameraTracks);
+	swap(m_CameraCutTracks, candidate.m_CameraCutTracks);
+	swap(m_CameraSplineTracks, candidate.m_CameraSplineTracks);
+	swap(m_AssetPathReferences, candidate.m_AssetPathReferences);
+	return {};
 }
 
 EResult ActionTimelineAsset::OnPostLoad()
