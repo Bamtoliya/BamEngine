@@ -2488,6 +2488,15 @@ void MaterialEditor::SaveTarget()
 		return;
 	}
 
+	// 그래프 셰이더는 Temp(지워도 되는 폴더)가 아닌 머티리얼 루트의 Shader/bin에 두고 그 URI를 저장한다(패키징·참조 검사 대상).
+	std::vector<std::filesystem::path> publishedShaders;
+	if (!PublishGraphShaders(publishedShaders))
+	{
+		NotificationManager::Get().AddNotification(GetDisplayName(), LOCAL_FMT("Notification.SaveFailed", m_TargetResourcePath.string()),
+			ELogLevel::Error);
+		return;
+	}
+
 	auto& manager = Engine::ResourceManager::Get();
 	const std::string path = m_TargetResourcePath.string();
 	const EResult result = path.ends_with(".json")
@@ -2501,6 +2510,7 @@ void MaterialEditor::SaveTarget()
 		return;
 	}
 
+	RemoveStalePublishedShaders(publishedShaders);
 	m_MissingResources.clear();
 	m_History.MarkSaved();
 	if (AssetCache::IsCreated())

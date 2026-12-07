@@ -112,9 +112,125 @@ namespace Editor
 	bool MaterialEditor::IsGraphShader(const Engine::ResourceHandle<Engine::Shader>& handle)
 	{
 		const auto* shader = handle.Get();
-		return shader && (shader->GetKey().starts_with(L"LiveShader/") ||
+		if (!shader) return false;
+		const auto& key = shader->GetKey();
+		// 저장된 그래프 셰이더: <루트>://Shader/bin/<형식>/Material/... (PublishGraphShaders)
+		const auto bin = key.find(L"://Shader/bin/");
+		if (bin != std::wstring::npos && key.find(L"/Material/", bin) != std::wstring::npos) return true;
+		return key.starts_with(L"LiveShader/") ||
 			Engine::PlatformPath::ToProjectRelative(Engine::PlatformPath::ResolveUri(shader->GetPath()))
-				.generic_wstring().starts_with(L"Temp/MaterialShader/"));
+				.generic_wstring().starts_with(L"Temp/MaterialShader/");
+	}
+
+	bool MaterialEditor::PublishGraphShaders(std::vector<std::filesystem::path>& outKept)
+	{
+		namespace fs = std::filesystem;
+		outKept.clear();
+		const auto materialUri = Engine::PlatformPath::ToVirtualUri(m_TargetResourcePath);
+		const auto scheme = materialUri.find(L"://");
+		// 가상 경로가 없는 머티리얼(프로젝트·엔진 루트 밖)은 예전처럼 둔다.
+		if (!m_Material || scheme == std::wstring::npos) return true;
+		fs::path folder(materialUri.substr(scheme + 3));
+		if (folder.extension() == L".json" || folder.extension() == L".beve") folder.replace_extension();
+		folder.replace_extension();
+		const std::wstring root = materialUri.substr(0, scheme + 3);
+
+		auto& rm = Engine::ResourceManager::Get();
+		std::unordered_map<const Engine::Shader*, Engine::ResourceHandle<Engine::Shader>> published;
+		bool failed = false;
+		const auto publish = [&](const Engine::ResourceHandle<Engine::Shader>& handle, unsigned pass) -> Engine::ResourceHandle<Engine::Shader>
+		{
+			const auto* shader = handle.Get();
+			if (failed || !IsGraphShader(handle)) return handle;
+			if (const auto found = published.find(shader); found != published.end()) return found->second;
+
+			const fs::path source = Engine::PlatformPath::ResolveUri(shader->GetPath());
+			std::ifstream file(source, std::ios::binary);
+			const std::string bytes{ std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>() };
+			const bool vertex = shader->GetShaderType() == EShaderType::Vertex;
+			if (bytes.empty() || (!vertex && shader->GetShaderType() != EShaderType::Fragment))
+			{
+				EDITOR_LOG_ERROR("Graph shader binary is missing: {}", source.string());
+				failed = true;
+				return handle;
+			}
+
+			// 이름은 내용 해시라 같은 결과는 같은 파일을 쓰고, 이미 로드된 다른 바이트코드와 키가 겹치지 않는다.
+			// 로더가 파일 이름 끝(VS·PS)으로 단계를 정하므로 _VS·_PS로 끝낸다.
+			const auto ext = source.extension().wstring();
+			const wchar_t* format = ext == L".spv" ? L"spirv" : ext == L".wgsl" ? L"wgsl" : L"dxil";
+			const auto name = fmt::format("{:016x}_P{}_{}", static_cast<unsigned long long>(std::hash<std::string>{}(bytes)), pass,
+				vertex ? "VS" : "PS");
+			const std::wstring uri = root + L"Shader/bin/" + format + L"/Material/" + folder.generic_wstring() + L"/" +
+				std::wstring(name.begin(), name.end()) + ext;
+			const fs::path target = Engine::PlatformPath::ResolveUri(uri);
+			std::error_code error;
+			fs::create_directories(target.parent_path(), error);
+			if (!fs::exists(target, error) && !fs::copy_file(source, target, error))
+			{
+				EDITOR_LOG_ERROR("Could not copy graph shader to {}: {}", target.string(), error.message());
+				failed = true;
+				return handle;
+			}
+			outKept.push_back(target);
+
+			auto result = rm.GetResourceHandle<Engine::Shader>(uri);
+			if (!result.IsValid())
+			{
+				ShaderDesc desc{};
+				desc.Key = uri;
+				desc.Path = uri;
+				if (ext == L".spv") desc.spirvPath = target.wstring();
+				else if (ext == L".wgsl") desc.wgslPath = target.wstring();
+				else desc.dxilPath = target.wstring();
+				desc.shaderType = shader->GetShaderType();
+				desc.entryPoint = "main";
+				result = rm.LoadResource<Engine::Shader>(&desc);
+			}
+			if (!result.IsValid()) failed = true;
+			published.emplace(shader, result);
+			return result.IsValid() ? result : handle;
+		};
+
+		bool changed = false;
+		const auto passes = m_Material->GetPassShaders(); // 복사본: SetPassShader가 목록을 바꾼다
+		for (const auto& pass : passes)
+		{
+			const auto vs = publish(pass.vertexShader, static_cast<unsigned>(pass.passType));
+			const auto ps = publish(pass.pixelShader, static_cast<unsigned>(pass.passType));
+			if (vs.Get() != pass.vertexShader.Get() || ps.Get() != pass.pixelShader.Get())
+			{
+				m_Material->SetPassShader(pass.passType, vs, ps);
+				changed = true;
+			}
+		}
+		const auto primary = static_cast<unsigned>(m_Material->GetPrimaryPassType());
+		if (const auto vs = publish(m_Material->GetVertexShaderHandle(), primary); vs.Get() != m_Material->GetVertexShaderHandle().Get())
+		{
+			m_Material->SetVertexShaderHandle(vs);
+			changed = true;
+		}
+		if (const auto ps = publish(m_Material->GetPixelShaderHandle(), primary); ps.Get() != m_Material->GetPixelShaderHandle().Get())
+		{
+			m_Material->SetPixelShaderHandle(ps);
+			changed = true;
+		}
+		if (changed) m_Material->IncreaseVersion();
+		return !failed;
+	}
+
+	void MaterialEditor::RemoveStalePublishedShaders(const std::vector<std::filesystem::path>& kept)
+	{
+		namespace fs = std::filesystem;
+		std::error_code error;
+		for (const auto& file : kept)
+		{
+			// 이 머티리얼 전용 폴더라 지금 쓰지 않는 파일은 예전 저장의 결과다.
+			for (const auto& entry : fs::directory_iterator(file.parent_path(), error))
+				if (entry.is_regular_file(error) && entry.path().extension() == file.extension() &&
+					std::ranges::find(kept, entry.path()) == kept.end())
+					fs::remove(entry.path(), error);
+		}
 	}
 
 	void MaterialEditor::InvalidateShaderBuild()

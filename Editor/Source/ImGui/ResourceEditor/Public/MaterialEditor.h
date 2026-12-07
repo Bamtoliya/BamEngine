@@ -144,6 +144,10 @@ public:
 	const Engine::GraphVariable* FindStaticParameter(const std::string& name) const;
 	// 인스턴스의 정적 값 조합이 원본과 다르면 그 조합으로 셰이더를 만들고, 같으면 원본 셰이더로 되돌린다.
 	void RefreshInstanceStaticVariant();
+	// 저장 전: Temp의 그래프 셰이더를 머티리얼과 같은 루트의 Shader/bin/<형식>/Material/<머티리얼 경로>/에 복사하고 그 URI로 바꾼다.
+	// outKept는 이번에 쓰는 파일(저장 성공 후 같은 폴더의 나머지를 지운다). 복사에 실패하면 false.
+	bool PublishGraphShaders(std::vector<std::filesystem::path>& outKept);
+	static void RemoveStalePublishedShaders(const std::vector<std::filesystem::path>& kept);
 	// 각 명령 함수가 읽기 전용·비동기 로드 상태를 직접 거른다.
 	bool CanRunCanvasCommand(GraphCommon::EGraphCanvasCommand) const override { return IsOpen(); }
 	void AlignNodes(char direction) override;
