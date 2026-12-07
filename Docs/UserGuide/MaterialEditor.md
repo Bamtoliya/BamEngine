@@ -85,7 +85,7 @@
 - **자동 컴파일**을 켜면 그래프를 바꿀 때마다 컴파일하고 미리보기·씬에 바로 반영한다. 끄면 **컴파일 & 실시간 반영**(`F7`)으로 직접 한다.
 - 컴파일 오류는 툴바 상태와 오른쪽 **셰이더 진단**에 나온다. 원인 노드는 진단 문구의 노드 번호(`노드 #N`)로 찾는다.
 - 저장하면 머티리얼과 연결된 그래프 파일이 함께 저장된다. 그래프 파일에는 노드 연결·입력값·노드 위치가 들어간다.
-- 컴파일 결과는 편집 중에는 `<프로젝트>/Temp/MaterialShader/`에 있고, **저장할 때** 머티리얼과 같은 루트의 `Shader/bin/<dxil|spirv|wgsl>/Material/<머티리얼 경로>/`로 복사된다(예: `Project://Samples/Lab/Materials/ML_A.bammat.json` → `Project://Shader/bin/dxil/Material/Samples/Lab/Materials/ML_A/<해시>_P1_PS.cso`). 머티리얼에는 이 경로가 저장되고 클라이언트 패키징이 이 파일을 함께 넣는다. 다시 저장하면 그 폴더의 예전 결과는 지워진다.
+- 컴파일 결과는 편집 중에는 `<프로젝트>/Temp/MaterialShader/`에 있고, **저장할 때** 머티리얼과 같은 루트의 `Shader/bin/<dxil|spirv|wgsl>/Material/<머티리얼 경로>/`로 복사된다(예: `Project://Samples/Lab/Materials/ML_A.bammat.json` → `Project://Shader/bin/dxil/Material/Samples/Lab/Materials/ML_A/<해시>_P1_PS.cso`). 머티리얼에는 이 경로가 저장되고 클라이언트 패키징이 이 파일을 함께 넣는다. 열어 둔 뒤 한 번도 컴파일하지 않았으면 저장할 때 지금 그래프로 다시 컴파일해서 내보낸다. 다시 저장하면 그 폴더의 예전 결과는 지워진다.
 - 예전에 저장한 그래프 머티리얼은 `Temp/MaterialShader` 또는 `LiveShader/` 경로를 가리켜 클라이언트 빌드의 씬 참조 검사에 걸린다. 머티리얼 에디터로 열어 컴파일·저장하면 옮겨진다.
 - 머티리얼이 쓰는 셰이더는 컴파일 결과다. 그래프 파일을 에디터 밖에서 바꿨거나 생성 스크립트로 다시 만들었다면 머티리얼을 열어 컴파일하고 저장해야 씬에 반영된다.
 

@@ -216,6 +216,11 @@ namespace Editor
 			changed = true;
 		}
 		if (changed) m_Material->IncreaseVersion();
+		// 묶인 셰이더가 이번 세션의 컴파일 결과임을 저장 뒤에도 알 수 있게 내보낸 핸들로 바꾼다(SaveTarget의 재컴파일 판단).
+		if (const auto found = published.find(m_LiveVertexShader.Get()); found != published.end() && found->second.IsValid())
+			m_LiveVertexShader = found->second;
+		if (const auto found = published.find(m_LivePixelShader.Get()); found != published.end() && found->second.IsValid())
+			m_LivePixelShader = found->second;
 		return !failed;
 	}
 

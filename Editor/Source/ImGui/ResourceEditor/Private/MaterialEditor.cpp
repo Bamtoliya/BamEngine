@@ -2479,6 +2479,13 @@ void MaterialEditor::SaveTarget()
 		m_AovPreviewNode = 0;
 		LiveHotReloadShader();
 	}
+	// 이번 세션에 컴파일해 묶은 셰이더가 아니면(디스크에서 읽은 예전 컴파일 결과) 지금 그래프로 다시 컴파일한 뒤 내보낸다.
+	else if (CanEditShaderGraph() && HasLinkedShaderGraph() && m_Material->GetPixelShaderHandle().Get() != m_LivePixelShader.Get())
+	{
+		LiveHotReloadShader();
+		if (m_Material->GetPixelShaderHandle().Get() != m_LivePixelShader.Get())
+			EDITOR_LOG_WARN("Material graph did not compile; saving the previously compiled shader: {}", m_TargetResourcePath.string());
+	}
 
 	if (!SaveShaderGraph())
 	{
