@@ -2,6 +2,80 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-07] 머티리얼 에디터 g4a 실환경 검증 버그 수정 및 미해결 문제 기록
+
+- **수정 완료:**
+  - G5 패스별 출력 충돌: `ShaderGraphCompiler.cpp`의 `ValidateShaderGraph`에서 `MaterialOutput`과 `SurfaceOutput`/`VertexOutput`의 `Target`이 같을 때만 `GRAPH_ERROR_SHADER_OUTPUT_CONFLICT`를 반환하도록 수정하고, `ShaderOutputs::Owner`가 패스 전용 `Surface`/`Vertex`를 `Material`보다 우선 검사하도록 변경.
+  - 인스턴스 생성 후 에디터 미전환: `MaterialEditor::CreateMaterialInstance()`에서 `BeginAsyncOpen` 대신 `AsyncResourceOpenService::Get().RequestOpen(this, openTarget)`을 호출해 비동기 로딩 스텝이 정상 진행되도록 수정.
+  - UI 폭/레이아웃 수정: 커스텀 HLSL 함수 삭제 모달(`MaterialEditorCustomFunctions.cpp`), 서브그래프 삭제 모달(`MaterialEditorSubgraphs.cpp`), 텍스처 선택 팝업(`MaterialEditorCanvas.cpp`)에 `SetNextWindowSize` 적용. 대상 패스 드롭다운 버튼 폭을 `CalcTextSize` 기반으로 확장. 서브그래프 인터페이스 요약 UI 여백 및 가독성 개선.
+  - 종료 시 CRT 누수 보고 제거: `ShaderGraphCompiler.cpp`의 `t_HoistedLocals`를 `thread_local std::vector*` 포인터 + `HoistScope` 지역 소유로 변경해 `_Container_proxy` 거짓 양성 누수 제거.
+- **미해결 문제사항 (추후 조사 필요):**
+  - **서브그래프 기본 텍스처 미반영**: `Shader.TextureSample`에 `defaultTexture` 입력 핀을 추가(`GraphRegistry.cpp`)하고 `CollectTextureDescriptors` → `SyncTextureBindings`(`MaterialInterface.cpp`)로 자동 바인딩을 시도했으나, 실환경에서 서브그래프 A에 지정한 텍스처가 이를 호출한 그래프 B에 자동으로 반영되지 않는 문제가 남아 있음.
+- **검증 상태:** G4a·G4b·G5 출력 미리보기(O4) 실환경 동작 확인, G5 패스별 출력·UI 폭·인스턴스 전환·CRT 누수 보고 수정 반영. 서브그래프 기본 텍스처 자동 반영은 미해결 상태로 기록. `MaterialShaderGraphIntegrationPlan.md`의 G4a·G4b·G4c·G5 상태에 반영 완료.
+
+### [2026-12-07] 방안 1 적용: 이동·삭제 무검색 즉시 실행 및 ID 색인 메모리 리맵
+
+- **코드 작성:**
+  - `AssetIdentityIndex::RemapPaths` (`AssetIdentityIndex.h/.cpp`), `EditorAssetIdResolver::RemapPaths` (`EditorAssetIdResolver.h/.cpp`), `AssetManager::RemapAssetIdentityPaths` (`AssetManager.h/.cpp`) 추가: 이동·Undo/Redo 완료 시 디스크 전체 `.bamassetid` 재순회(`RebuildAssetIdentityIndex`) 대신 메모리 내 색인·캐시 경로만 즉시 치환.
+  - `ContentBrowserPanel::PrepareFileMove`: 이동/이름 변경 대상 중 `.bamassetid`가 없는 프로젝트 파일에 `EnsureAssetIdentityMetadataFile`로 ID를 자동 발급한 뒤 `CanSkipMoveReferenceScan`으로 무검색·무모달 즉시 이동(`ConfirmFileMove()`) 수행.
+  - `ContentBrowserPanel::ReplayAssetMove`: `SkipReferenceScan` 시 `RemapAssetIdentityPaths` 호출로 전환.
+  - `ContentBrowserPanel::PrepareFileDeletion`: `AnalyzeDeletion` 백그라운드 전체 스캔 및 확인 모달을 제거하고 `DeleteFiles()`로 즉시 삭제(`FileHistory` 보관 및 `Ctrl+Z` 복원 유지).
+- **검증 상태:** 코드·정적 확인만 했다. `Editor`, `AssetReferenceCheck` 빌드 및 Quixel 등 대용량 폴더에서 이동/이름 변경/삭제 즉시 실행 확인 대기.
+
+### [2026-12-07] 이관 UI 비동기·클리핑, DLL 훅 공유, 무모달 ID 기반 즉시 이동 수정
+
+- **원인(사용자 실환경 테스트 보고):**
+  1. `EditorAssetReferencePanel`은 별도 DLL 플러그인이라 `Editor.exe`의 `AssetManager`가 등록한 `AssetReferenceValidator` 내 정적 훅이 공유되지 않아 누락 ID 발급이 전부 실패.
+  2. `DrawMigrationPreview`가 `ImGuiListClipper` 없이 전체 항목을 매 프레임 UTF-8 변환·렌더링하고, 미리보기·ID 발급을 메인 스레드에서 동기 실행해 프레임드랍과 프리징 유발.
+  3. `CanSkipMoveReferenceScan`이 프로젝트 전체 100% 이관 완료를 요구하고 `PrepareFileMove`가 `rename`일 때만 모달을 건너뛰어 일반 이동 시 항상 확인 모달이 뜸.
+- **수정:**
+  - `Engine::SetAssetIdentityRuntimeHooks` / `GetAssetIdentityRuntimeHooks` (`AssetIdResolver.h/.cpp`)를 `ENGINE_API`로 승격해 `Editor.exe`와 `EditorAssetReferencePanel.dll`이 단일 훅 상태를 공유.
+  - `AssetReferencePanel`에 `std::async` 기반 백그라운드 미리보기·ID 발급 워커(`PollMigrationTasks`, 완료 후 메인 스레드 `RebuildIdentityIndex`)와 `ImGuiListClipper` + 캐시된 행 문자열(`MigrationPreviewRow`) 적용.
+  - `CanSkipMoveReferenceScan`이 색인 무결성과 이동 대상의 `.bamassetid` 보유를 기준으로 동작하도록 완화하고, `ContentBrowserPanel::PrepareFileMove`가 `identityReady && m_MoveDocumentsAvailable` 시 확인 모달 없이 즉시 `ConfirmFileMove()`를 실행하도록 수정.
+  - `Editor.AssetRefMigration.csv`에 진행 중 문구 2건 추가 및 `AssetReferenceCheck`의 `CheckIdentityMoveScanGate` 갱신.
+- **검증 상태:** 코드·정적 확인만 했다. `GenerateLocalization`, `Editor`, `AssetReferenceCheck` 재빌드 및 실환경 재확인 대기.
+
+### [2026-12-07] Client 배포 ID 매니페스트 및 런타임 리졸버 (5단계)
+
+- **코드 작성:**
+  - `Engine::ManifestAssetIdResolver` (`AssetIdResolver.h/.cpp`): `Config/AssetIdManifest.json` JSON 인코딩/디코딩, `FindPath`/`LookupId` 및 중복 ID `Ambiguous` 거부 구현.
+  - `ExportClientPackage` (`ClientPackage.cpp`): 스테이징된 `Assets/` 내 `.bamassetid` 파일 제거, 스테이징 에셋의 ID 수집·중복 차단 및 `Config/AssetIdManifest.json` 생성·라운드트립 검증 연결.
+  - `ClientGameRuntime` (`ClientGameRuntime.h/.cpp`): `TryLoadAssetIdManifest()`에서 `Config/AssetIdManifest.json`을 로드해 `Engine::SetAssetIdResolver` 등록 및 `Free()` 시 해제.
+  - `SceneArchiveCheck`에 `CheckManifestAssetIdResolver` 추가.
+- **검증 상태:** 3·4단계 `AssetReferenceCheck`(81~84번 포함) 통과(2026-12-07, 사용자 실행). 5단계 `SceneArchiveCheck`, `Editor`/`Client` 빌드 및 독립 패키징 실환경 검증은 사용자 실행 대기.
+
+### [2026-12-07] 에셋 ID 기반 파일 이동 전환 (4단계: 전체 참조 검색 제거)
+
+- **코드 작성:**
+  - `AssetManager::SetIdentityMigrationVerified` / `IsIdentityMigrationVerifiedFor` 추가: `PlanProjectReferenceMigration`이 미해결·차단·편집 0건(`IsComplete`)을 확인하면 프로젝트 루트의 이관 완료 상태를 기록하고, 루트 변경 시 초기화.
+  - `AssetReferenceValidator::CanSkipMoveReferenceScan` 추가: ID 색인 준비 및 이슈 0건, 이관 검증 완료, 이동 대상(단일 파일 및 폴더 하위 일반 파일)의 `.bamassetid` 보유를 확인.
+  - `ContentBrowserPanel::PrepareFileMove` / `ConfirmFileMove` / `ReplayAssetMove`: `CanSkipMoveReferenceScan`이 참이면 이동 준비·실행·Undo/Redo에서 `PrepareMoveReferences`, `ValidateMoveReferences`, `AnalyzeMove`, `ApplyMoveReferences`를 생략(`SkipReferenceScan = true`)하고, `PrepareAssetMove`·`RelocateFileResources`·`ReplayFileMoves`·`RebuildAssetIdentityIndex`만 수행.
+  - `ContentBrowserPanel::SubmitFileMoves`는 이동된 참조 문서만 `RequiresFullScan = false`로 전달하고, `AssetReferencePanel::OnRelocationCommitted`는 이동 직후 전체 스캔을 예약하지 않도록 변경.
+  - `AssetReferenceCheck`에 `CheckIdentityMoveScanGate`(84번) 추가.
+- **문서:** [AssetIdentityAndDeferredReferencesPlan.md](AssetIdentityAndDeferredReferencesPlan.md) 4단계.
+- **검증 상태:** 코드·정적 확인만 했다. `Editor`, `AssetReferenceCheck` 빌드 및 CTest, 에디터 실환경(이동/F2/잘라내기·붙여넣기/Undo·Redo 시 참조 문서 바이트 불변 및 스캔 미실행)은 사용자 실행 대기.
+
+### [2026-12-07] 이관 색인 미준비 구분(`LookupId`) 및 확인된 대상 `.bamassetid` 발급
+
+- **코드 작성:**
+  - `IAssetIdResolver::LookupId` 가상 메서드(기본 구현 `FindId` 호환)와 `EditorAssetIdResolver::LookupId` 오버라이드를 추가해 색인 미준비(`NotReady`)와 메타데이터 누락(`NotFound`)을 구분하고, `AssetReferenceValidator`의 `ClassifyLegacyReference`/`ClassifyExistingReference`가 `LookupAssetIdForMigration`을 통해 `AssetIdIndexNotReady`로 정확히 분류하도록 수정.
+  - `AssetReferenceValidator::IssueMissingAssetIdsForMigration` 추가: `MissingAssetId`로 확인된 프로젝트 에셋 루트 내부 실파일에 `EnsureAssetIdentityMetadataFile`로 `.bamassetid`를 발급(기존 손상 파일은 덮어쓰지 않고 `Failed` 보고)하고 `AssetManager::RebuildAssetIdentityIndex`로 색인 갱신.
+  - `AssetReferencePanel` 미리보기 탭에 `누락된 에셋 ID 발급 (N)` 버튼·결과 배너를 추가하고, `Editor.AssetRefMigration.csv`에 한·영 키 2건을 추가.
+  - `AssetReferenceCheck`에 `CheckMigrationLookupNotReadyAndIdIssuance`(83번) 회귀 검사 추가.
+- **문서:** [AssetIdentityAndDeferredReferencesPlan.md](AssetIdentityAndDeferredReferencesPlan.md) 3단계.
+- **검증 상태:** 코드·정적 확인만 했다. `GenerateLocalization`, `Editor`, `AssetReferenceCheck` 빌드 및 CTest, 에디터 실환경 확인은 사용자 실행 대기.
+
+### [2026-12-07] 통합 씬·프리팹 이관 계획 및 원자적 배치 적용 UI
+
+- **코드 작성:**
+  - `AssetReferenceValidator::PlanSceneMigration` 추가: 씬·프리팹 JSON의 직접 경로(`AssetPathReferences`), `ResourceReferences`, 등록된 직접 컴포넌트 핸들(`PlanSceneDirectHandleMigration`) 단계를 내부 `FromText` 헬퍼로 분리·연쇄해 단일 `AssetReferenceEdit`로 생성하고 미해결 항목을 전 단계에 걸쳐 수집.
+  - `AssetReferenceValidator::PlanProjectReferenceMigration` 및 `ApplyProjectReferenceMigration` 추가: 프로젝트 에셋 루트 내 지원 JSON 문서를 순회해 적용 가능 `Edits`와 미해결·차단 문서를 분리하고, 미저장 문서(`dirtyDocuments`) 차단, `.bam/asset-reference-migration/<pid>-<tick>-<index>` 백업 생성, `ApplyMoveReferences` 기반 쓰기 잠금·원문 바이트 재확인·역순 롤백 연결.
+  - `AssetReferencePanel` 미리보기 탭에 적용 가능 건수/차단 요약, 확인 모달(`DrawMigrationConfirmModal`), `CanRepairAssetReferenceSource` 기반 미저장 문서 차단, 결과 배너/토스트 및 `Editor.AssetRefMigration.csv` 한·영 키 14건 추가.
+  - `AssetReferenceCheck`에 `CheckUnifiedSceneMigration`(81번), `CheckProjectReferenceMigrationApply`(82번) 추가.
+- **문서:** [AssetIdentityAndDeferredReferencesPlan.md](AssetIdentityAndDeferredReferencesPlan.md) 3단계.
+- **검증 상태:** 코드·정적 확인만 했다. `GenerateLocalization`, `Editor`, `AssetReferenceCheck` 빌드 및 CTest, 에디터 미리보기 탭·모달 실환경 확인은 사용자 실행 대기.
+- **알려진 제약:** BEVE 문서·컴포넌트 중첩 핸들·이관 중 ID 신규 발급은 미지원이며, BEVE 문서는 `BlockedDocuments`로 분류해 기존 이동 시 전체 참조 검색을 유지한다.
+
 ### [2026-12-07] 셰이더 그래프 패스별 출력·커스텀 출력 (G5)
 
 - **코드 작성:** 출력 노드 `target` 핀과 `EShaderOutputTarget`, `ValidateShaderGraph` 패스별 선택, 그림자 VS를 ShadowDepth 대상으로 분리, `HasShadowVertexMismatch`. `Shader.CustomOutputFloat`~`Float4`와 `GenerateAovPreviewHlsl`(Unlit 변형 PS). 에디터: target enum 콤보, 반투명 머티리얼 VS에 ForwardTransparent 대상, `출력 미리보기` 콤보(`DrawOutputPreview`), 저장 전 표면 복귀, 그림자 불일치 경고. 로캘: `Engine.csv` 8행, `Editor.MaterialEditor.csv` 8행.

@@ -469,7 +469,7 @@ G0 등록 경로로 추가한다.
 ### 7.7 G4. 서브그래프·정적 스위치·커스텀 HLSL
 
 - 진행 순서(2026-12-07 사용자 확정): **G4a 커스텀 HLSL → G4b 정적 스위치 → G4c 서브그래프**. 서브그래프는 외부 파일 참조·에셋 ID·재컴파일 표시가 필요해 가장 크다.
-- G4a 상태(2026-12-07): 코드 작성 완료, 빌드와 `ShaderGraphCheck` 통과(사용자 확인). 에디터 화면 확인은 미보고. 결정: **문서 단위 정의**(사용자 확정). 노드 하나에 고정 핀을 두는 방식 대신, 변수처럼 그래프 문서가 함수 정의를 들고 문서 레지스트리에 노드 타입을 등록한다.
+- G4a 상태(2026-12-07): 코드 작성 완료, 빌드·`ShaderGraphCheck` 통과 및 에디터 실환경 검증(함수 삭제 확인 모달 폭 수정 포함) 완료. 결정: **문서 단위 정의**(사용자 확정). 노드 하나에 고정 핀을 두는 방식 대신, 변수처럼 그래프 문서가 함수 정의를 들고 문서 레지스트리에 노드 타입을 등록한다.
   - 데이터: `GraphCustomFunction`(`Name`, `Inputs[{Name, Type}]`, `OutputType`, `Code`)를 `GraphData.CustomFunctions`(`ALLOW_MISSING`, 예전 파일 호환)에 저장한다. 셰이더 그래프 전용이다.
   - 등록: `Graph::RegisterDocumentNodes`(이전 `RegisterVariableNodes`)가 변수 노드와 함께 `Custom.<Name>` 노드(입력 핀 = 입력 이름, 기본값 0, 출력 `result`)를 등록한다. 표시 이름 `NODE_CUSTOM_FUNCTION: <Name>`, 분류 `CATEGORY_CUSTOM_FUNCTIONS`.
   - 편집 API: `SetCustomFunction`(추가·교체 후 `Reconcile`로 지운 핀의 값·연결 정리), `RemoveCustomFunction`(그 함수를 쓰는 노드·연결 함께 삭제). 이름은 노드 타입이라 기존 함수의 이름 변경은 막는다.
@@ -478,7 +478,7 @@ G0 등록 경로로 추가한다.
   - 에디터: 머티리얼 에디터 좌측 `커스텀 HLSL 함수` 섹션(추가·편집·삭제 확인), 편집 창(이름·출력 타입·입력 목록·코드), 노드 인스펙터의 `함수 편집` 버튼. 지운 함수의 노드 정의는 레지스트리에 남으므로 노드 팔레트에서 문서에 없는 `Custom.*`를 거른다.
   - 검사: `ShaderGraphCheck` G4a 블록(생성·미사용 함수 제외·잘못된 정의 거부·로직 그래프 거부·내보내기/불러오기·입력 삭제 시 연결 정리·함수 삭제 시 노드 삭제).
   - 미확인·제약: 정점 셰이더에도 함수 정의가 들어가므로 픽셀 전용 내장 함수(`ddx` 등)를 쓴 함수가 정점 컴파일에서 오류를 내는지 확인 필요. HLSL 예약어 이름은 등록 단계에서 막지 않는다(컴파일 오류로 드러남).
-- G4b 상태(2026-12-07): 코드 작성 완료, 빌드와 `ShaderGraphCheck` 통과(사용자 확인). 에디터 화면 확인은 미보고. 결정(사용자 확정): **정적 Bool 매개변수 + 인스턴스 재컴파일**.
+- G4b 상태(2026-12-07): 코드 작성 완료, 빌드·`ShaderGraphCheck` 통과 및 에디터 실환경 확인 완료(툴바 인스턴스 생성 시 `AsyncResourceOpenService::RequestOpen` 누락으로 22%에서 멈추던 문제 수정 포함). 결정(사용자 확정): **정적 Bool 매개변수 + 인스턴스 재컴파일**.
   - 데이터: `GraphVariable.Static`(`ALLOW_MISSING`). 셰이더 그래프의 Bool이고 기본값이 Bool일 때만 허용한다(`AddVariable`·`ImportData`, `GRAPH_ERROR_STATIC_VARIABLE_INVALID`). 값 변경은 `Graph::SetVariableDefault`.
   - 노드: `Shader.StaticSwitchFloat`~`Float4`(`condition`·`true`·`false`→`result`). 생성기는 조건을 컴파일 시 값으로 구해 고른 입력만 만든다. 조건으로 정적 변수·`Core.Bool`·`Logic.Not`·Bool 리루트·연결 없는 상수를 받고, 그 밖(동적 Bool 매개변수 등)은 `GRAPH_ERROR_STATIC_SWITCH_NOT_CONSTANT`로 거부한다.
   - 정적 변수는 머티리얼 상수 버퍼(`BuildMaterialBufferLayout`)에 들어가지 않고 `Variable.Get`이 `1u`/`0u` 상수가 된다.
@@ -487,7 +487,7 @@ G0 등록 경로로 추가한다.
   - 조합 비용: 덮어쓴 인스턴스마다 셰이더 쌍 하나(정점+픽셀). 조합 캐시가 없어 같은 조합의 인스턴스도 각자 컴파일한다. 원본 머티리얼의 셰이더 수는 늘지 않는다.
   - 제약(미해결): 원본 그래프가 바뀌면 열지 않은 인스턴스의 조합 셰이더는 옛 그래프로 남는다(인스턴스를 에디터에서 열 때 다시 만든다). 원본이 매개변수를 추가해 버퍼 레이아웃이 바뀌면 옛 조합 셰이더는 잘못된 오프셋을 읽을 수 있으므로, 원본 변경 후에는 조합 인스턴스를 열어 저장해야 한다. 같은 조합 공유 캐시와 원본 변경 시 자동 재컴파일은 후속 과제다.
   - 검사: `ShaderGraphCheck` G4b 블록(고른 입력만 생성·상수 버퍼 제외·값 변경 시 생성 전환·타입 유지·내보내기/불러오기·Float 정적 거부·로직 그래프 거부·동적 조건 거부·Not 반전).
-- G4c 상태(2026-12-07): 코드 작성 완료, 빌드·실행 미검증. 결정(사용자 확정): **인라인 펼침**, **텍스처·샘플러·Hoist 노드도 첫 버전부터 허용**, **문서 단위 입력·출력 목록**.
+- G4c 상태(2026-12-07): 빌드 및 에디터 실환경 검증 진행. 서브그래프 삭제 모달 폭·인터페이스 요약 UI·텍스처 선택 팝업 폭·`t_HoistedLocals` 종료 시 누수 보고를 수정함. **미해결 제약**: 서브그래프 내부 `TextureSample`의 기본 텍스처를 상위 그래프에 자동 반영하는 동작(`defaultTexture` 핀 + `DefaultTextureUri`)은 실환경에서 기대대로 동작하지 않아 후속 조사가 필요함. 결정(사용자 확정): **인라인 펼침**, **텍스처·샘플러·Hoist 노드도 첫 버전부터 허용**, **문서 단위 입력·출력 목록**.
   - 데이터(`GraphSubgraph.h`, 모두 `ALLOW_MISSING`): `GraphData.SubgraphInputs`·`SubgraphOutputs`(이 문서를 서브그래프로 쓸 때의 인터페이스, `GraphSubgraphPin` = 이름·타입·기본값)와 `Subgraphs`(호출하는 서브그래프 참조 = 이름·경로·인터페이스 사본). 이름은 두 목록 전체에서 고유한 HLSL 식별자, 각 16개 이하, 타입 Bool·Int·Float~Float4.
   - 노드: `Subgraph.Input.<이름>`(출력 `value`), `Subgraph.Output`(출력마다 입력 핀, 문서당 하나), `Subgraph.Call.<참조 이름>`(참조 인터페이스대로 핀). 참조 사본 덕분에 파일을 읽지 않고도 불러오기·검증이 된다.
   - 펼치기(`Graph::ExpandSubgraphs`): 컴파일러 공개 함수가 호출이 있으면 펼친 그래프로 자신을 다시 부른다. 서브그래프 노드를 새 ID로 복사하고 입력·출력 경계에 `Core.Reroute.<타입>` 노드를 둔다(연결 없는 호출 입력은 호출 노드 값, 연결 없는 출력은 출력 노드 값). 펼친 그래프는 한 장짜리라 텍스처 슬롯 수집·샘플러 계획·Hoist 이름·정적 스위치·커스텀 함수 생성이 바뀌지 않는다. 텍스처 슬롯은 호출하는 머티리얼의 슬롯을 함께 쓴다.
@@ -503,7 +503,7 @@ G0 등록 경로로 추가한다.
 
 ### 7.8 G5. 출력 구조 2차 (패스별 출력·커스텀 출력)
 
-- 상태(2026-12-07): 코드 작성 완료, 빌드·실행 미검증. G4c 빌드 결과도 아직 보고되지 않았다.
+- 상태(2026-12-07): 빌드 및 에디터 실환경 검증 진행. 출력 미리보기(O4) 정상 동작 확인. `MaterialOutput`(All)과 패스 전용 `VertexOutput`(ShadowDepth) 병용 시 발생하던 `GRAPH_ERROR_SHADER_OUTPUT_CONFLICT` 수정(같은 `Target`일 때만 충돌, `ShaderOutputs::Owner`에서 패스 전용 `Surface`/`Vertex` 우선) 및 대상 패스 드롭다운 버튼 폭(`CalcTextSize` 기반) 수정.
   - O3: `MaterialOutput`·`SurfaceOutput`·`VertexOutput`·`DisplacementOutput`에 연결 불가 Int 핀 `target`(`EShaderOutputTarget` 0 All·1 GBuffer·2 ForwardTransparent·3 ShadowDepth, 에디터 enum 콤보). 저장값이 없는 기존 그래프는 All. `ValidateShaderGraph(…, pass)`가 용도마다 "그 패스 대상의 활성 출력 → All 대상의 활성 출력 → 그 패스가 쓸 수 있는 출력이 하나면 그것" 순으로 고른다. 같은 대상에 활성 출력이 둘이면 패스와 무관하게 오류, 범위 밖 target은 `GRAPH_ERROR_SHADER_OUTPUT_TARGET`. G-Buffer·지형·Color·Unlit 생성기는 GBuffer, 반투명 PS는 ForwardTransparent, 그림자 VS는 ShadowDepth로 고른다. `GenerateGBufferMaterialVS`에 `target` 인자(기본 GBuffer, 에디터는 반투명 머티리얼에 ForwardTransparent)를 두고, 함께 만드는 그림자 VS는 `GenerateShadowDepthMaterialVS`로 따로 만든다(전에는 같은 WPO 식을 재사용). `HasShadowVertexMismatch`가 그림자와 주 패스의 WPO 연결이 다르면 true이고, 에디터는 컴파일 성공 상세에 경고를 남긴다.
   - O4: `Shader.CustomOutputFloat`~`Float4`(연결 불가 문자열 `name`, `value`). 일반 생성기는 읽지 않는다. `GenerateAovPreviewHlsl(graph, registry, node)`는 G-Buffer PS와 같되 기본 색 = 그 값(Float는 회색조, Float2는 RG), 발광 0, 셰이딩 모델 `SHADING_MODEL_UNLIT`(라이팅 패스가 albedo+emission을 그대로 낸다). 에디터 좌측 `출력 미리보기` 콤보(커스텀 출력이 있을 때만)로 고르면 라이브 셰이더를 이 변형으로 바꾸고, 저장 직전·그래프 다시 읽기·노드 삭제 때 표면으로 되돌린다.
   - 제약: AOV 값은 톤매핑 등 후처리를 거쳐 보이므로 정확한 수치 확인용은 아니다. 지형·반투명 머티리얼과 인스턴스는 미리보기를 지원하지 않는다. 그림자 PS(알파 테스트)는 그래프로 만들지 않아 ShadowDepth 대상의 `opacityMask`는 아직 쓰이지 않는다. `DisplacementOutput`의 target은 읽는 생성기가 없다(G7). 엔진·클라이언트가 읽는 커스텀 채널(O4-2)과 출력 종류의 등록 정보화는 G8 이후. 그림자 불일치 경고는 상태 상세(툴팁)에만 보인다.
