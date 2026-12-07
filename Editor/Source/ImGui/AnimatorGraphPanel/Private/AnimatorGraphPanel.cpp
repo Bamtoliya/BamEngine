@@ -167,7 +167,8 @@ bool AnimatorGraphPanel::CanRunCanvasCommand(GraphCommon::EGraphCanvasCommand co
 {
 	switch (command)
 	{
-	case GraphCommon::EGraphCanvasCommand::Align: return CanUseCanvas();
+	case GraphCommon::EGraphCanvasCommand::Align:
+	case GraphCommon::EGraphCanvasCommand::FindNode: return CanUseCanvas();
 	// 프리뷰 뷰포트 맞춤도 이 액션이 처리하므로 캔버스를 쓸 수 없는 레이어에서도 허용한다.
 	case GraphCommon::EGraphCanvasCommand::ResetView: return m_Open;
 	case GraphCommon::EGraphCanvasCommand::Delete: return CanDeleteSelection();
@@ -555,7 +556,7 @@ void AnimatorGraphPanel::DrawCustomQuickAccess()
 		m_ShowPreviewViewport = !m_ShowPreviewViewport;
 	if (toolbar.Button("CreateState", ICON_FA_PLUS, "AnimatorGraph.CreateState"))
 		AddState(ImVec2(250.0f, 150.0f));
-	if (toolbar.Icon("ResetView", ICON_FA_MAXIMIZE, "AnimatorGraph.ResetView"))
+	if (GraphCommon::DrawResetViewToolbarIcon(toolbar, "AnimatorGraph.ResetView"))
 		ResetCanvasView();
 
 	if (m_ConnectingSourceIndex >= 0)
@@ -1811,6 +1812,7 @@ void AnimatorGraphPanel::DrawCanvasContextMenu()
 			const uintptr_t rawId = hoveredLink.Get();
 			if (rawId >= 100)
 			{
+				GraphCommon::PreserveOrSelectLink(hoveredLink);
 				m_SelectedTransitionIndex = static_cast<int>(rawId - 100);
 				m_SelectedStateIndex = -1;
 				ImGui::OpenPopup("##AnimLinkMenu");
@@ -1875,12 +1877,13 @@ void AnimatorGraphPanel::DrawCanvasContextMenu()
 	// 2. 링크(전이) 우클릭 팝업
 	if (ImGui::BeginPopup("##AnimLinkMenu"))
 	{
-		if (m_SelectedTransitionIndex >= 0 && m_SelectedTransitionIndex < static_cast<int>(m_StateMachine->transitions.size()))
+		const bool validTransition = m_SelectedTransitionIndex >= 0 &&
+			m_SelectedTransitionIndex < static_cast<int>(m_StateMachine->transitions.size());
+		if (GraphCommon::DrawLinkContextMenu(validTransition && CanDeleteSelection(), false) ==
+			GraphCommon::ELinkContextAction::Delete)
 		{
-			if (ImGui::MenuItem((ICON_FA_TRASH " " + LOCAL_LABEL("EditorCommon.Delete")).c_str()))
-			{
-				DeleteSelection();
-			}
+			DeleteSelection();
+			ImGui::CloseCurrentPopup();
 		}
 		ImGui::EndPopup();
 	}
@@ -1892,8 +1895,26 @@ void AnimatorGraphPanel::DrawCanvasContextMenu()
 		{
 			AddState(m_ContextMenuPosition);
 		}
+		ImGui::Separator();
 		ACTION_MENU_ITEM((ICON_FA_MAXIMIZE " " + LOCAL_LABEL("AnimatorGraph.ResetView")).c_str(), "Graph.ResetView");
 		ImGui::EndPopup();
+	}
+
+	if (m_StateMachine && (m_OpenFindNodePopup || ImGui::IsPopupOpen("##AnimFindNode")))
+	{
+		std::vector<GraphCommon::FindNodeEntry> entries;
+		entries.reserve(m_StateMachine->states.size() + 2);
+		entries.push_back({ ed::NodeId(1), LOCAL("AnimatorGraph.Entry"), {} });
+		entries.push_back({ ed::NodeId(2), LOCAL("AnimatorGraph.AnyState"), {} });
+		for (size_t i = 0; i < m_StateMachine->states.size(); ++i)
+			entries.push_back({ ed::NodeId(100 + static_cast<uintptr_t>(i)), m_StateMachine->states[i].name, {} });
+
+		ed::NodeId selectedId = ed::NodeId::Invalid;
+		if (GraphCommon::DrawFindNodePopup("##AnimFindNode", m_OpenFindNodePopup, m_FindNodeSearch, sizeof(m_FindNodeSearch), entries, &selectedId))
+		{
+			m_SelectedTransitionIndex = -1;
+			m_SelectedStateIndex = selectedId.Get() >= 100 ? static_cast<int>(selectedId.Get() - 100) : -1;
+		}
 	}
 }
 

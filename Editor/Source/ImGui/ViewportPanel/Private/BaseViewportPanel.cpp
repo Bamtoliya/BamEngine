@@ -201,8 +201,9 @@ void BaseViewportPanel::DrawOptionsBar()
 
 	const float channelsWidth = ChannelFilter::GetButtonsWidth();
 	const float projectionWidth = GetProjectionButtonsWidth();
+	const float screenshotWidth = EditorUI::GetIconButtonSize(ICON_FA_CAMERA).x;
 	const float gap = ImGui::GetStyle().ItemSpacing.x;
-	const float togglesWidth = channelsWidth + (projectionWidth > 0.0f ? projectionWidth + gap : 0.0f);
+	const float togglesWidth = channelsWidth + (projectionWidth > 0.0f ? projectionWidth + gap : 0.0f) + screenshotWidth + gap;
 	const float right = std::min(ImGui::GetWindowDrawList()->GetClipRectMax().x,
 		ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x) - gap;
 	const auto alignRight = [](float edge, float width)
@@ -229,6 +230,9 @@ void BaseViewportPanel::DrawOptionsBar()
 			ImGui::SameLine(0.0f, gap);
 			DrawProjectionButtons();
 		}
+		ImGui::SameLine(0.0f, gap);
+		if (EditorUI::IconButton("##ViewportScreenshotBtn", ICON_FA_CAMERA, "Viewport.ScreenshotMenu"))
+			RequestScreenshot();
 	}
 	ImGui::EndMenuBar();
 	if (fitsMenuBar) return;
@@ -245,6 +249,11 @@ void BaseViewportPanel::DrawOptionsBar()
 		if (fitsOneRow) ImGui::SameLine();
 		alignRight(bodyRight, projectionWidth);
 		DrawProjectionButtons();
+	}
+	ImGui::SameLine();
+	if (EditorUI::IconButton("##ViewportScreenshotBtn", ICON_FA_CAMERA, "Viewport.ScreenshotMenu"))
+	{
+		RequestScreenshot();
 	}
 }
 void BaseViewportPanel::DrawCustomOptions()

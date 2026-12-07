@@ -260,7 +260,7 @@ static HRESULT CompressImage(const DirectX::ScratchImage& source, DXGI_FORMAT fo
 				}
 				output.Release();
 			}
-			BAM_LOG(Warn, "Tools", "Asset", "GPU BC7 compression unavailable or failed: HRESULT={}; using CPU.",
+			BAM_LOG(Warn, "Tools", "Asset", "GPU BC7 compression unavailable or failed: HRESULT={}; using CPU fast BC7.",
 				static_cast<unsigned long>(hr));
 			gpuError = static_cast<uint32>(hr);
 		}
@@ -274,10 +274,11 @@ static HRESULT CompressImage(const DirectX::ScratchImage& source, DXGI_FORMAT fo
 	DWORD options = DirectX::TEX_COMPRESS_DEFAULT;
 	if (HasFlag(flags, ECompressFlags::HighQuality))
 		options |= DirectX::TEX_COMPRESS_PARALLEL;
-	if (isBC7 && HasFlag(flags, ECompressFlags::FastBC7))
+	const bool useFastBc7 = isBC7 && (HasFlag(flags, ECompressFlags::FastBC7) || gpuFallback);
+	if (useFastBc7)
 		options |= DirectX::TEX_COMPRESS_BC7_QUICK;
 	BAM_LOG(Info, "Tools", "Asset", "Texture compression backend: {}.",
-		isBC7 && HasFlag(flags, ECompressFlags::FastBC7) ? "CPU fast BC7" : "CPU standard");
+		useFastBc7 ? "CPU fast BC7" : "CPU standard");
 	return DirectX::Compress(source.GetImages(), source.GetImageCount(), source.GetMetadata(), format,
 		static_cast<DirectX::TEX_COMPRESS_FLAGS>(options), DirectX::TEX_ALPHA_WEIGHT_DEFAULT, output);
 }

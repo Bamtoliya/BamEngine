@@ -13,7 +13,7 @@
 static Engine::ETextureFormat s_TargetFormat = Engine::ETextureFormat::BC1_RGBA_UNORM;
 static uint32 s_CompressFlagsValue = static_cast<uint32>(ECompressFlags::GenerateMipMaps | ECompressFlags::HighQuality);
 static bool s_AutoGenerateSprite = true;
-static ETextureCompressionMode s_CompressionMode = ETextureCompressionMode::CpuStandard;
+static ETextureCompressionMode s_CompressionMode = ETextureCompressionMode::GpuBC7;
 
 static bool s_IsImporting = false;       // 비동기 작업 진행 중 여부
 static bool s_ShowSuccessPopup = false;  // 작업 완료 팝업 트리거

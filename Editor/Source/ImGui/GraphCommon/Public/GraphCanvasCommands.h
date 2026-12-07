@@ -4,7 +4,7 @@
 // 편집기는 포커스를 받은 프레임에 MarkActiveCanvas()를 불러 대상으로 등록한다.
 namespace Editor::GraphCommon
 {
-	enum class EGraphCanvasCommand { Align, Duplicate, Delete, CreateComment, ResetView };
+	enum class EGraphCanvasCommand { Align, Duplicate, Delete, CreateComment, ResetView, FindNode };
 
 	class GraphCanvasCommands
 	{
@@ -24,6 +24,7 @@ namespace Editor::GraphCommon
 		virtual void ResetCanvasView() = 0;
 		virtual void DuplicateSelectedNodes() {}
 		virtual void CreateCommentBox() {}
+		virtual void OpenFindNode() {}
 
 	protected:
 		void MarkActiveCanvas() { s_Active = this; }

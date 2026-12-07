@@ -26,6 +26,7 @@ Action,Graph.Delete,Delete Elements,선택 항목 삭제
 Action,Graph.DistributeHoriz,Distribute Horizontally,가로 균등 분배
 Action,Graph.DistributeVert,Distribute Vertically,세로 균등 분배
 Action,Graph.Duplicate,Duplicate Nodes,노드 복제
+Action,Graph.FindNode,Find Node,노드 찾기
 Action,Graph.Open,Open Graph,그래프 열기
 Action,Graph.Pause,Pause Graph,그래프 일시정지
 Action,Graph.Run,Run Graph,그래프 실행
@@ -75,7 +76,6 @@ Action,Terrain.BrushWeaker,Terrain: Weaker Brush,지형: 브러시 약하게
 Action,Terrain.BrushStronger,Terrain: Stronger Brush,지형: 브러시 강하게
 Action,Terrain.MirrorX,Terrain: Toggle Mirror X,지형: X축 대칭 토글
 Action,Terrain.MirrorZ,Terrain: Toggle Mirror Z,지형: Z축 대칭 토글
-Action,Timeline.PrevMarker,Previous Marker,이전 마커로 이동
 Action,Terrain.ToggleSculpt,Terrain: Toggle Sculpting,지형: 브러시 편집 켜기/끄기
 Action,Terrain.ToolManage,Terrain: Manage Tab,지형: 관리 탭
 Action,Terrain.ToolSculpt,Terrain: Sculpt Tab,지형: 조형 탭
@@ -85,6 +85,7 @@ Action,Terrain.ToolCopyPaste,Terrain: Copy/Paste Tool,지형: 복사/붙여넣�
 Action,Terrain.ToolGenerate,Terrain: Generate Tab,지형: 생성 탭
 Action,Terrain.ToolSpline,Terrain: Spline Tab,지형: 스플라인 탭
 Action,Terrain.ToolFoliage,Terrain: Foliage Tab,지형: 식생 탭
+Action,Timeline.PrevMarker,Previous Marker,이전 마커로 이동
 Action,Timeline.NextMarker,Next Marker,다음 마커로 이동
 Action,Timeline.GoToSelection,Go to Selected Item,선택 항목으로 이동
 Action,Timeline.ToggleSnap,Toggle Snap,스냅 켜기/끄기

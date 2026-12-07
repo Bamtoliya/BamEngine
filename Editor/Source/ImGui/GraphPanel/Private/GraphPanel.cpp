@@ -1,4 +1,5 @@
 ﻿#include "GraphPanel.h"
+#include "GraphCanvas.h"
 #include "EditorUI.h"
 #include "EditorSettings.h"
 #include "ImGuiSplitter.h"
@@ -397,7 +398,7 @@ void GraphPanel::DrawCustomToolbar()
 	// 3. [보기 (View)] 메뉴
 	if (ImGui::BeginMenu(LOCAL_LABEL("EditorMenu.View").c_str()))
 	{
-		ACTION_MENU_ITEM(LOCAL_LABEL("GraphPanel.ResetView").c_str(), "Viewport.Focus");
+		ACTION_MENU_ITEM(LOCAL_LABEL("GraphPanel.ResetView").c_str(), "Graph.ResetView");
 		ImGui::Separator();
 		if (ImGui::BeginMenu(LOCAL_LABEL("GraphPanel.Connection").c_str()))
 		{
@@ -422,6 +423,11 @@ void GraphPanel::DrawCustomQuickAccess()
 	DrawExecutionToolbar(toolbar);
 	DrawDebugToolbar(toolbar);
 	DrawFileToolbar(toolbar);
+	if (GraphCommon::DrawResetViewToolbarIcon(toolbar, "GraphPanel.ResetView"))
+		ResetCanvasView();
+	int wireStyleIndex = static_cast<int>(m_WireStyle);
+	if (GraphCommon::DrawWireStyleToolbarIcon(toolbar, wireStyleIndex))
+		m_WireStyle = static_cast<EWireStyle>(wireStyleIndex);
 }
 
 bool GraphPanel::SaveDocument(bool saveAs)
@@ -1035,7 +1041,7 @@ bool GraphPanel::DrawValue(EGraphPinType type, GraphValue& value)
 	{
 	case EGraphPinType::Bool: return ReflectionPropertyDrawer::DrawValue(std::get<bool>(value));
 	case EGraphPinType::Int: return ReflectionPropertyDrawer::DrawValue(std::get<std::int64_t>(value));
-	case EGraphPinType::Float: return ReflectionPropertyDrawer::DrawValue(std::get<float>(value));
+	case EGraphPinType::Float: return ReflectionPropertyDrawer::DrawValue(std::get<float>(value), "%.6g");
 	case EGraphPinType::Float2: return ImGui::InputFloat2("##Value", std::get<std::array<float, 2>>(value).data(), "%.6g");
 	case EGraphPinType::Float3: return ImGui::InputFloat3("##Value", std::get<std::array<float, 3>>(value).data(), "%.6g");
 	case EGraphPinType::Float4: return ImGui::InputFloat4("##Value", std::get<std::array<float, 4>>(value).data(), "%.6g");

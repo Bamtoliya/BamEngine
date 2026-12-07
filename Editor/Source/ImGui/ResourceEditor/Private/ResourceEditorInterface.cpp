@@ -277,6 +277,10 @@ void ResourceEditorInterface::DrawDiscardConfirmation()
 
     const auto title = LOCAL("ResourceEditor.DiscardTitle") + "###ResourceDiscardConfirm";
     if (!ImGui::IsPopupOpen(title.c_str())) ImGui::OpenPopup(title.c_str());
+    const ImVec2 panelPos = ImGui::GetWindowPos();
+    const ImVec2 panelSize = ImGui::GetWindowSize();
+    ImGui::SetNextWindowPos(ImVec2(panelPos.x + panelSize.x * 0.5f, panelPos.y + panelSize.y * 0.5f),
+        ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
     if (!ImGui::BeginPopupModal(title.c_str(), nullptr, ImGuiWindowFlags_AlwaysAutoResize)) return;
 
     const auto targetName = m_TargetResourcePath.empty() ? LOCAL("EditorDocument.Untitled") : Engine::Unicode::WideToUtf8(m_TargetResourcePath.filename().wstring());

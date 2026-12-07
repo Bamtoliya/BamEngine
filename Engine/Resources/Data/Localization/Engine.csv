@@ -853,6 +853,8 @@
 ,NODE_SUBGRAPH_CALL,{} (Subgraph),{} (서브그래프)
 ,NODE_SUBGRAPH_INPUT,Input: {},입력: {}
 ,NODE_SUBGRAPH_OUTPUT,Subgraph Output,서브그래프 출력
+,NODE_TERRAIN_CLIFF_SAMPLE,Terrain Cliff Sample,지형 절벽 샘플
+,NODE_TERRAIN_CLIFF_WEIGHT,Terrain Cliff Weight,지형 절벽 가중치
 ,NODE_TERRAIN_HEIGHT,Terrain Height,지형 높이
 ,NODE_TERRAIN_LAYER_BLEND,Terrain Layer Blend,지형 레이어 합성
 ,NODE_TERRAIN_LAYER_SAMPLE,Terrain Layer Sample,지형 레이어 샘플
@@ -867,8 +869,6 @@
 ,NODE_TRANSFORM_ADD_LOCAL_OFFSET,Add Local Offset,로컬 오프셋 추가
 ,NODE_TRANSFORM_ADD_LOCAL_ROTATION,Add Local Rotation,로컬 회전 추가
 ,NODE_TRANSFORM_ADD_WORLD_OFFSET,Add World Offset,월드 오프셋 추가
-,NODE_TERRAIN_CLIFF_SAMPLE,Terrain Cliff Sample,지형 절벽 샘플
-,NODE_TERRAIN_CLIFF_WEIGHT,Terrain Cliff Weight,지형 절벽 가중치
 ,NODE_TRANSFORM_GET_FORWARD_VECTOR,Get Forward Vector,전방 벡터 가져오기
 ,NODE_TRANSFORM_GET_LOCATION,Get Actor Location,액터 위치 가져오기
 ,NODE_TRANSFORM_SET_LOCATION,Set Actor Location,액터 위치 설정
@@ -1779,7 +1779,11 @@
 ,PROP_TARGET_TAG,Target Tag,타겟 태그
 ,PROP_TEAM_TAG,Team Tag,팀 태그
 ,PROP_TELEPORT_THRESHOLD,Teleport Threshold,순간이동 임계값
+,PROP_TERRAIN_APPLY_CLIFF_LAYER,Apply Cliff Layer,절벽 레이어 적용
 ,PROP_TERRAIN_CHUNK_COUNT_PER_AXIS,Chunks Per Axis,축당 청크 수
+,PROP_TERRAIN_CLIFF_END_SLOPE,Cliff End Slope (deg),절벽 끝 경사(도)
+,PROP_TERRAIN_CLIFF_LAYER_INDEX,Cliff Layer Index,절벽 레이어 번호
+,PROP_TERRAIN_CLIFF_START_SLOPE,Cliff Start Slope (deg),절벽 시작 경사(도)
 ,PROP_TERRAIN_DATA_PATH,Terrain Data File,지형 데이터 파일
 ,PROP_TERRAIN_ENABLE_CHUNK_LOD,Enable Chunk LOD,청크 LOD 사용
 ,PROP_TERRAIN_FOLIAGE_ALIGN_NORMAL,Align to Terrain Normal,지형 법선에 정렬
@@ -1816,7 +1820,6 @@
 ,PROP_TERRAIN_LAYER_NAV_COST,Navigation Cost,이동 비용
 ,PROP_TERRAIN_LAYER_NORMAL,Normal Texture,노멀 텍스처
 ,PROP_TERRAIN_LAYER_ORMH,ORMH Texture (AO/Rough/Metal/Height),ORMH 텍스처 (AO/거칠기/금속/높이)
-,PROP_TERRAIN_APPLY_CLIFF_LAYER,Apply Cliff Layer,절벽 레이어 적용
 ,PROP_TERRAIN_LAYER_ROUGHNESS,Roughness,거칠기
 ,PROP_TERRAIN_LAYER_STOCHASTIC_TILING,Reduce Planar Tiling,평면 타일 반복 완화
 ,PROP_TERRAIN_LAYER_SURFACE,Surface Type,표면 종류
@@ -1837,6 +1840,7 @@
 ,PROP_TERRAIN_TILE_STREAMING_DISTANCE,Tile Streaming Distance,타일 스트리밍 거리
 ,PROP_TERRAIN_TILE_X,Tile X,타일 X
 ,PROP_TERRAIN_TILE_Z,Tile Z,타일 Z
+,PROP_TERRAIN_WALKABLE_MAX_SLOPE,Walkable Max Slope (deg),이동 가능 최대 경사(도)
 ,PROP_TEXTURE_BINDINGS,Texture Bindings,텍스처 바인딩
 ,PROP_TEXTURE_HANDLE,Texture Handle,텍스처 핸들
 ,PROP_TILING,Tiling,반복

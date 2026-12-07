@@ -29,6 +29,7 @@ tagTextureImportDesc TextureImporter::GetDefaultImportDesc(const filesystem::pat
 		desc.TargetFormat = Engine::ETextureFormat::BC7_RGBA_UNORM;
 		desc.CompressFlags |= ECompressFlags::SRGB;
 	}
+	desc.CompressFlags = ApplyTextureCompressionMode(desc.CompressFlags, ETextureCompressionMode::GpuBC7, desc.TargetFormat);
 	return desc;
 }
 
@@ -73,12 +74,15 @@ EResult TextureImporter::Import(const filesystem::path& sourcePath, const filesy
 
 	std::vector<uint8> rawData;
 	Engine::TextureBinaryHeader texHeader{};
+	TextureCompressionResult compressionResult{};
 
 	// 2. 압축 수행 및 데이터 추출
 	const bool rawDataSuccess = compressor->GetRawCompressedData(
-		sourcePath.wstring(), rawData, texHeader, desc.TargetFormat, desc.CompressFlags);
+		sourcePath.wstring(), rawData, texHeader, desc.TargetFormat, desc.CompressFlags, &compressionResult);
 	if (!rawDataSuccess)
 		return EResult::Fail;
+	if (compressionResult.Backend == ETextureCompressionBackend::CpuFallback)
+		BAM_LOG(Warn, "Editor", "Asset", "Texture GPU compression fell back to CPU fast BC7: HRESULT={}.", compressionResult.GpuError);
 
 	struct StagedOutputs
 	{

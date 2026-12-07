@@ -46,6 +46,7 @@ public:
 	// 상태 머신에는 노드 복제·주석이 없다.
 	bool CanRunCanvasCommand(GraphCommon::EGraphCanvasCommand command) const override;
 	void DeleteSelectedElements() override { DeleteSelection(); }
+	void OpenFindNode() override { if (CanUseCanvas()) m_OpenFindNodePopup = true; }
 private:
 	void AlignSelectedNodes(char direction);
 	// GraphPanel 스타일 2단 메뉴/툴바
@@ -127,6 +128,8 @@ private:
 	ax::NodeEditor::EditorContext* m_EditorContext = nullptr;
 	bool m_NeedNavigateToContent = false;
 	bool m_NeedNodePositionSync = true;
+	bool m_OpenFindNodePopup = false;
+	char m_FindNodeSearch[128] = {};
 
 	// UI 선택 및 조작 상태
 	int m_SelectedStateIndex = -1;

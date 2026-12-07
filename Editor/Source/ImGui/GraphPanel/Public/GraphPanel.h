@@ -37,6 +37,7 @@ public:
 	void DeleteSelectedElements() override;
 	void ToggleBreakpointOnSelected();
 	void OpenAddNodeMenu();
+	void OpenFindNode() override { if (CanUseCanvas()) m_OpenFindNodePopup = true; }
 	void ValidateGraph() { RefreshValidation(); }
 	void ResetCanvasView() override;
 	bool CanRunExecution() const;
@@ -212,6 +213,8 @@ private:
 	bool m_NodeMenuActive = false;
 	bool m_FocusNodeSearch = false;
 	bool m_OpenNodePopup = false;
+	bool m_OpenFindNodePopup = false;
+	char m_FindNodeSearch[128] = {};
 	std::unordered_map<Engine::GraphNodeId, std::unordered_map<std::string, Engine::GraphValue>> m_ObservedValues;
 
 	entt::entity m_DebugEntity = entt::null;

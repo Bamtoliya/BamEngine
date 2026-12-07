@@ -467,7 +467,8 @@ bool AIGraphEditor::CanRunCanvasCommand(GraphCommon::EGraphCanvasCommand command
 	if (!m_Open || m_Kind == EKind::None) return false;
 	switch (command)
 	{
-	case GraphCommon::EGraphCanvasCommand::ResetView: return true;
+	case GraphCommon::EGraphCanvasCommand::ResetView:
+	case GraphCommon::EGraphCanvasCommand::FindNode: return true;
 	case GraphCommon::EGraphCanvasCommand::Align:
 	case GraphCommon::EGraphCanvasCommand::Delete: return !m_ReadOnly;
 	default: return false;
@@ -584,7 +585,7 @@ size_t AIGraphEditor::FindTreeNode(const std::string& name) const
 }
 
 // 새 상태·노드는 바로 실행 가능한 기본값으로 만든다. 트리가 비어 있지 않으면 새 BT 노드는 부모 없이 추가되어 연결 전까지 검증 경고가 보인다.
-void AIGraphEditor::AddNode(const ImVec2& position, Engine::EAIBTNodeType type)
+std::string AIGraphEditor::AddNode(const ImVec2& position, Engine::EAIBTNodeType type, bool commitChange)
 {
 	const glm::vec2 placed(std::floor(position.x), std::floor(position.y));
 	std::string name;
@@ -608,7 +609,9 @@ void AIGraphEditor::AddNode(const ImVec2& position, Engine::EAIBTNodeType type)
 		node.task.duration = 1.0f;
 		m_Tree.nodes.push_back(node);
 	}
-	OnStructureChanged(name);
+	if (commitChange)
+		OnStructureChanged(name);
+	return name;
 }
 
 // 부모를 자식보다 앞에 두는 전위 순회 순서로 다시 놓는다. 같은 부모의 자식은 지금 목록 순서(우선순위)를 지킨다.
@@ -729,9 +732,8 @@ void AIGraphEditor::DrawCustomQuickAccess()
 	DrawCopyResourcePath(toolbar);
 	DrawSaveButton(toolbar);
 	DrawHistoryButtons(toolbar, "AIGraph");
-	EditorUI::IconButtonOptions resetViewOptions;
-	resetViewOptions.ShortcutHint = ShortcutManager::Get().GetShortcutHint("Graph.ResetView");
-	if (toolbar.Icon("AIGraph.ResetView", ICON_FA_CROSSHAIRS, "AIGraph.ResetView", resetViewOptions)) ResetCanvasView();
+	if (GraphCommon::DrawResetViewToolbarIcon(toolbar, "AIGraph.ResetView"))
+		ResetCanvasView();
 }
 
 void AIGraphEditor::DrawCustomContent()
@@ -978,6 +980,14 @@ void AIGraphEditor::HandleNewLinks()
 			Connect(output, input);
 		}
 	}
+	ed::PinId droppedPin;
+	if (ed::QueryNewNode(&droppedPin) && droppedPin && ed::AcceptNewItem(ImVec4(0.3f, 0.85f, 0.4f, 1.0f), 2.5f))
+	{
+		m_PendingDropPin = droppedPin.Get();
+		const auto mouse = Engine::InputManager::Get().GetScreenMousePosition();
+		m_ContextMenuPosition = ed::ScreenToCanvas(ImVec2(mouse.x, mouse.y));
+		m_OpenCanvasMenuFromDrop = true;
+	}
 	ed::EndCreate();
 }
 
@@ -991,18 +1001,25 @@ void AIGraphEditor::DrawCanvasContextMenu()
 	ed::LinkId contextLink;
 	if (ed::ShowNodeContextMenu(&contextNode))
 	{
-		const auto selected = GraphCommon::GetSelectedNodeIds();
-		if (std::ranges::find(selected, contextNode) == selected.end()) ed::SelectNode(contextNode);
+		GraphCommon::PreserveOrSelectNode(contextNode);
 		ImGui::OpenPopup("##AIGraphNodeMenu");
 	}
 	else if (ed::ShowLinkContextMenu(&contextLink))
 	{
-		ed::SelectLink(contextLink);
+		GraphCommon::PreserveOrSelectLink(contextLink);
 		ImGui::OpenPopup("##AIGraphLinkMenu");
 	}
 	else if (ed::ShowBackgroundContextMenu())
 	{
+		m_PendingDropPin = 0;
+		m_NodeSearch[0] = '\0';
 		m_ContextMenuPosition = mouseCanvas;
+		ImGui::OpenPopup("##AIGraphCanvasMenu");
+	}
+	if (m_OpenCanvasMenuFromDrop)
+	{
+		m_OpenCanvasMenuFromDrop = false;
+		m_NodeSearch[0] = '\0';
 		ImGui::OpenPopup("##AIGraphCanvasMenu");
 	}
 
@@ -1020,28 +1037,98 @@ void AIGraphEditor::DrawCanvasContextMenu()
 	}
 	if (ImGui::BeginPopup("##AIGraphLinkMenu"))
 	{
-		ACTION_MENU_ITEM(deleteLabel.c_str(), "Graph.Delete");
+		if (GraphCommon::DrawLinkContextMenu(!m_ReadOnly, false) == GraphCommon::ELinkContextAction::Delete)
+		{
+			DeleteSelectedElements();
+			ImGui::CloseCurrentPopup();
+		}
 		ImGui::EndPopup();
 	}
 	if (ImGui::BeginPopup("##AIGraphCanvasMenu"))
 	{
+		const auto createAndMaybeConnect = [&](Engine::EAIBTNodeType type)
+		{
+			if (m_PendingDropPin == 0)
+			{
+				AddNode(m_ContextMenuPosition, type);
+				return;
+			}
+			const std::string createdName = AddNode(m_ContextMenuPosition, type, false);
+			const size_t newIndex = m_Kind == EKind::StateMachine ?
+				FindAIStateIndex(m_Machine, createdName) : FindTreeNode(createdName);
+			if (newIndex != AIGraphNoIndex)
+			{
+				const auto isOutput = [](uintptr_t pin) { return pin == AIGraphAnyOutputPin || (pin >= 1001 && pin % 2 == 1); };
+				const uintptr_t outPin = isOutput(m_PendingDropPin) ? m_PendingDropPin : AIGraphOutputPin(newIndex);
+				const uintptr_t inPin = isOutput(m_PendingDropPin) ? AIGraphInputPin(newIndex) : m_PendingDropPin;
+				if (!GetConnectRejectKey(outPin, inPin))
+					Connect(outPin, inPin);
+				else
+					OnStructureChanged(createdName);
+			}
+			else
+			{
+				OnStructureChanged(createdName);
+			}
+			m_PendingDropPin = 0;
+		};
+
 		ImGui::BeginDisabled(m_ReadOnly);
 		if (m_Kind == EKind::StateMachine)
 		{
-			if (ImGui::MenuItem((ICON_FA_PLUS " " + LOCAL_LABEL("AIGraph.AddState")).c_str())) AddNode(m_ContextMenuPosition, Engine::EAIBTNodeType::Task);
+			if (ImGui::MenuItem((ICON_FA_PLUS " " + LOCAL_LABEL("AIGraph.AddState")).c_str()))
+				createAndMaybeConnect(Engine::EAIBTNodeType::Task);
 		}
 		else
 		{
-			static constexpr Engine::EAIBTNodeType types[] = { Engine::EAIBTNodeType::Selector, Engine::EAIBTNodeType::Sequence, Engine::EAIBTNodeType::Decorator, Engine::EAIBTNodeType::Task };
+			EditorUI::SearchBarOptions searchOptions;
+			searchOptions.Width = ImGui::GetFontSize() * 16.0f;
+			searchOptions.FocusOnDraw = ImGui::IsWindowAppearing();
+			EditorUI::DrawSearchBar("AINodeSearch", m_NodeSearch, IM_ARRAYSIZE(m_NodeSearch),
+				"GraphPanel.SearchNodes", searchOptions);
+			const std::string filter = Engine::ToLowerStr(m_NodeSearch);
+			const bool dropIsInput = m_PendingDropPin != 0 &&
+				!(m_PendingDropPin == AIGraphAnyOutputPin || (m_PendingDropPin >= 1001 && m_PendingDropPin % 2 == 1));
+			static constexpr Engine::EAIBTNodeType types[] = {
+				Engine::EAIBTNodeType::Selector, Engine::EAIBTNodeType::Sequence,
+				Engine::EAIBTNodeType::Decorator, Engine::EAIBTNodeType::Task
+			};
 			for (const auto type : types)
 			{
-				if (ImGui::MenuItem((ICON_FA_PLUS " " + LOCAL_FMT("AIGraph.AddNode", LOCAL(AIBTNodeTypeKey(type)))).c_str())) AddNode(m_ContextMenuPosition, type);
+				if (dropIsInput && type == Engine::EAIBTNodeType::Task)
+					continue;
+				const std::string typeLabel = LOCAL(AIBTNodeTypeKey(type));
+				const std::string menuLabel = ICON_FA_PLUS " " + LOCAL_FMT("AIGraph.AddNode", typeLabel);
+				if (!filter.empty() && Engine::ToLowerStr(menuLabel).find(filter) == std::string::npos &&
+					Engine::ToLowerStr(typeLabel).find(filter) == std::string::npos)
+					continue;
+				if (ImGui::MenuItem(menuLabel.c_str()))
+					createAndMaybeConnect(type);
 			}
 		}
 		ImGui::EndDisabled();
 		ImGui::Separator();
 		ACTION_MENU_ITEM((ICON_FA_CROSSHAIRS " " + LOCAL_LABEL("AIGraph.ResetView")).c_str(), "Graph.ResetView");
 		ImGui::EndPopup();
+	}
+	if (m_OpenFindNodePopup || ImGui::IsPopupOpen("##AIGraphFindNode"))
+	{
+		std::vector<GraphCommon::FindNodeEntry> entries;
+		if (m_Kind == EKind::StateMachine)
+		{
+			entries.reserve(m_Machine.states.size() + 1);
+			entries.push_back({ ed::NodeId(AIGraphAnyNode), LOCAL("AIGraph.AnyState"), {} });
+			for (size_t i = 0; i < m_Machine.states.size(); ++i)
+				entries.push_back({ ed::NodeId(AIGraphNodeId(i)), m_Machine.states[i].name, {} });
+		}
+		else if (m_Kind == EKind::BehaviorTree)
+		{
+			entries.reserve(m_Tree.nodes.size());
+			for (size_t i = 0; i < m_Tree.nodes.size(); ++i)
+				entries.push_back({ ed::NodeId(AIGraphNodeId(i)), m_Tree.nodes[i].name, LOCAL(AIBTNodeTypeKey(m_Tree.nodes[i].type)) });
+		}
+		if (GraphCommon::DrawFindNodePopup("##AIGraphFindNode", m_OpenFindNodePopup, m_FindNodeSearch, sizeof(m_FindNodeSearch), entries))
+			m_SelectionDirty = true;
 	}
 	ed::Resume();
 }

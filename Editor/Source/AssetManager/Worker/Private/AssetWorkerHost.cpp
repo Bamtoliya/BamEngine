@@ -854,7 +854,7 @@ void AssetWorkerHost::WorkerThreadLoop(size_t workerIndex)
                     case ETextureCompressionBackend::Cpu: BAM_LOG(Info, "Editor", "Asset", "Texture backend: CPU."); break;
                     case ETextureCompressionBackend::CpuFast: BAM_LOG(Info, "Editor", "Asset", "Texture backend: CPU fast BC7."); break;
                     case ETextureCompressionBackend::Gpu: BAM_LOG(Info, "Editor", "Asset", "Texture backend: GPU BC7."); break;
-                    case ETextureCompressionBackend::CpuFallback: BAM_LOG(Warn, "Editor", "Asset", "Texture GPU compression fell back to CPU: HRESULT={}.", gpuError); break;
+                    case ETextureCompressionBackend::CpuFallback: BAM_LOG(Warn, "Editor", "Asset", "Texture GPU compression fell back to CPU fast BC7: HRESULT={}.", gpuError); break;
                     case ETextureCompressionBackend::CachedCpu: BAM_LOG(Info, "Editor", "Asset", "Texture backend: cached CPU."); break;
                     case ETextureCompressionBackend::CachedCpuFast: BAM_LOG(Info, "Editor", "Asset", "Texture backend: cached CPU fast BC7."); break;
                     case ETextureCompressionBackend::CachedGpu: BAM_LOG(Info, "Editor", "Asset", "Texture backend: cached GPU BC7."); break;

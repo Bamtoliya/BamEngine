@@ -71,6 +71,8 @@ public:
 	static void ApplyGlobalCameraPreferences(float speed, float fov);
 	// 3점 스튜디오 조명(Key/Fill/Rim)을 지정 레지스트리에 배치한다.
 	static void CreateDefaultStudioLights(entt::registry& registry, std::array<entt::entity, 3>& outLights);
+	// 스카이/동적 IBL 프로브 환경을 지정 레지스트리에 배치한다.
+	static void CreateDefaultStudioEnvironment(entt::registry& registry);
 	bool CanFocusTarget() const;
 	void RefocusTarget();
 	void ToggleGrid() { SetGridVisible(!m_ShowGrid); }

@@ -44,6 +44,7 @@ public:
 	void AlignNodes(char direction) override;
 	void DeleteSelectedElements() override;
 	void ResetCanvasView() override;
+	void OpenFindNode() override { if (CanRunCanvasCommand(GraphCommon::EGraphCanvasCommand::FindNode)) m_OpenFindNodePopup = true; }
 
 protected:
 	void DrawCustomToolbar() override;
@@ -103,7 +104,7 @@ private:
 	void HandleNewLinks();
 	const char* GetConnectRejectKey(uintptr_t outputPin, uintptr_t inputPin) const;
 	void Connect(uintptr_t outputPin, uintptr_t inputPin);
-	void AddNode(const ImVec2& position, Engine::EAIBTNodeType type);
+	std::string AddNode(const ImVec2& position, Engine::EAIBTNodeType type, bool commitChange = true);
 	std::string MakeUniqueName(const std::string& base) const;
 	size_t FindTreeNode(const std::string& name) const;
 	bool MoveTreeSibling(size_t index, int direction);
@@ -125,6 +126,11 @@ private:
 	std::string m_PendingSelectName;
 	bool m_SelectionDirty = false;
 	ImVec2 m_ContextMenuPosition = ImVec2(0.0f, 0.0f);
+	uintptr_t m_PendingDropPin = 0;
+	bool m_OpenCanvasMenuFromDrop = false;
+	bool m_OpenFindNodePopup = false;
+	char m_NodeSearch[128] = "";
+	char m_FindNodeSearch[128] = {};
 	ax::NodeEditor::EditorContext* m_EditorContext = nullptr;
 	bool m_NeedLayout = false;
 	bool m_NeedNavigate = false;

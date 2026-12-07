@@ -1185,6 +1185,8 @@ namespace Engine
     std::filesystem::path PlatformPath::ToProjectRelative(const std::filesystem::path& path)
     {
         if (path.empty()) return path;
+        // lexically_normal이 "Engine://"의 "//"를 합쳐 경로가 깨지므로 가상 URI는 그대로 둔다.
+        if (IsVirtualUri(path.wstring())) return path;
         std::error_code ec;
         const std::filesystem::path normalized = path.lexically_normal();
         const std::filesystem::path root = GetProjectRoot().lexically_normal();

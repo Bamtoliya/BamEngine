@@ -103,12 +103,6 @@ namespace Editor::AssetFileActions
                 return;
             }
         }
-        if (IsShaderGraphFile(path, filename))
-        {
-            NotificationManager::Get().AddNotification(LOCAL("ContentBrowser.Title"),
-                LOCAL("ContentBrowser.OpenShaderGraphHint"), ELogLevel::Info);
-            return;
-        }
         if (ImGuiManager::Get().RequestOpenResourceEditor(path))
             return;
 

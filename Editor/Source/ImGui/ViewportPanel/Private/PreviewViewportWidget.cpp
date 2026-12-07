@@ -19,6 +19,7 @@
 #include "ImGuiManager.h"
 #include "TransformSystem.h"
 #include "LightSystem.h"
+#include "SkyAtmosphereComponent.h"
 #include "TransformComponent.h"
 #include "WorldTransformComponent.h"
 #include "NameComponent.h"
@@ -210,9 +211,39 @@ void PreviewViewportWidget::CreateDefaultStudioLights(entt::registry& registry, 
 	const auto& intensities = EditorSettingsService::IsCreated()
 		? EditorSettingsService::Get().GetPreferences().PreviewLightIntensity
 		: defaultIntensities;
-	outLights[0] = createDirLight(Engine::vec3(30.0f, 195.0f, 0.0f), Engine::vec3(1.0f, 0.98f, 0.95f), intensities[0], true);
+	outLights[0] = createDirLight(Engine::vec3(18.0f, 215.0f, 0.0f), Engine::vec3(1.0f, 0.98f, 0.95f), intensities[0], true);
 	outLights[1] = createDirLight(Engine::vec3(15.0f, 120.0f, 0.0f), Engine::vec3(0.85f, 0.92f, 1.0f), intensities[1], false);
 	outLights[2] = createDirLight(Engine::vec3(45.0f, 20.0f, 0.0f), Engine::vec3(0.95f, 0.98f, 1.0f), intensities[2], true);
+}
+
+void PreviewViewportWidget::CreateDefaultStudioEnvironment(entt::registry& registry)
+{
+	const auto skyEntity = registry.create();
+	auto& flag = registry.emplace<Engine::FlagComponent>(skyEntity);
+	flag.flags = Engine::EEntityFlag::Active | Engine::EEntityFlag::Visible;
+	auto& sky = registry.emplace<Engine::SkyAtmosphereComponent>(skyEntity);
+	sky.IsEnabled = true;
+	sky.SkyIntensity = 1.0f;
+	sky.AutoSyncDirectionalLight = true;
+
+	auto& rm = Engine::ResourceManager::Get();
+	auto sphereMesh = rm.GetResourceHandle<Engine::Mesh>(L"SphereMesh");
+	auto skyMat = rm.GetResourceHandle<Engine::MaterialInterface>(L"Engine://Material/SkyMaterial.bammat.json");
+	if (!skyMat.IsValid())
+		skyMat = Engine::ResourceHandle<Engine::MaterialInterface>(rm.LoadFile(L"Engine://Material/SkyMaterial.bammat.json"));
+	if (sphereMesh.IsValid() && skyMat.IsValid())
+	{
+		const auto skyDomeEntity = registry.create();
+		auto& domeTrans = registry.emplace<Engine::TransformComponent>(skyDomeEntity);
+		domeTrans.scale = Engine::vec3(500.0f);
+		registry.emplace<Engine::WorldTransformComponent>(skyDomeEntity);
+		auto& domeFlag = registry.emplace<Engine::FlagComponent>(skyDomeEntity);
+		domeFlag.flags = Engine::EEntityFlag::Active | Engine::EEntityFlag::Visible;
+		auto& domeMesh = registry.emplace<Engine::StaticMeshRendererComponent>(skyDomeEntity);
+		domeMesh.meshHandle = sphereMesh;
+		domeMesh.materialHandle = skyMat;
+		domeMesh.castShadow = false;
+	}
 }
 
 void PreviewViewportWidget::SetupDefaultStudioLighting()
@@ -221,6 +252,7 @@ void PreviewViewportWidget::SetupDefaultStudioLighting()
 
 	auto& reg = m_PreviewScene->GetRegistry();
 	CreateDefaultStudioLights(reg, m_StudioLights);
+	CreateDefaultStudioEnvironment(reg);
 
 	Engine::TransformSystem::UpdateHierarchy(reg);
 	Engine::LightSystem::UpdateLights(reg);
@@ -474,12 +506,17 @@ void PreviewViewportWidget::Submit(Engine::f32 dt)
 	// 2. 머티리얼에 맞는 프리뷰 패스로 메시를 제출한다.
 	auto& reg = m_PreviewScene->GetRegistry();
 	const uint32 geomPassId = m_Pipeline.GetGeometryPassID();
+	const uint32 forwardPassId = m_Pipeline.GetForwardPassID();
 	const uint32 transparentPassId = m_Pipeline.GetForwardTransparentPassID();
 	const uint32 distortionPassId = m_Pipeline.GetDistortionWritePassID();
 	const auto meshPass = [&](const Engine::MaterialInterface& material)
 	{
 		if (material.GetPrimaryPassType() == Engine::ERenderPassType::Distortion && distortionPassId != Engine::INVALID_PASS_ID)
 			return distortionPassId;
+		if ((material.GetPrimaryPassType() == Engine::ERenderPassType::Forward ||
+			(material.GetBlendMode() & Engine::EBlendMode::Forward) != Engine::EBlendMode::None) &&
+			forwardPassId != Engine::INVALID_PASS_ID)
+			return forwardPassId;
 		return material.GetPrimaryPassType() == Engine::ERenderPassType::ForwardTransparent ? transparentPassId : geomPassId;
 	};
 

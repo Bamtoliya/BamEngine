@@ -183,13 +183,15 @@ void GraphPanel::DrawCanvas(float height)
 		else if (hoveredNodeId)
 		{
 			m_ContextNodeId = static_cast<uintptr_t>(hoveredNodeId.Get());
-			for (const auto& [nodeId, view] : document.Nodes)
+			if (GraphCommon::PreserveOrSelectNode(hoveredNodeId))
 			{
-				if (view.Id == static_cast<int>(m_ContextNodeId))
+				for (const auto& [nodeId, view] : document.Nodes)
 				{
-					if (std::find(document.SelectedNodes.begin(), document.SelectedNodes.end(), nodeId) == document.SelectedNodes.end())
+					if (view.Id == static_cast<int>(m_ContextNodeId))
+					{
 						document.SelectedNodes = { nodeId };
-					break;
+						break;
+					}
 				}
 			}
 			ImGui::OpenPopup("##GraphNodeMenu");
@@ -197,6 +199,18 @@ void GraphPanel::DrawCanvas(float height)
 		else if (hoveredLinkId)
 		{
 			m_ContextLinkId = static_cast<uintptr_t>(hoveredLinkId.Get());
+			if (GraphCommon::PreserveOrSelectLink(hoveredLinkId))
+			{
+				for (const auto& [id, edId] : document.Links)
+				{
+					if (edId == static_cast<int>(m_ContextLinkId))
+					{
+						document.SelectedNodes.clear();
+						document.SelectedLinks = { id };
+						break;
+					}
+				}
+			}
 			ImGui::OpenPopup("##GraphLinkMenu");
 		}
 		else
@@ -210,6 +224,30 @@ void GraphPanel::DrawCanvas(float height)
 	{
 		m_OpenNodePopup = false;
 		ImGui::OpenPopup("##GraphCanvasMenu");
+	}
+	if (m_OpenFindNodePopup || ImGui::IsPopupOpen("##GraphFindNode"))
+	{
+		std::vector<GraphCommon::FindNodeEntry> entries;
+		entries.reserve(document.Data.GetNodes().size());
+		auto& localization = LocalizationManager::Get();
+		for (const auto& node : document.Data.GetNodes())
+		{
+			const auto viewIt = document.Nodes.find(node.Id);
+			if (viewIt == document.Nodes.end()) continue;
+			const auto* definition = m_Registry.Find(node.Type);
+			std::string label = definition && !definition->DisplayName.empty() ? localization.GetText(definition->DisplayName) : node.Type;
+			if (!node.Comment.empty()) label += " (" + node.Comment + ")";
+			entries.push_back({ ed::NodeId(viewIt->second.Id), std::move(label), node.Type });
+		}
+		ed::NodeId selectedId = ed::NodeId::Invalid;
+		if (GraphCommon::DrawFindNodePopup("##GraphFindNode", m_OpenFindNodePopup, m_FindNodeSearch, sizeof(m_FindNodeSearch), entries, &selectedId))
+		{
+			const int targetViewId = static_cast<int>(selectedId.Get());
+			for (const auto& [nodeId, view] : document.Nodes)
+			{
+				if (view.Id == targetViewId) { document.SelectedNodes = { nodeId }; document.SelectedLinks.clear(); break; }
+			}
+		}
 	}
 	// ── 1. 빈 캔버스 우클릭 메뉴 ──
 	if (ImGui::BeginPopup("##GraphCanvasMenu"))
@@ -229,14 +267,18 @@ void GraphPanel::DrawCanvas(float height)
 		{
 			if (edId == static_cast<int>(m_ContextLinkId)) { targetLinkId = id; break; }
 		}
-		if (ImGui::MenuItem(LOCAL_LABEL("GraphPanel.AddReroute").c_str()))
+		const auto action = GraphCommon::DrawLinkContextMenu(targetLinkId != 0, true);
+		if (action == GraphCommon::ELinkContextAction::AddReroute)
 		{
 			InsertRerouteNodeOnLink(m_ContextLinkId, m_ContextPosition);
 			ImGui::CloseCurrentPopup();
 		}
-		if (ImGui::MenuItem(LOCAL_LABEL("GraphPanel.BreakLink").c_str(), nullptr, false, targetLinkId != 0))
+		else if (action == GraphCommon::ELinkContextAction::Delete)
 		{
-			if (ApplyResult(document.Data.Disconnect(targetLinkId))) document.Links.erase(targetLinkId);
+			if (!document.SelectedLinks.empty())
+				DeleteSelection();
+			else if (ApplyResult(document.Data.Disconnect(targetLinkId)))
+				document.Links.erase(targetLinkId);
 			ImGui::CloseCurrentPopup();
 		}
 		ImGui::EndPopup();

@@ -51,6 +51,13 @@ namespace
 		bool ImportFailed = false;
 	};
 
+	struct TextureConvertJob
+	{
+		int Remaining = 0;
+		int Succeeded = 0;
+		int Failed = 0;
+	};
+
 	void FinishTextureMaterial(const TextureMaterialJob& job)
 	{
 		auto& rm = Engine::ResourceManager::Get();
@@ -116,6 +123,63 @@ void ContentBrowserPanel::OpenTextureMaterialModal(const std::vector<filesystem:
 	m_TextureMaterialGrouping = GroupTextureMaps(std::move(sources));
 	m_TextureMaterialUseParallax = true;
 	m_OpenTextureMaterialModal = true;
+}
+
+void ContentBrowserPanel::ConvertTexturesToBamtex(const std::vector<filesystem::path>& paths)
+{
+	std::vector<filesystem::path> sources;
+	auto addIfConvertible = [&](const filesystem::path& candidate)
+	{
+		if (IsTextureMapFile(candidate) && !IsBamtex(candidate) &&
+			std::ranges::find(sources, candidate) == sources.end())
+			sources.push_back(candidate);
+	};
+
+	for (const auto& path : paths)
+	{
+		std::error_code ec;
+		if (!filesystem::is_directory(path, ec))
+		{
+			addIfConvertible(path);
+			continue;
+		}
+		for (filesystem::directory_iterator it(path, ec), end; !ec && it != end; it.increment(ec))
+		{
+			if (it->is_regular_file(ec))
+				addIfConvertible(it->path());
+		}
+	}
+
+	if (sources.empty()) return;
+
+	auto job = std::make_shared<TextureConvertJob>();
+	job->Remaining = static_cast<int>(sources.size());
+	bool notifiedRedirect = false;
+
+	for (const auto& source : sources)
+	{
+		bool redirected = false;
+		const filesystem::path outputDir = ResolveReadOnlyOutputDirectory(source.parent_path(), L"Texture", &redirected);
+		if (redirected && !notifiedRedirect)
+		{
+			notifiedRedirect = true;
+			NotificationManager::Get().AddNotification(LOCAL("ContentBrowser.Title"), LOCAL_FMT("ContentBrowser.ImportRedirected",
+				Engine::Unicode::WideToUtf8(Engine::PlatformPath::ToVirtualUri(outputDir))), ELogLevel::Warn);
+		}
+		AssetManager::Get().ImportAsync(source, outputDir, nullptr, [this, job](EResult result)
+		{
+			if (result == EResult::Success) ++job->Succeeded;
+			else ++job->Failed;
+
+			if (--job->Remaining == 0)
+			{
+				NotificationManager::Get().AddNotification(LOCAL("ContentBrowser.Title"),
+					LOCAL_FMT("ContentBrowser.TextureConvertCompleted", job->Succeeded, job->Failed),
+					job->Failed > 0 ? ELogLevel::Warn : ELogLevel::Info, 4.0f);
+				RequestRefresh();
+			}
+		});
+	}
 }
 
 void ContentBrowserPanel::DrawTextureMaterialModal()

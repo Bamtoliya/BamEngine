@@ -12,6 +12,7 @@
 #include <stb_image.h>
 #include <algorithm>
 #include <chrono>
+#include <cwctype>
 #include <exception>
 #include <fstream>
 #include <limits>
@@ -104,6 +105,43 @@ namespace
 		image = { static_cast<uint32_t>(width), static_cast<uint32_t>(height),
 			std::vector<uint8_t>(pixels.get(), pixels.get() + pixelBytes) };
 		return true;
+	}
+
+	std::wstring TrimTrailingSeparators(std::wstring text)
+	{
+		while (!text.empty() && (text.back() == L'_' || text.back() == L'-' || text.back() == L'.' || text.back() == L' '))
+			text.pop_back();
+		return text;
+	}
+
+	std::wstring BuildDefaultChannelExportName(int channelMode, const std::vector<std::filesystem::path>& combinePaths,
+		const std::filesystem::path& splitSource, int splitChannel, const wchar_t* extension)
+	{
+		if (channelMode == 1 && !splitSource.empty())
+		{
+			constexpr const wchar_t* suffixes[] = { L"R", L"G", L"B", L"A" };
+			const wchar_t* suffix = (splitChannel >= 0 && splitChannel < 4) ? suffixes[splitChannel] : L"Channel";
+			const std::wstring stem = TrimTrailingSeparators(splitSource.stem().wstring());
+			if (!stem.empty())
+				return stem + L"_" + suffix + L"." + extension;
+		}
+		else if (channelMode == 0 && !combinePaths.empty())
+		{
+			std::wstring prefix = combinePaths.front().stem().wstring();
+			for (size_t i = 1; i < combinePaths.size() && !prefix.empty(); ++i)
+			{
+				const std::wstring stem = combinePaths[i].stem().wstring();
+				const size_t limit = (std::min)(prefix.size(), stem.size());
+				size_t matched = 0;
+				while (matched < limit && std::towlower(prefix[matched]) == std::towlower(stem[matched]))
+					++matched;
+				prefix.resize(matched);
+			}
+			prefix = TrimTrailingSeparators(std::move(prefix));
+			if (!prefix.empty())
+				return prefix + L"_Channels." + extension;
+		}
+		return std::wstring(L"Channels.") + extension;
 	}
 }
 
@@ -399,7 +437,12 @@ void TextureEditor::DrawTextureChannels()
 			std::wstring selected;
 			const wchar_t* extensions[] = { L"png", L"bmp", L"tga", L"jpg", L"png" };
 			const wchar_t* patterns[] = { L"*.png", L"*.bmp", L"*.tga", L"*.jpg;*.jpeg", L"*.png" };
-			const auto defaultName = std::wstring(L"Channels.") + extensions[m_ChannelOutputMode];
+			std::vector<std::filesystem::path> combinePaths;
+			for (const auto& input : m_ChannelInputs)
+				if (!input.UseConstant && !input.Path.empty())
+					combinePaths.push_back(input.Path);
+			const auto defaultName = BuildDefaultChannelExportName(
+				m_ChannelMode, combinePaths, GetChannelSplitSourcePath(), m_SplitChannel, extensions[m_ChannelOutputMode]);
 			const std::vector<FileDialogFilter> filters{ { Engine::Unicode::Utf8ToWide(outputLabels[m_ChannelOutputMode]),
 				patterns[m_ChannelOutputMode] } };
 			if (FileDialogs::SaveFileDialog(selected, filters, defaultName, extensions[m_ChannelOutputMode], EFileDialogContext::General))
