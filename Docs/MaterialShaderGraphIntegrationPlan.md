@@ -701,7 +701,7 @@ G0 등록 경로로 추가한다.
   - 모델 이름은 "프로젝트 모델 N"으로만 보인다(이름 등록 없음).
   - 반투명·RT 반사 히트·프로브 GI는 프로젝트 모델을 모른다(DefaultLit).
   - 그래프 생성기의 RT5 rgb는 프로젝트 모델이면 재질 상수(`gMaterial.shadingParams`)를 그대로 쓴다. 모델별 그래프 핀은 없다.
-  - 조명 PS 선택은 조명 파이프라인을 만들 때 한 번이다. 프로젝트 조명 셰이더를 고치거나 처음 만든 뒤에는 에디터를 다시 시작해야 한다(핫 리로드가 파이프라인을 다시 만들지 않음). 에디터 시작 시 프로젝트 셰이더 컴파일이 조명 파이프라인 생성보다 늦어 `.cso`가 없는 첫 실행은 엔진 `LightingPS`를 쓴다(2026-12-08 사용자 확인). 한 번 더 다시 시작하면 프로젝트 셰이더를 쓴다.
+  - 재시작 없이 반영(2026-12-08 수정): 쓰고 있는 프로젝트 조명 셰이더를 고치면 핫 리로드의 `Shader::UpdateBytecode`가 파이프라인을 다시 만든다. 실행 중에 처음 만들거나 시작 시 컴파일(`CompileStaleProjectShaders`)이 조명 파이프라인보다 늦은 경우는 `InvalidateLightingPixelShader()`가 세대 값을 올리고, `DeferredSceneRenderer::SubmitLightingPass`가 값이 바뀌면 PS를 다시 골라 파이프라인을 만든다(실패하면 이전 것 유지). 이전 제약: `.cso`가 없는 첫 실행은 `LightingPS`(2026-12-08 사용자 확인). 남은 제약: 프로젝트 셰이더 파일을 지워도 실행 중에는 `LightingPS`로 돌아가지 않는다. 썸네일 렌더러는 시작 때 고른 PS를 계속 쓴다.
   - `lightingPS` 내부 함수(`CalcLight`, `GetLightIncidence` 등)를 프로젝트가 직접 부를 수 있지만 안정된 API로 보장하지 않는다.
 - 재질 매개변수 `ShadingParams`(float3): 프로젝트 모델(8~15)이면 RT5 rgb에 그대로 쓴다(2026-12-07 랩 작업 중 추가. 없으면 프로젝트 모델 재질이 RT5 값을 정할 방법이 없었다).
 - 확인 랩: `Assets/Samples/ShaderGraphLab`(G9~G13, 생성 스크립트 `Tools/Scripts/generate_shader_graph_lab.py`, 확인 절차는 랩의 `README.md`).

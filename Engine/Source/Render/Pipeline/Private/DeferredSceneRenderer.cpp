@@ -741,7 +741,12 @@ bool Engine::DeferredSceneRenderer::Initialize()
 	m_TransmittanceLutUnavailable = false;
 	m_MultipleScatteringLutUnavailable = false;
 	m_SkyIblFilterShaderMissing = false;
+	return CreateLightingPipeline();
+}
 
+bool Engine::DeferredSceneRenderer::CreateLightingPipeline()
+{
+	m_LightingShaderGeneration = Engine::GetLightingPixelShaderGeneration();
 	auto& manager = Engine::ResourceManager::Get();
 	const auto vs = manager.GetResourceHandle<Engine::Shader>(L"FullscreenQuadVS");
 	const auto ps = Engine::GetLightingPixelShader();
@@ -1084,6 +1089,14 @@ void Engine::DeferredSceneRenderer::SubmitLightingPass(const CameraBuffer& camer
 	bool useRaytracedShadow, bool useRaytracedReflection, EAmbientOcclusionMode ambientOcclusion, const vec2& previousJitterNDC,
 	bool useProbeGI, RHITexture* transmittanceLut, RHITexture* multipleScatteringLut)
 {
+	// 프로젝트 조명 셰이더가 실행 중에 새로 생겼으면 재시작 없이 PS를 다시 고른다. 실패하면 이전 파이프라인을 유지한다.
+	if (m_LightingShaderGeneration != Engine::GetLightingPixelShaderGeneration())
+	{
+		RHIPipeline* previous = m_LightingPipeline;
+		if (!CreateLightingPipeline())
+			m_LightingPipeline = previous;
+	}
+
 	const auto* sky = environment.Sky;
 	const FogData fogData = BuildSceneFogData(environment);
 	const auto waterData = BuildWaterLighting(environment, skyData, targetScene, fogData, sceneCamera);

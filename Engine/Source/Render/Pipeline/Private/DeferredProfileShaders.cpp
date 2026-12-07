@@ -4,6 +4,22 @@
 #include "Renderer.h"
 #include "ResourceManager.h"
 #include <algorithm>
+#include <atomic>
+
+namespace
+{
+	std::atomic<Engine::uint32> s_LightingPixelShaderGeneration{ 0 };
+}
+
+void Engine::InvalidateLightingPixelShader()
+{
+	s_LightingPixelShaderGeneration.fetch_add(1, std::memory_order_relaxed);
+}
+
+Engine::uint32 Engine::GetLightingPixelShaderGeneration()
+{
+	return s_LightingPixelShaderGeneration.load(std::memory_order_relaxed);
+}
 
 std::vector<Engine::DeferredProfileShader> Engine::GetDeferredProfileShaders(const RenderPipelineProfile& profile)
 {

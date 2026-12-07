@@ -7,6 +7,7 @@
 #include "NotificationManager.h"
 #include <windows.h>
 #include "PlatformPath.h"
+#include "DeferredProfileShaders.h"
 #include "Functions.h"
 
 namespace
@@ -173,6 +174,8 @@ void ShaderHotReloadManager::CompileStaleProjectShaders()
 		const Engine::ShaderCompileResult result = Engine::ShaderCompiler::Compile(entry.path(), shaderType, rhiType, "main", false);
 		if (!result.Success)
 			EDITOR_LOG_ERROR("[Shader Hot Reload] Failed to compile project shader '{}':\n{}", entry.path().filename().string(), result.ErrorMessage);
+		else if (ToLowerCopy(entry.path().stem().string()) == "projectlightingps")
+			Engine::InvalidateLightingPixelShader(); // 뷰포트가 이 컴파일보다 먼저 조명 파이프라인을 만들었을 수 있다
 	}
 }
 
@@ -405,6 +408,8 @@ void ShaderHotReloadManager::ProcessModifiedFile(const std::filesystem::path& hl
 		auto newHandle = rm.LoadResource<Engine::Shader>(&desc);
 		if (newHandle.IsValid())
 		{
+			if (targetStem == "projectlightingps")
+				Engine::InvalidateLightingPixelShader(); // 실행 중에 처음 만든 프로젝트 조명 셰이더
 			EDITOR_LOG_INFO("[Shader Hot Reload] Compiled and registered new shader: {} (Key: {}, {} bytes)",
 				hlslPath.filename().string(), Engine::Unicode::WideToUtf8(desc.Key), result.Bytecode.size());
 			NotificationManager::Get().AddNotification(

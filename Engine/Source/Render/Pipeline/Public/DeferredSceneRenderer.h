@@ -219,6 +219,8 @@ private:
 	};
 
 	RHIPipeline* m_LightingPipeline = nullptr;
+	uint32 m_LightingShaderGeneration = 0; // GetLightingPixelShaderGeneration 값으로 만든 파이프라인인지
+	bool CreateLightingPipeline();
 	AtmosphereViewLut m_SkyViewLut;
 	std::wstring m_CloudTraceTargetName;
 	std::wstring m_CloudSunCacheTargetName;

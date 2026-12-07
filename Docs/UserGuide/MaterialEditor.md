@@ -134,7 +134,7 @@
 
 ### 8.1 프로젝트 셰이딩 모델(8~15)
 
-엔진 소스를 고치지 않고 셰이딩 모델을 추가하는 경로다. `Assets/Shader/hlsl/`(= `Project://Shader/hlsl`)에 `projectLightingPS.hlsl`과 `projectShadingModels.hlsli`를 두고 에디터를 다시 시작한 뒤, 머티리얼 셰이딩 모델을 "프로젝트 모델 N"으로 고른다. 모델별 값은 재질 매개변수 `ShadingParams`(float3)로 넘긴다. 파일 형식과 제약은 [계획 문서 G13](../MaterialShaderGraphIntegrationPlan.md#g13-셰이딩-모델-등록-확장-지점), 예제는 `Assets/Samples/ShaderGraphLab/G13_ProjectShader`(2단 툰, 사용자 확인)를 본다.
+엔진 소스를 고치지 않고 셰이딩 모델을 추가하는 경로다. `Assets/Shader/hlsl/`(= `Project://Shader/hlsl`)에 `projectLightingPS.hlsl`과 `projectShadingModels.hlsli`를 두면(에디터 실행 중에도 된다) 셰이더 핫 리로드가 컴파일해 조명 패스에 바로 적용한다. 그 뒤 머티리얼 셰이딩 모델을 "프로젝트 모델 N"으로 고른다. 모델별 값은 재질 매개변수 `ShadingParams`(float3)로 넘긴다. 파일 형식과 제약은 [계획 문서 G13](../MaterialShaderGraphIntegrationPlan.md#g13-셰이딩-모델-등록-확장-지점), 예제는 `Assets/Samples/ShaderGraphLab/G13_ProjectShader`(2단 툰, 사용자 확인)를 본다.
 
 툰처럼 밝기를 딱 끊는 모델에 레이트레이싱 그림자를 그대로 쓰면 명암 경계에 메시 삼각형 모양의 계단이 생긴다. 셰이딩은 보간 법선을 쓰는데 그림자 광선은 평평한 삼각형에서 출발하기 때문이다. 그림자 바이어스로는 없어지지 않는다. 예제는 경계를 N·L로만 정하고 경계 근처(N·L < 0.3)에서는 그림자를 무시한다(사용자 확인). 대가로 그 구간에 떨어지는 다른 물체의 그림자도 무시된다.
 
@@ -146,7 +146,7 @@
 | 그래프를 편집할 수 없음 | 인스턴스이거나 그래프가 상속된 경우다. 원본 머티리얼을 연다 |
 | "정점 셰이더와 픽셀 셰이더의 입출력 규격이 맞지 않습니다" | 수동 셰이더 조합 문제. **셰이더 쌍 자동 맞춤**을 누른다 |
 | "그림자 패스가 이 패스와 다른 월드 위치 오프셋을 씁니다" | 정점 출력의 대상(모든 패스·G-Buffer·반투명·그림자 깊이)을 맞춘다 |
-| 프로젝트 모델이 DefaultLit로 보임 | 프로젝트 셰이더 파일 위치와 에디터 재시작을 확인한다. 반투명·RT 반사·프로브 GI는 프로젝트 모델을 모른다(DefaultLit) |
+| 프로젝트 모델이 DefaultLit로 보임 | 프로젝트 셰이더 파일 위치와 출력 로그의 셰이더 컴파일 오류를 확인한다(실패하면 이전 조명 셰이더를 유지한다). 반투명·RT 반사·프로브 GI는 프로젝트 모델을 모른다(DefaultLit) |
 
 엔진 전체의 재질·조명 표현 한계는 [렌더링의 현재 표현 한계](Rendering.md#현재-표현-한계-2026-12-08-기록)를 본다.
 
