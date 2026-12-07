@@ -23,7 +23,7 @@ TerrainEditor,LayerPalette,Layer Palette,레이어 팔레트
 TerrainEditor,LayerSlot,Layer {},레이어 {}
 TerrainEditor,LayerSummary,{} · Nav cost {:.1f} · Surface {},{} · 이동 비용 {:.1f} · 표면 {}
 TerrainEditor,LayerTooltip,Paint layer {} ({}),레이어 {} 칠하기 ({})
-TerrainEditor,LayerUndefined,No layer asset in this slot. Assign one under Layers in the Terrain component.,이 칸에 레이어 에셋이 없습니다. 지형 컴포넌트의 레이어 목록에서 지정하세요.
+TerrainEditor,LayerUndefined,No layer asset in this slot. Right-click or drop an asset here.,이 칸에 레이어 에셋이 없습니다. 우클릭하거나 에셋을 드롭하세요.
 TerrainEditor,Lower,Lower,내리기
 TerrainEditor,NoScene,No active scene.,활성 씬이 없습니다.
 TerrainEditor,NoSelection,No terrain selected. Select a Terrain entity in Hierarchy.,계층 패널에서 지형 엔티티를 선택하세요.
@@ -154,3 +154,35 @@ TerrainEditor,SaveBrushPreset,Save Current Preset,현재 브러시 프리셋 저
 TerrainEditor,NoiseFbm,fBM,fBM
 TerrainEditor,NoiseRidged,Ridged,능선
 TerrainEditor,NoiseBillow,Billow,빌로우
+TerrainEditor,LayerContextAssign,Assign Layer...,레이어 할당...
+TerrainEditor,LayerContextClear,Clear Slot,슬롯 비우기
+TerrainEditor,LayerContextNew,New Layer Asset,새 레이어 에셋
+TerrainEditor,LayerContextOpen,Open in Editor,편집기에서 열기
+TerrainEditor,LayerAssignTitle,Select Terrain Layer,지형 레이어 선택
+TerrainEditor,LayerSearchHint,Search layers...,레이어 검색...
+TerrainEditor,LayerDropInvalid,Drop a .bamterrainlayer asset.,지형 레이어(.bamterrainlayer) 에셋을 드롭하세요.
+TerrainEditor,HistoryLayerAssign,Assign Terrain Layer,지형 레이어 할당
+TerrainEditor,HistoryLayerClear,Clear Terrain Layer,지형 레이어 비우기
+TerrainEditor,FoliageTargetLayer,Foliage {} Target Layer,식생 {} 대상 레이어
+TerrainEditor,HistoryEditLayerInit,Enable Edit Layers,편집 레이어 활성화
+TerrainEditor,HistoryEditLayerAdd,Add Edit Layer,편집 레이어 추가
+TerrainEditor,HistoryEditLayerEdit,Edit Layer Stack,편집 레이어 변경
+TerrainEditor,HistoryEditLayerBake,Bake Edit Layers,편집 레이어 병합
+TerrainEditor,TabManage,Manage,관리
+TerrainEditor,TabSculpt,Sculpt,조형
+TerrainEditor,TabPaint,Paint,페인트
+TerrainEditor,TabGenerate,Generate,생성
+TerrainEditor,TabSpline,Spline,스플라인
+TerrainEditor,TabFoliage,Foliage,식생
+TerrainEditor,Confirm,Confirm,확인
+TerrainEditor,ConfirmResetTitle,Reset Terrain,지형 초기화
+TerrainEditor,ConfirmResetBody,Reset all heightmap values on the target terrain to 0? This can be undone with Ctrl+Z.,대상 지형의 모든 높이를 0으로 초기화할까요? Ctrl+Z로 되돌릴 수 있습니다.
+TerrainEditor,ConfirmBakeTitle,Bake Edit Layers,편집 레이어 병합
+TerrainEditor,ConfirmBakeBody,Bake all edit layers into the base heightmap and clear the layer stack?,모든 편집 레이어를 기본 하이트맵에 병합하고 레이어 스택을 비울까요?
+TerrainEditor,ConfirmWorldGenTitle,Generate World Tiles,월드 타일 일괄 생성
+TerrainEditor,ConfirmWorldGenBody,Overwrite all tiles in the landscape with the selected procedural recipe?,선택한 절차적 레시피로 랜드스케이프의 모든 타일을 덮어쓸까요?
+TerrainEditor,PresetNameHint,Preset name...,프리셋 이름...
+TerrainEditor,DefaultPresetName,Preset {},프리셋 {}
+TerrainEditor,DeletePreset,Delete preset,프리셋 삭제
+TerrainEditor,DefaultEditLayerName,Layer {},레이어 {}
+TerrainEditor,DefaultSplineName,Spline,스플라인

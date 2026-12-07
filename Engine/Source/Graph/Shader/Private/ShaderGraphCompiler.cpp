@@ -530,7 +530,8 @@ namespace
 			"Math.DotFloat4", "Math.NormalizeFloat4", "Math.LerpFloat4",
 			"Math.MakeFloat3", "Math.BreakFloat3",
 			"Math.MakeFloat4", "Math.BreakFloat4",
-			"Terrain.LayerWeight", "Terrain.LayerSample", "Terrain.LayerBlend", "Terrain.Slope", "Terrain.Height"
+			"Terrain.LayerWeight", "Terrain.LayerSample", "Terrain.LayerBlend", "Terrain.Slope", "Terrain.Height",
+			"Terrain.CliffWeight", "Terrain.CliffSample"
 		};
 		return supported.contains(type);
 	}
@@ -957,10 +958,13 @@ namespace
 				return { EGraphError::UnsupportedCompilation, outputPin.Node, outputPin.Pin, 0, "GRAPH_ERROR_SHADER_UNSUPPORTED_NODE" };
 
 			std::string normalExpr = stage == EShaderStage::Vertex ? "worldNormal" : "normalize(input.Normal)";
+			if (type == "Terrain.CliffWeight") { outExpression = "TerrainCliffWeight(terrainPixel)"; return {}; }
 			if (HasInputLink(graph, producer->Id, "normal"))
 			{
 				auto res = resolvePin("normal", EGraphPinType::Float3, normalExpr);
 				if (!res.Succeeded()) return res;
+			else if (type == "Terrain.CliffSample")
+				color = "TerrainSampleCliffLayer(terrainPixel)";
 			}
 
 			std::string viewExpr = stage == EShaderStage::Vertex
@@ -2363,20 +2367,12 @@ GraphDiagnostic ShaderGraphCompiler::BuildDefaultTerrainGraph(const GraphRegistr
 
 	const auto output = add("Shader.MaterialOutput", 900.0f, 250.0f);
 
-	// 절벽 가중치 = 1 - smoothstep(0.55, 0.78, 경사)
-	const auto slope = add("Terrain.Slope", 0.0f, 420.0f);
-	const auto smooth = add("Math.SmoothStepFloat", 200.0f, 420.0f);
-	set(smooth, "edge0", 0.55f);
-	set(smooth, "edge1", 0.78f);
-	connect(slope, "slope", smooth, "value");
-	const auto cliff = add("Math.SubtractFloat", 420.0f, 420.0f);
-	set(cliff, "a", 1.0f);
-	connect(smooth, "result", cliff, "b");
+	// 절벽 가중치와 절벽 레이어는 랜드스케이프/지형 상수(terrainObject.TerrainShadingExtra)에서 읽는다(R4-1).
+	const auto cliff = add("Terrain.CliffWeight", 200.0f, 420.0f);
 
-	// 색 = lerp(칠한 레이어 합성, 레이어 1, 절벽 가중치)
+	// 색 = lerp(칠한 레이어 합성, 절벽 레이어, 절벽 가중치)
 	const auto blend = add("Terrain.LayerBlend", 200.0f, 100.0f);
-	const auto rock = add("Terrain.LayerSample", 200.0f, 230.0f);
-	set(rock, "layer", std::int64_t{ 1 });
+	const auto rock = add("Terrain.CliffSample", 200.0f, 230.0f);
 	const auto color = add("Math.LerpFloat4", 620.0f, 150.0f);
 	connect(blend, "rgba", color, "a");
 	connect(rock, "rgba", color, "b");

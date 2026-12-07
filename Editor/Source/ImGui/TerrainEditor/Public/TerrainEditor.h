@@ -4,10 +4,16 @@
 #include "TerrainUtility.h"
 #include "Entity.h"
 
+namespace Engine { class Scene; }
+
 BEGIN(Editor)
 
 // 뷰포트 브러시가 하는 일: 높이 조형, 스플랫 레이어 페인트, 속성 맵(차단·물) 페인트, 영역 복사/붙여넣기
 enum class ETerrainTool : uint8 { Sculpt, Paint, Attribute, CopyPaste };
+// 지형 편집기 모드 탭(R6)
+enum class ETerrainEditorTab : uint8 { Manage = 0, Sculpt, Paint, Generate, Spline, Foliage };
+// 파괴적 작업 확인 모달 대상(R6)
+enum class EDestructiveTerrainAction : uint8 { None = 0, ResetTerrain, BakeEditLayers, GenerateWorldTiles };
 
 struct TerrainBrushPreset
 {
@@ -28,6 +34,9 @@ public:
 	EPanelMenuCategory GetPanelMenuCategory() const override { return EPanelMenuCategory::SceneEditing; }
 	// 브러시가 켜져 있으면 뷰포트 좌클릭이 선택 대신 지형 편집이 된다(도구와 무관).
 	bool IsSculptingActive() const { return m_Open && m_IsSculpting; }
+	bool HasTargetTerrain() const { return m_Open && m_TargetEntity != nullptr; }
+	void ToggleSculpting() { if (HasTargetTerrain()) m_IsSculpting = !m_IsSculpting; }
+	void SetActiveTab(ETerrainEditorTab tab);
 	const Engine::TerrainBrushParams& GetBrushParams() const { return m_BrushParams; }
 	Engine::Entity* GetTargetTerrainEntity() const { return m_TargetEntity; }
 	void SetTargetTerrainEntity(Engine::Entity* entity) { m_TargetEntity = entity; }
@@ -54,11 +63,20 @@ public:
 	void ToggleMirrorZ() { m_BrushParams.MirrorZ = !m_BrushParams.MirrorZ; }
 
 private:
-	void DrawPalette(const Engine::TerrainComponent& terrain);
+	void DrawPalette(Engine::Scene& scene, Engine::Entity& targetEntity, Engine::TerrainComponent& terrain);
 	void ApplyBuiltinBrushPreset(int index);
+	void LoadUserPresets();
+	void SaveUserPresets() const;
 
 	static TerrainEditor* s_Instance;
 	bool m_IsSculpting = false;
+	ETerrainEditorTab m_ActiveTab = ETerrainEditorTab::Sculpt;
+	ETerrainEditorTab m_RequestedTab = ETerrainEditorTab::Sculpt;
+	bool m_HasRequestedTab = false;
+	EDestructiveTerrainAction m_PendingDestructiveAction = EDestructiveTerrainAction::None;
+	bool m_OpenDestructiveModal = false;
+	char m_PresetNameBuf[64]{};
+	bool m_UserPresetsLoaded = false;
 	Engine::TerrainBrushParams m_BrushParams{};
 	Engine::TerrainPaintMask m_PaintMask{};
 	Engine::TerrainAlphaStamp m_AlphaStamp{};
@@ -77,6 +95,8 @@ private:
 	Engine::Entity* m_TargetSplineEntity = nullptr;
 	ETerrainTool m_Tool = ETerrainTool::Sculpt;
 	uint32 m_PaintLayer = 0;
+	int m_AssignPopupSlot = -1;
+	char m_LayerSearchBuf[128]{};
 	uint8 m_PaintAttribute = 1; // ETerrainAttribute::Blocked
 	float m_PaintStrength = 1.0f;
 };

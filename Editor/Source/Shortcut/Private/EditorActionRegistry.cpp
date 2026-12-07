@@ -523,6 +523,62 @@ void EditorActionRegistry::RegisterAll()
         .CanExecute = []() { const auto* editor = TerrainEditor::Get(); return editor && editor->IsSculptingActive(); }
         });
 
+    // R6: 지형 편집기 모드 탭·도구 전환 단축키
+    sm.RegisterAction({
+        .Id = "Terrain.ToggleSculpt",
+        .DisplayNameKey = "Action.Terrain.ToggleSculpt",
+        .CategoryKey = "Shortcuts.CategoryTerrain",
+        .Context = EShortcutContext::Viewport,
+        .DefaultChord = ShortcutChord(Engine::EKeyCode::T, EModifierKey::Shift),
+        .ExecuteHandler = []() { if (auto* editor = TerrainEditor::Get()) editor->ToggleSculpting(); },
+        .CanExecute = []() { const auto* editor = TerrainEditor::Get(); return editor && editor->HasTargetTerrain(); }
+        });
+
+    const auto registerTerrainTabAction = [&](const char* id, const char* nameKey, Engine::EKeyCode key, auto handler)
+        {
+            sm.RegisterAction({
+                .Id = id,
+                .DisplayNameKey = nameKey,
+                .CategoryKey = "Shortcuts.CategoryTerrain",
+                .Context = EShortcutContext::Viewport,
+                .DefaultChord = ShortcutChord(key, EModifierKey::Shift),
+                .ExecuteHandler = handler,
+                .CanExecute = []() { const auto* editor = TerrainEditor::Get(); return editor && editor->HasTargetTerrain(); }
+                });
+        };
+    registerTerrainTabAction("Terrain.Tool.Manage", "Action.Terrain.ToolManage", Engine::EKeyCode::Num1,
+        []() { if (auto* editor = TerrainEditor::Get()) editor->SetActiveTab(ETerrainEditorTab::Manage); });
+    registerTerrainTabAction("Terrain.Tool.Sculpt", "Action.Terrain.ToolSculpt", Engine::EKeyCode::Num2,
+        []() { if (auto* editor = TerrainEditor::Get()) { editor->SetActiveTab(ETerrainEditorTab::Sculpt); editor->SetTool(ETerrainTool::Sculpt); } });
+    registerTerrainTabAction("Terrain.Tool.Paint", "Action.Terrain.ToolPaint", Engine::EKeyCode::Num3,
+        []() { if (auto* editor = TerrainEditor::Get()) { editor->SetActiveTab(ETerrainEditorTab::Paint); editor->SetTool(ETerrainTool::Paint); } });
+    registerTerrainTabAction("Terrain.Tool.Generate", "Action.Terrain.ToolGenerate", Engine::EKeyCode::Num4,
+        []() { if (auto* editor = TerrainEditor::Get()) editor->SetActiveTab(ETerrainEditorTab::Generate); });
+    registerTerrainTabAction("Terrain.Tool.Spline", "Action.Terrain.ToolSpline", Engine::EKeyCode::Num5,
+        []() { if (auto* editor = TerrainEditor::Get()) editor->SetActiveTab(ETerrainEditorTab::Spline); });
+    registerTerrainTabAction("Terrain.Tool.Foliage", "Action.Terrain.ToolFoliage", Engine::EKeyCode::Num6,
+        []() { if (auto* editor = TerrainEditor::Get()) editor->SetActiveTab(ETerrainEditorTab::Foliage); });
+
+    sm.RegisterAction({
+        .Id = "Terrain.Tool.Attribute",
+        .DisplayNameKey = "Action.Terrain.ToolAttribute",
+        .CategoryKey = "Shortcuts.CategoryTerrain",
+        .Context = EShortcutContext::Viewport,
+        .DefaultChord = ShortcutChord(),
+        .ExecuteHandler = []() { if (auto* editor = TerrainEditor::Get()) { editor->SetActiveTab(ETerrainEditorTab::Paint); editor->SetTool(ETerrainTool::Attribute); } },
+        .CanExecute = []() { const auto* editor = TerrainEditor::Get(); return editor && editor->HasTargetTerrain(); }
+        });
+
+    sm.RegisterAction({
+        .Id = "Terrain.Tool.CopyPaste",
+        .DisplayNameKey = "Action.Terrain.ToolCopyPaste",
+        .CategoryKey = "Shortcuts.CategoryTerrain",
+        .Context = EShortcutContext::Viewport,
+        .DefaultChord = ShortcutChord(),
+        .ExecuteHandler = []() { if (auto* editor = TerrainEditor::Get()) { editor->SetActiveTab(ETerrainEditorTab::Sculpt); editor->SetTool(ETerrainTool::CopyPaste); } },
+        .CanExecute = []() { const auto* editor = TerrainEditor::Get(); return editor && editor->HasTargetTerrain(); }
+        });
+
     // ── [Tile Palette Brush Actions] ──
     sm.RegisterAction({
         .Id = "TilePalette.Paint",
@@ -1010,6 +1066,8 @@ void EditorActionRegistry::RegisterAll()
             if (auto* preview = PreviewViewportWidget::GetShortcutTarget()) preview->RefocusTarget();
             else canvas.ResetCanvasView();
         });
+    registerCanvasAction("Graph.FindNode", "Action.Graph.FindNode", ShortcutChord(Engine::EKeyCode::F, EModifierKey::Ctrl),
+        EGraphCanvasCommand::FindNode, [](auto& canvas) { canvas.OpenFindNode(); });
 
     sm.RegisterAction({
         .Id = "Graph.ToggleBreakpoint",

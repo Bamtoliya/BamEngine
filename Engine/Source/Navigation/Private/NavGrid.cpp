@@ -493,7 +493,8 @@ void NavGrid::BakeObstaclesFromScene(const Scene& scene, f32 agentRadius, f32 ma
 				const f32 dHdz = stepZ > 1e-5f ? glm::mix(h01 - h00, h11 - h10, tx) / stepZ : 0.0f;
 				const vec3 localNormal = glm::normalize(vec3(-dHdx, 1.0f, -dHdz));
 				const vec3 worldNormal = glm::normalize(normalMat * localNormal);
-				if (worldNormal.y < cosMaxSlope)
+				const f32 terrainCosMaxSlope = std::cos(glm::radians(std::clamp(terrain.WalkableMaxSlopeDeg, 0.0f, 89.9f)));
+				if (worldNormal.y < terrainCosMaxSlope)
 				{
 					SetWalkable(cx, cz, false);
 				}

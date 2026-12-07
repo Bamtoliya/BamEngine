@@ -983,6 +983,33 @@ int CheckMultiTileSeamsAndProxy()
 		!Near(reg.get<TerrainComponent>(eFar).HeightData[0], 0.9f))
 		return Fail("SyncSceneTerrainSeams did not sync only 4-way adjacent tiles.");
 
+	// R2-5: 4타일이 만나는 모서리(대각 타일 포함)에서 핀홀 없이 높이와 스플랫이 일치해야 한다.
+	const auto eDiag = makeTile(1, 1, 0.4f);
+	auto& tCenter = reg.get<TerrainComponent>(eCenter);
+	auto& tEast = reg.get<TerrainComponent>(eEast);
+	auto& tSouth = reg.get<TerrainComponent>(eSouth);
+	auto& tDiag = reg.get<TerrainComponent>(eDiag);
+	tCenter.HeightData.assign(17 * 17, 0.2f);
+	tEast.HeightData.assign(17 * 17, 0.6f);
+	tSouth.HeightData.assign(17 * 17, 0.8f);
+	tDiag.HeightData.assign(17 * 17, 0.4f);
+	const std::size_t c00Idx = 16 * 17 + 16;
+	const std::size_t c10Idx = 16 * 17 + 0;
+	const std::size_t c01Idx = 0 * 17 + 16;
+	const std::size_t c11Idx = 0;
+	tDiag.SplatData[c11Idx * 4 + 0] = 0;
+	tDiag.SplatData[c11Idx * 4 + 1] = 255;
+
+	const uint32 synced4 = TerrainUtility::SyncSceneTerrainSeams(reg, eCenter);
+	const f32 h00 = tCenter.HeightData[c00Idx];
+	if (synced4 != 3u ||
+		!Near(tEast.HeightData[c10Idx], h00) ||
+		!Near(tSouth.HeightData[c01Idx], h00) ||
+		!Near(tDiag.HeightData[c11Idx], h00) ||
+		tDiag.SplatData[c11Idx * 4 + 0] != tCenter.SplatData[c00Idx * 4 + 0] ||
+		tDiag.SplatData[c11Idx * 4 + 1] != tCenter.SplatData[c00Idx * 4 + 1])
+		return Fail("SyncSceneTerrainSeams did not synchronize 4-tile corner without pinholes.");
+
 	return 0;
 }
 
@@ -1690,6 +1717,125 @@ int CheckBrushRegression()
 		for (uint32 z = 0; z <= 32; ++z)
 			if (left.HeightData[z * 33 + 32] != right.HeightData[z * 33] && (z >= 11 && z <= 21))
 				return Fail("Landscape region brush left a seam between tiles.");
+
+		// R2-4: 타일 경계를 걸친 Noise 브러시가 두 타일에서 같은 경계 높이를 내고, 타일 1이 타일 0의 노이즈를 반복하지 않아야 한다.
+		auto& leftNoise = reg.get<TerrainComponent>(children[0]);
+		auto& rightNoise = reg.get<TerrainComponent>(children[1]);
+		leftNoise = MakeRegressionTerrain(false);
+		rightNoise = MakeRegressionTerrain(false);
+		rightNoise.TileX = 1;
+		leftNoise.HeightData.assign(33 * 33, 0.5f);
+		rightNoise.HeightData.assign(33 * 33, 0.5f);
+		params.Mode = ETerrainBrushMode::Noise;
+		params.NoiseScale = 0.35f;
+		params.NoiseSeed = 42u;
+		if (!TerrainUtility::GatherLandscapeRegion(reg, landscapeEntity, 20, 0, 44, 32, region) ||
+			!TerrainUtility::ApplyBrush(region, vec3(16.0f, 0.0f, 0.0f), params, 0.25f) ||
+			TerrainUtility::ScatterLandscapeRegion(reg, region) != 2u)
+			return Fail("Landscape Noise brush across a tile edge did not write both tiles.");
+		for (uint32 z = 0; z <= 32; ++z)
+			if (leftNoise.HeightData[z * 33 + 32] != rightNoise.HeightData[z * 33])
+				return Fail("Landscape Noise brush left a seam between tiles.");
+		if (std::equal(leftNoise.HeightData.begin(), leftNoise.HeightData.end(), rightNoise.HeightData.begin()))
+			return Fail("Landscape Noise brush repeated tile-local noise across tiles.");
+
+		// R4-1: 랜드스케이프 절벽 설정이 타일 전파와 기본 바이옴 규칙(절벽 레이어·경사 범위·이동 차단 경사·비활성화)에 공유된다.
+		landscape.ApplyCliffLayer = true;
+		landscape.CliffLayerIndex = 4u;
+		landscape.CliffStartSlopeDeg = 28.0f;
+		landscape.CliffEndSlopeDeg = 46.0f;
+		landscape.WalkableMaxSlopeDeg = 52.0f;
+		TerrainUtility::SyncLandscapeTiles(reg);
+		const auto& syncedTile = reg.get<TerrainComponent>(children[0]);
+		if (!syncedTile.ApplyCliffLayer || syncedTile.CliffLayerIndex != 4u ||
+			!Near(syncedTile.CliffStartSlopeDeg, 28.0f) || !Near(syncedTile.CliffEndSlopeDeg, 46.0f) ||
+			!Near(syncedTile.WalkableMaxSlopeDeg, 52.0f))
+			return Fail("SyncLandscapeTiles did not propagate cliff settings to child tiles.");
+		const auto customRules = TerrainUtility::MakeDefaultBiomeRules(landscape);
+		const auto cliffIt = std::find_if(customRules.begin(), customRules.end(),
+			[](const TerrainBiomeRule& r) { return r.MarkBlockedAboveSlope; });
+		if (cliffIt == customRules.end() || cliffIt->TargetLayer != 4u || !Near(cliffIt->MinSlopeDeg, 28.0f) ||
+			!Near(cliffIt->SlopeFalloffDeg, 18.0f) || !Near(cliffIt->BlockedSlopeDeg, 52.0f) || cliffIt->Weight <= 0.0f)
+			return Fail("MakeDefaultBiomeRules did not share landscape cliff settings.");
+		landscape.ApplyCliffLayer = false;
+		const auto disabledRules = TerrainUtility::MakeDefaultBiomeRules(landscape);
+		const auto disabledCliffIt = std::find_if(disabledRules.begin(), disabledRules.end(),
+			[](const TerrainBiomeRule& r) { return r.MarkBlockedAboveSlope; });
+		if (disabledCliffIt == disabledRules.end() || disabledCliffIt->Weight != 0.0f || !Near(disabledCliffIt->BlockedSlopeDeg, 52.0f))
+			return Fail("Disabling ApplyCliffLayer did not zero out cliff splat weight.");
+
+		// R5-1: 절차 생성(GenerateProceduralHeightmap)이 TileX/TileZ 기준으로 타일 경계에서 연속이어야 한다.
+		auto procLeft = MakeRegressionTerrain(false);
+		auto procRight = MakeRegressionTerrain(false);
+		procRight.TileX = 1;
+		TerrainProceduralParams procParams;
+		procParams.Seed = 123u;
+		procParams.Frequency = 3.5f;
+		if (!TerrainUtility::GenerateProceduralHeightmap(procLeft, procParams) ||
+			!TerrainUtility::GenerateProceduralHeightmap(procRight, procParams))
+			return Fail("GenerateProceduralHeightmap failed on landscape tiles.");
+		for (uint32 z = 0; z <= 32; ++z)
+			if (!Near(procLeft.HeightData[z * 33 + 32], procRight.HeightData[z * 33]))
+				return Fail("GenerateProceduralHeightmap left a seam across tile boundary.");
+		if (procLeft.HeightData == procRight.HeightData)
+			return Fail("GenerateProceduralHeightmap repeated tile-local pattern on adjacent tile.");
+
+		// R5-2: 편집 레이어 리베이스(바뀐 샘플만 재계산, 클램프 지점의 Base 유지) 및 침식 → 브러시 → 가중치 변경 유지 검증.
+		{
+			auto editTerrain = MakeRegressionTerrain(false);
+			editTerrain.HeightData.assign(33 * 33, 0.5f);
+			editTerrain.HeightData[0] = 0.85f; // 클램프 테스트용 높은 지점
+			TerrainUtility::InitializeEditLayers(editTerrain);
+			editTerrain.EditLayers[0].HeightDelta[0] = 0.30f; // 0.85 + 0.30 = 1.15 -> 클램프 1.0
+			TerrainUtility::RecompositeEditLayers(editTerrain);
+			if (!Near(editTerrain.HeightData[0], 1.0f))
+				return Fail("Edit layer recomposite did not clamp peak height.");
+
+			// 정점 10만 직접 수정(침식 등)하고 클램프 정점 0은 건드리지 않은 뒤 리베이스한다.
+			editTerrain.HeightData[10] = 0.65f;
+			if (!TerrainUtility::RebaseEditLayers(editTerrain))
+				return Fail("RebaseEditLayers did not update modified sample.");
+			if (!Near(editTerrain.BaseHeightData[0], 0.85f))
+				return Fail("RebaseEditLayers modified BaseHeightData at clamped sample.");
+			if (!Near(editTerrain.BaseHeightData[10], 0.65f))
+				return Fail("RebaseEditLayers did not update BaseHeightData at modified sample.");
+
+			// 랜드스케이프 영역 브러시(ScatterLandscapeRegion)가 활성 편집 레이어 델타에 쓰고 Base 침식 결과를 유지하는지 검증한다.
+			entt::registry editReg;
+			const auto editLandscape = editReg.create();
+			auto& editL = editReg.emplace<LandscapeComponent>(editLandscape);
+			editL.TileWidth = 32.0f; editL.TileLength = 24.0f; editL.MaxHeight = 20.0f; editL.TileResolution = 32;
+			auto& editChildren = editReg.emplace<HierarchyComponent>(editLandscape).children;
+			const auto editTileEntity = editReg.create();
+			auto& editTile = editReg.emplace<TerrainComponent>(editTileEntity, MakeRegressionTerrain(false));
+			editTile.HeightData.assign(33 * 33, 0.4f);
+			editTile.HeightData[16 * 33 + 16] = 0.8f; // 봉우리
+			TerrainUtility::InitializeEditLayers(editTile);
+			editReg.emplace<HierarchyComponent>(editTileEntity).parent = editLandscape;
+			editChildren.push_back(editTileEntity);
+
+			TerrainErosionParams erosion{};
+			erosion.Iterations = 5;
+			TerrainUtility::ApplyThermalErosion(editTile, erosion);
+			const std::vector<f32> erodedBase = editTile.BaseHeightData;
+
+			TerrainRegionBuffer editRegion;
+			TerrainBrushParams raiseParams;
+			raiseParams.Mode = ETerrainBrushMode::Raise;
+			raiseParams.Radius = 5.0f;
+			raiseParams.Strength = 4.0f;
+			if (!TerrainUtility::GatherLandscapeRegion(editReg, editLandscape, 0, 0, 32, 32, editRegion) ||
+				!TerrainUtility::ApplyBrush(editRegion, vec3(0.0f, 0.0f, 0.0f), raiseParams, 0.2f) ||
+				TerrainUtility::ScatterLandscapeRegion(editReg, editRegion) != 1u)
+				return Fail("ScatterLandscapeRegion with active edit layer failed.");
+			if (editTile.BaseHeightData != erodedBase)
+				return Fail("ScatterLandscapeRegion overwrote eroded BaseHeightData instead of writing active edit layer.");
+
+			editTile.EditLayers[0].Weight = 0.0f;
+			TerrainUtility::RecompositeEditLayers(editTile);
+			if (editTile.HeightData != erodedBase)
+				return Fail("Setting edit layer weight to 0 did not restore eroded BaseHeightData.");
+		}
 	}
 	return 0;
 }

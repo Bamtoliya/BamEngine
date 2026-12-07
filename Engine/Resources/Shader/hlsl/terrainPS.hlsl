@@ -34,7 +34,7 @@ PS_OUTPUT main(PS_INPUT input)
 		clip(-1);
 
 	// 칠한 레이어 PBR 합성(Height-based Blending, ORMH, Triplanar, 원거리 매크로 타일링 포함).
-	// 가파른 절벽(경사 0.55~0.78 사이에서 전환)은 칠한 것과 무관하게 레이어 1(암석)로 덮는다.
+	// 가파른 절벽은 랜드스케이프/지형의 절벽 설정(ApplyCliffLayer, CliffLayerIndex, CliffStart/EndSlopeDeg)을 따른다.
 	float4 paintedColor;
 	float3 paintedNormalTS;
 	float paintedRoughness;
@@ -42,7 +42,8 @@ PS_OUTPUT main(PS_INPUT input)
 	float paintedAO;
 	TerrainBlendLayersPBR(pixel, paintedColor, paintedNormalTS, paintedRoughness, paintedMetallic, paintedAO);
 
-	const float cliffWeight = 1.0f - smoothstep(0.55f, 0.78f, pixel.Slope);
+	const int cliffLayer = TerrainCliffLayerIndex();
+	const float cliffWeight = TerrainCliffWeight(pixel);
 	float4 finalColor = paintedColor;
 	float3 finalNormalTS = paintedNormalTS;
 	float finalRoughness = paintedRoughness;

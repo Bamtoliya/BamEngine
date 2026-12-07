@@ -922,7 +922,7 @@ EResult Renderer::RenderMeshes(const vector<StaticDrawCommand>& commands, Render
 				vec4 layerTint[HeightfieldDrawData::MaxLayers];     // 레이어 색 배율
 				vec4 layerPbrParams[HeightfieldDrawData::MaxLayers]; // z: 노멀 유무, w: bit 0 ORMH, bit 1 Triplanar, bit 2 BC5, bit 3 StochasticTiling
 				vec4 terrainShadingParams;                          // x: HeightBlendContrast, y: MacroTilingScale, z: MacroStart, w: MacroEnd
-				vec4 terrainShadingExtra;                           // x: MacroBlendStrength, yzw: reserved
+				vec4 terrainShadingExtra;                           // x: MacroBlendStrength, y: CliffCosEnd, z: CliffCosStart, w: CliffLayerIndex(<0 disabled)
 			};
 			static_assert(offsetof(TerrainObjectData, layerTiling) == 96);
 			static_assert(offsetof(TerrainObjectData, layerPbrParams) == 256);

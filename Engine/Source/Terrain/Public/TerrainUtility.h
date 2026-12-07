@@ -11,6 +11,7 @@
 BEGIN(Engine)
 
 struct TerrainComponent;
+struct LandscapeComponent;
 struct TerrainFoliageInstance;
 enum class ETerrainFoliageCardPreset : uint8;
 struct SplineComponent;
@@ -317,6 +318,8 @@ public:
 	static uint32 AddEditLayer(TerrainComponent& terrain, const std::string& name);
 	// Base + 가시 편집 레이어 델타를 재합성하여 HeightData를 갱신한다(L7-4).
 	static bool RecompositeEditLayers(TerrainComponent& terrain);
+	// HeightData를 직접 바꾼 뒤 바뀐 샘플만 BaseHeightData를 재계산한다(클램프로 값이 같은 지점은 유지).
+	static bool RebaseEditLayers(TerrainComponent& terrain);
 	// 현재 합성된 HeightData로 편집 레이어를 병합(Bake)하고 레이어 스택을 비운다(L7-4).
 	static bool BakeEditLayers(TerrainComponent& terrain);
 	// 두 월드 좌표 사이를 선형 경사로(Ramp)로 연결한다(L2-2).
@@ -343,6 +346,8 @@ public:
 	static TerrainProceduralRecipe MakeProceduralRecipePreset(uint32 presetIndex, uint32 seed = 1337u);
 	// 기본 바이옴 자동 스플랫 규칙 세트(저지대 흙/평지 잔디/절벽 암석/고지대 설원 + 수면·절벽 속성).
 	static std::vector<TerrainBiomeRule> MakeDefaultBiomeRules();
+	static std::vector<TerrainBiomeRule> MakeDefaultBiomeRules(const TerrainComponent& terrain);
+	static std::vector<TerrainBiomeRule> MakeDefaultBiomeRules(const LandscapeComponent& landscape);
 	// 월드 좌표(worldOriginXZ) 기준 연속 평가로 비파괴 Heightfield 레시피를 실행한다(L6-1, L6-3).
 	static bool EvaluateProceduralRecipe(TerrainComponent& terrain, const TerrainProceduralRecipe& recipe, const vec2& worldOriginXZ = vec2(0.0f));
 	// 높이·경사 규칙 기반으로 8레이어 스플랫맵과 Water/Blocked 속성맵을 자동 베이크한다(L6-2).

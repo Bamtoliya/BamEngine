@@ -828,9 +828,8 @@ int main()
 			Accept(ShaderGraphCompiler::GenerateTerrainMaterialHlsl(defaultTerrain, registry, defaultSource));
 			const auto contains = [&](const char* text) { return defaultSource.find(text) != std::string::npos; };
 			Expect(contains("TerrainBlendLayers(terrainPixel)"), "Default terrain graph must blend painted layers.");
-			Expect(contains("TerrainSampleLayer(terrainPixel, 1u)"), "Default terrain graph must use layer 1 for cliffs.");
-			Expect(contains("terrainPixel.Slope"), "Default terrain graph must read the slope.");
-			Expect(contains("smoothstep("), "Default terrain graph must use smoothstep for the cliff transition.");
+			Expect(contains("TerrainCliffWeight(terrainPixel)"), "Default terrain graph must evaluate shared cliff weight.");
+			Expect(contains("TerrainSampleCliffLayer(terrainPixel)"), "Default terrain graph must sample the shared cliff layer.");
 			Expect(!contains("gMaterial.metallic") && !contains("gMaterial.cavity") && !contains("gMaterial.ao") && !contains("gMaterial.roughness"),
 				"Default terrain graph must fix PBR values like terrainPS instead of reading material constants.");
 

@@ -5,6 +5,8 @@
 #include "SceneManager.h"
 #include "SelectionManager.h"
 #include "TerrainComponent.h"
+#include "LandscapeComponent.h"
+#include "TerrainLayerAsset.h"
 #include "SplineComponent.h"
 #include "WorldComponents.h"
 #include "Scene.h"
@@ -16,10 +18,19 @@
 #include "ReflectionRegistry.h"
 #include "NotificationManager.h"
 #include "ShortcutManager.h"
+#include "EditorAssetFactory.h"
+#include "ResourcePicker.h"
+#include "PlatformPath.h"
+#include "ConfigManager.h"
+#include "ResourceManager.h"
+#include "IconsFontAwesome7.h"
+#include <archive/JsonArchive.h>
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <string>
 #include <filesystem>
+#include <unordered_set>
 
 TerrainEditor* TerrainEditor::s_Instance = nullptr;
 
@@ -34,6 +45,100 @@ TerrainEditor::TerrainEditor()
 TerrainEditor::~TerrainEditor()
 {
 	if (s_Instance == this) s_Instance = nullptr;
+}
+
+void TerrainEditor::SetActiveTab(ETerrainEditorTab tab)
+{
+	m_ActiveTab = tab;
+	m_RequestedTab = tab;
+	m_HasRequestedTab = true;
+	if (tab == ETerrainEditorTab::Sculpt && m_Tool != ETerrainTool::Sculpt && m_Tool != ETerrainTool::CopyPaste)
+		m_Tool = ETerrainTool::Sculpt;
+	else if (tab == ETerrainEditorTab::Paint && m_Tool != ETerrainTool::Paint && m_Tool != ETerrainTool::Attribute)
+		m_Tool = ETerrainTool::Paint;
+}
+
+void TerrainEditor::LoadUserPresets()
+{
+	m_UserPresets.clear();
+	const auto path = Engine::PlatformPath::GetProjectRoot() / L".bam" / L"terrain_brush_presets.json";
+	std::error_code ec;
+	if (!std::filesystem::exists(path, ec)) return;
+
+	archive::JsonArchive reader;
+	if (!reader.LoadFromFile(path)) return;
+	uint32 count = 0;
+	if (!reader.Read("Count", count)) return;
+	count = (std::min)(count, 64u);
+	for (uint32 i = 0; i < count; ++i)
+	{
+		const std::string p = "P" + std::to_string(i) + "_";
+		TerrainBrushPreset preset{};
+		if (!reader.Read(p + "Name", preset.Name) || preset.Name.empty()) continue;
+		uint8 mode = 0, curve = 0;
+		reader.Read(p + "Mode", mode);
+		reader.Read(p + "Radius", preset.Brush.Radius);
+		reader.Read(p + "Strength", preset.Brush.Strength);
+		reader.Read(p + "Falloff", preset.Brush.Falloff);
+		reader.Read(p + "FalloffCurve", curve);
+		reader.Read(p + "TargetHeight", preset.Brush.TargetHeight);
+		reader.Read(p + "NoiseScale", preset.Brush.NoiseScale);
+		reader.Read(p + "NoiseSeed", preset.Brush.NoiseSeed);
+		reader.Read(p + "TerraceSteps", preset.Brush.TerraceSteps);
+		reader.Read(p + "StampRot", preset.Brush.StampRotationDeg);
+		reader.Read(p + "FollowStroke", preset.Brush.FollowStrokeDirection);
+		reader.Read(p + "RotJitter", preset.Brush.RotationJitterDeg);
+		reader.Read(p + "ScaleJitter", preset.Brush.ScaleJitter);
+		reader.Read(p + "Spacing", preset.Brush.Spacing);
+		reader.Read(p + "MirrorX", preset.Brush.MirrorX);
+		reader.Read(p + "MirrorZ", preset.Brush.MirrorZ);
+		reader.Read(p + "UseHeightMask", preset.Mask.UseHeightMask);
+		reader.Read(p + "MinHeight", preset.Mask.MinHeight);
+		reader.Read(p + "MaxHeight", preset.Mask.MaxHeight);
+		reader.Read(p + "UseSlopeMask", preset.Mask.UseSlopeMask);
+		reader.Read(p + "MinSlopeDeg", preset.Mask.MinSlopeDeg);
+		reader.Read(p + "MaxSlopeDeg", preset.Mask.MaxSlopeDeg);
+		preset.Brush.Mode = static_cast<Engine::ETerrainBrushMode>(std::min<uint8>(mode, 9u));
+		preset.Brush.FalloffCurve = static_cast<Engine::ETerrainFalloffCurve>(std::min<uint8>(curve, 3u));
+		m_UserPresets.push_back(std::move(preset));
+	}
+}
+
+void TerrainEditor::SaveUserPresets() const
+{
+	archive::JsonArchive writer;
+	const uint32 count = static_cast<uint32>(m_UserPresets.size());
+	writer.Write("Count", count);
+	for (uint32 i = 0; i < count; ++i)
+	{
+		const std::string p = "P" + std::to_string(i) + "_";
+		const auto& preset = m_UserPresets[i];
+		writer.Write(p + "Name", preset.Name);
+		writer.Write(p + "Mode", static_cast<uint8>(preset.Brush.Mode));
+		writer.Write(p + "Radius", preset.Brush.Radius);
+		writer.Write(p + "Strength", preset.Brush.Strength);
+		writer.Write(p + "Falloff", preset.Brush.Falloff);
+		writer.Write(p + "FalloffCurve", static_cast<uint8>(preset.Brush.FalloffCurve));
+		writer.Write(p + "TargetHeight", preset.Brush.TargetHeight);
+		writer.Write(p + "NoiseScale", preset.Brush.NoiseScale);
+		writer.Write(p + "NoiseSeed", preset.Brush.NoiseSeed);
+		writer.Write(p + "TerraceSteps", preset.Brush.TerraceSteps);
+		writer.Write(p + "StampRot", preset.Brush.StampRotationDeg);
+		writer.Write(p + "FollowStroke", preset.Brush.FollowStrokeDirection);
+		writer.Write(p + "RotJitter", preset.Brush.RotationJitterDeg);
+		writer.Write(p + "ScaleJitter", preset.Brush.ScaleJitter);
+		writer.Write(p + "Spacing", preset.Brush.Spacing);
+		writer.Write(p + "MirrorX", preset.Brush.MirrorX);
+		writer.Write(p + "MirrorZ", preset.Brush.MirrorZ);
+		writer.Write(p + "UseHeightMask", preset.Mask.UseHeightMask);
+		writer.Write(p + "MinHeight", preset.Mask.MinHeight);
+		writer.Write(p + "MaxHeight", preset.Mask.MaxHeight);
+		writer.Write(p + "UseSlopeMask", preset.Mask.UseSlopeMask);
+		writer.Write(p + "MinSlopeDeg", preset.Mask.MinSlopeDeg);
+		writer.Write(p + "MaxSlopeDeg", preset.Mask.MaxSlopeDeg);
+	}
+	const auto path = Engine::PlatformPath::GetProjectRoot() / L".bam" / L"terrain_brush_presets.json";
+	Engine::ConfigManager::SaveDocument(writer, path);
 }
 
 void TerrainEditor::SelectPaintLayer(uint32 layer)
@@ -98,10 +203,100 @@ void TerrainEditor::ApplyBuiltinBrushPreset(int index)
 	}
 }
 
-void TerrainEditor::DrawPalette(const Engine::TerrainComponent& terrain)
+namespace
+{
+	std::filesystem::path ResolveLayerAssetPath(const Engine::TerrainLayerAsset& asset)
+	{
+		const auto& uri = asset.GetPath().empty() ? asset.GetKey() : asset.GetPath();
+		return Engine::PlatformPath::ResolveUri(uri);
+	}
+
+	void OpenLayerAssetInEditor(const Engine::TerrainLayerAsset& asset)
+	{
+		const auto resolved = ResolveLayerAssetPath(asset);
+		if (!resolved.empty())
+			ImGuiManager::Get().RequestOpenResourceEditor(resolved);
+	}
+
+	std::filesystem::path FindNewLayerDirectory(const std::vector<Engine::TerrainLayerSlot>& layers)
+	{
+		std::error_code ec;
+		for (const auto& slot : layers)
+		{
+			if (const auto* asset = slot.Layer.Get())
+			{
+				const auto resolved = ResolveLayerAssetPath(*asset);
+				if (!resolved.empty() && std::filesystem::exists(resolved.parent_path(), ec))
+					return resolved.parent_path();
+			}
+		}
+		const auto assetsDir = Engine::PlatformPath::GetProjectRoot() / L"Assets";
+		if (std::filesystem::exists(assetsDir, ec)) return assetsDir;
+		return Engine::PlatformPath::GetProjectRoot();
+	}
+
+	std::string FormatLayerSlotLabel(uint32 index, const std::vector<Engine::TerrainLayerSlot>& layers)
+	{
+		if (index < layers.size())
+		{
+			if (const auto* asset = layers[index].Layer.Get())
+				return std::to_string(index + 1) + ": " + asset->GetDisplayName();
+		}
+		return LOCAL_FMT("TerrainEditor.LayerSlot", index + 1);
+	}
+
+	bool DrawLayerNameCombo(const char* comboId, uint32& layerIndex, const std::vector<Engine::TerrainLayerSlot>& layers)
+	{
+		if (layerIndex >= Engine::TerrainComponent::MaxLayers) layerIndex = 0;
+		const std::string preview = FormatLayerSlotLabel(layerIndex, layers);
+		bool changed = false;
+		if (ImGui::BeginCombo(comboId, preview.c_str()))
+		{
+			for (uint32 i = 0; i < Engine::TerrainComponent::MaxLayers; ++i)
+			{
+				const bool selected = (i == layerIndex);
+				const std::string itemLabel = FormatLayerSlotLabel(i, layers);
+				ImGui::PushID(static_cast<int>(i));
+				if (ImGui::Selectable(itemLabel.c_str(), selected))
+				{
+					layerIndex = i;
+					changed = true;
+				}
+				if (selected) ImGui::SetItemDefaultFocus();
+				ImGui::PopID();
+			}
+			ImGui::EndCombo();
+		}
+		return changed;
+	}
+}
+
+void TerrainEditor::DrawPalette(Engine::Scene& scene, Engine::Entity& targetEntity, Engine::TerrainComponent& terrain)
 {
 	if (m_Tool == ETerrainTool::Paint)
 	{
+		auto& registry = scene.GetRegistry();
+		const entt::entity targetHandle = targetEntity.GetEntityHandle();
+		const entt::entity landscapeEntity = Engine::TerrainUtility::FindOwningLandscape(registry, targetHandle);
+		auto* landscape = landscapeEntity != entt::null ? registry.try_get<Engine::LandscapeComponent>(landscapeEntity) : nullptr;
+		const auto& activeLayers = landscape ? landscape->Layers : terrain.Layers;
+
+		const auto assignLayerSlot = [&](uint32 slot, const Engine::Handle& handle, const char* historyKey)
+			{
+				if (slot >= Engine::TerrainComponent::MaxLayers) return;
+				const std::array targets{ landscape ? landscapeEntity : targetHandle };
+				SceneEditSnapshot before = SceneEditSnapshot::Capture(scene, targets);
+				auto& layers = landscape ? landscape->Layers : terrain.Layers;
+				if (layers.size() <= slot) layers.resize(slot + 1);
+				layers[slot].Layer = Engine::ResourceHandle<Engine::TerrainLayerAsset>(handle);
+				if (landscape)
+					Engine::TerrainUtility::SyncLandscapeTiles(registry);
+				else
+					terrain.IsDataDirty = true;
+				SceneEditSnapshot after = SceneEditSnapshot::Capture(scene, targets);
+				Application::Get().GetEditHistory().Record(std::move(before), std::move(after), LOCAL(historyKey));
+			};
+
 		// 레이어 팔레트: 8칸(4×2). 색 견본은 구분용 고정 색이며 레이어 텍스처는 TerrainLayer 에셋 단계에서 연결한다.
 		static constexpr ImVec4 swatches[Engine::TerrainComponent::MaxLayers] = {
 			{ 0.35f, 0.60f, 0.25f, 1.0f }, { 0.55f, 0.55f, 0.58f, 1.0f }, { 0.55f, 0.40f, 0.25f, 1.0f }, { 0.70f, 0.68f, 0.60f, 1.0f },
@@ -111,12 +306,14 @@ void TerrainEditor::DrawPalette(const Engine::TerrainComponent& terrain)
 		const float cellWidth = std::max(32.0f, (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x * 3.0f) / 4.0f);
 		const float cellHeight = std::max(44.0f, ImGui::GetFrameHeight() * 2.2f);
 		ImDrawList* drawList = ImGui::GetWindowDrawList();
+		bool openAssignPopup = false;
+
 		for (uint32 layer = 0; layer < Engine::TerrainComponent::MaxLayers; ++layer)
 		{
 			if (layer % 4 != 0) ImGui::SameLine();
 			ImGui::PushID(static_cast<int>(layer));
 			const bool selected = layer == m_PaintLayer;
-			const auto* asset = layer < terrain.Layers.size() ? terrain.Layers[layer].Layer.Get() : nullptr;
+			const auto* asset = layer < activeLayers.size() ? activeLayers[layer].Layer.Get() : nullptr;
 			const std::string label = asset ? asset->GetDisplayName() : LOCAL_FMT("TerrainEditor.LayerSlot", layer + 1);
 			const std::string actionId = "Terrain.Layer." + std::to_string(layer + 1);
 			const std::string tooltipText = LOCAL_FMT("TerrainEditor.LayerTooltip", layer + 1, ShortcutManager::Get().GetShortcutHint(actionId));
@@ -163,10 +360,135 @@ void TerrainEditor::DrawPalette(const Engine::TerrainComponent& terrain)
 				ImGui::PopStyleColor(2);
 				ImGui::PopStyleVar();
 			}
+
+			// R3: 더블클릭으로 레이어 편집기 열기
+			if (asset && ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
+				OpenLayerAssetInEditor(*asset);
+
+			// R3: 콘텐츠 브라우저에서 .bamterrainlayer 드래그앤드롭 할당
+			if (ImGui::BeginDragDropTarget())
+			{
+				if (const auto* payload = ImGui::AcceptDragDropPayload("CONTENT_BROWSER_ITEM"))
+				{
+					if (const auto droppedPath = DecodeInspectorResourcePath(payload->Data, payload->DataSize))
+					{
+						const std::filesystem::path fsPath(*droppedPath);
+						if (Engine::TerrainLayerAsset::IsTerrainLayerFile(fsPath))
+						{
+							const auto handle = Engine::ResourceManager::Get().LoadFile(*droppedPath);
+							if (handle.IsValid())
+								assignLayerSlot(layer, handle, "TerrainEditor.HistoryLayerAssign");
+						}
+						else
+						{
+							NotificationManager::Get().AddNotification(LOCAL("TerrainEditor.LayerPalette"),
+								LOCAL("TerrainEditor.LayerDropInvalid"), ELogLevel::Warn, 2.5f);
+						}
+					}
+				}
+				ImGui::EndDragDropTarget();
+			}
+
+			// R3: 우클릭 메뉴(할당·비우기·새 레이어 에셋·편집기에서 열기)
+			if (ImGui::BeginPopupContextItem("LayerSlotContext"))
+			{
+				if (ImGui::MenuItem(LOCAL_CSTR("TerrainEditor.LayerContextAssign")))
+				{
+					m_AssignPopupSlot = static_cast<int>(layer);
+					m_LayerSearchBuf[0] = '\0';
+					openAssignPopup = true;
+				}
+				if (ImGui::MenuItem(LOCAL_CSTR("TerrainEditor.LayerContextClear"), nullptr, false, asset != nullptr))
+					assignLayerSlot(layer, Engine::Handle{}, "TerrainEditor.HistoryLayerClear");
+				ImGui::Separator();
+				if (ImGui::MenuItem(LOCAL_CSTR("TerrainEditor.LayerContextNew")))
+				{
+					if (const auto created = AssetFactory::CreateTerrainLayerFile(FindNewLayerDirectory(activeLayers)))
+					{
+						Detail::InvalidatePickerAssetCatalog();
+						const auto handle = Engine::ResourceManager::Get().LoadFile(created->wstring());
+						if (handle.IsValid())
+							assignLayerSlot(layer, handle, "TerrainEditor.HistoryLayerAssign");
+						ImGuiManager::Get().RequestOpenResourceEditor(*created);
+					}
+				}
+				if (ImGui::MenuItem(LOCAL_CSTR("TerrainEditor.LayerContextOpen"), nullptr, false, asset != nullptr))
+					OpenLayerAssetInEditor(*asset);
+				ImGui::EndPopup();
+			}
+
 			ImGui::PopID();
 		}
-		// 선택한 레이어의 게임 속성 요약. 칸에 넣을 에셋은 인스펙터의 지형 컴포넌트 "레이어" 목록에서, 값은 지형 레이어 편집기에서 고친다.
-		const auto* selectedAsset = m_PaintLayer < terrain.Layers.size() ? terrain.Layers[m_PaintLayer].Layer.Get() : nullptr;
+
+		if (openAssignPopup)
+			ImGui::OpenPopup("TerrainLayerAssignPopup");
+
+		if (ImGui::BeginPopup("TerrainLayerAssignPopup"))
+		{
+			const uint32 targetSlot = (m_AssignPopupSlot >= 0 && m_AssignPopupSlot < static_cast<int>(Engine::TerrainComponent::MaxLayers))
+				? static_cast<uint32>(m_AssignPopupSlot) : 0u;
+			ImGui::TextUnformatted(LOCAL_CSTR("TerrainEditor.LayerAssignTitle"));
+			ImGui::Separator();
+			if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
+			ImGui::SetNextItemWidth(std::max(180.0f, ImGui::GetContentRegionAvail().x - ImGui::GetFrameHeight() - ImGui::GetStyle().ItemSpacing.x));
+			ImGui::InputTextWithHint("##LayerSearch", LOCAL_CSTR("TerrainEditor.LayerSearchHint"), m_LayerSearchBuf, sizeof(m_LayerSearchBuf));
+			if (ImGui::IsItemFocused() && ImGui::IsKeyPressed(ImGuiKey_Escape))
+				m_LayerSearchBuf[0] = '\0';
+			ImGui::SameLine();
+			if (EditorUI::IconButton("ClearLayerSearch", ICON_FA_XMARK, nullptr))
+				m_LayerSearchBuf[0] = '\0';
+
+			std::string query(m_LayerSearchBuf);
+			std::transform(query.begin(), query.end(), query.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+
+			if (ImGui::Selectable(LOCAL_CSTR("TerrainEditor.LayerContextClear")))
+			{
+				assignLayerSlot(targetSlot, Engine::Handle{}, "TerrainEditor.HistoryLayerClear");
+				ImGui::CloseCurrentPopup();
+			}
+			ImGui::Separator();
+
+			ImGui::BeginChild("##LayerAssignList", ImVec2(280.0f, 220.0f));
+			const auto& catalog = Detail::GetPickerAssetCatalog();
+			std::unordered_set<std::wstring> listedKeys;
+			for (const auto& entry : catalog.Files)
+			{
+				if (!Detail::IsResourceExtensionCompatible<Engine::TerrainLayerAsset>(entry.LowerFilename)) continue;
+				if (!query.empty() && entry.LowerFilename.find(query) == std::string::npos) continue;
+				const std::wstring keyPath = entry.Path.wstring();
+				listedKeys.insert(Engine::PlatformPath::Normalize(entry.Path).wstring());
+				if (ImGui::Selectable(entry.Filename.c_str()))
+				{
+					const auto handle = Engine::ResourceManager::Get().LoadFile(keyPath);
+					if (handle.IsValid())
+						assignLayerSlot(targetSlot, handle, "TerrainEditor.HistoryLayerAssign");
+					ImGui::CloseCurrentPopup();
+				}
+			}
+			auto& resourceManager = Engine::ResourceManager::Get();
+			for (const auto& snap : resourceManager.GetDebugSnapshot())
+			{
+				const auto handle = resourceManager.FindHandleByKey(snap.Key);
+				auto* loaded = dynamic_cast<Engine::TerrainLayerAsset*>(resourceManager.GetResource(handle));
+				if (!loaded) continue;
+				const auto resolved = Engine::PlatformPath::Normalize(ResolveLayerAssetPath(*loaded)).wstring();
+				if (!resolved.empty() && listedKeys.contains(resolved)) continue;
+				const std::string display = loaded->GetDisplayName();
+				std::string lowerDisplay = display;
+				std::transform(lowerDisplay.begin(), lowerDisplay.end(), lowerDisplay.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+				if (!query.empty() && lowerDisplay.find(query) == std::string::npos) continue;
+				if (ImGui::Selectable(display.c_str()))
+				{
+					assignLayerSlot(targetSlot, handle, "TerrainEditor.HistoryLayerAssign");
+					ImGui::CloseCurrentPopup();
+				}
+			}
+			ImGui::EndChild();
+			ImGui::EndPopup();
+		}
+
+		// 선택한 레이어의 게임 속성 요약
+		const auto* selectedAsset = m_PaintLayer < activeLayers.size() ? activeLayers[m_PaintLayer].Layer.Get() : nullptr;
 		ImGui::PushTextWrapPos(0.0f);
 		if (selectedAsset)
 		{
@@ -244,10 +566,17 @@ void TerrainEditor::Draw()
 
 		ImGui::Separator();
 
-		// 스컬프팅 On/Off 큰 버튼
+		if (!m_UserPresetsLoaded)
+		{
+			LoadUserPresets();
+			m_UserPresetsLoaded = true;
+		}
+
+		// 스컬프팅 On/Off 큰 버튼 (단축키 힌트 포함)
 		EditorUI::TextButtonOptions sculptBtnOpt;
 		sculptBtnOpt.FullWidth = true;
 		sculptBtnOpt.Height = ImGui::GetFrameHeight() * 1.25f;
+		sculptBtnOpt.ShortcutHint = ShortcutManager::Get().GetShortcutHint("Terrain.ToggleSculpt");
 		if (m_IsSculpting)
 		{
 			ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.2f, 0.7f, 0.3f, 1.0f));
@@ -259,275 +588,14 @@ void TerrainEditor::Draw()
 			if (EditorUI::TextButton("ToggleSculpt", "TerrainEditor.SculptOff", sculptBtnOpt)) m_IsSculpting = true;
 		}
 
-		// 도구: 조형 / 레이어 페인트 / 속성 페인트 (선택된 도구는 강조 색)
-		ImGui::Spacing();
-		ImGui::TextUnformatted(LOCAL_CSTR("TerrainEditor.Tool"));
-		const auto toolButton = [this](const char* id, ETerrainTool tool, const char* labelKey, bool sameLine)
-			{
-				EditorUI::TextButtonOptions opt;
-				opt.Active = (m_Tool == tool);
-				opt.SameLine = sameLine;
-				if (EditorUI::TextButton(id, labelKey, opt)) m_Tool = tool;
-			};
-		toolButton("ToolSculpt", ETerrainTool::Sculpt, "TerrainEditor.Sculpt", false);
-		toolButton("ToolPaint", ETerrainTool::Paint, "TerrainEditor.PaintTool", true);
-		toolButton("ToolAttribute", ETerrainTool::Attribute, "TerrainEditor.AttributeTool", true);
-		toolButton("ToolCopyPaste", ETerrainTool::CopyPaste, "TerrainEditor.CopyPasteTool", true);
+		const entt::entity targetHandle = m_TargetEntity->GetEntityHandle();
+		const entt::entity landscapeEntity = Engine::TerrainUtility::FindOwningLandscape(registry, targetHandle);
+		auto* landscapeComp = landscapeEntity != entt::null ? registry.try_get<Engine::LandscapeComponent>(landscapeEntity) : nullptr;
+		const auto& activeLayers = landscapeComp ? landscapeComp->Layers : terrainComp->Layers;
 
-		ImGui::Spacing();
-		if (m_Tool == ETerrainTool::Sculpt)
-		{
-			ImGui::TextUnformatted(LOCAL_CSTR("TerrainEditor.BrushMode"));
-			int modeInt = static_cast<int>(m_BrushParams.Mode);
-			ImGui::RadioButton(LOCAL_LABEL("TerrainEditor.Raise").c_str(), &modeInt, 0); ImGui::SameLine();
-			ImGui::RadioButton(LOCAL_LABEL("TerrainEditor.Lower").c_str(), &modeInt, 1);
-			ImGui::RadioButton(LOCAL_LABEL("TerrainEditor.Smooth").c_str(), &modeInt, 2); ImGui::SameLine();
-			ImGui::RadioButton(LOCAL_LABEL("TerrainEditor.Flatten").c_str(), &modeInt, 3);
-			ImGui::RadioButton(LOCAL_LABEL("TerrainEditor.Noise").c_str(), &modeInt, 4); ImGui::SameLine();
-			ImGui::RadioButton(LOCAL_LABEL("TerrainEditor.Terrace").c_str(), &modeInt, 5);
-			ImGui::RadioButton(LOCAL_LABEL("TerrainEditor.Ramp").c_str(), &modeInt, 6); ImGui::SameLine();
-			ImGui::RadioButton(LOCAL_LABEL("TerrainEditor.Erode").c_str(), &modeInt, 7);
-			ImGui::RadioButton(LOCAL_LABEL("TerrainEditor.Pinch").c_str(), &modeInt, 8); ImGui::SameLine();
-			ImGui::RadioButton(LOCAL_LABEL("TerrainEditor.Clay").c_str(), &modeInt, 9);
-			m_BrushParams.Mode = static_cast<Engine::ETerrainBrushMode>(modeInt);
-			ImGui::PushTextWrapPos(0.0f);
-			if (m_BrushParams.Mode == Engine::ETerrainBrushMode::Ramp)
-				ImGui::TextDisabled("%s", LOCAL_CSTR("TerrainEditor.RampHint"));
-			else
-				ImGui::TextDisabled("%s", LOCAL_CSTR("TerrainEditor.ModifierHint"));
-			ImGui::PopTextWrapPos();
-		}
-		else if (m_Tool == ETerrainTool::CopyPaste)
-		{
-			ImGui::PushTextWrapPos(0.0f);
-			ImGui::TextDisabled("%s", LOCAL_CSTR("TerrainEditor.CopyPasteHint"));
-			ImGui::PopTextWrapPos();
-			if (m_RegionStamp.IsValid())
-				ImGui::TextColored(ImVec4(0.6f, 0.9f, 0.6f, 1.0f), "%s", LOCAL_FMT("TerrainEditor.StampReady", m_RegionStamp.Width, m_RegionStamp.Height).c_str());
-			else
-				ImGui::TextDisabled("%s", LOCAL_CSTR("TerrainEditor.StampEmpty"));
-			ImGui::Checkbox(LOCAL_LABEL("TerrainEditor.PasteSplat").c_str(), &m_PasteSplat);
-			ImGui::SliderFloat(LOCAL_LABEL("TerrainEditor.PasteStrength").c_str(), &m_PasteStrength, 0.05f, 1.0f, "%.2f");
-		}
-		else
-		{
-			DrawPalette(*terrainComp);
-		}
-
-		ImGui::Spacing();
-		ImGui::Separator();
-
-		if (EditorUI::BeginPropertyTable("TerrainBrushFields", EditorUI::InspectorPropertyTableStyle()))
-		{
-			EditorUI::PropertyRow("TerrainEditor.Radius");
-			ImGui::SetNextItemWidth(-FLT_MIN);
-			ImGui::SliderFloat("##BrushRadius", &m_BrushParams.Radius, 1.0f, 100.0f, "%.1f m");
-			if (ImGui::IsItemHovered())
-				ImGui::SetTooltip("%s", LOCAL_FMT("TerrainEditor.RadiusTooltip", ShortcutManager::Get().GetShortcutHint("Terrain.Brush.Smaller"),
-					ShortcutManager::Get().GetShortcutHint("Terrain.Brush.Larger")).c_str());
-			if (m_Tool == ETerrainTool::Sculpt)
-			{
-				EditorUI::PropertyRow("TerrainEditor.Strength");
-				ImGui::SetNextItemWidth(-FLT_MIN);
-				ImGui::SliderFloat("##SculptStrength", &m_BrushParams.Strength, 0.1f, 50.0f, "%.1f");
-			}
-			else if (m_Tool == ETerrainTool::Paint)
-			{
-				EditorUI::PropertyRow("TerrainEditor.Strength");
-				ImGui::SetNextItemWidth(-FLT_MIN);
-				ImGui::SliderFloat("##PaintStrength", &m_PaintStrength, 0.05f, 5.0f, "%.2f");
-			}
-			if (m_Tool != ETerrainTool::Attribute)
-			{
-				EditorUI::PropertyRow("TerrainEditor.Falloff");
-				ImGui::SetNextItemWidth(-FLT_MIN);
-				ImGui::SliderFloat("##BrushFalloff", &m_BrushParams.Falloff, 0.0f, 1.0f, "%.2f");
-			}
-			if (m_Tool == ETerrainTool::Sculpt)
-			{
-				EditorUI::PropertyRow("TerrainEditor.FalloffCurve");
-				ImGui::SetNextItemWidth(-FLT_MIN);
-				int curveIdx = static_cast<int>(m_BrushParams.FalloffCurve);
-				const char* curveNames[4] = {
-					LOCAL_CSTR("TerrainEditor.CurveSmooth"), LOCAL_CSTR("TerrainEditor.CurveLinear"),
-					LOCAL_CSTR("TerrainEditor.CurveSpherical"), LOCAL_CSTR("TerrainEditor.CurveTip")
-				};
-				if (ImGui::Combo("##FalloffCurve", &curveIdx, curveNames, 4))
-					m_BrushParams.FalloffCurve = static_cast<Engine::ETerrainFalloffCurve>(curveIdx);
-			}
-			if (m_Tool == ETerrainTool::Sculpt || m_Tool == ETerrainTool::Paint)
-			{
-				EditorUI::PropertyRow("TerrainEditor.Symmetry");
-				ImGui::Checkbox("X##MirrorX", &m_BrushParams.MirrorX); ImGui::SameLine();
-				ImGui::Checkbox("Z##MirrorZ", &m_BrushParams.MirrorZ);
-			}
-
-			if (m_Tool == ETerrainTool::Sculpt && m_BrushParams.Mode == Engine::ETerrainBrushMode::Flatten)
-			{
-				const float maxHeight = terrainComp->MaxHeight;
-				EditorUI::PropertyRow("TerrainEditor.TargetHeight");
-				ImGui::SetNextItemWidth(-FLT_MIN);
-				ImGui::SliderFloat("##TargetHeight", &m_BrushParams.TargetHeight, 0.0f, maxHeight, "%.1f m");
-			}
-			else if (m_Tool == ETerrainTool::Sculpt && m_BrushParams.Mode == Engine::ETerrainBrushMode::Noise)
-			{
-				EditorUI::PropertyRow("TerrainEditor.NoiseScale");
-				ImGui::SetNextItemWidth(-FLT_MIN);
-				ImGui::SliderFloat("##NoiseScale", &m_BrushParams.NoiseScale, 0.005f, 1.0f, "%.3f");
-				EditorUI::PropertyRow("TerrainEditor.Seed");
-				ImGui::SetNextItemWidth(-FLT_MIN);
-				int seed = static_cast<int>(m_BrushParams.NoiseSeed);
-				if (ImGui::DragInt("##BrushNoiseSeed", &seed, 1.0f, 0, 1000000))
-					m_BrushParams.NoiseSeed = static_cast<uint32>(std::max(0, seed));
-			}
-			else if (m_Tool == ETerrainTool::Sculpt && m_BrushParams.Mode == Engine::ETerrainBrushMode::Terrace)
-			{
-				EditorUI::PropertyRow("TerrainEditor.TerraceSteps");
-				ImGui::SetNextItemWidth(-FLT_MIN);
-				ImGui::SliderFloat("##TerraceSteps", &m_BrushParams.TerraceSteps, 2.0f, 32.0f, "%.0f");
-			}
-			EditorUI::EndPropertyTable();
-		}
-
-		// L7-1: 알파 스탬프 & 스트로크 지터/스페이싱
-		if (m_Tool == ETerrainTool::Sculpt && ImGui::CollapsingHeader(LOCAL_LABEL("TerrainEditor.AlphaStampSection").c_str()))
-		{
-			const char* stampNames[6] = {
-				LOCAL_CSTR("TerrainEditor.StampNone"), LOCAL_CSTR("TerrainEditor.StampStar"),
-				LOCAL_CSTR("TerrainEditor.StampCrater"), LOCAL_CSTR("TerrainEditor.StampRidge"),
-				LOCAL_CSTR("TerrainEditor.StampSquare"), LOCAL_CSTR("TerrainEditor.StampCustom")
-			};
-			if (ImGui::Combo(LOCAL_LABEL("TerrainEditor.AlphaStampType").c_str(), &m_AlphaStampPreset, stampNames, 6))
-			{
-				if (m_AlphaStampPreset == 0)
-					m_BrushParams.AlphaStamp = nullptr;
-				else if (m_AlphaStampPreset >= 1 && m_AlphaStampPreset <= 4)
-				{
-					m_AlphaStamp = Engine::TerrainUtility::MakeBuiltinAlphaStamp(static_cast<uint32>(m_AlphaStampPreset), 64u);
-					m_BrushParams.AlphaStamp = &m_AlphaStamp;
-				}
-			}
-			if (EditorUI::TextButton("LoadAlphaStamp", "TerrainEditor.LoadAlphaStamp"))
-			{
-				std::wstring path;
-				const std::vector<FileDialogFilter> filters = {
-					{ Engine::Unicode::Utf8ToWide(LOCAL("TerrainEditor.HeightmapFiles")), L"*.png;*.jpg;*.jpeg;*.bmp;*.raw;*.r16" },
-					{ Engine::Unicode::Utf8ToWide(LOCAL("FileDialog.AllFiles")), L"*.*" }
-				};
-				if (FileDialogs::OpenFileDialog(path, filters, L"", EFileDialogContext::HeightmapOpen) &&
-					Engine::TerrainUtility::LoadAlphaStampFromFile(path, m_AlphaStamp))
-				{
-					m_AlphaStampPreset = 5;
-					m_BrushParams.AlphaStamp = &m_AlphaStamp;
-				}
-			}
-			ImGui::SliderFloat(LOCAL_LABEL("TerrainEditor.StampRotation").c_str(), &m_BrushParams.StampRotationDeg, 0.0f, 360.0f, "%.0f deg");
-			ImGui::Checkbox(LOCAL_LABEL("TerrainEditor.FollowStroke").c_str(), &m_BrushParams.FollowStrokeDirection);
-			ImGui::SliderFloat(LOCAL_LABEL("TerrainEditor.RotationJitter").c_str(), &m_BrushParams.RotationJitterDeg, 0.0f, 180.0f, "%.0f deg");
-			ImGui::SliderFloat(LOCAL_LABEL("TerrainEditor.ScaleJitter").c_str(), &m_BrushParams.ScaleJitter, 0.0f, 0.75f, "%.2f");
-			ImGui::SliderFloat(LOCAL_LABEL("TerrainEditor.BrushSpacing").c_str(), &m_BrushParams.Spacing, 0.0f, 1.5f, "%.2f");
-		}
-
-		// L7-4: 비파괴 편집 레이어 (Edit Layers)
-		if (ImGui::CollapsingHeader(LOCAL_LABEL("TerrainEditor.EditLayersSection").c_str()))
-		{
-			if (terrainComp->EditLayers.empty())
-			{
-				EditorUI::TextButtonOptions opt;
-				opt.FullWidth = true;
-				if (EditorUI::TextButton("InitEditLayers", "TerrainEditor.EnableEditLayers", opt))
-					Engine::TerrainUtility::InitializeEditLayers(*terrainComp);
-			}
-			else
-			{
-				for (int i = 0; i < static_cast<int>(terrainComp->EditLayers.size()); ++i)
-				{
-					auto& layer = terrainComp->EditLayers[static_cast<std::size_t>(i)];
-					ImGui::PushID(i);
-					bool changed = false;
-					if (ImGui::Checkbox("##Vis", &layer.Visible)) changed = true;
-					ImGui::SameLine();
-					if (ImGui::RadioButton(layer.Name.c_str(), terrainComp->ActiveEditLayerIndex == i))
-						terrainComp->ActiveEditLayerIndex = i;
-					ImGui::SameLine();
-					ImGui::SetNextItemWidth(90.0f);
-					if (ImGui::SliderFloat("##W", &layer.Weight, 0.0f, 2.0f, "%.2f")) changed = true;
-					if (changed) Engine::TerrainUtility::RecompositeEditLayers(*terrainComp);
-					ImGui::PopID();
-				}
-				if (EditorUI::TextButton("AddEditLayer", "TerrainEditor.AddEditLayer"))
-					Engine::TerrainUtility::AddEditLayer(*terrainComp, "Layer " + std::to_string(terrainComp->EditLayers.size() + 1));
-				EditorUI::TextButtonOptions bakeOpt;
-				bakeOpt.SameLine = true;
-				if (EditorUI::TextButton("BakeEditLayers", "TerrainEditor.BakeEditLayers", bakeOpt))
-					Engine::TerrainUtility::BakeEditLayers(*terrainComp);
-			}
-		}
-
-		// L7-4: 브러시 프리셋
-		if (ImGui::CollapsingHeader(LOCAL_LABEL("TerrainEditor.BrushPresetsSection").c_str()))
-		{
-			const char* presetKeys[5] = {
-				"TerrainEditor.BrushPresetSoftHill", "TerrainEditor.BrushPresetSharpRidge",
-				"TerrainEditor.BrushPresetMesa", "TerrainEditor.BrushPresetClay", "TerrainEditor.BrushPresetErode"
-			};
-			for (int i = 0; i < 5; ++i)
-			{
-				EditorUI::TextButtonOptions opt;
-				opt.SameLine = (i % 2 == 1);
-				if (EditorUI::TextButton(("BuiltinPreset" + std::to_string(i)).c_str(), presetKeys[i], opt))
-					ApplyBuiltinBrushPreset(i);
-			}
-			ImGui::Spacing();
-			if (EditorUI::TextButton("SaveUserPreset", "TerrainEditor.SaveBrushPreset"))
-			{
-				TerrainBrushPreset p{};
-				p.Name = "Preset " + std::to_string(m_UserPresets.size() + 1);
-				p.Brush = m_BrushParams;
-				p.Brush.AlphaStamp = nullptr;
-				p.Mask = m_PaintMask;
-				m_UserPresets.push_back(std::move(p));
-			}
-			for (std::size_t i = 0; i < m_UserPresets.size(); ++i)
-			{
-				ImGui::PushID(static_cast<int>(i));
-				if (ImGui::SmallButton(m_UserPresets[i].Name.c_str()))
-				{
-					m_BrushParams = m_UserPresets[i].Brush;
-					m_PaintMask = m_UserPresets[i].Mask;
-				}
-				ImGui::SameLine();
-				ImGui::PopID();
-			}
-			if (!m_UserPresets.empty()) ImGui::NewLine();
-		}
-
-		// L2-2: 레이어 페인트 자동 마스크 (높이·경사 범위)
-		if (m_Tool == ETerrainTool::Paint && ImGui::CollapsingHeader(LOCAL_LABEL("TerrainEditor.PaintMaskSection").c_str()))
-		{
-			ImGui::Checkbox(LOCAL_LABEL("TerrainEditor.UseHeightMask").c_str(), &m_PaintMask.UseHeightMask);
-			if (m_PaintMask.UseHeightMask)
-			{
-				ImGui::SliderFloat(LOCAL_LABEL("TerrainEditor.MinHeight").c_str(), &m_PaintMask.MinHeight, 0.0f, 1.0f, "%.2f");
-				ImGui::SliderFloat(LOCAL_LABEL("TerrainEditor.MaxHeight").c_str(), &m_PaintMask.MaxHeight, 0.0f, 1.0f, "%.2f");
-				if (m_PaintMask.MaxHeight < m_PaintMask.MinHeight) m_PaintMask.MaxHeight = m_PaintMask.MinHeight;
-			}
-			ImGui::Checkbox(LOCAL_LABEL("TerrainEditor.UseSlopeMask").c_str(), &m_PaintMask.UseSlopeMask);
-			if (m_PaintMask.UseSlopeMask)
-			{
-				ImGui::SliderFloat(LOCAL_LABEL("TerrainEditor.MinSlope").c_str(), &m_PaintMask.MinSlopeDeg, 0.0f, 90.0f, "%.0f deg");
-				ImGui::SliderFloat(LOCAL_LABEL("TerrainEditor.MaxSlope").c_str(), &m_PaintMask.MaxSlopeDeg, 0.0f, 90.0f, "%.0f deg");
-				if (m_PaintMask.MaxSlopeDeg < m_PaintMask.MinSlopeDeg) m_PaintMask.MaxSlopeDeg = m_PaintMask.MinSlopeDeg;
-			}
-		}
-		ImGui::Spacing();
-		ImGui::Separator();
-		ImGui::TextUnformatted(LOCAL_CSTR("TerrainEditor.HeightmapFile"));
-
-		// 가져오기·초기화는 높이 전체를 바꾸므로 스컬프트와 같은 장면 편집 이력으로 기록해 Ctrl+Z로 되돌린다.
 		const auto recordTerrainEdit = [&](const char* labelKey, const auto& edit)
 			{
-				const std::array targets{ m_TargetEntity->GetEntityHandle() };
+				const std::array targets{ targetHandle };
 				SceneEditSnapshot before = SceneEditSnapshot::Capture(*scene, targets);
 				if (!edit()) return false;
 				SceneEditSnapshot after = SceneEditSnapshot::Capture(*scene, targets);
@@ -538,83 +606,528 @@ void TerrainEditor::Draw()
 		EditorUI::TextButtonOptions fileActionOpt;
 		fileActionOpt.FullWidth = true;
 
-		// 높이맵 가져오기 (Import): 16비트 PNG·8비트 이미지·RAW(.raw/.r16, 리틀 엔디언 uint16)
-		if (EditorUI::TextButton("ImportHeightmap", "TerrainEditor.ImportHeightmap", fileActionOpt))
-		{
-			std::wstring openPath;
-			const std::vector<FileDialogFilter> filters = {
-				{ Engine::Unicode::Utf8ToWide(LOCAL("TerrainEditor.HeightmapFiles")), L"*.png;*.raw;*.r16;*.jpg;*.jpeg;*.bmp;*.tga" },
-				{ Engine::Unicode::Utf8ToWide(LOCAL("FileDialog.AllFiles")), L"*.*" }
+		const auto executeResetTerrain = [&]()
+			{
+				recordTerrainEdit("TerrainEditor.HistoryReset", [&]
+					{
+						std::fill(terrainComp->HeightData.begin(), terrainComp->HeightData.end(), 0.0f);
+						terrainComp->MarkHeightDirty();
+						terrainComp->IsDataDirty = true;
+						Engine::TerrainUtility::RebaseEditLayers(*terrainComp);
+						return true;
+					});
 			};
-			if (FileDialogs::OpenFileDialog(openPath, filters, L"", EFileDialogContext::HeightmapOpen))
-			{
-				const bool imported = recordTerrainEdit("TerrainEditor.HistoryImport",
-					[&] { return Engine::TerrainUtility::LoadHeightmapFromFile(*terrainComp, openPath); });
-				if (!imported)
-					NotificationManager::Get().AddNotification(LOCAL("TerrainEditor.HeightmapFile"),
-						LOCAL_FMT("TerrainEditor.ImportFailed", Engine::Unicode::WideToUtf8(std::filesystem::path(openPath).filename().wstring())), ELogLevel::Warn);
-			}
-		}
 
-		// 높이맵 내보내기 (Export): 16비트 PNG 또는 RAW. 확장자로 형식을 정한다.
-		if (EditorUI::TextButton("ExportHeightmap", "TerrainEditor.ExportHeightmap", fileActionOpt))
-		{
-			std::wstring savePath;
-			const std::vector<FileDialogFilter> filters = {
-				{ Engine::Unicode::Utf8ToWide(LOCAL("TerrainEditor.Png16Files")), L"*.png" },
-				{ Engine::Unicode::Utf8ToWide(LOCAL("TerrainEditor.RawFiles")), L"*.raw;*.r16" }
-			};
-			if (FileDialogs::SaveFileDialog(savePath, filters, L"Terrain_Heightmap", L"png", EFileDialogContext::HeightmapSave))
+		const auto executeGenerateWorldTiles = [&]()
 			{
-				const auto fileName = Engine::Unicode::WideToUtf8(std::filesystem::path(savePath).filename().wstring());
-				if (Engine::TerrainUtility::SaveHeightmapToFile(*terrainComp, savePath))
-					NotificationManager::Get().AddNotification(LOCAL("TerrainEditor.HeightmapFile"),
-						LOCAL_FMT("TerrainEditor.ExportDone", fileName), ELogLevel::Info, 3.0f);
-				else
-					NotificationManager::Get().AddNotification(LOCAL("TerrainEditor.HeightmapFile"),
-						LOCAL_FMT("TerrainEditor.ExportFailed", fileName), ELogLevel::Warn);
-			}
-		}
-
-		// 지형 평탄화 초기화 (Reset)
-		if (EditorUI::TextButton("ResetTerrain", "TerrainEditor.ResetTerrain", fileActionOpt))
-		{
-			recordTerrainEdit("TerrainEditor.HistoryReset", [&]
+				std::vector<entt::entity> allTerrainHandles;
+				for (auto h : registry.view<Engine::TerrainComponent>())
+					if (Engine::TerrainUtility::FindOwningLandscape(registry, h) == landscapeEntity) allTerrainHandles.push_back(h);
+				if (!allTerrainHandles.empty())
 				{
-					std::fill(terrainComp->HeightData.begin(), terrainComp->HeightData.end(), 0.0f);
-					terrainComp->MarkHeightDirty();
-					terrainComp->IsDataDirty = true;
-					return true;
-				});
-		}
-
-		ImGui::Spacing();
-		if (ImGui::CollapsingHeader(LOCAL_LABEL("TerrainEditor.Foliage").c_str()))
-		{
-			EditorUI::TextWrappedDisabled(LOCAL_CSTR("TerrainEditor.FoliageCardHint"));
-			const auto& registry = Engine::ReflectionRegistry::Get().GetRegistry();
-			const auto* type = registry.FindType<Engine::TerrainComponent>();
-			const auto* property = type ? type->FindProperty("FoliageLayers") : nullptr;
-			if (property)
-			{
-				Engine::TerrainComponent draft;
-				draft.FoliageLayers = terrainComp->FoliageLayers;
-				if (Editor::ReflectionPropertyDrawer::DrawValue(*property, reflection::ObjectView::From(draft), &registry))
-				{
-					recordTerrainEdit("TerrainEditor.HistoryFoliage", [&]
-						{
-							terrainComp->FoliageLayers = std::move(draft.FoliageLayers);
-							terrainComp->IsFoliageDirty = true;
-							return true;
-						});
+					SceneEditSnapshot before = SceneEditSnapshot::Capture(*scene, allTerrainHandles);
+					const auto recipe = Engine::TerrainUtility::MakeProceduralRecipePreset(static_cast<uint32>(m_RecipePreset), m_ProceduralParams.Seed);
+					const auto biomeRules = landscapeComp
+						? Engine::TerrainUtility::MakeDefaultBiomeRules(*landscapeComp)
+						: Engine::TerrainUtility::MakeDefaultBiomeRules(*terrainComp);
+					const uint32 count = Engine::TerrainUtility::GenerateWorldProceduralTiles(
+						registry, landscapeEntity, recipe, biomeRules, m_RecipeApplyAutoSplat);
+					if (count > 0u)
+					{
+						SceneEditSnapshot after = SceneEditSnapshot::Capture(*scene, allTerrainHandles);
+						Application::Get().GetEditHistory().Record(std::move(before), std::move(after), LOCAL("TerrainEditor.HistoryWorldProcedural"));
+					}
 				}
-			}
-		}
+			};
 
-		// L2-3: 절차적 지형 생성 (Undo 통합)
-		ImGui::Spacing();
-		if (ImGui::CollapsingHeader(LOCAL_LABEL("TerrainEditor.ProceduralSection").c_str()))
+		struct EditLayerTileState
 		{
+			entt::entity Entity = entt::null;
+			std::vector<Engine::f32> HeightData;
+			std::vector<Engine::f32> BaseHeightData;
+			std::vector<Engine::TerrainEditLayer> EditLayers;
+			int32 ActiveEditLayerIndex = -1;
+		};
+		std::vector<entt::entity> editTiles;
+		if (landscapeEntity != entt::null)
+		{
+			for (auto h : registry.view<Engine::TerrainComponent>())
+				if (Engine::TerrainUtility::FindOwningLandscape(registry, h) == landscapeEntity) editTiles.push_back(h);
+		}
+		else
+		{
+			editTiles.push_back(targetHandle);
+		}
+		const auto captureEditLayerStates = [&]() -> std::vector<EditLayerTileState>
+			{
+				std::vector<EditLayerTileState> states;
+				states.reserve(editTiles.size());
+				for (const entt::entity h : editTiles)
+				{
+					const auto& t = registry.get<Engine::TerrainComponent>(h);
+					states.push_back({ h, t.HeightData, t.BaseHeightData, t.EditLayers, t.ActiveEditLayerIndex });
+				}
+				return states;
+			};
+		const auto applyEditLayerStates = [scene](const std::vector<EditLayerTileState>& states) -> bool
+			{
+				if (SceneManager::Get().GetCurrentScene() != scene) return false;
+				auto& reg = scene->GetRegistry();
+				for (const auto& s : states)
+				{
+					auto* t = reg.valid(s.Entity) ? reg.try_get<Engine::TerrainComponent>(s.Entity) : nullptr;
+					if (!t) continue;
+					t->HeightData = s.HeightData;
+					t->BaseHeightData = s.BaseHeightData;
+					t->EditLayers = s.EditLayers;
+					t->ActiveEditLayerIndex = s.ActiveEditLayerIndex;
+					t->MarkHeightDirty();
+					t->IsDataDirty = true;
+				}
+				return true;
+			};
+		const auto recordEditLayerStates = [&](const char* labelKey, std::vector<EditLayerTileState> beforeStates)
+			{
+				auto afterStates = captureEditLayerStates();
+				Application::Get().GetEditHistory().Commands().Record(std::make_unique<CallbackEditorCommand>(
+					LOCAL(labelKey),
+					[applyEditLayerStates, afterStates = std::move(afterStates)]() { return applyEditLayerStates(afterStates); },
+					[applyEditLayerStates, beforeStates = std::move(beforeStates)]() { return applyEditLayerStates(beforeStates); }));
+			};
+		const auto executeBakeEditLayers = [&]()
+			{
+				auto before = captureEditLayerStates();
+				for (const entt::entity h : editTiles)
+					Engine::TerrainUtility::BakeEditLayers(registry.get<Engine::TerrainComponent>(h));
+				recordEditLayerStates("TerrainEditor.HistoryEditLayerBake", std::move(before));
+			};
+
+		ImGui::Spacing();
+		const auto tabFlags = [&](ETerrainEditorTab tab) -> ImGuiTabItemFlags
+			{
+				return (m_HasRequestedTab && m_RequestedTab == tab) ? ImGuiTabItemFlags_SetSelected : ImGuiTabItemFlags_None;
+			};
+		const auto tabTooltip = [&](const char* actionId)
+			{
+				if (ImGui::IsItemHovered())
+				{
+					const char* hint = ShortcutManager::Get().GetShortcutHint(actionId);
+					if (hint && hint[0] != '\0') ImGui::SetTooltip("%s", hint);
+				}
+			};
+
+		if (ImGui::BeginTabBar("TerrainEditorTabs"))
+		{
+			// ── 1. 관리 탭 (하이트맵 입출력 · 초기화 · 비파괴 편집 레이어) ──
+			if (ImGui::BeginTabItem(LOCAL_LABEL("TerrainEditor.TabManage").c_str(), nullptr, tabFlags(ETerrainEditorTab::Manage)))
+			{
+				m_ActiveTab = ETerrainEditorTab::Manage;
+				tabTooltip("Terrain.Tool.Manage");
+
+				ImGui::TextUnformatted(LOCAL_CSTR("TerrainEditor.HeightmapFile"));
+				if (EditorUI::TextButton("ImportHeightmap", "TerrainEditor.ImportHeightmap", fileActionOpt))
+				{
+					std::wstring openPath;
+					const std::vector<FileDialogFilter> filters = {
+						{ Engine::Unicode::Utf8ToWide(LOCAL("TerrainEditor.HeightmapFiles")), L"*.png;*.raw;*.r16;*.jpg;*.jpeg;*.bmp;*.tga" },
+						{ Engine::Unicode::Utf8ToWide(LOCAL("FileDialog.AllFiles")), L"*.*" }
+					};
+					if (FileDialogs::OpenFileDialog(openPath, filters, L"", EFileDialogContext::HeightmapOpen))
+					{
+						const bool imported = recordTerrainEdit("TerrainEditor.HistoryImport",
+							[&] { return Engine::TerrainUtility::LoadHeightmapFromFile(*terrainComp, openPath); });
+						if (!imported)
+							NotificationManager::Get().AddNotification(LOCAL("TerrainEditor.HeightmapFile"),
+								LOCAL_FMT("TerrainEditor.ImportFailed", Engine::Unicode::WideToUtf8(std::filesystem::path(openPath).filename().wstring())), ELogLevel::Warn);
+					}
+				}
+				if (EditorUI::TextButton("ExportHeightmap", "TerrainEditor.ExportHeightmap", fileActionOpt))
+				{
+					std::wstring savePath;
+					const std::vector<FileDialogFilter> filters = {
+						{ Engine::Unicode::Utf8ToWide(LOCAL("TerrainEditor.Png16Files")), L"*.png" },
+						{ Engine::Unicode::Utf8ToWide(LOCAL("TerrainEditor.RawFiles")), L"*.raw;*.r16" }
+					};
+					if (FileDialogs::SaveFileDialog(savePath, filters, L"Terrain_Heightmap", L"png", EFileDialogContext::HeightmapSave))
+					{
+						const auto fileName = Engine::Unicode::WideToUtf8(std::filesystem::path(savePath).filename().wstring());
+						if (Engine::TerrainUtility::SaveHeightmapToFile(*terrainComp, savePath))
+							NotificationManager::Get().AddNotification(LOCAL("TerrainEditor.HeightmapFile"),
+								LOCAL_FMT("TerrainEditor.ExportDone", fileName), ELogLevel::Info, 3.0f);
+						else
+							NotificationManager::Get().AddNotification(LOCAL("TerrainEditor.HeightmapFile"),
+								LOCAL_FMT("TerrainEditor.ExportFailed", fileName), ELogLevel::Warn);
+					}
+				}
+				EditorUI::TextButtonOptions resetOpt = fileActionOpt;
+				resetOpt.Style = EditorUI::EButtonStyle::Danger;
+				if (EditorUI::TextButton("ResetTerrain", "TerrainEditor.ResetTerrain", resetOpt))
+				{
+					m_PendingDestructiveAction = EDestructiveTerrainAction::ResetTerrain;
+					m_OpenDestructiveModal = true;
+				}
+
+				ImGui::Spacing();
+				ImGui::Separator();
+				ImGui::TextUnformatted(LOCAL_CSTR("TerrainEditor.EditLayersSection"));
+				static std::vector<EditLayerTileState> s_EditLayerSliderBefore;
+				if (terrainComp->EditLayers.empty())
+				{
+					EditorUI::TextButtonOptions opt;
+					opt.FullWidth = true;
+					if (EditorUI::TextButton("InitEditLayers", "TerrainEditor.EnableEditLayers", opt))
+					{
+						auto before = captureEditLayerStates();
+						for (const entt::entity h : editTiles)
+							Engine::TerrainUtility::InitializeEditLayers(registry.get<Engine::TerrainComponent>(h));
+						recordEditLayerStates("TerrainEditor.HistoryEditLayerInit", std::move(before));
+					}
+				}
+				else
+				{
+					for (int i = 0; i < static_cast<int>(terrainComp->EditLayers.size()); ++i)
+					{
+						auto& layer = terrainComp->EditLayers[static_cast<std::size_t>(i)];
+						ImGui::PushID(i);
+						bool visibleVal = layer.Visible;
+						if (ImGui::Checkbox("##Vis", &visibleVal))
+						{
+							auto before = captureEditLayerStates();
+							for (const entt::entity h : editTiles)
+							{
+								auto& t = registry.get<Engine::TerrainComponent>(h);
+								if (static_cast<std::size_t>(i) < t.EditLayers.size()) t.EditLayers[static_cast<std::size_t>(i)].Visible = visibleVal;
+								Engine::TerrainUtility::RecompositeEditLayers(t);
+							}
+							recordEditLayerStates("TerrainEditor.HistoryEditLayerEdit", std::move(before));
+						}
+						ImGui::SameLine();
+						if (ImGui::RadioButton(layer.Name.c_str(), terrainComp->ActiveEditLayerIndex == i))
+						{
+							auto before = captureEditLayerStates();
+							for (const entt::entity h : editTiles)
+								registry.get<Engine::TerrainComponent>(h).ActiveEditLayerIndex = i;
+							recordEditLayerStates("TerrainEditor.HistoryEditLayerEdit", std::move(before));
+						}
+						ImGui::SameLine();
+						ImGui::SetNextItemWidth(90.0f);
+						float weightVal = layer.Weight;
+						const bool weightChanged = ImGui::SliderFloat("##W", &weightVal, 0.0f, 2.0f, "%.2f");
+						if (ImGui::IsItemActivated())
+							s_EditLayerSliderBefore = captureEditLayerStates();
+						if (weightChanged)
+						{
+							for (const entt::entity h : editTiles)
+							{
+								auto& t = registry.get<Engine::TerrainComponent>(h);
+								if (static_cast<std::size_t>(i) < t.EditLayers.size()) t.EditLayers[static_cast<std::size_t>(i)].Weight = weightVal;
+								Engine::TerrainUtility::RecompositeEditLayers(t);
+							}
+						}
+						if (ImGui::IsItemDeactivatedAfterEdit() && !s_EditLayerSliderBefore.empty())
+						{
+							recordEditLayerStates("TerrainEditor.HistoryEditLayerEdit", std::move(s_EditLayerSliderBefore));
+							s_EditLayerSliderBefore.clear();
+						}
+						ImGui::PopID();
+					}
+					if (EditorUI::TextButton("AddEditLayer", "TerrainEditor.AddEditLayer"))
+					{
+						auto before = captureEditLayerStates();
+						const std::string newName = LOCAL_FMT("TerrainEditor.DefaultEditLayerName", terrainComp->EditLayers.size() + 1);
+						for (const entt::entity h : editTiles)
+							Engine::TerrainUtility::AddEditLayer(registry.get<Engine::TerrainComponent>(h), newName);
+						recordEditLayerStates("TerrainEditor.HistoryEditLayerAdd", std::move(before));
+					}
+					EditorUI::TextButtonOptions bakeOpt;
+					bakeOpt.SameLine = true;
+					bakeOpt.Style = EditorUI::EButtonStyle::Danger;
+					if (EditorUI::TextButton("BakeEditLayers", "TerrainEditor.BakeEditLayers", bakeOpt))
+					{
+						m_PendingDestructiveAction = EDestructiveTerrainAction::BakeEditLayers;
+						m_OpenDestructiveModal = true;
+					}
+				}
+				ImGui::EndTabItem();
+			}
+			else tabTooltip("Terrain.Tool.Manage");
+
+			// ── 2. 조형 탭 (높이 브러시 · 복사/붙여넣기 · 알파 스탬프 · 프리셋) ──
+			if (ImGui::BeginTabItem(LOCAL_LABEL("TerrainEditor.TabSculpt").c_str(), nullptr, tabFlags(ETerrainEditorTab::Sculpt)))
+			{
+				m_ActiveTab = ETerrainEditorTab::Sculpt;
+				tabTooltip("Terrain.Tool.Sculpt");
+				if (m_Tool != ETerrainTool::Sculpt && m_Tool != ETerrainTool::CopyPaste)
+					m_Tool = ETerrainTool::Sculpt;
+
+				const auto subToolBtn = [this](const char* id, ETerrainTool tool, const char* labelKey, const char* actionId, bool sameLine)
+					{
+						EditorUI::TextButtonOptions opt;
+						opt.Active = (m_Tool == tool);
+						opt.SameLine = sameLine;
+						opt.ShortcutHint = ShortcutManager::Get().GetShortcutHint(actionId);
+						if (EditorUI::TextButton(id, labelKey, opt)) m_Tool = tool;
+					};
+				subToolBtn("ToolSculpt", ETerrainTool::Sculpt, "TerrainEditor.Sculpt", "Terrain.Tool.Sculpt", false);
+				subToolBtn("ToolCopyPaste", ETerrainTool::CopyPaste, "TerrainEditor.CopyPasteTool", "Terrain.Tool.CopyPaste", true);
+				ImGui::Spacing();
+
+				if (m_Tool == ETerrainTool::Sculpt)
+				{
+					ImGui::TextUnformatted(LOCAL_CSTR("TerrainEditor.BrushMode"));
+					int modeInt = static_cast<int>(m_BrushParams.Mode);
+					ImGui::RadioButton(LOCAL_LABEL("TerrainEditor.Raise").c_str(), &modeInt, 0); ImGui::SameLine();
+					ImGui::RadioButton(LOCAL_LABEL("TerrainEditor.Lower").c_str(), &modeInt, 1);
+					ImGui::RadioButton(LOCAL_LABEL("TerrainEditor.Smooth").c_str(), &modeInt, 2); ImGui::SameLine();
+					ImGui::RadioButton(LOCAL_LABEL("TerrainEditor.Flatten").c_str(), &modeInt, 3);
+					ImGui::RadioButton(LOCAL_LABEL("TerrainEditor.Noise").c_str(), &modeInt, 4); ImGui::SameLine();
+					ImGui::RadioButton(LOCAL_LABEL("TerrainEditor.Terrace").c_str(), &modeInt, 5);
+					ImGui::RadioButton(LOCAL_LABEL("TerrainEditor.Ramp").c_str(), &modeInt, 6); ImGui::SameLine();
+					ImGui::RadioButton(LOCAL_LABEL("TerrainEditor.Erode").c_str(), &modeInt, 7);
+					ImGui::RadioButton(LOCAL_LABEL("TerrainEditor.Pinch").c_str(), &modeInt, 8); ImGui::SameLine();
+					ImGui::RadioButton(LOCAL_LABEL("TerrainEditor.Clay").c_str(), &modeInt, 9);
+					m_BrushParams.Mode = static_cast<Engine::ETerrainBrushMode>(modeInt);
+					ImGui::PushTextWrapPos(0.0f);
+					if (m_BrushParams.Mode == Engine::ETerrainBrushMode::Ramp)
+						ImGui::TextDisabled("%s", LOCAL_CSTR("TerrainEditor.RampHint"));
+					else
+						ImGui::TextDisabled("%s", LOCAL_CSTR("TerrainEditor.ModifierHint"));
+					ImGui::PopTextWrapPos();
+				}
+				else
+				{
+					ImGui::PushTextWrapPos(0.0f);
+					ImGui::TextDisabled("%s", LOCAL_CSTR("TerrainEditor.CopyPasteHint"));
+					ImGui::PopTextWrapPos();
+					if (m_RegionStamp.IsValid())
+						ImGui::TextColored(ImVec4(0.6f, 0.9f, 0.6f, 1.0f), "%s", LOCAL_FMT("TerrainEditor.StampReady", m_RegionStamp.Width, m_RegionStamp.Height).c_str());
+					else
+						ImGui::TextDisabled("%s", LOCAL_CSTR("TerrainEditor.StampEmpty"));
+					ImGui::Checkbox(LOCAL_LABEL("TerrainEditor.PasteSplat").c_str(), &m_PasteSplat);
+					ImGui::SliderFloat(LOCAL_LABEL("TerrainEditor.PasteStrength").c_str(), &m_PasteStrength, 0.05f, 1.0f, "%.2f");
+				}
+
+				ImGui::Spacing();
+				ImGui::Separator();
+				if (EditorUI::BeginPropertyTable("TerrainSculptFields", EditorUI::InspectorPropertyTableStyle()))
+				{
+					EditorUI::PropertyRow("TerrainEditor.Radius");
+					ImGui::SetNextItemWidth(-FLT_MIN);
+					ImGui::SliderFloat("##BrushRadius", &m_BrushParams.Radius, 1.0f, 100.0f, "%.1f m");
+					if (ImGui::IsItemHovered())
+						ImGui::SetTooltip("%s", LOCAL_FMT("TerrainEditor.RadiusTooltip", ShortcutManager::Get().GetShortcutHint("Terrain.Brush.Smaller"),
+							ShortcutManager::Get().GetShortcutHint("Terrain.Brush.Larger")).c_str());
+					if (m_Tool == ETerrainTool::Sculpt)
+					{
+						EditorUI::PropertyRow("TerrainEditor.Strength");
+						ImGui::SetNextItemWidth(-FLT_MIN);
+						ImGui::SliderFloat("##SculptStrength", &m_BrushParams.Strength, 0.1f, 50.0f, "%.1f");
+					}
+					EditorUI::PropertyRow("TerrainEditor.Falloff");
+					ImGui::SetNextItemWidth(-FLT_MIN);
+					ImGui::SliderFloat("##BrushFalloff", &m_BrushParams.Falloff, 0.0f, 1.0f, "%.2f");
+					if (m_Tool == ETerrainTool::Sculpt)
+					{
+						EditorUI::PropertyRow("TerrainEditor.FalloffCurve");
+						ImGui::SetNextItemWidth(-FLT_MIN);
+						int curveIdx = static_cast<int>(m_BrushParams.FalloffCurve);
+						const char* curveNames[4] = {
+							LOCAL_CSTR("TerrainEditor.CurveSmooth"), LOCAL_CSTR("TerrainEditor.CurveLinear"),
+							LOCAL_CSTR("TerrainEditor.CurveSpherical"), LOCAL_CSTR("TerrainEditor.CurveTip")
+						};
+						if (ImGui::Combo("##FalloffCurve", &curveIdx, curveNames, 4))
+							m_BrushParams.FalloffCurve = static_cast<Engine::ETerrainFalloffCurve>(curveIdx);
+						EditorUI::PropertyRow("TerrainEditor.Symmetry");
+						ImGui::Checkbox("X##MirrorX", &m_BrushParams.MirrorX); ImGui::SameLine();
+						ImGui::Checkbox("Z##MirrorZ", &m_BrushParams.MirrorZ);
+						if (m_BrushParams.Mode == Engine::ETerrainBrushMode::Flatten)
+						{
+							EditorUI::PropertyRow("TerrainEditor.TargetHeight");
+							ImGui::SetNextItemWidth(-FLT_MIN);
+							ImGui::SliderFloat("##TargetHeight", &m_BrushParams.TargetHeight, 0.0f, terrainComp->MaxHeight, "%.1f m");
+						}
+						else if (m_BrushParams.Mode == Engine::ETerrainBrushMode::Noise)
+						{
+							EditorUI::PropertyRow("TerrainEditor.NoiseScale");
+							ImGui::SetNextItemWidth(-FLT_MIN);
+							ImGui::SliderFloat("##NoiseScale", &m_BrushParams.NoiseScale, 0.005f, 1.0f, "%.3f");
+							EditorUI::PropertyRow("TerrainEditor.Seed");
+							ImGui::SetNextItemWidth(-FLT_MIN);
+							int seed = static_cast<int>(m_BrushParams.NoiseSeed);
+							if (ImGui::DragInt("##BrushNoiseSeed", &seed, 1.0f, 0, 1000000))
+								m_BrushParams.NoiseSeed = static_cast<uint32>(std::max(0, seed));
+						}
+						else if (m_BrushParams.Mode == Engine::ETerrainBrushMode::Terrace)
+						{
+							EditorUI::PropertyRow("TerrainEditor.TerraceSteps");
+							ImGui::SetNextItemWidth(-FLT_MIN);
+							ImGui::SliderFloat("##TerraceSteps", &m_BrushParams.TerraceSteps, 2.0f, 32.0f, "%.0f");
+						}
+					}
+					EditorUI::EndPropertyTable();
+				}
+
+				if (m_Tool == ETerrainTool::Sculpt && ImGui::CollapsingHeader(LOCAL_LABEL("TerrainEditor.AlphaStampSection").c_str()))
+				{
+					const char* stampNames[6] = {
+						LOCAL_CSTR("TerrainEditor.StampNone"), LOCAL_CSTR("TerrainEditor.StampStar"),
+						LOCAL_CSTR("TerrainEditor.StampCrater"), LOCAL_CSTR("TerrainEditor.StampRidge"),
+						LOCAL_CSTR("TerrainEditor.StampSquare"), LOCAL_CSTR("TerrainEditor.StampCustom")
+					};
+					if (ImGui::Combo(LOCAL_LABEL("TerrainEditor.AlphaStampType").c_str(), &m_AlphaStampPreset, stampNames, 6))
+					{
+						if (m_AlphaStampPreset == 0)
+							m_BrushParams.AlphaStamp = nullptr;
+						else if (m_AlphaStampPreset >= 1 && m_AlphaStampPreset <= 4)
+						{
+							m_AlphaStamp = Engine::TerrainUtility::MakeBuiltinAlphaStamp(static_cast<uint32>(m_AlphaStampPreset), 64u);
+							m_BrushParams.AlphaStamp = &m_AlphaStamp;
+						}
+					}
+					if (EditorUI::TextButton("LoadAlphaStamp", "TerrainEditor.LoadAlphaStamp"))
+					{
+						std::wstring path;
+						const std::vector<FileDialogFilter> filters = {
+							{ Engine::Unicode::Utf8ToWide(LOCAL("TerrainEditor.HeightmapFiles")), L"*.png;*.jpg;*.jpeg;*.bmp;*.raw;*.r16" },
+							{ Engine::Unicode::Utf8ToWide(LOCAL("FileDialog.AllFiles")), L"*.*" }
+						};
+						if (FileDialogs::OpenFileDialog(path, filters, L"", EFileDialogContext::HeightmapOpen) &&
+							Engine::TerrainUtility::LoadAlphaStampFromFile(path, m_AlphaStamp))
+						{
+							m_AlphaStampPreset = 5;
+							m_BrushParams.AlphaStamp = &m_AlphaStamp;
+						}
+					}
+					ImGui::SliderFloat(LOCAL_LABEL("TerrainEditor.StampRotation").c_str(), &m_BrushParams.StampRotationDeg, 0.0f, 360.0f, "%.0f deg");
+					ImGui::Checkbox(LOCAL_LABEL("TerrainEditor.FollowStroke").c_str(), &m_BrushParams.FollowStrokeDirection);
+					ImGui::SliderFloat(LOCAL_LABEL("TerrainEditor.RotationJitter").c_str(), &m_BrushParams.RotationJitterDeg, 0.0f, 180.0f, "%.0f deg");
+					ImGui::SliderFloat(LOCAL_LABEL("TerrainEditor.ScaleJitter").c_str(), &m_BrushParams.ScaleJitter, 0.0f, 0.75f, "%.2f");
+					ImGui::SliderFloat(LOCAL_LABEL("TerrainEditor.BrushSpacing").c_str(), &m_BrushParams.Spacing, 0.0f, 1.5f, "%.2f");
+				}
+
+				if (ImGui::CollapsingHeader(LOCAL_LABEL("TerrainEditor.BrushPresetsSection").c_str()))
+				{
+					const char* presetKeys[5] = {
+						"TerrainEditor.BrushPresetSoftHill", "TerrainEditor.BrushPresetSharpRidge",
+						"TerrainEditor.BrushPresetMesa", "TerrainEditor.BrushPresetClay", "TerrainEditor.BrushPresetErode"
+					};
+					for (int i = 0; i < 5; ++i)
+					{
+						EditorUI::TextButtonOptions opt;
+						opt.SameLine = (i % 2 == 1);
+						if (EditorUI::TextButton(("BuiltinPreset" + std::to_string(i)).c_str(), presetKeys[i], opt))
+							ApplyBuiltinBrushPreset(i);
+					}
+					ImGui::Spacing();
+					ImGui::SetNextItemWidth(std::max(120.0f, ImGui::GetContentRegionAvail().x - 130.0f));
+					ImGui::InputTextWithHint("##PresetName", LOCAL_CSTR("TerrainEditor.PresetNameHint"), m_PresetNameBuf, sizeof(m_PresetNameBuf));
+					ImGui::SameLine();
+					if (EditorUI::TextButton("SaveUserPreset", "TerrainEditor.SaveBrushPreset"))
+					{
+						TerrainBrushPreset p{};
+						p.Name = m_PresetNameBuf[0] != '\0' ? std::string(m_PresetNameBuf)
+							: LOCAL_FMT("TerrainEditor.DefaultPresetName", m_UserPresets.size() + 1);
+						p.Brush = m_BrushParams;
+						p.Brush.AlphaStamp = nullptr;
+						p.Mask = m_PaintMask;
+						m_UserPresets.push_back(std::move(p));
+						m_PresetNameBuf[0] = '\0';
+						SaveUserPresets();
+					}
+					int removePresetIdx = -1;
+					for (std::size_t i = 0; i < m_UserPresets.size(); ++i)
+					{
+						ImGui::PushID(static_cast<int>(i));
+						if (ImGui::SmallButton(m_UserPresets[i].Name.c_str()))
+						{
+							m_BrushParams = m_UserPresets[i].Brush;
+							m_PaintMask = m_UserPresets[i].Mask;
+						}
+						ImGui::SameLine();
+						if (EditorUI::SmallIconButton("DelPreset", ICON_FA_XMARK, "TerrainEditor.DeletePreset"))
+							removePresetIdx = static_cast<int>(i);
+						ImGui::PopID();
+					}
+					if (removePresetIdx >= 0)
+					{
+						m_UserPresets.erase(m_UserPresets.begin() + removePresetIdx);
+						SaveUserPresets();
+					}
+				}
+				ImGui::EndTabItem();
+			}
+			else tabTooltip("Terrain.Tool.Sculpt");
+
+			// ── 3. 페인트 탭 (레이어 페인트 · 속성 페인트 · 마스크) ──
+			if (ImGui::BeginTabItem(LOCAL_LABEL("TerrainEditor.TabPaint").c_str(), nullptr, tabFlags(ETerrainEditorTab::Paint)))
+			{
+				m_ActiveTab = ETerrainEditorTab::Paint;
+				tabTooltip("Terrain.Tool.Paint");
+				if (m_Tool != ETerrainTool::Paint && m_Tool != ETerrainTool::Attribute)
+					m_Tool = ETerrainTool::Paint;
+
+				const auto subPaintBtn = [this](const char* id, ETerrainTool tool, const char* labelKey, const char* actionId, bool sameLine)
+					{
+						EditorUI::TextButtonOptions opt;
+						opt.Active = (m_Tool == tool);
+						opt.SameLine = sameLine;
+						opt.ShortcutHint = ShortcutManager::Get().GetShortcutHint(actionId);
+						if (EditorUI::TextButton(id, labelKey, opt)) m_Tool = tool;
+					};
+				subPaintBtn("ToolPaint", ETerrainTool::Paint, "TerrainEditor.PaintTool", "Terrain.Tool.Paint", false);
+				subPaintBtn("ToolAttribute", ETerrainTool::Attribute, "TerrainEditor.AttributeTool", "Terrain.Tool.Attribute", true);
+				ImGui::Spacing();
+
+				DrawPalette(*scene, *m_TargetEntity, *terrainComp);
+				ImGui::Spacing();
+				ImGui::Separator();
+
+				if (EditorUI::BeginPropertyTable("TerrainPaintFields", EditorUI::InspectorPropertyTableStyle()))
+				{
+					EditorUI::PropertyRow("TerrainEditor.Radius");
+					ImGui::SetNextItemWidth(-FLT_MIN);
+					ImGui::SliderFloat("##PaintRadius", &m_BrushParams.Radius, 1.0f, 100.0f, "%.1f m");
+					if (m_Tool == ETerrainTool::Paint)
+					{
+						EditorUI::PropertyRow("TerrainEditor.Strength");
+						ImGui::SetNextItemWidth(-FLT_MIN);
+						ImGui::SliderFloat("##PaintStrength", &m_PaintStrength, 0.05f, 5.0f, "%.2f");
+						EditorUI::PropertyRow("TerrainEditor.Falloff");
+						ImGui::SetNextItemWidth(-FLT_MIN);
+						ImGui::SliderFloat("##PaintFalloff", &m_BrushParams.Falloff, 0.0f, 1.0f, "%.2f");
+						EditorUI::PropertyRow("TerrainEditor.Symmetry");
+						ImGui::Checkbox("X##PaintMirrorX", &m_BrushParams.MirrorX); ImGui::SameLine();
+						ImGui::Checkbox("Z##PaintMirrorZ", &m_BrushParams.MirrorZ);
+					}
+					EditorUI::EndPropertyTable();
+				}
+
+				if (m_Tool == ETerrainTool::Paint && ImGui::CollapsingHeader(LOCAL_LABEL("TerrainEditor.PaintMaskSection").c_str()))
+				{
+					ImGui::Checkbox(LOCAL_LABEL("TerrainEditor.UseHeightMask").c_str(), &m_PaintMask.UseHeightMask);
+					if (m_PaintMask.UseHeightMask)
+					{
+						ImGui::SliderFloat(LOCAL_LABEL("TerrainEditor.MinHeight").c_str(), &m_PaintMask.MinHeight, 0.0f, 1.0f, "%.2f");
+						ImGui::SliderFloat(LOCAL_LABEL("TerrainEditor.MaxHeight").c_str(), &m_PaintMask.MaxHeight, 0.0f, 1.0f, "%.2f");
+						if (m_PaintMask.MaxHeight < m_PaintMask.MinHeight) m_PaintMask.MaxHeight = m_PaintMask.MinHeight;
+					}
+					ImGui::Checkbox(LOCAL_LABEL("TerrainEditor.UseSlopeMask").c_str(), &m_PaintMask.UseSlopeMask);
+					if (m_PaintMask.UseSlopeMask)
+					{
+						ImGui::SliderFloat(LOCAL_LABEL("TerrainEditor.MinSlope").c_str(), &m_PaintMask.MinSlopeDeg, 0.0f, 90.0f, "%.0f deg");
+						ImGui::SliderFloat(LOCAL_LABEL("TerrainEditor.MaxSlope").c_str(), &m_PaintMask.MaxSlopeDeg, 0.0f, 90.0f, "%.0f deg");
+						if (m_PaintMask.MaxSlopeDeg < m_PaintMask.MinSlopeDeg) m_PaintMask.MaxSlopeDeg = m_PaintMask.MinSlopeDeg;
+					}
+				}
+				ImGui::EndTabItem();
+			}
+			else tabTooltip("Terrain.Tool.Paint");
+
+			// ── 4. 생성 탭 (절차 생성 · 레시피 · 바이옴 · 침식) ──
+			if (ImGui::BeginTabItem(LOCAL_LABEL("TerrainEditor.TabGenerate").c_str(), nullptr, tabFlags(ETerrainEditorTab::Generate)))
+			{
+				m_ActiveTab = ETerrainEditorTab::Generate;
+				tabTooltip("Terrain.Tool.Generate");
 			if (EditorUI::BeginPropertyTable("TerrainProceduralFields", EditorUI::InspectorPropertyTableStyle()))
 			{
 				EditorUI::PropertyRow("TerrainEditor.NoiseType");
@@ -654,10 +1167,33 @@ void TerrainEditor::Draw()
 			}
 			if (EditorUI::TextButton("GenerateProcedural", "TerrainEditor.GenerateProcedural", fileActionOpt))
 			{
-				recordTerrainEdit("TerrainEditor.HistoryProcedural", [&]
+				if (landscapeEntity != entt::null)
+				{
+					std::vector<entt::entity> allTiles;
+					for (auto h : registry.view<Engine::TerrainComponent>())
+						if (Engine::TerrainUtility::FindOwningLandscape(registry, h) == landscapeEntity) allTiles.push_back(h);
+					if (!allTiles.empty())
 					{
-						return Engine::TerrainUtility::GenerateProceduralHeightmap(*terrainComp, m_ProceduralParams);
-					});
+						SceneEditSnapshot before = SceneEditSnapshot::Capture(*scene, allTiles);
+						bool anyGenerated = false;
+						for (const entt::entity h : allTiles)
+							anyGenerated |= Engine::TerrainUtility::GenerateProceduralHeightmap(registry.get<Engine::TerrainComponent>(h), m_ProceduralParams);
+						if (anyGenerated)
+						{
+							for (const entt::entity h : allTiles)
+								Engine::TerrainUtility::SyncSceneTerrainSeams(registry, h);
+							SceneEditSnapshot after = SceneEditSnapshot::Capture(*scene, allTiles);
+							Application::Get().GetEditHistory().Record(std::move(before), std::move(after), LOCAL("TerrainEditor.HistoryProcedural"));
+						}
+					}
+				}
+				else
+				{
+					recordTerrainEdit("TerrainEditor.HistoryProcedural", [&]
+						{
+							return Engine::TerrainUtility::GenerateProceduralHeightmap(*terrainComp, m_ProceduralParams);
+						});
+				}
 			}
 
 			// L6: 비파괴 Heightfield 레시피 프리셋 · 바이옴 자동 스플랫 · 월드 전체 타일 일괄 생성
@@ -683,210 +1219,335 @@ void TerrainEditor::Draw()
 						if (!Engine::TerrainUtility::EvaluateProceduralRecipe(*terrainComp, recipe, originXZ))
 							return false;
 						if (m_RecipeApplyAutoSplat)
-							Engine::TerrainUtility::ApplyBiomeAutoSplat(*terrainComp, Engine::TerrainUtility::MakeDefaultBiomeRules(), true);
+							Engine::TerrainUtility::ApplyBiomeAutoSplat(*terrainComp, Engine::TerrainUtility::MakeDefaultBiomeRules(*terrainComp), true);
 						return true;
 					});
 			}
 			if (EditorUI::TextButton("ApplyBiomeAutoSplat", "TerrainEditor.ApplyBiomeAutoSplat", fileActionOpt))
 			{
-				recordTerrainEdit("TerrainEditor.HistoryBiomeAutoSplat", [&]
-					{
-						return Engine::TerrainUtility::ApplyBiomeAutoSplat(*terrainComp, Engine::TerrainUtility::MakeDefaultBiomeRules(), true);
-					});
-			}
-			if (EditorUI::TextButton("GenerateWorldTiles", "TerrainEditor.GenerateWorldTiles", fileActionOpt))
-			{
-				// 대상 지형이 속한 랜드스케이프의 타일만 생성한다(R1-4).
-				const entt::entity landscape = Engine::TerrainUtility::FindOwningLandscape(registry, m_TargetEntity->GetEntityHandle());
-				std::vector<entt::entity> allTerrainHandles;
-				for (auto h : registry.view<Engine::TerrainComponent>())
-					if (Engine::TerrainUtility::FindOwningLandscape(registry, h) == landscape) allTerrainHandles.push_back(h);
-				if (!allTerrainHandles.empty())
+				if (landscapeEntity != entt::null)
 				{
-					SceneEditSnapshot before = SceneEditSnapshot::Capture(*scene, allTerrainHandles);
-					const auto recipe = Engine::TerrainUtility::MakeProceduralRecipePreset(static_cast<uint32>(m_RecipePreset), m_ProceduralParams.Seed);
-					const uint32 count = Engine::TerrainUtility::GenerateWorldProceduralTiles(
-						registry, landscape, recipe, Engine::TerrainUtility::MakeDefaultBiomeRules(), m_RecipeApplyAutoSplat);
-					if (count > 0u)
+					std::vector<entt::entity> allTiles;
+					for (auto h : registry.view<Engine::TerrainComponent>())
+						if (Engine::TerrainUtility::FindOwningLandscape(registry, h) == landscapeEntity) allTiles.push_back(h);
+					if (!allTiles.empty())
 					{
-						SceneEditSnapshot after = SceneEditSnapshot::Capture(*scene, allTerrainHandles);
-						Application::Get().GetEditHistory().Record(std::move(before), std::move(after), LOCAL("TerrainEditor.HistoryWorldProcedural"));
+						const auto biomeRules = Engine::TerrainUtility::MakeDefaultBiomeRules(*landscapeComp);
+						SceneEditSnapshot before = SceneEditSnapshot::Capture(*scene, allTiles);
+						bool anyApplied = false;
+						for (const entt::entity h : allTiles)
+							anyApplied |= Engine::TerrainUtility::ApplyBiomeAutoSplat(registry.get<Engine::TerrainComponent>(h), biomeRules, true);
+						if (anyApplied)
+						{
+							for (const entt::entity h : allTiles)
+								Engine::TerrainUtility::SyncSceneTerrainSeams(registry, h);
+							SceneEditSnapshot after = SceneEditSnapshot::Capture(*scene, allTiles);
+							Application::Get().GetEditHistory().Record(std::move(before), std::move(after), LOCAL("TerrainEditor.HistoryBiomeAutoSplat"));
+						}
 					}
 				}
-			}
-		}
-
-		// L2-3: 열/수력 침식 필터 (Undo 통합)
-		if (ImGui::CollapsingHeader(LOCAL_LABEL("TerrainEditor.ErosionSection").c_str()))
-		{
-			if (EditorUI::BeginPropertyTable("TerrainErosionFields", EditorUI::InspectorPropertyTableStyle()))
-			{
-				EditorUI::PropertyRow("TerrainEditor.ErosionIterations");
-				ImGui::SetNextItemWidth(-FLT_MIN);
-				int iters = static_cast<int>(m_ErosionParams.Iterations);
-				if (ImGui::SliderInt("##ThermalIters", &iters, 1, 150))
-					m_ErosionParams.Iterations = static_cast<uint32>(iters);
-
-				EditorUI::PropertyRow("TerrainEditor.TalusAngle");
-				ImGui::SetNextItemWidth(-FLT_MIN);
-				ImGui::SliderFloat("##TalusAngle", &m_ErosionParams.TalusAngleDeg, 10.0f, 70.0f, "%.0f deg");
-
-				EditorUI::PropertyRow("TerrainEditor.Droplets");
-				ImGui::SetNextItemWidth(-FLT_MIN);
-				int drops = static_cast<int>(m_ErosionParams.Droplets);
-				if (ImGui::SliderInt("##HydraulicDrops", &drops, 500, 40000))
-					m_ErosionParams.Droplets = static_cast<uint32>(drops);
-
-				EditorUI::PropertyRow("TerrainEditor.ErosionRate");
-				ImGui::SetNextItemWidth(-FLT_MIN);
-				ImGui::SliderFloat("##ErosionRate", &m_ErosionParams.ErosionRate, 0.05f, 0.8f, "%.2f");
-				EditorUI::EndPropertyTable();
-			}
-			if (EditorUI::TextButton("ApplyThermalErosion", "TerrainEditor.ApplyThermalErosion", fileActionOpt))
-			{
-				recordTerrainEdit("TerrainEditor.HistoryThermalErosion", [&]
-					{
-						return Engine::TerrainUtility::ApplyThermalErosion(*terrainComp, m_ErosionParams);
-					});
-			}
-			if (EditorUI::TextButton("ApplyHydraulicErosion", "TerrainEditor.ApplyHydraulicErosion", fileActionOpt))
-			{
-				recordTerrainEdit("TerrainEditor.HistoryHydraulicErosion", [&]
-					{
-						return Engine::TerrainUtility::ApplyHydraulicErosion(*terrainComp, m_ErosionParams);
-					});
-			}
-		}
-
-		// L3: Terrain ↔ Spline 연동 (도로·강·절개지 변형 및 자동 페인트, Undo 통합)
-		if (ImGui::CollapsingHeader(LOCAL_LABEL("TerrainEditor.SplineSection").c_str()))
-		{
-			std::vector<Engine::Entity*> splineEntities;
-			auto splineView = registry.view<Engine::SplineComponent, Engine::WorldTransformComponent>();
-			for (auto spHandle : splineView)
-			{
-				if (Engine::Entity* ent = scene->FindEntity(spHandle))
-					splineEntities.push_back(ent);
-			}
-
-			if (splineEntities.empty())
-			{
-				m_TargetSplineEntity = nullptr;
-				ImGui::PushTextWrapPos(0.0f);
-				ImGui::TextDisabled("%s", LOCAL_CSTR("TerrainEditor.NoSpline"));
-				ImGui::PopTextWrapPos();
-			}
-			else
-			{
-				const bool splineValid = m_TargetSplineEntity && m_TargetSplineEntity->GetScene() == scene &&
-					registry.all_of<Engine::SplineComponent, Engine::WorldTransformComponent>(m_TargetSplineEntity->GetEntityHandle());
-				if (!splineValid)
-					m_TargetSplineEntity = splineEntities.front();
-
-				const auto getSplineName = [&](Engine::Entity* ent) -> std::string
-					{
-						const auto* nc = registry.try_get<Engine::NameComponent>(ent->GetEntityHandle());
-						return nc ? Engine::Unicode::WideToUtf8(nc->name) : "Spline";
-					};
-
-				if (EditorUI::BeginPropertyTable("TerrainSplineFields", EditorUI::InspectorPropertyTableStyle()))
+				else
 				{
-					EditorUI::PropertyRow("TerrainEditor.SplineTarget");
-					ImGui::SetNextItemWidth(-FLT_MIN);
-					const std::string curSplineName = getSplineName(m_TargetSplineEntity);
-					if (ImGui::BeginCombo("##SplineTarget", curSplineName.c_str()))
-					{
-						for (Engine::Entity* ent : splineEntities)
+					recordTerrainEdit("TerrainEditor.HistoryBiomeAutoSplat", [&]
 						{
-							const bool isSel = (ent == m_TargetSplineEntity);
-							if (ImGui::Selectable(getSplineName(ent).c_str(), isSel))
-								m_TargetSplineEntity = ent;
-							if (isSel) ImGui::SetItemDefaultFocus();
-						}
-						ImGui::EndCombo();
-					}
+							return Engine::TerrainUtility::ApplyBiomeAutoSplat(*terrainComp, Engine::TerrainUtility::MakeDefaultBiomeRules(*terrainComp), true);
+						});
+				}
+			}
+				EditorUI::TextButtonOptions worldGenOpt = fileActionOpt;
+				worldGenOpt.Style = EditorUI::EButtonStyle::Danger;
+				if (EditorUI::TextButton("GenerateWorldTiles", "TerrainEditor.GenerateWorldTiles", worldGenOpt))
+				{
+					m_PendingDestructiveAction = EDestructiveTerrainAction::GenerateWorldTiles;
+					m_OpenDestructiveModal = true;
+				}
 
-					EditorUI::PropertyRow("TerrainEditor.SplineDeformMode");
+				ImGui::Spacing();
+				ImGui::Separator();
+				ImGui::TextUnformatted(LOCAL_CSTR("TerrainEditor.ErosionSection"));
+				if (EditorUI::BeginPropertyTable("TerrainErosionFields", EditorUI::InspectorPropertyTableStyle()))
+				{
+					EditorUI::PropertyRow("TerrainEditor.ErosionIterations");
 					ImGui::SetNextItemWidth(-FLT_MIN);
-					int deformMode = static_cast<int>(m_SplineDeformParams.Mode);
-					const char* deformModes[] = {
-						LOCAL_CSTR("TerrainEditor.SplineFlatten"),
-						LOCAL_CSTR("TerrainEditor.SplineRaiseOnly"),
-						LOCAL_CSTR("TerrainEditor.SplineLowerOnly")
-					};
-					if (ImGui::Combo("##SplineDeformMode", &deformMode, deformModes, 3))
-						m_SplineDeformParams.Mode = static_cast<Engine::ETerrainSplineDeformMode>(deformMode);
+					int iters = static_cast<int>(m_ErosionParams.Iterations);
+					if (ImGui::SliderInt("##ThermalIters", &iters, 1, 150))
+						m_ErosionParams.Iterations = static_cast<uint32>(iters);
 
-					EditorUI::PropertyRow("TerrainEditor.SplineWidth");
+					EditorUI::PropertyRow("TerrainEditor.TalusAngle");
 					ImGui::SetNextItemWidth(-FLT_MIN);
-					if (ImGui::SliderFloat("##SplineWidth", &m_SplineDeformParams.Width, 0.5f, 64.0f, "%.1f m"))
-						m_SplinePaintParams.Width = m_SplineDeformParams.Width;
+					ImGui::SliderFloat("##TalusAngle", &m_ErosionParams.TalusAngleDeg, 10.0f, 70.0f, "%.0f deg");
 
-					EditorUI::PropertyRow("TerrainEditor.SplineFalloff");
+					EditorUI::PropertyRow("TerrainEditor.Droplets");
 					ImGui::SetNextItemWidth(-FLT_MIN);
-					if (ImGui::SliderFloat("##SplineFalloff", &m_SplineDeformParams.FalloffWidth, 0.0f, 32.0f, "%.1f m"))
-						m_SplinePaintParams.FalloffWidth = m_SplineDeformParams.FalloffWidth;
+					int drops = static_cast<int>(m_ErosionParams.Droplets);
+					if (ImGui::SliderInt("##HydraulicDrops", &drops, 500, 40000))
+						m_ErosionParams.Droplets = static_cast<uint32>(drops);
 
-					EditorUI::PropertyRow("TerrainEditor.SplineHeightOffset");
+					EditorUI::PropertyRow("TerrainEditor.ErosionRate");
 					ImGui::SetNextItemWidth(-FLT_MIN);
-					ImGui::SliderFloat("##SplineHeightOffset", &m_SplineDeformParams.HeightOffset, -15.0f, 15.0f, "%.2f m");
-
-					EditorUI::PropertyRow("TerrainEditor.Strength");
-					ImGui::SetNextItemWidth(-FLT_MIN);
-					ImGui::SliderFloat("##SplineStrength", &m_SplineDeformParams.Strength, 0.05f, 1.0f, "%.2f");
+					ImGui::SliderFloat("##ErosionRate", &m_ErosionParams.ErosionRate, 0.05f, 0.8f, "%.2f");
 					EditorUI::EndPropertyTable();
 				}
-
-				ImGui::Checkbox(LOCAL_LABEL("TerrainEditor.SplinePaintLayer").c_str(), &m_SplinePaintParams.PaintLayer);
-				if (m_SplinePaintParams.PaintLayer)
+				if (EditorUI::TextButton("ApplyThermalErosion", "TerrainEditor.ApplyThermalErosion", fileActionOpt))
 				{
-					int layerIdx = static_cast<int>(m_SplinePaintParams.TargetLayer) + 1;
-					if (ImGui::SliderInt(LOCAL_LABEL("TerrainEditor.SplineLayerIndex").c_str(), &layerIdx, 1, static_cast<int>(Engine::TerrainComponent::MaxLayers)))
-						m_SplinePaintParams.TargetLayer = static_cast<uint32>(layerIdx - 1);
-					ImGui::SliderFloat(LOCAL_LABEL("TerrainEditor.SplineLayerIntensity").c_str(), &m_SplinePaintParams.LayerIntensity, 0.05f, 1.0f, "%.2f");
+					recordTerrainEdit("TerrainEditor.HistoryThermalErosion", [&]
+						{
+							return Engine::TerrainUtility::ApplyThermalErosion(*terrainComp, m_ErosionParams);
+						});
 				}
-
-				ImGui::Checkbox(LOCAL_LABEL("TerrainEditor.SplinePaintAttribute").c_str(), &m_SplinePaintParams.PaintAttribute);
-				if (m_SplinePaintParams.PaintAttribute)
+				if (EditorUI::TextButton("ApplyHydraulicErosion", "TerrainEditor.ApplyHydraulicErosion", fileActionOpt))
 				{
-					int attr = static_cast<int>(m_SplinePaintParams.Attribute);
-					ImGui::RadioButton(LOCAL_LABEL("TerrainEditor.AttributeErase").c_str(), &attr, static_cast<int>(Engine::ETerrainAttribute::None)); ImGui::SameLine();
-					ImGui::RadioButton(LOCAL_LABEL("TerrainEditor.AttributeBlocked").c_str(), &attr, static_cast<int>(Engine::ETerrainAttribute::Blocked));
-					ImGui::RadioButton(LOCAL_LABEL("TerrainEditor.AttributeWater").c_str(), &attr, static_cast<int>(Engine::ETerrainAttribute::Water)); ImGui::SameLine();
-					ImGui::RadioButton(LOCAL_LABEL("TerrainEditor.AttributeHole").c_str(), &attr, static_cast<int>(Engine::ETerrainAttribute::Hole));
-					m_SplinePaintParams.Attribute = static_cast<uint8>(attr);
+					recordTerrainEdit("TerrainEditor.HistoryHydraulicErosion", [&]
+						{
+							return Engine::TerrainUtility::ApplyHydraulicErosion(*terrainComp, m_ErosionParams);
+						});
 				}
-
-				const auto* terrainTransform = registry.try_get<Engine::WorldTransformComponent>(m_TargetEntity->GetEntityHandle());
-				const auto* splineComp = registry.try_get<Engine::SplineComponent>(m_TargetSplineEntity->GetEntityHandle());
-				const auto* splineTransform = registry.try_get<Engine::WorldTransformComponent>(m_TargetSplineEntity->GetEntityHandle());
-				if (terrainTransform && splineComp && splineTransform)
-				{
-					if (EditorUI::TextButton("ApplySplineDeform", "TerrainEditor.ApplySplineDeform", fileActionOpt))
-					{
-						recordTerrainEdit("TerrainEditor.HistorySplineDeform", [&]
-							{
-								return Engine::TerrainUtility::ApplySplineDeform(*terrainComp, terrainTransform->worldMatrix, *splineComp, splineTransform->worldMatrix, m_SplineDeformParams);
-							});
-					}
-					if (EditorUI::TextButton("ApplySplinePaint", "TerrainEditor.ApplySplinePaint", fileActionOpt))
-					{
-						recordTerrainEdit("TerrainEditor.HistorySplinePaint", [&]
-							{
-								return Engine::TerrainUtility::ApplySplinePaint(*terrainComp, terrainTransform->worldMatrix, *splineComp, splineTransform->worldMatrix, m_SplinePaintParams);
-							});
-					}
-					if (EditorUI::TextButton("ApplySplineBoth", "TerrainEditor.ApplySplineBoth", fileActionOpt))
-					{
-						recordTerrainEdit("TerrainEditor.HistorySplineBoth", [&]
-							{
-								const bool d = Engine::TerrainUtility::ApplySplineDeform(*terrainComp, terrainTransform->worldMatrix, *splineComp, splineTransform->worldMatrix, m_SplineDeformParams);
-								const bool p = Engine::TerrainUtility::ApplySplinePaint(*terrainComp, terrainTransform->worldMatrix, *splineComp, splineTransform->worldMatrix, m_SplinePaintParams);
-								return d || p;
-							});
-					}
-				}
+				ImGui::EndTabItem();
 			}
+			else tabTooltip("Terrain.Tool.Generate");
+
+			// ── 5. 스플라인 탭 (Terrain ↔ Spline 연동) ──
+			if (ImGui::BeginTabItem(LOCAL_LABEL("TerrainEditor.TabSpline").c_str(), nullptr, tabFlags(ETerrainEditorTab::Spline)))
+			{
+				m_ActiveTab = ETerrainEditorTab::Spline;
+				tabTooltip("Terrain.Tool.Spline");
+
+				std::vector<Engine::Entity*> splineEntities;
+				auto splineView = registry.view<Engine::SplineComponent, Engine::WorldTransformComponent>();
+				for (auto spHandle : splineView)
+				{
+					if (Engine::Entity* ent = scene->FindEntity(spHandle))
+						splineEntities.push_back(ent);
+				}
+
+				if (splineEntities.empty())
+				{
+					m_TargetSplineEntity = nullptr;
+					ImGui::PushTextWrapPos(0.0f);
+					ImGui::TextDisabled("%s", LOCAL_CSTR("TerrainEditor.NoSpline"));
+					ImGui::PopTextWrapPos();
+				}
+				else
+				{
+					const bool splineValid = m_TargetSplineEntity && m_TargetSplineEntity->GetScene() == scene &&
+						registry.all_of<Engine::SplineComponent, Engine::WorldTransformComponent>(m_TargetSplineEntity->GetEntityHandle());
+					if (!splineValid)
+						m_TargetSplineEntity = splineEntities.front();
+
+					const auto getSplineName = [&](Engine::Entity* ent) -> std::string
+						{
+							const auto* nc = registry.try_get<Engine::NameComponent>(ent->GetEntityHandle());
+							return nc ? Engine::Unicode::WideToUtf8(nc->name) : LOCAL("TerrainEditor.DefaultSplineName");
+						};
+
+					if (EditorUI::BeginPropertyTable("TerrainSplineFields", EditorUI::InspectorPropertyTableStyle()))
+					{
+						EditorUI::PropertyRow("TerrainEditor.SplineTarget");
+						ImGui::SetNextItemWidth(-FLT_MIN);
+						const std::string curSplineName = getSplineName(m_TargetSplineEntity);
+						if (ImGui::BeginCombo("##SplineTarget", curSplineName.c_str()))
+						{
+							for (Engine::Entity* ent : splineEntities)
+							{
+								const bool isSel = (ent == m_TargetSplineEntity);
+								if (ImGui::Selectable(getSplineName(ent).c_str(), isSel))
+									m_TargetSplineEntity = ent;
+								if (isSel) ImGui::SetItemDefaultFocus();
+							}
+							ImGui::EndCombo();
+						}
+
+						EditorUI::PropertyRow("TerrainEditor.SplineDeformMode");
+						ImGui::SetNextItemWidth(-FLT_MIN);
+						int deformMode = static_cast<int>(m_SplineDeformParams.Mode);
+						const char* deformModes[] = {
+							LOCAL_CSTR("TerrainEditor.SplineFlatten"),
+							LOCAL_CSTR("TerrainEditor.SplineRaiseOnly"),
+							LOCAL_CSTR("TerrainEditor.SplineLowerOnly")
+						};
+						if (ImGui::Combo("##SplineDeformMode", &deformMode, deformModes, 3))
+							m_SplineDeformParams.Mode = static_cast<Engine::ETerrainSplineDeformMode>(deformMode);
+
+						EditorUI::PropertyRow("TerrainEditor.SplineWidth");
+						ImGui::SetNextItemWidth(-FLT_MIN);
+						if (ImGui::SliderFloat("##SplineWidth", &m_SplineDeformParams.Width, 0.5f, 64.0f, "%.1f m"))
+							m_SplinePaintParams.Width = m_SplineDeformParams.Width;
+
+						EditorUI::PropertyRow("TerrainEditor.SplineFalloff");
+						ImGui::SetNextItemWidth(-FLT_MIN);
+						if (ImGui::SliderFloat("##SplineFalloff", &m_SplineDeformParams.FalloffWidth, 0.0f, 32.0f, "%.1f m"))
+							m_SplinePaintParams.FalloffWidth = m_SplineDeformParams.FalloffWidth;
+
+						EditorUI::PropertyRow("TerrainEditor.SplineHeightOffset");
+						ImGui::SetNextItemWidth(-FLT_MIN);
+						ImGui::SliderFloat("##SplineHeightOffset", &m_SplineDeformParams.HeightOffset, -15.0f, 15.0f, "%.2f m");
+
+						EditorUI::PropertyRow("TerrainEditor.Strength");
+						ImGui::SetNextItemWidth(-FLT_MIN);
+						ImGui::SliderFloat("##SplineStrength", &m_SplineDeformParams.Strength, 0.05f, 1.0f, "%.2f");
+						EditorUI::EndPropertyTable();
+					}
+
+					ImGui::Checkbox(LOCAL_LABEL("TerrainEditor.SplinePaintLayer").c_str(), &m_SplinePaintParams.PaintLayer);
+					if (m_SplinePaintParams.PaintLayer)
+					{
+						ImGui::TextUnformatted(LOCAL_CSTR("TerrainEditor.SplineLayerIndex"));
+						ImGui::SameLine();
+						ImGui::SetNextItemWidth(-FLT_MIN);
+						DrawLayerNameCombo("##SplineLayerCombo", m_SplinePaintParams.TargetLayer, activeLayers);
+						ImGui::SliderFloat(LOCAL_LABEL("TerrainEditor.SplineLayerIntensity").c_str(), &m_SplinePaintParams.LayerIntensity, 0.05f, 1.0f, "%.2f");
+					}
+
+					ImGui::Checkbox(LOCAL_LABEL("TerrainEditor.SplinePaintAttribute").c_str(), &m_SplinePaintParams.PaintAttribute);
+					if (m_SplinePaintParams.PaintAttribute)
+					{
+						int attr = static_cast<int>(m_SplinePaintParams.Attribute);
+						ImGui::RadioButton(LOCAL_LABEL("TerrainEditor.AttributeErase").c_str(), &attr, static_cast<int>(Engine::ETerrainAttribute::None)); ImGui::SameLine();
+						ImGui::RadioButton(LOCAL_LABEL("TerrainEditor.AttributeBlocked").c_str(), &attr, static_cast<int>(Engine::ETerrainAttribute::Blocked));
+						ImGui::RadioButton(LOCAL_LABEL("TerrainEditor.AttributeWater").c_str(), &attr, static_cast<int>(Engine::ETerrainAttribute::Water)); ImGui::SameLine();
+						ImGui::RadioButton(LOCAL_LABEL("TerrainEditor.AttributeHole").c_str(), &attr, static_cast<int>(Engine::ETerrainAttribute::Hole));
+						m_SplinePaintParams.Attribute = static_cast<uint8>(attr);
+					}
+
+					const auto* terrainTransform = registry.try_get<Engine::WorldTransformComponent>(targetHandle);
+					const auto* splineComp = registry.try_get<Engine::SplineComponent>(m_TargetSplineEntity->GetEntityHandle());
+					const auto* splineTransform = registry.try_get<Engine::WorldTransformComponent>(m_TargetSplineEntity->GetEntityHandle());
+					if (terrainTransform && splineComp && splineTransform)
+					{
+						if (EditorUI::TextButton("ApplySplineDeform", "TerrainEditor.ApplySplineDeform", fileActionOpt))
+						{
+							recordTerrainEdit("TerrainEditor.HistorySplineDeform", [&]
+								{
+									return Engine::TerrainUtility::ApplySplineDeform(*terrainComp, terrainTransform->worldMatrix, *splineComp, splineTransform->worldMatrix, m_SplineDeformParams);
+								});
+						}
+						if (EditorUI::TextButton("ApplySplinePaint", "TerrainEditor.ApplySplinePaint", fileActionOpt))
+						{
+							recordTerrainEdit("TerrainEditor.HistorySplinePaint", [&]
+								{
+									return Engine::TerrainUtility::ApplySplinePaint(*terrainComp, terrainTransform->worldMatrix, *splineComp, splineTransform->worldMatrix, m_SplinePaintParams);
+								});
+						}
+						if (EditorUI::TextButton("ApplySplineBoth", "TerrainEditor.ApplySplineBoth", fileActionOpt))
+						{
+							recordTerrainEdit("TerrainEditor.HistorySplineBoth", [&]
+								{
+									const bool d = Engine::TerrainUtility::ApplySplineDeform(*terrainComp, terrainTransform->worldMatrix, *splineComp, splineTransform->worldMatrix, m_SplineDeformParams);
+									const bool p = Engine::TerrainUtility::ApplySplinePaint(*terrainComp, terrainTransform->worldMatrix, *splineComp, splineTransform->worldMatrix, m_SplinePaintParams);
+									return d || p;
+								});
+						}
+					}
+				}
+				ImGui::EndTabItem();
+			}
+			else tabTooltip("Terrain.Tool.Spline");
+
+			// ── 6. 식생 탭 (프로시저럴 식생 규칙) ──
+			if (ImGui::BeginTabItem(LOCAL_LABEL("TerrainEditor.TabFoliage").c_str(), nullptr, tabFlags(ETerrainEditorTab::Foliage)))
+			{
+				m_ActiveTab = ETerrainEditorTab::Foliage;
+				tabTooltip("Terrain.Tool.Foliage");
+
+				EditorUI::TextWrappedDisabled(LOCAL_CSTR("TerrainEditor.FoliageCardHint"));
+				auto& foliageTarget = landscapeComp ? landscapeComp->FoliageLayers : terrainComp->FoliageLayers;
+				for (std::size_t fi = 0; fi < foliageTarget.size(); ++fi)
+				{
+					ImGui::PushID(static_cast<int>(fi));
+					uint32 selectedLayer = foliageTarget[fi].TargetTerrainLayer;
+					const std::string rowLabel = LOCAL_FMT("TerrainEditor.FoliageTargetLayer", fi + 1);
+					ImGui::TextUnformatted(rowLabel.c_str());
+					ImGui::SameLine();
+					ImGui::SetNextItemWidth(-FLT_MIN);
+					if (DrawLayerNameCombo("##FoliageTargetLayer", selectedLayer, activeLayers))
+					{
+						const std::array targets{ landscapeComp ? landscapeEntity : targetHandle };
+						SceneEditSnapshot before = SceneEditSnapshot::Capture(*scene, targets);
+						foliageTarget[fi].TargetTerrainLayer = selectedLayer;
+						if (landscapeComp)
+							Engine::TerrainUtility::SyncLandscapeTiles(registry);
+						else
+							terrainComp->IsFoliageDirty = true;
+						SceneEditSnapshot after = SceneEditSnapshot::Capture(*scene, targets);
+						Application::Get().GetEditHistory().Record(std::move(before), std::move(after), LOCAL("TerrainEditor.HistoryFoliage"));
+					}
+					ImGui::PopID();
+				}
+
+				const auto& reflRegistry = Engine::ReflectionRegistry::Get().GetRegistry();
+				const auto* type = reflRegistry.FindType<Engine::TerrainComponent>();
+				const auto* property = type ? type->FindProperty("FoliageLayers") : nullptr;
+				if (property)
+				{
+					Engine::TerrainComponent draft;
+					draft.FoliageLayers = foliageTarget;
+					if (Editor::ReflectionPropertyDrawer::DrawValue(*property, reflection::ObjectView::From(draft), &reflRegistry))
+					{
+						const std::array targets{ landscapeComp ? landscapeEntity : targetHandle };
+						SceneEditSnapshot before = SceneEditSnapshot::Capture(*scene, targets);
+						foliageTarget = std::move(draft.FoliageLayers);
+						if (landscapeComp)
+							Engine::TerrainUtility::SyncLandscapeTiles(registry);
+						else
+							terrainComp->IsFoliageDirty = true;
+						SceneEditSnapshot after = SceneEditSnapshot::Capture(*scene, targets);
+						Application::Get().GetEditHistory().Record(std::move(before), std::move(after), LOCAL("TerrainEditor.HistoryFoliage"));
+					}
+				}
+				ImGui::EndTabItem();
+			}
+			else tabTooltip("Terrain.Tool.Foliage");
+
+			m_HasRequestedTab = false;
+			ImGui::EndTabBar();
+		}
+
+		// R6: 파괴적 작업 확인 모달(Danger)
+		const char* modalTitleKey = "TerrainEditor.ConfirmResetTitle";
+		const char* modalBodyKey = "TerrainEditor.ConfirmResetBody";
+		if (m_PendingDestructiveAction == EDestructiveTerrainAction::BakeEditLayers)
+		{
+			modalTitleKey = "TerrainEditor.ConfirmBakeTitle";
+			modalBodyKey = "TerrainEditor.ConfirmBakeBody";
+		}
+		else if (m_PendingDestructiveAction == EDestructiveTerrainAction::GenerateWorldTiles)
+		{
+			modalTitleKey = "TerrainEditor.ConfirmWorldGenTitle";
+			modalBodyKey = "TerrainEditor.ConfirmWorldGenBody";
+		}
+		const std::string modalTitle = LOCAL(modalTitleKey) + "##TerrainDestructiveConfirm";
+		if (m_OpenDestructiveModal)
+		{
+			ImGui::OpenPopup(modalTitle.c_str());
+			m_OpenDestructiveModal = false;
+		}
+		if (ImGui::BeginPopupModal(modalTitle.c_str(), nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+		{
+			ImGui::PushTextWrapPos(360.0f);
+			ImGui::TextUnformatted(LOCAL_CSTR(modalBodyKey));
+			ImGui::PopTextWrapPos();
+			ImGui::Spacing();
+			ImGui::Separator();
+			ImGui::Spacing();
+			const EditorUI::DialogAction actions[] = {
+				{ "EditorCommon.Cancel" },
+				{ "TerrainEditor.Confirm", true, true }
+			};
+			const int result = EditorUI::DialogButtonBar("TerrainDestructiveActions", actions, IM_ARRAYSIZE(actions));
+			if (result == 0)
+			{
+				m_PendingDestructiveAction = EDestructiveTerrainAction::None;
+				ImGui::CloseCurrentPopup();
+			}
+			else if (result == 1)
+			{
+				if (m_PendingDestructiveAction == EDestructiveTerrainAction::ResetTerrain) executeResetTerrain();
+				else if (m_PendingDestructiveAction == EDestructiveTerrainAction::BakeEditLayers) executeBakeEditLayers();
+				else if (m_PendingDestructiveAction == EDestructiveTerrainAction::GenerateWorldTiles) executeGenerateWorldTiles();
+				m_PendingDestructiveAction = EDestructiveTerrainAction::None;
+				ImGui::CloseCurrentPopup();
+			}
+			ImGui::EndPopup();
 		}
 	}
 	ImGui::End();

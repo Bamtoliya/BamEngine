@@ -853,6 +853,8 @@
 ,NODE_TRANSFORM_ADD_LOCAL_OFFSET,Add Local Offset,로컬 오프셋 추가
 ,NODE_TRANSFORM_ADD_LOCAL_ROTATION,Add Local Rotation,로컬 회전 추가
 ,NODE_TRANSFORM_ADD_WORLD_OFFSET,Add World Offset,월드 오프셋 추가
+,NODE_TERRAIN_CLIFF_SAMPLE,Terrain Cliff Sample,지형 절벽 샘플
+,NODE_TERRAIN_CLIFF_WEIGHT,Terrain Cliff Weight,지형 절벽 가중치
 ,NODE_TRANSFORM_GET_FORWARD_VECTOR,Get Forward Vector,전방 벡터 가져오기
 ,NODE_TRANSFORM_GET_LOCATION,Get Actor Location,액터 위치 가져오기
 ,NODE_TRANSFORM_SET_LOCATION,Set Actor Location,액터 위치 설정
@@ -1777,6 +1779,7 @@
 ,PROP_TERRAIN_LAYER_NAV_COST,Navigation Cost,이동 비용
 ,PROP_TERRAIN_LAYER_NORMAL,Normal Texture,노멀 텍스처
 ,PROP_TERRAIN_LAYER_ORMH,ORMH Texture (AO/Rough/Metal/Height),ORMH 텍스처 (AO/거칠기/금속/높이)
+,PROP_TERRAIN_APPLY_CLIFF_LAYER,Apply Cliff Layer,절벽 레이어 적용
 ,PROP_TERRAIN_LAYER_ROUGHNESS,Roughness,거칠기
 ,PROP_TERRAIN_LAYER_STOCHASTIC_TILING,Reduce Planar Tiling,평면 타일 반복 완화
 ,PROP_TERRAIN_LAYER_SURFACE,Surface Type,표면 종류

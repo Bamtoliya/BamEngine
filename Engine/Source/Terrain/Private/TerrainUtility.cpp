@@ -627,8 +627,8 @@ bool TerrainUtility::SyncTileEdgeSeam(TerrainComponent& a, TerrainComponent& b, 
 		rectB = { 0, last, axisCount, axisCount };
 	}
 
-	if (changedA) { a.MarkHeightDirty(rectA); a.IsDataDirty = true; }
-	if (changedB) { b.MarkHeightDirty(rectB); b.IsDataDirty = true; }
+	if (changedA) { a.MarkHeightDirty(rectA); a.IsDataDirty = true; RebaseEditLayers(a); }
+	if (changedB) { b.MarkHeightDirty(rectB); b.IsDataDirty = true; RebaseEditLayers(b); }
 	if (splatChangedA) { a.MarkSplatDirty(rectA); a.IsDataDirty = true; }
 	if (splatChangedB) { b.MarkSplatDirty(rectB); b.IsDataDirty = true; }
 	return changedA || changedB || splatChangedA || splatChangedB;
@@ -639,21 +639,138 @@ uint32 TerrainUtility::SyncSceneTerrainSeams(entt::registry& registry, entt::ent
 	auto* edited = registry.try_get<TerrainComponent>(editedEntity);
 	if (!edited) return 0u;
 
-	uint32 syncedNeighbors = 0u;
+	std::vector<entt::entity> syncedEntities;
+	const auto markSynced = [&](entt::entity e)
+		{
+			if (e != editedEntity && std::ranges::none_of(syncedEntities, [e](entt::entity x) { return x == e; }))
+				syncedEntities.push_back(e);
+		};
+
 	const entt::entity landscape = FindOwningLandscape(registry, editedEntity);
+	std::vector<std::pair<entt::entity, TerrainComponent*>> sameLandscapeTiles;
 	auto view = registry.view<TerrainComponent>();
 	for (auto [otherEntity, other] : view.each())
 	{
 		if (otherEntity == editedEntity) continue;
 		// 같은 랜드스케이프의 타일끼리만 잇는다. 랜드스케이프가 없는 지형끼리는 기존처럼 TileX·TileZ로 잇는다(R1-4).
 		if (FindOwningLandscape(registry, otherEntity) != landscape) continue;
+		sameLandscapeTiles.emplace_back(otherEntity, &other);
 		const int32 dx = other.TileX - edited->TileX;
 		const int32 dz = other.TileZ - edited->TileZ;
-		if ((std::abs(dx) + std::abs(dz)) != 1) continue;
-		if (SyncTileEdgeSeam(*edited, other, dx, dz))
-			++syncedNeighbors;
+		if ((std::abs(dx) + std::abs(dz)) == 1 && SyncTileEdgeSeam(*edited, other, dx, dz))
+			markSynced(otherEntity);
 	}
-	return syncedNeighbors;
+
+	// R2-5: 4타일(또는 3타일/대각)이 만나는 모서리 정점을 한 번에 평균해 핀홀을 막는다.
+	uint32 axisCount = 0;
+	std::size_t sampleCount = 0;
+	if (!TryGetHeightDataLayout(*edited, axisCount, sampleCount))
+		return static_cast<uint32>(syncedEntities.size());
+	const uint32 last = edited->Resolution;
+
+	struct CornerSample
+	{
+		entt::entity Entity = entt::null;
+		TerrainComponent* Terrain = nullptr;
+		uint32 X = 0;
+		uint32 Z = 0;
+		std::size_t Index = 0;
+	};
+
+	for (const int32 cz : { -1, 1 })
+	{
+		for (const int32 cx : { -1, 1 })
+		{
+			CornerSample participants[4]{};
+			uint32 count = 0;
+			bool hasDiagonal = false;
+			participants[count++] = { editedEntity, edited, cx > 0 ? last : 0u, cz > 0 ? last : 0u, 0 };
+
+			const int32 offsets[3][2] = { { cx, 0 }, { 0, cz }, { cx, cz } };
+			for (int oi = 0; oi < 3; ++oi)
+			{
+				const int32 targetX = edited->TileX + offsets[oi][0];
+				const int32 targetZ = edited->TileZ + offsets[oi][1];
+				for (const auto& [otherEntity, other] : sameLandscapeTiles)
+				{
+					if (other->TileX != targetX || other->TileZ != targetZ || other->Resolution != edited->Resolution) continue;
+					uint32 otherAxis = 0;
+					std::size_t otherSamples = 0;
+					if (!TryGetHeightDataLayout(*other, otherAxis, otherSamples)) continue;
+					const uint32 vx = offsets[oi][0] == 0 ? (cx > 0 ? last : 0u) : (cx > 0 ? 0u : last);
+					const uint32 vz = offsets[oi][1] == 0 ? (cz > 0 ? last : 0u) : (cz > 0 ? 0u : last);
+					participants[count++] = { otherEntity, other, vx, vz, 0 };
+					if (oi == 2) hasDiagonal = true;
+					break;
+				}
+			}
+
+			if (count < 3 && !hasDiagonal) continue;
+
+			f32 sumH = 0.0f;
+			bool syncSplat = true;
+			uint32 sumSplat0[4]{};
+			uint32 sumSplat1[4]{};
+			for (uint32 i = 0; i < count; ++i)
+			{
+				auto& p = participants[i];
+				p.Index = static_cast<std::size_t>(p.Z) * axisCount + p.X;
+				sumH += p.Terrain->HeightData[p.Index];
+				const bool hasSplat = p.Terrain->SplatData.size() == sampleCount * 4 && p.Terrain->SplatDataExtra.size() == sampleCount * 4;
+				if (!hasSplat) { syncSplat = false; continue; }
+				for (uint32 c = 0; c < 4; ++c)
+				{
+					sumSplat0[c] += p.Terrain->SplatData[p.Index * 4 + c];
+					sumSplat1[c] += p.Terrain->SplatDataExtra[p.Index * 4 + c];
+				}
+			}
+
+			const f32 avgH = std::clamp(sumH / static_cast<f32>(count), 0.0f, 1.0f);
+			uint8 avg0[4]{};
+			uint8 avg1[4]{};
+			if (syncSplat)
+			{
+				for (uint32 c = 0; c < 4; ++c)
+				{
+					avg0[c] = static_cast<uint8>((sumSplat0[c] + count / 2u) / count);
+					avg1[c] = static_cast<uint8>((sumSplat1[c] + count / 2u) / count);
+				}
+			}
+
+			for (uint32 i = 0; i < count; ++i)
+			{
+				const auto& p = participants[i];
+				const PixelRect rect{ p.X, p.Z, p.X + 1u, p.Z + 1u };
+				bool tileModified = false;
+				if (std::abs(p.Terrain->HeightData[p.Index] - avgH) > 1e-5f)
+				{
+					p.Terrain->HeightData[p.Index] = avgH;
+					p.Terrain->MarkHeightDirty(rect);
+					p.Terrain->IsDataDirty = true;
+					RebaseEditLayers(*p.Terrain);
+					tileModified = true;
+				}
+				if (syncSplat)
+				{
+					bool splatDirty = false;
+					for (uint32 c = 0; c < 4; ++c)
+					{
+						if (p.Terrain->SplatData[p.Index * 4 + c] != avg0[c]) { p.Terrain->SplatData[p.Index * 4 + c] = avg0[c]; splatDirty = true; }
+						if (p.Terrain->SplatDataExtra[p.Index * 4 + c] != avg1[c]) { p.Terrain->SplatDataExtra[p.Index * 4 + c] = avg1[c]; splatDirty = true; }
+					}
+					if (splatDirty)
+					{
+						p.Terrain->MarkSplatDirty(rect);
+						p.Terrain->IsDataDirty = true;
+						tileModified = true;
+					}
+				}
+				if (tileModified) markSynced(p.Entity);
+			}
+		}
+	}
+
+	return static_cast<uint32>(syncedEntities.size());
 }
 
 entt::entity TerrainUtility::FindOwningLandscape(const entt::registry& registry, entt::entity terrainEntity)
@@ -670,7 +787,8 @@ std::span<const char* const> TerrainUtility::GetLandscapeOwnedTerrainProperties(
 	static constexpr const char* names[] = { "Width", "Length", "MaxHeight", "Resolution", "EnableChunkLOD", "ChunkCountPerAxis",
 		"LOD0Distance", "LOD1Distance", "LOD2Distance", "LODHysteresis", "StreamingLoadDistance", "TileStreamingDistance",
 		"ProxyLodDistance", "TerrainMaterial", "Layers", "HeightBlendContrast", "MacroTilingScale", "MacroBlendStartDistance",
-		"MacroBlendEndDistance", "MacroBlendStrength", "FoliageLayers", "EnableGpuFoliage" };
+		"MacroBlendEndDistance", "MacroBlendStrength", "ApplyCliffLayer", "CliffLayerIndex", "CliffStartSlopeDeg",
+		"CliffEndSlopeDeg", "WalkableMaxSlopeDeg", "FoliageLayers", "EnableGpuFoliage" };
 	return names;
 }
 
@@ -706,6 +824,11 @@ void TerrainUtility::SyncLandscapeTiles(entt::registry& registry)
 			tile->MacroBlendStartDistance = landscape.MacroBlendStartDistance;
 			tile->MacroBlendEndDistance = landscape.MacroBlendEndDistance;
 			tile->MacroBlendStrength = landscape.MacroBlendStrength;
+			tile->ApplyCliffLayer = landscape.ApplyCliffLayer;
+			tile->CliffLayerIndex = landscape.CliffLayerIndex;
+			tile->CliffStartSlopeDeg = landscape.CliffStartSlopeDeg;
+			tile->CliffEndSlopeDeg = landscape.CliffEndSlopeDeg;
+			tile->WalkableMaxSlopeDeg = landscape.WalkableMaxSlopeDeg;
 			tile->FoliageLayers = landscape.FoliageLayers;
 			tile->EnableGpuFoliage = landscape.EnableGpuFoliage;
 
@@ -854,6 +977,13 @@ uint32 TerrainUtility::ScatterLandscapeRegion(entt::registry& registry, const Te
 		if (!tile || tile->Resolution != region.Resolution || tile->HeightData.size() != sampleCount ||
 			!TileRegionOverlap(*tile, region.Resolution, region.MinX, region.MinZ, maxX, maxZ, x0, z0, fromX, fromZ, toX, toZ)) continue;
 
+		const bool writeActiveEditLayer = tile->ActiveEditLayerIndex >= 0
+			&& static_cast<std::size_t>(tile->ActiveEditLayerIndex) < tile->EditLayers.size()
+			&& tile->BaseHeightData.size() == sampleCount
+			&& tile->EditLayers[static_cast<std::size_t>(tile->ActiveEditLayerIndex)].HeightDelta.size() == sampleCount
+			&& tile->EditLayers[static_cast<std::size_t>(tile->ActiveEditLayerIndex)].Visible
+			&& std::abs(tile->EditLayers[static_cast<std::size_t>(tile->ActiveEditLayerIndex)].Weight) > 1e-4f;
+
 		std::optional<PixelRect> heightRect, splatRect, attributeRect;
 		for (int64 z = fromZ; z <= toZ; ++z)
 			for (int64 x = fromX; x <= toX; ++x)
@@ -866,7 +996,23 @@ uint32 TerrainUtility::ScatterLandscapeRegion(entt::registry& registry, const Te
 				// 비트 단위로 비교해 바뀌지 않은 정점은 건드리지 않는다(NaN·-0.0도 그대로 둔다).
 				if (std::memcmp(&region.Heights[i], &region.OriginalHeights[i], sizeof(f32)) != 0)
 				{
-					tile->HeightData[local] = region.Heights[i];
+					if (writeActiveEditLayer)
+					{
+						auto& activeLayer = tile->EditLayers[static_cast<std::size_t>(tile->ActiveEditLayerIndex)];
+						const f32 delta = region.Heights[i] - region.OriginalHeights[i];
+						activeLayer.HeightDelta[local] += delta / activeLayer.Weight;
+						f32 composed = tile->BaseHeightData[local];
+						for (const auto& layer : tile->EditLayers)
+						{
+							if (!layer.Visible || layer.HeightDelta.size() != sampleCount) continue;
+							composed += layer.HeightDelta[local] * layer.Weight;
+						}
+						tile->HeightData[local] = std::clamp(composed, 0.0f, 1.0f);
+					}
+					else
+					{
+						tile->HeightData[local] = region.Heights[i];
+					}
 					GrowRect(heightRect, lx, lz);
 				}
 				const bool splatChanged = !std::equal(region.Splat0.begin() + i * 4, region.Splat0.begin() + i * 4 + 4, region.OriginalSplat0.begin() + i * 4) ||
@@ -886,7 +1032,11 @@ uint32 TerrainUtility::ScatterLandscapeRegion(entt::registry& registry, const Te
 				}
 			}
 
-		if (heightRect) tile->MarkHeightDirty(*heightRect);
+		if (heightRect)
+		{
+			tile->MarkHeightDirty(*heightRect);
+			if (!writeActiveEditLayer) RebaseEditLayers(*tile);
+		}
 		if (splatRect) tile->MarkSplatDirty(*splatRect);
 		if (attributeRect) tile->MarkAttributeDirty(*attributeRect);
 		if (heightRect || splatRect || attributeRect)
@@ -1237,6 +1387,35 @@ bool TerrainUtility::RecompositeEditLayers(TerrainComponent& terrain)
 		terrain.IsDataDirty = true;
 	}
 	return changed;
+}
+
+bool TerrainUtility::RebaseEditLayers(TerrainComponent& terrain)
+{
+	uint32 axisCount = 0;
+	std::size_t sampleCount = 0;
+	if (!TryGetHeightDataLayout(terrain, axisCount, sampleCount) ||
+		terrain.EditLayers.empty() ||
+		terrain.BaseHeightData.size() != sampleCount)
+		return false;
+
+	bool rebased = false;
+	for (std::size_t i = 0; i < sampleCount; ++i)
+	{
+		f32 deltaSum = 0.0f;
+		for (const auto& layer : terrain.EditLayers)
+		{
+			if (!layer.Visible || layer.HeightDelta.size() != sampleCount) continue;
+			deltaSum += layer.HeightDelta[i] * layer.Weight;
+		}
+		const f32 expectedComposed = std::clamp(terrain.BaseHeightData[i] + deltaSum, 0.0f, 1.0f);
+		// 바뀐 샘플만 BaseHeightData를 재계산한다. 클램프 때문에 값이 같은 지점은 Base를 유지한다.
+		if (std::abs(terrain.HeightData[i] - expectedComposed) > 1e-6f)
+		{
+			terrain.BaseHeightData[i] = terrain.HeightData[i] - deltaSum;
+			rebased = true;
+		}
+	}
+	return rebased;
 }
 
 bool TerrainUtility::BakeEditLayers(TerrainComponent& terrain)
@@ -1915,7 +2094,7 @@ bool TerrainUtility::PasteTerrainRegion(TerrainComponent& terrain, const vec3& c
 	if (pasteSplat && stamp.HasSplat) EnsureLayerData(terrain);
 	std::optional<GridRect> heightDirty, splatDirty;
 	const bool modified = PasteStamp(MakeTerrainGrid(terrain), localPos, stamp, strength, falloff, pasteSplat, heightDirty, splatDirty);
-	if (heightDirty) terrain.MarkHeightDirty(ToPixelRect(*heightDirty));
+	if (heightDirty) { terrain.MarkHeightDirty(ToPixelRect(*heightDirty)); RebaseEditLayers(terrain); }
 	if (splatDirty) terrain.MarkSplatDirty(ToPixelRect(*splatDirty));
 	if (modified) terrain.IsDataDirty = true;
 	return modified;
@@ -1985,6 +2164,7 @@ bool TerrainUtility::ApplyRamp(TerrainComponent& terrain, const vec3& startWorld
 	if (!RampHeights(MakeTerrainGrid(terrain), localA, localB, radius, falloff, dirty)) return false;
 	terrain.MarkHeightDirty(ToPixelRect(*dirty));
 	terrain.IsDataDirty = true;
+	RebaseEditLayers(terrain);
 	return true;
 }
 
@@ -2013,10 +2193,10 @@ bool TerrainUtility::GenerateProceduralHeightmap(TerrainComponent& terrain, cons
 
 	for (uint32 z = 0; z < axisCount; ++z)
 	{
-		const f32 v = static_cast<f32>(z) * invRes;
+		const f32 v = static_cast<f32>(terrain.TileZ) + static_cast<f32>(z) * invRes;
 		for (uint32 x = 0; x < axisCount; ++x)
 		{
-			const f32 u = static_cast<f32>(x) * invRes;
+			const f32 u = static_cast<f32>(terrain.TileX) + static_cast<f32>(x) * invRes;
 			f32 freq = baseFreq;
 			f32 amp = 1.0f;
 			f32 normSum = 0.0f;
@@ -2043,6 +2223,7 @@ bool TerrainUtility::GenerateProceduralHeightmap(TerrainComponent& terrain, cons
 	terrain.HeightData.swap(heights);
 	terrain.MarkHeightDirty();
 	terrain.IsDataDirty = true;
+	RebaseEditLayers(terrain);
 	return true;
 }
 
@@ -2105,6 +2286,7 @@ bool TerrainUtility::ApplyThermalErosion(TerrainComponent& terrain, const Terrai
 	{
 		terrain.MarkHeightDirty();
 		terrain.IsDataDirty = true;
+		RebaseEditLayers(terrain);
 	}
 	return modified;
 }
@@ -2219,6 +2401,7 @@ bool TerrainUtility::ApplyHydraulicErosion(TerrainComponent& terrain, const Terr
 	{
 		terrain.MarkHeightDirty();
 		terrain.IsDataDirty = true;
+		RebaseEditLayers(terrain);
 	}
 	return modified;
 }
@@ -2382,6 +2565,7 @@ bool TerrainUtility::ApplySplineDeform(TerrainComponent& terrain, const glm::mat
 	{
 		terrain.MarkHeightDirty(PixelRect{ dirtyMinX, dirtyMinZ, dirtyMaxX, dirtyMaxZ });
 		terrain.IsDataDirty = true;
+		RebaseEditLayers(terrain);
 	}
 	return modified;
 }
@@ -3033,6 +3217,16 @@ TerrainProceduralRecipe TerrainUtility::MakeProceduralRecipePreset(uint32 preset
 
 std::vector<TerrainBiomeRule> TerrainUtility::MakeDefaultBiomeRules()
 {
+	return MakeDefaultBiomeRules(TerrainComponent{});
+}
+
+std::vector<TerrainBiomeRule> TerrainUtility::MakeDefaultBiomeRules(const TerrainComponent& terrain)
+{
+	const uint32 cliffLayer = (std::min)(terrain.CliffLayerIndex, TerrainComponent::MaxLayers - 1u);
+	const f32 startDeg = std::clamp(terrain.CliffStartSlopeDeg, 0.0f, 89.0f);
+	const f32 endDeg = std::clamp((std::max)(startDeg + 0.1f, terrain.CliffEndSlopeDeg), 0.1f, 89.5f);
+	const f32 walkableDeg = std::clamp(terrain.WalkableMaxSlopeDeg, 0.0f, 89.9f);
+
 	std::vector<TerrainBiomeRule> rules;
 
 	// 레이어 2(흙/모래): 저지대 해안·물가
@@ -3052,13 +3246,13 @@ std::vector<TerrainBiomeRule> TerrainUtility::MakeDefaultBiomeRules()
 	grass.Weight = 1.0f;
 	rules.push_back(grass);
 
-	// 레이어 1(암석): 가파른 경사·절벽
+	// 절벽: 랜드스케이프/지형 절벽 설정과 이동 차단 경사를 공유한다(R4-1).
 	TerrainBiomeRule cliff{};
-	cliff.TargetLayer = 1;
+	cliff.TargetLayer = cliffLayer;
 	cliff.MinHeight = 0.0f; cliff.MaxHeight = 1.0f; cliff.HeightFalloff = 0.05f;
-	cliff.MinSlopeDeg = 30.0f; cliff.MaxSlopeDeg = 90.0f; cliff.SlopeFalloffDeg = 8.0f;
-	cliff.Weight = 1.35f;
-	cliff.MarkBlockedAboveSlope = true; cliff.BlockedSlopeDeg = 55.0f;
+	cliff.MinSlopeDeg = startDeg; cliff.MaxSlopeDeg = 90.0f; cliff.SlopeFalloffDeg = (std::max)(1.0f, endDeg - startDeg);
+	cliff.Weight = terrain.ApplyCliffLayer ? 1.35f : 0.0f;
+	cliff.MarkBlockedAboveSlope = true; cliff.BlockedSlopeDeg = walkableDeg;
 	rules.push_back(cliff);
 
 	// 레이어 3(자갈/설원): 고지대 정상
@@ -3070,6 +3264,17 @@ std::vector<TerrainBiomeRule> TerrainUtility::MakeDefaultBiomeRules()
 	rules.push_back(peak);
 
 	return rules;
+}
+
+std::vector<TerrainBiomeRule> TerrainUtility::MakeDefaultBiomeRules(const LandscapeComponent& landscape)
+{
+	TerrainComponent proxy;
+	proxy.ApplyCliffLayer = landscape.ApplyCliffLayer;
+	proxy.CliffLayerIndex = landscape.CliffLayerIndex;
+	proxy.CliffStartSlopeDeg = landscape.CliffStartSlopeDeg;
+	proxy.CliffEndSlopeDeg = landscape.CliffEndSlopeDeg;
+	proxy.WalkableMaxSlopeDeg = landscape.WalkableMaxSlopeDeg;
+	return MakeDefaultBiomeRules(proxy);
 }
 
 bool TerrainUtility::EvaluateProceduralRecipe(TerrainComponent& terrain, const TerrainProceduralRecipe& recipe, const vec2& worldOriginXZ)
@@ -3167,6 +3372,7 @@ bool TerrainUtility::EvaluateProceduralRecipe(TerrainComponent& terrain, const T
 	terrain.HeightData.swap(heights);
 	terrain.MarkHeightDirty();
 	terrain.IsDataDirty = true;
+	RebaseEditLayers(terrain);
 	return true;
 }
 
@@ -3289,6 +3495,7 @@ bool TerrainUtility::LoadHeightmapFromFile(TerrainComponent& terrain, const std:
 	terrain.HeightData.swap(heights);
 	terrain.MarkHeightDirty();
 	terrain.IsDataDirty = true;
+	RebaseEditLayers(terrain);
 	return true;
 }
 

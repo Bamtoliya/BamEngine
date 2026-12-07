@@ -2110,7 +2110,9 @@ namespace
 	{
 		std::vector<entt::entity> Tiles;      // 레이캐스트할 지형(랜드스케이프면 켜진 타일 전부)
 		entt::entity Landscape = entt::null;  // 영역 경로로 편집할 랜드스케이프. null이면 맞은 지형 하나만 편집한다
+		glm::mat4 LandscapeWorld{ 1.0f };
 		glm::mat4 ToLandscapeLocal{ 1.0f };
+		glm::vec3 LandscapeCenterLocal{ 0.0f };
 	};
 
 	// R2-3: 대상이 랜드스케이프 타일이면 같은 랜드스케이프의 타일 전체를 브러시 대상으로 삼는다.
@@ -2128,13 +2130,29 @@ namespace
 			if (registry.valid(child) && TryGetEnabledComponent<Engine::TerrainComponent>(registry, child) && registry.all_of<Engine::WorldTransformComponent>(child))
 				out.Tiles.push_back(child);
 
-		// 영역 경로는 편집 레이어를 거치지 않는다(R5-2). 편집 레이어가 켜진 타일이 있으면 맞은 타일 하나씩 편집한다.
-		const bool usesEditLayer = std::ranges::any_of(out.Tiles, [&](entt::entity tile) { return registry.get<Engine::TerrainComponent>(tile).ActiveEditLayerIndex >= 0; });
+		// R5-2: ScatterLandscapeRegion이 활성 편집 레이어 델타를 지원하므로 랜드스케이프 영역 경로를 그대로 사용한다.
 		const auto* transform = registry.try_get<Engine::WorldTransformComponent>(landscape);
-		if (transform && !usesEditLayer)
+		const auto* settings = registry.try_get<Engine::LandscapeComponent>(landscape);
+		if (transform && settings && !out.Tiles.empty())
 		{
 			out.Landscape = landscape;
+			out.LandscapeWorld = transform->worldMatrix;
 			out.ToLandscapeLocal = glm::inverse(transform->worldMatrix);
+			// R2-4: 랜드스케이프 타일 격자 범위의 정중앙을 대칭 중심으로 쓴다.
+			int32 minTX = (std::numeric_limits<int32>::max)(), maxTX = std::numeric_limits<int32>::lowest();
+			int32 minTZ = (std::numeric_limits<int32>::max)(), maxTZ = std::numeric_limits<int32>::lowest();
+			for (const entt::entity tile : out.Tiles)
+			{
+				const auto& t = registry.get<Engine::TerrainComponent>(tile);
+				minTX = (std::min)(minTX, t.TileX);
+				maxTX = (std::max)(maxTX, t.TileX);
+				minTZ = (std::min)(minTZ, t.TileZ);
+				maxTZ = (std::max)(maxTZ, t.TileZ);
+			}
+			out.LandscapeCenterLocal = glm::vec3(
+				static_cast<float>(minTX + maxTX) * 0.5f * settings->TileWidth,
+				0.0f,
+				static_cast<float>(minTZ + maxTZ) * 0.5f * settings->TileLength);
 		}
 		return out;
 	}
@@ -2274,8 +2292,7 @@ void SceneViewportPanel::HandleTerrainSculpting(bool imageHovered)
 	auto* terrain = &registry.get<Engine::TerrainComponent>(hitTile);
 	auto* transform = &registry.get<Engine::WorldTransformComponent>(hitTile);
 
-	// 랜드스케이프면 맞은 위치(와 대칭 위치)마다 영역을 모아 적용하고, 아니면 맞은 지형 하나에 적용한다.
-	// 대칭 중심은 대상 타일의 중심이다(R2-4에서 랜드스케이프 중심으로 바꾼다).
+	// 랜드스케이프면 맞은 위치(와 랜드스케이프 중심 대칭 위치)마다 영역을 모아 적용하고, 아니면 맞은 지형 하나에 적용한다.
 	const auto applyDab = [&](float reach, bool mirrorX, bool mirrorZ, const auto& regionOp, const auto& terrainOp) -> bool
 		{
 			if (brushTargets.Landscape == entt::null)
@@ -2284,7 +2301,7 @@ void SceneViewportPanel::HandleTerrainSculpting(bool imageHovered)
 				return terrainOp(*terrain, transform->worldMatrix);
 			}
 			const glm::vec3 local = glm::vec3(brushTargets.ToLandscapeLocal * glm::vec4(hitResult.point, 1.0f));
-			const glm::vec3 pivot = glm::vec3(brushTargets.ToLandscapeLocal * targetTransform->worldMatrix * glm::vec4(0.0f, 0.0f, 0.0f, 1.0f));
+			const glm::vec3 pivot = brushTargets.LandscapeCenterLocal;
 			glm::vec3 centers[4];
 			uint32 centerCount = 0;
 			centers[centerCount++] = local;
@@ -2405,18 +2422,19 @@ void SceneViewportPanel::HandleTerrainSculpting(bool imageHovered)
 		if ((brushParams.MirrorX || brushParams.MirrorZ) &&
 			(terrainEditor->GetTool() == ETerrainTool::Sculpt || terrainEditor->GetTool() == ETerrainTool::Paint))
 		{
-			// 대칭 중심: 랜드스케이프면 대상 타일, 아니면 맞은 지형(applyDab과 같다).
-			const glm::mat4& mirrorWorld = brushTargets.Landscape != entt::null ? targetTransform->worldMatrix : transform->worldMatrix;
-			const glm::mat4 invWorld = glm::inverse(mirrorWorld);
+			// 대칭 중심: 랜드스케이프면 전체 타일 격자 중심, 아니면 맞은 지형 원점(applyDab과 같다).
+			const glm::mat4& mirrorWorld = brushTargets.Landscape != entt::null ? brushTargets.LandscapeWorld : transform->worldMatrix;
+			const glm::mat4 invWorld = brushTargets.Landscape != entt::null ? brushTargets.ToLandscapeLocal : glm::inverse(mirrorWorld);
+			const glm::vec3 pivot = brushTargets.Landscape != entt::null ? brushTargets.LandscapeCenterLocal : glm::vec3(0.0f);
 			const glm::vec3 localHit = glm::vec3(invWorld * glm::vec4(hitResult.point, 1.0f));
 			const auto drawMirrorAt = [&](float lx, float lz)
 				{
 					const glm::vec3 mw = glm::vec3(mirrorWorld * glm::vec4(lx, localHit.y, lz, 1.0f));
 					drawProjectedRing(mw, radius, innerRingColor, 1.4f);
 				};
-			if (brushParams.MirrorX) drawMirrorAt(-localHit.x, localHit.z);
-			if (brushParams.MirrorZ) drawMirrorAt(localHit.x, -localHit.z);
-			if (brushParams.MirrorX && brushParams.MirrorZ) drawMirrorAt(-localHit.x, -localHit.z);
+			if (brushParams.MirrorX) drawMirrorAt(2.0f * pivot.x - localHit.x, localHit.z);
+			if (brushParams.MirrorZ) drawMirrorAt(localHit.x, 2.0f * pivot.z - localHit.z);
+			if (brushParams.MirrorX && brushParams.MirrorZ) drawMirrorAt(2.0f * pivot.x - localHit.x, 2.0f * pivot.z - localHit.z);
 		}
 
 		if (m_IsRampDragging)

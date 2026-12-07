@@ -408,6 +408,17 @@ namespace
 			return false;
 		}
 
+		// R4-1: 지형의 WalkableMaxSlopeDeg를 높이면 같은 경사 셀도 통행 가능으로 바뀐다(Blocked 속성은 유지).
+		for (auto [entity, terrain] : scene->GetRegistry().view<TerrainComponent>().each())
+			terrain.WalkableMaxSlopeDeg = 89.0f;
+		NavGrid relaxedGrid(16, 16, 1.0f, vec3(-8.0f, 0.0f, -8.0f));
+		relaxedGrid.BakeObstaclesFromScene(*scene, 0.4f, 45.0f, 0.5f);
+		if (!relaxedGrid.IsWalkable(7, 3) || relaxedGrid.IsWalkable(7, 10))
+		{
+			std::cerr << "NavGrid did not apply terrain WalkableMaxSlopeDeg.\n";
+			return false;
+		}
+
 		// 경로는 남쪽 우회 통로(z > 5.0)를 거쳐야 함
 		bool detouredSouth = false;
 		for (const auto& wp : path)

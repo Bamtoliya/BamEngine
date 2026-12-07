@@ -76,6 +76,15 @@ Action,Terrain.BrushStronger,Terrain: Stronger Brush,지형: 브러시 강하게
 Action,Terrain.MirrorX,Terrain: Toggle Mirror X,지형: X축 대칭 토글
 Action,Terrain.MirrorZ,Terrain: Toggle Mirror Z,지형: Z축 대칭 토글
 Action,Timeline.PrevMarker,Previous Marker,이전 마커로 이동
+Action,Terrain.ToggleSculpt,Terrain: Toggle Sculpting,지형: 브러시 편집 켜기/끄기
+Action,Terrain.ToolManage,Terrain: Manage Tab,지형: 관리 탭
+Action,Terrain.ToolSculpt,Terrain: Sculpt Tab,지형: 조형 탭
+Action,Terrain.ToolPaint,Terrain: Paint Tab,지형: 페인트 탭
+Action,Terrain.ToolAttribute,Terrain: Attribute Paint Tool,지형: 속성 페인트 도구
+Action,Terrain.ToolCopyPaste,Terrain: Copy/Paste Tool,지형: 복사/붙여넣기 도구
+Action,Terrain.ToolGenerate,Terrain: Generate Tab,지형: 생성 탭
+Action,Terrain.ToolSpline,Terrain: Spline Tab,지형: 스플라인 탭
+Action,Terrain.ToolFoliage,Terrain: Foliage Tab,지형: 식생 탭
 Action,Timeline.NextMarker,Next Marker,다음 마커로 이동
 Action,Timeline.GoToSelection,Go to Selected Item,선택 항목으로 이동
 Action,Timeline.ToggleSnap,Toggle Snap,스냅 켜기/끄기

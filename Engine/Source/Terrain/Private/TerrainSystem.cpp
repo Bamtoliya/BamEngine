@@ -141,8 +141,14 @@ namespace
 		const f32 macroStart = std::isfinite(terrain.MacroBlendStartDistance) ? (std::max)(0.0f, terrain.MacroBlendStartDistance) : 40.0f;
 		const f32 macroEnd = std::isfinite(terrain.MacroBlendEndDistance) ? (std::max)(0.0f, terrain.MacroBlendEndDistance) : 140.0f;
 		const f32 macroStrength = std::isfinite(terrain.MacroBlendStrength) ? std::clamp(terrain.MacroBlendStrength, 0.0f, 1.0f) : 0.5f;
+		const f32 cliffStartDeg = std::isfinite(terrain.CliffStartSlopeDeg) ? std::clamp(terrain.CliffStartSlopeDeg, 0.0f, 89.0f) : 38.0f;
+		const f32 cliffEndDeg = std::isfinite(terrain.CliffEndSlopeDeg) ? std::clamp((std::max)(cliffStartDeg + 0.1f, terrain.CliffEndSlopeDeg), 0.1f, 89.5f) : (std::max)(cliffStartDeg + 0.1f, 56.0f);
+		const f32 cliffCosEnd = std::cos(glm::radians(cliffEndDeg));
+		const f32 cliffCosStart = std::cos(glm::radians(cliffStartDeg));
+		const f32 cliffLayer = (terrain.ApplyCliffLayer && terrain.CliffLayerIndex < TerrainComponent::MaxLayers)
+			? static_cast<f32>(terrain.CliffLayerIndex) : -1.0f;
 		draw.shadingParams = vec4(contrast, macroScale, macroStart, macroEnd);
-		draw.shadingExtra = vec4(macroStrength, 0.0f, 0.0f, 0.0f);
+		draw.shadingExtra = vec4(macroStrength, cliffCosEnd, cliffCosStart, cliffLayer);
 	}
 	vec3 GetFoliageTerrainLayerColor(const TerrainComponent& terrain, uint32 layer)
 	{

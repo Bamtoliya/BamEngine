@@ -1,7 +1,7 @@
 # 랜드스케이프 구조 개편 및 지형 렌더 가속 계획
 
 - 작성일: 2026-12-06
-- 상태: R0·R1-1·R1-2·R1-3·R1-4·R2-1·R2-2 구현, 사용자 빌드·`TerrainDataCheck` 통과(2026-12-06). R2-3 구현(빌드·에디터 검증 대기). R2-4 이후 미구현
+- 상태: R0·R1-1·R1-2·R1-3·R1-4·R2-1·R2-2·R2-4·R2-5·R3·R4-1·R4-2·R5-1·R5-2 구현 및 사용자 빌드·테스트 통과(2026-12-06~07). R2-3 구현(커밋 `834f41a5f`, R2-3~5·R3·R4·R5·R6 에디터 실환경 검증 대기). R6 구현(빌드·에디터 UX 검증 대기). 구조 트랙(R0~R6) 구현 완료, 렌더 트랙(V0~V3) 미구현
 - 상위 진입점: [DevelopmentPriorities.md](DevelopmentPriorities.md) 1절
 - 선행 문서: [TerrainLandscapeAdvancementPlan.md](TerrainLandscapeAdvancementPlan.md) (L0~L7), [TerrainSystemExpansionPlan.md](TerrainSystemExpansionPlan.md) (T1~T4)
 - 관련 문서: [Shader/BINDING_LAYOUT.md](Shader/BINDING_LAYOUT.md), [EngineEditorClientGuidelines.md](EngineEditorClientGuidelines.md) 14·19절, [EditorUXTestGuidelines.md](EditorUXTestGuidelines.md), [ExpansionPlan/BamEngineFeatureExpansionPlans-2026-11-26.md](ExpansionPlan/BamEngineFeatureExpansionPlans-2026-11-26.md) FP-27 Virtual Texture, [UserGuide/TerrainAndLandscape.md](UserGuide/TerrainAndLandscape.md)

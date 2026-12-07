@@ -79,7 +79,13 @@ namespace
 			a.TileStreamingDistance == b.TileStreamingDistance && a.ProxyLodDistance == b.ProxyLodDistance &&
 			a.HeightBlendContrast == b.HeightBlendContrast && a.MacroTilingScale == b.MacroTilingScale &&
 			a.MacroBlendStartDistance == b.MacroBlendStartDistance && a.MacroBlendEndDistance == b.MacroBlendEndDistance &&
-			a.MacroBlendStrength == b.MacroBlendStrength && a.EnableGpuFoliage == b.EnableGpuFoliage &&
+			a.MacroBlendStrength == b.MacroBlendStrength &&
+			a.ApplyCliffLayer == b.ApplyCliffLayer &&
+			a.CliffLayerIndex == b.CliffLayerIndex &&
+			a.CliffStartSlopeDeg == b.CliffStartSlopeDeg &&
+			a.CliffEndSlopeDeg == b.CliffEndSlopeDeg &&
+			a.WalkableMaxSlopeDeg == b.WalkableMaxSlopeDeg &&
+			a.EnableGpuFoliage == b.EnableGpuFoliage &&
 			a.FoliageLayers.size() == b.FoliageLayers.size();
 	}
 
@@ -106,6 +112,11 @@ namespace
 		landscape.MacroBlendStartDistance = tile.MacroBlendStartDistance;
 		landscape.MacroBlendEndDistance = tile.MacroBlendEndDistance;
 		landscape.MacroBlendStrength = tile.MacroBlendStrength;
+		landscape.ApplyCliffLayer = tile.ApplyCliffLayer;
+		landscape.CliffLayerIndex = tile.CliffLayerIndex;
+		landscape.CliffStartSlopeDeg = tile.CliffStartSlopeDeg;
+		landscape.CliffEndSlopeDeg = tile.CliffEndSlopeDeg;
+		landscape.WalkableMaxSlopeDeg = tile.WalkableMaxSlopeDeg;
 		landscape.FoliageLayers = tile.FoliageLayers;
 		landscape.EnableGpuFoliage = tile.EnableGpuFoliage;
 		return landscape;

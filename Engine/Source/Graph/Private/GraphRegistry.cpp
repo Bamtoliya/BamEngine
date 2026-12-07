@@ -904,6 +904,13 @@ GraphDiagnostic GraphRegistry::RegisterBuiltins()
 		{ "Terrain.Height", shader, {
 			{ "height", Direction::Output, Type::Float, {}, {}, "PIN_HEIGHT" }
 		}, "NODE_TERRAIN_HEIGHT", "CATEGORY_TERRAIN" },
+		{ "Terrain.CliffWeight", shader, {
+			{ "weight", Direction::Output, Type::Float, {}, {}, "PIN_WEIGHT" }
+		}, "NODE_TERRAIN_CLIFF_WEIGHT", "CATEGORY_TERRAIN" },
+		{ "Terrain.CliffSample", shader, {
+			{ "rgba", Direction::Output, Type::Float4, {}, {}, "PIN_RGBA" },
+			{ "rgb", Direction::Output, Type::Float3, {}, {}, "PIN_RGB" }
+		}, "NODE_TERRAIN_CLIFF_SAMPLE", "CATEGORY_TERRAIN" },
 		{ "Shader.TextureSample", shader, {
 			{ "slot", Direction::Input, Type::Int, std::int64_t{ 0 }, {}, "PIN_TEXTURE_SLOT", true },
 			{ "uv", Direction::Input, Type::Float2, std::array<float, 2>{}, {}, "PIN_TEXTURE_UV" },

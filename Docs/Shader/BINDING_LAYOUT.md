@@ -341,7 +341,7 @@ When adding or moving a binding:
 | 바인딩 | 셰이더 | 내용 |
 | --- | --- | --- |
 | `b0, space2` | `terrainVS`, `terrainShadowDepthVS`, `motionVectorTerrainVS` | `ObjectData`: 월드 행렬, `PickingData`, `HeightfieldData`(x 최대 높이, yz 칸 간격, w Geometry 경계 플래그) 96바이트 (RHI CBV slot `1`) |
-| `b0, space2` | `terrainPS` | `TerrainObjectData` 416바이트: 위 96바이트 + `LayerTiling[2]`(레이어 0~7 반복 길이 m, `[i/4][i%4]`) + `LayerTint[8]` + `LayerPbrParams[8]`(x 거칠기, y 금속성, z 노멀 유무, w 플래그: bit0=ORMH 유무, bit1=Triplanar, bit2=BC5 노멀, bit3=평면 타일 반복 완화) + `TerrainShadingParams`(x HeightBlendContrast, y MacroTilingScale, z MacroStart, w MacroEnd) + `TerrainShadingExtra`(x MacroBlendStrength). `Renderer.cpp`의 같은 이름 구조와 일치해야 한다. 지형 드로우만 이 길이로 묶고, VS 쪽은 앞 96바이트만 읽는다 |
+| `b0, space2` | `terrainPS` | `TerrainObjectData` 416바이트: 위 96바이트 + `LayerTiling[2]`(레이어 0~7 반복 길이 m, `[i/4][i%4]`) + `LayerTint[8]` + `LayerPbrParams[8]`(x 거칠기, y 금속성, z 노멀 유무, w 플래그: bit0=ORMH 유무, bit1=Triplanar, bit2=BC5 노멀, bit3=평면 타일 반복 완화) + `TerrainShadingParams`(x HeightBlendContrast, y MacroTilingScale, z MacroStart, w MacroEnd) + `TerrainShadingExtra`(x MacroBlendStrength, y CliffCosEnd, z CliffCosStart, w CliffLayerIndex: 0~7 또는 -1 비활성). `Renderer.cpp`의 같은 이름 구조와 일치해야 한다. 지형 드로우만 이 길이로 묶고, VS 쪽은 앞 96바이트만 읽는다 |
 | `t0`~`t7, space3` | `terrainPS` | 레이어 0~7 접선 공간 노멀(`TerrainLayerAsset::NormalTexture`, `BindTexture` slot `TerrainLayerNormalBaseSlot` = 16~23). 없으면 폴백 텍스처, `LayerPbrParams[i].z`로 무시. 샘플러는 `s0, space1` |
 | `t8, space3` | `terrainVS`, `terrainShadowDepthVS`, `motionVectorTerrainVS` | 높이맵 `R32_FLOAT`, `Load`로 읽음 (`BindTexture` slot `TerrainHeightmapSlot` = 24) |
 | `t9`, `t10, space3` | `terrainPS` | 스플랫 가중치: 레이어 0~3, 4~7 (`RGBA8`, `BindTexture` slot 25·26). 샘플러는 `s0, space1` |

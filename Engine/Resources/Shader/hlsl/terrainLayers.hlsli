@@ -18,7 +18,7 @@ struct TerrainObjectData
 	float4 LayerTint[8];         // 레이어 색 배율(알베도가 없으면 기본 색)
 	float4 LayerPbrParams[8];    // x: Roughness, y: Metallic, z: HasNormalMap, w: Flags(0=ORMH, 1=Triplanar, 2=BC5, 3=StochasticTiling)
 	float4 TerrainShadingParams; // x: HeightBlendContrast, y: MacroTilingScale, z: MacroStart, w: MacroEnd
-	float4 TerrainShadingExtra;  // x: MacroBlendStrength, yzw: reserved
+	float4 TerrainShadingExtra;  // x: MacroBlendStrength, y: CliffCosEnd, z: CliffCosStart, w: CliffLayerIndex(<0 disabled)
 };
 ConstantBuffer<TerrainObjectData> terrainObject : register(b0, space2);
 
@@ -44,6 +44,8 @@ struct TerrainPixel
 {
 	float3 WorldPos;
 	float3 WorldNormal;
+	float3 WorldTangent;
+	float3 WorldBitangent;
 	float3 WorldDx;    // 분기 안 SampleGrad용 3D 월드 기울기(Planar/Triplanar 공용)
 	float3 WorldDy;
 	float4 Weights0;   // 정규화한 레이어 0~3 가중치
@@ -61,6 +63,12 @@ TerrainPixel TerrainBeginPixel(float3 worldPos, float3 normal, float2 terrainUV)
 	TerrainPixel pixel;
 	pixel.WorldPos = worldPos;
 	pixel.WorldNormal = normalize(normal);
+	const float3 baseTangent = mul((float3x3)terrainObject.WorldMatrix, float3(1.0f, 0.0f, 0.0f));
+	float3 orthoTangent = baseTangent - dot(baseTangent, pixel.WorldNormal) * pixel.WorldNormal;
+	if (dot(orthoTangent, orthoTangent) < 1e-6f)
+		orthoTangent = cross(pixel.WorldNormal, float3(0.0f, 0.0f, 1.0f));
+	pixel.WorldTangent = normalize(orthoTangent);
+	pixel.WorldBitangent = cross(pixel.WorldNormal, pixel.WorldTangent);
 	pixel.WorldDx = ddx(worldPos);
 	pixel.WorldDy = ddy(worldPos);
 
@@ -148,6 +156,19 @@ float TerrainMacroTilingScale()
 	return clamp(terrainObject.TerrainShadingParams.y, 0.05f, 1.0f);
 }
 
+int TerrainCliffLayerIndex()
+{
+	return terrainObject.TerrainShadingExtra.w < 0.0f ? -1 : clamp((int)(terrainObject.TerrainShadingExtra.w + 0.5f), 0, 7);
+}
+
+float TerrainCliffWeight(TerrainPixel pixel)
+{
+	if (TerrainCliffLayerIndex() < 0) return 0.0f;
+	const float cosEnd = terrainObject.TerrainShadingExtra.y;
+	const float cosStart = max(terrainObject.TerrainShadingExtra.z, cosEnd + 1e-4f);
+	return 1.0f - smoothstep(cosEnd, cosStart, pixel.Slope);
+}
+
 float3 TerrainTriplanarWeights(float3 worldNormal)
 {
 	float3 w = pow(abs(worldNormal), 4.0f);
@@ -229,16 +250,30 @@ float3 TerrainSampleNormalAtScale(TerrainPixel pixel, uint layer, float scale)
 	const bool isBC5 = (TerrainLayerFlags(layer) & 4u) != 0u;
 	[branch] if (TerrainLayerUseTriplanar(layer))
 	{
+		// R4-2: 투영 축별 접선 노멀을 Whiteout 방식으로 월드 공간에 재배향한 뒤 합성하고, 지형 TBN 접선 공간으로 되돌린다.
 		const float3 tw = TerrainTriplanarWeights(pixel.WorldNormal);
-		float3 accum = 0.0f.xxx;
+		float3 worldAccum = 0.0f.xxx;
 		[branch] if (tw.x > 0.01f)
-			accum += TerrainDecodeNormalSample(TerrainSampleNormalRawUV(layer, pixel.WorldPos.zy * invTiling, pixel.WorldDx.zy * invTiling, pixel.WorldDy.zy * invTiling), isBC5) * tw.x;
+		{
+			const float3 nX = TerrainDecodeNormalSample(TerrainSampleNormalRawUV(layer, pixel.WorldPos.zy * invTiling, pixel.WorldDx.zy * invTiling, pixel.WorldDy.zy * invTiling), isBC5);
+			const float3 wX = float3(nX.z * pixel.WorldNormal.x, nX.y + pixel.WorldNormal.y, nX.x + pixel.WorldNormal.z);
+			worldAccum += normalize(wX) * tw.x;
+		}
 		[branch] if (tw.y > 0.01f)
-			accum += TerrainDecodeNormalSample(TerrainSampleNormalRawUV(layer, pixel.WorldPos.xz * invTiling, pixel.WorldDx.xz * invTiling, pixel.WorldDy.xz * invTiling), isBC5) * tw.y;
+		{
+			const float3 nY = TerrainDecodeNormalSample(TerrainSampleNormalRawUV(layer, pixel.WorldPos.xz * invTiling, pixel.WorldDx.xz * invTiling, pixel.WorldDy.xz * invTiling), isBC5);
+			const float3 wY = float3(nY.x + pixel.WorldNormal.x, nY.z * pixel.WorldNormal.y, -nY.y + pixel.WorldNormal.z);
+			worldAccum += normalize(wY) * tw.y;
+		}
 		[branch] if (tw.z > 0.01f)
-			accum += TerrainDecodeNormalSample(TerrainSampleNormalRawUV(layer, pixel.WorldPos.xy * invTiling, pixel.WorldDx.xy * invTiling, pixel.WorldDy.xy * invTiling), isBC5) * tw.z;
-		const float lenSq = dot(accum, accum);
-		return lenSq > 1e-6f ? accum * rsqrt(lenSq) : float3(0.0f, 0.0f, 1.0f);
+		{
+			const float3 nZ = TerrainDecodeNormalSample(TerrainSampleNormalRawUV(layer, pixel.WorldPos.xy * invTiling, pixel.WorldDx.xy * invTiling, pixel.WorldDy.xy * invTiling), isBC5);
+			const float3 wZ = float3(nZ.x + pixel.WorldNormal.x, nZ.y + pixel.WorldNormal.y, nZ.z * pixel.WorldNormal.z);
+			worldAccum += normalize(wZ) * tw.z;
+		}
+		const float lenSq = dot(worldAccum, worldAccum);
+		const float3 worldN = lenSq > 1e-6f ? worldAccum * rsqrt(lenSq) : pixel.WorldNormal;
+		return normalize(float3(dot(worldN, pixel.WorldTangent), dot(worldN, pixel.WorldBitangent), dot(worldN, pixel.WorldNormal)));
 	}
 	return TerrainDecodeNormalSample(TerrainSampleNormalRawUV(layer, pixel.WorldPos.xz * invTiling, pixel.WorldDx.xz * invTiling, pixel.WorldDy.xz * invTiling), isBC5);
 }
@@ -389,6 +424,12 @@ float4 TerrainSampleLayer(TerrainPixel pixel, uint layer)
 	float4 unusedOrmh;
 	TerrainSampleLayerSurface(pixel, layer, albedo, unusedNormal, unusedOrmh);
 	return albedo;
+}
+
+float4 TerrainSampleCliffLayer(TerrainPixel pixel)
+{
+	const int idx = TerrainCliffLayerIndex();
+	return idx < 0 ? float4(0.0f, 0.0f, 0.0f, 1.0f) : TerrainSampleLayer(pixel, (uint)idx);
 }
 
 // 가중치가 있는 레이어의 알베도·접선 노멀·거칠기·금속성·AO를 Height-based Blending으로 섞는다.

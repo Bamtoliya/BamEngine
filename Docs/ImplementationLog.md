@@ -529,6 +529,70 @@ This document tracks implementation details, architectural decisions, and techni
 
 - **목적**: [MaterialShaderGraphIntegrationPlan.md](MaterialShaderGraphIntegrationPlan.md) 2.4.3 1단계. Roughness·AO 등 데이터 맵이 BC7 sRGB로 임포트되어 값이 감마 디코딩되던 문제와 `_N` 부분 일치 오판정을 고친다.
 - **역할 판정**: `Editor::ClassifyTextureMapRole`(`Editor/Source/AssetManager/Importer/Public|Private/TextureMapRole.*`). 확장자를 뺀 이름을 `_`·`-`·공백·`.`로 나눠 끝 토큰부터 표와 비교한다. 해상도(`4k`, `2048`)·노멀 규약(`gl`, `dx`) 토큰은 건너뛰고, 첫 토큰(에셋 이름)은 판정하지 않는다(토큰이 하나뿐이면 예외). 역할: BaseColor·Normal·Roughness·Metallic·AmbientOcclusion·Cavity·Height·PackedPbr(ORM·ARM·PBR)·Emissive·Ignored(Gloss·Specular·Bump)·Unknown. 5단계 분리 맵 머티리얼 생성이 같은 함수를 쓴다.
+### [2026-12-07] 랜드스케이프 개편 R6: 편집기 통합 (모드 탭 · 단축키 · 확인 모달 · 로캘 · 프리셋 영속 저장)
+
+- **계획**: [LandscapeRestructurePlan.md](LandscapeRestructurePlan.md) 6.1절 R6.
+- **모드 탭**: `TerrainEditor`를 `관리(Manage)·조형(Sculpt)·페인트(Paint)·생성(Generate)·스플라인(Spline)·식생(Foliage)` 6개 탭으로 재구성하고, 조형 탭에 조형/복사·붙여넣기, 페인트 탭에 레이어/속성 페인트를 배치했다.
+- **단축키**: `EditorActionRegistry.cpp`에 `Terrain.ToggleSculpt`(Shift+T), `Terrain.Tool.Manage~Foliage`(Shift+1~6), `Terrain.Tool.Attribute`, `Terrain.Tool.CopyPaste`를 `ShortcutManager`로 등록하고 UI 툴팁에 단축키 힌트를 표시한다.
+- **파괴적 작업 확인 모달(Danger)**: 지형 초기화(`ResetTerrain`), 편집 레이어 병합(`BakeEditLayers`), 월드 타일 일괄 생성(`GenerateWorldTiles`) 버튼에 `EButtonStyle::Danger`를 적용하고 `EditorUI::DialogButtonBar` 기반 확인 모달을 추가했다.
+- **로캘·프리셋 저장**: `Editor.Action.csv`와 `Editor.TerrainEditor.csv`에 탭·단축키·모달·기본 이름(`Preset {}`, `Layer {}`, `Spline`) 키를 추가해 하드코딩 문구를 정리했다. 사용자 브러시 프리셋은 `<ProjectRoot>/.bam/terrain_brush_presets.json`에 `JsonArchive`로 저장·불러오기·삭제한다.
+- **검증 상태**: 정적 수정만 완료했다. 사용자 빌드(`GenerateLocalization`, `Editor`) 및 `EditorUXTestGuidelines.md` 기준 에디터 실환경 검증이 필요하다.
+
+### [2026-12-07] 랜드스케이프 개편 R5-2: 편집 레이어 리베이스 및 Undo 기록
+
+- **계획**: [LandscapeRestructurePlan.md](LandscapeRestructurePlan.md) 6.1절 R5-2.
+- **리베이스**: `TerrainUtility::RebaseEditLayers`를 추가해 `HeightData`를 직접 바꾸는 일괄 작업(열/수력 침식, 절차 생성, 레시피, 스플라인 변형, 경사로, 붙여넣기, 하이트맵 가져오기, 초기화, 심 동기화) 후 실제로 값이 바뀐 샘플만 `BaseHeightData`를 재계산하고 클램프 지점의 `BaseHeightData`는 유지하도록 했다.
+- **영역 경로 연동**: `ScatterLandscapeRegion`이 활성 편집 레이어(`ActiveEditLayerIndex >= 0`)가 켜진 타일에는 `HeightDelta`에 델타를 누적하고 재합성하도록 수정했으며, `SceneViewportPanel::CollectTerrainBrushTargets`의 편집 레이어 예외 분기를 제거해 멀티 타일 브러시도 편집 레이어와 함께 동작한다.
+- **편집기 Undo**: `TerrainEditor`의 편집 레이어 활성화·추가·가시성·활성 레이어 선택·가중치 슬라이더·병합(Bake)을 랜드스케이프 전체 타일에 적용하고 `CallbackEditorCommand`로 `HeightData`·`BaseHeightData`·`EditLayers`·`ActiveEditLayerIndex`를 Undo/Redo 기록하도록 수정했다.
+- **검사**: `TerrainDataCheck`(`CheckBrushRegression`)에 클램프 정점 `BaseHeightData` 유지, 바뀐 샘플 리베이스, 침식 → 영역 브러시 → 가중치 `0` 복원 검증을 추가했다.
+- **검증 상태**: 사용자 빌드(`GenerateLocalization`, `Editor`, `TerrainDataCheck`, `ShaderGraphCheck`, `NavigationAICheck`)·테스트 통과(2026-12-07). 에디터 실환경 검증은 대기 중이다.
+
+### [2026-12-07] 랜드스케이프 개편 R5-1: 절차 생성·바이옴의 랜드스케이프 좌표 기준화
+
+- **계획**: [LandscapeRestructurePlan.md](LandscapeRestructurePlan.md) 6.1절 R5-1.
+- **절차 생성**: `TerrainUtility::GenerateProceduralHeightmap`이 타일 로컬 `(0..1)` 대신 `(TileX + u, TileZ + v)`를 사용해 인접 타일 경계에서 높이가 연속이 되도록 수정했다.
+- **에디터 일괄 적용**: `TerrainEditor`에서 랜드스케이프 타일이 대상일 때 `GenerateProcedural`과 `ApplyBiomeAutoSplat`이 랜드스케이프의 모든 타일에 적용하고 `SyncSceneTerrainSeams`와 단일 Undo 이력을 기록하도록 확장했다. `GenerateWorldProceduralTiles`는 기존 R1-4에서 이미 `TileX·TileWidth, TileZ·TileLength` 원점과 랜드스케이프 범위 제한을 사용한다.
+- **검사**: `TerrainDataCheck`(`CheckBrushRegression`)에 `(0,0)`과 `(1,0)` 타일의 `GenerateProceduralHeightmap` 경계 정점 일치 및 비반복 검증을 추가했다.
+- **검증 상태**: 사용자 빌드·`TerrainDataCheck` 통과(2026-12-07). 에디터 실환경 검증은 대기 중이다.
+
+### [2026-12-07] 랜드스케이프 개편 R4-2: Triplanar 노멀 월드 공간 재배향
+
+- **계획**: [LandscapeRestructurePlan.md](LandscapeRestructurePlan.md) 6.1절 R4-2.
+- **구현**: `terrainLayers.hlsli`의 `TerrainBeginPixel`에서 `WorldTangent`·`WorldBitangent`를 계산하고, `TerrainSampleNormalAtScale`의 Triplanar 분기에서 X(`zy`)·Y(`xz`)·Z(`xy`) 투영 축별 접선 노멀을 Whiteout 방식으로 `pixel.WorldNormal` 기준 월드 공간에 재배향·합성한 뒤 지형 TBN 접선 공간으로 변환하도록 수정했다.
+- **검증 상태**: 사용자 빌드·`ShaderGraphCheck` 통과(2026-12-07). 에디터 실환경 검증은 대기 중이다.
+
+### [2026-12-07] 랜드스케이프 개편 R4-1: 절벽 규칙 통일
+
+- **계획**: [LandscapeRestructurePlan.md](LandscapeRestructurePlan.md) 6.1절 R4-1.
+- **공유 설정**: `LandscapeComponent`와 `TerrainComponent`에 `ApplyCliffLayer`, `CliffLayerIndex`, `CliffStartSlopeDeg`, `CliffEndSlopeDeg`, `WalkableMaxSlopeDeg`를 추가(`ALLOW_MISSING`, 기본값 `true`, `1`, `38°`, `56°`, `45°`)하고 `SyncLandscapeTiles`, `GetLandscapeOwnedTerrainProperties`, `LandscapeConversion`에 연결했다.
+- **셰이더·그래프**: `TerrainSystem::FillTerrainLayerDrawData`가 `TerrainShadingExtra.yzw`에 `(cosEnd, cosStart, cliffLayerIndexOrMinusOne)`을 채우며, `terrainLayers.hlsli`에 `TerrainCliffLayerIndex`, `TerrainCliffWeight`, `TerrainSampleCliffLayer`를 추가해 `terrainPS.hlsl`과 `ShaderGraphCompiler::BuildDefaultTerrainGraph`(`Terrain.CliffWeight`, `Terrain.CliffSample` 노드 추가)의 경사·레이어 1 하드코딩을 제거했다. `BINDING_LAYOUT.md`와 `Engine.csv`도 함께 갱신했다.
+- **바이옴·내비게이션**: `TerrainUtility::MakeDefaultBiomeRules(terrain/landscape)`가 절벽 설정과 `WalkableMaxSlopeDeg`를 반영하고, `ApplyCliffLayer=false`일 때 절벽 스플랫 가중치를 0으로 두되 이동 차단 경사는 유지한다. `NavGrid::BakeObstaclesFromScene`은 지형 셀 경사 차단에 `terrain.WalkableMaxSlopeDeg`를 사용한다. `TerrainEditor`의 바이옴/월드 생성 호출부도 이 오버로드를 사용한다.
+- **검사**: `TerrainDataCheck`(`CheckBrushRegression`), `ShaderGraphCheck`, `NavigationAICheck`에 절벽 설정 전파·바이옴 규칙 공유·그래프 노드·`WalkableMaxSlopeDeg` 이동 차단 검증을 추가했다.
+- **검증 상태**: 사용자 빌드·3종 테스트(`TerrainDataCheck`, `ShaderGraphCheck`, `NavigationAICheck`) 통과(2026-12-07). 에디터 실환경 검증은 대기 중이다.
+
+### [2026-12-07] 랜드스케이프 개편 R3: 랜드스케이프 레이어 8칸 관리 및 이름 콤보
+
+- **계획**: [LandscapeRestructurePlan.md](LandscapeRestructurePlan.md) 6.1절 R3.
+- **팔레트 관리**: `TerrainEditor::DrawPalette`가 대상이 랜드스케이프 타일이면 `LandscapeComponent::Layers`를, 단독 지형이면 `TerrainComponent::Layers`를 대상으로 할당·비우기·새 레이어 에셋 생성(`AssetFactory::CreateTerrainLayerFile`)·편집기 열기(`RequestOpenResourceEditor`)를 제공한다. 각 칸은 우클릭 메뉴, 콘텐츠 브라우저 `.bamterrainlayer` 드래그앤드롭, 더블클릭 열기를 지원하며, 모든 할당/비우기 변경은 `SceneEditHistory`로 Undo 가능하다. 랜드스케이프 타일 변경 후에는 `SyncLandscapeTiles`로 즉시 동기화한다.
+- **이름 콤보**: 스플라인 페인트 레이어 선택(`m_SplinePaintParams.TargetLayer`)과 식생 레이어(`FoliageLayers[i].TargetTerrainLayer`) 선택에 `DrawLayerNameCombo`를 적용해 슬롯 번호 대신 레이어 에셋 이름을 표시한다. 식생 섹션도 랜드스케이프 소유 시 `LandscapeComponent::FoliageLayers`를 직접 편집·Undo 기록하도록 맞췄다.
+- **로캘**: `Editor/Resources/Data/Localization/Editor.TerrainEditor.csv`에 우클릭 메뉴·검색·드롭 안내·Undo 이력 키를 추가했다(`GenerateLocalization` 및 빌드·에디터 실환경 검증 대기).
+- **검증 상태**: 사용자 빌드(`GenerateLocalization`, `Editor`, `TerrainDataCheck`)·테스트 통과(2026-12-07). 에디터 실환경 검증은 대기 중이다.
+
+### [2026-12-07] 랜드스케이프 개편 R2-5: 4타일 모서리 심 동기화 추가
+
+- **계획**: [LandscapeRestructurePlan.md](LandscapeRestructurePlan.md) 6.1절 R2-5.
+- **구현**: `TerrainUtility::SyncSceneTerrainSeams`에서 기존 4방향 변(`SyncTileEdgeSeam`) 동기화 후, 편집 타일의 4개 모서리 각각에 대해 같은 랜드스케이프 내 공유 타일(최대 4타일, 대각 포함)의 모서리 정점 높이·스플랫(`SplatData`, `SplatDataExtra`)을 평균해 모두 같은 값으로 맞추고 더티 영역(`MarkHeightDirty`, `MarkSplatDirty`)을 표시하도록 확장했다. 반환값은 변 또는 모서리 동기화로 수정된 고유 이웃 타일 수다.
+- **검사**: `TerrainDataCheck`의 `CheckTerrainSeamsAndProxy`에 2×2 타일 모서리 동기화 검사를 추가해 4타일의 모서리 높이·스플랫 일치와 반환값(`3`)을 검증한다.
+- **검증 상태**: 사용자 빌드(`TerrainDataCheck`, `Editor`)·`TerrainDataCheck` 통과(2026-12-07). 에디터 실환경(2×2 모서리 핀홀 부재) 검증은 대기 중이다.
+
+### [2026-12-07] 랜드스케이프 개편 R2-4: Noise 연속성 검증 및 Mirror 랜드스케이프 중심 기준화
+
+- **계획**: [LandscapeRestructurePlan.md](LandscapeRestructurePlan.md) 6.1절 R2-4.
+- **Mirror 중심**: `SceneViewportPanel.cpp`의 `CollectTerrainBrushTargets`에서 랜드스케이프의 켜진 타일(`TileX`, `TileZ`) 범위 정중앙(`LandscapeCenterLocal`)과 `LandscapeWorld`를 계산하도록 했다. `applyDab`과 대칭 프리뷰 링이 모두 대상 타일 원점이 아니라 랜드스케이프 전체 격자 중심을 대칭 축으로 사용한다(단일 지형·편집 레이어 폴백은 기존처럼 해당 지형 원점 기준).
+- **Noise 연속성**: `ApplyBrush(TerrainRegionBuffer&, ...)`는 랜드스케이프 정점 좌표 기반 `vx, vz`로 이미 타일 경계에서 연속이다. `TerrainDataCheck`의 `CheckBrushRegression`에 2타일 경계를 걸친 `Noise` 브러시 검사를 추가해 공유 경계 정점 일치 및 타일 간 비반복을 확인하도록 했다.
+- **검증 상태**: 사용자 빌드(`TerrainDataCheck`, `Editor`)·`TerrainDataCheck` 통과(2026-12-07). 에디터 실환경(멀티 타일 Mirror 프리뷰/조형, 타일 경계 Noise) 검증은 대기 중이다.
+- **제약**: 단일 지형 경로 `ApplyBrush(TerrainComponent&, ...)`의 Noise는 `CheckBrushRegression` 회귀 기준(`TerrainBrushLegacy.inl`)과의 비트 일치 유지를 위해 타일 로컬 `(vx, vz)`를 유지한다.
+
 - **기본 임포트 설정**(`TextureImporter::GetDefaultImportDesc`): Normal은 BC5(기존), PackedPbr는 BC7 선형, 그 밖의 데이터 역할은 BC4 선형, BaseColor·Emissive·Unknown은 BC7 sRGB(기존).
   - 동작 변화: 이전에는 이름 어디든 `_Normal`·`_N` 등이 있으면 노멀이었다. 이제 끝 토큰만 보므로 `Rock_Normal_LOD0`처럼 접미사 뒤에 다른 토큰이 붙은 이름은 Unknown(BC7 sRGB)이 된다.
 - **압축기**(`DirectXTexCompressor::GetRawCompressedData`): SRGB 플래그가 없는 대상은 `WIC_FLAGS_IGNORE_SRGB`로 읽는다. 이전에는 sRGB 표시가 있는 PNG가 `_SRGB` 형식으로 읽혀 BC4·BC5 압축 때 감마 디코딩되었다(노멀맵 포함). DDC 키에 `linear_ignore_srgb`를 더해 이전 선형 캐시를 쓰지 않는다.
