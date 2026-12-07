@@ -1,4 +1,5 @@
 ﻿#include "MaterialPreviewRenderer.h"
+#include "EditorAssetFactory.h"
 #include "EditorUI.h"
 #include "Model.h"
 #include "ModelConverter.h"
@@ -336,6 +337,26 @@ namespace Editor
 		auto& meshComp = m_Widget.GetRegistry().emplace<Engine::StaticMeshRendererComponent>(m_MeshEntity);
 		meshComp.meshHandle = m_MaterialBallMesh.IsValid() ? m_MaterialBallMesh : m_SphereMesh;
 		meshComp.castShadow = true;
+
+		// 3-1. 바닥 패널 엔티티 생성 (그림자·지면 맥락 확인용)
+		if (m_PlaneMesh.IsValid())
+		{
+			auto& floorEntity = m_Widget.CreateEntity(L"MaterialPreviewFloor");
+			const auto floorHandle = floorEntity.GetEntityHandle();
+			if (auto* floorTransform = m_Widget.GetRegistry().try_get<Engine::TransformComponent>(floorHandle))
+			{
+				floorTransform->position = Engine::vec3(0.0f, -0.52f, 0.0f);
+				floorTransform->scale = Engine::vec3(4.0f, 1.0f, 4.0f);
+			}
+			auto& floorMeshComp = m_Widget.GetRegistry().emplace<Engine::StaticMeshRendererComponent>(floorHandle);
+			floorMeshComp.meshHandle = m_PlaneMesh;
+			floorMeshComp.castShadow = false;
+			auto defaultMat = rm.GetResourceHandle<Engine::MaterialInterface>(Editor::AssetFactory::DefaultMaterialUri);
+			if (!defaultMat.IsValid())
+				defaultMat = Engine::ResourceHandle<Engine::MaterialInterface>(rm.LoadFile(Editor::AssetFactory::DefaultMaterialUri));
+			if (defaultMat.IsValid())
+				floorMeshComp.materialHandle = defaultMat;
+		}
 
 		// 4. 카메라 초기 포커스 세팅
 		m_Widget.FocusTarget(Engine::vec3(0.0f, 0.0f, 0.0f), 3.0f);

@@ -170,14 +170,12 @@ void MaterialEditor::DrawShaderGraphToolbar(EditorUI::ToolbarLayout& toolbar)
 	if (toolbar.Button("AddNode", ICON_FA_PLUS, "MaterialEditor.AddNode"))
 		OpenAddNodeMenu();
 
-	if (toolbar.Icon("FocusCanvas", ICON_FA_CROSSHAIRS, "MaterialEditor.ResetView"))
+	if (GraphCommon::DrawResetViewToolbarIcon(toolbar, "MaterialEditor.ResetView"))
 		ResetCanvasView();
 
-	const char* wireIcons[] = { ICON_FA_BEZIER_CURVE, ICON_FA_MICROCHIP, ICON_FA_ARROWS_LEFT_RIGHT };
-	if (toolbar.Icon("WireStyle", wireIcons[static_cast<int>(m_WireStyle)], "GraphPanel.WireStyleTooltip"))
-	{
-		m_WireStyle = static_cast<EWireStyle>((static_cast<int>(m_WireStyle) + 1) % 3);
-	}
+	int wireStyleIndex = static_cast<int>(m_WireStyle);
+	if (GraphCommon::DrawWireStyleToolbarIcon(toolbar, wireStyleIndex))
+		m_WireStyle = static_cast<EWireStyle>(wireStyleIndex);
 }
 
 void MaterialEditor::DrawShaderGraphCanvas(float height)
@@ -269,9 +267,11 @@ void MaterialEditor::DrawShaderGraphCanvas(float height)
 
 	// 컨텍스트 메뉴 감지는 ed::Begin과 ed::End 사이에서 수행
 	bool openNodePopup = false;
+	bool openLinkPopup = false;
 	bool openBgPopup = false;
 	ed::PinId contextPinId;
 	ed::NodeId contextNodeId;
+	ed::LinkId contextLinkId;
 	const bool openPinPopup = ed::ShowPinContextMenu(&contextPinId);
 	if (openPinPopup)
 	{
@@ -282,13 +282,24 @@ void MaterialEditor::DrawShaderGraphCanvas(float height)
 	else if (ed::ShowNodeContextMenu(&contextNodeId))
 	{
 		m_SelectedNode = static_cast<Engine::GraphNodeId>(contextNodeId.Get());
-		if (std::ranges::find(m_SelectedNodes, m_SelectedNode) == m_SelectedNodes.end())
+		if (GraphCommon::PreserveOrSelectNode(contextNodeId))
 		{
-			ed::SelectNode(contextNodeId);
 			m_SelectedNodes = { m_SelectedNode };
 			m_SelectedLinks.clear();
 		}
 		openNodePopup = true;
+	}
+	else if (ed::ShowLinkContextMenu(&contextLinkId))
+	{
+		const auto mouse = Engine::InputManager::Get().GetScreenMousePosition();
+		m_AddPosition = ed::ScreenToCanvas(ImVec2(mouse.x, mouse.y));
+		m_ContextLinkId = static_cast<Engine::GraphLinkId>(contextLinkId.Get());
+		if (GraphCommon::PreserveOrSelectLink(contextLinkId))
+		{
+			m_SelectedNodes.clear();
+			m_SelectedLinks = { m_ContextLinkId };
+		}
+		openLinkPopup = true;
 	}
 	else if (ed::ShowBackgroundContextMenu())
 	{
@@ -310,14 +321,14 @@ void MaterialEditor::DrawShaderGraphCanvas(float height)
 	ed::Suspend();
 	if (openPinPopup && m_ContextPin.Node != 0) ImGui::OpenPopup("##MaterialPinMenu");
 	if (openNodePopup) ImGui::OpenPopup("##MaterialNodePopup");
+	if (openLinkPopup && m_ContextLinkId != 0) ImGui::OpenPopup("##MaterialLinkMenu");
 	if (openBgPopup || m_OpenAddNodePopup) ImGui::OpenPopup("##MaterialAddNodePopup");
 	m_OpenAddNodePopup = false;
 	DrawNodeMenu();
 	DrawPinContextMenu();
+	DrawLinkContextMenu();
 	if (m_OpenTexturePicker) ImGui::OpenPopup("##MaterialSampleBinding");
 	m_OpenTexturePicker = false;
-	if (ImGui::IsPopupOpen("##MaterialSampleBinding"))
-		ImGui::SetNextWindowSize(ImVec2(ImGui::GetFontSize() * 20.0f, 0.0f), ImGuiCond_Always);
 	if (m_OpenEnumPinPopup) ImGui::OpenPopup("##MaterialEnumPin");
 	m_OpenEnumPinPopup = false;
 	if (ImGui::IsPopupOpen("##MaterialEnumPin"))
@@ -344,12 +355,38 @@ void MaterialEditor::DrawShaderGraphCanvas(float height)
 		}
 		ImGui::EndPopup();
 	}
+	if (ImGui::IsPopupOpen("##MaterialSampleBinding"))
+		ImGui::SetNextWindowSize(ImVec2(ImGui::GetFontSize() * 20.0f, 0.0f), ImGuiCond_Always);
 	if (ImGui::BeginPopup("##MaterialSampleBinding"))
 	{
 		const auto* node = m_ShaderGraph.Data.FindNode(m_TexturePickerNode);
 		if (node && node->Type == "Shader.TextureSample") DrawTextureSampleBinding(*node);
 		else ImGui::CloseCurrentPopup();
 		ImGui::EndPopup();
+	}
+	if (m_OpenFindNodePopup || ImGui::IsPopupOpen("##MaterialFindNode"))
+	{
+		std::vector<GraphCommon::FindNodeEntry> entries;
+		entries.reserve(m_ShaderGraph.Data.GetNodes().size());
+		auto& localization = LocalizationManager::Get();
+		for (const auto& node : m_ShaderGraph.Data.GetNodes())
+		{
+			const auto* schema = m_GraphRegistry.Find(node.Type);
+			const bool isMaterialOutput = (node.Type == "Shader.MaterialOutput");
+			std::string title = isMaterialOutput
+				? LOCAL("ResourceType.Material")
+				: (schema && !schema->DisplayName.empty() ? localization.GetText(schema->DisplayName) : node.Type);
+			if (!node.Comment.empty()) title += " (" + node.Comment + ")";
+			entries.push_back({ ed::NodeId(static_cast<uintptr_t>(node.Id)), std::move(title), node.Type });
+		}
+		ed::NodeId selectedId = ed::NodeId::Invalid;
+		if (GraphCommon::DrawFindNodePopup("##MaterialFindNode", m_OpenFindNodePopup, m_FindNodeSearch, sizeof(m_FindNodeSearch), entries, &selectedId))
+		{
+			m_SelectedNode = static_cast<Engine::GraphNodeId>(selectedId.Get());
+			m_SelectedNodes = { m_SelectedNode };
+			m_SelectedLinks.clear();
+			m_SelectedLink = 0;
+		}
 	}
 	ed::Resume();
 
@@ -559,7 +596,9 @@ void MaterialEditor::DrawPinValue(const Engine::GraphNode& node, const Engine::G
 		{
 			const bool valid = slot >= 0 && slot < static_cast<std::int64_t>(keys->size());
 			const std::string preview = valid ? LOCAL(keys->at(static_cast<size_t>(slot))) : std::to_string(slot);
-			if (ImGui::Button((preview + " " ICON_FA_CARET_DOWN "##pVal").c_str(), ImVec2(110.0f, 0.0f)))
+			const std::string buttonLabel = preview + " " ICON_FA_CARET_DOWN;
+			const float buttonWidth = (std::max)(110.0f, ImGui::CalcTextSize(buttonLabel.c_str()).x + ImGui::GetStyle().FramePadding.x * 2.0f);
+			if (ImGui::Button((buttonLabel + "##pVal").c_str(), ImVec2(buttonWidth, 0.0f)))
 			{
 				m_EnumPin = { node.Id, pin.Key };
 				m_EnumPinPopupPosition = ed::CanvasToScreen(ImVec2(ImGui::GetItemRectMin().x, ImGui::GetItemRectMax().y));
@@ -590,7 +629,7 @@ void MaterialEditor::DrawPinValue(const Engine::GraphNode& node, const Engine::G
 	case Engine::EGraphPinType::Float:
 	{
 		float val = std::holds_alternative<float>(value) ? std::get<float>(value) : 0.0f;
-		if (ImGui::DragFloat("##pVal", &val, 0.01f, 0.0f, 0.0f, "%.2f"))
+		if (ImGui::DragFloat("##pVal", &val, 0.01f, 0.0f, 0.0f, "%.6g"))
 		{
 			(void)m_ShaderGraph.Data.SetInputValue(m_GraphRegistry, { node.Id, pin.Key }, val);
 			CommitShaderGraphEdit();
@@ -600,7 +639,7 @@ void MaterialEditor::DrawPinValue(const Engine::GraphNode& node, const Engine::G
 	case Engine::EGraphPinType::Float2:
 	{
 		auto val = std::holds_alternative<std::array<float, 2>>(value) ? std::get<std::array<float, 2>>(value) : std::array<float, 2>{ 0.0f, 0.0f };
-		if (ImGui::DragFloat2("##pVal", val.data(), 0.01f, 0.0f, 0.0f, "%.2f"))
+		if (ImGui::DragFloat2("##pVal", val.data(), 0.01f, 0.0f, 0.0f, "%.6g"))
 		{
 			(void)m_ShaderGraph.Data.SetInputValue(m_GraphRegistry, { node.Id, pin.Key }, val);
 			CommitShaderGraphEdit();
@@ -610,7 +649,7 @@ void MaterialEditor::DrawPinValue(const Engine::GraphNode& node, const Engine::G
 	case Engine::EGraphPinType::Float3:
 	{
 		auto val = std::holds_alternative<std::array<float, 3>>(value) ? std::get<std::array<float, 3>>(value) : std::array<float, 3>{ 0.0f, 0.0f, 0.0f };
-		if (ImGui::DragFloat3("##pVal", val.data(), 0.01f, 0.0f, 0.0f, "%.2f"))
+		if (ImGui::DragFloat3("##pVal", val.data(), 0.01f, 0.0f, 0.0f, "%.6g"))
 		{
 			(void)m_ShaderGraph.Data.SetInputValue(m_GraphRegistry, { node.Id, pin.Key }, val);
 			CommitShaderGraphEdit();
@@ -620,7 +659,7 @@ void MaterialEditor::DrawPinValue(const Engine::GraphNode& node, const Engine::G
 	case Engine::EGraphPinType::Float4:
 	{
 		auto val = std::holds_alternative<std::array<float, 4>>(value) ? std::get<std::array<float, 4>>(value) : std::array<float, 4>{ 0.0f, 0.0f, 0.0f, 0.0f };
-		if (ImGui::DragFloat4("##pVal", val.data(), 0.01f, 0.0f, 0.0f, "%.2f"))
+		if (ImGui::DragFloat4("##pVal", val.data(), 0.01f, 0.0f, 0.0f, "%.6g"))
 		{
 			(void)m_ShaderGraph.Data.SetInputValue(m_GraphRegistry, { node.Id, pin.Key }, val);
 			CommitShaderGraphEdit();
@@ -958,6 +997,47 @@ void MaterialEditor::DrawRerouteNode(const Engine::GraphNode& node)
 
 void MaterialEditor::InsertRerouteNodeOnLink(Engine::GraphLinkId linkId)
 {
+	if (!CanEditShaderGraph() || !m_GraphReady || linkId == 0) return;
+
+	const auto links = m_ShaderGraph.Data.GetLinks();
+	const auto linkIt = std::find_if(links.begin(), links.end(),
+		[linkId](const Engine::GraphLink& l) { return l.Id == linkId; });
+	if (linkIt == links.end()) return;
+
+	const auto originalFrom = linkIt->From;
+	const auto originalTo = linkIt->To;
+	const auto* fromNode = m_ShaderGraph.Data.FindNode(originalFrom.Node);
+	const auto* fromPin = fromNode ? m_GraphRegistry.FindPin(fromNode->Type, originalFrom.Pin) : nullptr;
+	if (!fromPin) return;
+
+	std::string rerouteType;
+	switch (fromPin->Type)
+	{
+	case Engine::EGraphPinType::Bool: rerouteType = "Core.Reroute.Bool"; break;
+	case Engine::EGraphPinType::Int: rerouteType = "Core.Reroute.Int"; break;
+	case Engine::EGraphPinType::Float: rerouteType = "Core.Reroute.Float"; break;
+	case Engine::EGraphPinType::Float2: rerouteType = "Core.Reroute.Float2"; break;
+	case Engine::EGraphPinType::Float3: rerouteType = "Core.Reroute.Float3"; break;
+	case Engine::EGraphPinType::Float4: rerouteType = "Core.Reroute.Float4"; break;
+	default: return;
+	}
+
+	if (!m_ShaderGraph.Data.Disconnect(linkId).Succeeded()) return;
+	const auto added = m_ShaderGraph.Data.AddNode(m_GraphRegistry, rerouteType);
+	if (!added.Succeeded() || added.Node == 0) return;
+
+	(void)m_ShaderGraph.Data.SetNodePosition(added.Node, m_AddPosition.x, m_AddPosition.y);
+	(void)m_ShaderGraph.Data.Connect(m_GraphRegistry, originalFrom, { added.Node, "In" });
+	(void)m_ShaderGraph.Data.Connect(m_GraphRegistry, { added.Node, "Out" }, originalTo);
+	if (m_ShaderGraph.Context)
+	{
+		const GraphCommon::GraphCanvasScope restore(m_ShaderGraph.Context);
+		ed::SetNodePosition(ed::NodeId(added.Node), m_AddPosition);
+	}
+	m_SelectedNode = added.Node;
+	m_SelectedNodes = { added.Node };
+	m_SelectedLinks.clear();
+	CommitShaderGraphEdit();
 }
 
 std::vector<GraphCommon::GraphNodeRect> MaterialEditor::CollectSelectedNodeRects(std::vector<Engine::GraphNodeId>* ids) const
@@ -1121,6 +1201,23 @@ void MaterialEditor::DrawNodeMenu()
 		}
 		ImGui::EndPopup();
 	}
+}
+
+void MaterialEditor::DrawLinkContextMenu()
+{
+	if (!ImGui::BeginPopup("##MaterialLinkMenu")) return;
+	const auto action = GraphCommon::DrawLinkContextMenu(CanEditShaderGraph(), true);
+	if (action == GraphCommon::ELinkContextAction::AddReroute)
+	{
+		InsertRerouteNodeOnLink(m_ContextLinkId);
+		ImGui::CloseCurrentPopup();
+	}
+	else if (action == GraphCommon::ELinkContextAction::Delete)
+	{
+		DeleteSelectedElements();
+		ImGui::CloseCurrentPopup();
+	}
+	ImGui::EndPopup();
 }
 
 void MaterialEditor::DrawPinContextMenu()

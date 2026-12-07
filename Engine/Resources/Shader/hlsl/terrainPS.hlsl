@@ -50,12 +50,12 @@ PS_OUTPUT main(PS_INPUT input)
 	float finalRoughness = paintedRoughness;
 	float finalMetallic = paintedMetallic;
 	float finalAO = paintedAO;
-	[branch] if (cliffWeight > 0.0f)
+	[branch] if (cliffWeight > 0.0f && cliffLayer >= 0)
 	{
 		float4 cliffColor;
 		float3 cliffNormalTS;
 		float4 cliffOrmh;
-		TerrainSampleLayerSurface(pixel, 1, cliffColor, cliffNormalTS, cliffOrmh);
+		TerrainSampleLayerSurface(pixel, (uint)cliffLayer, cliffColor, cliffNormalTS, cliffOrmh);
 		finalColor = lerp(paintedColor, cliffColor, cliffWeight);
 		finalNormalTS = normalize(lerp(paintedNormalTS, cliffNormalTS, cliffWeight));
 		finalAO = lerp(paintedAO, cliffOrmh.r, cliffWeight);

@@ -175,12 +175,15 @@ namespace Editor
 		if (outputs.empty()) ImGui::TextWrapped("%s", LOCAL_CSTR("MaterialEditor.SubgraphInterfaceEmpty"));
 		else
 		{
-			std::string summary = "(";
-			for (const auto& pin : inputs) summary += (summary.size() > 1 ? ", " : "") + pin.Name;
-			summary += ") -> (";
-			for (const auto& pin : outputs) summary += (summary.back() == '(' ? "" : ", ") + pin.Name;
-			EditorUI::TextEllipsisDisabled((summary + ")").c_str());
+			std::string inputList;
+			for (const auto& pin : inputs) inputList += (inputList.empty() ? "" : ", ") + pin.Name;
+			std::string outputList;
+			for (const auto& pin : outputs) outputList += (outputList.empty() ? "" : ", ") + pin.Name;
+			ImGui::Indent(4.0f);
+			EditorUI::TextEllipsis(("(" + inputList + ")  ->  (" + outputList + ")").c_str());
+			ImGui::Unindent(4.0f);
 		}
+		ImGui::Spacing();
 		ImGui::BeginDisabled(!canEdit);
 		if (ImGui::Button(LOCAL_LABEL("MaterialEditor.EditSubgraphInterface").c_str()))
 		{
@@ -247,6 +250,7 @@ namespace Editor
 
 		const auto removeTitle = LOCAL_LABEL("MaterialEditor.RemoveSubgraphTitle");
 		if (confirmRemove) ImGui::OpenPopup(removeTitle.c_str());
+		ImGui::SetNextWindowSize(ImVec2(420.0f, 0.0f), ImGuiCond_Appearing);
 		if (ImGui::BeginPopupModal(removeTitle.c_str(), nullptr, ImGuiWindowFlags_AlwaysAutoResize))
 		{
 			ImGui::TextWrapped("%s", LOCAL_FMT("MaterialEditor.RemoveSubgraphMessage", m_SubgraphToRemove).c_str());

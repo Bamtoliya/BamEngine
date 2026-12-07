@@ -127,8 +127,9 @@ void ThumbnailRenderer::SetupStudioScene()
 	m_Scene = Engine::Scene::Create(&desc);
 	if (!m_Scene) return;
 	auto& registry = m_Scene->GetRegistry();
-	// 1. 스튜디오 3점 조명(Key, Fill, Rim Light) 배치
+	// 1. 스튜디오 3점 조명(Key, Fill, Rim Light) 및 스카이 IBL 프로브 배치
 	PreviewViewportWidget::CreateDefaultStudioLights(registry, m_StudioLights);
+	PreviewViewportWidget::CreateDefaultStudioEnvironment(registry);
 	// 2. 프리뷰 대상 구체(Sphere) 메쉬 엔티티 생성
 	m_MeshEntity = registry.create();
 	registry.emplace<Engine::TransformComponent>(m_MeshEntity);
@@ -199,7 +200,7 @@ bool ThumbnailRenderer::SubmitMaterial(Engine::MaterialInterface* material)
 	if (transComp == nullptr)
 		return false;
 
-		SubmitFrame(*camera);
+	SubmitFrame(*camera);
 
 	Engine::StaticDrawCommand cmd{};
 	cmd.mesh = mesh;
@@ -233,6 +234,21 @@ std::optional<CameraBuffer> ThumbnailRenderer::CalculateAutoFramingCamera(const 
 void ThumbnailRenderer::SubmitFrame(const CameraBuffer& camera)
 {
 	m_Pipeline.Submit(camera, m_Scene);
+
+	auto& rm = Engine::ResourceManager::Get();
+	auto skyMat = rm.GetResourceHandle<Engine::MaterialInterface>(L"Engine://Material/SkyMaterial.bammat.json");
+	if (!skyMat.IsValid())
+		skyMat = Engine::ResourceHandle<Engine::MaterialInterface>(rm.LoadFile(L"Engine://Material/SkyMaterial.bammat.json"));
+	if (m_SphereMesh.IsValid() && skyMat.IsValid() && m_Pipeline.GetForwardPassID() != Engine::INVALID_PASS_ID)
+	{
+		Engine::StaticDrawCommand skyCmd{};
+		skyCmd.mesh = m_SphereMesh.Get();
+		skyCmd.material = skyMat.Get();
+		skyCmd.worldMatrix = glm::translate(mat4(1.0f), vec3(camera.cameraPosition)) * glm::scale(mat4(1.0f), vec3(500.0f));
+		skyCmd.pickingId = 0;
+		Engine::Renderer::Get().SubmitStatic(skyCmd, m_Pipeline.GetForwardPassID());
+	}
+
 	m_OutputRTName = m_PostProcess.Execute(0.0f, m_Pipeline.GetFinalColorRTName());
 }
 bool ThumbnailRenderer::SubmitMesh(Engine::Mesh* mesh, Engine::MaterialInterface* material)

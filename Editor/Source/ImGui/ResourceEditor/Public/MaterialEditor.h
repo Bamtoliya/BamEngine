@@ -151,6 +151,7 @@ public:
 	void CreateCommentBox() override;
 	void DeleteSelectedElements() override;
 	void OpenAddNodeMenu();
+	void OpenFindNode() override { if (IsOpen() && m_ShaderGraph.Context) m_OpenFindNodePopup = true; }
 	void ResetCanvasView() override;
 
 private:
@@ -218,6 +219,7 @@ private:
 	int FindPinId(const Engine::GraphPinReference& reference) const;
 	Engine::GraphPinReference ResolveCanvasPin(ax::NodeEditor::PinId id, Engine::EGraphPinDirection* direction = nullptr) const;
 	void DrawPinContextMenu();
+	void DrawLinkContextMenu();
 	std::pair<int, int> GetConnectionPins(const Engine::GraphLink& link) const;
 	ImU32 PinColor(Engine::EGraphPinType type) const;
 	void DrawCommentNode(const Engine::GraphNode& node);
@@ -341,8 +343,11 @@ private:
 	bool m_OpenAddNodePopup = false;
 	// 툴바·단축키로 연 노드 메뉴는 캔버스에서 마우스 위치를 추가 위치로 바꾼다.
 	bool m_AddNodeAtMouse = false;
+	bool m_OpenFindNodePopup = false;
+	char m_FindNodeSearch[128] = {};
 
 	Engine::GraphPinReference m_ContextPin;
+	Engine::GraphLinkId m_ContextLinkId = 0;
 	Engine::GraphNodeId m_TexturePickerNode = 0;
 	bool m_OpenTexturePicker = false;
 	// 노드 안 enum 핀 목록. 노드 안에서 연 팝업은 캔버스 좌표로 떠서 위치가 어긋나므로 Suspend 구간에서 화면 좌표로 연다.

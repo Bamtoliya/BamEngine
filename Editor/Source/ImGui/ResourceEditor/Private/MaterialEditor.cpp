@@ -120,12 +120,29 @@ MaterialEditor::~MaterialEditor()
 	ReleaseResourceDocument();
 }
 
+namespace
+{
+	bool IsShaderGraphAssetPath(const std::filesystem::path& assetPath)
+	{
+		const std::string name = Engine::ToLowerStr(Engine::Unicode::WideToUtf8(assetPath.filename().wstring()));
+		if (!name.ends_with(".bamgraph.json") && !name.ends_with(".graph.json") &&
+			!name.ends_with(".bamgraph") && !name.ends_with(".graph"))
+			return false;
+
+		archive::JsonArchive graph;
+		int domain = 0;
+		return graph.LoadFromFile(assetPath) && graph.ReadObject("Graph", domain,
+			[](const archive::IArchive& object, int& value) { return object.Read("Domain", value); }) &&
+			domain == static_cast<int>(Engine::EGraphDomain::Shader);
+	}
+}
+
 bool MaterialEditor::IsSupported(const std::filesystem::path& assetPath) const
 {
 	const std::string name = Engine::ToLowerStr(Engine::Unicode::WideToUtf8(assetPath.filename().wstring()));
 	return name.ends_with(".bammat.json") || name.ends_with(".bammatinst.json") ||
 		name.ends_with(".bammat") || name.ends_with(".bammatinst") ||
-		name.ends_with(".mat");
+		name.ends_with(".mat") || IsShaderGraphAssetPath(assetPath);
 }
 
 bool MaterialEditor::HasUnsavedResourceChanges() const
@@ -135,7 +152,7 @@ bool MaterialEditor::HasUnsavedResourceChanges() const
 
 bool MaterialEditor::CanSaveDocument() const
 {
-	return m_Open && m_Material && !m_IsReadOnly && !IsAsyncLoading();
+	return m_Open && (m_Material != nullptr || m_GraphReady) && !m_IsReadOnly && !IsAsyncLoading();
 }
 
 void MaterialEditor::ApplyLoadedMaterial(const std::filesystem::path& assetPath, Engine::ResourceHandle<Engine::MaterialInterface> candidate,
@@ -173,6 +190,32 @@ void MaterialEditor::ApplyLoadedMaterial(const std::filesystem::path& assetPath,
 void MaterialEditor::SetTargetResource(const std::filesystem::path& assetPath)
 {
 	CancelAsyncOpen();
+	if (IsShaderGraphAssetPath(assetPath))
+	{
+		if (!RestoreSavedChanges()) return;
+		m_TargetResourcePath = assetPath;
+		m_IsReadOnly = Engine::PlatformPath::IsReadOnlyTarget(assetPath);
+		m_PreviewRenderer.ReleaseMaterial();
+		m_MaterialHandle.Reset();
+		m_Material = nullptr;
+		m_MissingResources.clear();
+		m_ShaderGraph = {};
+		m_ShaderGraph.FilePath = assetPath;
+		if (ReflectionRegistry::IsCreated())
+		{
+			const auto& reflection = ReflectionRegistry::Get();
+			m_GraphReady = Engine::LoadGraphJson(assetPath, m_ShaderGraph.Data, m_GraphRegistry,
+				reflection.GetRegistry(), reflection.GetPropertyCodecs()).Succeeded();
+		}
+		else
+		{
+			m_GraphReady = false;
+		}
+		m_LiveCompileCooldown = 0.0f;
+		if (auto initial = CaptureDocument()) m_History.Reset(std::move(*initial));
+		else m_History.Clear();
+		return;
+	}
 	const auto path = Engine::PlatformPath::ToProjectRelative(assetPath).wstring();
 	auto& manager = Engine::ResourceManager::Get();
 	Engine::MissingResourceRecoveryContext recovery;
@@ -225,6 +268,14 @@ bool MaterialEditor::StepAsyncOpen(float maxTimeSeconds)
 
 	if (m_AsyncStage == EAsyncStage::LoadingResource)
 	{
+		if (IsShaderGraphAssetPath(m_AsyncTargetPath))
+		{
+			const auto targetPath = std::exchange(m_AsyncTargetPath, {});
+			m_AsyncStage = EAsyncStage::None;
+			m_AsyncProgress = 1.0f;
+			SetTargetResource(targetPath);
+			return true;
+		}
 		const auto path = Engine::PlatformPath::ToProjectRelative(m_AsyncTargetPath).wstring();
 		auto& manager = Engine::ResourceManager::Get();
 		Engine::MissingResourceRecoveryContext recovery;
@@ -1164,6 +1215,21 @@ void MaterialEditor::DrawTextureBindingPicker(const Engine::MaterialTextureBindi
 	m_Material->SetTextureBinding(name, binding.slot, texture);
 	if (!hadLocalBinding && binding.hasCustomSampler)
 		m_Material->SetSamplerDescBySlot(binding.slot, binding.samplerDesc);
+	if (CanEditShaderGraph() && m_GraphReady)
+	{
+		const std::string texUri = (texture.IsValid() && texture.Get())
+			? Engine::Unicode::WideToUtf8(Engine::PlatformPath::ToProjectRelative(texture.Get()->GetKey()).wstring())
+			: std::string{};
+		for (const auto& node : m_ShaderGraph.Data.GetNodes())
+		{
+			if (node.Type != "Shader.TextureSample") continue;
+			const auto itSlot = node.InputValues.find("slot");
+			const std::int64_t nodeSlot = (itSlot != node.InputValues.end() && std::holds_alternative<std::int64_t>(itSlot->second))
+				? std::get<std::int64_t>(itSlot->second) : 0;
+			if (nodeSlot == static_cast<std::int64_t>(binding.slot))
+				(void)m_ShaderGraph.Data.SetInputValue(m_GraphRegistry, { node.Id, "defaultTexture" }, texUri);
+		}
+	}
 	m_Material->IncreaseVersion();
 	m_History.MarkEdited();
 	m_PreviewDirtyTimer = 0.2f;
@@ -1638,11 +1704,11 @@ void MaterialEditor::DrawMaterialParameterValue(const std::string& name, const E
 		{
 			const float minV = (param.minValue < param.maxValue) ? param.minValue : 0.0f;
 			const float maxV = (param.minValue < param.maxValue) ? param.maxValue : 1.0f;
-			changed = ImGui::SliderFloat("##val", &val, minV, maxV, "%.2f");
+			changed = ImGui::SliderFloat("##val", &val, minV, maxV, "%.6g");
 		}
 		else
 		{
-			changed = ImGui::DragFloat("##val", &val, 0.01f);
+			changed = ImGui::DragFloat("##val", &val, 0.01f, 0.0f, 0.0f, "%.6g");
 		}
 
 		if (changed)
@@ -1671,7 +1737,7 @@ void MaterialEditor::DrawMaterialParameterValue(const std::string& name, const E
 		}
 		else
 		{
-			if (ImGui::DragFloat3("##val", &val.x, 0.01f))
+			if (ImGui::DragFloat3("##val", &val.x, 0.01f, 0.0f, 0.0f, "%.6g"))
 			{
 				m_Material->SetFloat3(name, val);
 				SyncGraphFromParameter(name, &val, Engine::EMaterialParameterType::Float3);
@@ -1698,7 +1764,7 @@ void MaterialEditor::DrawMaterialParameterValue(const std::string& name, const E
 		}
 		else
 		{
-			if (ImGui::DragFloat4("##val", &val.x, 0.01f))
+			if (ImGui::DragFloat4("##val", &val.x, 0.01f, 0.0f, 0.0f, "%.6g"))
 			{
 				m_Material->SetFloat4(name, val);
 				SyncGraphFromParameter(name, &val, Engine::EMaterialParameterType::Float4);
@@ -1712,7 +1778,7 @@ void MaterialEditor::DrawMaterialParameterValue(const std::string& name, const E
 	case Engine::EMaterialParameterType::Float2:
 	{
 		Engine::vec2 val = param.data.size() >= sizeof(Engine::vec2) ? *reinterpret_cast<const Engine::vec2*>(param.data.data()) : Engine::vec2(0.0f);
-		if (ImGui::DragFloat2("##val", &val.x, 0.01f))
+		if (ImGui::DragFloat2("##val", &val.x, 0.01f, 0.0f, 0.0f, "%.6g"))
 		{
 			m_Material->SetFloat2(name, val);
 			m_Material->IncreaseVersion();
@@ -1973,14 +2039,14 @@ void MaterialEditor::DrawPinInspectorValue(const Engine::GraphNode& node, const 
 	{
 		float current = std::holds_alternative<float>(value) ? std::get<float>(value) : 0.0f;
 		ImGui::SetNextItemWidth(-FLT_MIN);
-		if (ImGui::DragFloat("##PinValue", &current, 0.01f, 0.0f, 0.0f, "%.3f")) apply(current);
+		if (ImGui::DragFloat("##PinValue", &current, 0.01f, 0.0f, 0.0f, "%.6g")) apply(current);
 		break;
 	}
 	case Engine::EGraphPinType::Float2:
 	{
 		auto current = std::holds_alternative<std::array<float, 2>>(value) ? std::get<std::array<float, 2>>(value) : std::array<float, 2>{};
 		ImGui::SetNextItemWidth(-FLT_MIN);
-		if (ImGui::DragFloat2("##PinValue", current.data(), 0.01f, 0.0f, 0.0f, "%.3f")) apply(current);
+		if (ImGui::DragFloat2("##PinValue", current.data(), 0.01f, 0.0f, 0.0f, "%.6g")) apply(current);
 		break;
 	}
 	case Engine::EGraphPinType::Float3:
@@ -2469,7 +2535,7 @@ void MaterialEditor::CreateMaterialInstance()
 	NotificationManager::Get().AddNotification(LOCAL("Notification.InstanceCreated"),
 		Engine::Unicode::WideToUtf8(instPath->filename().wstring()), ELogLevel::Info, 3.0f);
 	const std::filesystem::path openTarget = *instPath;
-	RunWithDiscardConfirmation([this, openTarget] { BeginAsyncOpen(openTarget); }, true);
+	RunWithDiscardConfirmation([this, openTarget] { AsyncResourceOpenService::Get().RequestOpen(this, openTarget); }, true);
 }
 
 std::optional<MaterialEditor::DocumentSnapshot> MaterialEditor::CaptureDocument() const

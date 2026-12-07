@@ -116,6 +116,7 @@ namespace Editor
 
 		const auto deleteTitle = LOCAL_LABEL("MaterialEditor.DeleteCustomFunctionTitle");
 		if (confirmDelete) ImGui::OpenPopup(deleteTitle.c_str());
+		ImGui::SetNextWindowSize(ImVec2(420.0f, 0.0f), ImGuiCond_Appearing);
 		if (ImGui::BeginPopupModal(deleteTitle.c_str(), nullptr, ImGuiWindowFlags_AlwaysAutoResize))
 		{
 			ImGui::TextWrapped("%s", LOCAL_FMT("MaterialEditor.DeleteCustomFunctionMessage", m_CustomFunctionToDelete).c_str());

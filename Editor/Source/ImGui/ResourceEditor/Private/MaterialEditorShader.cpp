@@ -1,4 +1,5 @@
 ﻿#include "MaterialEditor.h"
+#include "AssetCache.h"
 #include "IconsFontAwesome7.h"
 #include "GraphMessageLocalization.h"
 #include "ShaderGraphCompiler.h"
@@ -499,6 +500,8 @@ namespace Editor
 		build.MaterialLastGood = std::move(psResult);
 		build.MaterialCurrent = true;
 		build.StatusKey = "MaterialEditor.CompilePassed";
+		if (!m_TargetResourcePath.empty() && AssetCache::IsCreated())
+			AssetCache::Get().RequestInvalidate(m_TargetResourcePath);
 		// 그림자 패스만 다른 WPO를 쓰면 그림자가 표면에서 어긋난다(G5 O3). 컴파일은 성공으로 두고 상세에 경고를 남긴다.
 		const bool mismatch = Engine::ShaderGraphCompiler::HasShadowVertexMismatch(m_ShaderGraph.Data, m_GraphRegistry,
 			primaryPass == Engine::ERenderPassType::ForwardTransparent ? Engine::EShaderOutputTarget::ForwardTransparent
