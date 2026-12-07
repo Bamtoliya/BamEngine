@@ -1,4 +1,8 @@
 ﻿#include "DeferredProfileShaders.h"
+#include "PakArchive.h"
+#include "PlatformPath.h"
+#include "Renderer.h"
+#include "ResourceManager.h"
 #include <algorithm>
 
 std::vector<Engine::DeferredProfileShader> Engine::GetDeferredProfileShaders(const RenderPipelineProfile& profile)
@@ -54,4 +58,29 @@ std::vector<Engine::DeferredProfileShader> Engine::GetDeferredProfileShaders(con
 		});
 	}
 	return shaders;
+}
+
+Engine::ResourceHandle<Engine::Shader> Engine::GetLightingPixelShader()
+{
+	auto& resources = ResourceManager::Get();
+	// 키는 셰이더 핫 리로드가 프로젝트 셰이더에 쓰는 가상 경로와 같다. 에디터는 시작할 때 Project://Shader/hlsl을 컴파일해 둔다.
+	const std::wstring projectKey = L"Project://Shader/hlsl/projectLightingPS.hlsl";
+	auto project = resources.GetResourceHandle<Shader>(projectKey);
+	if (!project.Get())
+	{
+		const ERHIType rhiType = Renderer::IsCreated() ? Renderer::Get().GetRHIType() : ERHIType::DirectX12;
+		const std::filesystem::path binRoot = L"Project://Shader/bin";
+		ShaderDesc desc{};
+		desc.Key = projectKey;
+		desc.shaderType = EShaderType::Fragment;
+		desc.dxilPath = PlatformPath::ResolveUri((binRoot / L"dxil" / L"projectLightingPS.cso").wstring()).wstring();
+		desc.spirvPath = PlatformPath::ResolveUri((binRoot / L"spirv" / L"projectLightingPS.spv").wstring()).wstring();
+		desc.wgslPath = PlatformPath::ResolveUri((binRoot / L"wgsl" / L"projectLightingPS.wgsl").wstring()).wstring();
+		desc.Path = rhiType == ERHIType::DirectX12 ? desc.dxilPath : (rhiType == ERHIType::WebGPU ? desc.wgslPath : desc.spirvPath);
+		if (!desc.Path.empty() && PakMountManager::Get().ExistsOrOnDisk(desc.Path))
+			project = resources.LoadResource<Shader>(&desc);
+	}
+	if (project.Get() && project->GetRHIShader())
+		return project;
+	return resources.GetResourceHandle<Shader>(L"LightingPS");
 }

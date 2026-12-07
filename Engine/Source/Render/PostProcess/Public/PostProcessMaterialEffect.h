@@ -19,6 +19,11 @@ public:
 	virtual void Initialize(const wstring& prefix) override;
 	virtual void Free() override;
 	virtual EResult SubmitPass(f32 dt, RenderPassID passID, const wstring& sourceRT) override;
+	// 셰이더 그래프 후처리 머티리얼(도메인 PostProcess)은 톤매핑 전 HDR 효과다.
+	virtual bool WritesHdr() const override { return IsGraphMaterial(); }
+	virtual void SetSceneInputs(const PostProcessSceneInputs* inputs) override;
+	// 도메인이 PostProcess인 셰이더 그래프 머티리얼. 재질 상수·텍스처를 MaterialInterface::Bind로 묶고 장면 입력을 받는다.
+	bool IsGraphMaterial() const { return m_Material && m_Material->GetDomain() == EMaterialDomain::PostProcess; }
 
 public:
 	ResourceHandle<MaterialInterface> GetMaterial() const { return m_Material; }
@@ -43,6 +48,9 @@ public:
 private:
 	ResourceHandle<MaterialInterface> m_Material;
 	RHIPipeline* m_Pipeline = nullptr;
+	Shader* m_PipelinePixelShader = nullptr; // 에디터가 그래프를 다시 컴파일하면 바뀐다. 바뀌면 파이프라인을 다시 만든다
+	PostProcessSceneInputs m_SceneInputs{};
+	bool m_HasSceneInputs = false;
 	std::vector<uint8> m_ParamBuffer;
 };
 

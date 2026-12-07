@@ -3,6 +3,7 @@
 #include "ComponentAnnotations.h"
 #include "ResourceHandle.h"
 #include "Texture.h"
+#include "MaterialInterface.h"
 #include "Types.h"
 
 namespace Engine
@@ -36,6 +37,10 @@ namespace Engine
 		// 모든 채널에 곱하는 불투명도
 		PROPERTY(EDITABLE, CATEGORY("CATEGORY_DECAL_PROJECTION"), DISPLAY_NAME("PROP_DECAL_OPACITY"), RANGE(0.0f, 1.0f, 0.01f))
 		f32 Opacity = 1.0f;
+		// 데칼 도메인 머티리얼(셰이더 그래프). 지정하면 아래 텍스처·법선·표면 값 대신 머티리얼이 표면을 정하고,
+		// 위 불투명도와 색상 틴트는 계속 곱한다. 데칼 도메인이 아니거나 셰이더가 없으면 텍스처 경로로 그린다.
+		PROPERTY(EDITABLE, ALLOW_MISSING, CATEGORY("CATEGORY_DECAL_PROJECTION"), DISPLAY_NAME("PROP_DECAL_MATERIAL"))
+		ResourceHandle<MaterialInterface> Material;
 
 		// 텍스처가 없으면 색상만 칠한다. 텍스처의 알파가 모양을 정한다.
 		PROPERTY(EDITABLE, CATEGORY("CATEGORY_DECAL_BASE_COLOR"), DISPLAY_NAME("PROP_DECAL_BASE_COLOR_TEXTURE"))

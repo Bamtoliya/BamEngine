@@ -141,9 +141,10 @@ namespace
 		const std::array<float, 3> flatNormal{ 0.0f, 0.0f, 1.0f };
 		const auto node = [&](GraphNodeDefinition schema, std::vector<std::pair<std::string, std::string>> outputs, bool pixelOnly,
 			std::vector<std::pair<std::string, std::string>> defaults = {}, std::vector<std::string> slots = {},
-			const char* include = "shaderGraphNodes.hlsli")
+			const char* include = "shaderGraphNodes.hlsli", const char* textureType = "Texture2D")
 		{
 			ShaderNodeDefinition definition;
+			definition.TextureType = textureType;
 			definition.Node = std::move(schema);
 			definition.Outputs = std::move(outputs);
 			definition.DefaultExpressions = std::move(defaults);
@@ -163,6 +164,17 @@ namespace
 		node({ "Shader.WorldBitangent", { EGraphDomain::Shader }, {
 			{ "bitangent", Direction::Output, Type::Float3, {}, {}, "PIN_BITANGENT" }
 		}, "NODE_SHADER_WORLD_BITANGENT", "CATEGORY_SHADER" }, { { "bitangent", "GraphWorldBitangent(input.Normal, input.Tangent)" } }, true);
+		node({ "Shader.CameraPosition", { EGraphDomain::Shader }, {
+			{ "position", Direction::Output, Type::Float3, {}, {}, "PIN_POSITION" }
+		}, "NODE_SHADER_CAMERA_POSITION", "CATEGORY_SHADER" }, { { "position", "commonData.CameraPos" } }, false);
+		// space: 0 월드 → 뷰, 1 뷰 → 월드(MaterialEditor::GetEnumPinLabelKeys와 같은 순서)
+		node({ "Shader.TransformVector", { EGraphDomain::Shader }, {
+			{ "value", Direction::Input, Type::Float3, std::array<float, 3>{ 0.0f, 0.0f, 0.0f }, {}, "PIN_VALUE" },
+			{ "space", Direction::Input, Type::Int, std::int64_t{ 0 }, {}, "PIN_TRANSFORM_SPACE", true },
+			{ "isPosition", Direction::Input, Type::Bool, false, {}, "PIN_IS_POSITION", true },
+			{ "result", Direction::Output, Type::Float3, {}, {}, "PIN_RESULT" }
+		}, "NODE_SHADER_TRANSFORM_VECTOR", "CATEGORY_SHADER" },
+			{ { "result", "GraphTransformVector({value}, {space} == 0 ? commonData.View : commonData.InvView, bool({isPosition}))" } }, false);
 		node({ "Shader.CameraDistance", { EGraphDomain::Shader }, {
 			{ "distance", Direction::Output, Type::Float, {}, {}, "PIN_DISTANCE" }
 		}, "NODE_SHADER_CAMERA_DISTANCE", "CATEGORY_SHADER" }, { { "distance", "distance(commonData.CameraPos, input.WorldPos)" } }, true);
@@ -197,6 +209,31 @@ namespace
 			{ { "normal", "GraphTriplanarNormal({slot.texture}, {slot.sampler}, {slot.bound}, "
 				"IsBC5MaterialTexture(gMaterial.materialFlags, {slot.index}u), input.WorldPos, input.Normal, input.Tangent, {tiling}, {sharpness})" } },
 			true, {}, { "slot" }, "shaderGraphTriplanar.hlsli");
+
+		// G10: 큐브·3D 텍스처 샘플. 슬롯을 TextureCube·Texture3D로 선언하므로 같은 슬롯을 2D 샘플과 함께 쓸 수 없다.
+		node({ "Shader.TextureSampleCube", { EGraphDomain::Shader }, {
+			{ "slot", Direction::Input, Type::Int, std::int64_t{ 1 }, {}, "PIN_TEXTURE_SLOT", true },
+			{ "direction", Direction::Input, Type::Float3, std::array<float, 3>{ 0.0f, 1.0f, 0.0f }, {}, "PIN_DIRECTION" },
+			{ "rgba", Direction::Output, Type::Float4, {}, {}, "PIN_RGBA" }
+		}, "NODE_SHADER_TEXTURE_SAMPLE_CUBE", "CATEGORY_TEXTURE" },
+			{ { "rgba", "GraphSampleCube({slot.texture}, {slot.sampler}, {slot.bound}, {direction})" } }, true,
+			{ { "direction", "reflect(normalize(input.WorldPos - commonData.CameraPos), normalize(input.Normal))" } }, { "slot" },
+			"shaderGraphNodes.hlsli", "TextureCube");
+		node({ "Shader.TextureSample3D", { EGraphDomain::Shader }, {
+			{ "slot", Direction::Input, Type::Int, std::int64_t{ 1 }, {}, "PIN_TEXTURE_SLOT", true },
+			{ "uvw", Direction::Input, Type::Float3, std::array<float, 3>{ 0.0f, 0.0f, 0.0f }, {}, "PIN_UVW" },
+			{ "rgba", Direction::Output, Type::Float4, {}, {}, "PIN_RGBA" }
+		}, "NODE_SHADER_TEXTURE_SAMPLE_3D", "CATEGORY_TEXTURE" },
+			{ { "rgba", "GraphSample3D({slot.texture}, {slot.sampler}, {slot.bound}, {uvw})" } }, true,
+			{ { "uvw", "input.WorldPos" } }, { "slot" }, "shaderGraphNodes.hlsli", "Texture3D");
+		node({ "Shader.TextureSampleArray", { EGraphDomain::Shader }, {
+			{ "slot", Direction::Input, Type::Int, std::int64_t{ 1 }, {}, "PIN_TEXTURE_SLOT", true },
+			{ "uv", Direction::Input, Type::Float2, std::array<float, 2>{ 0.0f, 0.0f }, {}, "PIN_UV" },
+			{ "layer", Direction::Input, Type::Float, 0.0f, {}, "PIN_TEXTURE_LAYER" },
+			{ "rgba", Direction::Output, Type::Float4, {}, {}, "PIN_RGBA" }
+		}, "NODE_SHADER_TEXTURE_SAMPLE_ARRAY", "CATEGORY_TEXTURE" },
+			{ { "rgba", "GraphSampleArray({slot.texture}, {slot.sampler}, {slot.bound}, {uv}, {layer})" } }, true,
+			{ { "uv", "input.TexCoord" } }, { "slot" }, "shaderGraphNodes.hlsli", "Texture2DArray");
 
 		// 절차적 노이즈(2D). uv를 연결하지 않으면 TexCoord0을 쓴다.
 		const auto noise = [&](const char* type, const char* function, const char* display)

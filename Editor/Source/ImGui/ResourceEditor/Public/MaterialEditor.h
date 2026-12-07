@@ -257,6 +257,9 @@ private:
 	// 지형 도메인 머티리얼이면 그래프는 픽셀 셰이더만 만들고 정점 셰이더는 엔진 terrainVS를 쓴다.
 	bool IsTerrainDomain() const;
 	static Engine::ResourceHandle<Engine::Shader> GetTerrainVertexShader();
+	bool IsDecalDomain() const;
+	static Engine::ResourceHandle<Engine::Shader> GetDecalVertexShader();
+	bool IsPostProcessDomain() const;
 	static bool IsGraphShader(const Engine::ResourceHandle<Engine::Shader>& handle);
 	void TryLoadLinkedShaderGraph();
 	// 사용자가 요청했을 때만 기본 그래프를 만들어 머티리얼에 연결한다.
@@ -275,6 +278,7 @@ private:
 	// 셰이더 생성 및 실시간 핫스왑
 	void InvalidateShaderBuild();
 	bool GenerateShaderSource();
+	Engine::GraphDiagnostic GenerateMaterialPixelHlsl(const Engine::Graph& graph, std::string& outSource) const;
 	bool CompileShaderGraph(Engine::ERHIType target);
 	void CompileMaterialShader();
 	void CreateRuntimeMaterial();

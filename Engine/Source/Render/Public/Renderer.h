@@ -209,6 +209,8 @@ private:
 	bool RefractsSceneColor(MaterialInterface* material, ERenderPassType passType);
 	// 패스를 끊고 색 복사본을 다시 만든 뒤 같은 패스를 Load로 다시 연다. 카메라·패스 상수·패스 텍스처·뷰포트는 m_PassStateRebind가 다시 묶는다.
 	EResult RecopySceneColor(RenderPass* pass);
+	// 패스 밖에서 호출한다. 패스의 색 복사본으로 흐린 굴절용 밉 피라미드(GetPrePassCopyMips)를 만든다. 없거나 Compute가 없으면 아무것도 하지 않는다.
+	void BuildSceneColorMips(RenderPass* pass);
 #pragma endregion
 
 
@@ -279,6 +281,9 @@ private:
 	ResourceHandle<Shader> m_MaskedShadowDepthSkinningVS;
 	ResourceHandle<Shader> m_MaskedShadowDepthPS;
 	ResourceHandle<Shader> m_ShadowTransmittancePS;
+	ResourceHandle<Shader> m_SceneColorMipsCS;
+	class RHIPipeline* m_SceneColorMipsPipeline = { nullptr };
+	bool m_SceneColorMipsFailed = { false };
 #pragma endregion
 };
 END

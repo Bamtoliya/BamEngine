@@ -1,6 +1,6 @@
 ﻿# Shader Resource Binding Layout
 
-- 최종 갱신: 2026-12-05 (`CommonData` 17,744바이트 및 강우·젖음 반영, Pass SRV 테이블 `t0-t23, space3` 24슬롯 정합화, `TemporalAAParams` 240바이트(CAS `Sharpness` 포함), 지형 `TerrainObjectData` 416바이트·ORMH `t16-t23, space3`·평면 타일 반복 완화, `LightingPassData` 656바이트, BC5 노멀 플래그, GPU 파티클·식생 GPU 컬링·수면 픽셀 파도 법선 반영)
+- 최종 갱신: 2026-12-07 (G-Buffer RT5 `_ShadingData`·조명 `t17`, `MaterialConstants` 64바이트, `CommonData` 17,744바이트 및 강우·젖음 반영, Pass SRV 테이블 `t0-t23, space3` 24슬롯 정합화, `TemporalAAParams` 240바이트(CAS `Sharpness` 포함), 지형 `TerrainObjectData` 416바이트·ORMH `t16-t23, space3`·평면 타일 반복 완화, `LightingPassData` 656바이트, BC5 노멀 플래그, GPU 파티클·식생 GPU 컬링·수면 픽셀 파도 법선 반영)
 - 관련 문서: [BuiltInResourcesAndShaders.md](../BuiltInResourcesAndShaders.md) (기본 리소스 및 셰이더 전체 명세서)
 
 This document defines the shared resource-group order for HLSL/D3D12 and
@@ -104,6 +104,7 @@ rootParams[13].InitAsDescriptorTable(1, &bindlessBufferRange, D3D12_SHADER_VISIB
 | `u2`·`u3`·`u4, space3` | `raytracedShadowTemporalRTCS` | RGBA16F 누적 가시성, 누적 반그림자 반지름, 표면(카메라 거리, 법선, 누적 횟수) |
 | `u2, space3` | `raytracedShadowFilterRTCS` | RGBA8 최종 마스크 |
 | `b1, space3` | `raytracedShadowTemporalRTCS`, `raytracedShadowFilterRTCS` | `RaytracedShadowDenoiseParams` 128바이트(`raytracedShadow.hlsli`). 앞 패스의 출력은 번호(`space4`)로 읽음 |
+| `t17, space3` | `lightingPS` | G-Buffer `_ShadingData`(`LightingInputs[5]`). 방향광 그림자(`LightingInputs.back()`)는 `t5`에 그대로 둔다 |
 | `t14, space3` | `lightingPS` | 그림자 마스크. `LightingPassData.RaytracedShadowLights`의 채널과 광원 인덱스가 같을 때만 사용 |
 
 누적·필터는 크기(`Light.SourceSize`)가 있는 광원이 채널을 받았고 Resource Binding Tier 2 이상일 때만 실행한다.
@@ -355,6 +356,18 @@ When adding or moving a binding:
 
 머티리얼 텍스처 범위 `t0`~`t7, space1`(셰이더 그래프 `TextureSample` 슬롯 0~7)에는 지형 데이터를 두지 않는다(2026-11-24 T3-a). `space3` 샘플러 표는 `s0`~`s7`뿐이라 슬롯 16 이상(`t8`~`t10, space3`)은 `BindTexture`로 텍스처만 묶는다. 지형을 그리는 G-Buffer·그림자·모션 벡터 패스는 `space3`의 `t8`~`t10`을 쓰지 않는다(포워드 패스의 `t10`~`t12` IBL은 불투명 지형과 겹치지 않음). `t0`·`t2`·`t3, space1`은 지형 머티리얼(`TerrainMaterial`) 자리로 `terrainPS`는 읽지 않는다.
 
+셰이더 그래프 슬롯 1~7은 그 슬롯을 읽는 노드가 정한 형식으로 선언한다(2026-12-07 G10): 기본 `Texture2D`, `Shader.TextureSampleCube`는 `TextureCube`, `Shader.TextureSample3D`는 `Texture3D`, `Shader.TextureSampleArray`는 `Texture2DArray`. 한 슬롯에 형식을 섞으면 컴파일 오류다. 빈 슬롯은 형식과 관계없이 2D null SRV가 묶이며 셰이더는 존재 비트로 샘플을 건너뛴다. 그래프 ForwardTransparent PS의 `Shader.SceneDepth`·`Shader.DepthFade`는 패스 텍스처 `t4, space3`(G-Buffer 위치, `forwardParticlePS`·`waterPS`와 같은 자리)를 `g_ScenePosition`으로 읽는다.
+
+정적 메시 드로우(CPU 인스턴스 배치·GPU Driven, 스키닝 제외)는 `b0, space2`(RHI CBV slot `1`)에 메시 로컬 경계 32바이트(`float3 min`, pad, `float3 max`, pad)를 묶는다(2026-12-07 G10). 셰이더 그래프 `Shader.ObjectBounds`가 있을 때만 생성 VS·PS가 `GraphObjectBounds`로 선언해 읽고, 기본 정적 메시 셰이더는 이 슬롯을 읽지 않는다. 지형·스키닝·스프라이트·파티클은 같은 슬롯을 자기 상수로 쓴다.
+
+데칼 도메인 그래프 PS(2026-12-07 G11)는 `decalPS`와 같은 자리를 쓴다: `b0, space0` 카메라, `t0`·`t1, space3` G-Buffer 위치·데칼 전 법선 복사본, `b1, space3` `DecalParams`. 추가로 `MaterialInterface::Bind(2)`가 `b0, space3` 재질 상수와 `t0~t10`·샘플러 `space1` 그래프 텍스처를 묶는다. 출력은 RT0~2(쓰기 마스크 RGB)뿐이다.
+
+그래프 반투명 PS의 투과(2026-12-07 G9, `thickness` 연결 시)는 `t0, space3` 장면 색 복사본, `b0, space0`의 `ViewProjection`, 그리고 `t18, space3`(RHI slot 34) 장면 색 밉 피라미드(장면 1/2 크기 RGBA16F, 밉 4단, `s0, space3` 기본 3선형 샘플러)를 쓴다. 프로필 반투명 패스와 OIT 누적 패스가 피라미드를 묶으며 DX12·Compute가 없으면 비어 있다(셰이더는 밉 수로 확인).
+
+`sceneColorMipsCS`(Compute, 패스 밖): `t0, space3` 장면 색 복사본(`BindTexture` slot `MAX_MATERIAL_TEXTURE_SLOTS`), `u2`~`u5, space3` 피라미드 밉 0~3(`BindComputeStorageTexture(pyramid, slot, mip)`, slot = mip). 그룹 8×8, Dispatch = ⌈밉 0 크기 / 16⌉.
+
+후처리 도메인 그래프 PS(2026-12-07 G11b)는 `FullscreenQuadVS`와 쓴다: `b0, space0` 카메라(장면 입력이 있을 때), `t0, space3`(RHI slot 16) 앞 효과의 결과(장면 색, `s0, space3` 클램프), `t1`·`t2, space3` G-Buffer 위치·법선(장면 입력이 없으면 null SRV). `MaterialInterface::Bind(2)`가 `b0, space3` 재질 상수와 `t0~t10`·샘플러 `space1` 그래프 텍스처를 묶는다. 출력은 HDR 타깃(`R16G16B16A16_FLOAT`) 하나다. 손 셰이더 후처리 머티리얼 효과는 이전처럼 `b0, space3`에 MaterialConstants 머리 없는 원시 매개변수 버퍼를 묶는다.
+
 ### 디퍼드 데칼 바인딩 (D3D12 전용)
 
 | 바인딩 | 셰이더 | 내용 |
@@ -372,18 +385,19 @@ G-Buffer 정점 셰이더(`gbufferVS`, `gbufferSkinningVS`, 셰이더 그래프 
 ### 해안 절개면 POM 샘플
 
 - `coastalDioramaPomPS`의 `t4, s4, space1`은 선형 Height 텍스처와 샘플러다. R=0은 가장 깊은 곳, R=1은 원래 표면이다. 슬롯 4의 텍스처가 바인딩 가능한 경우 `materialFlags` 비트 12가 켜진다.
-- `CoastRelief` 재질의 `b0, space3`은 표준 48바이트 뒤 오프셋 48에 `ParallaxDepth(float)`를 둔다. `MaterialBufferLayout.TotalBufferSize`는 64다. POM은 정적 메시의 색상·노멀·PBR 샘플에 같은 보정 UV를 전달한다. G-Buffer의 월드 위치와 그림자 깊이는 메시 표면을 유지한다.
-- 엔진 변형 `gbufferParallaxPS`(`Resources/Shader/GBufferParallaxPS`)와 기본 재질 `Engine://Material/ParallaxMaterial.bammat.json`은 같은 `t4, s4, space1`·오프셋 48 `ParallaxDepth`(기본 0.02, 64바이트 버퍼) 규칙을 따른다. 분리 데이터 맵(`t7`~`t10`)도 같은 보정 UV로 읽는다.
+- `CoastRelief` 재질의 `b0, space3`은 표준 64바이트 뒤 오프셋 64에 `ParallaxDepth(float)`를 둔다. `MaterialBufferLayout.TotalBufferSize`는 80이다(2026-12-07 48→64 이전). POM은 정적 메시의 색상·노멀·PBR 샘플에 같은 보정 UV를 전달한다. G-Buffer의 월드 위치와 그림자 깊이는 메시 표면을 유지한다.
+- 엔진 변형 `gbufferParallaxPS`(`Resources/Shader/GBufferParallaxPS`)와 기본 재질 `Engine://Material/ParallaxMaterial.bammat.json`은 같은 `t4, s4, space1`·오프셋 64 `ParallaxDepth`(기본 0.02, 80바이트 버퍼) 규칙을 따른다. 분리 데이터 맵(`t7`~`t10`)도 같은 보정 UV로 읽는다.
 
 ### 해안 절개면 모래·암층 블렌딩 샘플
 
 - `coastalDioramaBlendPS`는 `t4/s4`, `t5/s5`, `t6/s6`의 `space1`에서 각각 선형 암층 Height(R), 모래 Albedo(RGB), 접선 공간 모래 Normal을 읽는다. `materialFlags` 비트 12~14는 해당 슬롯의 텍스처 상태, 비트 15는 모래 노멀의 BC5 여부다.
-- `CoastSandRock`의 `b0, space3`은 80바이트다. 표준 48바이트 뒤 오프셋 48·52·56·60·64에 `SandBlend`·`SandRoughness`·`RockHeightInfluence`·`MacroVariationStrength`·`DetailNormalStrength`를 float로 둔다. 정점 알파와 암층 Height로 모래 비율을 정한다. 암층의 색과 거칠기에는 월드 좌표 변주를 더하고, 미세 노멀에는 슬롯 6을 더 촘촘한 UV로 다시 샘플링한다. G-Buffer의 월드 위치와 그림자 깊이는 메시 표면을 따른다.
+- `CoastSandRock`의 `b0, space3`은 96바이트다. 표준 64바이트 뒤 오프셋 64·68·72·76·80에 `SandBlend`·`SandRoughness`·`RockHeightInfluence`·`MacroVariationStrength`·`DetailNormalStrength`를 float로 둔다. 정점 알파와 암층 Height로 모래 비율을 정한다. 암층의 색과 거칠기에는 월드 좌표 변주를 더하고, 미세 노멀에는 슬롯 6을 더 촘촘한 UV로 다시 샘플링한다. G-Buffer의 월드 위치와 그림자 깊이는 메시 표면을 따른다.
 - 로컬 `EnvironmentCoastalBlend` 씬에서 `MacroVariationStrength`를 0과 0.75로 전환하고 `GBuffer_Diffuse` RGB와 `GBuffer_PBR` R로 각각 색과 거칠기를 비교한다. `DetailNormalStrength`는 0과 0.65로 전환해 `GBuffer_Normal`을 비교한다. 씬과 샘플 재질·텍스처는 Git에서 제외되는 프로젝트 `Assets/Samples/EnvironmentLab`에 있다.
 
 ### 식생 거리 페이드와 머티리얼 셰이딩 모델
 
-- `MaterialConstants`는 48바이트이고 `b0, space3`에 바인딩한다. `materialFlags`의 비트 16~19는 셰이딩 모델(0 DefaultLit, 1 Unlit, 2 Toon, 3 Subsurface)이다. 텍스처 유무는 비트 0~3, Masked 알파 기준값은 비트 24~31이다. 비트 8·9·10·11은 각각 슬롯 1·0·2·3의 실제 GPU 텍스처가 `BC5_RG_UNORM`인 경우를 나타낸다. 비트 20·21·22는 슬롯 4·5·7의 BC5 여부(셰이더 그래프 노멀 디코드용), 비트 15는 슬롯 6이다. 슬롯 → 존재 비트·BC5 비트 표는 C++ `MaterialTextureFlag`·`MaterialTextureBC5Flag`(`MaterialInterface.h`)와 HLSL `IsBC5MaterialTexture`가 같아야 하며 `MaterialFeatureFlagsCheck`가 검사한다. 셰이더 그래프 `TextureSample` 슬롯 0~7은 이 존재 비트로 텍스처 유무를 판정한다(슬롯 4~7은 비트 12·13·14·4). 노멀을 직접 읽는 셰이더는 `normalMapDecode.hlsli`로 XY에서 양의 Z를 복원한다.
+- `MaterialConstants`는 64바이트이고 `b0, space3`에 바인딩한다(2026-12-07 48→64). 오프셋 48은 `shadingParams`(float3, G-Buffer `_ShadingData` rgb), 60은 `specularLevel`(기본 0.5, 비금속 F0 = 0.08 × 값)이다. 그래프·재질 매개변수는 64부터 붙는다. 이전에 저장된 레이아웃(오프셋 48~63의 매개변수)은 `ApplyCustomParametersToBlob`이 새 필드 위에 덮어써 이전 셰이더가 그대로 읽는다(`MATERIAL_CONSTANTS_LEGACY_SIZE`). 손으로 쓴 셰이더 변형에 48부터 매개변수를 둔 재질은 오프셋을 16 올려야 한다.
+- G-Buffer는 RT0~5다. RT5 `_ShadingData`(RGBA16F, 2026-12-07 G12 이전 RGBA8_UNORM)의 a는 Specular Level, rgb는 셰이딩 모델별 매개변수다(`DEFAULT_SHADING_DATA` = (0, 0, 0, 0.5)). G-Buffer 패스에 그리는 모든 PS(`gbufferPS`·`gbufferSpritePS`·`gbufferSpriteLitPS`·`terrainPS`·셰이더 그래프 생성기)가 `SV_TARGET5`를 기록한다. 데칼은 RT5에 쓰지 않는다. `materialFlags`의 비트 16~19는 셰이딩 모델(0 DefaultLit, 1 Unlit, 2 Toon, 3 Subsurface, 4 ClearCoat, 5 Cloth, 6 Anisotropic(RT5 r 세기, g 법선 기준 접선 회전각, `anisotropy.hlsli`), 7 엔진 예약, 8~15 프로젝트 모델(G13, `lightingPS`의 `BAM_PROJECT_SHADING_MODELS` 훅, 없으면 DefaultLit))이다. 텍스처 유무는 비트 0~3, Masked 알파 기준값은 비트 24~31이다. 비트 8·9·10·11은 각각 슬롯 1·0·2·3의 실제 GPU 텍스처가 `BC5_RG_UNORM`인 경우를 나타낸다. 비트 20·21·22는 슬롯 4·5·7의 BC5 여부(셰이더 그래프 노멀 디코드용), 비트 15는 슬롯 6이다. 슬롯 → 존재 비트·BC5 비트 표는 C++ `MaterialTextureFlag`·`MaterialTextureBC5Flag`(`MaterialInterface.h`)와 HLSL `IsBC5MaterialTexture`가 같아야 하며 `MaterialFeatureFlagsCheck`가 검사한다. 셰이더 그래프 `TextureSample` 슬롯 0~7은 이 존재 비트로 텍스처 유무를 판정한다(슬롯 4~7은 비트 12·13·14·4). 노멀을 직접 읽는 셰이더는 `normalMapDecode.hlsli`로 XY에서 양의 Z를 복원한다.
 - `InstanceData`는 96바이트이고 `t0, space2`에 바인딩한다. `PickingData.z`는 폐기할 픽셀의 비율(0은 전체 표시, 1은 전체 폐기)이다. 일반 정적 및 GPU Driven 제출이 같은 값을 전달한다. 기본 G-Buffer, Surface 그래프 및 기본 Masked 섀도맵 VS/PS는 `DistanceFade : TEXCOORD8`로 연결한다. 기본 스키닝 VS는 0을 전달한다.
 - F2 카드의 `PickingData.w`는 선형 RGB8을 숫자형 float로 담은 값에 1을 더한 것이다. 0은 일반 메시다. 기본·그래프 VS의 `GrassRoot : TEXCOORD9`는 xyz에 월드 뿌리 법선, w에 이 값을 전달한다. 그래프 VS는 UV 재매핑 전의 높이를 `CardHeight : TEXCOORD10`에 별도로 전달한다. 스키닝 VS는 같은 시맨틱에 `SceneUBO.HeightfieldData`를 전달한다. 스킨드 젖음에서 x는 흡수 수분, y는 표면수, z는 정점 알파 마스크 활성화, w는 천(-1)·코팅 가죽(-2) 또는 미사용(0)이다. `SceneUBO`의 오프셋과 크기는 같다.
 - 카드의 각도 디더링은 `CommonData`(`b0, space0`)에서 카메라를 읽고 G-Buffer 화면 미분으로 실제 삼각형 면을 계산한다. 기존 Masked 섀도맵 VS도 `PickingData.w`를 읽어 카드 정점 알파를 머티리얼 알파에서 분리한다. 인스턴스 스트라이드와 CBV/SRV 슬롯을 유지한다.

@@ -77,6 +77,8 @@ struct RenderPassDesc
 	bool isEnabled = true;
 	wstring prePassCopySrcRT = { L"" };
 	wstring prePassCopyDstRT = { L"" };
+	// 비어 있지 않으면 복사 뒤 prePassCopyDstRT를 줄여 이 타깃의 밉 0~3(1/2~1/16)을 만든다(G9 흐린 굴절, Compute·DX12 전용).
+	wstring prePassCopyMipsRT = { L"" };
 	// INVALID_PASS_ID가 아니면 지정한 패스에 드로우 커맨드가 1건 이상 제출된 프레임에만 이 패스를 실행한다.
 	RenderPassID requireNonEmptyPassID = INVALID_PASS_ID;
 	// true면 이 패스의 메시를 순서 무관 투명(가중 평균)으로 누적한다. 머티리얼 블렌드 대신 색×알파와 알파를 더하는 블렌드를 쓰고 깊이는 쓰지 않는다.

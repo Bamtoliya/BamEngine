@@ -20,6 +20,7 @@ struct PS_OUTPUT
     float4 PBR      : SV_TARGET2;
     float4 Emission : SV_TARGET3;
     float4 Position : SV_TARGET4;
+    float4 ShadingData : SV_TARGET5;
 };
 
 Texture2D texSampler : register(t0, space1);
@@ -39,5 +40,6 @@ PS_OUTPUT main(PS_INPUT input, bool isFrontFace : SV_IsFrontFace)
     // 색이 1을 넘는 부분(HDR 발광)만 Emission으로 보내 블룸과 이어지게 한다.
     output.Emission = float4(max(texColor.rgb - 1.0f, 0.0f), 1.0f);
     output.Position = float4(input.WorldPos, input.PickingId);
+    output.ShadingData = DEFAULT_SHADING_DATA;
     return output;
 }

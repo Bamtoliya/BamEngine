@@ -750,16 +750,32 @@ void MaterialEditor::DrawPipelineSettings()
 		{
 			constexpr const char* shadingKeys[] = {
 				"MaterialEditor.ShadingDefaultLit", "MaterialEditor.ShadingUnlit",
-				"MaterialEditor.ShadingToon", "MaterialEditor.ShadingSubsurface"
+				"MaterialEditor.ShadingToon", "MaterialEditor.ShadingSubsurface",
+				"MaterialEditor.ShadingClearCoat", "MaterialEditor.ShadingCloth", "MaterialEditor.ShadingAnisotropic"
 			};
-			int shadingIndex = static_cast<int>(m_Material->GetShadingModel());
-			if (shadingIndex >= IM_ARRAYSIZE(shadingKeys)) shadingIndex = 0;
+			// 항목 = 엔진 모델 0~6, 프로젝트 모델 8~15(G13). 7은 엔진 예약이라 고를 수 없다.
+			constexpr int engineModelCount = IM_ARRAYSIZE(shadingKeys);
+			constexpr int projectModelFirst = static_cast<int>(Engine::EShadingModel::Project8);
+			constexpr int projectModelCount = 8;
+			std::array<std::string, engineModelCount + projectModelCount> shadingLabels;
+			std::array<const char*, engineModelCount + projectModelCount> shadingItems{};
+			for (int i = 0; i < static_cast<int>(shadingLabels.size()); ++i)
+			{
+				shadingLabels[i] = i < engineModelCount ? std::string(LOCAL_CSTR(shadingKeys[i]))
+					: LOCAL_FMT("MaterialEditor.ShadingProject", projectModelFirst + i - engineModelCount);
+				shadingItems[i] = shadingLabels[i].c_str();
+			}
+			const int shadingValue = static_cast<int>(m_Material->GetShadingModel());
+			int shadingIndex = shadingValue < engineModelCount ? shadingValue
+				: shadingValue >= projectModelFirst && shadingValue < projectModelFirst + projectModelCount
+				? engineModelCount + shadingValue - projectModelFirst : 0;
 			EditorUI::PropertyRow("PROP_MATERIAL_SHADING_MODEL");
 			ImGui::SetNextItemWidth(-FLT_MIN);
 			ImGui::BeginDisabled(dynamic_cast<const Engine::MaterialInstance*>(m_Material) != nullptr);
-			if (LocalizedCombo("###ShadingModel", &shadingIndex, shadingKeys) && shadingIndex >= 0)
+			if (ImGui::Combo("###ShadingModel", &shadingIndex, shadingItems.data(), static_cast<int>(shadingItems.size())) && shadingIndex >= 0)
 			{
-				m_Material->SetShadingModel(static_cast<Engine::EShadingModel>(shadingIndex));
+				const int nextValue = shadingIndex < engineModelCount ? shadingIndex : projectModelFirst + shadingIndex - engineModelCount;
+				m_Material->SetShadingModel(static_cast<Engine::EShadingModel>(nextValue));
 				m_History.MarkEdited();
 			}
 			ImGui::EndDisabled();
@@ -1521,7 +1537,9 @@ void MaterialEditor::DrawParameters()
 					{
 						const auto lower = Engine::ToLowerStr(name);
 						const bool builtIn = lower == "basecolor" || lower == "roughness" || lower == "metallic" ||
-							lower == "cavity" || lower == "ao" || lower == "emissive" || lower == "emissivecolor" || lower == "alphacutoff";
+							lower == "cavity" || lower == "ao" || lower == "emissive" || lower == "emissivecolor" || lower == "alphacutoff" ||
+							lower == "specularlevel" || lower == "subsurfacecolor" || lower == "sheencolor" ||
+							lower == "clearcoat" || lower == "clearcoatroughness";
 						const auto [type, initial] = ReadGraphParameterDefault(param);
 						if (!builtIn && type != Engine::EGraphPinType::Execution &&
 							ImGui::MenuItem(LOCAL_LABEL("MaterialEditor.ExposeParameter").c_str()) &&
@@ -1614,7 +1632,9 @@ void MaterialEditor::DrawMaterialParameterValue(const std::string& name, const E
 		float val = param.data.size() >= sizeof(float) ? *reinterpret_cast<const float*>(param.data.data()) : 0.0f;
 		// PBR 주요 파라미터(roughness, metallic, ao 등)는 0~1 슬라이더로 인스펙터 스타일 렌더링
 		bool changed = false;
-		if (lower == "roughness" || lower == "metallic" || lower == "ao" || lower == "cavity" || (param.minValue < param.maxValue))
+		if (lower == "roughness" || lower == "metallic" || lower == "ao" || lower == "cavity" || lower == "specularlevel" ||
+			lower == "clearcoat" || lower == "clearcoatroughness" ||
+			(param.minValue < param.maxValue))
 		{
 			const float minV = (param.minValue < param.maxValue) ? param.minValue : 0.0f;
 			const float maxV = (param.minValue < param.maxValue) ? param.maxValue : 1.0f;

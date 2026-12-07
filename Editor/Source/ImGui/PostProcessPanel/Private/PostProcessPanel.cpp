@@ -17,6 +17,8 @@
 #include "FileDialogs.h"
 #include "PlatformPath.h"
 #include "NotificationManager.h"
+#include "ReflectionInspectorSupport.h"
+#include "ResourceManager.h"
 #include <optional>
 #include <string_view>
 #include <utility>
@@ -386,6 +388,28 @@ void PostProcessPanel::DrawPipelineList(PostProcessChain* chain)
 
 	ImGui::EndChild();
 
+	// 임시 최소 UI(정식 UI 계획은 MaterialShaderGraphIntegrationPlan.md G11 진행 기록): 후처리 도메인 머티리얼을 목록에 놓으면 추가한다.
+	if (const auto* dragging = ImGui::GetDragDropPayload(); dragging && dragging->IsDataType("CONTENT_BROWSER_ITEM") &&
+		ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem))
+		ImGui::SetTooltip("%s", LOCAL_CSTR("PostProcess.MaterialDropHint"));
+	if (ImGui::BeginDragDropTarget())
+	{
+		if (const auto* payload = ImGui::AcceptDragDropPayload("CONTENT_BROWSER_ITEM"))
+		{
+			const auto dropped = DecodeInspectorResourcePath(payload->Data, payload->DataSize);
+			const std::wstring uri = dropped ? Engine::PlatformPath::ToVirtualUri(*dropped) : std::wstring{};
+			auto& rm = Engine::ResourceManager::Get();
+			Engine::ResourceHandle<Engine::MaterialInterface> material;
+			if (!uri.empty()) material = rm.GetResourceHandle<Engine::MaterialInterface>(uri);
+			if (!uri.empty() && !material) material = Engine::ResourceHandle<Engine::MaterialInterface>(rm.LoadFile(uri));
+			if (chain->GetPipeline().AddMaterialEffect(material))
+				changed = true;
+			else
+				NotificationManager::Get().AddNotification(LOCAL("PostProcess.MenuTitle"), LOCAL("PostProcess.MaterialEffectRejected"), ELogLevel::Warn);
+		}
+		ImGui::EndDragDropTarget();
+	}
+
 	// ── 순서 조정 버튼 ──
 	const bool canMoveUp = (m_SelectedEffectIndex > 0 && m_SelectedEffectIndex < static_cast<int32>(effects.size()));
 	const bool canMoveDown = (m_SelectedEffectIndex >= 0 && m_SelectedEffectIndex < static_cast<int32>(effects.size()) - 1);
@@ -446,6 +470,20 @@ void PostProcessPanel::DrawEffectInspector(PostProcessChain& chain, Engine::IPos
 		ApplyPostProcessToScene(chain);
 	}
 	ImGui::Separator();
+
+	// 임시 최소 UI: 스택에 추가한 후처리 머티리얼만 지울 수 있다.
+	if (Engine::PostProcessPipeline::IsMaterialEffect(effect))
+	{
+		EditorUI::TextButtonOptions removeOptions;
+		removeOptions.Icon = ICON_FA_TRASH;
+		removeOptions.Style = EditorUI::EButtonStyle::Danger;
+		if (EditorUI::TextButton("RemoveMaterialEffect", "PostProcess.RemoveMaterialEffect", removeOptions) && chain.GetPipeline().RemoveEffect(effect))
+		{
+			m_SelectedEffectIndex = -1;
+			ApplyPostProcessToScene(chain);
+			return;
+		}
+	}
 
 	const auto& params = effect->GetParameters();
 	if (params.empty())

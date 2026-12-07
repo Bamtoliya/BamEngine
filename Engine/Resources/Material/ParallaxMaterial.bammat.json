@@ -9,12 +9,12 @@
         "Entries": [
             {
                 "Name": "ParallaxDepth",
-                "Offset": 48,
+                "Offset": 64,
                 "Size": 4,
                 "Type": 0
             }
         ],
-        "TotalBufferSize": 64
+        "TotalBufferSize": 80
     },
     "m_CullMode": 2,
     "m_DepthCompareOp": 1,
@@ -135,7 +135,7 @@
                 "isColor": false,
                 "maxValue": 0.1,
                 "minValue": 0,
-                "offset": 48,
+                "offset": 64,
                 "type": 0
             }
         }

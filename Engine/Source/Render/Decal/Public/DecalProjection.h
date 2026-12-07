@@ -12,6 +12,7 @@
 namespace Engine
 {
 	class Texture;
+	class MaterialInterface;
 
 	// 한 뷰에서 그리는 데칼 수의 상한. 넘는 데칼은 정렬 순서가 뒤인 것부터 빠진다.
 	inline constexpr uint32 MaxDecalsPerView = 512u;
@@ -42,6 +43,7 @@ namespace Engine
 		Texture* BaseColorTexture = nullptr;
 		Texture* NormalTexture = nullptr;
 		Texture* PBRTexture = nullptr;
+		MaterialInterface* Material = nullptr; // 데칼 도메인 그래프 머티리얼(G11). 그릴 수 없으면 텍스처 경로로 그린다
 		f32 Opacity = 1.0f;
 		f32 NormalOpacity = 1.0f;
 		f32 PBROpacity = 0.0f;

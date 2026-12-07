@@ -80,6 +80,8 @@ namespace
 		out << "float4 baseColor;\n";
 		out << "float3 emissiveColor;\n";
 		out << "float  ao;\n";
+		out << "float3 shadingParams;\n";
+		out << "float  specularLevel;\n";
 
 		uint32 cursor = sizeof(MaterialConstants);
 		uint32 padIndex = 0;
@@ -122,6 +124,24 @@ namespace
 	};
 
 	// ForwardTransparent 패스 생성 중인지. Shader.ScreenUV / Shader.SceneColor 노드는 SceneColorCopy 버퍼를 읽으므로 그 생성기 밖에서는 컴파일하지 않는다.
+	// 데칼 도메인(G11): 픽셀 입력은 G-Buffer 표면에서 만들고 인스턴스 데이터가 없다.
+	thread_local bool t_DecalDomain = false;
+
+	struct DecalDomainScope
+	{
+		DecalDomainScope() { t_DecalDomain = true; }
+		~DecalDomainScope() { t_DecalDomain = false; }
+	};
+
+	// 후처리 도메인(G11): 전체 화면 PS. 장면 색·G-Buffer를 읽고 인스턴스 데이터가 없다.
+	thread_local bool t_PostProcessDomain = false;
+
+	struct PostProcessDomainScope
+	{
+		PostProcessDomainScope() { t_PostProcessDomain = true; }
+		~PostProcessDomainScope() { t_PostProcessDomain = false; }
+	};
+
 	thread_local bool t_ForwardTransparentDomain = false;
 
 	struct ForwardTransparentScope
@@ -188,6 +208,52 @@ namespace
 				if (pin.Key == key) value = &pin.DefaultValue;
 		const auto* slot = value ? std::get_if<std::int64_t>(value) : nullptr;
 		return slot && *slot >= 0 && *slot < GraphTextureSlotCount ? static_cast<int>(*slot) : -1;
+	}
+
+	// 슬롯을 읽는 노드들이 원하는 HLSL 텍스처 형식. 2D 사용(TextureSample·2D 저장소 노드)이 섞이거나 형식이 둘 이상이면 "".
+	std::string GraphSlotTextureType(const Graph& graph, int slot)
+	{
+		std::string type;
+		const auto use = [&](const std::string& used) { if (type.empty()) type = used; else if (type != used) type = "-"; };
+		for (const auto& node : graph.GetNodes())
+		{
+			if (node.Type == "Shader.TextureSample" && GraphTextureSlot(node) == slot) use("Texture2D");
+			if (const auto* definition = ShaderNodeLibrary::Get().Find(node.Type))
+				for (const auto& key : definition->TextureSlotPins)
+					if (LibraryTextureSlot(node, *definition, key) == slot) use(definition->TextureType);
+		}
+		return type == "-" ? std::string{} : type;
+	}
+
+	// 장면 색(t0, s0, space3)과 G-Buffer 위치(t{positionRegister}, space3)를 읽는 그래프 헬퍼. ForwardTransparent·후처리 생성기가 쓴다.
+	std::string SceneSamplingHlsl(int positionRegister)
+	{
+		return R"(// Pass Texture: 장면 색 (Space 3, t0 / RHI Slot 16)
+Texture2D g_SceneColor : register(t0, space3);
+SamplerState g_SceneColorSampler : register(s0, space3);
+
+float4 SampleSceneColor(float2 uv, float2 baseScreenUV)
+{
+	bool isOffScreen = any(uv < 0.0f) || any(uv > 1.0f);
+	float2 finalUV = isOffScreen ? baseScreenUV : uv;
+	finalUV = clamp(finalUV, float2(0.0001f, 0.0001f), float2(0.9999f, 0.9999f));
+	return g_SceneColor.Sample(g_SceneColorSampler, finalUV);
+}
+
+// Pass Texture: G-Buffer 위치 (Space 3). 불투명 장면의 월드 위치이며 하늘은 0이다.
+Texture2D g_ScenePosition : register(t)" + std::to_string(positionRegister) + R"(, space3);
+
+// 불투명 장면의 선형 뷰 깊이(m). 하늘은 아주 먼 값이다.
+float GraphSceneDepth(float2 uv)
+{
+	float width, height;
+	g_ScenePosition.GetDimensions(width, height);
+	const int2 pixel = int2(saturate(uv) * float2(max(width - 1.0f, 0.0f), max(height - 1.0f, 0.0f)) + 0.5f);
+	const float4 scene = g_ScenePosition.Load(int3(pixel, 0));
+	if (all(scene == 0.0f)) return 1.0e6f;
+	return mul(commonData.View, float4(scene.xyz, 1.0f)).z;
+}
+)";
 	}
 
 	void ReplaceAll(std::string& text, const std::string& from, const std::string& to)
@@ -355,11 +421,15 @@ namespace
 			if (!slots[slot]) continue;
 			const auto texture = GraphTextureName(slot);
 			const auto sampler = GraphSamplerName(slot);
+			// 충돌한 슬롯은 2D로 선언한다(큐브·3D 노드가 쓰이면 식 해석에서 오류가 난다).
+			const std::string slotType = slot == 0 ? "Texture2D" : GraphSlotTextureType(graph, slot);
+			const bool is2D = slotType.empty() || slotType == "Texture2D";
 			if (slot != 0)
 			{
-				out << "Texture2D " << texture << " : register(t" << slot << ", space1);\n";
+				out << (is2D ? "Texture2D" : slotType) << " " << texture << " : register(t" << slot << ", space1);\n";
 				out << "SamplerState " << sampler << " : register(s" << slot << ", space1);\n";
 			}
+			if (!is2D) continue; // SampleGraphTexture 함수는 float2 UV 샘플이다
 			// 방식별 함수 이름 접미사·매개변수·샘플 호출. 방식 0의 출력은 방식 추가 전과 같다.
 			// Shader.Sampler를 연결한 샘플은 이름 끝에 S를 붙이고 샘플러를 첫 인자로 받는 함수를 쓴다.
 			const auto emit = [&](const char* suffix, const char* tail, const std::string& params, const std::string& call)
@@ -440,22 +510,31 @@ namespace
 			functions += std::string(HlslTypeForPin(function.OutputType)) + " GraphCustom_" + function.Name + "(" + parameters + ")\n{\n" +
 				function.Code + "\n}\n";
 		}
-		return includes + functions;
+		// Shader.ObjectBounds: 렌더러가 정적 메시 드로우마다 b0, space2에 묶는 메시 로컬 경계. 지형은 이 슬롯을 지형 상수로 쓴다.
+		const bool usesObjectBounds = !t_TerrainDomain && !t_DecalDomain && !t_PostProcessDomain && std::find(types.begin(), types.end(), "Shader.ObjectBounds") != types.end();
+		const std::string objectBounds = usesObjectBounds
+			? "cbuffer GraphObjectBounds : register(b0, space2) { float3 graphObjectBoundsMin; float graphObjectBoundsPad0; "
+			  "float3 graphObjectBoundsMax; float graphObjectBoundsPad1; };\n"
+			: "";
+		return objectBounds + includes + functions;
 	}
 
 	// Hoist 노드 출력을 main 앞부분에서 한 번 계산하는 지역 변수(이름, 선언문). 같은 출력을 여러 곳에서 써도 반복문을 한 번만 돈다.
-	thread_local std::vector<std::pair<std::string, std::string>> t_HoistedLocals;
+	thread_local std::vector<std::pair<std::string, std::string>>* t_HoistedLocals = nullptr;
 
 	struct HoistScope
 	{
-		HoistScope() { t_HoistedLocals.clear(); }
-		~HoistScope() { t_HoistedLocals.clear(); }
+		std::vector<std::pair<std::string, std::string>> Locals;
+		std::vector<std::pair<std::string, std::string>>* Previous = nullptr;
+		HoistScope() : Previous(t_HoistedLocals) { t_HoistedLocals = &Locals; }
+		~HoistScope() { t_HoistedLocals = Previous; }
 	};
 
 	std::string HoistedLocalsHlsl()
 	{
 		std::string out;
-		for (const auto& [name, declaration] : t_HoistedLocals) out += declaration;
+		if (t_HoistedLocals)
+			for (const auto& [name, declaration] : *t_HoistedLocals) out += declaration;
 		return out;
 	}
 
@@ -512,7 +591,7 @@ namespace
 			"Shader.ColorOutput", "Shader.MaterialOutput", "Shader.SurfaceOutput", "Shader.VertexOutput", "Shader.DisplacementOutput",
 			"Shader.CustomOutputFloat", "Shader.CustomOutputFloat2", "Shader.CustomOutputFloat3", "Shader.CustomOutputFloat4",
 			"Shader.TextureSample", "Shader.Sampler",
-			"Shader.ScreenUV", "Shader.SceneColor",
+			"Shader.ScreenUV", "Shader.SceneColor", "Shader.SceneDepth", "Shader.DepthFade", "Shader.ObjectPosition", "Shader.ObjectBounds",
 			"Shader.TexCoord0", "Shader.TexCoord1",
 			"Shader.StaticSwitchFloat", "Shader.StaticSwitchFloat2", "Shader.StaticSwitchFloat3", "Shader.StaticSwitchFloat4",
 			"Shader.Time", "Shader.InstanceCustomData", "Shader.WorldPosition", "Shader.WorldNormal", "Shader.ViewDirection", "Shader.Fresnel",
@@ -566,7 +645,7 @@ namespace
 		// 핀을 가진 활성 출력 노드. 없으면 nullptr(그 용도의 출력이 없음).
 		const GraphNode* Owner(const GraphRegistry& registry, const std::string& pin) const
 		{
-			for (const auto* node : { Color, Material, Surface, Vertex, Displacement })
+			for (const auto* node : { Color, Surface, Vertex, Displacement, Material })
 				if (node && registry.FindPin(node->Type, pin)) return node;
 			return nullptr;
 		}
@@ -638,7 +717,8 @@ namespace
 		// 색상 출력은 머티리얼 출력과 함께 쓸 수 없고, MaterialOutput은 같은 핀을 가진 Surface·Vertex 출력과 함께 쓸 수 없다.
 		if (out.Color && anyMaterial)
 			return { EGraphError::InvalidDocument, out.Color->Id, {}, 0, "GRAPH_ERROR_SHADER_OUTPUT_CONFLICT" };
-		if (out.Material && (out.Surface || out.Vertex))
+		if (out.Material && ((out.Surface && OutputTarget(*out.Surface) == OutputTarget(*out.Material)) ||
+			(out.Vertex && OutputTarget(*out.Vertex) == OutputTarget(*out.Material))))
 			return { EGraphError::InvalidDocument, out.Material->Id, {}, 0, "GRAPH_ERROR_SHADER_OUTPUT_CONFLICT" };
 		return {};
 	}
@@ -878,10 +958,13 @@ namespace
 
 			if (type == "Terrain.Slope") { outExpression = "terrainPixel.Slope"; return {}; }
 			if (type == "Terrain.Height") { outExpression = "terrainPixel.Height"; return {}; }
+			if (type == "Terrain.CliffWeight") { outExpression = "TerrainCliffWeight(terrainPixel)"; return {}; }
 
 			std::string color;
 			if (type == "Terrain.LayerBlend")
 				color = "TerrainBlendLayers(terrainPixel)";
+			else if (type == "Terrain.CliffSample")
+				color = "TerrainSampleCliffLayer(terrainPixel)";
 			else
 			{
 				const int layer = TerrainLayerIndex(*producer);
@@ -920,7 +1003,7 @@ namespace
 		if (type == "Shader.InstanceCustomData")
 		{
 			// 지형 정점 셰이더(terrainVS)는 인스턴스 버퍼를 쓰지 않으므로 값을 넘기지 않는다.
-			if (t_TerrainDomain || outputPin.Pin != "data" || expectedType != EGraphPinType::Float4)
+			if (t_TerrainDomain || t_DecalDomain || t_PostProcessDomain || outputPin.Pin != "data" || expectedType != EGraphPinType::Float4)
 				return { EGraphError::UnsupportedCompilation, outputPin.Node, outputPin.Pin, 0, "GRAPH_ERROR_SHADER_UNSUPPORTED_NODE" };
 			outExpression = stage == EShaderStage::Vertex ? "GetInstanceMaterialCustomData(g_Instances[instanceId])" : "input.CustomData";
 			return {};
@@ -958,13 +1041,10 @@ namespace
 				return { EGraphError::UnsupportedCompilation, outputPin.Node, outputPin.Pin, 0, "GRAPH_ERROR_SHADER_UNSUPPORTED_NODE" };
 
 			std::string normalExpr = stage == EShaderStage::Vertex ? "worldNormal" : "normalize(input.Normal)";
-			if (type == "Terrain.CliffWeight") { outExpression = "TerrainCliffWeight(terrainPixel)"; return {}; }
 			if (HasInputLink(graph, producer->Id, "normal"))
 			{
 				auto res = resolvePin("normal", EGraphPinType::Float3, normalExpr);
 				if (!res.Succeeded()) return res;
-			else if (type == "Terrain.CliffSample")
-				color = "TerrainSampleCliffLayer(terrainPixel)";
 			}
 
 			std::string viewExpr = stage == EShaderStage::Vertex
@@ -1079,11 +1159,70 @@ namespace
 			return {};
 		}
 
+		if (type == "Shader.ObjectPosition")
+		{
+			if (outputPin.Pin != "position" || expectedType != EGraphPinType::Float3)
+				return { EGraphError::UnsupportedCompilation, outputPin.Node, outputPin.Pin, 0, "GRAPH_ERROR_SHADER_UNSUPPORTED_NODE" };
+			// 지형 정점 셰이더(terrainVS)는 인스턴스 행렬을 쓰지 않는다.
+			if (stage != EShaderStage::Vertex || t_TerrainDomain)
+				return { EGraphError::UnsupportedCompilation, producer->Id, outputPin.Pin, 0, "GRAPH_ERROR_SHADER_NODE_VERTEX_ONLY" };
+			outExpression = "float3(world[0][3], world[1][3], world[2][3])"; // 생성 VS의 mul(world, v) 열 벡터 규칙
+			return {};
+		}
+
+		if (type == "Shader.ObjectBounds")
+		{
+			if (t_TerrainDomain || t_DecalDomain || t_PostProcessDomain)
+				return { EGraphError::UnsupportedCompilation, producer->Id, outputPin.Pin, 0, "GRAPH_ERROR_SHADER_NODE_DOMAIN_UNSUPPORTED" };
+			if (expectedType != EGraphPinType::Float3)
+				return { EGraphError::UnsupportedCompilation, outputPin.Node, outputPin.Pin, 0, "GRAPH_ERROR_SHADER_UNSUPPORTED_NODE" };
+			const std::string boundsMin = "graphObjectBoundsMin", boundsMax = "graphObjectBoundsMax";
+			const std::string& pin = outputPin.Pin;
+			if (pin == "localMin") outExpression = boundsMin;
+			else if (pin == "localMax") outExpression = boundsMax;
+			else if (pin == "localSize") outExpression = "(" + boundsMax + " - " + boundsMin + ")";
+			else if (pin == "worldCenter" || pin == "worldExtents")
+			{
+				// 인스턴스 월드 행렬은 정점 단계에만 있다(생성 VS의 world, mul(world, v) 열 벡터 규칙).
+				if (stage != EShaderStage::Vertex)
+					return { EGraphError::UnsupportedCompilation, producer->Id, pin, 0, "GRAPH_ERROR_SHADER_NODE_VERTEX_ONLY" };
+				outExpression = pin == "worldCenter"
+					? "mul(world, float4((" + boundsMin + " + " + boundsMax + ") * 0.5f, 1.0f)).xyz"
+					: "mul(abs((float3x3)world), (" + boundsMax + " - " + boundsMin + ") * 0.5f)";
+			}
+			else
+				return { EGraphError::UnsupportedCompilation, outputPin.Node, pin, 0, "GRAPH_ERROR_SHADER_UNSUPPORTED_NODE" };
+			return {};
+		}
+
+		if (type == "Shader.SceneDepth" || type == "Shader.DepthFade")
+		{
+			if (stage == EShaderStage::Vertex)
+				return { EGraphError::UnsupportedCompilation, producer->Id, outputPin.Pin, 0, "GRAPH_ERROR_SHADER_NODE_PIXEL_ONLY" };
+			// 후처리는 장면 깊이만 읽는다(깊이 페이드는 그릴 표면이 없다).
+			if (!t_ForwardTransparentDomain && !(t_PostProcessDomain && type == "Shader.SceneDepth"))
+				return { EGraphError::UnsupportedCompilation, producer->Id, outputPin.Pin, 0, "GRAPH_ERROR_SHADER_FORWARD_TRANSPARENT_ONLY" };
+			if (expectedType != EGraphPinType::Float || outputPin.Pin != (type == "Shader.SceneDepth" ? "depth" : "fade"))
+				return { EGraphError::UnsupportedCompilation, outputPin.Node, outputPin.Pin, 0, "GRAPH_ERROR_SHADER_UNSUPPORTED_NODE" };
+			if (type == "Shader.SceneDepth")
+			{
+				std::string uv = "screenUV";
+				if (HasInputLink(graph, producer->Id, "uv"))
+					if (auto result = resolvePin("uv", EGraphPinType::Float2, uv); !result.Succeeded()) return result;
+				outExpression = "GraphSceneDepth(" + uv + ")";
+				return {};
+			}
+			std::string distance;
+			if (auto result = resolvePin("distance", EGraphPinType::Float, distance); !result.Succeeded()) return result;
+			outExpression = "GraphDepthFade(screenUV, input.WorldPos, " + distance + ")";
+			return {};
+		}
+
 		if (type == "Shader.ScreenUV")
 		{
 			if (stage == EShaderStage::Vertex)
 				return { EGraphError::UnsupportedCompilation, producer->Id, outputPin.Pin, 0, "GRAPH_ERROR_SHADER_SCREEN_UV_PIXEL_ONLY" };
-			if (!t_ForwardTransparentDomain)
+			if (!t_ForwardTransparentDomain && !t_PostProcessDomain)
 				return { EGraphError::UnsupportedCompilation, producer->Id, outputPin.Pin, 0, "GRAPH_ERROR_SHADER_FORWARD_TRANSPARENT_ONLY" };
 			if (outputPin.Pin != "uv" || expectedType != EGraphPinType::Float2)
 				return { EGraphError::UnsupportedCompilation, outputPin.Node, outputPin.Pin, 0, "GRAPH_ERROR_SHADER_UNSUPPORTED_NODE" };
@@ -1096,7 +1235,7 @@ namespace
 		{
 			if (stage == EShaderStage::Vertex)
 				return { EGraphError::UnsupportedCompilation, producer->Id, outputPin.Pin, 0, "GRAPH_ERROR_SHADER_SCENE_COLOR_PIXEL_ONLY" };
-			if (!t_ForwardTransparentDomain)
+			if (!t_ForwardTransparentDomain && !t_PostProcessDomain)
 				return { EGraphError::UnsupportedCompilation, producer->Id, outputPin.Pin, 0, "GRAPH_ERROR_SHADER_FORWARD_TRANSPARENT_ONLY" };
 
 			std::string uv = "screenUV";
@@ -1162,7 +1301,7 @@ namespace
 				return { EGraphError::UnsupportedCompilation, producer->Id, outputPin.Pin, 0, "GRAPH_ERROR_SHADER_NODE_PIXEL_ONLY" };
 
 			const std::string hoistName = "graphNode" + std::to_string(producer->Id) + "_" + outputPin.Pin;
-			if (definition->Hoist && std::any_of(t_HoistedLocals.begin(), t_HoistedLocals.end(),
+			if (definition->Hoist && t_HoistedLocals && std::any_of(t_HoistedLocals->begin(), t_HoistedLocals->end(),
 				[&](const auto& local) { return local.first == hoistName; }))
 			{
 				outExpression = hoistName;
@@ -1175,6 +1314,8 @@ namespace
 				const int slot = LibraryTextureSlot(*producer, *definition, key);
 				if (slot < 0)
 					return { EGraphError::InvalidDefault, producer->Id, key, 0, "GRAPH_ERROR_SHADER_TEXTURE_SLOT_RANGE" };
+				if (definition->TextureType != "Texture2D" && (slot == 0 || GraphSlotTextureType(graph, slot) != definition->TextureType))
+					return { EGraphError::InvalidDefault, producer->Id, key, 0, "GRAPH_ERROR_SHADER_TEXTURE_SLOT_TYPE_CONFLICT" };
 				ReplaceAll(text, "{" + key + ".texture}", GraphTextureName(slot));
 				ReplaceAll(text, "{" + key + ".sampler}", GraphSamplerName(slot));
 				ReplaceAll(text, "{" + key + ".index}", std::to_string(slot));
@@ -1200,9 +1341,9 @@ namespace
 			if (text.find('{') != std::string::npos)
 				return { EGraphError::UnsupportedCompilation, outputPin.Node, outputPin.Pin, 0, "GRAPH_ERROR_SHADER_UNSUPPORTED_NODE" };
 			outExpression = "(" + text + ")";
-			if (definition->Hoist)
+			if (definition->Hoist && t_HoistedLocals)
 			{
-				t_HoistedLocals.emplace_back(hoistName, std::string(HlslTypeForPin(outPinSchema->Type)) + " " + hoistName + " = " + outExpression + ";\n");
+				t_HoistedLocals->emplace_back(hoistName, std::string(HlslTypeForPin(outPinSchema->Type)) + " " + hoistName + " = " + outExpression + ";\n");
 				outExpression = hoistName;
 			}
 			return {};
@@ -1592,6 +1733,14 @@ std::vector<MaterialTextureDescriptor> ShaderGraphCompiler::CollectTextureDescri
 			name = (uSlot == 0) ? "diffuseMap" : ("graphTexture" + std::to_string(uSlot));
 		}
 
+		std::string defaultTextureUri;
+		const auto itDefaultTex = node.InputValues.find("defaultTexture");
+		if (itDefaultTex != node.InputValues.end())
+		{
+			if (const auto* s = std::get_if<std::string>(&itDefaultTex->second); s && !s->empty())
+				defaultTextureUri = *s;
+		}
+
 		auto existing = std::find_if(descriptors.begin(), descriptors.end(),
 			[uSlot](const MaterialTextureDescriptor& d) { return d.Slot == uSlot; });
 
@@ -1603,10 +1752,12 @@ std::vector<MaterialTextureDescriptor> ShaderGraphCompiler::CollectTextureDescri
 				existing->Name = name;
 				existing->NodeId = node.Id;
 			}
+			if (existing->DefaultTextureUri.empty() && !defaultTextureUri.empty())
+				existing->DefaultTextureUri = defaultTextureUri;
 		}
 		else
 		{
-			descriptors.push_back({ uSlot, name, node.Id });
+			descriptors.push_back({ uSlot, name, node.Id, defaultTextureUri });
 		}
 	}
 
@@ -1923,6 +2074,7 @@ float4 Normal : SV_TARGET1;
 float4 PBR : SV_TARGET2;
 float4 Emission : SV_TARGET3;
 float4 Position : SV_TARGET4;
+float4 ShadingData : SV_TARGET5;
 };
 
 )" + BuildMaterialConstantsHlsl(BuildMaterialBufferLayout(graph)) + BuildGraphTextureHlsl(graph) +
@@ -1938,6 +2090,7 @@ output.Normal = float4(0.5f, 0.5f, 1.0f, PackShadingData(SHADING_MODEL_UNLIT, 0u
 output.PBR = float4(1.0f, 0.0f, 0.0f, 1.0f);
 output.Emission = float4(0.0f, 0.0f, 0.0f, 0.0f);
 output.Position = float4(input.WorldPos, input.PickingId);
+output.ShadingData = float4(gMaterial.shadingParams, gMaterial.specularLevel);
 return output;
 }
 )";
@@ -1973,6 +2126,15 @@ GraphDiagnostic ShaderGraphCompiler::GenerateGBufferMaterialHlsl(
 	std::string roughness = "gMaterial.roughness";
 	std::string metallic = "gMaterial.metallic";
 	std::string cavity = "gMaterial.cavity";
+	std::string specular = "gMaterial.specularLevel";
+	std::string subsurfaceColor = "gMaterial.shadingParams";
+	std::string clearCoat = "gMaterial.shadingParams.x";
+	std::string clearCoatRoughness = "gMaterial.shadingParams.y";
+	std::string sheenColor = "gMaterial.shadingParams";
+	std::string anisotropy = "gMaterial.shadingParams.x";
+	std::string anisotropyDirection;
+	bool subsurfaceLinked = false, clearCoatLinked = false, clearCoatRoughnessLinked = false, sheenLinked = false;
+	bool anisotropyLinked = false, anisotropyDirectionLinked = false;
 	std::string ao = "gMaterial.ao";
 	std::string emissive = "gMaterial.emissiveColor";
 	std::string normalExpr;
@@ -1983,6 +2145,11 @@ GraphDiagnostic ShaderGraphCompiler::GenerateGBufferMaterialHlsl(
 	const struct { const char* Pin; EGraphPinType Type; std::string* Expression; bool* Linked; } surfacePins[] = {
 		{ "roughness", EGraphPinType::Float, &roughness, nullptr }, { "metallic", EGraphPinType::Float, &metallic, nullptr },
 		{ "cavity", EGraphPinType::Float, &cavity, nullptr }, { "ao", EGraphPinType::Float, &ao, nullptr },
+		{ "specular", EGraphPinType::Float, &specular, nullptr },
+		{ "subsurfaceColor", EGraphPinType::Float3, &subsurfaceColor, &subsurfaceLinked }, { "sheenColor", EGraphPinType::Float3, &sheenColor, &sheenLinked },
+		{ "clearCoat", EGraphPinType::Float, &clearCoat, &clearCoatLinked }, { "clearCoatRoughness", EGraphPinType::Float, &clearCoatRoughness, &clearCoatRoughnessLinked },
+		{ "anisotropy", EGraphPinType::Float, &anisotropy, &anisotropyLinked },
+		{ "anisotropyDirection", EGraphPinType::Float3, &anisotropyDirection, &anisotropyDirectionLinked },
 		{ "emissive", EGraphPinType::Float3, &emissive, nullptr }, { "normal", EGraphPinType::Float3, &normalExpr, &hasNormalLink },
 		{ "opacityMask", EGraphPinType::Float, &opacityMaskExpr, &hasOpacityMaskLink } };
 	for (const auto& pin : surfacePins)
@@ -1991,6 +2158,17 @@ GraphDiagnostic ShaderGraphCompiler::GenerateGBufferMaterialHlsl(
 			*pin.Expression, pin.Linked);
 		if (!result.Succeeded()) return result;
 	}
+
+	// 연결된 모델별 핀이 없으면 재질 상수(C++가 모델별 기본값과 재질 매개변수로 채움)를 그대로 쓴다.
+	std::string shadingParams = "gMaterial.shadingParams";
+	if (subsurfaceLinked || sheenLinked || clearCoatLinked || clearCoatRoughnessLinked || anisotropyLinked)
+		shadingParams = "(shadingModel == SHADING_MODEL_SUBSURFACE ? saturate(" + subsurfaceColor + ") : shadingModel == SHADING_MODEL_CLOTH ? saturate(" +
+			sheenColor + ") : shadingModel == SHADING_MODEL_CLEAR_COAT ? float3(saturate(" + clearCoat + "), saturate(" + clearCoatRoughness +
+			"), 0.0f) : shadingModel == SHADING_MODEL_ANISOTROPIC ? float3(clamp(" + anisotropy + ", -1.0f, 1.0f), 0.0f, 0.0f) : gMaterial.shadingParams)";
+	// 이방성(G12): 결 방향 = 접선 공간 anisotropyDirection(미연결이면 메시 접선). RT5 g에 법선 기준 틀의 회전각으로 쓴다.
+	const std::string anisotropyTangent = anisotropyDirectionLinked
+		? "AnisotropyTangentToWorld(" + anisotropyDirection + ", N, input.Tangent)"
+		: "input.Tangent";
 
 	// AOV 미리보기(O4): 고른 커스텀 출력 값을 기본 색으로, 셰이딩 모델은 Unlit으로 써서 조명 없이 보인다(라이팅 패스가 albedo+emission을 낸다).
 	const bool aovPreview = t_AovPreviewNode != 0;
@@ -2025,6 +2203,7 @@ GraphDiagnostic ShaderGraphCompiler::GenerateGBufferMaterialHlsl(
 #include "specularAA.hlsli"
 #include "foliageCard.hlsli"
 #include "surfaceWetness.hlsli"
+#include "anisotropy.hlsli"
 
 struct PS_INPUT
 {
@@ -2050,6 +2229,7 @@ float4 Normal : SV_TARGET1;
 float4 PBR : SV_TARGET2;
 float4 Emission : SV_TARGET3;
 float4 Position : SV_TARGET4;
+float4 ShadingData : SV_TARGET5;
 };
 
 )" + materialConstantsBlock + BuildGraphTextureHlsl(graph, useMaterialTexture) + BuildGraphNodeHlsl(graph, EShaderStage::Pixel) + R"(
@@ -2087,6 +2267,9 @@ output.Normal = float4(N * 0.5f + 0.5f, PackShadingData(shadingModel, defaultMes
 output.PBR = float4(ApplySpecularAntiAliasing(roughness, N), metallic, cavity, ao);
 output.Emission = float4(emission, 1.0f);
 output.Position = float4(input.WorldPos, input.PickingId);
+output.ShadingData = float4()" + shadingParams + R"(, saturate()" + specular + R"());
+if (shadingModel == SHADING_MODEL_ANISOTROPIC)
+    output.ShadingData.g = EncodeAnisotropyAngle(N, )" + anisotropyTangent + R"();
 return output;
 }
 )";
@@ -2151,17 +2334,33 @@ GraphDiagnostic ShaderGraphCompiler::GenerateForwardTransparentMaterialHlsl(
 	std::string ao = "gMaterial.ao";
 	std::string normalExpr;
 	std::string opacityMaskExpr;
+	std::string ior = "1.5f";
+	std::string thickness;
+	std::string absorptionColor = "float3(1.0f, 1.0f, 1.0f)";
+	std::string transmissionRoughness = "gMaterial.roughness";
 	bool hasNormalLink = false;
 	bool hasOpacityMaskLink = false;
+	bool hasThicknessLink = false;
 	const struct { const char* Pin; EGraphPinType Type; std::string* Expression; bool* Linked; } surfacePins[] = {
 		{ "emissive", EGraphPinType::Float3, &emissive, nullptr }, { "ao", EGraphPinType::Float, &ao, nullptr },
 		{ "normal", EGraphPinType::Float3, &normalExpr, &hasNormalLink },
-		{ "opacityMask", EGraphPinType::Float, &opacityMaskExpr, &hasOpacityMaskLink } };
+		{ "opacityMask", EGraphPinType::Float, &opacityMaskExpr, &hasOpacityMaskLink },
+		{ "thickness", EGraphPinType::Float, &thickness, &hasThicknessLink } };
 	for (const auto& pin : surfacePins)
 	{
 		const auto result = ResolveLinkedOutput(graph, registry, outputs, pin.Pin, pin.Type, EShaderStage::Pixel, callStack,
 			*pin.Expression, pin.Linked);
 		if (!result.Succeeded()) return result;
+	}
+	// 투과(G9): 두께를 연결한 그래프만 굴절·흡수를 만든다. 연결이 없으면 생성 HLSL은 G9 전과 같다.
+	if (hasThicknessLink)
+	{
+		for (const auto& [pin, type, expression] : { std::tuple{ "ior", EGraphPinType::Float, &ior },
+			std::tuple{ "absorptionColor", EGraphPinType::Float3, &absorptionColor }, std::tuple{ "roughness", EGraphPinType::Float, &transmissionRoughness } })
+		{
+			const auto result = ResolveLinkedOutput(graph, registry, outputs, pin, type, EShaderStage::Pixel, callStack, *expression);
+			if (!result.Succeeded()) return result;
+		}
 	}
 
 	const MaterialBufferLayout layout = BuildMaterialBufferLayout(graph);
@@ -2174,10 +2373,39 @@ GraphDiagnostic ShaderGraphCompiler::GenerateForwardTransparentMaterialHlsl(
 		? "float opacityMask = " + opacityMaskExpr + ";\nclip(opacityMask - 0.5f);\n"
 		: "";
 	const std::string normalCalcBlock = BuildNormalCalculationHlsl(normalExpr, hasNormalLink);
+	// 투과 표면은 알파 0이어도 굴절한 배경을 그리므로 버리지 않고, 표면색을 굴절·흡수한 배경 위에 알파로 섞어 불투명하게 낸다.
+	const std::string discardBlock = hasThicknessLink ? "" : "if (alpha < 0.001f) discard;\n";
+	const std::string outputBlock = hasThicknessLink
+		? "const float graphThickness = max(" + thickness + ", 0.0f);\n"
+		  "const float3 viewDir = normalize(commonData.CameraPos - input.WorldPos);\n"
+		  "const float3 refractNormal = dot(N, viewDir) < 0.0f ? -N : N;\n"
+		  "const float2 refractedUV = RefractedScreenUV(input.WorldPos, refractNormal, viewDir, " + ior + ", graphThickness, commonData.ViewProjection, screenUV);\n"
+		  "const float3 transmitted = SampleSceneColorRough(refractedUV, screenUV, " + transmissionRoughness + ").rgb * BeerTransmittance(" + absorptionColor + ", graphThickness);\n"
+		  "return float4(lerp(transmitted, litColor, alpha), 1.0f);\n"
+		: "return float4(litColor, alpha);\n";
+
+	// 흐린 굴절: 장면 색 밉 피라미드(t18, space3, 1/2~1/16)를 거칠기로 고른다. 피라미드가 없으면(밉 수 < 2) 원본만 쓴다.
+	const std::string roughSamplingBlock = hasThicknessLink ? R"(
+// Pass Texture: 장면 색 밉 피라미드 (Space 3, t18 / RHI Slot 34). sceneColorMipsCS가 반투명 패스 직전에 만든다.
+Texture2D g_SceneColorMips : register(t18, space3);
+
+float4 SampleSceneColorRough(float2 uv, float2 baseScreenUV, float roughness)
+{
+	const float4 sharp = SampleSceneColor(uv, baseScreenUV);
+	uint width, height, levels;
+	g_SceneColorMips.GetDimensions(0, width, height, levels);
+	const float lod = saturate(roughness) * levels; // 0 = 원본, levels = 가장 작은 밉
+	if (levels < 2 || lod <= 0.0f) return sharp;
+	const bool isOffScreen = any(uv < 0.0f) || any(uv > 1.0f);
+	const float2 finalUV = clamp(isOffScreen ? baseScreenUV : uv, float2(0.0001f, 0.0001f), float2(0.9999f, 0.9999f));
+	const float4 blurred = g_SceneColorMips.SampleLevel(g_SceneColorSampler, finalUV, max(lod - 1.0f, 0.0f));
+	return lerp(sharp, blurred, saturate(lod));
+}
+)" : "";
 
 	std::string source = R"(#include "common.hlsli"
 #include "shading_flags.hlsli"
-
+)" + std::string(hasThicknessLink ? "#include \"transmission.hlsli\"\n" : "") + R"(
 struct PS_INPUT
 {
 float4 Position : SV_POSITION;
@@ -2192,19 +2420,15 @@ nointerpolation float NoDecals : TEXCOORD6;
 nointerpolation float4 CustomData : TEXCOORD7;
 };
 
-// Pass Texture: SceneColorCopy (Space 3, t0 / RHI Slot 16)
-Texture2D g_SceneColor : register(t0, space3);
-SamplerState g_SceneColorSampler : register(s0, space3);
-
-float4 SampleSceneColor(float2 uv, float2 baseScreenUV)
+)" + SceneSamplingHlsl(4) + R"(
+// 이 표면에서 뒤쪽 불투명 표면까지 뷰 깊이 차이를 distance(m)로 나눈 비율. 0 = 맞닿음, 1 = distance 이상 떨어짐.
+float GraphDepthFade(float2 screenUV, float3 worldPosition, float distance)
 {
-	bool isOffScreen = any(uv < 0.0f) || any(uv > 1.0f);
-	float2 finalUV = isOffScreen ? baseScreenUV : uv;
-	finalUV = clamp(finalUV, float2(0.0001f, 0.0001f), float2(0.9999f, 0.9999f));
-	return g_SceneColor.Sample(g_SceneColorSampler, finalUV);
+	const float surfaceDepth = mul(commonData.View, float4(worldPosition, 1.0f)).z;
+	return saturate((GraphSceneDepth(screenUV) - surfaceDepth) / max(distance, 1e-4f));
 }
 
-)" + materialConstantsBlock + BuildGraphTextureHlsl(graph, useMaterialTexture) + BuildGraphNodeHlsl(graph, EShaderStage::Pixel) + R"(
+)" + roughSamplingBlock + materialConstantsBlock + BuildGraphTextureHlsl(graph, useMaterialTexture) + BuildGraphNodeHlsl(graph, EShaderStage::Pixel) + R"(
 float4 main(PS_INPUT input) : SV_TARGET0
 {
 float _sceneWidth, _sceneHeight;
@@ -2214,21 +2438,193 @@ float2 screenUV = input.Position.xy / float2(max(_sceneWidth, 1.0f), max(_sceneH
 float4 diffuse = ()" + baseColor + R"() * input.Color;
 )" + materialDiffuseSample + opacityMaskClip + R"(
 float alpha = saturate(diffuse.a);
-if (alpha < 0.001f) discard;
-
+)" + discardBlock + R"(
 )" + normalCalcBlock + R"(
 float3 L = normalize(float3(0.45f, 0.80f, 0.38f));
 float ndl = saturate(dot(N, L));
 float hemi = 0.35f + 0.65f * (N.y * 0.5f + 0.5f);
 float aoVal = clamp()" + ao + R"(, 0.0f, 1.0f);
 float3 litColor = diffuse.rgb * ((0.35f * hemi + 0.75f * ndl) * aoVal) + ()" + emissive + R"();
-return float4(litColor, alpha);
-}
+)" + outputBlock + R"(}
 )";
 
 	outSource.swap(source);
 	return {};
 }
+GraphDiagnostic ShaderGraphCompiler::GeneratePostProcessMaterialHlsl(
+	const Graph& graph, const GraphRegistry& registry, std::string& outSource)
+{
+	if (graph.HasSubgraphCalls())
+	{
+		Graph expanded(EGraphDomain::Shader);
+		if (const auto result = graph.ExpandSubgraphs(expanded); !result.Succeeded()) return result;
+		return GeneratePostProcessMaterialHlsl(expanded, registry, outSource);
+	}
+	const HoistScope hoistScope;
+	const PostProcessDomainScope postProcessDomain;
+	ShaderOutputs outputs;
+	std::vector<GraphPinReference> callStack;
+
+	const auto diagnostic = ValidateShaderGraph(graph, registry, outputs);
+	if (!diagnostic.Succeeded()) return diagnostic;
+
+	// 출력이 연결되지 않으면 장면 색을 그대로 넘긴다.
+	std::string color = "SampleSceneColor(screenUV, screenUV)";
+	if (auto result = ResolveLinkedOutput(graph, registry, outputs, outputs.Color ? "color" : "baseColor", EGraphPinType::Float4,
+		EShaderStage::Pixel, callStack, color); !result.Succeeded())
+		return result;
+
+	std::string source = R"(#include "common.hlsli"
+
+struct PS_INPUT
+{
+float4 Position : SV_POSITION;
+float2 TexCoord : TEXCOORD0;
+};
+
+// 그래프 노드가 읽는 픽셀 입력. 화면 UV와 G-Buffer(위치·법선)로 채우며 정점 색·인스턴스 값은 없다.
+struct GraphPostProcessInput
+{
+float4 Position;
+float3 WorldPos;
+float3 Normal;
+float2 TexCoord;
+float2 TexCoord1;
+float3 Tangent;
+float4 Color;
+float PickingId;
+float NoDecals;
+float4 CustomData;
+};
+
+)" + SceneSamplingHlsl(1) + R"(
+// Pass Texture: G-Buffer 법선 (Space 3, t2 / RHI Slot 18). 0~1로 인코딩된 월드 법선이며 없으면 0이다.
+Texture2D g_SceneNormal : register(t2, space3);
+
+)" + BuildMaterialConstantsHlsl(BuildMaterialBufferLayout(graph)) + BuildGraphTextureHlsl(graph) + BuildGraphNodeHlsl(graph, EShaderStage::Pixel) + R"(
+float4 main(PS_INPUT svInput) : SV_TARGET0
+{
+const float2 screenUV = svInput.TexCoord;
+const int3 pixel = int3(svInput.Position.xy, 0);
+const float3 encodedNormal = g_SceneNormal.Load(pixel).xyz * 2.0f - 1.0f;
+GraphPostProcessInput input;
+input.Position = svInput.Position;
+input.WorldPos = g_ScenePosition.Load(pixel).xyz;
+input.Normal = dot(encodedNormal, encodedNormal) > 1e-6f ? normalize(encodedNormal) : float3(0.0f, 1.0f, 0.0f);
+input.TexCoord = screenUV;
+input.TexCoord1 = screenUV;
+input.Tangent = float3(1.0f, 0.0f, 0.0f);
+input.Color = float4(1.0f, 1.0f, 1.0f, 1.0f);
+input.PickingId = 0.0f;
+input.NoDecals = 0.0f;
+input.CustomData = float4(0.0f, 0.0f, 0.0f, 0.0f);
+)" + HoistedLocalsHlsl() + R"(
+const float4 graphColor = )" + color + R"(;
+return float4(max(graphColor.rgb, 0.0f), 1.0f);
+}
+)";
+	outSource.swap(source);
+	return {};
+}
+
+GraphDiagnostic ShaderGraphCompiler::GenerateDecalMaterialHlsl(
+	const Graph& graph, const GraphRegistry& registry, std::string& outSource)
+{
+	if (graph.HasSubgraphCalls())
+	{
+		Graph expanded(EGraphDomain::Shader);
+		if (const auto result = graph.ExpandSubgraphs(expanded); !result.Succeeded()) return result;
+		return GenerateDecalMaterialHlsl(expanded, registry, outSource);
+	}
+	const HoistScope hoistScope;
+	const DecalDomainScope decalDomain;
+	ShaderOutputs outputs;
+	std::vector<GraphPinReference> callStack;
+
+	const auto diagnostic = ValidateShaderGraph(graph, registry, outputs);
+	if (!diagnostic.Succeeded()) return diagnostic;
+
+	std::string baseColor = "float4(1.0f, 1.0f, 1.0f, 1.0f)";
+	std::string normal = "float3(0.0f, 0.0f, 1.0f)";
+	std::string roughness = "gMaterial.roughness", metallic = "gMaterial.metallic", cavity = "gMaterial.cavity", opacityMask = "1.0f";
+	bool baseColorLinked = false, normalLinked = false, roughnessLinked = false, metallicLinked = false, cavityLinked = false, maskLinked = false;
+	const struct { const char* Pin; EGraphPinType Type; std::string* Expression; bool* Linked; } pins[] = {
+		{ "baseColor", EGraphPinType::Float4, &baseColor, &baseColorLinked }, { "normal", EGraphPinType::Float3, &normal, &normalLinked },
+		{ "roughness", EGraphPinType::Float, &roughness, &roughnessLinked }, { "metallic", EGraphPinType::Float, &metallic, &metallicLinked },
+		{ "cavity", EGraphPinType::Float, &cavity, &cavityLinked }, { "opacityMask", EGraphPinType::Float, &opacityMask, &maskLinked } };
+	for (const auto& pin : pins)
+		if (auto result = ResolveLinkedOutput(graph, registry, outputs, pin.Pin, pin.Type, EShaderStage::Pixel, callStack, *pin.Expression, pin.Linked);
+			!result.Succeeded())
+			return result;
+	const bool pbrLinked = roughnessLinked || metallicLinked || cavityLinked;
+
+	std::string source = R"(#include "common.hlsli"
+#include "decalProjection.hlsli"
+
+Texture2D gPosition : register(t0, space3);   // G-Buffer 위치
+Texture2D gNormalCopy : register(t1, space3); // 데칼을 그리기 전 G-Buffer 법선
+
+struct PS_INPUT
+{
+float4 Position : SV_POSITION;
+};
+
+// 그래프 노드가 읽는 픽셀 입력. 데칼 픽셀의 G-Buffer 표면으로 채우며 정점 색·인스턴스 값은 없다.
+struct GraphDecalInput
+{
+float4 Position;
+float3 WorldPos;
+float3 Normal;
+float2 TexCoord;
+float2 TexCoord1;
+float3 Tangent;
+float4 Color;
+float PickingId;
+float NoDecals;
+float4 CustomData;
+};
+
+struct PS_OUTPUT
+{
+float4 Diffuse : SV_TARGET0;
+float4 Normal : SV_TARGET1;
+float4 PBR : SV_TARGET2;
+};
+
+)" + BuildMaterialConstantsHlsl(BuildMaterialBufferLayout(graph)) + BuildGraphTextureHlsl(graph) + BuildGraphNodeHlsl(graph, EShaderStage::Pixel) + R"(
+PS_OUTPUT main(PS_INPUT svInput)
+{
+const DecalPixel decal = ProjectDecalPixel(int2(svInput.Position.xy), gPosition, gNormalCopy);
+GraphDecalInput input;
+input.Position = svInput.Position;
+input.WorldPos = decal.WorldPos;
+input.Normal = decal.SurfaceNormal;
+input.TexCoord = decal.UV;
+input.TexCoord1 = decal.UV;
+input.Tangent = decal.Tangent;
+input.Color = float4(1.0f, 1.0f, 1.0f, 1.0f);
+input.PickingId = 0.0f;
+input.NoDecals = 0.0f;
+input.CustomData = float4(0.0f, 0.0f, 0.0f, 0.0f);
+)" + HoistedLocalsHlsl() + R"(
+const float4 graphBaseColor = )" + baseColor + R"(;
+const float opacity = saturate()" + (baseColorLinked ? "graphBaseColor.a" : "1.0f") + R"( * saturate()" + opacityMask +
+		R"() * gDecal.BaseColor.a * decal.Fade);
+
+PS_OUTPUT output;
+output.Diffuse = float4(graphBaseColor.rgb * gDecal.BaseColor.rgb, )" + (baseColorLinked ? "opacity" : "0.0f") + R"();
+bool normalValid;
+const float3 decalNormal = DecalTangentToWorld(decal, )" + normal + R"(, normalValid);
+output.Normal = float4(decalNormal * 0.5f + 0.5f, )" + (normalLinked ? "normalValid ? opacity : 0.0f" : "0.0f") + R"();
+const float3 surface = float3()" + roughness + ", " + metallic + ", " + cavity + R"();
+output.PBR = float4(clamp(surface, float3(0.04f, 0.0f, 0.0f), float3(1.0f, 1.0f, 1.0f)), )" + (pbrLinked ? "opacity" : "0.0f") + R"();
+return output;
+}
+)";
+	outSource.swap(source);
+	return {};
+}
+
 GraphDiagnostic ShaderGraphCompiler::GenerateTerrainMaterialHlsl(
 	const Graph& graph, const GraphRegistry& registry, std::string& outSource)
 {
@@ -2261,6 +2657,7 @@ GraphDiagnostic ShaderGraphCompiler::GenerateTerrainMaterialHlsl(
 	std::string roughness = "gMaterial.roughness";
 	std::string metallic = "gMaterial.metallic";
 	std::string cavity = "gMaterial.cavity";
+	std::string specular = "gMaterial.specularLevel";
 	std::string ao = "gMaterial.ao";
 	std::string emissive = "gMaterial.emissiveColor";
 	std::string normalExpr;
@@ -2268,6 +2665,7 @@ GraphDiagnostic ShaderGraphCompiler::GenerateTerrainMaterialHlsl(
 	const struct { const char* Pin; EGraphPinType Type; std::string* Expression; bool* Linked; } pins[] = {
 		{ "roughness", EGraphPinType::Float, &roughness, nullptr }, { "metallic", EGraphPinType::Float, &metallic, nullptr },
 		{ "cavity", EGraphPinType::Float, &cavity, nullptr }, { "ao", EGraphPinType::Float, &ao, nullptr },
+		{ "specular", EGraphPinType::Float, &specular, nullptr },
 		{ "emissive", EGraphPinType::Float3, &emissive, nullptr }, { "normal", EGraphPinType::Float3, &normalExpr, &hasNormalLink } };
 	for (const auto& pin : pins)
 		if (auto result = resolveIfLinked(pin.Pin, pin.Type, *pin.Expression, pin.Linked); !result.Succeeded()) return result;
@@ -2301,6 +2699,7 @@ float4 Normal : SV_TARGET1;
 float4 PBR : SV_TARGET2;
 float4 Emission : SV_TARGET3;
 float4 Position : SV_TARGET4;
+float4 ShadingData : SV_TARGET5;
 };
 
 )" + BuildMaterialConstantsHlsl(layout) + textureBlock + samplerAlias + R"(#include "terrainLayers.hlsli"
@@ -2328,6 +2727,7 @@ output.Normal = float4(N * 0.5f + 0.5f, PackShadingData(SHADING_MODEL_DEFAULT_LI
 output.PBR = float4(ApplySpecularAntiAliasing(roughness, N), metallic, cavity, ao);
 output.Emission = float4(emission, 1.0f);
 output.Position = float4(input.WorldPos, input.PickingId);
+output.ShadingData = float4(gMaterial.shadingParams, saturate()" + specular + R"());
 return output;
 }
 )";
@@ -2376,14 +2776,14 @@ GraphDiagnostic ShaderGraphCompiler::BuildDefaultTerrainGraph(const GraphRegistr
 	const auto color = add("Math.LerpFloat4", 620.0f, 150.0f);
 	connect(blend, "rgba", color, "a");
 	connect(rock, "rgba", color, "b");
-	connect(cliff, "result", color, "t");
+	connect(cliff, "weight", color, "t");
 	connect(color, "result", output, "baseColor");
 
 	// 거칠기 = lerp(0.85, 0.65, 절벽 가중치)
 	const auto roughness = add("Math.LerpFloat", 620.0f, 420.0f);
 	set(roughness, "a", 0.85f);
 	set(roughness, "b", 0.65f);
-	connect(cliff, "result", roughness, "t");
+	connect(cliff, "weight", roughness, "t");
 	connect(roughness, "result", output, "roughness");
 
 	// 연결하지 않은 핀은 머티리얼 상수를 읽으므로 terrainPS와 같은 값을 상수로 넣는다.

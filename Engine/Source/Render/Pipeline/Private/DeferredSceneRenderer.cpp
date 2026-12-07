@@ -6,6 +6,7 @@
 #include "IBLManager.h"
 #include "CompositeVFXSystem.h"
 #include "DecalCollector.h"
+#include "DeferredProfileShaders.h"
 #include "FogComponent.h"
 #include "LightComponent.h"
 #include "LightManager.h"
@@ -19,6 +20,7 @@
 #include "RenderTarget.h"
 #include "RHI.h"
 #include "Shader.h"
+#include "MaterialInterface.h"
 #include "PlatformPath.h"
 #include "RHIBuffer.h"
 #include "RHIPipeline.h"
@@ -742,7 +744,7 @@ bool Engine::DeferredSceneRenderer::Initialize()
 
 	auto& manager = Engine::ResourceManager::Get();
 	const auto vs = manager.GetResourceHandle<Engine::Shader>(L"FullscreenQuadVS");
-	const auto ps = manager.GetResourceHandle<Engine::Shader>(L"LightingPS");
+	const auto ps = Engine::GetLightingPixelShader();
 
 	if (!vs.IsValid() || !ps.IsValid() || !vs.Get() || !ps.Get())
 		return false;
@@ -1245,12 +1247,13 @@ void Engine::DeferredSceneRenderer::SubmitLightingPass(const CameraBuffer& camer
 			// 4. FogData (b0, space3)
 			if (Engine::IsFailure(rhi->BindConstantBuffer(&fogData, sizeof(fogData), 2)))
 				return Engine::EResult::Fail;
-			// 5. GBuffer 5개 + ShadowDepth 텍스처 바인딩 (t0~t5, space3 및 Root Parameter 8번 Sampler Table 설정)
-			for (uint32 i = 0; i < 6; ++i)
+			// 5. GBuffer RT0~4 (t0~t4), ShadingData (t17), ShadowDepth (t5, space3) 바인딩 및 Root Parameter 8번 Sampler Table 설정
+			for (uint32 i = 0; i < sourceNames.size(); ++i)
 			{
 				auto* source = rtMgr.GetRenderTarget(sourceNames[i]);
 				if (!source || !source->GetTexture()) return Engine::EResult::Fail;
-				if (Engine::IsFailure(rhi->BindTextureSampler(source->GetTexture(), sampler, MAX_MATERIAL_TEXTURE_SLOTS + i)))
+				const uint32 slot = i < 5 ? i : (i == 5 ? 17u : 5u);
+				if (Engine::IsFailure(rhi->BindTextureSampler(source->GetTexture(), sampler, MAX_MATERIAL_TEXTURE_SLOTS + slot)))
 					return Engine::EResult::Fail;
 			}
 			// 5-1. Point Light TextureCube 바인딩 (t7, space3)
@@ -2120,7 +2123,26 @@ void Engine::DeferredSceneRenderer::SubmitDecalPass(const CameraBuffer& sceneCam
 	if (!pipeline || !mirroredPipeline)
 		return disable();
 
-	renderer.SubmitCustomCommand([this, pipeline, mirroredPipeline, sceneCamera, decals = m_Decals, positionName,
+	// 데칼 도메인 그래프 머티리얼(G11): 정점 셰이더·블렌드는 같고 픽셀 셰이더만 머티리얼 것이다. 그릴 수 없으면 텍스처 경로로 그린다.
+	std::vector<std::pair<RHIPipeline*, RHIPipeline*>> materialPipelines(m_Decals.size());
+	for (size_t index = 0; index < m_Decals.size(); ++index)
+	{
+		DecalDrawData& decal = m_Decals[index];
+		Engine::Shader* graphPS = decal.Material && decal.Material->GetDomain() == EMaterialDomain::Decal
+			? decal.Material->GetPixelShader(ERenderPassType::Geometry) : nullptr;
+		RHIPipelineDesc materialDesc = pipelineDesc;
+		materialDesc.pixelShader = graphPS ? graphPS->GetRHIShader() : nullptr;
+		materialDesc.cullMode = ECullMode::Front;
+		RHIPipeline* front = materialDesc.pixelShader ? Engine::PipelineManager::Get().GetOrCreatePipeline(materialDesc) : nullptr;
+		materialDesc.cullMode = ECullMode::Back;
+		RHIPipeline* back = front ? Engine::PipelineManager::Get().GetOrCreatePipeline(materialDesc) : nullptr;
+		if (!back)
+			decal.Material = nullptr;
+		else
+			materialPipelines[index] = { front, back };
+	}
+
+	renderer.SubmitCustomCommand([this, pipeline, mirroredPipeline, sceneCamera, decals = m_Decals, materialPipelines, positionName,
 		normalCopyName = m_DecalNormalCopyName](f32, RenderPass*) -> EResult
 		{
 			auto* rhi = Renderer::Get().GetRHI();
@@ -2149,12 +2171,21 @@ void Engine::DeferredSceneRenderer::SubmitDecalPass(const CameraBuffer& sceneCam
 				};
 
 			bool succeeded = rhi && sampler && fallback && position && position->GetTexture() && normalCopy && normalCopy->GetTexture();
-			for (const DecalDrawData& decal : decals)
+			for (size_t index = 0; index < decals.size(); ++index)
 			{
 				if (!succeeded) break;
+				const DecalDrawData& decal = decals[index];
 				DecalParams params{};
 				if (!TryMakeDecalParams(decal, params))
 					continue;
+
+				if (decal.Material)
+				{
+					const auto& [front, back] = materialPipelines[index];
+					succeeded = bindPipeline(IsDecalBoxMirrored(decal.BoxToWorld) ? back : front) && IsSuccess(decal.Material->Bind(2)) &&
+						IsSuccess(rhi->BindConstantBuffer(&params, sizeof(params), 3)) && IsSuccess(rhi->Draw(36));
+					continue;
+				}
 
 				const Texture* textures[3] = { decal.BaseColorTexture, decal.NormalTexture, decal.PBRTexture };
 				const uint32 textureFlags[3] = { DecalHasBaseColorTexture, DecalHasNormalTexture, DecalHasPBRTexture };
@@ -2470,6 +2501,9 @@ void Engine::DeferredSceneRenderer::SubmitOrderIndependentTransparency(const Cam
 	accumPass->SetOverrideClearColor(vec4(0.0f));
 	accumPass->SetPrePassCopy(colorName, copyName);
 	accumPass->SetPassTexture(MAX_MATERIAL_TEXTURE_SLOTS + 0, copyName);
+	// 흐린 굴절(G9) 피라미드도 반투명 패스와 같이 다시 만들고 t18에 묶는다.
+	accumPass->SetPrePassCopyMips(transparent->GetPrePassCopyMips());
+	accumPass->SetPassTexture(MAX_MATERIAL_TEXTURE_SLOTS + 18, transparent->GetPrePassCopyMips());
 	accumPass->SetPassTexture(MAX_MATERIAL_TEXTURE_SLOTS + 1, passes.LightingInputs[1]);
 	accumPass->SetPassTexture(MAX_MATERIAL_TEXTURE_SLOTS + 4, passes.LightingInputs[4]);
 	accumPass->SetEnabled(true);

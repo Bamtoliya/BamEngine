@@ -1,5 +1,6 @@
 ﻿#include "ThumbnailRenderer.h"
 #include "EditorAssetFactory.h"
+#include "DeferredProfileShaders.h"
 #include "PreviewViewportWidget.h"
 #include "MaterialPreviewRenderer.h"
 #include "ComponentEnable.h"
@@ -46,7 +47,7 @@ EResult ThumbnailRenderer::Initialize(void* arg)
 {
 	auto& manager = Engine::ResourceManager::Get();
 	const auto vs = manager.GetResourceHandle<Engine::Shader>(L"FullscreenQuadVS");
-	const auto ps = manager.GetResourceHandle<Engine::Shader>(L"LightingPS");
+	const auto ps = Engine::GetLightingPixelShader();
 
 	if (!vs.Get() || !ps.Get())
 		return EResult::FileNotFound;

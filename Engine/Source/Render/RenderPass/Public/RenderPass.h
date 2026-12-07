@@ -120,7 +120,10 @@ public:
 	{
 		m_Desc.prePassCopySrcRT.clear();
 		m_Desc.prePassCopyDstRT.clear();
+		m_Desc.prePassCopyMipsRT.clear();
 	}
+	void SetPrePassCopyMips(const wstring& mipsRT) { m_Desc.prePassCopyMipsRT = mipsRT; }
+	const wstring& GetPrePassCopyMips() const { return m_Desc.prePassCopyMipsRT; }
 	bool HasPrePassCopy() const { return !m_Desc.prePassCopySrcRT.empty() && !m_Desc.prePassCopyDstRT.empty(); }
 	const wstring& GetPrePassCopySource() const { return m_Desc.prePassCopySrcRT; }
 	const wstring& GetPrePassCopyDest() const { return m_Desc.prePassCopyDstRT; }

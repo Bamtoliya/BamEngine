@@ -1316,6 +1316,7 @@ EResult DirectX12RHI::UploadTextureData(RHITexture* texture, const RHITextureDes
 
     const bool is3D = (desc.dimension == ETextureDimension::Texture3D);
     const bool isCube = (desc.dimension == ETextureDimension::TextureCube);
+    const bool isArray = (desc.dimension == ETextureDimension::Texture2DArray); // 큐브처럼 슬라이스별 전체 업로드
     const uint32 depth = is3D ? desc.depth : 1;
     const uint32 arraySlices = is3D ? 1 : desc.arraySize;
 
@@ -1332,7 +1333,8 @@ EResult DirectX12RHI::UploadTextureData(RHITexture* texture, const RHITextureDes
                                     isBlockCompressed);
     const bool isValidDimension = (desc.dimension == ETextureDimension::Texture2D && desc.arraySize == 1) ||
                                   (is3D && desc.arraySize == 1) ||
-                                  (isCube && desc.arraySize == 6);
+                                  (isCube && desc.arraySize == 6) ||
+                                  (isArray && desc.arraySize > 1);
     if (!isSupportedFormat ||
         !isValidDimension ||
         desc.mipLevels == 0 ||
@@ -1350,7 +1352,7 @@ EResult DirectX12RHI::UploadTextureData(RHITexture* texture, const RHITextureDes
     }
 
     // 부분 업로드는 단일 밉(mipLevels == 1)이며 비압축 2D 포맷일 때만 지원
-    if ((dstX != 0 || dstY != 0) && (desc.mipLevels > 1 || isBlockCompressed || isCube))
+    if ((dstX != 0 || dstY != 0) && (desc.mipLevels > 1 || isBlockCompressed || isCube || isArray))
     {
         return EResult::InvalidArgument;
     }
@@ -1378,7 +1380,7 @@ EResult DirectX12RHI::UploadTextureData(RHITexture* texture, const RHITextureDes
         return EResult::InvalidArgument;
     }
 
-    if ((desc.mipLevels > 1 || isCube) && (desc.width != resourceDesc.Width || desc.height != resourceDesc.Height))
+    if ((desc.mipLevels > 1 || isCube || isArray) && (desc.width != resourceDesc.Width || desc.height != resourceDesc.Height))
     {
         return EResult::InvalidArgument;
     }
@@ -2525,15 +2527,17 @@ EResult DirectX12RHI::ApplyShaderResources()
         if (!resource) return EResult::Fail;
 
         const auto resourceDesc = resource->GetDesc();
-        const bool isTexCube = (texture->GetDimension() == Engine::ETextureDimension::TextureCube)
-            || (resourceDesc.Dimension == D3D12_RESOURCE_DIMENSION_TEXTURE2D && resourceDesc.DepthOrArraySize == 6);
+        const bool isTex2DArray = texture->GetDimension() == Engine::ETextureDimension::Texture2DArray
+            && resourceDesc.Dimension == D3D12_RESOURCE_DIMENSION_TEXTURE2D && resourceDesc.SampleDesc.Count == 1;
+        const bool isTexCube = !isTex2DArray && ((texture->GetDimension() == Engine::ETextureDimension::TextureCube)
+            || (resourceDesc.Dimension == D3D12_RESOURCE_DIMENSION_TEXTURE2D && resourceDesc.DepthOrArraySize == 6));
         const bool isTex2D = (resourceDesc.Dimension == D3D12_RESOURCE_DIMENSION_TEXTURE2D
             && resourceDesc.DepthOrArraySize == 1 && resourceDesc.SampleDesc.Count == 1);
         const bool isTex3D = (resourceDesc.Dimension == D3D12_RESOURCE_DIMENSION_TEXTURE3D && resourceDesc.SampleDesc.Count == 1);
 
-        if (!isTex2D && !isTex3D && !isTexCube)
+        if (!isTex2D && !isTex3D && !isTexCube && !isTex2DArray)
         {
-            ENGINE_LOG_ERROR("SRV binding supports single-sample Texture2D, Texture3D, and TextureCube inputs.");
+            ENGINE_LOG_ERROR("SRV binding supports single-sample Texture2D, Texture2DArray, Texture3D, and TextureCube inputs.");
             return EResult::NotImplemented;
         }
 
@@ -2559,6 +2563,12 @@ EResult DirectX12RHI::ApplyShaderResources()
         {
             view.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE3D;
             view.Texture3D.MipLevels = resourceDesc.MipLevels;
+        }
+        else if (isTex2DArray)
+        {
+            view.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2DARRAY;
+            view.Texture2DArray.MipLevels = resourceDesc.MipLevels;
+            view.Texture2DArray.ArraySize = resourceDesc.DepthOrArraySize;
         }
         else if (isTexCube)
         {

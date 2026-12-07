@@ -250,6 +250,8 @@
 ,Engine::ELightType.Point,Point,점광원
 ,Engine::ELightType.Sky,Sky,하늘광
 ,Engine::ELightType.Spot,Spot,스포트라이트
+,Engine::EMaterialDomain.Decal,Decal,데칼
+,Engine::EMaterialDomain.PostProcess,Post Process,후처리
 ,Engine::EMaterialDomain.Surface,Surface,표면
 ,Engine::EMaterialDomain.Terrain,Terrain,지형
 ,Engine::ENavMeshMovement.Drop,Drop,낙하
@@ -435,13 +437,15 @@
 ,GRAPH_ERROR_SHADER_AOV_OUTPUT,The node selected for output preview is not a custom output.,출력 미리보기로 고른 노드가 커스텀 출력이 아닙니다.
 ,GRAPH_ERROR_SHADER_CYCLE,A cycle was encountered while resolving the color input.,색상 입력을 찾는 중 순환 연결을 발견했습니다.
 ,GRAPH_ERROR_SHADER_DOMAIN_REQUIRED,A Shader graph is required.,Shader 도메인의 그래프가 필요합니다.
-,GRAPH_ERROR_SHADER_FORWARD_TRANSPARENT_ONLY,Scene Color and Screen UV nodes are only supported in ForwardTransparent pass.,씬 컬러 및 화면 UV 노드는 ForwardTransparent 패스에서만 지원됩니다.
+,GRAPH_ERROR_SHADER_FORWARD_TRANSPARENT_ONLY,"Scene Color, Scene Depth, Depth Fade and Screen UV nodes are only supported in ForwardTransparent pass.","씬 컬러, 씬 깊이, 깊이 페이드, 화면 UV 노드는 ForwardTransparent 패스에서만 지원됩니다."
 ,GRAPH_ERROR_SHADER_INVALID_COLOR,A finite Float4 color value is required.,유한한 Float4 색상 값이 필요합니다.
 ,GRAPH_ERROR_SHADER_INVALID_INPUT,The expected Float4 input is unavailable.,필요한 Float4 입력을 사용할 수 없습니다.
 ,GRAPH_ERROR_SHADER_MULTIPLE_ACTIVE_OUTPUTS,Only one output node of each kind can be active.,같은 종류의 출력 노드는 하나만 활성화할 수 있습니다.
 ,GRAPH_ERROR_SHADER_NODES_CANNOT_DECLARE_EXECUTION_OBJECT_OR_CONNECTABLE_STRING_PINS,"Shader nodes cannot declare execution, object, or connectable string pins.","셰이더 노드는 실행, 객체 또는 연결 가능한 문자열 핀을 선언할 수 없습니다."
 ,GRAPH_ERROR_SHADER_NODE_DEFINITION_DETAIL,Invalid shader node definition,잘못된 셰이더 노드 정의
+,GRAPH_ERROR_SHADER_NODE_DOMAIN_UNSUPPORTED,This node is not available in terrain or decal materials.,이 노드는 지형·데칼 머티리얼에서 쓸 수 없습니다.
 ,GRAPH_ERROR_SHADER_NODE_PIXEL_ONLY,This node can only feed pixel shader inputs.,이 노드는 픽셀 셰이더 입력에만 연결할 수 있습니다.
+,GRAPH_ERROR_SHADER_NODE_VERTEX_ONLY,This node can only feed vertex shader inputs (World Position Offset and custom UVs).,이 노드는 정점 셰이더 입력(월드 위치 오프셋·사용자 UV)에만 연결할 수 있습니다.
 ,GRAPH_ERROR_SHADER_OUTPUT_CONFLICT,"These output nodes cannot be used together (Color Output with material outputs, or Material Output with Surface/Vertex Output).",함께 쓸 수 없는 출력 노드입니다(색상 출력과 머티리얼 출력 또는 머티리얼 출력과 표면·정점 출력).
 ,GRAPH_ERROR_SHADER_OUTPUT_TARGET,The output target pass is out of range.,출력 대상 패스 값이 범위를 벗어났습니다.
 ,GRAPH_ERROR_SHADER_SAMPLER_LIMIT,Too many samplers: texture slots in use plus distinct Sampler nodes must fit in 8 sampler registers.,샘플러가 너무 많습니다. 사용 중인 텍스처 슬롯과 서로 다른 샘플러 노드를 합쳐 8개 레지스터 안에 들어가야 합니다.
@@ -456,6 +460,7 @@
 ,GRAPH_ERROR_SHADER_TEXTURE_SAMPLE_MODE,Texture Sample mode must be 0 (Sample) 1 (Level) or 2 (Grad).,텍스처 샘플 방식은 0(Sample) 1(Level) 2(Grad) 중 하나여야 합니다.
 ,GRAPH_ERROR_SHADER_TEXTURE_SAMPLE_PIXEL_ONLY,Texture Sample can only feed pixel shader inputs.,텍스처 샘플은 픽셀 셰이더 입력에만 연결할 수 있습니다.
 ,GRAPH_ERROR_SHADER_TEXTURE_SLOT_RANGE,Texture Sample requires a slot from 0 to 7.,텍스처 샘플 슬롯은 0부터 7까지 지정할 수 있습니다.
+,GRAPH_ERROR_SHADER_TEXTURE_SLOT_TYPE_CONFLICT,"Cube, 3D and array texture samples need their own slot from 1 to 7, not shared with other texture kinds.",큐브·3D·배열 텍스처 샘플은 다른 종류와 겹치지 않는 1~7번 슬롯을 따로 써야 합니다.
 ,GRAPH_ERROR_SHADER_UNSUPPORTED_NODE,This node is not supported by the color shader generator.,색상 셰이더 생성기가 지원하지 않는 노드입니다.
 ,GRAPH_ERROR_SMOOTHSTEP_REQUIRES_EDGE0_EDGE1,SmoothStep requires edge0 < edge1.,SmoothStep에서는 edge0가 edge1보다 작아야 합니다.
 ,GRAPH_ERROR_SPECIFY_EXACTLY_ONE_OF_GRAPH_PURE_ID_AND_GRAPH_CALLABLE_ID,Specify exactly one of GRAPH_PURE(id) and GRAPH_CALLABLE(id).,GRAPH_PURE(id)와 GRAPH_CALLABLE(id) 중 하나만 지정하세요.
@@ -788,12 +793,14 @@
 ,NODE_SCENE_TRANSITION_TO_SCENE,Transition To Scene,씬 전환
 ,NODE_SCENE_UNLOAD_ADDITIVE,Unload Additive Scene,추가 씬 언로드
 ,NODE_SHADER_CAMERA_DISTANCE,Camera Distance,카메라 거리
+,NODE_SHADER_CAMERA_POSITION,Camera Position,카메라 위치
 ,NODE_SHADER_CELLULAR_NOISE,Cellular Noise,셀룰러 노이즈
 ,NODE_SHADER_COLOR_OUTPUT,Color Output,색상 출력
 ,NODE_SHADER_CUSTOM_OUTPUT_FLOAT,Custom Output (Float),커스텀 출력 (Float)
 ,NODE_SHADER_CUSTOM_OUTPUT_FLOAT2,Custom Output (Float2),커스텀 출력 (Float2)
 ,NODE_SHADER_CUSTOM_OUTPUT_FLOAT3,Custom Output (Float3),커스텀 출력 (Float3)
 ,NODE_SHADER_CUSTOM_OUTPUT_FLOAT4,Custom Output (Float4),커스텀 출력 (Float4)
+,NODE_SHADER_DEPTH_FADE,Depth Fade,깊이 페이드
 ,NODE_SHADER_DISPLACEMENT_OUTPUT,Displacement Output,변위 출력
 ,NODE_SHADER_FRESNEL,Fresnel,프레넬
 ,NODE_SHADER_GRADIENT_NOISE,Gradient Noise,그레디언트 노이즈
@@ -802,9 +809,12 @@
 ,NODE_SHADER_MATERIAL_OUTPUT,Material Output,머티리얼 출력
 ,NODE_SHADER_NORMAL_BLEND,Normal Blend,법선 블렌드
 ,NODE_SHADER_NORMAL_STRENGTH,Normal Strength,법선 강도
+,NODE_SHADER_OBJECT_BOUNDS,Object Bounds,오브젝트 경계
+,NODE_SHADER_OBJECT_POSITION,Object Position,오브젝트 위치
 ,NODE_SHADER_PARALLAX_UV,Parallax UV,시차 UV
 ,NODE_SHADER_SAMPLER,Sampler,샘플러
 ,NODE_SHADER_SCENE_COLOR,Scene Color,씬 컬러
+,NODE_SHADER_SCENE_DEPTH,Scene Depth,씬 깊이
 ,NODE_SHADER_SCREEN_UV,Screen UV,화면 UV
 ,NODE_SHADER_STATIC_SWITCH_FLOAT,Static Switch Float,정적 스위치 Float
 ,NODE_SHADER_STATIC_SWITCH_FLOAT2,Static Switch Float2,정적 스위치 Float2
@@ -812,9 +822,13 @@
 ,NODE_SHADER_STATIC_SWITCH_FLOAT4,Static Switch Float4,정적 스위치 Float4
 ,NODE_SHADER_SURFACE_OUTPUT,Surface Output,표면 출력
 ,NODE_SHADER_TEXTURE_SAMPLE,Texture Sample,텍스처 샘플
+,NODE_SHADER_TEXTURE_SAMPLE_3D,Texture Sample 3D,3D 텍스처 샘플
+,NODE_SHADER_TEXTURE_SAMPLE_ARRAY,Texture Sample Array,텍스처 배열 샘플
+,NODE_SHADER_TEXTURE_SAMPLE_CUBE,Texture Sample Cube,큐브 텍스처 샘플
 ,NODE_SHADER_TEX_COORD0,Texture Coordinate 0,텍스처 좌표 0
 ,NODE_SHADER_TEX_COORD1,Texture Coordinate 1,텍스처 좌표 1
 ,NODE_SHADER_TIME,Time,시간
+,NODE_SHADER_TRANSFORM_VECTOR,Transform Vector,벡터 변환
 ,NODE_SHADER_TRIPLANAR_NORMAL,Triplanar Normal,트라이플래너 법선
 ,NODE_SHADER_TRIPLANAR_SAMPLE,Triplanar Sample,트라이플래너 샘플
 ,NODE_SHADER_VALUE_NOISE,Value Noise,값 노이즈
@@ -873,6 +887,7 @@
 ,NODE_VFX_SPAWN_PARTICLE_EFFECT,Spawn Particle Effect,파티클 이펙트 스폰
 ,NODE_VFX_STOP_VFX,Stop VFX,VFX 정지
 ,PIN_A,A,A
+,PIN_ABSORPTION_COLOR,Absorption Color,흡수 색
 ,PIN_ACTION_TIMELINE_COMPLETED,Completed,끝까지 재생
 ,PIN_ACTION_TIMELINE_END_REASON,End Reason (0 Completed / 1 Stopped / 2 Interrupted),종료 사유 (0 완료 / 1 정지 / 2 중단)
 ,PIN_ACTION_TIMELINE_EVENT_TAG,Event Tag,이벤트 태그
@@ -880,6 +895,8 @@
 ,PIN_ACTIVE_OUTPUT,Active,활성
 ,PIN_ADD_OBSTACLE,Add Obstacle,장애물 추가
 ,PIN_AMOUNT,Amount,수량
+,PIN_ANISOTROPY,Anisotropy,이방성
+,PIN_ANISOTROPY_DIRECTION,Anisotropy Direction,이방성 방향
 ,PIN_AO,AO,앰비언트 오클루전
 ,PIN_AUDIO_PATH,Audio Path,오디오 경로
 ,PIN_B,B,B
@@ -894,6 +911,8 @@
 ,PIN_CENTER,Center,중심
 ,PIN_CHAIN_INDEX,Chain Index,체인 인덱스
 ,PIN_CHECKPOINT_ID,Checkpoint Id,체크포인트 ID
+,PIN_CLEAR_COAT,Clear Coat,클리어코트
+,PIN_CLEAR_COAT_ROUGHNESS,Clear Coat Roughness,클리어코트 거칠기
 ,PIN_CLIP_PATH,Clip Path,클립 경로
 ,PIN_CLOSE,Close,닫기
 ,PIN_COLOR,Color,색상
@@ -910,6 +929,7 @@
 ,PIN_DEG,Deg,각도(도)
 ,PIN_DEGREES,Degrees,각도(도)
 ,PIN_DELTA,Delta,변화량
+,PIN_DEPTH,Depth,깊이
 ,PIN_DETAIL,Detail,디테일
 ,PIN_DIRECTION,Direction,방향
 ,PIN_DIR_X,Dir X,방향 X
@@ -933,6 +953,8 @@
 ,PIN_EXIT,Exit,나가기
 ,PIN_EXPECTED_VALUE,Expected Value,기대 값
 ,PIN_EXPONENT,Exponent,지수
+,PIN_FADE,Fade,페이드
+,PIN_FADE_DISTANCE,Fade Distance,페이드 거리
 ,PIN_FADE_DURATION,Fade Duration,페이드 시간
 ,PIN_FADE_IN_DURATION,Fade In Duration,페이드 인 시간
 ,PIN_FADE_OUT_DURATION,Fade Out Duration,페이드 아웃 시간
@@ -962,7 +984,9 @@
 ,PIN_INTENSITY,Intensity,강도
 ,PIN_IN_MAX,In Max,입력 최댓값
 ,PIN_IN_MIN,In Min,입력 최솟값
+,PIN_IOR,IOR,굴절률
 ,PIN_IS_A,Is A,A 여부
+,PIN_IS_POSITION,Is Position,위치 여부
 ,PIN_ITEM_ID,Item Id,아이템 ID
 ,PIN_KEY,Key,키
 ,PIN_KEY_CODE,Key Code,키 코드
@@ -970,6 +994,9 @@
 ,PIN_LAST,Last,끝 인덱스
 ,PIN_LAYER_NAME,Layer Name,레이어 이름
 ,PIN_LENGTH,Length,길이
+,PIN_LOCAL_MAX,Local Max,로컬 최대
+,PIN_LOCAL_MIN,Local Min,로컬 최소
+,PIN_LOCAL_SIZE,Local Size,로컬 크기
 ,PIN_LOW_FREQ,Low Freq,저주파 진동
 ,PIN_MAX,Max,최댓값
 ,PIN_MAXIMUM,Maximum,최댓값
@@ -1032,14 +1059,17 @@
 ,PIN_SCENE_PATH,Scene Path,씬 경로
 ,PIN_SCREEN_UV,Screen UV,화면 UV
 ,PIN_SHARPNESS,Sharpness,선명도
+,PIN_SHEEN_COLOR,Sheen Color,시트 색
 ,PIN_SIZE,Size,크기
 ,PIN_SIZE_SCALE,Size Scale,크기 배율
 ,PIN_SLOPE,Slope,경사
 ,PIN_SLOT_NAME,Slot Name,슬롯 이름
+,PIN_SPECULAR_LEVEL,Specular Level,스펙큘러 레벨
 ,PIN_START_CLOSED,Start Closed,닫힌 상태로 시작
 ,PIN_START_OPEN,Start Open,열린 상태로 시작
 ,PIN_START_TIME,Start Time,시작 시간
 ,PIN_STRENGTH,Strength,강도
+,PIN_SUBSURFACE_COLOR,Subsurface Color,표면하 산란 색
 ,PIN_SUB_SCENE_NAME,Sub Scene Name,하위 씬 이름
 ,PIN_SUCCESS,Success,성공
 ,PIN_T,T,진행도
@@ -1056,6 +1086,7 @@
 ,PIN_TERRAIN_LAYER,Layer (0-7),레이어 (0~7)
 ,PIN_TEXTURE_DDX,UV ddx,UV ddx
 ,PIN_TEXTURE_DDY,UV ddy,UV ddy
+,PIN_TEXTURE_LAYER,Layer,레이어
 ,PIN_TEXTURE_LOD,LOD,LOD
 ,PIN_TEXTURE_NAME,Texture Name,텍스처 이름
 ,PIN_TEXTURE_SAMPLE_MODE,Sample Mode,샘플 방식
@@ -1064,6 +1095,7 @@
 ,PIN_THEN,Then,다음
 ,PIN_THEN0,Then0,다음 0
 ,PIN_THEN1,Then1,다음 1
+,PIN_THICKNESS,Thickness,두께
 ,PIN_TILING,Tiling,타일링
 ,PIN_TIME,Time,시간
 ,PIN_TIME_SCALE,Time Scale,시간 배율
@@ -1071,11 +1103,13 @@
 ,PIN_TOLERANCE,Tolerance,허용 오차
 ,PIN_TO_ALPHA,To Alpha,종료 알파
 ,PIN_TO_OFFSET,To Offset,종료 오프셋
+,PIN_TRANSFORM_SPACE,Space,공간
 ,PIN_TRUE,True,참
 ,PIN_URI,Uri,URI
 ,PIN_UV,UV,UV
 ,PIN_UV0,UV0,UV0
 ,PIN_UV1,UV1,UV1
+,PIN_UVW,UVW,UVW
 ,PIN_VALUE,Value,값
 ,PIN_VFX_ENTITY_ID,Vfx Entity Id,VFX 엔티티 ID
 ,PIN_VFX_PATH,Vfx Path,VFX 경로
@@ -1085,6 +1119,8 @@
 ,PIN_VOLUME,Volume,음량
 ,PIN_W,W,W
 ,PIN_WEIGHT,Weight,가중치
+,PIN_WORLD_CENTER,World Center,월드 중심
+,PIN_WORLD_EXTENTS,World Extents,월드 반크기
 ,PIN_WORLD_POS,World Pos,월드 위치
 ,PIN_WORLD_POSITION_OFFSET,World Position Offset,월드 위치 오프셋
 ,PIN_X,X,X
@@ -1215,6 +1251,7 @@
 ,PROP_DAY_DURATION,Day Duration (s),하루 길이(초)
 ,PROP_DECAL_BASE_COLOR_TEXTURE,Base Color Texture,기본 색 텍스처
 ,PROP_DECAL_DEPTH_FADE,Depth Fade,깊이 페이드
+,PROP_DECAL_MATERIAL,Decal Material,데칼 머티리얼
 ,PROP_DECAL_MAX_ANGLE,Max Surface Angle,최대 표면 각도
 ,PROP_DECAL_METALLIC,Metallic,금속성
 ,PROP_DECAL_NORMAL_OPACITY,Normal Opacity,법선 불투명도
@@ -2070,7 +2107,11 @@
 ,TOOLTIP_MATH_ABSOLUTE_VALUE,Return the absolute value.,절댓값을 반환합니다.
 ,TOOLTIP_MATH_ANGLES_IN_RADIANS,Angles use radians.,각도는 라디안 단위를 사용합니다.
 ,TOOLTIP_SHADER_CUSTOM_OUTPUT,A named value. Pick it in the material editor output preview to see it on the preview mesh. It is not used in game rendering yet.,이름 붙은 값입니다. 머티리얼 에디터의 출력 미리보기에서 고르면 미리보기 메시에 그대로 보입니다. 게임 렌더링에서는 아직 쓰지 않습니다.
+,TOOLTIP_SHADER_DEPTH_FADE,"0 where this surface touches the opaque scene behind it, 1 at Fade Distance or more. ForwardTransparent only.","뒤쪽 불투명 표면과 맞닿으면 0, 페이드 거리 이상 떨어지면 1입니다. ForwardTransparent 전용입니다."
+,TOOLTIP_SHADER_OBJECT_BOUNDS,Mesh bounds in local space (vertex and pixel) and the instance's world-space center and half size (vertex inputs only).,메시 로컬 경계(정점·픽셀)와 인스턴스의 월드 중심·반크기(정점 입력 전용)입니다.
+,TOOLTIP_SHADER_OBJECT_POSITION,World position of the object origin. Vertex inputs only.,오브젝트 원점의 월드 위치입니다. 정점 입력 전용입니다.
 ,TOOLTIP_SHADER_SCENE_COLOR,Sample the opaque scene background color buffer.,불투명 씬의 배경 색상 버퍼를 샘플링합니다.
+,TOOLTIP_SHADER_SCENE_DEPTH,Linear view depth (m) of the opaque scene. ForwardTransparent only.,불투명 씬의 선형 뷰 깊이(m)입니다. ForwardTransparent 전용입니다.
 ,TOOLTIP_SHADER_SCREEN_UV,"Normalized screen-space coordinates [0, 1].",0~1 범위의 정규화된 화면 공간 좌표입니다.
 ,TOOLTIP_SHADER_STATIC_SWITCH,Chooses an input when the shader is compiled. The unused input is not generated.,셰이더를 컴파일할 때 입력 하나를 고릅니다. 고르지 않은 입력은 생성하지 않습니다.
 ,UI_SETTINGS_APPLY,Apply,적용

@@ -5,6 +5,7 @@
 #include "cloud.hlsli"
 #include "probeGISample.hlsli"
 #include "aerialPerspective.hlsli"
+#include "anisotropy.hlsli"
 
 struct PS_INPUT
 {
@@ -70,6 +71,8 @@ Texture2D gPBR : register(t2, space3);
 Texture2D gEmission : register(t3, space3);
 Texture2D gPosition : register(t4, space3);
 Texture2D gShadowDepth : register(t5, space3);
+// G-Buffer RT5 _ShadingData: a = Specular Level(비금속 F0 = 0.08 × 값), rgb = 셰이딩 모델별 값
+Texture2D gShadingData : register(t17, space3);
 TextureCube gPointShadowDepth : register(t7, space3);
 StructuredBuffer<uint2> gTileLightGrid : register(t8, space3);
 StructuredBuffer<uint>  gTileLightIndexList : register(t9, space3);
@@ -617,7 +620,9 @@ float CalcContactShadow(float3 worldPosition, float3 normal, float3 lightDirecti
 }
 
 // specularScale: 정반사에만 곱하는 배율(다중 산란 에너지 보정 × Cavity 차폐). 1이면 기존 결과와 같다.
-float3 CalcLight(Light light, float3 worldPosition, float3 normal, float3 viewDirection, float3 albedo, float roughness, float metallic, float3 f0, float3 specularScale)
+// anisotropy가 0이 아니면(Anisotropic 모델) 분포만 접선 anisotropyTangent 기준 이방성 GGX로 바꾼다.
+float3 CalcLight(Light light, float3 worldPosition, float3 normal, float3 viewDirection, float3 albedo, float roughness, float metallic, float3 f0, float3 specularScale,
+	float anisotropy = 0.0f, float3 anisotropyTangent = float3(1.0f, 0.0f, 0.0f))
 {
 	uint lightType = GetLightType(light.PackedFlags);
 	bool affectsDiffuse = HasLightFlag(light.PackedFlags, LIGHT_FLAG_AFFECT_DIFFUSE);
@@ -651,7 +656,8 @@ float3 CalcLight(Light light, float3 worldPosition, float3 normal, float3 viewDi
 
 	float3 halfVector = normalize(viewDirection + lightDirection);
 	float normalDotView = max(dot(normal, viewDirection), 0.0f);
-	float ndf = DistributionGGX(normal, halfVector, roughness);
+	float ndf = anisotropy != 0.0f ? DistributionGGXAnisotropic(normal, halfVector, anisotropyTangent, roughness, anisotropy)
+		: DistributionGGX(normal, halfVector, roughness);
 	float geometry = GeometrySmith(normalDotView, normalDotLight, roughness);
 	float3 fresnel = FresnelSchlick(max(dot(halfVector, viewDirection), 0.0f), f0);
 	float3 specular = ndf * geometry * fresnel / max(4.0f * normalDotView * normalDotLight, 0.0001f);
@@ -731,7 +737,7 @@ float3 CalcToonLight(Light light, float3 worldPosition, float3 normal, float3 vi
 	return result;
 }
 
-float3 CalcSubsurfaceLight(Light light, float3 worldPosition, float3 normal, float3 viewDirection, float3 albedo, float roughness, float metallic, float3 f0, float shadowFactor)
+float3 CalcSubsurfaceLight(Light light, float3 worldPosition, float3 normal, float3 viewDirection, float3 albedo, float roughness, float metallic, float3 f0, float shadowFactor, float3 subsurfaceColor)
 {
 	uint lightType = GetLightType(light.PackedFlags);
 	bool affectsDiffuse = HasLightFlag(light.PackedFlags, LIGHT_FLAG_AFFECT_DIFFUSE);
@@ -774,7 +780,7 @@ float3 CalcSubsurfaceLight(Light light, float3 worldPosition, float3 normal, flo
 
 		// 터미네이터 부근 피하 산란 채도 보정
 		float scatterBand = smoothstep(-wrap, 0.0f, rawNdotL) * (1.0f - smoothstep(0.0f, wrap, rawNdotL));
-		float3 sssTint = albedo * float3(1.0f, 0.55f, 0.40f);
+		float3 sssTint = albedo * subsurfaceColor; // G-Buffer _ShadingData rgb, 기본 (1, 0.55, 0.40)
 		float3 diffuseTerm = ((albedo / PI) * wrapDiffuse + (sssTint / PI) * scatterBand * 0.45f) * (1.0f - metallic);
 
 		// 2. View-dependent Backlight Transmission (역광 투과)
@@ -805,6 +811,83 @@ float3 CalcSubsurfaceLight(Light light, float3 worldPosition, float3 normal, flo
 
 	return result;
 }
+
+// 광원 방향과 감쇠. 영향이 없으면 false.
+bool GetLightIncidence(Light light, float3 worldPosition, out float3 lightDirection, out float attenuation)
+{
+	lightDirection = normalize(-light.Direction);
+	attenuation = 1.0f;
+	if (GetLightType(light.PackedFlags) != LIGHT_TYPE_DIRECTIONAL)
+	{
+		float3 toLight = light.Position - worldPosition;
+		float distanceToLight = length(toLight);
+		if (distanceToLight < 0.0001f) return false;
+		lightDirection = toLight / distanceToLight;
+		attenuation = CalcAttenuation(light, distanceToLight);
+		if (GetLightType(light.PackedFlags) == LIGHT_TYPE_SPOT)
+			attenuation *= CalcSpotFade(light, lightDirection);
+	}
+	return attenuation > 0.0f;
+}
+
+// ClearCoat: 기본 층 위에 IOR 1.5(F0 0.04) 투명 코트의 GGX 반사를 더하고, 코트가 반사한 만큼 기본 층을 줄인다(Filament 방식).
+float3 CalcClearCoatLight(Light light, float3 worldPosition, float3 normal, float3 viewDirection, float3 albedo, float roughness, float metallic, float3 f0, float3 specularScale, float coat, float coatRoughness)
+{
+	const float3 baseLight = CalcLight(light, worldPosition, normal, viewDirection, albedo, roughness, metallic, f0, specularScale);
+	float3 lightDirection;
+	float attenuation;
+	if (!HasLightFlag(light.PackedFlags, LIGHT_FLAG_AFFECT_SPECULAR) || !GetLightIncidence(light, worldPosition, lightDirection, attenuation))
+		return baseLight;
+	const float normalDotLight = saturate(dot(normal, lightDirection));
+	if (normalDotLight <= 0.0f) return baseLight;
+	const float3 halfVector = normalize(viewDirection + lightDirection);
+	const float normalDotView = max(dot(normal, viewDirection), 0.0001f);
+	const float coatFresnel = FresnelSchlick(saturate(dot(halfVector, viewDirection)), float3(0.04f, 0.04f, 0.04f)).x * coat;
+	const float coatSpecular = DistributionGGX(normal, halfVector, coatRoughness) * GeometrySmith(normalDotView, normalDotLight, coatRoughness) *
+		coatFresnel / max(4.0f * normalDotView * normalDotLight, 0.0001f);
+	return baseLight * (1.0f - coatFresnel) + coatSpecular * light.Color * light.Intensity * attenuation * normalDotLight;
+}
+
+// Cloth: 정반사를 Charlie 시트 분포와 Neubelt 가시성으로 바꾸고 시트 색을 반사율로 쓴다(Filament cloth).
+float3 CalcClothLight(Light light, float3 worldPosition, float3 normal, float3 viewDirection, float3 albedo, float roughness, float3 sheenColor)
+{
+	float3 lightDirection;
+	float attenuation;
+	if (!GetLightIncidence(light, worldPosition, lightDirection, attenuation)) return float3(0.0f, 0.0f, 0.0f);
+	const float normalDotLight = saturate(dot(normal, lightDirection));
+	if (normalDotLight <= 0.0f) return float3(0.0f, 0.0f, 0.0f);
+	const float normalDotView = max(dot(normal, viewDirection), 0.0001f);
+	const float normalDotHalf = saturate(dot(normal, normalize(viewDirection + lightDirection)));
+	const float invAlpha = 1.0f / max(roughness * roughness, 0.0001f);
+	const float sin2h = max(1.0f - normalDotHalf * normalDotHalf, 0.0078125f);
+	const float sheenDistribution = (2.0f + invAlpha) * pow(sin2h, invAlpha * 0.5f) / (2.0f * PI);
+	const float sheenVisibility = 1.0f / (4.0f * (normalDotLight + normalDotView - normalDotLight * normalDotView));
+	const float3 radiance = light.Color * light.Intensity * attenuation * normalDotLight;
+	float3 result = float3(0.0f, 0.0f, 0.0f);
+	if (HasLightFlag(light.PackedFlags, LIGHT_FLAG_AFFECT_DIFFUSE)) result += albedo / PI * radiance;
+	if (HasLightFlag(light.PackedFlags, LIGHT_FLAG_AFFECT_SPECULAR)) result += sheenColor * sheenDistribution * sheenVisibility * radiance;
+	return result;
+}
+
+// 프로젝트 셰이딩 모델(G13, 번호 8~15). 프로젝트 조명 셰이더가 BAM_PROJECT_SHADING_MODELS를 include 파일 이름으로 정의하고
+// 이 파일을 include하면, 그 파일의 ProjectDirectLight·ProjectAmbientLight가 8~15를 그린다. 엔진 빌드에서는 정의하지 않는다.
+#ifdef BAM_PROJECT_SHADING_MODELS
+struct ProjectShadingInput
+{
+    float3 WorldPosition;
+    float3 Normal;
+    float3 ViewDirection;
+    float3 Albedo;
+    float Roughness;
+    float Metallic;
+    float3 F0;
+    float4 ShadingData; // RT5 원본(0~1 고정 전). rgb 해석은 모델이 정한다. a = Specular Level
+    float2 PixelPosition;
+};
+// 필요 함수: float3 ProjectDirectLight(uint model, ProjectShadingInput s, Light light, float shadowFactor)
+//            void ProjectAmbientLight(uint model, ProjectShadingInput s, inout float3 diffuseIBL, inout float3 specularIBL)
+#include BAM_PROJECT_SHADING_MODELS
+#endif
 
 float CalcCloudShadowFactor(float3 worldPosition, float3 toLight)
 {
@@ -886,7 +969,36 @@ float4 main(PS_INPUT input) : SV_TARGET
     float metallic = pbr.g;
     float ambientOcclusion = pbr.a;
     float3 viewDirection = normalize(commonData.CameraPos - worldPosition);
-    float3 f0 = lerp(float3(0.04f, 0.04f, 0.04f), albedo, metallic);
+    // RT5가 RGBA16F라(G12) 이전 RGBA8이 저장 때 하던 0~1 고정을 여기서 한다. 이방성 세기(r)만 부호를 가진다.
+    const float4 rawShadingData = gShadingData.Load(pixelCoord);
+    const float4 shadingData = float4(shadingModel == SHADING_MODEL_ANISOTROPIC ? rawShadingData.r : saturate(rawShadingData.r), saturate(rawShadingData.gba));
+    float3 f0 = lerp((0.08f * shadingData.a).xxx, albedo, metallic);
+    // 등록되지 않은 모델 번호(7, 프로젝트 조명 셰이더가 없으면 8~15도)는 DefaultLit로 그린다.
+#ifdef BAM_PROJECT_SHADING_MODELS
+    if (shadingModel > SHADING_MODEL_ANISOTROPIC && shadingModel < SHADING_MODEL_PROJECT_FIRST) shadingModel = SHADING_MODEL_DEFAULT_LIT;
+#else
+    if (shadingModel > SHADING_MODEL_ANISOTROPIC) shadingModel = SHADING_MODEL_DEFAULT_LIT;
+#endif
+    // 이방성(G12): RT5 r = 세기, g = 법선 기준 틀의 접선 회전각. 다른 모델은 0이라 기존 결과와 같다.
+    const float anisotropy = shadingModel == SHADING_MODEL_ANISOTROPIC ? clamp(shadingData.r, -1.0f, 1.0f) : 0.0f;
+    const float3 anisotropyTangent = DecodeAnisotropyTangent(normal, shadingData.g);
+    const float3 specularNormal = AnisotropicBentNormal(normal, viewDirection, anisotropyTangent, roughness, anisotropy);
+#ifdef BAM_PROJECT_SHADING_MODELS
+    ProjectShadingInput projectInput;
+    projectInput.WorldPosition = worldPosition;
+    projectInput.Normal = normal;
+    projectInput.ViewDirection = viewDirection;
+    projectInput.Albedo = albedo;
+    projectInput.Roughness = roughness;
+    projectInput.Metallic = metallic;
+    projectInput.F0 = f0;
+    projectInput.ShadingData = rawShadingData;
+    projectInput.PixelPosition = input.Position.xy;
+#endif
+    const float clearCoat = shadingModel == SHADING_MODEL_CLEAR_COAT ? shadingData.r : 0.0f;
+    const float clearCoatRoughness = max(shadingData.g, 0.04f);
+    // 시트 환경광은 시트 색을 F0로 쓰는 근사다(전용 DFG 항 없음).
+    if (shadingModel == SHADING_MODEL_CLOTH) f0 = shadingData.rgb;
     float normalDotView = max(dot(normal, viewDirection), 0.0f);
     // Cavity(G-Buffer PBR.b): 기본값 0.5 이상은 영향 없음, 그 아래는 틈새로 보고 정반사와 환경 확산광을 줄인다.
     // 0.5를 중립으로 두므로 Cavity를 쓰지 않는 재질(기본 0.5)·지형(0.5)·데칼(1.0)은 결과가 바뀌지 않는다.
@@ -964,7 +1076,7 @@ float4 main(PS_INPUT input) : SV_TARGET
             // 2. Specular Prefiltered Radiance (반사 벡터 및 거칠기 기반 수렴)
             if (HasLightFlag(light.PackedFlags, LIGHT_FLAG_AFFECT_SPECULAR))
             {
-                float3 reflectDir = reflect(-viewDirection, normal);
+                float3 reflectDir = reflect(-viewDirection, specularNormal);
                 float hemiSpec = saturate(dot(reflectDir, skyDir) * 0.5f + 0.5f);
                 float3 rawSkyColor = lerp(ground, zenith, hemiSpec);
                 float3 avgSky = (zenith + ground) * 0.5f;
@@ -1017,17 +1129,34 @@ float4 main(PS_INPUT input) : SV_TARGET
         }
         else if (shadingModel == SHADING_MODEL_SUBSURFACE)
         {
-            directLighting += CalcSubsurfaceLight(light, worldPosition, normal, viewDirection, albedo, roughness, metallic, f0, shadowFactor);
+            directLighting += CalcSubsurfaceLight(light, worldPosition, normal, viewDirection, albedo, roughness, metallic, f0, shadowFactor, shadingData.rgb);
+        }
+        else if (shadingModel == SHADING_MODEL_CLEAR_COAT)
+        {
+            directLighting += CalcClearCoatLight(light, worldPosition, normal, viewDirection, albedo, roughness, metallic, f0, specularScale,
+                clearCoat, clearCoatRoughness) * shadowFactor;
+        }
+#ifdef BAM_PROJECT_SHADING_MODELS
+        else if (shadingModel >= SHADING_MODEL_PROJECT_FIRST)
+        {
+            directLighting += ProjectDirectLight(shadingModel, projectInput, light, shadowFactor);
+        }
+#endif
+        else if (shadingModel == SHADING_MODEL_CLOTH)
+        {
+            directLighting += CalcClothLight(light, worldPosition, normal, viewDirection, albedo, roughness, shadingData.rgb) * shadowFactor;
         }
         else
         {
-            directLighting += CalcLight(light, worldPosition, normal, viewDirection, albedo, roughness, metallic, f0, specularScale) * shadowFactor;
+            directLighting += CalcLight(light, worldPosition, normal, viewDirection, albedo, roughness, metallic, f0, specularScale,
+                anisotropy, anisotropyTangent) * shadowFactor;
         }
     }
 
     float3 kd = (1.0f - f0) * (1.0f - metallic);
     float3 diffuseIBL = float3(0.0f, 0.0f, 0.0f);
     float3 specularIBL = float3(0.0f, 0.0f, 0.0f);
+    float3 coatRadiance = float3(0.0f, 0.0f, 0.0f); // ClearCoat 환경광(코트 거칠기)
     float3 skyDiffuseAmbient = float3(0.0f, 0.0f, 0.0f); // 프로브 GI 정반사 감쇠의 기준: 기존 하늘 확산 환경광(kd·알베도 제외)
 
     if (gLightingData.HasIBLMaps != 0u)
@@ -1037,13 +1166,16 @@ float4 main(PS_INPUT input) : SV_TARGET
         diffuseIBL = kd * albedo * irradiance * gLightingData.IBLIntensity;
         skyDiffuseAmbient = irradiance * gLightingData.IBLIntensity;
 
-        float3 reflectDir = reflect(-viewDirection, normal);
+        float3 reflectDir = reflect(-viewDirection, specularNormal);
         const float MAX_REFLECTION_LOD = 4.0f;
         float3 prefilteredColor = gPrefilteredEnvMap.SampleLevel(gBufferSampler, reflectDir, roughness * MAX_REFLECTION_LOD).rgb;
 
         float2 brdf = gBRDFLut.Sample(gBufferSampler, float2(normalDotView, roughness)).rg;
         float3 specularBRDF = f0 * brdf.x + brdf.y;
         specularIBL = prefilteredColor * specularBRDF * gLightingData.IBLIntensity;
+        coatRadiance = clearCoat > 0.0f
+            ? gPrefilteredEnvMap.SampleLevel(gBufferSampler, reflectDir, clearCoatRoughness * MAX_REFLECTION_LOD).rgb * gLightingData.IBLIntensity
+            : float3(0.0f, 0.0f, 0.0f);
     }
     else if (hasSkyLight)
     {
@@ -1052,6 +1184,7 @@ float4 main(PS_INPUT input) : SV_TARGET
         diffuseIBL = kd * albedo * skyDiffuseIrradiance * gLightingData.IBLIntensity;
         skyDiffuseAmbient = skyDiffuseIrradiance * gLightingData.IBLIntensity;
         specularIBL = skySpecularRadiance * specularBRDF * gLightingData.IBLIntensity;
+        coatRadiance = skySpecularRadiance * gLightingData.IBLIntensity;
     }
     else
     {
@@ -1064,12 +1197,26 @@ float4 main(PS_INPUT input) : SV_TARGET
         diffuseIBL = kd * albedo * skyHemiDiffuse * gLightingData.IBLIntensity;
         skyDiffuseAmbient = skyHemiDiffuse * gLightingData.IBLIntensity;
 
-        float3 reflectDir = reflect(-viewDirection, normal);
+        float3 reflectDir = reflect(-viewDirection, specularNormal);
         float reflUpWeight = saturate(reflectDir.y * 0.5f + 0.5f);
         float3 skyHemiSpecular = lerp(ground, zenith, reflUpWeight);
         float3 specularBRDF = EnvBRDFApprox(f0, roughness, normalDotView);
         specularIBL = skyHemiSpecular * specularBRDF * gLightingData.IBLIntensity;
+        coatRadiance = skyHemiSpecular * gLightingData.IBLIntensity;
     }
+
+    // ClearCoat 환경광: 코트가 반사한 만큼 기본 층 환경광을 줄이고 코트 반사를 더한다.
+    if (clearCoat > 0.0f)
+    {
+        const float coatFresnel = EnvBRDFApprox(float3(0.04f, 0.04f, 0.04f), clearCoatRoughness, normalDotView).x * clearCoat;
+        diffuseIBL *= 1.0f - coatFresnel;
+        specularIBL = specularIBL * (1.0f - coatFresnel) + coatRadiance * coatFresnel;
+    }
+#ifdef BAM_PROJECT_SHADING_MODELS
+    // 프로젝트 모델의 환경광: 엔진이 계산한 확산·정반사 환경광을 모델이 바꾼다(이후 그림자 바닥값·프로브 GI·RT 반사는 공통 처리).
+    if (shadingModel >= SHADING_MODEL_PROJECT_FIRST)
+        ProjectAmbientLight(shadingModel, projectInput, diffuseIBL, specularIBL);
+#endif
 
     // ── 4. 그림자 음영부 앰비언트 밸런싱 (Shadow Ambient Floor) ──
     // 강한 직사광 차폐 시 완전히 새까맣게 타는(Pitch Black) 현상을 방지하고, 그림자 내부에서도 은은한 환경광 및 알베도 디테일 보존

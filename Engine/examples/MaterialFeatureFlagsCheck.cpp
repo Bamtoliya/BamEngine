@@ -21,11 +21,14 @@ int main()
 	std::vector<uint32> hlslBC5Bits; // IsBC5MaterialTexture의 슬롯별 비트 표
 	const std::regex pattern(R"(static const uint (FLAG_\w+)\s*=\s*1u\s*<<\s*(\d+)u)");
 	const std::regex bc5Table(R"(static const uint bits\[8\]\s*=\s*\{([^}]*)\})");
+	const std::regex shadingModel(R"(static const uint (SHADING_MODEL_\w+)\s*=\s*(\d+)u)");
 	for (std::string line; std::getline(file, line);)
 	{
 		std::smatch match;
 		if (std::regex_search(line, match, pattern))
 			hlsl[match[1].str()] = 1u << std::stoul(match[2].str());
+		else if (std::regex_search(line, match, shadingModel))
+			hlsl[match[1].str()] = std::stoul(match[2].str());
 		else if (std::regex_search(line, match, bc5Table))
 		{
 			const std::string list = match[1].str();
@@ -71,6 +74,21 @@ int main()
 		const bool ok = MaterialTextureBC5Flag(slot) == (1u << hlslBC5Bits[slot]);
 		if (!ok) { std::cout << "[FAIL] MaterialTextureBC5Flag(" << slot << ")" << std::endl; ++failures; }
 	}
+	// 셰이딩 모델 번호: C++ EShadingModel과 HLSL SHADING_MODEL_*이 같아야 한다(G-Buffer Normal.a 하위 4비트).
+	const std::pair<const char*, EShadingModel> models[] = {
+		{ "SHADING_MODEL_DEFAULT_LIT", EShadingModel::DefaultLit }, { "SHADING_MODEL_UNLIT", EShadingModel::Unlit },
+		{ "SHADING_MODEL_TOON", EShadingModel::Toon }, { "SHADING_MODEL_SUBSURFACE", EShadingModel::Subsurface },
+		{ "SHADING_MODEL_CLEAR_COAT", EShadingModel::ClearCoat }, { "SHADING_MODEL_CLOTH", EShadingModel::Cloth },
+		{ "SHADING_MODEL_ANISOTROPIC", EShadingModel::Anisotropic }, { "SHADING_MODEL_PROJECT_FIRST", EShadingModel::Project8 },
+	};
+	for (const auto& [name, model] : models)
+	{
+		const auto it = hlsl.find(name);
+		const bool ok = it != hlsl.end() && it->second == static_cast<uint32>(model);
+		std::cout << (ok ? "[PASS] " : "[FAIL] ") << name << std::endl;
+		if (!ok) ++failures;
+	}
+
 	if (MaterialTextureFlag(11) != 0u || MaterialTextureBC5Flag(8) != 0u)
 	{
 		std::cout << "[FAIL] out-of-range slot must give 0" << std::endl;

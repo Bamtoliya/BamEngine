@@ -30,6 +30,7 @@ struct ShaderNodeDefinition
 	std::vector<std::pair<std::string, std::string>> Outputs;          // 출력 핀 키 → 식 템플릿
 	std::vector<std::pair<std::string, std::string>> DefaultExpressions; // 입력 핀 키 → 연결이 없을 때 쓸 식(예: "input.TexCoord")
 	std::vector<std::string> TextureSlotPins;  // Int·LiteralOnly 입력: 재질 텍스처 슬롯 번호(0~7)
+	std::string TextureType = "Texture2D";     // TextureSlotPins 슬롯의 HLSL 선언 형식(TextureCube·Texture3D·Texture2DArray는 슬롯 1~7만)
 	std::vector<std::string> Includes;         // 노드를 쓰는 셰이더에 넣을 #include 파일 이름
 	std::string Functions;                     // 노드를 쓰는 셰이더에 한 번만 넣을 HLSL(함수 정의 등)
 	bool PixelOnly = false;                    // 화면 미분·텍스처 샘플 등 픽셀 단계에서만 쓸 수 있는 노드

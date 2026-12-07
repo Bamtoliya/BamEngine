@@ -70,7 +70,8 @@ namespace Editor
 {
 	bool MaterialEditor::SupportsGraphPass(Engine::ERenderPassType pass)
 	{
-		return pass == Engine::ERenderPassType::Geometry || pass == Engine::ERenderPassType::ForwardTransparent;
+		return pass == Engine::ERenderPassType::Geometry || pass == Engine::ERenderPassType::ForwardTransparent ||
+			pass == Engine::ERenderPassType::PostProcess;
 	}
 
 	bool MaterialEditor::IsTerrainDomain() const
@@ -86,6 +87,25 @@ namespace Editor
 		auto handle = rm.GetResourceHandle<Engine::Shader>(L"Resources/Shader/TerrainVS");
 		if (!handle.Get()) handle = Engine::ResourceHandle<Engine::Shader>(rm.LoadFile(L"Engine://Shader/bin/dxil/terrainVS.cso"));
 		return handle;
+	}
+
+	bool MaterialEditor::IsDecalDomain() const
+	{
+		return m_Material && m_Material->GetDomain() == Engine::EMaterialDomain::Decal;
+	}
+
+	Engine::ResourceHandle<Engine::Shader> MaterialEditor::GetDecalVertexShader()
+	{
+		// DeferredSceneRenderer 데칼 패스와 같은 셰이더. 데칼 패스는 자기 정점 셰이더를 쓰므로 머티리얼 바인딩용이다.
+		auto& rm = Engine::ResourceManager::Get();
+		auto handle = rm.GetResourceHandle<Engine::Shader>(L"Resources/Shader/DecalVS");
+		if (!handle.Get()) handle = Engine::ResourceHandle<Engine::Shader>(rm.LoadFile(L"Engine://Shader/bin/dxil/decalVS.cso"));
+		return handle;
+	}
+
+	bool MaterialEditor::IsPostProcessDomain() const
+	{
+		return m_Material && m_Material->GetDomain() == Engine::EMaterialDomain::PostProcess;
 	}
 
 	bool MaterialEditor::IsGraphShader(const Engine::ResourceHandle<Engine::Shader>& handle)
@@ -105,12 +125,26 @@ namespace Editor
 		build.Details.clear();
 	}
 
+	Engine::GraphDiagnostic MaterialEditor::GenerateMaterialPixelHlsl(const Engine::Graph& graph, std::string& outSource) const
+	{
+		// 머티리얼의 도메인·주 패스에 맞는 픽셀 생성기. 장면 색·깊이 같은 패스 전용 노드는 그 생성기만 허용한다.
+		if (IsPostProcessDomain()) return Engine::ShaderGraphCompiler::GeneratePostProcessMaterialHlsl(graph, m_GraphRegistry, outSource);
+		if (IsDecalDomain()) return Engine::ShaderGraphCompiler::GenerateDecalMaterialHlsl(graph, m_GraphRegistry, outSource);
+		if (IsTerrainDomain()) return Engine::ShaderGraphCompiler::GenerateTerrainMaterialHlsl(graph, m_GraphRegistry, outSource);
+		if (m_Material && m_Material->GetPrimaryPassType() == Engine::ERenderPassType::ForwardTransparent)
+			return Engine::ShaderGraphCompiler::GenerateForwardTransparentMaterialHlsl(graph, m_GraphRegistry, outSource);
+		return Engine::ShaderGraphCompiler::GenerateGBufferMaterialHlsl(graph, m_GraphRegistry, outSource);
+	}
+
 	bool MaterialEditor::GenerateShaderSource()
 	{
 		auto& build = m_ShaderGraph.ShaderBuild;
 		std::string candidate;
 
-		m_LastGraphDiagnostic = Engine::ShaderGraphCompiler::GenerateColorHlsl(m_ShaderGraph.Data, m_GraphRegistry, candidate);
+		// 머티리얼에 연결된 그래프는 실제 컴파일과 같은 생성기로 미리 본다. 범용 색 생성기는 반투명·후처리 전용 노드를 거부한다.
+		m_LastGraphDiagnostic = m_Material && SupportsGraphPass(m_Material->GetPrimaryPassType())
+			? GenerateMaterialPixelHlsl(m_ShaderGraph.Data, candidate)
+			: Engine::ShaderGraphCompiler::GenerateColorHlsl(m_ShaderGraph.Data, m_GraphRegistry, candidate);
 		build.Details.clear();
 
 		if (!m_LastGraphDiagnostic.Succeeded())
@@ -179,15 +213,26 @@ namespace Editor
 		std::string candidatePs;
 		// 지형 도메인: 정점 셰이더는 엔진 terrainVS를 쓰므로 그래프는 픽셀 표면만 만든다. G-Buffer 패스만 지원한다.
 		const bool terrainDomain = IsTerrainDomain();
-		if (terrainDomain && primaryPass != Engine::ERenderPassType::Geometry)
+		const bool decalDomain = IsDecalDomain();
+		const bool postProcessDomain = IsPostProcessDomain();
+		const bool engineVertex = terrainDomain || decalDomain || postProcessDomain; // 정점 셰이더는 엔진 것(terrainVS·decalVS·FullscreenQuadVS)
+		if ((terrainDomain || decalDomain) && primaryPass != Engine::ERenderPassType::Geometry)
 		{
 			build.MaterialCurrent = false;
 			build.StatusKey = "MaterialEditor.TerrainNeedsGeometry";
 			build.Details = LOCAL("MaterialEditor.TerrainNeedsGeometry");
 			return;
 		}
+		// 후처리 도메인과 PostProcess 패스는 함께 쓴다(다른 도메인의 PostProcess 패스는 그래프로 만들지 않는다).
+		if (postProcessDomain != (primaryPass == Engine::ERenderPassType::PostProcess))
+		{
+			build.MaterialCurrent = false;
+			build.StatusKey = "MaterialEditor.PostProcessNeedsPass";
+			build.Details = LOCAL("MaterialEditor.PostProcessNeedsPass");
+			return;
+		}
 
-		if (!terrainDomain)
+		if (!engineVertex)
 		{
 			m_LastGraphDiagnostic = Engine::ShaderGraphCompiler::GenerateGBufferMaterialVS(m_ShaderGraph.Data, m_GraphRegistry, candidateVs,
 				primaryPass == Engine::ERenderPassType::ForwardTransparent ? Engine::EShaderOutputTarget::ForwardTransparent
@@ -201,11 +246,7 @@ namespace Editor
 			}
 		}
 
-		m_LastGraphDiagnostic = terrainDomain
-			? Engine::ShaderGraphCompiler::GenerateTerrainMaterialHlsl(m_ShaderGraph.Data, m_GraphRegistry, candidatePs)
-			: (primaryPass == Engine::ERenderPassType::ForwardTransparent)
-			? Engine::ShaderGraphCompiler::GenerateForwardTransparentMaterialHlsl(m_ShaderGraph.Data, m_GraphRegistry, candidatePs)
-			: Engine::ShaderGraphCompiler::GenerateGBufferMaterialHlsl(m_ShaderGraph.Data, m_GraphRegistry, candidatePs);
+		m_LastGraphDiagnostic = GenerateMaterialPixelHlsl(m_ShaderGraph.Data, candidatePs);
 		build.Details.clear();
 
 		if (!m_LastGraphDiagnostic.Succeeded())
@@ -222,7 +263,7 @@ namespace Editor
 			const auto vsPath = hlslDir / "MaterialVS.hlsl";
 			const auto psPath = hlslDir / "MaterialPS.hlsl";
 
-			if (!terrainDomain)
+			if (!engineVertex)
 			{
 				std::ofstream file(vsPath, std::ios::binary | std::ios::trunc);
 				file.write(candidateVs.data(), static_cast<std::streamsize>(candidateVs.size()));
@@ -232,7 +273,7 @@ namespace Editor
 				file.write(candidatePs.data(), static_cast<std::streamsize>(candidatePs.size()));
 			}
 
-			if (!terrainDomain)
+			if (!engineVertex)
 			{
 				auto vsResult = ShaderCompiler::Compile(vsPath, EShaderType::Vertex, Engine::ERHIType::DirectX12, "main");
 				if (!vsResult.Success || vsResult.Bytecode.empty())
@@ -281,16 +322,25 @@ namespace Editor
 
 		// 지형 도메인: 정점 셰이더는 엔진 terrainVS(높이 변위·그림자·모션 벡터와 같은 식)를 쓰고 픽셀 셰이더만 만든다.
 		const bool terrainDomain = IsTerrainDomain();
-		if (terrainDomain && primaryPass != Engine::ERenderPassType::Geometry)
+		const bool decalDomain = IsDecalDomain();
+		const bool postProcessDomain = IsPostProcessDomain();
+		const bool engineVertex = terrainDomain || decalDomain || postProcessDomain; // 정점 셰이더는 엔진 것(terrainVS·decalVS·FullscreenQuadVS)
+		if ((terrainDomain || decalDomain) && primaryPass != Engine::ERenderPassType::Geometry)
 		{
 			build.StatusKey = "MaterialEditor.TerrainNeedsGeometry";
 			build.Details = LOCAL("MaterialEditor.TerrainNeedsGeometry");
 			return false;
 		}
+		if (postProcessDomain != (primaryPass == Engine::ERenderPassType::PostProcess))
+		{
+			build.StatusKey = "MaterialEditor.PostProcessNeedsPass";
+			build.Details = LOCAL("MaterialEditor.PostProcessNeedsPass");
+			return false;
+		}
 
 		// 1. VS 및 PS HLSL 소스 코드 동시 생성
 		std::string candidateVsHlsl;
-		if (!terrainDomain)
+		if (!engineVertex)
 		{
 			auto diagVs = Engine::ShaderGraphCompiler::GenerateGBufferMaterialVS(graph, m_GraphRegistry, candidateVsHlsl,
 				primaryPass == Engine::ERenderPassType::ForwardTransparent ? Engine::EShaderOutputTarget::ForwardTransparent
@@ -308,11 +358,7 @@ namespace Editor
 		const bool aovPreview = m_AovPreviewNode != 0 && &graph == &m_ShaderGraph.Data && CanPreviewCustomOutput();
 		auto diagPs = aovPreview
 			? Engine::ShaderGraphCompiler::GenerateAovPreviewHlsl(graph, m_GraphRegistry, m_AovPreviewNode, candidatePsHlsl)
-			: terrainDomain
-			? Engine::ShaderGraphCompiler::GenerateTerrainMaterialHlsl(graph, m_GraphRegistry, candidatePsHlsl)
-			: (primaryPass == Engine::ERenderPassType::ForwardTransparent)
-			? Engine::ShaderGraphCompiler::GenerateForwardTransparentMaterialHlsl(graph, m_GraphRegistry, candidatePsHlsl)
-			: Engine::ShaderGraphCompiler::GenerateGBufferMaterialHlsl(graph, m_GraphRegistry, candidatePsHlsl);
+			: GenerateMaterialPixelHlsl(graph, candidatePsHlsl);
 		if (!diagPs.Succeeded())
 		{
 			build.StatusKey = "MaterialEditor.CompileFailed";
@@ -327,7 +373,7 @@ namespace Editor
 			const auto psPath = hlslDir / "MaterialPS.hlsl";
 
 			// 파일 쓰기
-			if (!terrainDomain)
+			if (!engineVertex)
 			{
 				std::ofstream file(vsPath, std::ios::binary | std::ios::trunc);
 				file.write(candidateVsHlsl.data(), static_cast<std::streamsize>(candidateVsHlsl.size()));
@@ -341,7 +387,7 @@ namespace Editor
 
 			// 2. Vertex Shader 컴파일 (지형 도메인은 엔진 셰이더를 그대로 쓴다)
 			ShaderCompileResult vsResult;
-			if (!terrainDomain)
+			if (!engineVertex)
 			{
 				vsResult = ShaderCompiler::Compile(vsPath, EShaderType::Vertex, rhiType, "main");
 				if (!vsResult.Success || vsResult.Bytecode.empty())
@@ -382,12 +428,13 @@ namespace Editor
 				auto* shader = Engine::Shader::Create(&desc);
 				return shader ? rm.AddResource<Engine::Shader>(desc.Key, shader) : Engine::ResourceHandle<Engine::Shader>{};
 			};
-			auto vs = terrainDomain ? GetTerrainVertexShader() : create(vsResult, EShaderType::Vertex, L"/VS");
+			auto vs = postProcessDomain ? Engine::ResourceManager::Get().GetResourceHandle<Engine::Shader>(L"FullscreenQuadVS")
+				: decalDomain ? GetDecalVertexShader() : terrainDomain ? GetTerrainVertexShader() : create(vsResult, EShaderType::Vertex, L"/VS");
 			auto ps = vs.IsValid() ? create(psResult, EShaderType::Fragment, L"/PS") : Engine::ResourceHandle<Engine::Shader>{};
 			if (!vs.IsValid() || !ps.IsValid())
 			{
-				// 엔진 지형 정점 셰이더는 공유 리소스라 지우지 않는다.
-				if (vs.IsValid() && !terrainDomain) (void)rm.DestroyResource(vs.GetRawHandle());
+				// 엔진 지형·데칼 정점 셰이더는 공유 리소스라 지우지 않는다.
+				if (vs.IsValid() && !engineVertex) (void)rm.DestroyResource(vs.GetRawHandle());
 				build.StatusKey = "MaterialEditor.CompileFailed";
 				build.Details = LOCAL("MaterialEditor.GraphShaderPublishFailed");
 				return false;
@@ -461,7 +508,7 @@ namespace Editor
 
 	bool MaterialEditor::CanPreviewCustomOutput() const
 	{
-		return m_Material && m_Material->GetPrimaryPassType() == Engine::ERenderPassType::Geometry && !IsTerrainDomain();
+		return m_Material && m_Material->GetPrimaryPassType() == Engine::ERenderPassType::Geometry && !IsTerrainDomain() && !IsDecalDomain();
 	}
 
 	void MaterialEditor::DrawOutputPreview()

@@ -2,8 +2,15 @@
 #include "RenderTargetManager.h"
 #include "RenderTargetTypes.h"
 #include "RenderPassManager.h"
+#include "Renderer.h"
+#include "RHI.h"
 #include "EditorSettingsService.h"
 #include <algorithm>
+
+namespace
+{
+	uint32 SceneColorMipsExtent(uint32 sceneExtent) { return (std::max)(sceneExtent / 2u, 8u); }
+}
 
 ViewportDeferredPipeline::~ViewportDeferredPipeline()
 {
@@ -73,6 +80,7 @@ void ViewportDeferredPipeline::Free()
 	m_DepthName.clear();
 	m_LightingColorName.clear();
 	m_SceneColorCopyName.clear();
+	m_SceneColorMipsName.clear();
 	m_Width = m_Height = 0;
 	m_DisplayWidth = m_DisplayHeight = 0;
 
@@ -141,7 +149,9 @@ void ViewportDeferredPipeline::CreateRenderTargets(uint32 width, uint32 height)
 		// 7: LightingColor (HDR 선형 부동소수점 버퍼)
 		{ { width, height, 1, 1, 1, Engine::ETextureSampleCount::TextureSampleCount1, Engine::ETextureFormat::R16G16B16A16_FLOAT, Engine::ETextureDimension::Texture2D, Engine::ETextureUsage::RenderTarget | Engine::ETextureUsage::Sampler, nullptr, 0, false, vec4(0.f, 0.f, 0.f, 1.f) }, m_Prefix + L"LightingColor" },
 		// 8: SceneColorCopy (반투명 굴절용 배경 씬 복사 버퍼)
-		{ { width, height, 1, 1, 1, Engine::ETextureSampleCount::TextureSampleCount1, Engine::ETextureFormat::R16G16B16A16_FLOAT, Engine::ETextureDimension::Texture2D, Engine::ETextureUsage::RenderTarget | Engine::ETextureUsage::Sampler, nullptr, 0, false, vec4(0.f, 0.f, 0.f, 1.f) }, m_Prefix + L"SceneColorCopy" }
+		{ { width, height, 1, 1, 1, Engine::ETextureSampleCount::TextureSampleCount1, Engine::ETextureFormat::R16G16B16A16_FLOAT, Engine::ETextureDimension::Texture2D, Engine::ETextureUsage::RenderTarget | Engine::ETextureUsage::Sampler, nullptr, 0, false, vec4(0.f, 0.f, 0.f, 1.f) }, m_Prefix + L"SceneColorCopy" },
+		// 9: GBuffer RT5 ShadingData (a: Specular Level, rgb: 셰이딩 모델별 값, 이방성 각 정밀도로 16F)
+		{ { width, height, 1, 1, 1, Engine::ETextureSampleCount::TextureSampleCount1, Engine::ETextureFormat::R16G16B16A16_FLOAT, Engine::ETextureDimension::Texture2D, Engine::ETextureUsage::RenderTarget | Engine::ETextureUsage::Sampler, nullptr, 0, false, vec4(0.f) }, m_Prefix + L"GBuffer_ShadingData" }
 	};
 
 	m_OwnedRTNames.clear();
@@ -152,7 +162,9 @@ void ViewportDeferredPipeline::CreateRenderTargets(uint32 width, uint32 height)
 	}
 
 	m_ShadowDepthName = m_OwnedRTNames[5];
-	std::copy_n(m_OwnedRTNames.begin(), m_LightingInputs.size(), m_LightingInputs.begin());
+	std::copy_n(m_OwnedRTNames.begin(), 5, m_LightingInputs.begin());
+	m_LightingInputs[5] = m_OwnedRTNames[9];
+	m_LightingInputs.back() = m_ShadowDepthName;
 	m_DepthName = m_OwnedRTNames[6];
 	m_LightingColorName = m_OwnedRTNames[7];
 	m_SceneColorCopyName = m_OwnedRTNames[8];
@@ -165,12 +177,32 @@ void ViewportDeferredPipeline::CreateRenderTargets(uint32 width, uint32 height)
 	};
 	rtm.CreateRenderTarget(&pointShadowDesc);
 	m_OwnedRTNames.push_back(m_PointShadowDepthName);
+
+	// 흐린 굴절(G9) 피라미드: DeferredProfilePasses와 같은 형식(장면 절반 크기, 밉 4단, Compute 쓰기). 만들 수 없으면 반투명 PS가 원본만 쓴다.
+	m_SceneColorMipsName.clear();
+	const auto& renderer = Engine::Renderer::Get();
+	if (renderer.GetRHIType() == Engine::ERHIType::DirectX12 && renderer.GetRHI() && renderer.GetRHI()->GetCapabilities().SupportsCompute)
+	{
+		Engine::RenderTargetDesc mipsDesc{};
+		mipsDesc.name = m_Prefix + L"SceneColorMips";
+		mipsDesc.textureDesc.width = SceneColorMipsExtent(width);
+		mipsDesc.textureDesc.height = SceneColorMipsExtent(height);
+		mipsDesc.textureDesc.mipLevels = 4;
+		mipsDesc.textureDesc.format = Engine::ETextureFormat::R16G16B16A16_FLOAT;
+		mipsDesc.textureDesc.dimension = Engine::ETextureDimension::Texture2D;
+		mipsDesc.textureDesc.usage = Engine::ETextureUsage::Sampler | Engine::ETextureUsage::ComputeReadWrite;
+		if (rtm.CreateRenderTarget(&mipsDesc))
+		{
+			m_OwnedRTNames.push_back(mipsDesc.name);
+			m_SceneColorMipsName = mipsDesc.name;
+		}
+	}
 }
 
 void ViewportDeferredPipeline::RegisterRenderPasses()
 {
 	auto& rpm = Engine::RenderPassManager::Get();
-	std::vector<std::wstring> gBufferNames = { m_OwnedRTNames.begin(), m_OwnedRTNames.begin() + 5 };
+	std::vector<std::wstring> gBufferNames = { m_LightingInputs.begin(), m_LightingInputs.begin() + 6 };
 
 	// 1. ShadowPass (Directional Light 그림자)
 	m_ShadowPassID = rpm.RegisterRenderPass(
@@ -226,6 +258,11 @@ void ViewportDeferredPipeline::RegisterRenderPasses()
 	{
 		rp->SetPrePassCopy(m_LightingColorName, m_SceneColorCopyName);
 		rp->SetPassTexture(MAX_MATERIAL_TEXTURE_SLOTS + 0, m_SceneColorCopyName);
+		if (!m_SceneColorMipsName.empty())
+		{
+			rp->SetPrePassCopyMips(m_SceneColorMipsName);
+			rp->SetPassTexture(MAX_MATERIAL_TEXTURE_SLOTS + 18, m_SceneColorMipsName); // 반투명 PS의 t18, space3
+		}
 		if (m_OwnedRTNames.size() > 4 && !m_OwnedRTNames[4].empty())
 			rp->SetPassTexture(MAX_MATERIAL_TEXTURE_SLOTS + 4, m_OwnedRTNames[4]);
 	}
@@ -280,7 +317,9 @@ EResult ViewportDeferredPipeline::Resize(uint32 width, uint32 height)
 				continue;
 
 			auto* target = rtMgr.GetRenderTarget(name);
-			if (!target || target->Resize(renderWidth, renderHeight) != EResult::Success)
+			const bool mips = name == m_SceneColorMipsName;
+			if (!target || target->Resize(mips ? SceneColorMipsExtent(renderWidth) : renderWidth,
+				mips ? SceneColorMipsExtent(renderHeight) : renderHeight) != EResult::Success)
 				succeeded = false;
 		}
 	}

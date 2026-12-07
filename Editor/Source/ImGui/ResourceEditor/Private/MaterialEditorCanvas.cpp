@@ -54,6 +54,9 @@ const std::vector<const char*>* MaterialEditor::GetEnumPinLabelKeys(const std::s
 		if (pin == "wrapU" || pin == "wrapV") return &wraps;
 	}
 	if (type == "Shader.TextureSample" && pin == "mode") return &modes;
+	// Shader.TransformVector space(GraphTransformVector 순서)
+	static const std::vector<const char*> spaces = { "MaterialEditor.TransformWorldToView", "MaterialEditor.TransformViewToWorld" };
+	if (type == "Shader.TransformVector" && pin == "space") return &spaces;
 	// 출력 노드 대상 패스(Engine::EShaderOutputTarget 순서, G5 O3)
 	static const std::vector<const char*> targets = {
 		"MaterialEditor.OutputTargetAll", "MaterialEditor.OutputTargetGBuffer", "MaterialEditor.OutputTargetForwardTransparent",

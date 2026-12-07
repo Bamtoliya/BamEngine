@@ -11,6 +11,15 @@
 #include <atomic>
 #include <set>
 
+namespace
+{
+    constexpr Engine::uint32 SceneColorMipLevels = 4; // sceneColorMipsCS가 한 번에 쓰는 밉 수
+    constexpr Engine::uint32 SceneColorMipsSlot = MAX_MATERIAL_TEXTURE_SLOTS + 18; // 반투명 PS의 t18, space3
+
+    // 밉 4단을 만들 수 있게 한 변을 최소 8로 둔다(장면이 아주 작으면 피라미드가 장면보다 클 수 있다).
+    Engine::uint32 SceneColorMipsExtent(Engine::uint32 sceneExtent) { return std::max(sceneExtent / 2u, 8u); }
+}
+
 namespace Engine
 {
     namespace
@@ -325,7 +334,9 @@ namespace Engine
                     { L"_Normal", ETextureFormat::R16G16B16A16_FLOAT },
                     { L"_PBR", ETextureFormat::R8G8B8A8_UNORM },
                     { L"_Emission", ETextureFormat::R11G11B10_UFLOAT },
-                    { L"_Position", ETextureFormat::R32G32B32A32_FLOAT }
+                    { L"_Position", ETextureFormat::R32G32B32A32_FLOAT },
+                    // a: Specular Level, rgb: 셰이딩 모델별 값. 16F는 이방성(G12)의 부호 있는 세기와 접선 회전각 정밀도 때문이다.
+                    { L"_ShadingData", ETextureFormat::R16G16B16A16_FLOAT }
                 };
                 for (const auto& [suffix, format] : attachments)
                 {
@@ -373,6 +384,26 @@ namespace Engine
                         return fail(index, "Could not create the SceneColorCopy target.");
                     desc.prePassCopySrcRT = desc.renderTargetNames.front();
                     desc.prePassCopyDstRT = m_SceneColorCopyTarget;
+
+                    // 흐린 굴절(G9): Compute로 줄이는 피라미드. 만들 수 없으면 반투명 PS가 원본만 쓴다.
+                    const auto& rendererRef = Renderer::Get();
+                    if (rendererRef.GetRHIType() == ERHIType::DirectX12 && rendererRef.GetRHI() && rendererRef.GetRHI()->GetCapabilities().SupportsCompute)
+                    {
+                        RenderTargetDesc mipsDesc{};
+                        mipsDesc.name = name + L"_SceneColorMips";
+                        mipsDesc.textureDesc.width = SceneColorMipsExtent(sceneWidth);
+                        mipsDesc.textureDesc.height = SceneColorMipsExtent(sceneHeight);
+                        mipsDesc.textureDesc.mipLevels = SceneColorMipLevels;
+                        mipsDesc.textureDesc.format = ETextureFormat::R16G16B16A16_FLOAT;
+                        mipsDesc.textureDesc.dimension = ETextureDimension::Texture2D;
+                        mipsDesc.textureDesc.usage = ETextureUsage::Sampler | ETextureUsage::ComputeReadWrite;
+                        if (!targets.GetRenderTarget(mipsDesc.name) && targets.CreateRenderTarget(&mipsDesc))
+                        {
+                            m_Targets.push_back(mipsDesc.name);
+                            m_SceneColorMipsTarget = mipsDesc.name;
+                            desc.prePassCopyMipsRT = m_SceneColorMipsTarget;
+                        }
+                    }
                 }
                 output("Color", desc.renderTargetNames);
                 output("Depth", { desc.depthStencilName });
@@ -386,6 +417,8 @@ namespace Engine
                 if (auto* rp = passes.GetRenderPassByID(id))
                 {
                     rp->SetPassTexture(MAX_MATERIAL_TEXTURE_SLOTS + 0, m_SceneColorCopyTarget);
+                    if (!m_SceneColorMipsTarget.empty())
+                        rp->SetPassTexture(SceneColorMipsSlot, m_SceneColorMipsTarget);
                     if (m_LightingInputs.size() > 4 && !m_LightingInputs[4].empty())
                         rp->SetPassTexture(MAX_MATERIAL_TEXTURE_SLOTS + 4, m_LightingInputs[4]);
                 }
@@ -433,6 +466,7 @@ namespace Engine
         m_Passes.clear();
         m_Targets.clear();
         m_SceneColorCopyTarget.clear();
+        m_SceneColorMipsTarget.clear();
         m_LightingInputs = {};
         m_PointShadowInput.clear();
         m_ColorTarget.clear();
@@ -456,7 +490,10 @@ namespace Engine
             if (name == m_LightingInputs.back() || name == m_PointShadowInput)
                 continue;
             auto* target = targets.GetRenderTarget(name);
-            if (!target || target->Resize(targetWidth, targetHeight) != EResult::Success)
+            const bool mips = name == m_SceneColorMipsTarget;
+            const uint32 resizeWidth = mips ? SceneColorMipsExtent(targetWidth) : targetWidth;
+            const uint32 resizeHeight = mips ? SceneColorMipsExtent(targetHeight) : targetHeight;
+            if (!target || target->Resize(resizeWidth, resizeHeight) != EResult::Success)
                 succeeded = false;
         }
         if (succeeded && !m_Profile.Passes.empty())

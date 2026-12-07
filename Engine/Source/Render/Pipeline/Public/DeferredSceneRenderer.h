@@ -67,7 +67,7 @@ struct DeferredScenePassBindings
 	RenderPassID Lighting;
 	RenderPassID ForwardOpaque;
 	RenderPassID ForwardTransparent;
-	const std::array<std::wstring, 6>& LightingInputs;
+	const std::array<std::wstring, 7>& LightingInputs;
 	const std::wstring& PointShadowInput;
 	bool AcceptSceneMeshes = true;
 };

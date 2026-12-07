@@ -6,6 +6,15 @@ static const uint SHADING_MODEL_DEFAULT_LIT = 0u;
 static const uint SHADING_MODEL_UNLIT       = 1u;
 static const uint SHADING_MODEL_TOON        = 2u;
 static const uint SHADING_MODEL_SUBSURFACE  = 3u;
+static const uint SHADING_MODEL_CLEAR_COAT  = 4u; // _ShadingData r 코트 양, g 코트 거칠기
+static const uint SHADING_MODEL_CLOTH       = 5u; // _ShadingData rgb 시트(Sheen) 색
+static const uint SHADING_MODEL_ANISOTROPIC = 6u; // _ShadingData r 세기(-1~1), g 접선 회전각(anisotropy.hlsli)
+// 7은 엔진 예약, 8~15는 프로젝트 모델(GBufferRedesignPlan.md 3.1). 프로젝트 조명 셰이더(G13, lightingPS의 BAM_PROJECT_SHADING_MODELS)가
+// 없으면 DefaultLit로 그린다.
+static const uint SHADING_MODEL_PROJECT_FIRST = 8u;
+
+// G-Buffer RT5(_ShadingData) 기본값: rgb 모델별 매개변수 0, a Specular Level 0.5(F0 0.04).
+static const float4 DEFAULT_SHADING_DATA = float4(0.0f, 0.0f, 0.0f, 0.5f);
 
 static const uint FLAG_RECEIVE_SHADOWS      = 1u << 4u; // 0x10 (그림자 수신)
 static const uint FLAG_RECEIVE_DECALS       = 1u << 5u; // 0x20 (데칼 투영 수신)

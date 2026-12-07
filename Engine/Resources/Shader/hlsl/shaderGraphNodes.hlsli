@@ -107,4 +107,31 @@ float GraphHeightBlendWeight(float heightA, float heightB, float blend, float co
 	return wb / max(wa + wb, 1e-5f);
 }
 
+// ── 공간 변환 (G10) ──
+// 노드가 공간에 맞는 행렬(commonData.View 또는 InvView)을 넘긴다. 위치는 이동을 포함하고 방향은 회전만 쓴다.
+float3 GraphTransformVector(float3 value, float4x4 m, bool isPosition)
+{
+	return isPosition ? mul(m, float4(value, 1.0f)).xyz : mul((float3x3)m, value);
+}
+
+// ── 큐브·3D 텍스처 샘플 (G10) ── 슬롯이 비면 2D 샘플처럼 흰색이다.
+float4 GraphSampleCube(TextureCube tex, SamplerState s, bool bound, float3 direction)
+{
+	if (!bound) return float4(1.0f, 1.0f, 1.0f, 1.0f);
+	return tex.Sample(s, direction);
+}
+
+float4 GraphSample3D(Texture3D tex, SamplerState s, bool bound, float3 uvw)
+{
+	if (!bound) return float4(1.0f, 1.0f, 1.0f, 1.0f);
+	return tex.Sample(s, uvw);
+}
+
+// 레이어는 가장 가까운 정수로 고른다(Sample이 반올림한다).
+float4 GraphSampleArray(Texture2DArray tex, SamplerState s, bool bound, float2 uv, float layer)
+{
+	if (!bound) return float4(1.0f, 1.0f, 1.0f, 1.0f);
+	return tex.Sample(s, float3(uv, layer));
+}
+
 #endif

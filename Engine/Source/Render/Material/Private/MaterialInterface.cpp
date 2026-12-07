@@ -536,6 +536,12 @@ void MaterialInterface::ApplyParameterConstants(MaterialConstants& outConstants)
     const MaterialParameter* emissiveColorParam = nullptr;
     const MaterialParameter* emissionParam = nullptr;
     const MaterialParameter* emissiveParam = nullptr;
+    const MaterialParameter* subsurfaceColorParam = nullptr;
+    const MaterialParameter* sheenColorParam = nullptr;
+    const MaterialParameter* clearCoatParam = nullptr;
+    const MaterialParameter* clearCoatRoughnessParam = nullptr;
+    const MaterialParameter* anisotropyParam = nullptr;
+    const MaterialParameter* shadingParamsParam = nullptr;
 
     // 단일 순회 + 무할당 대소문자 무시 비교로 드로우콜당 문자열 할당 제거
     for (const auto& [key, param] : m_Parameters)
@@ -552,6 +558,20 @@ void MaterialInterface::ApplyParameterConstants(MaterialConstants& outConstants)
             outConstants.cavity = *reinterpret_cast<const float*>(param.data.data());
         else if (EqualsIgnoreCaseAscii(key, "AO") && param.data.size() >= sizeof(float))
             outConstants.ao = *reinterpret_cast<const float*>(param.data.data());
+        else if (EqualsIgnoreCaseAscii(key, "SpecularLevel") && param.data.size() >= sizeof(float))
+            outConstants.specularLevel = *reinterpret_cast<const float*>(param.data.data());
+        else if (EqualsIgnoreCaseAscii(key, "SubsurfaceColor"))
+            subsurfaceColorParam = &param;
+        else if (EqualsIgnoreCaseAscii(key, "SheenColor"))
+            sheenColorParam = &param;
+        else if (EqualsIgnoreCaseAscii(key, "ClearCoat"))
+            clearCoatParam = &param;
+        else if (EqualsIgnoreCaseAscii(key, "ClearCoatRoughness"))
+            clearCoatRoughnessParam = &param;
+        else if (EqualsIgnoreCaseAscii(key, "Anisotropy"))
+            anisotropyParam = &param;
+        else if (EqualsIgnoreCaseAscii(key, "ShadingParams"))
+            shadingParamsParam = &param;
         else if (EqualsIgnoreCaseAscii(key, "EmissiveColor"))
             emissiveColorParam = &param;
         else if (EqualsIgnoreCaseAscii(key, "Emission"))
@@ -564,6 +584,33 @@ void MaterialInterface::ApplyParameterConstants(MaterialConstants& outConstants)
         outConstants.baseColor = *reinterpret_cast<const vec4*>(baseColorParam->data.data());
     else if (colorParam && colorParam->data.size() >= sizeof(vec4))
         outConstants.baseColor = *reinterpret_cast<const vec4*>(colorParam->data.data());
+
+    // 셰이딩 모델별 _ShadingData rgb. 해당 모델의 매개변수만 읽는다.
+    const auto readFloat = [](const MaterialParameter* param, float& out)
+    {
+        if (param && param->data.size() >= sizeof(float)) out = *reinterpret_cast<const float*>(param->data.data());
+    };
+    const auto readColor = [](const MaterialParameter* param, vec3& out)
+    {
+        if (param && param->data.size() >= sizeof(vec3)) out = *reinterpret_cast<const vec3*>(param->data.data());
+    };
+    switch (GetShadingModel())
+    {
+    case EShadingModel::Subsurface: readColor(subsurfaceColorParam, outConstants.shadingParams); break;
+    case EShadingModel::Cloth: readColor(sheenColorParam, outConstants.shadingParams); break;
+    case EShadingModel::ClearCoat:
+        readFloat(clearCoatParam, outConstants.shadingParams.x);
+        readFloat(clearCoatRoughnessParam, outConstants.shadingParams.y);
+        break;
+    case EShadingModel::Anisotropic:
+        readFloat(anisotropyParam, outConstants.shadingParams.x);
+        outConstants.shadingParams.x = std::clamp(outConstants.shadingParams.x, -1.0f, 1.0f);
+        break;
+    default:
+        // 프로젝트 모델(G13): RT5 rgb를 매개변수 ShadingParams(float3) 그대로 쓴다. 해석은 프로젝트 조명 셰이더가 정한다.
+        if (GetShadingModel() >= EShadingModel::Project8) readColor(shadingParamsParam, outConstants.shadingParams);
+        break;
+    }
 
     const MaterialParameter* emissive = emissiveColorParam ? emissiveColorParam : (emissionParam ? emissionParam : emissiveParam);
     if (emissive)
@@ -591,7 +638,8 @@ void MaterialInterface::ApplyCustomParametersToBlob(vector<uint8>& outBlob, cons
 
     for (const auto& entry : layout.Entries)
     {
-        if (entry.Offset < sizeof(MaterialConstants) || entry.Offset > outBlob.size() ||
+        // 이전 레이아웃(48부터)은 새 필드(48~63) 위에 덮어쓴다. 그 레이아웃으로 컴파일된 셰이더는 새 필드를 읽지 않는다.
+        if (entry.Offset < MATERIAL_CONSTANTS_LEGACY_SIZE || entry.Offset > outBlob.size() ||
             entry.Size > outBlob.size() - entry.Offset) continue;
 
         const auto* param = findParamCaseInsensitive(entry.Name);
@@ -869,10 +917,20 @@ void MaterialInterface::SyncTextureBindings(const vector<MaterialTextureDescript
     for (const auto& desc : descriptors)
     {
         int32 existingIndex = FindTextureBindingIndexBySlot(desc.Slot);
+        ResourceHandle<Texture> defaultTex;
+        if (!desc.DefaultTextureUri.empty() && (existingIndex < 0 || !m_TextureBindings[existingIndex].texture.IsValid()))
+        {
+            auto& rm = ResourceManager::Get();
+            const wstring wUri = Unicode::Utf8ToWide(desc.DefaultTextureUri);
+            defaultTex = rm.GetResourceHandle<Texture>(wUri);
+            if (!defaultTex.IsValid())
+                defaultTex = ResourceHandle<Texture>(rm.LoadFile(wUri));
+        }
+
         if (existingIndex < 0)
         {
             string bindingName = desc.Name.empty() ? ("TextureSlot" + std::to_string(desc.Slot)) : desc.Name;
-            SetTextureBinding(bindingName, desc.Slot, {});
+            SetTextureBinding(bindingName, desc.Slot, defaultTex);
         }
         else
         {
@@ -881,6 +939,10 @@ void MaterialInterface::SyncTextureBindings(const vector<MaterialTextureDescript
             {
                 m_TextureBindings[existingIndex].name = desc.Name;
                 RebuildTextureBindingCache();
+            }
+            if (!m_TextureBindings[existingIndex].texture.IsValid() && defaultTex.IsValid())
+            {
+                SetTextureBySlot(desc.Slot, defaultTex);
             }
         }
     }
@@ -972,9 +1034,14 @@ void MaterialInterface::BuildMaterialConstants(MaterialConstants& outConstants) 
             outConstants.materialFlags |= TextureFeatureFlags(binding.slot, texture);
     }
 
-    ApplyParameterConstants(outConstants);
     const auto shadingModel = GetShadingModel();
-    if (shadingModel <= EShadingModel::Subsurface)
+    // 모델별 _ShadingData rgb 기본값. Subsurface의 (1, 0.55, 0.40)은 이전 고정 산란 색과 같다.
+    if (shadingModel == EShadingModel::Subsurface) outConstants.shadingParams = vec3(1.0f, 0.55f, 0.40f);
+    else if (shadingModel == EShadingModel::ClearCoat) outConstants.shadingParams = vec3(1.0f, 0.1f, 0.0f);
+    else if (shadingModel == EShadingModel::Cloth) outConstants.shadingParams = vec3(0.5f);
+    ApplyParameterConstants(outConstants);
+    // Anisotropic의 기본 세기는 0(등방)이다. 회전각(RT5 g)은 G-Buffer PS가 접선에서 계산한다.
+    if (shadingModel <= EShadingModel::Project15)
         outConstants.materialFlags |= static_cast<uint32>(shadingModel) << MATERIAL_SHADING_MODEL_SHIFT;
     outConstants.materialFlags = PackMaterialAlphaCutoff(outConstants.materialFlags,
         GetBlendMode() == EBlendMode::Masked, GetAlphaCutoff());

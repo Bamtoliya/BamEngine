@@ -31,7 +31,9 @@ namespace Engine
         [[nodiscard]] const std::vector<std::wstring>& GetTargets() const { return m_Targets; }
         [[nodiscard]] const std::wstring& GetColorTarget() const { return m_ColorTarget; }
         [[nodiscard]] const std::wstring& GetSceneColorCopyTarget() const { return m_SceneColorCopyTarget; }
-        [[nodiscard]] const std::array<std::wstring, 6>& GetLightingInputs() const { return m_LightingInputs; }
+        // 흐린 굴절용 장면 색 밉 피라미드(장면의 1/2 크기, 밉 4단). DX12·Compute가 없으면 비어 있다.
+        [[nodiscard]] const std::wstring& GetSceneColorMipsTarget() const { return m_SceneColorMipsTarget; }
+        [[nodiscard]] const std::array<std::wstring, 7>& GetLightingInputs() const { return m_LightingInputs; }
         [[nodiscard]] const std::wstring& GetPointShadowInput() const { return m_PointShadowInput; }
         [[nodiscard]] bool UsesScenePostProcess() const { return m_UsesScenePostProcess; }
         [[nodiscard]] uint32 GetInternalWidth() const { return m_InternalWidth; }
@@ -65,10 +67,12 @@ namespace Engine
         std::unordered_map<RenderPassID, std::string> m_PassIdToGraphId;
         std::vector<std::wstring> m_Targets;
         std::vector<std::pair<std::string, RenderPassID>> m_Passes;
-        std::array<std::wstring, 6> m_LightingInputs;
+        // G-Buffer RT0~5(디퓨즈·법선·PBR·발광·위치·셰이딩 데이터) + 방향광 그림자(back)
+        std::array<std::wstring, 7> m_LightingInputs;
         std::wstring m_PointShadowInput;
         std::wstring m_ColorTarget;
         std::wstring m_SceneColorCopyTarget;
+        std::wstring m_SceneColorMipsTarget;
         uint32 m_InternalWidth = 0;
         uint32 m_InternalHeight = 0;
         bool m_UsesScenePostProcess = false;

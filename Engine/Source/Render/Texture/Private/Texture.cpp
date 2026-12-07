@@ -55,7 +55,8 @@ archive::ArchiveResult ValidateTextureHeader(const TextureBinaryHeader& header, 
 	const bool isValid2D = (header.dimension == ETextureDimension::Texture2D && header.depth == 1 && header.arraySize == 1);
 	const bool isValid3D = (header.dimension == ETextureDimension::Texture3D && header.depth >= 1 && header.arraySize == 1);
 	const bool isValidCube = (header.dimension == ETextureDimension::TextureCube && header.depth == 1 && header.arraySize == 6);
-	if ((!isValid2D && !isValid3D && !isValidCube) || header.mipLevels < 1)
+	const bool isValid2DArray = (header.dimension == ETextureDimension::Texture2DArray && header.depth == 1 && header.arraySize > 1);
+	if ((!isValid2D && !isValid3D && !isValidCube && !isValid2DArray) || header.mipLevels < 1)
 		return { archive::ArchiveErrorCode::UnsupportedType, "Texture.TextureHeader.Layout" };
 	const bool isBC = IsBlockCompressed(header.format);
 	const bool isSupportedUncompressed = (header.format == ETextureFormat::R8G8B8A8_UNORM ||
@@ -74,7 +75,8 @@ archive::ArchiveResult ValidateTextureHeader(const TextureBinaryHeader& header, 
 		return { archive::ArchiveErrorCode::InvalidValue, "Texture.PixelPerUnit" };
 
 	uint64 totalBytes = 0;
-	if (header.dimension == ETextureDimension::Texture2D || header.dimension == ETextureDimension::TextureCube)
+	if (header.dimension == ETextureDimension::Texture2D || header.dimension == ETextureDimension::TextureCube ||
+		header.dimension == ETextureDimension::Texture2DArray)
 	{
 		uint64 sliceBytes = 0;
 		uint32 curW = header.width;

@@ -40,6 +40,7 @@ void Engine::CollectDecalComponents(const Scene& scene, std::vector<DecalDrawDat
 		data.BaseColorTexture = decal.BaseColorTexture.Get();
 		data.NormalTexture = decal.NormalTexture.Get();
 		data.PBRTexture = decal.PBRTexture.Get();
+		data.Material = decal.Material.Get();
 		data.Opacity = decal.Opacity * lifeAlpha;
 		data.NormalOpacity = decal.NormalOpacity;
 		data.PBROpacity = decal.PBROpacity;

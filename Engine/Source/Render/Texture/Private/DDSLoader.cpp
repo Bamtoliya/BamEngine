@@ -144,6 +144,8 @@ namespace Engine
                 else
                 {
                     outInfo.arraySize = dxt10Array;
+                    if (dxt10Array > 1 && outInfo.dimension == ETextureDimension::Texture2D)
+                        outInfo.dimension = ETextureDimension::Texture2DArray;
                 }
             }
             else if (header.ddspf.dwFourCC == MAKE_FOURCC('D', 'X', 'T', '1'))

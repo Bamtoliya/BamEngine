@@ -376,13 +376,13 @@ int main()
 
 		const MaterialBufferLayout dynLayout = ShaderGraphCompiler::BuildMaterialBufferLayout(dynGraph);
 		Expect(dynLayout.Entries.size() == 3, "Dynamic layout entry count mismatch.");
-		Expect(dynLayout.TotalBufferSize == 80, "Dynamic layout total size must be 80 bytes (16-byte aligned).");
+		Expect(dynLayout.TotalBufferSize == 96, "Dynamic layout total size must be 96 bytes (64-byte MaterialConstants, 16-byte aligned).");
 		const auto* eDissolve = dynLayout.Find("dissolveprogress");
 		const auto* eTiling = dynLayout.Find("UVTiling");
 		const auto* eTint = dynLayout.Find("TintRgb");
-		Expect(eDissolve && eDissolve->Offset == 48 && eDissolve->Size == 4, "DissolveProgress offset/size mismatch.");
-		Expect(eTiling && eTiling->Offset == 52 && eTiling->Size == 8, "UVTiling offset/size mismatch.");
-		Expect(eTint && eTint->Offset == 64 && eTint->Size == 12, "TintRgb 16-byte boundary jump offset mismatch.");
+		Expect(eDissolve && eDissolve->Offset == 64 && eDissolve->Size == 4, "DissolveProgress offset/size mismatch.");
+		Expect(eTiling && eTiling->Offset == 68 && eTiling->Size == 8, "UVTiling offset/size mismatch.");
+		Expect(eTint && eTint->Offset == 80 && eTint->Size == 12, "TintRgb 16-byte boundary jump offset mismatch.");
 
 		const auto getDissolve = Add(dynGraph, registry, "Variable.Get.DissolveProgress");
 		const auto getTiling = Add(dynGraph, registry, "Variable.Get.UVTiling");
@@ -403,10 +403,270 @@ int main()
 		Expect(dynPsSource.find("float2 custom_UVTiling;") != std::string::npos, "Missing custom_UVTiling in PS cbuffer.");
 		Expect(dynPsSource.find("float3 custom_TintRgb;") != std::string::npos, "Missing custom_TintRgb in PS cbuffer.");
 		Expect(dynPsSource.find("float  _pad0;") != std::string::npos, "Missing explicit 16-byte alignment padding in PS cbuffer.");
+		Expect(dynPsSource.find("float3 shadingParams;\nfloat  specularLevel;\nfloat custom_DissolveProgress;") != std::string::npos,
+			"Graph cbuffer must declare the 64-byte MaterialConstants before custom parameters.");
+		Expect(dynPsSource.find("float4 ShadingData : SV_TARGET5;") != std::string::npos &&
+			dynPsSource.find("output.ShadingData = float4(gMaterial.shadingParams, saturate(gMaterial.specularLevel));") != std::string::npos,
+			"G-Buffer graph PS must write RT5 shading data from the material constants.");
 		Expect(dynPsSource.find("gMaterial.custom_DissolveProgress") != std::string::npos, "Variable.Get.DissolveProgress PS reference missing.");
 		Expect(dynVsSource.find("gMaterial.custom_TintRgb") != std::string::npos, "Variable.Get.TintRgb VS reference missing.");
 		Expect(dynVsSource.find("output.TexCoord = (input.TexCoord * gMaterial.custom_UVTiling);") != std::string::npos,
 			"Variable.Get.UVTiling must be available to the custom UV vertex stage.");
+
+		// G8 2단계: specular 핀이 G-Buffer RT5.a(Specular Level)로 간다.
+		{
+			Graph specGraph{ EGraphDomain::Shader };
+			const auto specOutput = Add(specGraph, registry, "Shader.SurfaceOutput");
+			Accept(specGraph.AddVariable(registry, { "Spec", EGraphPinType::Float, 0.25f }));
+			const auto getSpec = Add(specGraph, registry, "Variable.Get.Spec");
+			Accept(specGraph.Connect(registry, { getSpec, "value" }, { specOutput, "specular" }));
+			std::string specPs;
+			Accept(ShaderGraphCompiler::GenerateGBufferMaterialHlsl(specGraph, registry, specPs));
+			const auto line = specPs.find("output.ShadingData = float4(gMaterial.shadingParams, saturate(");
+			Expect(line != std::string::npos && specPs.find("custom_Spec", line) < specPs.find('\n', line),
+				"A linked specular pin must drive the RT5 Specular Level.");
+			Expect(specPs.find("output.ShadingData = float4(gMaterial.shadingParams,") != std::string::npos,
+				"Without linked shading model pins the RT5 rgb must come from the material constants.");
+
+			// 3단계: 모델별 핀은 셰이딩 모델에 따라 RT5 rgb를 고른다.
+			Accept(specGraph.Connect(registry, { getSpec, "value" }, { specOutput, "clearCoat" }));
+			std::string coatPs;
+			Accept(ShaderGraphCompiler::GenerateGBufferMaterialHlsl(specGraph, registry, coatPs));
+			const auto coatLine = coatPs.find("output.ShadingData = float4((shadingModel == SHADING_MODEL_SUBSURFACE ?");
+			Expect(coatLine != std::string::npos && coatPs.find("SHADING_MODEL_CLEAR_COAT ? float3(saturate(", coatLine) != std::string::npos,
+				"A linked clear coat pin must select RT5 rgb by shading model.");
+		}
+
+		// G12: 이방성. 세기 핀은 Anisotropic 모델의 RT5 r, 결 방향은 접선 회전각(RT5 g)으로 간다.
+		{
+			Graph anisoGraph{ EGraphDomain::Shader };
+			const auto out = Add(anisoGraph, registry, "Shader.SurfaceOutput");
+			std::string ps;
+			Accept(ShaderGraphCompiler::GenerateGBufferMaterialHlsl(anisoGraph, registry, ps));
+			Expect(ps.find("#include \"anisotropy.hlsli\"") != std::string::npos &&
+				ps.find("output.ShadingData.g = EncodeAnisotropyAngle(N, input.Tangent);") != std::string::npos &&
+				ps.find("output.ShadingData = float4(gMaterial.shadingParams,") != std::string::npos,
+				"Without anisotropy links the Anisotropic model must use the material strength and the mesh tangent.");
+
+			const auto strength = Add(anisoGraph, registry, "Core.Float");
+			const auto direction = Add(anisoGraph, registry, "Math.MakeFloat3");
+			Accept(anisoGraph.SetInputValue(registry, { strength, "value" }, 0.8f));
+			Accept(anisoGraph.Connect(registry, { strength, "result" }, { out, "anisotropy" }));
+			Accept(anisoGraph.Connect(registry, { direction, "result" }, { out, "anisotropyDirection" }));
+			Accept(ShaderGraphCompiler::GenerateGBufferMaterialHlsl(anisoGraph, registry, ps));
+			Expect(ps.find("SHADING_MODEL_ANISOTROPIC ? float3(clamp(") != std::string::npos &&
+				ps.find("EncodeAnisotropyAngle(N, AnisotropyTangentToWorld(") != std::string::npos,
+				"Linked anisotropy pins must drive RT5 r and the tangent-space grain direction.");
+		}
+
+		// G10a: 그래프 입력 노드(카메라 위치, 벡터 변환, 오브젝트 위치, 씬 깊이·깊이 페이드)
+		{
+			Graph inputGraph{ EGraphDomain::Shader };
+			const auto out = Add(inputGraph, registry, "Shader.MaterialOutput");
+			const auto camera = Add(inputGraph, registry, "Shader.CameraPosition");
+			const auto transform = Add(inputGraph, registry, "Shader.TransformVector");
+			Accept(inputGraph.SetInputValue(registry, { transform, "space" }, std::int64_t{ 1 }));
+			Accept(inputGraph.SetInputValue(registry, { transform, "isPosition" }, true));
+			Accept(inputGraph.Connect(registry, { camera, "position" }, { transform, "value" }));
+			Accept(inputGraph.Connect(registry, { transform, "result" }, { out, "emissive" }));
+			std::string ps;
+			Accept(ShaderGraphCompiler::GenerateGBufferMaterialHlsl(inputGraph, registry, ps));
+			const auto call = ps.find("GraphTransformVector(");
+			const auto callEnd = ps.find(';', call);
+			Expect(call != std::string::npos && ps.find("commonData.CameraPos", call) < callEnd &&
+				ps.find("== 0 ? commonData.View : commonData.InvView, bool(", call) < callEnd && ps.find("1u", call) < callEnd,
+				"Transform Vector must pass the view or inverse view matrix and the position flag.");
+
+			const auto object = Add(inputGraph, registry, "Shader.ObjectPosition");
+			Accept(inputGraph.Connect(registry, { object, "position" }, { out, "worldPositionOffset" }));
+			std::string vs;
+			Accept(ShaderGraphCompiler::GenerateGBufferMaterialVS(inputGraph, registry, vs));
+			Expect(vs.find("float3(world[0][3], world[1][3], world[2][3])") != std::string::npos,
+				"Object Position must read the instance world matrix translation in the vertex shader.");
+			Accept(inputGraph.RemoveNode(transform)); // emissive 입력을 비운다(데이터 입력은 연결 하나)
+			Accept(inputGraph.Connect(registry, { object, "position" }, { out, "emissive" }));
+			const auto objectInPixel = ShaderGraphCompiler::GenerateGBufferMaterialHlsl(inputGraph, registry, ps);
+			Expect(!objectInPixel.Succeeded() && objectInPixel.Message == "GRAPH_ERROR_SHADER_NODE_VERTEX_ONLY",
+				"Object Position must be rejected in the pixel stage.");
+
+			Graph depthGraph{ EGraphDomain::Shader };
+			const auto depthOut = Add(depthGraph, registry, "Shader.MaterialOutput");
+			const auto fade = Add(depthGraph, registry, "Shader.DepthFade");
+			Accept(depthGraph.Connect(registry, { fade, "fade" }, { depthOut, "ao" }));
+			const auto fadeInGBuffer = ShaderGraphCompiler::GenerateGBufferMaterialHlsl(depthGraph, registry, ps);
+			Expect(!fadeInGBuffer.Succeeded() && fadeInGBuffer.Message == "GRAPH_ERROR_SHADER_FORWARD_TRANSPARENT_ONLY",
+				"Depth Fade must be rejected outside the ForwardTransparent pass.");
+			Accept(ShaderGraphCompiler::GenerateForwardTransparentMaterialHlsl(depthGraph, registry, ps));
+			Expect(ps.find("GraphDepthFade(screenUV, input.WorldPos, ") != std::string::npos &&
+				ps.find("Texture2D g_ScenePosition : register(t4, space3);") != std::string::npos,
+				"Depth Fade must read the G-Buffer position pass texture in the ForwardTransparent PS.");
+			const auto sceneDepth = Add(depthGraph, registry, "Shader.SceneDepth");
+			Accept(depthGraph.RemoveNode(fade));
+			Accept(depthGraph.Connect(registry, { sceneDepth, "depth" }, { depthOut, "ao" }));
+			Accept(ShaderGraphCompiler::GenerateForwardTransparentMaterialHlsl(depthGraph, registry, ps));
+			Expect(ps.find("GraphSceneDepth(screenUV)") != std::string::npos, "Scene Depth must default to the pixel's screen UV.");
+		}
+
+		// G10b: 큐브·3D 텍스처 샘플은 슬롯을 그 형식으로 선언하고 2D 샘플과 슬롯을 나누지 않는다.
+		{
+			Graph kindGraph{ EGraphDomain::Shader };
+			const auto out = Add(kindGraph, registry, "Shader.MaterialOutput");
+			const auto cube = Add(kindGraph, registry, "Shader.TextureSampleCube");
+			const auto volume = Add(kindGraph, registry, "Shader.TextureSample3D");
+			Accept(kindGraph.SetInputValue(registry, { volume, "slot" }, std::int64_t{ 2 }));
+			const auto multiply = Add(kindGraph, registry, "Math.MultiplyFloat4");
+			Accept(kindGraph.Connect(registry, { cube, "rgba" }, { multiply, "a" }));
+			Accept(kindGraph.Connect(registry, { volume, "rgba" }, { multiply, "b" }));
+			Accept(kindGraph.Connect(registry, { multiply, "result" }, { out, "baseColor" }));
+			std::string ps;
+			Accept(ShaderGraphCompiler::GenerateGBufferMaterialHlsl(kindGraph, registry, ps));
+			Expect(ps.find("TextureCube graphTexture1 : register(t1, space1);") != std::string::npos &&
+				ps.find("Texture3D graphTexture2 : register(t2, space1);") != std::string::npos &&
+				ps.find("SampleGraphTexture1(") == std::string::npos && ps.find("GraphSampleCube(graphTexture1") != std::string::npos,
+				"Cube and 3D samples must declare their slot type and skip the 2D sample helpers.");
+			const auto descriptors = ShaderGraphCompiler::CollectTextureDescriptors(kindGraph);
+			Expect(descriptors.size() == 2 && descriptors[0].Slot == 1 && descriptors[1].Slot == 2,
+				"Cube and 3D slots must be collected as material texture bindings.");
+
+			const auto flat = Add(kindGraph, registry, "Shader.TextureSample");
+			Accept(kindGraph.SetInputValue(registry, { flat, "slot" }, std::int64_t{ 1 }));
+			Accept(kindGraph.RemoveNode(volume));
+			Accept(kindGraph.Connect(registry, { flat, "rgba" }, { multiply, "b" }));
+			const auto shared = ShaderGraphCompiler::GenerateGBufferMaterialHlsl(kindGraph, registry, ps);
+			Expect(!shared.Succeeded() && shared.Message == "GRAPH_ERROR_SHADER_TEXTURE_SLOT_TYPE_CONFLICT",
+				"A cube slot shared with a 2D Texture Sample must be rejected.");
+
+			Graph arrayGraph{ EGraphDomain::Shader };
+			const auto arrayOut = Add(arrayGraph, registry, "Shader.MaterialOutput");
+			const auto layered = Add(arrayGraph, registry, "Shader.TextureSampleArray");
+			Accept(arrayGraph.SetInputValue(registry, { layered, "slot" }, std::int64_t{ 3 }));
+			Accept(arrayGraph.SetInputValue(registry, { layered, "layer" }, 2.0f));
+			Accept(arrayGraph.Connect(registry, { layered, "rgba" }, { arrayOut, "baseColor" }));
+			Accept(ShaderGraphCompiler::GenerateGBufferMaterialHlsl(arrayGraph, registry, ps));
+			Expect(ps.find("Texture2DArray graphTexture3 : register(t3, space1);") != std::string::npos &&
+				ps.find("GraphSampleArray(graphTexture3, graphSampler3, ") != std::string::npos,
+				"Texture Sample Array must declare a Texture2DArray slot and pass uv and layer.");
+		}
+
+		// G11: 데칼 도메인. 연결한 출력의 타깃만 섞고, 인스턴스 값을 읽는 노드는 오류.
+		{
+			Graph decalGraph{ EGraphDomain::Shader };
+			const auto out = Add(decalGraph, registry, "Shader.MaterialOutput");
+			const auto sample = Add(decalGraph, registry, "Shader.TextureSample");
+			Accept(decalGraph.Connect(registry, { sample, "rgba" }, { out, "baseColor" }));
+			std::string ps;
+			Accept(ShaderGraphCompiler::GenerateDecalMaterialHlsl(decalGraph, registry, ps));
+			Expect(ps.find("#include \"decalProjection.hlsli\"") != std::string::npos &&
+				ps.find("ProjectDecalPixel(int2(svInput.Position.xy), gPosition, gNormalCopy)") != std::string::npos &&
+				ps.find("input.TexCoord = decal.UV;") != std::string::npos,
+				"The decal PS must project the G-Buffer surface and feed the decal UV to graph nodes.");
+			Expect(ps.find("output.Diffuse = float4(graphBaseColor.rgb * gDecal.BaseColor.rgb, opacity);") != std::string::npos &&
+				ps.find("output.Normal = float4(decalNormal * 0.5f + 0.5f, 0.0f);") != std::string::npos &&
+				ps.find("SV_TARGET5") == std::string::npos,
+				"A decal must blend only the targets whose outputs are linked and never write shading data.");
+
+			const auto custom = Add(decalGraph, registry, "Shader.InstanceCustomData");
+			const auto split = Add(decalGraph, registry, "Math.BreakFloat4");
+			Accept(decalGraph.Connect(registry, { custom, "data" }, { split, "value" }));
+			Accept(decalGraph.Connect(registry, { split, "x" }, { out, "roughness" }));
+			const auto instance = ShaderGraphCompiler::GenerateDecalMaterialHlsl(decalGraph, registry, ps);
+			Expect(!instance.Succeeded() && instance.Message == "GRAPH_ERROR_SHADER_UNSUPPORTED_NODE",
+				"A decal has no instance data, so Instance Custom Data must be rejected.");
+		}
+
+		// G9: 반투명 투과. 두께를 연결해야 굴절·흡수를 만들고, 연결이 없으면 생성 HLSL은 그대로다.
+		{
+			Graph glassGraph{ EGraphDomain::Shader };
+			const auto out = Add(glassGraph, registry, "Shader.MaterialOutput");
+			std::string ps;
+			Accept(ShaderGraphCompiler::GenerateForwardTransparentMaterialHlsl(glassGraph, registry, ps));
+			Expect(ps.find("transmission.hlsli") == std::string::npos && ps.find("g_SceneColorMips") == std::string::npos &&
+				ps.find("if (alpha < 0.001f) discard;") != std::string::npos &&
+				ps.find("return float4(litColor, alpha);") != std::string::npos,
+				"A transparent graph without a thickness link must keep the pre-G9 alpha output.");
+
+			const auto thickness = Add(glassGraph, registry, "Core.Float");
+			const auto tint = Add(glassGraph, registry, "Math.MakeFloat3");
+			Accept(glassGraph.SetInputValue(registry, { thickness, "value" }, 0.02f));
+			Accept(glassGraph.Connect(registry, { thickness, "result" }, { out, "thickness" }));
+			Accept(glassGraph.Connect(registry, { tint, "result" }, { out, "absorptionColor" }));
+			Accept(ShaderGraphCompiler::GenerateForwardTransparentMaterialHlsl(glassGraph, registry, ps));
+			Expect(ps.find("#include \"transmission.hlsli\"") != std::string::npos &&
+				ps.find("RefractedScreenUV(input.WorldPos, refractNormal, viewDir, 1.5f, graphThickness, commonData.ViewProjection, screenUV)") != std::string::npos &&
+				ps.find("BeerTransmittance(") != std::string::npos && ps.find("return float4(lerp(transmitted, litColor, alpha), 1.0f);") != std::string::npos &&
+				ps.find("if (alpha < 0.001f) discard;") == std::string::npos,
+				"A linked thickness must refract with the default IOR, absorb with the linked color and keep fully transparent pixels.");
+			Expect(ps.find("Texture2D g_SceneColorMips : register(t18, space3);") != std::string::npos &&
+				ps.find("SampleSceneColorRough(refractedUV, screenUV, gMaterial.roughness)") != std::string::npos,
+				"Transmission must blur the refracted scene color through the t18 mip pyramid using the material roughness.");
+		}
+
+		// G11b: 후처리 도메인. 출력이 없으면 장면 색을 넘기고, 장면 색·화면 UV·장면 깊이는 쓰고 인스턴스 값·깊이 페이드는 오류.
+		{
+			Graph postGraph{ EGraphDomain::Shader };
+			const auto out = Add(postGraph, registry, "Shader.ColorOutput");
+			std::string ps;
+			Accept(ShaderGraphCompiler::GeneratePostProcessMaterialHlsl(postGraph, registry, ps));
+			Expect(ps.find("const float4 graphColor = SampleSceneColor(screenUV, screenUV);") != std::string::npos &&
+				ps.find("Texture2D g_ScenePosition : register(t1, space3);") != std::string::npos &&
+				ps.find("Texture2D g_SceneNormal : register(t2, space3);") != std::string::npos,
+				"An unlinked post-process graph must pass the scene color through and declare the scene inputs at t1/t2 space3.");
+
+			// 장면 색 × (장면 깊이, 1, 1, 1)
+			const auto scene = Add(postGraph, registry, "Shader.SceneColor");
+			const auto depth = Add(postGraph, registry, "Shader.SceneDepth");
+			const auto uv = Add(postGraph, registry, "Shader.ScreenUV");
+			const auto make = Add(postGraph, registry, "Math.MakeFloat4");
+			const auto multiply = Add(postGraph, registry, "Math.MultiplyFloat4");
+			Accept(postGraph.Connect(registry, { uv, "uv" }, { depth, "uv" }));
+			Accept(postGraph.Connect(registry, { depth, "depth" }, { make, "x" }));
+			Accept(postGraph.Connect(registry, { scene, "rgba" }, { multiply, "a" }));
+			Accept(postGraph.Connect(registry, { make, "result" }, { multiply, "b" }));
+			Accept(postGraph.Connect(registry, { multiply, "result" }, { out, "color" }));
+			Accept(ShaderGraphCompiler::GeneratePostProcessMaterialHlsl(postGraph, registry, ps));
+			Expect(ps.find("SampleSceneColor(screenUV, screenUV)") != std::string::npos && ps.find("GraphSceneDepth(screenUV)") != std::string::npos &&
+				ps.find("float4 main(PS_INPUT svInput) : SV_TARGET0") != std::string::npos,
+				"Scene Color, Screen UV and Scene Depth must compile in the fullscreen post-process PS.");
+
+			Accept(postGraph.RemoveNode(depth));
+			const auto fade = Add(postGraph, registry, "Shader.DepthFade");
+			Accept(postGraph.Connect(registry, { fade, "fade" }, { make, "x" }));
+			const auto fadeResult = ShaderGraphCompiler::GeneratePostProcessMaterialHlsl(postGraph, registry, ps);
+			Expect(!fadeResult.Succeeded() && fadeResult.Message == "GRAPH_ERROR_SHADER_FORWARD_TRANSPARENT_ONLY",
+				"Depth Fade has no surface in a post-process pass and must be rejected.");
+
+			Accept(postGraph.RemoveNode(make));
+			Accept(postGraph.RemoveNode(fade));
+			const auto custom = Add(postGraph, registry, "Shader.InstanceCustomData");
+			Accept(postGraph.Connect(registry, { custom, "data" }, { multiply, "b" }));
+			const auto instance = ShaderGraphCompiler::GeneratePostProcessMaterialHlsl(postGraph, registry, ps);
+			Expect(!instance.Succeeded() && instance.Message == "GRAPH_ERROR_SHADER_UNSUPPORTED_NODE",
+				"A post-process pass has no instance data, so Instance Custom Data must be rejected.");
+		}
+
+		// G10: 오브젝트 경계. 로컬 값은 두 단계 모두, 월드 값은 정점 전용. 지형에서는 오류.
+		{
+			Graph boundsGraph{ EGraphDomain::Shader };
+			const auto out = Add(boundsGraph, registry, "Shader.MaterialOutput");
+			const auto bounds = Add(boundsGraph, registry, "Shader.ObjectBounds");
+			Accept(boundsGraph.Connect(registry, { bounds, "localSize" }, { out, "emissive" }));
+			Accept(boundsGraph.Connect(registry, { bounds, "worldExtents" }, { out, "worldPositionOffset" }));
+			std::string ps, vs;
+			Accept(ShaderGraphCompiler::GenerateGBufferMaterialHlsl(boundsGraph, registry, ps));
+			Accept(ShaderGraphCompiler::GenerateGBufferMaterialVS(boundsGraph, registry, vs));
+			const char* declaration = "cbuffer GraphObjectBounds : register(b0, space2)";
+			Expect(ps.find(declaration) != std::string::npos && ps.find("(graphObjectBoundsMax - graphObjectBoundsMin)") != std::string::npos,
+				"Object Bounds local size must read the per-draw bounds constant buffer in the pixel shader.");
+			Expect(vs.find(declaration) != std::string::npos && vs.find("mul(abs((float3x3)world), ") != std::string::npos,
+				"Object Bounds world extents must transform the local bounds by the instance matrix in the vertex shader.");
+
+			Accept(boundsGraph.RemoveNode(bounds));
+			const auto pixelBounds = Add(boundsGraph, registry, "Shader.ObjectBounds");
+			Accept(boundsGraph.Connect(registry, { pixelBounds, "worldCenter" }, { out, "emissive" }));
+			const auto worldInPixel = ShaderGraphCompiler::GenerateGBufferMaterialHlsl(boundsGraph, registry, ps);
+			Expect(!worldInPixel.Succeeded() && worldInPixel.Message == "GRAPH_ERROR_SHADER_NODE_VERTEX_ONLY",
+				"Object Bounds world outputs must be rejected in the pixel stage.");
+		}
 
 		// ── 6. ForwardTransparent 단일 렌더 타깃 PS 생성 검증 ──
 		Accept(ShaderGraphCompiler::GenerateForwardTransparentMaterialHlsl(dynGraph, registry, transparentPsSource));
@@ -446,17 +706,29 @@ int main()
 		testMat.BuildConstantBufferBlob(blob);
 
 		std::cerr << "[PASS] BuildConstantBufferBlob" << std::endl;
-		Expect(blob.size() == 80, "Constant buffer blob size must match dynamic layout (80 bytes).");
+		Expect(blob.size() == 96, "Constant buffer blob size must match dynamic layout (96 bytes).");
 
 		float readDissolve = 0.0f;
 		vec2 readTiling(0.0f);
 		vec3 readTint(0.0f);
-		std::memcpy(&readDissolve, blob.data() + 48, sizeof(float));
-		std::memcpy(&readTiling, blob.data() + 52, sizeof(vec2));
-		std::memcpy(&readTint, blob.data() + 64, sizeof(vec3));
+		std::memcpy(&readDissolve, blob.data() + 64, sizeof(float));
+		std::memcpy(&readTiling, blob.data() + 68, sizeof(vec2));
+		std::memcpy(&readTint, blob.data() + 80, sizeof(vec3));
 		Expect(readDissolve == 0.75f, "Blob DissolveProgress value mismatch.");
 		Expect(readTiling.x == 4.0f && readTiling.y == 5.0f, "Blob UVTiling value mismatch.");
 		Expect(readTint.x == 0.1f && readTint.y == 0.2f && readTint.z == 0.3f, "Blob TintRgb value mismatch.");
+		float readSpecular = 0.0f;
+		std::memcpy(&readSpecular, blob.data() + 60, sizeof(float));
+		Expect(readSpecular == 0.5f, "MaterialConstants.specularLevel must default to 0.5 at offset 60.");
+
+		// 2026-12 이전 레이아웃(매개변수 오프셋 48)은 이전 셰이더가 읽도록 그대로 기록한다.
+		MaterialBufferLayout legacyLayout;
+		legacyLayout.Entries.push_back({ "DissolveProgress", EMaterialParameterType::Float, 48, 4 });
+		legacyLayout.TotalBufferSize = 64;
+		testMat.SetBufferLayout(legacyLayout);
+		testMat.BuildConstantBufferBlob(blob);
+		std::memcpy(&readDissolve, blob.data() + 48, sizeof(float));
+		Expect(blob.size() == 64 && readDissolve == 0.75f, "Legacy layouts with parameters at offset 48 must still be written.");
 
 		// ── 8. 확장 Math / Shader 입력 노드(Time, WorldPosition, WorldNormal, ViewDirection, Fresnel) 검증 ──
 		{
@@ -1265,7 +1537,8 @@ int main()
 
 			std::string staticSource;
 			Accept(ShaderGraphCompiler::GenerateGBufferMaterialHlsl(staticGraph, documentRegistry, staticSource));
-			Expect(staticSource.find("0.25") != std::string::npos && staticSource.find("0.75") == std::string::npos,
+			// 상수는 FormatFloat 표기(2.50000000e-01f)로 생성된다.
+			Expect(staticSource.find("2.50000000e-01f") != std::string::npos && staticSource.find("7.50000000e-01f") == std::string::npos,
 				"A static switch must emit only the chosen input.");
 			const auto layout = ShaderGraphCompiler::BuildMaterialBufferLayout(staticGraph);
 			Expect(std::none_of(layout.Entries.begin(), layout.Entries.end(), [](const auto& entry) { return entry.Name == "UseTint"; }) &&
@@ -1275,7 +1548,7 @@ int main()
 			// 값을 바꾸면 다른 조합이 생성된다(인스턴스 조합도 사본에 같은 방식으로 적용).
 			Accept(staticGraph.SetVariableDefault("UseTint", false));
 			Accept(ShaderGraphCompiler::GenerateGBufferMaterialHlsl(staticGraph, documentRegistry, staticSource));
-			Expect(staticSource.find("0.75") != std::string::npos && staticSource.find("0.25") == std::string::npos,
+			Expect(staticSource.find("7.50000000e-01f") != std::string::npos && staticSource.find("2.50000000e-01f") == std::string::npos,
 				"Changing a static value must switch the generated input.");
 			Expect(!staticGraph.SetVariableDefault("UseTint", 1.0f).Succeeded(), "A static value must keep its Bool type.");
 
@@ -1314,7 +1587,7 @@ int main()
 			Accept(dynamicGraph.SetInputValue(documentRegistry, { dynamicSwitch, "true" }, std::array<float, 4>{ 0.25f, 0.25f, 0.25f, 1.0f }));
 			Accept(dynamicGraph.SetInputValue(documentRegistry, { dynamicSwitch, "false" }, std::array<float, 4>{ 0.75f, 0.75f, 0.75f, 1.0f }));
 			Accept(ShaderGraphCompiler::GenerateGBufferMaterialHlsl(dynamicGraph, documentRegistry, staticSource));
-			Expect(staticSource.find("0.25") != std::string::npos && staticSource.find("0.75") == std::string::npos,
+			Expect(staticSource.find("2.50000000e-01f") != std::string::npos && staticSource.find("7.50000000e-01f") == std::string::npos,
 				"Not(false) must choose the true input.");
 		}
 
@@ -1360,8 +1633,8 @@ int main()
 
 			parent.SetResolvedSubgraph("Tinted", std::make_shared<const Graph>(sub));
 			Accept(ShaderGraphCompiler::GenerateGBufferMaterialHlsl(parent, documentRegistry, subgraphSource));
-			Expect(subgraphSource.find("0.3125") != std::string::npos && subgraphSource.find("0.4375") != std::string::npos &&
-				subgraphSource.find("0.1875") == std::string::npos && subgraphSource.find("SampleGraphTexture3(") != std::string::npos,
+			Expect(subgraphSource.find("3.12500000e-01f") != std::string::npos && subgraphSource.find("4.37500000e-01f") != std::string::npos &&
+				subgraphSource.find("1.87500000e-01f") == std::string::npos && subgraphSource.find("SampleGraphTexture3(") != std::string::npos,
 				"A subgraph call must inline the subgraph with the caller's input.");
 			const auto descriptors = ShaderGraphCompiler::CollectTextureDescriptors(parent);
 			Expect(std::any_of(descriptors.begin(), descriptors.end(), [](const auto& descriptor) { return descriptor.Slot == 3; }),
@@ -1371,14 +1644,14 @@ int main()
 			// 연결 없는 호출 입력은 호출 노드 값(없으면 참조 기본값)을 쓴다.
 			Accept(parent.Disconnect(parent.GetLinks().front().Id));
 			Accept(ShaderGraphCompiler::GenerateGBufferMaterialHlsl(parent, documentRegistry, subgraphSource));
-			Expect(subgraphSource.find("0.1875") != std::string::npos, "An unlinked call input must use the reference default.");
+			Expect(subgraphSource.find("1.87500000e-01f") != std::string::npos, "An unlinked call input must use the reference default.");
 
 			// 서브그래프 단독 미리보기: 입력은 기본값이다.
 			Graph preview = sub;
 			const auto previewOut = Add(preview, documentRegistry, "Shader.MaterialOutput");
 			Accept(preview.Connect(documentRegistry, { subInput, "value" }, { previewOut, "baseColor" }));
 			Accept(ShaderGraphCompiler::GenerateGBufferMaterialHlsl(preview, documentRegistry, subgraphSource));
-			Expect(subgraphSource.find("0.1875") != std::string::npos, "A standalone subgraph must use its input defaults.");
+			Expect(subgraphSource.find("1.87500000e-01f") != std::string::npos, "A standalone subgraph must use its input defaults.");
 
 			// 인터페이스가 바뀌면 참조를 새로 고칠 때까지 펼치지 않는다.
 			Graph changed = sub;

@@ -19,6 +19,8 @@ struct MaterialConstants
 	float4 baseColor;
 	float3 emissiveColor;
 	float  ao;
+	float3 shadingParams;
+	float  specularLevel;
 };
 
 ConstantBuffer<MaterialConstants> gMaterial : register(b0, space3);

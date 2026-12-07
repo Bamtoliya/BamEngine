@@ -95,6 +95,7 @@ void Renderer::Free()
 	m_GpuParticleUpdates.clear();
 	m_GpuParticleDrawCommands.clear();
 	Safe_Release(m_GpuParticleSpawnPipeline);
+	Safe_Release(m_SceneColorMipsPipeline);
 	Safe_Release(m_GpuParticleEmptySurface);
 	m_GpuParticleVS = {};
 
@@ -120,6 +121,14 @@ void Renderer::Free()
 
 namespace
 {
+	// 셰이더 그래프 Shader.ObjectBounds가 읽는 메시 로컬 경계(b0, space2). 정적 메시 VS는 이 슬롯을 쓰지 않는다.
+	EResult BindMeshBounds(RHI& rhi, const Mesh& mesh)
+	{
+		if (mesh.IsSkinned()) return EResult::Success; // 스키닝 VS는 이 슬롯의 ObjectData를 읽는다
+		const vec4 bounds[2] = { vec4(mesh.GetMin(), 0.0f), vec4(mesh.GetMax(), 0.0f) };
+		return rhi.BindConstantBuffer(bounds, static_cast<uint32>(sizeof(bounds)), 1);
+	}
+
 	// 반투명 패스: 카메라에서 먼 물체부터 그린다. 거리가 같으면 제출 순서를 유지해 깜빡임을 막는다.
 	void SortStaticBackToFront(vector<StaticDrawCommand>& commands, const vec3& cameraPos)
 	{
@@ -345,6 +354,7 @@ EResult Renderer::Render(f32 dt)
 				if (srcRT && dstRT && srcRT->GetTexture() && dstRT->GetTexture())
 				{
 					m_RHI->CopyTexture(srcRT->GetTexture(), dstRT->GetTexture());
+					BuildSceneColorMips(pass);
 				}
 			}
 
@@ -837,7 +847,8 @@ EResult Renderer::RenderMeshes(const vector<StaticDrawCommand>& commands, Render
 			}
 
 			const uint32 instanceCount = static_cast<uint32>(instanceBatch.size());
-			if (IsFailure(m_RHI->BindInstanceBuffer(instanceBatch.data(), instanceCount, sizeof(InstanceData))))
+			if (IsFailure(BindMeshBounds(*m_RHI, *batchMesh)) ||
+				IsFailure(m_RHI->BindInstanceBuffer(instanceBatch.data(), instanceCount, sizeof(InstanceData))))
 				return EResult::Fail;
 
 			const EResult result = batchMesh->GetIndexBuffer()
@@ -1163,7 +1174,8 @@ EResult Renderer::DrawGpuDrivenBatches(const GpuDrivenCullResult& cull, RenderPa
 			lastMesh = batch.mesh;
 		}
 
-		if (IsFailure(m_RHI->BindInstanceBuffer(cull.instanceBuffer, batch.firstCandidate * static_cast<uint32>(sizeof(InstanceData)))))
+		if (IsFailure(BindMeshBounds(*m_RHI, *batch.mesh)) ||
+			IsFailure(m_RHI->BindInstanceBuffer(cull.instanceBuffer, batch.firstCandidate * static_cast<uint32>(sizeof(InstanceData)))))
 			return EResult::Fail;
 		if (IsFailure(m_RHI->DrawIndexedInstancedIndirect(cull.argumentBuffer, batchIndex * RHI::INDIRECT_DRAW_INDEXED_ARGUMENT_STRIDE)))
 			return EResult::Fail;
@@ -2215,6 +2227,9 @@ EResult Renderer::PrepareMeshPipelineDesc(Mesh* mesh, MaterialInterface* materia
 	Shader* ps = material->GetPixelShader(passType);
 
 	// 지형 머티리얼을 프리뷰 구체/평면 등 일반 메시로 그릴 때는 지형 높이맵 변위 VS 대신 일반 GBuffer/Shadow VS를 쓴다.
+	// 데칼·후처리 머티리얼은 데칼 패스·후처리 스택만 그린다. 메시에 붙으면 그 배치를 건너뛴다.
+	if (material->GetDomain() == EMaterialDomain::Decal || material->GetDomain() == EMaterialDomain::PostProcess)
+		return EResult::Fail;
 	if (!isTerrainGrid && material->GetDomain() == EMaterialDomain::Terrain)
 	{
 		EnsureDefaultShaders();
@@ -2549,9 +2564,64 @@ EResult Renderer::RecopySceneColor(RenderPass* pass)
 	if (IsFailure(m_RHI->EndRenderPass()))
 		return EResult::Fail;
 	m_RHI->CopyTexture(srcRT->GetTexture(), dstRT->GetTexture());
+	BuildSceneColorMips(pass);
 	if (IsFailure(m_RHI->BeginRenderPass(pass)))
 		return EResult::Fail;
 	return m_PassStateRebind();
+}
+
+void Renderer::BuildSceneColorMips(RenderPass* pass)
+{
+	if (!m_RHI || !pass || pass->GetPrePassCopyMips().empty() || m_SceneColorMipsFailed || m_RHIType != ERHIType::DirectX12 ||
+		!m_RHI->GetCapabilities().SupportsCompute)
+		return;
+	auto& rtm = RenderTargetManager::Get();
+	auto* source = rtm.GetRenderTarget(pass->GetPrePassCopyDest());
+	auto* mips = rtm.GetRenderTarget(pass->GetPrePassCopyMips());
+	RHITexture* mipTexture = mips ? mips->GetTexture() : nullptr;
+	if (!source || !source->GetTexture() || !mipTexture || mipTexture->GetMipLevels() < 4)
+		return;
+	if (!m_SceneColorMipsPipeline)
+	{
+		// 시작 매니페스트에 없는 DX12 전용 Compute라 바이너리를 직접 등록한다.
+		ShaderDesc shaderDesc{};
+		shaderDesc.Key = L"Resources/Shader/SceneColorMipsCS";
+		shaderDesc.dxilPath = (PlatformPath::GetEngineResourceRoot() / "Shader" / "bin" / "dxil" / "sceneColorMipsCS.cso").wstring();
+		shaderDesc.Path = shaderDesc.dxilPath;
+		shaderDesc.shaderType = EShaderType::Compute;
+		auto& rm = ResourceManager::Get();
+		m_SceneColorMipsCS = rm.GetResourceHandle<Shader>(shaderDesc.Key);
+		if (!m_SceneColorMipsCS.Get())
+			m_SceneColorMipsCS = rm.LoadResource<Shader>(&shaderDesc);
+		RHIPipelineDesc desc{};
+		desc.pipelineType = EPipelineType::Compute;
+		desc.computeShader = m_SceneColorMipsCS.Get() ? m_SceneColorMipsCS->GetRHIShader() : nullptr;
+		m_SceneColorMipsPipeline = desc.computeShader ? m_RHI->CreatePipeline(desc) : nullptr;
+		if (!m_SceneColorMipsPipeline)
+		{
+			// 매 프레임 로그가 쌓이지 않게 한 번만 시도한다. 피라미드가 비면 반투명 PS는 GetDimensions로 보고 원본만 쓴다.
+			ENGINE_LOG_ERROR("Scene color mip compute shader is not loaded; rough refraction stays sharp.");
+			m_SceneColorMipsFailed = true;
+			return;
+		}
+	}
+
+	// sceneColorMipsCS: 그룹 하나가 밉 0의 16×16을 맡는다.
+	const uint32 width = mipTexture->GetWidth();
+	const uint32 height = mipTexture->GetHeight();
+	// 다시 복사할 때는 반투명 패스가 피라미드를 SRV(t18)로 묶어 둔 상태라 같은 텍스처를 UAV로 쓰려면 먼저 비운다.
+	for (uint32 slot = 0; slot < MAX_TEXTURE_SLOTS; ++slot)
+		(void)m_RHI->BindTexture(nullptr, slot);
+	bool succeeded = IsSuccess(m_RHI->BindPipeline(m_SceneColorMipsPipeline)) &&
+		IsSuccess(m_RHI->BindTexture(source->GetTexture(), MAX_MATERIAL_TEXTURE_SLOTS));
+	for (uint32 mip = 0; succeeded && mip < 4; ++mip)
+		succeeded = IsSuccess(m_RHI->BindComputeStorageTexture(mipTexture, mip, mip));
+	if (succeeded && IsFailure(m_RHI->Dispatch((width + 15) / 16, (height + 15) / 16, 1)))
+		ENGINE_LOG_ERROR("Scene color mip dispatch failed.");
+	(void)m_RHI->BindTexture(nullptr, MAX_MATERIAL_TEXTURE_SLOTS);
+	for (uint32 slot = 0; slot < 4; ++slot)
+		(void)m_RHI->BindComputeStorageTexture(nullptr, slot);
+	m_RHI->InvalidatePipelineBinding(m_SceneColorMipsPipeline);
 }
 
 bool Renderer::HasShadowTransmittanceShader()

@@ -1,6 +1,7 @@
 // 순서 무관 투명(가중 평균) 합성. 누적 타깃의 rgb = Σ(색 × 알파), a = Σ알파 이다.
-// 평균 색 = rgb / a, 덮는 정도는 a에서 구한다. 알파 합이 knee 이하(층이 하나일 때 포함)면 그대로 알파로 쓰고,
-// 그 위로는 1에 부드럽게 접근시킨다(겹친 층의 합이 1을 넘어도 불투명해지는 것으로 본다).
+// 평균 색 = rgb / a, 덮는 정도 = saturate(a). 알파 1인 층(투과 굴절 표면 등)은 하나만 있어도 배경을 완전히 덮어야 하므로
+// 1에 점근하는 곡선을 쓰지 않는다(예전 knee 0.8 곡선은 알파 1을 0.93으로 만들어 굴절 전 배경이 7% 비쳤다).
+// 겹친 반투명 층은 실제(1 - Π(1-α))보다 불투명해질 수 있다(가중 평균 OIT의 근사).
 // FullscreenQuadVS와 함께 쓰며 장면 색에 SrcAlpha/InvSrcAlpha로 섞는다(알파 채널은 쓰지 않는다).
 struct PS_INPUT
 {
@@ -10,8 +11,6 @@ struct PS_INPUT
 
 Texture2D gAccum : register(t0, space3);
 
-static const float COVERAGE_KNEE = 0.8f;
-
 float4 main(PS_INPUT input) : SV_TARGET
 {
 	const float4 accum = gAccum.Load(int3(int2(input.Position.xy), 0));
@@ -20,8 +19,5 @@ float4 main(PS_INPUT input) : SV_TARGET
 		discard;
 
 	const float3 averageColor = accum.rgb / weight;
-	const float coverage = weight < COVERAGE_KNEE
-		? weight
-		: COVERAGE_KNEE + (1.0f - COVERAGE_KNEE) * (1.0f - exp(-(weight - COVERAGE_KNEE) / (1.0f - COVERAGE_KNEE)));
-	return float4(averageColor, saturate(coverage));
+	return float4(averageColor, saturate(weight));
 }

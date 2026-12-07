@@ -17,7 +17,9 @@ ENUM()
 enum class EMaterialDomain : uint8
 {
 	Surface, // 일반 메시: 그래프가 정점·픽셀 셰이더를 모두 만든다
-	Terrain  // 지형: 정점 셰이더는 엔진 terrainVS(높이 변위), 그래프는 픽셀 표면만 만든다(Terrain.* 노드 사용 가능)
+	Terrain, // 지형: 정점 셰이더는 엔진 terrainVS(높이 변위), 그래프는 픽셀 표면만 만든다(Terrain.* 노드 사용 가능)
+	Decal,      // 데칼(G11): 정점 셰이더는 엔진 decalVS, 그래프는 디퍼드 데칼 PS의 RT0~2 표면 값만 만든다. DecalComponent만 그린다
+	PostProcess // 후처리(G11b): 정점 셰이더는 FullscreenQuadVS, 그래프는 PostProcess 패스 PS. 후처리 스택의 톤매핑 전 효과로 쓴다
 };
 
 STRUCT()
@@ -111,12 +113,18 @@ enum class EShadingModel : uint8
 	Unlit = 1,
 	Toon = 2,
 	Subsurface = 3,
+	ClearCoat = 4, // MaterialConstants.shadingParams: x 코트 양, y 코트 거칠기
+	Cloth = 5,     // MaterialConstants.shadingParams: 시트(Sheen) 색
+	Anisotropic = 6, // MaterialConstants.shadingParams: x 이방성 세기(-1~1, 양수면 접선 방향으로 늘어남). 접선은 메시 접선(그래프는 anisotropyDirection 핀)
+	// 7은 엔진 예약. 8~15는 프로젝트 모델(G13): 프로젝트 조명 셰이더(Project://Shader/hlsl/projectLightingPS.hlsl)가 그리고, 없으면 DefaultLit다.
+	// shadingParams(RT5 rgb)의 해석은 프로젝트 모델이 정한다(재질 상수 기본값 0).
+	Project8 = 8, Project9 = 9, Project10 = 10, Project11 = 11, Project12 = 12, Project13 = 13, Project14 = 14, Project15 = 15,
 };
 
 // shading_flags.hlsli의 MATERIAL_SHADING_MODEL_SHIFT 및 SHADING_MODEL_*와 일치한다.
 inline constexpr uint32 MATERIAL_SHADING_MODEL_SHIFT = 16u;
 
-// 2. HLSL 16바이트 정렬을 준수하는 머티리얼 상수 버퍼 구조체 (총 48바이트)
+// 2. HLSL 16바이트 정렬을 준수하는 머티리얼 상수 버퍼 구조체 (총 64바이트)
 struct MaterialConstants
 {
 	uint32 materialFlags = 0;
@@ -126,8 +134,12 @@ struct MaterialConstants
 	vec4   baseColor = vec4(1.0f);
 	vec3   emissiveColor = vec3(0.0f);
 	float  ao = 1.0f;
+	vec3   shadingParams = vec3(0.0f); // G-Buffer _ShadingData rgb. 의미는 셰이딩 모델마다 다르다(GBufferRedesignPlan.md 3.1).
+	float  specularLevel = 0.5f;       // 비금속 F0 = 0.08 × specularLevel. 0.5가 기존 0.04.
 };
-static_assert(sizeof(MaterialConstants) == 48, "MaterialConstants must be 48 bytes (aligned to 16 bytes)");
+static_assert(sizeof(MaterialConstants) == 64, "MaterialConstants must be 64 bytes (aligned to 16 bytes)");
+// 2026-12 이전 MaterialConstants 크기. 이 오프셋부터 저장된 재질 매개변수(이전 그래프 셰이더가 읽는 위치)를 그대로 쓴다.
+inline constexpr uint32 MATERIAL_CONSTANTS_LEGACY_SIZE = 48u;
 
 // Masked 재질의 알파 기준값을 materialFlags의 상위 8비트에 담는다. 0은 Masked가 아니라는 뜻이며
 // shading_flags.hlsli의 GetAlphaDiscardThreshold와 일치해야 한다.
@@ -226,6 +238,8 @@ struct ENGINE_API MaterialTextureDescriptor
 
 	PROPERTY()
 	uint64 NodeId = 0;
+
+	string DefaultTextureUri;
 
 	bool operator==(const MaterialTextureDescriptor& other) const = default;
 };

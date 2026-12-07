@@ -2,6 +2,118 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-08] 셰이더 그래프 랩 1차 확인 결과와 수정
+
+- 사용자 확인 통과: 빌드, 전체 테스트, 셰이더 컴파일, G10 뷰 공간 법선·깊이 페이드, G11a 데칼, G11b 후처리(Warm).
+- 수정 1(머티리얼 에디터): 그래프를 열 때 HLSL 미리보기가 범용 `GenerateColorHlsl`을 써서 장면 색·깊이·깊이 페이드·화면 UV 노드를 "ForwardTransparent 전용"으로 거부하고 컴파일 실패로 표시했다. `MaterialEditor::GenerateMaterialPixelHlsl`(도메인·주 패스별 생성기 선택)을 만들어 미리보기·컴파일·셰이더 쌍 빌드가 같이 쓴다.
+- 수정 2(에디터 뷰포트): 프로필 없이 만드는 예전 경로(`ViewportDeferredPipeline::Initialize(prefix, w, h, …)`, 씬 뷰가 사용)에 G9 흐린 굴절 피라미드(`<prefix>SceneColorMips`, t18)가 없어 흐린 유리가 맑은 유리와 같았다. DX12·Compute일 때 절반 크기·밉 4단 타깃을 만들고 반투명 패스에 연결, 크기 변경 시 절반 크기로 맞춘다. OIT 누적 패스는 반투명 패스의 피라미드를 따라간다.
+- 랩: 유리 그래프 두께 0.6m·흡수색 거의 흰색(사용자가 이미 같은 값으로 바꿈, 스크립트 동기화), G13 랩 모델 8을 2단 툰으로 바꿔 DefaultLit과 구분되게 함, README에 복사 명령 추가.
+- 2차 확인(사용자): 다시 열 때 오류 해결, Frosted 흐림, G12 이방성 하이라이트 통과.
+- G13: 프로젝트 조명 셰이더는 씬 뷰에서 쓰이고 있었다(핫 리로드가 `Project://Shader/hlsl/projectLightingPS.hlsl` 리소스를 교체). 랩 툰은 직접광만 바꿔 하늘빛(7.9)이 태양(1.2)보다 강한 이 씬에서 구분되지 않았다. 랩 `projectShadingModels.hlsli`의 모델 8 주변광도 위·아래 2단으로 바꿨다.
+- 알려진 제약: 에디터 시작 시 프로젝트 셰이더 컴파일(`HotReloadManager`)이 썸네일·뷰포트 생성보다 늦어, `.cso`가 없던 첫 실행은 엔진 `LightingPS`를 쓴다(이후 실행 또는 핫 리로드부터 적용).
+- 3차 확인(사용자): G13 모델 8이 씬 뷰에서 위·아래 2단 툰으로 DefaultLit 구와 구분됨(통과).
+- OIT 켠 유리(사용자 확인): 굴절 전 기둥이 옅게 겹쳐 보였다. 원인은 `oitCompositePS`의 덮는 정도 곡선(알파 합 0.8 위에서 1에 점근)이 알파 1인 투과 표면을 0.93으로 만들어 배경이 7% 비친 것. `saturate(알파 합)`으로 바꿨다. 대가: 반투명 층 둘 이상이 겹치면 예전보다 불투명해진다(0.5+0.5 → 1.0, 예전 0.93, 실제 0.75).
+- 4차 확인(사용자): OIT 켠 상태에서 유리 굴절이 끈 상태와 같아짐(통과).
+- 랩 G13: 주변광을 위·아래 2단으로 나눈 것은 조명과 무관한 가로 경계라 툰으로 읽히지 않았다. 주변광은 한 톤으로 평평하게 두고, 경계는 태양(N·L)만 만들게 바꿨다. 태양이 카메라 쪽 뒤에서 비추면 경계가 구 뒤편에 있어 보이지 않으므로, 태양을 옆에서 비추게 돌려 확인한다.
+- **미검증:** OIT로 반투명 판 두 장을 겹친 모습, 패키징된 클라이언트에서 프로젝트 조명 셰이더(`projectLightingPS.cso` 포함 여부).
+
+### [2026-12-07] 셰이더 그래프 G9~G13 확인 랩
+
+- `Assets/Samples/ShaderGraphLab`: 씬·머티리얼 14개·그래프 5개·G13 프로젝트 조명 셰이더 사본·`README.md`(확인 절차와 통과 기준). 생성 스크립트 `Tools/Scripts/generate_shader_graph_lab.py`(환경은 `DXRShadowLab`에서 복사).
+- 엔진: 재질 매개변수 `ShadingParams`를 프로젝트 모델(8~15)의 RT5 rgb로 읽는다(`MaterialInterface::ApplyParameterConstants`).
+- 그래프 머티리얼은 셰이더가 비어 있어 에디터에서 열어 컴파일·저장해야 그려진다.
+- **검증:** 미실행. 생성 스크립트 실행과 씬 참조 자원 누락 없음만 확인.
+
+### [2026-12-07] 셰이더 그래프 G13: 프로젝트 셰이딩 모델 HLSL 훅
+
+- **목적:** [MaterialShaderGraphIntegrationPlan.md](MaterialShaderGraphIntegrationPlan.md) G13. 사용자 결정으로 C++ 등록·런타임 생성 대신 HLSL 훅(A안). 상세는 그 문서 G13 진행 기록.
+- **코드 작성:**
+  - `lightingPS`: `BAM_PROJECT_SHADING_MODELS` 훅(`ProjectShadingInput`, `ProjectDirectLight`, `ProjectAmbientLight`), `SHADING_MODEL_PROJECT_FIRST`
+  - 예시 `shadingModelExample.hlsli`·`shadingModelExamplePS.hlsl`(빌드 컴파일 검사, 패키징 제외)
+  - `GetLightingPixelShader()`: 프로젝트 `projectLightingPS`가 있으면 사용. `DeferredSceneRenderer`·`ThumbnailRenderer`
+  - `EShadingModel::Project8`~`Project15`, 재질 에디터 콤보(Anisotropic 누락 보완 포함), 로캘 2행
+  - 검사: `MaterialFeatureFlagsCheck`
+- **검증:** 미실행(빌드·테스트·프로젝트 모델 렌더링 모두 사용자 실행 대기).
+
+### [2026-12-07] 셰이더 그래프 G12: 이방성 셰이딩 모델(RT5 16F)
+
+- **목적:** [MaterialShaderGraphIntegrationPlan.md](MaterialShaderGraphIntegrationPlan.md) G12. 사용자 결정으로 법선 재배치 대신 RT5 `_ShadingData`를 RGBA16F로 바꿨다. 상세는 그 문서 G12 진행 기록과 [GBufferRedesignPlan.md](GBufferRedesignPlan.md) 7.4.
+- **코드 작성:**
+  - `anisotropy.hlsli` 신설(법선 기준 틀, 회전각 인코드·디코드, 이방성 GGX, 굽은 법선, 접선 공간 결 방향 변환)
+  - `lightingPS`: 모델 6 분기, RT5 읽을 때 0~1 고정, `CalcLight` 이방성 분포, 환경 반사 굽은 법선
+  - `EShadingModel::Anisotropic`, `SHADING_MODEL_ANISOTROPIC`, 재질 매개변수 `Anisotropy`
+  - `gbufferPS`·그래프 생성기: RT5 g = 접선 회전각. 그래프 핀 `anisotropy`·`anisotropyDirection`, 로캘 `PIN_ANISOTROPY`·`PIN_ANISOTROPY_DIRECTION`
+  - RT5 형식 RGBA16F(프로필·에디터 뷰포트), `BINDING_LAYOUT.md`
+  - 검사: `ShaderGraphCheck` G12 블록, `MaterialFeatureFlagsCheck` 모델 6
+- **검증:** 미실행(빌드·테스트·비교 장면 모두 사용자 실행 대기).
+
+### [2026-12-07] 셰이더 그래프 G9: 반투명 투과(IOR·두께·흡수)와 흐린 굴절
+
+- **목적:** [MaterialShaderGraphIntegrationPlan.md](MaterialShaderGraphIntegrationPlan.md) G9 1~3번. 상세는 그 문서 G9 진행 기록.
+- **3번 흐린 굴절(A'안):**
+  - `sceneColorMipsCS.hlsl` 신설(한 Dispatch로 밉 0~3 생성). `RenderPassDesc::prePassCopyMipsRT`·`RenderPass::SetPrePassCopyMips`, `Renderer::BuildSceneColorMips`(첫 복사·재복사 직후).
+  - `DeferredProfilePasses`: `<패스>_SceneColorMips` 생성(DX12·Compute), `t18, space3` 패스 텍스처, 절반 크기 리사이즈. `DeferredSceneRenderer` OIT 누적 패스도 같은 피라미드 사용.
+  - 생성 PS: `SampleSceneColorRough`(거칠기로 밉 선택). 검사 보강.
+- **코드 작성:**
+  - `GraphRegistry`: `MaterialOutput`·`SurfaceOutput`에 `ior`·`thickness`·`absorptionColor` 핀. 로캘 `Engine.csv`(`PIN_IOR`·`PIN_THICKNESS`·`PIN_ABSORPTION_COLOR`).
+  - `transmission.hlsli` 신설(`RefractedScreenUV`, `BeerTransmittance`).
+  - `ShaderGraphCompiler::GenerateForwardTransparentMaterialHlsl`: 두께 연결 시 굴절·흡수 합성(알파 1 출력, 알파 0 픽셀 유지). 연결이 없으면 생성 HLSL 불변.
+  - 검사: `ShaderGraphCheck` 두께 미연결 출력 불변, 연결 시 굴절·흡수 코드.
+- **검증 상태:** 코드·정적 확인만 했다. 빌드(`sceneColorMipsCS` DXIL·SPIR-V 컴파일 포함), `ShaderGraphCheck`, 생성 PS 컴파일, 두께·IOR·흡수 색·거칠기 변화 화면 확인, D3D12 디버그 레이어 경고, 반투명 패스 GPU 시간(피라미드 포함) 기록 대기.
+
+### [2026-12-07] 셰이더 그래프 G11b: 후처리 도메인 그래프 머티리얼(효과 스택)
+
+- **목적:** [MaterialShaderGraphIntegrationPlan.md](MaterialShaderGraphIntegrationPlan.md) G11의 후처리 절반. 사용자 결정(B안)으로 프로필 패스 대신 `PostProcessPipeline` 효과 스택에 넣는다. 상세와 정식 UI 계획은 그 문서 G11 진행 기록.
+- **코드 작성:**
+  - `EMaterialDomain::PostProcess`, `ShaderGraphCompiler::GeneratePostProcessMaterialHlsl`(후처리 도메인 스코프, 장면 색·깊이 헬퍼 `SceneSamplingHlsl` 공유).
+  - `PostProcessMaterialEffect`: 그래프 머티리얼이면 HDR 출력·`Bind(2)`·장면 입력(위치·법선·카메라), PS가 바뀌면 파이프라인 재생성.
+  - `PostProcessPipeline::AddMaterialEffect`·`RemoveEffect`·`IsMaterialEffect`, 프리셋 `Material` 경로 저장·복원, `CopySettingsFrom` 동기화.
+  - `Renderer::PrepareMeshPipelineDesc`: 메시의 후처리 머티리얼 거부. 에디터 `MaterialEditorShader`: 후처리 도메인 컴파일(`FullscreenQuadVS`, PostProcess 패스 전용). `PostProcessPanel`: 머티리얼 끌어 놓기 추가·제거 버튼(임시 최소 UI).
+  - 로캘: `Engine.csv`(`Engine::EMaterialDomain.PostProcess`), `Editor.MaterialEditor.csv`(`PostProcessNeedsPass`), `Editor.PostProcess.csv`(`MaterialDropHint`·`MaterialEffectRejected`·`RemoveMaterialEffect`).
+  - 검사: `ShaderGraphCheck` 후처리 PS 생성(무연결 통과, 장면 색·화면 UV·장면 깊이), Depth Fade·인스턴스 값 오류.
+- **검증 상태:** 코드·정적 확인만 했다. 빌드, `ShaderGraphCheck`, 생성 PS 컴파일, 스택 추가·제거·프리셋 저장·되살리기, 화면 확인 대기. 정식 UI는 미착수(계획만 기록).
+
+### [2026-12-07] 셰이더 그래프 G11a: 데칼 도메인 그래프 머티리얼
+
+- **목적:** [MaterialShaderGraphIntegrationPlan.md](MaterialShaderGraphIntegrationPlan.md) G11의 데칼 절반. 상세는 그 문서 G11 진행 기록.
+- **코드 작성:**
+  - `EMaterialDomain::Decal`, `DecalComponent::Material`(ALLOW_MISSING), `DecalDrawData::Material`, `DecalCollector`.
+  - `decalProjection.hlsli` 신설(투영·페이드·접선 틀), `decalPS.hlsl`이 이를 쓰도록 정리.
+  - `ShaderGraphCompiler::GenerateDecalMaterialHlsl`, 데칼 도메인 스코프(인스턴스 값 노드 거부). `GRAPH_ERROR_SHADER_NODE_TERRAIN_UNSUPPORTED` → `GRAPH_ERROR_SHADER_NODE_DOMAIN_UNSUPPORTED`(G10에서 추가한 미커밋 키).
+  - `DeferredSceneRenderer::SubmitDecalPass`: 머티리얼 데칼은 머티리얼 PS 파이프라인 + `Bind(2)`. `Renderer::PrepareMeshPipelineDesc`: 메시의 데칼 머티리얼 거부.
+  - 에디터 `MaterialEditorShader`: 데칼 도메인 컴파일(엔진 `decalVS`). 로캘: `Engine.csv`(도메인·속성·오류), `Editor.MaterialEditor.csv`(`TerrainNeedsGeometry` 문구에 데칼 포함).
+  - 검사: `ShaderGraphCheck` 데칼 PS 생성(연결 타깃만 섞기, RT5 없음), 인스턴스 값 노드 오류.
+- **검증 상태:** 코드·정적 확인만 했다. 빌드, `ShaderGraphCheck`, 셰이더 컴파일, 기존 텍스처 데칼 화면 불변, 그래프 데칼의 블렌드·페이드·법선 화면 확인 대기.
+
+### [2026-12-07] 셰이더 그래프 G10: 입력 노드(카메라·오브젝트 위치·경계, 벡터 변환, 씬 깊이·깊이 페이드)와 큐브·3D·배열 텍스처 샘플
+
+- **목적:** [MaterialShaderGraphIntegrationPlan.md](MaterialShaderGraphIntegrationPlan.md) G10. 상세와 남긴 항목은 그 문서 G10 절 진행 기록.
+- **코드 작성:**
+  - `ShaderNodeLibrary`: `CameraPosition`, `TransformVector`, `TextureSampleCube`, `TextureSample3D`. `ShaderNodeDefinition::TextureType` 추가.
+  - `ShaderGraphCompiler`: `ObjectPosition`(정점 전용), `SceneDepth`·`DepthFade`(ForwardTransparent 전용, `g_ScenePosition : t4, space3`), 슬롯 형식 결정(`GraphSlotTextureType`)과 충돌 오류, 큐브·3D 슬롯에는 2D 샘플 함수를 만들지 않음.
+  - `GraphRegistry`: 위 세 특수 노드 스키마. `shaderGraphNodes.hlsli`: `GraphTransformVector`, `GraphSampleCube`, `GraphSample3D`.
+  - 에디터: `MaterialEditorCanvas` space 열거 라벨. 로캘 CSV: `Engine.csv`(노드·핀·툴팁·오류 키, Forward 전용 오류 문구 갱신), `Editor.MaterialEditor.csv`(`TransformWorldToView`·`TransformViewToWorld`).
+  - 검사: `ShaderGraphCheck`에 G10a(변환 식, 오브젝트 위치 VS·픽셀 오류, 깊이 페이드 G-Buffer 오류·FT 생성, 씬 깊이 기본 UV)와 G10b(큐브·3D 선언, 디스크립터 수집, 2D 슬롯 충돌 오류).
+  - 텍스처 배열: `DDSLoader`(DX10 2D 배열 → `Texture2DArray`), `Texture.cpp` 헤더 검사, `DirectX12RHI` 업로드·바인딩 SRV(`TEXTURE2DARRAY`, 6장 배열의 큐브 오판정 수정), 노드 `TextureSampleArray`.
+  - `ObjectBounds`(드로우 단위 경계로 결정): `Renderer.cpp` `BindMeshBounds`를 정적 배치·GPU Driven 드로우에서 `b0, space2`로 묶고, 컴파일러가 노드가 있을 때만 `GraphObjectBounds` cbuffer를 선언한다. 월드 출력은 정점 전용, 지형은 오류.
+  - 검사 추가: 배열 슬롯 선언·호출, 경계 로컬 크기(PS)·월드 반크기(VS)·월드 출력 픽셀 오류.
+- **검증 상태:** 코드·정적 확인만 했다. 빌드, `ShaderGraphCheck`, 셰이더 컴파일, 큐브맵 반사·3D 노이즈·배열 레이어·깊이 페이드·오브젝트 경계 화면 확인, 기존 장면 렌더 불변(정적 드로우마다 32바이트 CBV 추가) 확인 대기. 지형 그래프의 `ObjectBounds` 오류는 검사에 넣지 않았다.
+
+### [2026-12-07] G-Buffer 재설계 G8 0~3단계: RT5 셰이딩 데이터, Specular Level, ClearCoat·Cloth·Subsurface 색
+
+- **결정:** [GBufferRedesignPlan.md](GBufferRedesignPlan.md) 6절 추천안 전부(안 A, M1, ClearCoat·Cloth·Subsurface 색, 이방성·커스텀 채널 연기, 모델 번호 예약 0~7 엔진/8~15 프로젝트).
+- **0단계 확인:** 그래프 셰이더는 에디터가 `Temp/MaterialShader`에만 컴파일하고 저장소 그래프 머티리얼 5개는 커스텀 매개변수가 없다. 조명 `t17~t19, space3`이 비어 있다. WebGPU RHI는 구현이 없다. 손으로 쓴 `gbufferPS` 변형(시차·해안 블렌드)이 오프셋 48부터 매개변수를 쓴다. 상세는 설계 문서 7.1.
+- **코드 작성:**
+  - RT5 `_ShadingData`(RGBA8): `DeferredProfilePasses`·에디터 `ViewportDeferredPipeline`, `LightingInputs` 7개, 조명 `t17` 바인딩(`DeferredSceneRenderer`).
+  - `MaterialConstants` 48→64바이트(`shadingParams`, `specularLevel`), `MATERIAL_CONSTANTS_LEGACY_SIZE`로 이전 레이아웃(오프셋 48) 그대로 기록. 손 선언 HLSL 8개·그래프 cbuffer 갱신. `ParallaxMaterial`(+ 로컬 `CoastSandRock`·`CoastRelief`) 오프셋 +16.
+  - 모든 G-Buffer PS(`gbufferPS`, 스프라이트 2개, `terrainPS`, 그래프 생성기 3곳)가 `SV_TARGET5` 기록. `shading_flags.hlsli`에 `DEFAULT_SHADING_DATA`, `SHADING_MODEL_CLEAR_COAT`·`CLOTH`.
+  - `lightingPS`: F0 = 0.08 × Specular Level, `CalcClearCoatLight`·`CalcClothLight`·`GetLightIncidence`, Subsurface 산란 색 = 알베도 × RT5.rgb, ClearCoat 환경광, 6~15번은 DefaultLit.
+  - `EShadingModel::ClearCoat`·`Cloth`, 재질 매개변수 `SpecularLevel`·`SubsurfaceColor`·`ClearCoat`·`ClearCoatRoughness`·`SheenColor`, 그래프 핀 5개(`specular` 등), 에디터 셰이딩 모델 콤보 2개 추가.
+  - 로캘: `Engine.csv` 5행(`PIN_SPECULAR_LEVEL`, `PIN_SUBSURFACE_COLOR`, `PIN_CLEAR_COAT`, `PIN_CLEAR_COAT_ROUGHNESS`, `PIN_SHEEN_COLOR`), `Editor.MaterialEditor.csv` 2행.
+  - 문서: `GBufferRedesignPlan.md` 7절, `BINDING_LAYOUT.md`(64바이트·RT5·`t17`·시차/해안 오프셋), 셰이더 그래프 계획 7.11·7.13.
+- **검사 추가:** `ShaderGraphCheck`(64 시작 레이아웃·blob·이전 오프셋 48·RT5·specular/clearCoat 핀), `MaterialFeatureFlagsCheck`(C++ ↔ HLSL 셰이딩 모델 번호).
+- **검증 상태:** 빌드와 전체 테스트 통과(2026-12-07, 사용자 실행). 기존 씬 화면 불변 비교, 모델별 비교 장면, GPU 시간 측정은 대기. 이전 그래프 셰이더(`Temp`)는 RT5를 쓰지 않으므로 에디터에서 다시 컴파일해야 한다.
+
 ### [2026-12-08] 등록하지 않은 리소스 해제 누수 수정(텍스처 → 머티리얼 생성 포함)
 
 - **증상(사용자 CRT 누수 보고):** 텍스처 묶음으로 머티리얼을 만들면 종료 시 `MaterialInstance.cpp(21)`의 760바이트 블록과 텍스처 바인딩 이름·경로 문자열(`Assets/Quixel/...`)이 누수로 남는다.

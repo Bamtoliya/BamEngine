@@ -915,6 +915,7 @@ GraphDiagnostic GraphRegistry::RegisterBuiltins()
 			{ "slot", Direction::Input, Type::Int, std::int64_t{ 0 }, {}, "PIN_TEXTURE_SLOT", true },
 			{ "uv", Direction::Input, Type::Float2, std::array<float, 2>{}, {}, "PIN_TEXTURE_UV" },
 			{ "name", Direction::Input, Type::String, std::string{}, {}, "PIN_TEXTURE_NAME", true },
+			{ "defaultTexture", Direction::Input, Type::String, std::string{}, {}, "PIN_TEXTURE_DEFAULT", true },
 			// 샘플 방식: 0 Sample(화면 미분 자동), 1 SampleLevel(lod), 2 SampleGrad(ddx·ddy)
 			{ "mode", Direction::Input, Type::Int, std::int64_t{ 0 }, {}, "PIN_TEXTURE_SAMPLE_MODE", true },
 			{ "lod", Direction::Input, Type::Float, 0.0f, {}, "PIN_TEXTURE_LOD" },
@@ -950,6 +951,27 @@ GraphDiagnostic GraphRegistry::RegisterBuiltins()
 			{ "b", Direction::Output, Type::Float, {}, {}, "PIN_B" },
 			{ "a", Direction::Output, Type::Float, {}, {}, "PIN_A" }
 		}, "NODE_SHADER_SCENE_COLOR", "CATEGORY_TEXTURE", "TOOLTIP_SHADER_SCENE_COLOR" },
+		// G10: 불투명 장면의 선형 뷰 깊이(m)와 그 깊이까지의 페이드. ForwardTransparent 패스 전용(G-Buffer 위치를 읽는다).
+		{ "Shader.SceneDepth", shader, {
+			{ "uv", Direction::Input, Type::Float2, std::array<float, 2>{}, {}, "PIN_SCREEN_UV" },
+			{ "depth", Direction::Output, Type::Float, {}, {}, "PIN_DEPTH" }
+		}, "NODE_SHADER_SCENE_DEPTH", "CATEGORY_SHADER", "TOOLTIP_SHADER_SCENE_DEPTH" },
+		{ "Shader.DepthFade", shader, {
+			{ "distance", Direction::Input, Type::Float, 1.0f, {}, "PIN_FADE_DISTANCE" },
+			{ "fade", Direction::Output, Type::Float, {}, {}, "PIN_FADE" }
+		}, "NODE_SHADER_DEPTH_FADE", "CATEGORY_SHADER", "TOOLTIP_SHADER_DEPTH_FADE" },
+		// G10: 오브젝트 원점의 월드 위치. 정점 단계 전용(픽셀 단계로 넘기는 값이 없다).
+		{ "Shader.ObjectPosition", shader, {
+			{ "position", Direction::Output, Type::Float3, {}, {}, "PIN_POSITION" }
+		}, "NODE_SHADER_OBJECT_POSITION", "CATEGORY_SHADER", "TOOLTIP_SHADER_OBJECT_POSITION" },
+		// G10: 메시 로컬 경계(정점·픽셀)와 인스턴스 월드 경계(정점 전용). 렌더러가 드로우마다 b0, space2에 묶는다.
+		{ "Shader.ObjectBounds", shader, {
+			{ "localMin", Direction::Output, Type::Float3, {}, {}, "PIN_LOCAL_MIN" },
+			{ "localMax", Direction::Output, Type::Float3, {}, {}, "PIN_LOCAL_MAX" },
+			{ "localSize", Direction::Output, Type::Float3, {}, {}, "PIN_LOCAL_SIZE" },
+			{ "worldCenter", Direction::Output, Type::Float3, {}, {}, "PIN_WORLD_CENTER" },
+			{ "worldExtents", Direction::Output, Type::Float3, {}, {}, "PIN_WORLD_EXTENTS" }
+		}, "NODE_SHADER_OBJECT_BOUNDS", "CATEGORY_SHADER", "TOOLTIP_SHADER_OBJECT_BOUNDS" },
 		{ "Shader.MaterialOutput", { EGraphDomain::Shader }, {
 			// [VS Stage Input]
 			{ "worldPositionOffset", Direction::Input, Type::Float3, std::array<float, 3>{ 0.0f, 0.0f, 0.0f }, {}, "PIN_WORLD_POSITION_OFFSET" },
@@ -960,10 +982,23 @@ GraphDiagnostic GraphRegistry::RegisterBuiltins()
 			{ "roughness", Direction::Input, Type::Float, 0.2f, {}, "PIN_ROUGHNESS" },
 			{ "metallic", Direction::Input, Type::Float, 0.0f, {}, "PIN_METALLIC" },
 			{ "cavity", Direction::Input, Type::Float, 0.5f, {}, "PIN_CAVITY" },
+			{ "specular", Direction::Input, Type::Float, 0.5f, {}, "PIN_SPECULAR_LEVEL" },
+			// 셰이딩 모델별 값(G-Buffer _ShadingData rgb). 재질의 셰이딩 모델이 쓰는 핀만 읽는다.
+			{ "subsurfaceColor", Direction::Input, Type::Float3, std::array<float, 3>{ 1.0f, 0.55f, 0.40f }, {}, "PIN_SUBSURFACE_COLOR" },
+			{ "clearCoat", Direction::Input, Type::Float, 1.0f, {}, "PIN_CLEAR_COAT" },
+			{ "clearCoatRoughness", Direction::Input, Type::Float, 0.1f, {}, "PIN_CLEAR_COAT_ROUGHNESS" },
+			{ "sheenColor", Direction::Input, Type::Float3, std::array<float, 3>{ 0.5f, 0.5f, 0.5f }, {}, "PIN_SHEEN_COLOR" },
+			// Anisotropic 모델(G12): 세기(-1~1)와 접선 공간 결 방향(미연결이면 메시 접선).
+			{ "anisotropy", Direction::Input, Type::Float, 0.0f, {}, "PIN_ANISOTROPY" },
+			{ "anisotropyDirection", Direction::Input, Type::Float3, std::array<float, 3>{ 1.0f, 0.0f, 0.0f }, {}, "PIN_ANISOTROPY_DIRECTION" },
 			{ "ao", Direction::Input, Type::Float, 1.0f, {}, "PIN_AO" },
 			{ "emissive", Direction::Input, Type::Float3, std::array<float, 3>{ 0.0f, 0.0f, 0.0f }, {}, "PIN_EMISSIVE" },
 			{ "normal", Direction::Input, Type::Float3, std::array<float, 3>{ 0.0f, 0.0f, 1.0f }, {}, "PIN_NORMAL" },
 			{ "opacityMask", Direction::Input, Type::Float, 1.0f, {}, "PIN_OPACITY_MASK" },
+			// 반투명 투과(G9). ForwardTransparent 생성기만 읽고, thickness를 연결해야 굴절·흡수를 만든다.
+			{ "ior", Direction::Input, Type::Float, 1.5f, {}, "PIN_IOR" },
+			{ "thickness", Direction::Input, Type::Float, 0.0f, {}, "PIN_THICKNESS" },
+			{ "absorptionColor", Direction::Input, Type::Float3, std::array<float, 3>{ 1.0f, 1.0f, 1.0f }, {}, "PIN_ABSORPTION_COLOR" },
 			// 같은 용도의 출력 노드가 여럿이면 active가 켜진 하나를 쓴다(ShaderGraphCompiler ValidateShaderGraph).
 			{ "active", Direction::Input, Type::Bool, true, {}, "PIN_ACTIVE_OUTPUT", true },
 			// 대상 패스(EShaderOutputTarget: 0 All, 1 GBuffer, 2 ForwardTransparent, 3 ShadowDepth, G5 O3)
@@ -975,10 +1010,23 @@ GraphDiagnostic GraphRegistry::RegisterBuiltins()
 			{ "roughness", Direction::Input, Type::Float, 0.2f, {}, "PIN_ROUGHNESS" },
 			{ "metallic", Direction::Input, Type::Float, 0.0f, {}, "PIN_METALLIC" },
 			{ "cavity", Direction::Input, Type::Float, 0.5f, {}, "PIN_CAVITY" },
+			{ "specular", Direction::Input, Type::Float, 0.5f, {}, "PIN_SPECULAR_LEVEL" },
+			// 셰이딩 모델별 값(G-Buffer _ShadingData rgb). 재질의 셰이딩 모델이 쓰는 핀만 읽는다.
+			{ "subsurfaceColor", Direction::Input, Type::Float3, std::array<float, 3>{ 1.0f, 0.55f, 0.40f }, {}, "PIN_SUBSURFACE_COLOR" },
+			{ "clearCoat", Direction::Input, Type::Float, 1.0f, {}, "PIN_CLEAR_COAT" },
+			{ "clearCoatRoughness", Direction::Input, Type::Float, 0.1f, {}, "PIN_CLEAR_COAT_ROUGHNESS" },
+			{ "sheenColor", Direction::Input, Type::Float3, std::array<float, 3>{ 0.5f, 0.5f, 0.5f }, {}, "PIN_SHEEN_COLOR" },
+			// Anisotropic 모델(G12): 세기(-1~1)와 접선 공간 결 방향(미연결이면 메시 접선).
+			{ "anisotropy", Direction::Input, Type::Float, 0.0f, {}, "PIN_ANISOTROPY" },
+			{ "anisotropyDirection", Direction::Input, Type::Float3, std::array<float, 3>{ 1.0f, 0.0f, 0.0f }, {}, "PIN_ANISOTROPY_DIRECTION" },
 			{ "ao", Direction::Input, Type::Float, 1.0f, {}, "PIN_AO" },
 			{ "emissive", Direction::Input, Type::Float3, std::array<float, 3>{ 0.0f, 0.0f, 0.0f }, {}, "PIN_EMISSIVE" },
 			{ "normal", Direction::Input, Type::Float3, std::array<float, 3>{ 0.0f, 0.0f, 1.0f }, {}, "PIN_NORMAL" },
 			{ "opacityMask", Direction::Input, Type::Float, 1.0f, {}, "PIN_OPACITY_MASK" },
+			// 반투명 투과(G9). ForwardTransparent 생성기만 읽고, thickness를 연결해야 굴절·흡수를 만든다.
+			{ "ior", Direction::Input, Type::Float, 1.5f, {}, "PIN_IOR" },
+			{ "thickness", Direction::Input, Type::Float, 0.0f, {}, "PIN_THICKNESS" },
+			{ "absorptionColor", Direction::Input, Type::Float3, std::array<float, 3>{ 1.0f, 1.0f, 1.0f }, {}, "PIN_ABSORPTION_COLOR" },
 			{ "active", Direction::Input, Type::Bool, true, {}, "PIN_ACTIVE_OUTPUT", true },
 			{ "target", Direction::Input, Type::Int, std::int64_t{ 0 }, {}, "PIN_OUTPUT_TARGET", true }
 		}, "NODE_SHADER_SURFACE_OUTPUT", "CATEGORY_SHADER" },

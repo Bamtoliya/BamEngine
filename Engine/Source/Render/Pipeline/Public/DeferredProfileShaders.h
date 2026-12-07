@@ -2,6 +2,8 @@
 
 #include "RenderPipelineProfile.h"
 #include "ShaderReflection.h"
+#include "ResourceHandle.h"
+#include "Shader.h"
 
 BEGIN(Engine)
 
@@ -14,5 +16,8 @@ struct DeferredProfileShader
 };
 
 [[nodiscard]] ENGINE_API std::vector<DeferredProfileShader> GetDeferredProfileShaders(const RenderPipelineProfile& profile);
+
+// 조명 패스 PS. 프로젝트 조명 셰이더(G13, Project://Shader/bin의 projectLightingPS, 셰이딩 모델 8~15)가 있으면 그것을, 없으면 LightingPS를 준다.
+[[nodiscard]] ENGINE_API ResourceHandle<Shader> GetLightingPixelShader();
 
 END

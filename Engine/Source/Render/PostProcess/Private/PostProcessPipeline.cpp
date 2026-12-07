@@ -19,6 +19,16 @@ static_assert(PostProcessSlotPriority(PostProcessPipeline::MAX_PP_PASSES) < 200u
 namespace
 {
 	constexpr const char* ToneMappingKey = "EFFECT_POST_PROCESS_TONE_MAPPING";
+	constexpr std::wstring_view MaterialEffectPrefix = L"Material:";
+
+	// 프리셋에 남긴 경로로 후처리 머티리얼을 찾거나 읽는다.
+	ResourceHandle<MaterialInterface> LoadPostProcessMaterial(const wstring& path)
+	{
+		auto& rm = ResourceManager::Get();
+		auto handle = rm.GetResourceHandle<MaterialInterface>(path);
+		if (!handle) handle = ResourceHandle<MaterialInterface>(rm.LoadFile(path));
+		return handle;
+	}
 }
 
 PostProcessPipeline::~PostProcessPipeline()
@@ -548,6 +558,41 @@ void PostProcessPipeline::AddEffect(IPostProcessEffect* effect)
 		m_Effects.push_back(effect);
 }
 
+bool PostProcessPipeline::IsMaterialEffect(const IPostProcessEffect* effect)
+{
+	return effect && effect->GetName().starts_with(MaterialEffectPrefix);
+}
+
+IPostProcessEffect* PostProcessPipeline::AddMaterialEffect(const ResourceHandle<MaterialInterface>& material)
+{
+	if (!material || material->GetDomain() != EMaterialDomain::PostProcess || material->GetPath().empty())
+		return nullptr;
+	const wstring name = wstring(MaterialEffectPrefix) + material->GetPath();
+	if (std::any_of(m_Effects.begin(), m_Effects.end(), [&](const IPostProcessEffect* effect) { return effect && effect->GetName() == name; }))
+		return nullptr;
+
+	auto* effect = new PostProcessMaterialEffect(name, material);
+	effect->Initialize(m_Prefix);
+	effect->SetEnabled(true);
+	const auto toneMapping = std::find_if(m_Effects.begin(), m_Effects.end(),
+		[](const IPostProcessEffect* item) { return item && item->GetDisplayNameKey() == ToneMappingKey; });
+	m_Effects.insert(toneMapping, effect);
+	NotifySettingsChanged();
+	return effect;
+}
+
+bool PostProcessPipeline::RemoveEffect(IPostProcessEffect* effect)
+{
+	const auto it = std::find(m_Effects.begin(), m_Effects.end(), effect);
+	if (it == m_Effects.end() || !IsMaterialEffect(effect))
+		return false;
+	m_Effects.erase(it);
+	effect->Free();
+	delete effect;
+	NotifySettingsChanged();
+	return true;
+}
+
 #pragma region Save & Load
 archive::ArchiveResult PostProcessPipeline::WriteArchive(archive::IArchive& ar) const
 {
@@ -563,6 +608,15 @@ archive::ArchiveResult PostProcessPipeline::WriteArchive(archive::IArchive& ar) 
 
 			const auto activeRes = temporary.Write("Enabled", effect->IsEnabled());
 			if (!activeRes) return activeRes;
+
+			// 그래프 후처리 머티리얼은 읽을 때 다시 만들 수 있도록 경로를 남긴다.
+			if (IsMaterialEffect(effect))
+			{
+				const auto* materialEffect = static_cast<const PostProcessMaterialEffect*>(effect);
+				const auto material = materialEffect->GetMaterial();
+				const auto pathRes = temporary.Write("Material", Engine::Unicode::WideToUtf8(material ? material->GetPath() : wstring{}));
+				if (!pathRes) return pathRes;
+			}
 
 			// 2. 효과가 보유한 모든 파라미터 직렬화 (방안 B 덕분에 단일 제네릭 루프로 처리)
 			const auto& params = effect->GetParameters();
@@ -655,6 +709,18 @@ archive::ArchiveResult PostProcessPipeline::ReadArchive(const archive::IArchive&
 					break;
 				}
 			}
+
+			// 그래프 후처리 머티리얼은 남긴 경로로 다시 만든다. 머티리얼을 읽지 못하면 건너뛴다.
+			bool hasMaterial = false;
+			if (!matched && (readResult = temporary.HasField("Material", hasMaterial)) && hasMaterial)
+			{
+				std::string materialPath;
+				if (!(readResult = temporary.Read("Material", materialPath)))
+					return readResult;
+				matched = AddMaterialEffect(LoadPostProcessMaterial(Engine::Unicode::Utf8ToWide(materialPath)));
+			}
+			if (!readResult)
+				return readResult;
 
 			// 현재 지원하지 않는 효과는 기존 호환 정책에 따라 건너뛴다.
 			if (!matched)
@@ -795,6 +861,19 @@ archive::ArchiveResult PostProcessPipeline::ReadArchive(const archive::IArchive&
 	if (!result)
 		return result;
 
+	// 프리셋에 없는 그래프 후처리 머티리얼은 지운다(엔진 내장 효과만 현재 순서로 되살린다).
+	for (auto it = m_Effects.begin(); it != m_Effects.end();)
+	{
+		if (IsMaterialEffect(*it) && std::find(reorderedEffects.begin(), reorderedEffects.end(), *it) == reorderedEffects.end())
+		{
+			(*it)->Free();
+			delete *it;
+			it = m_Effects.erase(it);
+		}
+		else
+			++it;
+	}
+
 	// 파일에 없는 효과(예전 프리셋 뒤에 추가된 효과)는 현재 순서에서 뒤따르는 효과 앞에 둔다.
 	reorderedEffects = MergeEffectOrder(m_Effects, std::move(reorderedEffects));
 
@@ -840,6 +919,24 @@ bool PostProcessPipeline::LoadFromString(std::string_view inJson)
 }
 void PostProcessPipeline::CopySettingsFrom(const PostProcessPipeline& other)
 {
+	// 상대에 없는 그래프 후처리 머티리얼은 지우고, 상대에만 있는 것은 같은 머티리얼로 만든다.
+	for (auto it = m_Effects.begin(); it != m_Effects.end();)
+	{
+		const bool inOther = std::any_of(other.m_Effects.begin(), other.m_Effects.end(),
+			[&](const IPostProcessEffect* effect) { return effect && effect->GetName() == (*it)->GetName(); });
+		if (IsMaterialEffect(*it) && !inOther)
+		{
+			(*it)->Free();
+			delete *it;
+			it = m_Effects.erase(it);
+		}
+		else
+			++it;
+	}
+	for (const auto* otherEffect : other.m_Effects)
+		if (IsMaterialEffect(otherEffect))
+			(void)AddMaterialEffect(static_cast<const PostProcessMaterialEffect*>(otherEffect)->GetMaterial());
+
 	vector<IPostProcessEffect*> reorderedEffects;
 	for (const auto* otherEffect : other.m_Effects)
 	{

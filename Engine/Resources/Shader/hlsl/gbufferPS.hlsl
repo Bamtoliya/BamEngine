@@ -3,6 +3,7 @@
 #include "normalMapDecode.hlsli"
 #include "foliageCard.hlsli"
 #include "surfaceWetness.hlsli"
+#include "anisotropy.hlsli"
 #ifdef BAM_GBUFFER_PARALLAX
 #include "parallaxOcclusion.hlsli"
 #endif
@@ -28,6 +29,7 @@ struct PS_OUTPUT
 	float4 PBR : SV_TARGET2;
 	float4 Emission : SV_TARGET3;
 	float4 Position : SV_TARGET4;
+	float4 ShadingData : SV_TARGET5;
 };
 
 // ── 머티리얼 상수 버퍼 (Space 3, b0 / RHI Slot 2) ──
@@ -40,11 +42,13 @@ struct MaterialConstants
 	float4 baseColor;
 	float3 emissiveColor;
 	float  ao;
+	float3 shadingParams;
+	float  specularLevel;
 #ifdef BAM_GBUFFER_PARALLAX
-	float  ParallaxDepth; // offset 48; MaterialBufferLayout supplies a 64-byte buffer
+	float  ParallaxDepth; // offset 64; MaterialBufferLayout supplies an 80-byte buffer
 #endif
 #ifdef BAM_GBUFFER_COAST_BLEND
-	float  SandBlend; // offsets 48–64 in an 80-byte material buffer
+	float  SandBlend; // offsets 64–80 in a 96-byte material buffer
 	float  SandRoughness;
 	float  RockHeightInfluence;
 	float  MacroVariationStrength;
@@ -278,6 +282,10 @@ PS_OUTPUT main(PS_INPUT input, bool isFrontFace : SV_IsFrontFace)
 	output.PBR = float4(ApplySpecularAntiAliasing(roughness, worldNormal), metallic, cavity, ao);
 	output.Emission = float4(emission, 1.0f);
 	output.Position = float4(input.WorldPos, input.PickingId);
+	output.ShadingData = float4(gMaterial.shadingParams, gMaterial.specularLevel);
+	// 이방성(G12): 결 방향은 메시 접선. 법선 기준 틀의 회전각으로 RT5 g에 둔다.
+	if (shadingModel == SHADING_MODEL_ANISOTROPIC)
+		output.ShadingData.g = EncodeAnisotropyAngle(worldNormal, input.Tangent);
 
 	return output;
 }

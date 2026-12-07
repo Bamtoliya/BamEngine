@@ -22,6 +22,8 @@ struct MaterialConstants
     float4 baseColor;     // 얕은 물 틴트 (Shallow Water Tint)
     float3 emissiveColor; // 깊은 물 색상 (Deep Water Color)
     float ao;             // Depth Fade 거리 스케일 (Water Depth Falloff)
+    float3 shadingParams;
+    float specularLevel;
 };
 
 ConstantBuffer<MaterialConstants> gMaterial : register(b0, space3);

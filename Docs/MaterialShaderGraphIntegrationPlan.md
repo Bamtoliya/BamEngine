@@ -394,6 +394,11 @@ GraphPanel.TargetMaterial,"Target Material","대상 머티리얼","현재 그래
 | **G6** | DX12 재질별 샘플러 표 | 없음(G2·G3 노드별 샘플러 사용 전 권장) | 기존 샘플러 설정 기능 보장 |
 | **G7** | 테셀레이션 실험(DX12) | G1, G6 | 실험. 범용 기능 확정은 결과 후 |
 | **G8** | G-Buffer 재설계·확장 셰이딩 모델 | 별도 설계 문서 | 엔진 핵심 |
+| **G9** | 반투명 재질(IOR·두께·흡수·흐린 굴절) | 없음 | 엔진 제공(7.13) |
+| **G10** | 그래프 입력 노드·텍스처 종류(큐브·배열·3D) | 없음 | 엔진 제공(7.13) |
+| **G11** | 그래프 도메인(데칼·후처리) | G10 | 엔진 제공(7.13) |
+| **G12** | 이방성(RT5 16F, 법선 재배치 안 함) | G8 | 엔진 제공(7.13) |
+| **G13** | 셰이딩 모델 등록 확장 지점(HLSL 훅) | G8 | 확장 지점(7.13) |
 
 G0~G2가 최우선 묶음이다. G3·G6은 G0 이후 병행할 수 있다.
 
@@ -559,7 +564,151 @@ G0 등록 경로로 추가한다.
 
 클리어코트·이방성·시트·서브서피스 색·Specular Level·엔진/클라이언트가 읽는 커스텀 출력은 모두 G-Buffer 빈 채널이 필요하다. `MaterialConstants` 48바이트 고정과 그래프 파라미터 버퍼 오프셋(2026-12-06 Specular Level 보류 기록)도 함께 다룬다. 착수 시 별도 설계 문서를 만든다.
 
+- 설계 문서: [GBufferRedesignPlan.md](GBufferRedesignPlan.md). 2026-12-07 추천안으로 결정하고 0~3단계 코드 작성(미검증): 셰이딩 데이터 RT5(RGBA8, a = Specular Level, rgb = 모델별), `MaterialConstants` 64바이트(이전 오프셋 48 레이아웃은 그대로 기록), ClearCoat·Cloth 모델과 Subsurface 색, 그래프 핀 `specular`·`subsurfaceColor`·`clearCoat`·`clearCoatRoughness`·`sheenColor`. 이방성·커스텀 채널은 뒤로. 상세는 그 문서 7절.
+
 ### 7.12 범위 밖과 남은 확인
 
 - 범위 밖: 볼륨 출력(블렌더 Volume), 런타임(클라이언트)에서 그래프를 컴파일하는 기능, 셰이더 노드의 실행 중 DLL 교체.
 - 착수 전 확인: 플러그인이 에디터 레지스트리·셰이더 include 경로에 등록하는 실제 경로(G0), Vulkan·SDLGPU·Metal의 샘플러 바인딩 의미(G6), Vulkan 테셀레이션 지원 상태(G7).
+
+### 7.13 재질 표현 확장 계획 (G9~G13, 2026-12-07 작성, 2026-12-08 사용자 확인 완료)
+
+- 2026-12-08 사용자 확인(`Assets/Samples/ShaderGraphLab`): 빌드·전체 테스트 통과. G9 맑은·흐린 굴절(OIT 켠 상태 포함), G10 뷰 공간 법선·깊이 페이드, G11a 그래프 데칼, G11b 후처리 Warm, G12 이방성 하이라이트 방향, G13 프로젝트 모델 8(랩 툰) 통과. 확인 중 고친 것: 반투명·후처리 전용 노드 그래프를 다시 열면 거짓 컴파일 실패, 씬 뷰 예전 경로에 G9 피라미드 없음, OIT 합성이 알파 1 표면을 0.93으로 덮음(`ImplementationLog` 2026-12-08). 남은 미검증: OIT 반투명 판 겹침, 패키징된 클라이언트의 프로젝트 조명 셰이더, 첫 실행에서 프로젝트 셰이더 컴파일이 뷰포트 생성보다 늦는 제약.
+
+- 목적: 다양한 재질(차량 도장·천·피부·유리·액체·브러시드 메탈·스타일라이즈드)을 그래프로 만들 수 있게, 엔진만 할 수 있는 기능은 엔진이 제공하고 프로젝트마다 다른 것은 확장 지점으로 받는다.
+- 담당 구분 기준([EngineEditorClientGuidelines.md](EngineEditorClientGuidelines.md) 3·7절): 클라이언트가 엔진 수정 없이 할 수 없고 여러 프로젝트가 공통으로 쓰면 **엔진 제공**, 할 수 없지만 프로젝트마다 형태가 다르면 **엔진은 확장 지점·내용은 클라이언트**, 엔진 기능의 조합으로 되면 **클라이언트**.
+- 현재 근거(2026-12-07 코드 확인): 조명 패스는 `lightingPS` 하나가 셰이딩 모델을 고정 분기로 처리한다(클라이언트가 추가할 수 없음). `Subsurface`는 감싸기 조명과 투과 근사이고 산란 색이 `알베도 × (1, 0.55, 0.40)`로 고정이다. `glassPS` 굴절은 화면 UV를 법선 방향으로 `0.04 × (1 − 거칠기 × 0.5)`만큼 미는 근사이고 IOR·두께·흡수가 없다. 그래프 텍스처는 2D(`TextureSample`)만, 그래프 도메인은 `Surface`·`Terrain`만 있다. 표면 계산은 G0 노드 등록·G4a 커스텀 HLSL·G4c 서브그래프로 클라이언트가 이미 확장할 수 있다.
+
+| 단계 | 내용 | 담당 | 선행 |
+|---|---|---|---|
+| **G8** | G-Buffer·재질 상수, Specular Level, ClearCoat·Cloth, Subsurface 색, 셰이딩 모델 번호 예약 | 엔진 | — ([GBufferRedesignPlan.md](GBufferRedesignPlan.md)). 2026-12-07 1~3단계 구현, 빌드·전체 테스트 통과(화면 비교 미검증) |
+| **G9** | 반투명 재질: IOR·두께·흡수 색, 거칠기에 따른 흐린 굴절 | 엔진 | 없음(G8과 병행 가능). 2026-12-07 전 항목 코드 작성, 미검증(G9 절 진행 기록) |
+| **G10** | 그래프 입력 노드와 텍스처 종류: 카메라·오브젝트 정보, 장면 깊이·깊이 페이드, 벡터 변환, 큐브·배열·3D 텍스처 | 엔진 | 없음. 2026-12-07 전 항목 코드 작성, 미검증(G10 절 진행 기록) |
+| **G11** | 그래프 도메인: 데칼, 후처리 | 엔진 | G10(깊이 입력), 데칼은 G8 후 권장. 2026-12-07 데칼·후처리(효과 스택) 코드 작성, 미검증, 후처리 정식 UI 미착수 |
+| **G12** | 이방성(Anisotropic 모델 6) | 엔진 | G8. 2026-12-07 RT5 16F안(B)으로 코드 작성, 미검증(G12 절 진행 기록) |
+| **G13** | 셰이딩 모델 등록 확장 지점(툰·머리카락·눈 등 프로젝트 모델) | 엔진은 확장 지점, 모델은 클라이언트 | G8(번호 예약). 2026-12-07 A안(HLSL 훅)으로 코드 작성, 미검증(G13 절 진행 기록) |
+
+권장 순서: G8 1~2단계 → G10(작고 효과가 큼) → G8 3단계 → G9 → G11 → G12 → G13. 각 단계는 7.0의 공통 완료 규칙(기존 그래프의 생성 HLSL 불변, `ShaderGraphCheck` 보강, 로캘 CSV)을 따른다.
+
+#### G9. 반투명 재질
+
+- 작업:
+  1. 그래프 반투명 출력(`MaterialOutput`·`SurfaceOutput`)에 `ior`(기본 1.5), `thickness`(m, 기본 0 = 얇은 면), `absorptionColor`(기본 흰색) 핀. 반투명 생성기만 읽는다.
+  2. 굴절 오프셋을 `(1 − 1/ior) × thickness`와 화면 투영으로 계산하고, 흡수는 Beer 법칙 `exp(−(1 − absorptionColor) × thickness × k)`로 장면 색에 곱한다. `glassPS`도 같은 함수(공용 hlsli)를 쓴다.
+  3. 흐린 굴절: 반투명 패스 전 장면 색 복사본에 밉 체인을 만들고 거칠기로 밉을 고른다(렌더 파이프라인 작업).
+- 완료 기준: 기본값(IOR 1.5·두께 0·흰 흡수)에서 지금 화면과 같다. 두께가 늘면 굴절·색이 짙어지고, 거칠기 0→1에서 굴절이 흐려진다. 반투명 패스 GPU 시간을 전후로 기록한다.
+- 확인 필요: 장면 색 복사본의 현재 형식·밉 유무, OIT 경로와 굴절의 관계.
+- 진행 기록(2026-12-07, 1~3번 코드 작성·미검증):
+  - 확인 결과: 장면 색 복사본은 프로필 반투명 패스의 `<패스>_SceneColorCopy`(`R16G16B16A16_FLOAT`, 밉 1단, `prePassCopy`로 반투명 패스 직전 1회 복사)이고 `t0, space3`(slot 16)에 묶인다. OIT를 켜면 누적 패스가 같은 복사본·G-Buffer 입력을 받으므로 그래프 굴절은 두 경로에서 같은 배경을 읽는다(OIT는 가중 평균이라 겹친 투과 표면의 순서는 근사). 일반 경로의 다층 굴절 재복사(`Renderer::RefractsSceneColor`)는 셰이더 키 이름(glass·water·wave·ocean)으로만 켜지므로, 그래프 투과 표면 뒤의 다른 반투명은 굴절 배경에 없다(OIT는 재복사가 없다). RHI는 밉 단위 렌더 타깃(RTV)이 없지만 SRV는 전체 밉을 노출하고, Compute UAV는 밉 단위로 묶을 수 있다(`BindComputeStorageTexture(texture, slot, mip)`).
+  - 1번: `MaterialOutput`·`SurfaceOutput`에 `ior`(1.5)·`thickness`(m, 0)·`absorptionColor`(흰색) 핀. ForwardTransparent 생성기만 읽으며 **`thickness`를 연결한 그래프만** 투과 코드를 만든다(연결 없는 그래프의 생성 HLSL 불변, `ior`·`absorptionColor`는 연결이 없으면 1.5·흰색).
+  - 2번: `transmission.hlsli`의 `RefractedScreenUV`(굴절 광선 `refract(-V, N, 1/ior)`을 두께만큼 진행한 점을 `ViewProjection`으로 투영. ior 1·두께 0이면 오프셋 0, 전반사면 굴절 없음)와 `BeerTransmittance`(`exp(-(1 − c) × 두께 × 100)`, k = 100/m이라 `absorptionColor`는 1cm 기준 색). 투과 표면은 `lerp(굴절·흡수한 배경, 조명한 표면색, alpha)`를 알파 1로 내고, 알파 0 픽셀을 버리지 않는다. 화면 밖 굴절 UV는 원래 화면 UV로 되돌린다.
+  - `glassPS`는 바꾸지 않았다: 두께 매개변수가 없어 공용 함수를 써도 기본값(두께 0)에서 굴절이 사라지므로 화면이 바뀐다. 손 셰이더 유리를 옮기려면 재질 매개변수 추가가 필요하다(후속).
+  - 3번 방향 결정(사용자, A'안 "진짜 밉 체인"): 위 확인으로 RHI 변경 없이 기존 밉 단위 UAV를 쓴다. 장면 색 복사본 자체에 밉을 붙이면 한 리소스를 SRV(원본 밉)와 UAV(작은 밉)로 동시에 써야 해 서브리소스 단위 상태 추적이 필요하므로, 별도 피라미드 텍스처를 둔다.
+  - 3번 구현: 프로필 반투명 패스마다 `<패스>_SceneColorMips`(장면 1/2 크기, 한 변 최소 8, `R16G16B16A16_FLOAT`, 밉 4단, Sampler·ComputeReadWrite, DX12·Compute 지원 시만). `RenderPassDesc::prePassCopyMipsRT`가 있으면 `Renderer`가 색 복사 직후(첫 복사·다층 굴절 재복사·OIT 누적 패스 모두) `sceneColorMipsCS`를 한 번 Dispatch해 밉 0~3(원본의 1/2~1/16)을 2×2 평균으로 만든다(그룹당 밉 0의 16×16, groupshared로 밉 2·3). 반투명 패스와 OIT 누적 패스는 피라미드를 `t18, space3`에 묶는다.
+  - 생성 PS(`thickness` 연결 시만): `SampleSceneColorRough(uv, screenUV, roughness)` — `lod = saturate(roughness) × 밉 수`, 0~1은 원본과 피라미드 밉 0을 섞고 그 위는 피라미드를 3선형으로 읽는다. 거칠기는 `roughness` 핀(미연결이면 `gMaterial.roughness`). 피라미드가 없으면(null SRV, 밉 수 < 2) 원본만 쓴다.
+  - 제약: 박스 필터 체인이라 HDRP 색 피라미드(가우시안)보다 거친 밉에서 블록이 보일 수 있다. 가장 흐린 단계는 1/16 해상도까지다. 피라미드 생성은 반투명 패스마다(OIT 켜면 누적 패스에서 한 번 더) 실행되며 투과 그래프가 없어도 돈다(비용 측정 필요). 셰이더 바이너리가 없으면 한 번 로그를 남기고 끈다.
+
+#### G10. 그래프 입력 노드와 텍스처 종류
+
+- 작업:
+  1. 엔진 데이터가 이미 셰이더에 있는 노드(G0 라이브러리 노드로 추가): `CameraPosition`(`commonData.CameraPos`), `ObjectPosition`(인스턴스 `WorldMatrix`의 이동 성분). 픽셀 단계에서 인스턴스를 읽으려면 VS→PS 전달 값이 필요한지 확인한다.
+  2. `TransformVector`(로컬·월드·뷰 사이 방향·위치 변환).
+  3. `SceneDepth`·`DepthFade`: 반투명 생성기에서만 허용(불투명 G-Buffer 패스는 자기 깊이를 읽을 수 없다). 기존 `forwardParticlePS`·물 셰이더의 깊이 페이드 방식을 공용 함수로 옮겨 재사용한다.
+  4. `ObjectBounds`: 인스턴스 데이터에 경계가 없다(`InstanceData` = `WorldMatrix`·`PickingData`·`CustomData`). 추가할지, 머티리얼 매개변수로 받을지 결정한다.
+  5. 텍스처 종류: `TextureSampleCube`·`TextureSampleArray`·`TextureSample3D`. 컴파일러의 슬롯 선언·`CollectTextureDescriptors`, 머티리얼 텍스처 바인딩, RHI SRV 차원을 함께 바꾼다.
+- 완료 기준: 각 노드의 생성 HLSL 검사, 큐브맵 반사·텍스처 배열 레이어 선택·3D 노이즈 예시 그래프의 화면 확인. 반투명이 아닌 도메인에서 `SceneDepth`는 컴파일 오류(로캘 메시지).
+- 진행 기록(2026-12-07, 코드 작성·미검증):
+  - 저장소 노드: `Shader.CameraPosition`(`commonData.CameraPos`), `Shader.TransformVector`(space 0 월드→뷰, 1 뷰→월드, `isPosition`이면 이동 포함. 로컬 공간은 인스턴스 행렬이 픽셀 단계에 없어 뺐다), `Shader.TextureSampleCube`(방향 미연결이면 카메라 반사 벡터), `Shader.TextureSample3D`(uvw 미연결이면 월드 위치).
+  - 컴파일러 특수 노드: `Shader.ObjectPosition`은 정점 단계 전용(인스턴스 행렬 이동 성분, 픽셀·지형에서는 `GRAPH_ERROR_SHADER_NODE_VERTEX_ONLY`). `Shader.SceneDepth`·`Shader.DepthFade`는 ForwardTransparent 픽셀 전용이며 패스 텍스처 G-Buffer 위치(`t4, space3`)를 읽는다(하늘 = 1e6 m). 기존 `forwardParticlePS`의 깊이 페이드 코드는 손 셰이더라 옮기지 않았다.
+  - 텍스처 종류: `ShaderNodeDefinition::TextureType`으로 슬롯 선언 형식을 정한다. 큐브·3D·배열은 슬롯 1~7, 같은 슬롯에 다른 종류를 섞으면 `GRAPH_ERROR_SHADER_TEXTURE_SLOT_TYPE_CONFLICT`. 자산은 DDS(큐브·볼륨·DX10 헤더 2D 배열)로 읽는다.
+  - `Shader.TextureSampleArray`(uv, layer): DDS 로더가 DX10 헤더의 큐브가 아닌 `arraySize > 1`을 `Texture2DArray`로 읽고, 텍스처 헤더 검사·D3D12 업로드(슬라이스별 전체 업로드, 부분 업로드 불가)·바인딩 SRV(`TEXTURE2DARRAY`)가 이를 받는다. 6장 배열이 큐브로 잘못 보이던 바인딩 판정도 고쳤다. Vulkan·SDLGPU 경로는 바꾸지 않았다(그래프 셰이더는 D3D12 전용).
+  - `Shader.ObjectBounds`(4번 결정, 2026-12-07): 상용 엔진(Unreal 프리미티브 데이터, Unity `UnityPerDraw`)처럼 드로우 단위 데이터로 둔다. 렌더러가 정적 메시 드로우(CPU 인스턴스 `flushBatch`·GPU Driven)마다 메시 로컬 경계 32바이트를 `b0, space2`에 묶는다(스키닝 메시 제외). 출력 `localMin`·`localMax`·`localSize`는 정점·픽셀 모두, `worldCenter`·`worldExtents`(인스턴스 월드 행렬로 변환, 반크기는 `abs(3x3) × 로컬 반크기`)는 정점 전용. 지형(이 슬롯을 지형 상수로 씀)과 데칼(G11)은 `GRAPH_ERROR_SHADER_NODE_DOMAIN_UNSUPPORTED`. 인스턴스 데이터(96바이트)는 바꾸지 않았다.
+  - 빈 큐브·3D·배열 슬롯에는 지금처럼 2D null SRV가 묶이며, 셰이더가 bound 플래그로 샘플을 건너뛰므로 읽지는 않는다.
+
+#### G11. 그래프 도메인: 데칼·후처리
+
+- 데칼: `EMaterialDomain::Decal`. 그래프가 `decalPS`의 RT0~2(알베도·법선·PBR과 각 블렌드 알파)를 만든다. 데칼 투영 UV·페이드·법선 사전 복사본은 엔진 공용 코드로 두고 그래프는 표면 값만 낸다. RT5 셰이딩 데이터는 쓰지 않는다(G8 결정).
+- 후처리: 렌더 파이프라인 프로필의 후처리 패스에서 그래프 PS를 쓴다. 입력은 장면 색·깊이·G-Buffer(읽기 전용)이다. → 2026-12-07 결정으로 `PostProcessPipeline` 효과 스택에 넣는다(아래 G11b 진행 기록).
+- 완료 기준: 그래프 데칼이 기존 데칼과 같은 블렌드·페이드 동작, 후처리 그래프가 프로필에 넣고 빼는 것으로 켜고 꺼진다.
+- 진행 기록(2026-12-07, G11a 데칼 코드 작성·미검증):
+  - `EMaterialDomain::Decal`(저장값 2). `DecalComponent::Material`(ALLOW_MISSING)에 데칼 도메인 머티리얼을 넣으면 데칼 패스가 같은 `decalVS`·블렌드(RGB 쓰기, 안쪽 면)로 머티리얼의 Geometry 픽셀 셰이더를 쓴다. 도메인이 다르거나 셰이더가 없으면 기존 텍스처 경로로 그린다. 컴포넌트의 색 틴트·불투명도·수명 페이드는 계속 곱하고, 텍스처·법선·표면 값은 쓰지 않는다.
+  - 투영·페이드·접선 틀은 `decalProjection.hlsli`(`ProjectDecalPixel`, `DecalTangentToWorld`)로 옮겨 `decalPS`와 생성 PS가 같이 쓴다(`decalPS` 결과 불변이 목표).
+  - `ShaderGraphCompiler::GenerateDecalMaterialHlsl`: MaterialOutput·SurfaceOutput의 `baseColor`(a = 불투명도), `normal`(데칼 접선 공간), `roughness`·`metallic`·`cavity`, `opacityMask`. 연결한 출력의 타깃만 섞는다(RT0 색, RT1 법선, RT2 PBR. 연결이 없으면 알파 0). 그래프의 TexCoord0·1은 데칼 UV, WorldPosition·법선은 G-Buffer 표면이다. 인스턴스 값(InstanceCustomData·ObjectBounds)과 정점 전용·반투명 전용 노드는 오류다. 에미시브·RT5는 쓰지 않는다.
+  - 에디터: 데칼 도메인은 지형처럼 엔진 정점 셰이더(`decalVS`)를 쓰고 Geometry 패스만 허용한다. 출력 미리보기는 끈다. 메시에 붙은 데칼 머티리얼은 `Renderer::PrepareMeshPipelineDesc`가 거부해 그리지 않는다.
+  - 제약: 그래프 텍스처 샘플은 데칼 텍스처 경로의 기울기 자르기(`MAX_UV_GRADIENT`)를 받지 않아 깊이가 끊기는 가장자리에서 밉이 튈 수 있다. 머티리얼 미리보기 구는 데칼을 그리지 않는다.
+- 진행 기록(2026-12-07, G11b 후처리 코드 작성·미검증):
+  - 방향 결정(사용자, B안): 렌더 파이프라인 프로필의 후처리 패스(프로필 UI 없음, "종류당 한 패스", ScenePostProcess가 마지막) 대신 기존 `PostProcessPipeline` 효과 스택에 `PostProcessMaterialEffect`로 넣는다. 완료 기준의 "프로필에 넣고 빼기"는 "스택에 넣고 빼기·켜고 끄기"로 바꿔 읽는다.
+  - `EMaterialDomain::PostProcess`(저장값 3). 주 패스는 PostProcess여야 하며, 다른 도메인의 PostProcess 패스는 그래프로 만들지 않는다(`MaterialEditor.PostProcessNeedsPass`). 정점 셰이더는 엔진 `FullscreenQuadVS`. 메시에 붙으면 `Renderer::PrepareMeshPipelineDesc`가 거부한다.
+  - `ShaderGraphCompiler::GeneratePostProcessMaterialHlsl`: 출력 = `ColorOutput.color` 또는 `MaterialOutput.baseColor`의 rgb(음수는 0, a = 1). 연결이 없으면 장면 색 그대로. 입력은 장면 색(`t0, space3`), G-Buffer 위치(`t1`)·법선(`t2, space3`)으로 채운 `WorldPosition`·`Normal`, 화면 UV(`TexCoord0·1`). `SceneColor`·`ScreenUV`·`SceneDepth`를 쓸 수 있고, 인스턴스 값(InstanceCustomData·ObjectBounds)·정점 전용·`DepthFade`(그릴 표면이 없다)는 오류다. 장면 색·깊이 HLSL 헬퍼는 반투명 생성기와 `SceneSamplingHlsl`로 공유한다.
+  - 실행: 그래프 후처리 머티리얼 효과는 `WritesHdr()`(톤매핑 전 HDR 타깃 R16G16B16A16)이고, 재질 상수·텍스처를 `MaterialInterface::Bind(2)`로 묶는다(기존 손 셰이더 머티리얼 효과의 원시 매개변수 버퍼 경로는 그대로). 장면 입력이 없는 프레임은 위치·법선에 null SRV를 묶어 하늘(0)로 읽는다. 에디터가 그래프를 다시 컴파일해 PS가 바뀌면 다음 제출에서 파이프라인을 다시 만든다.
+  - 스택: `PostProcessPipeline::AddMaterialEffect`(톤매핑 앞에 켜서 삽입, 같은 머티리얼 중복·다른 도메인 거부), `RemoveEffect`(추가한 머티리얼 효과만), `IsMaterialEffect`. 효과 이름 = `Material:` + 머티리얼 경로. 프리셋(`WriteArchive`)에 `Material` 경로를 남기고 `ReadArchive`가 다시 만들며, 프리셋에 없는 머티리얼 효과는 지운다. `CopySettingsFrom`도 머티리얼 효과를 맞춘다. 순서·켜기·매개변수는 내장 효과와 같은 경로로 저장된다.
+  - 임시 최소 UI: 후처리 패널 효과 목록에 콘텐츠 브라우저의 후처리 도메인 머티리얼을 끌어 놓으면 추가, 인스펙터의 `제거`(Danger) 버튼으로 삭제.
+  - 제약: 그래프 후처리는 톤매핑 앞(HDR) 한 위치만 지원한다. 톤매핑 뒤(LDR)·FXAA 뒤에 두면 HDR 타깃에 쓰므로 톤매핑 상태가 꺼져 FXAA가 빠진다. 장면 깊이는 G-Buffer 위치 기반이라 반투명·파티클은 깊이에 없다. 머티리얼 미리보기 구는 그리지 않는다.
+  - 정식 UI 계획(후속 작업, 미착수):
+    1. 효과 목록 하단에 `[+ 머티리얼 효과]` 버튼과 `AssetPathPicker`(후처리 도메인 머티리얼만 `Accepts`) 팝업을 둔다. 끌어 놓기는 유지하되 목록 전체에 드롭 강조 테두리를 그린다(19절 패턴).
+    2. 목록 행: 머티리얼 효과는 이름 열에 머티리얼 아이콘과 파일 이름(전체 경로는 툴팁), 우클릭 컨텍스트 메뉴에 `머티리얼 열기`(더블클릭과 같음)·`제거`·`복제`. 제거는 단축키 `Delete`를 ShortcutManager 액션(문맥: 후처리 패널)으로 등록한다.
+    3. 삽입 위치: 효과마다 `톤매핑 전(HDR)`·`톤매핑 후(LDR)` 위치 속성을 두고, LDR이면 R8 파이프라인·FXAA 전으로 실행한다. 지금은 순서로만 정해져 톤매핑 뒤로 옮기면 FXAA가 빠지는 문제가 있다(위 제약). `PostProcessMaterialEffect::WritesHdr`가 위치 속성을 읽도록 바꾸고 아카이브에 저장한다.
+    4. 매개변수: 그래프 머티리얼의 노출 매개변수를 인스펙터 행으로 그린다(지금도 `GetParameters` 경로로 보이지만, 텍스처 매개변수와 매개변수 그룹·정렬 메타데이터는 안 보인다). 머티리얼 자산 값과 스택 효과 값이 같은 객체를 공유하므로, 효과별 값을 원하면 머티리얼 인스턴스를 만들어 넣는다.
+    5. 누락 머티리얼: 프리셋 경로가 없으면 지금은 건너뛰어 다음 저장 때 사라진다. 정식 UI에서는 빨간 "없음" 행으로 남기고 경로 재지정을 받는다.
+    6. 검증: `EditorUXTestGuidelines.md`의 정적·헤드리스·실환경 항목(추가·제거·순서·저장·되살리기, 중복·다른 도메인 드롭 경고)을 만든다.
+
+#### G12. 이방성과 법선 재배치
+
+> 2026-12-07 사용자 결정: 아래 원안(팔면체 법선) 대신 **B안 — `_Normal`은 그대로, RT5 `_ShadingData`를 RGBA8 → RGBA16F**로 진행했다. 원안은 법선 읽는 곳 약 20곳 수정과 겹치는 데칼 법선 블렌드 손실이 있고, B안은 +4바이트/픽셀(40→44, 1920×1080 약 8.3MB)만 든다. 아래 원안은 기록으로 남긴다.
+
+- (원안) `_Normal`을 팔면체 법선(RG) + 법선 둘레 접선 회전각(B, 16비트) + 셰이딩 데이터(A)로 바꾸고, 이방성 세기는 `_ShadingData`에 둔다(Anisotropic 모델).
+- 법선을 읽는 셰이더(AO·RT 그림자 2·RT 반사·외곽선·조명)를 공용 디코드 함수로 바꾼다. 데칼의 법선 알파 블렌드는 팔면체 값을 직접 섞을 수 없으므로 디코드→블렌드→인코드로 바꾼다.
+- 완료 기준: 이방성 없는 재질의 화면 불변(법선 정밀도 비교), 브러시드 메탈 비교 장면, 데칼 법선 블렌드 결과 불변.
+
+**G12 진행 기록 (2026-12-07, B안, 코드 작성·미검증)**
+
+- 형식: RT5 `R16G16B16A16_FLOAT`(`DeferredProfilePasses.cpp`, 에디터 `ViewportDeferredPipeline.cpp`). RGBA8이 저장 때 하던 0~1 고정은 `lightingPS`가 읽을 때 한다(이방성 r만 부호 유지). RT5를 읽는 곳은 `lightingPS`뿐이다.
+- 모델: `EShadingModel::Anisotropic = 6` / `SHADING_MODEL_ANISOTROPIC`. RT5 r = 세기(-1~1, 양수면 접선 방향으로 하이라이트가 늘어남), g = 접선 회전각(바퀴 수 0~1), b = 0, a = Specular Level.
+- 회전각: `anisotropy.hlsli`의 `BuildNormalBasis`(법선만으로 정하는 정규직교 틀, Duff 2017)에 대한 각. G-Buffer에 접선을 따로 두지 않는다. 16F 0~1의 간격은 최대 2^-11바퀴(약 0.18°)다.
+- 조명: `CalcLight`에 기본값 인수 `anisotropy`·`anisotropyTangent` 추가, 0이 아니면 분포만 이방성 GGX(Burley 2012, α_t = α(1+k), α_b = α(1-k)). 가시성은 등방 Smith를 그대로 쓴다(근사). 환경광은 굽은 법선(Filament)으로 반사 방향을 바꾼다(`specularNormal`, 프리필터·하늘 반구 세 곳). 다른 모델은 세기 0이라 `specularNormal == normal`이다.
+- 쓰는 쪽: `gbufferPS`는 메시 접선, 생성기는 `anisotropyDirection` 핀(접선 공간, 미연결이면 메시 접선)을 `EncodeAnisotropyAngle`로 RT5 g에 쓴다. 재질 매개변수 `Anisotropy`(기본 0). 그래프 `MaterialOutput`·`SurfaceOutput`에 `anisotropy`·`anisotropyDirection` 핀.
+- 검사: `ShaderGraphCheck`(미연결·연결 핀 생성 HLSL), `MaterialFeatureFlagsCheck`(모델 6 번호 일치).
+- 제약: 툰·스프라이트·지형·데칼은 모델 6을 쓰지 않는다. RT 반사 히트 셰이딩·프로브 GI·반투명은 이방성을 모른다(등방으로 그림). 접선이 없는 메시는 회전각 0(법선 기준 틀의 t축)이 된다.
+- 보완(2026-12-07, G13 작업 중): 재질 에디터 셰이딩 모델 콤보에 Anisotropic이 빠져 있어 추가했다.
+- 미검증: 빌드·테스트, 브러시드 메탈 비교 장면, 이방성 없는 장면 화면 불변(RT5 16F로 Specular Level 0.5가 RGBA8의 0.502 대신 정확히 0.5가 되어 F0가 0.4% 낮아진다), GPU 시간·메모리 전후.
+
+#### G13. 셰이딩 모델 등록 확장 지점
+
+- 목표: 플러그인·프로젝트가 엔진 소스 수정 없이 셰이딩 모델(번호 8~15)과 조명 함수 HLSL을 등록한다. 툰 변형(MToon류)·머리카락·눈·잎 투과는 이 경로로 만든다.
+- 구성(안): 등록 정보 = 번호·이름 키·직접광 함수·환경광 함수 HLSL include. 조명 셰이더를 등록된 모델 분기로 다시 생성·컴파일한다. `_ShadingData` rgb의 해석은 모델이 정한다.
+- 제약: 반투명·레이트레이싱 반사 히트 셰이딩은 등록 모델을 모르면 DefaultLit로 그린다(차이를 문서화). 셰이더 재생성 시점(빌드·에디터 시작)과 플러그인 해제 시 처리가 필요하다.
+- 착수 조건: G8 완료와 실제 프로젝트 모델 요구(예: 아바타 툰·머리카락). 그전에는 G8의 번호 예약만 한다.
+
+**G13 진행 기록 (2026-12-07, A안, 코드 작성·미검증)**
+
+- 결정(사용자): 위 "구성(안)"의 C++ 등록 + 조명 셰이더 런타임 생성(B안) 대신 **HLSL 훅(A안)**. B안은 패키징된 클라이언트에도 런타임 dxc·컴파일 캐시가 필요하고 플러그인 로드·해제 시 재생성이 필요하다. A안은 기존 프로젝트 셰이더 컴파일(에디터 시작 시 `Project://Shader/hlsl` → `Project://Shader/bin`)과 `.cso` 패키징을 그대로 쓴다. 실제 프로젝트 모델 요구는 아직 없다(착수 조건 미충족을 알고 진행).
+- 프로젝트가 만드는 파일:
+  ```hlsl
+  // Project://Shader/hlsl/projectLightingPS.hlsl
+  #define BAM_PROJECT_SHADING_MODELS "projectShadingModels.hlsli"
+  #include "lightingPS.hlsl"
+
+  // Project://Shader/hlsl/projectShadingModels.hlsli (번호 8~15만 호출된다)
+  float3 ProjectDirectLight(uint model, ProjectShadingInput s, Light light, float shadowFactor);
+  void ProjectAmbientLight(uint model, ProjectShadingInput s, inout float3 diffuseIBL, inout float3 specularIBL);
+  ```
+  예시: 엔진 `shadingModelExample.hlsli`(모델 8 = 감싸는 확산광). 엔진 빌드가 `shadingModelExamplePS.hlsl`로 훅을 컴파일 검사한다(패키징 제외).
+- `lightingPS`: 매크로가 있을 때만 `ProjectShadingInput`(위치·법선·시선·알베도·거칠기·금속성·F0·RT5 원본·픽셀 위치)을 채우고, 직접광 분기와 환경광(ClearCoat 처리 뒤, 그림자 바닥값·프로브 GI·RT 반사 앞)에서 프로젝트 함수를 부른다. 매크로가 없으면 8~15는 지금처럼 DefaultLit다. `SHADING_MODEL_PROJECT_FIRST = 8`.
+- 엔진: `GetLightingPixelShader()`(`DeferredProfileShaders`)가 `Project://Shader/bin/<dxil|spirv|wgsl>/projectLightingPS.*`가 있으면 그것을(키 = 핫 리로드와 같은 `Project://Shader/hlsl/projectLightingPS.hlsl`), 없으면 `LightingPS`를 준다. `DeferredSceneRenderer`·`ThumbnailRenderer`가 쓴다.
+- 재질: `EShadingModel::Project8`~`Project15`, 플래그 기록 범위를 15까지. 재질 상수 `shadingParams` 기본값은 0이고 해석은 모델이 정한다. 재질 에디터 셰이딩 모델 콤보에 Anisotropic(G12 누락 보완)과 "프로젝트 모델 8~15"를 추가했다(7은 고를 수 없음). 로캘 `MaterialEditor.ShadingAnisotropic`·`ShadingProject`.
+- 검사: `MaterialFeatureFlagsCheck`(`SHADING_MODEL_PROJECT_FIRST` ↔ `Project8`), 빌드 시 `shadingModelExamplePS` 컴파일.
+- 제약:
+  - 모델 이름은 "프로젝트 모델 N"으로만 보인다(이름 등록 없음).
+  - 반투명·RT 반사 히트·프로브 GI는 프로젝트 모델을 모른다(DefaultLit).
+  - 그래프 생성기의 RT5 rgb는 프로젝트 모델이면 재질 상수(`gMaterial.shadingParams`)를 그대로 쓴다. 모델별 그래프 핀은 없다.
+  - 조명 PS 선택은 조명 파이프라인을 만들 때 한 번이다. 프로젝트 조명 셰이더를 고치거나 처음 만든 뒤에는 에디터를 다시 시작해야 한다(핫 리로드가 파이프라인을 다시 만들지 않음). 에디터 시작 시 프로젝트 셰이더 컴파일이 조명 파이프라인 생성보다 늦으면 첫 실행은 엔진 `LightingPS`를 쓴다(순서 미확인).
+  - `lightingPS` 내부 함수(`CalcLight`, `GetLightIncidence` 등)를 프로젝트가 직접 부를 수 있지만 안정된 API로 보장하지 않는다.
+- 재질 매개변수 `ShadingParams`(float3): 프로젝트 모델(8~15)이면 RT5 rgb에 그대로 쓴다(2026-12-07 랩 작업 중 추가. 없으면 프로젝트 모델 재질이 RT5 값을 정할 방법이 없었다).
+- 확인 랩: `Assets/Samples/ShaderGraphLab`(G9~G13, 생성 스크립트 `Tools/Scripts/generate_shader_graph_lab.py`, 확인 절차는 랩의 `README.md`).
+- 2026-12-08 확인 완료(7.13 머리 참고).
+- 미검증: 빌드(예시 셰이더 포함)·테스트, 프로젝트 조명 셰이더가 있을 때 에디터·패키징된 클라이언트에서 모델 8 렌더링, 패키징에 `projectLightingPS.cso` 포함 여부.
+
+#### 클라이언트(프로젝트) 범위와 엔진 예시
+
+- 클라이언트: 개별 재질(차량 도장·벨벳·피부 프리셋·젖은 자국·녹), 재질 라이브러리(서브그래프 묶음), 프로젝트 노드(G0), 커스텀 채널을 읽는 게임 전용 렌더 패스(G8 3.3), 등록 셰이딩 모델(G13).
+- 엔진: 위 재질을 내장하지 않는다. 각 단계 완료 검증용 예시 재질만 엔진 예제로 둔다(G8: 도장·천·피부, G9: 색유리·액체, G10: 큐브맵 반사, G11: 데칼, G12: 브러시드 메탈).

@@ -30,6 +30,12 @@ public:
 	// 켜진 효과 중 반투명 깊이를 읽는 것이 있는가. 장면을 그리기 전에 부르며, 켜고 끈 직후 한 프레임은 이전 설정을 따른다.
 	bool UsesTranslucentDepth() const;
 	void AddEffect(IPostProcessEffect* effect);
+	// 셰이더 그래프 후처리 머티리얼(도메인 PostProcess)을 톤매핑 앞에 켜서 넣는다. 같은 머티리얼이 이미 있거나 도메인이 다르면 nullptr.
+	// 효과 이름은 "Material:" + 머티리얼 경로이며 프리셋(WriteArchive)에 경로를 함께 남긴다.
+	IPostProcessEffect* AddMaterialEffect(const ResourceHandle<MaterialInterface>& material);
+	// AddMaterialEffect로 넣은 효과만 지운다(엔진 내장 효과는 false).
+	bool RemoveEffect(IPostProcessEffect* effect);
+	static bool IsMaterialEffect(const IPostProcessEffect* effect);
 	// 모든 효과의 이전 프레임 값을 버린다(자동 노출 등).
 	void ResetHistory();
 	// 이번 프레임에 그릴 씬. 이전 프레임과 다른 씬이면 ResetHistory를 호출한다.

@@ -138,12 +138,13 @@ private:
 	// 타깃 목록은 기존 구성에서는 고정 슬롯 순서, 프로필 구성에서는 생성 순서를 따른다.
 	std::vector<std::wstring> m_OwnedRTNames;
 	Engine::DeferredProfilePasses m_ProfilePasses;
-	std::array<std::wstring, 6> m_LightingInputs;
+	std::array<std::wstring, 7> m_LightingInputs;
 	std::wstring m_ShadowDepthName;
 	std::wstring m_PointShadowDepthName;
 	std::wstring m_DepthName;
 	std::wstring m_LightingColorName;
 	std::wstring m_SceneColorCopyName;
+	std::wstring m_SceneColorMipsName; // 흐린 굴절(G9) 피라미드, 예전 경로 전용(프로필 경로는 DeferredProfilePasses가 만든다)
 
 	// 렌더패스 ID
 	Engine::RenderPassID m_ShadowPassID = Engine::INVALID_PASS_ID;

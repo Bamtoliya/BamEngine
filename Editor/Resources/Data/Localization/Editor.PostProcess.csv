@@ -54,3 +54,6 @@ PostProcess,Unsupported,Unsupported,미지원
 PostProcess,Value,Value,값
 PostProcess,Viewport,Viewport,뷰포트
 PostProcess,Vignette,Vignette,비네팅
+PostProcess,MaterialDropHint,Drop a Post Process domain material here to add it before tone mapping.,후처리 도메인 머티리얼을 여기에 놓으면 톤매핑 앞에 추가합니다.
+PostProcess,MaterialEffectRejected,Only Post Process domain materials that are not already in the stack can be added.,스택에 없는 후처리 도메인 머티리얼만 추가할 수 있습니다.
+PostProcess,RemoveMaterialEffect,Remove,제거

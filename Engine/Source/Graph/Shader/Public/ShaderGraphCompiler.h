@@ -64,6 +64,18 @@ namespace Engine
 		[[nodiscard]] static GraphDiagnostic GenerateTerrainMaterialHlsl(
 			const Graph& graph, const GraphRegistry& registry, std::string& outSource);
 
+		// PostProcess 도메인 픽셀 셰이더(G11b). 정점 셰이더는 엔진 FullscreenQuadVS. 후처리 스택의 톤매핑 전(HDR) 효과로 쓰인다.
+		// 출력 = ColorOutput.color 또는 MaterialOutput.baseColor의 rgb(연결이 없으면 장면 색 그대로). 입력: 장면 색(t0), G-Buffer 위치(t1)·법선(t2, space3).
+		// Scene Color·Screen UV·Scene Depth를 쓸 수 있고, 인스턴스 값·정점 전용·Depth Fade는 오류다.
+		[[nodiscard]] static GraphDiagnostic GeneratePostProcessMaterialHlsl(
+			const Graph& graph, const GraphRegistry& registry, std::string& outSource);
+
+		// Decal 도메인 픽셀 셰이더(G11). 정점 셰이더는 엔진 decalVS, 투영·페이드·접선 틀은 decalProjection.hlsli가 맡고
+		// 그래프는 표면 값만 낸다. RT0~2(색·법선·PBR)는 각 출력 핀이 연결됐을 때만 섞고(알파 0이면 그대로), RT5는 쓰지 않는다.
+		// 불투명도 = baseColor.a(연결 시) × opacityMask(연결 시) × 데칼 컴포넌트 색 알파·불투명도·페이드.
+		[[nodiscard]] static GraphDiagnostic GenerateDecalMaterialHlsl(
+			const Graph& graph, const GraphRegistry& registry, std::string& outSource);
+
 		// 기본 지형 그래프: terrainPS.hlsl과 같은 결과(칠한 레이어 합성, 경사 0.55~0.78에서 레이어 1로 전환하는 절벽,
 		// 거칠기 0.85→0.65, 금속성 0, 캐비티 0.5, AO 1)를 노드로 만든다. 지형 도메인 머티리얼의 새 그래프 시작점이다.
 		[[nodiscard]] static GraphDiagnostic BuildDefaultTerrainGraph(const GraphRegistry& registry, Graph& outGraph);
