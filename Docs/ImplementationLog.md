@@ -2,6 +2,12 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-07] G-Buffer 재설계 조사·설계 초안 (셰이더 그래프 G8)
+
+- **조사:** G-Buffer 5개 타깃(36바이트/픽셀)의 채널 사용, 쓰는 PS 7곳과 읽는 셰이더·C++ 경로, 셰이딩 모델 비트(4비트 중 0~3 사용), `MaterialConstants` 48바이트와 그래프 매개변수 오프셋이 머티리얼 파일에 저장된다는 점(`m_BufferLayout` PROPERTY)을 코드에서 확인했다.
+- **문서:** [GBufferRedesignPlan.md](GBufferRedesignPlan.md). 추천안(셰이딩 데이터 RT5 추가, 재질 상수 64바이트와 레이아웃 이전)과 대안, 단계·완료 기준, 착수 전 확인 5가지(런타임 그래프 셰이더 출처, `b1, space3`, 조명 패스 빈 SRV, SDLGPU·WebGPU 디퍼드 사용과 WebGPU 색 타깃 바이트 한도, 타깃 수 불일치 동작)를 적었다.
+- **검증 상태**: 문서 작업만 했다. 코드 변경·빌드 없음. 설계 결정 대기.
+
 ### [2026-12-07] 머티리얼 에디터 g4a 실환경 검증 버그 수정 및 미해결 문제 기록
 
 - **수정 완료:**
@@ -20,7 +26,7 @@ This document tracks implementation details, architectural decisions, and techni
   - `ContentBrowserPanel::PrepareFileMove`: 이동/이름 변경 대상 중 `.bamassetid`가 없는 프로젝트 파일에 `EnsureAssetIdentityMetadataFile`로 ID를 자동 발급한 뒤 `CanSkipMoveReferenceScan`으로 무검색·무모달 즉시 이동(`ConfirmFileMove()`) 수행.
   - `ContentBrowserPanel::ReplayAssetMove`: `SkipReferenceScan` 시 `RemapAssetIdentityPaths` 호출로 전환.
   - `ContentBrowserPanel::PrepareFileDeletion`: `AnalyzeDeletion` 백그라운드 전체 스캔 및 확인 모달을 제거하고 `DeleteFiles()`로 즉시 삭제(`FileHistory` 보관 및 `Ctrl+Z` 복원 유지).
-- **검증 상태:** 코드·정적 확인만 했다. `Editor`, `AssetReferenceCheck` 빌드 및 Quixel 등 대용량 폴더에서 이동/이름 변경/삭제 즉시 실행 확인 대기.
+- **검증 상태:** 전체 빌드 및 `AssetReferenceCheck`·`SceneArchiveCheck` 통과(2026-12-07, 사용자 실행). Quixel 등 대용량 폴더에서 이동/이름 변경/삭제 즉시 실행 실환경 확인 대기.
 
 ### [2026-12-07] 이관 UI 비동기·클리핑, DLL 훅 공유, 무모달 ID 기반 즉시 이동 수정
 
@@ -42,7 +48,7 @@ This document tracks implementation details, architectural decisions, and techni
   - `ExportClientPackage` (`ClientPackage.cpp`): 스테이징된 `Assets/` 내 `.bamassetid` 파일 제거, 스테이징 에셋의 ID 수집·중복 차단 및 `Config/AssetIdManifest.json` 생성·라운드트립 검증 연결.
   - `ClientGameRuntime` (`ClientGameRuntime.h/.cpp`): `TryLoadAssetIdManifest()`에서 `Config/AssetIdManifest.json`을 로드해 `Engine::SetAssetIdResolver` 등록 및 `Free()` 시 해제.
   - `SceneArchiveCheck`에 `CheckManifestAssetIdResolver` 추가.
-- **검증 상태:** 3·4단계 `AssetReferenceCheck`(81~84번 포함) 통과(2026-12-07, 사용자 실행). 5단계 `SceneArchiveCheck`, `Editor`/`Client` 빌드 및 독립 패키징 실환경 검증은 사용자 실행 대기.
+- **검증 상태:** 3·4·5단계 전체 빌드 및 `AssetReferenceCheck`(81~84번 포함)·`SceneArchiveCheck`(`CheckManifestAssetIdResolver` 포함) 통과(2026-12-07, 사용자 실행). 독립 패키징(`Client.exe`) 실환경 검증은 사용자 실행 대기.
 
 ### [2026-12-07] 에셋 ID 기반 파일 이동 전환 (4단계: 전체 참조 검색 제거)
 

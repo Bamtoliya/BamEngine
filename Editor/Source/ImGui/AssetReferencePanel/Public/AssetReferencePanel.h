@@ -4,6 +4,7 @@
 #include "AssetReferenceValidator.h"
 #include <chrono>
 #include <cmath>
+#include <future>
 #include <optional>
 #include <unordered_map>
 #include <vector>
@@ -18,9 +19,11 @@ class AssetReferencePanel final
 {
 public:
     AssetReferencePanel() = default;
+    ~AssetReferencePanel();
     void Draw(const PanelHostServicesV2& host);
     void ShowReferences(const std::filesystem::path& asset);
     void RequestScanRefresh(AssetReferenceChanges changes = { true, {} });
+    void OnRelocationCommitted();
     void PrepareAssetPathRelocation(const PanelRelocationV2& relocation);
     float GetUsedByHeight() const { return m_UsedByHeight; }
     void SetUsedByHeight(float height)
@@ -42,6 +45,12 @@ private:
     void DrawSummaryStats();
     void DrawIssuesTable();
     void DrawMigrationPreview();
+    void DrawMigrationConfirmModal();
+    void StartMigrationPreviewAsync();
+    void PollMigrationTasks();
+    void RebuildMigrationPreviewRows();
+    void ApplyMigrationPlan();
+    void IssueMissingAssetIds();
     void UpdateVisibleIssues();
     void AppendVisibleIssues(size_t first);
     void CountAddedIssues(size_t first);
@@ -72,7 +81,27 @@ private:
     const PanelHostServicesV2* m_Host = nullptr;
     AssetReferenceScan m_Scan;
     AssetReferenceScanIndex m_ScanIndex;
+    struct MigrationPreviewRow
+    {
+        std::string Source;
+        std::string Target;
+    };
+    struct MigrationPreviewTaskResult
+    {
+        AssetReferenceMigrationPreview Preview;
+        ProjectReferenceMigrationPlan Plan;
+        std::vector<MigrationPreviewRow> Rows;
+    };
+
     AssetReferenceMigrationPreview m_MigrationPreview;
+    std::vector<MigrationPreviewRow> m_MigrationPreviewRows;
+    ProjectReferenceMigrationPlan m_MigrationPlan;
+    AssetReferenceMigrationApplyReport m_MigrationApplyReport;
+    AssetReferenceIdIssueReport m_MigrationIdIssueReport;
+    std::future<MigrationPreviewTaskResult> m_MigrationPreviewFuture;
+    std::future<AssetReferenceIdIssueReport> m_MigrationIssueFuture;
+    bool m_MigrationPreviewPending = false;
+    bool m_MigrationIssuePending = false;
     AssetReferenceChanges m_PendingScanChanges;
     std::size_t m_IncrementalScans = 0;
     std::vector<size_t> m_VisibleIssueIndices;
@@ -92,6 +121,10 @@ private:
     std::optional<std::chrono::steady_clock::time_point> m_ScanAfter;
     bool m_HasScanned = false;
     bool m_HasMigrationPreview = false;
+    bool m_HasMigrationPlan = false;
+    bool m_HasMigrationApplyReport = false;
+    bool m_HasMigrationIdIssueReport = false;
+    bool m_OpenMigrationConfirmModal = false;
     bool m_ReferenceTargetMissing = false;
     size_t m_IssueFilterIndex = 0;
     char m_SearchFilter[128] = "";

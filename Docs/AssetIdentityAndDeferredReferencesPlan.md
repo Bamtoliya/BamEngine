@@ -158,7 +158,17 @@
 - **씬·프리팹 선로드 목록 제안 작성 (2026-12-07, 사용자 테스트 통과 보고):** `ResourceReferences`의 각 항목에만 ID를 추가하는 별도 메모리 제안을 만든다. 경로 또는 키 하나만 있거나 둘이 완전히 같은 경우만 신규 이관하며 서로 다른 경우 별칭의 실제 대상이 같다고 추정하지 않고 확인 필요로 보고한다. 기존 ID, 중복 항목 및 ID 추가 후 중복을 검사하고 미해결이면 부분 제안을 만들지 않는다. 원문 보존과 엔진 `ReadResourceReferences` 재읽기 등에 대해 사용자가 테스트 통과를 보고했다. 컴포넌트의 핸들 객체는 변경하지 않는다.
 - **SpriteRenderer 직접 핸들 제안 작성 (2026-12-07, 사용자 테스트 통과 보고):** 씬·프리팹의 `SpriteRendererComponent`에서 리플렉션 타입과 코덱이 일치하는 `spriteHandle`, `meshHandle`, `materialHandle`을 개별적으로 확인해 경로 전용 객체에 ID를 삽입하는 메모리 제안을 만들었다. 실제 아카이브 생성 및 이동된 Sprite 핸들의 씬·프리팹 로드, 원문 불변과 미해결 사례에 대해 사용자가 테스트 통과를 보고했다.
 - **등록된 컴포넌트 직접 핸들 제안 확장 (2026-12-07, 검증 대기):** 생성된 리플렉션의 프로퍼티 타입 중 `ResourceHandle<T>`를 엔진 코덱 등록 시 기록하고, 등록된 컴포넌트의 직접 프로퍼티를 타입과 직렬화 정책에 따라 식별한다. `SpriteRendererComponent` 전용 API의 범위는 유지한다. 추가 컴포넌트와 엔진 아카이브 로드 검사는 사용자 검증 대기다. 대상 파일의 리소스 타입은 아직 검증하지 않는다.
-- **제안의 제한:** 이 결과를 `ApplyMoveReferences`에 전달하거나 쓰기 승인으로 사용하지 않는다. 직접 경로·선로드 목록·직접 핸들 제안은 각각 별개이며 미등록 컴포넌트, 기반 클래스·중첩 객체·컨테이너의 핸들 및 문서 전체의 유효성·계층 관계를 검증하지 않는다. 사용자 지정 읽기 코덱의 의미도 별도 검증이 필요하다. 목록만 바꿔서는 컴포넌트 핸들이 이관되지 않으며 같은 원문에서 만들어진 제안들은 그대로 결합할 수 없다. 조회 결과는 시점별 스냅샷이며 적용 시 재검사가 필요하다. `FindId`는 실패 원인을 반환하지 않아 색인 미준비나 메타데이터 오류도 ID 누락으로 분류될 수 있으며, 이 경우 적용하지 않는다. BEVE, 미지원 핸들, ID 신규 발급은 제안 범위 밖이다. 열린 미저장 문서·파일 잠금·링크·읽기 전용·원문 재확인·백업·복구도 아직 통합하지 않았다.
+- **통합 씬·프리팹 이관 계획 및 원자적 배치 적용 UI 작성 (2026-12-07, 빌드·테스트 통과 / 에디터 실환경 확인 대기):**
+  - `PlanSceneMigration`이 씬·프리팹 JSON의 직접 경로(`AssetPathReferences`), `ResourceReferences`, 등록된 직접 컴포넌트 핸들(`PlanSceneDirectHandleMigration`) 단계를 순차 합성해 한 문서의 단일 `AssetReferenceEdit`를 만든다.
+  - `PlanProjectReferenceMigration`이 프로젝트 에셋 루트 내 지원 JSON 문서를 순회해 적용 가능 `Edits`와 미해결·차단 문서를 분리 수집한다(BEVE 문서는 `BlockedDocuments`로 분류).
+  - `ApplyProjectReferenceMigration`이 미저장 문서(`dirtyDocuments`) 차단, `.bam/asset-reference-migration/<pid>-<tick>-<index>` 백업 생성, `ApplyMoveReferences` 기반 쓰기 잠금·원문 바이트 재확인·일괄 쓰기 및 역순 롤백을 수행한다.
+  - `AssetReferencePanel` 미리보기 탭에 적용 가능 요약, 확인 모달(`DrawMigrationConfirmModal`), `CanRepairAssetReferenceSource` 기반 미저장 문서 차단, 결과 배너/토스트 및 `Editor.AssetRefMigration.csv` 한·영 키를 연결했다.
+  - `AssetReferenceCheck`에 `CheckUnifiedSceneMigration`(81번), `CheckProjectReferenceMigrationApply`(82번) 회귀 검사를 추가했다.
+- **색인 준비 상태 구분 및 누락 ID 메타데이터 발급 보강 (2026-12-07, 빌드·테스트 통과 / 에디터 실환경 확인 대기):**
+  - `IAssetIdResolver::LookupId`와 `EditorAssetIdResolver::LookupId`를 추가하고 `ClassifyLegacyReference`/`ClassifyExistingReference`에 연결해, 색인 미준비(`NotReady`)를 `MissingAssetId`가 아닌 `AssetIdIndexNotReady`로 정확히 구분한다.
+  - `AssetReferenceValidator::IssueMissingAssetIdsForMigration`이 `MissingAssetId`로 분류된 프로젝트 내부 실파일에 `EnsureAssetIdentityMetadataFile`로 `.bamassetid`를 안전하게 발급한다(기존 손상 메타데이터는 덮어쓰지 않고 실패로 보고, 발급 후 `AssetManager::RebuildAssetIdentityIndex` 호출).
+  - `AssetReferencePanel` 미리보기 탭에 `누락된 에셋 ID 발급 (N)` 버튼과 결과 배너를 연결했고, `AssetReferenceCheck`에 `CheckMigrationLookupNotReadyAndIdIssuance`(83번)를 추가했다.
+- **제안의 제한:** `PlanProjectReferenceMigration`은 미등록 컴포넌트, 기반 클래스·중첩 객체·컨테이너의 핸들, 대상 리소스 타입 검증을 아직 다루지 않는다. BEVE·미지원 문서는 차단 목록으로 분리되므로 이관 완료 기준 충족 전에는 이동 시 전체 참조 검색을 유지한다.
 - **선행 조건:** 문서별 구조를 이해하는 이관 준비 단계에서 씬·프리팹의 엔티티 ID/컴포넌트/속성과 타임라인 등의 `FieldPath`를 개별 검증해야 한다. 잘못되거나 중복된 매핑, 경로 불일치, 미지원 데이터, 미저장 문서 및 원문 변경을 식별하지 못하면 쓰기를 허용하지 않는다.
 - [ ] 미리보기 결과를 패널에 표시하고 미지원 경로/문서 및 ID 오류를 사용자가 안전하게 복구하는 흐름을 완성한다.
 - [ ] 미리보기·백업·사용자 확인·실패 복원·재실행을 갖춘 이관을 제공하고 지원 범위의 잔여 경로 전용 참조를 보고한다.
@@ -168,17 +178,28 @@
 
 1. **읽기 전용 인벤토리 (현재):** 지원 JSON·BEVE 문서에서 ID가 없는 구조화된 참조를 열거한다. `Ready`는 프로젝트 내 대상 실파일과 양방향 고유 ID 매핑이 일치할 때만 부여한다. 어떤 파일도 만들거나 수정하지 않는다.
 2. **사용자 미리보기 UI (코드 작성, 실환경 검증 대기):** 파일·필드·현재 대상·ID·상태를 보여준다. 스캔이 불완전하거나 항목이 불확실하면 UI에서 이를 명시하고, 미리보기 자체는 파일을 변경하지 않는다. 알려진 씬·프리팹 및 리소스의 직접 경로만 개별 대조하며, 다른 매핑은 미확인으로 보고한다. 알 수 없는 문서 포맷은 전환 완료로 간주하지 않는다.
-3. **적용 계획과 원자적 배치 (부분 작성):** 직접 경로·선로드 목록·SpriteRenderer 핸들 JSON 제안은 사용자 테스트 통과를 보고받았다. 등록된 다른 컴포넌트의 직접 핸들 확장은 사용자 검증 대기이며 어떤 제안도 실제 적용용이 아니다. 기반 클래스·중첩 핸들 및 대상 타입과 포맷별 데이터 보존·재읽기 검증을 먼저 확정한다. 확인된 대상의 ID 발급이 필요한 경우 메타데이터 생성까지 변경 목록에 포함한다. 적용 전에 원문 스냅샷과 충돌을 재검사하고 백업/저널을 확정한다. 문서 포맷별 구조 writer를 사용하며 부분 실패는 이전 바이트와 메타데이터를 복구한다.
+3. **적용 계획과 원자적 배치 (코드 작성, 빌드·실환경 검증 대기):** JSON 리소스 및 씬·프리팹 통합 이관 계획(`PlanResourcePathMigration`, `PlanSceneMigration`, `PlanProjectReferenceMigration`)과 원문 재확인·미저장 문서 차단·백업·롤백 배치 적용(`ApplyProjectReferenceMigration`) 및 `AssetReferencePanel` 확인 모달을 연결했다. 기반 클래스·중첩 핸들·BEVE·ID 자동 발급·재실행 저널 복구는 후속 범위로 남는다.
 4. **재실행 및 범위 판정:** 저널 복구, 사용자 취소, 외부 수정, 읽기 전용, 중복·미발견 ID 및 재실행을 검사한다. 지원하지 않는 데이터와 동적 참조를 따로 보고하고, 이관 완료 기준 충족 전에는 이동 시 전체 참조 검색을 유지한다.
 
 ### 4단계: 파일 이동 전환
 
+- **코드 작성 및 자동 검증 통과 (2026-12-07, 에디터 실환경 재확인 대기):**
+  - `AssetManager`에 프로젝트 루트 단위 이관 검증 상태(`SetIdentityMigrationVerified` / `IsIdentityMigrationVerifiedFor`)를 추가하고, `PlanProjectReferenceMigration`이 미해결·차단 없이 0건임을 확인하면 검증됨으로 기록한다.
+  - `AssetReferenceValidator::CanSkipMoveReferenceScan`이 ID 색인 준비·무결성, 이관 검증 완료, 이동 대상(파일 및 폴더 하위)의 유효한 `.bamassetid` 보유 여부를 확인한다.
+  - `ContentBrowserPanel::PrepareFileMove`는 `CanSkipMoveReferenceScan`이 참이면 `PrepareMoveReferences` 전체 프로젝트 검색 없이 즉시 준비 완료(`m_MoveIdentityMode = true`)하고, `ConfirmFileMove` / `ReplayAssetMove`(`SkipReferenceScan`)는 실행·Undo/Redo 시 `ValidateMoveReferences`·`AnalyzeMove`·`ApplyMoveReferences`를 생략하되 라이브 상태 갱신(`PrepareAssetMove`, `RelocateFileResources`, `relocation.Apply()`)과 파일·메타데이터 동반 이동(`ReplayFileMoves`) 및 색인 갱신(`RebuildAssetIdentityIndex`)은 유지한다.
+  - `ContentBrowserPanel::SubmitFileMoves`는 이동된 참조 문서만 `RequiresFullScan = false`로 증분 갱신하고, `AssetReferencePanel::OnRelocationCommitted`는 이동 직후 전체 스캔을 예약하지 않는다.
+  - `AssetReferenceCheck`에 `CheckIdentityMoveScanGate`(84번) 회귀 검사를 추가했다.
 - [ ] 3단계의 전환 조건을 충족한 범위부터 이동 준비와 실행·Undo/Redo의 전체 참조 검색 및 참조 문서 재기록을 제거한다. 파일 자체의 안전 검사, 라이브 상태 갱신과 실패 복원은 남긴다.
 - [ ] 참조 패널의 이동 후 자동 갱신이 전체 문서 검색을 유발하지 않도록 한다. 삭제 검사와 사용자의 명시적 참조 검사는 별도로 유지한다.
 - **완료:** 파일·폴더 이동과 이름 변경, 잘라내기/드롭 및 Undo/Redo에서 전체 참조 검색이 실행되지 않는다. 참조 문서 바이트는 이동만으로 바뀌지 않고 로드·검사에서 ID를 해석한다.
 
 ### 5단계: 빌드·Client와 실환경 검증
 
+- **코드 작성 및 자동 검증 통과 (2026-12-07, 독립 Client 실환경 검증 대기):**
+  - `Engine::ManifestAssetIdResolver` (`AssetIdResolver.h/.cpp`): `Config/AssetIdManifest.json`(버전 1)을 로드해 정적 `AssetId -> 가상 URI` 및 역방향 조회를 제공하며, 중복 ID는 `Ambiguous`, 미등록 ID는 `NotFound`, 미로드 상태는 `NotReady`를 반환한다.
+  - `ExportClientPackage` (`ClientPackage.cpp`): 스테이징된 `Assets/` 내 `.bamassetid` 에디터 메타데이터 파일을 제거하고, 활성 리졸버로 각 스테이징 프로젝트 에셋의 ID를 수집·중복 검증한 뒤 `Config/AssetIdManifest.json`을 생성·검증해 개별 파일 배포 및 `.bampak` 배포에 모두 포함한다.
+  - `ClientGameRuntime` (`ClientGameRuntime.h/.cpp`): `TryMountPackages()` 직후 `TryLoadAssetIdManifest()`로 `Config/AssetIdManifest.json`을 로드해 `Engine::SetAssetIdResolver(&m_AssetIdResolver)`를 등록하고, `Free()`에서 해제한다.
+  - `SceneArchiveCheck`에 `CheckManifestAssetIdResolver` 회귀 검사를 추가했다.
 - [ ] 빌드의 의존성 수집·개별 파일 배포 및 팩 배포가 ID 색인과 누락 진단을 사용하도록 연결한다. 동적 경로와 미지원 의존성의 명시적 포함 정책을 유지한다.
 - [ ] 독립 위치의 Client에서 재시작·씬/프리팹 전환과 대표 리소스를 검사하고, 개발 프로젝트가 누락을 가리지 않는지 확인한다.
 - **완료:** 테스트·수동 점검·미지원 항목과 실제 측정 결과를 기록한다. 사용자 확인 전에는 완료로 표시하지 않는다.

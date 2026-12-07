@@ -71,6 +71,16 @@ namespace
             m_UriIds.erase(uri);
         }
 
+        void SetIdLookupOverride(std::wstring uri, Engine::AssetIdLookup result)
+        {
+            m_UriLookupOverrides[std::move(uri)] = result;
+        }
+
+        void ClearIdLookupOverride(const std::wstring& uri)
+        {
+            m_UriLookupOverrides.erase(uri);
+        }
+
         Engine::AssetIdLookup FindPath(const Engine::AssetId& id, std::wstring& outUri) override
         {
             const auto result = m_IdResults.find(id.ToString());
@@ -90,9 +100,18 @@ namespace
             return true;
         }
 
+        Engine::AssetIdLookup LookupId(const std::wstring& uriOrPath, Engine::AssetId& outId) override
+        {
+            if (const auto overrideIt = m_UriLookupOverrides.find(uriOrPath);
+                overrideIt != m_UriLookupOverrides.end())
+                return overrideIt->second;
+            return FindId(uriOrPath, outId) ? Engine::AssetIdLookup::Found : Engine::AssetIdLookup::NotFound;
+        }
+
     private:
         std::map<std::string, std::pair<Engine::AssetIdLookup, std::wstring>> m_IdResults;
         std::map<std::wstring, Engine::AssetId> m_UriIds;
+        std::map<std::wstring, Engine::AssetIdLookup> m_UriLookupOverrides;
     };
 
     // 문자열 리터럴과 std::string을 모두 받도록 string_view를 사용한다
@@ -1416,6 +1435,489 @@ namespace
         return true;
     }
 
+    bool CheckUnifiedSceneMigration(const fs::path& assets)
+    {
+        using Validator = Editor::AssetReferenceValidator;
+        using Result = Editor::EResourcePathMigrationPlanResult;
+        using Lookup = Engine::AssetIdLookup;
+        Fixture fixture{ assets / "UnifiedSceneMigration" };
+        if (!fs::create_directory(fixture.Root)) return false;
+
+        const auto oldGraph = fixture.Root / "old.bamgraph.json";
+        const auto newGraph = fixture.Root / "new.bamgraph.json";
+        const auto oldSpriteFile = fixture.Root / "old.bamsprite.json";
+        const auto newSpriteFile = fixture.Root / "new.bamsprite.json";
+        const auto graphText = R"({"Graph":{"Nodes":[],"Links":[],"Variables":[]}})";
+        if (!WriteFixture(oldGraph, graphText) || !WriteFixture(newGraph, graphText) ||
+            !WriteFixture(oldSpriteFile, "{}") || !WriteFixture(newSpriteFile, "{}"))
+            return false;
+
+        const auto oldGraphUri = Engine::PlatformPath::ToVirtualUri(oldGraph);
+        const auto newGraphUri = Engine::PlatformPath::ToVirtualUri(newGraph);
+        const auto oldSpriteUri = Engine::PlatformPath::ToVirtualUri(oldSpriteFile);
+        const auto newSpriteUri = Engine::PlatformPath::ToVirtualUri(newSpriteFile);
+        Engine::AssetId graphId, spriteId, replacement;
+        if (!Engine::AssetId::TryParse("00000000-0000-0000-0000-000000000501", graphId) ||
+            !Engine::AssetId::TryParse("00000000-0000-0000-0000-000000000502", spriteId) ||
+            !Engine::AssetId::TryParse("00000000-0000-0000-0000-000000000503", replacement))
+            return false;
+
+        FixtureAssetIdResolver resolver;
+        resolver.MapUri(oldGraphUri, graphId);
+        resolver.MapUri(newGraphUri, graphId);
+        resolver.SetPath(graphId, Lookup::Found, oldGraphUri);
+        resolver.MapUri(oldSpriteUri, spriteId);
+        resolver.MapUri(newSpriteUri, spriteId);
+        resolver.SetPath(spriteId, Lookup::Found, oldSpriteUri);
+        struct ResolverScope
+        {
+            Engine::IAssetIdResolver* Previous = Engine::GetAssetIdResolver();
+            ~ResolverScope() { Engine::SetAssetIdResolver(Previous); }
+        } scope;
+        Engine::SetAssetIdResolver(nullptr);
+
+        auto& manager = Engine::ResourceManager::Get();
+        auto oldSprite = manager.AddResource<Engine::Sprite>(oldSpriteUri, Engine::Sprite::CreateEmpty());
+        auto newSprite = manager.AddResource<Engine::Sprite>(newSpriteUri, Engine::Sprite::CreateEmpty());
+        if (!oldSprite.IsValid() || !newSprite.IsValid()) return false;
+
+        const auto release = [](Engine::Scene* scene) { if (scene) scene->Release(); };
+        using ScenePtr = std::unique_ptr<Engine::Scene, decltype(release)>;
+        ScenePtr source(Engine::Scene::Create(), release);
+        if (!source) return false;
+        auto& root = source->CreateEntity();
+        source->GetRegistry().emplace<Engine::GraphBindingComponent>(root.GetEntityHandle()).graphFile = oldGraphUri;
+        source->GetRegistry().emplace<Engine::SpriteRendererComponent>(root.GetEntityHandle()).spriteHandle = oldSprite;
+
+        archive::JsonArchive sceneWriter, prefabWriter;
+        std::string sceneText, prefabText;
+        if (!source->WriteArchive(sceneWriter) || !sceneWriter.Encode(sceneText) ||
+            !source->WritePrefabArchive(prefabWriter, root) || !prefabWriter.Encode(prefabText))
+            return false;
+
+        const auto sceneFile = fixture.Root / "scene.bamscene.json";
+        const auto prefabFile = fixture.Root / "prefab.bamprefab.json";
+        const auto replayFile = fixture.Root / "replay.bamscene.json";
+        if (!WriteFixture(sceneFile, sceneText) || !WriteFixture(prefabFile, prefabText)) return false;
+
+        Engine::SetAssetIdResolver(&resolver);
+        Editor::ResourcePathMigrationPlan scenePlan, prefabPlan, replayPlan;
+        if (Validator::PlanSceneMigration(sceneFile, scenePlan) != Result::Planned ||
+            Validator::PlanSceneMigration(prefabFile, prefabPlan) != Result::Planned ||
+            scenePlan.References.size() < 3 || prefabPlan.References.size() < 3 ||
+            ReadFixture(sceneFile) != sceneText || ReadFixture(prefabFile) != prefabText ||
+            !WriteFixture(replayFile, scenePlan.Edit.AfterText) ||
+            Validator::PlanSceneMigration(replayFile, replayPlan) != Result::NoChanges)
+            return false;
+
+        resolver.MapUri(oldGraphUri, replacement);
+        resolver.SetPath(graphId, Lookup::Found, newGraphUri);
+        resolver.MapUri(oldSpriteUri, replacement);
+        resolver.SetPath(spriteId, Lookup::Found, newSpriteUri);
+
+        archive::JsonArchive sceneReader, prefabReader;
+        Engine::Scene* loadedRaw = nullptr;
+        if (!sceneReader.Decode(scenePlan.Edit.AfterText) || !Engine::Scene::CreateFromArchive(sceneReader, loadedRaw))
+            return false;
+        ScenePtr loaded(loadedRaw, release);
+        ScenePtr prefabTarget(Engine::Scene::Create(), release);
+        Engine::Entity* instantiated = nullptr;
+        if (!prefabTarget || !prefabReader.Decode(prefabPlan.Edit.AfterText) ||
+            !prefabTarget->InstantiatePrefabArchive(prefabReader, instantiated) || !instantiated)
+            return false;
+
+        const auto verifyScene = [&](Engine::Scene& scene)
+        {
+            bool graphOk = false, spriteOk = false;
+            for (const auto [entity, binding] : scene.GetRegistry().view<const Engine::GraphBindingComponent>().each())
+            {
+                static_cast<void>(entity);
+                graphOk = binding.graphFile == newGraphUri;
+            }
+            for (const auto [entity, renderer] : scene.GetRegistry().view<const Engine::SpriteRendererComponent>().each())
+            {
+                static_cast<void>(entity);
+                spriteOk = renderer.spriteHandle.Get() == newSprite.Get();
+            }
+            return graphOk && spriteOk;
+        };
+        if (!verifyScene(*loaded) || !verifyScene(*prefabTarget)) return false;
+
+        // Collect unresolved issues across steps without emitting a partial edit.
+        resolver.UnmapUri(oldGraphUri);
+        resolver.UnmapUri(oldSpriteUri);
+        Editor::ResourcePathMigrationPlan unresolvedPlan;
+        if (Validator::PlanSceneMigration(sceneFile, unresolvedPlan) != Result::UnresolvedReferences ||
+            unresolvedPlan.References.size() < 3 || !unresolvedPlan.Edit.AfterText.empty())
+            return false;
+        return true;
+    }
+
+    bool CheckProjectReferenceMigrationApply(const fs::path& assets)
+    {
+        using Validator = Editor::AssetReferenceValidator;
+        using ApplyResult = Editor::EAssetReferenceMigrationApplyResult;
+        using Lookup = Engine::AssetIdLookup;
+        Fixture fixture{ assets / "ProjectMigrationApply" };
+        if (!fs::create_directory(fixture.Root)) return false;
+
+        const auto graphFile = fixture.Root / "logic.bamgraph.json";
+        const auto matFile = fixture.Root / "mat.bammat.json";
+        const auto sceneFile = fixture.Root / "scene.bamscene.json";
+        const auto brokenScene = fixture.Root / "broken.bamscene.json";
+        const auto graphText = R"({"Graph":{"Nodes":[],"Links":[],"Variables":[]}})";
+        if (!WriteFixture(graphFile, graphText)) return false;
+
+        const auto graphUri = Engine::PlatformPath::ToVirtualUri(graphFile);
+        const auto graphTextUtf8 = Engine::Unicode::WideToUtf8(graphUri);
+        Engine::AssetId graphId;
+        if (!Engine::AssetId::TryParse("00000000-0000-0000-0000-000000000601", graphId))
+            return false;
+
+        FixtureAssetIdResolver resolver;
+        resolver.MapUri(graphUri, graphId);
+        resolver.SetPath(graphId, Lookup::Found, graphUri);
+        struct ResolverScope
+        {
+            Engine::IAssetIdResolver* Previous = Engine::GetAssetIdResolver();
+            ~ResolverScope() { Engine::SetAssetIdResolver(Previous); }
+        } scope;
+        Engine::SetAssetIdResolver(nullptr);
+
+        const auto releaseRes = [](Engine::Resource* resource) { if (resource) { resource->Free(); delete resource; } };
+        using ResourcePtr = std::unique_ptr<Engine::Resource, decltype(releaseRes)>;
+        ResourcePtr matRes(Engine::Material::CreateEmpty(), releaseRes);
+        if (!matRes) return false;
+        static_cast<Engine::Material*>(matRes.get())->SetShaderGraphPath(graphTextUtf8);
+        archive::JsonArchive matWriter;
+        std::string matBefore;
+        if (!matRes->WriteArchive(matWriter) || !matWriter.Encode(matBefore))
+            return false;
+
+        const auto releaseScene = [](Engine::Scene* scene) { if (scene) scene->Release(); };
+        using ScenePtr = std::unique_ptr<Engine::Scene, decltype(releaseScene)>;
+        ScenePtr sceneObj(Engine::Scene::Create(), releaseScene);
+        ScenePtr brokenObj(Engine::Scene::Create(), releaseScene);
+        if (!sceneObj || !brokenObj) return false;
+        auto& e1 = sceneObj->CreateEntity();
+        sceneObj->GetRegistry().emplace<Engine::GraphBindingComponent>(e1.GetEntityHandle()).graphFile = graphUri;
+        auto& e2 = brokenObj->CreateEntity();
+        brokenObj->GetRegistry().emplace<Engine::GraphBindingComponent>(e2.GetEntityHandle()).graphFile =
+            L"Project://Assets/Missing/DoesNotExist.bamgraph.json";
+        archive::JsonArchive sceneWriter, brokenWriter;
+        std::string sceneBefore, brokenBefore;
+        if (!sceneObj->WriteArchive(sceneWriter) || !sceneWriter.Encode(sceneBefore) ||
+            !brokenObj->WriteArchive(brokenWriter) || !brokenWriter.Encode(brokenBefore))
+            return false;
+        if (!WriteFixture(matFile, matBefore) || !WriteFixture(sceneFile, sceneBefore) ||
+            !WriteFixture(brokenScene, brokenBefore))
+            return false;
+        Engine::SetAssetIdResolver(&resolver);
+
+        const auto fail = [](const char* msg)
+        {
+            std::cerr << "CheckProjectReferenceMigrationApply: " << msg << '\n';
+            return false;
+        };
+        const auto projectPlan = Validator::PlanProjectReferenceMigration();
+        if (projectPlan.IsComplete || projectPlan.Edits.size() < 2 || projectPlan.UnresolvedReferences.empty())
+        {
+            std::cerr << "CheckProjectReferenceMigrationApply: plan isComplete=" << projectPlan.IsComplete
+                << " edits=" << projectPlan.Edits.size()
+                << " unresolved=" << projectPlan.UnresolvedReferences.size()
+                << " blocked=" << projectPlan.BlockedDocuments.size() << '\n';
+            return false;
+        }
+
+        const auto matchesFixtureEdit = [&](const Editor::AssetReferenceEdit& edit)
+        {
+            return Engine::PlatformPath::IsSamePath(edit.BeforePath, matFile) ||
+                Engine::PlatformPath::IsSamePath(edit.BeforePath, sceneFile);
+        };
+        Editor::ProjectReferenceMigrationPlan fixturePlan;
+        for (size_t i = 0; i < projectPlan.Edits.size(); ++i)
+        {
+            if (matchesFixtureEdit(projectPlan.Edits[i]))
+                fixturePlan.Edits.push_back(projectPlan.Edits[i]);
+        }
+        fixturePlan.PlannedReferences = projectPlan.PlannedReferences;
+        if (fixturePlan.Edits.size() != 2) return fail("fixturePlan.Edits.size() != 2");
+
+        const std::array<fs::path, 1> dirty{ sceneFile };
+        const auto blocked = Validator::ApplyProjectReferenceMigration(fixturePlan, dirty);
+        if (blocked.Result != ApplyResult::BlockedByDirtyDocuments || blocked.DirtyDocuments.size() != 1 ||
+            ReadFixture(matFile) != matBefore || ReadFixture(sceneFile) != sceneBefore)
+            return fail("dirty block failed");
+
+        const auto applied = Validator::ApplyProjectReferenceMigration(fixturePlan);
+        if (applied.Result != ApplyResult::Success || applied.AppliedDocuments != 2 ||
+            applied.BackupDirectory.empty() || !fs::exists(applied.BackupDirectory / "paths.txt") ||
+            ReadFixture(matFile) == matBefore || ReadFixture(sceneFile) == sceneBefore ||
+            ReadFixture(brokenScene) != brokenBefore)
+        {
+            std::cerr << "CheckProjectReferenceMigrationApply: apply result="
+                << static_cast<int>(applied.Result) << " docs=" << applied.AppliedDocuments << '\n';
+            return false;
+        }
+
+        const auto afterPlan = Validator::PlanProjectReferenceMigration();
+        for (const auto& edit : afterPlan.Edits)
+        {
+            if (matchesFixtureEdit(edit))
+                return fail("afterPlan still has edit");
+        }
+
+        // External modification after planning must fail cleanly without rewriting other files.
+        if (!WriteFixture(matFile, matBefore) || !WriteFixture(sceneFile, sceneBefore)) return false;
+        auto stalePlan = Validator::PlanProjectReferenceMigration();
+        Editor::ProjectReferenceMigrationPlan conflictPlan;
+        for (const auto& edit : stalePlan.Edits)
+        {
+            if (matchesFixtureEdit(edit))
+                conflictPlan.Edits.push_back(edit);
+        }
+        if (conflictPlan.Edits.size() != 2) return fail("conflictPlan.Edits.size() != 2");
+        const std::string externallyEdited = matBefore + " ";
+        if (!WriteFixture(matFile, externallyEdited)) return false;
+        const auto conflict = Validator::ApplyProjectReferenceMigration(conflictPlan);
+        if (conflict.Result != ApplyResult::WriteFailed ||
+            ReadFixture(matFile) != externallyEdited || ReadFixture(sceneFile) != sceneBefore)
+            return fail("conflict check failed");
+
+        return true;
+    }
+
+    bool CheckMigrationLookupNotReadyAndIdIssuance(const fs::path& assets)
+    {
+        using Validator = Editor::AssetReferenceValidator;
+        using Result = Editor::EResourcePathMigrationPlanResult;
+        using Status = Editor::EAssetReferenceMigrationStatus;
+        Fixture fixture{ assets / "MigrationLookupAndIssuance" };
+        if (!fs::create_directory(fixture.Root)) return false;
+
+        const auto validGraph = fixture.Root / "valid.bamgraph.json";
+        const auto corruptGraph = fixture.Root / "corrupt.bamgraph.json";
+        const auto matValid = fixture.Root / "mat_valid.bammat.json";
+        const auto matCorrupt = fixture.Root / "mat_corrupt.bammat.json";
+        const auto graphText = R"({"Graph":{"Nodes":[],"Links":[],"Variables":[]}})";
+        if (!WriteFixture(validGraph, graphText) || !WriteFixture(corruptGraph, graphText))
+            return false;
+
+        const auto validMeta = validGraph.wstring() + L".bamassetid";
+        const auto corruptMeta = fs::path(corruptGraph.wstring() + L".bamassetid");
+        if (!WriteFixture(corruptMeta, "corrupt-metadata"))
+            return false;
+
+        const auto validUri = Engine::PlatformPath::ToVirtualUri(validGraph);
+        const auto corruptUri = Engine::PlatformPath::ToVirtualUri(corruptGraph);
+        const auto releaseRes = [](Engine::Resource* resource) { if (resource) { resource->Free(); delete resource; } };
+        using ResourcePtr = std::unique_ptr<Engine::Resource, decltype(releaseRes)>;
+        ResourcePtr matValidRes(Engine::Material::CreateEmpty(), releaseRes);
+        ResourcePtr matCorruptRes(Engine::Material::CreateEmpty(), releaseRes);
+        if (!matValidRes || !matCorruptRes) return false;
+        static_cast<Engine::Material*>(matValidRes.get())->SetShaderGraphPath(Engine::Unicode::WideToUtf8(validUri));
+        static_cast<Engine::Material*>(matCorruptRes.get())->SetShaderGraphPath(Engine::Unicode::WideToUtf8(corruptUri));
+        archive::JsonArchive validWriter, corruptWriter;
+        std::string matValidText, matCorruptText;
+        if (!matValidRes->WriteArchive(validWriter) || !validWriter.Encode(matValidText) ||
+            !matCorruptRes->WriteArchive(corruptWriter) || !corruptWriter.Encode(matCorruptText))
+            return false;
+        if (!WriteFixture(matValid, matValidText) || !WriteFixture(matCorrupt, matCorruptText))
+            return false;
+
+        FixtureAssetIdResolver resolver;
+        struct ResolverScope
+        {
+            Engine::IAssetIdResolver* Previous = Engine::GetAssetIdResolver();
+            ~ResolverScope() { Engine::SetAssetIdResolver(Previous); }
+        } scope;
+        Engine::SetAssetIdResolver(&resolver);
+
+        resolver.SetIdLookupOverride(validUri, Engine::AssetIdLookup::NotReady);
+        Editor::ResourcePathMigrationPlan notReadyPlan;
+        if (Validator::PlanResourcePathMigration(matValid, notReadyPlan) != Result::UnresolvedReferences ||
+            notReadyPlan.References.size() != 1 ||
+            notReadyPlan.References.front().Status != Status::AssetIdIndexNotReady)
+            return false;
+
+        resolver.ClearIdLookupOverride(validUri);
+        Editor::ResourcePathMigrationPlan missingPlanValid, missingPlanCorrupt;
+        if (Validator::PlanResourcePathMigration(matValid, missingPlanValid) != Result::UnresolvedReferences ||
+            missingPlanValid.References.size() != 1 ||
+            missingPlanValid.References.front().Status != Status::MissingAssetId ||
+            Validator::PlanResourcePathMigration(matCorrupt, missingPlanCorrupt) != Result::UnresolvedReferences ||
+            missingPlanCorrupt.References.size() != 1 ||
+            missingPlanCorrupt.References.front().Status != Status::MissingAssetId)
+            return false;
+
+        std::vector<Editor::AssetReferenceMigrationItem> items;
+        items.push_back(missingPlanValid.References.front());
+        items.push_back(missingPlanCorrupt.References.front());
+        const Editor::AssetIdentityRuntimeHooks hooks{
+            nullptr, nullptr, nullptr, nullptr,
+            [](const fs::path&, const fs::path& target, bool& outCreated)
+            {
+                const auto meta = fs::path(target.wstring() + L".bamassetid");
+                if (fs::exists(meta))
+                {
+                    outCreated = false;
+                    return ReadFixture(meta).rfind("BamAssetId 1\n", 0) == 0;
+                }
+                outCreated = true;
+                return WriteFixture(meta, "BamAssetId 1\n00000000-0000-0000-0000-000000000702\n");
+            }
+        };
+        struct HookScope
+        {
+            ~HookScope() { Validator::SetIdentityRuntimeHooks(nullptr); }
+        } hookScope;
+        Validator::SetIdentityRuntimeHooks(&hooks);
+        const auto issued = Validator::IssueMissingAssetIdsForMigration(items);
+        if (issued.Issued != 1 || issued.Failed != 1 ||
+            !fs::exists(fs::path(validMeta)) || ReadFixture(corruptMeta) != "corrupt-metadata")
+            return false;
+
+        return true;
+    }
+
+    bool CheckIdentityMoveScanGate(const fs::path& assets)
+    {
+        using Validator = Editor::AssetReferenceValidator;
+        using ApplyResult = Editor::EAssetReferenceMigrationApplyResult;
+        Fixture fixture{ assets / "IdentityMoveScanGate" };
+        if (!fs::create_directory(fixture.Root)) return false;
+        const auto isolatedAssets = fixture.Root / "Assets";
+        if (!fs::create_directory(isolatedAssets)) return false;
+
+        struct ProjectRootScope
+        {
+            fs::path PreviousRoot = Engine::PlatformPath::GetProjectRoot();
+            fs::path PreviousAssets = Engine::PlatformPath::GetProjectAssetRoot();
+            ~ProjectRootScope()
+            {
+                Engine::PlatformPath::SetProjectRoot(PreviousRoot);
+                Engine::PlatformPath::SetProjectAssetRoot(PreviousAssets);
+            }
+        } rootScope;
+        Engine::PlatformPath::SetProjectRoot(fixture.Root);
+        Engine::PlatformPath::SetProjectAssetRoot(isolatedAssets);
+
+        const auto graphFile = isolatedAssets / "graph.bamgraph.json";
+        const auto missingIdFile = isolatedAssets / "noid.bamgraph.json";
+        const auto sceneFile = isolatedAssets / "scene.bamscene.json";
+        const auto movedGraph = isolatedAssets / "graph_moved.bamgraph.json";
+        const auto emptyDir = isolatedAssets / "EmptyFolder";
+        const auto movedEmptyDir = isolatedAssets / "EmptyFolderMoved";
+        const auto graphText = R"({"Graph":{"Nodes":[],"Links":[],"Variables":[]}})";
+        if (!WriteFixture(graphFile, graphText) || !WriteFixture(missingIdFile, graphText) ||
+            !fs::create_directory(emptyDir))
+            return false;
+
+        const auto graphUri = Engine::PlatformPath::ToVirtualUri(graphFile);
+        const auto releaseScene = [](Engine::Scene* scene) { if (scene) scene->Release(); };
+        using ScenePtr = std::unique_ptr<Engine::Scene, decltype(releaseScene)>;
+        ScenePtr sceneObj(Engine::Scene::Create(), releaseScene);
+        if (!sceneObj) return false;
+        auto& entity = sceneObj->CreateEntity();
+        sceneObj->GetRegistry().emplace<Engine::GraphBindingComponent>(entity.GetEntityHandle()).graphFile = graphUri;
+        archive::JsonArchive sceneWriter;
+        std::string sceneBefore;
+        if (!sceneObj->WriteArchive(sceneWriter) || !sceneWriter.Encode(sceneBefore))
+            return false;
+        if (!WriteFixture(sceneFile, sceneBefore)) return false;
+
+        FixtureAssetIdResolver resolver;
+        struct ResolverScope
+        {
+            Engine::IAssetIdResolver* Previous = Engine::GetAssetIdResolver();
+            ~ResolverScope() { Engine::SetAssetIdResolver(Previous); }
+        } resolverScope;
+        Engine::SetAssetIdResolver(&resolver);
+
+        static struct IdentityHookState
+        {
+            fs::path Root;
+            bool IndexClean = true;
+            bool Verified = false;
+            FixtureAssetIdResolver* Resolver = nullptr;
+            fs::path IssuedFile;
+        } hookState;
+        hookState = { isolatedAssets, true, false, &resolver, graphFile };
+
+        const Editor::AssetIdentityRuntimeHooks hooks{
+            [](const fs::path& root) { return hookState.IndexClean && Engine::PlatformPath::IsSamePath(hookState.Root, root); },
+            [](const fs::path&)
+            {
+                Engine::AssetId id;
+                if (Engine::AssetId::TryParse("00000000-0000-0000-0000-000000000701", id))
+                {
+                    const auto uri = Engine::PlatformPath::ToVirtualUri(hookState.IssuedFile);
+                    hookState.Resolver->MapUri(uri, id);
+                    hookState.Resolver->SetPath(id, Engine::AssetIdLookup::Found, uri);
+                    return true;
+                }
+                return false;
+            },
+            [](const fs::path& root) { return hookState.Verified && Engine::PlatformPath::IsSamePath(hookState.Root, root); },
+            [](const fs::path& root, bool verified)
+            {
+                if (Engine::PlatformPath::IsSamePath(hookState.Root, root))
+                    hookState.Verified = verified;
+            },
+            [](const fs::path&, const fs::path& target, bool& outCreated)
+            {
+                const auto meta = fs::path(target.wstring() + L".bamassetid");
+                if (fs::exists(meta))
+                {
+                    outCreated = false;
+                    return true;
+                }
+                outCreated = true;
+                return WriteFixture(meta, "BamAssetId 1\n00000000-0000-0000-0000-000000000701\n");
+            }
+        };
+        struct HookScope
+        {
+            ~HookScope() { Validator::SetIdentityRuntimeHooks(nullptr); }
+        } hookScope;
+        Validator::SetIdentityRuntimeHooks(&hooks);
+
+        // Not issued yet: scan cannot be skipped for file without .bamassetid, while empty dir can.
+        const std::vector<Editor::AssetPathMove> graphMove{ { graphFile, movedGraph } };
+        if (Validator::CanSkipMoveReferenceScan(graphMove) ||
+            !Validator::CanSkipMoveReferenceScan({ { emptyDir, movedEmptyDir } }))
+            return false;
+
+        // Issue missing IDs for referenced target; ID-backed file unlocks zero-scan move even before full migration.
+        const auto initialPlan = Validator::PlanProjectReferenceMigration();
+        if (initialPlan.IsComplete || hookState.Verified ||
+            Validator::CanSkipMoveReferenceScan(graphMove))
+            return false;
+
+        const auto issued = Validator::IssueMissingAssetIdsForMigration(initialPlan.UnresolvedReferences);
+        if (issued.Issued != 1 || !Validator::CanSkipMoveReferenceScan(graphMove))
+            return false;
+
+        // Apply scene migration and verify missing-ID file still remains blocked from zero-scan move.
+        const auto readyPlan = Validator::PlanProjectReferenceMigration();
+        if (!readyPlan.IsComplete || readyPlan.Edits.size() != 1) return false;
+        if (Validator::ApplyProjectReferenceMigration(readyPlan).Result != ApplyResult::Success) return false;
+
+        const auto cleanPlan = Validator::PlanProjectReferenceMigration();
+        if (!cleanPlan.IsComplete || !cleanPlan.Edits.empty() ||
+            !hookState.Verified ||
+            !Validator::CanSkipMoveReferenceScan(graphMove) ||
+            !Validator::CanSkipMoveReferenceScan({ { emptyDir, movedEmptyDir } }) ||
+            Validator::CanSkipMoveReferenceScan({ { missingIdFile, isolatedAssets / "noid_moved.bamgraph.json" } }))
+            return false;
+
+        // Index issue immediately re-locks full reference scan.
+        hookState.IndexClean = false;
+        if (Validator::CanSkipMoveReferenceScan(graphMove)) return false;
+
+        return true;
+    }
+
     class RelocationProbe final : public Engine::Resource
     {
     public:
@@ -2211,6 +2713,10 @@ int RunAssetReferenceChecks()
     if (!CheckSceneMigrationLoaderRoundTrip(assets)) return 78;
     if (!CheckSceneResourceReferencesMigration(assets)) return 79;
     if (!CheckSpriteRendererHandleMigration(assets)) return 80;
+    if (!CheckUnifiedSceneMigration(assets)) return 81;
+    if (!CheckProjectReferenceMigrationApply(assets)) return 82;
+    if (!CheckMigrationLookupNotReadyAndIdIssuance(assets)) return 83;
+    if (!CheckIdentityMoveScanGate(assets)) return 84;
     return 0;
 }
 

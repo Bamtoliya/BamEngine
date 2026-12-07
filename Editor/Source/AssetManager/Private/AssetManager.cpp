@@ -3,6 +3,7 @@
 #include "AssetManager.h"
 #include "AssetIdentityMetadata.h"
 #include "AssetIdResolver.h"
+#include "AssetReferenceValidator.h"
 #include "EditorAssetIdResolver.h"
 #include "PlatformPath.h"
 #include "Logger.h"
@@ -88,6 +89,37 @@ EResult AssetManager::Initialize(void* arg)
 		[this](const filesystem::path& root) { return RebuildAssetIdentityIndex(root); });
 	m_AssetIdResolver->SetAssetRoot(assetRoot);
 	Engine::SetAssetIdResolver(m_AssetIdResolver.get());
+	const Editor::AssetIdentityRuntimeHooks identityHooks{
+		[](const std::filesystem::path& root)
+		{
+			if (!Editor::AssetManager::IsCreated())
+				return false;
+			return Editor::AssetManager::Get().IsAssetIdentityIndexReadyFor(root);
+		},
+		[](const std::filesystem::path& root)
+		{
+			return Editor::AssetManager::IsCreated() &&
+				Editor::AssetManager::Get().RebuildAssetIdentityIndex(root);
+		},
+		[](const std::filesystem::path& root)
+		{
+			return Editor::AssetManager::IsCreated() &&
+				Editor::AssetManager::Get().IsIdentityMigrationVerifiedFor(root);
+		},
+		[](const std::filesystem::path& root, bool verified)
+		{
+			if (Editor::AssetManager::IsCreated())
+				Editor::AssetManager::Get().SetIdentityMigrationVerified(root, verified);
+		},
+		[](const std::filesystem::path& root, const std::filesystem::path& target, bool& outCreated)
+		{
+			Engine::AssetId id;
+			std::error_code ioError;
+			return Editor::EnsureAssetIdentityMetadataFile(root, target, id, outCreated, ioError) ==
+				Editor::AssetIdentityMetadataResult::Success;
+		}
+	};
+	Editor::AssetReferenceValidator::SetIdentityRuntimeHooks(&identityHooks);
 	if (!assetRoot.empty())
 		RebuildAssetIdentityIndex(assetRoot);
 
@@ -95,6 +127,7 @@ EResult AssetManager::Initialize(void* arg)
 }
 void AssetManager::Free()
 {
+	Editor::AssetReferenceValidator::SetIdentityRuntimeHooks(nullptr);
 	if (Engine::GetAssetIdResolver() == m_AssetIdResolver.get())
 		Engine::SetAssetIdResolver(nullptr);
 	m_AssetIdResolver.reset();
@@ -139,6 +172,12 @@ bool AssetManager::RebuildAssetIdentityIndex(const filesystem::path& root)
 		return false;
 	}
 	m_AssetIdentityRoot = Engine::PlatformPath::Normalize(root);
+	if (!m_IdentityMigrationVerifiedRoot.empty() &&
+		!Engine::PlatformPath::IsSamePath(m_IdentityMigrationVerifiedRoot, m_AssetIdentityRoot))
+	{
+		m_IdentityMigrationVerified = false;
+		m_IdentityMigrationVerifiedRoot.clear();
+	}
 	if (m_AssetIdResolver)
 		m_AssetIdResolver->NotifyIndexRebuilt(m_AssetIdentityRoot);
 	BAM_LOG(Info, "Editor", "Asset", "Asset ID index rebuilt: ids={}, duplicates={}, issues={}",
@@ -150,6 +189,33 @@ bool AssetManager::IsAssetIdentityIndexReadyFor(const filesystem::path& root) co
 {
 	return !m_AssetIdentityRoot.empty() && Engine::PlatformPath::IsSamePath(m_AssetIdentityRoot, root) &&
 		m_AssetIdResolver && m_AssetIdResolver->IsIndexReady();
+}
+
+void AssetManager::SetIdentityMigrationVerified(const filesystem::path& root, bool verified)
+{
+	if (!verified || root.empty())
+	{
+		m_IdentityMigrationVerified = false;
+		m_IdentityMigrationVerifiedRoot.clear();
+		return;
+	}
+	m_IdentityMigrationVerifiedRoot = Engine::PlatformPath::Normalize(root);
+	m_IdentityMigrationVerified = true;
+}
+
+bool AssetManager::IsIdentityMigrationVerifiedFor(const filesystem::path& root) const
+{
+	return m_IdentityMigrationVerified && !m_IdentityMigrationVerifiedRoot.empty() &&
+		Engine::PlatformPath::IsSamePath(m_IdentityMigrationVerifiedRoot, root);
+}
+
+void AssetManager::RemapAssetIdentityPaths(const std::vector<Engine::FilePathChange>& changes)
+{
+	if (changes.empty())
+		return;
+	m_AssetIdentityIndex.RemapPaths(changes);
+	if (m_AssetIdResolver)
+		m_AssetIdResolver->RemapPaths(changes);
 }
 #pragma endregion
 

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "AssetIdentityMetadata.h"
+#include "PlatformPath.h"
 
 #include <cstddef>
 #include <filesystem>
@@ -38,6 +39,7 @@ namespace Editor
         [[nodiscard]] const std::vector<std::filesystem::path>* FindAll(const Engine::AssetId& id) const;
         [[nodiscard]] std::size_t Size() const noexcept { return m_Paths.size(); }
         [[nodiscard]] std::size_t DuplicateCount() const noexcept { return m_DuplicateCount; }
+        void RemapPaths(const std::vector<Engine::FilePathChange>& changes);
         void Clear();
 
     private:

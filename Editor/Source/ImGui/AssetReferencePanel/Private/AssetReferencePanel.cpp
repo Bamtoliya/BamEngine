@@ -130,15 +130,110 @@ namespace Editor
         }
     }
 
+    AssetReferencePanel::~AssetReferencePanel()
+    {
+        if (m_MigrationPreviewFuture.valid())
+            m_MigrationPreviewFuture.wait();
+        if (m_MigrationIssueFuture.valid())
+            m_MigrationIssueFuture.wait();
+    }
+
     void AssetReferencePanel::DrawMigrationPreview()
     {
+        PollMigrationTasks();
+
+        const bool taskBusy = m_MigrationPreviewPending || m_MigrationIssuePending;
+        ImGui::BeginDisabled(taskBusy);
         if (ImGui::Button(LOCAL_LABEL("AssetRefMigration.RunPreview").c_str()))
         {
-            m_MigrationPreview = AssetReferenceValidator::PreviewLegacyReferenceMigration();
-            m_HasMigrationPreview = true;
+            m_HasMigrationApplyReport = false;
+            m_HasMigrationIdIssueReport = false;
+            StartMigrationPreviewAsync();
+        }
+        size_t missingIdCount = 0;
+        if (m_HasMigrationPlan && !taskBusy)
+        {
+            std::set<std::filesystem::path> missingTargets;
+            for (const auto& item : m_MigrationPlan.UnresolvedReferences)
+            {
+                if (item.Status == EAssetReferenceMigrationStatus::MissingAssetId && !item.ResolvedTarget.empty())
+                    missingTargets.insert(item.ResolvedTarget);
+            }
+            missingIdCount = missingTargets.size();
         }
         ImGui::SameLine();
+        ImGui::BeginDisabled(taskBusy || missingIdCount == 0);
+        const auto issueLabel = LOCAL_FMT("AssetRefMigration.IssueIdsButton", missingIdCount) + "##IssueMissingIds";
+        if (ImGui::Button(issueLabel.c_str()))
+            IssueMissingAssetIds();
+        ImGui::EndDisabled();
+        ImGui::SameLine();
+        const bool canApply = !taskBusy && m_HasMigrationPlan && !m_MigrationPlan.Edits.empty();
+        ImGui::BeginDisabled(!canApply);
+        if (ImGui::Button(LOCAL_LABEL("AssetRefMigration.ApplyButton").c_str()))
+            m_OpenMigrationConfirmModal = true;
+        ImGui::EndDisabled();
+        ImGui::EndDisabled();
+        ImGui::SameLine();
         EditorUI::TextEllipsisDisabled(LOCAL_CSTR("AssetRefMigration.ReadOnlyNotice"));
+
+        if (m_MigrationPreviewPending)
+            EditorUI::TextWrappedColored(ImVec4(0.4f, 0.8f, 1.0f, 1.0f), LOCAL_CSTR("AssetRefMigration.PreviewWorking"));
+        else if (m_MigrationIssuePending)
+            EditorUI::TextWrappedColored(ImVec4(0.4f, 0.8f, 1.0f, 1.0f), LOCAL_CSTR("AssetRefMigration.IssueIdsWorking"));
+
+        DrawMigrationConfirmModal();
+
+        if (m_HasMigrationIdIssueReport)
+        {
+            const auto issueText = LOCAL_FMT("AssetRefMigration.IssueIdsResult",
+                m_MigrationIdIssueReport.Issued, m_MigrationIdIssueReport.Existing, m_MigrationIdIssueReport.Failed);
+            const ImVec4 issueColor = m_MigrationIdIssueReport.Failed > 0 ?
+                ImVec4(1.0f, 0.65f, 0.2f, 1.0f) : ImVec4(0.3f, 0.9f, 0.4f, 1.0f);
+            EditorUI::TextWrappedColored(issueColor, issueText.c_str());
+        }
+
+        if (m_HasMigrationApplyReport)
+        {
+            using ApplyResult = EAssetReferenceMigrationApplyResult;
+            std::string statusText;
+            ImVec4 color(0.3f, 0.9f, 0.4f, 1.0f);
+            switch (m_MigrationApplyReport.Result)
+            {
+            case ApplyResult::Success:
+                statusText = LOCAL_FMT("AssetRefMigration.ApplySuccess",
+                    m_MigrationApplyReport.AppliedDocuments, m_MigrationApplyReport.AppliedReferences,
+                    Engine::Unicode::WideToUtf8(m_MigrationApplyReport.BackupDirectory.wstring()));
+                break;
+            case ApplyResult::NoChanges:
+                statusText = LOCAL("AssetRefMigration.ApplyNoChanges");
+                color = ImVec4(0.8f, 0.8f, 0.8f, 1.0f);
+                break;
+            case ApplyResult::BlockedByDirtyDocuments:
+            {
+                std::string names;
+                for (const auto& dirty : m_MigrationApplyReport.DirtyDocuments)
+                    names += (names.empty() ? "" : ", ") + Engine::Unicode::WideToUtf8(dirty.wstring());
+                statusText = LOCAL_FMT("AssetRefMigration.ApplyBlockedDirty", names);
+                color = ImVec4(1.0f, 0.65f, 0.2f, 1.0f);
+                break;
+            }
+            case ApplyResult::BackupFailed:
+                statusText = LOCAL("AssetRefMigration.ApplyBackupFailed");
+                color = ImVec4(1.0f, 0.35f, 0.35f, 1.0f);
+                break;
+            case ApplyResult::WriteFailed:
+                statusText = LOCAL("AssetRefMigration.ApplyWriteFailed");
+                color = ImVec4(1.0f, 0.35f, 0.35f, 1.0f);
+                break;
+            case ApplyResult::RollbackFailed:
+                statusText = LOCAL_FMT("AssetRefMigration.ApplyRollbackFailed",
+                    Engine::Unicode::WideToUtf8(m_MigrationApplyReport.BackupDirectory.wstring()));
+                color = ImVec4(1.0f, 0.25f, 0.25f, 1.0f);
+                break;
+            }
+            EditorUI::TextWrappedColored(color, statusText.c_str());
+        }
 
         if (!m_HasMigrationPreview)
         {
@@ -147,6 +242,18 @@ namespace Editor
         }
 
         ImGui::TextWrapped("%s", LOCAL_CSTR("AssetRefMigration.SnapshotWarning"));
+        if (m_HasMigrationPlan)
+        {
+            const auto summary = LOCAL_FMT("AssetRefMigration.PlanSummary",
+                m_MigrationPlan.Edits.size(), m_MigrationPlan.PlannedReferences.size());
+            ImGui::TextUnformatted(summary.c_str());
+            if (!m_MigrationPlan.BlockedDocuments.empty() || !m_MigrationPlan.UnresolvedReferences.empty())
+            {
+                const auto blocked = LOCAL_FMT("AssetRefMigration.PlanBlockedSummary",
+                    m_MigrationPlan.BlockedDocuments.size(), m_MigrationPlan.UnresolvedReferences.size());
+                EditorUI::TextWrappedColored(ImVec4(1.0f, 0.65f, 0.2f, 1.0f), blocked.c_str());
+            }
+        }
         if (!m_MigrationPreview.IsComplete)
         {
             ImGui::TextColored(ImVec4(1.0f, 0.65f, 0.2f, 1.0f), "%s",
@@ -192,25 +299,174 @@ namespace Editor
         ImGui::TableSetupColumn(LOCAL_CSTR("AssetRefMigration.Status"));
         ImGui::TableHeadersRow();
 
-        for (const auto& item : m_MigrationPreview.Items)
+        ImGuiListClipper clipper;
+        clipper.Begin(static_cast<int>(m_MigrationPreview.Items.size()));
+        while (clipper.Step())
         {
-            const auto source = Engine::Unicode::WideToUtf8(
-                (Engine::PlatformPath::GetProjectRoot() / item.SourceFile).wstring());
-            const auto target = item.ResolvedTarget.empty() ? item.TargetReference :
-                Engine::Unicode::WideToUtf8(item.ResolvedTarget.wstring());
-            ImGui::TableNextRow();
-            ImGui::TableSetColumnIndex(0);
-            EditorUI::TextEllipsis(source.empty() ? "-" : source.c_str(), 0.0f, source.c_str());
-            ImGui::TableSetColumnIndex(1);
-            EditorUI::TextEllipsis(item.PropertyName.empty() ? "-" : item.PropertyName.c_str());
-            ImGui::TableSetColumnIndex(2);
-            EditorUI::TextEllipsis(target.empty() ? "-" : target.c_str(), 0.0f, target.c_str());
-            ImGui::TableSetColumnIndex(3);
-            EditorUI::TextEllipsis(item.AssetId.empty() ? "-" : item.AssetId.c_str());
-            ImGui::TableSetColumnIndex(4);
-            EditorUI::TextEllipsis(LOCAL_CSTR(statusKey(item.Status)));
+            for (int row = clipper.DisplayStart; row < clipper.DisplayEnd; ++row)
+            {
+                const auto& item = m_MigrationPreview.Items[static_cast<size_t>(row)];
+                const auto& cached = m_MigrationPreviewRows[static_cast<size_t>(row)];
+                ImGui::TableNextRow();
+                ImGui::TableSetColumnIndex(0);
+                EditorUI::TextEllipsis(cached.Source.empty() ? "-" : cached.Source.c_str(), 0.0f, cached.Source.c_str());
+                ImGui::TableSetColumnIndex(1);
+                EditorUI::TextEllipsis(item.PropertyName.empty() ? "-" : item.PropertyName.c_str());
+                ImGui::TableSetColumnIndex(2);
+                EditorUI::TextEllipsis(cached.Target.empty() ? "-" : cached.Target.c_str(), 0.0f, cached.Target.c_str());
+                ImGui::TableSetColumnIndex(3);
+                EditorUI::TextEllipsis(item.AssetId.empty() ? "-" : item.AssetId.c_str());
+                ImGui::TableSetColumnIndex(4);
+                EditorUI::TextEllipsis(LOCAL_CSTR(statusKey(item.Status)));
+            }
         }
         ImGui::EndTable();
+    }
+
+    void AssetReferencePanel::DrawMigrationConfirmModal()
+    {
+        const std::string title = LOCAL("AssetRefMigration.ConfirmTitle") + "##AssetRefMigrationConfirm";
+        if (m_OpenMigrationConfirmModal)
+        {
+            ImGui::OpenPopup(title.c_str());
+            m_OpenMigrationConfirmModal = false;
+        }
+
+        if (!ImGui::BeginPopupModal(title.c_str(), nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+            return;
+
+        const auto body = LOCAL_FMT("AssetRefMigration.ConfirmBody",
+            m_MigrationPlan.Edits.size(), m_MigrationPlan.PlannedReferences.size());
+        ImGui::PushTextWrapPos(ImGui::GetFontSize() * 32.0f);
+        ImGui::TextWrapped("%s", body.c_str());
+        if (!m_MigrationPlan.BlockedDocuments.empty() || !m_MigrationPlan.UnresolvedReferences.empty())
+            EditorUI::TextWrappedColored(ImVec4(1.0f, 0.65f, 0.2f, 1.0f),
+                LOCAL_CSTR("AssetRefMigration.ConfirmPartialWarning"));
+        ImGui::PopTextWrapPos();
+        ImGui::Spacing();
+
+        const float buttonWidth = ImGui::GetFontSize() * 6.5f;
+        const float spacing = ImGui::GetStyle().ItemSpacing.x;
+        const float totalWidth = buttonWidth * 2.0f + spacing;
+        const float avail = ImGui::GetContentRegionAvail().x;
+        if (avail > totalWidth)
+            ImGui::SetCursorPosX(ImGui::GetCursorPosX() + (avail - totalWidth));
+
+        if (ImGui::Button(LOCAL_LABEL("AssetRefMigration.Cancel").c_str(), ImVec2(buttonWidth, 0.0f)))
+            ImGui::CloseCurrentPopup();
+        ImGui::SameLine();
+        if (ImGui::Button(LOCAL_LABEL("AssetRefMigration.Apply").c_str(), ImVec2(buttonWidth, 0.0f)))
+        {
+            ImGui::CloseCurrentPopup();
+            ApplyMigrationPlan();
+        }
+        ImGui::EndPopup();
+    }
+
+    void AssetReferencePanel::ApplyMigrationPlan()
+    {
+        std::vector<std::filesystem::path> dirtyDocuments;
+        if (m_Host && m_Host->CanRepairAssetReferenceSource)
+        {
+            for (const auto& edit : m_MigrationPlan.Edits)
+            {
+                if (!m_Host->CanRepairAssetReferenceSource(edit.BeforePath.c_str()))
+                    dirtyDocuments.push_back(edit.BeforePath);
+            }
+        }
+
+        m_MigrationApplyReport = AssetReferenceValidator::ApplyProjectReferenceMigration(m_MigrationPlan, dirtyDocuments);
+        m_HasMigrationApplyReport = true;
+
+        if (m_MigrationApplyReport.Result == EAssetReferenceMigrationApplyResult::Success)
+        {
+            RunValidation(AssetReferenceTimingKind::AfterRepair);
+            StartMigrationPreviewAsync();
+            if (m_Host && m_Host->Notify)
+            {
+                const auto title = LOCAL("AssetRef.Title");
+                const auto msg = LOCAL_FMT("AssetRefMigration.ApplySuccess",
+                    m_MigrationApplyReport.AppliedDocuments, m_MigrationApplyReport.AppliedReferences,
+                    Engine::Unicode::WideToUtf8(m_MigrationApplyReport.BackupDirectory.wstring()));
+                m_Host->Notify(title.c_str(), msg.c_str(), static_cast<std::uint32_t>(ELogLevel::Info));
+            }
+        }
+        else if (m_Host && m_Host->Notify)
+        {
+            const auto title = LOCAL("AssetRef.Title");
+            const auto msg = LOCAL("AssetRef.RepairFailed");
+            m_Host->Notify(title.c_str(), msg.c_str(), static_cast<std::uint32_t>(ELogLevel::Warn));
+        }
+    }
+
+    void AssetReferencePanel::StartMigrationPreviewAsync()
+    {
+        if (m_MigrationPreviewPending)
+            return;
+        m_MigrationPreviewPending = true;
+        m_MigrationPreviewFuture = std::async(std::launch::async, []()
+        {
+            MigrationPreviewTaskResult result;
+            result.Preview = AssetReferenceValidator::PreviewLegacyReferenceMigration();
+            result.Plan = AssetReferenceValidator::PlanProjectReferenceMigration();
+            const auto projectRoot = Engine::PlatformPath::GetProjectRoot();
+            result.Rows.reserve(result.Preview.Items.size());
+            for (const auto& item : result.Preview.Items)
+            {
+                MigrationPreviewRow row;
+                row.Source = Engine::Unicode::WideToUtf8((projectRoot / item.SourceFile).wstring());
+                row.Target = item.ResolvedTarget.empty() ? item.TargetReference :
+                    Engine::Unicode::WideToUtf8(item.ResolvedTarget.wstring());
+                result.Rows.push_back(std::move(row));
+            }
+            return result;
+        });
+    }
+
+    void AssetReferencePanel::PollMigrationTasks()
+    {
+        if (m_MigrationPreviewPending && m_MigrationPreviewFuture.valid() &&
+            m_MigrationPreviewFuture.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
+        {
+            auto result = m_MigrationPreviewFuture.get();
+            m_MigrationPreview = std::move(result.Preview);
+            m_MigrationPreviewRows = std::move(result.Rows);
+            m_MigrationPlan = std::move(result.Plan);
+            m_HasMigrationPreview = true;
+            m_HasMigrationPlan = true;
+            m_MigrationPreviewPending = false;
+        }
+
+        if (m_MigrationIssuePending && m_MigrationIssueFuture.valid() &&
+            m_MigrationIssueFuture.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
+        {
+            m_MigrationIdIssueReport = m_MigrationIssueFuture.get();
+            m_HasMigrationIdIssueReport = true;
+            m_MigrationIssuePending = false;
+            if (m_MigrationIdIssueReport.Issued > 0)
+                AssetReferenceValidator::RebuildIdentityIndex();
+            if (m_Host && m_Host->Notify)
+            {
+                const auto title = LOCAL("AssetRef.Title");
+                const auto msg = LOCAL_FMT("AssetRefMigration.IssueIdsResult",
+                    m_MigrationIdIssueReport.Issued, m_MigrationIdIssueReport.Existing, m_MigrationIdIssueReport.Failed);
+                const auto level = m_MigrationIdIssueReport.Failed > 0 ? ELogLevel::Warn : ELogLevel::Info;
+                m_Host->Notify(title.c_str(), msg.c_str(), static_cast<std::uint32_t>(level));
+            }
+            StartMigrationPreviewAsync();
+        }
+    }
+
+    void AssetReferencePanel::IssueMissingAssetIds()
+    {
+        if (m_MigrationIssuePending || m_MigrationPreviewPending)
+            return;
+        auto items = m_MigrationPlan.UnresolvedReferences;
+        m_MigrationIssuePending = true;
+        m_MigrationIssueFuture = std::async(std::launch::async, [items = std::move(items)]()
+        {
+            return AssetReferenceValidator::IssueMissingAssetIdsForMigration(items, false);
+        });
     }
 
     void AssetReferencePanel::ShowReferences(const std::filesystem::path& asset)
@@ -244,7 +500,14 @@ namespace Editor
         for (auto& target : m_ForwardTargets)
             track(target);
         relocation.AfterCommit(relocation.Context,
-            [](void* user) { static_cast<AssetReferencePanel*>(user)->RequestScanRefresh(); }, this);
+            [](void* user) { static_cast<AssetReferencePanel*>(user)->OnRelocationCommitted(); }, this);
+    }
+
+    void AssetReferencePanel::OnRelocationCommitted()
+    {
+        // Do not trigger a full project scan on move; only refresh the active target view if scanned.
+        if (m_HasScanned)
+            m_ReferenceSearchDirty = true;
     }
 
     void AssetReferencePanel::NavigateToReference(const std::filesystem::path& asset)

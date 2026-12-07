@@ -31,6 +31,18 @@ namespace Editor
         return found == m_Paths.end() ? nullptr : &found->second;
     }
 
+    void AssetIdentityIndex::RemapPaths(const std::vector<Engine::FilePathChange>& changes)
+    {
+        if (changes.empty())
+            return;
+        for (auto& [id, paths] : m_Paths)
+        {
+            static_cast<void>(id);
+            for (auto& path : paths)
+                path = Engine::PlatformPath::RemapFilePath(path, changes);
+        }
+    }
+
     void AssetIdentityIndex::Clear()
     {
         m_Paths.clear();

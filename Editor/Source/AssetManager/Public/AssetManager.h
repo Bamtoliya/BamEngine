@@ -50,6 +50,9 @@ public:
 	bool IsAssetIdentityIndexReadyFor(const filesystem::path& root) const;
 	const AssetIdentityIndex& GetAssetIdentityIndex() const { return m_AssetIdentityIndex; }
 	const std::vector<AssetIdentityIssue>& GetAssetIdentityIssues() const { return m_AssetIdentityIssues; }
+	void SetIdentityMigrationVerified(const filesystem::path& root, bool verified);
+	bool IsIdentityMigrationVerifiedFor(const filesystem::path& root) const;
+	void RemapAssetIdentityPaths(const std::vector<Engine::FilePathChange>& changes);
 #pragma endregion
 
 #pragma region Metrics
@@ -94,6 +97,8 @@ private:
 	AssetIdentityIndex m_AssetIdentityIndex;
 	std::vector<AssetIdentityIssue> m_AssetIdentityIssues;
 	std::filesystem::path m_AssetIdentityRoot;
+	std::filesystem::path m_IdentityMigrationVerifiedRoot;
+	bool m_IdentityMigrationVerified = false;
 	std::unique_ptr<EditorAssetIdResolver> m_AssetIdResolver;
 	Engine::uint64 m_SucceededTasks = 0;
 	Engine::uint64 m_FailedTasks = 0;

@@ -2,6 +2,7 @@
 
 #include "ClientRenderPipeline.h"
 #include "ClientStartupStage.h"
+#include "AssetIdResolver.h"
 #include "Config.h"
 #include "ConfigManager.h"
 #include "Runtime.h"
@@ -36,6 +37,7 @@ namespace Client
         Engine::EResult InitializeSystems();
         Engine::EResult LoadStartupScene();
         void TryMountPackages();
+        void TryLoadAssetIdManifest();
         void TryLoadAudioMixerSettings();
         void SubmitRenderPipeline(Engine::f32 dt, Engine::uint32 width, Engine::uint32 height);
         bool ValidateStartupGraphs();
@@ -43,6 +45,7 @@ namespace Client
         Engine::Runtime* m_Runtime = nullptr;
         std::filesystem::path m_ProjectRoot;
         Engine::ProjectSettings m_ProjectSettings;
+        Engine::ManifestAssetIdResolver m_AssetIdResolver;
         ClientRenderPipeline m_RenderPipeline;
         Engine::RuntimeUIInput m_RuntimeUIInput;
         const Engine::Scene* m_GameplayCameraScene = nullptr;

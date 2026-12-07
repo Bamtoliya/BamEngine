@@ -6,6 +6,7 @@
 #include <unordered_set>
 #include "Engine_API.h"
 #include "PlatformPath.h"
+#include "AssetIdResolver.h"
 
 namespace Editor
 {
@@ -158,6 +159,43 @@ namespace Editor
         std::vector<AssetReferenceMigrationItem> ExistingReferenceIssues;
     };
 
+    struct ProjectReferenceMigrationPlan
+    {
+        std::vector<AssetReferenceEdit> Edits;
+        std::vector<AssetReferenceMigrationItem> PlannedReferences;
+        std::vector<AssetReferenceMigrationItem> UnresolvedReferences;
+        std::vector<std::filesystem::path> BlockedDocuments;
+        bool IsComplete = true;
+    };
+
+    enum class EAssetReferenceMigrationApplyResult
+    {
+        NoChanges,
+        Success,
+        BlockedByDirtyDocuments,
+        BackupFailed,
+        WriteFailed,
+        RollbackFailed
+    };
+
+    struct AssetReferenceMigrationApplyReport
+    {
+        EAssetReferenceMigrationApplyResult Result = EAssetReferenceMigrationApplyResult::NoChanges;
+        size_t AppliedDocuments = 0;
+        size_t AppliedReferences = 0;
+        std::filesystem::path BackupDirectory;
+        std::vector<std::filesystem::path> DirtyDocuments;
+    };
+
+    struct AssetReferenceIdIssueReport
+    {
+        size_t Issued = 0;
+        size_t Existing = 0;
+        size_t Failed = 0;
+    };
+
+    using AssetIdentityRuntimeHooks = Engine::AssetIdentityRuntimeHooks;
+
     enum class EAssetReferenceWriteResult { Success, Failed, RollbackFailed };
 
     class AssetReferenceValidator
@@ -194,6 +232,22 @@ namespace Editor
         // Experimental registered direct component handles only; nested handles remain untouched.
         static EResourcePathMigrationPlanResult PlanSceneDirectHandleMigration(const std::filesystem::path& path,
             ResourcePathMigrationPlan& plan);
+        // Combined JSON scene/prefab migration proposal (direct paths, ResourceReferences, direct component handles).
+        static EResourcePathMigrationPlanResult PlanSceneMigration(const std::filesystem::path& path,
+            ResourcePathMigrationPlan& plan);
+        // Collect ready edits and unresolved items across supported project JSON documents without writing files.
+        static ProjectReferenceMigrationPlan PlanProjectReferenceMigration();
+        // Atomically apply planned migration edits with backup/rollback and dirty-document protection.
+        static AssetReferenceMigrationApplyReport ApplyProjectReferenceMigration(
+            const ProjectReferenceMigrationPlan& plan,
+            std::span<const std::filesystem::path> dirtyDocuments = {});
+        // Issue .bamassetid sidecar files for verified project targets that lack metadata.
+        static AssetReferenceIdIssueReport IssueMissingAssetIdsForMigration(
+            std::span<const AssetReferenceMigrationItem> items, bool rebuildIndex = true);
+        static bool RebuildIdentityIndex();
+        // True when the project is verified as migrated and all move targets have valid asset IDs.
+        static bool CanSkipMoveReferenceScan(const std::vector<AssetPathMove>& moves);
+        static void SetIdentityRuntimeHooks(const AssetIdentityRuntimeHooks* hooks);
         // Return false without modifying the scan or delta when an event cannot be matched to an existing source.
         static bool RefreshProjectDocuments(const AssetReferenceScanIndex& index,
             std::span<const std::filesystem::path> paths, AssetReferenceScan& scan,

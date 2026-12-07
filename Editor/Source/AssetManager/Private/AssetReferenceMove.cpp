@@ -231,4 +231,94 @@ namespace Editor
         }
         return EAssetReferenceWriteResult::Success;
     }
+
+    AssetReferenceMigrationApplyReport AssetReferenceValidator::ApplyProjectReferenceMigration(
+        const ProjectReferenceMigrationPlan& plan, std::span<const std::filesystem::path> dirtyDocuments)
+    {
+        using Path = Engine::PlatformPath;
+        using ApplyResult = EAssetReferenceMigrationApplyResult;
+        AssetReferenceMigrationApplyReport report;
+        if (plan.Edits.empty())
+            return report;
+
+        std::vector<fs::path> normalizedDirty;
+        normalizedDirty.reserve(dirtyDocuments.size());
+        for (const auto& dirty : dirtyDocuments)
+        {
+            if (dirty.empty())
+                continue;
+            std::error_code error;
+            auto canonicalDirty = fs::canonical(dirty, error);
+            normalizedDirty.push_back(error ? Path::Normalize(dirty) : std::move(canonicalDirty));
+        }
+
+        for (const auto& edit : plan.Edits)
+        {
+            std::error_code error;
+            auto canonicalEdit = fs::canonical(edit.BeforePath, error);
+            const auto& editPath = error ? Path::Normalize(edit.BeforePath) : canonicalEdit;
+            for (const auto& dirty : normalizedDirty)
+            {
+                if (Path::IsSamePath(editPath, dirty))
+                    report.DirtyDocuments.push_back(Path::ToProjectRelative(editPath));
+            }
+        }
+        if (!report.DirtyDocuments.empty())
+        {
+            report.Result = ApplyResult::BlockedByDirtyDocuments;
+            return report;
+        }
+
+        try
+        {
+            const auto project = Path::Normalize(Path::GetProjectRoot());
+            const auto backupRoot = project / ".bam" / "asset-reference-migration";
+            const auto relative = backupRoot.lexically_relative(Path::Normalize(Path::GetProjectAssetRoot()));
+            if (project.empty() || (!relative.empty() && !relative.has_root_path() && *relative.begin() != ".."))
+            {
+                report.Result = ApplyResult::BackupFailed;
+                return report;
+            }
+
+            CheckReferencePath(project, project);
+            fs::create_directory(backupRoot.parent_path());
+            CheckReferencePath(backupRoot.parent_path(), project);
+            fs::create_directory(backupRoot);
+            CheckReferencePath(backupRoot, project);
+            const auto prefix = std::to_wstring(GetCurrentProcessId()) + L"-" + std::to_wstring(GetTickCount64());
+            fs::path batch;
+            for (size_t index = 0;; ++index)
+            {
+                batch = backupRoot / (prefix + L"-" + std::to_wstring(index));
+                if (fs::create_directory(batch))
+                    break;
+            }
+            report.BackupDirectory = batch;
+
+            const auto writeResult = ApplyMoveReferences(plan.Edits, true, batch);
+            if (writeResult == EAssetReferenceWriteResult::Success)
+            {
+                report.Result = ApplyResult::Success;
+                report.AppliedDocuments = plan.Edits.size();
+                report.AppliedReferences = plan.PlannedReferences.size();
+            }
+            else if (writeResult == EAssetReferenceWriteResult::RollbackFailed)
+            {
+                report.Result = ApplyResult::RollbackFailed;
+                BAM_LOG(Error, "Editor", "Asset", "Reference migration rollback failed. Backups: {}",
+                    Engine::Unicode::WideToUtf8(batch.wstring()));
+            }
+            else
+            {
+                report.Result = ApplyResult::WriteFailed;
+            }
+            return report;
+        }
+        catch (const std::exception& error)
+        {
+            BAM_LOG(Warn, "Editor", "Asset", "Could not create reference migration backups: {}", error.what());
+            report.Result = ApplyResult::BackupFailed;
+            return report;
+        }
+    }
 }

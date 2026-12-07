@@ -109,6 +109,7 @@ Engine::EResult Client::ClientGameRuntime::Initialize(const Engine::RendererDesc
         Engine::AsyncResourceLoader::Create();
 
     TryMountPackages();
+    TryLoadAssetIdManifest();
     TryLoadAudioMixerSettings();
 
     if (onStageChanged)
@@ -292,6 +293,9 @@ Engine::EResult Client::ClientGameRuntime::RunFrame(Engine::uint32 width, Engine
 
 void Client::ClientGameRuntime::Free()
 {
+    if (Engine::GetAssetIdResolver() == &m_AssetIdResolver)
+        Engine::SetAssetIdResolver(nullptr);
+    m_AssetIdResolver.Clear();
     if (Engine::AsyncResourceLoader::IsCreated())
     {
         Engine::AsyncResourceLoader::Destroy();
@@ -554,6 +558,35 @@ void Client::ClientGameRuntime::TryMountPackages()
             if (Engine::PakMountManager::Get().GetMountedPakCount() > 0)
                 break;
         }
+    }
+}
+
+void Client::ClientGameRuntime::TryLoadAssetIdManifest()
+{
+    std::error_code ec;
+    for (const auto& base : {
+             m_ProjectRoot,
+             Engine::PlatformPath::GetProjectRoot(),
+             Engine::PlatformPath::GetExecutableDirectory(),
+             std::filesystem::current_path()
+         })
+    {
+        if (base.empty())
+            continue;
+        const auto manifestPath = base / "Config" / "AssetIdManifest.json";
+        if (!std::filesystem::exists(manifestPath, ec) || !std::filesystem::is_regular_file(manifestPath, ec))
+            continue;
+        if (m_AssetIdResolver.LoadFromFile(manifestPath))
+        {
+            Engine::SetAssetIdResolver(&m_AssetIdResolver);
+            BAM_LOG(Info, "Client", "Startup", "Loaded asset ID manifest: {} ({} entries)",
+                manifestPath.string(), m_AssetIdResolver.EntryCount());
+        }
+        else
+        {
+            BAM_LOG(Error, "Client", "Startup", "Failed to load asset ID manifest: {}", manifestPath.string());
+        }
+        return;
     }
 }
 

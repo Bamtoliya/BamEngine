@@ -6,6 +6,7 @@
 #include <chrono>
 #include <filesystem>
 #include <functional>
+#include <span>
 #include <string>
 #include <unordered_map>
 
@@ -19,9 +20,11 @@ namespace Editor
 
 		[[nodiscard]] Engine::AssetIdLookup FindPath(const Engine::AssetId& id, std::wstring& outUri) override;
 		[[nodiscard]] bool FindId(const std::wstring& uriOrPath, Engine::AssetId& outId) override;
+		[[nodiscard]] Engine::AssetIdLookup LookupId(const std::wstring& uriOrPath, Engine::AssetId& outId) override;
 		[[nodiscard]] bool IsIndexReady() const noexcept { return m_IndexReady; }
 		void SetAssetRoot(const std::filesystem::path& root);
 		void NotifyIndexRebuilt(const std::filesystem::path& root);
+		void RemapPaths(const std::vector<Engine::FilePathChange>& changes);
 
 	private:
 		struct CachedId

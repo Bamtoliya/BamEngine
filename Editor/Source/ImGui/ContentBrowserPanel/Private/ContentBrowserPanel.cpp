@@ -414,7 +414,7 @@ void ContentBrowserPanel::ProcessMovePreparation()
 		m_MoveReferencesReady = result.ReferencesReady;
 		m_MoveDocumentsAvailable = m_MoveReferencesReady &&
 			CanApplyAssetMove(m_PendingFileMove, m_MoveReferences, &m_MoveBlock);
-		if (m_PendingRename && m_MoveReferencesReady && m_MoveDocumentsAvailable && m_MoveImpact.References.empty())
+		if (m_MoveReferencesReady && m_MoveDocumentsAvailable && m_MoveImpact.References.empty())
 			ConfirmFileMove();
 	}
 	catch (const std::exception& error)
@@ -2148,19 +2148,80 @@ void ContentBrowserPanel::QueueAssetPathChanges(const vector<AssetPathMove>& pat
 		m_MoveImpact = {};
 		m_MoveReferences.clear();
 		m_MoveReferencesReady = false;
+		m_MoveIdentityMode = false;
 		m_MoveDocumentsAvailable = false;
 		m_MoveBlock = {};
 		m_MovePreparationCancelled = false;
 
-		if (onlyEmptyDirectories)
+		if (!onlyEmptyDirectories)
 		{
-			const auto referenceStart = std::chrono::steady_clock::now();
-			m_MoveReferencesReady = AssetReferenceValidator::PrepareMoveReferences(paths, m_MoveReferences, &m_MoveImpact);
-			AssetManager::Get().RecordAssetReferenceTiming(
-				AssetReferenceTimingKind::MovePreparation, ImGui::GetFrameCount(), referenceStart);
+			std::error_code idError;
+			const auto assetRoot = filesystem::canonical(Engine::PlatformPath::GetProjectAssetRoot(), idError);
+			if (!idError && filesystem::is_directory(assetRoot, idError))
+			{
+				bool issuedAny = false;
+				const auto ensureIdForFile = [&](const filesystem::path& filePath)
+				{
+					if (IsAssetIdentityMetadataPath(filePath))
+						return;
+					Engine::AssetId id;
+					bool created = false;
+					std::error_code ensureError;
+					if (EnsureAssetIdentityMetadataFile(assetRoot, filePath, id, created, ensureError) ==
+						AssetIdentityMetadataResult::Success && created)
+					{
+						issuedAny = true;
+					}
+				};
+				for (const auto& change : paths)
+				{
+					const auto before = filesystem::canonical(change.Before, idError);
+					if (idError)
+						continue;
+					const auto status = filesystem::symlink_status(before, idError);
+					if (idError || filesystem::is_symlink(status))
+						continue;
+					if (filesystem::is_regular_file(status))
+						ensureIdForFile(before);
+					else if (filesystem::is_directory(status))
+					{
+						std::error_code iterError;
+						for (auto entry = filesystem::recursive_directory_iterator(
+							before, filesystem::directory_options::skip_permission_denied, iterError);
+							!iterError && entry != filesystem::recursive_directory_iterator{}; entry.increment(iterError))
+						{
+							const auto entryStatus = entry->symlink_status(idError);
+							if (!idError && !filesystem::is_symlink(entryStatus) &&
+								filesystem::is_regular_file(entryStatus))
+								ensureIdForFile(entry->path());
+						}
+					}
+				}
+				if (issuedAny)
+					AssetManager::Get().RebuildAssetIdentityIndex(assetRoot);
+			}
+		}
+
+		const bool identityReady = !onlyEmptyDirectories && AssetReferenceValidator::CanSkipMoveReferenceScan(paths);
+		if (onlyEmptyDirectories || identityReady)
+		{
+			m_MoveIdentityMode = identityReady;
+			if (identityReady)
+			{
+				m_MoveReferencesReady = true;
+				m_MoveImpact = { {}, true };
+			}
+			else
+			{
+				const auto referenceStart = std::chrono::steady_clock::now();
+				m_MoveReferencesReady = AssetReferenceValidator::PrepareMoveReferences(paths, m_MoveReferences, &m_MoveImpact);
+				AssetManager::Get().RecordAssetReferenceTiming(
+					AssetReferenceTimingKind::MovePreparation, ImGui::GetFrameCount(), referenceStart);
+			}
 			m_MoveDocumentsAvailable = m_MoveReferencesReady &&
 				CanApplyAssetMove(m_PendingFileMove, m_MoveReferences, &m_MoveBlock);
-			if (rename && m_MoveReferencesReady && m_MoveDocumentsAvailable && m_MoveImpact.References.empty())
+			if (m_MoveReferencesReady && m_MoveDocumentsAvailable &&
+				(identityReady || (rename && m_MoveImpact.References.empty())))
 				ConfirmFileMove();
 			return;
 		}
@@ -2231,6 +2292,7 @@ void ContentBrowserPanel::ConfirmFileMove()
 		auto batch = std::make_shared<AssetMoveBatch>();
 		batch->Moves = m_PendingFileMove;
 		batch->References = m_MoveReferences;
+		batch->SkipReferenceScan = m_MoveIdentityMode;
 		if (!batch->References.empty())
 			batch->RecoveryDirectory = CreateFileHistoryBatch();
 		const bool clearClipboard = m_MoveFromClipboard && m_FileClipboardCut && m_FileClipboardPaths == m_MoveSourcePaths;
@@ -2536,26 +2598,29 @@ bool ContentBrowserPanel::ReplayAssetMove(const AssetMoveBatch& batch, bool forw
 	AssetPathRelocation relocation;
 	if (!PrepareAssetMove(batch.Moves, batch.References, forward, relocation))
 		return fail("ContentBrowser.MoveDocumentConflict");
-	if (!AssetReferenceValidator::ValidateMoveReferences(batch.References, forward))
-		return fail("ContentBrowser.MoveReferenceChanged");
-
-	// Detect documents added since confirmation or the preceding Undo/Redo, before any file changes.
-	vector<filesystem::path> sources;
-	for (const auto& move : batch.Moves)
-		sources.push_back(forward ? move.Before : move.After);
-	const auto referenceStart = std::chrono::steady_clock::now();
-	const auto impact = AssetReferenceValidator::AnalyzeMove(sources);
-	AssetManager::Get().RecordAssetReferenceTiming(
-		AssetReferenceTimingKind::MoveRecheck, ImGui::GetFrameCount(), referenceStart);
-	if (!impact.IsComplete || std::ranges::any_of(impact.References, [&](const auto& link)
+	if (!batch.SkipReferenceScan)
 	{
-		return std::ranges::none_of(batch.References, [&](const auto& edit)
+		if (!AssetReferenceValidator::ValidateMoveReferences(batch.References, forward))
+			return fail("ContentBrowser.MoveReferenceChanged");
+
+		// Detect documents added since confirmation or the preceding Undo/Redo, before any file changes.
+		vector<filesystem::path> sources;
+		for (const auto& move : batch.Moves)
+			sources.push_back(forward ? move.Before : move.After);
+		const auto referenceStart = std::chrono::steady_clock::now();
+		const auto impact = AssetReferenceValidator::AnalyzeMove(sources);
+		AssetManager::Get().RecordAssetReferenceTiming(
+			AssetReferenceTimingKind::MoveRecheck, ImGui::GetFrameCount(), referenceStart);
+		if (!impact.IsComplete || std::ranges::any_of(impact.References, [&](const auto& link)
 		{
-			std::error_code error;
-			return filesystem::equivalent(link.Source, forward ? edit.BeforePath : edit.AfterPath, error) && !error;
-		});
-	}))
-		return fail("ContentBrowser.MoveReferenceChanged");
+			return std::ranges::none_of(batch.References, [&](const auto& edit)
+			{
+				std::error_code error;
+				return filesystem::equivalent(link.Source, forward ? edit.BeforePath : edit.AfterPath, error) && !error;
+			});
+		}))
+			return fail("ContentBrowser.MoveReferenceChanged");
+	}
 
 	bool attemptedFiles = false;
 	const bool success = Engine::ResourceManager::Get().RelocateFileResources(relocation.Changes(), [&]()
@@ -2563,6 +2628,8 @@ bool ContentBrowserPanel::ReplayAssetMove(const AssetMoveBatch& batch, bool forw
 		// The ResourceManager lock is held here. Do not call resource APIs or apply editor callbacks.
 		attemptedFiles = true;
 		if (!ReplayFileMoves(batch.Moves, forward)) return false;
+		if (batch.SkipReferenceScan && batch.References.empty())
+			return true;
 		const auto result = AssetReferenceValidator::ApplyMoveReferences(batch.References, forward, batch.RecoveryDirectory);
 		if (result == EAssetReferenceWriteResult::Success) return true;
 		const bool pathsRestored = ReplayFileMoves(batch.Moves, !forward);
@@ -2579,6 +2646,8 @@ bool ContentBrowserPanel::ReplayAssetMove(const AssetMoveBatch& batch, bool forw
 		return attemptedFiles ? false : fail("ContentBrowser.MoveLiveStateConflict");
 	// Resource indices now refer to the new locations and their lock has been released.
 	relocation.Apply();
+	if (batch.SkipReferenceScan)
+		AssetManager::Get().RemapAssetIdentityPaths(relocation.Changes());
 	RemapBrowserPaths(batch.Moves, forward);
 	return true;
 }
@@ -2679,11 +2748,23 @@ void ContentBrowserPanel::SubmitFileMoves(vector<FileMove> moves, const char* la
 		return;
 
 	const auto batch = std::make_shared<const vector<FileMove>>(std::move(moves));
-	const auto replay = [this, batch](bool forward)
+	const auto notifyMovedDocuments = [batch](bool forward)
+	{
+		AssetReferenceChanges changes{ false, {} };
+		for (const auto& move : *batch)
+		{
+			const auto& target = forward ? move.After : move.Before;
+			if (AssetReferenceValidator::IsReferenceDocumentPath(target))
+				changes.Documents.push_back(target);
+		}
+		if (!changes.Documents.empty())
+			RequestAssetReferenceScanRefresh(std::move(changes));
+	};
+	const auto replay = [this, batch, notifyMovedDocuments](bool forward)
 	{
 		if (!ReplayFileMoves(*batch, forward))
 			return false;
-		RequestAssetReferenceScanRefresh();
+		notifyMovedDocuments(forward);
 		return true;
 	};
 	auto command = std::make_unique<CallbackEditorCommand>(label,
@@ -2695,7 +2776,7 @@ void ContentBrowserPanel::SubmitFileMoves(vector<FileMove> moves, const char* la
 	else
 	{
 		m_FileHistory.Record(std::move(command));
-		RequestAssetReferenceScanRefresh();
+		notifyMovedDocuments(true);
 	}
 	FinishFileHistoryOperation();
 }
@@ -2778,37 +2859,8 @@ void ContentBrowserPanel::QueueFileDeletion(const vector<filesystem::path>& path
 		if (moves.empty())
 			return;
 
-		vector<filesystem::path> targets;
-		targets.reserve(moves.size());
-		for (const auto& move : moves)
-			targets.push_back(move.Before);
-
-		PrimeAssetReferencePathRoots();
-		m_DeletionImpact = {};
-		m_DeletionPreparationCancelled = false;
-		m_PendingFileDeletion = std::move(moves);
-		std::promise<DeletionPreparationResult> completion;
-		m_DeletionPreparation = completion.get_future();
-		m_DeletionPreparationPending = true;
-		m_DeletionPreparationWorker = std::jthread(
-			[targets = std::move(targets), completion = std::move(completion)]() mutable
-		{
-			using Clock = std::chrono::steady_clock;
-			using Milliseconds = std::chrono::duration<double, std::milli>;
-			const auto started = Clock::now();
-			DeletionPreparationResult result;
-			try
-			{
-				result.Impact = AssetReferenceValidator::AnalyzeDeletion(targets);
-			}
-			catch (...)
-			{
-				result.Error = std::current_exception();
-				result.Impact.IsComplete = false;
-			}
-			result.ElapsedMs = Milliseconds(Clock::now() - started).count();
-			completion.set_value(std::move(result));
-		});
+		DeleteFiles(std::move(moves));
+		return;
 	}
 	catch (const filesystem::filesystem_error& error)
 	{

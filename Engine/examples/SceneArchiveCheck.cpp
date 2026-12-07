@@ -3738,6 +3738,85 @@ namespace
 
         return true;
     }
+
+    bool CheckManifestAssetIdResolver()
+    {
+        Engine::AssetId graphId, missingId;
+        if (!Engine::AssetId::TryParse("e23e4567-e89b-42d3-a456-426614174000", graphId) ||
+            !Engine::AssetId::TryParse("f23e4567-e89b-42d3-a456-426614174000", missingId))
+            return Fail("Manifest resolver test IDs did not parse.");
+
+        const std::wstring oldPath = L"Project://Assets/Graphs/Old.bamgraph.json";
+        const std::wstring newPath = L"Project://Assets/Graphs/Moved.bamgraph.json";
+
+        Engine::ManifestAssetIdResolver manifest;
+        std::wstring outUri;
+        if (manifest.FindPath(graphId, outUri) != Engine::AssetIdLookup::NotReady)
+            return Fail("Unloaded ManifestAssetIdResolver did not report NotReady.");
+
+        const std::vector<Engine::ManifestAssetIdEntry> initialEntries{
+            { graphId.ToString(), Engine::Unicode::WideToUtf8(oldPath) }
+        };
+        std::string initialJson;
+        if (!Engine::ManifestAssetIdResolver::EncodeJson(initialEntries, initialJson) ||
+            !manifest.LoadFromJson(initialJson) || !manifest.IsLoaded() || manifest.EntryCount() != 1)
+            return Fail("ManifestAssetIdResolver failed to encode or load initial entries.");
+
+        struct ResolverScope
+        {
+            Engine::IAssetIdResolver* Previous = Engine::GetAssetIdResolver();
+            explicit ResolverScope(Engine::IAssetIdResolver* r) { Engine::SetAssetIdResolver(r); }
+            ~ResolverScope() { Engine::SetAssetIdResolver(Previous); }
+        } resolverScope(&manifest);
+
+        ScenePtr source = MakeScene();
+        const auto entity = source->FindEntityById(FirstChildId)->GetEntityHandle();
+        source->GetRegistry().emplace<Engine::GraphBindingComponent>(entity).graphFile = oldPath;
+        archive::JsonArchive writer;
+        std::string sceneJson;
+        if (!source->WriteArchive(writer) || !writer.Encode(sceneJson))
+            return Fail("Could not serialize scene for ManifestAssetIdResolver test.");
+
+        // Simulate Client package where the asset moved to newPath without rewriting the scene.
+        const std::vector<Engine::ManifestAssetIdEntry> movedEntries{
+            { graphId.ToString(), Engine::Unicode::WideToUtf8(newPath) }
+        };
+        std::string movedJson;
+        if (!Engine::ManifestAssetIdResolver::EncodeJson(movedEntries, movedJson) ||
+            !manifest.LoadFromJson(movedJson))
+            return Fail("ManifestAssetIdResolver failed to reload moved manifest.");
+
+        archive::JsonArchive reader;
+        Scene* loadedRaw = nullptr;
+        if (!reader.Decode(sceneJson) || !Engine::Scene::CreateFromArchive(reader, loadedRaw))
+            return Fail("Scene failed to load using ManifestAssetIdResolver.");
+        ScenePtr loaded(loadedRaw);
+        const auto* loadedEntity = loaded->FindEntityById(FirstChildId);
+        if (loadedEntity == nullptr ||
+            loaded->GetRegistry().get<Engine::GraphBindingComponent>(loadedEntity->GetEntityHandle()).graphFile != newPath)
+            return Fail("ManifestAssetIdResolver did not resolve stale hint to moved URI.");
+
+        if (manifest.FindPath(missingId, outUri) != Engine::AssetIdLookup::NotFound)
+            return Fail("ManifestAssetIdResolver did not report NotFound for unknown ID.");
+
+        const std::vector<Engine::ManifestAssetIdEntry> duplicateEntries{
+            { graphId.ToString(), Engine::Unicode::WideToUtf8(oldPath) },
+            { graphId.ToString(), Engine::Unicode::WideToUtf8(newPath) }
+        };
+        std::string duplicateJson;
+        if (!Engine::ManifestAssetIdResolver::EncodeJson(duplicateEntries, duplicateJson) ||
+            !manifest.LoadFromJson(duplicateJson) ||
+            manifest.FindPath(graphId, outUri) != Engine::AssetIdLookup::Ambiguous)
+            return Fail("ManifestAssetIdResolver did not flag duplicate asset ID as Ambiguous.");
+
+        archive::JsonArchive rejectedReader;
+        Scene* rejectedRaw = nullptr;
+        if (!rejectedReader.Decode(sceneJson) || Engine::Scene::CreateFromArchive(rejectedReader, rejectedRaw) ||
+            rejectedRaw != nullptr)
+            return Fail("Scene load succeeded despite Ambiguous ID in ManifestAssetIdResolver.");
+
+        return true;
+    }
 }
 
 int main()
@@ -3807,6 +3886,7 @@ int main()
     if (!run("CheckNestedSceneEntityReferences", CheckNestedSceneEntityReferences)) return 1;
     if (!run("CheckDisabledPickingSource", CheckDisabledPickingSource)) return 1;
     if (!run("CheckMissingResourceStrictAndLenientRecovery", CheckMissingResourceStrictAndLenientRecovery)) return 1;
+    if (!run("CheckManifestAssetIdResolver", CheckManifestAssetIdResolver)) return 1;
 
     std::cout << "All SceneArchiveCheck tests passed." << std::endl;
 

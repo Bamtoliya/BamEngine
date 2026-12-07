@@ -140,6 +140,7 @@ private:
 		vector<FileMove> Moves;
 		vector<AssetReferenceEdit> References;
 		filesystem::path RecoveryDirectory;
+		bool SkipReferenceScan = false;
 	};
 	struct MovePreparationResult
 	{
@@ -198,6 +199,7 @@ private:
 	AssetReferenceImpact m_MoveImpact;
 	vector<AssetReferenceEdit> m_MoveReferences;
 	bool m_MoveReferencesReady = false;
+	bool m_MoveIdentityMode = false;
 	bool m_MoveDocumentsAvailable = false;
 	AssetMoveBlock m_MoveBlock;
 	std::future<MovePreparationResult> m_MovePreparation;

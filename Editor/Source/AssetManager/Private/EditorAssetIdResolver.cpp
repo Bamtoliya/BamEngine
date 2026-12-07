@@ -52,6 +52,20 @@ namespace Editor
 		m_IndexReady = true;
 	}
 
+	void EditorAssetIdResolver::RemapPaths(const std::vector<Engine::FilePathChange>& changes)
+	{
+		if (changes.empty() || m_PathToId.empty())
+			return;
+		std::unordered_map<std::wstring, CachedId> updated;
+		updated.reserve(m_PathToId.size());
+		for (const auto& [key, entry] : m_PathToId)
+		{
+			const auto remapped = Engine::PlatformPath::RemapFilePath(std::filesystem::path(key), changes);
+			updated.insert_or_assign(remapped.generic_wstring(), entry);
+		}
+		m_PathToId = std::move(updated);
+	}
+
 	bool EditorAssetIdResolver::TryRebuildIndex()
 	{
 		if (m_AssetRoot.empty())
@@ -157,20 +171,28 @@ namespace Editor
 
 	bool EditorAssetIdResolver::FindId(const std::wstring& uriOrPath, Engine::AssetId& outId)
 	{
+		return LookupId(uriOrPath, outId) == Engine::AssetIdLookup::Found;
+	}
+
+	Engine::AssetIdLookup EditorAssetIdResolver::LookupId(const std::wstring& uriOrPath, Engine::AssetId& outId)
+	{
+		if (m_AssetRoot.empty() || (!m_IndexReady && !TryRebuildIndex()))
+			return Engine::AssetIdLookup::NotReady;
+
 		std::filesystem::path assetPath;
 		if (!ResolveProjectAssetPath(uriOrPath, assetPath))
-			return false;
+			return Engine::AssetIdLookup::NotFound;
 
 		const auto metadataPath = Editor::GetAssetIdentityMetadataPath(assetPath);
 		if (!metadataPath)
-			return false;
+			return Engine::AssetIdLookup::NotFound;
 
 		std::error_code error;
 		const auto writeTime = std::filesystem::last_write_time(*metadataPath, error);
 		if (error)
 		{
 			m_PathToId.erase(assetPath.generic_wstring());
-			return false;
+			return Engine::AssetIdLookup::NotFound;
 		}
 
 		const auto cacheKey = assetPath.generic_wstring();
@@ -178,7 +200,7 @@ namespace Editor
 		if (cached != m_PathToId.end() && cached->second.MetadataWriteTime == writeTime)
 		{
 			outId = cached->second.Id;
-			return true;
+			return Engine::AssetIdLookup::Found;
 		}
 
 		Engine::AssetId id;
@@ -186,11 +208,11 @@ namespace Editor
 			Editor::AssetIdentityMetadataResult::Success)
 		{
 			m_PathToId.erase(cacheKey);
-			return false;
+			return Engine::AssetIdLookup::NotFound;
 		}
 
 		m_PathToId.insert_or_assign(cacheKey, CachedId{ id, writeTime });
 		outId = id;
-		return true;
+		return Engine::AssetIdLookup::Found;
 	}
 }

@@ -1,5 +1,6 @@
 ﻿#include "ClientPackage.h"
 
+#include "AssetIdResolver.h"
 #include "AssetReferenceValidator.h"
 #include "BuildTarget.h"
 #include "ClientBuildJob.h"
@@ -1919,6 +1920,68 @@ namespace Editor
         marker.open(staging / PackageMarker, std::ios::binary);
         marker << "BamEngine Windows Client\n" << request.ProgramName << ".exe\n";
         marker.close();
+
+        {
+            std::vector<fs::path> metadataToRemove;
+            std::vector<Engine::ManifestAssetIdEntry> idEntries;
+            std::unordered_map<std::string, std::string> seenAssetIds;
+            auto* const idResolver = Engine::GetAssetIdResolver();
+            if (fs::is_directory(stagedAssets))
+            {
+                for (const auto& entry : fs::recursive_directory_iterator(stagedAssets))
+                {
+                    if (!entry.is_regular_file())
+                        continue;
+                    const auto nameLower = Engine::ToLowerStr(DisplayPath(entry.path().filename()));
+                    if (nameLower.ends_with(".bamassetid"))
+                    {
+                        metadataToRemove.push_back(entry.path());
+                        continue;
+                    }
+                    if (!idResolver)
+                        continue;
+                    const auto relative = RelativeToInput(entry.path(), stagedAssets);
+                    const auto sourceFile = assetRoot / relative;
+                    const auto virtualUri = Path::ToVirtualUri(sourceFile);
+                    Engine::AssetId assetId;
+                    const auto lookup = idResolver->LookupId(virtualUri, assetId);
+                    if (lookup == Engine::AssetIdLookup::Ambiguous)
+                        throw std::runtime_error("Ambiguous asset ID for packaged asset: " + DisplayPath(relative));
+                    if (lookup == Engine::AssetIdLookup::Found && assetId.IsValid())
+                    {
+                        const auto idText = assetId.ToString();
+                        const auto uriText = Engine::Unicode::WideToUtf8(virtualUri);
+                        if (const auto [it, inserted] = seenAssetIds.emplace(idText, uriText); !inserted && it->second != uriText)
+                        {
+                            throw std::runtime_error("Duplicate asset ID in packaged assets (" + idText + "): " +
+                                it->second + " vs " + uriText);
+                        }
+                        idEntries.push_back({ idText, uriText });
+                    }
+                }
+            }
+            for (const auto& metaFile : metadataToRemove)
+                fs::remove(metaFile);
+
+            std::ranges::sort(idEntries, [](const auto& a, const auto& b)
+            {
+                return std::tie(a.Uri, a.AssetId) < std::tie(b.Uri, b.AssetId);
+            });
+            std::string idManifestJson;
+            if (!Engine::ManifestAssetIdResolver::EncodeJson(idEntries, idManifestJson))
+                throw std::runtime_error("Could not serialize Config/AssetIdManifest.json.");
+            Engine::ManifestAssetIdResolver verifyIdResolver;
+            if (!verifyIdResolver.LoadFromJson(idManifestJson))
+                throw std::runtime_error("Serialized Config/AssetIdManifest.json failed round-trip validation.");
+
+            const auto idManifestPath = staging / "Config" / "AssetIdManifest.json";
+            fs::create_directories(idManifestPath.parent_path());
+            std::ofstream idManifestFile;
+            idManifestFile.exceptions(std::ios::failbit | std::ios::badbit);
+            idManifestFile.open(idManifestPath, std::ios::binary);
+            idManifestFile << idManifestJson;
+            idManifestFile.close();
+        }
 
         if (request.PackAssetsIntoBamPak)
         {
