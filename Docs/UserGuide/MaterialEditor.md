@@ -146,6 +146,8 @@
 | "그림자 패스가 이 패스와 다른 월드 위치 오프셋을 씁니다" | 정점 출력의 대상(모든 패스·G-Buffer·반투명·그림자 깊이)을 맞춘다 |
 | 프로젝트 모델이 DefaultLit로 보임 | 프로젝트 셰이더 파일 위치와 에디터 재시작을 확인한다. 반투명·RT 반사·프로브 GI는 프로젝트 모델을 모른다(DefaultLit) |
 
+엔진 전체의 재질·조명 표현 한계는 [렌더링의 현재 표현 한계](Rendering.md#현재-표현-한계-2026-12-08-기록)를 본다.
+
 ## 10. 관련 소스
 
 - `Editor/Source/ImGui/ResourceEditor/Private/MaterialEditor.cpp`, `MaterialEditorCanvas.cpp`, `MaterialEditorShader.cpp`, `MaterialEditorSubgraphs.cpp`, `MaterialEditorCustomFunctions.cpp`
