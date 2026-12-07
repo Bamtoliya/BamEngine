@@ -2,6 +2,12 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-08] 빌드 프로파일 씬 참조 검사 결과 목록 스크롤 영역
+
+- **문제:** `BuildProfilePanel::DrawSceneReferenceCheck()`가 이슈를 모두 패널에 그대로 출력해, 이슈가 많으면 패널이 끝없이 길어졌다.
+- **변경:** 이슈 개수 헤더는 영역 밖에 두고, 이슈 목록만 `##SceneReferenceIssuesChild`(높이 10줄, `ImGuiChildFlags_Borders`)로 감쌌다. 같은 파일의 `##ScenesInBuildChild`·`##AdditionalAssetsChild`와 같은 방식이다.
+- **미검증:** 빌드와 실환경 확인을 하지 않았다. 이슈가 10줄을 넘는 씬에서 박스 안 스크롤, 좁은 창에서 `TextWrapped` 줄바꿈과 세로 스크롤바 동작을 확인해야 한다.
+
 ### [2026-12-08] 콘텐츠 브라우저 연속 이미지·스프라이트 시퀀스 묶기
 
 - **기능:** `ContentBrowserPanel`에서 같은 폴더 내 연속된 이름의 이미지·텍스처·스프라이트(`uv1_00.bamsprite.json`, `uv1_01.bamsprite.json` 등)를 대표 카드 1개(`접두사* (개수)`, 배지 `x개수`)로 접어 단축 표시한다.

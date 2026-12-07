@@ -1149,31 +1149,36 @@ void BuildProfilePanel::DrawSceneReferenceCheck()
 
     ImGui::TextColored(ImVec4(0.95f, 0.35f, 0.35f, 1.0f), "%s",
         LOCAL_FMT("BuildProfile.SceneReferenceIssueCount", m_SceneReferenceIssues.size()).c_str());
-    for (const auto& issue : m_SceneReferenceIssues)
+    const f32 issueListHeight = ImGui::GetTextLineHeightWithSpacing() * 10.0f;
+    if (ImGui::BeginChild("##SceneReferenceIssuesChild", ImVec2(0.0f, issueListHeight), ImGuiChildFlags_Borders))
     {
-        using Issue = EAssetReferenceIssueType;
+        for (const auto& issue : m_SceneReferenceIssues)
+        {
+            using Issue = EAssetReferenceIssueType;
 
-        const char* reasonKey = "BuildProfile.ReferenceMissing";
-        if (issue.IssueType == Issue::ExternalAbsolutePath)
-            reasonKey = "BuildProfile.ReferenceAbsolute";
-        else if (issue.IssueType == Issue::UnreadableDocument)
-            reasonKey = "BuildProfile.ReferenceUnreadable";
-        else if (issue.IssueType == Issue::OutsideRuntimeRoots)
-            reasonKey = "BuildProfile.ReferenceOutsideRoots";
-        else if (issue.IssueType == Issue::InvalidAssetId)
-            reasonKey = "BuildProfile.ReferenceInvalidAssetId";
-        else if (issue.IssueType == Issue::AssetIdNotFound)
-            reasonKey = "BuildProfile.ReferenceAssetIdNotFound";
-        else if (issue.IssueType == Issue::DuplicateAssetId)
-            reasonKey = "BuildProfile.ReferenceDuplicateAssetId";
-        else if (issue.IssueType == Issue::AssetIdIndexNotReady)
-            reasonKey = "BuildProfile.ReferenceAssetIdIndexNotReady";
+            const char* reasonKey = "BuildProfile.ReferenceMissing";
+            if (issue.IssueType == Issue::ExternalAbsolutePath)
+                reasonKey = "BuildProfile.ReferenceAbsolute";
+            else if (issue.IssueType == Issue::UnreadableDocument)
+                reasonKey = "BuildProfile.ReferenceUnreadable";
+            else if (issue.IssueType == Issue::OutsideRuntimeRoots)
+                reasonKey = "BuildProfile.ReferenceOutsideRoots";
+            else if (issue.IssueType == Issue::InvalidAssetId)
+                reasonKey = "BuildProfile.ReferenceInvalidAssetId";
+            else if (issue.IssueType == Issue::AssetIdNotFound)
+                reasonKey = "BuildProfile.ReferenceAssetIdNotFound";
+            else if (issue.IssueType == Issue::DuplicateAssetId)
+                reasonKey = "BuildProfile.ReferenceDuplicateAssetId";
+            else if (issue.IssueType == Issue::AssetIdIndexNotReady)
+                reasonKey = "BuildProfile.ReferenceAssetIdIndexNotReady";
 
-        ImGui::BulletText("%s", LOCAL_CSTR(reasonKey));
-        ImGui::TextWrapped("%s", Engine::Unicode::WideToUtf8(issue.SourceFile.wstring()).c_str());
-        if (!issue.TargetReference.empty())
-            ImGui::TextWrapped("  -> %s", issue.TargetReference.c_str());
+            ImGui::BulletText("%s", LOCAL_CSTR(reasonKey));
+            ImGui::TextWrapped("%s", Engine::Unicode::WideToUtf8(issue.SourceFile.wstring()).c_str());
+            if (!issue.TargetReference.empty())
+                ImGui::TextWrapped("  -> %s", issue.TargetReference.c_str());
+        }
     }
+    ImGui::EndChild();
 }
 
 void BuildProfilePanel::Update(f32)
