@@ -134,7 +134,7 @@ MaterialEditor,DeleteParam,Delete Parameter,파라미터 삭제
 MaterialEditor,AddNode,Add Node,노드 추가
 MaterialEditor,ResetView,Reset View,화면 초기화
 MaterialEditor,StatusHelp,Drag pin to empty space to search nodes | Middle click drag to pan | Ctrl+Click for multi-select,핀을 빈 곳에 놓아 노드 검색 | 가운데 버튼으로 화면 이동 | Ctrl로 다중 선택
-MaterialEditor,StatusSaveNote,Node connections and inputs are saved. Node positions are not saved.,노드 연결·입력값을 저장합니다. 노드 배치는 저장하지 않습니다.
+MaterialEditor,StatusSaveNote,"Node connections, inputs and positions are saved.",노드 연결·입력값·배치를 저장합니다.
 MaterialEditor,ShaderNotConfigured,Shader graph is not configured or failed to load.,셰이더 그래프가 설정되지 않았거나 로드에 실패했습니다.
 MaterialEditor,NoShaderGraph,This material does not use a shader graph.,이 머티리얼은 셰이더 그래프를 사용하지 않습니다.
 MaterialEditor,ShaderGraphMissing,The linked shader graph file was not found.,연결된 셰이더 그래프 파일을 찾을 수 없습니다.

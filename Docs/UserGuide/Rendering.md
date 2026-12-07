@@ -6,7 +6,7 @@
 
 ## 재질 및 조명
 
-콘텐츠 브라우저에서 Material 또는 Material Instance를 생성하고 Material Editor에서 현재 지원되는 셰이더와 파라미터를 선택한다. StaticMeshRenderer/SkinnedMeshRenderer에 메시 및 재질을 할당한다. Texture 리소스 로드 및 색 공간 등 실제 제공 옵션을 확인한다. 재질 편집 후 Preview와 Scene/Game View를 비교한다.
+콘텐츠 브라우저에서 Material 또는 Material Instance를 생성하고 Material Editor에서 현재 지원되는 셰이더와 파라미터를 선택한다. StaticMeshRenderer/SkinnedMeshRenderer에 메시 및 재질을 할당한다. Texture 리소스 로드 및 색 공간 등 실제 제공 옵션을 확인한다. 재질 편집 후 Preview와 Scene/Game View를 비교한다. 머티리얼 에디터와 셰이더 그래프의 조작법은 [머티리얼 에디터와 셰이더 그래프](MaterialEditor.md)를 본다.
 
 Directional / Point / Spot / Sky Light의 생성 함수가 존재한다. 기본 실험장은 Directional Light 하나와 필요할 경우 Sky Light를 사용하고, 노출·환경광을 조정한다. 엔진에 Deferred/Forward 계열 프로필, IBL, AO, CSM 관련 코드가 존재하나 각 backend/profile의 모든 조합이 동일한 결과를 제공한다고 간주하지 않는다.
 

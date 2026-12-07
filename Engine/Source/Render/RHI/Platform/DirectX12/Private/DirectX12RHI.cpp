@@ -2440,8 +2440,11 @@ EResult DirectX12RHI::ApplyShaderResources()
             continue;
         }
 
-        // Lighting의 t6, space3은 Texture2D가 아니라 ByteAddressBuffer입니다.
-        if (isLighting && slot == MAX_MATERIAL_TEXTURE_SLOTS + 6)
+        // Lighting의 t6, space3은 Texture2D가 아니라 ByteAddressBuffer입니다. 조명 PS는 반드시 있어야 하고,
+        // Compute는 광원 버퍼를 쓰는 셰이더(타일 컬링 등)만 직접 묶으므로 없으면 아래 null SRV로 채운다
+        // (예: 조명 패스를 끈 프레임의 sceneColorMipsCS는 앞 패스가 남긴 광원 버퍼에 기대면 안 된다).
+        const bool hasLightBuffer = m_StorageBuffers[0] && m_StorageBuffers[0]->GetNativeHandle();
+        if (isLighting && slot == MAX_MATERIAL_TEXTURE_SLOTS + 6 && (hasLightBuffer || !isCompute))
         {
             RHIBuffer* buffer = m_StorageBuffers[0];
             if (!buffer || !buffer->GetNativeHandle()) return EResult::Fail;

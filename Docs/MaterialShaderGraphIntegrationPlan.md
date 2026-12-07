@@ -705,7 +705,7 @@ G0 등록 경로로 추가한다.
   - `lightingPS` 내부 함수(`CalcLight`, `GetLightIncidence` 등)를 프로젝트가 직접 부를 수 있지만 안정된 API로 보장하지 않는다.
 - 재질 매개변수 `ShadingParams`(float3): 프로젝트 모델(8~15)이면 RT5 rgb에 그대로 쓴다(2026-12-07 랩 작업 중 추가. 없으면 프로젝트 모델 재질이 RT5 값을 정할 방법이 없었다).
 - 확인 랩: `Assets/Samples/ShaderGraphLab`(G9~G13, 생성 스크립트 `Tools/Scripts/generate_shader_graph_lab.py`, 확인 절차는 랩의 `README.md`).
-- 2026-12-08 확인 완료(7.13 머리 참고).
+- 2026-12-08 확인 완료(7.13 머리 참고). 툰처럼 밝기를 끊는 모델은 RT 그림자의 shadow terminator가 삼각형 계단으로 드러나며 그림자 바이어스로는 없어지지 않는다. 랩 예제는 경계 근처(N·L < 0.3)에서 그림자를 무시한다(사용자 확인). 사용법은 [사용자 가이드](UserGuide/MaterialEditor.md#81-프로젝트-셰이딩-모델815).
 - 미검증: 빌드(예시 셰이더 포함)·테스트, 프로젝트 조명 셰이더가 있을 때 에디터·패키징된 클라이언트에서 모델 8 렌더링, 패키징에 `projectLightingPS.cso` 포함 여부.
 
 #### 클라이언트(프로젝트) 범위와 엔진 예시
