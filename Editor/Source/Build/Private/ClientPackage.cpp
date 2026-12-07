@@ -105,6 +105,10 @@ namespace
             const auto targetName = std::wstring_view(name) == target.ClientBinaryName ? executableName : fs::path(name);
             addBinary(binDirectory / name, targetName);
         }
+        // FidelityFX(선택): SDK를 찾은 빌드만 Engine.dll이 로더를 링크하고 빌드 출력에 두 DLL을 복사한다(Engine/CMakeLists.txt).
+        for (const auto* name : { L"amd_fidelityfx_loader_dx12.dll", L"amd_fidelityfx_upscaler_dx12.dll" })
+            if (fs::is_regular_file(binDirectory / name))
+                addBinary(binDirectory / name, fs::path(name));
 
         const fs::path projectFile = Engine::ProjectDescriptor::FindProjectFile(projectRoot);
         Engine::ProjectDescriptor desc;
@@ -1684,6 +1688,10 @@ namespace Editor
             for (const auto& relative : profileResources)
                 engineInventory.Expect(relative, "render pipeline dependency");
         }
+        // 프로젝트 조명 셰이더(G13)는 씬이 참조하지 않고 조명 패스가 이름으로 찾으므로(GetLightingPixelShader) 있으면 함께 넣는다.
+        const auto projectLighting = assetRoot / "Shader" / "bin" / fs::path(std::string(buildTarget.ShaderSubdir)) / "projectLightingPS.cso";
+        if (buildTarget.ShaderSubdir == "dxil" && fs::is_regular_file(projectLighting))
+            references.push_back(projectLighting);
         for (const auto& source : references)
             expectFile(source, "startup scene dependency");
         for (const auto& source : additionalSceneReferences)
