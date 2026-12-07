@@ -16,5 +16,7 @@ private:
 		const std::filesystem::path& rootPath);
 
 	static void DrawRename(ContentBrowserPanel& browser, const std::filesystem::path& path);
+
+	static void DrawDragSource(ContentBrowserPanel& browser, const std::filesystem::path& path);
 };
 END

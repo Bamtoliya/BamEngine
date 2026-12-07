@@ -1394,6 +1394,14 @@ void ImGuiManager::RestoreWorkspace(const EditorWorkspace& workspace)
 	if (!workspace.ImGuiLayout.empty())
 		ImGui::LoadIniSettingsFromMemory(workspace.ImGuiLayout.data(), workspace.ImGuiLayout.size());
 
+	// 저장 당시 열려 있던 추가 콘텐츠 브라우저를 먼저 만들어 아래 복원 대상에 포함한다.
+	for (int32 index = 1; index < ContentBrowserPanel::MaxInstances; ++index)
+	{
+		const auto saved = workspace.PanelOpenStates.find(L"Content Browser " + std::to_wstring(index + 1));
+		if (saved != workspace.PanelOpenStates.end() && saved->second)
+			ContentBrowserPanel::CreateInstance(index);
+	}
+
 	for (auto* panel : m_WorkspacePanels)
 		panel->RestoreState(workspace);
 

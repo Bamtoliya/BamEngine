@@ -268,6 +268,10 @@ namespace Editor
         PROPERTY(META("Optional", true))
         float ContentBrowserThumbnailSize = 64.0f;
 
+        // 추가 콘텐츠 브라우저(Content Browser 2~)의 패널 이름별 현재 폴더(프로젝트 루트 기준 상대 경로)
+        PROPERTY(META("Optional", true))
+        std::map<std::wstring, std::string> ContentBrowserDirectories;
+
         PROPERTY(META("Optional", true))
         std::map<std::wstring, ViewportWorkspace> ViewportStates;
 

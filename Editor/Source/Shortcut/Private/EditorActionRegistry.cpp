@@ -924,7 +924,7 @@ void EditorActionRegistry::RegisterAll()
                 hierarchy->TriggerSelectedEntityRename();
         },
         .CanExecute = []() {
-                const auto* browser = dynamic_cast<ContentBrowserPanel*>(ImGuiManager::Get().GetImGuiPanel(L"Content Browser"));
+                const auto* browser = ContentBrowserPanel::GetActive();
                 if (browser && browser->IsOpen() && browser->IsFocused())
                     return false;
 
@@ -1508,7 +1508,7 @@ void EditorActionRegistry::RegisterAll()
 
     const auto getContentBrowser = []()
         {
-            return dynamic_cast<ContentBrowserPanel*>(ImGuiManager::Get().GetImGuiPanel(L"Content Browser"));
+            return ContentBrowserPanel::GetActive();
         };
 
     const auto registerFileAction = [&](EditorAction action, void (ContentBrowserPanel::*run)(),
@@ -1593,11 +1593,11 @@ void EditorActionRegistry::RegisterAll()
     .Context = EShortcutContext::ContentBrowser,
     .DefaultChord = ShortcutChord(Engine::EKeyCode::F2),
     .ExecuteHandler = []() {
-        auto* panel = dynamic_cast<ContentBrowserPanel*>(ImGuiManager::Get().GetImGuiPanel(L"Content Browser"));
+        auto* panel = ContentBrowserPanel::GetActive();
         if (panel) panel->RenameTarget();
     },
     .CanExecute = []() {
-        const auto* panel = dynamic_cast<ContentBrowserPanel*>(ImGuiManager::Get().GetImGuiPanel(L"Content Browser"));
+        const auto* panel = ContentBrowserPanel::GetActive();
         return panel && panel->CanRenameTarget();
     }
         });

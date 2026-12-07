@@ -2,6 +2,7 @@
 
 #include "ContentBrowserTreeItem.h"
 #include "ContentBrowserPanel.h"
+#include "ContentBrowserDragPayload.h"
 #include "ImGuiManager.h"
 #include "ShortcutManager.h"
 #include "Editor_Macros.h"
@@ -60,10 +61,18 @@ bool ContentBrowserTreeItem::DrawNode(ContentBrowserPanel& browser, const std::f
 	const float availLabelW = std::max(1.0f, ImGui::GetContentRegionAvail().x - ImGui::GetTreeNodeToLabelSpacing());
 	bool labelClipped = false;
 	const std::string displayLabel = isRenaming ? std::string() : EditorUI::EllipsizeText(label.c_str(), availLabelW, &labelClipped);
+	// 복사·잘라내기 대기 중인 폴더는 노드를 반투명하게 그린다. 자식 노드에는 영향을 주지 않도록 노드 직후에 되돌린다.
+	const float clipboardFade = ContentBrowserPanel::GetClipboardFade(path);
+	if (clipboardFade > 0.0f)
+		ImGui::PushStyleVar(ImGuiStyleVar_Alpha, ImGui::GetStyle().Alpha * (1.0f - clipboardFade));
 	bool opened = ImGui::TreeNodeEx((void*)std::hash<std::wstring>{}(path.native()), baseFlags, "%s", displayLabel.c_str());
+	if (clipboardFade > 0.0f)
+		ImGui::PopStyleVar();
 	if (!isRenaming && labelClipped && ImGui::IsItemHovered())
 		ImGui::SetTooltip("%s", label.c_str());
 
+	if (!isRenaming && path != rootPath)
+		DrawDragSource(browser, path);
 	if (!isRenaming) browser.DrawFolderDropTarget(path);
 
 	// 인라인 이름 변경 UI
@@ -88,8 +97,6 @@ bool ContentBrowserTreeItem::DrawNode(ContentBrowserPanel& browser, const std::f
 void ContentBrowserTreeItem::ContextMenu(ContentBrowserPanel& browser, const std::filesystem::path& path,
 	const std::filesystem::path& rootPath)
 {
-	if (ImGui::IsItemHovered())
-		browser.SetRenameTarget(path, true);
 	if (ImGui::BeginPopupContextItem())
 	{
 		browser.SetRenameTarget(path, true);
@@ -117,6 +124,21 @@ void ContentBrowserTreeItem::ContextMenu(ContentBrowserPanel& browser, const std
 
 		ImGui::EndPopup();
 	}
+}
+
+void ContentBrowserTreeItem::DrawDragSource(ContentBrowserPanel& browser, const std::filesystem::path& path)
+{
+	if (!ImGui::BeginDragDropSource())
+		return;
+
+	const auto* payload = ImGui::GetDragDropPayload();
+	if (!payload || payload->DataSize == 0)
+		browser.SetDragPaths({ path });
+
+	ImGui::SetDragDropPayload(ContentBrowser::SingleItemPayload, browser.m_DragPayload.data(),
+		browser.m_DragPayload.size() * sizeof(wchar_t), ImGuiCond_Once);
+	ImGui::TextUnformatted(Engine::Unicode::WideToUtf8(path.filename().wstring()).c_str());
+	ImGui::EndDragDropSource();
 }
 
 void ContentBrowserTreeItem::DrawRename(ContentBrowserPanel& browser, const std::filesystem::path& path)

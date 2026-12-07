@@ -291,7 +291,7 @@ void ToolBar::ImportAsset()
 		return;
 	}
 
-	if (auto* panel = dynamic_cast<ContentBrowserPanel*>(ImGuiManager::Get().GetImGuiPanel(L"Content Browser")))
+	if (auto* panel = ContentBrowserPanel::GetActive())
 		panel->RequestRefresh();
 }
 
@@ -491,6 +491,10 @@ void ToolBar::DrawWindowMenu()
 			drawCategory(EPanelMenuCategory::GraphAnimation, LOCAL_LABEL("EditorMenu.PanelGraphAnimation"));
 			drawCategory(EPanelMenuCategory::Diagnostics, LOCAL_LABEL("EditorMenu.PanelDiagnostics"));
 			drawCategory(EPanelMenuCategory::Other, LOCAL_LABEL("EditorCommon.Other"));
+
+			ImGui::Separator();
+			if (ImGui::MenuItem(LOCAL_LABEL("ToolBar.NewContentBrowser").c_str()))
+				ContentBrowserPanel::OpenAdditional();
 
 			ImGui::EndMenu();
 		}

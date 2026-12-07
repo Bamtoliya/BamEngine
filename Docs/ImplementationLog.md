@@ -2,6 +2,20 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-08] 콘텐츠 브라우저 다중 인스턴스, 클립보드 흐림, 선택 기준 이름 변경, 트리 폴더 드래그
+
+- **계획·명세:** [ImGuiDevelopmentPlan.md](ImGuiDevelopmentPlan.md) 14절 H. 사용자 요구: 두 폴더를 동시에 보면서 작업.
+- **1~2단계(인스턴스):** `ContentBrowserPanel`에 인스턴스 번호를 도입해 `Content Browser 2~4`를 패널 메뉴에서 열 수 있다. 이름·창 ID·임포트 프리뷰 ID를 구분하고, 단축키·툴바·"브라우저에서 보기" 호출부 6곳을 `GetActive()`(마지막 포커스 브라우저)로 바꿨다. 새로 만든 패널이 기본 열림 상태라 `OpenAdditional`이 계속 새로 만들던 버그를 같은 작업에서 고쳤다.
+- **3단계(파일 감시자 공유):** `FileWatcher`·리스너·감시 ID를 정적 공유로 바꾸고 리스너가 구독자 새로고침 플래그를 모두 갱신하게 했다. 프로젝트 루트 재설정은 한 번만 수행하고 마지막 인스턴스 해제 때 삭제한다. 참조 변경 큐가 하나라 에셋 참조 스캔 요청이 중복되지 않는다.
+- **4단계(워크스페이스):** `EditorWorkspace::ContentBrowserDirectories`(패널 이름 → 상대 폴더) 추가. 추가 인스턴스의 폴더·썸네일 크기·트리 너비·열림 상태를 저장하고 `ImGuiManager::RestoreWorkspace`가 열려 있던 추가 인스턴스를 먼저 만들어 복원한다. `ImGuiManager::AddWorkspacePanel` 추가.
+- **창 사이 작업:** 드래그 대상(`m_DragPaths`·페이로드)과 파일 클립보드를 정적 공유로 바꿔 창 A에서 끌거나 복사한 항목을 창 B에 놓거나 붙여넣을 수 있다. 이전 구조는 드롭 대상 창의 `m_DragPaths`가 비어 있어 드롭이 무시됐다. 이동·이름 변경 후 경로 재매핑은 모든 인스턴스에 적용한다(`ApplyBrowserPathRemap`).
+- **클립보드 흐림:** 그리드는 창 배경색 반투명 덮개(잘라내기 0.6, 복사 0.35), 트리는 노드 알파로 표시한다(`GetClipboardFade`).
+- **이름 변경 대상:** 호버 기준을 제거하고 컨텍스트 메뉴 지정 > 그리드 단일 선택 > (그리드 선택 없을 때) 트리 선택 폴더 순으로 정한다(`ResolveRenameTarget`).
+- **트리 폴더 드래그:** 루트가 아닌 트리 노드에 드래그 소스를 추가했다. 드래그 페이로드 생성은 `SetDragPaths`로 그리드와 공유한다.
+- **로캘:** `Editor.ToolBar.csv`에 `ToolBar,NewContentBrowser` 추가. JSON 번역본은 CSV에서 재생성해야 하며 직접 수정하지 않았다.
+- **제약:** Undo 이력은 인스턴스별, 트리 노드 클릭 시 즉시 폴더 이동, 클립보드 확인은 선형 탐색(미측정). 추가 인스턴스마다 임포트 프리뷰 씬이 생긴다(메모리 미측정).
+- **미검증:** 빌드·테스트·실환경 확인을 하지 않았다(AGENTS.md에 따라 사용자 실행). 특히 `std::map<std::wstring, std::string>` 리플렉션 직렬화, 창 사이 드래그·붙여넣기, 트리 폴더 드래그의 자기 하위 거부, F2 선택 기준 동작, 재시작 후 추가 인스턴스와 도킹 레이아웃 복원이 확인 대상이다.
+
 ### [2026-12-08] 빌드 프로파일 씬 참조 검사 결과 목록 스크롤 영역
 
 - **문제:** `BuildProfilePanel::DrawSceneReferenceCheck()`가 이슈를 모두 패널에 그대로 출력해, 이슈가 많으면 패널이 끝없이 길어졌다.

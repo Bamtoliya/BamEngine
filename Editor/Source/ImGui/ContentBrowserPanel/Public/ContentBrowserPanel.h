@@ -24,14 +24,18 @@ BEGIN(Editor)
 class ContentBrowserFileListener : public efsw::FileWatchListener
 {
 public:
-	explicit ContentBrowserFileListener(std::atomic<bool>& refreshFlag) : m_RefreshFlag(refreshFlag) {}
+	// 모든 콘텐츠 브라우저 인스턴스가 감시자 하나를 공유하므로, 변경 알림을 받을 인스턴스의 새로고침 플래그를 등록한다.
+	void Subscribe(std::atomic<bool>* refreshFlag);
+	void Unsubscribe(std::atomic<bool>* refreshFlag);
 	bool HasReferenceChanges() const { return m_HasReferenceChanges.load(); }
 	AssetReferenceChanges TakeReferenceChanges();
 	void SetProjectWatchId(efsw::WatchID watchId) { m_ProjectWatchId = watchId; }
 	void handleFileAction(efsw::WatchID watchid, const std::string& dir, const std::string& filename, efsw::Action action, std::string oldFilename) override;
 
 private:
-	std::atomic<bool>& m_RefreshFlag;
+	void NotifyRefresh();
+	std::mutex m_SubscribersMutex;
+	std::vector<std::atomic<bool>*> m_Subscribers;
 	void QueueReferenceChanges(AssetReferenceChanges changes);
 	std::mutex m_ReferenceChangesMutex;
 	AssetReferenceChanges m_ReferenceChanges;
@@ -69,6 +73,8 @@ public:
 	}
 	bool CanRenameTarget() const;
 	void RenameTarget();
+	// 복사·잘라내기 대기 중인 경로의 흐림 정도(0이면 대기 대상 아님). 잘라내기가 더 흐리다.
+	static float GetClipboardFade(const filesystem::path& path);
 
 #pragma region Request
 public:
@@ -91,10 +97,22 @@ public:
 	void ToggleSequenceExpanded(const std::string& sequenceKey);
 	void DrawSequenceContextMenuItem(ImGuiSelectionUserData itemId);
 	EPanelMenuCategory GetPanelMenuCategory() const override { return EPanelMenuCategory::Assets; }
+	string GetDisplayName() const override;
+	static constexpr int32 MaxInstances = 4;
+	// 추가 콘텐츠 브라우저를 연다. 닫힌 추가 인스턴스가 있으면 재사용하고, 없으면 새로 만든다.
+	static ContentBrowserPanel* OpenAdditional();
+	// index(1~)번 추가 인스턴스를 만들어 워크스페이스 대상으로 등록한다. 이미 있으면 그대로 반환한다.
+	static ContentBrowserPanel* CreateInstance(int32 index);
+	int32 GetInstanceIndex() const { return m_InstanceIndex; }
+	// 마지막으로 포커스된 브라우저. 없으면 기본 브라우저.
+	static ContentBrowserPanel* GetActive();
 #pragma endregion
 
 private:
 	EResult OnInitialize(void* arg) override;
+	bool ResolveRenameTarget(filesystem::path& path, bool& inTree) const;
+	void SetDragPaths(vector<filesystem::path> paths);
+	void ApplyBrowserPathRemap(const vector<Engine::FilePathChange>& changes);
 	void BeginRename(const filesystem::path& path, bool inTree);
 	void DrawRenameEditor(const char* id, const filesystem::path& path);
 	void QueueCreatedAssetRename(const filesystem::path& path);
@@ -210,9 +228,10 @@ private:
 	bool m_MovePreparationCancelled = false;
 	vector<filesystem::path> m_BackFolders;
 	vector<filesystem::path> m_ForwardFolders;
-	vector<filesystem::path> m_FileClipboardPaths;
-	bool m_FileClipboardCut = false;
-	vector<filesystem::path> m_DragPaths;
+	// 복사·잘라내기 클립보드와 드래그 대상은 인스턴스 사이에서 공유한다(창 사이 붙여넣기·드래그 이동).
+	static inline vector<filesystem::path> m_FileClipboardPaths;
+	static inline bool m_FileClipboardCut = false;
+	static inline vector<filesystem::path> m_DragPaths;
 	filesystem::path m_PendingFileDropDirectory;
 #pragma endregion
 
@@ -282,6 +301,9 @@ public:
 
 #pragma region Member Variable
 private:
+	static inline ContentBrowserPanel* s_LastFocused = nullptr;
+	int32 m_InstanceIndex = 0;
+	string m_WindowIdSuffix;
 	filesystem::path m_RootPath;
 	filesystem::path m_EngineRootPath;
 	filesystem::path m_EditorRootPath;
@@ -305,8 +327,8 @@ private:
 	bool m_RenameFocusRequested = false;
 	vector<filesystem::path> m_InteractionPaths;
 	vector<filesystem::path> m_ContextMenuPaths;
-	wstring m_DragPayload;
-	size_t m_DragAssetCount = 0;
+	static inline wstring m_DragPayload;
+	static inline size_t m_DragAssetCount = 0;
 	char m_RenameBuffer[256];
 private:
 	bool m_GridItemsDirty = true;
@@ -331,10 +353,14 @@ private:
 	map<filesystem::path, vector<filesystem::path>> m_CachedSubdirectories;
 	vector<filesystem::directory_entry> m_CachedEntries;
 	filesystem::path m_LastWatchedDirectory;
-	efsw::FileWatcher* m_FileWatcher = nullptr;
-	efsw::WatchID m_WatchID = 0;
-	efsw::WatchID m_EngineWatchID = 0;
-	efsw::WatchID m_EditorWatchID = 0;
+	// 파일 감시자는 모든 인스턴스가 공유한다. 마지막 인스턴스가 해제될 때 삭제한다.
+	static inline efsw::FileWatcher* s_FileWatcher = nullptr;
+	static inline class ContentBrowserFileListener* s_FileListener = nullptr;
+	static inline efsw::WatchID s_WatchID = 0;
+	static inline efsw::WatchID s_EngineWatchID = 0;
+	static inline efsw::WatchID s_EditorWatchID = 0;
+	static inline filesystem::path s_WatchedProjectRoot;
+	static inline int32 s_WatcherUsers = 0;
 	class ContentBrowserFileListener* m_FileListener = nullptr;
 	atomic<bool> m_NeedsCacheRefresh = { false };
 private:

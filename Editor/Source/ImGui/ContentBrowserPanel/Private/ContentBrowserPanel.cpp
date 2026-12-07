@@ -56,6 +56,25 @@ static bool ContentBrowserPathWithin(const filesystem::path& path, const filesys
 }
 
 #pragma region ContentBrowserFileListner
+void ContentBrowserFileListener::Subscribe(std::atomic<bool>* refreshFlag)
+{
+	std::lock_guard lock(m_SubscribersMutex);
+	m_Subscribers.push_back(refreshFlag);
+}
+
+void ContentBrowserFileListener::Unsubscribe(std::atomic<bool>* refreshFlag)
+{
+	std::lock_guard lock(m_SubscribersMutex);
+	std::erase(m_Subscribers, refreshFlag);
+}
+
+void ContentBrowserFileListener::NotifyRefresh()
+{
+	std::lock_guard lock(m_SubscribersMutex);
+	for (auto* flag : m_Subscribers)
+		flag->store(true);
+}
+
 void ContentBrowserFileListener::QueueReferenceChanges(AssetReferenceChanges changes)
 {
 	if (changes.Empty()) return;
@@ -108,12 +127,12 @@ void ContentBrowserFileListener::handleFileAction(efsw::WatchID watchid, const s
 		}
 
 		QueueReferenceChanges(std::move(changes));
-		m_RefreshFlag.store(true);
+		NotifyRefresh();
 	}
 	catch (const std::exception&)
 	{
 		QueueReferenceChanges({ true, {} });
-		m_RefreshFlag.store(true);
+		NotifyRefresh();
 	}
 }
 #pragma endregion
@@ -207,9 +226,12 @@ namespace
 	}
 }
 
-EResult ContentBrowserPanel::OnInitialize(void*)
+EResult ContentBrowserPanel::OnInitialize(void* arg)
 {
-	m_Name = L"Content Browser"; m_DisplayNameKey = "ContentBrowser.Title";
+	m_InstanceIndex = arg ? *static_cast<int32*>(arg) : 0;
+	m_Name = m_InstanceIndex == 0 ? L"Content Browser" : L"Content Browser " + std::to_wstring(m_InstanceIndex + 1);
+	m_DisplayNameKey = "ContentBrowser.Title";
+	m_WindowIdSuffix = m_InstanceIndex == 0 ? "" : "_" + std::to_string(m_InstanceIndex);
 	const auto projectRoot = EditorSettingsService::IsCreated() ? EditorSettingsService::Get().GetProjectRoot() : Engine::PlatformPath::GetExecutableDirectory();
 	m_RootPath = Engine::PlatformPath::GetProjectAssetRoot();
 	if (m_RootPath.empty())
@@ -223,24 +245,32 @@ EResult ContentBrowserPanel::OnInitialize(void*)
 	m_LastDirectory = m_CurrentDirectory;
 	m_NeedToExpandTree = true;
 	memset(m_SearchBuffer, 0, sizeof(m_SearchBuffer));
-	m_FileWatcher = new efsw::FileWatcher();
-	m_FileListener = new ContentBrowserFileListener(m_NeedsCacheRefresh);
-	m_WatchID = m_FileWatcher->addWatch(m_RootPath.string(), m_FileListener, true);
-	m_FileListener->SetProjectWatchId(m_WatchID);
 	std::error_code ec;
 	m_HasEngineRootDir = !m_EngineRootPath.empty() && m_EngineRootPath != m_RootPath && std::filesystem::is_directory(m_EngineRootPath, ec);
 	m_HasEditorRootDir = !m_EditorRootPath.empty() && m_EditorRootPath != m_RootPath && m_EditorRootPath != m_EngineRootPath && std::filesystem::is_directory(m_EditorRootPath, ec);
-	if (m_HasEngineRootDir)
-		m_EngineWatchID = m_FileWatcher->addWatch(m_EngineRootPath.string(), m_FileListener, true);
-	if (m_HasEditorRootDir)
-		m_EditorWatchID = m_FileWatcher->addWatch(m_EditorRootPath.string(), m_FileListener, true);
-	m_FileWatcher->watch();
+	if (!s_FileWatcher)
+	{
+		s_FileWatcher = new efsw::FileWatcher();
+		s_FileListener = new ContentBrowserFileListener();
+		s_WatchID = s_FileWatcher->addWatch(m_RootPath.string(), s_FileListener, true);
+		s_WatchedProjectRoot = m_RootPath;
+		s_FileListener->SetProjectWatchId(s_WatchID);
+		if (m_HasEngineRootDir)
+			s_EngineWatchID = s_FileWatcher->addWatch(m_EngineRootPath.string(), s_FileListener, true);
+		if (m_HasEditorRootDir)
+			s_EditorWatchID = s_FileWatcher->addWatch(m_EditorRootPath.string(), s_FileListener, true);
+		s_FileWatcher->watch();
+	}
+	++s_WatcherUsers;
+	m_FileListener = s_FileListener;
+	m_FileListener->Subscribe(&m_NeedsCacheRefresh);
 	m_AsyncCompletionHandle = AssetManager::Get().OnAsyncCompleted().AddLambda([this]()
 		{
 			RequestRefresh();
 		});
-	m_ImportPreviewWidget.Initialize(L"ImportModalPreview", 380, 380, true);
-	RebuildIdentityIndexAndReport(m_RootPath);
+	m_ImportPreviewWidget.Initialize(L"ImportModalPreview" + Engine::Unicode::Utf8ToWide(m_WindowIdSuffix), 380, 380, true);
+	if (m_InstanceIndex == 0)
+		RebuildIdentityIndexAndReport(m_RootPath);
 	return EResult::Success;
 }
 
@@ -249,11 +279,13 @@ void ContentBrowserPanel::RebindProjectRoot(const filesystem::path& newAssetRoot
 	if (newAssetRoot.empty())
 		return;
 	m_RootPath = newAssetRoot;
-	if (m_FileWatcher && m_FileListener)
+	// 감시자는 인스턴스가 공유하므로 처음 호출한 인스턴스만 프로젝트 루트 감시를 다시 건다.
+	if (s_FileWatcher && s_FileListener && s_WatchedProjectRoot != m_RootPath)
 	{
-		m_FileWatcher->removeWatch(m_WatchID);
-		m_WatchID = m_FileWatcher->addWatch(m_RootPath.string(), m_FileListener, true);
-		m_FileListener->SetProjectWatchId(m_WatchID);
+		s_FileWatcher->removeWatch(s_WatchID);
+		s_WatchID = s_FileWatcher->addWatch(m_RootPath.string(), s_FileListener, true);
+		s_WatchedProjectRoot = m_RootPath;
+		s_FileListener->SetProjectWatchId(s_WatchID);
 	}
 	m_CachedSubdirectories.clear();
 	m_ReadOnlyCache.clear();
@@ -463,7 +495,7 @@ void ContentBrowserPanel::Draw()
 	if (m_FocusRequested)
 		ImGui::SetNextWindowFocus();
 
-	const string windowTitle = LOCAL("ContentBrowser.Title") + "###ContentBrowserPanel";
+	const string windowTitle = GetDisplayName() + "###ContentBrowserPanel" + m_WindowIdSuffix;
 	if (!BeginPanelWindow(windowTitle.c_str(), m_Open))
 	{
 		ImGui::End();
@@ -478,6 +510,8 @@ void ContentBrowserPanel::Draw()
 
 	m_Focused = ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows);
 	m_Hovered = ImGui::IsWindowHovered(ImGuiHoveredFlags_RootAndChildWindows);
+	if (m_Focused)
+		s_LastFocused = this;
 	ProcessQueuedRename();
 
 	if (m_Hovered && m_RenamingPath.empty() && !ImGui::GetIO().WantTextInput &&
@@ -560,8 +594,59 @@ void ContentBrowserPanel::ProcessEvent(const SDL_Event* event)
 		}
 	}
 }
+string ContentBrowserPanel::GetDisplayName() const
+{
+	return m_InstanceIndex == 0 ? IImGui::GetDisplayName() : IImGui::GetDisplayName() + " " + std::to_string(m_InstanceIndex + 1);
+}
+
+ContentBrowserPanel* ContentBrowserPanel::GetActive()
+{
+	if (s_LastFocused && s_LastFocused->IsOpen())
+		return s_LastFocused;
+	return dynamic_cast<ContentBrowserPanel*>(ImGuiManager::Get().GetImGuiPanel(L"Content Browser"));
+}
+
+ContentBrowserPanel* ContentBrowserPanel::CreateInstance(int32 index)
+{
+	if (index < 1 || index >= MaxInstances)
+		return nullptr;
+
+	auto& gui = ImGuiManager::Get();
+	const wstring name = L"Content Browser " + std::to_wstring(index + 1);
+	if (auto* existing = dynamic_cast<ContentBrowserPanel*>(gui.FindRegisteredPanel(name)))
+		return existing;
+
+	auto* panel = new ContentBrowserPanel();
+	int32 instanceIndex = index;
+	if (panel->Initialize(&instanceIndex) != EResult::Success)
+	{
+		Safe_Release(panel);
+		return nullptr;
+	}
+	gui.AddWorkspacePanel(panel);
+	return panel;
+}
+
+ContentBrowserPanel* ContentBrowserPanel::OpenAdditional()
+{
+	auto& gui = ImGuiManager::Get();
+	for (int32 index = 1; index < MaxInstances; ++index)
+	{
+		const auto* existing = gui.FindRegisteredPanel(L"Content Browser " + std::to_wstring(index + 1));
+		if (existing && existing->IsOpen())
+			continue;
+		auto* panel = CreateInstance(index);
+		if (panel)
+			panel->Focus();
+		return panel;
+	}
+	return nullptr;
+}
+
 void ContentBrowserPanel::Free()
 {
+	if (s_LastFocused == this)
+		s_LastFocused = nullptr;
 	m_DeletionPreparationCancelled = true;
 	if (m_DeletionPreparation.valid())
 	{
@@ -608,10 +693,20 @@ void ContentBrowserPanel::Free()
 	ClearPendingFileMove();
 
 	// 감시 스레드가 종료될 때까지 리스너와 패널 상태를 유지합니다.
-	Safe_Delete(m_FileWatcher);
-	m_WatchID = 0;
-	m_EngineWatchID = 0;
-	Safe_Delete(m_FileListener);
+	if (m_FileListener)
+	{
+		m_FileListener->Unsubscribe(&m_NeedsCacheRefresh);
+		m_FileListener = nullptr;
+		if (--s_WatcherUsers == 0)
+		{
+			Safe_Delete(s_FileWatcher);
+			s_WatchID = 0;
+			s_EngineWatchID = 0;
+			s_EditorWatchID = 0;
+			s_WatchedProjectRoot.clear();
+			Safe_Delete(s_FileListener);
+		}
+	}
 
 	if (m_AsyncCompletionHandle != 0 && AssetManager::IsCreated())
 		AssetManager::Get().OnAsyncCompleted().Remove(m_AsyncCompletionHandle);
@@ -620,27 +715,57 @@ void ContentBrowserPanel::Free()
 	m_ImportPreviewWidget.Free();
 }
 
+// 컨텍스트 메뉴가 지정한 대상이 우선이다. 없으면 그리드에서 하나만 선택된 항목, 선택이 없으면 트리에서 선택된 현재 폴더.
+bool ContentBrowserPanel::ResolveRenameTarget(filesystem::path& path, bool& inTree) const
+{
+	if (!m_RenameTargetPath.empty())
+	{
+		path = m_RenameTargetPath;
+		inTree = m_RenameTargetInTree;
+		return true;
+	}
+
+	const auto selected = GetSelectedFilePaths();
+	if (selected.size() == 1)
+	{
+		path = selected.front();
+		inTree = false;
+		return true;
+	}
+	if (selected.empty() && !m_CurrentDirectory.empty())
+	{
+		path = m_CurrentDirectory;
+		inTree = true;
+		return true;
+	}
+	return false;
+}
+
 bool ContentBrowserPanel::CanRenameTarget() const
 {
-	if (!m_Open || !PIEManager::Get().IsEditing() || m_RenameTargetPath.empty() || !m_RenamingPath.empty() ||
+	if (!m_Open || !PIEManager::Get().IsEditing() || !m_RenamingPath.empty() ||
 		!m_PendingFileMove.empty() || !m_PendingFileDeletion.empty() || m_MovePreparationPending ||
 		m_DeletionPreparationPending)
 		return false;
 
-	if (Engine::PlatformPath::IsReadOnlyTarget(m_RenameTargetPath) || IsExternalUnregisteredDirectory(m_RenameTargetPath))
+	filesystem::path target;
+	bool inTree = false;
+	if (!ResolveRenameTarget(target, inTree))
 		return false;
 
-	const auto& activeRoot = GetActiveRootForPath(m_RenameTargetPath);
-	const auto relative = m_RenameTargetPath.lexically_normal().lexically_relative(activeRoot.lexically_normal());
+	if (Engine::PlatformPath::IsReadOnlyTarget(target) || IsExternalUnregisteredDirectory(target))
+		return false;
+
+	const auto& activeRoot = GetActiveRootForPath(target);
+	const auto relative = target.lexically_normal().lexically_relative(activeRoot.lexically_normal());
 	if (relative.empty() || relative == "." || relative.is_absolute() || *relative.begin() == "..")
 		return false;
 
 	std::error_code error;
-	if (!filesystem::exists(m_RenameTargetPath, error) || error)
+	if (!filesystem::exists(target, error) || error)
 		return false;
 
-	const auto filename = ContentBrowser::GetRenameBaseName(m_RenameTargetPath,
-		filesystem::is_directory(m_RenameTargetPath, error));
+	const auto filename = ContentBrowser::GetRenameBaseName(target, filesystem::is_directory(target, error));
 	return !error && !filename.empty() && filename.size() < sizeof(m_RenameBuffer);
 }
 
@@ -649,7 +774,35 @@ void ContentBrowserPanel::RenameTarget()
 	if (!CanRenameTarget())
 		return;
 
-	BeginRename(m_RenameTargetPath, m_RenameTargetInTree);
+	filesystem::path target;
+	bool inTree = false;
+	if (ResolveRenameTarget(target, inTree))
+		BeginRename(target, inTree);
+}
+
+float ContentBrowserPanel::GetClipboardFade(const filesystem::path& path)
+{
+	if (m_FileClipboardPaths.empty() || std::ranges::find(m_FileClipboardPaths, path) == m_FileClipboardPaths.end())
+		return 0.0f;
+	return m_FileClipboardCut ? 0.6f : 0.35f;
+}
+
+void ContentBrowserPanel::SetDragPaths(vector<filesystem::path> paths)
+{
+	m_DragPaths = std::move(paths);
+	m_DragAssetCount = m_DragPaths.size();
+	m_DragPayload.clear();
+	for (const auto& selectedPath : m_DragPaths)
+	{
+		auto payloadPath = Engine::PlatformPath::ToProjectRelative(selectedPath);
+		if (m_DragPaths.size() == 1)
+		{
+			const auto& root = GetActiveRootForPath(selectedPath);
+			payloadPath = root.filename() / selectedPath.lexically_relative(root);
+		}
+		m_DragPayload += Engine::NormalizePath(payloadPath.wstring());
+		m_DragPayload += L'\0';
+	}
 }
 
 void ContentBrowserPanel::BeginRename(const filesystem::path& path, bool inTree)
@@ -2569,17 +2722,13 @@ void ContentBrowserPanel::RemapBrowserPaths(const vector<FileMove>& moves, bool 
 	vector<Engine::FilePathChange> changes;
 	for (const auto& move : moves)
 		changes.push_back({ forward ? move.Before : move.After, forward ? move.After : move.Before });
-	const auto remap = [&changes](const filesystem::path& path)
+	// 공유 클립보드는 한 번만 재매핑하고, 이동·이름 변경은 모든 브라우저 인스턴스의 경로에 반영한다.
+	for (auto& path : m_FileClipboardPaths)
+		path = Engine::PlatformPath::RemapFilePath(path, changes);
+	for (auto* panel : ImGuiManager::Get().GetImGuiPanels())
 	{
-		return Engine::PlatformPath::RemapFilePath(path, changes);
-	};
-	m_CurrentDirectory = remap(m_CurrentDirectory);
-	m_LastDirectory = remap(m_LastDirectory);
-	m_RevealedAssetPath = remap(m_RevealedAssetPath);
-	for (auto* paths : { &m_BackFolders, &m_ForwardFolders, &m_FileClipboardPaths, &m_ContextMenuPaths })
-	{
-		for (auto& path : *paths)
-			path = remap(path);
+		if (auto* browser = dynamic_cast<ContentBrowserPanel*>(panel))
+			browser->ApplyBrowserPathRemap(changes);
 	}
 	if (moves.size() == 1)
 	{
@@ -2589,6 +2738,22 @@ void ContentBrowserPanel::RemapBrowserPaths(const vector<FileMove>& moves, bool 
 			m_RevealedAssetPath = target;
 			m_RevealScrollPending = true;
 		}
+	}
+}
+
+void ContentBrowserPanel::ApplyBrowserPathRemap(const vector<Engine::FilePathChange>& changes)
+{
+	const auto remap = [&changes](const filesystem::path& path)
+	{
+		return Engine::PlatformPath::RemapFilePath(path, changes);
+	};
+	m_CurrentDirectory = remap(m_CurrentDirectory);
+	m_LastDirectory = remap(m_LastDirectory);
+	m_RevealedAssetPath = remap(m_RevealedAssetPath);
+	for (auto* paths : { &m_BackFolders, &m_ForwardFolders, &m_ContextMenuPaths })
+	{
+		for (auto& path : *paths)
+			path = remap(path);
 	}
 	m_LastSearchString.clear();
 	m_SearchResults.clear();
@@ -3915,18 +4080,35 @@ void ContentBrowserPanel::CaptureState(EditorWorkspace& workspace) const
 {
 	IImGui::CaptureState(workspace);
 
-	workspace.ContentBrowserDirectory = GetRelativeDirectory();
-	workspace.ContentBrowserThumbnailSize = GetThumbnailSize();
-	workspace.SetSplitter("ContentBrowser.ShowEngineContent", m_ShowEngineContent ? 1.0f : 0.0f);
-	workspace.SetSplitter("ContentBrowser.FolderTreeWidth", m_FolderTreeWidth);
+	// 추가 인스턴스는 이름과 접미사로 구분한 키에 저장한다. 기본 인스턴스의 기존 키는 그대로 유지한다.
+	if (m_InstanceIndex == 0)
+	{
+		workspace.ContentBrowserDirectory = GetRelativeDirectory();
+		workspace.ContentBrowserThumbnailSize = GetThumbnailSize();
+	}
+	else
+	{
+		workspace.ContentBrowserDirectories[GetName()] = GetRelativeDirectory();
+		workspace.SetSplitter("ContentBrowser.ThumbnailSize" + m_WindowIdSuffix, GetThumbnailSize());
+	}
+	workspace.SetSplitter("ContentBrowser.ShowEngineContent" + m_WindowIdSuffix, m_ShowEngineContent ? 1.0f : 0.0f);
+	workspace.SetSplitter("ContentBrowser.FolderTreeWidth" + m_WindowIdSuffix, m_FolderTreeWidth);
 }
 
 void ContentBrowserPanel::RestoreState(const EditorWorkspace& workspace)
 {
 	IImGui::RestoreState(workspace);
-	m_ShowEngineContent = workspace.GetSplitter("ContentBrowser.ShowEngineContent", 1.0f) > 0.5f;
-	m_FolderTreeWidth = workspace.GetSplitter("ContentBrowser.FolderTreeWidth", 250.0f);
-	RestoreViewState(workspace.ContentBrowserDirectory, workspace.ContentBrowserThumbnailSize);
+	m_ShowEngineContent = workspace.GetSplitter("ContentBrowser.ShowEngineContent" + m_WindowIdSuffix, 1.0f) > 0.5f;
+	m_FolderTreeWidth = workspace.GetSplitter("ContentBrowser.FolderTreeWidth" + m_WindowIdSuffix, 250.0f);
+	if (m_InstanceIndex == 0)
+	{
+		RestoreViewState(workspace.ContentBrowserDirectory, workspace.ContentBrowserThumbnailSize);
+		return;
+	}
+
+	const auto directory = workspace.ContentBrowserDirectories.find(GetName());
+	RestoreViewState(directory != workspace.ContentBrowserDirectories.end() ? directory->second : std::string{},
+		workspace.GetSplitter("ContentBrowser.ThumbnailSize" + m_WindowIdSuffix, 64.0f));
 }
 #pragma endregion
 

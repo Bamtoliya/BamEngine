@@ -116,8 +116,7 @@ namespace Editor::AssetFileActions
 
     void RevealInContentBrowser(const std::filesystem::path& path)
     {
-        auto* panel = ImGuiManager::Get().GetImGuiPanel(L"Content Browser");
-        auto* browser = dynamic_cast<ContentBrowserPanel*>(panel);
+        auto* browser = ContentBrowserPanel::GetActive();
         if (!browser || !browser->RequestRevealAsset(path))
         {
             NotificationManager::Get().AddNotification(LOCAL("EditorCommon.RevealInContentBrowser"),

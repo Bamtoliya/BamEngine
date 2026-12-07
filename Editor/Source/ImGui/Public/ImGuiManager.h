@@ -61,6 +61,8 @@ private:
 public:
 	EResult AddImGuiPanel(IImGui* panel);
 	EResult RemoveImGuiPanel(IImGui* panel);
+	// 시작 후 동적으로 만든 패널을 워크스페이스 저장·복원 대상에 포함한다.
+	void AddWorkspacePanel(IImGui* panel) { m_WorkspacePanels.push_back(panel); }
 public:
 	IImGui* FindRegisteredPanel(const wstring& id) const;
 	EResult RegisterImGuiPanel(const wstring& id, IImGui* (*createPanel)());

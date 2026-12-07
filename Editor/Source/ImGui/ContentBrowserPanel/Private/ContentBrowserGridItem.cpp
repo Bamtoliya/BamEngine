@@ -501,6 +501,20 @@ bool ContentBrowserGridItem::Draw(ContentBrowserPanel& browser, const std::files
 		if (ctx.Splitter) ctx.Splitter->SetCurrentChannel(drawList, 0);
 	}
 
+	// 복사·잘라내기 대기 중인 항목은 배경색을 반투명하게 덮어 흐리게 보이게 한다.
+	if (visible)
+	{
+		const float fade = ContentBrowserPanel::GetClipboardFade(path);
+		if (fade > 0.0f)
+		{
+			if (ctx.Splitter) ctx.Splitter->SetCurrentChannel(drawList, 2);
+			ImVec4 veil = ImGui::GetStyleColorVec4(ImGuiCol_WindowBg);
+			veil.w = fade;
+			drawList->AddRectFilled(tileMin, tileMax, ImGui::GetColorU32(veil), 4.0f);
+			if (ctx.Splitter) ctx.Splitter->SetCurrentChannel(drawList, 0);
+		}
+	}
+
 	ImGui::PopID();
 	return active || contextMenuOpen || dragging;
 }
@@ -618,8 +632,6 @@ void ContentBrowserGridItem::ContextMenu(ContentBrowserPanel& browser, ImGuiSele
 	const std::filesystem::path& path,
 	std::filesystem::path& currentDirectory)
 {
-	if (ImGui::IsItemHovered())
-		browser.SetRenameTarget(path);
 	if (ImGui::BeginPopupContextItem("##AssetContextMenu"))
 	{
 		if (ImGui::IsWindowAppearing())
@@ -886,21 +898,7 @@ bool ContentBrowserGridItem::DrawDragSource(ContentBrowserPanel& browser, ImGuiS
 	const auto* payload = ImGui::GetDragDropPayload();
 	if (!payload || payload->DataSize == 0)
 	{
-		browser.m_DragPaths = browser.GetInteractionPaths(itemId, path);
-		const auto& paths = browser.m_DragPaths;
-		browser.m_DragAssetCount = paths.size();
-		browser.m_DragPayload.clear();
-		for (const auto& selectedPath : paths)
-		{
-			auto payloadPath = Engine::PlatformPath::ToProjectRelative(selectedPath);
-			if (paths.size() == 1)
-			{
-				const auto& root = browser.GetActiveRootForPath(selectedPath);
-				payloadPath = root.filename() / selectedPath.lexically_relative(root);
-			}
-			browser.m_DragPayload += Engine::NormalizePath(payloadPath.wstring());
-			browser.m_DragPayload += L'\0';
-		}
+		browser.SetDragPaths(browser.GetInteractionPaths(itemId, path));
 	}
 
 	const bool multiple = browser.m_DragAssetCount > 1;
