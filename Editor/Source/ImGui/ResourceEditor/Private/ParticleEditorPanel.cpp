@@ -228,7 +228,7 @@ void ParticleEditorPanel::NewEffect()
 	if (!newEffect) return;
 	if (!RestoreSavedChanges())
 	{
-		Engine::ResourceManager::Get().DestroyResource(newEffect);
+		Engine::ResourceManager::DestroyUnregisteredResource(newEffect);
 		return;
 	}
 

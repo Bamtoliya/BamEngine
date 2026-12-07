@@ -197,7 +197,7 @@ void VFXEditorPanel::SetTargetResource(const std::filesystem::path& assetPath)
 		const auto resolved = Engine::PlatformPath::ResolveProjectRelative(assetPath);
 		if (!effect->LoadFromFile(resolved.wstring()))
 		{
-			manager.DestroyResource(effect);
+			Engine::ResourceManager::DestroyUnregisteredResource(effect);
 			return;
 		}
 		candidate = manager.AddResource<Engine::CompositeEffect>(path, effect);
@@ -263,7 +263,7 @@ bool VFXEditorPanel::StepAsyncOpen(float maxTimeSeconds)
 				if (effect->LoadFromFile(resolved.wstring()))
 					candidate = manager.AddResource<Engine::CompositeEffect>(path, effect);
 				else
-					manager.DestroyResource(effect);
+					Engine::ResourceManager::DestroyUnregisteredResource(effect);
 			}
 		}
 
@@ -857,7 +857,7 @@ void VFXEditorPanel::NewEffect()
 	if (!newEffect) return;
 	if (!RestoreSavedChanges())
 	{
-		Engine::ResourceManager::Get().DestroyResource(newEffect);
+		Engine::ResourceManager::DestroyUnregisteredResource(newEffect);
 		return;
 	}
 

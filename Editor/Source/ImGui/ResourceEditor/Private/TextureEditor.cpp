@@ -61,7 +61,7 @@ namespace
 		if (!sprite) return false;
 		const bool valid = sprite->GetTextureHandle().IsValid() && sprite->GetTextureHandle().Get();
 		const auto saved = valid ? manager.SaveToBinaryFile(sprite, staged.Path.wstring()) : EResult::Fail;
-		manager.DestroyResource(sprite);
+		Engine::ResourceManager::DestroyUnregisteredResource(sprite);
 		if (saved != EResult::Success) return false;
 		if (!MoveFileExW(staged.Path.c_str(), outputPath.c_str(), MOVEFILE_WRITE_THROUGH))
 		{

@@ -203,7 +203,7 @@ EResult ShaderImporter::Import(const filesystem::path& sourcePath, const filesys
 
     ResourceManager& rm = ResourceManager::Get();
     EResult saveResult = rm.SaveToBinaryFile(shader, outputPath.wstring());
-    rm.DestroyResource(shader);
+    ResourceManager::DestroyUnregisteredResource(shader);
 
     return saveResult;
 }

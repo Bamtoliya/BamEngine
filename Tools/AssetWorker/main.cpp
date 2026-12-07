@@ -141,9 +141,10 @@ namespace
             std::cout << "BACKEND\t" << requestId << "\t" << static_cast<unsigned>(compressionResult.Backend)
                 << "\t" << compressionResult.GpuError << "\n" << std::flush;
             std::cout << "PROGRESS\t" << requestId << "\t2\n" << std::flush;
+            // 이 텍스처는 매니저에 등록하지 않으므로 DestroyResource(핸들 표에서 찾음)로는 지워지지 않는다.
             const auto destroyTexture = [](Engine::Texture* value)
             {
-                if (value) Engine::ResourceManager::Get().DestroyResource(value);
+                if (value) Engine::ResourceManager::DestroyUnregisteredResource(value);
             };
             std::unique_ptr<Engine::Texture, decltype(destroyTexture)> texture(
                 Engine::Texture::Create(header, compressedData, finalBamtexPath.wstring()), destroyTexture);

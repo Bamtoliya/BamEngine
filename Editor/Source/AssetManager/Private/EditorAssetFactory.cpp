@@ -348,7 +348,7 @@ namespace Editor::AssetFactory
 		auto& rm = ResourceManager::Get();
 		AssignAssetIdentity(*material, outputPath);
 		const EResult result = rm.SaveToJsonFile(material, outputPath.wstring());
-		rm.DestroyResource(material);
+		ResourceManager::DestroyUnregisteredResource(material); // 등록하지 않은 임시 객체: DestroyResource는 찾지 못해 지우지 않는다
 		if (result != EResult::Success)
 		{
 			EDITOR_LOG_WARN("Material creation failed: {}, path={}", ResultToString(result),
@@ -394,7 +394,7 @@ namespace Editor::AssetFactory
 		if (configure)
 			configure(*instance);
 		const EResult result = rm.SaveToJsonFile(instance, outputPath.wstring());
-		rm.DestroyResource(instance);
+		ResourceManager::DestroyUnregisteredResource(instance);
 		if (result != EResult::Success)
 		{
 			EDITOR_LOG_WARN("MaterialInstance creation failed: {}, path={}", ResultToString(result),
@@ -430,7 +430,7 @@ namespace Editor::AssetFactory
 
 		AssignAssetIdentity(*sprite, outputPath);
 		const EResult result = rm.SaveToJsonFile(sprite, outputPath.wstring());
-		rm.DestroyResource(sprite);
+		ResourceManager::DestroyUnregisteredResource(sprite);
 		if (result != EResult::Success)
 		{
 			EDITOR_LOG_WARN("Sprite creation failed: {}, path={}", ResultToString(result),

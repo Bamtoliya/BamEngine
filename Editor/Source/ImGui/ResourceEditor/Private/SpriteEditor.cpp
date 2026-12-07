@@ -1342,7 +1342,7 @@ std::optional<std::vector<ResourceHandle<Engine::Sprite>>> SpriteEditor::SaveSli
 		}
 
 		const auto result = useJson ? rm.SaveToJsonFile(sprite, desc.Path) : rm.SaveToBinaryFile(sprite, desc.Path);
-		rm.DestroyResource(sprite);
+		Engine::ResourceManager::DestroyUnregisteredResource(sprite);
 		if (result != Engine::EResult::Success)
 		{
 			NotifySpriteSaveFailure(Engine::Unicode::WideToUtf8(outPath.filename().wstring()));
@@ -1495,7 +1495,7 @@ bool SpriteEditor::GenerateAnimation(const SpriteAutoAnimParameters& params)
 			anim->AddFrame((*savedSprites)[sliceIndex], 1.0f);
 
 		const bool saved = anim->SaveToFile(clip.path.wstring());
-		rm.DestroyResource(anim);
+		Engine::ResourceManager::DestroyUnregisteredResource(anim);
 		if (!saved)
 		{
 			NotifySpriteSaveFailure(Engine::Unicode::WideToUtf8(clip.path.filename().wstring()));

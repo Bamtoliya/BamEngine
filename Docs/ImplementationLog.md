@@ -2,6 +2,23 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-08] 등록하지 않은 리소스 해제 누수 수정(텍스처 → 머티리얼 생성 포함)
+
+- **증상(사용자 CRT 누수 보고):** 텍스처 묶음으로 머티리얼을 만들면 종료 시 `MaterialInstance.cpp(21)`의 760바이트 블록과 텍스처 바인딩 이름·경로 문자열(`Assets/Quixel/...`)이 누수로 남는다.
+- **원인:** `AssetFactory::CreateMaterialInstanceFile`이 만들어 저장만 하고 매니저에 등록하지 않은 인스턴스를 `ResourceManager::DestroyResource(Resource*)`로 지웠다. 이 함수는 핸들 표에서 찾지 못하면 `Fail`만 돌려주고 지우지 않는다. 같은 패턴 11곳을 함께 고쳤다.
+- **수정:** 모두 `ResourceManager::DestroyUnregisteredResource`로 바꿨다.
+  - `EditorAssetFactory`: 머티리얼, 머티리얼 인스턴스, 스프라이트 파일 생성
+  - `ShaderImporter`, `TextureEditor`(스프라이트), `SpriteEditor`(스프라이트·애니메이션 저장)
+  - 실패 경로: `VFXEditorPanel`(불러오기 실패 2곳, 새 효과 취소), `ParticleEditorPanel`(새 효과 취소)
+- **검증:** 미실행(텍스처 → 머티리얼 생성 후 에디터 종료 시 CRT 누수 보고에서 `MaterialInstance.cpp(21)` 블록이 사라지는지).
+
+### [2026-12-08] 에셋 워커 텍스처 변환 메모리 누수 수정
+
+- **원인:** `Tools/AssetWorker/main.cpp`의 텍스처 임포트가 매니저에 등록하지 않은 `Engine::Texture`(압축 픽셀 전체 사본 `m_TempData` 포함)를 `ResourceManager::DestroyResource(Resource*)`로 지웠다. 이 함수는 핸들 표에서 찾지 못하면 `Fail`만 돌려주고 지우지 않는다. 워커는 stdin 요청을 반복 처리하는 상주 프로세스라 텍스처 한 장마다 압축 데이터 크기만큼 메모리가 쌓였다.
+- **수정:** 에디터 `TextureImporter`와 같이 `ResourceManager::DestroyUnregisteredResource`로 지운다.
+- **확인한 범위:** `TextureConverter`·`DirectXTexCompressor`(ScratchImage·ComPtr RAII), 에디터 `TextureImporter`, `VFXEditorPanel`의 직접 생성 경로는 해제가 맞다.
+- **검증:** 미실행(빌드, 여러 장 임포트 시 워커 메모리 유지 확인).
+
 ### [2026-12-07] G-Buffer 재설계 조사·설계 초안 (셰이더 그래프 G8)
 
 - **조사:** G-Buffer 5개 타깃(36바이트/픽셀)의 채널 사용, 쓰는 PS 7곳과 읽는 셰이더·C++ 경로, 셰이딩 모델 비트(4비트 중 0~3 사용), `MaterialConstants` 48바이트와 그래프 매개변수 오프셋이 머티리얼 파일에 저장된다는 점(`m_BufferLayout` PROPERTY)을 코드에서 확인했다.
