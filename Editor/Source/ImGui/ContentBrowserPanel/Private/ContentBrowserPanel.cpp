@@ -1754,6 +1754,12 @@ void ContentBrowserPanel::ContentFilter()
 		{
 			SetShowEngineContent(showEngine);
 		}
+		if (ImGui::Checkbox((ICON_FA_LAYER_GROUP " " + LOCAL_LABEL("ContentBrowser.GroupSequences")).c_str(), &m_GroupSequences))
+		{
+			if (m_GroupSequences)
+				m_ExpandedSequenceKeys.clear();
+			m_GridItemsDirty = true;
+		}
 		ImGui::EndCombo();
 	}
 }
@@ -1767,6 +1773,8 @@ void ContentBrowserPanel::DrawGridItem(const filesystem::directory_entry& direct
 	ctx.Visual = &item.Visual;
 	ctx.IsReadOnly = item.IsReadOnly;
 	ctx.ImGuiId = item.ImGuiIdStr.empty() ? nullptr : item.ImGuiIdStr.c_str();
+	ctx.SequenceKey = item.SequenceKey.empty() ? nullptr : &item.SequenceKey;
+	ctx.IsCollapsedSequence = item.SequenceCount > 1;
 	ctx.CachedTruncatedName = &item.TruncatedName;
 	ctx.CachedTruncatedKey = &item.TruncatedKey;
 	ctx.Splitter = splitter;
@@ -3099,6 +3107,86 @@ void ContentBrowserPanel::DrawFileClipboardMenu(const vector<filesystem::path>& 
 	}
 }
 
+namespace
+{
+	bool IsSequenceGroupableExtension(const std::string& lowerExt)
+	{
+		return lowerExt == ".png" || lowerExt == ".jpg" || lowerExt == ".jpeg" ||
+			lowerExt == ".tga" || lowerExt == ".bmp" || lowerExt == ".dds" ||
+			lowerExt == ".hdr" || lowerExt == ".bamtex" || lowerExt == ".bamsprite" ||
+			lowerExt == ".bamtex.json" || lowerExt == ".bamtex.bin" ||
+			lowerExt == ".bamsprite.json" || lowerExt == ".bamsprite.bin";
+	}
+
+	bool TryBuildTextureSequenceKey(const filesystem::path& path, std::string& outKey, std::string& outPrefix)
+	{
+		std::string filename = Engine::Unicode::WideToUtf8(path.filename().wstring());
+		std::string lowerName = filename;
+		std::transform(lowerName.begin(), lowerName.end(), lowerName.begin(), [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
+
+		std::string lowerExt;
+		std::string stem;
+		const char* compoundExts[] = { ".bamsprite.json", ".bamsprite.bin", ".bamtex.json", ".bamtex.bin" };
+		for (const char* ext : compoundExts)
+		{
+			const size_t extLen = std::strlen(ext);
+			if (lowerName.size() > extLen && lowerName.compare(lowerName.size() - extLen, extLen, ext) == 0)
+			{
+				lowerExt = ext;
+				stem = filename.substr(0, filename.size() - extLen);
+				break;
+			}
+		}
+
+		if (lowerExt.empty())
+		{
+			lowerExt = Engine::Unicode::WideToUtf8(path.extension().wstring());
+			std::transform(lowerExt.begin(), lowerExt.end(), lowerExt.begin(), [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
+			if (!IsSequenceGroupableExtension(lowerExt))
+				return false;
+			stem = Engine::Unicode::WideToUtf8(path.stem().wstring());
+		}
+
+		size_t digitStart = stem.size();
+		while (digitStart > 0 && std::isdigit(static_cast<unsigned char>(stem[digitStart - 1])))
+			--digitStart;
+
+		if (digitStart == stem.size())
+			return false;
+
+		outPrefix = stem.substr(0, digitStart);
+		const std::string parentDir = Engine::Unicode::WideToUtf8(path.parent_path().lexically_normal().wstring());
+		outKey = parentDir + "|" + outPrefix + "|" + lowerExt;
+		return true;
+	}
+}
+
+void ContentBrowserPanel::ToggleSequenceExpanded(const std::string& sequenceKey)
+{
+	if (sequenceKey.empty())
+		return;
+
+	if (!m_ExpandedSequenceKeys.erase(sequenceKey))
+		m_ExpandedSequenceKeys.insert(sequenceKey);
+	m_GridItemsDirty = true;
+}
+
+void ContentBrowserPanel::DrawSequenceContextMenuItem(ImGuiSelectionUserData itemId)
+{
+	const auto it = m_GridSelectionIndices.find(itemId);
+	if (it == m_GridSelectionIndices.end())
+		return;
+
+	const auto& item = m_GridSelectionItems[it->second];
+	if (item.SequenceKey.empty())
+		return;
+
+	const bool isCollapsed = item.SequenceCount > 1;
+	const char* labelKey = isCollapsed ? "ContentBrowser.ExpandSequence" : "ContentBrowser.CollapseSequence";
+	if (ImGui::MenuItem((ICON_FA_LAYER_GROUP " " + LOCAL_LABEL(labelKey)).c_str()))
+		ToggleSequenceExpanded(item.SequenceKey);
+}
+
 void ContentBrowserPanel::RebuildGridItems(const vector<filesystem::directory_entry>& source)
 {
 	std::unordered_map<filesystem::path, ImGuiSelectionUserData> previousIds;
@@ -3115,6 +3203,14 @@ void ContentBrowserPanel::RebuildGridItems(const vector<filesystem::directory_en
 		activeRoot != m_EngineRootPath && activeRoot != m_EditorRootPath;
 	const bool isExternalDir = IsExternalUnregisteredDirectory(m_CurrentDirectory);
 
+	struct SequenceGroupInfo
+	{
+		size_t Count = 0;
+		std::string Prefix;
+		size_t RepresentativeGridIndex = SIZE_MAX;
+	};
+	std::unordered_map<std::string, SequenceGroupInfo> sequenceGroups;
+
 	for (size_t index = 0; index < source.size(); ++index)
 	{
 		const auto& entry = source[index];
@@ -3128,9 +3224,30 @@ void ContentBrowserPanel::RebuildGridItems(const vector<filesystem::directory_en
 		if ((!isExternalDir && hideEngineContent && readOnlyIt->second) || !PassesFilter(entry, m_FilterMask))
 			continue;
 
+		const bool isDir = entry.is_directory();
+		std::string sequenceKey;
+		std::string sequencePrefix;
+		if (m_GroupSequences && !isDir && TryBuildTextureSequenceKey(path, sequenceKey, sequencePrefix))
+		{
+			auto& group = sequenceGroups[sequenceKey];
+			++group.Count;
+			if (group.Prefix.empty())
+				group.Prefix = sequencePrefix;
+
+			const bool isExpanded = m_ExpandedSequenceKeys.contains(sequenceKey);
+			if (!isExpanded && group.RepresentativeGridIndex != SIZE_MAX)
+			{
+				auto& rep = m_GridSelectionItems[group.RepresentativeGridIndex];
+				rep.SequenceCount = group.Count;
+				rep.Visual.CleanName = group.Prefix + "* (" + std::to_string(group.Count) + ")";
+				rep.Visual.BadgeText = "x" + std::to_string(group.Count);
+				rep.TruncatedKey = -1.0f;
+				continue;
+			}
+		}
+
 		const auto previous = previousIds.find(path);
 		const auto id = previous != previousIds.end() ? previous->second : m_NextGridSelectionId++;
-		const bool isDir = entry.is_directory();
 
 		GridSelectionItem item{};
 		item.Path = path;
@@ -3141,6 +3258,17 @@ void ContentBrowserPanel::RebuildGridItems(const vector<filesystem::directory_en
 		item.CacheKey = isDir ? std::string{} : AssetCache::BuildCacheKey(path);
 		item.ImGuiIdStr = Engine::Unicode::WideToUtf8(path.wstring());
 		item.Visual = ContentBrowserGridItem::DescribeAssetVisual(path, isDir);
+		item.SequenceKey = sequenceKey;
+
+		if (!sequenceKey.empty())
+		{
+			auto& group = sequenceGroups[sequenceKey];
+			if (group.RepresentativeGridIndex == SIZE_MAX)
+			{
+				group.RepresentativeGridIndex = m_GridSelectionItems.size();
+				item.SequenceCount = 1;
+			}
+		}
 
 		m_GridSelectionIndices.emplace(id, static_cast<int>(m_GridSelectionItems.size()));
 		m_GridSelectionItems.push_back(std::move(item));
@@ -3280,12 +3408,13 @@ void ContentBrowserPanel::DrawGrid(bool enterPressed)
 
 	if (m_GridItemsDirty || enterPressed || m_GridUsesSearch != isSearching ||
 		m_GridFilterMask != m_FilterMask || m_GridShowsEngineContent != m_ShowEngineContent ||
-		m_CurrentDirectory != m_LastWatchedDirectory)
+		m_GridGroupSequences != m_GroupSequences || m_CurrentDirectory != m_LastWatchedDirectory)
 	{
 		RebuildGridItems(source);
 		m_GridUsesSearch = isSearching;
 		m_GridFilterMask = m_FilterMask;
 		m_GridShowsEngineContent = m_ShowEngineContent;
+		m_GridGroupSequences = m_GroupSequences;
 		m_GridItemsDirty = false;
 	}
 

@@ -27,6 +27,8 @@ public:
 		const AssetVisualDesc* Visual = nullptr;
 		bool IsReadOnly = false;
 		const char* ImGuiId = nullptr;
+		const std::string* SequenceKey = nullptr;
+		bool IsCollapsedSequence = false;
 		std::string* CachedTruncatedName = nullptr;
 		float* CachedTruncatedKey = nullptr;
 		ImDrawListSplitter* Splitter = nullptr;

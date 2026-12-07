@@ -6,6 +6,8 @@ ContentBrowser,IssueAssetId,Issue Asset ID,에셋 ID 발급
 ContentBrowser,AssetIdentityProblems,Asset ID problems: {} duplicate IDs and {} invalid or orphan metadata files. See the log.,에셋 ID 문제: 중복 ID {}개 / 손상·고아 메타데이터 {}개. 로그를 확인하세요.
 ContentBrowser,IssueAssetIdResult,Issued {}. Already had an ID {}. Failed {}.,발급 {}개. 기존 ID 유지 {}개. 실패 {}개.
 ContentBrowser,BakeToBinary,Bake to Binary,바이너리로 변환
+ContentBrowser,ConvertTexturesToBamtex,Convert to .bamtex,텍스처 변환 (.bamtex)
+ContentBrowser,TextureConvertCompleted,Converted {} texture(s). Failed: {},텍스처 {}개 변환 완료 (실패 {}개)
 ContentBrowser,Cancel,Cancel,취소
 ContentBrowser,ClearSearch,Clear,지우기
 ContentBrowser,CreateCopy,Create Copy,복사본 생성
@@ -165,3 +167,6 @@ ContentBrowser,TextureMaterialConfirm,Create,만들기
 ContentBrowser,TextureMaterialCreated,Created material instance {}.,머티리얼 인스턴스 {}를 만들었습니다.
 ContentBrowser,TextureMaterialPartial,Created {} but some maps could not be bound. See the log.,{}를 만들었지만 일부 맵을 연결하지 못했습니다. 로그를 확인하세요.
 ContentBrowser,TextureMaterialFailed,Could not create a material instance for {}.,{}의 머티리얼 인스턴스를 만들지 못했습니다.
+ContentBrowser,GroupSequences,Group Sequences,시퀀스 묶기
+ContentBrowser,ExpandSequence,Expand Sequence,시퀀스 펼치기
+ContentBrowser,CollapseSequence,Collapse Sequence,시퀀스 접기

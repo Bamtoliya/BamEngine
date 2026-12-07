@@ -48,6 +48,20 @@ namespace
 			nullptr, false, enabled))
 			browser.OpenTextureMaterialModal(paths);
 	}
+	void DrawTextureConvertMenuItem(Editor::ContentBrowserPanel& browser, const std::vector<std::filesystem::path>& paths, bool enabled)
+	{
+		const bool applicable = std::ranges::any_of(paths, [](const std::filesystem::path& path)
+		{
+			std::error_code ec;
+			if (std::filesystem::is_directory(path, ec)) return true;
+			if (!Editor::IsTextureMapFile(path)) return false;
+			const std::string ext = ToLowerAscii(path.extension().string());
+			return ext != ".bamtex";
+		});
+		if (applicable && ImGui::MenuItem((ICON_FA_FILE_IMPORT " " + LOCAL_LABEL("ContentBrowser.ConvertTexturesToBamtex")).c_str(),
+			nullptr, false, enabled))
+			browser.ConvertTexturesToBamtex(paths);
+	}
 	bool StripMatchedSuffix(std::string_view rawFilename, std::string_view lowerFilename, std::string_view lowerSuffix, std::string& outCleanName)
 	{
 		if (lowerFilename.size() > lowerSuffix.size() && lowerFilename.ends_with(lowerSuffix))
@@ -456,7 +470,12 @@ bool ContentBrowserGridItem::Draw(ContentBrowserPanel& browser, const std::files
 			browser.DrawFolderDropTarget(path);
 
 		if (open && !dragging)
-			OpenAssetOrFolder(browser, path, directoryEntry.is_directory());
+		{
+			if (ctx.IsCollapsedSequence && ctx.SequenceKey && !ctx.SequenceKey->empty())
+				browser.ToggleSequenceExpanded(*ctx.SequenceKey);
+			else
+				OpenAssetOrFolder(browser, path, directoryEntry.is_directory());
+		}
 	}
 
 	if (visible)
@@ -617,6 +636,7 @@ void ContentBrowserGridItem::ContextMenu(ContentBrowserPanel& browser, ImGuiSele
 			browser.SetRenameTarget({});
 			browser.DrawPathCopyMenu(browser.m_ContextMenuPaths);
 			DrawTextureMaterialMenuItem(browser, browser.m_ContextMenuPaths, browser.CanUseFileCommands());
+			DrawTextureConvertMenuItem(browser, browser.m_ContextMenuPaths, browser.CanUseFileCommands());
 			ImGui::EndPopup();
 			return;
 		}
@@ -627,7 +647,9 @@ void ContentBrowserGridItem::ContextMenu(ContentBrowserPanel& browser, ImGuiSele
 		if (ImGui::MenuItem((ICON_FA_FOLDER_OPEN " " + LOCAL_LABEL("EditorCommon.Open")).c_str()))
 			OpenAssetOrFolder(browser, path, isDir);
 		if (isDir) browser.DrawCreateMenu(path);
+		browser.DrawSequenceContextMenuItem(itemId);
 		DrawTextureMaterialMenuItem(browser, { path }, browser.CanUseFileCommands());
+		DrawTextureConvertMenuItem(browser, { path }, browser.CanUseFileCommands());
 		if (!isDir && ImGui::MenuItem((ICON_FA_LINK " " + LOCAL_LABEL("AssetRef.ShowReferences")).c_str()))
 		{
 			auto* panel = ImGuiManager::Get().GetImGuiPanel(L"AssetReferenceChecker");

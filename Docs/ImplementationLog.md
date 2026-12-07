@@ -2,6 +2,17 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-08] 콘텐츠 브라우저 연속 이미지·스프라이트 시퀀스 묶기
+
+- **기능:** `ContentBrowserPanel`에서 같은 폴더 내 연속된 이름의 이미지·텍스처·스프라이트(`uv1_00.bamsprite.json`, `uv1_01.bamsprite.json` 등)를 대표 카드 1개(`접두사* (개수)`, 배지 `x개수`)로 접어 단축 표시한다.
+- **지원 확장자:** 단일 확장자(`.png`, `.jpg`, `.jpeg`, `.tga`, `.bmp`, `.dds`, `.hdr`, `.bamtex`, `.bamsprite`) 및 복합 확장자(`.bamsprite.json`, `.bamsprite.bin`, `.bamtex.json`, `.bamtex.bin`).
+- **상호작용:**
+  - 접힌 대표 카드 더블클릭 시 해당 시퀀스만 펼쳐진다.
+  - 우클릭 컨텍스트 메뉴에서 **시퀀스 펼치기 / 시퀀스 접기**를 전환할 수 있다.
+  - 상단 필터 콤보박스의 **시퀀스 묶기** 체크박스로 전체 묶기를 켜고 끌 수 있으며, 다시 켜면 펼쳐진 시퀀스가 모두 다시 접힌다.
+- **로캘:** `Editor.ContentBrowser.csv`에 `GroupSequences`, `ExpandSequence`, `CollapseSequence` 키 추가.
+- **미검증:** 빌드 및 에디터 실환경에서 `Assets/Texture/uv1_*` 시퀀스 묶기/펼치기/접기 동작 확인.
+
 ### [2026-12-08] 셰이더 그래프 랩 1차 확인 결과와 수정
 
 - 사용자 확인 통과: 빌드, 전체 테스트, 셰이더 컴파일, G10 뷰 공간 법선·깊이 페이드, G11a 데칼, G11b 후처리(Warm).
@@ -16,6 +27,30 @@ This document tracks implementation details, architectural decisions, and techni
 - 4차 확인(사용자): OIT 켠 상태에서 유리 굴절이 끈 상태와 같아짐(통과).
 - 랩 G13: 주변광을 위·아래 2단으로 나눈 것은 조명과 무관한 가로 경계라 툰으로 읽히지 않았다. 주변광은 한 톤으로 평평하게 두고, 경계는 태양(N·L)만 만들게 바꿨다. 태양이 카메라 쪽 뒤에서 비추면 경계가 구 뒤편에 있어 보이지 않으므로, 태양을 옆에서 비추게 돌려 확인한다.
 - **미검증:** OIT로 반투명 판 두 장을 겹친 모습, 패키징된 클라이언트에서 프로젝트 조명 셰이더(`projectLightingPS.cso` 포함 여부).
+
+### [2026-12-08] 텍스처로 머티리얼 만들기: 엔진 베이스 머티리얼을 찾지 못하는 문제
+
+- **증상:** 높이 맵이 있는 텍스처 묶음으로 머티리얼을 만들면 `base material not found (Engine://Material/ParallaxMaterial.bammat.json)`, 로드 경로는 `...\BamEngine\Engine:\Material\...`로 실패.
+- **원인:** `PlatformPath::ToProjectRelative`가 가상 URI에도 `lexically_normal()`을 적용해 `Engine://`를 `Engine:/`로 합쳤다. `CreateMaterialInstanceFile`은 아직 로드되지 않은 베이스 머티리얼(DefaultMaterial은 시작 시 로드돼 있어 드러나지 않았다)을 이 깨진 키로 불러왔다.
+- **수정:** `ToProjectRelative`가 가상 URI(`IsVirtualUri`)는 그대로 돌려준다.
+- **검증:** 미실행(빌드, 높이 맵 포함 묶음으로 머티리얼 생성).
+
+### [2026-12-08] 등록하지 않은 리소스 해제 누수 수정(텍스처 → 머티리얼 생성 포함)
+
+- **증상(사용자 CRT 누수 보고):** 텍스처 묶음으로 머티리얼을 만들면 종료 시 `MaterialInstance.cpp(21)`의 760바이트 블록과 텍스처 바인딩 이름·경로 문자열(`Assets/Quixel/...`)이 누수로 남는다.
+- **원인:** `AssetFactory::CreateMaterialInstanceFile`이 만들어 저장만 하고 매니저에 등록하지 않은 인스턴스를 `ResourceManager::DestroyResource(Resource*)`로 지웠다. 이 함수는 핸들 표에서 찾지 못하면 `Fail`만 돌려주고 지우지 않는다. 같은 패턴 11곳을 함께 고쳤다.
+- **수정:** 모두 `ResourceManager::DestroyUnregisteredResource`로 바꿨다.
+  - `EditorAssetFactory`: 머티리얼, 머티리얼 인스턴스, 스프라이트 파일 생성
+  - `ShaderImporter`, `TextureEditor`(스프라이트), `SpriteEditor`(스프라이트·애니메이션 저장)
+  - 실패 경로: `VFXEditorPanel`(불러오기 실패 2곳, 새 효과 취소), `ParticleEditorPanel`(새 효과 취소)
+- **검증:** 미실행(텍스처 → 머티리얼 생성 후 에디터 종료 시 CRT 누수 보고에서 `MaterialInstance.cpp(21)` 블록이 사라지는지).
+
+### [2026-12-08] 에셋 워커 텍스처 변환 메모리 누수 수정
+
+- **원인:** `Tools/AssetWorker/main.cpp`의 텍스처 임포트가 매니저에 등록하지 않은 `Engine::Texture`(압축 픽셀 전체 사본 `m_TempData` 포함)를 `ResourceManager::DestroyResource(Resource*)`로 지웠다. 이 함수는 핸들 표에서 찾지 못하면 `Fail`만 돌려주고 지우지 않는다. 워커는 stdin 요청을 반복 처리하는 상주 프로세스라 텍스처 한 장마다 압축 데이터 크기만큼 메모리가 쌓였다.
+- **수정:** 에디터 `TextureImporter`와 같이 `ResourceManager::DestroyUnregisteredResource`로 지운다.
+- **확인한 범위:** `TextureConverter`·`DirectXTexCompressor`(ScratchImage·ComPtr RAII), 에디터 `TextureImporter`, `VFXEditorPanel`의 직접 생성 경로는 해제가 맞다.
+- **검증:** 미실행(빌드, 여러 장 임포트 시 워커 메모리 유지 확인).
 
 ### [2026-12-07] 셰이더 그래프 G9~G13 확인 랩
 
@@ -99,6 +134,17 @@ This document tracks implementation details, architectural decisions, and techni
   - 검사 추가: 배열 슬롯 선언·호출, 경계 로컬 크기(PS)·월드 반크기(VS)·월드 출력 픽셀 오류.
 - **검증 상태:** 코드·정적 확인만 했다. 빌드, `ShaderGraphCheck`, 셰이더 컴파일, 큐브맵 반사·3D 노이즈·배열 레이어·깊이 페이드·오브젝트 경계 화면 확인, 기존 장면 렌더 불변(정적 드로우마다 32바이트 CBV 추가) 확인 대기. 지형 그래프의 `ObjectBounds` 오류는 검사에 넣지 않았다.
 
+### [2026-12-07] 그래프 편집기 사용성 통일 U4: Ctrl+F 캔버스 내 노드 검색·점프
+
+- **목적:** U1~U3에 이어 4개 그래프 편집기(`GraphPanel`, `MaterialEditor`, `AnimatorGraphPanel`, `AIGraphEditor`)에 공통 `Ctrl+F` 노드 검색 및 캔버스 점프(`Graph.FindNode`)를 도입한다.
+- **코드 작성:**
+  - `GraphCanvasCommands.h`: `EGraphCanvasCommand::FindNode` 및 `virtual void OpenFindNode() {}` 추가.
+  - `EditorActionRegistry.cpp`: `EShortcutContext::NodeGraph`에 `Graph.FindNode`(`Ctrl+F`) 액션 등록.
+  - `GraphCanvas.h/.cpp`: `FindNodeEntry` 및 `DrawFindNodePopup` 공용 팝업 헬퍼 추가(`EditorUI::DrawSearchBar` 포커스, 대소문자 무시 부분 일치 필터, `Escape` 닫기, 클릭/`Enter` 선택 시 `ed::SelectNode` + `ed::NavigateToSelection`).
+  - 4개 편집기(`GraphPanelNodeEditor.cpp`, `MaterialEditorCanvas.cpp`, `AnimatorGraphPanel.cpp`, `AIGraphEditor.cpp`)에 `CanRunCanvasCommand`/`OpenFindNode` 및 팝업 연결·선택 상태 동기화 구현.
+  - 로캘 CSV: `Editor.Action.csv`(`Action,Graph.FindNode`), `Editor.GraphPanel.csv`(`GraphPanel,FindNodePlaceholder`, `GraphPanel,FindNodeEmpty`) 추가.
+- **검증 상태:** 코드·CSV 작성 완료. `AGENTS.md` 2절 지침에 따라 빌드(`GenerateLocalization`, `Editor`) 및 런타임 테스트 미실행.
+
 ### [2026-12-07] G-Buffer 재설계 G8 0~3단계: RT5 셰이딩 데이터, Specular Level, ClearCoat·Cloth·Subsurface 색
 
 - **결정:** [GBufferRedesignPlan.md](GBufferRedesignPlan.md) 6절 추천안 전부(안 A, M1, ClearCoat·Cloth·Subsurface 색, 이방성·커스텀 채널 연기, 모델 번호 예약 0~7 엔진/8~15 프로젝트).
@@ -114,27 +160,36 @@ This document tracks implementation details, architectural decisions, and techni
 - **검사 추가:** `ShaderGraphCheck`(64 시작 레이아웃·blob·이전 오프셋 48·RT5·specular/clearCoat 핀), `MaterialFeatureFlagsCheck`(C++ ↔ HLSL 셰이딩 모델 번호).
 - **검증 상태:** 빌드와 전체 테스트 통과(2026-12-07, 사용자 실행). 기존 씬 화면 불변 비교, 모델별 비교 장면, GPU 시간 측정은 대기. 이전 그래프 셰이더(`Temp`)는 RT5를 쓰지 않으므로 에디터에서 다시 컴파일해야 한다.
 
-### [2026-12-08] 등록하지 않은 리소스 해제 누수 수정(텍스처 → 머티리얼 생성 포함)
+### [2026-12-07] 그래프 편집기 사용성 통일 U3: 공용 툴바 아이콘 및 단축키 힌트 통일
 
-- **증상(사용자 CRT 누수 보고):** 텍스처 묶음으로 머티리얼을 만들면 종료 시 `MaterialInstance.cpp(21)`의 760바이트 블록과 텍스처 바인딩 이름·경로 문자열(`Assets/Quixel/...`)이 누수로 남는다.
-- **원인:** `AssetFactory::CreateMaterialInstanceFile`이 만들어 저장만 하고 매니저에 등록하지 않은 인스턴스를 `ResourceManager::DestroyResource(Resource*)`로 지웠다. 이 함수는 핸들 표에서 찾지 못하면 `Fail`만 돌려주고 지우지 않는다. 같은 패턴 11곳을 함께 고쳤다.
-- **수정:** 모두 `ResourceManager::DestroyUnregisteredResource`로 바꿨다.
-  - `EditorAssetFactory`: 머티리얼, 머티리얼 인스턴스, 스프라이트 파일 생성
-  - `ShaderImporter`, `TextureEditor`(스프라이트), `SpriteEditor`(스프라이트·애니메이션 저장)
-  - 실패 경로: `VFXEditorPanel`(불러오기 실패 2곳, 새 효과 취소), `ParticleEditorPanel`(새 효과 취소)
-- **검증:** 미실행(텍스처 → 머티리얼 생성 후 에디터 종료 시 CRT 누수 보고에서 `MaterialInstance.cpp(21)` 블록이 사라지는지).
+- **코드 작성:**
+  - `GraphCommon` (`GraphCanvas.h/.cpp`)에 `DrawResetViewToolbarIcon` (`ICON_FA_CROSSHAIRS` + `Graph.ResetView` 단축키 힌트) 및 `DrawWireStyleToolbarIcon` (3단계 와이어 스타일 순환) 추가.
+  - `GraphPanel` (`GraphPanel.cpp`): 메뉴바 `ResetView` 액션을 구형 `"Viewport.Focus"`에서 `"Graph.ResetView"`로 교정하고, 툴바에 공용 화면 맞춤·와이어 스타일 아이콘 추가.
+  - `MaterialEditor` (`MaterialEditorCanvas.cpp`), `AnimatorGraphPanel` (`AnimatorGraphPanel.cpp`), `AIGraphEditor` (`AIGraphEditor.cpp`): 화면 맞춤·와이어 스타일 툴바 아이콘을 `GraphCommon` 공용 헬퍼로 교체해 아이콘(`ICON_FA_CROSSHAIRS`)과 단축키 힌트(`F`) 통일.
+- **검증 상태:** 코드·정적 확인만 했다. `Editor` 빌드 및 4개 그래프 편집기 툴바 실환경 확인 대기.
 
-### [2026-12-08] 에셋 워커 텍스처 변환 메모리 누수 수정
+### [2026-12-07] 그래프 편집기 사용성 통일 U2: AI 그래프 검색 팔레트 및 핀 드래그 노드 생성
 
-- **원인:** `Tools/AssetWorker/main.cpp`의 텍스처 임포트가 매니저에 등록하지 않은 `Engine::Texture`(압축 픽셀 전체 사본 `m_TempData` 포함)를 `ResourceManager::DestroyResource(Resource*)`로 지웠다. 이 함수는 핸들 표에서 찾지 못하면 `Fail`만 돌려주고 지우지 않는다. 워커는 stdin 요청을 반복 처리하는 상주 프로세스라 텍스처 한 장마다 압축 데이터 크기만큼 메모리가 쌓였다.
-- **수정:** 에디터 `TextureImporter`와 같이 `ResourceManager::DestroyUnregisteredResource`로 지운다.
-- **확인한 범위:** `TextureConverter`·`DirectXTexCompressor`(ScratchImage·ComPtr RAII), 에디터 `TextureImporter`, `VFXEditorPanel`의 직접 생성 경로는 해제가 맞다.
-- **검증:** 미실행(빌드, 여러 장 임포트 시 워커 메모리 유지 확인).
+- **코드 작성:**
+  - `AIGraphEditor` (`AIGraphEditor.h/.cpp`):
+    - `HandleNewLinks`에 `ed::QueryNewNode`를 추가해 핀을 끌어다 빈 곳에 놓으면 `##AIGraphCanvasMenu`를 열고, 새 노드 생성 시 기존 핀과 자동 연결(입력 핀에서 드롭 시 자식을 가질 수 없는 `Task` 제외, `AddNode(..., commitChange=false)` + `Connect`로 단일 Undo 기록).
+    - `##AIGraphCanvasMenu`의 Behavior Tree 메뉴 상단에 `EditorUI::DrawSearchBar` (`GraphPanel.SearchNodes`, 자동 포커스 및 `Escape` 초기화) 추가.
+  - `AnimatorGraphPanel` (`AnimatorGraphPanel.cpp`): `##AnimCanvasMenu`에 구분선(`Separator`)을 추가해 `AIGraphEditor` 메뉴 구조와 일치.
+- **검증 상태:** 코드·정적 확인만 했다. `Editor` 빌드 및 AI 그래프(FSM/BT) 우클릭 검색·핀 드래그 생성·단일 Undo 실환경 확인 대기.
+
+### [2026-12-07] 그래프 편집기 사용성 통일 U1: 링크 컨텍스트 메뉴 및 우클릭 선택 보존
+
+- **코드 작성:**
+  - `GraphCommon` (`GraphCanvas.h/.cpp`)에 `PreserveOrSelectNode`, `PreserveOrSelectLink`, `DrawLinkContextMenu(canEdit, showAddReroute)` 추가.
+  - `MaterialEditor` (`MaterialEditor.h`, `MaterialEditorCanvas.cpp`): 누락돼 있던 `ed::ShowLinkContextMenu` 및 `##MaterialLinkMenu` 추가, 노드/링크 우클릭 선택 보존 적용.
+  - `GraphPanel` (`GraphPanelNodeEditor.cpp`), `AnimatorGraphPanel` (`AnimatorGraphPanel.cpp`), `AIGraphEditor` (`AIGraphEditor.cpp`): 링크 컨텍스트 메뉴를 `GraphCommon::DrawLinkContextMenu`로 통일해 삭제 아이콘·라벨·`Graph.Delete` 단축키 힌트 일치 및 우클릭 다중 선택 보존 적용.
+- **검증 상태:** 코드·정적 확인만 했다. `Editor` 빌드 및 4개 그래프 편집기에서 와이어 우클릭 삭제/다중 선택 보존 실환경 확인 대기.
 
 ### [2026-12-07] G-Buffer 재설계 조사·설계 초안 (셰이더 그래프 G8)
 
 - **조사:** G-Buffer 5개 타깃(36바이트/픽셀)의 채널 사용, 쓰는 PS 7곳과 읽는 셰이더·C++ 경로, 셰이딩 모델 비트(4비트 중 0~3 사용), `MaterialConstants` 48바이트와 그래프 매개변수 오프셋이 머티리얼 파일에 저장된다는 점(`m_BufferLayout` PROPERTY)을 코드에서 확인했다.
 - **문서:** [GBufferRedesignPlan.md](GBufferRedesignPlan.md). 추천안(셰이딩 데이터 RT5 추가, 재질 상수 64바이트와 레이아웃 이전)과 대안, 단계·완료 기준, 착수 전 확인 5가지(런타임 그래프 셰이더 출처, `b1, space3`, 조명 패스 빈 SRV, SDLGPU·WebGPU 디퍼드 사용과 WebGPU 색 타깃 바이트 한도, 타깃 수 불일치 동작)를 적었다.
+- **재질 표현 확장 계획 추가:** 셰이더 그래프 계획 7.13절에 G9(반투명 IOR·흡수·흐린 굴절), G10(그래프 입력 노드·큐브/배열/3D 텍스처), G11(데칼·후처리 도메인), G12(이방성·법선 재배치), G13(셰이딩 모델 등록 확장 지점)과 엔진·확장 지점·클라이언트 담당 구분을 적었다. G8 문서에 셰이딩 모델 번호 예약(0~7 엔진, 8~15 프로젝트)을 넣었다.
 - **검증 상태**: 문서 작업만 했다. 코드 변경·빌드 없음. 설계 결정 대기.
 
 ### [2026-12-07] 머티리얼 에디터 g4a 실환경 검증 버그 수정 및 미해결 문제 기록
@@ -524,6 +579,70 @@ This document tracks implementation details, architectural decisions, and techni
 - **제약**: 8비트 원본만 지원하고 입력 크기가 같아야 한다. JPEG는 손실 압축과 알파 손실이 있으며, 분리는 채널을 하나씩 저장한다. 프리셋은 채널 의미만 표시한다. 앱 종료 중에는 이미지 저장 이후의 압축 단계가 시작되지 않을 수 있다.
 - **검증 상태**: 사용자가 빌드 완료와 실행한 모든 테스트 통과를 보고했다(2026-12-06). 실행 명령과 개별 테스트 목록은 확인하지 않았다. 이미지 저장·압축 결과와 실패 경로의 실환경 검증 여부는 확인되지 않았다.
 
+### [2026-12-07] 랜드스케이프 개편 R6: 편집기 통합 (모드 탭 · 단축키 · 확인 모달 · 로캘 · 프리셋 영속 저장)
+
+- **계획**: [LandscapeRestructurePlan.md](LandscapeRestructurePlan.md) 6.1절 R6.
+- **모드 탭**: `TerrainEditor`를 `관리(Manage)·조형(Sculpt)·페인트(Paint)·생성(Generate)·스플라인(Spline)·식생(Foliage)` 6개 탭으로 재구성하고, 조형 탭에 조형/복사·붙여넣기, 페인트 탭에 레이어/속성 페인트를 배치했다.
+- **단축키**: `EditorActionRegistry.cpp`에 `Terrain.ToggleSculpt`(Shift+T), `Terrain.Tool.Manage~Foliage`(Shift+1~6), `Terrain.Tool.Attribute`, `Terrain.Tool.CopyPaste`를 `ShortcutManager`로 등록하고 UI 툴팁에 단축키 힌트를 표시한다.
+- **파괴적 작업 확인 모달(Danger)**: 지형 초기화(`ResetTerrain`), 편집 레이어 병합(`BakeEditLayers`), 월드 타일 일괄 생성(`GenerateWorldTiles`) 버튼에 `EButtonStyle::Danger`를 적용하고 `EditorUI::DialogButtonBar` 기반 확인 모달을 추가했다.
+- **로캘·프리셋 저장**: `Editor.Action.csv`와 `Editor.TerrainEditor.csv`에 탭·단축키·모달·기본 이름(`Preset {}`, `Layer {}`, `Spline`) 키를 추가해 하드코딩 문구를 정리했다. 사용자 브러시 프리셋은 `<ProjectRoot>/.bam/terrain_brush_presets.json`에 `JsonArchive`로 저장·불러오기·삭제한다.
+- **검증 상태**: 정적 수정만 완료했다. 사용자 빌드(`GenerateLocalization`, `Editor`) 및 `EditorUXTestGuidelines.md` 기준 에디터 실환경 검증이 필요하다.
+
+### [2026-12-07] 랜드스케이프 개편 R5-2: 편집 레이어 리베이스 및 Undo 기록
+
+- **계획**: [LandscapeRestructurePlan.md](LandscapeRestructurePlan.md) 6.1절 R5-2.
+- **리베이스**: `TerrainUtility::RebaseEditLayers`를 추가해 `HeightData`를 직접 바꾸는 일괄 작업(열/수력 침식, 절차 생성, 레시피, 스플라인 변형, 경사로, 붙여넣기, 하이트맵 가져오기, 초기화, 심 동기화) 후 실제로 값이 바뀐 샘플만 `BaseHeightData`를 재계산하고 클램프 지점의 `BaseHeightData`는 유지하도록 했다.
+- **영역 경로 연동**: `ScatterLandscapeRegion`이 활성 편집 레이어(`ActiveEditLayerIndex >= 0`)가 켜진 타일에는 `HeightDelta`에 델타를 누적하고 재합성하도록 수정했으며, `SceneViewportPanel::CollectTerrainBrushTargets`의 편집 레이어 예외 분기를 제거해 멀티 타일 브러시도 편집 레이어와 함께 동작한다.
+- **편집기 Undo**: `TerrainEditor`의 편집 레이어 활성화·추가·가시성·활성 레이어 선택·가중치 슬라이더·병합(Bake)을 랜드스케이프 전체 타일에 적용하고 `CallbackEditorCommand`로 `HeightData`·`BaseHeightData`·`EditLayers`·`ActiveEditLayerIndex`를 Undo/Redo 기록하도록 수정했다.
+- **검사**: `TerrainDataCheck`(`CheckBrushRegression`)에 클램프 정점 `BaseHeightData` 유지, 바뀐 샘플 리베이스, 침식 → 영역 브러시 → 가중치 `0` 복원 검증을 추가했다.
+- **검증 상태**: 사용자 빌드(`GenerateLocalization`, `Editor`, `TerrainDataCheck`, `ShaderGraphCheck`, `NavigationAICheck`)·테스트 통과(2026-12-07). 에디터 실환경 검증은 대기 중이다.
+
+### [2026-12-07] 랜드스케이프 개편 R5-1: 절차 생성·바이옴의 랜드스케이프 좌표 기준화
+
+- **계획**: [LandscapeRestructurePlan.md](LandscapeRestructurePlan.md) 6.1절 R5-1.
+- **절차 생성**: `TerrainUtility::GenerateProceduralHeightmap`이 타일 로컬 `(0..1)` 대신 `(TileX + u, TileZ + v)`를 사용해 인접 타일 경계에서 높이가 연속이 되도록 수정했다.
+- **에디터 일괄 적용**: `TerrainEditor`에서 랜드스케이프 타일이 대상일 때 `GenerateProcedural`과 `ApplyBiomeAutoSplat`이 랜드스케이프의 모든 타일에 적용하고 `SyncSceneTerrainSeams`와 단일 Undo 이력을 기록하도록 확장했다. `GenerateWorldProceduralTiles`는 기존 R1-4에서 이미 `TileX·TileWidth, TileZ·TileLength` 원점과 랜드스케이프 범위 제한을 사용한다.
+- **검사**: `TerrainDataCheck`(`CheckBrushRegression`)에 `(0,0)`과 `(1,0)` 타일의 `GenerateProceduralHeightmap` 경계 정점 일치 및 비반복 검증을 추가했다.
+- **검증 상태**: 사용자 빌드·`TerrainDataCheck` 통과(2026-12-07). 에디터 실환경 검증은 대기 중이다.
+
+### [2026-12-07] 랜드스케이프 개편 R4-2: Triplanar 노멀 월드 공간 재배향
+
+- **계획**: [LandscapeRestructurePlan.md](LandscapeRestructurePlan.md) 6.1절 R4-2.
+- **구현**: `terrainLayers.hlsli`의 `TerrainBeginPixel`에서 `WorldTangent`·`WorldBitangent`를 계산하고, `TerrainSampleNormalAtScale`의 Triplanar 분기에서 X(`zy`)·Y(`xz`)·Z(`xy`) 투영 축별 접선 노멀을 Whiteout 방식으로 `pixel.WorldNormal` 기준 월드 공간에 재배향·합성한 뒤 지형 TBN 접선 공간으로 변환하도록 수정했다.
+- **검증 상태**: 사용자 빌드·`ShaderGraphCheck` 통과(2026-12-07). 에디터 실환경 검증은 대기 중이다.
+
+### [2026-12-07] 랜드스케이프 개편 R4-1: 절벽 규칙 통일
+
+- **계획**: [LandscapeRestructurePlan.md](LandscapeRestructurePlan.md) 6.1절 R4-1.
+- **공유 설정**: `LandscapeComponent`와 `TerrainComponent`에 `ApplyCliffLayer`, `CliffLayerIndex`, `CliffStartSlopeDeg`, `CliffEndSlopeDeg`, `WalkableMaxSlopeDeg`를 추가(`ALLOW_MISSING`, 기본값 `true`, `1`, `38°`, `56°`, `45°`)하고 `SyncLandscapeTiles`, `GetLandscapeOwnedTerrainProperties`, `LandscapeConversion`에 연결했다.
+- **셰이더·그래프**: `TerrainSystem::FillTerrainLayerDrawData`가 `TerrainShadingExtra.yzw`에 `(cosEnd, cosStart, cliffLayerIndexOrMinusOne)`을 채우며, `terrainLayers.hlsli`에 `TerrainCliffLayerIndex`, `TerrainCliffWeight`, `TerrainSampleCliffLayer`를 추가해 `terrainPS.hlsl`과 `ShaderGraphCompiler::BuildDefaultTerrainGraph`(`Terrain.CliffWeight`, `Terrain.CliffSample` 노드 추가)의 경사·레이어 1 하드코딩을 제거했다. `BINDING_LAYOUT.md`와 `Engine.csv`도 함께 갱신했다.
+- **바이옴·내비게이션**: `TerrainUtility::MakeDefaultBiomeRules(terrain/landscape)`가 절벽 설정과 `WalkableMaxSlopeDeg`를 반영하고, `ApplyCliffLayer=false`일 때 절벽 스플랫 가중치를 0으로 두되 이동 차단 경사는 유지한다. `NavGrid::BakeObstaclesFromScene`은 지형 셀 경사 차단에 `terrain.WalkableMaxSlopeDeg`를 사용한다. `TerrainEditor`의 바이옴/월드 생성 호출부도 이 오버로드를 사용한다.
+- **검사**: `TerrainDataCheck`(`CheckBrushRegression`), `ShaderGraphCheck`, `NavigationAICheck`에 절벽 설정 전파·바이옴 규칙 공유·그래프 노드·`WalkableMaxSlopeDeg` 이동 차단 검증을 추가했다.
+- **검증 상태**: 사용자 빌드·3종 테스트(`TerrainDataCheck`, `ShaderGraphCheck`, `NavigationAICheck`) 통과(2026-12-07). 에디터 실환경 검증은 대기 중이다.
+
+### [2026-12-07] 랜드스케이프 개편 R3: 랜드스케이프 레이어 8칸 관리 및 이름 콤보
+
+- **계획**: [LandscapeRestructurePlan.md](LandscapeRestructurePlan.md) 6.1절 R3.
+- **팔레트 관리**: `TerrainEditor::DrawPalette`가 대상이 랜드스케이프 타일이면 `LandscapeComponent::Layers`를, 단독 지형이면 `TerrainComponent::Layers`를 대상으로 할당·비우기·새 레이어 에셋 생성(`AssetFactory::CreateTerrainLayerFile`)·편집기 열기(`RequestOpenResourceEditor`)를 제공한다. 각 칸은 우클릭 메뉴, 콘텐츠 브라우저 `.bamterrainlayer` 드래그앤드롭, 더블클릭 열기를 지원하며, 모든 할당/비우기 변경은 `SceneEditHistory`로 Undo 가능하다. 랜드스케이프 타일 변경 후에는 `SyncLandscapeTiles`로 즉시 동기화한다.
+- **이름 콤보**: 스플라인 페인트 레이어 선택(`m_SplinePaintParams.TargetLayer`)과 식생 레이어(`FoliageLayers[i].TargetTerrainLayer`) 선택에 `DrawLayerNameCombo`를 적용해 슬롯 번호 대신 레이어 에셋 이름을 표시한다. 식생 섹션도 랜드스케이프 소유 시 `LandscapeComponent::FoliageLayers`를 직접 편집·Undo 기록하도록 맞췄다.
+- **로캘**: `Editor/Resources/Data/Localization/Editor.TerrainEditor.csv`에 우클릭 메뉴·검색·드롭 안내·Undo 이력 키를 추가했다(`GenerateLocalization` 및 빌드·에디터 실환경 검증 대기).
+- **검증 상태**: 사용자 빌드(`GenerateLocalization`, `Editor`, `TerrainDataCheck`)·테스트 통과(2026-12-07). 에디터 실환경 검증은 대기 중이다.
+
+### [2026-12-07] 랜드스케이프 개편 R2-5: 4타일 모서리 심 동기화 추가
+
+- **계획**: [LandscapeRestructurePlan.md](LandscapeRestructurePlan.md) 6.1절 R2-5.
+- **구현**: `TerrainUtility::SyncSceneTerrainSeams`에서 기존 4방향 변(`SyncTileEdgeSeam`) 동기화 후, 편집 타일의 4개 모서리 각각에 대해 같은 랜드스케이프 내 공유 타일(최대 4타일, 대각 포함)의 모서리 정점 높이·스플랫(`SplatData`, `SplatDataExtra`)을 평균해 모두 같은 값으로 맞추고 더티 영역(`MarkHeightDirty`, `MarkSplatDirty`)을 표시하도록 확장했다. 반환값은 변 또는 모서리 동기화로 수정된 고유 이웃 타일 수다.
+- **검사**: `TerrainDataCheck`의 `CheckTerrainSeamsAndProxy`에 2×2 타일 모서리 동기화 검사를 추가해 4타일의 모서리 높이·스플랫 일치와 반환값(`3`)을 검증한다.
+- **검증 상태**: 사용자 빌드(`TerrainDataCheck`, `Editor`)·`TerrainDataCheck` 통과(2026-12-07). 에디터 실환경(2×2 모서리 핀홀 부재) 검증은 대기 중이다.
+
+### [2026-12-07] 랜드스케이프 개편 R2-4: Noise 연속성 검증 및 Mirror 랜드스케이프 중심 기준화
+
+- **계획**: [LandscapeRestructurePlan.md](LandscapeRestructurePlan.md) 6.1절 R2-4.
+- **Mirror 중심**: `SceneViewportPanel.cpp`의 `CollectTerrainBrushTargets`에서 랜드스케이프의 켜진 타일(`TileX`, `TileZ`) 범위 정중앙(`LandscapeCenterLocal`)과 `LandscapeWorld`를 계산하도록 했다. `applyDab`과 대칭 프리뷰 링이 모두 대상 타일 원점이 아니라 랜드스케이프 전체 격자 중심을 대칭 축으로 사용한다(단일 지형·편집 레이어 폴백은 기존처럼 해당 지형 원점 기준).
+- **Noise 연속성**: `ApplyBrush(TerrainRegionBuffer&, ...)`는 랜드스케이프 정점 좌표 기반 `vx, vz`로 이미 타일 경계에서 연속이다. `TerrainDataCheck`의 `CheckBrushRegression`에 2타일 경계를 걸친 `Noise` 브러시 검사를 추가해 공유 경계 정점 일치 및 타일 간 비반복을 확인하도록 했다.
+- **검증 상태**: 사용자 빌드(`TerrainDataCheck`, `Editor`)·`TerrainDataCheck` 통과(2026-12-07). 에디터 실환경(멀티 타일 Mirror 프리뷰/조형, 타일 경계 Noise) 검증은 대기 중이다.
+- **제약**: 단일 지형 경로 `ApplyBrush(TerrainComponent&, ...)`의 Noise는 `CheckBrushRegression` 회귀 기준(`TerrainBrushLegacy.inl`)과의 비트 일치 유지를 위해 타일 로컬 `(vx, vz)`를 유지한다.
+
 ### [2026-12-06] 랜드스케이프 개편 R2-3: 뷰포트 브러시의 랜드스케이프 전체 적용
 
 - **계획**: [LandscapeRestructurePlan.md](LandscapeRestructurePlan.md) 6.1절 R2-3.
@@ -658,70 +777,6 @@ This document tracks implementation details, architectural decisions, and techni
 
 - **목적**: [MaterialShaderGraphIntegrationPlan.md](MaterialShaderGraphIntegrationPlan.md) 2.4.3 1단계. Roughness·AO 등 데이터 맵이 BC7 sRGB로 임포트되어 값이 감마 디코딩되던 문제와 `_N` 부분 일치 오판정을 고친다.
 - **역할 판정**: `Editor::ClassifyTextureMapRole`(`Editor/Source/AssetManager/Importer/Public|Private/TextureMapRole.*`). 확장자를 뺀 이름을 `_`·`-`·공백·`.`로 나눠 끝 토큰부터 표와 비교한다. 해상도(`4k`, `2048`)·노멀 규약(`gl`, `dx`) 토큰은 건너뛰고, 첫 토큰(에셋 이름)은 판정하지 않는다(토큰이 하나뿐이면 예외). 역할: BaseColor·Normal·Roughness·Metallic·AmbientOcclusion·Cavity·Height·PackedPbr(ORM·ARM·PBR)·Emissive·Ignored(Gloss·Specular·Bump)·Unknown. 5단계 분리 맵 머티리얼 생성이 같은 함수를 쓴다.
-### [2026-12-07] 랜드스케이프 개편 R6: 편집기 통합 (모드 탭 · 단축키 · 확인 모달 · 로캘 · 프리셋 영속 저장)
-
-- **계획**: [LandscapeRestructurePlan.md](LandscapeRestructurePlan.md) 6.1절 R6.
-- **모드 탭**: `TerrainEditor`를 `관리(Manage)·조형(Sculpt)·페인트(Paint)·생성(Generate)·스플라인(Spline)·식생(Foliage)` 6개 탭으로 재구성하고, 조형 탭에 조형/복사·붙여넣기, 페인트 탭에 레이어/속성 페인트를 배치했다.
-- **단축키**: `EditorActionRegistry.cpp`에 `Terrain.ToggleSculpt`(Shift+T), `Terrain.Tool.Manage~Foliage`(Shift+1~6), `Terrain.Tool.Attribute`, `Terrain.Tool.CopyPaste`를 `ShortcutManager`로 등록하고 UI 툴팁에 단축키 힌트를 표시한다.
-- **파괴적 작업 확인 모달(Danger)**: 지형 초기화(`ResetTerrain`), 편집 레이어 병합(`BakeEditLayers`), 월드 타일 일괄 생성(`GenerateWorldTiles`) 버튼에 `EButtonStyle::Danger`를 적용하고 `EditorUI::DialogButtonBar` 기반 확인 모달을 추가했다.
-- **로캘·프리셋 저장**: `Editor.Action.csv`와 `Editor.TerrainEditor.csv`에 탭·단축키·모달·기본 이름(`Preset {}`, `Layer {}`, `Spline`) 키를 추가해 하드코딩 문구를 정리했다. 사용자 브러시 프리셋은 `<ProjectRoot>/.bam/terrain_brush_presets.json`에 `JsonArchive`로 저장·불러오기·삭제한다.
-- **검증 상태**: 정적 수정만 완료했다. 사용자 빌드(`GenerateLocalization`, `Editor`) 및 `EditorUXTestGuidelines.md` 기준 에디터 실환경 검증이 필요하다.
-
-### [2026-12-07] 랜드스케이프 개편 R5-2: 편집 레이어 리베이스 및 Undo 기록
-
-- **계획**: [LandscapeRestructurePlan.md](LandscapeRestructurePlan.md) 6.1절 R5-2.
-- **리베이스**: `TerrainUtility::RebaseEditLayers`를 추가해 `HeightData`를 직접 바꾸는 일괄 작업(열/수력 침식, 절차 생성, 레시피, 스플라인 변형, 경사로, 붙여넣기, 하이트맵 가져오기, 초기화, 심 동기화) 후 실제로 값이 바뀐 샘플만 `BaseHeightData`를 재계산하고 클램프 지점의 `BaseHeightData`는 유지하도록 했다.
-- **영역 경로 연동**: `ScatterLandscapeRegion`이 활성 편집 레이어(`ActiveEditLayerIndex >= 0`)가 켜진 타일에는 `HeightDelta`에 델타를 누적하고 재합성하도록 수정했으며, `SceneViewportPanel::CollectTerrainBrushTargets`의 편집 레이어 예외 분기를 제거해 멀티 타일 브러시도 편집 레이어와 함께 동작한다.
-- **편집기 Undo**: `TerrainEditor`의 편집 레이어 활성화·추가·가시성·활성 레이어 선택·가중치 슬라이더·병합(Bake)을 랜드스케이프 전체 타일에 적용하고 `CallbackEditorCommand`로 `HeightData`·`BaseHeightData`·`EditLayers`·`ActiveEditLayerIndex`를 Undo/Redo 기록하도록 수정했다.
-- **검사**: `TerrainDataCheck`(`CheckBrushRegression`)에 클램프 정점 `BaseHeightData` 유지, 바뀐 샘플 리베이스, 침식 → 영역 브러시 → 가중치 `0` 복원 검증을 추가했다.
-- **검증 상태**: 사용자 빌드(`GenerateLocalization`, `Editor`, `TerrainDataCheck`, `ShaderGraphCheck`, `NavigationAICheck`)·테스트 통과(2026-12-07). 에디터 실환경 검증은 대기 중이다.
-
-### [2026-12-07] 랜드스케이프 개편 R5-1: 절차 생성·바이옴의 랜드스케이프 좌표 기준화
-
-- **계획**: [LandscapeRestructurePlan.md](LandscapeRestructurePlan.md) 6.1절 R5-1.
-- **절차 생성**: `TerrainUtility::GenerateProceduralHeightmap`이 타일 로컬 `(0..1)` 대신 `(TileX + u, TileZ + v)`를 사용해 인접 타일 경계에서 높이가 연속이 되도록 수정했다.
-- **에디터 일괄 적용**: `TerrainEditor`에서 랜드스케이프 타일이 대상일 때 `GenerateProcedural`과 `ApplyBiomeAutoSplat`이 랜드스케이프의 모든 타일에 적용하고 `SyncSceneTerrainSeams`와 단일 Undo 이력을 기록하도록 확장했다. `GenerateWorldProceduralTiles`는 기존 R1-4에서 이미 `TileX·TileWidth, TileZ·TileLength` 원점과 랜드스케이프 범위 제한을 사용한다.
-- **검사**: `TerrainDataCheck`(`CheckBrushRegression`)에 `(0,0)`과 `(1,0)` 타일의 `GenerateProceduralHeightmap` 경계 정점 일치 및 비반복 검증을 추가했다.
-- **검증 상태**: 사용자 빌드·`TerrainDataCheck` 통과(2026-12-07). 에디터 실환경 검증은 대기 중이다.
-
-### [2026-12-07] 랜드스케이프 개편 R4-2: Triplanar 노멀 월드 공간 재배향
-
-- **계획**: [LandscapeRestructurePlan.md](LandscapeRestructurePlan.md) 6.1절 R4-2.
-- **구현**: `terrainLayers.hlsli`의 `TerrainBeginPixel`에서 `WorldTangent`·`WorldBitangent`를 계산하고, `TerrainSampleNormalAtScale`의 Triplanar 분기에서 X(`zy`)·Y(`xz`)·Z(`xy`) 투영 축별 접선 노멀을 Whiteout 방식으로 `pixel.WorldNormal` 기준 월드 공간에 재배향·합성한 뒤 지형 TBN 접선 공간으로 변환하도록 수정했다.
-- **검증 상태**: 사용자 빌드·`ShaderGraphCheck` 통과(2026-12-07). 에디터 실환경 검증은 대기 중이다.
-
-### [2026-12-07] 랜드스케이프 개편 R4-1: 절벽 규칙 통일
-
-- **계획**: [LandscapeRestructurePlan.md](LandscapeRestructurePlan.md) 6.1절 R4-1.
-- **공유 설정**: `LandscapeComponent`와 `TerrainComponent`에 `ApplyCliffLayer`, `CliffLayerIndex`, `CliffStartSlopeDeg`, `CliffEndSlopeDeg`, `WalkableMaxSlopeDeg`를 추가(`ALLOW_MISSING`, 기본값 `true`, `1`, `38°`, `56°`, `45°`)하고 `SyncLandscapeTiles`, `GetLandscapeOwnedTerrainProperties`, `LandscapeConversion`에 연결했다.
-- **셰이더·그래프**: `TerrainSystem::FillTerrainLayerDrawData`가 `TerrainShadingExtra.yzw`에 `(cosEnd, cosStart, cliffLayerIndexOrMinusOne)`을 채우며, `terrainLayers.hlsli`에 `TerrainCliffLayerIndex`, `TerrainCliffWeight`, `TerrainSampleCliffLayer`를 추가해 `terrainPS.hlsl`과 `ShaderGraphCompiler::BuildDefaultTerrainGraph`(`Terrain.CliffWeight`, `Terrain.CliffSample` 노드 추가)의 경사·레이어 1 하드코딩을 제거했다. `BINDING_LAYOUT.md`와 `Engine.csv`도 함께 갱신했다.
-- **바이옴·내비게이션**: `TerrainUtility::MakeDefaultBiomeRules(terrain/landscape)`가 절벽 설정과 `WalkableMaxSlopeDeg`를 반영하고, `ApplyCliffLayer=false`일 때 절벽 스플랫 가중치를 0으로 두되 이동 차단 경사는 유지한다. `NavGrid::BakeObstaclesFromScene`은 지형 셀 경사 차단에 `terrain.WalkableMaxSlopeDeg`를 사용한다. `TerrainEditor`의 바이옴/월드 생성 호출부도 이 오버로드를 사용한다.
-- **검사**: `TerrainDataCheck`(`CheckBrushRegression`), `ShaderGraphCheck`, `NavigationAICheck`에 절벽 설정 전파·바이옴 규칙 공유·그래프 노드·`WalkableMaxSlopeDeg` 이동 차단 검증을 추가했다.
-- **검증 상태**: 사용자 빌드·3종 테스트(`TerrainDataCheck`, `ShaderGraphCheck`, `NavigationAICheck`) 통과(2026-12-07). 에디터 실환경 검증은 대기 중이다.
-
-### [2026-12-07] 랜드스케이프 개편 R3: 랜드스케이프 레이어 8칸 관리 및 이름 콤보
-
-- **계획**: [LandscapeRestructurePlan.md](LandscapeRestructurePlan.md) 6.1절 R3.
-- **팔레트 관리**: `TerrainEditor::DrawPalette`가 대상이 랜드스케이프 타일이면 `LandscapeComponent::Layers`를, 단독 지형이면 `TerrainComponent::Layers`를 대상으로 할당·비우기·새 레이어 에셋 생성(`AssetFactory::CreateTerrainLayerFile`)·편집기 열기(`RequestOpenResourceEditor`)를 제공한다. 각 칸은 우클릭 메뉴, 콘텐츠 브라우저 `.bamterrainlayer` 드래그앤드롭, 더블클릭 열기를 지원하며, 모든 할당/비우기 변경은 `SceneEditHistory`로 Undo 가능하다. 랜드스케이프 타일 변경 후에는 `SyncLandscapeTiles`로 즉시 동기화한다.
-- **이름 콤보**: 스플라인 페인트 레이어 선택(`m_SplinePaintParams.TargetLayer`)과 식생 레이어(`FoliageLayers[i].TargetTerrainLayer`) 선택에 `DrawLayerNameCombo`를 적용해 슬롯 번호 대신 레이어 에셋 이름을 표시한다. 식생 섹션도 랜드스케이프 소유 시 `LandscapeComponent::FoliageLayers`를 직접 편집·Undo 기록하도록 맞췄다.
-- **로캘**: `Editor/Resources/Data/Localization/Editor.TerrainEditor.csv`에 우클릭 메뉴·검색·드롭 안내·Undo 이력 키를 추가했다(`GenerateLocalization` 및 빌드·에디터 실환경 검증 대기).
-- **검증 상태**: 사용자 빌드(`GenerateLocalization`, `Editor`, `TerrainDataCheck`)·테스트 통과(2026-12-07). 에디터 실환경 검증은 대기 중이다.
-
-### [2026-12-07] 랜드스케이프 개편 R2-5: 4타일 모서리 심 동기화 추가
-
-- **계획**: [LandscapeRestructurePlan.md](LandscapeRestructurePlan.md) 6.1절 R2-5.
-- **구현**: `TerrainUtility::SyncSceneTerrainSeams`에서 기존 4방향 변(`SyncTileEdgeSeam`) 동기화 후, 편집 타일의 4개 모서리 각각에 대해 같은 랜드스케이프 내 공유 타일(최대 4타일, 대각 포함)의 모서리 정점 높이·스플랫(`SplatData`, `SplatDataExtra`)을 평균해 모두 같은 값으로 맞추고 더티 영역(`MarkHeightDirty`, `MarkSplatDirty`)을 표시하도록 확장했다. 반환값은 변 또는 모서리 동기화로 수정된 고유 이웃 타일 수다.
-- **검사**: `TerrainDataCheck`의 `CheckTerrainSeamsAndProxy`에 2×2 타일 모서리 동기화 검사를 추가해 4타일의 모서리 높이·스플랫 일치와 반환값(`3`)을 검증한다.
-- **검증 상태**: 사용자 빌드(`TerrainDataCheck`, `Editor`)·`TerrainDataCheck` 통과(2026-12-07). 에디터 실환경(2×2 모서리 핀홀 부재) 검증은 대기 중이다.
-
-### [2026-12-07] 랜드스케이프 개편 R2-4: Noise 연속성 검증 및 Mirror 랜드스케이프 중심 기준화
-
-- **계획**: [LandscapeRestructurePlan.md](LandscapeRestructurePlan.md) 6.1절 R2-4.
-- **Mirror 중심**: `SceneViewportPanel.cpp`의 `CollectTerrainBrushTargets`에서 랜드스케이프의 켜진 타일(`TileX`, `TileZ`) 범위 정중앙(`LandscapeCenterLocal`)과 `LandscapeWorld`를 계산하도록 했다. `applyDab`과 대칭 프리뷰 링이 모두 대상 타일 원점이 아니라 랜드스케이프 전체 격자 중심을 대칭 축으로 사용한다(단일 지형·편집 레이어 폴백은 기존처럼 해당 지형 원점 기준).
-- **Noise 연속성**: `ApplyBrush(TerrainRegionBuffer&, ...)`는 랜드스케이프 정점 좌표 기반 `vx, vz`로 이미 타일 경계에서 연속이다. `TerrainDataCheck`의 `CheckBrushRegression`에 2타일 경계를 걸친 `Noise` 브러시 검사를 추가해 공유 경계 정점 일치 및 타일 간 비반복을 확인하도록 했다.
-- **검증 상태**: 사용자 빌드(`TerrainDataCheck`, `Editor`)·`TerrainDataCheck` 통과(2026-12-07). 에디터 실환경(멀티 타일 Mirror 프리뷰/조형, 타일 경계 Noise) 검증은 대기 중이다.
-- **제약**: 단일 지형 경로 `ApplyBrush(TerrainComponent&, ...)`의 Noise는 `CheckBrushRegression` 회귀 기준(`TerrainBrushLegacy.inl`)과의 비트 일치 유지를 위해 타일 로컬 `(vx, vz)`를 유지한다.
-
 - **기본 임포트 설정**(`TextureImporter::GetDefaultImportDesc`): Normal은 BC5(기존), PackedPbr는 BC7 선형, 그 밖의 데이터 역할은 BC4 선형, BaseColor·Emissive·Unknown은 BC7 sRGB(기존).
   - 동작 변화: 이전에는 이름 어디든 `_Normal`·`_N` 등이 있으면 노멀이었다. 이제 끝 토큰만 보므로 `Rock_Normal_LOD0`처럼 접미사 뒤에 다른 토큰이 붙은 이름은 Unknown(BC7 sRGB)이 된다.
 - **압축기**(`DirectXTexCompressor::GetRawCompressedData`): SRGB 플래그가 없는 대상은 `WIC_FLAGS_IGNORE_SRGB`로 읽는다. 이전에는 sRGB 표시가 있는 PNG가 `_SRGB` 형식으로 읽혀 BC4·BC5 압축 때 감마 디코딩되었다(노멀맵 포함). DDC 키에 `linear_ignore_srgb`를 더해 이전 선형 캐시를 쓰지 않는다.

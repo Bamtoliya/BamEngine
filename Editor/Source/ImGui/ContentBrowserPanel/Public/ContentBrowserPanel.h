@@ -86,7 +86,10 @@ public:
 	void OpenMountAddModal(const filesystem::path& initialPath = {});
 	// 텍스처 파일·폴더(직속 이미지)를 접미사로 묶어 머티리얼 인스턴스 생성 확인 창을 연다.
 	void OpenTextureMaterialModal(const std::vector<filesystem::path>& paths);
+	void ConvertTexturesToBamtex(const std::vector<filesystem::path>& paths);
 	void OpenSpriteSheetBakeModal(const filesystem::path& modelPath);
+	void ToggleSequenceExpanded(const std::string& sequenceKey);
+	void DrawSequenceContextMenuItem(ImGuiSelectionUserData itemId);
 	EPanelMenuCategory GetPanelMenuCategory() const override { return EPanelMenuCategory::Assets; }
 #pragma endregion
 
@@ -249,6 +252,8 @@ private:
 		std::string CacheKey;
 		std::string ImGuiIdStr;
 		ContentBrowserGridItem::AssetVisualDesc Visual;
+		std::string SequenceKey;
+		size_t SequenceCount = 0;
 		std::string TruncatedName;
 		float TruncatedKey = -1.0f;
 	};
@@ -286,6 +291,9 @@ private:
 	filesystem::path m_LastDirectory;
 	bool m_NeedToExpandTree = false;
 	bool m_ShowEngineContent = true;
+	bool m_GroupSequences = true;
+	bool m_GridGroupSequences = true;
+	std::unordered_set<std::string> m_ExpandedSequenceKeys;
 	float m_FolderTreeWidth = 250.0f;
 private:
 	filesystem::path m_RenameTargetPath;
