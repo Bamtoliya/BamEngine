@@ -430,7 +430,12 @@ void SceneViewportPanel::SubmitFrame(f32 dt)
 		return true;
 		};
 	if (isPassEnabled(m_UIOverlayPassID))
-		renderer.RegisterViewportCamera(rpMgr.GetRenderPassByID(m_UIOverlayPassID));
+	{
+		if (cameraBuffer.has_value())
+			renderer.RegisterUIPass(rpMgr.GetRenderPassByID(m_UIOverlayPassID), *cameraBuffer);
+		else
+			renderer.RegisterViewportCamera(rpMgr.GetRenderPassByID(m_UIOverlayPassID));
+	}
 	uint32 ppSlot = 0;
 	wstring currentRT = m_LightingColorName;
 	// Lighting이 꺼진 경우 디버깅 화면으로 GBuffer_Diffuse(0번 인덱스)를 우회 표시

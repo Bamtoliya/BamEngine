@@ -2148,6 +2148,15 @@ void Renderer::RegisterViewportCamera(RenderPass* renderPass)
 	m_ViewportCameras.push_back({ {}, false, renderPass });
 }
 
+void Renderer::RegisterUIPass(RenderPass* uiPass, const CameraBuffer& viewCamera)
+{
+	if (!uiPass) return;
+	ViewportCameraInfo viewport{ {}, false, uiPass };
+	viewport.uiViewCamera = viewCamera;
+	viewport.hasUIViewCamera = true;
+	m_ViewportCameras.push_back(viewport);
+}
+
 void Renderer::RegisterUICanvas(Scene* scene, entt::entity canvas, RenderPass* renderPass)
 {
 	if (renderPass) m_ViewportCameras.push_back({ {}, false, renderPass, scene, canvas, true });

@@ -17,3 +17,4 @@
 #include "UITextInputComponent.h"
 #include "UIDropdownComponent.h"
 #include "RuntimeSettingsMenuComponent.h"
+#include "UIWorldAnchorComponent.h"

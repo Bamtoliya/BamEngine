@@ -1,4 +1,5 @@
 ﻿#include "UIRenderSystem.h"
+#include "UITextTexture.h"
 #include "UILayout.h"
 #include "LocalizationManager.h"
 #include "RenderPass.h"
@@ -27,7 +28,7 @@ namespace
     }
 
     Engine::ResourceHandle<Engine::Texture> CreateTextTexture(Engine::RHI& rhi, const std::string& text,
-        const std::string& fontFamily, int fontPixels)
+        const std::string& fontFamily, int fontPixels, const Engine::UITextBitmapStyle& style = {})
     {
         const auto byteCount = static_cast<int>(text.size());
         const int length = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text.data(), byteCount, nullptr, 0);
@@ -54,7 +55,7 @@ namespace
         if (!GetTextExtentPoint32W(dc.get(), line.data(), length, &extent) || extent.cx < 1 || extent.cy < 1 ||
             extent.cx > 4092 || extent.cy > 508) return {};
 
-        constexpr int padding = 2;
+        const int padding = std::max(style.padding, 0);
         const int width = extent.cx + 2 * padding;
         const int height = extent.cy + 2 * padding;
         BITMAPINFO info{};
@@ -78,7 +79,18 @@ namespace
         std::vector<Engine::uint8> rgba(size, 255);
         const auto* source = static_cast<const Engine::uint8*>(pixels);
         for (std::size_t offset = 0; offset < size; offset += channels)
-            rgba[offset + 3] = std::max({ source[offset], source[offset + 1], source[offset + 2] });
+        {
+            const Engine::uint8 glyph = std::max({ source[offset], source[offset + 1], source[offset + 2] });
+            if (!style.plate)
+            {
+                rgba[offset + 3] = glyph;
+                continue;
+            }
+            const float coverage = static_cast<float>(glyph) / 255.0f;
+            for (int channel = 0; channel < 3; ++channel)
+                rgba[offset + channel] = static_cast<Engine::uint8>(
+                    255.0f * glm::mix(style.plateColor[channel], style.textColor[channel], coverage) + 0.5f);
+        }
 
         RHITextureDesc desc{};
         desc.width = width;
@@ -142,6 +154,18 @@ namespace
             return static_cast<float>(str.size()) * (static_cast<float>(fontPixels) * 0.5f);
         }
     };
+}
+
+Engine::ResourceHandle<Engine::Texture> Engine::CreateUITextTexture(Engine::RHI& rhi, const std::string& text,
+    const std::string& fontFamily, int fontPixels, const Engine::UITextBitmapStyle& style)
+{
+    return CreateTextTexture(rhi, text, fontFamily, fontPixels, style);
+}
+#else
+Engine::ResourceHandle<Engine::Texture> Engine::CreateUITextTexture(Engine::RHI&, const std::string&, const std::string&,
+    int, const Engine::UITextBitmapStyle&)
+{
+    return {};
 }
 #endif
 

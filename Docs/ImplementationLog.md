@@ -33,6 +33,16 @@ This document tracks implementation details, architectural decisions, and techni
 - **미검증:** 셰이더 컴파일(`lightingPS`, 프로젝트 조명 셰이더, `sssBlurPS`); 조명 파이프라인 렌더 타깃 2개에서 D3D12 디버그 오류 유무; 패스 실행 순서(조명 → 가로 → 합성 → 포워드); 상수 버퍼 슬롯 3 ↔ `b1, space3`와 텍스처 슬롯 바인딩; Subsurface가 없는 장면의 결과가 이전과 같은지; 에디터 뷰포트·재질 미리보기·Client 경로; SDL GPU(SPIR-V)의 두 번째 출력; 번짐 폭·깊이 거부 폭의 시각 품질; 레이트레이싱 반사·프로브 GI·AO와의 합성.
 - **알려진 한계:** 폭은 전역이며 재질별 폭은 없다(RT5에 남는 채널이 없음, 재질별 차이는 `SubsurfaceColor`). 알베도를 곱한 뒤 번져 알베도 텍스처의 고주파도 번진다. 직교 카메라는 제외된다. 모든 픽셀이 `_SssDiffuse`에 쓰는 비용은 측정하지 않았다. 두께 텍스처는 없고 그래프 재질의 `subsurfaceColor` 핀 연결로 우회해야 한다.
 
+### [2026-12-08] 렌더링 기준선 비교 씬(BaselineLab)과 월드 공간 라벨(UIWorldAnchor · WorldText) 구현
+
+- **계획·명세:** [RenderingBaselineScenes.md](RenderingBaselineScenes.md), [RenderingQualityScorecard.md](RenderingQualityScorecard.md).
+- **기준선 씬:** `Tools/Scripts/generate_baseline_lab.py`가 `Assets/Samples/BaselineLab/`에 `BL_Material`·`BL_Water`·`BL_Terrain`, 재질, 지형 레이어를 만든다. 조명 프리셋 D1·D2·D3(하늘 `TimeOfDay`·`Latitude`)와 `Shot_*` 카메라를 포함한다. `Assets/`는 `.gitignore` 대상이라 생성기만 추적된다.
+- **월드 위치 UI:** `UIWorldAnchorComponent`와 `UIRenderSystem` 앵커 적용, UI 패스에 뷰 카메라를 전달하는 `Renderer::RegisterUIPass`(Game View, Scene View, Client 등록 지점 3곳). UI 패스가 `hasCamera=false`로 등록되어 라벨이 왼쪽 위에 몰리던 문제를 이 경로로 수정했다.
+- **월드 텍스트:** `WorldTextComponent`, `SpriteRenderSystem::SubmitWorldText`, 공개 함수 `CreateUITextTexture`(`UITextTexture.h`, 배경 판 옵션). 빌보드 계산을 `ApplyBillboard`로 공유한다. 로캘 키는 `Engine.csv`.
+- **실제 검증:** 사용자가 빌드한 에디터에서 `BL_Material` 로드, UI·3D 라벨 표시, `MA-S1` 캡처 한 장 확인. 판정과 미해결 항목은 RenderingBaselineScenes.md 7절.
+- **미검증:** `BL_Water`·`BL_Terrain` 로드, `WorldTextComponent` 문자열 변경 재생성·복제·되돌리기, `Labels`의 스크린샷 합성 여부, 앵커 좌표 방향, Client 경로, 빌드·`GenerateLocalization`·CTest(AI 직접 실행 안 함).
+- **알려진 제약:** 스프라이트 재질이 Masked라 월드 텍스트는 반투명 배경을 지원하지 않는다. 글자는 래스터 비트맵이라 가까이서 흐려진다. 생성기를 다시 실행하면 에디터에서 손본 씬을 덮어쓴다.
+
 ### [2026-12-08] 콘텐츠 브라우저 다중 인스턴스, 클립보드 흐림, 선택 기준 이름 변경, 트리 폴더 드래그
 
 - **계획·명세:** [ImGuiDevelopmentPlan.md](ImGuiDevelopmentPlan.md) 14절 H. 사용자 요구: 두 폴더를 동시에 보면서 작업.

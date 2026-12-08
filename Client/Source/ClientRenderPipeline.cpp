@@ -199,7 +199,7 @@ void Client::ClientRenderPipeline::Submit(const CameraBuffer& camera, Engine::Sc
     auto* ui = passes.GetRenderPassByID(m_UIPass);
     if (!m_UseInternalResolution)
         ui->SetColorAttachments({ color });
-    renderer.RegisterViewportCamera(ui);
+    renderer.RegisterUIPass(ui, camera);
     ClientPresentParams presentParams{};
     if (Engine::SceneTransitionManager::IsCreated())
     {

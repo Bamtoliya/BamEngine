@@ -1921,6 +1921,9 @@
 ,PROP_UI_VALUE_MIN,Minimum,최솟값
 ,PROP_UI_VALUE_STEP,Step,값 간격
 ,PROP_UNBOUND,Unbound,전역 적용
+,PROP_UI_WORLD_ANCHOR_MAX_DISTANCE,Max Distance (0 = unlimited),최대 거리 (0 = 무제한)
+,PROP_UI_WORLD_ANCHOR_OFFSET,World Offset,월드 오프셋
+,PROP_UI_WORLD_ANCHOR_TARGET,Target Entity (empty = offset is absolute),대상 엔티티 (비우면 오프셋이 절대 위치)
 ,PROP_UNDERWATER_DENSITY,Underwater Density,수중 감쇠 밀도
 ,PROP_UNDERWATER_HALF_EXTENTS,Underwater Half Extents,수중 영역 반크기
 ,PROP_UNDERWATER_SCATTER_COLOR,Underwater Scatter Color,수중 산란 색
@@ -1974,6 +1977,9 @@
 ,SHADER_ERROR_DXR_BACKEND_REQUIRED,DXR shader '{}' supports only the DirectX12 backend.,DXR 셰이더 '{}'는 DirectX12 백엔드만 지원합니다.
 ,SHADER_ERROR_HLSL_SOURCE_NOT_FOUND,HLSL source file not found: {},HLSL 원본 파일을 찾을 수 없습니다: {}
 ,SHADER_ERROR_OUTPUT_INCOMPLETE,Compiled output file could not be read completely: {},컴파일 출력 파일을 끝까지 읽지 못했습니다: {}
+,PROP_WORLD_TEXT_BACKGROUND,Background Plate,배경 판
+,PROP_WORLD_TEXT_BACKGROUND_COLOR,Plate Color,판 색
+,PROP_WORLD_TEXT_HEIGHT,World Height (m),월드 높이 (m)
 ,SHADER_ERROR_OUTPUT_OPEN_FAILED,Compiled output file could not be opened: {},컴파일 출력 파일을 열지 못했습니다: {}
 ,SHADER_ERROR_OUTPUT_TOO_LARGE,Compiled output file is too large: {},컴파일 출력 파일이 너무 큽니다: {}
 ,SHADER_ERROR_OUTPUT_UNREADABLE,Compiled output file is empty or unreadable: {},컴파일 출력 파일이 비어 있거나 읽을 수 없습니다: {}
@@ -2106,6 +2112,7 @@
 ,TOOLTIP_FLOW_FLIP_FLOP,Alternate a and b; reset makes a the next output.,a와 b를 번갈아 실행합니다. 초기화하면 다음 출력은 a가 됩니다.
 ,TOOLTIP_FLOW_FOR_LOOP,"Run body for each index in [first, last).","[first, last) 범위의 각 인덱스에 대해 본문을 실행합니다."
 ,TOOLTIP_FLOW_GATE,Pass enter to exit only while the gate is open.,게이트가 열려 있을 때만 enter를 exit로 전달합니다.
+,STRUCT_UI_WORLD_ANCHOR,UI World Anchor,UI 월드 앵커
 ,TOOLTIP_FLOW_SEQUENCE,Finish then0 before running then1.,then0 실행을 마친 뒤 then1을 실행합니다.
 ,TOOLTIP_FLOW_WHILE_LOOP,Re-evaluate condition before each body iteration.,본문을 반복하기 전에 매번 조건을 다시 평가합니다.
 ,TOOLTIP_MATH_ABSOLUTE_VALUE,Return the absolute value.,절댓값을 반환합니다.

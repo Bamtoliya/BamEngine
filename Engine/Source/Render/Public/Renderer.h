@@ -50,6 +50,9 @@ struct ViewportCameraInfo
 	RenderPassID viewID = INVALID_PASS_ID;
 	CameraBuffer lodCamera = {};
 	bool hasLODCamera = false;
+	// UI 패스가 어느 뷰의 카메라로 월드 앵커를 투영할지(UIWorldAnchorComponent). UI 패스에는 자체 카메라가 없다.
+	CameraBuffer uiViewCamera = {};
+	bool hasUIViewCamera = false;
 };
 
 class MotionHistory;
@@ -147,6 +150,8 @@ public:
 	// 자체 카메라가 없는 그림자 패스를 뷰의 카메라와 함께 등록한다. 카메라는 LOD 선택과 방향광 캐스케이드에 쓴다.
 	void RegisterShadowPassForView(RenderPass* renderPass, const CameraBuffer& viewCamera, RenderPassID viewID);
 	void RegisterViewportCamera(RenderPass* renderPass);
+	// UI 패스를 등록하되 viewCamera를 월드 앵커 투영용으로 함께 넘긴다. 이 카메라로는 씬을 제출하지 않는다.
+	void RegisterUIPass(RenderPass* uiPass, const CameraBuffer& viewCamera);
 	void RegisterUICanvas(class Scene* scene, entt::entity canvas, RenderPass* renderPass);
 	void UnregisterViewportCamera(RenderPassID passID);
 	vector<ViewportCameraInfo>& GetActiveViewportCameras() { return m_ViewportCameras; }

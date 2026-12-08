@@ -16,6 +16,12 @@
 #include "WorldComponents.h"
 #include "Sprite.h"
 #include "Material.h"
+#include "Scene.h"
+#include "Entity.h"
+#include "HierarchyComponent.h"
+#include "CameraBuffer.h"
+#include "UIProjection.h"
+#include "UIWorldAnchorComponent.h"
 
 Engine::UIRenderSystem* Engine::UIRenderSystem::Create(void* arg)
 {
@@ -31,6 +37,41 @@ namespace
         auto& resources = Engine::ResourceManager::Get();
         auto handle = resources.GetResourceHandle<T>(uri);
         return handle.IsValid() ? handle : resources.GetResourceHandle<T>(legacyKey);
+    }
+
+    // UIWorldAnchorComponent: 이 뷰포트 카메라로 월드 위치를 캔버스 좌표로 투영해 RectTransform에 쓴다.
+    // 투영 결과는 뷰포트마다 다르므로 캔버스를 그리기 직전에 매번 갱신한다.
+    void ApplyWorldAnchors(Engine::Scene& scene, entt::entity canvasRoot, const CameraBuffer& camera, glm::vec2 canvasSize)
+    {
+        auto& world = scene.GetRegistry();
+        const auto isUnderCanvas = [&](entt::entity entity)
+        {
+            for (int depth = 0; depth < 64 && entity != entt::null && world.valid(entity); ++depth)
+            {
+                if (entity == canvasRoot) return true;
+                const auto* hierarchy = world.try_get<Engine::HierarchyComponent>(entity);
+                if (!hierarchy) return false;
+                entity = hierarchy->parent;
+            }
+            return false;
+        };
+        constexpr glm::vec2 offScreen(-100000.0f);
+        for (auto [entity, anchor, rect] : world.view<Engine::UIWorldAnchorComponent, Engine::RectTransformComponent>().each())
+        {
+            if (!Engine::IsComponentEnabled(world, entity, anchor) || !isUnderCanvas(entity)) continue;
+            glm::vec3 position = anchor.worldOffset;
+            if (anchor.target.PersistentId != 0)
+            {
+                const Engine::Entity* target = scene.FindEntityById(anchor.target.PersistentId);
+                const auto* transform = target ? world.try_get<Engine::WorldTransformComponent>(target->GetEntityHandle()) : nullptr;
+                if (!transform) { rect.anchoredPosition = offScreen; continue; }
+                position += glm::vec3(transform->worldMatrix[3]);
+            }
+            const auto projected = Engine::UIProjection::WorldToCanvas(position, camera.viewMatrix, camera.projMatrix, canvasSize, canvasSize);
+            const bool tooFar = anchor.maxDistance > 0.0f && glm::distance(position, camera.cameraPosition) > anchor.maxDistance;
+            rect.anchorMin = rect.anchorMax = glm::vec2(0.0f);
+            rect.anchoredPosition = projected.isInFront && projected.isOnScreen && !tooFar ? projected.screenPosition : offScreen;
+        }
     }
 
     bool HasWidgetDecorations(const entt::registry& world, entt::entity entity)
@@ -227,6 +268,7 @@ void Engine::UIRenderSystem::OnSubmit(entt::registry& registry, const vector<Sce
                     }
                 }
 
+                if (viewport.hasUIViewCamera) ApplyWorldAnchors(*scene, root, viewport.uiViewCamera, world.get<CanvasComponent>(root).referenceResolution);
                 std::vector<UIElementLayout> layouts;
                 if (!UILayout::Build(world, root, layouts)) continue;
                 const auto canvasSize = world.get<CanvasComponent>(root).referenceResolution;

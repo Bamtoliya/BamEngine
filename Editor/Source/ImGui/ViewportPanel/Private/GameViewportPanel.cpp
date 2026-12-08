@@ -130,7 +130,7 @@ void GameViewportPanel::SubmitFrame(f32 dt)
 	m_GameplayInverseViewProjection = cameraBuffer->invViewProjMatrix;
 	m_Pipeline.SetTranslucentDepthEnabled(m_UseScenePostProcess && m_PostProcessChain.GetPipeline().UsesTranslucentDepth());
 	m_Pipeline.Submit(*cameraBuffer, activeScene);
-	Renderer::Get().RegisterViewportCamera(RenderPassManager::Get().GetRenderPassByID(m_UIOverlayPassID));
+	Renderer::Get().RegisterUIPass(RenderPassManager::Get().GetRenderPassByID(m_UIOverlayPassID), *cameraBuffer);
 	std::wstring currentRT = m_Pipeline.GetFinalColorRTName();
 
 	if (m_UseScenePostProcess && m_ScenePostProcess.Apply(m_PostProcessChain.GetPipeline(), activeScene))
