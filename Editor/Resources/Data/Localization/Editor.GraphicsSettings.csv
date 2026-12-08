@@ -102,3 +102,10 @@ GraphicsSettings,SubsurfaceScatteringWidth,Blur Width,번짐 폭
 GraphicsSettings,SubsurfaceScatteringHint,"Blurs only the diffuse light of Subsurface materials in screen space. Width is a world length in meters. Not saved.","Subsurface 재질의 확산광만 화면 공간에서 번지게 합니다. 폭은 월드 길이(m)입니다. 저장하지 않습니다."
 GraphicsSettings,SubsurfaceScatteringActive,Current: on,현재: 켜짐
 GraphicsSettings,SubsurfaceScatteringInactive,Current: off,현재: 꺼짐
+GraphicsSettings,AmbientSource,Ambient source:,환경광 경로:
+GraphicsSettings,AmbientSourceStaticIBL,IBL maps,IBL 맵
+GraphicsSettings,AmbientSourceDynamicIBL,Dynamic sky IBL,동적 하늘 IBL
+GraphicsSettings,AmbientSourceSkyLight,Sky Light,Sky Light
+GraphicsSettings,AmbientSourceSkyColor,Sky color hemisphere,하늘색 반구
+GraphicsSettings,AmbientSourceUnknown,Not rendered yet,아직 그려지지 않음
+GraphicsSettings,AmbientSourceHint,"Only one ambient light source is used, in this order: IBL maps (including dynamic sky IBL) > Sky Light > Sky Atmosphere fallback color. Settings of the other sources have no effect.","환경광은 IBL 맵(동적 하늘 IBL 포함) > Sky Light > 하늘 대기 대체색 순서로 하나만 쓰입니다. 나머지 경로의 설정은 영향이 없습니다."

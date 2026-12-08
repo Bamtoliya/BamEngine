@@ -1193,6 +1193,22 @@ void SceneViewportPanel::DrawRenderPassMenu()
 				"GraphicsSettings.SubsurfaceScatteringActive" : "GraphicsSettings.SubsurfaceScatteringInactive"));
 			ImGui::EndMenu();
 		}
+		{
+			// 환경광은 IBL 맵(동적 IBL 포함) > Sky Light > 하늘색 반구 중 하나만 쓰인다. 값을 바꿔도 반응이 없을 때 어느 경로인지 확인한다.
+			using Source = Engine::DeferredSceneRenderer::EAmbientSource;
+			const char* key = "GraphicsSettings.AmbientSourceUnknown";
+			switch (m_Pipeline.GetAmbientSource())
+			{
+			case Source::StaticIBL: key = "GraphicsSettings.AmbientSourceStaticIBL"; break;
+			case Source::DynamicIBL: key = "GraphicsSettings.AmbientSourceDynamicIBL"; break;
+			case Source::SkyLight: key = "GraphicsSettings.AmbientSourceSkyLight"; break;
+			case Source::SkyColor: key = "GraphicsSettings.AmbientSourceSkyColor"; break;
+			default: break;
+			}
+			ImGui::TextDisabled("%s %s", LOCAL_CSTR("GraphicsSettings.AmbientSource"), LOCAL_CSTR(key));
+			if (ImGui::IsItemHovered())
+				ImGui::SetTooltip("%s", LOCAL_CSTR("GraphicsSettings.AmbientSourceHint"));
+		}
 		if (ImGui::BeginMenu(LOCAL_LABEL("GraphicsSettings.AmbientOcclusion").c_str()))
 		{
 			const auto current = m_Pipeline.GetAmbientOcclusionMode();

@@ -69,6 +69,7 @@ public:
 	[[nodiscard]] bool IsSubsurfaceScattering() const { return m_SubsurfaceScattering; }
 	[[nodiscard]] float GetSubsurfaceWidth() const { return m_SubsurfaceWidth; }
 	[[nodiscard]] bool IsSubsurfaceScatteringActive() const { return m_SceneRenderer.IsSubsurfaceScatteringActive(); }
+	[[nodiscard]] Engine::DeferredSceneRenderer::EAmbientSource GetAmbientSource() const { return m_SceneRenderer.GetAmbientSource(); }
 	void SetProbeGIMode(Engine::ERaytracedShadowMode mode) { m_ProbeGIMode = mode; }
 	[[nodiscard]] Engine::ERaytracedShadowMode GetProbeGIMode() const { return m_ProbeGIMode; }
 	[[nodiscard]] bool IsProbeGIActive() const { return m_SceneRenderer.IsProbeGIActive(); }

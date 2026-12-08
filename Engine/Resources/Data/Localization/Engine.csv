@@ -1621,6 +1621,8 @@
 ,PROP_POST_PROCESS_SHARPEN_SHARPNESS,Sharpness,선명도
 ,PROP_POST_PROCESS_TONE_MAPPING_EXPOSURE,Exposure,노출
 ,PROP_POST_PROCESS_TONE_MAPPING_GAMMA,Gamma,감마
+,PROP_POST_PROCESS_TONE_MAPPING_MODE,Tonemapper (0 ACES / 1 ACES Fitted / 2 PBR Neutral / 3 None),톤매퍼 (0 ACES / 1 ACES Fitted / 2 PBR Neutral / 3 없음)
+,PROP_POST_PROCESS_TONE_MAPPING_SRGB,Output Encoding (0 Gamma / 1 sRGB),출력 인코딩 (0 감마 / 1 sRGB)
 ,PROP_POST_PROCESS_VIGNETTE_INTENSITY,Intensity,강도
 ,PROP_POST_PROCESS_VIGNETTE_ROUNDNESS,Roundness,원형도
 ,PROP_POST_PROCESS_VIGNETTE_SMOOTHNESS,Smoothness,부드러움
@@ -1707,7 +1709,9 @@
 ,PROP_SIZE_END,End Size,종료 크기
 ,PROP_SIZE_START,Start Size,시작 크기
 ,PROP_SKELETON_HANDLE,Skeleton Handle,스켈레톤 핸들
+,PROP_SKY_FOLLOWS_SUN_INTENSITY,Sky Follows Sun Intensity,하늘이 태양 세기를 따름
 ,PROP_SKY_INTENSITY,Sky Intensity,하늘 강도
+,PROP_SKY_RADIANCE_SCALE,Sky Radiance Scale,하늘 복사 배율
 ,PROP_SNAP_SUBPIXEL,Snap Subpixel,서브픽셀 스냅
 ,PROP_SNAP_TO_CAMERA_AXES,Snap to Camera Axes,카메라 축에 스냅
 ,PROP_SOCKET_BONE,Socket Bone,소켓 본

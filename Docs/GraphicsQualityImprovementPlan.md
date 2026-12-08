@@ -227,3 +227,6 @@ Phase 2 이후 코드 변경에 들어가기 전에 다음 3가지를 확정하�
 - **P1-1:** `atmosphereSkyPS.hlsl`의 자체 ACES·`saturate` 제거 코드 작성. 사용자 캡처로 하늘 Bloom 문제를 확인했고 하늘 복사 배율 `×20`이 원인임을 확인해 `SKY_RADIANCE_SCALE`(현재 `3.0`)로 낮췄다.
 - **P2-2 일부:** `ShadowAmbientFloor` 셰이더 하한 `0.02`를 `0`으로 해제. 물리 광량 단위·EV100·`AutoSyncDirectionalLight`의 단일 상수 파생은 미착수.
 - 진단과 실제 확인 범위는 [ImplementationLog.md](ImplementationLog.md)의 같은 날짜 항목에 있다. 이 환경(동적 IBL 켬, Sky Light 끔)에서의 캡처 확인이며 R0 기준선과의 비교는 아니다.
+- **P2-1 일부(2026-12-09):** 톤매핑 머티리얼에 정수 `Mode`(0 기존 ACES, 1 ACES Fitted AP1, 2 PBR Neutral, 3 없음)와 `Srgb`(0 감마, 1 sRGB)를 추가. 기본은 기존 동작이다. AgX와 3D LUT는 미구현이고 SDL GPU 경로는 미동기화.
+- **P2-2 추가:** `SkyRadianceScale`(컴포넌트 속성), `SkyFollowsSunIntensity`(방향광 세기가 하늘·환경광에 곱해질지), Scene 뷰의 환경광 경로 표시. 물리 광량 단위와 EV100은 미착수.
+- 변경은 모두 컴파일·화면 확인 전이다. 자세한 내용과 미검증 항목은 [ImplementationLog.md](ImplementationLog.md)의 같은 날짜 두 번째 항목에 있다.

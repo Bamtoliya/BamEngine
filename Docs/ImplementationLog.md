@@ -2,6 +2,25 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-09] 환경광 경로 표시, 하늘 복사 배율 속성, 하늘 세기 분리 옵션, 선택형 톤매퍼(GraphicsQualityImprovementPlan P2-1, P2-2 일부)
+
+앞선 같은 날짜 항목("하늘 이중 톤매핑 제거")의 진단에서 이어진 개선이다. 코드 작성자는 빌드·셰이더 컴파일·실행을 하지 않았고, 아래 변경은 모두 컴파일 확인 전이다.
+
+- **환경광 경로 표시(렌더 결과 불변):** 셰이더의 환경광 선택(IBL 맵 > Sky Light > 하늘색 반구)을 CPU에서도 기록한다.
+  - `LightManager::HasSkyLight()`(지연 렌더링에 쓰이는 Sky Light가 마지막 `UpdateLightBuffer`에 들어갔는지), `DeferredSceneRenderer::GetAmbientSource()`(`StaticIBL`, `DynamicIBL`, `SkyLight`, `SkyColor`, `Unknown`).
+  - Scene 뷰 그래픽스 메뉴에 "환경광 경로: …"와 툴팁을 표시한다(`SceneViewportPanel`). Game 뷰와 Client에는 없다. 로캘은 `Editor.GraphicsSettings.csv`.
+  - 인스펙터 대신 이 메뉴에 둔 이유: `EDITCONDITION`은 속성을 숨기는 방식이고 컴포넌트 안의 값만 본다. 경로는 씬에 Sky Light가 있는지에 달려 있다.
+- **하늘 복사 배율 속성:** 셰이더 상수 `SKY_RADIANCE_SCALE`을 `SkyAtmosphereComponent::SkyRadianceScale`(기본 3.0, 범위 0~20, `ALLOW_MISSING`)로 옮겼다.
+  - GPU 구조체 `SkyAtmosphereData`의 남던 패딩 `vec2 _pad3`를 `float SkyRadianceScale; float _pad3`로 썼다(크기·오프셋 불변). 셰이더는 `AtmosphereSkyRadianceScale()`로 읽고 0이면 3.0이다.
+  - 구름 태양광은 `sunIntensity × 배율/20`을 넘겨 하늘과 같은 비율로 움직인다(구름 계수 24 유지). 이전 커밋의 구름 7.2와 하늘 3.0이 맞지 않던 문제가 해소된다(현재 3.0에서 3.6 상당).
+  - `DynamicSkyIBL`의 변경 감지에 배율을 넣어 값을 바꾸면 동적 하늘 IBL을 다시 캡처한다.
+- **하늘이 태양 세기를 따르는지 옵션(`SkyFollowsSunIntensity`, 기본 켬):** `AutoSyncDirectionalLight` 동기화 중에도 방향광의 방향·색만 따르고 세기는 따르지 않게 한다(`SceneEnvironment.cpp`의 `ResolveCelestialLighting`). 끄면 하늘·동적 IBL 환경광·구름은 `CustomSunIntensity × SkyRadianceScale`로 정해져, 방향광 세기가 직접광에만 영향을 준다. 기본값 켬은 기존 동작이라 R0 기준선 없이도 기존 씬이 바뀌지 않는다. 끄면 태양 원반 밝기도 `CustomSunIntensity`를 따른다.
+- **선택형 톤매퍼와 출력 변환(`P2-1` 일부):** `tonemapping.hlsli`에 `ACESFittedAP1`, `PBRNeutralToneMap`, `LinearToSRGB`, `ToneMapAndEncode`를 추가하고 `postprocess_tonemappingPS.hlsl`·`postprocessPS.hlsl`이 이를 쓴다. 톤매핑 머티리얼에 정수 파라미터 `Mode`(0 기존 ACES, 1 ACES Fitted AP1, 2 PBR Neutral, 3 없음)와 `Srgb`(0 `pow(1/Gamma)`, 1 표준 sRGB OETF)를 `Gamma` 뒤에 추가했고 기본값 0은 기존 동작이다. 모드 3은 톤매핑 없이 노출과 인코딩만 적용해서, 톤매핑 효과를 끄면 인코딩도 사라지던 결합을 피하는 경로다. 문서 7절의 톤매퍼 결정은 "ACES Fitted와 PBR Neutral을 모두 제공, 기본은 기존 ACES"로 정했고 AgX는 구현하지 않았다. 광량 단위 결정(`LightUnit` 병행)은 미착수.
+- **발견한 문제와 수정:** 로캘 CSV에 쉼표가 든 라벨을 넣으면 열이 밀려 UI에 `1 ACES Fitted` 같은 조각이 보였다(사용자 UI 캡처로 확인). 쉼표 없는 문구로 고쳤다. 실수로 만든 `AddFloat`는 정수 `AddInt`로 바꿨다(사용자가 "값이 실수"라고 지적).
+- **실제 확인:** 없음. 위 변경은 모두 사용자 빌드·화면 확인 전이다. 환경광 경로 표시, 정수 파라미터의 상수 버퍼 배치(`AddInt`의 4바이트 오프셋 가정), `SkyFollowsSunIntensity` 끔 상태의 D1~D3 비교, 구름 장면, 톤매퍼 모드 0~3 비교 캡처가 필요하다.
+- **미검증/주의:** 컴포넌트 속성이 늘어 이 컴포넌트를 쓰는 모듈 DLL(Slime 포함)을 다시 빌드해야 한다. SDL GPU 경로(`postprocess_tonemapping.frag`, `postprocess.frag`)는 수정하지 않아 `Mode`·`Srgb`가 무시되고 기존 ACES다. `skyPS.hlsl`(다른 하늘 셰이더)은 건드리지 않았다. 에디터가 이전에 만든 톤매핑 머티리얼 캐시가 있으면 새 파라미터가 보이지 않을 수 있다.
+- **남은 일:** 광량 단위·EV100·`ShadowAmbientFloor` 기본값 조정, R0 기준선 캡처 후 `SkyFollowsSunIntensity`를 끄는 D1~D3 프리셋 정리(`generate_baseline_lab.py`), 이름이 붙은 드롭다운, SDL GPU 톤매핑 동기화.
+
 ### [2026-12-09] 하늘 이중 톤매핑 제거와 하늘·환경광 배율 정리(GraphicsQualityImprovementPlan P1-1, P2-2 일부)
 
 사용자 캡처와 픽셀 측정으로 진단했다. 코드 작성자는 빌드·셰이더 컴파일·실행을 하지 않았다.

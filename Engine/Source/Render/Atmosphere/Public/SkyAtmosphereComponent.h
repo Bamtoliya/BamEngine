@@ -17,7 +17,7 @@ namespace Engine
         vec3 GroundColor{ 0.15f, 0.13f, 0.12f };  float _pad2 = 0.0f;
         vec3 SunDirection{ 0.4f, 0.7f, -0.5f };   float HorizonBlend = 0.35f;
         vec3 SunColor{ 1.0f, 0.95f, 0.85f };      float SunIntensity = 2.5f;
-        float SkyIntensity = 1.0f; float SunSize = 0.035f; vec2 _pad3{ 0.0f };
+        float SkyIntensity = 1.0f; float SunSize = 0.035f; float SkyRadianceScale = 3.0f; float _pad3 = 0.0f;
 
         vec3 MoonColor{ 0.0f }; float MoonIntensity = 0.0f;
         uint32 UseTransmittanceLut = 0u;
@@ -94,6 +94,11 @@ namespace Engine
         PROPERTY(EDITABLE, CATEGORY("CATEGORY_SUN_DISC"), DISPLAY_NAME("PROP_AUTO_SYNC_DIRECTIONAL_LIGHT"))
         bool AutoSyncDirectionalLight = true;
 
+        // 켜면(기본) 동기화한 방향광의 세기가 하늘 산란·동적 IBL 환경광·구름 밝기에도 곱해진다. 끄면 방향광의 방향과 색만 따르고,
+        // 하늘 밝기는 아래 CustomSunIntensity와 SkyRadianceScale로 정해져 방향광 세기가 직접광에만 영향을 준다.
+        PROPERTY(EDITABLE, ALLOW_MISSING, CATEGORY("CATEGORY_SUN_DISC"), DISPLAY_NAME("PROP_SKY_FOLLOWS_SUN_INTENSITY"), EDITCONDITION(AutoSyncDirectionalLight))
+        bool SkyFollowsSunIntensity = true;
+
         // 동기화할 활성 방향광이 없을 때도 아래 두 값으로 태양을 그린다.
         PROPERTY(EDITABLE, COLOR_PROPERTY, CATEGORY("CATEGORY_SUN_DISC"), DISPLAY_NAME("PROP_SUN_COLOR"))
         vec3 CustomSunColor{ 1.0f, 0.95f, 0.85f };
@@ -145,6 +150,10 @@ namespace Engine
         ResourceHandle<Texture> BRDFLutMap;
         PROPERTY(EDITABLE, ALLOW_MISSING, CATEGORY("CATEGORY_AMBIENT"), DISPLAY_NAME("PROP_IBL_INTENSITY"))
         f32 IBLIntensity = 1.0f;
+
+        // 하늘 산란·구름 복사에 곱하는 배율. 동적 하늘 IBL 환경광과 화면의 하늘 밝기가 함께 바뀐다(표면 직접광은 방향광 세기를 그대로 쓴다).
+        PROPERTY(EDITABLE, ALLOW_MISSING, CATEGORY("CATEGORY_AMBIENT"), DISPLAY_NAME("PROP_SKY_RADIANCE_SCALE"), RANGE(0.0f, 20.0f, 0.1f))
+        f32 SkyRadianceScale = 3.0f;
 
         PROPERTY(EDITABLE, ALLOW_MISSING, CATEGORY("CATEGORY_AMBIENT"), DISPLAY_NAME("PROP_DYNAMIC_SKY_IBL"))
         bool EnableDynamicSkyIBL = false;

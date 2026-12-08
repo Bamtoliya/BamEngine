@@ -116,7 +116,8 @@ namespace
 		if (const auto* sun = result.SyncDirectionalLights ? registry.try_get<LightComponent>(result.Sun) : nullptr)
 		{
 			result.SunColor = sun->Color;
-			result.SunIntensity = sun->Intensity;
+			if (sky->SkyFollowsSunIntensity)
+				result.SunIntensity = sun->Intensity;
 		}
 		if (const auto* moon = result.SyncDirectionalLights ? registry.try_get<LightComponent>(result.Moon) : nullptr)
 		{

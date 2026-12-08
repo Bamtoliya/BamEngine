@@ -94,6 +94,7 @@ EResult LightManager::UpdateLightBuffer(Scene* targetScene)
 	m_ShadowLights = {};
 	m_HasSpotShadow = false;
 	m_HasPointShadow = false;
+	m_HasSkyLight = false;
 	m_SpotShadowParams = vec4(0.0f);
 	m_PointShadowParams = vec4(0.0f);
 	std::vector<Scene*> scenesToQuery;
@@ -120,6 +121,8 @@ EResult LightManager::UpdateLightBuffer(Scene* targetScene)
 
 			const uint32 lightIndex = currentLightIndex++;
 			gpuLights[lightIndex] = optGpuLight.value();
+			if (light.LightType == ELightType::Sky && (optGpuLight->PackedFlags & static_cast<uint32>(ELightFlags::UseInDeferredRendering)) != 0u)
+				m_HasSkyLight = true;
 			if (entity == atmosphereSun)
 				atmosphereSunIndices.emplace(scene, lightIndex);
 			AddShadowLight(m_ShadowLights, light, *optGpuLight, lightIndex);

@@ -134,6 +134,9 @@ public:
 	void SetSubsurfaceScattering(bool enabled, f32 width);
 	// 마지막 Submit에서 실제로 쓰였는지(직교 카메라나 셰이더·대상 생성 실패면 거짓)
 	bool IsSubsurfaceScatteringActive() const { return m_SubsurfaceActive; }
+	// 마지막 조명 패스가 쓴 환경광 경로. 셰이더(lightingPS)의 선택 순서와 같다: IBL 맵(동적 IBL 포함) > Sky Light > 하늘색 반구.
+	enum class EAmbientSource { Unknown, StaticIBL, DynamicIBL, SkyLight, SkyColor };
+	EAmbientSource GetAmbientSource() const { return m_AmbientSource; }
 	// 켜면(기본) 방향·스포트 섀도맵과 같은 크기의 투과율 섀도맵(RGBA16 UNORM)에 알파 반투명 캐스터를 기록하고 조명이 곱한다.
 	// 끄거나 쓸 수 없으면 반투명 캐스터를 불투명 섀도맵에 디더링으로 쓴다. 포인트 라이트는 항상 디더링이다.
 	void SetTranslucentShadowMapEnabled(bool enabled) { m_TranslucentShadowRequested = enabled; }
@@ -371,6 +374,7 @@ private:
 	RenderPassID m_SssCompositePassID = INVALID_PASS_ID;
 	std::wstring m_SssTempTargetName;
 	bool m_SubsurfaceActive = false; // 이번 프레임 조명 패스가 확산광을 분리하는지
+	EAmbientSource m_AmbientSource = EAmbientSource::Unknown;
 	bool m_SubsurfaceRequested = true;
 	f32 m_SubsurfaceWidth = 0.02f;
 	bool m_SssShaderMissing = false;

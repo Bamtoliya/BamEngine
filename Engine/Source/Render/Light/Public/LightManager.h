@@ -56,6 +56,8 @@ public:
 	bool HasSpotShadow() const { return m_HasSpotShadow; }
 	bool HasPointShadow() const { return m_HasPointShadow; }
 	bool HasDirectionalShadow() const { return m_DirectionalShadow.has_value(); }
+	// 마지막 UpdateLightBuffer가 버퍼에 넣은 광원 중 지연 렌더링에 쓰이는 Sky Light가 있는지(환경광 경로 표시용)
+	bool HasSkyLight() const { return m_HasSkyLight; }
 	// 첫 그림자 방향광의 캐스케이드. 그림자 패스와 조명 패스는 같은 뷰의 카메라를 넘겨야 한다.
 	bool BuildDirectionalCascades(const CameraBuffer* view, DirectionalShadowCascades& outCascades) const;
 	CameraBuffer GetSpotShadowCameraBuffer() const { return m_SpotShadowCameraBuffer; }
@@ -97,6 +99,7 @@ private:
 	CameraBuffer m_PointShadowCameraBuffers[6]{};
 	vec4 m_PointShadowParams{ 0.0f };
 	bool m_HasPointShadow = false;
+	bool m_HasSkyLight = false;
 private:
 	RHI* m_RHI = { nullptr };
 #pragma endregion

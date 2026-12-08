@@ -771,6 +771,7 @@ void Engine::DeferredSceneRenderer::Free()
 	removeTarget(m_DistortionOffsetTargetName);
 	removeTarget(m_SssTempTargetName);
 	m_SubsurfaceActive = false;
+	m_AmbientSource = EAmbientSource::Unknown;
 	removeTarget(m_TranslucentDepthTargetName);
 	m_TranslucentDepthActive = false;
 	removeTarget(m_OitTargetName);
@@ -1087,6 +1088,7 @@ Engine::SkyAtmosphereData Engine::DeferredSceneRenderer::BuildSkyAtmosphereData(
 		skyData.HorizonBlend = sky.HorizonBlend;
 		skyData.SkyIntensity = sky.SkyIntensity;
 		skyData.SunSize = sky.SunSize;
+		skyData.SkyRadianceScale = sky.SkyRadianceScale;
 		skyData.SunColor = environment.Celestial.SunColor;
 		skyData.SunIntensity = environment.Celestial.SunIntensity * environment.Weather.SunTransmission();
 		const auto& moon = environment.Celestial;
@@ -1468,6 +1470,7 @@ void Engine::DeferredSceneRenderer::SubmitLightingPass(const CameraBuffer& camer
 			lightingData.ShadowAmbientFloor = shadowAmbientFloor;
 			auto* irradianceCube = getCube(irradiance.Get());
 			auto* prefilteredCube = getCube(prefiltered.Get());
+			const bool usesDynamicIbl = !irradianceCube && !prefilteredCube;
 			if (!irradianceCube && !prefilteredCube)
 			{
 				irradianceCube = dynamicIbl.Irradiance;
@@ -1485,6 +1488,8 @@ void Engine::DeferredSceneRenderer::SubmitLightingPass(const CameraBuffer& camer
 					Engine::IsSuccess(rhi->BindTextureSampler(resolvedLut->GetRHITexture(), sampler, MAX_MATERIAL_TEXTURE_SLOTS + 12)))
 					lightingData.HasIBLMaps = 1u;
 			}
+			m_AmbientSource = lightingData.HasIBLMaps != 0u ? (usesDynamicIbl ? EAmbientSource::DynamicIBL : EAmbientSource::StaticIBL)
+				: (lightManager.HasSkyLight() ? EAmbientSource::SkyLight : EAmbientSource::SkyColor);
 			// 8-1. 레이트레이싱 반사 (G-Buffer·광원·환경광 바인딩을 그대로 사용하는 Compute)
 			if (useRaytracedReflection)
 			{

@@ -94,7 +94,7 @@ namespace Engine
 				glm::dot(a.MoonDirection, b.MoonDirection) < cosineThreshold ||
 				glm::dot(a.MoonTangent, b.MoonTangent) < cosineThreshold ||
 				a.SunColor != b.SunColor || a.SunIntensity != b.SunIntensity || a.SkyIntensity != b.SkyIntensity ||
-				a.SunSize != b.SunSize || a.GroundColor != b.GroundColor ||
+				a.SunSize != b.SunSize || a.SkyRadianceScale != b.SkyRadianceScale || a.GroundColor != b.GroundColor ||
 				a.MoonColor != b.MoonColor || a.MoonIntensity != b.MoonIntensity || a.MoonPhaseLight != b.MoonPhaseLight ||
 				a.MoonAngularRadius != b.MoonAngularRadius || a.MoonDiscIntensity != b.MoonDiscIntensity ||
 				a.MoonHaloRadius != b.MoonHaloRadius || a.MoonHaloIntensity != b.MoonHaloIntensity ||

@@ -80,6 +80,9 @@ void PostProcessPipeline::Initialize(const wstring& prefix)
 		{
 			toneMat->AddFloat("Exposure", 1.0f, 0.1f, 5.0f, "PROP_POST_PROCESS_TONE_MAPPING_EXPOSURE");
 			toneMat->AddFloat("Gamma", 2.2f, 1.0f, 3.0f, "PROP_POST_PROCESS_TONE_MAPPING_GAMMA");
+			// 셰이더의 Mode, Srgb와 같은 순서(상수 버퍼 3·4번째 4바이트). 0은 기존 동작이다. Mode: 0 기존 ACES, 1 ACES Fitted, 2 PBR Neutral, 3 없음.
+			toneMat->AddInt("Mode", 0, 0, 3, "PROP_POST_PROCESS_TONE_MAPPING_MODE");
+			toneMat->AddInt("Srgb", 0, 0, 1, "PROP_POST_PROCESS_TONE_MAPPING_SRGB");
 			toneMatHandle = rm.AddResource<Material>(desc.Key, toneMat);
 		}
 	}

@@ -10,8 +10,8 @@ struct PostProcessParams
 {
     float Exposure;
     float Gamma;
-    float _pad0;
-    float _pad1;
+    int Mode;
+    int Srgb;
 };
 
 Texture2D inputTexture : register(t0, space3);
@@ -20,8 +20,7 @@ ConstantBuffer<PostProcessParams> gParams : register(b0, space3);
 
 float4 main(PS_INPUT input) : SV_TARGET
 {
-    float3 color = inputTexture.Sample(inputSampler, input.TexCoord).rgb * gParams.Exposure;
-    color = ACESFilmic(color);
-    color = pow(color, 1.0f / gParams.Gamma);
+    float3 color = inputTexture.Sample(inputSampler, input.TexCoord).rgb;
+    color = ToneMapAndEncode(color, gParams.Exposure, gParams.Gamma, gParams.Mode, gParams.Srgb);
     return float4(color, 1.0f);
 }
