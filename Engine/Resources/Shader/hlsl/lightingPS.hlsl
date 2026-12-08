@@ -43,7 +43,8 @@ struct LightingPassData
     ShadowData Shadow;
     VolumetricCloudData Cloud;
     uint CloudShadowLight;
-    uint2 _CloudShadowPad;
+    uint UseSubsurfaceScattering; // 1이면 Subsurface 픽셀의 확산광을 SV_TARGET1(_SssDiffuse)로 분리한다(화면 공간 산란 패스가 합성)
+    uint _CloudShadowPad;
     float PlanetRadius;
     uint HasIBLMaps;
     float IBLIntensity;
@@ -737,8 +738,10 @@ float3 CalcToonLight(Light light, float3 worldPosition, float3 normal, float3 vi
 	return result;
 }
 
-float3 CalcSubsurfaceLight(Light light, float3 worldPosition, float3 normal, float3 viewDirection, float3 albedo, float roughness, float metallic, float3 f0, float shadowFactor, float3 subsurfaceColor)
+// 반환값은 정반사 항이고, 확산·투과 항은 scatterDiffuse로 따로 돌려준다(화면 공간 산란이 확산만 번지게 하려는 분리다). 합치면 이전 반환값과 같다.
+float3 CalcSubsurfaceLight(Light light, float3 worldPosition, float3 normal, float3 viewDirection, float3 albedo, float roughness, float metallic, float3 f0, float shadowFactor, float3 subsurfaceColor, out float3 scatterDiffuse)
 {
+	scatterDiffuse = float3(0.0f, 0.0f, 0.0f);
 	uint lightType = GetLightType(light.PackedFlags);
 	bool affectsDiffuse = HasLightFlag(light.PackedFlags, LIGHT_FLAG_AFFECT_DIFFUSE);
 	bool affectsSpecular = HasLightFlag(light.PackedFlags, LIGHT_FLAG_AFFECT_SPECULAR);
@@ -793,7 +796,7 @@ float3 CalcSubsurfaceLight(Light light, float3 worldPosition, float3 normal, flo
 		float fresnelScatter = pow(1.0f - ndotv, 4.0f) * 0.25f * saturate(rawNdotL * 0.5f + 0.5f);
 		float3 fresnelTerm = (albedo / PI) * fresnelScatter * (1.0f - metallic);
 
-		result += (diffuseTerm + transmissionTerm + fresnelTerm) * lightRadiance * shadowFactor;
+		scatterDiffuse = (diffuseTerm + transmissionTerm + fresnelTerm) * lightRadiance * shadowFactor;
 	}
 
 	if (affectsSpecular && ndotl > 0.0f)
@@ -937,7 +940,30 @@ float CalcCloudShadowFactor(float3 worldPosition, float3 toLight)
 	return lerp(1.0f, exp(-opticalDepth), strength);
 }
 
-float4 main(PS_INPUT input) : SV_TARGET
+// SV_TARGET1은 Subsurface 확산광(rgb, 거리 감쇠까지 적용)과 마스크(a)다. 분리를 쓰지 않으면 모두 0이다.
+struct PS_OUTPUT
+{
+    float4 Color : SV_TARGET0;
+    float4 ScatterDiffuse : SV_TARGET1;
+};
+
+PS_OUTPUT MakeOutput(float4 color)
+{
+    PS_OUTPUT output;
+    output.Color = color;
+    output.ScatterDiffuse = float4(0.0f, 0.0f, 0.0f, 0.0f);
+    return output;
+}
+
+// 대기 원근과 안개: 색에 대해 아핀(c × 투과 + 더해지는 값)이라, 확산 몫만 같은 변환으로 줄일 수 있다.
+float3 ApplyDistanceEffects(float3 color, float3 worldPosition)
+{
+    color = ApplyAerialPerspective(color, worldPosition, commonData.CameraPos, gLightingData.Aerial, gBufferSampler, 0.0f, 1.0f);
+    const float4 fog = CalculateFog(worldPosition, commonData.CameraPos);
+    return lerp(color, fog.rgb, fog.a);
+}
+
+PS_OUTPUT main(PS_INPUT input)
 {
     int3 pixelCoord = int3(input.Position.xy, 0);
 
@@ -959,7 +985,7 @@ float4 main(PS_INPUT input) : SV_TARGET
 		// [TEST]: 만약 분기 진입 여부를 눈으로 확인하고 싶다면 아래 주석을 켜보세요 (형광 초록으로 출력됨)
 		// return float4(0.0f, 1.0f, 0.0f, 1.0f);
 
-        return float4(albedo + emission, diffuseSample.a);
+        return MakeOutput(float4(albedo + emission, diffuseSample.a));
     }
 
     float3 normal = normalize(normalSample.rgb * 2.0f - 1.0f);
@@ -971,7 +997,9 @@ float4 main(PS_INPUT input) : SV_TARGET
     float3 viewDirection = normalize(commonData.CameraPos - worldPosition);
     // RT5가 RGBA16F라(G12) 이전 RGBA8이 저장 때 하던 0~1 고정을 여기서 한다. 이방성 세기(r)만 부호를 가진다.
     const float4 rawShadingData = gShadingData.Load(pixelCoord);
-    const float4 shadingData = float4(shadingModel == SHADING_MODEL_ANISOTROPIC ? rawShadingData.r : saturate(rawShadingData.r), saturate(rawShadingData.gba));
+    // Subsurface의 rgb는 색 × 세기(SubsurfaceStrength)라 1을 넘을 수 있어 0~4로 둔다.
+    const float4 shadingData = shadingModel == SHADING_MODEL_SUBSURFACE ? float4(clamp(rawShadingData.rgb, 0.0f, 4.0f), saturate(rawShadingData.a))
+        : float4(shadingModel == SHADING_MODEL_ANISOTROPIC ? rawShadingData.r : saturate(rawShadingData.r), saturate(rawShadingData.gba));
     float3 f0 = lerp((0.08f * shadingData.a).xxx, albedo, metallic);
     // 등록되지 않은 모델 번호(7, 프로젝트 조명 셰이더가 없으면 8~15도)는 DefaultLit로 그린다.
 #ifdef BAM_PROJECT_SHADING_MODELS
@@ -1011,6 +1039,8 @@ float4 main(PS_INPUT input) : SV_TARGET
         : 1.0f + f0 * (1.0f / singleScatterEnergy - 1.0f);
     const float3 specularScale = energyCompensation * cavityOcclusion;
     float3 directLighting = float3(0.0f, 0.0f, 0.0f);
+    float3 scatterDirectDiffuse = float3(0.0f, 0.0f, 0.0f); // Subsurface의 직접광 확산·투과 몫(분리할 때만 directLighting 밖에 둔다)
+    const bool separateScatter = gLightingData.UseSubsurfaceScattering != 0u && shadingModel == SHADING_MODEL_SUBSURFACE;
     float3 skyDiffuseIrradiance = float3(0.0f, 0.0f, 0.0f);
     float3 skySpecularRadiance = float3(0.0f, 0.0f, 0.0f);
     bool hasSkyLight = false;
@@ -1129,7 +1159,10 @@ float4 main(PS_INPUT input) : SV_TARGET
         }
         else if (shadingModel == SHADING_MODEL_SUBSURFACE)
         {
-            directLighting += CalcSubsurfaceLight(light, worldPosition, normal, viewDirection, albedo, roughness, metallic, f0, shadowFactor, shadingData.rgb);
+            float3 scatterDiffuse;
+            directLighting += CalcSubsurfaceLight(light, worldPosition, normal, viewDirection, albedo, roughness, metallic, f0, shadowFactor, shadingData.rgb, scatterDiffuse);
+            if (separateScatter) scatterDirectDiffuse += scatterDiffuse;
+            else directLighting += scatterDiffuse;
         }
         else if (shadingModel == SHADING_MODEL_CLEAR_COAT)
         {
@@ -1275,19 +1308,28 @@ float4 main(PS_INPUT input) : SV_TARGET
 
     // "GI만 보기": 간접 확산광(볼륨 밖은 기존 환경광)만 안개 없이 출력한다.
     if (probeGI.DebugView != 0u)
-        return float4(diffuseIBL * ambientOcclusion, diffuseSample.a);
+        return MakeOutput(float4(diffuseIBL * ambientOcclusion, diffuseSample.a));
 
     // Cavity는 환경 확산광에 미세 차폐로, 정반사(환경·레이트레이싱)에는 에너지 보정과 함께 곱한다.
-    float3 ambient = (diffuseIBL * cavityOcclusion + specularIBL * specularScale) * ambientOcclusion + raytracedSpecular * specularScale;
-    float3 color = ambient + directLighting + emission;
-    color = ApplyAerialPerspective(color, worldPosition, commonData.CameraPos, gLightingData.Aerial, gBufferSampler, 0.0f, 1.0f);
-    float4 fog = CalculateFog(worldPosition, commonData.CameraPos);
-    color = lerp(color, fog.rgb, fog.a);
+    const float3 ambientDiffuse = diffuseIBL * cavityOcclusion * ambientOcclusion;
+    const float3 ambientRest = specularIBL * specularScale * ambientOcclusion + raytracedSpecular * specularScale;
+    // 분리하면 확산 몫(직접광 + 환경광)은 SV_TARGET1로 가고, 화면 공간 산란 패스가 번지게 한 뒤 HdrColor에 더한다.
+    float3 color = ambientRest + directLighting + emission + (separateScatter ? float3(0.0f, 0.0f, 0.0f) : ambientDiffuse);
+    const float3 scatterRadiance = scatterDirectDiffuse + ambientDiffuse;
+    float3 scatterOut = float3(0.0f, 0.0f, 0.0f);
+    if (separateScatter)
+    {
+        // 확산 몫이 대기 원근·안개를 거친 양: (전체 변환) - (확산 제외 변환).
+        scatterOut = ApplyDistanceEffects(color + scatterRadiance, worldPosition) - ApplyDistanceEffects(color, worldPosition);
+    }
+    color = ApplyDistanceEffects(color, worldPosition);
 #if DEBUG_CASCADE_COLORS
     color *= GetCascadeDebugColor(worldPosition);
 #endif
 #if DEBUG_TILE_LIGHT_HEATMAP
     color = ApplyTileHeatmapDebug(color, tileLightCount, input.Position.xy);
 #endif
-    return float4(color, diffuseSample.a);
+    PS_OUTPUT output = MakeOutput(float4(color, diffuseSample.a));
+    if (separateScatter) output.ScatterDiffuse = float4(scatterOut, 1.0f);
+    return output;
 }

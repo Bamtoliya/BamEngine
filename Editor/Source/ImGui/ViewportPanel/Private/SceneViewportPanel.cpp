@@ -1134,6 +1134,22 @@ void SceneViewportPanel::DrawRenderPassMenu()
 			ImGui::SetTooltip("%s", LOCAL_CSTR("GraphicsSettings.OrderIndependentTransparencyHint"));
 		ImGui::TextDisabled("%s", LOCAL_CSTR(m_Pipeline.IsOrderIndependentTransparencyActive() ?
 			"GraphicsSettings.OrderIndependentTransparencyActive" : "GraphicsSettings.OrderIndependentTransparencyInactive"));
+		// 확인용 화면이라 저장하지 않는다. 끄면 Subsurface 재질의 확산광이 번지지 않는다(켬/끔 비교용).
+		if (ImGui::BeginMenu(LOCAL_LABEL("GraphicsSettings.SubsurfaceScattering").c_str()))
+		{
+			bool enabled = m_Pipeline.IsSubsurfaceScattering();
+			float width = m_Pipeline.GetSubsurfaceWidth();
+			bool changed = ImGui::MenuItem(LOCAL_LABEL("GraphicsSettings.SubsurfaceScatteringEnable").c_str(), nullptr, &enabled);
+			ImGui::SetNextItemWidth(160.0f);
+			changed |= ImGui::SliderFloat(LOCAL_LABEL("GraphicsSettings.SubsurfaceScatteringWidth").c_str(), &width, 0.0f, 0.1f, "%.3f m");
+			if (changed)
+				m_Pipeline.SetSubsurfaceScattering(enabled, width);
+			if (ImGui::IsItemHovered())
+				ImGui::SetTooltip("%s", LOCAL_CSTR("GraphicsSettings.SubsurfaceScatteringHint"));
+			ImGui::TextDisabled("%s", LOCAL_CSTR(m_Pipeline.IsSubsurfaceScatteringActive() ?
+				"GraphicsSettings.SubsurfaceScatteringActive" : "GraphicsSettings.SubsurfaceScatteringInactive"));
+			ImGui::EndMenu();
+		}
 		if (ImGui::BeginMenu(LOCAL_LABEL("GraphicsSettings.AmbientOcclusion").c_str()))
 		{
 			const auto current = m_Pipeline.GetAmbientOcclusionMode();

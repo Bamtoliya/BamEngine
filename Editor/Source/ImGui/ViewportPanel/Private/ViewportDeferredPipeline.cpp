@@ -79,6 +79,7 @@ void ViewportDeferredPipeline::Free()
 	m_PointShadowDepthName.clear();
 	m_DepthName.clear();
 	m_LightingColorName.clear();
+	m_SssDiffuseName.clear();
 	m_SceneColorCopyName.clear();
 	m_SceneColorMipsName.clear();
 	m_Width = m_Height = 0;
@@ -120,6 +121,7 @@ Engine::RenderPipelineProfileResult ViewportDeferredPipeline::Initialize(const E
 	m_ShadowDepthName = m_LightingInputs.back();
 	m_PointShadowDepthName = m_ProfilePasses.GetPointShadowInput();
 	m_LightingColorName = m_ProfilePasses.GetColorTarget();
+	m_SssDiffuseName = m_ProfilePasses.GetSssDiffuseTarget();
 	m_SceneColorCopyName = m_ProfilePasses.GetSceneColorCopyTarget();
 	m_ShadowPassID = m_ProfilePasses.GetPass("DirectionalShadow");
 	m_PointShadowPassID = m_ProfilePasses.GetPass("PointShadow");
@@ -168,6 +170,15 @@ void ViewportDeferredPipeline::CreateRenderTargets(uint32 width, uint32 height)
 	m_DepthName = m_OwnedRTNames[6];
 	m_LightingColorName = m_OwnedRTNames[7];
 	m_SceneColorCopyName = m_OwnedRTNames[8];
+
+	// Subsurface 확산광 분리용 두 번째 조명 대상(lightingPS SV_TARGET1). 맨 뒤에 붙여 위 번호를 바꾸지 않는다.
+	m_SssDiffuseName = m_Prefix + L"SssDiffuse";
+	Engine::RenderTargetDesc sssDesc = {
+		{ width, height, 1, 1, 1, Engine::ETextureSampleCount::TextureSampleCount1, Engine::ETextureFormat::R16G16B16A16_FLOAT, Engine::ETextureDimension::Texture2D, Engine::ETextureUsage::RenderTarget | Engine::ETextureUsage::Sampler, nullptr, 0, false, vec4(0.f) },
+		m_SssDiffuseName
+	};
+	rtm.CreateRenderTarget(&sssDesc);
+	m_OwnedRTNames.push_back(m_SssDiffuseName);
 
 	// 8: PointShadowDepth (Point Light 큐브맵 섀도우)
 	m_PointShadowDepthName = m_Prefix + L"PointShadowDepth";
@@ -231,7 +242,7 @@ void ViewportDeferredPipeline::RegisterRenderPasses()
 
 	// 4. LightingPass (풀스크린 조명 합성)
 	m_LightingPassID = rpm.RegisterRenderPass(
-		m_Prefix + L"LightingPass", { m_LightingColorName }, L"",
+		m_Prefix + L"LightingPass", { m_LightingColorName, m_SssDiffuseName }, L"",
 		Engine::ERenderPassLoadOperation::RPLO_Clear, Engine::ERenderPassStoreOperation::RPSO_Store,
 		Engine::ERenderPassLoadOperation::RPLO_Clear, Engine::ERenderPassStoreOperation::RPSO_Store,
 		vec4(0.0f, 0.0f, 0.0f, -1.0f), 100, Engine::ERenderSortType::None,
@@ -381,6 +392,7 @@ void ViewportDeferredPipeline::Submit(const CameraBuffer& cameraBuffer, Engine::
 	m_SceneRenderer.SetAmbientOcclusionOverrides(occlusionOverrides);
 	m_SceneRenderer.SetProbeGIOverrides(probeGIOverrides);
 	m_SceneRenderer.SetOrderIndependentTransparency(m_OrderIndependentTransparency);
+	m_SceneRenderer.SetSubsurfaceScattering(m_SubsurfaceScattering, m_SubsurfaceWidth);
 
 	m_SceneRenderer.Submit(cameraBuffer, targetScene, { m_ShadowPassID, m_PointShadowPassID, m_GeometryPassID,
 		m_LightingPassID, m_ForwardPassID, m_ForwardTransparentPassID, m_LightingInputs, m_PointShadowDepthName, m_AcceptSceneMeshes });

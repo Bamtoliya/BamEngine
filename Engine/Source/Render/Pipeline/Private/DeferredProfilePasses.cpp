@@ -359,12 +359,17 @@ namespace Engine
                 const auto color = name + L"_HdrColor";
                 if (!createTarget(color, ETextureFormat::R16G16B16A16_FLOAT, 0, false, vec4(0.f, 0.f, 0.f, 1.f)))
                     return fail(index, "Could not create the HDR color target.");
-                desc.renderTargetNames = { color };
+                // 두 번째 대상: Subsurface 확산광(lightingPS SV_TARGET1). 장면 색이 아니라서 다음 패스로 넘기는 출력에는 넣지 않는다.
+                const auto scatter = name + L"_SssDiffuse";
+                if (!createTarget(scatter, ETextureFormat::R16G16B16A16_FLOAT, 0, false, vec4(0.f)))
+                    return fail(index, "Could not create the subsurface diffuse target.");
+                m_SssDiffuseTarget = scatter;
+                desc.renderTargetNames = { color, scatter };
                 const auto& gbuffer = input("GBuffer");
                 std::copy(gbuffer.begin(), gbuffer.end(), m_LightingInputs.begin());
                 m_LightingInputs.back() = input("DirectionalShadow").front();
                 m_PointShadowInput = input("PointShadow").front();
-                output("HdrColor", desc.renderTargetNames);
+                output("HdrColor", { color });
             }
             else
             {
@@ -466,6 +471,7 @@ namespace Engine
         m_Passes.clear();
         m_Targets.clear();
         m_SceneColorCopyTarget.clear();
+        m_SssDiffuseTarget.clear();
         m_SceneColorMipsTarget.clear();
         m_LightingInputs = {};
         m_PointShadowInput.clear();

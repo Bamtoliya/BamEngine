@@ -64,6 +64,11 @@ public:
 	void SetOrderIndependentTransparency(bool enabled) { m_OrderIndependentTransparency = enabled; }
 	[[nodiscard]] bool IsOrderIndependentTransparency() const { return m_OrderIndependentTransparency; }
 	[[nodiscard]] bool IsOrderIndependentTransparencyActive() const { return m_SceneRenderer.IsOrderIndependentTransparencyActive(); }
+	// 화면 공간 서브서피스 산란. 뷰포트 확인용이라 저장하지 않는다(끄면 Subsurface 확산광이 번지지 않아 켬/끔 비교에 쓴다).
+	void SetSubsurfaceScattering(bool enabled, float width) { m_SubsurfaceScattering = enabled; m_SubsurfaceWidth = width; }
+	[[nodiscard]] bool IsSubsurfaceScattering() const { return m_SubsurfaceScattering; }
+	[[nodiscard]] float GetSubsurfaceWidth() const { return m_SubsurfaceWidth; }
+	[[nodiscard]] bool IsSubsurfaceScatteringActive() const { return m_SceneRenderer.IsSubsurfaceScatteringActive(); }
 	void SetProbeGIMode(Engine::ERaytracedShadowMode mode) { m_ProbeGIMode = mode; }
 	[[nodiscard]] Engine::ERaytracedShadowMode GetProbeGIMode() const { return m_ProbeGIMode; }
 	[[nodiscard]] bool IsProbeGIActive() const { return m_SceneRenderer.IsProbeGIActive(); }
@@ -132,6 +137,8 @@ private:
 	Engine::EAntiAliasingMode m_AntiAliasingMode = Engine::EAntiAliasingMode::Inherit;
 	Engine::EAntiAliasingMode m_EffectiveAntiAliasingMode = Engine::EAntiAliasingMode::Off;
 	bool m_OrderIndependentTransparency = false;
+	bool m_SubsurfaceScattering = true;
+	float m_SubsurfaceWidth = 0.02f;
 	Engine::EAmbientOcclusionMode m_AmbientOcclusionMode = Engine::EAmbientOcclusionMode::Inherit;
 	Engine::ERaytracedShadowMode m_ProbeGIMode = Engine::ERaytracedShadowMode::Inherit;
 
@@ -143,6 +150,7 @@ private:
 	std::wstring m_PointShadowDepthName;
 	std::wstring m_DepthName;
 	std::wstring m_LightingColorName;
+	std::wstring m_SssDiffuseName; // 조명 패스의 두 번째 대상(Subsurface 확산광)
 	std::wstring m_SceneColorCopyName;
 	std::wstring m_SceneColorMipsName; // 흐린 굴절(G9) 피라미드, 예전 경로 전용(프로필 경로는 DeferredProfilePasses가 만든다)
 

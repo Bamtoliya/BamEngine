@@ -2,6 +2,17 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-08] 화면 공간 서브서피스 산란(SSSS) 구현(S1~S3)
+
+- **계획·명세:** [SubsurfaceScatteringPlan.md](SubsurfaceScatteringPlan.md). 평가 씬은 [RenderingBaselineScenes.md](RenderingBaselineScenes.md)의 `MA-S1`·`MA-S9`, 평가 항목 `MA-09`.
+- **`SubsurfaceStrength`:** `MaterialInterface.cpp`가 Subsurface일 때 `SubsurfaceColor × SubsurfaceStrength`(0~4, 기본 1)를 G-Buffer RT5 rgb에 담는다. `lightingPS.hlsl`은 Subsurface의 RT5 rgb만 0~1 고정 대신 0~4로 제한한다. 그래프 재질 경로는 바꾸지 않았다(핀 값은 여전히 0~1로 제한).
+- **조명 패스 이중 출력(S1):** `lightingPS.hlsl`이 `SV_TARGET0`(색)과 `SV_TARGET1`(Subsurface 확산광 + 마스크)을 쓴다. `CalcSubsurfaceLight`는 정반사를 반환하고 확산·투과는 `out`으로 돌려준다. 확산 몫(직접광 + 환경 확산광)은 상수 `UseSubsurfaceScattering`이 1일 때만 분리하며, 대기 원근·안개는 아핀 변환이라 확산 몫에도 같은 변환을 적용한다. 상수는 `CloudShadowPad`(8바이트)를 나눠 써서 구조체 크기(656)를 유지했다. 대상 `_SssDiffuse`(RGBA16F)는 두 경로에서 만든다: `DeferredProfilePasses`(프로필)와 `ViewportDeferredPipeline`(예전 경로, 번호가 바뀌지 않게 목록 맨 뒤). 조명 파이프라인은 렌더 타깃 2개로 바뀌었다.
+- **블러·합성(S2):** `sssBlurPS.hlsl`(11탭 분리형, Jimenez 외 피부 프로파일 가중치는 C++ `BuildSssKernel`). `DeferredSceneRenderer::SubmitSubsurfaceScattering`이 조명 패스 우선순위에 소유 패스 둘(가로 → 임시 대상, 세로 → `HdrColor` 가산)을 등록한다. 이웃이 산란 대상이 아니거나 깊이 차가 `2 × 폭`을 넘으면 중심 값으로 바꿔 윤곽 밖 번짐을 막는다. 패스를 만들 수 없으면 분리하지 않아 확산광이 사라지지 않는다.
+- **설정(S3):** `DeferredSceneRenderer::SetSubsurfaceScattering(enabled, width)`(기본 켬, 0.02m, 0~0.1m). Scene 뷰 그래픽스 메뉴에 켬/끔·폭·현재 상태(저장 안 함), Client에는 `ClientRenderPipeline::SetSubsurfaceScattering`. 로캘 키는 `Editor.GraphicsSettings.csv`(JSON 미생성).
+- **실제 검증:** 없음. 이 작업의 빌드·셰이더 컴파일·실행은 AI가 하지 않았고 사용자의 실행 결과도 아직 받지 못했다.
+- **미검증:** 셰이더 컴파일(`lightingPS`, 프로젝트 조명 셰이더, `sssBlurPS`); 조명 파이프라인 렌더 타깃 2개에서 D3D12 디버그 오류 유무; 패스 실행 순서(조명 → 가로 → 합성 → 포워드); 상수 버퍼 슬롯 3 ↔ `b1, space3`와 텍스처 슬롯 바인딩; Subsurface가 없는 장면의 결과가 이전과 같은지; 에디터 뷰포트·재질 미리보기·Client 경로; SDL GPU(SPIR-V)의 두 번째 출력; 번짐 폭·깊이 거부 폭의 시각 품질; 레이트레이싱 반사·프로브 GI·AO와의 합성.
+- **알려진 한계:** 폭은 전역이며 재질별 폭은 없다(RT5에 남는 채널이 없음, 재질별 차이는 `SubsurfaceColor`). 알베도를 곱한 뒤 번져 알베도 텍스처의 고주파도 번진다. 직교 카메라는 제외된다. 모든 픽셀이 `_SssDiffuse`에 쓰는 비용은 측정하지 않았다. 두께 텍스처는 없고 그래프 재질의 `subsurfaceColor` 핀 연결로 우회해야 한다.
+
 ### [2026-12-08] 콘텐츠 브라우저 다중 인스턴스, 클립보드 흐림, 선택 기준 이름 변경, 트리 폴더 드래그
 
 - **계획·명세:** [ImGuiDevelopmentPlan.md](ImGuiDevelopmentPlan.md) 14절 H. 사용자 요구: 두 폴더를 동시에 보면서 작업.

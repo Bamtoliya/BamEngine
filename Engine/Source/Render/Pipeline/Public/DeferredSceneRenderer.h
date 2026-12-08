@@ -129,6 +129,11 @@ public:
 	void SetOrderIndependentTransparency(bool enabled);
 	// 마지막 Submit에서 실제로 쓰였는지
 	bool IsOrderIndependentTransparencyActive() const;
+	// 화면 공간 서브서피스 산란(SubsurfaceScatteringPlan.md). 기본은 켬이며 끄면 Subsurface 확산광이 번지지 않는다.
+	// width는 번짐 폭(월드 길이, m)이고 0.0~0.1로 제한한다. 다음 Submit부터 적용된다.
+	void SetSubsurfaceScattering(bool enabled, f32 width);
+	// 마지막 Submit에서 실제로 쓰였는지(직교 카메라나 셰이더·대상 생성 실패면 거짓)
+	bool IsSubsurfaceScatteringActive() const { return m_SubsurfaceActive; }
 	// 켜면(기본) 방향·스포트 섀도맵과 같은 크기의 투과율 섀도맵(RGBA16 UNORM)에 알파 반투명 캐스터를 기록하고 조명이 곱한다.
 	// 끄거나 쓸 수 없으면 반투명 캐스터를 불투명 섀도맵에 디더링으로 쓴다. 포인트 라이트는 항상 디더링이다.
 	void SetTranslucentShadowMapEnabled(bool enabled) { m_TranslucentShadowRequested = enabled; }
@@ -175,6 +180,8 @@ private:
 	// 순서 무관 투명: 반투명 패스 뒤에 누적 패스(알파 메시를 누적 블렌드로 그림)와 합성 패스(평균 색·덮는 정도로 장면에 섞음)를 둔다.
 	// TAA 패스보다 먼저 등록해야 하므로 처음 Submit에 항상 만들고, 꺼진 동안은 두 패스를 끈다.
 	bool EnsureOrderIndependentPasses(RenderPassID transparentPass, const std::wstring& prefix);
+	// 화면 공간 서브서피스 산란: 조명 직후 _SssDiffuse를 가로·세로로 번지게 해 HdrColor에 더한다. 켜졌으면 true.
+	bool SubmitSubsurfaceScattering(const CameraBuffer& sceneCamera, const DeferredScenePassBindings& passes);
 	// 반투명 투과율 섀도맵: 방향 섀도 패스 뒤에 같은 아틀라스(캐스케이드·스포트)를 투과율로 한 번 더 그리는 섀도 패스를 둔다.
 	void SubmitTranslucentShadowMap(RenderPass* shadowPass, const CameraBuffer& viewCamera, const DeferredScenePassBindings& passes);
 	void SubmitOrderIndependentTransparency(const CameraBuffer& sceneCamera, const DeferredScenePassBindings& passes);
@@ -358,6 +365,16 @@ private:
 	std::wstring m_DistortionOffsetTargetName;
 	bool m_DistortionShaderMissing = false;
 	bool m_DistortionFailureLogged = false;
+
+	// 화면 공간 서브서피스 산란(SubsurfaceScatteringPlan.md): 가로 블러 → 세로 블러 + HdrColor 합성
+	RenderPassID m_SssBlurPassID = INVALID_PASS_ID;
+	RenderPassID m_SssCompositePassID = INVALID_PASS_ID;
+	std::wstring m_SssTempTargetName;
+	bool m_SubsurfaceActive = false; // 이번 프레임 조명 패스가 확산광을 분리하는지
+	bool m_SubsurfaceRequested = true;
+	f32 m_SubsurfaceWidth = 0.02f;
+	bool m_SssShaderMissing = false;
+	bool m_SssFailureLogged = false;
 };
 
 END

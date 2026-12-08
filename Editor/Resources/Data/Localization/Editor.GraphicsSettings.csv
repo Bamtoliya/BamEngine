@@ -96,3 +96,9 @@ GraphicsSettings,DynamicRes90,Target 90 FPS,목표 90 FPS
 GraphicsSettings,DynamicRes120,Target 120 FPS,목표 120 FPS
 GraphicsSettings,UpscalerNativeTSR,Native TSR (Built-in),기본 TSR (내장)
 GraphicsSettings,UpscalerFSR,AMD FidelityFX FSR,AMD FidelityFX FSR
+GraphicsSettings,SubsurfaceScattering,Subsurface Scattering,서브서피스 산란
+GraphicsSettings,SubsurfaceScatteringEnable,Enabled,사용
+GraphicsSettings,SubsurfaceScatteringWidth,Blur Width,번짐 폭
+GraphicsSettings,SubsurfaceScatteringHint,"Blurs only the diffuse light of Subsurface materials in screen space. Width is a world length in meters. Not saved.","Subsurface 재질의 확산광만 화면 공간에서 번지게 합니다. 폭은 월드 길이(m)입니다. 저장하지 않습니다."
+GraphicsSettings,SubsurfaceScatteringActive,Current: on,현재: 켜짐
+GraphicsSettings,SubsurfaceScatteringInactive,Current: off,현재: 꺼짐

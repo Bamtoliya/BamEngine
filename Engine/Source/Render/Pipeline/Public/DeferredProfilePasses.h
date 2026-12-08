@@ -31,6 +31,7 @@ namespace Engine
         [[nodiscard]] const std::vector<std::wstring>& GetTargets() const { return m_Targets; }
         [[nodiscard]] const std::wstring& GetColorTarget() const { return m_ColorTarget; }
         [[nodiscard]] const std::wstring& GetSceneColorCopyTarget() const { return m_SceneColorCopyTarget; }
+        [[nodiscard]] const std::wstring& GetSssDiffuseTarget() const { return m_SssDiffuseTarget; }
         // 흐린 굴절용 장면 색 밉 피라미드(장면의 1/2 크기, 밉 4단). DX12·Compute가 없으면 비어 있다.
         [[nodiscard]] const std::wstring& GetSceneColorMipsTarget() const { return m_SceneColorMipsTarget; }
         [[nodiscard]] const std::array<std::wstring, 7>& GetLightingInputs() const { return m_LightingInputs; }
@@ -72,6 +73,7 @@ namespace Engine
         std::wstring m_PointShadowInput;
         std::wstring m_ColorTarget;
         std::wstring m_SceneColorCopyTarget;
+        std::wstring m_SssDiffuseTarget; // 조명 패스의 두 번째 대상(Subsurface 확산광)
         std::wstring m_SceneColorMipsTarget;
         uint32 m_InternalWidth = 0;
         uint32 m_InternalHeight = 0;

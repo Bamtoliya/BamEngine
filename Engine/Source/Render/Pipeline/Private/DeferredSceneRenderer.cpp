@@ -283,7 +283,8 @@ namespace
 		LightShadowData Shadow{};
 		VolumetricCloudData Cloud{};
 		uint32 CloudShadowLight = INVALID_SHADOW_LIGHT;
-		uint32 CloudShadowPad[2] = {};
+		uint32 UseSubsurfaceScattering = 0u; // 1이면 Subsurface 확산광을 _SssDiffuse로 분리한다(화면 공간 산란 패스가 켜질 때만)
+		uint32 CloudShadowPad = 0u;
 		f32 PlanetRadius = 6360000.0f;
 		uint32 HasIBLMaps = 0u;
 		f32 IBLIntensity = 1.0f;
@@ -598,6 +599,72 @@ namespace
 	constexpr const wchar_t* DecalPSFile = L"decalPS.cso";
 	constexpr const wchar_t* DistortionCompositePSKey = L"Resources/Shader/DistortionCompositePS";
 	constexpr const wchar_t* DistortionCompositePSFile = L"distortionCompositePS.cso";
+	constexpr const wchar_t* SssBlurPSKey = L"Resources/Shader/SssBlurPS";
+	constexpr const wchar_t* SssBlurPSFile = L"sssBlurPS.cso";
+
+	// 화면 공간 서브서피스 산란 커널(sssBlurPS.hlsl의 SssBlurParams와 같은 배치)
+	constexpr int SssSampleCount = 11;
+	struct SssBlurParams
+	{
+		std::array<vec4, SssSampleCount> Kernel{};
+		vec2 Direction{ 1.0f, 0.0f };
+		vec2 ProjScale{ 1.0f };
+		vec3 CameraPos{ 0.0f };
+		f32 Width = 0.0f;
+	};
+	static_assert(sizeof(SssBlurParams) == 208);
+	// 번짐 폭(월드 길이, m)의 기본값. 머리 크기 정도의 피부에 맞춘 시작값이다.
+	constexpr f32 SssDefaultWidth = 0.02f;
+
+	// Jimenez 외의 피부 프로파일(가우시안 5개 합)로 가중치를 만든다. rgb는 합이 1이고 0번이 중심, a는 오프셋이다.
+	std::array<vec4, SssSampleCount> BuildSssKernel()
+	{
+		constexpr float range = 2.0f;
+		const vec3 falloff(1.0f, 0.37f, 0.3f);
+		const auto gaussian = [](float variance, float r, float falloffChannel)
+			{
+				const float rr = r / (0.001f + falloffChannel);
+				return std::exp(-(rr * rr) / (2.0f * variance)) / (2.0f * 3.14159265f * variance);
+			};
+		const auto profile = [&](float r)
+			{
+				vec3 result(0.0f);
+				for (int channel = 0; channel < 3; ++channel)
+				{
+					const float f = falloff[channel];
+					result[channel] = 0.100f * gaussian(0.0484f, r, f) + 0.118f * gaussian(0.187f, r, f) +
+						0.113f * gaussian(0.567f, r, f) + 0.358f * gaussian(1.99f, r, f) + 0.078f * gaussian(7.41f, r, f);
+				}
+				return result;
+			};
+
+		std::array<vec4, SssSampleCount> kernel{};
+		const float step = 2.0f * range / (SssSampleCount - 1);
+		for (int i = 0; i < SssSampleCount; ++i)
+		{
+			const float o = -range + static_cast<float>(i) * step;
+			kernel[i].w = range * (o < 0.0f ? -1.0f : 1.0f) * (o * o) / (range * range);
+		}
+		for (int i = 0; i < SssSampleCount; ++i)
+		{
+			const float w0 = i > 0 ? std::abs(kernel[i].w - kernel[i - 1].w) : 0.0f;
+			const float w1 = i < SssSampleCount - 1 ? std::abs(kernel[i].w - kernel[i + 1].w) : 0.0f;
+			const vec3 weight = (w0 + w1) * 0.5f * profile(kernel[i].w);
+			kernel[i] = vec4(weight, kernel[i].w);
+		}
+		// 오프셋 0이 맨 앞에 오도록 옮긴다.
+		const vec4 centerSample = kernel[SssSampleCount / 2];
+		for (int i = SssSampleCount / 2; i > 0; --i)
+			kernel[i] = kernel[i - 1];
+		kernel[0] = centerSample;
+
+		vec3 sum(0.0f);
+		for (const auto& sample : kernel)
+			sum += vec3(sample);
+		for (auto& sample : kernel)
+			sample = vec4(vec3(sample) / sum, sample.w);
+		return kernel;
+	}
 
 	vec3 NormalizedAxis(const vec3& axis)
 	{
@@ -676,7 +743,7 @@ void Engine::DeferredSceneRenderer::Free()
 	for (auto*& buffer : m_LocalLightBuffer)
 		Safe_Release(buffer);
 	m_LightingPipeline = nullptr;
-	for (RenderPassID* pass : { &m_TemporalPassID, &m_TranslucentMotionPassID, &m_MotionPassID, &m_DecalPassID, &m_ForwardDecalPassID, &m_TranslucentDepthPassID, &m_OitAccumPassID, &m_OitCompositePassID, &m_ShadowTransmittancePassID, &m_DistortionWritePassID, &m_DistortionCompositePassID })
+	for (RenderPassID* pass : { &m_SssBlurPassID, &m_SssCompositePassID, &m_TemporalPassID, &m_TranslucentMotionPassID, &m_MotionPassID, &m_DecalPassID, &m_ForwardDecalPassID, &m_TranslucentDepthPassID, &m_OitAccumPassID, &m_OitCompositePassID, &m_ShadowTransmittancePassID, &m_DistortionWritePassID, &m_DistortionCompositePassID })
 	{
 		if (*pass != INVALID_PASS_ID && Engine::RenderPassManager::IsCreated())
 			Engine::RenderPassManager::Get().RemoveRenderPass(*pass);
@@ -702,6 +769,8 @@ void Engine::DeferredSceneRenderer::Free()
 	removeTarget(m_DecalNormalCopyName);
 	m_Decals.clear();
 	removeTarget(m_DistortionOffsetTargetName);
+	removeTarget(m_SssTempTargetName);
+	m_SubsurfaceActive = false;
 	removeTarget(m_TranslucentDepthTargetName);
 	m_TranslucentDepthActive = false;
 	removeTarget(m_OitTargetName);
@@ -761,8 +830,10 @@ bool Engine::DeferredSceneRenderer::CreateLightingPipeline()
 	pd.pipelineType = Engine::EPipelineType::Graphics;
 	pd.vertexShader = vs->GetRHIShader();
 	pd.pixelShader = ps->GetRHIShader();
-	pd.colorAttachmentCount = 1;
+	// 0: HdrColor, 1: _SssDiffuse(Subsurface 확산광 분리, lightingPS의 SV_TARGET1)
+	pd.colorAttachmentCount = 2;
 	pd.colorAttachmentFormats[0] = Engine::ETextureFormat::R16G16B16A16_FLOAT;
+	pd.colorAttachmentFormats[1] = Engine::ETextureFormat::R16G16B16A16_FLOAT;
 	pd.depthStencilAttachmentFormat = Engine::ETextureFormat::UNKNOWN;
 	pd.depthStencilState.depthTestEnable = false;
 	pd.depthStencilState.depthWriteEnable = false;
@@ -984,6 +1055,9 @@ void Engine::DeferredSceneRenderer::Submit(const CameraBuffer& cameraBuffer, Sce
 	const vec2 previousJitterNDC = m_AmbientOcclusionPrevJitterNDC;
 	m_AmbientOcclusionPrevJitterNDC = m_TemporalJitterNDC;
 
+	// 3-2. 서브서피스 산란 패스를 먼저 정한다. 켜져야만 조명 패스가 확산광을 분리한다(분리만 하고 합성이 없으면 확산광이 사라진다).
+	m_SubsurfaceActive = SubmitSubsurfaceScattering(sceneCamera, passes);
+
 	// 4. LightingPass 풀스크린 조명 커스텀 커맨드 제출
 	if (lightingPass && lightingPass->IsEnabled())
 	{
@@ -1184,7 +1258,7 @@ void Engine::DeferredSceneRenderer::SubmitLightingPass(const CameraBuffer& camer
 			forwardOpaque = passes.ForwardOpaque, cloudTrace, cloudTraceDivisor, cloudTemporal, cloudSunCache, inputs = passes.LightingInputs,
 			pointDepth = passes.PointShadowInput, acceptSceneMeshes = passes.AcceptSceneMeshes, viewID = passes.Geometry, useRaytracedShadow, useRaytracedReflection,
 			raytracedOverrides = m_RaytracedShadowOverrides, ambientOcclusion, previousJitterNDC, useProbeGI,
-			probeGIVolume = m_ProbeGIVolume, probeGIDebugView = m_ProbeGIDebugView](f32, Engine::RenderPass*) -> Engine::EResult
+			probeGIVolume = m_ProbeGIVolume, probeGIDebugView = m_ProbeGIDebugView, useSubsurface = m_SubsurfaceActive](f32, Engine::RenderPass*) -> Engine::EResult
 		{
 			auto* rhi = Engine::Renderer::Get().GetRHI();
 			auto& rtMgr = Engine::RenderTargetManager::Get();
@@ -1384,6 +1458,7 @@ void Engine::DeferredSceneRenderer::SubmitLightingPass(const CameraBuffer& camer
 				lightingData.Shadow = lightManager.GetShadowData(cameraBuffer);
 			// 메인 씬만 타일 기반 컬링을 켜고, 독립 프리뷰는 타일 컬링 없이 전체 스튜디오 광원 순회
 			lightingData.UseTiledCulling = useTiledCulling ? 1u : 0u;
+			lightingData.UseSubsurfaceScattering = useSubsurface ? 1u : 0u;
 			// skyData로부터 태양 방향 및 구름, 대기 조명 데이터 주입
 			lightingData.Cloud = skyData.Cloud;
 			lightingData.SkyZenithColor = skyData.ZenithColor;
@@ -2407,6 +2482,12 @@ void Engine::DeferredSceneRenderer::SetOrderIndependentTransparency(bool enabled
 	m_OitRequested = enabled;
 }
 
+void Engine::DeferredSceneRenderer::SetSubsurfaceScattering(bool enabled, f32 width)
+{
+	m_SubsurfaceRequested = enabled;
+	m_SubsurfaceWidth = std::isfinite(width) ? std::clamp(width, 0.0f, 0.1f) : SssDefaultWidth;
+}
+
 bool Engine::DeferredSceneRenderer::IsOrderIndependentTransparencyActive() const
 {
 	return m_OitActive;
@@ -2981,6 +3062,158 @@ void Engine::DeferredSceneRenderer::SubmitDistortionPasses(const CameraBuffer& s
 			}
 			return EResult::Success;
 		}, m_DistortionCompositePassID);
+}
+
+bool Engine::DeferredSceneRenderer::SubmitSubsurfaceScattering(const CameraBuffer& sceneCamera, const DeferredScenePassBindings& passes)
+{
+	auto& rpm = Engine::RenderPassManager::Get();
+	auto& renderer = Engine::Renderer::Get();
+	const auto setEnabled = [&](bool enabled)
+		{
+			for (const auto id : { m_SssBlurPassID, m_SssCompositePassID })
+				if (auto* pass = id != INVALID_PASS_ID ? rpm.GetRenderPassByID(id) : nullptr)
+					pass->SetEnabled(enabled);
+		};
+
+	// 조명 패스가 _SssDiffuse를 둘째 대상으로 가지고 있어야 한다. 직교 카메라는 거리 기반 번짐 폭을 정할 수 없어 제외한다.
+	const auto* lighting = rpm.GetRenderPassByID(passes.Lighting);
+	if (!m_SubsurfaceRequested || m_SubsurfaceWidth <= 0.0f || !lighting || !lighting->IsEnabled() || lighting->GetRenderTargetCount() < 2u || m_SssShaderMissing ||
+		!SupportsScreenSpaceAmbientOcclusion(sceneCamera.projMatrix))
+	{
+		setEnabled(false);
+		return false;
+	}
+
+	auto& targets = Engine::RenderTargetManager::Get();
+	const std::wstring colorName = lighting->GetRenderTargetName(0);
+	const std::wstring sssName = lighting->GetRenderTargetName(1);
+	const auto* color = targets.GetRenderTarget(colorName);
+	const auto* sss = targets.GetRenderTarget(sssName);
+	Engine::Shader* ps = GetOwnedShader(SssBlurPSKey, SssBlurPSFile, EShaderType::Fragment, m_SssShaderMissing);
+	const auto fullscreenVS = Engine::ResourceManager::Get().GetResourceHandle<Engine::Shader>(L"FullscreenQuadVS");
+	if (!color || !sss || !ps || !fullscreenVS.Get() || !fullscreenVS->GetRHIShader())
+	{
+		setEnabled(false);
+		return false;
+	}
+	const auto* temp = EnsureOwnedTarget(colorName + L"_SssBlurTemp", ETextureFormat::R16G16B16A16_FLOAT, color->GetWidth(), color->GetHeight(),
+		m_SssTempTargetName, ETextureUsage::RenderTarget | ETextureUsage::Sampler, vec4(0.0f));
+	if (!temp)
+	{
+		setEnabled(false);
+		return false;
+	}
+
+	// 조명 패스와 같은 우선순위에 나중에 등록해 조명 → 가로 블러 → 합성 → 포워드 순서를 지킨다.
+	if (m_SssBlurPassID == INVALID_PASS_ID)
+	{
+		RenderPassDesc desc{};
+		desc.name = colorName + L"_SssBlurPass";
+		desc.priority = lighting->GetPriority();
+		desc.loadOperation = ERenderPassLoadOperation::RPLO_Clear;
+		desc.passType = ERenderPassType::PostProcess;
+		desc.acceptedBlendModes = EBlendMode::None;
+		desc.isEnabled = false;
+		m_SssBlurPassID = rpm.RegisterRenderPass(std::move(desc));
+	}
+	if (m_SssBlurPassID != INVALID_PASS_ID && m_SssCompositePassID == INVALID_PASS_ID)
+	{
+		RenderPassDesc desc{};
+		desc.name = colorName + L"_SssCompositePass";
+		desc.priority = lighting->GetPriority();
+		desc.loadOperation = ERenderPassLoadOperation::RPLO_Load;
+		desc.stencilLoadOperation = ERenderPassLoadOperation::RPLO_Load;
+		desc.passType = ERenderPassType::PostProcess;
+		desc.acceptedBlendModes = EBlendMode::None;
+		desc.isEnabled = false;
+		m_SssCompositePassID = rpm.RegisterRenderPass(std::move(desc));
+	}
+	auto* blurPass = m_SssBlurPassID != INVALID_PASS_ID ? rpm.GetRenderPassByID(m_SssBlurPassID) : nullptr;
+	auto* compositePass = m_SssCompositePassID != INVALID_PASS_ID ? rpm.GetRenderPassByID(m_SssCompositePassID) : nullptr;
+	if (!blurPass || !compositePass)
+	{
+		setEnabled(false);
+		return false;
+	}
+
+	RHIPipelineDesc pipelineDesc{};
+	pipelineDesc.pipelineType = EPipelineType::Graphics;
+	pipelineDesc.vertexShader = fullscreenVS->GetRHIShader();
+	pipelineDesc.pixelShader = ps->GetRHIShader();
+	pipelineDesc.colorAttachmentCount = 1;
+	pipelineDesc.colorAttachmentFormats[0] = ETextureFormat::R16G16B16A16_FLOAT;
+	pipelineDesc.depthStencilAttachmentFormat = ETextureFormat::UNKNOWN;
+	pipelineDesc.depthStencilState.depthTestEnable = false;
+	pipelineDesc.depthStencilState.depthWriteEnable = false;
+	pipelineDesc.topology = ETopology::TriangleList;
+	pipelineDesc.cullMode = ECullMode::None;
+	RHIPipeline* blurPipeline = Engine::PipelineManager::Get().GetOrCreatePipeline(pipelineDesc);
+	// 합성 패스는 같은 셰이더로 HdrColor에 더한다.
+	pipelineDesc.colorAttachmentFormats[0] = color->GetFormat();
+	pipelineDesc.blendState.enable = true;
+	pipelineDesc.blendState.srcColor = EBlendFactor::One;
+	pipelineDesc.blendState.dstColor = EBlendFactor::One;
+	pipelineDesc.blendState.colorBlendOp = EBlendOp::Add;
+	pipelineDesc.blendState.srcAlpha = EBlendFactor::Zero;
+	pipelineDesc.blendState.dstAlpha = EBlendFactor::One;
+	pipelineDesc.blendState.alphaBlendOp = EBlendOp::Add;
+	pipelineDesc.blendState.enableColorWriteMask = true;
+	pipelineDesc.blendState.colorWriteMask = EColorChannel::RGB;
+	RHIPipeline* compositePipeline = Engine::PipelineManager::Get().GetOrCreatePipeline(pipelineDesc);
+	if (!blurPipeline || !compositePipeline)
+	{
+		setEnabled(false);
+		return false;
+	}
+
+	blurPass->SetColorAttachments({ m_SssTempTargetName });
+	blurPass->SetLoadOperation(ERenderPassLoadOperation::RPLO_Clear);
+	compositePass->SetColorAttachments({ colorName });
+	blurPass->SetEnabled(true);
+	compositePass->SetEnabled(true);
+
+	static const std::array<vec4, SssSampleCount> kernel = BuildSssKernel();
+	SssBlurParams params;
+	params.Kernel = kernel;
+	params.ProjScale = vec2(sceneCamera.projMatrix[0][0], sceneCamera.projMatrix[1][1]);
+	params.CameraPos = sceneCamera.cameraPosition;
+	params.Width = m_SubsurfaceWidth;
+
+	const std::wstring positionName = passes.LightingInputs[4];
+	const std::wstring shadingName = passes.LightingInputs[5];
+	const auto submit = [&](RenderPassID passID, RHIPipeline* pipeline, const std::wstring& sourceName, const vec2& direction)
+		{
+			SssBlurParams passParams = params;
+			passParams.Direction = direction;
+			renderer.SubmitCustomCommand([this, pipeline, passParams, sourceName, positionName, shadingName](f32, RenderPass*) -> EResult
+				{
+					auto* rhi = Renderer::Get().GetRHI();
+					auto& rtm = RenderTargetManager::Get();
+					const auto* source = rtm.GetRenderTarget(sourceName);
+					const auto* position = rtm.GetRenderTarget(positionName);
+					const auto* shading = rtm.GetRenderTarget(shadingName);
+					SamplerDesc samplerDesc{};
+					samplerDesc.AddressU = samplerDesc.AddressV = samplerDesc.AddressW = ESamplerAddressMode::Clamp;
+					auto* sampler = SamplerManager::Get().GetOrCreateSampler(samplerDesc);
+					const bool succeeded = rhi && sampler && source && source->GetTexture() && position && position->GetTexture() &&
+						shading && shading->GetTexture() &&
+						IsSuccess(rhi->BindPipeline(pipeline)) &&
+						IsSuccess(rhi->BindConstantBuffer(&passParams, sizeof(passParams), 3)) &&
+						IsSuccess(rhi->BindTextureSampler(source->GetTexture(), sampler, MAX_MATERIAL_TEXTURE_SLOTS + 0)) &&
+						IsSuccess(rhi->BindTextureSampler(position->GetTexture(), sampler, MAX_MATERIAL_TEXTURE_SLOTS + 1)) &&
+						IsSuccess(rhi->BindTextureSampler(shading->GetTexture(), sampler, MAX_MATERIAL_TEXTURE_SLOTS + 2)) &&
+						IsSuccess(rhi->Draw(3));
+					if (!succeeded && !m_SssFailureLogged)
+					{
+						ENGINE_LOG_ERROR("Subsurface scattering pass failed.");
+						m_SssFailureLogged = true;
+					}
+					return EResult::Success;
+				}, passID);
+		};
+	submit(m_SssBlurPassID, blurPipeline, sssName, vec2(1.0f, 0.0f));
+	submit(m_SssCompositePassID, compositePipeline, m_SssTempTargetName, vec2(0.0f, 1.0f));
+	return true;
 }
 
 CameraBuffer Engine::DeferredSceneRenderer::PrepareTemporalAA(const CameraBuffer& camera, Engine::Scene* scene, const DeferredScenePassBindings& passes)

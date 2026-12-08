@@ -43,6 +43,11 @@ namespace Client
         {
             m_SceneRenderer.SetOrderIndependentTransparency(enabled);
         }
+        // 화면 공간 서브서피스 산란. 기본은 켬(폭 0.02m)이다. Client에는 프로젝트 설정 항목이 아직 없어 게임 코드가 직접 바꾼다.
+        void SetSubsurfaceScattering(bool enabled, float width)
+        {
+            m_SceneRenderer.SetSubsurfaceScattering(enabled, width);
+        }
         bool UsesDeferredProfile() const { return m_PresentPass != Engine::INVALID_PASS_ID; }
 
     private:

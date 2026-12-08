@@ -537,6 +537,7 @@ void MaterialInterface::ApplyParameterConstants(MaterialConstants& outConstants)
     const MaterialParameter* emissionParam = nullptr;
     const MaterialParameter* emissiveParam = nullptr;
     const MaterialParameter* subsurfaceColorParam = nullptr;
+    const MaterialParameter* subsurfaceStrengthParam = nullptr;
     const MaterialParameter* sheenColorParam = nullptr;
     const MaterialParameter* clearCoatParam = nullptr;
     const MaterialParameter* clearCoatRoughnessParam = nullptr;
@@ -562,6 +563,8 @@ void MaterialInterface::ApplyParameterConstants(MaterialConstants& outConstants)
             outConstants.specularLevel = *reinterpret_cast<const float*>(param.data.data());
         else if (EqualsIgnoreCaseAscii(key, "SubsurfaceColor"))
             subsurfaceColorParam = &param;
+        else if (EqualsIgnoreCaseAscii(key, "SubsurfaceStrength"))
+            subsurfaceStrengthParam = &param;
         else if (EqualsIgnoreCaseAscii(key, "SheenColor"))
             sheenColorParam = &param;
         else if (EqualsIgnoreCaseAscii(key, "ClearCoat"))
@@ -596,7 +599,15 @@ void MaterialInterface::ApplyParameterConstants(MaterialConstants& outConstants)
     };
     switch (GetShadingModel())
     {
-    case EShadingModel::Subsurface: readColor(subsurfaceColorParam, outConstants.shadingParams); break;
+    case EShadingModel::Subsurface:
+    {
+        // 색에 세기를 곱해 RT5 rgb에 담는다. 세기 1이 기존 결과이고, 조명 셰이더는 이 값을 0~4로 제한한다.
+        readColor(subsurfaceColorParam, outConstants.shadingParams);
+        float strength = 1.0f;
+        readFloat(subsurfaceStrengthParam, strength);
+        outConstants.shadingParams *= std::clamp(strength, 0.0f, 4.0f);
+        break;
+    }
     case EShadingModel::Cloth: readColor(sheenColorParam, outConstants.shadingParams); break;
     case EShadingModel::ClearCoat:
         readFloat(clearCoatParam, outConstants.shadingParams.x);
