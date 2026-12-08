@@ -729,13 +729,13 @@ void SceneViewportPanel::DrawCustomViewport()
 	{
 		CapturePickingRequest(imageHovered);
 		HandleTerrainSculpting(imageHovered);
+		DrawSceneContextMenu(imageHovered);
 	}
 }
 
 void SceneViewportPanel::DrawPickingMenu()
 {
 	if (ImGui::BeginMenu(LOCAL_LABEL("Viewport.Picking").c_str()))
-		DrawSceneContextMenu(imageHovered);
 	{
 		if (ImGui::MenuItem(LOCAL_LABEL("Viewport.GPUId").c_str(), nullptr, m_PickingMode == EScenePickingMode::GPUId))
 			m_PickingMode = EScenePickingMode::GPUId;
