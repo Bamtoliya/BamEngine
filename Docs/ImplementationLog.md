@@ -2,6 +2,26 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-08] SSSS 첫 확인에서 나온 문제의 진단과 수정(피부 모델 MA-S11)
+
+사용자 실행 결과를 바탕으로 한 진단 기록이다. 코드 작성자는 빌드·실행을 하지 않았고, 결과는 사용자의 캡처와 관찰이다.
+
+- **증상 1. SssDiffuse가 비어 있고 켬/끔·폭 변화가 없음.** 원인은 오래된 컴파일 결과물이었다. 조명 패스는 `Project://Shader/hlsl/projectLightingPS.hlsl`이 컴파일돼 있으면 엔진 `LightingPS` 대신 이것을 쓰는데, 이 파일은 `lightingPS.hlsl`을 `#include`한다. `ShaderCompiler::IsUpToDate`는 같은 폴더·엔진 폴더의 `.hlsli`만 비교해서 `.hlsl` 인클루드의 변경을 못 봤고, 옛 `projectLightingPS.cso`(출력 1개)가 계속 쓰였다.
+  - **수정:** `IsUpToDate`가 `#include "..."`를 재귀로 따라가 포함된 모든 파일의 수정 시각을 비교한다(`ShaderCompiler.cpp`). 에디터 시작 때 `CompileStaleProjectShaders`가 이를 쓰므로 자동으로 다시 컴파일된다.
+  - **남은 한계:** 에디터 실행 중 핫 리로드(`ShaderHotReloadManager::Update`)는 여전히 `.hlsli`만 의존 파일로 본다. 실행 중 엔진 `lightingPS.hlsl`만 고치면 프로젝트 조명 셰이더가 갱신되지 않는다.
+- **증상 2. 설정을 바꿔도 Game 뷰에 반영되지 않음(Scene 뷰만).** Scene 뷰 그래픽스 메뉴가 Scene 뷰의 `ViewportDeferredPipeline`만 바꾸고, Game 뷰는 자기 파이프라인(기본 켬, 0.02m)을 쓴다. 미해결(설정 공유 방식은 미정).
+- **증상 3. 피부가 하얗고 채도가 없음(톤매핑 전후 색 차이가 큼).** 가설을 순서대로 확인했다.
+  - 감마 이중 적용: 기각. 스왑체인·렌더 타깃은 `UNORM`(sRGB 아님)이고 인코딩은 톤매핑 셰이더의 `pow(1/2.2)` 한 번뿐이다. 톤매핑을 끄면 이 인코딩도 같이 빠져서 "전"이 어둡고 채도가 높아 보이던 것이다(감마 인코딩이 톤매핑에 묶인 구조는 남아 있다).
+  - 알베도 텍스처 문제: 기각. `Map-COL.dds`는 BC7 sRGB로 색 공간이 맞고, `_Diffuse`는 따뜻한 살구색이었다(알베도 평균은 선형 약 0.76/0.61/0.56으로 높은 편).
+  - **원인: 하늘 환경광이 태양보다 훨씬 강하고 푸름.** Sky Light를 꺼도 `lightingPS.hlsl`의 폴백(Sky Atmosphere 반구형 환경광, `SkyZenithColor × max(SkyIntensity, 0.2)`)이 남는다. 태양 1.2~3으로는 부족했고, `IBLIntensity`를 0으로 하자 피부색이 R>G>B의 살구색으로 돌아왔다(이마 화면값 (193,152,139)). D1의 값(태양 3, `IBLIntensity` 0.3 안팎)은 아직 확정하지 않았다.
+- **증상 4. 명암 경계(귀 뒤, 턱선)의 계단 모양 각진 얼룩이 두 겹으로 보임.** 일반 라이팅에서는 없고 Subsurface에서만 나타났다. 진한 층은 그림자 편향의 영향을 받았고 옅은 층은 받지 않았다. 카메라 거리를 바꿔도 사라지지 않아 캐스케이드 블렌딩 가설은 기각했다.
+  - **원인:** Subsurface의 Wrap 확산·투과는 `N·L`이 0 근처나 음수인 면에서도 램버트보다 훨씬 밝은데(예: `N·L` 0.1에서 약 2.7배), 여기에 섀도맵(자기 그림자의 텍셀 계단)과 접촉 그림자(`CalcContactShadow`, 7.5mm 스텝·1mm 판정·최대 40% 차폐)가 그대로 곱해졌다. 램버트에서는 어두워서 가려지던 오류가 드러난 것이다.
+  - **수정 1:** `CalcSubsurfaceLight`에서 확산·투과에 곱하는 그림자를 `lerp(1, shadowFactor, smoothstep(-wrap, wrap, rawNdotL))`로 약화(`wrapShadow`). 좁은 범위(`-wrap ~ 0.1`)는 경계가 남아 `wrap`까지 넓혔다.
+  - **수정 2:** 방향광 접촉 그림자는 Subsurface에서 건너뛴다(`shadingModel != SHADING_MODEL_SUBSURFACE`). 귓구멍·입술 사이 같은 아주 작은 틈의 접촉 그림자가 사라지는 대가가 있다.
+  - **결과:** 사용자 확인으로 계단 얼룩이 사라지고 명암이 부드러운 그라데이션이 됐다(Scene 뷰 캡처). 목 아래 어깨 경계의 약한 계단은 남아 있다(섀도맵 해상도 한계로 추정, 미확인).
+- **SSSS 블러 효과:** Scene 뷰에서 변화는 확인됐으나 매우 작다. 폭은 전역 값이라 재질 크기에 맞출 수 없다. **재질별 번짐 폭**(G-Buffer 빈 채널 확인 후)이 다음 작업이다.
+- **미검증/남은 일:** 수정한 조명 셰이더의 다른 장면(Subsurface가 없는 장면, 클라이언트) 회귀; `IBLIntensity`·태양 세기 기본값 재검토(이 엔진은 환경광이 태양에 비해 강한 편); Game 뷰 설정 공유; 두께 텍스처; 알베도를 곱하기 전 번짐.
+
 ### [2026-12-08] 화면 공간 서브서피스 산란(SSSS) 구현(S1~S3)
 
 - **계획·명세:** [SubsurfaceScatteringPlan.md](SubsurfaceScatteringPlan.md). 평가 씬은 [RenderingBaselineScenes.md](RenderingBaselineScenes.md)의 `MA-S1`·`MA-S9`, 평가 항목 `MA-09`.

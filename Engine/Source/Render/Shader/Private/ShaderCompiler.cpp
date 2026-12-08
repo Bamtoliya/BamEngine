@@ -1,6 +1,8 @@
 ﻿#include "ShaderCompiler.h"
 #include "Logger.h"
 #include "PlatformPath.h"
+#include <fstream>
+#include <unordered_set>
 
 std::filesystem::path ShaderCompiler::FindDxcPath()
 {
@@ -268,6 +270,38 @@ bool ShaderCompiler::IsUpToDate(const std::filesystem::path& hlslPath, const std
     if (hasNewerHeader(dir)) return false;
     const std::filesystem::path engineHlslDir = Engine::PlatformPath::ResolveUri(L"Engine://Shader/hlsl");
     if (!engineHlslDir.empty() && engineHlslDir != dir && hasNewerHeader(engineHlslDir)) return false;
+
+    // #include "x.hlsl"처럼 .hlsli가 아닌 파일(예: 프로젝트 조명 셰이더가 포함하는 lightingPS.hlsl)의 변경도 따라간다.
+    std::vector<std::filesystem::path> pending = { hlslPath };
+    std::unordered_set<std::wstring> visited = { hlslPath.lexically_normal().wstring() };
+    while (!pending.empty())
+    {
+        const std::filesystem::path current = pending.back();
+        pending.pop_back();
+        std::ifstream stream(current);
+        std::string line;
+        while (std::getline(stream, line))
+        {
+            const size_t hash = line.find_first_not_of(" \t");
+            if (hash == std::string::npos || line[hash] != '#') continue;
+            const size_t inc = line.find("include", hash + 1);
+            const size_t open = line.find('"', hash);
+            const size_t close = open == std::string::npos ? open : line.find('"', open + 1);
+            if (inc == std::string::npos || close == std::string::npos || open < inc) continue;
+
+            const std::filesystem::path name = line.substr(open + 1, close - open - 1);
+            for (const std::filesystem::path& base : { current.parent_path(), engineHlslDir })
+            {
+                if (base.empty()) continue;
+                const std::filesystem::path candidate = (base / name).lexically_normal();
+                if (!std::filesystem::is_regular_file(candidate, ec)) continue;
+                const auto includeTime = std::filesystem::last_write_time(candidate, ec);
+                if (!ec && outTime < includeTime) return false;
+                if (visited.insert(candidate.wstring()).second) pending.push_back(candidate);
+                break;
+            }
+        }
+    }
     return true;
 }
 bool ShaderCompiler::ReadCompiledFile(const std::filesystem::path& path, std::vector<uint8>& outBytecode, std::string& outErrorMessage)

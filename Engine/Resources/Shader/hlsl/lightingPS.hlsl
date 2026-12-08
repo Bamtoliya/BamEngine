@@ -796,7 +796,11 @@ float3 CalcSubsurfaceLight(Light light, float3 worldPosition, float3 normal, flo
 		float fresnelScatter = pow(1.0f - ndotv, 4.0f) * 0.25f * saturate(rawNdotL * 0.5f + 0.5f);
 		float3 fresnelTerm = (albedo / PI) * fresnelScatter * (1.0f - metallic);
 
-		scatterDiffuse = (diffuseTerm + transmissionTerm + fresnelTerm) * lightRadiance * shadowFactor;
+		// 등진 면(rawNdotL < 0)은 섀도맵이 자기 그림자로 0을 주므로, Wrap·투과가 만드는 부드러운 감김이 섀도맵의 계단 모양으로 잘린다.
+		// N·L이 wrap(0.5) 아래로 갈수록 그림자를 약화한다. Wrap 확산은 N·L이 작은 양수에서도 램버트보다 훨씬 밝아서(예: N·L 0.1에서 약 2.7배)
+		// 경계 부근의 섀도맵 계단이 그대로 드러나기 때문이다. N·L >= wrap인 정면은 그림자를 그대로 쓴다.
+		const float wrapShadow = lerp(1.0f, shadowFactor, smoothstep(-wrap, wrap, rawNdotL));
+		scatterDiffuse = (diffuseTerm + transmissionTerm + fresnelTerm) * lightRadiance * wrapShadow;
 	}
 
 	if (affectsSpecular && ndotl > 0.0f)
@@ -1139,7 +1143,8 @@ PS_OUTPUT main(PS_INPUT input)
                 if (raytracedChannel.z) rawShadow = min(rawShadow, raytracedShadow.z);
                 if (raytracedChannel.w) rawShadow = min(rawShadow, raytracedShadow.w);
 
-                if (lightType == LIGHT_TYPE_DIRECTIONAL)
+                // Subsurface는 Wrap 확산이 명암 경계 너머까지 밝아서, 스크린 공간 접촉 그림자(7.5mm 스텝, 1mm 판정)가 만드는 계단이 그대로 보인다.
+                if (lightType == LIGHT_TYPE_DIRECTIONAL && shadingModel != SHADING_MODEL_SUBSURFACE)
                 {
                     // 접촉 그림자를 부드럽게 감쇠(최대 40% 차폐)하여 주 그림자와 자연스럽게 합성
                     float contactShadow = CalcContactShadow(worldPosition, normal, normalize(-light.Direction), input.Position.xy);

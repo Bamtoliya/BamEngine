@@ -64,3 +64,13 @@
 - Client: `ClientRenderPipeline::SetSubsurfaceScattering(enabled, width)`. 프로젝트 설정 항목은 아직 없다(OIT와 같다).
 - 재질별 번짐 폭은 만들지 않았다. RT5에 남는 채널이 없고, 재질별 차이는 `SubsurfaceColor`(채널별 번짐 정도)로 낸다.
 - 기준선 씬: `MA-S9`(눈, 생성기 반영, 에디터 씬에는 미반영), 평가 항목 `MA-09`.
+
+## 8. 첫 실행 확인에서 나온 문제와 수정(2026-12-08)
+
+상세 기록은 [ImplementationLog.md](ImplementationLog.md)의 "SSSS 첫 확인에서 나온 문제의 진단과 수정" 항목에 있다.
+
+- 프로젝트 조명 셰이더가 옛 컴파일 결과를 써서 `_SssDiffuse`가 비어 있었다 → `ShaderCompiler::IsUpToDate`가 `#include`한 `.hlsl`까지 비교하도록 수정.
+- Scene 뷰의 설정은 Game 뷰에 전달되지 않는다(뷰마다 별도 파이프라인). 미해결.
+- Subsurface의 Wrap·투과에 섀도맵과 접촉 그림자가 그대로 곱해져 명암 경계에 계단 얼룩이 생겼다 → `wrapShadow`로 그림자를 `N·L`에 따라 약화하고 Subsurface에서는 접촉 그림자를 생략.
+- 피부가 하얗게 보인 것은 환경광(`IBLIntensity`)이 태양보다 훨씬 강했기 때문이다. 톤매핑·감마·알베도는 정상이었다.
+- 다음 작업: 재질별 번짐 폭, Scene/Game 뷰 설정 공유, D1 프리셋 값(태양·`IBLIntensity`) 확정.
