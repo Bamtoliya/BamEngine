@@ -11582,3 +11582,13 @@ DXIL 두 파일과 시작 설정의 키가 존재함을 확인했다. 로컬 Edi
 - 이전 커밋에서 `DrawSceneContextMenu(imageHovered)` 호출이 `DrawCustomViewport`가 아니라 `DrawPickingMenu` 함수 안쪽으로 들어가 있던 것을 원래 위치로 되돌렸다. `DrawPickingMenu`는 피킹 메뉴 본문만 남긴다.
 - 검증 상태: 정적 확인만 했다. 빌드와 씬 뷰 우클릭 메뉴 실동작은 사용자가 확인해야 한다.
 
+### [2026-12-08] 머티리얼 에디터 출력 노드 핀 묶음 접기
+
+- `MaterialEditorCanvas.cpp`에서 출력 노드(`Shader.MaterialOutput`/`Shader.SurfaceOutput`)의 입력 핀을 Vertex·Shading Model·Transmission·Output 묶음으로 나누고, 기본 표면 핀은 항상 보이게 한다. 묶음은 기본적으로 접히며 헤더(숨은 핀 수 표시)를 눌러 펼친다. 접힌 묶음도 연결된 핀은 보여 링크가 끊겨 보이지 않는다.
+- 펼침 상태는 저장하지 않는 화면 상태(`MaterialEditor::m_ExpandedPinGroups`, 키 `노드 ID/묶음 키`)다. 묶음 이름은 `Editor.MaterialEditor.csv`의 `PinGroup*` 키로 추가했다.
+- 검증 상태: 빌드와 실제 노드 화면(묶음 접기·펼치기, 연결된 핀 표시, 노드 크기 변화)은 미검증이다.
+
+### [2026-12-08] 콘텐츠 브라우저 접힌 시퀀스 카드 배지
+
+- `ContentBrowserGridItem.cpp`에서 접힌 시퀀스 대표 카드(`IsCollapsedSequence`)의 우상단에 레이어 아이콘 배지를 그린다. 배지는 썸네일 폭에 맞춰 위치하며 강조색을 쓴다.
+- 검증 상태: 빌드와 화면 확인은 미검증이다. 썸네일 크기를 바꿨을 때 배지 위치와 다른 우상단 표시와의 겹침을 확인해야 한다.

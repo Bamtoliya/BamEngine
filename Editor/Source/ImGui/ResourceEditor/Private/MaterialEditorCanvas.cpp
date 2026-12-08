@@ -65,6 +65,18 @@ const std::vector<const char*>* MaterialEditor::GetEnumPinLabelKeys(const std::s
 	return nullptr;
 }
 
+// 출력 노드 입력 핀의 접이식 묶음(로캘 키). nullptr은 항상 보이는 기본 표면 핀이다.
+static const char* PinGroupKey(const std::string& type, const std::string& pin)
+{
+	if (type != "Shader.MaterialOutput" && type != "Shader.SurfaceOutput") return nullptr;
+	if (pin == "worldPositionOffset" || pin == "customUV0" || pin == "customUV1") return "MaterialEditor.PinGroupVertex";
+	if (pin == "subsurfaceColor" || pin == "clearCoat" || pin == "clearCoatRoughness" || pin == "sheenColor" ||
+		pin == "anisotropy" || pin == "anisotropyDirection") return "MaterialEditor.PinGroupShadingModel";
+	if (pin == "ior" || pin == "thickness" || pin == "absorptionColor") return "MaterialEditor.PinGroupTransmission";
+	if (pin == "active" || pin == "target") return "MaterialEditor.PinGroupOutput";
+	return nullptr;
+}
+
 bool MaterialEditor::UsesDefaultUV(const std::string& type, const std::string& pin)
 {
 	if (type == "Shader.TextureSample") return pin == "uv";
@@ -515,8 +527,52 @@ void MaterialEditor::DrawNode(const Engine::GraphNode& node)
 	if (maxInputWidth > 0.0f)
 	{
 		ImGui::BeginGroup();
+		// 기본 핀을 먼저, 이어서 묶음별로 그린다. 접힌 묶음은 연결된 핀만 보여 링크가 끊기지 않게 한다.
+		std::vector<std::pair<const char*, std::vector<const Engine::GraphPin*>>> sections{ { nullptr, {} } };
 		for (const auto* pin : inputs)
 		{
+			const char* group = PinGroupKey(node.Type, pin->Key);
+			auto it = std::find_if(sections.begin(), sections.end(), [&](const auto& s) { return s.first == group; });
+			if (it == sections.end()) it = sections.insert(sections.end(), { group, {} });
+			it->second.push_back(pin);
+		}
+		for (const auto& [group, sectionPins] : sections)
+		for (const auto* pin : sectionPins)
+		{
+			if (group)
+			{
+				const std::string stateKey = std::to_string(node.Id) + "/" + group;
+				const bool expanded = m_ExpandedPinGroups.contains(stateKey);
+				if (pin == sectionPins.front())
+				{
+					const auto hidden = std::count_if(sectionPins.begin(), sectionPins.end(), [&](const auto* p) { return !isConnected(*p); });
+					const std::string header = LOCAL(group) + " (" + std::to_string(hidden) + ")";
+					// 노드 폭 전체를 채우는 한 줄 헤더(트리 노드 모양).
+					ImGui::PushID(group);
+					const ImVec2 min = ImGui::GetCursorScreenPos();
+					const float height = ImGui::GetTextLineHeightWithSpacing();
+					if (ImGui::InvisibleButton("##PinGroup", ImVec2(targetWidth, height)))
+					{
+						if (expanded) m_ExpandedPinGroups.erase(stateKey);
+						else m_ExpandedPinGroups.insert(stateKey);
+					}
+					auto* drawList = ImGui::GetWindowDrawList();
+					const ImVec2 max(min.x + targetWidth, min.y + height);
+					drawList->AddRectFilled(min, max, ImGui::GetColorU32(ImGui::IsItemHovered() ? ImGuiCol_HeaderHovered : ImGuiCol_Header), 3.0f);
+					const float arrow = ImGui::GetTextLineHeight() * 0.3f;
+					const ImVec2 center(min.x + 10.0f, (min.y + max.y) * 0.5f);
+					const ImU32 textColor = ImGui::GetColorU32(ImGuiCol_Text);
+					if (expanded)
+						drawList->AddTriangleFilled(ImVec2(center.x - arrow, center.y - arrow * 0.5f), ImVec2(center.x + arrow, center.y - arrow * 0.5f),
+							ImVec2(center.x, center.y + arrow), textColor);
+					else
+						drawList->AddTriangleFilled(ImVec2(center.x - arrow * 0.5f, center.y - arrow), ImVec2(center.x + arrow, center.y),
+							ImVec2(center.x - arrow * 0.5f, center.y + arrow), textColor);
+					drawList->AddText(ImVec2(min.x + 22.0f, min.y + (height - ImGui::GetTextLineHeight()) * 0.5f), textColor, header.c_str());
+					ImGui::PopID();
+				}
+				if (!expanded && !isConnected(*pin)) continue;
+			}
 			const auto pinText = localization.GetTextForDisplay(pin->DisplayName);
 			const char* label = pin->DisplayName.empty() ? pin->Key.c_str() : pinText.c_str();
 			ImGui::TextUnformatted(label);

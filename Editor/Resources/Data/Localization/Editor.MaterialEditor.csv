@@ -206,3 +206,7 @@ MaterialEditor,ShadingProject,Project Model {},프로젝트 모델 {}
 MaterialEditor,TransformWorldToView,World → View,월드 → 뷰
 MaterialEditor,TransformViewToWorld,View → World,뷰 → 월드
 MaterialEditor,PostProcessNeedsPass,Post Process domain materials must use the Post Process pass (and only they can).,후처리 도메인 머티리얼은 후처리 패스를 써야 하며 후처리 패스는 후처리 도메인만 쓸 수 있습니다.
+MaterialEditor,PinGroupVertex,Vertex,정점
+MaterialEditor,PinGroupShadingModel,Shading Model,셰이딩 모델
+MaterialEditor,PinGroupTransmission,Transmission,투과
+MaterialEditor,PinGroupOutput,Output,출력

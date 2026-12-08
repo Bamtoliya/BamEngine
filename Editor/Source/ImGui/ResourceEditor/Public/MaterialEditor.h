@@ -353,6 +353,8 @@ private:
 	Engine::GraphPinReference m_ContextPin;
 	Engine::GraphLinkId m_ContextLinkId = 0;
 	Engine::GraphNodeId m_TexturePickerNode = 0;
+	// 출력 노드의 핀 묶음 펼침 상태("노드 ID/묶음 키"). 저장하지 않는 화면 상태이고, 없으면 접힌 상태다.
+	std::unordered_set<std::string> m_ExpandedPinGroups;
 	bool m_OpenTexturePicker = false;
 	// 노드 안 enum 핀 목록. 노드 안에서 연 팝업은 캔버스 좌표로 떠서 위치가 어긋나므로 Suspend 구간에서 화면 좌표로 연다.
 	Engine::GraphPinReference m_EnumPin;
