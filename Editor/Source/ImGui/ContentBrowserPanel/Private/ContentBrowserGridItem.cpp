@@ -626,6 +626,19 @@ void ContentBrowserGridItem::DrawThumbnail(const std::filesystem::directory_entr
 			ImGui::GetColorU32(ImVec4(0.95f, 0.78f, 0.25f, 1.0f)));
 	}
 
+	// 접힌 시퀀스 대표 카드인 경우 우상단에 시퀀스(스택) 배지 표시
+	if (ctx.IsCollapsedSequence)
+	{
+		const ImVec2 seqIconSize = ImGui::CalcTextSize(ICON_FA_LAYER_GROUP);
+		const float badgePadding = (std::max)(3.0f, ImGui::GetFontSize() * 0.2f);
+		const float badgeSide = (std::max)(seqIconSize.x, seqIconSize.y) + badgePadding * 2.0f;
+		const ImVec2 seqBadgeMin(cursorPos.x + thumbnailSize - badgeSide - 3.0f, cursorPos.y + 3.0f);
+		const ImVec2 seqBadgeMax(seqBadgeMin.x + badgeSide, seqBadgeMin.y + badgeSide);
+		drawList->AddRectFilled(seqBadgeMin, seqBadgeMax, ImGui::GetColorU32(ImVec4(0.10f, 0.10f, 0.10f, 0.82f)), 4.0f);
+		EditorUI::DrawCenteredGlyph(drawList, seqBadgeMin, seqBadgeMax, ICON_FA_LAYER_GROUP,
+			ImGui::GetColorU32(visual.AccentColor));
+	}
+
 	if (ctx.Splitter) ctx.Splitter->SetCurrentChannel(drawList, 0);
 }
 void ContentBrowserGridItem::ContextMenu(ContentBrowserPanel& browser, ImGuiSelectionUserData itemId,
