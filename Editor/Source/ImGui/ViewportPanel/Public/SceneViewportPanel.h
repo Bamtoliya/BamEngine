@@ -120,6 +120,8 @@ protected:
 	// 데칼·프로브 GI 볼륨은 자기 표면이 없어 메시 피킹으로 고를 수 없으므로 상자 중심에 아이콘을 두고 그 아이콘으로 고른다.
 	void DrawVolumeOverlay();
 	void DrawSelectionLocked();
+	// 우클릭(이동 없이 뗄 때)으로 마우스 위치에 여는 컨텍스트 메뉴. 우클릭 드래그는 카메라 조작이므로 메뉴를 열지 않는다.
+	void DrawSceneContextMenu(bool imageHovered);
 #pragma endregion
 
 #pragma region Resolution & Aspect
@@ -192,6 +194,8 @@ private:
 	std::vector<Engine::SplinePoint> m_SplinePointExpected;
 	bool m_SplinePointWasUsing = false;
 	bool m_NavMeshLandingEdited = false;
+	bool m_ContextMenuArmed = false;
+	vec2 m_ContextMenuPressPos{};
 	bool m_SplinePointBlockUntilRelease = false;
 
 	static constexpr size_t MaxSplinePreviewSegments = 256;

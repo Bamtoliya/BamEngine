@@ -43,6 +43,8 @@ public:
 	EPanelMenuCategory GetPanelMenuCategory() const override { return EPanelMenuCategory::SceneEditing; }
 	virtual EShortcutContext GetShortcutContext() const override { return EShortcutContext::Hierarchy; }
 	static bool DeleteSelectedEntities(class Engine::Scene* scene);
+	// 계층 패널과 씬 뷰 컨텍스트 메뉴가 함께 쓰는 엔티티 생성 메뉴. 생성은 실행 취소 이력에 기록한다.
+	static void DrawCreationMenu(class Engine::Scene* scene, const std::function<void(class Engine::Entity*)>& onCreated, const std::function<void()>& onFailed);
 	void TriggerSelectedEntityRename();
 #pragma endregion	
 	

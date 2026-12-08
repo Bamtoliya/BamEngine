@@ -57,6 +57,8 @@
 #include "ImGuiManager.h"
 #include "ContentBrowserDragPayload.h"
 #include "RaytracedShadowModeUI.h"
+#include "HierarchyPanel.h"
+#include "EntityClipboard.h"
 #include "AmbientOcclusionModeUI.h"
 #include "AntiAliasingModeUI.h"
 #include "RHI.h"
@@ -733,9 +735,71 @@ void SceneViewportPanel::DrawCustomViewport()
 void SceneViewportPanel::DrawPickingMenu()
 {
 	if (ImGui::BeginMenu(LOCAL_LABEL("Viewport.Picking").c_str()))
+		DrawSceneContextMenu(imageHovered);
 	{
 		if (ImGui::MenuItem(LOCAL_LABEL("Viewport.GPUId").c_str(), nullptr, m_PickingMode == EScenePickingMode::GPUId))
 			m_PickingMode = EScenePickingMode::GPUId;
+void SceneViewportPanel::DrawSceneContextMenu(bool imageHovered)
+{
+	static constexpr const char* PopupId = "##SceneViewportContext";
+	static constexpr float ClickTolerance = 4.0f;
+
+	auto& input = InputManager::Get();
+	const bool blocked = input.IsAltPressed() || ImGuizmo::IsUsing() || ImGuizmo::IsOver() || ImViewGuizmo::IsOver() ||
+		ImViewGuizmo::IsUsing();
+	if (imageHovered && !blocked && input.IsMouseButtonDown(EMouseButton::Right))
+	{
+		m_ContextMenuArmed = true;
+		m_ContextMenuPressPos = input.GetScreenMousePosition();
+	}
+
+	if (m_ContextMenuArmed && input.IsMouseButtonUp(EMouseButton::Right))
+	{
+		m_ContextMenuArmed = false;
+		if (imageHovered && !blocked && glm::distance(m_ContextMenuPressPos, input.GetScreenMousePosition()) <= ClickTolerance)
+			ImGui::OpenPopup(PopupId);
+	}
+
+	if (!ImGui::BeginPopup(PopupId))
+		return;
+
+	auto* scene = SceneManager::Get().GetCurrentScene();
+	auto& selection = SelectionManager::Get();
+	const bool editing = scene && PIEManager::Get().IsEditing();
+	const bool hasSelection = editing && !selection.GetSelectedEntities().empty();
+	auto& shortcuts = ShortcutManager::Get();
+
+	if (ImGui::BeginMenu((ICON_FA_PLUS " " + LOCAL_LABEL("Hierarchy.AddEntityTooltip")).c_str(), editing))
+	{
+		HierarchyPanel::DrawCreationMenu(scene, nullptr, [] {
+			NotificationManager::Get().AddNotification(LOCAL("Hierarchy.Title"), LOCAL("Hierarchy.EditFailed"), ELogLevel::Error, 3.0f);
+		});
+		ImGui::EndMenu();
+	}
+	ImGui::Separator();
+
+	if (ImGui::MenuItem((ICON_FA_CROSSHAIRS " " + LOCAL_LABEL("Hierarchy.FocusSelected")).c_str(),
+		shortcuts.GetShortcutHint("Viewport.Focus"), false, hasSelection))
+		FocusSelectedEntity();
+	ImGui::Separator();
+
+	if (ImGui::MenuItem((ICON_FA_COPY " " + LOCAL_LABEL("EditorCommon.Copy")).c_str(), shortcuts.GetShortcutHint("Edit.Copy"), false, hasSelection))
+		EntityClipboard::CopySelected(scene);
+	if (ImGui::MenuItem((ICON_FA_CLONE " " + LOCAL_LABEL("Hierarchy.Duplicate")).c_str(), shortcuts.GetShortcutHint("Edit.Duplicate"), false, hasSelection) &&
+		EntityClipboard::CopySelected(scene))
+		EntityClipboard::Paste(scene, nullptr);
+	if (ImGui::MenuItem((ICON_FA_PASTE " " + LOCAL_LABEL("EditorCommon.Paste")).c_str(), shortcuts.GetShortcutHint("Edit.Paste"), false,
+		editing && EntityClipboard::HasData()))
+		EntityClipboard::Paste(scene, nullptr);
+	ImGui::Separator();
+
+	if (ImGui::MenuItem((ICON_FA_TRASH " " + LOCAL_LABEL("EditorCommon.Delete")).c_str(), shortcuts.GetShortcutHint("Edit.Delete"), false,
+		hasSelection && !selection.IsPrimarySelectionLocked()))
+		HierarchyPanel::DeleteSelectedEntities(scene);
+
+	ImGui::EndPopup();
+}
+
 		if (ImGui::MenuItem(LOCAL_LABEL("Viewport.RayBounds").c_str(), nullptr,
 			m_PickingMode == EScenePickingMode::RayBounds))
 			m_PickingMode = EScenePickingMode::RayBounds;

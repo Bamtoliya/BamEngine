@@ -328,23 +328,30 @@ void HierarchyPanel::DrawSceneTitle(Scene* scene)
 
 void HierarchyPanel::DrawEntityCreationMenu(Scene* scene)
 {
+	DrawCreationMenu(scene, [this](Entity* entity) { m_RevealEntity = entity->GetEntityHandle(); },
+		[this] { m_HierarchyMessage = "Hierarchy.EditFailed"; });
+}
+
+void HierarchyPanel::DrawCreationMenu(Scene* scene, const std::function<void(Entity*)>& onCreated, const std::function<void()>& onFailed)
+{
 	if (!scene) return;
 
-	auto safeCreate = [this, scene](auto&& func)
+	auto safeCreate = [&](auto&& func)
 	{
+		auto& history = Application::Get().GetEditHistory();
+		auto before = history.Enabled() ? SceneEditSnapshot::Capture(*scene) : SceneEditSnapshot{};
 		try
 		{
 			Entity* entity = func();
-			if (entity)
-			{
-				SelectionManager::Get().SetSelectedEntity(entity);
-				m_RevealEntity = entity->GetEntityHandle();
-			}
+			if (!entity) return;
+			if (before) history.Record(std::move(before), SceneEditSnapshot::Capture(*scene), "History.Command.CreateEntity");
+			SelectionManager::Get().SetSelectedEntity(entity);
+			if (onCreated) onCreated(entity);
 		}
 		catch (const std::exception& error)
 		{
 			EDITOR_LOG_ERROR("Entity creation failed: {}", error.what());
-			m_HierarchyMessage = "Hierarchy.EditFailed";
+			if (onFailed) onFailed();
 		}
 	};
 
