@@ -155,6 +155,7 @@ void ThumbnailRenderer::RefreshStudioLights()
 			light->Intensity = intensities[i];
 	}
 
+	PreviewViewportWidget::ApplyStudioAmbient(registry, EditorSettingsService::Get().GetPreferences().PreviewAmbientIntensity);
 	Engine::LightSystem::UpdateLights(registry);
 }
 

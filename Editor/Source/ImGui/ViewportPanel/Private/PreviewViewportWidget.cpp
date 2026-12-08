@@ -216,8 +216,9 @@ void PreviewViewportWidget::CreateDefaultStudioLights(entt::registry& registry, 
 	outLights[2] = createDirLight(Engine::vec3(45.0f, 20.0f, 0.0f), Engine::vec3(0.95f, 0.98f, 1.0f), intensities[2], true);
 }
 
-void PreviewViewportWidget::CreateDefaultStudioEnvironment(entt::registry& registry)
+entt::entity PreviewViewportWidget::CreateDefaultStudioEnvironment(entt::registry& registry)
 {
+	entt::entity skyDome = entt::null;
 	const auto skyEntity = registry.create();
 	auto& flag = registry.emplace<Engine::FlagComponent>(skyEntity);
 	flag.flags = Engine::EEntityFlag::Active | Engine::EEntityFlag::Visible;
@@ -234,6 +235,7 @@ void PreviewViewportWidget::CreateDefaultStudioEnvironment(entt::registry& regis
 	if (sphereMesh.IsValid() && skyMat.IsValid())
 	{
 		const auto skyDomeEntity = registry.create();
+		skyDome = skyDomeEntity;
 		auto& domeTrans = registry.emplace<Engine::TransformComponent>(skyDomeEntity);
 		domeTrans.scale = Engine::vec3(500.0f);
 		registry.emplace<Engine::WorldTransformComponent>(skyDomeEntity);
@@ -244,6 +246,13 @@ void PreviewViewportWidget::CreateDefaultStudioEnvironment(entt::registry& regis
 		domeMesh.materialHandle = skyMat;
 		domeMesh.castShadow = false;
 	}
+	return skyDome;
+}
+
+void PreviewViewportWidget::ApplyStudioAmbient(entt::registry& registry, float ambientIntensity)
+{
+	for (auto [entity, sky] : registry.view<Engine::SkyAtmosphereComponent>().each())
+		sky.IBLIntensity = ambientIntensity;
 }
 
 void PreviewViewportWidget::SetupDefaultStudioLighting()
@@ -251,8 +260,10 @@ void PreviewViewportWidget::SetupDefaultStudioLighting()
 	if (!m_PreviewScene) return;
 
 	auto& reg = m_PreviewScene->GetRegistry();
+	// Initialize()가 이미 구축한다. 다시 만들면 조명·하늘이 두 벌이 되고 추적하는 핸들은 나중 것만 남는다.
+	if (reg.valid(m_StudioLights[0])) return;
 	CreateDefaultStudioLights(reg, m_StudioLights);
-	CreateDefaultStudioEnvironment(reg);
+	m_SkyDomeEntity = CreateDefaultStudioEnvironment(reg);
 
 	Engine::TransformSystem::UpdateHierarchy(reg);
 	Engine::LightSystem::UpdateLights(reg);
@@ -478,7 +489,13 @@ void PreviewViewportWidget::BeginFrame(Engine::f32 dt)
 		}
 	}
 
-	// 5. 씬 변환 계층과 조명 GPU 버퍼 갱신
+	// 5. 배경(하늘 돔 표시·단색 배경)과 씬 변환 계층, 조명 GPU 버퍼 갱신
+	const bool darkRoom = m_Backdrop == EPreviewBackdrop::DarkRoom;
+	// 제출 루프는 Visible 플래그를 보지 않고 컴포넌트 Enable 상태만 확인하므로 돔의 메시 렌더러를 끈다.
+	if (reg.valid(m_SkyDomeEntity) && reg.all_of<Engine::StaticMeshRendererComponent>(m_SkyDomeEntity))
+		Engine::detail::SetComponentEnabled<Engine::StaticMeshRendererComponent>(reg, m_SkyDomeEntity, m_Backdrop == EPreviewBackdrop::Sky);
+	if (m_Backdrop != EPreviewBackdrop::Sky)
+		m_Pipeline.SetClearColor(darkRoom ? Engine::vec4(0.0f, 0.0f, 0.0f, 1.0f) : m_BackdropColor);
 	Engine::TransformSystem::UpdateHierarchy(reg);
 
 	const auto& saved = EditorSettingsService::Get().GetPreferences().PreviewLightIntensity;
@@ -486,8 +503,10 @@ void PreviewViewportWidget::BeginFrame(Engine::f32 dt)
 	for (std::size_t i = 0; i < m_StudioLights.size(); ++i)
 	{
 		if (auto* light = Engine::TryGetEnabledComponent<Engine::LightComponent>(reg, m_StudioLights[i]))
-			light->Intensity = intensities[i] * m_StudioLightMultiplier;
+			light->Intensity = intensities[i] * (darkRoom ? 0.0f : m_StudioLightMultiplier);
 	}
+	ApplyStudioAmbient(reg, darkRoom ? 0.0f : m_PreviewLightDraft ? m_PreviewAmbientDraft :
+		EditorSettingsService::Get().GetPreferences().PreviewAmbientIntensity);
 
 	Engine::LightSystem::UpdateLights(reg);
 }
@@ -776,6 +795,11 @@ void PreviewViewportWidget::DrawOverlayToolbar()
 	DrawRenderTargetPopup();
 	ImGui::SameLine();
 	DrawPreviewLightingPopup();
+	if (m_ShowBackdropControls)
+	{
+		ImGui::SameLine();
+		DrawBackdropPopup();
+	}
 
 	auto options = MakeOverlayButtonOptions();
 	options.Active = m_ShowGrid;
@@ -901,7 +925,10 @@ void PreviewViewportWidget::DrawPreviewLightingPopup()
 	}
 
 	if (!m_PreviewLightDraft)
+	{
 		m_PreviewLightDraft = settings.GetPreferences().PreviewLightIntensity;
+		m_PreviewAmbientDraft = settings.GetPreferences().PreviewAmbientIntensity;
+	}
 	auto& draft = *m_PreviewLightDraft;
 	constexpr const char* keys[] = {
 		"Settings.PreviewKeyLight", "Settings.PreviewFillLight", "Settings.PreviewRimLight"
@@ -919,22 +946,29 @@ void PreviewViewportWidget::DrawPreviewLightingPopup()
 			ImGui::SliderFloat(("##PreviewLight" + std::to_string(i)).c_str(), &draft[i],
 				0.0f, EditorPreferences::MaxPreviewLightIntensity, "%.2f");
 		}
+		EditorUI::PropertyRow("Settings.PreviewAmbientLight");
+		ImGui::SetNextItemWidth(-FLT_MIN);
+		ImGui::SliderFloat("##PreviewAmbient", &m_PreviewAmbientDraft, 0.0f, EditorPreferences::MaxPreviewAmbientIntensity, "%.2f");
 		EditorUI::EndSettingsTable();
 	}
 
 	if (EditorUI::TextButton("ResetPreviewLighting", "Settings.Btn.ResetDefaults"))
+	{
 		draft = EditorPreferences{}.PreviewLightIntensity;
+		m_PreviewAmbientDraft = EditorPreferences{}.PreviewAmbientIntensity;
+	}
 
 	ImGui::Separator();
 	ImGui::TextUnformatted(LOCAL_CSTR("PreviewViewport.LightingApplyScope"));
 
 	const EditorUI::DialogAction actions[] = {
-		{ "EditorCommon.Cancel" }, { "EditorCommon.Apply", draft != settings.GetPreferences().PreviewLightIntensity }
+		{ "EditorCommon.Cancel" }, { "EditorCommon.Apply", draft != settings.GetPreferences().PreviewLightIntensity ||
+			m_PreviewAmbientDraft != settings.GetPreferences().PreviewAmbientIntensity }
 	};
 	const int action = EditorUI::DialogButtonBar("LightingActions", actions, IM_ARRAYSIZE(actions));
 	if (action == 1)
 	{
-		const auto result = settings.SetPreviewLightIntensity(draft);
+		const auto result = settings.SetPreviewLighting(draft, m_PreviewAmbientDraft);
 		ImGuiManager::Get().NotifySettingsChange(result);
 		if (result.Applied)
 			ImGui::CloseCurrentPopup();
@@ -946,6 +980,43 @@ void PreviewViewportWidget::DrawPreviewLightingPopup()
 
 	if (!ImGui::IsPopupOpen(popupId))
 		m_PreviewLightDraft.reset();
+}
+
+void PreviewViewportWidget::DrawBackdropPopup()
+{
+	constexpr const char* popupId = "##PreviewBackdropPopup";
+	auto options = MakeOverlayButtonOptions();
+	options.Active = m_Backdrop != EPreviewBackdrop::Sky;
+	if (EditorUI::IconButton("PreviewBackdrop", ICON_FA_MOON, "PreviewViewport.Backdrop", options))
+		ImGui::OpenPopup(popupId);
+
+	if (!ImGui::BeginPopup(popupId)) return;
+	struct BackdropItem { EPreviewBackdrop Mode; const char* Key; };
+	constexpr BackdropItem items[] = {
+		{ EPreviewBackdrop::Sky, "PreviewViewport.BackdropSky" },
+		{ EPreviewBackdrop::SolidColor, "PreviewViewport.BackdropSolid" },
+		{ EPreviewBackdrop::DarkRoom, "PreviewViewport.BackdropDarkRoom" },
+	};
+	for (const auto& item : items)
+	{
+		if (ImGui::RadioButton(LOCAL_LABEL(item.Key).c_str(), m_Backdrop == item.Mode))
+			m_Backdrop = item.Mode;
+	}
+
+	if (m_Backdrop == EPreviewBackdrop::SolidColor)
+	{
+		ImGui::Separator();
+		ImGui::TextUnformatted(LOCAL_CSTR("PreviewViewport.BackdropColor"));
+		ImGui::SetNextItemWidth(ImGui::GetFontSize() * 12.0f);
+		ImGui::ColorEdit3("##PreviewBackdropColor", &m_BackdropColor.x);
+		m_BackdropColor.w = 1.0f;
+	}
+	else if (m_Backdrop == EPreviewBackdrop::DarkRoom)
+	{
+		ImGui::Separator();
+		ImGui::TextDisabled("%s", LOCAL_CSTR("PreviewViewport.BackdropDarkRoomHint"));
+	}
+	ImGui::EndPopup();
 }
 
 void PreviewViewportWidget::DrawBoneOverlayPopup()

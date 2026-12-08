@@ -1026,15 +1026,17 @@ EditorSettingsChangeResult EditorSettingsService::SetEditorPreferences(const Edi
     return ApplyAndSavePreferences(preferences);
 }
 
-EditorSettingsChangeResult EditorSettingsService::SetPreviewLightIntensity(const std::array<float, 3>& intensities)
+EditorSettingsChangeResult EditorSettingsService::SetPreviewLighting(const std::array<float, 3>& intensities, float ambientIntensity)
 {
     EditorPreferences candidate = m_EditorPreferences;
     candidate.PreviewLightIntensity = intensities;
+    candidate.PreviewAmbientIntensity = ambientIntensity;
 
     if (!candidate.HasValidValues())
         return {};
 
     m_EditorPreferences.PreviewLightIntensity = intensities;
+    m_EditorPreferences.PreviewAmbientIntensity = ambientIntensity;
     return { true, SavePreferences() };
 }
 

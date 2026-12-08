@@ -130,7 +130,7 @@ AnimationTimelinePanel::AnimationTimelinePanel()
 	// 엔진 표준 뷰포트 위젯 초기화 (그리드, 스튜디오 조명, 카메라 컨트롤러 내장)
 	m_PreviewWidget.Initialize(L"TimelinePreview", 512, 512, true);
 	m_PreviewWidget.SetHostPoseControl(true);
-	m_PreviewWidget.SetupDefaultStudioLighting();
+	m_PreviewWidget.SetBackdropControlsVisible(true);
 	m_PreviewWidget.FocusTarget(vec3(0.0f, 0.9f, 0.0f), 3.2f);
 
 	// 기본 다중 트랙 프리셋 구성 (FX 트랙 1개 + 카메라 샷 트랙 1개)

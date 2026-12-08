@@ -86,7 +86,7 @@ ParticleEditorPanel::ParticleEditorPanel()
 	m_Name = L"Particle Editor";
 	m_DisplayNameKey = "ResourceEditor.ParticleTitle";
 	m_PreviewWidget.Initialize(L"ParticleEditorPreview", 512, 512, true);
-	m_PreviewWidget.SetupDefaultStudioLighting();
+	m_PreviewWidget.SetBackdropControlsVisible(true);
 	m_PreviewWidget.FocusTarget(Engine::vec3(0.0f, 1.0f, 0.0f), 4.5f);
 
 	// 파티클의 emissive / HDR 발광 효과를 위해 Bloom 활성화

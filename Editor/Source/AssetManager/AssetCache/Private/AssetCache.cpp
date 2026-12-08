@@ -9,6 +9,7 @@
 #include "AssetManager.h"
 #include "RHITexture.h"
 #include "ThumbnailRenderer.h"
+#include "EditorSettingsService.h"
 #include "AssetWorkerHost.h"
 #include "ResourceManager.h"
 #include "MaterialInterface.h"
@@ -37,6 +38,26 @@ namespace
     {
         return filename.ends_with(".bamprefab") || filename.ends_with(".prefab") ||
             filename.ends_with(".bamprefab.json") || filename.ends_with(".prefab.json");
+    }
+
+    // 조명·환경광이 결과 색에 반영되는 3D 썸네일인지 판정한다(텍스처·스프라이트는 제외).
+    bool UsesPreviewLook(std::string_view filename)
+    {
+        return filename.find(".bammodel") != std::string_view::npos || filename.find(".bammesh") != std::string_view::npos ||
+            filename.find(".bammat") != std::string_view::npos || filename.find(".mat") != std::string_view::npos ||
+            filename.find("prefab") != std::string_view::npos || filename.ends_with(".fbx") || filename.ends_with(".obj") ||
+            filename.ends_with(".gltf") || filename.ends_with(".glb");
+    }
+
+    // 프리뷰 룩(조명·환경광) 설정을 캐시 키에 넣을 문자열로 만든다. 값이 바뀌면 썸네일이 다시 생성된다.
+    std::string PreviewLookSeed()
+    {
+        if (!Editor::EditorSettingsService::IsCreated()) return {};
+        const auto& preferences = Editor::EditorSettingsService::Get().GetPreferences();
+        std::string seed = "_L";
+        for (const float intensity : preferences.PreviewLightIntensity)
+            seed += std::to_string(std::lround(intensity * 1000.0f)) + ",";
+        return seed + std::to_string(std::lround(preferences.PreviewAmbientIntensity * 1000.0f));
     }
 
     std::string ThumbnailCacheKey(const filesystem::path& path)
@@ -709,7 +730,8 @@ std::filesystem::path AssetCache::CalculateDiskCachePath(const std::filesystem::
 
     // 고유 캐시 키 문자열: 상대경로 + 파일크기 + 수정시각 + 포맷버전
     const std::string seed = Engine::Unicode::WideToUtf8(relPath.generic_wstring()) + "_" +
-        std::to_string(fileSize) + "_" + std::to_string(timePoint) + cacheVersion;
+        std::to_string(fileSize) + "_" + std::to_string(timePoint) + cacheVersion +
+        (UsesPreviewLook(filename) ? PreviewLookSeed() : std::string{});
 
     // 64비트 FNV-1a 해시 생성
     uint64_t hash = 14695981039346656037ull;

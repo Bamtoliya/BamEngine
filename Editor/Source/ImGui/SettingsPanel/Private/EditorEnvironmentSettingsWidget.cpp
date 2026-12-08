@@ -67,6 +67,7 @@ void EditorEnvironmentSettingsWidget::ReloadDraft(const EditorPreferences& prefe
     m_DraftCameraNearPlane = preferences.CameraNearPlane;
     m_DraftCameraFarPlane = preferences.CameraFarPlane;
     m_DraftPreviewLightIntensity = preferences.PreviewLightIntensity;
+    m_DraftPreviewAmbientIntensity = preferences.PreviewAmbientIntensity;
     m_EditorDirty = false;
     m_PreviewLightingDirty = false;
 }
@@ -81,6 +82,7 @@ void EditorEnvironmentSettingsWidget::ResetToDefaults(const EditorPreferences& d
     m_DraftCameraNearPlane = defaults.CameraNearPlane;
     m_DraftCameraFarPlane = defaults.CameraFarPlane;
     m_DraftPreviewLightIntensity = defaults.PreviewLightIntensity;
+    m_DraftPreviewAmbientIntensity = defaults.PreviewAmbientIntensity;
     m_EditorDirty = true;
     m_PreviewLightingDirty = true;
 }
@@ -96,7 +98,10 @@ void EditorEnvironmentSettingsWidget::WriteDraft(EditorPreferences& candidate) c
     candidate.GizmoSnapScale = m_DraftGizmoSnapScale;
 
     if (m_PreviewLightingDirty)
+    {
         candidate.PreviewLightIntensity = m_DraftPreviewLightIntensity;
+        candidate.PreviewAmbientIntensity = m_DraftPreviewAmbientIntensity;
+    }
 }
 
 void EditorEnvironmentSettingsWidget::FinishApply(bool applied)
@@ -209,7 +214,10 @@ void EditorEnvironmentSettingsWidget::Draw()
         };
 
         if (!m_PreviewLightingDirty)
+        {
             m_DraftPreviewLightIntensity = EditorSettingsService::Get().GetPreferences().PreviewLightIntensity;
+            m_DraftPreviewAmbientIntensity = EditorSettingsService::Get().GetPreferences().PreviewAmbientIntensity;
+        }
 
         if (EditorUI::BeginPropertyTable("##PreviewLightingTable"))
         {
@@ -224,6 +232,11 @@ void EditorEnvironmentSettingsWidget::Draw()
 
                 ImGui::PopID();
             }
+
+            EditorUI::PropertyRow("Settings.PreviewAmbientLight");
+            ImGui::SetNextItemWidth(-FLT_MIN);
+            m_PreviewLightingDirty |= ImGui::SliderFloat("###AmbientIntensity", &m_DraftPreviewAmbientIntensity,
+                0.0f, EditorPreferences::MaxPreviewAmbientIntensity, "%.2f");
 
             EditorUI::EndPropertyTable();
         }

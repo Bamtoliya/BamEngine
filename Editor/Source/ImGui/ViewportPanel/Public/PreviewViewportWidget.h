@@ -72,7 +72,10 @@ public:
 	// 3점 스튜디오 조명(Key/Fill/Rim)을 지정 레지스트리에 배치한다.
 	static void CreateDefaultStudioLights(entt::registry& registry, std::array<entt::entity, 3>& outLights);
 	// 스카이/동적 IBL 프로브 환경을 지정 레지스트리에 배치한다.
-	static void CreateDefaultStudioEnvironment(entt::registry& registry);
+	// 반환값은 하늘 돔 엔티티다(생성하지 못하면 entt::null).
+	static entt::entity CreateDefaultStudioEnvironment(entt::registry& registry);
+	// 스튜디오 하늘의 환경광 세기(IBLIntensity)를 설정한다. 프리뷰와 썸네일이 같은 경로로 적용한다.
+	static void ApplyStudioAmbient(entt::registry& registry, float ambientIntensity);
 	bool CanFocusTarget() const;
 	void RefocusTarget();
 	void ToggleGrid() { SetGridVisible(!m_ShowGrid); }
@@ -83,7 +86,13 @@ public:
 		else m_Grid.Hide();
 	}
 	[[nodiscard]] bool IsGridVisible() const { return m_ShowGrid; }
-	void SetBackgroundColor(const Engine::vec4& color) { m_Pipeline.SetClearColor(color); }
+	// 이펙트 편집용 배경. Sky: 스튜디오 하늘, SolidColor: 하늘을 끄고 단색, DarkRoom: 하늘·조명·환경광을 모두 끈 완전 암실.
+	enum class EPreviewBackdrop : uint8 { Sky = 0, SolidColor = 1, DarkRoom = 2 };
+	void SetBackdrop(EPreviewBackdrop mode) { m_Backdrop = mode; }
+	[[nodiscard]] EPreviewBackdrop GetBackdrop() const { return m_Backdrop; }
+	void SetBackdropColor(const Engine::vec4& color) { m_BackdropColor = color; }
+	// 오버레이 툴바에 배경 팝업 버튼을 표시한다. 이펙트 시인이 필요한 패널만 켠다.
+	void SetBackdropControlsVisible(bool visible) { m_ShowBackdropControls = visible; }
 	void SetStudioLightMultiplier(float multiplier) { m_StudioLightMultiplier = std::max(multiplier, 0.0f); }
 
 	// 호스트(타임라인 등)가 finalBoneMatrices를 직접 계산할 때 켠다.
@@ -101,6 +110,7 @@ private:
 	void DrawOverlayToolbar();
 	void DrawRenderTargetPopup();
 	void DrawPreviewLightingPopup();
+	void DrawBackdropPopup();
 	void DrawBoneOverlayPopup();
 	void DrawBoneOverlay();
 private:
@@ -136,8 +146,13 @@ private:
 
 	// 빛
 	std::optional<std::array<float, 3>> m_PreviewLightDraft;
+	float m_PreviewAmbientDraft = 1.0f;
 	std::array<entt::entity, 3> m_StudioLights{ entt::null, entt::null, entt::null };
 	f32 m_StudioLightMultiplier = 1.0f;
+	entt::entity m_SkyDomeEntity = entt::null;
+	EPreviewBackdrop m_Backdrop = EPreviewBackdrop::Sky;
+	Engine::vec4 m_BackdropColor{ 0.18f, 0.18f, 0.19f, 1.0f };
+	bool m_ShowBackdropControls = false;
 
 	// 본 포즈 제어
 	bool m_HostPoseControl = false;

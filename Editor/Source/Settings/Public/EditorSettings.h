@@ -91,6 +91,10 @@ namespace Editor
         static constexpr float MaxPreviewLightIntensity = 10.0f;
         PROPERTY(META("Optional", true))
             std::array<float, 3> PreviewLightIntensity{ 3.0f, 1.2f, 1.5f };
+        // 프리뷰·썸네일 스튜디오 하늘의 환경광(IBLIntensity) 배율. 조명 세기와 함께 두 화면이 공유한다.
+        static constexpr float MaxPreviewAmbientIntensity = 4.0f;
+        PROPERTY(META("Optional", true))
+            float PreviewAmbientIntensity = 1.0f;
         static constexpr float MinCameraNearPlane = 0.001f;
         static constexpr float MaxCameraFarPlane = 1000000.0f;
         static constexpr float MinCameraClipRange = 0.01f;
@@ -106,6 +110,9 @@ namespace Editor
                 if (!std::isfinite(intensity) || intensity < 0.0f || intensity > MaxPreviewLightIntensity)
                     return false;
             }
+            if (!std::isfinite(PreviewAmbientIntensity) || PreviewAmbientIntensity < 0.0f ||
+                PreviewAmbientIntensity > MaxPreviewAmbientIntensity)
+                return false;
             return SchemaVersion == CurrentSchemaVersion && (Language == "English" || Language == "Korean") &&
                 std::isfinite(UIScale) && UIScale >= MinUIScale && UIScale <= MaxUIScale &&
                 TargetFPS >= 0 && TargetFPS <= MaxTargetFPS &&

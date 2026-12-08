@@ -153,7 +153,7 @@ VFXEditorPanel::VFXEditorPanel()
 	m_Name = L"Composite VFX Editor";
 	m_DisplayNameKey = "VFXEditor.Title";
 	m_PreviewWidget.Initialize(L"VFXEditorPreview", 512, 512, true);
-	m_PreviewWidget.SetupDefaultStudioLighting();
+	m_PreviewWidget.SetBackdropControlsVisible(true);
 	m_PreviewWidget.FocusTarget(Engine::vec3(0.0f, 0.5f, 0.0f), 3.5f);
 
 	for (auto* effect : m_PreviewWidget.GetPostProcessChain().GetPipeline().GetEffects())
@@ -412,17 +412,19 @@ void VFXEditorPanel::ApplyBackgroundPreset()
 	{
 	case EVFXBackgroundMode::StudioGray:
 		// 18% 뉴트럴 스튜디오 그레이: 바닥 자체 블룸을 방지하면서 플래시 명암 대비 극대화
-		m_PreviewWidget.SetBackgroundColor(Engine::vec4(0.18f, 0.18f, 0.19f, 1.0f));
+		m_PreviewWidget.SetBackdrop(PreviewViewportWidget::EPreviewBackdrop::SolidColor);
+		m_PreviewWidget.SetBackdropColor(Engine::vec4(0.18f, 0.18f, 0.19f, 1.0f));
 		m_PreviewWidget.SetStudioLightMultiplier(0.15f);
 		break;
 	case EVFXBackgroundMode::Dark:
 		// 암실/나이트 환경: 외부 조명 완전 소등 -> 오직 이펙트 플래시 라이트만 바닥을 밝힘
-		m_PreviewWidget.SetBackgroundColor(Engine::vec4(0.02f, 0.02f, 0.03f, 1.0f));
+		m_PreviewWidget.SetBackdrop(PreviewViewportWidget::EPreviewBackdrop::DarkRoom);
 		m_PreviewWidget.SetStudioLightMultiplier(0.0f);
 		break;
 	case EVFXBackgroundMode::Bright:
 		// 주간 야외 환경: 연기/먼지 실루엣 대비 검증
-		m_PreviewWidget.SetBackgroundColor(Engine::vec4(0.72f, 0.72f, 0.74f, 1.0f));
+		m_PreviewWidget.SetBackdrop(PreviewViewportWidget::EPreviewBackdrop::SolidColor);
+		m_PreviewWidget.SetBackdropColor(Engine::vec4(0.72f, 0.72f, 0.74f, 1.0f));
 		m_PreviewWidget.SetStudioLightMultiplier(0.6f);
 		break;
 	}

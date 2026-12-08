@@ -11531,3 +11531,11 @@ DXIL 두 파일과 시작 설정의 키가 존재함을 확인했다. 로컬 Edi
 - 항목은 엔티티 생성 하위 메뉴, 선택 오브젝트로 포커스, 복사·복제·붙여넣기·삭제다. 단축키 힌트는 `ShortcutManager::GetShortcutHint`로 조회한다. 선택이 없거나 PIE 실행 중이면 비활성이다. 팝업이 열리면 뷰포트 포커스가 팝업으로 넘어가 `AllowShortcuts`가 false가 되므로 `ExecuteAction` 대신 `EntityClipboard`·`HierarchyPanel::DeleteSelectedEntities`를 직접 호출한다(코드로 판단, 실행 미확인). 기존 로캘 키만 재사용하여 CSV 변경은 없다.
 - 계층 패널의 생성 메뉴를 `HierarchyPanel::DrawCreationMenu(scene, onCreated, onFailed)` 정적 함수로 분리해 두 곳이 공유한다. 기존에 이력 기록이 없던 엔티티 생성에 `History.Command.CreateEntity` 기록을 추가했으므로 계층 패널에서 만든 엔티티도 실행 취소 대상이 된다.
 - 엔티티는 클릭 지점이 아니라 기존과 같은 위치에 생성된다. 빌드·실행 검증은 하지 않았다(클릭/드래그 구분, 항목 동작, Ctrl+Z, 계층 패널 `+` 메뉴 회귀 미검증).
+
+### 프리뷰 환경광 설정과 이펙트 프리뷰 배경 옵션
+
+- 프리뷰·썸네일 스튜디오 하늘의 환경광 배율 `EditorPreferences::PreviewAmbientIntensity`(기본 1.0, 0~4)를 추가했다. 설정 패널과 프리뷰 조명 팝업에 슬라이더를 두고 `EditorSettingsService::SetPreviewLighting(intensities, ambient)`로 함께 저장한다(기존 `SetPreviewLightIntensity` 대체). 적용은 `PreviewViewportWidget::ApplyStudioAmbient`가 하늘의 `IBLIntensity`에 쓰며 프리뷰와 썸네일이 같은 경로를 쓴다. `lightingPS.hlsl`에서 `IBLIntensity`가 IBL 확산·스펙큘러·코트와 하한 보정에 모두 곱해짐을 확인했다.
+- 3D 썸네일 디스크 캐시 키(`AssetCache::CalculateDiskCachePath`)에 조명 3개와 환경광 값을 포함한다. 텍스처·스프라이트는 제외한다. 이미 메모리에 올라온 썸네일은 즉시 갱신되지 않는다.
+- 이펙트 프리뷰(파티클·복합 VFX·액션 타임라인)에 배경 옵션 `EPreviewBackdrop`(스튜디오 하늘/단색/완전 암실)과 오버레이 팝업을 추가했다. 단색·암실은 하늘 돔의 메시 렌더러를 끄고 클리어 색을 바꾸며, 암실은 스튜디오 조명과 환경광도 0으로 만든다. VFX 배경 프리셋 세 가지를 이 옵션으로 대응시켰다. 제출 루프가 `Visible` 플래그를 보지 않고 컴포넌트 Enable만 확인한다는 점을 반영했다.
+- 근본 원인: `PreviewViewportWidget::Initialize`가 이미 `SetupDefaultStudioLighting`을 호출하는데 파티클·VFX·타임라인 패널이 다시 호출해 조명·하늘·하늘 돔이 두 벌 만들어졌고, 위젯은 나중 한 벌의 핸들만 추적했다. `SetupDefaultStudioLighting`을 멱등으로 만들고 세 패널의 중복 호출을 제거했다. 이 세 프리뷰는 기존에 조명이 이중으로 켜져 있었으므로 수정 후 더 어두워진다.
+- 검증: 사용자가 에디터에서 하늘 제거와 암실·단색 동작을 확인했다. 환경광 슬라이더의 시각 효과, 설정 저장, 썸네일 재생성, VFX 순환 버튼과 팝업 간 상태 일치, 모델 에디터 프리뷰와 썸네일 색 차이의 근본 원인은 미검증이다. 번역 JSON(`English.json`, `Korean.json`) 재생성이 필요하다.

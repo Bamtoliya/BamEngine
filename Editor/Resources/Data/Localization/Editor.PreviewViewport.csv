@@ -8,3 +8,9 @@ PreviewViewport,BoneOverlay,Bone Display,본 표시
 PreviewViewport,ShowBoneJoints,Joints and Hierarchy Lines,관절 점과 계층 연결선
 PreviewViewport,ShowBoneAxes,Local Axes (X/Y/Z),로컬 축 (X/Y/Z)
 PreviewViewport,ShowBoneNames,Bone Names,본 이름
+PreviewViewport,Backdrop,Backdrop,배경
+PreviewViewport,BackdropSky,Studio Sky,스튜디오 하늘
+PreviewViewport,BackdropSolid,Solid Color,단색
+PreviewViewport,BackdropDarkRoom,Dark Room,완전 암실
+PreviewViewport,BackdropColor,Background Color,배경색
+PreviewViewport,BackdropDarkRoomHint,"Sky, studio lights and ambient light are off. Only effect lights remain.",하늘·스튜디오 조명·환경광을 모두 끕니다. 이펙트 자체의 빛만 남습니다.

@@ -30,6 +30,7 @@ private:
     f32 m_DraftGizmoSnapScale = 0.1f;
     ELogLevel m_DraftLogLevel = ELogLevel::Info;
     array<f32, 3> m_DraftPreviewLightIntensity{};
+    f32 m_DraftPreviewAmbientIntensity = 1.0f;
 
     bool m_EditorDirty = false;
     bool m_PreviewLightingDirty = false;

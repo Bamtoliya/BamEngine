@@ -73,6 +73,7 @@ Settings,PreviewLighting,Preview Lighting,프리뷰 조명
 Settings,PreviewKeyLight,Key Light,주광
 Settings,PreviewFillLight,Fill Light,보조광
 Settings,PreviewRimLight,Rim Light,역광
+Settings,PreviewAmbientLight,Ambient Light,환경광
 Settings,StyleApplyPresetFirst,Apply the selected preset before editing its style.,선택한 프리셋을 먼저 적용한 뒤 상세 스타일을 편집하세요.
 Settings,StyleSaveFailed,Could not save the style. Your draft is preserved.,스타일을 저장하지 못했습니다. 편집 초안은 유지됩니다.
 Settings,StyleWindowRounding,Window rounding,창 모서리
