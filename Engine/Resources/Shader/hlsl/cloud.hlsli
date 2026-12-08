@@ -367,7 +367,7 @@ float4 RenderCloudLayer(
     const float MULTIPLE_SCATTERING_STRENGTH = 0.35f;
     float transmittance = 1.0f;
     float3 cloudScattering = float3(0.0f, 0.0f, 0.0f);
-    float3 sunLight = sunColor * (sunIntensity * 24.0f) * cloud.CloudAlbedo;
+    float3 sunLight = sunColor * (sunIntensity * 7.2f) * cloud.CloudAlbedo;
     float3 ambientLight = ambientRadiance * cloud.CloudAlbedo;
     const float3 moonLight = moonRadiance * cloud.CloudAlbedo * (2.0f * HenyeyGreensteinPhase(dot(rayDir, moonDir), 0.45f));
     const bool moonEnabled = any(moonLight > 0.0001f);

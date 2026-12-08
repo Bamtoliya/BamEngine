@@ -221,3 +221,9 @@ Phase 2 이후 코드 변경에 들어가기 전에 다음 3가지를 확정하�
 - 셰이더 바인딩 슬롯·상수 버퍼·루트 시그니처를 변경하는 과제(`P1-2`, `P1-3`, `P3-3`, `P4-4`)는 반드시 [Shader/BINDING_LAYOUT.md](Shader/BINDING_LAYOUT.md)의 변경 체크리스트와 C++ `static_assert`를 함께 갱신한다.
 - 신규 에디터 옵션·디버그 뷰 문구는 생성 JSON이 아닌 원본 CSV(`Engine/Resources/Data/Localization/Engine.csv`, `Editor/Resources/Data/Localization/*.csv`)에 한·영 동시 등록한다.
 - 회차별 화질 판정과 GPU ms 기록은 [RenderingQualityScorecard.md](RenderingQualityScorecard.md) 4절에, 코드 변경과 검증·미검증 범위는 [ImplementationLog.md](ImplementationLog.md)에 남긴다.
+
+## 9. 진행 기록 (2026-12-09)
+
+- **P1-1:** `atmosphereSkyPS.hlsl`의 자체 ACES·`saturate` 제거 코드 작성. 사용자 캡처로 하늘 Bloom 문제를 확인했고 하늘 복사 배율 `×20`이 원인임을 확인해 `SKY_RADIANCE_SCALE`(현재 `3.0`)로 낮췄다.
+- **P2-2 일부:** `ShadowAmbientFloor` 셰이더 하한 `0.02`를 `0`으로 해제. 물리 광량 단위·EV100·`AutoSyncDirectionalLight`의 단일 상수 파생은 미착수.
+- 진단과 실제 확인 범위는 [ImplementationLog.md](ImplementationLog.md)의 같은 날짜 항목에 있다. 이 환경(동적 IBL 켬, Sky Light 끔)에서의 캡처 확인이며 R0 기준선과의 비교는 아니다.

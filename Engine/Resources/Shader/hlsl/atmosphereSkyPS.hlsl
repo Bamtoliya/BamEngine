@@ -12,10 +12,6 @@ float4 main(PS_INPUT input) : SV_TARGET
     bool tracedAtmosphere;
     const float3 color = EvaluateAtmosphereSky(normalize(input.Direction), commonData.CameraPos,
         commonData.Time, input.Position.xy, tracedAtmosphere);
-    if (!tracedAtmosphere) return float4(color, 1.0f);
-
-    // ACES approximate tonemapping for the displayed sky.
-    const float3 a = color * (color + 0.0245786f) - 0.000090537f;
-    const float3 b = color * (0.983729f * color + 0.4329510f) + 0.238081f;
-    return float4(saturate(a / b), 1.0f);
+    // 선형 HDR 그대로 기록한다. 톤매핑은 후처리 한 곳에서만 한다(skyIblCaptureCS와 같은 계약). 16비트 부동소수 한계로만 자른다.
+    return float4(clamp(color, 0.0f, 65000.0f), 1.0f);
 }

@@ -376,7 +376,10 @@ float3 EvaluateAtmosphereSky(float3 rayDir, float3 cameraPos, float time, float2
 #endif
         inScatteredLight = IntegrateAtmosphere(rayOrigin, rayDir, sunDir, tStart, tEnd, time, opticalDepthRayleigh, opticalDepthMie);
 
-    float3 sunRadiance = sunColor * sunIntensity * 20.0f;
+    // 하늘 산란 복사 배율. 표면 직접광은 SunIntensity ×1이라 이 배율이 크면 하늘·IBL 환경광이 태양을 압도한다(20이었을 때 피부가 하얗게 보임).
+    // 값은 실측이 아닌 시각 조정치다. 태양 원반은 이전 밝기(20 × 0.05 = 1배)를 그대로 유지하려고 따로 곱한다.
+    const float SKY_RADIANCE_SCALE = 3.0f;
+    float3 sunRadiance = sunColor * sunIntensity * SKY_RADIANCE_SCALE;
     float3 color = inScatteredLight * sunRadiance;
 
     // 지표면에 닿았을 경우 대지 색상과 대기 감쇠 합성
@@ -389,7 +392,7 @@ float3 EvaluateAtmosphereSky(float3 rayDir, float3 cameraPos, float time, float2
     else if (sunMask > 0.0f)
     {
         float3 sunTransmittance = SkyPathTransmittance(opticalDepthRayleigh, opticalDepthMie);
-        color += sunRadiance * sunMask * sunTransmittance * 0.05f;
+        color += sunColor * sunIntensity * sunMask * sunTransmittance;
     }
 
     const float3 localUp = normalize(rayOrigin);

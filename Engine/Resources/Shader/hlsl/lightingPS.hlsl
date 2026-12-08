@@ -1258,7 +1258,7 @@ PS_OUTPUT main(PS_INPUT input)
 
     // ── 4. 그림자 음영부 앰비언트 밸런싱 (Shadow Ambient Floor) ──
     // 강한 직사광 차폐 시 완전히 새까맣게 타는(Pitch Black) 현상을 방지하고, 그림자 내부에서도 은은한 환경광 및 알베도 디테일 보존
-    float ambientFloor = max(gLightingData.ShadowAmbientFloor, 0.02f);
+    float ambientFloor = max(gLightingData.ShadowAmbientFloor, 0.0f);
     diffuseIBL = max(diffuseIBL, kd * albedo * ambientFloor * gLightingData.IBLIntensity);
 
     // ── 4-1. 프로브 GI: 볼륨 안에서는 확산 환경광을 프로브 조도로 바꾸고, 경계 밖으로 갈수록 기존 환경광과 섞는다. ──
