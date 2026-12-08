@@ -122,6 +122,8 @@ protected:
 	void DrawSelectionLocked();
 	// 우클릭(이동 없이 뗄 때)으로 마우스 위치에 여는 컨텍스트 메뉴. 우클릭 드래그는 카메라 조작이므로 메뉴를 열지 않는다.
 	void DrawSceneContextMenu(bool imageHovered);
+	// 화면 위치 아래의 월드 지점(메시 삼각형과 지형 중 가까운 쪽). 맞는 것이 없으면 nullopt.
+	[[nodiscard]] std::optional<vec3> PickWorldPoint(const vec2& screenPosition);
 #pragma endregion
 
 #pragma region Resolution & Aspect
@@ -196,6 +198,7 @@ private:
 	bool m_NavMeshLandingEdited = false;
 	bool m_ContextMenuArmed = false;
 	vec2 m_ContextMenuPressPos{};
+	std::optional<vec3> m_ContextMenuWorldPoint;
 	bool m_SplinePointBlockUntilRelease = false;
 
 	static constexpr size_t MaxSplinePreviewSegments = 256;

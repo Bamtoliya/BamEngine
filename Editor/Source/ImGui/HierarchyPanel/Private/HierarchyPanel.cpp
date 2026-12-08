@@ -21,6 +21,9 @@
 #include <archive/JsonArchive.h>
 #include "NotificationManager.h"
 #include "EntityClipboard.h"
+#include "HierarchyComponent.h"
+#include "TransformComponent.h"
+#include "WorldTransformComponent.h"
 #include "PrefabModeManager.h"
 #include "PrefabInstanceComponent.h"
 #include "SceneViewportPanel.h"
@@ -326,13 +329,35 @@ void HierarchyPanel::DrawSceneTitle(Scene* scene)
 	ImGui::Separator();
 }
 
+namespace
+{
+	// 월드 좌표를 부모 기준 로컬 좌표로 바꿔 배치한다. 부모의 월드 행렬을 알 수 없으면 기존 위치(원점)를 유지한다.
+	void PlaceAtWorldPoint(Scene& scene, Entity& entity, const vec3& point)
+	{
+		auto& world = scene.GetRegistry();
+		auto* transform = world.try_get<TransformComponent>(entity.GetEntityHandle());
+		if (!transform) return;
+
+		vec3 local = point;
+		const auto* hierarchy = world.try_get<HierarchyComponent>(entity.GetEntityHandle());
+		if (hierarchy && hierarchy->parent != entt::null)
+		{
+			const auto* parentWorld = world.try_get<WorldTransformComponent>(hierarchy->parent);
+			if (!parentWorld) return;
+			local = vec3(glm::inverse(parentWorld->worldMatrix) * vec4(point, 1.0f));
+		}
+		(void)transform->SetLocalPosition(local);
+	}
+}
+
 void HierarchyPanel::DrawEntityCreationMenu(Scene* scene)
 {
 	DrawCreationMenu(scene, [this](Entity* entity) { m_RevealEntity = entity->GetEntityHandle(); },
 		[this] { m_HierarchyMessage = "Hierarchy.EditFailed"; });
 }
 
-void HierarchyPanel::DrawCreationMenu(Scene* scene, const std::function<void(Entity*)>& onCreated, const std::function<void()>& onFailed)
+void HierarchyPanel::DrawCreationMenu(Scene* scene, const std::function<void(Entity*)>& onCreated, const std::function<void()>& onFailed,
+	const std::optional<vec3>& spawnPosition)
 {
 	if (!scene) return;
 
@@ -344,6 +369,8 @@ void HierarchyPanel::DrawCreationMenu(Scene* scene, const std::function<void(Ent
 		{
 			Entity* entity = func();
 			if (!entity) return;
+			// 이력의 '후' 스냅샷에 위치가 들어가도록 기록 전에 배치한다(Redo가 원점으로 되돌아가지 않게).
+			if (spawnPosition) PlaceAtWorldPoint(*scene, *entity, *spawnPosition);
 			if (before) history.Record(std::move(before), SceneEditSnapshot::Capture(*scene), "History.Command.CreateEntity");
 			SelectionManager::Get().SetSelectedEntity(entity);
 			if (onCreated) onCreated(entity);
@@ -640,7 +667,18 @@ void HierarchyPanel::DrawEntityHierarchy(Scene* scene)
 			try
 			{
 				auto& child = EntityFactory::CreateEmptyEntity(scene, L"ChildEntity");
-				(void)scene->ReparentEntity(child, parentEntity);
+				// ReparentEntity는 월드 변환을 보존하므로 원점에서 만든 자식의 로컬 값이 부모 위치의 음수가 된다.
+				// 새 자식은 부모의 위치·회전·배율을 그대로 받도록 로컬 변환을 초기화한다.
+				if (scene->ReparentEntity(child, parentEntity) == EntityReparentResult::Success)
+				{
+					if (auto* transform = scene->GetRegistry().try_get<TransformComponent>(child.GetEntityHandle()))
+					{
+						transform->position = vec3(0.0f);
+						transform->rotation = quat(1.0f, 0.0f, 0.0f, 0.0f);
+						transform->eulerRotation = vec3(0.0f);
+						transform->scale = vec3(1.0f);
+					}
+				}
 				selection.SetSelectedEntity(&child);
 				m_RevealEntity = child.GetEntityHandle();
 			}

@@ -739,6 +739,40 @@ void SceneViewportPanel::DrawPickingMenu()
 	{
 		if (ImGui::MenuItem(LOCAL_LABEL("Viewport.GPUId").c_str(), nullptr, m_PickingMode == EScenePickingMode::GPUId))
 			m_PickingMode = EScenePickingMode::GPUId;
+std::optional<vec3> SceneViewportPanel::PickWorldPoint(const vec2& screenPosition)
+{
+	Engine::Ray ray;
+	float maxDistance = 0.0f;
+	if (!ScreenPosToRay(ImVec2(screenPosition.x, screenPosition.y), ray, maxDistance))
+		return std::nullopt;
+
+	Engine::HitResult meshHit;
+	float nearest = maxDistance;
+	bool hit = false;
+	if (PickingManager::Get().PickEntityByRay(ray, maxDistance, &meshHit))
+	{
+		nearest = meshHit.distance;
+		hit = true;
+	}
+
+	// PickEntityByRay는 지형을 검사하지 않으므로 따로 검사한다.
+	if (auto* scene = SceneManager::Get().GetCurrentScene())
+	{
+		for (auto [entity, terrain, world] : scene->GetRegistry().view<Engine::TerrainComponent, Engine::WorldTransformComponent>().each())
+		{
+			Engine::HitResult terrainHit;
+			if (Engine::Collision::Raycast(ray, terrain, world.worldMatrix, terrainHit, nearest) && terrainHit.distance <= nearest)
+			{
+				nearest = terrainHit.distance;
+				hit = true;
+			}
+		}
+	}
+	if (!hit || !std::isfinite(nearest))
+		return std::nullopt;
+	return ray.origin + ray.direction * nearest;
+}
+
 void SceneViewportPanel::DrawSceneContextMenu(bool imageHovered)
 {
 	static constexpr const char* PopupId = "##SceneViewportContext";
@@ -757,7 +791,10 @@ void SceneViewportPanel::DrawSceneContextMenu(bool imageHovered)
 	{
 		m_ContextMenuArmed = false;
 		if (imageHovered && !blocked && glm::distance(m_ContextMenuPressPos, input.GetScreenMousePosition()) <= ClickTolerance)
+		{
+			m_ContextMenuWorldPoint = PickWorldPoint(m_ContextMenuPressPos);
 			ImGui::OpenPopup(PopupId);
+		}
 	}
 
 	if (!ImGui::BeginPopup(PopupId))
@@ -773,7 +810,7 @@ void SceneViewportPanel::DrawSceneContextMenu(bool imageHovered)
 	{
 		HierarchyPanel::DrawCreationMenu(scene, nullptr, [] {
 			NotificationManager::Get().AddNotification(LOCAL("Hierarchy.Title"), LOCAL("Hierarchy.EditFailed"), ELogLevel::Error, 3.0f);
-		});
+		}, m_ContextMenuWorldPoint);
 		ImGui::EndMenu();
 	}
 	ImGui::Separator();
