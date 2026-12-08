@@ -25,6 +25,6 @@ namespace Engine
         // 월드 행렬(회전·스케일 포함)에 놓인 폰툰 8점의 부력·항력을 한 몸에 합산해 body.AccumulatedForce/Torque에 더한다.
         // 질량 중심은 월드 행렬의 평행이동으로 본다. 잠긴 폰툰이 없으면 아무것도 더하지 않는다(물 밖 힘 0).
         // Scene 없이 검증할 수 있도록 분리했다. gravity는 크기만 쓴다.
-        static void Apply(BuoyancyComponent& buoyancy, RigidBodyComponent& body, const mat4& worldMatrix, f32 time, const vec3& gravity);
+        static void Apply(BuoyancyComponent& buoyancy, RigidBodyComponent& body, const mat4& worldMatrix, f32 time, const vec3& gravity, const entt::registry* sceneRegistry = nullptr);
     };
 }

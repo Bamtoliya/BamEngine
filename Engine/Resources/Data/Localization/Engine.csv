@@ -1393,6 +1393,7 @@
 ,PROP_INHERIT_PARENT_VELOCITY,Inherit Parent Velocity,부모 속도 상속
 ,PROP_INHERIT_VELOCITY_RATIO,Inherit Velocity Ratio,속도 상속 비율
 ,PROP_INITIAL_ROTATION,Initial Rotation,초기 회전
+,PROP_INITIAL_WATER_DEPTH,Initial Water Depth,초기 수심
 ,PROP_INPUT_ENABLED,Input Enabled,입력 활성화
 ,PROP_INTENSITY,Intensity,강도
 ,PROP_INTENSITY_CURVE,Intensity Curve,조도 커브
@@ -1920,10 +1921,10 @@
 ,PROP_UI_VALUE_MAX,Maximum,최댓값
 ,PROP_UI_VALUE_MIN,Minimum,최솟값
 ,PROP_UI_VALUE_STEP,Step,값 간격
-,PROP_UNBOUND,Unbound,전역 적용
 ,PROP_UI_WORLD_ANCHOR_MAX_DISTANCE,Max Distance (0 = unlimited),최대 거리 (0 = 무제한)
 ,PROP_UI_WORLD_ANCHOR_OFFSET,World Offset,월드 오프셋
 ,PROP_UI_WORLD_ANCHOR_TARGET,Target Entity (empty = offset is absolute),대상 엔티티 (비우면 오프셋이 절대 위치)
+,PROP_UNBOUND,Unbound,전역 적용
 ,PROP_UNDERWATER_DENSITY,Underwater Density,수중 감쇠 밀도
 ,PROP_UNDERWATER_HALF_EXTENTS,Underwater Half Extents,수중 영역 반크기
 ,PROP_UNDERWATER_SCATTER_COLOR,Underwater Scatter Color,수중 산란 색
@@ -1953,8 +1954,16 @@
 ,PROP_VOLUME,Volume,볼륨
 ,PROP_WARMUP_TIME,Warmup Time,예열 시간
 ,PROP_WATER_ANGULAR_DRAG,Water Angular Drag,물 각속도 항력
+,PROP_WATER_BODY_TYPE,Body Type,수체 유형
+,PROP_WATER_EXTENT,Extent,영역 크기
+,PROP_WATER_FLOW_SPEED,Flow Speed,유속
 ,PROP_WATER_LEVEL,Water Level,수면 높이
 ,PROP_WATER_LINEAR_DRAG,Water Linear Drag,물 선속도 항력
+,PROP_WATER_MATERIAL,Water Material,수면 머티리얼
+,PROP_WATER_RIVER_WIDTH,River Width,강 폭
+,PROP_WATER_SOURCE_OFFSET,Water Source Offset,물 유입 오프셋
+,PROP_WATER_SOURCE_RATE,Water Source Rate,물 유입량
+,PROP_WATER_SUBDIVISIONS,Subdivisions,분할 수
 ,PROP_WEATHER_CONDITION,Weather Condition,날씨 상태
 ,PROP_WEATHER_SIZE,Weather Map Size,웨더 맵 군집 크기
 ,PROP_WEATHER_TRANSITION_SECONDS,Weather Transition (s),날씨 전환 시간 (초)
@@ -1968,6 +1977,9 @@
 ,PROP_WIND_SPEED,Wind Speed,바람 속도
 ,PROP_WORLDMATRIX,World Matrix,월드 매트릭스
 ,PROP_WORLD_MATRIX,World Matrix,월드 매트릭스
+,PROP_WORLD_TEXT_BACKGROUND,Background Plate,배경 판
+,PROP_WORLD_TEXT_BACKGROUND_COLOR,Plate Color,판 색
+,PROP_WORLD_TEXT_HEIGHT,World Height (m),월드 높이 (m)
 ,PROP_WORLD_TRANSFORM,World Transform,월드 트랜스폼
 ,PROP_YAW,Yaw,요 각도
 ,PROP_ZOOM_LAG_SPEED,Zoom Lag Speed,줌 보간 속도
@@ -1977,9 +1989,6 @@
 ,SHADER_ERROR_DXR_BACKEND_REQUIRED,DXR shader '{}' supports only the DirectX12 backend.,DXR 셰이더 '{}'는 DirectX12 백엔드만 지원합니다.
 ,SHADER_ERROR_HLSL_SOURCE_NOT_FOUND,HLSL source file not found: {},HLSL 원본 파일을 찾을 수 없습니다: {}
 ,SHADER_ERROR_OUTPUT_INCOMPLETE,Compiled output file could not be read completely: {},컴파일 출력 파일을 끝까지 읽지 못했습니다: {}
-,PROP_WORLD_TEXT_BACKGROUND,Background Plate,배경 판
-,PROP_WORLD_TEXT_BACKGROUND_COLOR,Plate Color,판 색
-,PROP_WORLD_TEXT_HEIGHT,World Height (m),월드 높이 (m)
 ,SHADER_ERROR_OUTPUT_OPEN_FAILED,Compiled output file could not be opened: {},컴파일 출력 파일을 열지 못했습니다: {}
 ,SHADER_ERROR_OUTPUT_TOO_LARGE,Compiled output file is too large: {},컴파일 출력 파일이 너무 큽니다: {}
 ,SHADER_ERROR_OUTPUT_UNREADABLE,Compiled output file is empty or unreadable: {},컴파일 출력 파일이 비어 있거나 읽을 수 없습니다: {}
@@ -2103,8 +2112,11 @@
 ,STRUCT_UI_TEXT,UI Text,UI 텍스트
 ,STRUCT_UI_TEXT_INPUT,UI Text Input,UI 텍스트 입력
 ,STRUCT_UI_TOGGLE,UI Toggle,UI 토글
+,STRUCT_UI_WORLD_ANCHOR,UI World Anchor,UI 월드 앵커
 ,STRUCT_UNDERWATER_VOLUME,Underwater Volume,수중 볼륨
 ,STRUCT_VOLUMETRIC_CLOUD,Volumetric Cloud,볼류메트릭 클라우드
+,STRUCT_WATER_BODY,Water Body,수체(물)
+,STRUCT_WORLD_TEXT,World Text,월드 텍스트
 ,STRUCT_WORLD_TRANSFORM,World Transform,월드 트랜스폼
 ,TOOLTIP_CORE_REROUTE,Pass through execution or data wire cleanly.,실행선이나 데이터선을 중간에서 연결해 경로를 정리합니다.
 ,TOOLTIP_FLOW_BRANCH,Run the true or false execution path.,참 또는 거짓 실행 경로를 실행합니다.
@@ -2112,7 +2124,6 @@
 ,TOOLTIP_FLOW_FLIP_FLOP,Alternate a and b; reset makes a the next output.,a와 b를 번갈아 실행합니다. 초기화하면 다음 출력은 a가 됩니다.
 ,TOOLTIP_FLOW_FOR_LOOP,"Run body for each index in [first, last).","[first, last) 범위의 각 인덱스에 대해 본문을 실행합니다."
 ,TOOLTIP_FLOW_GATE,Pass enter to exit only while the gate is open.,게이트가 열려 있을 때만 enter를 exit로 전달합니다.
-,STRUCT_UI_WORLD_ANCHOR,UI World Anchor,UI 월드 앵커
 ,TOOLTIP_FLOW_SEQUENCE,Finish then0 before running then1.,then0 실행을 마친 뒤 then1을 실행합니다.
 ,TOOLTIP_FLOW_WHILE_LOOP,Re-evaluate condition before each body iteration.,본문을 반복하기 전에 매번 조건을 다시 평가합니다.
 ,TOOLTIP_MATH_ABSOLUTE_VALUE,Return the absolute value.,절댓값을 반환합니다.

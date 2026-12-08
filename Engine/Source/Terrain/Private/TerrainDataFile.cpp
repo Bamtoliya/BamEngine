@@ -56,7 +56,7 @@ namespace
 
 	TerrainDataContent ContentOf(const TerrainComponent& terrain)
 	{
-		return { terrain.Resolution, terrain.HeightData, terrain.SplatData, terrain.SplatDataExtra, terrain.AttributeData };
+		return { terrain.Resolution, terrain.HeightData, terrain.SplatData, terrain.SplatDataExtra, terrain.AttributeData, terrain.WaterHeightData };
 	}
 
 	void ApplyContent(TerrainComponent& terrain, TerrainDataContent&& content)
@@ -65,9 +65,11 @@ namespace
 		terrain.SplatData = std::move(content.Splat);
 		terrain.SplatDataExtra = std::move(content.SplatExtra);
 		terrain.AttributeData = std::move(content.Attributes);
+		terrain.WaterHeightData = std::move(content.WaterHeights);
 		terrain.MarkHeightDirty();
 		terrain.MarkSplatDirty();
 		terrain.MarkAttributeDirty();
+		terrain.MarkWaterDirty();
 	}
 }
 
@@ -78,14 +80,28 @@ bool TerrainDataFile::Write(const std::filesystem::path& path, const TerrainData
 	if (path.empty() || !TerrainUtility::TryGetGridLayout(content.Resolution, axisCount, sampleCount) ||
 		content.Heights.size() != sampleCount || content.Splat.size() != sampleCount * 4 ||
 		(!content.SplatExtra.empty() && content.SplatExtra.size() != sampleCount * 4) ||
-		(!content.Attributes.empty() && content.Attributes.size() != sampleCount))
+		(!content.Attributes.empty() && content.Attributes.size() != sampleCount) ||
+		(!content.WaterHeights.empty() && content.WaterHeights.size() != sampleCount))
 		return false;
 
+	const bool hasWater = !content.WaterHeights.empty();
 	std::vector<uint16> quantized(sampleCount);
 	for (std::size_t index = 0; index < sampleCount; ++index)
 	{
 		const f32 height = std::isfinite(content.Heights[index]) ? std::clamp(content.Heights[index], 0.0f, 1.0f) : 0.0f;
 		quantized[index] = static_cast<uint16>(std::lround(height * 65535.0f));
+	}
+	std::vector<uint16> quantizedWater;
+	if (hasWater)
+	{
+		quantizedWater.resize(sampleCount);
+		for (std::size_t index = 0; index < sampleCount; ++index)
+		{
+			const f32 wh = content.WaterHeights[index];
+			quantizedWater[index] = (!std::isfinite(wh) || wh < 0.0f)
+				? 0xFFFFu
+				: static_cast<uint16>(std::lround(std::clamp(wh, 0.0f, 1.0f) * 65534.0f));
+		}
 	}
 	// 비어 있는 레이어 4~7·속성 맵은 0으로 쓴다.
 	const std::vector<uint8> zeroExtra = content.SplatExtra.empty() ? std::vector<uint8>(sampleCount * 4, 0) : std::vector<uint8>{};
@@ -100,12 +116,15 @@ bool TerrainDataFile::Write(const std::filesystem::path& path, const TerrainData
 	{
 		std::ofstream file(tempPath, std::ios::binary | std::ios::trunc);
 		if (!file) return false;
-		const Header header{ Magic, Version, content.Resolution, HeightFormatR16, SplatChannelsV2 };
+		const uint32 writeVersion = hasWater ? 3u : Version;
+		const Header header{ Magic, writeVersion, content.Resolution, HeightFormatR16, SplatChannelsV2 };
 		file.write(reinterpret_cast<const char*>(&header), sizeof(header));
 		file.write(reinterpret_cast<const char*>(quantized.data()), static_cast<std::streamsize>(quantized.size() * sizeof(uint16)));
 		file.write(reinterpret_cast<const char*>(content.Splat.data()), static_cast<std::streamsize>(content.Splat.size()));
 		file.write(reinterpret_cast<const char*>(extra.data()), static_cast<std::streamsize>(extra.size()));
 		file.write(reinterpret_cast<const char*>(attributes.data()), static_cast<std::streamsize>(attributes.size()));
+		if (hasWater)
+			file.write(reinterpret_cast<const char*>(quantizedWater.data()), static_cast<std::streamsize>(quantizedWater.size() * sizeof(uint16)));
 		if (!file.flush())
 		{
 			file.close();
@@ -135,12 +154,15 @@ bool TerrainDataFile::Read(const std::filesystem::path& path, TerrainDataContent
 
 	const bool isV1 = header.Version == 1 && header.SplatChannels == SplatChannelsV1;
 	const bool isV2 = header.Version == 2 && header.SplatChannels == SplatChannelsV2;
-	if (!isV1 && !isV2) return false;
+	const bool isV3 = header.Version == 3 && header.SplatChannels == SplatChannelsV2;
+	if (!isV1 && !isV2 && !isV3) return false;
 
 	uint32 axisCount = 0;
 	std::size_t sampleCount = 0;
-	if (!TerrainUtility::TryGetGridLayout(header.Resolution, axisCount, sampleCount) ||
-		fileSize != sizeof(Header) + sampleCount * sizeof(uint16) + sampleCount * header.SplatChannels + (isV2 ? sampleCount : 0))
+	if (!TerrainUtility::TryGetGridLayout(header.Resolution, axisCount, sampleCount)) return false;
+	const uint64 expectedSize = sizeof(Header) + sampleCount * sizeof(uint16) + sampleCount * header.SplatChannels
+		+ ((isV2 || isV3) ? sampleCount : 0) + (isV3 ? sampleCount * sizeof(uint16) : 0);
+	if (fileSize != expectedSize)
 		return false;
 
 	size_t offset = sizeof(Header);
@@ -157,11 +179,24 @@ bool TerrainDataFile::Read(const std::filesystem::path& path, TerrainDataContent
 
 	std::memcpy(content.Splat.data(), bytes.data() + offset, content.Splat.size());
 	offset += content.Splat.size();
-	if (isV2)
+	if (isV2 || isV3)
 	{
 		std::memcpy(content.SplatExtra.data(), bytes.data() + offset, content.SplatExtra.size());
 		offset += content.SplatExtra.size();
 		std::memcpy(content.Attributes.data(), bytes.data() + offset, content.Attributes.size());
+		offset += content.Attributes.size();
+	}
+	if (isV3)
+	{
+		std::vector<uint16> quantizedWater(sampleCount);
+		std::memcpy(quantizedWater.data(), bytes.data() + offset, quantizedWater.size() * sizeof(uint16));
+		content.WaterHeights.resize(sampleCount);
+		for (std::size_t index = 0; index < sampleCount; ++index)
+		{
+			content.WaterHeights[index] = (quantizedWater[index] == 0xFFFFu)
+				? -1.0f
+				: static_cast<f32>(quantizedWater[index]) / 65534.0f;
+		}
 	}
 
 	content.Heights.resize(sampleCount);

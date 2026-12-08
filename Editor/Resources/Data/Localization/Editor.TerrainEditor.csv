@@ -186,3 +186,11 @@ TerrainEditor,DefaultPresetName,Preset {},프리셋 {}
 TerrainEditor,DeletePreset,Delete preset,프리셋 삭제
 TerrainEditor,DefaultEditLayerName,Layer {},레이어 {}
 TerrainEditor,DefaultSplineName,Spline,스플라인
+TerrainEditor,WaterTool,Paint Water,수면 페인트
+TerrainEditor,WaterBrushMode,Water Mode,수면 브러시
+TerrainEditor,WaterRaise,Raise Water,수면 올리기
+TerrainEditor,WaterLower,Lower Water,수면 내리기
+TerrainEditor,WaterFlatten,Flatten Water,수면 평탄화
+TerrainEditor,WaterErase,Erase Water,수면 지우기
+TerrainEditor,WaterStrength,Water Strength,수면 강도
+TerrainEditor,CreateRiverWaterBody,Create / Update River WaterBody,강 수체(WaterBody) 생성/갱신

@@ -105,15 +105,12 @@ float4 main(PS_INPUT input, bool frontFace : SV_IsFrontFace) : SV_TARGET
         worldNormal = -worldNormal;
 
     // 2. 뒤쪽 불투명 표면까지의 거리(Depth Fade)와 수직 수심
-    const float4 bgPosSample = ReadWaterBackground(g_ScenePosition, screenUV);
-    const bool hasBackground = HasWaterBackground(bgPosSample);
-    const float bgDist = hasBackground ? length(bgPosSample.xyz - commonData.CameraPos) : (waterDist + 50.0f);
-    const bool occluded = hasBackground && (bgDist < waterDist - 0.02f);
-    const float waterDepth = occluded ? 0.0f : max(0.0f, bgDist - waterDist);
     const float fadeDistance = (gMaterial.ao > 0.01f) ? (gMaterial.ao * 3.5f) : 6.0f;
-    const float depthFactor = saturate(waterDepth / fadeDistance);
-    // 수면과 바닥의 높이 차. 바닥이 수면보다 낮을 때만 의미가 있다.
-    const float verticalDepth = (hasBackground && !occluded) ? max(0.0f, input.WorldPos.y - bgPosSample.y) : 1.0e3f;
+    const WaterDepthSample depth = EvaluateWaterDepth(g_ScenePosition, screenUV, input.WorldPos, commonData.CameraPos, fadeDistance);
+    const float4 bgPosSample = depth.BackgroundPosition;
+    const bool occluded = depth.IsOccluded;
+    const float depthFactor = depth.DepthFactor;
+    const float verticalDepth = depth.VerticalDepth;
 
     const float2 foamUV = input.WorldPos.xz;
     const float2 foamFootprint = fwidth(foamUV);

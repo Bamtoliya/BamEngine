@@ -66,19 +66,13 @@ float4 main(PS_INPUT input, bool frontFace : SV_IsFrontFace) : SV_TARGET
     if (dot(worldNormal, V) < 0.0f)
         worldNormal = -worldNormal;
 
-    // 3. Depth Fade: 파도 표면과 뒤쪽 불투명 지형/물체 간의 수심(Optical Depth) 계산
-    float4 bgPosSample = ReadWaterBackground(g_ScenePosition, screenUV);
-    const bool hasBackground = HasWaterBackground(bgPosSample);
-
-    float waterDist = length(input.WorldPos - commonData.CameraPos);
-    float bgDist = hasBackground ? length(bgPosSample.xyz - commonData.CameraPos) : (waterDist + 50.0f);
-
-    // 깊이 역전(바닥 관통 시) 안전장치
-    bool isOccludedByForeground = hasBackground && (bgDist < waterDist - 0.02f);
-    float waterDepth = isOccludedByForeground ? 0.0f : max(0.0f, bgDist - waterDist);
-
-    float fadeDistance = (gMaterial.ao > 0.01f) ? (gMaterial.ao * 3.5f) : 3.0f;
-    float depthFactor = saturate(waterDepth / fadeDistance);
+    // 3. Depth Fade: 파도 표면과 뒤쪽 불투명 지형/물체 간의 수심(Optical / Vertical Depth) 계산
+    const float fadeDistance = (gMaterial.ao > 0.01f) ? (gMaterial.ao * 3.5f) : 3.0f;
+    const WaterDepthSample depth = EvaluateWaterDepth(g_ScenePosition, screenUV, input.WorldPos, commonData.CameraPos, fadeDistance);
+    const float4 bgPosSample = depth.BackgroundPosition;
+    const float waterDist = depth.WaterDistance;
+    const bool isOccludedByForeground = depth.IsOccluded;
+    const float depthFactor = depth.DepthFactor;
 
     // 4. 뷰 공간 법선 기반 굴절 오프셋
     float3 viewNormal = mul((float3x3)commonData.View, worldNormal);
@@ -116,11 +110,11 @@ float4 main(PS_INPUT input, bool frontFace : SV_IsFrontFace) : SV_TARGET
     float crestFoam = saturate((1.0f - N.y) * 3.5f - 0.6f);
     float totalFoam = crestFoam * foamNoise * 0.6f;
 
-    // 해안선 초미세 림 거품 (4cm 이하 접촉선)
-    float shorelineDist = 0.05f;
-    if (WATER_FOAM && waterDepth < shorelineDist && waterDepth > 0.001f)
+    // 해안선 접촉 림 거품 (수직 수심 6cm 이하 접촉선)
+    float shorelineDist = 0.06f;
+    if (WATER_FOAM && depth.VerticalDepth < shorelineDist && depth.VerticalDepth > 0.001f)
     {
-        float shorelineT = saturate(1.0f - waterDepth / shorelineDist);
+        float shorelineT = saturate(1.0f - depth.VerticalDepth / shorelineDist);
         totalFoam = max(totalFoam, shorelineT * 0.45f);
     }
 
@@ -138,7 +132,8 @@ float4 main(PS_INPUT input, bool frontFace : SV_IsFrontFace) : SV_TARGET
     const float3 reflection = SampleWaterSky(reflect(-V, worldNormal), max(gMaterial.roughness, 0.04f), legacyZenith);
     const float reflectionWeight = fresnel * 0.4f;
     const float3 finalColor = lerp(waterBodyColor, reflection, reflectionWeight) + WaterDirectGlints(worldNormal, V, 96.0f) * 0.28f;
-    const float surfaceWeight = 1.0f - (1.0f - depthFactor) * (1.0f - totalFoam) * (1.0f - reflectionWeight);
+    const float shorelineAlpha = WaterShorelineAlpha(depth, 0.05f);
+    const float surfaceWeight = (1.0f - (1.0f - depthFactor) * (1.0f - totalFoam) * (1.0f - reflectionWeight)) * shorelineAlpha;
     return float4(ApplyWaterAtmosphere(finalColor, input.WorldPos, commonData.CameraPos, surfaceWeight,
         tintedRefraction), 1.0f);
 }

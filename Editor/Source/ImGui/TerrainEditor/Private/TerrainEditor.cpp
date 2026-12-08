@@ -1,4 +1,5 @@
 ﻿#include "TerrainEditor.h"
+#include "WaterBodyComponent.h"
 #include "EditorUI.h"
 #include "ImGuiManager.h"
 #include "Application.h"
@@ -54,7 +55,7 @@ void TerrainEditor::SetActiveTab(ETerrainEditorTab tab)
 	m_HasRequestedTab = true;
 	if (tab == ETerrainEditorTab::Sculpt && m_Tool != ETerrainTool::Sculpt && m_Tool != ETerrainTool::CopyPaste)
 		m_Tool = ETerrainTool::Sculpt;
-	else if (tab == ETerrainEditorTab::Paint && m_Tool != ETerrainTool::Paint && m_Tool != ETerrainTool::Attribute)
+	else if (tab == ETerrainEditorTab::Paint && m_Tool != ETerrainTool::Paint && m_Tool != ETerrainTool::Attribute && m_Tool != ETerrainTool::Water)
 		m_Tool = ETerrainTool::Paint;
 }
 
@@ -875,18 +876,39 @@ void TerrainEditor::Draw()
 				if (m_Tool == ETerrainTool::Sculpt)
 				{
 					ImGui::TextUnformatted(LOCAL_CSTR("TerrainEditor.BrushMode"));
-					int modeInt = static_cast<int>(m_BrushParams.Mode);
-					ImGui::RadioButton(LOCAL_LABEL("TerrainEditor.Raise").c_str(), &modeInt, 0); ImGui::SameLine();
-					ImGui::RadioButton(LOCAL_LABEL("TerrainEditor.Lower").c_str(), &modeInt, 1);
-					ImGui::RadioButton(LOCAL_LABEL("TerrainEditor.Smooth").c_str(), &modeInt, 2); ImGui::SameLine();
-					ImGui::RadioButton(LOCAL_LABEL("TerrainEditor.Flatten").c_str(), &modeInt, 3);
-					ImGui::RadioButton(LOCAL_LABEL("TerrainEditor.Noise").c_str(), &modeInt, 4); ImGui::SameLine();
-					ImGui::RadioButton(LOCAL_LABEL("TerrainEditor.Terrace").c_str(), &modeInt, 5);
-					ImGui::RadioButton(LOCAL_LABEL("TerrainEditor.Ramp").c_str(), &modeInt, 6); ImGui::SameLine();
-					ImGui::RadioButton(LOCAL_LABEL("TerrainEditor.Erode").c_str(), &modeInt, 7);
-					ImGui::RadioButton(LOCAL_LABEL("TerrainEditor.Pinch").c_str(), &modeInt, 8); ImGui::SameLine();
-					ImGui::RadioButton(LOCAL_LABEL("TerrainEditor.Clay").c_str(), &modeInt, 9);
-					m_BrushParams.Mode = static_cast<Engine::ETerrainBrushMode>(modeInt);
+					struct BrushModeItem
+					{
+						Engine::ETerrainBrushMode Mode;
+						const char* Key;
+					};
+					static constexpr BrushModeItem brushModes[] = {
+						{ Engine::ETerrainBrushMode::Raise, "TerrainEditor.Raise" },
+						{ Engine::ETerrainBrushMode::Lower, "TerrainEditor.Lower" },
+						{ Engine::ETerrainBrushMode::Smooth, "TerrainEditor.Smooth" },
+						{ Engine::ETerrainBrushMode::Flatten, "TerrainEditor.Flatten" },
+						{ Engine::ETerrainBrushMode::Noise, "TerrainEditor.Noise" },
+						{ Engine::ETerrainBrushMode::Terrace, "TerrainEditor.Terrace" },
+						{ Engine::ETerrainBrushMode::Ramp, "TerrainEditor.Ramp" },
+						{ Engine::ETerrainBrushMode::Erode, "TerrainEditor.Erode" },
+						{ Engine::ETerrainBrushMode::Pinch, "TerrainEditor.Pinch" },
+						{ Engine::ETerrainBrushMode::Clay, "TerrainEditor.Clay" }
+					};
+					constexpr int cols = 4;
+					const float cellWidth = std::max(40.0f, (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x * (cols - 1)) / static_cast<float>(cols));
+					const float cellHeight = std::max(28.0f, ImGui::GetFrameHeight() * 1.45f);
+					for (int bi = 0; bi < static_cast<int>(IM_ARRAYSIZE(brushModes)); ++bi)
+					{
+						if (bi % cols != 0) ImGui::SameLine();
+						const auto& item = brushModes[bi];
+						EditorUI::TextButtonOptions modeOpt;
+						modeOpt.Active = (m_BrushParams.Mode == item.Mode);
+						modeOpt.FullWidth = true;
+						modeOpt.MaxWidth = cellWidth;
+						modeOpt.Height = cellHeight;
+						modeOpt.TooltipKey = item.Key;
+						if (EditorUI::TextButton(("BrushMode" + std::to_string(bi)).c_str(), item.Key, modeOpt))
+							m_BrushParams.Mode = item.Mode;
+					}
 					ImGui::PushTextWrapPos(0.0f);
 					if (m_BrushParams.Mode == Engine::ETerrainBrushMode::Ramp)
 						ImGui::TextDisabled("%s", LOCAL_CSTR("TerrainEditor.RampHint"));
@@ -1063,7 +1085,7 @@ void TerrainEditor::Draw()
 			{
 				m_ActiveTab = ETerrainEditorTab::Paint;
 				tabTooltip("Terrain.Tool.Paint");
-				if (m_Tool != ETerrainTool::Paint && m_Tool != ETerrainTool::Attribute)
+				if (m_Tool != ETerrainTool::Paint && m_Tool != ETerrainTool::Attribute && m_Tool != ETerrainTool::Water)
 					m_Tool = ETerrainTool::Paint;
 
 				const auto subPaintBtn = [this](const char* id, ETerrainTool tool, const char* labelKey, const char* actionId, bool sameLine)
@@ -1071,14 +1093,36 @@ void TerrainEditor::Draw()
 						EditorUI::TextButtonOptions opt;
 						opt.Active = (m_Tool == tool);
 						opt.SameLine = sameLine;
-						opt.ShortcutHint = ShortcutManager::Get().GetShortcutHint(actionId);
+						opt.ShortcutHint = actionId ? ShortcutManager::Get().GetShortcutHint(actionId) : nullptr;
 						if (EditorUI::TextButton(id, labelKey, opt)) m_Tool = tool;
 					};
 				subPaintBtn("ToolPaint", ETerrainTool::Paint, "TerrainEditor.PaintTool", "Terrain.Tool.Paint", false);
 				subPaintBtn("ToolAttribute", ETerrainTool::Attribute, "TerrainEditor.AttributeTool", "Terrain.Tool.Attribute", true);
+				subPaintBtn("ToolWater", ETerrainTool::Water, "TerrainEditor.WaterTool", nullptr, true);
 				ImGui::Spacing();
 
-				DrawPalette(*scene, *m_TargetEntity, *terrainComp);
+				if (m_Tool == ETerrainTool::Water)
+				{
+					const struct { Engine::ETerrainWaterBrushMode Mode; const char* LabelKey; } waterModes[] = {
+						{ Engine::ETerrainWaterBrushMode::RaiseWater, "TerrainEditor.WaterRaise" },
+						{ Engine::ETerrainWaterBrushMode::LowerWater, "TerrainEditor.WaterLower" },
+						{ Engine::ETerrainWaterBrushMode::FlattenWater, "TerrainEditor.WaterFlatten" },
+						{ Engine::ETerrainWaterBrushMode::EraseWater, "TerrainEditor.WaterErase" }
+					};
+					for (int i = 0; i < 4; ++i)
+					{
+						EditorUI::TextButtonOptions opt;
+						opt.Active = (m_WaterBrushMode == waterModes[i].Mode);
+						opt.SameLine = (i % 2 == 1);
+						const std::string btnId = "WaterMode_" + std::to_string(i);
+						if (EditorUI::TextButton(btnId.c_str(), waterModes[i].LabelKey, opt))
+							m_WaterBrushMode = waterModes[i].Mode;
+					}
+				}
+				else
+				{
+					DrawPalette(*scene, *m_TargetEntity, *terrainComp);
+				}
 				ImGui::Spacing();
 				ImGui::Separator();
 
@@ -1098,6 +1142,15 @@ void TerrainEditor::Draw()
 						EditorUI::PropertyRow("TerrainEditor.Symmetry");
 						ImGui::Checkbox("X##PaintMirrorX", &m_BrushParams.MirrorX); ImGui::SameLine();
 						ImGui::Checkbox("Z##PaintMirrorZ", &m_BrushParams.MirrorZ);
+					}
+					else if (m_Tool == ETerrainTool::Water)
+					{
+						EditorUI::PropertyRow("TerrainEditor.WaterStrength");
+						ImGui::SetNextItemWidth(-FLT_MIN);
+						ImGui::SliderFloat("##WaterStrength", &m_WaterStrength, 0.1f, 20.0f, "%.2f m/s");
+						EditorUI::PropertyRow("TerrainEditor.Falloff");
+						ImGui::SetNextItemWidth(-FLT_MIN);
+						ImGui::SliderFloat("##WaterFalloff", &m_BrushParams.Falloff, 0.0f, 1.0f, "%.2f");
 					}
 					EditorUI::EndPropertyTable();
 				}
@@ -1436,6 +1489,19 @@ void TerrainEditor::Draw()
 									const bool p = Engine::TerrainUtility::ApplySplinePaint(*terrainComp, terrainTransform->worldMatrix, *splineComp, splineTransform->worldMatrix, m_SplinePaintParams);
 									return d || p;
 								});
+						}
+						if (EditorUI::TextButton("CreateRiverWaterBody", "TerrainEditor.CreateRiverWaterBody", fileActionOpt))
+						{
+							const entt::entity splineHandle = m_TargetSplineEntity->GetEntityHandle();
+							const std::array<entt::entity, 1> targets{ splineHandle };
+							SceneEditSnapshot before = SceneEditSnapshot::Capture(*scene, targets);
+							auto& waterBody = registry.get_or_emplace<Engine::WaterBodyComponent>(splineHandle);
+							waterBody.IsEnabled = true;
+							waterBody.BodyType = Engine::EWaterBodyType::River;
+							waterBody.RiverWidth = (std::max)(1.0f, m_SplineDeformParams.Width * 2.0f);
+							waterBody.CachedSignature = 0;
+							SceneEditSnapshot after = SceneEditSnapshot::Capture(*scene, targets);
+							Application::Get().GetEditHistory().Record(std::move(before), std::move(after), LOCAL("TerrainEditor.CreateRiverWaterBody"));
 						}
 					}
 				}

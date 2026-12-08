@@ -15,6 +15,14 @@ struct LandscapeComponent;
 struct TerrainFoliageInstance;
 enum class ETerrainFoliageCardPreset : uint8;
 struct SplineComponent;
+enum class ETerrainAttribute : uint8;
+struct TerrainSurfaceSample
+{
+	f32 WorldY = 0.0f;
+	f32 NormHeight = 0.0f;
+	ETerrainAttribute Attribute{};
+	entt::entity TileEntity = entt::null;
+};
 enum class ETerrainBrushMode : uint8
 {
 	Raise = 0,
@@ -59,6 +67,29 @@ struct TerrainRegionStamp
 	bool IsValid() const { return Width > 0 && Height > 0 && HeightOffsets.size() == static_cast<std::size_t>(Width) * Height; }
 };
 
+// 랜드스케이프 영역 버퍼에서 모을 채널 마스크(드래그 중 불필요한 채널 할당·복사를 건너뛴다).
+enum class ETerrainRegionChannels : uint8
+{
+	None = 0,
+	Heights = 1 << 0,
+	Splat = 1 << 1,
+	Attributes = 1 << 2,
+	WaterHeights = 1 << 3,
+	HeightsAndSplat = Heights | Splat,
+	HeightsWaterAndAttributes = Heights | WaterHeights | Attributes,
+	All = Heights | Splat | Attributes | WaterHeights
+};
+inline constexpr bool HasTerrainRegionChannel(ETerrainRegionChannels mask, ETerrainRegionChannels flag)
+{
+	return (static_cast<uint8>(mask) & static_cast<uint8>(flag)) != 0;
+}
+
+END
+
+ENABLE_BITMASK_OPERATORS(Engine::ETerrainRegionChannels)
+
+BEGIN(Engine)
+
 // 랜드스케이프 정점 격자의 한 영역을 타일 경계와 무관하게 담는 버퍼(R2-1, PaintContext 방식).
 // 랜드스케이프 정점 좌표: 타일 (TileX, TileZ)의 로컬 정점 (x, z)는 (TileX·Resolution + x, TileZ·Resolution + z)이다.
 // 이웃 타일의 경계 정점은 같은 좌표를 가지므로 버퍼에서 한 칸이다. 행 우선(z * Width + x) 배치다.
@@ -69,6 +100,7 @@ struct TerrainRegionBuffer
 	uint32 Width = 0;
 	uint32 Height = 0;
 	uint32 Resolution = 0;
+	ETerrainRegionChannels Channels = ETerrainRegionChannels::All;
 	f32 TileWidth = 0.0f;  // 랜드스케이프 공유 설정(브러시가 정점 위치·높이를 계산할 때 쓴다)
 	f32 TileLength = 0.0f;
 	f32 MaxHeight = 0.0f;
@@ -76,6 +108,7 @@ struct TerrainRegionBuffer
 	std::vector<uint8> Splat0;     // RGBA8 (레이어 0~3)
 	std::vector<uint8> Splat1;     // RGBA8 (레이어 4~7)
 	std::vector<uint8> Attributes; // 정점당 ETerrainAttribute
+	std::vector<f32> WaterHeights; // 정점당 수면 높이(W2, <0이면 수면 없음)
 	std::vector<uint8> Coverage;   // 1이면 타일이 있는 정점. 0인 정점은 쓰지 않는다.
 
 	// 모은 시점의 값. 분배할 때 이 값과 달라진 정점만 쓰므로, 모으고 바로 나눠 쓰면 타일 데이터가 그대로다.
@@ -83,9 +116,18 @@ struct TerrainRegionBuffer
 	std::vector<uint8> OriginalSplat0;
 	std::vector<uint8> OriginalSplat1;
 	std::vector<uint8> OriginalAttributes;
+	std::vector<f32> OriginalWaterHeights;
 	std::vector<entt::entity> Tiles; // 영역에 걸친 타일
 
 	std::size_t Index(int32 x, int32 z) const { return static_cast<std::size_t>(z - MinZ) * Width + static_cast<std::size_t>(x - MinX); }
+};
+
+enum class ETerrainWaterBrushMode : uint8
+{
+	RaiseWater = 0,
+	LowerWater,
+	FlattenWater,
+	EraseWater
 };
 
 struct TerrainBrushParams
@@ -256,6 +298,10 @@ public:
 	static Mesh* CreateChunkGridMesh(float width, float length, uint32 resolution, uint32 minVertexX, uint32 maxVertexX, uint32 minVertexZ, uint32 maxVertexZ, uint32 lodStep, float skirtDepth = 0.0f);
 	// 초원거리 타일 대체용 저해상도 프록시 메시(최대 16x16 분할)를 생성한다(L4-2).
 	static Mesh* CreateProxyGridMesh(float width, float length, uint32 resolution, float skirtDepth = 0.0f);
+	// 청크 또는 전체 타일 범위에서 수면이 지형보다 높은 셀만 모아 수면 Mesh를 생성한다(W2). 수면이 없으면 nullptr.
+	static Mesh* CreateWaterMesh(const TerrainComponent& terrain, uint32 minVertexX, uint32 maxVertexX, uint32 minVertexZ, uint32 maxVertexZ);
+	// 스플라인 경로를 따라 강(River) 수면 리본 메시(VertexMaterial::color에 Flow Vector 인코딩)를 생성한다(W3).
+	static Mesh* CreateRiverSplineMesh(const SplineComponent& spline, const mat4& splineWorldMatrix, f32 width, f32 flowSpeed, uint32 subdivisions = 48);
 	// 인접한 두 지형 타일(a에서 b로 향하는 방향 dirX/dirZ ∈ {-1,0,1})의 공유 경계 높이·스플랫 심을 평균 동기화한다(L4-1).
 	static bool SyncTileEdgeSeam(TerrainComponent& a, TerrainComponent& b, int32 dirX, int32 dirZ);
 	// 씬 내에서 편집된 타일 엔티티와 인접한 4방향 타일(TileX±1, TileZ±1)의 경계 심을 자동 동기화한다(L4-1).
@@ -269,7 +315,8 @@ public:
 	static void SyncLandscapeTiles(entt::registry& registry);
 	// 랜드스케이프 정점 좌표 [minX, maxX] x [minZ, maxZ](양 끝 포함)의 높이·스플랫·속성을 버퍼 하나로 모은다(R2-1).
 	// 경계 정점은 (TileZ, TileX)가 가장 작은 타일의 값을 쓴다. 스플랫·속성이 없는 타일은 EnsureLayerData 기본값으로 채우며 타일은 바꾸지 않는다.
-	static bool GatherLandscapeRegion(const entt::registry& registry, entt::entity landscape, int32 minX, int32 minZ, int32 maxX, int32 maxZ, TerrainRegionBuffer& out);
+	static bool GatherLandscapeRegion(const entt::registry& registry, entt::entity landscape, int32 minX, int32 minZ, int32 maxX, int32 maxZ,
+		TerrainRegionBuffer& out, ETerrainRegionChannels channels = ETerrainRegionChannels::All);
 	// 모은 시점과 달라진 정점만, 그 정점을 가진 모든 타일에 쓰고 바뀐 범위만 더티로 표시한다. 바뀐 타일 수를 돌려준다(R2-1).
 	static uint32 ScatterLandscapeRegion(entt::registry& registry, const TerrainRegionBuffer& region);
 	// 영역 버퍼에 직접 적용하는 브러시(R2-2). 위치는 랜드스케이프 로컬 공간(타일 (0, 0)의 중심이 원점)이다.
@@ -278,6 +325,7 @@ public:
 	static bool ApplyRamp(TerrainRegionBuffer& region, const vec3& localStart, const vec3& localEnd, f32 radius, f32 falloff);
 	static bool ApplyPaint(TerrainRegionBuffer& region, const vec3& localPos, uint32 targetLayer, f32 radius, f32 intensity, f32 falloff, const TerrainPaintMask& mask = {});
 	static bool ApplyAttributePaint(TerrainRegionBuffer& region, const vec3& localPos, uint8 attribute, f32 radius);
+	static bool ApplyWaterBrush(TerrainRegionBuffer& region, const vec3& localPos, ETerrainWaterBrushMode mode, f32 radius, f32 strength, f32 falloff, f32 dt);
 	static bool PasteTerrainRegion(TerrainRegionBuffer& region, const vec3& localPos, const TerrainRegionStamp& stamp, f32 strength = 1.0f, f32 falloff = 0.35f, bool pasteSplat = true);
 	// 두 타일의 격자와 월드 변환이 경계 높이 샘플을 공유할 수 있는지 검사한다.
 	static bool CanShareTerrainNormalEdge(const TerrainComponent& a, const TerrainComponent& b,
@@ -308,6 +356,8 @@ public:
 	static bool LoadAlphaStampFromFile(const std::wstring& filePath, TerrainAlphaStamp& outStamp);
 	// 월드 XZ 좌표에서 지형 표면의 월드 높이(outWorldY)와 정규화 높이(outNormHeight)를 바이리니어 샘플링한다(L7-2).
 	static bool SampleHeightWorld(const TerrainComponent& terrain, const glm::mat4& worldMatrix, f32 worldX, f32 worldZ, f32& outWorldY, f32* outNormHeight = nullptr);
+	// 씬 내 활성 지형 타일들 중 월드 XZ 좌표를 포함하는 타일에서 높이와 속성을 샘플링한다(W0).
+	static bool SampleSceneHeightWorld(const entt::registry& registry, f32 worldX, f32 worldZ, TerrainSurfaceSample& outSample);
 	// 지형 특정 구간의 높이 오프셋과 스플랫 가중치를 스탬프로 복사한다(L7-3).
 	static bool CopyTerrainRegion(const TerrainComponent& terrain, const vec3& centerWorldPos, const glm::mat4& worldMatrix, f32 radius, TerrainRegionStamp& outStamp, bool includeSplat = true);
 	// 복사해 둔 영역 스탬프를 대상 위치에 블렌딩하여 붙여넣는다(L7-3).
@@ -365,6 +415,8 @@ public:
 	static bool ApplyPaint(TerrainComponent& terrain, const vec3& hitWorldPos, const glm::mat4& worldMatrix, uint32 targetLayer, f32 radius, f32 intensity, f32 falloff, const TerrainPaintMask& mask = {}, bool mirrorX = false, bool mirrorZ = false);
 	// 속성 맵(ETerrainAttribute)을 반경 안 정점에 그대로 칠한다. 바뀐 정점이 있으면 true.
 	static bool ApplyAttributePaint(TerrainComponent& terrain, const vec3& hitWorldPos, const glm::mat4& worldMatrix, uint8 attribute, f32 radius);
+	// 타일 수면 높이맵 브러시(W2).
+	static bool ApplyWaterBrush(TerrainComponent& terrain, const vec3& hitWorldPos, const glm::mat4& worldMatrix, ETerrainWaterBrushMode mode, f32 radius, f32 strength, f32 falloff, f32 dt);
 	// 레이어 0~3·4~7 평면과 속성 맵이 현재 해상도 크기인지 맞춘다. 비었으면 기본값(레이어 0 = 255, 나머지 0)으로 채운다.
 	// 해상도가 바뀌어 크기가 다르면 최근접 리샘플링한다. 데이터가 바뀌었으면 true.
 	static bool EnsureLayerData(TerrainComponent& terrain);

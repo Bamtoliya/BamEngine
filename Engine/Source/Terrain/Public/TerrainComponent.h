@@ -41,6 +41,7 @@ namespace Engine
 		bool IsLoaded = false;
 		uint32 CurrentLOD = 4; // 주 뷰포트 최신 LOD 요약(초기 미평가 센티넬 = MaxLODLevels)
 		std::array<std::shared_ptr<Mesh>, 4> LodMeshes{};
+		std::shared_ptr<Mesh> WaterMesh;
 		std::vector<std::pair<uint64, uint32>> PassLODs; // 패스별 독립 LOD 이력(다중 뷰포트 히스테리시스 격리)
 
 		uint32 GetPassLOD(uint64 passKey, uint32 fallback) const
@@ -368,12 +369,18 @@ namespace Engine
 		// ── 런타임 GPU/CPU 리소스 (직렬화 제외) ──
 		std::shared_ptr<Mesh> GridMesh;
 		std::shared_ptr<Mesh> ProxyMesh;
+		std::shared_ptr<Mesh> SingleWaterMesh;
 		ETerrainTileStreamState TileStreamState = ETerrainTileStreamState::Loaded;
 		bool IsTileManuallyUnloaded = false;
 		bool IsUsingProxyLod = false;
 		std::vector<f32> HeightData = {};
 		std::shared_ptr<RHITexture> HeightmapTexture = nullptr;
 		bool IsDirty = false;
+		// 타일 수면 높이맵(W2): -1.0f이면 수면 없음, [0..1]은 MaxHeight 기준 정규화 수면 높이. 비어 있으면 수면 없음.
+		std::vector<f32> WaterHeightData = {};
+		// 런타임 유체/수체 접촉 젖음 마스크(W4, 직렬화 제외): 0=건조, 1=물에 닿아 젖음.
+		std::vector<uint8> RuntimeWaterWetMask = {};
+		bool IsWaterDirty = true;
 		// ── 스플랫 맵 (4채널 레이어 가중치: R=잔디, G=암석, B=흙, A=자갈) ──
 		std::vector<uint8> SplatData = {}; // 레이어 0~3: (Resolution + 1)^2 * 4 바이트 (RGBA)
 		// 레이어 4~7: SplatData와 같은 배치. SplatmapExtraTexture로 올라가 terrainPS가 읽는다.
@@ -492,6 +499,10 @@ namespace Engine
 			}
 			IsAttributeDirty = true;
 			IsFoliageDirty = true;
+		}
+		void MarkWaterDirty()
+		{
+			IsWaterDirty = true;
 		}
 	};
 }

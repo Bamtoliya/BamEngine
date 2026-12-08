@@ -1,4 +1,5 @@
 ﻿#include "BuoyancySystem.h"
+#include "WaterQuery.h"
 #include "ComponentEnable.h"
 #include "FlagComponent.h"
 #include "Functions.h"
@@ -37,7 +38,7 @@ namespace Engine
 
     void BuoyancySystem::Free() {}
 
-    void BuoyancySystem::Apply(BuoyancyComponent& buoyancy, RigidBodyComponent& body, const mat4& worldMatrix, f32 time, const vec3& gravity)
+    void BuoyancySystem::Apply(BuoyancyComponent& buoyancy, RigidBodyComponent& body, const mat4& worldMatrix, f32 time, const vec3& gravity, const entt::registry* sceneRegistry)
     {
         buoyancy.SubmergedRatio = 0.f;
         const f32 gravityMagnitude = glm::length(gravity);
@@ -60,7 +61,17 @@ namespace Engine
                 (i & 2) ? buoyancy.PontoonHalfExtents.y : -buoyancy.PontoonHalfExtents.y,
                 (i & 4) ? buoyancy.PontoonHalfExtents.z : -buoyancy.PontoonHalfExtents.z);
             const vec3 point = vec3(worldMatrix * vec4(local, 1.f));
-            const WaterSurface::Sample surface = WaterSurface::SampleOcean(point.x, point.z, time, buoyancy.WaterLevel, buoyancy.UseOceanWaves);
+            WaterSurface::Sample surface = WaterSurface::SampleOcean(point.x, point.z, time, buoyancy.WaterLevel, buoyancy.UseOceanWaves);
+            if (sceneRegistry)
+            {
+                WaterQueryResult query{};
+                if (WaterQuery::SampleAt(*sceneRegistry, point.x, point.z, time, query))
+                {
+                    surface.Height = query.WaterHeight;
+                    surface.Normal = query.SurfaceNormal;
+                    surface.Velocity = query.Velocity;
+                }
+            }
             const f32 submerged = WaterSurface::SubmergedFraction(point.y, surface.Height, radius);
             if (submerged <= 0.f)
                 continue;
@@ -116,7 +127,7 @@ namespace Engine
                 if (hierarchy && hierarchy->parent != entt::null) continue;
 
                 auto& buoyancy = world.get<BuoyancyComponent>(entity);
-                Apply(buoyancy, body, world.get<WorldTransformComponent>(entity).worldMatrix, time, gravity);
+                Apply(buoyancy, body, world.get<WorldTransformComponent>(entity).worldMatrix, time, gravity, &world);
                 if (buoyancy.SubmergedRatio > 0.f)
                     body.WakeUp();
             }

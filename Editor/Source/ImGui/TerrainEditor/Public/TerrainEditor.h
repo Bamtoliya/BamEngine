@@ -9,7 +9,7 @@ namespace Engine { class Scene; }
 BEGIN(Editor)
 
 // 뷰포트 브러시가 하는 일: 높이 조형, 스플랫 레이어 페인트, 속성 맵(차단·물) 페인트, 영역 복사/붙여넣기
-enum class ETerrainTool : uint8 { Sculpt, Paint, Attribute, CopyPaste };
+enum class ETerrainTool : uint8 { Sculpt, Paint, Attribute, Water, CopyPaste };
 // 지형 편집기 모드 탭(R6)
 enum class ETerrainEditorTab : uint8 { Manage = 0, Sculpt, Paint, Generate, Spline, Foliage };
 // 파괴적 작업 확인 모달 대상(R6)
@@ -45,6 +45,8 @@ public:
 	void SetTool(ETerrainTool tool) { m_Tool = tool; }
 	uint32 GetPaintLayer() const { return m_PaintLayer; }
 	uint8 GetPaintAttribute() const { return m_PaintAttribute; }
+	Engine::ETerrainWaterBrushMode GetWaterBrushMode() const { return m_WaterBrushMode; }
+	float GetWaterStrength() const { return m_WaterStrength; }
 	// 1초 동안 누르고 있을 때 더해지는 가중치 비율(0~1). 프레임마다 dt를 곱해 쓴다.
 	float GetPaintStrength() const { return m_PaintStrength; }
 	const Engine::TerrainPaintMask& GetPaintMask() const { return m_PaintMask; }
@@ -98,6 +100,8 @@ private:
 	int m_AssignPopupSlot = -1;
 	char m_LayerSearchBuf[128]{};
 	uint8 m_PaintAttribute = 1; // ETerrainAttribute::Blocked
+	Engine::ETerrainWaterBrushMode m_WaterBrushMode = Engine::ETerrainWaterBrushMode::RaiseWater;
+	float m_WaterStrength = 2.0f;
 	float m_PaintStrength = 1.0f;
 };
 END

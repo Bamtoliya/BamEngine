@@ -27,19 +27,43 @@ float TerrainPuddleHeight(float2 texel, float2 lastTexel, uint neighbors)
 	return terrainHeightMap.SampleLevel(TERRAIN_SAMPLER, TerrainPuddleHeightUV(texel, lastTexel), 0);
 }
 
-void ApplyWetTerrainSurface(TerrainPixel pixel, float2 terrainUV, float metallic,
-	inout float3 albedo, inout float roughness, inout float3 normal)
+// ETerrainAttribute::Water(64/255 ≈ 0.25)만 골라내어 Hole(255/255) 경계 보간 아티팩트 없이 바이리니어 보간한다.
+float SampleTerrainWaterAttribute(float2 terrainUV)
 {
-	ApplySurfaceWetness(albedo, roughness, metallic, pixel.WorldPos, pixel.WorldNormal);
+	uint width, height;
+	terrainHoleMask.GetDimensions(width, height);
+	if (width < 2u || height < 2u)
+		return 0.0f;
+
+	const uint2 last = uint2(width - 1u, height - 1u);
+	const float2 coord = saturate(terrainUV) * float2(last);
+	const uint2 p0 = min((uint2)floor(coord), last);
+	const uint2 p1 = min(p0 + 1u, last);
+	const float2 f = frac(coord);
+
+	const float v00 = terrainHoleMask.Load(int3(p0, 0));
+	const float v10 = terrainHoleMask.Load(int3(p1.x, p0.y, 0));
+	const float v01 = terrainHoleMask.Load(int3(p0.x, p1.y, 0));
+	const float v11 = terrainHoleMask.Load(int3(p1, 0));
+
+	const float w00 = (v00 > 0.12f && v00 < 0.5f) ? 1.0f : 0.0f;
+	const float w10 = (v10 > 0.12f && v10 < 0.5f) ? 1.0f : 0.0f;
+	const float w01 = (v01 > 0.12f && v01 < 0.5f) ? 1.0f : 0.0f;
+	const float w11 = (v11 > 0.12f && v11 < 0.5f) ? 1.0f : 0.0f;
+	return lerp(lerp(w00, w10, f.x), lerp(w01, w11, f.x), f.y);
+}
+
+float EvaluateTerrainBasinPuddle(TerrainPixel pixel, float2 terrainUV, float metallic)
+{
 	const float wet = smoothstep(0.55f, 0.95f, commonData.SurfaceWetness) * (1.0f - metallic);
 	const float flatness = smoothstep(0.95f, 0.995f, pixel.Slope);
 	[branch] if (wet * flatness <= 0.0f)
-		return;
+		return 0.0f;
 
 	uint width, height;
 	terrainHeightMap.GetDimensions(width, height);
 	if (width < 2u || height < 2u)
-		return;
+		return 0.0f;
 
 	const float2 lastTexel = float2(width - 1u, height - 1u);
 	const float2 texel = saturate(terrainUV) * lastTexel;
@@ -56,7 +80,7 @@ void ApplyWetTerrainSurface(TerrainPixel pixel, float2 terrainUV, float metallic
 	const float edge = min(min((neighbors & 1u) != 0u ? 1.0f : nearEdge.x, (neighbors & 2u) != 0u ? 1.0f : farEdge.x),
 		min((neighbors & 4u) != 0u ? 1.0f : nearEdge.y, (neighbors & 8u) != 0u ? 1.0f : farEdge.y));
 	[branch] if (edge <= 0.0f)
-		return;
+		return 0.0f;
 
 	// shortcut: four rim probes approximate shallow basins, use a baked fill map for broad or winding pools.
 	const float center = TerrainPuddleHeight(texel, lastTexel, neighbors);
@@ -66,13 +90,53 @@ void ApplyWetTerrainSurface(TerrainPixel pixel, float2 terrainUV, float metallic
 	const float riseDown = (TerrainPuddleHeight(texel - z, lastTexel, neighbors) - center) * heightToWorldY - cellZ.y * probeStep.y;
 	const float riseUp = (TerrainPuddleHeight(texel + z, lastTexel, neighbors) - center) * heightToWorldY + cellZ.y * probeStep.y;
 	const float basinDepth = min(min(riseLeft, riseRight), min(riseDown, riseUp));
-	const float puddle = wet * flatness * edge * smoothstep(0.008f, 0.045f, basinDepth);
-	if (puddle <= 0.0f)
+	return wet * flatness * edge * smoothstep(0.008f, 0.045f, basinDepth);
+}
+
+// 정적 습윤/웅덩이 보정(V3 VT 캐시에 베이킹 가능). 시간 의존 리플은 ApplyDynamicTerrainWaterRipples로 분리한다.
+float ApplyStaticTerrainWetness(TerrainPixel pixel, float2 terrainUV, float metallic,
+	inout float3 albedo, inout float roughness, inout float3 normal)
+{
+	ApplySurfaceWetness(albedo, roughness, metallic, pixel.WorldPos, pixel.WorldNormal);
+
+	const float waterAttr = SampleTerrainWaterAttribute(terrainUV);
+	const float basinPuddle = EvaluateTerrainBasinPuddle(pixel, terrainUV, metallic);
+	const float paintedWetness = waterAttr * smoothstep(0.25f, 0.70f, pixel.Slope) * (1.0f - metallic);
+	const float paintedPuddle = waterAttr * smoothstep(0.90f, 0.99f, pixel.Slope) * (1.0f - metallic);
+	const float totalPuddle = max(basinPuddle, paintedPuddle);
+	const float shoreWetness = max(paintedWetness, totalPuddle);
+	if (shoreWetness <= 0.0f)
+		return 0.0f;
+
+	albedo *= lerp(1.0f, 0.92f, shoreWetness);
+	roughness = lerp(roughness, min(roughness, 0.50f), paintedWetness * (1.0f - totalPuddle));
+	roughness = lerp(roughness, min(roughness, 0.08f), totalPuddle);
+	// 물에 젖은 모래·흙은 물막이 미세 틈새를 채우므로 사면에서도 노멀 주름을 강하게 완화한다.
+	normal = normalize(lerp(normal, pixel.WorldNormal, shoreWetness * 0.85f));
+	normal = normalize(lerp(normal, float3(0.0f, 1.0f, 0.0f), totalPuddle));
+	return totalPuddle;
+}
+
+// 근거리 동적 물결 노멀(시간 의존, V3 VT 캐시 제외 대상).
+void ApplyDynamicTerrainWaterRipples(TerrainPixel pixel, float puddleAmount, inout float3 normal)
+{
+	[branch] if (puddleAmount <= 0.01f || pixel.CameraDist >= 35.0f)
 		return;
 
-	albedo *= lerp(1.0f, 0.80f, puddle);
-	roughness = lerp(roughness, min(roughness, 0.045f), puddle);
-	normal = normalize(lerp(normal, float3(0.0f, 1.0f, 0.0f), puddle));
+	const float distFade = (1.0f - smoothstep(18.0f, 35.0f, pixel.CameraDist)) * puddleAmount;
+	const float2 p = pixel.WorldPos.xz;
+	const float t = commonData.Time;
+	const float w1 = sin(dot(p, float2(3.7f, 2.1f)) + t * 2.3f);
+	const float w2 = cos(dot(p, float2(-2.9f, 4.1f)) - t * 1.9f);
+	const float3 ripplePerturb = float3((w1 * 3.7f - w2 * 2.9f) * 0.008f, 0.0f, (w1 * 2.1f + w2 * 4.1f) * 0.008f);
+	normal = normalize(normal + ripplePerturb * distFade);
+}
+
+void ApplyWetTerrainSurface(TerrainPixel pixel, float2 terrainUV, float metallic,
+	inout float3 albedo, inout float roughness, inout float3 normal)
+{
+	const float puddleAmount = ApplyStaticTerrainWetness(pixel, terrainUV, metallic, albedo, roughness, normal);
+	ApplyDynamicTerrainWaterRipples(pixel, puddleAmount, normal);
 }
 
 #endif

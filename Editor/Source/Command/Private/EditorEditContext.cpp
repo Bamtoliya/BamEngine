@@ -85,7 +85,12 @@ void EditorEditContext::OnAfterReplay()
 			continue;
 
 		for (auto [entity, terrain] : scene->GetRegistry().view<Engine::TerrainComponent>().each())
+		{
 			terrain.MarkHeightDirty();
+			terrain.MarkSplatDirty();
+			terrain.MarkAttributeDirty();
+			terrain.MarkWaterDirty();
+		}
 	}
 }
 #pragma endregion

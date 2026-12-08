@@ -1,4 +1,5 @@
 #include "SceneEnvironment.h"
+#include "WaterQuery.h"
 
 #include "ComponentEnable.h"
 #include "FlagComponent.h"
@@ -168,6 +169,22 @@ namespace Engine
 			result.ScatterColor = vec4(glm::clamp(volume.ScatterColor, vec3(0.0f), vec3(1.0f)), 0.0f);
 			if (immersion >= 1.0f)
 				break;
+		}
+		// UnderwaterVolumeComponent 박스 밖이라도 실제 수면(W2/W3/W4) 아래로 카메라가 들어가면 수중 효과를 자동 활성화한다.
+		if (result.MinimumAndImmersion.w < 1.0f)
+		{
+			WaterQueryResult water{};
+			if (WaterQuery::SampleAt(registry, cameraPosition.x, cameraPosition.z, 0.0f, water) &&
+				cameraPosition.y < water.WaterHeight)
+			{
+				const f32 immersion = glm::smoothstep(0.0f, 0.18f, water.WaterHeight - cameraPosition.y);
+				if (immersion > result.MinimumAndImmersion.w)
+				{
+					result.MinimumAndImmersion = vec4(cameraPosition.x - 50.0f, water.TerrainHeight, cameraPosition.z - 50.0f, immersion);
+					result.MaximumAndDensity = vec4(cameraPosition.x + 50.0f, water.WaterHeight, cameraPosition.z + 50.0f, 0.36f);
+					result.ScatterColor = vec4(0.022f, 0.17f, 0.25f, 0.0f);
+				}
+			}
 		}
 		return result;
 	}

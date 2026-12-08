@@ -141,7 +141,9 @@ L0~L7에서 지형 기능은 늘었지만 "랜드스케이프 = 타일 집합"�
 | **R5-2** | 편집 레이어 리베이스(바뀐 샘플만 Base 재계산), 편집 레이어 조작의 Undo 기록 | `TerrainUtility.cpp`, `TerrainEditor.cpp`, `SceneViewportPanel.cpp` | 편집 레이어를 켠 채 침식 → 브러시 → 가중치 변경을 해도 침식 결과가 유지된다 |
 | **R6** | 편집기 통합: 모드 탭(관리·조형·페인트·생성·스플라인·식생), 도구 전환 단축키(`ShortcutManager`), 파괴적 작업 확인 모달(Danger), 로캘 하드코딩 정리, 브러시 프리셋 저장 | `TerrainEditor.h/.cpp`, `EditorActionRegistry.cpp`, CSV | `EditorUXTestGuidelines.md` 기준 통과 |
 
-### 6.2 렌더 트랙 (R1·R2 이후)
+### 6.2 렌더 트랙 (R1·R2 이후, [TerrainWaterPlan.md](TerrainWaterPlan.md) W0 경계 확정 후)
+
+- **선행 경계(W0):** 수면(`W2~W4`)은 지형 G-Buffer 및 `V3` VT 캐시 밖의 `ForwardTransparent`/OIT 패스로 분리하고, 지형 내부에는 정적 젖음/웅덩이(`W1`)만 남긴다. (`W1`의 시간 기반 잔물결 노멀은 근거리 동적 오버레이로 분리해 VT 캐시 오염을 막는다.)
 
 | 단계 | 작업 | 주요 대상 | 완료 기준 |
 |---|---|---|---|

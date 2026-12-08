@@ -20,6 +20,7 @@ struct TerrainDataContent
 	std::vector<uint8> Splat;      // 레이어 0~3, 정점당 RGBA8
 	std::vector<uint8> SplatExtra; // 레이어 4~7, 정점당 RGBA8 (쓸 때 비어 있으면 0)
 	std::vector<uint8> Attributes; // 정점당 ETerrainAttribute (쓸 때 비어 있으면 0)
+	std::vector<f32> WaterHeights; // 타일 수면 높이(W2, <0이면 수면 없음, 비어 있으면 수면 미사용)
 };
 
 // 높이·스플랫 데이터는 씬 JSON이 아니라 이 파일이 소유한다(TerrainSystemExpansionPlan.md 3.1절).
@@ -27,7 +28,8 @@ struct TerrainDataContent
 // uint32 스플랫 채널 수, 높이 N개 uint16(N = (해상도+1)^2), 이어서
 //   v1: 채널 4 → 레이어 0~3 N*4바이트
 //   v2: 채널 8 → 레이어 0~3 N*4바이트, 레이어 4~7 N*4바이트, 속성 맵 N바이트
-// 쓰기는 항상 v2이고, 읽기는 v1(레이어 4~7·속성은 0)과 v2를 받는다.
+//   v3: v2 + 수면 높이 N개 uint16 (0xFFFF = 수면 없음, 0~65534 = 정규화 수면 높이)
+// 쓰기는 수면 데이터가 없으면 v2, 있으면 v3로 쓰고, 읽기는 v1·v2·v3를 모두 받는다.
 class ENGINE_API TerrainDataFile
 {
 public:

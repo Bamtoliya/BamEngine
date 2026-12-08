@@ -1,6 +1,11 @@
 ﻿#include "TerrainSystem.h"
 #include "ComponentEnable.h"
 #include "TerrainComponent.h"
+#include "WaterBodyComponent.h"
+#include "ShallowWaterSolver.h"
+#include "BuoyancyComponent.h"
+#include "RigidBodyComponent.h"
+#include "SplineComponent.h"
 #include "WorldComponents.h"
 #include "TerrainUtility.h"
 #include "TerrainDataFile.h"
@@ -82,12 +87,42 @@ namespace
 	constexpr f32 DefaultLayerRoughness = 0.85f;
 	constexpr f32 DefaultLayerMetallic = 0.0f;
 
+	uint8 EncodeTerrainAttributeMask(uint8 attr)
+	{
+		if (attr == static_cast<uint8>(ETerrainAttribute::Hole)) return 255u;
+		if (attr == static_cast<uint8>(ETerrainAttribute::Water)) return 64u;
+		return 0u;
+	}
+
 	void BuildHoleMaskBytes(const std::vector<uint8>& attributes, std::size_t sampleCount, std::vector<uint8>& outMask)
 	{
 		outMask.resize(sampleCount);
-		const uint8 holeAttr = static_cast<uint8>(ETerrainAttribute::Hole);
 		for (std::size_t i = 0; i < sampleCount; ++i)
-			outMask[i] = (i < attributes.size() && attributes[i] == holeAttr) ? 255u : 0u;
+			outMask[i] = (i < attributes.size()) ? EncodeTerrainAttributeMask(attributes[i]) : 0u;
+	}
+
+	std::shared_ptr<Mesh> WrapOwnedMesh(Mesh* mesh)
+	{
+		if (!mesh) return nullptr;
+		return std::shared_ptr<Mesh>(mesh, [](Mesh* value)
+			{
+				value->Free();
+				delete value;
+			});
+	}
+
+	MaterialInterface* GetDefaultTerrainWaterMaterial()
+	{
+		static ResourceHandle<MaterialInterface> waterMat;
+		static bool requested = false;
+		if (!requested)
+		{
+			requested = true;
+			waterMat = ResourceManager::Get().GetResourceHandle<MaterialInterface>(L"Engine://Material/WaterMaterial.bammat.json");
+			if (!waterMat.Get()) waterMat = ResourceManager::Get().GetResourceHandle<MaterialInterface>(L"Resources/Material/WaterMaterial.bammat.json");
+			if (!waterMat.Get()) waterMat = ResourceHandle<MaterialInterface>(ResourceManager::Get().LoadFile(L"Engine://Material/WaterMaterial.bammat.json"));
+		}
+		return waterMat.Get();
 	}
 
 	RHITexture* GetFallbackLayerTexture()
@@ -804,17 +839,90 @@ void TerrainSystem::UpdateTerrainHeightmap(TerrainComponent& terrain)
 void TerrainSystem::OnUpdate(entt::registry& registry, const vector<Scene*>& activeScenes, f32 dt)
 {
 	(void)registry;
-	(void)dt;
 
 	for (Scene* scene : activeScenes)
 	{
 		if (!scene) continue;
-		auto view = scene->GetRegistry().view<TerrainComponent>();
+		auto& sceneReg = scene->GetRegistry();
+		auto view = sceneReg.view<TerrainComponent>();
 		for (auto [entity, terrain] : view.each())
 		{
-			if (!IsComponentEnabled<TerrainComponent>(scene->GetRegistry(), entity)) continue;
+			if (!IsComponentEnabled<TerrainComponent>(sceneReg, entity)) continue;
 			if (terrain.TileStreamState != ETerrainTileStreamState::Loaded || terrain.IsTileManuallyUnloaded) continue;
 			EnsureTerrainResources(terrain);
+		}
+
+		// W4: 로컬 2D Shallow Water 유체 시뮬레이션 갱신
+		if (scene->IsActive() && !scene->IsPaused() && std::isfinite(dt) && dt > 0.0f)
+		{
+			auto fluidView = sceneReg.view<WaterBodyComponent, WorldTransformComponent, FlagComponent>();
+			for (auto [entity, body, worldTransform, flag] : fluidView.each())
+			{
+				if (body.BodyType != EWaterBodyType::ShallowWater) continue;
+				if (!IsComponentEnabled<WaterBodyComponent>(sceneReg, entity)) continue;
+				if (!flag.IsActiveInHierarchy() || !flag.IsVisibleInHierarchy() || HasFlag(flag.effectiveFlags, EEntityFlag::Dead)) continue;
+
+				uint64 sig = 14695981039346656037ULL;
+				const auto hashCombine = [&sig](uint64 v) { sig ^= v; sig *= 1099511628211ULL; };
+				uint32 bits = 0;
+				const auto hashFloat = [&](f32 f) { std::memcpy(&bits, &f, sizeof(bits)); hashCombine(bits); };
+				hashCombine(body.Subdivisions);
+				hashFloat(body.Extent.x); hashFloat(body.Extent.y); hashFloat(body.InitialWaterDepth);
+				hashFloat(worldTransform.worldMatrix[3].x); hashFloat(worldTransform.worldMatrix[3].y); hashFloat(worldTransform.worldMatrix[3].z);
+
+				if (!body.FluidSolver || !body.FluidSolver->HasSampledTerrain() || body.CachedSignature != sig)
+				{
+					if (!body.FluidSolver) body.FluidSolver = std::make_shared<ShallowWaterSolver>();
+					body.FluidSolver->Initialize(sceneReg, worldTransform.worldMatrix, body.Extent, body.Subdivisions, body.InitialWaterDepth);
+					body.CachedSignature = body.FluidSolver->HasSampledTerrain() ? sig : 0ull;
+				}
+
+				if (body.WaterSourceRate > 0.0f)
+				{
+					const vec3 srcWorld = vec3(worldTransform.worldMatrix * vec4(body.WaterSourceOffset.x, 0.0f, body.WaterSourceOffset.y, 1.0f));
+					body.FluidSolver->AddWater(srcWorld.x, srcWorld.z, 4.5f, body.WaterSourceRate * dt * 2.5f);
+				}
+
+				auto buoyView = sceneReg.view<BuoyancyComponent, RigidBodyComponent, WorldTransformComponent>();
+				for (auto [bEnt, buoy, rb, bTransform] : buoyView.each())
+				{
+					if (!IsComponentEnabled<BuoyancyComponent>(sceneReg, bEnt) || buoy.SubmergedRatio <= 0.0f) continue;
+					const vec3 pos = vec3(bTransform.worldMatrix[3]);
+					const f32 radius = (std::max)(1.0f, glm::length(vec2(buoy.PontoonHalfExtents.x, buoy.PontoonHalfExtents.z)));
+					body.FluidSolver->AddWake(pos.x, pos.z, radius, vec2(rb.LinearVelocity.x, rb.LinearVelocity.z));
+				}
+
+				body.FluidSolver->Step(dt);
+
+				// 물에 닿은 지형 타일의 RuntimeWaterWetMask를 갱신해 지형이 젖도록 한다.
+				auto terrainWetView = sceneReg.view<TerrainComponent, WorldTransformComponent>();
+				body.FluidSolver->ForEachWetCell(0.004f, [&](f32 wx, f32 wz)
+					{
+						for (auto [tEnt, tComp, tTrans] : terrainWetView.each())
+						{
+							if (tComp.Resolution == 0 || tComp.Width <= 0.0f || tComp.Length <= 0.0f) continue;
+							const vec3 local = vec3(glm::inverse(tTrans.worldMatrix) * vec4(wx, 0.0f, wz, 1.0f));
+							const f32 u = (local.x + tComp.Width * 0.5f) / tComp.Width;
+							const f32 v = (local.z + tComp.Length * 0.5f) / tComp.Length;
+							if (u < 0.0f || u > 1.0f || v < 0.0f || v > 1.0f) continue;
+
+							const uint32 axisCount = tComp.Resolution + 1u;
+							const std::size_t sampleCount = static_cast<std::size_t>(axisCount) * axisCount;
+							if (tComp.RuntimeWaterWetMask.size() != sampleCount)
+								tComp.RuntimeWaterWetMask.assign(sampleCount, 0u);
+
+							const uint32 px = (std::min)(static_cast<uint32>(std::lround(u * static_cast<f32>(tComp.Resolution))), tComp.Resolution);
+							const uint32 pz = (std::min)(static_cast<uint32>(std::lround(v * static_cast<f32>(tComp.Resolution))), tComp.Resolution);
+							const std::size_t wIdx = static_cast<std::size_t>(pz) * axisCount + px;
+							if (tComp.RuntimeWaterWetMask[wIdx] == 0u)
+							{
+								tComp.RuntimeWaterWetMask[wIdx] = 1u;
+								tComp.MarkAttributeDirty(PixelRect{ px, pz, px + 1u, pz + 1u });
+							}
+							break;
+						}
+					});
+			}
 		}
 	}
 }
@@ -879,7 +987,8 @@ void TerrainSystem::OnSubmit(entt::registry& registry, const vector<Scene*>& act
 		const bool isShadowPass = passType == ERenderPassType::Shadow;
 		if (!isShadowPass && !viewport.hasCamera) continue;
 
-		if (passType != ERenderPassType::Geometry && passType != ERenderPassType::Forward && !isShadowPass)
+		if (passType != ERenderPassType::Geometry && passType != ERenderPassType::Forward &&
+			passType != ERenderPassType::ForwardTransparent && !isShadowPass)
 			continue;
 
 		const auto exists = std::find_if(targetPasses.begin(), targetPasses.end(),
@@ -1206,6 +1315,51 @@ void TerrainSystem::OnSubmit(entt::registry& registry, const vector<Scene*>& act
 					submitTimer.FoliagePassSubmit += std::chrono::steady_clock::now() - passSubmitStart;
 				};
 
+			const auto submitWaterMesh = [&](Mesh* waterMesh, uint32 subId)
+				{
+					if (!waterMesh) return;
+					MaterialInterface* waterMat = GetDefaultTerrainWaterMaterial();
+					if (!waterMat) return;
+					StaticDrawCommand waterCmd;
+					waterCmd.mesh = waterMesh;
+					waterCmd.material = waterMat;
+					waterCmd.worldMatrix = worldTransform.worldMatrix;
+					waterCmd.objectId = { sceneHash, entityId, subId };
+					waterCmd.pickingId = pickingId;
+					BoundingBox waterLocal(waterMesh->GetMin(), waterMesh->GetMax());
+					BoundingBox waterWorld{};
+					if (TerrainUtility::ComputeChunkWorldBounds(waterLocal, worldTransform.worldMatrix, waterWorld))
+						waterCmd.worldBounds = waterWorld;
+					for (const TargetPassEntry& target : targetPasses)
+					{
+						if (target.isShadow || !target.pass->IsAcceptsBlendMode(waterMat->GetBlendMode())) continue;
+						renderer.SubmitStatic(waterCmd, target.pass->GetID());
+					}
+				};
+
+			if (terrain.IsWaterDirty)
+			{
+				if (terrain.WaterHeightData.size() == axisCount * axisCount)
+				{
+					if (terrain.EnableChunkLOD && terrain.ChunkCountPerAxis > 1 && terrain.Resolution > 1 && !terrain.Chunks.empty())
+					{
+						for (auto& chunk : terrain.Chunks)
+							chunk.WaterMesh = WrapOwnedMesh(TerrainUtility::CreateWaterMesh(terrain, chunk.MinVertexX, chunk.MaxVertexX, chunk.MinVertexZ, chunk.MaxVertexZ));
+						terrain.SingleWaterMesh.reset();
+					}
+					else
+					{
+						terrain.SingleWaterMesh = WrapOwnedMesh(TerrainUtility::CreateWaterMesh(terrain, 0u, terrain.Resolution, 0u, terrain.Resolution));
+					}
+				}
+				else
+				{
+					for (auto& chunk : terrain.Chunks) chunk.WaterMesh.reset();
+					terrain.SingleWaterMesh.reset();
+				}
+				terrain.IsWaterDirty = false;
+			}
+
 			const bool useChunks = terrain.EnableChunkLOD && terrain.ChunkCountPerAxis > 1 && terrain.Resolution > 1 && !terrain.Chunks.empty();
 			if (useChunks)
 			{
@@ -1330,6 +1484,12 @@ void TerrainSystem::OnSubmit(entt::registry& registry, const vector<Scene*>& act
 					}
 				}
 
+				for (std::size_t chunkIndex = 0; chunkIndex < terrain.Chunks.size(); ++chunkIndex)
+				{
+					if (!chunkBoundsValid[chunkIndex] || !terrain.Chunks[chunkIndex].IsLoaded || !terrain.Chunks[chunkIndex].WaterMesh) continue;
+					submitWaterMesh(terrain.Chunks[chunkIndex].WaterMesh.get(), static_cast<uint32>(0x8000u + chunkIndex));
+				}
+
 				m_LastFrameStats.TotalChunks += terrain.ChunkStats.TotalChunks;
 				m_LastFrameStats.LoadedChunks += terrain.ChunkStats.LoadedChunks;
 				m_LastFrameStats.VisibleChunks += terrain.ChunkStats.VisibleChunks;
@@ -1379,7 +1539,84 @@ void TerrainSystem::OnSubmit(entt::registry& registry, const vector<Scene*>& act
 				if (!target.pass->IsAcceptsBlendMode(material->GetBlendMode())) continue;
 				renderer.SubmitStatic(command, target.pass->GetID());
 			}
+			if (terrain.SingleWaterMesh)
+				submitWaterMesh(terrain.SingleWaterMesh.get(), 0x8000u);
 			submitTerrainFoliage();
+		}
+
+		// W3: WaterBodyComponent (River 스플라인 / Lake / Ocean) 자동 메시 빌드 및 제출
+		auto waterBodyView = scene->GetRegistry().view<WaterBodyComponent, WorldTransformComponent, FlagComponent>();
+		for (auto [entity, body, worldTransform, flag] : waterBodyView.each())
+		{
+			if (!IsComponentEnabled<WaterBodyComponent>(scene->GetRegistry(), entity)) continue;
+			if (!flag.IsActiveInHierarchy() || !flag.IsVisibleInHierarchy() || HasFlag(flag.effectiveFlags, EEntityFlag::Dead)) continue;
+
+			uint64 sig = 14695981039346656037ULL;
+			const auto hashCombine = [&sig](uint64 v) { sig ^= v; sig *= 1099511628211ULL; };
+			hashCombine(static_cast<uint64>(body.BodyType));
+			hashCombine(static_cast<uint64>(body.Subdivisions));
+			uint32 bits = 0;
+			const auto hashFloat = [&](f32 f) { std::memcpy(&bits, &f, sizeof(bits)); hashCombine(bits); };
+
+			if (body.BodyType == EWaterBodyType::ShallowWater)
+			{
+				if (!body.FluidSolver)
+				{
+					body.FluidSolver = std::make_shared<ShallowWaterSolver>();
+					body.FluidSolver->Initialize(scene->GetRegistry(), worldTransform.worldMatrix, body.Extent, body.Subdivisions, body.InitialWaterDepth);
+				}
+				body.CachedMesh = body.FluidSolver->BuildMesh();
+			}
+			else if (body.BodyType == EWaterBodyType::River)
+			{
+				const auto* spline = scene->GetRegistry().try_get<SplineComponent>(entity);
+				if (!spline || !spline->IsValid()) continue;
+				hashFloat(body.RiverWidth);
+				hashFloat(body.FlowSpeed);
+				hashCombine(spline->Closed ? 1u : 0u);
+				hashCombine(spline->Points.size());
+				for (const auto& pt : spline->Points)
+				{
+					hashFloat(pt.Position.x); hashFloat(pt.Position.y); hashFloat(pt.Position.z);
+				}
+				if (!body.CachedMesh || body.CachedSignature != sig)
+				{
+					body.CachedMesh = WrapOwnedMesh(TerrainUtility::CreateRiverSplineMesh(*spline, worldTransform.worldMatrix, body.RiverWidth, body.FlowSpeed, body.Subdivisions));
+					body.CachedSignature = sig;
+				}
+			}
+			else
+			{
+				hashFloat(body.Extent.x);
+				hashFloat(body.Extent.y);
+				if (!body.CachedMesh || body.CachedSignature != sig)
+				{
+					const uint32 segs = std::clamp(body.Subdivisions, 2u, 128u);
+					body.CachedMesh = WrapOwnedMesh(TerrainUtility::CreateGridMesh((std::max)(1.0f, body.Extent.x), (std::max)(1.0f, body.Extent.y), segs, segs, false));
+					body.CachedSignature = sig;
+				}
+			}
+
+			if (!body.CachedMesh) continue;
+			MaterialInterface* waterMat = body.WaterMaterial.Get() ? body.WaterMaterial.Get() : GetDefaultTerrainWaterMaterial();
+			if (!waterMat) continue;
+
+			StaticDrawCommand waterCmd;
+			waterCmd.mesh = body.CachedMesh.get();
+			waterCmd.material = waterMat;
+			waterCmd.worldMatrix = worldTransform.worldMatrix;
+			waterCmd.objectId = { sceneHash, static_cast<uint32>(entt::to_integral(entity)), 0x9000u };
+			waterCmd.pickingId = PickingManager::Get().RegisterPickingEntity<WaterBodyComponent>(scene, entity);
+			BoundingBox localBounds(body.CachedMesh->GetMin(), body.CachedMesh->GetMax());
+			BoundingBox worldBounds{};
+			if (TerrainUtility::ComputeChunkWorldBounds(localBounds, worldTransform.worldMatrix, worldBounds))
+				waterCmd.worldBounds = worldBounds;
+
+			for (const TargetPassEntry& target : targetPasses)
+			{
+				if (target.isShadow || !target.pass->IsAcceptsBlendMode(waterMat->GetBlendMode())) continue;
+				renderer.SubmitStatic(waterCmd, target.pass->GetID());
+			}
 		}
 	}
 
@@ -1467,14 +1704,19 @@ void TerrainSystem::UpdateTerrainHoleMask(TerrainComponent& terrain)
 	if (region.IsEmpty() || region.maxX > axisCount || region.maxY > axisCount)
 		region = fullRegion;
 
-	const uint8 holeAttr = static_cast<uint8>(ETerrainAttribute::Hole);
 	std::vector<uint8> holeMask(static_cast<std::size_t>(region.Width()) * region.Height());
+	const bool hasRuntimeWet = (terrain.RuntimeWaterWetMask.size() == sampleCount);
 	for (uint32 row = 0; row < region.Height(); ++row)
 	{
 		const std::size_t srcRow = static_cast<std::size_t>(region.minY + row) * axisCount + region.minX;
 		const std::size_t dstRow = static_cast<std::size_t>(row) * region.Width();
 		for (uint32 col = 0; col < region.Width(); ++col)
-			holeMask[dstRow + col] = (terrain.AttributeData[srcRow + col] == holeAttr) ? 255u : 0u;
+		{
+			uint8 encoded = EncodeTerrainAttributeMask(terrain.AttributeData[srcRow + col]);
+			if (encoded == 0u && hasRuntimeWet && terrain.RuntimeWaterWetMask[srcRow + col] != 0u)
+				encoded = 64u; // 런타임 유체 접촉 젖음(Water)
+			holeMask[dstRow + col] = encoded;
+		}
 	}
 
 	RHITextureDesc desc{};

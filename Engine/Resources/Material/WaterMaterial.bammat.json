@@ -20,11 +20,52 @@
         "Null": false
     },
     "m_ResourceType": 3,
-    "m_TextureBindings": [],
+    "m_TextureBindings": [
+        {
+            "hasCustomSampler": false,
+            "name": "Diffuse",
+            "samplerDesc": {
+                "AddressU": 0,
+                "AddressV": 0,
+                "AddressW": 0,
+                "BorderColor": [0, 0, 0, 0],
+                "MagFilter": 1,
+                "MaxAnisotropy": 1,
+                "MinFilter": 1,
+                "MipFilter": 1
+            },
+            "slot": 0,
+            "texture": {
+                "AssetKey": "Engine://Texture/Water/WaterDetailNoise.png",
+                "AssetPath": "Engine://Texture/Water/WaterDetailNoise.png",
+                "Null": false
+            }
+        },
+        {
+            "hasCustomSampler": false,
+            "name": "Normal",
+            "samplerDesc": {
+                "AddressU": 0,
+                "AddressV": 0,
+                "AddressW": 0,
+                "BorderColor": [0, 0, 0, 0],
+                "MagFilter": 1,
+                "MaxAnisotropy": 1,
+                "MinFilter": 1,
+                "MipFilter": 1
+            },
+            "slot": 1,
+            "texture": {
+                "AssetKey": "Engine://Texture/Water/WaterRippleNormal.png",
+                "AssetPath": "Engine://Texture/Water/WaterRippleNormal.png",
+                "Null": false
+            }
+        }
+    ],
     "m_Version": 0,
     "m_VertexShaderHandle": {
         "AssetKey": "Resources/Shader/gbufferVS",
-        "AssetPath": "Resources/Shader/bin/dxil/gbufferVS.cso",
+        "AssetPath": "Engine://Shader/bin/dxil/gbufferVS.cso",
         "Null": false
     }
 }

@@ -376,9 +376,9 @@
 
 ---
 
-### Phase E5: 파도·연안·부력 (후순위)
+### Phase E5: 파도·연안·부력 (후순위 → [TerrainWaterPlan.md](TerrainWaterPlan.md) W3 연계)
 
-- 기존 거스트너 파도에서 잔물결·바람파·너울을 분리하고, 넓은 외해에서 추가 파장 대역이 필요할 때 FFT를 비교한다. 부력은 `WaterSurfaceCheck`와 정수면 안착에서 다시 시작한다.
+- 기존 거스트너 파도에서 잔물결·바람파·너울을 분리하고, 넓은 외해에서 추가 파장 대역이 필요할 때 FFT를 비교한다. 수역 공통 데이터(`WaterQuery`), River 스플라인 배치·흐름, 부력(`WaterSurfaceCheck`) 및 파도 물보라의 국소 젖음은 [TerrainWaterPlan.md](TerrainWaterPlan.md)의 `W1`·`W3` 단계와 함께 재수립해 진행한다.
 
 ## 5. 개정 실행 순서
 

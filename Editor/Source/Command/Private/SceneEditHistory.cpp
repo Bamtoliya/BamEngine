@@ -2,6 +2,7 @@
 #include "Scene.h"
 #include "WorldComponents.h"
 #include "RenderComponents.h"
+#include "TerrainComponent.h"
 #include "PhysicsComponent.h"
 #include "TransformSystem.h"
 #include "UIInteractionStateComponent.h"
@@ -372,6 +373,13 @@ bool Editor::SceneEditSnapshot::Restore() const
         if (auto* value = world.try_get<Engine::LightComponent>(entity)) value->InvalidateCache();
         if (auto* value = world.try_get<Engine::ColliderComponent>(entity)) value->MarkDirty();
         if (auto* value = world.try_get<Engine::Collider2DComponent>(entity)) value->MarkDirty();
+        if (auto* value = world.try_get<Engine::TerrainComponent>(entity))
+        {
+            value->MarkHeightDirty();
+            value->MarkSplatDirty();
+            value->MarkAttributeDirty();
+            value->MarkWaterDirty();
+        }
     }
     if (auto* state = world.ctx().find<ReflectionSceneEditState>())
     {

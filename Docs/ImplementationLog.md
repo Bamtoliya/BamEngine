@@ -43,6 +43,73 @@ This document tracks implementation details, architectural decisions, and techni
 - **미검증:** `BL_Water`·`BL_Terrain` 로드, `WorldTextComponent` 문자열 변경 재생성·복제·되돌리기, `Labels`의 스크린샷 합성 여부, 앵커 좌표 방향, Client 경로, 빌드·`GenerateLocalization`·CTest(AI 직접 실행 안 함).
 - **알려진 제약:** 스프라이트 재질이 Masked라 월드 텍스트는 반투명 배경을 지원하지 않는다. 글자는 래스터 비트맵이라 가까이서 흐려진다. 생성기를 다시 실행하면 에디터에서 손본 씬을 덮어쓴다.
 
+### [2026-12-08] 터레인 물·수면 W4(로컬 2D 천수 방정식 Shallow Water 유체 시뮬레이션) 구현
+
+- **계획·명세:** [TerrainWaterPlan.md](TerrainWaterPlan.md) W4.
+- **2D SWE 시뮬레이터 (`ShallowWaterSolver`):**
+  - `Engine/Source/Terrain/Public/ShallowWaterSolver.h` 및 `ShallowWaterSolver.cpp`: Virtual Pipes 기반 2D 천수 방정식 솔버를 구현했다. 질량 보존 유출 스케일링으로 음수 수심을 방지하고, 지형 바닥 높이(`SampleSceneHeightWorld`)를 경계로 물 흐름과 유속 `(u, v)`를 계산한다.
+  - `AddWater()`, `AddWake()`, `SampleAt()`, `BuildMesh()`를 제공하며, 수면 메시 정점 `Color`에 Flow Vector를 인코딩해 `waterPS.hlsl`의 Flow Mapping과 바로 연동된다.
+- **`WaterBodyComponent` · `TerrainSystem` · `WaterQuery` 연동:**
+  - `WaterBodyComponent`에 `EWaterBodyType::ShallowWater`, `WaterSourceRate`, `InitialWaterDepth`, `FluidSolver`를 추가하고 `Engine/Resources/Data/Localization/Engine.csv`에 로캘 키를 추가했다.
+  - `TerrainSystem::OnUpdate`에서 `ShallowWater` 볼륨 시뮬레이션을 갱신하고, 잠긴 `BuoyancyComponent` 강체의 속도를 `AddWake()`로 주입해 동적 물결을 발생시킨다.
+  - `TerrainSystem::OnSubmit`에서 매 프레임 유체 수면 메시를 빌드해 `ForwardTransparent`로 제출하며, `WaterQuery::SampleAt()`이 `FluidSolver`의 수면 높이와 유속을 조회해 `BuoyancySystem` 부력·떠내려감과 연동된다.
+- **제약:** 모든 백엔드(D3D12/SDLGPU) 호환성과 GPU Readback 없는 `WaterQuery` 즉시 연동을 위해 8~128 격자 CPU Virtual Pipes 모델로 구현했다. 초고해상도(512+) 시뮬레이션이 필요해지면 동일 인터페이스 아래 D3D12 Compute 패스로 교체 가능하다.
+- **미검증:** `AGENTS.md` 2절에 따라 빌드·로캘 생성·테스트(`CompileShaders`, `GenerateLocalization`, `Editor`, `Client`, `TerrainDataCheck`, `WaterSurfaceCheck`)는 직접 실행하지 않았다. 사용자 빌드 및 실환경 확인 대기.
+
+### [2026-12-08] 터레인 물·수면 W3(WaterBodyComponent · 스플라인 강 Flow Mapping · WaterQuery 통합 부력) 구현
+
+- **계획·명세:** [TerrainWaterPlan.md](TerrainWaterPlan.md) W3 ([EnvironmentAndFoliageAdvancementPlan.md](EnvironmentAndFoliageAdvancementPlan.md) Phase E5 연계).
+- **스플라인 강(River) Flow Mapping 및 리본 메시:**
+  - `Engine/Resources/Shader/hlsl/waterPS.hlsl`: 정점 `Color.a < 0.5`일 때 `Color.rg`(XZ 유속 방향)와 `Color.b`(유속 크기)를 읽어 2-Phase 교차 스크롤(노멀 맵) 및 프로시저럴 파동 흐름 이동을 적용했다. 기존 `Color.a >= 0.5` 평면·타일 수면과 100% 하위 호환된다.
+  - `Engine/Source/Terrain/Public/TerrainUtility.h` 및 `TerrainUtility.cpp`: `CreateRiverSplineMesh()`를 추가해 `SplineComponent` 경로·폭을 따라 Flow Vector가 인코딩된 강 리본 메시를 생성하도록 했다.
+- **`WaterBodyComponent` 및 자동 렌더링 (`TerrainSystem`):**
+  - `Engine/Source/Terrain/Public/WaterBodyComponent.h` (`EWaterBodyType`: `River`, `Lake`, `Ocean`), `ReflectionRegistry.cpp` 컴포넌트 메뉴 등록, `Engine/Resources/Data/Localization/Engine.csv` 로캘 키 추가.
+  - `TerrainSystem::OnSubmit`에서 활성 `WaterBodyComponent`를 순회해 스플라인/크기 시그니처 변경 시 메시를 재빌드하고 `ForwardTransparent` 패스에 제출한다.
+- **통합 질의(`WaterQuery`) 및 부력 연동 (`BuoyancySystem`):**
+  - `Engine/Source/Terrain/Public/WaterQuery.h` / `WaterQuery.cpp`: `WaterQuery::SampleAt()`으로 W2 타일 수면(`WaterHeightData`), W3 `WaterBodyComponent`(River/Lake/Ocean), 지형 바닥 높이(`SampleSceneHeightWorld`)를 통합 조회한다.
+  - `Engine/Source/Physics/Public/BuoyancySystem.h` / `BuoyancySystem.cpp`: `OnFixedUpdate`에서 씬 레지스트리를 전달해 `WaterQuery::SampleAt()`으로 수면 높이와 강 유속을 반영하도록 연결했다(단독 `WaterSurfaceCheck`용 기존 폴백 유지).
+- **에디터 스플라인 UI:**
+  - `Editor/Source/ImGui/TerrainEditor/Private/TerrainEditor.cpp` 스플라인 탭에 `강 수체(WaterBody) 생성/갱신` 버튼 추가 및 `Editor.TerrainEditor.csv` 로캘 추가.
+- **미검증:** `AGENTS.md` 2절에 따라 빌드·로캘 생성·테스트(`CompileShaders`, `GenerateLocalization`, `Editor`, `Client`, `TerrainDataCheck`, `WaterSurfaceCheck`)는 직접 실행하지 않았다. 사용자 빌드 및 실환경 확인 대기.
+
+### [2026-12-08] 터레인 물·수면 W2(타일 수면 높이맵 · 브러시 편집 · 청크 수면 메시) 구현
+
+- **계획·명세:** [TerrainWaterPlan.md](TerrainWaterPlan.md) W2.
+- **데이터 및 직렬화 (`TerrainComponent`, `TerrainDataFile` v3):**
+  - `TerrainComponent`에 `WaterHeightData` (`-1.0f` = 수면 없음, `[0..1]` = `MaxHeight` 기준 정규화 수면 높이), `IsWaterDirty`, `SingleWaterMesh`, `TerrainChunkRuntime::WaterMesh`를 추가했다.
+  - `TerrainDataFile`에 `WaterHeights`를 추가하고, 수면 데이터가 없을 때는 기존 v2 포맷 그대로 쓰고 수면 데이터가 있을 때만 v3 포맷(`0xFFFF` = 수면 없음, `0~65534` = 정규화 높이)으로 저장하며 v1·v2·v3를 모두 읽도록 하위 호환을 유지했다.
+- **멀티 타일 영역 버퍼 및 수면 브러시 (`TerrainUtility`):**
+  - `ETerrainRegionChannels::WaterHeights` 및 `TerrainRegionBuffer::WaterHeights`/`OriginalWaterHeights`를 확장해 `GatherLandscapeRegion`·`ScatterLandscapeRegion`이 타일 경계에 걸친 수면 높이를 수집·분배하도록 했다.
+  - `BrushGrid`에 `WaterHeights`를 연결해 `ApplyWaterBrush`(단일 타일 및 `TerrainRegionBuffer` 공용 `PaintWater`)를 구현했다. `RaiseWater`, `LowerWater`, `FlattenWater`, `EraseWater` 4종 모드를 지원하며, `WaterHeight > TerrainHeight`인 정점에는 `ETerrainAttribute::Water`를 자동 동기화(지워지면 `None` 복원, `Hole`/`Blocked` 보존)한다.
+- **청크 수면 메시 생성 및 렌더링 (`TerrainSystem`):**
+  - `TerrainUtility::CreateWaterMesh()`를 추가해 청크/타일 내에서 `WaterHeight > Height`인 셀만 수면 메시로 생성하고, 경계 코너는 지형 높이로 내려 해안선 틈을 방지했다.
+  - `TerrainSystem::OnSubmit`에서 `IsWaterDirty` 시 청크별 `WaterMesh`(또는 단일 `SingleWaterMesh`)를 갱신해 `Engine://Material/WaterMaterial.bammat.json`으로 `ForwardTransparent` 패스에 제출한다.
+- **에디터 수면 브러시 UI 및 뷰포트 연동:**
+  - `TerrainEditor` 페인트 탭에 `ETerrainTool::Water` 및 4개 수면 브러시 모드·강도·감쇠 UI를 추가하고 `Editor.TerrainEditor.csv`에 로캘 키를 등록했다.
+  - `SceneViewportPanel`에서 청록색 브러시 링 표시, `ApplyWaterBrush` 호출 및 Undo 스냅샷 기록을 연결했다.
+- **미검증:** `AGENTS.md` 2절에 따라 빌드·로캘 생성·테스트(`GenerateLocalization`, `Editor`, `Client`, `TerrainDataCheck`)는 직접 실행하지 않았다. 또한 타일 해상도 변경(`ResampleHeightData`) 시 `WaterHeightData` 리샘플링 및 `SyncTileEdgeSeam` 수면 동기화는 후속 보강 대상이다.
+
+### [2026-12-08] 터레인 물·수면 W1(표면 습윤·Water 속성 웅덩이·VT 호환 리플 분리) 구현
+
+- **계획·명세:** [TerrainWaterPlan.md](TerrainWaterPlan.md) W1.
+- **`ETerrainAttribute::Water` GPU 마스크 인코딩:**
+  - `Engine/Source/Terrain/Private/TerrainSystem.cpp`에 `EncodeTerrainAttributeMask()`를 추가해 기존 `HoleMaskTexture` (`R8_UNORM`, `t11, space3`)에 `Hole=255`, `Water=64`, `None/Blocked=0`을 인코딩하도록 했다(`BuildHoleMaskBytes`, `UpdateTerrainHoleMask` 통합).
+  - 기존 `Hole` 판정(`>= 0.5f`)은 그대로 유지되므로 `terrainLayers.hlsli`의 `TerrainIsHole` 및 `terrainShadowDepthPS.hlsl`과 100% 하위 호환된다.
+- **정적 습윤·웅덩이 vs 동적 리플 분리 (`terrainPuddles.hlsli`):**
+  - `SampleTerrainWaterAttribute()`를 추가해 `terrainHoleMask.Load` 기반으로 `Water` 속성(`0.12 < v < 0.5`)만 선별해 바이리니어 보간함으로써 `Hole` 경계 보간 아티팩트를 원천 차단했다.
+  - `ApplyStaticTerrainWetness()`(전역 `SurfaceWetness`, 오목 지형 `EvaluateTerrainBasinPuddle`, `Water` 속성 기반 물가 젖음/웅덩이 알베도·거칠기·법선 평탄화)와 `ApplyDynamicTerrainWaterRipples()`(35m 이내 근거리 `commonData.Time` 기반 동적 잔물결)를 분리해 향후 `V3` 원거리 VT 캐시가 정적 습윤만 굽고 동적 리플을 제외할 수 있도록 구성했다.
+- **미검증:** `AGENTS.md` 2절에 따라 빌드·셰이더 컴파일·실환경 테스트(`CompileShaders`, `Editor`, `Client`, `TerrainDataCheck`)는 직접 실행하지 않았다. 사용자 빌드 및 실환경 확인 대기.
+
+### [2026-12-08] 터레인 물·수면·유체 통합 계획 수립 및 W0(지형-수면 경계·공통 수심) 구현
+
+- **계획·명세:** [TerrainWaterPlan.md](TerrainWaterPlan.md) W0. [DevelopmentPriorities.md](DevelopmentPriorities.md), [LandscapeRestructurePlan.md](LandscapeRestructurePlan.md), [EnvironmentAndFoliageAdvancementPlan.md](EnvironmentAndFoliageAdvancementPlan.md) E5와 상호 연결 완료.
+- **수면 셰이더 공통 수심·해안선 통합:**
+  - `Engine/Resources/Shader/hlsl/waterLighting.hlsli`에 `WaterDepthSample`, `EvaluateWaterDepth()`, `WaterShorelineAlpha()`를 추가해 `waterPS.hlsl`, `wavePS.hlsl`, `oceanPS.hlsl`에 중복되어 있던 배경 위치 조회 및 광선 수심(`OpticalDepth`)·수직 수심(`VerticalDepth`) 계산을 일원화했다.
+  - `waterPS.hlsl`과 `wavePS.hlsl`의 해안선 접촉 거품을 카메라 각도에 흔들리던 광선 거리 대신 `VerticalDepth`(6cm 이하) 기준으로 바꾸고, `WaterShorelineAlpha(depth, 0.05f)`를 `surfaceWeight`에 곱해 수심 0 지형 경계가 부드럽게 이어지도록 했다.
+- **CPU 지형-수면 연동 경계 API:**
+  - `Engine/Source/Terrain/Public/TerrainUtility.h`와 `TerrainUtility.cpp`에 `TerrainSurfaceSample` 및 `TerrainUtility::SampleSceneHeightWorld()`를 추가해 씬 내 활성 지형 타일에서 월드 XZ 좌표의 지형 높이·정규화 높이·`ETerrainAttribute`를 조회할 수 있게 했다.
+- **미검증:** `AGENTS.md` 2절에 따라 빌드·셰이더 컴파일·테스트(`CompileShaders`, `Editor`, `Client`, `TerrainDataCheck`, `WaterSurfaceCheck`)는 직접 실행하지 않았다. 사용자 빌드 및 실환경 확인 대기.
+
 ### [2026-12-08] 콘텐츠 브라우저 다중 인스턴스, 클립보드 흐림, 선택 기준 이름 변경, 트리 폴더 드래그
 
 - **계획·명세:** [ImGuiDevelopmentPlan.md](ImGuiDevelopmentPlan.md) 14절 H. 사용자 요구: 두 폴더를 동시에 보면서 작업.
@@ -651,6 +718,14 @@ This document tracks implementation details, architectural decisions, and techni
 - **저장**: PNG·BMP·TGA·JPEG, 또는 PNG와 선형 BC7 DDS·`.bamtex`를 출력한다. 이미지 저장은 형제 임시 파일을 거쳐 교체하며 DDS·`.bamtex`는 기존 에셋 임포트 워커에 맡긴다. 출력 확인·원본과 충돌 방지·캐시 무효화·로드 자원 재로드를 연결했다. 압축 실패 시 PNG는 보존한다.
 - **제약**: 8비트 원본만 지원하고 입력 크기가 같아야 한다. JPEG는 손실 압축과 알파 손실이 있으며, 분리는 채널을 하나씩 저장한다. 프리셋은 채널 의미만 표시한다. 앱 종료 중에는 이미지 저장 이후의 압축 단계가 시작되지 않을 수 있다.
 - **검증 상태**: 사용자가 빌드 완료와 실행한 모든 테스트 통과를 보고했다(2026-12-06). 실행 명령과 개별 테스트 목록은 확인하지 않았다. 이미지 저장·압축 결과와 실패 경로의 실환경 검증 여부는 확인되지 않았다.
+
+### [2026-12-08] 지형 근거리 POM(ORMH.A) 및 브러시 드래그 최적화
+
+- **근거리 POM**: `terrainLayers.hlsli`에 `TerrainPlanarParallaxUV`를 추가해 평면(non-Triplanar, non-Stochastic) 레이어에서 `ORMH.A` 높이가 있을 때 카메라 32m 이내(16~32m 페이드)에서 시차 폐색 매핑으로 `Albedo`·`Normal`·`ORMH` UV를 오프셋하도록 했다. `UseTriplanar` 및 `UseStochasticTiling` 레이어는 픽셀당 3축/3샘플 레이마칭 비용과 급경사 아티팩트를 피하기 위해 의도적으로 제외했다. 추후 필요 시 Triplanar는 주 투영 축(`tw` 최대 축) 1축 POM으로, `UseStochasticTiling`은 코너별 회전된 `viewUV`를 이용한 1스텝 Bump Offset 또는 가중 코너 대상 짧은 POM(4~6스텝)으로 확장할 수 있다.
+- **브러시 드래그 최적화**:
+  - `TerrainUtility.h/.cpp`에 `ETerrainRegionChannels`를 도입하고 `GatherLandscapeRegion`이 호출자의 `TerrainRegionBuffer` 용량을 재사용하며 요청된 채널(`Heights`, `Splat`, `Attributes`)만 모으고 나눠 쓰도록 개선했다.
+  - `SceneViewportPanel`은 멤버 `m_LandscapeRegionBuffer`를 재사용하고, 드래그 중에는 매 프레임 식생 재생성(`IsFoliageDirty`)을 보류했다가 스트로크 종료 시 한 번만 갱신하도록 수정했다.
+- **검증 상태**: 정적 수정만 완료했다. 사용자 빌드(`Editor`, `TerrainDataCheck`) 및 실환경(근거리 Soil 입체감, 드래그 프레임 유지) 검증이 필요하다.
 
 ### [2026-12-07] 랜드스케이프 개편 R6: 편집기 통합 (모드 탭 · 단축키 · 확인 모달 · 로캘 · 프리셋 영속 저장)
 
@@ -11577,6 +11652,7 @@ DXIL 두 파일과 시작 설정의 키가 존재함을 확인했다. 로컬 Edi
 - 계층 패널의 '자식 생성'은 `Scene::ReparentEntity`가 월드 변환을 보존해 원점에서 만든 자식의 로컬 위치가 부모 위치의 음수가 되었다. 부모 지정이 성공하면 자식의 로컬 위치·회전·오일러·배율을 초기화해 부모의 변환을 그대로 받게 했다. UI 부모 밑에서는 부모 지정이 성공하지 않아 기존 동작을 유지한다.
 - 기존 문제(수정하지 않음): 자식 생성은 `CreateEmptyEntity` 내부에서만 이력에 기록되고 이후 부모 지정은 기록되지 않아, Redo가 부모 없는 엔티티를 원점에 복원할 수 있다.
 - 검증: 빌드와 실행은 하지 않았다. 지형·메시 표면·하늘 클릭, Undo/Redo의 위치 유지, 프리팹 편집 모드 배치, 회전·배율 부모 밑 자식 생성의 로컬 변환은 모두 미검증이다.
+
 ### [2026-12-08] 씬 뷰 컨텍스트 메뉴 호출 위치 복구
 
 - 이전 커밋에서 `DrawSceneContextMenu(imageHovered)` 호출이 `DrawCustomViewport`가 아니라 `DrawPickingMenu` 함수 안쪽으로 들어가 있던 것을 원래 위치로 되돌렸다. `DrawPickingMenu`는 피킹 메뉴 본문만 남긴다.

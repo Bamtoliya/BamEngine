@@ -4,6 +4,7 @@
 #include "Resources.h"
 #include "RenderComponents.h"
 #include "LandscapeComponent.h"
+#include "WaterBodyComponent.h"
 #include "PhysicsComponent.h"
 #include "TransformSystem.h"
 #include "NavMeshLinkComponent.h"
@@ -495,6 +496,8 @@ bool ReflectionRegistry::RegisterComponentOperations()
         &AddSpatialComponent<LocalFogVolumeComponent>);
     append.template operator()<UnderwaterVolumeComponent>("STRUCT_UNDERWATER_VOLUME", "CATEGORY_RENDER",
         &AddSpatialComponent<UnderwaterVolumeComponent>);
+    append.template operator()<WaterBodyComponent>("STRUCT_WATER_BODY", "CATEGORY_RENDER",
+        &AddSpatialComponent<WaterBodyComponent>);
     // 볼륨 중심은 엔티티의 월드 위치다.
     append.template operator()<ProbeGIVolumeComponent>("STRUCT_PROBE_GI_VOLUME", "CATEGORY_RENDER",
         &AddSpatialComponent<ProbeGIVolumeComponent>);

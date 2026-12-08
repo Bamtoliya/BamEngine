@@ -53,7 +53,9 @@ Engine·Render·Editor·Client 계획에서 무엇을 먼저 연결하고 무엇
 - [ResourceEditorAsyncOpenPlan.md](ResourceEditorAsyncOpenPlan.md): 리소스 편집기 창 우선 표시, 백그라운드 문서 준비, 패널 공유 프레임 예산과 요청 수명 계획.
 - [TerrainSystemExpansionPlan.md](TerrainSystemExpansionPlan.md): 지형 데이터 저장·하이트맵 입출력·스플랫 레이어·팔레트·머티리얼 그래프 지형 도메인·지형 대응 내비게이션 계획(T1~T4 기반).
 - [TerrainLandscapeAdvancementPlan.md](TerrainLandscapeAdvancementPlan.md): 터레인·랜드스케이프 고도화 가이드라인(데이터·바인딩·다중 뷰포트·SSOT·부분 업로드·UI·워크트리) 및 단계별 개발 계획(Phase L0~L7 전체 `main` 병합 완료, L7 빌드·테스트·실환경 검증 대기).
-- [EnvironmentAndFoliageAdvancementPlan.md](EnvironmentAndFoliageAdvancementPlan.md): 식생 F1~F4 및 환경 E1~E4 기본 구현 마감. 구름·수면·웅덩이·강우 품질과 실환경 검증을 후속으로 기록했으며, E5 Ocean·River·Water·부력은 재수립 대기 상태다.
+- [LandscapeRestructurePlan.md](LandscapeRestructurePlan.md): 랜드스케이프 구조 개편(R0~R6 구현 완료) 및 지형 렌더 가속(V0~V3, [TerrainWaterPlan.md](TerrainWaterPlan.md) W0 경계 확정 후 진행).
+- [EnvironmentAndFoliageAdvancementPlan.md](EnvironmentAndFoliageAdvancementPlan.md): 식생 F1~F4 및 환경 E1~E4 기본 구현 마감. 구름·수면·웅덩이·강우 품질과 실환경 검증을 후속으로 기록했으며, E5(Ocean·River·Water·부력)는 [TerrainWaterPlan.md](TerrainWaterPlan.md) W3와 통합해 진행한다.
+- [TerrainWaterPlan.md](TerrainWaterPlan.md): 터레인 물·수면·유체 4계층(W0~W4 구현, [LandscapeRestructurePlan.md](LandscapeRestructurePlan.md) V0~V3와의 경계 정의) 및 볼륨·3D 유체 트랙(VW0~VW5: Heightfield Raymarching, SSFR/SPH, 3D FLIP) 설계.
 - [AtmosphereAndLensEffectsPlan.md](AtmosphereAndLensEffectsPlan.md): 볼류메트릭 포그, 갓레이, 렌즈 플레어 및 배치형 국소 볼류메트릭 포그 구현 계획(엔진 소스·Stage01 반영, 실환경 확인 대기).
 - [MultiPlatformAndRHIExpansionPlan.md](MultiPlatformAndRHIExpansionPlan.md): `BuildTarget` 기반 멀티 플랫폼 패키징, 직접 구현 Vulkan RHI, WebGPU Web 빌드(빌드 패널), Slang PoC 통합 계획(3절 `BuildTarget` 표·플랫폼/Shipping 영속화 및 5절 `Web (Preview)` 내보내기 배관 코드 반영·빌드 확인 완료, RHI 확장·Vulkan·Linux·Wasm Client·Slang PoC 미구현).
 - [AIDecisionPlan.md](AIDecisionPlan.md): AI 의사결정(Blackboard, FSM `.bamaifsm.json`, Behavior Tree `.bamaibt.json`, `AIControllerComponent`, `AIDecisionSystem`) 개발 계획(A1~A4·B1~B2 구현 및 `AIDecisionCheck`·Lab 씬 확인 완료).

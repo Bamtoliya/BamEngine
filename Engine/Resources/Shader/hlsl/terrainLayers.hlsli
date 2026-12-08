@@ -339,10 +339,75 @@ uint TerrainTilingHash(int2 cell)
 	return hash ^ (hash >> 16u);
 }
 
+uint TerrainTilingHash(int2 cell);
+
+// ORMH.A 높이 채널을 이용한 근거리 평면 시차 폐색 매핑(POM).
+float2 TerrainPlanarParallaxUV(TerrainPixel pixel, uint layer, float2 uv, float2 uvDx, float2 uvDy)
+{
+	if (!TerrainLayerHasOrmh(layer) || pixel.CameraDist >= 32.0f)
+		return uv;
+	const float3 viewOffset = commonData.CameraPos - pixel.WorldPos;
+	const float viewLenSq = dot(viewOffset, viewOffset);
+	if (viewLenSq <= 1e-6f)
+		return uv;
+	const float3 V = viewOffset * rsqrt(viewLenSq);
+	const float facing = dot(V, pixel.WorldNormal);
+	const float distFade = 1.0f - smoothstep(16.0f, 32.0f, pixel.CameraDist);
+	const float scale = 0.04f * distFade * smoothstep(0.15f, 0.35f, facing);
+	if (scale <= 1e-4f)
+		return uv;
+
+	const float2 viewUV = float2(dot(V, pixel.WorldTangent), dot(V, -pixel.WorldBitangent));
+	const int stepCount = (int)lerp(16.0f, 6.0f, saturate(facing));
+	const float layerStep = rcp((float)stepCount);
+	const float2 uvStep = (viewUV / max(facing, 0.15f)) * (scale * layerStep);
+	float2 currentUv = uv;
+	float gap = 1.0f - TerrainSampleOrmhRawUV(layer, uv, uvDx, uvDy).a;
+	if (gap <= 0.0f)
+		return uv;
+
+	[loop] for (int step = 1; step <= stepCount; ++step)
+	{
+		const float previousGap = gap;
+		currentUv -= uvStep;
+		gap = 1.0f - TerrainSampleOrmhRawUV(layer, currentUv, uvDx, uvDy).a - step * layerStep;
+		if (gap <= 0.0f)
+			return lerp(currentUv + uvStep, currentUv, saturate(previousGap / max(previousGap - gap, 1e-6f)));
+	}
+	return currentUv;
+}
+
 void TerrainSampleLayerSurface(TerrainPixel pixel, uint layer, out float4 albedo, out float3 normal, out float4 ormh)
 {
 	[branch] if (!TerrainLayerUseStochasticTiling(layer))
 	{
+		if (!TerrainLayerUseTriplanar(layer) && TerrainLayerHasOrmh(layer) && pixel.CameraDist < 32.0f)
+		{
+			const float invTiling = 1.0f / TerrainLayerTiling(layer);
+			const float2 uvDx = pixel.WorldDx.xz * invTiling;
+			const float2 uvDy = pixel.WorldDy.xz * invTiling;
+			const float2 pomUv = TerrainPlanarParallaxUV(pixel, layer, pixel.WorldPos.xz * invTiling, uvDx, uvDy);
+			albedo = TerrainSampleAlbedoRawUV(layer, pomUv, uvDx, uvDy);
+			[branch] if (pixel.MacroBlend > 0.01f)
+				albedo = lerp(albedo, TerrainSampleAlbedoAtScale(pixel, layer, TerrainMacroTilingScale()), pixel.MacroBlend);
+			albedo *= terrainObject.LayerTint[layer];
+
+			if (TerrainLayerHasNormal(layer))
+			{
+				const bool isBC5 = (TerrainLayerFlags(layer) & 4u) != 0u;
+				normal = TerrainDecodeNormalSample(TerrainSampleNormalRawUV(layer, pomUv, uvDx, uvDy), isBC5);
+				[branch] if (pixel.MacroBlend > 0.01f)
+					normal = normalize(lerp(normal, TerrainSampleNormalAtScale(pixel, layer, TerrainMacroTilingScale()), pixel.MacroBlend));
+			}
+			else
+			{
+				normal = float3(0.0f, 0.0f, 1.0f);
+			}
+
+			const float4 sampleVal = TerrainSampleOrmhRawUV(layer, pomUv, uvDx, uvDy);
+			ormh = float4(saturate(sampleVal.r), clamp(sampleVal.g, 0.04f, 1.0f), saturate(sampleVal.b), saturate(sampleVal.a));
+			return;
+		}
 		albedo = TerrainSampleRegularLayerAlbedo(pixel, layer);
 		normal = TerrainSampleLayerNormalTS(pixel, layer);
 		ormh = TerrainSampleLayerOrmh(pixel, layer, dot(albedo.rgb, float3(0.299f, 0.587f, 0.114f)));

@@ -4,6 +4,8 @@
 #include "LandscapeComponent.h"
 #include "HierarchyComponent.h"
 #include "TransformComponent.h"
+#include "WorldComponents.h"
+#include "ComponentEnable.h"
 #include "SplineComponent.h"
 #include "SplineCurve.h"
 #include <stb_image.h>
@@ -547,6 +549,201 @@ Mesh* TerrainUtility::CreateChunkGridMesh(float width, float length, uint32 reso
 	return Mesh::Create(&desc);
 }
 
+Mesh* TerrainUtility::CreateWaterMesh(const TerrainComponent& terrain, uint32 minVertexX, uint32 maxVertexX, uint32 minVertexZ, uint32 maxVertexZ)
+{
+	uint32 axisCount = 0;
+	std::size_t sampleCount = 0;
+	if (!TryGetHeightDataLayout(terrain, axisCount, sampleCount) || terrain.WaterHeightData.size() != sampleCount ||
+		terrain.Width <= 0.0f || terrain.Length <= 0.0f || terrain.MaxHeight <= 0.0f ||
+		minVertexX >= maxVertexX || minVertexZ >= maxVertexZ || maxVertexX > terrain.Resolution || maxVertexZ > terrain.Resolution)
+		return nullptr;
+
+	const uint32 subCols = maxVertexX - minVertexX + 1u;
+	const uint32 subRows = maxVertexZ - minVertexZ + 1u;
+	std::vector<uint32> vertexMap(static_cast<std::size_t>(subCols) * subRows, UINT32_MAX);
+	std::vector<VertexPosition> positions;
+	std::vector<VertexMaterial> materials;
+	std::vector<uint32> indices;
+
+	const f32 invRes = 1.0f / static_cast<f32>(terrain.Resolution);
+	const f32 startX = -terrain.Width * 0.5f;
+	const f32 startZ = -terrain.Length * 0.5f;
+	vec3 minBounds(FLT_MAX);
+	vec3 maxBounds(-FLT_MAX);
+
+	const auto getOrAddVertex = [&](uint32 vx, uint32 vz) -> uint32
+		{
+			const std::size_t subIdx = static_cast<std::size_t>(vz - minVertexZ) * subCols + (vx - minVertexX);
+			if (vertexMap[subIdx] != UINT32_MAX) return vertexMap[subIdx];
+
+			const std::size_t idx = static_cast<std::size_t>(vz) * axisCount + vx;
+			const f32 wh = terrain.WaterHeightData[idx];
+			f32 normH = wh;
+			if (wh < 0.0f || wh <= terrain.HeightData[idx])
+			{
+				// 수면이 없는 경계 코너는 지형 높이로 꺾어 내리지 않고 인접 수면 높이로 수평 연장해
+				// 지형 사면 속으로 파고들게 하여 1m 격자 톱니를 방지한다.
+				f32 sumH = 0.0f;
+				uint32 countH = 0u;
+				for (int32 dz = -1; dz <= 1; ++dz)
+				{
+					const int32 nz = static_cast<int32>(vz) + dz;
+					if (nz < 0 || nz > static_cast<int32>(terrain.Resolution)) continue;
+					for (int32 dx = -1; dx <= 1; ++dx)
+					{
+						const int32 nx = static_cast<int32>(vx) + dx;
+						if (nx < 0 || nx > static_cast<int32>(terrain.Resolution)) continue;
+						const std::size_t nIdx = static_cast<std::size_t>(nz) * axisCount + static_cast<uint32>(nx);
+						if (terrain.WaterHeightData[nIdx] > terrain.HeightData[nIdx] + 1e-4f)
+						{
+							sumH += terrain.WaterHeightData[nIdx];
+							++countH;
+						}
+					}
+				}
+				normH = (countH > 0u) ? (sumH / static_cast<f32>(countH)) : terrain.HeightData[idx];
+			}
+			const f32 u = static_cast<f32>(vx) * invRes;
+			const f32 v = static_cast<f32>(vz) * invRes;
+			const vec3 pos(startX + u * terrain.Width, normH * terrain.MaxHeight, startZ + v * terrain.Length);
+
+			const uint32 outIdx = static_cast<uint32>(positions.size());
+			vertexMap[subIdx] = outIdx;
+			positions.push_back(VertexPosition{ pos });
+			VertexMaterial mat{};
+			mat.texCoord = vec2(u, v);
+			mat.texCoord1 = mat.texCoord;
+			mat.normal = vec3(0.0f, 1.0f, 0.0f);
+			mat.tangent = vec3(1.0f, 0.0f, 0.0f);
+			mat.binormal = vec3(0.0f, 0.0f, 1.0f);
+			mat.color = vec4(1.0f);
+			materials.push_back(mat);
+
+			minBounds = glm::min(minBounds, pos);
+			maxBounds = glm::max(maxBounds, pos);
+			return outIdx;
+		};
+
+	for (uint32 z = minVertexZ; z < maxVertexZ; ++z)
+	{
+		for (uint32 x = minVertexX; x < maxVertexX; ++x)
+		{
+			const std::size_t idx0 = static_cast<std::size_t>(z) * axisCount + x;
+			const std::size_t idx1 = idx0 + 1;
+			const std::size_t idx2 = idx0 + axisCount;
+			const std::size_t idx3 = idx2 + 1;
+			const bool hasWater =
+				terrain.WaterHeightData[idx0] > terrain.HeightData[idx0] + 1e-4f ||
+				terrain.WaterHeightData[idx1] > terrain.HeightData[idx1] + 1e-4f ||
+				terrain.WaterHeightData[idx2] > terrain.HeightData[idx2] + 1e-4f ||
+				terrain.WaterHeightData[idx3] > terrain.HeightData[idx3] + 1e-4f;
+			if (!hasWater) continue;
+
+			const uint32 i0 = getOrAddVertex(x, z);
+			const uint32 i1 = getOrAddVertex(x + 1u, z);
+			const uint32 i2 = getOrAddVertex(x, z + 1u);
+			const uint32 i3 = getOrAddVertex(x + 1u, z + 1u);
+			indices.push_back(i0); indices.push_back(i2); indices.push_back(i1);
+			indices.push_back(i1); indices.push_back(i2); indices.push_back(i3);
+		}
+	}
+
+	if (indices.empty()) return nullptr;
+
+	MeshCreateDesc desc{};
+	desc.Streams[static_cast<uint32>(EMeshStream::Position)] = { positions.data(), static_cast<uint32>(positions.size()), sizeof(VertexPosition) };
+	desc.Streams[static_cast<uint32>(EMeshStream::Material)] = { materials.data(), static_cast<uint32>(materials.size()), sizeof(VertexMaterial) };
+	desc.IndexData = indices.data();
+	desc.IndexCount = static_cast<uint32>(indices.size());
+	desc.IndexStride = sizeof(uint32);
+	desc.BoundingBoxMin = minBounds;
+	desc.BoundingBoxMax = maxBounds;
+	desc.Flags = EMeshFlag::KeepRawData | EMeshFlag::HasPosition | EMeshFlag::HasNormal | EMeshFlag::HasTexCoord | EMeshFlag::HasTangent;
+	return Mesh::Create(&desc);
+}
+
+Mesh* TerrainUtility::CreateRiverSplineMesh(const SplineComponent& spline, const mat4& splineWorldMatrix, f32 width, f32 flowSpeed, uint32 subdivisions)
+{
+	if (!spline.IsValid() || width <= 0.01f || subdivisions < 2u) return nullptr;
+
+	std::vector<vec3> controlPoints;
+	controlPoints.reserve(spline.Points.size());
+	for (const auto& pt : spline.Points) controlPoints.push_back(pt.Position);
+
+	const uint32 ringCount = subdivisions + 1u;
+	std::vector<VertexPosition> positions(static_cast<std::size_t>(ringCount) * 2u);
+	std::vector<VertexMaterial> materials(static_cast<std::size_t>(ringCount) * 2u);
+	std::vector<uint32> indices;
+	indices.reserve(static_cast<std::size_t>(subdivisions) * 6u);
+
+	const f32 halfW = width * 0.5f;
+	const f32 encodedSpeed = std::clamp(flowSpeed / 4.0f, 0.0f, 1.0f);
+	const mat3 rotWorld = mat3(splineWorldMatrix);
+	vec3 minBounds(FLT_MAX);
+	vec3 maxBounds(-FLT_MAX);
+
+	for (uint32 i = 0; i < ringCount; ++i)
+	{
+		const f64 t = static_cast<f64>(i) / static_cast<f64>(subdivisions);
+		SplineSample sample{};
+		if (!SplineCurve::Evaluate(controlPoints, spline.Closed, t, sample)) return nullptr;
+
+		vec3 localTangent = sample.Tangent;
+		if (glm::length(localTangent) < 1e-5f) localTangent = vec3(0.0f, 0.0f, 1.0f);
+		localTangent = glm::normalize(localTangent);
+
+		vec3 worldTangentXZ = rotWorld * localTangent;
+		worldTangentXZ.y = 0.0f;
+		if (glm::length(worldTangentXZ) < 1e-5f) worldTangentXZ = vec3(0.0f, 0.0f, 1.0f);
+		worldTangentXZ = glm::normalize(worldTangentXZ);
+
+		vec3 localRight(-localTangent.z, 0.0f, localTangent.x);
+		if (glm::length(localRight) < 1e-5f) localRight = vec3(1.0f, 0.0f, 0.0f);
+		localRight = glm::normalize(localRight);
+
+		const vec3 pLeft = sample.Position - localRight * halfW;
+		const vec3 pRight = sample.Position + localRight * halfW;
+		const std::size_t base = static_cast<std::size_t>(i) * 2u;
+		positions[base].position = pLeft;
+		positions[base + 1u].position = pRight;
+
+		const vec4 flowColor(worldTangentXZ.x * 0.5f + 0.5f, worldTangentXZ.z * 0.5f + 0.5f, encodedSpeed, 0.0f);
+		for (uint32 side = 0; side < 2u; ++side)
+		{
+			auto& mat = materials[base + side];
+			mat.texCoord = vec2(static_cast<f32>(side), static_cast<f32>(t) * 8.0f);
+			mat.texCoord1 = mat.texCoord;
+			mat.normal = vec3(0.0f, 1.0f, 0.0f);
+			mat.tangent = localRight;
+			mat.binormal = localTangent;
+			mat.color = flowColor;
+		}
+		minBounds = glm::min(minBounds, glm::min(pLeft, pRight));
+		maxBounds = glm::max(maxBounds, glm::max(pLeft, pRight));
+
+		if (i < subdivisions)
+		{
+			const uint32 i0 = static_cast<uint32>(base);
+			const uint32 i1 = i0 + 1u;
+			const uint32 i2 = i0 + 2u;
+			const uint32 i3 = i0 + 3u;
+			indices.push_back(i0); indices.push_back(i2); indices.push_back(i1);
+			indices.push_back(i1); indices.push_back(i2); indices.push_back(i3);
+		}
+	}
+
+	MeshCreateDesc desc{};
+	desc.Streams[static_cast<uint32>(EMeshStream::Position)] = { positions.data(), static_cast<uint32>(positions.size()), sizeof(VertexPosition) };
+	desc.Streams[static_cast<uint32>(EMeshStream::Material)] = { materials.data(), static_cast<uint32>(materials.size()), sizeof(VertexMaterial) };
+	desc.IndexData = indices.data();
+	desc.IndexCount = static_cast<uint32>(indices.size());
+	desc.IndexStride = sizeof(uint32);
+	desc.BoundingBoxMin = minBounds;
+	desc.BoundingBoxMax = maxBounds;
+	desc.Flags = EMeshFlag::KeepRawData | EMeshFlag::HasPosition | EMeshFlag::HasNormal | EMeshFlag::HasTexCoord | EMeshFlag::HasTangent;
+	return Mesh::Create(&desc);
+}
+
 Mesh* TerrainUtility::CreateProxyGridMesh(float width, float length, uint32 resolution, float skirtDepth)
 {
 	if (resolution == 0 || resolution > TerrainComponent::MaxResolution)
@@ -874,7 +1071,8 @@ namespace
 	}
 }
 
-bool TerrainUtility::GatherLandscapeRegion(const entt::registry& registry, entt::entity landscapeEntity, int32 minX, int32 minZ, int32 maxX, int32 maxZ, TerrainRegionBuffer& out)
+bool TerrainUtility::GatherLandscapeRegion(const entt::registry& registry, entt::entity landscapeEntity, int32 minX, int32 minZ, int32 maxX, int32 maxZ,
+	TerrainRegionBuffer& out, ETerrainRegionChannels channels)
 {
 	const auto* landscape = registry.valid(landscapeEntity) ? registry.try_get<LandscapeComponent>(landscapeEntity) : nullptr;
 	const auto* hierarchy = landscape ? registry.try_get<HierarchyComponent>(landscapeEntity) : nullptr;
@@ -888,21 +1086,28 @@ bool TerrainUtility::GatherLandscapeRegion(const entt::registry& registry, entt:
 	// 브러시 영역은 타일 몇 개 크기면 충분하다. 잘못된 좌표로 거대한 버퍼를 만들지 않는다.
 	if (width * height > static_cast<int64>(sampleCount) * 16) return false;
 
-	TerrainRegionBuffer region;
-	region.MinX = minX;
-	region.MinZ = minZ;
-	region.Width = static_cast<uint32>(width);
-	region.Height = static_cast<uint32>(height);
-	region.Resolution = resolution;
-	region.TileWidth = landscape->TileWidth;
-	region.TileLength = landscape->TileLength;
-	region.MaxHeight = landscape->MaxHeight;
+	const bool wantHeights = HasTerrainRegionChannel(channels, ETerrainRegionChannels::Heights);
+	const bool wantSplat = HasTerrainRegionChannel(channels, ETerrainRegionChannels::Splat);
+	const bool wantAttributes = HasTerrainRegionChannel(channels, ETerrainRegionChannels::Attributes);
+	const bool wantWater = HasTerrainRegionChannel(channels, ETerrainRegionChannels::WaterHeights);
+
+	// 호출자가 넘긴 out 벡터 용량을 재사용해 드래그 중 프레임당 힙 할당을 줄인다.
+	out.MinX = minX;
+	out.MinZ = minZ;
+	out.Width = static_cast<uint32>(width);
+	out.Height = static_cast<uint32>(height);
+	out.Resolution = resolution;
+	out.Channels = channels;
+	out.TileWidth = landscape->TileWidth;
+	out.TileLength = landscape->TileLength;
+	out.MaxHeight = landscape->MaxHeight;
+	out.Tiles.clear();
 	const std::size_t count = static_cast<std::size_t>(width * height);
-	region.Heights.assign(count, 0.0f);
-	region.Splat0.assign(count * 4, 0);
-	region.Splat1.assign(count * 4, 0);
-	region.Attributes.assign(count, 0);
-	region.Coverage.assign(count, 0);
+	if (wantHeights) out.Heights.assign(count, 0.0f); else out.Heights.clear();
+	if (wantSplat) { out.Splat0.assign(count * 4, 0); out.Splat1.assign(count * 4, 0); } else { out.Splat0.clear(); out.Splat1.clear(); }
+	if (wantAttributes) out.Attributes.assign(count, 0); else out.Attributes.clear();
+	if (wantWater) out.WaterHeights.assign(count, -1.0f); else out.WaterHeights.clear();
+	out.Coverage.assign(count, 0);
 
 	for (const entt::entity child : hierarchy->children)
 	{
@@ -910,48 +1115,58 @@ bool TerrainUtility::GatherLandscapeRegion(const entt::registry& registry, entt:
 		int64 x0, z0, fromX, fromZ, toX, toZ;
 		if (!tile || tile->Resolution != resolution || tile->HeightData.size() != sampleCount ||
 			!TileRegionOverlap(*tile, resolution, minX, minZ, maxX, maxZ, x0, z0, fromX, fromZ, toX, toZ)) continue;
-		region.Tiles.push_back(child);
+		out.Tiles.push_back(child);
 	}
-	std::ranges::sort(region.Tiles, [&](entt::entity l, entt::entity r)
+	std::ranges::sort(out.Tiles, [&](entt::entity l, entt::entity r)
 	{
 		const auto& a = registry.get<TerrainComponent>(l);
 		const auto& b = registry.get<TerrainComponent>(r);
 		return a.TileZ != b.TileZ ? a.TileZ < b.TileZ : a.TileX < b.TileX;
 	});
 
-	for (const entt::entity entity : region.Tiles)
+	for (const entt::entity entity : out.Tiles)
 	{
 		const auto& tile = registry.get<TerrainComponent>(entity);
-		// EnsureLayerData가 만들 값과 같게 채우되 타일은 바꾸지 않는다.
 		std::vector<uint8> fitted0, fitted1, fittedAttributes;
 		const auto* splat0 = &tile.SplatData;
 		const auto* splat1 = &tile.SplatDataExtra;
 		const auto* attributes = &tile.AttributeData;
-		if (splat0->size() != sampleCount * 4) { fitted0 = *splat0; FitLayerPlane(fitted0, 4, resolution, sampleCount, 255); splat0 = &fitted0; }
-		if (splat1->size() != sampleCount * 4) { fitted1 = *splat1; FitLayerPlane(fitted1, 4, resolution, sampleCount, 0); splat1 = &fitted1; }
-		if (attributes->size() != sampleCount) { fittedAttributes = *attributes; FitLayerPlane(fittedAttributes, 1, resolution, sampleCount, 0); attributes = &fittedAttributes; }
+		if (wantSplat)
+		{
+			if (splat0->size() != sampleCount * 4) { fitted0 = *splat0; FitLayerPlane(fitted0, 4, resolution, sampleCount, 255); splat0 = &fitted0; }
+			if (splat1->size() != sampleCount * 4) { fitted1 = *splat1; FitLayerPlane(fitted1, 4, resolution, sampleCount, 0); splat1 = &fitted1; }
+		}
+		if (wantAttributes && attributes->size() != sampleCount)
+		{
+			fittedAttributes = *attributes;
+			FitLayerPlane(fittedAttributes, 1, resolution, sampleCount, 0);
+			attributes = &fittedAttributes;
+		}
 
 		int64 x0, z0, fromX, fromZ, toX, toZ;
 		TileRegionOverlap(tile, resolution, minX, minZ, maxX, maxZ, x0, z0, fromX, fromZ, toX, toZ);
 		for (int64 z = fromZ; z <= toZ; ++z)
 			for (int64 x = fromX; x <= toX; ++x)
 			{
-				const std::size_t i = region.Index(static_cast<int32>(x), static_cast<int32>(z));
-				if (region.Coverage[i]) continue;
-				region.Coverage[i] = 1;
+				const std::size_t i = out.Index(static_cast<int32>(x), static_cast<int32>(z));
+				if (out.Coverage[i]) continue;
+				out.Coverage[i] = 1;
 				const std::size_t local = static_cast<std::size_t>(z - z0) * axisCount + static_cast<std::size_t>(x - x0);
-				region.Heights[i] = tile.HeightData[local];
-				std::copy_n(splat0->begin() + local * 4, 4, region.Splat0.begin() + i * 4);
-				std::copy_n(splat1->begin() + local * 4, 4, region.Splat1.begin() + i * 4);
-				region.Attributes[i] = (*attributes)[local];
+				if (wantHeights) out.Heights[i] = tile.HeightData[local];
+				if (wantSplat)
+				{
+					std::copy_n(splat0->begin() + local * 4, 4, out.Splat0.begin() + i * 4);
+					std::copy_n(splat1->begin() + local * 4, 4, out.Splat1.begin() + i * 4);
+				}
+				if (wantAttributes) out.Attributes[i] = (*attributes)[local];
+				if (wantWater && tile.WaterHeightData.size() == sampleCount) out.WaterHeights[i] = tile.WaterHeightData[local];
 			}
 	}
 
-	region.OriginalHeights = region.Heights;
-	region.OriginalSplat0 = region.Splat0;
-	region.OriginalSplat1 = region.Splat1;
-	region.OriginalAttributes = region.Attributes;
-	out = std::move(region);
+	if (wantHeights) out.OriginalHeights = out.Heights; else out.OriginalHeights.clear();
+	if (wantSplat) { out.OriginalSplat0 = out.Splat0; out.OriginalSplat1 = out.Splat1; } else { out.OriginalSplat0.clear(); out.OriginalSplat1.clear(); }
+	if (wantAttributes) out.OriginalAttributes = out.Attributes; else out.OriginalAttributes.clear();
+	if (wantWater) out.OriginalWaterHeights = out.WaterHeights; else out.OriginalWaterHeights.clear();
 	return true;
 }
 
@@ -960,11 +1175,17 @@ uint32 TerrainUtility::ScatterLandscapeRegion(entt::registry& registry, const Te
 	const std::size_t count = static_cast<std::size_t>(region.Width) * region.Height;
 	uint32 axisCount = 0;
 	std::size_t sampleCount = 0;
+	const bool hasHeights = HasTerrainRegionChannel(region.Channels, ETerrainRegionChannels::Heights) &&
+		region.Heights.size() == count && region.OriginalHeights.size() == count;
+	const bool hasSplat = HasTerrainRegionChannel(region.Channels, ETerrainRegionChannels::Splat) &&
+		region.Splat0.size() == count * 4 && region.OriginalSplat0.size() == count * 4 &&
+		region.Splat1.size() == count * 4 && region.OriginalSplat1.size() == count * 4;
+	const bool hasAttributes = HasTerrainRegionChannel(region.Channels, ETerrainRegionChannels::Attributes) &&
+		region.Attributes.size() == count && region.OriginalAttributes.size() == count;
+	const bool hasWater = HasTerrainRegionChannel(region.Channels, ETerrainRegionChannels::WaterHeights) &&
+		region.WaterHeights.size() == count && region.OriginalWaterHeights.size() == count;
 	if (count == 0 || !TryGetHeightmapSize(region.Resolution, axisCount, sampleCount) ||
-		region.Heights.size() != count || region.OriginalHeights.size() != count || region.Coverage.size() != count ||
-		region.Splat0.size() != count * 4 || region.OriginalSplat0.size() != count * 4 ||
-		region.Splat1.size() != count * 4 || region.OriginalSplat1.size() != count * 4 ||
-		region.Attributes.size() != count || region.OriginalAttributes.size() != count)
+		region.Coverage.size() != count || (!hasHeights && !hasSplat && !hasAttributes && !hasWater))
 		return 0u;
 	const int32 maxX = region.MinX + static_cast<int32>(region.Width) - 1;
 	const int32 maxZ = region.MinZ + static_cast<int32>(region.Height) - 1;
@@ -985,6 +1206,7 @@ uint32 TerrainUtility::ScatterLandscapeRegion(entt::registry& registry, const Te
 			&& std::abs(tile->EditLayers[static_cast<std::size_t>(tile->ActiveEditLayerIndex)].Weight) > 1e-4f;
 
 		std::optional<PixelRect> heightRect, splatRect, attributeRect;
+		bool waterChanged = false;
 		for (int64 z = fromZ; z <= toZ; ++z)
 			for (int64 x = fromX; x <= toX; ++x)
 			{
@@ -994,7 +1216,7 @@ uint32 TerrainUtility::ScatterLandscapeRegion(entt::registry& registry, const Te
 				const uint32 lz = static_cast<uint32>(z - z0);
 				const std::size_t local = static_cast<std::size_t>(lz) * axisCount + lx;
 				// 비트 단위로 비교해 바뀌지 않은 정점은 건드리지 않는다(NaN·-0.0도 그대로 둔다).
-				if (std::memcmp(&region.Heights[i], &region.OriginalHeights[i], sizeof(f32)) != 0)
+				if (hasHeights && std::memcmp(&region.Heights[i], &region.OriginalHeights[i], sizeof(f32)) != 0)
 				{
 					if (writeActiveEditLayer)
 					{
@@ -1015,9 +1237,10 @@ uint32 TerrainUtility::ScatterLandscapeRegion(entt::registry& registry, const Te
 					}
 					GrowRect(heightRect, lx, lz);
 				}
-				const bool splatChanged = !std::equal(region.Splat0.begin() + i * 4, region.Splat0.begin() + i * 4 + 4, region.OriginalSplat0.begin() + i * 4) ||
-					!std::equal(region.Splat1.begin() + i * 4, region.Splat1.begin() + i * 4 + 4, region.OriginalSplat1.begin() + i * 4);
-				const bool attributeChanged = region.Attributes[i] != region.OriginalAttributes[i];
+				const bool splatChanged = hasSplat && (
+					!std::equal(region.Splat0.begin() + i * 4, region.Splat0.begin() + i * 4 + 4, region.OriginalSplat0.begin() + i * 4) ||
+					!std::equal(region.Splat1.begin() + i * 4, region.Splat1.begin() + i * 4 + 4, region.OriginalSplat1.begin() + i * 4));
+				const bool attributeChanged = hasAttributes && region.Attributes[i] != region.OriginalAttributes[i];
 				if (splatChanged || attributeChanged) EnsureLayerData(*tile);
 				if (splatChanged)
 				{
@@ -1030,6 +1253,12 @@ uint32 TerrainUtility::ScatterLandscapeRegion(entt::registry& registry, const Te
 					tile->AttributeData[local] = region.Attributes[i];
 					GrowRect(attributeRect, lx, lz);
 				}
+				if (hasWater && std::memcmp(&region.WaterHeights[i], &region.OriginalWaterHeights[i], sizeof(f32)) != 0)
+				{
+					if (tile->WaterHeightData.size() != sampleCount) tile->WaterHeightData.assign(sampleCount, -1.0f);
+					tile->WaterHeightData[local] = region.WaterHeights[i];
+					waterChanged = true;
+				}
 			}
 
 		if (heightRect)
@@ -1039,7 +1268,8 @@ uint32 TerrainUtility::ScatterLandscapeRegion(entt::registry& registry, const Te
 		}
 		if (splatRect) tile->MarkSplatDirty(*splatRect);
 		if (attributeRect) tile->MarkAttributeDirty(*attributeRect);
-		if (heightRect || splatRect || attributeRect)
+		if (waterChanged) tile->MarkWaterDirty();
+		if (heightRect || splatRect || attributeRect || waterChanged)
 		{
 			tile->IsDataDirty = true;
 			++changedTiles;
@@ -1322,6 +1552,33 @@ bool TerrainUtility::SampleHeightWorld(const TerrainComponent& terrain, const gl
 	return true;
 }
 
+bool TerrainUtility::SampleSceneHeightWorld(const entt::registry& registry, f32 worldX, f32 worldZ, TerrainSurfaceSample& outSample)
+{
+	auto view = registry.view<TerrainComponent, WorldTransformComponent, FlagComponent>();
+	for (auto [entity, terrain, worldTransform, flag] : view.each())
+	{
+		if (!IsComponentEnabled<TerrainComponent>(registry, entity)) continue;
+		if (!flag.IsActiveInHierarchy() || !flag.IsVisibleInHierarchy() || HasFlag(flag.effectiveFlags, EEntityFlag::Dead)) continue;
+		if (!SampleHeightWorld(terrain, worldTransform.worldMatrix, worldX, worldZ, outSample.WorldY, &outSample.NormHeight)) continue;
+
+		outSample.TileEntity = entity;
+		outSample.Attribute = ETerrainAttribute::None;
+		uint32 axisCount = 0;
+		std::size_t sampleCount = 0;
+		if (TryGetHeightDataLayout(terrain, axisCount, sampleCount) && terrain.AttributeData.size() == sampleCount)
+		{
+			const vec3 localPos = vec3(glm::inverse(worldTransform.worldMatrix) * vec4(worldX, 0.0f, worldZ, 1.0f));
+			const f32 u = std::clamp((localPos.x + terrain.Width * 0.5f) / terrain.Width, 0.0f, 1.0f);
+			const f32 v = std::clamp((localPos.z + terrain.Length * 0.5f) / terrain.Length, 0.0f, 1.0f);
+			const uint32 px = (std::min)(static_cast<uint32>(std::lround(u * static_cast<f32>(terrain.Resolution))), terrain.Resolution);
+			const uint32 pz = (std::min)(static_cast<uint32>(std::lround(v * static_cast<f32>(terrain.Resolution))), terrain.Resolution);
+			outSample.Attribute = static_cast<ETerrainAttribute>(terrain.AttributeData[static_cast<std::size_t>(pz) * axisCount + px]);
+		}
+		return true;
+	}
+	return false;
+}
+
 bool TerrainUtility::InitializeEditLayers(TerrainComponent& terrain)
 {
 	uint32 axisCount = 0;
@@ -1513,6 +1770,7 @@ namespace
 		uint8* Splat0 = nullptr;
 		uint8* Splat1 = nullptr;
 		uint8* Attributes = nullptr;
+		f32* WaterHeights = nullptr;
 		const uint8* Coverage = nullptr; // 없으면 모든 정점이 있다
 		TerrainComponent* EditLayerTerrain = nullptr; // 활성 편집 레이어에 높이를 쓰는 단일 지형
 
@@ -1566,6 +1824,7 @@ namespace
 		if (terrain.SplatData.size() == sampleCount * 4) grid.Splat0 = terrain.SplatData.data();
 		if (terrain.SplatDataExtra.size() == sampleCount * 4) grid.Splat1 = terrain.SplatDataExtra.data();
 		if (terrain.AttributeData.size() == sampleCount) grid.Attributes = terrain.AttributeData.data();
+		if (terrain.WaterHeightData.size() == sampleCount) grid.WaterHeights = terrain.WaterHeightData.data();
 		return grid;
 	}
 
@@ -1587,6 +1846,7 @@ namespace
 		if (region.Splat0.size() == count * 4) grid.Splat0 = region.Splat0.data();
 		if (region.Splat1.size() == count * 4) grid.Splat1 = region.Splat1.data();
 		if (region.Attributes.size() == count) grid.Attributes = region.Attributes.data();
+		if (region.WaterHeights.size() == count) grid.WaterHeights = region.WaterHeights.data();
 		return grid;
 	}
 
@@ -1988,6 +2248,102 @@ namespace
 				grid.Attributes[index] = attribute;
 				return true;
 			}, dirty);
+	}
+
+	bool PaintWater(const BrushGrid& grid, const vec3& local, ETerrainWaterBrushMode mode, f32 radius, f32 strength, f32 falloff, f32 dt, std::optional<GridRect>& attrDirty)
+	{
+		if (!grid.Heights || !grid.WaterHeights || grid.MaxHeight <= 0.0f) return false;
+		const f32 halfW = grid.Width * 0.5f;
+		const f32 halfL = grid.Length * 0.5f;
+		const f32 res = static_cast<f32>(grid.Resolution);
+		const int32 cx = std::clamp(static_cast<int32>(std::lround(glm::clamp((local.x + halfW) / grid.Width, grid.MinU(), grid.MaxU()) * res)), grid.MinX, grid.MaxX);
+		const int32 cz = std::clamp(static_cast<int32>(std::lround(glm::clamp((local.z + halfL) / grid.Length, grid.MinV(), grid.MaxV()) * res)), grid.MinZ, grid.MaxZ);
+		if (!grid.Has(cx, cz)) return false;
+		const std::size_t cIdx = grid.Index(cx, cz);
+
+		const f32 step = (std::max)(0.0f, strength) * (std::max)(0.0f, dt) / grid.MaxHeight;
+		const f32 centerTerrain = grid.Heights[cIdx];
+		const f32 centerWater = grid.WaterHeights[cIdx];
+		f32 goalWater = 0.0f;
+		if (mode == ETerrainWaterBrushMode::RaiseWater)
+		{
+			const f32 base = (centerWater >= 0.0f) ? centerWater : (centerTerrain + 0.25f / grid.MaxHeight);
+			goalWater = std::clamp(base + step, 0.0f, 1.0f);
+		}
+		else if (mode == ETerrainWaterBrushMode::LowerWater)
+		{
+			if (centerWater < 0.0f) return false;
+			goalWater = centerWater - step;
+		}
+		else if (mode == ETerrainWaterBrushMode::FlattenWater)
+		{
+			goalWater = (centerWater >= 0.0f) ? centerWater : std::clamp(centerTerrain + 0.5f / grid.MaxHeight, 0.0f, 1.0f);
+		}
+
+		bool anyWaterChanged = false;
+		const uint8 waterAttr = static_cast<uint8>(ETerrainAttribute::Water);
+		const uint8 noneAttr = static_cast<uint8>(ETerrainAttribute::None);
+		const uint8 holeAttr = static_cast<uint8>(ETerrainAttribute::Hole);
+		const uint8 blockedAttr = static_cast<uint8>(ETerrainAttribute::Blocked);
+
+		ForEachGridBrushVertex(grid, local, radius, falloff, [&](std::size_t index, float weight, int32, int32)
+			{
+				const f32 terrainH = grid.Heights[index];
+				const f32 oldWater = grid.WaterHeights[index];
+				f32 newWater = oldWater;
+
+				if (mode == ETerrainWaterBrushMode::RaiseWater)
+				{
+					if (terrainH < goalWater)
+						newWater = (oldWater >= 0.0f) ? (std::max)(oldWater, goalWater) : goalWater;
+				}
+				else if (mode == ETerrainWaterBrushMode::LowerWater)
+				{
+					if (oldWater >= 0.0f)
+					{
+						newWater = (std::min)(oldWater, goalWater);
+						if (newWater <= terrainH) newWater = -1.0f;
+					}
+				}
+				else if (mode == ETerrainWaterBrushMode::FlattenWater)
+				{
+					const f32 base = (oldWater >= 0.0f) ? oldWater : terrainH;
+					const f32 alpha = std::clamp(strength * (std::max)(0.0f, dt) * weight, 0.0f, 1.0f);
+					newWater = std::clamp(base + (goalWater - base) * alpha, 0.0f, 1.0f);
+					if (newWater <= terrainH) newWater = -1.0f;
+				}
+				else if (mode == ETerrainWaterBrushMode::EraseWater)
+				{
+					newWater = -1.0f;
+				}
+
+				bool attrChanged = false;
+				if (grid.Attributes)
+				{
+					const uint8 curAttr = grid.Attributes[index];
+					if (newWater > terrainH + 1e-4f)
+					{
+						if (curAttr != holeAttr && curAttr != blockedAttr && curAttr != waterAttr)
+						{
+							grid.Attributes[index] = waterAttr;
+							attrChanged = true;
+						}
+					}
+					else if (curAttr == waterAttr)
+					{
+						grid.Attributes[index] = noneAttr;
+						attrChanged = true;
+					}
+				}
+
+				if (std::memcmp(&oldWater, &newWater, sizeof(f32)) != 0)
+				{
+					grid.WaterHeights[index] = newWater;
+					anyWaterChanged = true;
+				}
+				return attrChanged;
+			}, attrDirty);
+		return anyWaterChanged || attrDirty.has_value();
 	}
 
 	// 복사한 영역 스탬프를 로컬 중심에 붙인다. 높이는 중심 높이 기준 상대값으로 붙이며 편집 레이어를 거치지 않는다.
@@ -3637,6 +3993,32 @@ bool TerrainUtility::ApplyAttributePaint(TerrainRegionBuffer& region, const vec3
 {
 	std::optional<GridRect> dirty;
 	return PaintAttribute(MakeRegionGrid(region), localPos, attribute, radius, dirty);
+}
+
+bool TerrainUtility::ApplyWaterBrush(TerrainComponent& terrain, const vec3& hitWorldPos, const glm::mat4& worldMatrix, ETerrainWaterBrushMode mode, f32 radius, f32 strength, f32 falloff, f32 dt)
+{
+	EnsureLayerData(terrain);
+	uint32 axisCount = 0;
+	std::size_t sampleCount = 0;
+	if (!TryGetHeightDataLayout(terrain, axisCount, sampleCount)) return false;
+	if (terrain.WaterHeightData.size() != sampleCount)
+	{
+		if (mode == ETerrainWaterBrushMode::EraseWater || mode == ETerrainWaterBrushMode::LowerWater) return false;
+		terrain.WaterHeightData.assign(sampleCount, -1.0f);
+	}
+	const vec3 local = glm::vec3(glm::inverse(worldMatrix) * glm::vec4(hitWorldPos, 1.0f));
+	std::optional<GridRect> attrDirty;
+	if (!PaintWater(MakeTerrainGrid(terrain), local, mode, radius, strength, falloff, dt, attrDirty)) return false;
+	if (attrDirty) terrain.MarkAttributeDirty(ToPixelRect(*attrDirty));
+	terrain.MarkWaterDirty();
+	terrain.IsDataDirty = true;
+	return true;
+}
+
+bool TerrainUtility::ApplyWaterBrush(TerrainRegionBuffer& region, const vec3& localPos, ETerrainWaterBrushMode mode, f32 radius, f32 strength, f32 falloff, f32 dt)
+{
+	std::optional<GridRect> attrDirty;
+	return PaintWater(MakeRegionGrid(region), localPos, mode, radius, strength, falloff, dt, attrDirty);
 }
 
 bool TerrainUtility::ResampleHeightData(const std::vector<f32>& source, uint32 sourceResolution,

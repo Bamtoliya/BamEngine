@@ -1,0 +1,202 @@
+#include "WaterQuery.h"
+#include "WaterBodyComponent.h"
+#include "ShallowWaterSolver.h"
+#include "TerrainComponent.h"
+#include "TerrainUtility.h"
+#include "SplineComponent.h"
+#include "SplineCurve.h"
+#include "WaterSurface.h"
+#include "WorldComponents.h"
+#include "ComponentEnable.h"
+#include <algorithm>
+#include <cmath>
+#include <limits>
+#include <vector>
+
+namespace Engine
+{
+	namespace
+	{
+		bool SampleTileWaterHeightWorld(const TerrainComponent& terrain, const mat4& worldMatrix, f32 worldX, f32 worldZ, f32& outWaterWorldY)
+		{
+			if (terrain.WaterHeightData.empty() || terrain.Resolution == 0 || terrain.Width <= 0.0f || terrain.Length <= 0.0f)
+				return false;
+			const uint32 axisCount = terrain.Resolution + 1u;
+			if (terrain.WaterHeightData.size() != static_cast<std::size_t>(axisCount) * axisCount)
+				return false;
+
+			const vec3 localPos = vec3(glm::inverse(worldMatrix) * vec4(worldX, 0.0f, worldZ, 1.0f));
+			const f32 u = (localPos.x + terrain.Width * 0.5f) / terrain.Width;
+			const f32 v = (localPos.z + terrain.Length * 0.5f) / terrain.Length;
+			if (u < 0.0f || u > 1.0f || v < 0.0f || v > 1.0f)
+				return false;
+
+			const f32 fx = u * static_cast<f32>(terrain.Resolution);
+			const f32 fz = v * static_cast<f32>(terrain.Resolution);
+			const uint32 x0 = (std::min)(static_cast<uint32>(fx), terrain.Resolution);
+			const uint32 z0 = (std::min)(static_cast<uint32>(fz), terrain.Resolution);
+			const uint32 x1 = (std::min)(x0 + 1u, terrain.Resolution);
+			const uint32 z1 = (std::min)(z0 + 1u, terrain.Resolution);
+			const f32 tx = fx - static_cast<f32>(x0);
+			const f32 tz = fz - static_cast<f32>(z0);
+
+			const auto at = [&](uint32 px, uint32 pz) { return terrain.WaterHeightData[static_cast<std::size_t>(pz) * axisCount + px]; };
+			const f32 w00 = at(x0, z0);
+			const f32 w10 = at(x1, z0);
+			const f32 w01 = at(x0, z1);
+			const f32 w11 = at(x1, z1);
+			if (w00 < 0.0f && w10 < 0.0f && w01 < 0.0f && w11 < 0.0f)
+				return false;
+
+			const auto hAt = [&](uint32 px, uint32 pz, f32 w) -> f32
+				{
+					return (w >= 0.0f) ? w : terrain.HeightData[static_cast<std::size_t>(pz) * axisCount + px];
+				};
+			const f32 h0 = hAt(x0, z0, w00) * (1.0f - tx) + hAt(x1, z0, w10) * tx;
+			const f32 h1 = hAt(x0, z1, w01) * (1.0f - tx) + hAt(x1, z1, w11) * tx;
+			const f32 normWater = h0 * (1.0f - tz) + h1 * tz;
+			const vec3 worldSurf = vec3(worldMatrix * vec4(localPos.x, normWater * terrain.MaxHeight, localPos.z, 1.0f));
+			outWaterWorldY = worldSurf.y;
+			return true;
+		}
+
+		bool SampleRiverSplineAt(const SplineComponent& spline, const mat4& splineWorld, f32 width, f32 flowSpeed,
+			f32 worldX, f32 worldZ, f32& outWorldY, vec3& outVelocity)
+		{
+			if (!spline.IsValid() || width <= 0.01f) return false;
+			std::vector<vec3> pts;
+			pts.reserve(spline.Points.size());
+			for (const auto& pt : spline.Points) pts.push_back(pt.Position);
+
+			const f32 halfW = width * 0.5f;
+			const f32 halfWSq = halfW * halfW;
+			constexpr uint32 kSamples = 32u;
+
+			bool hit = false;
+			f32 bestDistSq = halfWSq;
+			vec3 bestPos(0.0f);
+			vec3 bestTangent(0.0f, 0.0f, 1.0f);
+
+			SplineSample prev{};
+			if (!SplineCurve::Evaluate(pts, spline.Closed, 0.0, prev)) return false;
+			vec3 prevWorld = vec3(splineWorld * vec4(prev.Position, 1.0f));
+
+			for (uint32 i = 1; i <= kSamples; ++i)
+			{
+				SplineSample cur{};
+				if (!SplineCurve::Evaluate(pts, spline.Closed, static_cast<f64>(i) / static_cast<f64>(kSamples), cur))
+					continue;
+				const vec3 curWorld = vec3(splineWorld * vec4(cur.Position, 1.0f));
+				const vec2 seg = vec2(curWorld.x - prevWorld.x, curWorld.z - prevWorld.z);
+				const f32 lenSq = glm::dot(seg, seg);
+				const f32 proj = (lenSq > 1e-6f)
+					? std::clamp(glm::dot(vec2(worldX - prevWorld.x, worldZ - prevWorld.z), seg) / lenSq, 0.0f, 1.0f)
+					: 0.0f;
+				const vec3 closest = glm::mix(prevWorld, curWorld, proj);
+				const f32 dx = worldX - closest.x;
+				const f32 dz = worldZ - closest.z;
+				const f32 dSq = dx * dx + dz * dz;
+				if (dSq <= bestDistSq)
+				{
+					bestDistSq = dSq;
+					bestPos = closest;
+					const vec3 worldTan = mat3(splineWorld) * glm::mix(prev.Tangent, cur.Tangent, proj);
+					bestTangent = (glm::length(worldTan) > 1e-5f) ? glm::normalize(worldTan) : vec3(0.0f, 0.0f, 1.0f);
+					hit = true;
+				}
+				prev = cur;
+				prevWorld = curWorld;
+			}
+
+			if (!hit) return false;
+			outWorldY = bestPos.y;
+			outVelocity = vec3(bestTangent.x, 0.0f, bestTangent.z) * flowSpeed;
+			return true;
+		}
+	}
+
+	bool WaterQuery::SampleAt(const entt::registry& registry, f32 worldX, f32 worldZ, f32 time, WaterQueryResult& outResult)
+	{
+		outResult = {};
+		TerrainSurfaceSample terrainSample{};
+		if (TerrainUtility::SampleSceneHeightWorld(registry, worldX, worldZ, terrainSample))
+		{
+			outResult.HasTerrain = true;
+			outResult.TerrainHeight = terrainSample.WorldY;
+			if (terrainSample.TileEntity != entt::null && registry.valid(terrainSample.TileEntity))
+			{
+				const auto& tile = registry.get<TerrainComponent>(terrainSample.TileEntity);
+				const auto& tileTransform = registry.get<WorldTransformComponent>(terrainSample.TileEntity);
+				f32 tileWaterY = 0.0f;
+				if (SampleTileWaterHeightWorld(tile, tileTransform.worldMatrix, worldX, worldZ, tileWaterY) &&
+					tileWaterY > terrainSample.WorldY + 1e-4f)
+				{
+					outResult.HasWater = true;
+					outResult.WaterHeight = tileWaterY;
+				}
+			}
+		}
+
+		auto bodyView = registry.view<WaterBodyComponent, WorldTransformComponent, FlagComponent>();
+		for (auto [entity, body, transform, flag] : bodyView.each())
+		{
+			if (!IsComponentEnabled<WaterBodyComponent>(registry, entity)) continue;
+			if (!flag.IsActiveInHierarchy() || !flag.IsVisibleInHierarchy() || HasFlag(flag.effectiveFlags, EEntityFlag::Dead)) continue;
+
+			const vec3 center = vec3(transform.worldMatrix[3]);
+			if (body.BodyType == EWaterBodyType::ShallowWater)
+			{
+				if (!body.FluidSolver) continue;
+				f32 fluidY = 0.0f;
+				f32 fluidTerrainY = 0.0f;
+				vec3 fluidVel(0.0f);
+				if (body.FluidSolver->SampleAt(worldX, worldZ, fluidY, fluidTerrainY, fluidVel))
+				{
+					if (!outResult.HasWater || fluidY > outResult.WaterHeight)
+					{
+						outResult.HasWater = true;
+						outResult.WaterHeight = fluidY;
+						outResult.Velocity = fluidVel;
+						outResult.SurfaceNormal = vec3(0.0f, 1.0f, 0.0f);
+					}
+				}
+			}
+			else if (body.BodyType == EWaterBodyType::River)
+			{
+				const auto* spline = registry.try_get<SplineComponent>(entity);
+				if (!spline) continue;
+				f32 riverY = 0.0f;
+				vec3 riverVel(0.0f);
+				if (SampleRiverSplineAt(*spline, transform.worldMatrix, body.RiverWidth, body.FlowSpeed, worldX, worldZ, riverY, riverVel))
+				{
+					if (!outResult.HasWater || riverY > outResult.WaterHeight)
+					{
+						outResult.HasWater = true;
+						outResult.WaterHeight = riverY;
+						outResult.Velocity = riverVel;
+						outResult.SurfaceNormal = vec3(0.0f, 1.0f, 0.0f);
+					}
+				}
+			}
+			else
+			{
+				const vec3 local = vec3(glm::inverse(transform.worldMatrix) * vec4(worldX, 0.0f, worldZ, 1.0f));
+				if (std::abs(local.x) > body.Extent.x * 0.5f || std::abs(local.z) > body.Extent.y * 0.5f)
+					continue;
+				const WaterSurface::Sample surf = WaterSurface::SampleOcean(worldX, worldZ, time, center.y,
+					body.BodyType == EWaterBodyType::Ocean && body.UseOceanWaves);
+				if (!outResult.HasWater || surf.Height > outResult.WaterHeight)
+				{
+					outResult.HasWater = true;
+					outResult.WaterHeight = surf.Height;
+					outResult.Velocity = surf.Velocity;
+					outResult.SurfaceNormal = surf.Normal;
+				}
+			}
+		}
+
+		if (!outResult.HasWater) return false;
+		outResult.Depth = outResult.HasTerrain ? (std::max)(0.0f, outResult.WaterHeight - outResult.TerrainHeight) : 100.0f;
+		return outResult.Depth > 0.0f;
+	}
+}

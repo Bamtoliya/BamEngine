@@ -46,10 +46,35 @@ float WaterFilteredCos(float phase)
     return cos(phase) * WaterPhaseWeight(fwidth(phase));
 }
 
+float WaterHash21(float2 p)
+{
+    p = frac(p * float2(123.34f, 456.21f));
+    p += dot(p, p + 45.32f);
+    return frac(p.x * p.y);
+}
+
+float WaterValueNoise2D(float2 p)
+{
+    const float2 i = floor(p);
+    const float2 f = frac(p);
+    const float2 u = f * f * (3.0f - 2.0f * f);
+    const float a = WaterHash21(i);
+    const float b = WaterHash21(i + float2(1.0f, 0.0f));
+    const float c = WaterHash21(i + float2(0.0f, 1.0f));
+    const float d = WaterHash21(i + float2(1.0f, 1.0f));
+    return lerp(lerp(a, b, u.x), lerp(c, d, u.x), u.y);
+}
+
 float WaterFoamPattern(float2 worldXZ, float frequency, float time)
 {
-    const float2 phase = worldXZ * frequency + float2(3.0f, -2.5f) * time;
-    return WATER_FOAM ? (0.5f + 0.5f * WaterFilteredSin(phase.x) * WaterFilteredSin(phase.y)) : 0.0f;
+    if (!WATER_FOAM) return 0.0f;
+    const float2 uv = worldXZ * (frequency * 0.35f);
+    const float n1 = WaterValueNoise2D(uv + float2(0.4f, -0.25f) * time);
+    const float n2 = WaterValueNoise2D(uv * 2.17f + float2(-0.3f, 0.5f) * time);
+    const float2 footprint = fwidth(uv);
+    const float fade = 1.0f - smoothstep(0.35f, 1.2f, max(footprint.x, footprint.y));
+    return lerp(0.5f, n1 * 0.65f + n2 * 0.35f, fade);
+
 }
 
 float4 ReadWaterBackground(Texture2D positionBuffer, float2 uv)
@@ -65,6 +90,44 @@ float4 ReadWaterBackground(Texture2D positionBuffer, float2 uv)
 bool HasWaterBackground(float4 background)
 {
     return any(background != 0.0f);
+}
+
+struct WaterDepthSample
+{
+    float4 BackgroundPosition;
+    bool HasBackground;
+    bool IsOccluded;
+    float WaterDistance;
+    float OpticalDepth;
+    float VerticalDepth;
+    float DepthFactor;
+};
+
+WaterDepthSample EvaluateWaterDepth(Texture2D positionBuffer, float2 screenUV, float3 worldPos,
+    float3 cameraPos, float fadeDistance)
+{
+    WaterDepthSample result;
+    result.BackgroundPosition = ReadWaterBackground(positionBuffer, screenUV);
+    result.HasBackground = HasWaterBackground(result.BackgroundPosition);
+    result.WaterDistance = length(worldPos - cameraPos);
+
+    const float bgDist = result.HasBackground
+        ? length(result.BackgroundPosition.xyz - cameraPos)
+        : (result.WaterDistance + 50.0f);
+    result.IsOccluded = result.HasBackground && (bgDist < result.WaterDistance - 0.02f);
+    result.OpticalDepth = result.IsOccluded ? 0.0f : max(0.0f, bgDist - result.WaterDistance);
+    result.VerticalDepth = (result.HasBackground && !result.IsOccluded)
+        ? max(0.0f, worldPos.y - result.BackgroundPosition.y)
+        : 1.0e3f;
+    result.DepthFactor = saturate(result.OpticalDepth / max(fadeDistance, 0.001f));
+    return result;
+}
+
+float WaterShorelineAlpha(WaterDepthSample depth, float fadeDepth)
+{
+    if (!depth.HasBackground || depth.IsOccluded)
+        return 1.0f;
+    return smoothstep(0.0f, max(fadeDepth, 0.001f), depth.VerticalDepth);
 }
 
 float4 ResolveWaterRefraction(Texture2D positionBuffer, float2 screenUV, float4 originalBackground,
@@ -104,9 +167,9 @@ float3 ApplyWaterCaustics(float3 backgroundColor, float4 bottom, float waterHeig
     const float ridgeB = saturate(1.0f - abs(sin(q.y + 0.65f * sin(q.x))));
     const float weightA = 1.0f - smoothstep(0.2f, 0.9f, 4.5f * (footprint.x + 0.75f * footprint.y));
     const float weightB = 1.0f - smoothstep(0.2f, 0.9f, 5.8f * (footprint.y + 0.65f * footprint.x));
-    const float ridge = max(pow(ridgeA, 8.0f) * weightA, pow(ridgeB, 8.0f) * weightB);
-    const float depthFade = 1.0f - smoothstep(0.35f, 2.5f, depth);
-    const float sunlight = min(waterLighting.SunIntensity * 0.12f, 0.28f) * smoothstep(0.0f, 0.25f, sunElevation);
+    const float ridge = max(pow(ridgeA, 6.0f) * weightA, pow(ridgeB, 6.0f) * weightB);
+    const float depthFade = 1.0f - smoothstep(0.5f, 3.2f, depth);
+    const float sunlight = min(waterLighting.SunIntensity * 0.28f, 0.55f) * smoothstep(0.0f, 0.25f, sunElevation);
     return backgroundColor * (1.0f + waterLighting.SunColor * (ridge * depthFade * rangeFade * sunlight));
 }
 
