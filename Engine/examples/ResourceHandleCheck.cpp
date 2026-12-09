@@ -1,13 +1,1080 @@
 ﻿#include "ResourceManager.h"
 #include "Mesh.h"
+#include "Model.h"
+#include "TerrainUtility.h"
+#include "TerrainComponent.h"
+#include "FoliageRenderData.h"
+#include "TransformComponent.h"
 #include "Texture.h"
 #include "Material.h"
 #include "MaterialInstance.h"
 #include "Shader.h"
+#include "ResourceBundleFileGuard.h"
+#include "ResourceBundlePath.h"
+#include "ResourceBundleReferenceArchive.h"
+#include "ResourceHandleArchiveAdapter.h"
+#include "ReflectionRegistry.h"
+#include "Unicode.h"
 
 #include <cstdio>
+#include <cmath>
+#include <cstring>
+#include <fstream>
+#include <iterator>
+#include <limits>
+
+#if defined(_WIN32)
+#include <Windows.h>
+#include <winioctl.h>
+#endif
 
 using namespace Engine;
+
+template<typename Archive>
+static bool CheckBundleReferenceArchive()
+{
+    const ResourceBundleReference source{ 1, std::filesystem::path("../Textures/leaf.bamtex") };
+    Archive writer;
+    std::string bytes;
+    if (!writer.WriteObject("Handle", source, archive_resource::WriteBundleReference) || !writer.Encode(bytes))
+        return false;
+
+    Archive reader;
+    ResourceBundleReference restored{ 42, "keep" };
+    if (!reader.Decode(bytes) ||
+        !reader.ReadObject("Handle", restored, archive_resource::ReadBundleReference) ||
+        restored.RootDepth != source.RootDepth || restored.RelativePath != source.RelativePath)
+        return false;
+
+    ResourceHandle<Mesh> handle;
+    const auto unsupported = archive_resource::ReadHandle(reader, "Handle", handle);
+    if (unsupported || unsupported.Code != archive::ArchiveErrorCode::InvalidOperation || handle.IsValid())
+        return false;
+
+    for (int test = 0; test < 8; ++test)
+    {
+        Archive invalidWriter;
+        const auto written = invalidWriter.WriteObject("Handle", test,
+            [](archive::IArchive& object, const int& which) -> archive::ArchiveResult
+            {
+                archive::ArchiveResult result;
+                if (which != 6) result = object.Write("Null", which == 0);
+                if (result && which == 1) result = object.Write("AssetPath", std::wstring(L"old.bamtex"));
+                if (!result) return result;
+                return object.WriteObject("BundleReference", which,
+                    [](archive::IArchive& nested, const int& item) -> archive::ArchiveResult
+                    {
+                        auto value = nested.Write("Version", std::uint32_t(item == 2 ? 2 : 1));
+                        if (value && item == 7) value = nested.Write("RootDepth", std::int32_t{ -1 });
+                        else if (value && item != 3) value = nested.Write("RootDepth", std::uint32_t{ 1 });
+                        if (value) value = nested.Write("RelativePath",
+                            std::wstring(item == 4 ? L"/outside.bamtex" : item == 5 ? L"" : L"../leaf.bamtex"));
+                        return value;
+                    });
+            });
+        if (!written || !invalidWriter.Encode(bytes) || !reader.Decode(bytes))
+            return false;
+        restored = { 42, "keep" };
+        if (reader.ReadObject("Handle", restored, archive_resource::ReadBundleReference) ||
+            restored.RootDepth != 42 || restored.RelativePath != std::filesystem::path("keep"))
+            return false;
+        const auto rejected = archive_resource::ReadHandle(reader, "Handle", handle);
+        if (rejected)
+            return false;
+    }
+
+    Archive invalidPathWriter;
+    const ResourceBundleReference invalidPath{ 0, std::filesystem::path("/outside.bamtex") };
+    if (invalidPathWriter.WriteObject("Handle", invalidPath, archive_resource::WriteBundleReference))
+        return false;
+    return true;
+}
+
+static bool CheckBundleReferencePreloadRejection()
+{
+    archive::JsonArchive reader;
+    const auto json = R"({"ResourceReferences":[{"AssetKey":"old","BundleReference":{"Version":1,"RootDepth":0,"RelativePath":"leaf.bamtex"}}]})";
+    ResourceReferenceSet references{ { L"Keep", L"keep.bamtex" } };
+    const auto original = references;
+    if (!reader.Decode(json))
+        return false;
+    const auto result = archive_resource::ReadResourceReferences(reader, "ResourceReferences", references);
+    return !result && result.Code == archive::ArchiveErrorCode::UnsupportedType && references == original;
+}
+
+static bool CheckResourceBundlePaths()
+{
+    namespace fs = std::filesystem;
+    std::error_code error;
+    const auto temp = fs::temp_directory_path(error);
+    if (error)
+        return false;
+
+    const auto root = temp / "BamBundlePathCheck" / "tree";
+    const auto document = root / "Materials" / "leaf.bammatinst";
+    const auto target = root / "Textures" / "..name.png";
+    const auto relative = MakeResourceBundlePath(root, document, target);
+    if (!relative || *relative != fs::path("../Textures/..name.png"))
+        return false;
+
+    const auto resolved = ResolveResourceBundlePath(root, document, *relative);
+    if (!resolved || !PlatformPath::IsSamePath(*resolved, target))
+        return false;
+
+    const auto movedRoot = temp / "BamBundlePathCheckMoved" / "tree";
+    const auto moved = ResolveResourceBundlePath(movedRoot, movedRoot / "Materials" / "leaf.bammatinst", *relative);
+    if (!moved || !PlatformPath::IsSamePath(*moved, movedRoot / "Textures" / "..name.png"))
+        return false;
+
+    const auto sameFolder = MakeResourceBundlePath(root, document, root / "Materials" / "other.bammatinst");
+    if (!sameFolder || *sameFolder != fs::path("other.bammatinst"))
+        return false;
+
+    const auto depth = GetResourceBundleRootDepth(root, document);
+    if (!depth || *depth != 1)
+        return false;
+    const auto foundRoot = ResolveResourceBundleRoot(temp / "BamBundlePathCheck", document, *depth);
+    if (!foundRoot || !PlatformPath::IsSamePath(*foundRoot, root))
+        return false;
+    const auto movedFoundRoot = ResolveResourceBundleRoot(temp / "BamBundlePathCheckMoved",
+        movedRoot / "Materials" / "leaf.bammatinst", *depth);
+    if (!movedFoundRoot || !PlatformPath::IsSamePath(*movedFoundRoot, movedRoot))
+        return false;
+    const auto localRoot = ResolveResourceBundleRoot(root, document, 0);
+    if (!localRoot || !PlatformPath::IsSamePath(*localRoot, root / "Materials"))
+        return false;
+    const auto pastAllowedRoot = ResolveResourceBundleRoot(root, document, 2);
+    if (pastAllowedRoot || pastAllowedRoot.error() != ResourceBundlePathError::OutsideBundle)
+        return false;
+    const auto excessiveDepth = ResolveResourceBundleRoot(root, document, std::numeric_limits<std::size_t>::max());
+    if (excessiveDepth || excessiveDepth.error() != ResourceBundlePathError::OutsideBundle)
+        return false;
+
+    const auto allowed = root.parent_path();
+    const auto survivesMove = [&](const std::vector<FilePathChange>& moves, bool expected)
+    {
+        const auto result = DoesResourceBundleReferenceSurviveMove(allowed, document, *depth, *relative, moves);
+        return result && *result == expected;
+    };
+    const auto renamedRoot = allowed / "renamed-tree";
+    if (!survivesMove({}, true) ||
+        !survivesMove({ { root, renamedRoot } }, true) ||
+        !survivesMove({ { document, document.parent_path() / "renamed.bammatinst" } }, true) ||
+        !survivesMove({ { target, target.parent_path() / "renamed.png" } }, false) ||
+        !survivesMove({ { root / "Materials", root / "OtherMaterials" } }, false) ||
+        !survivesMove({ { root, temp / "outside-tree" } }, false))
+        return false;
+    const auto invalidMoveReference = DoesResourceBundleReferenceSurviveMove(
+        allowed, document, *depth, "../../outside.png", {});
+    if (invalidMoveReference || invalidMoveReference.error() != ResourceBundlePathError::OutsideBundle)
+        return false;
+
+    const auto escaped = ResolveResourceBundlePath(root, document, "../../outside.png");
+    if (escaped || escaped.error() != ResourceBundlePathError::OutsideBundle)
+        return false;
+    const auto sibling = MakeResourceBundlePath(root, document, temp / "BamBundlePathCheck" / "tree-other" / "x.png");
+    if (sibling || sibling.error() != ResourceBundlePathError::OutsideBundle)
+        return false;
+    const auto outsideDocument = ResolveResourceBundlePath(root, temp / "outside.bammatinst", "texture.png");
+    if (outsideDocument || outsideDocument.error() != ResourceBundlePathError::OutsideBundle)
+        return false;
+    const auto absolute = ResolveResourceBundlePath(root, document, target);
+    if (absolute || absolute.error() != ResourceBundlePathError::NotRelative)
+        return false;
+    const auto uri = ResolveResourceBundlePath(root, document, "Project://Textures/leaf.png");
+    if (uri || uri.error() != ResourceBundlePathError::InvalidPath)
+        return false;
+    const auto directory = ResolveResourceBundlePath(root, document, "../Textures/..");
+    if (directory || directory.error() != ResourceBundlePathError::InvalidPath)
+        return false;
+    const auto stream = ResolveResourceBundlePath(root, document, "../Textures/leaf.png:stream");
+    if (stream || stream.error() != ResourceBundlePathError::InvalidPath)
+        return false;
+#if defined(_WIN32)
+    const auto driveRelative = ResolveResourceBundlePath(root, document, "C:leaf.png");
+    if (driveRelative || driveRelative.error() != ResourceBundlePathError::NotRelative)
+        return false;
+    const auto unc = ResolveResourceBundlePath(root, document, R"(\\server\share\leaf.png)");
+    if (unc || unc.error() != ResourceBundlePathError::NotRelative)
+        return false;
+    const auto caseVariant = MakeResourceBundlePath(root, root / "materials" / "leaf.bammatinst", target);
+    if (!caseVariant || *caseVariant != *relative)
+        return false;
+    const auto unicodeRoot = root / L"\uB098\uBB34";
+    const auto unicodeRelative = MakeResourceBundlePath(unicodeRoot, unicodeRoot / "leaf.bammatinst",
+        unicodeRoot / L"\uC78E.png");
+    if (!unicodeRelative || *unicodeRelative != fs::path(L"\uC78E.png"))
+        return false;
+#endif
+    return true;
+}
+
+#if defined(_WIN32)
+static std::error_code CreateTestDirectoryJunction(const std::filesystem::path& junction,
+    const std::filesystem::path& target)
+{
+    namespace fs = std::filesystem;
+    const auto targetPath = fs::path(target).make_preferred();
+    const auto rootName = targetPath.root_name().native();
+    if (!targetPath.is_absolute() || rootName.size() != 2 || rootName[1] != L':')
+        return std::make_error_code(std::errc::operation_not_supported);
+
+    const std::wstring printName = targetPath.native();
+    const std::wstring substituteName = L"\\??\\" + printName;
+    const std::size_t substituteBytes = substituteName.size() * sizeof(wchar_t);
+    const std::size_t printBytes = printName.size() * sizeof(wchar_t);
+    const std::size_t pathBytes = substituteBytes + sizeof(wchar_t) + printBytes + sizeof(wchar_t);
+    constexpr std::size_t maxReparseBufferSize = 16 * 1024;
+    struct MountPointHeader
+    {
+        DWORD Tag;
+        WORD DataLength;
+        WORD Reserved;
+        WORD SubstituteOffset;
+        WORD SubstituteLength;
+        WORD PrintOffset;
+        WORD PrintLength;
+    };
+    static_assert(sizeof(MountPointHeader) == 16);
+    if (sizeof(MountPointHeader) + pathBytes > maxReparseBufferSize)
+        return std::make_error_code(std::errc::filename_too_long);
+
+    std::error_code error;
+    if (!fs::create_directory(junction, error))
+        return error ? error : std::make_error_code(std::errc::file_exists);
+
+    const MountPointHeader header{
+        IO_REPARSE_TAG_MOUNT_POINT,
+        static_cast<WORD>(sizeof(MountPointHeader) - 8 + pathBytes),
+        0, 0, static_cast<WORD>(substituteBytes),
+        static_cast<WORD>(substituteBytes + sizeof(wchar_t)), static_cast<WORD>(printBytes)
+    };
+    std::vector<std::byte> buffer(sizeof(header) + pathBytes);
+    std::memcpy(buffer.data(), &header, sizeof(header));
+    std::memcpy(buffer.data() + sizeof(header), substituteName.c_str(), substituteBytes + sizeof(wchar_t));
+    std::memcpy(buffer.data() + sizeof(header) + header.PrintOffset, printName.c_str(), printBytes + sizeof(wchar_t));
+
+    HANDLE handle = CreateFileW(junction.c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+        nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+    if (handle == INVALID_HANDLE_VALUE)
+        return { static_cast<int>(GetLastError()), std::system_category() };
+    DWORD returned = 0;
+    const BOOL created = DeviceIoControl(handle, FSCTL_SET_REPARSE_POINT, buffer.data(),
+        static_cast<DWORD>(buffer.size()), nullptr, 0, &returned, nullptr);
+    const DWORD lastError = created ? ERROR_SUCCESS : GetLastError();
+    CloseHandle(handle);
+    return { static_cast<int>(lastError), std::system_category() };
+}
+
+static bool CheckResourceBundleFileGuard()
+{
+    namespace fs = std::filesystem;
+    const auto fail = [](const char* stage, const std::error_code& error = {})
+    {
+        std::fprintf(stderr, "[FAIL] Resource bundle file guard: %s (system=%d, %s)\n",
+            stage, error.value(), error.message().c_str());
+        return false;
+    };
+    const auto failGuard = [](const char* stage, const std::expected<void, ResourceBundleFileError>& result)
+    {
+        if (result)
+        {
+            std::fprintf(stderr, "[FAIL] Resource bundle file guard: %s unexpectedly succeeded\n", stage);
+        }
+        else
+        {
+            const auto& error = result.error();
+            const auto path = Unicode::WideToUtf8(error.Path.wstring());
+            std::fprintf(stderr, "[FAIL] Resource bundle file guard: %s (code=%d, path=\"%s\", system=%d, %s)\n",
+                stage, static_cast<int>(error.Code), path.c_str(), error.SystemError.value(),
+                error.SystemError.message().c_str());
+        }
+        return false;
+    };
+    std::error_code error;
+    AssetId id;
+    if (!AssetId::Generate(id, error))
+        return fail("generate temporary directory ID", error);
+    const auto temp = fs::temp_directory_path(error);
+    if (error)
+        return fail("find temporary directory", error);
+    const auto directory = temp / ("BamBundleGuard-" + id.ToString());
+    if (!fs::create_directory(directory, error) || error)
+        return fail("create temporary directory", error);
+
+    const auto root = directory / "Bundle";
+    const auto outside = directory / "Outside";
+    const auto document = root / "model.bammodel";
+    const auto target = root / "texture.bamtexture";
+    const auto conflictPath = root / "conflict.bamtexture";
+    const auto renamed = root / "renamed.bamtexture";
+    const auto hardLink = root / "hardlink.bamtexture";
+    const auto link = root / "Redirect";
+    const auto outsideFile = outside / "texture.bamtexture";
+    const auto outsideDocument = outside / "model.bammodel";
+    struct FilesScope
+    {
+        std::vector<fs::path> Paths;
+        ~FilesScope()
+        {
+            std::error_code ignored;
+            for (const auto& path : Paths)
+                fs::remove(path, ignored);
+        }
+    } files{ { link, hardLink, renamed, target, conflictPath, document, outsideFile, outsideDocument, root, outside, directory } };
+
+    if (!fs::create_directory(root, error) || error || !fs::create_directory(outside, error) || error)
+        return fail("create test directories", error);
+    for (const auto& path : { document, target, conflictPath, outsideFile, outsideDocument })
+    {
+        std::ofstream file(path, std::ios::binary);
+        if (!file || !(file << "test"))
+            return fail("create test file");
+    }
+
+    {
+        ResourceBundleFileGuard guard;
+        const auto locked = guard.Lock(root, document, target);
+        if (!locked)
+            return failGuard("lock regular files", locked);
+        const auto repeated = guard.Lock(root, document, target);
+        if (repeated || repeated.error().Code != ResourceBundleFileErrorCode::AlreadyLocked)
+            return failGuard("reject repeated lock", repeated);
+        std::ofstream writer(target, std::ios::binary | std::ios::app);
+        if (writer)
+            return fail("write succeeded while locked");
+        {
+            std::ifstream reader(target, std::ios::binary);
+            if (!reader)
+                return fail("read failed while locked");
+        }
+        HANDLE parent = CreateFileW(root.c_str(), DELETE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+            nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+        if (parent != INVALID_HANDLE_VALUE)
+        {
+            CloseHandle(parent);
+            return fail("directory delete access succeeded while locked");
+        }
+        const auto parentError = GetLastError();
+        if (parentError != ERROR_SHARING_VIOLATION)
+            return fail("directory delete access failed for unexpected reason",
+                { static_cast<int>(parentError), std::system_category() });
+        fs::rename(target, renamed, error);
+        if (!error)
+            return fail("rename succeeded while locked");
+    }
+    HANDLE parent = CreateFileW(root.c_str(), DELETE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+        nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+    if (parent == INVALID_HANDLE_VALUE)
+        return fail("directory delete access after unlocking",
+            { static_cast<int>(GetLastError()), std::system_category() });
+    CloseHandle(parent);
+    error.clear();
+    fs::rename(target, renamed, error);
+    if (error)
+        return fail("rename after unlocking", error);
+    fs::rename(renamed, target, error);
+    if (error)
+        return fail("restore file name", error);
+
+    {
+        const auto mountName = "BundleTest-" + id.ToString();
+        if (!PlatformPath::RegisterContentMount({ mountName, directory, true, false }))
+            return fail("register test mount");
+        struct MountScope
+        {
+            std::string Name;
+            ~MountScope() { PlatformPath::UnregisterContentMount(Name); }
+        } mount{ mountName };
+
+        if (!ResourceManager::Create())
+            return fail("create resource manager");
+        struct ManagerScope
+        {
+            ~ManagerScope() { ResourceManager::Destroy(); }
+        } managerScope;
+
+        auto& manager = ResourceManager::Get();
+        auto* insideMesh = Mesh::CreateEmpty();
+        insideMesh->SetPath(target.wstring());
+        const auto inside = manager.AddResource<Mesh>(target.wstring(), insideMesh);
+        auto* outsideMesh = Mesh::CreateEmpty();
+        outsideMesh->SetPath(outsideFile.wstring());
+        const auto copied = manager.AddResource<Mesh>(outsideFile.wstring(), outsideMesh);
+        auto* aliasMesh = Mesh::CreateEmpty();
+        aliasMesh->SetPath(outsideFile.wstring());
+        const auto alias = manager.AddResource<Mesh>(conflictPath.wstring(), aliasMesh);
+        if (!inside.IsValid() || !copied.IsValid() || !alias.IsValid() ||
+            inside.GetRawHandle() == copied.GetRawHandle())
+            return fail("register distinct test resources");
+
+        const auto checkBundle = [&]<typename Archive>() -> bool
+        {
+            {
+                ResourceArchiveContext writeContext{ document, {}, root };
+                Archive bundleWriter;
+                bundleWriter.SetWriteContext(&writeContext);
+                if (!archive_resource::WriteHandle(bundleWriter, "Inside", inside) ||
+                    !archive_resource::WriteHandle(bundleWriter, "Outside", copied))
+                    return fail("write bundle and external handles");
+                std::string encoded;
+                Archive bundleReader;
+                if (!bundleWriter.Encode(encoded) || !bundleReader.Decode(encoded))
+                    return fail("encode and decode written handles");
+                ResourceBundleReference written;
+                if (!bundleReader.ReadObject("Inside", written, archive_resource::ReadBundleReference) ||
+                    written.RootDepth != 0 || written.RelativePath != fs::path("texture.bamtexture"))
+                    return fail("write internal bundle reference");
+                auto readContext = MakeResourceReadContext(document);
+                bundleReader.SetReadContext(&readContext);
+                ResourceHandle<Mesh> restored;
+                if (!archive_resource::ReadHandle(bundleReader, "Inside", restored) ||
+                    restored.GetRawHandle() != inside.GetRawHandle())
+                    return fail("read written bundle reference");
+                const auto* provenance = restored.GetBundleProvenance();
+                if (!provenance || !PlatformPath::IsSamePath(provenance->DocumentPath, document) ||
+                    provenance->RootDepth != 0 || provenance->RelativePath != fs::path("texture.bamtexture") ||
+                    inside.GetBundleProvenance())
+                    return fail("keep bundle provenance per reference rather than per resource");
+
+                ResourceArchiveContext preserveContext = MakeResourceReadContext(document);
+                bool preservedBundle = false;
+                preserveContext.BundleReferenceEncountered = &preservedBundle;
+                preserveContext.PreserveBundleReferences = true;
+                Archive preserveWriter;
+                preserveWriter.SetWriteContext(&preserveContext);
+                if (!archive_resource::WriteHandle(preserveWriter, "Bundle", restored) ||
+                    !archive_resource::WriteHandle(preserveWriter, "Legacy", inside) || !preservedBundle)
+                    return fail("write same resource with distinct reference kinds");
+                Archive preserveReader;
+                if (!preserveWriter.Encode(encoded) || !preserveReader.Decode(encoded) ||
+                    !preserveReader.ReadObject("Bundle", written, archive_resource::ReadBundleReference) ||
+                    written.RootDepth != provenance->RootDepth || written.RelativePath != provenance->RelativePath)
+                    return fail("preserve original bundle reference");
+                preserveReader.SetReadContext(&readContext);
+                ResourceHandle<Mesh> roundTrip;
+                if (!archive_resource::ReadHandle(preserveReader, "Bundle", roundTrip) ||
+                    roundTrip.GetRawHandle() != restored.GetRawHandle() || !roundTrip.GetBundleProvenance())
+                    return fail("read preserved bundle reference");
+                bool legacyHasBundle = true;
+                const auto legacyResult = preserveReader.ReadObject("Legacy", legacyHasBundle,
+                    [](archive::IArchive& object, bool& exists) -> archive::ArchiveResult
+                    {
+                        return object.HasField("BundleReference", exists);
+                    });
+                if (!legacyResult || legacyHasBundle)
+                    return fail("preserve legacy reference for the same resource");
+
+                preserveContext.DocumentPath = outsideDocument;
+                Archive otherDocumentWriter;
+                otherDocumentWriter.SetWriteContext(&preserveContext);
+                if (archive_resource::WriteHandle(otherDocumentWriter, "Handle", restored))
+                    return fail("reject provenance from a different document");
+                preserveContext.DocumentPath = document;
+                preserveContext.BundleAllowedRoot = outside;
+                Archive invalidBoundWriter;
+                invalidBoundWriter.SetWriteContext(&preserveContext);
+                if (archive_resource::WriteHandle(invalidBoundWriter, "Handle", restored))
+                    return fail("reject provenance outside allowed root");
+                preserveContext.BundleAllowedRoot = directory;
+                preserveContext.BundleWriteRoot = root;
+                Archive conflictingModeWriter;
+                conflictingModeWriter.SetWriteContext(&preserveContext);
+                if (archive_resource::WriteHandle(conflictingModeWriter, "Handle", restored))
+                    return fail("reject conflicting bundle write modes");
+                preserveContext.BundleWriteRoot.clear();
+                ResourceHandle<Mesh> wrongTarget = copied;
+                ResourceHandleArchiveAccess::SetBundleProvenance(wrongTarget,
+                    std::make_shared<const ResourceBundleProvenance>(*provenance));
+                Archive wrongTargetWriter;
+                wrongTargetWriter.SetWriteContext(&preserveContext);
+                if (archive_resource::WriteHandle(wrongTargetWriter, "Handle", wrongTarget))
+                    return fail("reject provenance pointing to another resource");
+
+                ResourceHandle<Mesh> copy(restored);
+                ResourceHandle<Mesh> assigned;
+                assigned = copy;
+                ResourceHandle<Mesh> moved(std::move(assigned));
+                if (!copy.GetBundleProvenance() || !moved.GetBundleProvenance() ||
+                    assigned.GetBundleProvenance() || assigned.GetRawHandle().IsValid())
+                    return fail("preserve bundle provenance through handle copy and move");
+                ResourceHandle<Resource> base(restored);
+                base = inside;
+                if (base.GetBundleProvenance())
+                    return fail("replace provenance when assigning the same raw handle from a legacy reference");
+                base = restored;
+                if (!base.GetBundleProvenance())
+                    return fail("preserve provenance when assigning the same raw handle across types");
+                base = std::move(copy);
+                if (!base.IsValid() || !base.GetBundleProvenance() || copy.GetRawHandle().IsValid() ||
+                    copy.GetBundleProvenance())
+                    return fail("transfer same raw handle and provenance when moving across types");
+                moved.Reset();
+                if (moved.GetBundleProvenance() || moved.GetRawHandle().IsValid())
+                    return fail("clear bundle provenance with the handle");
+
+                ResourceHandle<Mesh> external;
+                if (!archive_resource::ReadHandle(bundleReader, "Outside", external) ||
+                    external.GetRawHandle() != copied.GetRawHandle() || external.GetBundleProvenance())
+                    return fail("do not attach bundle provenance to a legacy reference");
+                bool hasLegacy = false;
+                bool hasBundle = true;
+                auto result = bundleReader.ReadObject("Outside", hasLegacy,
+                    [&](archive::IArchive& object, bool& hasPath) -> archive::ArchiveResult
+                    {
+                        auto checked = object.HasField("AssetPath", hasPath);
+                        if (checked) checked = object.HasField("BundleReference", hasBundle);
+                        return checked;
+                    });
+                if (!result || !hasLegacy || hasBundle)
+                    return fail("keep external reference in legacy format");
+
+                writeContext.DocumentPath = root / "Materials" / "model.bammodel";
+                Archive nestedWriter;
+                nestedWriter.SetWriteContext(&writeContext);
+                Archive nestedReader;
+                if (!archive_resource::WriteHandle(nestedWriter, "Handle", inside) ||
+                    !nestedWriter.Encode(encoded) || !nestedReader.Decode(encoded) ||
+                    !nestedReader.ReadObject("Handle", written, archive_resource::ReadBundleReference) ||
+                    written.RootDepth != 1 || written.RelativePath != fs::path("../texture.bamtexture"))
+                    return fail("write nested document bundle reference");
+
+                writeContext.DocumentPath = outsideDocument;
+                Archive invalidWriter;
+                invalidWriter.SetWriteContext(&writeContext);
+                if (archive_resource::WriteHandle(invalidWriter, "Handle", inside))
+                    return fail("reject bundle write outside root");
+            }
+            {
+                ResourceReferenceArchiveContext references;
+                Archive legacyWriter;
+                legacyWriter.SetWriteContext(&references);
+                if (!archive_resource::WriteHandle(legacyWriter, "Handle", inside) ||
+                    references.References.size() != 1)
+                    return fail("preserve legacy reference collection");
+                bool hasBundle = true;
+                const auto result = legacyWriter.ReadObject("Handle", hasBundle,
+                    [](archive::IArchive& object, bool& exists) -> archive::ArchiveResult
+                    {
+                        return object.HasField("BundleReference", exists);
+                    });
+                if (!result || hasBundle)
+                    return fail("keep normal writes in legacy format");
+            }
+
+            Archive writer;
+            const ResourceBundleReference reference{ 0, "texture.bamtexture" };
+            std::string bytes;
+            if (!writer.WriteObject("Handle", reference, archive_resource::WriteBundleReference) ||
+                !writer.Encode(bytes))
+                return fail("encode bundle handle");
+            Archive reader;
+            if (!reader.Decode(bytes))
+                return fail("decode bundle handle");
+
+            auto context = MakeResourceReadContext(document);
+            if (!PlatformPath::IsSamePath(context.BundleAllowedRoot, directory))
+                return fail("discover test mount boundary");
+            reader.SetReadContext(&context);
+            ResourceHandle<Mesh> restored;
+            auto result = archive_resource::ReadHandle(reader, "Handle", restored);
+            if (!result || restored.GetRawHandle() != inside.GetRawHandle())
+                return fail("resolve original bundle handle");
+
+            context = MakeResourceReadContext(outsideDocument);
+            result = archive_resource::ReadHandle(reader, "Handle", restored);
+            if (!result || restored.GetRawHandle() != copied.GetRawHandle())
+                return fail("resolve copied bundle handle");
+
+            ResourceHandle<Texture> wrongType;
+            result = archive_resource::ReadHandle(reader, "Handle", wrongType);
+            if (result || result.Code != archive::ArchiveErrorCode::InvalidValue || wrongType.IsValid())
+                return fail("reject bundle target type mismatch");
+
+            for (const ResourceBundleReference invalid : {
+                ResourceBundleReference{ 0, "../Outside/texture.bamtexture" },
+                ResourceBundleReference{ 100, "texture.bamtexture" },
+                ResourceBundleReference{ 0, "conflict.bamtexture" } })
+            {
+                Archive invalidWriter;
+                if (!invalidWriter.WriteObject("Handle", invalid, archive_resource::WriteBundleReference) ||
+                    !invalidWriter.Encode(bytes) || !reader.Decode(bytes))
+                    return fail("prepare escaping bundle reference");
+                context = MakeResourceReadContext(document);
+                restored = copied;
+                result = archive_resource::ReadHandle(reader, "Handle", restored);
+                if (result || restored.GetRawHandle() != copied.GetRawHandle())
+                    return fail("reject escaping bundle reference");
+            }
+
+            Archive missingWriter;
+            const ResourceBundleReference missing{ 0, "missing.bamtexture" };
+            if (!missingWriter.WriteObject("Handle", missing, archive_resource::WriteBundleReference) ||
+                !missingWriter.Encode(bytes) || !reader.Decode(bytes))
+                return fail("prepare missing bundle target");
+            context = MakeResourceReadContext(document);
+            Archive validWriter;
+            std::string validBytes;
+            if (!validWriter.WriteObject("Handle", reference, archive_resource::WriteBundleReference) ||
+                !validWriter.Encode(validBytes))
+                return fail("prepare valid bundle target");
+            Archive validReader;
+            validReader.SetReadContext(&context);
+            if (!validReader.Decode(validBytes) || !archive_resource::ReadHandle(validReader, "Handle", restored))
+                return fail("restore handle before failed read");
+            const auto* previousProvenance = restored.GetBundleProvenance();
+            result = archive_resource::ReadHandle(reader, "Handle", restored);
+            if (result || restored.GetRawHandle() != inside.GetRawHandle() ||
+                !previousProvenance || restored.GetBundleProvenance() != previousProvenance)
+                return fail("preserve handle when bundle target is missing");
+            return true;
+        };
+        if (!checkBundle.template operator()<archive::JsonArchive>() ||
+            !checkBundle.template operator()<archive::BeveArchive>())
+            return false;
+    }
+
+    {
+        ResourceBundleFileGuard guard;
+        const auto escaped = guard.Lock(root, document, outsideFile);
+        if (escaped || escaped.error().Code != ResourceBundleFileErrorCode::InvalidPath)
+            return failGuard("reject outside target", escaped);
+        const auto missing = guard.Lock(root, document, root / "missing.bamtexture");
+        if (missing || missing.error().Code != ResourceBundleFileErrorCode::OpenFailed ||
+            !missing.error().SystemError)
+            return failGuard("report missing target", missing);
+        const auto unnormalized = guard.Lock(root, document, root / "." / "texture.bamtexture");
+        if (unnormalized || unnormalized.error().Code != ResourceBundleFileErrorCode::InvalidPath)
+            return failGuard("reject unnormalized path", unnormalized);
+        const auto ambiguousName = guard.Lock(root, document, root / "texture.bamtexture.");
+        if (ambiguousName || ambiguousName.error().Code != ResourceBundleFileErrorCode::InvalidPath)
+            return failGuard("reject ambiguous Windows path", ambiguousName);
+    }
+
+    error.clear();
+    fs::create_hard_link(target, hardLink, error);
+    if (!error)
+    {
+        ResourceBundleFileGuard guard;
+        const auto linked = guard.Lock(root, document, target);
+        if (linked || linked.error().Code != ResourceBundleFileErrorCode::HardLink)
+            return failGuard("reject hard link", linked);
+        if (!fs::remove(hardLink, error) || error)
+            return fail("remove test hard link", error);
+    }
+    else
+    {
+        std::fprintf(stderr, "[SKIP] Resource bundle hard-link check: %s\n", error.message().c_str());
+    }
+
+    error.clear();
+    fs::create_directory_symlink(outside, link, error);
+    if (error)
+    {
+        std::fprintf(stderr, "[INFO] Directory symlink unavailable: %s; trying a junction\n", error.message().c_str());
+        error = CreateTestDirectoryJunction(link, outside);
+        if (error)
+        {
+            if (error == std::errc::operation_not_supported ||
+                (error.category() == std::system_category() &&
+                    (error.value() == ERROR_INVALID_FUNCTION || error.value() == ERROR_PRIVILEGE_NOT_HELD)))
+            {
+                std::fprintf(stderr, "[SKIP] Resource bundle directory-link check: %s\n", error.message().c_str());
+                return true;
+            }
+            return fail("create directory junction", error);
+        }
+        std::fprintf(stderr, "[INFO] Directory junction created for reparse-point check\n");
+    }
+
+    if (!fs::is_regular_file(link / outsideFile.filename(), error) || error)
+        return fail("verify directory link target", error);
+    {
+        ResourceBundleFileGuard guard;
+        const auto linked = guard.Lock(root, document, link / outsideFile.filename());
+        if (linked || linked.error().Code != ResourceBundleFileErrorCode::ReparsePoint)
+            return failGuard("reject directory link", linked);
+    }
+    if (!fs::remove(link, error) || error)
+    {
+        return fail("remove test directory link", error);
+    }
+    return true;
+}
+#endif
+
+#if defined(_WIN32)
+template<typename Archive>
+static bool CheckColdBundleCopy(const wchar_t* documentName, const wchar_t* meshName)
+{
+    namespace fs = std::filesystem;
+    const auto fail = [](const char* stage)
+    {
+        std::fprintf(stderr, "[FAIL] Cold bundle copy: %s\n", stage);
+        return false;
+    };
+
+    std::error_code error;
+    AssetId id;
+    if (!AssetId::Generate(id, error))
+        return fail("generate temporary directory ID");
+    const auto temp = fs::temp_directory_path(error);
+    if (error)
+        return fail("find temporary directory");
+    const auto directory = temp / ("BamColdBundle-" + id.ToString());
+    if (!fs::create_directory(directory, error) || error)
+        return fail("create temporary directory");
+
+    const auto original = directory / "Original";
+    const auto copied = directory / "Copied";
+    const auto originalDocument = original / "Materials" / documentName;
+    const auto copiedDocument = copied / "Materials" / documentName;
+    const auto originalMesh = original / "Meshes" / meshName;
+    const auto copiedMesh = copied / "Meshes" / meshName;
+    const auto modelName = fs::path(documentName).extension() == L".json" ? L"tree.bammodel.json" : L"tree.bammodel";
+    const auto originalModel = original / "Materials" / modelName;
+    const auto copiedModel = copied / "Materials" / modelName;
+    const auto saveAsModel = copied / "Materials" / (std::wstring(L"save-as-") + modelName);
+    struct FilesScope
+    {
+        std::vector<fs::path> Paths;
+        ~FilesScope()
+        {
+            std::error_code ignored;
+            for (const auto& path : Paths)
+                fs::remove(path, ignored);
+        }
+    } files{ { saveAsModel, copiedDocument, copiedModel, copiedMesh, copied / "Materials", copied / "Meshes", copied,
+        originalDocument, originalModel, originalMesh, original / "Materials", original / "Meshes", original, directory } };
+
+    if (!fs::create_directories(originalDocument.parent_path(), error) || error ||
+        !fs::create_directories(originalMesh.parent_path(), error) || error)
+        return fail("create bundle directories");
+
+    const auto mountName = "ColdBundle-" + id.ToString();
+    if (!PlatformPath::RegisterContentMount({ mountName, directory, true, false }))
+        return fail("register test mount");
+    struct MountScope
+    {
+        std::string Name;
+        ~MountScope() { PlatformPath::UnregisterContentMount(Name); }
+    } mount{ mountName };
+
+    if (!ReflectionRegistry::Create())
+        return fail("create reflection registry");
+    struct ReflectionScope
+    {
+        ~ReflectionScope() { ReflectionRegistry::Destroy(); }
+    } reflection;
+
+    if (!ResourceManager::Create())
+        return fail("create resource manager");
+    struct ManagerScope
+    {
+        ~ManagerScope() { ResourceManager::Destroy(); }
+    } managerScope;
+    auto& manager = ResourceManager::Get();
+
+    {
+        Mesh* mesh = Mesh::CreateEmpty();
+        if (!mesh)
+            return fail("create fixture mesh");
+        struct MeshScope
+        {
+            Mesh* Value;
+            ~MeshScope() { Value->Free(); delete Value; }
+        } meshScope{ mesh };
+        vec3 positions[] = { vec3(2.0f, 0.0f, 0.0f), vec3(3.0f, 0.0f, 0.0f), vec3(2.0f, 1.0f, 0.0f) };
+        uint32 indices[] = { 0, 1, 2 };
+        if (mesh->SetStreamBuffer(EMeshStream::Position, positions, 3, sizeof(vec3)) != EResult::Success ||
+            mesh->SetIndexBuffer(indices, 3, sizeof(uint32)) != EResult::Success)
+            return fail("prepare fixture mesh");
+        const auto saved = fs::path(meshName).extension() == L".json"
+            ? manager.SaveToJsonFile(mesh, originalMesh.wstring())
+            : manager.SaveToBeveFile(mesh, originalMesh.wstring());
+        if (saved != EResult::Success)
+            return fail("save fixture mesh");
+        const auto resaved = fs::path(meshName).extension() == L".json"
+            ? manager.SaveToJsonFile(mesh, originalMesh.wstring())
+            : manager.SaveToBeveFile(mesh, originalMesh.wstring());
+        if (resaved != EResult::Success)
+            return fail("overwrite ordinary resource");
+    }
+
+    const ResourceBundleReference reference{ 1, fs::path("..") / "Meshes" / meshName };
+    Archive writer;
+    if (!writer.WriteObject("Handle", reference, archive_resource::WriteBundleReference) ||
+        !writer.SaveToFile(originalDocument))
+        return fail("save bundle document");
+    fs::copy(original, copied, fs::copy_options::recursive, error);
+    if (error)
+        return fail("copy bundle directory");
+
+    if (manager.IsValid(manager.FindHandleByFilePath(originalMesh.wstring())) ||
+        manager.IsValid(manager.FindHandleByFilePath(copiedMesh.wstring())))
+        return fail("fixture unexpectedly cached");
+
+    const auto load = [&](const fs::path& document, ResourceHandle<Mesh>& handle) -> bool
+    {
+        Archive reader;
+        if (!reader.LoadFromFile(document))
+            return false;
+        auto context = MakeResourceReadContext(document);
+        if (!PlatformPath::IsSamePath(context.BundleAllowedRoot, directory))
+            return false;
+        reader.SetReadContext(&context);
+        return static_cast<bool>(archive_resource::ReadHandle(reader, "Handle", handle));
+    };
+
+    ResourceHandle<Mesh> originalHandle;
+    if (!load(originalDocument, originalHandle) || !originalHandle.IsValid() ||
+        !PlatformPath::IsSamePath(PlatformPath::ResolveUri(originalHandle->GetPath()), originalMesh))
+        return fail("cold load original mesh");
+
+    ResourceHandle<Mesh> copiedHandle;
+    if (!load(copiedDocument, copiedHandle) || !copiedHandle.IsValid() ||
+        copiedHandle.GetRawHandle() == originalHandle.GetRawHandle() ||
+        !PlatformPath::IsSamePath(PlatformPath::ResolveUri(copiedHandle->GetPath()), copiedMesh))
+        return fail("cold load copied mesh while original is cached");
+    if (originalHandle->GetVertexCount() != 3 || originalHandle->GetIndexCount() != 3 ||
+        copiedHandle->GetVertexCount() != 3 || copiedHandle->GetIndexCount() != 3 ||
+        originalHandle->GetRawStreamData(EMeshStream::Position) != copiedHandle->GetRawStreamData(EMeshStream::Position) ||
+        originalHandle->GetRawIndexData() != copiedHandle->GetRawIndexData())
+        return fail("compare loaded mesh contents");
+
+    {
+        ModelCreateDesc desc;
+        desc.Key = originalModel.wstring();
+        desc.Path = originalModel.wstring();
+        desc.Meshes.push_back(originalHandle);
+        ModelNode node;
+        node.Name = L"Tree";
+        node.MeshIndices.push_back(0);
+        desc.Nodes.push_back(std::move(node));
+        Model* model = Model::Create(&desc);
+        if (!model)
+            return fail("create fixture model");
+        struct ModelScope
+        {
+            Model* Value;
+            ~ModelScope() { Value->Free(); delete static_cast<Resource*>(Value); }
+        } modelScope{ model };
+        const auto saved = fs::path(modelName).extension() == L".json"
+            ? manager.SaveToJsonFile(model, originalModel.wstring(), original)
+            : manager.SaveToBeveFile(model, originalModel.wstring(), original);
+        if (saved != EResult::Success)
+            return fail("save model with bundle context");
+        std::ifstream beforeFile(originalModel, std::ios::binary);
+        const std::string before((std::istreambuf_iterator<char>(beforeFile)), std::istreambuf_iterator<char>());
+        if (!beforeFile.is_open() || beforeFile.bad() || before.empty())
+            return fail("read saved model");
+        beforeFile.close();
+        const auto rejected = fs::path(modelName).extension() == L".json"
+            ? manager.SaveToJsonFile(model, originalModel.wstring(), original / "Meshes")
+            : manager.SaveToBeveFile(model, originalModel.wstring(), original / "Meshes");
+        std::ifstream afterFile(originalModel, std::ios::binary);
+        const std::string after((std::istreambuf_iterator<char>(afterFile)), std::istreambuf_iterator<char>());
+        if (rejected != EResult::InvalidArgument || !afterFile.is_open() || afterFile.bad() || before != after)
+            return fail("invalid bundle root must preserve saved model");
+        afterFile.close();
+        const auto ordinarySave = fs::path(modelName).extension() == L".json"
+            ? manager.SaveToJsonFile(model, originalModel.wstring())
+            : manager.SaveToBeveFile(model, originalModel.wstring());
+        const auto explicitSave = fs::path(modelName).extension() == L".json"
+            ? manager.SaveToJsonFile(model, originalModel.wstring(), original)
+            : manager.SaveToBeveFile(model, originalModel.wstring(), original);
+        std::ifstream protectedFile(originalModel, std::ios::binary);
+        const std::string protectedBytes((std::istreambuf_iterator<char>(protectedFile)), std::istreambuf_iterator<char>());
+        if (ordinarySave != EResult::NotImplemented || explicitSave != EResult::NotImplemented ||
+            !protectedFile.is_open() || protectedFile.bad() || protectedBytes != before)
+            return fail("bundle resave must not change original model");
+        protectedFile.close();
+        Model* replacement = Model::CreateEmpty();
+        if (!replacement)
+            return fail("create replacement model");
+        ModelScope replacementScope{ replacement };
+        const auto overwrite = fs::path(modelName).extension() == L".json"
+            ? manager.SaveToJsonFile(replacement, originalModel.wstring())
+            : manager.SaveToBeveFile(replacement, originalModel.wstring());
+        const auto overwriteOtherFormat = fs::path(modelName).extension() == L".json"
+            ? manager.SaveToBeveFile(replacement, originalModel.wstring())
+            : manager.SaveToJsonFile(replacement, originalModel.wstring());
+        std::ifstream overwrittenFile(originalModel, std::ios::binary);
+        const std::string overwrittenBytes((std::istreambuf_iterator<char>(overwrittenFile)), std::istreambuf_iterator<char>());
+        if (overwrite != EResult::NotImplemented || overwriteOtherFormat != EResult::NotImplemented ||
+            !overwrittenFile.is_open() ||
+            overwrittenFile.bad() || overwrittenBytes != before)
+            return fail("another resource must not overwrite a bundle document");
+        overwrittenFile.close();
+
+        {
+            std::ofstream corrupt(saveAsModel, std::ios::binary);
+            corrupt << "not an archive";
+            if (!corrupt)
+                return fail("create unreadable target fixture");
+        }
+        const auto unreadable = fs::path(modelName).extension() == L".json"
+            ? manager.SaveToJsonFile(replacement, saveAsModel.wstring())
+            : manager.SaveToBeveFile(replacement, saveAsModel.wstring());
+        std::ifstream corruptFile(saveAsModel, std::ios::binary);
+        const std::string corruptBytes((std::istreambuf_iterator<char>(corruptFile)), std::istreambuf_iterator<char>());
+        if (unreadable != EResult::Fail || !corruptFile.is_open() ||
+            corruptFile.bad() || corruptBytes != "not an archive")
+            return fail("unreadable target must be preserved");
+        corruptFile.close();
+        if (!fs::remove(saveAsModel, error) || error)
+            return fail("remove unreadable target fixture");
+    }
+    if (!fs::copy_file(originalModel, copiedModel, error) || error)
+        return fail("copy saved model");
+    originalHandle.Reset();
+    copiedHandle.Reset();
+    ResourceManager::Destroy();
+    if (!ResourceManager::Create())
+        return fail("recreate resource manager");
+    auto& coldManager = ResourceManager::Get();
+    if (coldManager.FindHandleByFilePath(originalMesh).IsValid() ||
+        coldManager.FindHandleByFilePath(copiedMesh).IsValid())
+        return fail("model fixture unexpectedly cached");
+    const ResourceHandle<Model> originalModelHandle(coldManager.LoadFile(originalModel.wstring()));
+    const ResourceHandle<Model> copiedModelHandle(coldManager.LoadFile(copiedModel.wstring()));
+    if (!originalModelHandle.IsValid() || !copiedModelHandle.IsValid())
+        return fail("cold load saved models");
+    {
+        Archive reader;
+        auto context = MakeResourceReadContext(copiedModel);
+        reader.SetReadContext(&context);
+        Model* directModel = Model::CreateEmpty();
+        if (!directModel)
+            return fail("create direct-read model");
+        struct DirectModelScope
+        {
+            Model* Value;
+            ~DirectModelScope() { Value->Free(); delete static_cast<Resource*>(Value); }
+        } directModelScope{ directModel };
+        if (!reader.LoadFromFile(copiedModel) || !directModel->ReadArchive(reader) ||
+            !directModel->HasBundleReferences() || context.BundleReferenceEncountered)
+            return fail("direct archive read must track bundle references and restore context");
+    }
+    Archive directWriter;
+    const auto directWrite = copiedModelHandle->WriteArchive(directWriter);
+    if (directWrite || directWrite.Code != archive::ArchiveErrorCode::UnsupportedType)
+        return fail("cold-loaded bundle model must reject direct archive write");
+    const auto saveAs = fs::path(modelName).extension() == L".json"
+        ? coldManager.SaveToJsonFile(copiedModelHandle.Get(), saveAsModel.wstring())
+        : coldManager.SaveToBeveFile(copiedModelHandle.Get(), saveAsModel.wstring());
+    if (saveAs != EResult::NotImplemented || fs::exists(saveAsModel))
+        return fail("cold-loaded bundle model must reject save as");
+    const auto originalMeshes = originalModelHandle->GetMeshes();
+    const auto copiedMeshes = copiedModelHandle->GetMeshes();
+    if (originalMeshes.size() != 1 || copiedMeshes.size() != 1 ||
+        !originalMeshes[0].IsValid() || !copiedMeshes[0].IsValid() ||
+        originalMeshes[0].GetRawHandle() == copiedMeshes[0].GetRawHandle() ||
+        !originalMeshes[0].GetBundleProvenance() || !copiedMeshes[0].GetBundleProvenance() ||
+        !PlatformPath::IsSamePath(originalMeshes[0].GetBundleProvenance()->DocumentPath, originalModel) ||
+        !PlatformPath::IsSamePath(copiedMeshes[0].GetBundleProvenance()->DocumentPath, copiedModel) ||
+        !PlatformPath::IsSamePath(PlatformPath::ResolveUri(originalMeshes[0]->GetPath()), originalMesh) ||
+        !PlatformPath::IsSamePath(PlatformPath::ResolveUri(copiedMeshes[0]->GetPath()), copiedMesh))
+        return fail("saved models must load their own meshes");
+    std::vector<ModelRenderPart> copiedParts;
+    if (copiedModelHandle->BuildRenderParts(copiedParts) != EResult::Success || copiedParts.size() != 1 ||
+        copiedParts[0].MeshHandle.GetRawHandle() != copiedMeshes[0].GetRawHandle())
+        return fail("copied model render parts must use the copied mesh");
+    return true;
+}
+#endif
+
+class ArchiveContextProbe final : public Resource
+{
+public:
+    DECLARE_TYPE_ID()
+
+    ArchiveContextProbe() : Resource(EResourceType::Unknown) {}
+    static ArchiveContextProbe* CreateEmpty() { return new ArchiveContextProbe(); }
+    static ArchiveContextProbe* Create(void*) { return nullptr; }
+    void Free() override {}
+
+    archive::ArchiveResult WriteArchive(archive::IArchive& ar) const override
+    {
+        const auto* context = ar.GetWriteContext<ResourceArchiveContext>();
+        if (!context)
+            return { archive::ArchiveErrorCode::InvalidOperation, "ResourceArchiveContext" };
+        WrittenPath = context->DocumentPath;
+        return ar.Write("Value", 7);
+    }
+
+    archive::ArchiveResult ReadArchive(const archive::IArchive& ar) override
+    {
+        const auto* context = ar.GetReadContext<ResourceArchiveContext>();
+        if (!context)
+            return { archive::ArchiveErrorCode::InvalidOperation, "ResourceArchiveContext" };
+        ReadPath = context->DocumentPath;
+        int value = 0;
+        const auto result = ar.Read("Value", value);
+        if (!result)
+            return result;
+        return value == 7 ? archive::ArchiveResult{}
+            : archive::ArchiveResult{ archive::ArchiveErrorCode::InvalidValue, "Value" };
+    }
+
+    mutable std::filesystem::path WrittenPath;
+    std::filesystem::path ReadPath;
+};
+
+static bool CheckResourceArchiveContext()
+{
+    if (!ResourceManager::Create())
+        return false;
+    struct ResourceScope
+    {
+        ~ResourceScope() { ResourceManager::Destroy(); }
+    } scope;
+
+    std::error_code error;
+    AssetId id;
+    if (!AssetId::Generate(id, error))
+        return false;
+    const auto directory = std::filesystem::temp_directory_path(error) / ("BamArchiveContext-" + id.ToString());
+    if (error || !std::filesystem::create_directory(directory, error) || error)
+        return false;
+    const auto jsonPath = directory / "context.json";
+    const auto bevePath = directory / "context.bamprobe";
+    struct FilesScope
+    {
+        std::filesystem::path Json;
+        std::filesystem::path Beve;
+        std::filesystem::path Directory;
+        ~FilesScope()
+        {
+            std::error_code ignored;
+            std::filesystem::remove(Json, ignored);
+            std::filesystem::remove(Beve, ignored);
+            std::filesystem::remove(Directory, ignored);
+        }
+    } files{ jsonPath, bevePath, directory };
+
+    auto& manager = ResourceManager::Get();
+    ArchiveContextProbe source;
+    if (manager.SaveToJsonFile(&source, jsonPath.wstring()) != EResult::Success ||
+        !PlatformPath::IsSamePath(source.WrittenPath, jsonPath) ||
+        manager.SaveToBeveFile(&source, bevePath.wstring()) != EResult::Success ||
+        !PlatformPath::IsSamePath(source.WrittenPath, bevePath))
+        return false;
+
+    for (const auto& path : { jsonPath, bevePath })
+    {
+        ResourceCreateDesc desc;
+        desc.Key = path.wstring();
+        desc.Path = path.wstring();
+        const auto loaded = manager.LoadResource<ArchiveContextProbe>(&desc);
+        if (!loaded.IsValid() || !PlatformPath::IsSamePath(loaded->ReadPath, path))
+            return false;
+        loaded->ReadPath.clear();
+        if (loaded->Reload(path) != EResult::Success || !PlatformPath::IsSamePath(loaded->ReadPath, path))
+            return false;
+    }
+    return true;
+}
 
 static bool CheckManagerRecreation()
 {
@@ -949,8 +2016,463 @@ static bool CheckResourceDependencyCycles()
     return snapshot.HasKnownCycle();
 }
 
+static bool CheckFoliageModelParts()
+{
+    if (!ResourceManager::Create())
+        return false;
+    struct ManagerScope
+    {
+        ~ManagerScope() { ResourceManager::Destroy(); }
+    } scope;
+    auto& manager = ResourceManager::Get();
+    const auto makeMesh = [&](const wchar_t* key, vec3 min, vec3 max, bool skinned)
+        {
+            vec3 positions[] = { min, max };
+            uint32 skin = 1u;
+            MeshCreateDesc desc;
+            desc.Key = key;
+            desc.Path = key;
+            desc.Streams[static_cast<uint32>(EMeshStream::Position)] = { positions, 2u, sizeof(vec3) };
+            if (skinned)
+                desc.Streams[static_cast<uint32>(EMeshStream::SkinData)] = { &skin, 1u, sizeof(skin) };
+            return manager.AddResource<Mesh>(key, Mesh::Create(&desc));
+        };
+    const auto trunk = makeMesh(L"FoliageModel.Trunk", vec3(-1.f, 0.f, -1.f), vec3(1.f, 4.f, 1.f), false);
+    const auto leaves = makeMesh(L"FoliageModel.Leaves", vec3(-1.f, 0.f, -1.f), vec3(1.f, 2.f, 1.f), false);
+    const auto lod = makeMesh(L"FoliageModel.LOD", vec3(-2.f, -1.f, -3.f), vec3(2.f, 5.f, 3.f), false);
+    const auto skinned = makeMesh(L"FoliageModel.Skin", vec3(-1.f), vec3(1.f), true);
+    const auto material0 = manager.AddResource<Material>(L"FoliageModel.Material0", Material::CreateEmpty());
+    const auto material1 = manager.AddResource<Material>(L"FoliageModel.Material1", Material::CreateEmpty());
+    const auto materialOverride = manager.AddResource<Material>(L"FoliageModel.Override", Material::CreateEmpty());
+    if (!trunk || !leaves || !lod || !skinned || !material0 || !material1 || !materialOverride)
+        return false;
+
+    ModelCreateDesc desc;
+    desc.Key = L"FoliageModel.Model";
+    desc.Path = desc.Key;
+    desc.Meshes = { trunk, leaves };
+    desc.Materials = { material0, material1 };
+    desc.MeshMaterialIndices = { 1u, 0u };
+    desc.MeshLODs.resize(1);
+    desc.MeshLODs[0].LOD1Mesh = lod;
+    desc.PlacementEulerDegrees = vec3(0.f, 0.f, 90.f);
+    ModelNode root;
+    root.MeshIndices = { 0u };
+    root.LocalTransform[3][0] = 3.f;
+    ModelNode child;
+    child.ParentIndex = 0;
+    child.MeshIndices = { 1u };
+    child.LocalTransform[3][1] = 2.f;
+    desc.Nodes = { root, child };
+    const auto model = manager.AddResource<Model>(desc.Key, Model::Create(&desc));
+    if (!model)
+        return false;
+
+    std::vector<ModelRenderPart> parts;
+    BoundingBox bounds;
+    f32 radius = 0.f;
+    bool hasWpo = false;
+    if (TerrainUtility::PrepareFoliageModelParts(*model, {}, parts, bounds, radius, hasWpo) != EResult::Success ||
+        parts.size() != 2u || hasWpo || parts[0].MaterialHandle.GetRawHandle() != material1.GetRawHandle() ||
+        parts[1].MaterialHandle.GetRawHandle() != material0.GetRawHandle() || parts[0].LOD1Mesh.GetRawHandle() != lod.GetRawHandle())
+        return false;
+    TransformComponent placement;
+    if (!placement.SetEulerRotation(desc.PlacementEulerDegrees) ||
+        parts[0].ModelLocalTransform != placement.GetLocalMatrix() * root.LocalTransform ||
+        parts[1].ModelLocalTransform != placement.GetLocalMatrix() * (root.LocalTransform * child.LocalTransform))
+        return false;
+    const auto near = [](f32 a, f32 b) { return std::abs(a - b) < 0.0001f; };
+    if (!near(bounds.min.x, -5.f) || !near(bounds.min.y, 1.f) || !near(bounds.min.z, -3.f) ||
+        !near(bounds.max.x, 1.f) || !near(bounds.max.y, 5.f) || !near(bounds.max.z, 3.f) ||
+        !near(radius, std::sqrt(59.f)))
+        return false;
+
+    TerrainComponent hashTerrain;
+    hashTerrain.FoliageLayers.resize(1);
+    hashTerrain.FoliageLayers[0].ModelHandle = model;
+    const auto modelHash = [&]() { return TerrainUtility::ComputeFoliageModelStateHash(hashTerrain, {}); };
+    const uint64 originalHash = modelHash();
+    leaves->MarkPending();
+    if (modelHash() == originalHash)
+        return false;
+    leaves->MarkResident();
+    if (modelHash() != originalHash)
+        return false;
+    material0->SetDomain(EMaterialDomain::Terrain);
+    if (modelHash() == originalHash)
+        return false;
+    material0->SetDomain(EMaterialDomain::Surface);
+    material0->SetBlendMode(EBlendMode::Masked);
+    if (modelHash() == originalHash)
+        return false;
+    material0->SetBlendMode(EBlendMode::Opaque);
+    material0->SetShaderGraphPath("test-graph");
+    if (modelHash() == originalHash)
+        return false;
+    material0->SetShaderGraphPath("");
+    if (modelHash() != originalHash)
+        return false;
+    if (model->SetMaterial(0u, material1) != EResult::Success || modelHash() == originalHash ||
+        model->SetMaterial(0u, material0) != EResult::Success)
+        return false;
+    const uint64 restoredHash = modelHash();
+    model->MarkPending();
+    if (modelHash() == restoredHash)
+        return false;
+    model->MarkResident();
+    if (modelHash() != restoredHash)
+        return false;
+    const auto instanceMaterial = manager.AddResource<MaterialInstance>(L"FoliageModel.Instance", MaterialInstance::CreateEmpty());
+    if (!instanceMaterial)
+        return false;
+    instanceMaterial->SetBaseMaterial(materialOverride);
+    hashTerrain.FoliageLayers[0].MaterialHandle = instanceMaterial;
+    const uint64 instanceHash = modelHash();
+    materialOverride->MarkPending();
+    if (modelHash() == instanceHash)
+        return false;
+    materialOverride->MarkResident();
+    if (modelHash() != instanceHash)
+        return false;
+    hashTerrain.FoliageLayers[0].MaterialHandle.Reset();
+    const uint64 placementHash = TerrainUtility::ComputeFoliageConfigHash(hashTerrain);
+    const uint64 meshHash = modelHash();
+    trunk->IncreaseVersion();
+    if (modelHash() == meshHash || TerrainUtility::ComputeFoliageConfigHash(hashTerrain) != placementHash)
+        return false;
+
+    const auto billboardMaterial = manager.AddResource<Material>(L"FoliageModel.Billboard", Material::CreateEmpty());
+    if (!billboardMaterial)
+        return false;
+    billboardMaterial->SetBlendMode(EBlendMode::Masked);
+    hashTerrain.FoliageLayers[0].BillboardMaterialHandle = billboardMaterial;
+    if (TerrainUtility::ComputeFoliageModelStateHash(hashTerrain, trunk) ==
+        TerrainUtility::ComputeFoliageModelStateHash(hashTerrain, lod))
+        return false;
+    TerrainFoliageLayer layer;
+    layer.BillboardMaterialHandle = billboardMaterial;
+    layer.CullDistance = 120.f;
+    layer.FadeDistance = 10.f;
+    layer.Lod1Distance = 40.f;
+    layer.BillboardDistance = 80.f;
+    layer.LodCrossFadeDistance = 8.f;
+    mat4 mirroredWorld(1.f);
+    mirroredWorld[0][0] = -1.f;
+    std::vector<FoliagePartInstanceTarget> targets;
+    f32 drawRadius = 0.f;
+    if (TerrainUtility::BuildFoliageModelDrawSources(*model, layer, trunk, mirroredWorld, 3u, targets, drawRadius) != EResult::Success ||
+        targets.size() != 3u || drawRadius < radius || targets[0].source->lodCount != 2u || targets[1].source->lodCount != 1u ||
+        targets[0].source->meshOwners[1].GetRawHandle() != lod.GetRawHandle() ||
+        targets[0].source->materialOwners[0].GetRawHandle() != material1.GetRawHandle() ||
+        targets[1].source->materialOwners[0].GetRawHandle() != material0.GetRawHandle() ||
+        targets[2].source->materialOwners[0].GetRawHandle() != billboardMaterial.GetRawHandle() ||
+        !targets[0].source->individualPicking || !targets[1].source->individualPicking || !targets[2].source->individualPicking ||
+        !targets[0].source->mirrored || targets[0].modelLocalTransform != parts[0].ModelLocalTransform)
+        return false;
+    std::array<FoliageLodChoice, 2> partChoice{}, billboardChoice{};
+    if (SelectFoliageLods(*targets[0].source, 84.f, false, partChoice) != 1u ||
+        SelectFoliageLods(*targets[2].source, 84.f, false, billboardChoice) != 1u ||
+        !near(partChoice[0].fade, 0.5f) || !near(billboardChoice[0].fade, -0.5f) ||
+        SelectFoliageLods(*targets[0].source, 90.f, true, partChoice) != 1u ||
+        SelectFoliageLods(*targets[0].source, 90.f, true, partChoice, true) != 1u ||
+        SelectFoliageLods(*targets[2].source, 90.f, true, billboardChoice, true) != 0u)
+        return false;
+    FoliageGpuInstance instance;
+    instance.instance.worldMatrix = mirroredWorld;
+    instance.instance.pickingData.x = 2.f;
+    instance.centerRadius = vec4(0.f, 0.f, 0.f, drawRadius);
+    if (!AppendFoliagePartInstances(targets, instance) ||
+        targets[0].source->instances[0].instance.worldMatrix != mirroredWorld * parts[0].ModelLocalTransform ||
+        targets[1].source->instances[0].centerRadius != targets[2].source->instances[0].centerRadius ||
+        targets[0].source->motionIdBase == targets[1].source->motionIdBase ||
+        targets[1].source->motionIdBase == targets[2].source->motionIdBase)
+        return false;
+    layer.EnableTreeWind = true;
+    layer.UseSphericalCanopyNormals = true;
+    if (TerrainUtility::BuildFoliageModelDrawSources(*model, layer, trunk, mirroredWorld, 3u, targets, drawRadius) != EResult::Success ||
+        drawRadius != -1.f || !targets[0].source->treeSpace || !targets[1].source->treeSpace ||
+        targets[2].source->treeSpace || targets[0].source->mode[0] != -11.f ||
+        targets[0].source->treeSpace->shape != targets[1].source->treeSpace->shape ||
+        targets[1].source->treeSpace->partToModel != parts[1].ModelLocalTransform)
+        return false;
+    const mat3 normalCheck = glm::transpose(mat3(parts[1].ModelLocalTransform)) * mat3(targets[1].source->treeSpace->normalToModel);
+    if (!near(normalCheck[0][0], normalCheck[1][1]) || !near(normalCheck[1][1], normalCheck[2][2]) ||
+        !near(normalCheck[0][1], 0.f) || !near(normalCheck[1][2], 0.f))
+        return false;
+    FoliageGpuInstance treeInstance = instance;
+    treeInstance.centerRadius = vec4(12.f, 4.f, -3.f, -1.f);
+    if (!AppendFoliagePartInstances(targets, treeInstance))
+        return false;
+    std::vector<StaticDrawCommand> treeCommands;
+    for (std::size_t part = 0; part < 2; ++part)
+    {
+        FoliageDrawBatch treeBatch;
+        treeBatch.source = targets[part].source;
+        AppendFoliageCpuDraws(treeBatch, nullptr, false, treeCommands);
+    }
+    if (treeCommands.size() != 2u || treeCommands[0].foliageData != -11.f ||
+        treeCommands[0].customData != vec4(12.f, 4.f, -3.f, 0.f) ||
+        treeCommands[0].customData != treeCommands[1].customData)
+        return false;
+    const auto savedSource = targets[0].source;
+    const f32 savedDrawRadius = drawRadius;
+    ModelCreateDesc singularDesc = desc;
+    singularDesc.Key = L"FoliageModel.Singular";
+    singularDesc.Path = singularDesc.Key;
+    singularDesc.Nodes[1].LocalTransform[0][0] = 0.f;
+    const auto singularModel = manager.AddResource<Model>(singularDesc.Key, Model::Create(&singularDesc));
+    if (!singularModel || TerrainUtility::BuildFoliageModelDrawSources(*singularModel, layer, trunk, mirroredWorld, 3u, targets, drawRadius) != EResult::InvalidArgument ||
+        targets[0].source != savedSource || drawRadius != savedDrawRadius)
+        return false;
+    layer.EnableTreeWind = false;
+    layer.UseSphericalCanopyNormals = false;
+    layer.BillboardDistance = 115.f;
+    if (TerrainUtility::BuildFoliageModelDrawSources(*model, layer, trunk, mirroredWorld, 3u, targets, drawRadius) != EResult::InvalidArgument ||
+        targets[0].source != savedSource || drawRadius != savedDrawRadius)
+        return false;
+    layer.BillboardDistance = 80.f;
+    ModelCreateDesc mirroredDesc = desc;
+    mirroredDesc.Key = L"FoliageModel.Mirrored";
+    mirroredDesc.Path = mirroredDesc.Key;
+    mirroredDesc.Nodes[1].LocalTransform[0][0] = -2.f;
+    mirroredDesc.Nodes[1].LocalTransform[1][1] = 3.f;
+    mirroredDesc.Nodes[1].LocalTransform[2][2] = 0.5f;
+    const auto mirroredModel = manager.AddResource<Model>(mirroredDesc.Key, Model::Create(&mirroredDesc));
+    std::vector<FoliagePartInstanceTarget> mirroredTargets;
+    f32 mirroredRadius = 0.f;
+    layer.UseSphericalCanopyNormals = true;
+    if (!mirroredModel ||
+        TerrainUtility::BuildFoliageModelDrawSources(*mirroredModel, layer, trunk, mirroredWorld, 3u, mirroredTargets, mirroredRadius) != EResult::Success ||
+        !mirroredTargets[0].source->mirrored || mirroredTargets[1].source->mirrored ||
+        !mirroredTargets[1].source->treeSpace || mirroredTargets[1].source->mode[0] != -10.f)
+        return false;
+    const mat3 mirroredNormalCheck = glm::transpose(mat3(mirroredTargets[1].modelLocalTransform)) *
+        mat3(mirroredTargets[1].source->treeSpace->normalToModel);
+    if (!near(mirroredNormalCheck[0][0], mirroredNormalCheck[1][1]) ||
+        !near(mirroredNormalCheck[1][1], mirroredNormalCheck[2][2]) || !near(mirroredNormalCheck[0][1], 0.f))
+        return false;
+    layer.UseSphericalCanopyNormals = false;
+    if (TerrainUtility::BuildFoliageModelDrawSources(*model, layer, trunk, mirroredWorld, FoliageMaxExactInstanceCount + 1u,
+        targets, drawRadius) != EResult::Success || targets[0].source->motionInstanceCount != 0u ||
+        targets[1].source->motionInstanceCount != 0u || targets[2].source->motionInstanceCount != 0u)
+        return false;
+
+    material0->SetShaderGraphPath("test-graph");
+    if (TerrainUtility::PrepareFoliageModelParts(*model, {}, parts, bounds, radius, hasWpo) != EResult::Success || !hasWpo)
+        return false;
+    if (TerrainUtility::BuildFoliageModelDrawSources(*model, layer, trunk, mirroredWorld, 3u, targets, drawRadius) != EResult::Success ||
+        drawRadius != -1.f)
+        return false;
+    if (!AppendFoliagePartInstances(targets, instance))
+        return false;
+    FoliageDrawBatch batch;
+    batch.source = targets[0].source;
+    batch.tile = { 1u, 2u, 0u };
+    const std::weak_ptr<FoliageDrawSource> sourceLifetime = batch.source;
+    std::vector<StaticDrawCommand> commands;
+    const vec3 eye(84.f, 0.f, 0.f);
+    AppendFoliageCpuDraws(batch, &eye, false, commands);
+    if (commands.size() != 1u || commands[0].objectId.subId != batch.source->motionIdBase + 2u * FoliageMotionLodSlots + 1u)
+        return false;
+    std::vector<StaticDrawCommand> depthCommands;
+    const vec3 depthEye(90.f, 0.f, 0.f);
+    AppendFoliageCpuDraws(batch, &depthEye, true, depthCommands, false);
+    if (depthCommands.size() != 1u)
+        return false;
+    depthCommands.clear();
+    batch.source.reset();
+    targets.clear();
+    if (sourceLifetime.expired())
+        return false;
+    commands.clear();
+    if (!sourceLifetime.expired())
+        return false;
+    if (TerrainUtility::PrepareFoliageModelParts(*model, materialOverride, parts, bounds, radius, hasWpo) != EResult::Success ||
+        hasWpo || parts[0].MaterialHandle.GetRawHandle() != materialOverride.GetRawHandle() ||
+        parts[1].MaterialHandle.GetRawHandle() != materialOverride.GetRawHandle())
+        return false;
+
+    const BoundingBox savedBounds = bounds;
+    const f32 savedRadius = radius;
+    const auto unchanged = [&]()
+        {
+            return parts.size() == 2u && parts[0].MaterialHandle.GetRawHandle() == materialOverride.GetRawHandle() &&
+                bounds.min == savedBounds.min && bounds.max == savedBounds.max && radius == savedRadius && !hasWpo;
+        };
+    desc.Key = L"FoliageModel.NoMapping";
+    desc.Path = desc.Key;
+    desc.MeshMaterialIndices.clear();
+    const auto noMapping = manager.AddResource<Model>(desc.Key, Model::Create(&desc));
+    if (!noMapping || TerrainUtility::PrepareFoliageModelParts(*noMapping, {}, parts, bounds, radius, hasWpo) != EResult::Fail || !unchanged() ||
+        TerrainUtility::PrepareFoliageModelParts(*noMapping, materialOverride, parts, bounds, radius, hasWpo) != EResult::Success)
+        return false;
+    desc.Key = L"FoliageModel.Skinned";
+    desc.Path = desc.Key;
+    desc.Meshes[1] = skinned;
+    const auto skinnedModel = manager.AddResource<Model>(desc.Key, Model::Create(&desc));
+    if (!skinnedModel ||
+        TerrainUtility::PrepareFoliageModelParts(*skinnedModel, materialOverride, parts, bounds, radius, hasWpo) != EResult::NotImplemented || !unchanged())
+        return false;
+    desc.Key = L"FoliageModel.SkinnedLOD";
+    desc.Path = desc.Key;
+    desc.Meshes[1] = leaves;
+    desc.MeshLODs[0].LOD1Mesh = skinned;
+    const auto skinnedLodModel = manager.AddResource<Model>(desc.Key, Model::Create(&desc));
+    if (!skinnedLodModel ||
+        TerrainUtility::PrepareFoliageModelParts(*skinnedLodModel, materialOverride, parts, bounds, radius, hasWpo) != EResult::NotImplemented || !unchanged())
+        return false;
+    desc.Key = L"FoliageModel.InvalidPlacement";
+    desc.Path = desc.Key;
+    desc.MeshLODs[0].LOD1Mesh = lod;
+    desc.PlacementEulerDegrees.x = std::numeric_limits<f32>::quiet_NaN();
+    const auto invalidPlacement = manager.AddResource<Model>(desc.Key, Model::Create(&desc));
+    if (!invalidPlacement ||
+        TerrainUtility::PrepareFoliageModelParts(*invalidPlacement, materialOverride, parts, bounds, radius, hasWpo) != EResult::InvalidArgument || !unchanged())
+        return false;
+    leaves->MarkPending();
+    if (TerrainUtility::PrepareFoliageModelParts(*model, materialOverride, parts, bounds, radius, hasWpo) != EResult::Fail || !unchanged())
+        return false;
+    materialOverride->MarkPending();
+    return TerrainUtility::PrepareFoliageModelParts(*model, materialOverride, parts, bounds, radius, hasWpo) == EResult::Fail && unchanged();
+}
+
+static bool CheckModelRenderParts()
+{
+    if (!ResourceManager::Create())
+        return false;
+    struct ManagerScope
+    {
+        ~ManagerScope() { ResourceManager::Destroy(); }
+    } scope;
+    auto& manager = ResourceManager::Get();
+    const auto mesh0 = manager.AddResource<Mesh>(L"RenderParts.Mesh0", Mesh::CreateEmpty());
+    const auto mesh1 = manager.AddResource<Mesh>(L"RenderParts.Mesh1", Mesh::CreateEmpty());
+    const auto lod1 = manager.AddResource<Mesh>(L"RenderParts.LOD1", Mesh::CreateEmpty());
+    const auto lod2 = manager.AddResource<Mesh>(L"RenderParts.LOD2", Mesh::CreateEmpty());
+    const auto material0 = manager.AddResource<Material>(L"RenderParts.Material0", Material::CreateEmpty());
+    const auto material1 = manager.AddResource<Material>(L"RenderParts.Material1", Material::CreateEmpty());
+    const auto replacement = manager.AddResource<Material>(L"RenderParts.Replacement", Material::CreateEmpty());
+    const auto skeleton = manager.AddResource<Skeleton>(L"RenderParts.Skeleton", Skeleton::CreateEmpty());
+    if (!mesh0 || !mesh1 || !lod1 || !lod2 || !material0 || !material1 || !replacement || !skeleton)
+        return false;
+
+    ModelCreateDesc desc;
+    desc.Key = L"RenderParts.Model";
+    desc.Path = desc.Key;
+    desc.Meshes = { mesh0, mesh1 };
+    desc.Materials = { material0, material1 };
+    desc.MeshMaterialIndices = { 1, 0 };
+    desc.MeshLODs.resize(1);
+    desc.MeshLODs[0].LOD1Mesh = lod1;
+    desc.MeshLODs[0].LOD2Mesh = lod2;
+    ModelNode root;
+    root.MeshIndices = { 0, 1 };
+    root.LocalTransform[0][0] = 2.f;
+    root.LocalTransform[1][0] = 0.5f;
+    root.LocalTransform[3][0] = 10.f;
+    ModelNode child;
+    child.ParentIndex = 0;
+    child.MeshIndices = { 0 };
+    child.LocalTransform[3][0] = 3.f;
+    desc.Nodes = { root, child };
+    const auto model = manager.AddResource<Model>(desc.Key, Model::Create(&desc));
+    if (!model)
+        return false;
+
+    std::vector<ModelRenderPart> parts;
+    if (model->BuildRenderParts(parts) != EResult::Success || parts.size() != 3 ||
+        parts[0].NodeIndex != 0 || parts[0].MeshIndex != 0 || parts[1].MeshIndex != 1 ||
+        parts[2].NodeIndex != 1 || parts[2].MeshIndex != 0 ||
+        parts[0].MaterialHandle.GetRawHandle() != material1.GetRawHandle() ||
+        parts[1].MaterialHandle.GetRawHandle() != material0.GetRawHandle() ||
+        parts[0].LOD1Mesh.GetRawHandle() != lod1.GetRawHandle() ||
+        parts[0].LOD2Mesh.GetRawHandle() != lod2.GetRawHandle() ||
+        parts[1].LOD1Mesh || parts[1].LOD2Mesh ||
+        parts[0].ModelLocalTransform[3][0] != 10.f || parts[2].ModelLocalTransform[3][0] != 16.f ||
+        parts[2].ModelLocalTransform[1][0] != 0.5f)
+        return false;
+    if (model->SetMaterial(1, replacement) != EResult::Success ||
+        model->BuildRenderParts(parts) != EResult::Success ||
+        parts[0].MaterialHandle.GetRawHandle() != replacement.GetRawHandle() ||
+        parts[2].MaterialHandle.GetRawHandle() != replacement.GetRawHandle())
+        return false;
+
+    ModelCreateDesc noMapping = desc;
+    noMapping.Key = L"RenderParts.NoMapping";
+    noMapping.Path = noMapping.Key;
+    noMapping.MeshMaterialIndices.clear();
+    const auto legacy = manager.AddResource<Model>(noMapping.Key, Model::Create(&noMapping));
+    std::vector<ModelRenderPart> legacyParts;
+    if (!legacy || legacy->BuildRenderParts(legacyParts) != EResult::Success ||
+        legacyParts.size() != 3 || legacyParts[0].MaterialHandle || legacyParts[1].MaterialHandle)
+        return false;
+
+    desc.Key = L"RenderParts.Skinned";
+    desc.Path = desc.Key;
+    desc.Skeleton = skeleton;
+    const auto skinned = manager.AddResource<Model>(desc.Key, Model::Create(&desc));
+    if (!skinned || skinned->BuildRenderParts(parts) != EResult::NotImplemented ||
+        parts.size() != 3 || parts[0].MaterialHandle.GetRawHandle() != replacement.GetRawHandle())
+        return false;
+    desc.Key = L"RenderParts.Overflow";
+    desc.Path = desc.Key;
+    desc.Skeleton.Reset();
+    desc.Nodes[1].LocalTransform[0][0] = (std::numeric_limits<float>::max)();
+    const auto overflow = manager.AddResource<Model>(desc.Key, Model::Create(&desc));
+    if (!overflow || overflow->BuildRenderParts(parts) != EResult::InvalidArgument ||
+        parts.size() != 3 || parts[0].MaterialHandle.GetRawHandle() != replacement.GetRawHandle())
+        return false;
+    model->MarkPending();
+    return model->BuildRenderParts(parts) == EResult::Fail && parts.size() == 3;
+}
+
 int main()
 {
+    if (!CheckFoliageModelParts())
+    {
+        std::fprintf(stderr, "[FAIL] Foliage model parts\n");
+        return 1;
+    }
+
+    if (!CheckModelRenderParts())
+    {
+        std::fprintf(stderr, "[FAIL] Model render parts\n");
+        return 1;
+    }
+
+    if (!CheckBundleReferenceArchive<archive::JsonArchive>() ||
+        !CheckBundleReferenceArchive<archive::BeveArchive>() || !CheckBundleReferencePreloadRejection())
+    {
+        std::fprintf(stderr, "[FAIL] Resource bundle reference archive\n");
+        return 1;
+    }
+
+    if (!CheckResourceBundlePaths())
+    {
+        std::fprintf(stderr, "[FAIL] Resource bundle lexical paths\n");
+        return 1;
+    }
+
+#if defined(_WIN32)
+    if (!CheckResourceBundleFileGuard())
+    {
+        std::fprintf(stderr, "[FAIL] Resource bundle file guard\n");
+        return 1;
+    }
+    if (!CheckColdBundleCopy<archive::JsonArchive>(L"model.json", L"tree.bammesh.json") ||
+        !CheckColdBundleCopy<archive::BeveArchive>(L"model.beve", L"tree.bammesh"))
+    {
+        std::fprintf(stderr, "[FAIL] Resource bundle cold copy\n");
+        return 1;
+    }
+#endif
+
+    if (!CheckResourceArchiveContext())
+    {
+        std::fprintf(stderr, "[FAIL] Resource archive document context\n");
+        return 1;
+    }
+
     if (!CheckManagerRecreation())
     {
         std::fprintf(stderr,

@@ -402,6 +402,8 @@ archive::ArchiveResult ActionTimelineAsset::ReadArchive(const archive::IArchive&
 	swap(m_CameraCutTracks, candidate.m_CameraCutTracks);
 	swap(m_CameraSplineTracks, candidate.m_CameraSplineTracks);
 	swap(m_AssetPathReferences, candidate.m_AssetPathReferences);
+	if (candidate.HasBundleReferences())
+		MarkBundleReferences();
 	return {};
 }
 

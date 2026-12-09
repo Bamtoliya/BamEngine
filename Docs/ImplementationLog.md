@@ -2,6 +2,16 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-09] 모델 Foliage와 외부 에셋 묶음 기반 진행 중
+
+- **범위·상태:** [ModelAndFoliageMeshPlan.md](ModelAndFoliageMeshPlan.md). M1·M2 코드를 작성했지만 완료 판정 전이다. M3는 검토 단계다.
+- **모델과 Foliage:** `Model::BuildRenderParts`에서 파트별 메시·머티리얼·LOD·계층 행렬을 파생하고, Foliage 레이어의 모델 선택·파트 드로우·공통 경계·빌보드·바람 및 수관 좌표를 연결했다. GPU ID 피킹은 같은 나무의 파트와 빌보드를 하나의 읽기 전용 임시 선택으로 다룬다. 재생성 시 선택은 해제되고 광선 피킹에는 개별 선택이 없다.
+- **묶음 기반:** 중첩 Archive 읽기 컨텍스트, 버전 1 상대 `BundleReference`, 묶음 경로·Windows 파일 보호, 명시적 묶음 쓰기와 디스크 읽기·선로드를 추가했다. 빌드 의존성 수집과 이동 영향 검사를 연결하고 미지원 BamPak 경로는 차단한다.
+- **재저장 제한:** 핸들별 원본 문서·경로 출처와 같은 문서의 명시적 보존 직렬화 기반을 작성했지만 안전한 파일 재저장에는 연결하지 않았다. 묶음 참조 리소스의 저장·Save As는 차단된다. 묶음 머티리얼의 스냅샷·Undo/Redo·변경 버리기도 미지원이므로 편집을 피해야 한다.
+- **남은 작업:** 대상 검사와 파일 교체·이동·팩 게시 사이의 경쟁 및 실패 복구, 다른 문서 복사·raw 핸들 재구성·이력의 출처 정책, 임포터의 묶음 생성·외부 텍스처·원본 동반 파일·재임포트가 남았다. 구형 절대 경로가 남은 SampleTree는 자동 복구되지 않는다. 묶음 루트 깊이는 경계를 인증하지 않으며 비마운트 외부 경로와 BamPak 읽기는 제한된다.
+- **실제 검증:** 초기 Archive 읽기 컨텍스트·묶음 경로 및 일부 냉간 로드 단계는 사용자가 빌드·테스트 통과를 보고했다. 심볼릭 링크는 권한 부족으로 미검증이며 접합점 대체 경로를 확인했다.
+- **미검증:** 이후 누적 변경의 빌드·CTest·셰이더 컴파일·에디터 GPU/UI·Client 실환경과 성능은 아직 확인하지 않았다. `ResourceHandleCheck`, `ResourcePreloaderCheck`, `AssetReferenceCheck`, `TerrainDataCheck`, `SceneArchiveCheck`, `HierarchyEditorCheck`, `ReflectionInspectorCheck`, `ShaderGraphCheck`에 추가한 사례는 실행 전이다.
+
 ### [2026-12-09] 환경광 경로 표시, 하늘 복사 배율 속성, 하늘 세기 분리 옵션, 선택형 톤매퍼(GraphicsQualityImprovementPlan P2-1, P2-2 일부)
 
 앞선 같은 날짜 항목("하늘 이중 톤매핑 제거")의 진단에서 이어진 개선이다. 코드 작성자는 빌드·셰이더 컴파일·실행을 하지 않았고, 아래 변경은 모두 컴파일 확인 전이다.

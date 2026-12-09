@@ -1516,6 +1516,7 @@ void TerrainEditor::Draw()
 				tabTooltip("Terrain.Tool.Foliage");
 
 				EditorUI::TextWrappedDisabled(LOCAL_CSTR("TerrainEditor.FoliageCardHint"));
+				EditorUI::TextWrappedDisabled(LOCAL_CSTR("TerrainEditor.FoliageModelHint"));
 				auto& foliageTarget = landscapeComp ? landscapeComp->FoliageLayers : terrainComp->FoliageLayers;
 				for (std::size_t fi = 0; fi < foliageTarget.size(); ++fi)
 				{

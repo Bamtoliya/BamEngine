@@ -3,6 +3,7 @@
 #include "PlatformPath.h"
 #include "ReflectionRegistry.h"
 #include "ResourceManager.h"
+#include "ResourceBundleReferenceArchive.h"
 #include "ResourcePreloader.h"
 #include "ResourceStreamer.h"
 #include "ResourceUpload.h"
@@ -135,6 +136,60 @@ int main()
     Expect(texture.IsValid() && texture->GetCachedHeader().width == 2 && texture->GetCachedHeader().mipLevels == 2, "material textures must be prepared with mips");
     Expect(!manager.FindHandleByKey(L"Project://Broken.bammesh").IsValid(), "broken files must be left to the regular load");
 
+#if defined(_WIN32)
+    // 묶음 텍스처는 문서 위치를 기준으로 읽고 경계 이탈은 선로드하지 않는다.
+    {
+        std::error_code error;
+        for (const auto* name : { L"BundleA", L"BundleB" })
+        {
+            std::filesystem::create_directories(root / name / "Materials", error);
+            if (error) { Expect(false, "bundle material directory must be created"); break; }
+            std::filesystem::create_directories(root / name / "Textures", error);
+            if (error) { Expect(false, "bundle texture directory must be created"); break; }
+            WriteBitmap(root / name / "Textures" / "Leaf.bmp");
+            WriteText(root / name / "Materials" / "Leaf.bammatinst.json",
+                R"({"m_TextureBindings":[{"slot":0,"texture":{"Null":false,"BundleReference":{"Version":1,"RootDepth":1,"RelativePath":"../Textures/Leaf.bmp"}}}]})");
+        }
+        std::filesystem::create_directories(root / "BundleC" / "Materials", error);
+        std::filesystem::create_directories(root / "BundleC" / "Textures", error);
+        Expect(!error, "binary bundle directories must be created");
+        WriteBitmap(root / "BundleC" / "Textures" / "Leaf.bmp");
+        archive::BeveArchive binaryMaterial;
+        const auto written = binaryMaterial.WriteObjectArray("m_TextureBindings", 1,
+            [](archive::IArchive& binding, std::size_t) -> archive::ArchiveResult
+            {
+                auto result = binding.Write("slot", uint32{ 0 });
+                const ResourceBundleReference reference{ 1, "../Textures/Leaf.bmp" };
+                if (result) result = binding.WriteObject("texture", reference, archive_resource::WriteBundleReference);
+                return result;
+            });
+        Expect(written && binaryMaterial.SaveToFile(root / "BundleC" / "Materials" / "Leaf.bammatinst"),
+            "binary bundle material must be saved");
+        std::filesystem::create_directories(root / "BundleBad", error);
+        Expect(!error, "invalid bundle directory must be created");
+        WriteBitmap(root / "OutsideBundle.bmp");
+        WriteText(root / "BundleBad" / "Bad.bammatinst.json",
+            R"({"m_TextureBindings":[{"slot":0,"texture":{"Null":false,"BundleReference":{"Version":1,"RootDepth":0,"RelativePath":"../OutsideBundle.bmp"}}}]})");
+        const std::vector<ResourceReference> bundles{
+            Reference(L"Project://BundleA/Materials/Leaf.bammatinst.json"),
+            Reference(L"Project://BundleB/Materials/Leaf.bammatinst.json"),
+            Reference(L"Project://BundleC/Materials/Leaf.bammatinst"),
+            Reference(L"Project://BundleBad/Bad.bammatinst.json")
+        };
+        ResourcePreloader preloader;
+        preloader.Start(bundles);
+        Finish(preloader);
+        const auto first = manager.GetResourceHandle<Texture>(L"Project://BundleA/Textures/Leaf.bmp");
+        const auto second = manager.GetResourceHandle<Texture>(L"Project://BundleB/Textures/Leaf.bmp");
+        const auto third = manager.GetResourceHandle<Texture>(L"Project://BundleC/Textures/Leaf.bmp");
+        Expect(first.IsValid() && second.IsValid() && third.IsValid() &&
+            first.GetRawHandle() != second.GetRawHandle() && preloader.GetStats().TextureCount == 3,
+            "JSON and binary bundle materials must preload their own textures");
+        Expect(!manager.FindHandleByKey(L"Project://OutsideBundle.bmp").IsValid(),
+            "an escaping bundle texture must not be preloaded");
+    }
+#endif
+
     // 같은 참조를 다시 읽으면 새로 만들지 않는다.
     {
         ResourcePreloader preloader;
@@ -221,6 +276,23 @@ int main()
         streamed.push_back(Reference(L"Project://" + std::wstring(name) + L".bammesh"));
     streamed.push_back(Reference(L"Project://Stream.bammatinst.json"));
     if (!ResourceStreamer::Create()) return 1;
+#if defined(_WIN32)
+    {
+        std::error_code error;
+        std::filesystem::create_directories(root / "BundleStream", error);
+        Expect(!error, "stream bundle directory must be created");
+        WriteBitmap(root / "BundleStream" / "Leaf.bmp", 256);
+        WriteText(root / "BundleStream" / "Leaf.bammatinst.json",
+            R"({"m_TextureBindings":[{"slot":0,"texture":{"Null":false,"BundleReference":{"Version":1,"RootDepth":0,"RelativePath":"Leaf.bmp"}}}]})");
+        const std::vector<ResourceReference> bundle{ Reference(L"Project://BundleStream/Leaf.bammatinst.json") };
+        ResourcePreloader preloader;
+        preloader.Start(bundle);
+        Finish(preloader);
+        const auto leaf = manager.GetResourceHandle<Texture>(L"Project://BundleStream/Leaf.bmp");
+        Expect(leaf.IsValid() && leaf->IsResident() && preloader.GetStats().PlaceholderCount == 0,
+            "bundle textures must be read while guarded, not deferred");
+    }
+#endif
     {
         auto& streamer = ResourceStreamer::Get();
         ResourcePreloader preloader;

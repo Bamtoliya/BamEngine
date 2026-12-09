@@ -7,6 +7,9 @@
 #include "InputManager.h"
 #include "EntityClipboard.h"
 #include "PrefabModeManager.h"
+#include "SelectionManager.h"
+#include "TerrainComponent.h"
+#include "TerrainUtility.h"
 #include <archive/JsonArchive.h>
 #include <imgui.h>
 #include <iostream>
@@ -47,6 +50,62 @@ namespace
             for (int r = 0; r < 4; ++r)
                 if (!std::isfinite(a[c][r]) || !std::isfinite(b[c][r]) ||
                     std::abs(a[c][r] - b[c][r]) > 0.001f) return false;
+        return true;
+    }
+    bool CheckFoliageSelection()
+    {
+        ScenePtr scene(Engine::Scene::Create());
+        scene->SetActive(true);
+        auto& entity = Add(*scene);
+        auto& world = scene->GetRegistry();
+        const auto handle = entity.GetEntityHandle();
+        world.emplace<Engine::FlagComponent>(handle);
+        auto& terrain = world.emplace<Engine::TerrainComponent>(handle);
+        terrain.FoliageLayers.resize(1);
+        terrain.FoliageInstances.resize(2);
+        terrain.FoliageGeneration = 11u;
+        terrain.IsFoliageDirty = false;
+        terrain.FoliageConfigHash = Engine::TerrainUtility::ComputeFoliageConfigHash(terrain);
+
+        Editor::SelectionManager selection;
+        selection.SetSelectedEntity(&entity);
+        if (!selection.SelectFoliage(&entity, 0u, 11u, false) || !selection.GetSelectedEntities().empty() ||
+            !selection.SelectFoliage(&entity, 1u, 11u, true) || !selection.SelectFoliage(&entity, 0u, 11u, true) ||
+            selection.GetSelectedFoliage().size() != 2u)
+            return Fail("Foliage selection must replace entities and add distinct instances without toggling.");
+        if (selection.SelectFoliage(&entity, 2u, 11u, false) || selection.SelectFoliage(&entity, 0u, 12u, false) ||
+            selection.GetSelectedFoliage().size() != 2u)
+            return Fail("Invalid or stale Foliage picks must not change the existing selection.");
+        selection.SetPrimarySelectionLock(true);
+        if (selection.SelectFoliage(&entity, 0u, 11u, false) || selection.GetSelectedFoliage().size() != 2u)
+            return Fail("Selection lock must block Foliage changes.");
+        selection.SetPrimarySelectionLock(false);
+        terrain.IsFoliageDirty = true;
+        if (!selection.GetSelectedFoliage().empty())
+            return Fail("Dirty Foliage must invalidate temporary selection.");
+        terrain.IsFoliageDirty = false;
+        if (!selection.SelectFoliage(&entity, 0u, 11u, false)) return Fail("Foliage reselection failed.");
+        ++terrain.FoliageGeneration;
+        if (!selection.GetSelectedFoliage().empty())
+            return Fail("Regenerated Foliage must invalidate the previous generation.");
+        if (!selection.SelectFoliage(&entity, 0u, 12u, false)) return Fail("New Foliage generation was not selectable.");
+        terrain.FoliageLayers[0].Density += 1.0f;
+        if (!selection.GetSelectedFoliage().empty())
+            return Fail("Changed Foliage configuration must invalidate selection before regeneration.");
+        terrain.FoliageConfigHash = Engine::TerrainUtility::ComputeFoliageConfigHash(terrain);
+        if (!selection.SelectFoliage(&entity, 0u, 12u, false)) return Fail("Valid Foliage configuration was not selectable.");
+        selection.SetSelectedEntity(&entity);
+        if (!selection.GetSelectedFoliage().empty() || selection.GetPrimarySelectedEntity() != &entity)
+            return Fail("Entity selection must clear temporary Foliage selection.");
+        if (!selection.SelectFoliage(&entity, 0u, 12u, false)) return Fail("Foliage reselection failed.");
+        world.get<Engine::FlagComponent>(handle).SetVisible(false);
+        if (!selection.GetSelectedFoliage().empty())
+            return Fail("Hiding terrain must invalidate its Foliage selection.");
+        world.get<Engine::FlagComponent>(handle).SetVisible(true);
+        if (!selection.SelectFoliage(&entity, 0u, 12u, false)) return Fail("Visible Foliage reselection failed.");
+        world.remove<Engine::TerrainComponent>(handle);
+        if (!selection.GetSelectedFoliage().empty())
+            return Fail("Removing terrain must invalidate its Foliage selection.");
         return true;
     }
     bool CheckNameCache()
@@ -523,7 +582,7 @@ int main()
     if (!Engine::LocalizationManager::Create() || !Engine::ReflectionRegistry::Create() ||
         !Engine::InputManager::Create()) return 1;
     const bool passed = CheckMoves() && CheckGroupMoves() && CheckInvalidAndDepth() && CheckSiblingOrder() && CheckTree() &&
-        CheckNameCache() && CheckTreeInput();
+        CheckNameCache() && CheckTreeInput() && CheckFoliageSelection();
     Engine::ReflectionRegistry::Destroy();
     Engine::LocalizationManager::Destroy();
     Engine::InputManager::Destroy();

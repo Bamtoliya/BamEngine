@@ -1,5 +1,6 @@
 ﻿#pragma once
 #include <string>
+#include <string_view>
 #include <vector>
 #include <filesystem>
 #include <span>
@@ -7,6 +8,8 @@
 #include "Engine_API.h"
 #include "PlatformPath.h"
 #include "AssetIdResolver.h"
+
+namespace Engine { class PakReader; }
 
 namespace Editor
 {
@@ -198,6 +201,20 @@ namespace Editor
 
     enum class EAssetReferenceWriteResult { Success, Failed, RollbackFailed };
 
+    enum class EBundleDocumentProbe
+    {
+        NotApplicable,
+        NoBundleReference,
+        HasBundleReference,
+        Unreadable
+    };
+
+    struct BundlePakProbeResult
+    {
+        EBundleDocumentProbe Result = EBundleDocumentProbe::NoBundleReference;
+        std::string Uri;
+    };
+
     class AssetReferenceValidator
     {
     public:
@@ -205,9 +222,14 @@ namespace Editor
         static std::vector<AssetReferenceIssue> ValidateFile(const std::filesystem::path& filePath);
 
         static std::vector<AssetReferenceIssue> ValidateBuildScene(const std::filesystem::path& scenePath,
-            std::vector<std::filesystem::path>* referencedFiles = nullptr);
+            std::vector<std::filesystem::path>* referencedFiles = nullptr, bool* hasBundleReferences = nullptr);
         static std::vector<AssetReferenceIssue> ValidateBuildAsset(const std::filesystem::path& assetPath,
-            std::vector<std::filesystem::path>* referencedFiles = nullptr);
+            std::vector<std::filesystem::path>* referencedFiles = nullptr, bool* hasBundleReferences = nullptr);
+        // Inspect staged document contents without resolving paths or loading resources.
+        static EBundleDocumentProbe ProbeBundleDocument(const std::filesystem::path& path);
+        static EBundleDocumentProbe ProbeBundleDocumentContents(const std::filesystem::path& path, std::string_view bytes);
+        static bool IsBundleDocumentPath(const std::filesystem::path& path);
+        static BundlePakProbeResult ProbeBundlePak(const Engine::PakReader& reader);
 
         // 파일 존재 여부와 별개로 참조 검사에서 읽을 확장자인지 확인한다.
         static bool IsReferenceDocumentPath(const std::filesystem::path& path);
@@ -255,6 +277,8 @@ namespace Editor
         static std::vector<AssetReferenceIssue> ValidateAllResources();
         static AssetReferenceImpact AnalyzeDeletion(const std::vector<std::filesystem::path>& targets);
         static AssetReferenceImpact AnalyzeMove(const std::vector<std::filesystem::path>& targets);
+        // Read-only analysis of supported project document formats; it does not authorize or perform a move.
+        static AssetReferenceImpact AnalyzeBundleMove(const std::vector<AssetPathMove>& moves);
 
         // Prepare without writing. Reject incomplete scans and edits outside the project asset root.
         static bool PrepareMoveReferences(const std::vector<AssetPathMove>& moves, std::vector<AssetReferenceEdit>& edits,
@@ -275,7 +299,7 @@ namespace Editor
 
     private:
         static std::vector<AssetReferenceIssue> ValidateBuildRoot(const std::filesystem::path& rootPath,
-            bool isScene, std::vector<std::filesystem::path>* referencedFiles);
+            bool isScene, std::vector<std::filesystem::path>* referencedFiles, bool* hasBundleReferences);
         static bool ApplyReferenceRepairs(const std::vector<AssetReferenceEdit>& edits);
     };
 }

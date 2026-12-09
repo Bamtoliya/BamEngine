@@ -5,6 +5,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <map>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -13,6 +14,85 @@ namespace archive_tests
 {
     namespace
     {
+        struct ContextItem
+        {
+            std::int32_t Value = 0;
+        };
+
+        template<typename Archive>
+        bool CheckReadContextPropagation()
+        {
+            using Code = archive::ArchiveErrorCode;
+            const auto writeItem = [](archive::IArchive& object, const ContextItem& item)
+                { return object.Write("Value", item.Value); };
+            const std::vector<ContextItem> items{ { 7 } };
+            const std::map<std::int32_t, ContextItem> map{ { 1, { 8 } } };
+            Archive writer;
+            if (!writer.WriteObject("Object", ContextItem{ 3 }, writeItem) ||
+                !writer.WriteObjectArray("Items", items, writeItem) ||
+                !writer.WriteObjectMap("Map", map, writeItem) ||
+                !writer.WriteArrayElements("Values", 1, [](archive::IArchive& entry, std::string_view key, std::size_t)
+                    {
+                        return entry.WriteObject(key, ContextItem{ 9 },
+                            [](archive::IArchive& object, const ContextItem& item)
+                                { return object.Write("Value", item.Value); });
+                    }))
+                return false;
+
+            std::string document;
+            Archive reader;
+            if (!writer.Encode(document) || !reader.Decode(document))
+                return false;
+
+            int context = 1;
+            int childContext = 2;
+            reader.SetReadContext(&context);
+            const auto readItem = [&context](archive::IArchive& object, ContextItem& item) -> archive::ArchiveResult
+                {
+                    if (object.GetReadContext<int>() != &context)
+                        return { Code::InvalidOperation, "Context" };
+                    return object.Read("Value", item.Value);
+                };
+            ContextItem object;
+            std::vector<ContextItem> restoredItems;
+            std::map<std::int32_t, ContextItem> restoredMap;
+            if (!reader.ReadObject("Object", object, readItem) || object.Value != 3 ||
+                !reader.ReadObjectArray("Items", restoredItems, readItem) ||
+                restoredItems.size() != 1 || restoredItems[0].Value != 7 ||
+                !reader.ReadObjectMap("Map", restoredMap, readItem) || restoredMap.size() != 1 ||
+                restoredMap.begin()->first != 1 || restoredMap.begin()->second.Value != 8)
+                return false;
+
+            std::size_t calls = 0;
+            if (!reader.ReadObjectArray("Items", [&](archive::IArchive& entry, std::size_t) -> archive::ArchiveResult
+                {
+                    ++calls;
+                    return entry.GetReadContext<int>() == &context
+                        ? archive::ArchiveResult{} : archive::ArchiveResult{ Code::InvalidOperation, "Context" };
+                }) || calls != 1)
+                return false;
+
+            const auto nested = reader.ReadArrayElements("Values",
+                [&](archive::IArchive& entry, std::string_view key, std::size_t) -> archive::ArchiveResult
+                {
+                    if (entry.GetReadContext<int>() != &context)
+                        return { Code::InvalidOperation, "Context" };
+                    entry.SetReadContext(&childContext);
+                    ContextItem item;
+                    return entry.ReadObject(key, item, [&](archive::IArchive& child, ContextItem& value)
+                        -> archive::ArchiveResult
+                        {
+                            if (child.GetReadContext<int>() != &childContext)
+                                return { Code::InvalidOperation, "Context" };
+                            return child.Read("Value", value.Value);
+                        });
+                });
+            if (!nested || reader.GetReadContext<int>() != &context)
+                return false;
+            reader.ClearReadContext();
+            return reader.GetReadContext<int>() == nullptr;
+        }
+
         template<typename Archive>
         bool CheckElements()
         {
@@ -153,7 +233,8 @@ namespace archive_tests
 
     int CheckArrayElements()
     {
-        return CheckElements<archive::JsonArchive>() && CheckElements<archive::BeveArchive>()
+        return CheckElements<archive::JsonArchive>() && CheckElements<archive::BeveArchive>() &&
+            CheckReadContextPropagation<archive::JsonArchive>() && CheckReadContextPropagation<archive::BeveArchive>()
             ? 0 : Fail("Arbitrary array values, callback validation or document preservation failed.");
     }
 }

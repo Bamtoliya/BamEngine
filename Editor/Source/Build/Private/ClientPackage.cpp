@@ -1096,7 +1096,8 @@ namespace
     }
 
     void CollectDirectoryIntoPak(const fs::path& sourceRoot, const fs::path& stagingRoot, std::string_view mountPrefix,
-        Engine::PakWriter& writer, std::vector<std::string>& directExceptions, std::vector<fs::path>& packedFiles)
+        Engine::PakWriter& writer, std::vector<std::string>& directExceptions, std::vector<fs::path>& packedFiles,
+        const ProgressText& messages)
     {
         std::error_code ec;
         if (!fs::exists(sourceRoot, ec) || !fs::is_directory(sourceRoot, ec))
@@ -1149,6 +1150,13 @@ namespace
 
         for (const auto& candidate : candidates)
         {
+            const auto probe = Editor::AssetReferenceValidator::ProbeBundleDocument(candidate.PhysicalPath);
+            if (probe == Editor::EBundleDocumentProbe::HasBundleReference)
+                throw std::runtime_error(PackageText(messages, "BuildProfile.PackageBundleDocumentUnsupported",
+                    "Bundle references are not supported in BamPak packages: {}", DisplayPath(candidate.PhysicalPath)));
+            if (probe == Editor::EBundleDocumentProbe::Unreadable)
+                throw std::runtime_error(PackageText(messages, "BuildProfile.PackageBundleDocumentUnreadable",
+                    "Could not inspect staged package document: {}", DisplayPath(candidate.PhysicalPath)));
             const Engine::EResult addRes = writer.AddFile(
                 candidate.Uri, candidate.PhysicalPath, DetectPakPayloadFormat(candidate.PhysicalPath));
             if (addRes != Engine::EResult::Success)
@@ -1186,7 +1194,7 @@ namespace
     }
 
     void VerifyPakArchive(const fs::path& pakPath, std::uint64_t expectedEntryCount,
-        const std::vector<std::string>& requiredUris, const fs::path& stagingRoot)
+        const std::vector<std::string>& requiredUris, const fs::path& stagingRoot, const ProgressText& messages)
     {
         Engine::PakReader reader;
         const Engine::EResult mountRes = reader.Mount(pakPath);
@@ -1200,6 +1208,14 @@ namespace
                 ".bampak entry count mismatch for {}: expected {}, actual {}",
                 DisplayPath(pakPath), expectedEntryCount, reader.GetEntries().size()));
         }
+
+        const auto bundleProbe = Editor::AssetReferenceValidator::ProbeBundlePak(reader);
+        if (bundleProbe.Result == Editor::EBundleDocumentProbe::HasBundleReference)
+            throw std::runtime_error(PackageText(messages, "BuildProfile.PackageBundleDocumentUnsupported",
+                "Bundle references are not supported in BamPak packages: {}", bundleProbe.Uri));
+        if (bundleProbe.Result != Editor::EBundleDocumentProbe::NoBundleReference)
+            throw std::runtime_error(PackageText(messages, "BuildProfile.PackageBundlePakEntryUnreadable",
+                "Could not inspect packaged document: {}", bundleProbe.Uri));
 
         std::unordered_set<std::string> verifiedLowerUris;
         std::vector<std::uint8_t> verifyBytes;
@@ -1306,9 +1322,9 @@ namespace Editor
         std::vector<std::string> directExceptions;
         std::vector<fs::path> packedLooseFiles;
 
-        CollectDirectoryIntoPak(stagedEngine, staging, "Engine://", engineWriter, directExceptions, packedLooseFiles);
-        CollectDirectoryIntoPak(stagedAssets, staging, "Project://", projectWriter, directExceptions, packedLooseFiles);
-        CollectDirectoryIntoPak(stagedMounts, staging, "Mount://", projectWriter, directExceptions, packedLooseFiles);
+        CollectDirectoryIntoPak(stagedEngine, staging, "Engine://", engineWriter, directExceptions, packedLooseFiles, messages);
+        CollectDirectoryIntoPak(stagedAssets, staging, "Project://", projectWriter, directExceptions, packedLooseFiles, messages);
+        CollectDirectoryIntoPak(stagedMounts, staging, "Mount://", projectWriter, directExceptions, packedLooseFiles, messages);
 
         const auto enginePakPath = contentDirectory / "Engine.bampak";
         const auto projectPakPath = contentDirectory / "Project.bampak";
@@ -1345,8 +1361,10 @@ namespace Editor
 
         emit(PackageText(messages, "BuildProfile.PackageVerifyingArchives",
             "Verifying .bampak archives (header, index, required entries)...\n"));
-        VerifyPakArchive(enginePakPath, static_cast<std::uint64_t>(engineWriter.GetEntryCount()), requiredEngineUris, staging);
-        VerifyPakArchive(projectPakPath, static_cast<std::uint64_t>(projectWriter.GetEntryCount()), requiredProjectUris, staging);
+        VerifyPakArchive(enginePakPath, static_cast<std::uint64_t>(engineWriter.GetEntryCount()),
+            requiredEngineUris, staging, messages);
+        VerifyPakArchive(projectPakPath, static_cast<std::uint64_t>(projectWriter.GetEntryCount()),
+            requiredProjectUris, staging, messages);
 
         ClientPakArchiveEntry enginePakEntry;
         enginePakEntry.Path = "Content/Engine.bampak";
@@ -1491,6 +1509,10 @@ namespace Editor
                 "BuildProfile.PackageStagingAllEngine",
                 "BuildProfile.PackageGameplayVerified",
                 "BuildProfile.PackageBamPakSection",
+                "BuildProfile.PackageBundlePakUnsupported",
+                "BuildProfile.PackageBundleDocumentUnsupported",
+                "BuildProfile.PackageBundleDocumentUnreadable",
+                "BuildProfile.PackageBundlePakEntryUnreadable",
                 "BuildProfile.PackageSummary",
                 "BuildProfile.PackagePublishing",
                 "BuildProfile.PackageExported",
@@ -1596,7 +1618,8 @@ namespace Editor
             throw std::runtime_error("Choose a saved scene inside the project asset folder: " + DisplayPath(scene));
 
         std::vector<fs::path> references;
-        const auto issues = AssetReferenceValidator::ValidateBuildScene(scene, &references);
+        bool hasBundleReferences = false;
+        const auto issues = AssetReferenceValidator::ValidateBuildScene(scene, &references, &hasBundleReferences);
         if (!issues.empty())
         {
             for (const auto& issue : issues)
@@ -1616,7 +1639,9 @@ namespace Editor
             const auto additionalScene = ResolveAdditionalPackageFile(uri, assetRoot, true);
             additionalFiles.push_back(additionalScene);
             std::vector<fs::path> dependencies;
-            const auto sceneIssues = AssetReferenceValidator::ValidateBuildScene(additionalScene, &dependencies);
+            bool hasBundle = false;
+            const auto sceneIssues = AssetReferenceValidator::ValidateBuildScene(additionalScene, &dependencies, &hasBundle);
+            hasBundleReferences = hasBundleReferences || hasBundle;
             for (const auto& issue : sceneIssues)
                 emit(PackageText(messages, "BuildProfile.PackageAdditionalSceneIssue",
                 "Additional scene reference issue: {} -> {}\n", DisplayPath(issue.SourceFile), issue.TargetReference));
@@ -1637,7 +1662,9 @@ namespace Editor
             if (std::ranges::find(additionalFiles, file) != additionalFiles.end())
                 continue;
             std::vector<fs::path> dependencies;
-            const auto assetIssues = AssetReferenceValidator::ValidateBuildAsset(file, &dependencies);
+            bool hasBundle = false;
+            const auto assetIssues = AssetReferenceValidator::ValidateBuildAsset(file, &dependencies, &hasBundle);
+            hasBundleReferences = hasBundleReferences || hasBundle;
             for (const auto& issue : assetIssues)
                 emit(PackageText(messages, "BuildProfile.PackageRuntimeAssetIssue",
                 "Runtime asset reference issue: {} -> {}\n", DisplayPath(issue.SourceFile), issue.TargetReference));
@@ -1647,6 +1674,13 @@ namespace Editor
             runtimeAssetReferences.insert(runtimeAssetReferences.end(), dependencies.begin(), dependencies.end());
             emit(PackageText(messages, "BuildProfile.PackageExplicitRuntimeAsset",
                 "Explicit runtime asset: {}\n", uri));
+        }
+
+        if (request.PackAssetsIntoBamPak && hasBundleReferences)
+        {
+            emit(PackageText(messages, "BuildProfile.PackageBundlePakUnsupported",
+                "Bundle references are not supported in BamPak packages yet.\n"));
+            throw std::runtime_error("Bundle references are not supported in BamPak packages yet.");
         }
 
         const auto& buildTarget = Editor::FindBuildTarget(request.TargetId);

@@ -46,6 +46,24 @@ namespace archive
             m_WriteContext.reset();
         }
 
+        template<typename T>
+        void SetReadContext(T* context)
+        {
+            m_ReadContext = context;
+        }
+
+        template<typename T>
+        [[nodiscard]] T* GetReadContext() const noexcept
+        {
+            const auto* stored = std::any_cast<T*>(&m_ReadContext);
+            return stored ? *stored : nullptr;
+        }
+
+        void ClearReadContext() noexcept
+        {
+            m_ReadContext.reset();
+        }
+
         // Callbacks operate on one isolated value using the supplied field name.
         // A writer must produce exactly that field and leave object depth at zero.
         using ArrayElementCallback = std::function<ArchiveResult(IArchive&, std::string_view, std::size_t)>;
@@ -529,9 +547,10 @@ namespace archive
         {
             std::unique_ptr<T> candidate;
 
-            const auto result = ReadObjectValue(key, [&value, &readObject, &candidate, key](IArchive& temporary)
+            const auto result = ReadObjectValue(key, [this, &value, &readObject, &candidate, key](IArchive& temporary)
                 -> ArchiveResult
                 {
+                    temporary.m_ReadContext = m_ReadContext;
                     candidate = std::make_unique<T>(value);
                     const auto readResult = std::invoke(readObject, temporary, *candidate);
 
@@ -570,8 +589,9 @@ namespace archive
         [[nodiscard]] ArchiveResult ReadObjectArray(std::string_view key, Reader&& readElement) const
         {
             return ReadObjectArrayValues(key,
-                [&readElement, key](IArchive& temporary, std::size_t index) -> ArchiveResult
+                [this, &readElement, key](IArchive& temporary, std::size_t index) -> ArchiveResult
                 {
+                    temporary.m_ReadContext = m_ReadContext;
                     const auto path = std::string{ key } + "[" + std::to_string(index) + "]";
                     auto result = std::invoke(readElement, temporary, index);
 
@@ -612,8 +632,9 @@ namespace archive
             candidate.reserve(size);
 
             const auto result = ReadObjectArrayValues(key,
-                [&candidate, &readObject, key](IArchive& temporary, std::size_t index) -> ArchiveResult
+                [this, &candidate, &readObject, key](IArchive& temporary, std::size_t index) -> ArchiveResult
                 {
+                    temporary.m_ReadContext = m_ReadContext;
                     const auto path = std::string{ key } + "[" + std::to_string(index) + "]";
                     T element{};
                     auto readResult = std::invoke(readObject, temporary, element);
@@ -687,8 +708,9 @@ namespace archive
                     const auto path = std::string{ key } + "[" + std::to_string(index) + "].Key";
                     return ConvertScalarValue(path, source, decodedKey);
                 },
-                [&candidate, &decodedKey, &readObject, key](IArchive& temporary, std::size_t index) -> ArchiveResult
+                [this, &candidate, &decodedKey, &readObject, key](IArchive& temporary, std::size_t index) -> ArchiveResult
                 {
+                    temporary.m_ReadContext = m_ReadContext;
                     const auto path = std::string{ key } + "[" + std::to_string(index) + "]";
                     Mapped decodedValue{};
                     auto readResult = std::invoke(readObject, temporary, decodedValue);
@@ -1001,5 +1023,6 @@ namespace archive
         }
     private:
         std::any m_WriteContext;
+        std::any m_ReadContext;
     };
 }

@@ -56,6 +56,7 @@ Engine·Render·Editor·Client 계획에서 무엇을 먼저 연결하고 무엇
 - [LandscapeRestructurePlan.md](LandscapeRestructurePlan.md): 랜드스케이프 구조 개편(R0~R6 구현 완료) 및 지형 렌더 가속(V0~V3, [TerrainWaterPlan.md](TerrainWaterPlan.md) W0 경계 확정 후 진행).
 - [EnvironmentAndFoliageAdvancementPlan.md](EnvironmentAndFoliageAdvancementPlan.md): 식생 F1~F4 및 환경 E1~E4 기본 구현 마감. 구름·수면·웅덩이·강우 품질과 실환경 검증을 후속으로 기록했으며, E5(Ocean·River·Water·부력)는 [TerrainWaterPlan.md](TerrainWaterPlan.md) W3와 통합해 진행한다.
 - [TerrainWaterPlan.md](TerrainWaterPlan.md): 터레인 물·수면·유체 4계층(W0~W4 구현, [LandscapeRestructurePlan.md](LandscapeRestructurePlan.md) V0~V3와의 경계 정의) 및 볼륨·3D 유체 트랙(VW0~VW5: Heightfield Raymarching, SSFR/SPH, 3D FLIP) 설계.
+- [ModelAndFoliageMeshPlan.md](ModelAndFoliageMeshPlan.md): Foliage 다파트 모델 지원(M1·M2 코드 작성, 통합 검증 대기), 외부 에셋 묶음 이식성 기반 진행 중, 일반 엔티티용 Model 통째 사용은 M3 검토 단계.
 - [AtmosphereAndLensEffectsPlan.md](AtmosphereAndLensEffectsPlan.md): 볼류메트릭 포그, 갓레이, 렌즈 플레어 및 배치형 국소 볼류메트릭 포그 구현 계획(엔진 소스·Stage01 반영, 실환경 확인 대기).
 - [MultiPlatformAndRHIExpansionPlan.md](MultiPlatformAndRHIExpansionPlan.md): `BuildTarget` 기반 멀티 플랫폼 패키징, 직접 구현 Vulkan RHI, WebGPU Web 빌드(빌드 패널), Slang PoC 통합 계획(3절 `BuildTarget` 표·플랫폼/Shipping 영속화 및 5절 `Web (Preview)` 내보내기 배관 코드 반영·빌드 확인 완료, RHI 확장·Vulkan·Linux·Wasm Client·Slang PoC 미구현).
 - [AIDecisionPlan.md](AIDecisionPlan.md): AI 의사결정(Blackboard, FSM `.bamaifsm.json`, Behavior Tree `.bamaibt.json`, `AIControllerComponent`, `AIDecisionSystem`) 개발 계획(A1~A4·B1~B2 구현 및 `AIDecisionCheck`·Lab 씬 확인 완료).

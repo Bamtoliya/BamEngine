@@ -246,7 +246,7 @@ private:
 	struct PickingRequest
 	{
 		bool pending = false;
-		bool toggle = false;
+		bool additive = false;
 		EScenePickingMode mode = EScenePickingMode::GPUId;
 		vec2 uv = vec2(0.0f);
 		Engine::Ray ray{};

@@ -2807,19 +2807,50 @@ namespace
         auto& world = scene->GetRegistry();
         world.emplace<Engine::StaticMeshRendererComponent>(handle);
         world.emplace<Engine::SpriteRendererComponent>(handle);
+        world.emplace<Engine::TerrainComponent>(handle);
         auto& picking = Engine::PickingManager::Get();
         picking.BeginFrame();
         const auto meshId = picking.RegisterPickingEntity<Engine::StaticMeshRendererComponent>(scene.get(), handle);
+        const auto firstFoliageId = picking.RegisterPickingSubobjects(scene.get(), handle,
+            entt::type_hash<Engine::TerrainComponent>::value(), 3u, 42u);
         const auto spriteId = picking.RegisterPickingEntity<Engine::SpriteRendererComponent>(scene.get(), handle);
+        if (picking.RegisterPickingSubobjects(scene.get(), handle, entt::type_hash<Engine::TerrainComponent>::value(),
+            0x01000000u, 42u) != 0u)
+            return Fail("Picking accepted a range outside the 24-bit capacity.");
         picking.EndFrame(true);
-        if (meshId == spriteId || !picking.ResolvePickingEntity(meshId) || !picking.ResolvePickingEntity(spriteId))
+        if (meshId == 0u || firstFoliageId != meshId + 1u || spriteId != firstFoliageId + 3u ||
+            !picking.ResolvePickingEntity(meshId) || !picking.ResolvePickingEntity(spriteId))
             return Fail("Picking sources on the same entity did not resolve individually.");
+        const auto first = picking.ResolvePickingSubobject(firstFoliageId);
+        const auto last = picking.ResolvePickingSubobject(firstFoliageId + 2u);
+        if (!first || !last || first->entity != last->entity || first->index != 0u || last->index != 2u ||
+            first->revision != 42u || last->revision != 42u ||
+            first->source != entt::type_hash<Engine::TerrainComponent>::value() || picking.ResolvePickingSubobject(meshId) ||
+            picking.ResolvePickingSubobject(spriteId) || picking.ResolvePickingEntity(firstFoliageId) != first->entity)
+            return Fail("Picking subobject ranges did not preserve their indices and revision.");
 
         const auto* mesh = Engine::ReflectionRegistry::Get().FindComponent(typeid(Engine::StaticMeshRendererComponent));
         if (!mesh || !mesh->SetEnabled(world, handle, false) ||
             Engine::IsComponentEnabled(world, handle, world.get<Engine::StaticMeshRendererComponent>(handle)) ||
             picking.ResolvePickingEntity(meshId) || !picking.ResolvePickingEntity(spriteId))
             return Fail("A previous frame still resolved the disabled mesh or lost the enabled sprite.");
+        world.remove<Engine::TerrainComponent>(handle);
+        if (picking.ResolvePickingSubobject(firstFoliageId))
+            return Fail("A previous frame still resolved a removed subobject source.");
+        picking.BeginFrame();
+        picking.EndFrame(false);
+        if (picking.ResolvePickingEntity(spriteId))
+            return Fail("A failed frame retained completed picking targets.");
+        picking.BeginFrame();
+        const auto fullRange = picking.RegisterPickingSubobjects(scene.get(), handle,
+            entt::type_hash<Engine::SpriteRendererComponent>::value(), 0x00ffffffu, 7u);
+        if (fullRange != 1u || picking.RegisterPickingEntity<Engine::SpriteRendererComponent>(scene.get(), handle) != 0u)
+            return Fail("Picking did not enforce the last 24-bit ID boundary.");
+        picking.EndFrame(true);
+        const auto finalId = picking.ResolvePickingSubobject(0x00ffffffu);
+        if (!finalId || finalId->index != 0x00fffffeu || finalId->revision != 7u ||
+            picking.ResolvePickingSubobject(0x01000000u))
+            return Fail("Picking did not resolve the last 24-bit subobject ID.");
         return true;
     }
 

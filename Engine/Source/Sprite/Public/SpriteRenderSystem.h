@@ -5,9 +5,9 @@
 #include "ResourceHandle.h"
 #include <deque>
 
+BEGIN(Engine)
 struct ViewportCameraInfo;
 
-BEGIN(Engine)
 class ENGINE_API SpriteRenderSystem : public ISystem
 {
 private:

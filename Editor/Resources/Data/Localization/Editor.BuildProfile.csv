@@ -118,6 +118,10 @@ BuildProfile,PackageStagingAllAssets,"Staging project assets (full scan, paralle
 BuildProfile,PackageStagingAllEngine,"Staging engine resources (full scan, parallel)...","엔진 리소스 복사 중(전체 검색, 병렬)…"
 BuildProfile,PackageGameplayVerified,Verified required Gameplay actions in staged Config/InputActions.json.,스테이징된 Config/InputActions.json의 필수 Gameplay 액션을 검증했습니다.
 BuildProfile,PackageBamPakSection,[BamPak Packaging],[BamPak 패키징]
+BuildProfile,PackageBundlePakUnsupported,Bundle references are not supported in BamPak packages yet.,BamPak 패키지는 아직 묶음 참조를 지원하지 않습니다.
+BuildProfile,PackageBundleDocumentUnsupported,Bundle references are not supported in BamPak packages: {},BamPak 패키지는 묶음 참조를 지원하지 않습니다: {}
+BuildProfile,PackageBundleDocumentUnreadable,Could not inspect staged package document: {},패키지에 포함할 문서를 확인하지 못했습니다: {}
+BuildProfile,PackageBundlePakEntryUnreadable,Could not inspect packaged document: {},팩에 기록된 문서를 확인하지 못했습니다: {}
 BuildProfile,PackageSummary,"BamPak summary: {} archives, {} entries, {} bytes, integrity: {}","BamPak 요약: 아카이브 {}개, 항목 {}개, {}바이트, 무결성: {}"
 BuildProfile,PackagePublishing,Publishing package...,패키지 게시 중…
 BuildProfile,PackageExported,Exported package: {},내보낸 패키지: {}

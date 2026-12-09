@@ -3,6 +3,7 @@
 #include "Model.h"
 #include "Logger.h"
 #include "ResourceManager.h"
+#include <cmath>
 #if BAM_EDITOR
 #include "ResourceReference.h"
 #endif
@@ -149,6 +150,76 @@ EResult Model::OnPostLoad()
 #pragma endregion
 
 #pragma region Getter
+EResult Model::BuildRenderParts(vector<ModelRenderPart>& outParts) const
+{
+	if (!IsResident())
+	{
+		ENGINE_LOG_ERROR("Model render parts require a resident model.");
+		return EResult::Fail;
+	}
+	if (m_Skeleton.GetRawHandle().IsValid())
+	{
+		ENGINE_LOG_WARN("Model render parts do not support skeletons.");
+		return EResult::NotImplemented;
+	}
+	if (!m_MeshMaterialIndices.empty())
+	{
+		if (m_MeshMaterialIndices.size() != m_Meshes.size())
+		{
+			ENGINE_LOG_ERROR("Model mesh/material mapping count mismatch.");
+			return EResult::InvalidArgument;
+		}
+		for (const auto materialIndex : m_MeshMaterialIndices)
+		{
+			if (materialIndex >= m_Materials.size())
+			{
+				ENGINE_LOG_ERROR("Invalid model material slot: slot={}", materialIndex);
+				return EResult::InvalidArgument;
+			}
+		}
+	}
+
+	vector<mat4> transforms;
+	vector<ModelRenderPart> parts;
+	transforms.reserve(m_Nodes.size());
+	for (size_t nodeIndex = 0; nodeIndex < m_Nodes.size(); ++nodeIndex)
+	{
+		const auto& node = m_Nodes[nodeIndex];
+		if (node.ParentIndex < -1 ||
+			(node.ParentIndex >= 0 && static_cast<size_t>(node.ParentIndex) >= nodeIndex))
+		{
+			ENGINE_LOG_ERROR("Invalid model node parent: node={}, parent={}", nodeIndex, node.ParentIndex);
+			return EResult::InvalidArgument;
+		}
+		const mat4 transform = node.ParentIndex < 0 ? node.LocalTransform
+			: transforms[static_cast<size_t>(node.ParentIndex)] * node.LocalTransform;
+		for (int column = 0; column < 4; ++column)
+		{
+			for (int row = 0; row < 4; ++row)
+			{
+				if (!std::isfinite(transform[column][row]))
+				{
+					ENGINE_LOG_ERROR("Non-finite model render part transform: node={}", nodeIndex);
+					return EResult::InvalidArgument;
+				}
+			}
+		}
+		transforms.push_back(transform);
+		for (const auto meshIndex : node.MeshIndices)
+		{
+			if (meshIndex >= m_Meshes.size() || !m_Meshes[meshIndex].IsValid())
+			{
+				ENGINE_LOG_ERROR("Invalid model node mesh: node={}, mesh={}", nodeIndex, meshIndex);
+				return EResult::InvalidArgument;
+			}
+			parts.push_back({ nodeIndex, meshIndex, m_Meshes[meshIndex],
+				GetMeshMaterial(meshIndex), GetMeshLOD(meshIndex, 1), GetMeshLOD(meshIndex, 2), transform });
+		}
+	}
+	outParts.swap(parts);
+	return EResult::Success;
+}
+
 ResourceHandle<MaterialInterface> Model::GetMeshMaterial(uint32 meshIndex) const
 {
 	if (meshIndex >= m_MeshMaterialIndices.size())
@@ -200,6 +271,8 @@ archive::ArchiveResult Model::ReadArchive(const archive::IArchive& ar)
 	m_UseMaterialSubfolder = candidate.m_UseMaterialSubfolder;
 	m_UseAnimationSubfolder = candidate.m_UseAnimationSubfolder;
 	m_UseTextureSubfolder = candidate.m_UseTextureSubfolder;
+	if (candidate.HasBundleReferences())
+		MarkBundleReferences();
 	return result;
 }
 #pragma endregion

@@ -1,10 +1,14 @@
 ﻿#pragma once
 
 #include "Handle.h"
+#include <memory>
 #include <type_traits>
+#include <utility>
 
 BEGIN(Engine)
 class Resource;
+struct ResourceBundleProvenance;
+struct ResourceHandleArchiveAccess;
 
 namespace ResourceHandleAccess
 {
@@ -24,6 +28,7 @@ class ResourceHandle
 {
 	template<typename U>
 	friend class ResourceHandle;
+	friend struct ResourceHandleArchiveAccess;
 
 public:
 	ResourceHandle() = default;
@@ -62,6 +67,7 @@ public:
 	T& operator*() const { return *Get(); }
 
 	Handle GetRawHandle() const { return m_Handle; }
+	const ResourceBundleProvenance* GetBundleProvenance() const noexcept { return m_BundleProvenance.get(); }
 
 	void Reset();
 
@@ -73,6 +79,16 @@ private:
 
 private:
 	Handle m_Handle;
+	std::shared_ptr<const ResourceBundleProvenance> m_BundleProvenance;
+};
+
+struct ResourceHandleArchiveAccess
+{
+	template<typename T>
+	static void SetBundleProvenance(ResourceHandle<T>& handle, std::shared_ptr<const ResourceBundleProvenance> provenance) noexcept
+	{
+		handle.m_BundleProvenance = std::move(provenance);
+	}
 };
 END
 

@@ -511,7 +511,7 @@ float GraphSceneDepth(float2 uv)
 				function.Code + "\n}\n";
 		}
 		// Shader.ObjectBounds: 렌더러가 정적 메시 드로우마다 b0, space2에 묶는 메시 로컬 경계. 지형은 이 슬롯을 지형 상수로 쓴다.
-		const bool usesObjectBounds = !t_TerrainDomain && !t_DecalDomain && !t_PostProcessDomain && std::find(types.begin(), types.end(), "Shader.ObjectBounds") != types.end();
+		const bool usesObjectBounds = stage == EShaderStage::Pixel && !t_TerrainDomain && !t_DecalDomain && !t_PostProcessDomain && std::find(types.begin(), types.end(), "Shader.ObjectBounds") != types.end();
 		const std::string objectBounds = usesObjectBounds
 			? "cbuffer GraphObjectBounds : register(b0, space2) { float3 graphObjectBoundsMin; float graphObjectBoundsPad0; "
 			  "float3 graphObjectBoundsMax; float graphObjectBoundsPad1; };\n"

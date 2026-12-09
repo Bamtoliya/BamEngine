@@ -473,6 +473,18 @@ void SceneViewportPanel::SubmitFrame(f32 dt)
 		DrawSelectedSpline(activeScene);
 		DrawSelectedDecal(activeScene);
 		DrawSelectedProbeVolume(activeScene);
+		for (const auto& selected : SelectionManager::Get().GetSelectedFoliage())
+		{
+			if (selected.terrain->GetScene() != activeScene) continue;
+			const auto& world = activeScene->GetRegistry();
+			const auto handle = selected.terrain->GetEntityHandle();
+			const auto* transform = world.try_get<WorldTransformComponent>(handle);
+			const auto* terrain = world.try_get<TerrainComponent>(handle);
+			if (!transform || !terrain || selected.index >= terrain->FoliageInstances.size()) continue;
+			const vec3 origin = vec3(transform->worldMatrix * vec4(terrain->FoliageInstances[selected.index].LocalPosition, 1.0f));
+			if (!std::isfinite(origin.x) || !std::isfinite(origin.y) || !std::isfinite(origin.z)) continue;
+			m_DebugRenderer.DrawBox(origin, vec3(0.3f), vec4(1.0f, 0.85f, 0.1f, 1.0f));
+		}
 		extern void DrawSelectedCamera2DRoom(Engine::Scene* scene, DebugRenderer& debugRenderer);
 		DrawSelectedCamera2DRoom(activeScene, m_DebugRenderer);
 
@@ -2033,7 +2045,7 @@ void SceneViewportPanel::CapturePickingRequest(bool imageHovered)
 		m_PickingRequest.pending = false;
 		auto& selection = SelectionManager::Get();
 		if (InputManager::Get().IsCtrlPressed())
-			selection.ToggleEntitySelection(overlayEntity);
+			selection.AddToEntitySelection(overlayEntity);
 		else
 			selection.SetSelectedEntity(overlayEntity);
 		return;
@@ -2041,7 +2053,7 @@ void SceneViewportPanel::CapturePickingRequest(bool imageHovered)
 	auto* target = RenderTargetManager::Get().GetRenderTarget(m_Name + L"_GBuffer_Position");
 	if (!target || !target->GetTexture()) return;
 	PickingRequest request;
-	request.toggle = InputManager::Get().IsCtrlPressed();
+	request.additive = InputManager::Get().IsCtrlPressed();
 	request.mode = m_PickingMode;
 	request.uv = uv;
 	request.frameSerial = PickingManager::Get().GetPickingFrameSerial();
@@ -2079,16 +2091,23 @@ void SceneViewportPanel::ProcessPickingRequest()
 		}
 		if (!std::isfinite(pixel.a) || pixel.a < 0.0f || pixel.a > 16777215.0f || std::floor(pixel.a) != pixel.a)
 			return;
-		picked = picking.ResolvePickingEntity(static_cast<uint32>(pixel.a));
+		const uint32 pickingId = static_cast<uint32>(pixel.a);
+		const auto subobject = picking.ResolvePickingSubobject(pickingId);
+		if (subobject && subobject->source == entt::type_hash<TerrainComponent>::value())
+		{
+			selection.SelectFoliage(subobject->entity, subobject->index, subobject->revision, request.additive);
+			return;
+		}
+		picked = picking.ResolvePickingEntity(pickingId);
 		if (pixel.a != 0.0f && !picked) return;
 	}
 	else
 	{
 		picked = picking.PickEntityByRay(request.ray, request.maxDistance);
 	}
-	if (request.toggle)
+	if (request.additive)
 	{
-		if (picked) selection.ToggleEntitySelection(picked);
+		if (picked) selection.AddToEntitySelection(picked);
 	}
 	else
 	{

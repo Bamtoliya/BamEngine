@@ -1,6 +1,7 @@
 ﻿#pragma once
 #include "Resources.h"
 #include "ResourceHandle.h"
+#include "ResourceReference.h"
 #include "ResourceDependencySnapshot.h"
 #include "ResourceMetrics.h"
 #include "Logger.h"
@@ -191,9 +192,11 @@ private:
 
 #pragma region Save & Load
 public:
-	EResult SaveToJsonFile(Resource* resource, const wstring& filePath);
-	EResult SaveToBeveFile(Resource* resource, const wstring& filePath);
-	EResult SaveToBinaryFile(Resource* resource, const wstring& filePath);
+	// Bundle-backed resources cannot be saved again until per-reference provenance is preserved.
+	// Existing targets must be readable archives without bundle references.
+	EResult SaveToJsonFile(Resource* resource, const wstring& filePath, const std::filesystem::path& bundleRoot = {});
+	EResult SaveToBeveFile(Resource* resource, const wstring& filePath, const std::filesystem::path& bundleRoot = {});
+	EResult SaveToBinaryFile(Resource* resource, const wstring& filePath, const std::filesystem::path& bundleRoot = {});
 	EResult SaveAllRegisteredResources(bool saveAsBinary = true);
 public:
 	Handle LoadFromJsonFile(const wstring& filePath);

@@ -1,6 +1,40 @@
 ﻿#pragma once
 
 #include "SelectionManager.h"
+#include "ComponentEnable.h"
+#include "Scene.h"
+#include "TerrainComponent.h"
+#include "TerrainUtility.h"
+#include "WorldComponents.h"
+
+namespace
+{
+	const TerrainComponent* GetValidFoliageOwner(Entity* entity, bool updateHierarchy = true)
+	{
+		if (!entity || !entity->GetScene() || !entity->GetScene()->IsActive()) return nullptr;
+		auto& scene = *entity->GetScene();
+		auto& world = scene.GetRegistry();
+		const auto handle = entity->GetEntityHandle();
+		if (!world.valid(handle) || scene.FindEntity(handle) != entity ||
+			!IsComponentEnabled<TerrainComponent>(world, handle)) return nullptr;
+		const auto* terrain = world.try_get<TerrainComponent>(handle);
+		if (!terrain || terrain->IsFoliageDirty ||
+			terrain->FoliageConfigHash != TerrainUtility::ComputeFoliageConfigHash(*terrain)) return nullptr;
+		if (updateHierarchy) scene.UpdateHierarchyFlags();
+		const auto* flag = world.try_get<FlagComponent>(handle);
+		if (!flag || !flag->IsActiveInHierarchy() || !flag->IsVisibleInHierarchy() ||
+			HasFlag(flag->effectiveFlags, EEntityFlag::Dead)) return nullptr;
+		return terrain;
+	}
+
+	bool IsValidFoliageIndex(const TerrainComponent* terrain, uint32 index, uint64 generation)
+	{
+		if (!terrain || generation == 0u || terrain->FoliageGeneration != generation ||
+			index >= terrain->FoliageInstances.size()) return false;
+		const uint32 layer = terrain->FoliageInstances[index].LayerIndex;
+		return layer < terrain->FoliageLayers.size() && terrain->FoliageLayers[layer].Enabled;
+	}
+}
 
 IMPLEMENT_SINGLETON(SelectionManager)
 
@@ -80,6 +114,49 @@ void SelectionManager::ClearSelection(bool force)
 {
 	if (!force && m_LockPrimarySeletion) return;
 	m_SelectedEntities.clear();
+	m_SelectedFoliage.clear();
+}
+
+bool SelectionManager::SelectFoliage(Entity* terrain, uint32 index, uint64 generation, bool additive)
+{
+	if (m_LockPrimarySeletion || !IsValidFoliageIndex(GetValidFoliageOwner(terrain), index, generation))
+		return false;
+	if (!additive) ClearSelection();
+	GetSelectedFoliage();
+	const auto found = std::find_if(m_SelectedFoliage.begin(), m_SelectedFoliage.end(),
+		[&](const FoliageRef& ref)
+		{
+			return Entity::Resolve(ref.terrain) == terrain && ref.index == index && ref.generation == generation;
+		});
+	if (found == m_SelectedFoliage.end())
+		m_SelectedFoliage.push_back({ terrain->GetWeakRef(), index, generation });
+	return true;
+}
+
+vector<FoliageSelection> SelectionManager::GetSelectedFoliage()
+{
+	vector<FoliageSelection> selected;
+	std::unordered_map<Entity*, const TerrainComponent*> owners;
+	std::unordered_set<Scene*> updatedScenes;
+	for (auto it = m_SelectedFoliage.begin(); it != m_SelectedFoliage.end();)
+	{
+		Entity* entity = Entity::Resolve(it->terrain);
+		auto [owner, inserted] = owners.try_emplace(entity, nullptr);
+		if (inserted)
+		{
+			Scene* scene = entity ? entity->GetScene() : nullptr;
+			if (scene && scene->IsActive() && updatedScenes.insert(scene).second) scene->UpdateHierarchyFlags();
+			owner->second = GetValidFoliageOwner(entity, false);
+		}
+		if (!IsValidFoliageIndex(owner->second, it->index, it->generation))
+		{
+			it = m_SelectedFoliage.erase(it);
+			continue;
+		}
+		selected.push_back({ entity, it->index, it->generation });
+		++it;
+	}
+	return selected;
 }
 #pragma endregion
 

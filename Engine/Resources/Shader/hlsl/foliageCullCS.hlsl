@@ -9,7 +9,7 @@ struct FoliageCullConstants
     float4 Shape[3];
     float4 Mode;
     uint4 IndexCountsAndLods;
-    uint4 Control; // x: source count, y: initialize counters
+    uint4 Control; // x: source count, y: initialize counters, z/w: picking base/count
 };
 ConstantBuffer<FoliageCullConstants> foliage : register(b0, space3);
 
@@ -19,12 +19,17 @@ void EmitFoliage(uint lod, float fade, uint base)
     [unroll]
     for (uint i = 0u; i < 6u; ++i)
         instance.v[i] = g_Candidates.Load4(base + i * 16u);
-    instance.v[4].x = asuint(foliage.RangePicking.z);
+    const float instanceIndex = asfloat(instance.v[4].x);
+    const bool validPickingIndex = foliage.Control.z != 0u && instanceIndex >= 0.0f &&
+        instanceIndex < (float)foliage.Control.w && floor(instanceIndex) == instanceIndex;
+    const float pickingId = validPickingIndex ? (float)(foliage.Control.z + (uint)instanceIndex) : foliage.RangePicking.z;
+    instance.v[4].x = asuint(pickingId);
     instance.v[4].z = asuint(fade);
     if (foliage.Mode[lod] < 0.0f)
     {
         instance.v[4].w = asuint(foliage.Mode[lod]);
-        instance.v[5] = asuint(foliage.Shape[lod]);
+        const uint mode = (uint)-foliage.Mode[lod];
+        instance.v[5] = (mode & 8u) != 0u ? uint4(g_Candidates.Load3(base + 96u), asuint(0.0f)) : asuint(foliage.Shape[lod]);
     }
 
     uint index;
@@ -53,6 +58,8 @@ void main(uint3 id : SV_DispatchThreadID)
     const float4 sphere = asfloat(g_Candidates.Load4(base + 96u));
     const float3 delta = sphere.xyz - foliage.CameraPosition.xyz;
     const float distanceSq = dot(delta, delta);
+    if (foliage.RangePicking.w > 0.0f && distanceSq < foliage.RangePicking.w * foliage.RangePicking.w)
+        return;
     if (foliage.RangePicking.x > 0.0f && distanceSq > foliage.RangePicking.x * foliage.RangePicking.x)
         return;
     if (sphere.w >= 0.0f)
@@ -64,6 +71,22 @@ void main(uint3 id : SV_DispatchThreadID)
     }
 
     const float distance = sqrt(distanceSq);
+    const float fadeInEnd = foliage.CameraPosition.w;
+    if (fadeInEnd > 0.0f)
+    {
+        const float fadeInStart = foliage.RangePicking.w;
+        const float width = fadeInEnd - fadeInStart;
+        if (width > 0.0f && distance < fadeInEnd)
+        {
+            EmitFoliage(0u, (distance - fadeInStart) / width - 1.0f, base);
+            return;
+        }
+        if (width == 0.0f && distance == fadeInStart)
+        {
+            EmitFoliage(0u, -1.0f, base);
+            return;
+        }
+    }
     uint lod = 0u;
     for (; lod + 1u < lodCount; ++lod)
     {

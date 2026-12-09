@@ -2471,6 +2471,13 @@ bool MaterialEditor::CreateDefaultMaterialShaderGraph(const std::filesystem::pat
 
 void MaterialEditor::SaveTarget()
 {
+	if (m_Material && m_Material->HasBundleReferences())
+	{
+		const auto path = Engine::Unicode::WideToUtf8(m_TargetResourcePath.wstring());
+		EDITOR_LOG_ERROR("Material save rejected: bundle reference preservation is not supported yet, path=\"{}\"", path);
+		NotificationManager::Get().AddNotification(GetDisplayName(), LOCAL_FMT("Notification.SaveFailed", path), ELogLevel::Error);
+		return;
+	}
 	if (!CommitDocumentEdit()) return;
 	if (!m_Material || m_IsReadOnly) return;
 	// 출력 미리보기 셰이더가 머티리얼에 저장되지 않도록 표면 셰이더로 되돌린다.

@@ -79,7 +79,7 @@ Viewport,PointerEvent,{} | Entity {},{} | 엔티티 {}
 Viewport,PointerExit,Exit,벗어남
 Viewport,PointerUp,Up,놓음
 Viewport,RayBounds,Ray bounds (broad phase),광선과 경계 검사 (넓은 단계)
-Viewport,RayBoundsHint,Tests mesh bounds. Triangle surfaces and sprite transparency are not tested.,메시 경계를 검사합니다. 삼각형 표면과 스프라이트 투명도는 검사하지 않습니다.
+Viewport,RayBoundsHint,Tests mesh bounds. Triangle surfaces and sprite transparency are not tested. Individual foliage selection requires GPU ID picking.,메시 경계를 검사합니다. 삼각형 표면과 스프라이트 투명도는 검사하지 않습니다. 개별 식생 선택에는 GPU ID 피킹이 필요합니다.
 Viewport,Realtime,Realtime,실시간
 Viewport,RealtimeTooltip,Toggle Realtime Preview,실시간 프리뷰 토글
 Viewport,RenderPassesMenu,Passes,패스

@@ -13,16 +13,19 @@
 #include <algorithm>
 #include <array>
 #include <limits>
+#include <memory>
 #include <utility>
 #include <cstdint>
 #include <vector>
 #include "ResourcePicker.h"
+#include "ResourceReference.h"
 #include "AssetPathPicker.h"
 #include "PlatformPath.h"
 #include "RectTransformComponent.h"
 #include "ParticleEffect.h"
 #include "SpringArmComponent.h"
 #include "SceneManager.h"
+#include "TerrainComponent.h"
 
 namespace Editor::Detail
 {
@@ -102,6 +105,41 @@ namespace
             !Editor::TryAssignInspectorResource(base, instance.GetRawHandle()) ||
             Editor::TryAssignInspectorResource(base, texture.GetRawHandle()))
             return Fail("Resource assignment lost type safety or base-type compatibility.");
+
+        const auto provenance = std::make_shared<const Engine::ResourceBundleProvenance>(
+            Engine::ResourceBundleProvenance{ L"model.bammodel", 0, L"texture.png" });
+        Engine::ResourceHandleArchiveAccess::SetBundleProvenance(selected, provenance);
+        if (!Editor::TryAssignInspectorResource(selected, texture.GetRawHandle()) ||
+            selected.GetBundleProvenance() != provenance.get() ||
+            Editor::TryAssignInspectorResource(selected, mesh.GetRawHandle()) ||
+            selected.GetBundleProvenance() != provenance.get())
+            return Fail("Reselecting or rejecting a resource lost its bundle provenance.");
+
+        const auto baseProvenance = std::make_shared<const Engine::ResourceBundleProvenance>(
+            Engine::ResourceBundleProvenance{ L"model.bammodel", 0, L"material.bammat" });
+        Engine::ResourceHandleArchiveAccess::SetBundleProvenance(base, baseProvenance);
+        if (!Editor::TryAssignInspectorResource(base, instance.GetRawHandle()) ||
+            base.GetBundleProvenance() != baseProvenance.get() ||
+            !Editor::TryAssignInspectorResource(base, material.GetRawHandle()) ||
+            base.GetRawHandle() != material.GetRawHandle() || base.GetBundleProvenance())
+            return Fail("Resource reselection or replacement handled bundle provenance incorrectly.");
+
+        const auto texturePath = Engine::PlatformPath::GetProjectAssetRoot() / L"InspectorProvenanceTexture.png";
+        const auto spritePath = texturePath.parent_path() / L"InspectorProvenanceTexture.bamsprite.json";
+        const auto spriteKey = Engine::NormalizePath(Engine::PlatformPath::ToProjectRelative(spritePath).wstring());
+        if (Engine::PlatformPath::IsReadOnlyTarget(texturePath) &&
+            Engine::PlatformPath::GetEngineResourceRoot() != Engine::PlatformPath::GetProjectAssetRoot())
+            return Fail("Sprite provenance test path resolves to a read-only target.");
+        auto spriteTexture = manager.AddResource<Engine::Texture>(L"InspectorProvenanceTexture", Engine::Texture::CreateEmpty());
+        if (!spriteTexture) return Fail("Could not register the sprite provenance test texture.");
+        spriteTexture->SetPath(texturePath.wstring());
+        auto sprite = manager.AddResource<Engine::Sprite>(spriteKey, Engine::Sprite::CreateEmpty());
+        if (!sprite || manager.GetResourceHandle<Engine::Sprite>(spriteKey) != sprite)
+            return Fail("Could not register the existing sprite for provenance testing.");
+        Engine::ResourceHandleArchiveAccess::SetBundleProvenance(sprite, provenance);
+        if (!Editor::TryAssignInspectorResource(sprite, spriteTexture.GetRawHandle()) ||
+            sprite.GetBundleProvenance() != provenance.get())
+            return Fail("Resolving the same sprite from a texture lost its bundle provenance.");
         return true;
     }
 
@@ -228,6 +266,75 @@ namespace
         owner.Texture.Reset();
         if (drop(texture, true) || owner.Texture.IsValid())
             return Fail("A resource drop modified a read-only object.");
+        return true;
+    }
+
+    bool CheckFoliageModelPicker(const reflection::Registry& registry)
+    {
+        const auto* type = registry.FindType<Engine::TerrainFoliageLayer>();
+        const auto* modelProperty = type ? type->FindProperty("ModelHandle") : nullptr;
+        if (!modelProperty || Editor::InspectorMetadataText(modelProperty->Metadata, "DisplayName") != "PROP_TERRAIN_FOLIAGE_MODEL")
+            return Fail("Foliage model property or its label is missing.");
+
+        auto& manager = Engine::ResourceManager::Get();
+        const std::wstring path = L"InspectorFoliageModel.bammodel";
+        const auto model = manager.AddResource<Engine::Model>(path, Engine::Model::CreateEmpty());
+        if (!model.IsValid()) return Fail("Could not register the test foliage model.");
+        Engine::TerrainFoliageLayer layer;
+        const auto shown = [&](const char* name)
+        {
+            const auto* property = type->FindProperty(name);
+            if (!property) return false;
+            const auto result = Editor::EvaluateEditCondition(*property, *type, reflection::ObjectView::From(layer), &registry);
+            return result.Error.empty() && result.Met;
+        };
+        if (!shown("MeshHandle") || !shown("CardPreset") || !shown("Lod1MeshHandle"))
+            return Fail("Default foliage mesh controls are hidden.");
+
+        auto& io = ImGui::GetIO();
+        const auto frame = [&](bool source, bool readOnly, const std::wstring& payloadPath)
+        {
+            ImGui::NewFrame();
+            if (source && ImGui::BeginDragDropSource(ImGuiDragDropFlags_SourceExtern))
+            {
+                ImGui::SetDragDropPayload("CONTENT_BROWSER_ITEM", payloadPath.c_str(), (payloadPath.size() + 1) * sizeof(wchar_t));
+                ImGui::EndDragDropSource();
+            }
+            ImGui::SetNextWindowPos(ImVec2(0.0f, 0.0f));
+            ImGui::SetNextWindowSize(ImVec2(600.0f, 500.0f));
+            ImGui::Begin("FoliageModelPickerCheck");
+            ImGui::SetCursorScreenPos(ImVec2(20.0f, 40.0f));
+            const auto object = readOnly ? reflection::ObjectView::From(std::as_const(layer)) :
+                reflection::ObjectView::From(layer);
+            const bool changed = Editor::ReflectionPropertyDrawer::DrawValue(*modelProperty, object, &registry);
+            ImGui::End();
+            ImGui::Render();
+            return changed;
+        };
+        const auto drop = [&](bool readOnly, const std::wstring& payloadPath)
+        {
+            frame(false, readOnly, payloadPath);
+            io.AddMousePosEvent(70.0f, 48.0f);
+            io.AddMouseButtonEvent(0, true);
+            frame(true, readOnly, payloadPath);
+            frame(true, readOnly, payloadPath);
+            io.AddMouseButtonEvent(0, false);
+            return frame(true, readOnly, payloadPath);
+        };
+        if (drop(true, path) || layer.ModelHandle.IsValid())
+            return Fail("A model drop modified a read-only foliage layer.");
+        if (!drop(false, path) || layer.ModelHandle != model)
+            return Fail("The foliage model property did not accept a compatible model drop.");
+        if (drop(false, L"Resources/Texture/uv1.png") || layer.ModelHandle != model)
+            return Fail("A non-model resource changed the foliage model selection.");
+        layer.CardPreset = Engine::ETerrainFoliageCardPreset::CrossQuad;
+        if (shown("MeshHandle") || shown("CardPreset") || shown("Lod1MeshHandle") ||
+            !shown("EnableTreeWind") || !shown("UseSphericalCanopyNormals") || !shown("BillboardMaterialHandle"))
+            return Fail("Foliage model property visibility does not match model precedence.");
+        layer.ModelHandle.Reset();
+        if (!shown("MeshHandle") || !shown("CardPreset") || shown("EnableTreeWind") ||
+            shown("UseSphericalCanopyNormals") || shown("BillboardMaterialHandle"))
+            return Fail("Clearing the foliage model did not restore card property visibility.");
         return true;
     }
 
@@ -880,7 +987,8 @@ namespace
                 "CATEGORY_PHYSICS_3D", "STRUCT_CAMERA", "STRUCT_COLLIDER", "EditorCommon.General", "ResourcePicker.None",
                 "ResourcePicker.Clear", "ResourcePicker.Rejected", "Inspector.InvalidValue", "Inspector.AddValue",
                 "CATEGORY_CAMERA_PROJECTION", "STRUCT_ANIMATION_IK", "Engine::ECameraType.Perspective",
-                "PROP_CLOUD_TRACING_MAX_DISTANCE", "PROP_TARGET_ARM_LENGTH" })
+                "PROP_CLOUD_TRACING_MAX_DISTANCE", "PROP_TARGET_ARM_LENGTH", "PROP_TERRAIN_FOLIAGE_MODEL",
+                "TerrainEditor.FoliageModelHint" })
             {
                 const auto text = localization.GetText(std::string(key));
                 if (text.empty() || text == key) return Fail("An Inspector label is missing from generated catalogs.");
@@ -941,6 +1049,7 @@ namespace
                 return Fail("Inspector property units were not formatted correctly.");
         }
         if (!CheckAssetPathPickerThumbnail() || !CheckInteractions(registry) || !CheckDragDrop(registry) ||
+            !CheckFoliageModelPicker(registry) ||
             !CheckCommonBoolDrawers(registry) || !CheckCommonFloatDrawers(registry))
             return false;
         ImGui::DestroyContext(context);

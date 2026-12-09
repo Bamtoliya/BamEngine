@@ -3,6 +3,7 @@
 
 #include "common.hlsli"
 #include "instanceData.hlsli"
+#include "foliageTreeSpace.hlsli"
 
 float4x4 GetFoliageWorldMatrix(InstanceData instance)
 {
@@ -33,6 +34,24 @@ float3 GetFoliageLocalNormal(float3 position, float3 normal, InstanceData instan
 {
     if ((GetFoliageMode(instance) & 2u) == 0u)
         return normal;
+
+    if ((GetFoliageMode(instance) & 8u) != 0u)
+    {
+        const float3 modelPosition = mul(foliagePartToModel, float4(position, 1.0f)).xyz;
+        const float height = (modelPosition.y - foliageModelShape.x) * foliageModelShape.y;
+        const float weight = smoothstep(0.45f, 0.8f, height);
+        const float canopyY = foliageModelShape.x + 0.65f / foliageModelShape.y;
+        const float3 radial = modelPosition - float3(foliageModelShape.z, canopyY, foliageModelShape.w);
+        const float3 modelNormal = mul((float3x3)foliageNormalToModel, normal);
+        const float radialScale = max(max(abs(radial.x), abs(radial.y)), abs(radial.z));
+        const float normalScale = max(max(abs(modelNormal.x), abs(modelNormal.y)), abs(modelNormal.z));
+        if (radialScale == 0.0f || normalScale == 0.0f)
+            return normal;
+        const float3 blended = lerp(normalize(modelNormal / normalScale), normalize(radial / radialScale), weight);
+        const float3 localNormal = mul(transpose((float3x3)foliagePartToModel), blended);
+        const float localScale = max(max(abs(localNormal.x), abs(localNormal.y)), abs(localNormal.z));
+        return localScale > 0.0f ? normalize(localNormal / localScale) : normal;
+    }
 
     const float height = (position.y - instance.CustomData.x) * instance.CustomData.y;
     const float weight = smoothstep(0.45f, 0.8f, height);

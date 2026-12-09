@@ -358,7 +358,7 @@ When adding or moving a binding:
 
 셰이더 그래프 슬롯 1~7은 그 슬롯을 읽는 노드가 정한 형식으로 선언한다(2026-12-07 G10): 기본 `Texture2D`, `Shader.TextureSampleCube`는 `TextureCube`, `Shader.TextureSample3D`는 `Texture3D`, `Shader.TextureSampleArray`는 `Texture2DArray`. 한 슬롯에 형식을 섞으면 컴파일 오류다. 빈 슬롯은 형식과 관계없이 2D null SRV가 묶이며 셰이더는 존재 비트로 샘플을 건너뛴다. 그래프 ForwardTransparent PS의 `Shader.SceneDepth`·`Shader.DepthFade`는 패스 텍스처 `t4, space3`(G-Buffer 위치, `forwardParticlePS`·`waterPS`와 같은 자리)를 `g_ScenePosition`으로 읽는다.
 
-정적 메시 드로우(CPU 인스턴스 배치·GPU Driven, 스키닝 제외)는 `b0, space2`(RHI CBV slot `1`)에 메시 로컬 경계 32바이트(`float3 min`, pad, `float3 max`, pad)를 묶는다(2026-12-07 G10). 셰이더 그래프 `Shader.ObjectBounds`가 있을 때만 생성 VS·PS가 `GraphObjectBounds`로 선언해 읽고, 기본 정적 메시 셰이더는 이 슬롯을 읽지 않는다. 지형·스키닝·스프라이트·파티클은 같은 슬롯을 자기 상수로 쓴다.
+정적 메시 드로우(CPU 인스턴스 배치·GPU Driven, 스키닝 제외)는 `b0, space2`(RHI CBV slot `1`)에 176바이트를 묶는다. 앞 32바이트는 메시 로컬 경계(`float3 min`, pad, `float3 max`, pad)이며 뒤 144바이트는 아래 식생 공통 좌표 데이터다. 셰이더 그래프 `Shader.ObjectBounds`는 이 슬롯의 앞 32바이트를 읽고, 기본 정적 메시 VS는 식생 모드에 따라 공통 좌표 데이터를 사용한다. 지형·스키닝·스프라이트·파티클은 같은 슬롯을 자기 상수로 쓴다.
 
 데칼 도메인 그래프 PS(2026-12-07 G11)는 `decalPS`와 같은 자리를 쓴다: `b0, space0` 카메라, `t0`·`t1, space3` G-Buffer 위치·데칼 전 법선 복사본, `b1, space3` `DecalParams`. 추가로 `MaterialInterface::Bind(2)`가 `b0, space3` 재질 상수와 `t0~t10`·샘플러 `space1` 그래프 텍스처를 묶는다. 출력은 RT0~2(쓰기 마스크 RGB)뿐이다.
 
@@ -408,14 +408,15 @@ G-Buffer 정점 셰이더(`gbufferVS`, `gbufferSkinningVS`, 셰이더 그래프 
 
 - `b0, space0`의 `CommonData` / `CameraBuffer`는 17,744바이트다. 처음 400바이트는 카메라 행렬·위치·시간이고, 오프셋 400부터 160바이트는 `FoliageWindData`다. 오프셋 560은 전역 `SurfaceWetness`(`float`), 564는 `RainWetnessCount`(`uint`), 568은 8바이트 패딩이다. 오프셋 576부터 충돌 자국 24개가 있고 자국 하나는 위치·강도의 `float4`와 월드 법선·건조 대기 시간의 `float4`로 32바이트다. 기본 메시·지형·생성된 G-Buffer 그래프에서 읽는다.
 - 평면 바닥 수분 격자는 기존 충돌 자국 뒤 오프셋 1344부터 이어진다. 첫 `float4`는 월드 중심 xyz와 폭(m), 이어지는 `float4[1024]`는 X 우선으로 묶은 64×64 수분이다. 폭 0은 비활성이다. 셰이더는 바닥 높이 ±4cm의 위쪽 표면에서 보간한다.
-- `InstanceData` 96바이트 계약에서 `PickingData.w`가 0이면 일반 메시, 양수면 F2 카드 색, 음수면 나무 바람이다. 나무 플래그가 있을 때만 `CustomData.xy`를 로컬 최저 Y와 로컬 높이의 역수로 사용한다. Surface 그래프의 `Shader.InstanceCustomData`는 이 내부 값을 0으로 가린다. 일반 메시의 사용자 데이터 및 CPU/GPU Driven 복사는 그대로다.
+- `InstanceData` 96바이트 계약에서 `PickingData.w`가 0이면 일반 메시, 양수면 F2 카드 색, 음수면 나무 모드다. 나무 모드의 `CustomData` 해석은 아래 모드별 계약을 따른다. Surface 그래프의 `Shader.InstanceCustomData`는 이 내부 값을 0으로 가린다. 일반 메시의 사용자 데이터 및 CPU/GPU Driven 복사는 그대로다.
+- 정적 메시의 `b0, space2`는 176바이트다. 앞 32바이트는 기존 메시 로컬 경계이고, 뒤 144바이트는 파트→모델 행렬, 정규화된 역전치 법선 행렬, 모델 전체 경계의 최저 Y·역높이·중심 XZ다. 식생 모드 비트 8은 이 공유 모델 좌표와 `CustomData.xyz`의 배치 월드 원점을 사용한다. CPU 배치는 서로 다른 파트 상수를 합치지 않으며 일반 GPU Driven 경로는 해당 명령을 CPU로 넘긴다. 식생 전용 GPU 경로는 파트별 상수를 바인딩한다.
 
 
 ### 식생 전용 GPU 컬링과 LOD
 
-- `foliageCullCS`의 `b0, space3`는 240바이트 `FoliageCullConstants`다. 프러스텀 평면 6개, 카메라 위치, 전환 거리 4개, 거리 한도·페이드 시작·피킹 번호, LOD별 모양 float4[3], 모드 float4, 인덱스 수 3개와 LOD 수, 원본 수와 초기화 플래그 순서다. 일반 Geometry는 이후 같은 슬롯에 MaterialConstants를 바인딩한다.
+- `foliageCullCS`의 `b0, space3`는 240바이트 `FoliageCullConstants`다. 프러스텀 평면 6개, 카메라 위치 xyz·빌보드 페이드인 종료 거리 w, 전환 거리 4개, 거리 한도·페이드 시작·타일 피킹 번호·최소 거리, LOD별 모양 float4[3], 모드 float4, 인덱스 수 3개와 LOD 수, 원본 수·초기화 플래그·개별 피킹 시작 번호·개수 순서다. 개별 피킹이 활성화되면 후보의 인스턴스 인덱스를 시작 번호에 더하고 범위 밖이면 타일 번호를 쓴다. CPU 경로도 같은 규칙이다. 최소 거리는 포함 경계이며 0은 제한 없음이다. 페이드인 종료 거리 0은 비활성이며, 활성 설정은 단독 빌보드에만 적용하고 원거리 페이드와 겹치지 않아야 한다. CPU 그림자 선택에도 최소 거리 규칙이 적용되며 별도 그림자 거리 범위를 지정할 수 있다. 일반 Geometry는 이후 같은 슬롯에 MaterialConstants를 바인딩한다.
 - `t6, space3`는 레이어·타일 원본 Raw SRV다. 원소는 112바이트로 `InstanceData` 96바이트와 원점 xyz·경계 반경 w의 float4다. `u0/u1, space3`는 기존 96바이트 인스턴스 출력과 20바이트 간접 인자다. 버킷 k의 출력 시작은 `k * 원본 수`이며 카운터 초기화와 컬링 사이에 인자 UAV 장벽을 둔다.
-- `PickingData.z`가 양수면 그 값 미만의 노이즈를 버린다. 음수인 다음 LOD는 `1 + fade` 이상의 노이즈를 버린다. `PickingData.w`의 음수 모드는 절댓값 비트 1 = 나무 바람, 2 = 수관 법선, 4 = 빌보드다. 모드 1·2의 `CustomData`는 최저 Y, 역높이, 중심 XZ다. 모드 4는 최저 Y, 높이, 반폭, 0이다.
+- `PickingData.z`가 양수면 그 값 미만의 노이즈를 버린다. 음수인 다음 LOD는 `1 + fade` 이상의 노이즈를 버린다. `PickingData.w`의 음수 모드는 절댓값 비트 1 = 나무 바람, 2 = 수관 법선, 4 = 빌보드, 8 = 모델 공통 나무 좌표다. 비트 8이 없는 모드 1·2의 `CustomData`는 최저 Y, 역높이, 중심 XZ다. 비트 8이 있으면 `CustomData.xyz`는 파트별로 같은 배치 원점이며 `foliageCullCS`는 후보의 `centerRadius.xyz`에서 복사한다. 모드 4는 최저 Y, 높이, 반폭, 0이다.
 
 `temporalAAPS`는 `SV_Target0`에 HDR 장면 색, `SV_Target1`에 다음 프레임의 이력을 쓴다. G-Buffer의 발광 타깃은 1보다 밝은 값을 담도록 `R11G11B10_UFLOAT`이다(알파 없음).
 

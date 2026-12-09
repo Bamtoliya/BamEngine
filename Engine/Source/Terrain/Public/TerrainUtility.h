@@ -3,7 +3,9 @@
 #include "Engine_API.h"
 #include "Types.h"
 #include "Mesh.h"
+#include "BoundingBox.h"
 #include "FrustumCuller.h"
+#include "ResourceHandle.h"
 #include <entt/entity/registry.hpp>
 #include <cstddef>
 #include <span>
@@ -13,6 +15,11 @@ BEGIN(Engine)
 struct TerrainComponent;
 struct LandscapeComponent;
 struct TerrainFoliageInstance;
+struct TerrainFoliageLayer;
+struct FoliagePartInstanceTarget;
+class Model;
+class MaterialInterface;
+struct ModelRenderPart;
 enum class ETerrainFoliageCardPreset : uint8;
 struct SplineComponent;
 enum class ETerrainAttribute : uint8;
@@ -22,6 +29,12 @@ struct TerrainSurfaceSample
 	f32 NormHeight = 0.0f;
 	ETerrainAttribute Attribute{};
 	entt::entity TileEntity = entt::null;
+};
+
+struct FoliagePartBounds
+{
+	BoundingBox LocalBounds;
+	mat4 ModelLocalTransform{ 1.0f };
 };
 enum class ETerrainBrushMode : uint8
 {
@@ -384,10 +397,21 @@ public:
 	static bool ApplySplineDeform(TerrainComponent& terrain, const glm::mat4& terrainWorldMatrix, const SplineComponent& spline, const glm::mat4& splineWorldMatrix, const TerrainSplineDeformParams& params);
 	// 스플라인 경로를 따라 스플랫 레이어 및 속성 맵을 자동 페인팅한다(L3-2).
 	static bool ApplySplinePaint(TerrainComponent& terrain, const glm::mat4& terrainWorldMatrix, const SplineComponent& spline, const glm::mat4& splineWorldMatrix, const TerrainSplinePaintParams& params);
-	// 식생 레이어 설정의 변경 감지용 해시를 계산한다(L5-1).
 	static Mesh* CreateFoliageCardMesh(ETerrainFoliageCardPreset preset);
+	// 파트와 사용 가능한 LOD의 경계를 합치고 모델 원점 기준의 반경을 구한다. 실패 시 출력은 변경하지 않는다.
+	static bool ComputeFoliageModelBounds(std::span<const FoliagePartBounds> parts, BoundingBox& outBounds, f32& outRadius);
+	// 상주 정적 모델의 파트와 LOD1을 준비한다. 실패 시 출력은 변경하지 않으며 GPU 버퍼는 검사하지 않는다.
+	[[nodiscard]] static EResult PrepareFoliageModelParts(const Model& model, const ResourceHandle<MaterialInterface>& materialOverride,
+		std::vector<ModelRenderPart>& outParts, BoundingBox& outBounds, f32& outRadius, bool& outHasWpo);
+	// billboardMesh는 엔진의 [-1, 1] QuadMesh여야 하고 배치 인스턴스는 양의 스케일을 사용해야 한다.
+	// 실패 시 출력은 변경하지 않는다.
+	[[nodiscard]] static EResult BuildFoliageModelDrawSources(const Model& model, const TerrainFoliageLayer& layer,
+		const ResourceHandle<Mesh>& billboardMesh, const mat4& world, uint32 instanceCount,
+		std::vector<FoliagePartInstanceTarget>& outTargets, f32& outRadius);
 	static vec3 SampleFoliageRootColor(const TerrainComponent& terrain, const vec3& localPosition, std::span<const vec3> layerColors);
+	// 식생 레이어 설정의 변경 감지용 해시를 계산한다(L5-1).
 	static uint64 ComputeFoliageConfigHash(const TerrainComponent& terrain);
+	static uint64 ComputeFoliageModelStateHash(const TerrainComponent& terrain, const ResourceHandle<Mesh>& billboardMesh);
 	// 지형 레이어·높이·경사·속성(Hole/Water 제외)을 기반으로 프로시저럴 식생 인스턴스를 결정적으로 산출한다(L5-1).
 	static bool GenerateFoliageInstances(const TerrainComponent& terrain, std::vector<TerrainFoliageInstance>& outInstances);
 	// 기존 식생 인스턴스 목록을 최신 지형 높이·법선에 재스냅하고 Hole/Water 영역의 인스턴스를 제거한다(L5-2).

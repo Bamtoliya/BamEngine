@@ -4,6 +4,13 @@
 #include "Entity.h"
 
 BEGIN(Editor)
+struct FoliageSelection
+{
+	Entity* terrain = nullptr;
+	uint32 index = 0;
+	uint64 generation = 0;
+};
+
 class SelectionManager : public Base
 {
 	DECLARE_SINGLETON(SelectionManager)
@@ -28,6 +35,8 @@ public:
 	void AddToSelection(Entity* entity);
 	void AddToEntitySelection(Entity* entity) { AddToSelection(entity); }
 	void ClearSelection(bool force = false);
+	bool SelectFoliage(Entity* terrain, uint32 index, uint64 generation, bool additive);
+	vector<FoliageSelection> GetSelectedFoliage();
 public:
 	bool IsPrimarySelectionLocked() { return m_LockPrimarySeletion; }
 	void SetPrimarySelectionLock(bool lock = true) { m_LockPrimarySeletion = lock; }
@@ -50,6 +59,13 @@ public:
 private:
 	bool m_LockPrimarySeletion = { false };
 	vector<Entity::WeakRef> m_SelectedEntities;
+	struct FoliageRef
+	{
+		Entity::WeakRef terrain;
+		uint32 index = 0;
+		uint64 generation = 0;
+	};
+	vector<FoliageRef> m_SelectedFoliage;
 	filesystem::path m_LastSelectedAssetPath;
 	filesystem::path m_LastSelectedResourcePath;
 };

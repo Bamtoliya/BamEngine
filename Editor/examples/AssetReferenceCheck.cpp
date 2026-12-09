@@ -4,6 +4,7 @@
 #include "PlatformPath.h"
 #include "Engine_Includes.h"
 #include "ResourceManager.h"
+#include "PakArchive.h"
 #include "ResourceHandleArchiveAdapter.h"
 #include "AssetPathRelocation.h"
 #include "AssetIdResolver.h"
@@ -137,6 +138,188 @@ namespace
                 << ", source=" << Engine::Unicode::WideToUtf8(issue.SourceFile.wstring())
                 << ", target=" << issue.TargetReference << '\n';
         return issues.empty();
+    }
+
+    bool CheckBundleBuildDependencies(const fs::path& assets)
+    {
+        using Editor::AssetReferenceValidator;
+        const auto directory = assets / "BundleDependencyCheck";
+        const auto original = directory / "Original";
+        const auto copied = directory / "Copied";
+        Fixture fixture{ directory };
+        std::error_code error;
+        fs::create_directories(original / "Materials", error);
+        if (error) return false;
+        fs::create_directories(original / "Textures", error);
+        if (error) return false;
+        const auto modelText =
+            R"({"Material":{"Null":false,"BundleReference":{"Version":1,"RootDepth":0,"RelativePath":"Materials/Leaf.bammatinst.json"}}})";
+        const auto materialText =
+            R"({"Texture":{"Null":false,"BundleReference":{"Version":1,"RootDepth":1,"RelativePath":"../Textures/Leaf.png"}}})";
+        if (!WriteFixture(original / "Tree.bammodel.json", modelText) ||
+            !WriteFixture(original / "Materials" / "Leaf.bammatinst.json", materialText) ||
+            !WriteFixture(original / "Textures" / "Leaf.png", "fixture"))
+            return false;
+
+        archive::BeveArchive binary;
+        const Engine::ResourceBundleReference reference{ 0, "Materials/Leaf.bammatinst.json" };
+        if (!binary.WriteObject("Material", reference, archive_resource::WriteBundleReference) ||
+            !binary.SaveToFile(original / "Tree.bammodel"))
+            return false;
+        using Probe = Editor::EBundleDocumentProbe;
+        std::string binaryBytes;
+        if (AssetReferenceValidator::ProbeBundleDocument(original / "Tree.bammodel.json") != Probe::HasBundleReference ||
+            AssetReferenceValidator::ProbeBundleDocument(original / "Tree.bammodel") != Probe::HasBundleReference ||
+            AssetReferenceValidator::ProbeBundleDocument(original / "Textures" / "Leaf.png") != Probe::NotApplicable ||
+            !binary.Encode(binaryBytes) ||
+            AssetReferenceValidator::ProbeBundleDocumentContents(original / "Tree.bammodel", binaryBytes) !=
+                Probe::HasBundleReference)
+            return false;
+        archive::BeveArchive ordinaryBinary;
+        const auto plainBinary = directory / "Plain.bammodel";
+        const auto invalidBinary = directory / "Invalid.bammodel";
+        if (!ordinaryBinary.Write("Value", 7) || !ordinaryBinary.SaveToFile(plainBinary) ||
+            !WriteFixture(invalidBinary, "not beve") ||
+            AssetReferenceValidator::ProbeBundleDocument(plainBinary) != Probe::NoBundleReference ||
+            AssetReferenceValidator::ProbeBundleDocument(invalidBinary) != Probe::Unreadable ||
+            !fs::remove(plainBinary, error) || error || !fs::remove(invalidBinary, error) || error)
+            return false;
+        const auto arrayJson = directory / "Array.json";
+        const auto invalidJson = directory / "Invalid.json";
+        if (!WriteFixture(arrayJson, R"([{"nested":{"BundleReference":{"Version":1}}}])") ||
+            !WriteFixture(invalidJson, "{broken") ||
+            AssetReferenceValidator::ProbeBundleDocument(arrayJson) != Probe::HasBundleReference ||
+            AssetReferenceValidator::ProbeBundleDocument(invalidJson) != Probe::Unreadable)
+            return false;
+        if (!WriteFixture(arrayJson, R"([{"message":"ordinary"}])") ||
+            AssetReferenceValidator::ProbeBundleDocument(arrayJson) != Probe::NoBundleReference)
+            return false;
+        const auto pakPath = directory / "Probe.bampak";
+        Engine::PakWriter pakWriter;
+        if (pakWriter.AddFile("Project://Array.json", arrayJson) != Engine::EResult::Success ||
+            !WriteFixture(arrayJson, R"([{"nested":{"BundleReference":{"Version":1}}}])") ||
+            pakWriter.WriteToFile(pakPath) != Engine::EResult::Success)
+            return false;
+        Engine::PakReader pakReader;
+        std::vector<std::uint8_t> pakBytes;
+        if (pakReader.Mount(pakPath) != Engine::EResult::Success ||
+            pakReader.ReadEntry("Project://Array.json", pakBytes) != Engine::EResult::Success || pakBytes.empty())
+            return false;
+        const std::string_view packedText(reinterpret_cast<const char*>(pakBytes.data()), pakBytes.size());
+        if (AssetReferenceValidator::ProbeBundleDocumentContents(arrayJson, packedText) != Probe::HasBundleReference)
+            return false;
+        const auto pakProbe = AssetReferenceValidator::ProbeBundlePak(pakReader);
+        if (pakProbe.Result != Probe::HasBundleReference || pakProbe.Uri != "Project://Array.json")
+            return false;
+        pakReader.Unmount();
+        pakWriter.Clear();
+        if (!WriteFixture(arrayJson, R"([{"message":"ordinary"}])") ||
+            pakWriter.AddFile("Project://Array.json", arrayJson) != Engine::EResult::Success ||
+            pakWriter.AddFile("Project://Ignored.png", invalidJson) != Engine::EResult::Success ||
+            pakWriter.WriteToFile(pakPath) != Engine::EResult::Success ||
+            pakReader.Mount(pakPath) != Engine::EResult::Success ||
+            AssetReferenceValidator::ProbeBundlePak(pakReader).Result != Probe::NoBundleReference)
+            return false;
+        pakReader.Unmount();
+        pakWriter.Clear();
+        if (pakWriter.AddFile("Project://Broken.json", invalidJson) != Engine::EResult::Success ||
+            pakWriter.WriteToFile(pakPath) != Engine::EResult::Success ||
+            pakReader.Mount(pakPath) != Engine::EResult::Success)
+            return false;
+        const auto invalidPak = AssetReferenceValidator::ProbeBundlePak(pakReader);
+        if (invalidPak.Result != Probe::Unreadable || invalidPak.Uri != "Project://Broken.json")
+            return false;
+        pakReader.Unmount();
+        pakWriter.Clear();
+        if (pakWriter.AddFile("Project://Tree.bammodel", original / "Tree.bammodel") != Engine::EResult::Success ||
+            pakWriter.WriteToFile(pakPath) != Engine::EResult::Success ||
+            pakReader.Mount(pakPath) != Engine::EResult::Success)
+            return false;
+        const auto binaryPak = AssetReferenceValidator::ProbeBundlePak(pakReader);
+        if (binaryPak.Result != Probe::HasBundleReference || binaryPak.Uri != "Project://Tree.bammodel")
+            return false;
+        pakReader.Unmount();
+        if (!fs::remove(pakPath, error) || error || !fs::remove(arrayJson, error) || error ||
+            !fs::remove(invalidJson, error) || error)
+            return false;
+        fs::copy(original, copied, fs::copy_options::recursive, error);
+        if (error) return false;
+
+        for (const auto& bundle : { original, copied })
+        {
+            for (const auto* name : { L"Tree.bammodel.json", L"Tree.bammodel" })
+            {
+                std::vector<fs::path> dependencies;
+                bool hasBundle = false;
+                if (!AssetReferenceValidator::ValidateBuildAsset(bundle / name, &dependencies, &hasBundle).empty() ||
+                    !hasBundle || dependencies.size() != 2 ||
+                    std::ranges::find(dependencies, fs::canonical(bundle / "Materials" / "Leaf.bammatinst.json")) == dependencies.end() ||
+                    std::ranges::find(dependencies, fs::canonical(bundle / "Textures" / "Leaf.png")) == dependencies.end())
+                    return false;
+            }
+        }
+        const auto wholeMove = AssetReferenceValidator::AnalyzeBundleMove({ { original, directory / "Moved" } });
+        if (!wholeMove.IsComplete || !wholeMove.References.empty())
+            return false;
+        const auto material = original / "Materials" / "Leaf.bammatinst.json";
+        const auto materialMove = AssetReferenceValidator::AnalyzeBundleMove(
+            { { material, material.parent_path() / "Renamed.bammatinst.json" } });
+        if (!materialMove.IsComplete || materialMove.References.size() != 2 ||
+            std::ranges::any_of(materialMove.References,
+                [&](const auto& link) { return !Engine::PlatformPath::IsSamePath(link.Target, material); }))
+            return false;
+        const auto texture = original / "Textures" / "Leaf.png";
+        const auto textureMove = AssetReferenceValidator::AnalyzeBundleMove(
+            { { texture, texture.parent_path() / "Renamed.png" } });
+        if (!textureMove.IsComplete || textureMove.References.size() != 1 ||
+            !Engine::PlatformPath::IsSamePath(textureMove.References.front().Source, material) ||
+            !Engine::PlatformPath::IsSamePath(textureMove.References.front().Target, texture))
+            return false;
+        {
+            constexpr auto mountName = "BundleMoveOuterScope";
+            if (!Engine::PlatformPath::RegisterContentMount({ mountName, assets.parent_path(), true, false }))
+                return false;
+            struct MountScope
+            {
+                ~MountScope() { Engine::PlatformPath::UnregisterContentMount("BundleMoveOuterScope"); }
+            } mountScope;
+            if (AssetReferenceValidator::AnalyzeBundleMove({ { original, directory / "Moved" } }).IsComplete)
+                return false;
+        }
+        const auto moved = directory / "Moved";
+        fs::rename(original, moved, error);
+        if (error) return false;
+        const auto undoMove = AssetReferenceValidator::AnalyzeBundleMove({ { moved, original } });
+        if (!undoMove.IsComplete || !undoMove.References.empty())
+            return false;
+        const auto newDocument = directory / "Added.bammodel.json";
+        if (!WriteFixture(newDocument,
+            R"({"Texture":{"Null":false,"BundleReference":{"Version":1,"RootDepth":0,"RelativePath":"Moved/Textures/Leaf.png"}}})"))
+            return false;
+        const auto blockedUndo = AssetReferenceValidator::AnalyzeBundleMove({ { moved, original } });
+        if (!blockedUndo.IsComplete || blockedUndo.References.size() != 1 ||
+            !Engine::PlatformPath::IsSamePath(blockedUndo.References.front().Source, newDocument))
+            return false;
+        if (!fs::remove(newDocument, error) || error) return false;
+        fs::rename(moved, original, error);
+        if (error) return false;
+        if (!fs::remove(copied / "Textures" / "Leaf.png", error) || error ||
+            AssetReferenceValidator::ValidateBuildAsset(copied / "Tree.bammodel.json").empty())
+            return false;
+        if (AssetReferenceValidator::ProbeBundleDocument(copied / "Materials" / "Leaf.bammatinst.json") !=
+            Probe::HasBundleReference)
+            return false;
+        if (AssetReferenceValidator::AnalyzeBundleMove({ { original, directory / "Moved" } }).IsComplete)
+            return false;
+        const auto empty = directory / "Empty";
+        if (!fs::create_directory(empty, error) || error) return false;
+        const auto emptyMove = AssetReferenceValidator::AnalyzeBundleMove({ { empty, directory / "RenamedEmpty" } });
+        if (!emptyMove.IsComplete || !emptyMove.References.empty()) return false;
+        if (!WriteFixture(original / "Tree.bammodel.json",
+            R"({"Material":{"Null":false,"BundleReference":{"Version":1,"RootDepth":0,"RelativePath":"../outside.bammatinst.json"}}})") ||
+            AssetReferenceValidator::ValidateBuildAsset(original / "Tree.bammodel.json").empty())
+            return false;
+        return true;
     }
 
     bool CheckReferenceTimings()
@@ -2213,6 +2396,9 @@ int RunAssetReferenceChecks()
     Engine::PlatformPath::SetProjectAssetRoot(assets);
     Engine::PlatformPath::SetEngineResourceRoot(engine);
     Engine::PlatformPath::RegisterVirtualScheme({ L"Editor", root / "EditorResources", true, true });
+
+    if (!CheckBundleBuildDependencies(assets))
+        return 75;
 
     const auto scene = assets / "Sample.bamscene.json";
     const auto material = materials / "Brick.bammat.json";

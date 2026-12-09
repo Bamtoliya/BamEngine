@@ -657,7 +657,8 @@ int main()
 			const char* declaration = "cbuffer GraphObjectBounds : register(b0, space2)";
 			Expect(ps.find(declaration) != std::string::npos && ps.find("(graphObjectBoundsMax - graphObjectBoundsMin)") != std::string::npos,
 				"Object Bounds local size must read the per-draw bounds constant buffer in the pixel shader.");
-			Expect(vs.find(declaration) != std::string::npos && vs.find("mul(abs((float3x3)world), ") != std::string::npos,
+			Expect(vs.find("#include \"foliageWind.hlsli\"") != std::string::npos &&
+				vs.find(declaration) == std::string::npos && vs.find("mul(abs((float3x3)world), ") != std::string::npos,
 				"Object Bounds world extents must transform the local bounds by the instance matrix in the vertex shader.");
 
 			Accept(boundsGraph.RemoveNode(bounds));

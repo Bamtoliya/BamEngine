@@ -5,6 +5,9 @@
 #include "GraphSystem.h"
 #include "ResourceBinaryHeader.h"
 #include "AssetIdResolver.h"
+#include "ResourceHandleArchiveAdapter.h"
+#include "ResourceBundlePath.h"
+#include "PakArchive.h"
 #include "ReflectionRegistry.h"
 #include "Logger.h"
 #include <algorithm>
@@ -21,6 +24,7 @@
 #include <reflection_archive/ReflectionArchiveAdapter.h>
 #include <glaze/beve.hpp>
 #include <glaze/glaze.hpp>
+#include <fmt/format.h>
 #include <set>
 #include <string_view>
 #include <tuple>
@@ -259,7 +263,9 @@ namespace Editor
             const auto extension = Engine::ToLowerStr(Engine::Unicode::WideToUtf8(path.extension().wstring()));
             return extension == ".bammatinst" || extension == ".bammat" || extension == ".bammodel" ||
                 extension == ".bamsprite" || extension == ".bamterrainlayer" ||
-                extension == ".bameffect" || extension == ".bamvfx" || extension == ".beve";
+                extension == ".bameffect" || extension == ".effect" || extension == ".bamvfx" || extension == ".vfx" ||
+                extension == ".bamspriteanim" ||
+                extension == ".spriteanim" || extension == ".bamtimeline" || extension == ".beve";
         }
 
         bool ReadReferenceDocument(const std::filesystem::path& source, ReferenceJson& document)
@@ -279,6 +285,80 @@ namespace Editor
                 }
             }
             return ParseReferenceDocument(text, document);
+        }
+
+        bool ContainsBundleMarker(const archive::detail::ArchiveValue& value)
+        {
+            using Value = archive::detail::ArchiveValue;
+            if (const auto* object = value.get_if<Value::object_t>())
+            {
+                if (object->contains("BundleReference")) return true;
+                for (const auto& field : *object)
+                    if (ContainsBundleMarker(field.second)) return true;
+            }
+            else if (const auto* array = value.get_if<Value::array_t>())
+            {
+                for (const auto& child : *array)
+                    if (ContainsBundleMarker(child)) return true;
+            }
+            return false;
+        }
+
+        struct BundleDependency
+        {
+            std::filesystem::path Target;
+            std::string Error;
+            Engine::ResourceBundleReference Reference;
+        };
+
+        void CollectBundleDependencies(const ReferenceJson& value, const std::filesystem::path& source,
+            std::vector<BundleDependency>& dependencies)
+        {
+            if (const auto* object = value.get_if<ReferenceJson::object_t>())
+            {
+                if (object->contains("BundleReference"))
+                {
+                    BundleDependency dependency;
+                    std::string encoded;
+                    archive::JsonArchive ar;
+                    Engine::ResourceBundleReference reference;
+                    auto context = Engine::MakeResourceReadContext(source);
+                    std::filesystem::path root;
+                    archive::ArchiveResult result;
+                    if (glz::write_json(value, encoded))
+                        result = { archive::ArchiveErrorCode::InvalidDocument, "BundleReference" };
+                    else
+                        result = ar.Decode(encoded);
+                    if (result) result = archive_resource::ReadBundleReference(ar, reference);
+                    if (result) dependency.Reference = reference;
+                    if (result) result = archive_resource::ResolveBundleReferenceLocation(
+                        context, reference, root, dependency.Target);
+                    if (result)
+                    {
+                        Engine::ResourceBundleFileGuard guard;
+                        const auto locked = guard.Lock(root, context.DocumentPath, dependency.Target);
+                        if (!locked)
+                        {
+                            const auto& error = locked.error();
+                            dependency.Error = fmt::format("BundleReference.File: code={}, path={}, system={}",
+                                static_cast<int>(error.Code), Engine::Unicode::WideToUtf8(error.Path.wstring()),
+                                error.SystemError.message());
+                            dependency.Target.clear();
+                        }
+                    }
+                    else
+                        dependency.Error = result.Field.empty() ? "BundleReference" : result.Field;
+                    dependencies.push_back(std::move(dependency));
+                    return;
+                }
+                for (const auto& field : *object)
+                    CollectBundleDependencies(field.second, source, dependencies);
+            }
+            else if (const auto* elements = value.get_if<ReferenceJson::array_t>())
+            {
+                for (const auto& element : *elements)
+                    CollectBundleDependencies(element, source, dependencies);
+            }
         }
 
         template<typename Value, typename Visitor>
@@ -1326,19 +1406,19 @@ namespace Editor
     }
 
     std::vector<AssetReferenceIssue> AssetReferenceValidator::ValidateBuildScene(const std::filesystem::path& scenePath,
-        std::vector<std::filesystem::path>* referencedFiles)
+        std::vector<std::filesystem::path>* referencedFiles, bool* hasBundleReferences)
     {
-        return ValidateBuildRoot(scenePath, true, referencedFiles);
+        return ValidateBuildRoot(scenePath, true, referencedFiles, hasBundleReferences);
     }
 
     std::vector<AssetReferenceIssue> AssetReferenceValidator::ValidateBuildAsset(const std::filesystem::path& assetPath,
-        std::vector<std::filesystem::path>* referencedFiles)
+        std::vector<std::filesystem::path>* referencedFiles, bool* hasBundleReferences)
     {
-        return ValidateBuildRoot(assetPath, false, referencedFiles);
+        return ValidateBuildRoot(assetPath, false, referencedFiles, hasBundleReferences);
     }
 
     std::vector<AssetReferenceIssue> AssetReferenceValidator::ValidateBuildRoot(const std::filesystem::path& rootPath,
-        bool isScene, std::vector<std::filesystem::path>* referencedFiles)
+        bool isScene, std::vector<std::filesystem::path>* referencedFiles, bool* hasBundleReferences)
     {
         namespace fs = std::filesystem;
         using Path = Engine::PlatformPath;
@@ -1347,6 +1427,8 @@ namespace Editor
         std::vector<AssetReferenceIssue> issues;
         if (referencedFiles)
             referencedFiles->clear();
+        if (hasBundleReferences)
+            *hasBundleReferences = false;
         const auto report = [&](const fs::path& source, const std::string& target, Issue type)
             {
                 AssetReferenceIssue issue{};
@@ -1396,6 +1478,29 @@ namespace Editor
             {
                 report(source, {}, Issue::UnreadableDocument);
                 continue;
+            }
+
+            std::vector<BundleDependency> bundleDependencies;
+            CollectBundleDependencies(document, source, bundleDependencies);
+            if (hasBundleReferences && !bundleDependencies.empty())
+                *hasBundleReferences = true;
+            for (const auto& dependency : bundleDependencies)
+            {
+                if (!dependency.Error.empty())
+                {
+                    report(source, dependency.Error, Issue::UnreadableDocument);
+                    continue;
+                }
+                const auto uri = Path::ToVirtualUri(dependency.Target);
+                if (!Path::IsProjectUri(uri) && !Path::IsEngineUri(uri) && !Path::IsMountUri(uri))
+                {
+                    report(source, Engine::Unicode::WideToUtf8(dependency.Target.wstring()), Issue::OutsideRuntimeRoots);
+                    continue;
+                }
+                if (referencedFiles && collected.insert(dependency.Target).second)
+                    referencedFiles->push_back(dependency.Target);
+                if (IsReferenceDocumentPath(dependency.Target) || IsBeveReferenceDocumentPath(dependency.Target))
+                    pending.push_back(dependency.Target);
             }
 
             ReferenceIds referenceIds;
@@ -1463,6 +1568,72 @@ namespace Editor
         }
 
         return issues;
+    }
+
+    EBundleDocumentProbe AssetReferenceValidator::ProbeBundleDocument(const std::filesystem::path& path)
+    {
+        if (!IsBundleDocumentPath(path))
+            return EBundleDocumentProbe::NotApplicable;
+
+        std::string bytes;
+        if (!ReadTextFile(path, bytes))
+            return EBundleDocumentProbe::Unreadable;
+        return ProbeBundleDocumentContents(path, bytes);
+    }
+
+    EBundleDocumentProbe AssetReferenceValidator::ProbeBundleDocumentContents(
+        const std::filesystem::path& path, std::string_view bytes)
+    {
+        if (!IsBundleDocumentPath(path))
+            return EBundleDocumentProbe::NotApplicable;
+        if (bytes.empty())
+            return EBundleDocumentProbe::Unreadable;
+
+        archive::detail::ArchiveValue value;
+        bool decoded = false;
+        if (IsBeveReferenceDocumentPath(path))
+        {
+            const auto result = glz::read_beve(value, bytes);
+            decoded = !result && result.count == bytes.size();
+        }
+        if (!decoded)
+        {
+            if (bytes.starts_with("\xEF\xBB\xBF")) bytes.remove_prefix(3);
+            const std::string text(bytes);
+            archive::detail::ArchiveValue json;
+            decoded = !glz::validate_json(text) && !glz::read_json(json, text);
+            if (decoded) value = std::move(json);
+        }
+        if (!decoded)
+            return EBundleDocumentProbe::Unreadable;
+        return ContainsBundleMarker(value) ? EBundleDocumentProbe::HasBundleReference
+            : EBundleDocumentProbe::NoBundleReference;
+    }
+
+    bool AssetReferenceValidator::IsBundleDocumentPath(const std::filesystem::path& path)
+    {
+        return IsReferenceDocumentPath(path) || IsBeveReferenceDocumentPath(path);
+    }
+
+    BundlePakProbeResult AssetReferenceValidator::ProbeBundlePak(const Engine::PakReader& reader)
+    {
+        if (!reader.IsMounted())
+            return { EBundleDocumentProbe::Unreadable, {} };
+        std::vector<std::uint8_t> bytes;
+        for (const auto& entry : reader.GetEntries())
+        {
+            const auto path = Engine::Utf8ToPath(entry.Uri);
+            if (!IsBundleDocumentPath(path))
+                continue;
+            if (reader.ReadEntry(entry.Uri, bytes) != Engine::EResult::Success)
+                return { EBundleDocumentProbe::Unreadable, entry.Uri };
+            const std::string_view contents = bytes.empty() ? std::string_view{}
+                : std::string_view(reinterpret_cast<const char*>(bytes.data()), bytes.size());
+            const auto result = ProbeBundleDocumentContents(path, contents);
+            if (result != EBundleDocumentProbe::NoBundleReference)
+                return { result, entry.Uri };
+        }
+        return {};
     }
 
     bool AssetReferenceValidator::IsReferenceDocumentPath(const std::filesystem::path& path)
@@ -2887,6 +3058,120 @@ namespace Editor
     AssetReferenceImpact AssetReferenceValidator::AnalyzeMove(const std::vector<std::filesystem::path>& targets)
     {
         return AnalyzeFileChange(targets, true);
+    }
+
+    AssetReferenceImpact AssetReferenceValidator::AnalyzeBundleMove(const std::vector<AssetPathMove>& moves)
+    {
+        namespace fs = std::filesystem;
+        using Path = Engine::PlatformPath;
+        AssetReferenceImpact impact;
+        std::error_code error;
+        const auto root = fs::canonical(Path::GetProjectAssetRoot(), error);
+        if (error || !fs::is_directory(root, error) || moves.empty())
+        {
+            BAM_LOG(Warn, "Editor", "Asset", "Bundle move analysis could not resolve the project root or move list.");
+            return { {}, false };
+        }
+
+        std::vector<AssetPathMove> canonicalMoves;
+        for (const auto& move : moves)
+        {
+            const DWORD attributes = GetFileAttributesW(move.Before.c_str());
+            if (attributes == INVALID_FILE_ATTRIBUTES || (attributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0)
+            {
+                BAM_LOG(Warn, "Editor", "Asset", "Bundle move analysis rejected an unreadable or redirected source: {}",
+                    Engine::Unicode::WideToUtf8(move.Before.wstring()));
+                return { {}, false };
+            }
+            const auto before = fs::canonical(move.Before, error);
+            const auto after = Path::Normalize(move.After);
+            if (error || !IsInAssetTree(before, root) || !IsInAssetTree(after, root))
+            {
+                BAM_LOG(Warn, "Editor", "Asset", "Bundle move analysis rejected a move path.");
+                return { {}, false };
+            }
+            canonicalMoves.push_back({ before, after });
+        }
+
+        if (std::ranges::all_of(canonicalMoves, [](const auto& move) { return IsEmptyDirectory(move.Before); }))
+            return impact;
+
+        const auto hasExternalScope = [&](const fs::path& input)
+        {
+            if (input.empty()) return false;
+            std::error_code scopeError;
+            const auto scope = fs::weakly_canonical(input, scopeError);
+            return scopeError || (!Path::IsSamePath(scope, root) &&
+                Engine::GetResourceBundleRootDepth(scope, root / "__bundle_scope_probe").has_value());
+        };
+        if (hasExternalScope(Path::GetEngineResourceRoot()) ||
+            std::ranges::any_of(Path::GetContentMounts(),
+                [&](const auto& mount) { return hasExternalScope(mount.RootPath); }))
+        {
+            BAM_LOG(Warn, "Editor", "Asset", "Bundle move analysis cannot inspect an external root containing the project assets.");
+            return { {}, false };
+        }
+
+        for (auto entry = fs::recursive_directory_iterator(root, error);
+            !error && entry != fs::recursive_directory_iterator{}; entry.increment(error))
+        {
+            std::error_code entryError;
+            const auto status = entry->symlink_status(entryError);
+            const DWORD attributes = GetFileAttributesW(entry->path().c_str());
+            if (entryError || fs::is_symlink(status) || attributes == INVALID_FILE_ATTRIBUTES ||
+                (attributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0)
+            {
+                entry.disable_recursion_pending();
+                BAM_LOG(Warn, "Editor", "Asset", "Bundle move analysis cannot inspect: {}",
+                    Engine::Unicode::WideToUtf8(entry->path().wstring()));
+                impact.IsComplete = false;
+                continue;
+            }
+            if (!fs::is_regular_file(status) ||
+                (!IsReferenceDocumentPath(entry->path()) && !IsBeveReferenceDocumentPath(entry->path())))
+                continue;
+
+            ReferenceJson document;
+            if (!ReadReferenceDocument(entry->path(), document))
+            {
+                BAM_LOG(Warn, "Editor", "Asset", "Bundle move analysis cannot read document: {}",
+                    Engine::Unicode::WideToUtf8(entry->path().wstring()));
+                impact.IsComplete = false;
+                continue;
+            }
+            std::vector<BundleDependency> dependencies;
+            CollectBundleDependencies(document, entry->path(), dependencies);
+            for (const auto& dependency : dependencies)
+            {
+                if (!dependency.Error.empty())
+                {
+                    BAM_LOG(Warn, "Editor", "Asset", "Bundle move analysis rejected reference in {}: {}",
+                        Engine::Unicode::WideToUtf8(entry->path().wstring()), dependency.Error);
+                    impact.IsComplete = false;
+                    continue;
+                }
+                const auto survives = Engine::DoesResourceBundleReferenceSurviveMove(root, entry->path(),
+                    dependency.Reference.RootDepth, dependency.Reference.RelativePath, canonicalMoves);
+                if (!survives)
+                {
+                    BAM_LOG(Warn, "Editor", "Asset", "Bundle move analysis rejected reference path in {}: code={}",
+                        Engine::Unicode::WideToUtf8(entry->path().wstring()), static_cast<int>(survives.error()));
+                    impact.IsComplete = false;
+                }
+                else if (!*survives)
+                    impact.References.push_back({ entry->path(), dependency.Target });
+            }
+        }
+        if (error)
+        {
+            BAM_LOG(Warn, "Editor", "Asset", "Bundle move analysis traversal failed: {}", error.message());
+            impact.IsComplete = false;
+        }
+        std::ranges::sort(impact.References, [](const auto& lhs, const auto& rhs)
+        {
+            return std::tie(lhs.Source, lhs.Target) < std::tie(rhs.Source, rhs.Target);
+        });
+        return impact;
     }
 
     bool AssetReferenceValidator::PrepareMoveReferences(const std::vector<AssetPathMove>& moves,

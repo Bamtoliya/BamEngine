@@ -2,6 +2,7 @@
 
 #include "ComponentAnnotations.h"
 #include "Mesh.h"
+#include "Model.h"
 #include "MaterialInterface.h"
 #include "TerrainLayerAsset.h"
 #include "ResourceHandle.h"
@@ -107,18 +108,22 @@ namespace Engine
 		PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_ENABLED"))
 		bool Enabled = true;
 
-		PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_TERRAIN_FOLIAGE_MESH"), CATEGORY("CATEGORY_ASSET_REFERENCES"))
+		PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_TERRAIN_FOLIAGE_MODEL"), CATEGORY("CATEGORY_ASSET_REFERENCES"))
+		ResourceHandle<Model> ModelHandle;
+
+		PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_TERRAIN_FOLIAGE_MESH"), EDITCONDITION(!ModelHandle),
+		    CATEGORY("CATEGORY_ASSET_REFERENCES"))
 		ResourceHandle<Mesh> MeshHandle;
 
 		PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_TERRAIN_FOLIAGE_CARD_PRESET"),
-		    CATEGORY("CATEGORY_TERRAIN_FOLIAGE"))
+		    EDITCONDITION(!ModelHandle), CATEGORY("CATEGORY_TERRAIN_FOLIAGE"))
 		ETerrainFoliageCardPreset CardPreset = ETerrainFoliageCardPreset::None;
 
-		PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_TERRAIN_FOLIAGE_TREE_WIND"), EDITCONDITION(CardPreset == None),
+		PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_TERRAIN_FOLIAGE_TREE_WIND"), EDITCONDITION(ModelHandle || CardPreset == None),
 		    CATEGORY("CATEGORY_TERRAIN_FOLIAGE"))
 		bool EnableTreeWind = false;
 
-		PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_TERRAIN_FOLIAGE_LOD1_MESH"), EDITCONDITION(CardPreset == None),
+		PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_TERRAIN_FOLIAGE_LOD1_MESH"), EDITCONDITION(!ModelHandle && CardPreset == None),
 		    CATEGORY("CATEGORY_DETAIL_LOD"))
 		ResourceHandle<Mesh> Lod1MeshHandle;
 
@@ -126,7 +131,7 @@ namespace Engine
 		    CATEGORY("CATEGORY_DETAIL_LOD"))
 		f32 Lod1Distance = 45.0f;
 
-		PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_TERRAIN_FOLIAGE_BILLBOARD_MATERIAL"), EDITCONDITION(CardPreset == None),
+		PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_TERRAIN_FOLIAGE_BILLBOARD_MATERIAL"), EDITCONDITION(ModelHandle || CardPreset == None),
 		    CATEGORY("CATEGORY_DETAIL_LOD"))
 		ResourceHandle<MaterialInterface> BillboardMaterialHandle;
 
@@ -138,7 +143,7 @@ namespace Engine
 		    CATEGORY("CATEGORY_DETAIL_LOD"))
 		f32 LodCrossFadeDistance = 8.0f;
 
-		PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_TERRAIN_FOLIAGE_CANOPY_NORMALS"), EDITCONDITION(CardPreset == None),
+		PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_TERRAIN_FOLIAGE_CANOPY_NORMALS"), EDITCONDITION(ModelHandle || CardPreset == None),
 		    CATEGORY("CATEGORY_TERRAIN_FOLIAGE"))
 		bool UseSphericalCanopyNormals = false;
 
@@ -410,7 +415,9 @@ namespace Engine
 		static constexpr uint32 MaxFoliageInstancesPerLayer = 4096;
 		std::vector<TerrainFoliageInstance> FoliageInstances;
 		bool IsFoliageDirty = true;
+		uint64 FoliageGeneration = 0;
 		uint64 FoliageConfigHash = 0;
+		uint64 FoliageModelStateHash = 0;
 		mat4 FoliageDrawWorld{ 1.0f };
 		std::vector<std::shared_ptr<FoliageDrawSource>> FoliageDrawSources;
 

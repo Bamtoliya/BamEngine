@@ -2,12 +2,97 @@
 #include "ResourceManager.h"
 #include "Resources.h"
 #include "PhysicsMaterial.h"
+#include "ResourceBundlePath.h"
 #include "Runtime.h"
+#include <archive/ArchiveValue.h>
+#include <glaze/glaze.hpp>
+#include <fstream>
+#include <iterator>
 
 namespace
 {
 	// ResourceManager 재생성 시에도 초기화하지 않는다.
 	uint64 g_NextResourceGeneration = 1;
+
+	bool ContainsBundleReference(const archive::detail::ArchiveValue& value)
+	{
+		using Value = archive::detail::ArchiveValue;
+		if (const auto* object = value.get_if<Value::object_t>())
+		{
+			if (object->contains("BundleReference"))
+				return true;
+			for (const auto& field : *object)
+				if (ContainsBundleReference(field.second))
+					return true;
+		}
+		else if (const auto* array = value.get_if<Value::array_t>())
+		{
+			for (const auto& child : *array)
+				if (ContainsBundleReference(child))
+					return true;
+		}
+		return false;
+	}
+
+	Engine::EResult CheckResourceSaveTarget(const std::filesystem::path& path)
+	{
+		namespace fs = std::filesystem;
+		std::error_code error;
+		const auto status = fs::symlink_status(path, error);
+		if (error == std::errc::no_such_file_or_directory || (!error && !fs::exists(status)))
+			return Engine::EResult::Success;
+		if (error || !fs::is_regular_file(status))
+		{
+			ENGINE_LOG_ERROR("Resource save target cannot be inspected: path=\"{}\", system={}",
+				Engine::Unicode::WideToUtf8(path.wstring()), error.message());
+			return Engine::EResult::Fail;
+		}
+
+		std::ifstream file(path, std::ios::binary);
+		if (!file)
+		{
+			ENGINE_LOG_ERROR("Resource save target cannot be read: path=\"{}\"", Engine::Unicode::WideToUtf8(path.wstring()));
+			return Engine::EResult::Fail;
+		}
+		std::string bytes((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+		if (file.bad())
+		{
+			ENGINE_LOG_ERROR("Resource save target read failed: path=\"{}\"", Engine::Unicode::WideToUtf8(path.wstring()));
+			return Engine::EResult::Fail;
+		}
+
+		archive::detail::ArchiveValue document;
+		constexpr std::string_view bom{ "\xEF\xBB\xBF", 3 };
+		std::string_view text(bytes);
+		if (text.starts_with(bom)) text.remove_prefix(bom.size());
+		const auto first = text.find_first_not_of(" \t\r\n");
+		bool decoded = false;
+		if (first != std::string_view::npos && text[first] == '{')
+		{
+			const std::string jsonText(text);
+			decoded = !glz::validate_json(jsonText) && !glz::read_json(document, jsonText) && document.is_object();
+		}
+		if (!decoded)
+		{
+			archive::detail::ArchiveValue binary;
+			const auto beve = glz::read_beve(binary, bytes);
+			decoded = !beve && beve.count == bytes.size() && binary.is_object();
+			if (decoded) document = std::move(binary);
+		}
+		if (!decoded)
+		{
+			ENGINE_LOG_ERROR("Resource save target is not a readable archive: path=\"{}\"",
+				Engine::Unicode::WideToUtf8(path.wstring()));
+			return Engine::EResult::Fail;
+		}
+		if (ContainsBundleReference(document))
+		{
+			ENGINE_LOG_ERROR("Resource save rejected: target contains bundle references, path=\"{}\"",
+				Engine::Unicode::WideToUtf8(path.wstring()));
+			return Engine::EResult::NotImplemented;
+		}
+		return Engine::EResult::Success;
+	}
 
 	std::filesystem::path ResolveResourceLoadPath(const std::filesystem::path& filePath)
 	{
@@ -1376,7 +1461,7 @@ Resource* ResourceManager::FreeSlotInternal(uint32 slotIndex)
 #pragma endregion
 
 #pragma region Save & Load 
-EResult ResourceManager::SaveToJsonFile(Resource* resource, const wstring& filePath)
+EResult ResourceManager::SaveToJsonFile(Resource* resource, const wstring& filePath, const std::filesystem::path& bundleRoot)
 {
 	if (!resource || filePath.empty())
 		return EResult::InvalidArgument;
@@ -1386,12 +1471,30 @@ EResult ResourceManager::SaveToJsonFile(Resource* resource, const wstring& fileP
 		return EResult::AccessDenied;
 	}
 	std::filesystem::path targetPath = PlatformPath::ResolveUri(filePath);
+	if (!bundleRoot.empty() && !GetResourceBundleRootDepth(bundleRoot, targetPath))
+	{
+		ENGINE_LOG_ERROR("Resource save failed: invalid bundle root, path=\"{}\", root=\"{}\"",
+			Engine::Unicode::WideToUtf8(targetPath.wstring()), Engine::Unicode::WideToUtf8(bundleRoot.wstring()));
+		return EResult::InvalidArgument;
+	}
+	if (resource->HasBundleReferences())
+	{
+		ENGINE_LOG_ERROR("Resource save rejected: preserving bundle reference kinds is not supported yet, path=\"{}\"",
+			Engine::Unicode::WideToUtf8(filePath));
+		return EResult::NotImplemented;
+	}
+	const auto targetCheck = CheckResourceSaveTarget(targetPath);
+	if (targetCheck != EResult::Success)
+		return targetCheck;
 	if (targetPath.has_parent_path())
 	{
 		std::error_code ec;
 		std::filesystem::create_directories(targetPath.parent_path(), ec);
 	}
 	archive::JsonArchive ar;
+	bool hasBundleReferences = false;
+	ResourceArchiveContext context{ targetPath, {}, bundleRoot, &hasBundleReferences };
+	ar.SetWriteContext(&context);
 	auto result = resource->WriteArchive(ar);
 	if (result)
 		result = ar.SaveToFile(targetPath);
@@ -1402,9 +1505,11 @@ EResult ResourceManager::SaveToJsonFile(Resource* resource, const wstring& fileP
 		return result.Code == archive::ArchiveErrorCode::UnsupportedType
 			? EResult::NotImplemented : EResult::Fail;
 	}
+	if (hasBundleReferences)
+		resource->MarkBundleReferences();
 	return EResult::Success;
 }
-EResult ResourceManager::SaveToBeveFile(Resource* resource, const wstring& filePath)
+EResult ResourceManager::SaveToBeveFile(Resource* resource, const wstring& filePath, const std::filesystem::path& bundleRoot)
 {
 	if (!resource || filePath.empty())
 		return EResult::InvalidArgument;
@@ -1414,12 +1519,30 @@ EResult ResourceManager::SaveToBeveFile(Resource* resource, const wstring& fileP
 		return EResult::AccessDenied;
 	}
 	std::filesystem::path targetPath = PlatformPath::ResolveUri(filePath);
+	if (!bundleRoot.empty() && !GetResourceBundleRootDepth(bundleRoot, targetPath))
+	{
+		ENGINE_LOG_ERROR("Resource save failed: invalid bundle root, path=\"{}\", root=\"{}\"",
+			Engine::Unicode::WideToUtf8(targetPath.wstring()), Engine::Unicode::WideToUtf8(bundleRoot.wstring()));
+		return EResult::InvalidArgument;
+	}
+	if (resource->HasBundleReferences())
+	{
+		ENGINE_LOG_ERROR("Resource save rejected: preserving bundle reference kinds is not supported yet, path=\"{}\"",
+			Engine::Unicode::WideToUtf8(filePath));
+		return EResult::NotImplemented;
+	}
+	const auto targetCheck = CheckResourceSaveTarget(targetPath);
+	if (targetCheck != EResult::Success)
+		return targetCheck;
 	if (targetPath.has_parent_path())
 	{
 		std::error_code ec;
 		std::filesystem::create_directories(targetPath.parent_path(), ec);
 	}
 	archive::BeveArchive ar;
+	bool hasBundleReferences = false;
+	ResourceArchiveContext context{ targetPath, {}, bundleRoot, &hasBundleReferences };
+	ar.SetWriteContext(&context);
 	auto result = resource->WriteArchive(ar);
 	if (result)
 		result = ar.SaveToFile(targetPath);
@@ -1430,18 +1553,21 @@ EResult ResourceManager::SaveToBeveFile(Resource* resource, const wstring& fileP
 		return result.Code == archive::ArchiveErrorCode::UnsupportedType
 			? EResult::NotImplemented : EResult::Fail;
 	}
+	if (hasBundleReferences)
+		resource->MarkBundleReferences();
 	return EResult::Success;
 }
 
-EResult ResourceManager::SaveToBinaryFile(Resource* resource, const wstring& filePath)
+EResult ResourceManager::SaveToBinaryFile(Resource* resource, const wstring& filePath, const std::filesystem::path& bundleRoot)
 {
-	return SaveToBeveFile(resource, filePath);
+	return SaveToBeveFile(resource, filePath, bundleRoot);
 }
 
 Engine::EResult Engine::ResourceManager::SaveAllRegisteredResources(bool saveAsBinary)
 {
 	std::shared_lock<std::shared_mutex> lock(m_PoolMutex);
 	uint32 savedCount = 0;
+	bool failed = false;
 	for (size_t index = 0; index < m_Resources.size(); ++index)
 	{
 		const ResourceSlot& slot = m_Resources[index];
@@ -1471,10 +1597,18 @@ Engine::EResult Engine::ResourceManager::SaveAllRegisteredResources(bool saveAsB
 		{
 			savedCount++;
 		}
+		else
+		{
+			failed = true;
+		}
 	}
-	ENGINE_LOG_INFO("[ResourceManager] Batch save completed: {} resources saved (Format: {}).",
-		savedCount, saveAsBinary ? "Binary(BEVE)" : "JSON");
-	return EResult::Success;
+	if (failed)
+		ENGINE_LOG_ERROR("[ResourceManager] Batch save incomplete: {} resources saved (Format: {}).",
+			savedCount, saveAsBinary ? "Binary(BEVE)" : "JSON");
+	else
+		ENGINE_LOG_INFO("[ResourceManager] Batch save completed: {} resources saved (Format: {}).",
+			savedCount, saveAsBinary ? "Binary(BEVE)" : "JSON");
+	return failed ? EResult::Fail : EResult::Success;
 }
 
 Handle ResourceManager::LoadFromJsonFile(const wstring& filePath)

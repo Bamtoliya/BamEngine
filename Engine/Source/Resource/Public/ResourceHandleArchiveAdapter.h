@@ -4,11 +4,15 @@
 #include <archive/ArchiveInterface.h>
 #include <reflection_archive/PropertyArchiveCodecs.h>
 #include "ResourceReference.h"
+#include "ResourceBundleFileGuard.h"
+#include "ResourceBundleReferenceArchive.h"
 #include "AssetIdResolver.h"
 #include "Runtime.h"
 
 #include <array>
 #include <filesystem>
+#include <limits>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -282,7 +286,11 @@ namespace archive_resource
                     Engine::ResourceReference reference;
                     bool hasField = false;
 
-                    auto read = object.HasField("AssetKey", hasField);
+                    auto read = object.HasField("BundleReference", hasField);
+                    if (!read) return read;
+                    if (hasField) return { archive::ArchiveErrorCode::UnsupportedType, "BundleReference" };
+
+                    read = object.HasField("AssetKey", hasField);
                     if (read && hasField) read = object.Read("AssetKey", reference.AssetKey);
                     if (read) read = object.HasField("AssetPath", hasField);
                     if (read && hasField) read = object.Read("AssetPath", reference.AssetPath);
@@ -339,6 +347,9 @@ namespace archive_resource
         return unresolved;
     }
 
+    inline archive::ArchiveResult ResolveBundleReferenceLocation(const Engine::ResourceArchiveContext& supplied,
+        const Engine::ResourceBundleReference& reference, std::filesystem::path& bundleRoot, std::filesystem::path& target);
+
     // Handles are process-local; persist asset identity and resolve it through the engine resource manager.
     template<typename T>
     archive::ArchiveResult WriteHandle(archive::IArchive& ar, std::string_view key,
@@ -355,8 +366,47 @@ namespace archive_resource
                 (resource->GetKey().empty() && resource->GetPath().empty()))
                 return { archive::ArchiveErrorCode::InvalidValue, std::string(key) };
         }
-        Engine::ResourceReference reference;
+        std::optional<Engine::ResourceBundleReference> bundleReference;
+        const auto* context = ar.GetWriteContext<Engine::ResourceArchiveContext>();
+        if (context && context->PreserveBundleReferences && !context->BundleWriteRoot.empty())
+            return { archive::ArchiveErrorCode::InvalidOperation, "BundleReference.WriteMode" };
         if (resource)
+        {
+            const auto* provenance = value.GetBundleProvenance();
+            if (context && context->PreserveBundleReferences && provenance)
+            {
+                if (context->DocumentPath.empty() || provenance->DocumentPath.empty() ||
+                    !Engine::PlatformPath::IsSamePath(context->DocumentPath, provenance->DocumentPath))
+                    return { archive::ArchiveErrorCode::InvalidOperation, "BundleReference.DocumentPath" };
+
+                const Engine::ResourceBundleReference original{ provenance->RootDepth, provenance->RelativePath };
+                std::filesystem::path root;
+                std::filesystem::path target;
+                const auto resolved = ResolveBundleReferenceLocation(*context, original, root, target);
+                if (!resolved) return resolved;
+                if (resource->GetPath().empty() ||
+                    !Engine::PlatformPath::IsSamePath(Engine::PlatformPath::ResolveUri(resource->GetPath()), target))
+                    return { archive::ArchiveErrorCode::InvalidValue, "BundleReference.Target" };
+                bundleReference = original;
+            }
+            else if (context && !context->BundleWriteRoot.empty())
+            {
+                const auto depth = Engine::GetResourceBundleRootDepth(context->BundleWriteRoot, context->DocumentPath);
+                if (!depth || *depth > (std::numeric_limits<std::uint32_t>::max)())
+                    return { archive::ArchiveErrorCode::InvalidValue, "BundleReference.RootDepth" };
+                if (!resource->GetPath().empty())
+                {
+                    const auto path = Engine::PlatformPath::ResolveUri(resource->GetPath());
+                    const auto relative = Engine::MakeResourceBundlePath(context->BundleWriteRoot, context->DocumentPath, path);
+                    if (relative)
+                        bundleReference = Engine::ResourceBundleReference{ static_cast<std::uint32_t>(*depth), *relative };
+                    else if (relative.error() != Engine::ResourceBundlePathError::OutsideBundle)
+                        return { archive::ArchiveErrorCode::InvalidValue, "BundleReference.RelativePath" };
+                }
+            }
+        }
+        Engine::ResourceReference reference;
+        if (resource && !bundleReference)
         {
             reference.AssetKey = resource->GetKey();
             reference.AssetPath = resource->GetPath();
@@ -371,6 +421,8 @@ namespace archive_resource
         }
         const auto result = ar.WriteObject(key, empty, [&](archive::IArchive& object, bool isNull) -> archive::ArchiveResult
             {
+                if (bundleReference)
+                    return WriteBundleReference(object, *bundleReference);
                 auto written = object.Write("Null", isNull);
                 if (written && !isNull) written = object.Write("AssetKey", reference.AssetKey);
                 if (written && !isNull) written = object.Write("AssetPath", reference.AssetPath);
@@ -378,6 +430,12 @@ namespace archive_resource
                 return written;
             });
 
+        if (result && bundleReference)
+        {
+            if (const auto* context = ar.GetWriteContext<Engine::ResourceArchiveContext>();
+                context && context->BundleReferenceEncountered)
+                *context->BundleReferenceEncountered = true;
+        }
         if (result && resource)
         {
             if (auto* context = ar.GetWriteContext<Engine::ResourceReferenceArchiveContext>())
@@ -389,6 +447,41 @@ namespace archive_resource
         return result;
     }
 
+    inline archive::ArchiveResult ResolveBundleReferenceLocation(const Engine::ResourceArchiveContext& supplied,
+        const Engine::ResourceBundleReference& reference, std::filesystem::path& bundleRoot, std::filesystem::path& target)
+    {
+        const auto context = supplied.BundleAllowedRoot.empty()
+            ? Engine::MakeResourceReadContext(supplied.DocumentPath) : supplied;
+        if (context.BundleAllowedRoot.empty())
+            return { archive::ArchiveErrorCode::InvalidOperation, "BundleReference.Context" };
+
+        const auto root = Engine::ResolveResourceBundleRoot(
+            context.BundleAllowedRoot, context.DocumentPath, reference.RootDepth);
+        if (!root)
+            return { archive::ArchiveErrorCode::InvalidValue, "BundleReference.RootDepth" };
+        const auto path = Engine::ResolveResourceBundlePath(*root, context.DocumentPath, reference.RelativePath);
+        if (!path)
+            return { archive::ArchiveErrorCode::InvalidValue, "BundleReference.RelativePath" };
+
+        const auto virtualPath = Engine::PlatformPath::ToVirtualUri(*path);
+        if (Engine::PlatformPath::IsVirtualUri(virtualPath) &&
+            !Engine::PlatformPath::IsSamePath(Engine::PlatformPath::ResolveUri(virtualPath), *path))
+            return { archive::ArchiveErrorCode::InvalidValue, "BundleReference.VirtualPath" };
+
+        auto& paks = Engine::PakMountManager::Get();
+        if (paks.GetMountedPakCount() > 0)
+        {
+            const auto documentUri = Engine::PakMountManager::ToPakUri(context.DocumentPath);
+            const auto targetUri = Engine::PakMountManager::ToPakUri(*path);
+            if ((!documentUri.empty() && paks.HasEntry(documentUri)) ||
+                (!targetUri.empty() && paks.HasEntry(targetUri)))
+                return { archive::ArchiveErrorCode::UnsupportedType, "BundleReference.Pak" };
+        }
+        bundleRoot = *root;
+        target = *path;
+        return {};
+    }
+
     template<typename T>
     archive::ArchiveResult ReadHandle(const archive::IArchive& ar, std::string_view key, Engine::ResourceHandle<T>& value)
     {
@@ -397,8 +490,57 @@ namespace archive_resource
         const auto result = ar.ReadObject(key, empty,
             [&](archive::IArchive& object, bool& isNull) -> archive::ArchiveResult
             {
+                bool hasBundleReference = false;
+                auto read = object.HasField("BundleReference", hasBundleReference);
+                if (!read) return read;
+                if (hasBundleReference)
+                {
+                    Engine::ResourceBundleReference reference;
+                    read = ReadBundleReference(object, reference);
+                    if (!read) return read;
+                    const auto* suppliedContext = object.GetReadContext<Engine::ResourceArchiveContext>();
+                    if (!suppliedContext)
+                        return { archive::ArchiveErrorCode::InvalidOperation, "BundleReference.Context" };
+                    const auto context = suppliedContext->BundleAllowedRoot.empty()
+                        ? Engine::MakeResourceReadContext(suppliedContext->DocumentPath) : *suppliedContext;
+                    std::filesystem::path root;
+                    std::filesystem::path path;
+                    read = ResolveBundleReferenceLocation(context, reference, root, path);
+                    if (!read) return read;
+
+                    Engine::ResourceBundleFileGuard guard;
+                    const auto locked = guard.Lock(root, context.DocumentPath, path);
+                    if (!locked)
+                    {
+                        const auto& error = locked.error();
+                        ENGINE_LOG_ERROR("Bundle resource path rejected: code={}, path=\"{}\", system={}",
+                            static_cast<int>(error.Code), Engine::Unicode::WideToUtf8(error.Path.wstring()),
+                            error.SystemError.message());
+                        return { archive::ArchiveErrorCode::InvalidValue, "BundleReference.File" };
+                    }
+                    if (!Engine::ResourceManager::IsCreated())
+                        return { archive::ArchiveErrorCode::InvalidOperation, "ResourceManager" };
+
+                    auto& manager = Engine::ResourceManager::Get();
+                    const auto handle = manager.LoadFile(path.wstring());
+                    const auto* resource = manager.IsValid(handle) ? manager.GetResource(handle) : nullptr;
+                    if (!resource || !dynamic_cast<const T*>(resource) || resource->GetPath().empty() ||
+                        !Engine::PlatformPath::IsSamePath(Engine::PlatformPath::ResolveUri(resource->GetPath()), path))
+                        return { archive::ArchiveErrorCode::InvalidValue, "BundleReference.Target" };
+                    candidate = Engine::ResourceHandle<T>(handle);
+                    if (!candidate.IsValid())
+                        return { archive::ArchiveErrorCode::InvalidOperation, "BundleReference.Handle" };
+                    Engine::ResourceHandleArchiveAccess::SetBundleProvenance(candidate,
+                        std::make_shared<const Engine::ResourceBundleProvenance>(
+                            Engine::ResourceBundleProvenance{ context.DocumentPath, reference.RootDepth, reference.RelativePath }));
+                    if (suppliedContext->BundleReferenceEncountered)
+                        *suppliedContext->BundleReferenceEncountered = true;
+                    isNull = false;
+                    return {};
+                }
+
                 bool hasNull = false;
-                auto read = object.HasField("Null", hasNull);
+                read = object.HasField("Null", hasNull);
                 if (!read) return read;
                 if (hasNull)
                 {

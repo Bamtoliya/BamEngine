@@ -2,6 +2,7 @@
 #include "Mesh.h"
 #include "PlatformPath.h"
 #include "ResourceManager.h"
+#include "ResourceHandleArchiveAdapter.h"
 #include "ResourceStreamer.h"
 #include "ResourceUpload.h"
 #include "Texture.h"
@@ -72,17 +73,21 @@ namespace Engine
         }
 
         // LoadResource와 같은 규칙으로 아카이브 종류를 정한다.
-        static bool LoadPreloadArchive(const std::filesystem::path& path, const std::function<void(archive::IArchive&)>& read)
+        static bool LoadPreloadArchive(const std::filesystem::path& path, const std::function<void(archive::IArchive&)>& read,
+            bool* hasBundleReferences = nullptr)
         {
+            ResourceArchiveContext context{ path, {}, {}, hasBundleReferences };
             if (ToLowerWStr(path.extension().wstring()) == L".json")
             {
                 archive::JsonArchive json;
                 if (!PakMountManager::Get().LoadArchiveWithFallback(json, path)) return false;
+                json.SetReadContext(&context);
                 read(json);
                 return true;
             }
             archive::BeveArchive beve;
             if (!PakMountManager::Get().LoadArchiveWithFallback(beve, path)) return false;
+            beve.SetReadContext(&context);
             read(beve);
             return true;
         }
@@ -102,8 +107,11 @@ namespace Engine
 
             T* resource = T::CreateEmpty();
             archive::ArchiveResult result{ archive::ArchiveErrorCode::InvalidDocument, {} };
-            if (resource && LoadPreloadArchive(path, [&](archive::IArchive& ar) { result = resource->ReadArchive(ar); }) && result)
+            bool hasBundleReferences = false;
+            if (resource && LoadPreloadArchive(path, [&](archive::IArchive& ar) { result = resource->ReadArchive(ar); },
+                &hasBundleReferences) && result)
             {
+                if (hasBundleReferences) resource->MarkBundleReferences();
                 resource->SetKey(key);
                 resource->SetPath(path.wstring());
                 return resource;
@@ -168,16 +176,20 @@ namespace Engine
         {
             ResourceReference Reference;
             uint32 Slot = 0;
+            std::filesystem::path BundleRoot;
+            std::filesystem::path DocumentPath;
         };
 
         static std::vector<DiscoveredTexture> ScanMaterialTextures(const std::filesystem::path& path)
         {
             std::vector<DiscoveredTexture> references;
-            static_cast<void>(LoadPreloadArchive(path, [&](archive::IArchive& ar)
+            archive::ArchiveResult scan;
+            const bool loaded = LoadPreloadArchive(path, [&](archive::IArchive& ar)
                 {
                     bool exists = false;
-                    if (!ar.HasField("m_TextureBindings", exists) || !exists) return;
-                    static_cast<void>(ar.ReadObjectArray("m_TextureBindings", [&](archive::IArchive& binding, std::size_t) -> archive::ArchiveResult
+                    scan = ar.HasField("m_TextureBindings", exists);
+                    if (!scan || !exists) return;
+                    scan = ar.ReadObjectArray("m_TextureBindings", [&](archive::IArchive& binding, std::size_t) -> archive::ArchiveResult
                         {
                             bool hasTexture = false;
                             auto result = binding.HasField("texture", hasTexture);
@@ -188,19 +200,46 @@ namespace Engine
                             result = binding.HasField("slot", hasSlot);
                             if (result && hasSlot) result = binding.Read("slot", discovered.Slot);
                             if (!result) return result;
-                            result = binding.ReadObject("texture", discovered.Reference, [](archive::IArchive& texture, ResourceReference& value) -> archive::ArchiveResult
+                            result = binding.ReadObject("texture", discovered, [&](archive::IArchive& texture, DiscoveredTexture& value) -> archive::ArchiveResult
                                 {
                                     bool hasField = false;
-                                    auto read = texture.HasField("AssetKey", hasField);
-                                    if (read && hasField) read = texture.Read("AssetKey", value.AssetKey);
+                                    auto read = texture.HasField("BundleReference", hasField);
+                                    if (!read) return read;
+                                    if (hasField)
+                                    {
+                                        ResourceBundleReference bundle;
+                                        read = archive_resource::ReadBundleReference(texture, bundle);
+                                        if (!read) return read;
+                                        const auto* context = texture.GetReadContext<ResourceArchiveContext>();
+                                        if (!context)
+                                            return { archive::ArchiveErrorCode::InvalidOperation, "BundleReference.Context" };
+                                        const auto resolvedContext = context->BundleAllowedRoot.empty()
+                                            ? MakeResourceReadContext(context->DocumentPath) : *context;
+                                        std::filesystem::path target;
+                                        read = archive_resource::ResolveBundleReferenceLocation(
+                                            resolvedContext, bundle, value.BundleRoot, target);
+                                        if (!read) return read;
+                                        value.DocumentPath = resolvedContext.DocumentPath;
+                                        value.Reference.AssetKey = target.wstring();
+                                        value.Reference.AssetPath = target.wstring();
+                                        return {};
+                                    }
+                                    read = texture.HasField("AssetKey", hasField);
+                                    if (read && hasField) read = texture.Read("AssetKey", value.Reference.AssetKey);
                                     if (read) read = texture.HasField("AssetPath", hasField);
-                                    if (read && hasField) read = texture.Read("AssetPath", value.AssetPath);
+                                    if (read && hasField) read = texture.Read("AssetPath", value.Reference.AssetPath);
                                     return read;
                                 });
                             if (result) references.push_back(std::move(discovered));
                             return result;
-                        }));
-                }));
+                        });
+                });
+            if (!loaded || !scan)
+            {
+                ENGINE_LOG_WARN("Material texture preload scan failed: path=\"{}\", code={}, field={}",
+                    Unicode::WideToUtf8(path.wstring()), static_cast<int>(scan.Code), scan.Field);
+                references.clear();
+            }
             return references;
         }
     }
@@ -214,6 +253,8 @@ namespace Engine
             ResourceReference Reference;
             uint32 MaterialSlot = 0;
             bool FromMaterial = false;
+            std::filesystem::path BundleRoot;
+            std::filesystem::path DocumentPath;
         };
 
         struct FinishedJob
@@ -288,7 +329,9 @@ namespace Engine
                 ++Values.FinishedCount;
                 // 재질이 참조하는 텍스처는 오래 걸리므로 먼저 읽는다.
                 Values.ScheduledCount += discovered.size();
-                for (auto& texture : discovered) Pending.push_front({ std::move(texture.Reference), texture.Slot, true });
+                for (auto& texture : discovered)
+                    Pending.push_front({ std::move(texture.Reference), texture.Slot, true,
+                        std::move(texture.BundleRoot), std::move(texture.DocumentPath) });
                 if (job.Prepared)
                 {
                     PendingBytes += job.Bytes;
@@ -348,6 +391,20 @@ namespace Engine
 
         void Process(const Job& request, FinishedJob& job, std::vector<DiscoveredTexture>& discovered)
         {
+            std::optional<ResourceBundleFileGuard> guard;
+            if (!request.BundleRoot.empty())
+            {
+                guard.emplace();
+                const auto locked = guard->Lock(request.BundleRoot, request.DocumentPath,
+                    std::filesystem::path(request.Reference.AssetPath));
+                if (!locked)
+                {
+                    const auto& error = locked.error();
+                    ENGINE_LOG_WARN("Bundle texture preload rejected: code={}, path=\"{}\", system={}",
+                        static_cast<int>(error.Code), Unicode::WideToUtf8(error.Path.wstring()), error.SystemError.message());
+                    return;
+                }
+            }
             const auto path = ResolvePreloadFile(request.Reference);
             if (path.empty()) return;
             job.Kind = ClassifyPreloadFile(path);
@@ -363,7 +420,7 @@ namespace Engine
 
             if (job.Kind == EPreloadKind::Material)
                 discovered = ScanMaterialTextures(path);
-            else if (!DeferDetail || !(job.Kind == EPreloadKind::Mesh ? HasCoarserLOD(job.Key) : request.FromMaterial && IsImageTexture(path)) ||
+            else if (guard || !DeferDetail || !(job.Kind == EPreloadKind::Mesh ? HasCoarserLOD(job.Key) : request.FromMaterial && IsImageTexture(path)) ||
                 !PreparePlaceholder(request, path, job))
                 job.Prepared = PreparePreloadFile(job.Kind, job.Key, path);
             if (job.Prepared) job.Bytes = job.Prepared->GetUploadByteSize();

@@ -223,7 +223,8 @@ EResult GpuDrivenGeometry::Cull(const std::vector<StaticDrawCommand>& commands, 
 		if (!mesh || !material)
 			return EResult::Fail;
 
-		if (command.heightfield || !mesh->GetIndexBuffer() || mesh->GetIndexCount() == 0)
+		if (command.heightfield || (command.foliageOwner && command.foliageOwner->treeSpace) ||
+			!mesh->GetIndexBuffer() || mesh->GetIndexCount() == 0)
 		{
 			result.leftover.push_back(command);
 			continue;
@@ -336,6 +337,8 @@ EResult GpuDrivenGeometry::CullFoliage(const FoliageDrawBatch& batch, const Frus
 	const auto* source = batch.source.get();
 	if (!m_RHI || !source || source->instances.empty() || source->instances.size() > MaxCandidates)
 		return EResult::InvalidArgument;
+	if (!IsFoliageFadeConfigurationValid(*source) || !IsFoliagePickingRangeValid(batch))
+		return EResult::InvalidArgument;
 	const auto& capabilities = m_RHI->GetCapabilities();
 	if (!capabilities.SupportsIndirectDraw || !capabilities.SupportsCompute || m_FoliagePipelineFailed)
 		return EResult::NotImplemented;
@@ -356,13 +359,13 @@ EResult GpuDrivenGeometry::CullFoliage(const FoliageDrawBatch& batch, const Frus
 		glm::uvec4 indexCountsAndLods;
 		glm::uvec4 control;
 	};
-	static_assert(sizeof(Constants) == 240 && offsetof(Constants, control) == 224);
+	static_assert(sizeof(Constants) == 240 && offsetof(Constants, camera) == 96 && offsetof(Constants, control) == 224);
 	Constants constants{};
 	for (uint32 i = 0; i < 6; ++i)
 		constants.planes[i] = vec4(frustum.Planes[i].Normal, frustum.Planes[i].Distance);
-	constants.camera = vec4(eye, 0.0f);
+	constants.camera = vec4(eye, source->billboardFadeInEnd);
 	constants.transition = source->transition;
-	constants.rangePicking = vec4(source->range, static_cast<f32>(batch.pickingId), 0.0f);
+	constants.rangePicking = vec4(source->range, static_cast<f32>(batch.pickingId), source->minDistance);
 
 	const uint32 count = static_cast<uint32>(source->instances.size());
 	result = {};
@@ -376,9 +379,10 @@ EResult GpuDrivenGeometry::CullFoliage(const FoliageDrawBatch& batch, const Frus
 		constants.mode[lod] = source->mode[lod];
 		constants.shape[lod] = source->mode[lod] < 0.0f ? source->shape[lod] : vec4(0.0f);
 		result.batches.push_back({ mesh, source->materials[lod], source->mode[lod] == -4.0f ? false : source->mirrored, lod * count, count });
+		result.batches.back().treeSpace = source->treeSpace ? &*source->treeSpace : nullptr;
 	}
 	constants.indexCountsAndLods.w = source->lodCount;
-	constants.control = glm::uvec4(count, 1u, 0u, 0u);
+	constants.control = glm::uvec4(count, 1u, batch.pickingBase, batch.pickingCount);
 
 	// Structured 업로드 힙은 처음 올린 뒤 해당 타일·레이어가 바뀔 때까지 그대로 읽는다.
 	auto& input = batch.source->buffer;

@@ -553,6 +553,8 @@ archive::ArchiveResult Mesh::ReadArchive(const archive::IArchive& ar)
 	}
 	SwapContents(candidate);
 	MarkResident();
+	if (candidate.HasBundleReferences())
+		MarkBundleReferences();
 	return {};
 }
 

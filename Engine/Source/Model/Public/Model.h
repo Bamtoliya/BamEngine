@@ -63,6 +63,17 @@ struct ModelCreateDesc : public ResourceCreateDesc
 	bool UseTextureSubfolder = false;
 };
 
+struct ModelRenderPart
+{
+	size_t NodeIndex = 0;
+	uint32 MeshIndex = 0;
+	ResourceHandle<Mesh> MeshHandle;
+	ResourceHandle<MaterialInterface> MaterialHandle;
+	ResourceHandle<Mesh> LOD1Mesh;
+	ResourceHandle<Mesh> LOD2Mesh;
+	mat4 ModelLocalTransform{ 1.f };
+};
+
 CLASS()
 class ENGINE_API Model : public Resource
 {
@@ -91,11 +102,16 @@ public:
 public:
 	vector<ResourceHandle<Mesh>> GetMeshes() const { return m_Meshes; }
 	vector<ResourceHandle<MaterialInterface>> GetMaterials() const { return m_Materials; }
+	const vector<ResourceHandle<Mesh>>& GetMeshHandles() const { return m_Meshes; }
+	const vector<ResourceHandle<MaterialInterface>>& GetMaterialHandles() const { return m_Materials; }
 	ResourceHandle<Skeleton> GetSkeleton() const { return m_Skeleton; }
 	vector<ResourceHandle<Animation>> GetAnimations() const { return m_Animations; }
 	const vector<ModelNode>& GetNodes() const { return m_Nodes; }
 	const vector<uint32>& GetMeshMaterialIndices() const { return m_MeshMaterialIndices; }
 	ResourceHandle<MaterialInterface> GetMeshMaterial(uint32 meshIndex) const;
+	// Requires a resident model without a skeleton. On failure, outParts is unchanged.
+	// Missing material mappings yield empty handles; placement rotation and per-mesh skin checks belong to the caller.
+	[[nodiscard]] EResult BuildRenderParts(vector<ModelRenderPart>& outParts) const;
 	const vector<ModelMeshLOD>& GetMeshLODs() const { return m_MeshLODs; }
 	ResourceHandle<Mesh> GetMeshLOD(uint32 meshIndex, uint32 lodLevel) const
 	{

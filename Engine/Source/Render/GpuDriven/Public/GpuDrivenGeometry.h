@@ -42,6 +42,7 @@ struct GpuDrivenBatch
 	bool mirrored = false;
 	uint32 firstCandidate = 0;
 	uint32 candidateCount = 0;
+	const FoliageTreeSpace* treeSpace = nullptr;
 };
 
 // CPU 프러스텀 컬링과 GPU 컬링의 보이는 개수 비교 결과(디버그 지표). GPU 쪽은 같은 프레임 슬롯을 다시 쓸 때 읽으므로 몇 프레임 늦다.

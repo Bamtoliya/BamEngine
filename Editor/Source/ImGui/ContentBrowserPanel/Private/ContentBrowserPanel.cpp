@@ -2771,6 +2771,19 @@ bool ContentBrowserPanel::ReplayAssetMove(const AssetMoveBatch& batch, bool forw
 	AssetPathRelocation relocation;
 	if (!PrepareAssetMove(batch.Moves, batch.References, forward, relocation))
 		return fail("ContentBrowser.MoveDocumentConflict");
+	const auto bundleStart = std::chrono::steady_clock::now();
+	const auto bundleImpact = AssetReferenceValidator::AnalyzeBundleMove(relocation.Changes());
+	AssetManager::Get().RecordAssetReferenceTiming(
+		AssetReferenceTimingKind::MoveRecheck, ImGui::GetFrameCount(), bundleStart);
+	if (!bundleImpact.IsComplete)
+		return fail("ContentBrowser.MoveBundleScanIncomplete");
+	if (!bundleImpact.References.empty())
+	{
+		for (const auto& link : bundleImpact.References)
+			EDITOR_LOG_WARN("Bundle reference would break: document=\"{}\", target=\"{}\"",
+				Engine::Unicode::WideToUtf8(link.Source.wstring()), Engine::Unicode::WideToUtf8(link.Target.wstring()));
+		return fail("ContentBrowser.MoveBundleReferenceBlocked");
+	}
 	if (!batch.SkipReferenceScan)
 	{
 		if (!AssetReferenceValidator::ValidateMoveReferences(batch.References, forward))

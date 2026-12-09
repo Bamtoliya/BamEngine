@@ -1,6 +1,10 @@
 ﻿#include "TerrainUtility.h"
 #include "Vertex.h"
 #include "TerrainComponent.h"
+#include "FoliageRenderData.h"
+#include "Model.h"
+#include "MaterialInterface.h"
+#include "MaterialInstance.h"
 #include "LandscapeComponent.h"
 #include "HierarchyComponent.h"
 #include "TransformComponent.h"
@@ -17,6 +21,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <limits>
 #include <optional>
 #include <cwctype>
 #include <vector>
@@ -3128,6 +3133,376 @@ namespace
 	}
 }
 
+bool TerrainUtility::ComputeFoliageModelBounds(std::span<const FoliagePartBounds> parts, BoundingBox& outBounds, f32& outRadius)
+{
+	if (parts.empty())
+		return false;
+
+	BoundingBox combined;
+	bool first = true;
+	for (const auto& part : parts)
+	{
+		BoundingBox transformed;
+		if (!part.LocalBounds.TryTransformToAABB(part.ModelLocalTransform, transformed))
+			return false;
+
+		if (first)
+		{
+			combined = transformed;
+			first = false;
+		}
+		else
+		{
+			combined.min = glm::min(combined.min, transformed.min);
+			combined.max = glm::max(combined.max, transformed.max);
+		}
+	}
+
+	const glm::dvec3 maxExtent = glm::max(glm::abs(glm::dvec3(combined.min)), glm::abs(glm::dvec3(combined.max)));
+	const double radius = std::hypot(maxExtent.x, maxExtent.y, maxExtent.z);
+	if (!std::isfinite(radius) || radius > (std::numeric_limits<f32>::max)())
+		return false;
+
+	f32 roundedRadius = static_cast<f32>(radius);
+	if (static_cast<double>(roundedRadius) < radius)
+		roundedRadius = std::nextafter(roundedRadius, std::numeric_limits<f32>::infinity());
+	if (!std::isfinite(roundedRadius))
+		return false;
+
+	outBounds = combined;
+	outRadius = roundedRadius;
+	return true;
+}
+
+EResult TerrainUtility::PrepareFoliageModelParts(const Model& model, const ResourceHandle<MaterialInterface>& materialOverride,
+	std::vector<ModelRenderPart>& outParts, BoundingBox& outBounds, f32& outRadius, bool& outHasWpo)
+{
+	std::vector<ModelRenderPart> parts;
+	const EResult result = model.BuildRenderParts(parts);
+	if (!IsSuccess(result))
+		return result;
+	if (parts.empty())
+	{
+		ENGINE_LOG_WARN("Foliage model has no mesh attachments.");
+		return EResult::InvalidArgument;
+	}
+
+	TransformComponent placement;
+	if (!placement.SetEulerRotation(model.GetPlacementEulerDegrees()))
+	{
+		ENGINE_LOG_WARN("Foliage model has an invalid placement rotation.");
+		return EResult::InvalidArgument;
+	}
+	const mat4 placementMatrix = placement.GetLocalMatrix();
+	const bool hasOverride = materialOverride.GetRawHandle().IsValid();
+	std::vector<FoliagePartBounds> bounds;
+	bounds.reserve(parts.size());
+	bool hasWpo = false;
+	for (auto& part : parts)
+	{
+		if (hasOverride)
+			part.MaterialHandle = materialOverride;
+		const auto* material = part.MaterialHandle.Get();
+		if (!material || !material->IsResident())
+		{
+			ENGINE_LOG_WARN("Foliage model part has no resident material: node={}, mesh={}", part.NodeIndex, part.MeshIndex);
+			return EResult::Fail;
+		}
+		hasWpo |= !material->GetShaderGraphPath().empty();
+		part.ModelLocalTransform = placementMatrix * part.ModelLocalTransform;
+
+		const auto appendBounds = [&](const ResourceHandle<Mesh>& handle) -> EResult
+			{
+				const auto* mesh = handle.Get();
+				if (!mesh || !mesh->IsResident())
+					return EResult::Fail;
+				if (mesh->GetStreamCount(EMeshStream::SkinData) != 0u || mesh->IsSkinned())
+					return EResult::NotImplemented;
+				if (mesh->GetVertexCount() == 0u)
+					return EResult::InvalidArgument;
+				bounds.push_back({ BoundingBox(mesh->GetMin(), mesh->GetMax()), part.ModelLocalTransform });
+				return EResult::Success;
+			};
+		EResult meshResult = appendBounds(part.MeshHandle);
+		if (IsSuccess(meshResult) && part.LOD1Mesh.GetRawHandle().IsValid())
+			meshResult = appendBounds(part.LOD1Mesh);
+		if (!IsSuccess(meshResult))
+		{
+			ENGINE_LOG_WARN("Foliage model part mesh or LOD1 is unavailable, empty, or skinned: node={}, mesh={}, result={}",
+				part.NodeIndex, part.MeshIndex, static_cast<int>(meshResult));
+			return meshResult;
+		}
+	}
+
+	BoundingBox combined;
+	f32 radius = 0.0f;
+	if (!ComputeFoliageModelBounds(bounds, combined, radius))
+	{
+		ENGINE_LOG_WARN("Foliage model bounds or part transforms are invalid.");
+		return EResult::InvalidArgument;
+	}
+	outParts.swap(parts);
+	outBounds = combined;
+	outRadius = radius;
+	outHasWpo = hasWpo;
+	return EResult::Success;
+}
+
+EResult TerrainUtility::BuildFoliageModelDrawSources(const Model& model, const TerrainFoliageLayer& layer,
+	const ResourceHandle<Mesh>& billboardMesh, const mat4& world, uint32 instanceCount,
+	std::vector<FoliagePartInstanceTarget>& outTargets, f32& outRadius)
+{
+	std::vector<ModelRenderPart> parts;
+	BoundingBox bounds;
+	f32 radius = 0.0f;
+	bool hasWpo = false;
+	const EResult prepared = PrepareFoliageModelParts(model, layer.MaterialHandle, parts, bounds, radius, hasWpo);
+	if (IsFailure(prepared))
+		return prepared;
+
+	hasWpo |= layer.EnableTreeWind;
+	const uint32 treeModes = (layer.EnableTreeWind ? 1u : 0u) | (layer.UseSphericalCanopyNormals ? 2u : 0u);
+	vec4 modelShape(0.0f);
+	if (treeModes != 0u)
+	{
+		const double height = static_cast<double>(bounds.max.y) - bounds.min.y;
+		if (!std::isfinite(height) || height <= 1e-4 || height > (std::numeric_limits<f32>::max)())
+		{
+			ENGINE_LOG_WARN("Foliage model bounds cannot define a shared tree height.");
+			return EResult::InvalidArgument;
+		}
+		const f32 inverseHeight = static_cast<f32>(1.0 / height);
+		if (!std::isfinite(inverseHeight) || inverseHeight <= 0.0f)
+		{
+			ENGINE_LOG_WARN("Foliage model inverse height is not representable.");
+			return EResult::InvalidArgument;
+		}
+		modelShape = vec4(bounds.min.y, inverseHeight,
+			static_cast<f32>((static_cast<double>(bounds.min.x) + bounds.max.x) * 0.5),
+			static_cast<f32>((static_cast<double>(bounds.min.z) + bounds.max.z) * 0.5));
+	}
+
+	const auto tryMirrored = [](const mat4& matrix, bool& mirrored)
+		{
+			for (int column = 0; column < 4; ++column)
+				for (int row = 0; row < 4; ++row)
+					if (!std::isfinite(matrix[column][row])) return false;
+			if (matrix[0][3] != 0.0f || matrix[1][3] != 0.0f || matrix[2][3] != 0.0f || matrix[3][3] != 1.0f)
+				return false;
+			const double determinant = glm::determinant(glm::dmat3(matrix));
+			if (!std::isfinite(determinant)) return false;
+			mirrored = determinant < 0.0;
+			return true;
+		};
+	bool worldMirrored = false;
+	if (!tryMirrored(world, worldMirrored))
+	{
+		ENGINE_LOG_WARN("Foliage model world transform is not finite and affine.");
+		return EResult::InvalidArgument;
+	}
+
+	const f32 maxDistance = std::isfinite(layer.CullDistance) ? (std::max)(0.0f, layer.CullDistance) : 0.0f;
+	const f32 fadeDistance = std::isfinite(layer.FadeDistance) ? (std::max)(0.0f, layer.FadeDistance) : 0.0f;
+	const f32 crossFade = std::isfinite(layer.LodCrossFadeDistance) ? (std::max)(0.0f, layer.LodCrossFadeDistance) : 0.0f;
+	const vec2 finalRange(maxDistance, maxDistance > 0.0f ? (std::max)(0.0f, maxDistance - fadeDistance) : 0.0f);
+	const bool useBillboard = layer.BillboardMaterialHandle.GetRawHandle().IsValid();
+	const auto isDeferredSurface = [](const MaterialInterface& material)
+		{
+			return material.GetDomain() == EMaterialDomain::Surface &&
+				(material.GetBlendMode() == EBlendMode::Opaque || material.GetBlendMode() == EBlendMode::Masked);
+		};
+
+	f32 billboardStart = 0.0f;
+	f32 billboardEnd = 0.0f;
+	vec4 billboardShape(0.0f);
+	if (useBillboard)
+	{
+		MaterialInterface* material = layer.BillboardMaterialHandle.Get();
+		Mesh* quad = billboardMesh.Get();
+		if (!material || !material->IsResident() || !quad || !quad->IsResident() || quad->GetVertexCount() == 0u || quad->IsSkinned() ||
+			quad->GetStreamCount(EMeshStream::SkinData) != 0u)
+		{
+			ENGINE_LOG_WARN("Foliage billboard material or quad is unavailable, empty, or skinned.");
+			return EResult::InvalidArgument;
+		}
+		if (!isDeferredSurface(*material) || material->GetBlendMode() != EBlendMode::Masked)
+		{
+			ENGINE_LOG_WARN("Foliage billboards require a masked surface material.");
+			return EResult::NotImplemented;
+		}
+		hasWpo |= !material->GetShaderGraphPath().empty();
+		billboardStart = layer.BillboardDistance;
+		const f32 limit = maxDistance > 0.0f ? finalRange.y : (std::numeric_limits<f32>::max)();
+		if (!std::isfinite(billboardStart) || billboardStart <= 0.0f || billboardStart >= limit)
+		{
+			ENGINE_LOG_WARN("Foliage billboard distance must precede the final distance fade.");
+			return EResult::InvalidArgument;
+		}
+		billboardEnd = static_cast<f32>((std::min)(static_cast<double>(limit),
+			static_cast<double>(billboardStart) + static_cast<double>(crossFade)));
+
+		const double height = static_cast<double>(bounds.max.y) - bounds.min.y;
+		const double halfWidth = std::hypot((std::max)(std::abs(static_cast<double>(bounds.min.x)), std::abs(static_cast<double>(bounds.max.x))),
+			(std::max)(std::abs(static_cast<double>(bounds.min.z)), std::abs(static_cast<double>(bounds.max.z))));
+		const double maxFloat = (std::numeric_limits<f32>::max)();
+		if (height <= 0.0 || height > maxFloat || halfWidth <= 0.0 || halfWidth > maxFloat)
+		{
+			ENGINE_LOG_WARN("Foliage billboard shape is invalid or too large.");
+			return EResult::InvalidArgument;
+		}
+		billboardShape = vec4(bounds.min.y, static_cast<f32>(height), static_cast<f32>(halfWidth), 0.0f);
+		const double billboardRadius = std::abs(static_cast<double>(bounds.min.y)) + height + halfWidth;
+		if (billboardRadius > maxFloat)
+		{
+			hasWpo = true;
+			ENGINE_LOG_WARN("Foliage billboard bounds exceed the representable radius; culling is disabled.");
+		}
+		else
+		{
+			f32 rounded = static_cast<f32>(billboardRadius);
+			if (static_cast<double>(rounded) < billboardRadius)
+				rounded = std::nextafter(rounded, (std::numeric_limits<f32>::infinity)());
+			radius = (std::max)(radius, rounded);
+		}
+	}
+
+	for (const ModelRenderPart& part : parts)
+	{
+		const MaterialInterface* material = part.MaterialHandle.Get();
+		if (material->GetDomain() != EMaterialDomain::Surface ||
+			(!isDeferredSurface(*material) && (useBillboard || layer.EnableTreeWind || layer.UseSphericalCanopyNormals ||
+				(maxDistance > 0.0f && fadeDistance > 0.0f))))
+		{
+			ENGINE_LOG_WARN("Foliage model materials do not support the requested fade or billboard configuration.");
+			return EResult::NotImplemented;
+		}
+	}
+
+	const std::size_t sourceCount = parts.size() + (useBillboard ? 1u : 0u);
+	if (sourceCount > (std::numeric_limits<uint32>::max)())
+	{
+		ENGINE_LOG_WARN("Foliage model has too many draw sources.");
+		return EResult::InvalidArgument;
+	}
+	uint32 lastMotionBase = 0u;
+	const bool trackMotion = instanceCount > 0u &&
+		TryGetFoliageMotionBase(static_cast<uint32>(sourceCount - 1u), instanceCount, lastMotionBase);
+	if (instanceCount > 0u && !trackMotion)
+		ENGINE_LOG_WARN("Foliage model motion ID range is exhausted; motion tracking is disabled.");
+
+	std::vector<FoliagePartInstanceTarget> targets;
+	targets.reserve(sourceCount);
+	for (std::size_t index = 0; index < parts.size(); ++index)
+	{
+		const ModelRenderPart& part = parts[index];
+		bool partMirrored = false;
+		if (!tryMirrored(part.ModelLocalTransform, partMirrored))
+		{
+			ENGINE_LOG_WARN("Foliage model part transform is not finite and affine.");
+			return EResult::InvalidArgument;
+		}
+		auto source = std::make_shared<FoliageDrawSource>();
+		source->meshOwners[0] = part.MeshHandle;
+		source->materialOwners[0] = part.MaterialHandle;
+		source->meshes[0] = part.MeshHandle.Get();
+		source->materials[0] = part.MaterialHandle.Get();
+		source->mirrored = worldMirrored != partMirrored;
+		source->individualPicking = true;
+		source->motionInstanceCount = trackMotion ? instanceCount : 0u;
+		if (trackMotion)
+			TryGetFoliageMotionBase(static_cast<uint32>(index), instanceCount, source->motionIdBase);
+
+		const bool deferred = isDeferredSurface(*source->materials[0]);
+		source->range = useBillboard ? vec2(billboardEnd, billboardStart) : finalRange;
+		if (useBillboard)
+		{
+			source->shadowRange = finalRange;
+			source->modelOnlyRange = finalRange;
+		}
+		const f32 lodLimit = useBillboard ? billboardStart : (maxDistance > 0.0f ? finalRange.y : (std::numeric_limits<f32>::max)());
+		if (deferred && part.LOD1Mesh.GetRawHandle().IsValid() && std::isfinite(layer.Lod1Distance) &&
+			layer.Lod1Distance > 0.0f && layer.Lod1Distance < lodLimit)
+		{
+			source->meshOwners[1] = part.LOD1Mesh;
+			source->materialOwners[1] = part.MaterialHandle;
+			source->meshes[1] = part.LOD1Mesh.Get();
+			source->materials[1] = part.MaterialHandle.Get();
+			source->lodCount = 2u;
+			source->transition.x = layer.Lod1Distance;
+			source->transition.y = static_cast<f32>((std::min)(static_cast<double>(lodLimit),
+				static_cast<double>(layer.Lod1Distance) + static_cast<double>(crossFade)));
+		}
+		if (deferred && treeModes != 0u)
+		{
+			FoliageTreeSpace treeSpace;
+			treeSpace.partToModel = part.ModelLocalTransform;
+			treeSpace.shape = modelShape;
+			if (layer.UseSphericalCanopyNormals)
+			{
+				const glm::dmat3 linear(part.ModelLocalTransform);
+				const double scale = glm::length(linear[0]) * glm::length(linear[1]) * glm::length(linear[2]);
+				const double determinant = glm::determinant(linear);
+				if (!std::isfinite(scale) || scale <= 0.0 || !std::isfinite(determinant) ||
+					std::abs(determinant) <= scale * 1e-8)
+				{
+					ENGINE_LOG_WARN("Foliage model part transform cannot define canopy normals.");
+					return EResult::InvalidArgument;
+				}
+				const glm::dmat3 normalMatrix = glm::transpose(glm::inverse(linear));
+				double maxElement = 0.0;
+				for (int column = 0; column < 3; ++column)
+					for (int row = 0; row < 3; ++row)
+						maxElement = (std::max)(maxElement, std::abs(normalMatrix[column][row]));
+				if (!std::isfinite(maxElement) || maxElement <= 0.0)
+				{
+					ENGINE_LOG_WARN("Foliage model normal transform is not representable.");
+					return EResult::InvalidArgument;
+				}
+				for (int column = 0; column < 3; ++column)
+					for (int row = 0; row < 3; ++row)
+						treeSpace.normalToModel[column][row] = static_cast<f32>(normalMatrix[column][row] / maxElement);
+			}
+			source->treeSpace = treeSpace;
+			for (uint32 lod = 0; lod < source->lodCount; ++lod)
+				source->mode[lod] = -static_cast<f32>(treeModes | 8u);
+		}
+		if (!IsFoliageFadeConfigurationValid(*source))
+		{
+			ENGINE_LOG_WARN("Foliage model part has an invalid fade configuration.");
+			return EResult::InvalidArgument;
+		}
+		targets.push_back({ std::move(source), part.ModelLocalTransform });
+	}
+
+	if (useBillboard)
+	{
+		auto source = std::make_shared<FoliageDrawSource>();
+		source->meshOwners[0] = billboardMesh;
+		source->materialOwners[0] = layer.BillboardMaterialHandle;
+		source->meshes[0] = billboardMesh.Get();
+		source->materials[0] = layer.BillboardMaterialHandle.Get();
+		source->shape[0] = billboardShape;
+		source->mode[0] = -4.0f;
+		source->range = finalRange;
+		source->minDistance = billboardStart;
+		source->billboardFadeInEnd = billboardEnd;
+		source->mirrored = worldMirrored;
+		source->individualPicking = true;
+		source->motionInstanceCount = trackMotion ? instanceCount : 0u;
+		if (trackMotion)
+			TryGetFoliageMotionBase(static_cast<uint32>(parts.size()), instanceCount, source->motionIdBase);
+		if (!IsFoliageFadeConfigurationValid(*source))
+		{
+			ENGINE_LOG_WARN("Foliage billboard has an invalid fade configuration.");
+			return EResult::InvalidArgument;
+		}
+		targets.push_back({ std::move(source), mat4(1.0f) });
+	}
+	outTargets = std::move(targets);
+	outRadius = hasWpo ? -1.0f : radius;
+	return EResult::Success;
+}
+
 Mesh* TerrainUtility::CreateFoliageCardMesh(ETerrainFoliageCardPreset preset)
 {
 	const bool bent = preset == ETerrainFoliageCardPreset::BentCluster;
@@ -3271,6 +3646,95 @@ uint64 TerrainUtility::ComputeFoliageConfigHash(const TerrainComponent& terrain)
 		const auto version = texture ? texture->GetVersion() : 0u;
 		mix(&texture, sizeof(texture));
 		mix(&version, sizeof(version));
+	}
+	return h;
+}
+
+uint64 TerrainUtility::ComputeFoliageModelStateHash(const TerrainComponent& terrain, const ResourceHandle<Mesh>& billboardMesh)
+{
+	uint64 h = 14695981039346656037ULL;
+	const auto mix = [&h](const auto& value)
+		{
+			const auto* bytes = reinterpret_cast<const uint8*>(&value);
+			for (std::size_t i = 0; i < sizeof(value); ++i)
+			{
+				h ^= bytes[i];
+				h *= 1099511628211ULL;
+			}
+		};
+	const auto mixMesh = [&](const ResourceHandle<Mesh>& handle)
+		{
+			const auto id = handle.GetRawHandle().GetID();
+			const auto* mesh = handle.Get();
+			mix(id);
+			mix(mesh);
+			if (!mesh) return;
+			const bool resident = mesh->IsResident();
+			mix(resident);
+			mix(mesh->IsPending());
+			mix(mesh->GetVersion());
+			mix(mesh->GetGeometryVersion());
+			if (resident)
+			{
+				mix(mesh->GetPositionBuffer());
+				mix(mesh->GetIndexBuffer());
+				mix(mesh->GetIndexCount());
+			}
+		};
+	const auto mixMaterial = [&](const ResourceHandle<MaterialInterface>& handle)
+		{
+			const auto id = handle.GetRawHandle().GetID();
+			const auto* material = handle.Get();
+			mix(id);
+			mix(material);
+			if (!material) return;
+			const bool resident = material->IsResident();
+			mix(resident);
+			mix(material->IsPending());
+			mix(material->GetVersion());
+			if (resident)
+			{
+				if (const auto* instance = dynamic_cast<const MaterialInstance*>(material))
+				{
+					const auto baseId = instance->GetBaseMaterialHandle().GetRawHandle().GetID();
+					const auto* base = instance->GetBaseMaterial();
+					mix(baseId);
+					mix(base);
+					if (base)
+					{
+						mix(base->IsResident());
+						mix(base->IsPending());
+						mix(base->GetVersion());
+					}
+				}
+				mix(material->GetBlendMode());
+				mix(material->GetDomain());
+				const bool hasGraph = !material->GetShaderGraphPath().empty();
+				mix(hasGraph);
+			}
+		};
+	for (const auto& layer : terrain.FoliageLayers)
+	{
+		const auto id = layer.ModelHandle.GetRawHandle().GetID();
+		const auto* model = layer.ModelHandle.Get();
+		mix(id);
+		mix(model);
+		if (!model) continue;
+		const bool resident = model->IsResident();
+		mix(resident);
+		mix(model->IsPending());
+		mix(model->GetVersion());
+		mixMaterial(layer.MaterialHandle);
+		mixMaterial(layer.BillboardMaterialHandle);
+		if (layer.BillboardMaterialHandle.GetRawHandle().IsValid())
+			mixMesh(billboardMesh);
+		if (!resident) continue;
+		for (const auto& mesh : model->GetMeshHandles())
+			mixMesh(mesh);
+		for (const auto& lod : model->GetMeshLODs())
+			mixMesh(lod.LOD1Mesh);
+		for (const auto& material : model->GetMaterialHandles())
+			mixMaterial(material);
 	}
 	return h;
 }

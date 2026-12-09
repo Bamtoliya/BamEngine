@@ -3,6 +3,7 @@
 
 #include "common.hlsli"
 #include "instanceData.hlsli"
+#include "foliageTreeSpace.hlsli"
 
 float3 ComputeGrassInteraction(float3 worldPosition, uint count)
 {
@@ -40,8 +41,10 @@ float3 ComputeFoliageWindOffset(float3 localPosition, float3 worldPosition, Inst
 		return 0.0f;
 
 	// F2 카드의 로컬 Y는 TexCoord.y와 정점 알파와 동일하다. 깊이 전용 VS도 여기서 같은 가중치를 얻는다.
-	const float height = grass ? saturate(localPosition.y)
-		: saturate((localPosition.y - instance.CustomData.x) * instance.CustomData.y);
+	const bool modelTree = (GetFoliageMode(instance) & 8u) != 0u;
+	const float modelY = modelTree ? mul(foliagePartToModel, float4(localPosition, 1.0f)).y : localPosition.y;
+	const float4 shape = modelTree ? foliageModelShape : instance.CustomData;
+	const float height = grass ? saturate(localPosition.y) : saturate((modelY - shape.x) * shape.y);
 	const float weight = height * height;
 	float3 offset = 0.0f;
 
@@ -64,7 +67,7 @@ float3 ComputeFoliageWindOffset(float3 localPosition, float3 worldPosition, Inst
 		else
 		{
 			// 같은 나무의 줄기는 원점 위상으로 함께 움직이고, 수관 정점은 더 짧은 파장을 사용한다.
-			const float2 origin = float2(instance.WorldMatrix[0][3], instance.WorldMatrix[2][3]);
+			const float2 origin = modelTree ? instance.CustomData.xz : float2(instance.WorldMatrix[0][3], instance.WorldMatrix[2][3]);
 			const float trunkPhase = (dot(origin, wind.xy) - t * wind.z) * 0.24f;
 			const float trunk = 0.6f + 0.4f * sin(trunkPhase);
 			const float canopy = smoothstep(0.4f, 0.9f, height);

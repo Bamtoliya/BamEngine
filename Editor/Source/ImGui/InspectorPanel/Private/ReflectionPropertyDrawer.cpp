@@ -18,6 +18,7 @@
 #include "EditCondition.h"
 #include "PhysicsComponent.h"
 #include "PhysicsMaterial.h"
+#include "Model.h"
 #include <imgui_stdlib.h>
 #include <archive/Unicode.h>
 #include "ResourcePicker.h"
@@ -1847,6 +1848,7 @@ namespace Editor
 			INLINE_RESOURCE(Texture)
 			INLINE_RESOURCE(Sprite)
 			INLINE_RESOURCE(Mesh)
+			INLINE_RESOURCE(Model)
 			INLINE_RESOURCE(Material)
 			INLINE_RESOURCE(MaterialInstance)
 			INLINE_RESOURCE(MaterialInterface)
@@ -2347,6 +2349,7 @@ namespace Editor
 		INSPECTOR_RESOURCE(Texture)
 		INSPECTOR_RESOURCE(Sprite)
 		INSPECTOR_RESOURCE(Mesh)
+		INSPECTOR_RESOURCE(Model)
 		INSPECTOR_RESOURCE(Material)
 		INSPECTOR_RESOURCE(MaterialInstance)
 		INSPECTOR_RESOURCE(MaterialInterface)

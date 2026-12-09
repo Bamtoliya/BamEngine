@@ -4,12 +4,36 @@
 #include "AssetId.h"
 
 #include <cstdint>
+#include <filesystem>
 #include <set>
 #include <string>
 #include <vector>
 
 namespace Engine
 {
+    struct ResourceBundleProvenance
+    {
+        std::filesystem::path DocumentPath;
+        std::uint32_t RootDepth = 0;
+        std::filesystem::path RelativePath;
+    };
+
+    struct ResourceArchiveContext
+    {
+        std::filesystem::path DocumentPath;
+        // Upper bound supplied by the caller; a stored depth does not authenticate the bundle root.
+        std::filesystem::path BundleAllowedRoot;
+        // Explicit opt-in for writing; empty keeps the existing reference format.
+        std::filesystem::path BundleWriteRoot;
+        // Optional per-operation flag shared by nested archives.
+        bool* BundleReferenceEncountered = nullptr;
+        // Explicit in-memory serialization mode; this does not authorize file replacement.
+        bool PreserveBundleReferences = false;
+    };
+
+    // Infers project, engine, or registered content-mount bounds; other paths remain unsupported.
+    ENGINE_API ResourceArchiveContext MakeResourceReadContext(const std::filesystem::path& documentPath);
+
     struct ResourceReference
     {
         std::wstring AssetKey;

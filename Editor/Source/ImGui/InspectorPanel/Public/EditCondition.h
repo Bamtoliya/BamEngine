@@ -1,5 +1,6 @@
 ﻿#pragma once
 
+#include "Model.h"
 #include <reflection/EnumInfo.h>
 #include <reflection/ObjectView.h>
 #include <reflection/PropertyInfo.h>
@@ -25,7 +26,7 @@ namespace Editor
 
     // EDITCONDITION 식을 평가한다.
     //   식 := 그리고 ('||' 그리고)*        그리고 := 단항 ('&&' 단항)*
-    //   단항 := '!' 단항 | '(' 식 ')' | 항  항 := bool속성 | 속성 ('==' | '!=') 값 | 플래그속성 '&' 플래그
+    //   단항 := '!' 단항 | '(' 식 ')' | 항  항 := bool속성 | Model 핸들 | 속성 ('==' | '!=') 값 | 플래그속성 '&' 플래그
     class EditConditionParser
     {
     public:
@@ -93,7 +94,10 @@ namespace Editor
             if (!m_Text.substr(m_Position).starts_with("&&") && Consume("&")) return HasFlag(read.Value, ReadToken());
 
             const auto* value = read.Value.Get<bool>();
-            return value ? *value : Fail("'" + std::string(name) + "' is not a bool");
+            if (value) return *value;
+            if (const auto* model = read.Value.Get<Engine::ResourceHandle<Engine::Model>>())
+                return model->GetRawHandle().IsValid();
+            return Fail("'" + std::string(name) + "' is not a bool or model handle");
         }
 
         bool Compare(const reflection::ValueView& value, std::string_view literal)

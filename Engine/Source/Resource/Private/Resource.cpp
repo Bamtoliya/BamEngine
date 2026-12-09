@@ -20,6 +20,8 @@ namespace
 
 archive::ArchiveResult Resource::WriteArchive(archive::IArchive& ar) const
 {
+	if (HasBundleReferences())
+		return { archive::ArchiveErrorCode::UnsupportedType, "Resource.BundleReferences" };
 	if (!ReflectionRegistry::IsCreated())
 		return { archive::ArchiveErrorCode::InvalidOperation, "Resource.ReflectionRegistry" };
 
@@ -51,6 +53,29 @@ archive::ArchiveResult Resource::WriteArchive(archive::IArchive& ar) const
 
 archive::ArchiveResult Resource::ReadArchive(const archive::IArchive& ar)
 {
+	struct BundleReadScope
+	{
+		Resource& Owner;
+		ResourceArchiveContext* Context;
+		bool Local = false;
+		bool* Previous = nullptr;
+
+		BundleReadScope(Resource& owner, ResourceArchiveContext* context) : Owner(owner), Context(context)
+		{
+			if (Context)
+			{
+				Previous = Context->BundleReferenceEncountered;
+				if (!Previous) Context->BundleReferenceEncountered = &Local;
+			}
+		}
+		~BundleReadScope()
+		{
+			if (!Context) return;
+			if (*Context->BundleReferenceEncountered) Owner.MarkBundleReferences();
+			Context->BundleReferenceEncountered = Previous;
+		}
+	} bundleRead(*this, ar.GetReadContext<ResourceArchiveContext>());
+
 	if (!ReflectionRegistry::IsCreated())
 		return { archive::ArchiveErrorCode::InvalidOperation, "Resource.ReflectionRegistry" };
 
@@ -160,7 +185,12 @@ EResult Resource::Reload(const std::filesystem::path& filePath)
 			if (result)
 			{
 				stage = "deserialize resource";
+				bool hasBundleReferences = false;
+				ResourceArchiveContext context{ targetPath, {}, {}, &hasBundleReferences };
+				ar.SetReadContext(&context);
 				result = ReadArchive(ar);
+				if (hasBundleReferences)
+					MarkBundleReferences();
 				ApplyKey(identityKey);
 				m_Path = identityPath;
 			}
@@ -208,6 +238,8 @@ EResult Resource::Fulfill(Resource* prepared)
 		return result;
 	}
 
+	if (prepared->HasBundleReferences())
+		MarkBundleReferences();
 	m_Residency = EResidency::Resident;
 	IncreaseVersion();
 	return EResult::Success;

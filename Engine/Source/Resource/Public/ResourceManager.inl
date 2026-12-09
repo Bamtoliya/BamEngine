@@ -64,6 +64,9 @@ ResourceHandle<T> ResourceManager::LoadResource(Args&&... args)
 			if (!resource)
 				return fail("archive resource creation");
 
+			bool hasBundleReferences = false;
+			ResourceArchiveContext context{ fsPath, {}, {}, &hasBundleReferences };
+			ar.SetReadContext(&context);
 			result = resource->ReadArchive(ar);
 			if (!result)
 			{
@@ -75,6 +78,8 @@ ResourceHandle<T> ResourceManager::LoadResource(Args&&... args)
 				return fail("archive resource deserialization");
 			}
 
+			if (hasBundleReferences)
+				resource->MarkBundleReferences();
 			resource->SetPath(pathStr);
 
 			const Handle resourceHandle = AddResourceInternal(keyStr, resource);

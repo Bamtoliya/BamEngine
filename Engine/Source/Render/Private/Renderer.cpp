@@ -122,11 +122,19 @@ void Renderer::Free()
 namespace
 {
 	// 셰이더 그래프 Shader.ObjectBounds가 읽는 메시 로컬 경계(b0, space2). 정적 메시 VS는 이 슬롯을 쓰지 않는다.
-	EResult BindMeshBounds(RHI& rhi, const Mesh& mesh)
+	EResult BindMeshBounds(RHI& rhi, const Mesh& mesh, const FoliageTreeSpace* treeSpace = nullptr)
 	{
 		if (mesh.IsSkinned()) return EResult::Success; // 스키닝 VS는 이 슬롯의 ObjectData를 읽는다
-		const vec4 bounds[2] = { vec4(mesh.GetMin(), 0.0f), vec4(mesh.GetMax(), 0.0f) };
-		return rhi.BindConstantBuffer(bounds, static_cast<uint32>(sizeof(bounds)), 1);
+		struct MeshDrawConstants
+		{
+			vec4 min;
+			vec4 max;
+			FoliageTreeSpace tree;
+		};
+		static_assert(offsetof(MeshDrawConstants, tree) == 32 && sizeof(MeshDrawConstants) == 176);
+		const MeshDrawConstants data{ vec4(mesh.GetMin(), 0.0f), vec4(mesh.GetMax(), 0.0f),
+			treeSpace ? *treeSpace : FoliageTreeSpace{} };
+		return rhi.BindConstantBuffer(&data, static_cast<uint32>(sizeof(data)), 1);
 	}
 
 	// 반투명 패스: 카메라에서 먼 물체부터 그린다. 거리가 같으면 제출 순서를 유지해 깜빡임을 막는다.
@@ -781,6 +789,7 @@ EResult Renderer::RenderMeshes(const vector<StaticDrawCommand>& commands, Render
 	MaterialInterface* batchMaterial = nullptr;
 	Mesh* batchMesh = nullptr;
 	bool batchMirrored = false;
+	const FoliageTreeSpace* batchTreeSpace = nullptr;
 	vector<InstanceData> instanceBatch;
 	instanceBatch.reserve(128);
 
@@ -847,7 +856,7 @@ EResult Renderer::RenderMeshes(const vector<StaticDrawCommand>& commands, Render
 			}
 
 			const uint32 instanceCount = static_cast<uint32>(instanceBatch.size());
-			if (IsFailure(BindMeshBounds(*m_RHI, *batchMesh)) ||
+			if (IsFailure(BindMeshBounds(*m_RHI, *batchMesh, batchTreeSpace)) ||
 				IsFailure(m_RHI->BindInstanceBuffer(instanceBatch.data(), instanceCount, sizeof(InstanceData))))
 				return EResult::Fail;
 
@@ -880,6 +889,7 @@ EResult Renderer::RenderMeshes(const vector<StaticDrawCommand>& commands, Render
 
 			batchMaterial = nullptr;
 			batchMesh = nullptr;
+			batchTreeSpace = nullptr;
 
 			const bool isTerrainGrid = (command.heightfield->gridMesh != nullptr);
 			if (material != lastMaterial || mesh != lastMesh || command.mirrored != lastMirrored)
@@ -1012,11 +1022,13 @@ EResult Renderer::RenderMeshes(const vector<StaticDrawCommand>& commands, Render
 		// 4) 동적 링 버퍼 오버플로 방지를 위한 최대 배치 인스턴스 수(1024) 도달 시 분할 플러시
 		const bool isShadowPass = (passType == ERenderPassType::Shadow);
 		bool needsFlush = false;
+		const FoliageTreeSpace* treeSpace = command.foliageOwner && command.foliageOwner->treeSpace
+			? &*command.foliageOwner->treeSpace : nullptr;
 
 		if (batchMesh)
 		{
 			// 감긴 방향이 다르면 앞면 방향이 다른 파이프라인이 필요하다.
-			if (mesh != batchMesh || command.mirrored != batchMirrored)
+			if (mesh != batchMesh || command.mirrored != batchMirrored || treeSpace != batchTreeSpace)
 			{
 				needsFlush = true;
 			}
@@ -1056,12 +1068,14 @@ EResult Renderer::RenderMeshes(const vector<StaticDrawCommand>& commands, Render
 			batchMaterial = material;
 			batchMesh = mesh;
 			batchMirrored = command.mirrored;
+			batchTreeSpace = treeSpace;
 		}
 		else if (!batchMesh)
 		{
 			batchMaterial = material;
 			batchMesh = mesh;
 			batchMirrored = command.mirrored;
+			batchTreeSpace = treeSpace;
 		}
 
 		InstanceData inst{};
@@ -1174,7 +1188,7 @@ EResult Renderer::DrawGpuDrivenBatches(const GpuDrivenCullResult& cull, RenderPa
 			lastMesh = batch.mesh;
 		}
 
-		if (IsFailure(BindMeshBounds(*m_RHI, *batch.mesh)) ||
+		if (IsFailure(BindMeshBounds(*m_RHI, *batch.mesh, batch.treeSpace)) ||
 			IsFailure(m_RHI->BindInstanceBuffer(cull.instanceBuffer, batch.firstCandidate * static_cast<uint32>(sizeof(InstanceData)))))
 			return EResult::Fail;
 		if (IsFailure(m_RHI->DrawIndexedInstancedIndirect(cull.argumentBuffer, batchIndex * RHI::INDIRECT_DRAW_INDEXED_ARGUMENT_STRIDE)))

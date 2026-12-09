@@ -55,6 +55,7 @@ namespace archive
         return ReadArrayElementValues(key,
             [&](IArchive& temporary, std::string_view valueKey, std::size_t index)
             {
+                temporary.m_ReadContext = m_ReadContext;
                 auto result = readElement(temporary, valueKey, index);
                 if (result && temporary.GetObjectDepth() != 0)
                 {

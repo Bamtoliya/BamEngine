@@ -1087,6 +1087,197 @@ int CheckProceduralFoliageAndResnap()
 	return 0;
 }
 
+int CheckFoliageModelBounds()
+{
+	using namespace Engine;
+	std::array<FoliagePartBounds, 3> parts{};
+	parts[0].LocalBounds = BoundingBox(vec3(-1.0f, 0.0f, -1.0f), vec3(1.0f, 4.0f, 1.0f));
+	parts[0].ModelLocalTransform = glm::translate(mat4(1.0f), vec3(5.0f, 0.0f, 0.0f));
+	parts[0].ModelLocalTransform = glm::scale(parts[0].ModelLocalTransform, vec3(-2.0f, 1.0f, 1.0f));
+	parts[1].LocalBounds = BoundingBox(vec3(-1.0f), vec3(1.0f));
+	parts[1].ModelLocalTransform = glm::translate(mat4(1.0f), vec3(0.0f, 10.0f, 0.0f));
+	parts[1].ModelLocalTransform[1][0] = 1.0f;
+	parts[2].LocalBounds = BoundingBox(vec3(-1.0f), vec3(1.0f));
+	parts[2].ModelLocalTransform = glm::translate(mat4(1.0f), vec3(0.0f, 0.0f, -4.0f));
+
+	BoundingBox bounds;
+	f32 radius = 0.0f;
+	if (!TerrainUtility::ComputeFoliageModelBounds(parts, bounds, radius) ||
+		bounds.min != vec3(-2.0f, -1.0f, -5.0f) || bounds.max != vec3(7.0f, 11.0f, 1.0f))
+		return Fail("Foliage model bounds must include transformed parts and LODs, including mirror and shear.");
+
+	const double expectedRadius = std::sqrt(195.0);
+	if (static_cast<double>(radius) < expectedRadius || !Near(radius, static_cast<f32>(expectedRadius)))
+		return Fail("Foliage model radius must conservatively enclose the combined AABB around the model origin.");
+
+	const BoundingBox originalBounds = bounds;
+	const f32 originalRadius = radius;
+	const auto unchanged = [&]() { return bounds.min == originalBounds.min && bounds.max == originalBounds.max && radius == originalRadius; };
+	if (TerrainUtility::ComputeFoliageModelBounds({}, bounds, radius) || !unchanged())
+		return Fail("An empty Foliage model must fail without modifying its output.");
+	parts[1].LocalBounds.min.x = std::numeric_limits<f32>::quiet_NaN();
+	if (TerrainUtility::ComputeFoliageModelBounds(parts, bounds, radius) || !unchanged())
+		return Fail("Invalid Foliage part bounds must fail without modifying the output.");
+	parts[1].LocalBounds.min.x = -1.0f;
+	parts[1].ModelLocalTransform[0][3] = 1.0f;
+	if (TerrainUtility::ComputeFoliageModelBounds(parts, bounds, radius) || !unchanged())
+		return Fail("A non-affine Foliage part transform must fail without modifying the output.");
+	parts[1].ModelLocalTransform = mat4(1.0f);
+	parts[1].LocalBounds = BoundingBox(vec3((std::numeric_limits<f32>::max)()), vec3((std::numeric_limits<f32>::max)()));
+	if (TerrainUtility::ComputeFoliageModelBounds(parts, bounds, radius) || !unchanged())
+		return Fail("An unrepresentable Foliage model radius must fail without modifying the output.");
+	return 0;
+}
+
+int CheckFoliagePartInstances()
+{
+	using namespace Engine;
+	auto trunk = std::make_shared<FoliageDrawSource>();
+	auto leaves = std::make_shared<FoliageDrawSource>();
+	std::array<FoliagePartInstanceTarget, 2> targets{ FoliagePartInstanceTarget{ trunk }, FoliagePartInstanceTarget{ leaves } };
+	targets[1].modelLocalTransform = glm::translate(mat4(1.0f), vec3(3.0f, 4.0f, 0.0f));
+	targets[1].modelLocalTransform[1][0] = 0.5f;
+
+	FoliageGpuInstance instance{};
+	instance.instance.worldMatrix = glm::translate(mat4(1.0f), vec3(10.0f, 2.0f, -3.0f));
+	instance.instance.worldMatrix = glm::scale(instance.instance.worldMatrix, vec3(2.0f));
+	instance.instance.pickingData = vec4(7.0f, 1.0f, 0.0f, 0.0f);
+	instance.instance.customData = vec4(1.0f, 2.0f, 3.0f, 4.0f);
+	instance.centerRadius = vec4(10.0f, 2.0f, -3.0f, 12.0f);
+	if (!AppendFoliagePartInstances(targets, instance) || trunk->instances.size() != 1u || leaves->instances.size() != 1u)
+		return Fail("A Foliage placement must be added to every part source.");
+	if (trunk->instances[0].instance.worldMatrix != instance.instance.worldMatrix ||
+		leaves->instances[0].instance.worldMatrix != instance.instance.worldMatrix * targets[1].modelLocalTransform ||
+		trunk->instances[0].centerRadius != instance.centerRadius || leaves->instances[0].centerRadius != instance.centerRadius ||
+		trunk->instances[0].instance.pickingData != instance.instance.pickingData ||
+		leaves->instances[0].instance.pickingData != instance.instance.pickingData ||
+		leaves->instances[0].instance.customData != instance.instance.customData)
+		return Fail("Foliage parts must compose local matrices while preserving shared bounds and instance data.");
+
+	const auto unchanged = [&]() { return trunk->instances.size() == 1u && leaves->instances.size() == 1u; };
+	if (AppendFoliagePartInstances({}, instance) || !unchanged())
+		return Fail("An empty Foliage part list must not modify existing sources.");
+	targets[1].source.reset();
+	if (AppendFoliagePartInstances(targets, instance) || !unchanged())
+		return Fail("A missing Foliage part source must roll back previously appended parts.");
+	targets[1].source = leaves;
+	targets[1].modelLocalTransform[0][3] = 1.0f;
+	if (AppendFoliagePartInstances(targets, instance) || !unchanged())
+		return Fail("A non-affine Foliage part transform must roll back previously appended parts.");
+	targets[1].modelLocalTransform = mat4(1.0f);
+	targets[1].modelLocalTransform[0][0] = (std::numeric_limits<f32>::max)();
+	if (AppendFoliagePartInstances(targets, instance) || !unchanged())
+		return Fail("An overflowing Foliage world transform must roll back previously appended parts.");
+	instance.instance.worldMatrix[0][0] = std::numeric_limits<f32>::quiet_NaN();
+	if (AppendFoliagePartInstances(targets, instance) || !unchanged())
+		return Fail("A non-finite Foliage placement must not modify part sources.");
+	return 0;
+}
+
+int CheckFoliageMotionIds()
+{
+	using namespace Engine;
+	uint32 firstBase = 0u;
+	uint32 secondBase = 0u;
+	if (!TryGetFoliageMotionBase(0u, 2u, firstBase) || firstBase != 0x10000u ||
+		!TryGetFoliageMotionBase(1u, 2u, secondBase))
+		return Fail("Foliage motion ranges must preserve the original first-part IDs.");
+
+	uint32 unchanged = 123u;
+	if (TryGetFoliageMotionBase(0u, 0u, unchanged) ||
+		TryGetFoliageMotionBase(0u, FoliageMaxExactInstanceCount + 1u, unchanged) ||
+		TryGetFoliageMotionBase(63u, FoliageMaxExactInstanceCount, unchanged) || unchanged != 123u)
+		return Fail("Invalid or overflowing Foliage motion ranges must fail without modifying their output.");
+	uint32 lastBase = 0u;
+	constexpr uint32 lastSlot = ((std::numeric_limits<uint32>::max)() - FoliageMotionFirstSubId) / FoliageMotionLodSlots;
+	if (!TryGetFoliageMotionBase(lastSlot, 1u, lastBase) || lastBase != 0xfffffffcu ||
+		TryGetFoliageMotionBase(lastSlot + 1u, 1u, unchanged))
+		return Fail("Foliage motion range allocation must check the uint32 boundary.");
+
+	auto first = std::make_shared<FoliageDrawSource>();
+	first->motionIdBase = firstBase;
+	first->motionInstanceCount = 2u;
+	first->lodCount = 2u;
+	first->transition = vec4(40.0f, 48.0f, 0.0f, 0.0f);
+	FoliageGpuInstance instance{};
+	instance.instance.pickingData.x = 1.0f;
+	instance.centerRadius = vec4(44.0f, 0.0f, 0.0f, 1.0f);
+	first->instances.push_back(instance);
+
+	auto second = std::make_shared<FoliageDrawSource>();
+	second->motionIdBase = secondBase;
+	second->motionInstanceCount = 2u;
+	second->lodCount = 2u;
+	second->transition = first->transition;
+	second->instances.push_back(instance);
+	const vec3 eye(0.0f);
+	std::vector<StaticDrawCommand> commands;
+	AppendFoliageCpuDraws({ first, { 1u, 9u, 0u }, 42u, false }, &eye, false, commands);
+	AppendFoliageCpuDraws({ second, { 1u, 9u, 0u }, 42u, false }, &eye, false, commands);
+	if (commands.size() != 4u)
+		return Fail("Both Foliage parts must produce both LODs in the transition.");
+	if (commands[0].objectId.subId != firstBase + 4u || commands[1].objectId.subId != firstBase + 5u)
+		return Fail("The first Foliage part must preserve the original instance and LOD sub-IDs.");
+	for (std::size_t i = 0; i < commands.size(); ++i)
+	{
+		if (!commands[i].objectId.IsValid() || commands[i].pickingId != 42u)
+			return Fail("Foliage parts must keep the same picking ID and valid motion IDs.");
+		for (std::size_t j = 0; j < i; ++j)
+		{
+			constexpr uint64 motionMask = (1ull << 62u) - 1u;
+			if ((commands[i].objectId.GetKey() & motionMask) == (commands[j].objectId.GetKey() & motionMask))
+				return Fail("Foliage parts and LODs must not share a motion history key.");
+		}
+	}
+
+	commands.clear();
+	AppendFoliageCpuDraws({ first, { 1u, 9u, 0u }, 42u, false, 100u, 2u }, &eye, false, commands);
+	AppendFoliageCpuDraws({ second, { 1u, 9u, 0u }, 42u, false, 100u, 2u }, &eye, false, commands);
+	if (commands.size() != 4u || std::any_of(commands.begin(), commands.end(),
+		[](const auto& command) { return command.pickingId != 101u; }))
+		return Fail("All parts and LODs of the same Foliage instance must share its individual picking ID.");
+	second->motionInstanceCount = 0u;
+	for (const f32 invalidIndex : std::array{ 1.0f, -1.0f, 0.5f, std::numeric_limits<f32>::quiet_NaN() })
+	{
+		second->instances[0].instance.pickingData.x = invalidIndex;
+		commands.clear();
+		AppendFoliageCpuDraws({ second, { 1u, 9u, 0u }, 42u, false, 0x00ffffffu, 1u }, &eye, false, commands);
+		if (commands.size() != 2u || commands[0].pickingId != 42u)
+			return Fail("An invalid instance index must use the tile picking ID.");
+	}
+	second->instances[0].instance.pickingData.x = 0.0f;
+	commands.clear();
+	AppendFoliageCpuDraws({ second, { 1u, 9u, 0u }, 42u, false, 0x00ffffffu, 1u }, &eye, false, commands);
+	if (commands.size() != 2u || commands[0].pickingId != 0x00ffffffu || commands[0].objectId.IsValid())
+		return Fail("Individual picking must support the last ID independently of motion tracking.");
+	commands.clear();
+	AppendFoliageCpuDraws({ second, { 1u, 9u, 0u }, 42u, false, 0x00ffffffu, 2u }, &eye, false, commands);
+	if (commands.size() != 2u || commands[0].pickingId != 42u)
+		return Fail("An invalid picking range must use the tile picking ID.");
+	second->motionInstanceCount = 2u;
+	second->instances[0].instance.pickingData.x = 1.0f;
+	commands.clear();
+	AppendFoliageCpuDraws({ first, { 1u, 9u, 0u }, 42u, false }, &eye, false, commands);
+
+	const uint64 previousStamp = commands[0].motionStamp;
+	first->motionInstanceCount = 3u;
+	commands.clear();
+	AppendFoliageCpuDraws({ first, { 1u, 9u, 0u }, 42u, false }, &eye, false, commands);
+	if (commands.size() != 2u || commands[0].objectId.subId != firstBase + 4u || commands[0].motionStamp == previousStamp)
+		return Fail("Changing the Foliage instance count must invalidate the previous motion layout.");
+
+	for (const f32 invalidIndex : std::array{ 2.0f, -1.0f, 0.5f, std::numeric_limits<f32>::quiet_NaN() })
+	{
+		commands.clear();
+		second->instances[0].instance.pickingData.x = invalidIndex;
+		AppendFoliageCpuDraws({ second, { 1u, 9u, 0u }, 42u, false }, &eye, false, commands);
+		if (commands.size() != 2u || commands[0].objectId.IsValid() || commands[1].objectId.IsValid() ||
+			commands[0].pickingId != 42u)
+			return Fail("An invalid Foliage index must disable motion tracking without suppressing rendering or picking.");
+	}
+	return 0;
+}
+
 int CheckFoliageLodSelection()
 {
 	using namespace Engine;
@@ -1115,6 +1306,119 @@ int CheckFoliageLodSelection()
 	source.transition.x = source.transition.y = 40.0f;
 	if (SelectFoliageLods(source, 40.0f, false, choices) != 1u || choices[0].lod != 1u)
 		return Fail("A zero-width Foliage LOD transition must snap without dividing by zero.");
+	source.minDistance = 30.0f;
+	if (SelectFoliageLods(source, 29.0f, false, choices) != 0u ||
+		SelectFoliageLods(source, 29.0f, true, choices) != 0u ||
+		SelectFoliageLods(source, 30.0f, false, choices) != 1u || choices[0].lod != 0u ||
+		SelectFoliageLods(source, 121.0f, false, choices) != 0u)
+		return Fail("Foliage minimum distance must include its boundary and preserve the maximum cutoff.");
+	source.minDistance = 0.0f;
+	if (SelectFoliageLods(source, 0.0f, false, choices) != 1u || choices[0].lod != 0u)
+		return Fail("Zero minimum distance must preserve the existing unlimited near range.");
+	return 0;
+}
+
+int CheckFoliageBillboardTransition()
+{
+	using namespace Engine;
+	FoliageDrawSource part{};
+	part.range = vec2(88.0f, 80.0f);
+	part.shadowRange = vec2(120.0f, 96.0f);
+
+	FoliageDrawSource billboard{};
+	billboard.mode[0] = -4.0f;
+	billboard.minDistance = 80.0f;
+	billboard.billboardFadeInEnd = 88.0f;
+	billboard.range = vec2(120.0f, 96.0f);
+	if (!IsFoliageFadeConfigurationValid(part) || !IsFoliageFadeConfigurationValid(billboard))
+		return Fail("Valid Foliage model and billboard fade settings were rejected.");
+
+	std::array<FoliageLodChoice, 2> partChoice{}, billboardChoice{};
+	if (SelectFoliageLods(part, 79.0f, false, partChoice) != 1u ||
+		SelectFoliageLods(billboard, 79.0f, false, billboardChoice) != 0u)
+		return Fail("A billboard must not appear before its minimum distance.");
+	for (const f32 distance : std::array{ 80.0f, 82.0f, 84.0f, 86.0f, 88.0f })
+	{
+		if (SelectFoliageLods(part, distance, false, partChoice) != 1u ||
+			SelectFoliageLods(billboard, distance, false, billboardChoice) != 1u ||
+			!Near(partChoice[0].fade - billboardChoice[0].fade, 1.0f))
+			return Fail("Foliage part and billboard fade thresholds must be complementary.");
+	}
+	if (SelectFoliageLods(part, 89.0f, false, partChoice) != 0u ||
+		SelectFoliageLods(billboard, 89.0f, false, billboardChoice) != 1u || !Near(billboardChoice[0].fade, 0.0f))
+		return Fail("Only the billboard must remain after the Foliage transition.");
+	if (SelectFoliageLods(part, 100.0f, true, partChoice, true) != 1u ||
+		!Near(partChoice[0].fade, 1.0f / 6.0f) ||
+		SelectFoliageLods(billboard, 100.0f, true, billboardChoice, true) != 0u ||
+		SelectFoliageLods(part, 121.0f, true, partChoice, true) != 0u)
+		return Fail("Foliage shadows must retain the mesh using the shadow range and never use the billboard.");
+
+	part.lodCount = 2u;
+	part.transition = vec4(70.0f, 80.0f, 0.0f, 0.0f);
+	if (!IsFoliageFadeConfigurationValid(part) || SelectFoliageLods(part, 79.0f, false, partChoice) != 2u ||
+		SelectFoliageLods(part, 80.0f, false, partChoice) != 1u || partChoice[0].lod != 1u || !Near(partChoice[0].fade, 0.0f))
+		return Fail("The last mesh LOD transition must finish before the billboard fade-out starts.");
+	part.transition.y = 81.0f;
+	if (IsFoliageFadeConfigurationValid(part))
+		return Fail("Overlapping Foliage LOD and billboard transitions must be rejected.");
+	part.lodCount = 1u;
+
+	auto source = std::make_shared<FoliageDrawSource>();
+	source->range = part.range;
+	source->shadowRange = part.shadowRange;
+	FoliageGpuInstance instance{};
+	instance.centerRadius = vec4(100.0f, 0.0f, 0.0f, 1.0f);
+	source->instances.push_back(instance);
+	const vec3 eye(0.0f);
+	std::vector<StaticDrawCommand> commands;
+	AppendFoliageCpuDraws({ source, { 1u, 9u, 0u }, 42u, false }, &eye, true, commands, true);
+	if (commands.size() != 1u || !Near(commands[0].distanceFade, 1.0f / 6.0f))
+		return Fail("CPU shadow draws must use the shadow range before distance culling.");
+	commands.clear();
+	AppendFoliageCpuDraws({ source, { 1u, 9u, 0u }, 42u, false }, &eye, true, commands, false);
+	if (!commands.empty())
+		return Fail("Non-shadow model-only draws must keep the camera range.");
+
+	auto billboardSource = std::make_shared<FoliageDrawSource>();
+	billboardSource->mode[0] = -4.0f;
+	billboardSource->minDistance = 80.0f;
+	billboardSource->billboardFadeInEnd = 88.0f;
+	billboardSource->range = vec2(120.0f, 96.0f);
+	instance.centerRadius.x = 84.0f;
+	billboardSource->instances.push_back(instance);
+	AppendFoliageCpuDraws({ billboardSource, { 1u, 9u, 0u }, 42u, false }, &eye, false, commands, false);
+	if (commands.size() != 1u || !Near(commands[0].distanceFade, -0.5f))
+		return Fail("The CPU billboard draw must carry the complementary fade-in threshold.");
+	commands.clear();
+	AppendFoliageCpuDraws({ billboardSource, { 1u, 9u, 0u }, 42u, false }, &eye, true, commands, true);
+	if (!commands.empty())
+		return Fail("The standalone billboard must not produce CPU shadow draws.");
+
+	part.range = vec2(80.0f, 80.0f);
+	billboard.billboardFadeInEnd = 80.0f;
+	if (!IsFoliageFadeConfigurationValid(billboard) ||
+		SelectFoliageLods(part, 80.0f, false, partChoice) != 1u || !Near(partChoice[0].fade, 0.0f) ||
+		SelectFoliageLods(billboard, 80.0f, false, billboardChoice) != 1u || !Near(billboardChoice[0].fade, -1.0f) ||
+		SelectFoliageLods(part, 80.01f, false, partChoice) != 0u ||
+		SelectFoliageLods(billboard, 80.01f, false, billboardChoice) != 1u || !Near(billboardChoice[0].fade, 0.0f))
+		return Fail("Zero-width Foliage billboard transitions must not show both sources at the boundary.");
+
+	billboard.billboardFadeInEnd = 97.0f;
+	if (IsFoliageFadeConfigurationValid(billboard))
+		return Fail("Billboard fade-in must not overlap the final fade.");
+	billboard.billboardFadeInEnd = 79.0f;
+	if (IsFoliageFadeConfigurationValid(billboard))
+		return Fail("Billboard fade-in must not end before its minimum distance.");
+	billboard.billboardFadeInEnd = std::numeric_limits<f32>::quiet_NaN();
+	if (IsFoliageFadeConfigurationValid(billboard))
+		return Fail("Non-finite billboard fade settings must be rejected.");
+	billboard.billboardFadeInEnd = 88.0f;
+	billboard.lodCount = 2u;
+	if (IsFoliageFadeConfigurationValid(billboard))
+		return Fail("Billboard fade-in must not be used by a multi-LOD source.");
+	part.shadowRange = vec2(10.0f, 11.0f);
+	if (IsFoliageFadeConfigurationValid(part))
+		return Fail("An invalid Foliage shadow range must be rejected.");
 	return 0;
 }
 
@@ -1919,7 +2223,15 @@ int main()
 	if (const int checkResult = CheckMultiTileSeamsAndProxy(); checkResult != 0)
 		return checkResult;
 
+	if (const int checkResult = CheckFoliageModelBounds(); checkResult != 0)
+		return checkResult;
+	if (const int checkResult = CheckFoliagePartInstances(); checkResult != 0)
+		return checkResult;
+	if (const int checkResult = CheckFoliageMotionIds(); checkResult != 0)
+		return checkResult;
 	if (const int checkResult = CheckFoliageLodSelection(); checkResult != 0)
+		return checkResult;
+	if (const int checkResult = CheckFoliageBillboardTransition(); checkResult != 0)
 		return checkResult;
 	if (const int checkResult = CheckFoliageCardPresets(); checkResult != 0)
 		return checkResult;

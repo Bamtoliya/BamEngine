@@ -76,7 +76,8 @@ namespace Editor
         // 1. 기본 타입 매칭
         if (dynamic_cast<T*>(manager.GetResource(handle)) != nullptr)
         {
-            destination = Engine::ResourceHandle<T>(handle);
+            if (destination.GetRawHandle() != handle)
+                destination = Engine::ResourceHandle<T>(handle);
             return true;
         }
 
@@ -114,7 +115,8 @@ namespace Editor
 
                 if (spriteHandle)
                 {
-                    destination = spriteHandle;
+                    if (destination.GetRawHandle() != spriteHandle.GetRawHandle())
+                        destination = spriteHandle;
                     return true;
                 }
             }

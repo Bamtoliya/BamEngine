@@ -37,6 +37,7 @@ void PickingManager::BeginFrame()
 	ClearPickingTargets(m_PickingTargets);
 	m_PickingIds.clear();
 	m_PickingPasses.clear();
+	m_NextPickingId = 1;
 }
 
 void PickingManager::EndFrame(bool frameSucceeded)
@@ -64,6 +65,7 @@ void PickingManager::ClearState()
 	m_PickingPasses.clear();
 	m_CompletedPickingPasses.clear();
 	m_CompletedPickingFrameSerial = 0;
+	m_NextPickingId = 1;
 }
 
 uint32 PickingManager::RegisterPickingEntity(Scene* scene, entt::entity entity, entt::id_type source)
@@ -73,19 +75,43 @@ uint32 PickingManager::RegisterPickingEntity(Scene* scene, entt::entity entity, 
 	if (!id || id->id == 0) return 0;
 	auto& ids = m_PickingIds[scene][source];
 	if (const auto found = ids.find(entity); found != ids.end()) return found->second;
-	if (m_PickingTargets.size() >= 0x00ffffffu) return 0;
-	m_PickingTargets.push_back({ scene, entity, id->id, source });
+	if (m_NextPickingId > 0x00ffffffu) return 0;
+	const uint32 pickingId = m_NextPickingId++;
+	m_PickingTargets.push_back({ scene, entity, id->id, source, pickingId });
 	Safe_AddRef(scene);
-	const uint32 pickingId = static_cast<uint32>(m_PickingTargets.size());
 	ids.emplace(entity, pickingId);
 	return pickingId;
 }
 
-Entity* PickingManager::ResolvePickingEntity(uint32 pickingId) const
+uint32 PickingManager::RegisterPickingSubobjects(Scene* scene, entt::entity entity, entt::id_type source, uint32 count, uint64 revision)
 {
-	if (pickingId == 0 || pickingId > m_CompletedPickingTargets.size()) return nullptr;
+	if (!scene || !scene->GetRegistry().valid(entity) || source == 0 || count == 0) return 0;
+	const auto* id = scene->GetRegistry().try_get<IDComponent>(entity);
+	if (!id || id->id == 0) return 0;
+	if (count > 0x01000000u - m_NextPickingId)
+	{
+		ENGINE_LOG_WARN("Picking subobject range exceeds the 24-bit picking ID capacity.");
+		return 0;
+	}
+	const uint32 firstId = m_NextPickingId;
+	m_NextPickingId += count;
+	m_PickingTargets.push_back({ scene, entity, id->id, source, firstId, count, revision, true });
+	Safe_AddRef(scene);
+	return firstId;
+}
 
-	const auto& target = m_CompletedPickingTargets[pickingId - 1];
+const PickingManager::PickingTarget* PickingManager::FindCompletedTarget(uint32 pickingId) const
+{
+	if (pickingId == 0) return nullptr;
+	const auto it = std::upper_bound(m_CompletedPickingTargets.begin(), m_CompletedPickingTargets.end(), pickingId,
+		[](uint32 value, const PickingTarget& target) { return value < target.firstId; });
+	if (it == m_CompletedPickingTargets.begin()) return nullptr;
+	const auto& target = *std::prev(it);
+	return pickingId - target.firstId < target.count ? &target : nullptr;
+}
+
+Entity* PickingManager::ResolveTarget(const PickingTarget& target) const
+{
 	const auto scenes = SceneManager::Get().GetActiveScenes();
 	if (std::find(scenes.begin(), scenes.end(), target.scene) == scenes.end()) return nullptr;
 
@@ -108,6 +134,21 @@ Entity* PickingManager::ResolvePickingEntity(uint32 pickingId) const
 		HasFlag(flag->effectiveFlags, EEntityFlag::Dead)) return nullptr;
 
 	return target.scene->FindEntity(target.entity);
+}
+
+Entity* PickingManager::ResolvePickingEntity(uint32 pickingId) const
+{
+	const auto* target = FindCompletedTarget(pickingId);
+	return target ? ResolveTarget(*target) : nullptr;
+}
+
+std::optional<PickingSubobject> PickingManager::ResolvePickingSubobject(uint32 pickingId) const
+{
+	const auto* target = FindCompletedTarget(pickingId);
+	if (!target || !target->subobjects) return std::nullopt;
+	auto* entity = ResolveTarget(*target);
+	if (!entity) return std::nullopt;
+	return PickingSubobject{ entity, pickingId - target->firstId, target->revision, target->source };
 }
 
 bool PickingManager::TryGetViewportUV(const vec2& mouse, const vec2& origin, const vec2& size, vec2& outUV)

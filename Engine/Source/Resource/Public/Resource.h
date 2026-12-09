@@ -167,6 +167,9 @@ public:
 	}
 	[[nodiscard]] virtual archive::ArchiveResult WriteArchive(archive::IArchive& ar) const;
 	[[nodiscard]] virtual archive::ArchiveResult ReadArchive(const archive::IArchive& ar);
+	// Until per-field reference provenance is preserved, rewriting can change bundle semantics.
+	void MarkBundleReferences() noexcept { m_HasBundleReferences = true; }
+	[[nodiscard]] bool HasBundleReferences() const noexcept { return m_HasBundleReferences; }
 	// [Hot Reload]: 디스크 파일로부터 리소스를 인플레이스 핫스왑합니다.기본 구현은 리플렉션 아카이브를 로드합니다.
 	virtual EResult Reload(const std::filesystem::path & filePath = {});
 protected:
@@ -219,6 +222,7 @@ protected:
 	wstring m_Path = {};
 
 	ManagerOwnership m_ManagerOwnership;
+	bool m_HasBundleReferences = false;
 #pragma endregion
 };
 END
