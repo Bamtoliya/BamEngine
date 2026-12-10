@@ -64,7 +64,7 @@ Engine·Render·Editor·Client 계획에서 무엇을 먼저 연결하고 무엇
 - [PrefabSceneWorkflowPlan.md](PrefabSceneWorkflowPlan.md): 프리팹 생성·격리 편집·인스턴스 오버라이드·참조 재매핑 및 씬 워크플로 계획.
 - [ProjectSlimeStageDevelopmentPlan.md](ProjectSlimeStageDevelopmentPlan.md) 및 [SlimeRLPlan.md](SlimeRLPlan.md): ProjectSlime 첫 스테이지 실전 검증(1차 클리어·재시작 확인) 및 Slime 강화학습 연동 계획.
 - [QtEditorMigrationPlan.md](QtEditorMigrationPlan.md): Qt 도입과 ImGui 단계적 대체(하이브리드) 계획. 창 프레임·폼형 패널은 Qt, 커스텀 편집기와 오버레이는 ImGui 유지(계획만, 미구현).
-- [BamEngineProgressScorecard-2026-12-01.md](BamEngineProgressScorecard-2026-12-01.md): 목표 대비 종합·영역별 진행도 채점표(주관적 추정, 가중치는 평가자 가정).
+- [BamEngineProgressScorecard-2026-12-09.md](BamEngineProgressScorecard-2026-12-09.md): 목표 대비 종합·영역별 진행도 채점표(주관적 추정, 가중치는 평가자 가정).
 
 전체 작업 선택은 이 문서, 기능 내부의 구현 순서·실패 정책은 상세 계획을 따른다.
 새 사용자 결정이 우선하며 충돌이 생기면 이 문서와 해당 계획을 함께 갱신한다.
