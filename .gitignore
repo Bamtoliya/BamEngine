@@ -128,3 +128,5 @@ Saved/PerfCaptures/
 BamEngine.bamproject
 
 ThirdParty/FidelityFX/
+Saved
+!Docs/Testing/
