@@ -7,7 +7,7 @@
 [![vcpkg](https://img.shields.io/badge/vcpkg-manifest-5C2D91.svg)](https://github.com/microsoft/vcpkg)
 [![Graphics](https://img.shields.io/badge/Graphics-DirectX%2012-A41E22.svg)](Engine/Source/Render/RHI)
 [![Platform](https://img.shields.io/badge/Platform-Windows-informational.svg)](CMakePresets.json)
-[![Status](https://img.shields.io/badge/Status-WIP-orange.svg)](Docs/DevelopmentPriorities.md)
+[![Status](https://img.shields.io/badge/Status-WIP-orange.svg)](Docs/Plans/Roadmap/DevelopmentPriorities.md)
 
 **BamEngine** is a custom C++ 2D/3D game engine and editor. It brings together a DirectX 12 renderer, EnTT-based ECS, custom Reflection and Archive libraries, content-authoring tools, and a standalone game client.
 
@@ -95,7 +95,7 @@ flowchart TD
 - **Client** hosts games without the editor.
 - **GameModule / Plugins** provide extension points for game-specific code and tools.
 
-See the [architecture overview](Docs/Technical/Architecture.en.md) and [Engine/Editor/Client guidelines](Docs/EngineEditorClientGuidelines.md).
+See the [architecture overview](Docs/Technical/Core/Architecture.en.md) and [Engine/Editor/Client guidelines](Docs/Guidelines/EngineEditorClientGuidelines.md).
 
 ## Project Structure
 
@@ -139,11 +139,11 @@ cmake --build --preset x64-debug --target Editor
 .\out\build\x64-debug\bin\Debug\Editor.exe
 ```
 
-Run from the repository root. Windows Ninja presets (x64-ninja-debug and x64-ninja-release) are also available. See the [Reflection/Archive build guide](Docs/ReflectionArchiveBuild.md) for independent library builds and installation.
+Run from the repository root. Windows Ninja presets (x64-ninja-debug and x64-ninja-release) are also available. See the [Reflection/Archive build guide](Docs/Build/ReflectionArchiveBuild.md) for independent library builds and installation.
 
 ### Client and Shipping
 
-The Editor Build Profile can build and export a Windows client to a deployment folder. Editor-free shipping uses BAMENGINE_WITH_EDITOR=OFF and BAMENGINE_SHIPPING=ON. See the [build and packaging plan](Docs/BuildAndPackagingPlan.md) for .bampak and launch policies.
+The Editor Build Profile can build and export a Windows client to a deployment folder. Editor-free shipping uses BAMENGINE_WITH_EDITOR=OFF and BAMENGINE_SHIPPING=ON. See the [build and packaging plan](Docs/Build/BuildAndPackagingPlan.md) for .bampak and launch policies.
 
 ### Selected Checks
 
@@ -174,7 +174,7 @@ These commands illustrate selected checks; they do not replace the full suite or
 | AI reinforcement learning | Environment, external control, vectorization, and Slime RL environment/monitor foundations; user reported `RLSimulationCheck` fix on 2026-11-30, full training and parallel stability validation pending |
 | VTuber / model and rig authoring | Long-term goals; VRM, tracking, lip sync, 2D deformation, broadcasting and specialized authoring unfinished |
 
-A user-confirmed `x64-ninja-debug` build and 44/44 CTest pass was recorded on 2026-11-20. The CMake presets (`x64-debug`/`x64-ninja-debug`) now register 89 CTest targets with subsequent feature-level passes (`RenderGraphCheck`, `TemporalUpscalingCheck`, `NetworkRpcCheck`, `AIDecisionCheck`, `GraphLayoutCheck`, etc.) logged in `ImplementationLog.md`, which does not certify a full-suite rerun or all GPU/UI workflows. See [Development Priorities](Docs/DevelopmentPriorities.md#11-현재-작업-트리-기준-우선순위-재평가-2026-11-14-갱신) and [Implementation Log](Docs/ImplementationLog.md) for current checks, failures and pending manual validation.
+A user-confirmed `x64-ninja-debug` build and 44/44 CTest pass was recorded on 2026-11-20. The CMake presets (`x64-debug`/`x64-ninja-debug`) now register 89 CTest targets with subsequent feature-level passes (`RenderGraphCheck`, `TemporalUpscalingCheck`, `NetworkRpcCheck`, `AIDecisionCheck`, `GraphLayoutCheck`, etc.) logged in `ImplementationLog.md`, which does not certify a full-suite rerun or all GPU/UI workflows. See [Development Priorities](Docs/Plans/Roadmap/DevelopmentPriorities.md#11-현재-작업-트리-기준-우선순위-재평가-2026-11-14-갱신) and [Implementation Log](Docs/History/ImplementationLog.md) for current checks, failures and pending manual validation.
 
 ## Development Direction
 
@@ -189,19 +189,19 @@ The design documents below define scope and priorities.
 
 | Document | Purpose |
 | --- | --- |
-| [Documentation index](Docs/README.md) | User and developer documentation entry point |
+| [Documentation index](Docs/README.en.md) · [Agent navigation](Docs/INDEX.md) | User/developer entry point and local-first agent navigation |
 | [User Guide Index](Docs/UserGuide/README.md) · [Getting Started](Docs/UserGuide/GettingStarted.md) · [Editor Workflow](Docs/UserGuide/EditorWorkflow.md) | System guides (Korean), setup, builds and authoring |
 | [C++ API Reference](Docs/APIReference/README.md) | Per-system public C++ API reference (Korean) |
-| [Architecture](Docs/Technical/Architecture.en.md) · [Scene Persistence](Docs/Technical/ScenePersistence.en.md) | Internal structure and data contracts |
-| [Engine Development Plan](Docs/EngineDevelopmentPlan.md) · [Rendering Development Plan](Docs/RenderingDevelopmentPlan.md) | Final goals and graphics roadmap |
-| [Editor Development Plan](Docs/ImGuiDevelopmentPlan.md) · [Build and Packaging](Docs/BuildAndPackagingPlan.md) | Authoring and delivery |
-| [Development Priorities](Docs/DevelopmentPriorities.md) · [Implementation Log](Docs/ImplementationLog.md) | Current tasks, validation and remaining work |
-| [Reflection Integration](Docs/EngineReflectionIntegration.md) · [Reflection/Archive Build](Docs/ReflectionArchiveBuild.md) | Code generation and independent libraries |
+| [Architecture](Docs/Technical/Core/Architecture.en.md) · [Scene Persistence](Docs/Technical/Core/ScenePersistence.en.md) | Internal structure and data contracts |
+| [Engine Development Plan](Docs/Plans/Roadmap/EngineDevelopmentPlan.md) · [Rendering Development Plan](Docs/Plans/Rendering/RenderingDevelopmentPlan.md) | Final goals and graphics roadmap |
+| [Editor Development Plan](Docs/Plans/Editor/ImGuiDevelopmentPlan.md) · [Build and Packaging](Docs/Build/BuildAndPackagingPlan.md) | Authoring and delivery |
+| [Development Priorities](Docs/Plans/Roadmap/DevelopmentPriorities.md) · [Implementation Log](Docs/History/ImplementationLog.md) | Current tasks, validation and remaining work |
+| [Reflection Integration](Docs/Technical/Core/EngineReflectionIntegration.md) · [Reflection/Archive Build](Docs/Build/ReflectionArchiveBuild.md) | Code generation and independent libraries |
 
 Detailed development plans are primarily written in Korean.
 
 ## Contributing and License
 
-Issues and pull requests are welcome. Follow the existing C++ style, module boundaries and [project guidelines](Docs/EngineEditorClientGuidelines.md). Discuss significant design changes first.
+Issues and pull requests are welcome. Follow the existing C++ style, module boundaries and [project guidelines](Docs/Guidelines/EngineEditorClientGuidelines.md). Discuss significant design changes first.
 
 The repository does not currently declare a root-level project license. Confirm licensing before redistribution or commercial use; third-party libraries retain their respective licenses.

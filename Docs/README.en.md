@@ -2,6 +2,8 @@
 
 This index links user and developer documentation based on the current source tree and recorded verification. Code being present and a feature passing runtime verification are distinct claims.
 
+For agent-oriented, local-first navigation, start with [INDEX.md](INDEX.md). Notion is used on demand for design decisions, research and roadmaps; implementation contracts and verification remain in Git.
+
 ## User guides
 
 - [User Guide Index (Korean)](UserGuide/README.md): 21 per-system usage guides and troubleshooting checklists
@@ -11,29 +13,29 @@ This index links user and developer documentation based on the current source tr
 ## Developer documentation
 
 - [C++ API Reference (Korean)](APIReference/README.md): public C++ API documents across 24 systems
-- [Architecture Overview](Technical/Architecture.en.md): CMake targets, Editor/Client entry points, Runtime, scene/resource/Reflection flows
-- [Scene Persistence Architecture](Technical/ScenePersistence.en.md): scene Archive data, Editor save boundary, load validation, and constraints
+- [Architecture Overview](Technical/Core/Architecture.en.md): CMake targets, Editor/Client entry points, Runtime, scene/resource/Reflection flows
+- [Scene Persistence Architecture](Technical/Core/ScenePersistence.en.md): scene Archive data, Editor save boundary, load validation, and constraints
 
 ## Existing design and verification references
 
-- [Engine, Editor, and Client guidelines](EngineEditorClientGuidelines.md)
-- [Source organization guidelines](SourceOrganizationGuidelines.md)
-- [Reflection / Archive build guide](ReflectionArchiveBuild.md)
+- [Engine, Editor, and Client guidelines](Guidelines/EngineEditorClientGuidelines.md)
+- [Source organization guidelines](Guidelines/SourceOrganizationGuidelines.md)
+- [Reflection / Archive build guide](Build/ReflectionArchiveBuild.md)
 - [Shader binding layout](Shader/BINDING_LAYOUT.md)
-- [Scene Undo/Redo scope and constraints](EditorUndoRedo.md)
-- [Editor UX verification criteria](EditorUXTestGuidelines.md)
-- [Render Graph design and roadmap](RenderGraphPlan.md)
-- [Temporal Upscaling (TSR / FSR / DLSS) plan](TemporalUpscalingPlan.md)
-- [Terrain and Landscape advancement plan](TerrainLandscapeAdvancementPlan.md)
-- [AI decision-making (FSM / Behavior Tree) plan](AIDecisionPlan.md)
-- [GraphCommon and AI Graph Editor plan](GraphEditorCommonPlan.md)
-- [Event binding design](EventBindingPlan.md)
-- [Network foundation and multiplayer plan](NetworkFoundationPlan.md)
-- [Editor plugin architecture plan](EditorPluginArchitecturePlan.md)
-- [Multi-platform packaging, RHI, Web and Slang plan](MultiPlatformAndRHIExpansionPlan.md)
-- [Client build and packaging plan, including remaining verification](BuildAndPackagingPlan.md)
-- [Implementation log](ImplementationLog.md)
-- [Development priorities](DevelopmentPriorities.md)
+- [Scene Undo/Redo scope and constraints](Technical/Editor/EditorUndoRedo.md)
+- [Editor UX verification criteria](Testing/EditorUXTestGuidelines.md)
+- [Render Graph design and roadmap](Plans/Rendering/RenderGraphPlan.md)
+- [Temporal Upscaling (TSR / FSR / DLSS) plan](Plans/Rendering/TemporalUpscalingPlan.md)
+- [Terrain and Landscape advancement plan](Plans/World/TerrainLandscapeAdvancementPlan.md)
+- [AI decision-making (FSM / Behavior Tree) plan](Plans/AI/AIDecisionPlan.md)
+- [GraphCommon and AI Graph Editor plan](Plans/Graph/GraphEditorCommonPlan.md)
+- [Event binding design](Plans/Graph/EventBindingPlan.md)
+- [Network foundation and multiplayer plan](Plans/Network/NetworkFoundationPlan.md)
+- [Editor plugin architecture plan](Plans/Editor/EditorPluginArchitecturePlan.md)
+- [Multi-platform packaging, RHI, Web and Slang plan](Build/MultiPlatformAndRHIExpansionPlan.md)
+- [Client build and packaging plan, including remaining verification](Build/BuildAndPackagingPlan.md)
+- [Implementation log](History/ImplementationLog.md)
+- [Development priorities](Plans/Roadmap/DevelopmentPriorities.md)
 
 ## Status labels
 

@@ -165,30 +165,38 @@ AGENTS.md는 학습 중심 작업 방식과 공통 평가 기준을 정의한다
 기능별 세부 요구사항·설계 제약·개발 순서·완료 기준은 Docs의 해당 문서를 기준으로 확인한다.
 세부 기준을 이 파일에 반복해서 옮기기보다 관련 문서의 경로와 적용 범위를 안내한다.
 
+### 문서 탐색 및 컨텍스트 절약
+
+- 구현·수정·리뷰는 로컬 `Docs/INDEX.md`에서 시작한다. 작업 분야의 색인과 필요한 문서의 관련 절만 읽고, 전체 Docs를 일괄 로드하지 않는다.
+- `rg --files Docs` 및 `rg -n` 등 읽기 전용 검색으로 필요한 파일·줄을 찾는다. 구현 기록도 관련 기능·날짜·커밋으로 검색하고 필요한 구간만 읽는다.
+- Notion은 설계 결정, 장기 로드맵, 기술 연구, 게임 기획 또는 Git에 없는 요구사항 확인이 필요한 경우에만 조회한다. 접근이 없어도 일반 구현은 로컬 문서와 코드로 진행할 수 있어야 한다.
+- Notion의 채택된 설계를 구현할 때 필요한 계약·완료 조건·검증 절차는 Git의 관련 문서에 남긴다. 양쪽 문서를 무조건 중복 조회하거나 같은 장문을 이중 관리하지 않는다.
+- 문서 색인은 탐색용이며 실제 요구사항 확인을 대체하지 않는다. 문서와 구현이 다르면 차이와 확인 범위를 명시한다. 이 절은 2절의 수정·빌드·테스트·커밋·푸시 권한을 변경하지 않는다.
+
 ### 작업별 문서 진입점
 
 아래 경로는 저장소 루트를 기준으로 하며, 작업 범위에 해당하는 문서를 읽는다.
 
 - 엔진·에디터·클라이언트의 기능, 구조, 확장 및 배포 관련 작업:
-  `Docs/EngineEditorClientGuidelines.md`
+  `Docs/Guidelines/EngineEditorClientGuidelines.md`
 - 소스 분류, 의존성, Public·Private 배치, PCH와 파일 조직 관련 작업:
-  `Docs/SourceOrganizationGuidelines.md`
+  `Docs/Guidelines/SourceOrganizationGuidelines.md`
 - Reflection, Archive, ReflectionArchive, ReflectionEnTT와 직렬화 관련 작업:
-  `Docs/ReflectionArchiveGuidelines.md`
+  `Docs/Guidelines/ReflectionArchiveGuidelines.md`
 - 셰이더 리소스 바인딩과 관련 렌더링 코드 작업:
   `Docs/Shader/BINDING_LAYOUT.md`
 - 다음 작업 선택, 여러 개발 계획의 선행 조건·우선순위·보류 상태 판단:
-  `Docs/DevelopmentPriorities.md`와 여기서 연결하는 해당 기능의 개발 계획
+  `Docs/Plans/Roadmap/DevelopmentPriorities.md`와 여기서 연결하는 해당 기능의 개발 계획
 - 에디터 UI/UX 사용성 테스트, 계층별(정적·헤드리스 CTest·실환경) 검증 및 Pass/Fail 판정 기준:
-  `Docs/EditorUXTestGuidelines.md`
+  `Docs/Testing/EditorUXTestGuidelines.md`
 - 컴포넌트 등록 및 실행 시스템 작성 시 공통 `Enable` 상태와 실행 조건:
-  `Docs/EngineEditorClientGuidelines.md`의 5.1절
+  `Docs/Guidelines/EngineEditorClientGuidelines.md`의 5.1절
 
 ### 세부 요구사항 확인 절차
 
 설계, 구현 제안, 코드 리뷰와 개발 계획 작성 전에 다음 절차를 따른다.
 
-1. 요청의 기능·모듈·관련 용어로 Docs의 파일 목록과 본문을 검색한다.
+1. `Docs/INDEX.md`에서 관련 분야를 찾고, 기능·모듈·관련 용어로 필요한 파일과 본문을 검색한다.
    위 진입점만으로 확인을 끝내지 않고 해당 기능의 계획·설계·구현 기록도 찾는다.
 2. 관련 문서의 적용 범위, 요구사항, 제약, 선행 조건과 완료 기준을 본문에서 확인한다.
    문서가 연결한 다른 문서는 현재 작업의 판단에 필요한 범위에서 함께 읽는다.
@@ -219,13 +227,13 @@ AGENTS.md는 학습 중심 작업 방식과 공통 평가 기준을 정의한다
 
 엔진·에디터·클라이언트의 신규 기능과 수정하는 코드에는 로캘 키와 InputManager, ShortcutManager 사용을 기본으로 적용한다.
 표시 문구·번역 원본·ImGui ID·입력 수집 경계·UI 문맥·단축키 등록·프레임과 좌표 처리·예외·검증의 세부 기준은
-`Docs/EngineEditorClientGuidelines.md`의 14절을 읽고 따른다.
+`Docs/Guidelines/EngineEditorClientGuidelines.md`의 14절을 읽고 따른다.
 
 
 ### 로캘 키 원본 수정 원칙 (CSV 사용)
 
 - 로캘 키를 추가·수정할 때는 **생성 파일인 번역본 JSON(`Korean.json`, `English.json` 등)을 직접 수정하지 않는다.**
-- 항상 원본 데이터인 **CSV 파일을 수정**한다. 엔진과 에디터 원본의 경로는 `Docs/EngineEditorClientGuidelines.md`의 14절을 따른다.
+- 항상 원본 데이터인 **CSV 파일을 수정**한다. 엔진과 에디터 원본의 경로는 `Docs/Guidelines/EngineEditorClientGuidelines.md`의 14절을 따른다.
 - JSON 번역본은 CSV로부터 변환 도구(`GenerateLocalization` 등)나 빌드 파이프라인을 거쳐 자동으로 생성·동기화되어야 한다.
 - 코드 변경 제안 및 리뷰 시에도 JSON 파일 수정을 제안하지 않고, CSV 행(Row) 추가·변경으로만 제안한다.
 
@@ -244,8 +252,8 @@ AGENTS.md는 학습 중심 작업 방식과 공통 평가 기준을 정의한다
 ## 12. 에디터 UI 패턴 및 스타일 통일성 원칙
 
 비슷한 역할을 수행하는 에디터 UI(검색·필터 바, 모달 대화상자, 인스펙터 속성 행, 도구 모음, 리스트·트리 뷰, 빈 상태 표시 등)는 패널마다 임의의 레이아웃이나 규칙으로 파편화하지 않고 통일된 패턴과 스타일을 준수한다.
-세부 기준은 `Docs/EngineEditorClientGuidelines.md`의 19절을 읽고 따른다.
-에디터 UI/UX 변경에 대한 사용성 테스트, 환경 매트릭스 및 Pass/Fail 판정 기준은 `Docs/EditorUXTestGuidelines.md`를 따른다.
+세부 기준은 `Docs/Guidelines/EngineEditorClientGuidelines.md`의 19절을 읽고 따른다.
+에디터 UI/UX 변경에 대한 사용성 테스트, 환경 매트릭스 및 Pass/Fail 판정 기준은 `Docs/Testing/EditorUXTestGuidelines.md`를 따른다.
 
 - **유사 UI 파편화 금지**: 동일한 목적의 UI를 구현할 때 기존에 확립된 규격(위젯 높이, 정렬, 마진, 버튼 순서)을 무시하고 자의적인 규칙을 도입하지 않는다.
 - **상호작용 규칙의 일관성**:
@@ -263,6 +271,6 @@ AGENTS.md는 학습 중심 작업 방식과 공통 평가 기준을 정의한다
 - 여러 단계가 이어지는 작업에서는 단계가 끝날 때마다 전체 진행 상황과 다음에 할 작업을 함께 알린다.
   전체 단계가 정해졌다면 `3단계 중 1단계 완료`처럼 보고한다. 범위가 아직 유동적이면 완료한 내용과 남은 내용을 구체적으로 적는다.
 - 코드 작성, 적용, 검증을 구분한다. 다음 단계에 앞선 단계의 검증이 필요하면 무엇을 확인해야 진행할 수 있는지도 알린다.
-- 합의한 작업 범위가 끝나면 관련 기능 문서와 `Docs/ImplementationLog.md`에 변경 내용, 실제 검증 결과, 미검증 항목을 기록한다.
+- 합의한 작업 범위가 끝나면 관련 기능 문서와 `Docs/History/ImplementationLog.md`에 변경 내용, 실제 검증 결과, 미검증 항목을 기록한다.
 - 문서화 후에는 작업에 해당하는 변경만 묶어 로컬 커밋을 만들고, 완료 보고에 문서 위치와 커밋 해시를 남긴다.
   문서 수정과 커밋 실행은 2절의 권한 범위를 따른다. 직접 실행 권한이 없으면 사용자가 적용할 문서 내용과 커밋 대상, 명령을 제공하고 실행 상태를 구분해 알린다.

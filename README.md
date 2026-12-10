@@ -7,7 +7,7 @@
 [![vcpkg](https://img.shields.io/badge/vcpkg-manifest-5C2D91.svg)](https://github.com/microsoft/vcpkg)
 [![Graphics](https://img.shields.io/badge/Graphics-DirectX%2012-A41E22.svg)](Engine/Source/Render/RHI)
 [![Platform](https://img.shields.io/badge/Platform-Windows-informational.svg)](CMakePresets.json)
-[![Status](https://img.shields.io/badge/Status-WIP-orange.svg)](Docs/DevelopmentPriorities.md)
+[![Status](https://img.shields.io/badge/Status-WIP-orange.svg)](Docs/Plans/Roadmap/DevelopmentPriorities.md)
 
 **BamEngine**은 C++ 기반의 자체 개발 2D·3D 게임 엔진 및 에디터입니다. DirectX 12 렌더링, EnTT 기반 ECS, 자체 Reflection·Archive 라이브러리, 콘텐츠 제작 도구와 독립 실행 Client를 하나의 개발 환경으로 연결합니다.
 
@@ -95,7 +95,7 @@ flowchart TD
 - **Client**는 에디터 없이 게임을 실행하는 호스트입니다.
 - **GameModule / Plugins**는 게임별 기능 및 도구의 확장 경로입니다.
 
-자세한 설계는 [기술 아키텍처](Docs/Technical/Architecture.md) 및 [Engine·Editor·Client 지침](Docs/EngineEditorClientGuidelines.md)을 참고하세요.
+자세한 설계는 [기술 아키텍처](Docs/Technical/Core/Architecture.md) 및 [Engine·Editor·Client 지침](Docs/Guidelines/EngineEditorClientGuidelines.md)을 참고하세요.
 
 ## 프로젝트 구조
 
@@ -139,11 +139,11 @@ cmake --build --preset x64-debug --target Editor
 .\out\build\x64-debug\bin\Debug\Editor.exe
 ```
 
-위 명령은 저장소 루트에서 실행합니다. Windows Ninja 프리셋(x64-ninja-debug, x64-ninja-release)도 제공됩니다. 독립 Reflection·Archive 모듈의 구성과 설치는 [별도 빌드 가이드](Docs/ReflectionArchiveBuild.md)를 참고하세요.
+위 명령은 저장소 루트에서 실행합니다. Windows Ninja 프리셋(x64-ninja-debug, x64-ninja-release)도 제공됩니다. 독립 Reflection·Archive 모듈의 구성과 설치는 [별도 빌드 가이드](Docs/Build/ReflectionArchiveBuild.md)를 참고하세요.
 
 ### Client 및 Shipping
 
-Editor의 Build Profile에서 Windows Client를 빌드하고 배포 폴더로 내보낼 수 있습니다. 에디터 없는 Shipping 구성은 BAMENGINE_WITH_EDITOR=OFF 및 BAMENGINE_SHIPPING=ON을 사용합니다. .bampak 패키징 및 실행 정책은 [빌드·패키징 계획](Docs/BuildAndPackagingPlan.md)을 참고하세요.
+Editor의 Build Profile에서 Windows Client를 빌드하고 배포 폴더로 내보낼 수 있습니다. 에디터 없는 Shipping 구성은 BAMENGINE_WITH_EDITOR=OFF 및 BAMENGINE_SHIPPING=ON을 사용합니다. .bampak 패키징 및 실행 정책은 [빌드·패키징 계획](Docs/Build/BuildAndPackagingPlan.md)을 참고하세요.
 
 ### 선택 검사
 
@@ -174,7 +174,7 @@ ctest --test-dir out/build/x64-debug -C Debug -R '^(SceneReflection|SceneArchive
 | AI 강화학습 | 환경·외부 제어·벡터화·Slime RL 환경 및 모니터 기반 구현; 2026-11-30 사용자 해소 보고 후 전체 학습·병렬 안정성 후속 검증 |
 | VTuber / 모델·리깅 제작 | 장기 목표; VRM, 추적, 립싱크, 2D 변형·방송 및 전문 제작 도구 미완료 |
 
-2026-11-20의 x64-ninja-debug 빌드 및 CTest 44/44 통과는 당시 시점의 기록입니다. 이후 `x64-debug`/`x64-ninja-debug` 프리셋 기준 CMake 등록 CTest 타깃은 총 89개로 확대되었고 개별 기능 검사(`RenderGraphCheck`, `TemporalUpscalingCheck`, `NetworkRpcCheck`, `AIDecisionCheck`, `GraphLayoutCheck` 등) 통과가 누적되었으나, 최근 변경 전체의 일괄 실행이나 GPU·UI 전체 동작을 보증하지는 않습니다. 최신 수동 확인, 실패 및 검증 대기 항목은 [통합 개발 우선순위 11절](Docs/DevelopmentPriorities.md#11-현재-작업-트리-기준-우선순위-재평가-2026-11-14-갱신)과 [구현 기록](Docs/ImplementationLog.md)을 참고하세요.
+2026-11-20의 x64-ninja-debug 빌드 및 CTest 44/44 통과는 당시 시점의 기록입니다. 이후 `x64-debug`/`x64-ninja-debug` 프리셋 기준 CMake 등록 CTest 타깃은 총 89개로 확대되었고 개별 기능 검사(`RenderGraphCheck`, `TemporalUpscalingCheck`, `NetworkRpcCheck`, `AIDecisionCheck`, `GraphLayoutCheck` 등) 통과가 누적되었으나, 최근 변경 전체의 일괄 실행이나 GPU·UI 전체 동작을 보증하지는 않습니다. 최신 수동 확인, 실패 및 검증 대기 항목은 [통합 개발 우선순위 11절](Docs/Plans/Roadmap/DevelopmentPriorities.md#11-현재-작업-트리-기준-우선순위-재평가-2026-11-14-갱신)과 [구현 기록](Docs/History/ImplementationLog.md)을 참고하세요.
 
 ## 개발 방향
 
@@ -191,17 +191,17 @@ ctest --test-dir out/build/x64-debug -C Debug -R '^(SceneReflection|SceneArchive
 
 | 문서 | 내용 |
 | --- | --- |
-| [문서 색인](Docs/README.md) | 사용자 및 개발자 문서 진입점 |
+| [문서 목차](Docs/README.md) · [계층형 색인](Docs/INDEX.md) | 사용자·개발자 문서 및 AI 에이전트 탐색 |
 | [사용자 가이드 목차](Docs/UserGuide/README.md) · [시작하기](Docs/UserGuide/GettingStarted.md) · [에디터 기본 작업](Docs/UserGuide/EditorWorkflow.md) | 시스템별 사용 가이드, 설치·빌드·제작 흐름 |
 | [C++ API 레퍼런스](Docs/APIReference/README.md) | 시스템별 공개 C++ API 문서 |
-| [아키텍처](Docs/Technical/Architecture.md) · [씬 저장](Docs/Technical/ScenePersistence.md) | 내부 구조 및 데이터 계약 |
-| [엔진 개발 계획](Docs/EngineDevelopmentPlan.md) · [렌더링 개발 계획](Docs/RenderingDevelopmentPlan.md) | 최종 목표 및 렌더링 로드맵 |
-| [에디터 개발 계획](Docs/ImGuiDevelopmentPlan.md) · [빌드·패키징](Docs/BuildAndPackagingPlan.md) | 제작 도구 및 배포 |
-| [통합 개발 우선순위](Docs/DevelopmentPriorities.md) · [구현 기록](Docs/ImplementationLog.md) | 현재 작업·검증·남은 과제 |
-| [Reflection 엔진 통합](Docs/EngineReflectionIntegration.md) · [Reflection/Archive 빌드](Docs/ReflectionArchiveBuild.md) | 코드 생성 및 독립 모듈 |
+| [아키텍처](Docs/Technical/Core/Architecture.md) · [씬 저장](Docs/Technical/Core/ScenePersistence.md) | 내부 구조 및 데이터 계약 |
+| [엔진 개발 계획](Docs/Plans/Roadmap/EngineDevelopmentPlan.md) · [렌더링 개발 계획](Docs/Plans/Rendering/RenderingDevelopmentPlan.md) | 최종 목표 및 렌더링 로드맵 |
+| [에디터 개발 계획](Docs/Plans/Editor/ImGuiDevelopmentPlan.md) · [빌드·패키징](Docs/Build/BuildAndPackagingPlan.md) | 제작 도구 및 배포 |
+| [통합 개발 우선순위](Docs/Plans/Roadmap/DevelopmentPriorities.md) · [구현 기록](Docs/History/ImplementationLog.md) | 현재 작업·검증·남은 과제 |
+| [Reflection 엔진 통합](Docs/Technical/Core/EngineReflectionIntegration.md) · [Reflection/Archive 빌드](Docs/Build/ReflectionArchiveBuild.md) | 코드 생성 및 독립 모듈 |
 
 ## 기여 및 라이선스
 
-이슈와 PR을 환영합니다. 기존 C++ 코드 스타일과 모듈 경계, [공통 지침](Docs/EngineEditorClientGuidelines.md)을 따라 주세요. 큰 변경은 설계와 목표를 먼저 논의합니다.
+이슈와 PR을 환영합니다. 기존 C++ 코드 스타일과 모듈 경계, [공통 지침](Docs/Guidelines/EngineEditorClientGuidelines.md)을 따라 주세요. 큰 변경은 설계와 목표를 먼저 논의합니다.
 
 현재 저장소 루트에 프로젝트 라이선스 파일이 명시되어 있지 않습니다. 재배포 또는 상업적 이용 전 라이선스 정책을 확인해야 하며, 외부 라이브러리에는 각 라이선스가 적용됩니다.
