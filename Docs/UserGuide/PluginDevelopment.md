@@ -2,7 +2,7 @@
 
 [사용자 가이드 목차](README.md)
 
-> 기준: `b1deac22`, 2026-12-05 KST. 정적 조사 및 구현 기록 대조 기반이며 이번 문서 동기화에서 신규 빌드·실행 검증은 수행하지 않았다. [상태 표기](README.md#상태-표기)
+> 2026-12-13에 설치형 DLL의 교체와 종료 경로를 소스에서 확인했다. 그 외 항목은 2026-12-05의 `b1deac22` 기준이다. [상태 표기](README.md#상태-표기)
 
 **코드 확인 / 일부 실환경 검증.** `PluginManagerPanel`, `PluginHost`, `EditorPanelPluginApi`, `ResourcePanelPluginApi`를 통해 개발용/설치형(Builtin·Custom) 에디터 패널 DLL과 Blank/Runtime 라이프사이클 모듈을 발견·승인·로드할 수 있다. 외부 Blank/Runtime DLL의 실제 `Startup()`/`Shutdown()` 호출 시나리오와 다국어 외부 폴더 경로 회귀는 후속 실환경 검증 대상이다.
 
@@ -22,7 +22,19 @@
    - 관리자 UI에서 설치형 Editor V2 패널 템플릿(`manifestVersion: 1`, `BamGetPluginV2`) 스캐폴드를 생성할 수 있다.
    - 패널 없는 Blank Editor 모듈이나 Runtime 모듈은 `EditorPanelPluginApi.h`의 경량 C ABI(`PluginLifecycleApiV1` / `BamPlugin_GetLifecycleApiV1`, `Startup`/`Shutdown`)로 연결할 수 있다.
 
+## 패널 없는 DLL의 교체와 종료
+
+1. [PluginHost::Update](../../Editor/Source/Plugin/Private/PluginHost.cpp)는 소스 빌드 결과를 확인한다. 승인 창이 열려 있으면 결과 처리를 기다린다. 처리 전에는 다음 소스 빌드를 시작하지 않는다. 빌드에 성공하면 목록을 갱신하고 패널 모듈이나 라이프사이클 모듈이 이미 있으면 Reload, 없으면 Load를 요청한다.
+2. `ActivateInstalled`는 설치 정보와 승인 지문을 확인한 뒤 후보 DLL을 연다. 패널형과 라이프사이클형을 바꿀 때는 기존 모듈을 먼저 언로드하고 새로 로드한다.
+3. [PluginLifecycleSession::Replace](../../Editor/Source/Plugin/Private/PluginLifecycleSession.h)는 기존 DLL이 살아 있는 동안 새 DLL의 `Startup`을 호출한다. 실패하면 후보만 버린다. 성공하면 새 세션을 연결하고 이전 세션의 `Shutdown`을 호출한 뒤 이전 DLL을 해제한다. 두 콜백 모두 생략할 수 있다.
+4. 수동 언로드와 [ImGuiManager::ReleasePanels](../../Editor/Source/ImGui/Private/ImGuiManagerPanels.cpp)의 호스트 정리는 같은 세션을 해제한다. 프로젝트 전환으로 호스트를 비울 때는 빌드 작업을 기다리고 미처리 결과도 비운다.
+
+교체 중에는 두 세대가 잠시 공존한다. 전역 등록을 공유한다면 이전 세대의 종료가 새 등록을 지우지 않도록 소유자를 구분한다. `Startup`이 실패할 때 이미 만든 외부 자원은 플러그인이 직접 정리해야 한다. 실패한 후보에는 `Shutdown`을 호출하지 않는다.
+
 ## 검증 및 주의 사항
+
+- [PanelPluginGeneratorCheck](../../Editor/examples/PanelPluginGeneratorCheck.cpp)의 `CheckLifecycleReplacement`는 빈 모듈과 테스트 콜백으로 시작 실패, 교체 순서, 명시적 해제와 수명 종료를 검사한다. 실제 DLL을 로드하거나 빌드를 실행하지 않는다.
+- 실제 DLL은 A를 로드하고 시작에 실패하는 후보를 시도한 후 B로 교체한다. A가 실패 시점까지 유지되고 B의 시작 성공 후 A가 한 번 종료되는지 확인한다. B를 수동으로 언로드한 뒤 프로젝트를 전환해 중복 종료가 없는지, B를 다시 로드한 뒤 바로 전환해도 한 번 종료되는지 확인한다.
 
 - 비승인·SDK 비호환·빌드/로드 실패 시 기존 활성 모듈 유지와 오류 로그 확인.
 - 프로젝트 전환 시 외부 마운트·플러그인 언로드와 패널 복원 확인.
@@ -30,8 +42,8 @@
 
 ## 관련 문서 및 소스
 
-- [EditorPluginArchitecturePlan.md](../EditorPluginArchitecturePlan.md)
+- [EditorPluginArchitecturePlan.md](../Plans/Editor/EditorPluginArchitecturePlan.md)
 - [Plugin API Reference](../APIReference/Editor/Plugin.md)
-- [EngineEditorClientGuidelines.md](../EngineEditorClientGuidelines.md)
+- [EngineEditorClientGuidelines.md](../Guidelines/EngineEditorClientGuidelines.md)
 - [전체 근거 및 검토 범위](Sources.md)
 

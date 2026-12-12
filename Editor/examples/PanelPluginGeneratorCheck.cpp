@@ -1,5 +1,6 @@
 #include "PanelPluginGenerator.h"
 #include "PluginDiscovery.h"
+#include "Plugin/Private/PluginLifecycleSession.h"
 
 #include <windows.h>
 #include <filesystem>
@@ -14,6 +15,35 @@ namespace
     {
         if (!condition)
             throw std::runtime_error(message);
+    }
+
+    void CheckLifecycleReplacement()
+    {
+        using Editor::PluginLifecycleApiV1;
+        using Editor::PluginLifecycleSession;
+
+        static std::string events;
+        events.clear();
+        const PluginLifecycleApiV1 first{ 1, [] { events += 'A'; return true; }, [] { events += 'a'; } };
+        const PluginLifecycleApiV1 rejected{ 1, [] { events += 'X'; return false; }, [] { events += 'x'; } };
+        const PluginLifecycleApiV1 second{ 1, [] { events += 'B'; return true; }, [] { events += 'b'; } };
+        Editor::PluginModule candidate;
+        std::shared_ptr<PluginLifecycleSession> active;
+        Check(PluginLifecycleSession::Replace(active, candidate, first), "first startup failed");
+        const std::weak_ptr<PluginLifecycleSession> original = active;
+        Check(!PluginLifecycleSession::Replace(active, candidate, rejected), "failed startup accepted");
+        Check(!original.expired() && events == "AX", "failed replacement shut down a generation");
+        Check(PluginLifecycleSession::Replace(active, candidate, second), "second startup failed");
+        Check(original.expired() && events == "AXBa", "replacement order or shutdown count");
+        active.reset();
+        Check(events == "AXBab", "unload missed shutdown");
+
+        {
+            std::shared_ptr<PluginLifecycleSession> scoped;
+            const PluginLifecycleApiV1 optional{ 1, nullptr, [] { events += 'c'; } };
+            Check(PluginLifecycleSession::Replace(scoped, candidate, optional), "optional startup rejected");
+        }
+        Check(events == "AXBabc", "scope exit missed shutdown");
     }
 
     struct TemporaryProject
@@ -46,6 +76,7 @@ int main()
 {
     try
     {
+        CheckLifecycleReplacement();
         TemporaryProject project;
         const auto editor = project.Root / "Editor" / "Source" / "HotReload" / "Public";
         const auto engine = project.Root / "Engine" / "Source" / "Core" / "Module" / "Public";

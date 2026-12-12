@@ -1,4 +1,5 @@
 ﻿#include "PluginHost.h"
+#include "PluginLifecycleSession.h"
 #include "Editor_Macros.h"
 #include "Functions.h"
 #include "ImGuiManager.h"
@@ -185,7 +186,7 @@ namespace Editor
         for (std::size_t index = 0; index < m_Entries.size(); ++index)
         {
             auto& entry = m_Entries[index];
-            if ((!entry.Module && !entry.LifecycleModule) || entry.PendingAction || entry.Catalog.Origin != EPluginOrigin::Custom || entry.Catalog.Development ||
+            if (!entry.HasModule() || entry.PendingAction || entry.Catalog.Origin != EPluginOrigin::Custom || entry.Catalog.Development ||
                 entry.Catalog.BinaryPath.empty())
                 continue;
 
@@ -243,11 +244,13 @@ namespace Editor
     void PluginHost::Clear()
     {
         m_SourceBuilder.Free();
+        m_SourceBuilder.ClearNewResult();
         m_PendingBuildPluginId.clear();
         m_PluginBuildLogs.clear();
         m_PluginBuildErrors.clear();
         for (auto& entry : m_Entries)
         {
+            entry.Lifecycle.reset();
             if (entry.IsContentMounted)
             {
                 TryUnmountPluginContent(entry.Catalog);
@@ -265,7 +268,7 @@ namespace Editor
     PluginHostStatus PluginHost::GetStatus(std::size_t index) const
     {
         const auto& entry = m_Entries.at(index);
-        return { entry.Module != nullptr || entry.LifecycleModule != nullptr || entry.IsContentMounted, entry.LastActionFailed, entry.IsContentMounted };
+        return { entry.HasModule() || entry.IsContentMounted, entry.LastActionFailed, entry.IsContentMounted };
     }
 
     bool PluginHost::IsPluginContentMounted(std::size_t index) const
@@ -432,37 +435,36 @@ namespace Editor
         PollInstalledBinaries();
         PollPluginSources();
 
-        // Poll source builder for completed async builds
-        if (m_SourceBuilder.HasNewResult())
+        // RefreshInstalledPackages cannot refresh the catalog during approval.
+        if (!m_ApprovalPrompt && m_SourceBuilder.HasNewResult())
         {
-            m_SourceBuilder.ClearNewResult();
             const auto result = m_SourceBuilder.GetLastResult();
+            m_SourceBuilder.ClearNewResult();
             m_PluginBuildLogs[result.PluginId] = result.Logs;
             if (result.Success)
             {
                 m_PluginBuildErrors.erase(result.PluginId);
-                EDITOR_LOG_INFO("[PluginHost] Plugin '{}' source build succeeded. Refreshing and loading/reloading...", result.PluginId);
+                EDITOR_LOG_INFO("[PluginHost] Plugin '{}' source build succeeded. Refreshing catalog.", result.PluginId);
                 RefreshInstalledPackages();
-                const auto it = std::find_if(m_Entries.begin(), m_Entries.end(), [&result](const Entry& e) {
-                    return e.Catalog.Id == result.PluginId;
-                });
-                if (it != m_Entries.end())
-                {
-                    const std::size_t foundIndex = std::distance(m_Entries.begin(), it);
-                    if (it->Module || it->IsContentMounted)
-                        Request(foundIndex, EPluginHostAction::Reload);
-                    else
-                        Request(foundIndex, EPluginHostAction::Load);
-                }
             }
             else
             {
                 m_PluginBuildErrors[result.PluginId] = result.ErrorMessage;
                 EDITOR_LOG_ERROR("[PluginHost] Plugin '{}' source build failed: {}", result.PluginId, result.ErrorMessage);
-                const auto it = std::find_if(m_Entries.begin(), m_Entries.end(), [&result](const Entry& e) {
-                    return e.Catalog.Id == result.PluginId;
-                });
-                if (it != m_Entries.end())
+            }
+
+            const auto it = std::find_if(m_Entries.begin(), m_Entries.end(), [&result](const Entry& entry)
+            {
+                return entry.Catalog.Id == result.PluginId;
+            });
+            if (it != m_Entries.end())
+            {
+                if (result.Success)
+                {
+                    const auto index = static_cast<std::size_t>(std::distance(m_Entries.begin(), it));
+                    Request(index, it->HasModule() ? EPluginHostAction::Reload : EPluginHostAction::Load);
+                }
+                else
                     it->LastActionFailed = true;
             }
             m_PendingBuildPluginId.clear();
@@ -471,6 +473,9 @@ namespace Editor
         for (std::size_t index = 0; index < m_Entries.size(); ++index)
         {
             auto& entry = m_Entries[index];
+            if (m_ApprovalPrompt && !entry.Catalog.Development && entry.PendingAction != EPluginHostAction::Unload)
+                continue;
+
             const auto action = std::exchange(entry.PendingAction, std::nullopt);
             if (!action)
                 continue;
@@ -485,11 +490,11 @@ namespace Editor
             switch (*action)
             {
             case EPluginHostAction::Load:
-                if (!entry.Module && !entry.LifecycleModule)
+                if (!entry.HasModule())
                     entry.LastActionFailed = entry.Catalog.Development ? !Load(entry, gui) : !ActivateInstalled(index, gui);
                 break;
             case EPluginHostAction::Reload:
-                if (entry.Module || entry.LifecycleModule)
+                if (entry.HasModule())
                     entry.LastActionFailed = entry.Catalog.Development ? !Reload(entry) : !ActivateInstalled(index, gui);
                 break;
             case EPluginHostAction::Unload:
@@ -693,26 +698,23 @@ namespace Editor
                 return false;
             }
 
-            if (entry.LifecycleModule)
+            if (entry.Module)
             {
-                if (entry.LifecycleApi && entry.LifecycleApi->Shutdown)
-                    entry.LifecycleApi->Shutdown();
-                entry.LifecycleApi = nullptr;
-                entry.LifecycleModule.reset();
+                EDITOR_LOG_ERROR("[PluginHost] Unload panel plugin '{}' before changing its module type", catalog.Id);
+                return false;
             }
-
-            if (api->Startup && !api->Startup())
+            if (!PluginLifecycleSession::Replace(entry.Lifecycle, candidate, *api))
             {
                 EDITOR_LOG_ERROR("[PluginHost] Plugin '{}' lifecycle Startup() returned false", catalog.Id);
                 return false;
             }
-
-            auto ownedModule = std::make_shared<PluginModule>();
-            ownedModule->Swap(candidate);
-            entry.LifecycleModule = std::move(ownedModule);
-            entry.LifecycleApi = api;
             EDITOR_LOG_INFO("[PluginHost] Loaded {} lifecycle module '{}'",
                 catalog.ModuleEnvironment.empty() ? "Editor" : catalog.ModuleEnvironment, catalog.Id);
+        }
+        else if (entry.Lifecycle)
+        {
+            EDITOR_LOG_ERROR("[PluginHost] Unload lifecycle plugin '{}' before changing its module type", catalog.Id);
+            return false;
         }
         else if (entry.Module)
         {
@@ -737,18 +739,11 @@ namespace Editor
 
     void PluginHost::Unload(Entry& entry, ImGuiManager& gui)
     {
+        entry.Lifecycle.reset();
         if (entry.IsContentMounted)
         {
             TryUnmountPluginContent(entry.Catalog);
             entry.IsContentMounted = false;
-        }
-
-        if (entry.LifecycleModule)
-        {
-            if (entry.LifecycleApi && entry.LifecycleApi->Shutdown)
-                entry.LifecycleApi->Shutdown();
-            entry.LifecycleApi = nullptr;
-            entry.LifecycleModule.reset();
         }
 
         if (!entry.Module)
@@ -795,7 +790,7 @@ namespace Editor
 
     void PluginHost::PollPluginSources()
     {
-        if (m_SourceBuilder.IsBuilding()) return;
+        if (IsPluginSourceBuilding()) return;
 
         const auto now = std::chrono::steady_clock::now();
         if (m_LastSourcePoll != std::chrono::steady_clock::time_point{} &&
@@ -836,7 +831,7 @@ namespace Editor
 
     bool PluginHost::BuildAndReloadPluginSource(const std::string& pluginId)
     {
-        if (m_SourceBuilder.IsBuilding())
+        if (IsPluginSourceBuilding())
             return false;
 
         const auto it = std::find_if(m_Entries.begin(), m_Entries.end(), [&pluginId](const Entry& e) {
@@ -899,7 +894,7 @@ namespace Editor
 
     bool PluginHost::IsPluginSourceBuilding() const
     {
-        return m_SourceBuilder.IsBuilding();
+        return m_SourceBuilder.IsBuilding() || m_SourceBuilder.HasNewResult();
     }
 
     std::string PluginHost::GetPluginBuildLogs() const
@@ -909,7 +904,7 @@ namespace Editor
 
     std::string PluginHost::GetPluginBuildLogs(const std::string& pluginId) const
     {
-        if (m_SourceBuilder.IsBuilding() && m_PendingBuildPluginId == pluginId)
+        if (IsPluginSourceBuilding() && m_PendingBuildPluginId == pluginId)
             return m_SourceBuilder.GetLogs();
         const auto it = m_PluginBuildLogs.find(pluginId);
         return it != m_PluginBuildLogs.end() ? it->second : std::string{};

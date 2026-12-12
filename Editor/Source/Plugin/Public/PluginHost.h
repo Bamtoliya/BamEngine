@@ -15,9 +15,8 @@
 namespace Editor
 {
     class ImGuiManager;
-    class PluginModule;
+    class PluginLifecycleSession;
     class PluginPanelModule;
-    struct PluginLifecycleApiV1;
 
     enum class EPluginHostAction
     {
@@ -95,8 +94,8 @@ namespace Editor
         {
             PluginCatalogEntry Catalog;
             std::shared_ptr<PluginPanelModule> Module;
-            std::shared_ptr<PluginModule> LifecycleModule;
-            const PluginLifecycleApiV1* LifecycleApi = nullptr;
+            std::shared_ptr<PluginLifecycleSession> Lifecycle;
+            bool HasModule() const { return Module || Lifecycle; }
             std::optional<EPluginHostAction> PendingAction;
             bool LastActionFailed = false;
             bool IsContentMounted = false;

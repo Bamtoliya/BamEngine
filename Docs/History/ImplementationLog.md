@@ -2,6 +2,12 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-13] 유지보수성 회복 — Editor 플러그인 교체와 종료
+
+- [패널 없는 설치형 DLL의 수명](../UserGuide/PluginDevelopment.md#패널-없는-dll의-교체와-종료)을 PluginLifecycleSession에 모았다. 새 Startup이 실패하면 기존 세션을 유지한다. 교체·언로드·호스트 정리 시 Shutdown을 DLL 해제 전에 호출한다. 모듈 종류 변경은 명시적인 언로드 후 로드로 처리한다.
+- PluginHost가 빌드 후 패널과 라이프사이클 모듈 모두에 Reload를 요청한다. 승인 대기 중 결과 처리를 보류하고 다음 빌드가 미처리 결과를 덮어쓰지 않게 했다.
+- PanelPluginGeneratorCheck에 콜백 순서와 실패 시 이전 세션 보존 검사를 추가했다. 소스와 CMake 연결을 대조했다. 빌드·CTest, 실제 DLL 교체, 동시 승인 요청과 프로젝트 전환은 미검증이다.
+
 ### [2026-12-13] 2차 구조 개편 통합 점검
 
 - 기존 x64-ninja-release의 Ninja 파일과 Unity 소스에서 Renderer·DeferredScene·타임라인 카메라·리소스 진단·Scene View 관련 구현 파일 22개가 각각 한 번씩 컴파일 대상으로 포함된 것을 확인했다. 생성된 BamEngine.gen.cpp의 Graph.Id 메타데이터에서 기능별 헤더 16개의 노드 ID 155개가 각각 한 번씩 나타났다.
