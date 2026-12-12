@@ -2,6 +2,12 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-12] ARCH-01~05 로컬 병합과 식생 모델 검사 수정
+
+- 개편 브랜치를 `cd3bbcaf`까지 main에 병합했다. [Runtime 코드 지도](../Technical/Core/RuntimeCodeMap.md#arch-01부터-arch-05까지-검증-범위)에 병합 전후 검증 범위를 구분했다.
+- 병합 후 기존 식생 작업이 포함된 환경에서 [ResourceHandleCheck](../../Engine/examples/ResourceHandleCheck.cpp)의 CheckFoliageModelParts가 모델 생성 단계에서 실패했다. SourceNodeKey가 있는 노드의 메시 하나에 대응하는 MeshAttachmentKeys가 비어 있었다. `b1649af5`에서 테스트 데이터에 연결 키를 추가하고 실패 구간과 줄 번호를 출력하도록 했다. Model::OnPostLoad의 검증 조건은 유지했다.
+- 사용자가 수정 후 ResourceHandleCheck 통과를 보고했다. 병합 후 전체 테스트 재실행과 독립된 커밋 상태의 빌드는 별도 확인 전이다.
+
 ### [2026-12-12] ARCH-01~05 로컬 통합 준비
 
 - 엔진과 게임 모듈 변경은 `a6503453`, Editor와 Client 변경은 `4115ce81`에 정리했다. [Runtime 코드 지도](../Technical/Core/RuntimeCodeMap.md)에 검증 범위를 기록했다.

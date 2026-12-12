@@ -86,11 +86,11 @@ Editor와 Client는 각 호스트에서 입력을 갱신한 뒤 `Update(..., fal
 - 슬롯 파일을 읽고 쓰는 경로와 [버전 변환](../../../Engine/Source/Gameplay/Private/SaveGameMigration.cpp)을 분리했다. [GameplayCommonCheck](../../../Engine/examples/GameplayCommonCheck.cpp)의 `CheckSaveGameSchemaMigration`에서 구버전 폴백, 다단계 변환, 등록 교체와 실패 시 데이터 보존을 확인한다.
 - [Editor](../../../Editor/Source/HotReload/Private/ModuleHotReloadManager.cpp)는 사전 정리가 성공한 뒤, [Client의 ModuleManager](../../../Engine/Source/Core/Module/Private/ModuleManager.cpp)는 모듈별로 `OnUnload → DestroyModule → FreeLibrary` 순서로 정리한다. 조사한 프로젝트 모듈에는 저장 변환 등록이 없다. DLL에서 등록할 때는 [콜백 수명](../../APIReference/Gameplay/SaveData.md#변환-콜백의-수명)을 따른다.
 
-### ARCH-01부터 ARCH-05까지 병합 전 확인
+### ARCH-01부터 ARCH-05까지 검증 범위
 
 [Notion 35번](https://app.notion.com/p/43390b2f7c8f8123af64d1003819f7f0)의 개편 범위를 기준으로 코드 적용과 실행 검증을 구분했다.
 
-2026-12-12 사용자가 개편 워크트리의 전체 빌드·테스트와 독립 SDK, 비Unity·Release, PIE·DLL 재로드 및 Client 검증 완료를 보고했다. 아래는 병합 전 기준이다. main의 별도 미커밋 작업을 합친 결과는 이 검증에 포함되지 않는다.
+2026-12-12 사용자가 개편 워크트리의 전체 빌드·테스트와 독립 SDK, 비Unity·Release, PIE·DLL 재로드 및 Client 검증 완료를 보고했다. 아래 표는 개편 브랜치를 main에 병합한 시점(`cd3bbcaf`)의 검증 범위다.
 
 | 범위 | 현재 적용 | 확인 범위 |
 | --- | --- | --- |
@@ -100,6 +100,8 @@ Editor와 Client는 각 호스트에서 입력을 갱신한 뒤 `Update(..., fal
 | ARCH-04 수명과 등록 | Runtime 서비스 해제, 프로젝트 마운트와 세션 정리, RuntimeSystemManifest | PIE·DLL 재로드 확인. 복원 실패와 외부 씬 참조로 인한 해제 거절 후 재시도는 개별 결과 미기록 |
 | ARCH-05 기능별 등록 | [엔티티 참조와 충돌체 코덱](./EngineReflectionIntegration.md)은 각각 World/Entity와 Physics가 소유한다. ReflectionRegistry가 등록 순서와 실패 정리를 관리한다. | 전체 테스트 통과 보고. 개별 로그 미확인 |
 | ARCH-05 빌드와 SDK | [EngineDataTable과 EngineShaderReflection](./RuntimeHeaderDependencies.md)은 기존 Engine 바이너리에 포함한다. | 독립 SDK 확인. 웹 정적 링크는 별도 확인 대상 |
+
+병합 후 기존 식생 작업을 복원한 main에서 [ResourceHandleCheck](../../../Engine/examples/ResourceHandleCheck.cpp)의 식생 모델 생성 검사가 실패했다. [Model::OnPostLoad](../../../Engine/Source/Model/Private/Model.cpp)는 SourceNodeKey가 있는 노드에서 MeshAttachmentKeys와 MeshIndices의 개수가 같은지 확인한다. 테스트 데이터에 누락된 키를 추가한 후 사용자가 해당 검사 통과를 확인했다. 병합 후 전체 테스트 결과는 아직 확인하지 않았다.
 
 ### 플레이 종료 뒤 퀘스트나 인벤토리가 남을 때
 
