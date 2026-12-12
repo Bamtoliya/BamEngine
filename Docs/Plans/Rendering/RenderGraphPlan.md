@@ -227,6 +227,8 @@ flowchart LR
 
 ## 4. 완료 및 검증 체크리스트
 
+2026-12-12 구조 개편에서 확인한 Phase 3의 범위는 슬롯 할당 계획, GPU 캐시 생성과 뷰어의 추정치 표시다. 실제 패스의 이름 기반 타깃을 풀 텍스처로 교체하는 작업과 실측 VRAM 절감은 확인되지 않았다. [할당 실패 시 동작과 확인 범위](../../Technical/Core/RenderCodeMap.md)를 참고한다.
+
 - [x] **Phase 0**: `IRHI::ResourceBarriers` 및 `DirectX12RHI` 상태 추적 정리 (`8dfa320f`, 빌드·테스트 통과)
 - [x] **Phase 1**: `RenderGraph` 코어 + `RenderGraphCheck` CTest 통과 (Cycle, Read-before-Write, Culling, Barrier Plan — 2026-12-04 사용자 빌드·통과 확인)
 - [x] **Phase 2**: `RenderPipelineGraphAdapter` (`8dfa320f`) + `DeferredProfilePasses` 런타임 위상 정렬 통합·`Resize` 재컴파일·`RenderGraphViewerPanel` 라이브 스냅샷 연동 및 Game View Image Parity 확인 (2026-12-05 사용자 확인)

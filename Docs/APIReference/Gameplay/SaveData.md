@@ -18,6 +18,12 @@ bool Save(Engine::SaveGameManager& mgr, const Engine::SaveGameData& data) {
 ```
 파일/권한 실패를 UI에 표시하고 덮어쓰기 시 백업 정책을 정한다. SaveGameCheck는 path traversal, roundtrip, atomic overwrite, slot CRUD, corrupted defense, backward compatibility 등의 검사 코드를 포함한다. 이번에 실행하지 않았다.
 
+### 변환 콜백의 수명
+
+[SaveGameMigration.cpp](../../../Engine/Source/Gameplay/Private/SaveGameMigration.cpp)는 버전 경로를 먼저 결정하고 선택한 콜백만 복사해 실행한다. 실행 중 등록을 바꾸면 다음 변환 호출에서 새 경로를 사용한다. 값으로 캡처한 가변 상태는 복사본에서 바뀌므로 호출 간 누적 상태로 쓰지 않는다. 변환 실패 또는 콜백 예외가 발생하면 원본 SaveGameData를 유지한다. 콜백이 바꾼 외부 상태나 등록 목록까지 되돌리지는 않는다.
+
+DLL이 콜백을 등록한다면 모듈이 소유하는 별도 매니저를 사용하고 실행 중인 변환을 마친 뒤 DLL 해제 전에 콜백을 소멸시킨다. 공유 매니저의 `ClearMigrations()`는 다른 등록도 제거한다. 프로젝트 저장 경로 변경은 등록 목록을 지우지 않는다.
+
 ## DataTable
 CSV 로딩 `LoadFromCsvString`, `LoadFromCsvFile`; `SetKeyColumn(key,outError)`, `ValidateRequiredColumns`, `FindRowIndexByKey`, `GetString/GetInt/GetFloat/GetBool` 제공. CSV 열/키 정의 및 중복·누락·변환 실패를 로딩 시 검증한다. `SetCell(row,col,value)`, `AddEmptyRow`, `RemoveRow`, `SaveToCsvFile`는 편집 경로이다. getter의 전체 parameter 및 fallback 정책은 선언/구현 추가 확인 후 호출한다. DataTable Editor와 runtime CSV를 별도 사용하지 않도록 schema를 공유한다.
 

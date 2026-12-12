@@ -43,6 +43,8 @@ void Spawn(Engine::Scene& scene) {
 - `SceneTransitionManager`: `TransitionToScene(...)`, `GetState()`, `GetFadeAlpha()`, `GetProgress()`, `GetTargetScenePath()` — 페이드·로딩 상태 수치만 노출하며 로딩 화면 UI는 게임/클라이언트 책임이다([SceneTransitionManager.h](../../../Engine/Source/World/Scene/Public/SceneTransitionManager.h)).
 - `MissingResourceRecoveryContext` / `MissingResourceRecoveryScope` ([ResourceReference.h](../../../Engine/Source/Resource/Public/ResourceReference.h)): 에디터에서 씬 로드 중 누락 참조를 수집해 관대 로드·복구 모달을 지원하는 스레드 로컬 컨텍스트다. Client/엄격 검증 경로에서는 사용하지 않는다.
 
+전환 도중 `CancelAsyncLoadScene()`을 호출하고 같은 파일을 직접 다시 요청하면 새 작업은 호출자가 `StepAsyncLoadScene()`으로 진행한다. 이전 전환은 다음 갱신에서 완료 콜백 없이 종료한다. PIE 정지나 프로젝트·모듈 교체를 넘어 `SceneTransitionManager` 포인터를 보관하지 않는다.
+
 ## 주의
 registry 직접 조작은 reflection 의존성, hierarchy 및 archive 불변식을 건너뛸 수 있다. 엔티티 삭제 중 순회 변경은 지연 처리하는 것을 권장한다. 씬 참조를 보관하는 이벤트 구독도 씬 종료에 맞춰 정리한다. 씬 객체 생성/Free를 게임 코드에서 직접 수행하기보다 SceneManager 수명주기를 따른다.
 

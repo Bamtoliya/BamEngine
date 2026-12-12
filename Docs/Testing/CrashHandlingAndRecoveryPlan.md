@@ -176,7 +176,7 @@ sequenceDiagram
 ### 4.3 세션 잠금 파일 및 복원 마법사 (Session Lock & Restore Wizard)
 1. **세션 추적 (`Temp/Session.lock`)**:
    - 에디터 실행 시 `Temp/Session.lock` 생성 (`Status: Running, PID: 1234, Time: ...`).
-   - 정상 종료 시 `Session.lock` 삭제.
+   - 정상 종료와 프로젝트 전환 시 실행 잠금을 정리한다. 이전 복구 후보에 대한 결정이 남아 있으면 Temp/Session.lock을 Temp/Recovery.pending으로 옮긴다. 다음 진입 시 두 파일 중 하나가 있으면 복구 후보를 검사한다.
    - 비정상 종료 시 `Session.lock`이 잔존하거나 `Status: Crashed`가 기록됨.
 2. **에디터 시작 시 복원 마법사 모달 표시**:
    - 에디터 부팅 시 `Session.lock`이 남아있고 `Temp/Recovery/`에 유효한 스냅샷이 발견되면 복원 창을 즉시 띄운다:

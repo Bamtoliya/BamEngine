@@ -166,7 +166,7 @@
    - 프로젝트 루트의 `Config/Project.json`에 저장(현재 구현).
 5. **ImGui 커스텀 스타일 (`EditorStyle.json`):**
    - `ImGui::ShowStyleEditor`를 통해 사용자가 자유롭게 커스터마이징한 색상(55개 컬러 슬롯) 및 라운딩/패딩/여백 데이터.
-   - 사용자 환경설정 폴더의 `EditorStyle.json`에 저장(`EditorSettingsService::GetPreferencesPath().parent_path() / "EditorStyle.json"`).
+   - [테마 적용과 파일 저장](../../../Editor/Source/ImGui/Private/ImGuiManagerStyle.cpp)은 사용자 환경설정 폴더의 `EditorStyle.json`을 사용한다. [EditorStyleArchive](../../../Editor/Source/ImGui/Private/EditorStyleArchive.cpp)는 읽기와 쓰기에 같은 크기 필드 18개를 사용한다. 기존 파일과 호환되도록 창·프레임·팝업 테두리 두께는 배율을 적용하지 않는다. 필드나 색상 기록이 실패하면 파일 저장을 시작하지 않는다.
    - **Unscaled Base Style SSOT 원칙**: UI 배율(`UIScale`)이 역적용된 1.0f 기준 순수 수치로 파일에 저장하고 메모리에서는 `m_BaseStyle`로 보관하여, `SetUIScale()` 호출 시 누적 곱연산에 의한 간격 왜곡 없이 언제나 깨끗하게 1회 스케일링되도록 보장한다.
 
 저장 데이터는 모두 기존 리플렉션 및 `ReflectionArchive` 기반 JSON 직렬화 경로를 일관되게 사용하며, 누락된 필드는 안전한 기본값으로 폴백한다.

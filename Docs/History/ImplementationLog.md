@@ -2,6 +2,309 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-12] ARCH-01~05 로컬 통합 준비
+
+- 엔진과 게임 모듈 변경은 `a6503453`, Editor와 Client 변경은 `4115ce81`에 정리했다. [Runtime 코드 지도](../Technical/Core/RuntimeCodeMap.md)에 검증 범위를 기록했다.
+- 사용자가 전체 빌드와 모든 테스트 통과, 독립 SDK, 비Unity·Release, PIE·DLL 재로드, Client 검증 완료를 보고했다. 이 기록은 개편 워크트리 기준이다. main에 남아 있던 다른 작업과 조합한 빌드 및 웹 정적 링크는 확인 전이다.
+
+### [2026-12-12] ARCH-03 Windows 모듈 헤더의 C1189 수정
+
+- ModuleManager.h의 Windows 분기에서 minwindef.h 직접 포함을 Windows.h로 교체했다. NativeModuleHandle의 HMODULE 타입은 유지했다.
+- Windows SDK 10.0.26100.0의 아키텍처 설정 순서와 독립 SDK의 ModuleManager 단독 포함 등록을 확인했다. 수정 후 빌드·테스트는 확인 전이다.
+
+### [2026-12-12] ARCH-03 Renderer의 EnTT 선언과 Windows RPC 이름 충돌 수정
+
+- Renderer.h가 EnTT 엔티티 헤더를 직접 포함한다. Delegate.h의 전역 `using namespace std;`를 없애고 기존 Engine·Editor 구현에서 사용하던 표준 이름만 PCH에 명시했다. 렌더링 관리자 세 헤더의 컨테이너 타입도 한정했다.
+- ActionTimelinePlaybackCheck에서 헤더 순서로 충돌을 피하던 처리를 제거했다. [독립 SDK 검사](../../Engine/examples/SDKConsumerCheck/RendererHeaderCheck.cpp)는 Renderer.h 다음에 Windows DXGI 헤더를 포함하고 uiCanvas의 타입을 확인한다.
+- 설치된 EnTT와 Windows SDK의 선언 및 include 경로를 대조했다. [공개 헤더 지침](../Technical/Core/RuntimeHeaderDependencies.md#공개-헤더의-의존성-선택)에 반영했다. 수정 후 전체 빌드·CTest와 독립 SDK 컴파일은 확인 전이다.
+
+### [2026-12-12] ARCH-03 UI와 타임라인 검사 빌드 오류 수정
+
+- 사용자가 보고한 UILayoutCheck와 ActionTimelinePlaybackCheck의 컴파일 오류를 추적했다. RectTransformComponent에 Types.h를 추가하고 ActionTimelineSystem의 OnUpdate 선언과 정의에 std::vector를 명시했다.
+- 같은 의존성을 확인한 UILayoutGroupComponent, SpringArmComponent, ThirdPersonControllerComponent, UISettingsMenuSystem도 정리했다. [독립 SDK 검사](../../Engine/examples/SDKConsumerCheck/CMakeLists.txt)에 위 여섯 헤더를 추가했다.
+- 정적 조사에서 검사 목록 91개가 서로 다른 공개 헤더와 일치하고 공통 헤더로 이어지는 엔진 내부 include 경로가 없음을 확인했다. 수정 후 빌드·CTest와 SDK 컴파일은 확인 전이다.
+
+### [2026-12-12] ARCH-03 엔진 공개 헤더의 공통 헤더 의존 제거
+
+- [헤더 의존성 조사](../Technical/Core/RuntimeHeaderDependencies.md#공개-헤더의-의존성-선택)에서 남은 공개 헤더 48개의 Engine_Includes.h 직접 포함을 제거했다. 게임 모듈, Client와 검사 코드에서 필요한 타입과 라이브러리를 명시했다.
+- 따옴표 include로 확인한 엔진 내부 연결 2,672개에서 공개 헤더의 공통 헤더 도달 경로와 Public에서 Private으로 가는 직접 연결은 모두 0건이다. 구현 파일 4개의 직접 포함과 엔진 PCH는 유지했다.
+- [독립 SDK](../../Engine/examples/SDKConsumerCheck/CMakeLists.txt)의 단독 포함 목록을 23개에서 85개로 늘렸다. 이름 중복과 공개 헤더 경로를 대조했다. 전체 빌드·CTest와 독립 SDK 컴파일·실행은 확인 전이다.
+
+### [2026-12-12] ARCH-03 World 공개 헤더와 시스템 호출부 정리
+
+- [World 헤더](../Technical/Core/RuntimeHeaderDependencies.md#world-헤더를-선택하는-기준)에서 공통 헤더 직접 포함을 제거했다. ISystem은 Scene을 전방 선언하고 실제 씬을 사용하는 구현 파일이 Scene.h를 포함한다. 파생 시스템의 컨테이너 타입과 게임 모듈의 갱신 함수 선언을 명시했다.
+- [게임 API 지도](../Technical/Core/GameApiCodeMap.md)에 Entity와 Scene 사용 기준을 추가했다. 독립 SDK가 단독 포함하는 공개 헤더를 15개에서 23개로 늘렸다.
+- 정적 조사에서 Engine_Includes.h를 직접 포함하는 엔진 Public 헤더는 52개에서 48개로 줄었다. World의 시스템 집계 헤더 두 개에는 간접 경로가 남아 있다. 이번 변경과 직전 엔티티 참조 분리의 빌드·CTest, 독립 SDK 실행 결과는 확인 전이다.
+
+### [2026-12-12] ARCH-01·03·05 엔티티 참조 등록과 SDK 경계
+
+- [엔티티 참조 코덱](../Technical/Core/EngineReflectionIntegration.md)을 World/Entity로 옮기고 Engine과 외부 소비자가 스레드별 활성 변환표를 공유하도록 접근 함수를 내보냈다. SceneReflectionCheck에서 64비트 ID, 중첩 범위와 아카이브 우선순위를 검사한다.
+- [정적 의존성 조사](../Technical/Core/RuntimeHeaderDependencies.md#정적-그래프와-한계)에서 ResourceHandle.inl의 역방향 include를 제거했다. 독립 SDK에 공개 헤더 3개와 변환 범위 적용·복원 검사를 추가했다.
+- [개편 범위별 남은 확인](../Technical/Core/RuntimeCodeMap.md#arch-01부터-arch-05까지-남은-확인)을 정리했다. 이번 변경의 빌드, CTest, 별도 SDK와 웹 링크는 확인 전이다.
+
+### [2026-12-12] ARCH-04 저장 버전 변환과 ARCH-05 물리 코덱 등록
+
+- [저장 변환](../APIReference/Gameplay/SaveData.md#변환-콜백의-수명)에서 실행할 콜백을 복사해 등록 변경에 따른 포인터 무효화를 막았다. 프로젝트 DLL에서 등록하는 호출은 찾지 못했다. 언로드 시 공유 목록을 일괄 삭제하지 않는다.
+- [충돌체 저장 코덱](../Technical/Core/EngineReflectionIntegration.md)을 Physics로 옮겼다. 두 구현 파일은 Engine 안에서 Unity와 PCH 없이 컴파일하도록 지정했다.
+- GameplayCommonCheck에 등록 교체·예외 검사, SceneArchiveCheck에 2D 원 복원 검사를 추가했다. 사용자가 이 단계의 빌드와 전체 테스트 통과를 확인했다.
+
+### [2026-12-12] ARCH-04 프로젝트별 저장 슬롯과 ARCH-05 SDK 헤더 검사
+
+- [저장 슬롯 경로](../Technical/Core/RuntimeCodeMap.md#프로젝트를-바꾼-뒤-이전-저장-슬롯이-보일-때)를 프로젝트 루트 변경 후 첫 `SaveGameManager::Get()`에서 갱신한다. 기존 저장 파일과 형식은 유지한다.
+- `SaveGameCheck`에 A → B → A 동명 슬롯 읽기·쓰기·삭제와 경로 재정의 검사를 추가했다. 독립 SDK 검사에 `SaveGameManager.h`를 추가했다.
+- 사용자가 이 단계의 빌드와 전체 테스트 통과를 확인했다. 독립 SDK와 실제 Editor 프로젝트 전환은 별도 확인 전이다.
+
+### [2026-12-12] ARCH-04 게임 세션 정리와 ARCH-05 DataTable 분리
+
+- [게임 세션](../Technical/Core/RuntimeCodeMap.md#플레이-종료-뒤-퀘스트나-인벤토리가-남을-때)에 CSV 캐시·퀘스트·인벤토리를 모았다. PIE 복원 성공 또는 강제 정지, 이전 프로젝트 해제 성공, Runtime 종료에 초기화를 연결했다. 복원 실패 시 플레이 상태를 보존한다.
+- 그래프 함수 선언을 GraphGameplayApi.h로 분리했다. [EngineDataTable](../Technical/Core/RuntimeHeaderDependencies.md#arch-05-csv-데이터-테이블-빌드-경계)은 기존 엔진 바이너리에 포함하며 Unity와 PCH를 끈다.
+- GameplayCommonCheck와 독립 SDK 소비자에 검사를 추가했다. 호출부, 타입 별칭, 소스 목록과 내보내기 설정을 정적으로 대조했다. 사용자가 이 단계의 빌드와 전체 테스트 통과를 확인했다. 독립 SDK, 웹 링크, PIE와 실제 프로젝트 전환 결과는 별도 확인 전이다.
+
+### [2026-12-12] ARCH-04 시작 루트와 활성 프로젝트 경로 분리
+
+- [경로 소유권과 검사](../Technical/Core/RuntimeHeaderDependencies.md#resourcemanager의-프로젝트-루트-역참조)를 갱신했다. ResourceManager와 SDL GPU 셰이더의 Runtime 직접 참조를 제거하고 Core 경로 코드가 시작 루트를 보관한다. 기존 Runtime 공개 API는 유지한다.
+- 프로젝트 전환 후 일반 상대 파일은 경로를 먼저 해석한다. 디스크 존재 검사는 로더와 같은 물리 경로를 사용한다. ResourceHandleCheck와 VirtualPathCheck에 동명 파일과 시작 루트 수명 사례를 추가했다.
+- 소스 include, 호출부, CMake 검사 설정을 정적으로 확인했다. 빌드, 전체 CTest와 실환경 Editor 전환, SDL GPU 셰이더 로드는 확인 전이다.
+
+### [2026-12-12] ARCH-04 씬 전환과 비동기 읽기의 소유권
+
+- [씬 전환 코드 지도](../Technical/Core/RuntimeCodeMap.md#게임의-씬-전환이-끝나지-않을-때)에 게임 프레임, 작업 구분과 종료 순서를 기록했다. 외부 취소 후 새로 시작한 직접 로드를 이전 전환이 진행하거나 취소하지 않도록 했다.
+- PIE 복원 성공과 강제 정지, 프로젝트·모듈 교체 및 SceneManager 종료 시 전환을 해제한다. 공개 호출 형식과 씬 저장 형식은 유지했다.
+- SceneArchiveCheck에 취소 직후 동일 파일 재요청, 전환 종료와 재시작, 완료 콜백 횟수 및 세션 종료 검사를 추가했다. 호출부와 정리 순서를 정적으로 대조했다. 빌드, CTest, PIE 및 Client 실환경은 미확인이다.
+- Runtime 시작 루트와 활성 프로젝트 루트가 달라질 수 있어 ResourceManager 키와 SDL GPU 상대 경로 정책은 유지했다.
+
+### [2026-12-12] Editor 11차 프로젝트 전환과 문서·복구 세션 보호
+
+- [프로젝트 전환](../Technical/Core/RuntimeCodeMap.md#프로젝트-전환-전에-무엇을-해제하는가)에서 프리팹 강제 폐기를 제거했다. 미저장 프리팹과 메인 씬 복귀 실패를 확인하고 승인 이후 씬 문서나 이력이 바뀌면 전환을 중단한다.
+- 확인하지 않은 복구 후보는 프로젝트별 `Temp/Recovery.pending`으로 표시한다. EditorHistoryCheck에 프로젝트 간 분리, 반복 보류, 정상 종료, 편집 기록 전후와 Undo에 따른 승인 무효화 검사를 추가했다.
+- 호출부와 파일 교체 순서를 정적으로 확인했다. 9·10·11차 빌드와 전체 CTest, [전환 실환경 점검](../Testing/EditorUXTestGuidelines.md)은 확인 전이다.
+
+### [2026-12-12] Editor 10차 자동 저장과 비정상 종료 복구
+
+- [복구 파일 저장](../Technical/Core/RuntimeCodeMap.md#비정상-종료-후-씬을-복원할-때)을 Archive의 파일 교체 경로로 통합했다. 씬과 메타데이터 중 하나라도 실패하면 저장 실패로 처리한다.
+- 복구 대기 중에는 후보를 덮어쓰지 않는다. 복원 실패 시 오류와 재시도 창을 유지하고 성공 시 문서 채택 뒤 미저장 변경을 표시한다.
+- EditorHistoryCheck에 저장 실패와 문서 변경 상태 검사를 추가했다. 코드와 호출부를 정적으로 검토했다. 9·10차 빌드와 CTest, [복원 재시도 실환경 점검](../Testing/EditorUXTestGuidelines.md)은 확인 전이다.
+
+### [2026-12-12] Editor 최초 실행과 프로젝트 전환의 모듈 오류 처리 통합
+
+- 사용자가 8차까지 빌드와 전체 테스트 통과를 보고했다.
+- 최초 실행도 프로젝트 DLL 로드 실패 시 시작 씬 자동 열기를 막고 마지막 편집 경로를 보존한다. 프로젝트 모듈과 기본 GameModule의 로드·감시 처리를 통합했다. 미빌드 DLL은 감시를 준비하며 로드 실패 시 플러그인 관리 패널과 프로젝트 허브에 오류를 표시한다.
+- [시작 씬 선택 규칙](../Technical/Core/RuntimeCodeMap.md)을 두 진입점별로 분리했다. 프로젝트 변경 시 이전 복구 후보와 타이머를 초기화한다. EditorAssetIdResolverCheck에 실제 파일과 프로젝트 루트를 이용한 경로 검사를 추가했다.
+- 호출부, 로캘 원본 및 CMake 구성을 정적으로 대조했다. 9차 빌드·CTest와 [실환경 점검](../Testing/EditorUXTestGuidelines.md)은 확인 전이다.
+
+### [2026-12-12] 프로젝트 전환과 모듈 해제 시 씬 참조 추적
+
+- 사용자가 Editor 7차까지 빌드와 전체 테스트 통과를 보고했다.
+- EditorSceneRetirement를 프로젝트 전환·모듈 교체·종료에 적용했다. 씬 등록 해제 후 외부 참조가 남으면 DLL 해제를 차단한다. 전환이 거절되면 기존 프로젝트의 감시와 복구 잠금을 유지한다.
+- 새 프로젝트의 모듈 로드 실패 시 마지막 편집 경로를 보존하고 시작 씬 로드를 중단한다. 복구 범위는 [코드 지도](../Technical/Core/RuntimeCodeMap.md)에 기록했다.
+- EditorHistoryCheck에 추가 씬 부분 해제, 메인 씬 외부 참조, 재시도와 종료 시 추적 검사를 추가했다. 호출 순서와 CMake 연결을 정적으로 확인했다. 8차 빌드·CTest 및 [실환경 전환](../Testing/EditorUXTestGuidelines.md)은 확인 전이다.
+
+### [2026-12-12] Editor 씬 문서 소유권과 프로젝트 전환 해제 순서
+
+- 씬 문서 ID와 교체·제거 처리를 EditorDocumentManager에 모았다. Application은 PIE 보호와 최근 씬 기록을 유지한다. EditorHistoryCheck에 교체 시 저장 기준점, 다른 활성 문서 보존, 개별 제거와 전체 해제를 추가했다.
+- 프로젝트를 바꾸기 전에 닫힌 편집기의 미저장 변경도 확인한다. 예약된 열기를 취소하고 문서 닫기를 완료한 후 씬을 해제한다. 문서 닫기나 씬 해제가 실패하면 프로젝트 리소스와 DLL 해제로 넘어가지 않는다. 핫 리로드도 추가 씬 해제 실패를 확인한다.
+- [코드 지도](../Technical/Core/RuntimeCodeMap.md)와 [실환경 점검표](../Testing/EditorUXTestGuidelines.md)에 실패 시점과 복원 한계를 기록했다. 호출 순서와 로캘 CSV를 정적으로 대조했다. 빌드·CTest·실환경 전환은 확인 전이다.
+
+### [2026-12-12] Editor 문서 전환·에셋 참조 보호·테마 저장 분리
+
+- [문서 전환과 에셋 이동](../Technical/Core/RuntimeCodeMap.md)의 구현을 분리했다. 씬 생성·열기·닫기가 사전 검사와 문서 확인을 공유한다. 입력 처리 후 저장 결과를 알리고 대기 작업을 실행하는 순서를 유지했다.
+- [테마 저장](../Plans/Editor/ImGuiDevelopmentPlan.md)의 크기 필드 18개를 한 곳에서 관리한다. 쓰기 실패 시 저장을 중단한다. [EditorUICheck와 수동 점검표](../Testing/EditorUXTestGuidelines.md)에 배율·색상·기본값과 문서 전환 검사를 구분해 기록했다.
+- 분리 전후 함수 목록과 에셋 보호 코드, 스타일 키와 배율 처리를 정적으로 대조했다. 빌드·CTest 및 실제 에디터 조작은 확인 전이다.
+
+### [2026-12-12] Editor 패널 수명과 리소스 열기 분리
+
+- 패널 등록·프레임 끝 변경 반영·워크스페이스·해제를 ImGuiManagerPanels.cpp로 옮겼다. 편집기 선택과 열기를 ImGuiManagerResourceEditors.cpp로 분리하고 미저장 확인과 종료 창의 포커스 처리를 통합했다.
+- ResourceEditorTarget.cpp에서 파일 탐색과 등록 키 추적을 분리했다. 순환 키를 거절하고 피커의 직접 열기에서 중복 탐색을 줄였다. EditorHistoryCheck에 빈 경로, 직접 파일, JSON 확장자 보완, 등록 키, 순환 키 검사를 추가했다.
+- [코드 지도](../Technical/Core/RuntimeCodeMap.md)와 [실환경 점검표](../Testing/EditorUXTestGuidelines.md)를 갱신했다. 등록·해제 순서와 CMake 연결을 정적으로 대조했다. 빌드, CTest와 실환경 확인은 대기 중이다.
+
+### [2026-12-12] Editor 씬 로딩·누락 리소스 복구 분리와 미저장 확인 보호
+
+- ImGuiManager에서 EditorSceneLoader와 MissingResourceRecovery를 분리했다. 두 구현은 Editor PCH를 유지하고 Unity에서 제외한다. 일반 열기 실패 시 현재 씬의 복구 목록을 유지한다.
+- 리소스 확인 중 뒤늦은 종료 요청이 기존 전환 작업을 지우던 문제를 수정했다. EditorHistoryCheck에 요청 충돌, 승인 후 문서 확인, 취소와 중복 응답 검사를 추가했다.
+- [Runtime 코드 지도](../Technical/Core/RuntimeCodeMap.md)와 [실환경 점검표](../Testing/EditorUXTestGuidelines.md)를 갱신했다. 호출부와 CMake 구성을 정적으로 대조했다. 직전 스냅샷 개편과 이번 변경의 빌드·테스트 및 실환경 확인은 대기 중이다.
+
+### [2026-12-12] PIE와 모듈 핫 리로드의 편집 씬 스냅샷 통합
+
+- 직전 프로젝트 전환 변경까지 사용자가 빌드와 전체 테스트 통과를 보고했다. 실제 허브 전환과 손상된 씬 복구는 별도 확인 전이다.
+- PIE와 Application이 각각 EditorSceneSnapshot을 소유한다. 씬 열기 성공 뒤 지형 사본을 소비하며 모듈 교체는 저장 실패나 외부 참조 잔존 시 중단한다. 임시 문서가 교체되거나 편집되면 기존 스냅샷으로 덮어쓰지 않는다.
+- [Runtime 코드 지도](../Technical/Core/RuntimeCodeMap.md)와 [실환경 점검표](../Testing/EditorUXTestGuidelines.md)를 갱신했다. EditorHistoryCheck에 스냅샷 재캡처 실패와 지형 보존 검사를 추가했다. 호출부와 CMake 연결을 정적으로 대조했다. 이번 빌드·테스트, PIE와 실제 DLL 실패·재시도는 확인 전이다.
+
+### [2026-12-12] 프로젝트 전환의 비동기 시작 씬 완료와 실패 복구
+
+- 직전 SPIRV-Cross include 수정까지 사용자가 빌드와 전체 테스트 통과를 보고했다. 별도 SDK 실행과 실환경 검증 여부는 확인하지 않았다.
+- 프로젝트 전환 요청 접수와 완료 통지를 분리했다. 로드 실패 시 새 프로젝트에서 빈 문서를 준비하고 최근 프로젝트 허브에 결과를 표시한다. 로딩 중 재전환·PIE 시작·자동 핫 리로드를 보류한다.
+- [Runtime 코드 지도](../Technical/Core/RuntimeCodeMap.md)와 [실환경 회귀 절차](../Testing/EditorUXTestGuidelines.md)를 갱신했다. EditorHistoryCheck에 완료 전달 순서와 종료 시 폐기 검사를 추가했다. 호출부와 로캘 원본을 정적으로 대조했다. 이번 변경의 빌드·테스트와 실환경 전환 확인은 대기 중이다.
+
+### [2026-12-12] Editor 시작·종료 단계와 프로젝트 파일 생성 분리
+
+- 두 허브가 세션을 미리 만들지 않고 프로젝트를 생성하도록 분리했다. 새 세션은 선택 파일로 바로 초기화하며 기존 세션은 명시적으로 동기화한다. 실행 중 허브의 미저장 확인과 전환 요청은 유지했다.
+- Application의 시작 단계와 종료 순서를 [Runtime 코드 지도](../Technical/Core/RuntimeCodeMap.md)에 기록했다. 세션 생성 호출부, 게임 DLL 언로드 전 씬 해제 순서와 변경 파일 공백을 정적으로 확인했다. 빌드·CTest, 허브 생성·취소, 프로젝트 전환과 PIE 종료는 실행 확인 전이다.
+
+### [2026-12-12] ARCH-05 셰이더 리플렉션 OBJECT 타깃 분리
+
+- 분리 후 보고된 C1083을 수정했다. x64 Debug의 `spirv-cross-c`가 이미 `include/spirv_cross`를 지정하므로 구현에서 `<spirv_cross_c.h>`를 포함한다. 패키지 설정, Ninja 검색 경로와 헤더 위치를 대조했고 재빌드는 확인 전이다.
+- [빌드 경계와 확인 절차](../Technical/Core/RuntimeHeaderDependencies.md)에 EngineShaderReflection의 소스 소유권과 최종 링크 위치를 기록했다. Engine과 SDK의 공개 헤더 선별 규칙을 공유하고 SPIRV-Cross를 Engine의 비공개 링크 의존성으로 옮겼다.
+- SDKConsumerCheck에 내부 경로 노출 검사와 ReflectSPIRV 호출을 추가했다. 소스 목록, 헤더와 호출부를 정적으로 대조했다. Windows 빌드·CTest, 독립 SDK 링크·실행, Editor 셰이더 재임포트와 웹 최종 링크는 확인 전이다.
+
+### [2026-12-12] 프로젝트별 콘텐츠 마운트와 Asset ID 색인 전환
+
+- Editor와 Client가 소유한 콘텐츠 마운트를 각각 교체·해제한다. 같은 별칭이 겹치면 마지막 등록을 사용하며, 해당 소유자가 해제되면 이전 등록을 복원한다. Editor의 설정 저장이 실패해도 활성 마운트를 바꾸지 않는다.
+- Editor는 허브에서 선택한 프로젝트의 마운트를 Runtime보다 먼저 준비한다. 프로젝트 전환 시 모듈과 시작 씬을 불러오기 전에 AssetManager가 ID 색인을 갱신한다. Client의 마운트 해제는 비동기 작업이 정리된 뒤 실행한다.
+- [Runtime 코드 지도](../Technical/Core/RuntimeCodeMap.md)에 추적 순서를 기록했다. `VirtualPathCheck`와 `EditorAssetIdResolverCheck`를 보강했다. 소스 대조와 공백 검사를 진행했다. 빌드·테스트, 실제 전환·저장 실패와 패키지 종료는 실행 확인 전이다.
+
+### [2026-12-12] Runtime 초기화 실패 복원과 호스트별 종료 처리
+
+- Runtime 서비스 생성 실패 시 시작 전의 프로젝트·에셋·엔진 리소스 루트와 자동 탐색 정책을 복원한다. 호스트가 미리 생성한 Reflection·로캘·설정은 남겨 두고 성공한 Runtime은 종전대로 종료 시 정리한다.
+- Editor는 허브부터 메인 창까지 SDL 비디오 참조를 유지하고 시작 실패와 취소 경로에서 정리한다. Client는 시작용 서비스의 생성 주체를 기록하고 반복 해제 시 프로젝트 상태를 초기화한다. 정상 종료 시 작업 스레드 종료까지 리졸버와 Pak 마운트를 유지한다.
+- [Runtime 코드 지도](../Technical/Core/RuntimeCodeMap.md)를 갱신했다. `VirtualPathCheck`에 복원·확정 검사를 추가하고 `ClientStartupCheck`에 Runtime 생성 전 프로젝트 재시도와 기존 서비스 보존 검사를 추가했다. 소스와 CMake 연결을 정적으로 대조했다. 빌드·테스트, 실제 Renderer 실패와 Editor 허브 취소, 패키지 종료는 실행 확인 전이다.
+
+### [2026-12-12] 시스템 등록 순서와 Reflection 코덱 등록 분리
+
+- [Runtime 코드 지도](../Technical/Core/RuntimeCodeMap.md)에 Editor·Client·Common 등록 경로를 구분했다. 호스트별 순서와 Light·Network 조건을 보존하고 공통 구간을 묶었다. `SystemManager::Free`는 `ClearSystems`를 호출해 해제 후 실행 목록과 타입별 색인을 비운다.
+- [Reflection 등록 안내](../Technical/Core/EngineReflectionIntegration.md)에 씬 참조와 충돌체 코덱 등록 함수, 소유권, 실패 정리 순서를 기록했다.
+- 네이티브에서 Light를 포함한 Editor 26개, Client 25개, Common 27개의 등록 타입과 순서를 변경 전 소스와 대조했다. `RuntimeSystemManifestCheck`를 추가하고 `ActionTimelinePlaybackCheck`와 `SceneReflectionCheck`를 보강했다. 이번 빌드·테스트와 호스트 기동·종료, Emscripten 구성은 확인 전이다.
+
+### [2026-12-12] ARCH-02 게임 리소스 타입 확인과 핸들 수명
+
+- GameModule 점프 효과와 타임라인 복합 효과는 `ResourceHandle<CompositeEffect>`로 접근할 수 있을 때만 엔티티를 만든다. 타임라인 사전 준비 중 에셋을 읽는 동안 핸들을 유지한다.
+- 그래프와 타임라인의 오디오 조회에 타입 핸들을 적용하고 그래프 효과 핸들은 컴포넌트로 이동한다. 기존 로더 선택과 공개 함수 시그니처는 유지했다. [게임 API 사용 지도](../Technical/Core/GameApiCodeMap.md)에 키 조회, 파일 로드, 타입별 생성과 수명 조건을 기록했다.
+- `ActionTimelinePlaybackCheck`에 잘못된 타입과 정상 효과를 한 프레임에 재생하는 검사를 추가했다. 소스와 검사 등록을 정적으로 대조했다. 이번 빌드·테스트, 실제 오디오와 효과 재생은 확인 전이다.
+
+### [2026-12-12] ARCH-02 게임 모듈에서 엔티티 컴포넌트 접근
+
+- `Entity.cpp`에 있던 `AddComponent<T>`와 `GetComponent<T>` 정의를 공개 `Entity.inl`로 옮겨 `Scene.h` 끝에서 포함한다. 기존 선언과 씬의 컴포넌트 저장소를 유지했다.
+- GameModule의 점프 효과와 도전 HUD 생성에 엔티티 API를 적용했다. 시스템 순회와 씬별 상태 접근은 레지스트리에 남겼다. [게임 API 사용 지도](../Technical/Core/GameApiCodeMap.md)에 생성·조회·삭제 예제와 사용 조건을 기록했다.
+- `SceneArchiveCheck`에 컴포넌트 참조와 삭제 후 수명 검사를 추가하고 SDK 검사에 소비자 전용 타입을 추가했다. 소스의 생성 순서와 CMake 연결을 대조했다. 빌드·테스트, 독립 SDK 링크, PIE에서 효과와 HUD 동작은 확인 전이다.
+
+### [2026-12-12] ARCH-02 게임 API 진입점과 네이티브 스크립트 공개 헤더
+
+- [게임 API 사용 지도](../Technical/Core/GameApiCodeMap.md)에 트리거 콜백 작성, 모듈 등록과 해제, 엔진의 실행 조건을 구분했다. 기존 함수, 객체 배치, 바인딩 우선순위를 유지했다.
+- `ScriptableEntity.h`의 공통 헤더 의존을 DLL 선언과 EnTT 엔티티 헤더로 좁혔다. 컴포넌트와 Lua·C# 구현에서 쓰는 표준 헤더를 명시했다.
+- `NativeScriptApiCheck`를 CTest에 추가하고 SDK에서 공개 헤더 3개를 각각 검사하도록 연결했다. 소스와 타깃 설정을 대조했다. 이번 빌드·테스트, SDK 컴파일, 실제 트리거 및 모듈 언로드는 확인 전이다. 직전 Render 패스 실행 변경도 별도 통과 보고 전이다.
+
+### [2026-12-12] Render 패스 실행과 카메라별 정렬 분리
+
+- 사용자가 앞선 Render 임시 텍스처 할당 실패 처리 변경의 빌드·테스트 통과를 보고했다. 개별 검사 목록과 GPU 실환경 결과는 별도로 확인하지 않았다.
+- `Renderer::Render`에서 뷰 작업 수집, 실행 조건, 패스 정렬, 그림자와 색상 그리기를 분리했다. Editor 기본 타깃의 생성 순서와 조명 슬롯을 분리하고 Client 제출 시 중복 조회를 줄였다. 프로필의 논리 텍스처와 실제 타깃 이름 연결을 별도 함수로 옮겼다.
+- [렌더 코드 지도](../Technical/Core/RenderCodeMap.md)에 패스 추적 순서를 기록하고 `MeshInstancingCheck`에 카메라 이동과 거리 동률, 스프라이트 순서 검사를 추가했다. 기존 그리기 본문과 타깃 설정을 정적으로 대조했다. 이번 변경의 빌드·테스트와 Scene View·Game View·Client 화면 비교는 확인 전이다.
+
+### [2026-12-12] Render 임시 텍스처 할당 실패 처리
+
+- 사용자가 앞선 Render 1차 개편의 빌드·테스트 통과를 보고했다. 개별 실행 목록과 실환경 화면 결과는 미확인이다.
+- 그래프 컴파일 시 계산한 할당 계획을 보관하고 프레임마다 재사용한다. 리사이즈 중 그래프 재구성 실패를 반환한다. 텍스처 생성 실패 시 이번 예약만 취소하고 부분 매핑을 숨긴다. 기존 이름 기반 타깃과 배리어 실행은 유지한다.
+- 뷰별 실패를 로그와 Render Graph Viewer에 표시한다. 배리어 수는 RHI가 성공으로 반환한 배치만 집계하고 요청이 없는 프레임에는 0으로 갱신한다.
+- [렌더 코드 지도](../Technical/Core/RenderCodeMap.md)에 실제 바인딩과 풀의 차이를 기록했다. `RenderGraphCheck`에 생성 실패·재시도·회수와 크기 변경 검사를 추가했다. 정적 검토까지 진행했으며 이번 빌드·테스트, 실제 GPU 할당 실패, 뷰어와 메모리 실측은 확인 전이다.
+
+### [2026-12-12] Render 프로필 해상도와 렌더 그래프 자원 수명 정리
+
+- 사용자가 앞선 Runtime·Scene 직렬화 개편의 빌드·테스트 통과를 보고했다. 개별 검사와 실제 호스트 시작·종료 결과는 별도로 확인하지 않았다.
+- `RenderPipelineProfile::ResolveSceneSize`가 장면 크기를 결정한다. `DeferredProfilePasses`와 Client의 중복 해상도 저장을 제거했다. 기존 조회 함수와 프로필 형식은 유지했으며 클래스 배치가 바뀌어 사용하는 바이너리를 함께 다시 빌드해야 한다.
+- 패스 이름·ID 조회와 제거 시 검색을 통일했다. `RenderGraph::Compile`은 텍스처와 버퍼별로 상태, 직전 쓰기, 첫 사용·마지막 사용을 한 레코드에 보관한다.
+- [렌더 패스와 GPU 자원 코드 지도](../Technical/Core/RenderCodeMap.md)에 초기화·제출·해제 경계와 검증 범위를 기록했다. `RenderGraphCheck`와 `RenderPipelineProfileCheck`를 보강했다. 이번 변경은 정적 검토까지 진행했고 실제 화면과 GPU 메모리 사용량은 미확인이다.
+
+### [2026-12-12] Runtime 수명과 Scene·Prefab 직렬화 책임 분리
+
+- 사용자가 앞선 씬 파일 입출력·영속 엔티티 이관 개편의 빌드와 테스트 통과를 보고했다. 개별 실행 항목은 미확인이다.
+- [Runtime 코드 지도](../Technical/Core/RuntimeCodeMap.md)에 경로 등록과 종료 순서를 반영했다. 초기화 실패와 정상 종료는 기존과 같이 `Free`를 공유한다.
+- [씬 저장·복원 구조](../Technical/Core/ScenePersistence.md)에 공통 저장 준비와 헤더 읽기, 씬 계층 연결 및 내비게이션 복원 경계를 기록했다. ID 중복 검사와 씬 계층 연결에 기존 핸들 표를 재사용한다. 파일 버전과 공개 API는 유지했다.
+- `SceneArchiveCheck`에 잘못된 부모·자식 관계 3건과 지원하지 않는 프리팹 버전 거부 검사를 추가했다. 이번 변경은 정적 검토까지 진행했다. 실제 Editor·Client의 시작·종료와 초기화 실패 경로는 실행 확인 전이다.
+
+### [2026-12-12] Scene 파일 입출력과 영속 엔티티 이관 분리
+
+- 사용자가 앞선 리소스 해제·캐시 변경의 빌드와 테스트 통과를 보고했다. 개별 실행 목록은 미확인이다.
+- [씬 저장·복원 구조](../Technical/Core/ScenePersistence.md)에 동기·비동기·추가 로드의 파일 탐색과 Editor의 지형·내비게이션 저장 순서를 기록했다. [씬 코드 지도](../Technical/Core/SceneEntityCodeMap.md)에 영속 엔티티의 프리팹 복제와 제한된 대체 복사를 구분했다. [Runtime 지도](../Technical/Core/RuntimeCodeMap.md)에 호스트별 등록 및 종료 순서를 보강했다.
+- `SceneArchiveCheck`의 잘못된 문서 기록과 로드가 같은 절대 경로를 사용하도록 정리하고 세 로드 경로를 검사한다. `SceneStreamingCheck`는 이관 값 검사의 실패를 반환한다. `EditorHistoryCheck`는 교체 전 문서의 변경 취소 거부와 상태 보존을 검사한다. 이번 변경은 정적 검토까지 진행했다. 후속 JSON 저장 실패 시 앞서 기록한 외부 파일은 여전히 롤백하지 않는다.
+
+### [2026-12-12] ARCH-03 등록 실패 시 해제와 캐시 재참조
+
+- 사용자가 직전 Editor Unity 빌드 오류 수정까지 빌드·테스트 통과를 보고했다. 개별 실행 항목은 미확인이다.
+- 아카이브 복원, 준비된 리소스의 GPU 업로드, 슬롯 할당 실패 시 `DestroyUnregisteredResource`로 정리해 `Free()` 중 재등록과 재삭제를 차단한다. 캐시 수거 정책과 호출 시점은 유지했다.
+- [리소스 수명 지도](../Technical/Core/ResourceLifetimeCodeMap.md)에 실패 경로와 검사 기준을 추가했다. `ResourceHandleCheck`에 JSON·BEVE 복원 거부, 업로드 실패 후 재등록 거부, 수거 중 재참조와 스트림 슬롯 보호 검사를 추가했다. 이번 변경은 정적 검토까지 진행했다. 슬롯 한도 소진은 재현하지 않았다.
+
+### [2026-12-12] Editor Unity 빌드의 불완전 타입 오류와 가중치 경고
+
+- C2027·C2338·C4150의 인스턴스화 경로인 `Application` 생성자를 `JsonArchive` 정의가 보이는 구현 파일로 옮겼다. `PIEManager`는 이미 같은 구조다.
+- `AnimatorGraphPanel`에서 `BlendTree2D::Evaluate`의 반환값을 확인해 C4834를 처리했다. 실패 시 가중치는 0으로 두고 샘플 편집을 유지한다. 정적 검토까지 진행했으며 Editor 재빌드는 확인 전이다.
+
+### [2026-12-12] ARCH-03 리소스 로더 등록과 저장 경로 정리
+
+- 사용자 빌드에서 `ReflectionInspectorCheck`가 `GetResourceFieldThumbnail`을 링크하지 못했다. 공통 판정을 `ResourceFieldThumbnail.cpp`로 분리해 검사 소스 목록에 추가했다. Editor는 소스 자동 수집을 사용하며 검사 전용 썸네일 요청 기록은 유지했다. 재빌드 결과는 확인 전이다.
+- Editor 빌드에서 `ResourcePicker.h`의 전방 선언 대상 캐스트가 C2680을 일으켰다. `GetResourceFieldThumbnail`을 `ResourcePicker.cpp`로 옮겨 MaterialInterface·Model·Mesh 정의를 직접 포함했다. 헤더에 남은 캐스트는 Texture·Sprite 정의를 직접 포함한다. 재빌드 결과는 확인 전이다.
+- 사용자 빌드에서 `ResourceHandleCheck`의 최대 깊이 검사에 C4003이 발생했다. `(std::numeric_limits<std::size_t>::max)()`로 함수 이름을 감싸 매크로 확장을 차단했다. 재빌드 결과는 확인 전이다.
+- 구체 타입 등록을 `ResourceLoaders.cpp`로 옮겼다. 팩과 확장자에 따른 읽기 형식 선택은 `ResolveResourceArchiveFormat`, JSON·BEVE 저장 검사는 `SaveResourceArchive`에서 담당한다.
+- [읽기·저장 순서](../Technical/Core/RuntimeHeaderDependencies.md#loadresource에서-읽기-실패를-추적하는-순서)와 [수명 지도](../Technical/Core/ResourceLifetimeCodeMap.md)를 연결했다. Runtime 시작 루트와 전환된 프로젝트 루트가 다를 수 있어 파일 키 기준은 유지했다.
+- `ResourceHandleCheck`에 혼합 대소문자 BEVE와 JSON의 핸들 구분 및 재사용 검사를 추가했다. 정적 검토만 진행했다. 직전 아카이브 읽기 분리부터 빌드·테스트 결과는 확인 전이다.
+
+### [2026-12-12] ARCH-03 ResourceManager 아카이브 읽기 분리
+
+- 사용자가 구체 리소스 목록을 분리한 단계의 빌드·테스트 통과를 보고했다. 개별 실행 항목은 미확인이다.
+- 공개 템플릿은 타입별 생성과 캐시 조회를 담당하고, 구현 파일의 `TryLoadArchive`가 팩·확장자 판정, 읽기 컨텍스트, 복원 및 등록을 담당한다. 직접 소비하는 코드로 JSON·BEVE·Pak 헤더를 이동했다.
+- [호출 순서와 검증 기준](../Technical/Core/RuntimeHeaderDependencies.md#loadresource에서-읽기-실패를-추적하는-순서)에 실패와 원본 생성의 구분을 기록했다. `CheckResourceArchiveContext`에 누락 파일, 재시도 및 캐시 검사를 추가했다. 이번 변경은 정적 검토까지 진행했고 빌드·CTest·SDK 소비자 결과는 확인 전이다.
+
+### [2026-12-12] ARCH-03 ResourceManager 공개 헤더와 구체 리소스 목록 분리
+
+- 사용자가 직전 RHIResource 정리 및 SDK 검사 확대 단계 후 빌드·테스트 통과를 보고했다. 개별 실행 항목과 구성은 미확인이다.
+- 매니저 공개 헤더에서 `Resources.h`를 제거하고 기본 리소스와 템플릿에 필요한 정의를 직접 포함했다. Editor PCH 및 리소스별 인스펙터 등록 경로에는 목록을 명시했다. 메시, 인스펙터, 관련 검사에서 직접 사용하는 타입을 확인했다.
+- [include 기준과 회귀 검사](../Technical/Core/RuntimeHeaderDependencies.md#실행-순서)에 외부 소비자 수정 방법과 검증 대상을 기록했다. 정적 그래프와 변경 차이를 대조했고 이번 빌드·CTest·SDK 실행 결과는 확인 전이다.
+
+### [2026-12-12] ARCH-03 리소스 독립 컴파일 검사 확대
+
+- 사용자가 앞선 리소스 헤더 오류 수정 후 빌드·테스트 통과를 보고했다. 개별 검사 및 구성은 확인하지 않았다.
+- RHIResource의 `Structs.h` 의존을 제거하고 입력 레이아웃과 픽셀 영역의 사용처에서 필요한 정의를 직접 포함했다. RHIPipeline의 타입 이름과 Bone·Animation의 GLM 의존을 명시했다.
+- [SDK 검사 및 실행 절차](../Technical/Core/RuntimeHeaderDependencies.md#실행-순서)에 독립 컴파일 대상 7개를 추가했다. 정적 include 경로를 대조했다. 이번 변경의 빌드·테스트는 확인 전이다.
+
+### [2026-12-12] ARCH-03 리소스 공개 헤더 빌드 오류 수정
+
+- 사용자 빌드에서 `Skeleton.h`, `Model.h`, `MaterialInstance.h`, `Sprite.h` 선언 오류가 발생했다. SDK 예제의 `ResourceManager.h → Resources.h` 포함 순서를 대조해 네 헤더가 공통 헤더의 표준 타입과 `using` 선언을 먼저 받던 의존을 확인했다.
+- 각 헤더에 필요한 표준 헤더와 타입 한정을 추가했다. 같은 경로의 `SpriteAnimation.h`와 `ResourceManager.h`·인라인 템플릿도 점검하고 직접 의존을 명시했다. SDK 예제는 `ResourceManager.h`를 첫 include로 유지한다. 수정 후 빌드·테스트는 실행 확인 전이다.
+
+### [2026-12-12] ARCH-03 렌더 명령과 셰이더 반사 헤더 의존 정리
+
+- `RenderCommands.h`와 `ShaderReflection.h`가 직접 사용하는 타입의 헤더를 포함하도록 변경했다. 정적 그래프에서 `Renderer.h`와 `RHI.h`도 `Engine_Includes.h`를 끌어오지 않는다.
+- 공개 타입의 네임스페이스와 레이아웃을 유지하고 기존에 공통 헤더에서 얻던 타입 이름을 명시했다. 변경 전후 렌더 명령과 SPIR-V 반사 구현을 정적으로 대조했으며, SDK 소비자에 두 헤더의 독립 컴파일 단위를 추가했다.
+- [검증 명령과 기준](../Technical/Core/RuntimeHeaderDependencies.md#arch-03-공개-헤더와-unity-의존-검사)에 인스턴싱, 재질 플래그, 셰이더 그래프, 텍스처 검사를 연결했다. 이번 빌드·CTest·SDK 소비자 결과는 실행 확인 전이다.
+- 기존 Ninja Debug 구성에서 대상 CTest 아홉 항목의 등록, 워크트리의 LLVM·Clang 패키지 파일과 SDK가 참조하는 라이브러리 경로를 확인했다. 기록된 실행 파일과 CTest 로그는 이번 헤더 변경보다 앞선다. 검증 문서에 기존 Ninja 재검증과 별도 비-Unity 검증의 명령을 보완했다.
+
+### [2026-12-12] ARCH-03 Renderer의 구체 RHI 헤더 의존 분리
+
+- 사용자가 앞선 Unity 옵션 및 SDK 검사 변경 후 빌드와 테스트 통과를 보고했다. 보고의 개별 검사와 빌드 구성은 확인하지 않았다.
+- `Renderer.h`에서 `RHIs.h` 대신 공통 `RHI.h`를 포함했다. Editor 시작 코드는 실제로 만드는 SDL GPU와 DirectX 12 설정의 헤더를 직접 포함한다. ImGui는 공통 RHI와 실제 텍스처 처리의 백엔드 의존을 각각 명시했다.
+- 정적 include 그래프의 `Renderer.h`와 Editor PCH 경로에서 구체 RHI 구현 헤더가 빠진 것을 확인했다. SDK 소비자에 `Renderer.h` 단독 컴파일을 추가했다. [검증 명령과 기준](../Technical/Core/RuntimeHeaderDependencies.md#arch-03-공개-헤더와-unity-의존-검사)의 새 빌드·CTest·SDK 소비자 결과는 확인 전이다.
+
+### [2026-12-12] ARCH-03 공개 헤더와 Unity 의존 검사
+
+- 사용자가 `RendererDesc`·`ESystemPhase` 분리 후 빌드와 테스트 통과를 보고했다. 개별 CTest와 SDK 소비자 빌드 결과는 별도로 확인하지 않았다.
+- Engine·Editor가 기존 `CMAKE_UNITY_BUILD` 옵션을 따르도록 타깃의 강제 `ON`을 제거했다. SDK 소비자에서는 Unity와 PCH를 끄고 `Runtime.h`, `RendererDesc.h`, `SystemPhase.h`를 각자 첫 include로 컴파일한다.
+- [실행 명령과 판정 기준](../Technical/Core/RuntimeHeaderDependencies.md#arch-03-공개-헤더와-unity-의존-검사)을 추가했다. 변경 이후 비-Unity 빌드, CTest 세 항목, SDK 소비자 빌드 및 Engine·Editor 전체의 PCH 없는 빌드는 실행 확인 전이다.
+
+### [2026-12-12] Runtime 실행 경로 코드 지도
+
+- [Runtime 코드 지도](../Technical/Core/RuntimeCodeMap.md)에 Editor·PIE·Client의 프레임 분기와 Runtime의 초기화·종료·실패 정리 순서를 기록했다. 기술 색인과 아키텍처 개요에서 연결했다.
+- [Scene·Entity·System 코드 지도](../Technical/Core/SceneEntityCodeMap.md)를 이어서 작성했다. 씬 참조 소유권, EnTT 핸들과 영속 ID, 시스템 실행 조건, 엔티티 삭제의 Editor·Engine 경계를 정리했다.
+- [씬 저장·복원 구조](../Technical/Core/ScenePersistence.md)에 Editor 저장·열기, 후보 씬의 ID 및 참조 복원 순서, JSON 게시와 보조 파일의 실패 경계를 추가했다.
+- [씬 리소스 참조 코드 지도](../Technical/Core/SceneResourceReferenceCodeMap.md)에 메시 핸들과 그래프 경로의 저장 형식, ID 해석, 사전 로드와 최종 바인딩을 기록했다.
+- 같은 지도에 옛 URI 재사용, `AssetKey`·`AssetPath` 불일치, 캐시 상태별 분기와 기존 검사 범위를 대조했다. 타입이 같은 두 메시의 최종 핸들을 비교하는 최소 회귀 검사 조건을 기록했다.
+- `SceneArchiveCheck`에 `CheckMeshHandlePrefersMatchingAssetId`를 추가했다. 빈 캐시와 옛 URI의 교체 메시를 미리 로드한 경우를 검사한다. 현재 로더의 키 우선 처리로 실패가 예상되며 빌드·CTest는 사용자 실행 전이다.
+- 사용자 빌드에서 보고한 C2679·C2440에 맞춰 새 검사의 버텍스·인덱스 배열을 `MeshCreateDesc`의 `void*` 인터페이스와 일치시켰다. 변경 후 빌드는 확인 전이다.
+- 같은 워크트리의 `ResourceHandleCheck`에서 Windows SDK의 `near` 매크로 충돌을 제거했다. `Pending` 해시·실패 검사는 정상 경로 검사 뒤로 옮겨 보호된 `MarkResident()` 호출 없이 실행하도록 했다. 변경 후 빌드는 확인 전이다.
+- 사용자 실행에서 번들 경로 검사, 메시 AssetId 검사, `VirtualPathCheck` 폰트 존재 검사 실패가 보고됐다. 번들 검사는 문서 폴더의 같은 깊이 이름 변경과 깊이 변경을 구분한다. 메시 해석은 ID가 일치한 힌트만 조회에 쓰도록 수정했다. 워크트리에 Git 제외 대상인 Font Awesome 파일과 `RaytracingScene.bamscene.json`을 복사하고 SHA-256을 대조했다. 변경 후 빌드·CTest는 확인 전이다.
+- 사용자 실행에서 번들 복사 검사가 `save fixture mesh`에서 중단됐다. 테스트 임시 마운트를 쓰기 가능으로 등록해 메시·모델 파일을 준비하고 기존 번들 저장 보호 검사까지 진행할 수 있게 했다. 재실행은 확인 전이다.
+- 사용자가 환경 갱신 구조 변경 전 테스트 전체 통과를 보고했다. `Runtime::Update`가 호출하던 날씨·지면 젖음·표면 젖음 순서를 `SceneEnvironment.cpp`의 `UpdateSceneWeatherAndWetness`로 묶었다. 일시정지·`Presentation` 조건, 배율이 적용된 `dt`, 시스템 갱신 앞의 호출 순서를 정적으로 대조했다. 변경 후 빌드·CTest·Editor 및 Client 실행은 확인 전이다.
+- 사용자가 환경 갱신 변경 후 테스트 전체 통과를 보고했다. [Runtime 코드 지도](../Technical/Core/RuntimeCodeMap.md)에 초기화·종료의 실제 순서, 실패 정리, Editor·Client의 Runtime 생성 전 싱글톤 수명 경계를 추가했다. 이번 조사에서는 Runtime 코드를 추가로 변경하지 않았다.
+- Runtime 생성 전 조기 종료의 Editor 허브 취소, Client 초기화 중단, 정상 종료 대조 절차와 디버거 판정 기준을 Runtime 지도에 추가했다. Client의 `Free`가 Host와 멤버 소멸자에서 두 번 호출될 수 있음을 소스로 확인했다. 디버거 실행 결과는 확인 전이다.
+- Editor 로캘·로거 초기화 실패는 `Application::Free`에 도달하지 않는 직접 반환임을 확인했다. Runtime 생성 중 실패와 Client 이중 정리까지 대조하여 Host가 준비한 싱글톤의 정리 조건을 Runtime 지도에 정리했다. 이 단계는 소스 대조이며 실행 검증은 확인 전이다.
+- Editor의 `Application::Initialize` 스코프에서 시작용 로캘을 정리하고, Client의 `Free`에서 시작용 설정 싱글톤을 정리하도록 했다. 정상 Runtime 종료 순서는 유지했다. 변경 후 빌드·CTest·허브 취소·Client 조기 종료는 확인 전이다.
+- `ARCH-01`의 첫 조사로 [Runtime 공개 헤더 의존성](../Technical/Core/RuntimeHeaderDependencies.md)에 직접 소비자, 필요한 공개 정의, PCH·Unity 경계와 첫 include 정리 후보를 추가했다. 사용자 조기 종료 확인은 실행 범위가 확인될 때까지 잠정 결과로 둔다.
+- 리소스 핸들 Archive 어댑터의 `Runtime.h` include를 제거하고 `PakArchive.h`, `PlatformPath.h`, `Unicode.h`를 직접 포함했다. 소비자 8곳의 기존 선언 공급 경로를 정적으로 대조했다. 변경 후 Editor·Client 빌드와 CTest는 확인 전이다.
+- `Texture.cpp`와 `RenderTarget.cpp`에서 사용하지 않는 `Runtime.h` include를 제거했다. `Renderer`와 `PlatformPath`의 필요한 직접 참조를 정적으로 대조했다. 변경 후 빌드·CTest는 확인 전이다.
+- `ResourceManager`의 Runtime 역참조를 조사했다. Editor 전환 후 시작 루트와 활성 루트가 다르고 Runtime 없는 실행에서는 작업 디렉터리를 사용한다. `PlatformPath`로 일괄 교체하면 가상 URI 밖 파일 키가 바뀌므로 현재 구현은 유지하고 회귀 검사 조건을 문서에 기록했다.
+- `ResourceHandleCheck`에 `CheckResourceFileKeyWithoutRuntime`을 추가했다. 프로젝트 루트와 작업 디렉터리가 다를 때 가상 URI 밖의 메시 키가 작업 디렉터리 기준이며 파일 로드·키 조회·경로 조회가 같은 핸들을 돌려주는지 검사한다. 빌드·CTest는 확인 전이다.
+- Editor 프로젝트 전환에서 이전 프로젝트 리소스 해제와 활성 루트 재바인딩의 순서를 확인했다. URI 밖 파일의 캐시 슬롯이 남으면 활성 루트 기준 상대 키로 변경하는 것만으로는 A·B의 같은 이름을 구분할 수 없어, 코드 변경 없이 대조 사례와 키 정책 후보를 문서에 기록했다.
+- `CheckResourceFileKeyWithoutRuntime`에 A → B → A 루트 전환을 추가했다. Runtime 없이 두 메시의 키·핸들·실제 경로·인덱스 수를 대조하며, 프로젝트 리소스 정리 뒤 비마운트 메시의 핸들이 구별되는지 검사한다. 빌드·CTest와 Editor 실환경 전환은 확인 전이다.
+- Runtime 서비스 포인터 타입을 전방 선언하고 구현 파일에서 서비스 헤더를 직접 포함했다. Client 공개 헤더의 Runtime 의존을 구현 파일로 옮기고, Editor PCH의 기존 include 도달 범위를 유지했다. 정적 그래프에서 Runtime 공개 헤더의 전이 도달 파일은 142개에서 80개로 줄었다. 빌드·CTest는 확인 전이다.
+- 사용자가 서비스 헤더 정리 후 빌드·테스트 통과를 보고했다. 이어 `RendererDesc`·`ERHIType`과 `ESystemPhase`를 각각 작은 공개 헤더로 옮겼다. 기존 타입 정의를 대조했고, `Runtime.h`에서 도달하는 프로젝트 헤더가 80개에서 10개로 줄었다. SDK 소비자 검사에 `Runtime.h` 첫 include와 컴파일 시간 판정을 추가했다. 이번 변경 후 빌드·CTest·SDK 소비자 빌드는 확인 전이다.
+- 워크트리의 `72e67f12` 기준 소스를 정적으로 대조했다. 빌드·CTest·실환경 실행은 수행하지 않았다.
+
 ### [2026-12-09] 모델 Foliage와 외부 에셋 묶음 기반 진행 중
 
 - **범위·상태:** [ModelAndFoliageMeshPlan.md](ModelAndFoliageMeshPlan.md). M1·M2 코드를 작성했지만 완료 판정 전이다. M3는 검토 단계다.

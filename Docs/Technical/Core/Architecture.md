@@ -19,6 +19,8 @@ GameModule ─┘
 
 ## 실행 진입점과 생명주기
 
+호스트별 프레임 분기와 종료 계약은 [Runtime 코드 지도](RuntimeCodeMap.md)를 참고하세요.
+
 ### Editor
 
 `Editor/Source/Application/Private/Main.cpp`는 `Application`을 생성하고 `Run()`을 호출합니다. `Application::Initialize()`는 로그·창·Runtime/RHI·기본 리소스·ImGui·로캘·시스템을 초기화하고, 게임 모듈과 마지막 작업 씬을 복원합니다. Windows Editor의 현재 Runtime 설정은 DirectX 12를 사용합니다.

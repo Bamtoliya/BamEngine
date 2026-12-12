@@ -1,7 +1,7 @@
 # 리소스 편집기 비동기 열기 계획
 
 - 작성일 2026-11-19
-- 상태 · 설계 초안. 현재 호출 경로를 정적으로 확인했다. 구현과 성능 측정은 이후 단계에서 진행한다.
+- 2026-12-12 현재 공용 열기 경로는 비동기 요청과 동기 대체 경로를 지원한다. 아래 초기 조사와 계획의 전체 완료 여부 및 성능은 별도 확인이 필요하다.
 - 2026-11-20: 공용 진입점의 `SetTargetResource()` 호출 시간과 모델 편집기의 리소스 로드·프리뷰 생성·전체 시간을 로그로 추가했다. 공용 로그는 성공 여부를 뜻하지 않으며 패널 내부의 직접 열기는 측정하지 않는다. 모델 로그에는 실패한 열기가 포함되지 않고, 로드 시간에는 의존 에셋과 GPU 작업이 함께 포함된다. 이는 기준 측정의 일부일 뿐이며 창 우선 표시, 비동기 로딩과 진행 UI는 아직 구현하지 않았다. 실제 측정은 사용자 실행이 필요하다.
 
 ## 1. 목표와 적용 범위
@@ -12,7 +12,7 @@
 
 ## 2. 현재 경로와 재사용할 부분
 
-- `ImGuiManager::RequestOpenResourceEditor()`는 경로를 예약한다. `Draw()` 후반의 `OpenPendingResourceEditor()`가 예약을 꺼내고 `SetTargetResource()`를 동기로 호출한다. 예약을 위한 단일 경로 슬롯은 프레임 안에서 여러 요청을 수집하면 앞선 요청을 덮어쓸 수 있다. 같은 문서나 이미 보유한 탭을 포커스하는 경로와 미저장 확인은 기존 구현을 활용한다. [ImGuiManager.cpp](../Editor/Source/ImGui/Private/ImGuiManager.cpp)
+- [리소스 편집기 열기](../../../Editor/Source/ImGui/Private/ImGuiManagerResourceEditors.cpp)의 `RequestOpenResourceEditor`는 파일 경로와 지원 여부를 확인하고 경로 하나를 예약한다. 한 프레임에 여러 요청이 들어오면 마지막으로 수락한 경로가 남는다. `OpenPendingResourceEditor`는 패널 변경을 반영한 뒤 대상 편집기를 다시 찾는다. 기존 탭 포커스와 미저장 확인을 처리하고, [AsyncResourceOpenService](../../../Editor/Source/ImGui/ResourceEditor/Public/AsyncResourceOpenService.h)가 요청을 받지 않으면 `SetTargetResource`를 동기로 호출한다.
 - 모델 편집기의 `SetTargetResource()`는 `ResourceManager::LoadFile()` 후 `SetupPreviewModel()`에서 프리뷰 씬에 모델을 배치한다. 모델 파일을 읽는 동안 리소스 핸들 역직렬화가 의존 에셋의 `LoadFile()`까지 호출할 수 있고, 메시 로드는 RHI 버퍼 생성에 이른다. `LoadFile()`이나 `SetTargetResource()` 전체를 작업 스레드에 넘기려면 이 호출들과 수명을 함께 다뤄야 한다. [ModelEditor.cpp](../Editor/Source/ImGui/ResourceEditor/Private/ModelEditor.cpp) · [ResourceHandleArchiveAdapter.h](../Engine/Source/Resource/Public/ResourceHandleArchiveAdapter.h) · [Mesh.cpp](../Engine/Source/Render/Mesh/Private/Mesh.cpp)
 - 모델 임포트 프리뷰에서 백그라운드 준비, 완료 확인, 메시·머티리얼 단위의 메인 스레드 작업, 로딩바 배치를 참고한다. `AssetManager`는 준비가 완료된 작업만 수거하고, `AssetCache`는 썸네일 업로드 수를 프레임당 제한한다. `BamAssetWorker`의 모델 변환은 원본 임포트용이다. 패널 열기는 저장된 에셋의 디코딩 비용과 격리 필요성을 측정한 뒤 워커 프로세스 재사용 여부를 판단한다. 단, 임포트 모달은 준비 스레드를 `detach`하고 취소 표시로 결과만 버리므로 진행 중인 파싱을 중단하거나 종료 전에 회수하지 못한다. 이 수명 방식은 따르지 않고 4절의 서비스 소유·종료 순서 규칙을 적용한다. [ModelImportModal.cpp](../Editor/Source/AssetManager/Importer/Private/ModelImportModal.cpp) · [AssetManager.cpp](../Editor/Source/AssetManager/Private/AssetManager.cpp) · [AssetCache.cpp](../Editor/Source/AssetManager/AssetCache/Private/AssetCache.cpp) · [에셋 워커 계획](OutOfProcessAssetPipelinePlan.md)
 

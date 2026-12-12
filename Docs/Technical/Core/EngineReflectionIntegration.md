@@ -18,6 +18,25 @@ Engine::ReflectionRegistry는 엔진 타입 정보와 ECS 컴포넌트 작업의
 기존 EntityComponentRegistry와 별도의 정적 GetEntityComponentRegistry 함수는 제거했다.
 GameObject의 클래스형 ComponentRegistry는 별도로 유지한다.
 
+## 저장 타입의 코덱 등록을 확인할 때
+
+[ReflectionRegistry::Initialize](../../../Engine/Source/Core/Reflection/Private/ReflectionRegistry.cpp)에서 아래 순서로 확인한다.
+
+1. 생성된 프로퍼티 목록을 순회하면서 소유 타입과 값 타입에 필요한 리소스 핸들 코덱을 등록한다. 결과는 `registeredHandles`에 보관한다.
+2. 생성 타입과 컴포넌트 작업을 등록한 뒤 앞서 보관한 결과를 확인한다. 이어서 Graph 값과 GLM 타입을 등록한다.
+3. [World/Entity의 RegisterEntityReferenceCodecs](../../../Engine/Source/World/Entity/Private/EntityReferenceCodecs.cpp)는 `SceneEntityReference`와 `entt::entity`를 연결한다. 씬과 프리팹의 ID 변환 오류는 여기서 추적한다.
+4. [Physics의 RegisterColliderShapeCodecs](../../../Engine/Source/Physics/Private/ColliderShapeCodecs.cpp)는 3D와 2D 충돌체의 도형을 차례로 연결한다. 저장·복원 콜백은 같은 ReflectionRegistry가 소유한 타입 정보와 코덱을 참조한다.
+
+초기화 실패 시 `Free()`로 정리한다. [SceneReflectionCheck](../../../Engine/examples/SceneReflectionCheck.cpp)는 두 참조 타입과 두 도형 타입의 등록 여부를 확인한다. 실제 씬과 프리팹 복원은 [SceneArchiveCheck](../../../Engine/examples/SceneArchiveCheck.cpp)에서 확인한다.
+
+### 엔티티 ID가 다른 값으로 복원될 때
+
+[SceneArchive.cpp](../../../Engine/Source/World/Scene/Private/SceneArchive.cpp)가 변환표를 만들고 [EntityIdRemapScope](../../../Engine/Source/Core/Reflection/Public/EntityIdRemapContext.h)가 같은 스레드에서 이전 범위를 보존한다. 활성 포인터는 Engine이 보관한다. 호출자는 범위가 끝날 때까지 변환표와 컨텍스트를 유지한다. 기존 DLL 소비자는 새 헤더와 Engine을 함께 사용하도록 다시 빌드한다.
+
+- `entt::entity`는 아카이브에 지정한 변환표를 우선하고 없으면 현재 스레드의 범위를 사용한다. 변환표가 없으면 기존 32비트 핸들 형식을 쓴다. 변환표로 읽을 때 64비트 ID와 구형 32비트 ID를 모두 처리한다.
+- `SceneEntityReference`는 일반 씬에서 영구 ID를 기록한다. 프리팹을 쓸 때는 서브트리 안의 ID를 로컬 ID로 바꾸고 바깥 참조는 0으로 기록한다.
+- `SceneReflectionCheck::CheckEntityRemapScopes`는 검사 실행 파일에서 범위를 설정하고 엔진에 등록된 코덱으로 32비트를 넘는 ID를 쓴다. 중첩 범위, 아카이브 우선순위와 범위 종료 후 복원을 확인한다. `SceneArchiveCheck`는 씬과 프리팹의 실제 참조 복원을 다룬다.
+
 ## 컴포넌트 작업 등록
 
 기존 Core·Rendering·Physics의 추가 정책은 ReflectionRegistry.cpp의 RegisterComponentOperations로 옮겼다.
@@ -30,7 +49,7 @@ ID와 WorldTransform은 내부 작업에는 등록하지만 UserAddable=false로
 
 ReflectionType은 같은 소유자의 Registry에 있는 TypeInfo를 참조한다. 멤버 정보를 복제하지 않는다.
 RigidBody·Collider·Joint의 2D/3D 타입도 리플렉션에 등록되어 Inspector에서 접근한다.
-편집 지원과 저장 지원은 별도다. Collider의 variant, vec2와 raw 엔티티 참조에는 아직 필요한 저장 연결이 없다.
+충돌체는 `ShapeType`과 `ShapeData`를 기록하고 복원 시 유효한 도형만 반영한다. GLM vec2와 entt::entity는 별도 코덱을 사용한다.
 타입이 등록되어도 멤버 값이 자동 직렬화 지원 범위 밖이면 해당 오류를 그대로 전달한다.
 
 ## 이름과 Transform 저장·복원
@@ -115,7 +134,7 @@ JSON과 BEVE는 같은 씬 형식과 리플렉션 처리 경로를 사용한다.
 - 씬 관리는 렌더러 초기화 없이도 실행할 수 있다. 씬을 닫을 때 기존 Light·Collision·Camera 관리자가
   생성되어 있으면 기존 정리 작업을 수행한다.
 
-저장할 수 없는 리소스 핸들·Collider variant·vec2·Joint 엔티티 참조 또는 미등록 컴포넌트를 가진 씬은 저장에 실패한다.
+충돌체 도형의 파라미터가 유효하지 않거나 도형 타입이 등록되지 않으면 쓰기가 실패한다. [SceneArchiveCheck](../../../Engine/examples/SceneArchiveCheck.cpp)는 3D 메시 핸들과 2D 원의 반지름을 저장하고 다시 읽는다.
 지원하지 않는 데이터를 조용히 생략하여 저장 성공으로 처리하지 않는다.
 직렬화 실패에서는 기존 문서와 파일을 유지한다. 파일 기록 중 I/O 실패에 대한 원자적 교체는 아직 제공하지 않는다.
 파일 버전은 현재 1만 읽으며, 타입·필드 이름 변경에 대한 마이그레이션은 아직 없다.
