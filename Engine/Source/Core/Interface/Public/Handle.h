@@ -3,6 +3,7 @@
 #include "Engine_API.h"
 #include "Macro.h"
 #include "Types.h"
+#include <functional>
 
 BEGIN(Engine)
 struct ENGINE_API Handle

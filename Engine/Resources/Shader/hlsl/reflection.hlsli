@@ -5,7 +5,7 @@
 static const float REFLECTION_NOT_TRACED = -1.0f;
 static const float REFLECTION_MISS_DISTANCE = 10000.0f;
 
-// DeferredSceneRenderer.cpp의 ReflectionDenoiseParams (b1, space3). 텍스처는 gBindlessTextures의 번호다.
+// DeferredSceneRaytracing.cpp의 ReflectionDenoiseParams (b1, space3). 텍스처는 gBindlessTextures의 번호다.
 struct ReflectionDenoiseParams
 {
 	float4x4 PrevViewProjection;

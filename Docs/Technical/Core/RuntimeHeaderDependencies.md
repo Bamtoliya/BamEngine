@@ -31,7 +31,7 @@ Engine·Editor·Client·Projects·Tools·Plugins에서 정확히 `#include "Runt
 
 ## 정적 그래프와 한계
 
-2026-12-12 개편 워크트리에서 `Engine/Source`의 C++ 소스·헤더·인라인 파일 711개를 조사했다. 따옴표 include를 같은 디렉터리, 소스 루트, 경로 끝이 일치하는 유일한 파일 순으로 연결했다. 파일 쌍은 한 번만 센다.
+2026-12-12 1차 개편 워크트리에서 `Engine/Source`의 C++ 소스·헤더·인라인 파일 711개를 조사했다. 따옴표 include를 같은 디렉터리, 소스 루트, 경로 끝이 일치하는 유일한 파일 순으로 연결했다. 파일 쌍은 한 번만 센다.
 
 | 정적 지표 | 결과 |
 | --- | --- |
@@ -45,7 +45,16 @@ Engine·Editor·Client·Projects·Tools·Plugins에서 정확히 `#include "Runt
 
 조건부 컴파일을 평가하지 않았고 꺾쇠 include, PCH와 Unity 생성 파일은 집계에서 제외했다. 이 수치로 빌드 시간이나 타깃 간 순환 여부를 판단할 수 없다.
 
-[Engine CMakeLists.txt](../../../Engine/CMakeLists.txt)는 Engine의 기본 PCH로 `Engine_Includes.h`를 사용한다. 별도 OBJECT 타깃 두 개와 Engine 안의 SaveGameMigration.cpp, ColliderShapeCodecs.cpp, EntityReferenceCodecs.cpp는 Unity와 PCH 없이 컴파일하도록 지정했다. [Editor](../../../Editor/CMakeLists.txt)는 Editor_Includes.h를 사용하며 [Client](../../../Client/CMakeLists.txt)는 Unity를 끈다.
+[Engine CMakeLists.txt](../../../Engine/CMakeLists.txt)는 Engine의 기본 PCH로 `Engine_Includes.h`를 사용한다. 별도 OBJECT 타깃 세 개와 Engine 안의 ResourceDiagnostics.cpp, SaveGameMigration.cpp, ColliderShapeCodecs.cpp, EntityReferenceCodecs.cpp는 Unity와 PCH 없이 컴파일하도록 지정했다. [Editor](../../../Editor/CMakeLists.txt)는 Editor_Includes.h를 사용하며 [Client](../../../Client/CMakeLists.txt)는 Unity를 끈다.
+
+### 2차 개편의 빌드 경계
+
+- EngineResourceDependencies는 ResourceDependencySnapshot.cpp를 단독 컴파일해 Engine에 한 번만 연결한다. Handle.h가 사용하는 Types.h 때문에 GLM과 엔진의 GLM 컴파일 정의를 공유한다. 스냅샷을 수집하는 ResourceDiagnostics.cpp는 Engine에서 PCH와 Unity를 끄고 컴파일한다.
+- 독립 SDK에 그래프 노드 헤더 6개와 ResourceDependencySnapshot.h를 추가했다. 새 헤더의 첫 include 검사와 별도로 생성된 리플렉션에서 그래프 노드가 중복 없이 등록되는지 확인한다.
+- 첫 적용 때 엔진 내부 파일 727개와 직접 연결 2,775개를 확인했다. 두 번째 적용 후 같은 방식으로 집계한 결과는 파일 740개, 직접 연결 2,869개다. 해석하지 못한 참조 21건은 제외했다. 두 조사 모두 순환과 Public에서 Private으로 가는 직접 연결은 0건이다.
+- 두 번째 적용에서 노드 헤더 10개, GraphGameplayTarget.h와 기존 호환 헤더 GraphGameplayLibrary.h를 SDK 검사 목록에 추가했다. [ReflectionBuild.cmake](../../../Engine/CMake/ReflectionBuild.cmake)는 FUNCTION 표시가 있는 헤더를 직접 수집한다. 노드를 추가할 때는 해당 기능 헤더에 한 번만 선언하고 GraphReflectionCheck에서 등록과 핀을 확인한다.
+
+- 세 번째 적용 후 파일 745개와 직접 연결 2,921개를 집계했다. 해석하지 못한 참조 21건을 제외하면 순환과 Public → Private 직접 연결은 0건이다. 구현 파일이 늘어 전체 연결 수는 증가했다. DeferredSceneRenderer.cpp의 직접 연결은 39개에서 32개로, ActionTimelineSystem.cpp는 38개에서 36개로 줄었다. 빌드 시간은 측정하지 않았다.
 
 ## 공개 헤더의 의존성 선택
 
@@ -157,7 +166,7 @@ Editor의 `Application`과 `PIEManager`는 `std::unique_ptr<archive::JsonArchive
 
 #### 실행 순서
 
-워크트리 루트에서 x64 개발자 PowerShell로 실행한다. 기존 `out/build/x64-ninja-debug`에는 CTest 아홉 항목이 등록되어 있다. 빠른 재검증에는 이 디렉터리를 사용할 수 있다. 비-Unity 검증은 아래처럼 별도 디렉터리를 구성하고 기존 PCH를 사용해 번역 단위 사이의 의존성을 확인한다.
+워크트리 루트에서 x64 개발자 PowerShell로 실행한다. 다음 명령은 헤더 변경의 영향을 받는 검사 9개를 선별한다. 비-Unity 검증은 아래처럼 별도 디렉터리를 구성하고 기존 PCH를 사용해 번역 단위 사이의 의존성을 확인한다.
 
 ```powershell
 cmake --preset x64-ninja-debug -B out/build/x64-ninja-debug-no-unity -DCMAKE_UNITY_BUILD=OFF
@@ -166,18 +175,24 @@ cmake --build $engineBuild --target Editor Client SceneArchiveCheck ResourceHand
 ctest --test-dir $engineBuild -R '^(SceneArchiveCheck|ResourceHandleCheck|AssetReferenceCheck|RenderGraphCheck|RenderPipelineProfileCheck|MeshInstancingCheck|MaterialFeatureFlagsCheck|ShaderGraphCheck|TextureMipmapCheck)$' --output-on-failure --no-tests=error
 ```
 
-기존 빌드로 빠르게 확인할 때는 구성 명령을 생략하고 `$engineBuild`를 `out/build/x64-ninja-debug`로 지정한다. 이 워크트리의 기존 구성은 Unity가 활성화되어 있다. CTest 출력에서 아홉 항목이 실행되고 모두 통과하는지 확인한다.
+기존 Debug 빌드로 빠르게 확인할 때는 구성 명령을 생략하고 `$engineBuild`를 `out/build/x64-ninja-debug`로 지정한다. 위 필터를 사용하면 9개가 실행돼야 한다. 전체 검증에는 모든 대상을 빌드하고 `-R`을 생략한다.
 
-같은 Engine 빌드를 독립 SDK 소비자에 지정한다. [SceneHeaderCheck.cpp](../../../Engine/examples/SDKConsumerCheck/SceneHeaderCheck.cpp)는 SDK 소비자만 아는 타입으로 `Entity::AddComponent`와 `GetComponent`를 인스턴스화한다. [CMake 검사 목록](../../../Engine/examples/SDKConsumerCheck/CMakeLists.txt)은 공개 헤더 91개를 각각 별도 소스 파일의 첫 헤더로 포함한다. 공통 헤더를 제거한 48개와 후속 빌드에서 확인한 RectTransformComponent.h, ActionTimelineSystem.h 등 6개를 포함한다. Windows x64 MSVC용 SDK에서 Unity와 PCH를 끄고 컴파일하며 CTest에서는 실행 파일 하나를 검사한다.
+같은 Engine 빌드를 독립 SDK 소비자에 지정한다. [SceneHeaderCheck.cpp](../../../Engine/examples/SDKConsumerCheck/SceneHeaderCheck.cpp)는 SDK 소비자만 아는 타입으로 `Entity::AddComponent`와 `GetComponent`를 인스턴스화한다. [CMake 검사 목록](../../../Engine/examples/SDKConsumerCheck/CMakeLists.txt)은 공개 헤더 110개를 각각 별도 소스 파일의 첫 헤더로 포함한다. 공통 헤더를 제거한 48개와 후속 빌드에서 확인한 RectTransformComponent.h, ActionTimelineSystem.h 등 6개를 포함한다. Windows x64 MSVC용 SDK에서 Unity와 PCH를 끄고 컴파일하며 CTest에서는 실행 파일 하나를 검사한다.
 
 ```powershell
 $root = (Get-Location).Path
-cmake -S Engine/examples/SDKConsumerCheck -B out/build/sdk-public-headers -G "Visual Studio 18 2026" -A x64 -DCMAKE_CONFIGURATION_TYPES=Debug "-DBAMENGINE_ROOT=$root" "-DBAMENGINE_BUILD_DIR=$root/$engineBuild"
-cmake --build out/build/sdk-public-headers --config Debug --target SDKConsumerCheck
-ctest --test-dir out/build/sdk-public-headers -C Debug --output-on-failure --no-tests=error
+$config = 'Debug'
+$sdkBuild = 'out/build/sdk-public-headers'
+cmake -S Engine/examples/SDKConsumerCheck -B $sdkBuild -G "Visual Studio 18 2026" -A x64 "-DCMAKE_CONFIGURATION_TYPES=$config" "-DBAMENGINE_ROOT=$root" "-DBAMENGINE_BUILD_DIR=$root/$engineBuild"
+cmake --build $sdkBuild --config $config --target SDKConsumerCheck
+ctest --test-dir $sdkBuild -C $config --output-on-failure --no-tests=error
 ```
 
+기존 Release 엔진을 사용할 때는 위 구성 명령 전에 `$engineBuild = 'out/build/x64-ninja-release'`, `$config = 'Release'`, `$sdkBuild = 'out/build/sdk-public-headers-release'`로 지정한다. SDK 구성은 엔진의 빌드 구성과 일치해야 한다.
+
 독립 SDK의 CTest는 가져온 Engine.dll 디렉터리에서 실행한다. `SDKConsumerCheck`가 한 번 실행되고 통과해야 한다. 엔티티 변환 범위 적용 또는 복원 실패는 종료 코드 4, CSV 로드나 정수 조회가 실패하면 3, 빈 SPIR-V 입력의 기본값이 달라지면 2, ResourceManager 생성이 실패하면 1을 반환한다.
+
+[SDK 소비자](../../../Engine/examples/SDKConsumerCheck/main.cpp)는 DLL에서 `GetDependencySnapshot`과 `HasKnownCycle`을 호출한다. 종료 코드 5는 활성 리소스 수와 스냅샷 크기의 불일치, 6은 단독 노드의 순환 오판, 7은 자기 참조 누락이다. 두 함수의 내보내기가 누락되면 실행 전 링크 단계에서 실패한다.
 
 사용자가 ResourceManager 공개 헤더 분리 후 빌드·테스트 통과를 보고했다. 개별 검사와 빌드 구성은 별도로 확인하지 않았다. 아카이브 읽기 분리 후에는 위 검증과 함께 같은 빌드 디렉터리에서 다음 소비자를 확인한다.
 

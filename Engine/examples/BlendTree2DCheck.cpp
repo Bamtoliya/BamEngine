@@ -23,7 +23,7 @@
 #include "WorldTransformComponent.h"
 #include "TransformSystem.h"
 #include "PhysicsSystem.h"
-#include "GraphGameplayLibrary.h"
+#include "GraphGameplayApi.h"
 
 int main()
 {

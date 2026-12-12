@@ -9,7 +9,7 @@
 
 #include "probeGI.hlsli"
 
-// DeferredSceneRenderer.cpp의 ProbeGILightingData. LightingPassData 끝에 붙는다(64바이트).
+// DeferredSceneLighting.cpp의 ProbeGILightingData. LightingPassData 끝에 붙는다(64바이트).
 struct ProbeGILightingData
 {
 	float3 GridOrigin;

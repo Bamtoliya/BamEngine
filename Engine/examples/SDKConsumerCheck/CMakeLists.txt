@@ -51,7 +51,10 @@ add_test(NAME SDKConsumerCheck COMMAND SDKConsumerCheck
 # Compile each public header without declarations from earlier includes.
 foreach(header IN ITEMS Entity EntityPool SceneManager System SystemManager TransformSystem
         WorldComponents EventBindingSystem EntityIdRemapContext SceneEntityReference SaveGameManager GraphGameplayApi
-        ResourceHandle Skeleton Model MaterialInstance Sprite SpriteAnimation SpriteAtlas RHIPipeline
+        GraphAnimationNodes GraphProgressNodes GraphNavigationNodes GraphAudioNodes GraphSceneNodes GraphUINodes
+        GraphAINodes GraphAnimatorNodes GraphAudioPlaybackNodes GraphCombatNodes GraphControllerNodes
+        GraphEventNodes GraphInputNodes GraphNetworkNodes GraphPhysicsNodes GraphVFXNodes GraphGameplayTarget GraphGameplayLibrary
+        ResourceHandle ResourceDependencySnapshot Skeleton Model MaterialInstance Sprite SpriteAnimation SpriteAtlas RHIPipeline
         ScriptableEntity NativeScriptRegistry NativeScriptComponent
         ActionCombatHelpers GameplayCombatSystem Platformer2DHelpers StrategyRpgHelpers
         CollisionCallbackComponent KinematicCharacterSystem PhysicsSystem SpatialBroadphase

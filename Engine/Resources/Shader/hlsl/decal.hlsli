@@ -1,7 +1,7 @@
 #ifndef BAM_DECAL_HLSLI
 #define BAM_DECAL_HLSLI
 
-// DeferredSceneRenderer.cpp의 DecalParams (b1, space3). 계산식은 DecalProjection.h와 같다.
+// DeferredSceneSurfaces.cpp의 DecalParams (b1, space3). 계산식은 DecalProjection.h와 같다.
 struct DecalParams
 {
 	float4x4 BoxToWorld;     // 단위 상자(-0.5~0.5) → 월드

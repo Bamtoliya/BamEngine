@@ -1,7 +1,7 @@
 #ifndef BAM_AMBIENT_OCCLUSION_HLSLI
 #define BAM_AMBIENT_OCCLUSION_HLSLI
 // 앰비언트 오클루전 공통 정의 (DirectX12 Compute 전용)
-// 상수 구조는 DeferredSceneRenderer.cpp의 AmbientOcclusionParams(176바이트)와 일치해야 한다.
+// 상수 구조는 DeferredSceneRaytracing.cpp의 AmbientOcclusionParams(176바이트)와 일치해야 한다.
 #include "shading_flags.hlsli"
 
 struct AmbientOcclusionParams

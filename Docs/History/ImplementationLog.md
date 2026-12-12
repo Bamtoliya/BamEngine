@@ -2,11 +2,36 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-13] 2차 구조 개편 통합 점검
+
+- 기존 x64-ninja-release의 Ninja 파일과 Unity 소스에서 Renderer·DeferredScene·타임라인 카메라·리소스 진단·Scene View 관련 구현 파일 22개가 각각 한 번씩 컴파일 대상으로 포함된 것을 확인했다. 생성된 BamEngine.gen.cpp의 Graph.Id 메타데이터에서 기능별 헤더 16개의 노드 ID 155개가 각각 한 번씩 나타났다.
+- Release 구성의 CTest 등록은 99개다. [헤더 검증 절차](../Technical/Core/RuntimeHeaderDependencies.md#실행-순서)의 9개는 선별 검사다. 등록 수는 실제 실행 수를 나타내지 않는다.
+- [SDKConsumerCheck](../../Engine/examples/SDKConsumerCheck/main.cpp)에 활성 리소스 수 대조와 단독 노드·자기 참조 검사를 추가했다. Release Engine.dll의 내보내기 표에서 GetDependencySnapshot과 HasKnownCycle을 확인했다. 사용자가 독립 SDK 빌드와 테스트 완료를 보고했고, sdk-public-headers-release의 CTest 로그에서 SDKConsumerCheck 1/1 통과를 확인했다. 실행 당시 활성 리소스는 0개였다.
+- 세 묶음의 구현과 통합 점검을 마쳤다. 빌드·테스트 결과는 기존 작업이 함께 있던 작업 디렉터리 기준이다. 개편 변경만 분리한 커밋의 재빌드와 아래 Editor 실환경 항목은 별도로 확인하지 않았다.
+
+### [2026-12-13] 2차 구조 개편 세 번째 적용
+
+- [조명과 레이 트레이싱](../Technical/Core/RenderCodeMap.md#deferredscenerenderer의-패스-구현-찾기), [타임라인 카메라](../Technical/Core/GameApiCodeMap.md#타임라인이-카메라를-돌려주지-않을-때), [Scene View 기즈모와 지형 브러시](../Technical/Core/RuntimeCodeMap.md#2차-개편-후-변경할-파일-찾기)를 분리했다. 셰이더 주석에 새 상수 구조체 위치를 반영했다.
+- 소스 대조에서 렌더러 일반 메서드 37개와 constexpr 선언 102개, Scene View 일반 메서드 60개, 타임라인 카메라 평가·복원 본문을 확인했다. [의존성 집계](../Technical/Core/RuntimeHeaderDependencies.md#2차-개편의-빌드-경계)에는 새 구현 파일을 포함했다.
+- 사용자가 세 번째 적용의 빌드·테스트 통과를 확인했다. Editor에서는 메인 뷰와 프리뷰 조명, 레이 트레이싱 전환과 AO, 기즈모 드래그와 지형 브러시의 실행 취소를 확인한다.
+
+### [2026-12-13] 2차 구조 개편 두 번째 적용
+
+- [DeferredSceneRenderer](../Technical/Core/RenderCodeMap.md#deferredscenerenderer의-패스-구현-찾기)에서 데칼·투명 패스와 후처리 패스를 분리했다. 셰이더 주석의 C++ 상수 구조체 위치도 갱신했다.
+- [그래프와 Scene View](../Technical/Core/RuntimeCodeMap.md#2차-개편-후-변경할-파일-찾기)에서 남은 노드 102개를 헤더 10개로 옮기고, 스플라인과 타일맵 편집을 분리했다. [독립 SDK 검사](../Technical/Core/RuntimeHeaderDependencies.md#2차-개편의-빌드-경계) 대상은 98개에서 110개로 늘었다.
+- 소스 대조에서 일반 메서드 본문 37개(DeferredSceneRenderer)와 60개(SceneViewportPanel), 노드 155개의 ID·핀 메타데이터·함수 선언이 일치했다. 사용자가 두 번째 적용의 빌드·테스트 통과를 확인했다. 독립 SDK 컴파일과 Editor의 데칼·반투명·TAA 출력, 스플라인 드래그와 타일 브러시 실행 취소 결과는 별도로 보고되지 않았다.
+
+### [2026-12-12] 2차 구조 개편 첫 적용
+
+- [Renderer 구현](../Technical/Core/RenderCodeMap.md)을 프레임 루프와 여섯 역할별 파일로 나눴다. 기존에 진행 중이던 식생 배치·정렬 변경은 개편 커밋에서 제외했다.
+- 그래프 노드 53개를 기능별 헤더 6개로 이동했다. 리소스 진단, Scene View 내비게이션 베이크와 HDR 캡처 구현을 분리했다. [파일별 진입점](../Technical/Core/RuntimeCodeMap.md#2차-개편-후-변경할-파일-찾기)과 [빌드 경계](../Technical/Core/RuntimeHeaderDependencies.md#2차-개편의-빌드-경계)를 기록했다.
+- 소스 대조에서 Renderer 62개, ResourceManager 46개, SceneViewportPanel 60개의 메서드와 그래프 노드 ID 155개를 확인했다. 2026-12-13 사용자가 첫 적용 후 빌드와 전체 테스트 통과를 확인했다. 독립 SDK와 Editor 실환경 결과는 별도로 보고되지 않았다.
+
 ### [2026-12-12] ARCH-01~05 로컬 병합과 식생 모델 검사 수정
 
 - 개편 브랜치를 `cd3bbcaf`까지 main에 병합했다. [Runtime 코드 지도](../Technical/Core/RuntimeCodeMap.md#arch-01부터-arch-05까지-검증-범위)에 병합 전후 검증 범위를 구분했다.
 - 병합 후 기존 식생 작업이 포함된 환경에서 [ResourceHandleCheck](../../Engine/examples/ResourceHandleCheck.cpp)의 CheckFoliageModelParts가 모델 생성 단계에서 실패했다. SourceNodeKey가 있는 노드의 메시 하나에 대응하는 MeshAttachmentKeys가 비어 있었다. `b1649af5`에서 테스트 데이터에 연결 키를 추가하고 실패 구간과 줄 번호를 출력하도록 했다. Model::OnPostLoad의 검증 조건은 유지했다.
-- 사용자가 수정 후 ResourceHandleCheck 통과를 보고했다. 병합 후 전체 테스트 재실행과 독립된 커밋 상태의 빌드는 별도 확인 전이다.
+- 사용자가 수정 후 병합된 main에서 전체 테스트 통과를 보고했다. 이 결과는 2차 개편 전 기준이다.
 
 ### [2026-12-12] ARCH-01~05 로컬 통합 준비
 

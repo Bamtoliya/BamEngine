@@ -1,5 +1,6 @@
 ﻿#include "DataTable.h"
 #include "EntityIdRemapContext.h"
+#include "ResourceDependencySnapshot.h"
 #include "ResourceManager.h"
 
 #include <iostream>
@@ -44,10 +45,32 @@ int main()
     auto& manager = Engine::ResourceManager::Get();
 
     const auto metrics = manager.GetMetrics();
+    const auto snapshot = manager.GetDependencySnapshot();
 
     std::cout << "Active resources: " << metrics.ActiveResources << '\n';
 
     Engine::ResourceManager::Destroy();
+
+    if (snapshot.Nodes.size() != metrics.ActiveResources)
+    {
+        std::cerr << "Resource snapshot and active resource count disagree\n";
+        return 5;
+    }
+
+    const Engine::Handle id(0, 1);
+    Engine::ResourceDependencySnapshot fixture;
+    fixture.Nodes.push_back({ id, L"SDK", true, {} });
+    if (fixture.HasKnownCycle())
+    {
+        std::cerr << "Unexpected cycle in an isolated resource\n";
+        return 6;
+    }
+    fixture.Nodes.front().Dependencies.push_back(id);
+    if (!fixture.HasKnownCycle())
+    {
+        std::cerr << "Resource self-reference was not detected\n";
+        return 7;
+    }
 
     return 0;
 }

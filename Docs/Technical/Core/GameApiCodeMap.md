@@ -60,6 +60,12 @@ Engine::ResourceHandle<Engine::CompositeEffect> LoadJumpEffect()
 
 [ActionTimelineSystem.cpp](../../../Engine/Source/Animation/Timeline/Private/ActionTimelineSystem.cpp)의 사전 준비는 에셋을 읽는 동안 타입 핸들을 유지한다. 재생 시에는 알림마다 효과 타입을 확인한다. [ActionTimelinePlaybackCheck](../../../Engine/examples/ActionTimelinePlaybackCheck.cpp)의 `CheckCompositeNotifyResourceType`은 캐시에 등록된 타임라인과 정상 효과를 같은 프레임에 요청해 두 알림 중 정상 효과만 생성되는지 검사한다.
 
+## 타임라인이 카메라를 돌려주지 않을 때
+
+[ActionTimelineSystem.cpp](../../../Engine/Source/Animation/Timeline/Private/ActionTimelineSystem.cpp)에서 재생 중에는 `EvaluateCameraSequencerTracks`, 중단·종료·컴포넌트 제거 때는 `EndCameraOverride` 호출을 확인한다. [ActionTimelineCamera.cpp](../../../Engine/Source/Animation/Timeline/Private/ActionTimelineCamera.cpp)는 카메라별 원래 상태를 저장하고 컷·스플라인·시선 추적을 적용한다. 활성 카메라 트랙이 없는 구간으로 넘어갈 때도 여기서 복원한다.
+
+[ActionTimelinePlaybackCheck](../../../Engine/examples/ActionTimelinePlaybackCheck.cpp)의 `CheckCameraCutTrackAndRestore`와 `CheckCameraSplinePathAndLookAt`에서 복원과 이동 경로를 각각 확인한다.
+
 ## 엔티티가 트리거에 들어오면 게임 코드를 실행하려면
 
 | 할 일 | 진입점 | 누가 책임지는가 |

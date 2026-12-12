@@ -17,9 +17,28 @@
 3. [Renderer::BeginFrame](../../../Engine/Source/Render/Private/Renderer.cpp)은 패스 매니저 포인터를 빌려 쓴다. `Renderer::Render`는 `BeginRenderGraphFrame`을 호출한 뒤 `GetAllRenderPasses()`로 받은 목록을 순회한다. 이 경로에서 실제 그리기 순서를 확인할 곳은 렌더러의 패스 루프다.
 4. 그래프 실행을 켰다면 `ExecuteLatestPassPreBarriers → ExecutePassPreBarriers`에서 패스 이름과 논리 텍스처 인덱스를 확인한다. `m_LogicalTextureTargets`의 타깃 이름으로 [RenderTargetManager](../../../Engine/Source/Render/RenderTarget/Private/RenderTargetManager.cpp)를 조회해 실제 텍스처를 찾는다. 이름이 비었거나 타깃·텍스처가 없으면 해당 배리어를 건너뛴다.
 
+### DeferredSceneRenderer의 패스 구현 찾기
+
+| 확인할 내용 | 시작 위치 |
+| --- | --- |
+| 제출 순서와 대기·구름 | [DeferredSceneRenderer.cpp](../../../Engine/Source/Render/Pipeline/Private/DeferredSceneRenderer.cpp)의 `Submit`에서 시작한다. 공통 셰이더·타깃 확보와 해제도 이 파일이 맡는다. |
+| 조명 패스와 광원 선택 | [DeferredSceneLighting.cpp](../../../Engine/Source/Render/Pipeline/Private/DeferredSceneLighting.cpp)의 `SubmitLightingPass`와 `CollectViewShadowLights`에서 메인 뷰와 프리뷰를 구분한다. 안개·수면 입력과 공용 슬롯은 [DeferredSceneInputs.h](../../../Engine/Source/Render/Pipeline/Private/DeferredSceneInputs.h)에 선언한다. |
+| Probe GI, AO, 반사와 그림자 마스크 | [DeferredSceneRaytracing.cpp](../../../Engine/Source/Render/Pipeline/Private/DeferredSceneRaytracing.cpp)에서 각 연산의 입력·이력·출력을 확인한다. 레이 트레이싱이 불가능할 때 화면 공간 AO를 선택하는 경로도 `DispatchAmbientOcclusion`에 있다. |
+| 데칼, 순서 독립 투명도, 반투명 그림자와 깊이 | [DeferredSceneSurfaces.cpp](../../../Engine/Source/Render/Pipeline/Private/DeferredSceneSurfaces.cpp)에서 포워드 데칼과 반투명 깊이가 공유하는 정점 셰이더와 배치 한도를 함께 확인한다. |
+| 왜곡, 피부 산란, 모션 벡터, TAA와 업스케일링 | [DeferredScenePostProcess.cpp](../../../Engine/Source/Render/Pipeline/Private/DeferredScenePostProcess.cpp)의 `PrepareTemporalAA`에서 이력과 지터를 추적한다. 상수 버퍼를 변경할 때는 같은 파일의 크기·오프셋 검사와 temporalAAPS.hlsl을 대조한다. |
+
 ## 제출한 명령이 그려지지 않을 때
 
-[Renderer.cpp](../../../Engine/Source/Render/Private/Renderer.cpp)에서 문제가 생긴 패스 ID 하나를 골라 아래 순서로 확인한다.
+[Renderer.cpp](../../../Engine/Source/Render/Private/Renderer.cpp)에서 문제가 생긴 패스 ID 하나를 골라 아래 순서로 확인한다. 다음 파일은 모두 같은 Renderer 클래스의 구현이며 상태는 기존 인스턴스가 소유한다.
+
+| 파일 | 담당 동작 |
+| --- | --- |
+| [RendererQueues.cpp](../../../Engine/Source/Render/Private/RendererQueues.cpp) | 카메라 등록, 명령 제출과 제거, GPU 입자 갱신 |
+| [RendererPasses.cpp](../../../Engine/Source/Render/Private/RendererPasses.cpp) | 뷰포트 작업 생성, 패스 실행 조건, 그림자와 색상 패스 실행 |
+| [RendererMeshes.cpp](../../../Engine/Source/Render/Private/RendererMeshes.cpp) | SortPassCommands, 정적·스키닝 메시, 식생 및 GPU 배치 |
+| [RendererDraws.cpp](../../../Engine/Source/Render/Private/RendererDraws.cpp) | 스프라이트, 입자, 동적 기하와 UI 그리기 |
+| [RendererMotion.cpp](../../../Engine/Source/Render/Private/RendererMotion.cpp) | 이전 프레임 기록과 모션 벡터 |
+| [RendererPipeline.cpp](../../../Engine/Source/Render/Private/RendererPipeline.cpp) | 파이프라인 설정, 기본 셰이더 선택과 굴절용 색상 복사 |
 
 1. **카메라 등록** — `BuildViewportJobs`는 등록 순서대로 같은 패스의 작업을 모은다. 같은 패스에 카메라가 둘이면 두 번 그린다. 패스별 첫 유효 카메라를 수집하는 `CollectGeometryViewportCameras`와 구분한다.
 2. **실행 조건** — 비활성 패스는 `ClearDisabledPass`에서 초기화 여부만 판단한다. 활성 패스는 `ShouldExecutePass`에서 그림자 광원과 선행 패스 조건을 확인한다. 선행 패스에는 드로우가 필요하다. 현재 패스는 커스텀 명령이나 바인딩된 델리게이트만 있어도 실행할 수 있다. 실행할 명령이 없으면 뷰 작업과 Clear 요청이 모두 있을 때만 실행하며 빈 Distortion은 건너뛴다.

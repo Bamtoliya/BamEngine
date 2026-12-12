@@ -1,7 +1,7 @@
 // 시간 누적 안티앨리어싱. 프레임마다 조금씩 다른 위치에서 그린 화면을 이전 결과와 섞는다.
 // 이전 결과는 이번 프레임 주변 픽셀의 범위로 잘라 잔상을 막는다.
 
-// DeferredSceneRenderer.cpp의 TemporalAAParams (b1, space3)
+// DeferredScenePostProcess.cpp의 TemporalAAParams (b1, space3)
 struct TemporalAAParams
 {
 	float4x4 ViewProjection;         // 지터를 뺀 행렬

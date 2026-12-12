@@ -11,7 +11,7 @@
 #include "FlagComponent.h"
 #include "GraphAITask.h"
 #include "GraphBindingComponent.h"
-#include "GraphGameplayLibrary.h"
+#include "GraphAINodes.h"
 #include "GraphSystem.h"
 #include "ReflectionRegistry.h"
 #include "Unicode.h"

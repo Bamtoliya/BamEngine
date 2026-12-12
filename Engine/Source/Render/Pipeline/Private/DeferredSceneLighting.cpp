@@ -1,0 +1,687 @@
+#include "DeferredSceneRenderer.h"
+#include "DeferredSceneInputs.h"
+#include "ComponentEnable.h"
+#include "PipelineManager.h"
+#include "RenderTarget.h"
+#include "RHI.h"
+#include "Shader.h"
+#include "RHIBuffer.h"
+#include "RHIPipeline.h"
+#include "RHITexture.h"
+#include "RenderTargetManager.h"
+#include "Scene.h"
+#include "CloudResources.h"
+#include "IBLManager.h"
+#include "CompositeVFXSystem.h"
+#include "DeferredProfileShaders.h"
+#include "Light.h"
+#include "LightComponent.h"
+#include "LightManager.h"
+#include "RenderPass.h"
+#include "RenderPassManager.h"
+#include "Renderer.h"
+#include "ResourceManager.h"
+#include "SamplerManager.h"
+#include "SceneEnvironment.h"
+#include "SceneManager.h"
+#include "SkyAtmosphereComponent.h"
+#include "Texture.h"
+#include "TimeManager.h"
+#include <algorithm>
+#include <cmath>
+#include <optional>
+#include <span>
+#include <vector>
+
+namespace Engine::DeferredSceneInputs
+{
+	Engine::FogData BuildSceneFogData(const Engine::SceneEnvironment& environment)
+	{
+		Engine::FogData data{};
+		data.FogEnabled = 0u;
+		if (const auto* fog = environment.Fog)
+		{
+			data.FogEnabled = 1u;
+			data.FogType = static_cast<uint32>(fog->FogType);
+			data.FogColor = fog->AutoSyncAtmosphere && environment.Sky
+				? glm::mix(fog->FogColor, environment.Sky->HorizonColor, 0.65f) : fog->FogColor;
+			data.FogDensity = fog->FogDensity;
+			data.FogHeight = fog->FogHeight;
+			data.FogHeightFalloff = fog->FogHeightFalloff;
+			data.FogStartDistance = fog->FogStartDistance;
+			data.FogEndDistance = fog->FogEndDistance;
+			data.FogMaxOpacity = fog->FogMaxOpacity;
+			if (environment.Weather.Rain > 0.0f)
+			{
+				const f32 rainHaze = 1.0f + 1.5f * std::min(environment.Weather.Rain, 1.0f);
+				if (fog->FogType == Engine::EFogType::Linear)
+					data.FogEndDistance = data.FogStartDistance + (data.FogEndDistance - data.FogStartDistance) / rainHaze;
+				else
+					data.FogDensity *= rainHaze;
+			}
+		}
+		return data;
+	}
+
+	WaterLightingData BuildWaterLighting(const Engine::SceneEnvironment& environment, const Engine::SkyAtmosphereData& skyData,
+		const Engine::Scene* scene, const Engine::FogData& fog, const CameraBuffer& camera)
+	{
+		WaterLightingData data;
+		data.Fog = fog;
+		if (scene && camera.projMatrix[3][3] == 0.0f && Engine::Renderer::Get().GetRHIType() == Engine::ERHIType::DirectX12)
+			data.UnderwaterImmersion = Engine::ResolveUnderwaterView(scene->GetRegistry(), camera.cameraPosition).MinimumAndImmersion.w;
+		if (const auto* sky = environment.Sky)
+		{
+			data.HasSceneLighting = 1;
+			data.SunDirection = skyData.SunDirection;
+			data.SunColor = skyData.SunColor;
+			data.SunIntensity = skyData.SunIntensity * environment.Celestial.SunVisibility;
+			data.IBLIntensity = sky->IBLIntensity;
+			data.SkyZenith = sky->ZenithColor * sky->SkyIntensity;
+			data.SkyHorizon = sky->HorizonColor * sky->SkyIntensity;
+			data.MoonColor = skyData.MoonColor;
+			data.MoonIntensity = skyData.MoonIntensity;
+			data.MoonDirection = skyData.MoonDirection;
+		}
+		if (scene && !environment.Celestial.SyncDirectionalLights)
+		{
+			const auto* sun = scene->GetRegistry().try_get<Engine::LightComponent>(environment.Celestial.Sun);
+			if (const auto gpu = sun ? sun->GetGPULightDesc() : std::nullopt)
+			{
+				data.HasSceneLighting = 1;
+				data.SunDirection = -gpu->Direction;
+				data.SunColor = gpu->Color;
+				data.SunIntensity = gpu->Intensity;
+			}
+		}
+		return data;
+	}
+}
+
+namespace
+{
+	// probeGISample.hlsli의 ProbeGILightingData (LightingPassData 끝, 64바이트)
+	struct ProbeGILightingData
+	{
+		vec3 GridOrigin{ 0.0f };
+		uint32 Enabled = 0u;
+		vec3 GridSpacing{ 1.0f };
+		f32 Intensity = 1.0f;
+		std::array<uint32, 3> GridCounts{ 2u, 2u, 2u };
+		f32 BlendDistance = 1.0f;
+		f32 NormalBias = 0.0f;
+		f32 ViewBias = 0.0f;
+		uint32 DebugView = 0u;
+		uint32 Pad = 0u;
+	};
+	static_assert(sizeof(ProbeGILightingData) == 64);
+	static_assert(offsetof(ProbeGILightingData, GridCounts) == 32);
+
+	// lightingPS의 gProbeIrradianceAtlas(t2, space1)·gProbeDistanceAtlas(t3, space1)
+	constexpr Engine::uint32 ProbeGIIrradianceSlot = 2;
+	constexpr Engine::uint32 ProbeGIDistanceSlot = 3;
+	constexpr Engine::uint32 ProbeGIProbeDataSlot = 4; // gProbeData(t4, space1)
+	constexpr Engine::uint32 TranslucentShadowSlot = 5; // gShadowTransmittance(t5, space1)
+
+	struct DeferredLightingPassData
+	{
+		LightShadowData Shadow{};
+		VolumetricCloudData Cloud{};
+		uint32 CloudShadowLight = INVALID_SHADOW_LIGHT;
+		uint32 UseSubsurfaceScattering = 0u; // 1이면 Subsurface 확산광을 _SssDiffuse로 분리한다(화면 공간 산란 패스가 켜질 때만)
+		uint32 CloudShadowPad = 0u;
+		f32 PlanetRadius = 6360000.0f;
+		uint32 HasIBLMaps = 0u;
+		f32 IBLIntensity = 1.0f;
+		uint32 UseTiledCulling = 1u; // 0: 직접 광원 순회(프리뷰), 1: 타일 컬링 광원 순회(메인 씬)
+		f32 ShadowAmbientFloor = 0.15f;
+		vec3 SkyZenithColor{ 0.18f, 0.42f, 0.85f };
+		f32 SkyIntensity = 1.0f;
+		// 마스크(t14)의 채널별 광원 버퍼 인덱스. 마스크가 없으면 모두 INVALID_SHADOW_LIGHT
+		std::array<uint32, MAX_RAYTRACED_SHADOW_LIGHTS> RaytracedShadowLights{ INVALID_SHADOW_LIGHT, INVALID_SHADOW_LIGHT, INVALID_SHADOW_LIGHT, INVALID_SHADOW_LIGHT };
+		// 섀도맵을 가진 광원의 버퍼 인덱스. 다른 광원은 섀도맵을 읽지 않는다.
+		uint32 CascadeShadowLight = INVALID_SHADOW_LIGHT;
+		uint32 SpotShadowLight = INVALID_SHADOW_LIGHT;
+		uint32 PointShadowLight = INVALID_SHADOW_LIGHT;
+		uint32 UseRaytracedReflections = 0u;
+		uint32 UseAmbientOcclusion = 0u; // 1이면 t13의 앰비언트 오클루전을 환경광에 곱한다
+		uint32 UseTranslucentShadow = 0u; // 1이면 space1 t5의 투과율 섀도맵(rgb 투과율, a 가장 앞 반투명 깊이)을 섀도맵 필터에 곱한다
+		f32 CloudShadowStrength = 0.0f;
+		f32 CloudShadowScale = 0.0f;
+		ProbeGILightingData ProbeGI{};
+		Engine::DeferredSceneInputs::AerialPerspectiveData Aerial;
+	};
+	static_assert(sizeof(DeferredLightingPassData) == 656 && offsetof(DeferredLightingPassData, Aerial) == 624);
+	static_assert(offsetof(DeferredLightingPassData, ProbeGI) == 560);
+	static_assert(offsetof(DeferredLightingPassData, UseAmbientOcclusion) == 544);
+	static_assert(offsetof(DeferredLightingPassData, CloudShadowStrength) == 552);
+	static_assert(offsetof(DeferredLightingPassData, CloudShadowScale) == 556);
+	static_assert(offsetof(DeferredLightingPassData, Shadow) == 0);
+	static_assert(offsetof(DeferredLightingPassData, Cloud) == 336);
+	static_assert(offsetof(DeferredLightingPassData, CloudShadowLight) == 464);
+	static_assert(offsetof(DeferredLightingPassData, PlanetRadius) == 476);
+	static_assert(offsetof(DeferredLightingPassData, HasIBLMaps) == 480);
+	static_assert(offsetof(DeferredLightingPassData, IBLIntensity) == 484);
+	static_assert(offsetof(DeferredLightingPassData, UseTiledCulling) == 488);
+	static_assert(offsetof(DeferredLightingPassData, ShadowAmbientFloor) == 492);
+	static_assert(offsetof(DeferredLightingPassData, SkyZenithColor) == 496);
+	static_assert(offsetof(DeferredLightingPassData, SkyIntensity) == 508);
+	static_assert(offsetof(DeferredLightingPassData, RaytracedShadowLights) == 512);
+	static_assert(offsetof(DeferredLightingPassData, CascadeShadowLight) == 528);
+
+	constexpr Engine::uint32 RaytracedShadowMaskSlot = MAX_MATERIAL_TEXTURE_SLOTS + 14; // t14, space3 (lightingPS)
+	constexpr Engine::uint32 RaytracedReflectionSlot = MAX_MATERIAL_TEXTURE_SLOTS + 15; // t15, space3 (lightingPS)
+	// lightingPS의 t13. Compute에서는 같은 번호에 TLAS를 묶으므로 그 전에 비운다.
+	constexpr Engine::uint32 AmbientOcclusionSlot = MAX_MATERIAL_TEXTURE_SLOTS + 13;
+}
+
+bool Engine::DeferredSceneRenderer::CreateLightingPipeline()
+{
+	m_LightingShaderGeneration = Engine::GetLightingPixelShaderGeneration();
+	auto& manager = Engine::ResourceManager::Get();
+	const auto vs = manager.GetResourceHandle<Engine::Shader>(L"FullscreenQuadVS");
+	const auto ps = Engine::GetLightingPixelShader();
+
+	if (!vs.IsValid() || !ps.IsValid() || !vs.Get() || !ps.Get())
+		return false;
+
+	if (!vs->GetRHIShader() || !ps->GetRHIShader())
+		return false;
+
+	RHIPipelineDesc pd{};
+	pd.pipelineType = Engine::EPipelineType::Graphics;
+	pd.vertexShader = vs->GetRHIShader();
+	pd.pixelShader = ps->GetRHIShader();
+	// 0: HdrColor, 1: _SssDiffuse(Subsurface 확산광 분리, lightingPS의 SV_TARGET1)
+	pd.colorAttachmentCount = 2;
+	pd.colorAttachmentFormats[0] = Engine::ETextureFormat::R16G16B16A16_FLOAT;
+	pd.colorAttachmentFormats[1] = Engine::ETextureFormat::R16G16B16A16_FLOAT;
+	pd.depthStencilAttachmentFormat = Engine::ETextureFormat::UNKNOWN;
+	pd.depthStencilState.depthTestEnable = false;
+	pd.depthStencilState.depthWriteEnable = false;
+	pd.topology = Engine::ETopology::TriangleList;
+	pd.cullMode = Engine::ECullMode::None;
+	pd.blendState = Engine::BlendState{};
+
+	m_LightingPipeline = Engine::PipelineManager::Get().GetOrCreatePipeline(pd);
+	return m_LightingPipeline && m_LightingPipeline->GetNativeHandle();
+}
+
+void Engine::DeferredSceneRenderer::SubmitLightingPass(const CameraBuffer& cameraBuffer, const CameraBuffer& sceneCamera, Scene* targetScene,
+	const SkyAtmosphereData& skyData, const SceneEnvironment& environment, const DeferredScenePassBindings& passes,
+	bool useRaytracedShadow, bool useRaytracedReflection, EAmbientOcclusionMode ambientOcclusion, const vec2& previousJitterNDC,
+	bool useProbeGI, RHITexture* transmittanceLut, RHITexture* multipleScatteringLut)
+{
+	using namespace Engine::DeferredSceneInputs;
+	// 프로젝트 조명 셰이더가 실행 중에 새로 생겼으면 재시작 없이 PS를 다시 고른다. 실패하면 이전 파이프라인을 유지한다.
+	if (m_LightingShaderGeneration != Engine::GetLightingPixelShaderGeneration())
+	{
+		RHIPipeline* previous = m_LightingPipeline;
+		if (!CreateLightingPipeline())
+			m_LightingPipeline = previous;
+	}
+
+	const auto* sky = environment.Sky;
+	const FogData fogData = BuildSceneFogData(environment);
+	const auto waterData = BuildWaterLighting(environment, skyData, targetScene, fogData, sceneCamera);
+	vec2 cloudShadow{ 0.0f };
+	const auto atmosphereSun = environment.Celestial.Sun;
+	if (const auto* cloud = environment.Clouds; sky && cloud && cloud->CastCloudShadows &&
+		atmosphereSun != entt::null && std::isfinite(cloud->CloudShadowStrength) && std::isfinite(cloud->CloudShadowScale))
+	{
+		cloudShadow.x = std::clamp(cloud->CloudShadowStrength, 0.0f, 1.0f);
+		cloudShadow.y = std::clamp(cloud->CloudShadowScale, 0.0f, 4.0f);
+	}
+
+	// Complete texture residency before the render pass starts.
+	const auto irradiance = sky ? sky->IrradianceMap : ResourceHandle<Texture>{};
+	const auto prefiltered = sky ? sky->PrefilteredMap : ResourceHandle<Texture>{};
+	const auto brdfLut = sky ? sky->BRDFLutMap : ResourceHandle<Texture>{};
+	const f32 iblIntensity = sky ? sky->IBLIntensity : 1.0f;
+	const f32 shadowAmbientFloor = sky ? sky->ShadowAmbientFloor : 0.15f;
+	for (auto* texture : { irradiance.Get(), prefiltered.Get(), brdfLut.Get() })
+		if (texture) static_cast<void>(texture->EnsureResident());
+
+	const auto getCube = [](Texture* texture) -> RHITexture*
+		{
+			return texture && texture->GetRHITexture() && texture->GetRHITexture()->GetDimension() == ETextureDimension::TextureCube
+				? texture->GetRHITexture() : nullptr;
+		};
+	const bool hasManualIbl = getCube(irradiance.Get()) || getCube(prefiltered.Get());
+	RHIPipeline* skyCapture = nullptr;
+	RHIPipeline* skyFilter = nullptr;
+	const f32 skyIblThreshold = sky ? sky->DynamicIBLUpdateThresholdDeg : 1.0f;
+	if (!hasManualIbl && sky && sky->EnableDynamicSkyIBL && passes.AcceptSceneMeshes &&
+		Renderer::Get().GetRHIType() == ERHIType::DirectX12)
+	{
+		skyCapture = GetRaytracingPipeline(L"Resources/Shader/SkyIblCaptureCS", L"skyIblCaptureCS.cso", m_SkyIblCaptureShaderMissing);
+		skyFilter = GetRaytracingPipeline(L"Resources/Shader/SkyIblFilterCS", L"skyIblFilterCS.cso", m_SkyIblFilterShaderMissing);
+	}
+
+	RHIPipeline* skyView = nullptr;
+	const auto* forwardPass = RenderPassManager::Get().GetRenderPassByID(passes.ForwardOpaque);
+	const int32 cloudTraceDivisor = environment.Clouds ? std::clamp(environment.Clouds->CloudRenderPassMode, int32{ 0 }, int32{ 2 }) : 0;
+	const bool cloudTemporal = cloudTraceDivisor == 2 && environment.Clouds->EnableCloudTemporalReconstruction;
+	RHIPipeline* cloudTrace = nullptr;
+	const auto& cloud = skyData.Cloud;
+	if (sky && cloud.EnableClouds != 0u && cloud.CloudDebugView == 0 && cloudTraceDivisor > 0 &&
+		cloud.CloudCoverage > 0.0f && cloud.CloudDensity > 0.0f && cloud.LayerHeight > 0.0f && cloud.TracingMaxDistance > 0.0f &&
+		passes.AcceptSceneMeshes && forwardPass && forwardPass->IsEnabled() && forwardPass->GetRenderTargetCount() > 0 &&
+		sceneCamera.projMatrix[3][3] == 0.0f && Renderer::Get().GetRHIType() == ERHIType::DirectX12)
+	{
+		cloudTrace = GetRaytracingPipeline(L"Resources/Shader/CloudTraceCS", L"cloudTraceCS.cso", m_CloudTraceShaderMissing);
+	}
+	if (sky && sky->EnableSkyViewLut && transmittanceLut &&
+		(cloud.EnableClouds == 0u || (sky->EnableSkyViewLutWithClouds && cloudTrace)) &&
+		passes.AcceptSceneMeshes && forwardPass && forwardPass->IsEnabled())
+		skyView = GetRaytracingPipeline(L"Resources/Shader/SkyViewLutCS", L"skyViewLutCS.cso", m_SkyViewShaderMissing);
+	RHIPipeline* cloudSunCache = nullptr;
+	if (cloudTrace && cloudTraceDivisor == 2 && environment.Clouds->EnableCloudSunCache && cloud.ExtinctionFactor > 0.0f)
+		cloudSunCache = GetRaytracingPipeline(L"Resources/Shader/CloudSunCacheCS", L"cloudSunCacheCS.cso", m_CloudSunCacheShaderMissing);
+
+	RHIPipeline* aerialPipeline = nullptr;
+	// The LUT rays start at the camera position, as in the perspective projection.
+	if (sky && sky->EnableAerialPerspective && transmittanceLut && passes.AcceptSceneMeshes && sceneCamera.projMatrix[3][3] == 0.0f)
+		aerialPipeline = GetRaytracingPipeline(L"Resources/Shader/AerialPerspectiveLutCS",
+			L"aerialPerspectiveLutCS.cso", m_AerialPerspectiveShaderMissing);
+
+	Texture* defaultLut = nullptr;
+	const auto* lut = brdfLut.Get();
+	if ((hasManualIbl || (skyCapture && skyFilter)) && (!lut || !lut->GetRHITexture()))
+		defaultLut = IBLManager::Get().GetDefaultBRDFLUT();
+
+	ResourceHandle<Texture> cloudShape;
+	ResourceHandle<Texture> cloudWeather;
+	if (ResourceManager::IsCreated())
+	{
+		auto& resources = ResourceManager::Get();
+		cloudShape = resources.GetResourceHandle<Texture>(CloudResources::BaseShapeKey);
+		cloudWeather = resources.GetResourceHandle<Texture>(CloudResources::WeatherMapKey);
+		for (auto* texture : { cloudShape.Get(), cloudWeather.Get() })
+			if (texture) static_cast<void>(texture->EnsureResident());
+	}
+
+	Engine::Renderer::Get().SubmitCustomCommand(
+		[this, cameraBuffer, sceneCamera, targetScene, skyData, fogData, irradiance, prefiltered, brdfLut, defaultLut, getCube,
+			cloudShape, cloudWeather, transmittanceLut, multipleScatteringLut, waterData, waterPassID = passes.ForwardTransparent, waterOitPassID = m_OitAccumPassID,
+			iblIntensity, shadowAmbientFloor, skyIblThreshold, skyCapture, skyFilter, skyView, aerialPipeline, cloudShadow, atmosphereSun,
+			forwardOpaque = passes.ForwardOpaque, cloudTrace, cloudTraceDivisor, cloudTemporal, cloudSunCache, inputs = passes.LightingInputs,
+			pointDepth = passes.PointShadowInput, acceptSceneMeshes = passes.AcceptSceneMeshes, viewID = passes.Geometry, useRaytracedShadow, useRaytracedReflection,
+			raytracedOverrides = m_RaytracedShadowOverrides, ambientOcclusion, previousJitterNDC, useProbeGI,
+			probeGIVolume = m_ProbeGIVolume, probeGIDebugView = m_ProbeGIDebugView, useSubsurface = m_SubsurfaceActive](f32, Engine::RenderPass*) -> Engine::EResult
+		{
+			auto* rhi = Engine::Renderer::Get().GetRHI();
+			auto& rtMgr = Engine::RenderTargetManager::Get();
+			auto* sampler = Engine::SamplerManager::Get().GetDefaultSampler();
+			if (!rhi || !sampler || !m_LightingPipeline) return Engine::EResult::Fail;
+			auto& lightManager = Engine::LightManager::Get();
+			// DX12's shared compute resource table requires the light buffer before the sky dispatch.
+			if (acceptSceneMeshes && Engine::IsFailure(lightManager.Bind(0)))
+				return Engine::EResult::Fail;
+
+			auto* aerialLut = aerialPipeline
+				? UpdateAtmosphereViewLut(m_AerialPerspectiveLut, true, *rhi, *aerialPipeline, *sampler,
+					sceneCamera.cameraPosition, skyData, transmittanceLut, multipleScatteringLut)
+				: nullptr;
+
+			const double frameTime = TimeManager::Get().GetTotalTime();
+			auto* shapeTexture = cloudShape.Get();
+			auto* weatherTexture = cloudWeather.Get();
+			auto* shapeRHI = shapeTexture ? shapeTexture->GetRHITexture() : nullptr;
+			auto* weatherRHI = weatherTexture ? weatherTexture->GetRHITexture() : nullptr;
+			DynamicSkyIblMaps dynamicIbl{};
+			if (targetScene && skyCapture && skyFilter)
+				dynamicIbl = IBLManager::Get().UpdateDynamicSky(*rhi, *targetScene, skyData, skyIblThreshold,
+					frameTime, skyCapture, skyFilter, sampler, shapeRHI, weatherRHI, transmittanceLut, multipleScatteringLut);
+
+			CameraBuffer camBuf = cameraBuffer;
+			camBuf.time = static_cast<f32>(frameTime);
+			CameraBuffer sceneCamBuf = sceneCamera;
+			sceneCamBuf.time = camBuf.time;
+			auto* skyPass = (cloudTrace || skyView) ? RenderPassManager::Get().GetRenderPassByID(forwardOpaque) : nullptr;
+			RHITexture* cloudTexture = nullptr;
+			if (skyPass && skyPass->IsEnabled() && cloudTrace && shapeRHI && weatherRHI)
+			{
+				cloudTexture = TraceCloudView(*rhi, *cloudTrace, *sampler, skyPass->GetRenderTargetName(0), sceneCamBuf,
+					cameraBuffer.projMatrix, targetScene, frameTime, skyData, *shapeRHI, *weatherRHI,
+					static_cast<uint32>(cloudTraceDivisor), cloudTemporal, cloudSunCache);
+			}
+			else
+				m_CloudTemporal.History.Reset();
+			if (skyPass && skyPass->IsEnabled())
+			{
+				// The cloud-free LUT is optional when the separate cloud target was produced this frame.
+				auto* lut = skyView && (skyData.Cloud.EnableClouds == 0u || cloudTexture)
+					? UpdateAtmosphereViewLut(m_SkyViewLut, false, *rhi, *skyView, *sampler, sceneCamera.cameraPosition,
+						skyData, transmittanceLut, multipleScatteringLut) : nullptr;
+				if (cloudTexture || lut)
+				{
+					auto screenSky = skyData;
+					screenSky.CloudTargetDivisor = cloudTexture ? static_cast<uint32>(cloudTraceDivisor) : 0u;
+					screenSky.UseSkyViewLut = lut ? 1u : 0u;
+					skyPass->SetPassConstantStruct(3, screenSky);
+					skyPass->SetPassSampledTexture(CloudTraceSlot, cloudTexture);
+					skyPass->SetPassSampledTexture(SkyViewSlot, lut);
+				}
+			}
+			const auto& sourceNames = inputs;
+			bool useTiledCulling = false;
+			// 1. 타일 기반 광원 컬링 Compute Shader 디스패치 (메인 씬인 경우에만 그래픽스 상태 확립 전에 선행 실행)
+			if (acceptSceneMeshes)
+			{
+				if (auto* posRT = rtMgr.GetRenderTarget(sourceNames[4]))
+				{
+					if (auto* posTex = posRT->GetTexture())
+						useTiledCulling = Engine::IsSuccess(lightManager.DispatchLightCulling(sceneCamBuf, posTex));
+				}
+			}
+			// 2. 조명 그래픽스 파이프라인 바인딩 (모든 그래픽스 리소스 바인딩보다 먼저 실행하여 Root Signature 상태 확립)
+			if (Engine::IsFailure(rhi->BindPipeline(m_LightingPipeline)))
+				return Engine::EResult::Fail;
+			// 3. 카메라 버퍼 바인딩 (slot 0 -> b0, space0). 반사 누적은 지터가 없는 카메라로 이전 화면을 찾는다.
+			if (Engine::IsFailure(rhi->BindConstantBuffer(&camBuf, sizeof(CameraBuffer), 0)))
+				return Engine::EResult::Fail;
+			// 4. FogData (b0, space3)
+			if (Engine::IsFailure(rhi->BindConstantBuffer(&fogData, sizeof(fogData), 2)))
+				return Engine::EResult::Fail;
+			// 5. GBuffer RT0~4 (t0~t4), ShadingData (t17), ShadowDepth (t5, space3) 바인딩 및 Root Parameter 8번 Sampler Table 설정
+			for (uint32 i = 0; i < sourceNames.size(); ++i)
+			{
+				auto* source = rtMgr.GetRenderTarget(sourceNames[i]);
+				if (!source || !source->GetTexture()) return Engine::EResult::Fail;
+				const uint32 slot = i < 5 ? i : (i == 5 ? 17u : 5u);
+				if (Engine::IsFailure(rhi->BindTextureSampler(source->GetTexture(), sampler, MAX_MATERIAL_TEXTURE_SLOTS + slot)))
+					return Engine::EResult::Fail;
+			}
+			// 5-1. Point Light TextureCube 바인딩 (t7, space3)
+			if (auto* pointShadowRT = rtMgr.GetRenderTarget(pointDepth))
+			{
+				if (auto* pointShadowTex = pointShadowRT->GetTexture())
+				{
+					if (Engine::IsFailure(rhi->BindTextureSampler(pointShadowTex, sampler, MAX_MATERIAL_TEXTURE_SLOTS + 7)))
+						return Engine::EResult::Fail;
+				}
+			}
+			// 6. 타일 결과 버퍼 바인딩 (슬롯 1 -> t8, 슬롯 2 -> t9)
+			if (auto* gridBuf = lightManager.GetTileLightGridBuffer())
+				rhi->BindStorageBuffer(gridBuf, 1);
+			if (auto* idxBuf = lightManager.GetTileLightIndexBuffer())
+				rhi->BindStorageBuffer(idxBuf, 2);
+			// 7. 독립 프리뷰 광원 버퍼 바인딩 (slot 0 -> t6, space3)
+			ShadowLightSet localShadowLights;
+			uint32 localAtmosphereSunIndex = INVALID_SHADOW_LIGHT;
+			if (!acceptSceneMeshes)
+			{
+				// [격리] 독립 프리뷰(Thumbnail, MatPreview)는 자체 버퍼를 바인딩하여 씬 뷰포트의 LightManager 오염 방지
+				const uint32 frameIndex = rhi->GetFrameResourceIndex();
+				constexpr uint32 headerSize = sizeof(LightBufferHeader);
+				const uint32 totalSize = headerSize + static_cast<uint32>(sizeof(GPULight)) * MAX_LIGHTS;
+				if (!m_LocalLightBuffer[frameIndex])
+				{
+					std::vector<uint8> zeros(totalSize, 0);
+					m_LocalLightBuffer[frameIndex] = rhi->CreateBuffer(zeros.data(), totalSize, sizeof(GPULight), ERHIBufferType::Structured);
+				}
+				if (m_LocalLightBuffer[frameIndex])
+				{
+					std::vector<uint8> data(totalSize, 0);
+					auto* header = reinterpret_cast<LightBufferHeader*>(data.data());
+					auto* gpuLights = reinterpret_cast<GPULight*>(data.data() + headerSize);
+					uint32 count = 0;
+					if (targetScene)
+					{
+						auto view = targetScene->GetRegistry().view<Engine::LightComponent>();
+						for (const auto entity : view)
+						{
+							if (count >= MAX_LIGHTS) break;
+							const auto& light = view.get<Engine::LightComponent>(entity);
+							if (!IsComponentEnabled(targetScene->GetRegistry(), entity, light)) continue;
+							const auto optGpuLight = light.GetGPULightDesc();
+							if (!optGpuLight.has_value()) continue;
+							LightManager::AddShadowLight(localShadowLights, light, *optGpuLight, count);
+							if (entity == atmosphereSun)
+								localAtmosphereSunIndex = count;
+							gpuLights[count++] = optGpuLight.value();
+						}
+						auto remaining = std::span<GPULight>{ gpuLights + count, MAX_LIGHTS - count };
+						count += Engine::CompositeVFXSystem::CollectFlashLights(*targetScene, remaining);
+					}
+					header->NumLights = count;
+					m_LocalLightBuffer[frameIndex]->SetData(data.data(), totalSize);
+					if (Engine::IsFailure(rhi->BindStorageBuffer(m_LocalLightBuffer[frameIndex], 0)))
+						return Engine::EResult::Fail;
+				}
+			}
+			// 7-0. 앰비언트 오클루전 (G-Buffer·광원 버퍼 바인딩을 그대로 사용하는 Compute).
+			// 지난 프레임에 t13·t14·t15에 묶은 결과가 남아 있으면 TLAS나 쓰기 텍스처와 겹치므로 먼저 비운다.
+			for (const uint32 slot : { AmbientOcclusionSlot, AmbientOcclusionRawSlot, AmbientOcclusionHistorySlot })
+				(void)rhi->BindTexture(nullptr, slot);
+			Engine::RHITexture* ambientOcclusionTexture = nullptr;
+			if (ambientOcclusion != EAmbientOcclusionMode::Off)
+			{
+				ambientOcclusionTexture = DispatchAmbientOcclusion(*rhi, targetScene, viewID, sourceNames[4], camBuf, sceneCamBuf, ambientOcclusion, previousJitterNDC);
+				if (Engine::IsFailure(rhi->BindPipeline(m_LightingPipeline)))
+					return Engine::EResult::Fail;
+				if (!ambientOcclusionTexture)
+				{
+					m_AmbientOcclusionActive = EAmbientOcclusionMode::Off;
+					if (!m_AmbientOcclusionFailureLogged)
+					{
+						ENGINE_LOG_ERROR("Ambient occlusion was not produced; only material occlusion is applied this frame.");
+						m_AmbientOcclusionFailureLogged = true;
+					}
+				}
+			}
+			// 7-1. 레이트레이싱 그림자 마스크 (G-Buffer·카메라·광원 버퍼 바인딩을 그대로 사용하는 Compute)
+			DeferredLightingPassData lightingData{};
+			const ShadowLightSet& shadowLights = acceptSceneMeshes ? lightManager.GetShadowLights() : localShadowLights;
+			lightingData.CascadeShadowLight = shadowLights.CascadeLight;
+			lightingData.SpotShadowLight = shadowLights.SpotLight;
+			lightingData.PointShadowLight = shadowLights.PointLight;
+			// 채널은 이번 프레임 광원 버퍼의 인덱스로 다시 정한다.
+			const RaytracedShadowAssignment raytracedLights = useRaytracedShadow ?
+				AssignRaytracedShadows(shadowLights, raytracedOverrides) : RaytracedShadowAssignment{};
+			if (!raytracedLights.Empty())
+			{
+				// 조명 패스 안에서 실행되므로 추적 비용을 별도 구간으로 잰다(조명 시간에도 포함된다).
+				// 이전 프레임의 출력이 SRV로 남아 있으면 같은 텍스처에 쓸 수 없다.
+				(void)rhi->BindTexture(nullptr, RaytracedShadowMaskSlot);
+				// 크기가 있는 광원만 누적·필터한다. 번호로 읽는 리소스를 쓸 수 없으면 한 표본의 결과를 그대로 쓴다.
+				const bool denoise = HasSoftRaytracedShadow(shadowLights, raytracedLights) && rhi->GetCapabilities().SupportsBindlessResources;
+				rhi->BeginPassMetrics(sourceNames[4] + L"_RaytracedShadowMask");
+				Engine::RHITexture* shadowMask = DispatchRaytracedShadowMask(*rhi, targetScene, viewID, sourceNames[4], camBuf, raytracedLights, denoise);
+				rhi->EndPassMetrics();
+				// Compute 파이프라인으로 바뀐 상태를 조명 파이프라인으로 되돌린다(같은 루트 시그니처라 그래픽 바인딩은 유지된다).
+				if (Engine::IsFailure(rhi->BindPipeline(m_LightingPipeline)))
+					return Engine::EResult::Fail;
+				if (shadowMask && Engine::IsSuccess(rhi->BindTextureSampler(shadowMask, sampler, RaytracedShadowMaskSlot)))
+				{
+					lightingData.RaytracedShadowLights = raytracedLights.Lights;
+				}
+				else if (!m_RaytracedShadowFailureLogged)
+				{
+					// 섀도맵에서 TLAS 캐스터를 이미 제외했으므로 이번 프레임에는 해당 그림자가 빠진다.
+					ENGINE_LOG_ERROR("Raytraced shadow mask was not produced; casters handled by raytracing are missing from shadows this frame.");
+					m_RaytracedShadowFailureLogged = true;
+				}
+			}
+			if (lightManager.HasShadowCastingLights())
+				lightingData.Shadow = lightManager.GetShadowData(cameraBuffer);
+			// 메인 씬만 타일 기반 컬링을 켜고, 독립 프리뷰는 타일 컬링 없이 전체 스튜디오 광원 순회
+			lightingData.UseTiledCulling = useTiledCulling ? 1u : 0u;
+			lightingData.UseSubsurfaceScattering = useSubsurface ? 1u : 0u;
+			// skyData로부터 태양 방향 및 구름, 대기 조명 데이터 주입
+			lightingData.Cloud = skyData.Cloud;
+			lightingData.SkyZenithColor = skyData.ZenithColor;
+			lightingData.SkyIntensity = skyData.SkyIntensity;
+			// 8. IBL textures (t10, t11, t12, space3).
+			lightingData.IBLIntensity = iblIntensity;
+			lightingData.ShadowAmbientFloor = shadowAmbientFloor;
+			auto* irradianceCube = getCube(irradiance.Get());
+			auto* prefilteredCube = getCube(prefiltered.Get());
+			const bool usesDynamicIbl = !irradianceCube && !prefilteredCube;
+			if (!irradianceCube && !prefilteredCube)
+			{
+				irradianceCube = dynamicIbl.Irradiance;
+				prefilteredCube = dynamicIbl.Prefiltered;
+			}
+			if (!irradianceCube) irradianceCube = prefilteredCube;
+			if (!prefilteredCube) prefilteredCube = irradianceCube;
+			const bool waterIbl = prefilteredCube && Renderer::Get().GetRHIType() == ERHIType::DirectX12;
+			auto* resolvedLut = brdfLut.Get();
+			if (!resolvedLut || !resolvedLut->GetRHITexture()) resolvedLut = defaultLut;
+			if (irradianceCube && prefilteredCube && resolvedLut && resolvedLut->GetRHITexture())
+			{
+				if (Engine::IsSuccess(rhi->BindTextureSampler(irradianceCube, sampler, MAX_MATERIAL_TEXTURE_SLOTS + 10)) &&
+					Engine::IsSuccess(rhi->BindTextureSampler(prefilteredCube, sampler, MAX_MATERIAL_TEXTURE_SLOTS + 11)) &&
+					Engine::IsSuccess(rhi->BindTextureSampler(resolvedLut->GetRHITexture(), sampler, MAX_MATERIAL_TEXTURE_SLOTS + 12)))
+					lightingData.HasIBLMaps = 1u;
+			}
+			m_AmbientSource = lightingData.HasIBLMaps != 0u ? (usesDynamicIbl ? EAmbientSource::DynamicIBL : EAmbientSource::StaticIBL)
+				: (lightManager.HasSkyLight() ? EAmbientSource::SkyLight : EAmbientSource::SkyColor);
+			// 8-1. 레이트레이싱 반사 (G-Buffer·광원·환경광 바인딩을 그대로 사용하는 Compute)
+			if (useRaytracedReflection)
+			{
+				// 이전 프레임의 출력이 SRV로 남아 있으면 같은 텍스처에 쓸 수 없다.
+				(void)rhi->BindTexture(nullptr, RaytracedReflectionSlot);
+				RaytracedReflectionInputs reflectionInputs;
+				reflectionInputs.SunLight = shadowLights.CascadeLight;
+				reflectionInputs.SkyZenith = glm::max(lightingData.SkyZenithColor, vec3(0.05f)) * glm::max(lightingData.SkyIntensity, 0.2f);
+				reflectionInputs.IBLIntensity = lightingData.IBLIntensity;
+				reflectionInputs.HasIBLMaps = lightingData.HasIBLMaps != 0u;
+				rhi->BeginPassMetrics(sourceNames[4] + L"_RaytracedReflection");
+				Engine::RHITexture* reflection = DispatchRaytracedReflection(*rhi, targetScene, viewID, sourceNames[4], camBuf, reflectionInputs);
+				rhi->EndPassMetrics();
+				if (Engine::IsFailure(rhi->BindPipeline(m_LightingPipeline)))
+					return Engine::EResult::Fail;
+				if (reflection && Engine::IsSuccess(rhi->BindTextureSampler(reflection, sampler, RaytracedReflectionSlot)))
+				{
+					lightingData.UseRaytracedReflections = 1u;
+				}
+				else if (!m_RaytracedReflectionFailureLogged)
+				{
+					ENGINE_LOG_ERROR("Raytraced reflections were not produced; environment reflections are used instead.");
+					m_RaytracedReflectionFailureLogged = true;
+				}
+			}
+			// 8-2. 프로브 GI 갱신 (광원·환경광 바인딩을 그대로 사용하는 Compute). 이번 프레임에 갱신한 아틀라스만 조명에 쓴다.
+			bool probeGIBound = false;
+			if (useProbeGI)
+			{
+				RaytracedReflectionInputs probeEnvironment;
+				probeEnvironment.SkyZenith = glm::max(lightingData.SkyZenithColor, vec3(0.05f)) * glm::max(lightingData.SkyIntensity, 0.2f);
+				probeEnvironment.IBLIntensity = lightingData.IBLIntensity;
+				probeEnvironment.HasIBLMaps = lightingData.HasIBLMaps != 0u;
+				ProbeGIAtlases atlases;
+				rhi->BeginPassMetrics(sourceNames[4] + L"_ProbeGIUpdate");
+				const bool updated = DispatchProbeGIUpdate(*rhi, targetScene, viewID, sourceNames[4], probeGIVolume, probeEnvironment, atlases);
+				rhi->EndPassMetrics();
+				if (Engine::IsFailure(rhi->BindPipeline(m_LightingPipeline)))
+					return Engine::EResult::Fail;
+				// 재질 슬롯 2·3·4(t2·t3·t4, space1)에 기본 선형 샘플러로 묶는다. 셰이더는 gBufferSampler로 읽는다.
+				probeGIBound = updated && Engine::IsSuccess(rhi->BindTextureSampler(atlases.Irradiance, sampler, ProbeGIIrradianceSlot)) &&
+					Engine::IsSuccess(rhi->BindTextureSampler(atlases.Distance, sampler, ProbeGIDistanceSlot)) &&
+					Engine::IsSuccess(rhi->BindTextureSampler(atlases.ProbeData, sampler, ProbeGIProbeDataSlot));
+				if (probeGIBound)
+				{
+					const ProbeGrid::GridDesc& grid = probeGIVolume.Grid;
+					ProbeGILightingData& gi = lightingData.ProbeGI;
+					gi.Enabled = 1u;
+					gi.GridOrigin = grid.Origin;
+					gi.GridSpacing = grid.Spacing;
+					gi.GridCounts = { grid.Counts.X, grid.Counts.Y, grid.Counts.Z };
+					gi.Intensity = probeGIVolume.Intensity;
+					gi.BlendDistance = probeGIVolume.BlendDistance;
+					gi.NormalBias = probeGIVolume.NormalBias;
+					gi.ViewBias = probeGIVolume.ViewBias;
+					gi.DebugView = probeGIDebugView ? 1u : 0u;
+				}
+				else if (!m_ProbeGIFailureLogged)
+				{
+					ENGINE_LOG_ERROR("Probe GI was not updated this frame; the previous ambient lighting is used instead.");
+					m_ProbeGIFailureLogged = true;
+				}
+			}
+			// 8-3. 앰비언트 오클루전 결과 (t13). 그림자·반사·프로브 Compute가 TLAS를 쓰고 난 뒤에 묶는다.
+			if (ambientOcclusionTexture && Engine::IsSuccess(rhi->BindTextureSampler(ambientOcclusionTexture, sampler, AmbientOcclusionSlot)))
+				lightingData.UseAmbientOcclusion = 1u;
+			// 8-4. 반투명 투과율 섀도맵 (t5, space1). 쓰지 못하면 셰이더가 섀도맵 필터만 쓴다.
+			Engine::RHITexture* translucentShadowTexture = nullptr;
+			if (m_TranslucentShadowActive)
+			{
+				if (auto* translucentShadow = rtMgr.GetRenderTarget(m_TranslucentShadowTargetName))
+					translucentShadowTexture = translucentShadow->GetTexture();
+			}
+			if (translucentShadowTexture && Engine::IsSuccess(rhi->BindTextureSampler(translucentShadowTexture, sampler, TranslucentShadowSlot)))
+				lightingData.UseTranslucentShadow = 1u;
+			if (aerialLut && IsSuccess(rhi->BindTextureSampler(aerialLut, sampler, AerialPerspectiveSlot)))
+			{
+				const auto sun = glm::length(skyData.SunDirection) > 0.001f
+					? glm::normalize(skyData.SunDirection) : glm::normalize(vec3(0.4f, 0.7f, -0.5f));
+				const auto color = glm::length(skyData.SunColor) > 0.001f ? skyData.SunColor : vec3(1.0f, 0.95f, 0.85f);
+				const float intensity = skyData.SunIntensity > 0.001f ? skyData.SunIntensity : 2.5f;
+				const float skyIntensity = skyData.SkyIntensity > 0.001f ? skyData.SkyIntensity : 1.0f;
+				lightingData.Aerial = { sun, 1u, color * (intensity * skyIntensity * 20.0f) };
+			}
+			if (waterIbl || lightingData.Aerial.Enabled != 0u)
+			{
+				auto surfaceLighting = waterData;
+				surfaceLighting.HasPrefilteredMap = waterIbl ? 1u : 0u;
+				surfaceLighting.Aerial = lightingData.Aerial;
+				for (const auto passID : { waterPassID, waterOitPassID })
+				{
+					if (auto* pass = RenderPassManager::Get().GetRenderPassByID(passID); pass && pass->IsEnabled())
+					{
+						pass->SetPassSampledTexture(WaterReflectionSlot, waterIbl ? prefilteredCube : nullptr);
+						pass->SetPassSampledTexture(AerialPerspectiveSlot, lightingData.Aerial.Enabled ? aerialLut : nullptr);
+						pass->SetPassConstantStruct(3, surfaceLighting);
+					}
+				}
+			}
+			// 9. 조명 패스 상수 버퍼 바인딩 (slot 3 -> b1, space3)
+			const uint32 sunIndex = acceptSceneMeshes ? lightManager.GetAtmosphereSunIndex(targetScene) : localAtmosphereSunIndex;
+			if (sunIndex != INVALID_SHADOW_LIGHT && cloudShadow.x > 0.0f && cloudShadow.y > 0.0f && shapeRHI && weatherRHI &&
+				Engine::IsSuccess(rhi->BindTextureSampler(shapeRHI, sampler, 0)) &&
+				Engine::IsSuccess(rhi->BindTextureSampler(weatherRHI, sampler, 1)))
+			{
+				lightingData.CloudShadowLight = sunIndex;
+				lightingData.CloudShadowStrength = cloudShadow.x;
+				lightingData.CloudShadowScale = cloudShadow.y;
+			}
+			if (Engine::IsFailure(rhi->BindConstantBuffer(&lightingData, sizeof(lightingData), 3)))
+				return Engine::EResult::Fail;
+			// 10. 조명은 접촉 그림자에서 G-Buffer 위치를 화면 좌표로 다시 찾으므로 G-Buffer를 그린 카메라로 바꾼다.
+			if (Engine::IsFailure(rhi->BindConstantBuffer(&sceneCamBuf, sizeof(CameraBuffer), 0)))
+				return Engine::EResult::Fail;
+			// 11. 풀스크린 쿼드 조명 합성 실행
+			if (Engine::IsFailure(rhi->Draw(3)))
+				return Engine::EResult::Fail;
+			if (lightingData.Aerial.Enabled)
+				(void)rhi->BindTexture(nullptr, AerialPerspectiveSlot);
+			// t13에 남은 AO가 다른 뷰포트의 TLAS 바인딩과 겹치지 않게 비운다(이미 기록한 Draw에는 영향이 없다).
+			if (ambientOcclusionTexture)
+				(void)rhi->BindTexture(nullptr, AmbientOcclusionSlot);
+			// 다음 프레임에 투과율 패스가 이 타깃에 쓰므로 읽기 바인딩을 남기지 않는다.
+			if (translucentShadowTexture)
+				(void)rhi->BindTexture(nullptr, TranslucentShadowSlot);
+			// 다음 프레임 갱신 Compute가 같은 아틀라스에 쓰므로 읽기 바인딩을 남기지 않는다.
+			if (probeGIBound)
+			{
+				for (const uint32 slot : { ProbeGIIrradianceSlot, ProbeGIDistanceSlot, ProbeGIProbeDataSlot })
+					(void)rhi->BindTexture(nullptr, slot);
+			}
+			return Engine::EResult::Success;
+		},
+		passes.Lighting
+	);
+}
+
+Engine::ShadowLightSet Engine::DeferredSceneRenderer::CollectViewShadowLights(Engine::Scene* scene, bool usesGlobalLights) const
+{
+	// 메인 뷰포트는 LightManager가 모은 활성 씬 전체의 광원을, 독립 프리뷰는 자기 씬의 광원만 사용한다.
+	std::vector<Engine::Scene*> scenes;
+	if (usesGlobalLights && Engine::SceneManager::IsCreated())
+		scenes = Engine::SceneManager::Get().GetActiveScenes();
+	else
+		scenes.push_back(scene);
+	return Engine::LightManager::CollectShadowLights(scenes);
+}

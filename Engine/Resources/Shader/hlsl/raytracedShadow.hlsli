@@ -7,7 +7,7 @@
 static const uint MAX_RAYTRACED_SHADOW_LIGHTS = 4u;
 static const uint INVALID_LIGHT = 0xFFFFFFFFu;
 
-// DeferredSceneRenderer.cpp의 RaytracedShadowDenoiseParams (b1, space3). 텍스처는 gBindlessTextures의 번호다.
+// DeferredSceneRaytracing.cpp의 RaytracedShadowDenoiseParams (b1, space3). 텍스처는 gBindlessTextures의 번호다.
 struct RaytracedShadowDenoiseParams
 {
 	float4x4 PrevViewProjection;

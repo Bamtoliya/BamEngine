@@ -1,16 +1,18 @@
 ﻿#include "ResourceDependencySnapshot.h"
+#include <cstddef>
+#include <unordered_map>
 
 BEGIN(Engine)
 
 bool ResourceDependencySnapshot::HasKnownCycle() const
 {
-    std::unordered_map<Handle, size_t> indices;
+    std::unordered_map<Handle, std::size_t> indices;
     indices.reserve(Nodes.size());
 
-    for (size_t i = 0; i < Nodes.size(); ++i)
+    for (std::size_t i = 0; i < Nodes.size(); ++i)
         indices.emplace(Nodes[i].Id, i);
 
-    std::vector<size_t> incoming(Nodes.size(), 0);
+    std::vector<std::size_t> incoming(Nodes.size(), 0);
 
     for (const auto& node : Nodes)
     {
@@ -23,20 +25,20 @@ bool ResourceDependencySnapshot::HasKnownCycle() const
         }
     }
 
-    std::vector<size_t> ready;
+    std::vector<std::size_t> ready;
     ready.reserve(Nodes.size());
 
-    for (size_t i = 0; i < incoming.size(); ++i)
+    for (std::size_t i = 0; i < incoming.size(); ++i)
     {
         if (incoming[i] == 0)
             ready.push_back(i);
     }
 
-    size_t processed = 0;
+    std::size_t processed = 0;
 
     while (!ready.empty())
     {
-        const size_t index = ready.back();
+        const std::size_t index = ready.back();
         ready.pop_back();
 
         ++processed;

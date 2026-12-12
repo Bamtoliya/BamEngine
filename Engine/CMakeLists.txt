@@ -20,7 +20,8 @@ file(GLOB_RECURSE ENGINE_INLINE CONFIGURE_DEPENDS "${ENGINE_SOURCE_DIR}/*.inl")
 
 include(ShaderReflection)
 set(ENGINE_DATA_TABLE_SOURCE "${ENGINE_SOURCE_DIR}/Gameplay/Private/DataTable.cpp")
-list(REMOVE_ITEM ENGINE_SOURCES "${ENGINE_SHADER_REFLECTION_SOURCE}" "${ENGINE_DATA_TABLE_SOURCE}")
+set(ENGINE_DEPENDENCY_SOURCE "${ENGINE_SOURCE_DIR}/Resource/Private/ResourceDependencySnapshot.cpp")
+list(REMOVE_ITEM ENGINE_SOURCES "${ENGINE_DEPENDENCY_SOURCE}" "${ENGINE_SHADER_REFLECTION_SOURCE}" "${ENGINE_DATA_TABLE_SOURCE}")
 
 # CSV parsing and editing use the standard library and the Engine export macro only.
 add_library(EngineDataTable OBJECT "${ENGINE_DATA_TABLE_SOURCE}")
@@ -28,7 +29,16 @@ target_include_directories(EngineDataTable PRIVATE
     "${ENGINE_SOURCE_DIR}/Core/Public"
     "${ENGINE_SOURCE_DIR}/Gameplay/Public"
 )
-foreach(object_target IN ITEMS EngineShaderReflection EngineDataTable)
+# Dependency queries operate on captured handles, without a live ResourceManager.
+add_library(EngineResourceDependencies OBJECT "${ENGINE_DEPENDENCY_SOURCE}")
+target_include_directories(EngineResourceDependencies PRIVATE
+    "${ENGINE_SOURCE_DIR}/Core/Public"
+    "${ENGINE_SOURCE_DIR}/Core/Interface/Public"
+    "${ENGINE_SOURCE_DIR}/Resource/Public"
+)
+target_link_libraries(EngineResourceDependencies PRIVATE glm::glm)
+
+foreach(object_target IN ITEMS EngineShaderReflection EngineDataTable EngineResourceDependencies)
     set_target_properties(${object_target} PROPERTIES
         UNITY_BUILD OFF
         DISABLE_PRECOMPILE_HEADERS ON
@@ -73,6 +83,7 @@ add_library(BamEngine ALIAS Engine)
 target_sources(Engine PRIVATE
     $<TARGET_OBJECTS:EngineShaderReflection>
     $<TARGET_OBJECTS:EngineDataTable>
+    $<TARGET_OBJECTS:EngineResourceDependencies>
 )
 
 # ==============================================================================
@@ -86,6 +97,7 @@ set_source_files_properties(
 
 set_source_files_properties(
     "${ENGINE_SOURCE_DIR}/Gameplay/Private/SaveGameMigration.cpp"
+    "${ENGINE_SOURCE_DIR}/Resource/Private/ResourceDiagnostics.cpp"
     "${ENGINE_SOURCE_DIR}/Physics/Private/ColliderShapeCodecs.cpp"
     "${ENGINE_SOURCE_DIR}/World/Entity/Private/EntityReferenceCodecs.cpp"
     PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON SKIP_PRECOMPILE_HEADERS ON
@@ -109,6 +121,7 @@ set(_engine_glm_definitions
 )
 
 target_compile_definitions(Engine PUBLIC ${_engine_glm_definitions})
+target_compile_definitions(EngineResourceDependencies PRIVATE ${_engine_glm_definitions})
 
 # MSVC 전용 컴파일러 옵션
 if(MSVC)

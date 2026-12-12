@@ -6,7 +6,7 @@
 static const uint PROBE_IRRADIANCE_TEXELS = 8u;
 static const uint PROBE_DISTANCE_TEXELS = 16u;
 
-// DeferredSceneRenderer.cpp의 ProbeGIUpdateParams (b1, space3)
+// DeferredSceneRaytracing.cpp의 ProbeGIUpdateParams (b1, space3)
 struct ProbeGIUpdateParams
 {
 	float3 GridOrigin;      // 첫 프로브의 위치

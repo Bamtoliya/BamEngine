@@ -101,7 +101,21 @@ Editor와 Client는 각 호스트에서 입력을 갱신한 뒤 `Update(..., fal
 | ARCH-05 기능별 등록 | [엔티티 참조와 충돌체 코덱](./EngineReflectionIntegration.md)은 각각 World/Entity와 Physics가 소유한다. ReflectionRegistry가 등록 순서와 실패 정리를 관리한다. | 전체 테스트 통과 보고. 개별 로그 미확인 |
 | ARCH-05 빌드와 SDK | [EngineDataTable과 EngineShaderReflection](./RuntimeHeaderDependencies.md)은 기존 Engine 바이너리에 포함한다. | 독립 SDK 확인. 웹 정적 링크는 별도 확인 대상 |
 
-병합 후 기존 식생 작업을 복원한 main에서 [ResourceHandleCheck](../../../Engine/examples/ResourceHandleCheck.cpp)의 식생 모델 생성 검사가 실패했다. [Model::OnPostLoad](../../../Engine/Source/Model/Private/Model.cpp)는 SourceNodeKey가 있는 노드에서 MeshAttachmentKeys와 MeshIndices의 개수가 같은지 확인한다. 테스트 데이터에 누락된 키를 추가한 후 사용자가 해당 검사 통과를 확인했다. 병합 후 전체 테스트 결과는 아직 확인하지 않았다.
+병합 후 기존 식생 작업을 복원한 main에서 [ResourceHandleCheck](../../../Engine/examples/ResourceHandleCheck.cpp)의 식생 모델 생성 검사가 실패했다. [Model::OnPostLoad](../../../Engine/Source/Model/Private/Model.cpp)는 SourceNodeKey가 있는 노드에서 MeshAttachmentKeys와 MeshIndices의 개수가 같은지 확인한다. 테스트 데이터에 누락된 키를 추가한 후 사용자가 병합된 main에서 전체 테스트 통과를 확인했다. 이 결과는 2차 개편 적용 전 기준이다.
+
+### 2차 개편 후 변경할 파일 찾기
+
+| 변경할 동작 | 시작 위치 |
+| --- | --- |
+| 프레임 순서와 개별 그리기 | [렌더링 코드 지도](./RenderCodeMap.md)에서 프레임, 패스, 그리기, 파이프라인을 구분한다. |
+| 그래프 노드의 핀·기본값 | [GraphGameplayLibrary.h](../../../Engine/Source/Graph/Libraries/Public/GraphGameplayLibrary.h)는 기능별 헤더 16개를 모은다. 노드 구현은 해당 Graph*Nodes.h에서 수정한다. IK는 GraphAnimationNodes, 타임라인·스프라이트·애니메이터는 GraphAnimatorNodes, 저장·퀘스트·인벤토리·데이터 테이블은 GraphProgressNodes에 있다. |
+| 그래프에서 대상 엔티티를 찾지 못할 때 | [GraphGameplayTarget.h](../../../Engine/Source/Graph/Libraries/Public/GraphGameplayTarget.h)에서 음수 ID의 현재 엔티티 선택과 레지스트리 유효성 검사를 확인한다. AI·이벤트·VFX 노드와 C++ 구현이 이 함수를 공유한다. |
+| Scene View 스플라인과 타일맵 | [SceneViewportSpline.cpp](../../../Editor/Source/ImGui/ViewportPanel/Private/SceneViewportSpline.cpp)는 제어점 선택·드래그·롤 편집을, [SceneViewportTilemap.cpp](../../../Editor/Source/ImGui/ViewportPanel/Private/SceneViewportTilemap.cpp)는 셀 그리드와 브러시 작업을 맡는다. 화면 투영은 [SceneViewportCoordinates.h](../../../Editor/Source/ImGui/ViewportPanel/Private/SceneViewportCoordinates.h)에서 확인한다. |
+| 리소스 참조 수와 의존 관계 | [ResourceDiagnostics.cpp](../../../Engine/Source/Resource/Private/ResourceDiagnostics.cpp)가 상태를 읽는다. [ResourceDependencySnapshot.cpp](../../../Engine/Source/Resource/Private/ResourceDependencySnapshot.cpp)는 이미 수집한 노드로 순환을 판정한다. |
+| Scene View 기즈모 | [SceneViewportGizmos.cpp](../../../Editor/Source/ImGui/ViewportPanel/Private/SceneViewportGizmos.cpp)에서 변환·내비게이션 링크 착지점·뷰 회전을 확인한다. 드래그를 마칠 때 편집 이력과 프리팹 변경 표시를 확인한다. |
+| Scene View 지형 브러시 | [SceneViewportTerrain.cpp](../../../Editor/Source/ImGui/ViewportPanel/Private/SceneViewportTerrain.cpp)의 `HandleTerrainSculpting`에서 레이 판정, 편집 대상 타일 수집과 스트로크별 복원 데이터를 추적한다. |
+| Scene View 내비게이션 베이크 | [SceneViewportNavigation.cpp](../../../Editor/Source/ImGui/ViewportPanel/Private/SceneViewportNavigation.cpp)에서 그리드 생성과 비동기 메시 베이크의 시작·완료·취소를 추적한다. |
+| Scene View HDR 캡처 | [SceneViewportHDRCapture.cpp](../../../Editor/Source/ImGui/ViewportPanel/Private/SceneViewportHDRCapture.cpp)에서 캡처 위치, 여섯 면의 읽기, 파일 저장과 취소를 추적한다. |
 
 ### 플레이 종료 뒤 퀘스트나 인벤토리가 남을 때
 
@@ -109,7 +123,7 @@ Editor와 Client는 각 호스트에서 입력을 갱신한 뒤 `Update(..., fal
 
 | 경계 | 동작 |
 | --- | --- |
-| 그래프 노드 호출 | [GraphGameplayLibrary.h](../../../Engine/Source/Graph/Libraries/Public/GraphGameplayLibrary.h)의 노드가 [구현](../../../Engine/Source/Graph/Libraries/Private/GraphGameplayLibrary.cpp)을 호출한다. C++에서 함수만 필요하면 [GraphGameplayApi.h](../../../Engine/Source/Graph/Libraries/Public/GraphGameplayApi.h)를 포함한다. |
+| 그래프 노드 호출 | 기능별 헤더에서 직접 컴포넌트를 조작하거나 [공통 구현](../../../Engine/Source/Graph/Libraries/Private/GraphGameplayLibrary.cpp)을 호출한다. C++에서 공통 함수만 필요하면 [GraphGameplayApi.h](../../../Engine/Source/Graph/Libraries/Public/GraphGameplayApi.h)를 포함한다. |
 | 일반 씬 교체·일시정지 | 게임 진행 상태와 테이블을 유지한다. |
 | PIE | [FinishPlaySession](../../../Editor/Source/PIE/Private/PIEManager.cpp)은 편집 씬 복원 성공 또는 강제 정지 때만 실행한다. 복원 실패 시 게임 상태를 지우지 않는다. 기존 오디오 정지와 선택 해제는 복원 시도 전에 실행된다. |
 | Editor 프로젝트 전환 | [SwitchProject](../../../Editor/Source/Project/Private/ProjectSessionManager.cpp)는 이전 프로젝트의 씬·리소스·모듈 해제가 성공한 뒤 새 경로를 적용하기 전에 초기화한다. |
