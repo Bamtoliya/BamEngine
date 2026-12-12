@@ -2,8 +2,13 @@
 
 #include "EditorDocumentInterface.h"
 
+namespace Engine { class SceneManager; }
+
 namespace Editor
 {
+    class SceneDocument;
+    class SceneEditHistory;
+
     class EditorDocumentManager final
     {
     public:
@@ -22,6 +27,11 @@ namespace Editor
         bool SetActive(EditorDocumentId id);
         EditorDocumentId GetActiveId() const { return m_ActiveId; }
 
+        // 미저장 확인과 SceneManager의 교체가 끝난 뒤 호출한다. 현재 씬이 없으면 기존 문서를 해제한다.
+        void AdoptCurrentScene(Engine::SceneManager& scenes, SceneEditHistory& history, const std::filesystem::path& path);
+        EditorDocumentId GetSceneDocumentId() const { return m_SceneDocumentId; }
+        SceneDocument* GetSceneDocument();
+
         std::vector<EditorDocumentId> GetDocumentIds() const;
         std::vector<EditorDocumentId> GetModifiedDocumentIds() const;
 
@@ -35,5 +45,6 @@ namespace Editor
         std::map<EditorDocumentId, std::unique_ptr<IEditorDocument>> m_Documents;
         EditorDocumentId m_NextId = 1;
         EditorDocumentId m_ActiveId = InvalidEditorDocumentId;
+        EditorDocumentId m_SceneDocumentId = InvalidEditorDocumentId;
     };
 }

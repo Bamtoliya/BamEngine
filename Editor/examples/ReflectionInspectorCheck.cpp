@@ -1,5 +1,7 @@
 ﻿#include "Engine_Includes.h"
 #include "ReflectionInspectorSupport.h"
+#include "MaterialInstance.h"
+#include "Model.h"
 #include "ReflectionPropertyDrawer.h"
 #include "EditCondition.h"
 #include "InputManager.h"

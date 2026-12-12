@@ -11,6 +11,7 @@ public:
 	virtual ~ResourceEditorInterface();
 	virtual bool IsSupported(const std::filesystem::path& assetPath) const = 0;
 	virtual bool HasUnsavedResourceChanges() const { return false; }
+	bool HasPendingResourceAction() const { return m_PendingDiscardAction || m_ConfirmedResourceAction; }
     virtual void SaveResource() {}
     virtual bool CanUndoDocument() const { return false; }
     virtual bool CanRedoDocument() const { return false; }
@@ -72,7 +73,7 @@ protected:
 private:
     friend class ImGuiManager;
     void DrawDiscardConfirmation();
-    void CloseResourceDocument();
+    bool CloseResourceDocument();
 protected:
     std::filesystem::path m_TargetResourcePath;
 private:

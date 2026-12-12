@@ -62,6 +62,21 @@ add_subdirectory(Plugins)
 # 4. Target Properties & Compilation Settings
 # ==============================================================================
 set_source_files_properties(
+    "${EDITOR_SOURCE_DIR}/Document/Private/EditorSceneRetirement.cpp"
+    "${EDITOR_SOURCE_DIR}/Project/Private/ProjectStartupScene.cpp"
+    "${EDITOR_SOURCE_DIR}/ImGui/Private/EditorSceneLoader.cpp"
+    "${EDITOR_SOURCE_DIR}/ImGui/Private/EditorStyleArchive.cpp"
+    "${EDITOR_SOURCE_DIR}/ImGui/Private/ImGuiManagerAssets.cpp"
+    "${EDITOR_SOURCE_DIR}/ImGui/Private/ImGuiManagerDocuments.cpp"
+    "${EDITOR_SOURCE_DIR}/ImGui/Private/ImGuiManagerStyle.cpp"
+    "${EDITOR_SOURCE_DIR}/ImGui/Private/ImGuiManagerPanels.cpp"
+    "${EDITOR_SOURCE_DIR}/ImGui/Private/ImGuiManagerResourceEditors.cpp"
+    "${EDITOR_SOURCE_DIR}/ImGui/Private/ResourceEditorTarget.cpp"
+    "${EDITOR_SOURCE_DIR}/ImGui/Private/MissingResourceRecovery.cpp"
+    PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON
+)
+
+set_source_files_properties(
     "${EDITOR_SOURCE_DIR}/AssetManager/Private/StbImageImpl.cpp"
     PROPERTIES
         SKIP_UNITY_BUILD_INCLUSION ON
@@ -69,7 +84,6 @@ set_source_files_properties(
 )
 
 set_target_properties(Editor PROPERTIES
-    UNITY_BUILD ON
     FOLDER "Applications"
     VS_DEBUGGER_WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
 )

@@ -169,8 +169,8 @@ void Editor::RenderGraphViewerPanel::DrawSummaryBar()
 	const auto activeViews = Engine::DeferredProfilePasses::GetActiveViewNames();
 	if (!activeViews.empty())
 	{
-		if (m_SelectedViewName.empty())
-			m_SelectedViewName = activeViews.front();
+		if (std::find(activeViews.begin(), activeViews.end(), m_SelectedViewName) == activeViews.end())
+			RefreshFromDefaultProfile();
 		ImGui::SameLine();
 		ImGui::SetNextItemWidth(140.0f);
 		if (ImGui::BeginCombo("##RGViewSelector", m_SelectedViewName.c_str()))
@@ -221,10 +221,18 @@ void Editor::RenderGraphViewerPanel::DrawSummaryBar()
 		const std::size_t gpuPoolCount = m_SelectedViewName.empty()
 			? Engine::DeferredProfilePasses::GetLatestGpuTransientCachedCount()
 			: Engine::DeferredProfilePasses::GetGpuTransientCachedCountForView(m_SelectedViewName);
-		ImGui::TextColored(ImVec4(0.4f, 0.9f, 0.55f, 1.0f),
+		const bool failed = Engine::DeferredProfilePasses::HasTransientAllocationFailure(m_SelectedViewName);
+		const ImVec4 warning(0.9f, 0.6f, 0.2f, 1.0f);
+		ImGui::TextColored(failed ? warning : ImVec4(0.4f, 0.9f, 0.55f, 1.0f),
 			LOCAL_CSTR("RenderGraphViewer.Summary.LiveExecFormat"),
 			Engine::DeferredProfilePasses::GetLastFrameSubmittedBarrierCount(),
 			gpuPoolCount);
+		if (failed)
+		{
+			ImGui::PushStyleColor(ImGuiCol_Text, warning);
+			ImGui::TextWrapped("%s", LOCAL_CSTR("RenderGraphViewer.Summary.PoolAllocationFailed"));
+			ImGui::PopStyleColor();
+		}
 	}
 }
 

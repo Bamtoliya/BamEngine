@@ -1,4 +1,7 @@
 ﻿#include "RecoveryManager.h"
+#include "RecoveryFiles.h"
+#include "PIEManager.h"
+#include "SceneEditHistory.h"
 #include "EditorUI.h"
 #include "Application.h"
 #include "SceneDocument.h"
@@ -13,7 +16,6 @@
 #include <imgui.h>
 #include <fstream>
 #include <chrono>
-#include <sstream>
 
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
@@ -43,6 +45,12 @@ Engine::EResult RecoveryManager::Initialize(void* arg)
 {
 	if (!arg) return Engine::EResult::InvalidArgument;
 	CAST_DESC;
+	// 프로젝트를 바꿀 때 메모리에 남아 있는 이전 복구 후보와 타이머만 초기화한다.
+	m_RecoveryInfo = {};
+	m_RestoreFailed = false;
+	m_ShowRecoveryModal = false;
+	m_ModalTriggered = false;
+	m_ElapsedTime = 0.0f;
 	m_ProjectRoot = desc->ProjectRoot.empty() ? std::filesystem::current_path() : desc->ProjectRoot;
 	m_RecoveryDir = m_ProjectRoot / "Temp/Recovery";
 	m_SessionLockPath = m_ProjectRoot / "Temp/Session.lock";
@@ -78,18 +86,19 @@ void RecoveryManager::OnStartup()
 
 void RecoveryManager::OnShutdown()
 {
-	RemoveSessionLock();
+	if (m_SessionLockPath.empty())
+		return;
+
+	if (const auto ec = RecoveryFiles::EndSession(m_SessionLockPath, HasPendingRecovery()))
+		BAM_LOG(Warn, "Editor", "Recovery", "Failed to finalize recovery session: {}", ec.message());
 }
 
 void RecoveryManager::CheckPreviousSessionAndRecovery()
 {
 	std::error_code ec;
-	const bool sessionLockExists = std::filesystem::exists(m_SessionLockPath, ec);
-
-	if (sessionLockExists)
+	if (RecoveryFiles::ShouldCheck(m_SessionLockPath))
 	{
-		BAM_LOG(Warn, "Editor", "Recovery", "Previous session lock found at: {}. Investigating recovery candidates...",
-			m_SessionLockPath.string());
+		BAM_LOG(Info, "Editor", "Recovery", "Checking recovery candidates in {}", m_RecoveryDir.string());
 
 		RecoverySnapshotInfo info;
 		if (LoadRecoveryMetadata(info) && std::filesystem::exists(info.SnapshotFilePath, ec))
@@ -126,15 +135,6 @@ void RecoveryManager::CreateSessionLock()
 	}
 }
 
-void RecoveryManager::RemoveSessionLock()
-{
-	std::error_code ec;
-	if (std::filesystem::exists(m_SessionLockPath, ec))
-	{
-		std::filesystem::remove(m_SessionLockPath, ec);
-	}
-}
-
 void RecoveryManager::MarkSessionCrashed()
 {
 	std::ofstream lockFile(m_SessionLockPath, std::ios::trunc);
@@ -151,6 +151,10 @@ void RecoveryManager::MarkSessionCrashed()
 
 bool RecoveryManager::WriteSnapshotInternal(const std::filesystem::path& targetPath, const std::string& reason)
 {
+	// 사용자가 복원 또는 폐기를 결정할 때까지 이전 세션의 파일을 보호한다.
+	if (HasPendingRecovery())
+		return false;
+
 	auto* doc = Application::Get().GetSceneDocument();
 	if (!doc)
 		return false;
@@ -161,6 +165,8 @@ bool RecoveryManager::WriteSnapshotInternal(const std::filesystem::path& targetP
 
 	std::error_code ec;
 	std::filesystem::create_directories(targetPath.parent_path(), ec);
+	if (ec)
+		return false;
 
 	// 저장하지 않은 지형 편집을 스냅샷 옆 임시 파일로 남긴다. 원본 .bamterrain은 사용자가 씬을 저장할 때만 바뀐다.
 	// 사본을 쓰지 못해도 씬 스냅샷은 남긴다(그 지형은 복구 시 마지막 저장 파일을 쓴다).
@@ -170,20 +176,6 @@ bool RecoveryManager::WriteSnapshotInternal(const std::filesystem::path& targetP
 	if (!scene->WriteArchive(writer))
 		return false;
 
-	const std::filesystem::path tmpPath = targetPath.string() + ".tmp";
-	if (!writer.SaveToFile(tmpPath))
-		return false;
-
-	std::filesystem::copy_file(tmpPath, targetPath, std::filesystem::copy_options::overwrite_existing, ec);
-	std::filesystem::remove(tmpPath, ec);
-
-	if (ec)
-	{
-		BAM_LOG(Error, "Editor", "Recovery", "Failed to finalize snapshot file: {}", ec.message());
-		return false;
-	}
-
-	// 메타데이터 갱신
 	RecoverySnapshotInfo info;
 	info.IsValid = true;
 	info.SnapshotFilePath = targetPath;
@@ -192,27 +184,12 @@ bool RecoveryManager::WriteSnapshotInternal(const std::filesystem::path& targetP
 	info.Timestamp = GetCurrentTimestampString();
 	info.SaveReason = reason;
 
-	SaveRecoveryMetadata(info);
-	return true;
-}
-
-void RecoveryManager::SaveRecoveryMetadata(const RecoverySnapshotInfo& info)
-{
-	std::error_code ec;
-	std::filesystem::create_directories(m_MetadataPath.parent_path(), ec);
-
-	std::ofstream metaFile(m_MetadataPath);
-	if (metaFile.is_open())
+	if (!RecoveryFiles::Save(writer, info, m_MetadataPath))
 	{
-		metaFile << "{\n";
-		metaFile << "  \"SnapshotFilePath\": \"" << info.SnapshotFilePath.generic_string() << "\",\n";
-		metaFile << "  \"OriginalScenePath\": \"" << info.OriginalScenePath.generic_string() << "\",\n";
-		metaFile << "  \"SceneName\": \"" << info.SceneName << "\",\n";
-		metaFile << "  \"Timestamp\": \"" << info.Timestamp << "\",\n";
-		metaFile << "  \"SaveReason\": \"" << info.SaveReason << "\"\n";
-		metaFile << "}\n";
-		metaFile.flush();
+		BAM_LOG(Error, "Editor", "Recovery", "Failed to save recovery snapshot or metadata: {}", targetPath.string());
+		return false;
 	}
+	return true;
 }
 
 bool RecoveryManager::LoadRecoveryMetadata(RecoverySnapshotInfo& outInfo)
@@ -302,7 +279,7 @@ void RecoveryManager::ExecuteEmergencySnapshot()
 
 bool RecoveryManager::RestoreSnapshot()
 {
-	if (!m_RecoveryInfo.IsValid || m_RecoveryInfo.SnapshotFilePath.empty())
+	if (!m_RecoveryInfo.IsValid || m_RecoveryInfo.SnapshotFilePath.empty() || !PIEManager::Get().IsEditing())
 		return false;
 
 	archive::JsonArchive reader;
@@ -320,7 +297,10 @@ bool RecoveryManager::RestoreSnapshot()
 	}
 
 	// 원본 씬 문서 경로로 재채택하여 사용자가 바로 이어서 저장/작업할 수 있도록 연결
-	Application::Get().AdoptSceneDocument(m_RecoveryInfo.OriginalScenePath);
+	auto& app = Application::Get();
+	app.AdoptSceneDocument(m_RecoveryInfo.OriginalScenePath);
+	// 문서 채택이 저장 기준선을 초기화하므로 복구한 변경은 그 뒤에 표시한다.
+	app.GetEditHistory().NotifyUntrackedChange();
 
 	BAM_LOG(Info, "Editor", "Recovery", "Work restored successfully from: {}. Document adopted as: {}",
 		m_RecoveryInfo.SnapshotFilePath.string(), m_RecoveryInfo.OriginalScenePath.string());
@@ -407,6 +387,8 @@ void RecoveryManager::DrawRecoveryModal()
 		}
 
 		ImGui::Spacing();
+		if (m_RestoreFailed)
+			ImGui::TextWrapped("%s", LOCAL_CSTR("Recovery.RestoreFailed"));
 		ImGui::TextWrapped("%s", LOCAL_CSTR("Recovery.PromptQuestion"));
 		ImGui::Spacing();
 
@@ -420,9 +402,13 @@ void RecoveryManager::DrawRecoveryModal()
 		EditorUI::DialogButtonBarOptions options;
 		options.CancelIndex = -1; // 복구 파일 폐기는 명시적인 버튼 선택으로만 수행한다.
 		const int action = EditorUI::DialogButtonBar("RecoveryActions", actions, IM_ARRAYSIZE(actions), options);
-		if (action == 0) DiscardSnapshot();
-		else if (action == 1) RestoreSnapshot();
-		if (action >= 0) ImGui::CloseCurrentPopup();
+		if (action == 0)
+			DiscardSnapshot();
+		else if (action == 1)
+			m_RestoreFailed = !RestoreSnapshot();
+
+		if (!HasPendingRecovery())
+			ImGui::CloseCurrentPopup();
 
 		ImGui::EndPopup();
 	}

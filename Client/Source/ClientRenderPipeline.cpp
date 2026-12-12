@@ -73,16 +73,10 @@ EResult Client::ClientRenderPipeline::Initialize(const std::string& profileUri, 
             return fail(Engine::Unicode::WideToUtf8(desc.Key), "Could not register the required shader: " + Engine::Unicode::WideToUtf8(desc.Path));
     }
 
-    m_UseInternalResolution = profile.InternalWidth > 0 && profile.InternalHeight > 0;
     m_IntegerUpscale = profile.IntegerUpscale;
     m_PointUpscale = profile.PointUpscale;
-    m_InternalWidth = profile.InternalWidth;
-    m_InternalHeight = profile.InternalHeight;
     m_OutputWidth = width;
     m_OutputHeight = height;
-
-    const uint32 sceneWidth = m_UseInternalResolution ? m_InternalWidth : width;
-    const uint32 sceneHeight = m_UseInternalResolution ? m_InternalHeight : height;
 
     result = m_Passes.Initialize(profile, L"Client", width, height);
     if (!result)
@@ -92,6 +86,7 @@ EResult Client::ClientRenderPipeline::Initialize(const std::string& profileUri, 
 
     if (m_Passes.UsesScenePostProcess())
     {
+        const auto [sceneWidth, sceneHeight] = m_Passes.ResolveSceneSize(width, height);
         m_PostProcess.Initialize(L"Client");
         m_PostProcess.PrepareResources(sceneWidth, sceneHeight);
         if (IsFailure(m_PostProcess.Resize(sceneWidth, sceneHeight)) || !m_SceneSettings.CaptureDefaults(m_PostProcess))
@@ -118,11 +113,12 @@ EResult Client::ClientRenderPipeline::Initialize(const std::string& profileUri, 
     if (!m_PresentPipeline || !m_PresentPipeline->GetNativeHandle())
         return fail("Output", "Could not create the back-buffer presentation pipeline.");
 
+    const bool useInternal = m_Passes.HasInternalResolution();
     RenderPassDesc ui{};
     ui.name = L"Client UI";
-    ui.priority = m_UseInternalResolution ? 300u : 200u;
+    ui.priority = useInternal ? 300u : 200u;
     ui.passType = ERenderPassType::UI;
-    if (m_UseInternalResolution)
+    if (useInternal)
     {
         ui.loadOperation = ERenderPassLoadOperation::RPLO_Load;
         ui.storeOperation = ERenderPassStoreOperation::RPSO_Store;
@@ -138,9 +134,9 @@ EResult Client::ClientRenderPipeline::Initialize(const std::string& profileUri, 
 
     RenderPassDesc output{};
     output.name = L"Client Present";
-    output.priority = m_UseInternalResolution ? 200u : 300u;
+    output.priority = useInternal ? 200u : 300u;
     output.loadOperation = ERenderPassLoadOperation::RPLO_Clear;
-    if (m_UseInternalResolution)
+    if (useInternal)
         output.overrideClearColor = vec4(0.0f, 0.0f, 0.0f, 1.0f);
     output.acceptedBlendModes = EBlendMode::None;
     m_PresentPass = passes.RegisterRenderPass(std::move(output));
@@ -160,8 +156,7 @@ EResult Client::ClientRenderPipeline::Resize(uint32 width, uint32 height)
     const auto result = m_Passes.Resize(width, height);
     if (IsFailure(result) || !m_Passes.UsesScenePostProcess())
         return result;
-    const uint32 sceneWidth = m_UseInternalResolution ? m_InternalWidth : width;
-    const uint32 sceneHeight = m_UseInternalResolution ? m_InternalHeight : height;
+    const auto [sceneWidth, sceneHeight] = m_Passes.ResolveSceneSize(width, height);
     return m_PostProcess.Resize(sceneWidth, sceneHeight);
 }
 
@@ -177,27 +172,28 @@ void Client::ClientRenderPipeline::Submit(const CameraBuffer& camera, Engine::Sc
     }
 
     const auto geometry = m_Passes.GetPass("GBuffer");
+    const auto& inputs = m_Passes.GetLightingInputs();
     passes.GetRenderPassByID(geometry)->SetPointSpriteSampling(pixelPerfect);
     // 피사계 심도가 켜져 있으면 반투명 표면의 깊이를 기록한다. 장면 설정은 Submit 뒤에 적용되므로 이전 프레임의 켜짐 상태를 따른다.
     m_SceneRenderer.SetTranslucentDepthEnabled(m_PostProcess.UsesTranslucentDepth());
     m_SceneRenderer.Submit(camera, &scene, {
         m_Passes.GetPass("DirectionalShadow"), m_Passes.GetPass("PointShadow"), geometry,
         m_Passes.GetPass("DeferredLighting"), m_Passes.GetPass("ForwardOpaque"), m_Passes.GetPass("ForwardTransparent"),
-        m_Passes.GetLightingInputs(), m_Passes.GetPointShadowInput()
+        inputs, m_Passes.GetPointShadowInput()
     });
 
     auto color = m_Passes.GetColorTarget();
     if (m_Passes.UsesScenePostProcess() && m_SceneSettings.Apply(m_PostProcess, &scene))
     {
         // 피사계 심도·아웃라인 등이 읽는 장면 입력(G-Buffer 위치·알베도·법선)
-        const auto& inputs = m_Passes.GetLightingInputs();
         m_PostProcess.SetSceneInputs({ inputs[4], inputs[0], camera, depthOfField, inputs[1],
             m_SceneRenderer.GetTranslucentDepthRTName(), inputs.back(), &scene });
         color = m_PostProcess.Execute(dt, color, m_AntiAliasingMode == EAntiAliasingMode::FXAA && !pixelPerfect);
     }
 
     auto* ui = passes.GetRenderPassByID(m_UIPass);
-    if (!m_UseInternalResolution)
+    const bool useInternal = m_Passes.HasInternalResolution();
+    if (!useInternal)
         ui->SetColorAttachments({ color });
     renderer.RegisterUIPass(ui, camera);
     ClientPresentParams presentParams{};
@@ -213,8 +209,8 @@ void Client::ClientRenderPipeline::Submit(const CameraBuffer& camera, Engine::Sc
     }
 
     renderer.SubmitCustomCommand([pipeline = m_PresentPipeline, color = std::move(color),
-        useInternal = m_UseInternalResolution, integerUpscale = m_IntegerUpscale, pointUpscale = m_PointUpscale,
-        internalW = m_InternalWidth, internalH = m_InternalHeight,
+        useInternal, integerUpscale = m_IntegerUpscale, pointUpscale = m_PointUpscale,
+        internalW = m_Passes.GetInternalWidth(), internalH = m_Passes.GetInternalHeight(),
         outputW = m_OutputWidth, outputH = m_OutputHeight, presentParams](f32, RenderPass*) -> EResult
     {
         auto* target = RenderTargetManager::Get().GetRenderTarget(color);
@@ -275,11 +271,8 @@ void Client::ClientRenderPipeline::Free()
     m_Passes.Free();
     m_SceneRenderer.Free();
     m_PresentPipeline = nullptr;
-    m_UseInternalResolution = false;
     m_IntegerUpscale = false;
     m_PointUpscale = false;
-    m_InternalWidth = 0;
-    m_InternalHeight = 0;
     m_OutputWidth = 0;
     m_OutputHeight = 0;
 }

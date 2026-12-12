@@ -27,6 +27,7 @@ public:
     EResult UnloadModule();
     EResult UnloadAndStopWatching();
     void RequestReload();
+    void RequestUnload();
     void OnBuildFinished(bool success);
     void Quiesce();
     void PrepareWatchForUnbuiltModule(const std::filesystem::path& dllPath);
@@ -41,7 +42,9 @@ public:
     [[nodiscard]] const std::filesystem::path& GetCurrentShadowDllPath() const { return m_CurrentShadowDllPath; }
 
 public:
-    using PreUnloadCallback = std::function<void()>;
+    // 실제 재로드 직전에만 실행한다. 편집 상태 보관이 실패하면 기존 DLL을 유지한다.
+    void SetPrepareReloadCallback(std::function<bool()> callback) { m_PrepareReload = std::move(callback); }
+    using PreUnloadCallback = std::function<bool()>;
     void RegisterPreUnloadCallback(PreUnloadCallback callback)
     {
         if (callback) m_PreUnloadCallbacks.push_back(std::move(callback));
@@ -62,6 +65,7 @@ private:
 private:
     EHotReloadState m_State = EHotReloadState::Idle;
     bool m_ReloadRequested = false;
+    bool m_UnloadRequested = false;
     std::filesystem::path m_OriginalDllPath;
     std::filesystem::path m_CurrentShadowDllPath;
     std::filesystem::path m_ShadowDirectory = L"Temp/HotReload";
@@ -70,6 +74,7 @@ private:
     Engine::IModule* m_CurrentModule = nullptr;
     DestroyModuleFunc m_DestroyFunc = nullptr;
     uint32 m_ReloadIndex = 0;
+    std::function<bool()> m_PrepareReload;
     std::vector<PreUnloadCallback> m_PreUnloadCallbacks;
     std::vector<PostReloadCallback> m_PostReloadCallbacks;
     // efsw 자동 감지 관련

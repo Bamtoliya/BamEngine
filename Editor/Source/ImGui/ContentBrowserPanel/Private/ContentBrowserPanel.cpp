@@ -212,10 +212,10 @@ static void ResolveConflict(const FileDropConflict& conflict, int action)
 
 namespace
 {
-	void RebuildIdentityIndexAndReport(const filesystem::path& root)
+	void ReportAssetIdentityIssues(const filesystem::path& root)
 	{
 		auto& manager = AssetManager::Get();
-		if (!manager.IsAssetIdentityIndexReadyFor(root) && !manager.RebuildAssetIdentityIndex(root))
+		if (!manager.IsAssetIdentityIndexReadyFor(root))
 			return;
 		const auto duplicates = manager.GetAssetIdentityIndex().DuplicateCount();
 		const auto issues = manager.GetAssetIdentityIssues().size();
@@ -270,7 +270,12 @@ EResult ContentBrowserPanel::OnInitialize(void* arg)
 		});
 	m_ImportPreviewWidget.Initialize(L"ImportModalPreview" + Engine::Unicode::Utf8ToWide(m_WindowIdSuffix), 380, 380, true);
 	if (m_InstanceIndex == 0)
-		RebuildIdentityIndexAndReport(m_RootPath);
+	{
+		auto& manager = AssetManager::Get();
+		if (!manager.IsAssetIdentityIndexReadyFor(m_RootPath))
+			manager.RebuildAssetIdentityIndex(m_RootPath);
+		ReportAssetIdentityIssues(m_RootPath);
+	}
 	return EResult::Success;
 }
 
@@ -292,7 +297,8 @@ void ContentBrowserPanel::RebindProjectRoot(const filesystem::path& newAssetRoot
 	m_CurrentDirectory = m_RootPath;
 	m_LastDirectory = m_CurrentDirectory;
 	m_NeedToExpandTree = true;
-	RebuildIdentityIndexAndReport(m_RootPath);
+	if (m_InstanceIndex == 0)
+		ReportAssetIdentityIssues(m_RootPath);
 	RequestRefresh();
 }
 

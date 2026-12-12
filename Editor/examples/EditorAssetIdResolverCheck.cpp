@@ -1,6 +1,7 @@
 #include "EditorAssetIdResolver.h"
 #include "AssetIdentityMetadata.h"
 #include "PlatformPath.h"
+#include "ProjectStartupScene.h"
 
 #include <fstream>
 #include <iostream>
@@ -17,6 +18,49 @@ namespace
 		return condition;
 	}
 
+	bool CheckStartupScenes(const std::filesystem::path& project, const std::filesystem::path& assets)
+	{
+		namespace fs = std::filesystem;
+		using Editor::StartupScene::ForLaunch;
+		using Editor::StartupScene::ForSwitch;
+		const auto last = assets / "last.bamscene.json";
+		const auto configured = assets / "configured.bamscene.json";
+		const auto fallback = assets / "Scenes/Main.bamscene.json";
+		const auto projectOnly = project / "project.bamscene.json";
+		std::error_code error;
+		fs::create_directories(fallback.parent_path(), error);
+		if (!Check(!error, "create startup scene directory"))
+			return false;
+		for (const auto& file : { last, configured, projectOnly, project / last.filename() })
+		{
+			std::ofstream scene(file);
+			if (!Check(bool(scene << "{}"), "create startup scene fixture"))
+				return false;
+		}
+
+		const std::string configuredUri = "Project://configured.bamscene.json";
+		const auto absoluteUtf8 = projectOnly.u8string();
+		const std::string absolute(absoluteUtf8.begin(), absoluteUtf8.end());
+		if (!Check(ForLaunch("", configuredUri) == configured, "launch configured scene") ||
+			!Check(ForLaunch(absolute, configuredUri) == projectOnly, "launch absolute last scene") ||
+			!Check(ForSwitch(absolute, configuredUri, project, assets) == projectOnly, "switch absolute last scene") ||
+			!Check(ForLaunch("Project://missing.bamscene.json", configuredUri).empty(), "launch missing last scene") ||
+			!Check(ForLaunch("Project://last.bamscene.json", configuredUri) == last, "launch last scene") ||
+			!Check(ForSwitch("last.bamscene.json", configuredUri, project, assets) == last, "asset root first") ||
+			!Check(ForSwitch("missing", configuredUri, project, assets) == configured, "switch configured scene") ||
+			!Check(ForSwitch("", "project.bamscene.json", project, assets) == projectOnly, "project root fallback") ||
+			!Check(ForSwitch("", "", project, assets).empty(), "switch without scene"))
+			return false;
+
+		{
+			std::ofstream scene(fallback);
+			if (!Check(bool(scene << "{}"), "create default Main scene"))
+				return false;
+		}
+		return Check(ForSwitch("missing", "missing", project, assets) == fallback, "switch default Main scene") &&
+			Check(ForLaunch("", "").empty(), "launch without configured scene");
+	}
+
 	bool CheckResolver()
 	{
 		namespace fs = std::filesystem;
@@ -26,7 +70,9 @@ namespace
 			return false;
 
 		const auto token = id.ToString();
-		const auto root = fs::temp_directory_path(error) / fs::path("EditorAssetIdResolverCheck-" + token);
+		const auto fixture = fs::temp_directory_path(error) / fs::path("EditorAssetIdResolverCheck-" + token);
+		const auto root = fixture / L"ProjectA";
+		const auto otherRoot = fixture / L"ProjectB";
 		if (!Check(!error && fs::create_directories(root / L"sub", error) && !error, "create fixture directory"))
 			return false;
 
@@ -42,7 +88,7 @@ namespace
 				std::error_code ignored;
 				fs::remove_all(Root, ignored);
 			}
-		} cleanup{ root, Engine::PlatformPath::GetProjectAssetRoot(), Engine::PlatformPath::GetEngineResourceRoot() };
+		} cleanup{ fixture, Engine::PlatformPath::GetProjectAssetRoot(), Engine::PlatformPath::GetEngineResourceRoot() };
 
 		Engine::PlatformPath::SetProjectAssetRoot(root);
 		Engine::PlatformPath::SetEngineResourceRoot(root / L"EngineResources");
@@ -121,7 +167,34 @@ namespace
 		if (!Check(resolver.FindPath(id, uri) == Engine::AssetIdLookup::Ambiguous, "reject ambiguous ID"))
 			return false;
 
-		return true;
+		// Same project URI, different identity. Both cache directions must follow the active root.
+		const auto otherAsset = otherRoot / L"sub" / L"moved.bamtex";
+		if (!Check(fs::create_directories(otherAsset.parent_path(), error) && !error, "create project B"))
+			return false;
+		if (!Check(fs::copy_file(moved, otherAsset, error) && !error, "copy asset without its metadata"))
+			return false;
+		Engine::PlatformPath::SetProjectAssetRoot(otherRoot);
+		if (!Check(Editor::CreateAssetIdentityMetadataFile(otherRoot, otherAsset, missingId, error, recoveryPath) ==
+			Editor::AssetIdentityMetadataResult::Success && !error, "create project B metadata"))
+			return false;
+		resolver.SetAssetRoot(otherRoot);
+		const std::wstring sharedUri = L"Project://sub/moved.bamtex";
+		if (!Check(resolver.FindPath(missingId, uri) == Engine::AssetIdLookup::Found && uri == sharedUri &&
+			resolver.FindId(sharedUri, resolvedId) && resolvedId == missingId &&
+			resolver.FindPath(id, uri) == Engine::AssetIdLookup::NotFound, "switch A to B without retaining A IDs"))
+			return false;
+
+		Engine::PlatformPath::SetProjectAssetRoot(root);
+		resolver.SetAssetRoot(root);
+		if (!Check(resolver.FindPath(id, uri) == Engine::AssetIdLookup::Ambiguous &&
+			resolver.FindPath(missingId, uri) == Engine::AssetIdLookup::NotFound, "restore A without retaining B IDs"))
+			return false;
+
+		if (!CheckStartupScenes(fixture, root))
+			return false;
+		Engine::PlatformPath::SetProjectAssetRoot(otherRoot);
+		return Check(Editor::StartupScene::ForSwitch("Project://last.bamscene.json", "", fixture, otherRoot).empty(),
+			"switch URI must not reuse the previous asset root");
 	}
 }
 #endif

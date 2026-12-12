@@ -8,6 +8,9 @@
 #include <stdexcept>
 #include <iostream>
 #include <array>
+#include <cmath>
+#include <memory>
+#include <utility>
 
 namespace
 {
@@ -92,7 +95,7 @@ namespace
         }
     }
     template<typename Archive>
-    void SceneRoundTrip(Engine::Scene& scene, uint64 id, Flag flags, const glm::mat4& expected)
+    void SceneRoundTrip(Engine::Scene& scene, Engine::uint64 id, Flag flags, const glm::mat4& expected)
     {
         Archive ar;
         Check(bool(scene.WriteArchive(ar)), "scene write flags");

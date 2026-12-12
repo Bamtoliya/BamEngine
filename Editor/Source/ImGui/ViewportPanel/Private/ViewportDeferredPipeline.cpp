@@ -1,5 +1,6 @@
 #include "ViewportDeferredPipeline.h"
 #include "RenderTargetManager.h"
+#include "RenderTarget.h"
 #include "RenderTargetTypes.h"
 #include "RenderPassManager.h"
 #include "Renderer.h"
@@ -137,57 +138,55 @@ void ViewportDeferredPipeline::CreateRenderTargets(uint32 width, uint32 height)
 {
 	auto& rtm = Engine::RenderTargetManager::Get();
 
-	Engine::RenderTargetDesc gbufferDescs[] = {
-		// 0~4: GBuffer (Diffuse, Normal, PBR, Emission, Position)
-		{ { width, height, 1, 1, 1, Engine::ETextureSampleCount::TextureSampleCount1, Engine::ETextureFormat::R8G8B8A8_UNORM, Engine::ETextureDimension::Texture2D, Engine::ETextureUsage::RenderTarget | Engine::ETextureUsage::Sampler, nullptr, 0, false, vec4(0.f) }, m_Prefix + L"GBuffer_Diffuse" },
-		{ { width, height, 1, 1, 1, Engine::ETextureSampleCount::TextureSampleCount1, Engine::ETextureFormat::R16G16B16A16_FLOAT, Engine::ETextureDimension::Texture2D, Engine::ETextureUsage::RenderTarget | Engine::ETextureUsage::Sampler, nullptr, 0, false, vec4(0.f) }, m_Prefix + L"GBuffer_Normal" },
-		{ { width, height, 1, 1, 1, Engine::ETextureSampleCount::TextureSampleCount1, Engine::ETextureFormat::R8G8B8A8_UNORM, Engine::ETextureDimension::Texture2D, Engine::ETextureUsage::RenderTarget | Engine::ETextureUsage::Sampler, nullptr, 0, false, vec4(0.f) }, m_Prefix + L"GBuffer_PBR" },
-		{ { width, height, 1, 1, 1, Engine::ETextureSampleCount::TextureSampleCount1, Engine::ETextureFormat::R11G11B10_UFLOAT, Engine::ETextureDimension::Texture2D, Engine::ETextureUsage::RenderTarget | Engine::ETextureUsage::Sampler, nullptr, 0, false, vec4(0.f) }, m_Prefix + L"GBuffer_Emission" },
-		{ { width, height, 1, 1, 1, Engine::ETextureSampleCount::TextureSampleCount1, Engine::ETextureFormat::R32G32B32A32_FLOAT, Engine::ETextureDimension::Texture2D, Engine::ETextureUsage::RenderTarget | Engine::ETextureUsage::Sampler, nullptr, 0, false, vec4(0.f) }, m_Prefix + L"GBuffer_Position" },
-		// 5: ShadowDepth (4096 Atlas)
-		{ { 4096, 4096, 1, 1, 1, Engine::ETextureSampleCount::TextureSampleCount1, Engine::ETextureFormat::D32_FLOAT, Engine::ETextureDimension::Texture2D, Engine::ETextureUsage::DepthStencilTarget | Engine::ETextureUsage::Sampler, nullptr, 0, false, vec4(0.f) }, m_Prefix + L"ShadowDepth" },
-		// 6: Depth
-		{ { width, height, 1, 1, 1, Engine::ETextureSampleCount::TextureSampleCount1, Engine::ETextureFormat::D24_UNORM_S8_UINT, Engine::ETextureDimension::Texture2D, Engine::ETextureUsage::DepthStencilTarget | Engine::ETextureUsage::Sampler, nullptr, 0, false, vec4(0.f) }, m_Prefix + L"Depth" },
-		// 7: LightingColor (HDR 선형 부동소수점 버퍼)
-		{ { width, height, 1, 1, 1, Engine::ETextureSampleCount::TextureSampleCount1, Engine::ETextureFormat::R16G16B16A16_FLOAT, Engine::ETextureDimension::Texture2D, Engine::ETextureUsage::RenderTarget | Engine::ETextureUsage::Sampler, nullptr, 0, false, vec4(0.f, 0.f, 0.f, 1.f) }, m_Prefix + L"LightingColor" },
-		// 8: SceneColorCopy (반투명 굴절용 배경 씬 복사 버퍼)
-		{ { width, height, 1, 1, 1, Engine::ETextureSampleCount::TextureSampleCount1, Engine::ETextureFormat::R16G16B16A16_FLOAT, Engine::ETextureDimension::Texture2D, Engine::ETextureUsage::RenderTarget | Engine::ETextureUsage::Sampler, nullptr, 0, false, vec4(0.f, 0.f, 0.f, 1.f) }, m_Prefix + L"SceneColorCopy" },
-		// 9: GBuffer RT5 ShadingData (a: Specular Level, rgb: 셰이딩 모델별 값, 이방성 각 정밀도로 16F)
-		{ { width, height, 1, 1, 1, Engine::ETextureSampleCount::TextureSampleCount1, Engine::ETextureFormat::R16G16B16A16_FLOAT, Engine::ETextureDimension::Texture2D, Engine::ETextureUsage::RenderTarget | Engine::ETextureUsage::Sampler, nullptr, 0, false, vec4(0.f) }, m_Prefix + L"GBuffer_ShadingData" }
-	};
-
+	using Format = Engine::ETextureFormat;
+	using Usage = Engine::ETextureUsage;
 	m_OwnedRTNames.clear();
-	for (auto& desc : gbufferDescs)
+	const auto createTarget = [&](const wchar_t* suffix, const RHITextureDesc& texture)
 	{
+		Engine::RenderTargetDesc desc{ texture, m_Prefix + suffix };
 		rtm.CreateRenderTarget(&desc);
+		// 생성 실패도 Initialize에서 검사하도록 필수 대상의 이름을 모두 보관한다.
 		m_OwnedRTNames.push_back(desc.name);
-	}
+		return desc.name;
+	};
+	const auto colorTarget = [&](const wchar_t* suffix, Format format, vec4 clearColor = vec4(0.f))
+	{
+		RHITextureDesc texture{};
+		texture.width = width;
+		texture.height = height;
+		texture.format = format;
+		texture.usage = Usage::RenderTarget | Usage::Sampler;
+		texture.clearColor = clearColor;
+		return createTarget(suffix, texture);
+	};
+	const auto depthTarget = [&](const wchar_t* suffix, Format format, uint32 extent = 0, bool cube = false)
+	{
+		RHITextureDesc texture{};
+		texture.width = extent ? extent : width;
+		texture.height = extent ? extent : height;
+		texture.format = format;
+		texture.arraySize = cube ? 6 : 1;
+		texture.dimension = cube ? Engine::ETextureDimension::TextureCube : Engine::ETextureDimension::Texture2D;
+		texture.usage = Usage::DepthStencilTarget | Usage::Sampler;
+		texture.clearColor = vec4(0.f);
+		return createTarget(suffix, texture);
+	};
 
-	m_ShadowDepthName = m_OwnedRTNames[5];
-	std::copy_n(m_OwnedRTNames.begin(), 5, m_LightingInputs.begin());
-	m_LightingInputs[5] = m_OwnedRTNames[9];
+	// 조명 셰이더 입력 슬롯은 타깃 생성 순서에 의존하지 않는다.
+	m_LightingInputs[0] = colorTarget(L"GBuffer_Diffuse", Format::R8G8B8A8_UNORM);
+	m_LightingInputs[1] = colorTarget(L"GBuffer_Normal", Format::R16G16B16A16_FLOAT);
+	m_LightingInputs[2] = colorTarget(L"GBuffer_PBR", Format::R8G8B8A8_UNORM);
+	m_LightingInputs[3] = colorTarget(L"GBuffer_Emission", Format::R11G11B10_UFLOAT);
+	m_LightingInputs[4] = colorTarget(L"GBuffer_Position", Format::R32G32B32A32_FLOAT);
+	m_ShadowDepthName = depthTarget(L"ShadowDepth", Format::D32_FLOAT, 4096);
 	m_LightingInputs.back() = m_ShadowDepthName;
-	m_DepthName = m_OwnedRTNames[6];
-	m_LightingColorName = m_OwnedRTNames[7];
-	m_SceneColorCopyName = m_OwnedRTNames[8];
-
-	// Subsurface 확산광 분리용 두 번째 조명 대상(lightingPS SV_TARGET1). 맨 뒤에 붙여 위 번호를 바꾸지 않는다.
-	m_SssDiffuseName = m_Prefix + L"SssDiffuse";
-	Engine::RenderTargetDesc sssDesc = {
-		{ width, height, 1, 1, 1, Engine::ETextureSampleCount::TextureSampleCount1, Engine::ETextureFormat::R16G16B16A16_FLOAT, Engine::ETextureDimension::Texture2D, Engine::ETextureUsage::RenderTarget | Engine::ETextureUsage::Sampler, nullptr, 0, false, vec4(0.f) },
-		m_SssDiffuseName
-	};
-	rtm.CreateRenderTarget(&sssDesc);
-	m_OwnedRTNames.push_back(m_SssDiffuseName);
-
-	// 8: PointShadowDepth (Point Light 큐브맵 섀도우)
-	m_PointShadowDepthName = m_Prefix + L"PointShadowDepth";
-	Engine::RenderTargetDesc pointShadowDesc = {
-		{ 1024, 1024, 1, 1, 6, Engine::ETextureSampleCount::TextureSampleCount1, Engine::ETextureFormat::D32_FLOAT, Engine::ETextureDimension::TextureCube, Engine::ETextureUsage::DepthStencilTarget | Engine::ETextureUsage::Sampler, nullptr, 0, false, vec4(0.f) },
-		m_PointShadowDepthName
-	};
-	rtm.CreateRenderTarget(&pointShadowDesc);
-	m_OwnedRTNames.push_back(m_PointShadowDepthName);
+	m_DepthName = depthTarget(L"Depth", Format::D24_UNORM_S8_UINT);
+	const vec4 opaqueBlack(0.f, 0.f, 0.f, 1.f);
+	m_LightingColorName = colorTarget(L"LightingColor", Format::R16G16B16A16_FLOAT, opaqueBlack);
+	m_SceneColorCopyName = colorTarget(L"SceneColorCopy", Format::R16G16B16A16_FLOAT, opaqueBlack);
+	m_LightingInputs[5] = colorTarget(L"GBuffer_ShadingData", Format::R16G16B16A16_FLOAT);
+	m_SssDiffuseName = colorTarget(L"SssDiffuse", Format::R16G16B16A16_FLOAT);
+	m_PointShadowDepthName = depthTarget(L"PointShadowDepth", Format::D32_FLOAT, 1024, true);
 
 	// 흐린 굴절(G9) 피라미드: DeferredProfilePasses와 같은 형식(장면 절반 크기, 밉 4단, Compute 쓰기). 만들 수 없으면 반투명 PS가 원본만 쓴다.
 	m_SceneColorMipsName.clear();
@@ -274,8 +273,8 @@ void ViewportDeferredPipeline::RegisterRenderPasses()
 			rp->SetPrePassCopyMips(m_SceneColorMipsName);
 			rp->SetPassTexture(MAX_MATERIAL_TEXTURE_SLOTS + 18, m_SceneColorMipsName); // 반투명 PS의 t18, space3
 		}
-		if (m_OwnedRTNames.size() > 4 && !m_OwnedRTNames[4].empty())
-			rp->SetPassTexture(MAX_MATERIAL_TEXTURE_SLOTS + 4, m_OwnedRTNames[4]);
+		if (!GetPositionRTName().empty())
+			rp->SetPassTexture(MAX_MATERIAL_TEXTURE_SLOTS + 4, GetPositionRTName());
 	}
 }
 

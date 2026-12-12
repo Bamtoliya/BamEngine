@@ -41,6 +41,10 @@ namespace Editor
         bool CanUndo() const { return m_Enabled && (m_Pending || m_Commands.CanUndo()); }
         bool CanRedo() const { return m_Enabled && !m_Pending && m_Commands.CanRedo(); }
         uint64 Revision() const { return m_Revision; }
+        bool IsUnchangedSince(uint64 revision, uint64 stateId) const
+        {
+            return !m_Pending && m_ScopeDepth == 0 && m_Revision == revision && m_Commands.GetCurrentStateId() == stateId;
+        }
         bool Enabled() const { return m_Enabled; }
         CommandHistory& Commands() { return m_Commands; }
         const CommandHistory& Commands() const { return m_Commands; }

@@ -2846,7 +2846,7 @@ void AnimatorGraphPanel::DrawBlend2DFreeformEditor(Engine::AnimState& state)
 
 		// 실시간 가중치 평가
 		std::vector<Engine::BlendClipWeight2D> weights;
-		tree.Evaluate(m_Blend2DTestPos.x, m_Blend2DTestPos.y, weights);
+		const bool hasWeights = tree.Evaluate(m_Blend2DTestPos.x, m_Blend2DTestPos.y, weights);
 
 		auto* drawList = ImGui::GetWindowDrawList();
 		drawList->PushClipRect(rectMin, rectMax, true);
@@ -2892,7 +2892,7 @@ void AnimatorGraphPanel::DrawBlend2DFreeformEditor(Engine::AnimState& state)
 			const auto* clipPtr = sample.clip.Get();
 
 			float sampleWeight = 0.0f;
-			if (clipPtr)
+			if (hasWeights && clipPtr)
 			{
 				for (const auto& w : weights)
 				{

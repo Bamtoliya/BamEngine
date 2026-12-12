@@ -5,11 +5,18 @@
 #include "AssetIdResolver.h"
 #include "Config.h"
 #include "ConfigManager.h"
-#include "Runtime.h"
+#include "ProjectContentMounts.h"
 #include "RuntimeUIInput.h"
 
 #include <filesystem>
 #include <functional>
+
+namespace Engine
+{
+    class Runtime;
+    class Scene;
+    struct RendererDesc;
+}
 
 namespace Client
 {
@@ -45,11 +52,14 @@ namespace Client
         Engine::Runtime* m_Runtime = nullptr;
         std::filesystem::path m_ProjectRoot;
         Engine::ProjectSettings m_ProjectSettings;
+        Engine::ProjectContentMounts m_ProjectMounts;
         Engine::ManifestAssetIdResolver m_AssetIdResolver;
         ClientRenderPipeline m_RenderPipeline;
         Engine::RuntimeUIInput m_RuntimeUIInput;
         const Engine::Scene* m_GameplayCameraScene = nullptr;
         glm::mat4 m_GameplayInverseViewProjection{ 1.0f };
         bool m_ProjectLoaded = false;
+        bool m_OwnsStartupReflection = false;
+        bool m_OwnsStartupRuntimeSettings = false;
     };
 }

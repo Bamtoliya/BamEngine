@@ -64,11 +64,9 @@ public:
 private:
 	void CheckPreviousSessionAndRecovery();
 	void CreateSessionLock();
-	void RemoveSessionLock();
 	void MarkSessionCrashed();
 
 	bool WriteSnapshotInternal(const std::filesystem::path& targetPath, const std::string& reason);
-	void SaveRecoveryMetadata(const RecoverySnapshotInfo& info);
 	bool LoadRecoveryMetadata(RecoverySnapshotInfo& outInfo);
 
 private:
@@ -85,6 +83,7 @@ private:
 
 	bool m_ShowRecoveryModal = false;
 	bool m_ModalTriggered = false;
+	bool m_RestoreFailed = false;
 };
 
 END

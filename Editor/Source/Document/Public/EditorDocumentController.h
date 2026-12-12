@@ -1,6 +1,8 @@
 ﻿#pragma once
 
 #include "EditorDocumentManager.h"
+#include <functional>
+#include <optional>
 
 namespace Editor
 {
@@ -35,6 +37,11 @@ namespace Editor
     public:
         using GuardedAction = std::function<Engine::EResult(const std::vector<EditorDocumentId>&)>;
 
+        // 리소스 문서는 문서 목록 밖에 있다. 확인을 마칠 때까지 후속 작업 하나만 보관한다.
+        bool RequestResourceConfirmation(std::function<void()> onApproved);
+        bool HasResourceConfirmation() const { return static_cast<bool>(m_OnResourcesApproved); }
+        void ResolveResourceConfirmation(bool approved);
+
         bool RequestAction(std::vector<EditorDocumentId> documents, GuardedAction action);
         std::optional<Engine::EResult> ProcessPendingAction();
         EditorDocumentId GetConfirmationDocumentId() const;
@@ -42,7 +49,7 @@ namespace Editor
         void NotifySaveResult(const EditorDocumentSaveResult& result);
 
         bool HasPendingAction() const { return m_PendingAction.has_value(); }
-        bool IsBusy() const { return m_PendingAction.has_value() || m_PendingSave.has_value(); }
+        bool IsBusy() const { return HasResourceConfirmation() || HasPendingAction() || m_PendingSave.has_value(); }
         bool RequestSave(EditorDocumentId id, bool saveAs = false);
         void CancelForDocument(EditorDocumentId id);
 
@@ -60,6 +67,7 @@ namespace Editor
             bool SaveAs;
         };
         EditorDocumentManager& m_Documents;
+        std::function<void()> m_OnResourcesApproved;
         std::optional<SaveRequest> m_PendingSave;
     private:
         struct PendingAction

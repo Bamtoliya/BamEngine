@@ -1,15 +1,16 @@
 ﻿#include "PIEManager.h"
 #include "Application.h"
 #include "SceneManager.h"
+#include "SceneTransitionManager.h"
 #include "SelectionManager.h"
 #include "AudioManager.h"
 #include "ImGuiManager.h"
-#include <archive/JsonArchive.h>
+#include "ImGuiInterface.h"
 #include "EditorSettingsService.h"
 #include "InputActionSettings.h"
 #include "InputManager.h"
 #include "NavigationSystem.h"
-#include "GraphGameplayLibrary.h"
+#include "GraphGameplayApi.h"
 #include <chrono>
 
 IMPLEMENT_SINGLETON(PIEManager)
@@ -19,12 +20,13 @@ PIEManager::~PIEManager() = default;
 
 void PIEManager::Free()
 {
-    m_Snapshot.reset();
+    m_Snapshot.Reset();
 }
 
 void PIEManager::StartPlay()
 {
     if (m_State != EPlayState::Edit) return;
+    if (ImGuiManager::IsCreated() && ImGuiManager::Get().IsSceneLoading()) return;
 
     using Clock = std::chrono::steady_clock;
     const auto requested = Clock::now();
@@ -40,7 +42,8 @@ void PIEManager::StartPlay()
     }
 
     const auto inputReady = Clock::now();
-    const EResult snapResult = SnapshotScene();
+    auto* scene = SceneManager::Get().GetCurrentScene();
+    const EResult snapResult = scene ? m_Snapshot.Capture(*scene) : EResult::Fail;
     const auto snapshotReady = Clock::now();
     if (snapResult != EResult::Success)
     {
@@ -49,11 +52,8 @@ void PIEManager::StartPlay()
     }
 
     // 스냅샷 저장에 성공한 뒤 에디터의 프리뷰와 선택을 정리한다.
-    if (auto* scene = SceneManager::Get().GetCurrentScene())
-    {
-        scene->UpdateHierarchyFlags();
-        Engine::NavigationSystem::RefreshSceneMovementLinks(*scene);
-    }
+    scene->UpdateHierarchyFlags();
+    Engine::NavigationSystem::RefreshSceneMovementLinks(*scene);
     Engine::AudioManager::Get().StopAllSounds();
     SelectionManager::Get().ClearSelection(true);
     m_State = EPlayState::Play;
@@ -100,9 +100,8 @@ void PIEManager::Stop()
 
     Engine::AudioManager::Get().StopAllSounds();
     SelectionManager::Get().ClearSelection(true);
-    Engine::GraphGameplayLibrary::ResetSessionState();
 
-    const EResult restoreResult = RestoreScene();
+    const EResult restoreResult = m_Snapshot.Restore(SceneManager::Get());
     if (restoreResult != EResult::Success)
     {
         EDITOR_LOG_WARN("[PIE] Stop aborted; PIE state is unchanged. Scene restore failed: {}",
@@ -110,8 +109,7 @@ void PIEManager::Stop()
         return;
     }
 
-    m_State = EPlayState::Edit;
-    m_SingleStepRequested = false;
+    FinishPlaySession();
     Application::Get().RebindSceneDocumentAfterPlay();
 
     // 에디터 복귀 시 씬 뷰포트(Scene View)로 포커스 복원
@@ -132,44 +130,15 @@ void PIEManager::ForceStopForShutdown()
 
     Engine::AudioManager::Get().StopAllSounds();
     SelectionManager::Get().ClearSelection(true);
-    Engine::GraphGameplayLibrary::ResetSessionState();
-    m_Snapshot.reset();
-    m_State = EPlayState::Edit;
-    m_SingleStepRequested = false;
+    m_Snapshot.Reset();
+    FinishPlaySession();
     EDITOR_LOG_WARN("[PIE] Force-stopped during application shutdown (scene restore skipped).");
 }
 
-EResult PIEManager::SnapshotScene()
+void PIEManager::FinishPlaySession()
 {
-    const auto* scene = SceneManager::Get().GetCurrentScene();
-    if (!scene) return EResult::Fail;
-    auto snapshot = std::make_unique<archive::JsonArchive>();
-    const auto result = scene->WriteArchive(*snapshot);
-    if (!result)
-    {
-        EDITOR_LOG_ERROR("[PIE] Scene snapshot failed: code={}, field={}", static_cast<int32>(result.Code), result.Field);
-        return EResult::Fail;
-    }
-    m_Snapshot = std::move(snapshot);
-    m_TerrainSnapshot = Engine::TerrainDataFile::CaptureMemory(scene->GetRegistry());
-    return EResult::Success;
-}
-EResult PIEManager::RestoreScene()
-{
-    if (!m_Snapshot) return EResult::Fail;
-    Scene* candidate = nullptr;
-    const auto restored = Scene::CreateFromArchive(*m_Snapshot, candidate);
-    if (!restored)
-    {
-        EDITOR_LOG_ERROR("[PIE] Scene restore failed: code={}, field={}", static_cast<int32>(restored.Code), restored.Field);
-        return EResult::Fail;
-    }
-    // 아카이브에는 지형 데이터 경로만 있으므로, PIE 전 메모리 사본을 먼저 되돌려 저장된 파일로 덮어쓰이지 않게 한다.
-    Engine::TerrainDataFile::RestoreMemory(candidate->GetRegistry(), std::move(m_TerrainSnapshot));
-    m_TerrainSnapshot = {};
-    const auto result = SceneManager::Get().OpenScene(candidate);
-    Safe_Release(candidate);
-    if (result == EResult::Success)
-        m_Snapshot.reset();
-    return result;
+    Engine::SceneTransitionManager::Destroy();
+    Engine::GraphGameplayLibrary::ResetSessionState();
+    m_State = EPlayState::Edit;
+    m_SingleStepRequested = false;
 }

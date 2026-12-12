@@ -23,6 +23,7 @@
 #include "SceneManager.h"
 #include "Entity.h"
 #include <archive/JsonArchive.h>
+#include <archive/BeveArchive.h>
 #include <glaze/beve.hpp>
 #include <glaze/glaze.hpp>
 

@@ -1,10 +1,9 @@
 ﻿#include "ProjectSessionManager.h"
 #include "PlatformPath.h"
+#include "ProjectStartupScene.h"
 #include "EditorSettingsService.h"
 #include "Application.h"
 #include "ImGuiManager.h"
-#include "ResourceEditorInterface.h"
-#include "AsyncResourceOpenService.h"
 #include "ContentBrowserPanel.h"
 #include "PIEManager.h"
 #include "RecoveryManager.h"
@@ -12,9 +11,12 @@
 #include "SelectionManager.h"
 #include "EntityClipboard.h"
 #include "AssetCache.h"
+#include "AssetManager.h"
 #include "PrefabModeManager.h"
 #include "PickingManager.h"
 #include "SceneManager.h"
+#include "SceneTransitionManager.h"
+#include "GraphGameplayApi.h"
 #include "ResourceManager.h"
 #include "AsyncResourceLoader.h"
 #include "ResourceStreamer.h"
@@ -59,18 +61,6 @@ namespace
         return PathToUtf8String(normalizedFolder);
     }
 
-    bool IsValidMountAlias(std::string_view name)
-    {
-        if (name.empty())
-            return false;
-        for (char c : name)
-        {
-            if (c == '/' || c == '\\' || c == ':' || c == '*' || c == '?' || c == '"' || c == '<' || c == '>' || c == '|')
-                return false;
-        }
-        return name != "." && name != "..";
-    }
-
     bool EqualsAsciiIgnoreCase(std::string_view lhs, std::string_view rhs)
     {
         if (lhs.size() != rhs.size())
@@ -86,67 +76,43 @@ namespace
         }
         return true;
     }
-
-    std::filesystem::path ResolveCandidateScenePath(const std::string& rawPath,
-        const std::filesystem::path& projectRoot, const std::filesystem::path& assetRoot)
-    {
-        if (rawPath.empty())
-            return {};
-
-        std::error_code ec;
-        if (Engine::PlatformPath::IsVirtualUri(rawPath))
-        {
-            const std::filesystem::path resolved = Engine::PlatformPath::ResolveUri(rawPath);
-            if (std::filesystem::is_regular_file(resolved, ec))
-                return resolved;
-        }
-
-        const std::filesystem::path direct(std::filesystem::u8path(rawPath));
-        if (direct.is_absolute())
-        {
-            if (std::filesystem::is_regular_file(direct, ec))
-                return Engine::PlatformPath::Normalize(direct);
-            return {};
-        }
-
-        const std::filesystem::path underAsset = Engine::PlatformPath::Normalize(assetRoot / direct);
-        if (std::filesystem::is_regular_file(underAsset, ec))
-            return underAsset;
-
-        const std::filesystem::path underProject = Engine::PlatformPath::Normalize(projectRoot / direct);
-        if (std::filesystem::is_regular_file(underProject, ec))
-            return underProject;
-
-        return {};
-    }
 }
 
 IMPLEMENT_SINGLETON(ProjectSessionManager)
 
 #pragma region Constructor&Destructor
-EResult ProjectSessionManager::Initialize(void*)
+EResult ProjectSessionManager::Initialize(void* arg)
 {
-    SyncFromCurrentPlatformPath();
+    const auto* info = static_cast<const ProjectSessionCreateInfo*>(arg);
+    SyncFromCurrentPlatformPath(info ? info->SelectedProjectFile : std::filesystem::path{});
     return EResult::Success;
 }
 
 void ProjectSessionManager::Free()
 {
+    m_ProjectMounts.Clear();
     m_OnProjectSwitched = nullptr;
     m_Window = nullptr;
     m_IsSwitching = false;
+    m_StartupScenePending = false;
     __super::Free();
 }
 #pragma endregion
 
-void ProjectSessionManager::SyncFromCurrentPlatformPath()
+void ProjectSessionManager::SyncFromCurrentPlatformPath(const std::filesystem::path& selectedFile)
 {
     const std::filesystem::path currentRoot = Engine::PlatformPath::GetProjectRoot();
     if (currentRoot.empty())
+    {
+        m_ProjectMounts.Clear();
+        m_ActiveDescriptor = {};
+        m_ActiveProjectRoot.clear();
+        m_ActiveProjectFilePath.clear();
         return;
+    }
 
     m_ActiveProjectRoot = Engine::PlatformPath::Normalize(currentRoot);
-    const std::filesystem::path foundFile = Engine::ProjectDescriptor::FindProjectFile(m_ActiveProjectRoot);
+    const auto foundFile = Engine::ProjectDescriptor::FindProjectFile(selectedFile.empty() ? m_ActiveProjectRoot : selectedFile);
     if (!foundFile.empty())
     {
         Engine::ProjectDescriptor desc;
@@ -154,13 +120,12 @@ void ProjectSessionManager::SyncFromCurrentPlatformPath()
         {
             m_ActiveDescriptor = std::move(desc);
             m_ActiveProjectFilePath = foundFile;
-            Engine::PlatformPath::ClearContentMounts();
-            for (const auto& mount : m_ActiveDescriptor.ResolveContentMounts(m_ActiveProjectRoot))
-                Engine::PlatformPath::RegisterContentMount(mount);
+            m_ProjectMounts.Replace(m_ActiveDescriptor.ResolveContentMounts(m_ActiveProjectRoot));
             return;
         }
     }
 
+    m_ProjectMounts.Clear();
     m_ActiveProjectFilePath.clear();
     m_ActiveDescriptor = {};
     if (EditorSettingsService::IsCreated() && !EditorSettingsService::Get().GetProjectSettings().ProjectName.empty())
@@ -178,9 +143,8 @@ std::string ProjectSessionManager::GetActiveProjectName() const
     return "Untitled";
 }
 
-ProjectSwitchResult ProjectSessionManager::CreateProject(const std::filesystem::path& targetDirectory,
-    const std::string& projectName, Engine::EProjectTemplate projectTemplate,
-    bool switchImmediately, const ProjectSwitchOptions& options, bool createCppModule)
+static ProjectSwitchResult ScaffoldProjectFiles(const std::filesystem::path& targetDirectory,
+    const std::string& projectName, Engine::EProjectTemplate projectTemplate, bool createCppModule)
 {
     ProjectSwitchResult result;
     if (targetDirectory.empty() || projectName.empty())
@@ -198,23 +162,49 @@ ProjectSwitchResult ProjectSessionManager::CreateProject(const std::filesystem::
         return result;
     }
 
-    if (!switchImmediately)
-    {
-        result.Succeeded = true;
-        result.ProjectFilePath = createdProjectFile;
-        result.ProjectRoot = Engine::PlatformPath::Normalize(createdProjectFile.parent_path());
-        if (EditorSettingsService::IsCreated())
-            EditorSettingsService::Get().RecordRecentProject(projectName, createdProjectFile);
-        return result;
-    }
+    result.Succeeded = true;
+    result.ProjectFilePath = createdProjectFile;
+    result.ProjectRoot = Engine::PlatformPath::Normalize(createdProjectFile.parent_path());
+    return result;
+}
 
-    return SwitchProject(createdProjectFile, options);
+ProjectSwitchResult ProjectSessionManager::CreateProjectFiles(const std::filesystem::path& targetDirectory,
+    const std::string& projectName, Engine::EProjectTemplate projectTemplate, bool createCppModule)
+{
+    auto result = ScaffoldProjectFiles(targetDirectory, projectName, projectTemplate, createCppModule);
+    if (result.Succeeded && EditorSettingsService::IsCreated())
+        EditorSettingsService::Get().RecordRecentProject(projectName, result.ProjectFilePath);
+    return result;
+}
+
+ProjectSwitchResult ProjectSessionManager::CreateProject(const std::filesystem::path& targetDirectory,
+    const std::string& projectName, Engine::EProjectTemplate projectTemplate,
+    bool switchImmediately, const ProjectSwitchOptions& options, bool createCppModule)
+{
+    if (!switchImmediately)
+        return CreateProjectFiles(targetDirectory, projectName, projectTemplate, createCppModule);
+
+    auto result = ScaffoldProjectFiles(targetDirectory, projectName, projectTemplate, createCppModule);
+    if (!result.Succeeded)
+        return result;
+    return SwitchProject(result.ProjectFilePath, options);
+}
+
+static bool OpenEmptyProjectScene(bool rememberScene)
+{
+    if (!Engine::SceneManager::IsCreated() || (PIEManager::IsCreated() && !PIEManager::Get().IsEditing()))
+        return false;
+    if (Engine::SceneManager::Get().NewScene() != EResult::Success)
+        return false;
+    if (Application::IsCreated())
+        Application::Get().AdoptSceneDocument({}, rememberScene);
+    return true;
 }
 
 ProjectSwitchResult ProjectSessionManager::SwitchProject(const std::filesystem::path& bamProjectOrRoot, const ProjectSwitchOptions& options)
 {
     ProjectSwitchResult result;
-    if (m_IsSwitching)
+    if (IsSwitching() || (ImGuiManager::IsCreated() && ImGuiManager::Get().IsSceneLoading()))
     {
         result.ErrorMessage = "A project switch is already in progress.";
         return result;
@@ -277,6 +267,20 @@ ProjectSwitchResult ProjectSessionManager::SwitchProject(const std::filesystem::
         }
     }
 
+    // 분리한 씬에 다른 소유자가 남은 상태에서는 PIE나 현재 문서를 정리하지 않는다.
+    if (Application::IsCreated() && !Application::Get().GetSceneRetirement().TryRelease())
+    {
+        result.ErrorMessage = LOCAL("ProjectHub.SceneRetained");
+        return result;
+    }
+
+    // 직접 호출이나 승인 후 재진입에도 씬 폐기 승인을 프리팹에 적용하지 않는다.
+    if (PrefabModeManager::IsCreated() && PrefabModeManager::Get().IsInPrefabMode())
+    {
+        result.ErrorMessage = LOCAL("ProjectHub.ExitPrefabFirst");
+        return result;
+    }
+
     const bool pieActive = PIEManager::IsCreated() && !PIEManager::Get().IsEditing();
     const bool hasUnsaved = HasUnsavedEditorChanges();
 
@@ -303,6 +307,12 @@ ProjectSwitchResult ProjectSessionManager::SwitchProject(const std::filesystem::
         if (options.StopPIEAutomatically)
         {
             PIEManager::Get().Stop();
+            if (!PIEManager::Get().IsEditing())
+            {
+                result.Cancelled = true;
+                result.ErrorMessage = LOCAL("ProjectHub.StopPlayFailed");
+                return result;
+            }
         }
         else
         {
@@ -322,14 +332,16 @@ ProjectSwitchResult ProjectSessionManager::SwitchProject(const std::filesystem::
         candidateDescriptor.ProjectName, PathToUtf8String(newProjectRoot));
 
     // -------------------------------------------------------------------------
-    // Step 2: Quiesce background queues & recovery session
+    // Step 2: Drain background work before closing the old project's documents.
     // -------------------------------------------------------------------------
     if (!QuiesceBackgroundWork())
     {
-        result.ErrorMessage =
-            "Background resource operations are still active. "
-            "Project switching was aborted.";
-
+        result.ErrorMessage = LOCAL("ProjectHub.BackgroundBusy");
+        return result;
+    }
+    if (ImGuiManager::IsCreated() && !ImGuiManager::Get().CloseProjectResourceDocuments())
+    {
+        result.ErrorMessage = LOCAL("ProjectHub.ResourceCloseFailed");
         return result;
     }
 
@@ -341,12 +353,23 @@ ProjectSwitchResult ProjectSessionManager::SwitchProject(const std::filesystem::
     // -------------------------------------------------------------------------
     // Step 4: Unload scene, wait for GPU idle, unload project/mount resources
     // -------------------------------------------------------------------------
-    UnloadSceneAndProjectResources();
+    if (!UnloadSceneAndProjectResources(result.ErrorMessage))
+        return result;
+
+    Engine::GraphGameplayLibrary::ResetSessionState();
+
+    // 기존 루트를 떠날 수 있을 때까지 감시와 복구 잠금을 유지한다.
+    if (HotReloadManager::IsCreated())
+        HotReloadManager::Get().QuiesceProjectHotReload();
+    if (RecoveryManager::IsCreated())
+        RecoveryManager::Get().OnShutdown();
 
     // -------------------------------------------------------------------------
     // Step 5: Rebind PlatformPath roots, mounts, cache/Temp/Logs directories
     // -------------------------------------------------------------------------
     RebindPathsAndMounts(newProjectRoot, newAssetRoot, candidateDescriptor);
+    if (AssetManager::IsCreated())
+        AssetManager::Get().RebuildAssetIdentityIndex(newAssetRoot);
 
     // -------------------------------------------------------------------------
     // Step 6: Reload EditorSettingsService & project localization
@@ -363,10 +386,8 @@ ProjectSwitchResult ProjectSessionManager::SwitchProject(const std::filesystem::
     // -------------------------------------------------------------------------
     // Step 7: Rebind C++ project module/hot-reload, restart recovery, refresh browser, load startup scene
     // -------------------------------------------------------------------------
-    if (HotReloadManager::IsCreated())
-    {
-        HotReloadManager::Get().RebindForProject(newProjectRoot, candidateDescriptor);
-    }
+    const bool moduleReady = !HotReloadManager::IsCreated() ||
+        HotReloadManager::Get().RebindForProject(newProjectRoot, candidateDescriptor) == EResult::Success;
 
     if (RecoveryManager::IsCreated())
     {
@@ -376,12 +397,7 @@ ProjectSwitchResult ProjectSessionManager::SwitchProject(const std::filesystem::
 
     RefreshContentBrowser(newAssetRoot, true);
 
-    bool fellBackToEmpty = false;
-    LoadStartupSceneOrFallback(newProjectRoot, newAssetRoot, fellBackToEmpty);
-
-    // -------------------------------------------------------------------------
-    // Step 8: Finalize active descriptor, window title, and recent projects
-    // -------------------------------------------------------------------------
+    // 새 루트가 적용된 뒤의 실패도 실제 활성 프로젝트를 표시한다.
     m_ActiveDescriptor = std::move(candidateDescriptor);
     m_ActiveProjectFilePath = projectFile;
     m_ActiveProjectRoot = newProjectRoot;
@@ -394,18 +410,45 @@ ProjectSwitchResult ProjectSessionManager::SwitchProject(const std::filesystem::
         EditorSettingsService::Get().RecordRecentProject(m_ActiveDescriptor.ProjectName, recentTarget);
     }
 
-    if (m_OnProjectSwitched)
+    if (!moduleReady)
     {
-        m_OnProjectSwitched(m_ActiveDescriptor, m_ActiveProjectRoot);
+        // 등록되지 않은 컴포넌트를 가진 시작 씬은 읽지 않고 마지막 편집 경로도 보존한다.
+        result.StartupScene = EProjectStartupScene::Failed;
+        result.ProjectFilePath = m_ActiveProjectFilePath;
+        result.ProjectRoot = m_ActiveProjectRoot;
+        result.ErrorMessage = LOCAL("ProjectHub.ModuleLoadFailed");
+        result.FellBackToEmptyScene = OpenEmptyProjectScene(false);
+        return result;
     }
 
-    result.Succeeded = true;
-    result.FellBackToEmptyScene = fellBackToEmpty;
+    result.StartupScene = LoadStartupSceneOrFallback(newAssetRoot, options);
+    if (result.StartupScene != EProjectStartupScene::Pending)
+        return FinishProjectSwitch(result.StartupScene);
+
+    m_StartupScenePending = true;
     result.ProjectFilePath = m_ActiveProjectFilePath;
     result.ProjectRoot = m_ActiveProjectRoot;
+    return result;
+}
 
+ProjectSwitchResult ProjectSessionManager::FinishProjectSwitch(EProjectStartupScene scene)
+{
+    ProjectSwitchResult result;
+    result.StartupScene = scene;
+    result.FellBackToEmptyScene = scene == EProjectStartupScene::Empty || scene == EProjectStartupScene::Recovered;
+    result.Succeeded = scene == EProjectStartupScene::Opened || result.FellBackToEmptyScene;
+    result.ProjectFilePath = m_ActiveProjectFilePath;
+    result.ProjectRoot = m_ActiveProjectRoot;
+    if (!result.Succeeded)
+    {
+        BAM_LOG(Error, "Editor", "Project", "No editable scene available for project {}", m_ActiveDescriptor.ProjectName);
+        return result;
+    }
+
+    if (m_OnProjectSwitched)
+        m_OnProjectSwitched(m_ActiveDescriptor, m_ActiveProjectRoot);
     BAM_LOG(Info, "Editor", "Project", "Project switch complete: \"{}\" (fallbackEmptyScene={})",
-        m_ActiveDescriptor.ProjectName, fellBackToEmpty ? "true" : "false");
+        m_ActiveDescriptor.ProjectName, result.FellBackToEmptyScene ? "true" : "false");
     return result;
 }
 
@@ -420,34 +463,13 @@ bool ProjectSessionManager::HasUnsavedEditorChanges() const
             return true;
     }
 
-    if (ImGuiManager::IsCreated())
-    {
-        for (IImGui* panel : ImGuiManager::Get().GetImGuiPanels())
-        {
-            if (auto* resEditor = dynamic_cast<ResourceEditorInterface*>(panel))
-            {
-                if (resEditor->IsOpen() && resEditor->HasUnsavedResourceChanges())
-                    return true;
-            }
-        }
-    }
-
-    return false;
+    return ImGuiManager::IsCreated() && ImGuiManager::Get().HasUnsavedResourceChanges();
 }
 
 bool ProjectSessionManager::QuiesceBackgroundWork()
 {
     if (ImGuiManager::IsCreated())
-    {
-        for (IImGui* panel : ImGuiManager::Get().GetImGuiPanels())
-        {
-            if (auto* resEditor = dynamic_cast<ResourceEditorInterface*>(panel))
-            {
-                AsyncResourceOpenService::Get().CancelRequestsForEditor(resEditor);
-                resEditor->CancelAsyncOpen();
-            }
-        }
-    }
+        ImGuiManager::Get().CancelResourceOpens();
 
     // Drain bounded pending async resource loads before unloading project resources.
     if (Engine::AsyncResourceLoader::IsCreated())
@@ -477,42 +499,13 @@ bool ProjectSessionManager::QuiesceBackgroundWork()
             return false;
     }
 
-    if (Engine::ResourcePreloader::IsAnyActive())
-        return false;
-
-    // Cleanly close current project's recovery session lock and stop module watchers/builds before switching project root.
-    if (HotReloadManager::IsCreated())
-    {
-        HotReloadManager::Get().QuiesceProjectHotReload();
-    }
-    if (RecoveryManager::IsCreated())
-    {
-        RecoveryManager::Get().OnShutdown();
-    }
-
-    return true;
+    return !Engine::ResourcePreloader::IsAnyActive();
 }
 
 void ProjectSessionManager::ClearEditorStateAndPanels()
 {
-    if (PrefabModeManager::IsCreated() && PrefabModeManager::Get().IsInPrefabMode())
-    {
-        PrefabModeManager::Get().ExitPrefabMode(true);
-    }
-
     if (ImGuiManager::IsCreated())
-    {
-        auto& gui = ImGuiManager::Get();
-        gui.NotifyBeforeSceneUnload();
-        for (IImGui* panel : gui.GetImGuiPanels())
-        {
-            if (auto* resEditor = dynamic_cast<ResourceEditorInterface*>(panel))
-            {
-                if (resEditor->IsOpen())
-                    resEditor->SetOpen(false);
-            }
-        }
-    }
+        ImGuiManager::Get().NotifyBeforeSceneUnload();
 
     if (Application::IsCreated())
     {
@@ -540,15 +533,28 @@ void ProjectSessionManager::ClearEditorStateAndPanels()
     }
 }
 
-void ProjectSessionManager::UnloadSceneAndProjectResources()
+bool ProjectSessionManager::UnloadSceneAndProjectResources(std::string& error)
 {
+    auto* retirement = Application::IsCreated() ? &Application::Get().GetSceneRetirement() : nullptr;
     if (Engine::SceneManager::IsCreated())
     {
         auto& sceneMgr = Engine::SceneManager::Get();
+        if (retirement && !retirement->Begin(sceneMgr))
+        {
+            error = LOCAL("ProjectHub.SceneRetained");
+            return false;
+        }
         sceneMgr.CancelAsyncLoadScene();
-        sceneMgr.UnloadAllAdditiveScenes();
-        sceneMgr.CloseScene();
+        if (sceneMgr.UnloadAllAdditiveScenes() != EResult::Success || sceneMgr.CloseScene() != EResult::Success)
+        {
+            if (retirement)
+                retirement->KeepDetachedOnly(sceneMgr);
+            error = LOCAL("ProjectHub.SceneUnloadFailed");
+            return false;
+        }
     }
+
+    Engine::SceneTransitionManager::Destroy();
 
     // SceneDocument가 쥔 이전 Scene* 참조를 GPU 대기 및 프로젝트 리소스 해제 전에 놓는다.
     if (Application::IsCreated())
@@ -563,6 +569,12 @@ void ProjectSessionManager::UnloadSceneAndProjectResources()
 
     WaitForGPUIdle();
 
+    if (retirement && !retirement->TryRelease())
+    {
+        error = LOCAL("ProjectHub.SceneRetained");
+        return false;
+    }
+
     if (Engine::ResourceManager::IsCreated())
     {
         auto& resources = Engine::ResourceManager::Get();
@@ -575,10 +587,12 @@ void ProjectSessionManager::UnloadSceneAndProjectResources()
     }
 
     // Unload active project's C++ module DLL only after scene unload and GPU idle to avoid dangling pointers.
-    if (HotReloadManager::IsCreated())
+    if (HotReloadManager::IsCreated() && HotReloadManager::Get().UnloadProjectModule() != EResult::Success)
     {
-        HotReloadManager::Get().UnloadProjectModule();
+        error = LOCAL("ProjectHub.ModuleUnloadFailed");
+        return false;
     }
+    return true;
 }
 
 void ProjectSessionManager::WaitForGPUIdle()
@@ -624,11 +638,7 @@ void ProjectSessionManager::RebindPathsAndMounts(const std::filesystem::path& ne
     Engine::PlatformPath::SetProjectRoot(newProjectRoot);
     Engine::PlatformPath::SetProjectAssetRoot(newAssetRoot);
 
-    Engine::PlatformPath::ClearContentMounts();
-    for (const auto& mount : descriptor.ResolveContentMounts(newProjectRoot))
-    {
-        Engine::PlatformPath::RegisterContentMount(mount);
-    }
+    m_ProjectMounts.Replace(descriptor.ResolveContentMounts(newProjectRoot));
 
     std::error_code ec;
     std::filesystem::create_directories(newProjectRoot / ".bam" / "cache", ec);
@@ -636,31 +646,45 @@ void ProjectSessionManager::RebindPathsAndMounts(const std::filesystem::path& ne
     std::filesystem::create_directories(newProjectRoot / "Logs", ec);
 }
 
-bool ProjectSessionManager::LoadStartupSceneOrFallback(const std::filesystem::path& newProjectRoot,
-    const std::filesystem::path& newAssetRoot, bool& outFellBackToEmpty)
+static EProjectStartupScene FallbackToEmptyScene(bool recovering)
 {
-    outFellBackToEmpty = false;
-    if (!Engine::SceneManager::IsCreated())
-        return true;
+    if (!OpenEmptyProjectScene(true))
+        return EProjectStartupScene::Failed;
+    return recovering ? EProjectStartupScene::Recovered : EProjectStartupScene::Empty;
+}
 
-    std::filesystem::path sceneToLoad;
-    if (EditorSettingsService::IsCreated())
-    {
-        const auto& settings = EditorSettingsService::Get();
-        sceneToLoad = ResolveCandidateScenePath(settings.GetWorkspace().LastScenePath, newProjectRoot, newAssetRoot);
-        if (sceneToLoad.empty())
-            sceneToLoad = ResolveCandidateScenePath(settings.GetProjectSettings().StartupScenePath, newProjectRoot, newAssetRoot);
-    }
-    if (sceneToLoad.empty())
-    {
-        sceneToLoad = ResolveCandidateScenePath("Scenes/Main.bamscene.json", newProjectRoot, newAssetRoot);
-    }
+EProjectStartupScene ProjectSessionManager::LoadStartupSceneOrFallback(
+    const std::filesystem::path& newAssetRoot, const ProjectSwitchOptions& options)
+{
+    if (!Engine::SceneManager::IsCreated())
+        return EProjectStartupScene::Failed;
+
+    const auto* settings = EditorSettingsService::IsCreated() ? &EditorSettingsService::Get() : nullptr;
+    const auto sceneToLoad = StartupScene::ForSwitch(
+        settings ? settings->GetWorkspace().LastScenePath : "",
+        settings ? settings->GetProjectSettings().StartupScenePath : "", m_ActiveProjectRoot, newAssetRoot);
 
     if (!sceneToLoad.empty())
     {
         // 에디터의 씬 열기 경로(누락 리소스 복구 모달, 로딩 창, 문서 등록 포함)를 우선 사용한다.
-        if (ImGuiManager::IsCreated() && ImGuiManager::Get().RestoreSceneOnStartup(sceneToLoad))
-            return true;
+        if (ImGuiManager::IsCreated())
+        {
+            auto onFinished = [notify = options.OnSceneFinished](bool opened)
+            {
+                if (!ProjectSessionManager::IsCreated())
+                    return;
+                auto& session = ProjectSessionManager::Get();
+                if (!session.m_StartupScenePending)
+                    return;
+                const auto scene = opened ? EProjectStartupScene::Opened : FallbackToEmptyScene(true);
+                const auto result = session.FinishProjectSwitch(scene);
+                session.m_StartupScenePending = false;
+                if (notify)
+                    notify(result);
+            };
+            if (ImGuiManager::Get().RestoreSceneOnStartup(sceneToLoad, std::move(onFinished)))
+                return EProjectStartupScene::Pending;
+        }
 
         archive::JsonArchive reader;
         if (reader.LoadFromFile(sceneToLoad) &&
@@ -668,25 +692,20 @@ bool ProjectSessionManager::LoadStartupSceneOrFallback(const std::filesystem::pa
         {
             if (Application::IsCreated())
                 Application::Get().AdoptSceneDocument(sceneToLoad);
-            return true;
+            return EProjectStartupScene::Opened;
         }
 
         BAM_LOG(Warn, "Editor", "Project", "Failed to load startup scene ({}); falling back to empty scene.",
             PathToUtf8String(sceneToLoad));
     }
 
-    // Safe fallback: always leave editor with a valid empty scene instead of a broken half-loaded state.
-    Engine::SceneManager::Get().NewScene();
-    if (Application::IsCreated())
-        Application::Get().AdoptSceneDocument({});
-    outFellBackToEmpty = true;
-    return false;
+    return FallbackToEmptyScene(!sceneToLoad.empty());
 }
 
 bool ProjectSessionManager::AddContentMount(const std::string& name, const std::filesystem::path& folderPath,
     bool readOnly, bool showUnderAssets, std::string* outError)
 {
-    if (!IsValidMountAlias(name))
+    if (!Engine::ProjectContentMounts::IsValidAlias(name))
     {
         if (outError) *outError = "Invalid mount alias name.";
         return false;
@@ -709,78 +728,34 @@ bool ProjectSessionManager::AddContentMount(const std::string& name, const std::
         }
     }
 
-    Engine::ContentMountDesc runtimeDesc;
-    runtimeDesc.Name = name;
-    runtimeDesc.RootPath = normalizedFolder;
-    runtimeDesc.ReadOnly = readOnly;
-    runtimeDesc.ShowUnderAssets = showUnderAssets;
-
-    if (!Engine::PlatformPath::RegisterContentMount(runtimeDesc))
-    {
-        if (outError) *outError = "Failed to register content mount in PlatformPath.";
-        return false;
-    }
-
-    Engine::ProjectMountEntry entry;
-    entry.Name = name;
-    entry.Path = FormatMountPathForDescriptor(m_ActiveProjectRoot, normalizedFolder);
-    entry.ReadOnly = readOnly;
-    entry.ShowUnderAssets = showUnderAssets;
-    m_ActiveDescriptor.ContentMounts.push_back(std::move(entry));
-
-    if (!PersistActiveDescriptor(outError))
-    {
-        m_ActiveDescriptor.ContentMounts.pop_back();
-        Engine::PlatformPath::UnregisterContentMount(name);
-        return false;
-    }
-
-    RefreshContentBrowser({}, false);
-    return true;
+    auto candidate = m_ActiveDescriptor;
+    candidate.ContentMounts.push_back({ name, FormatMountPathForDescriptor(m_ActiveProjectRoot, normalizedFolder),
+        readOnly, showUnderAssets });
+    return CommitContentMounts(std::move(candidate), outError);
 }
 
 bool ProjectSessionManager::RemoveContentMount(std::string_view name, std::string* outError)
 {
-    auto it = std::find_if(m_ActiveDescriptor.ContentMounts.begin(), m_ActiveDescriptor.ContentMounts.end(),
+    auto candidate = m_ActiveDescriptor;
+    const auto it = std::find_if(candidate.ContentMounts.begin(), candidate.ContentMounts.end(),
         [name](const Engine::ProjectMountEntry& entry) { return EqualsAsciiIgnoreCase(entry.Name, name); });
-
-    if (it == m_ActiveDescriptor.ContentMounts.end())
+    if (it == candidate.ContentMounts.end())
     {
-        if (Engine::PlatformPath::HasContentMount(name))
-        {
-            Engine::PlatformPath::UnregisterContentMount(name);
-            RefreshContentBrowser({}, false);
-            return true;
-        }
         if (outError) *outError = "Content mount not found.";
         return false;
     }
 
-    const Engine::ProjectMountEntry backup = *it;
-    m_ActiveDescriptor.ContentMounts.erase(it);
-    Engine::PlatformPath::UnregisterContentMount(backup.Name);
-
-    if (!PersistActiveDescriptor(outError))
-    {
-        m_ActiveDescriptor.ContentMounts.push_back(backup);
-        for (const auto& mount : m_ActiveDescriptor.ResolveContentMounts(m_ActiveProjectRoot))
-        {
-            if (EqualsAsciiIgnoreCase(mount.Name, backup.Name))
-                Engine::PlatformPath::RegisterContentMount(mount);
-        }
-        return false;
-    }
-
-    RefreshContentBrowser({}, false);
-    return true;
+    candidate.ContentMounts.erase(it);
+    return CommitContentMounts(std::move(candidate), outError);
 }
 
 bool ProjectSessionManager::UpdateContentMount(const std::string& name, const std::filesystem::path& folderPath,
     bool readOnly, bool showUnderAssets, std::string* outError)
 {
-    auto it = std::find_if(m_ActiveDescriptor.ContentMounts.begin(), m_ActiveDescriptor.ContentMounts.end(),
+    auto candidate = m_ActiveDescriptor;
+    auto it = std::find_if(candidate.ContentMounts.begin(), candidate.ContentMounts.end(),
         [&name](const Engine::ProjectMountEntry& entry) { return EqualsAsciiIgnoreCase(entry.Name, name); });
-    if (it == m_ActiveDescriptor.ContentMounts.end())
+    if (it == candidate.ContentMounts.end())
     {
         if (outError) *outError = "Content mount not found.";
         return false;
@@ -794,43 +769,21 @@ bool ProjectSessionManager::UpdateContentMount(const std::string& name, const st
         return false;
     }
 
-    const Engine::ProjectMountEntry backup = *it;
+    if (!Engine::ProjectContentMounts::IsValidAlias(it->Name))
+    {
+        if (outError) *outError = "Invalid mount alias name.";
+        return false;
+    }
     it->Path = FormatMountPathForDescriptor(m_ActiveProjectRoot, normalizedFolder);
     it->ReadOnly = readOnly;
     it->ShowUnderAssets = showUnderAssets;
-
-    Engine::ContentMountDesc runtimeDesc;
-    runtimeDesc.Name = it->Name;
-    runtimeDesc.RootPath = normalizedFolder;
-    runtimeDesc.ReadOnly = readOnly;
-    runtimeDesc.ShowUnderAssets = showUnderAssets;
-
-    if (!Engine::PlatformPath::RegisterContentMount(runtimeDesc))
-    {
-        *it = backup;
-        if (outError) *outError = "Failed to update content mount in PlatformPath.";
-        return false;
-    }
-
-    if (!PersistActiveDescriptor(outError))
-    {
-        *it = backup;
-        for (const auto& mount : m_ActiveDescriptor.ResolveContentMounts(m_ActiveProjectRoot))
-        {
-            if (EqualsAsciiIgnoreCase(mount.Name, backup.Name))
-                Engine::PlatformPath::RegisterContentMount(mount);
-        }
-        return false;
-    }
-
-    RefreshContentBrowser({}, false);
-    return true;
+    return CommitContentMounts(std::move(candidate), outError);
 }
 
 bool ProjectSessionManager::SetContentMountFlags(std::string_view name, bool readOnly, bool showUnderAssets,
     std::string* outError)
 {
-    for (const auto& mount : Engine::PlatformPath::GetContentMounts())
+    for (const auto& mount : m_ActiveDescriptor.ResolveContentMounts(m_ActiveProjectRoot))
     {
         if (EqualsAsciiIgnoreCase(mount.Name, name))
             return UpdateContentMount(mount.Name, mount.RootPath, readOnly, showUnderAssets, outError);
@@ -840,17 +793,28 @@ bool ProjectSessionManager::SetContentMountFlags(std::string_view name, bool rea
     return false;
 }
 
-bool ProjectSessionManager::PersistActiveDescriptor(std::string* outError)
+bool ProjectSessionManager::CommitContentMounts(Engine::ProjectDescriptor candidate, std::string* outError)
 {
-    if (m_ActiveProjectFilePath.empty())
+    auto file = m_ActiveProjectFilePath;
+    if (file.empty())
     {
         if (m_ActiveProjectRoot.empty())
-            return true;
-        const std::string safeName = GetActiveProjectName().empty() ? "Project" : GetActiveProjectName();
-        m_ActiveProjectFilePath = m_ActiveProjectRoot / (safeName + ".bamproject");
+        {
+            if (outError) *outError = "No active project root.";
+            return false;
+        }
+        file = m_ActiveProjectRoot / (GetActiveProjectName() + ".bamproject");
     }
 
-    return Engine::ProjectDescriptor::SaveToFile(m_ActiveProjectFilePath, m_ActiveDescriptor, outError);
+    // Publish only after persistence succeeds, preserving the active aliases on failure.
+    if (!Engine::ProjectDescriptor::SaveToFile(file, candidate, outError))
+        return false;
+
+    m_ActiveDescriptor = std::move(candidate);
+    m_ActiveProjectFilePath = std::move(file);
+    m_ProjectMounts.Replace(m_ActiveDescriptor.ResolveContentMounts(m_ActiveProjectRoot));
+    RefreshContentBrowser({}, false);
+    return true;
 }
 
 void ProjectSessionManager::RefreshContentBrowser(const std::filesystem::path& newAssetRoot, bool navigateToRoot)

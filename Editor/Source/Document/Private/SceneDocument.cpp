@@ -21,6 +21,34 @@ namespace
     };
 
     using DocumentScenePtr = std::unique_ptr<Engine::Scene, DocumentSceneDeleter>;
+
+    bool SaveSceneSidecars(Engine::Scene& scene, const std::filesystem::path& target)
+    {
+        // 지형 데이터 파일을 먼저 쓴다. 새 지형은 여기서 DataPath가 정해지므로 씬 JSON보다 앞서야 한다.
+        if (!Engine::TerrainDataFile::SaveSceneTerrains(scene.GetRegistry(), target))
+            return false;
+
+        if (auto navGrid = Engine::NavigationSystem::GetSceneNavGrid(&scene))
+        {
+            std::string navUri = scene.GetNavGridPath();
+            if (navUri.empty())
+                navUri = Engine::Unicode::WideToUtf8(Engine::PlatformPath::ToVirtualUri(Engine::NavGrid::MakeDefaultPath(target)));
+            if (!navGrid->SaveToFile(Engine::NavGrid::ResolveDataPath(navUri)))
+                return false;
+            scene.SetNavGridPath(navUri);
+        }
+
+        if (auto navMesh = Engine::NavigationSystem::GetSceneNavMesh(&scene))
+        {
+            std::string navMeshUri = scene.GetNavMeshPath();
+            if (navMeshUri.empty())
+                navMeshUri = Engine::Unicode::WideToUtf8(Engine::PlatformPath::ToVirtualUri(Engine::NavMesh::MakeDefaultPath(target)));
+            if (!navMesh->SaveToFile(Engine::NavMesh::ResolveDataPath(navMeshUri)))
+                return false;
+            scene.SetNavMeshPath(navMeshUri);
+        }
+        return true;
+    }
 }
 
 namespace Editor
@@ -91,29 +119,8 @@ namespace Editor
         if (!m_History.CanMarkSaved())
             return Engine::EResult::Fail;
 
-        // 지형 데이터 파일을 먼저 쓴다. 새 지형은 여기서 DataPath가 정해지므로 씬 JSON보다 앞서야 한다.
-        if (!Engine::TerrainDataFile::SaveSceneTerrains(m_Scene->GetRegistry(), target))
+        if (!SaveSceneSidecars(*m_Scene, target))
             return Engine::EResult::Fail;
-
-        if (auto navGrid = Engine::NavigationSystem::GetSceneNavGrid(m_Scene))
-        {
-            std::string navUri = m_Scene->GetNavGridPath();
-            if (navUri.empty())
-                navUri = Engine::Unicode::WideToUtf8(Engine::PlatformPath::ToVirtualUri(Engine::NavGrid::MakeDefaultPath(target)));
-            if (!navGrid->SaveToFile(Engine::NavGrid::ResolveDataPath(navUri)))
-                return Engine::EResult::Fail;
-            m_Scene->SetNavGridPath(navUri);
-        }
-
-        if (auto navMesh = Engine::NavigationSystem::GetSceneNavMesh(m_Scene))
-        {
-            std::string navMeshUri = m_Scene->GetNavMeshPath();
-            if (navMeshUri.empty())
-                navMeshUri = Engine::Unicode::WideToUtf8(Engine::PlatformPath::ToVirtualUri(Engine::NavMesh::MakeDefaultPath(target)));
-            if (!navMesh->SaveToFile(Engine::NavMesh::ResolveDataPath(navMeshUri)))
-                return Engine::EResult::Fail;
-            m_Scene->SetNavMeshPath(navMeshUri);
-        }
 
         archive::JsonArchive writer;
         auto result = m_Scene->WriteArchive(writer);

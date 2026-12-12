@@ -16,6 +16,7 @@ RenderGraphViewer,Summary.Reused,Reused,재사용
 RenderGraphViewer,Summary.Vram,Est. VRAM,추정 VRAM
 RenderGraphViewer,Summary.VramFormat,%s: %.1f -> %.1f MB,%s: %.1f -> %.1f MB
 RenderGraphViewer,Summary.LiveExecFormat,  |  RG Barriers: %u / GPU Pool: %zu,  |  RG 배리어: %u / GPU 풀: %zu
+RenderGraphViewer,Summary.PoolAllocationFailed,Temporary texture allocation failed. Rendering continues with registered targets.,임시 텍스처 할당에 실패했습니다. 등록된 렌더 타깃으로 계속 렌더링합니다.
 RenderGraphViewer,Col.PassName,Pass,패스
 RenderGraphViewer,Col.Status,Status,상태
 RenderGraphViewer,Col.Barriers,Pre-Barriers,진입 배리어

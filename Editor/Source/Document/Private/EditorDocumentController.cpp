@@ -1,7 +1,24 @@
 ﻿#include "EditorDocumentController.h"
 
+#include <utility>
+
 namespace Editor
 {
+    bool EditorDocumentController::RequestResourceConfirmation(std::function<void()> onApproved)
+    {
+        if (IsBusy() || !onApproved)
+            return false;
+        m_OnResourcesApproved = std::move(onApproved);
+        return true;
+    }
+
+    void EditorDocumentController::ResolveResourceConfirmation(bool approved)
+    {
+        auto next = std::exchange(m_OnResourcesApproved, nullptr);
+        if (approved && next)
+            next();
+    }
+
     bool EditorDocumentController::RequestSave(EditorDocumentId id, bool saveAs)
     {
         const auto* document = m_Documents.Find(id);

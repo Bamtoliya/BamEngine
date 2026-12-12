@@ -1,10 +1,7 @@
 ﻿#pragma once
 
 #include "Editor_Includes.h"
-#include "TerrainDataFile.h"
-#include <memory>
-
-namespace archive { class JsonArchive; }
+#include "EditorSceneSnapshot.h"
 
 BEGIN(Editor)
 
@@ -36,15 +33,11 @@ public:
     [[nodiscard]] bool CanEdit() const { return m_State == EPlayState::Edit || m_State == EPlayState::Pause; }
 
 private:
-    EResult SnapshotScene();
-    EResult RestoreScene();
+    void FinishPlaySession();
 
-private:
     EPlayState m_State = EPlayState::Edit;
     bool m_SingleStepRequested = false;
-    std::unique_ptr<archive::JsonArchive> m_Snapshot;
-    // 씬 아카이브에 들어가지 않는 지형 높이·스플랫(저장하지 않은 편집 포함). 복원한 씬에 엔티티 ID로 되돌린다.
-    Engine::TerrainDataFile::MemorySnapshot m_TerrainSnapshot;
+    EditorSceneSnapshot m_Snapshot;
 };
 
 END

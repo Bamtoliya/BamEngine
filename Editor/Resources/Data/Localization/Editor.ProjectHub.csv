@@ -20,7 +20,19 @@ ProjectHub,InvalidProjectName,Please enter a valid project name.,유효한 프�
 ProjectHub,InvalidTargetFolder,Please select a valid directory.,유효한 대상 폴더를 선택하세요.
 ProjectHub,CreateFailed,Failed to create project.,프로젝트 생성에 실패했습니다.
 ProjectHub,SwitchFailed,Failed to switch project.,프로젝트 전환에 실패했습니다.
+ProjectHub,BackgroundBusy,Background resource operations are still active. Project switch cancelled.,백그라운드 리소스 작업이 끝나지 않아 프로젝트 전환을 취소했습니다.
+ProjectHub,ResourceCloseFailed,Could not close a resource document. Project switch cancelled.,리소스 문서를 닫지 못해 프로젝트 전환을 취소했습니다.
+ProjectHub,SceneChanged,The scene changed after confirmation. Review the scene and try switching again.,확인 후 씬이 변경되었습니다. 씬을 확인한 뒤 다시 전환하세요.
+ProjectHub,ResourceChanged,A resource changed after confirmation. Review the changes and try switching again.,확인 후 리소스가 변경되었습니다. 변경 내용을 확인한 뒤 다시 전환하세요.
+ProjectHub,SceneUnloadFailed,Could not unload the previous scenes. The project root was not changed.,이전 씬을 해제할 수 없어 프로젝트 경로를 유지했습니다.
+ProjectHub,SceneRetained,A previous scene is still in use. Release it and retry the project switch.,이전 씬을 참조하는 작업이 남아 있습니다. 작업을 종료한 뒤 다시 전환하세요.
+ProjectHub,ModuleLoadFailed,The game module failed to load. Check the DLL and reopen the project to load the startup scene.,게임 모듈을 불러오지 못해 시작 씬을 열지 않았습니다. DLL을 확인하고 프로젝트를 다시 여세요.
+ProjectHub,ModuleUnloadFailed,The previous game module could not be unloaded. The project root was not changed.,이전 게임 모듈을 해제할 수 없어 프로젝트 경로를 유지했습니다.
+ProjectHub,StartupSceneRecovered,Could not load the startup scene. Opened an empty scene in the new project.,시작 씬을 불러오지 못해 새 프로젝트에서 빈 씬을 열었습니다.
+ProjectHub,StartupSceneFailed,Could not open a scene in the new project. Select another project.,새 프로젝트에서 씬을 열 수 없습니다. 다른 프로젝트를 선택하세요.
+ProjectHub,StopPlayFailed,Could not stop Play Mode. Project switch cancelled.,플레이 모드를 중지하지 못해 프로젝트 전환을 취소했습니다.
 ProjectHub,CreateCppModule,Create C++ Game Module,C++ 게임 모듈 생성
+ProjectHub,ExitPrefabFirst,Finish editing the prefab and exit prefab mode before switching projects.,프리팹 편집을 마치고 프리팹 모드를 종료한 뒤 프로젝트를 전환하세요.
 ProjectHub,SwitchBusy,Another operation is in progress. Try again shortly.,다른 작업이 진행 중입니다. 잠시 후 다시 시도하세요.
 ProjectHub,MissingProject,Missing,경로 없음
 ProjectHub,RemoveFromList,Remove,제거

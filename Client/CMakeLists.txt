@@ -54,3 +54,24 @@ add_custom_command(TARGET Client POST_BUILD
         "$<TARGET_FILE_DIR:Client>/"
     COMMENT "Copying FMOD runtime DLL to Client output directory"
 )
+
+if(BUILD_TESTING AND NOT BAMENGINE_SHIPPING)
+    add_executable(ClientStartupCheck
+        examples/ClientStartupCheck.cpp
+        Source/ClientRenderPipeline.cpp
+        Source/Execution/Private/ClientGameRuntime.cpp
+    )
+    target_include_directories(ClientStartupCheck PRIVATE
+        "${CLIENT_SOURCE_DIR}"
+        "${CLIENT_SOURCE_DIR}/Execution/Public"
+    )
+    target_link_libraries(ClientStartupCheck PRIVATE BamEngine)
+    set_target_properties(ClientStartupCheck PROPERTIES UNITY_BUILD OFF FOLDER "Checks")
+    if(WIN32)
+        target_link_libraries(ClientStartupCheck PRIVATE user32 gdi32)
+    endif()
+    if(MSVC)
+        target_compile_options(ClientStartupCheck PRIVATE /utf-8 /Zc:preprocessor)
+    endif()
+    add_test(NAME ClientStartupCheck COMMAND ClientStartupCheck)
+endif()

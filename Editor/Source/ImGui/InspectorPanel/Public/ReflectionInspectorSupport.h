@@ -2,6 +2,8 @@
 
 #include "LocalizationManager.h"
 #include "ResourceManager.h"
+#include "Sprite.h"
+#include "Texture.h"
 #include <reflection/Metadata.h>
 #include <cstring>
 #include <optional>

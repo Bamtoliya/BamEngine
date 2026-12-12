@@ -82,8 +82,15 @@ void ModuleHotReloadManager::Update()
 {
     if (m_State == EHotReloadState::Reloading || m_OriginalDllPath.empty())
         return;
+    if (m_UnloadRequested)
+    {
+        m_UnloadRequested = false;
+        UnloadModule();
+        return;
+    }
     // 작업 스레드가 리플렉션 등록 정보를 읽는 동안에는 모듈을 바꾸지 않고 다음 프레임에 다시 확인한다.
-    if (Engine::ResourcePreloader::IsAnyActive() || IsPrefabModeOpen())
+    if (Engine::ResourcePreloader::IsAnyActive() || IsPrefabModeOpen() ||
+        (PIEManager::IsCreated() && !PIEManager::Get().IsEditing()))
         return;
 
     if (!m_ReloadRequested)
@@ -100,7 +107,14 @@ void ModuleHotReloadManager::Update()
 
 void ModuleHotReloadManager::RequestReload()
 {
+    m_UnloadRequested = false;
     m_ReloadRequested = !m_OriginalDllPath.empty();
+}
+
+void ModuleHotReloadManager::RequestUnload()
+{
+    m_ReloadRequested = false;
+    m_UnloadRequested = IsLoaded();
 }
 
 void ModuleHotReloadManager::OnBuildFinished(bool success)
@@ -205,9 +219,11 @@ EResult ModuleHotReloadManager::LoadModule(const std::filesystem::path& dllPath)
 
     m_OriginalDllPath = dllPath;
     const auto shadowDllPath = CreateShadowCopy(m_OriginalDllPath);
-    if (shadowDllPath.empty())
-        return EResult::FileNotFound;
-    return LoadShadowCopy(shadowDllPath);
+    const auto result = shadowDllPath.empty() ? EResult::FileNotFound : LoadShadowCopy(shadowDllPath);
+    m_State = result == EResult::Success ? EHotReloadState::Idle : EHotReloadState::Failed;
+    if (result != EResult::Success)
+        StartWatching(m_OriginalDllPath);
+    return result;
 }
 
 EResult ModuleHotReloadManager::LoadShadowCopy(const std::filesystem::path& shadowDllPath)
@@ -276,6 +292,12 @@ EResult ModuleHotReloadManager::UnloadModule()
     if (!m_CurrentModule && !m_ModuleHandle)
         return EResult::Success;
 
+    if (PIEManager::IsCreated() && !PIEManager::Get().IsEditing())
+    {
+        EDITOR_LOG_WARN("[HotReload] Stop PIE before unloading the game module.");
+        return EResult::Fail;
+    }
+
     if (Engine::ResourcePreloader::IsAnyActive())
     {
         EDITOR_LOG_WARN("[HotReload] Module unload is blocked while scene resources are loading.");
@@ -290,7 +312,11 @@ EResult ModuleHotReloadManager::UnloadModule()
     // DLL이 FreeLibrary로 언로드되기 전에 에디터가 들고 있는 동적 컴포넌트 스냅샷 등을 먼저 해제한다.
     for (const auto& cb : m_PreUnloadCallbacks)
     {
-        if (cb) cb();
+        if (cb && !cb())
+        {
+            EDITOR_LOG_ERROR("[HotReload] Scene cleanup blocked module unload.");
+            return EResult::Fail;
+        }
     }
 
     if (m_CurrentModule)
@@ -320,9 +346,11 @@ EResult ModuleHotReloadManager::UnloadModule()
 
 EResult ModuleHotReloadManager::UnloadAndStopWatching()
 {
-    Quiesce();
     const bool hadModule = (m_CurrentModule != nullptr || m_ModuleHandle != nullptr);
     const EResult res = UnloadModule();
+    if (res != EResult::Success)
+        return res;
+    Quiesce();
     m_OriginalDllPath.clear();
     m_WatchedFileName.clear();
     m_State = EHotReloadState::Idle;
@@ -333,6 +361,7 @@ EResult ModuleHotReloadManager::UnloadAndStopWatching()
 
 void ModuleHotReloadManager::Quiesce()
 {
+    m_UnloadRequested = false;
     m_ReloadRequested = false;
     StopWatching();
     ClearPendingFiles();
@@ -383,13 +412,25 @@ EResult ModuleHotReloadManager::ReloadModule()
     if (shadowDllPath.empty())
         return EResult::FileNotFound;
 
+    if (m_CurrentModule && m_PrepareReload && !m_PrepareReload())
+    {
+        m_State = EHotReloadState::Failed;
+        EDITOR_LOG_ERROR("[HotReload] Cannot preserve the edit scene. Keeping the current module loaded.");
+        return EResult::Fail;
+    }
+
     m_State = EHotReloadState::Reloading;
     EDITOR_LOG_INFO("[HotReload] Reloading module: {}", m_OriginalDllPath.string());
 
     if (m_CurrentModule)
         m_CurrentModule->OnPreHotReload();
 
-    UnloadModule();
+    const auto unloaded = UnloadModule();
+    if (unloaded != EResult::Success)
+    {
+        m_State = EHotReloadState::Failed;
+        return unloaded;
+    }
 
     const EResult result = LoadShadowCopy(shadowDllPath);
     if (result != EResult::Success)

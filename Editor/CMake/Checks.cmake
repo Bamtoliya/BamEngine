@@ -27,10 +27,12 @@ if(BUILD_TESTING)
 endif()
 
 add_executable(EditorAssetIdResolverCheck examples/EditorAssetIdResolverCheck.cpp
+    Source/Project/Private/ProjectStartupScene.cpp
     Source/AssetManager/Private/EditorAssetIdResolver.cpp
     Source/AssetManager/Private/AssetIdentityMetadata.cpp Source/AssetManager/Private/AssetIdentityMetadataFile.cpp
     Source/AssetManager/Private/AssetIdentityIndex.cpp)
 target_include_directories(EditorAssetIdResolverCheck PRIVATE
+    "${EDITOR_SOURCE_DIR}/Project/Public"
     "${EDITOR_SOURCE_DIR}/AssetManager/Public" "${EDITOR_SOURCE_DIR}/AssetManager/Private")
 target_link_libraries(EditorAssetIdResolverCheck PRIVATE BamEngine)
 set_target_properties(EditorAssetIdResolverCheck PROPERTIES UNITY_BUILD OFF FOLDER "Checks")
@@ -79,6 +81,9 @@ target_precompile_headers(TransformInheritanceCheck PRIVATE
 set_target_properties(TransformInheritanceCheck PROPERTIES UNITY_BUILD OFF FOLDER "Checks")
 
 add_executable(EditorHistoryCheck examples/EditorHistoryCheck.cpp
+    Source/ImGui/Private/ResourceEditorTarget.cpp
+    Source/Document/Private/EditorSceneSnapshot.cpp
+    Source/Document/Private/EditorSceneRetirement.cpp
     Source/AssetManager/Private/AssetPathRelocation.cpp
     Source/Document/Private/SceneDocument.cpp
     Source/Command/Private/CommandHistory.cpp
@@ -160,6 +165,7 @@ target_precompile_headers(HierarchyEditorCheck PRIVATE
 set_target_properties(HierarchyEditorCheck PROPERTIES UNITY_BUILD OFF FOLDER "Checks")
 add_executable(ReflectionInspectorCheck examples/ReflectionInspectorCheck.cpp
     Source/ImGui/InspectorPanel/Private/ReflectionPropertyDrawer.cpp
+    Source/ImGui/Private/ResourceFieldThumbnail.cpp
     Source/ImGui/Private/AssetPathPicker.cpp
     Source/ImGui/Private/EditorUI.cpp
     Source/ImGui/Private/PickerAssetCatalog.cpp
@@ -266,6 +272,7 @@ endif()
 # ------------------------------------------------------------------------------
 add_executable(EditorUICheck
     examples/EditorUICheck.cpp
+    Source/ImGui/Private/EditorStyleArchive.cpp
     Source/ImGui/Private/EditorUI.cpp
 )
 target_include_directories(EditorUICheck PRIVATE

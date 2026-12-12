@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include "DeferredProfilePasses.h"
 #include "AntiAliasingMode.h"
@@ -10,10 +10,10 @@ namespace Client
     class ClientRenderPipeline
     {
     public:
-        EResult Initialize(const std::string& profileUri, uint32 width, uint32 height);
-        EResult Resize(uint32 width, uint32 height);
+        Engine::EResult Initialize(const std::string& profileUri, Engine::uint32 width, Engine::uint32 height);
+        Engine::EResult Resize(Engine::uint32 width, Engine::uint32 height);
         // depthOfField: 메인 카메라가 피사계 심도 초점 값을 덮어쓸 때만 값이 있다.
-        void Submit(const CameraBuffer& camera, Engine::Scene& scene, f32 dt, bool pixelPerfect,
+        void Submit(const CameraBuffer& camera, Engine::Scene& scene, Engine::f32 dt, bool pixelPerfect,
             const std::optional<Engine::DepthOfFieldSettings>& depthOfField = std::nullopt);
         void Free();
         // 프로젝트 설정의 레이트레이싱 그림자 모드. Client에는 그래픽·뷰포트 덮어쓰기가 없다.
@@ -60,12 +60,9 @@ namespace Client
         Engine::RenderPassID m_UIPass = Engine::INVALID_PASS_ID;
         Engine::RenderPassID m_PresentPass = Engine::INVALID_PASS_ID;
         Engine::EAntiAliasingMode m_AntiAliasingMode = Engine::EAntiAliasingMode::Off;
-        bool m_UseInternalResolution = false;
         bool m_IntegerUpscale = false;
         bool m_PointUpscale = false;
-        uint32 m_InternalWidth = 0;
-        uint32 m_InternalHeight = 0;
-        uint32 m_OutputWidth = 0;
-        uint32 m_OutputHeight = 0;
+        Engine::uint32 m_OutputWidth = 0;
+        Engine::uint32 m_OutputHeight = 0;
     };
 }

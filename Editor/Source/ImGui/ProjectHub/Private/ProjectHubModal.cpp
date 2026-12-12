@@ -3,6 +3,7 @@
 #include "FileDialogs.h"
 #include "EditorSettingsService.h"
 #include "ProjectSessionManager.h"
+#include "PrefabModeManager.h"
 #include "LocalizationManager.h"
 #include "NotificationManager.h"
 #include "PlatformPath.h"
@@ -77,6 +78,7 @@ void ProjectHubModal::Close()
 {
 	m_OpenRequested = false;
 	m_IsOpen = false;
+	m_SelectRecentTab = false;
 	m_ErrorMessage.clear();
 }
 
@@ -135,7 +137,9 @@ void ProjectHubModal::Draw()
 	{
 		if (ImGui::BeginTabBar("ProjectHubTabs"))
 		{
-			if (ImGui::BeginTabItem(LOCAL_LABEL("ProjectHub.RecentProjects").c_str()))
+			const auto recentFlags = m_SelectRecentTab ? ImGuiTabItemFlags_SetSelected : ImGuiTabItemFlags_None;
+			m_SelectRecentTab = false;
+			if (ImGui::BeginTabItem(LOCAL_LABEL("ProjectHub.RecentProjects").c_str(), nullptr, recentFlags))
 			{
 				m_ActiveTab = 0;
 				DrawRecentProjectsSection();
@@ -367,7 +371,7 @@ void ProjectHubModal::DrawCreateProjectSection()
 bool ProjectHubModal::TrySwitchProject(const std::filesystem::path& projectFileOrRoot)
 {
 	m_ErrorMessage.clear();
-	if (m_PendingSwitchRequest || m_PendingExecuteSwitch)
+	if (m_PendingSwitchRequest || m_PendingExecuteSwitch || ImGuiManager::Get().IsSceneLoading())
 	{
 		m_ErrorMessage = LOCAL("ProjectHub.SwitchBusy");
 		return false;
@@ -385,9 +389,26 @@ void ProjectHubModal::ProcessPendingSwitch()
 		auto requestedPath = std::move(*m_PendingSwitchRequest);
 		m_PendingSwitchRequest.reset();
 
+		// 씬 문서 확인은 프리팹 편집 이력이 아닌 메인 씬을 대상으로 해야 한다.
+		if (PrefabModeManager::IsCreated() && PrefabModeManager::Get().IsInPrefabMode())
+		{
+			auto& prefab = PrefabModeManager::Get();
+			if (prefab.HasUnsavedChanges() || !prefab.ExitPrefabMode(false))
+			{
+				m_ErrorMessage = LOCAL("ProjectHub.ExitPrefabFirst");
+				NotificationManager::Get().AddNotification(LOCAL("ProjectHub.Title"), m_ErrorMessage, ELogLevel::Warn);
+				return;
+			}
+		}
+
 		// 종료와 같은 미저장 확인 흐름(리소스 편집기 목록 -> 씬 문서 저장/버리기/취소)을 거친 뒤에만 전환한다.
-		const bool accepted = ImGuiManager::Get().RequestGuardedAction(
-			[this, requestedPath]() { m_PendingExecuteSwitch = requestedPath; });
+		const bool accepted = ImGuiManager::Get().RequestGuardedAction([this, requestedPath]()
+		{
+			auto& app = Application::Get();
+			const auto& history = app.GetEditHistory();
+			m_PendingExecuteSwitch = ApprovedSwitch{ requestedPath, app.GetSceneDocumentId(),
+				history.Revision(), history.Commands().GetCurrentStateId() };
+		});
 		if (!accepted)
 		{
 			m_ErrorMessage = LOCAL("ProjectHub.SwitchBusy");
@@ -397,14 +418,31 @@ void ProjectHubModal::ProcessPendingSwitch()
 
 	if (m_PendingExecuteSwitch)
 	{
-		auto executePath = std::move(*m_PendingExecuteSwitch);
+		auto approved = std::move(*m_PendingExecuteSwitch);
 		m_PendingExecuteSwitch.reset();
-		ExecuteSwitch(executePath);
+
+		auto& app = Application::Get();
+		if (approved.SceneDocumentId != app.GetSceneDocumentId() ||
+			!app.GetEditHistory().IsUnchangedSince(approved.Revision, approved.StateId))
+		{
+			m_ErrorMessage = LOCAL("ProjectHub.SceneChanged");
+			NotificationManager::Get().AddNotification(LOCAL("ProjectHub.Title"), m_ErrorMessage, ELogLevel::Warn);
+			return;
+		}
+		ExecuteSwitch(approved.Target);
 	}
 }
 
 void ProjectHubModal::ExecuteSwitch(const std::filesystem::path& projectFileOrRoot)
 {
+	// 승인과 실행 사이에 새로 생긴 리소스 변경은 이전 폐기 승인에 포함되지 않는다.
+	if (ImGuiManager::Get().HasUnsavedResourceChanges())
+	{
+		m_ErrorMessage = LOCAL("ProjectHub.ResourceChanged");
+		NotificationManager::Get().AddNotification(LOCAL("ProjectHub.Title"), m_ErrorMessage, ELogLevel::Warn);
+		return;
+	}
+
 	if (!ProjectSessionManager::IsCreated())
 		ProjectSessionManager::Create();
 
@@ -412,8 +450,33 @@ void ProjectHubModal::ExecuteSwitch(const std::filesystem::path& projectFileOrRo
 	options.StopPIEAutomatically = true;
 	options.AllowUnsavedDiscardWithoutPrompt = true; // 확인은 이미 끝났다.
 
-	const auto result = ProjectSessionManager::Get().SwitchProject(projectFileOrRoot, options);
-	if (result.Succeeded)
+	options.OnSceneFinished = [this](const ProjectSwitchResult& result) { HandleSwitchResult(result); };
+	HandleSwitchResult(ProjectSessionManager::Get().SwitchProject(projectFileOrRoot, options));
+}
+
+void ProjectHubModal::ShowStartupError(const std::string& message)
+{
+	// 오류 창을 닫아도 실패한 프로젝트의 마지막 씬을 다시 열지 않는다.
+	m_StartupPending = false;
+	Open();
+	m_SelectRecentTab = true;
+	m_ErrorMessage = message;
+	NotificationManager::Get().AddNotification(LOCAL("ProjectHub.Title"), m_ErrorMessage, ELogLevel::Error);
+}
+
+void ProjectHubModal::HandleSwitchResult(const ProjectSwitchResult& result)
+{
+	if (result.StartupScene == EProjectStartupScene::Recovered || result.StartupScene == EProjectStartupScene::Failed)
+	{
+		if (!result.ErrorMessage.empty())
+			ShowStartupError(result.ErrorMessage);
+		else
+			ShowStartupError(result.StartupScene == EProjectStartupScene::Recovered
+				? LOCAL("ProjectHub.StartupSceneRecovered") : LOCAL("ProjectHub.StartupSceneFailed"));
+		return;
+	}
+
+	if (result.Succeeded || result.StartupScene == EProjectStartupScene::Pending)
 	{
 		m_StartupPending = false;
 		Close();
@@ -450,18 +513,8 @@ void ProjectHubModal::TryCreateProject()
 	else if (m_SelectedTemplateIndex == 2)
 		projectTemplate = Engine::EProjectTemplate::Default2D;
 
-	if (!ProjectSessionManager::IsCreated())
-		ProjectSessionManager::Create();
-
-	const auto result =
-		ProjectSessionManager::Get().CreateProject(
-			targetDir,
-			projectName,
-			projectTemplate,
-			false, // 생성만 수행
-			{},
-			m_CreateCppModule
-		);
+	const auto result = ProjectSessionManager::CreateProjectFiles(
+		targetDir, projectName, projectTemplate, m_CreateCppModule);
 
 	if (!result.Succeeded)
 	{

@@ -7,10 +7,11 @@
 #include <reflection/Registry.h>
 #include "EditorEditContext.h"
 #include "EditorDocumentManager.h"
-#include "TerrainDataFile.h"
+#include "EditorSceneRetirement.h"
 #include <memory>
+#include <vector>
 
-namespace archive { class JsonArchive; }
+namespace Engine { class Scene; }
 
 BEGIN(Editor)
 class SceneDocument;
@@ -28,7 +29,7 @@ class Application final : public Base
 	using DESC = ApplicationCreateInfo;
 #pragma region Constructor&Destructor
 private:
-	Application() {}
+	Application();
 	virtual ~Application();
 	EResult Initialize(void* arg);
 public:
@@ -37,14 +38,25 @@ public:
 
 #pragma region Initialize
 private:
+	void SelectStartupProject(std::filesystem::path& selectedProjectFile);
 	EResult InitializeWindow(const ApplicationCreateInfo& createInfo);
-	EResult InitializeRuntime(const ApplicationCreateInfo& createInfo);
-	EResult IntializeRenderer();
+	EResult InitializeProjectSession(const std::filesystem::path& selectedProjectFile);
+	EResult InitializeRuntime();
+	EResult InitializeShortcuts();
+	EResult InitializeRenderer();
 	EResult InitializeSystem();
 	EResult InitializeImGui();
-	//EResult InitializeQt(const ApplicationCreateInfo& createInfo);
+	EResult InitializeHotReload();
+	void OpenStartupScene(bool moduleReady);
 	EResult InitializeLogger();
 	EResult InitializeLocalization();
+#pragma endregion
+
+#pragma region Shutdown
+private:
+	void ShutdownEditorServices();
+	void ShutdownProjectModules();
+	void ShutdownRuntimeAndHost();
 #pragma endregion
 
 #pragma region Resource
@@ -80,7 +92,8 @@ public:
 #pragma region Documents
 public:
 	EditorDocumentManager& GetDocuments() { return m_Documents; }
-	EditorDocumentId GetSceneDocumentId() const { return m_SceneDocumentId; }
+	EditorSceneRetirement& GetSceneRetirement() { return m_RetiredScenes; }
+	EditorDocumentId GetSceneDocumentId() const { return m_Documents.GetSceneDocumentId(); }
 	SceneDocument* GetSceneDocument();
 
 	void AdoptSceneDocument(const std::filesystem::path& path, bool rememberScene = true);
@@ -90,7 +103,8 @@ public:
 
 #pragma region Module Hot Reload
 private:
-	void ReleaseSceneForModuleUnload();
+	bool PrepareSceneForModuleReload();
+	bool ReleaseSceneForModuleUnload();
 	void RestoreSceneAfterModuleReload();
 #pragma endregion
 
@@ -109,19 +123,15 @@ private: //Caching pointers to managers for easy access
 	class SelectionManager* m_SelectionManager = { nullptr };
 	class PIEManager* m_PIEManager = { nullptr };
 	class ImGuiManager* m_ImGuiManager = { nullptr };
-	class HotReloadManager* m_HotReloadManager = { nullptr };
 private:
 	EditorEditContext m_EditContext;
 	EditorDocumentManager m_Documents;
-	EditorDocumentId m_SceneDocumentId = InvalidEditorDocumentId;
 	bool m_QuitApproved = false;
 private:
 	// 게임 모듈 핫 리로드 동안 보관하는 편집 씬(저장하지 않은 편집 포함). 새 모듈 로드 후 복원하고 비운다.
-	std::unique_ptr<archive::JsonArchive> m_ModuleReloadScene;
-	Engine::TerrainDataFile::MemorySnapshot m_ModuleReloadTerrain;
-	std::filesystem::path m_ModuleReloadScenePath;
-	std::filesystem::path m_ModuleReloadProjectRoot;
-	bool m_ModuleReloadSceneModified = false;
+	struct ModuleReloadSnapshot;
+	std::unique_ptr<ModuleReloadSnapshot> m_ModuleReload;
+	EditorSceneRetirement m_RetiredScenes;
 private:
 	bool m_SDLInitialized = false;
 	bool m_LoggerInitialized = false;

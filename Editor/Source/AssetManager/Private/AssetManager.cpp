@@ -162,8 +162,20 @@ void AssetManager::Free()
 #pragma region Identity
 bool AssetManager::RebuildAssetIdentityIndex(const filesystem::path& root)
 {
+	const auto normalizedRoot = Engine::PlatformPath::Normalize(root);
 	if (m_AssetIdResolver)
-		m_AssetIdResolver->SetAssetRoot(root);
+		m_AssetIdResolver->SetAssetRoot(normalizedRoot);
+	if (!Engine::PlatformPath::IsSamePath(m_AssetIdentityRoot, normalizedRoot))
+	{
+		m_AssetIdentityRoot.clear();
+		m_AssetIdentityIndex.Clear();
+	}
+	if (!m_IdentityMigrationVerifiedRoot.empty() &&
+		!Engine::PlatformPath::IsSamePath(m_IdentityMigrationVerifiedRoot, normalizedRoot))
+	{
+		m_IdentityMigrationVerified = false;
+		m_IdentityMigrationVerifiedRoot.clear();
+	}
 
 	std::error_code error;
 	if (!Editor::RebuildAssetIdentityIndex(root, m_AssetIdentityIndex, m_AssetIdentityIssues, error))
@@ -171,13 +183,7 @@ bool AssetManager::RebuildAssetIdentityIndex(const filesystem::path& root)
 		BAM_LOG(Warn, "Editor", "Asset", "Asset ID index rebuild failed: root={}, error={}", root.string(), error.message());
 		return false;
 	}
-	m_AssetIdentityRoot = Engine::PlatformPath::Normalize(root);
-	if (!m_IdentityMigrationVerifiedRoot.empty() &&
-		!Engine::PlatformPath::IsSamePath(m_IdentityMigrationVerifiedRoot, m_AssetIdentityRoot))
-	{
-		m_IdentityMigrationVerified = false;
-		m_IdentityMigrationVerifiedRoot.clear();
-	}
+	m_AssetIdentityRoot = normalizedRoot;
 	if (m_AssetIdResolver)
 		m_AssetIdResolver->NotifyIndexRebuilt(m_AssetIdentityRoot);
 	BAM_LOG(Info, "Editor", "Asset", "Asset ID index rebuilt: ids={}, duplicates={}, issues={}",

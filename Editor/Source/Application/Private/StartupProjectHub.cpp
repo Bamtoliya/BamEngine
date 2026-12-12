@@ -64,15 +64,6 @@ StartupProjectHubResult StartupProjectHub::Run()
 {
 	StartupProjectHubResult result{};
 
-	if (!SDL_WasInit(SDL_INIT_VIDEO))
-	{
-		if (!SDL_Init(SDL_INIT_VIDEO))
-		{
-			result.UseDefaultProject = true;
-			return result;
-		}
-	}
-
 	if (!EditorSettingsService::IsCreated())
 		EditorSettingsService::Create();
 	if (EditorSettingsService::IsCreated())
@@ -386,11 +377,8 @@ StartupProjectHubResult StartupProjectHub::Run()
 						if (selectedTemplateIndex == 1) projectTemplate = Engine::EProjectTemplate::Default3D;
 						else if (selectedTemplateIndex == 2) projectTemplate = Engine::EProjectTemplate::Default2D;
 
-						if (!ProjectSessionManager::IsCreated())
-							ProjectSessionManager::Create();
-
-						const auto createResult = ProjectSessionManager::Get().CreateProject(
-							targetDir, projectName, projectTemplate, false, {}, createCppModule);
+						const auto createResult = ProjectSessionManager::CreateProjectFiles(
+							targetDir, projectName, projectTemplate, createCppModule);
 						if (!createResult.Succeeded)
 						{
 							errorMessage = !createResult.ErrorMessage.empty() ? createResult.ErrorMessage : LOCAL("ProjectHub.CreateFailed");

@@ -4,6 +4,9 @@
 #include "ModuleManager.h"
 #include "ProjectDescriptor.h"
 #include "Functions.h"
+#include "Unicode.h"
+#include <SDL3/SDL.h>
+#include <memory>
 #include <algorithm>
 #include <cctype>
 #include "InputManager.h"

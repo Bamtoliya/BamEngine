@@ -7,5 +7,6 @@ Recovery,PropReason,Save Reason,저장 사유
 Recovery,ReasonEmergency,Emergency Crash Snapshot,비상 크래시 스냅샷
 Recovery,ReasonAutoSave,Heartbeat Auto-Save,주기적 자동 저장
 Recovery,PromptQuestion,Would you like to restore this work session?,이전 작업을 복원하여 여시겠습니까?
+Recovery,RestoreFailed,Restore failed. The snapshot was kept. Check the log and try again.,복원하지 못했습니다. 복구 파일은 유지됩니다. 로그를 확인하고 다시 시도하세요.
 Recovery,RestoreButton,Restore Work,복원하여 열기
 Recovery,DiscardButton,Discard,무시하고 새 작업

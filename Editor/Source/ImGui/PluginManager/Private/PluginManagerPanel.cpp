@@ -7,6 +7,7 @@
 #include "ImGuiManager.h"
 #include "HotReloadManager.h"
 #include "ModuleHotReloadManager.h"
+#include "PIEManager.h"
 #include "ModuleBuildManager.h"
 #include "ShaderHotReloadManager.h"
 #include "AssetHotReloadManager.h"
@@ -980,18 +981,19 @@ void PluginManagerPanel::DrawHeaderToolbar(const PluginModuleItem& item)
 
 		// [Load / Unload]
 		const bool isLoaded = reloadMgr.IsLoaded();
+		const bool moduleBusy = compiling || ImGuiManager::Get().IsSceneLoading() ||
+			(PIEManager::IsCreated() && !PIEManager::Get().IsEditing());
+		if (moduleBusy) ImGui::BeginDisabled();
 		if (toolbar.Icon("ModuleLoad", isLoaded ? ICON_FA_EJECT : ICON_FA_PLAY,
 			isLoaded ? "PluginManager.Unload" : "PluginManager.Load"))
 		{
+			// Draw 중 DLL을 교체하지 않는다. 다음 Update에서 씬 정리와 복원 콜백까지 처리한다.
 			if (isLoaded)
-			{
-				reloadMgr.UnloadModule();
-			}
+				reloadMgr.RequestUnload();
 			else
-			{
-				reloadMgr.LoadModule(reloadMgr.GetOriginalDllPath());
-			}
+				reloadMgr.RequestReload();
 		}
+		if (moduleBusy) ImGui::EndDisabled();
 
 		// [Auto-Reload on Save]
 		bool autoReload = reloadMgr.IsAutoReloadEnabled();

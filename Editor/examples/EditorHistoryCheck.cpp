@@ -1,11 +1,24 @@
 ﻿#include "SceneEditHistory.h"
 #include "ResourceDocumentHistory.h"
+#include "SceneLoadCompletion.h"
+#include "ImGui/Private/ResourceEditorTarget.h"
+#include "EditorSceneSnapshot.h"
+#include "Recovery/Private/RecoveryFiles.h"
+#include "EditorSceneRetirement.h"
+#include "TerrainComponent.h"
 #include "Scene.h"
 #include "WorldComponents.h"
 #include "RenderComponents.h"
 #include "PhysicsComponent.h"
 #include "UIComponents.h"
 #include "UILayout.h"
+#include <fstream>
+#include <array>
+#include <filesystem>
+#include <memory>
+#include <string>
+#include <utility>
+#include <vector>
 #include <iostream>
 #include <stdexcept>
 #include "EditorDocumentManager.h"
@@ -24,6 +37,56 @@
 namespace
 {
     void Check(bool condition, const char* message) { if (!condition) throw std::runtime_error(message); }
+
+    std::filesystem::path LookupEditorTestPath(const std::filesystem::path& key)
+    {
+        if (key.filename() == "document-key")
+            return key.parent_path() / "document.scene.json";
+        if (key.filename() == "cycle-a")
+            return key.parent_path() / "cycle-b";
+        if (key.filename() == "cycle-b")
+            return key.parent_path() / "cycle-a";
+        throw std::runtime_error("unexpected resource key lookup");
+    }
+
+    void ResourceEditorTargets(const std::filesystem::path& savedPath)
+    {
+        using Editor::Detail::ResolveEditorTarget;
+        const auto directory = savedPath.parent_path();
+        Check(ResolveEditorTarget({}, LookupEditorTestPath).empty(), "empty editor target");
+        Check(ResolveEditorTarget(savedPath, LookupEditorTestPath) == savedPath, "direct editor target");
+        Check(ResolveEditorTarget(directory / "document.scene", LookupEditorTestPath) == savedPath, "implicit json extension");
+        Check(ResolveEditorTarget(directory / "document-key", LookupEditorTestPath) == savedPath, "registered editor target");
+        Check(ResolveEditorTarget(directory / "cycle-a", LookupEditorTestPath).empty(), "cyclic resource keys");
+    }
+
+    void SceneLoadCompletionOrder()
+    {
+        Editor::Detail::SceneLoadCompletion completion;
+        int calls = 0;
+        completion.Defer({}, false);
+        Check(!completion.IsPending(), "ordinary scene load scheduled a project callback");
+        completion.Defer([&](bool opened)
+        {
+            Check(!opened && !completion.IsPending(), "failure result or dispatch order");
+            ++calls;
+            completion.Defer([&](bool nextOpened)
+            {
+                Check(nextOpened, "next scene load lost its result");
+                ++calls;
+            }, true);
+        }, false);
+        Check(calls == 0 && completion.IsPending(), "scene callback ran during Draw");
+        completion.Dispatch();
+        Check(calls == 1 && completion.IsPending(), "reentrant request lost its callback");
+        completion.Dispatch();
+        completion.Dispatch();
+        Check(calls == 2 && !completion.IsPending(), "scene result must be delivered once");
+        completion.Defer([&](bool) { ++calls; }, true);
+        completion.Reset();
+        completion.Dispatch();
+        Check(calls == 2 && !completion.IsPending(), "shutdown delivered a stale scene callback");
+    }
     struct SceneDeleter { void operator()(Engine::Scene* scene) const { if (scene) scene->Release(); } };
     using ScenePtr = std::unique_ptr<Engine::Scene, SceneDeleter>;
     struct TestCommand final : Editor::EditorCommand
@@ -186,10 +249,16 @@ namespace
         Check(history.MarkSaved() && !history.HasUnsavedChanges(), "save baseline");
         Check(history.Revision() != revision, "save gesture boundary");
 
+        const auto approvedRevision = history.Revision();
+        const auto approvedState = history.Commands().GetCurrentStateId();
+        Check(history.IsUnchangedSince(approvedRevision, approvedState), "unchanged switch approval rejected");
         changeName(L"second");
+        Check(!history.IsUnchangedSince(approvedRevision, approvedState), "pending edit kept switch approval");
         history.Flush();
+        Check(!history.IsUnchangedSince(approvedRevision, approvedState), "recorded edit kept switch approval");
         Check(history.HasUnsavedChanges(), "second edit ignored");
         Check(history.Undo() && !history.HasUnsavedChanges(), "undo to saved state");
+        Check(!history.IsUnchangedSince(approvedRevision, approvedState), "undo revived stale switch approval");
         Check(world.get<Engine::NameComponent>(handle).name == L"first", "saved value not restored");
         Check(history.Redo() && history.HasUnsavedChanges(), "redo dirty state");
 
@@ -492,7 +561,7 @@ namespace
         Check(history.Undo() && !world.any_of<Engine::CameraComponent, Engine::TransformComponent,
             Engine::WorldTransformComponent, Engine::FlagComponent>(bareHandle), "added dependencies survived undo");
         history.Clear();
-        uint64 buttonId = 0;
+        Engine::uint64 buttonId = 0;
         {
             Editor::SceneEditScope buttonEdit(history, *scene, "button");
             auto& button = scene->CreateEntity();
@@ -643,6 +712,163 @@ namespace
 
         Check(alive == 0, "manager destruction retained documents");
     }
+    void SceneSnapshotRoundTrip(Engine::SceneManager& scenes)
+    {
+        using Engine::EResult;
+        Editor::EditorSceneSnapshot snapshot;
+        Check(snapshot.Restore(scenes) == EResult::Fail, "empty snapshot accepted");
+        ScenePtr source(Engine::Scene::Create());
+        Check(bool(source), "snapshot source");
+        source->SetName(L"before reload");
+        const auto handle = Add(*source, L"terrain").GetEntityHandle();
+        auto& terrain = source->GetRegistry().emplace<Engine::TerrainComponent>(handle);
+        terrain.Resolution = 1;
+        terrain.HeightData.assign(4, 0.75f);
+        terrain.SplatData.assign(16, 7);
+        terrain.IsDataDirty = true;
+        Check(snapshot.Capture(*source) == EResult::Success, "capture editor snapshot");
+        source.reset();
+
+        ScenePtr invalid(Engine::Scene::Create());
+        Check(bool(invalid), "invalid snapshot source");
+        (void)invalid->GetRegistry().create(); // No Scene entity wrapper or persistent ID.
+        Check(snapshot.Capture(*invalid) == EResult::Fail, "invalid capture replaced pending snapshot");
+        Check(snapshot.Restore(scenes) == EResult::Success, "restore previous snapshot after failed capture");
+        auto* restored = scenes.GetCurrentScene();
+        Check(restored && restored->GetName() == L"before reload", "snapshot scene name");
+        auto terrains = restored->GetRegistry().view<Engine::TerrainComponent>();
+        Check(!terrains.empty(), "snapshot terrain missing");
+        const auto& edited = restored->GetRegistry().get<Engine::TerrainComponent>(*terrains.begin());
+        Check(edited.IsDataDirty && edited.HeightData.size() == 4 && edited.HeightData.front() == 0.75f,
+            "unsaved terrain data lost");
+        Check(edited.SplatData.size() == 16 && edited.SplatData.front() == 7, "unsaved splat data lost");
+        Check(snapshot.Restore(scenes) == EResult::Fail && scenes.GetCurrentScene() == restored, "snapshot replay");
+    }
+
+    void SceneRetirementOrder(Engine::SceneManager& scenes)
+    {
+        using Engine::EResult;
+        Editor::EditorSceneRetirement retirement;
+        Check(scenes.NewScene() == EResult::Success, "retirement main scene");
+        auto* mainScene = scenes.GetCurrentScene();
+        const auto initialRefs = mainScene->GetRefCount();
+        ScenePtr additive(Engine::Scene::Create());
+        Check(additive && scenes.RegisterAdditiveScene("retirement", additive.get()) == EResult::Success,
+            "retirement additive scene");
+        Check(retirement.Begin(scenes) && mainScene->GetRefCount() == initialRefs + 1, "track registered scenes");
+
+        // 부분 실패를 재현한다. 추가 씬만 분리되고 메인 씬은 아직 등록되어 있다.
+        Check(scenes.UnloadAllAdditiveScenes() == EResult::Success, "detach additive scene");
+        retirement.KeepDetachedOnly(scenes);
+        Check(mainScene->GetRefCount() == initialRefs, "registered scene blocks retry");
+        Check(!retirement.TryRelease() && !retirement.Begin(scenes), "external additive reference ignored");
+        additive.reset();
+        Check(retirement.Begin(scenes), "retry after additive reference released");
+
+        mainScene->AddRef();
+        ScenePtr retained(mainScene);
+        Check(scenes.CloseScene() == EResult::Success && scenes.GetAllScenes().empty(), "detach main scene");
+        Check(!retirement.TryRelease(), "external main reference ignored after scene list cleared");
+        Check(scenes.NewScene() == EResult::Success, "shutdown scene");
+        retirement.TrackRegistered(scenes);
+        Check(scenes.CloseScene() == EResult::Success && !retirement.TryRelease(), "shutdown lost previous reference");
+        retained.reset();
+        Check(retirement.TryRelease() && retirement.TryRelease(), "retry after main reference released");
+    }
+
+    void SceneDocumentOwnership(Engine::SceneManager& scenes)
+    {
+        using namespace Editor;
+        Check(scenes.NewScene() == Engine::EResult::Success, "document ownership scene");
+        int alive = 0;
+        SceneEditHistory history;
+        EditorDocumentManager documents;
+        const auto other = documents.Add(std::make_unique<TestDocument>(alive));
+        documents.AdoptCurrentScene(scenes, history, {});
+        const auto first = documents.GetSceneDocumentId();
+        Check(first != InvalidEditorDocumentId && documents.GetActiveId() == first, "scene not active");
+        Check(documents.GetSceneDocument() && documents.GetSceneDocument()->CanSave(), "scene not editable");
+        history.NotifyUntrackedChange();
+        Check(documents.GetSceneDocument()->HasUnsavedChanges(), "scene edit not tracked");
+
+        Check(scenes.NewScene() == Engine::EResult::Success, "replace scene");
+        documents.AdoptCurrentScene(scenes, history, "next.bamscene.json");
+        const auto next = documents.GetSceneDocumentId();
+        Check(next != first && !documents.Find(first) && documents.GetActiveId() == next, "old scene retained");
+        const auto* current = documents.GetSceneDocument();
+        Check(current && current->GetScene() == scenes.GetCurrentScene() && !current->HasUnsavedChanges() &&
+            current->GetPath().filename() == "next.bamscene.json", "replacement scene state");
+
+        history.NotifyUntrackedChange();
+        Check(documents.GetModifiedDocumentIds() == std::vector<EditorDocumentId>{ next } &&
+            history.MarkSaved() && !current->HasUnsavedChanges(), "recovered document save baseline");
+
+        Check(documents.SetActive(other) && scenes.CloseScene() == Engine::EResult::Success, "close scene");
+        documents.AdoptCurrentScene(scenes, history, {});
+        Check(documents.GetSceneDocumentId() == InvalidEditorDocumentId && !documents.Find(next) &&
+            documents.GetActiveId() == other && alive == 1, "close removed unrelated document");
+
+        Check(scenes.NewScene() == Engine::EResult::Success, "reopen scene");
+        documents.AdoptCurrentScene(scenes, history, {});
+        Check(documents.Remove(documents.GetSceneDocumentId()) &&
+            documents.GetSceneDocumentId() == InvalidEditorDocumentId, "removed scene id retained");
+        documents.AdoptCurrentScene(scenes, history, {});
+        documents.Clear();
+        Check(documents.GetSceneDocumentId() == InvalidEditorDocumentId && !documents.GetSceneDocument() &&
+            documents.GetActiveId() == InvalidEditorDocumentId && alive == 0, "clear retained scene state");
+    }
+
+    void RecoverySessionSwitch(const std::filesystem::path& directory)
+    {
+        namespace fs = std::filesystem;
+        namespace files = Editor::RecoveryFiles;
+        const auto first = directory / "project-a" / "Temp" / "Session.lock";
+        const auto second = directory / "project-b" / "Temp" / "Session.lock";
+        const auto start = [](const fs::path& path)
+        {
+            fs::create_directories(path.parent_path());
+            std::ofstream session(path);
+            Check(bool(session << "Running"), "create session lock");
+        };
+
+        start(first);
+        Check(files::ShouldCheck(first), "interrupted session not detected");
+        Check(!files::EndSession(first, true) && !fs::exists(first) && files::ShouldCheck(first),
+            "project switch lost pending recovery");
+        start(second);
+        Check(!files::EndSession(second, false) && !files::ShouldCheck(second) && files::ShouldCheck(first),
+            "second project changed first project recovery");
+        start(first);
+        Check(!files::EndSession(first, true) && files::ShouldCheck(first), "repeated deferral lost recovery");
+        start(first);
+        Check(!files::EndSession(first, false) && !files::ShouldCheck(first), "resolved recovery offered again");
+    }
+
+    void RecoverySnapshotFiles(const std::filesystem::path& directory)
+    {
+        const auto metadata = directory / "RecoveryMetadata.json";
+        Editor::RecoverySnapshotInfo info;
+        info.SnapshotFilePath = directory / "AutoSave_Test.bamscene.json";
+        info.SceneName = "Test";
+        archive::JsonArchive writer;
+        Check(bool(writer.Write("Revision", 1)), "recovery fixture");
+        Check(Editor::RecoveryFiles::Save(writer, info, metadata), "save recovery files");
+
+        // A directory cannot be replaced by a regular file.
+        const auto snapshot = info.SnapshotFilePath;
+        info.SnapshotFilePath = directory;
+        Check(!Editor::RecoveryFiles::Save(writer, info, metadata), "snapshot failure reported success");
+        archive::JsonArchive reader;
+        std::string savedPath;
+        Check(reader.LoadFromFile(metadata) && reader.Read("SnapshotFilePath", savedPath) &&
+            savedPath == snapshot.generic_string(), "failed snapshot replaced recovery metadata");
+
+        info.SnapshotFilePath = snapshot;
+        Check(!Editor::RecoveryFiles::Save(writer, info, directory), "metadata failure reported success");
+        std::filesystem::remove(metadata);
+        std::filesystem::remove(snapshot);
+    }
+
     void SceneDocumentPersistence()
     {
         using Engine::EResult;
@@ -662,6 +888,9 @@ namespace
         } managerScope;
 
         auto& scenes = Engine::SceneManager::Get();
+        SceneSnapshotRoundTrip(scenes);
+        SceneRetirementOrder(scenes);
+        SceneDocumentOwnership(scenes);
         Check(scenes.NewScene() == EResult::Success, "document scene creation");
 
         Editor::SceneEditHistory history;
@@ -673,6 +902,8 @@ namespace
 
         const auto directory = std::filesystem::current_path() / "scene-document-check";
         std::filesystem::create_directories(directory);
+        RecoverySessionSwitch(directory);
+        RecoverySnapshotFiles(directory);
         const auto path = directory / "document.scene.json";
 
         {
@@ -683,6 +914,7 @@ namespace
         Check(document.SaveTo(path) == EResult::Success, "document save");
         const auto savedPath = document.GetPath();
         Check(savedPath.is_absolute() && !document.HasUnsavedChanges(), "saved document state");
+        ResourceEditorTargets(savedPath);
 
         const auto renamed = directory / "renamed.scene.json";
         auto* liveScene = document.GetScene();
@@ -749,8 +981,14 @@ namespace
         }
 
         Check(scenes.NewScene() == EResult::Success, "external scene replacement");
+        auto* replacement = scenes.GetCurrentScene();
+        const auto revisionBeforeStaleRequest = history.Revision();
         Check(!document.CanSave(), "stale scene document writable");
         Check(document.SaveTo(path) == EResult::AccessDenied, "stale scene document saved");
+        Check(document.DiscardChanges() == EResult::AccessDenied, "stale scene document discarded");
+        Check(scenes.GetCurrentScene() == replacement && document.GetScene() == retainedScene &&
+            document.GetPath() == savedPath && document.HasUnsavedChanges() &&
+            history.Revision() == revisionBeforeStaleRequest, "stale request changed scene or document state");
 
         const auto dirtyBeforeRebind = document.HasUnsavedChanges();
         const auto pathBeforeRebind = document.GetPath();
@@ -867,10 +1105,29 @@ namespace
                 return EResult::Success;
             };
 
-        Check(controller.RequestAction({ id }, successAction), "request guarded action");
+        Check(!controller.RequestResourceConfirmation({}), "empty resource confirmation accepted");
+        Check(controller.RequestResourceConfirmation([&] { ++executions; }), "request resource confirmation");
+        controller.ResolveResourceConfirmation(false);
+        controller.ResolveResourceConfirmation(true);
+        Check(!controller.IsBusy() && executions == 0, "cancelled resource action survived");
+
+        Check(controller.RequestResourceConfirmation([&]
+            {
+                Check(!controller.IsBusy(), "resource approval still busy");
+                Check(controller.RequestAction({ id }, successAction), "resource approval did not reach scene guard");
+            }), "request project switch");
+        Check(controller.HasResourceConfirmation() && controller.IsBusy(), "resource guard not active");
+        Check(!controller.RequestResourceConfirmation([&] { ++executions; }), "quit replaced pending project switch");
+        Check(!controller.RequestSave(id) && !controller.RequestAction({ id }, successAction),
+            "document action bypassed resource guard");
+        controller.ResolveResourceConfirmation(true);
+        controller.ResolveResourceConfirmation(true);
+        Check(!controller.HasResourceConfirmation() && controller.HasPendingAction() && executions == 0,
+            "resource confirmation bypassed scene confirmation");
         Check(!controller.ProcessPendingAction() && controller.GetConfirmationDocumentId() == id,
             "dirty document did not require confirmation");
         Check(!controller.RequestSave(id), "independent save accepted during confirmation");
+        Check(!controller.RequestResourceConfirmation([&] { ++executions; }), "resource guard replaced scene confirmation");
         Check(controller.ResolveConfirmation(EDocumentActionChoice::Cancel), "cancel confirmation");
         Check(!controller.HasPendingAction() && executions == 0 && document->Dirty, "cancel changed document");
 
@@ -938,6 +1195,7 @@ int main()
         ReferencesAndUI();
         SceneDocumentPersistence();
         DocumentActionProtection();
+        SceneLoadCompletionOrder();
         Engine::ReflectionRegistry::Destroy();
         std::cout << "Editor history checks passed.\n";
         return 0;

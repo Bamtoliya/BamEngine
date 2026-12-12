@@ -1,15 +1,25 @@
 ﻿#pragma once
 #include "Application.h"
 #include <SDL3/SDL.h>
-#include <archive/JsonArchive.h>
+#include "EditorSceneSnapshot.h"
 #include "Runtime.h"
+#include "InputManager.h"
+#include "LocalizationManager.h"
+#include "RenderPassManager.h"
+#include "RenderTargetManager.h"
+#include "Renderer.h"
+#include "SDLGPURHI.h"
+#include "DirectX12RHI.h"
+#include "ResourceManager.h"
+#include "SceneManager.h"
+#include "SceneTransitionManager.h"
+#include "SystemManager.h"
 
 #include "SelectionManager.h"
 
 #include "AssetManager.h"
 
-#include "Systems.h"
-#include "NativeScriptSystem.h"
+#include "RuntimeSystemManifest.h"
 #include "NavigationSystem.h"
 #include "PIEManager.h"
 
@@ -31,6 +41,7 @@
 #include "ModuleHotReloadManager.h"
 #include "PickingManager.h"
 #include "ProjectSessionManager.h"
+#include "ProjectStartupScene.h"
 #include "TerrainComponent.h"
 #include "NotificationManager.h"
 #include "CrashHandler.h"
@@ -64,37 +75,26 @@ EResult Application::Initialize(void* arg)
         Engine::PlatformPath::SetEngineRoot(initialEngineRoot);
     Engine::PlatformPath::RegisterVirtualScheme({ L"Editor", Engine::PlatformPath::GetEngineRoot() / "Editor/Resources", true, true });
     // 허브와 스플래시도 로캘 키를 쓰므로 엔진·에디터 카탈로그를 먼저 로드하고 저장된 언어를 적용한다. 프로젝트 카탈로그는 프로젝트 확정 뒤에 로드한다.
+    struct StartupLocalizationScope
+    {
+        const bool WasAlreadyCreated = LocalizationManager::IsCreated();
+
+        ~StartupLocalizationScope()
+        {
+            if (!WasAlreadyCreated && !Runtime::IsCreated() && LocalizationManager::IsCreated())
+                LocalizationManager::Destroy();
+        }
+    } startupLocalization;
     if (!InitializeLocalization())
         return EResult::Fail;
     LocalizationManager::Get().SetCurrentLanguage(EditorSettingsService::PeekSavedLanguage());
-    {
-        const StartupProjectHubResult hubResult = StartupProjectHub::Run();
-        if (hubResult.Cancelled)
-        {
-            m_ExitBeforeLaunch = true;
-            return EResult::Success;
-        }
+    const bool hadEditorSettings = EditorSettingsService::IsCreated();
+    std::filesystem::path selectedProjectFile;
+    SelectStartupProject(selectedProjectFile);
+    if (m_ExitBeforeLaunch)
+        return EResult::Success;
 
-        if (!hubResult.SelectedProjectFileOrRoot.empty())
-        {
-            std::error_code ec;
-            std::filesystem::path selectedRoot = hubResult.SelectedProjectFileOrRoot;
-            if (std::filesystem::is_regular_file(selectedRoot, ec))
-                selectedRoot = selectedRoot.parent_path();
-
-            if (!selectedRoot.empty())
-            {
-                Engine::PlatformPath::SetProjectRoot(selectedRoot);
-                if (EditorSettingsService::IsCreated())
-                {
-                    const std::string projName = Engine::Unicode::WideToUtf8(selectedRoot.filename().wstring());
-                    EditorSettingsService::Get().RecordRecentProject(projName, hubResult.SelectedProjectFileOrRoot);
-                }
-            }
-        }
-    }
-
-    // 1. 최우선으로 가벼운 스플래시 창을 즉시 노출 (0.05초)
+    // 1. 프로젝트 경로가 확정된 뒤 로그를 연다.
     EditorSplashScreen::Show("BamEngine Editor", 520, 280);
     EditorSplashScreen::UpdateProgress(0.05f, LOCAL("Startup.InitLogger"));
 
@@ -102,6 +102,13 @@ EResult Application::Initialize(void* arg)
     if (!InitializeLogger())
     {
         EditorSplashScreen::Hide();
+        if (!hadEditorSettings)
+            EditorSettingsService::Destroy();
+        if (m_SDLInitialized)
+        {
+            SDL_QuitSubSystem(SDL_INIT_VIDEO);
+            m_SDLInitialized = false;
+        }
         return EResult::Fail;
     }
 
@@ -125,25 +132,21 @@ EResult Application::Initialize(void* arg)
     if (!InitializeWindow(*desc))
         return fail("InitializeWindow", EResult::Fail);
 
-    // 3. 런타임 및 그래픽 RHI(DirectX 12) 초기화
+    if (!InitializeProjectSession(selectedProjectFile))
+        return fail("ProjectSessionManager", EResult::Fail);
+
+    // 3. 런타임 및 그래픽 RHI 초기화
     EditorSplashScreen::UpdateProgress(0.30f, LOCAL("Startup.InitGraphics"));
-    if (!InitializeRuntime(*desc))
+    if (!InitializeRuntime())
         return fail("InitializeRuntime", EResult::Fail);
 
-    ShortcutManagerDesc shortcutDesc;
-    EditorSettingsService& editorService = EditorSettingsService::Get();
-    const auto& preferencesPath = editorService.GetPreferencesPath();
-    if (!preferencesPath.empty())
-        shortcutDesc.ConfigPath = preferencesPath.parent_path() / "EditorShortcuts.json";
-    shortcutDesc.LegacyPath = Engine::PlatformPath::ResolveUri("Config/EditorShortcuts.json");
-
-    if (!ShortcutManager::Create(&shortcutDesc))
+    if (!InitializeShortcuts())
         return fail("ShortcutManager", EResult::Fail);
 
     // 4. 렌더러 및 기본 파이프라인/리소스 로딩 (StartupResourceLoader)
     EditorSplashScreen::UpdateProgress(0.50f, LOCAL("Startup.LoadShaders"));
-    if (!IntializeRenderer())
-        return fail("IntializeRenderer", EResult::Fail);
+    if (!InitializeRenderer())
+        return fail("InitializeRenderer", EResult::Fail);
     if (!InitializeResources())
         return fail("InitializeResources", EResult::Fail);
 
@@ -169,59 +172,147 @@ EResult Application::Initialize(void* arg)
     if (!InitializeSystem())
         return fail("InitializeSystem", EResult::Fail);
 
-    if (!HotReloadManager::Create())
+    // 6. 모듈을 로드한 뒤 단축키 설정을 적용한다.
+    if (!InitializeHotReload())
         return fail("HotReloadManager", EResult::Fail);
-
-    if (HotReloadManager::IsCreated())
-    {
-        HotReloadManager::Get().GetModuleReloader().RegisterPreUnloadCallback([this]()
-            {
-                ReleaseSceneForModuleUnload();
-            });
-
-        // 시작·프로젝트 전환의 모듈 로드도 이 콜백을 부른다. 씬은 실제 핫 리로드에서 보관한 스냅샷이 있을 때만 복원한다.
-        HotReloadManager::Get().GetModuleReloader().RegisterPostReloadCallback([this]()
-            {
-                RestoreSceneAfterModuleReload();
-                if (auto* graphSystem = SystemManager::Get().GetSystem<GraphSystem>())
-                {
-                    graphSystem->ReloadReflectedNodes(SceneManager::Get().GetActiveScenes());
-                }
-            });
-    }
-
-    // 6. 프로젝트 세션 동기화 및 게임 모듈 로드 (독립 프로젝트 Modules 또는 기본 GameModule.dll)
-    if (!ProjectSessionManager::IsCreated())
-        ProjectSessionManager::Create();
-    ProjectSessionManager::Get().SetWindow(m_Window);
-    HotReloadManager::Get().RebindForProject(
-        ProjectSessionManager::Get().GetActiveProjectRoot(),
-        ProjectSessionManager::Get().GetActiveDescriptor());
+    const auto& session = ProjectSessionManager::Get();
+    const auto moduleResult = HotReloadManager::Get().RebindForProject(
+        session.GetActiveProjectRoot(), session.GetActiveDescriptor());
     ShortcutManager::Get().LoadFromFile();
 
     // 7. 마지막 작업 씬 복원 (프로젝트는 스플래시 전 StartupProjectHub에서 이미 확정됨)
     EditorSplashScreen::UpdateProgress(0.88f, LOCAL("Startup.RestoreScene"));
-    RestoreLastEditedScene();
-    if (!SceneManager::Get().GetCurrentScene())
-        SceneManager::Get().NewScene();
-    if (m_SceneDocumentId == InvalidEditorDocumentId && SceneManager::Get().GetCurrentScene())
-        AdoptSceneDocument({}, false);
-
-    RecoveryManagerDesc recoveryDesc{ EditorSettingsService::Get().GetProjectRoot() };
-    RecoveryManager::Create(&recoveryDesc);
+    OpenStartupScene(moduleResult == EResult::Success);
 
     // 8. 초기화 완료: 스플래시 창을 닫고 메인 에디터 창 표시
     EditorSplashScreen::UpdateProgress(1.0f, LOCAL("Startup.Done"));
     EditorSplashScreen::Hide();
-    SDL_ShowWindow(m_Window); // ★ 완성된 에디터가 화면에 즉각 표시됨
+    SDL_ShowWindow(m_Window);
 
     m_InitializationCompleted = true;
     return EResult::Success;
 }
 
+void Application::SelectStartupProject(std::filesystem::path& selectedProjectFile)
+{
+    // 허브, 스플래시와 메인 창이 같은 SDL 비디오 참조를 사용한다.
+    m_SDLInitialized = SDL_InitSubSystem(SDL_INIT_VIDEO);
+    if (!m_SDLInitialized)
+        return; // InitializeWindow에서 SDL 초기화를 다시 시도한다.
+
+    const auto hubResult = StartupProjectHub::Run();
+    if (hubResult.Cancelled)
+    {
+        m_ExitBeforeLaunch = true;
+        return;
+    }
+
+    auto selectedRoot = hubResult.SelectedProjectFileOrRoot;
+    if (selectedRoot.empty())
+        return;
+
+    std::error_code ec;
+    if (std::filesystem::is_regular_file(selectedRoot, ec))
+    {
+        selectedProjectFile = Engine::ProjectDescriptor::FindProjectFile(selectedRoot);
+        selectedRoot = selectedRoot.parent_path();
+    }
+
+    if (selectedRoot.empty())
+        return;
+
+    Engine::PlatformPath::SetProjectRoot(selectedRoot);
+    if (EditorSettingsService::IsCreated())
+    {
+        const auto projectName = Engine::Unicode::WideToUtf8(selectedRoot.filename().wstring());
+        EditorSettingsService::Get().RecordRecentProject(projectName, hubResult.SelectedProjectFileOrRoot);
+    }
+}
+
+EResult Application::InitializeProjectSession(const std::filesystem::path& selectedProjectFile)
+{
+    const bool existing = ProjectSessionManager::IsCreated();
+    ProjectSessionCreateInfo info{ selectedProjectFile };
+    auto* session = ProjectSessionManager::Create(&info);
+    if (!session)
+        return EResult::Fail;
+    if (existing)
+        session->SyncFromCurrentPlatformPath(selectedProjectFile);
+    session->SetWindow(m_Window);
+    return EResult::Success;
+}
+
+EResult Application::InitializeShortcuts()
+{
+    ShortcutManagerDesc shortcutDesc;
+    EditorSettingsService& editorService = EditorSettingsService::Get();
+    const auto& preferencesPath = editorService.GetPreferencesPath();
+    if (!preferencesPath.empty())
+        shortcutDesc.ConfigPath = preferencesPath.parent_path() / "EditorShortcuts.json";
+    shortcutDesc.LegacyPath = Engine::PlatformPath::ResolveUri("Config/EditorShortcuts.json");
+    return ShortcutManager::Create(&shortcutDesc) ? EResult::Success : EResult::Fail;
+}
+
+EResult Application::InitializeHotReload()
+{
+    auto* hotReload = HotReloadManager::Create();
+    if (!hotReload)
+        return EResult::Fail;
+
+    hotReload->GetModuleReloader().SetPrepareReloadCallback([this]() { return PrepareSceneForModuleReload(); });
+    hotReload->GetModuleReloader().RegisterPreUnloadCallback([this]()
+        {
+            return ReleaseSceneForModuleUnload();
+        });
+
+    // 시작·프로젝트 전환의 모듈 로드도 이 콜백을 부른다. 씬은 실제 핫 리로드에서 보관한 스냅샷이 있을 때만 복원한다.
+    hotReload->GetModuleReloader().RegisterPostReloadCallback([this]()
+        {
+            RestoreSceneAfterModuleReload();
+            if (auto* graphSystem = SystemManager::Get().GetSystem<GraphSystem>())
+            {
+                graphSystem->ReloadReflectedNodes(SceneManager::Get().GetActiveScenes());
+            }
+        });
+
+    return EResult::Success;
+}
+
+void Application::OpenStartupScene(bool moduleReady)
+{
+    if (moduleReady)
+        RestoreLastEditedScene();
+    else
+        m_ImGuiManager->ShowProjectStartupError(LOCAL("ProjectHub.ModuleLoadFailed"));
+
+    if (!SceneManager::Get().GetCurrentScene() && SceneManager::Get().NewScene() != EResult::Success)
+    {
+        BAM_LOG(Error, "Editor", "Workspace", "Could not prepare the initial empty scene.");
+        if (moduleReady && !m_ImGuiManager->IsSceneLoading())
+            m_ImGuiManager->ShowProjectStartupError(LOCAL("ProjectHub.StartupSceneFailed"));
+    }
+    if (GetSceneDocumentId() == InvalidEditorDocumentId && SceneManager::Get().GetCurrentScene())
+        AdoptSceneDocument({}, false);
+
+    RecoveryManagerDesc recoveryDesc{ EditorSettingsService::Get().GetProjectRoot() };
+    RecoveryManager::Create(&recoveryDesc);
+}
+
 void Application::Free()
 {
     EditorSplashScreen::Hide();
+    ShutdownEditorServices();
+    ShutdownProjectModules();
+    if (ShortcutManager::IsCreated())
+    {
+        ShortcutManager::Get().SaveToFile();
+        ShortcutManager::Destroy();
+    }
+    ShutdownRuntimeAndHost();
+}
+
+void Application::ShutdownEditorServices()
+{
     if (m_InitializationCompleted)
     {
         m_InitializationCompleted = false;
@@ -243,7 +334,6 @@ void Application::Free()
         PrefabModeManager::Destroy();
 
     m_Documents.Clear();
-    m_SceneDocumentId = InvalidEditorDocumentId;
     m_EditContext.Shutdown();
 
     if (m_ImGuiManager)
@@ -265,30 +355,33 @@ void Application::Free()
         PIEManager::Destroy();
         m_PIEManager = nullptr;
     }
+}
 
-    if (ProjectSessionManager::IsCreated())
-        ProjectSessionManager::Destroy();
-
+void Application::ShutdownProjectModules()
+{
     // 게임 모듈 DLL 언로드(HotReloadManager::Destroy) 전에 PickingManager/SceneManager를 먼저 정리해
     // entt::registry 내부의 동적 컴포넌트 스토리지(storage<T>) 소멸자가 DLL이 살아있을 때 실행되도록 보장한다.
     if (PickingManager::IsCreated())
         PickingManager::Get().ClearState();
     if (SceneManager::IsCreated())
-        SceneManager::Destroy();
-
-    HotReloadManager::Destroy();
-
-    if (ShortcutManager::IsCreated())
     {
-        ShortcutManager::Get().SaveToFile();
-        ShortcutManager::Destroy();
+        m_RetiredScenes.TrackRegistered(SceneManager::Get());
+        SceneManager::Destroy();
     }
 
+    HotReloadManager::Destroy();
+    m_RetiredScenes = {};
+}
+
+void Application::ShutdownRuntimeAndHost()
+{
     if (m_Runtime)
     {
         Runtime::Destroy();
         m_Runtime = nullptr;
     }
+
+    ProjectSessionManager::Destroy();
 
     if (m_Window)
     {
@@ -300,7 +393,7 @@ void Application::Free()
 
     if (m_SDLInitialized)
     {
-        SDL_Quit();
+        SDL_QuitSubSystem(SDL_INIT_VIDEO);
         m_SDLInitialized = false;
     }
 
@@ -319,9 +412,9 @@ void Application::Free()
 #pragma region Initialize
 EResult Application::InitializeWindow(const ApplicationCreateInfo& createInfo)
 {
-    if (!SDL_Init(SDL_INIT_VIDEO))
+    if (!m_SDLInitialized && !SDL_InitSubSystem(SDL_INIT_VIDEO))
     {
-        fmt::print(stderr, "SDL_Init Failed: {}\n", SDL_GetError());
+        fmt::print(stderr, "SDL video initialization failed: {}\n", SDL_GetError());
         return EResult::Fail;
     }
 
@@ -432,7 +525,7 @@ EResult Application::InitializeWindow(const ApplicationCreateInfo& createInfo)
 
     return EResult::Success;
 }
-EResult Application::InitializeRuntime(const ApplicationCreateInfo& createInfo)
+EResult Application::InitializeRuntime()
 {
     if (!m_Window) return EResult::InvalidArgument;
 
@@ -508,23 +601,9 @@ EResult Application::InitializeRuntime(const ApplicationCreateInfo& createInfo)
 }
 EResult Application::InitializeSystem()
 {
-    auto& systemManager = SystemManager::Get();
-
-    const auto addSystems = [&systemManager]<typename... SystemTypes>()
-    {
-        return (... && static_cast<bool>(systemManager.AddSystem<SystemTypes>()));
-    };
-
-    const bool success = addSystems.operator() <
-        TransformSystem, MeshRenderSystem, SpriteRenderSystem, SpriteAnimationSystem, TilemapRenderSystem, AnimationSystem,
-        ThirdPersonControllerSystem, RagdollSystem, BuoyancySystem,
-        ParticleSystem, ActionTimelineSystem, CompositeVFXSystem, NetworkSystem, NavigationSystem, AIDecisionSystem, KinematicCharacterSystem,
-        CameraSystem, SpringArmSystem, LightSystem, UIRenderSystem,
-        AudioSystem, TerrainSystem, PhysicsSystem, NativeScriptSystem, GraphSystem, SplineFollowSystem > ();
-
-    return success ? EResult::Success : EResult::Fail;
+    return Engine::RuntimeSystemManifest::RegisterEditor(SystemManager::Get()) ? EResult::Success : EResult::Fail;
 }
-EResult Application::IntializeRenderer()
+EResult Application::InitializeRenderer()
 {
     auto& rtMgr = RenderTargetManager::Get();
     auto* rhi = Renderer::Get().GetRHI();
@@ -673,6 +752,10 @@ bool Application::InitializeResources()
         Engine::PlatformPath::SetEngineResourceRoot(resolvedEngineRes);
     }
 
+    const auto& assetRoot = Engine::PlatformPath::GetProjectAssetRoot();
+    if (!AssetManager::Get().IsAssetIdentityIndexReadyFor(assetRoot))
+        AssetManager::Get().RebuildAssetIdentityIndex(assetRoot);
+
     InitializeMeshes();
 
     const auto& manifest = EditorSettingsService::Get().GetProjectSettings().StartupManifestPath;
@@ -790,8 +873,8 @@ void Application::Run(int argc, char* argv[])
         UpdateTitle(dt);
         InputManager::Get().Update(dt);
         AssetManager::Get().Update(dt);
-        // PIE 실행 중에는 DLL 언로드로 인한 Scene/PickingManager 크래시를 막기 위해 자동 핫리로드를 보류한다.
-        if (!PIEManager::IsCreated() || PIEManager::Get().IsEditing())
+        // 씬 복원과 전환 완료 통지 사이에도 게임 모듈을 언로드하지 않는다.
+        if ((!PIEManager::IsCreated() || PIEManager::Get().IsEditing()) && !ImGuiManager::Get().IsSceneLoading())
             HotReloadManager::Get().Update();
         ImGuiManager::Get().Update(dt);
         NotificationManager::Get().Update(dt);
@@ -813,6 +896,7 @@ void Application::Run(int argc, char* argv[])
             input.HasKeyboardFocus() && !leftClickOutsideGame &&
             !ImGui::GetIO().WantTextInput && !activeEditorItemBlocksGameplay &&
             !imgui.GetDocumentController().HasPendingAction() &&
+            !imgui.GetDocumentController().HasResourceConfirmation() &&
             !settings.IsWindowChangePending() && !ShortcutManager::Get().IsCapturing() &&
             !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);
 
@@ -993,22 +1077,15 @@ void Application::RestoreLastEditedScene()
 {
     const auto& workspace = EditorSettingsService::Get().GetWorkspace();
     const auto& project = EditorSettingsService::Get().GetProjectSettings();
-    const auto& storedPath = workspace.LastScenePath.empty()
-        ? project.StartupScenePath : workspace.LastScenePath;
-
-    if (storedPath.empty())
+    if (workspace.LastScenePath.empty() && project.StartupScenePath.empty())
         return;
 
     try
     {
-        auto path = Engine::PlatformPath::ResolveUri(std::filesystem::u8path(storedPath));
-
-        path = path.lexically_normal();
-
-        // 큰 씬에서 창이 멈추지 않도록 씬 열기와 같은 로딩 창 경로를 쓴다. 문서 등록은 로드 완료 시점에 한다.
-        std::error_code error;
-        if (!std::filesystem::is_regular_file(path, error) || !m_ImGuiManager || !m_ImGuiManager->RestoreSceneOnStartup(path))
-            BAM_LOG(Warn, "Editor", "Workspace", "Cannot restore scene: {}", storedPath);
+        const auto path = StartupScene::ForLaunch(workspace.LastScenePath, project.StartupScenePath);
+        if (path.empty() || !m_ImGuiManager || !m_ImGuiManager->RestoreSceneOnStartup(path))
+            BAM_LOG(Warn, "Editor", "Workspace", "Cannot restore scene (last='{}', startup='{}')",
+                workspace.LastScenePath, project.StartupScenePath);
     }
     catch (const std::filesystem::filesystem_error& error)
     {
@@ -1104,7 +1181,7 @@ void Application::RememberEditedScene(const std::filesystem::path& path)
 #pragma region Document
 SceneDocument* Application::GetSceneDocument()
 {
-    return dynamic_cast<SceneDocument*>(m_Documents.Find(m_SceneDocumentId));
+    return m_Documents.GetSceneDocument();
 }
 
 void Application::AdoptSceneDocument(const std::filesystem::path& path, bool rememberScene)
@@ -1112,70 +1189,63 @@ void Application::AdoptSceneDocument(const std::filesystem::path& path, bool rem
     if (!PIEManager::Get().IsEditing())
         return;
 
-    auto* scene = SceneManager::Get().GetCurrentScene();
-    auto nextId = InvalidEditorDocumentId;
-
-    if (scene)
-    {
-        auto document = std::make_unique<SceneDocument>(SceneManager::Get(), GetEditHistory(), path);
-        document->SetReadOnly(false);
-        nextId = m_Documents.Add(std::move(document));
-
-        if (nextId == InvalidEditorDocumentId)
-            throw std::runtime_error("Scene document registration failed");
-    }
-
-    m_Documents.Remove(m_SceneDocumentId);
-    m_SceneDocumentId = nextId;
-    GetEditHistory().ResetDocument(scene, true);
-
-    if (nextId != InvalidEditorDocumentId)
-        m_Documents.SetActive(nextId);
+    m_Documents.AdoptCurrentScene(SceneManager::Get(), GetEditHistory(), path);
 
     if (rememberScene)
         RememberEditedScene(path);
 }
 
+struct Application::ModuleReloadSnapshot
+{
+    EditorSceneSnapshot Scene;
+    std::filesystem::path Path;
+    std::filesystem::path ProjectRoot;
+    EditorDocumentId Placeholder = InvalidEditorDocumentId;
+    uint64 PlaceholderRevision = 0;
+    bool Modified = false;
+};
+
+Application::Application() = default;
 Application::~Application() = default;
 
 #pragma region Module Hot Reload
-// DLL 언로드 전에 게임 모듈 컴포넌트 storage<T>를 가진 씬을 완전히 파괴한다. SceneDocument·편집 이력 등
-// 참조가 하나라도 남으면 언로드 후 registry 정리에서 해제된 DLL의 vtable을 호출해 크래시가 난다.
-void Application::ReleaseSceneForModuleUnload()
+bool Application::PrepareSceneForModuleReload()
 {
     if (!SceneManager::IsCreated())
-        return; // 종료 경로: Free()가 문서와 SceneManager를 이미 정리했다.
+        return true;
 
-    if (PIEManager::IsCreated() && !PIEManager::Get().IsEditing())
-    {
-        BAM_LOG(Warn, "Editor", "HotReload", "Stopping Play-In-Editor before the game module is unloaded.");
-        PIEManager::Get().Stop();
-        if (!PIEManager::Get().IsEditing())
-            PIEManager::Get().ForceStopForShutdown();
-    }
-
-    // 프로젝트 전환·종료의 언로드는 씬을 이어 쓰지 않으므로 실제 핫 리로드일 때만 보관한다.
     const auto* scene = SceneManager::Get().GetCurrentScene();
+    if (!scene)
+        return true;
+
+    // 복원 실패 후 같은 임시 문서에서 재시도할 때 원본을 빈 씬으로 덮어쓰지 않는다.
+    if (m_ModuleReload && m_ModuleReload->Placeholder != InvalidEditorDocumentId &&
+        m_ModuleReload->Placeholder == GetSceneDocumentId())
+        return m_ModuleReload->PlaceholderRevision == GetEditHistory().Revision() && !GetEditHistory().HasUnsavedChanges();
+
+    auto snapshot = std::make_unique<ModuleReloadSnapshot>();
+    if (snapshot->Scene.Capture(*scene) != EResult::Success)
+        return false;
+    if (const auto* document = GetSceneDocument())
+        snapshot->Path = document->GetPath();
+    snapshot->ProjectRoot = EditorSettingsService::Get().GetProjectRoot();
+    snapshot->Modified = GetEditHistory().HasUnsavedChanges();
+    m_ModuleReload = std::move(snapshot);
+    return true;
+}
+
+bool Application::ReleaseSceneForModuleUnload()
+{
+    if (!SceneManager::IsCreated())
+        return m_RetiredScenes.TryRelease();
+
+    auto& scenes = SceneManager::Get();
+    if (!m_RetiredScenes.Begin(scenes))
+        return false;
+
     const bool reloading = HotReloadManager::Get().GetModuleReloader().GetState() == EHotReloadState::Reloading;
-    if (reloading && scene && !m_ModuleReloadScene)
-    {
-        auto snapshot = std::make_unique<archive::JsonArchive>();
-        const auto written = scene->WriteArchive(*snapshot);
-        if (written)
-        {
-            const auto* document = GetSceneDocument();
-            m_ModuleReloadScene = std::move(snapshot);
-            m_ModuleReloadTerrain = Engine::TerrainDataFile::CaptureMemory(scene->GetRegistry());
-            m_ModuleReloadScenePath = document ? document->GetPath() : std::filesystem::path{};
-            m_ModuleReloadProjectRoot = EditorSettingsService::Get().GetProjectRoot();
-            m_ModuleReloadSceneModified = GetEditHistory().HasUnsavedChanges();
-        }
-        else
-        {
-            BAM_LOG(Error, "Editor", "HotReload", "Scene snapshot failed before module unload; unsaved edits are lost: code={}, field={}",
-                static_cast<int32>(written.Code), written.Field);
-        }
-    }
+    if (!reloading)
+        m_ModuleReload.reset();
 
     if (SelectionManager::IsCreated())
         SelectionManager::Get().ClearSelection(true);
@@ -1184,74 +1254,54 @@ void Application::ReleaseSceneForModuleUnload()
     if (ImGuiManager::IsCreated())
         ImGuiManager::Get().NotifyBeforeSceneUnload();
 
-    // 언로드 전 등록되어 있던 씬들이 실제로 파괴되는지 검증하기 위해 임시 참조를 잡는다.
-    std::vector<Engine::Scene*> trackedScenes = SceneManager::Get().GetAllScenes();
-    for (auto* tracked : trackedScenes)
-        Safe_AddRef(tracked);
-
-    // NewScene만으로는 SceneDocument와 편집 이력 스냅샷이 쥔 참조가 남는다. 문서 교체가 둘 다 놓아 이전 씬을 파괴한다.
-    SceneManager::Get().CancelAsyncLoadScene();
-    SceneManager::Get().UnloadAllAdditiveScenes();
-    SceneManager::Get().NewScene();
-    AdoptSceneDocument({}, false);
-
-    // 임시 참조(1)만 남았어야 이 자리에서 씬이 완전히 파괴된다. 2 이상이면 외부 패널·시스템이 Scene*를 놓지 않은 것이다.
-    for (auto*& tracked : trackedScenes)
+    scenes.CancelAsyncLoadScene();
+    if (scenes.UnloadAllAdditiveScenes() != EResult::Success || scenes.NewScene() != EResult::Success)
     {
-        if (!tracked) continue;
-        const int32 remainingRefs = tracked->GetRefCount() - 1;
-        if (remainingRefs > 0)
-        {
-            BAM_LOG(Error, "Editor", "HotReload",
-                "Scene '{}' still has {} external reference(s) before module unload; deferred destruction after FreeLibrary may crash.",
-                Engine::Unicode::WideToUtf8(tracked->GetName()), remainingRefs);
-            assert(false && "Scene leaked past ReleaseSceneForModuleUnload()");
-        }
-        Safe_Release(tracked);
+        m_RetiredScenes.KeepDetachedOnly(scenes);
+        return false;
+    }
+    Engine::SceneTransitionManager::Destroy();
+    AdoptSceneDocument({}, false);
+    if (m_ModuleReload)
+    {
+        m_ModuleReload->Placeholder = GetSceneDocumentId();
+        m_ModuleReload->PlaceholderRevision = GetEditHistory().Revision();
     }
 
-    // 이번 프레임 뷰포트 Update가 이미 제출한 렌더 명령·레이트레이싱 요청은 파괴된 Scene*를 캡처하고 있다.
-    // Render에서 실행되기 전에 비운다(프로젝트 전환의 UnloadSceneAndProjectResources와 같은 처리).
     if (Renderer::IsCreated())
         Renderer::Get().ClearAllRenderQueues();
+
+    return m_RetiredScenes.TryRelease();
 }
 
 void Application::RestoreSceneAfterModuleReload()
 {
-    if (!m_ModuleReloadScene || !HotReloadManager::Get().GetModuleReloader().IsLoaded())
+    if (!m_ModuleReload || !HotReloadManager::Get().GetModuleReloader().IsLoaded())
         return;
 
-    // 다른 프로젝트의 모듈이 로드되었다면 이전 프로젝트 씬을 되살리지 않는다.
-    if (m_ModuleReloadProjectRoot != EditorSettingsService::Get().GetProjectRoot())
+    // 재시도 전에 프로젝트나 편집 문서가 교체되었으면 이전 내용을 새 문서에 적용하지 않는다.
+    if (m_ModuleReload->ProjectRoot != EditorSettingsService::Get().GetProjectRoot() ||
+        m_ModuleReload->Placeholder != GetSceneDocumentId())
     {
-        m_ModuleReloadScene.reset();
-        m_ModuleReloadTerrain = {};
+        m_ModuleReload.reset();
+        return;
+    }
+    if (m_ModuleReload->PlaceholderRevision != GetEditHistory().Revision() || GetEditHistory().HasUnsavedChanges())
+    {
+        BAM_LOG(Warn, "Editor", "HotReload", "The temporary document changed. Skipping scene restore.");
         return;
     }
 
-    Engine::Scene* restored = nullptr;
-    const auto created = Engine::Scene::CreateFromArchive(*m_ModuleReloadScene, restored);
-    if (!created || !restored)
+    const auto result = m_ModuleReload->Scene.Restore(SceneManager::Get());
+    if (result != EResult::Success)
     {
-        Safe_Release(restored);
-        BAM_LOG(Error, "Editor", "HotReload", "Scene restore failed after module reload: code={}, field={}",
-            static_cast<int32>(created.Code), created.Field);
+        BAM_LOG(Error, "Editor", "HotReload", "Scene restore failed. Snapshot retained for retry: {}", ResultToString(result));
         return;
     }
 
-    Engine::TerrainDataFile::RestoreMemory(restored->GetRegistry(), std::move(m_ModuleReloadTerrain));
-    m_ModuleReloadTerrain = {};
-    const auto opened = SceneManager::Get().OpenScene(restored);
-    Safe_Release(restored);
-    if (opened != EResult::Success)
-    {
-        BAM_LOG(Error, "Editor", "HotReload", "Cannot open the restored scene after module reload: {}", ResultToString(opened));
-        return;
-    }
-
-    m_ModuleReloadScene.reset();
-    AdoptSceneDocument(m_ModuleReloadScenePath, false);
-    if (m_ModuleReloadSceneModified)
+    auto restored = std::move(m_ModuleReload);
+    AdoptSceneDocument(restored->Path, false);
+    if (restored->Modified)
         GetEditHistory().NotifyUntrackedChange();
 }
 #pragma endregion

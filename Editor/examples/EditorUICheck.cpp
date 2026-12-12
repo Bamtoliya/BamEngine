@@ -8,6 +8,8 @@
 #endif
 
 #include "EditorUI.h"
+#include "ImGui/Private/EditorStyleArchive.h"
+#include <archive/JsonArchive.h>
 #include "ImGuiSplitter.h"
 #include "InputManager.h"
 #include "IconsFontAwesome7.h"
@@ -177,6 +179,33 @@ namespace
             ImGui::End();
             ImGui::Render();
         }
+    }
+
+    bool TestEditorStyleArchive()
+    {
+        HeadlessImGuiContext env;
+        ImGuiStyle scaled;
+        scaled.FramePadding = ImVec2(10.0f, 6.0f);
+        scaled.WindowBorderSize = 2.0f;
+        scaled.Colors[ImGuiCol_Text] = ImVec4(0.25f, 0.5f, 0.75f, 1.0f);
+
+        archive::JsonArchive writer, reader;
+        std::string json;
+        if (Editor::Detail::WriteEditorStyle(writer, scaled, 0.0f) ||
+            !Editor::Detail::WriteEditorStyle(writer, scaled, 2.0f) || !writer.ToJson(json) || !reader.Parse(json))
+            return false;
+
+        const auto base = Editor::Detail::ReadEditorStyle(reader);
+        const auto& color = base.Colors[ImGuiCol_Text];
+        if (base.FramePadding.x != 5.0f || base.FramePadding.y != 3.0f || base.WindowBorderSize != 2.0f ||
+            color.x != 0.25f || color.y != 0.5f || color.z != 0.75f || color.w != 1.0f)
+            return false;
+
+        archive::JsonArchive partial;
+        if (!partial.Parse(R"({"FramePaddingX":12})"))
+            return false;
+        const auto restored = Editor::Detail::ReadEditorStyle(partial);
+        return restored.FramePadding.x == 12.0f && restored.FramePadding.y == ImGuiStyle{}.FramePadding.y;
     }
 
     // ── 1. DialogButtonBar 계약 검증 ──
@@ -536,6 +565,11 @@ int main()
     std::cout << "         EditorUI Headless Contract Checks        " << std::endl;
     std::cout << "==================================================" << std::endl;
 
+    if (!TestEditorStyleArchive())
+    {
+        std::cerr << "[FAIL] Editor style archive" << std::endl;
+        return 1;
+    }
     TestDialogButtonBar();
     TestSplitterLayoutSpacing();
     TestPropertyTableValueWidth();

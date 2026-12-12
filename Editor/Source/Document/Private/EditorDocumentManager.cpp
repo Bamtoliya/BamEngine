@@ -1,5 +1,8 @@
 ﻿#include "EditorDocumentManager.h"
 #include "AssetPathRelocation.h"
+#include "SceneDocument.h"
+#include "SceneManager.h"
+#include <stdexcept>
 
 namespace Editor
 {
@@ -33,6 +36,32 @@ namespace Editor
     {
         const auto found = m_Documents.find(id);
         return found == m_Documents.end() ? nullptr : found->second.get();
+    }
+
+    SceneDocument* EditorDocumentManager::GetSceneDocument()
+    {
+        return dynamic_cast<SceneDocument*>(Find(m_SceneDocumentId));
+    }
+
+    void EditorDocumentManager::AdoptCurrentScene(Engine::SceneManager& scenes, SceneEditHistory& history,
+        const std::filesystem::path& path)
+    {
+        auto* scene = scenes.GetCurrentScene();
+        auto nextId = InvalidEditorDocumentId;
+        if (scene)
+        {
+            auto document = std::make_unique<SceneDocument>(scenes, history, path);
+            document->SetReadOnly(false);
+            nextId = Add(std::move(document));
+            if (nextId == InvalidEditorDocumentId)
+                throw std::runtime_error("Scene document registration failed");
+        }
+
+        Remove(m_SceneDocumentId);
+        m_SceneDocumentId = nextId;
+        history.ResetDocument(scene, true);
+        if (nextId != InvalidEditorDocumentId)
+            SetActive(nextId);
     }
 
     bool EditorDocumentManager::SetActive(EditorDocumentId id)
@@ -76,6 +105,8 @@ namespace Editor
 
         if (m_ActiveId == id)
             m_ActiveId = InvalidEditorDocumentId;
+        if (m_SceneDocumentId == id)
+            m_SceneDocumentId = InvalidEditorDocumentId;
 
         m_Documents.erase(found);
         return true;
@@ -84,6 +115,7 @@ namespace Editor
     void EditorDocumentManager::Clear()
     {
         m_ActiveId = InvalidEditorDocumentId;
+        m_SceneDocumentId = InvalidEditorDocumentId;
         m_Documents.clear();
     }
 }

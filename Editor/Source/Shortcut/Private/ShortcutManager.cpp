@@ -2,6 +2,7 @@
 #include "InputManager.h"
 #include "Editor_Macros.h"
 #include "ConfigManager.h"
+#include <archive/JsonArchive.h>
 
 IMPLEMENT_SINGLETON(ShortcutManager)
 

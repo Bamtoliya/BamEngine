@@ -24,7 +24,7 @@ public:
     void Free() override;
     void Update();
     void QuiesceProjectHotReload();
-    void UnloadProjectModule();
+    EResult UnloadProjectModule();
     EResult RebindForProject(const std::filesystem::path& projectRoot, const Engine::ProjectDescriptor& descriptor);
 
 public:

@@ -1,8 +1,11 @@
 ﻿#include "Engine_Includes.h"
 #include "ClientGameRuntime.h"
+#include "Runtime.h"
 
 #include <archive/JsonArchive.h>
 #include <glm/gtc/matrix_transform.hpp>
+#include <utility>
+#include <vector>
 
 #include "AsyncResourceLoader.h"
 #include "ResourceStreamer.h"
@@ -19,16 +22,21 @@
 #include "Functions.h"
 #include "GraphBindingComponent.h"
 #include "InputActionSettings.h"
+#include "InputManager.h"
 #include "LocalizationManager.h"
 #include "PakArchive.h"
 #include "PixelPerfectCameraComponent.h"
 #include "PlatformPath.h"
+#include "Renderer.h"
+#include "ResourceManager.h"
 #include "RuntimeSettingsManager.h"
+#include "SceneManager.h"
 #include "SceneTransitionManager.h"
 #include "StartupResourceLoader.h"
-#include "Systems.h"
-#include "NativeScriptSystem.h"
+#include "SystemManager.h"
+#include "RuntimeSystemManifest.h"
 #include "NavigationSystem.h"
+#include "TimeManager.h"
 
 Client::ClientGameRuntime::~ClientGameRuntime()
 {
@@ -40,16 +48,22 @@ Engine::EResult Client::ClientGameRuntime::LoadProject(const std::filesystem::pa
     if (m_ProjectLoaded || m_Runtime || projectRoot.empty())
         return Engine::EResult::InvalidArgument;
 
-    m_ProjectRoot = projectRoot;
+    const bool hadReflection = Engine::ReflectionRegistry::IsCreated();
     if (!Engine::ReflectionRegistry::Create())
         return Engine::EResult::Fail;
 
+    m_OwnsStartupReflection = !hadReflection;
+    m_ProjectRoot = projectRoot;
     const auto result = LoadProjectSettings();
     if (result != Engine::EResult::Success)
+    {
+        Free();
         return result;
+    }
 
     m_ProjectLoaded = true;
     const auto settingsPath = GetRuntimeSettingsPath();
+    m_OwnsStartupRuntimeSettings = !Engine::RuntimeSettingsManager::IsCreated();
     const auto settingsLoad = Engine::RuntimeSettingsManager::Get().LoadFromFile(settingsPath);
     if (settingsLoad.Status == Engine::EConfigLoadStatus::Failed)
     {
@@ -87,6 +101,7 @@ Engine::EResult Client::ClientGameRuntime::Initialize(const Engine::RendererDesc
 
         mountEc.clear();
         const auto mountsDir = m_ProjectRoot / "Mounts";
+        std::vector<Engine::ContentMountDesc> projectMounts;
         if (std::filesystem::is_directory(mountsDir, mountEc) && !mountEc)
         {
             for (const auto& entry : std::filesystem::directory_iterator(mountsDir, mountEc))
@@ -99,10 +114,11 @@ Engine::EResult Client::ClientGameRuntime::Initialize(const Engine::RendererDesc
                     mountDesc.RootPath = entry.path();
                     mountDesc.ReadOnly = true;
                     mountDesc.ShowUnderAssets = false;
-                    Engine::PlatformPath::RegisterContentMount(mountDesc);
+                    projectMounts.push_back(std::move(mountDesc));
                 }
             }
         }
+        m_ProjectMounts.Replace(projectMounts);
     }
 
     if (!Engine::AsyncResourceLoader::IsCreated())
@@ -293,30 +309,35 @@ Engine::EResult Client::ClientGameRuntime::RunFrame(Engine::uint32 width, Engine
 
 void Client::ClientGameRuntime::Free()
 {
-    if (Engine::GetAssetIdResolver() == &m_AssetIdResolver)
-        Engine::SetAssetIdResolver(nullptr);
-    m_AssetIdResolver.Clear();
-    if (Engine::AsyncResourceLoader::IsCreated())
-    {
-        Engine::AsyncResourceLoader::Destroy();
-    }
-    Engine::PakMountManager::Get().UnmountAll();
-
-    if (!m_Runtime && !Engine::ReflectionRegistry::IsCreated())
-        return;
-
-    m_RuntimeUIInput.Clear();
-    m_RenderPipeline.Free();
     if (m_Runtime)
     {
+        if (Engine::AsyncResourceLoader::IsCreated())
+            Engine::AsyncResourceLoader::Destroy();
+        m_GameplayCameraScene = nullptr;
+        m_GameplayInverseViewProjection = glm::mat4(1.0f);
+        m_RuntimeUIInput.Clear();
+        m_RenderPipeline.Free();
         Engine::Runtime::Destroy();
         m_Runtime = nullptr;
+
+        // Runtime also joins ResourceStreamer workers that can still read package data.
+        if (Engine::GetAssetIdResolver() == &m_AssetIdResolver)
+            Engine::SetAssetIdResolver(nullptr);
+        m_AssetIdResolver.Clear();
+        Engine::PakMountManager::Get().UnmountAll();
+        m_ProjectMounts.Clear();
     }
-    else if (Engine::ReflectionRegistry::IsCreated())
+    else
     {
-        Engine::ReflectionRegistry::Destroy();
+        // A successful Runtime takes over these services. Until then, only undo our own startup.
+        if (m_OwnsStartupRuntimeSettings)
+            Engine::RuntimeSettingsManager::Destroy();
+        if (m_OwnsStartupReflection)
+            Engine::ReflectionRegistry::Destroy();
     }
 
+    m_OwnsStartupRuntimeSettings = false;
+    m_OwnsStartupReflection = false;
     m_ProjectSettings = {};
     m_ProjectRoot.clear();
     m_ProjectLoaded = false;
@@ -384,37 +405,9 @@ Engine::EResult Client::ClientGameRuntime::LoadProjectSettings()
 
 Engine::EResult Client::ClientGameRuntime::InitializeSystems()
 {
-    auto& systemManager = Engine::SystemManager::Get();
-    if (!systemManager.AddSystem<Engine::TransformSystem>()) return Engine::EResult::Fail;
-    if (!systemManager.AddSystem<Engine::SpringArmSystem>()) return Engine::EResult::Fail;
-    if (!systemManager.AddSystem<Engine::CameraSystem>()) return Engine::EResult::Fail;
-    if (!m_RenderPipeline.UsesDeferredProfile() &&
-        !systemManager.AddSystem<Engine::LightSystem>())
-        return Engine::EResult::Fail;
-    if (!systemManager.AddSystem<Engine::MeshRenderSystem>()) return Engine::EResult::Fail;
-    if (!systemManager.AddSystem<Engine::SpriteRenderSystem>()) return Engine::EResult::Fail;
-    if (!systemManager.AddSystem<Engine::SpriteAnimationSystem>()) return Engine::EResult::Fail;
-    if (!systemManager.AddSystem<Engine::TilemapRenderSystem>()) return Engine::EResult::Fail;
-    if (!systemManager.AddSystem<Engine::AnimationSystem>()) return Engine::EResult::Fail;
-    if (!systemManager.AddSystem<Engine::ParticleSystem>()) return Engine::EResult::Fail;
-    if (!systemManager.AddSystem<Engine::ActionTimelineSystem>()) return Engine::EResult::Fail;
-    if (!systemManager.AddSystem<Engine::CompositeVFXSystem>()) return Engine::EResult::Fail;
-    if (!systemManager.AddSystem<Engine::ThirdPersonControllerSystem>()) return Engine::EResult::Fail;
-    if (!systemManager.AddSystem<Engine::NavigationSystem>()) return Engine::EResult::Fail;
-    if (!systemManager.AddSystem<Engine::AIDecisionSystem>()) return Engine::EResult::Fail;
-    if (!systemManager.AddSystem<Engine::KinematicCharacterSystem>()) return Engine::EResult::Fail;
-    if (!systemManager.AddSystem<Engine::RagdollSystem>()) return Engine::EResult::Fail;
-    if (!systemManager.AddSystem<Engine::BuoyancySystem>()) return Engine::EResult::Fail;
-#if !defined(__EMSCRIPTEN__)
-    if (!systemManager.AddSystem<Engine::NetworkSystem>()) return Engine::EResult::Fail;
-#endif
-    if (!systemManager.AddSystem<Engine::UIRenderSystem>()) return Engine::EResult::Fail;
-    if (!systemManager.AddSystem<Engine::AudioSystem>()) return Engine::EResult::Fail;
-    if (!systemManager.AddSystem<Engine::TerrainSystem>()) return Engine::EResult::Fail;
-    if (!systemManager.AddSystem<Engine::PhysicsSystem>()) return Engine::EResult::Fail;
-    if (!systemManager.AddSystem<Engine::NativeScriptSystem>()) return Engine::EResult::Fail;
-    if (!systemManager.AddSystem<Engine::GraphSystem>()) return Engine::EResult::Fail;
-    return Engine::EResult::Success;
+    const bool registerLight = !m_RenderPipeline.UsesDeferredProfile();
+    return Engine::RuntimeSystemManifest::RegisterClient(Engine::SystemManager::Get(), registerLight)
+        ? Engine::EResult::Success : Engine::EResult::Fail;
 }
 
 Engine::EResult Client::ClientGameRuntime::LoadStartupScene()

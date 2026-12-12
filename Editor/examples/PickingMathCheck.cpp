@@ -2,6 +2,10 @@
 #include "Collision.h"
 #include "Mesh.h"
 #include "Functions.h"
+#include <array>
+#include <cmath>
+#include <glm/gtc/matrix_transform.hpp>
+#include <utility>
 #include <iostream>
 #include <limits>
 

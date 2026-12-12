@@ -51,7 +51,7 @@ namespace Editor::Detail
 		auto& manager = ImGuiManager::Get();
 		const auto resolvedTarget = manager.ResolveResourceEditorTarget(resourcePath);
 		const auto effectivePath = resolvedTarget.empty() ? resourcePath : resolvedTarget;
-		const bool canOpen = manager.CanOpenResourceEditor(effectivePath);
+		const bool canOpen = !resolvedTarget.empty() && manager.CanOpenResourceEditor(resolvedTarget);
 
 		const bool openRequested = ImGui::MenuItem(LOCAL_LABEL("ResourcePicker.OpenInEditor").c_str(),
 			nullptr, false, canOpen) && manager.RequestOpenResourceEditor(effectivePath);
@@ -68,11 +68,6 @@ namespace Editor::Detail
 
 	bool RequestOpenResourceEditor(const std::filesystem::path& resourcePath)
 	{
-		auto& manager = ImGuiManager::Get();
-		const auto resolvedTarget = manager.ResolveResourceEditorTarget(resourcePath);
-		const auto effectivePath = resolvedTarget.empty() ? resourcePath : resolvedTarget;
-		if (manager.CanOpenResourceEditor(effectivePath))
-			return manager.RequestOpenResourceEditor(effectivePath);
-		return false;
+		return ImGuiManager::Get().RequestOpenResourceEditor(resourcePath);
 	}
 }

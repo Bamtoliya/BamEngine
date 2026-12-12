@@ -37,11 +37,11 @@ bool ResourceEditorInterface::RestoreSavedChanges()
     return false;
 }
 
-void ResourceEditorInterface::CloseResourceDocument()
+bool ResourceEditorInterface::CloseResourceDocument()
 {
     AsyncResourceOpenService::Get().CancelRequestsForEditor(this);
     CancelAsyncOpen();
-    if (!RestoreSavedChanges()) return;
+    if (!RestoreSavedChanges()) return false;
     ReleaseResourceDocument();
     m_PendingDiscardAction = {};
     m_ConfirmedResourceAction = {};
@@ -49,6 +49,7 @@ void ResourceEditorInterface::CloseResourceDocument()
     m_Open = false;
     m_Focused = false;
     m_Hovered = false;
+    return true;
 }
 
 bool ResourceEditorInterface::PrepareAssetPathRelocation(AssetPathRelocation& relocation)

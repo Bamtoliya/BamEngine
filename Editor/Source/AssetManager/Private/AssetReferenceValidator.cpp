@@ -10,6 +10,7 @@
 #include "PakArchive.h"
 #include "ReflectionRegistry.h"
 #include "Logger.h"
+#include <archive/JsonArchive.h>
 #include <algorithm>
 #include <chrono>
 #include <iterator>

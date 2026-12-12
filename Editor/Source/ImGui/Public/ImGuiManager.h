@@ -7,7 +7,8 @@
 #include <SDL3/SDL.h>
 #include "EditorSettings.h"
 #include "EditorDocumentController.h"
-#include "ResourceReference.h"
+#include <memory>
+#include <functional>
 #include <unordered_set>
 #include <string_view>
 #include "PluginHost.h"
@@ -22,7 +23,7 @@ class AssetPathRelocation;
 struct AssetMoveBlock;
 class PluginResourceEditor;
 struct EditorSettingsChangeResult;
-struct SceneLoadState;
+class EditorSceneLoader;
 struct ImGuiManagerDesc
 {
 	SDL_Window* Window = { nullptr };
@@ -47,6 +48,10 @@ public:
 	void Update(f32 dt);
 	void SubmitSceneAndGameViews(f32 dt);
 	void NotifyBeforeSceneUnload();
+	bool HasUnsavedResourceChanges() const;
+	void CancelResourceOpens();
+	// 프로젝트 전환의 미저장 확인을 마친 뒤, 기존 프로젝트 리소스를 해제하기 전에 호출한다.
+	[[nodiscard]] bool CloseProjectResourceDocuments();
 public:
 	void Begin();
 	void End();
@@ -80,8 +85,11 @@ public:
 	PluginHost& GetPluginHost() { return m_PluginHost; }
 private:
 	EResult CreateDefaultPanels();
-private:
 	EResult CreateResourceEditors();
+	void ApplyPendingPanelChanges();
+	void ReleasePanels();
+	std::filesystem::path FindOpenableResource(const std::filesystem::path& path) const;
+	static void FocusResourceEditor(ResourceEditorInterface* editor);
 	ResourceEditorInterface* FindResourceEditor(const std::filesystem::path& path) const;
 	void OpenPendingResourceEditor();
 #pragma endregion
@@ -168,18 +176,19 @@ public:
 	bool ExecuteNewScene(ESceneTemplate templateType);
 	bool RequestOpenScene(const std::filesystem::path& path);
 	bool RequestCloseScene();
-	// 에디터 시작 시 마지막 작업 씬을 로딩 창과 함께 연다. 이미 로드 중이면 false.
-	bool RestoreSceneOnStartup(const std::filesystem::path& path);
+	// true는 요청 접수다. 완료 콜백은 메인 스레드에서 로딩 상태 해제 후 실행하며 종료 시 폐기한다.
+	bool RestoreSceneOnStartup(const std::filesystem::path& path, std::function<void(bool)> onFinished = {});
 	bool RequestQuit();
 	// 종료와 같은 미저장 확인(리소스 편집기·씬 문서)을 거쳐 승인되면 action을 실행한다. 거부되면 false.
 	bool RequestGuardedAction(std::function<void()> action);
 	void OpenProjectHub();
+	void ShowProjectStartupError(const std::string& message) { m_ProjectHubModal.ShowStartupError(message); }
 	bool RequestProjectSwitch(const std::filesystem::path& projectFileOrRoot);
 	void OpenProjectHubOnStartup();
-	bool HasMissingResources() const { return !m_MissingResourceItems.empty(); }
+	bool HasMissingResources() const;
 	std::size_t GetUnresolvedMissingResourceCount() const;
 	bool OpenMissingResourceRecoveryModal();
-	bool IsSceneLoading() const { return m_SceneLoadState != nullptr; }
+	bool IsSceneLoading() const;
 	EditorDocumentController& GetDocumentController() { return *m_DocumentController; }
 	// outBlock receives the first refusal reason so the caller can explain it; it is reset on success.
 	bool PrepareAssetFileChanges(AssetPathRelocation& relocation, AssetMoveBlock* outBlock = nullptr) const;
@@ -188,18 +197,17 @@ public:
 private:
 	enum class ESceneDocumentAction
 	{
+		Create,
 		Open,
 		Close
 	};
 
-	bool RequestSceneAction(ESceneDocumentAction action, std::filesystem::path path = {});
-	bool BeginSceneLoad(const std::filesystem::path& path);
-	void UpdateSceneLoad();
-	void DrawSceneLoadingModal();
-	void DrawMissingResourceRecoveryModal();
-	void ClearMissingResourceRecoveryState();
-	bool ContinueQuitRequest();
-	std::function<void()> m_GuardedAction;
+	bool CanRequestSceneAction() const;
+	bool RequestSceneAction(ESceneDocumentAction action, std::filesystem::path path = {},
+		ESceneTemplate templateType = ESceneTemplate::Empty);
+	void ProcessPendingDocumentActions();
+	bool RequestAfterUnsavedCheck(std::function<void()> action);
+	bool ConfirmSceneDocuments(std::function<void()> action);
 	vector<ResourceEditorInterface*> CollectUnsavedResourceEditors() const;
 	void DrawResourceQuitConfirmation();
 	void DrawDocumentConfirmation();
@@ -217,7 +225,7 @@ private:
 	bool m_PlatformBackendInitialized = false;
 	bool m_RendererBackendInitialized = false;
 	std::unique_ptr<EditorDocumentController> m_DocumentController;
-	std::unique_ptr<SceneLoadState> m_SceneLoadState;
+	std::unique_ptr<EditorSceneLoader> m_SceneLoader;
 	std::unordered_set<Engine::RHITexture*> m_FrameTextures;
 private:
 	PluginHost m_PluginHost;
@@ -238,17 +246,7 @@ private:
 	vector<IImGui*> m_PendingRemovePanels;
 	std::filesystem::path m_PendingResourceEditorPath;
 	bool m_ShowNewSceneDialog = false;
-	bool m_ResourceQuitConfirmPending = false;
 	ESceneTemplate m_SelectedSceneTemplate = ESceneTemplate::Basic;
-	struct MissingResourceRecoveryItem
-	{
-		Engine::MissingResourceEntry Entry;
-		bool Resolved = false;
-	};
-	std::vector<MissingResourceRecoveryItem> m_MissingResourceItems;
-	std::string m_MissingResourceSceneName;
-	bool m_OpenMissingResourceModal = false;
-	bool m_MissingResourceModalOpen = false;
 	ImGuiStyle m_BaseStyle{};
 	float m_UIScale = 1.0f;
 	vector<IImGui*> m_WorkspacePanels;

@@ -18,7 +18,7 @@
 #include "EditCondition.h"
 #include "PhysicsComponent.h"
 #include "PhysicsMaterial.h"
-#include "Model.h"
+#include "Resources.h"
 #include <imgui_stdlib.h>
 #include <archive/Unicode.h>
 #include "ResourcePicker.h"
