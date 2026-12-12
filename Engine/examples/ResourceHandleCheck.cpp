@@ -2150,8 +2150,14 @@ static bool CheckResourceDependencyCycles()
 
 static bool CheckFoliageModelParts()
 {
-    if (!ResourceManager::Create())
+    const auto fail = [](const char* stage, int line)
+    {
+        std::fprintf(stderr, "[FAIL] Foliage model parts: %s (ResourceHandleCheck.cpp:%d)\n", stage, line);
         return false;
+    };
+
+    if (!ResourceManager::Create())
+        return fail("manager creation", __LINE__);
     struct ManagerScope
     {
         ~ManagerScope() { ResourceManager::Destroy(); }
@@ -2177,7 +2183,7 @@ static bool CheckFoliageModelParts()
     const auto material1 = manager.AddResource<Material>(L"FoliageModel.Material1", Material::CreateEmpty());
     const auto materialOverride = manager.AddResource<Material>(L"FoliageModel.Override", Material::CreateEmpty());
     if (!trunk || !leaves || !lod || !skinned || !material0 || !material1 || !materialOverride)
-        return false;
+        return fail("mesh and material fixtures", __LINE__);
 
     ModelCreateDesc desc;
     desc.Key = L"FoliageModel.Model";
@@ -2189,16 +2195,20 @@ static bool CheckFoliageModelParts()
     desc.MeshLODs[0].LOD1Mesh = lod;
     desc.PlacementEulerDegrees = vec3(0.f, 0.f, 90.f);
     ModelNode root;
+    root.Name = L"Trunk";
     root.MeshIndices = { 0u };
     root.LocalTransform[3][0] = 3.f;
     ModelNode child;
+    child.Name = L"Leaves";
+    child.SourceNodeKey = L"Trunk/Leaves";
     child.ParentIndex = 0;
     child.MeshIndices = { 1u };
+    child.MeshAttachmentKeys = { L"LeavesMesh" };
     child.LocalTransform[3][1] = 2.f;
     desc.Nodes = { root, child };
     const auto model = manager.AddResource<Model>(desc.Key, Model::Create(&desc));
     if (!model)
-        return false;
+        return fail("model creation", __LINE__);
 
     std::vector<ModelRenderPart> parts;
     BoundingBox bounds;
@@ -2207,17 +2217,17 @@ static bool CheckFoliageModelParts()
     if (TerrainUtility::PrepareFoliageModelParts(*model, {}, parts, bounds, radius, hasWpo) != EResult::Success ||
         parts.size() != 2u || hasWpo || parts[0].MaterialHandle.GetRawHandle() != material1.GetRawHandle() ||
         parts[1].MaterialHandle.GetRawHandle() != material0.GetRawHandle() || parts[0].LOD1Mesh.GetRawHandle() != lod.GetRawHandle())
-        return false;
+        return fail("part materials and LOD1", __LINE__);
     TransformComponent placement;
     if (!placement.SetEulerRotation(desc.PlacementEulerDegrees) ||
         parts[0].ModelLocalTransform != placement.GetLocalMatrix() * root.LocalTransform ||
         parts[1].ModelLocalTransform != placement.GetLocalMatrix() * (root.LocalTransform * child.LocalTransform))
-        return false;
+        return fail("placement transforms", __LINE__);
     const auto nearlyEqual = [](f32 a, f32 b) { return std::abs(a - b) < 0.0001f; };
     if (!nearlyEqual(bounds.min.x, -5.f) || !nearlyEqual(bounds.min.y, 1.f) || !nearlyEqual(bounds.min.z, -3.f) ||
         !nearlyEqual(bounds.max.x, 1.f) || !nearlyEqual(bounds.max.y, 5.f) || !nearlyEqual(bounds.max.z, 3.f) ||
         !nearlyEqual(radius, std::sqrt(59.f)))
-        return false;
+        return fail("model bounds and radius", __LINE__);
 
     TerrainComponent hashTerrain;
     hashTerrain.FoliageLayers.resize(1);
@@ -2226,35 +2236,35 @@ static bool CheckFoliageModelParts()
     const uint64 originalHash = modelHash();
     material0->SetDomain(EMaterialDomain::Terrain);
     if (modelHash() == originalHash)
-        return false;
+        return fail("material domain hash", __LINE__);
     material0->SetDomain(EMaterialDomain::Surface);
     material0->SetBlendMode(EBlendMode::Masked);
     if (modelHash() == originalHash)
-        return false;
+        return fail("material blend hash", __LINE__);
     material0->SetBlendMode(EBlendMode::Opaque);
     material0->SetShaderGraphPath("test-graph");
     if (modelHash() == originalHash)
-        return false;
+        return fail("material graph hash", __LINE__);
     material0->SetShaderGraphPath("");
     if (modelHash() != originalHash)
-        return false;
+        return fail("restored material hash", __LINE__);
     if (model->SetMaterial(0u, material1) != EResult::Success || modelHash() == originalHash ||
         model->SetMaterial(0u, material0) != EResult::Success)
-        return false;
+        return fail("model material replacement", __LINE__);
     const uint64 placementHash = TerrainUtility::ComputeFoliageConfigHash(hashTerrain);
     const uint64 meshHash = modelHash();
     trunk->IncreaseVersion();
     if (modelHash() == meshHash || TerrainUtility::ComputeFoliageConfigHash(hashTerrain) != placementHash)
-        return false;
+        return fail("mesh version and placement hash", __LINE__);
 
     const auto billboardMaterial = manager.AddResource<Material>(L"FoliageModel.Billboard", Material::CreateEmpty());
     if (!billboardMaterial)
-        return false;
+        return fail("billboard material creation", __LINE__);
     billboardMaterial->SetBlendMode(EBlendMode::Masked);
     hashTerrain.FoliageLayers[0].BillboardMaterialHandle = billboardMaterial;
     if (TerrainUtility::ComputeFoliageModelStateHash(hashTerrain, trunk) ==
         TerrainUtility::ComputeFoliageModelStateHash(hashTerrain, lod))
-        return false;
+        return fail("billboard mesh hash", __LINE__);
     TerrainFoliageLayer layer;
     layer.BillboardMaterialHandle = billboardMaterial;
     layer.CullDistance = 120.f;
@@ -2274,7 +2284,7 @@ static bool CheckFoliageModelParts()
         targets[2].source->materialOwners[0].GetRawHandle() != billboardMaterial.GetRawHandle() ||
         !targets[0].source->individualPicking || !targets[1].source->individualPicking || !targets[2].source->individualPicking ||
         !targets[0].source->mirrored || targets[0].modelLocalTransform != parts[0].ModelLocalTransform)
-        return false;
+        return fail("base draw sources", __LINE__);
     std::array<FoliageLodChoice, 2> partChoice{}, billboardChoice{};
     if (SelectFoliageLods(*targets[0].source, 84.f, false, partChoice) != 1u ||
         SelectFoliageLods(*targets[2].source, 84.f, false, billboardChoice) != 1u ||
@@ -2282,7 +2292,7 @@ static bool CheckFoliageModelParts()
         SelectFoliageLods(*targets[0].source, 90.f, true, partChoice) != 1u ||
         SelectFoliageLods(*targets[0].source, 90.f, true, partChoice, true) != 1u ||
         SelectFoliageLods(*targets[2].source, 90.f, true, billboardChoice, true) != 0u)
-        return false;
+        return fail("billboard crossfade and depth", __LINE__);
     FoliageGpuInstance instance;
     instance.instance.worldMatrix = mirroredWorld;
     instance.instance.pickingData.x = 2.f;
@@ -2292,7 +2302,7 @@ static bool CheckFoliageModelParts()
         targets[1].source->instances[0].centerRadius != targets[2].source->instances[0].centerRadius ||
         targets[0].source->motionIdBase == targets[1].source->motionIdBase ||
         targets[1].source->motionIdBase == targets[2].source->motionIdBase)
-        return false;
+        return fail("part instances and motion IDs", __LINE__);
     layer.EnableTreeWind = true;
     layer.UseSphericalCanopyNormals = true;
     if (TerrainUtility::BuildFoliageModelDrawSources(*model, layer, trunk, mirroredWorld, 3u, targets, drawRadius) != EResult::Success ||
@@ -2300,15 +2310,15 @@ static bool CheckFoliageModelParts()
         targets[2].source->treeSpace || targets[0].source->mode[0] != -11.f ||
         targets[0].source->treeSpace->shape != targets[1].source->treeSpace->shape ||
         targets[1].source->treeSpace->partToModel != parts[1].ModelLocalTransform)
-        return false;
+        return fail("tree wind and canopy", __LINE__);
     const mat3 normalCheck = glm::transpose(mat3(parts[1].ModelLocalTransform)) * mat3(targets[1].source->treeSpace->normalToModel);
     if (!nearlyEqual(normalCheck[0][0], normalCheck[1][1]) || !nearlyEqual(normalCheck[1][1], normalCheck[2][2]) ||
         !nearlyEqual(normalCheck[0][1], 0.f) || !nearlyEqual(normalCheck[1][2], 0.f))
-        return false;
+        return fail("tree normal transform", __LINE__);
     FoliageGpuInstance treeInstance = instance;
     treeInstance.centerRadius = vec4(12.f, 4.f, -3.f, -1.f);
     if (!AppendFoliagePartInstances(targets, treeInstance))
-        return false;
+        return fail("tree instances", __LINE__);
     std::vector<StaticDrawCommand> treeCommands;
     for (std::size_t part = 0; part < 2; ++part)
     {
@@ -2319,7 +2329,7 @@ static bool CheckFoliageModelParts()
     if (treeCommands.size() != 2u || treeCommands[0].foliageData != -11.f ||
         treeCommands[0].customData != vec4(12.f, 4.f, -3.f, 0.f) ||
         treeCommands[0].customData != treeCommands[1].customData)
-        return false;
+        return fail("tree CPU commands", __LINE__);
     const auto savedSource = targets[0].source;
     const f32 savedDrawRadius = drawRadius;
     ModelCreateDesc singularDesc = desc;
@@ -2329,13 +2339,13 @@ static bool CheckFoliageModelParts()
     const auto singularModel = manager.AddResource<Model>(singularDesc.Key, Model::Create(&singularDesc));
     if (!singularModel || TerrainUtility::BuildFoliageModelDrawSources(*singularModel, layer, trunk, mirroredWorld, 3u, targets, drawRadius) != EResult::InvalidArgument ||
         targets[0].source != savedSource || drawRadius != savedDrawRadius)
-        return false;
+        return fail("singular transform rejection", __LINE__);
     layer.EnableTreeWind = false;
     layer.UseSphericalCanopyNormals = false;
     layer.BillboardDistance = 115.f;
     if (TerrainUtility::BuildFoliageModelDrawSources(*model, layer, trunk, mirroredWorld, 3u, targets, drawRadius) != EResult::InvalidArgument ||
         targets[0].source != savedSource || drawRadius != savedDrawRadius)
-        return false;
+        return fail("invalid billboard distance", __LINE__);
     layer.BillboardDistance = 80.f;
     ModelCreateDesc mirroredDesc = desc;
     mirroredDesc.Key = L"FoliageModel.Mirrored";
@@ -2351,26 +2361,26 @@ static bool CheckFoliageModelParts()
         TerrainUtility::BuildFoliageModelDrawSources(*mirroredModel, layer, trunk, mirroredWorld, 3u, mirroredTargets, mirroredRadius) != EResult::Success ||
         !mirroredTargets[0].source->mirrored || mirroredTargets[1].source->mirrored ||
         !mirroredTargets[1].source->treeSpace || mirroredTargets[1].source->mode[0] != -10.f)
-        return false;
+        return fail("mirrored canopy", __LINE__);
     const mat3 mirroredNormalCheck = glm::transpose(mat3(mirroredTargets[1].modelLocalTransform)) *
         mat3(mirroredTargets[1].source->treeSpace->normalToModel);
     if (!nearlyEqual(mirroredNormalCheck[0][0], mirroredNormalCheck[1][1]) ||
         !nearlyEqual(mirroredNormalCheck[1][1], mirroredNormalCheck[2][2]) || !nearlyEqual(mirroredNormalCheck[0][1], 0.f))
-        return false;
+        return fail("mirrored normals", __LINE__);
     layer.UseSphericalCanopyNormals = false;
     if (TerrainUtility::BuildFoliageModelDrawSources(*model, layer, trunk, mirroredWorld, FoliageMaxExactInstanceCount + 1u,
         targets, drawRadius) != EResult::Success || targets[0].source->motionInstanceCount != 0u ||
         targets[1].source->motionInstanceCount != 0u || targets[2].source->motionInstanceCount != 0u)
-        return false;
+        return fail("motion index overflow", __LINE__);
 
     material0->SetShaderGraphPath("test-graph");
     if (TerrainUtility::PrepareFoliageModelParts(*model, {}, parts, bounds, radius, hasWpo) != EResult::Success || !hasWpo)
-        return false;
+        return fail("shader graph WPO", __LINE__);
     if (TerrainUtility::BuildFoliageModelDrawSources(*model, layer, trunk, mirroredWorld, 3u, targets, drawRadius) != EResult::Success ||
         drawRadius != -1.f)
-        return false;
+        return fail("WPO draw radius", __LINE__);
     if (!AppendFoliagePartInstances(targets, instance))
-        return false;
+        return fail("WPO instances", __LINE__);
     FoliageDrawBatch batch;
     batch.source = targets[0].source;
     batch.tile = { 1u, 2u, 0u };
@@ -2379,24 +2389,24 @@ static bool CheckFoliageModelParts()
     const vec3 eye(84.f, 0.f, 0.f);
     AppendFoliageCpuDraws(batch, &eye, false, commands);
     if (commands.size() != 1u || commands[0].objectId.subId != batch.source->motionIdBase + 2u * FoliageMotionLodSlots + 1u)
-        return false;
+        return fail("WPO CPU commands", __LINE__);
     std::vector<StaticDrawCommand> depthCommands;
     const vec3 depthEye(90.f, 0.f, 0.f);
     AppendFoliageCpuDraws(batch, &depthEye, true, depthCommands, false);
     if (depthCommands.size() != 1u)
-        return false;
+        return fail("depth commands", __LINE__);
     depthCommands.clear();
     batch.source.reset();
     targets.clear();
     if (sourceLifetime.expired())
-        return false;
+        return fail("draw source retained", __LINE__);
     commands.clear();
     if (!sourceLifetime.expired())
-        return false;
+        return fail("draw source released", __LINE__);
     if (TerrainUtility::PrepareFoliageModelParts(*model, materialOverride, parts, bounds, radius, hasWpo) != EResult::Success ||
         hasWpo || parts[0].MaterialHandle.GetRawHandle() != materialOverride.GetRawHandle() ||
         parts[1].MaterialHandle.GetRawHandle() != materialOverride.GetRawHandle())
-        return false;
+        return fail("material override", __LINE__);
 
     const BoundingBox savedBounds = bounds;
     const f32 savedRadius = radius;
@@ -2411,14 +2421,14 @@ static bool CheckFoliageModelParts()
     const auto noMapping = manager.AddResource<Model>(desc.Key, Model::Create(&desc));
     if (!noMapping || TerrainUtility::PrepareFoliageModelParts(*noMapping, {}, parts, bounds, radius, hasWpo) != EResult::Fail || !unchanged() ||
         TerrainUtility::PrepareFoliageModelParts(*noMapping, materialOverride, parts, bounds, radius, hasWpo) != EResult::Success)
-        return false;
+        return fail("missing material mapping", __LINE__);
     desc.Key = L"FoliageModel.Skinned";
     desc.Path = desc.Key;
     desc.Meshes[1] = skinned;
     const auto skinnedModel = manager.AddResource<Model>(desc.Key, Model::Create(&desc));
     if (!skinnedModel ||
         TerrainUtility::PrepareFoliageModelParts(*skinnedModel, materialOverride, parts, bounds, radius, hasWpo) != EResult::NotImplemented || !unchanged())
-        return false;
+        return fail("skinned mesh rejection", __LINE__);
     desc.Key = L"FoliageModel.SkinnedLOD";
     desc.Path = desc.Key;
     desc.Meshes[1] = leaves;
@@ -2426,7 +2436,7 @@ static bool CheckFoliageModelParts()
     const auto skinnedLodModel = manager.AddResource<Model>(desc.Key, Model::Create(&desc));
     if (!skinnedLodModel ||
         TerrainUtility::PrepareFoliageModelParts(*skinnedLodModel, materialOverride, parts, bounds, radius, hasWpo) != EResult::NotImplemented || !unchanged())
-        return false;
+        return fail("skinned LOD rejection", __LINE__);
     desc.Key = L"FoliageModel.InvalidPlacement";
     desc.Path = desc.Key;
     desc.MeshLODs[0].LOD1Mesh = lod;
@@ -2434,28 +2444,31 @@ static bool CheckFoliageModelParts()
     const auto invalidPlacement = manager.AddResource<Model>(desc.Key, Model::Create(&desc));
     if (!invalidPlacement ||
         TerrainUtility::PrepareFoliageModelParts(*invalidPlacement, materialOverride, parts, bounds, radius, hasWpo) != EResult::InvalidArgument || !unchanged())
-        return false;
+        return fail("invalid placement rejection", __LINE__);
     const auto instanceMaterial = manager.AddResource<MaterialInstance>(L"FoliageModel.Instance", MaterialInstance::CreateEmpty());
     if (!instanceMaterial)
-        return false;
+        return fail("material instance fixture", __LINE__);
     instanceMaterial->SetBaseMaterial(materialOverride);
     hashTerrain.FoliageLayers[0].MaterialHandle = instanceMaterial;
     const uint64 residentMaterialHash = modelHash();
     materialOverride->MarkPending();
     if (modelHash() == residentMaterialHash ||
         TerrainUtility::PrepareFoliageModelParts(*model, materialOverride, parts, bounds, radius, hasWpo) != EResult::Fail || !unchanged())
-        return false;
+        return fail("pending base material rejection", __LINE__);
     hashTerrain.FoliageLayers[0].MaterialHandle.Reset();
 
     const uint64 residentMeshHash = modelHash();
     leaves->MarkPending();
     if (modelHash() == residentMeshHash ||
         TerrainUtility::PrepareFoliageModelParts(*model, {}, parts, bounds, radius, hasWpo) != EResult::Fail || !unchanged())
-        return false;
+        return fail("pending mesh rejection", __LINE__);
 
     const uint64 residentModelHash = modelHash();
     model->MarkPending();
-    return modelHash() != residentModelHash;
+    if (modelHash() == residentModelHash)
+        return fail("pending model hash", __LINE__);
+
+    return true;
 }
 
 static bool CheckModelRenderParts()
@@ -2680,10 +2693,7 @@ static bool CheckResourceFileKey(bool bindStartupRoot)
 int main()
 {
     if (!CheckFoliageModelParts())
-    {
-        std::fprintf(stderr, "[FAIL] Foliage model parts\n");
         return 1;
-    }
 
     if (!CheckModelRenderParts())
     {
