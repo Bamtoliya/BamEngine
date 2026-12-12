@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <fstream>
@@ -187,6 +188,70 @@ namespace
 		return std::abs(yA - yB) <= maxStepHeight;
 	}
 
+	// 2·3차 연결 후보를 XZ 격자로 좁힌다. 연결 조건을 만족하는 폴리곤은 반드시 질의 영역과 겹치므로
+	// 후보를 번호 순으로 돌면 전수 탐색과 같은 결과가 나온다.
+	class PolygonGridXZ
+	{
+	public:
+		explicit PolygonGridXZ(const NavMeshData& data)
+		{
+			const size_t count = data.polygons.size();
+			m_Min.resize(count);
+			m_Max.resize(count);
+			f32 extentSum = 0.0f;
+			for (size_t p = 0; p < count; ++p)
+			{
+				vec2 mn(std::numeric_limits<f32>::max()), mx(std::numeric_limits<f32>::lowest());
+				for (uint32 idx : data.polygons[p].vertexIndices)
+				{
+					const vec2 xz(data.vertices[idx].x, data.vertices[idx].z);
+					mn = glm::min(mn, xz);
+					mx = glm::max(mx, xz);
+				}
+				m_Min[p] = mn;
+				m_Max[p] = mx;
+				extentSum += std::max(mx.x - mn.x, mx.y - mn.y);
+			}
+			m_Cell = std::max(0.5f, count ? 2.0f * extentSum / static_cast<f32>(count) : 1.0f);
+			for (size_t p = 0; p < count; ++p)
+				ForEachCell(m_Min[p], m_Max[p], [&](int64 key) { m_Cells[key].push_back(static_cast<int32>(p)); });
+		}
+
+		// 영역과 XZ 경계가 겹치는 폴리곤 번호를 오름차순으로 돌려준다.
+		void Query(const vec2& mn, const vec2& mx, std::vector<int32>& out) const
+		{
+			out.clear();
+			ForEachCell(mn, mx, [&](int64 key)
+			{
+				const auto it = m_Cells.find(key);
+				if (it == m_Cells.end()) return;
+				for (int32 p : it->second)
+				{
+					const size_t i = static_cast<size_t>(p);
+					if (m_Min[i].x <= mx.x && m_Max[i].x >= mn.x && m_Min[i].y <= mx.y && m_Max[i].y >= mn.y)
+						out.push_back(p);
+				}
+			});
+			std::sort(out.begin(), out.end());
+			out.erase(std::unique(out.begin(), out.end()), out.end());
+		}
+
+	private:
+		template <typename Func>
+		void ForEachCell(const vec2& mn, const vec2& mx, Func&& func) const
+		{
+			const int64 x0 = static_cast<int64>(std::floor(mn.x / m_Cell)), x1 = static_cast<int64>(std::floor(mx.x / m_Cell));
+			const int64 z0 = static_cast<int64>(std::floor(mn.y / m_Cell)), z1 = static_cast<int64>(std::floor(mx.y / m_Cell));
+			for (int64 z = z0; z <= z1; ++z)
+				for (int64 x = x0; x <= x1; ++x)
+					func((x << 32) ^ (z & 0xFFFFFFFFll));
+		}
+
+		f32 m_Cell = 1.0f;
+		std::vector<vec2> m_Min, m_Max;
+		std::unordered_map<int64, std::vector<int32>> m_Cells;
+	};
+
 	constexpr std::array<char, 8> NavMeshMagic{ 'B', 'A', 'M', 'N', 'A', 'V', 'M', '\0' };
 	constexpr uint32 NavMeshFileVersion = 2;
 
@@ -207,6 +272,7 @@ void NavMeshBuildInput::Clear()
 	vertices.clear();
 	indices.clear();
 	triangleCosts.clear();
+	stats = {};
 }
 
 void NavMeshBuildInput::AddTriangle(const vec3& a, const vec3& b, const vec3& c, f32 cost)
@@ -275,6 +341,7 @@ void NavMeshBuildInput::AddBox(const vec3& center, const vec3& halfExtents, cons
 bool NavMeshBuildInput::CollectFromScene(const Scene& scene)
 {
 	Clear();
+	const auto collectStart = std::chrono::steady_clock::now();
 	const auto& world = scene.GetRegistry();
 
 	// 1. 지형(TerrainComponent) 메시 수집
@@ -300,6 +367,7 @@ bool NavMeshBuildInput::CollectFromScene(const Scene& scene)
 		{
 			continue;
 		}
+		++stats.terrainCount;
 
 		mat4 worldMatrix = mat4(1.0f);
 		if (const auto* wt = world.try_get<WorldTransformComponent>(entity))
@@ -418,9 +486,11 @@ bool NavMeshBuildInput::CollectFromScene(const Scene& scene)
 		if (const auto* box = std::get_if<BoxShape>(&col.GetShape()))
 		{
 			AddBox(col.GetOffset(), box->Size * 0.5f, worldMatrix, 1.0f);
+			++stats.colliderCount;
 		}
 	}
 
+	stats.collectMs = std::chrono::duration<f64, std::milli>(std::chrono::steady_clock::now() - collectStart).count();
 	return !indices.empty();
 }
 
@@ -433,6 +503,15 @@ bool DefaultNavMeshBuilder::Build(const NavMeshBuildInput& input, NavMeshData& o
 
 	outData = NavMeshData{};
 	outData.settings = input.settings;
+	outData.stats = input.stats;
+	auto lapStart = std::chrono::steady_clock::now();
+	const auto lap = [&lapStart]()
+	{
+		const auto now = std::chrono::steady_clock::now();
+		const f64 ms = std::chrono::duration<f64, std::milli>(now - lapStart).count();
+		lapStart = now;
+		return ms;
+	};
 
 	const f32 weldTol = std::max(1e-5f, input.settings.vertexWeldTolerance);
 	const f32 invWeldTol = 1.0f / weldTol;
@@ -458,6 +537,7 @@ bool DefaultNavMeshBuilder::Build(const NavMeshBuildInput& input, NavMeshData& o
 
 	const size_t triCount = input.indices.size() / 3;
 	outData.polygons.reserve(triCount);
+	outData.stats.inputTriangles = triCount;
 
 	for (size_t t = 0; t < triCount; ++t)
 	{
@@ -483,6 +563,7 @@ bool DefaultNavMeshBuilder::Build(const NavMeshBuildInput& input, NavMeshData& o
 		const vec3 normal = crossVec / doubleArea;
 		if (normal.y < cosMaxSlope)
 		{
+			++outData.stats.slopeRejected;
 			continue;
 		}
 
@@ -507,6 +588,7 @@ bool DefaultNavMeshBuilder::Build(const NavMeshBuildInput& input, NavMeshData& o
 	{
 		return false;
 	}
+	outData.stats.triangleMs = lap();
 
 	// 1차 인접성 연결: 정확히 공유된 정점 에지 매칭
 	struct EdgeRef
@@ -544,6 +626,11 @@ bool DefaultNavMeshBuilder::Build(const NavMeshBuildInput& input, NavMeshData& o
 		}
 	}
 
+	outData.stats.sharedEdgeMs = lap();
+
+	const PolygonGridXZ polygonGrid(outData);
+	std::vector<int32> candidates;
+
 	// 2차 인접성 연결: 다층 다리/계단/오버패스 등 분리된 메시 간 허용 단차(maxStepHeight) 경계 에지 포털 연결
 	if (input.settings.edgeMatchTolerance > 0.0f)
 	{
@@ -560,9 +647,13 @@ bool DefaultNavMeshBuilder::Build(const NavMeshBuildInput& input, NavMeshData& o
 				}
 				const vec3& a0 = outData.vertices[polyA.vertexIndices[eA]];
 				const vec3& a1 = outData.vertices[polyA.vertexIndices[(eA + 1) % nA]];
+				const vec2 tolerance(input.settings.edgeMatchTolerance);
+				polygonGrid.Query(glm::min(vec2(a0.x, a0.z), vec2(a1.x, a1.z)) - tolerance,
+					glm::max(vec2(a0.x, a0.z), vec2(a1.x, a1.z)) + tolerance, candidates);
 
-				for (int32 pB = pA + 1; pB < polyCount; ++pB)
+				for (int32 pB : candidates)
 				{
+					if (pB <= pA) continue;
 					auto& polyB = outData.polygons[static_cast<size_t>(pB)];
 					if (std::find(polyA.neighbors.begin(), polyA.neighbors.end(), pB) != polyA.neighbors.end())
 					{
@@ -600,6 +691,8 @@ bool DefaultNavMeshBuilder::Build(const NavMeshBuildInput& input, NavMeshData& o
 		}
 	}
 
+	outData.stats.stepEdgeMs = lap();
+
 	// 3차 인접성 연결: 미연결 경계 에지가 다른 폴리곤 면 내부에 maxStepHeight 이내로 착지하는 경우 포털 링크 연결
 	{
 		const int32 polyCount = static_cast<int32>(outData.polygons.size());
@@ -633,8 +726,12 @@ bool DefaultNavMeshBuilder::Build(const NavMeshBuildInput& input, NavMeshData& o
 				const vec3& a0 = outData.vertices[polyA.vertexIndices[eA]];
 				const vec3& a1 = outData.vertices[polyA.vertexIndices[(eA + 1) % nA]];
 				const vec3 mid = 0.5f * (a0 + a1);
+				// 내부 판정의 면적 허용 오차(1e-4)는 길이 1e-3 이상 에지에서 0.1 이내 거리에 해당한다.
+				// shortcut: 그보다 짧은 에지의 경계 밖 착지는 놓칠 수 있다. 전수 탐색과 결과가 다르면 여유를 키운다.
+				const vec2 landingMargin(0.1f);
+				polygonGrid.Query(vec2(mid.x, mid.z) - landingMargin, vec2(mid.x, mid.z) + landingMargin, candidates);
 
-				for (int32 pB = 0; pB < polyCount; ++pB)
+				for (int32 pB : candidates)
 				{
 					if (pA == pB || hasConnection(polyA, pB)) continue;
 					auto& polyB = outData.polygons[static_cast<size_t>(pB)];
@@ -655,6 +752,8 @@ bool DefaultNavMeshBuilder::Build(const NavMeshBuildInput& input, NavMeshData& o
 			}
 		}
 	}
+
+	outData.stats.landingMs = lap();
 
 	// 전체 바운딩 박스 계산
 	vec3 bMin(std::numeric_limits<f32>::max());

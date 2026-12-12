@@ -498,6 +498,12 @@ namespace
 			std::cerr << "NavMesh slope filtering mismatch. Expected 6 polygons, got " << navMesh.GetPolygonCount() << ".\n";
 			return false;
 		}
+		const auto& stats = navMesh.GetData().stats;
+		if (stats.inputTriangles != 7 || stats.slopeRejected != 1)
+		{
+			std::cerr << "NavMesh build stats mismatch: input " << stats.inputTriangles << ", slope " << stats.slopeRejected << ".\n";
+			return false;
+		}
 
 		// 2층 다리 위 좌표는 1층(y=0)이 아닌 2층(y=3) 폴리곤을 선택해야 함
 		vec3 snappedUpper(0.0f);
@@ -765,6 +771,11 @@ static bool TestCharacterControllerMovementLink(bool blocked, bool hasAlternate)
 	if (hasAlternate &&
 		!mesh->AddMovementLink({ { -2.35f, 2.0f, 1.4f }, { 0.32f, 2.0f, 1.4f }, ENavMeshMovement::Jump }))
 		return false;
+	if (mesh->GetData().stats.colliderCount != 3 || mesh->GetData().stats.terrainCount != 0)
+	{
+		std::cerr << "NavMesh collect stats mismatch.\n";
+		return false;
+	}
 	if (blocked && !addBox({ -1.56f, 3.75f, 0.0f }, { 0.35f, 4.5f, 1.25f }))
 		return false;
 	NavigationSystem::SetSceneNavMesh(scene.get(), mesh);

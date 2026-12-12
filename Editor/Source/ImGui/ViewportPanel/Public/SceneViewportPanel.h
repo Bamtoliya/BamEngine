@@ -324,6 +324,8 @@ private:
 	struct NavMeshBakeState
 	{
 		bool Active = false;
+		bool StartedInEdit = false;
+		bool SawPlay = false;
 		Engine::Scene* TargetScene = nullptr;
 		std::future<NavMeshBakeResult> Future;
 	};

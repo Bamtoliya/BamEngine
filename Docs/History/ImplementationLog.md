@@ -2,6 +2,32 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-13] NavMesh 2·3차 연결 공간 해시
+
+- 2단계 측정에서 Terrain 씬(폴리곤 118,612) 베이크 135초 중 2차 36초·3차 99초였다. 경계 에지마다 모든 폴리곤을 훑었다. [계획](../Plans/World/LandscapePhysicsNavigationPlan.md#4단계-일부-23차-연결-공간-해시-2026-12-13)의 4단계 공간 해시를 3단계보다 먼저 적용했다.
+- NavMesh.cpp 내부 PolygonGridXZ로 후보를 좁히고 번호 순으로 돌아 기존 결과를 유지한다. 3차는 0.1 여유 밖의 초소형 에지 착지만 달라질 수 있다. 사용자 재측정: 폴리곤·정점 수 동일, 2차 36,237→84.6 ms, 3차 98,588→8.9 ms, 전체 약 0.52초.
+
+### [2026-12-13] NavMesh 베이크 진단
+
+- [랜드스케이프 물리·내비게이션 계획](../Plans/World/LandscapePhysicsNavigationPlan.md#2단계-계약-2026-12-13) 2단계(NAV-L01). NavMeshBuildStats로 지형·콜라이더 수, 입력·경사 제외 삼각형 수, 수집과 빌드 단계별 시간을 기록한다. 파일 형식은 그대로이고 NavMeshData 레이아웃이 바뀌었다.
+- 에디터 완료 알림에 급경사 제외 수와 전체 시간을 추가하고(Editor.Viewport.csv) 로그에 단계별 시간을 남긴다. NavigationAICheck에 통계 검사를 추가했다. 사용자 Editor에서 Terrain 씬 측정을 받았다(계획 문서 표). 이 단계 이후 CTest 결과는 보고되지 않았다.
+
+### [2026-12-13] PIE 복원 시 NavMesh·NavGrid 유지
+
+- [랜드스케이프 물리·내비게이션 계획](../Plans/World/LandscapePhysicsNavigationPlan.md#1단계-계약-2026-12-13) 1단계. 사용자가 베이크 중 PIE를 시작하면 정지 후 NavMesh가 사라지는 것을 재현했다. PIE 정지가 스냅샷으로 새 씬을 만들고, 메모리에만 있던 Nav 등록은 옮겨지지 않았다.
+- EditorSceneSnapshot이 NavGrid·NavMesh 사본을 보관·재등록한다. 편집 중 시작한 베이크가 플레이 중 끝나면 스냅샷 사본을 바꾸고, 완료 전 정지하면 대상을 복원된 씬으로 옮긴다. 씬 변경으로 결과를 버리면 경고한다(Editor.Viewport.csv).
+- EditorHistoryCheck에 Nav 복원 검사를 추가했다. 빌드는 사용자 측정으로 확인되었고 CTest와 Editor의 PIE 정지 후 유지 확인은 보고되지 않았다. 0단계 3차와 식생 4단계의 빌드·전체 CTest 통과는 사용자가 보고했다.
+
+### [2026-12-13] 랜드스케이프 지형 물리 충돌
+
+- [랜드스케이프 물리·내비게이션 계획](../Plans/World/LandscapePhysicsNavigationPlan.md) 0단계. 3D 동적 강체의 위치 보정·속도 응답과 Sweep·SweepAll이 높이맵 지형을 포함한다. 이전에는 Raycast만 지형을 보았고, ProjectSlime 슬라임이 Terrain 씬에서 지형을 뚫고 떨어졌다.
+- 도형 중심 아래 표면을 평면으로 근사해 겹침을 구하고 기존 ResolvePhysicsContact3D와 충돌 이벤트를 재사용한다. Hole 셀은 통과하고 레이어와 관계없이 충돌한다. 공개 헤더는 바꾸지 않았다.
+- Physics2DCheck에 CheckTerrainContacts3D(구 착지·충돌 이벤트·Sweep 거리·Hole 통과)를 추가했다. 사용자 빌드·PIE에서 착지를 확인했다.
+- 2차: PIE에서 슬라이딩 턱 걸림과 절벽 점착 실패가 보고되었다. 중심 평면 근사를 셀 삼각형 접촉(구·캡슐 최근접점, 박스 분리축 검사, 면 법선과 위쪽 중 작은 분리)으로 바꾸고 OverlapAll 3종에 지형을 넣었다. 테스트에 Overlap 겹침과 절벽 위 모서리 법선 검사를 추가했다. 빌드·CTest·PIE는 미실행이다. 경사 미끄러짐·구르기 깜빡임은 슬라임 모듈 원인이라 범위 밖이다.
+- 3차(F1): 2차 이후에도 PIE 녹화에서 슬라이딩 턱 걸림이 보고되었다. 오목한 꺾임에서 가장 깊은 면만 속도를 풀어 다른 면으로 파고드는 속도가 남는 것을 원인으로 추정했다. 첫 반복에서 나머지 삼각형 접촉도 속도만 풀도록 했다. 위치 보정과 충돌 이벤트는 가장 깊은 접촉 하나다. 테스트에 V자 골짜기 속도 검사를 추가했다. 사용자가 2·3차 이후 빌드와 전체 CTest 통과를 보고했다.
+- 4차(슬라임 모듈 C·D′, ProjectSlime 저장소): Playground에서도 슬라이딩 중 들썩임이 보여 모듈 원인으로 보았다. 바닥·벽 판정 사이 빈 구간(법선 y 0.45~0.55)을 없앴고, 30°보다 가파른 바닥에서 정착을 끄고 미끄러지게 했다. 관성 슬라이딩·구르기 중 0.35 안의 바닥으로 붙이고, 미끄러지며 벽에 붙는 전환 기준을 81°에서 벽 판정 전체로 넓혔다. 기록은 ProjectSlime Docs/Movement.md. 모듈 빌드·PIE는 미실행이다.
+- 5차: 사용자 PIE에서 절벽 오르기가 가능해졌으나 시작·모서리에서 속도가 고르지 않았다. 벽을 타는 중에는 30°보다 가파른 면까지 벽으로 유지하고(진입 57°, 이탈 30°), 벽에서 바닥으로 오를 때 속력을 모서리 너머 방향으로 넘기게 했다. 빌드·PIE는 미실행이다.
+
 ### [2026-12-13] 유지보수성 회복 — Editor 플러그인 교체와 종료
 
 - [패널 없는 설치형 DLL의 수명](../UserGuide/PluginDevelopment.md#패널-없는-dll의-교체와-종료)을 PluginLifecycleSession에 모았다. 새 Startup이 실패하면 기존 세션을 유지한다. 교체·언로드·호스트 정리 시 Shutdown을 DLL 해제 전에 호출한다. 모듈 종류 변경은 명시적인 언로드 후 로드로 처리한다.

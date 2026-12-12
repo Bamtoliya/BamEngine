@@ -8,6 +8,7 @@
 #include "TransformSystem.h"
 #include "WorldTransformComponent.h"
 #include "TilemapComponent.h"
+#include "TerrainComponent.h"
 #include "ResourceManager.h"
 #include <cmath>
 #include <iostream>
@@ -240,6 +241,94 @@ namespace
                 world.get<TransformComponent>(dynamic).position.x < 1.999f)
                 return Fail("Scaled circle or reflected offset failed.");
         }
+
+        return 0;
+    }
+
+    // 3D 강체와 Sweep이 콜라이더 없는 높이맵 지형에 착지·적중하고, Hole은 통과하는지 확인합니다.
+    int CheckTerrainContacts3D(PhysicsSystem& system)
+    {
+        SceneOwner scene(Scene::Create());
+        if (!scene) return Fail("Scene creation failed.");
+        auto& world = scene->GetRegistry();
+
+        const auto ground = scene->CreateEntity().GetEntityHandle();
+        world.emplace<TransformComponent>(ground);
+        world.emplace<WorldTransformComponent>(ground);
+        auto& terrain = world.emplace<TerrainComponent>(ground);
+        terrain.Width = 8.f;
+        terrain.Length = 8.f;
+        terrain.Resolution = 4;
+        terrain.MaxHeight = 10.f;
+        terrain.HeightData.assign(25, 0.1f);
+
+        const auto ball = scene->CreateEntity().GetEntityHandle();
+        world.emplace<TransformComponent>(ball).position = vec3(0.f, 3.f, 0.f);
+        world.emplace<WorldTransformComponent>(ball);
+        if (!world.emplace<ColliderComponent>(ball).SetShape(SphereShape{ 0.5f }))
+            return Fail("Terrain sphere collider setup failed.");
+        world.emplace<RigidBodyComponent>(ball).BodyType = ERigidBodyType::Dynamic;
+
+        for (int step = 0; step < 180; ++step)
+            Step(system, *scene, 1.f / 60.f);
+
+        const f32 restY = world.get<TransformComponent>(ball).position.y;
+        if (glm::abs(restY - 1.5f) > 0.05f || glm::abs(world.get<RigidBodyComponent>(ball).LinearVelocity.y) > 0.5f)
+            return Fail("Dynamic sphere did not rest on terrain.");
+
+        bool groundEvent = false;
+        for (const auto& event : PhysicsSystem::GetCollisionEvents3D(*scene))
+        {
+            const bool ballIsA = event.entityA == ball;
+            if ((ballIsA ? event.entityB : event.entityA) == ground && (ballIsA ? event.contactNormal.y : -event.contactNormal.y) > 0.9f)
+                groundEvent = true;
+        }
+        if (!groundEvent)
+            return Fail("Terrain contact did not raise an upward collision event.");
+
+        SweepQuery query{};
+        query.maxDistance = 5.f;
+        query.ignoreEntity = ball;
+        SceneSweepHit hit{};
+        if (!PhysicsSystem::SweepSphere(*scene, vec3(0.f, 3.f, 0.f), 0.5f, vec3(0.f, -1.f, 0.f), hit, query) ||
+            hit.Entity != ground || glm::abs(hit.Hit.distance - 1.5f) > 0.02f || hit.Hit.normal.y < 0.99f)
+            return Fail("Sphere sweep missed terrain.");
+
+        OverlapQuery overlapQuery{};
+        const auto sphereHits = PhysicsSystem::OverlapSphereAll(*scene, vec3(1.f, 1.4f, 1.f), 0.5f, overlapQuery);
+        const auto boxHits = PhysicsSystem::OverlapBoxAll(*scene, vec3(1.f, 1.4f, 1.f), vec3(0.5f), overlapQuery);
+        if (sphereHits.size() != 1 || sphereHits[0].Entity != ground || glm::abs(sphereHits[0].Hit.denetrationDepth - 0.1f) > 0.01f ||
+            boxHits.size() != 1 || boxHits[0].Entity != ground || glm::abs(boxHits[0].Hit.denetrationDepth - 0.1f) > 0.01f)
+            return Fail("Terrain overlap was not reported.");
+        if (!PhysicsSystem::OverlapSphereAll(*scene, vec3(1.f, 1.6f, 1.f), 0.5f, overlapQuery).empty())
+            return Fail("Terrain overlap reported a separated sphere.");
+
+        // x = 0을 골로 하는 V자 지형: 두 면에 함께 박혀 떨어지는 구는 어느 면으로도 파고드는 속도가 남지 않아야 한다.
+        for (int z = 0; z < 5; ++z)
+            for (int x = 0; x < 5; ++x)
+                terrain.HeightData[z * 5 + x] = 0.1f + 0.1f * static_cast<f32>(std::abs(x - 2));
+        if (!world.get<TransformComponent>(ball).SetLocalPosition(vec3(0.f, 1.5f, 0.f)) || !TransformSystem::UpdateHierarchy(world))
+            return Fail("Terrain valley setup failed.");
+        world.get<RigidBodyComponent>(ball).LinearVelocity = vec3(0.f, -2.f, 0.f);
+        world.get<RigidBodyComponent>(ball).WakeUp();
+        Step(system, *scene, 1.f / 60.f);
+        const vec3 valleyVelocity = world.get<RigidBodyComponent>(ball).LinearVelocity;
+        const vec3 leftNormal = glm::normalize(vec3(1.f, 2.f, 0.f)), rightNormal = glm::normalize(vec3(-1.f, 2.f, 0.f));
+        if (glm::dot(valleyVelocity, leftNormal) < -1.0e-3f || glm::dot(valleyVelocity, rightNormal) < -1.0e-3f)
+            return Fail("Terrain valley contact left velocity into a face.");
+        terrain.HeightData.assign(25, 0.1f);
+
+        // x >= 0 쪽을 3m로 올린 절벽 위 모서리: 위 면에 얹힌 구는 옆이 아니라 위로 밀려야 한다.
+        for (int z = 0; z < 5; ++z)
+            for (int x = 2; x < 5; ++x)
+                terrain.HeightData[z * 5 + x] = 0.3f;
+        const auto lipHits = PhysicsSystem::OverlapSphereAll(*scene, vec3(0.2f, 3.45f, 0.f), 0.5f, overlapQuery);
+        if (lipHits.size() != 1 || lipHits[0].Hit.normal.y < 0.99f || glm::abs(lipHits[0].Hit.denetrationDepth - 0.05f) > 0.01f)
+            return Fail("Terrain lip contact did not push the sphere up.");
+
+        terrain.AttributeData.assign(25, static_cast<uint8>(ETerrainAttribute::Hole));
+        if (PhysicsSystem::SweepSphere(*scene, vec3(0.f, 3.f, 0.f), 0.5f, vec3(0.f, -1.f, 0.f), hit, query))
+            return Fail("Sphere sweep hit a terrain hole.");
 
         return 0;
     }
@@ -896,6 +985,9 @@ int main()
         return result;
 
     if (const int result = CheckTriggerOverlap(*system); result != 0)
+        return result;
+
+    if (const int result = CheckTerrainContacts3D(*system); result != 0)
         return result;
 
     if (const int result = CheckTriggerEvents(*system); result != 0)

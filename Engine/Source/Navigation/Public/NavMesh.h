@@ -26,12 +26,27 @@ struct ENGINE_API NavMeshBuildSettings
 	f32 edgeMatchTolerance = 0.05f;
 };
 
+// 베이크 진단. 실행 중에만 유지하고 파일에는 저장하지 않는다.
+struct NavMeshBuildStats
+{
+	uint32 terrainCount = 0;
+	uint32 colliderCount = 0;
+	size_t inputTriangles = 0;
+	size_t slopeRejected = 0;
+	f64 collectMs = 0.0;
+	f64 triangleMs = 0.0;   // 경사 필터·정점 병합
+	f64 sharedEdgeMs = 0.0; // 1차: 공유 에지
+	f64 stepEdgeMs = 0.0;   // 2차: 단차 경계 에지
+	f64 landingMs = 0.0;    // 3차: 면 위 착지
+};
+
 struct ENGINE_API NavMeshBuildInput
 {
 	std::vector<vec3> vertices;
 	std::vector<uint32> indices;
 	std::vector<f32> triangleCosts;
 	NavMeshBuildSettings settings;
+	NavMeshBuildStats stats;
 
 	void Clear();
 	void AddTriangle(const vec3& a, const vec3& b, const vec3& c, f32 cost = 1.0f);
@@ -79,6 +94,7 @@ struct ENGINE_API NavMeshData
 	std::vector<vec3> vertices;
 	std::vector<NavMeshPoly> polygons;
 	BoundingBox bounds;
+	NavMeshBuildStats stats;
 };
 
 // 향후 recastnavigation(Recast/Detour) 빌더로 교체·위임할 수 있는 추상 빌더 인터페이스

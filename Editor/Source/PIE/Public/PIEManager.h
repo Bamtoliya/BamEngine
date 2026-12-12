@@ -25,6 +25,8 @@ public:
     void ForceStopForShutdown();
     void RequestSingleStep();
     [[nodiscard]] bool ConsumeSingleStepRequest();
+    // 플레이 전에 시작한 베이크가 플레이 중 끝나면 정지 후 복원되는 씬에도 남긴다.
+    void KeepNavMeshAfterPlay(const Engine::NavMesh& navMesh) { m_Snapshot.SetNavMesh(navMesh); }
 
     [[nodiscard]] EPlayState GetState() const { return m_State; }
     [[nodiscard]] bool IsPlaying() const { return m_State == EPlayState::Play; }

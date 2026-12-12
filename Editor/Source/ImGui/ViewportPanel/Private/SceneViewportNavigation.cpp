@@ -5,6 +5,7 @@
 #include "NavGrid.h"
 #include "NavMesh.h"
 #include "NavigationSystem.h"
+#include "PIEManager.h"
 #include "BoundingBox.h"
 #include <algorithm>
 #include <cmath>
@@ -122,6 +123,7 @@ void SceneViewportPanel::BakeSceneNavMesh()
 	}
 
 	m_NavMeshBake.Active = true;
+	m_NavMeshBake.StartedInEdit = PIEManager::Get().IsEditing();
 	m_NavMeshBake.TargetScene = scene;
 	s_NavMeshBakeInProgress.store(true, std::memory_order_relaxed);
 
@@ -151,18 +153,26 @@ void SceneViewportPanel::PollNavMeshBake()
 		return;
 	}
 
+	// PIE 정지는 같은 문서를 스냅샷의 새 씬 객체로 바꾼다. 편집 중 시작한 베이크의 대상을 복원된 씬으로 옮긴다.
+	const bool editing = PIEManager::Get().IsEditing();
+	if (m_NavMeshBake.StartedInEdit && !editing)
+		m_NavMeshBake.SawPlay = true;
+	else if (m_NavMeshBake.SawPlay && editing)
+	{
+		m_NavMeshBake.TargetScene = SceneManager::Get().GetCurrentScene();
+		m_NavMeshBake.SawPlay = false;
+	}
+
 	if (m_NavMeshBake.Future.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
 		return;
 
 	NavMeshBakeResult result = m_NavMeshBake.Future.get();
 	Engine::Scene* targetScene = m_NavMeshBake.TargetScene;
+	const bool keepAfterPlay = m_NavMeshBake.StartedInEdit && !editing;
 	m_NavMeshBake.Active = false;
 	m_NavMeshBake.TargetScene = nullptr;
+	m_NavMeshBake.SawPlay = false;
 	s_NavMeshBakeInProgress.store(false, std::memory_order_relaxed);
-
-	Engine::Scene* currentScene = SceneManager::Get().GetCurrentScene();
-	if (!currentScene || currentScene != targetScene)
-		return;
 
 	if (!result.Success || !result.NavMesh)
 	{
@@ -171,11 +181,33 @@ void SceneViewportPanel::PollNavMeshBake()
 		return;
 	}
 
+	// 플레이 중 끝난 편집 베이크는 정지 후 복원되는 씬에 남긴다. 플레이 중 씬 전환이 있어도 같다.
+	if (keepAfterPlay)
+		PIEManager::Get().KeepNavMeshAfterPlay(*result.NavMesh);
+
+	Engine::Scene* currentScene = SceneManager::Get().GetCurrentScene();
+	if (!currentScene || currentScene != targetScene)
+	{
+		if (!keepAfterPlay)
+			NotificationManager::Get().AddNotification(
+				LOCAL("Viewport.NavMeshBakeTitle"), LOCAL("Viewport.NavMeshBakeDiscardedMessage"), ELogLevel::Warn, 5.0f);
+		return;
+	}
+
 	Engine::NavigationSystem::SetSceneNavMesh(currentScene, result.NavMesh);
 	m_DebugRenderer.SetShowNavMeshOverlay(true);
 
-	const std::string msg = LOCAL_FMT(
-		"Viewport.NavMeshBakedMessage", result.NavMesh->GetPolygonCount(), result.NavMesh->GetVertexCount());
+	// 베이크 진단(NAV-L01): 단계별 시간으로 병합·공간 해시(4단계)의 필요 여부를 판단한다.
+	const auto& stats = result.NavMesh->GetData().stats;
+	const f64 buildMs = stats.triangleMs + stats.sharedEdgeMs + stats.stepEdgeMs + stats.landingMs;
+	BAM_LOG(Info, "Editor", "Navigation",
+		"NavMesh bake: terrains={}, colliders={}, inputTris={}, slopeRejected={}, polygons={}, vertices={}, "
+		"collect={:.1f} ms, triangles={:.1f} ms, sharedEdges={:.1f} ms, stepEdges={:.1f} ms, landing={:.1f} ms",
+		stats.terrainCount, stats.colliderCount, stats.inputTriangles, stats.slopeRejected,
+		result.NavMesh->GetPolygonCount(), result.NavMesh->GetVertexCount(),
+		stats.collectMs, stats.triangleMs, stats.sharedEdgeMs, stats.stepEdgeMs, stats.landingMs);
+	const std::string msg = LOCAL_FMT("Viewport.NavMeshBakedMessage", result.NavMesh->GetPolygonCount(),
+		result.NavMesh->GetVertexCount(), stats.slopeRejected, static_cast<int64>(stats.collectMs + buildMs));
 	NotificationManager::Get().AddNotification(
 		LOCAL("Viewport.NavMeshBakeTitle"), msg, ELogLevel::Info, 4.0f);
 }
@@ -188,5 +220,6 @@ void SceneViewportPanel::CancelNavMeshBake()
 		s_NavMeshBakeInProgress.store(false, std::memory_order_relaxed);
 	m_NavMeshBake.Active = false;
 	m_NavMeshBake.TargetScene = nullptr;
+	m_NavMeshBake.SawPlay = false;
 	m_NavMeshBake.Future = {};
 }

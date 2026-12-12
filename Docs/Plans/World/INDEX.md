@@ -4,6 +4,7 @@
 
 - [EnvironmentAndFoliageAdvancementPlan.md](EnvironmentAndFoliageAdvancementPlan.md)
 - [EnvironmentLightingReference.md](EnvironmentLightingReference.md)
+- [LandscapePhysicsNavigationPlan.md](LandscapePhysicsNavigationPlan.md)
 - [LandscapeRestructurePlan.md](LandscapeRestructurePlan.md)
 - [ModelAndFoliageMeshPlan.md](ModelAndFoliageMeshPlan.md)
 - [TerrainLandscapeAdvancementPlan.md](TerrainLandscapeAdvancementPlan.md)

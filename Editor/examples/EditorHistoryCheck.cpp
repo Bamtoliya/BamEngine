@@ -3,6 +3,7 @@
 #include "SceneLoadCompletion.h"
 #include "ImGui/Private/ResourceEditorTarget.h"
 #include "EditorSceneSnapshot.h"
+#include "NavigationSystem.h"
 #include "Recovery/Private/RecoveryFiles.h"
 #include "EditorSceneRetirement.h"
 #include "TerrainComponent.h"
@@ -726,7 +727,21 @@ namespace
         terrain.HeightData.assign(4, 0.75f);
         terrain.SplatData.assign(16, 7);
         terrain.IsDataDirty = true;
+        // 저장하지 않은 NavGrid·NavMesh도 복원되어야 한다.
+        const auto makeNavMesh = [](int triangles)
+        {
+            Engine::NavMeshBuildInput input;
+            for (int i = 0; i < triangles; ++i)
+                input.AddTriangle(glm::vec3(2.f * i, 0.f, 0.f), glm::vec3(2.f * i, 0.f, 1.f), glm::vec3(2.f * i + 1.f, 0.f, 0.f));
+            auto mesh = std::make_shared<Engine::NavMesh>();
+            Check(mesh->Build(input), "snapshot navmesh build");
+            return mesh;
+        };
+        Engine::NavigationSystem::SetSceneNavGrid(source.get(), std::make_shared<Engine::NavGrid>(4, 4, 1.f));
+        Engine::NavigationSystem::SetSceneNavMesh(source.get(), makeNavMesh(1));
         Check(snapshot.Capture(*source) == EResult::Success, "capture editor snapshot");
+        // 플레이 중 완료된 편집 베이크가 캡처 사본을 대체한다.
+        snapshot.SetNavMesh(*makeNavMesh(2));
         source.reset();
 
         ScenePtr invalid(Engine::Scene::Create());
@@ -742,6 +757,10 @@ namespace
         Check(edited.IsDataDirty && edited.HeightData.size() == 4 && edited.HeightData.front() == 0.75f,
             "unsaved terrain data lost");
         Check(edited.SplatData.size() == 16 && edited.SplatData.front() == 7, "unsaved splat data lost");
+        const auto restoredGrid = Engine::NavigationSystem::GetSceneNavGrid(restored);
+        const auto restoredMesh = Engine::NavigationSystem::GetSceneNavMesh(restored);
+        Check(restoredGrid && restoredGrid->GetWidth() == 4, "unsaved navgrid lost");
+        Check(restoredMesh && restoredMesh->GetPolygonCount() == 2, "late navmesh bake lost");
         Check(snapshot.Restore(scenes) == EResult::Fail && scenes.GetCurrentScene() == restored, "snapshot replay");
     }
 
