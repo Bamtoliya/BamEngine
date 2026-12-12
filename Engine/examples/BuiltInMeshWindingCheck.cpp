@@ -6,6 +6,8 @@
 #include "TerrainUtility.h"
 #include <cstring>
 #include <iostream>
+#include <vector>
+#include <glm/gtc/matrix_transform.hpp>
 
 namespace
 {
@@ -14,7 +16,12 @@ namespace
 	// LH(+Z 전방)에서 앞면 = 화면상 시계 방향(CW)일 때 성립: dot(cross(v1 - v0, v2 - v0), N) > 0
 	struct WindingResult { uint32 Clockwise = 0; uint32 CounterClockwise = 0; uint32 Degenerate = 0; };
 
-	template<typename T> T ReadAt(const vector<uint8>& raw, size_t offset) { T value{}; std::memcpy(&value, raw.data() + offset, sizeof(T)); return value; }
+	template<typename T> T ReadAt(const std::vector<uint8>& raw, size_t offset)
+	{
+		T value{};
+		std::memcpy(&value, raw.data() + offset, sizeof(T));
+		return value;
+	}
 
 	bool Inspect(const Mesh& mesh, WindingResult& out)
 	{
@@ -52,6 +59,7 @@ namespace
 
 int main()
 {
+	using namespace Engine;
 	if (!ResourceManager::Create())
 	{
 		std::cerr << "[FAIL] ResourceManager initialization failed.\n";

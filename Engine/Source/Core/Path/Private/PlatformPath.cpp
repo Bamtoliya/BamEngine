@@ -1,5 +1,7 @@
 ﻿#include "PlatformPath.h"
 #include "Functions.h"
+#include "RuntimePathScope.h"
+#include "ProjectContentMounts.h"
 #include <SDL3/SDL_filesystem.h>
 #if defined(_WIN32)
 #include <windows.h>
@@ -13,11 +15,40 @@
 namespace Engine
 {
     static std::filesystem::path s_EngineRoot;
+    static std::filesystem::path s_StartupRoot;
     static std::filesystem::path s_ProjectRoot;
     static std::filesystem::path s_EngineResourceRoot;
     static std::filesystem::path s_ProjectAssetRoot;
     static bool s_EngineResourceRootExplicit = false;
     static bool s_ProjectAssetRootExplicit = false;
+
+    void RuntimePathScope::SetStartupRoot(const std::filesystem::path& root)
+    {
+        s_StartupRoot = root;
+    }
+
+    const std::filesystem::path& RuntimePathScope::StartupRoot() noexcept
+    {
+        return s_StartupRoot;
+    }
+
+    RuntimePathScope::RuntimePathScope()
+        : m_StartupRoot(s_StartupRoot), m_ProjectRoot(s_ProjectRoot), m_ProjectAssetRoot(s_ProjectAssetRoot),
+          m_EngineResourceRoot(s_EngineResourceRoot), m_ProjectAssetRootExplicit(s_ProjectAssetRootExplicit),
+          m_EngineResourceRootExplicit(s_EngineResourceRootExplicit)
+    {
+    }
+
+    RuntimePathScope::~RuntimePathScope()
+    {
+        if (m_Committed) return;
+        s_StartupRoot.swap(m_StartupRoot);
+        s_ProjectRoot.swap(m_ProjectRoot);
+        s_ProjectAssetRoot.swap(m_ProjectAssetRoot);
+        s_EngineResourceRoot.swap(m_EngineResourceRoot);
+        s_ProjectAssetRootExplicit = m_ProjectAssetRootExplicit;
+        s_EngineResourceRootExplicit = m_EngineResourceRootExplicit;
+    }
 
     static std::mutex s_VirtualSchemeMutex;
     static std::vector<VirtualSchemeDesc> s_VirtualSchemes;
@@ -31,7 +62,15 @@ namespace Engine
     static std::vector<PluginMountEntry> s_PluginMounts;
 
     static std::mutex s_ContentMountMutex;
-    static std::vector<ContentMountDesc> s_ContentMounts;
+    struct ContentMountRegistration
+    {
+        const ProjectContentMounts* Owner;
+        ContentMountDesc Mount;
+    };
+
+    // One stack per case-insensitive alias. The most recent owner provides the visible mount.
+    using ContentMountStack = std::vector<ContentMountRegistration>;
+    static std::vector<ContentMountStack> s_ContentMounts;
 
     namespace
     {
@@ -610,26 +649,75 @@ namespace Engine
         return ResolvePluginUri(std::wstring_view(wstr));
     }
 
-    bool PlatformPath::RegisterContentMount(const ContentMountDesc& desc)
+    namespace
     {
-        if (!IsValidContentMountName(desc.Name) || desc.RootPath.empty())
-            return false;
+        // Callers hold s_ContentMountMutex. A null owner denotes the original PlatformPath API.
+        void RegisterMountLocked(const ProjectContentMounts* owner, ContentMountDesc mount)
+        {
+            for (auto& stack : s_ContentMounts)
+            {
+                if (!EqualsIgnoreCase(stack.back().Mount.Name, mount.Name)) continue;
+                const auto previous = std::find_if(stack.begin(), stack.end(),
+                    [owner](const auto& entry) { return entry.Owner == owner; });
+                if (previous != stack.end())
+                {
+                    mount.Name = previous->Mount.Name;
+                    stack.erase(previous);
+                }
+                stack.push_back({ owner, std::move(mount) });
+                return;
+            }
+            ContentMountStack stack;
+            stack.push_back({ owner, std::move(mount) });
+            s_ContentMounts.push_back(std::move(stack));
+        }
 
-        ContentMountDesc normalized = desc;
-        normalized.RootPath = Normalize(desc.RootPath);
+        void RemoveMountsLocked(const ProjectContentMounts* owner, std::string_view name = {})
+        {
+            for (auto& stack : s_ContentMounts)
+            {
+                if (!name.empty() && !EqualsIgnoreCase(stack.back().Mount.Name, name)) continue;
+                std::erase_if(stack, [owner](const auto& entry) { return entry.Owner == owner; });
+            }
+            std::erase_if(s_ContentMounts, [](const auto& stack) { return stack.empty(); });
+        }
+    }
+
+    bool ProjectContentMounts::IsValidAlias(std::string_view name)
+    {
+        return IsValidContentMountName(name);
+    }
+
+    void ProjectContentMounts::Replace(const std::vector<ContentMountDesc>& mounts)
+    {
+        std::vector<ContentMountDesc> prepared;
+        prepared.reserve(mounts.size());
+        for (const auto& mount : mounts)
+        {
+            if (!IsValidAlias(mount.Name) || mount.RootPath.empty()) continue;
+            prepared.push_back(mount);
+            prepared.back().RootPath = PlatformPath::Normalize(mount.RootPath);
+        }
 
         const std::lock_guard lock(s_ContentMountMutex);
-        for (auto& mount : s_ContentMounts)
-        {
-            if (EqualsIgnoreCase(mount.Name, normalized.Name))
-            {
-                mount.RootPath = std::move(normalized.RootPath);
-                mount.ReadOnly = normalized.ReadOnly;
-                mount.ShowUnderAssets = normalized.ShowUnderAssets;
-                return true;
-            }
-        }
-        s_ContentMounts.push_back(std::move(normalized));
+        RemoveMountsLocked(this);
+        for (auto& mount : prepared)
+            RegisterMountLocked(this, std::move(mount));
+    }
+
+    void ProjectContentMounts::Clear()
+    {
+        const std::lock_guard lock(s_ContentMountMutex);
+        RemoveMountsLocked(this);
+    }
+
+    bool PlatformPath::RegisterContentMount(const ContentMountDesc& desc)
+    {
+        if (!IsValidContentMountName(desc.Name) || desc.RootPath.empty()) return false;
+        ContentMountDesc normalized = desc;
+        normalized.RootPath = Normalize(desc.RootPath);
+        const std::lock_guard lock(s_ContentMountMutex);
+        RegisterMountLocked(nullptr, std::move(normalized));
         return true;
     }
 
@@ -637,9 +725,7 @@ namespace Engine
     {
         if (name.empty()) return;
         const std::lock_guard lock(s_ContentMountMutex);
-        std::erase_if(s_ContentMounts, [name](const ContentMountDesc& m) {
-            return EqualsIgnoreCase(m.Name, name);
-        });
+        RemoveMountsLocked(nullptr, name);
     }
 
     void PlatformPath::ClearContentMounts()
@@ -651,15 +737,20 @@ namespace Engine
     std::vector<ContentMountDesc> PlatformPath::GetContentMounts()
     {
         const std::lock_guard lock(s_ContentMountMutex);
-        return s_ContentMounts;
+        std::vector<ContentMountDesc> mounts;
+        mounts.reserve(s_ContentMounts.size());
+        for (const auto& stack : s_ContentMounts)
+            mounts.push_back(stack.back().Mount);
+        return mounts;
     }
 
     bool PlatformPath::HasContentMount(std::string_view name)
     {
         if (name.empty()) return false;
         const std::lock_guard lock(s_ContentMountMutex);
-        for (const auto& mount : s_ContentMounts)
+        for (const auto& stack : s_ContentMounts)
         {
+            const auto& mount = stack.back().Mount;
             if (EqualsIgnoreCase(mount.Name, name))
                 return true;
         }
@@ -691,8 +782,9 @@ namespace Engine
         std::filesystem::path mountRoot;
         {
             const std::lock_guard lock(s_ContentMountMutex);
-            for (const auto& mount : s_ContentMounts)
+            for (const auto& stack : s_ContentMounts)
             {
+                const auto& mount = stack.back().Mount;
                 if (EqualsIgnoreCase(mount.Name, alias))
                 {
                     mountRoot = mount.RootPath;
@@ -737,8 +829,9 @@ namespace Engine
         if (alias.empty()) return false;
 
         const std::lock_guard lock(s_ContentMountMutex);
-        for (const auto& mount : s_ContentMounts)
+        for (const auto& stack : s_ContentMounts)
         {
+            const auto& mount = stack.back().Mount;
             if (EqualsIgnoreCase(mount.Name, alias))
                 return mount.ReadOnly;
         }
@@ -957,8 +1050,9 @@ namespace Engine
             const std::lock_guard lock(s_ContentMountMutex);
             const ContentMountDesc* bestMount = nullptr;
             size_t bestRootLen = 0;
-            for (const auto& mount : s_ContentMounts)
+            for (const auto& stack : s_ContentMounts)
             {
+                const auto& mount = stack.back().Mount;
                 if (mount.RootPath.empty()) continue;
                 if (IsSubpathOf(norm, mount.RootPath) || IsSamePath(norm, mount.RootPath))
                 {
@@ -1051,8 +1145,9 @@ namespace Engine
             const std::lock_guard lock(s_ContentMountMutex);
             const ContentMountDesc* bestMount = nullptr;
             size_t bestRootLen = 0;
-            for (const auto& mount : s_ContentMounts)
+            for (const auto& stack : s_ContentMounts)
             {
+                const auto& mount = stack.back().Mount;
                 if (mount.RootPath.empty()) continue;
                 if (IsSubpathOf(resolved, mount.RootPath) || IsSamePath(resolved, mount.RootPath))
                 {

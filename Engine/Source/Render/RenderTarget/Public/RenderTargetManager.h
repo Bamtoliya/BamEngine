@@ -1,6 +1,8 @@
 ﻿#pragma once
 
 #include "RenderTarget.h"
+#include <unordered_map>
+#include <vector>
 
 BEGIN(Engine)
 class ENGINE_API RenderTargetManager final : public Base
@@ -22,13 +24,13 @@ public:
 	RenderTarget* GetRenderTarget(const wstring& name) const;
 	void ResizeRenderTarget(const wstring& name, uint32 width, uint32 height);
 	void ResizeAllRenderTargets(uint32 width, uint32 height);
-	vector<wstring> GetAllRenderTargetNames() const;
+	std::vector<wstring> GetAllRenderTargetNames() const;
 #pragma endregion
 
 
 #pragma region Members
 private:
-	unordered_map<wstring, RenderTarget*> m_RenderTargets;
+	std::unordered_map<wstring, RenderTarget*> m_RenderTargets;
 #pragma endregion
 };
 

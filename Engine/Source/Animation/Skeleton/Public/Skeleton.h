@@ -2,10 +2,13 @@
 
 #include "Bone.h"
 #include "Resource.h"
+#include <span>
+#include <unordered_map>
+#include <vector>
 
 struct SkeletonCreateDesc : public ResourceCreateDesc
 {
-	vector<Bone> Bones;
+	std::vector<Bone> Bones;
 };
 
 BEGIN(Engine)
@@ -28,10 +31,10 @@ public:
 
 #pragma region Getter
 public:
-	const vector<Bone>& GetBones() const { return m_Bones; }
+	const std::vector<Bone>& GetBones() const { return m_Bones; }
 	[[nodiscard]] static uint64 ComputeSkinBindingSignature(std::span<const Bone> bones);
 	[[nodiscard]] uint64 GetSkinBindingSignature() const { return ComputeSkinBindingSignature(m_Bones); }
-	const unordered_map<wstring, uint32>& GetBoneMap() const { return m_BoneMap; }
+	const std::unordered_map<wstring, uint32>& GetBoneMap() const { return m_BoneMap; }
 	uint32 GetBoneIndex(const wstring& boneName) const;
 	wstring GetBoneName(uint32 boneIndex) const;
 protected:
@@ -42,10 +45,10 @@ protected:
 #pragma region Member Variable
 private:
 	PROPERTY(CATEGORY("CATEGORY_BONES"))
-	vector<Bone> m_Bones;
+	std::vector<Bone> m_Bones;
 
 	PROPERTY(CATEGORY("CATEGORY_BONES"))
-	unordered_map<wstring, uint32> m_BoneMap;
+	std::unordered_map<wstring, uint32> m_BoneMap;
 #pragma endregion
 };
 END

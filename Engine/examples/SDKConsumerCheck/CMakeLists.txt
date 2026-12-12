@@ -15,9 +15,63 @@ find_package(BamEngine CONFIG REQUIRED
     NO_DEFAULT_PATH
 )
 
-add_executable(SDKConsumerCheck main.cpp)
+set(_source_root "${BAMENGINE_ROOT}/Engine/Source")
+get_target_property(_sdk_includes BamEngine::Engine INTERFACE_INCLUDE_DIRECTORIES)
+foreach(_dir IN LISTS _sdk_includes)
+    cmake_path(IS_PREFIX _source_root "${_dir}" NORMALIZE _inside_engine)
+    if(_inside_engine)
+        file(RELATIVE_PATH _relative "${_source_root}" "${_dir}")
+        if(_relative STREQUAL "" OR _relative STREQUAL "." OR _relative MATCHES "(^|/)Private(/|$)")
+            message(FATAL_ERROR "SDK exposes an internal Engine include directory: ${_dir}")
+        endif()
+    endif()
+endforeach()
+
+add_executable(SDKConsumerCheck
+    main.cpp
+    RuntimeHeaderCheck.cpp
+    SceneHeaderCheck.cpp
+    RendererHeaderCheck.cpp
+    RendererDescHeaderCheck.cpp
+    RenderCommandsHeaderCheck.cpp
+    ShaderReflectionHeaderCheck.cpp
+    SystemPhaseHeaderCheck.cpp
+)
+set_target_properties(SDKConsumerCheck PROPERTIES
+    UNITY_BUILD OFF
+    DISABLE_PRECOMPILE_HEADERS ON
+)
 
 target_link_libraries(SDKConsumerCheck PRIVATE BamEngine::Engine)
+
+enable_testing()
+add_test(NAME SDKConsumerCheck COMMAND SDKConsumerCheck
+    WORKING_DIRECTORY "$<TARGET_FILE_DIR:BamEngine::Engine>")
+
+# Compile each public header without declarations from earlier includes.
+foreach(header IN ITEMS Entity EntityPool SceneManager System SystemManager TransformSystem
+        WorldComponents EventBindingSystem EntityIdRemapContext SceneEntityReference SaveGameManager GraphGameplayApi
+        ResourceHandle Skeleton Model MaterialInstance Sprite SpriteAnimation SpriteAtlas RHIPipeline
+        ScriptableEntity NativeScriptRegistry NativeScriptComponent
+        ActionCombatHelpers GameplayCombatSystem Platformer2DHelpers StrategyRpgHelpers
+        CollisionCallbackComponent KinematicCharacterSystem PhysicsSystem SpatialBroadphase
+        TriggerEvent TriggerCallbackComponent CharacterControllerComponent
+        ActionTimelineSystem AnimatorComponent AnimationEvaluator AnimationIK AnimationRetarget
+        AnimatorStateMachine BlendTree1D BlendTree2D BoneMask RootMotion
+        SplineComponent SplineCurve SplineDistanceTable SplineFollowerComponent
+        SplineMeshComponent SplineMeshDeformCache SplinePlacement SplineFollowSystem SplineFrameTable SplineMeshDeformer
+        PickingManager PostProcessInterface PostProcessTypes AutoExposure
+        UILayout UIProjection UITextTexture UITween UISettingsMenuSystem
+        RectTransformComponent UILayoutGroupComponent SpringArmComponent ThirdPersonControllerComponent
+        AIBehaviorTreeAsset AIStateMachineAsset AIDecisionSystem NavigationSystem
+        SpringArmSystem LZ4Compressor ModuleManager GraphAITask GraphSystem
+        InputMap KeyChord InputManager ModelSubfolderHelper StartupResourceLoader CompositeVFXSystem
+        ShaderCompiler PostProcessPipeline ScenePostProcessSettings SDLGPUTypes SDLGPURHI
+        DirectX12Types DirectX12RHI DirectX12DescriptorAllocator DirectX12Texture)
+    set(source "${CMAKE_CURRENT_BINARY_DIR}/${header}HeaderCheck.cpp")
+    file(GENERATE OUTPUT "${source}" CONTENT "#include \"${header}.h\"\n")
+    target_sources(SDKConsumerCheck PRIVATE "${source}")
+endforeach()
 
 get_property(_multi_config GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
 

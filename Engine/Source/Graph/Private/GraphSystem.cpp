@@ -14,8 +14,10 @@
 #include "ActionTimelineComponent.h"
 #include "ActionTimelineEvents.h"
 #include "FlagComponent.h"
+#include "Unicode.h"
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <utility>
 #if BAM_EDITOR
 #include <string_view>
@@ -431,7 +433,7 @@ void GraphSystem::InvalidateGraphCache(const std::function<bool(const std::files
 	std::erase_if(m_GraphCache, [&affects](const auto& entry) { return affects(entry.first); });
 }
 
-void GraphSystem::OnUpdate(entt::registry& globalRegistry, const vector<Scene*>& activeScenes, f32 dt)
+void GraphSystem::OnUpdate(entt::registry& globalRegistry, const std::vector<Scene*>& activeScenes, f32 dt)
 {
 	(void)globalRegistry;
 	if (!std::isfinite(dt) || dt < 0.0f) return;

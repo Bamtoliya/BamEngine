@@ -1,4 +1,5 @@
 ﻿#include "SplineFollowSystem.h"
+#include "Scene.h"
 #include "ComponentEnable.h"
 #include "SplineFollowerComponent.h"
 #include "SplineComponent.h"

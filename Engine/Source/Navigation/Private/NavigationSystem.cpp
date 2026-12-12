@@ -17,6 +17,7 @@
 #include "SystemManager.h"
 #include "Functions.h"
 #include "Logger.h"
+#include "Unicode.h"
 
 #include <glm/gtx/norm.hpp>
 #include <algorithm>
@@ -292,7 +293,7 @@ void NavigationSystem::Free()
 	ISystem::Free();
 }
 
-void NavigationSystem::OnUpdate(entt::registry& registry, const vector<Scene*>& activeScenes, f32 dt)
+void NavigationSystem::OnUpdate(entt::registry& registry, const std::vector<Scene*>& activeScenes, f32 dt)
 {
 	if (SystemManager::IsCreated() &&
 		(SystemManager::Get().GetUpdatePhaseMask() & static_cast<uint8>(ESystemPhase::Gameplay)) == 0)

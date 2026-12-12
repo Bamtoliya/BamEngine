@@ -1,6 +1,7 @@
 ﻿#pragma once
 
 #include "RHIResource.h"
+#include "Types.h"
 enum class ERHIBufferType
 {
 	Vertex,
@@ -16,8 +17,8 @@ enum class ERHIBufferType
 struct RHIBufferDesc
 {
 	ERHIBufferType bufferType = ERHIBufferType::Vertex;
-	uint32 size = 0;
-	uint32 stride = 0;
+	Engine::uint32 size = 0;
+	Engine::uint32 stride = 0;
 	void* initialData = nullptr;
 };
 

@@ -1,6 +1,5 @@
 ﻿#pragma once
 
-#include "Engine_Includes.h"
 #include "System.h"
 #include "Graph.h"
 #include "GraphExecutor.h"
@@ -61,7 +60,7 @@ public:
 	virtual void Free() override;
 
 	virtual void OnInitialize() override;
-	virtual void OnUpdate(entt::registry& globalRegistry, const vector<Scene*>& activeScenes, f32 dt) override;
+	virtual void OnUpdate(entt::registry& globalRegistry, const std::vector<Scene*>& activeScenes, f32 dt) override;
 
 	static std::filesystem::path ResolveGraphPath(const std::filesystem::path& path);
 	const Graph* GetOrLoadGraph(const std::wstring& path, std::wstring* sourcePath = nullptr);

@@ -1,8 +1,11 @@
 #pragma once
 
-#include "Engine_Includes.h"
+#include "Engine_API.h"
+#include "Macro.h"
+#include "Types.h"
 #include "EventBindingAnnotations.h"
 #include "EventBindingComponent.h"
+#include <entt/entity/registry.hpp>
 #include <string>
 #include <string_view>
 #include <vector>

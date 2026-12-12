@@ -13,6 +13,8 @@
 #include "FlagComponent.h"
 #include <glm/gtc/matrix_transform.hpp>
 #include <algorithm>
+#include <cmath>
+#include <tuple>
 
 namespace Engine
 {
@@ -37,7 +39,7 @@ namespace Engine
     {
     }
 
-    void SpringArmSystem::OnLateUpdate(entt::registry& globalRegistry, const vector<Scene*>& activeScenes, f32 dt)
+    void SpringArmSystem::OnLateUpdate(entt::registry& globalRegistry, const std::vector<Scene*>& activeScenes, f32 dt)
     {
         (void)globalRegistry;
         if (!std::isfinite(dt) || dt <= 0.0f) return;

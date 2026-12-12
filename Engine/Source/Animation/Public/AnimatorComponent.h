@@ -8,6 +8,7 @@
 #include "AnimationEvaluator.h"
 #include "RootMotion.h"
 #include "AnimationIK.h"
+#include <functional>
 
 namespace Engine
 {

@@ -8,6 +8,10 @@
 #include "Sprite.h"
 #include "Texture.h"
 #include <archive/JsonArchive.h>
+#include <algorithm>
+#include <array>
+#include <glm/gtc/matrix_transform.hpp>
+#include <vector>
 #include <iostream>
 #include <limits>
 #include <memory>

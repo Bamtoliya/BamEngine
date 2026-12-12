@@ -1,16 +1,20 @@
 ﻿#pragma once
 
-#include "Engine_Includes.h"
+#include "Engine_API.h"
+#include "Macro.h"
+#include "RendererDesc.h"
 #include "ShaderReflection.h"
-#include "RenderTypes.h"
-#include "Renderer.h"
+#include <cstdint>
+#include <filesystem>
+#include <string>
+#include <vector>
 
 BEGIN(Engine)
 
 struct ShaderCompileResult
 {
     bool Success = false;
-    std::vector<uint8> Bytecode;
+    std::vector<std::uint8_t> Bytecode;
     std::string ErrorMessage;
     std::filesystem::path OutputPath;
 };
@@ -45,7 +49,7 @@ private:
     // 산출물이 소스(.hlsl) 및 인클루드 헤더(.hlsli)보다 최신인지 검사합니다.
     static bool IsUpToDate(const std::filesystem::path& hlslPath, const std::filesystem::path& outPath);
     // 컴파일된 바이너리 파일을 읽어 바이트코드 버퍼를 채웁니다.
-    static bool ReadCompiledFile(const std::filesystem::path& path, std::vector<uint8>& outBytecode, std::string& outErrorMessage);
+    static bool ReadCompiledFile(const std::filesystem::path& path, std::vector<std::uint8_t>& outBytecode, std::string& outErrorMessage);
 };
 
 END

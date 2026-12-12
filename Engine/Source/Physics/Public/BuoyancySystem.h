@@ -19,7 +19,7 @@ namespace Engine
         EResult Initialize(void* arg = nullptr);
         void Free() override;
 
-        void OnFixedUpdate(entt::registry& globalRegistry, const vector<Scene*>& activeScenes, f32 dt) override;
+        void OnFixedUpdate(entt::registry& globalRegistry, const std::vector<Scene*>& activeScenes, f32 dt) override;
         uint8 GetExecutionPhases() const override { return static_cast<uint8>(ESystemPhase::All); }
 
         // 월드 행렬(회전·스케일 포함)에 놓인 폰툰 8점의 부력·항력을 한 몸에 합산해 body.AccumulatedForce/Torque에 더한다.

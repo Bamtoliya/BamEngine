@@ -1,6 +1,7 @@
 ﻿#pragma once
 
 #include "Renderer.h"
+#include "RenderQueueOrder.h"
 //RHI
 #include "RHI.h"
 #if !defined(__EMSCRIPTEN__)
@@ -136,19 +137,6 @@ namespace
 			treeSpace ? *treeSpace : FoliageTreeSpace{} };
 		return rhi.BindConstantBuffer(&data, static_cast<uint32>(sizeof(data)), 1);
 	}
-
-	// 반투명 패스: 카메라에서 먼 물체부터 그린다. 거리가 같으면 제출 순서를 유지해 깜빡임을 막는다.
-	void SortStaticBackToFront(vector<StaticDrawCommand>& commands, const vec3& cameraPos)
-	{
-		const auto distanceSq = [&cameraPos](const StaticDrawCommand& command)
-			{
-				const vec3 center = command.worldBounds ? command.worldBounds->Center() : vec3(command.worldMatrix[3]);
-				const vec3 offset = center - cameraPos;
-				return glm::dot(offset, offset);
-			};
-
-		std::stable_sort(commands.begin(), commands.end(), [&distanceSq](const StaticDrawCommand& a, const StaticDrawCommand& b) { return distanceSq(a) > distanceSq(b); });
-	}
 }
 
 #pragma region Render Management	
@@ -190,577 +178,593 @@ EResult Renderer::Render(f32 dt)
 	m_ParticleCollisionViews = std::move(m_PendingParticleCollisionViews);
 	m_PendingParticleCollisionViews.clear();
 
-	auto& jobsPerPass = m_ViewportJobsPerPass;
-	for (auto& [passID, jobs] : jobsPerPass)
+	BuildViewportJobs();
+	static uint64 s_RenderGraphFrameCounter = 0;
+	DeferredProfilePasses::BeginRenderGraphFrame(++s_RenderGraphFrameCounter);
+
+	for (auto* pass : m_RenderPassManager->GetAllRenderPasses())
+	{
+		if (!pass->IsEnabled())
+		{
+			ClearDisabledPass(pass);
+			continue;
+		}
+
+		const auto it = m_ViewportJobsPerPass.find(pass->GetID());
+		const bool hasJobs = it != m_ViewportJobsPerPass.end() && !it->second.empty();
+		if (!ShouldExecutePass(*pass, hasJobs))
+			continue;
+
+		// 카메라가 없는 커스텀 명령과 델리게이트도 한 번 실행한다.
+		static const std::vector<ViewportJob> defaultJobs{ ViewportJob{} };
+		const EResult result = RenderPassJobs(dt, pass, hasJobs ? it->second : defaultJobs);
+		if (result != EResult::Success)
+			return result;
+	}
+	return EResult::Success;
+}
+
+void Renderer::BuildViewportJobs()
+{
+	for (auto& [passID, jobs] : m_ViewportJobsPerPass)
 		jobs.clear();
 
 	for (const auto& viewportInfo : m_ViewportCameras)
 	{
 		if (!viewportInfo.renderPass) continue;
-		jobsPerPass[viewportInfo.renderPass->GetID()].push_back({ viewportInfo.cameraBuffer, viewportInfo.hasCamera,
+		m_ViewportJobsPerPass[viewportInfo.renderPass->GetID()].push_back({ viewportInfo.cameraBuffer, viewportInfo.hasCamera,
 			viewportInfo.lodCamera, viewportInfo.hasLODCamera });
 	}
+}
 
-	static uint64 s_RenderGraphFrameCounter = 0;
-	DeferredProfilePasses::BeginRenderGraphFrame(++s_RenderGraphFrameCounter);
+void Renderer::ClearDisabledPass(RenderPass* pass)
+{
+	const bool shadow = pass->GetPassType() == ERenderPassType::Shadow;
+	if (pass->GetLoadOperation() != ERenderPassLoadOperation::RPLO_Clear &&
+		pass->GetStencilLoadOperation() != ERenderPassLoadOperation::RPLO_Clear &&
+		(!shadow || pass->IsShadowTransmittance()))
+		return;
 
-	const vector<RenderPass*>& renderPasses = m_RenderPassManager->GetAllRenderPasses();
-
-	for (const auto& pass : renderPasses)
+	m_RHI->BeginRenderPass(pass);
+	if (shadow && !pass->GetDepthStencilName().empty())
 	{
-		// 1. 패스가 비활성화된 경우: 드로우콜은 모두 건너뛰되, 이전 프레임 잔상을 방지하기 위해 Clear만 수행
-		if (!pass->IsEnabled())
+		auto* target = RenderTargetManager::Get().GetRenderTarget(pass->GetDepthStencilName());
+		auto* depth = target ? target->GetTexture() : nullptr;
+		if (depth && depth->GetDimension() == ETextureDimension::TextureCube)
 		{
-			if (pass->GetLoadOperation() == ERenderPassLoadOperation::RPLO_Clear ||
-				pass->GetStencilLoadOperation() == ERenderPassLoadOperation::RPLO_Clear ||
-				(pass->GetPassType() == ERenderPassType::Shadow && !pass->IsShadowTransmittance()))
+			for (uint32 face = 0; face < 6; ++face)
 			{
-				m_RHI->BeginRenderPass(pass);
-				// Point Light 큐브맵 섀도우인 경우 6개 면을 모두 1.0(최대 깊이)으로 Clear
-				if (pass->GetPassType() == ERenderPassType::Shadow && !pass->GetDepthStencilName().empty())
-				{
-					if (auto* depthRT = RenderTargetManager::Get().GetRenderTarget(pass->GetDepthStencilName()))
-					{
-						if (depthRT->GetTexture() && depthRT->GetTexture()->GetDimension() == ETextureDimension::TextureCube)
-						{
-							for (uint32 face = 0; face < 6; ++face)
-							{
-								m_RHI->BindDepthSlice(depthRT->GetTexture(), face);
-								m_RHI->ClearDepthSlice(depthRT->GetTexture(), face, 1.0f, 0);
-							}
-						}
-					}
-				}
-				m_RHI->EndRenderPass();
+				m_RHI->BindDepthSlice(depth, face);
+				m_RHI->ClearDepthSlice(depth, face, 1.0f, 0);
 			}
-			continue;
 		}
+	}
+	m_RHI->EndRenderPass();
+}
 
-		const ERenderPassType passType = pass->GetPassType();
-		if (passType == ERenderPassType::Shadow && !LightManager::Get().HasShadowCastingLights())
-			continue;
-		// ── [핵심 최적화] 실제 수행할 작업이 전혀 없는 빈 패스(Empty Pass) 완전 스킵 ──
-		const RenderPassID pid = pass->GetID();
-		if (pass->GetRequireNonEmptyPassID() != INVALID_PASS_ID && !HasDrawCommands(pass->GetRequireNonEmptyPassID()))
-			continue;
+bool Renderer::ShouldExecutePass(const RenderPass& pass, bool hasJobs) const
+{
+	const auto type = pass.GetPassType();
+	if (type == ERenderPassType::Shadow && !LightManager::Get().HasShadowCastingLights())
+		return false;
 
-		auto delIt = m_RenderPassDelegates.find(pid);
-		const bool hasDelegate = (delIt != m_RenderPassDelegates.end() && delIt->second.IsBound());
-		const bool hasCommands =
-			HasDrawCommands(pid) ||
-			(m_CustomRenderQueues.find(pid) != m_CustomRenderQueues.end() && !m_CustomRenderQueues.at(pid).empty()) ||
-			hasDelegate;
+	// 선행 패스 조건은 드로우만 센다. 현재 패스의 실행 조건에는 커스텀 명령과 델리게이트도 포함한다.
+	const auto required = pass.GetRequireNonEmptyPassID();
+	if (required != INVALID_PASS_ID && !HasDrawCommands(required))
+		return false;
 
-		// 디스토션 오프셋 기록 패스는 제출된 드로우가 0건이면 클리어조차 건너뛰어 비용 0을 유지한다.
-		if (passType == ERenderPassType::Distortion && !hasCommands)
-			continue;
+	const auto id = pass.GetID();
+	const auto custom = m_CustomRenderQueues.find(id);
+	const auto delegate = m_RenderPassDelegates.find(id);
+	if (HasDrawCommands(id) || (custom != m_CustomRenderQueues.end() && !custom->second.empty()) ||
+		(delegate != m_RenderPassDelegates.end() && delegate->second.IsBound()))
+		return true;
 
-		auto jobsIt = jobsPerPass.find(pid);
-		const bool hasJobs = (jobsIt != jobsPerPass.end() && !jobsIt->second.empty());
-		const bool needsClear = (pass->GetLoadOperation() == ERenderPassLoadOperation::RPLO_Clear ||
-			pass->GetStencilLoadOperation() == ERenderPassLoadOperation::RPLO_Clear);
+	// 쉬는 뷰의 이전 화면은 보존한다. 빈 Distortion은 활성 뷰에서도 지우지 않는다.
+	return hasJobs && type != ERenderPassType::Distortion &&
+		(pass.GetLoadOperation() == ERenderPassLoadOperation::RPLO_Clear ||
+			pass.GetStencilLoadOperation() == ERenderPassLoadOperation::RPLO_Clear);
+}
 
-		// [수정] 드로우 커맨드가 없는 패스 스킵 판정:
-		// 1) 뷰포트 카메라(Job)도 없고 커맨드도 없음 -> 쓰로틀링(15 FPS) 등으로 쉰 뷰포트이므로 이전 RT 보존을 위해 완전 스킵!
-		// 2) 카메라는 등록되었으나(활성 뷰포트), 커맨드가 없고 클리어도 불필요한 패스(RPLO_Load 패스 등) -> 스킵!
-		// 3) 카메라는 등록되었으나 커맨드가 없고 RPLO_Clear인 패스(예: 빈 씬의 GeometryPass) -> 스킵하지 않고 진행하여 RT를 클리어! (이전 프레임 잔상 방지)
-		if (!hasCommands && (!hasJobs || !needsClear))
-			continue;
-
-		m_RHI->BeginPassMetrics(pass->GetName());
-
-		auto staticIt = m_StaticDrawCommands.find(pass->GetID());
-		if (staticIt != m_StaticDrawCommands.end() && staticIt->second.size() > 1 &&
-			pass->GetSortType() != ERenderSortType::BackToFront)
+void Renderer::SortPassCommands(const RenderPass& pass)
+{
+	const auto passType = pass.GetPassType();
+	const auto pid = pass.GetID();
+	auto staticIt = m_StaticDrawCommands.find(pid);
+	if (staticIt != m_StaticDrawCommands.end() && staticIt->second.size() > 1 &&
+		pass.GetSortType() != ERenderSortType::BackToFront)
+	{
+		auto& commands = staticIt->second;
+		if (passType == ERenderPassType::Shadow)
 		{
-			auto& commands = staticIt->second;
-			if (passType == ERenderPassType::Shadow)
-			{
-				std::sort(commands.begin(), commands.end(), [](const StaticDrawCommand& a, const StaticDrawCommand& b)
+			std::sort(commands.begin(), commands.end(), [](const StaticDrawCommand& a, const StaticDrawCommand& b)
+				{
+					if (a.material && b.material)
+					{
+						// 알파로 구멍을 내는 Masked·반투명 재질은 불투명 뒤에 묶는다.
+						const bool aMasked = (a.material->GetBlendMode() != EBlendMode::Opaque);
+						const bool bMasked = (b.material->GetBlendMode() != EBlendMode::Opaque);
+						if (aMasked != bMasked)
+							return aMasked < bMasked;
+						if (a.material->GetCullMode() != b.material->GetCullMode())
+							return a.material->GetCullMode() < b.material->GetCullMode();
+						if (a.material->GetFrontFace() != b.material->GetFrontFace())
+							return a.material->GetFrontFace() < b.material->GetFrontFace();
+						if (aMasked && a.material != b.material)
+							return std::less<MaterialInterface*>{}(a.material, b.material);
+					}
+					if (a.mesh != b.mesh)
+						return std::less<Mesh*>{}(a.mesh, b.mesh);
+					if (a.mirrored != b.mirrored)
+						return a.mirrored < b.mirrored;
+					return std::less<MaterialInterface*>{}(a.material, b.material);
+				});
+		}
+		else
+		{
+			std::sort(commands.begin(), commands.end(), [passType](const StaticDrawCommand& a, const StaticDrawCommand& b)
+				{
+					if (a.material != b.material)
 					{
 						if (a.material && b.material)
 						{
-							// 알파로 구멍을 내는 Masked·반투명 재질은 불투명 뒤에 묶는다.
-							const bool aMasked = (a.material->GetBlendMode() != EBlendMode::Opaque);
-							const bool bMasked = (b.material->GetBlendMode() != EBlendMode::Opaque);
-							if (aMasked != bMasked)
-								return aMasked < bMasked;
+							const Shader* aPS = a.material->GetPixelShader(passType);
+							const Shader* bPS = b.material->GetPixelShader(passType);
+							if (aPS != bPS) return std::less<const Shader*>{}(aPS, bPS);
+
+							const Shader* aVS = a.material->GetVertexShader(passType);
+							const Shader* bVS = b.material->GetVertexShader(passType);
+							if (aVS != bVS) return std::less<const Shader*>{}(aVS, bVS);
+
+							if (a.material->GetBlendMode() != b.material->GetBlendMode())
+								return a.material->GetBlendMode() < b.material->GetBlendMode();
 							if (a.material->GetCullMode() != b.material->GetCullMode())
 								return a.material->GetCullMode() < b.material->GetCullMode();
+							if (a.material->GetFillMode() != b.material->GetFillMode())
+								return a.material->GetFillMode() < b.material->GetFillMode();
+							if (a.material->GetDepthMode() != b.material->GetDepthMode())
+								return a.material->GetDepthMode() < b.material->GetDepthMode();
 							if (a.material->GetFrontFace() != b.material->GetFrontFace())
 								return a.material->GetFrontFace() < b.material->GetFrontFace();
-							if (aMasked && a.material != b.material)
-								return std::less<MaterialInterface*>{}(a.material, b.material);
 						}
-						if (a.mesh != b.mesh)
-							return std::less<Mesh*>{}(a.mesh, b.mesh);
-						if (a.mirrored != b.mirrored)
-							return a.mirrored < b.mirrored;
 						return std::less<MaterialInterface*>{}(a.material, b.material);
-					});
-			}
-			else
-			{
-				std::sort(commands.begin(), commands.end(), [passType](const StaticDrawCommand& a, const StaticDrawCommand& b)
-					{
-						if (a.material != b.material)
-						{
-							if (a.material && b.material)
-							{
-								const Shader* aPS = a.material->GetPixelShader(passType);
-								const Shader* bPS = b.material->GetPixelShader(passType);
-								if (aPS != bPS) return std::less<const Shader*>{}(aPS, bPS);
-
-								const Shader* aVS = a.material->GetVertexShader(passType);
-								const Shader* bVS = b.material->GetVertexShader(passType);
-								if (aVS != bVS) return std::less<const Shader*>{}(aVS, bVS);
-
-								if (a.material->GetBlendMode() != b.material->GetBlendMode())
-									return a.material->GetBlendMode() < b.material->GetBlendMode();
-								if (a.material->GetCullMode() != b.material->GetCullMode())
-									return a.material->GetCullMode() < b.material->GetCullMode();
-								if (a.material->GetFillMode() != b.material->GetFillMode())
-									return a.material->GetFillMode() < b.material->GetFillMode();
-								if (a.material->GetDepthMode() != b.material->GetDepthMode())
-									return a.material->GetDepthMode() < b.material->GetDepthMode();
-								if (a.material->GetFrontFace() != b.material->GetFrontFace())
-									return a.material->GetFrontFace() < b.material->GetFrontFace();
-							}
-							return std::less<MaterialInterface*>{}(a.material, b.material);
-						}
-						if (a.mesh != b.mesh)
-							return std::less<Mesh*>{}(a.mesh, b.mesh);
-						return a.mirrored < b.mirrored;
-					});
-			}
+					}
+					if (a.mesh != b.mesh)
+						return std::less<Mesh*>{}(a.mesh, b.mesh);
+					return a.mirrored < b.mirrored;
+				});
 		}
-		const auto spriteIt = m_SpriteDrawCommands.find(pid);
-		if (spriteIt != m_SpriteDrawCommands.end() && passType == ERenderPassType::Geometry &&
-			pass->GetSortType() == ERenderSortType::FrontToBack)
+	}
+	const auto spriteIt = m_SpriteDrawCommands.find(pid);
+	if (spriteIt != m_SpriteDrawCommands.end() && passType == ERenderPassType::Geometry &&
+		pass.GetSortType() == ERenderSortType::FrontToBack)
+		RenderQueueOrder::SortGeometrySprites(spriteIt->second);
+}
+
+EResult Renderer::RenderPassJobs(f32 dt, RenderPass* pass, const std::vector<ViewportJob>& jobs)
+{
+	const auto pid = pass->GetID();
+	const auto passType = pass->GetPassType();
+	m_RHI->BeginPassMetrics(pass->GetName());
+	SortPassCommands(*pass);
+
+	for (const auto& job : jobs)
+	{
+		if (pass->HasPrePassCopy() && m_RHI)
 		{
-			auto& commands = spriteIt->second;
-			const auto higherPriorityFirst = [](const SpriteDrawCommand& a, const SpriteDrawCommand& b)
-				{
-					if (a.sortingLayerID != b.sortingLayerID)
-						return a.sortingLayerID > b.sortingLayerID;
-					return a.orderInLayer > b.orderInLayer;
-				};
-
-			if (!std::is_sorted(commands.begin(), commands.end(), higherPriorityFirst))
-				std::stable_sort(commands.begin(), commands.end(), higherPriorityFirst);
+			auto& rtm = RenderTargetManager::Get();
+			auto* srcRT = rtm.GetRenderTarget(pass->GetPrePassCopySource());
+			auto* dstRT = rtm.GetRenderTarget(pass->GetPrePassCopyDest());
+			if (srcRT && dstRT && srcRT->GetTexture() && dstRT->GetTexture())
+			{
+				m_RHI->CopyTexture(srcRT->GetTexture(), dstRT->GetTexture());
+				BuildSceneColorMips(pass);
+			}
 		}
-		static const vector<ViewportJob> s_DefaultJobs = { ViewportJob{} };
-		const vector<ViewportJob>& jobs = hasJobs ? jobsIt->second : s_DefaultJobs;
 
-		for (const auto& job : jobs)
+		DeferredProfilePasses::ExecuteLatestPassPreBarriers(pass->GetID());
+
+		const EResult beginResult = m_RHI->BeginRenderPass(pass);
+		if (IsFailure(beginResult))
 		{
-			if (pass->HasPrePassCopy() && m_RHI)
-			{
-				auto& rtm = RenderTargetManager::Get();
-				auto* srcRT = rtm.GetRenderTarget(pass->GetPrePassCopySource());
-				auto* dstRT = rtm.GetRenderTarget(pass->GetPrePassCopyDest());
-				if (srcRT && dstRT && srcRT->GetTexture() && dstRT->GetTexture())
-				{
-					m_RHI->CopyTexture(srcRT->GetTexture(), dstRT->GetTexture());
-					BuildSceneColorMips(pass);
-				}
-			}
-
-			DeferredProfilePasses::ExecuteLatestPassPreBarriers(pass->GetID());
-
-			const EResult beginResult = m_RHI->BeginRenderPass(pass);
-			if (IsFailure(beginResult))
-			{
-				ENGINE_LOG_ERROR("BeginRenderPass failed. Pass ID: {}", pass->GetID());
-				return beginResult;
-			}
-
-			uint32 rtWidth = m_RHI->GetSwapChainWidth();
-			uint32 rtHeight = m_RHI->GetSwapChainHeight();
-			if (pass->GetRenderTargetCount() > 0)
-			{
-				RenderTarget* rt = RenderTargetManager::Get().GetRenderTarget(pass->GetRenderTargetName(0));
-				if (rt)
-				{
-					rtWidth = rt->GetWidth();
-					rtHeight = rt->GetHeight();
-				}
-			}
-			else if (!pass->GetDepthStencilName().empty())
-			{
-				RenderTarget* rt = RenderTargetManager::Get().GetRenderTarget(pass->GetDepthStencilName());
-				if (rt)
-				{
-					rtWidth = rt->GetWidth();
-					rtHeight = rt->GetHeight();
-				}
-			}
-
-			// ── Shadow Pass: Directional/Spot Atlas 또는 Point CubeMap ──
-			if (passType == ERenderPassType::Shadow)
-			{
-				for (const auto& [slot, buffer] : pass->GetAllPassConstants())
-				{
-					if (buffer.empty()) continue;
-
-					const EResult result = m_RHI->BindConstantBuffer(
-						buffer.data(), static_cast<uint32>(buffer.size()), slot);
-					if (IsFailure(result))
-					{
-						ENGINE_LOG_ERROR("Failed to bind pass constant buffer. Slot: {}, Pass ID: {}", slot, pass->GetID());
-						return result;
-					}
-				}
-
-				RenderTarget* depthRT = pass->GetDepthStencilName().empty() ? nullptr :
-					RenderTargetManager::Get().GetRenderTarget(pass->GetDepthStencilName());
-				const bool isCubeShadow = (depthRT && depthRT->GetTexture() &&
-					depthRT->GetTexture()->GetDimension() == ETextureDimension::TextureCube);
-
-				const auto meshIt = m_StaticDrawCommands.find(pid);
-				const auto skinnedIt = m_SkinnedDrawCommands.find(pid);
-				const bool hasStaticCasters = meshIt != m_StaticDrawCommands.end() && !meshIt->second.empty();
-				const bool hasSkinnedCasters = skinnedIt != m_SkinnedDrawCommands.end() && !skinnedIt->second.empty();
-				// 레이트레이싱하는 광원의 섀도맵에는 이번 프레임 TLAS에 들어가지 못한 캐스터만 그린다.
-				// BLAS 대기·실패나 TLAS 빌드 실패 시에는 해당 캐스터가 섀도맵에 남아 그림자가 사라지지 않는다.
-				// 같은 아틀라스라도 레이트레이싱하지 않는 광원은 전체 캐스터를 그대로 사용한다.
-				// 정적·스킨드 캐스터 모두 같은 기준으로 거른다(스킨드 메시는 Compute 스키닝 BLAS로 TLAS에 들어간다).
-				vector<StaticDrawCommand> rasterOnlyCasters;
-				vector<SkinnedDrawCommand> rasterOnlySkinnedCasters;
-				const bool hasCasters = hasStaticCasters || hasSkinnedCasters;
-				const bool filterCascades = hasCasters && !isCubeShadow && pass->SkipsRaytracedShadowCasters();
-				const bool filterSpot = hasCasters && !isCubeShadow && pass->SkipsRaytracedSpotCasters();
-				const bool filterPoint = hasCasters && isCubeShadow && pass->SkipsRaytracedShadowCasters();
-				if (filterCascades || filterSpot || filterPoint)
-				{
-					const Scene* casterScene = nullptr;
-					RenderPassID casterView = INVALID_PASS_ID;
-					const RaytracedCasterSet* tracedCasters = nullptr;
-					const auto isRasterOnly = [&](const Scene* scene, RenderPassID viewID, uint32 entityIndex)
-						{
-							if (!scene) return true;
-							if (scene != casterScene || viewID != casterView)
-							{
-								casterScene = scene;
-								casterView = viewID;
-								tracedCasters = RaytracingSceneManager::IsCreated() ?
-									RaytracingSceneManager::Get().GetTopLevelCasters(casterScene, casterView) : nullptr;
-							}
-							return !tracedCasters || !tracedCasters->Contains(entityIndex);
-						};
-					if (hasStaticCasters)
-					{
-						std::copy_if(meshIt->second.begin(), meshIt->second.end(), std::back_inserter(rasterOnlyCasters),
-							[&](const StaticDrawCommand& command)
-							{ return isRasterOnly(command.raytracedScene, command.raytracedViewID, command.raytracedEntityIndex); });
-					}
-					if (hasSkinnedCasters)
-					{
-						std::copy_if(skinnedIt->second.begin(), skinnedIt->second.end(), std::back_inserter(rasterOnlySkinnedCasters),
-							[&](const SkinnedDrawCommand& command)
-							{ return isRasterOnly(command.raytracedScene, command.raytracedViewID, command.raytracedEntityIndex); });
-					}
-				}
-				bool rasterOnly = false;
-				const auto setShadowEnvironment = [&](CameraBuffer& camera)
-				{
-					camera.time = static_cast<f32>(TimeManager::Get().GetTotalTime());
-					camera.foliageWind = job.hasViewCamera ? job.viewCamera.foliageWind : FoliageWindData{};
-				};
-				const auto renderShadowCasters = [&](const CameraBuffer& lightCamera) -> EResult
-				{
-					const vector<StaticDrawCommand>* staticCasters = hasStaticCasters ? &meshIt->second : nullptr;
-					vector<SkinnedDrawCommand>* skinnedCasters = hasSkinnedCasters ? &skinnedIt->second : nullptr;
-					if (rasterOnly)
-					{
-						staticCasters = &rasterOnlyCasters;
-						skinnedCasters = &rasterOnlySkinnedCasters;
-					}
-					if (staticCasters && !staticCasters->empty())
-					{
-						const Frustum frustum = FrustumCuller::ExtractFrustum(lightCamera.viewProjMatrix);
-						const EResult result = RenderMeshes(*staticCasters, pass, &frustum);
-						if (IsFailure(result)) return result;
-					}
-					if (skinnedCasters && !skinnedCasters->empty())
-						return RenderSkinnedMeshes(dt, *skinnedCasters, pass->GetSortType(), pass);
-					return EResult::Success;
-				};
-
-				if (hasStaticCasters || hasSkinnedCasters)
-				{
-					if (isCubeShadow)
-					{
-						// ── Point Light: 6면 큐브맵 개별 슬라이스 순회 렌더링 ──
-						if (LightManager::Get().HasPointShadow())
-						{
-							rasterOnly = filterPoint;
-							for (uint32 face = 0; face < 6; ++face)
-							{
-								if (IsFailure(m_RHI->BindDepthSlice(depthRT->GetTexture(), face)) ||
-									IsFailure(m_RHI->ClearDepthSlice(depthRT->GetTexture(), face, 1.0f, 0)) ||
-									IsFailure(m_RHI->SetViewport(0, 0, rtWidth, rtHeight)))
-								{
-									ENGINE_LOG_ERROR("Failed to prepare point shadow face. Face: {}", face);
-									return EResult::Fail;
-								}
-
-								CameraBuffer faceCam = LightManager::Get().GetPointShadowCameraBuffer(face);
-								setShadowEnvironment(faceCam);
-								if (IsFailure(m_RHI->BindConstantBuffer(&faceCam, sizeof(CameraBuffer), 0)))
-								{
-									ENGINE_LOG_ERROR("Failed to bind point shadow face camera buffer. Face: {}", face);
-									return EResult::Fail;
-								}
-
-								const EResult result = renderShadowCasters(faceCam);
-								if (IsFailure(result))
-								{
-									ENGINE_LOG_ERROR("Point shadow mesh rendering failed for face: {}", face);
-									return result;
-								}
-							}
-						}
-					}
-					else
-					{
-						const uint32 halfW = rtWidth / 2;
-						const uint32 halfH = rtHeight / 2;
-
-						// 1) Directional Light CSM (사분면 0, 1, 2). 캐스케이드는 이 패스를 등록한 뷰의 카메라를 덮는다.
-						DirectionalShadowCascades cascades;
-						const bool hasCascades = LightManager::Get().BuildDirectionalCascades(job.hasViewCamera ? &job.viewCamera : nullptr, cascades);
-						for (uint32 c = 0; hasCascades && c < MAX_SHADOW_CASCADES; ++c)
-						{
-							CameraBuffer cascadeCam = cascades.Cameras[c];
-							setShadowEnvironment(cascadeCam);
-							if (IsFailure(m_RHI->BindConstantBuffer(&cascadeCam, sizeof(CameraBuffer), 0)))
-							{
-								ENGINE_LOG_ERROR("Failed to bind shadow cascade camera buffer. Cascade: {}", c);
-								return EResult::Fail;
-							}
-
-							const int32 vpX = static_cast<int32>((c % 2) * halfW);
-							const int32 vpY = static_cast<int32>((c / 2) * halfH);
-							const EResult viewportResult = m_RHI->SetViewport(vpX, vpY, halfW, halfH);
-							if (IsFailure(viewportResult))
-							{
-								ENGINE_LOG_ERROR("Failed to set shadow cascade viewport. Cascade: {}", c);
-								return viewportResult;
-							}
-
-							rasterOnly = filterCascades;
-							const EResult result = renderShadowCasters(cascadeCam);
-							if (IsFailure(result))
-							{
-								ENGINE_LOG_ERROR("Shadow mesh rendering failed for cascade: {}", c);
-								return result;
-							}
-						}
-
-						// 2) Spot Light Shadow (우하단 사분면: halfW, halfH)
-						if (LightManager::Get().HasSpotShadow())
-						{
-							CameraBuffer spotCam = LightManager::Get().GetSpotShadowCameraBuffer();
-							setShadowEnvironment(spotCam);
-
-							const EResult cameraResult = m_RHI->BindConstantBuffer(&spotCam, sizeof(CameraBuffer), 0);
-							if (IsFailure(cameraResult))
-							{
-								ENGINE_LOG_ERROR("Failed to bind spot shadow camera buffer.");
-								return cameraResult;
-							}
-
-							const EResult viewportResult = m_RHI->SetViewport(
-								static_cast<int32>(halfW), static_cast<int32>(halfH), halfW, halfH);
-							if (IsFailure(viewportResult))
-							{
-								ENGINE_LOG_ERROR("Failed to set spot shadow viewport.");
-								return viewportResult;
-							}
-
-							rasterOnly = filterSpot;
-							const EResult result = renderShadowCasters(spotCam);
-							if (IsFailure(result))
-							{
-								ENGINE_LOG_ERROR("Spot shadow mesh rendering failed.");
-								return result;
-							}
-						}
-					}
-				}
-			}
-			else
-			{
-				CameraBuffer cameraBuffer = {};
-
-				if (passType == ERenderPassType::UI)
-				{
-					cameraBuffer.viewMatrix = glm::identity<mat4>();
-					cameraBuffer.projMatrix = glm::ortho(0.0f, static_cast<f32>(rtWidth), static_cast<f32>(rtHeight), 0.0f, -1.0f, 1.0f);
-					cameraBuffer.viewProjMatrix = cameraBuffer.projMatrix * cameraBuffer.viewMatrix;
-					cameraBuffer.cameraPosition = vec3(0.f);
-				}
-				else if (job.hasCamera)
-				{
-					cameraBuffer = job.cameraBuffer;
-				}
-				else
-				{
-					cameraBuffer.viewMatrix = glm::identity<mat4>();
-					cameraBuffer.projMatrix = glm::identity<mat4>();
-					cameraBuffer.viewProjMatrix = glm::identity<mat4>();
-					cameraBuffer.cameraPosition = vec3(0.f);
-				}
-
-				cameraBuffer.time = static_cast<f32>(TimeManager::Get().GetTotalTime());
-				const auto bindPassState = [this, pass, cameraBuffer, rtWidth, rtHeight]() -> EResult
-				{
-					if (IsFailure(m_RHI->BindConstantBuffer(&cameraBuffer, sizeof(CameraBuffer), 0)))
-						return EResult::Fail;
-					for (const auto& [slot, buffer] : pass->GetAllPassConstants())
-					{
-						if (!buffer.empty() && IsFailure(m_RHI->BindConstantBuffer(buffer.data(), static_cast<uint32>(buffer.size()), slot)))
-							return EResult::Fail;
-					}
-					RHISampler* sampler = SamplerManager::Get().GetDefaultSampler();
-					for (const auto& [slot, rtName] : pass->GetAllPassTextures())
-					{
-						if (rtName.empty()) continue;
-						auto* target = RenderTargetManager::Get().GetRenderTarget(rtName);
-						if (target && target->GetTexture())
-							m_RHI->BindTextureSampler(target->GetTexture(), sampler, slot);
-					}
-					for (const auto& [slot, texture] : pass->GetPassSampledTextures())
-						if (IsFailure(m_RHI->BindTextureSampler(texture.get(), sampler, slot)))
-							return EResult::Fail;
-					return m_RHI->SetViewport(0, 0, rtWidth, rtHeight);
-				};
-				const EResult bindResult = bindPassState();
-				if (IsFailure(bindResult))
-				{
-					ENGINE_LOG_ERROR("Failed to bind camera or pass resources. Pass ID: {}", pass->GetID());
-					return bindResult;
-				}
-
-				// Reopening a transparent pass for scene-color recopy must restore the same inputs.
-				m_PassStateRebind = nullptr;
-				if (passType == ERenderPassType::ForwardTransparent && pass->HasPrePassCopy())
-					m_PassStateRebind = bindPassState;
-
-				auto meshIt = m_StaticDrawCommands.find(pass->GetID());
-				if (meshIt != m_StaticDrawCommands.end())
-				{
-					if (pass->GetSortType() == ERenderSortType::BackToFront && job.hasCamera)
-						SortStaticBackToFront(meshIt->second, cameraBuffer.cameraPosition);
-
-					Frustum frustum{};
-					const Frustum* activeFrustum = nullptr;
-
-					if (passType == ERenderPassType::Geometry && job.hasCamera)
-					{
-						frustum = FrustumCuller::ExtractFrustum(cameraBuffer.viewProjMatrix);
-						activeFrustum = &frustum;
-					}
-
-					const bool gpuDriven = m_GpuDrivenGeometryEnabled && activeFrustum;
-					const auto gpuDrivenStart = std::chrono::steady_clock::now();
-					const EResult result = gpuDriven
-							? RenderMeshesGpuDriven(meshIt->second, pass, *activeFrustum)
-							: RenderMeshes(meshIt->second, pass, activeFrustum);
-					if (gpuDriven)
-						m_GpuDrivenGeometry.RecordTotalCpuMs(std::chrono::duration<f32, std::milli>(std::chrono::steady_clock::now() - gpuDrivenStart).count());
-					if (IsFailure(result))
-					{
-						ENGINE_LOG_ERROR("ECS mesh rendering failed. Pass ID: {}", pass->GetID());
-						return result;
-					}
-				}
-
-				const auto foliage = m_FoliageDrawCommands.find(pass->GetID());
-				if (passType == ERenderPassType::Geometry && foliage != m_FoliageDrawCommands.end() && !foliage->second.empty())
-				{
-					const EResult foliageResult = RenderFoliageBatches(foliage->second, pass, cameraBuffer);
-					if (IsFailure(foliageResult)) return foliageResult;
-				}
-
-				m_PassStateRebind = nullptr;
-
-				auto skinnedIt = m_SkinnedDrawCommands.find(pass->GetID());
-				if (skinnedIt != m_SkinnedDrawCommands.end())
-				{
-					const EResult result = RenderSkinnedMeshes(dt, skinnedIt->second, pass->GetSortType(), pass);
-					if (IsFailure(result))
-					{
-						ENGINE_LOG_ERROR("ECS skinned mesh rendering failed. Pass ID: {}", pass->GetID());
-						return result;
-					}
-				}
-
-				auto spriteIt = m_SpriteDrawCommands.find(pass->GetID());
-				if (spriteIt != m_SpriteDrawCommands.end())
-				{
-					const EResult result = RenderSprite(dt, spriteIt->second, pass->GetSortType(), pass);
-					if (IsFailure(result))
-					{
-						ENGINE_LOG_ERROR("ECS sprite rendering failed. Pass ID: {}", pass->GetID());
-						return result;
-					}
-				}
-
-				if (const auto gpuIt = m_GpuParticleDrawCommands.find(pass->GetID()); gpuIt != m_GpuParticleDrawCommands.end())
-				{
-					// 카메라가 있으면 이미터 경계로 프러스텀 밖 그리기를 건너뛴다(그림자 패스는 RenderGpuParticles가 이미 제외한다).
-					const Frustum particleFrustum = FrustumCuller::ExtractFrustum(cameraBuffer.viewProjMatrix);
-					const EResult result = RenderGpuParticles(gpuIt->second, pass, job.hasCamera ? &particleFrustum : nullptr);
-					if (IsFailure(result))
-					{
-						ENGINE_LOG_ERROR("GPU particle rendering failed. Pass ID: {}", pass->GetID());
-						return result;
-					}
-				}
-
-				if (const auto dynIt = m_DynamicGeometryDrawCommands.find(pass->GetID()); dynIt != m_DynamicGeometryDrawCommands.end())
-				{
-					const EResult result = RenderDynamicGeometry(dynIt->second, pass);
-					if (IsFailure(result))
-					{
-						ENGINE_LOG_ERROR("Dynamic geometry rendering failed. Pass ID: {}", pass->GetID());
-						return result;
-					}
-				}
-
-				if (const auto images = m_UIImageDrawCommands.find(pass->GetID()); images != m_UIImageDrawCommands.end())
-				{
-					const EResult result = RenderUIImages(images->second, pass, rtWidth, rtHeight);
-					if (IsFailure(result))
-					{
-						ENGINE_LOG_ERROR("ECS UI image rendering failed. Pass ID: {}", pass->GetID());
-						return result;
-					}
-				}
-			}
-			
-			auto customIt = m_CustomRenderQueues.find(pass->GetID());
-			if (customIt != m_CustomRenderQueues.end())
-			{
-				for (const auto& command : customIt->second)
-				{
-					const EResult result = command(dt, pass);
-					if (IsFailure(result))
-						return result;
-				}
-			}
-
-			if (IsFailure(m_RHI->EndRenderPass()))
-				return EResult::Fail;
-			if (passType == ERenderPassType::Geometry) 
-				PickingManager::Get().MarkPickingPass(pass->GetID());
+			ENGINE_LOG_ERROR("BeginRenderPass failed. Pass ID: {}", pass->GetID());
+			return beginResult;
 		}
-		GetRenderPassDelegate(pass->GetID()).Broadcast(dt);
-		m_RHI->EndPassMetrics();
+
+		uint32 rtWidth = m_RHI->GetSwapChainWidth();
+		uint32 rtHeight = m_RHI->GetSwapChainHeight();
+		if (pass->GetRenderTargetCount() > 0)
+		{
+			RenderTarget* rt = RenderTargetManager::Get().GetRenderTarget(pass->GetRenderTargetName(0));
+			if (rt)
+			{
+				rtWidth = rt->GetWidth();
+				rtHeight = rt->GetHeight();
+			}
+		}
+		else if (!pass->GetDepthStencilName().empty())
+		{
+			RenderTarget* rt = RenderTargetManager::Get().GetRenderTarget(pass->GetDepthStencilName());
+			if (rt)
+			{
+				rtWidth = rt->GetWidth();
+				rtHeight = rt->GetHeight();
+			}
+		}
+
+		const auto drawResult = passType == ERenderPassType::Shadow
+			? RenderShadowJob(dt, pass, pid, job, rtWidth, rtHeight)
+			: RenderColorJob(dt, pass, passType, job, rtWidth, rtHeight);
+		if (drawResult != EResult::Success)
+			return drawResult;
+
+		auto customIt = m_CustomRenderQueues.find(pass->GetID());
+		if (customIt != m_CustomRenderQueues.end())
+		{
+			for (const auto& command : customIt->second)
+			{
+				const EResult result = command(dt, pass);
+				if (IsFailure(result))
+					return result;
+			}
+		}
+
+		if (IsFailure(m_RHI->EndRenderPass()))
+			return EResult::Fail;
+		if (passType == ERenderPassType::Geometry)
+			PickingManager::Get().MarkPickingPass(pass->GetID());
+	}
+	GetRenderPassDelegate(pass->GetID()).Broadcast(dt);
+	m_RHI->EndPassMetrics();
+	return EResult::Success;
+}
+
+EResult Renderer::RenderShadowJob(f32 dt, RenderPass* pass, RenderPassID pid, const ViewportJob& job,
+	uint32 rtWidth, uint32 rtHeight)
+{
+	for (const auto& [slot, buffer] : pass->GetAllPassConstants())
+	{
+		if (buffer.empty()) continue;
+
+		const EResult result = m_RHI->BindConstantBuffer(
+			buffer.data(), static_cast<uint32>(buffer.size()), slot);
+		if (IsFailure(result))
+		{
+			ENGINE_LOG_ERROR("Failed to bind pass constant buffer. Slot: {}, Pass ID: {}", slot, pass->GetID());
+			return result;
+		}
 	}
 
+	RenderTarget* depthRT = pass->GetDepthStencilName().empty() ? nullptr :
+		RenderTargetManager::Get().GetRenderTarget(pass->GetDepthStencilName());
+	const bool isCubeShadow = (depthRT && depthRT->GetTexture() &&
+		depthRT->GetTexture()->GetDimension() == ETextureDimension::TextureCube);
+
+	const auto meshIt = m_StaticDrawCommands.find(pid);
+	const auto skinnedIt = m_SkinnedDrawCommands.find(pid);
+	const bool hasStaticCasters = meshIt != m_StaticDrawCommands.end() && !meshIt->second.empty();
+	const bool hasSkinnedCasters = skinnedIt != m_SkinnedDrawCommands.end() && !skinnedIt->second.empty();
+	// 레이트레이싱하는 광원의 섀도맵에는 이번 프레임 TLAS에 들어가지 못한 캐스터만 그린다.
+	// BLAS 대기·실패나 TLAS 빌드 실패 시에는 해당 캐스터가 섀도맵에 남아 그림자가 사라지지 않는다.
+	// 같은 아틀라스라도 레이트레이싱하지 않는 광원은 전체 캐스터를 그대로 사용한다.
+	// 정적·스킨드 캐스터 모두 같은 기준으로 거른다(스킨드 메시는 Compute 스키닝 BLAS로 TLAS에 들어간다).
+	vector<StaticDrawCommand> rasterOnlyCasters;
+	vector<SkinnedDrawCommand> rasterOnlySkinnedCasters;
+	const bool hasCasters = hasStaticCasters || hasSkinnedCasters;
+	const bool filterCascades = hasCasters && !isCubeShadow && pass->SkipsRaytracedShadowCasters();
+	const bool filterSpot = hasCasters && !isCubeShadow && pass->SkipsRaytracedSpotCasters();
+	const bool filterPoint = hasCasters && isCubeShadow && pass->SkipsRaytracedShadowCasters();
+	if (filterCascades || filterSpot || filterPoint)
+	{
+		const Scene* casterScene = nullptr;
+		RenderPassID casterView = INVALID_PASS_ID;
+		const RaytracedCasterSet* tracedCasters = nullptr;
+		const auto isRasterOnly = [&](const Scene* scene, RenderPassID viewID, uint32 entityIndex)
+			{
+				if (!scene) return true;
+				if (scene != casterScene || viewID != casterView)
+				{
+					casterScene = scene;
+					casterView = viewID;
+					tracedCasters = RaytracingSceneManager::IsCreated() ?
+						RaytracingSceneManager::Get().GetTopLevelCasters(casterScene, casterView) : nullptr;
+				}
+				return !tracedCasters || !tracedCasters->Contains(entityIndex);
+			};
+		if (hasStaticCasters)
+		{
+			std::copy_if(meshIt->second.begin(), meshIt->second.end(), std::back_inserter(rasterOnlyCasters),
+				[&](const StaticDrawCommand& command)
+				{ return isRasterOnly(command.raytracedScene, command.raytracedViewID, command.raytracedEntityIndex); });
+		}
+		if (hasSkinnedCasters)
+		{
+			std::copy_if(skinnedIt->second.begin(), skinnedIt->second.end(), std::back_inserter(rasterOnlySkinnedCasters),
+				[&](const SkinnedDrawCommand& command)
+				{ return isRasterOnly(command.raytracedScene, command.raytracedViewID, command.raytracedEntityIndex); });
+		}
+	}
+	bool rasterOnly = false;
+	const auto setShadowEnvironment = [&](CameraBuffer& camera)
+	{
+		camera.time = static_cast<f32>(TimeManager::Get().GetTotalTime());
+		camera.foliageWind = job.hasViewCamera ? job.viewCamera.foliageWind : FoliageWindData{};
+	};
+	const auto renderShadowCasters = [&](const CameraBuffer& lightCamera) -> EResult
+	{
+		const vector<StaticDrawCommand>* staticCasters = hasStaticCasters ? &meshIt->second : nullptr;
+		vector<SkinnedDrawCommand>* skinnedCasters = hasSkinnedCasters ? &skinnedIt->second : nullptr;
+		if (rasterOnly)
+		{
+			staticCasters = &rasterOnlyCasters;
+			skinnedCasters = &rasterOnlySkinnedCasters;
+		}
+		if (staticCasters && !staticCasters->empty())
+		{
+			const Frustum frustum = FrustumCuller::ExtractFrustum(lightCamera.viewProjMatrix);
+			const EResult result = RenderMeshes(*staticCasters, pass, &frustum);
+			if (IsFailure(result)) return result;
+		}
+		if (skinnedCasters && !skinnedCasters->empty())
+			return RenderSkinnedMeshes(dt, *skinnedCasters, pass->GetSortType(), pass);
+		return EResult::Success;
+	};
+
+	if (hasStaticCasters || hasSkinnedCasters)
+	{
+		if (isCubeShadow)
+		{
+			// ── Point Light: 6면 큐브맵 개별 슬라이스 순회 렌더링 ──
+			if (LightManager::Get().HasPointShadow())
+			{
+				rasterOnly = filterPoint;
+				for (uint32 face = 0; face < 6; ++face)
+				{
+					if (IsFailure(m_RHI->BindDepthSlice(depthRT->GetTexture(), face)) ||
+						IsFailure(m_RHI->ClearDepthSlice(depthRT->GetTexture(), face, 1.0f, 0)) ||
+						IsFailure(m_RHI->SetViewport(0, 0, rtWidth, rtHeight)))
+					{
+						ENGINE_LOG_ERROR("Failed to prepare point shadow face. Face: {}", face);
+						return EResult::Fail;
+					}
+
+					CameraBuffer faceCam = LightManager::Get().GetPointShadowCameraBuffer(face);
+					setShadowEnvironment(faceCam);
+					if (IsFailure(m_RHI->BindConstantBuffer(&faceCam, sizeof(CameraBuffer), 0)))
+					{
+						ENGINE_LOG_ERROR("Failed to bind point shadow face camera buffer. Face: {}", face);
+						return EResult::Fail;
+					}
+
+					const EResult result = renderShadowCasters(faceCam);
+					if (IsFailure(result))
+					{
+						ENGINE_LOG_ERROR("Point shadow mesh rendering failed for face: {}", face);
+						return result;
+					}
+				}
+			}
+		}
+		else
+		{
+			const uint32 halfW = rtWidth / 2;
+			const uint32 halfH = rtHeight / 2;
+
+			// 1) Directional Light CSM (사분면 0, 1, 2). 캐스케이드는 이 패스를 등록한 뷰의 카메라를 덮는다.
+			DirectionalShadowCascades cascades;
+			const bool hasCascades = LightManager::Get().BuildDirectionalCascades(job.hasViewCamera ? &job.viewCamera : nullptr, cascades);
+			for (uint32 c = 0; hasCascades && c < MAX_SHADOW_CASCADES; ++c)
+			{
+				CameraBuffer cascadeCam = cascades.Cameras[c];
+				setShadowEnvironment(cascadeCam);
+				if (IsFailure(m_RHI->BindConstantBuffer(&cascadeCam, sizeof(CameraBuffer), 0)))
+				{
+					ENGINE_LOG_ERROR("Failed to bind shadow cascade camera buffer. Cascade: {}", c);
+					return EResult::Fail;
+				}
+
+				const int32 vpX = static_cast<int32>((c % 2) * halfW);
+				const int32 vpY = static_cast<int32>((c / 2) * halfH);
+				const EResult viewportResult = m_RHI->SetViewport(vpX, vpY, halfW, halfH);
+				if (IsFailure(viewportResult))
+				{
+					ENGINE_LOG_ERROR("Failed to set shadow cascade viewport. Cascade: {}", c);
+					return viewportResult;
+				}
+
+				rasterOnly = filterCascades;
+				const EResult result = renderShadowCasters(cascadeCam);
+				if (IsFailure(result))
+				{
+					ENGINE_LOG_ERROR("Shadow mesh rendering failed for cascade: {}", c);
+					return result;
+				}
+			}
+
+			// 2) Spot Light Shadow (우하단 사분면: halfW, halfH)
+			if (LightManager::Get().HasSpotShadow())
+			{
+				CameraBuffer spotCam = LightManager::Get().GetSpotShadowCameraBuffer();
+				setShadowEnvironment(spotCam);
+
+				const EResult cameraResult = m_RHI->BindConstantBuffer(&spotCam, sizeof(CameraBuffer), 0);
+				if (IsFailure(cameraResult))
+				{
+					ENGINE_LOG_ERROR("Failed to bind spot shadow camera buffer.");
+					return cameraResult;
+				}
+
+				const EResult viewportResult = m_RHI->SetViewport(
+					static_cast<int32>(halfW), static_cast<int32>(halfH), halfW, halfH);
+				if (IsFailure(viewportResult))
+				{
+					ENGINE_LOG_ERROR("Failed to set spot shadow viewport.");
+					return viewportResult;
+				}
+
+				rasterOnly = filterSpot;
+				const EResult result = renderShadowCasters(spotCam);
+				if (IsFailure(result))
+				{
+					ENGINE_LOG_ERROR("Spot shadow mesh rendering failed.");
+					return result;
+				}
+			}
+		}
+	}
+	return EResult::Success;
+}
+
+EResult Renderer::RenderColorJob(f32 dt, RenderPass* pass, ERenderPassType passType, const ViewportJob& job,
+	uint32 rtWidth, uint32 rtHeight)
+{
+	CameraBuffer cameraBuffer = {};
+
+	if (passType == ERenderPassType::UI)
+	{
+		cameraBuffer.viewMatrix = glm::identity<mat4>();
+		cameraBuffer.projMatrix = glm::ortho(0.0f, static_cast<f32>(rtWidth), static_cast<f32>(rtHeight), 0.0f, -1.0f, 1.0f);
+		cameraBuffer.viewProjMatrix = cameraBuffer.projMatrix * cameraBuffer.viewMatrix;
+		cameraBuffer.cameraPosition = vec3(0.f);
+	}
+	else if (job.hasCamera)
+	{
+		cameraBuffer = job.cameraBuffer;
+	}
+	else
+	{
+		cameraBuffer.viewMatrix = glm::identity<mat4>();
+		cameraBuffer.projMatrix = glm::identity<mat4>();
+		cameraBuffer.viewProjMatrix = glm::identity<mat4>();
+		cameraBuffer.cameraPosition = vec3(0.f);
+	}
+
+	cameraBuffer.time = static_cast<f32>(TimeManager::Get().GetTotalTime());
+	const auto bindPassState = [this, pass, cameraBuffer, rtWidth, rtHeight]() -> EResult
+	{
+		if (IsFailure(m_RHI->BindConstantBuffer(&cameraBuffer, sizeof(CameraBuffer), 0)))
+			return EResult::Fail;
+		for (const auto& [slot, buffer] : pass->GetAllPassConstants())
+		{
+			if (!buffer.empty() && IsFailure(m_RHI->BindConstantBuffer(buffer.data(), static_cast<uint32>(buffer.size()), slot)))
+				return EResult::Fail;
+		}
+		RHISampler* sampler = SamplerManager::Get().GetDefaultSampler();
+		for (const auto& [slot, rtName] : pass->GetAllPassTextures())
+		{
+			if (rtName.empty()) continue;
+			auto* target = RenderTargetManager::Get().GetRenderTarget(rtName);
+			if (target && target->GetTexture())
+				m_RHI->BindTextureSampler(target->GetTexture(), sampler, slot);
+		}
+		for (const auto& [slot, texture] : pass->GetPassSampledTextures())
+			if (IsFailure(m_RHI->BindTextureSampler(texture.get(), sampler, slot)))
+				return EResult::Fail;
+		return m_RHI->SetViewport(0, 0, rtWidth, rtHeight);
+	};
+	const EResult bindResult = bindPassState();
+	if (IsFailure(bindResult))
+	{
+		ENGINE_LOG_ERROR("Failed to bind camera or pass resources. Pass ID: {}", pass->GetID());
+		return bindResult;
+	}
+
+	// Reopening a transparent pass for scene-color recopy must restore the same inputs.
+	m_PassStateRebind = nullptr;
+	if (passType == ERenderPassType::ForwardTransparent && pass->HasPrePassCopy())
+		m_PassStateRebind = bindPassState;
+
+	auto meshIt = m_StaticDrawCommands.find(pass->GetID());
+	if (meshIt != m_StaticDrawCommands.end())
+	{
+		if (pass->GetSortType() == ERenderSortType::BackToFront && job.hasCamera)
+			RenderQueueOrder::SortStaticBackToFront(meshIt->second, cameraBuffer.cameraPosition);
+
+		Frustum frustum{};
+		const Frustum* activeFrustum = nullptr;
+
+		if (passType == ERenderPassType::Geometry && job.hasCamera)
+		{
+			frustum = FrustumCuller::ExtractFrustum(cameraBuffer.viewProjMatrix);
+			activeFrustum = &frustum;
+		}
+
+		const bool gpuDriven = m_GpuDrivenGeometryEnabled && activeFrustum;
+		const auto gpuDrivenStart = std::chrono::steady_clock::now();
+		const EResult result = gpuDriven
+				? RenderMeshesGpuDriven(meshIt->second, pass, *activeFrustum)
+				: RenderMeshes(meshIt->second, pass, activeFrustum);
+		if (gpuDriven)
+			m_GpuDrivenGeometry.RecordTotalCpuMs(std::chrono::duration<f32, std::milli>(std::chrono::steady_clock::now() - gpuDrivenStart).count());
+		if (IsFailure(result))
+		{
+			ENGINE_LOG_ERROR("ECS mesh rendering failed. Pass ID: {}", pass->GetID());
+			return result;
+		}
+	}
+
+	const auto foliage = m_FoliageDrawCommands.find(pass->GetID());
+	if (passType == ERenderPassType::Geometry && foliage != m_FoliageDrawCommands.end() && !foliage->second.empty())
+	{
+		const EResult foliageResult = RenderFoliageBatches(foliage->second, pass, cameraBuffer);
+		if (IsFailure(foliageResult)) return foliageResult;
+	}
+
+	m_PassStateRebind = nullptr;
+
+	auto skinnedIt = m_SkinnedDrawCommands.find(pass->GetID());
+	if (skinnedIt != m_SkinnedDrawCommands.end())
+	{
+		const EResult result = RenderSkinnedMeshes(dt, skinnedIt->second, pass->GetSortType(), pass);
+		if (IsFailure(result))
+		{
+			ENGINE_LOG_ERROR("ECS skinned mesh rendering failed. Pass ID: {}", pass->GetID());
+			return result;
+		}
+	}
+
+	auto spriteIt = m_SpriteDrawCommands.find(pass->GetID());
+	if (spriteIt != m_SpriteDrawCommands.end())
+	{
+		const EResult result = RenderSprite(dt, spriteIt->second, pass->GetSortType(), pass);
+		if (IsFailure(result))
+		{
+			ENGINE_LOG_ERROR("ECS sprite rendering failed. Pass ID: {}", pass->GetID());
+			return result;
+		}
+	}
+
+	if (const auto gpuIt = m_GpuParticleDrawCommands.find(pass->GetID()); gpuIt != m_GpuParticleDrawCommands.end())
+	{
+		// 카메라가 있으면 이미터 경계로 프러스텀 밖 그리기를 건너뛴다(그림자 패스는 RenderGpuParticles가 이미 제외한다).
+		const Frustum particleFrustum = FrustumCuller::ExtractFrustum(cameraBuffer.viewProjMatrix);
+		const EResult result = RenderGpuParticles(gpuIt->second, pass, job.hasCamera ? &particleFrustum : nullptr);
+		if (IsFailure(result))
+		{
+			ENGINE_LOG_ERROR("GPU particle rendering failed. Pass ID: {}", pass->GetID());
+			return result;
+		}
+	}
+
+	if (const auto dynIt = m_DynamicGeometryDrawCommands.find(pass->GetID()); dynIt != m_DynamicGeometryDrawCommands.end())
+	{
+		const EResult result = RenderDynamicGeometry(dynIt->second, pass);
+		if (IsFailure(result))
+		{
+			ENGINE_LOG_ERROR("Dynamic geometry rendering failed. Pass ID: {}", pass->GetID());
+			return result;
+		}
+	}
+
+	if (const auto images = m_UIImageDrawCommands.find(pass->GetID()); images != m_UIImageDrawCommands.end())
+	{
+		const EResult result = RenderUIImages(images->second, pass, rtWidth, rtHeight);
+		if (IsFailure(result))
+		{
+			ENGINE_LOG_ERROR("ECS UI image rendering failed. Pass ID: {}", pass->GetID());
+			return result;
+		}
+	}
 	return EResult::Success;
 }
 

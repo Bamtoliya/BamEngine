@@ -7,7 +7,9 @@
 #include "ResourceBundleFileGuard.h"
 #include "ResourceBundleReferenceArchive.h"
 #include "AssetIdResolver.h"
-#include "Runtime.h"
+#include "PakArchive.h"
+#include "PlatformPath.h"
+#include "Unicode.h"
 
 #include <array>
 #include <filesystem>
@@ -197,10 +199,13 @@ namespace archive_resource
             if (auto* resolver = Engine::GetAssetIdResolver())
             {
                 Engine::AssetId hintId;
-                const bool hintHasId = (!reference.AssetPath.empty() && resolver->FindId(reference.AssetPath, hintId)) ||
-                    (!reference.AssetKey.empty() && resolver->FindId(reference.AssetKey, hintId));
-                if (hintHasId && hintId == reference.Id)
-                    return ResolveResourceHandle(manager, reference.AssetKey, reference.AssetPath);
+                const std::wstring* hint = nullptr;
+                if (!reference.AssetPath.empty() && resolver->FindId(reference.AssetPath, hintId))
+                    hint = &reference.AssetPath;
+                else if (!reference.AssetKey.empty() && resolver->FindId(reference.AssetKey, hintId))
+                    hint = &reference.AssetKey;
+                if (hint && hintId == reference.Id)
+                    return ResolveResourceHandle(manager, *hint, *hint);
 
                 std::wstring uri;
                 const auto lookup = resolver->FindPath(reference.Id, uri);

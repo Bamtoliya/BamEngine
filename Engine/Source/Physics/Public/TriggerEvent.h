@@ -1,8 +1,9 @@
 ﻿#pragma once
-#include <entt/entt.hpp>
+#include <cstdint>
+#include <entt/entity/entity.hpp>
 namespace Engine
 {
-	enum class ETriggerEventType : uint8_t
+	enum class ETriggerEventType : std::uint8_t
 	{
 		Enter,
 		Stay,

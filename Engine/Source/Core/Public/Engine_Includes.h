@@ -146,6 +146,11 @@ using Microsoft::WRL::ComPtr;
 #pragma endregion
 using namespace Engine;
 
+// Legacy unqualified names used by Engine and Editor implementations. Keep std::byte out of global lookup.
+namespace filesystem = std::filesystem;
+using std::array, std::atomic, std::deque, std::error_code, std::function, std::map, std::numeric_limits;
+using std::pair, std::set, std::shared_lock, std::span, std::unique_lock, std::unordered_map, std::variant, std::vector;
+
 #if BAM_EDITOR && !defined(__EMSCRIPTEN__)
 #include "imgui.h"
 #endif

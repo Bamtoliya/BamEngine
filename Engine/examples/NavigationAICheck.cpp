@@ -16,6 +16,7 @@
 #include <memory>
 #include <cmath>
 #include <filesystem>
+#include <vector>
 
 namespace
 {

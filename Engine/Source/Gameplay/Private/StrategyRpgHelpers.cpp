@@ -164,7 +164,7 @@ namespace Engine
 	// InventoryContainer
 	// ═══════════════════════════════════════════════════════════════════════════
 
-	InventoryContainer::InventoryContainer(size_t fixedSlotCount) noexcept
+	InventoryContainer::InventoryContainer(std::size_t fixedSlotCount) noexcept
 		: m_IsFixedSize(fixedSlotCount > 0)
 	{
 		if (m_IsFixedSize)

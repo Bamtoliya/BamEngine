@@ -3,8 +3,10 @@
 #include "Logger.h"
 #include "Config.h"
 #include "PlatformPath.h"
+#include "Unicode.h"
 #include "Renderer.h"
 #include "ResourceManager.h"
+#include "PakArchive.h"
 #include "Shader.h"
 
 #include <glaze/glaze.hpp>

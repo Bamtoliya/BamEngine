@@ -6,10 +6,14 @@
 #include <cstdint>
 #include <span>
 #include <string>
+#include <string_view>
 #include <utility>
+#include <vector>
 
 namespace Engine
 {
+    class Entity;
+
     struct InGameSettingsMenuDesc
     {
         std::string name = "InGameSettingsMenu";
@@ -31,7 +35,7 @@ namespace Engine
 
         void OnInitialize() override;
         void OnFree() override;
-        void OnUpdate(entt::registry& registry, const vector<Scene*>& activeScenes, f32 dt) override;
+        void OnUpdate(entt::registry& registry, const std::vector<Scene*>& activeScenes, f32 dt) override;
 
         static void SyncFromManager(Scene& scene, entt::entity menuEntity);
         static void SyncAllFromManager(Scene& scene);

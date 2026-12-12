@@ -4,6 +4,7 @@
 #include "RenderTypes.h"
 #include "ShaderReflection.h"
 #include "RHIFrameMetrics.h"
+#include <chrono>
 
 struct RHIDesc
 {

@@ -1,8 +1,9 @@
 #pragma once
 
-#include "Engine_Includes.h"
 #include "Animation.h"
 #include "Skeleton.h"
+#include <unordered_map>
+#include <vector>
 
 BEGIN(Engine)
 
@@ -15,9 +16,9 @@ enum class ERetargetTranslation
 struct RetargetOptions
 {
 	// 대상 본 이름 -> 원본 본 이름. 정규화(소문자, 접두사 제거) 후 비교하며 이름 비교보다 우선한다.
-	unordered_map<wstring, wstring> explicitMap;
+	std::unordered_map<wstring, wstring> explicitMap;
 	// 비교 전에 이름 앞에서 제거할 접두사(예: L"mixamorig:"). 대소문자 무시.
-	vector<wstring> stripPrefixes;
+	std::vector<wstring> stripPrefixes;
 	ERetargetTranslation translation = ERetargetTranslation::ScaleByBoneLength;
 };
 
@@ -26,7 +27,7 @@ struct RetargetResult
 	// Animation::Create(&desc)에 그대로 넘길 수 있다. Key/Path는 호출자가 채운다.
 	AnimationCreateDesc desc;
 	// 원본 클립에서 대응 트랙을 찾지 못해 바인드 포즈로 남는 대상 본 이름.
-	vector<wstring> unmatchedBones;
+	std::vector<wstring> unmatchedBones;
 };
 
 // 원본 클립을 대상 스켈레톤의 본 이름으로 다시 쓴 클립 데이터를 만든다. 평가기는 이름으로 트랙을 찾으므로

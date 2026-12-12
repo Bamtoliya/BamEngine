@@ -13,6 +13,12 @@
 #include "WorldComponents.h"
 #include "ReflectionRegistry.h"
 #include <archive/JsonArchive.h>
+#include <algorithm>
+#include <cmath>
+#include <initializer_list>
+#include <string>
+#include <string_view>
+#include <vector>
 #include <iostream>
 #include <limits>
 #include <memory>

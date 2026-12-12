@@ -1,4 +1,5 @@
 #include "NativeScriptSystem.h"
+#include "Scene.h"
 #include "ComponentEnable.h"
 #include "FlagComponent.h"
 #include "Logger.h"

@@ -1,4 +1,5 @@
 ﻿#include "LightSystem.h"
+#include "Scene.h"
 #include "ComponentEnable.h"
 #include "LightComponent.h"
 #include "LightSourceSize.h"

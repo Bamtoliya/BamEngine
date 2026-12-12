@@ -1,6 +1,7 @@
 #pragma once
 
 #include "PostProcessPipeline.h"
+#include <entt/entity/entity.hpp>
 
 BEGIN(Engine)
 

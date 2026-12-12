@@ -3,6 +3,7 @@
 #include "ComponentAnnotations.h"
 #include "TriggerEvent.h"
 #include <functional>
+#include <utility>
 
 namespace Engine
 {

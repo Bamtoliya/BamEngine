@@ -1,6 +1,11 @@
 ﻿#include "ModuleManager.h"
 #include "Logger.h"
 #include "Functions.h"
+#include "Unicode.h"
+#include <vector>
+#if defined(_WIN32)
+#include <Windows.h>
+#endif
 
 IMPLEMENT_SINGLETON(ModuleManager)
 

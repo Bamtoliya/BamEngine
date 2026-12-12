@@ -2,6 +2,7 @@
 
 #include "DirectX12RHI.h"
 #include "RHITexture.h"
+#include <wrl/client.h>
 
 struct DirectX12TextureDesc : public RHITextureDesc
 {
@@ -62,7 +63,7 @@ public:
 		m_Texture = static_cast<ID3D12Resource*>(nativeHandle);
 	}
 private:
-	ComPtr<ID3D12Resource> m_Texture = { nullptr };
+	Microsoft::WRL::ComPtr<ID3D12Resource> m_Texture = { nullptr };
 	bool m_IsOwned = { true };
 
 	D3D12_RESOURCE_STATES m_CurrentState = D3D12_RESOURCE_STATE_COMMON;

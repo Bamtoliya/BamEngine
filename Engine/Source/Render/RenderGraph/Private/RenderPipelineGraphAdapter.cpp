@@ -44,8 +44,7 @@ namespace Engine
 
         outGraph.Reset();
 
-        const std::uint32_t width = (profile.InternalWidth > 0) ? profile.InternalWidth : viewportWidth;
-        const std::uint32_t height = (profile.InternalHeight > 0) ? profile.InternalHeight : viewportHeight;
+        const auto [width, height] = profile.ResolveSceneSize(viewportWidth, viewportHeight);
 
         std::unordered_map<std::string, RGTextureHandle> slots;
 

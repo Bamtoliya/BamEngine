@@ -1,8 +1,10 @@
 ﻿#pragma once
 
-#include "Engine_Includes.h"
+#include "Engine_API.h"
+#include <entt/entity/entity.hpp>
 
-BEGIN(Engine)
+namespace Engine
+{
 class Scene;
 
 class ENGINE_API ScriptableEntity
@@ -29,4 +31,4 @@ private:
     Scene* m_Scene = nullptr;
     bool m_Destroyed = false;
 };
-END
+}

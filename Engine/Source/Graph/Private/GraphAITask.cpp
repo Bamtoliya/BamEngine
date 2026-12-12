@@ -6,6 +6,8 @@
 #include "GraphBindingComponent.h"
 #include "GraphSystem.h"
 #include "Scene.h"
+#include <string>
+#include <utility>
 
 BEGIN(Engine)
 

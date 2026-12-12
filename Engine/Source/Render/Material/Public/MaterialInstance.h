@@ -2,10 +2,11 @@
 
 #include "MaterialInterface.h"
 #include "Material.h"
+#include <vector>
 
 struct MaterialInstanceDesc : public ResourceCreateDesc
 {
-	ResourceHandle<Material> BaseMaterialHandle;
+	Engine::ResourceHandle<Engine::Material> BaseMaterialHandle;
 };
 
 BEGIN(Engine)
@@ -47,8 +48,8 @@ public:
 #pragma region Bind
 	virtual void BuildMaterialConstants(MaterialConstants& outConstants) const override;
 	virtual f32 GetAlphaCutoff() const override;
-	virtual void BuildConstantBufferBlob(vector<uint8>& outBlob) const override;
-	virtual const vector<uint8>& GetOrBuildConstantBufferBlob(uint32 liveTextureFlagMask) const override;
+	virtual void BuildConstantBufferBlob(std::vector<uint8>& outBlob) const override;
+	virtual const std::vector<uint8>& GetOrBuildConstantBufferBlob(uint32 liveTextureFlagMask) const override;
 	virtual EResult Bind(uint32 slot) override;
 #pragma endregion
 
@@ -105,7 +106,7 @@ public:
 
 #pragma region Dependencies
 public:
-	bool CollectResourceDependencies(vector<Handle>& out) const override
+	bool CollectResourceDependencies(std::vector<Handle>& out) const override
 	{
 		MaterialInterface::CollectResourceDependencies(out);
 

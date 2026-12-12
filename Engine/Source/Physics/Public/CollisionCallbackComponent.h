@@ -1,13 +1,16 @@
 #pragma once
 
-#include "Engine_Includes.h"
 #include "ComponentAnnotations.h"
+#include "Engine_API.h"
+#include "Macro.h"
+#include "Types.h"
+#include <entt/entity/entity.hpp>
 #include <functional>
 #include <utility>
 
 BEGIN(Engine)
 
-enum class ECollisionEventType : uint8_t
+enum class ECollisionEventType : uint8
 {
     Enter,
     Stay,

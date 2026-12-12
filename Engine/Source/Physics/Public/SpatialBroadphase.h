@@ -1,12 +1,13 @@
 #pragma once
 
-#include "Engine_Includes.h"
-#include "Types.h"
-#include "Collision.h"
+#include "BoundingBox.h"
+#include "Rect.h"
+#include <entt/entity/entity.hpp>
 #include <vector>
 #include <unordered_map>
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 BEGIN(Engine)
 
@@ -45,7 +46,7 @@ public:
 
 	void Insert(ID id, const BoundingBox& aabb)
 	{
-		const size_t entryIdx = m_Entries.size();
+		const sizet entryIdx = m_Entries.size();
 		m_Entries.push_back({ id, aabb });
 
 		const int32 minX = static_cast<int32>(std::floor(aabb.min.x * m_InvCellSize));
@@ -66,7 +67,7 @@ public:
 			{
 				for (int32 x = minX; x <= minX + spanX; ++x)
 				{
-					const uint64_t key = HashCell(x, y, z);
+					const uint64 key = HashCell(x, y, z);
 					m_Grid[key].push_back(entryIdx);
 				}
 			}
@@ -79,14 +80,14 @@ public:
 		outPairs.clear();
 		for (const auto& [cellKey, indices] : m_Grid)
 		{
-			const size_t count = indices.size();
-			for (size_t i = 0; i < count; ++i)
+			const sizet count = indices.size();
+			for (sizet i = 0; i < count; ++i)
 			{
-				const size_t idxA = indices[i];
+				const sizet idxA = indices[i];
 				const auto& entryA = m_Entries[idxA];
-				for (size_t j = i + 1; j < count; ++j)
+				for (sizet j = i + 1; j < count; ++j)
 				{
-					const size_t idxB = indices[j];
+					const sizet idxB = indices[j];
 					const auto& entryB = m_Entries[idxB];
 					if (entryA.id == entryB.id) continue;
 
@@ -129,11 +130,11 @@ public:
 			{
 				for (int32 x = minX; x <= minX + spanX; ++x)
 				{
-					const uint64_t key = HashCell(x, y, z);
+					const uint64 key = HashCell(x, y, z);
 					auto it = m_Grid.find(key);
 					if (it == m_Grid.end()) continue;
 
-					for (size_t idx : it->second)
+					for (sizet idx : it->second)
 					{
 						const auto& entry = m_Entries[idx];
 						if (queryBox.max.x >= entry.aabb.min.x && queryBox.min.x <= entry.aabb.max.x &&
@@ -158,11 +159,11 @@ public:
 		const int32 cy = static_cast<int32>(std::floor(point.y * m_InvCellSize));
 		const int32 cz = static_cast<int32>(std::floor(point.z * m_InvCellSize));
 
-		const uint64_t key = HashCell(cx, cy, cz);
+		const uint64 key = HashCell(cx, cy, cz);
 		auto it = m_Grid.find(key);
 		if (it == m_Grid.end()) return;
 
-		for (size_t idx : it->second)
+		for (sizet idx : it->second)
 		{
 			const auto& entry = m_Entries[idx];
 			if (point.x >= entry.aabb.min.x && point.x <= entry.aabb.max.x &&
@@ -177,21 +178,21 @@ public:
 		outResults.erase(std::unique(outResults.begin(), outResults.end()), outResults.end());
 	}
 
-	size_t GetEntryCount() const { return m_Entries.size(); }
-	size_t GetActiveCellCount() const { return m_Grid.size(); }
+	sizet GetEntryCount() const { return m_Entries.size(); }
+	sizet GetActiveCellCount() const { return m_Grid.size(); }
 
 private:
-	static uint64_t HashCell(int32 x, int32 y, int32 z)
+	static uint64 HashCell(int32 x, int32 y, int32 z)
 	{
-		const uint64_t ux = static_cast<uint64_t>(static_cast<uint32>(x));
-		const uint64_t uy = static_cast<uint64_t>(static_cast<uint32>(y));
-		const uint64_t uz = static_cast<uint64_t>(static_cast<uint32>(z));
+		const uint64 ux = static_cast<uint64>(static_cast<uint32>(x));
+		const uint64 uy = static_cast<uint64>(static_cast<uint32>(y));
+		const uint64 uz = static_cast<uint64>(static_cast<uint32>(z));
 		return (ux * 73856093ULL) ^ (uy * 19349663ULL) ^ (uz * 83492791ULL);
 	}
 
 	f32 m_CellSize = 2.0f;
 	f32 m_InvCellSize = 0.5f;
-	std::unordered_map<uint64_t, std::vector<size_t>> m_Grid;
+	std::unordered_map<uint64, std::vector<sizet>> m_Grid;
 	std::vector<Entry> m_Entries;
 };
 
@@ -236,7 +237,7 @@ public:
 
 	void Insert(ID id, const vec2& min, const vec2& max)
 	{
-		const size_t entryIdx = m_Entries.size();
+		const sizet entryIdx = m_Entries.size();
 		m_Entries.push_back({ id, { min, max } });
 
 		const int32 minX = static_cast<int32>(std::floor(min.x * m_InvCellSize));
@@ -251,7 +252,7 @@ public:
 		{
 			for (int32 x = minX; x <= minX + spanX; ++x)
 			{
-				const uint64_t key = HashCell(x, y);
+				const uint64 key = HashCell(x, y);
 				m_Grid[key].push_back(entryIdx);
 			}
 		}
@@ -267,14 +268,14 @@ public:
 		outPairs.clear();
 		for (const auto& [cellKey, indices] : m_Grid)
 		{
-			const size_t count = indices.size();
-			for (size_t i = 0; i < count; ++i)
+			const sizet count = indices.size();
+			for (sizet i = 0; i < count; ++i)
 			{
-				const size_t idxA = indices[i];
+				const sizet idxA = indices[i];
 				const auto& entryA = m_Entries[idxA];
-				for (size_t j = i + 1; j < count; ++j)
+				for (sizet j = i + 1; j < count; ++j)
 				{
-					const size_t idxB = indices[j];
+					const sizet idxB = indices[j];
 					const auto& entryB = m_Entries[idxB];
 					if (entryA.id == entryB.id) continue;
 
@@ -309,11 +310,11 @@ public:
 		{
 			for (int32 x = minX; x <= minX + spanX; ++x)
 			{
-				const uint64_t key = HashCell(x, y);
+				const uint64 key = HashCell(x, y);
 				auto it = m_Grid.find(key);
 				if (it == m_Grid.end()) continue;
 
-				for (size_t idx : it->second)
+				for (sizet idx : it->second)
 				{
 					const auto& entry = m_Entries[idx];
 					if (max.x >= entry.aabb.min.x && min.x <= entry.aabb.max.x &&
@@ -335,11 +336,11 @@ public:
 		const int32 cx = static_cast<int32>(std::floor(point.x * m_InvCellSize));
 		const int32 cy = static_cast<int32>(std::floor(point.y * m_InvCellSize));
 
-		const uint64_t key = HashCell(cx, cy);
+		const uint64 key = HashCell(cx, cy);
 		auto it = m_Grid.find(key);
 		if (it == m_Grid.end()) return;
 
-		for (size_t idx : it->second)
+		for (sizet idx : it->second)
 		{
 			const auto& entry = m_Entries[idx];
 			if (point.x >= entry.aabb.min.x && point.x <= entry.aabb.max.x &&
@@ -353,20 +354,20 @@ public:
 		outResults.erase(std::unique(outResults.begin(), outResults.end()), outResults.end());
 	}
 
-	size_t GetEntryCount() const { return m_Entries.size(); }
-	size_t GetActiveCellCount() const { return m_Grid.size(); }
+	sizet GetEntryCount() const { return m_Entries.size(); }
+	sizet GetActiveCellCount() const { return m_Grid.size(); }
 
 private:
-	static uint64_t HashCell(int32 x, int32 y)
+	static uint64 HashCell(int32 x, int32 y)
 	{
-		const uint64_t ux = static_cast<uint64_t>(static_cast<uint32>(x));
-		const uint64_t uy = static_cast<uint64_t>(static_cast<uint32>(y));
+		const uint64 ux = static_cast<uint64>(static_cast<uint32>(x));
+		const uint64 uy = static_cast<uint64>(static_cast<uint32>(y));
 		return (ux * 73856093ULL) ^ (uy * 19349663ULL);
 	}
 
 	f32 m_CellSize = 2.0f;
 	f32 m_InvCellSize = 0.5f;
-	std::unordered_map<uint64_t, std::vector<size_t>> m_Grid;
+	std::unordered_map<uint64, std::vector<sizet>> m_Grid;
 	std::vector<Entry> m_Entries;
 };
 

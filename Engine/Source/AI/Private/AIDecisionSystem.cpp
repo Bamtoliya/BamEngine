@@ -129,7 +129,7 @@ void AIDecisionSystem::Free()
 	ISystem::Free();
 }
 
-void AIDecisionSystem::OnUpdate(entt::registry& registry, const vector<Scene*>& activeScenes, f32 dt)
+void AIDecisionSystem::OnUpdate(entt::registry& registry, const std::vector<Scene*>& activeScenes, f32 dt)
 {
 	if (SystemManager::IsCreated() &&
 		(SystemManager::Get().GetUpdatePhaseMask() & static_cast<uint8>(ESystemPhase::Gameplay)) == 0)

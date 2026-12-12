@@ -1,7 +1,9 @@
 ﻿#pragma once
 
-#include "Engine_Includes.h"
-#include "Base.h"
+#include "Engine_API.h"
+#include "Macro.h"
+#include "Types.h"
+#include <SDL3/SDL_scancode.h>
 
 BEGIN(Engine)
 enum class EKeyCode : uint32

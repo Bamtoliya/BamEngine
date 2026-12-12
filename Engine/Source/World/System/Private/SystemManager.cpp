@@ -17,10 +17,7 @@ EResult SystemManager::Initialize(void* arg)
 
 void SystemManager::Free()
 {
-	for (ISystem* system : m_Systems)
-	{
-		Safe_Release(system);
-	}
+	ClearSystems();
 }
 
 void SystemManager::FixedUpdate(entt::registry& registry, const vector<Scene*>& activeScenes, f32 dt)

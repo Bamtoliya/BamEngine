@@ -1,17 +1,12 @@
 ﻿#pragma once
 
 #include "Base.h"
-#include "Scene.h"
+#include "SystemPhase.h"
+#include <entt/entity/registry.hpp>
+#include <vector>
 
 BEGIN(Engine)
-
-// 시스템이 관여하는 실행 페이즈 (비트마스크)
-enum class ESystemPhase : uint8
-{
-	Gameplay = 1 << 0,  // 물리(Physics), 게임스크립트(Graph) 등 게임 규칙 및 상태 변형 로직
-	Presentation = 1 << 1,  // 파티클(Particle), 애니메이션(Animation) 등 시각적 표현 및 연출
-	All = Gameplay | Presentation
-};
+class Scene;
 
 class ENGINE_API ISystem : public Base
 {
@@ -21,12 +16,12 @@ public:
 	virtual void OnAwake() {}
 	virtual void OnInitialize() {}
 
-	virtual void OnUpdate(entt::registry& registry, const vector<Scene*>& activeScenes, f32 dt) {}
-	virtual void OnFixedUpdate(entt::registry& registry, const vector<Scene*>& activeScenes, f32 dt) {}
-	virtual void OnPostFixedUpdate(entt::registry& registry, const vector<Scene*>& activeScenes, f32 dt) {}
-	virtual void OnLateUpdate(entt::registry& registry, const vector<Scene*>& activeScenes, f32 dt) {}
+	virtual void OnUpdate(entt::registry& registry, const std::vector<Scene*>& activeScenes, f32 dt) {}
+	virtual void OnFixedUpdate(entt::registry& registry, const std::vector<Scene*>& activeScenes, f32 dt) {}
+	virtual void OnPostFixedUpdate(entt::registry& registry, const std::vector<Scene*>& activeScenes, f32 dt) {}
+	virtual void OnLateUpdate(entt::registry& registry, const std::vector<Scene*>& activeScenes, f32 dt) {}
 
-	virtual void OnSubmit(entt::registry& registry, const vector<Scene*>& activeScenes, f32 dt) {}
+	virtual void OnSubmit(entt::registry& registry, const std::vector<Scene*>& activeScenes, f32 dt) {}
 
 	virtual void OnDestroy() {}
 	virtual void OnFree() {}

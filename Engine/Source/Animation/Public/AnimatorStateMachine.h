@@ -1,19 +1,23 @@
 ﻿#pragma once
 
-#include "Engine_Includes.h"
 #include "ResourceHandle.h"
 #include "Animation.h"
 #include "Skeleton.h"
 #include "BlendTree1D.h"
 #include "BlendTree2D.h"
 #include "ReflectionMacro.h"
-#include <array>
-#include <filesystem>
-#include <string>
-#include <vector>
-#include <unordered_map>
-#include <memory>
 #include "AnimationEvaluator.h"
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <filesystem>
+#include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <unordered_map>
+#include <utility>
+#include <vector>
 
 BEGIN(Engine)
 

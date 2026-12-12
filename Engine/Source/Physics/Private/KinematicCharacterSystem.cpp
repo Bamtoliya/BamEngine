@@ -79,7 +79,7 @@ void KinematicCharacterSystem::Free()
 {
 }
 
-void KinematicCharacterSystem::OnUpdate(entt::registry& registry, const vector<Scene*>& activeScenes, f32 dt)
+void KinematicCharacterSystem::OnUpdate(entt::registry& registry, const std::vector<Scene*>& activeScenes, f32 dt)
 {
     (void)registry;
     if (!std::isfinite(dt) || dt <= 0.0f) return;
@@ -899,7 +899,7 @@ void KinematicCharacterSystem::UpdateCharacter(Scene& scene, entt::entity entity
     }
 }
 
-void KinematicCharacterSystem::OnFixedUpdate(entt::registry& registry, const vector<Scene*>& activeScenes, f32 dt)
+void KinematicCharacterSystem::OnFixedUpdate(entt::registry& registry, const std::vector<Scene*>& activeScenes, f32 dt)
 {
     (void)registry;
     (void)activeScenes;

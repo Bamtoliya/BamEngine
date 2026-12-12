@@ -9,6 +9,10 @@
 #include "WorldTransformComponent.h"
 #include "TilemapComponent.h"
 #include "ResourceManager.h"
+#include <cmath>
+#include <iostream>
+#include <memory>
+#include <vector>
 
 namespace
 {
@@ -471,7 +475,7 @@ namespace
         std::vector<ETriggerEventType> Received;
         uint32 StepCount = 0;
 
-        void OnPostFixedUpdate(entt::registry&, const vector<Scene*>& activeScenes, f32) override
+        void OnPostFixedUpdate(entt::registry&, const std::vector<Scene*>& activeScenes, f32) override
         {
             auto* physics = SystemManager::Get().GetSystem<PhysicsSystem>();
             if (!physics || !physics->IsActive())

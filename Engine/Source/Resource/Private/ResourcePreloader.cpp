@@ -2,6 +2,7 @@
 #include "Mesh.h"
 #include "PlatformPath.h"
 #include "ResourceManager.h"
+#include "PakArchive.h"
 #include "ResourceHandleArchiveAdapter.h"
 #include "ResourceStreamer.h"
 #include "ResourceUpload.h"

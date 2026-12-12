@@ -1,6 +1,7 @@
 ﻿#pragma once
 
 #include "DirectX12Types.h"
+#include <wrl/client.h>
 #include <queue>
 #include <mutex>
 
@@ -19,7 +20,7 @@ public:
     uint32 GetAllocatedCount() const { return m_CurrentIndex - static_cast<uint32>(m_FreeIndices.size()); }
 
 private:
-	ComPtr<ID3D12DescriptorHeap> m_Heap = { nullptr };
+	Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> m_Heap = { nullptr };
     D3D12_DESCRIPTOR_HEAP_TYPE m_Type;
     uint32 m_DescriptorSize = 0;
     uint32 m_MaxCount = 0;

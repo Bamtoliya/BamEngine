@@ -1,5 +1,6 @@
 #include "RagdollSystem.h"
 
+#include <algorithm>
 #include <cmath>
 #include <iostream>
 #include <string_view>

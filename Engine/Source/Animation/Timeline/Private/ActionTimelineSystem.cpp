@@ -13,6 +13,7 @@
 #include "HierarchyComponent.h"
 #include "HitboxComponent.h"
 #include "ResourceManager.h"
+#include "ResourceHandle.h"
 #include "AudioManager.h"
 #include "AudioClip.h"
 #include "Scene.h"
@@ -1087,8 +1088,8 @@ void ActionTimelineSystem::PrepareSceneResources(const Scene& scene)
 	for (auto [entity, timeline] : world.view<const ActionTimelineComponent>().each())
 	{
 		if (!IsComponentEnabled<ActionTimelineComponent>(world, entity) || timeline.timelinePath.empty()) continue;
-		const auto handle = prepare(timeline.timelinePath);
-		const auto* asset = ResourceHandle<ActionTimelineAsset>(handle).Get();
+		const ResourceHandle<ActionTimelineAsset> timelineHandle(prepare(timeline.timelinePath));
+		const auto* asset = timelineHandle.Get();
 		if (!asset) continue;
 
 		if (!asset->GetClipName().empty() && !asset->GetModelPath().empty())
@@ -1114,7 +1115,7 @@ void ActionTimelineSystem::PrepareSceneResources(const Scene& scene)
 	}
 }
 
-void ActionTimelineSystem::OnUpdate(entt::registry& registry, const vector<Scene*>& activeScenes, f32 dt)
+void ActionTimelineSystem::OnUpdate(entt::registry& registry, const std::vector<Scene*>& activeScenes, f32 dt)
 {
 	(void)registry;
 	if (!std::isfinite(dt) || dt <= 0.0f) return;
@@ -1327,8 +1328,9 @@ void ActionTimelineSystem::OnUpdate(entt::registry& registry, const vector<Scene
 						// (2) 소리 노티파이 (Audio FX)
 						if (notify.Type == EAnimNotifyType::Sound && !notify.SoundPath.empty())
 						{
-							auto audioHandle = LoadTimelineResource(notify.SoundPath, TimelineResourceLoadStage::Playback);
-							if (auto* clip = dynamic_cast<AudioClip*>(ResourceManager::Get().GetResource(audioHandle)))
+							const ResourceHandle<AudioClip> clipHandle(
+								LoadTimelineResource(notify.SoundPath, TimelineResourceLoadStage::Playback));
+							if (auto* clip = clipHandle.Get())
 							{
 								if (auto* snd = clip->GetFMODSound())
 								{
@@ -1391,14 +1393,15 @@ void ActionTimelineSystem::OnUpdate(entt::registry& registry, const vector<Scene
 						// (4) [신설] 복합 VFX 노티파이 (SpawnCompositeVFX)
 						if (notify.Type == EAnimNotifyType::SpawnCompositeVFX && !notify.VFXPath.empty())
 						{
-							auto vfxHandle = LoadTimelineResource(notify.VFXPath, TimelineResourceLoadStage::Playback);
-							if (vfxHandle.IsValid())
+							const ResourceHandle<CompositeEffect> effect(
+								LoadTimelineResource(notify.VFXPath, TimelineResourceLoadStage::Playback));
+							if (effect.Get())
 							{
 								const auto xform = ComputeSocketWorldTransform(world, entity, notify.SocketBoneName, notify.OffsetPosition, notify.OffsetRotation);
 								const std::wstring name = Engine::Unicode::Utf8ToWide(notify.Name.empty() ? "Spawned_CompositeVFX" : (notify.Name + "_VFX"));
 								const bool holdUntilRelease = notify.Duration > 0.0f;
 								const entt::entity vfxEntity = SpawnTimelineVFXEntity(*scene, world, name, xform, notify.VFXScale,
-									ResourceHandle<CompositeEffect>(vfxHandle), notify.VFXPlayRate, holdUntilRelease, notify.AutoDestroy);
+									effect, notify.VFXPlayRate, holdUntilRelease, notify.AutoDestroy);
 
 								if (notify.AttachToSocket)
 								{

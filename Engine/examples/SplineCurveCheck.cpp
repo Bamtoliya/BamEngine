@@ -3,6 +3,14 @@
 #include "SplineComponent.h"
 #include "SplineFollowerComponent.h"
 #include "SplineFollowSystem.h"
+#include "Scene.h"
+#include <array>
+#include <cmath>
+#include <glm/gtc/matrix_transform.hpp>
+#include <iostream>
+#include <limits>
+#include <span>
+#include <vector>
 #include "TransformComponent.h"
 #include "WorldTransformComponent.h"
 #include "HierarchyComponent.h"

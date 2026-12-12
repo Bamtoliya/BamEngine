@@ -1,14 +1,20 @@
 ﻿#pragma once
 
-#include "Engine_Includes.h"
-#include "ResourceHandle.h"
-#include "Structs.h"
+#include "BoundingBox.h"
 #include "MaterialInterface.h"
+#include "RenderTargetTypes.h"
+#include "ResourceHandle.h"
+#include "RHIPipelineTypes.h"
+#include "Types.h"
 #include "UIEllipseMaskGeometry.h"
 #include "UIAlphaMaskGeometry.h"
-#include "RenderTargetTypes.h"
-#include <optional>
+#include "Vertex.h"
 #include <array>
+#include <cstddef>
+#include <memory>
+#include <optional>
+#include <vector>
+#include <glm/ext/matrix_transform.hpp>
 
 BEGIN(Engine)
 
@@ -98,8 +104,8 @@ struct StaticDrawCommand
 // 프레임마다 CPU에서 만든 정점으로 그리는 지오메트리 (트레일·리본 등). 정점은 이미 월드 공간이다.
 struct DynamicGeometryDrawCommand
 {
-	vector<VertexPosition> positions;
-	vector<VertexMaterial> attributes; // positions와 같은 개수
+	std::vector<VertexPosition> positions;
+	std::vector<VertexMaterial> attributes; // positions와 같은 개수
 	class Texture* texture = { nullptr };
 	class MaterialInterface* material = { nullptr };
 	ETopology topology = ETopology::TriangleStrip;

@@ -71,6 +71,8 @@ foreach(check_target IN ITEMS
     VFXBlendAndPassCheck
     MeshSurfaceSamplerCheck
     GameplayCommonCheck
+    NativeScriptApiCheck
+    RuntimeSystemManifestCheck
     ResourceHandleCheck
     AssetIdCheck
 )
@@ -86,6 +88,8 @@ foreach(check_target IN ITEMS
         add_test(NAME ${check_target} COMMAND ${check_target})
     endif()
 endforeach()
+
+set_target_properties(NativeScriptApiCheck RuntimeSystemManifestCheck PROPERTIES DISABLE_PRECOMPILE_HEADERS ON)
 
 add_executable(BlendTree2DCheck examples/BlendTree2DCheck.cpp)
 target_link_libraries(BlendTree2DCheck PRIVATE BamEngine)
@@ -119,6 +123,8 @@ if(BUILD_TESTING)
 endif()
 
 add_executable(VirtualPathCheck examples/VirtualPathCheck.cpp)
+target_include_directories(VirtualPathCheck PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/Source/Core/Path/Private")
+target_include_directories(ResourceHandleCheck PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/Source/Core/Path/Private")
 target_link_libraries(VirtualPathCheck PRIVATE BamEngine)
 set_target_properties(VirtualPathCheck PROPERTIES UNITY_BUILD OFF FOLDER "Checks")
 
@@ -191,6 +197,7 @@ if(BUILD_TESTING)
 endif()
 
 add_executable(MeshInstancingCheck examples/MeshInstancingCheck.cpp)
+target_include_directories(MeshInstancingCheck PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/Source/Render/Private")
 target_link_libraries(MeshInstancingCheck PRIVATE BamEngine)
 set_target_properties(MeshInstancingCheck PROPERTIES UNITY_BUILD OFF FOLDER "Checks")
 

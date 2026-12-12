@@ -1,11 +1,14 @@
 ﻿#pragma once
 #include "ResourceManager.h"
-#include "Resources.h"
-#include "PhysicsMaterial.h"
 #include "ResourceBundlePath.h"
-#include "Runtime.h"
+#include "PakArchive.h"
+#include "Core/Path/Private/RuntimePathScope.h"
+#include "PlatformPath.h"
 #include <archive/ArchiveValue.h>
+#include <archive/BeveArchive.h>
+#include <archive/JsonArchive.h>
 #include <glaze/glaze.hpp>
+#include <algorithm>
 #include <fstream>
 #include <iterator>
 
@@ -13,6 +16,29 @@ namespace
 {
 	// ResourceManager 재생성 시에도 초기화하지 않는다.
 	uint64 g_NextResourceGeneration = 1;
+
+	Engine::EPakPayloadFormat ResolveResourceArchiveFormat(Engine::PakMountManager& mounts, const std::filesystem::path& path)
+	{
+		using Format = Engine::EPakPayloadFormat;
+		if (mounts.GetMountedPakCount() > 0)
+		{
+			const auto uri = Engine::PakMountManager::ToPakUri(path);
+			if (const auto* entry = uri.empty() ? nullptr : mounts.FindEntry(uri))
+			{
+				if (entry->PayloadFormat == Format::Json || entry->PayloadFormat == Format::Beve)
+					return entry->PayloadFormat;
+			}
+		}
+
+		const auto extension = Engine::ToLowerWStr(path.extension().wstring());
+		// .bamvfx는 일반 .bam* 규칙보다 먼저 JSON으로 판정한다.
+		if (extension == L".json" || extension == L".spriteanim" || extension == L".actiontimeline" ||
+			extension == L".effect" || extension == L".bamvfx" || extension == L".vfx")
+			return Format::Json;
+		if (extension == L".beve" || extension.starts_with(L".bam"))
+			return Format::Beve;
+		return Format::Raw;
+	}
 
 	bool ContainsBundleReference(const archive::detail::ArchiveValue& value)
 	{
@@ -122,9 +148,8 @@ namespace
 		if (ec)
 			absolutePath = fs::path(inputPath);
 
-		fs::path projectRoot = Engine::Runtime::IsCreated() ? Engine::Runtime::Get().GetProjectRoot() : fs::current_path();
-		if (ec)
-			projectRoot = fs::current_path();
+		const auto& startupRoot = Engine::RuntimePathScope::StartupRoot();
+		const auto projectRoot = ec || startupRoot.empty() ? fs::current_path() : startupRoot;
 
 		fs::path relativePath = fs::relative(absolutePath, projectRoot, ec);
 		if (ec || relativePath.empty())
@@ -268,6 +293,57 @@ EResult ResourceManager::ImportFolder(const wstring& folderPath)
 
 	return EResult::Success;
 }
+std::optional<Handle> ResourceManager::TryLoadArchive(const wstring& key, const wstring& path, Resource* (*createEmpty)())
+{
+	const auto filePath = PlatformPath::ResolveUri(path);
+	auto& mounts = PakMountManager::Get();
+	const auto load = [&](archive::IArchive& ar) -> Handle
+	{
+		const auto fail = [&](const char* stage) -> Handle
+		{
+			ENGINE_LOG_ERROR("Resource load failed: stage={}, key=\"{}\", path=\"{}\"",
+				stage, Unicode::WideToUtf8(key), Unicode::WideToUtf8(path));
+			return {};
+		};
+
+		auto result = mounts.LoadArchiveWithFallback(ar, filePath);
+		if (!result)
+			return fail("archive file read");
+
+		Resource* resource = createEmpty();
+		if (!resource)
+			return fail("archive resource creation");
+
+		bool hasBundleReferences = false;
+		ResourceArchiveContext context{ filePath, {}, {}, &hasBundleReferences };
+		ar.SetReadContext(&context);
+		result = resource->ReadArchive(ar);
+		if (!result)
+		{
+			ENGINE_LOG_ERROR("Resource archive read failed: code={}, field={}", static_cast<int>(result.Code), result.Field);
+			DestroyUnregisteredResource(resource);
+			return fail("archive resource deserialization");
+		}
+
+		if (hasBundleReferences)
+			resource->MarkBundleReferences();
+		resource->SetPath(path);
+		return AddResourceInternal(key, resource);
+	};
+
+	const auto format = ResolveResourceArchiveFormat(mounts, filePath);
+	if (format == EPakPayloadFormat::Raw)
+		return std::nullopt;
+
+	if (format == EPakPayloadFormat::Json)
+	{
+		archive::JsonArchive ar;
+		return load(ar);
+	}
+	archive::BeveArchive ar;
+	return load(ar);
+}
+
 Handle ResourceManager::LoadFile(const wstring& filePath)
 {
 	if (!IsOwnerThread() || IsShuttingDown())
@@ -275,45 +351,44 @@ Handle ResourceManager::LoadFile(const wstring& filePath)
 
 	namespace fs = std::filesystem;
 
-	Handle existing = FindHandleByKey(filePath);
-	if (existing.IsValid())
-		return existing;
-
-	const wstring relativePath = ToProjectRelativePath(filePath);
-	if (!relativePath.empty() && relativePath != filePath)
+	// 전환 후 B의 상대 파일명이 시작 프로젝트 A의 캐시 키와 같을 수 있다.
+	const auto& startupRoot = RuntimePathScope::StartupRoot();
+	const bool resolveFirst = !startupRoot.empty() && startupRoot != PlatformPath::GetProjectRoot() &&
+		!PlatformPath::IsVirtualUri(filePath) && fs::path(filePath).is_relative();
+	if (!resolveFirst)
 	{
-		existing = FindHandleByKey(relativePath);
-		if (existing.IsValid())
+		if (const auto existing = FindHandleByKey(filePath); existing.IsValid())
 			return existing;
 	}
 
-	fs::path absolutePath = PlatformPath::ResolveUri(
-		(!relativePath.empty() && PlatformPath::IsVirtualUri(relativePath)) ? relativePath : filePath);
-	existing = FindHandleByFilePath(absolutePath.wstring());
-	if (existing.IsValid())
+	const wstring relativePath = resolveFirst ? ResolveFileKey(filePath) : ToProjectRelativePath(filePath);
+	if (!relativePath.empty() && (resolveFirst || relativePath != filePath))
+	{
+		if (const auto existing = FindHandleByKey(relativePath); existing.IsValid())
+			return existing;
+	}
+
+	const bool virtualKey = PlatformPath::IsVirtualUri(relativePath);
+	const auto absolutePath = PlatformPath::ResolveUri(virtualKey ? relativePath : filePath);
+	if (const auto existing = FindHandleByFilePath(absolutePath); existing.IsValid())
 		return existing;
 
-	if (!PakMountManager::Get().ExistsOrOnDisk(relativePath.empty() ? absolutePath : fs::path(relativePath)))
+	// 일반 키는 시작 루트 기준이므로 활성 프로젝트에서 다시 해석하면 다른 파일을 검사할 수 있다.
+	if (!PakMountManager::Get().ExistsOrOnDisk(virtualKey ? fs::path(relativePath) : absolutePath))
 	{
 		ENGINE_LOG_ERROR("Resource load failed: stage=file not found, key=\"{}\", path=\"{}\"", Engine::Unicode::WideToUtf8(relativePath), Engine::Unicode::WideToUtf8(absolutePath.wstring()));
 		return {};
 	}
 
-	auto ToLowerExt = [](wstring ext)
-		{
-			std::transform(ext.begin(), ext.end(), ext.begin(), ::towlower);
-			return ext;
-		};
-
-	const wstring extension = ToLowerExt(absolutePath.extension().wstring());
+	const wstring extension = ToLowerWStr(absolutePath.extension().wstring());
 	wstring logicalExtension = extension;
 
 	// .bamshader.json 같은 이중 확장자 지원:
 	// 라우팅은 .bamshader 로더를 타고, 실제 로드는 원본 .json 경로를 유지한다.
 	if (extension == L".json" || extension == L".beve")
 	{
-		const wstring embeddedExtension = ToLowerExt(absolutePath.stem().extension().wstring());
-		if (embeddedExtension.rfind(L".bam", 0) == 0 || embeddedExtension == L".actiontimeline")
+		const wstring embeddedExtension = ToLowerWStr(absolutePath.stem().extension().wstring());
+		if (embeddedExtension.starts_with(L".bam") || embeddedExtension == L".actiontimeline")
 			logicalExtension = embeddedExtension;
 	}
 
@@ -334,77 +409,7 @@ Handle ResourceManager::LoadFile(const string& filePath)
 {
 	return LoadFile(Engine::Unicode::Utf8ToWide(filePath));
 }
-void ResourceManager::RegisterExplicitLoader()
-{
-	const auto registerSimpleLoader = [this]<typename ResourceType, typename Desc>(
-		std::initializer_list<const wchar_t*> extensions)
-	{
-		const auto loader = [this](wstring key, wstring path) -> Handle
-			{
-				Desc desc;
-				desc.Key = key;
-				desc.Path = path.empty() ? key : path;
-				return this->LoadResource<ResourceType>(&desc).GetRawHandle();
-			};
 
-		for (const wchar_t* extension : extensions)
-			m_LoaderRegistry[extension] = loader;
-	};
-
-	registerSimpleLoader.operator() < Texture, TextureCreateDesc > ({ L".png", L".jpg", L".bmp", L".tga", L".jpeg", L".bamtex", L".dds", L".hdr" });
-	registerSimpleLoader.operator() < Sprite, SpriteCreateDesc > ({ L".bamsprite" });
-	registerSimpleLoader.operator() < Material, MaterialDesc > ({ L".bammat" });
-	registerSimpleLoader.operator() < MaterialInstance, MaterialInstanceDesc > ({ L".bammatinst" });
-	registerSimpleLoader.operator() < Mesh, MeshCreateDesc > ({ L".bammesh" });
-	registerSimpleLoader.operator() < Skeleton, SkeletonCreateDesc > ({ L".bamskel", L".bamskeleton" });
-	registerSimpleLoader.operator() < Animation, AnimationCreateDesc > ({ L".bamanim" });
-	registerSimpleLoader.operator() < Model, ModelCreateDesc > ({ L".bammodel" });
-	registerSimpleLoader.operator() < AudioClip, AudioClipCreateDesc > ({ L".wav", L".mp3", L".ogg" });
-	registerSimpleLoader.operator() < ParticleEffect, ParticleEffectCreateDesc > ({ L".bameffect", L".effect" });
-	registerSimpleLoader.operator() < SpriteAnimation, SpriteAnimationCreateDesc > ({ L".spriteanim", L".bamspriteanim" });
-	registerSimpleLoader.operator() < ActionTimelineAsset, ActionTimelineCreateDesc > ({ L".bamtimeline", L".actiontimeline" });
-	registerSimpleLoader.operator() < CompositeEffect, CompositeEffectCreateDesc > ({ L".bamvfx", L".vfx" });
-	registerSimpleLoader.operator() < TerrainLayerAsset, TerrainLayerCreateDesc > ({ L".bamterrainlayer" });
-	m_LoaderRegistry[L".bamphysmat"] = [this](wstring key, wstring path) -> Handle
-		{
-			PhysicsMaterialCreateDesc desc;
-			desc.Key = key;
-			desc.Path = path.empty() ? key : path;
-			if (auto* mat = PhysicsMaterial::Create(&desc))
-				return this->AddResource<PhysicsMaterial>(key, mat).GetRawHandle();
-			return Handle{};
-		};
-
-	const auto shaderLoader = [this](wstring key, wstring path) -> Handle
-		{
-			const std::wstring effectivePath = path.empty() ? key : path;
-			const std::filesystem::path filePath(effectivePath);
-			wstring ext = filePath.extension().wstring();
-			std::transform(ext.begin(), ext.end(), ext.begin(), ::towlower);
-
-			ShaderDesc desc;
-			desc.Key = key;
-			desc.Path = effectivePath;
-
-			if (ext == L".cso" || ext == L".dxil" || ext == L".spv" || ext == L".wgsl")
-			{
-				wstring stem = filePath.stem().wstring();
-				std::transform(stem.begin(), stem.end(), stem.begin(), ::towupper);
-				if (stem.ends_with(L"VS") || stem.ends_with(L"_VS")) desc.shaderType = EShaderType::Vertex;
-				else if (stem.ends_with(L"PS") || stem.ends_with(L"_PS")) desc.shaderType = EShaderType::Fragment;
-				else if (stem.ends_with(L"CS") || stem.ends_with(L"_CS")) desc.shaderType = EShaderType::Compute;
-
-				if (ext == L".spv") desc.spirvPath = effectivePath;
-				else if (ext == L".wgsl") desc.wgslPath = effectivePath;
-				else desc.dxilPath = effectivePath;
-			}
-
-			return this->LoadResource<Shader>(&desc).GetRawHandle();
-		};
-
-	for (const wchar_t* extension : { L".bamshader", L".cso", L".dxil", L".spv", L".wgsl" })
-		m_LoaderRegistry[extension] = shaderLoader;
-}
 Handle ResourceManager::RegisterPreparedResource(Resource* resource)
 {
 	if (!resource || !IsOwnerThread())
@@ -425,9 +430,7 @@ Handle ResourceManager::RegisterPreparedResource(Resource* resource)
 	// 실제 GPU 업로드는 매니저 잠금 밖에서 수행한다.
 	if (resource->UploadToGPU() != EResult::Success)
 	{
-		resource->Free();
-		delete resource;
-
+		DestroyUnregisteredResource(resource);
 		return {};
 	}
 
@@ -1267,10 +1270,7 @@ Handle ResourceManager::AddResourceInternal(wstring key, Resource* resource, boo
 		lock.unlock();
 
 		ENGINE_LOG_ERROR("Resource slot allocation failed.");
-
-		resource->Free();
-		delete resource;
-
+		DestroyUnregisteredResource(resource);
 		return {};
 	}
 
@@ -1461,101 +1461,65 @@ Resource* ResourceManager::FreeSlotInternal(uint32 slotIndex)
 #pragma endregion
 
 #pragma region Save & Load 
+template<typename Archive>
+static Engine::EResult SaveResourceArchive(Engine::Resource* resource, const std::wstring& filePath,
+	const std::filesystem::path& bundleRoot, const char* formatName)
+{
+	if (!resource || filePath.empty())
+		return Engine::EResult::InvalidArgument;
+	if (Engine::PlatformPath::IsReadOnlyTarget(filePath))
+	{
+		ENGINE_LOG_ERROR("Resource save failed: target is read-only (Engine:// or system directory), path=\"{}\"", Engine::Unicode::WideToUtf8(filePath));
+		return Engine::EResult::AccessDenied;
+	}
+	std::filesystem::path targetPath = Engine::PlatformPath::ResolveUri(filePath);
+	if (!bundleRoot.empty() && !Engine::GetResourceBundleRootDepth(bundleRoot, targetPath))
+	{
+		ENGINE_LOG_ERROR("Resource save failed: invalid bundle root, path=\"{}\", root=\"{}\"",
+			Engine::Unicode::WideToUtf8(targetPath.wstring()), Engine::Unicode::WideToUtf8(bundleRoot.wstring()));
+		return Engine::EResult::InvalidArgument;
+	}
+	if (resource->HasBundleReferences())
+	{
+		ENGINE_LOG_ERROR("Resource save rejected: preserving bundle reference kinds is not supported yet, path=\"{}\"",
+			Engine::Unicode::WideToUtf8(filePath));
+		return Engine::EResult::NotImplemented;
+	}
+	const auto targetCheck = CheckResourceSaveTarget(targetPath);
+	if (targetCheck != Engine::EResult::Success)
+		return targetCheck;
+	if (targetPath.has_parent_path())
+	{
+		std::error_code ec;
+		std::filesystem::create_directories(targetPath.parent_path(), ec);
+	}
+	Archive ar;
+	bool hasBundleReferences = false;
+	Engine::ResourceArchiveContext context{ targetPath, {}, bundleRoot, &hasBundleReferences };
+	ar.SetWriteContext(&context);
+	auto result = resource->WriteArchive(ar);
+	if (result)
+		result = ar.SaveToFile(targetPath);
+	if (!result)
+	{
+		ENGINE_LOG_ERROR("{} resource save failed: code={}, field={}, path={}", formatName,
+			static_cast<int>(result.Code), result.Field, Engine::Unicode::WideToUtf8(filePath));
+		return result.Code == archive::ArchiveErrorCode::UnsupportedType
+			? Engine::EResult::NotImplemented : Engine::EResult::Fail;
+	}
+	if (hasBundleReferences)
+		resource->MarkBundleReferences();
+	return Engine::EResult::Success;
+}
+
 EResult ResourceManager::SaveToJsonFile(Resource* resource, const wstring& filePath, const std::filesystem::path& bundleRoot)
 {
-	if (!resource || filePath.empty())
-		return EResult::InvalidArgument;
-	if (PlatformPath::IsReadOnlyTarget(filePath))
-	{
-		ENGINE_LOG_ERROR("Resource save failed: target is read-only (Engine:// or system directory), path=\"{}\"", Engine::Unicode::WideToUtf8(filePath));
-		return EResult::AccessDenied;
-	}
-	std::filesystem::path targetPath = PlatformPath::ResolveUri(filePath);
-	if (!bundleRoot.empty() && !GetResourceBundleRootDepth(bundleRoot, targetPath))
-	{
-		ENGINE_LOG_ERROR("Resource save failed: invalid bundle root, path=\"{}\", root=\"{}\"",
-			Engine::Unicode::WideToUtf8(targetPath.wstring()), Engine::Unicode::WideToUtf8(bundleRoot.wstring()));
-		return EResult::InvalidArgument;
-	}
-	if (resource->HasBundleReferences())
-	{
-		ENGINE_LOG_ERROR("Resource save rejected: preserving bundle reference kinds is not supported yet, path=\"{}\"",
-			Engine::Unicode::WideToUtf8(filePath));
-		return EResult::NotImplemented;
-	}
-	const auto targetCheck = CheckResourceSaveTarget(targetPath);
-	if (targetCheck != EResult::Success)
-		return targetCheck;
-	if (targetPath.has_parent_path())
-	{
-		std::error_code ec;
-		std::filesystem::create_directories(targetPath.parent_path(), ec);
-	}
-	archive::JsonArchive ar;
-	bool hasBundleReferences = false;
-	ResourceArchiveContext context{ targetPath, {}, bundleRoot, &hasBundleReferences };
-	ar.SetWriteContext(&context);
-	auto result = resource->WriteArchive(ar);
-	if (result)
-		result = ar.SaveToFile(targetPath);
-	if (!result)
-	{
-		ENGINE_LOG_ERROR("JSON resource save failed: code={}, field={}, path={}",
-			static_cast<int>(result.Code), result.Field, Engine::Unicode::WideToUtf8(filePath));
-		return result.Code == archive::ArchiveErrorCode::UnsupportedType
-			? EResult::NotImplemented : EResult::Fail;
-	}
-	if (hasBundleReferences)
-		resource->MarkBundleReferences();
-	return EResult::Success;
+	return SaveResourceArchive<archive::JsonArchive>(resource, filePath, bundleRoot, "JSON");
 }
+
 EResult ResourceManager::SaveToBeveFile(Resource* resource, const wstring& filePath, const std::filesystem::path& bundleRoot)
 {
-	if (!resource || filePath.empty())
-		return EResult::InvalidArgument;
-	if (PlatformPath::IsReadOnlyTarget(filePath))
-	{
-		ENGINE_LOG_ERROR("Resource save failed: target is read-only (Engine:// or system directory), path=\"{}\"", Engine::Unicode::WideToUtf8(filePath));
-		return EResult::AccessDenied;
-	}
-	std::filesystem::path targetPath = PlatformPath::ResolveUri(filePath);
-	if (!bundleRoot.empty() && !GetResourceBundleRootDepth(bundleRoot, targetPath))
-	{
-		ENGINE_LOG_ERROR("Resource save failed: invalid bundle root, path=\"{}\", root=\"{}\"",
-			Engine::Unicode::WideToUtf8(targetPath.wstring()), Engine::Unicode::WideToUtf8(bundleRoot.wstring()));
-		return EResult::InvalidArgument;
-	}
-	if (resource->HasBundleReferences())
-	{
-		ENGINE_LOG_ERROR("Resource save rejected: preserving bundle reference kinds is not supported yet, path=\"{}\"",
-			Engine::Unicode::WideToUtf8(filePath));
-		return EResult::NotImplemented;
-	}
-	const auto targetCheck = CheckResourceSaveTarget(targetPath);
-	if (targetCheck != EResult::Success)
-		return targetCheck;
-	if (targetPath.has_parent_path())
-	{
-		std::error_code ec;
-		std::filesystem::create_directories(targetPath.parent_path(), ec);
-	}
-	archive::BeveArchive ar;
-	bool hasBundleReferences = false;
-	ResourceArchiveContext context{ targetPath, {}, bundleRoot, &hasBundleReferences };
-	ar.SetWriteContext(&context);
-	auto result = resource->WriteArchive(ar);
-	if (result)
-		result = ar.SaveToFile(targetPath);
-	if (!result)
-	{
-		ENGINE_LOG_ERROR("BEVE resource save failed: code={}, field={}, path={}",
-			static_cast<int>(result.Code), result.Field, Engine::Unicode::WideToUtf8(filePath));
-		return result.Code == archive::ArchiveErrorCode::UnsupportedType
-			? EResult::NotImplemented : EResult::Fail;
-	}
-	if (hasBundleReferences)
-		resource->MarkBundleReferences();
-	return EResult::Success;
+	return SaveResourceArchive<archive::BeveArchive>(resource, filePath, bundleRoot, "BEVE");
 }
 
 EResult ResourceManager::SaveToBinaryFile(Resource* resource, const wstring& filePath, const std::filesystem::path& bundleRoot)

@@ -8,7 +8,10 @@
 #include "AssetId.h"
 #include "RHISampler.h"
 #include "RenderPassTypes.h"
+#include <cstring>
 #include <optional>
+#include <unordered_map>
+#include <vector>
 
 BEGIN(Engine)
 
@@ -178,10 +181,10 @@ struct MaterialParameter
 	uint32 offset = 0;
 
 	PROPERTY()
-	vector<uint8> data;
+	std::vector<uint8> data;
 
 	PROPERTY()
-	vector<uint8> defaultValue;
+	std::vector<uint8> defaultValue;
 
 	PROPERTY()
 	f32 minValue = 0.0f;
@@ -201,8 +204,8 @@ struct MaterialParameter
 		: type(t), offset(inOffset), data(size), defaultValue(size),
 		minValue(inMin), maxValue(inMax), displayNameKey(inKey), isColor(inIsColor)
 	{
-		memcpy(data.data(), ptr, size);
-		memcpy(defaultValue.data(), ptr, size);
+		std::memcpy(data.data(), ptr, size);
+		std::memcpy(defaultValue.data(), ptr, size);
 	}
 
 	bool operator==(const MaterialParameter& other) const = default;
@@ -271,7 +274,7 @@ struct ENGINE_API MaterialBufferLayout
 	static constexpr uint32 MaxBufferSize = 64u * 1024u;
 
 	PROPERTY()
-	vector<MaterialParameterEntry> Entries;
+	std::vector<MaterialParameterEntry> Entries;
 	PROPERTY()
 	uint32 TotalBufferSize = sizeof(MaterialConstants);
 
@@ -289,7 +292,7 @@ struct MaterialDesc : public ResourceCreateDesc
 {
 	ResourceHandle<Shader> VertexShaderHandle;
 	ResourceHandle<Shader> PixelShaderHandle;
-	vector<MaterialPassShaderDesc> PassShaders = {};
+	std::vector<MaterialPassShaderDesc> PassShaders = {};
 	ERenderPassType PrimaryPassType = ERenderPassType::Geometry;
 	EBlendMode BlendMode = EBlendMode::Opaque;
 	ECullMode CullMode = ECullMode::Back;
@@ -322,7 +325,7 @@ public:
 
 #pragma region Parameter Interface
 public:
-	const unordered_map<string, MaterialParameter>& GetParameters() const { return m_Parameters; }
+	const std::unordered_map<string, MaterialParameter>& GetParameters() const { return m_Parameters; }
 	bool HasParameter(const string& name) const { return m_Parameters.find(name) != m_Parameters.end(); }
 	bool RemoveParameter(const string& name)
 	{
@@ -363,8 +366,8 @@ public:
 
 public:
 	virtual void BuildMaterialConstants(MaterialConstants& outConstants) const;
-	virtual void BuildConstantBufferBlob(vector<uint8>& outBlob) const;
-	virtual const vector<uint8>& GetOrBuildConstantBufferBlob(uint32 liveTextureFlagMask) const;
+	virtual void BuildConstantBufferBlob(std::vector<uint8>& outBlob) const;
+	virtual const std::vector<uint8>& GetOrBuildConstantBufferBlob(uint32 liveTextureFlagMask) const;
 
 	uint64 GetConstantVersion() const { return m_ConstantVersion; }
 	void MarkConstantBlobDirty() { ++m_ConstantVersion; }
@@ -396,10 +399,10 @@ protected:
 	// texture가 없으면 슬롯을 비울 때 사용할 전체 비트 마스크를 반환한다.
 	static uint32 TextureFeatureFlags(uint32 slot, const Texture* texture);
 	// 셰이더 그래프 Shader.Sampler 노드의 고정 샘플러를 재질 샘플러 표 칸에 묶는다. 텍스처 바인딩 뒤에 불러 같은 칸을 덮는다.
-	static EResult BindGraphSamplers(const vector<MaterialSamplerDescriptor>& samplers);
+	static EResult BindGraphSamplers(const std::vector<MaterialSamplerDescriptor>& samplers);
 	void ApplyParameterConstants(MaterialConstants& outConstants) const;
 	std::optional<f32> FindAlphaCutoffParameter() const;
-	void ApplyCustomParametersToBlob(vector<uint8>& outBlob, const MaterialBufferLayout& layout) const;
+	void ApplyCustomParametersToBlob(std::vector<uint8>& outBlob, const MaterialBufferLayout& layout) const;
 
 private:
 	struct ShaderGraphPathIdentity
@@ -438,13 +441,13 @@ public:
 	void RemoveTextureBindingBySlot(uint32 slot);
 	void ClearTextureBindings();
 
-	void SyncTextureBindings(const vector<MaterialTextureDescriptor>& descriptors);
-	const vector<MaterialTextureDescriptor>& GetTextureDescriptors() const { return m_TextureDescriptors; }
-	void SetTextureDescriptors(const vector<MaterialTextureDescriptor>& descriptors) { m_TextureDescriptors = descriptors; }
-	const vector<MaterialSamplerDescriptor>& GetSamplerDescriptors() const { return m_SamplerDescriptors; }
-	void SetSamplerDescriptors(const vector<MaterialSamplerDescriptor>& descriptors) { m_SamplerDescriptors = descriptors; }
+	void SyncTextureBindings(const std::vector<MaterialTextureDescriptor>& descriptors);
+	const std::vector<MaterialTextureDescriptor>& GetTextureDescriptors() const { return m_TextureDescriptors; }
+	void SetTextureDescriptors(const std::vector<MaterialTextureDescriptor>& descriptors) { m_TextureDescriptors = descriptors; }
+	const std::vector<MaterialSamplerDescriptor>& GetSamplerDescriptors() const { return m_SamplerDescriptors; }
+	void SetSamplerDescriptors(const std::vector<MaterialSamplerDescriptor>& descriptors) { m_SamplerDescriptors = descriptors; }
 
-	const vector<MaterialTextureBinding>& GetTextureBindings() const { return m_TextureBindings; }
+	const std::vector<MaterialTextureBinding>& GetTextureBindings() const { return m_TextureBindings; }
 #pragma endregion
 
 
@@ -493,7 +496,7 @@ public:
 	void SetPassShader(ERenderPassType passType, const ResourceHandle<Shader>& vs, const ResourceHandle<Shader>& ps = {});
 	bool HasPassShader(ERenderPassType passType) const;
 	void RemovePassShader(ERenderPassType passType);
-	const vector<MaterialPassShader>& GetPassShaders() const { return m_PassShaders; }
+	const std::vector<MaterialPassShader>& GetPassShaders() const { return m_PassShaders; }
 #pragma endregion
 
 #pragma region Save&Load
@@ -509,7 +512,7 @@ protected:
 
 #pragma region Dependencies
 public:
-	bool CollectResourceDependencies(vector<Handle>& out) const override
+	bool CollectResourceDependencies(std::vector<Handle>& out) const override
 	{
 		const auto append = [&](const auto& handle)
 			{
@@ -565,33 +568,33 @@ protected:
 	ResourceHandle<Shader> m_PixelShaderHandle;
 
 	PROPERTY(EDITABLE, CATEGORY("CATEGORY_PARAMETER"), DISPLAY_NAME("PROP_PARAMETERS"))
-	unordered_map<string, MaterialParameter> m_Parameters = {};
+	std::unordered_map<string, MaterialParameter> m_Parameters = {};
 
 	PROPERTY(EDITABLE, CATEGORY("CATEGORY_TEXTURE"), DISPLAY_NAME("PROP_TEXTURE_BINDINGS"))
-	vector<MaterialTextureBinding> m_TextureBindings = {};
+	std::vector<MaterialTextureBinding> m_TextureBindings = {};
 
 	PROPERTY(EDITABLE, CATEGORY("CATEGORY_SHADER"), DISPLAY_NAME("PROP_PASS_SHADERS"))
-	vector<MaterialPassShader> m_PassShaders = {};
+	std::vector<MaterialPassShader> m_PassShaders = {};
 
 	PROPERTY(EDITABLE, CATEGORY("CATEGORY_SHADER"), DISPLAY_NAME("PROP_SHADER_GRAPH_PATH"))
 	string m_ShaderGraphPath = {};
 
 private:
-	unordered_map<string, uint32> m_TextureNameToIndex = {};
-	unordered_map<uint32, uint32> m_TextureSlotToIndex = {};
+	std::unordered_map<string, uint32> m_TextureNameToIndex = {};
+	std::unordered_map<uint32, uint32> m_TextureSlotToIndex = {};
 	PROPERTY()
 	MaterialBufferLayout m_BufferLayout = {};
 	PROPERTY()
-	vector<MaterialTextureDescriptor> m_TextureDescriptors = {};
+	std::vector<MaterialTextureDescriptor> m_TextureDescriptors = {};
 	PROPERTY(ALLOW_MISSING)
-	vector<MaterialSamplerDescriptor> m_SamplerDescriptors = {};
+	std::vector<MaterialSamplerDescriptor> m_SamplerDescriptors = {};
 
 protected:
 	// 비직렬화 상수 버퍼 캐시: 드로우콜마다 동적 할당 및 파라미터 문자열 재스캔을 방지한다.
 	uint64 m_ConstantVersion = 1;
 	mutable uint64 m_CachedConstantVersion = 0;
 	mutable uint32 m_CachedTextureFlagMask = UINT32_MAX;
-	mutable vector<uint8> m_CachedConstantBlob;
+	mutable std::vector<uint8> m_CachedConstantBlob;
 #pragma endregion
 };
 END

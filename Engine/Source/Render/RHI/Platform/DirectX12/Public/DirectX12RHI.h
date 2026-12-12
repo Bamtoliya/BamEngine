@@ -3,6 +3,8 @@
 #include "DirectX12Types.h"
 #include "DirectX12DescriptorAllocator.h"
 #include "GpuHeapPageAllocator.h"
+#include <dxgi1_6.h>
+#include <wrl/client.h>
 #include <vector>
 #include <array>
 #include <unordered_map>
@@ -103,7 +105,7 @@ public:
 	void DeferRelease(ID3D12Object* object, const GpuHeapAllocation& heapAllocation = {});
 	// 정적 지오메트리 힙에 버퍼를 만든다. 큰 버퍼거나 만들 수 없으면 false이며 호출자가 독립 메모리를 쓴다.
 	bool CreatePlacedGeometryBuffer(const D3D12_RESOURCE_DESC& desc, D3D12_RESOURCE_STATES initialState,
-		ComPtr<ID3D12Resource>& outResource, GpuHeapAllocation& outAllocation);
+		Microsoft::WRL::ComPtr<ID3D12Resource>& outResource, GpuHeapAllocation& outAllocation);
 	ENGINE_API void DeferDescriptorFree(DirectX12DescriptorAllocator* allocator, uint32 index);
 	ENGINE_API EResult WaitForGPU();
 private:
@@ -234,43 +236,43 @@ private:
 
 	
 private:
-	ComPtr<ID3D12Resource> CreateTextureUploadBuffer(UINT64 size);
+	Microsoft::WRL::ComPtr<ID3D12Resource> CreateTextureUploadBuffer(UINT64 size);
 
 	// 프레임 안에서 올리는 버퍼 데이터는 업로드 힙을 새로 만들지 않고 구역을 나눠 쓴다.
 	struct FrameUploadChunk
 	{
-		ComPtr<ID3D12Resource> Buffer;
+		Microsoft::WRL::ComPtr<ID3D12Resource> Buffer;
 		uint8* Memory = nullptr;
 		UINT64 Used = 0;
 	};
 	static constexpr UINT64 FRAME_UPLOAD_CHUNK_SIZE = 8ull * 1024 * 1024;
 	std::vector<FrameUploadChunk> m_FrameUploadArenas[MAX_SWAPCHAIN_BUFFERS];
 	void ResetFrameUploadArena();
-	bool AllocateFrameUpload(UINT64 size, ComPtr<ID3D12Resource>& outBuffer, UINT64& outOffset, uint8*& outMemory);
+	bool AllocateFrameUpload(UINT64 size, Microsoft::WRL::ComPtr<ID3D12Resource>& outBuffer, UINT64& outOffset, uint8*& outMemory);
 
-	std::vector<ComPtr<ID3D12Resource>> m_TextureUploadBuffers[MAX_SWAPCHAIN_BUFFERS];
+	std::vector<Microsoft::WRL::ComPtr<ID3D12Resource>> m_TextureUploadBuffers[MAX_SWAPCHAIN_BUFFERS];
 	std::size_t m_TextureUploadCursors[MAX_SWAPCHAIN_BUFFERS] = {};
 private:
 
 	//DirectX 12 Core
-	ComPtr<IDXGIFactory4> m_DXGIFactory;
-	ComPtr<IDXGIAdapter1> m_Adapter; // 장치를 생성한 어댑터 (메모리 통계 조회에도 사용)
-	ComPtr<ID3D12Device> m_Device;
-	ComPtr<ID3D12Device5> m_Device5; // DXR 가속 구조 생성용, 미지원 시 nullptr
+	Microsoft::WRL::ComPtr<IDXGIFactory4> m_DXGIFactory;
+	Microsoft::WRL::ComPtr<IDXGIAdapter1> m_Adapter; // 장치를 생성한 어댑터 (메모리 통계 조회에도 사용)
+	Microsoft::WRL::ComPtr<ID3D12Device> m_Device;
+	Microsoft::WRL::ComPtr<ID3D12Device5> m_Device5; // DXR 가속 구조 생성용, 미지원 시 nullptr
 
-	ComPtr<ID3D12CommandQueue> m_CommandQueue;
-	ComPtr<ID3D12CommandAllocator> m_CommandAllocators[MAX_SWAPCHAIN_BUFFERS];
-	ComPtr<ID3D12GraphicsCommandList> m_CommandList;
-	ComPtr<ID3D12GraphicsCommandList4> m_CommandList4; // 같은 커맨드 리스트의 DXR 인터페이스, 미지원 시 nullptr
+	Microsoft::WRL::ComPtr<ID3D12CommandQueue> m_CommandQueue;
+	Microsoft::WRL::ComPtr<ID3D12CommandAllocator> m_CommandAllocators[MAX_SWAPCHAIN_BUFFERS];
+	Microsoft::WRL::ComPtr<ID3D12GraphicsCommandList> m_CommandList;
+	Microsoft::WRL::ComPtr<ID3D12GraphicsCommandList4> m_CommandList4; // 같은 커맨드 리스트의 DXR 인터페이스, 미지원 시 nullptr
 
-	ComPtr<IDXGISwapChain3> m_SwapChain;
+	Microsoft::WRL::ComPtr<IDXGISwapChain3> m_SwapChain;
 
-	ComPtr<ID3D12CommandSignature> m_DrawIndexedIndirectSignature; // DrawIndexedInstancedIndirect용, 생성 실패 시 nullptr
+	Microsoft::WRL::ComPtr<ID3D12CommandSignature> m_DrawIndexedIndirectSignature; // DrawIndexedInstancedIndirect용, 생성 실패 시 nullptr
 
-	ComPtr<ID3D12DescriptorHeap> m_DynamicHeaps[MAX_SWAPCHAIN_BUFFERS];
+	Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> m_DynamicHeaps[MAX_SWAPCHAIN_BUFFERS];
 	uint32 m_DynamicHeapCursor = 0;
 
-	ComPtr<ID3D12Fence> m_Fence;
+	Microsoft::WRL::ComPtr<ID3D12Fence> m_Fence;
 	uint64 m_CurrentFenceValue = 0;
 	uint64 m_FrameFenceValues[MAX_SWAPCHAIN_BUFFERS] = {};
 	bool m_FrameRecording = false;
@@ -353,9 +355,9 @@ private:
 	DirectX12DescriptorAllocator* m_SrvAllocator = nullptr; // 일반 텍스처(셰이더 리소스)용 주차장
 	DirectX12DescriptorAllocator* m_SamplerAllocator = nullptr; // 샘플러용 주차장
 
-	ComPtr<ID3D12RootSignature> m_GlobalRootSignature = nullptr;
+	Microsoft::WRL::ComPtr<ID3D12RootSignature> m_GlobalRootSignature = nullptr;
 
-	ComPtr<ID3D12PipelineLibrary> m_PipelineLibrary;
+	Microsoft::WRL::ComPtr<ID3D12PipelineLibrary> m_PipelineLibrary;
 	std::vector<uint8_t> m_PipelineLibraryData;
 	std::unordered_set<std::wstring> m_PipelineNames;
 	bool m_PipelineLibraryDirty = false;
@@ -364,13 +366,13 @@ private:
 	static constexpr UINT64 GEOMETRY_HEAP_PAGE_SIZE = D3D12_DEFAULT_RESOURCE_PLACEMENT_ALIGNMENT; // 64KB
 	static constexpr UINT64 GEOMETRY_HEAP_SIZE = 32ull * 1024 * 1024;
 	static constexpr UINT64 MAX_PLACED_GEOMETRY_SIZE = 8ull * 1024 * 1024;
-	std::vector<ComPtr<ID3D12Heap>> m_GeometryHeaps;
+	std::vector<Microsoft::WRL::ComPtr<ID3D12Heap>> m_GeometryHeaps;
 	GpuHeapPageAllocator m_GeometryPages{ static_cast<uint32>(GEOMETRY_HEAP_SIZE / GEOMETRY_HEAP_PAGE_SIZE) };
 
 	struct DeferredReleaseEntry
 	{
 		uint64 fenceValue = 0;
-		ComPtr<ID3D12Object> object;
+		Microsoft::WRL::ComPtr<ID3D12Object> object;
 		GpuHeapAllocation heapAllocation;
 		DirectX12DescriptorAllocator* descriptorAllocator = nullptr;
 		uint32 descriptorIndex = UINT32_MAX;
@@ -379,8 +381,8 @@ private:
 
 #pragma region Frame Metrics
 	static constexpr uint32 MAX_TIMESTAMP_QUERIES = 128;
-	ComPtr<ID3D12QueryHeap> m_TimestampQueryHeap;
-	ComPtr<ID3D12Resource> m_TimestampReadbackBuffers[MAX_SWAPCHAIN_BUFFERS];
+	Microsoft::WRL::ComPtr<ID3D12QueryHeap> m_TimestampQueryHeap;
+	Microsoft::WRL::ComPtr<ID3D12Resource> m_TimestampReadbackBuffers[MAX_SWAPCHAIN_BUFFERS];
 	uint64 m_TimestampFrequency = 0;
 	uint32 m_TimestampQueryCount = 0;
 	uint32 m_ResolvedQueryCounts[MAX_SWAPCHAIN_BUFFERS] = {};

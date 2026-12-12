@@ -1,11 +1,12 @@
 ﻿#pragma once
 
 #include "RHIResource.h"
+#include "Types.h"
 
 struct RHITextureDesc
 {
-	uint32	width = 1, height = 1, depth = 1;
-	uint32 	mipLevels = 1, arraySize = 1;
+	Engine::uint32	width = 1, height = 1, depth = 1;
+	Engine::uint32 	mipLevels = 1, arraySize = 1;
 
 	Engine::ETextureSampleCount sampleCount = Engine::ETextureSampleCount::TextureSampleCount1;
 	Engine::ETextureFormat format = Engine::ETextureFormat::R8G8B8A8_UNORM;
@@ -13,13 +14,13 @@ struct RHITextureDesc
 	Engine::ETextureUsage usage = Engine::ETextureUsage::Sampler;
 
 	void*		data = nullptr;
-	uint32		dataSize = 0;
+	Engine::uint32		dataSize = 0;
 
 	bool sRGB = false;
 
-	vec4 clearColor = vec4(0.0f, 0.0f, 0.0f, 1.0f);
-	f32 clearDepth = 1.0f;
-	uint8 clearStencil = 0;
+	Engine::vec4 clearColor = Engine::vec4(0.0f, 0.0f, 0.0f, 1.0f);
+	Engine::f32 clearDepth = 1.0f;
+	Engine::uint8 clearStencil = 0;
 };
 
 BEGIN(Engine)

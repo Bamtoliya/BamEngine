@@ -1,6 +1,7 @@
 ﻿#include "DeferredProfilePasses.h"
 
 #include "Functions.h"
+#include "Logger.h"
 #include "RHI.h"
 #include "RenderPassManager.h"
 #include "RenderPipelineGraphAdapter.h"
@@ -9,6 +10,7 @@
 #include "Renderer.h"
 #include <algorithm>
 #include <atomic>
+#include <map>
 #include <set>
 
 namespace
@@ -28,6 +30,22 @@ namespace Engine
         std::atomic<bool> g_RenderGraphExecutionEnabled{ true };
         std::atomic<std::uint32_t> g_LastFrameSubmittedBarriers{ 0 };
         std::uint32_t g_CurrentFrameSubmittedBarriers = 0;
+
+        using DeferredOutputTargets = std::map<std::string, std::vector<std::wstring>, std::less<>>;
+
+        std::vector<std::wstring> BuildLogicalTextureTargets(const RGDebugSnapshot& graph,
+            const DeferredOutputTargets& outputs)
+        {
+            // 그래프 인덱스를 유지하고, GBuffer처럼 여러 타깃을 묶은 출력은 첫 이름을 배리어에 사용한다.
+            std::vector<std::wstring> targets(graph.Textures.size());
+            for (std::size_t i = 0; i < graph.Textures.size(); ++i)
+            {
+                const auto output = outputs.find(graph.Textures[i].Name);
+                if (output != outputs.end() && !output->second.empty())
+                    targets[i] = output->second.front();
+            }
+            return targets;
+        }
 
         RHI::ERHIResourceState ToRHIResourceState(ERGResourceState state) noexcept
         {
@@ -82,6 +100,16 @@ namespace Engine
         return GetLatestGpuTransientCachedCount();
     }
 
+    bool DeferredProfilePasses::HasTransientAllocationFailure(std::string_view viewName) noexcept
+    {
+        for (const auto* inst : g_ActiveDeferredProfiles)
+        {
+            if ((viewName.empty() || inst->GetViewName() == viewName) && inst->m_TransientAllocationFailed)
+                return true;
+        }
+        return false;
+    }
+
     void DeferredProfilePasses::SetRenderGraphExecutionEnabled(bool enabled) noexcept
     {
         g_RenderGraphExecutionEnabled.store(enabled, std::memory_order_relaxed);
@@ -107,10 +135,8 @@ namespace Engine
 
     void DeferredProfilePasses::BeginRenderGraphFrame(std::uint64_t frameIndex)
     {
-        if (!IsRenderGraphExecutionEnabled())
-            g_LastFrameSubmittedBarriers.store(0, std::memory_order_relaxed);
-        else if (g_CurrentFrameSubmittedBarriers > 0)
-            g_LastFrameSubmittedBarriers.store(g_CurrentFrameSubmittedBarriers, std::memory_order_relaxed);
+        g_LastFrameSubmittedBarriers.store(IsRenderGraphExecutionEnabled() ? g_CurrentFrameSubmittedBarriers : 0,
+            std::memory_order_relaxed);
         g_CurrentFrameSubmittedBarriers = 0;
         for (auto* inst : g_ActiveDeferredProfiles)
             inst->SyncTransientPool(frameIndex);
@@ -171,8 +197,8 @@ namespace Engine
             break;
         }
 
-        if (!batch.empty())
-            (void)rhi->ResourceBarriers(batch.data(), static_cast<uint32>(batch.size()));
+        if (batch.empty() || rhi->ResourceBarriers(batch.data(), static_cast<uint32>(batch.size())) != EResult::Success)
+            return 0;
         return static_cast<std::uint32_t>(batch.size());
     }
 
@@ -180,19 +206,42 @@ namespace Engine
     {
         if (!IsRenderGraphExecutionEnabled())
         {
+            m_TransientAllocationFailed = false;
             if (m_GpuTransientPool.GetCachedTextureCount() > 0)
                 m_GpuTransientPool.ReleaseAll();
             return;
         }
 
-        if (!Renderer::IsCreated() || !Renderer::Get().GetRHI() || !m_RenderGraph.IsCompiled())
-            return;
-
-        RHI* rhi = Renderer::Get().GetRHI();
-        const auto plan = BuildTransientAllocationPlan(m_RenderGraph.GetDebugSnapshot());
         m_GpuTransientPool.BeginFrame(frameIndex);
-        (void)m_GpuTransientPool.AcquireForPlan(*rhi, plan);
+        if (!Renderer::IsCreated() || !Renderer::Get().GetRHI() || !m_RenderGraph.IsCompiled())
+        {
+            m_TransientAllocationFailed = false;
+            return;
+        }
+
+        const bool acquired = m_GpuTransientPool.AcquireForPlan(*Renderer::Get().GetRHI(), m_TransientPlan);
+        // 실제 패스와 배리어는 이름 기반 타깃을 사용한다. 풀 실패는 해당 뷰에서만 보고한다.
+        if (!acquired && !m_TransientAllocationFailed)
+            ENGINE_LOG_WARN("Transient texture allocation failed: view={}, slots={}, frame={}",
+                m_ViewName, m_TransientPlan.TextureSlots.size(), frameIndex);
+        m_TransientAllocationFailed = !acquired;
         m_GpuTransientPool.TrimUnused(3);
+    }
+
+    RenderPipelineProfileResult DeferredProfilePasses::CompileRenderGraph(uint32 width, uint32 height)
+    {
+        m_TransientPlan = {};
+        m_TransientAllocationFailed = false;
+        const auto build = BuildRenderGraphFromProfile(m_Profile, width, height, m_RenderGraph);
+        if (!build)
+        {
+            m_RenderGraph.Reset();
+            return { {}, "RenderGraph", build.ErrorMessage };
+        }
+        if (const auto compiled = m_RenderGraph.Compile(); !compiled)
+            return { {}, "RenderGraph", compiled.ErrorMessage };
+        m_TransientPlan = BuildTransientAllocationPlan(m_RenderGraph.GetDebugSnapshot());
+        return {};
     }
 
     DeferredProfilePasses::~DeferredProfilePasses()
@@ -238,21 +287,16 @@ namespace Engine
         if (m_ViewName.empty())
             m_ViewName = "DefaultView";
         m_Profile = profile;
-        m_InternalWidth = profile.InternalWidth;
-        m_InternalHeight = profile.InternalHeight;
-        const uint32 sceneWidth = HasInternalResolution() ? m_InternalWidth : width;
-        const uint32 sceneHeight = HasInternalResolution() ? m_InternalHeight : height;
+        const auto [sceneWidth, sceneHeight] = ResolveSceneSize(width, height);
 
-        if (const auto rgBuild = BuildRenderGraphFromProfile(profile, sceneWidth, sceneHeight, m_RenderGraph); !rgBuild)
-            return { {}, "RenderGraph", rgBuild.ErrorMessage };
-        if (const auto rgCompile = m_RenderGraph.Compile(); !rgCompile)
-            return { {}, "RenderGraph", rgCompile.ErrorMessage };
+        if (auto result = CompileRenderGraph(sceneWidth, sceneHeight); !result)
+            return result;
         if (std::find(g_ActiveDeferredProfiles.begin(), g_ActiveDeferredProfiles.end(), this) == g_ActiveDeferredProfiles.end())
             g_ActiveDeferredProfiles.push_back(this);
 
         auto& targets = RenderTargetManager::Get();
         auto& passes = RenderPassManager::Get();
-        std::map<std::string, std::vector<std::wstring>, std::less<>> outputs;
+        DeferredOutputTargets outputs;
         const auto createTarget = [&](const std::wstring& name, ETextureFormat format, uint32 resolution = 0,
             bool cube = false, vec4 clearColor = vec4(0.f))
         {
@@ -432,14 +476,7 @@ namespace Engine
             m_PassIdToGraphId[id] = pass.Id;
         }
 
-        const auto& snapTextures = m_RenderGraph.GetDebugSnapshot().Textures;
-        m_LogicalTextureTargets.assign(snapTextures.size(), {});
-        for (std::size_t i = 0; i < snapTextures.size(); ++i)
-        {
-            if (const auto outIt = outputs.find(snapTextures[i].Name); outIt != outputs.end() && !outIt->second.empty())
-                m_LogicalTextureTargets[i] = outIt->second.front();
-        }
-
+        m_LogicalTextureTargets = BuildLogicalTextureTargets(m_RenderGraph.GetDebugSnapshot(), outputs);
         m_ColorTarget = outputs.at(profile.Output).front();
         return {};
     }
@@ -466,6 +503,8 @@ namespace Engine
         m_LogicalTextureTargets.clear();
         m_PassIdToGraphId.clear();
         m_RenderGraph.Reset();
+        m_TransientPlan = {};
+        m_TransientAllocationFailed = false;
         m_Profile = {};
         m_ViewName.clear();
         m_Passes.clear();
@@ -476,8 +515,6 @@ namespace Engine
         m_LightingInputs = {};
         m_PointShadowInput.clear();
         m_ColorTarget.clear();
-        m_InternalWidth = 0;
-        m_InternalHeight = 0;
         m_UsesScenePostProcess = false;
     }
 
@@ -486,8 +523,7 @@ namespace Engine
         if (width == 0 || height == 0 || m_Targets.empty())
             return EResult::InvalidArgument;
 
-        const uint32 targetWidth = HasInternalResolution() ? m_InternalWidth : width;
-        const uint32 targetHeight = HasInternalResolution() ? m_InternalHeight : height;
+        const auto [targetWidth, targetHeight] = ResolveSceneSize(width, height);
 
         auto& targets = RenderTargetManager::Get();
         bool succeeded = true;
@@ -504,8 +540,11 @@ namespace Engine
         }
         if (succeeded && !m_Profile.Passes.empty())
         {
-            if (BuildRenderGraphFromProfile(m_Profile, targetWidth, targetHeight, m_RenderGraph))
-                (void)m_RenderGraph.Compile();
+            if (const auto result = CompileRenderGraph(targetWidth, targetHeight); !result)
+            {
+                ENGINE_LOG_ERROR("Render graph resize failed: view={}, error={}", m_ViewName, result.Message);
+                return EResult::Fail;
+            }
         }
         return succeeded ? EResult::Success : EResult::Fail;
     }

@@ -3,6 +3,7 @@
 #include "Engine_API.h"
 #include "Types.h"
 #include "ReflectionMacro.h"
+#include <glm/ext/matrix_transform.hpp>
 
 STRUCT()
 struct ENGINE_API Bone

@@ -97,7 +97,7 @@ CompositeVFXSystem* CompositeVFXSystem::Create(void* arg)
 	return instance;
 }
 
-void CompositeVFXSystem::OnUpdate(entt::registry& registry, const vector<Scene*>& activeScenes, f32 dt)
+void CompositeVFXSystem::OnUpdate(entt::registry& registry, const std::vector<Scene*>& activeScenes, f32 dt)
 {
 	for (Scene* scene : activeScenes)
 	{
@@ -699,7 +699,7 @@ Engine::uint32 CompositeVFXSystem::CollectFlashLights(const Scene& scene, std::s
 	return count;
 }
 
-void CompositeVFXSystem::OnSubmit(entt::registry& registry, const vector<Scene*>& activeScenes, f32 dt)
+void CompositeVFXSystem::OnSubmit(entt::registry& registry, const std::vector<Scene*>& activeScenes, f32 dt)
 {
 	// 불투명·마스크드 트랙은 Geometry, 알파·가산·데칼 트랙은 ForwardTransparent로 제출한다.
 	const auto targets = VFXPassHelper::CollectVFXViewportTargets();

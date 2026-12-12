@@ -10,13 +10,14 @@
 #include "AudioClip.h"
 #include "AudioMixer.h"
 #include "ResourceManager.h"
+#include "PakArchive.h"
 #include "InputManager.h"
 #include "SceneManager.h"
 #include "SceneTransitionManager.h"
 #include "SystemManager.h"
 #include "DataTable.h"
 #include "ActionCombatHelpers.h"
-#include "StrategyRpgHelpers.h"
+#include "Gameplay/Private/GameplaySession.h"
 #include "PlatformPath.h"
 #include "UITween.h"
 #include "UIProjection.h"
@@ -29,7 +30,6 @@
 #include <limits>
 #include <mutex>
 #include <string_view>
-#include <unordered_map>
 
 namespace Engine
 {
@@ -566,30 +566,6 @@ namespace Engine
 	// ── DataTable / Combat / Quest ──
 	namespace
 	{
-		std::mutex& GetGameplayCacheMutex()
-		{
-			static std::mutex s_mutex;
-			return s_mutex;
-		}
-
-		std::unordered_map<std::string, DataTable>& GetDataTableCache()
-		{
-			static std::unordered_map<std::string, DataTable> s_tables;
-			return s_tables;
-		}
-
-		QuestTracker& GetQuestTracker()
-		{
-			static QuestTracker s_questTracker;
-			return s_questTracker;
-		}
-
-		InventoryContainer& GetInventoryContainer()
-		{
-			static InventoryContainer s_inventory;
-			return s_inventory;
-		}
-
 		uint64 HashFnv1a64(std::string_view key) noexcept
 		{
 			uint64 hash = 14695981039346656037ULL;
@@ -621,16 +597,18 @@ namespace Engine
 			return false;
 		}
 
-		std::lock_guard<std::mutex> lock(GetGameplayCacheMutex());
-		GetDataTableCache()[tableId] = std::move(table);
+		auto& session = GameplaySession::Get();
+		std::lock_guard lock(session.Mutex);
+		session.Tables[tableId] = std::move(table);
 		return true;
 	}
 
 	std::string GraphGameplayLibrary::GetDataTableString(const std::string& tableId, const std::string& key, const std::string& column, const std::string& defaultValue)
 	{
 		if (tableId.empty() || key.empty() || column.empty()) return defaultValue;
-		std::lock_guard<std::mutex> lock(GetGameplayCacheMutex());
-		const auto& cache = GetDataTableCache();
+		auto& session = GameplaySession::Get();
+		std::lock_guard lock(session.Mutex);
+		const auto& cache = session.Tables;
 		const auto it = cache.find(tableId);
 		if (it == cache.end()) return defaultValue;
 
@@ -642,8 +620,9 @@ namespace Engine
 	int64 GraphGameplayLibrary::GetDataTableInt(const std::string& tableId, const std::string& key, const std::string& column, int64 defaultValue)
 	{
 		if (tableId.empty() || key.empty() || column.empty()) return defaultValue;
-		std::lock_guard<std::mutex> lock(GetGameplayCacheMutex());
-		const auto& cache = GetDataTableCache();
+		auto& session = GameplaySession::Get();
+		std::lock_guard lock(session.Mutex);
+		const auto& cache = session.Tables;
 		const auto it = cache.find(tableId);
 		if (it == cache.end()) return defaultValue;
 
@@ -663,8 +642,9 @@ namespace Engine
 	float GraphGameplayLibrary::GetDataTableFloat(const std::string& tableId, const std::string& key, const std::string& column, float defaultValue)
 	{
 		if (tableId.empty() || key.empty() || column.empty()) return defaultValue;
-		std::lock_guard<std::mutex> lock(GetGameplayCacheMutex());
-		const auto& cache = GetDataTableCache();
+		auto& session = GameplaySession::Get();
+		std::lock_guard lock(session.Mutex);
+		const auto& cache = session.Tables;
 		const auto it = cache.find(tableId);
 		if (it == cache.end()) return defaultValue;
 
@@ -676,8 +656,9 @@ namespace Engine
 	bool GraphGameplayLibrary::GetDataTableBool(const std::string& tableId, const std::string& key, const std::string& column, bool defaultValue)
 	{
 		if (tableId.empty() || key.empty() || column.empty()) return defaultValue;
-		std::lock_guard<std::mutex> lock(GetGameplayCacheMutex());
-		const auto& cache = GetDataTableCache();
+		auto& session = GameplaySession::Get();
+		std::lock_guard lock(session.Mutex);
+		const auto& cache = session.Tables;
 		const auto it = cache.find(tableId);
 		if (it == cache.end()) return defaultValue;
 
@@ -727,8 +708,9 @@ namespace Engine
 		{
 			return false;
 		}
-		std::lock_guard<std::mutex> lock(GetGameplayCacheMutex());
-		return GetQuestTracker().StartQuest(HashFnv1a64(questId), static_cast<uint32>(targetCount));
+		auto& session = GameplaySession::Get();
+		std::lock_guard lock(session.Mutex);
+		return session.Quests.StartQuest(HashFnv1a64(questId), static_cast<uint32>(targetCount));
 	}
 
 	bool GraphGameplayLibrary::AdvanceQuest(const std::string& questId, int64 delta)
@@ -737,22 +719,25 @@ namespace Engine
 		{
 			return false;
 		}
-		std::lock_guard<std::mutex> lock(GetGameplayCacheMutex());
-		return GetQuestTracker().AdvanceQuest(HashFnv1a64(questId), static_cast<uint32>(delta));
+		auto& session = GameplaySession::Get();
+		std::lock_guard lock(session.Mutex);
+		return session.Quests.AdvanceQuest(HashFnv1a64(questId), static_cast<uint32>(delta));
 	}
 
 	bool GraphGameplayLibrary::FailQuest(const std::string& questId)
 	{
 		if (questId.empty()) return false;
-		std::lock_guard<std::mutex> lock(GetGameplayCacheMutex());
-		return GetQuestTracker().FailQuest(HashFnv1a64(questId));
+		auto& session = GameplaySession::Get();
+		std::lock_guard lock(session.Mutex);
+		return session.Quests.FailQuest(HashFnv1a64(questId));
 	}
 
 	bool GraphGameplayLibrary::IsQuestCompleted(const std::string& questId)
 	{
 		if (questId.empty()) return false;
-		std::lock_guard<std::mutex> lock(GetGameplayCacheMutex());
-		return GetQuestTracker().GetQuestState(HashFnv1a64(questId)) == QuestState::Completed;
+		auto& session = GameplaySession::Get();
+		std::lock_guard lock(session.Mutex);
+		return session.Quests.GetQuestState(HashFnv1a64(questId)) == QuestState::Completed;
 	}
 
 	// ── UI Tween & Projection ──
@@ -882,8 +867,9 @@ namespace Engine
 		if (itemId.empty() || count <= 0 || maxStack <= 0)
 			return 0;
 
-		std::lock_guard<std::mutex> lock(GetGameplayCacheMutex());
-		return static_cast<int64>(GetInventoryContainer().AddItem(
+		auto& session = GameplaySession::Get();
+		std::lock_guard lock(session.Mutex);
+		return static_cast<int64>(session.Inventory.AddItem(
 			HashFnv1a64(itemId), ClampPositiveToUint32(count), ClampPositiveToUint32(maxStack)));
 	}
 
@@ -892,8 +878,9 @@ namespace Engine
 		if (itemId.empty() || count <= 0)
 			return 0;
 
-		std::lock_guard<std::mutex> lock(GetGameplayCacheMutex());
-		return static_cast<int64>(GetInventoryContainer().RemoveItem(
+		auto& session = GameplaySession::Get();
+		std::lock_guard lock(session.Mutex);
+		return static_cast<int64>(session.Inventory.RemoveItem(
 			HashFnv1a64(itemId), ClampPositiveToUint32(count)));
 	}
 
@@ -902,14 +889,16 @@ namespace Engine
 		if (itemId.empty())
 			return 0;
 
-		std::lock_guard<std::mutex> lock(GetGameplayCacheMutex());
-		return static_cast<int64>(GetInventoryContainer().GetItemCount(HashFnv1a64(itemId)));
+		auto& session = GameplaySession::Get();
+		std::lock_guard lock(session.Mutex);
+		return static_cast<int64>(session.Inventory.GetItemCount(HashFnv1a64(itemId)));
 	}
 
 	void GraphGameplayLibrary::ClearInventory()
 	{
-		std::lock_guard<std::mutex> lock(GetGameplayCacheMutex());
-		GetInventoryContainer().Clear();
+		auto& session = GameplaySession::Get();
+		std::lock_guard lock(session.Mutex);
+		session.Inventory.Clear();
 	}
 
 	// ── NavGrid Dynamic Obstacles ──
@@ -962,12 +951,6 @@ namespace Engine
 
 	void GraphGameplayLibrary::ResetSessionState()
 	{
-		{
-			std::lock_guard<std::mutex> lock(GetGameplayCacheMutex());
-			GetDataTableCache().clear();
-			GetQuestTracker().Clear();
-			GetInventoryContainer().Clear();
-		}
-		CombatEffectService::Reset();
+		GameplaySession::Get().Reset();
 	}
 }

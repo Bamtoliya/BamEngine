@@ -1,10 +1,10 @@
 ﻿#pragma once
 
-#include "Engine_Includes.h"
 #include "Animation.h"
 #include "ResourceHandle.h"
 #include "ReflectionMacro.h"
 #include <array>
+#include <string>
 #include <vector>
 
 BEGIN(Engine)

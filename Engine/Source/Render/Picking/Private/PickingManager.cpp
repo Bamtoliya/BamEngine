@@ -3,6 +3,7 @@
 #include "PickingManager.h"
 #include "ComponentEnable.h"
 #include "SceneManager.h"
+#include "Scene.h"
 #include "WorldComponents.h"
 #include "RenderComponents.h"
 #include "TransformSystem.h"
@@ -14,6 +15,7 @@
 #include "SplineComponent.h"
 #include "SplineMeshComponent.h"
 #include "SplineMeshDeformCache.h"
+#include <cmath>
 
 IMPLEMENT_SINGLETON(PickingManager)
 
@@ -51,7 +53,7 @@ void PickingManager::EndFrame(bool frameSucceeded)
 	m_CompletedPickingFrameSerial = m_PickingFrameSerial;
 }
 
-void PickingManager::ClearPickingTargets(vector<PickingTarget>& targets)
+void PickingManager::ClearPickingTargets(std::vector<PickingTarget>& targets)
 {
 	for (auto& target : targets) Safe_Release(target.scene);
 	targets.clear();

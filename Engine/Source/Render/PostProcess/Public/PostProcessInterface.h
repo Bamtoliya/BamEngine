@@ -1,11 +1,12 @@
 ﻿#pragma once
 
-#include "Engine_Includes.h"
 #include "RenderPassTypes.h"
 #include "MaterialInterface.h"
 #include "CameraBuffer.h"
 #include "DepthOfField.h"
 #include <optional>
+#include <unordered_map>
+#include <vector>
 
 BEGIN(Engine)
 
@@ -47,7 +48,7 @@ public:
 	virtual void ResetHistory() {}
 	// 슬롯 패스 앞에 실행해야 하는 보조 패스. 실행 순서대로 넣는다(같은 우선순위에서는 먼저 등록한 패스가 먼저 실행된다).
 	// PostProcessPipeline이 체인 안의 위치에 맞춰 우선순위를 정한다.
-	virtual void GetPrePasses(vector<RenderPassID>& outPasses) const {}
+	virtual void GetPrePasses(std::vector<RenderPassID>& outPasses) const {}
 	// SubmitPass 직전에 호출된다. nullptr이면 장면 입력이 없다. 포인터는 이 프레임의 Execute 동안만 유효하다.
 	virtual void SetSceneInputs(const PostProcessSceneInputs* inputs) {}
 	// 켜져 있으면 반투명 표면의 깊이(PostProcessSceneInputs::TranslucentDepthRT)를 읽는다. 장면을 그리기 전에 렌더러가 그 타깃을 준비할지 정하는 데 쓴다.

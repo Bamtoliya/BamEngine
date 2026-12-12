@@ -1,8 +1,9 @@
 #pragma once
 
-#include "Engine_Includes.h"
 #include "Animation.h"
 #include "Skeleton.h"
+#include <unordered_map>
+#include <vector>
 
 BEGIN(Engine)
 struct BoneLocalPose
@@ -32,11 +33,11 @@ public:
 
 	static void BuildSkinningMatrices(const Skeleton& skeleton, const std::vector<BoneLocalPose>& localPose, std::vector<mat4>& outBoneMatrices);
 private:
-	static vec3 InterpolatePosition(const vector<VectorKeyframe>& keys, f64 animTime, f64 duration = 0.0, bool isLooping = false);
-	static quat InterpolateRotation(const vector<QuaternionKeyframe>& keys, f64 animTime, f64 duration = 0.0, bool isLooping = false);
-	static vec3 InterpolateScale(const vector<VectorKeyframe>& keys, f64 animTime, f64 duration = 0.0, bool isLooping = false);
+	static vec3 InterpolatePosition(const std::vector<VectorKeyframe>& keys, f64 animTime, f64 duration = 0.0, bool isLooping = false);
+	static quat InterpolateRotation(const std::vector<QuaternionKeyframe>& keys, f64 animTime, f64 duration = 0.0, bool isLooping = false);
+	static vec3 InterpolateScale(const std::vector<VectorKeyframe>& keys, f64 animTime, f64 duration = 0.0, bool isLooping = false);
 	// 단일 클립에서 특정 시간의 뼈 로컬 TRS 샘플링 헬퍼
-	static void SampleLocalTRS(const Animation& animation, const unordered_map<wstring, const AnimationTrack*>& trackMap, const Bone& bone, f32 timeInSeconds, vec3& outPos, quat& outRot, vec3& outScale, bool isLooping = true, float loopBlendDuration = 0.05f);
+	static void SampleLocalTRS(const Animation& animation, const std::unordered_map<wstring, const AnimationTrack*>& trackMap, const Bone& bone, f32 timeInSeconds, vec3& outPos, quat& outRot, vec3& outScale, bool isLooping = true, float loopBlendDuration = 0.05f);
 };
 
 END

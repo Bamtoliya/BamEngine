@@ -80,6 +80,7 @@ namespace Engine
 	ENGINE_API const WindComponent* FindSceneWind(const entt::registry& registry);
 	// Normalized world XZ direction, speed, then strength.
 	ENGINE_API vec4 ReadSceneWindMotion(const WindComponent* wind);
+	void UpdateSceneWeatherAndWetness(Scene& scene, f32 dt);
 	ENGINE_API void UpdateSceneWeather(entt::registry& registry, f32 dt);
 	ENGINE_API void UpdateSurfaceWetnessReceivers(Scene& scene, f32 dt);
 	ENGINE_API void UpdateGroundWetness(Scene& scene, f32 dt);

@@ -6,6 +6,7 @@
 #include <cstdlib>
 #include <fstream>
 #include <system_error>
+#include <utility>
 
 namespace Engine
 {
@@ -498,10 +499,10 @@ namespace Engine
 		return *cell;
 	}
 
-	int32 DataTable::GetInt(
+	std::int32_t DataTable::GetInt(
 		std::size_t row,
 		std::string_view col,
-		int32 defaultVal) const
+		std::int32_t defaultVal) const
 	{
 		const std::string* cell = GetCellPtr(row, col);
 		if (cell == nullptr)
@@ -511,7 +512,7 @@ namespace Engine
 		if (trimmed.empty())
 			return defaultVal;
 
-		int32 parsed = 0;
+		std::int32_t parsed = 0;
 		const char* begin = trimmed.data();
 		const char* end = begin + trimmed.size();
 		const auto [ptr, ec] = std::from_chars(begin, end, parsed);
@@ -521,10 +522,10 @@ namespace Engine
 		return parsed;
 	}
 
-	f32 DataTable::GetFloat(
+	float DataTable::GetFloat(
 		std::size_t row,
 		std::string_view col,
-		f32 defaultVal) const
+		float defaultVal) const
 	{
 		const std::string* cell = GetCellPtr(row, col);
 		if (cell == nullptr)
@@ -535,7 +536,7 @@ namespace Engine
 			return defaultVal;
 
 #if defined(__cpp_lib_to_chars) && __cpp_lib_to_chars >= 201611L
-		f32 parsed = 0.0f;
+		float parsed = 0.0f;
 		const char* begin = trimmed.data();
 		const char* end = begin + trimmed.size();
 		const auto [ptr, ec] = std::from_chars(begin, end, parsed);
@@ -546,7 +547,7 @@ namespace Engine
 		std::string buffer(trimmed);
 		errno = 0;
 		char* endPtr = nullptr;
-		const f32 parsed = std::strtof(buffer.c_str(), &endPtr);
+		const float parsed = std::strtof(buffer.c_str(), &endPtr);
 		if (errno == ERANGE || endPtr != buffer.c_str() + buffer.size() || !std::isfinite(parsed))
 			return defaultVal;
 		return parsed;

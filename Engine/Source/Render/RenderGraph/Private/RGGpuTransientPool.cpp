@@ -46,12 +46,18 @@ namespace Engine
         m_SlotTextures.clear();
         m_LogicalToSlot.clear();
         for (auto& entry : m_Pool)
-            entry.InUseThisFrame = false;
+            entry.Use = SlotUse::Available;
     }
 
     bool RGGpuTransientPool::AcquireForPlan(RHI& rhi, const RGTransientAllocationPlan& plan)
     {
-        m_LogicalToSlot = plan.TextureToSlot;
+        return AcquireForPlan(plan, [&rhi](const RHITextureDesc& desc) { return rhi.CreateTexture(desc); });
+    }
+
+    bool RGGpuTransientPool::AcquireForPlan(const RGTransientAllocationPlan& plan,
+        const std::function<RHITexture*(const ::RHITextureDesc&)>& createTexture)
+    {
+        m_LogicalToSlot.clear();
         m_SlotTextures.assign(plan.TextureSlots.size(), nullptr);
 
         for (std::size_t s = 0; s < plan.TextureSlots.size(); ++s)
@@ -61,10 +67,9 @@ namespace Engine
 
             for (auto& entry : m_Pool)
             {
-                if (!entry.InUseThisFrame && entry.Texture && entry.Desc == reqDesc)
+                if (entry.Use == SlotUse::Available && entry.Texture && entry.Desc == reqDesc)
                 {
-                    entry.InUseThisFrame = true;
-                    entry.LastUsedFrame = m_CurrentFrame;
+                    entry.Use = SlotUse::Reserved;
                     acquired = entry.Texture;
                     break;
                 }
@@ -72,17 +77,31 @@ namespace Engine
 
             if (!acquired)
             {
-                const RHITextureDesc rhiDesc = ToRHITextureDesc(reqDesc);
-                acquired = rhi.CreateTexture(rhiDesc);
+                acquired = createTexture ? createTexture(ToRHITextureDesc(reqDesc)) : nullptr;
                 if (!acquired)
+                {
+                    // 이번 시도의 예약만 취소한다. 같은 프레임에 이미 사용한 텍스처는 유지한다.
+                    for (auto& entry : m_Pool)
+                        if (entry.Use == SlotUse::Reserved)
+                            entry.Use = SlotUse::Available;
+                    m_SlotTextures.clear();
                     return false;
+                }
 
-                m_Pool.push_back(PooledTexture{ reqDesc, acquired, m_CurrentFrame, true });
+                m_Pool.push_back(PooledTexture{ reqDesc, acquired, m_CurrentFrame, SlotUse::Reserved });
             }
 
             m_SlotTextures[s] = acquired;
         }
 
+        for (auto& entry : m_Pool)
+        {
+            if (entry.Use != SlotUse::Reserved)
+                continue;
+            entry.Use = SlotUse::Acquired;
+            entry.LastUsedFrame = m_CurrentFrame;
+        }
+        m_LogicalToSlot = plan.TextureToSlot;
         return true;
     }
 
@@ -100,7 +119,7 @@ namespace Engine
     {
         for (auto it = m_Pool.begin(); it != m_Pool.end();)
         {
-            const bool expired = !it->InUseThisFrame &&
+            const bool expired = it->Use == SlotUse::Available &&
                 (m_CurrentFrame >= it->LastUsedFrame) &&
                 ((m_CurrentFrame - it->LastUsedFrame) > maxIdleFrames);
             if (expired)

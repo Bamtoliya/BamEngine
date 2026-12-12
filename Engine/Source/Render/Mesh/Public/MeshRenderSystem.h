@@ -3,6 +3,7 @@
 #include "System.h"
 #include "RenderTypes.h"
 #include "StreamingDemand.h"
+#include <unordered_map>
 
 BEGIN(Engine)
 class RenderPass;
@@ -31,13 +32,13 @@ public:
 	static MeshRenderSystem* Create(void* arg = nullptr);
 	virtual void Free() override;
 public:
-	virtual void OnSubmit(entt::registry& registry, const vector<Scene*>& activeScenes, f32 dt) override;
+	virtual void OnSubmit(entt::registry& registry, const std::vector<Scene*>& activeScenes, f32 dt) override;
 
 private:
-	vector<PassTarget> m_ScratchTargets;
-	vector<RenderPassID> m_ScratchViews;
-	vector<StreamingView> m_ScratchStreamingViews;
-	vector<int32> m_ScratchViewLODs;
-	unordered_map<const Shader*, bool> m_ScratchPlainUVShaders;
+	std::vector<PassTarget> m_ScratchTargets;
+	std::vector<RenderPassID> m_ScratchViews;
+	std::vector<StreamingView> m_ScratchStreamingViews;
+	std::vector<int32> m_ScratchViewLODs;
+	std::unordered_map<const Shader*, bool> m_ScratchPlainUVShaders;
 };
 END

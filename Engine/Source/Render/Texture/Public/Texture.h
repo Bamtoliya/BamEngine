@@ -4,6 +4,7 @@
 #include "TextureBinaryHeader.h"
 #include "Resource.h"
 #include "TextureMipCache.h"
+#include <vector>
 
 BEGIN(Engine)
 struct TextureCreateDesc : public ResourceCreateDesc
@@ -24,9 +25,9 @@ class ENGINE_API Texture final : public Resource
 private:
 	Texture() : Resource(EResourceType::Texture) {}
 	EResult Initialize(void* arg = nullptr) override;
-	EResult InitializeFromEncodedMemory(const vector<uint8>& encodedData, bool generateMips = true);
-	EResult InitializeFromDDSMemory(const vector<uint8>& ddsData);
-	EResult InitializeFromHDRMemory(const vector<uint8>& hdrData, bool generateMips = true);
+	EResult InitializeFromEncodedMemory(const std::vector<uint8>& encodedData, bool generateMips = true);
+	EResult InitializeFromDDSMemory(const std::vector<uint8>& ddsData);
+	EResult InitializeFromHDRMemory(const std::vector<uint8>& hdrData, bool generateMips = true);
 public:
 	virtual ~Texture() = default;
 public:
@@ -34,11 +35,11 @@ public:
 	// 픽셀을 해석하지 않고 이미지 크기만 읽는다.
 	static bool ReadImageSize(const std::filesystem::path& path, uint32& width, uint32& height);
 	static Texture* Create(void* arg = nullptr);
-	static Texture* Create(const TextureBinaryHeader& header, const vector<uint8>& pixelData, const wstring& key = L"");
+	static Texture* Create(const TextureBinaryHeader& header, const std::vector<uint8>& pixelData, const wstring& key = L"");
 	static Texture* CreateFromRHITexture(RHITexture* rhiTexture, const wstring& key = L"");
-	static Texture* CreateFromEncodedMemory(const vector<uint8>& encodedData, const wstring& key = L"", bool generateMips = true);
-	static Texture* CreateFromDDSMemory(const vector<uint8>& ddsData, const wstring& key = L"");
-	static Texture* CreateFromHDRMemory(const vector<uint8>& hdrData, const wstring& key = L"", bool generateMips = true);
+	static Texture* CreateFromEncodedMemory(const std::vector<uint8>& encodedData, const wstring& key = L"", bool generateMips = true);
+	static Texture* CreateFromDDSMemory(const std::vector<uint8>& ddsData, const wstring& key = L"");
+	static Texture* CreateFromHDRMemory(const std::vector<uint8>& hdrData, const wstring& key = L"", bool generateMips = true);
 	virtual void Free() override;
 #pragma endregion
 
@@ -57,7 +58,7 @@ public:
 	f32 GetWorldHeight()const { return GetRHITexture()->GetHeight() / m_PixelPerUnit; }
 	f32 GetPixelPerUnit() const { return m_PixelPerUnit; }
 	const TextureBinaryHeader& GetCachedHeader() const { RequireResident(); return m_CachedHeader; }
-	const vector<uint8>& GetTempData() const { RequireResident(); return m_TempData; }
+	const std::vector<uint8>& GetTempData() const { RequireResident(); return m_TempData; }
 #pragma endregion
 
 #pragma region Setter
@@ -67,7 +68,7 @@ public:
 
 #pragma region TempData
 public:
-	void SetTempData(const vector<uint8>& data)
+	void SetTempData(const std::vector<uint8>& data)
 	{
 		RequireResident();
 		m_TempData = data;
@@ -83,7 +84,7 @@ public:
 	[[nodiscard]] archive::ArchiveResult WriteArchive(archive::IArchive& ar) const override;
 	[[nodiscard]] archive::ArchiveResult ReadArchive(const archive::IArchive& ar) override;
 	EResult Reload(const std::filesystem::path& filePath = {}) override;
-	EResult ReloadFromEncodedMemory(const vector<uint8>& encodedData, bool generateMips = true);
+	EResult ReloadFromEncodedMemory(const std::vector<uint8>& encodedData, bool generateMips = true);
 	EResult UploadToGPU() override;
 	// 자리만 등록한 텍스처의 GPU 텍스처를 일부 밉으로 바꾼다. CPU 픽셀은 보관하지 않으며 여전히 자리만 등록한 상태다.
 	EResult ApplyStreamedMips(const TextureMipData& mips);
@@ -102,7 +103,7 @@ private:
 	f32 m_PixelPerUnit = { DEFAULT_PPU };
 
 	TextureBinaryHeader m_CachedHeader; // 보관한 CPU 픽셀의 형식과 크기
-	vector<uint8> m_TempData; // 저장과 재로드에 사용할 CPU 픽셀
+	std::vector<uint8> m_TempData; // 저장과 재로드에 사용할 CPU 픽셀
 #pragma endregion
 };
 END

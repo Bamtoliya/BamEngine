@@ -4,30 +4,35 @@
 #include "InputActionSettings.h"
 #include "InputMap.h"
 #include "KeyChord.h"
+#include <SDL3/SDL_events.h>
+#include <array>
+#include <filesystem>
+#include <map>
+#include <optional>
+#include <set>
+#include <utility>
 
-using namespace std;
+#define KEY_DOWN(key) ::Engine::InputManager::Get().IsKeyButtonDown(key)
+#define KEY_UP(key) ::Engine::InputManager::Get().IsKeyButtonUp(key)
+#define KEY_PRESSED(key) ::Engine::InputManager::Get().IsKeyButtonPressed(key)
 
-#define KEY_DOWN(key) InputManager::Get().IsKeyButtonDown(key)
-#define KEY_UP(key) InputManager::Get().IsKeyButtonUp(key)
-#define KEY_PRESSED(key) InputManager::Get().IsKeyButtonPressed(key)
+#define MOUSE_BUTTON_DOWN(button) ::Engine::InputManager::Get().IsMouseButtonDown(button)
+#define MOUSE_BUTTON_UP(button) ::Engine::InputManager::Get().IsMouseButtonUp(button)
+#define MOUSE_BUTTON_PRESSED(button) ::Engine::InputManager::Get().IsMouseButtonPressed(button)
 
-#define MOUSE_BUTTON_DOWN(button) InputManager::Get().IsMouseButtonDown(button)
-#define MOUSE_BUTTON_UP(button) InputManager::Get().IsMouseButtonUp(button)
-#define MOUSE_BUTTON_PRESSED(button) InputManager::Get().IsMouseButtonPressed(button)
+#define MOUSE_BUTTON_DOUBLE_CLICK(button) ::Engine::InputManager::Get().IsMouseButtonDoubleClicked(button)
+#define MOUSE_BUTTON_DRAGGING(button) ::Engine::InputManager::Get().IsMouseButtonDragging(button)
 
-#define MOUSE_BUTTON_DOUBLE_CLICK(button) InputManager::Get().IsMouseButtonDoubleClicked(button)
-#define MOUSE_BUTTON_DRAGGING(button) InputManager::Get().IsMouseButtonDragging(button)
+#define MOUSE_POSITION ::Engine::InputManager::Get().GetMousePosition()
 
-#define MOUSE_POSITION InputManager::Get().GetMousePosition()
-
-#define MOUSE_SCROLL InputManager::Get().GetMouseScrollDelta()
+#define MOUSE_SCROLL ::Engine::InputManager::Get().GetMouseScrollDelta()
 
 struct MouseStateData
 {
-	f32 LastDownTime = -1.0f;
-	vec2 DownPosition = vec2(0.f);
+	Engine::f32 LastDownTime = -1.0f;
+	Engine::vec2 DownPosition = Engine::vec2(0.f);
 	bool IsDragging = false;
-	f32 MaxDragDistance = 0.0f;
+	Engine::f32 MaxDragDistance = 0.0f;
 };
 
 BEGIN(Engine)
@@ -218,15 +223,15 @@ private:
 
 #pragma region Member Variables
 private:
-	array<uint8, SDL_SCANCODE_COUNT> m_CurrentKeyStates{}, m_PreviousKeyStates{};
-	array<bool, SDL_SCANCODE_COUNT> m_KeyDownEvents{}, m_KeyUpEvents{}, m_KeyRepeatEvents{};
-	array<bool, SDL_SCANCODE_COUNT> m_PendingKeyDown{}, m_PendingKeyUp{}, m_PendingKeyRepeat{};
-	array<uint8, SDL_SCANCODE_COUNT> m_KeyDownModifiers{}, m_PendingKeyDownModifiers{};
+	std::array<uint8, SDL_SCANCODE_COUNT> m_CurrentKeyStates{}, m_PreviousKeyStates{};
+	std::array<bool, SDL_SCANCODE_COUNT> m_KeyDownEvents{}, m_KeyUpEvents{}, m_KeyRepeatEvents{};
+	std::array<bool, SDL_SCANCODE_COUNT> m_PendingKeyDown{}, m_PendingKeyUp{}, m_PendingKeyRepeat{};
+	std::array<uint8, SDL_SCANCODE_COUNT> m_KeyDownModifiers{}, m_PendingKeyDownModifiers{};
 
-	array<uint8, static_cast<uint32>(EMouseButton::Count)> m_CurrentMouseButtonStates{};
-	array<uint8, static_cast<uint32>(EMouseButton::Count)> m_PreviousMouseButtonStates{};
-	array<bool, static_cast<uint32>(EMouseButton::Count)> m_MouseDownEvents{}, m_MouseUpEvents{};
-	array<bool, static_cast<uint32>(EMouseButton::Count)> m_PendingMouseDown{}, m_PendingMouseUp{};
+	std::array<uint8, static_cast<uint32>(EMouseButton::Count)> m_CurrentMouseButtonStates{};
+	std::array<uint8, static_cast<uint32>(EMouseButton::Count)> m_PreviousMouseButtonStates{};
+	std::array<bool, static_cast<uint32>(EMouseButton::Count)> m_MouseDownEvents{}, m_MouseUpEvents{};
+	std::array<bool, static_cast<uint32>(EMouseButton::Count)> m_PendingMouseDown{}, m_PendingMouseUp{};
 	std::vector<MouseWheelSample> m_MouseWheelSamples, m_PendingMouseWheelSamples;
 	std::array<std::optional<vec2>, static_cast<std::size_t>(EMouseButton::Count)> m_MouseDownScreenPositions{};
 	std::array<vec2, static_cast<std::size_t>(EMouseButton::Count)> m_MouseDownPositions{};
@@ -243,8 +248,8 @@ private:
 	bool m_GameplayInputEnabled = false;
 
 	bool m_VirtualInputEnabled = false;
-	array<uint8, SDL_SCANCODE_COUNT> m_VirtualKeyStates{};
-	array<uint8, static_cast<uint32>(EMouseButton::Count)> m_VirtualMouseButtonStates{};
+	std::array<uint8, SDL_SCANCODE_COUNT> m_VirtualKeyStates{};
+	std::array<uint8, static_cast<uint32>(EMouseButton::Count)> m_VirtualMouseButtonStates{};
 	vec2 m_VirtualMouseDelta = vec2(0.f);
 	vec2 m_VirtualMouseScroll = vec2(0.f);
 	std::optional<EMouseCaptureContext> m_VirtualCaptureContext;
@@ -259,8 +264,8 @@ private:
 	vec4 m_ViewportRect = vec4(0.f); // 뷰포트 영역 (x, y, width, height)
 	vec2 m_TargetResolution = vec2(1920.f, 1080.f); // 타겟 해상도 (논리적 좌표계 기준)
 
-	array<MouseStateData, static_cast<uint32>(EMouseButton::Count)> m_MouseButtonStatesData = {};
-	array<bool, static_cast<uint32>(EMouseButton::Count)> m_CurrentDoubleClicks = {false,};
+	std::array<MouseStateData, static_cast<uint32>(EMouseButton::Count)> m_MouseButtonStatesData = {};
+	std::array<bool, static_cast<uint32>(EMouseButton::Count)> m_CurrentDoubleClicks = {false,};
 private:// Input Action Maps
 	struct ButtonActionState
 	{

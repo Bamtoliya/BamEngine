@@ -1,4 +1,5 @@
 #include "Platformer2DHelpers.h"
+#include <algorithm>
 
 namespace Engine
 {

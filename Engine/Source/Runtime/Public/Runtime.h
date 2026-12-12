@@ -1,27 +1,31 @@
 ﻿#pragma once
 
 #include "Base.h"
-#include "Renderer.h"
-#include "TimeManager.h"
-#include "InputManager.h"
-#include "ResourceManager.h"
-#include "ResourceStreamer.h"
-#include "SystemManager.h"
-#include "SceneManager.h"
-#include "RenderPassManager.h"
-#include "RenderTargetManager.h"
-#include "PipelineManager.h"
-#include "SamplerManager.h"
-#include "LightManager.h"
-#include "RaytracingSceneManager.h"
-#include "LocalizationManager.h"
-#include "ReflectionRegistry.h"
-#include "PickingManager.h"
-#include "AudioManager.h"
-#include "ModuleManager.h"
+#include "RendererDesc.h"
+#include "SystemPhase.h"
 #include "PlatformPath.h"
+#include <entt/entity/registry.hpp>
 
 BEGIN(Engine)
+class AudioManager;
+class InputManager;
+class LightManager;
+class LocalizationManager;
+class ModuleManager;
+class PickingManager;
+class PipelineManager;
+class RaytracingSceneManager;
+class ReflectionRegistry;
+class RenderPassManager;
+class RenderTargetManager;
+class Renderer;
+class ResourceManager;
+class ResourceStreamer;
+class SamplerManager;
+class SceneManager;
+class SystemManager;
+class TimeManager;
+
 typedef struct RuntimeCreateInfo
 {
 	RendererDesc RendererDesc;
@@ -40,6 +44,10 @@ private:
 	Runtime() {}
 	virtual ~Runtime() = default;
 	EResult Initialize(void* arg = nullptr);
+	void ConfigurePaths(const RUNTIMEDESC& desc);
+	void ReleaseServices();
+	void ReleaseWorldServices();
+	void ReleaseRenderingServices();
 public:
 	virtual void Free() override;
 #pragma endregion

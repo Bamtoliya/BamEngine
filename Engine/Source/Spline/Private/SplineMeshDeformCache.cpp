@@ -7,6 +7,7 @@
 #include "StaticMeshRendererComponent.h"
 #include "Mesh.h"
 #include "Renderer.h"
+#include <entt/entity/registry.hpp>
 
 namespace
 {

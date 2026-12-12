@@ -1,7 +1,9 @@
 ﻿#pragma once
 
-#include "Engine_Includes.h"
-#include <lz4.h>
+#include "Engine_API.h"
+#include "Types.h"
+#include <span>
+#include <vector>
 
 namespace Engine
 {
@@ -29,18 +31,18 @@ namespace Engine
 
 	public:
 		// 순수 압축/해제 (헤더 없음)
-		static bool Compress(std::span<const uint8> src, vector<uint8>& outCompressed);
-		static bool Decompress(std::span<const uint8> compressed, uint32 uncompressedSize, vector<uint8>& outDecompressed);
+		static bool Compress(std::span<const uint8> src, std::vector<uint8>& outCompressed);
+		static bool Decompress(std::span<const uint8> compressed, uint32 uncompressedSize, std::vector<uint8>& outDecompressed);
 
 		// 헤더 포함 패킹/언패킹
 		// src.size() < rawThreshold 이면 무압축(Method=None)으로 저장
 		static bool CompressWithHeader(
 			std::span<const uint8> src,
-			vector<uint8>& outPacked,
+			std::vector<uint8>& outPacked,
 			uint32 rawThreshold = DefaultRawThreshold
 		);
 
-		static bool DecompressWithHeader(std::span<const uint8> packed, vector<uint8>& outDecompressed);
+		static bool DecompressWithHeader(std::span<const uint8> packed, std::vector<uint8>& outDecompressed);
 
 		// 유틸
 		static uint32 GetMaxCompressedSize(uint32 srcSize);

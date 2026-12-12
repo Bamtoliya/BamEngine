@@ -2,45 +2,50 @@
 
 #include "RHIResource.h"
 #include "RHIShader.h"
+#include "Functions.h"
+#include "Vertex.h"
+#include <cstddef>
+#include <functional>
+#include <vector>
 
 struct RHIDepthStencilState
 {
 	bool depthTestEnable = true;
 	bool depthWriteEnable = true;
-	ECompareOp depthCompareOp = ECompareOp::Less;
+	Engine::ECompareOp depthCompareOp = Engine::ECompareOp::Less;
 
 	bool stencilTestEnable = false;
-	uint8 stencilReadMask = 0xFF;
-	uint8 stencilWriteMask = 0xFF;
+	Engine::uint8 stencilReadMask = 0xFF;
+	Engine::uint8 stencilWriteMask = 0xFF;
 
-	EStencilOp stencilFailOp = EStencilOp::Keep;
-	EStencilOp stencilDepthFailOp = EStencilOp::Keep;
-	EStencilOp stencilPassOp = EStencilOp::Keep;
-	ECompareOp stencilCompareOp = ECompareOp::Always;
+	Engine::EStencilOp stencilFailOp = Engine::EStencilOp::Keep;
+	Engine::EStencilOp stencilDepthFailOp = Engine::EStencilOp::Keep;
+	Engine::EStencilOp stencilPassOp = Engine::EStencilOp::Keep;
+	Engine::ECompareOp stencilCompareOp = Engine::ECompareOp::Always;
 };
 
 struct RHIPipelineDesc
 {
-	EPipelineType pipelineType = EPipelineType::Graphics;
-	BlendState blendState = {};
-	EFillMode fillMode =	EFillMode::Solid;
-	ECullMode cullMode =	ECullMode::Back;
-	EFrontFace frontFace =	EFrontFace::Clockwise;
-	ETopology topology =	ETopology::TriangleList;
-	class RHIShader* vertexShader = nullptr;
-	class RHIShader* pixelShader = nullptr;
-	class RHIShader* computeShader = nullptr;
-	class RHIShader* geometryShader = nullptr;
-	class RHIShader* hullShader = nullptr;
-	class RHIShader* domainShader = nullptr;
+	Engine::EPipelineType pipelineType = Engine::EPipelineType::Graphics;
+	Engine::BlendState blendState = {};
+	Engine::EFillMode fillMode =	Engine::EFillMode::Solid;
+	Engine::ECullMode cullMode =	Engine::ECullMode::Back;
+	Engine::EFrontFace frontFace =	Engine::EFrontFace::Clockwise;
+	Engine::ETopology topology =	Engine::ETopology::TriangleList;
+	Engine::RHIShader* vertexShader = nullptr;
+	Engine::RHIShader* pixelShader = nullptr;
+	Engine::RHIShader* computeShader = nullptr;
+	Engine::RHIShader* geometryShader = nullptr;
+	Engine::RHIShader* hullShader = nullptr;
+	Engine::RHIShader* domainShader = nullptr;
 
-	uint32 colorAttachmentCount = 1;
-	ETextureFormat colorAttachmentFormats[MAX_RENDER_TARGET_COUNT] = { ETextureFormat::R8G8B8A8_UNORM, };
-	ETextureFormat depthStencilAttachmentFormat = ETextureFormat::D24_UNORM_S8_UINT;
+	Engine::uint32 colorAttachmentCount = 1;
+	Engine::ETextureFormat colorAttachmentFormats[MAX_RENDER_TARGET_COUNT] = { Engine::ETextureFormat::R8G8B8A8_UNORM, };
+	Engine::ETextureFormat depthStencilAttachmentFormat = Engine::ETextureFormat::D24_UNORM_S8_UINT;
 
 	RHIDepthStencilState depthStencilState;
 
-	vector<InputLayoutDesc> inputLayouts;
+	std::vector<Engine::InputLayoutDesc> inputLayouts;
 
 	bool operator==(const RHIPipelineDesc& other) const
 	{
@@ -60,7 +65,7 @@ struct RHIPipelineDesc
 		if (domainShader != other.domainShader) return false;
 
 		if (colorAttachmentCount != other.colorAttachmentCount) return false;
-		for (uint32 i = 0; i < colorAttachmentCount; ++i)
+		for (Engine::uint32 i = 0; i < colorAttachmentCount; ++i)
 		{
 			if (colorAttachmentFormats[i] != other.colorAttachmentFormats[i]) return false;
 		}
@@ -79,7 +84,7 @@ struct RHIPipelineDesc
 		if (depthStencilState.stencilCompareOp != other.depthStencilState.stencilCompareOp) return false;
 
 		if (inputLayouts.size() != other.inputLayouts.size()) return false;
-		for (size_t i = 0; i < inputLayouts.size(); ++i)
+		for (std::size_t i = 0; i < inputLayouts.size(); ++i)
 		{
 			if (!(inputLayouts[i] == other.inputLayouts[i])) return false;
 		}
@@ -89,53 +94,53 @@ struct RHIPipelineDesc
 };
 
 template<>
-struct hash<RHIPipelineDesc>
+struct std::hash<RHIPipelineDesc>
 {
-	size_t operator()(const RHIPipelineDesc& desc) const
+	std::size_t operator()(const RHIPipelineDesc& desc) const
 	{
-		size_t seed = 0;
-		HashCombine(seed, hash<int>()((int)desc.pipelineType));
+		std::size_t seed = 0;
+		HashCombine(seed, std::hash<int>()((int)desc.pipelineType));
 
-		HashCombine(seed, hash<bool>()(desc.blendState.enable));
-		HashCombine(seed, hash<bool>()(desc.blendState.enableColorWriteMask));
-		HashCombine(seed, hash<int>()((int)desc.blendState.srcColor));
-		HashCombine(seed, hash<int>()((int)desc.blendState.dstColor));
-		HashCombine(seed, hash<int>()((int)desc.blendState.colorBlendOp));
-		HashCombine(seed, hash<int>()((int)desc.blendState.srcAlpha));
-		HashCombine(seed, hash<int>()((int)desc.blendState.dstAlpha));
-		HashCombine(seed, hash<int>()((int)desc.blendState.alphaBlendOp));
-		HashCombine(seed, hash<int>()((int)desc.blendState.colorWriteMask));
+		HashCombine(seed, std::hash<bool>()(desc.blendState.enable));
+		HashCombine(seed, std::hash<bool>()(desc.blendState.enableColorWriteMask));
+		HashCombine(seed, std::hash<int>()((int)desc.blendState.srcColor));
+		HashCombine(seed, std::hash<int>()((int)desc.blendState.dstColor));
+		HashCombine(seed, std::hash<int>()((int)desc.blendState.colorBlendOp));
+		HashCombine(seed, std::hash<int>()((int)desc.blendState.srcAlpha));
+		HashCombine(seed, std::hash<int>()((int)desc.blendState.dstAlpha));
+		HashCombine(seed, std::hash<int>()((int)desc.blendState.alphaBlendOp));
+		HashCombine(seed, std::hash<int>()((int)desc.blendState.colorWriteMask));
 
-		HashCombine(seed, hash<int>()((int)desc.fillMode));
-		HashCombine(seed, hash<int>()((int)desc.cullMode));
-		HashCombine(seed, hash<int>()((int)desc.frontFace));
-		HashCombine(seed, hash<int>()((int)desc.topology));
-		HashCombine(seed, hash<void*>()(desc.vertexShader));
-		HashCombine(seed, hash<void*>()(desc.pixelShader));
+		HashCombine(seed, std::hash<int>()((int)desc.fillMode));
+		HashCombine(seed, std::hash<int>()((int)desc.cullMode));
+		HashCombine(seed, std::hash<int>()((int)desc.frontFace));
+		HashCombine(seed, std::hash<int>()((int)desc.topology));
+		HashCombine(seed, std::hash<void*>()(desc.vertexShader));
+		HashCombine(seed, std::hash<void*>()(desc.pixelShader));
 
-		HashCombine(seed, hash<int>()(desc.colorAttachmentCount));
-		for (uint32 i = 0; i < desc.colorAttachmentCount; ++i)
+		HashCombine(seed, std::hash<int>()(desc.colorAttachmentCount));
+		for (Engine::uint32 i = 0; i < desc.colorAttachmentCount; ++i)
 		{
-			HashCombine(seed, hash<int>()((int)desc.colorAttachmentFormats[i]));
+			HashCombine(seed, std::hash<int>()((int)desc.colorAttachmentFormats[i]));
 		}
-		HashCombine(seed, hash<int>()((int)desc.depthStencilAttachmentFormat));
+		HashCombine(seed, std::hash<int>()((int)desc.depthStencilAttachmentFormat));
 
-		HashCombine(seed, hash<bool>()(desc.depthStencilState.depthTestEnable));
-		HashCombine(seed, hash<bool>()(desc.depthStencilState.depthWriteEnable));
-		HashCombine(seed, hash<int>()((int)desc.depthStencilState.depthCompareOp));
-		HashCombine(seed, hash<bool>()(desc.depthStencilState.stencilTestEnable));
+		HashCombine(seed, std::hash<bool>()(desc.depthStencilState.depthTestEnable));
+		HashCombine(seed, std::hash<bool>()(desc.depthStencilState.depthWriteEnable));
+		HashCombine(seed, std::hash<int>()((int)desc.depthStencilState.depthCompareOp));
+		HashCombine(seed, std::hash<bool>()(desc.depthStencilState.stencilTestEnable));
 
-		HashCombine(seed, hash<size_t>()(desc.inputLayouts.size()));
+		HashCombine(seed, std::hash<std::size_t>()(desc.inputLayouts.size()));
 		for (const auto& layout : desc.inputLayouts)
 		{
-			HashCombine(seed, hash<uint32>()(layout.stride));
-			HashCombine(seed, hash<int>()((int)layout.inputRate));
-			HashCombine(seed, hash<uint32>()(layout.instanceDataStepRate));
+			HashCombine(seed, std::hash<Engine::uint32>()(layout.stride));
+			HashCombine(seed, std::hash<int>()((int)layout.inputRate));
+			HashCombine(seed, std::hash<Engine::uint32>()(layout.instanceDataStepRate));
 			for (const auto& attr : layout.elements)
 			{
-				HashCombine(seed, hash<uint32>()(attr.location));
-				HashCombine(seed, hash<int>()((int)attr.format));
-				HashCombine(seed, hash<uint32>()(attr.offset));
+				HashCombine(seed, std::hash<Engine::uint32>()(attr.location));
+				HashCombine(seed, std::hash<int>()((int)attr.format));
+				HashCombine(seed, std::hash<Engine::uint32>()(attr.offset));
 			}
 		}
 

@@ -1,6 +1,9 @@
 #pragma once
 
-#include "Engine_Includes.h"
+#include "Engine_API.h"
+#include "Types.h"
+#include <algorithm>
+#include <cstddef>
 #include <span>
 #include <unordered_map>
 #include <vector>
@@ -69,7 +72,7 @@ namespace Engine
 	class ENGINE_API InventoryContainer
 	{
 	public:
-		explicit InventoryContainer(size_t fixedSlotCount = 0) noexcept;
+		explicit InventoryContainer(std::size_t fixedSlotCount = 0) noexcept;
 
 		// 실제로 추가된 수량을 반환한다.
 		uint32 AddItem(uint64 itemId, uint32 count, uint32 maxStack = 99);
@@ -79,7 +82,7 @@ namespace Engine
 		[[nodiscard]] uint32 GetItemCount(uint64 itemId) const noexcept;
 		[[nodiscard]] const std::vector<InventorySlot>& GetSlots() const noexcept { return m_Slots; }
 		[[nodiscard]] bool IsFixedSize() const noexcept { return m_IsFixedSize; }
-		[[nodiscard]] size_t GetCapacity() const noexcept { return m_Slots.size(); }
+		[[nodiscard]] std::size_t GetCapacity() const noexcept { return m_Slots.size(); }
 
 		void Clear() noexcept;
 

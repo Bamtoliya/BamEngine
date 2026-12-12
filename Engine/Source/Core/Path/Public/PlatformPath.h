@@ -98,6 +98,7 @@ namespace Engine
         static std::filesystem::path ResolvePluginUri(std::string_view uri);
 
         // [외부 콘텐츠 폴더 가상 마운트 URI 시스템 ("Mount://<Alias>/...")]
+        // Direct registrations are independent of ProjectContentMounts. ClearContentMounts resets all owners.
         static bool RegisterContentMount(const ContentMountDesc& desc);
         static void UnregisterContentMount(std::string_view name);
         static void ClearContentMounts();

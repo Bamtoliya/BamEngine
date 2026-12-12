@@ -1,6 +1,9 @@
 ﻿#pragma once
 
-#include "Engine_Includes.h"
+#include "Engine_API.h"
+#include <cstdint>
+#include <string>
+#include <vector>
 #include <reflection/Annotations.h>
 
 ENUM()
@@ -15,7 +18,7 @@ enum class EShaderType
 	Unknown,
 };
 
-enum class EShaderResourceKind : uint8
+enum class EShaderResourceKind : std::uint8_t
 {
     Unknown = 0,
     UniformBuffer,
@@ -32,65 +35,65 @@ enum class EShaderResourceKind : uint8
 
 struct ShaderEntryPointInfo
 {
-    string Name = {};
+    std::string Name = {};
     EShaderType ShaderType = EShaderType::Unknown;
 };
 
 struct ShaderUniformMemberInfo
 {
-    string   Name;
-    uint32   Offset;
-    uint32   Size;
+    std::string   Name;
+    std::uint32_t   Offset;
+    std::uint32_t   Size;
 };
 
 struct ShaderResourceBindingInfo
 {
-    string Name = {};
+    std::string Name = {};
     EShaderResourceKind Kind = EShaderResourceKind::Unknown;
 
-    uint32 Set = 0;
-    uint32 Binding = 0;
-    uint32 Location = 0;
+    std::uint32_t Set = 0;
+    std::uint32_t Binding = 0;
+    std::uint32_t Location = 0;
 
-    uint32 ArraySize = 1;
-    uint32 StructSize = 0;
+    std::uint32_t ArraySize = 1;
+    std::uint32_t StructSize = 0;
 
     bool bWritable = false;
 
-    vector<ShaderUniformMemberInfo> Members; 
+    std::vector<ShaderUniformMemberInfo> Members;
 };
 
 struct ShaderInterfaceVariableInfo
 {
-    string Name = {};
-    uint32 Location = 0;
+    std::string Name = {};
+    std::uint32_t Location = 0;
 
-    uint32 VectorSize = 1;
-    uint32 Columns = 1;
-    uint32 BitWidth = 32;
+    std::uint32_t VectorSize = 1;
+    std::uint32_t Columns = 1;
+    std::uint32_t BitWidth = 32;
 };
 
 struct ShaderReflectionInfo
 {
-    vector<ShaderEntryPointInfo> EntryPoints = {};
+    std::vector<ShaderEntryPointInfo> EntryPoints = {};
 
     EShaderType DefaultShaderType = EShaderType::Unknown;
-    string DefaultEntryPoint = {};
+    std::string DefaultEntryPoint = {};
 
-    uint32 NumSamplers = 0;
-    uint32 NumStorageTextures = 0;
-    uint32 NumStorageBuffers = 0;
-    uint32 NumUniformBuffers = 0;
+    std::uint32_t NumSamplers = 0;
+    std::uint32_t NumStorageTextures = 0;
+    std::uint32_t NumStorageBuffers = 0;
+    std::uint32_t NumUniformBuffers = 0;
 
-    uint32 PushConstantSize = 0;
+    std::uint32_t PushConstantSize = 0;
 
-    uint32 LocalSizeX = 0;
-    uint32 LocalSizeY = 0;
-    uint32 LocalSizeZ = 0;
+    std::uint32_t LocalSizeX = 0;
+    std::uint32_t LocalSizeY = 0;
+    std::uint32_t LocalSizeZ = 0;
 
-    vector<ShaderResourceBindingInfo> Resources = {};
-    vector<ShaderInterfaceVariableInfo> StageInputs = {};
-    vector<ShaderInterfaceVariableInfo> StageOutputs = {};
+    std::vector<ShaderResourceBindingInfo> Resources = {};
+    std::vector<ShaderInterfaceVariableInfo> StageInputs = {};
+    std::vector<ShaderInterfaceVariableInfo> StageOutputs = {};
 };
 
-ENGINE_API ShaderReflectionInfo ReflectSPIRV(const vector<uint8>& bytecode);
+ENGINE_API ShaderReflectionInfo ReflectSPIRV(const std::vector<std::uint8_t>& bytecode);

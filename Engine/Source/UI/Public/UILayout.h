@@ -1,10 +1,14 @@
 #pragma once
 
-#include "Engine_Includes.h"
+#include "Engine_API.h"
 #include "UIComponents.h"
 #include "UIEllipseMaskGeometry.h"
 #include "UIAlphaMaskGeometry.h"
+#include <entt/entity/entity.hpp>
+#include <entt/entity/fwd.hpp>
+#include <cstdint>
 #include <optional>
+#include <vector>
 
 namespace Engine
 {

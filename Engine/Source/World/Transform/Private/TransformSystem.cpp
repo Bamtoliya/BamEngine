@@ -1,4 +1,5 @@
 ﻿#include "TransformSystem.h"
+#include "Scene.h"
 #include "WorldComponents.h"
 #include <glm/gtx/matrix_decompose.hpp>
 

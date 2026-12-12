@@ -233,6 +233,13 @@ namespace Engine
 		return vec4(direction, speed, strength);
 	}
 
+	void UpdateSceneWeatherAndWetness(Scene& scene, f32 dt)
+	{
+		UpdateSceneWeather(scene.GetRegistry(), dt);
+		UpdateGroundWetness(scene, dt);
+		UpdateSurfaceWetnessReceivers(scene, dt);
+	}
+
 	void UpdateSceneWeather(entt::registry& registry, f32 dt)
 	{
 		const auto entity = FindEnabledEnvironmentComponent<SceneWeatherComponent>(registry);

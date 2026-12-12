@@ -2,6 +2,7 @@
 
 #include "Base.h"
 #include "RHISampler.h"
+#include <unordered_map>
 
 BEGIN(Engine)
 class ENGINE_API SamplerManager final : public Base
@@ -27,7 +28,7 @@ public:
 
 #pragma region Variable
 private:
-	unordered_map<SamplerDesc, RHISampler*> m_Samplers;
+	std::unordered_map<SamplerDesc, RHISampler*> m_Samplers;
 	RHISampler* m_DefaultSampler = { nullptr };
 	RHI* m_RHI = { nullptr };
 #pragma endregion

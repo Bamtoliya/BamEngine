@@ -9,6 +9,9 @@
 #include "Scene.h"
 #include "Entity.h"
 #include <cmath>
+#include <filesystem>
+#include <iterator>
+#include <type_traits>
 #include <Windows.h>
 #include <coreclr_delegates.h>
 #include <hostfxr.h>

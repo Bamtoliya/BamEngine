@@ -1,4 +1,11 @@
-﻿#include "UIRenderSystem.h"
+﻿#if defined(_WIN32)
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <Windows.h>
+#endif
+
+#include "UIRenderSystem.h"
 #include "UITextTexture.h"
 #include "UILayout.h"
 #include "LocalizationManager.h"

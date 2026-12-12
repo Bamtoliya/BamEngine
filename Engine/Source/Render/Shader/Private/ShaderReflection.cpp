@@ -1,7 +1,7 @@
-﻿#pragma once
-
-#include "ShaderReflection.h"
-#include <spirv_cross/spirv_cross_c.h>
+﻿#include "ShaderReflection.h"
+#include <spirv_cross_c.h>
+#include <cstddef>
+#include <utility>
 
 static EShaderType ToShaderType(SpvExecutionModel model)
 {
@@ -35,7 +35,7 @@ static EShaderResourceKind ToResourceKind(spvc_resource_type type)
     }
 }
 
-static uint32 GetArraySize(spvc_compiler compiler, spvc_type_id typeId)
+static std::uint32_t GetArraySize(spvc_compiler compiler, spvc_type_id typeId)
 {
     spvc_type type = spvc_compiler_get_type_handle(compiler, typeId);
     unsigned dims = spvc_type_get_num_array_dimensions(type);
@@ -43,17 +43,17 @@ static uint32 GetArraySize(spvc_compiler compiler, spvc_type_id typeId)
         return 1;
 
     if (spvc_type_array_dimension_is_literal(type, 0))
-        return static_cast<uint32>(spvc_type_get_array_dimension(type, 0));
+        return static_cast<std::uint32_t>(spvc_type_get_array_dimension(type, 0));
 
     return 0;
 }
 
-static uint32 GetStructSize(spvc_compiler compiler, spvc_type_id typeId)
+static std::uint32_t GetStructSize(spvc_compiler compiler, spvc_type_id typeId)
 {
     spvc_type type = spvc_compiler_get_type_handle(compiler, typeId);
-    size_t size = 0;
+    std::size_t size = 0;
     if (spvc_compiler_get_declared_struct_size(compiler, type, &size) == SPVC_SUCCESS)
-        return static_cast<uint32>(size);
+        return static_cast<std::uint32_t>(size);
     return 0;
 }
 
@@ -62,18 +62,18 @@ static void AppendResourceList(
     spvc_compiler compiler,
     spvc_resources resources,
     spvc_resource_type resourceType,
-    uint32* counter = nullptr)
+    std::uint32_t* counter = nullptr)
 {
     const spvc_reflected_resource* resourceList = nullptr;
-    size_t resourceCount = 0;
+    std::size_t resourceCount = 0;
 
     if (spvc_resources_get_resource_list_for_type(resources, resourceType, &resourceList, &resourceCount) != SPVC_SUCCESS)
         return;
 
     if (counter)
-        *counter = static_cast<uint32>(resourceCount);
+        *counter = static_cast<std::uint32_t>(resourceCount);
 
-    for (size_t i = 0; i < resourceCount; ++i)
+    for (std::size_t i = 0; i < resourceCount; ++i)
     {
         const spvc_reflected_resource& resource = resourceList[i];
 
@@ -102,10 +102,10 @@ static void AppendResourceList(
         if (resourceType == SPVC_RESOURCE_TYPE_UNIFORM_BUFFER)
         {
             spvc_type baseType = spvc_compiler_get_type_handle(compiler, resource.base_type_id);
-            const uint32 memberCount = spvc_type_get_num_member_types(baseType);
+            const std::uint32_t memberCount = spvc_type_get_num_member_types(baseType);
             item.Members.reserve(memberCount);
 
-            for (uint32 m = 0; m < memberCount; ++m)
+            for (std::uint32_t m = 0; m < memberCount; ++m)
             {
                 ShaderUniformMemberInfo member;
 
@@ -114,11 +114,11 @@ static void AppendResourceList(
 
                 unsigned offset = 0;
                 spvc_compiler_type_struct_member_offset(compiler, baseType, m, &offset);
-                member.Offset = static_cast<uint32>(offset);
+                member.Offset = static_cast<std::uint32_t>(offset);
 
-                size_t memberSize = 0;
+                std::size_t memberSize = 0;
                 spvc_compiler_get_declared_struct_member_size(compiler, baseType, m, &memberSize);
-                member.Size = static_cast<uint32>(memberSize);
+                member.Size = static_cast<std::uint32_t>(memberSize);
 
                 item.Members.push_back(std::move(member));
             }
@@ -132,18 +132,18 @@ static void AppendResourceList(
 }
 
 static void AppendStageInterfaceList(
-    vector<ShaderInterfaceVariableInfo>& outList,
+    std::vector<ShaderInterfaceVariableInfo>& outList,
     spvc_compiler compiler,
     spvc_resources resources,
     spvc_resource_type resourceType)
 {
     const spvc_reflected_resource* resourceList = nullptr;
-    size_t resourceCount = 0;
+    std::size_t resourceCount = 0;
 
     if (spvc_resources_get_resource_list_for_type(resources, resourceType, &resourceList, &resourceCount) != SPVC_SUCCESS)
         return;
 
-    for (size_t i = 0; i < resourceCount; ++i)
+    for (std::size_t i = 0; i < resourceCount; ++i)
     {
         const spvc_reflected_resource& resource = resourceList[i];
         spvc_type type = spvc_compiler_get_type_handle(compiler, resource.type_id);
@@ -162,15 +162,15 @@ static void AppendStageInterfaceList(
     }
 }
 
-ShaderReflectionInfo ReflectSPIRV(const vector<uint8>& bytecode)
+ShaderReflectionInfo ReflectSPIRV(const std::vector<std::uint8_t>& bytecode)
 {
     ShaderReflectionInfo info = {};
 
-    if (bytecode.empty() || (bytecode.size() % sizeof(uint32)) != 0)
+    if (bytecode.empty() || (bytecode.size() % sizeof(std::uint32_t)) != 0)
         return info;
 
-    const uint32_t* spirvData = reinterpret_cast<const uint32_t*>(bytecode.data());
-    size_t wordCount = bytecode.size() / sizeof(uint32_t);
+    const std::uint32_t* spirvData = reinterpret_cast<const std::uint32_t*>(bytecode.data());
+    std::size_t wordCount = bytecode.size() / sizeof(std::uint32_t);
 
     spvc_context context = nullptr;
     spvc_parsed_ir ir = nullptr;
@@ -193,10 +193,10 @@ ShaderReflectionInfo ReflectSPIRV(const vector<uint8>& bytecode)
     }
 
     const spvc_entry_point* entryPoints = nullptr;
-    size_t numEntryPoints = 0;
+    std::size_t numEntryPoints = 0;
     if (spvc_compiler_get_entry_points(compiler, &entryPoints, &numEntryPoints) == SPVC_SUCCESS)
     {
-        for (size_t i = 0; i < numEntryPoints; ++i)
+        for (std::size_t i = 0; i < numEntryPoints; ++i)
         {
             ShaderEntryPointInfo ep;
             ep.Name = entryPoints[i].name ? entryPoints[i].name : "";

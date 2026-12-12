@@ -11,6 +11,7 @@
 #include <stdexcept>
 #include <initializer_list>
 #include <source_location>
+#include <vector>
 
 namespace
 {
@@ -700,7 +701,7 @@ int main()
 		testMat.SetFloat2("UVTiling", vec2(4.0f, 5.0f));
 		testMat.SetFloat3("TintRgb", vec3(0.1f, 0.2f, 0.3f));
 
-		vector<uint8> blob;
+		std::vector<uint8> blob;
 
 		std::cerr << "[RUN] BuildConstantBufferBlob" << std::endl;
 

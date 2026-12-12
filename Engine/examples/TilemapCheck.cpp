@@ -1,5 +1,6 @@
 ﻿#include "TilemapComponent.h"
 #include "SpriteAtlas.h"
+#include "Sprite.h"
 #include "SpriteBatcher.h"
 #include "RenderCommands.h"
 #include <iostream>
@@ -25,6 +26,7 @@ namespace
 
 int main()
 {
+	using namespace Engine;
 	if (!ResourceManager::Create())
 		return Fail("Resource manager initialization failed.");
 

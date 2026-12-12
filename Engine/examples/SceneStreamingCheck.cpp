@@ -4,6 +4,7 @@
 #include "AsyncResourceLoader.h"
 #include "ResourceManager.h"
 #include "ReflectionRegistry.h"
+#include "Functions.h"
 #include "WorldComponents.h"
 #include "Mesh.h"
 #include <archive/JsonArchive.h>
@@ -154,6 +155,7 @@ namespace
 		auto& regB = sceneB->GetRegistry();
 		bool foundPersistent = false;
 		bool foundEphemeral = false;
+		bool preserved = true;
 
 		for (auto entity : regB.view<NameComponent>())
 		{
@@ -161,39 +163,15 @@ namespace
 			if (nameComp.name == L"HeroPlayer")
 			{
 				foundPersistent = true;
-				// Verify TransformComponent::position
-				if (const auto* tc = regB.try_get<TransformComponent>(entity))
-				{
-					const bool posMatches = (glm::distance(tc->position, glm::vec3(10.5f, -20.0f, 33.25f)) < 1e-4f);
-					static_cast<void>(Check(posMatches, "Persistent entity position preserved in Scene B"));
-				}
-				else
-				{
-					static_cast<void>(Check(false, "Persistent entity has TransformComponent in Scene B"));
-				}
-
-				// Verify TagComponent
-				if (const auto* tag = regB.try_get<TagComponent>(entity))
-				{
-					const bool hasPlayerTag = (tag->tags.find(L"PlayerTag") != tag->tags.end());
-					const bool hasPersistTag = (tag->tags.find(L"PersistentTag") != tag->tags.end());
-					static_cast<void>(Check(hasPlayerTag && hasPersistTag, "Persistent entity tags preserved in Scene B"));
-				}
-				else
-				{
-					static_cast<void>(Check(false, "Persistent entity has TagComponent in Scene B"));
-				}
-
-				// Verify ScenePersistenceComponent
-				if (const auto* persist = regB.try_get<ScenePersistenceComponent>(entity))
-				{
-					static_cast<void>(Check(persist->persistAcrossSceneLoads && persist->persistentGroup == "Heroes",
-						"Persistent entity ScenePersistenceComponent preserved in Scene B"));
-				}
-				else
-				{
-					static_cast<void>(Check(false, "Persistent entity has ScenePersistenceComponent in Scene B"));
-				}
+				const auto* transform = regB.try_get<TransformComponent>(entity);
+				const auto* tag = regB.try_get<TagComponent>(entity);
+				const auto* persist = regB.try_get<ScenePersistenceComponent>(entity);
+				preserved &= Check(transform && glm::distance(transform->position, glm::vec3(10.5f, -20.0f, 33.25f)) < 1e-4f,
+					"Persistent entity position preserved in Scene B");
+				preserved &= Check(tag && tag->tags.contains(L"PlayerTag") && tag->tags.contains(L"PersistentTag"),
+					"Persistent entity tags preserved in Scene B");
+				preserved &= Check(persist && persist->persistAcrossSceneLoads && persist->persistentGroup == "Heroes",
+					"Persistent entity ScenePersistenceComponent preserved in Scene B");
 			}
 			else if (nameComp.name == L"TransientMob")
 			{
@@ -208,7 +186,7 @@ namespace
 
 		Safe_Release(sceneA);
 		Safe_Release(sceneB);
-		return true;
+		return preserved;
 	}
 
 	bool Test_AdditiveSubscenes()

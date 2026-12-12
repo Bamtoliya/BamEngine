@@ -1,7 +1,7 @@
 ﻿#pragma once
 
-#include "Engine_Includes.h"
-#include <reflection/Annotations.h>
+#include "Macro.h"
+#include "Types.h"
 
 BEGIN(Engine)
 

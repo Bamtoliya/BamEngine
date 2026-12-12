@@ -1,7 +1,9 @@
 #pragma once
 
-#include "Engine_Includes.h"
+#include "Macro.h"
 #include "SceneEntityReference.h"
+#include <entt/entity/entity.hpp>
+#include <functional>
 #include <reflection/ObjectView.h>
 #include <reflection/Registry.h>
 #include <reflection/TypeInfo.h>

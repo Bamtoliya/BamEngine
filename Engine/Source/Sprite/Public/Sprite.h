@@ -2,15 +2,18 @@
 
 #include "Texture.h"
 #include "ResourceHandle.h"
+#include "Rect.h"
+#include "Types.h"
+#include <vector>
 
 struct SpriteCreateDesc : public ResourceCreateDesc
 {
-	ResourceHandle<Engine::Texture> texture;
-	wstring texturePath = L"";
+	Engine::ResourceHandle<Engine::Texture> texture;
+	Engine::wstring texturePath = L"";
 	Engine::Rect region = { 0.f, 0.f, 0.f, 0.f };
-	vec2 pivot = { 0.5f, 0.5f };
-	vec4 border = { 0.f, 0.f, 0.f, 0.f }; // Left, Right, Top, Bottom (9-Slice용)
-	f32 pixelPerUnit = DEFAULT_PPU;
+	Engine::vec2 pivot = { 0.5f, 0.5f };
+	Engine::vec4 border = { 0.f, 0.f, 0.f, 0.f }; // Left, Right, Top, Bottom (9-Slice용)
+	Engine::f32 pixelPerUnit = DEFAULT_PPU;
 };
 
 BEGIN(Engine)
@@ -73,7 +76,7 @@ public:
 
 #pragma region Dependencies
 public:
-	bool CollectResourceDependencies(vector<Handle>& out) const override
+	bool CollectResourceDependencies(std::vector<Handle>& out) const override
 	{
 		const Handle texture = m_Texture.GetRawHandle();
 

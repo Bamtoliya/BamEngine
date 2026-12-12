@@ -196,7 +196,7 @@ void DepthOfFieldEffect::SetPrePassesEnabled(bool enabled)
 	}
 }
 
-void DepthOfFieldEffect::GetPrePasses(vector<RenderPassID>& outPasses) const
+void DepthOfFieldEffect::GetPrePasses(std::vector<RenderPassID>& outPasses) const
 {
 	outPasses.insert(outPasses.end(), m_PrePassIDs.begin(), m_PrePassIDs.end());
 }
@@ -341,7 +341,7 @@ EResult DepthOfFieldEffect::SubmitPass(f32 dt, RenderPassID passID, const wstrin
 	RHISampler* sampler = SamplerManager::Get().GetOrCreateSampler(clampDesc);
 
 	// 이름 순서대로 t0, t1, ... (space3)에 묶고 그린다.
-	const auto submit = [sampler](RHIPipeline* pipeline, vector<wstring> inputs, const DepthOfFieldShaderParams& cb, RenderPassID pass)
+	const auto submit = [sampler](RHIPipeline* pipeline, std::vector<wstring> inputs, const DepthOfFieldShaderParams& cb, RenderPassID pass)
 		{
 			Renderer::Get().SubmitCustomCommand([pipeline, inputs = std::move(inputs), cb, sampler](f32, RenderPass*) -> EResult
 				{

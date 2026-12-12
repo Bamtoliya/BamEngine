@@ -446,7 +446,7 @@ wstring PostProcessPipeline::Execute(f32 dt, const wstring& inputRT, bool useFXA
 
 	auto& passes = RenderPassManager::Get();
 	const PostProcessSceneInputs* sceneInputs = hasSceneInputs ? &m_SceneInputs : nullptr;
-	vector<RenderPassID> prePasses;
+	std::vector<RenderPassID> prePasses;
 	bool priorityChanged = false;
 	bool toneMapped = false;
 	wstring currentRT = inputRT;
@@ -940,7 +940,7 @@ void PostProcessPipeline::CopySettingsFrom(const PostProcessPipeline& other)
 		if (IsMaterialEffect(otherEffect))
 			(void)AddMaterialEffect(static_cast<const PostProcessMaterialEffect*>(otherEffect)->GetMaterial());
 
-	vector<IPostProcessEffect*> reorderedEffects;
+	std::vector<IPostProcessEffect*> reorderedEffects;
 	for (const auto* otherEffect : other.m_Effects)
 	{
 		if (!otherEffect) continue;

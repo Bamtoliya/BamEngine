@@ -1,8 +1,10 @@
 ﻿#pragma once
 
-#include "Engine_Includes.h"
+#include "Engine_API.h"
 #include "BoundingBox.h"
 #include "SplineMeshComponent.h"
+#include <entt/entity/fwd.hpp>
+#include <memory>
 
 namespace Engine
 {

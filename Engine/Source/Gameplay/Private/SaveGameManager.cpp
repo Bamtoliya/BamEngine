@@ -12,8 +12,7 @@
 #include <fstream>
 #include <sstream>
 #include <algorithm>
-#include <queue>
-#include <unordered_set>
+#include <utility>
 #include <system_error>
 
 #if defined(_WIN32)
@@ -270,17 +269,14 @@ namespace Engine
         return {};
     }
 
-    SaveGameManager::SaveGameManager()
+    static std::filesystem::path ProjectSaveDirectory(const std::filesystem::path& root)
     {
-        const auto& projectRoot = PlatformPath::GetProjectRoot();
-        if (!projectRoot.empty())
-        {
-            m_SaveDirectory = projectRoot / "Saved" / "SaveGames";
-        }
-        else
-        {
-            m_SaveDirectory = std::filesystem::current_path() / "Saved" / "SaveGames";
-        }
+        return (root.empty() ? std::filesystem::current_path() : root) / "Saved" / "SaveGames";
+    }
+
+    SaveGameManager::SaveGameManager()
+        : SaveGameManager(ProjectSaveDirectory(PlatformPath::GetProjectRoot()))
+    {
     }
 
     SaveGameManager::SaveGameManager(std::filesystem::path saveDirectory)
@@ -290,8 +286,15 @@ namespace Engine
 
     SaveGameManager& SaveGameManager::Get()
     {
-        static SaveGameManager s_Instance;
-        return s_Instance;
+        const auto& root = PlatformPath::GetProjectRoot();
+        static std::filesystem::path boundRoot = root;
+        static SaveGameManager instance(ProjectSaveDirectory(boundRoot));
+        if (boundRoot != root)
+        {
+            instance.SetSaveDirectory(ProjectSaveDirectory(root));
+            boundRoot = root;
+        }
+        return instance;
     }
 
     void SaveGameManager::SetSaveDirectory(const std::filesystem::path& path)
@@ -549,166 +552,6 @@ namespace Engine
         });
 
         return result;
-    }
-
-    void SaveGameManager::RegisterMigration(uint32 fromVersion, uint32 toVersion, SaveMigrationFn fn)
-    {
-        if (fromVersion >= toVersion || !fn)
-        {
-            BAM_LOG(Warn, "Gameplay", "SaveGame",
-                "Invalid save migration registration ({} -> {})", fromVersion, toVersion);
-            return;
-        }
-
-        for (auto& entry : m_Migrations)
-        {
-            if (entry.fromVersion == fromVersion && entry.toVersion == toVersion)
-            {
-                entry.migrate = std::move(fn);
-                return;
-            }
-        }
-
-        m_Migrations.push_back({ fromVersion, toVersion, std::move(fn) });
-    }
-
-    void SaveGameManager::ClearMigrations()
-    {
-        m_Migrations.clear();
-    }
-
-    bool SaveGameManager::HasMigration(uint32 fromVersion, uint32 toVersion) const
-    {
-        for (const auto& entry : m_Migrations)
-        {
-            if (entry.fromVersion == fromVersion && entry.toVersion == toVersion)
-            {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    bool SaveGameManager::MigrateSaveData(SaveGameData& data, uint32 targetVersion) const
-    {
-        const uint32 startVersion = data.metadata.schemaVersion;
-        if (startVersion == targetVersion)
-        {
-            return true;
-        }
-
-        if (startVersion > targetVersion)
-        {
-            BAM_LOG(Error, "Gameplay", "SaveGame",
-                "Cannot downgrade save schema from {} to {}", startVersion, targetVersion);
-            return false;
-        }
-
-        // BFS로 startVersion -> targetVersion까지의 단계적 마이그레이션 경로를 탐색합니다.
-        struct StepEdge
-        {
-            uint32 toVersion = 0;
-            const SaveMigrationEntry* entry = nullptr; // nullptr이면 레거시 0 -> 1 기본 폴백
-        };
-
-        std::unordered_map<uint32, std::pair<uint32, const SaveMigrationEntry*>> parentMap;
-        std::unordered_set<uint32> visited;
-        std::queue<uint32> frontier;
-
-        visited.insert(startVersion);
-        frontier.push(startVersion);
-
-        bool foundPath = false;
-        while (!frontier.empty() && !foundPath)
-        {
-            const uint32 current = frontier.front();
-            frontier.pop();
-
-            bool hasExplicitFromCurrent = false;
-            std::vector<StepEdge> candidates;
-            for (const auto& entry : m_Migrations)
-            {
-                if (entry.fromVersion == current && entry.toVersion <= targetVersion)
-                {
-                    hasExplicitFromCurrent = true;
-                    candidates.push_back({ entry.toVersion, &entry });
-                }
-            }
-
-            // 낮은 버전부터 우선 탐색해 단계적 마이그레이션(예: 1->2->3)을 자연스럽게 선호합니다.
-            std::sort(candidates.begin(), candidates.end(), [](const StepEdge& a, const StepEdge& b) {
-                return a.toVersion < b.toVersion;
-            });
-
-            // 구버전(0)에 대한 명시적 마이그레이션이 없으면 0 -> 1 기본 폴백을 허용합니다.
-            if (current == 0 && !hasExplicitFromCurrent && targetVersion >= 1)
-            {
-                candidates.push_back({ 1u, nullptr });
-            }
-
-            for (const auto& edge : candidates)
-            {
-                if (visited.contains(edge.toVersion))
-                {
-                    continue;
-                }
-                visited.insert(edge.toVersion);
-                parentMap[edge.toVersion] = { current, edge.entry };
-                if (edge.toVersion == targetVersion)
-                {
-                    foundPath = true;
-                    break;
-                }
-                frontier.push(edge.toVersion);
-            }
-        }
-
-        if (!foundPath)
-        {
-            BAM_LOG(Error, "Gameplay", "SaveGame",
-                "No migration path from schema version {} to {}", startVersion, targetVersion);
-            return false;
-        }
-
-        std::vector<StepEdge> path;
-        for (uint32 v = targetVersion; v != startVersion;)
-        {
-            const auto& [prev, entry] = parentMap.at(v);
-            path.push_back({ v, entry });
-            v = prev;
-        }
-        std::reverse(path.begin(), path.end());
-
-        // 실패 시 원본 상태를 보존하기 위해 복사본 위에서 순차 마이그레이션을 수행합니다.
-        SaveGameData working = data;
-        for (const auto& step : path)
-        {
-            if (step.entry != nullptr)
-            {
-                bool ok = false;
-                try
-                {
-                    ok = step.entry->migrate && step.entry->migrate(working);
-                }
-                catch (...)
-                {
-                    ok = false;
-                }
-
-                if (!ok)
-                {
-                    BAM_LOG(Error, "Gameplay", "SaveGame",
-                        "Save migration failed at step {} -> {}; rolling back safely",
-                        step.entry->fromVersion, step.entry->toVersion);
-                    return false;
-                }
-            }
-
-            working.metadata.schemaVersion = step.toVersion;
-        }
-
-        data = std::move(working);
-        return true;
     }
 
     bool SaveGameManager::CaptureCheckpointFromEntity(const Scene& scene, entt::entity playerEntity,

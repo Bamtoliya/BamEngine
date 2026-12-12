@@ -13,13 +13,18 @@
 #include "Platformer2DHelpers.h"
 #include "NavGrid.h"
 #include "DataTable.h"
+#include "GraphGameplayApi.h"
 #include "StrategyRpgHelpers.h"
 
+#include <glm/gtc/matrix_transform.hpp>
+#include <vector>
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <filesystem>
 #include <iostream>
 #include <memory>
+#include <stdexcept>
 #include <string>
 
 namespace
@@ -90,8 +95,38 @@ namespace
 		if (!Expect(multiStep.metadata.schemaVersion == 3 && !multiStep.intFlags.contains("corrupted"), "Failed migration must rollback data"))
 			return false;
 
+		// 실행 중 등록을 모두 바꿔도 현재 호출은 처음 선택한 경로를 끝까지 사용한다.
 		manager.ClearMigrations();
-		return true;
+		manager.RegisterMigration(1, 2, [&manager](SaveGameData& d) {
+			manager.ClearMigrations();
+			manager.RegisterMigration(1, 3, [](SaveGameData& next) {
+				next.intFlags["route"] = 13;
+				return true;
+			});
+			d.intFlags["route"] = 12;
+			return true;
+		});
+		manager.RegisterMigration(2, 3, [](SaveGameData& d) {
+			d.intFlags["route"] = 123;
+			return d.metadata.schemaVersion == 2;
+		});
+
+		SaveGameData first{};
+		first.metadata.schemaVersion = 1;
+		if (!Expect(manager.MigrateSaveData(first, 3) && first.intFlags["route"] == 123,
+			"Clearing registrations interrupted the active migration")) return false;
+
+		SaveGameData next{};
+		next.metadata.schemaVersion = 1;
+		if (!Expect(manager.MigrateSaveData(next, 3) && next.intFlags["route"] == 13,
+			"Replacement migration was not used on the next call")) return false;
+
+		manager.RegisterMigration(3, 4, [](SaveGameData& d) -> bool {
+			d.intFlags.clear();
+			throw std::runtime_error("migration test");
+		});
+		const SaveGameData before = next;
+		return Expect(!manager.MigrateSaveData(next, 4) && next == before, "Throwing migration changed the original save");
 	}
 
 	bool CheckEntityPoolLifecycle()
@@ -521,6 +556,37 @@ namespace
 			"DataTable should preserve an empty single-cell row when saved and reloaded");
 	}
 
+	bool CheckGameplaySession()
+	{
+		using Game = GraphGameplayLibrary;
+		Game::ResetSessionState();
+
+		const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
+		const auto path = std::filesystem::temp_directory_path() / ("BamGameplay-" + std::to_string(stamp) + ".csv");
+		const auto utf8 = path.u8string();
+		DataTable table;
+		const bool loaded = table.LoadFromCsvString("Id,Price\npotion,15\n") && table.SaveToCsvFile(path) &&
+			Game::LoadDataTableCsv("items", std::string(utf8.begin(), utf8.end()));
+		std::error_code ignored;
+		std::filesystem::remove(path, ignored);
+
+		Game::TriggerHitstop(1.0f);
+		Game::TriggerCameraShake(1.0f, 1.0f);
+		const bool ready = loaded && Game::GetDataTableInt("items", "potion", "Price", -1) == 15 &&
+			Game::AddInventoryItem("potion", 2) == 2 && Game::GetInventoryItemCount("potion") == 2 &&
+			Game::StartQuest("intro") && Game::AdvanceQuest("intro") && Game::IsQuestCompleted("intro") &&
+			Game::IsHitstopActive() && Game::IsCameraShakeActive();
+
+		Game::ResetSessionState();
+		Game::ResetSessionState();
+		if (!Expect(ready, "gameplay session fixture")) return false;
+		const bool cleared = Game::GetDataTableInt("items", "potion", "Price", -1) == -1 &&
+			Game::GetInventoryItemCount("potion") == 0 && !Game::IsQuestCompleted("intro") &&
+			!Game::IsHitstopActive() && !Game::IsCameraShakeActive() && Game::StartQuest("intro");
+		Game::ResetSessionState();
+		return Expect(cleared, "gameplay session reset must clear state and allow quest restart");
+	}
+
 	bool CheckStrategyRpgHelpers()
 	{
 		// 1. DragBoxSelector: 역전 사각형 정규화 및 카메라 앞쪽 필터
@@ -589,7 +655,8 @@ int main()
 	if (!CheckNavGridDynamicObstacles()) return 8;
 	if (!CheckDataTable()) return 9;
 	if (!CheckStrategyRpgHelpers()) return 10;
+	if (!CheckGameplaySession()) return 11;
 
-	std::cout << "[PASS] GameplayCommonCheck (SaveMigration, EntityPool, UIProjection/Tween, InputRebind/Deadzone, SceneTransition, ActionCombat, Platformer2D, NavGridDynamic, DataTable, StrategyRpgHelpers)\n";
+	std::cout << "[PASS] GameplayCommonCheck (SaveMigration, EntityPool, UIProjection/Tween, InputRebind/Deadzone, SceneTransition, ActionCombat, Platformer2D, NavGridDynamic, DataTable, StrategyRpgHelpers, GameplaySession)\n";
 	return 0;
 }

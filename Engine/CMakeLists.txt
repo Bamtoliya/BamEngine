@@ -18,6 +18,28 @@ file(GLOB_RECURSE ENGINE_HEADERS CONFIGURE_DEPENDS "${ENGINE_SOURCE_DIR}/*.h")
 file(GLOB_RECURSE ENGINE_SOURCES CONFIGURE_DEPENDS "${ENGINE_SOURCE_DIR}/*.cpp")
 file(GLOB_RECURSE ENGINE_INLINE CONFIGURE_DEPENDS "${ENGINE_SOURCE_DIR}/*.inl")
 
+include(ShaderReflection)
+set(ENGINE_DATA_TABLE_SOURCE "${ENGINE_SOURCE_DIR}/Gameplay/Private/DataTable.cpp")
+list(REMOVE_ITEM ENGINE_SOURCES "${ENGINE_SHADER_REFLECTION_SOURCE}" "${ENGINE_DATA_TABLE_SOURCE}")
+
+# CSV parsing and editing use the standard library and the Engine export macro only.
+add_library(EngineDataTable OBJECT "${ENGINE_DATA_TABLE_SOURCE}")
+target_include_directories(EngineDataTable PRIVATE
+    "${ENGINE_SOURCE_DIR}/Core/Public"
+    "${ENGINE_SOURCE_DIR}/Gameplay/Public"
+)
+foreach(object_target IN ITEMS EngineShaderReflection EngineDataTable)
+    set_target_properties(${object_target} PROPERTIES
+        UNITY_BUILD OFF
+        DISABLE_PRECOMPILE_HEADERS ON
+        POSITION_INDEPENDENT_CODE ON
+    )
+    target_compile_definitions(${object_target} PRIVATE ENGINE_EXPORTS)
+    if(MSVC)
+        target_compile_options(${object_target} PRIVATE /EHsc /utf-8)
+    endif()
+endforeach()
+
 option(BAMENGINE_BUILD_WGSL_SHADERS "Generate WGSL shader sidecars with a host Tint executable" OFF)
 
 if(EMSCRIPTEN)
@@ -36,18 +58,8 @@ endif()
 list(APPEND ENGINE_SOURCES ${ENGINE_INLINE})
 source_group(TREE "${ENGINE_SOURCE_DIR}" FILES ${ENGINE_HEADERS} ${ENGINE_SOURCES})
 
-# Public 인클루드 디렉토리 자동 추출 로직
-set(ENGINE_PUBLIC_INCLUDE_DIRS "")
-foreach(FILE_PATH ${ENGINE_HEADERS} ${ENGINE_INLINE})
-    get_filename_component(DIR_PATH "${FILE_PATH}" DIRECTORY)
-    if(DIR_PATH MATCHES "/Public(/|$)" AND NOT DIR_PATH MATCHES "/Private(/|$)")
-        list(APPEND ENGINE_PUBLIC_INCLUDE_DIRS "${DIR_PATH}")
-    endif()
-endforeach()
-
-if(ENGINE_PUBLIC_INCLUDE_DIRS)
-    list(REMOVE_DUPLICATES ENGINE_PUBLIC_INCLUDE_DIRS)
-endif()
+include(EnginePublicIncludes)
+bamengine_collect_public_includes(ENGINE_PUBLIC_INCLUDE_DIRS ENGINE_HEADERS ENGINE_INLINE)
 
 # ==============================================================================
 # 3. Main Target Creation (엔진 라이브러리 타겟 생성)
@@ -58,15 +70,25 @@ else()
     add_library(Engine SHARED ${ENGINE_HEADERS} ${ENGINE_SOURCES})
 endif()
 add_library(BamEngine ALIAS Engine)
+target_sources(Engine PRIVATE
+    $<TARGET_OBJECTS:EngineShaderReflection>
+    $<TARGET_OBJECTS:EngineDataTable>
+)
 
 # ==============================================================================
 # 4. Target Properties & Compile Options (타겟 속성 및 컴파일 플래그)
 # ==============================================================================
-# Unity Build 최적화 설정
-set_target_properties(Engine PROPERTIES UNITY_BUILD ON)
+# Unity Build 여부는 타깃 생성 시 CMAKE_UNITY_BUILD를 따른다.
 set_source_files_properties(
     "${ENGINE_SOURCE_DIR}/Core/Reflection/Private/ReflectionRegistry.cpp"
     PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON
+)
+
+set_source_files_properties(
+    "${ENGINE_SOURCE_DIR}/Gameplay/Private/SaveGameMigration.cpp"
+    "${ENGINE_SOURCE_DIR}/Physics/Private/ColliderShapeCodecs.cpp"
+    "${ENGINE_SOURCE_DIR}/World/Entity/Private/EntityReferenceCodecs.cpp"
+    PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON SKIP_PRECOMPILE_HEADERS ON
 )
 
 # 컴파일 정의 (전처리기 매크로)
@@ -129,6 +151,7 @@ target_link_libraries(Engine
         SDL3::SDL3
         glm::glm
         lz4::lz4
+    PRIVATE
         spirv-cross-c
 )
 

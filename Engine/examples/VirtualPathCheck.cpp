@@ -1,10 +1,15 @@
 ﻿#include "PlatformPath.h"
 #include "ProjectDescriptor.h"
+#include "RuntimePathScope.h"
+#include "ProjectContentMounts.h"
 #include "Config.h"
 #include "StartupResourceLoader.h"
 #include "RHI.h"
 #include "ModelSubfolderHelper.h"
 #include "Renderer.h"
+#include <iterator>
+#include <string>
+#include <vector>
 #include <iostream>
 #include <filesystem>
 #include <fstream>
@@ -61,6 +66,55 @@ int main()
 
     EXPECT_EQ(PlatformPath::GetEngineResourceRoot(), mockEngineRoot);
     EXPECT_EQ(PlatformPath::GetProjectAssetRoot(), mockAssetRoot);
+
+    // Failed startup restores both explicit roots and the lazy fallback policy.
+    {
+        RuntimePathScope restoreFixture;
+        EXPECT_TRUE(RuntimePathScope::StartupRoot().empty());
+        RuntimePathScope::SetStartupRoot(tempRoot);
+        const auto other = tempRoot / "OtherProject";
+        const auto simulateFailedStartup = [&other]()
+        {
+            RuntimePathScope failedStartup;
+            RuntimePathScope::SetStartupRoot(other);
+            PlatformPath::SetProjectRoot(other);
+            PlatformPath::SetProjectAssetRoot(other / "Data");
+            PlatformPath::SetEngineResourceRoot(other / "EngineData");
+        };
+        simulateFailedStartup();
+        EXPECT_EQ(RuntimePathScope::StartupRoot(), tempRoot);
+        EXPECT_EQ(PlatformPath::GetProjectRoot(), tempRoot);
+        EXPECT_EQ(PlatformPath::GetProjectAssetRoot(), mockAssetRoot);
+        EXPECT_EQ(PlatformPath::GetEngineResourceRoot(), mockEngineRoot);
+        PlatformPath::SetProjectRoot(other);
+        EXPECT_EQ(PlatformPath::GetProjectAssetRoot(), mockAssetRoot);
+        EXPECT_EQ(PlatformPath::GetEngineResourceRoot(), mockEngineRoot);
+
+        PlatformPath::SetProjectRoot(tempRoot);
+        PlatformPath::SetProjectAssetRoot({});
+        PlatformPath::SetEngineResourceRoot({});
+        EXPECT_EQ(PlatformPath::GetProjectAssetRoot(), mockAssetRoot);
+        EXPECT_EQ(PlatformPath::GetEngineResourceRoot(), mockEngineRoot);
+        simulateFailedStartup();
+        EXPECT_EQ(RuntimePathScope::StartupRoot(), tempRoot);
+        EXPECT_EQ(PlatformPath::GetProjectRoot(), tempRoot);
+        EXPECT_EQ(PlatformPath::GetProjectAssetRoot(), mockAssetRoot);
+        EXPECT_EQ(PlatformPath::GetEngineResourceRoot(), mockEngineRoot);
+        {
+            RuntimePathScope successfulStartup;
+            RuntimePathScope::SetStartupRoot(other);
+            PlatformPath::SetProjectRoot(other);
+            successfulStartup.Commit();
+        }
+        EXPECT_EQ(PlatformPath::GetProjectRoot(), other);
+        EXPECT_EQ(PlatformPath::GetProjectAssetRoot(), other / "Resources");
+        EXPECT_EQ(PlatformPath::GetEngineResourceRoot(), other / "Resources");
+        PlatformPath::SetProjectRoot(tempRoot);
+        EXPECT_EQ(RuntimePathScope::StartupRoot(), other);
+        RuntimePathScope::SetStartupRoot({});
+        EXPECT_TRUE(RuntimePathScope::StartupRoot().empty());
+    }
+    EXPECT_TRUE(RuntimePathScope::StartupRoot().empty());
 
     {
         const fs::path legacy = "Config/Startup/StartupManifest.json";
@@ -397,6 +451,44 @@ int main()
 
         const auto mounts = PlatformPath::GetContentMounts();
         EXPECT_TRUE(mounts.size() == 2);
+
+        // Project overrides can end in either order. The original registration must survive.
+        {
+            ProjectContentMounts first;
+            const fs::path rootA = tempRoot / "ProjectA";
+            const fs::path rootB = tempRoot / "ProjectB";
+            first.Replace({ { "sharedkit", rootA, false, true }, { "OnlyA", rootA / "Local" } });
+            EXPECT_TRUE(PlatformPath::GetContentMounts().size() == 3);
+            EXPECT_EQ(PlatformPath::ResolveMountUri("Mount://SharedKit/Item"), rootA / "Item");
+            EXPECT_FALSE(PlatformPath::IsMountReadOnly("SharedKit"));
+            EXPECT_TRUE(PlatformPath::HasContentMount("AudioLib"));
+            {
+                ProjectContentMounts second;
+                second.Replace({ { "SHAREDKIT", rootB, true, false }, { "Bad/Alias", rootB } });
+                EXPECT_EQ(PlatformPath::ResolveMountUri("Mount://sharedkit/Item"), rootB / "Item");
+                EXPECT_TRUE(PlatformPath::IsMountReadOnly("sharedkit"));
+                EXPECT_FALSE(PlatformPath::HasContentMount("Bad/Alias"));
+                first.Clear();
+                first.Clear();
+                EXPECT_FALSE(PlatformPath::HasContentMount("OnlyA"));
+                EXPECT_EQ(PlatformPath::ResolveMountUri("Mount://sharedkit/Item"), rootB / "Item");
+            }
+            const auto restored = PlatformPath::GetContentMounts();
+            EXPECT_TRUE(restored.size() == 2);
+            EXPECT_TRUE(restored.front().Name == kitMount.Name);
+            EXPECT_EQ(restored.front().RootPath, externalKitRoot);
+            EXPECT_TRUE(restored.front().ReadOnly && !restored.front().ShowUnderAssets);
+
+            first.Replace({ { "OnlyA", rootA } });
+            first.Replace({ { "OnlyB", rootB } });
+            EXPECT_FALSE(PlatformPath::HasContentMount("OnlyA"));
+            EXPECT_TRUE(PlatformPath::HasContentMount("OnlyB"));
+            EXPECT_TRUE(PlatformPath::RegisterContentMount({ "onlyb", externalKitRoot, true, false }));
+            first.Replace({});
+            EXPECT_EQ(PlatformPath::ResolveMountUri("Mount://OnlyB/Item"), externalKitRoot / "Item");
+            PlatformPath::UnregisterContentMount("OnlyB");
+            EXPECT_FALSE(PlatformPath::HasContentMount("OnlyB"));
+        }
 
         // (2) 가상 URI 판별 검증
         EXPECT_TRUE(PlatformPath::IsMountUri(L"Mount://SharedKit/Props/Barrel.bammodel"));

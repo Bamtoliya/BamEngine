@@ -1,6 +1,7 @@
 #pragma once
 
-#include "Engine_Includes.h"
+#include "Engine_API.h"
+#include "Types.h"
 #include <entt/entity/registry.hpp>
 #include <optional>
 #include <span>

@@ -2,6 +2,7 @@
 
 #include "Base.h"
 #include "RenderPass.h"
+#include <vector>
 
 BEGIN(Engine)
 class ENGINE_API RenderPassManager final : public Base
@@ -23,7 +24,7 @@ public:
 	void RemoveRenderPass(RenderPassID id);
 	RenderPassID RegisterRenderPass(
 		const wstring& name,
-		vector<wstring> renderTargetNames,
+		std::vector<wstring> renderTargetNames,
 		const wstring& depthstencilName,
 		ERenderPassLoadOperation loadOperation = ERenderPassLoadOperation::RPLO_Load,
 		ERenderPassStoreOperation storeOperation = ERenderPassStoreOperation::RPSO_Store,
@@ -37,13 +38,13 @@ public:
 		);
 	RenderPassID GetRenderPassIDByName(const wstring& name);
 	RenderPass* GetRenderPassByID(RenderPassID id);
-	const vector<RenderPass*>& GetAllRenderPasses() const { return m_RenderPasses; }
+	const std::vector<RenderPass*>& GetAllRenderPasses() const { return m_RenderPasses; }
 	void SortRenderPasses();
 #pragma endregion
 
 #pragma region Variable
 private:
-	vector<RenderPass*> m_RenderPasses;
+	std::vector<RenderPass*> m_RenderPasses;
 	uint32 m_NextRenderPassID = { 0 };
 #pragma endregion
 };

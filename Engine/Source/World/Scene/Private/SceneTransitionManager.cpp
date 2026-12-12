@@ -120,7 +120,9 @@ f32 SceneTransitionManager::GetProgress() const
 	switch (m_State)
 	{
 	case ESceneTransitionState::Loading:
-		return SceneManager::IsCreated() ? SceneManager::Get().GetAsyncLoadProgress() : 0.0f;
+		if (!m_LoadStarted || !SceneManager::IsCreated() || !SceneManager::Get().HasTransitionLoad())
+			return 0.0f;
+		return SceneManager::Get().GetAsyncLoadProgress();
 	case ESceneTransitionState::FadingIn:
 		return 1.0f;
 	default:
@@ -149,7 +151,7 @@ void SceneTransitionManager::ExecuteLoad()
 			beforeCallback();
 		}
 
-		const EResult beginResult = scenes.BeginAsyncLoadScene(m_TargetScenePath.wstring());
+		const EResult beginResult = scenes.BeginTransitionLoad(m_TargetScenePath.wstring());
 		if (beginResult != EResult::Success)
 		{
 			ENGINE_LOG_ERROR("SceneTransitionManager::ExecuteLoad failed: BeginAsyncLoadScene returned {} (target={}).",
@@ -158,6 +160,13 @@ void SceneTransitionManager::ExecuteLoad()
 			return;
 		}
 		m_LoadStarted = true;
+		return;
+	}
+
+	// 외부 취소 직후 시작된 다른 로드를 진행하거나 완료 콜백을 잘못 호출하지 않는다.
+	if (!scenes.HasTransitionLoad())
+	{
+		ResetTransitionState();
 		return;
 	}
 
@@ -197,7 +206,7 @@ void SceneTransitionManager::ExecuteLoad()
 
 void SceneTransitionManager::ResetTransitionState()
 {
-	if (m_LoadStarted && SceneManager::IsCreated())
+	if (m_LoadStarted && SceneManager::IsCreated() && SceneManager::Get().HasTransitionLoad())
 		SceneManager::Get().CancelAsyncLoadScene();
 	m_LoadStarted = false;
 	m_State = ESceneTransitionState::Idle;

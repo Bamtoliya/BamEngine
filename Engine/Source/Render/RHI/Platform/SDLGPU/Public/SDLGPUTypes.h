@@ -1,6 +1,5 @@
 ﻿#pragma once
 
-#include "Engine_Includes.h"
 #include "RHITypes.h"
 #include "RenderTypes.h"
 #include "Vertex.h"
@@ -154,75 +153,75 @@ static const SDL_GPUStoreOp SDL_GPURenderPassStoreOperations[] = {
 #pragma region Helper
 
 #pragma region Pipeline
-constexpr SDL_GPUCullMode ToSDLCullMode(ECullMode mode) {
+constexpr SDL_GPUCullMode ToSDLCullMode(Engine::ECullMode mode) {
     switch (mode) {
-    case ECullMode::None: return SDL_GPU_CULLMODE_NONE;
-    case ECullMode::Front: return SDL_GPU_CULLMODE_FRONT;
-    case ECullMode::Back: return SDL_GPU_CULLMODE_BACK;
+    case Engine::ECullMode::None: return SDL_GPU_CULLMODE_NONE;
+    case Engine::ECullMode::Front: return SDL_GPU_CULLMODE_FRONT;
+    case Engine::ECullMode::Back: return SDL_GPU_CULLMODE_BACK;
     default: return SDL_GPU_CULLMODE_NONE;
     }
 }
 
-constexpr SDL_GPUFillMode ToSDLFillMode(EFillMode mode) {
-    return (mode == EFillMode::Wireframe) ? SDL_GPU_FILLMODE_LINE : SDL_GPU_FILLMODE_FILL;
+constexpr SDL_GPUFillMode ToSDLFillMode(Engine::EFillMode mode) {
+    return (mode == Engine::EFillMode::Wireframe) ? SDL_GPU_FILLMODE_LINE : SDL_GPU_FILLMODE_FILL;
 }
 
-constexpr SDL_GPUFrontFace ToSDLFrontFace(EFrontFace face) {
-    return (face == EFrontFace::CounterClockwise) ? SDL_GPU_FRONTFACE_COUNTER_CLOCKWISE : SDL_GPU_FRONTFACE_CLOCKWISE;
+constexpr SDL_GPUFrontFace ToSDLFrontFace(Engine::EFrontFace face) {
+    return (face == Engine::EFrontFace::CounterClockwise) ? SDL_GPU_FRONTFACE_COUNTER_CLOCKWISE : SDL_GPU_FRONTFACE_CLOCKWISE;
 }
 
-constexpr SDL_GPUCompareOp ToSDLCompareOp(ECompareOp op) {
+constexpr SDL_GPUCompareOp ToSDLCompareOp(Engine::ECompareOp op) {
     // 순서가 같다면 캐스팅 가능, 여기선 안전하게 매핑
     switch (op) {
-    case ECompareOp::Never: return SDL_GPU_COMPAREOP_NEVER;
-    case ECompareOp::Less: return SDL_GPU_COMPAREOP_LESS;
-    case ECompareOp::Equal: return SDL_GPU_COMPAREOP_EQUAL;
-    case ECompareOp::LessOrEqual: return SDL_GPU_COMPAREOP_LESS_OR_EQUAL;
-    case ECompareOp::Greater: return SDL_GPU_COMPAREOP_GREATER;
-    case ECompareOp::NotEqual: return SDL_GPU_COMPAREOP_NOT_EQUAL;
-    case ECompareOp::GreaterOrEqual: return SDL_GPU_COMPAREOP_GREATER_OR_EQUAL;
-    case ECompareOp::Always: return SDL_GPU_COMPAREOP_ALWAYS;
+    case Engine::ECompareOp::Never: return SDL_GPU_COMPAREOP_NEVER;
+    case Engine::ECompareOp::Less: return SDL_GPU_COMPAREOP_LESS;
+    case Engine::ECompareOp::Equal: return SDL_GPU_COMPAREOP_EQUAL;
+    case Engine::ECompareOp::LessOrEqual: return SDL_GPU_COMPAREOP_LESS_OR_EQUAL;
+    case Engine::ECompareOp::Greater: return SDL_GPU_COMPAREOP_GREATER;
+    case Engine::ECompareOp::NotEqual: return SDL_GPU_COMPAREOP_NOT_EQUAL;
+    case Engine::ECompareOp::GreaterOrEqual: return SDL_GPU_COMPAREOP_GREATER_OR_EQUAL;
+    case Engine::ECompareOp::Always: return SDL_GPU_COMPAREOP_ALWAYS;
     default: return SDL_GPU_COMPAREOP_LESS;
     }
 }
 
-constexpr SDL_GPUPrimitiveType ToSDLTopology(ETopology topology) {
+constexpr SDL_GPUPrimitiveType ToSDLTopology(Engine::ETopology topology) {
     switch (topology) {
-    case ETopology::TriangleList: return SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
-    case ETopology::TriangleStrip: return SDL_GPU_PRIMITIVETYPE_TRIANGLESTRIP;
-    case ETopology::LineList: return SDL_GPU_PRIMITIVETYPE_LINELIST;
-    case ETopology::LineStrip: return SDL_GPU_PRIMITIVETYPE_LINESTRIP;
-    case ETopology::PointList: return SDL_GPU_PRIMITIVETYPE_POINTLIST;
+    case Engine::ETopology::TriangleList: return SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
+    case Engine::ETopology::TriangleStrip: return SDL_GPU_PRIMITIVETYPE_TRIANGLESTRIP;
+    case Engine::ETopology::LineList: return SDL_GPU_PRIMITIVETYPE_LINELIST;
+    case Engine::ETopology::LineStrip: return SDL_GPU_PRIMITIVETYPE_LINESTRIP;
+    case Engine::ETopology::PointList: return SDL_GPU_PRIMITIVETYPE_POINTLIST;
     default: return SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
     }
 }
 
-constexpr SDL_GPUBlendFactor ToSDLBlendFactor(EBlendFactor factor) {
+constexpr SDL_GPUBlendFactor ToSDLBlendFactor(Engine::EBlendFactor factor) {
     switch (factor) {
-    case EBlendFactor::Zero: return SDL_GPU_BLENDFACTOR_ZERO;
-    case EBlendFactor::One: return SDL_GPU_BLENDFACTOR_ONE;
-    case EBlendFactor::SrcColor: return SDL_GPU_BLENDFACTOR_SRC_COLOR;
-    case EBlendFactor::InvSrcColor: return SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_COLOR;
-    case EBlendFactor::DstColor: return SDL_GPU_BLENDFACTOR_DST_COLOR;
-    case EBlendFactor::InvDstColor: return SDL_GPU_BLENDFACTOR_ONE_MINUS_DST_COLOR;
-    case EBlendFactor::SrcAlpha: return SDL_GPU_BLENDFACTOR_SRC_ALPHA;
-    case EBlendFactor::InvSrcAlpha: return SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
-    case EBlendFactor::DstAlpha: return SDL_GPU_BLENDFACTOR_DST_ALPHA;
-    case EBlendFactor::InvDstAlpha: return SDL_GPU_BLENDFACTOR_ONE_MINUS_DST_ALPHA;
-    case EBlendFactor::SrcAlphaSaturate: return SDL_GPU_BLENDFACTOR_SRC_ALPHA_SATURATE;
-    case EBlendFactor::BlendColor: return SDL_GPU_BLENDFACTOR_CONSTANT_COLOR;
-    case EBlendFactor::InvBlendColor: return SDL_GPU_BLENDFACTOR_ONE_MINUS_CONSTANT_COLOR;
+    case Engine::EBlendFactor::Zero: return SDL_GPU_BLENDFACTOR_ZERO;
+    case Engine::EBlendFactor::One: return SDL_GPU_BLENDFACTOR_ONE;
+    case Engine::EBlendFactor::SrcColor: return SDL_GPU_BLENDFACTOR_SRC_COLOR;
+    case Engine::EBlendFactor::InvSrcColor: return SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_COLOR;
+    case Engine::EBlendFactor::DstColor: return SDL_GPU_BLENDFACTOR_DST_COLOR;
+    case Engine::EBlendFactor::InvDstColor: return SDL_GPU_BLENDFACTOR_ONE_MINUS_DST_COLOR;
+    case Engine::EBlendFactor::SrcAlpha: return SDL_GPU_BLENDFACTOR_SRC_ALPHA;
+    case Engine::EBlendFactor::InvSrcAlpha: return SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
+    case Engine::EBlendFactor::DstAlpha: return SDL_GPU_BLENDFACTOR_DST_ALPHA;
+    case Engine::EBlendFactor::InvDstAlpha: return SDL_GPU_BLENDFACTOR_ONE_MINUS_DST_ALPHA;
+    case Engine::EBlendFactor::SrcAlphaSaturate: return SDL_GPU_BLENDFACTOR_SRC_ALPHA_SATURATE;
+    case Engine::EBlendFactor::BlendColor: return SDL_GPU_BLENDFACTOR_CONSTANT_COLOR;
+    case Engine::EBlendFactor::InvBlendColor: return SDL_GPU_BLENDFACTOR_ONE_MINUS_CONSTANT_COLOR;
     default: return SDL_GPU_BLENDFACTOR_INVALID; // 기본값
     }
 }
 
-constexpr SDL_GPUBlendOp ToSDLBlendOp(EBlendOp op) {
+constexpr SDL_GPUBlendOp ToSDLBlendOp(Engine::EBlendOp op) {
     switch (op) {
-    case EBlendOp::Add: return SDL_GPU_BLENDOP_ADD;
-    case EBlendOp::Subtract: return SDL_GPU_BLENDOP_SUBTRACT;
-    case EBlendOp::RevSubtract: return SDL_GPU_BLENDOP_REVERSE_SUBTRACT;
-    case EBlendOp::Min: return SDL_GPU_BLENDOP_MIN;
-    case EBlendOp::Max: return SDL_GPU_BLENDOP_MAX;
+    case Engine::EBlendOp::Add: return SDL_GPU_BLENDOP_ADD;
+    case Engine::EBlendOp::Subtract: return SDL_GPU_BLENDOP_SUBTRACT;
+    case Engine::EBlendOp::RevSubtract: return SDL_GPU_BLENDOP_REVERSE_SUBTRACT;
+    case Engine::EBlendOp::Min: return SDL_GPU_BLENDOP_MIN;
+    case Engine::EBlendOp::Max: return SDL_GPU_BLENDOP_MAX;
     default: return SDL_GPU_BLENDOP_INVALID; // 기본값
     }
 }
@@ -431,39 +430,39 @@ constexpr SDL_GPUSampleCount ToSDLGPUTextureSampleCount(Engine::ETextureSampleCo
 #pragma endregion
 
 #pragma region Vertex
-constexpr SDL_GPUVertexElementFormat ToSDLVertexFormat(EVertexElementFormat format) {
+constexpr SDL_GPUVertexElementFormat ToSDLVertexFormat(Engine::EVertexElementFormat format) {
     switch (format)
     {
-    case EVertexElementFormat::Int: return SDL_GPU_VERTEXELEMENTFORMAT_INT;
-    case EVertexElementFormat::Int2: return SDL_GPU_VERTEXELEMENTFORMAT_INT2;
-    case EVertexElementFormat::Int3: return SDL_GPU_VERTEXELEMENTFORMAT_INT3;
-    case EVertexElementFormat::Int4: return SDL_GPU_VERTEXELEMENTFORMAT_INT4;
-    case EVertexElementFormat::UInt: return SDL_GPU_VERTEXELEMENTFORMAT_UINT;
-    case EVertexElementFormat::UInt2: return SDL_GPU_VERTEXELEMENTFORMAT_UINT2;
-    case EVertexElementFormat::UInt3: return SDL_GPU_VERTEXELEMENTFORMAT_UINT3;
-    case EVertexElementFormat::UInt4: return SDL_GPU_VERTEXELEMENTFORMAT_UINT4;
-    case EVertexElementFormat::Float: return SDL_GPU_VERTEXELEMENTFORMAT_FLOAT;
-    case EVertexElementFormat::Float2: return SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2;
-    case EVertexElementFormat::Float3: return SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3;
-    case EVertexElementFormat::Float4: return SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4;
-    case EVertexElementFormat::Byte2: return SDL_GPU_VERTEXELEMENTFORMAT_BYTE2;
-    case EVertexElementFormat::Byte4: return SDL_GPU_VERTEXELEMENTFORMAT_BYTE4;
-    case EVertexElementFormat::UByte2: return SDL_GPU_VERTEXELEMENTFORMAT_UBYTE2;
-    case EVertexElementFormat::UByte4: return SDL_GPU_VERTEXELEMENTFORMAT_UBYTE4;
-    case EVertexElementFormat::Byte2_Norm: return SDL_GPU_VERTEXELEMENTFORMAT_BYTE2_NORM;
-    case EVertexElementFormat::Byte4_Norm: return SDL_GPU_VERTEXELEMENTFORMAT_BYTE4_NORM;
-    case EVertexElementFormat::UByte2_Norm: return SDL_GPU_VERTEXELEMENTFORMAT_UBYTE2_NORM;
-    case EVertexElementFormat::UByte4_Norm: return SDL_GPU_VERTEXELEMENTFORMAT_UBYTE4_NORM;
-    case EVertexElementFormat::Short2: return SDL_GPU_VERTEXELEMENTFORMAT_SHORT2;
-    case EVertexElementFormat::Short4: return SDL_GPU_VERTEXELEMENTFORMAT_SHORT4;
-    case EVertexElementFormat::UShort2: return SDL_GPU_VERTEXELEMENTFORMAT_USHORT2;
-    case EVertexElementFormat::UShort4: return SDL_GPU_VERTEXELEMENTFORMAT_USHORT4;
-    case EVertexElementFormat::Short2_Norm: return SDL_GPU_VERTEXELEMENTFORMAT_SHORT2_NORM;
-    case EVertexElementFormat::Short4_Norm: return SDL_GPU_VERTEXELEMENTFORMAT_SHORT4_NORM;
-    case EVertexElementFormat::UShort2_Norm: return SDL_GPU_VERTEXELEMENTFORMAT_USHORT2_NORM;
-    case EVertexElementFormat::UShort4_Norm: return SDL_GPU_VERTEXELEMENTFORMAT_USHORT4_NORM;
-    case EVertexElementFormat::Half2: return SDL_GPU_VERTEXELEMENTFORMAT_HALF2;
-    case EVertexElementFormat::Half4: return SDL_GPU_VERTEXELEMENTFORMAT_HALF4;
+    case Engine::EVertexElementFormat::Int: return SDL_GPU_VERTEXELEMENTFORMAT_INT;
+    case Engine::EVertexElementFormat::Int2: return SDL_GPU_VERTEXELEMENTFORMAT_INT2;
+    case Engine::EVertexElementFormat::Int3: return SDL_GPU_VERTEXELEMENTFORMAT_INT3;
+    case Engine::EVertexElementFormat::Int4: return SDL_GPU_VERTEXELEMENTFORMAT_INT4;
+    case Engine::EVertexElementFormat::UInt: return SDL_GPU_VERTEXELEMENTFORMAT_UINT;
+    case Engine::EVertexElementFormat::UInt2: return SDL_GPU_VERTEXELEMENTFORMAT_UINT2;
+    case Engine::EVertexElementFormat::UInt3: return SDL_GPU_VERTEXELEMENTFORMAT_UINT3;
+    case Engine::EVertexElementFormat::UInt4: return SDL_GPU_VERTEXELEMENTFORMAT_UINT4;
+    case Engine::EVertexElementFormat::Float: return SDL_GPU_VERTEXELEMENTFORMAT_FLOAT;
+    case Engine::EVertexElementFormat::Float2: return SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2;
+    case Engine::EVertexElementFormat::Float3: return SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3;
+    case Engine::EVertexElementFormat::Float4: return SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4;
+    case Engine::EVertexElementFormat::Byte2: return SDL_GPU_VERTEXELEMENTFORMAT_BYTE2;
+    case Engine::EVertexElementFormat::Byte4: return SDL_GPU_VERTEXELEMENTFORMAT_BYTE4;
+    case Engine::EVertexElementFormat::UByte2: return SDL_GPU_VERTEXELEMENTFORMAT_UBYTE2;
+    case Engine::EVertexElementFormat::UByte4: return SDL_GPU_VERTEXELEMENTFORMAT_UBYTE4;
+    case Engine::EVertexElementFormat::Byte2_Norm: return SDL_GPU_VERTEXELEMENTFORMAT_BYTE2_NORM;
+    case Engine::EVertexElementFormat::Byte4_Norm: return SDL_GPU_VERTEXELEMENTFORMAT_BYTE4_NORM;
+    case Engine::EVertexElementFormat::UByte2_Norm: return SDL_GPU_VERTEXELEMENTFORMAT_UBYTE2_NORM;
+    case Engine::EVertexElementFormat::UByte4_Norm: return SDL_GPU_VERTEXELEMENTFORMAT_UBYTE4_NORM;
+    case Engine::EVertexElementFormat::Short2: return SDL_GPU_VERTEXELEMENTFORMAT_SHORT2;
+    case Engine::EVertexElementFormat::Short4: return SDL_GPU_VERTEXELEMENTFORMAT_SHORT4;
+    case Engine::EVertexElementFormat::UShort2: return SDL_GPU_VERTEXELEMENTFORMAT_USHORT2;
+    case Engine::EVertexElementFormat::UShort4: return SDL_GPU_VERTEXELEMENTFORMAT_USHORT4;
+    case Engine::EVertexElementFormat::Short2_Norm: return SDL_GPU_VERTEXELEMENTFORMAT_SHORT2_NORM;
+    case Engine::EVertexElementFormat::Short4_Norm: return SDL_GPU_VERTEXELEMENTFORMAT_SHORT4_NORM;
+    case Engine::EVertexElementFormat::UShort2_Norm: return SDL_GPU_VERTEXELEMENTFORMAT_USHORT2_NORM;
+    case Engine::EVertexElementFormat::UShort4_Norm: return SDL_GPU_VERTEXELEMENTFORMAT_USHORT4_NORM;
+    case Engine::EVertexElementFormat::Half2: return SDL_GPU_VERTEXELEMENTFORMAT_HALF2;
+    case Engine::EVertexElementFormat::Half4: return SDL_GPU_VERTEXELEMENTFORMAT_HALF4;
     default: return SDL_GPU_VERTEXELEMENTFORMAT_INVALID;
     }
 }

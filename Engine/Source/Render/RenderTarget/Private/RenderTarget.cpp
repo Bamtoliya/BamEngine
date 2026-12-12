@@ -1,7 +1,6 @@
 ﻿#pragma once
 
 #include "RenderTarget.h"
-#include "Runtime.h"
 #include "Renderer.h"
 
 

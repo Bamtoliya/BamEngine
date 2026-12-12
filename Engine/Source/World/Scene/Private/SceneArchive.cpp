@@ -159,7 +159,7 @@ namespace
         return {};
     }
 
-    archive::ArchiveResult CollectComponents(const entt::registry& world, SceneEntityRecord& entity, bool isPrefabRoot = false)
+    archive::ArchiveResult CollectComponents(const entt::registry& world, SceneEntityRecord& entity, bool isPrefabRoot)
     {
         const auto& registry = Engine::ReflectionRegistry::Get();
         for (auto&& [storageId, storage] : world.storage())
@@ -184,6 +184,44 @@ namespace
             return left->ReflectionType->QualifiedName < right->ReflectionType->QualifiedName;
         });
         return {};
+    }
+
+    archive::ArchiveResult PrepareEntityRecordsForWrite(const entt::registry& world, std::vector<SceneEntityRecord>& entities,
+        const std::unordered_map<entt::entity, uint64>& ids, bool isPrefab)
+    {
+        for (std::size_t i = 0; i < entities.size(); ++i)
+        {
+            auto& entity = entities[i];
+            const bool isPrefabRoot = isPrefab && i == 0;
+            if (const auto* hierarchy = world.try_get<Engine::HierarchyComponent>(entity.Handle))
+            {
+                // 프리팹 루트의 외부 부모는 제외한다. 나머지 프리팹 엔티티는 부모가 반드시 필요하다.
+                entity.HasHierarchy = !isPrefabRoot || !hierarchy->children.empty() ||
+                    world.any_of<Engine::CanvasComponent, Engine::RectTransformComponent>(entity.Handle);
+                const bool writeParent = isPrefab ? !isPrefabRoot : hierarchy->parent != entt::null;
+                if (writeParent)
+                {
+                    const auto parent = ids.find(hierarchy->parent);
+                    if (parent == ids.end())
+                        return { archive::ArchiveErrorCode::InvalidValue, EntityField(i, "Hierarchy.Parent") };
+                    entity.Parent = parent->second;
+                }
+                for (const auto childHandle : hierarchy->children)
+                {
+                    const auto child = ids.find(childHandle);
+                    if (child == ids.end())
+                        return { archive::ArchiveErrorCode::InvalidValue, EntityField(i, "Hierarchy.Children") };
+                    entity.Children.push_back(child->second);
+                }
+            }
+            auto result = CollectComponents(world, entity, isPrefabRoot);
+            if (!result)
+            {
+                result.Field = EntityField(i, "Components") + "." + result.Field;
+                return result;
+            }
+        }
+        return ValidateHierarchy(entities, world);
     }
 
     archive::ArchiveResult WriteEntityRecords(archive::IArchive& object, const entt::registry& world, const std::vector<SceneEntityRecord>& entities)
@@ -546,27 +584,26 @@ namespace
     }
 
     template<typename CreateEntity>
-    archive::ArchiveResult ReadEntityRecords(const archive::IArchive& object, entt::registry& world, uint64& nextEntityId, std::vector<SceneEntityRecord>& entities, CreateEntity&& createEntity, const entt::registry* targetWorld = nullptr)
+    archive::ArchiveResult ReadEntityRecords(const archive::IArchive& object, entt::registry& world, uint64& nextEntityId,
+        std::vector<SceneEntityRecord>& entities, std::unordered_map<uint64, entt::entity>& idToHandle,
+        CreateEntity&& createEntity, const entt::registry* targetWorld = nullptr)
     {
-        std::unordered_set<uint64> ids;
-        std::unordered_map<uint64, entt::entity> idToHandle;
-
+        // 모든 핸들을 먼저 준비해야 뒤쪽 엔티티를 가리키는 컴포넌트도 복원할 수 있다.
         auto prepass = object.ReadObjectArray("Entities", [&](archive::IArchive& value, std::size_t) -> archive::ArchiveResult
             {
                 uint64 id = 0;
                 auto data = value.Read("Id", id);
                 if (!data) return data;
-                if (id == 0 || ids.contains(id))
+                if (id == 0 || idToHandle.contains(id))
                     return { archive::ArchiveErrorCode::InvalidValue, "Id" };
 
-                while (ids.contains(nextEntityId))
+                while (idToHandle.contains(nextEntityId))
                 {
                     nextEntityId = nextEntityId == (std::numeric_limits<uint64>::max)() ? 1 : nextEntityId + 1;
                 }
 
                 const entt::entity handle = createEntity(nextEntityId);
                 world.get<Engine::IDComponent>(handle).id = id;
-                ids.insert(id);
                 idToHandle.emplace(id, handle);
                 return {};
             });
@@ -666,6 +703,56 @@ namespace
         return result;
     }
 
+    archive::ArchiveResult ReadDocumentHeader(const archive::IArchive& object, Engine::ResourceReferenceSet& resourceReferences,
+        std::vector<DirectAssetPathReference>& directReferences)
+    {
+        uint32 version = 0;
+        auto field = object.Read("Version", version);
+        if (!field) return field;
+        if (version != SceneArchiveVersion)
+            return { archive::ArchiveErrorCode::InvalidValue, "Version" };
+        field = archive_resource::ReadResourceReferences(object, "ResourceReferences", resourceReferences);
+        if (!field) return field;
+        return ReadDirectAssetPathReferences(object, directReferences);
+    }
+
+    archive::ArchiveResult RestoreSceneHierarchy(entt::registry& world, const std::vector<SceneEntityRecord>& entities,
+        const std::unordered_map<uint64, entt::entity>& handles)
+    {
+        const auto result = ValidateHierarchy(entities, world);
+        if (!result) return result;
+
+        for (const auto& entity : entities)
+        {
+            if (!entity.HasHierarchy) continue;
+            auto& hierarchy = world.emplace<Engine::HierarchyComponent>(entity.Handle);
+            if (entity.Parent != 0) hierarchy.parent = handles.at(entity.Parent);
+            for (const uint64 child : entity.Children) hierarchy.children.push_back(handles.at(child));
+        }
+        if (!Engine::TransformSystem::UpdateHierarchy(world))
+            return { archive::ArchiveErrorCode::InvalidValue, "Entities.Transform" };
+        return {};
+    }
+
+    void RestoreSceneNavigation(Engine::Scene& scene)
+    {
+        if (!scene.GetNavGridPath().empty())
+        {
+            auto grid = std::make_shared<Engine::NavGrid>();
+            if (grid->LoadFromFile(Engine::NavGrid::ResolveDataPath(scene.GetNavGridPath())))
+                Engine::NavigationSystem::SetSceneNavGrid(&scene, std::move(grid));
+        }
+        if (!scene.GetNavMeshPath().empty())
+        {
+            auto mesh = std::make_shared<Engine::NavMesh>();
+            if (mesh->LoadFromFile(Engine::NavMesh::ResolveDataPath(scene.GetNavMeshPath())))
+            {
+                scene.UpdateHierarchyFlags();
+                Engine::NavigationSystem::SetSceneNavMesh(&scene, std::move(mesh));
+            }
+        }
+    }
+
     void PreloadDocumentResources(std::string_view kind, const Engine::ResourceReferenceSet& references)
     {
         const std::vector<Engine::ResourceReference> ordered(references.begin(), references.end());
@@ -713,40 +800,12 @@ archive::ArchiveResult Scene::WriteArchive(archive::IArchive& ar) const
         }
     }
     std::sort(entities.begin(), entities.end(), [](const auto& left, const auto& right) { return left.Id < right.Id; });
-    for (std::size_t i = 0; i < entities.size(); ++i)
-    {
-        auto& entity = entities[i];
-        if (const auto* hierarchy = m_LocalRegistry.try_get<HierarchyComponent>(entity.Handle))
-        {
-            entity.HasHierarchy = true;
-            if (hierarchy->parent != entt::null)
-            {
-                const auto parent = ids.find(hierarchy->parent);
-                if (parent == ids.end())
-                    return { archive::ArchiveErrorCode::InvalidValue, EntityField(i, "Hierarchy.Parent") };
-                entity.Parent = parent->second;
-            }
-            for (const auto childHandle : hierarchy->children)
-            {
-                const auto child = ids.find(childHandle);
-                if (child == ids.end())
-                    return { archive::ArchiveErrorCode::InvalidValue, EntityField(i, "Hierarchy.Children") };
-                entity.Children.push_back(child->second);
-            }
-        }
-        auto result = CollectComponents(m_LocalRegistry, entity);
-        if (!result)
-        {
-            result.Field = EntityField(i, "Components") + "." + result.Field;
-            return result;
-        }
-    }
-    auto result = ValidateHierarchy(entities, m_LocalRegistry);
-    if (!result) return result;
-
     EntityIdRemapContext remapContext;
     remapContext.EntityToPersistentId = &ids;
     remapContext.IsPrefab = false;
+    auto result = PrepareEntityRecordsForWrite(m_LocalRegistry, entities, ids, remapContext.IsPrefab);
+    if (!result) return result;
+
     EntityIdRemapScope remapScope(&remapContext);
 
     const auto directReferences = CollectDirectAssetPathReferences(m_LocalRegistry, ids);
@@ -771,19 +830,13 @@ archive::ArchiveResult Scene::CreateFromArchive(const archive::IArchive& ar, Sce
         return { archive::ArchiveErrorCode::InvalidOperation, "Scene" };
     candidate->m_LocalRegistry.ctx().emplace<DeferredComponentTransformUpdate>();
     std::vector<SceneEntityRecord> entities;
+    std::unordered_map<uint64, entt::entity> handles;
     bool unused = false;
     ResourceReferenceSet resourceReferences;
     std::vector<DirectAssetPathReference> directReferences;
     auto result = ar.ReadObject("Scene", unused, [&](archive::IArchive& object, bool&) -> archive::ArchiveResult
     {
-        uint32 version = 0;
-        auto field = object.Read("Version", version);
-        if (!field) return field;
-        if (version != SceneArchiveVersion)
-            return { archive::ArchiveErrorCode::InvalidValue, "Version" };
-        field = archive_resource::ReadResourceReferences(object, "ResourceReferences", resourceReferences);
-        if (!field) return field;
-        field = ReadDirectAssetPathReferences(object, directReferences);
+        auto field = ReadDocumentHeader(object, resourceReferences, directReferences);
         if (!field) return field;
         field = object.Read("Name", candidate->m_Name);
         bool active = true;
@@ -797,41 +850,16 @@ archive::ArchiveResult Scene::CreateFromArchive(const archive::IArchive& ar, Sce
         if (!field) return field;
         candidate->SetActive(active);
         PreloadDocumentResources("Scene", resourceReferences);
-        field = ReadEntityRecords(object, candidate->m_LocalRegistry, candidate->m_NextEntityId, entities,
+        field = ReadEntityRecords(object, candidate->m_LocalRegistry, candidate->m_NextEntityId, entities, handles,
             [&](uint64 id) { return candidate->CreateEntityWithId(id).GetEntityHandle(); });
         if (field) field = ResolveDirectAssetPathReferences(candidate->m_LocalRegistry, directReferences);
         return field;
     });
     if (!result) return result;
     candidate->m_LocalRegistry.ctx().erase<DeferredComponentTransformUpdate>();
-    result = ValidateHierarchy(entities, candidate->m_LocalRegistry);
+    result = RestoreSceneHierarchy(candidate->m_LocalRegistry, entities, handles);
     if (!result) return result;
-    std::unordered_map<uint64, entt::entity> handles;
-    for (const auto& entity : entities) handles.emplace(entity.Id, entity.Handle);
-    for (const auto& entity : entities)
-    {
-        if (!entity.HasHierarchy) continue;
-        auto& hierarchy = candidate->m_LocalRegistry.emplace<HierarchyComponent>(entity.Handle);
-        if (entity.Parent != 0) hierarchy.parent = handles.at(entity.Parent);
-        for (const uint64 child : entity.Children) hierarchy.children.push_back(handles.at(child));
-    }
-    if (!TransformSystem::UpdateHierarchy(candidate->m_LocalRegistry))
-        return { archive::ArchiveErrorCode::InvalidValue, "Entities.Transform" };
-    if (!candidate->m_NavGridPath.empty())
-    {
-        auto navGrid = std::make_shared<NavGrid>();
-        if (navGrid->LoadFromFile(NavGrid::ResolveDataPath(candidate->m_NavGridPath)))
-            NavigationSystem::SetSceneNavGrid(candidate.get(), std::move(navGrid));
-    }
-    if (!candidate->m_NavMeshPath.empty())
-    {
-        auto navMesh = std::make_shared<NavMesh>();
-        if (navMesh->LoadFromFile(NavMesh::ResolveDataPath(candidate->m_NavMeshPath)))
-        {
-            candidate->UpdateHierarchyFlags();
-            NavigationSystem::SetSceneNavMesh(candidate.get(), std::move(navMesh));
-        }
-    }
+    RestoreSceneNavigation(*candidate);
     scene = candidate.release();
     return {};
 }
@@ -881,44 +909,13 @@ archive::ArchiveResult Scene::WritePrefabArchive(archive::IArchive& ar, const En
         }
     }
 
-    for (std::size_t i = 0; i < entities.size(); ++i)
-    {
-        auto& entity = entities[i];
-        if (const auto* hierarchy = m_LocalRegistry.try_get<HierarchyComponent>(entity.Handle))
-        {
-            entity.HasHierarchy = (i > 0) || !hierarchy->children.empty() ||
-                m_LocalRegistry.any_of<CanvasComponent, RectTransformComponent>(entity.Handle);
-            if (i > 0)
-            {
-                const auto parent = subtreeIds.find(hierarchy->parent);
-                if (parent == subtreeIds.end())
-                    return { archive::ArchiveErrorCode::InvalidValue, EntityField(i, "Hierarchy.Parent") };
-                entity.Parent = parent->second;
-            }
-            for (const auto childHandle : hierarchy->children)
-            {
-                const auto child = subtreeIds.find(childHandle);
-                if (child == subtreeIds.end())
-                    return { archive::ArchiveErrorCode::InvalidValue, EntityField(i, "Hierarchy.Children") };
-                entity.Children.push_back(child->second);
-            }
-        }
-        const bool isRoot = (i == 0);
-        auto result = CollectComponents(m_LocalRegistry, entity, isRoot);
-        if (!result)
-        {
-            result.Field = EntityField(i, "Components") + "." + result.Field;
-            return result;
-        }
-    }
-
-    auto result = ValidateHierarchy(entities, m_LocalRegistry);
-    if (!result) return result;
-
     EntityIdRemapContext remapContext;
     remapContext.EntityToPersistentId = &subtreeIds;
     remapContext.PersistentIdToLocalId = &persistentToLocal;
     remapContext.IsPrefab = true;
+    auto result = PrepareEntityRecordsForWrite(m_LocalRegistry, entities, subtreeIds, remapContext.IsPrefab);
+    if (!result) return result;
+
     EntityIdRemapScope remapScope(&remapContext);
 
     const auto directReferences = CollectDirectAssetPathReferences(m_LocalRegistry, subtreeIds, rootHandle);
@@ -952,21 +949,15 @@ archive::ArchiveResult Scene::InstantiatePrefabArchive(const archive::IArchive& 
     std::vector<DirectAssetPathReference> directReferences;
     auto result = ar.ReadObject("Prefab", unused, [&](archive::IArchive& object, bool&) -> archive::ArchiveResult
     {
-        uint32 version = 0;
-        auto field = object.Read("Version", version);
-        if (!field) return field;
-        if (version != SceneArchiveVersion)
-            return { archive::ArchiveErrorCode::InvalidValue, "Version" };
-        field = archive_resource::ReadResourceReferences(object, "ResourceReferences", resourceReferences);
-        if (!field) return field;
-        field = ReadDirectAssetPathReferences(object, directReferences);
+        auto field = ReadDocumentHeader(object, resourceReferences, directReferences);
         if (!field) return field;
         field = object.Read("RootId", rootId);
         if (!field) return field;
         if (rootId == 0)
             return { archive::ArchiveErrorCode::InvalidValue, "RootId" };
         PreloadDocumentResources("Prefab", resourceReferences);
-        field = ReadEntityRecords(object, staging->m_LocalRegistry, staging->m_NextEntityId, entities,
+        std::unordered_map<uint64, entt::entity> stagingHandles;
+        field = ReadEntityRecords(object, staging->m_LocalRegistry, staging->m_NextEntityId, entities, stagingHandles,
             [&](uint64 id) { return staging->CreateEntityWithId(id).GetEntityHandle(); }, &m_LocalRegistry);
         if (field) field = ResolveDirectAssetPathReferences(staging->m_LocalRegistry, directReferences);
         return field;

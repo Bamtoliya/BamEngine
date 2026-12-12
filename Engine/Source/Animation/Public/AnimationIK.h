@@ -1,12 +1,15 @@
 ﻿#pragma once
 
-#include "Engine_Includes.h"
 #include "ComponentAnnotations.h"
 #include "Skeleton.h"
 #include "AnimationEvaluator.h"
 #include "Scene.h"
 #include "PhysicsSystem.h"
+#include "Unicode.h"
 #include <entt/entity/entity.hpp>
+#include <glm/gtc/constants.hpp>
+#include <glm/gtx/norm.hpp>
+#include <glm/gtx/quaternion.hpp>
 #include <algorithm>
 #include <cmath>
 #include <string>

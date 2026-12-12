@@ -1,4 +1,5 @@
 ﻿#include "AudioSystem.h"
+#include "Scene.h"
 #include "ComponentEnable.h"
 #include "AudioManager.h"
 #include "AudioComponents.h"

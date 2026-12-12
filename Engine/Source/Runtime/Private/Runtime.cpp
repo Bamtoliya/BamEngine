@@ -1,5 +1,25 @@
 ﻿#pragma once
 #include "Runtime.h"
+#include "Core/Path/Private/RuntimePathScope.h"
+#include "Gameplay/Private/GameplaySession.h"
+#include "Renderer.h"
+#include "TimeManager.h"
+#include "InputManager.h"
+#include "ResourceManager.h"
+#include "ResourceStreamer.h"
+#include "SystemManager.h"
+#include "SceneManager.h"
+#include "RenderPassManager.h"
+#include "RenderTargetManager.h"
+#include "PipelineManager.h"
+#include "SamplerManager.h"
+#include "LightManager.h"
+#include "RaytracingSceneManager.h"
+#include "LocalizationManager.h"
+#include "ReflectionRegistry.h"
+#include "PickingManager.h"
+#include "AudioManager.h"
+#include "ModuleManager.h"
 #include "IBLManager.h"
 #include "Logger.h"
 #include "RuntimeSettingsManager.h"
@@ -25,20 +45,20 @@ EResult Runtime::Initialize(void* arg)
 	if (!runtimeDesc->RendererDesc.rhiDesc)
 		return EResult::InvalidArgument;
 
-	m_ProjectRoot = runtimeDesc->ProjectRoot.empty() ? PlatformPath::GetExecutableDirectory() : PlatformPath::Normalize(runtimeDesc->ProjectRoot);
-	m_AssetRoot = runtimeDesc->AssetRoot.empty() ? "Resources" : PlatformPath::Normalize(runtimeDesc->AssetRoot);
-	m_EngineResourceRoot = runtimeDesc->EngineResourceRoot.empty() ? "Engine/Resources" : PlatformPath::Normalize(runtimeDesc->EngineResourceRoot);
-
-	PlatformPath::SetProjectRoot(m_ProjectRoot);
-	PlatformPath::SetProjectAssetRoot(m_AssetRoot.is_absolute() ? m_AssetRoot : m_ProjectRoot / m_AssetRoot);
-	PlatformPath::SetEngineResourceRoot(m_EngineResourceRoot.is_absolute() ? m_EngineResourceRoot : m_ProjectRoot / m_EngineResourceRoot);
+	RuntimePathScope paths;
+	ConfigurePaths(*runtimeDesc);
 
 	RendererDesc rendererDesc = runtimeDesc->RendererDesc;
 
-	const auto fail = [this](const char* stage)
+	// Client settings and the Editor hub can create these services before Runtime.
+	const bool hadReflection = ReflectionRegistry::IsCreated();
+	const bool hadLocalization = LocalizationManager::IsCreated();
+	const auto fail = [this, hadReflection, hadLocalization](const char* stage)
 		{
 			BAM_LOG(Error, "Engine","Runtime", "{} creation failed", stage);
-			Free();
+			if (hadReflection) m_ReflectionRegistry = nullptr;
+			if (hadLocalization) m_LocalizationManager = nullptr;
+			ReleaseServices();
 			return EResult::Fail;
 		};
 
@@ -84,40 +104,67 @@ EResult Runtime::Initialize(void* arg)
 	if (RuntimeSettingsManager::IsCreated())
 		RuntimeSettingsManager::Get().BindRuntime(m_TimeManager, m_LocalizationManager, m_AudioManager, m_Renderer->GetRHI());
 
+	paths.Commit();
 	return EResult::Success;
+}
+
+void Runtime::ConfigurePaths(const RUNTIMEDESC& desc)
+{
+	m_ProjectRoot = desc.ProjectRoot.empty()
+		? PlatformPath::GetExecutableDirectory() : PlatformPath::Normalize(desc.ProjectRoot);
+	m_AssetRoot = desc.AssetRoot.empty() ? "Resources" : PlatformPath::Normalize(desc.AssetRoot);
+	m_EngineResourceRoot = desc.EngineResourceRoot.empty()
+		? "Engine/Resources" : PlatformPath::Normalize(desc.EngineResourceRoot);
+
+	RuntimePathScope::SetStartupRoot(m_ProjectRoot);
+	PlatformPath::SetProjectRoot(m_ProjectRoot);
+	PlatformPath::SetProjectAssetRoot(m_AssetRoot.is_absolute() ? m_AssetRoot : m_ProjectRoot / m_AssetRoot);
+	PlatformPath::SetEngineResourceRoot(
+		m_EngineResourceRoot.is_absolute() ? m_EngineResourceRoot : m_ProjectRoot / m_EngineResourceRoot);
 }
 
 void Runtime::Free()
 {
 	if (RuntimeSettingsManager::IsCreated())
 		RuntimeSettingsManager::Get().UnbindRuntime();
-	// Runtime::Initialize에서 생성한 싱글톤이므로 여기서 해제하지 않으면 종료 시 누수로 보고된다.
 	RuntimeSettingsManager::Destroy();
+	ReleaseServices();
+	GameplaySession::Get().Reset();
+	RuntimePathScope::SetStartupRoot({});
+}
 
-	// ── 0. 씬(Scene)을 참조하는 프레임 큐 및 피킹 타겟 정리 ──
-	if (m_Renderer)
-	{
-		m_Renderer->ClearAllRenderQueues();
-	}
-	// 파일을 읽는 작업 스레드를 씬과 모듈보다 먼저 멈춘다.
-	Safe_Destroy(m_ResourceStreamer);
-	Safe_Destroy(m_PickingManager);
-	// ── 1. 씬 (모든 외부 참조가 해제되어 SceneManager에서 즉시 소멸됨) ──
-	Safe_Destroy(m_SceneManager);
-	// ── 2. 동적 모듈 (씬 엔티티 소멸 후 언로드 - SystemManager가 살아있으므로 모듈 시스템 정상 해제) ──
-	Safe_Destroy(m_ModuleManager);
-	// ── 3. 시스템 (모듈 시스템 해제 완료 후 남아있는 엔진 내장 시스템 해제) ──
-	Safe_Destroy(m_SystemManager);
-	// ── 4. 게임 로직 (RHI 무관) ──
+void Runtime::ReleaseServices()
+{
+	ReleaseWorldServices();
 	Safe_Destroy(m_TimeManager);
 	Safe_Destroy(m_InputManager);
 	Safe_Destroy(m_LocalizationManager);
-	// ── 5. 리소스 (RHI 리소스: Mesh, Texture, Shader) ──
+
+	// GPU 리소스를 해제하는 동안 Renderer와 RHI가 살아 있어야 한다.
 	if (m_ResourceManager)
 		IBLManager::Get().Free();
 	Safe_Destroy(m_ResourceManager);
 	Safe_Destroy(m_AudioManager);
-	// ── 6. 렌더링 인프라 (RHI 리소스) ──
+	ReleaseRenderingServices();
+	Safe_Destroy(m_ReflectionRegistry);
+}
+
+void Runtime::ReleaseWorldServices()
+{
+	// 씬 참조와 비동기 파일 작업을 먼저 정리한다.
+	if (m_Renderer)
+		m_Renderer->ClearAllRenderQueues();
+	Safe_Destroy(m_ResourceStreamer);
+	Safe_Destroy(m_PickingManager);
+
+	// 모듈 코드는 씬 정리까지, SystemManager는 모듈 언로드까지 필요하다.
+	Safe_Destroy(m_SceneManager);
+	Safe_Destroy(m_ModuleManager);
+	Safe_Destroy(m_SystemManager);
+}
+
+void Runtime::ReleaseRenderingServices()
+{
 	// 가속 구조 관리자는 메시 정점·인덱스 버퍼 참조를 보유하므로 RHI보다 먼저 해제한다.
 	Safe_Destroy(m_RaytracingSceneManager);
 	Safe_Destroy(m_LightManager);
@@ -125,10 +172,7 @@ void Runtime::Free()
 	Safe_Destroy(m_PipelineManager);
 	Safe_Destroy(m_RenderTargetManager);
 	Safe_Destroy(m_RenderPassManager);
-	// ── 7. RHI (GPU Device) — 가장 마지막 ──
 	Safe_Destroy(m_Renderer);
-	// ── 8. Reflection ──
-	Safe_Destroy(m_ReflectionRegistry);
 }
 #pragma endregion
 
@@ -169,9 +213,7 @@ void Runtime::Update(f32 dt, bool updateInput, uint8 phaseMask)
 		CombatEffectService::UpdateEntityHitstops(scene->GetRegistry(), dt);
 		if (!scene->IsPaused() && (phaseMask & static_cast<uint8>(ESystemPhase::Presentation)) != 0)
 		{
-			UpdateSceneWeather(scene->GetRegistry(), scaledDt);
-			UpdateGroundWetness(*scene, scaledDt);
-			UpdateSurfaceWetnessReceivers(*scene, scaledDt);
+			UpdateSceneWeatherAndWetness(*scene, scaledDt);
 		}
 	}
 	systems.Update(m_GlobalRegistry, activeScenes, scaledDt, phaseMask);

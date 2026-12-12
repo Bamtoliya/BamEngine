@@ -1,6 +1,7 @@
 #pragma once
 
-#include "Engine_Includes.h"
+#include "Engine_API.h"
+#include <cstdint>
 #include <cstddef>
 #include <filesystem>
 #include <functional>
@@ -68,16 +69,16 @@ namespace Engine
 			std::string_view defaultVal = {}) const;
 
 		// 셀이 비어 있거나 유효한 정수가 아니면 defaultVal을 반환한다.
-		[[nodiscard]] int32 GetInt(
+		[[nodiscard]] std::int32_t GetInt(
 			std::size_t row,
 			std::string_view col,
-			int32 defaultVal = 0) const;
+			std::int32_t defaultVal = 0) const;
 
 		// 셀이 비어 있거나 유효한 유한 실수가 아니면 defaultVal을 반환한다.
-		[[nodiscard]] f32 GetFloat(
+		[[nodiscard]] float GetFloat(
 			std::size_t row,
 			std::string_view col,
-			f32 defaultVal = 0.0f) const;
+			float defaultVal = 0.0f) const;
 
 		// "true/1/yes/on" -> true, "false/0/no/off" -> false (대소문자 무시), 그 외 defaultVal.
 		[[nodiscard]] bool GetBool(

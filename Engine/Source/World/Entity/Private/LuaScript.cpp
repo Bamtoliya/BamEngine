@@ -2,6 +2,7 @@
 #include "LuaScriptSettings.h"
 #include "Logger.h"
 #include <archive/JsonArchive.h>
+#include <utility>
 
 bool Engine::LuaScriptValues::Read(const std::string& json)
 {
@@ -33,7 +34,9 @@ bool Engine::LuaScriptValues::Write(std::string& json) const
 #include "Functions.h"
 #include <algorithm>
 #include <cmath>
+#include <filesystem>
 #include <limits>
+#include <string_view>
 extern "C"
 {
 #include <lua.h>

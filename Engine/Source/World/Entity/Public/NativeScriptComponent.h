@@ -6,6 +6,7 @@
 #include <memory>
 #include <functional>
 #include <string>
+#include <type_traits>
 #include <unordered_map>
 
 namespace Engine

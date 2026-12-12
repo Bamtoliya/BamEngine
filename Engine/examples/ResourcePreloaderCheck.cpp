@@ -9,6 +9,7 @@
 #include "ResourceUpload.h"
 #include "Texture.h"
 #include "TextureMipCache.h"
+#include <archive/BeveArchive.h>
 
 #include <algorithm>
 #include <chrono>

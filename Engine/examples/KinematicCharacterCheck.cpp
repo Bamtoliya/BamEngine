@@ -9,8 +9,12 @@
 #include "TransformComponent.h"
 #include "TransformSystem.h"
 #include "WorldTransformComponent.h"
+#include <algorithm>
+#include <cmath>
 #include <iostream>
 #include <memory>
+#include <utility>
+#include <vector>
 
 namespace
 {

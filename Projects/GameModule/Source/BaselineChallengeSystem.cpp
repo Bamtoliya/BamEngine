@@ -12,6 +12,7 @@
 #include "Logger.h"
 #include "RectTransformComponent.h"
 #include "RuntimeUIInput.h"
+#include "Scene.h"
 #include "SceneManager.h"
 #include "UIButtonComponent.h"
 #include "UIImageComponent.h"
@@ -22,6 +23,7 @@
 #include <cmath>
 #include <optional>
 #include <utility>
+#include <vector>
 
 namespace
 {
@@ -40,10 +42,10 @@ namespace
 		entt::entity canvas = entt::null;
 		entt::entity restartButton = entt::null;
 		std::array<entt::entity, AttackChallengeComponent::MaxRequiredHits> indicators{};
-		int32 requiredHits = 0;
-		int32 hits = 0;
-		std::optional<uint32> attackSerial;
-		std::optional<uint32> consumedAttackSerial;
+		Engine::int32 requiredHits = 0;
+		Engine::int32 hits = 0;
+		std::optional<Engine::uint32> attackSerial;
+		std::optional<Engine::uint32> consumedAttackSerial;
 		bool usesGraphAttack = false;
 	};
 
@@ -94,7 +96,7 @@ namespace
 
 	void UpdateIndicators(entt::registry& world, const ChallengeState& state)
 	{
-		for (int32 index = 0; index < state.requiredHits; ++index)
+		for (Engine::int32 index = 0; index < state.requiredHits; ++index)
 		{
 			auto* image = world.try_get<Engine::UIImageComponent>(state.indicators[index]);
 			if (!image) continue;
@@ -107,15 +109,15 @@ namespace
 		}
 	}
 
-	Engine::RectTransformComponent& CreateHUDImage(Engine::Scene& scene, entt::entity parent, entt::entity& id)
+	Engine::Entity& CreateHUDImage(Engine::Entity& canvas, entt::entity& id)
 	{
-		auto& world = scene.GetRegistry();
-		id = scene.CreateEntity().GetEntityHandle();
-		world.emplace<Engine::FlagComponent>(id);
-		world.emplace<Engine::HierarchyComponent>(id).parent = parent;
-		world.get<Engine::HierarchyComponent>(parent).children.push_back(id);
-		world.emplace<Engine::UIImageComponent>(id).raycastTarget = false;
-		return world.emplace<Engine::RectTransformComponent>(id);
+		auto& image = canvas.GetScene()->CreateEntity();
+		id = image.GetEntityHandle();
+		image.AddComponent<Engine::FlagComponent>();
+		image.AddComponent<Engine::HierarchyComponent>().parent = canvas.GetEntityHandle();
+		canvas.GetComponent<Engine::HierarchyComponent>().children.push_back(id);
+		image.AddComponent<Engine::UIImageComponent>().raycastTarget = false;
+		return image;
 	}
 
 	ChallengeState& CreateChallengeState(Engine::Scene& scene, const ChallengeBinding& binding)
@@ -126,30 +128,33 @@ namespace
 		state.player = binding.player;
 		state.requiredHits = binding.settings.RequiredHits;
 		state.usesGraphAttack = binding.settings.UseGraphAttackInput;
-		state.canvas = scene.CreateEntity().GetEntityHandle();
-		world.emplace<Engine::FlagComponent>(state.canvas);
-		world.emplace<Engine::CanvasComponent>(state.canvas);
-		world.emplace<Engine::HierarchyComponent>(state.canvas);
+		auto& canvas = scene.CreateEntity();
+		state.canvas = canvas.GetEntityHandle();
+		canvas.AddComponent<Engine::FlagComponent>();
+		canvas.AddComponent<Engine::CanvasComponent>();
+		canvas.AddComponent<Engine::HierarchyComponent>();
 
-		const f32 stride = glm::min(58.0f, 300.0f / static_cast<f32>(state.requiredHits));
-		const f32 center = static_cast<f32>(state.requiredHits - 1) * 0.5f;
-		for (int32 index = 0; index < state.requiredHits; ++index)
+		const Engine::f32 stride = glm::min(58.0f, 300.0f / static_cast<Engine::f32>(state.requiredHits));
+		const Engine::f32 center = static_cast<Engine::f32>(state.requiredHits - 1) * 0.5f;
+		for (Engine::int32 index = 0; index < state.requiredHits; ++index)
 		{
-			auto& rect = CreateHUDImage(scene, state.canvas, state.indicators[index]);
+			auto& indicator = CreateHUDImage(canvas, state.indicators[index]);
+			auto& rect = indicator.AddComponent<Engine::RectTransformComponent>();
 			rect.anchorMin = rect.anchorMax = glm::vec2(0.5f, 1.0f);
-			rect.anchoredPosition = glm::vec2((static_cast<f32>(index) - center) * stride, -52.0f);
+			rect.anchoredPosition = glm::vec2((static_cast<Engine::f32>(index) - center) * stride, -52.0f);
 			rect.sizeDelta = glm::vec2(44.0f / 58.0f * stride, 16.0f);
 		}
-		auto& restartRect = CreateHUDImage(scene, state.canvas, state.restartButton);
+		auto& restart = CreateHUDImage(canvas, state.restartButton);
+		auto& restartRect = restart.AddComponent<Engine::RectTransformComponent>();
 		restartRect.anchorMin = restartRect.anchorMax = glm::vec2(0.5f, 1.0f);
 		restartRect.anchoredPosition = glm::vec2(center * stride + 22.0f / 58.0f * stride + 72.0f, -52.0f);
 		restartRect.sizeDelta = glm::vec2(108.0f, 44.0f);
-		auto& restartImage = world.get<Engine::UIImageComponent>(state.restartButton);
+		auto& restartImage = restart.GetComponent<Engine::UIImageComponent>();
 		restartImage.raycastTarget = true;
 		restartImage.color = glm::vec4(0.26f, 0.39f, 0.53f, 1.0f);
-		world.emplace<Engine::UIButtonComponent>(state.restartButton);
+		restart.AddComponent<Engine::UIButtonComponent>();
 
-		auto& label = world.emplace<Engine::UITextComponent>(state.restartButton);
+		auto& label = restart.AddComponent<Engine::UITextComponent>();
 		label.localizationKey = "Game.BaselineChallenge.Restart";
 
 		UpdateIndicators(world, state);
@@ -182,7 +187,7 @@ namespace
 	}
 }
 
-void BaselineChallengeSystem::OnUpdate(entt::registry&, const std::vector<Engine::Scene*>& activeScenes, f32)
+void BaselineChallengeSystem::OnUpdate(entt::registry&, const std::vector<Engine::Scene*>& activeScenes, Engine::f32)
 {
 	const auto& input = Engine::InputManager::Get();
 	for (auto* scene : activeScenes)

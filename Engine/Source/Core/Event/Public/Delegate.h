@@ -4,12 +4,11 @@
 #include <functional>
 #include <algorithm>
 #include <memory>
+#include <cstddef>
 #include <cstdint>
 #include <stdexcept>
 #include <utility>
 #include <limits>
-
-using namespace std;
 
 namespace Engine
 {
@@ -19,7 +18,7 @@ namespace Engine
     class Delegate
     {
     public:
-        using FunctionType = function<RetVal(ParamTypes...)>;
+        using FunctionType = std::function<RetVal(ParamTypes...)>;
 
     public:
         Delegate() = default;
@@ -54,7 +53,7 @@ namespace Engine
             const auto function = m_Function;
 
             if (!function || !*function)
-                throw runtime_error("No function bound to delegate.");
+                throw std::runtime_error("No function bound to delegate.");
 
             return (*function)(args...);
         }
@@ -82,7 +81,7 @@ namespace Engine
         friend class EventBus;
 
     public:
-        using FunctionType = function<void(ParamTypes...)>;
+        using FunctionType = std::function<void(ParamTypes...)>;
 
     private:
         struct Listener
@@ -165,7 +164,7 @@ namespace Engine
 
         void Clear()
         {
-            vector<std::shared_ptr<Listener>> retired;
+            std::vector<std::shared_ptr<Listener>> retired;
             retired.swap(m_Listeners);
 
             for (const auto& listener : retired)
@@ -188,7 +187,7 @@ namespace Engine
             return !m_Listeners.empty();
         }
 
-        size_t GetListenerCount() const
+        std::size_t GetListenerCount() const
         {
             return m_Listeners.size();
         }
@@ -209,7 +208,7 @@ namespace Engine
         }
 
     private:
-        vector<std::shared_ptr<Listener>> m_Listeners;
+        std::vector<std::shared_ptr<Listener>> m_Listeners;
         DelegateHandle m_CurrentHandle = 0;
     };
 

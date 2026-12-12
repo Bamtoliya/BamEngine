@@ -3,7 +3,7 @@
 #include "RHI.h"
 #include "SDLGPUTypes.h"
 
-enum class EGraphicsBackend : uint8
+enum class EGraphicsBackend : Engine::uint8
 {
 	Unknown = 0,
 	DirectX12,

@@ -1,7 +1,8 @@
 ﻿#pragma once
 
 #include "ComponentAnnotations.h"
-#include <glm/glm.hpp>
+#include "Types.h"
+#include <entt/entity/entity.hpp>
 
 namespace Engine
 {

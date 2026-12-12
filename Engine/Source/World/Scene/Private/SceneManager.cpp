@@ -1,6 +1,7 @@
 ﻿#pragma once
 
 #include "SceneManager.h"
+#include "SceneTransitionManager.h"
 #include "ActionTimelineSystem.h"
 #include "NativeScriptSystem.h"
 #if BAM_EDITOR
@@ -16,10 +17,6 @@
 #include "WorldComponents.h"
 #include "PakArchive.h"
 #include "PlatformPath.h"
-#include <atomic>
-#include <chrono>
-#include <functional>
-#include <thread>
 
 #pragma region Constructor&Destructor
 IMPLEMENT_SINGLETON(SceneManager)
@@ -43,6 +40,8 @@ void SceneManager::Free()
 	}
 
 	m_Scenes.clear();
+	// StopScene이 남긴 전환 콜백도 게임 모듈을 내리기 전에 해제한다.
+	SceneTransitionManager::Destroy();
 }
 #pragma endregion
 
@@ -238,63 +237,6 @@ vector<Scene*> SceneManager::GetActiveScenes()
 #pragma endregion
 
 #pragma region Additive SubScene Streaming
-EResult SceneManager::LoadSceneAdditive(const std::filesystem::path& scenePath, const std::string& subSceneName)
-{
-	if (subSceneName.empty() || scenePath.empty())
-		return EResult::InvalidArgument;
-
-	if (m_AdditiveScenes.find(subSceneName) != m_AdditiveScenes.end())
-	{
-		ENGINE_LOG_WARN("Additive scene already loaded with name: {}", subSceneName);
-		return EResult::Fail;
-	}
-
-	std::filesystem::path targetPath = PlatformPath::ResolveUri(scenePath);
-
-	if (!PakMountManager::Get().ExistsOrOnDisk(targetPath))
-	{
-		const std::string ext = targetPath.extension().string();
-		if (ext == ".json")
-		{
-			const std::string stem = targetPath.stem().string();
-			if (!stem.ends_with(".bamscene"))
-			{
-				const auto candidatePath = targetPath.parent_path() / (stem + ".bamscene.json");
-				if (PakMountManager::Get().ExistsOrOnDisk(candidatePath))
-					targetPath = candidatePath;
-			}
-		}
-	}
-
-	if (!PakMountManager::Get().ExistsOrOnDisk(targetPath))
-	{
-		ENGINE_LOG_ERROR("Additive scene file not found: {}", targetPath.string());
-		return EResult::Fail;
-	}
-
-	archive::JsonArchive ar;
-	auto result = PakMountManager::Get().LoadArchiveWithFallback(ar, targetPath);
-	if (!result)
-	{
-		ENGINE_LOG_ERROR("Additive scene archive load failed: {}", targetPath.string());
-		return EResult::Fail;
-	}
-
-	Scene* subScene = nullptr;
-	result = Scene::CreateFromArchive(ar, subScene);
-	if (!result || !subScene)
-	{
-		ENGINE_LOG_ERROR("Additive scene create from archive failed: {}", targetPath.string());
-		return EResult::Fail;
-	}
-
-	subScene->SetName(Engine::Unicode::Utf8ToWide(subSceneName));
-	const EResult regRes = RegisterAdditiveScene(subSceneName, subScene);
-	Safe_Release(subScene);
-
-	return regRes;
-}
-
 EResult SceneManager::RegisterAdditiveScene(const std::string& subSceneName, Scene* scene)
 {
 	if (subSceneName.empty() || !scene)
@@ -388,13 +330,75 @@ EResult SceneManager::UnmarkDontDestroyOnLoad(Scene& scene, entt::entity entity)
 	return EResult::Success;
 }
 
+namespace
+{
+	bool TryTransferPersistentPrefab(const Scene& fromScene, const Entity& root, Scene& toScene)
+	{
+		const auto rootHandle = root.GetEntityHandle();
+		archive::JsonArchive writer;
+		if (!fromScene.WritePrefabArchive(writer, root))
+			return false;
+
+		std::string json;
+		if (!writer.ToJson(json))
+			return false;
+
+		archive::JsonArchive reader;
+		if (!reader.Parse(json))
+			return false;
+
+		Entity* instance = nullptr;
+		if (!toScene.InstantiatePrefabArchive(reader, instance, nullptr) || !instance)
+			return false;
+
+		if (const auto* persist = fromScene.GetRegistry().try_get<ScenePersistenceComponent>(rootHandle))
+			toScene.GetRegistry().emplace_or_replace<ScenePersistenceComponent>(instance->GetEntityHandle(), *persist);
+		return true;
+	}
+
+	// 프리팹 복원이 실패하면 기존 기본 컴포넌트와 자식 계층만 복사한다.
+	void CopyPersistentSubtreeFallback(const entt::registry& fromRegistry, entt::entity srcHandle,
+		Scene& toScene, Entity* destParent)
+	{
+		auto& toRegistry = toScene.GetRegistry();
+		Entity* newEntity = &toScene.CreateEntity();
+		const auto newHandle = newEntity->GetEntityHandle();
+
+		if (const auto* name = fromRegistry.try_get<NameComponent>(srcHandle))
+			toRegistry.emplace_or_replace<NameComponent>(newHandle, *name);
+		if (const auto* tag = fromRegistry.try_get<TagComponent>(srcHandle))
+			toRegistry.emplace_or_replace<TagComponent>(newHandle, *tag);
+		if (const auto* transform = fromRegistry.try_get<TransformComponent>(srcHandle))
+			toRegistry.emplace_or_replace<TransformComponent>(newHandle, *transform);
+		if (const auto* worldTransform = fromRegistry.try_get<WorldTransformComponent>(srcHandle))
+			toRegistry.emplace_or_replace<WorldTransformComponent>(newHandle, *worldTransform);
+		if (const auto* flag = fromRegistry.try_get<FlagComponent>(srcHandle))
+			toRegistry.emplace_or_replace<FlagComponent>(newHandle, *flag);
+		if (const auto* persist = fromRegistry.try_get<ScenePersistenceComponent>(srcHandle))
+			toRegistry.emplace_or_replace<ScenePersistenceComponent>(newHandle, *persist);
+
+		if (destParent)
+		{
+			static_cast<void>(toScene.ReparentEntity(*newEntity, destParent));
+		}
+
+		if (const auto* hier = fromRegistry.try_get<HierarchyComponent>(srcHandle))
+		{
+			for (auto childHandle : hier->children)
+			{
+				if (fromRegistry.valid(childHandle))
+					CopyPersistentSubtreeFallback(fromRegistry, childHandle, toScene, newEntity);
+			}
+		}
+	}
+}
+
 EResult SceneManager::TransferPersistentEntities(Scene& fromScene, Scene& toScene)
 {
 	if (&fromScene == &toScene)
 		return EResult::Success;
 
 	auto& fromRegistry = fromScene.GetRegistry();
-	auto& toRegistry = toScene.GetRegistry();
 
 	auto view = fromRegistry.view<ScenePersistenceComponent>();
 	if (view.empty())
@@ -447,266 +451,10 @@ EResult SceneManager::TransferPersistentEntities(Scene& fromScene, Scene& toScen
 		if (!fromEntity)
 			continue;
 
-		bool transferredViaPrefab = false;
-
-		// 1. Prefab archive transfer
-		archive::JsonArchive writer;
-		auto writeRes = fromScene.WritePrefabArchive(writer, *fromEntity);
-		if (writeRes)
-		{
-			std::string jsonStr;
-			auto encRes = writer.ToJson(jsonStr);
-			if (encRes)
-			{
-				archive::JsonArchive reader;
-				auto decRes = reader.Parse(jsonStr);
-				if (decRes)
-				{
-					Entity* outRootEntity = nullptr;
-					auto instRes = toScene.InstantiatePrefabArchive(reader, outRootEntity, nullptr);
-					if (instRes && outRootEntity)
-					{
-						transferredViaPrefab = true;
-
-						const auto* origComp = fromRegistry.try_get<ScenePersistenceComponent>(rootHandle);
-						if (origComp)
-						{
-							toRegistry.emplace_or_replace<ScenePersistenceComponent>(
-								outRootEntity->GetEntityHandle(), *origComp);
-						}
-					}
-				}
-			}
-		}
-
-		// 2. Fallback to manual recursive transfer if reflection/prefab unavailable
-		if (!transferredViaPrefab)
-		{
-			std::function<void(entt::entity, Entity*)> copySubtree = [&](entt::entity srcHandle, Entity* destParent)
-			{
-				Entity* newEntity = &toScene.CreateEntity();
-				const auto newHandle = newEntity->GetEntityHandle();
-
-				if (const auto* name = fromRegistry.try_get<NameComponent>(srcHandle))
-					toRegistry.emplace_or_replace<NameComponent>(newHandle, *name);
-				if (const auto* tag = fromRegistry.try_get<TagComponent>(srcHandle))
-					toRegistry.emplace_or_replace<TagComponent>(newHandle, *tag);
-				if (const auto* transform = fromRegistry.try_get<TransformComponent>(srcHandle))
-					toRegistry.emplace_or_replace<TransformComponent>(newHandle, *transform);
-				if (const auto* worldTransform = fromRegistry.try_get<WorldTransformComponent>(srcHandle))
-					toRegistry.emplace_or_replace<WorldTransformComponent>(newHandle, *worldTransform);
-				if (const auto* flag = fromRegistry.try_get<FlagComponent>(srcHandle))
-					toRegistry.emplace_or_replace<FlagComponent>(newHandle, *flag);
-				if (const auto* persist = fromRegistry.try_get<ScenePersistenceComponent>(srcHandle))
-					toRegistry.emplace_or_replace<ScenePersistenceComponent>(newHandle, *persist);
-
-				if (destParent)
-				{
-					static_cast<void>(toScene.ReparentEntity(*newEntity, destParent));
-				}
-
-				if (const auto* hier = fromRegistry.try_get<HierarchyComponent>(srcHandle))
-				{
-					for (auto childHandle : hier->children)
-					{
-						if (fromRegistry.valid(childHandle))
-							copySubtree(childHandle, newEntity);
-					}
-				}
-			};
-
-			copySubtree(rootHandle, nullptr);
-		}
+		if (!TryTransferPersistentPrefab(fromScene, *fromEntity, toScene))
+			CopyPersistentSubtreeFallback(fromRegistry, rootHandle, toScene, nullptr);
 	}
 
 	return EResult::Success;
-}
-#pragma endregion
-
-#pragma region Save & Load
-EResult SceneManager::SaveScene(archive::IArchive& ar, const wstring& filePath)
-{
-	if (filePath.empty())
-		return EResult::InvalidArgument;
-	if (!m_CurrentScene)
-		return EResult::Fail;
-	std::filesystem::path targetPath(filePath);
-	if (targetPath.is_relative())
-		targetPath = PlatformPath::ResolveProjectRelative(targetPath);
-	auto result = m_CurrentScene->WriteArchive(ar);
-	if (result)
-		result = ar.SaveToFile(targetPath);
-	if (!result)
-	{
-		ENGINE_LOG_ERROR("Scene save failed: code={}, field={}, path={}", static_cast<int32>(result.Code), result.Field, Engine::Unicode::WideToUtf8(filePath));
-		return EResult::Fail;
-	}
-	return EResult::Success;
-}
-
-namespace
-{
-	// 확장자 없이 .json만 준 경로는 .bamscene.json 후보까지 찾는다(동기·비동기 로드 공통).
-	std::filesystem::path ResolveSceneFilePath(const std::wstring& filePath)
-	{
-		std::filesystem::path targetPath = PlatformPath::ResolveUri(filePath);
-		if (!PakMountManager::Get().ExistsOrOnDisk(targetPath))
-		{
-			const std::string ext = targetPath.extension().string();
-			if (ext == ".json")
-			{
-				const std::string stem = targetPath.stem().string();
-				if (!stem.ends_with(".bamscene"))
-				{
-					const auto candidatePath = targetPath.parent_path() / (stem + ".bamscene.json");
-					if (PakMountManager::Get().ExistsOrOnDisk(candidatePath))
-						targetPath = candidatePath;
-				}
-			}
-		}
-		return targetPath;
-	}
-}
-
-EResult SceneManager::LoadScene(archive::IArchive& ar, const wstring& filePath)
-{
-	if (filePath.empty())
-		return EResult::InvalidArgument;
-	const std::filesystem::path targetPath = ResolveSceneFilePath(filePath);
-	using Clock = std::chrono::steady_clock;
-	const auto elapsedMs = [](Clock::time_point begin, Clock::time_point end) { return std::chrono::duration<double, std::milli>(end - begin).count(); };
-	const auto readStart = Clock::now();
-	Scene* candidate = nullptr;
-	auto result = PakMountManager::Get().LoadArchiveWithFallback(ar, targetPath);
-	const auto createStart = Clock::now();
-	if (result) result = Scene::CreateFromArchive(ar, candidate);
-	const auto openStart = Clock::now();
-	if (!result)
-	{
-		ENGINE_LOG_ERROR("Scene load failed: code={}, field={}, path={}", static_cast<int32>(result.Code), result.Field, Engine::Unicode::WideToUtf8(filePath));
-		return EResult::Fail;
-	}
-	const EResult openResult = OpenScene(candidate);
-	Safe_Release(candidate);
-	ENGINE_LOG_INFO("Scene load timing: {} | archive {:.0f} ms, resources and entities {:.0f} ms, open {:.0f} ms",
-		Engine::Unicode::WideToUtf8(targetPath.filename().wstring()), elapsedMs(readStart, createStart), elapsedMs(createStart, openStart),
-		elapsedMs(openStart, Clock::now()));
-	return openResult;
-}
-#pragma endregion
-
-#pragma region Async Scene Load
-struct Engine::AsyncSceneLoadJob
-{
-	std::filesystem::path Path;
-	archive::JsonArchive Archive;
-	std::thread Worker;
-	std::atomic<EAsyncSceneLoadState> State{ EAsyncSceneLoadState::Reading };
-	// 읽기 스레드가 State를 Ready·Failed로 바꾸기 전에 기록하고, 메인 스레드는 그 뒤에만 읽는다.
-	int32 ErrorCode = 0;
-	std::string ErrorField;
-};
-
-EResult SceneManager::BeginAsyncLoadScene(const wstring& filePath)
-{
-	if (filePath.empty())
-		return EResult::InvalidArgument;
-	if (m_AsyncLoad)
-	{
-		ENGINE_LOG_WARN("Async scene load ignored: another load is in progress.");
-		return EResult::Fail;
-	}
-
-	const std::filesystem::path targetPath = ResolveSceneFilePath(filePath);
-	if (!PakMountManager::Get().ExistsOrOnDisk(targetPath))
-	{
-		ENGINE_LOG_ERROR("Async scene load failed: file not found: {}", targetPath.string());
-		return EResult::Fail;
-	}
-
-	auto job = std::make_shared<AsyncSceneLoadJob>();
-	job->Path = targetPath;
-	// 스레드가 접근하는 객체는 join 전에 해제되지 않으므로 원시 포인터로 충분하다. 읽기 스레드에서는 로그를 남기지 않는다.
-	AsyncSceneLoadJob* raw = job.get();
-	try
-	{
-		job->Worker = std::thread([raw]()
-		{
-			const auto result = PakMountManager::Get().LoadArchiveWithFallback(raw->Archive, raw->Path);
-			if (!result)
-			{
-				raw->ErrorCode = static_cast<int32>(result.Code);
-				raw->ErrorField = std::string(result.Field);
-			}
-			raw->State.store(result ? EAsyncSceneLoadState::Ready : EAsyncSceneLoadState::Failed, std::memory_order_release);
-		});
-	}
-	catch (const std::system_error& error)
-	{
-		ENGINE_LOG_ERROR("Async scene load failed: could not start read thread: {}", error.what());
-		return EResult::Fail;
-	}
-
-	m_AsyncLoad = std::move(job);
-	return EResult::Success;
-}
-
-EAsyncSceneLoadState SceneManager::StepAsyncLoadScene()
-{
-	if (!m_AsyncLoad)
-		return EAsyncSceneLoadState::Idle;
-
-	const EAsyncSceneLoadState state = m_AsyncLoad->State.load(std::memory_order_acquire);
-	if (state == EAsyncSceneLoadState::Reading || state == EAsyncSceneLoadState::Idle)
-		return EAsyncSceneLoadState::Reading;
-
-	// 읽기 스레드는 State를 마지막에 바꾸므로 join은 곧바로 끝난다.
-	if (m_AsyncLoad->Worker.joinable())
-		m_AsyncLoad->Worker.join();
-	const auto job = std::move(m_AsyncLoad);
-	m_AsyncLoad.reset();
-
-	const std::string pathText = job->Path.string();
-	if (state != EAsyncSceneLoadState::Ready)
-	{
-		ENGINE_LOG_ERROR("Async scene read failed: code={}, field={}, path={}", job->ErrorCode, job->ErrorField, pathText);
-		return EAsyncSceneLoadState::Failed;
-	}
-
-	Scene* candidate = nullptr;
-	const auto created = Scene::CreateFromArchive(job->Archive, candidate);
-	if (!created || !candidate)
-	{
-		ENGINE_LOG_ERROR("Async scene create failed: code={}, field={}, path={}", static_cast<int32>(created.Code), created.Field, pathText);
-		return EAsyncSceneLoadState::Failed;
-	}
-
-	const EResult openResult = OpenScene(candidate);
-	Safe_Release(candidate);
-	return openResult == EResult::Success ? EAsyncSceneLoadState::Completed : EAsyncSceneLoadState::Failed;
-}
-
-void SceneManager::CancelAsyncLoadScene()
-{
-	if (!m_AsyncLoad)
-		return;
-	if (m_AsyncLoad->Worker.joinable())
-		m_AsyncLoad->Worker.join();
-	m_AsyncLoad.reset();
-}
-
-EAsyncSceneLoadState SceneManager::GetAsyncLoadState() const
-{
-	return m_AsyncLoad ? m_AsyncLoad->State.load(std::memory_order_acquire) : EAsyncSceneLoadState::Idle;
-}
-
-f32 SceneManager::GetAsyncLoadProgress() const
-{
-	switch (GetAsyncLoadState())
-	{
-	case EAsyncSceneLoadState::Reading: return 0.25f;
-	case EAsyncSceneLoadState::Ready: return 0.5f;
-	default: return 0.0f;
-	}
 }
 #pragma endregion

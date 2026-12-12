@@ -1,6 +1,5 @@
 ﻿#pragma once
 
-#include "Engine_Includes.h"
 #include "System.h"
 
 BEGIN(Engine)
@@ -17,7 +16,7 @@ public:
     static SpringArmSystem* Create(void* arg = nullptr);
     virtual void Free() override;
 
-    virtual void OnLateUpdate(entt::registry& globalRegistry, const vector<Scene*>& activeScenes, f32 dt) override;
+    virtual void OnLateUpdate(entt::registry& globalRegistry, const std::vector<Scene*>& activeScenes, f32 dt) override;
 
 public:
     static void UpdateSpringArms(Scene& scene, f32 dt);

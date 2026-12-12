@@ -3,6 +3,7 @@
 #include "ComponentAnnotations.h"
 #include "Capsule.h"
 #include "BoundingBox.h"
+#include <entt/entity/entity.hpp>
 #include <glm/glm.hpp>
 #include <glm/gtc/quaternion.hpp>
 #include <cmath>

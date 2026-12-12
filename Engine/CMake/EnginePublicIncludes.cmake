@@ -1,0 +1,12 @@
+# Accept list variable names so each caller retains its header order and platform filters.
+function(bamengine_collect_public_includes output)
+    set(dirs "")
+    foreach(header IN LISTS ${ARGN})
+        get_filename_component(dir "${header}" DIRECTORY)
+        if(dir MATCHES "/Public(/|$)" AND NOT dir MATCHES "/Private(/|$)")
+            list(APPEND dirs "${dir}")
+        endif()
+    endforeach()
+    list(REMOVE_DUPLICATES dirs)
+    set(${output} "${dirs}" PARENT_SCOPE)
+endfunction()

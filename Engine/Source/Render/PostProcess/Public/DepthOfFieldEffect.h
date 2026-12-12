@@ -21,7 +21,7 @@ public:
 	virtual EResult SubmitPass(f32 dt, RenderPassID passID, const wstring& sourceRT) override;
 	virtual void SetEnabled(bool enabled) override;
 	virtual bool WritesHdr() const override { return true; }
-	virtual void GetPrePasses(vector<RenderPassID>& outPasses) const override;
+	virtual void GetPrePasses(std::vector<RenderPassID>& outPasses) const override;
 	virtual void SetSceneInputs(const PostProcessSceneInputs* inputs) override;
 	virtual bool UsesTranslucentDepth() const override { return true; }
 

@@ -1,6 +1,7 @@
 #pragma once
 
-#include "Engine_Includes.h"
+#include "Macro.h"
+#include "Types.h"
 #include <algorithm>
 #include <cmath>
 #include <span>

@@ -3,11 +3,15 @@
 #include "Base.h"
 #include "ReflectionMacro.h"
 #include "Entity.h"
+#include "EnumBit.h"
 #include "TypeIdentityInterface.h"
 #include "ReflectionRegistry.h"
-#include <archive/ArchiveResult.h>
-#include <span>
 #include "ResourceHandle.h"
+#include <archive/ArchiveResult.h>
+#include <optional>
+#include <span>
+#include <unordered_map>
+#include <utility>
 
 BEGIN(archive)
 class IArchive;
@@ -171,7 +175,7 @@ public:
 protected:
 	entt::registry m_LocalRegistry;
 
-	unordered_map<entt::entity, Entity*> m_EntityMap;
+	std::unordered_map<entt::entity, Entity*> m_EntityMap;
 	uint64 m_NextEntityId = 1;
 
 	PROPERTY()
@@ -186,5 +190,5 @@ protected:
 #pragma endregion
 };
 
-#
+#include "Entity.inl"
 END

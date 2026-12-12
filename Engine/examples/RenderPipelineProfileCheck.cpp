@@ -1,4 +1,5 @@
 #include "RenderPipelineProfile.h"
+#include "RenderPassManager.h"
 
 #include <filesystem>
 #include <fstream>
@@ -12,6 +13,39 @@ namespace
         if (!condition)
             std::cerr << description << '\n';
         return condition;
+    }
+
+    bool CheckPassLookup()
+    {
+        using namespace Engine;
+        auto* manager = RenderPassManager::Create();
+        if (!Expect(manager != nullptr, "Could not create render pass manager."))
+            return false;
+        struct Scope
+        {
+            ~Scope() { Engine::RenderPassManager::Destroy(); }
+        } scope;
+
+        RenderPassDesc later{};
+        later.name = L"Shared";
+        later.priority = 20;
+        const auto first = manager->RegisterRenderPass(later);
+        const auto second = manager->RegisterRenderPass(L"Shared", { L"Color" }, L"Depth");
+        const auto* pass = manager->GetRenderPassByID(second);
+        if (!Expect(first != INVALID_PASS_ID && second != INVALID_PASS_ID && first != second &&
+            manager->GetRenderPassIDByName(L"Shared") == second && pass && pass->GetRenderTargetCount() == 1 &&
+            pass->GetRenderTargetName(0) == L"Color" && pass->GetDepthStencilName() == L"Depth",
+            "Pass lookup must use priority order and preserve attachment names."))
+            return false;
+
+        manager->RemoveRenderPass(second);
+        manager->RemoveRenderPass(second);
+        if (!Expect(!manager->GetRenderPassByID(second) && manager->GetRenderPassIDByName(L"Shared") == first,
+            "Repeated removal changed the remaining pass."))
+            return false;
+        manager->RemoveRenderPass(first);
+        return Expect(manager->GetAllRenderPasses().empty() && manager->GetRenderPassIDByName(L"Shared") == INVALID_PASS_ID,
+            "Removed pass still resolves by name.");
     }
 
     bool ExpectInvalid(const Engine::RenderPipelineProfile& profile, std::string_view field)
@@ -54,6 +88,24 @@ int main(int argc, char** argv)
         return 1;
 
     auto changed = profile;
+    changed.InternalWidth = changed.InternalHeight = 0;
+    if (!CheckPassLookup() || !Expect(!changed.HasInternalResolution() &&
+        changed.ResolveSceneSize(1280, 720) == std::pair{ 1280u, 720u } &&
+        changed.ResolveSceneSize(900, 600) == std::pair{ 900u, 600u }, "Scene must follow the output size."))
+        return 1;
+    changed.InternalWidth = 320;
+    if (!ExpectInvalid(changed, "InternalHeight"))
+        return 1;
+    changed.InternalHeight = 180;
+    if (!Expect(ValidateRenderPipelineProfile(changed) && changed.HasInternalResolution() &&
+        changed.ResolveSceneSize(1280, 720) == std::pair{ 320u, 180u } &&
+        changed.ResolveSceneSize(900, 600) == std::pair{ 320u, 180u }, "Fixed scene size changed on resize."))
+        return 1;
+    changed.InternalWidth = 0;
+    if (!ExpectInvalid(changed, "InternalWidth"))
+        return 1;
+
+    changed = profile;
     changed.Version++;
     if (!ExpectInvalid(changed, "Version"))
         return 1;

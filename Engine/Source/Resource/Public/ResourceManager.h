@@ -1,17 +1,24 @@
 ﻿#pragma once
-#include "Resources.h"
+#include "Resource.h"
+#include "Functions.h"
 #include "ResourceHandle.h"
 #include "ResourceReference.h"
 #include "ResourceDependencySnapshot.h"
 #include "ResourceMetrics.h"
 #include "Logger.h"
 #include "PlatformPath.h"
-#include "PakArchive.h"
-#include <archive/JsonArchive.h>
-#include <archive/BeveArchive.h>
-#include <cwctype>
+#include "Unicode.h"
+#include <entt/core/type_info.hpp>
+#include <chrono>
 #include <functional>
+#include <optional>
+#include <shared_mutex>
 #include <thread>
+#include <tuple>
+#include <type_traits>
+#include <unordered_map>
+#include <utility>
+#include <vector>
 
 BEGIN(Engine)
 
@@ -71,13 +78,15 @@ public:
 	ResourceHandle<T> LoadResource(Args&&... args);
 	template <typename T>
 	ResourceHandle<T> AddResource(const wstring_view& key, T* resource);
+	// Registered key only. A missing key or incompatible type returns an empty handle.
 	template <typename T>
 	ResourceHandle<T> GetResourceHandle(const wstring& key);
 	template<typename T>
-	vector<Handle> GetResourceHandles();
-	vector<Handle> GetResourceHandles(uint64 typeHash);
+	std::vector<Handle> GetResourceHandles();
+	std::vector<Handle> GetResourceHandles(uint64 typeHash);
 public:
 	EResult ImportFolder(const wstring& folderPath);
+	// The raw handle owns no reference. Acquire ResourceHandle<T> before using the result as T.
 	Handle LoadFile(const string& filePath);
 	Handle LoadFile(const wstring& filePath);
 	void RegisterExplicitLoader();
@@ -106,9 +115,9 @@ public:
 	void ClearResources();
 public:
 #if BAM_EDITOR
-	vector<ResourceDebugInfo> GetDebugSnapshot();
+	std::vector<ResourceDebugInfo> GetDebugSnapshot();
 #else
-	inline vector<ResourceDebugInfo> GetDebugSnapshot() { return {}; }
+	inline std::vector<ResourceDebugInfo> GetDebugSnapshot() { return {}; }
 #endif
 #pragma endregion
 
@@ -140,7 +149,7 @@ public:
 	// Main-thread file transaction. The callback must not call ResourceManager and must undo its own failures.
 	// Prepares the full index before calling commitFiles; preserves resource objects, handles and refcounts.
 	// Call only while no worker accesses resource properties through previously obtained raw pointers.
-	bool RelocateFileResources(const vector<FilePathChange>& changes, const std::function<bool()>& commitFiles);
+	bool RelocateFileResources(const std::vector<FilePathChange>& changes, const std::function<bool()>& commitFiles);
 #endif
 #pragma endregion
 
@@ -191,6 +200,9 @@ private:
 #pragma endregion
 
 #pragma region Save & Load
+private:
+	// nullopt만 원본 생성을 허용한다. 아카이브 처리 실패는 유효하지 않은 Handle을 반환한다.
+	std::optional<Handle> TryLoadArchive(const wstring& key, const wstring& path, Resource* (*createEmpty)());
 public:
 	// Bundle-backed resources cannot be saved again until per-reference provenance is preserved.
 	// Existing targets must be readable archives without bundle references.
@@ -206,16 +218,16 @@ public:
 
 #pragma region Member Variables
 private:
-	vector<ResourceSlot> m_Resources;
-	vector<uint32> m_FreeSlots;
-	unordered_map<wstring, Handle> m_KeyToHandle;
-	unordered_map<Resource*, Handle> m_PointerToHandle;
-	unordered_map<uint64, vector<Handle>> m_TypeToHandles;
-	vector<Resource*> m_DeferredDeletes;
-	shared_mutex m_PoolMutex;
+	std::vector<ResourceSlot> m_Resources;
+	std::vector<uint32> m_FreeSlots;
+	std::unordered_map<wstring, Handle> m_KeyToHandle;
+	std::unordered_map<Resource*, Handle> m_PointerToHandle;
+	std::unordered_map<uint64, std::vector<Handle>> m_TypeToHandles;
+	std::vector<Resource*> m_DeferredDeletes;
+	std::shared_mutex m_PoolMutex;
 	bool m_IsShuttingDown = false;
 private:
-	unordered_map<wstring, function<Handle(wstring, wstring)>> m_LoaderRegistry;
+	std::unordered_map<wstring, std::function<Handle(wstring, wstring)>> m_LoaderRegistry;
 	std::thread::id m_OwnerThread;
 	bool m_IsCollectingCache = false;
 #pragma endregion

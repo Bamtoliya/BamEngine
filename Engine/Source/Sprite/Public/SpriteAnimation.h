@@ -79,7 +79,7 @@ public:
 	bool LoadFromFile(const std::wstring& filePath);
 
 #pragma region Dependencies
-bool CollectResourceDependencies(vector<Handle>& out) const override
+bool CollectResourceDependencies(std::vector<Handle>& out) const override
 {
 	for (const auto& frame : m_Frames)
 	{

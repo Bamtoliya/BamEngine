@@ -1,6 +1,5 @@
 #pragma once
 
-#include "Engine_Includes.h"
 #include "System.h"
 #include "TriggerEvent.h"
 #include "CollisionCallbackComponent.h"
@@ -10,7 +9,9 @@
 #include "BoundingBox.h"
 #include "Capsule.h"
 #include "PhysicsSettings.h"
+#include <cfloat>
 #include <functional>
+#include <span>
 
 BEGIN(Engine)
 class Entity;
@@ -69,7 +70,7 @@ public:
 	static PhysicsSystem* Create(void* arg = nullptr);
 	virtual void Free() override;
 public:
-	virtual void OnFixedUpdate(entt::registry& registry, const vector<Scene*>& activeScenes, f32 dt) override;
+	virtual void OnFixedUpdate(entt::registry& registry, const std::vector<Scene*>& activeScenes, f32 dt) override;
 public:
 	static const PhysicsSettings& GetSettings();
 	static void SetSettings(const PhysicsSettings& settings);

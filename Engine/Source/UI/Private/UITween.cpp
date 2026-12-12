@@ -1,4 +1,5 @@
 #include "Engine_Includes.h"
+#include "Scene.h"
 #include "UITween.h"
 #include "RectTransformComponent.h"
 #include "UIImageComponent.h"
@@ -476,7 +477,7 @@ namespace Engine
         return new UITweenSystem();
     }
 
-    void UITweenSystem::OnUpdate(entt::registry& registry, const vector<Scene*>& activeScenes, f32 dt)
+    void UITweenSystem::OnUpdate(entt::registry& registry, const std::vector<Scene*>& activeScenes, f32 dt)
     {
         UpdateRegistry(registry, dt);
         for (Scene* scene : activeScenes)

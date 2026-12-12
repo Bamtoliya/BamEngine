@@ -11,6 +11,7 @@
 #include "InstanceData.h"
 #include "RenderCommands.h"
 #include "RenderPass.h"
+#include "RenderQueueOrder.h"
 
 using namespace Engine;
 
@@ -361,6 +362,59 @@ void CheckLODEvaluationAndHysteresis()
 	std::cout << "  -> LOD distance coverage and hysteresis margin anti-thrashing verified successfully." << std::endl;
 }
 
+static bool CheckRenderQueueOrder()
+{
+	std::vector<StaticDrawCommand> meshes(4);
+	meshes[0].worldMatrix[3].x = 1.f;
+	meshes[1].worldMatrix[3].x = 100.f;
+	meshes[1].worldBounds = BoundingBox(vec3(0.f, -1.f, -1.f), vec3(10.f, 1.f, 1.f));
+	meshes[2].worldMatrix[3].x = 8.f;
+	meshes[3].worldMatrix[3].x = -5.f;
+
+	// 경계 중심 +5와 행렬 위치 -5는 원점에서 같은 거리다. 먼저 제출한 +5가 앞에 남아야 한다.
+	RenderQueueOrder::SortStaticBackToFront(meshes, vec3(0.f));
+	if (meshes.size() != 4 || meshes[0].worldMatrix[3].x != 8.f || meshes[1].worldMatrix[3].x != 100.f ||
+		meshes[2].worldMatrix[3].x != -5.f || meshes[3].worldMatrix[3].x != 1.f)
+	{
+		std::cerr << "[FAIL] Back-to-front order must use bounds center, translation fallback and stable ties.\n";
+		return false;
+	}
+
+	RenderQueueOrder::SortStaticBackToFront(meshes, vec3(6.f, 0.f, 0.f));
+	if (meshes.size() != 4 || meshes[0].worldMatrix[3].x != -5.f || meshes[1].worldMatrix[3].x != 1.f ||
+		meshes[2].worldMatrix[3].x != 8.f || meshes[3].worldMatrix[3].x != 100.f)
+	{
+		std::cerr << "[FAIL] Back-to-front order must follow the active camera.\n";
+		return false;
+	}
+
+	// 같은 큐를 다시 정렬하면 직전 카메라에서 앞섰던 -5가 동률에서도 앞에 남는다.
+	RenderQueueOrder::SortStaticBackToFront(meshes, vec3(0.f));
+	if (meshes.size() != 4 || meshes[1].worldMatrix[3].x != -5.f || meshes[2].worldMatrix[3].x != 100.f)
+	{
+		std::cerr << "[FAIL] Distance ties must retain the order immediately before each camera sort.\n";
+		return false;
+	}
+
+	const auto sprite = [](int32 layer, int32 order, uint32 id)
+	{
+		SpriteDrawCommand command{};
+		command.sortingLayerID = layer;
+		command.orderInLayer = order;
+		command.pickingId = id;
+		return command;
+	};
+	std::vector<SpriteDrawCommand> sprites{ sprite(1, 100, 1), sprite(2, -1, 4), sprite(2, 3, 2), sprite(2, -1, 3) };
+	RenderQueueOrder::SortGeometrySprites(sprites);
+	if (sprites.size() != 4 || sprites[0].pickingId != 2 || sprites[1].pickingId != 4 ||
+		sprites[2].pickingId != 3 || sprites[3].pickingId != 1)
+	{
+		std::cerr << "[FAIL] Geometry sprites must sort by descending layer and order with stable ties.\n";
+		return false;
+	}
+	return true;
+}
+
 int main()
 {
 	std::cout << "=== Running MeshInstancingCheck ===" << std::endl;
@@ -369,6 +423,7 @@ int main()
 	CheckNormalTransformationMath();
 	CheckBatchingPipeline();
 	CheckLODEvaluationAndHysteresis();
+	if (!CheckRenderQueueOrder()) return 1;
 
 	std::cout << "=== MeshInstancingCheck PASSED ===" << std::endl;
 	return 0;

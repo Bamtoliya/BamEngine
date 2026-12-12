@@ -1046,7 +1046,7 @@ void PhysicsSystem::Free()
 #pragma endregion
 
 #pragma region Loop
-void PhysicsSystem::OnFixedUpdate(entt::registry& registry, const vector<Scene*>& activeScenes, f32 dt)
+void PhysicsSystem::OnFixedUpdate(entt::registry& registry, const std::vector<Scene*>& activeScenes, f32 dt)
 {
     // 첫 단계에서는 PIE 복원 대상인 씬의 강체만 처리합니다.
     (void)registry;

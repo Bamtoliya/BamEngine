@@ -1,5 +1,6 @@
 #include "ActionTimelineAsset.h"
 #include "ActionTimelineComponent.h"
+#include "ActionTimelineEvents.h"
 #include "ActionTimelinePlayback.h"
 #include "ActionTimelineSystem.h"
 #include "Animation.h"
@@ -27,6 +28,8 @@
 #include "TransformComponent.h"
 #include "TransformSystem.h"
 #include "WorldTransformComponent.h"
+#include <string>
+#include <vector>
 #include <archive/JsonArchive.h>
 #include "GameplayCombatSystem.h"
 #include "HealthComponent.h"
@@ -37,8 +40,6 @@
 #include "TagComponent.h"
 #include "RuntimeSystemManifest.h"
 #include "SystemManager.h"
-// Delegate.h의 전역 using namespace std가 Windows.h보다 먼저 오면 byte가 모호해지므로 엔진 헤더 뒤에 둔다.
-#include "ActionTimelineEvents.h"
 #include "ActionCombatHelpers.h"
 #include <cmath>
 #include <iostream>
@@ -257,6 +258,53 @@ namespace
 				"Re-triggering the same particle notify must reuse the cached CompositeEffect handle.");
 		}
 		return passed;
+	}
+
+	bool CheckCompositeNotifyResourceType()
+	{
+		int notifications = 0;
+		ResourceManagerScope resources;
+		ScenePtr scene(Engine::Scene::Create());
+		TimelineSystemPtr system(Engine::ActionTimelineSystem::Create());
+		if (!resources.Created || !scene || !system) return Check(false, "Composite notify test setup failed.");
+
+		auto& manager = Engine::ResourceManager::Get();
+		Engine::CompositeEffectCreateDesc effectDesc;
+		effectDesc.totalDuration = 1.0f;
+		const auto effect = manager.AddResource(L"NotifyEffect.bamvfx.json", Engine::CompositeEffect::Create(&effectDesc));
+		if (!effect.Get()) return Check(false, "Could not register the composite effect.");
+
+		// Both keys resolve. Only the second one refers to a CompositeEffect.
+		Engine::AnimNotifyData notify;
+		notify.Type = Engine::EAnimNotifyType::SpawnCompositeVFX;
+		notify.TriggerTime = 0.02f;
+		notify.VFXPath = "NotifyTypeCheck.actiontimeline";
+		Engine::ActionTimelineCreateDesc desc;
+		desc.Duration = 0.5f;
+		auto& track = desc.NotifyTracks.emplace_back();
+		track.Kind = Engine::ETimelineNotifyTrackKind::Effect;
+		track.Notifies.push_back(notify);
+		notify.TriggerTime = 0.05f;
+		notify.VFXPath = "NotifyEffect.bamvfx.json";
+		track.Notifies.push_back(notify);
+		const auto asset = manager.AddResource(L"NotifyTypeCheck.actiontimeline", Engine::ActionTimelineAsset::Create(&desc));
+		if (!asset.Get() || manager.LoadFile(track.Notifies.front().VFXPath) != asset.GetRawHandle())
+			return Check(false, "The wrong-type fixture must resolve to the timeline.");
+
+		scene->SetActive(true);
+		auto& owner = scene->CreateEntity();
+		owner.AddComponent<Engine::WorldTransformComponent>();
+		auto& timeline = owner.AddComponent<Engine::ActionTimelineComponent>();
+		timeline.timelineAsset = asset;
+		timeline.RegisterNotifyCallback([&notifications](entt::entity, const Engine::AnimNotifyData&) { ++notifications; });
+		timeline.Play();
+		auto& world = scene->GetRegistry();
+		system->OnUpdate(world, { scene.get() }, 0.1f);
+
+		if (notifications != 2) return Check(false, "Both composite notifies must fire in the same update.");
+		const auto spawned = world.view<Engine::CompositeVFXComponent>();
+		return Check(spawned.size() == 1 && world.get<Engine::CompositeVFXComponent>(spawned.front()).effectHandle == effect,
+			"A wrong-type notify must not spawn an entity or suppress the next valid effect.");
 	}
 
 	bool CheckParticleNotifyAssetPlayback()
@@ -941,12 +989,16 @@ namespace
 			"RegisterCommonRuntimeSystems must register GameplayCombatSystem.");
 		if (registeredCombat)
 		{
+			passed &= Check(systemManager.AddSystem<Engine::GameplayCombatSystem>() == registeredCombat,
+				"Repeated registration must return the existing system.");
 			passed &= Check(registeredCombat->GetExecutionPhases() == static_cast<Engine::uint8>(Engine::ESystemPhase::Gameplay),
 				"GameplayCombatSystem must execute in ESystemPhase::Gameplay.");
 		}
 
 		// 페이즈 마스크 가드 검증: 다른 시스템 싱글톤 의존성을 피하기 위해 GameplayCombatSystem만 단독 유지한다.
 		systemManager.ClearSystems();
+		passed &= Check(systemManager.GetSystem<Engine::GameplayCombatSystem>() == nullptr,
+			"ClearSystems must remove the system lookup before registration resumes.");
 		auto* isolatedCombat = systemManager.AddSystem<Engine::GameplayCombatSystem>();
 		ScenePtr scene(Engine::Scene::Create());
 		if (!isolatedCombat || !scene)
@@ -1411,6 +1463,7 @@ int main()
 
 	passed &= CheckParticleTimeline();
 	passed &= CheckParticleNotifySpawnAndAutoDestroy();
+	passed &= CheckCompositeNotifyResourceType();
 	passed &= CheckParticleNotifyAssetPlayback();
 	passed &= CheckAnimatorOverrideLifecycle();
 	passed &= CheckHeldVFXReleaseLifecycle();

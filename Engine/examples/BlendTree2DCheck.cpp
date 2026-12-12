@@ -1,5 +1,12 @@
 ﻿#include "BlendTree2D.h"
 #include "ResourceManager.h"
+#include "Functions.h"
+#include <array>
+#include <glm/gtc/matrix_transform.hpp>
+#include <glm/gtc/quaternion.hpp>
+#include <memory>
+#include <string>
+#include <vector>
 #include <cmath>
 #include <iostream>
 #include <limits>
@@ -565,7 +572,7 @@ int main()
 		for (size_t i = 0; i < 4; ++i)
 		{
 			const mat4 localM = glm::translate(mat4(1.0f), localPose[i].Position) *
-				glm::toMat4(localPose[i].Rotation) * glm::scale(mat4(1.0f), localPose[i].Scale);
+				glm::mat4_cast(localPose[i].Rotation) * glm::scale(mat4(1.0f), localPose[i].Scale);
 			const int32 parent = ikSkeleton->GetBones()[i].ParentIndex;
 			solvedGlobals[i] = (parent >= 0) ? solvedGlobals[parent] * localM : localM;
 		}

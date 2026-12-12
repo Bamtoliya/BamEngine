@@ -1,4 +1,5 @@
 #include "CameraSystem.h"
+#include "Scene.h"
 #include "ActionCombatHelpers.h"
 #include "ComponentEnable.h"
 #include "CameraComponent.h"

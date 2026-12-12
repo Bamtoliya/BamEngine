@@ -1,4 +1,5 @@
 ﻿#include "TerrainSystem.h"
+#include "Scene.h"
 #include "ComponentEnable.h"
 #include "TerrainComponent.h"
 #include "WaterBodyComponent.h"

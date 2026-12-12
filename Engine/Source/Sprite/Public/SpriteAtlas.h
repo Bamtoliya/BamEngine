@@ -2,6 +2,7 @@
 
 #include "Resource.h"
 #include "ResourceHandle.h"
+#include "Rect.h"
 #include "Texture.h"
 #include "Types.h"
 #include <string>

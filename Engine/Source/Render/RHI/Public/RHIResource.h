@@ -2,7 +2,6 @@
 
 #include "Base.h"
 #include "RHI.h"
-#include "Structs.h"
 #include "RHITypes.h"
 
 enum class ERHIResourceType

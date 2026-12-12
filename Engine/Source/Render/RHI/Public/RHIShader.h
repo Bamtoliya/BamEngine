@@ -2,20 +2,22 @@
 
 #include "RHIResource.h"
 #include "ShaderReflection.h"
+#include "Types.h"
 #include <reflection/Annotations.h>
+#include <vector>
 
 struct RHIShaderDesc
 {
 	EShaderType shaderType = EShaderType::Unknown;
-	string entryPoint = { "main" };
+	Engine::string entryPoint = { "main" };
 
-	wstring filePath = { L"" };
-	vector<uint8> shaderBytecode = {};
+	Engine::wstring filePath = { L"" };
+	std::vector<Engine::uint8> shaderBytecode = {};
 
-	uint32 numSamplers;
-	uint32 numStorageTextures;
-	uint32 numStorageBuffers;
-	uint32 numUniformBuffers;
+	Engine::uint32 numSamplers;
+	Engine::uint32 numStorageTextures;
+	Engine::uint32 numStorageBuffers;
+	Engine::uint32 numUniformBuffers;
 };
 
 BEGIN(Engine)
@@ -31,14 +33,14 @@ public:
 	virtual ~RHIShader() = default;
 	EShaderType GetShaderType() const { return m_ShaderType; }
 	const string& GetEntryPoint() const { return m_EntryPoint; }
-	const vector<uint8>& GetRawShaderBytecode() const { return m_ShaderBytecode; }
-	virtual void UpdateBytecode(const vector<uint8>& bytecode) { m_ShaderBytecode = bytecode; }
+	const std::vector<uint8>& GetRawShaderBytecode() const { return m_ShaderBytecode; }
+	virtual void UpdateBytecode(const std::vector<uint8>& bytecode) { m_ShaderBytecode = bytecode; }
 protected:
 	PROPERTY()
 	EShaderType m_ShaderType = { EShaderType::Unknown };
 	PROPERTY()
 	string m_EntryPoint = { "" };
 
-	vector<uint8> m_ShaderBytecode = {};
+	std::vector<uint8> m_ShaderBytecode = {};
 };
 END

@@ -3,6 +3,7 @@
 #include "System.h"
 #include "TerrainComponent.h"
 #include "TerrainDataFile.h"
+#include <array>
 #include <future>
 #include <optional>
 #include <unordered_map>
@@ -22,10 +23,10 @@ public:
 	virtual void Free() override;
 
 public:
-	virtual void OnUpdate(entt::registry& registry, const vector<Scene*>& activeScenes, f32 dt) override;
+	virtual void OnUpdate(entt::registry& registry, const std::vector<Scene*>& activeScenes, f32 dt) override;
 	// 에디터 편집 모드에서도 실행되는 단계에서 랜드스케이프 설정·격자 Transform을 타일에 맞춘다(R1-2).
-	virtual void OnLateUpdate(entt::registry& registry, const vector<Scene*>& activeScenes, f32 dt) override;
-	virtual void OnSubmit(entt::registry& registry, const vector<Scene*>& activeScenes, f32 dt) override;
+	virtual void OnLateUpdate(entt::registry& registry, const std::vector<Scene*>& activeScenes, f32 dt) override;
+	virtual void OnSubmit(entt::registry& registry, const std::vector<Scene*>& activeScenes, f32 dt) override;
 
 	// 지형 단위 및 프레임 전체 청크 LOD·컬링·스트리밍 통계 조회 API
 	static TerrainChunkStats GetTerrainChunkStats(const TerrainComponent& terrain) { return terrain.ChunkStats; }

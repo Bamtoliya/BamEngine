@@ -1,5 +1,6 @@
 ﻿#include "Scene.h"
 #include "SceneManager.h"
+#include "SceneTransitionManager.h"
 #include "WorldComponents.h"
 #include "GraphBindingComponent.h"
 #include "PhysicsComponent.h"
@@ -19,9 +20,18 @@
 #include "Material.h"
 #include <algorithm>
 #include <array>
+#include <chrono>
+#include <thread>
 #include <map>
 #include <cstring>
 #include <fstream>
+#include <filesystem>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <variant>
+#include <vector>
 #include <iostream>
 #include <limits>
 #include <memory>
@@ -35,6 +45,8 @@
 #include "ActionTimelineComponent.h"
 #include "ActionTimelineAsset.h"
 #include "NativeScriptComponent.h"
+#include "IDComponent.h"
+#include "NameComponent.h"
 #include "TerrainComponent.h"
 #include "SpringArmComponent.h"
 #include "CompositeVFXComponent.h"
@@ -51,6 +63,8 @@
 
 namespace
 {
+    using namespace Engine;
+
     constexpr uint64 RootId = 9007199254740993ULL;
     constexpr uint64 FirstChildId = 7;
     constexpr uint64 SecondChildId = 42;
@@ -98,6 +112,26 @@ namespace
             return false;
 
         std::memcpy(&outValue, iter->second.data.data(), sizeof(float));
+        return true;
+    }
+
+    bool CheckEntityComponentAccess()
+    {
+        ScenePtr scene(Engine::Scene::Create());
+        if (!scene) return Fail("Entity API: scene creation failed");
+        auto& entity = scene->CreateEntity();
+        const auto weak = entity.GetWeakRef();
+        const auto id = entity.GetComponent<Engine::IDComponent>().id;
+        if (scene->FindEntityById(id) != &entity || Engine::Entity::Resolve(weak) != &entity)
+            return Fail("Entity API: scene identity mismatch");
+
+        auto& name = entity.AddComponent<Engine::NameComponent>(L"Player");
+        if (name.name != L"Player" || &entity.GetComponent<Engine::NameComponent>() != &name ||
+            scene->GetRegistry().try_get<Engine::NameComponent>(entity.GetEntityHandle()) != &name)
+            return Fail("Entity API: component storage mismatch");
+
+        if (!scene->DestroyEntity(entity) || Engine::Entity::Resolve(weak) || scene->FindEntityById(id))
+            return Fail("Entity API: destroyed entity still resolves");
         return true;
     }
 
@@ -432,12 +466,16 @@ namespace
             ",\"Name\":\"Loaded\",\"Active\":true,\"Entities\":[" + entities + "]}}";
     }
 
-    bool CheckRejectedDocuments()
+    bool CheckRejectedDocuments(const std::filesystem::path& directory)
     {
+        const auto invalidPath = directory / "invalid-scene.json";
+        const auto truncatedPath = directory / "truncated-scene.json";
+        const auto missingPath = directory / "missing-scene.json";
         const std::string name = R"({"Type":"Engine::NameComponent","Data":{"name":"Entity"}})";
         const auto& transform = TransformJson;
         const std::string child = R"(,"Hierarchy":{"Parent":2,"Children":[]})";
         const std::string parent = R"(,"Hierarchy":{"Parent":0,"Children":[1]})";
+        const std::string root = R"(,"Hierarchy":{"Parent":0,"Children":[]})";
         const std::vector<std::pair<std::string, archive::ArchiveErrorCode>> cases =
         {
             { SceneJson("", 2), archive::ArchiveErrorCode::InvalidValue },
@@ -461,6 +499,11 @@ namespace
             { SceneJson(EntityJson(1, R"({"Type":"Engine::HierarchyComponent","Data":{}})")),
                 archive::ArchiveErrorCode::InvalidValue },
             { SceneJson(EntityJson(1, transform, child)), archive::ArchiveErrorCode::InvalidValue },
+            { SceneJson(EntityJson(2, transform, parent)), archive::ArchiveErrorCode::InvalidValue },
+            { SceneJson(EntityJson(1, transform, child) + "," + EntityJson(2, transform, root)),
+                archive::ArchiveErrorCode::InvalidValue },
+            { SceneJson(EntityJson(2, transform, parent) + "," + EntityJson(1, transform, root)),
+                archive::ArchiveErrorCode::InvalidValue },
             { SceneJson(EntityJson(1, transform, child) + "," + EntityJson(2, transform)),
                 archive::ArchiveErrorCode::InvalidValue },
             { SceneJson(EntityJson(1, transform, child) + "," + EntityJson(2, transform,
@@ -489,17 +532,121 @@ namespace
                     << ", " << result.Field << '\n';
                 return false;
             }
-            if (!reader.SaveToFile(L"invalid-scene.json") ||
-                manager.LoadScene(reader, L"invalid-scene.json") == Engine::EResult::Success ||
+            if (!reader.SaveToFile(invalidPath) ||
+                manager.LoadScene(reader, invalidPath.wstring()) == Engine::EResult::Success ||
                 manager.GetCurrentScene() != current || current->GetName() != savedName)
                 return Fail("Failed scene load changed the active scene.");
         }
-        std::ofstream("truncated-scene.json", std::ios::binary) << "{\"Scene\":";
+        std::ofstream truncated(truncatedPath, std::ios::binary);
+        truncated << "{\"Scene\":";
+        truncated.close();
+        if (!truncated) return Fail("Could not write truncated scene fixture.");
         archive::JsonArchive reader;
-        if (manager.LoadScene(reader, L"truncated-scene.json") == Engine::EResult::Success ||
-            manager.LoadScene(reader, L"missing-scene.json") == Engine::EResult::Success ||
+        if (manager.LoadScene(reader, truncatedPath.wstring()) == Engine::EResult::Success ||
+            manager.LoadScene(reader, missingPath.wstring()) == Engine::EResult::Success ||
             manager.GetCurrentScene() != current)
             return Fail("File parse/open failure replaced the current scene.");
+        return true;
+    }
+
+    bool CheckTransitionOwnership(const std::filesystem::path& request)
+    {
+        using Engine::EResult;
+        using Engine::SceneTransitionManager;
+        auto& manager = Engine::SceneManager::Get();
+        auto* transition = SceneTransitionManager::Create();
+        auto* current = manager.GetCurrentScene();
+        auto completed = std::make_shared<int>(0);
+        if (!transition || transition->TransitionToScene(request, 0.0f, 0.0f, nullptr,
+            [completed]() { ++*completed; }) != EResult::Success)
+            return Fail("Could not start scene transition.");
+
+        transition->Update(0.0f);
+        if (!manager.IsAsyncLoadingScene())
+            return Fail("Transition did not start its own load.");
+
+        // 같은 파일의 새 요청도 이전 전환의 진행률, 완료 콜백, 취소 대상이 아니다.
+        manager.CancelAsyncLoadScene();
+        if (manager.BeginAsyncLoadScene(request.wstring()) != EResult::Success)
+            return Fail("Could not replace cancelled transition load.");
+        const bool reportedIdle = transition->GetProgress() == 0.0f;
+        transition->Update(0.0f);
+        if (!reportedIdle || transition->IsTransitioning() || *completed ||
+            !manager.IsAsyncLoadingScene() || manager.GetCurrentScene() != current)
+            return Fail("Old transition consumed the replacement load.");
+
+        manager.CancelAsyncLoadScene();
+        if (transition->TransitionToScene(request, 0.0f, 0.0f) != EResult::Success)
+            return Fail("Transition retry failed.");
+        transition->Update(0.0f);
+        if (!manager.IsAsyncLoadingScene())
+            return Fail("Transition retry did not start.");
+        SceneTransitionManager::Destroy();
+        if (manager.IsAsyncLoadingScene() || manager.GetCurrentScene() != current)
+            return Fail("Transition teardown left its own load active.");
+
+        transition = SceneTransitionManager::Create();
+        if (!transition || transition->TransitionToScene(request, 0.0f, 0.0f, nullptr,
+            [completed]() { ++*completed; }) != EResult::Success)
+            return Fail("Transition restart failed.");
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+        while (transition->IsTransitioning() && std::chrono::steady_clock::now() < deadline)
+        {
+            transition->Update(0.0f);
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        transition->Update(0.0f);
+        const bool finished = !transition->IsTransitioning() && *completed == 1 && !manager.IsAsyncLoadingScene();
+        SceneTransitionManager::Destroy();
+        return finished || Fail("Restarted transition did not complete exactly once.");
+    }
+
+    bool CheckSceneFileLookup(const std::filesystem::path& directory, Engine::Scene& original)
+    {
+        using Engine::EResult;
+        using State = Engine::EAsyncSceneLoadState;
+        auto& manager = Engine::SceneManager::Get();
+        const auto request = directory / "managed-scene.json";
+        archive::JsonArchive reader;
+        if (manager.LoadScene(reader, request.wstring()) != EResult::Success ||
+            !manager.GetCurrentScene() || !CheckRestored(*manager.GetCurrentScene(), original))
+            return Fail("Synchronous load missed the .bamscene.json fallback.");
+
+        auto* current = manager.GetCurrentScene();
+        if (manager.LoadSceneAdditive(request, "Lookup") != EResult::Success)
+            return Fail("Additive load missed the .bamscene.json fallback.");
+        auto* additive = manager.GetAdditiveScene("Lookup");
+        if (!additive || additive == current || !additive->FindEntityById(RootId) ||
+            manager.UnloadAdditiveScene("Lookup") != EResult::Success || manager.GetCurrentScene() != current)
+            return Fail("Additive load or unload changed the primary scene.");
+
+        if (!CheckTransitionOwnership(request))
+            return false;
+        current = manager.GetCurrentScene();
+        if (!current || !CheckRestored(*current, original))
+            return Fail("Transition opened the wrong scene.");
+        if (manager.BeginAsyncLoadScene(request.wstring()) != EResult::Success)
+            return Fail("Async load missed the .bamscene.json fallback.");
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+        while (manager.GetAsyncLoadState() == State::Reading && std::chrono::steady_clock::now() < deadline)
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        if (manager.GetAsyncLoadState() != State::Ready || manager.GetCurrentScene() != current)
+        {
+            manager.CancelAsyncLoadScene();
+            return Fail("Async read did not reach Ready with the original scene intact.");
+        }
+        if (manager.StepAsyncLoadScene() != State::Completed || manager.StepAsyncLoadScene() != State::Idle ||
+            !manager.GetCurrentScene() || !CheckRestored(*manager.GetCurrentScene(), original))
+            return Fail("Async scene did not open exactly once.");
+
+        // 요청한 파일이 있으면 파싱 실패 시에도 다른 파일로 대체하지 않는다.
+        current = manager.GetCurrentScene();
+        std::ofstream broken(request, std::ios::binary);
+        broken << "{";
+        broken.close();
+        if (!broken || manager.LoadScene(reader, request.wstring()) == EResult::Success ||
+            manager.GetCurrentScene() != current)
+            return Fail("A malformed exact match was replaced by the compatibility file.");
         return true;
     }
 
@@ -509,7 +656,24 @@ namespace
         auto& manager = Engine::SceneManager::Get();
         if (manager.OpenScene(original.get()) != Engine::EResult::Success)
             return Fail("Initial scene activation failed.");
-        const auto scenePath = std::filesystem::current_path() / L"managed-scene.json";
+        const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
+        const auto directory = std::filesystem::current_path() / ("scene-lookup-" + std::to_string(stamp));
+        std::error_code error;
+        if (!std::filesystem::create_directory(directory, error))
+            return Fail("Could not create scene fixture directory.");
+        struct FileScope
+        {
+            std::filesystem::path Directory;
+            ~FileScope()
+            {
+                std::error_code ignored;
+                for (const auto* file : { "managed-scene.bamscene.json", "managed-scene.json",
+                    "invalid-scene.json", "truncated-scene.json" })
+                    std::filesystem::remove(Directory / file, ignored);
+                std::filesystem::remove(Directory, ignored);
+            }
+        } files{ directory };
+        const auto scenePath = directory / "managed-scene.bamscene.json";
         archive::JsonArchive writer;
         if (manager.SaveScene(writer, scenePath.wstring()) != Engine::EResult::Success)
             return Fail("SceneManager save failed.");
@@ -539,7 +703,7 @@ namespace
         if (manager.LoadScene(reader, scenePath.wstring()) != Engine::EResult::Success ||
             manager.GetCurrentScene() == original.get() || !CheckRestored(*manager.GetCurrentScene(), *original))
             return Fail("SceneManager did not replace the scene after successful restoration.");
-        if (!CheckRejectedDocuments()) return false;
+        if (!CheckSceneFileLookup(directory, *original) || !CheckRejectedDocuments(directory)) return false;
         // Check a payload failure inside the outer Scene object, after earlier fields have been written.
         const auto first = original->FindEntityById(FirstChildId)->GetEntityHandle();
         world.get<Engine::TransformComponent>(first).position.x = std::numeric_limits<float>::infinity();
@@ -932,6 +1096,112 @@ namespace
             return true;
         }
     };
+
+    bool CheckMeshHandlePrefersMatchingAssetId()
+    {
+        const std::wstring oldUri = L"Project://asset-id-old.bammesh.json";
+        const std::wstring movedUri = L"Project://asset-id-moved.bammesh.json";
+        constexpr const char* movedId = "a23e4567-e89b-42d3-a456-426614174000";
+        DirectPathTestResolver resolver;
+        if (!Engine::AssetId::TryParse(movedId, resolver.TargetId))
+            return Fail("Moved mesh test ID did not parse.");
+        resolver.TargetUri = movedUri;
+        resolver.HintPath = movedUri;
+        resolver.HintId = resolver.TargetId;
+
+        namespace fs = std::filesystem;
+        std::error_code error;
+        const auto workingDirectory = fs::current_path(error);
+        if (error) return Fail("Could not resolve the mesh AssetId test directory.");
+        const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
+        const auto root = workingDirectory / ("mesh-asset-id-check-" + std::to_string(stamp));
+        if (!fs::create_directory(root, error)) return Fail("Could not create the mesh AssetId test directory.");
+
+        const auto oldFile = root / "asset-id-old.bammesh.json";
+        const auto movedFile = root / "asset-id-moved.bammesh.json";
+        struct FixtureScope
+        {
+            const fs::path& Root;
+            const fs::path& OldFile;
+            const fs::path& MovedFile;
+            fs::path PreviousAssetRoot = Engine::PlatformPath::GetProjectAssetRoot();
+            Engine::IAssetIdResolver* PreviousResolver = Engine::GetAssetIdResolver();
+
+            ~FixtureScope()
+            {
+                Engine::SetAssetIdResolver(PreviousResolver);
+                Engine::PlatformPath::SetProjectAssetRoot(PreviousAssetRoot);
+                std::error_code ignored;
+                fs::remove(OldFile, ignored);
+                fs::remove(MovedFile, ignored);
+                fs::remove(Root, ignored);
+            }
+        } fixture{ root, oldFile, movedFile };
+        Engine::PlatformPath::SetProjectAssetRoot(root);
+        Engine::SetAssetIdResolver(&resolver);
+
+        Engine::VertexPosition positions[] = {
+            { { 0.0f, 0.0f, 0.0f } }, { { 1.0f, 0.0f, 0.0f } }, { { 0.0f, 1.0f, 0.0f } }, { { 1.0f, 1.0f, 0.0f } }
+        };
+        uint32 indices[] = { 0, 1, 2, 1, 3, 2 };
+        const auto writeMesh = [&](const std::wstring& uri, const fs::path& path, uint32 vertices, uint32 indexCount)
+        {
+            Engine::MeshCreateDesc desc{};
+            desc.Key = uri;
+            desc.Path = path.wstring();
+            desc.Streams[static_cast<uint32>(Engine::EMeshStream::Position)] = { positions, vertices, sizeof(positions[0]) };
+            desc.IndexData = indices;
+            desc.IndexCount = indexCount;
+            desc.IndexStride = sizeof(indices[0]);
+            auto* mesh = Engine::Mesh::Create(&desc);
+            if (!mesh) return false;
+
+            archive::JsonArchive writer;
+            const bool saved = mesh->WriteArchive(writer) && writer.SaveToFile(path);
+            mesh->Free();
+            delete mesh;
+            return saved;
+        };
+        if (!writeMesh(oldUri, oldFile, 4, 6) || !writeMesh(movedUri, movedFile, 3, 3))
+            return Fail("Could not write the moved and replacement mesh fixtures.");
+
+        const std::string reference =
+            R"({"Mesh":{"Null":false,"AssetKey":"Project://asset-id-old.bammesh.json",)"
+            R"("AssetPath":"Project://asset-id-moved.bammesh.json","AssetId":")" + std::string(movedId) + R"("}})";
+        archive::JsonArchive reader;
+        if (!reader.Decode(reference)) return Fail("Could not decode the mixed key and AssetId fixture.");
+
+        auto& manager = Engine::ResourceManager::Get();
+        const auto removeCachedMeshes = [&]()
+        {
+            for (const auto* uri : { &oldUri, &movedUri })
+            {
+                const auto handle = manager.FindHandleByFilePath(*uri);
+                if (handle.IsValid() && Engine::IsFailure(manager.DestroyResource(handle))) return false;
+            }
+            return true;
+        };
+        const auto restoresMovedMesh = [&]()
+        {
+            Engine::ResourceHandle<Engine::Mesh> mesh;
+            return archive_resource::ReadHandle(reader, "Mesh", mesh) && mesh.IsValid() && mesh->GetIndexCount() == 3;
+        };
+
+        if (manager.FindHandleByFilePath(oldUri).IsValid() || manager.FindHandleByFilePath(movedUri).IsValid())
+            return Fail("Mesh AssetId test did not start with a cold cache.");
+        const bool coldCachePassed = restoresMovedMesh();
+        if (!removeCachedMeshes()) return Fail("Could not clear the mesh cache after the cold-cache check.");
+
+        const auto replacement = manager.LoadFile(oldUri);
+        if (!replacement.IsValid() || manager.FindHandleByKey(oldUri) != replacement)
+            return Fail("Could not prime the stale key with the replacement mesh.");
+        const bool warmCachePassed = restoresMovedMesh();
+        if (!removeCachedMeshes()) return Fail("Could not clear the mesh cache after the warm-cache check.");
+
+        if (!coldCachePassed) Fail("Cold cache: mesh handle did not resolve to the matching AssetId.");
+        if (!warmCachePassed) Fail("Warm cache: mesh handle did not resolve to the matching AssetId.");
+        return coldCachePassed && warmCachePassed;
+    }
 
     bool CheckDirectGraphPathIdRemap()
     {
@@ -1954,6 +2224,11 @@ namespace
         meshShape.MeshHandle = meshHandle;
         if (!collider.SetShape(meshShape)) return Fail("Failed to set ColliderComponent MeshShape.");
 
+        Engine::Circle2DShape circle{};
+        circle.Radius = 2.75f;
+        if (!world.emplace<Engine::Collider2DComponent>(entity).SetShape(circle))
+            return Fail("Failed to set Collider2DComponent Circle2DShape.");
+
         Engine::ResourceReferenceSet sceneReferences;
         archive::JsonArchive sceneWriter;
         sceneWriter.SetWriteContext(&sceneReferences);
@@ -2258,9 +2533,9 @@ namespace
         reloadedModelDesc.Key = L"test-model.bammodel.json";
         reloadedModelDesc.Path = L"test-model.bammodel.json";
         auto reloadedModel = rm.LoadResource<Engine::Model>(&reloadedModelDesc);
-        const auto reloadedMeshes = reloadedModel.IsValid() ? reloadedModel->GetMeshes() : vector<ResourceHandle<Engine::Mesh>>{};
-        const auto reloadedMaterials = reloadedModel.IsValid() ? reloadedModel->GetMaterials() : vector<ResourceHandle<Engine::MaterialInterface>>{};
-        const auto reloadedAnimations = reloadedModel.IsValid() ? reloadedModel->GetAnimations() : vector<ResourceHandle<Engine::Animation>>{};
+        const auto reloadedMeshes = reloadedModel.IsValid() ? reloadedModel->GetMeshes() : std::vector<ResourceHandle<Engine::Mesh>>{};
+        const auto reloadedMaterials = reloadedModel.IsValid() ? reloadedModel->GetMaterials() : std::vector<ResourceHandle<Engine::MaterialInterface>>{};
+        const auto reloadedAnimations = reloadedModel.IsValid() ? reloadedModel->GetAnimations() : std::vector<ResourceHandle<Engine::Animation>>{};
         const auto reloadedSkeleton = reloadedModel.IsValid() ? reloadedModel->GetSkeleton() : ResourceHandle<Engine::Skeleton>{};
         float reloadedRoughness = 0.0f;
         if (!reloadedModel.IsValid() || reloadedMeshes.size() != 1 ||
@@ -2288,6 +2563,11 @@ namespace
         const auto& restoredSkinned = restoredWorld.get<Engine::SkinnedMeshRendererComponent>(restoredHandle);
         const auto& restoredCollider = restoredWorld.get<Engine::ColliderComponent>(restoredHandle);
         const auto* restoredShape = std::get_if<Engine::MeshShape>(&restoredCollider.GetShape());
+        const auto* restored2D = restoredWorld.try_get<Engine::Collider2DComponent>(restoredHandle);
+        const auto* restoredCircle = restored2D ? std::get_if<Engine::Circle2DShape>(&restored2D->GetShape()) : nullptr;
+        if (!restoredCircle || restoredCircle->Radius != circle.Radius)
+            return Fail("Restored 2D collider lost the circle type or radius.");
+
         float restoredRoughness = 0.0f;
         if (!restoredStatic.meshHandle.IsValid() || !restoredStatic.materialHandle.IsValid() ||
             restoredStatic.meshHandle->GetVertexCount() != 3 ||
@@ -2302,7 +2582,7 @@ namespace
         const auto* intensity = originalMaterial->GetBufferLayout().Find("GraphIntensity");
         if (!intensity || intensity->Offset != 48 || originalMaterial->GetBufferLayout().TotalBufferSize != 64)
             return Fail("Material graph buffer layout was lost after reloading.");
-        vector<uint8> graphBlob;
+        std::vector<uint8> graphBlob;
         restoredStatic.materialHandle->BuildConstantBufferBlob(graphBlob);
         if (graphBlob.size() != 64) return Fail("Instance did not inherit the graph buffer layout.");
         float graphIntensity = 0.0f;
@@ -2925,6 +3205,15 @@ namespace
 
         // Verify rollback when prefab contains an invalid component
         const std::size_t countBefore = world.storage<Engine::IDComponent>().size();
+        archive::JsonArchive unsupported;
+        if (!unsupported.Decode(R"({"Prefab":{"Version":2,"RootId":1,"Entities":[]}})"))
+            return Fail("Failed to decode unsupported prefab version fixture.");
+        Engine::Entity* rejectedRoot = nullptr;
+        const auto rejected = scene->InstantiatePrefabArchive(unsupported, rejectedRoot);
+        if (rejected.Code != archive::ArchiveErrorCode::InvalidValue || rejected.Field != "Version" ||
+            rejectedRoot || unsupported.GetObjectDepth() != 0 || world.storage<Engine::IDComponent>().size() != countBefore)
+            return Fail("Unsupported prefab version changed the destination scene or error field.");
+
         archive::JsonArchive badPrefab;
         if (!badPrefab.Decode(R"({"Prefab":{"Version":1,"RootId":1,"Entities":[)"
             R"({"Id":1,"Components":[{"Type":"UnknownComponent","Data":{}}]}]}})"))
@@ -3894,6 +4183,7 @@ int main()
     if (!run("CheckLegacySkyCloudMigration", CheckLegacySkyCloudMigration)) return 1;
     if (!run("CheckSkyIblArchive", CheckSkyIblArchive)) return 1;
     if (!run("CheckEmptyScene", CheckEmptyScene)) return 1;
+    if (!run("CheckEntityComponentAccess", CheckEntityComponentAccess)) return 1;
     if (!run("CheckHierarchyDepthAndIds", CheckHierarchyDepthAndIds)) return 1;
     if (!run("CheckResourceRuntimeVersion", CheckResourceRuntimeVersion)) return 1;
     if (!run("CheckShaderBinaryPaths", CheckShaderBinaryPaths)) return 1;
@@ -3909,6 +4199,7 @@ int main()
     if (!run("CheckResourceReferenceReading", CheckResourceReferenceReading)) return 1;
     if (!run("CheckRejectedResourceReferenceDocuments", CheckRejectedResourceReferenceDocuments)) return 1;
     if (!run("CheckResourcesAndHandlesRoundTrip", CheckResourcesAndHandlesRoundTrip)) return 1;
+    if (!run("CheckMeshHandlePrefersMatchingAssetId", CheckMeshHandlePrefersMatchingAssetId)) return 1;
     if (!run("CheckLinkedModelPartMeshOverrideAndReimportRoundTrip", CheckLinkedModelPartMeshOverrideAndReimportRoundTrip)) return 1;
     if (!run("CheckSkinnedMeshRuntimeEquipmentAndTemporaryEffects", CheckSkinnedMeshRuntimeEquipmentAndTemporaryEffects)) return 1;
     if (!run("CheckPrefabRoundTrip", CheckPrefabRoundTrip)) return 1;
@@ -3918,6 +4209,14 @@ int main()
     if (!run("CheckDisabledPickingSource", CheckDisabledPickingSource)) return 1;
     if (!run("CheckMissingResourceStrictAndLenientRecovery", CheckMissingResourceStrictAndLenientRecovery)) return 1;
     if (!run("CheckManifestAssetIdResolver", CheckManifestAssetIdResolver)) return 1;
+
+    if (!run("TransitionSessionShutdown", [] {
+        auto* transition = Engine::SceneTransitionManager::Create();
+        if (!transition || transition->TransitionToScene("pending.bamscene.json") != Engine::EResult::Success)
+            return Fail("Could not schedule a transition before shutdown.");
+        Engine::SceneManager::Destroy();
+        return !Engine::SceneTransitionManager::IsCreated() || Fail("Transition survived scene manager shutdown.");
+    })) return 1;
 
     std::cout << "All SceneArchiveCheck tests passed." << std::endl;
 

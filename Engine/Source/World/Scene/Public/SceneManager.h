@@ -7,6 +7,7 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <vector>
 
 BEGIN(Engine)
 
@@ -36,8 +37,8 @@ public:
 #pragma region Scene Management
 public:
 	[[nodiscard]] Scene* GetCurrentScene() const { return m_CurrentScene; }
-	[[nodiscard]] vector<Scene*> GetActiveScenes();
-	[[nodiscard]] vector<Scene*> GetAllScenes() const { return m_Scenes; }
+	[[nodiscard]] std::vector<Scene*> GetActiveScenes();
+	[[nodiscard]] std::vector<Scene*> GetAllScenes() const { return m_Scenes; }
 public:
 	EResult AddScene(Scene* scene);
 	EResult RemoveScene(Scene* scene);
@@ -87,13 +88,18 @@ public:
 	[[nodiscard]] EAsyncSceneLoadState GetAsyncLoadState() const;
 	// 단계 기반 값이다(읽는 중 0.25, 읽기 끝 0.5). 바이트 단위 진행률이 아니다. 진행 중이 아니면 0.
 	[[nodiscard]] f32 GetAsyncLoadProgress() const;
+
+private:
+	friend class SceneTransitionManager;
+	EResult BeginTransitionLoad(const wstring& filePath);
+	[[nodiscard]] bool HasTransitionLoad() const;
 #pragma endregion
 
 #pragma region Variable
 protected:
 	Scene* m_CurrentScene = { nullptr };
-	vector<Scene*> m_Scenes;
-	vector<Scene*> m_ActiveScenes;
+	std::vector<Scene*> m_Scenes;
+	std::vector<Scene*> m_ActiveScenes;
 	std::unordered_map<std::string, Scene*> m_AdditiveScenes;
 	std::shared_ptr<AsyncSceneLoadJob> m_AsyncLoad;
 #pragma endregion

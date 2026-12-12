@@ -1,6 +1,8 @@
 #include "RenderGraph.h"
 #include "RenderPipelineGraphAdapter.h"
 #include "RGTransientResourcePool.h"
+#include "RGGpuTransientPool.h"
+#include "RHITexture.h"
 
 #include <iostream>
 #include <string>
@@ -157,6 +159,50 @@ namespace
         return Expect(sideEffectRan, "NeverCull pass callback should execute");
     }
 
+    bool TestIndependentTextureAndBufferUsage()
+    {
+        using namespace Engine;
+        using State = ERGResourceState;
+        RenderGraph rg;
+        auto color = rg.ImportTexture("Color", RGTextureDesc{ 64, 64, 1 }, State::Present, State::Present);
+        auto data = rg.ImportBuffer("Data", RGBufferDesc{ 1024, 16 }, State::Common, State::Common);
+        auto unused = rg.CreateBuffer("Unused", RGBufferDesc{ 256, 16 });
+        rg.AddPass("Discarded", ERGPassFlags::Compute,
+            [&](RGPassBuilder& b) { unused = b.Write(unused, State::UnorderedAccess); });
+        rg.AddPass("Generate", ERGPassFlags::Compute,
+            [&](RGPassBuilder& b) { data = b.Write(data, State::UnorderedAccess); });
+        rg.AddPass("Draw", ERGPassFlags::Graphics, [&](RGPassBuilder& b)
+        {
+            b.Read(data, State::ShaderResource);
+            color = b.Write(color, State::RenderTarget);
+        });
+
+        const std::vector<RGResourceBarrier> expected = {
+            { true, color.Index, State::RenderTarget, State::Present, false },
+            { false, data.Index, State::ShaderResource, State::Common, false }
+        };
+        for (int iteration = 0; iteration < 2; ++iteration)
+        {
+            if (!Expect(rg.Compile().Success, "Mixed graph must compile on every invocation"))
+                return false;
+            const auto& snap = rg.GetDebugSnapshot();
+            if (!Expect(snap.Textures.size() == 1 && snap.Buffers.size() == 2 &&
+                snap.ExecutionOrder.size() == 2, "Only live accesses should count toward lifetimes"))
+                return false;
+            const auto& texture = snap.Textures[color.Index];
+            const auto& buffer = snap.Buffers[data.Index];
+            const auto& culled = snap.Buffers[unused.Index];
+            if (!Expect(texture.FirstUseExecutionIndex == 1 && texture.LastUseExecutionIndex == 1 &&
+                buffer.FirstUseExecutionIndex == 0 && buffer.LastUseExecutionIndex == 1 &&
+                culled.FirstUseExecutionIndex == -1 && culled.LastUseExecutionIndex == -1,
+                "Texture and buffer lifetimes must be independent even at the same resource index"))
+                return false;
+            if (!Expect(snap.EpilogueBarriers == expected, "Recompile must rebuild both final transitions exactly once"))
+                return false;
+        }
+        return true;
+    }
+
     bool TestValidationErrors()
     {
         using namespace Engine;
@@ -246,8 +292,109 @@ namespace
             return false;
 
         rg.Execute();
-        return Expect(ran.size() == 7 && ran.front() == "Shadow" && ran.back() == "PostProcess",
-            "Adapted profile should execute from Shadow to PostProcess");
+        if (!Expect(ran.size() == 7 && ran.front() == "Shadow" && ran.back() == "PostProcess",
+            "Adapted profile should execute from Shadow to PostProcess"))
+            return false;
+
+        const auto hasSlot = [&](std::string_view name, std::uint32_t width, std::uint32_t height)
+        {
+            const auto& snapshot = rg.GetDebugSnapshot();
+            const auto plan = BuildTransientAllocationPlan(snapshot);
+            for (const auto& texture : snapshot.Textures)
+            {
+                if (texture.Name != name) continue;
+                const auto slot = plan.TextureToSlot.at(texture.Index);
+                if (slot < 0) return false;
+                const auto& desc = plan.TextureSlots.at(static_cast<std::size_t>(slot)).Desc;
+                return desc.Width == width && desc.Height == height;
+            }
+            return false;
+        };
+        if (!Expect(hasSlot("Geometry.GBuffer", 1920, 1080), "GBuffer must follow the initial output size"))
+            return false;
+        profile.InternalWidth = 640;
+        profile.InternalHeight = 360;
+        return Expect(BuildRenderGraphFromProfile(profile, 1280, 720, rg) && rg.Compile() &&
+            hasSlot("Geometry.GBuffer", 640, 360) && hasSlot("Shadow.Depth", 4096, 4096),
+            "Rebuilt plan must use the internal scene size and preserve the fixed shadow size");
+    }
+
+    class PoolTestTexture final : public Engine::RHITexture
+    {
+    public:
+        PoolTestTexture(const RHITextureDesc& desc, int& destroyed) : m_Destroyed(destroyed)
+        {
+            ApplyCommonTextureDesc(desc);
+        }
+        ~PoolTestTexture() override { ++m_Destroyed; }
+        void* GetNativeHandle() const override { return nullptr; }
+        void SetNativeHandle(void*) override {}
+
+    private:
+        int& m_Destroyed;
+    };
+
+    bool TestGpuPoolAcquisitionFailure()
+    {
+        using namespace Engine;
+        RGTransientAllocationPlan plan;
+        plan.TextureSlots = { { RGTextureDesc{ 64, 64, 3 } }, { RGTextureDesc{ 32, 32, 1 } } };
+        plan.TextureToSlot = { 1, -1, 0, 1 };
+
+        int attempts = 0;
+        int destroyed = 0;
+        RGGpuTransientPool pool;
+        const auto createTexture = [&](const RHITextureDesc& desc) -> RHITexture*
+        {
+            if (++attempts == 2)
+                return nullptr;
+            return new PoolTestTexture(desc, destroyed);
+        };
+
+        pool.BeginFrame(10);
+        if (!Expect(!pool.AcquireForPlan(plan, createTexture) && attempts == 2 &&
+            pool.GetCachedTextureCount() == 1 && destroyed == 0,
+            "Failure on slot 1 should keep the first texture cached"))
+            return false;
+        if (!Expect(!pool.GetTextureForLogicalResource(0) && !pool.GetTextureForLogicalResource(2) &&
+            !pool.GetTextureForLogicalResource(3), "A failed plan must not expose partial bindings"))
+            return false;
+
+        if (!Expect(pool.AcquireForPlan(plan, createTexture) && attempts == 3 && pool.GetCachedTextureCount() == 2,
+            "Same-frame retry should create only the missing slot"))
+            return false;
+        const auto* depth = pool.GetTextureForLogicalResource(0);
+        const auto* color = pool.GetTextureForLogicalResource(2);
+        if (!Expect(depth && color && depth->GetWidth() == 32 && color->GetWidth() == 64 &&
+            pool.GetTextureForLogicalResource(3) == depth && !pool.GetTextureForLogicalResource(1) &&
+            !pool.GetTextureForLogicalResource(4), "Retry should publish the exact logical-to-slot mapping"))
+            return false;
+
+        // A later failed request must not recycle resources already submitted in this frame.
+        for (int retry = 0; retry < 2; ++retry)
+        {
+            if (!Expect(!pool.AcquireForPlan(plan, {}) && !pool.GetTextureForLogicalResource(0) &&
+                !pool.GetTextureForLogicalResource(2) && pool.GetCachedTextureCount() == 2,
+                "Rollback must preserve previously acquired slots and hide stale bindings"))
+                return false;
+        }
+
+        pool.BeginFrame(13);
+        pool.TrimUnused(3);
+        if (!Expect(!pool.GetTextureForLogicalResource(0) && pool.GetCachedTextureCount() == 2 && destroyed == 0,
+            "Frame start clears bindings but trim keeps textures at the idle limit"))
+            return false;
+        pool.BeginFrame(14);
+        pool.TrimUnused(3);
+        if (!Expect(pool.GetCachedTextureCount() == 0 && destroyed == 2,
+            "Trim must destroy each expired physical texture once"))
+            return false;
+
+        if (!Expect(pool.AcquireForPlan(plan, createTexture) && attempts == 5, "Trimmed slots must be recreated"))
+            return false;
+        pool.ReleaseAll();
+        return Expect(pool.GetCachedTextureCount() == 0 && destroyed == 4 && !pool.GetTextureForLogicalResource(2),
+            "ReleaseAll must clear bindings and destroy each cached texture once");
     }
 
     bool TestTransientResourcePool()
@@ -302,9 +449,11 @@ int main()
 {
     if (!TestDeferredGraphAndBarriers()) return 1;
     if (!TestUavBarrierAndNeverCull()) return 1;
+    if (!TestIndependentTextureAndBufferUsage()) return 1;
     if (!TestValidationErrors()) return 1;
     if (!TestProfileAdapter()) return 1;
     if (!TestTransientResourcePool()) return 1;
+    if (!TestGpuPoolAcquisitionFailure()) return 1;
     std::cout << "RenderGraphCheck passed.\n";
     return 0;
 }

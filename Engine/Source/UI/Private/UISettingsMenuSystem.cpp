@@ -1,4 +1,5 @@
 ﻿#include "Engine_Includes.h"
+#include "Scene.h"
 #include "UISettingsMenuSystem.h"
 
 #include "ComponentEnable.h"
@@ -657,7 +658,7 @@ namespace Engine
         CancelRebind(nullptr);
     }
 
-    void UISettingsMenuSystem::OnUpdate(entt::registry&, const vector<Scene*>& activeScenes, f32)
+    void UISettingsMenuSystem::OnUpdate(entt::registry&, const std::vector<Scene*>& activeScenes, f32)
     {
         const bool externalDirty = m_ExternalSettingsDirty;
         m_ExternalSettingsDirty = false;

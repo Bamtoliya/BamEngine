@@ -2,6 +2,13 @@
 #include "GraphReflection.h"
 #include "GraphExecutionCheck.gen.h"
 #include "ShaderGraphCompiler.h"
+#include "Functions.h"
+#include <any>
+#include <array>
+#include <cstdint>
+#include <string>
+#include <variant>
+#include <vector>
 #include <algorithm>
 #include <cmath>
 #include <iostream>

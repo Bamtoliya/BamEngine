@@ -1,6 +1,14 @@
 ﻿#pragma once
 
-#include "Engine_Includes.h"
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <Windows.h>
+#include <directx/d3d12.h>
+
 #include "RHITypes.h"
 #include "RenderTypes.h"
 #include "SamplerDesc.h"
@@ -256,7 +264,7 @@ constexpr D3D12_BLEND_OP ToD3D12BlendOp(Engine::EBlendOp blendOp)
 
 constexpr D3D12_COLOR_WRITE_ENABLE ToD3D12ColorWriteEnable(Engine::EColorChannel colorChannel)
 {
-	uint8 enable = 0;
+	Engine::uint8 enable = 0;
 	if (Engine::HasFlag(colorChannel, Engine::EColorChannel::R))
 		enable |= D3D12_COLOR_WRITE_ENABLE_RED;
 	if (Engine::HasFlag(colorChannel, Engine::EColorChannel::G))

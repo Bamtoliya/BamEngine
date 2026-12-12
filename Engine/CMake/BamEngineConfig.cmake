@@ -324,20 +324,14 @@ endif()
 # Collect public include directories
 # ------------------------------------------------------------
 
-set(_bam_engine_public_includes "")
+include("${CMAKE_CURRENT_LIST_DIR}/EnginePublicIncludes.cmake")
 
 file(GLOB_RECURSE _bam_engine_headers CONFIGURE_DEPENDS
     "${BAMENGINE_ROOT}/Engine/Source/*.h"
     "${BAMENGINE_ROOT}/Engine/Source/*.inl"
 )
 
-foreach(_hdr IN LISTS _bam_engine_headers)
-    get_filename_component(_dir "${_hdr}" DIRECTORY)
-
-    if(_dir MATCHES "/Public(/|$)" AND NOT _dir MATCHES "/Private(/|$)")
-        list(APPEND _bam_engine_public_includes "${_dir}")
-    endif()
-endforeach()
+bamengine_collect_public_includes(_bam_engine_public_includes _bam_engine_headers)
 
 foreach(_sub_inc
     "${BAMENGINE_ROOT}/Projects/Reflection/include"

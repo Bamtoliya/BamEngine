@@ -1,9 +1,9 @@
 ﻿#pragma once
 
-#include "Engine_Includes.h"
 #include "System.h"
 #include "CameraBuffer.h"
 #include "Light.h"
+#include <span>
 
 BEGIN(Engine)
 
@@ -22,8 +22,8 @@ public:
 	virtual void Free() override;
 
 public:
-	virtual void OnUpdate(entt::registry& registry, const vector<Scene*>& activeScenes, f32 dt) override;
-	virtual void OnSubmit(entt::registry& registry, const vector<Scene*>& activeScenes, f32 dt) override;
+	virtual void OnUpdate(entt::registry& registry, const std::vector<Scene*>& activeScenes, f32 dt) override;
+	virtual void OnSubmit(entt::registry& registry, const std::vector<Scene*>& activeScenes, f32 dt) override;
 
 	// 독립 씬(이펙트 에디터 프리뷰 뷰포트 등)용 시뮬레이션 및 렌더링 제출 함수
 	static void SimulateSceneVFX(Scene* scene, f32 dt);

@@ -41,8 +41,8 @@ public:
 	// 이번 프레임에 그릴 씬. 이전 프레임과 다른 씬이면 ResetHistory를 호출한다.
 	void SetHistoryScene(const void* scene);
 
-	vector<IPostProcessEffect*>& GetEffects() { return m_Effects; }
-	const vector<IPostProcessEffect*>& GetEffects() const { return m_Effects; }
+	std::vector<IPostProcessEffect*>& GetEffects() { return m_Effects; }
+	const std::vector<IPostProcessEffect*>& GetEffects() const { return m_Effects; }
 	uint32 GetWidth() const { return m_Width; }
 	uint32 GetHeight() const { return m_Height; }
 
@@ -67,8 +67,8 @@ private:
 
 private:
 	wstring m_Prefix;
-	vector<IPostProcessEffect*> m_Effects;
-	vector<RenderPassID> m_PassIDs;
+	std::vector<IPostProcessEffect*> m_Effects;
+	std::vector<RenderPassID> m_PassIDs;
 	std::unique_ptr<IPostProcessEffect> m_FXAAEffect;
 	RenderPassID m_FXAAPassID = INVALID_PASS_ID;
 	wstring m_PPRTNames[2];

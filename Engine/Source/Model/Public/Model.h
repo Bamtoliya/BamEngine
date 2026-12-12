@@ -7,6 +7,7 @@
 #include "Material.h"
 #include "Skeleton.h"
 #include "Animation.h"
+#include <vector>
 
 BEGIN(Engine)
 
@@ -25,13 +26,13 @@ struct ENGINE_API ModelNode
 	mat4 LocalTransform = mat4(1.f);
 
 	PROPERTY()
-	vector<uint32> MeshIndices;
+	std::vector<uint32> MeshIndices;
 
 	PROPERTY(ALLOW_MISSING)
 	wstring SourceNodeKey;
 
 	PROPERTY(ALLOW_MISSING)
-	vector<wstring> MeshAttachmentKeys;
+	std::vector<wstring> MeshAttachmentKeys;
 };
 
 STRUCT()
@@ -48,13 +49,13 @@ struct ENGINE_API ModelMeshLOD
 
 struct ModelCreateDesc : public ResourceCreateDesc
 {
-	vector<ModelNode> Nodes;
-	vector<ResourceHandle<Mesh>> Meshes;
-	vector<ResourceHandle<MaterialInterface>> Materials;
+	std::vector<ModelNode> Nodes;
+	std::vector<ResourceHandle<Mesh>> Meshes;
+	std::vector<ResourceHandle<MaterialInterface>> Materials;
 	ResourceHandle<Skeleton> Skeleton;
-	vector<ResourceHandle<Animation>> Animations;
-	vector<uint32> MeshMaterialIndices;
-	vector<ModelMeshLOD> MeshLODs;
+	std::vector<ResourceHandle<Animation>> Animations;
+	std::vector<uint32> MeshMaterialIndices;
+	std::vector<ModelMeshLOD> MeshLODs;
 	vec3 PlacementEulerDegrees{ 0.0f };
 	wstring ImportSourceUri;
 	bool UseMeshSubfolder = false;
@@ -100,19 +101,19 @@ public:
 
 #pragma region Getter
 public:
-	vector<ResourceHandle<Mesh>> GetMeshes() const { return m_Meshes; }
-	vector<ResourceHandle<MaterialInterface>> GetMaterials() const { return m_Materials; }
-	const vector<ResourceHandle<Mesh>>& GetMeshHandles() const { return m_Meshes; }
-	const vector<ResourceHandle<MaterialInterface>>& GetMaterialHandles() const { return m_Materials; }
+	std::vector<ResourceHandle<Mesh>> GetMeshes() const { return m_Meshes; }
+	std::vector<ResourceHandle<MaterialInterface>> GetMaterials() const { return m_Materials; }
+	const std::vector<ResourceHandle<Mesh>>& GetMeshHandles() const { return m_Meshes; }
+	const std::vector<ResourceHandle<MaterialInterface>>& GetMaterialHandles() const { return m_Materials; }
 	ResourceHandle<Skeleton> GetSkeleton() const { return m_Skeleton; }
-	vector<ResourceHandle<Animation>> GetAnimations() const { return m_Animations; }
-	const vector<ModelNode>& GetNodes() const { return m_Nodes; }
-	const vector<uint32>& GetMeshMaterialIndices() const { return m_MeshMaterialIndices; }
+	std::vector<ResourceHandle<Animation>> GetAnimations() const { return m_Animations; }
+	const std::vector<ModelNode>& GetNodes() const { return m_Nodes; }
+	const std::vector<uint32>& GetMeshMaterialIndices() const { return m_MeshMaterialIndices; }
 	ResourceHandle<MaterialInterface> GetMeshMaterial(uint32 meshIndex) const;
 	// Requires a resident model without a skeleton. On failure, outParts is unchanged.
 	// Missing material mappings yield empty handles; placement rotation and per-mesh skin checks belong to the caller.
-	[[nodiscard]] EResult BuildRenderParts(vector<ModelRenderPart>& outParts) const;
-	const vector<ModelMeshLOD>& GetMeshLODs() const { return m_MeshLODs; }
+	[[nodiscard]] EResult BuildRenderParts(std::vector<ModelRenderPart>& outParts) const;
+	const std::vector<ModelMeshLOD>& GetMeshLODs() const { return m_MeshLODs; }
 	ResourceHandle<Mesh> GetMeshLOD(uint32 meshIndex, uint32 lodLevel) const
 	{
 		if (lodLevel == 0 && meshIndex < m_Meshes.size()) return m_Meshes[meshIndex];
@@ -132,7 +133,7 @@ public:
 	const vec3& GetPlacementEulerDegrees() const { return m_PlacementEulerDegrees; }
 	const wstring& GetImportSourceUri() const { return m_ImportSourceUri; }
 #if BAM_EDITOR
-	bool PrepareFilePathRelocation(const vector<FilePathChange>& changes, vector<Utf8FilePathUpdate>&) override
+	bool PrepareFilePathRelocation(const std::vector<FilePathChange>& changes, std::vector<Utf8FilePathUpdate>&) override
 	{
 		return !PlatformPath::IsFilePathAffected(m_ImportSourceUri, changes);
 	}
@@ -156,7 +157,7 @@ public:
 
 #pragma region Dependencies
 public:
-	bool CollectResourceDependencies(vector<Handle>& out) const override
+	bool CollectResourceDependencies(std::vector<Handle>& out) const override
 	{
 		const auto append = [&](const auto& handle)
 			{
@@ -189,19 +190,19 @@ public:
 #pragma region Member Variable
 private:
 	PROPERTY()
-	vector<ModelNode> m_Nodes;
+	std::vector<ModelNode> m_Nodes;
 	PROPERTY()
-	vector<ResourceHandle<Mesh>> m_Meshes;
+	std::vector<ResourceHandle<Mesh>> m_Meshes;
 	PROPERTY()
-	vector<ResourceHandle<MaterialInterface>> m_Materials;
+	std::vector<ResourceHandle<MaterialInterface>> m_Materials;
 	PROPERTY()
 	ResourceHandle<Skeleton> m_Skeleton;
 	PROPERTY()
-	vector<ResourceHandle<Animation>> m_Animations;
+	std::vector<ResourceHandle<Animation>> m_Animations;
 	PROPERTY()
-	vector<uint32> m_MeshMaterialIndices;
+	std::vector<uint32> m_MeshMaterialIndices;
 	PROPERTY(ALLOW_MISSING)
-	vector<ModelMeshLOD> m_MeshLODs;
+	std::vector<ModelMeshLOD> m_MeshLODs;
 	PROPERTY(ALLOW_MISSING)
 	vec3 m_PlacementEulerDegrees{ 0.0f };
 	PROPERTY(ALLOW_MISSING)

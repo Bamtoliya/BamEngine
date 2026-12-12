@@ -1,9 +1,15 @@
 ﻿#pragma once
 
-#include "Engine_Includes.h"
 #include "Base.h"
-#include "Structs.h"
+#include "HitResult.h"
+#include "Ray.h"
+#include "RenderPassTypes.h"
+#include <entt/core/type_info.hpp>
+#include <entt/entity/entity.hpp>
 #include <optional>
+#include <unordered_map>
+#include <unordered_set>
+#include <vector>
 
 BEGIN(Engine)
 struct PickingSubobject
@@ -61,13 +67,13 @@ private:
 	};
 	const PickingTarget* FindCompletedTarget(uint32 pickingId) const;
 	class Entity* ResolveTarget(const PickingTarget& target) const;
-	void ClearPickingTargets(vector<PickingTarget>& targets);
+	void ClearPickingTargets(std::vector<PickingTarget>& targets);
 private:
-	vector<PickingTarget> m_PickingTargets;
-	vector<PickingTarget> m_CompletedPickingTargets;
-	unordered_map<class Scene*, unordered_map<entt::id_type, unordered_map<entt::entity, uint32>>> m_PickingIds;
-	unordered_set<RenderPassID> m_PickingPasses;
-	unordered_set<RenderPassID> m_CompletedPickingPasses;
+	std::vector<PickingTarget> m_PickingTargets;
+	std::vector<PickingTarget> m_CompletedPickingTargets;
+	std::unordered_map<class Scene*, std::unordered_map<entt::id_type, std::unordered_map<entt::entity, uint32>>> m_PickingIds;
+	std::unordered_set<RenderPassID> m_PickingPasses;
+	std::unordered_set<RenderPassID> m_CompletedPickingPasses;
 	uint64 m_PickingFrameSerial = 0;
 	uint64 m_CompletedPickingFrameSerial = 0;
 	uint32 m_NextPickingId = 1;

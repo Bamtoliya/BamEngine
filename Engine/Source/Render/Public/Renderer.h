@@ -1,8 +1,10 @@
 ﻿#pragma once
 
 #include "Base.h"
+#include "Delegate.h"
+#include "RendererDesc.h"
 #include "Structs.h"
-#include "RHIs.h"
+#include "RHI.h"
 #include "RenderTypes.h"
 #include "RenderTarget.h"
 #include "FrustumCuller.h"
@@ -10,32 +12,20 @@
 #include "CameraBuffer.h"
 #include "SkyAtmosphereComponent.h"
 #include "GpuDrivenGeometry.h"
+#include <entt/entity/entity.hpp>
 #include <functional>
+#include <map>
+#include <unordered_map>
+#include <vector>
 
 struct RHIPipelineDesc;
 
 BEGIN(Engine)
-enum class ERHIType
-{
-	Unknown,
-	SDLGPU,
-	DirectX12,		// LH, Z:[0,1], Y-UP Row-Major (adjust needed)
-	Vulkan,			// LH, Z:[0,1], Y-DOWN Column-Major
-	Metal,			// LH, Z:[0,1], Y-UP Column-Major
-	WebGPU
-};
-
 // 반투명 중 알파로 그림자를 드리우는 재질. 섀도맵에 알파만큼 디더링으로 그리며 Additive·Distortion 등은 그림자가 없다.
 inline bool IsDitheredShadowBlendMode(EBlendMode mode)
 {
 	return mode == EBlendMode::AlphaBlend || mode == EBlendMode::NonPremultiplied;
 }
-
-struct RendererDesc
-{
-	ERHIType rhiType = ERHIType::Unknown;
-	RHIDesc* rhiDesc = {};
-};
 
 struct ViewportCameraInfo
 {
@@ -81,7 +71,7 @@ class ENGINE_API Renderer final : public Base
 	using DESC = RendererDesc;
 	friend class Runtime;
 	using RenderDelegate = MulticastDelegate<f32>;
-	using CustomRenderCommand = function<EResult(f32, RenderPass*)>;
+	using CustomRenderCommand = std::function<EResult(f32, RenderPass*)>;
 #pragma region Constructor&Destructor
 private:
 	Renderer() {}
@@ -93,22 +83,41 @@ public:
 
 #pragma region Render
 private:
+	struct ViewportJob
+	{
+		CameraBuffer cameraBuffer = {};
+		bool hasCamera = false;
+		// 자체 카메라가 없는 그림자 패스가 덮을 뷰의 카메라
+		CameraBuffer viewCamera = {};
+		bool hasViewCamera = false;
+	};
+
 	EResult BeginFrame();
 	EResult EndFrame();
 	EResult Render(f32 dt);
+	void BuildViewportJobs();
+	void ClearDisabledPass(RenderPass* pass);
+	bool ShouldExecutePass(const RenderPass& pass, bool hasJobs) const;
+	void SortPassCommands(const RenderPass& pass);
+	EResult RenderPassJobs(f32 dt, RenderPass* pass, const std::vector<ViewportJob>& jobs);
+	EResult RenderShadowJob(f32 dt, RenderPass* pass, RenderPassID pid, const ViewportJob& job,
+		uint32 rtWidth, uint32 rtHeight);
+	EResult RenderColorJob(f32 dt, RenderPass* pass, ERenderPassType passType, const ViewportJob& job,
+		uint32 rtWidth, uint32 rtHeight);
+
 private: //Entity Render
-	EResult RenderMeshes(const vector<StaticDrawCommand>& commands, RenderPass* renderPass, const Frustum* frustum = nullptr);
+	EResult RenderMeshes(const std::vector<StaticDrawCommand>& commands, RenderPass* renderPass, const Frustum* frustum = nullptr);
 	// Geometry 패스 전용: GPU 프러스텀 컬링 + 간접 드로우로 그린다. GPU로 못 그리는 명령과 컬링 실패 시에는 RenderMeshes(CPU 기준 경로)로 그린다.
-	EResult RenderFoliageBatches(const vector<FoliageDrawBatch>& batches, RenderPass* pass, const CameraBuffer& camera);
+	EResult RenderFoliageBatches(const std::vector<FoliageDrawBatch>& batches, RenderPass* pass, const CameraBuffer& camera);
 	EResult DrawGpuDrivenBatches(const GpuDrivenCullResult& cull, RenderPass* renderPass);
-	EResult RenderMeshesGpuDriven(const vector<StaticDrawCommand>& commands, RenderPass* renderPass, const Frustum& frustum);
-	EResult RenderSkinnedMeshes(f32 dt, vector<SkinnedDrawCommand>& commands, ERenderSortType sortType, RenderPass* renderPass);
-	EResult RenderSprite(f32 dt, vector<SpriteDrawCommand>& commands, ERenderSortType sortType, RenderPass* renderPass);
-	EResult RenderDynamicGeometry(const vector<DynamicGeometryDrawCommand>& commands, RenderPass* renderPass);
-	EResult RenderGpuParticles(const vector<GpuParticleDrawCommand>& commands, RenderPass* renderPass, const Frustum* frustum = nullptr);
+	EResult RenderMeshesGpuDriven(const std::vector<StaticDrawCommand>& commands, RenderPass* renderPass, const Frustum& frustum);
+	EResult RenderSkinnedMeshes(f32 dt, std::vector<SkinnedDrawCommand>& commands, ERenderSortType sortType, RenderPass* renderPass);
+	EResult RenderSprite(f32 dt, std::vector<SpriteDrawCommand>& commands, ERenderSortType sortType, RenderPass* renderPass);
+	EResult RenderDynamicGeometry(const std::vector<DynamicGeometryDrawCommand>& commands, RenderPass* renderPass);
+	EResult RenderGpuParticles(const std::vector<GpuParticleDrawCommand>& commands, RenderPass* renderPass, const Frustum* frustum = nullptr);
 	// 이번 프레임에 제출된 GPU 입자 생성 Compute를 패스보다 먼저 실행한다(버퍼마다 한 번).
 	void DispatchGpuParticleUpdates();
-	EResult RenderUIImages(const vector<UIImageDrawCommand>& commands, RenderPass* renderPass, uint32 width, uint32 height);
+	EResult RenderUIImages(const std::vector<UIImageDrawCommand>& commands, RenderPass* renderPass, uint32 width, uint32 height);
 	void ClearFrameQueues();
 public:
 	// 뷰의 Geometry 패스에 제출된 물체를 기록하고, 직전 프레임에서 움직인 물체만 renderPass에 그린다. 패스의 커스텀 명령 안에서 호출한다.
@@ -138,7 +147,7 @@ public: //Entity Submit
 	void SubmitUIImage(const UIImageDrawCommand& command, RenderPassID passID);
 	bool HasDrawCommands(RenderPassID passID) const;
 	// 이번 프레임 passID에 제출된 정적 메시. 패스의 커스텀 명령 안에서만 유효하다(프레임 끝에 비운다).
-	const vector<StaticDrawCommand>& GetStaticDrawCommands(RenderPassID passID) const;
+	const std::vector<StaticDrawCommand>& GetStaticDrawCommands(RenderPassID passID) const;
 
 #pragma endregion
 
@@ -154,8 +163,8 @@ public:
 	void RegisterUIPass(RenderPass* uiPass, const CameraBuffer& viewCamera);
 	void RegisterUICanvas(class Scene* scene, entt::entity canvas, RenderPass* renderPass);
 	void UnregisterViewportCamera(RenderPassID passID);
-	vector<ViewportCameraInfo>& GetActiveViewportCameras() { return m_ViewportCameras; }
-	vector<ViewportCameraInfo> CollectGeometryViewportCameras() const;
+	std::vector<ViewportCameraInfo>& GetActiveViewportCameras() { return m_ViewportCameras; }
+	std::vector<ViewportCameraInfo> CollectGeometryViewportCameras() const;
 #pragma endregion
 
 #pragma region Binding
@@ -228,8 +237,8 @@ private:
 	SpriteFrameStats m_LastSpriteStats;
 	bool m_GpuDrivenGeometryEnabled = false;
 	RenderDelegate m_PreRenderDelegate;
-	map<RenderPassID, RenderDelegate> m_RenderPassDelegates;
-	map<RenderPassID, vector<CustomRenderCommand>> m_CustomRenderQueues;
+	std::map<RenderPassID, RenderDelegate> m_RenderPassDelegates;
+	std::map<RenderPassID, std::vector<CustomRenderCommand>> m_CustomRenderQueues;
 private: // 순서 무관 투명·다층 굴절
 	// 순서 무관 투명 패스를 그리는 동안 true. 메시 파이프라인이 머티리얼 블렌드 대신 누적 블렌드를 쓴다.
 	bool m_OrderIndependentDraw = false;
@@ -238,12 +247,12 @@ private: // 순서 무관 투명·다층 굴절
 	// 다층 굴절용. 반투명 패스를 끊고 다시 열 때 패스 상태를 다시 묶는다. 해당 패스를 그리는 동안만 설정된다.
 	std::function<EResult()> m_PassStateRebind;
 private: //ECS Based Render Queue
-	map<RenderPassID, vector<StaticDrawCommand>> m_StaticDrawCommands;
-	map<RenderPassID, vector<FoliageDrawBatch>> m_FoliageDrawCommands;
-	map<RenderPassID, vector<SkinnedDrawCommand>> m_SkinnedDrawCommands;
-	map<RenderPassID, vector<SpriteDrawCommand>> m_SpriteDrawCommands;
-	map<RenderPassID, vector<GpuParticleDrawCommand>> m_GpuParticleDrawCommands;
-	vector<GpuParticleUpdateCommand> m_GpuParticleUpdates;
+	std::map<RenderPassID, std::vector<StaticDrawCommand>> m_StaticDrawCommands;
+	std::map<RenderPassID, std::vector<FoliageDrawBatch>> m_FoliageDrawCommands;
+	std::map<RenderPassID, std::vector<SkinnedDrawCommand>> m_SkinnedDrawCommands;
+	std::map<RenderPassID, std::vector<SpriteDrawCommand>> m_SpriteDrawCommands;
+	std::map<RenderPassID, std::vector<GpuParticleDrawCommand>> m_GpuParticleDrawCommands;
+	std::vector<GpuParticleUpdateCommand> m_GpuParticleUpdates;
 	ResourceHandle<class Shader> m_GpuParticleVS;
 	class RHIPipeline* m_GpuParticleSpawnPipeline = { nullptr };
 	class RHIBuffer* m_GpuParticleEmptySurface = { nullptr }; // 표면 표가 없는 이미터용(Compute의 t6 자리를 채운다)
@@ -255,25 +264,16 @@ private: //ECS Based Render Queue
 		mat4 viewProj{ 1.0f };
 		vec3 cameraPosition{ 0.0f };
 	};
-	vector<ParticleCollisionView> m_ParticleCollisionViews;        // 지난 프레임에 그린 G-Buffer(이번 Compute가 읽는다)
-	vector<ParticleCollisionView> m_PendingParticleCollisionViews; // 이번 프레임에 그릴 G-Buffer(다음 Compute가 읽는다)
-	map<RenderPassID, vector<DynamicGeometryDrawCommand>> m_DynamicGeometryDrawCommands;
-	map<RenderPassID, vector<UIImageDrawCommand>> m_UIImageDrawCommands;
+	std::vector<ParticleCollisionView> m_ParticleCollisionViews;        // 지난 프레임에 그린 G-Buffer(이번 Compute가 읽는다)
+	std::vector<ParticleCollisionView> m_PendingParticleCollisionViews; // 이번 프레임에 그릴 G-Buffer(다음 Compute가 읽는다)
+	std::map<RenderPassID, std::vector<DynamicGeometryDrawCommand>> m_DynamicGeometryDrawCommands;
+	std::map<RenderPassID, std::vector<UIImageDrawCommand>> m_UIImageDrawCommands;
 private:
 	class RenderPassManager* m_RenderPassManager = { nullptr };
 private:
-	struct ViewportJob
-	{
-		CameraBuffer cameraBuffer = {};
-		bool hasCamera = false;
-		// 자체 카메라가 없는 그림자 패스가 덮을 뷰의 카메라
-		CameraBuffer viewCamera = {};
-		bool hasViewCamera = false;
-	};
-
-	vector<ViewportCameraInfo> m_ViewportCameras;
-	unordered_map<RenderPassID, vector<ViewportJob>> m_ViewportJobsPerPass;
-	vector<mat4> m_MotionPassScratchBones;
+	std::vector<ViewportCameraInfo> m_ViewportCameras;
+	std::unordered_map<RenderPassID, std::vector<ViewportJob>> m_ViewportJobsPerPass;
+	std::vector<mat4> m_MotionPassScratchBones;
 private:
 	ResourceHandle<Shader> m_DefaultGBufferVS;
 	ResourceHandle<Shader> m_DefaultGBufferSkinningVS;

@@ -1,6 +1,7 @@
 #include "NetworkRpc.h"
 #include "NetworkDriver.h"
 #include "NetworkSystem.h"
+#include "Functions.h"
 #include "NetworkIdentityComponent.h"
 #include "NetworkTransformComponent.h"
 #include "TransformComponent.h"
@@ -12,6 +13,9 @@
 #include <iostream>
 #include <cassert>
 #include <cmath>
+#include <cstdlib>
+#include <functional>
+#include <string>
 #include <thread>
 #include <vector>
 
@@ -190,7 +194,7 @@ namespace
         netSys->GetDriver().SetNetworkMode(ENetworkMode::Client, 2);
 
         // 패킷 핸들러 지연 바인딩을 위해 초기 틱 1회 실행
-        vector<Scene*> scenes;
+        std::vector<Scene*> scenes;
         netSys->OnUpdate(world, scenes, 0.0f);
 
         // 1단계: 첫 번째 스냅샷 수신 (최초 상태는 보간 없이 즉시 순간이동)

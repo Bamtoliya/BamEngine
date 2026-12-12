@@ -1,10 +1,12 @@
 ﻿#pragma once
 
-#include "Engine_Includes.h"
+#include "Engine_API.h"
+#include "Macro.h"
+#include <entt/entity/entity.hpp>
+#include <memory>
 
 BEGIN(Engine)
 
-// Forward declaration
 class Scene;
 
 class ENGINE_API Entity
@@ -37,6 +39,8 @@ public:
 	}
 
 	static Entity* Create(entt::entity handle, Scene* scene) { return new Entity(handle, scene); }
+
+	// Include Scene.h for these templates. Add requires an absent component, Get an existing one.
 	template<typename T, typename... Args>
 	T& AddComponent(Args&&... args);
 	template<typename T>

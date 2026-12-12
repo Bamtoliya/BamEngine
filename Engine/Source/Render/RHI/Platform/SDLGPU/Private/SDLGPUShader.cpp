@@ -2,7 +2,10 @@
 
 #include "SDLGPUShader.h"
 #include "SDLGPURHI.h"
-#include "Runtime.h"
+#include "Core/Path/Private/RuntimePathScope.h"
+#include "PlatformPath.h"
+#include <fmt/core.h>
+#include <fstream>
 
 #pragma region Constructor&Destructor
 EResult SDLGPUShader::Initialize(const DESC& desc)
@@ -15,11 +18,12 @@ EResult SDLGPUShader::Initialize(const DESC& desc)
 
     if (!desc.filePath.empty())
     {
+        const auto& startupRoot = Engine::RuntimePathScope::StartupRoot();
         std::filesystem::path shaderPath(desc.filePath);
 
         if (shaderPath.is_relative())
         {
-            shaderPath = Runtime::Get().ResolveProjectRelativePath(shaderPath);
+            shaderPath = Engine::PlatformPath::Normalize(startupRoot / shaderPath);
         }
 
         shaderPath = std::filesystem::weakly_canonical(shaderPath);
@@ -28,7 +32,7 @@ EResult SDLGPUShader::Initialize(const DESC& desc)
         if (!shaderFile.is_open())
         {
             fmt::print(stderr, "Shader open failed\n");
-            fmt::print(stderr, "  project  : {}\n", Runtime::Get().GetProjectRoot().string());
+            fmt::print(stderr, "  project  : {}\n", startupRoot.string());
             fmt::print(stderr, "  requested: {}\n", std::filesystem::path(desc.filePath).string());
             fmt::print(stderr, "  resolved : {}\n", shaderPath.string());
             return EResult::FileNotFound;

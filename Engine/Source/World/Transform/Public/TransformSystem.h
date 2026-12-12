@@ -1,6 +1,5 @@
 ﻿#pragma once
 
-#include "Engine_Includes.h"
 #include "System.h"
 #include "TransformComponent.h"
 
@@ -16,7 +15,7 @@ public:
 	static TransformSystem* Create(void* arg = nullptr);
 	virtual void Free() override;
 public:
-	virtual void OnLateUpdate(entt::registry& globalRegistry, const vector<Scene*>& activeScenes, f32 dt) override;
+	virtual void OnLateUpdate(entt::registry& globalRegistry, const std::vector<Scene*>& activeScenes, f32 dt) override;
 	static bool UpdateWorld(TransformComponent& transform, const glm::mat4& parentWorld, WorldTransformComponent& worldTransform);
 	static bool UpdateRootWorld(TransformComponent& transform, WorldTransformComponent& worldTransform);
 	// Commits synchronized components and world caches only after the complete graph succeeds.
@@ -27,7 +26,5 @@ public:
 	static bool TryAssignLocalMatrix(TransformComponent& candidate, const glm::dmat4& local);
 	static bool TryCommitTransform(entt::registry& registry, entt::entity entity, TransformComponent candidate);
 	static bool TrySetAbsolute(entt::registry& registry, entt::entity entity, ETransformAbsolute flags);
-private:
-
 };
 END

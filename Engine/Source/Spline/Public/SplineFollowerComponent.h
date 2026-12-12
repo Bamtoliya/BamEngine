@@ -1,6 +1,7 @@
 ﻿#pragma once
 
-#include "Engine_Includes.h"
+#include "Engine_API.h"
+#include "Types.h"
 #include "ComponentAnnotations.h"
 #include <entt/entity/entity.hpp>
 

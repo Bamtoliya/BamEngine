@@ -1,10 +1,12 @@
 #pragma once
 
 #include "AIStateMachineAsset.h"
+#include "Functions.h"
 #include "Logger.h"
 #include "PakArchive.h"
 #include "PlatformPath.h"
 #include "ReflectionRegistry.h"
+#include "Unicode.h"
 #include <archive/JsonArchive.h>
 #include <reflection_archive/ReflectionArchiveAdapter.h>
 #include <format>

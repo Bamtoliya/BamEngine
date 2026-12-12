@@ -1,8 +1,14 @@
 ﻿#include "ShaderCompiler.h"
-#include "Logger.h"
 #include "PlatformPath.h"
+#include "Unicode.h"
+#include <cctype>
+#include <cstdio>
+#include <cstdlib>
 #include <fstream>
+#include <limits>
 #include <unordered_set>
+
+BEGIN(Engine)
 
 std::filesystem::path ShaderCompiler::FindDxcPath()
 {
@@ -116,7 +122,7 @@ bool ShaderCompiler::TranslateSpirvToWgsl(
 EShaderType ShaderCompiler::DeduceShaderTypeFromPath(const std::filesystem::path& hlslPath)
 {
     std::string stem = hlslPath.stem().string();
-    for (char& c : stem) c = static_cast<char>(toupper(c));
+    for (char& c : stem) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
 
     if (stem.ends_with("VS") || stem.ends_with("_VS"))
         return EShaderType::Vertex;
@@ -131,7 +137,7 @@ EShaderType ShaderCompiler::DeduceShaderTypeFromPath(const std::filesystem::path
 bool ShaderCompiler::IsDirectX12OnlyShader(const std::filesystem::path& hlslPath)
 {
     std::string stem = hlslPath.stem().string();
-    for (char& c : stem) c = static_cast<char>(toupper(c));
+    for (char& c : stem) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
     return stem.ends_with("RTCS");
 }
 
@@ -304,7 +310,7 @@ bool ShaderCompiler::IsUpToDate(const std::filesystem::path& hlslPath, const std
     }
     return true;
 }
-bool ShaderCompiler::ReadCompiledFile(const std::filesystem::path& path, std::vector<uint8>& outBytecode, std::string& outErrorMessage)
+bool ShaderCompiler::ReadCompiledFile(const std::filesystem::path& path, std::vector<std::uint8_t>& outBytecode, std::string& outErrorMessage)
 {
     std::ifstream file(path, std::ios::binary | std::ios::ate);
     if (!file.is_open())
@@ -336,3 +342,5 @@ bool ShaderCompiler::ReadCompiledFile(const std::filesystem::path& path, std::ve
     }
     return true;
 }
+
+END

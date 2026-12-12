@@ -37,15 +37,20 @@ namespace Engine
         [[nodiscard]] const std::array<std::wstring, 7>& GetLightingInputs() const { return m_LightingInputs; }
         [[nodiscard]] const std::wstring& GetPointShadowInput() const { return m_PointShadowInput; }
         [[nodiscard]] bool UsesScenePostProcess() const { return m_UsesScenePostProcess; }
-        [[nodiscard]] uint32 GetInternalWidth() const { return m_InternalWidth; }
-        [[nodiscard]] uint32 GetInternalHeight() const { return m_InternalHeight; }
-        [[nodiscard]] bool HasInternalResolution() const { return m_InternalWidth > 0 && m_InternalHeight > 0; }
+        [[nodiscard]] uint32 GetInternalWidth() const { return m_Profile.InternalWidth; }
+        [[nodiscard]] uint32 GetInternalHeight() const { return m_Profile.InternalHeight; }
+        [[nodiscard]] bool HasInternalResolution() const { return m_Profile.HasInternalResolution(); }
+        [[nodiscard]] std::pair<uint32, uint32> ResolveSceneSize(uint32 width, uint32 height) const
+        {
+            return m_Profile.ResolveSceneSize(width, height);
+        }
         [[nodiscard]] const RGDebugSnapshot& GetCompiledGraphSnapshot() const noexcept { return m_RenderGraph.GetDebugSnapshot(); }
         [[nodiscard]] const std::string& GetViewName() const noexcept { return m_ViewName; }
         [[nodiscard]] static const RGDebugSnapshot* GetLatestCompiledGraphSnapshot() noexcept;
         [[nodiscard]] static std::vector<std::string> GetActiveViewNames();
         [[nodiscard]] static const RGDebugSnapshot* GetCompiledGraphSnapshotForView(std::string_view viewName) noexcept;
         [[nodiscard]] static std::size_t GetGpuTransientCachedCountForView(std::string_view viewName) noexcept;
+        [[nodiscard]] static bool HasTransientAllocationFailure(std::string_view viewName) noexcept;
 
         // A/B toggle: enabled by default; can be toggled off in RenderGraphViewerPanel for A/B comparison.
         static void SetRenderGraphExecutionEnabled(bool enabled) noexcept;
@@ -60,9 +65,12 @@ namespace Engine
         void SyncTransientPool(std::uint64_t frameIndex);
 
     private:
+        [[nodiscard]] RenderPipelineProfileResult CompileRenderGraph(uint32 width, uint32 height);
+
         std::string m_ViewName;
         RenderPipelineProfile m_Profile;
         RenderGraph m_RenderGraph;
+        RGTransientAllocationPlan m_TransientPlan;
         RGGpuTransientPool m_GpuTransientPool;
         std::vector<std::wstring> m_LogicalTextureTargets;
         std::unordered_map<RenderPassID, std::string> m_PassIdToGraphId;
@@ -75,8 +83,7 @@ namespace Engine
         std::wstring m_SceneColorCopyTarget;
         std::wstring m_SssDiffuseTarget; // 조명 패스의 두 번째 대상(Subsurface 확산광)
         std::wstring m_SceneColorMipsTarget;
-        uint32 m_InternalWidth = 0;
-        uint32 m_InternalHeight = 0;
         bool m_UsesScenePostProcess = false;
+        bool m_TransientAllocationFailed = false;
     };
 }

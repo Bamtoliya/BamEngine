@@ -3,6 +3,8 @@
 #include "AssetId.h"
 #include "Resource.h"
 #include "RHIShader.h"
+#include "Types.h"
+#include <vector>
 
 STRUCT()
 struct ENGINE_API ShaderBinaryHeader
@@ -12,40 +14,40 @@ struct ENGINE_API ShaderBinaryHeader
 	PROPERTY()
 	EShaderType shaderType = { EShaderType::Unknown };
 	PROPERTY()
-	string entryPoint = { "main" };
+	Engine::string entryPoint = { "main" };
 	PROPERTY()
-	wstring spirvPath = {};
+	Engine::wstring spirvPath = {};
 	PROPERTY()
-	wstring wgslPath = {};
+	Engine::wstring wgslPath = {};
 
 	PROPERTY()
-	uint32 numSamplers = { 0 };
+	Engine::uint32 numSamplers = { 0 };
 	PROPERTY()
-	uint32 numStorageTextures = { 0 };
+	Engine::uint32 numStorageTextures = { 0 };
 	PROPERTY()
-	uint32 numStorageBuffers = { 0 };
+	Engine::uint32 numStorageBuffers = { 0 };
 	PROPERTY()
-	uint32 numUniformBuffers = { 0 };
+	Engine::uint32 numUniformBuffers = { 0 };
 };
 
 struct ShaderDesc : public ResourceCreateDesc {
 	EShaderType shaderType = { EShaderType::Unknown };
-	string entryPoint = { "main" };
-	wstring dxilPath = {};
-	wstring spirvPath = {};
-	wstring wgslPath = {};
+	Engine::string entryPoint = { "main" };
+	Engine::wstring dxilPath = {};
+	Engine::wstring spirvPath = {};
+	Engine::wstring wgslPath = {};
 
-	uint32 numSamplers = { 0 };
-	uint32 numStorageTextures = { 0 };
-	uint32 numStorageBuffers = { 0 };
-	uint32 numUniformBuffers = { 0 };
+	Engine::uint32 numSamplers = { 0 };
+	Engine::uint32 numStorageTextures = { 0 };
+	Engine::uint32 numStorageBuffers = { 0 };
+	Engine::uint32 numUniformBuffers = { 0 };
 
-	vector<ShaderResourceBindingInfo> uniformBuffers;
-	vector<ShaderResourceBindingInfo> storageBuffers;
-	vector<ShaderResourceBindingInfo> samplers;
-	vector<ShaderResourceBindingInfo> storageTextures;
-	vector<ShaderInterfaceVariableInfo> stageInputs;
-	vector<ShaderInterfaceVariableInfo> stageOutputs;
+	std::vector<ShaderResourceBindingInfo> uniformBuffers;
+	std::vector<ShaderResourceBindingInfo> storageBuffers;
+	std::vector<ShaderResourceBindingInfo> samplers;
+	std::vector<ShaderResourceBindingInfo> storageTextures;
+	std::vector<ShaderInterfaceVariableInfo> stageInputs;
+	std::vector<ShaderInterfaceVariableInfo> stageOutputs;
 };
 
 BEGIN(Engine)
@@ -68,7 +70,7 @@ public:
 #pragma region RHI
 public:
 	RHIShader* GetRHIShader() const { return m_RHIShader; }
-	EResult UpdateBytecode(const vector<uint8>& newBytecode);
+	EResult UpdateBytecode(const std::vector<uint8>& newBytecode);
 #pragma endregion
 
 
@@ -90,7 +92,7 @@ public:
 	const wstring& GetSpirvPath() const { return m_SpirvPath; }
 	const wstring& GetWgslPath() const { return m_WgslPath; }
 #if BAM_EDITOR
-	bool PrepareFilePathRelocation(const vector<FilePathChange>& changes, vector<Utf8FilePathUpdate>&) override
+	bool PrepareFilePathRelocation(const std::vector<FilePathChange>& changes, std::vector<Utf8FilePathUpdate>&) override
 	{
 		return !PlatformPath::IsFilePathAffected(m_DxilPath, changes) &&
 			!PlatformPath::IsFilePathAffected(m_SpirvPath, changes) &&
@@ -103,12 +105,12 @@ public:
 	uint32 GetNumStorageBuffers() const { return m_NumStorageBuffers; }
 	uint32 GetNumUniformBuffers() const { return m_NumUniformBuffers; }
 
-	const vector<ShaderResourceBindingInfo>& GetUniformBuffers() const { return m_UniformBuffers; }
-	const vector<ShaderResourceBindingInfo>& GetStorageBuffers() const { return m_StorageBuffers; }
-	const vector<ShaderResourceBindingInfo>& GetSamplers() const { return m_Samplers; }
-	const vector<ShaderResourceBindingInfo>& GetStorageTextures() const { return m_StorageTextures; }
-	const vector<ShaderInterfaceVariableInfo>& GetStageInputs() const { return m_StageInputs; }
-	const vector<ShaderInterfaceVariableInfo>& GetStageOutputs() const { return m_StageOutputs; }
+	const std::vector<ShaderResourceBindingInfo>& GetUniformBuffers() const { return m_UniformBuffers; }
+	const std::vector<ShaderResourceBindingInfo>& GetStorageBuffers() const { return m_StorageBuffers; }
+	const std::vector<ShaderResourceBindingInfo>& GetSamplers() const { return m_Samplers; }
+	const std::vector<ShaderResourceBindingInfo>& GetStorageTextures() const { return m_StorageTextures; }
+	const std::vector<ShaderInterfaceVariableInfo>& GetStageInputs() const { return m_StageInputs; }
+	const std::vector<ShaderInterfaceVariableInfo>& GetStageOutputs() const { return m_StageOutputs; }
 
 	const ShaderResourceBindingInfo* FindUniformBuffer(uint32 set, uint32 binding) const;
 	const ShaderResourceBindingInfo* FindUniformBuffer(const string& name) const;
@@ -159,8 +161,8 @@ private:
 		wstring AssetPath;
 		AssetId Id;
 	};
-	vector<ShaderBinaryPathIdentity> m_ShaderBinaryPathIdentities;
-	vector<ShaderBinaryPathIdentity> m_PendingShaderBinaryPathIdentities;
+	std::vector<ShaderBinaryPathIdentity> m_ShaderBinaryPathIdentities;
+	std::vector<ShaderBinaryPathIdentity> m_PendingShaderBinaryPathIdentities;
 	bool m_HasPendingShaderBinaryPathIdentities = false;
 	PROPERTY()
 	string m_EntryPoint = "main";
@@ -177,12 +179,12 @@ private:
 	PROPERTY(NOSERIALIZE)
 	RHIShader* m_RHIShader = { nullptr };
 
-	vector<ShaderResourceBindingInfo> m_UniformBuffers = {};
-	vector<ShaderResourceBindingInfo> m_StorageBuffers = {};
-	vector<ShaderResourceBindingInfo> m_Samplers = {};
-	vector<ShaderResourceBindingInfo> m_StorageTextures = {};
-	vector<ShaderInterfaceVariableInfo> m_StageInputs = {};
-	vector<ShaderInterfaceVariableInfo> m_StageOutputs = {};
+	std::vector<ShaderResourceBindingInfo> m_UniformBuffers = {};
+	std::vector<ShaderResourceBindingInfo> m_StorageBuffers = {};
+	std::vector<ShaderResourceBindingInfo> m_Samplers = {};
+	std::vector<ShaderResourceBindingInfo> m_StorageTextures = {};
+	std::vector<ShaderInterfaceVariableInfo> m_StageInputs = {};
+	std::vector<ShaderInterfaceVariableInfo> m_StageOutputs = {};
 
 	bool m_IsGBufferVS = false;
 	bool m_IsGBufferPS = false;

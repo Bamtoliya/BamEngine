@@ -1,6 +1,5 @@
 ﻿#pragma once
 #include "Resource.h"
-#include "ResourceHandle.h"
 
 BEGIN(Engine)
 

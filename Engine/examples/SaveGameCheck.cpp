@@ -1,4 +1,5 @@
 #include "SaveGameManager.h"
+#include "PlatformPath.h"
 #include "SaveGameTypes.h"
 #include "Scene.h"
 #include "TransformComponent.h"
@@ -429,6 +430,34 @@ namespace
         std::cout << "  -> Passed!" << std::endl;
         return true;
     }
+
+    bool TestProjectSlotIsolation(const std::filesystem::path& root)
+    {
+        std::cout << "[Test 8] Project slot isolation..." << std::endl;
+        PlatformPath::SetProjectRoot(root / "A");
+        auto& manager = SaveGameManager::Get();
+        if (manager.GetSaveDirectory() != PlatformPath::GetProjectRoot() / "Saved" / "SaveGames") return false;
+
+        SaveGameData data;
+        data.metadata.playTimeSeconds = 10.0;
+        if (!manager.WriteSlot("Shared", data)) return false;
+
+        SaveGameManager pinned(root / "Pinned");
+        PlatformPath::SetProjectRoot(root / "B");
+        auto& other = SaveGameManager::Get();
+        if (other.GetSaveDirectory() != PlatformPath::GetProjectRoot() / "Saved" / "SaveGames") return false;
+        if (other.HasSlot("Shared") || !other.ListSlots().empty() || other.DeleteSlot("Shared")) return false;
+        data.metadata.playTimeSeconds = 20.0;
+        if (!other.WriteSlot("Shared", data)) return false;
+        if (!other.ReadSlot("Shared", data) || !ApproxEqual(data.metadata.playTimeSeconds, 20.0)) return false;
+        if (!other.DeleteSlot("Shared")) return false;
+
+        other.SetSaveDirectory(root / "Override");
+        if (SaveGameManager::Get().GetSaveDirectory() != root / "Override") return false;
+        PlatformPath::SetProjectRoot(root / "A");
+        if (!SaveGameManager::Get().ReadSlot("Shared", data)) return false;
+        return ApproxEqual(data.metadata.playTimeSeconds, 10.0) && pinned.GetSaveDirectory() == root / "Pinned";
+    }
 }
 
 int main()
@@ -477,6 +506,18 @@ int main()
     {
         std::cerr << "[FAIL] TestSceneCheckpointEntityCaptureAndApply failed!" << std::endl;
         return 7;
+    }
+
+    const auto previousRoot = Engine::PlatformPath::GetProjectRoot();
+    const auto testRoot = CreateTestTempDirectory("ProjectSlotIsolation");
+    const bool isolated = TestProjectSlotIsolation(testRoot);
+    Engine::PlatformPath::SetProjectRoot(previousRoot);
+    Engine::SaveGameManager::Get();
+    CleanupDirectory(testRoot);
+    if (!isolated)
+    {
+        std::cerr << "[FAIL] TestProjectSlotIsolation failed!" << std::endl;
+        return 8;
     }
 
     std::cout << "========================================" << std::endl;

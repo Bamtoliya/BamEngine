@@ -441,73 +441,69 @@ namespace Engine
         }
 
         // 4. Lifetime calculation & barrier planning
-        std::vector<ERGResourceState> texState(m_Textures.size());
-        std::vector<bool> texLastWasWrite(m_Textures.size(), false);
-        std::vector<std::int32_t> texFirstUse(m_Textures.size(), -1);
-        std::vector<std::int32_t> texLastUse(m_Textures.size(), -1);
-        for (std::size_t i = 0; i < m_Textures.size(); ++i)
-            texState[i] = m_Textures[i].InitialState;
-
-        std::vector<ERGResourceState> bufState(m_Buffers.size());
-        std::vector<bool> bufLastWasWrite(m_Buffers.size(), false);
-        std::vector<std::int32_t> bufFirstUse(m_Buffers.size(), -1);
-        std::vector<std::int32_t> bufLastUse(m_Buffers.size(), -1);
-        for (std::size_t i = 0; i < m_Buffers.size(); ++i)
-            bufState[i] = m_Buffers[i].InitialState;
+        struct ResourceUsage
+        {
+            ERGResourceState State;
+            std::int32_t FirstUse = -1;
+            std::int32_t LastUse = -1;
+            bool LastWasWrite = false;
+        };
+        const auto initialUsage = [](const std::vector<ResourceNode>& resources)
+        {
+            std::vector<ResourceUsage> usage;
+            usage.reserve(resources.size());
+            for (const auto& resource : resources)
+                usage.push_back(ResourceUsage{ resource.InitialState });
+            return usage;
+        };
+        auto textureUsage = initialUsage(m_Textures);
+        auto bufferUsage = initialUsage(m_Buffers);
 
         for (std::uint32_t execIdx = 0; execIdx < m_ExecutionOrder.size(); ++execIdx)
         {
             auto& pass = m_Passes[m_ExecutionOrder[execIdx]];
             for (const auto& acc : pass.Accesses)
             {
-                auto& states = acc.IsTexture ? texState : bufState;
-                auto& lastWrite = acc.IsTexture ? texLastWasWrite : bufLastWasWrite;
-                auto& firstUse = acc.IsTexture ? texFirstUse : bufFirstUse;
-                auto& lastUse = acc.IsTexture ? texLastUse : bufLastUse;
-
                 const std::uint16_t idx = acc.ResourceIndex;
-                if (firstUse[idx] == -1)
-                    firstUse[idx] = static_cast<std::int32_t>(execIdx);
-                lastUse[idx] = static_cast<std::int32_t>(execIdx);
+                auto& usage = acc.IsTexture ? textureUsage[idx] : bufferUsage[idx];
+                if (usage.FirstUse == -1)
+                    usage.FirstUse = static_cast<std::int32_t>(execIdx);
+                usage.LastUse = static_cast<std::int32_t>(execIdx);
 
-                const ERGResourceState prevState = states[idx];
+                const ERGResourceState prevState = usage.State;
                 if (prevState != acc.RequiredState)
                 {
                     pass.PreBarriers.push_back(RGResourceBarrier{
                         acc.IsTexture, idx, prevState, acc.RequiredState, false
                     });
-                    states[idx] = acc.RequiredState;
+                    usage.State = acc.RequiredState;
                 }
-                else if (acc.RequiredState == ERGResourceState::UnorderedAccess && lastWrite[idx])
+                else if (acc.RequiredState == ERGResourceState::UnorderedAccess && usage.LastWasWrite)
                 {
                     pass.PreBarriers.push_back(RGResourceBarrier{
                         acc.IsTexture, idx, prevState, acc.RequiredState, true
                     });
                 }
 
-                lastWrite[idx] = acc.IsWrite;
+                usage.LastWasWrite = acc.IsWrite;
             }
         }
 
         // Epilogue barriers for imported resources
-        for (std::size_t i = 0; i < m_Textures.size(); ++i)
+        const auto appendEpilogue = [&](const std::vector<ResourceNode>& resources,
+            const std::vector<ResourceUsage>& usage, bool isTexture)
         {
-            if (m_Textures[i].Imported && texState[i] != m_Textures[i].FinalState)
+            for (std::size_t i = 0; i < resources.size(); ++i)
             {
+                if (!resources[i].Imported || usage[i].State == resources[i].FinalState)
+                    continue;
                 m_EpilogueBarriers.push_back(RGResourceBarrier{
-                    true, static_cast<std::uint16_t>(i), texState[i], m_Textures[i].FinalState, false
+                    isTexture, static_cast<std::uint16_t>(i), usage[i].State, resources[i].FinalState, false
                 });
             }
-        }
-        for (std::size_t i = 0; i < m_Buffers.size(); ++i)
-        {
-            if (m_Buffers[i].Imported && bufState[i] != m_Buffers[i].FinalState)
-            {
-                m_EpilogueBarriers.push_back(RGResourceBarrier{
-                    false, static_cast<std::uint16_t>(i), bufState[i], m_Buffers[i].FinalState, false
-                });
-            }
-        }
+        };
+        appendEpilogue(m_Textures, textureUsage, true);
+        appendEpilogue(m_Buffers, bufferUsage, false);
 
         // 5. Build immutable debug snapshot
         m_Snapshot.ExecutionOrder = m_ExecutionOrder;
@@ -527,7 +523,7 @@ namespace Engine
             const auto& tex = m_Textures[i];
             m_Snapshot.Textures.push_back(RGDebugResourceInfo{
                 true, static_cast<std::uint16_t>(i), tex.Name, tex.Imported, tex.IsOutput,
-                texFirstUse[i], texLastUse[i], tex.InitialState, tex.FinalState, tex.TextureDesc, {}
+                textureUsage[i].FirstUse, textureUsage[i].LastUse, tex.InitialState, tex.FinalState, tex.TextureDesc, {}
             });
         }
 
@@ -537,7 +533,7 @@ namespace Engine
             const auto& buf = m_Buffers[i];
             m_Snapshot.Buffers.push_back(RGDebugResourceInfo{
                 false, static_cast<std::uint16_t>(i), buf.Name, buf.Imported, buf.IsOutput,
-                bufFirstUse[i], bufLastUse[i], buf.InitialState, buf.FinalState, {}, buf.BufferDesc
+                bufferUsage[i].FirstUse, bufferUsage[i].LastUse, buf.InitialState, buf.FinalState, {}, buf.BufferDesc
             });
         }
 

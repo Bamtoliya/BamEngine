@@ -1,10 +1,11 @@
 ﻿#pragma once
 
 #include "RHIPipeline.h"
+#include <unordered_map>
 
 struct PipelineManagerDesc
 {
-	RHI* rhi = { nullptr };
+	Engine::RHI* rhi = { nullptr };
 };
 
 BEGIN(Engine)
@@ -34,7 +35,7 @@ public:
 
 #pragma region Variable
 private:
-	unordered_map<RHIPipelineDesc, RHIPipeline*, hash<RHIPipelineDesc>> m_Pipelines;
+	std::unordered_map<RHIPipelineDesc, RHIPipeline*> m_Pipelines;
 	RHIPipeline* m_DefaultPipeline = { nullptr };
 	RHI* m_RHI = { nullptr };
 	const RHIPipelineDesc* m_LastPipelineDesc = nullptr;

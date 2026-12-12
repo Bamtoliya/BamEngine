@@ -120,7 +120,7 @@ void BloomEffect::SetEnabled(bool enabled)
 	}
 }
 
-void BloomEffect::GetPrePasses(vector<RenderPassID>& outPasses) const
+void BloomEffect::GetPrePasses(std::vector<RenderPassID>& outPasses) const
 {
 	outPasses.push_back(m_PrefilterPassID);
 	outPasses.insert(outPasses.end(), m_DownPassIDs.begin(), m_DownPassIDs.end());

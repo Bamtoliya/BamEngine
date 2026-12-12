@@ -6,13 +6,13 @@
 #include "LandscapeComponent.h"
 #include "WaterBodyComponent.h"
 #include "PhysicsComponent.h"
+#include "Physics/Private/ColliderShapeCodecs.h"
 #include "TransformSystem.h"
 #include "NavMeshLinkComponent.h"
 #include "UIComponents.h"
 #include "Adapters/GlmArchiveAdapter.h"
 #include "ResourceHandleArchiveAdapter.h"
-#include "SceneEntityReference.h"
-#include "EntityIdRemapContext.h"
+#include "World/Entity/Private/EntityReferenceCodecs.h"
 #include "GraphValueArchiveAdapter.h"
 #include "BlendTree1D.h"
 
@@ -85,67 +85,6 @@ namespace
             value.InvalidateCache();
         }
         return true;
-    }
-
-    template<typename Variant>
-    archive::ArchiveResult WriteShapeVariant(archive::IArchive& ar, std::string_view key, const Variant& value,
-        const reflection::Registry& registry, const archive_reflection::PropertyCodecs& codecs)
-    {
-        return ar.WriteObject(key, value, [&](archive::IArchive& object, const Variant& current) -> archive::ArchiveResult
-        {
-            return std::visit([&](const auto& alt) -> archive::ArchiveResult
-            {
-                using Alt = std::decay_t<decltype(alt)>;
-                if (!alt.HasValidParameters())
-                    return { archive::ArchiveErrorCode::InvalidValue, std::string(key) };
-                const auto* type = registry.FindType<Alt>();
-                if (type == nullptr)
-                    return { archive::ArchiveErrorCode::UnsupportedType, std::string(key) };
-                auto res = object.Write("ShapeType", static_cast<uint8>(Alt::Type));
-                if (res) res = archive_reflection::WriteObject(object, "ShapeData", *type,
-                    reflection::ObjectView::From(alt), &registry, &codecs);
-                return res;
-            }, current);
-        });
-    }
-
-    template<typename Alt, typename Variant>
-    bool TryReadShapeAlternative(archive::IArchive& object, uint8 shapeType, Variant& candidate,
-        const reflection::Registry& registry, const archive_reflection::PropertyCodecs& codecs, archive::ArchiveResult& result)
-    {
-        if (shapeType != static_cast<uint8>(Alt::Type))
-            return false;
-        const auto* type = registry.FindType<Alt>();
-        if (type == nullptr)
-        {
-            result = { archive::ArchiveErrorCode::UnsupportedType, "ShapeData" };
-            return true;
-        }
-        Alt alt{};
-        result = archive_reflection::ReadObject(object, "ShapeData", *type, alt, &registry, &codecs);
-        if (result && !alt.HasValidParameters())
-            result = { archive::ArchiveErrorCode::InvalidValue, "ShapeData" };
-        if (result)
-            candidate = std::move(alt);
-        return true;
-    }
-
-    template<typename Variant, typename... Alts>
-    archive::ArchiveResult ReadShapeVariant(const archive::IArchive& ar, std::string_view key, Variant& value,
-        const reflection::Registry& registry, const archive_reflection::PropertyCodecs& codecs)
-    {
-        Variant candidate = value;
-        const auto result = ar.ReadObject(key, candidate, [&](archive::IArchive& object, Variant& target) -> archive::ArchiveResult
-        {
-            uint8 shapeType = 0;
-            auto res = object.Read("ShapeType", shapeType);
-            if (!res) return res;
-            if ((TryReadShapeAlternative<Alts>(object, shapeType, target, registry, codecs, res) || ...))
-                return res;
-            return { archive::ArchiveErrorCode::InvalidValue, "ShapeType" };
-        });
-        if (result) value = std::move(candidate);
-        return result;
     }
 
     template<typename T>
@@ -266,111 +205,8 @@ EResult ReflectionRegistry::Initialize(void*)
         !m_Codecs.Register<glm::vec4>(archive_glm::WriteVec4, archive_glm::ReadVec4) ||
         !m_Codecs.Register<glm::quat>(archive_glm::WriteQuat, archive_glm::ReadQuat) ||
         !m_Codecs.Register<glm::mat4>(archive_glm::WriteMat4, archive_glm::ReadMat4) ||
-        !m_Codecs.Register<SceneEntityReference>(
-            [](archive::IArchive& ar, std::string_view key, const SceneEntityReference& value)
-            {
-                const auto* context = ar.GetWriteContext<ResourceReferenceArchiveContext>();
-                if (!context || !context->WritingPrefab) return ar.Write(key, value.PersistentId);
-                // A prefab or clipboard copy has a different persistent-ID scope: keep references inside the subtree as local IDs.
-                const auto* remap = EntityIdRemapContext::GetActiveContext();
-                std::uint64_t localId = 0;
-                if (remap && remap->PersistentIdToLocalId)
-                {
-                    const auto it = remap->PersistentIdToLocalId->find(value.PersistentId);
-                    if (it != remap->PersistentIdToLocalId->end()) localId = it->second;
-                }
-                return ar.Write(key, localId);
-            },
-            [](const archive::IArchive& ar, std::string_view key, SceneEntityReference& value)
-            {
-                return ar.Read(key, value.PersistentId);
-            }) ||
-        !m_Codecs.Register<entt::entity>(
-            [](archive::IArchive& ar, std::string_view key, const entt::entity& value) -> archive::ArchiveResult
-            {
-                const auto* remapCtx = ar.GetWriteContext<EntityIdRemapContext>();
-                if (!remapCtx)
-                    remapCtx = EntityIdRemapContext::GetActiveContext();
-
-                if (remapCtx != nullptr && remapCtx->EntityToPersistentId != nullptr)
-                {
-                    if (value == entt::null)
-                        return ar.Write(key, std::uint64_t{ 0 });
-
-                    const auto it = remapCtx->EntityToPersistentId->find(value);
-                    if (it != remapCtx->EntityToPersistentId->end())
-                        return ar.Write(key, it->second);
-
-                    // Out-of-subtree or invalid reference cleanly serialized as 0 (null)
-                    return ar.Write(key, std::uint64_t{ 0 });
-                }
-
-                return ar.Write(key, static_cast<std::uint32_t>(value));
-            },
-            [](const archive::IArchive& ar, std::string_view key, entt::entity& value) -> archive::ArchiveResult
-            {
-                const auto* remapCtx = ar.GetWriteContext<EntityIdRemapContext>();
-                if (!remapCtx)
-                    remapCtx = EntityIdRemapContext::GetActiveContext();
-
-                if (remapCtx != nullptr && remapCtx->PersistentIdToEntity != nullptr)
-                {
-                    std::uint64_t id = 0;
-                    auto result = ar.Read(key, id);
-                    if (!result)
-                    {
-                        std::uint32_t legacyId = 0;
-                        result = ar.Read(key, legacyId);
-                        if (!result) return result;
-                        id = static_cast<std::uint64_t>(legacyId);
-                    }
-
-                    if (id == 0 || id == static_cast<std::uint64_t>(static_cast<std::uint32_t>(entt::null)))
-                    {
-                        value = entt::null;
-                        return {};
-                    }
-
-                    const auto it = remapCtx->PersistentIdToEntity->find(id);
-                    if (it != remapCtx->PersistentIdToEntity->end())
-                    {
-                        value = it->second;
-                    }
-                    else
-                    {
-                        value = entt::null;
-                    }
-                    return {};
-                }
-
-                std::uint32_t id = static_cast<std::uint32_t>(entt::null);
-                const auto result = ar.Read(key, id);
-                if (result)
-                {
-                    value = static_cast<entt::entity>(id);
-                }
-                return result;
-            }) ||
-        !m_Codecs.Register<ColliderShape>(
-            [this](archive::IArchive& ar, std::string_view key, const ColliderShape& value)
-            {
-                return WriteShapeVariant(ar, key, value, m_Registry, m_Codecs);
-            },
-            [this](const archive::IArchive& ar, std::string_view key, ColliderShape& value)
-            {
-                return ReadShapeVariant<ColliderShape, BoxShape, SphereShape, CapsuleShape, MeshShape>(
-                    ar, key, value, m_Registry, m_Codecs);
-            }) ||
-        !m_Codecs.Register<Collider2DShape>(
-            [this](archive::IArchive& ar, std::string_view key, const Collider2DShape& value)
-            {
-                return WriteShapeVariant(ar, key, value, m_Registry, m_Codecs);
-            },
-            [this](const archive::IArchive& ar, std::string_view key, Collider2DShape& value)
-            {
-                return ReadShapeVariant<Collider2DShape, Box2DShape, Circle2DShape, Capsule2DShape>(
-                    ar, key, value, m_Registry, m_Codecs);
-            }))
+        !RegisterEntityReferenceCodecs(m_Codecs) ||
+        !RegisterColliderShapeCodecs(m_Registry, m_Codecs))
     {
         BAM_LOG(Fatal, "Engine", "Reflection", "Engine reflection initialization failed: {}, owner: {}, member: {}",
             reflection::ToString(m_RegistrationResult.Error), m_RegistrationResult.Owner, m_RegistrationResult.Member);

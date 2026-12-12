@@ -1,4 +1,14 @@
 ﻿// Projects/GameModule/Source/GameModule.cpp
+#if defined(_WIN32)
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <Windows.h>
+#endif
+
 #include "ModuleInterface.h"
 #include "ModuleManager.h"
 #include "NativeScriptRegistry.h"
@@ -18,11 +28,15 @@
 #include "CompositeVFXComponent.h"
 #include "FlagComponent.h"
 #include "ResourceManager.h"
+#include "ResourceHandle.h"
+#include "Scene.h"
 #include "TransformSystem.h"
 #include "WorldTransformComponent.h"
 #include <cmath>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
+#include <vector>
 #include "GameModule.gen.h"
 
 class BaselineJumpVFXSystem final : public Engine::ISystem
@@ -30,10 +44,10 @@ class BaselineJumpVFXSystem final : public Engine::ISystem
 public:
 	static BaselineJumpVFXSystem* Create() { return new BaselineJumpVFXSystem(); }
 
-	void OnUpdate(entt::registry&, const std::vector<Engine::Scene*>& activeScenes, f32 dt) override
+	void OnUpdate(entt::registry&, const std::vector<Engine::Scene*>& activeScenes, Engine::f32 dt) override
 	{
 		if (!std::isfinite(dt) || dt <= 0.0f) return;
-		constexpr f32 fullTurn = 6.28318530718f;
+		constexpr Engine::f32 fullTurn = 6.28318530718f;
 		m_VariationX = std::fmod(m_VariationX + dt * 0.19f, fullTurn);
 		m_VariationY = std::fmod(m_VariationY + dt * 0.13f, fullTurn);
 		std::unordered_map<Engine::Scene*, std::unordered_set<entt::entity>> jumping;
@@ -48,7 +62,7 @@ public:
 			}
 
 			auto& world = scene->GetRegistry();
-			std::vector<vec3> effectPositions;
+			std::vector<Engine::vec3> effectPositions;
 			auto view = world.view<Engine::AnimatorComponent, Engine::CharacterControllerComponent, Engine::WorldTransformComponent>();
 			for (auto entity : view)
 			{
@@ -81,20 +95,19 @@ public:
 	}
 
 private:
-	static void SpawnEffect(Engine::Scene& scene, const vec3& position)
+	static void SpawnEffect(Engine::Scene& scene, const Engine::vec3& position)
 	{
-		const auto handle = Engine::ResourceManager::Get().LoadFile(L"Project://Effect/BaselineVerification_Hit.bamvfx.json");
-		if (!handle.IsValid())
+		constexpr auto path = L"Project://Effect/BaselineVerification_Hit.bamvfx.json";
+		Engine::ResourceHandle<Engine::CompositeEffect> effect(Engine::ResourceManager::Get().LoadFile(path));
+		if (!effect.Get())
 		{
 			BAM_LOG(Warn, "GameModule", "BaselineJump", "Could not load the jump effect.");
 			return;
 		}
 
-		auto& world = scene.GetRegistry();
 		auto& entity = scene.CreateEntity();
-		const auto id = entity.GetEntityHandle();
-		auto& transform = world.emplace<Engine::TransformComponent>(id);
-		auto& worldTransform = world.emplace<Engine::WorldTransformComponent>(id);
+		auto& transform = entity.AddComponent<Engine::TransformComponent>();
+		auto& worldTransform = entity.AddComponent<Engine::WorldTransformComponent>();
 		if (!transform.SetLocalPosition(position) || !Engine::TransformSystem::UpdateRootWorld(transform, worldTransform))
 		{
 			BAM_LOG(Warn, "GameModule", "BaselineJump", "Could not position the jump effect.");
@@ -102,17 +115,17 @@ private:
 				BAM_LOG(Error, "GameModule", "BaselineJump", "Could not remove the invalid jump effect entity.");
 			return;
 		}
-		world.emplace<Engine::FlagComponent>(id);
-		auto& vfx = world.emplace<Engine::CompositeVFXComponent>(id);
-		vfx.effectHandle = Engine::ResourceHandle<Engine::CompositeEffect>(handle);
+		entity.AddComponent<Engine::FlagComponent>();
+		auto& vfx = entity.AddComponent<Engine::CompositeVFXComponent>();
+		vfx.effectHandle = std::move(effect);
 		vfx.playOnce = true;
 		vfx.Restart();
-		world.emplace<Engine::ActionVFXLifecycleComponent>(id);
+		entity.AddComponent<Engine::ActionVFXLifecycleComponent>();
 	}
 
 	std::unordered_map<Engine::Scene*, std::unordered_set<entt::entity>> m_Jumping;
-	f32 m_VariationX = 0.0f;
-	f32 m_VariationY = 0.0f;
+	Engine::f32 m_VariationX = 0.0f;
+	Engine::f32 m_VariationY = 0.0f;
 };
 
 class GameModule final : public Engine::IModule

@@ -2,6 +2,11 @@
 #include "NameComponent.h"
 #include "SceneEnvironment.h"
 #include "ColliderComponent.h"
+#include "Collider2DComponent.h"
+#include "SceneEntityReference.h"
+#include "EntityIdRemapContext.h"
+#include <cstdint>
+#include <unordered_map>
 #include "TransformComponent.h"
 #include "ReflectionRegistry.h"
 #include <archive/JsonArchive.h>
@@ -284,8 +289,52 @@ namespace
 
 namespace
 {
+    int CheckEntityRemapScopes(const Engine::ReflectionRegistry& registry)
+    {
+        using Engine::EntityIdRemapContext;
+        using Engine::EntityIdRemapScope;
+
+        const auto* previous = EntityIdRemapContext::GetActiveContext();
+        const auto source = static_cast<entt::entity>(7);
+        const std::unordered_map<entt::entity, std::uint64_t> outerIds{ { source, 0x100000007ULL } };
+        const std::unordered_map<entt::entity, std::uint64_t> innerIds{ { source, 42 } };
+        EntityIdRemapContext outer{};
+        outer.EntityToPersistentId = &outerIds;
+        EntityIdRemapContext inner{};
+        inner.EntityToPersistentId = &innerIds;
+
+        const auto writesId = [&](std::uint64_t expected, EntityIdRemapContext* explicitContext = nullptr)
+        {
+            archive::JsonArchive writer;
+            if (explicitContext) writer.SetWriteContext(explicitContext);
+            const auto result = registry.GetPropertyCodecs().WriteValue(writer, "Target", reflection::ValueView::From(source));
+            std::uint64_t id = 0;
+            return result && *result && writer.Read("Target", id) && id == expected;
+        };
+
+        {
+            EntityIdRemapScope outerScope(&outer);
+            if (!writesId(outerIds.at(source))) return Fail("Engine codec did not see the caller's 64-bit entity ID.");
+            {
+                EntityIdRemapScope innerScope(&inner);
+                if (!writesId(42) || !writesId(outerIds.at(source), &outer))
+                    return Fail("Nested scope or explicit archive context precedence failed.");
+            }
+            if (!writesId(outerIds.at(source))) return Fail("Nested scope did not restore the outer entity mapping.");
+        }
+        if (EntityIdRemapContext::GetActiveContext() != previous)
+            return Fail("Entity remap scope leaked its context.");
+        return 0;
+    }
+
     int CheckUnifiedRegistry(const Engine::ReflectionRegistry& registry)
     {
+        const auto& codecs = registry.GetPropertyCodecs();
+        if (!codecs.HasCodec(typeid(Engine::SceneEntityReference)) || !codecs.HasCodec(typeid(entt::entity)))
+            return Fail("Scene reference codecs were not registered.");
+        if (!codecs.HasCodec(typeid(Engine::ColliderShape)) || !codecs.HasCodec(typeid(Engine::Collider2DShape)))
+            return Fail("Collider shape codecs were not registered.");
+
         const auto* camera = registry.FindComponent(std::type_index(typeid(Engine::CameraComponent)));
         const auto* rigidBody = registry.FindComponent(std::type_index(typeid(Engine::RigidBodyComponent)));
         const auto* identity = registry.FindComponent(std::type_index(typeid(Engine::IDComponent)));
@@ -510,6 +559,7 @@ int main()
 
     if (CheckGroundWetness() != 0 || CheckHierarchyFlagRoot() != 0 ||
         CheckUnifiedRegistry(*engineRegistry) != 0 ||
+        CheckEntityRemapScopes(*engineRegistry) != 0 ||
         CheckTransformArchive<archive::JsonArchive>(*engineRegistry) != 0 ||
         CheckTransformArchive<archive::BeveArchive>(*engineRegistry) != 0)
         return 1;

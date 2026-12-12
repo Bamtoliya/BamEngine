@@ -3,6 +3,8 @@
 #include "RHIBuffer.h"
 #include "Resource.h"
 #include "Vertex.h"
+#include <array>
+#include <vector>
 
 BEGIN(Engine)
 class Skeleton;
@@ -87,8 +89,8 @@ struct MeshRaycastNode
 
 struct MeshRaycastBVH
 {
-	vector<MeshRaycastTriangle> Triangles;
-	vector<MeshRaycastNode> Nodes;
+	std::vector<MeshRaycastTriangle> Triangles;
+	std::vector<MeshRaycastNode> Nodes;
 };
 
 CLASS()
@@ -120,8 +122,8 @@ public:
 	RHIBuffer* GetStreamBuffer(EMeshStream stream) const { RequireResident(); return m_VertexBuffers[(uint32)stream]; }
 	uint32 GetStreamCount(EMeshStream stream) const { RequireResident(); return m_StreamCounts[(uint32)stream]; }
 	uint32 GetStreamStride(EMeshStream stream) const { RequireResident(); return m_StreamStrides[(uint32)stream]; }
-	const vector<uint8>& GetRawStreamData(EMeshStream stream) const { RequireResident(); return m_RawData[(uint32)stream]; }
-	const vector<uint8>& GetRawIndexData() const { RequireResident(); return m_IndexRaw; }
+	const std::vector<uint8>& GetRawStreamData(EMeshStream stream) const { RequireResident(); return m_RawData[(uint32)stream]; }
+	const std::vector<uint8>& GetRawIndexData() const { RequireResident(); return m_IndexRaw; }
 	uint32 GetIndexStride() const { RequireResident(); return m_IndexStride; }
 	RHIBuffer* GetPositionBuffer() const { return GetStreamBuffer(EMeshStream::Position); }
 	RHIBuffer* GetMaterialBuffer() const { return GetStreamBuffer(EMeshStream::Material); }
@@ -134,7 +136,7 @@ public:
 	ETopology GetTopology() const { RequireResident(); return m_Topology; }
 	uint64 GetGeometryVersion() const { return m_GeometryVersion; }
 public:
-	virtual const vector<InputLayoutDesc>& GetInputLayoutDescs() const;
+	virtual const std::vector<InputLayoutDesc>& GetInputLayoutDescs() const;
 	bool IsDynamic() const { RequireResident(); return HasFlag(m_Flags, EMeshFlag::Dynamic); }
 	const MeshRaycastBVH& GetRaycastBVH() const;
 	// 로컬 길이 1에 해당하는 평균 UV 길이. UV가 없거나 계산할 수 없으면 0.
@@ -205,7 +207,7 @@ protected:
 	std::array<uint32, (uint32)EMeshStream::Max> m_StreamStrides = {};
 	RHIBuffer* m_VertexBuffers[(uint32)EMeshStream::Max] = { nullptr };
 	PROPERTY(READONLY)
-	std::array<vector<uint8>, (uint32)EMeshStream::Max> m_RawData = {};
+	std::array<std::vector<uint8>, (uint32)EMeshStream::Max> m_RawData = {};
 
 	RHIBuffer* m_IndexBuffer = { nullptr };
 	PROPERTY(CATEGORY("CATEGORY_INFORMATION"), READONLY)
@@ -213,7 +215,7 @@ protected:
 	PROPERTY(READONLY)
 	uint32 m_IndexStride = { 0 };
 	PROPERTY(READONLY)
-	vector<uint8> m_IndexRaw;
+	std::vector<uint8> m_IndexRaw;
 
 	PROPERTY(CATEGORY("CATEGORY_INFORMATION"), READONLY)
 	vec3 m_BoundingBoxMin = { 0.0f, 0.0f, 0.0f };
@@ -224,7 +226,7 @@ protected:
 	uint64 m_SkinBindingSignature = 0;
 
 	uint32 m_ActiveBufferCount = { 0 };
-	vector<InputLayoutDesc> m_CachedInputLayouts;
+	std::vector<InputLayoutDesc> m_CachedInputLayouts;
 #pragma endregion
 };
 END

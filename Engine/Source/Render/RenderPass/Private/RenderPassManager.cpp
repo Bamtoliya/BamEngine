@@ -1,6 +1,8 @@
 ﻿#pragma once
 #include "RenderPassManager.h"
 #include "Renderer.h"
+#include <algorithm>
+#include <utility>
 
 IMPLEMENT_SINGLETON(RenderPassManager)
 
@@ -22,7 +24,7 @@ void RenderPassManager::Free()
 
 
 #pragma region RenderPass Management
-RenderPassID RenderPassManager::RegisterRenderPass(const wstring& name, vector<wstring> renderTargetNames, const wstring& depthstencilName,
+RenderPassID RenderPassManager::RegisterRenderPass(const wstring& name, std::vector<wstring> renderTargetNames, const wstring& depthstencilName,
 	ERenderPassLoadOperation loadOperation,
 	ERenderPassStoreOperation storeOperation,
 	ERenderPassLoadOperation stencilLoadOperation,
@@ -32,7 +34,7 @@ RenderPassID RenderPassManager::RegisterRenderPass(const wstring& name, vector<w
 {
 	RenderPassDesc newPass = {};
 	newPass.name = name;
-	newPass.renderTargetNames = renderTargetNames;
+	newPass.renderTargetNames = std::move(renderTargetNames);
 	newPass.depthStencilName = depthstencilName;
 	newPass.priority = priority;
 	newPass.sortType = sortType;
@@ -65,8 +67,7 @@ RenderPassID RenderPassManager::RegisterRenderPass(RenderPassDesc desc)
 
 void RenderPassManager::RemoveRenderPass(RenderPassID id)
 {
-	const auto pass = std::find_if(m_RenderPasses.begin(), m_RenderPasses.end(),
-		[id](const RenderPass* candidate) { return candidate->GetID() == id; });
+	const auto pass = std::ranges::find(m_RenderPasses, id, &RenderPass::GetID);
 	if (pass == m_RenderPasses.end())
 		return;
 
@@ -78,26 +79,14 @@ void RenderPassManager::RemoveRenderPass(RenderPassID id)
 
 RenderPassID RenderPassManager::GetRenderPassIDByName(const wstring& name)
 {
-	for (const auto& pass : m_RenderPasses)
-	{
-		if (pass->GetName() == name)
-		{
-			return pass->GetID();
-		}
-	}
-	return INVALID_PASS_ID;
+	const auto pass = std::ranges::find(m_RenderPasses, name, &RenderPass::GetName);
+	return pass == m_RenderPasses.end() ? INVALID_PASS_ID : (*pass)->GetID();
 }
 
 RenderPass* RenderPassManager::GetRenderPassByID(RenderPassID id)
 {
-	for (const auto& pass : m_RenderPasses)
-	{
-		if (pass->GetID() == id)
-		{
-			return pass;
-		}
-	}
-	return nullptr;
+	const auto pass = std::ranges::find(m_RenderPasses, id, &RenderPass::GetID);
+	return pass == m_RenderPasses.end() ? nullptr : *pass;
 }
 
 void RenderPassManager::SortRenderPasses()

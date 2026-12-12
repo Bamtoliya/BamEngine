@@ -1,6 +1,7 @@
-﻿#pragma once
-
-#include "LZ4Compressor.h"
+﻿#include "LZ4Compressor.h"
+#include <lz4.h>
+#include <cstddef>
+#include <cstring>
 
 namespace Engine
 {
@@ -9,7 +10,7 @@ namespace Engine
 		return static_cast<uint32>(LZ4_compressBound(static_cast<int>(srcSize)));
 	}
 
-	bool LZ4Compressor::Compress(std::span<const uint8> src, vector<uint8>& outCompressed)
+	bool LZ4Compressor::Compress(std::span<const uint8> src, std::vector<uint8>& outCompressed)
 	{
 		outCompressed.clear();
 
@@ -21,7 +22,7 @@ namespace Engine
 		const int srcSize = static_cast<int>(src.size());
 		const int bound = LZ4_compressBound(srcSize);
 
-		outCompressed.resize(static_cast<size_t>(bound));
+		outCompressed.resize(static_cast<std::size_t>(bound));
 
 		const int compressedSize = LZ4_compress_default(
 			reinterpret_cast<const char*>(src.data()),
@@ -36,11 +37,11 @@ namespace Engine
 			return false;
 		}
 
-		outCompressed.resize(static_cast<size_t>(compressedSize));
+		outCompressed.resize(static_cast<std::size_t>(compressedSize));
 		return true;
 	}
 
-	bool LZ4Compressor::Decompress(std::span<const uint8> compressed, uint32 uncompressedSize, vector<uint8>& outDecompressed)
+	bool LZ4Compressor::Decompress(std::span<const uint8> compressed, uint32 uncompressedSize, std::vector<uint8>& outDecompressed)
 	{
 		outDecompressed.clear();
 
@@ -72,7 +73,7 @@ namespace Engine
 		return true;
 	}
 
-	bool LZ4Compressor::CompressWithHeader(std::span<const uint8> src, vector<uint8>& outPacked, uint32 rawThreshold)
+	bool LZ4Compressor::CompressWithHeader(std::span<const uint8> src, std::vector<uint8>& outPacked, uint32 rawThreshold)
 	{
 		outPacked.clear();
 
@@ -86,17 +87,17 @@ namespace Engine
 			header.CompressedSize = static_cast<uint32>(src.size());
 
 			outPacked.resize(sizeof(LZ4BlockHeader) + src.size());
-			memcpy(outPacked.data(), &header, sizeof(LZ4BlockHeader));
+			std::memcpy(outPacked.data(), &header, sizeof(LZ4BlockHeader));
 
 			if (!src.empty())
 			{
-				memcpy(outPacked.data() + sizeof(LZ4BlockHeader), src.data(), src.size());
+				std::memcpy(outPacked.data() + sizeof(LZ4BlockHeader), src.data(), src.size());
 			}
 			return true;
 		}
 
 		// 그 외에는 LZ4 압축
-		vector<uint8> compressed;
+		std::vector<uint8> compressed;
 		if (!Compress(src, compressed))
 		{
 			return false;
@@ -106,17 +107,17 @@ namespace Engine
 		header.CompressedSize = static_cast<uint32>(compressed.size());
 
 		outPacked.resize(sizeof(LZ4BlockHeader) + compressed.size());
-		memcpy(outPacked.data(), &header, sizeof(LZ4BlockHeader));
+		std::memcpy(outPacked.data(), &header, sizeof(LZ4BlockHeader));
 
 		if (!compressed.empty())
 		{
-			memcpy(outPacked.data() + sizeof(LZ4BlockHeader), compressed.data(), compressed.size());
+			std::memcpy(outPacked.data() + sizeof(LZ4BlockHeader), compressed.data(), compressed.size());
 		}
 
 		return true;
 	}
 
-	bool LZ4Compressor::DecompressWithHeader(std::span<const uint8> packed, vector<uint8>& outDecompressed)
+	bool LZ4Compressor::DecompressWithHeader(std::span<const uint8> packed, std::vector<uint8>& outDecompressed)
 	{
 		outDecompressed.clear();
 
@@ -126,10 +127,10 @@ namespace Engine
 		}
 
 		LZ4BlockHeader header{};
-		memcpy(&header, packed.data(), sizeof(LZ4BlockHeader));
+		std::memcpy(&header, packed.data(), sizeof(LZ4BlockHeader));
 
-		const size_t payloadOffset = sizeof(LZ4BlockHeader);
-		const size_t payloadSize = packed.size() - payloadOffset;
+		const std::size_t payloadOffset = sizeof(LZ4BlockHeader);
+		const std::size_t payloadSize = packed.size() - payloadOffset;
 
 		if (payloadSize != header.CompressedSize)
 		{
@@ -150,7 +151,7 @@ namespace Engine
 			outDecompressed.resize(payloadSize);
 			if (!payload.empty())
 			{
-				memcpy(outDecompressed.data(), payload.data(), payload.size());
+				std::memcpy(outDecompressed.data(), payload.data(), payload.size());
 			}
 			return true;
 		}

@@ -10,6 +10,8 @@
 // C++ EMaterialFeatureFlags와 shading_flags.hlsli의 같은 비트가 일치하는지 검사한다.
 int main()
 {
+	using namespace Engine;
+
 	std::ifstream file(BAM_SHADING_FLAGS_PATH);
 	if (!file)
 	{

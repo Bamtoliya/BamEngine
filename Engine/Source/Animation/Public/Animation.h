@@ -3,6 +3,8 @@
 #include "Base.h"
 #include "Resource.h"
 #include "Types.h"
+#include <glm/ext/matrix_transform.hpp>
+#include <vector>
 
 STRUCT()
 struct Keyframe

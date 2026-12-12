@@ -19,7 +19,7 @@ namespace Engine
         explicit SaveGameManager(std::filesystem::path saveDirectory);
         ~SaveGameManager() = default;
 
-        // 싱글턴 인스턴스 조회
+        // 프로젝트 전환 후 Get()을 다시 호출하면 이전 경로 재정의를 해제하고 새 기본 경로를 사용한다.
         static SaveGameManager& Get();
 
         // 저장 디렉터리 경로 설정 및 조회 (단위 테스트 및 프로젝트 경로 재정의 지원)
@@ -53,6 +53,7 @@ namespace Engine
         void RegisterMigration(uint32 fromVersion, uint32 toVersion, SaveMigrationFn fn);
         void ClearMigrations();
         [[nodiscard]] bool HasMigration(uint32 fromVersion, uint32 toVersion) const;
+        // 선택한 콜백을 복사해 실행한다. 등록 변경은 다음 호출부터 적용한다.
         [[nodiscard]] bool MigrateSaveData(SaveGameData& data,
             uint32 targetVersion = SaveGameData::CurrentSchemaVersion) const;
 

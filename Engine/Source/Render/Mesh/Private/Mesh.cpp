@@ -1,5 +1,6 @@
 ﻿#pragma once
 #include "Mesh.h"
+#include "Skeleton.h"
 #include "Renderer.h"
 #include "ResourceUpload.h"
 #include "ResourceManager.h"

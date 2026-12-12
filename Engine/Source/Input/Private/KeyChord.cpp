@@ -1,12 +1,12 @@
 ﻿#include "KeyChord.h"
 #include "InputManager.h"
 
-bool KeyChord::Evaluate(Engine::InputManager& input) const
+bool Engine::KeyChord::Evaluate(Engine::InputManager& input) const
 {
     return Evaluate(input, false);
 }
 
-bool KeyChord::Evaluate(Engine::InputManager& input, bool allowRepeat) const
+bool Engine::KeyChord::Evaluate(Engine::InputManager& input, bool allowRepeat) const
 {
     if (!IsValid())
         return false;
@@ -18,7 +18,7 @@ bool KeyChord::Evaluate(Engine::InputManager& input, bool allowRepeat) const
     return input.IsKeyButtonDown(Key) || (allowRepeat && input.IsKeyButtonRepeated(Key));
 }
 
-std::string KeyChord::ToString() const
+std::string Engine::KeyChord::ToString() const
 {
     if (!IsValid())
         return "None";
@@ -32,7 +32,7 @@ std::string KeyChord::ToString() const
     return result;
 }
 
-KeyChord KeyChord::FromString(const std::string& str)
+Engine::KeyChord Engine::KeyChord::FromString(const std::string& str)
 {
     if (str.empty() || str == "None")
         return KeyChord();
