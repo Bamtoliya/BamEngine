@@ -54,14 +54,15 @@ float3 ComputeFoliageWindOffset(float3 localPosition, float3 worldPosition, Inst
 		const float along = dot(worldPosition.xz, wind.xy);
 		const float across = dot(worldPosition.xz, float2(-wind.y, wind.x));
 		const float flow = along - t * wind.z;
-		const float primary = flow * 0.85f + across * 0.23f;
-		const float secondary = flow * 1.73f - across * 0.56f;
+		// 잔디는 약 20m 파장의 공통 물결로 함께 눕고, 3m 안팎의 보조 물결이 떨림을 더한다. 짧은 주 파장은 1m 간격 카드가 제각각 흔들려 지글거렸다.
+		const float primary = grass ? flow * 0.32f + across * 0.09f : flow * 0.85f + across * 0.23f;
+		const float secondary = grass ? flow * 1.9f - across * 0.7f : flow * 1.73f - across * 0.56f;
 		const float gustGain = 1.0f + gust.y * (0.5f + 0.5f * sin(t * gust.x * 6.2831853f - along * 0.1f));
 		const float3 direction = float3(wind.x, 0.0f, wind.y);
 
 		if (grass)
 		{
-			const float wave = 0.55f + 0.30f * sin(primary) + 0.15f * gust.z * sin(secondary);
+			const float wave = 0.55f + 0.38f * sin(primary) + 0.07f * gust.z * sin(secondary);
 			offset = (direction - float3(0.0f, 0.12f * weight, 0.0f)) * (wind.w * gustGain * wave * weight);
 		}
 		else

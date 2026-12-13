@@ -1,6 +1,7 @@
 #include "ResourceManager.h"
 #include "Functions.h"
 #include "Resources.h"
+#include "FoliageTypeAsset.h"
 #include "PhysicsMaterial.h"
 #include <algorithm>
 #include <cwctype>
@@ -39,6 +40,7 @@ void Engine::ResourceManager::RegisterExplicitLoader()
 	registerSimpleLoader.operator()<ActionTimelineAsset, ActionTimelineCreateDesc>({ L".bamtimeline", L".actiontimeline" });
 	registerSimpleLoader.operator()<CompositeEffect, CompositeEffectCreateDesc>({ L".bamvfx", L".vfx" });
 	registerSimpleLoader.operator()<TerrainLayerAsset, TerrainLayerCreateDesc>({ L".bamterrainlayer" });
+	registerSimpleLoader.operator()<FoliageTypeAsset, FoliageTypeCreateDesc>({ L".bamfoliage" });
 	m_LoaderRegistry[L".bamphysmat"] = [this](wstring key, wstring path) -> Handle
 		{
 			PhysicsMaterialCreateDesc desc;

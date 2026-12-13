@@ -188,6 +188,8 @@ ContentBrowserGridItem::AssetVisualDesc ContentBrowserGridItem::DescribeAssetVis
 			{ ".actiontimeline",      ICON_FA_STOPWATCH,           ImVec4(0.92f, 0.72f, 0.15f, 0.38f), ImVec4(1.00f, 0.82f, 0.25f, 1.0f), "TIMELINE" },
 			// 지형 레이어 (TerrainLayerAsset)
 			{ ".bamterrainlayer.json", ICON_FA_LAYER_GROUP,        ImVec4(0.45f, 0.70f, 0.25f, 0.38f), ImVec4(0.55f, 0.80f, 0.35f, 1.0f), "LAYER" },
+			{ ".bamfoliage.json",      ICON_FA_LAYER_GROUP,        ImVec4(0.35f, 0.65f, 0.25f, 0.38f), ImVec4(0.42f, 0.82f, 0.36f, 1.0f), "FOLIAGE" },
+			{ ".bamfoliage",           ICON_FA_LAYER_GROUP,        ImVec4(0.35f, 0.65f, 0.25f, 0.38f), ImVec4(0.42f, 0.82f, 0.36f, 1.0f), "FOLIAGE" },
 			{ ".bamterrainlayer",      ICON_FA_LAYER_GROUP,        ImVec4(0.45f, 0.70f, 0.25f, 0.38f), ImVec4(0.55f, 0.80f, 0.35f, 1.0f), "LAYER" },
 			// 물리 재질 (PhysicsMaterial)
 			{ ".bamphysmat.json",    ICON_FA_WEIGHT_HANGING,      ImVec4(0.55f, 0.55f, 0.70f, 0.38f), ImVec4(0.70f, 0.70f, 0.90f, 1.0f), "PHYSMAT" },

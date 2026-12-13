@@ -10,15 +10,39 @@ struct FoliageCullConstants
     float4 Mode;
     uint4 IndexCountsAndLods;
     uint4 Control; // x: source count, y: initialize counters, z/w: picking base/count
+    float4 Density; // x: density falloff distance (0 disables), y: minimum kept fraction
 };
 ConstantBuffer<FoliageCullConstants> foliage : register(b0, space3);
 
-void EmitFoliage(uint lod, float fade, uint base)
+// Same rule as ThinFoliageByDistance in FoliageRenderData.h. Returns false when the instance is thinned out.
+bool ThinFoliage(float3 center, float distance, out float scale, out float fade)
+{
+    scale = 1.0f;
+    fade = 0.0f;
+    const float falloff = foliage.Density.x;
+    if (!(falloff > 0.0f) || !(distance > falloff))
+        return true;
+    const float keep = max(falloff / distance, foliage.Density.y);
+    uint h = asuint(center.x) * 0x9E3779B1u ^ asuint(center.z) * 0x85EBCA77u;
+    h ^= h >> 16u; h *= 0x7FEB352Du; h ^= h >> 15u; h *= 0x846CA68Bu; h ^= h >> 16u;
+    const float random = (float)(h >> 8u) * (1.0f / 16777216.0f);
+    if (random >= keep)
+        return false;
+    scale = 1.0f / sqrt(keep);
+    fade = saturate(5.0f * random / keep - 4.0f);
+    return true;
+}
+
+void EmitFoliage(uint lod, float fade, uint base, float scale)
 {
     InstanceRaw instance;
     [unroll]
     for (uint i = 0u; i < 6u; ++i)
         instance.v[i] = g_Candidates.Load4(base + i * 16u);
+    // The first three 16-byte columns are the local axes; scaling them grows the instance about its root.
+    [unroll]
+    for (uint axis = 0u; axis < 3u; ++axis)
+        instance.v[axis] = asuint(asfloat(instance.v[axis]) * scale);
     const float instanceIndex = asfloat(instance.v[4].x);
     const bool validPickingIndex = foliage.Control.z != 0u && instanceIndex >= 0.0f &&
         instanceIndex < (float)foliage.Control.w && floor(instanceIndex) == instanceIndex;
@@ -62,15 +86,18 @@ void main(uint3 id : SV_DispatchThreadID)
         return;
     if (foliage.RangePicking.x > 0.0f && distanceSq > foliage.RangePicking.x * foliage.RangePicking.x)
         return;
+    const float distance = sqrt(distanceSq);
+    float scale, thinFade;
+    if (!ThinFoliage(sphere.xyz, distance, scale, thinFade))
+        return;
     if (sphere.w >= 0.0f)
     {
         [unroll]
         for (uint plane = 0u; plane < 6u; ++plane)
-            if (dot(foliage.Planes[plane].xyz, sphere.xyz) + foliage.Planes[plane].w < -sphere.w)
+            if (dot(foliage.Planes[plane].xyz, sphere.xyz) + foliage.Planes[plane].w < -sphere.w * scale)
                 return;
     }
 
-    const float distance = sqrt(distanceSq);
     const float fadeInEnd = foliage.CameraPosition.w;
     if (fadeInEnd > 0.0f)
     {
@@ -78,12 +105,12 @@ void main(uint3 id : SV_DispatchThreadID)
         const float width = fadeInEnd - fadeInStart;
         if (width > 0.0f && distance < fadeInEnd)
         {
-            EmitFoliage(0u, (distance - fadeInStart) / width - 1.0f, base);
+            EmitFoliage(0u, (distance - fadeInStart) / width - 1.0f, base, scale);
             return;
         }
         if (width == 0.0f && distance == fadeInStart)
         {
-            EmitFoliage(0u, -1.0f, base);
+            EmitFoliage(0u, -1.0f, base, scale);
             return;
         }
     }
@@ -96,11 +123,11 @@ void main(uint3 id : SV_DispatchThreadID)
         if (distance >= end) continue;
 
         const float fraction = (distance - start) / (end - start);
-        EmitFoliage(lod, fraction, base);
-        EmitFoliage(lod + 1u, fraction - 1.0f, base);
+        EmitFoliage(lod, fraction, base, scale);
+        EmitFoliage(lod + 1u, fraction - 1.0f, base, scale);
         return;
     }
     const float width = foliage.RangePicking.x - foliage.RangePicking.y;
     const float fade = width > 0.0f ? saturate((distance - foliage.RangePicking.y) / width) : 0.0f;
-    EmitFoliage(lod, fade, base);
+    EmitFoliage(lod, max(fade, thinFade), base, scale);
 }

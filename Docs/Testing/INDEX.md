@@ -7,3 +7,4 @@
 - [EnvironmentQualityHandoff.md](EnvironmentQualityHandoff.md)
 - [RenderingBaselineScenes.md](RenderingBaselineScenes.md)
 - [RenderingQualityScorecard.md](RenderingQualityScorecard.md)
+- [WorldEditorVerification.md](WorldEditorVerification.md)

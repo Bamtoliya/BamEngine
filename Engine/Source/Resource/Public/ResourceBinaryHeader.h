@@ -30,7 +30,8 @@ enum class EResourceType : uint32
 	ParticleEffect,
 	CompositeEffect,
 	TerrainLayer,
-	PhysicsMaterial, // 저장값은 정수이므로 새 값은 끝에만 추가한다
+	PhysicsMaterial,
+	FoliageType, // 저장값은 정수이므로 새 값은 끝에만 추가한다
 };
 
 inline constexpr const char* GetResourceBinaryExtension(EResourceType type) noexcept

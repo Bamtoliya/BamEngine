@@ -263,7 +263,7 @@ namespace Editor
         {
             const auto extension = Engine::ToLowerStr(Engine::Unicode::WideToUtf8(path.extension().wstring()));
             return extension == ".bammatinst" || extension == ".bammat" || extension == ".bammodel" ||
-                extension == ".bamsprite" || extension == ".bamterrainlayer" ||
+                extension == ".bamsprite" || extension == ".bamterrainlayer" || extension == ".bamfoliage" ||
                 extension == ".bameffect" || extension == ".effect" || extension == ".bamvfx" || extension == ".vfx" ||
                 extension == ".bamspriteanim" ||
                 extension == ".spriteanim" || extension == ".bamtimeline" || extension == ".beve";
@@ -1363,7 +1363,7 @@ namespace Editor
         if (match.empty() && !target.has_extension())
         {
             for (const auto* extension : { L".bammat.json", L".bammatinst.json", L".bammesh.json",
-                L".bammodel.json", L".bamsprite.json", L".json" })
+                L".bammodel.json", L".bamsprite.json", L".bamfoliage.json", L".json" })
             {
                 auto candidate = target;
                 candidate += extension;
@@ -1380,7 +1380,7 @@ namespace Editor
         {
             const auto extension = target.extension().wstring();
             if (extension == L".bammat" || extension == L".bammatinst" ||
-                extension == L".bammesh" || extension == L".bammodel")
+                extension == L".bammesh" || extension == L".bammodel" || extension == L".bamfoliage")
             {
                 auto candidate = target;
                 candidate += L".json";

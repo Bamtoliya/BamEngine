@@ -358,14 +358,16 @@ EResult GpuDrivenGeometry::CullFoliage(const FoliageDrawBatch& batch, const Frus
 		vec4 mode;
 		glm::uvec4 indexCountsAndLods;
 		glm::uvec4 control;
+		vec4 density;
 	};
-	static_assert(sizeof(Constants) == 240 && offsetof(Constants, camera) == 96 && offsetof(Constants, control) == 224);
+	static_assert(sizeof(Constants) == 256 && offsetof(Constants, camera) == 96 && offsetof(Constants, control) == 224);
 	Constants constants{};
 	for (uint32 i = 0; i < 6; ++i)
 		constants.planes[i] = vec4(frustum.Planes[i].Normal, frustum.Planes[i].Distance);
 	constants.camera = vec4(eye, source->billboardFadeInEnd);
 	constants.transition = source->transition;
 	constants.rangePicking = vec4(source->range, static_cast<f32>(batch.pickingId), source->minDistance);
+	constants.density = vec4(source->densityFalloffDistance, FoliageMinDensityFraction, 0.0f, 0.0f);
 
 	const uint32 count = static_cast<uint32>(source->instances.size());
 	result = {};

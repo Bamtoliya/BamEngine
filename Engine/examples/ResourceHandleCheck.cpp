@@ -1,9 +1,11 @@
-#include "ResourceManager.h"
+﻿#include "ResourceManager.h"
 #include "RuntimePathScope.h"
 #include "Mesh.h"
 #include "Model.h"
 #include "TerrainUtility.h"
 #include "TerrainComponent.h"
+#include "FoliageTypeAsset.h"
+#include "Vertex.h"
 #include "FoliageRenderData.h"
 #include "TransformComponent.h"
 #include "Texture.h"
@@ -2251,6 +2253,9 @@ static bool CheckFoliageModelParts()
     if (model->SetMaterial(0u, material1) != EResult::Success || modelHash() == originalHash ||
         model->SetMaterial(0u, material0) != EResult::Success)
         return fail("model material replacement", __LINE__);
+    const uint64 restoredHash = modelHash();
+    const uint64 instanceHash = modelHash();
+    hashTerrain.FoliageLayers[0].MaterialHandle.Reset();
     const uint64 placementHash = TerrainUtility::ComputeFoliageConfigHash(hashTerrain);
     const uint64 meshHash = modelHash();
     trunk->IncreaseVersion();
@@ -2262,6 +2267,12 @@ static bool CheckFoliageModelParts()
         return fail("billboard material creation", __LINE__);
     billboardMaterial->SetBlendMode(EBlendMode::Masked);
     hashTerrain.FoliageLayers[0].BillboardMaterialHandle = billboardMaterial;
+    const uint64 billboardPlacementHash = TerrainUtility::ComputeFoliageConfigHash(hashTerrain);
+    const uint64 billboardDrawHash = modelHash();
+    billboardMaterial->SetBlendMode(EBlendMode::Opaque);
+    if (TerrainUtility::ComputeFoliageConfigHash(hashTerrain) != billboardPlacementHash || modelHash() == billboardDrawHash)
+        return fail("billboard blend and placement hash", __LINE__);
+    billboardMaterial->SetBlendMode(EBlendMode::Masked);
     if (TerrainUtility::ComputeFoliageModelStateHash(hashTerrain, trunk) ==
         TerrainUtility::ComputeFoliageModelStateHash(hashTerrain, lod))
         return fail("billboard mesh hash", __LINE__);
@@ -2285,6 +2296,124 @@ static bool CheckFoliageModelParts()
         !targets[0].source->individualPicking || !targets[1].source->individualPicking || !targets[2].source->individualPicking ||
         !targets[0].source->mirrored || targets[0].modelLocalTransform != parts[0].ModelLocalTransform)
         return fail("base draw sources", __LINE__);
+    TerrainFoliageLayer typedLayer;
+    typedLayer.UseFoliageType = true;
+    typedLayer.TypeHandle = manager.AddResource<FoliageTypeAsset>(L"FoliageModel.Type", FoliageTypeAsset::CreateEmpty());
+    FoliageTypeSettings typeSettings;
+    typeSettings.ModelHandle = model;
+    typeSettings.BillboardMaterialHandle = billboardMaterial;
+    typeSettings.Lod1Distance = layer.Lod1Distance;
+    typeSettings.BillboardDistance = layer.BillboardDistance;
+    typeSettings.LodCrossFadeDistance = layer.LodCrossFadeDistance;
+    typeSettings.CullDistance = layer.CullDistance;
+    typeSettings.FadeDistance = layer.FadeDistance;
+    std::vector<FoliagePartInstanceTarget> typedTargets;
+    f32 typedRadius = 0.f;
+    if (!typedLayer.TypeHandle || !typedLayer.TypeHandle->SetSettings(typeSettings) ||
+        TerrainUtility::BuildFoliageModelDrawSources(*model, typedLayer, trunk, mirroredWorld, 3u,
+            typedTargets, typedRadius) != EResult::Success || typedTargets.size() != targets.size() ||
+        typedRadius != drawRadius)
+        return fail("typed foliage draw sources", __LINE__);
+    for (std::size_t i = 0; i < targets.size(); ++i)
+    {
+        const auto& expected = *targets[i].source;
+        const auto& actual = *typedTargets[i].source;
+        if (typedTargets[i].modelLocalTransform != targets[i].modelLocalTransform ||
+            actual.lodCount != expected.lodCount || actual.meshes != expected.meshes ||
+            actual.materials != expected.materials || actual.range != expected.range ||
+            actual.transition != expected.transition)
+            return fail("typed and inline draw equivalence", __LINE__);
+    }
+    TerrainFoliageVariant variant;
+    variant.ModelRoot = L"Leaves";
+    {
+        vec3 positions[] = { {-12.f, 0.f, 0.f}, {12.f, 0.f, 0.f}, {0.f, 3.f, 0.f} };
+        VertexMaterial vertices[3]{};
+        vertices[0].texCoord = vec2(0.f, 0.73f);
+        vertices[1].texCoord = vec2(1.f, 0.73f);
+        vertices[2].texCoord = vec2(0.5f, 1.f);
+        MeshCreateDesc cardDesc;
+        cardDesc.Key = L"FoliageModel.Card";
+        cardDesc.Path = cardDesc.Key;
+        cardDesc.Streams[static_cast<uint32>(EMeshStream::Position)] = { positions, 3u, sizeof(vec3) };
+        cardDesc.Streams[static_cast<uint32>(EMeshStream::Material)] = { vertices, 3u, sizeof(VertexMaterial) };
+        const auto card = manager.AddResource<Mesh>(cardDesc.Key, Mesh::Create(&cardDesc));
+        ModelCreateDesc grass = desc;
+        grass.Key = L"FoliageModel.Authored";
+        grass.Path = grass.Key;
+        grass.Meshes = { trunk, card };
+        grass.Materials = { material0, billboardMaterial };
+        grass.MeshMaterialIndices = { 0u, 1u };
+        grass.MeshLODs[0].LOD2Mesh = card;
+        ModelNode cardNode = root;
+        cardNode.Name = L"OriginalCard";
+        cardNode.MeshIndices = { 1u };
+        grass.Nodes = { root, cardNode };
+        const auto asset = manager.AddResource<Model>(grass.Key, Model::Create(&grass));
+        if (!card || !asset) return fail("authored LOD2 fixtures", __LINE__);
+        TerrainFoliageVariant original;
+        original.ModelRoot = root.Name;
+        original.UseAuthoredLod2 = true;
+        std::vector<FoliagePartInstanceTarget> draws;
+        f32 cardRadius = 0.f;
+        if (TerrainUtility::BuildFoliageModelDrawSources(*asset, layer, {}, mirroredWorld, 3u,
+                draws, cardRadius, &original) != EResult::Success || draws.size() != 1u ||
+            draws[0].modelLocalTransform != parts[0].ModelLocalTransform || cardRadius < 12.f)
+            return fail("authored LOD2 draws and radius", __LINE__);
+        const auto& src = *draws[0].source;
+        std::array<FoliageLodChoice, 2> selected{};
+        if (!src.authoredLod2 || src.lodCount != 3u || src.meshOwners[2] != card ||
+            src.materialOwners[2].GetRawHandle() != billboardMaterial.GetRawHandle() || src.mode[2] == -4.f ||
+            SelectFoliageLods(src, 84.f, false, selected) != 2u || selected[0].lod != 1u || selected[1].lod != 2u ||
+            !nearlyEqual(selected[0].fade, 0.5f) || !nearlyEqual(selected[1].fade, -0.5f) ||
+            SelectFoliageLods(src, 90.f, false, selected) != 1u || selected[0].lod != 2u ||
+            SelectFoliageLods(src, 90.f, true, selected, true) != 1u || selected[0].lod != 1u)
+            return fail("authored LOD2 selection and fades", __LINE__);
+        FoliageGpuInstance placementInstance{};
+        placementInstance.instance.worldMatrix = mirroredWorld;
+        placementInstance.instance.pickingData = vec4(1.f, 1.f, 0.f, 0.f);
+        placementInstance.centerRadius = vec4(0.f, 0.f, 0.f, cardRadius);
+        if (!AppendFoliagePartInstances(draws, placementInstance)) return fail("authored LOD2 instances", __LINE__);
+        FoliageDrawBatch cardBatch{ draws[0].source, { 1u, 2u, 0u }, 9u, false, 10u, 3u };
+        const vec3 farEye(90.f, 0.f, 0.f);
+        std::vector<StaticDrawCommand> cardCommands;
+        AppendFoliageCpuDraws(cardBatch, &farEye, false, cardCommands);
+        if (cardCommands.size() != 1u || cardCommands[0].mesh != card.Get() ||
+            cardCommands[0].material != billboardMaterial.Get() || cardCommands[0].pickingId != 11u ||
+            cardCommands[0].worldMatrix != mirroredWorld * draws[0].modelLocalTransform)
+            return fail("authored LOD2 CPU draw and picking", __LINE__);
+        const auto saved = draws[0].source;
+        const f32 previousRadius = cardRadius;
+        grass.Key = L"FoliageModel.Ambiguous";
+        grass.Path = grass.Key;
+        grass.Nodes.push_back(cardNode);
+        const auto ambiguous = manager.AddResource<Model>(grass.Key, Model::Create(&grass));
+        if (!ambiguous || TerrainUtility::BuildFoliageModelDrawSources(*ambiguous, layer, {}, mirroredWorld,
+                3u, draws, cardRadius, &original) != EResult::InvalidArgument ||
+            draws.size() != 1u || draws[0].source != saved || cardRadius != previousRadius)
+            return fail("ambiguous LOD2 rejection", __LINE__);
+    }
+    std::vector<FoliagePartInstanceTarget> variantTargets;
+    f32 variantRadius = 0.f;
+    if (TerrainUtility::BuildFoliageModelDrawSources(*model, layer, trunk, mirroredWorld, 3u,
+            variantTargets, variantRadius, &variant) != EResult::Success ||
+        variantTargets.size() != 1u || variantTargets[0].source->meshOwners[0] != leaves ||
+        variantTargets[0].modelLocalTransform != parts[1].ModelLocalTransform)
+        return fail("variant by name", __LINE__);
+    variant.ModelRoot = L"Missing";
+    if (TerrainUtility::BuildFoliageModelDrawSources(*model, layer, trunk, mirroredWorld, 3u,
+            variantTargets, variantRadius, &variant) != EResult::InvalidArgument ||
+        variantTargets.size() != 1u || variantTargets[0].source->meshOwners[0] != leaves)
+        return fail("missing variant rejection", __LINE__);
+    variant.ModelRoot = child.SourceNodeKey;
+    variant.BillboardMaterialHandle = billboardMaterial;
+    if (TerrainUtility::BuildFoliageModelDrawSources(*model, layer, trunk, mirroredWorld, 3u,
+            variantTargets, variantRadius, &variant) != EResult::Success ||
+        variantTargets.size() != 2u ||
+        variantTargets[1].source->materialOwners[0].GetRawHandle() != billboardMaterial.GetRawHandle() ||
+        variantTargets[1].source->mode[0] != -4.f)
+        return fail("variant by source key", __LINE__);
+
     std::array<FoliageLodChoice, 2> partChoice{}, billboardChoice{};
     if (SelectFoliageLods(*targets[0].source, 84.f, false, partChoice) != 1u ||
         SelectFoliageLods(*targets[2].source, 84.f, false, billboardChoice) != 1u ||
@@ -2303,10 +2432,12 @@ static bool CheckFoliageModelParts()
         targets[0].source->motionIdBase == targets[1].source->motionIdBase ||
         targets[1].source->motionIdBase == targets[2].source->motionIdBase)
         return fail("part instances and motion IDs", __LINE__);
+    const f32 stillRadius = drawRadius;
     layer.EnableTreeWind = true;
     layer.UseSphericalCanopyNormals = true;
     if (TerrainUtility::BuildFoliageModelDrawSources(*model, layer, trunk, mirroredWorld, 3u, targets, drawRadius) != EResult::Success ||
-        drawRadius != -1.f || !targets[0].source->treeSpace || !targets[1].source->treeSpace ||
+        !std::isfinite(stillRadius) || stillRadius <= 0.f || drawRadius != stillRadius || targets.size() != 3u ||
+        !targets[0].source->treeSpace || !targets[1].source->treeSpace ||
         targets[2].source->treeSpace || targets[0].source->mode[0] != -11.f ||
         targets[0].source->treeSpace->shape != targets[1].source->treeSpace->shape ||
         targets[1].source->treeSpace->partToModel != parts[1].ModelLocalTransform)
@@ -2316,7 +2447,7 @@ static bool CheckFoliageModelParts()
         !nearlyEqual(normalCheck[0][1], 0.f) || !nearlyEqual(normalCheck[1][2], 0.f))
         return fail("tree normal transform", __LINE__);
     FoliageGpuInstance treeInstance = instance;
-    treeInstance.centerRadius = vec4(12.f, 4.f, -3.f, -1.f);
+    treeInstance.centerRadius = vec4(12.f, 4.f, -3.f, drawRadius + 8.f);
     if (!AppendFoliagePartInstances(targets, treeInstance))
         return fail("tree instances", __LINE__);
     std::vector<StaticDrawCommand> treeCommands;
@@ -2326,7 +2457,8 @@ static bool CheckFoliageModelParts()
         treeBatch.source = targets[part].source;
         AppendFoliageCpuDraws(treeBatch, nullptr, false, treeCommands);
     }
-    if (treeCommands.size() != 2u || treeCommands[0].foliageData != -11.f ||
+    if (treeCommands.size() != 2u || !treeCommands[0].worldBounds || !treeCommands[1].worldBounds ||
+        treeCommands[0].foliageData != -11.f ||
         treeCommands[0].customData != vec4(12.f, 4.f, -3.f, 0.f) ||
         treeCommands[0].customData != treeCommands[1].customData)
         return fail("tree CPU commands", __LINE__);
@@ -2379,6 +2511,7 @@ static bool CheckFoliageModelParts()
     if (TerrainUtility::BuildFoliageModelDrawSources(*model, layer, trunk, mirroredWorld, 3u, targets, drawRadius) != EResult::Success ||
         drawRadius != -1.f)
         return fail("WPO draw radius", __LINE__);
+    instance.centerRadius.w = drawRadius;
     if (!AppendFoliagePartInstances(targets, instance))
         return fail("WPO instances", __LINE__);
     FoliageDrawBatch batch;
@@ -2388,7 +2521,8 @@ static bool CheckFoliageModelParts()
     std::vector<StaticDrawCommand> commands;
     const vec3 eye(84.f, 0.f, 0.f);
     AppendFoliageCpuDraws(batch, &eye, false, commands);
-    if (commands.size() != 1u || commands[0].objectId.subId != batch.source->motionIdBase + 2u * FoliageMotionLodSlots + 1u)
+    if (commands.size() != 1u || commands[0].worldBounds ||
+        commands[0].objectId.subId != batch.source->motionIdBase + 2u * FoliageMotionLodSlots + 1u)
         return fail("WPO CPU commands", __LINE__);
     std::vector<StaticDrawCommand> depthCommands;
     const vec3 depthEye(90.f, 0.f, 0.f);
@@ -2445,26 +2579,53 @@ static bool CheckFoliageModelParts()
     if (!invalidPlacement ||
         TerrainUtility::PrepareFoliageModelParts(*invalidPlacement, materialOverride, parts, bounds, radius, hasWpo) != EResult::InvalidArgument || !unchanged())
         return fail("invalid placement rejection", __LINE__);
-    const auto instanceMaterial = manager.AddResource<MaterialInstance>(L"FoliageModel.Instance", MaterialInstance::CreateEmpty());
+
+    // MaterialInstance base material residency check
+    const auto instanceMaterial =
+        manager.AddResource<MaterialInstance>(
+            L"FoliageModel.Instance",
+            MaterialInstance::CreateEmpty());
+
     if (!instanceMaterial)
         return fail("material instance fixture", __LINE__);
+
     instanceMaterial->SetBaseMaterial(materialOverride);
     hashTerrain.FoliageLayers[0].MaterialHandle = instanceMaterial;
+
     const uint64 residentMaterialHash = modelHash();
+
     materialOverride->MarkPending();
-    if (modelHash() == residentMaterialHash ||
-        TerrainUtility::PrepareFoliageModelParts(*model, materialOverride, parts, bounds, radius, hasWpo) != EResult::Fail || !unchanged())
+
+    if (modelHash() == residentMaterialHash)
+        return fail("pending base material hash", __LINE__);
+
+    if (TerrainUtility::PrepareFoliageModelParts(
+        *model, materialOverride,
+        parts, bounds, radius, hasWpo) != EResult::Fail ||
+        !unchanged())
         return fail("pending base material rejection", __LINE__);
+
     hashTerrain.FoliageLayers[0].MaterialHandle.Reset();
 
+    // Mesh residency check
     const uint64 residentMeshHash = modelHash();
+
     leaves->MarkPending();
-    if (modelHash() == residentMeshHash ||
-        TerrainUtility::PrepareFoliageModelParts(*model, {}, parts, bounds, radius, hasWpo) != EResult::Fail || !unchanged())
+
+    if (modelHash() == residentMeshHash)
+        return fail("pending mesh hash", __LINE__);
+
+    if (TerrainUtility::PrepareFoliageModelParts(
+        *model, {},
+        parts, bounds, radius, hasWpo) != EResult::Fail ||
+        !unchanged())
         return fail("pending mesh rejection", __LINE__);
 
+    // Model residency check
     const uint64 residentModelHash = modelHash();
+
     model->MarkPending();
+
     if (modelHash() == residentModelHash)
         return fail("pending model hash", __LINE__);
 
@@ -2540,6 +2701,35 @@ static bool CheckModelRenderParts()
     std::vector<ModelRenderPart> legacyParts;
     if (!legacy || legacy->BuildRenderParts(legacyParts) != EResult::Success ||
         legacyParts.size() != 3 || legacyParts[0].MaterialHandle || legacyParts[1].MaterialHandle)
+        return false;
+
+    ModelCreateDesc authoredLods = desc;
+    authoredLods.Key = L"RenderParts.AuthoredLODs";
+    authoredLods.Path = authoredLods.Key;
+    authoredLods.Meshes = { mesh0, mesh1, lod1, lod2 };
+    authoredLods.MeshMaterialIndices = { 1, 0, 1, 0 };
+    ModelNode lodNode;
+    lodNode.Name = L"AuthoredLODNodes";
+    lodNode.LocalTransform = root.LocalTransform;
+    lodNode.MeshIndices = { 2, 3 };
+    authoredLods.Nodes.push_back(lodNode);
+    ModelNode lodReuse = child;
+    lodReuse.Name = L"ReusedLODMesh";
+    lodReuse.LocalTransform[3][0] = 7.f;
+    lodReuse.MeshIndices = { 2 };
+    authoredLods.Nodes.push_back(lodReuse);
+    const auto authoredModel = manager.AddResource<Model>(authoredLods.Key, Model::Create(&authoredLods));
+    std::vector<ModelRenderPart> authoredParts;
+    if (!authoredModel || authoredModel->BuildRenderParts(authoredParts) != EResult::Success || authoredParts.size() != 4 ||
+        authoredParts[0].MeshHandle != mesh0 || authoredParts[0].LOD1Mesh != lod1 || authoredParts[0].LOD2Mesh != lod2 ||
+        authoredParts[0].LOD2MaterialHandle.GetRawHandle() != material0.GetRawHandle() ||
+        authoredParts[1].MeshHandle != mesh1 || authoredParts[2].MeshHandle != mesh0 ||
+        authoredParts[3].MeshHandle != lod1 || authoredParts[3].NodeIndex != 3 ||
+        authoredParts[3].ModelLocalTransform != root.LocalTransform * lodReuse.LocalTransform)
+        return false;
+    if (authoredModel->BuildRenderParts(authoredParts, lodNode.Name) != EResult::InvalidArgument || authoredParts.size() != 4 ||
+        authoredModel->BuildRenderParts(authoredParts, lodReuse.Name) != EResult::Success ||
+        authoredParts.size() != 1 || authoredParts[0].NodeIndex != 3)
         return false;
 
     desc.Key = L"RenderParts.Skinned";

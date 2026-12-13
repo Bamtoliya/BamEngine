@@ -87,6 +87,7 @@ L0~L7에서 지형 기능은 늘었지만 "랜드스케이프 = 타일 집합"�
 ### 4.4 공유 설정 전파
 
 - 랜드스케이프 설정의 해시가 바뀐 프레임에만 자식 타일에 값을 쓴다. `TerrainSystem`이 제출하기 전에 실행한다.
+  - 현행(2026-12-13): `SyncLandscapeTiles`는 `TerrainSystem::OnLateUpdate`에서 매 프레임 실행하고, 기존 씬 변환·엔티티 생성·Terrain Editor 편집 직후에도 직접 호출한다. 스칼라 설정은 매번 쓰고 `Layers`·`FoliageLayers`는 값이 다를 때만 복사한다. 식생 무효화는 배치·드로우 해시가 판단한다. [식생 갱신 경계](LandscapeFoliageRestructurePlan.md#3단계-갱신-경계-2026-12-13)
 - 해상도가 바뀌면 기존 리샘플 경로(`TryResampleTerrainSplatData` 등)를 타일마다 적용하고 `IsDataDirty`를 표시한다.
 - 전파는 Undo 기록 대상이 아니다. 기록 대상은 랜드스케이프 설정 변경 자체이며, Undo 스냅샷은 랜드스케이프와 자식 타일을 함께 캡처한다.
 

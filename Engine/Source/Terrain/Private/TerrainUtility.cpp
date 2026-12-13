@@ -1,6 +1,7 @@
 ﻿#include "TerrainUtility.h"
 #include "Vertex.h"
 #include "TerrainComponent.h"
+#include "FoliageAppearance.h"
 #include "FoliageRenderData.h"
 #include "Model.h"
 #include "MaterialInterface.h"
@@ -22,6 +23,10 @@
 #include <cmath>
 #include <cstring>
 #include <limits>
+#include <map>
+#include <functional>
+#include <tuple>
+#include <type_traits>
 #include <optional>
 #include <cwctype>
 #include <vector>
@@ -289,7 +294,7 @@ namespace
 		return glm::mix(a, b, uz); // 0..1
 	}
 
-	float ComputeVertexSlopeDeg(const Engine::TerrainComponent& terrain, uint32 x, uint32 z, uint32 axisCount)
+	Engine::vec2 ComputeVertexGradient(const Engine::TerrainComponent& terrain, uint32 x, uint32 z, uint32 axisCount)
 	{
 		const uint32 last = terrain.Resolution;
 		const uint32 xL = x > 0 ? x - 1 : 0;
@@ -306,8 +311,7 @@ namespace
 		const float dz = static_cast<float>((std::max)(1u, zU - zD)) * stepZ;
 		const float sx = (hR - hL) / dx;
 		const float sz = (hU - hD) / dz;
-		const float ny = 1.0f / std::sqrt(1.0f + sx * sx + sz * sz);
-		return glm::degrees(std::acos(std::clamp(ny, 0.0f, 1.0f)));
+		return { sx, sz };
 	}
 } // namespace
 
@@ -1005,7 +1009,6 @@ void TerrainUtility::SyncLandscapeTiles(entt::registry& registry)
 			if (!tile) continue;
 
 			// 같은 값을 다시 써도 TerrainSystem은 Built* 값과 비교해 바뀐 경우에만 다시 만든다.
-			// shortcut: Layers·FoliageLayers를 매 프레임 복사한다. 타일 수가 많아 프로파일에 보이면 설정 해시가 바뀔 때만 쓰도록 바꾼다.
 			tile->Width = landscape.TileWidth;
 			tile->Length = landscape.TileLength;
 			tile->MaxHeight = landscape.MaxHeight;
@@ -1020,7 +1023,8 @@ void TerrainUtility::SyncLandscapeTiles(entt::registry& registry)
 			tile->TileStreamingDistance = landscape.TileStreamingDistance;
 			tile->ProxyLodDistance = landscape.ProxyLodDistance;
 			tile->TerrainMaterial = landscape.TerrainMaterial;
-			tile->Layers = landscape.Layers;
+			// 벡터는 다를 때만 복사해 매 프레임 할당을 피한다. 배치·드로우 무효화는 TerrainSystem의 두 해시가 판단한다.
+			if (tile->Layers != landscape.Layers) tile->Layers = landscape.Layers;
 			tile->HeightBlendContrast = landscape.HeightBlendContrast;
 			tile->MacroTilingScale = landscape.MacroTilingScale;
 			tile->MacroBlendStartDistance = landscape.MacroBlendStartDistance;
@@ -1031,7 +1035,7 @@ void TerrainUtility::SyncLandscapeTiles(entt::registry& registry)
 			tile->CliffStartSlopeDeg = landscape.CliffStartSlopeDeg;
 			tile->CliffEndSlopeDeg = landscape.CliffEndSlopeDeg;
 			tile->WalkableMaxSlopeDeg = landscape.WalkableMaxSlopeDeg;
-			tile->FoliageLayers = landscape.FoliageLayers;
+			if (tile->FoliageLayers != landscape.FoliageLayers) tile->FoliageLayers = landscape.FoliageLayers;
 			tile->EnableGpuFoliage = landscape.EnableGpuFoliage;
 
 			// 타일 위치는 격자에서만 계산한다. 랜드스케이프를 옮기려면 부모 Transform을, 타일을 옮기려면 TileX·TileZ를 바꾼다.
@@ -3175,10 +3179,10 @@ bool TerrainUtility::ComputeFoliageModelBounds(std::span<const FoliagePartBounds
 }
 
 EResult TerrainUtility::PrepareFoliageModelParts(const Model& model, const ResourceHandle<MaterialInterface>& materialOverride,
-	std::vector<ModelRenderPart>& outParts, BoundingBox& outBounds, f32& outRadius, bool& outHasWpo)
+	std::vector<ModelRenderPart>& outParts, BoundingBox& outBounds, f32& outRadius, bool& outHasWpo, std::wstring_view root)
 {
 	std::vector<ModelRenderPart> parts;
-	const EResult result = model.BuildRenderParts(parts);
+	const EResult result = model.BuildRenderParts(parts, root);
 	if (!IsSuccess(result))
 		return result;
 	if (parts.empty())
@@ -3248,19 +3252,54 @@ EResult TerrainUtility::PrepareFoliageModelParts(const Model& model, const Resou
 	return EResult::Success;
 }
 
-EResult TerrainUtility::BuildFoliageModelDrawSources(const Model& model, const TerrainFoliageLayer& layer,
+EResult TerrainUtility::BuildFoliageModelDrawSources(const Model& model, const TerrainFoliageLayer& rule,
 	const ResourceHandle<Mesh>& billboardMesh, const mat4& world, uint32 instanceCount,
-	std::vector<FoliagePartInstanceTarget>& outTargets, f32& outRadius)
+	std::vector<FoliagePartInstanceTarget>& outTargets, f32& outRadius, const TerrainFoliageVariant* variant)
 {
+	const auto layer = GetFoliageAppearance(rule);
+	if (rule.UseFoliageType && layer.ModelHandle.Get() != &model) return EResult::InvalidArgument;
+	if (variant && variant->ModelRoot.empty())
+		return EResult::InvalidArgument;
+
 	std::vector<ModelRenderPart> parts;
 	BoundingBox bounds;
 	f32 radius = 0.0f;
 	bool hasWpo = false;
-	const EResult prepared = PrepareFoliageModelParts(model, layer.MaterialHandle, parts, bounds, radius, hasWpo);
-	if (IsFailure(prepared))
+	const EResult prepared = PrepareFoliageModelParts(model, layer.MaterialHandle, parts, bounds, radius, hasWpo,
+		variant ? std::wstring_view(variant->ModelRoot) : std::wstring_view{});
+	if (!IsSuccess(prepared))
 		return prepared;
 
-	hasWpo |= layer.EnableTreeWind;
+	const bool authoredLod2 = variant && variant->UseAuthoredLod2;
+	if (authoredLod2)
+	{
+		if (parts.size() != 1u)
+		{
+			ENGINE_LOG_WARN("An authored LOD2 card requires a single base mesh in the selected variant.");
+			return EResult::InvalidArgument;
+		}
+		const auto& part = parts.front();
+		const auto* card = part.LOD2Mesh.Get();
+		const auto* material = part.LOD2MaterialHandle.Get();
+		if (!card || !card->IsResident() || !material || !material->IsResident() ||
+			card->GetVertexCount() == 0u || card->IsSkinned() || card->GetStreamCount(EMeshStream::SkinData) != 0u ||
+			card->GetStreamCount(EMeshStream::Material) != card->GetVertexCount() ||
+			card->GetStreamStride(EMeshStream::Material) != sizeof(VertexMaterial) ||
+			material->GetDomain() != EMaterialDomain::Surface || material->GetBlendMode() != EBlendMode::Masked)
+		{
+			ENGINE_LOG_WARN("Authored LOD2 requires a linked static mesh with a unique matching masked material.");
+			return EResult::InvalidArgument;
+		}
+		const FoliagePartBounds cardBounds{ BoundingBox(card->GetMin(), card->GetMax()), part.ModelLocalTransform };
+		BoundingBox cardBox;
+		f32 cardRadius = 0.f;
+		if (!ComputeFoliageModelBounds(std::span(&cardBounds, 1), cardBox, cardRadius))
+			return EResult::InvalidArgument;
+		radius = (std::max)(radius, cardRadius);
+		hasWpo |= !material->GetShaderGraphPath().empty();
+	}
+
+	// Built-in wind is bounded in world space by TerrainSystem. Only unknown displacement disables culling.
 	const uint32 treeModes = (layer.EnableTreeWind ? 1u : 0u) | (layer.UseSphericalCanopyNormals ? 2u : 0u);
 	vec4 modelShape(0.0f);
 	if (treeModes != 0u)
@@ -3305,7 +3344,8 @@ EResult TerrainUtility::BuildFoliageModelDrawSources(const Model& model, const T
 	const f32 fadeDistance = std::isfinite(layer.FadeDistance) ? (std::max)(0.0f, layer.FadeDistance) : 0.0f;
 	const f32 crossFade = std::isfinite(layer.LodCrossFadeDistance) ? (std::max)(0.0f, layer.LodCrossFadeDistance) : 0.0f;
 	const vec2 finalRange(maxDistance, maxDistance > 0.0f ? (std::max)(0.0f, maxDistance - fadeDistance) : 0.0f);
-	const bool useBillboard = layer.BillboardMaterialHandle.GetRawHandle().IsValid();
+	const auto& billboardMaterial = variant ? variant->BillboardMaterialHandle : layer.BillboardMaterialHandle;
+	const bool useBillboard = !authoredLod2 && billboardMaterial.GetRawHandle().IsValid();
 	const auto isDeferredSurface = [](const MaterialInterface& material)
 		{
 			return material.GetDomain() == EMaterialDomain::Surface &&
@@ -3315,9 +3355,21 @@ EResult TerrainUtility::BuildFoliageModelDrawSources(const Model& model, const T
 	f32 billboardStart = 0.0f;
 	f32 billboardEnd = 0.0f;
 	vec4 billboardShape(0.0f);
+	if (useBillboard || authoredLod2)
+	{
+		billboardStart = layer.BillboardDistance;
+		const f32 limit = maxDistance > 0.0f ? finalRange.y : (std::numeric_limits<f32>::max)();
+		if (!std::isfinite(billboardStart) || billboardStart <= 0.0f || billboardStart >= limit)
+		{
+			ENGINE_LOG_WARN("Foliage billboard distance must precede the final distance fade.");
+			return EResult::InvalidArgument;
+		}
+		billboardEnd = static_cast<f32>((std::min)(static_cast<double>(limit),
+			static_cast<double>(billboardStart) + static_cast<double>(crossFade)));
+	}
 	if (useBillboard)
 	{
-		MaterialInterface* material = layer.BillboardMaterialHandle.Get();
+		MaterialInterface* material = billboardMaterial.Get();
 		Mesh* quad = billboardMesh.Get();
 		if (!material || !material->IsResident() || !quad || !quad->IsResident() || quad->GetVertexCount() == 0u || quad->IsSkinned() ||
 			quad->GetStreamCount(EMeshStream::SkinData) != 0u)
@@ -3331,15 +3383,6 @@ EResult TerrainUtility::BuildFoliageModelDrawSources(const Model& model, const T
 			return EResult::NotImplemented;
 		}
 		hasWpo |= !material->GetShaderGraphPath().empty();
-		billboardStart = layer.BillboardDistance;
-		const f32 limit = maxDistance > 0.0f ? finalRange.y : (std::numeric_limits<f32>::max)();
-		if (!std::isfinite(billboardStart) || billboardStart <= 0.0f || billboardStart >= limit)
-		{
-			ENGINE_LOG_WARN("Foliage billboard distance must precede the final distance fade.");
-			return EResult::InvalidArgument;
-		}
-		billboardEnd = static_cast<f32>((std::min)(static_cast<double>(limit),
-			static_cast<double>(billboardStart) + static_cast<double>(crossFade)));
 
 		const double height = static_cast<double>(bounds.max.y) - bounds.min.y;
 		const double halfWidth = std::hypot((std::max)(std::abs(static_cast<double>(bounds.min.x)), std::abs(static_cast<double>(bounds.max.x))),
@@ -3419,7 +3462,8 @@ EResult TerrainUtility::BuildFoliageModelDrawSources(const Model& model, const T
 			source->shadowRange = finalRange;
 			source->modelOnlyRange = finalRange;
 		}
-		const f32 lodLimit = useBillboard ? billboardStart : (maxDistance > 0.0f ? finalRange.y : (std::numeric_limits<f32>::max)());
+		const f32 lodLimit = (useBillboard || authoredLod2) ? billboardStart :
+			(maxDistance > 0.0f ? finalRange.y : (std::numeric_limits<f32>::max)());
 		if (deferred && part.LOD1Mesh.GetRawHandle().IsValid() && std::isfinite(layer.Lod1Distance) &&
 			layer.Lod1Distance > 0.0f && layer.Lod1Distance < lodLimit)
 		{
@@ -3431,6 +3475,22 @@ EResult TerrainUtility::BuildFoliageModelDrawSources(const Model& model, const T
 			source->transition.x = layer.Lod1Distance;
 			source->transition.y = static_cast<f32>((std::min)(static_cast<double>(lodLimit),
 				static_cast<double>(layer.Lod1Distance) + static_cast<double>(crossFade)));
+		}
+		if (authoredLod2)
+		{
+			if (source->lodCount != 2u)
+			{
+				ENGINE_LOG_WARN("Authored LOD2 requires a deferred base mesh and an earlier LOD1 transition.");
+				return EResult::InvalidArgument;
+			}
+			source->meshOwners[2] = part.LOD2Mesh;
+			source->materialOwners[2] = part.LOD2MaterialHandle;
+			source->meshes[2] = part.LOD2Mesh.Get();
+			source->materials[2] = part.LOD2MaterialHandle.Get();
+			source->lodCount = 3u;
+			source->authoredLod2 = true;
+			source->transition.z = billboardStart;
+			source->transition.w = billboardEnd;
 		}
 		if (deferred && treeModes != 0u)
 		{
@@ -3478,9 +3538,9 @@ EResult TerrainUtility::BuildFoliageModelDrawSources(const Model& model, const T
 	{
 		auto source = std::make_shared<FoliageDrawSource>();
 		source->meshOwners[0] = billboardMesh;
-		source->materialOwners[0] = layer.BillboardMaterialHandle;
+		source->materialOwners[0] = billboardMaterial;
 		source->meshes[0] = billboardMesh.Get();
-		source->materials[0] = layer.BillboardMaterialHandle.Get();
+		source->materials[0] = billboardMaterial.Get();
 		source->shape[0] = billboardShape;
 		source->mode[0] = -4.0f;
 		source->range = finalRange;
@@ -3593,59 +3653,43 @@ uint64 TerrainUtility::ComputeFoliageConfigHash(const TerrainComponent& terrain)
 	mix(&terrain.Length, sizeof(terrain.Length));
 	mix(&terrain.MaxHeight, sizeof(terrain.MaxHeight));
 	mix(&terrain.Resolution, sizeof(terrain.Resolution));
+	// GenerateFoliageInstances의 변형 시드가 타일 좌표를 쓴다.
+	mix(&terrain.TileX, sizeof(terrain.TileX));
+	mix(&terrain.TileZ, sizeof(terrain.TileZ));
 	const std::size_t count = terrain.FoliageLayers.size();
 	mix(&count, sizeof(count));
-	for (const auto& layer : terrain.FoliageLayers)
+	// 배치 입력만 넣는다. 외형·재질·거리·지형 알베도는 ComputeFoliageModelStateHash가 드로우 소스만 다시 만들게 한다.
+	// 여기에 렌더 전용 값을 넣으면 배치와 피킹 세대가 불필요하게 바뀐다.
+	for (const auto& rule : terrain.FoliageLayers)
 	{
-		const auto* meshPtr = layer.MeshHandle.Get();
-		const auto* matPtr = layer.MaterialHandle.Get();
-		mix(&layer.Enabled, sizeof(layer.Enabled));
-		mix(&meshPtr, sizeof(meshPtr));
-		mix(&matPtr, sizeof(matPtr));
-		const auto* lod1 = layer.Lod1MeshHandle.Get();
-		const auto* billboard = layer.BillboardMaterialHandle.Get();
-		mix(&lod1, sizeof(lod1));
-		mix(&billboard, sizeof(billboard));
-		const auto baseGeometry = meshPtr ? meshPtr->GetGeometryVersion() : 0u;
-		const auto lodGeometry = lod1 ? lod1->GetGeometryVersion() : 0u;
-		const auto baseBlend = matPtr ? matPtr->GetBlendMode() : EBlendMode::None;
-		const auto billboardBlend = billboard ? billboard->GetBlendMode() : EBlendMode::None;
-		mix(&baseGeometry, sizeof(baseGeometry));
-		mix(&lodGeometry, sizeof(lodGeometry));
-		mix(&baseBlend, sizeof(baseBlend));
-		mix(&billboardBlend, sizeof(billboardBlend));
-		const bool baseHasGraph = matPtr && !matPtr->GetShaderGraphPath().empty();
-		const bool billboardHasGraph = billboard && !billboard->GetShaderGraphPath().empty();
-		mix(&baseHasGraph, sizeof(baseHasGraph));
-		mix(&billboardHasGraph, sizeof(billboardHasGraph));
-		mix(&layer.CardPreset, sizeof(layer.CardPreset));
-		mix(&layer.EnableTreeWind, sizeof(layer.EnableTreeWind));
-		mix(&layer.UseSphericalCanopyNormals, sizeof(layer.UseSphericalCanopyNormals));
-		mix(&layer.FadeDistance, sizeof(layer.FadeDistance));
-		mix(&layer.Lod1Distance, sizeof(layer.Lod1Distance));
-		mix(&layer.BillboardDistance, sizeof(layer.BillboardDistance));
-		mix(&layer.LodCrossFadeDistance, sizeof(layer.LodCrossFadeDistance));
-		mix(&layer.TargetTerrainLayer, sizeof(layer.TargetTerrainLayer));
-		mix(&layer.MinLayerWeight, sizeof(layer.MinLayerWeight));
-		mix(&layer.ScaleDensityByLayerWeight, sizeof(layer.ScaleDensityByLayerWeight));
-		mix(&layer.Density, sizeof(layer.Density));
-		mix(&layer.MinHeight, sizeof(layer.MinHeight));
-		mix(&layer.MaxHeight, sizeof(layer.MaxHeight));
-		mix(&layer.MinSlopeDeg, sizeof(layer.MinSlopeDeg));
-		mix(&layer.MaxSlopeDeg, sizeof(layer.MaxSlopeDeg));
-		mix(&layer.MinScale, sizeof(layer.MinScale));
-		mix(&layer.MaxScale, sizeof(layer.MaxScale));
-		mix(&layer.AlignToNormal, sizeof(layer.AlignToNormal));
-		mix(&layer.CullDistance, sizeof(layer.CullDistance));
-		mix(&layer.Seed, sizeof(layer.Seed));
-	}
-	for (const auto& slot : terrain.Layers)
-	{
-		const auto* asset = slot.Layer.Get();
-		const auto* texture = asset ? asset->GetSettings().Albedo.Get() : nullptr;
-		const auto version = texture ? texture->GetVersion() : 0u;
-		mix(&texture, sizeof(texture));
-		mix(&version, sizeof(version));
+		const auto layer = GetFoliageAppearance(rule);
+		if (rule.UseFoliageType)
+		{
+			const bool available = GetFoliageType(rule) != nullptr;
+			mix(&rule.UseFoliageType, sizeof(rule.UseFoliageType));
+			mix(&available, sizeof(available));
+		}
+		const std::size_t variantCount = layer.ModelVariants.size();
+		mix(&variantCount, sizeof(variantCount));
+		for (const auto& variant : layer.ModelVariants)
+		{
+			const auto rootLength = variant.ModelRoot.size();
+			mix(&rootLength, sizeof(rootLength));
+			mix(variant.ModelRoot.data(), rootLength * sizeof(wchar_t));
+		}
+		mix(&rule.Enabled, sizeof(rule.Enabled));
+		mix(&rule.TargetTerrainLayer, sizeof(rule.TargetTerrainLayer));
+		mix(&rule.MinLayerWeight, sizeof(rule.MinLayerWeight));
+		mix(&rule.ScaleDensityByLayerWeight, sizeof(rule.ScaleDensityByLayerWeight));
+		mix(&rule.Density, sizeof(rule.Density));
+		mix(&rule.MinHeight, sizeof(rule.MinHeight));
+		mix(&rule.MaxHeight, sizeof(rule.MaxHeight));
+		mix(&rule.MinSlopeDeg, sizeof(rule.MinSlopeDeg));
+		mix(&rule.MaxSlopeDeg, sizeof(rule.MaxSlopeDeg));
+		mix(&rule.MinScale, sizeof(rule.MinScale));
+		mix(&rule.MaxScale, sizeof(rule.MaxScale));
+		mix(&rule.AlignToNormal, sizeof(rule.AlignToNormal));
+		mix(&rule.Seed, sizeof(rule.Seed));
 	}
 	return h;
 }
@@ -3713,8 +3757,38 @@ uint64 TerrainUtility::ComputeFoliageModelStateHash(const TerrainComponent& terr
 				mix(hasGraph);
 			}
 		};
-	for (const auto& layer : terrain.FoliageLayers)
+	for (const auto& rule : terrain.FoliageLayers)
 	{
+		if (rule.UseFoliageType)
+		{
+			const auto* type = GetFoliageType(rule);
+			mix(rule.TypeHandle.GetRawHandle().GetID());
+			mix(type);
+			if (!type) continue;
+			mix(type->GetVersion());
+		}
+		const auto layer = GetFoliageAppearance(rule);
+		// 배치 해시에서 옮긴 렌더 전용 설정. 메시 레이어는 아래 모델 검사 전에 처리해야 한다.
+		mix(rule.Enabled);
+		mix(layer.CardPreset);
+		mix(layer.EnableTreeWind);
+		mix(layer.UseSphericalCanopyNormals);
+		mix(layer.FadeDistance);
+		mix(layer.Lod1Distance);
+		mix(layer.BillboardDistance);
+		mix(layer.LodCrossFadeDistance);
+		mix(layer.CullDistance);
+		mix(layer.CastShadows);
+		mix(layer.ShadowDistance);
+		mix(layer.DensityFalloffDistance);
+		mixMesh(layer.MeshHandle);
+		mixMesh(layer.Lod1MeshHandle);
+		if (!layer.ModelHandle.GetRawHandle().IsValid())
+		{
+			mixMaterial(layer.MaterialHandle);
+			mixMaterial(layer.BillboardMaterialHandle);
+			continue;
+		}
 		const auto id = layer.ModelHandle.GetRawHandle().GetID();
 		const auto* model = layer.ModelHandle.Get();
 		mix(id);
@@ -3725,10 +3799,17 @@ uint64 TerrainUtility::ComputeFoliageModelStateHash(const TerrainComponent& terr
 		mix(model->IsPending());
 		mix(model->GetVersion());
 		mixMaterial(layer.MaterialHandle);
-		mixMaterial(layer.BillboardMaterialHandle);
-		if (layer.BillboardMaterialHandle.GetRawHandle().IsValid())
-			mixMesh(billboardMesh);
+		if (layer.ModelVariants.empty())
+			mixMaterial(layer.BillboardMaterialHandle);
+		else
+			for (const auto& variant : layer.ModelVariants)
+			{
+				mix(variant.UseAuthoredLod2);
+				if (!variant.UseAuthoredLod2) mixMaterial(variant.BillboardMaterialHandle);
+			}
+		mixMesh(billboardMesh);
 		if (!resident) continue;
+		// Authored LOD2 cards must be node attachments and are already in the mesh and material tables.
 		for (const auto& mesh : model->GetMeshHandles())
 			mixMesh(mesh);
 		for (const auto& lod : model->GetMeshLODs())
@@ -3736,10 +3817,19 @@ uint64 TerrainUtility::ComputeFoliageModelStateHash(const TerrainComponent& terr
 		for (const auto& material : model->GetMaterialHandles())
 			mixMaterial(material);
 	}
+	// 잔디 뿌리 색이 지형 레이어 알베도에서 온다(RebuildFoliageDrawSources).
+	for (const auto& slot : terrain.Layers)
+	{
+		const auto* asset = slot.Layer.Get();
+		const auto* texture = asset ? asset->GetSettings().Albedo.Get() : nullptr;
+		mix(texture);
+		mix(texture ? texture->GetVersion() : 0u);
+	}
 	return h;
 }
 
-bool TerrainUtility::GenerateFoliageInstances(const TerrainComponent& terrain, std::vector<TerrainFoliageInstance>& outInstances)
+bool TerrainUtility::GenerateFoliageInstances(const TerrainComponent& terrain, std::vector<TerrainFoliageInstance>& outInstances,
+	const vec4* localRect)
 {
 	outInstances.clear();
 	uint32 axisCount = 0;
@@ -3755,7 +3845,21 @@ bool TerrainUtility::GenerateFoliageInstances(const TerrainComponent& terrain, s
 	{
 		const auto& rule = terrain.FoliageLayers[layerIdx];
 		if (!rule.Enabled || !(rule.Density > 0.0f)) continue;
+		if (rule.UseFoliageType && !GetFoliageType(rule)) continue;
+		const auto& variants = GetFoliageAppearance(rule).ModelVariants;
+		// Asset variants use the model node key as identity. Keep legacy array order unchanged.
+		std::vector<uint32> variantOrder;
+		if (rule.UseFoliageType && variants.size() > 1)
+		{
+			variantOrder.reserve(variants.size());
+			for (uint32 i = 0; i < variants.size(); ++i)
+				variantOrder.push_back(i);
+			std::sort(variantOrder.begin(), variantOrder.end(),
+				[&](uint32 a, uint32 b) { return variants[a].ModelRoot < variants[b].ModelRoot; });
+		}
 
+		const uint32 seed = rule.Seed + layerIdx * 131u;
+		const uint32 variantSeed = Hash2D(terrain.TileX, terrain.TileZ, seed + 97u);
 		const f32 density = std::clamp(rule.Density, 0.005f, 4.0f);
 		const f32 spacing = 1.0f / std::sqrt(density);
 		const uint32 cellsX = (std::max)(1u, static_cast<uint32>(std::ceil(terrain.Width / spacing)));
@@ -3770,14 +3874,23 @@ bool TerrainUtility::GenerateFoliageInstances(const TerrainComponent& terrain, s
 		const f32 maxSlope = std::clamp(rule.MaxSlopeDeg, minSlope, 90.0f);
 		const f32 minWeight = std::clamp(rule.MinLayerWeight, 0.0f, 1.0f);
 
+		// 격자점 cx는 기준 위치 cx*stepX가 영역 [min, max) 안일 때 그 영역에 속한다. 같은 경계식이라 인접 영역과 겹치지 않는다.
+		const auto firstIndex = [](f32 edge, f32 step, uint32 count)
+			{ return static_cast<uint32>(std::clamp(std::ceil(edge / step), 0.0f, static_cast<f32>(count))); };
+		const uint32 cx0 = localRect ? firstIndex(localRect->x, stepX, cellsX) : 0u;
+		const uint32 cx1 = localRect ? firstIndex(localRect->z, stepX, cellsX) : cellsX;
+		const uint32 cz0 = localRect ? firstIndex(localRect->y, stepZ, cellsZ) : 0u;
+		const uint32 cz1 = localRect ? firstIndex(localRect->w, stepZ, cellsZ) : cellsZ;
+		const uint32 limit = localRect ? (std::numeric_limits<uint32>::max)() : TerrainComponent::MaxFoliageInstancesPerLayer;
+
 		uint32 emitted = 0;
-		for (uint32 cz = 0; cz < cellsZ && emitted < TerrainComponent::MaxFoliageInstancesPerLayer; ++cz)
+		for (uint32 cz = cz0; cz < cz1 && emitted < limit; ++cz)
 		{
-			for (uint32 cx = 0; cx < cellsX && emitted < TerrainComponent::MaxFoliageInstancesPerLayer; ++cx)
+			for (uint32 cx = cx0; cx < cx1 && emitted < limit; ++cx)
 			{
-				const uint32 h0 = Hash2D(static_cast<int32>(cx), static_cast<int32>(cz), rule.Seed + layerIdx * 131u);
-				const uint32 h1 = Hash2D(static_cast<int32>(cx), static_cast<int32>(cz), rule.Seed + layerIdx * 131u + 17u);
-				const uint32 h2 = Hash2D(static_cast<int32>(cx), static_cast<int32>(cz), rule.Seed + layerIdx * 131u + 53u);
+				const uint32 h0 = Hash2D(static_cast<int32>(cx), static_cast<int32>(cz), seed);
+				const uint32 h1 = Hash2D(static_cast<int32>(cx), static_cast<int32>(cz), seed + 17u);
+				const uint32 h2 = Hash2D(static_cast<int32>(cx), static_cast<int32>(cz), seed + 53u);
 
 				const f32 jx = static_cast<f32>(h0 & 0xFFFFu) / 65535.0f;
 				const f32 jz = static_cast<f32>((h0 >> 16u) & 0xFFFFu) / 65535.0f;
@@ -3816,6 +3929,12 @@ bool TerrainUtility::GenerateFoliageInstances(const TerrainComponent& terrain, s
 				inst.Yaw = (static_cast<f32>(h1 & 0xFFFFu) / 65535.0f) * 6.2831853f;
 				inst.Scale = glm::mix(minS, maxS, static_cast<f32>(h2 & 0xFFFFu) / 65535.0f);
 				inst.LayerIndex = layerIdx;
+				if (!variants.empty())
+				{
+					const auto hash = Hash2D(static_cast<int32>(cx), static_cast<int32>(cz), variantSeed);
+					const auto index = static_cast<uint32>(hash % variants.size());
+					inst.VariantIndex = variantOrder.empty() ? index : variantOrder[index];
+				}
 				outInstances.push_back(inst);
 				++emitted;
 			}
@@ -4196,14 +4315,46 @@ bool TerrainUtility::EvaluateProceduralRecipe(TerrainComponent& terrain, const T
 	return true;
 }
 
-bool TerrainUtility::ApplyBiomeAutoSplat(TerrainComponent& terrain, const std::vector<TerrainBiomeRule>& rules, bool preserveHoles)
+namespace
+{
+	struct RecipeEdge
+	{
+		double Height = 0.0;
+		glm::dvec2 Gradient{ 0.0 };
+		uint32 Count = 0;
+	};
+	using RecipeEdges = std::map<std::pair<int64, int64>, RecipeEdge>;
+
+	auto RecipeVertex(const TerrainComponent& tile, uint32 x, uint32 z)
+	{
+		return std::pair{ static_cast<int64>(tile.TileX) * tile.Resolution + x,
+			static_cast<int64>(tile.TileZ) * tile.Resolution + z };
+	}
+
+	template<typename Visit>
+	void VisitRecipeBorder(const TerrainComponent& tile, Visit visit)
+	{
+		const uint32 last = tile.Resolution;
+		for (uint32 i = 0; i <= last; ++i)
+		{
+			visit(i, 0u);
+			visit(i, last);
+			if (i == 0u || i == last) continue;
+			visit(0u, i);
+			visit(last, i);
+		}
+	}
+}
+
+static bool BakeTerrainBiomes(TerrainComponent& terrain, const std::vector<TerrainBiomeRule>& rules,
+	bool preserveHoles, const RecipeEdges* edges)
 {
 	uint32 axisCount = 0;
 	std::size_t sampleCount = 0;
 	if (!TryGetHeightDataLayout(terrain, axisCount, sampleCount) || rules.empty())
 		return false;
 
-	EnsureLayerData(terrain);
+	TerrainUtility::EnsureLayerData(terrain);
 	const uint8 holeAttr = static_cast<uint8>(ETerrainAttribute::Hole);
 	const uint8 waterAttr = static_cast<uint8>(ETerrainAttribute::Water);
 	const uint8 blockedAttr = static_cast<uint8>(ETerrainAttribute::Blocked);
@@ -4215,7 +4366,16 @@ bool TerrainUtility::ApplyBiomeAutoSplat(TerrainComponent& terrain, const std::v
 		{
 			const std::size_t idx = static_cast<std::size_t>(z) * axisCount + x;
 			const f32 h = terrain.HeightData[idx];
-			const f32 slopeDeg = ComputeVertexSlopeDeg(terrain, x, z, axisCount);
+			vec2 gradient;
+			if (edges && (x == 0 || z == 0 || x == terrain.Resolution || z == terrain.Resolution))
+			{
+				const auto& edge = edges->at(RecipeVertex(terrain, x, z));
+				gradient = vec2(edge.Gradient / static_cast<double>(edge.Count));
+			}
+			else
+				gradient = ComputeVertexGradient(terrain, x, z, axisCount);
+			const f32 ny = 1.0f / std::sqrt(1.0f + glm::dot(gradient, gradient));
+			const f32 slopeDeg = glm::degrees(std::acos(std::clamp(ny, 0.0f, 1.0f)));
 
 			float layerWeights[TerrainComponent::MaxLayers]{};
 			bool markWater = false;
@@ -4240,7 +4400,10 @@ bool TerrainUtility::ApplyBiomeAutoSplat(TerrainComponent& terrain, const std::v
 			for (uint32 l = 0; l < TerrainComponent::MaxLayers; ++l)
 				planes[l / 4][l % 4] = static_cast<uint8>(std::lround(std::clamp(layerWeights[l] / sum * 255.0f, 0.0f, 255.0f)));
 
-			if (!(preserveHoles && terrain.AttributeData[idx] == holeAttr))
+			// World recipes cannot distinguish manually painted non-empty attributes from older bakes.
+			const bool preserve = edges ? terrain.AttributeData[idx] != noneAttr :
+				preserveHoles && terrain.AttributeData[idx] == holeAttr;
+			if (!preserve)
 			{
 				if (markBlocked) terrain.AttributeData[idx] = blockedAttr;
 				else if (markWater) terrain.AttributeData[idx] = waterAttr;
@@ -4255,27 +4418,273 @@ bool TerrainUtility::ApplyBiomeAutoSplat(TerrainComponent& terrain, const std::v
 	return true;
 }
 
+bool TerrainUtility::ApplyBiomeAutoSplat(TerrainComponent& terrain, const std::vector<TerrainBiomeRule>& rules, bool preserveHoles)
+{
+	return BakeTerrainBiomes(terrain, rules, preserveHoles, nullptr);
+}
+
+namespace
+{
+	// Only used across the preview/confirm interval, never written to a scene or terrain file.
+	template<typename Settings>
+	uint64 RecipeSettingsHash(uint64 hash, const Settings& settings)
+	{
+		hash = (hash ^ settings.ApplyCliffLayer) * 1099511628211ULL;
+		hash = (hash ^ settings.CliffLayerIndex) * 1099511628211ULL;
+		for (f32 value : { settings.CliffStartSlopeDeg, settings.CliffEndSlopeDeg, settings.WalkableMaxSlopeDeg })
+			hash = (hash ^ std::hash<f32>{}(value)) * 1099511628211ULL;
+		return hash;
+	}
+
+	uint64 RecipeInputHash(const TerrainComponent& terrain)
+	{
+		uint64 hash = RecipeSettingsHash(TerrainUtility::ComputeFoliageConfigHash(terrain), terrain);
+		const auto add = [&](const auto& values)
+			{
+				using Element = typename std::decay_t<decltype(values)>::value_type;
+				const auto size = values.size() * sizeof(Element);
+				const auto bytes = size ? std::string_view(reinterpret_cast<const char*>(values.data()), size) : std::string_view{};
+				hash = (hash ^ std::hash<std::string_view>{}(bytes)) * 1099511628211ULL;
+			};
+		add(terrain.HeightData);
+		add(terrain.BaseHeightData);
+		add(terrain.SplatData);
+		add(terrain.SplatDataExtra);
+		add(terrain.AttributeData);
+		for (const auto& layer : terrain.EditLayers)
+		{
+			add(layer.HeightDelta);
+			hash = (hash ^ std::hash<f32>{}(layer.Weight)) * 1099511628211ULL;
+			hash = (hash ^ layer.Visible) * 1099511628211ULL;
+		}
+		return hash;
+	}
+
+	uint64 RecipeLandscapeHash(const LandscapeComponent& landscape)
+	{
+		TerrainComponent grid;
+		grid.Width = landscape.TileWidth;
+		grid.Length = landscape.TileLength;
+		grid.MaxHeight = landscape.MaxHeight;
+		grid.Resolution = landscape.TileResolution;
+		grid.FoliageLayers = landscape.FoliageLayers;
+		return RecipeSettingsHash(TerrainUtility::ComputeFoliageConfigHash(grid), landscape);
+	}
+
+	void CopyRecipeGrid(TerrainComponent& draft, const TerrainComponent& tile)
+	{
+		draft.TileX = tile.TileX;
+		draft.TileZ = tile.TileZ;
+		draft.Width = tile.Width;
+		draft.Length = tile.Length;
+		draft.MaxHeight = tile.MaxHeight;
+		draft.Resolution = tile.Resolution;
+	}
+
+	bool CanGenerateRecipe(const TerrainComponent& tile)
+	{
+		return tile.TileStreamState == ETerrainTileStreamState::Loaded && !tile.IsTileManuallyUnloaded &&
+			tile.Resolution > 0 && tile.Resolution <= TerrainComponent::MaxResolution &&
+			std::isfinite(tile.Width) && tile.Width > 1e-4f && std::isfinite(tile.Length) && tile.Length > 1e-4f &&
+			std::isfinite(tile.MaxHeight) && tile.MaxHeight > 0.f;
+	}
+}
+
+bool TerrainUtility::PreviewWorldProceduralTiles(entt::registry& registry, entt::entity landscape,
+	const TerrainProceduralRecipe& recipe, const std::vector<TerrainBiomeRule>& biomeRules,
+	bool applyAutoSplat, TerrainWorldPreview& out)
+{
+	if (!std::isfinite(recipe.BaseHeight) || (landscape != entt::null && !registry.valid(landscape))) return false;
+	const auto* owner = landscape == entt::null ? nullptr : registry.try_get<LandscapeComponent>(landscape);
+	if (landscape != entt::null && !owner) return false;
+
+	TerrainWorldPreview preview;
+	preview.Owner = &registry;
+	preview.Landscape = landscape;
+	if (owner) preview.LandscapeHash = RecipeLandscapeHash(*owner);
+	preview.ApplyAutoSplat = applyAutoSplat && !biomeRules.empty();
+	for (auto [entity, tile] : registry.view<const TerrainComponent>().each())
+	{
+		if (FindOwningLandscape(registry, entity) != landscape) continue;
+		if (!CanGenerateRecipe(tile)) return false;
+		auto& result = preview.Tiles.emplace_back();
+		result.Entity = entity;
+		result.TileX = tile.TileX;
+		result.TileZ = tile.TileZ;
+		result.Resolution = tile.Resolution;
+		result.InputHash = RecipeInputHash(tile);
+	}
+	if (preview.Tiles.empty()) return false;
+	std::sort(preview.Tiles.begin(), preview.Tiles.end(), [](const auto& a, const auto& b)
+		{
+			return std::tie(a.TileZ, a.TileX) < std::tie(b.TileZ, b.TileX);
+		});
+
+	const auto& first = registry.get<TerrainComponent>(preview.Tiles.front().Entity);
+	const uint32 axis = first.Resolution + 1u;
+	const std::size_t count = static_cast<std::size_t>(axis) * axis;
+	RecipeEdges edges;
+	for (std::size_t i = 0; i < preview.Tiles.size(); ++i)
+	{
+		auto& result = preview.Tiles[i];
+		const auto& tile = registry.get<TerrainComponent>(result.Entity);
+		if (!tile.AttributeData.empty() && tile.AttributeData.size() != count) return false;
+		if (tile.Resolution != first.Resolution || tile.Width != first.Width || tile.Length != first.Length ||
+			tile.MaxHeight != first.MaxHeight || (i && result.TileX == preview.Tiles[i - 1].TileX &&
+			result.TileZ == preview.Tiles[i - 1].TileZ))
+			return false;
+
+		TerrainComponent draft;
+		CopyRecipeGrid(draft, tile);
+		const vec2 origin(tile.TileX * tile.Width, tile.TileZ * tile.Length);
+		if (!EvaluateProceduralRecipe(draft, recipe, origin)) return false;
+		if (!tile.EditLayers.empty())
+		{
+			for (const auto& layer : tile.EditLayers)
+				if (layer.HeightDelta.size() != count || !std::isfinite(layer.Weight)) return false;
+			draft.BaseHeightData = draft.HeightData;
+			draft.EditLayers = tile.EditLayers;
+			RecompositeEditLayers(draft);
+		}
+		if (!std::all_of(draft.HeightData.begin(), draft.HeightData.end(), [](f32 h) { return std::isfinite(h); }))
+			return false;
+		result.HeightData.swap(draft.HeightData);
+		result.BaseHeightData.swap(draft.BaseHeightData);
+		VisitRecipeBorder(tile, [&](uint32 x, uint32 z)
+			{
+				auto& edge = edges[RecipeVertex(tile, x, z)];
+				edge.Height += result.HeightData[z * axis + x];
+				++edge.Count;
+			});
+	}
+
+	// Resolve all contributors at once, including four-way corners. Only then sample the inward slopes.
+	for (auto& result : preview.Tiles)
+	{
+		TerrainComponent draft;
+		CopyRecipeGrid(draft, registry.get<TerrainComponent>(result.Entity));
+		draft.HeightData.swap(result.HeightData);
+		VisitRecipeBorder(draft, [&](uint32 x, uint32 z)
+			{
+				const auto& edge = edges.at(RecipeVertex(draft, x, z));
+				draft.HeightData[z * axis + x] = static_cast<f32>(edge.Height / edge.Count);
+			});
+		if (preview.ApplyAutoSplat)
+			VisitRecipeBorder(draft, [&](uint32 x, uint32 z)
+				{
+					auto& edge = edges.at(RecipeVertex(draft, x, z));
+					edge.Gradient += glm::dvec2(ComputeVertexGradient(draft, x, z, axis));
+				});
+		result.HeightData.swap(draft.HeightData);
+	}
+
+	std::vector<TerrainFoliageInstance> candidates;
+	for (auto& result : preview.Tiles)
+	{
+		const auto& tile = registry.get<TerrainComponent>(result.Entity);
+		TerrainComponent draft;
+		CopyRecipeGrid(draft, tile);
+		draft.HeightData.swap(result.HeightData);
+		draft.BaseHeightData.swap(result.BaseHeightData);
+		draft.EditLayers = tile.EditLayers;
+		if (tile.EditLayers.empty() && !tile.BaseHeightData.empty())
+			draft.BaseHeightData = draft.HeightData;
+		else
+			RebaseEditLayers(draft);
+		draft.AttributeData = tile.AttributeData;
+		draft.FoliageLayers = owner ? owner->FoliageLayers : tile.FoliageLayers;
+		if (preview.ApplyAutoSplat)
+		{
+			if (!BakeTerrainBiomes(draft, biomeRules, true, &edges)) return false;
+		}
+		else
+		{
+			draft.SplatData = tile.SplatData;
+			draft.SplatDataExtra = tile.SplatDataExtra;
+		}
+		if (!GenerateFoliageInstances(draft, candidates)) return false;
+		result.FoliageCounts.resize(draft.FoliageLayers.size());
+		for (const auto& instance : candidates)
+			++result.FoliageCounts[instance.LayerIndex];
+		result.HeightData.swap(draft.HeightData);
+		result.BaseHeightData.swap(draft.BaseHeightData);
+		if (preview.ApplyAutoSplat)
+		{
+			result.SplatData.swap(draft.SplatData);
+			result.SplatDataExtra.swap(draft.SplatDataExtra);
+			result.AttributeData.swap(draft.AttributeData);
+		}
+	}
+	out = std::move(preview);
+	return true;
+}
+
+bool TerrainUtility::ApplyWorldProceduralPreview(entt::registry& registry, TerrainWorldPreview& preview)
+{
+	if (preview.Owner != &registry || preview.Tiles.empty()) return false;
+	if (preview.Landscape != entt::null)
+	{
+		if (!registry.valid(preview.Landscape)) return false;
+		const auto* owner = registry.try_get<LandscapeComponent>(preview.Landscape);
+		if (!owner || RecipeLandscapeHash(*owner) != preview.LandscapeHash) return false;
+	}
+	std::size_t currentCount = 0;
+	for (auto entity : registry.view<const TerrainComponent>())
+		if (FindOwningLandscape(registry, entity) == preview.Landscape) ++currentCount;
+	if (currentCount != preview.Tiles.size()) return false;
+
+	const TerrainTilePreview* previous = nullptr;
+	for (const auto& result : preview.Tiles)
+	{
+		if (previous && std::tie(previous->TileZ, previous->TileX) >= std::tie(result.TileZ, result.TileX))
+			return false;
+		previous = &result;
+		if (!registry.valid(result.Entity) || FindOwningLandscape(registry, result.Entity) != preview.Landscape)
+			return false;
+		const auto* tile = registry.try_get<TerrainComponent>(result.Entity);
+		if (!tile || !CanGenerateRecipe(*tile) || tile->TileX != result.TileX || tile->TileZ != result.TileZ ||
+			tile->Resolution != result.Resolution || RecipeInputHash(*tile) != result.InputHash)
+			return false;
+		const std::size_t axis = result.Resolution + 1u;
+		const std::size_t count = axis * axis;
+		const bool hasBase = !tile->EditLayers.empty() || !tile->BaseHeightData.empty();
+		const auto finiteHeight = [](f32 h) { return std::isfinite(h); };
+		if (result.HeightData.size() != count || result.BaseHeightData.size() != (hasBase ? count : 0u) ||
+			!std::all_of(result.HeightData.begin(), result.HeightData.end(), finiteHeight) ||
+			!std::all_of(result.BaseHeightData.begin(), result.BaseHeightData.end(), finiteHeight))
+			return false;
+		if (preview.ApplyAutoSplat && (result.SplatData.size() != count * 4u ||
+			result.SplatDataExtra.size() != count * 4u || result.AttributeData.size() != count))
+			return false;
+	}
+
+	for (auto& result : preview.Tiles)
+	{
+		auto& tile = registry.get<TerrainComponent>(result.Entity);
+		tile.HeightData.swap(result.HeightData);
+		tile.BaseHeightData.swap(result.BaseHeightData);
+		tile.MarkHeightDirty();
+		if (preview.ApplyAutoSplat)
+		{
+			tile.SplatData.swap(result.SplatData);
+			tile.SplatDataExtra.swap(result.SplatDataExtra);
+			tile.AttributeData.swap(result.AttributeData);
+			tile.MarkSplatDirty();
+			tile.MarkAttributeDirty();
+		}
+		tile.IsDataDirty = true;
+	}
+	preview = {};
+	return true;
+}
+
 uint32 TerrainUtility::GenerateWorldProceduralTiles(entt::registry& registry, entt::entity landscape, const TerrainProceduralRecipe& recipe,
 	const std::vector<TerrainBiomeRule>& biomeRules, bool applyAutoSplat)
 {
-	uint32 generatedCount = 0u;
-	std::vector<entt::entity> entities;
-	auto view = registry.view<TerrainComponent>();
-	for (auto [entity, terrain] : view.each())
-	{
-		if (FindOwningLandscape(registry, entity) != landscape) continue;
-		const vec2 worldOrigin(static_cast<f32>(terrain.TileX) * terrain.Width, static_cast<f32>(terrain.TileZ) * terrain.Length);
-		if (EvaluateProceduralRecipe(terrain, recipe, worldOrigin))
-		{
-			if (applyAutoSplat && !biomeRules.empty())
-				ApplyBiomeAutoSplat(terrain, biomeRules, true);
-			entities.push_back(entity);
-			++generatedCount;
-		}
-	}
-	for (entt::entity entity : entities)
-		SyncSceneTerrainSeams(registry, entity);
-	return generatedCount;
+	TerrainWorldPreview preview;
+	if (!PreviewWorldProceduralTiles(registry, landscape, recipe, biomeRules, applyAutoSplat, preview)) return 0u;
+	const uint32 count = static_cast<uint32>(preview.Tiles.size());
+	return ApplyWorldProceduralPreview(registry, preview) ? count : 0u;
 }
 
 bool TerrainUtility::LoadHeightmapFromFile(TerrainComponent& terrain, const std::wstring& filePath)

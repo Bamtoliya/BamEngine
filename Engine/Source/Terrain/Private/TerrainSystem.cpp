@@ -2,6 +2,7 @@
 #include "Scene.h"
 #include "ComponentEnable.h"
 #include "TerrainComponent.h"
+#include "FoliageAppearance.h"
 #include "WaterBodyComponent.h"
 #include "ShallowWaterSolver.h"
 #include "BuoyancyComponent.h"
@@ -41,6 +42,74 @@ namespace
 		uint64 generation = next.fetch_add(1u, std::memory_order_relaxed);
 		if (generation == 0u) generation = next.fetch_add(1u, std::memory_order_relaxed);
 		return generation;
+	}
+
+	// 카메라 반경(규칙의 최대 컬링 거리) 안 셀만 배치를 유지한다. 활성 셀이 바뀌면 FoliageInstances를 다시 잇고 true.
+	bool UpdateFoliageCells(TerrainComponent& terrain, const mat4& world, const std::vector<vec3>& eyes, bool reset)
+	{
+		const f32 size = TerrainComponent::FoliageCellSize;
+		const uint32 cellsX = (std::max)(1u, static_cast<uint32>(std::ceil(terrain.Width / size)));
+		const uint32 cellsZ = (std::max)(1u, static_cast<uint32>(std::ceil(terrain.Length / size)));
+		const std::size_t count = static_cast<std::size_t>(cellsX) * cellsZ;
+		if (reset || terrain.FoliageCellActive.size() != count)
+		{
+			terrain.FoliageCellInstances.assign(count, {});
+			terrain.FoliageCellActive.assign(count, 0u);
+			reset = true;
+		}
+		if (eyes.empty() && !reset) return false; // 카메라가 없는 프레임은 현재 셀을 유지한다.
+
+		f32 radius = 0.0f;
+		for (const auto& rule : terrain.FoliageLayers)
+			if (rule.Enabled) radius = (std::max)(radius, GetFoliageAppearance(rule).CullDistance);
+		// shortcut: 거리는 타일 로컬 XZ로 잰다. 타일 스케일이 1이 아니면 반경이 그만큼 어긋난다. 스케일된 타일이 생기면 월드 거리로 바꾼다.
+		const mat4 toLocal = glm::inverse(world);
+		std::vector<vec2> localEyes;
+		for (const vec3& eye : eyes)
+		{
+			const vec3 p = vec3(toLocal * vec4(eye, 1.0f));
+			localEyes.emplace_back(p.x + terrain.Width * 0.5f, p.z + terrain.Length * 0.5f);
+		}
+
+		bool changed = reset;
+		for (uint32 cz = 0; cz < cellsZ; ++cz)
+		{
+			for (uint32 cx = 0; cx < cellsX; ++cx)
+			{
+				const std::size_t index = static_cast<std::size_t>(cz) * cellsX + cx;
+				const vec4 rect(cx * size, cz * size, (std::min)((cx + 1) * size, terrain.Width), (std::min)((cz + 1) * size, terrain.Length));
+				f32 nearest = std::numeric_limits<f32>::max();
+				for (const vec2& eye : localEyes)
+				{
+					const vec2 d = glm::max(glm::max(vec2(rect.x, rect.y) - eye, eye - vec2(rect.z, rect.w)), vec2(0.0f));
+					nearest = (std::min)(nearest, glm::length(d));
+				}
+				const bool active = terrain.FoliageCellActive[index] != 0u;
+				// 경계에서 셀이 번갈아 생기고 지워지지 않도록 활성 셀은 반 칸 더 유지한다.
+				const bool keep = nearest <= radius + (active ? size * 0.5f : 0.0f);
+				if (keep && !active)
+				{
+					TerrainUtility::GenerateFoliageInstances(terrain, terrain.FoliageCellInstances[index], &rect);
+					terrain.FoliageCellActive[index] = 1u;
+					changed = true;
+				}
+				else if (!keep && active)
+				{
+					std::vector<TerrainFoliageInstance>().swap(terrain.FoliageCellInstances[index]);
+					terrain.FoliageCellActive[index] = 0u;
+					changed = true;
+				}
+			}
+		}
+		if (!changed) return false;
+
+		std::size_t total = 0;
+		for (const auto& cell : terrain.FoliageCellInstances) total += cell.size();
+		terrain.FoliageInstances.clear();
+		terrain.FoliageInstances.reserve(total);
+		for (const auto& cell : terrain.FoliageCellInstances)
+			terrain.FoliageInstances.insert(terrain.FoliageInstances.end(), cell.begin(), cell.end());
+		return true;
 	}
 
 	bool TryInferTerrainResolution(std::size_t sampleCount, uint32& resolution)
@@ -602,13 +671,37 @@ Mesh* TerrainSystem::EnsureFoliageCardMesh(ETerrainFoliageCardPreset preset)
 	return cached.get();
 }
 
-void TerrainSystem::RebuildFoliageDrawSources(TerrainComponent& terrain, const mat4& world)
+bool TerrainSystem::RebuildFoliageDrawSources(TerrainComponent& terrain, const mat4& world)
 {
 	terrain.FoliageDrawWorld = world;
 	terrain.FoliageDrawSources.clear();
-	terrain.FoliageDrawSources.resize(terrain.FoliageLayers.size());
-	std::vector<f32> localRadii(terrain.FoliageLayers.size(), 0.0f);
-	std::vector<std::vector<FoliagePartInstanceTarget>> layerTargets(terrain.FoliageLayers.size());
+	bool loadedPending = false;
+	bool modelsReady = true;
+	const auto ensureResource = [&](Resource* resource)
+		{
+			if (!resource) return false;
+			const bool pending = resource->IsPending();
+			if (resource->EnsureResident() != EResult::Success) return false;
+			loadedPending |= pending;
+			return true;
+		};
+	struct VariantDraw
+	{
+		std::vector<FoliagePartInstanceTarget> targets;
+		std::size_t instanceCount = 0;
+		f32 radius = 0.0f;
+		bool grass = false;
+		bool treeWind = false;
+	};
+	std::vector<std::vector<VariantDraw>> layerDraws(terrain.FoliageLayers.size());
+	for (std::size_t i = 0; i < terrain.FoliageLayers.size(); ++i)
+		layerDraws[i].resize((std::max)(std::size_t{ 1 }, GetFoliageAppearance(terrain.FoliageLayers[i]).ModelVariants.size()));
+
+	for (const auto& instance : terrain.FoliageInstances)
+	{
+		if (instance.LayerIndex < layerDraws.size() && instance.VariantIndex < layerDraws[instance.LayerIndex].size())
+			++layerDraws[instance.LayerIndex][instance.VariantIndex].instanceCount;
+	}
 	std::optional<std::array<vec3, TerrainComponent::MaxLayers>> grassLayerColors;
 	uint32 motionBase = 0u;
 	const std::size_t instanceCount = terrain.FoliageInstances.size();
@@ -619,85 +712,115 @@ void TerrainSystem::RebuildFoliageDrawSources(TerrainComponent& terrain, const m
 
 	for (std::size_t i = 0; i < terrain.FoliageLayers.size(); ++i)
 	{
-		const auto& layer = terrain.FoliageLayers[i];
-		if (!layer.Enabled) continue;
+		const auto& rule = terrain.FoliageLayers[i];
+		if (!rule.Enabled || (rule.UseFoliageType && !GetFoliageType(rule))) continue;
+		const auto layer = GetFoliageAppearance(rule);
+		for (auto& draw : layerDraws[i])
+		{
+			draw.grass = !layer.ModelHandle.GetRawHandle().IsValid() && layer.CardPreset != ETerrainFoliageCardPreset::None;
+			draw.treeWind = layer.EnableTreeWind;
+		}
 		if (layer.ModelHandle.GetRawHandle().IsValid())
 		{
 			auto* model = layer.ModelHandle.Get();
-			if (!model || IsFailure(model->EnsureResident()))
+			if (!ensureResource(model))
 			{
+				modelsReady = false;
 				ENGINE_LOG_WARN("Foliage model is unavailable for layer {}.", i);
 				continue;
 			}
-			std::vector<ModelRenderPart> parts;
-			if (IsFailure(model->BuildRenderParts(parts)))
+			for (std::size_t variantIndex = 0; variantIndex < layerDraws[i].size(); ++variantIndex)
 			{
-				ENGINE_LOG_WARN("Foliage model parts could not be resolved for layer {}.", i);
-				continue;
-			}
-			const auto ensureResource = [](Resource* resource)
+				auto& draw = layerDraws[i][variantIndex];
+				if (draw.instanceCount == 0) continue;
+
+				const auto* variant = layer.ModelVariants.empty() ? nullptr : &layer.ModelVariants[variantIndex];
+				const std::wstring_view root = variant ? std::wstring_view(variant->ModelRoot) : std::wstring_view{};
+				const auto& billboardMaterial = variant ? variant->BillboardMaterialHandle : layer.BillboardMaterialHandle;
+				std::vector<ModelRenderPart> parts;
+				if ((variant && root.empty()) || model->BuildRenderParts(parts, root) != EResult::Success)
 				{
-					return resource && IsSuccess(resource->EnsureResident());
-				};
-			const auto ensureMaterial = [&](MaterialInterface* material)
-				{
-					if (!ensureResource(material)) return false;
-					if (auto* instance = dynamic_cast<MaterialInstance*>(material))
-						return ensureResource(instance->GetBaseMaterial());
-					return true;
-				};
-			const bool hasOverride = layer.MaterialHandle.GetRawHandle().IsValid();
-			bool ready = true;
-			for (const auto& part : parts)
-			{
-				ready = ensureResource(part.MeshHandle.Get()) && ready;
-				if (part.LOD1Mesh.GetRawHandle().IsValid())
-					ready = ensureResource(part.LOD1Mesh.Get()) && ready;
-				ready = ensureMaterial(hasOverride ? layer.MaterialHandle.Get() : part.MaterialHandle.Get()) && ready;
-			}
-			ResourceHandle<Mesh> billboardMesh;
-			if (layer.BillboardMaterialHandle.GetRawHandle().IsValid())
-			{
-				billboardMesh = ResourceManager::Get().GetResourceHandle<Mesh>(L"QuadMesh");
-				ready = ensureMaterial(layer.BillboardMaterialHandle.Get()) && ready;
-				ready = ensureResource(billboardMesh.Get()) && ready;
-			}
-			if (!ready)
-			{
-				ENGINE_LOG_WARN("Foliage model resources are unavailable for layer {}.", i);
-				continue;
-			}
-			std::vector<FoliagePartInstanceTarget> targets;
-			f32 radius = 0.0f;
-			const uint32 count = instanceCount <= FoliageMaxExactInstanceCount
-				? static_cast<uint32>(instanceCount) : FoliageMaxExactInstanceCount + 1u;
-			const EResult result = TerrainUtility::BuildFoliageModelDrawSources(*model, layer, billboardMesh, world, count, targets, radius);
-			if (IsFailure(result))
-			{
-				ENGINE_LOG_WARN("Foliage model source preparation failed for layer {}: result={}.", i, static_cast<int>(result));
-				continue;
-			}
-			for (const auto& target : targets)
-			{
-				for (uint32 lod = 0; lod < target.source->lodCount; ++lod)
-				{
-					const auto* mesh = target.source->meshes[lod];
-					if (!mesh->GetPositionBuffer() || (mesh->GetIndexCount() > 0u && !mesh->GetIndexBuffer()))
-						ready = false;
+					modelsReady = false;
+					ENGINE_LOG_WARN("Foliage model parts could not be resolved for layer {}, variant {}.", i, variantIndex);
+					continue;
 				}
+				const bool authoredLod2 = variant && variant->UseAuthoredLod2;
+				if (authoredLod2 && (parts.size() != 1u || !parts[0].LOD2Mesh || !parts[0].LOD2MaterialHandle))
+				{
+					modelsReady = false;
+					ENGINE_LOG_WARN("Missing or ambiguous authored LOD2 attachment for layer {}, variant {}.", i, variantIndex);
+					continue;
+				}
+				const auto ensureMaterial = [&](MaterialInterface* material)
+					{
+						if (!ensureResource(material)) return false;
+						if (auto* instance = dynamic_cast<MaterialInstance*>(material))
+							return ensureResource(instance->GetBaseMaterial());
+						return true;
+					};
+				const bool hasOverride = layer.MaterialHandle.GetRawHandle().IsValid();
+				bool ready = true;
+				for (const auto& part : parts)
+				{
+					ready = ensureResource(part.MeshHandle.Get()) && ready;
+					if (part.LOD1Mesh.GetRawHandle().IsValid())
+						ready = ensureResource(part.LOD1Mesh.Get()) && ready;
+					if (authoredLod2)
+					{
+						ready = ensureResource(part.LOD2Mesh.Get()) && ready;
+						ready = ensureMaterial(part.LOD2MaterialHandle.Get()) && ready;
+					}
+					ready = ensureMaterial(hasOverride ? layer.MaterialHandle.Get() : part.MaterialHandle.Get()) && ready;
+				}
+				ResourceHandle<Mesh> billboardMesh;
+				if (!authoredLod2 && billboardMaterial.GetRawHandle().IsValid())
+				{
+					billboardMesh = ResourceManager::Get().GetResourceHandle<Mesh>(L"QuadMesh");
+					ready = ensureMaterial(billboardMaterial.Get()) && ready;
+					ready = ensureResource(billboardMesh.Get()) && ready;
+				}
+				if (!ready)
+				{
+					modelsReady = false;
+					ENGINE_LOG_WARN("Foliage model resources are unavailable for layer {}, variant {}.", i, variantIndex);
+					continue;
+				}
+				std::vector<FoliagePartInstanceTarget> targets;
+				f32 radius = 0.0f;
+				const uint32 count = instanceCount <= FoliageMaxExactInstanceCount
+					? static_cast<uint32>(instanceCount) : FoliageMaxExactInstanceCount + 1u;
+				const EResult result = TerrainUtility::BuildFoliageModelDrawSources(
+					*model, rule, billboardMesh, world, count, targets, radius, variant);
+				if (result != EResult::Success)
+				{
+					modelsReady = false;
+					ENGINE_LOG_WARN("Foliage model source preparation failed for layer {}, variant {}: result={}.",
+						i, variantIndex, static_cast<int>(result));
+					continue;
+				}
+				for (const auto& target : targets)
+				{
+					for (uint32 lod = 0; lod < target.source->lodCount; ++lod)
+					{
+						const auto* mesh = target.source->meshes[lod];
+						if (target.source->authoredLod2 && lod == 2u && !mesh->GetMaterialBuffer())
+							ready = false;
+						if (!mesh->GetPositionBuffer() || (mesh->GetIndexCount() > 0u && !mesh->GetIndexBuffer()))
+							ready = false;
+					}
+				}
+				if (!ready)
+				{
+					modelsReady = false;
+					ENGINE_LOG_WARN("Foliage model GPU buffers are unavailable for layer {}, variant {}.", i, variantIndex);
+					continue;
+				}
+				draw.radius = radius;
+				draw.targets = std::move(targets);
 			}
-			if (!ready)
-			{
-				ENGINE_LOG_WARN("Foliage model GPU buffers are unavailable for layer {}.", i);
-				continue;
-			}
-			localRadii[i] = radius;
-			terrain.FoliageDrawSources[i] = targets.front().source;
-			for (std::size_t part = 1; part < targets.size(); ++part)
-				terrain.FoliageDrawSources.push_back(targets[part].source);
-			layerTargets[i] = std::move(targets);
 			continue;
 		}
+		if (!layer.ModelVariants.empty()) continue;
 		const bool grass = layer.CardPreset != ETerrainFoliageCardPreset::None;
 		Mesh* base = grass ? EnsureFoliageCardMesh(layer.CardPreset) : layer.MeshHandle.Get();
 		auto* material = layer.MaterialHandle.Get();
@@ -719,6 +842,8 @@ void TerrainSystem::RebuildFoliageDrawSources(TerrainComponent& terrain, const m
 		const f32 maxDistance = std::isfinite(layer.CullDistance) ? (std::max)(0.0f, layer.CullDistance) : 0.0f;
 		const f32 width = deferred && std::isfinite(layer.FadeDistance) ? std::clamp(layer.FadeDistance, 0.0f, maxDistance) : 0.0f;
 		source->range = vec2(maxDistance, maxDistance - width);
+		// 거리 솎기는 잔디 카드에만 쓴다. 나무 LOD 교차 페이드와 겹치지 않게 한다.
+		if (grass && std::isfinite(layer.DensityFalloffDistance)) source->densityFalloffDistance = (std::max)(0.0f, layer.DensityFalloffDistance);
 
 		const f32 limit = maxDistance > 0.0f ? source->range.y : (std::numeric_limits<f32>::max)();
 		const bool useTreeLods = !grass && deferred && material->GetDomain() == EMaterialDomain::Surface;
@@ -791,18 +916,33 @@ void TerrainSystem::RebuildFoliageDrawSources(TerrainComponent& terrain, const m
 				}
 			}
 		}
-		localRadii[i] = hasWpo || !std::isfinite(radius) || radius <= 0.0f ? -1.0f : radius;
-		terrain.FoliageDrawSources[i] = source;
-		layerTargets[i].push_back({ std::move(source), mat4(1.0f) });
+		auto& draw = layerDraws[i].front();
+		draw.radius = hasWpo || !std::isfinite(radius) || radius <= 0.0f ? -1.0f : radius;
+		draw.targets.push_back({ std::move(source), mat4(1.0f) });
+	}
+
+	for (std::size_t i = 0; i < layerDraws.size(); ++i)
+	{
+		const auto appearance = GetFoliageAppearance(terrain.FoliageLayers[i]);
+		for (auto& draw : layerDraws[i])
+		{
+			for (auto& target : draw.targets)
+			{
+				ApplyFoliageShadowPolicy(*target.source, appearance.CastShadows, appearance.ShadowDistance);
+				target.source->instances.reserve(draw.instanceCount);
+				terrain.FoliageDrawSources.push_back(target.source);
+			}
+		}
 	}
 
 	bool invalidFoliageTransformReported = false;
 	for (std::size_t index = 0; index < terrain.FoliageInstances.size(); ++index)
 	{
 		const auto& inst = terrain.FoliageInstances[index];
-		if (inst.LayerIndex >= layerTargets.size() || layerTargets[inst.LayerIndex].empty()) continue;
-		const auto& layer = terrain.FoliageLayers[inst.LayerIndex];
-		const bool grass = !layer.ModelHandle.GetRawHandle().IsValid() && layer.CardPreset != ETerrainFoliageCardPreset::None;
+		if (inst.LayerIndex >= layerDraws.size() || inst.VariantIndex >= layerDraws[inst.LayerIndex].size()) continue;
+		const auto& draw = layerDraws[inst.LayerIndex][inst.VariantIndex];
+		if (draw.targets.empty()) continue;
+		const bool grass = draw.grass;
 		f32 grassRootColor = 0.0f;
 		if (grass)
 		{
@@ -822,12 +962,15 @@ void TerrainSystem::RebuildFoliageDrawSources(TerrainComponent& terrain, const m
 		entry.instance.pickingData = vec4(static_cast<f32>(index), 1.0f, 0.0f, grassRootColor);
 		entry.instance.customData = vec4(0.0f);
 		const vec3 center(matrix[3]);
-		const f32 radius = localRadii[inst.LayerIndex];
+		const f32 radius = draw.radius;
 		const f32 scale = std::sqrt(glm::dot(vec3(matrix[0]), vec3(matrix[0])) +
 			glm::dot(vec3(matrix[1]), vec3(matrix[1])) + glm::dot(vec3(matrix[2]), vec3(matrix[2])));
-		const f32 worldRadius = radius * scale + ((grass || layer.EnableTreeWind) ? 8.0f : 0.0f);
+		// foliageWind.hlsli: strength <= 2, gust gain <= 3, turbulence <= 1.
+		// Tree displacement <= 6 * (0.85 + 0.22 * length(float2(1, 0.45))) < 6.55 world units.
+		constexpr f32 windPadding = 8.0f;
+		const f32 worldRadius = radius * scale + ((grass || draw.treeWind) ? windPadding : 0.0f);
 		entry.centerRadius = vec4(center, radius > 0.0f && std::isfinite(worldRadius) ? worldRadius : -1.0f);
-		if (!AppendFoliagePartInstances(layerTargets[inst.LayerIndex], entry) && !invalidFoliageTransformReported)
+		if (!AppendFoliagePartInstances(draw.targets, entry) && !invalidFoliageTransformReported)
 		{
 			ENGINE_LOG_WARN("Foliage instance has an invalid part transform or draw source; its parts were not added.");
 			invalidFoliageTransformReported = true;
@@ -851,6 +994,7 @@ void TerrainSystem::RebuildFoliageDrawSources(TerrainComponent& terrain, const m
 		}
 		if (bounded) source->bounds = BoundingBox(low, high);
 	}
+	return loadedPending && modelsReady && !invalidFoliageTransformReported;
 }
 
 void TerrainSystem::PollAsyncTileLoad(uint64 tileKey, TerrainComponent& terrain)
@@ -1133,6 +1277,12 @@ void TerrainSystem::OnSubmit(entt::registry& registry, const vector<Scene*>& act
 
 	if (targetPasses.empty()) return;
 
+	// 식생 셀 생성 기준: 그림자가 아닌 카메라 뷰의 LOD 카메라(없으면 카메라) 위치.
+	std::vector<vec3> foliageEyes;
+	for (const auto& target : targetPasses)
+		if (!target.isShadow && target.hasCamera)
+			foliageEyes.push_back(target.hasLODCamera ? target.lodCamera.cameraPosition : target.camera.cameraPosition);
+
 	struct PreparedTile
 	{
 		entt::entity entity;
@@ -1367,27 +1517,35 @@ void TerrainSystem::OnSubmit(entt::registry& registry, const vector<Scene*>& act
 					const auto prepareStart = std::chrono::steady_clock::now();
 					const uint64 cfgHash = TerrainUtility::ComputeFoliageConfigHash(terrain);
 					ResourceHandle<Mesh> billboardMesh;
-					for (const auto& layer : terrain.FoliageLayers)
+					for (const auto& rule : terrain.FoliageLayers)
 					{
-						if (layer.ModelHandle.GetRawHandle().IsValid() && layer.BillboardMaterialHandle.GetRawHandle().IsValid())
+						if (!rule.Enabled) continue;
+						const auto layer = GetFoliageAppearance(rule);
+						if (!layer.ModelHandle.GetRawHandle().IsValid()) continue;
+
+						const bool hasBillboard = layer.ModelVariants.empty() ? layer.BillboardMaterialHandle.GetRawHandle().IsValid() :
+							std::any_of(layer.ModelVariants.begin(), layer.ModelVariants.end(), [](const auto& variant)
+								{ return !variant.UseAuthoredLod2 && variant.BillboardMaterialHandle.GetRawHandle().IsValid(); });
+						if (hasBillboard)
 						{
 							billboardMesh = ResourceManager::Get().GetResourceHandle<Mesh>(L"QuadMesh");
 							break;
 						}
 					}
 					const uint64 modelStateHash = TerrainUtility::ComputeFoliageModelStateHash(terrain, billboardMesh);
-					const bool regenerate = terrain.IsFoliageDirty || terrain.FoliageConfigHash != cfgHash;
+					const bool reset = terrain.IsFoliageDirty || terrain.FoliageConfigHash != cfgHash;
+					const bool regenerate = UpdateFoliageCells(terrain, worldTransform.worldMatrix, foliageEyes, reset);
 					if (regenerate)
 					{
-						TerrainUtility::GenerateFoliageInstances(terrain, terrain.FoliageInstances);
 						terrain.FoliageGeneration = NextFoliageGeneration();
 						terrain.FoliageConfigHash = cfgHash;
 						terrain.IsFoliageDirty = false;
 					}
 					if (regenerate || terrain.FoliageModelStateHash != modelStateHash || terrain.FoliageDrawWorld != worldTransform.worldMatrix)
 					{
-						RebuildFoliageDrawSources(terrain, worldTransform.worldMatrix);
-						terrain.FoliageModelStateHash = modelStateHash;
+						const bool refreshModelHash = RebuildFoliageDrawSources(terrain, worldTransform.worldMatrix);
+						terrain.FoliageModelStateHash = refreshModelHash
+							? TerrainUtility::ComputeFoliageModelStateHash(terrain, billboardMesh) : modelStateHash;
 					}
 
 					const auto passSubmitStart = std::chrono::steady_clock::now();
@@ -1422,14 +1580,24 @@ void TerrainSystem::OnSubmit(entt::registry& registry, const vector<Scene*>& act
 							for (TargetPassEntry& target : targetPasses)
 							{
 								if (!target.acceptsFoliage || !target.pass->IsAcceptsBlendMode(source->materials[0]->GetBlendMode())) continue;
+								if (target.isShadow && !source->castShadows) continue; // 그림자 CPU 배치 수에서도 빠지게 여기서 거른다.
 								if (target.pointShadowBounds && source->bounds && source->bounds->IsValid() &&
 									!Collision::Intersects(*target.pointShadowBounds, *source->bounds))
 									continue;
 								const bool geometry = target.pass->GetPassType() == ERenderPassType::Geometry;
 								const bool acceptsLastLod = target.pass->IsAcceptsBlendMode(source->materials[source->lodCount - 1u]->GetBlendMode());
-								if (geometry && acceptsLastLod && (batch.allowGpu || renderer.IsGpuDrivenGeometryEnabled()))
+								if (geometry && acceptsLastLod &&
+									(batch.allowGpu || renderer.IsGpuDrivenGeometryEnabled()))
 								{
-									renderer.SubmitFoliage(batch, target.pass->GetID());
+									FoliageDrawBatch viewBatch = batch;
+
+									if (target.hasLODCamera)
+										viewBatch.lodEye = target.lodCamera.cameraPosition;
+									else if (target.hasCamera)
+										viewBatch.lodEye = target.camera.cameraPosition;
+
+									renderer.SubmitFoliage(viewBatch, target.pass->GetID());
+
 									++target.foliageMetric.GpuBatches;
 									continue;
 								}
@@ -1437,7 +1605,14 @@ void TerrainSystem::OnSubmit(entt::registry& registry, const vector<Scene*>& act
 									: (target.hasCamera ? &target.camera.cameraPosition : nullptr);
 								const auto buildStart = std::chrono::steady_clock::now();
 								cpuCommands.clear();
-								AppendFoliageCpuDraws(batch, eye, !geometry || !acceptsLastLod, cpuCommands, target.isShadow);
+								std::optional<Frustum> foliageFrustum;
+
+								if (geometry && target.hasCamera)
+									foliageFrustum = FrustumCuller::ExtractFrustum(target.camera.viewProjMatrix);
+
+								AppendFoliageCpuDraws(
+									batch, eye, !geometry || !acceptsLastLod, cpuCommands,
+									target.isShadow, foliageFrustum ? &*foliageFrustum : nullptr);
 
 								const auto queueStart = std::chrono::steady_clock::now();
 								for (const auto& command : cpuCommands)

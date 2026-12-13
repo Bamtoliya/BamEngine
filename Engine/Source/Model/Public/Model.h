@@ -7,6 +7,7 @@
 #include "Material.h"
 #include "Skeleton.h"
 #include "Animation.h"
+#include <string_view>
 #include <vector>
 
 BEGIN(Engine)
@@ -73,6 +74,8 @@ struct ModelRenderPart
 	ResourceHandle<Mesh> LOD1Mesh;
 	ResourceHandle<Mesh> LOD2Mesh;
 	mat4 ModelLocalTransform{ 1.f };
+	// Only an unambiguous LOD2 attachment at the same transform supplies its own material.
+	ResourceHandle<MaterialInterface> LOD2MaterialHandle;
 };
 
 CLASS()
@@ -112,7 +115,10 @@ public:
 	ResourceHandle<MaterialInterface> GetMeshMaterial(uint32 meshIndex) const;
 	// Requires a resident model without a skeleton. On failure, outParts is unchanged.
 	// Missing material mappings yield empty handles; placement rotation and per-mesh skin checks belong to the caller.
+	// LOD meshes attached at the same model-local transform as their base part are represented by the LOD handles.
 	[[nodiscard]] EResult BuildRenderParts(std::vector<ModelRenderPart>& outParts) const;
+	// A non-empty root selects a subtree by source node key or unique node name.
+	[[nodiscard]] EResult BuildRenderParts(std::vector<ModelRenderPart>& outParts, std::wstring_view root) const;
 	const std::vector<ModelMeshLOD>& GetMeshLODs() const { return m_MeshLODs; }
 	ResourceHandle<Mesh> GetMeshLOD(uint32 meshIndex, uint32 lodLevel) const
 	{

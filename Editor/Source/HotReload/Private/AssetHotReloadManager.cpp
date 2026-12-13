@@ -8,6 +8,7 @@
 #include "MaterialInstance.h"
 #include "ActionTimelineAsset.h"
 #include "TerrainLayerAsset.h"
+#include "FoliageTypeAsset.h"
 #include "PhysicsMaterial.h"
 #include "Logger.h"
 #include "NotificationManager.h"
@@ -18,7 +19,7 @@
 
 namespace
 {
-	enum class EAssetReloadKind { Unsupported, Texture, Material, Mesh, ActionTimeline, TerrainLayer, PhysicsMaterial, Localization };
+	enum class EAssetReloadKind { Unsupported, Texture, Material, Mesh, ActionTimeline, TerrainLayer, FoliageType, PhysicsMaterial, Localization };
 
 	std::wstring LowerAscii(std::wstring value)
 	{
@@ -64,6 +65,8 @@ namespace
 
 		if (name.ends_with(L".bamterrainlayer.json") || name.ends_with(L".bamterrainlayer"))
 			return EAssetReloadKind::TerrainLayer;
+		if (name.ends_with(L".bamfoliage.json") || name.ends_with(L".bamfoliage"))
+			return EAssetReloadKind::FoliageType;
 
 		if (name.ends_with(L".bamphysmat.json") || name.ends_with(L".bamphysmat"))
 			return EAssetReloadKind::PhysicsMaterial;
@@ -339,6 +342,7 @@ void AssetHotReloadManager::Update()
 		case EAssetReloadKind::Mesh: ProcessModifiedMesh(file); break;
 		case EAssetReloadKind::ActionTimeline: ProcessModifiedTimeline(file); break;
 		case EAssetReloadKind::TerrainLayer: ProcessModifiedTerrainLayer(file); break;
+		case EAssetReloadKind::FoliageType: ProcessModifiedFoliageType(file); break;
 		case EAssetReloadKind::PhysicsMaterial: ProcessModifiedPhysicsMaterial(file); break;
 		case EAssetReloadKind::Localization:
 			if (IsProjectLocalizationEvent(file)) reloadProject = true;
@@ -509,6 +513,20 @@ void AssetHotReloadManager::ProcessModifiedTerrainLayer(const std::filesystem::p
 		NotificationManager::Get().AddNotification(LOCAL("Notification.TerrainLayerHotReloaded"),
 			LOCAL_FMT("Notification.ReloadedFile", Engine::Unicode::WideToUtf8(layerPath.filename().wstring())),
 			ELogLevel::Info, 3.0f);
+	}
+}
+
+void AssetHotReloadManager::ProcessModifiedFoliageType(const std::filesystem::path& path)
+{
+	auto& manager = Engine::ResourceManager::Get();
+	for (const auto& handle : manager.GetResourceHandles<Engine::FoliageTypeAsset>())
+	{
+		auto* type = dynamic_cast<Engine::FoliageTypeAsset*>(manager.GetResource(handle));
+		if (!type || !MatchesResourceFile(*type, path)) continue;
+		const bool loaded = type->LoadFromFile(path);
+		NotificationManager::Get().AddNotification(
+			loaded ? LOCAL("Notification.FoliageTypeReloaded") : LOCAL("Notification.FoliageTypeReloadFailed"),
+			Engine::Unicode::WideToUtf8(path.filename().wstring()), loaded ? ELogLevel::Info : ELogLevel::Error, 3.0f);
 	}
 }
 

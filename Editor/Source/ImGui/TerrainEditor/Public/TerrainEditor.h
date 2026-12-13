@@ -29,6 +29,8 @@ public:
 	virtual ~TerrainEditor() override;
 
 	virtual void Draw() override;
+	void OnBeforeSceneUnload() override;
+	void SetOpen(bool open) override;
 
 	static TerrainEditor* Get() { return s_Instance; }
 	EPanelMenuCategory GetPanelMenuCategory() const override { return EPanelMenuCategory::SceneEditing; }
@@ -65,6 +67,9 @@ public:
 	void ToggleMirrorZ() { m_BrushParams.MirrorZ = !m_BrushParams.MirrorZ; }
 
 private:
+	void DiscardWorldPreview();
+	void DrawWorldPreview();
+	void ApplyWorldPreview(Engine::Scene& scene);
 	void DrawPalette(Engine::Scene& scene, Engine::Entity& targetEntity, Engine::TerrainComponent& terrain);
 	void ApplyBuiltinBrushPreset(int index);
 	void LoadUserPresets();
@@ -93,6 +98,10 @@ private:
 	Engine::TerrainSplinePaintParams m_SplinePaintParams{};
 	int m_RecipePreset = 0; // 0=Mountain, 1=Canyon, 2=Archipelago
 	bool m_RecipeApplyAutoSplat = true;
+	Engine::TerrainWorldPreview m_WorldPreview;
+	entt::entity m_PreviewTarget = entt::null;
+	std::vector<entt::entity> m_PreviewSelection;
+	int m_PreviewTile = 1;
 	Engine::Entity* m_TargetEntity = nullptr;
 	Engine::Entity* m_TargetSplineEntity = nullptr;
 	ETerrainTool m_Tool = ETerrainTool::Sculpt;

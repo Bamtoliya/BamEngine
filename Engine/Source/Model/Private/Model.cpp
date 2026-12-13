@@ -152,6 +152,11 @@ EResult Model::OnPostLoad()
 #pragma region Getter
 EResult Model::BuildRenderParts(vector<ModelRenderPart>& outParts) const
 {
+	return BuildRenderParts(outParts, {});
+}
+
+EResult Model::BuildRenderParts(vector<ModelRenderPart>& outParts, std::wstring_view root) const
+{
 	if (!IsResident())
 	{
 		ENGINE_LOG_ERROR("Model render parts require a resident model.");
@@ -213,9 +218,83 @@ EResult Model::BuildRenderParts(vector<ModelRenderPart>& outParts) const
 				return EResult::InvalidArgument;
 			}
 			parts.push_back({ nodeIndex, meshIndex, m_Meshes[meshIndex],
-				GetMeshMaterial(meshIndex), GetMeshLOD(meshIndex, 1), GetMeshLOD(meshIndex, 2), transform });
+				GetMeshMaterial(meshIndex), GetMeshLOD(meshIndex, 1), GetMeshLOD(meshIndex, 2), transform, {} });
 		}
 	}
+
+	// An authored LOD can also appear as a node attachment at the base part's transform.
+	vector<bool> lodAttachments(parts.size(), false);
+	for (auto& basePart : parts)
+	{
+		const Handle lod1 = basePart.LOD1Mesh.GetRawHandle();
+		const Handle lod2 = basePart.LOD2Mesh.GetRawHandle();
+		if (!lod1.IsValid() && !lod2.IsValid())
+			continue;
+		const ModelRenderPart* authoredLod2 = nullptr;
+		bool ambiguousLod2 = false;
+		for (size_t i = 0; i < parts.size(); ++i)
+		{
+			const auto& part = parts[i];
+			const Handle mesh = part.MeshHandle.GetRawHandle();
+			if (part.MeshIndex != basePart.MeshIndex && (mesh == lod1 || mesh == lod2) &&
+				part.ModelLocalTransform == basePart.ModelLocalTransform)
+			{
+				lodAttachments[i] = true;
+				if (mesh == lod2)
+				{
+					ambiguousLod2 |= authoredLod2 != nullptr;
+					authoredLod2 = &part;
+				}
+			}
+		}
+		if (authoredLod2 && !ambiguousLod2)
+			basePart.LOD2MaterialHandle = authoredLod2->MaterialHandle;
+	}
+
+	vector<bool> subtree;
+	if (!root.empty())
+	{
+		size_t keyIndex = m_Nodes.size();
+		size_t nameIndex = m_Nodes.size();
+		bool ambiguousName = false;
+		for (size_t i = 0; i < m_Nodes.size(); ++i)
+		{
+			const auto& node = m_Nodes[i];
+			if (node.SourceNodeKey == root)
+			{
+				if (keyIndex != m_Nodes.size()) return EResult::InvalidArgument;
+				keyIndex = i;
+			}
+			if (node.Name == root)
+			{
+				ambiguousName |= nameIndex != m_Nodes.size();
+				nameIndex = i;
+			}
+		}
+		const size_t rootIndex = keyIndex != m_Nodes.size() ? keyIndex : nameIndex;
+		if (rootIndex == m_Nodes.size() || (keyIndex == m_Nodes.size() && ambiguousName))
+			return EResult::InvalidArgument;
+
+		subtree.resize(m_Nodes.size(), false);
+		for (size_t i = rootIndex; i < m_Nodes.size(); ++i)
+		{
+			const auto parent = m_Nodes[i].ParentIndex;
+			subtree[i] = i == rootIndex || (parent >= 0 && subtree[static_cast<size_t>(parent)]);
+		}
+	}
+
+	size_t baseCount = 0;
+	for (size_t i = 0; i < parts.size(); ++i)
+	{
+		if (lodAttachments[i] || (!subtree.empty() && !subtree[parts[i].NodeIndex]))
+			continue;
+		if (baseCount != i)
+			parts[baseCount] = std::move(parts[i]);
+		++baseCount;
+	}
+	if (!root.empty() && baseCount == 0)
+		return EResult::InvalidArgument;
+	parts.resize(baseCount);
 	outParts.swap(parts);
 	return EResult::Success;
 }

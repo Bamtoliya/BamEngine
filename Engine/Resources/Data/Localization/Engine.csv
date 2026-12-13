@@ -1331,6 +1331,7 @@
 ,PROP_FOG_MAX_OPACITY,Fog Max Opacity,안개 최대 불투명도
 ,PROP_FOG_START_DIST,Fog Start Distance,안개 시작 거리
 ,PROP_FOG_TYPE,Fog Type,안개 타입
+,PROP_FOLIAGE_AUTHORED_LOD2,Use Original LOD2 Card,원본 LOD2 카드 사용
 ,PROP_FOLIAGE_INTERACTOR_RADIUS,Bend Radius (m),풀 눕힘 반경 (m)
 ,PROP_FOV,Field of View,시야각
 ,PROP_FPS,Frames Per Second,초당 프레임 수
@@ -1798,6 +1799,7 @@
 ,PROP_TERRAIN_FOLIAGE_CARD_PRESET,Card Preset,카드 프리셋
 ,PROP_TERRAIN_FOLIAGE_CULL_DISTANCE,Cull Distance (m),컬링 거리 (m)
 ,PROP_TERRAIN_FOLIAGE_DENSITY,Density (per m2),밀도 (m2당)
+,PROP_TERRAIN_FOLIAGE_DENSITY_FALLOFF_DISTANCE,Density Falloff Distance (m),밀도 감소 시작 거리 (m)
 ,PROP_TERRAIN_FOLIAGE_FADE_DISTANCE,Fade Distance (m),페이드 거리 (m)
 ,PROP_TERRAIN_FOLIAGE_LAYERS,Foliage Layers,식생 레이어
 ,PROP_TERRAIN_FOLIAGE_LOD1_DISTANCE,LOD1 Distance (m),LOD1 거리 (m)
@@ -1808,14 +1810,18 @@
 ,PROP_TERRAIN_FOLIAGE_MAX_SCALE,Max Scale,최대 크기
 ,PROP_TERRAIN_FOLIAGE_MAX_SLOPE,Max Slope (deg),최대 경사 (도)
 ,PROP_TERRAIN_FOLIAGE_MESH,Foliage Mesh,식생 메시
-,PROP_TERRAIN_FOLIAGE_MODEL,Foliage Model,식생 모델
 ,PROP_TERRAIN_FOLIAGE_MIN_HEIGHT,Min Height (0-1),최소 높이 (0-1)
 ,PROP_TERRAIN_FOLIAGE_MIN_SCALE,Min Scale,최소 크기
 ,PROP_TERRAIN_FOLIAGE_MIN_SLOPE,Min Slope (deg),최소 경사 (도)
 ,PROP_TERRAIN_FOLIAGE_MIN_WEIGHT,Min Layer Weight,최소 레이어 가중치
+,PROP_TERRAIN_FOLIAGE_MODEL,Foliage Model,식생 모델
 ,PROP_TERRAIN_FOLIAGE_SEED,Seed,시드
+,PROP_TERRAIN_FOLIAGE_SHADOW_DISTANCE,Shadow Distance (m),그림자 거리 (m)
 ,PROP_TERRAIN_FOLIAGE_TERRAIN_LAYER,Target Terrain Layer,대상 지형 레이어
 ,PROP_TERRAIN_FOLIAGE_TREE_WIND,Tree Wind,나무 바람
+,PROP_TERRAIN_FOLIAGE_TYPE,Foliage Type,식생 타입
+,PROP_TERRAIN_FOLIAGE_VARIANTS,Model Variants,모델 변형
+,PROP_TERRAIN_FOLIAGE_VARIANT_ROOT,Model Root Node,모델 루트 노드
 ,PROP_TERRAIN_FOLIAGE_WEIGHTED_DENSITY,Scale Density by Layer Weight,레이어 가중치에 따른 밀도
 ,PROP_TERRAIN_GPU_FOLIAGE,GPU Foliage Culling,GPU 식생 컬링
 ,PROP_TERRAIN_HEIGHT_BLEND_CONTRAST,Height Blend Contrast,높이 블렌드 대비
@@ -1942,6 +1948,7 @@
 ,PROP_USE_CCD,Use CCD,연속 충돌 감지 사용
 ,PROP_USE_DEAD_RECKONING,Use Dead Reckoning,추측 항법(Dead Reckoning) 사용
 ,PROP_USE_FIXED_SEED,Use Fixed Seed,고정 시드 사용
+,PROP_USE_FOLIAGE_TYPE,Use Foliage Type,식생 타입 사용
 ,PROP_USE_GRAPH_ATTACK_INPUT,Use Graph Attack Input,그래프 공격 입력 사용
 ,PROP_USE_GRAPH_MOVE_INPUT,Use Graph Movement Input,그래프 이동 입력 사용
 ,PROP_USE_INTENSITY_CURVE,Use Intensity Curve,조도 커브 사용
@@ -2131,6 +2138,7 @@
 ,TOOLTIP_FLOW_GATE,Pass enter to exit only while the gate is open.,게이트가 열려 있을 때만 enter를 exit로 전달합니다.
 ,TOOLTIP_FLOW_SEQUENCE,Finish then0 before running then1.,then0 실행을 마친 뒤 then1을 실행합니다.
 ,TOOLTIP_FLOW_WHILE_LOOP,Re-evaluate condition before each body iteration.,본문을 반복하기 전에 매번 조건을 다시 평가합니다.
+,TOOLTIP_FOLIAGE_AUTHORED_LOD2,Use the linked LOD2 mesh and its masked material at the billboard distance. Keeps the original orientation.,빌보드 거리에서 연결된 LOD2 메시와 원본 마스크 재질을 사용합니다. 원본 방향을 유지합니다.
 ,TOOLTIP_MATH_ABSOLUTE_VALUE,Return the absolute value.,절댓값을 반환합니다.
 ,TOOLTIP_MATH_ANGLES_IN_RADIANS,Angles use radians.,각도는 라디안 단위를 사용합니다.
 ,TOOLTIP_SHADER_CUSTOM_OUTPUT,A named value. Pick it in the material editor output preview to see it on the preview mesh. It is not used in game rendering yet.,이름 붙은 값입니다. 머티리얼 에디터의 출력 미리보기에서 고르면 미리보기 메시에 그대로 보입니다. 게임 렌더링에서는 아직 쓰지 않습니다.
@@ -2141,6 +2149,12 @@
 ,TOOLTIP_SHADER_SCENE_DEPTH,Linear view depth (m) of the opaque scene. ForwardTransparent only.,불투명 씬의 선형 뷰 깊이(m)입니다. ForwardTransparent 전용입니다.
 ,TOOLTIP_SHADER_SCREEN_UV,"Normalized screen-space coordinates [0, 1].",0~1 범위의 정규화된 화면 공간 좌표입니다.
 ,TOOLTIP_SHADER_STATIC_SWITCH,Chooses an input when the shader is compiled. The unused input is not generated.,셰이더를 컴파일할 때 입력 하나를 고릅니다. 고르지 않은 입력은 생성하지 않습니다.
+,TOOLTIP_TERRAIN_FOLIAGE_DENSITY_FALLOFF_DISTANCE,"Grass cards beyond this distance are thinned to distance-proportional density (at least 10%), and the rest grow to keep coverage. 0 disables.","이 거리 밖의 잔디 카드는 거리에 반비례해 솎고(최소 10%), 남은 카드를 키워 덮는 면적을 유지합니다. 0이면 끕니다."
+,TOOLTIP_TERRAIN_FOLIAGE_SHADOW_DISTANCE,Shadows stop at this distance from the camera. 0 keeps the default range. It never extends past the default range.,카메라에서 이 거리까지만 그림자를 그립니다. 0이면 기본 범위를 유지하며 기본 범위보다 멀어지지 않습니다.
+,TOOLTIP_TERRAIN_FOLIAGE_TYPE,Uses the shared appearance and keeps local placement rules. No instances appear if the type is missing.,외형은 에셋에서 가져오고 배치 규칙은 유지합니다. 타입이 누락되면 배치하지 않습니다.
+,TOOLTIP_TERRAIN_FOLIAGE_VARIANTS,Each placement uses one listed model subtree. Leave empty to use the complete model.,각 배치에는 목록의 모델 하위 계층 하나를 사용합니다. 비어 있으면 전체 모델을 사용합니다.
+,TOOLTIP_TERRAIN_FOLIAGE_VARIANT_BILLBOARD,Use a masked material with a texture containing this variant only. Leave empty to keep the mesh LOD.,이 변형 하나의 텍스처를 사용하는 마스크 재질을 지정합니다. 비어 있으면 메시 LOD를 유지합니다.
+,TOOLTIP_TERRAIN_FOLIAGE_VARIANT_ROOT,Choose the root of this variant from the assigned model.,지정한 모델에서 이 변형의 루트 노드를 선택합니다.
 ,UI_SETTINGS_APPLY,Apply,적용
 ,UI_SETTINGS_BACK,Back,뒤로
 ,UI_SETTINGS_BGM_VOLUME,BGM Volume,배경 음악 음량

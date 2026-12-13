@@ -66,6 +66,22 @@ namespace Engine
             return BoundingBox(aabb.min - vec3(padding), aabb.max + vec3(padding));
         }
 
+        // 각 평면에서 부호 있는 거리가 가장 작은 꼭짓점까지 내부여야 한다.
+        static bool ContainsBoundingBox(const Frustum& frustum, const BoundingBox& box)
+        {
+            for (const FrustumPlane& plane : frustum.Planes)
+            {
+                const vec3 nearest = {
+                    plane.Normal.x >= 0.f ? box.min.x : box.max.x,
+                    plane.Normal.y >= 0.f ? box.min.y : box.max.y,
+                    plane.Normal.z >= 0.f ? box.min.z : box.max.z
+                };
+                if (!(glm::dot(plane.Normal, nearest) + plane.Distance >= 0.f))
+                    return false;
+            }
+            return true;
+        }
+
         // worldBoundingBox가 프러스텀 내부에 (부분적으로라도) 존재하면 true를 반환합니다.
         // 판정 공식: dot(plane.Normal, positiveVertex) + plane.Distance >= 0 → 내부
         static bool TestBoundingBox(const Frustum& frustum, const BoundingBox& worldBoundingBox)

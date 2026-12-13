@@ -9,6 +9,8 @@
 #include <entt/entity/registry.hpp>
 #include <cstddef>
 #include <span>
+#include <string_view>
+#include <vector>
 
 BEGIN(Engine)
 
@@ -16,6 +18,7 @@ struct TerrainComponent;
 struct LandscapeComponent;
 struct TerrainFoliageInstance;
 struct TerrainFoliageLayer;
+struct TerrainFoliageVariant;
 struct FoliagePartInstanceTarget;
 class Model;
 class MaterialInterface;
@@ -300,6 +303,27 @@ struct TerrainBiomeRule
 	f32 BlockedSlopeDeg = 55.0f;
 };
 
+// CPU-only recipe results. Preview never owns live terrain meshes, textures or scene components.
+struct TerrainTilePreview
+{
+	entt::entity Entity = entt::null;
+	int32 TileX = 0, TileZ = 0;
+	uint32 Resolution = 0;
+	std::vector<f32> HeightData, BaseHeightData;
+	std::vector<uint8> SplatData, SplatDataExtra, AttributeData;
+	std::vector<uint32> FoliageCounts;
+	uint64 InputHash = 0;
+};
+
+struct TerrainWorldPreview
+{
+	std::vector<TerrainTilePreview> Tiles;
+	const entt::registry* Owner = nullptr;
+	entt::entity Landscape = entt::null;
+	uint64 LandscapeHash = 0;
+	bool ApplyAutoSplat = false;
+};
+
 class ENGINE_API TerrainUtility
 {
 public:
@@ -402,18 +426,22 @@ public:
 	static bool ComputeFoliageModelBounds(std::span<const FoliagePartBounds> parts, BoundingBox& outBounds, f32& outRadius);
 	// 상주 정적 모델의 파트와 LOD1을 준비한다. 실패 시 출력은 변경하지 않으며 GPU 버퍼는 검사하지 않는다.
 	[[nodiscard]] static EResult PrepareFoliageModelParts(const Model& model, const ResourceHandle<MaterialInterface>& materialOverride,
-		std::vector<ModelRenderPart>& outParts, BoundingBox& outBounds, f32& outRadius, bool& outHasWpo);
+		std::vector<ModelRenderPart>& outParts, BoundingBox& outBounds, f32& outRadius, bool& outHasWpo,
+		std::wstring_view root = {});
 	// billboardMesh는 엔진의 [-1, 1] QuadMesh여야 하고 배치 인스턴스는 양의 스케일을 사용해야 한다.
 	// 실패 시 출력은 변경하지 않는다.
 	[[nodiscard]] static EResult BuildFoliageModelDrawSources(const Model& model, const TerrainFoliageLayer& layer,
 		const ResourceHandle<Mesh>& billboardMesh, const mat4& world, uint32 instanceCount,
-		std::vector<FoliagePartInstanceTarget>& outTargets, f32& outRadius);
+		std::vector<FoliagePartInstanceTarget>& outTargets, f32& outRadius, const TerrainFoliageVariant* variant = nullptr);
 	static vec3 SampleFoliageRootColor(const TerrainComponent& terrain, const vec3& localPosition, std::span<const vec3> layerColors);
 	// 식생 레이어 설정의 변경 감지용 해시를 계산한다(L5-1).
 	static uint64 ComputeFoliageConfigHash(const TerrainComponent& terrain);
 	static uint64 ComputeFoliageModelStateHash(const TerrainComponent& terrain, const ResourceHandle<Mesh>& billboardMesh);
 	// 지형 레이어·높이·경사·속성(Hole/Water 제외)을 기반으로 프로시저럴 식생 인스턴스를 결정적으로 산출한다(L5-1).
-	static bool GenerateFoliageInstances(const TerrainComponent& terrain, std::vector<TerrainFoliageInstance>& outInstances);
+	// localRect(최소 X, 최소 Z, 최대 X, 최대 Z; 타일 모서리 기준 m)를 주면 그 영역의 격자점만 만들고 레이어 상한을 두지 않는다.
+	// 영역을 나눠 부르면 전체 생성과 같은 위치·변형이 나온다(카메라 주변 셀 생성).
+	static bool GenerateFoliageInstances(const TerrainComponent& terrain, std::vector<TerrainFoliageInstance>& outInstances,
+		const vec4* localRect = nullptr);
 	// 기존 식생 인스턴스 목록을 최신 지형 높이·법선에 재스냅하고 Hole/Water 영역의 인스턴스를 제거한다(L5-2).
 	static uint32 ResnapFoliageInstances(const TerrainComponent& terrain, std::vector<TerrainFoliageInstance>& instances);
 	// 대표 비파괴 절차적 랜드스케이프 레시피 프리셋(L6-1: 0=Mountain, 1=Canyon, 2=Archipelago).
@@ -426,6 +454,10 @@ public:
 	static bool EvaluateProceduralRecipe(TerrainComponent& terrain, const TerrainProceduralRecipe& recipe, const vec2& worldOriginXZ = vec2(0.0f));
 	// 높이·경사 규칙 기반으로 8레이어 스플랫맵과 Water/Blocked 속성맵을 자동 베이크한다(L6-2).
 	static bool ApplyBiomeAutoSplat(TerrainComponent& terrain, const std::vector<TerrainBiomeRule>& rules, bool preserveHoles = true);
+	static bool PreviewWorldProceduralTiles(entt::registry& registry, entt::entity landscape, const TerrainProceduralRecipe& recipe,
+		const std::vector<TerrainBiomeRule>& biomeRules, bool applyAutoSplat, TerrainWorldPreview& out);
+	// Validate the entire preview before committing. Success consumes the preview.
+	static bool ApplyWorldProceduralPreview(entt::registry& registry, TerrainWorldPreview& preview);
 	// 씬의 모든 멀티 타일에 동일 레시피·바이옴을 월드 연속 좌표로 일괄 생성한다(L6-3).
 	// landscape의 타일만 생성한다. entt::null이면 랜드스케이프에 속하지 않은 지형만 생성한다(R1-4).
 	static uint32 GenerateWorldProceduralTiles(entt::registry& registry, entt::entity landscape, const TerrainProceduralRecipe& recipe, const std::vector<TerrainBiomeRule>& biomeRules, bool applyAutoSplat = true);

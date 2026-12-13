@@ -5,6 +5,7 @@
 #include "Model.h"
 #include "MaterialInterface.h"
 #include "TerrainLayerAsset.h"
+#include "FoliageTypeAsset.h"
 #include "ResourceHandle.h"
 #include <array>
 #include <string>
@@ -88,15 +89,8 @@ namespace Engine
 
 		PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_TERRAIN_LAYER_ASSET"))
 		ResourceHandle<TerrainLayerAsset> Layer;
-	};
 
-	ENUM()
-	enum class ETerrainFoliageCardPreset : uint8
-	{
-		None = 0,
-		CrossQuad,
-		Star3Plane,
-		BentCluster,
+		bool operator==(const TerrainLayerSlot& other) const = default;
 	};
 
 	// 지형 레이어·경사·높이 기반 프로시저럴 잔디/식생 배치 규칙(L5-1).
@@ -108,47 +102,58 @@ namespace Engine
 		PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_ENABLED"))
 		bool Enabled = true;
 
-		PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_TERRAIN_FOLIAGE_MODEL"), CATEGORY("CATEGORY_ASSET_REFERENCES"))
+		PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_USE_FOLIAGE_TYPE"), CATEGORY("CATEGORY_ASSET_REFERENCES"))
+		bool UseFoliageType = false;
+
+		PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_TERRAIN_FOLIAGE_TYPE"), EDITCONDITION(UseFoliageType),
+		    TOOLTIP("TOOLTIP_TERRAIN_FOLIAGE_TYPE"), CATEGORY("CATEGORY_ASSET_REFERENCES"))
+		ResourceHandle<FoliageTypeAsset> TypeHandle;
+
+		PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_TERRAIN_FOLIAGE_MODEL"), EDITCONDITION(!UseFoliageType), CATEGORY("CATEGORY_ASSET_REFERENCES"))
 		ResourceHandle<Model> ModelHandle;
 
-		PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_TERRAIN_FOLIAGE_MESH"), EDITCONDITION(!ModelHandle),
+		PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_TERRAIN_FOLIAGE_VARIANTS"), EDITCONDITION(!UseFoliageType && (ModelHandle)),
+		    TOOLTIP("TOOLTIP_TERRAIN_FOLIAGE_VARIANTS"), CATEGORY("CATEGORY_ASSET_REFERENCES"))
+		std::vector<TerrainFoliageVariant> ModelVariants;
+
+		PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_TERRAIN_FOLIAGE_MESH"), EDITCONDITION(!UseFoliageType && (!ModelHandle)),
 		    CATEGORY("CATEGORY_ASSET_REFERENCES"))
 		ResourceHandle<Mesh> MeshHandle;
 
 		PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_TERRAIN_FOLIAGE_CARD_PRESET"),
-		    EDITCONDITION(!ModelHandle), CATEGORY("CATEGORY_TERRAIN_FOLIAGE"))
+		    EDITCONDITION(!UseFoliageType && (!ModelHandle)), CATEGORY("CATEGORY_TERRAIN_FOLIAGE"))
 		ETerrainFoliageCardPreset CardPreset = ETerrainFoliageCardPreset::None;
 
-		PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_TERRAIN_FOLIAGE_TREE_WIND"), EDITCONDITION(ModelHandle || CardPreset == None),
+		PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_TERRAIN_FOLIAGE_TREE_WIND"), EDITCONDITION(!UseFoliageType && (ModelHandle || CardPreset == None)),
 		    CATEGORY("CATEGORY_TERRAIN_FOLIAGE"))
 		bool EnableTreeWind = false;
 
-		PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_TERRAIN_FOLIAGE_LOD1_MESH"), EDITCONDITION(!ModelHandle && CardPreset == None),
+		PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_TERRAIN_FOLIAGE_LOD1_MESH"), EDITCONDITION(!UseFoliageType && (!ModelHandle && CardPreset == None)),
 		    CATEGORY("CATEGORY_DETAIL_LOD"))
 		ResourceHandle<Mesh> Lod1MeshHandle;
 
 		PROPERTY(EDITABLE, ALLOW_MISSING, RANGE(1.0, 1000.0, 1.0), DISPLAY_NAME("PROP_TERRAIN_FOLIAGE_LOD1_DISTANCE"),
-		    CATEGORY("CATEGORY_DETAIL_LOD"))
+		    EDITCONDITION(!UseFoliageType), CATEGORY("CATEGORY_DETAIL_LOD"))
 		f32 Lod1Distance = 45.0f;
 
-		PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_TERRAIN_FOLIAGE_BILLBOARD_MATERIAL"), EDITCONDITION(ModelHandle || CardPreset == None),
+		PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_TERRAIN_FOLIAGE_BILLBOARD_MATERIAL"), EDITCONDITION(!UseFoliageType && (ModelHandle || CardPreset == None)),
 		    CATEGORY("CATEGORY_DETAIL_LOD"))
 		ResourceHandle<MaterialInterface> BillboardMaterialHandle;
 
 		PROPERTY(EDITABLE, ALLOW_MISSING, RANGE(1.0, 1000.0, 1.0), DISPLAY_NAME("PROP_TERRAIN_FOLIAGE_BILLBOARD_DISTANCE"),
-		    CATEGORY("CATEGORY_DETAIL_LOD"))
+		    EDITCONDITION(!UseFoliageType), CATEGORY("CATEGORY_DETAIL_LOD"))
 		f32 BillboardDistance = 100.0f;
 
 		PROPERTY(EDITABLE, ALLOW_MISSING, RANGE(0.0, 100.0, 1.0), DISPLAY_NAME("PROP_TERRAIN_FOLIAGE_LOD_FADE"),
-		    CATEGORY("CATEGORY_DETAIL_LOD"))
+		    EDITCONDITION(!UseFoliageType), CATEGORY("CATEGORY_DETAIL_LOD"))
 		f32 LodCrossFadeDistance = 8.0f;
 
-		PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_TERRAIN_FOLIAGE_CANOPY_NORMALS"), EDITCONDITION(ModelHandle || CardPreset == None),
+		PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_TERRAIN_FOLIAGE_CANOPY_NORMALS"), EDITCONDITION(!UseFoliageType && (ModelHandle || CardPreset == None)),
 		    CATEGORY("CATEGORY_TERRAIN_FOLIAGE"))
 		bool UseSphericalCanopyNormals = false;
 
 		PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_TERRAIN_FOLIAGE_MATERIAL"),
-		    CATEGORY("CATEGORY_ASSET_REFERENCES"))
+		    EDITCONDITION(!UseFoliageType), CATEGORY("CATEGORY_ASSET_REFERENCES"))
 		ResourceHandle<MaterialInterface> MaterialHandle;
 
 		// 배치 기준 스플랫 레이어 인덱스(0~7).
@@ -197,15 +202,28 @@ namespace Engine
 		bool AlignToNormal = true;
 
 		PROPERTY(EDITABLE, ALLOW_MISSING, RANGE(5.0, 1000.0, 5.0), DISPLAY_NAME("PROP_TERRAIN_FOLIAGE_CULL_DISTANCE"),
-		    CATEGORY("CATEGORY_DETAIL_LOD"))
+		    EDITCONDITION(!UseFoliageType), CATEGORY("CATEGORY_DETAIL_LOD"))
 		f32 CullDistance = 120.0f;
 
 		PROPERTY(EDITABLE, ALLOW_MISSING, RANGE(0.0, 1000.0, 1.0), DISPLAY_NAME("PROP_TERRAIN_FOLIAGE_FADE_DISTANCE"),
-		    CATEGORY("CATEGORY_DETAIL_LOD"))
+		    EDITCONDITION(!UseFoliageType), CATEGORY("CATEGORY_DETAIL_LOD"))
 		f32 FadeDistance = 0.0f;
+
+		PROPERTY(EDITABLE, ALLOW_MISSING, RANGE(0.0, 1000.0, 5.0), DISPLAY_NAME("PROP_TERRAIN_FOLIAGE_DENSITY_FALLOFF_DISTANCE"),
+		    TOOLTIP("TOOLTIP_TERRAIN_FOLIAGE_DENSITY_FALLOFF_DISTANCE"), EDITCONDITION(!UseFoliageType), CATEGORY("CATEGORY_DETAIL_LOD"))
+		f32 DensityFalloffDistance = 0.0f;
+
+		PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_CAST_SHADOW"), EDITCONDITION(!UseFoliageType), CATEGORY("CATEGORY_SHADOW"))
+		bool CastShadows = true;
+
+		PROPERTY(EDITABLE, ALLOW_MISSING, RANGE(0.0, 1000.0, 5.0), DISPLAY_NAME("PROP_TERRAIN_FOLIAGE_SHADOW_DISTANCE"),
+		    TOOLTIP("TOOLTIP_TERRAIN_FOLIAGE_SHADOW_DISTANCE"), EDITCONDITION(!UseFoliageType && CastShadows), CATEGORY("CATEGORY_SHADOW"))
+		f32 ShadowDistance = 0.0f;
 
 		PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_TERRAIN_FOLIAGE_SEED"), CATEGORY("CATEGORY_FOLIAGE_PLACEMENT"))
 		uint32 Seed = 1001u;
+
+		bool operator==(const TerrainFoliageLayer& other) const = default;
 	};
 
 	// 산출된 식생 인스턴스 하나(지형 로컬 좌표, 직렬화 제외).
@@ -216,6 +234,7 @@ namespace Engine
 		f32 Yaw = 0.0f;
 		f32 Scale = 1.0f;
 		uint32 LayerIndex = 0;
+		uint32 VariantIndex = 0;
 	};
 
 	// 비파괴 지형 편집 레이어(L7-4: BaseHeightData 위 가중 델타 합성, 직렬화 제외).
@@ -414,6 +433,10 @@ namespace Engine
 		// ── 프로시저럴 식생 런타임 캐시 (L5, 직렬화 제외) ──
 		static constexpr uint32 MaxFoliageInstancesPerLayer = 4096;
 		std::vector<TerrainFoliageInstance> FoliageInstances;
+		// 카메라 주변 셀 생성: 셀별 배치를 캐시하고 컬링 반경 밖 셀은 비운다. FoliageInstances는 활성 셀을 이은 결과다.
+		static constexpr f32 FoliageCellSize = 32.0f;
+		std::vector<std::vector<TerrainFoliageInstance>> FoliageCellInstances;
+		std::vector<uint8> FoliageCellActive;
 		bool IsFoliageDirty = true;
 		uint64 FoliageGeneration = 0;
 		uint64 FoliageConfigHash = 0;

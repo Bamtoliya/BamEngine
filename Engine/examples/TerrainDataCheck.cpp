@@ -3,6 +3,7 @@
 #include "Collision.h"
 #include "SplineComponent.h"
 #include <algorithm>
+#include <tuple>
 #include <array>
 #include <cmath>
 #include <cstring>
@@ -13,6 +14,7 @@
 #include "TerrainDataFile.h"
 #include "IDComponent.h"
 #include "TerrainLayerAsset.h"
+#include "FoliageTypeAsset.h"
 #include "ReflectionRegistry.h"
 #include "ResourceManager.h"
 #include "Functions.h"
@@ -316,6 +318,69 @@ int CheckLayersAndAttributes()
 }
 
 // 지형 레이어 에셋: 설정 저장 왕복(한글 파일명), 파일의 키·경로가 등록 식별자를 덮어쓰지 않음, 표시 이름·확장자 판정
+int CheckFoliageTypeAsset(const std::filesystem::path& folder)
+{
+	using namespace Engine;
+	auto terrain = MakeBrushTerrain();
+	TerrainUtility::EnsureLayerData(terrain);
+	auto& rule = terrain.FoliageLayers.emplace_back();
+	rule.Seed = 2026u;
+	rule.Density = 0.5f;
+	std::vector<TerrainFoliageInstance> legacy, typed, reordered;
+	if (!TerrainUtility::GenerateFoliageInstances(terrain, legacy) || legacy.empty())
+		return Fail("Legacy foliage baseline was empty.");
+	rule.UseFoliageType = true;
+	if (!TerrainUtility::GenerateFoliageInstances(terrain, typed) || !typed.empty())
+		return Fail("Missing foliage type must not fall back to the inline layer.");
+
+	const auto path = folder / L"식생.bamfoliage.json";
+	FoliageTypeSettings settings;
+	settings.ModelVariants.resize(2);
+	settings.ModelVariants[0].ModelRoot = L"A";
+	settings.ModelVariants[0].UseAuthoredLod2 = true;
+	settings.ModelVariants[1].ModelRoot = L"B";
+	settings.CullDistance = 77.f;
+	auto& manager = ResourceManager::Get();
+	auto* source = FoliageTypeAsset::CreateEmpty();
+	const bool saved = source && source->SetSettings(settings) && source->SaveToFile(path);
+	if (source) manager.DestroyResource(source);
+	if (!saved) return Fail("Foliage type save failed.");
+
+	FoliageTypeCreateDesc desc;
+	desc.Key = L"Project://Test/FoliageType";
+	desc.Path = path.wstring();
+	rule.TypeHandle = manager.AddResource<FoliageTypeAsset>(desc.Key, FoliageTypeAsset::Create(&desc));
+	auto* type = rule.TypeHandle.Get();
+	if (!type || type->GetSettings().ModelVariants.size() != 2 || type->GetSettings().CullDistance != 77.f ||
+		!type->GetSettings().ModelVariants[0].UseAuthoredLod2 || type->GetSettings().ModelVariants[1].UseAuthoredLod2 ||
+		type->GetKey() != NormalizePath(desc.Key))
+		return Fail("Foliage type settings or loader identity did not survive reload.");
+	if (!TerrainUtility::GenerateFoliageInstances(terrain, typed) || typed.size() != legacy.size())
+		return Fail("A shared appearance changed placement count.");
+	const auto hash = TerrainUtility::ComputeFoliageConfigHash(terrain);
+	rule.CullDistance = 99.f;
+	if (hash != TerrainUtility::ComputeFoliageConfigHash(terrain))
+		return Fail("Inactive inline appearance invalidated the shared type.");
+	std::swap(settings.ModelVariants[0], settings.ModelVariants[1]);
+	if (!type->SetSettings(settings) || hash == TerrainUtility::ComputeFoliageConfigHash(terrain) ||
+		!TerrainUtility::GenerateFoliageInstances(terrain, reordered) || reordered.size() != typed.size())
+		return Fail("Foliage type edit was not propagated.");
+	for (std::size_t i = 0; i < typed.size(); ++i)
+	{
+		if (legacy[i].LocalPosition != typed[i].LocalPosition || legacy[i].Yaw != typed[i].Yaw ||
+			legacy[i].Scale != typed[i].Scale || typed[i].LocalPosition != reordered[i].LocalPosition ||
+			typed[i].VariantIndex > 1u || reordered[i].VariantIndex != 1u - typed[i].VariantIndex)
+			return Fail("Reordering a shared type changed the selected node or placement.");
+	}
+	settings.ModelVariants[1].ModelRoot = settings.ModelVariants[0].ModelRoot;
+	if (type->SetSettings(settings) || type->GetSettings().ModelVariants[1].ModelRoot != L"A")
+		return Fail("Duplicate node keys must be rejected without replacing settings.");
+	rule.UseFoliageType = false;
+	if (!TerrainUtility::GenerateFoliageInstances(terrain, reordered) || reordered.size() != legacy.size())
+		return Fail("Disabling the type must restore inline placement.");
+	return 0;
+}
+
 int CheckTerrainLayerAsset()
 {
 	using namespace Engine;
@@ -336,6 +401,7 @@ int CheckTerrainLayerAsset()
 	std::filesystem::remove_all(folder, ec);
 	std::filesystem::create_directories(folder, ec);
 	const auto path = folder / L"암석.bamterrainlayer.json";
+	if (const int result = CheckFoliageTypeAsset(folder); result != 0) return result;
 
 	TerrainLayerSettings settings;
 	settings.Roughness = 0.42f;
@@ -593,6 +659,11 @@ int CheckChunkLodAndCulling()
 		TerrainUtility::IsChunkVisibleInFrustum(frustum, behindBox) ||
 		TerrainUtility::IsChunkVisibleInFrustum(frustum, sideBox))
 		return Fail("Chunk frustum culling misclassified front, behind, or side bounds.");
+	const BoundingBox crossingBox(frontBox.min, sideBox.max);
+	if (!FrustumCuller::ContainsBoundingBox(frustum, frontBox) ||
+		FrustumCuller::ContainsBoundingBox(frustum, behindBox) ||
+		!FrustumCuller::TestBoundingBox(frustum, crossingBox) || FrustumCuller::ContainsBoundingBox(frustum, crossingBox))
+		return Fail("Shadow source bounds must distinguish full containment from a partial intersection.");
 
 	// 5. 거리 계산 및 히스테리시스 기반 LOD 선택
 	if (!Near(TerrainUtility::ComputeDistanceToBoundingBox(vec3(0.0f, 2.0f, 0.0f), frontBox), 0.0f) ||
@@ -1045,8 +1116,69 @@ int CheckProceduralFoliageAndResnap()
 		if (!Near(inst.LocalPosition.y, 2.5f))
 			return Fail("Generated foliage height did not match flat terrain height.");
 	}
+	{
+		// 영역별 생성(카메라 주변 셀)은 전체 생성의 배치를 겹침 없이 나눠 가져야 한다.
+		const f32 splitX = terrain.Width * 0.37f, splitZ = terrain.Length * 0.5f;
+		const vec4 rects[] = { { 0.0f, 0.0f, splitX, splitZ }, { splitX, 0.0f, terrain.Width, splitZ },
+			{ 0.0f, splitZ, splitX, terrain.Length }, { splitX, splitZ, terrain.Width, terrain.Length } };
+		std::vector<TerrainFoliageInstance> merged, part;
+		for (const vec4& rect : rects)
+		{
+			if (!TerrainUtility::GenerateFoliageInstances(terrain, part, &rect))
+				return Fail("Region foliage generation failed.");
+			merged.insert(merged.end(), part.begin(), part.end());
+		}
+		const auto byPosition = [](const auto& a, const auto& b)
+			{ return std::tie(a.LocalPosition.x, a.LocalPosition.z) < std::tie(b.LocalPosition.x, b.LocalPosition.z); };
+		auto full = firstPass;
+		std::sort(full.begin(), full.end(), byPosition);
+		std::sort(merged.begin(), merged.end(), byPosition);
+		const auto same = [](const auto& a, const auto& b) { return a.LocalPosition == b.LocalPosition && a.Yaw == b.Yaw && a.Scale == b.Scale; };
+		if (merged.size() != full.size() || !std::equal(merged.begin(), merged.end(), full.begin(), same))
+			return Fail("Region foliage generation must partition the full placement exactly.");
+	}
+
+	auto& variantLayer = terrain.FoliageLayers.front();
+	variantLayer.ModelVariants.resize(3);
+	for (std::size_t i = 0; i < variantLayer.ModelVariants.size(); ++i)
+		variantLayer.ModelVariants[i].ModelRoot = std::to_wstring(i);
+	std::vector<TerrainFoliageInstance> variantRepeat;
+	if (!TerrainUtility::GenerateFoliageInstances(terrain, secondPass) || secondPass.size() != firstPass.size() ||
+		!TerrainUtility::GenerateFoliageInstances(terrain, variantRepeat) || variantRepeat.size() != firstPass.size())
+		return Fail("Model variants must share the original placement count.");
+	std::array<bool, 3> variantsSeen{};
+	for (std::size_t i = 0; i < firstPass.size(); ++i)
+	{
+		const auto& placement = secondPass[i];
+		if (placement.VariantIndex >= variantsSeen.size() || placement.VariantIndex != variantRepeat[i].VariantIndex ||
+			placement.LocalPosition != firstPass[i].LocalPosition || placement.Scale != firstPass[i].Scale ||
+			placement.Yaw != firstPass[i].Yaw || placement.LayerIndex != firstPass[i].LayerIndex)
+			return Fail("Model variant selection must be deterministic and preserve placement.");
+		variantsSeen[placement.VariantIndex] = true;
+	}
+	if (!variantsSeen[0] || !variantsSeen[1] || !variantsSeen[2])
+		return Fail("The seeded fixture must select every model variant.");
+	variantLayer.ModelVariants.clear();
 
 	const uint64 legacyHash = TerrainUtility::ComputeFoliageConfigHash(terrain);
+	{
+		// 3단계: 렌더 전용 설정은 드로우 소스만, 타일 좌표는 배치를 무효화한다.
+		auto& rule = terrain.FoliageLayers.front();
+		const TerrainFoliageLayer original = rule;
+		const uint64 drawHash = TerrainUtility::ComputeFoliageModelStateHash(terrain, {});
+		rule.CullDistance += 10.0f;
+		rule.Lod1Distance += 5.0f;
+		rule.EnableTreeWind = !rule.EnableTreeWind;
+		if (TerrainUtility::ComputeFoliageConfigHash(terrain) != legacyHash ||
+			TerrainUtility::ComputeFoliageModelStateHash(terrain, {}) == drawHash)
+			return Fail("Render-only foliage settings must refresh draw sources without regenerating placement.");
+		rule = original;
+		++terrain.TileX;
+		const bool tileMoved = TerrainUtility::ComputeFoliageConfigHash(terrain) != legacyHash;
+		--terrain.TileX;
+		if (!tileMoved)
+			return Fail("Tile coordinates select variants and must invalidate placement.");
+	}
 	terrain.FoliageLayers.front().ScaleDensityByLayerWeight = true;
 	if (TerrainUtility::ComputeFoliageConfigHash(terrain) == legacyHash ||
 		!TerrainUtility::GenerateFoliageInstances(terrain, secondPass) || secondPass.size() != firstPass.size())
@@ -1229,6 +1361,76 @@ int CheckFoliageMotionIds()
 				return Fail("Foliage parts and LODs must not share a motion history key.");
 		}
 	}
+	{
+		// 4단계: 그림자 정책은 그림자 패스만 거르고 기본값은 기존 그림자 제출을 유지한다.
+		auto shadowed = std::make_shared<FoliageDrawSource>(*first);
+		const FoliageDrawBatch shadowBatch{ shadowed, { 1u, 9u, 0u }, 42u, false };
+		const auto countDraws = [&](bool shadowPass)
+			{
+				std::vector<StaticDrawCommand> drawn;
+				AppendFoliageCpuDraws(shadowBatch, &eye, false, drawn, shadowPass);
+				return drawn.size();
+			};
+		const std::size_t mainCount = countDraws(false);
+		ApplyFoliageShadowPolicy(*shadowed, true, 0.0f);
+		if (countDraws(true) == 0u || shadowed->shadowRange)
+			return Fail("The default foliage shadow policy must keep the existing shadow draws.");
+		ApplyFoliageShadowPolicy(*shadowed, true, 30.0f); // 인스턴스는 44m에 있다.
+		if (countDraws(true) != 0u || countDraws(false) != mainCount || !shadowed->shadowRange ||
+			*shadowed->shadowRange != vec2(30.0f) || !IsFoliageFadeConfigurationValid(*shadowed))
+			return Fail("Foliage shadow distance must limit only shadow draws.");
+		shadowed->shadowRange.reset();
+		ApplyFoliageShadowPolicy(*shadowed, false, 0.0f);
+		if (countDraws(true) != 0u || countDraws(false) != mainCount)
+			return Fail("Disabling foliage shadows must keep the main pass draws.");
+		shadowed->range = vec2(100.0f, 90.0f);
+		ApplyFoliageShadowPolicy(*shadowed, true, 200.0f);
+		if (!shadowed->shadowRange || *shadowed->shadowRange != vec2(100.0f, 90.0f))
+			return Fail("Foliage shadow distance must not extend past the draw range.");
+	}
+	{
+		// C2: 거리 솎기는 시작 거리 안을 건드리지 않고, 밖에서는 falloff/거리 비율만 남기며 남은 인스턴스를 키운다.
+		FoliageDensityThin thin;
+		if (!ThinFoliageByDistance(30.0f, vec3(1.0f, 0.0f, 2.0f), 29.0f, thin) || thin.scale != 1.0f || thin.fade != 0.0f ||
+			!ThinFoliageByDistance(0.0f, vec3(1.0f, 0.0f, 2.0f), 500.0f, thin) || thin.scale != 1.0f)
+			return Fail("Foliage density thinning must not affect instances inside the falloff distance or when disabled.");
+		const auto keptFraction = [&](f32 distance, f32 expectedScale)
+			{
+				uint32 kept = 0u;
+				for (int z = 0; z < 100; ++z)
+					for (int x = 0; x < 100; ++x)
+						if (ThinFoliageByDistance(30.0f, vec3(x * 0.731f, 0.0f, z * 0.613f), distance, thin))
+						{
+							++kept;
+							if (std::abs(thin.scale - expectedScale) > 1e-4f || thin.fade < 0.0f || thin.fade > 1.0f) return -1.0f;
+						}
+				return static_cast<f32>(kept) / 10000.0f;
+			};
+		const f32 quarter = keptFraction(120.0f, 2.0f);
+		const f32 minimum = keptFraction(3000.0f, 1.0f / std::sqrt(FoliageMinDensityFraction));
+		if (std::abs(quarter - 0.25f) > 0.02f || std::abs(minimum - FoliageMinDensityFraction) > 0.02f)
+			return Fail("Foliage density thinning must keep falloff/distance of instances, clamped to the minimum fraction.");
+
+		// 44m 원 위 64개 인스턴스: CPU 제출 결과가 공용 규칙의 예측(개수·확대)과 같아야 한다.
+		auto thinned = std::make_shared<FoliageDrawSource>();
+		thinned->motionInstanceCount = 0u;
+		thinned->densityFalloffDistance = 22.0f;
+		uint32 expected = 0u;
+		for (uint32 i = 0; i < 64u; ++i)
+		{
+			FoliageGpuInstance ring{};
+			ring.instance.worldMatrix = mat4(1.0f);
+			const f32 angle = static_cast<f32>(i) * 0.098f;
+			ring.centerRadius = vec4(44.0f * std::cos(angle), 0.0f, 44.0f * std::sin(angle), 1.0f);
+			expected += ThinFoliageByDistance(22.0f, vec3(ring.centerRadius), glm::length(vec3(ring.centerRadius) - eye), thin) ? 1u : 0u;
+			thinned->instances.push_back(ring);
+		}
+		std::vector<StaticDrawCommand> drawn;
+		AppendFoliageCpuDraws({ thinned, { 1u, 9u, 0u }, 42u, false }, &eye, false, drawn);
+		if (expected == 0u || expected == 64u || drawn.size() != expected || std::any_of(drawn.begin(), drawn.end(),
+			[](const auto& command) { return std::abs(glm::length(vec3(command.worldMatrix[0])) - std::sqrt(2.0f)) > 1e-3f; }))
+			return Fail("CPU foliage draws must apply the same density thinning and scale as the shared rule.");
+	}
 
 	commands.clear();
 	AppendFoliageCpuDraws({ first, { 1u, 9u, 0u }, 42u, false, 100u, 2u }, &eye, false, commands);
@@ -1369,6 +1571,7 @@ int CheckFoliageBillboardTransition()
 	FoliageGpuInstance instance{};
 	instance.centerRadius = vec4(100.0f, 0.0f, 0.0f, 1.0f);
 	source->instances.push_back(instance);
+	source->bounds = BoundingBox(vec3(99.0f, -1.0f, -1.0f), vec3(101.0f, 1.0f, 1.0f));
 	const vec3 eye(0.0f);
 	std::vector<StaticDrawCommand> commands;
 	AppendFoliageCpuDraws({ source, { 1u, 9u, 0u }, 42u, false }, &eye, true, commands, true);
@@ -1378,6 +1581,14 @@ int CheckFoliageBillboardTransition()
 	AppendFoliageCpuDraws({ source, { 1u, 9u, 0u }, 42u, false }, &eye, true, commands, false);
 	if (!commands.empty())
 		return Fail("Non-shadow model-only draws must keep the camera range.");
+	const vec3 farEye(-22.0f, 0.0f, 0.0f);
+	AppendFoliageCpuDraws({ source, { 1u, 9u, 0u }, 42u, false }, &farEye, true, commands, true);
+	if (!commands.empty())
+		return Fail("A source outside the shadow range must not emit commands.");
+	AppendFoliageCpuDraws({ source, { 1u, 9u, 0u }, 42u, false }, nullptr, true, commands, true);
+	if (commands.size() != 1u)
+		return Fail("Missing camera data must not reject a bounded shadow source by distance.");
+	commands.clear();
 
 	auto billboardSource = std::make_shared<FoliageDrawSource>();
 	billboardSource->mode[0] = -4.0f;
@@ -1549,6 +1760,192 @@ int CheckProceduralRecipeAndBiomes()
 			reg, entt::null, TerrainUtility::MakeProceduralRecipePreset(2u, 42u), TerrainUtility::MakeDefaultBiomeRules(), true);
 		if (built != 2u)
 			return Fail("GenerateWorldProceduralTiles did not generate all terrain tiles.");
+	}
+
+	// 5. 월드 미리보기는 타일 생성 순서와 무관해야 하며 승인 전에는 원본을 수정하지 않는다.
+	{
+		TerrainProceduralRecipe recipe{};
+		recipe.BaseHeight = 0.35f;
+		auto& noise = recipe.Ops.emplace_back();
+		noise.Frequency = 0.1f;
+		noise.Amplitude = 0.04f;
+		std::vector<TerrainBiomeRule> rules(2);
+		rules[0].MaxHeight = 0.5f;
+		rules[1].MinHeight = 0.5f;
+		rules[1].TargetLayer = 5;
+
+		entt::registry forward, reverse;
+		std::array<TerrainComponent, 2> original;
+		for (int32 x = 0; x < 2; ++x)
+		{
+			auto& tile = original[x];
+			tile = MakeBrushTerrain();
+			tile.TileX = x;
+			TerrainUtility::EnsureLayerData(tile);
+			tile.AttributeData[18] = static_cast<uint8>(ETerrainAttribute::Hole);
+			tile.AttributeData[19] = static_cast<uint8>(ETerrainAttribute::Water);
+			tile.AttributeData[20] = static_cast<uint8>(ETerrainAttribute::Blocked);
+			if (!TerrainUtility::InitializeEditLayers(tile))
+				return Fail("World preview edit layer setup failed.");
+			for (int z = 4; z <= 12; ++z)
+				for (int u = 4; u <= 10 + x; ++u)
+					tile.EditLayers.front().HeightDelta[z * 17 + u] = 0.4f;
+			if (!TerrainUtility::RecompositeEditLayers(tile))
+				return Fail("World preview sculpt setup failed.");
+			for (const auto& rule : rules)
+			{
+				auto& layer = tile.FoliageLayers.emplace_back();
+				layer.TargetTerrainLayer = rule.TargetLayer;
+				layer.Density = 1.0f;
+				layer.MaxSlopeDeg = 90.0f;
+			}
+			tile.IsDataDirty = false;
+			forward.emplace<TerrainComponent>(forward.create(), tile);
+		}
+		for (int32 x = 1; x >= 0; --x)
+			reverse.emplace<TerrainComponent>(reverse.create(), original[x]);
+
+		const auto unchanged = [&](entt::registry& world)
+		{
+			const auto view = world.view<TerrainComponent>();
+			if (view.size() != 2) return false;
+			for (auto [entity, tile] : view.each())
+			{
+				if (tile.TileX < 0 || tile.TileX > 1 || tile.TileZ != 0) return false;
+				const auto& before = original[tile.TileX];
+				if (tile.IsDataDirty || tile.HeightData != before.HeightData ||
+					tile.BaseHeightData != before.BaseHeightData ||
+					tile.SplatData != before.SplatData || tile.SplatDataExtra != before.SplatDataExtra ||
+					tile.AttributeData != before.AttributeData || tile.EditLayers.size() != 1 ||
+					tile.EditLayers.front().HeightDelta != before.EditLayers.front().HeightDelta)
+					return false;
+			}
+			return true;
+		};
+		TerrainWorldPreview a, b;
+		if (!TerrainUtility::PreviewWorldProceduralTiles(forward, entt::null, recipe, rules, true, a) ||
+			!TerrainUtility::PreviewWorldProceduralTiles(reverse, entt::null, recipe, rules, true, b) ||
+			a.Tiles.size() != 2 || b.Tiles.size() != 2 || !unchanged(forward) || !unchanged(reverse))
+			return Fail("World preview must generate both tiles without modifying either registry.");
+
+		const auto findTile = [](const TerrainWorldPreview& preview, int32 x) -> const TerrainTilePreview*
+		{
+			for (const auto& tile : preview.Tiles)
+				if (tile.TileX == x && tile.TileZ == 0) return &tile;
+			return nullptr;
+		};
+		for (int32 x = 0; x < 2; ++x)
+		{
+			const auto* tile = findTile(a, x);
+			const auto* other = findTile(b, x);
+			if (!tile || !other || tile->HeightData.size() != 17 * 17 || tile->SplatData.size() != 17 * 17 * 4 ||
+				tile->SplatDataExtra.size() != 17 * 17 * 4 || tile->HeightData != other->HeightData ||
+				tile->BaseHeightData != other->BaseHeightData ||
+				tile->SplatData != other->SplatData || tile->SplatDataExtra != other->SplatDataExtra ||
+				tile->AttributeData != other->AttributeData || tile->FoliageCounts != other->FoliageCounts)
+				return Fail("Terrain preview changed when tile creation order was reversed.");
+			if (tile->AttributeData != original[x].AttributeData || tile->SplatData[0] != 255 ||
+				tile->SplatDataExtra[(8 * 17 + 8) * 4 + 1] != 255 || tile->FoliageCounts.size() != 2 ||
+				tile->FoliageCounts[0] == 0 || tile->FoliageCounts[1] == 0)
+				return Fail("Preview lost protected attributes or failed to scatter both low and sculpted biomes.");
+		}
+		const auto& left = *findTile(a, 0);
+		const auto& right = *findTile(a, 1);
+		for (int z = 0; z <= 16; ++z)
+		{
+			const int l = z * 17 + 16, r = z * 17;
+			if (!Near(left.HeightData[l], right.HeightData[r]) ||
+				!std::equal(left.SplatData.begin() + l * 4, left.SplatData.begin() + l * 4 + 4,
+					right.SplatData.begin() + r * 4) ||
+				!std::equal(left.SplatDataExtra.begin() + l * 4, left.SplatDataExtra.begin() + l * 4 + 4,
+					right.SplatDataExtra.begin() + r * 4))
+				return Fail("Terrain preview produced different height or splat values at the same world edge.");
+		}
+
+		b.Tiles.back().HeightData.pop_back();
+		if (TerrainUtility::ApplyWorldProceduralPreview(reverse, b) || !unchanged(reverse))
+			return Fail("An invalid final tile must prevent the entire preview from being applied.");
+		const auto expected = a;
+		if (!TerrainUtility::ApplyWorldProceduralPreview(forward, a) || !a.Tiles.empty())
+			return Fail("Applying a valid world preview must commit and consume it.");
+		for (const auto& tile : expected.Tiles)
+		{
+			const auto& applied = forward.get<TerrainComponent>(tile.Entity);
+			const auto& delta = original[tile.TileX].EditLayers.front().HeightDelta;
+			if (applied.TileX != tile.TileX || !applied.IsDataDirty || applied.HeightData != tile.HeightData ||
+				applied.SplatData != tile.SplatData || applied.SplatDataExtra != tile.SplatDataExtra ||
+				applied.AttributeData != tile.AttributeData || applied.EditLayers.size() != 1 ||
+				applied.EditLayers.front().HeightDelta != delta || applied.BaseHeightData.size() != delta.size() ||
+				applied.BaseHeightData != tile.BaseHeightData)
+				return Fail("Applied terrain differs from the preview or discarded a manual edit layer.");
+			for (std::size_t i = 0; i < delta.size(); ++i)
+				if (!Near(applied.HeightData[i], applied.BaseHeightData[i] + delta[i]))
+					return Fail("Procedural terrain must compose the manual delta on top of the generated base.");
+			std::vector<TerrainFoliageInstance> instances;
+			if (!TerrainUtility::GenerateFoliageInstances(applied, instances))
+				return Fail("Could not regenerate foliage after applying the preview.");
+			std::vector<uint32> counts(2);
+			for (const auto& instance : instances)
+			{
+				if (instance.LayerIndex >= counts.size()) return Fail("Invalid foliage layer after preview.");
+				++counts[instance.LayerIndex];
+			}
+			if (counts != tile.FoliageCounts)
+				return Fail("Preview counts must match actual placements per target terrain layer.");
+		}
+	}
+
+	// 6. 한쪽만 조각한 경계도 같은 경사로 분류하고 소유자와 타일 양쪽의 변경을 감지한다.
+	{
+		entt::registry world;
+		const auto parent = world.create();
+		auto& owner = world.emplace<LandscapeComponent>(parent);
+		owner.TileWidth = owner.TileLength = 16.f;
+		owner.TileResolution = 16;
+		owner.MaxHeight = 10.f;
+		owner.FoliageLayers.emplace_back().Density = 1.f;
+		auto& children = world.emplace<HierarchyComponent>(parent).children;
+		for (int32 x = 0; x < 2; ++x)
+		{
+			const auto entity = world.create();
+			children.push_back(entity);
+			world.emplace<HierarchyComponent>(entity).parent = parent;
+			auto& tile = world.emplace<TerrainComponent>(entity, MakeBrushTerrain());
+			tile.TileX = x;
+			TerrainUtility::EnsureLayerData(tile);
+			if (x == 0)
+			{
+				if (!TerrainUtility::InitializeEditLayers(tile)) return Fail("Could not prepare edge sculpt.");
+				for (int z = 0; z <= 16; ++z) tile.EditLayers.front().HeightDelta[z * 17 + 15] = 0.2f;
+			}
+		}
+		TerrainProceduralRecipe recipe;
+		recipe.BaseHeight = 0.4f;
+		std::vector<TerrainBiomeRule> rules(2);
+		rules[0].MaxSlopeDeg = 20.f;
+		rules[1].MinSlopeDeg = 30.f;
+		rules[1].TargetLayer = 1;
+		TerrainWorldPreview preview;
+		if (!TerrainUtility::PreviewWorldProceduralTiles(world, parent, recipe, rules, true, preview) ||
+			preview.Tiles.size() != 2 || preview.Tiles[0].FoliageCounts.size() != 1 ||
+			preview.Tiles[0].SplatData[(8 * 17 + 16) * 4 + 1] != 255 ||
+			preview.Tiles[1].SplatData[8 * 17 * 4 + 1] != 255)
+			return Fail("Both sides must classify the shared 45 degree slope using the landscape rules.");
+		auto& left = world.get<TerrainComponent>(children.front());
+		auto& right = world.get<TerrainComponent>(children.back());
+		owner.FoliageLayers.front().Density = 0.f;
+		if (TerrainUtility::ApplyWorldProceduralPreview(world, preview) || left.HeightData.front() != 0.25f)
+			return Fail("A changed landscape must invalidate the preview before tile synchronization.");
+		if (!TerrainUtility::PreviewWorldProceduralTiles(world, parent, recipe, rules, false, preview))
+			return Fail("Height-only preview failed.");
+		right.HeightData.front() = 0.8f;
+		if (TerrainUtility::ApplyWorldProceduralPreview(world, preview) || left.HeightData.front() != 0.25f)
+			return Fail("A changed source tile must invalidate the entire preview.");
+		const auto paint = left.SplatData;
+		if (!TerrainUtility::PreviewWorldProceduralTiles(world, parent, recipe, rules, false, preview) ||
+			!TerrainUtility::ApplyWorldProceduralPreview(world, preview) || left.SplatData != paint ||
+			!Near(left.HeightData.front(), 0.4f))
+			return Fail("Height-only apply must preserve paint.");
 	}
 
 	return 0;
@@ -2055,6 +2452,15 @@ int CheckBrushRegression()
 			!Near(syncedTile.CliffStartSlopeDeg, 28.0f) || !Near(syncedTile.CliffEndSlopeDeg, 46.0f) ||
 			!Near(syncedTile.WalkableMaxSlopeDeg, 52.0f))
 			return Fail("SyncLandscapeTiles did not propagate cliff settings to child tiles.");
+		// 3단계: 변경 비교 후 복사로 바꿨으므로 규칙 편집과 되돌리기가 모두 전파되어야 한다.
+		landscape.FoliageLayers.resize(1);
+		landscape.FoliageLayers[0].Density = 0.5f;
+		TerrainUtility::SyncLandscapeTiles(reg);
+		const bool foliageSynced = syncedTile.FoliageLayers == landscape.FoliageLayers;
+		landscape.FoliageLayers.clear();
+		TerrainUtility::SyncLandscapeTiles(reg);
+		if (!foliageSynced || !syncedTile.FoliageLayers.empty())
+			return Fail("SyncLandscapeTiles did not propagate foliage rule edits to child tiles.");
 		const auto customRules = TerrainUtility::MakeDefaultBiomeRules(landscape);
 		const auto cliffIt = std::find_if(customRules.begin(), customRules.end(),
 			[](const TerrainBiomeRule& r) { return r.MarkBlockedAboveSlope; });

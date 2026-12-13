@@ -29,6 +29,13 @@ namespace
 
 	// 한 패스에서 씬 색 복사본을 다시 만드는 최대 횟수(굴절 머티리얼 앞마다 한 번). 전체 해상도 복사라 비싸므로 상한을 둔다.
 	constexpr Engine::uint32 MaxRefractionRecopies = 3u;
+
+	const FoliageTreeSpace* GetFoliageTreeSpace(const StaticDrawCommand& command)
+	{
+		return command.foliageOwner && command.foliageOwner->treeSpace
+			? &*command.foliageOwner->treeSpace
+			: nullptr;
+	}
 }
 
 namespace
@@ -79,8 +86,16 @@ void Renderer::SortPassCommands(const RenderPass& pass)
 					}
 					if (a.mesh != b.mesh)
 						return std::less<Mesh*>{}(a.mesh, b.mesh);
+
 					if (a.mirrored != b.mirrored)
 						return a.mirrored < b.mirrored;
+
+					const auto* aTreeSpace = GetFoliageTreeSpace(a);
+					const auto* bTreeSpace = GetFoliageTreeSpace(b);
+
+					if (aTreeSpace != bTreeSpace)
+						return std::less<const FoliageTreeSpace*>{}(aTreeSpace, bTreeSpace);
+
 					return std::less<MaterialInterface*>{}(a.material, b.material);
 				});
 		}
@@ -115,7 +130,13 @@ void Renderer::SortPassCommands(const RenderPass& pass)
 					}
 					if (a.mesh != b.mesh)
 						return std::less<Mesh*>{}(a.mesh, b.mesh);
-					return a.mirrored < b.mirrored;
+
+					if (a.mirrored != b.mirrored)
+						return a.mirrored < b.mirrored;
+
+					return std::less<const FoliageTreeSpace*>{}(
+						GetFoliageTreeSpace(a),
+						GetFoliageTreeSpace(b));
 				});
 		}
 	}
@@ -161,6 +182,13 @@ EResult Renderer::RenderMeshes(const vector<StaticDrawCommand>& commands, Render
 	bool drewSinceCopy = false;
 	uint32 recopies = 0;
 
+	// Resolve inherited shadow shaders too. Batching and binding must agree on material-dependent draws.
+	const auto needsShadowMaterial = [this](Mesh* mesh, MaterialInterface* material)
+		{
+			return UsesMaskedShadow(mesh, material) || material->GetVertexShader(ERenderPassType::Shadow) ||
+				material->GetPixelShader(ERenderPassType::Shadow);
+		};
+
 	auto flushBatch = [&]() -> EResult
 		{
 			if (instanceBatch.empty() || !batchMesh || !batchMaterial)
@@ -199,8 +227,7 @@ EResult Renderer::RenderMeshes(const vector<StaticDrawCommand>& commands, Render
 			if (batchMaterial != lastMaterial)
 			{
 				const bool needsMaterialBind = (passType != ERenderPassType::Shadow) ||
-					UsesMaskedShadow(batchMesh, batchMaterial) ||
-					batchMaterial->HasPassShader(ERenderPassType::Shadow);
+					needsShadowMaterial(batchMesh, batchMaterial);
 				if (needsMaterialBind && batchMaterial->Bind(2) != EResult::Success)
 				{
 					instanceBatch.clear();
@@ -230,6 +257,10 @@ EResult Renderer::RenderMeshes(const vector<StaticDrawCommand>& commands, Render
 			return result;
 		};
 
+	// Each cascade/face has a different frustum. Reuse bounds only within this call.
+	const FoliageDrawSource* previousSource = nullptr;
+	enum class SourceVisibility { Unchecked, Outside, Inside, Partial };
+	auto visibility = SourceVisibility::Unchecked;
 	for (const auto& command : commands)
 	{
 		Mesh* mesh = command.mesh;
@@ -238,9 +269,38 @@ EResult Renderer::RenderMeshes(const vector<StaticDrawCommand>& commands, Render
 		if (!mesh || !material)
 			return EResult::Fail;
 
-		// 프러스텀 컬링
-		if (frustum && command.worldBounds && !FrustumCuller::TestBoundingBox(*frustum, *command.worldBounds))
-			continue;
+		if (frustum && command.worldBounds)
+		{
+			const auto* source = command.foliageOwner.get();
+			if (passType == ERenderPassType::Shadow && source && source->bounds)
+			{
+				if (source != previousSource)
+				{
+					previousSource = source;
+					visibility = SourceVisibility::Unchecked;
+				}
+				else if (visibility == SourceVisibility::Unchecked)
+				{
+					const auto& bounds = *source->bounds;
+					if (!bounds.IsValid())
+						visibility = SourceVisibility::Partial;
+					else if (!FrustumCuller::TestBoundingBox(*frustum, bounds))
+						visibility = SourceVisibility::Outside;
+					else
+						visibility = FrustumCuller::ContainsBoundingBox(*frustum, bounds)
+							? SourceVisibility::Inside : SourceVisibility::Partial;
+				}
+				if (visibility == SourceVisibility::Outside)
+					continue;
+			}
+			else
+			{
+				previousSource = nullptr;
+				visibility = SourceVisibility::Unchecked;
+			}
+			if (visibility != SourceVisibility::Inside && !FrustumCuller::TestBoundingBox(*frustum, *command.worldBounds))
+				continue;
+		}
 
 		// 지형(Heightfield) 등 단일 드로우 특수 객체 처리
 		if (command.heightfield)
@@ -383,8 +443,7 @@ EResult Renderer::RenderMeshes(const vector<StaticDrawCommand>& commands, Render
 		// 4) 동적 링 버퍼 오버플로 방지를 위한 최대 배치 인스턴스 수(1024) 도달 시 분할 플러시
 		const bool isShadowPass = (passType == ERenderPassType::Shadow);
 		bool needsFlush = false;
-		const FoliageTreeSpace* treeSpace = command.foliageOwner && command.foliageOwner->treeSpace
-			? &*command.foliageOwner->treeSpace : nullptr;
+		const FoliageTreeSpace* treeSpace = GetFoliageTreeSpace(command);
 
 		if (batchMesh)
 		{
@@ -408,7 +467,7 @@ EResult Renderer::RenderMeshes(const vector<StaticDrawCommand>& commands, Render
 						needsFlush = true;
 					}
 					else if (material != batchMaterial &&
-						(UsesMaskedShadow(mesh, material) || UsesMaskedShadow(batchMesh, batchMaterial)))
+						(needsShadowMaterial(mesh, material) || needsShadowMaterial(batchMesh, batchMaterial)))
 					{
 						needsFlush = true;
 					}
@@ -474,36 +533,71 @@ EResult Renderer::RenderMeshesGpuDriven(const vector<StaticDrawCommand>& command
 EResult Renderer::RenderFoliageBatches(const vector<FoliageDrawBatch>& batches, RenderPass* pass, const CameraBuffer& camera)
 {
 	const Frustum frustum = FrustumCuller::ExtractFrustum(camera.viewProjMatrix);
+
 	vector<StaticDrawCommand> fallback;
+
 	for (const auto& batch : batches)
 	{
+		if (!batch.source || batch.source->instances.empty())
+			continue;
+
 		const auto& source = *batch.source;
+		const vec3 lodEye = batch.lodEye.value_or(camera.cameraPosition);
+
 		if (source.bounds)
 		{
-			if (!FrustumCuller::TestBoundingBox(frustum, *source.bounds)) continue;
-			const vec3 closest = glm::clamp(camera.cameraPosition, source.bounds->min, source.bounds->max);
-			const vec3 delta = closest - camera.cameraPosition;
-			if (source.range.x > 0.0f && glm::dot(delta, delta) > source.range.x * source.range.x) continue;
+			if (!FrustumCuller::TestBoundingBox(frustum, *source.bounds))
+				continue;
+
+			const vec3 closest = glm::clamp(
+				lodEye, source.bounds->min, source.bounds->max);
+
+			const vec3 delta = closest - lodEye;
+
+			if (source.range.x > 0.0f &&
+				glm::dot(delta, delta) > source.range.x * source.range.x)
+			{
+				continue;
+			}
 		}
 
 		GpuDrivenCullResult cull;
+
 		if ((m_GpuDrivenGeometryEnabled || batch.allowGpu) &&
-			m_GpuDrivenGeometry.CullFoliage(batch, frustum, camera.cameraPosition, cull) == EResult::Success)
+			m_GpuDrivenGeometry.CullFoliage(batch, frustum, lodEye, cull)
+			== EResult::Success)
 		{
 			const EResult drawn = DrawGpuDrivenBatches(cull, pass);
-			if (IsFailure(drawn)) return drawn;
+
+			if (IsFailure(drawn))
+				return drawn;
+
 			continue;
 		}
-		AppendFoliageCpuDraws(batch, &camera.cameraPosition, false, fallback);
+
+		AppendFoliageCpuDraws(
+			batch, &lodEye, false, fallback, false, &frustum);
 	}
 
-	std::sort(fallback.begin(), fallback.end(), [](const StaticDrawCommand& a, const StaticDrawCommand& b)
+	std::sort(fallback.begin(), fallback.end(),
+		[](const StaticDrawCommand& a, const StaticDrawCommand& b)
 		{
-			if (a.material != b.material) return std::less<MaterialInterface*>{}(a.material, b.material);
-			if (a.mesh != b.mesh) return std::less<Mesh*>{}(a.mesh, b.mesh);
-			return a.mirrored < b.mirrored;
+			if (a.material != b.material)
+				return std::less<MaterialInterface*>{}(a.material, b.material);
+
+			if (a.mesh != b.mesh)
+				return std::less<Mesh*>{}(a.mesh, b.mesh);
+
+			if (a.mirrored != b.mirrored)
+				return a.mirrored < b.mirrored;
+
+			return std::less<const FoliageTreeSpace*>{}(
+				GetFoliageTreeSpace(a), GetFoliageTreeSpace(b));
 		});
-	return fallback.empty() ? EResult::Success : RenderMeshes(fallback, pass, &frustum);
+
+	return fallback.empty()
+		? EResult::Success
+		: RenderMeshes(fallback, pass, &frustum);
 }
 
 EResult Renderer::DrawGpuDrivenBatches(const GpuDrivenCullResult& cull, RenderPass* renderPass)

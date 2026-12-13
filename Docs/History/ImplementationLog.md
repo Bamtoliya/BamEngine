@@ -2,6 +2,16 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-13] 잔디 카메라 주변 셀 생성 결정
+
+- Editor 확인 목록([WorldEditorVerification.md](../Testing/WorldEditorVerification.md))에서 빌드·전체 CTest, 경계 페인트·Undo, 레이어 팔레트 통과를 사용자가 보고했다. F-6은 실패했다(원거리 LOD2 카드 줄무늬).
+- 원인을 메시 데이터로 확인했다. 카드는 카메라를 향하지 않는 세로판 한 장이다. 목표 화면은 레이어·타일당 4,096개 상한에 막힌다. Unreal·Unity 공식 문서와 HZD·Ghost of Tsushima GDC 자료를 조사했다. [계획 8절](../Plans/World/LandscapeFoliageRestructurePlan.md#8-카메라-주변-셀-생성과-원거리-잔디-2026-12-13-결정)과 Notion 16번에 카메라 주변 셀 생성·거리별 밀도·원거리 지형 색 결정을 기록했다. 코드 변경은 없다.
+- C0 시험 씬 생성기 `Tools/Scripts/generate_grass_hill.py`를 추가하고 실행해 `Assets/Samples/Baseline/GrassHill`을 만들었다(씬 JSON 구조·`.bamterrain` 크기만 확인). 사용자가 Editor에서 열고 세 샷을 캡처했다. 상한으로 타일 앞쪽 1/4만 채워지고, 잔디 그림자가 인스턴스별 CPU 명령(Near 11,446개, 3.5 ms)이며, 바람 위상이 성긴 카드마다 달라 지글거린다. 수치는 계획 8절.
+- C1a·C1b: 시험 씬 잔디 그림자 거리 25m·바람 세기 0.3, `foliageWind.hlsli` 잔디 주 파장 약 20m·보조 진폭 축소(모든 잔디 씬에 적용). 사용자 확인: 물결로 함께 눕고 그림자 경계가 눈에 띄지 않으며, Near 식생 제출 CPU 4.16→0.29 ms, 그림자 명령 11,446→1,080개.
+- C1: 32m 셀 단위로 카메라 컬링 반경 안만 식생을 생성·유지한다(`GenerateFoliageInstances` 영역 인자, `TerrainComponent` 셀 캐시, `TerrainSystem::UpdateFoliageCells`). 영역 생성은 4,096개 상한을 쓰지 않는다. `TerrainComponent` 레이아웃 변경. `TerrainDataCheck`에 영역 분할 동일성 검사 추가. 사용자 확인(Release): TerrainDataCheck 통과, 컬링 반경 안 빈 띠 없음, 셀 이동 끊김 없음. Geometry GPU p50 0.36→0.62~0.66 ms. 150m 밖은 여전히 비어 C2·C3로 넘긴다.
+- C2: 잔디 카드 거리 솎기 `DensityFalloffDistance` 추가. 남는 비율 max(D/d, 0.1), 위치 해시 고정 난수, 1/√keep 확대, 탈락 직전 20% 디더 페이드. GPU 컬링 셰이더와 CPU 제출이 같은 규칙(`ThinFoliageByDistance`)을 쓴다. `FoliageDrawSource`·`TerrainFoliageLayer` 레이아웃 변경. 로캘은 `Engine.csv`에 추가. GrassHill 컬링 400m(Far 카메라에서 먼 모서리 368m). `TerrainDataCheck` 검사 추가. 사용자 확인: Far 샷 전체가 덮인다. 측정은 사용자가 바꾼 Density 4·크기 2.0 상태로 Geometry GPU p50 1.9~2.4 ms, 그림자 CPU 명령 4,309/5,484개(밀도 4배와 일치).
+- C3: 엔진 변경 없이 GrassHill 레이어 0을 Quixel 잔디 지형 레이어로 바꿨다(평균 알베도가 카드와 일치). 생성기 기본값을 밀도 4.0·크기 2.0으로 바꿨다. 사용자 확인: 바람 정상, 갈색 비침 없음, 지형·잔디 색 차이로 컬링 경계는 보임(텍스처 차이로 수용). 잔디 뿌리 색은 압축 알베도를 읽지 못하는 기존 shortcut 때문에 레이어를 따르지 않는다. 사용자 실행으로 빌드·전체 테스트 통과. C0~C3 완료.
+
 ### [2026-12-13] NavMesh 2·3차 연결 공간 해시
 
 - 2단계 측정에서 Terrain 씬(폴리곤 118,612) 베이크 135초 중 2차 36초·3차 99초였다. 경계 에지마다 모든 폴리곤을 훑었다. [계획](../Plans/World/LandscapePhysicsNavigationPlan.md#4단계-일부-23차-연결-공간-해시-2026-12-13)의 4단계 공간 해시를 3단계보다 먼저 적용했다.
@@ -34,6 +44,18 @@ This document tracks implementation details, architectural decisions, and techni
 - PluginHost가 빌드 후 패널과 라이프사이클 모듈 모두에 Reload를 요청한다. 승인 대기 중 결과 처리를 보류하고 다음 빌드가 미처리 결과를 덮어쓰지 않게 했다.
 - PanelPluginGeneratorCheck에 콜백 순서와 실패 시 이전 세션 보존 검사를 추가했다. 소스와 CMake 연결을 대조했다. 빌드·CTest, 실제 DLL 교체, 동시 승인 요청과 프로젝트 전환은 미검증이다.
 
+### [2026-12-13] 랜드스케이프 식생 그림자 정책
+
+- [구조 개편 4단계](../Plans/World/LandscapeFoliageRestructurePlan.md#4단계-그림자-정책-2026-12-13)에서 식생 규칙과 타입에 `CastShadows`·`ShadowDistance`를 추가했다. 기본값은 기존 그림자 동작과 같다. `ApplyFoliageShadowPolicy`가 기존 `shadowRange`를 줄이고, 그림자를 끈 소스는 그림자 패스 제출에서 빠진다.
+- 로캘은 `Engine.csv`에 그림자 거리 이름과 툴팁을 추가했고 그림자 사용 여부는 기존 `PROP_CAST_SHADOW`를 재사용했다. TerrainDataCheck에 기본값 유지, 거리 제한, 그림자 끔, 표시 범위 초과 방지 사례를 추가했다.
+- 식생 셀과 분산 배치 예산은 기준선 측정이 없어 보류했다. 코드는 정적으로만 검토했다. 빌드·CTest, Editor 화면과 그림자 CPU 명령·프레임 비용·업로드 피크 측정은 미검증이다.
+
+### [2026-12-13] 랜드스케이프 식생의 배치·드로우 갱신 분리
+
+- [구조 개편 3단계](../Plans/World/LandscapeFoliageRestructurePlan.md#3단계-갱신-경계-2026-12-13)에서 `ComputeFoliageConfigHash`가 배치 입력만 읽도록 했다. 외형·재질·거리·지형 알베도는 `ComputeFoliageModelStateHash`로 옮겨 드로우 소스만 다시 만든다. 변형 시드에 쓰이는 타일 좌표는 배치 해시에 추가했다.
+- `SyncLandscapeTiles`는 `Layers`와 `FoliageLayers`가 다를 때만 복사한다. 비교를 위해 `TerrainLayerSlot`, `TerrainFoliageLayer`, `TerrainFoliageVariant`에 기본 `operator==`를 추가했다.
+- TerrainDataCheck에 렌더 전용 설정, 타일 좌표, 랜드스케이프 규칙 전파와 되돌리기 사례를 추가했다. 2026-12-13 사용자가 빌드와 테스트 통과를 보고했다. Editor의 피킹 유지, 단독 터레인·재연결·스트리밍·Undo/Redo 화면 확인과 프레임 비용은 미보고다.
+
 ### [2026-12-13] 2차 구조 개편 통합 점검
 
 - 기존 x64-ninja-release의 Ninja 파일과 Unity 소스에서 Renderer·DeferredScene·타임라인 카메라·리소스 진단·Scene View 관련 구현 파일 22개가 각각 한 번씩 컴파일 대상으로 포함된 것을 확인했다. 생성된 BamEngine.gen.cpp의 Graph.Id 메타데이터에서 기능별 헤더 16개의 노드 ID 155개가 각각 한 번씩 나타났다.
@@ -64,6 +86,52 @@ This document tracks implementation details, architectural decisions, and techni
 - 개편 브랜치를 `cd3bbcaf`까지 main에 병합했다. [Runtime 코드 지도](../Technical/Core/RuntimeCodeMap.md#arch-01부터-arch-05까지-검증-범위)에 병합 전후 검증 범위를 구분했다.
 - 병합 후 기존 식생 작업이 포함된 환경에서 [ResourceHandleCheck](../../Engine/examples/ResourceHandleCheck.cpp)의 CheckFoliageModelParts가 모델 생성 단계에서 실패했다. SourceNodeKey가 있는 노드의 메시 하나에 대응하는 MeshAttachmentKeys가 비어 있었다. `b1649af5`에서 테스트 데이터에 연결 키를 추가하고 실패 구간과 줄 번호를 출력하도록 했다. Model::OnPostLoad의 검증 조건은 유지했다.
 - 사용자가 수정 후 병합된 main에서 전체 테스트 통과를 보고했다. 이 결과는 2차 개편 전 기준이다.
+
+### [2026-12-12] 랜드스케이프 월드 타일 미리보기와 바이옴별 식생 후보
+
+- [구조 개편 2A](../Plans/World/LandscapeFoliageRestructurePlan.md)에서 높이·델타 합성, 공유 경계 확정, 바이옴 베이크, 기존 식생 규칙 평가 순서로 CPU 초안을 만든다. 전체 입력을 다시 확인하고 승인한 초안을 한 번에 적용한다.
+- [Terrain Editor 사용법](../UserGuide/TerrainAndLandscape.md#월드-타일-미리보기)에 대상 범위, 페인트 교체와 저장 한계를 기록했다. 타일별 높이·후보 수, 취소·적용, 편집 이력과 CSV 번역을 연결했다.
+- 코드와 호출 경로를 정적으로 검토했다. TerrainDataCheck 사례를 추가했다. 2026-12-13 사용자가 빌드와 테스트 통과를 보고했다. 실제 타입 배치, UI 취소·Undo/Redo·재열기, PIE·Client와 성능은 미검증이다.
+
+### [2026-12-12] 랜드스케이프 식생 변형의 고정 방향 원본 LOD2
+
+- [구조 개편 2단계](../Plans/World/LandscapeFoliageRestructurePlan.md)에서 `Model::BuildRenderParts`의 고유 LOD2 부착 재질과 `TerrainUtility::BuildFoliageModelDrawSources`의 세 번째 슬롯을 연결했다. 변형별 선택이며 원본 메시·재질·UV·피벗을 유지한다. 그림자는 LOD1을 유지한다. 생성 쿼드와 기존 다파트 경로는 기본값을 유지한다.
+- 로컬 Quixel A/B/C 모델 JSON, glTF 및 메시 UV를 대조하고 Git 제외 샘플의 원본 카드 옵션을 켰다. `ResourceHandleCheck`에 변환·거리 전환·피킹·모호한 부착 거부, `TerrainDataCheck`에 옵션 저장·복원 사례를 추가했다. 빌드·CTest·시점별 바닥 접점·GPU·성능은 미검증이다.
+
+### [2026-12-12] 랜드스케이프 식생 타입과 기존 규칙 호환
+
+- 사용자 요청에 따라 M2 측정에 앞서 [구조 개편 0~1단계](../Plans/World/LandscapeFoliageRestructurePlan.md)를 진행했다. Landscape와 단독 Terrain의 배치 규칙에 선택형 `FoliageTypeAsset` 참조를 추가했다. 기존 필드와 원본 씬은 보존한다.
+- 리소스 저장·로드, 에디터 선택·파일 변경 반영, 의존성 문서 판별, 배치·렌더 입력을 연결했다. 로컬 Git 제외 경로에 Quixel A/B/C 비교 샘플을 만들었다. 전용 타입 편집기, 일괄 변환, 원본 LOD2, 절차적 레시피와 갱신 범위 개편은 후속이다.
+- 로컬 모델 노드 키와 로더·반사·제출 경로를 정적으로 대조하고 두 검사 프로그램에 회귀 사례를 작성했다. 빌드·CTest·에디터·PIE·패키징·성능 판정은 대기 중이다.
+
+### [2026-12-12] 식생 모델 동기 로드와 그림자 CPU 컬링
+
+- [모델·식생 계획](../Plans/World/ModelAndFoliageMeshPlan.md)에 따라 동기 로드 성공 후 모델 상태 해시를 갱신하고 모델 재질의 상세 정보 변경이 배치 재생성을 유발하지 않도록 분리했다.
+- CPU 명령 생성 전에 소스 전체의 거리 범위를 확인한다. 정적 그림자 처리에서 같은 소스의 완전 포함·제외 결과를 광원 프러스텀별로 재사용한다. 일부 교차 시에는 개별 검사를 유지한다.
+- `TerrainDataCheck`에 완전 포함·부분 교차·거리·카메라 없음, `ResourceHandleCheck`에 모델 빌보드 재질 변경 사례를 작성했다. 동기 로드·실패 경로와 그림자 호출부를 정적으로 확인했다. 빌드·CTest·냉간 로드 재구축 횟수·화면 비교·성능 측정은 미실행이다.
+
+### [2026-12-12] 모델 식생의 바람 경계와 정적 그림자 배치
+
+- 메인 `72e67f12`의 기존 미커밋 변경 위에서 내장 나무 바람이 모델 경계를 무효화하던 처리를 제거했다. `ResourceHandleCheck`에 바람 적용 전후 반경, CPU 파트 경계와 그래프 변위 예외 검사를 반영했다.
+- `Renderer::RenderMeshes`에서 그림자 재질 바인딩과 배치 분리 조건을 통일했다. 같은 메시라도 전용 그림자 셰이더가 있는 재질은 분리하므로 드로우 수가 늘 수 있다.
+- [모델·식생 계획](../Plans/World/ModelAndFoliageMeshPlan.md)의 입력 상한과 CPU·GPU 컬링 경로를 정적으로 대조했다. 기존 x64-debug 생성 목록에 ResourceHandleCheck가 없어 재구성이 필요하다. 빌드·CTest·실제 그림자·프레임 시간·고밀도 업로드는 미검증이며 M2는 진행 중이다.
+
+### [2026-12-12] 식생 변형 루트 노드 선택 UI
+
+- Terrain과 Landscape의 식생 변형 편집에서 지정한 모델의 루트 후보를 검색 가능한 콤보로 표시한다. 렌더 가능한 파트가 없는 계층은 후보에서 제외한다. 선택은 원본 노드 키를 우선 사용하고 기존 고유 이름을 유지하며, 현재 모델에 없는 값은 다시 선택할 수 있도록 표시한다.
+- 공통 리플렉션 드로어의 속성 변경 및 편집 이력 경로를 사용한다. LOD 전용 노드와 다른 위치에서 재사용한 메시의 선택 가능 여부를 회귀 검사에 포함했다. 빌드·CTest와 실제 식생 탭·인스펙터 UI는 미검증이다.
+
+### [2026-12-12] 모델 Foliage 변형 배치와 고밀도 인스턴스 업로드
+
+- **변형:** 식생 레이어에 모델 하위 계층과 카드 재질 목록을 추가했다. 배치 셀에서 변형 한 개를 결정하고 해당 소스에만 인스턴스를 추가한다. 빈 목록은 기존 전체 모델 경로를 사용한다. 변형별 카드에는 개별 실루엣 텍스처가 필요하며 원본 LOD2 아틀라스는 자동으로 연결하지 않는다. [모델·Foliage 개발 계획](../Plans/World/ModelAndFoliageMeshPlan.md#모델-변형-배치)
+- **고밀도 오류:** 에디터 로그에서 그림자 캐스케이드의 CPU 드로우가 고정 20MiB 인스턴스 업로드 버퍼를 초과했다. 필요한 경우 업로드 페이지를 추가하고, 백버퍼의 펜스가 완료된 뒤 기존 페이지를 재사용한다. 페이지는 종료 시 정리한다. 밀도와 렌더 대상은 이 변경에서 제한하지 않는다.
+- **검증 범위:** 모델 노드 선택·빌보드 연결과 결정적 배치에 회귀 검사 사례를 추가했다. 코드와 로그를 대조했다. 빌드·CTest와 실제 고밀도 그림자 재현, 메모리 피크 및 프레임 시간은 미검증이다.
+
+### [2026-12-12] 모델 Foliage의 원본 LOD 노드 중복 제출 수정
+
+- **증상:** 사용자가 `BL_Terrain`에서 식생 스케일을 높여 표시를 확인했다. 가까운 거리에도 카드가 겹치거나 떠 보였으며 프레임 드롭이 지속됐다.
+- **변경:** `Model::BuildRenderParts`가 기본 파트와 같은 모델 로컬 행렬에 붙은 LOD1·LOD2 메시를 독립 파트에서 제외한다. Foliage의 리소스 준비와 드로우 소스 생성이 모두 이 목록을 쓴다. 다른 위치에 재사용한 메시와 레이어의 원거리 빌보드는 기존 경로로 처리한다.
+- **확인:** Quixel 잔디 에셋의 모델 데이터에서 9개 노드 부착 중 6개가 같은 위치의 명시적 LOD 링크와 일치했다. `ResourceHandleCheck`에 두 LOD 링크와 다른 위치의 메시 재사용을 포함한 회귀 사례를 추가했다. 빌드·CTest·Editor 화면과 프레임 시간은 미검증이다. [모델·Foliage 개발 계획](../Plans/World/ModelAndFoliageMeshPlan.md)
 
 ### [2026-12-12] ARCH-01~05 로컬 통합 준비
 

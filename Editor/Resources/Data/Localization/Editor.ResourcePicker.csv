@@ -5,6 +5,7 @@ ResourcePicker,DiskFile,{} [Disk],{} [디스크]
 ResourcePicker,LoadedInMemory,Loaded in Memory:,메모리에 로드된 리소스:
 ResourcePicker,IndexingFiles,Preparing the file list…,파일 목록을 준비하는 중…
 ResourcePicker,None,None (drop a resource),없음 (리소스를 놓으세요)
+ResourcePicker,MissingFoliageType,Foliage type missing or unassigned. Select a type to enable placement.,식생 타입이 없거나 불러오지 못했습니다. 배치할 타입을 선택하세요.
 ResourcePicker,OpenInEditor,Open in Editor,편집기에서 열기
 ResourcePicker,ProjectFiles,Project Files (On Disk):,프로젝트 파일 (디스크):
 ResourcePicker,Rejected,Resource type mismatch or load failed.,리소스 종류가 다르거나 불러오지 못했습니다.

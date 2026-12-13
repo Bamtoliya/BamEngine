@@ -18,6 +18,9 @@
 #include "EditCondition.h"
 #include "PhysicsComponent.h"
 #include "PhysicsMaterial.h"
+#include "Model.h"
+#include "TerrainComponent.h"
+#include "FoliageTypeAsset.h"
 #include "Resources.h"
 #include <imgui_stdlib.h>
 #include <archive/Unicode.h>
@@ -37,6 +40,7 @@
 #include "BoneNamePicker.h"
 #include <algorithm>
 #include <filesystem>
+#include <unordered_map>
 #include <unordered_set>
 #include <vector>
 #pragma push_macro("new")
@@ -129,6 +133,7 @@ namespace
     }
 
     const Engine::Skeleton* s_BoneNameSkeleton = nullptr;
+    const Engine::Model* s_FoliageVariantModel = nullptr;
     const std::function<std::vector<std::string>(Engine::EEventBindingKind, std::uint64_t)>* s_EventBindingGraphTags = nullptr;
 
     void DrawClippedStringTooltip(std::string_view text)
@@ -143,6 +148,103 @@ namespace
         ImGui::TextUnformatted(text.data(), text.data() + text.size());
         ImGui::PopTextWrapPos();
         ImGui::EndTooltip();
+    }
+
+    struct FoliageVariantModelScope
+    {
+        explicit FoliageVariantModelScope(const Engine::Model* model) : previous(s_FoliageVariantModel)
+        {
+            s_FoliageVariantModel = model;
+        }
+        ~FoliageVariantModelScope() { s_FoliageVariantModel = previous; }
+        const Engine::Model* previous;
+    };
+
+    bool DrawFoliageVariantNodeCombo(std::wstring& value)
+    {
+        const auto* model = s_FoliageVariantModel;
+        if (!model || !model->IsResident())
+        {
+            EditorUI::TextWrappedDisabled(LOCAL_CSTR("Inspector.FoliageNodeModelUnavailable"));
+            return false;
+        }
+
+        const auto& nodes = model->GetNodes();
+        const auto keyNode = std::ranges::find(nodes, value, &Engine::ModelNode::SourceNodeKey);
+        const auto nameNode = std::ranges::find(nodes, value, &Engine::ModelNode::Name);
+        const auto current = value.empty() ? nodes.end() : (keyNode != nodes.end() ? keyNode : nameNode);
+        const std::string preview = current != nodes.end() && !current->Name.empty()
+            ? Engine::Unicode::WideToUtf8(current->Name)
+            : (value.empty() ? LOCAL("Inspector.FoliageNodeSelect") : Engine::Unicode::WideToUtf8(value));
+        const float previewWidth = ImGui::CalcItemWidth() - ImGui::GetFrameHeight() - ImGui::GetStyle().FramePadding.x * 2.0f;
+        const auto clippedPreview = EditorUI::EllipsizeText(preview.c_str(), (std::max)(0.0f, previewWidth));
+        if (!ImGui::BeginCombo("##Value", clippedPreview.c_str(), ImGuiComboFlags_HeightLarge))
+        {
+            if (current == nodes.end() && !value.empty())
+                ImGui::SetItemTooltip("%s", LOCAL_FMT("Inspector.FoliageNodeMissing", preview).c_str());
+            else
+                DrawClippedStringTooltip(preview);
+            return false;
+        }
+
+        std::vector<Engine::ModelRenderPart> parts;
+        if (model->BuildRenderParts(parts) != Engine::EResult::Success || parts.empty())
+        {
+            EditorUI::TextWrappedDisabled(LOCAL_CSTR("Inspector.FoliageNodeNoMatches"));
+            ImGui::EndCombo();
+            return false;
+        }
+        std::vector<bool> hasRenderableSubtree(nodes.size(), false);
+        std::unordered_map<std::wstring_view, std::size_t> nameCounts;
+        std::unordered_map<std::wstring_view, std::size_t> keyCounts;
+        for (const auto& part : parts)
+            hasRenderableSubtree[part.NodeIndex] = true;
+        for (std::size_t i = nodes.size(); i-- > 0;)
+        {
+            const auto& node = nodes[i];
+            if (!node.Name.empty()) ++nameCounts[node.Name];
+            if (!node.SourceNodeKey.empty()) ++keyCounts[node.SourceNodeKey];
+            if (hasRenderableSubtree[i] && node.ParentIndex >= 0)
+                hasRenderableSubtree[static_cast<std::size_t>(node.ParentIndex)] = true;
+        }
+
+        static char search[128]{};
+        const bool appearing = ImGui::IsWindowAppearing();
+        if (appearing) search[0] = '\0';
+        EditorUI::DrawSearchBar("FoliageNodeSearch", search, sizeof(search), "Inspector.FoliageNodeSearch", { 0.0f, appearing });
+        const auto filter = Engine::ToLowerStr(search);
+        bool changed = false;
+        bool found = false;
+        for (std::size_t i = 0; i < nodes.size(); ++i)
+        {
+            const auto& node = nodes[i];
+            const bool uniqueKey = !node.SourceNodeKey.empty() && keyCounts[node.SourceNodeKey] == 1u;
+            const bool uniqueName = !node.Name.empty() && nameCounts[node.Name] == 1u && !keyCounts.contains(node.Name);
+            if (!hasRenderableSubtree[i] || (!uniqueKey && !uniqueName)) continue;
+
+            const auto& key = uniqueKey ? node.SourceNodeKey : node.Name;
+            std::wstring path = node.Name.empty() ? key : node.Name;
+            for (auto parent = node.ParentIndex; parent >= 0; parent = nodes[static_cast<std::size_t>(parent)].ParentIndex)
+                path = nodes[static_cast<std::size_t>(parent)].Name + L" / " + path;
+            auto label = Engine::Unicode::WideToUtf8(path);
+            if (!node.Name.empty() && nameCounts[node.Name] > 1u)
+                label = fmt::format("{} [{}]", label, i);
+            if (!filter.empty() && Engine::ToLowerStr(label).find(filter) == std::string::npos) continue;
+
+            found = true;
+            ImGui::PushID(static_cast<int>(i));
+            const auto clippedLabel = EditorUI::EllipsizeText(label.c_str(), ImGui::GetContentRegionAvail().x) + "###Node";
+            if (ImGui::Selectable(clippedLabel.c_str(), current != nodes.end() && &*current == &node) && value != key)
+            {
+                value = key;
+                changed = true;
+            }
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", label.c_str());
+            ImGui::PopID();
+        }
+        if (!found) EditorUI::TextWrappedDisabled(LOCAL_CSTR("Inspector.FoliageNodeNoMatches"));
+        ImGui::EndCombo();
+        return changed;
     }
 
     bool DrawInspectorText(std::string& value, bool readOnly = false)
@@ -1860,6 +1962,7 @@ namespace Editor
 			INLINE_RESOURCE(ParticleEffect)
 			INLINE_RESOURCE(CompositeEffect)
 			INLINE_RESOURCE(TerrainLayerAsset)
+			INLINE_RESOURCE(FoliageTypeAsset)
 			INLINE_RESOURCE(PhysicsMaterial)
 #undef INLINE_RESOURCE
 			if (const auto* current = value.Get<entt::entity>())
@@ -2216,6 +2319,11 @@ namespace Editor
 			}
 		}
 		else if (const auto* current = read.Value.Get<std::wstring>();
+			current && object.Is<Engine::TerrainFoliageVariant>() && property.Name == "ModelRoot")
+		{
+			changed = DrawReflectionPropertyEditor(property, object, *current, canEdit, DrawFoliageVariantNodeCombo);
+		}
+		else if (const auto* current = read.Value.Get<std::wstring>();
 			current && s_BoneNameSkeleton != nullptr && GetReflectionDrawerBoolMetadata(property.Metadata, "BoneName", false))
 		{
 			changed = DrawReflectionPropertyEditor(property, object, *current, canEdit,
@@ -2361,6 +2469,7 @@ namespace Editor
 		INSPECTOR_RESOURCE(ParticleEffect)
 		INSPECTOR_RESOURCE(CompositeEffect)
 		INSPECTOR_RESOURCE(TerrainLayerAsset)
+		INSPECTOR_RESOURCE(FoliageTypeAsset)
 		INSPECTOR_RESOURCE(PhysicsMaterial)
 #undef INSPECTOR_RESOURCE
 		else if (const auto* current = read.Value.Get<entt::entity>())
@@ -2462,6 +2571,22 @@ namespace Editor
 			const reflection::ObjectView& object, const reflection::Registry* registry,
 			ReflectionObjectEditSettings* editSettings, const char* fullWidthDisplayName)
 		{
+			const Engine::Model* foliageModel = s_FoliageVariantModel;
+			if (object.Is<Engine::TerrainFoliageLayer>() && property.Name == "ModelVariants")
+			{
+				foliageModel = nullptr;
+				const auto* layerType = registry ? registry->FindType(object.GetCppType()) : nullptr;
+				const auto* modelProperty = layerType ? layerType->FindProperty("ModelHandle") : nullptr;
+				if (modelProperty)
+				{
+					const auto modelValue = modelProperty->TryReadValue(object);
+					if (modelValue)
+						if (const auto* handle = modelValue.Value.Get<Engine::ResourceHandle<Engine::Model>>())
+							foliageModel = handle->Get();
+				}
+			}
+			const FoliageVariantModelScope modelScope(foliageModel);
+
 			const bool editable = GetReflectionDrawerBoolMetadata(property.Metadata, "Editable", false);
 			bool readOnly = GetReflectionDrawerBoolMetadata(property.Metadata, "ReadOnly", false);
 			if (editSettings)

@@ -72,7 +72,6 @@ namespace
 	// LOD·스트리밍·셰이딩·식생 설정이 같은가(5절 규칙 5).
 	bool SameSecondarySettings(const TerrainComponent& a, const TerrainComponent& b)
 	{
-		// shortcut: FoliageLayers는 개수만 비교한다. 항목별 비교가 필요하면 TerrainFoliageLayer에 operator==를 추가한다.
 		return a.EnableChunkLOD == b.EnableChunkLOD && a.ChunkCountPerAxis == b.ChunkCountPerAxis &&
 			a.LOD0Distance == b.LOD0Distance && a.LOD1Distance == b.LOD1Distance && a.LOD2Distance == b.LOD2Distance &&
 			a.LODHysteresis == b.LODHysteresis && a.StreamingLoadDistance == b.StreamingLoadDistance &&
@@ -86,7 +85,10 @@ namespace
 			a.CliffEndSlopeDeg == b.CliffEndSlopeDeg &&
 			a.WalkableMaxSlopeDeg == b.WalkableMaxSlopeDeg &&
 			a.EnableGpuFoliage == b.EnableGpuFoliage &&
-			a.FoliageLayers.size() == b.FoliageLayers.size();
+			std::ranges::equal(a.FoliageLayers, b.FoliageLayers, [](const auto& left, const auto& right)
+				{
+					return left.UseFoliageType == right.UseFoliageType && left.TypeHandle == right.TypeHandle;
+				});
 	}
 
 	LandscapeComponent MakeLandscape(const TerrainComponent& tile)

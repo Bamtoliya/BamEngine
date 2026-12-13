@@ -44,7 +44,8 @@ private:
 	void UpdateTerrainChunkBounds(TerrainComponent& terrain);
 	std::shared_ptr<Mesh> EnsureChunkLodMesh(const TerrainComponent& terrain, TerrainChunkRuntime& chunk, uint32 lodLevel);
 	std::shared_ptr<Mesh> EnsureProxyMesh(TerrainComponent& terrain);
-	void RebuildFoliageDrawSources(TerrainComponent& terrain, const mat4& world);
+	// True when synchronous loads changed the model state and every requested model source was prepared.
+	bool RebuildFoliageDrawSources(TerrainComponent& terrain, const mat4& world);
 	Mesh* EnsureFoliageCardMesh(ETerrainFoliageCardPreset preset);
 	void PollAsyncTileLoad(uint64 tileKey, TerrainComponent& terrain);
 	void StartAsyncTileLoad(uint64 tileKey, TerrainComponent& terrain);

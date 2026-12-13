@@ -29,6 +29,7 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <cmath>
 #include <string>
 #include <filesystem>
 #include <unordered_set>
@@ -206,6 +207,14 @@ void TerrainEditor::ApplyBuiltinBrushPreset(int index)
 
 namespace
 {
+	std::vector<entt::entity> TerrainSelectionHandles()
+	{
+		std::vector<entt::entity> handles;
+		for (const auto* selected : SelectionManager::Get().GetSelectedEntities())
+			handles.push_back(selected->GetEntityHandle());
+		return handles;
+	}
+
 	std::filesystem::path ResolveLayerAssetPath(const Engine::TerrainLayerAsset& asset)
 	{
 		const auto& uri = asset.GetPath().empty() ? asset.GetKey() : asset.GetPath();
@@ -518,6 +527,108 @@ void TerrainEditor::DrawPalette(Engine::Scene& scene, Engine::Entity& targetEnti
 	ImGui::PopTextWrapPos();
 }
 
+void TerrainEditor::DiscardWorldPreview()
+{
+	m_WorldPreview = {};
+	m_PreviewTarget = entt::null;
+	m_PreviewSelection.clear();
+	m_PreviewTile = 1;
+	if (m_PendingDestructiveAction == EDestructiveTerrainAction::GenerateWorldTiles)
+	{
+		m_PendingDestructiveAction = EDestructiveTerrainAction::None;
+		m_OpenDestructiveModal = false;
+	}
+}
+
+void TerrainEditor::OnBeforeSceneUnload()
+{
+	DiscardWorldPreview();
+	m_TargetEntity = nullptr;
+	m_TargetSplineEntity = nullptr;
+	m_IsSculpting = false;
+}
+
+void TerrainEditor::SetOpen(bool open)
+{
+	if (!open) DiscardWorldPreview();
+	IImGui::SetOpen(open);
+}
+
+void TerrainEditor::DrawWorldPreview()
+{
+	const auto& tiles = m_WorldPreview.Tiles;
+	const auto scope = m_WorldPreview.Landscape == entt::null ? "TerrainEditor.WorldStandalone" : "TerrainEditor.WorldLandscape";
+	ImGui::TextWrapped("%s", LOCAL_FMT(scope, tiles.size(), m_ProceduralParams.Seed).c_str());
+	ImGui::TextWrapped("%s", LOCAL_CSTR("TerrainEditor.ConfirmWorldGenBody"));
+	const auto paint = m_WorldPreview.ApplyAutoSplat ? "TerrainEditor.WorldReplaceSplat" : "TerrainEditor.WorldKeepSplat";
+	ImGui::TextWrapped("%s", LOCAL_CSTR(paint));
+	ImGui::Spacing();
+	if (tiles.size() > 1)
+	{
+		ImGui::SetNextItemWidth(-FLT_MIN);
+		ImGui::SliderInt("##WorldTile", &m_PreviewTile, 1, static_cast<int>(tiles.size()), "%d", ImGuiSliderFlags_AlwaysClamp);
+	}
+	const auto& tile = tiles[static_cast<std::size_t>(m_PreviewTile - 1)];
+	ImGui::TextWrapped("%s", LOCAL_FMT("TerrainEditor.WorldTile", tile.TileX, tile.TileZ, tile.Resolution).c_str());
+	const float side = (std::min)(ImGui::GetFontSize() * 9.0f, ImGui::GetContentRegionAvail().x * 0.4f);
+	const auto origin = ImGui::GetCursorScreenPos();
+	ImGui::Dummy(ImVec2(side, side));
+	const std::size_t axis = static_cast<std::size_t>(tile.Resolution) + 1;
+	if (tile.HeightData.size() == axis * axis)
+	{
+		auto* list = ImGui::GetWindowDrawList();
+		constexpr int samples = 32;
+		const float step = side / samples;
+		for (int z = 0; z < samples; ++z)
+		{
+			const std::size_t row = z * tile.Resolution / (samples - 1) * axis;
+			for (int x = 0; x < samples; ++x)
+			{
+				const float height = tile.HeightData[row + x * tile.Resolution / (samples - 1)];
+				const int shade = std::isfinite(height) ? static_cast<int>(std::clamp(height, 0.0f, 1.0f) * 255.0f) : 0;
+				list->AddRectFilled(ImVec2(origin.x + x * step, origin.y + z * step),
+					ImVec2(origin.x + (x + 1) * step, origin.y + (z + 1) * step), IM_COL32(shade, shade, shade, 255));
+			}
+		}
+	}
+	ImGui::SameLine();
+	if (ImGui::BeginChild("##WorldTileCounts", ImVec2(0.0f, side)))
+	{
+		ImGui::TextWrapped("%s", LOCAL_CSTR("TerrainEditor.WorldCandidates"));
+		if (tile.FoliageCounts.empty())
+			EditorUI::TextWrappedDisabled(LOCAL_CSTR("TerrainEditor.WorldNoRules"));
+		for (std::size_t i = 0; i < tile.FoliageCounts.size(); ++i)
+			ImGui::TextWrapped("%s", LOCAL_FMT("TerrainEditor.WorldRuleCount", i + 1, tile.FoliageCounts[i]).c_str());
+	}
+	ImGui::EndChild();
+}
+
+void TerrainEditor::ApplyWorldPreview(Engine::Scene& scene)
+{
+	std::vector<entt::entity> handles;
+	handles.reserve(m_WorldPreview.Tiles.size());
+	for (const auto& tile : m_WorldPreview.Tiles)
+		handles.push_back(tile.Entity);
+	auto& history = Application::Get().GetEditHistory();
+	auto before = SceneEditSnapshot::Capture(scene, handles);
+	if (!history.Enabled() || !before ||
+		!Engine::TerrainUtility::ApplyWorldProceduralPreview(scene.GetRegistry(), m_WorldPreview))
+	{
+		NotificationManager::Get().AddNotification(LOCAL("TerrainEditor.ConfirmWorldGenTitle"),
+			LOCAL("TerrainEditor.WorldApplyFailed"), ELogLevel::Warn);
+		return;
+	}
+	auto after = SceneEditSnapshot::Capture(scene, handles);
+	if (!after)
+	{
+		if (!before.Restore()) history.NotifyUntrackedChange();
+		NotificationManager::Get().AddNotification(LOCAL("TerrainEditor.ConfirmWorldGenTitle"),
+			LOCAL("TerrainEditor.WorldHistoryFailed"), ELogLevel::Warn);
+		return;
+	}
+	history.Record(std::move(before), std::move(after), LOCAL("TerrainEditor.HistoryWorldProcedural"));
+}
+
 void TerrainEditor::Draw()
 {
 	if (!m_Open) return;
@@ -527,6 +638,7 @@ void TerrainEditor::Draw()
 		Engine::Scene* scene = SceneManager::Get().GetCurrentScene();
 		if (!scene)
 		{
+			DiscardWorldPreview();
 			ImGui::PushTextWrapPos(0.0f);
 			ImGui::TextDisabled("%s", LOCAL_CSTR("TerrainEditor.NoScene"));
 			ImGui::PopTextWrapPos();
@@ -559,6 +671,7 @@ void TerrainEditor::Draw()
 		}
 		else
 		{
+			DiscardWorldPreview();
 			EditorUI::EmptyState("TerrainEditor.NoSelection");
 			m_IsSculpting = false;
 			ImGui::End();
@@ -593,6 +706,9 @@ void TerrainEditor::Draw()
 		const entt::entity landscapeEntity = Engine::TerrainUtility::FindOwningLandscape(registry, targetHandle);
 		auto* landscapeComp = landscapeEntity != entt::null ? registry.try_get<Engine::LandscapeComponent>(landscapeEntity) : nullptr;
 		const auto& activeLayers = landscapeComp ? landscapeComp->Layers : terrainComp->Layers;
+		if (!m_WorldPreview.Tiles.empty() && (m_WorldPreview.Owner != &registry || m_PreviewTarget != targetHandle ||
+			m_WorldPreview.Landscape != landscapeEntity || m_PreviewSelection != TerrainSelectionHandles()))
+			DiscardWorldPreview();
 
 		const auto recordTerrainEdit = [&](const char* labelKey, const auto& edit)
 			{
@@ -617,28 +733,6 @@ void TerrainEditor::Draw()
 						Engine::TerrainUtility::RebaseEditLayers(*terrainComp);
 						return true;
 					});
-			};
-
-		const auto executeGenerateWorldTiles = [&]()
-			{
-				std::vector<entt::entity> allTerrainHandles;
-				for (auto h : registry.view<Engine::TerrainComponent>())
-					if (Engine::TerrainUtility::FindOwningLandscape(registry, h) == landscapeEntity) allTerrainHandles.push_back(h);
-				if (!allTerrainHandles.empty())
-				{
-					SceneEditSnapshot before = SceneEditSnapshot::Capture(*scene, allTerrainHandles);
-					const auto recipe = Engine::TerrainUtility::MakeProceduralRecipePreset(static_cast<uint32>(m_RecipePreset), m_ProceduralParams.Seed);
-					const auto biomeRules = landscapeComp
-						? Engine::TerrainUtility::MakeDefaultBiomeRules(*landscapeComp)
-						: Engine::TerrainUtility::MakeDefaultBiomeRules(*terrainComp);
-					const uint32 count = Engine::TerrainUtility::GenerateWorldProceduralTiles(
-						registry, landscapeEntity, recipe, biomeRules, m_RecipeApplyAutoSplat);
-					if (count > 0u)
-					{
-						SceneEditSnapshot after = SceneEditSnapshot::Capture(*scene, allTerrainHandles);
-						Application::Get().GetEditHistory().Record(std::move(before), std::move(after), LOCAL("TerrainEditor.HistoryWorldProcedural"));
-					}
-				}
 			};
 
 		struct EditLayerTileState
@@ -1307,13 +1401,27 @@ void TerrainEditor::Draw()
 						});
 				}
 			}
-				EditorUI::TextButtonOptions worldGenOpt = fileActionOpt;
-				worldGenOpt.Style = EditorUI::EButtonStyle::Danger;
-				if (EditorUI::TextButton("GenerateWorldTiles", "TerrainEditor.GenerateWorldTiles", worldGenOpt))
+			if (EditorUI::TextButton("GenerateWorldTiles", "TerrainEditor.GenerateWorldTiles", fileActionOpt))
+			{
+				const auto recipe = Engine::TerrainUtility::MakeProceduralRecipePreset(
+					static_cast<uint32>(m_RecipePreset), m_ProceduralParams.Seed);
+				const auto rules = landscapeComp ? Engine::TerrainUtility::MakeDefaultBiomeRules(*landscapeComp)
+					: Engine::TerrainUtility::MakeDefaultBiomeRules(*terrainComp);
+				if (Engine::TerrainUtility::PreviewWorldProceduralTiles(registry, landscapeEntity, recipe, rules,
+					m_RecipeApplyAutoSplat, m_WorldPreview) && !m_WorldPreview.Tiles.empty())
 				{
+					m_PreviewTarget = targetHandle;
+					m_PreviewSelection = TerrainSelectionHandles();
 					m_PendingDestructiveAction = EDestructiveTerrainAction::GenerateWorldTiles;
 					m_OpenDestructiveModal = true;
 				}
+				else
+				{
+					DiscardWorldPreview();
+					NotificationManager::Get().AddNotification(LOCAL("TerrainEditor.ConfirmWorldGenTitle"),
+						LOCAL("TerrainEditor.WorldPreviewFailed"), ELogLevel::Warn);
+				}
+			}
 
 				ImGui::Spacing();
 				ImGui::Separator();
@@ -1515,6 +1623,7 @@ void TerrainEditor::Draw()
 				m_ActiveTab = ETerrainEditorTab::Foliage;
 				tabTooltip("Terrain.Tool.Foliage");
 
+				EditorUI::TextWrappedDisabled(LOCAL_CSTR("TerrainEditor.FoliageTypeHint"));
 				EditorUI::TextWrappedDisabled(LOCAL_CSTR("TerrainEditor.FoliageCardHint"));
 				EditorUI::TextWrappedDisabled(LOCAL_CSTR("TerrainEditor.FoliageModelHint"));
 				auto& foliageTarget = landscapeComp ? landscapeComp->FoliageLayers : terrainComp->FoliageLayers;
@@ -1580,42 +1689,61 @@ void TerrainEditor::Draw()
 		else if (m_PendingDestructiveAction == EDestructiveTerrainAction::GenerateWorldTiles)
 		{
 			modalTitleKey = "TerrainEditor.ConfirmWorldGenTitle";
-			modalBodyKey = "TerrainEditor.ConfirmWorldGenBody";
 		}
-		const std::string modalTitle = LOCAL(modalTitleKey) + "##TerrainDestructiveConfirm";
+		const std::string modalTitle = LOCAL(modalTitleKey) + "###TerrainDestructiveConfirm";
 		if (m_OpenDestructiveModal)
 		{
 			ImGui::OpenPopup(modalTitle.c_str());
 			m_OpenDestructiveModal = false;
 		}
+		const bool worldPreview = m_PendingDestructiveAction == EDestructiveTerrainAction::GenerateWorldTiles;
+		if (worldPreview)
+		{
+			const auto available = ImGui::GetWindowViewport()->WorkSize;
+			ImGui::SetNextWindowSizeConstraints(ImVec2((std::min)(ImGui::GetFontSize() * 30.0f, available.x * 0.9f), 0.0f),
+				ImVec2(available.x * 0.9f, available.y * 0.9f));
+		}
 		if (ImGui::BeginPopupModal(modalTitle.c_str(), nullptr, ImGuiWindowFlags_AlwaysAutoResize))
 		{
-			ImGui::PushTextWrapPos(360.0f);
-			ImGui::TextUnformatted(LOCAL_CSTR(modalBodyKey));
-			ImGui::PopTextWrapPos();
+			if (m_PendingDestructiveAction == EDestructiveTerrainAction::None)
+			{
+				ImGui::CloseCurrentPopup();
+				ImGui::EndPopup();
+				ImGui::End();
+				return;
+			}
+			if (worldPreview) DrawWorldPreview();
+			else
+			{
+				ImGui::PushTextWrapPos(360.0f);
+				ImGui::TextUnformatted(LOCAL_CSTR(modalBodyKey));
+				ImGui::PopTextWrapPos();
+			}
 			ImGui::Spacing();
 			ImGui::Separator();
 			ImGui::Spacing();
 			const EditorUI::DialogAction actions[] = {
 				{ "EditorCommon.Cancel" },
-				{ "TerrainEditor.Confirm", true, true }
+				{ worldPreview ? "EditorCommon.Apply" : "TerrainEditor.Confirm", true, true }
 			};
 			const int result = EditorUI::DialogButtonBar("TerrainDestructiveActions", actions, IM_ARRAYSIZE(actions));
-			if (result == 0)
-			{
-				m_PendingDestructiveAction = EDestructiveTerrainAction::None;
-				ImGui::CloseCurrentPopup();
-			}
-			else if (result == 1)
+			if (result == 1)
 			{
 				if (m_PendingDestructiveAction == EDestructiveTerrainAction::ResetTerrain) executeResetTerrain();
 				else if (m_PendingDestructiveAction == EDestructiveTerrainAction::BakeEditLayers) executeBakeEditLayers();
-				else if (m_PendingDestructiveAction == EDestructiveTerrainAction::GenerateWorldTiles) executeGenerateWorldTiles();
+				else if (worldPreview) ApplyWorldPreview(*scene);
+			}
+			if (result == 0 || result == 1)
+			{
+				if (worldPreview) DiscardWorldPreview();
 				m_PendingDestructiveAction = EDestructiveTerrainAction::None;
 				ImGui::CloseCurrentPopup();
 			}
 			ImGui::EndPopup();
 		}
+		else if (worldPreview && !ImGui::IsPopupOpen(modalTitle.c_str()))
+			DiscardWorldPreview();
 	}
+	if (!m_Open) DiscardWorldPreview();
 	ImGui::End();
 }
