@@ -2,6 +2,13 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-15] 물 렌더링 재작성 R1: 물리 기반 수면 셰이더 골격
+
+- 기존 셰이더를 두고 새 경로를 나란히 추가했다: `waterSurfaceVertex.hlsli`(거스트너/평면 VS 공통, `waterSurfaceVS`·`waterSurfaceFlatVS`), `waterSurface.hlsli`(표면 법선 경계, 채널별 Beer-Lambert 투과, R=0.33·bb/(a+bb) 산란, Schlick F0 0.02, GGX 태양·달), `waterSurfacePS.hlsl`. 머티리얼 `OceanSurfaceMaterial`·`WaterSurfaceMaterial`은 매개변수 버퍼(오프셋 64~95: Absorption, Backscattering, ScatterTint, RefractionStrength)로 MaterialInstance 덮어쓰기를 받는다.
+- `RefractsSceneColor`에 `watersurfaceps`, 클라이언트 필수 머티리얼에 두 머티리얼을 추가했다. BL_Water 생성기에 섹션 3·4와 샷 WT-N0~N4를 추가하고 BL_Water 하늘에 `EnableDynamicSkyIBL`을 켠다.
+- 캡처 수정: 산란 과다(하늘색 바다) → 후방산란 모델, 수평선 아래 반사 → 무한 수심 물색으로 혼합, 등진 법선은 시선 쪽으로 굽힘. 흰 반사 띠는 셰이더가 아니라 씬 설정 문제였다(진단 모드 4: `HasPrefilteredMap`=0). IBL이 없으면 물 반사가 `HorizonColor` 그라데이션(물리 대기 하늘보다 3~4배 밝음)으로 대체된다. 계약은 `WaterRenderingRebuildPlan.md` 3.1.
+- 검증: 사용자 빌드(DXIL) 통과, BL_Water에서 S·N 비교 캡처와 동적 IBL 켠 N0·N3·S3 확인. 미검증: SPIR-V, 생성기 재실행 결과, 동적 IBL 갱신 비용. 한계: 시선 경로만 감쇠(태양 경로는 R3), 잔물결 없음(R2), IBL 없는 씬의 반사 하늘(R2).
+
 ### [2026-12-15] 모델 임포트의 미사용 끝쪽 머티리얼 제거
 
 - Assimp glTF 임포터가 머티리얼 없는 메시용 기본 머티리얼을 끝에 덧붙여 임포트마다 `Material_<n>`(DefaultMaterial, Metallic 1)이 생겼다. `ModelConverter`가 메시가 쓰는 가장 큰 번호까지만 머티리얼을 내보낸다(앞 번호 유지). 모델 DDC 버전을 5로 올려 이전 캐시를 다시 변환한다.

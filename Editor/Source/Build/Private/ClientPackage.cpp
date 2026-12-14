@@ -670,7 +670,8 @@ namespace
             L"Material/TransparentMaterial.bammat.json", L"Material/TerrainMaterial.bammat.json",
             L"Material/ParticleMaterial_Additive.bammat.json", L"Material/ParticleMaterial_AlphaBlend.bammat.json",
             L"Material/PostProcessDefaultMaterial.bammat.json", L"Material/GlassMaterial.bammat.json",
-            L"Material/WaterMaterial.bammat.json", L"Material/WaveMaterial.bammat.json", L"Material/OceanMaterial.bammat.json"
+            L"Material/WaterMaterial.bammat.json", L"Material/WaveMaterial.bammat.json", L"Material/OceanMaterial.bammat.json",
+            L"Material/WaterSurfaceMaterial.bammat.json", L"Material/OceanSurfaceMaterial.bammat.json"
         };
         for (const auto* relative : essentialMaterials)
             addIfPresent(relative, "engine fallback resource");

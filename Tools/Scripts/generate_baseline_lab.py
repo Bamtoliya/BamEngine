@@ -107,7 +107,7 @@ class Scene:
         return self.add(name, [{"Type": "Engine::StaticMeshRendererComponent", "Data": data},
                                xform(position, scale, pitch, yaw)], parent)
 
-    def environment(self, ground_y=0.0):
+    def environment(self, ground_y=0.0, dynamic_ibl=False):
         """공통 환경(지면·후처리·하늘광)과 조명 프리셋 3벌."""
         env = self.add("Environment", [xform((0, 0, 0))])
         self.add("Ground Plane 240m", [*self.base_components(3), xform((0, ground_y, 0), (240, 1, 240))], env)
@@ -120,7 +120,8 @@ class Scene:
             for c in sky:
                 if c["Type"] == "Engine::SkyAtmosphereComponent":
                     c["Data"].update({"TimeOfDay": preset["time"], "Latitude": LATITUDE, "EnableTimeProgression": False,
-                                      "AutoSyncDirectionalLight": True, "EnableClouds": False})
+                                      "AutoSyncDirectionalLight": True, "EnableClouds": False,
+                                      "EnableDynamicSkyIBL": dynamic_ibl})
             self.add(f"Sky Atmosphere {tag}", [*sky, xform((0, 0, 0))], group)
             sun = self.base_components(7)
             sun[0]["Data"].update({"Intensity": preset["sun"], "RaytracedShadow": False})
@@ -339,7 +340,7 @@ def build_material():
 def build_water():
     s = Scene("BL_Water")
     # 지면이 수면(y=0)과 겹치면 바다가 가려진다. 해안 상자(-7)·수중 볼륨(-8) 아래로 내린다.
-    s.environment(ground_y=-9.0)
+    s.environment(ground_y=-9.0, dynamic_ibl=True)  # 새 물 경로의 반사 하늘(계획 3.1)
     content = s.add("Water Stands", [xform((0, 0, 0))])
     ocean = "Engine://Material/OceanMaterial.bammat.json"
     spacing = 160
@@ -355,9 +356,20 @@ def build_water():
 
     # 섹션 2: 수면 3종. 평평한 수면·파도 수면은 렌더 시간이 고정되지 않는다(Docs 3.2절).
     for i, (key, mesh_key, custom) in enumerate((("OceanMaterial", "PlaneMesh", (0, 0, 0, -OCEAN_FIXED_TIME)),
-                                                  ("WaterMaterial", "PlaneMesh", None), ("WaveMaterial", "WaterGridMesh", None))):
+                                                  ("WaterMaterial", "PlaneMesh", None), ("WaveMaterial", "WaterGridMesh", None),
+                                                  ("OceanSurfaceMaterial", "PlaneMesh", (0, 0, 0, -OCEAN_FIXED_TIME)),
+                                                  ("WaterSurfaceMaterial", "PlaneMesh", None))):
         s.prop(f"Surface {key}", (2 * spacing + (i - 1) * 22, 0, 0), (10, 1, 10) if mesh_key == "PlaneMesh" else (1, 1, 1),
                mesh_key, f"Engine://Material/{key}.bammat.json", content, custom=custom)
+
+    # 섹션 3·4: 새 물 경로(WaterRenderingRebuildPlan R1). 섹션 0·1과 같은 배치에 머티리얼만 바꿔 나란히 비교한다.
+    new_ocean = "Engine://Material/OceanSurfaceMaterial.bammat.json"
+    s.prop("New Ocean", (3 * spacing, 0, 0), (100, 1, 100), "PlaneMesh", new_ocean, content, custom=(0, 0, 0, -OCEAN_FIXED_TIME))
+    s.prop("New Shore slope", (3 * spacing, -3.0, 30), (60, 8, 40), "CubeMesh", "Engine://Material/DefaultMaterial.bammat.json",
+           content, pitch=-7)
+    s.prop("New Basin floor", (4 * spacing, -2.0, 0), (16, 1, 16), "PlaneMesh", checker, content)
+    s.prop("New Basin water", (4 * spacing, 0, 0), (16, 1, 16), "PlaneMesh",
+           "Engine://Material/WaterSurfaceMaterial.bammat.json", content)
 
     # 수중 감쇠 볼륨: 섹션 0 수면 아래
     s.add("Underwater Volume", [{"Type": "Engine::UnderwaterVolumeComponent",
@@ -365,14 +377,20 @@ def build_water():
                                           "ScatterColor": [0.022, 0.17, 0.25]}}, xform((0, -4.0, 0))], content)
 
     for text, pos in (("WT-S0/S1/S3/S4  Ocean + shore (wave time fixed)", (0, 6, 0)), ("WT-S2  Refraction basin", (spacing, 4, 0)),
-                      ("WT-S5  Ocean | Water | Wave (only ocean time-fixed)", (2 * spacing, 6, 0)),
-                      ("Ocean", (2 * spacing - 22, 2, 0)), ("Water (flat)", (2 * spacing, 2, 0)), ("Wave grid", (2 * spacing + 22, 2, 0))):
+                      ("WT-S5  Ocean | Water | Wave | New ocean | New flat (oceans time-fixed)", (2 * spacing + 22, 6, 0)),
+                      ("Ocean", (2 * spacing - 22, 2, 0)), ("Water (flat)", (2 * spacing, 2, 0)), ("Wave grid", (2 * spacing + 22, 2, 0)),
+                      ("New ocean", (2 * spacing + 44, 2, 0)), ("New flat", (2 * spacing + 66, 2, 0)),
+                      ("WT-N0/N1/N3/N4  New ocean + shore (R1)", (3 * spacing, 6, 0)), ("WT-N2  New basin (R1)", (4 * spacing, 4, 0))):
         s.label(text, pos, 30 if text.startswith("WT") else 24)
     s.shot_cameras([
         ("WT-S0", (0, 6, -45), 12, 0, "D1 개관"), ("WT-S1", (0, 3, 8), 14, 0, "D1 해안선"),
         ("WT-S2", (spacing, 6, -9), 35, 0, "D1 굴절 수조"), ("WT-S3", (0, 0.8, -30), 2, 0, "D1 낮은 각도 프레넬"),
-        ("WT-S4", (0, 3, -30), 6, 0, "D2 태양 반짝임"), ("WT-S5", (2 * spacing, 12, -28), 22, 0, "D1 수면 3종"),
+        ("WT-S4", (0, 3, -30), 6, 0, "D2 태양 반짝임"), ("WT-S5", (2 * spacing + 22, 14, -40), 20, 0, "D1 수면 5종(기존 3 + 새 2)"),
         ("WT-S6", (0, -1.5, -20), -8, 0, "D1 수중"),
+        # 새 물 경로: 같은 번호의 WT-S 샷과 x만 다르다.
+        ("WT-N0", (3 * spacing, 6, -45), 12, 0, "R1 개관"), ("WT-N1", (3 * spacing, 3, 8), 14, 0, "R1 해안선"),
+        ("WT-N2", (4 * spacing, 6, -9), 35, 0, "R1 굴절 수조"), ("WT-N3", (3 * spacing, 0.8, -30), 2, 0, "R1 낮은 각도 프레넬"),
+        ("WT-N4", (3 * spacing, 3, -30), 6, 0, "R1 태양 반짝임"),
     ])
     return s
 
