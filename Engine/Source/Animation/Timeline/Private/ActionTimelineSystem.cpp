@@ -594,8 +594,7 @@ void ActionTimelineSystem::OnUpdate(entt::registry& registry, const std::vector<
 	if (!std::isfinite(dt) || dt <= 0.0f) return;
 
 	// 편집 모드 뷰포트 Realtime(Presentation)에서는 실제 씬의 타임라인 진행·VFX 생성·카메라 FOV 변경을 막는다.
-	if (SystemManager::IsCreated() &&
-		(SystemManager::Get().GetUpdatePhaseMask() & static_cast<uint8>(ESystemPhase::Gameplay)) == 0)
+	if (!SystemManager::IsGameplayUpdateAllowed())
 		return;
 
 	for (Scene* scene : activeScenes)

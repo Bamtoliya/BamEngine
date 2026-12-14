@@ -975,12 +975,26 @@ namespace
 
 	bool CheckRuntimeSystemManifestRegistersCombat()
 	{
+		if (!Check(Engine::SystemManager::IsGameplayUpdateAllowed() && !Engine::SystemManager::IsCreated(),
+			"Standalone gameplay checks must not create a SystemManager."))
+			return false;
+
 		SystemManagerScope systems;
 		if (!systems.Created)
 			return Check(false, "SystemManager creation failed in CheckRuntimeSystemManifestRegistersCombat.");
 
 		bool passed = true;
 		auto& systemManager = Engine::SystemManager::Get();
+		passed &= Check(Engine::SystemManager::IsGameplayUpdateAllowed(),
+			"The initial All mask must allow gameplay before the first update.");
+		entt::registry emptyWorld;
+		systemManager.Update(emptyWorld, {}, 0.016f, 0);
+		passed &= Check(!Engine::SystemManager::IsGameplayUpdateAllowed(),
+			"An empty phase mask must block gameplay even without registered systems.");
+		systemManager.Update(emptyWorld, {}, 0.016f);
+		passed &= Check(Engine::SystemManager::IsGameplayUpdateAllowed(),
+			"The default update must restore gameplay after an empty mask.");
+
 		passed &= Check(Engine::RegisterCommonRuntimeSystems(systemManager) == Engine::EResult::Success,
 			"RegisterCommonRuntimeSystems must succeed.");
 

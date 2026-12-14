@@ -60,6 +60,12 @@ This document tracks implementation details, architectural decisions, and techni
 - PluginHost가 빌드 후 패널과 라이프사이클 모듈 모두에 Reload를 요청한다. 승인 대기 중 결과 처리를 보류하고 다음 빌드가 미처리 결과를 덮어쓰지 않게 했다.
 - PanelPluginGeneratorCheck에 콜백 순서와 실패 시 이전 세션 보존 검사를 추가했다. 소스와 CMake 연결을 대조했다. 빌드·CTest, 실제 DLL 교체, 동시 승인 요청과 프로젝트 전환은 미검증이다.
 
+### [2026-12-13] 유지보수성 회복 — Runtime의 게임플레이 실행 조건
+
+- AI·내비게이션·전투·타임라인에서 반복한 직접 호출 조건을 `SystemManager::IsGameplayUpdateAllowed`로 모았다. 매니저가 없는 독립 실행과 마지막 Update 마스크를 따르는 기존 동작을 유지한다.
+- [Runtime 코드 지도](../Technical/Core/RuntimeCodeMap.md#편집-중에-게임플레이가-실행될-때)에 편집 프레임과 직접 호출을 구분하는 방법을 추가했다. ActionTimelinePlaybackCheck에 매니저 미생성, 첫 갱신 전, 빈 마스크와 기본값 복귀 검사를 추가했다.
+- 소스와 호출 경로를 대조했다. 변경 후 빌드·CTest와 Editor 실환경, 제작자의 탐색 시간 및 변경 영향 예측은 확인 전이다.
+
 ### [2026-12-13] 랜드스케이프 식생 그림자 정책
 
 - [구조 개편 4단계](../Plans/World/LandscapeFoliageRestructurePlan.md#4단계-그림자-정책-2026-12-13)에서 식생 규칙과 타입에 `CastShadows`·`ShadowDistance`를 추가했다. 기본값은 기존 그림자 동작과 같다. `ApplyFoliageShadowPolicy`가 기존 `shadowRange`를 줄이고, 그림자를 끈 소스는 그림자 패스 제출에서 빠진다.

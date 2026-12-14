@@ -73,6 +73,21 @@ Editor와 Client는 각 호스트에서 입력을 갱신한 뒤 `Update(..., fal
 | `LateUpdate` | 활성 씬의 계층 플래그를 갱신하고 활성 시스템의 `OnLateUpdate`를 호출한다. 이 루프에는 `OnUpdate`와 같은 단계 마스크 검사가 없다. |
 | `Render` | 지연 삭제 처리 → RHI 측정과 Picking 시작 → `Renderer::BeginFrame` → 스트리머 갱신 → `SystemManager::Sumbit`을 통한 시스템 `OnSubmit` → `Renderer::Render` → `EndFrame` 순이다. `BeginFrame` 실패 시 프레임 큐를 비운다. 렌더 실패에도 `EndFrame`을 호출하고, 종료 실패가 있으면 그 결과를 우선 반환한다. 시작한 Picking·측정은 실패 반환에서도 종료한다. Light 갱신은 렌더와 종료 성공 경로에 있다. |
 
+### 편집 중에 게임플레이가 실행될 때
+
+**먼저 확인할 질문** — Scene View에서 Realtime을 켰을 때 전투 피해가 발생한다면, 어떤 함수가 프레임의 실행 범위를 정하고 어느 검사에서 피해량을 확인할 수 있는가? 답을 보기 전에 예상 파일과 검사 이름을 적는다.
+
+1. [Application::Run](../../../Editor/Source/Application/Private/Application.cpp)에서 편집 프레임이 `Presentation`만 전달하는지 확인한다. [ClientGameRuntime::RunFrame](../../../Client/Source/Execution/Private/ClientGameRuntime.cpp)은 기본값 `All`을 사용한다.
+2. [Runtime::Update](../../../Engine/Source/Runtime/Private/Runtime.cpp)가 전달한 마스크를 [SystemManager::Update](../../../Engine/Source/World/System/Private/SystemManager.cpp)가 저장한다. 일반 호출은 활성 시스템의 `GetExecutionPhases()`와 겹치는 비트가 있어야 진행된다. 이 필터는 `FixedUpdate`, `LateUpdate`, 렌더 제출에는 적용되지 않는다.
+3. 중단점이 [GameplayCombatSystem::OnUpdate](../../../Engine/Source/Gameplay/Private/GameplayCombatSystem.cpp)에 걸리면 호출 스택에서 직접 호출 여부를 확인한다. 직접 호출은 스케줄러를 건너뛴다. 전투·AI·내비게이션·타임라인은 [SystemManager::IsGameplayUpdateAllowed](../../../Engine/Source/World/System/Public/SystemManager.h)로 마지막 마스크의 Gameplay 비트를 확인한다. 매니저가 없는 독립 호출은 허용하고 새 매니저를 만들지 않는다.
+
+[ActionTimelinePlaybackCheck](../../../Engine/examples/ActionTimelinePlaybackCheck.cpp)의 `CheckRuntimeSystemManifestRegistersCombat`에서 Presentation 단계와 그 직후의 직접 호출은 체력 100을 유지하고, Gameplay로 전환하면 75가 되어야 한다. 새 시스템의 실행 단계만 바꾸려면 해당 시스템의 `GetExecutionPhases()`부터 확인한다.
+
+```powershell
+cmake --build --preset x64-ninja-release --target ActionTimelinePlaybackCheck AIDecisionCheck NavigationAICheck
+ctest --preset x64-ninja-release -R '^(ActionTimelinePlaybackCheck|AIDecisionCheck|NavigationAICheck)$' --output-on-failure --no-tests=error
+```
+
 ### 프로젝트를 바꾼 뒤 이전 저장 슬롯이 보일 때
 
 [SaveGameManager::Get](../../../Engine/Source/Gameplay/Private/SaveGameManager.cpp)은 마지막 조회 때의 루트와 현재 `PlatformPath::GetProjectRoot()`를 비교한다. 루트가 달라지면 새 프로젝트의 `Saved/SaveGames`로 경로를 바꾼다. 파일을 옮기거나 삭제하지 않는다. 같은 루트에서 `SetSaveDirectory`로 지정한 경로는 유지한다.

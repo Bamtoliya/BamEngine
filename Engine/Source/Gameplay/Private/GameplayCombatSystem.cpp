@@ -87,8 +87,7 @@ EResult GameplayCombatSystem::Initialize(void* arg)
 void GameplayCombatSystem::OnUpdate(entt::registry& registry, const std::vector<Scene*>& activeScenes, f32 dt)
 {
 	// 편집 모드(Presentation 전용) 등 Gameplay 페이즈가 비활성일 때는 전투/피해 처리를 차단한다.
-	if (SystemManager::IsCreated() &&
-		(SystemManager::Get().GetUpdatePhaseMask() & static_cast<uint8>(ESystemPhase::Gameplay)) == 0)
+	if (!SystemManager::IsGameplayUpdateAllowed())
 		return;
 
 	if (activeScenes.empty())
