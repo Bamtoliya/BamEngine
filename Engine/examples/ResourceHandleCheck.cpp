@@ -2973,6 +2973,13 @@ static bool CheckResourceFileKey(bool bindStartupRoot)
 
 bool CheckEmptyStagingFileSaveAllowed()
 {
+    if (!ReflectionRegistry::Create())
+        return false;
+    struct ReflectionScope
+    {
+        ~ReflectionScope() { ReflectionRegistry::Destroy(); }
+    } reflection;
+
     namespace fs = std::filesystem;
     std::error_code ec;
     const fs::path tempDir = fs::temp_directory_path(ec) / L"BamEngine_EmptyTmpSaveCheck";
@@ -3008,14 +3015,22 @@ bool CheckEmptyStagingFileSaveAllowed()
 
     auto& manager = ResourceManager::Get();
     const EResult emptyResult = manager.SaveToBinaryFile(mesh, emptyTmp.wstring());
-    const uintmax_t writtenSize = fs::file_size(emptyTmp, ec);
+    std::error_code sizeEc;
+    const uintmax_t writtenSize = fs::file_size(emptyTmp, sizeEc);
     const EResult corruptResult = manager.SaveToBinaryFile(mesh, corruptFile.wstring());
 
     mesh->Free();
     delete mesh;
-    fs::remove_all(tempDir, ec);
+    std::error_code cleanupEc;
+    fs::remove_all(tempDir, cleanupEc);
 
-    return emptyResult == EResult::Success && !ec && writtenSize > 0 && corruptResult != EResult::Success;
+    if (emptyResult != EResult::Success || sizeEc || writtenSize == 0 || corruptResult == EResult::Success)
+    {
+        std::printf("[CheckEmptyStagingFileSaveAllowed] emptyResult=%d sizeEc=%d writtenSize=%llu corruptResult=%d\n",
+            static_cast<int>(emptyResult), sizeEc.value(), static_cast<unsigned long long>(writtenSize), static_cast<int>(corruptResult));
+        return false;
+    }
+    return true;
 }
 
 int main()

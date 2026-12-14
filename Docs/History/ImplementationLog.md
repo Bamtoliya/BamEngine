@@ -93,8 +93,8 @@ This document tracks implementation details, architectural decisions, and techni
 - `AssetWorkerHost`가 `GetTempFileNameW`로 만든 0바이트 `.tmp` 스테이징 파일을 `CheckResourceSaveTarget`이 빈 파일(비유효 JSON/BEVE)로 거부해 모든 텍스처 변환이 `stage=2`에서 실패하던 문제를 수정했다(`ResourceManager.cpp`에서 `bytes.empty()` 허용).
 - `Tools/AssetWorker/main.cpp`의 실패 진단을 `std::cerr`(`NUL` 리다이렉션)에서 `std::cout`의 `ERROR\t<requestId>\t<code>\t<detail>` 프로토콜로 옮기고 `AssetWorkerHost.cpp`에서 `Editor.log`에 기록하도록 추가했다.
 - Visual Studio 18(MSVC `14.52.37025`) STL의 `STL1000`(Clang 22+ 요구)을 우회하기 위해 `Projects/Reflection/cmake/ReflectionGenerate.cmake`의 Clang 인자에 `"-D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH"`를 추가했다.
-- `ResourceHandleCheck`에 `CheckEmptyStagingFileSaveAllowed`(0바이트 `.tmp` 저장 허용 + 비유효 비어 있지 않은 파일 거부 유지) 회귀 검사를 추가했다.
-- `ResourceHandleCheck` 빌드·실행, 텍스처 변환 실환경 재확인 및 장기 LLVM 22+ 업그레이드 여부는 미완료다.
+- `ResourceHandleCheck`에 `CheckEmptyStagingFileSaveAllowed`(0바이트 `.tmp` 저장 허용 + 비유효 비어 있지 않은 파일 거부 유지) 회귀 검사를 추가했고, 2026-12-14 사용자가 빌드·`ResourceHandleCheck` 통과를 보고했다(`ReflectionScope`·`sizeEc`/`cleanupEc` 분리 반영).
+- 텍스처 변환 실환경 재확인 및 장기 LLVM 22+ 업그레이드 여부는 미완료다.
 
 ### [2026-12-14] 랜드스케이프 내비게이션 4단계 마무리 (NAV-L04 평평한 영역 볼록 블록 병합)
 
