@@ -40,7 +40,7 @@ namespace Tools::ModelConversion
     namespace
     {
         constexpr uint32_t MODEL_DDC_MAGIC = 0x43444D42; // "BMDC"
-        constexpr uint32_t MODEL_DDC_VERSION = 4;
+        constexpr uint32_t MODEL_DDC_VERSION = 5; // 5: 미사용 끝쪽 머티리얼 제거
 
         struct RgbaImage
         {
@@ -1046,9 +1046,14 @@ namespace Tools::ModelConversion
         }
 
         // 3-1. 머티리얼 및 텍스처(임베디드 포함) 정보 추출
-        model.Materials.reserve(scene->mNumMaterials);
+        // Assimp glTF는 머티리얼 없는 메시용 기본 머티리얼을 끝에 덧붙인다. 어떤 메시도 쓰지 않는 끝쪽 머티리얼은 내보내지 않는다(앞 번호 유지).
+        std::uint32_t usedMaterialCount = 0;
+        for (const auto& mesh : model.Meshes)
+            usedMaterialCount = (std::max)(usedMaterialCount, mesh.MaterialIndex + 1u);
+        model.MaterialCount = usedMaterialCount;
+        model.Materials.reserve(usedMaterialCount);
         bool hasExternalPbrImages = false;
-        for (unsigned int matIdx = 0; matIdx < scene->mNumMaterials; ++matIdx)
+        for (unsigned int matIdx = 0; matIdx < usedMaterialCount; ++matIdx)
         {
             const aiMaterial* srcMat = scene->mMaterials[matIdx];
             if (!srcMat) continue;

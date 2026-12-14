@@ -2,6 +2,11 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-15] 모델 임포트의 미사용 끝쪽 머티리얼 제거
+
+- Assimp glTF 임포터가 머티리얼 없는 메시용 기본 머티리얼을 끝에 덧붙여 임포트마다 `Material_<n>`(DefaultMaterial, Metallic 1)이 생겼다. `ModelConverter`가 메시가 쓰는 가장 큰 번호까지만 머티리얼을 내보낸다(앞 번호 유지). 모델 DDC 버전을 5로 올려 이전 캐시를 다시 변환한다.
+- 검증: `ModelSnapshotCheck`가 glTF·GLB 스냅샷의 머티리얼 1개를 확인한다. 사용자 빌드·`AssetWorker` CTest 통과, `grass_medium_01_4k` 재임포트에서 `Material_1`이 생기지 않음을 확인했다. 한계: 중간의 미사용 머티리얼과 버전 3 캐시는 그대로다.
+
 ### [2026-12-15] 식생 A안 모델 잔디 비용 1차 측정과 보류
 
 - `Tools/Scripts/generate_grass_hill.py --model near|far`로 GrassHill 지형·샷에 모델 잔디와 카드 교체 구성(M1: 모델 0~33m, M2: 모델 0~80m)을 만든다. 옵션이 없으면 기존 GrassHill이다.

@@ -44,6 +44,12 @@ int wmain(int argc, wchar_t* argv[])
             std::cerr << "Unexpected UV1 snapshot data.\n";
             return 1;
         }
+        // 시험 glTF는 머티리얼 하나를 쓴다. Assimp가 덧붙이는 미사용 기본 머티리얼은 빠져야 한다.
+        if (mode == L"--expect-distinct" && (result.Model->MaterialCount != 1u || result.Model->Materials.size() != 1u))
+        {
+            std::cerr << "Unused trailing materials must not be exported.\n";
+            return 1;
+        }
     }
 
     return 0;
