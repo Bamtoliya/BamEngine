@@ -1,6 +1,6 @@
 # Runtime 코드 지도
 
-기준 커밋 `72e67f12`와 구조 개편 워크트리의 환경 갱신 변경을 반영했다. Editor와 Client가 Runtime을 생성하고 한 프레임을 실행한 뒤 종료하는 경로를 정적 소스로 확인했다. 설계 배경과 유지보수성 목표는 Notion 35·36번에 있다. [구조 개편](https://app.notion.com/p/43390b2f7c8f8123af64d1003819f7f0) · [제작자 유지보수성](https://app.notion.com/p/43390b2f7c8f81ee9acee6831931a298)
+Editor와 Client가 Runtime을 생성하고 한 프레임을 실행한 뒤 종료하는 경로를 따라간다. [한 프레임](#한-프레임-따라가기) · [시스템 실행 조건](#편집-중에-게임플레이가-실행될-때) · [기능별 수정 위치](#2차-개편-후-변경할-파일-찾기) · [종료 순서](#종료와-수명-경계)
 
 ## 어디서 읽기 시작하는가
 
@@ -117,6 +117,18 @@ ctest --preset x64-ninja-release -R '^(ActionTimelinePlaybackCheck|AIDecisionChe
 | ARCH-05 빌드와 SDK | [EngineDataTable과 EngineShaderReflection](./RuntimeHeaderDependencies.md)은 기존 Engine 바이너리에 포함한다. | 독립 SDK 확인. 웹 정적 링크는 별도 확인 대상 |
 
 병합 후 기존 식생 작업을 복원한 main에서 [ResourceHandleCheck](../../../Engine/examples/ResourceHandleCheck.cpp)의 식생 모델 생성 검사가 실패했다. [Model::OnPostLoad](../../../Engine/Source/Model/Private/Model.cpp)는 SourceNodeKey가 있는 노드에서 MeshAttachmentKeys와 MeshIndices의 개수가 같은지 확인한다. 테스트 데이터에 누락된 키를 추가한 후 사용자가 병합된 main에서 전체 테스트 통과를 확인했다. 이 결과는 2차 개편 적용 전 기준이다.
+
+### 2차 구조 개편 결과
+
+2026-12-13 로컬 main의 `6831c3a0`에서 합의한 2차 개편을 마쳤다. 65개 파일에서 렌더링, 그래프 노드, 리소스 진단, 타임라인 카메라와 Scene View 편집 책임을 분리했다. 기존 식생 배치·정렬 작업은 커밋에 포함하지 않았다.
+
+| 확인 항목 | 결과와 범위 |
+| --- | --- |
+| 빌드와 테스트 | 사용자가 세 묶음의 통과를 보고했다. Release CTest 99개는 등록 수다. 독립 SDK는 공개 헤더 110개를 단독 컴파일 대상으로 두며 Release 로그에서 SDKConsumerCheck 1/1 통과를 확인했다. |
+| 구조와 등록 | [헤더 의존성 조사](./RuntimeHeaderDependencies.md#2차-개편의-빌드-경계)에서 해석한 연결 중 파일 간 순환과 Public → Private 직접 참조는 각각 0건이다. Release 생성 코드에서 노드 ID 155개가 각각 한 번씩 나타났다. |
+| 별도 확인 대상 | 위 결과는 다른 작업을 포함한 작업 디렉터리 기준이다. 분리한 커밋의 재빌드와 Editor에서 조명·AO 전환, 기즈모·지형·스플라인·타일맵 편집 후 실행 취소는 별도 결과가 없다. |
+
+[Notion 18번](https://app.notion.com/p/43190b2f7c8f81289e61c8de28686881)은 작업 순서, [35번](https://app.notion.com/p/43390b2f7c8f8123af64d1003819f7f0)은 구조 개편 범위, [36번](https://app.notion.com/p/43390b2f7c8f81ee9acee6831931a298)은 제작자 관점의 평가 방법을 관리한다. 제작자가 스스로 수정 위치를 찾는 시간과 변경 영향 예측 정확도는 아직 측정하지 않았다.
 
 ### 2차 개편 후 변경할 파일 찾기
 
