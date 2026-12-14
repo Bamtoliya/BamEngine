@@ -168,6 +168,11 @@ This document tracks implementation details, architectural decisions, and techni
 - `Renderer::RenderMeshes`에서 그림자 재질 바인딩과 배치 분리 조건을 통일했다. 같은 메시라도 전용 그림자 셰이더가 있는 재질은 분리하므로 드로우 수가 늘 수 있다.
 - [모델·식생 계획](../Plans/World/ModelAndFoliageMeshPlan.md)의 입력 상한과 CPU·GPU 컬링 경로를 정적으로 대조했다. 기존 x64-debug 생성 목록에 ResourceHandleCheck가 없어 재구성이 필요하다. 빌드·CTest·실제 그림자·프레임 시간·고밀도 업로드는 미검증이며 M2는 진행 중이다.
 
+### [2026-12-12] 모델 미리보기 메시 표시 토글
+
+- 모델 편집기와 임포트 모달에서 각 메시 부착을 눈 아이콘으로 숨기거나 표시한다. 공통 `PreviewViewportWidget`에서 프리뷰 모델 하위의 정적·스킨드 메시 렌더러를 제어하며 프리뷰를 다시 만들면 초기화된다. [모델 임포트 프리뷰 계획](../Plans/Editor/InteractiveModelImportPreviewPlan.md)
+- 두 화면의 호출부, 기존 렌더러 활성화 검사, 로캘 CSV를 정적으로 대조했다. Editor 빌드와 실제 표시·저장·임포트 동작은 미검증이다.
+
 ### [2026-12-12] 식생 변형 루트 노드 선택 UI
 
 - Terrain과 Landscape의 식생 변형 편집에서 지정한 모델의 루트 후보를 검색 가능한 콤보로 표시한다. 렌더 가능한 파트가 없는 계층은 후보에서 제외한다. 선택은 원본 노드 키를 우선 사용하고 기존 고유 이름을 유지하며, 현재 모델에 없는 값은 다시 선택할 수 있도록 표시한다.

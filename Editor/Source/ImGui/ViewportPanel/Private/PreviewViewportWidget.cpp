@@ -5,6 +5,7 @@
 #undef COLOR
 #include "ImGuizmo.h"
 #pragma pop_macro("COLOR")
+#include <cassert>
 #include <cmath>
 #include "PreviewViewportWidget.h"
 #include "EditorCameraController.h"
@@ -366,6 +367,62 @@ bool PreviewViewportWidget::EnsureDummyTerrainData(Engine::HeightfieldDrawData& 
 		outData.layerTints[i] = defaultTints[i];
 	}
 	return true;
+}
+
+void PreviewViewportWidget::DrawModelMeshVisibility(const Engine::Entity& model)
+{
+	auto& registry = GetRegistry();
+	const auto root = model.GetEntityHandle();
+	if (!registry.valid(root) || !ImGui::CollapsingHeader(LOCAL_LABEL("PreviewViewport.MeshVisibility").c_str()))
+		return;
+
+	EditorUI::IconButtonOptions options;
+	options.Compact = true;
+	options.NoWrap = true;
+	const auto eyeSize = EditorUI::GetIconButtonSize(ICON_FA_EYE, true);
+	const auto hiddenSize = EditorUI::GetIconButtonSize(ICON_FA_EYE_SLASH, true);
+	options.Size = ImVec2(std::max(eyeSize.x, hiddenSize.x), std::max(eyeSize.y, hiddenSize.y));
+	const auto drawMesh = [&]<typename Renderer>(entt::entity entity, const Renderer&)
+	{
+		const bool visible = Engine::IsComponentEnabled<Renderer>(registry, entity);
+		const char* tooltip = visible ? "PreviewViewport.HideMesh" : "PreviewViewport.ShowMesh";
+		ImGui::PushID(static_cast<int>(entt::to_integral(entity)));
+		if (EditorUI::IconButton("MeshVisibility", visible ? ICON_FA_EYE : ICON_FA_EYE_SLASH, tooltip, options))
+		{
+			Engine::detail::SetComponentEnabled<Renderer>(registry, entity, !visible);
+			assert(Engine::IsComponentEnabled<Renderer>(registry, entity) == !visible);
+		}
+		ImGui::SameLine();
+		const auto* name = registry.try_get<Engine::NameComponent>(entity);
+		const auto label = name && !name->name.empty()
+			? Engine::Unicode::WideToUtf8(name->name) : LOCAL("ResourceType.Mesh");
+		EditorUI::TextEllipsis(label.c_str());
+		ImGui::PopID();
+	};
+
+	std::vector<entt::entity> pending{ root };
+	bool hasMeshes = false;
+	while (!pending.empty())
+	{
+		const auto entity = pending.back();
+		pending.pop_back();
+		if (const auto* hierarchy = registry.try_get<Engine::HierarchyComponent>(entity))
+			pending.insert(pending.end(), hierarchy->children.rbegin(), hierarchy->children.rend());
+
+		if (const auto* renderer = registry.try_get<Engine::StaticMeshRendererComponent>(entity))
+			drawMesh(entity, *renderer);
+		else if (const auto* renderer = registry.try_get<Engine::SkinnedMeshRendererComponent>(entity))
+			drawMesh(entity, *renderer);
+		else
+			continue;
+		hasMeshes = true;
+	}
+	if (!hasMeshes)
+	{
+		if (ImGui::BeginChild("##EmptyPreviewMeshes", ImVec2(0.0f, ImGui::GetTextLineHeightWithSpacing() * 2.0f)))
+			EditorUI::EmptyState("PreviewViewport.NoMeshes");
+		ImGui::EndChild();
+	}
 }
 
 bool PreviewViewportWidget::TryGetModelBounds(entt::entity root, Engine::BoundingBox& bounds) const

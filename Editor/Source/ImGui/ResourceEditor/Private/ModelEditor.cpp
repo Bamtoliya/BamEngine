@@ -846,6 +846,10 @@ void ModelEditor::DrawCustomContent()
 				DrawModelInfo(*model);
 				ImGui::Spacing();
 
+				if (m_PreviewEntity)
+					m_PreviewWidget.DrawModelMeshVisibility(*m_PreviewEntity);
+				ImGui::Spacing();
+
 				DrawLODInfo(*model);
 				ImGui::Spacing();
 

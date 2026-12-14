@@ -722,6 +722,9 @@ namespace Editor
 						if (ImGui::Checkbox(LOCAL_LABEL("ModelImport.ImportMaterials").c_str(), &importMats))
 						{
 							if (importMats) m_Desc.ImportOptions |= EModelImportOption::Materials;
+					if (m_PreviewReady && m_PreviewEntity)
+						m_PreviewWidget.DrawModelMeshVisibility(*m_PreviewEntity);
+
 							else m_Desc.ImportOptions &= ~EModelImportOption::Materials;
 
 							m_PreviewReloadRequested = true;

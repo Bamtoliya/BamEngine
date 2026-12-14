@@ -49,6 +49,7 @@ public:
 	void BeginFrame(Engine::f32 dt);
 	void Submit(Engine::f32 dt);
 	void Draw(const ImVec2& size = ImVec2(0.0f, 0.0f));
+	void DrawModelMeshVisibility(const Engine::Entity& model);
 
 	// ── 상태 조회 ──
 	[[nodiscard]] bool IsHovered() const { return m_IsHovered; }
