@@ -86,6 +86,9 @@ namespace
 			ENGINE_LOG_ERROR("Resource save target read failed: path=\"{}\"", Engine::Unicode::WideToUtf8(path.wstring()));
 			return Engine::EResult::Fail;
 		}
+		// GetTempFileNameW 등으로 막 생성된 0바이트 임시/스테이징 파일에는 번들 참조가 존재할 수 없으므로 덮어쓰기를 허용한다.
+		if (bytes.empty())
+			return Engine::EResult::Success;
 
 		archive::detail::ArchiveValue document;
 		constexpr std::string_view bom{ "\xEF\xBB\xBF", 3 };
