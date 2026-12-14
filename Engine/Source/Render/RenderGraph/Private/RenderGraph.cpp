@@ -2,7 +2,9 @@
 
 #include <algorithm>
 #include <functional>
+#include <limits>
 #include <queue>
+#include <type_traits>
 #include <unordered_set>
 
 namespace Engine
@@ -13,6 +15,62 @@ namespace Engine
         {
             return index != RGTextureHandle::InvalidIndex && static_cast<std::size_t>(index) < size;
         }
+    }
+
+    template<typename THandle>
+    THandle RenderGraph::RegisterAccess(std::uint32_t passIndex, THandle handle, AccessMode mode, ERGResourceState state)
+    {
+        constexpr bool isTexture = std::is_same_v<THandle, RGTextureHandle>;
+        static_assert(isTexture || std::is_same_v<THandle, RGBufferHandle>);
+        constexpr auto kind = isTexture ? "texture" : "buffer";
+        auto& resources = isTexture ? m_Textures : m_Buffers;
+        auto& pass = m_Passes[passIndex];
+
+        if (!IsResourceValid(handle.Index, resources.size()))
+        {
+            if (m_SetupError.empty())
+                m_SetupError = "Pass '" + pass.Name + "' referenced an invalid " + kind + " handle.";
+            return handle;
+        }
+
+        auto& res = resources[handle.Index];
+        if (handle.Version != res.CurrentVersion)
+        {
+            const auto reason = handle.Version > res.CurrentVersion ? "future" : "overwritten";
+            if (m_SetupError.empty())
+                m_SetupError = "Pass '" + pass.Name + "' referenced " + reason +
+                    " version of " + kind + " '" + res.Name + "'.";
+            return handle;
+        }
+        if (mode != AccessMode::Write && !res.Imported && handle.Version == 0)
+        {
+            if (m_SetupError.empty())
+                m_SetupError = "Pass '" + pass.Name + "' reads transient " + kind + " '" + res.Name + "' before any write.";
+            return handle;
+        }
+
+        ResourceAccess access;
+        access.IsTexture = isTexture;
+        access.ResourceIndex = handle.Index;
+        access.ReadVersion = handle.Version;
+        access.IsRead = mode != AccessMode::Write;
+        access.IsWrite = mode != AccessMode::Read;
+        access.RequiredState = state;
+
+        if (access.IsWrite)
+        {
+            if (res.CurrentVersion == (std::numeric_limits<std::uint16_t>::max)())
+            {
+                if (m_SetupError.empty())
+                    m_SetupError = "Pass '" + pass.Name + "' exceeded version limit of " + kind + " '" + res.Name + "'.";
+                return handle;
+            }
+            res.VersionProducerPass.push_back(static_cast<std::int32_t>(passIndex));
+            handle.Version = ++res.CurrentVersion;
+        }
+
+        pass.Accesses.push_back(access);
+        return handle;
     }
 
     RGPassBuilder::RGPassBuilder(RenderGraph& graph, std::uint32_t passIndex) noexcept
@@ -33,32 +91,32 @@ namespace Engine
 
     RGTextureHandle RGPassBuilder::Read(RGTextureHandle handle, ERGResourceState state)
     {
-        return m_Graph.RegisterTextureAccess(m_PassIndex, handle, true, false, state);
+        return m_Graph.RegisterAccess(m_PassIndex, handle, RenderGraph::AccessMode::Read, state);
     }
 
     RGBufferHandle RGPassBuilder::Read(RGBufferHandle handle, ERGResourceState state)
     {
-        return m_Graph.RegisterBufferAccess(m_PassIndex, handle, true, false, state);
+        return m_Graph.RegisterAccess(m_PassIndex, handle, RenderGraph::AccessMode::Read, state);
     }
 
     RGTextureHandle RGPassBuilder::Write(RGTextureHandle handle, ERGResourceState state)
     {
-        return m_Graph.RegisterTextureAccess(m_PassIndex, handle, false, true, state);
+        return m_Graph.RegisterAccess(m_PassIndex, handle, RenderGraph::AccessMode::Write, state);
     }
 
     RGBufferHandle RGPassBuilder::Write(RGBufferHandle handle, ERGResourceState state)
     {
-        return m_Graph.RegisterBufferAccess(m_PassIndex, handle, false, true, state);
+        return m_Graph.RegisterAccess(m_PassIndex, handle, RenderGraph::AccessMode::Write, state);
     }
 
     RGTextureHandle RGPassBuilder::ReadWrite(RGTextureHandle handle, ERGResourceState state)
     {
-        return m_Graph.RegisterTextureAccess(m_PassIndex, handle, true, true, state);
+        return m_Graph.RegisterAccess(m_PassIndex, handle, RenderGraph::AccessMode::ReadWrite, state);
     }
 
     RGBufferHandle RGPassBuilder::ReadWrite(RGBufferHandle handle, ERGResourceState state)
     {
-        return m_Graph.RegisterBufferAccess(m_PassIndex, handle, true, true, state);
+        return m_Graph.RegisterAccess(m_PassIndex, handle, RenderGraph::AccessMode::ReadWrite, state);
     }
 
     void RenderGraph::Reset()
@@ -172,112 +230,6 @@ namespace Engine
         return passIndex;
     }
 
-    RGTextureHandle RenderGraph::RegisterTextureAccess(std::uint32_t passIndex, RGTextureHandle handle,
-        bool isRead, bool isWrite, ERGResourceState state)
-    {
-        if (!IsResourceValid(handle.Index, m_Textures.size()))
-        {
-            if (m_SetupError.empty())
-                m_SetupError = "Pass '" + m_Passes[passIndex].Name + "' referenced an invalid texture handle.";
-            return handle;
-        }
-
-        auto& res = m_Textures[handle.Index];
-        if (handle.Version > res.CurrentVersion)
-        {
-            if (m_SetupError.empty())
-                m_SetupError = "Pass '" + m_Passes[passIndex].Name + "' referenced future version of texture '" + res.Name + "'.";
-            return handle;
-        }
-        if (handle.Version < res.CurrentVersion)
-        {
-            if (m_SetupError.empty())
-                m_SetupError = "Pass '" + m_Passes[passIndex].Name + "' referenced overwritten version of texture '" + res.Name + "'.";
-            return handle;
-        }
-        if (isRead && !res.Imported && handle.Version == 0)
-        {
-            if (m_SetupError.empty())
-                m_SetupError = "Pass '" + m_Passes[passIndex].Name + "' reads transient texture '" + res.Name + "' before any write.";
-            return handle;
-        }
-
-        ResourceAccess access;
-        access.IsTexture = true;
-        access.ResourceIndex = handle.Index;
-        access.ReadVersion = handle.Version;
-        access.WriteVersion = handle.Version;
-        access.IsRead = isRead;
-        access.IsWrite = isWrite;
-        access.RequiredState = state;
-
-        RGTextureHandle resultHandle = handle;
-        if (isWrite)
-        {
-            const std::uint16_t nextVersion = static_cast<std::uint16_t>(res.CurrentVersion + 1);
-            res.CurrentVersion = nextVersion;
-            res.VersionProducerPass.push_back(static_cast<std::int32_t>(passIndex));
-            access.WriteVersion = nextVersion;
-            resultHandle.Version = nextVersion;
-        }
-
-        m_Passes[passIndex].Accesses.push_back(access);
-        return resultHandle;
-    }
-
-    RGBufferHandle RenderGraph::RegisterBufferAccess(std::uint32_t passIndex, RGBufferHandle handle,
-        bool isRead, bool isWrite, ERGResourceState state)
-    {
-        if (!IsResourceValid(handle.Index, m_Buffers.size()))
-        {
-            if (m_SetupError.empty())
-                m_SetupError = "Pass '" + m_Passes[passIndex].Name + "' referenced an invalid buffer handle.";
-            return handle;
-        }
-
-        auto& res = m_Buffers[handle.Index];
-        if (handle.Version > res.CurrentVersion)
-        {
-            if (m_SetupError.empty())
-                m_SetupError = "Pass '" + m_Passes[passIndex].Name + "' referenced future version of buffer '" + res.Name + "'.";
-            return handle;
-        }
-        if (handle.Version < res.CurrentVersion)
-        {
-            if (m_SetupError.empty())
-                m_SetupError = "Pass '" + m_Passes[passIndex].Name + "' referenced overwritten version of buffer '" + res.Name + "'.";
-            return handle;
-        }
-        if (isRead && !res.Imported && handle.Version == 0)
-        {
-            if (m_SetupError.empty())
-                m_SetupError = "Pass '" + m_Passes[passIndex].Name + "' reads transient buffer '" + res.Name + "' before any write.";
-            return handle;
-        }
-
-        ResourceAccess access;
-        access.IsTexture = false;
-        access.ResourceIndex = handle.Index;
-        access.ReadVersion = handle.Version;
-        access.WriteVersion = handle.Version;
-        access.IsRead = isRead;
-        access.IsWrite = isWrite;
-        access.RequiredState = state;
-
-        RGBufferHandle resultHandle = handle;
-        if (isWrite)
-        {
-            const std::uint16_t nextVersion = static_cast<std::uint16_t>(res.CurrentVersion + 1);
-            res.CurrentVersion = nextVersion;
-            res.VersionProducerPass.push_back(static_cast<std::int32_t>(passIndex));
-            access.WriteVersion = nextVersion;
-            resultHandle.Version = nextVersion;
-        }
-
-        m_Passes[passIndex].Accesses.push_back(access);
-        return resultHandle;
-    }
-
     RGCompileResult RenderGraph::Compile()
     {
         m_ExecutionOrder.clear();
@@ -314,30 +266,6 @@ namespace Engine
             }
         };
 
-        // Track readers per (isTexture, resourceIndex, version) for WAR edges
-        struct ReaderKey
-        {
-            bool IsTexture;
-            std::uint16_t Index;
-            std::uint16_t Version;
-        };
-        auto collectReaders = [&](bool isTexture, std::uint16_t resIdx, std::uint16_t version, std::vector<std::uint32_t>& outReaders)
-        {
-            outReaders.clear();
-            for (std::uint32_t p = 0; p < passCount; ++p)
-            {
-                for (const auto& acc : m_Passes[p].Accesses)
-                {
-                    if (acc.IsTexture == isTexture && acc.ResourceIndex == resIdx && acc.IsRead && acc.ReadVersion == version)
-                    {
-                        outReaders.push_back(p);
-                        break;
-                    }
-                }
-            }
-        };
-
-        std::vector<std::uint32_t> readers;
         for (std::uint32_t p = 0; p < passCount; ++p)
         {
             for (const auto& acc : m_Passes[p].Accesses)
@@ -353,13 +281,10 @@ namespace Engine
                         addEdge(static_cast<std::uint32_t>(producer), p);
                 }
 
-                // WAR: if this pass overwrites ReadVersion -> WriteVersion, all readers of ReadVersion must finish first
-                if (acc.IsWrite)
-                {
-                    collectReaders(acc.IsTexture, acc.ResourceIndex, acc.ReadVersion, readers);
-                    for (std::uint32_t readerPass : readers)
-                        addEdge(readerPass, p);
-                }
+                // WAR: the producer of version v + 1 overwrites the value read at v.
+                const auto nextVersion = static_cast<std::size_t>(acc.ReadVersion) + 1;
+                if (acc.IsRead && nextVersion < res.VersionProducerPass.size())
+                    addEdge(p, static_cast<std::uint32_t>(res.VersionProducerPass[nextVersion]));
             }
         }
 

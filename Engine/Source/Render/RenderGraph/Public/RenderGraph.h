@@ -68,7 +68,6 @@ namespace Engine
             bool IsTexture = true;
             std::uint16_t ResourceIndex = RGTextureHandle::InvalidIndex;
             std::uint16_t ReadVersion = 0;
-            std::uint16_t WriteVersion = 0;
             bool IsRead = false;
             bool IsWrite = false;
             ERGResourceState RequiredState = ERGResourceState::Common;
@@ -86,10 +85,10 @@ namespace Engine
             std::int32_t ExecutionIndex = -1;
         };
 
-        RGTextureHandle RegisterTextureAccess(std::uint32_t passIndex, RGTextureHandle handle,
-            bool isRead, bool isWrite, ERGResourceState state);
-        RGBufferHandle RegisterBufferAccess(std::uint32_t passIndex, RGBufferHandle handle,
-            bool isRead, bool isWrite, ERGResourceState state);
+        enum class AccessMode { Read, Write, ReadWrite };
+
+        template<typename THandle>
+        THandle RegisterAccess(std::uint32_t passIndex, THandle handle, AccessMode mode, ERGResourceState state);
 
         std::vector<ResourceNode> m_Textures;
         std::vector<ResourceNode> m_Buffers;

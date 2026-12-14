@@ -17,6 +17,18 @@
 3. [Renderer::BeginFrame](../../../Engine/Source/Render/Private/Renderer.cpp)은 패스 매니저 포인터를 빌려 쓴다. `Renderer::Render`는 `BeginRenderGraphFrame`을 호출한 뒤 `GetAllRenderPasses()`로 받은 목록을 순회한다. 이 경로에서 실제 그리기 순서를 확인할 곳은 렌더러의 패스 루프다.
 4. 그래프 실행을 켰다면 `ExecuteLatestPassPreBarriers → ExecutePassPreBarriers`에서 패스 이름과 논리 텍스처 인덱스를 확인한다. `m_LogicalTextureTargets`의 타깃 이름으로 [RenderTargetManager](../../../Engine/Source/Render/RenderTarget/Private/RenderTargetManager.cpp)를 조회해 실제 텍스처를 찾는다. 이름이 비었거나 타깃·텍스처가 없으면 해당 배리어를 건너뛴다.
 
+### 버전 오류나 예상 밖의 패스 실행 순서 추적
+
+[RGPassBuilder](../../../Engine/Source/Render/RenderGraph/Public/RenderGraphBuilder.h)의 `Read`, `Write`, `ReadWrite`는 [RenderGraph::RegisterAccess](../../../Engine/Source/Render/RenderGraph/Private/RenderGraph.cpp)에서 접근을 등록한다. 텍스처와 버퍼는 인덱스가 같아도 별도 자원이다.
+
+| 증상 | 확인할 곳 |
+| --- | --- |
+| 최초 읽기 실패 | 외부에서 가져온 자원은 버전 0을 읽을 수 있다. 그래프가 만든 임시 자원은 먼저 `Write`해야 한다. `ReadWrite`도 기존 값을 읽는다. |
+| 이전 버전 또는 미래 버전 오류 | `Write`와 `ReadWrite`의 반환 핸들을 다음 패스에 전달한다. 쓰기마다 버전이 1 증가한다. 65,535에서 추가 쓰기를 시도하면 등록을 거부한다. `Compile`은 설정 중 발생한 첫 오류를 반환한다. |
+| 읽기 전용 패스가 제거되지 않음 | 버전 `v`를 읽은 패스는 같은 자원의 `v + 1`을 만드는 패스보다 먼저 실행돼야 한다. 후자가 출력 등에 필요하면 이전 값을 읽은 패스도 유지된다. |
+
+예를 들어 외부 버퍼를 A와 B가 읽고 C가 `ReadWrite`하면 `VersionProducerPass[1]`에 C가 기록된다. `Compile`은 A와 B의 접근에서 이 표를 조회해 A → C, B → C를 연결한다. C 자신으로 향하는 연결과 중복 연결은 `addEdge`가 무시한다. 이후 버전 1을 읽기만 하는 D는 다른 의존성이나 `NeverCull`이 없으면 제거된다.
+
 ### DeferredSceneRenderer의 패스 구현 찾기
 
 | 확인할 내용 | 시작 위치 |
@@ -72,6 +84,8 @@
 뷰어의 GPU 풀 수치는 캐시 항목 수다. 배리어 수치는 모든 뷰에서 직전 프레임에 RHI가 성공으로 반환한 배치의 요청 수다. DirectX 12는 상태가 이미 같은 전환을 생략할 수 있어 실제 그래픽 API의 명령 수와 다를 수 있다.
 
 ## 검증 범위
+
+- `RenderGraphCheck`의 `TestReadersBeforeOverwrite`는 위 실행 순서와 같은 인덱스의 다른 자원 분리를 확인한다. `TestValidationErrors`는 잘못된 접근의 첫 오류와 버전 보존을, `TestVersionLimit`은 마지막 유효 버전과 추가 쓰기 거부를 확인한다. 실제 GPU 명령을 제출하지 않는다.
 
 - [RenderGraphCheck](../../../Engine/examples/RenderGraphCheck.cpp)의 `TestIndependentTextureAndBufferUsage`는 같은 인덱스의 텍스처와 버퍼가 서로 다른 수명을 갖고, 제거된 패스만 쓰는 버퍼가 미사용으로 남으며, 재컴파일해도 마지막 상태 전환이 중복되지 않는지 확인한다.
 - [RenderPipelineProfileCheck](../../../Engine/examples/RenderPipelineProfileCheck.cpp)는 크기 변경과 고정 해상도, 프로필 저장·재로드, 잘못된 입력을 확인한다. `CheckPassLookup`은 같은 이름의 패스에서 먼저 실행할 패스를 찾고, 두 번 제거해도 다른 패스가 남는지 검사한다. 이 검사는 Renderer를 생성하지 않아 GPU나 렌더 큐 정리까지 검증하지 않는다.

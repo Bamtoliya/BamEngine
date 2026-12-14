@@ -66,6 +66,12 @@ This document tracks implementation details, architectural decisions, and techni
 - 첫 행의 저장 표시를 실제 상태 ID로 판정한다. 기록하지 못한 변경이 남으면 저장 표시를 숨긴다. 복원 실패 안내를 Editor.History.csv에서 수정했다.
 - EditorHistoryCheck에 다단계 이동, 중간 실패, 범위 오류, 첫 행의 상태 ID와 실제 씬 이름 복원을 추가했다. 호출 경로를 정적으로 확인했다. 빌드·CTest와 실제 패널의 선택·지형·번역 표시는 미확인이다.
 
+### [2026-12-13] 유지보수성 회복 — RenderGraph 자원 접근과 패스 순서
+
+- 텍스처·버퍼의 접근 등록을 RegisterAccess로 통합했다. 16비트 버전 한도에서 추가 쓰기를 거부해 버전 0으로 돌아가는 문제를 막았다.
+- 덮어쓰기마다 모든 패스의 접근 목록을 재탐색하던 코드를 제거했다. 이제 읽은 버전의 다음 작성 패스를 VersionProducerPass에서 조회한다. [렌더 코드 지도](../Technical/Core/RenderCodeMap.md)에 패스 유지·제거 사례를 기록했다.
+- RenderGraphCheck에 여러 패스의 읽기와 덮어쓰기, 미래 버전 거부, 첫 오류 보존, 버전 한도 검사를 추가했다. 등록과 의존성 생성 경로를 정적으로 검토했다. 빌드·CTest·실제 GPU 출력 및 성능 측정은 미실행이다.
+
 ### [2026-12-13] 유지보수성 회복 — Runtime의 게임플레이 실행 조건
 
 - AI·내비게이션·전투·타임라인에서 반복한 직접 호출 조건을 `SystemManager::IsGameplayUpdateAllowed`로 모았다. 매니저가 없는 독립 실행과 마지막 Update 마스크를 따르는 기존 동작을 유지한다.

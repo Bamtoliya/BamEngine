@@ -5,6 +5,7 @@
 #include "RHITexture.h"
 
 #include <iostream>
+#include <limits>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -203,6 +204,52 @@ namespace
         return true;
     }
 
+    bool TestReadersBeforeOverwrite()
+    {
+        using namespace Engine;
+        using State = ERGResourceState;
+        RenderGraph rg;
+        auto data = rg.ImportBuffer("Data", RGBufferDesc{ 256, 16 }, State::Common, State::Common);
+        auto color = rg.ImportTexture("Color", RGTextureDesc{ 64, 64, 1 }, State::Common, State::Common);
+        const auto first = rg.AddPass("First", ERGPassFlags::Compute, [&](RGPassBuilder& b)
+        {
+            b.Read(data);
+            b.Read(data);
+        });
+        rg.AddPass("OtherPool", ERGPassFlags::Graphics, [&](RGPassBuilder& b) { b.Read(color); });
+        const auto second = rg.AddPass("Second", ERGPassFlags::Compute, [&](RGPassBuilder& b) { b.Read(data); });
+        const auto update = rg.AddPass("Update", ERGPassFlags::Compute,
+            [&](RGPassBuilder& b) { data = b.ReadWrite(data); });
+        rg.AddPass("Tail", ERGPassFlags::Compute, [&](RGPassBuilder& b) { b.Read(data); });
+
+        if (!Expect(data.Version == 1 && rg.Compile(), "ReadWrite must advance one version without a cycle"))
+            return false;
+        const std::vector<std::uint32_t> expected{ first, second, update };
+        return Expect(rg.GetDebugSnapshot().ExecutionOrder == expected,
+            "Only readers of the overwritten buffer version must survive before Update");
+    }
+
+    bool TestVersionLimit()
+    {
+        using namespace Engine;
+        constexpr auto limit = (std::numeric_limits<std::uint16_t>::max)();
+        RenderGraph rg;
+        auto data = rg.CreateBuffer("Counter", RGBufferDesc{ 4, 4 });
+        rg.AddPass("Fill", ERGPassFlags::Compute, [&](RGPassBuilder& b)
+        {
+            for (std::uint32_t i = 0; i < limit; ++i)
+                data = b.Write(data);
+        });
+        if (!Expect(data.Version == limit, "Last representable version must be writable"))
+            return false;
+
+        rg.AddPass("Overflow", ERGPassFlags::Compute, [&](RGPassBuilder& b) { data = b.ReadWrite(data); });
+        const auto result = rg.Compile();
+        return Expect(!result && data.Version == limit &&
+            result.ErrorMessage == "Pass 'Overflow' exceeded version limit of buffer 'Counter'.",
+            "An overflowing write must fail without wrapping to version zero");
+    }
+
     bool TestValidationErrors()
     {
         using namespace Engine;
@@ -241,6 +288,25 @@ namespace
                 [&](RGPassBuilder& b) { b.Read(RGTextureHandle{}, ERGResourceState::ShaderResource); });
             const auto res = rg.Compile();
             if (!Expect(!res, "Invalid handle must fail"))
+                return false;
+        }
+
+        // Reject future versions without advancing the resource or masking the first error.
+        {
+            RenderGraph rg;
+            auto data = rg.CreateBuffer("Data", RGBufferDesc{ 64, 4 });
+            auto future = data;
+            future.Version = 1;
+            rg.AddPass("Future", ERGPassFlags::Compute, [&](RGPassBuilder& b)
+            {
+                future = b.Write(future);
+                b.Read(RGBufferHandle{});
+                data = b.Write(data);
+            });
+            const auto result = rg.Compile();
+            if (!Expect(!result && future.Version == 1 && data.Version == 1 &&
+                result.ErrorMessage == "Pass 'Future' referenced future version of buffer 'Data'.",
+                "Future buffer version must preserve the first setup error and current version"))
                 return false;
         }
 
@@ -450,6 +516,8 @@ int main()
     if (!TestDeferredGraphAndBarriers()) return 1;
     if (!TestUavBarrierAndNeverCull()) return 1;
     if (!TestIndependentTextureAndBufferUsage()) return 1;
+    if (!TestReadersBeforeOverwrite()) return 1;
+    if (!TestVersionLimit()) return 1;
     if (!TestValidationErrors()) return 1;
     if (!TestProfileAdapter()) return 1;
     if (!TestTransientResourcePool()) return 1;
