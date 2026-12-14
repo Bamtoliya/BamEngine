@@ -20,6 +20,7 @@ struct PS_INPUT
 	nointerpolation float NoDecals : TEXCOORD6; // 1이면 FLAG_RECEIVE_DECALS를 뺀다
 	nointerpolation float DistanceFade : TEXCOORD8;
 	nointerpolation float4 GrassRoot : TEXCOORD9;
+	float CardHeight : TEXCOORD10; // 뿌리 0, 끝 1(카드는 UV.y, 모델 잔디는 정규화한 로컬 Y)
 };
 
 struct PS_OUTPUT
@@ -268,7 +269,7 @@ PS_OUTPUT main(PS_INPUT input, bool isFrontFace : SV_IsFrontFace)
 	uint defaultMeshFlags = FLAG_RECEIVE_SHADOWS | FLAG_APPLY_SSAO | (input.NoDecals > 0.5f ? 0u : FLAG_RECEIVE_DECALS);
 	if (input.GrassRoot.w > 0.0f) defaultMeshFlags |= FLAG_FOLIAGE_TRANSMISSION;
 
-	BlendGrassCardRoot(input.GrassRoot, input.TexCoord.y, diffuse.rgb, worldNormal, ao);
+	BlendGrassCardRoot(input.GrassRoot, input.CardHeight, diffuse.rgb, worldNormal, ao);
 	const uint shadingModel = GetMaterialShadingModel(gMaterial.materialFlags);
 	if (shadingModel != SHADING_MODEL_UNLIT)
 	{

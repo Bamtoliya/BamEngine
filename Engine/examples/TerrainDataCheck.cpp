@@ -1174,6 +1174,10 @@ int CheckProceduralFoliageAndResnap()
 			TerrainUtility::ComputeFoliageModelStateHash(terrain, {}) == drawHash)
 			return Fail("Render-only foliage settings must refresh draw sources without regenerating placement.");
 		rule = original;
+		rule.UseGrassShading = !rule.UseGrassShading;
+		if (TerrainUtility::ComputeFoliageModelStateHash(terrain, {}) == drawHash)
+			return Fail("Toggling grass shading must refresh foliage draw sources.");
+		rule = original;
 		++terrain.TileX;
 		const bool tileMoved = TerrainUtility::ComputeFoliageConfigHash(terrain) != legacyHash;
 		--terrain.TileX;

@@ -755,7 +755,8 @@ bool TerrainSystem::RebuildFoliageDrawSources(TerrainComponent& terrain, const m
 		const auto layer = GetFoliageAppearance(rule);
 		for (auto& draw : layerDraws[i])
 		{
-			draw.grass = !layer.ModelHandle.GetRawHandle().IsValid() && layer.CardPreset != ETerrainFoliageCardPreset::None;
+			draw.grass = layer.ModelHandle.GetRawHandle().IsValid() ? IsFoliageModelGrass(layer)
+				: layer.CardPreset != ETerrainFoliageCardPreset::None;
 			draw.treeWind = layer.EnableTreeWind;
 		}
 		if (layer.ModelHandle.GetRawHandle().IsValid())

@@ -41,6 +41,12 @@
 - 카드와 같은 규칙(`keep = max(D/d, 0.1)`, 인스턴스 중심 해시, 생존자 1/√keep 확대, 페이드 `clamp(5r/keep − 4)`)을 모델 식생의 모든 부품과 빌보드에 적용한다. 단일 메시 나무는 제외한다.
 - 확대 기준은 부품 원점이 아니라 인스턴스 뿌리다(축 열 × s, 이동 = root + (t − root)·s). CPU `AppendFoliageCpuDraws`와 GPU `foliageCullCS`가 같은 식을 쓴다. `TerrainDataCheck`가 오프셋이 있는 부품으로 검사한다.
 
+### 3.5 모델 잔디 셰이딩 (A2, 2026-12-14 작성·사용자 빌드 전)
+- 식생 레이어와 `FoliageTypeSettings`의 `UseGrassShading`(모델 레이어에서만 편집)을 켜면 모델 식생도 잔디 경로를 쓴다: 뿌리 색(`pickingData.w`), 뿌리 AO, 역광 투과, 뒷면 법선 보정, 잔디 바람. `EnableTreeWind`나 `UseSphericalCanopyNormals`가 켜져 있으면 무시한다(`IsFoliageModelGrass`). 렌더 전용 설정이라 `ComputeFoliageModelStateHash`만 바뀐다.
+- 높이: 모델 UV는 아틀라스라 쓸 수 없어 `BuildFoliageModelDrawSources`가 부품 LOD 메시마다 `shape[lod] = (최소 Y, 1/높이)`를 넣는다. CPU(`FoliageRenderData.cpp`)와 GPU(`GpuDrivenGeometry`·`foliageCullCS`)가 `shape.y > 0`이면 인스턴스 `CustomData`로 넘기고, 셰이더 `GrassHeight`가 로컬 Y를 정규화한다. 카드는 `CustomData`가 0이라 UV.y(G-Buffer)와 로컬 Y(바람)를 그대로 쓴다. `gbufferVS`·`gbufferSkinningVS`·`gbufferPS`에 `CardHeight : TEXCOORD10`을 추가했다(Shader Graph VS는 원래 있었다).
+- 식생 인스턴스의 `CustomData`는 엔진 데이터이므로 `GetInstanceMaterialCustomData`가 `PickingData.w != 0`이면 0을 돌려준다(이전에는 나무만 막았다. 카드의 값은 원래 0이라 동작이 같다).
+- 한계: 높이는 부품 단위로 정규화한다. 여러 부품으로 된 덤불은 부품마다 기준이 따로다. 구조체 멤버가 늘어 Slime 모듈 DLL을 다시 빌드해야 한다.
+
 ## 4. 에셋 `grass_medium_01_4k` 분석 (Poly Haven 계열 클럼프 모델)
 
 - 메쉬 변형 17개(tiny·small·mid·large·tall). 높이 5~32cm, 정점 30~7044개. 임포터가 LOD1·LOD2를 자동 생성했다. 텍스처 한 장(4K, BC7)에 잎을 펼친 UV 아틀라스가 들어 있고 알파는 디퓨즈에 합쳐져 있다(평균 알파 0.14). 노멀은 GL·DX 둘 다, 러프니스·AO·ARM·마른 잎 디퓨즈가 있다. 베이스 머티리얼은 `GrassMasked`, AlphaCutoff 0.1.

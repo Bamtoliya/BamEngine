@@ -61,6 +61,9 @@ void EmitFoliage(uint lod, float fade, uint base, float scale)
         const uint mode = (uint)-foliage.Mode[lod];
         instance.v[5] = (mode & 8u) != 0u ? uint4(g_Candidates.Load3(base + 96u), asuint(0.0f)) : asuint(foliage.Shape[lod]);
     }
+    else if (foliage.Shape[lod].y > 0.0f)
+        instance.v[5] = asuint(foliage.Shape[lod]); // 모델 잔디: 부품 높이 정규화(최소 Y, 1/높이)
+
 
     uint index;
     InterlockedAdd(g_Args[lod * GPU_DRIVEN_ARGUMENT_UINTS + 1u], 1u, index);

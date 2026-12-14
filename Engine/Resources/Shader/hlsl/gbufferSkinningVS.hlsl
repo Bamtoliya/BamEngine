@@ -25,6 +25,7 @@ struct VS_OUTPUT
     nointerpolation float NoDecals : TEXCOORD6;
     nointerpolation float DistanceFade : TEXCOORD8;
     nointerpolation float4 GrassRoot : TEXCOORD9;
+    float CardHeight : TEXCOORD10; // gbufferPS와 시그니처를 맞춘다. 스킨드 메시는 잔디가 아니다.
 };
 
 struct ObjectData
@@ -77,5 +78,6 @@ VS_OUTPUT main(VS_INPUT input)
     output.DistanceFade = 0.0f;
     // Skinned draws reuse the otherwise unused grass-root varying for surface wetness.
     output.GrassRoot = ubo.HeightfieldData;
+    output.CardHeight = input.TexCoord.y;
     return output;
 }

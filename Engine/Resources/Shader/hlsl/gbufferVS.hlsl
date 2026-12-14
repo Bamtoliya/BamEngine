@@ -27,6 +27,7 @@ struct VS_OUTPUT
     nointerpolation float NoDecals : TEXCOORD6;
     nointerpolation float DistanceFade : TEXCOORD8;
     nointerpolation float4 GrassRoot : TEXCOORD9;
+    float CardHeight : TEXCOORD10;
 };
 
 VS_OUTPUT main(VS_INPUT input, uint instanceId : SV_InstanceID)
@@ -61,5 +62,6 @@ VS_OUTPUT main(VS_INPUT input, uint instanceId : SV_InstanceID)
 
     output.DistanceFade = g_Instances[instanceId].PickingData.z;
     output.GrassRoot = BuildGrassCardRoot(cross(axisZ, axisX) * determinantSign, g_Instances[instanceId].PickingData.w);
+    output.CardHeight = GrassHeight(input.Position.y, instance.CustomData, input.TexCoord.y);
     return output;
 }

@@ -379,7 +379,7 @@ EResult GpuDrivenGeometry::CullFoliage(const FoliageDrawBatch& batch, const Frus
 
 		constants.indexCountsAndLods[lod] = mesh->GetIndexCount();
 		constants.mode[lod] = source->mode[lod];
-		constants.shape[lod] = source->mode[lod] < 0.0f ? source->shape[lod] : vec4(0.0f);
+		constants.shape[lod] = source->shape[lod]; // 모델 잔디는 mode가 0이어도 높이 정규화 값(y > 0)을 쓴다.
 		result.batches.push_back({ mesh, source->materials[lod], source->mode[lod] == -4.0f ? false : source->mirrored, lod * count, count });
 		result.batches.back().treeSpace = source->treeSpace ? &*source->treeSpace : nullptr;
 	}

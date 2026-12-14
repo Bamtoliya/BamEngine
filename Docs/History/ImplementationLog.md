@@ -2,6 +2,13 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-14] 식생 A2: 모델 잔디 셰이딩
+
+- 식생 레이어·`FoliageTypeSettings`에 `UseGrassShading`(모델 레이어 전용)을 추가했다. 켜면 모델 식생도 잔디 경로(뿌리 지면색, 뿌리 AO, 역광 투과, 뒷면 법선 보정, 잔디 바람)를 탄다. 나무 바람·구형 수관 법선이 켜지면 무시한다(`IsFoliageModelGrass`).
+- 모델 UV는 아틀라스라 높이로 쓸 수 없어, 부품 LOD 메시마다 `shape = (최소 Y, 1/높이)`를 두고 CPU·GPU 컬링 경로가 인스턴스 `CustomData`로 넘긴다. 셰이더 `GrassHeight`가 로컬 Y를 정규화하며 카드는 기존 UV.y·로컬 Y를 그대로 쓴다. `gbufferVS`·`gbufferSkinningVS`·`gbufferPS`에 `CardHeight : TEXCOORD10`을 추가했다. 식생 인스턴스의 `CustomData`는 머티리얼에 넘기지 않는다(`GetInstanceMaterialCustomData`).
+- 로캘: `Engine.csv`에 표시 이름·툴팁 2행, 생성 JSON 동기화. 구조체 멤버 추가로 Slime 모듈 DLL 재빌드 필요.
+- 검증: 사용자 빌드 통과, GrassModelLab에서 모델 잔디 뿌리가 지면색을 따름을 확인. 역광 투과는 화면에서 판단하기 어려워 미확인. CTest(`ResourceHandleCheck`·`TerrainDataCheck`·`ShaderGraphCheck`)는 보고 전. 한계: 높이는 부품 단위로 정규화한다.
+
 ### [2026-12-14] 식생 A1(변형 루트 원점 보정)과 옮겨진 경로 전용 참조 대체
 
 - A1: `Model::BuildRenderParts(parts, root)`가 변형 루트 노드의 모델 공간 위치를 각 파트에서 뺀다(회전·스케일·자식 상대 위치 유지). `grass_medium_01_4k`처럼 덤불 노드를 옆으로 늘어놓은 에셋이 배치 지점에 그려진다. `ResourceHandleCheck`의 변형 기대값을 원점 기준으로 바꾸고, 기울임이 있는 루트에서 위치만 0이 되는지 검사를 추가했다.

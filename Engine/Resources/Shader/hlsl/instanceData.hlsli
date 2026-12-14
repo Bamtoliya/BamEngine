@@ -19,7 +19,8 @@ uint GetFoliageMode(InstanceData instance)
 
 float4 GetInstanceMaterialCustomData(InstanceData instance)
 {
-    return instance.PickingData.w < 0.0f ? 0.0f : instance.CustomData;
+    // 식생(잔디·나무)은 CustomData를 높이 정규화 등 엔진 데이터로 쓰므로 머티리얼에 넘기지 않는다.
+    return instance.PickingData.w != 0.0f ? 0.0f : instance.CustomData;
 }
 
 #endif

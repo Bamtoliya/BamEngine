@@ -4,6 +4,7 @@
 #include "common.hlsli"
 #include "instanceData.hlsli"
 #include "foliageTreeSpace.hlsli"
+#include "foliageCard.hlsli"
 
 float3 ComputeGrassInteraction(float3 worldPosition, uint count)
 {
@@ -44,7 +45,7 @@ float3 ComputeFoliageWindOffset(float3 localPosition, float3 worldPosition, Inst
 	const bool modelTree = (GetFoliageMode(instance) & 8u) != 0u;
 	const float modelY = modelTree ? mul(foliagePartToModel, float4(localPosition, 1.0f)).y : localPosition.y;
 	const float4 shape = modelTree ? foliageModelShape : instance.CustomData;
-	const float height = grass ? saturate(localPosition.y) : saturate((modelY - shape.x) * shape.y);
+	const float height = grass ? GrassHeight(localPosition.y, instance.CustomData, saturate(localPosition.y)) : saturate((modelY - shape.x) * shape.y);
 	const float weight = height * height;
 	float3 offset = 0.0f;
 

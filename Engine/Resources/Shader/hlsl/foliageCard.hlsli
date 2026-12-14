@@ -13,6 +13,12 @@ float4 BuildGrassCardRoot(float3 normalCofactor, float packedColor)
 	return float4(up, packedColor);
 }
 
+// 뿌리 0, 끝 1인 잔디 높이. 모델 잔디는 CustomData.xy(부품 최소 Y, 1/높이)로 로컬 Y를 정규화하고, 카드는 fallback(UV.y 또는 로컬 Y)을 쓴다.
+float GrassHeight(float localY, float4 customData, float fallback)
+{
+	return customData.y > 0.0f ? saturate((localY - customData.x) * customData.y) : fallback;
+}
+
 float4 GrassCardMaterialColor(float4 vertexColor, float packedColor)
 {
 	// 카드 정점 알파는 바람 가중치다. 머티리얼의 알파 판정에는 쓰지 않는다.

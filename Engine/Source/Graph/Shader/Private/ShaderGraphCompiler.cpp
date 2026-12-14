@@ -1921,7 +1921,7 @@ output.NoDecals = g_Instances[instanceId].PickingData.y;
 output.CustomData = GetInstanceMaterialCustomData(g_Instances[instanceId]);
 output.DistanceFade = g_Instances[instanceId].PickingData.z;
 output.GrassRoot = BuildGrassCardRoot(cross(axisZ, axisX) * determinantSign, g_Instances[instanceId].PickingData.w);
-output.CardHeight = input.TexCoord.y;
+output.CardHeight = GrassHeight(input.Position.y, instance.CustomData, input.TexCoord.y);
 
 return output;
 }

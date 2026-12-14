@@ -193,7 +193,7 @@ void AppendFoliageCpuDraws(const FoliageDrawBatch& batch, const vec3* eye, bool 
 			command.distanceFade = fade >= 0.0f ? (std::max)(fade, thin.fade) : fade;
 			command.foliageData = source.mode[lod] < 0.0f ? source.mode[lod] : entry.instance.pickingData.w;
 			command.customData = source.treeSpace ? vec4(vec3(entry.centerRadius), 0.0f) :
-				(source.mode[lod] < 0.0f ? source.shape[lod] : entry.instance.customData);
+				(source.mode[lod] < 0.0f || source.shape[lod].y > 0.0f ? source.shape[lod] : entry.instance.customData);
 			if (bounds.w >= 0.0f)
 				command.worldBounds = BoundingBox(center - vec3(bounds.w), center + vec3(bounds.w));
 			commands.push_back(std::move(command));

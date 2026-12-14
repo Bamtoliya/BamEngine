@@ -18,6 +18,7 @@ struct FoliageAppearance
 	const decltype(FoliageTypeSettings::BillboardDistance)& BillboardDistance;
 	const decltype(FoliageTypeSettings::LodCrossFadeDistance)& LodCrossFadeDistance;
 	const decltype(FoliageTypeSettings::UseSphericalCanopyNormals)& UseSphericalCanopyNormals;
+	const decltype(FoliageTypeSettings::UseGrassShading)& UseGrassShading;
 	const decltype(FoliageTypeSettings::MaterialHandle)& MaterialHandle;
 	const decltype(FoliageTypeSettings::CullDistance)& CullDistance;
 	const decltype(FoliageTypeSettings::FadeDistance)& FadeDistance;
@@ -38,6 +39,7 @@ struct FoliageAppearance
 		  BillboardDistance(settings.BillboardDistance),
 		  LodCrossFadeDistance(settings.LodCrossFadeDistance),
 		  UseSphericalCanopyNormals(settings.UseSphericalCanopyNormals),
+		  UseGrassShading(settings.UseGrassShading),
 		  MaterialHandle(settings.MaterialHandle),
 		  CullDistance(settings.CullDistance),
 		  FadeDistance(settings.FadeDistance),
@@ -47,6 +49,12 @@ struct FoliageAppearance
 	{
 	}
 };
+
+// 나무 모드(바람·수관 법선)가 켜지면 잔디 셰이딩보다 우선한다. 둘은 같은 인스턴스 데이터 슬롯을 쓴다.
+inline bool IsFoliageModelGrass(const FoliageAppearance& layer)
+{
+	return layer.UseGrassShading && !layer.EnableTreeWind && !layer.UseSphericalCanopyNormals;
+}
 
 inline const FoliageTypeAsset* GetFoliageType(const TerrainFoliageLayer& rule)
 {
