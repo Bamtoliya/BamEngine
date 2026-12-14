@@ -2,7 +2,7 @@
 
 #include "Base.h"
 #include "Handle.h"
-#include "TextureMipCache.h"
+#include "TextureMipLayout.h"
 #include "Types.h"
 
 #include <filesystem>

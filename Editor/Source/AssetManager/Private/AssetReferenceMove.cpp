@@ -294,22 +294,35 @@ namespace Editor
                     break;
             }
             report.BackupDirectory = batch;
+            const auto writeJournal = [&](const std::string& state)
+            {
+                std::string text = "state=" + state + "\nedits=" + std::to_string(plan.Edits.size()) + "\n";
+                for (const auto& edit : plan.Edits)
+                {
+                    text += "file=" + Engine::Unicode::WideToUtf8(Path::ToProjectRelative(edit.BeforePath).wstring()) + "\n";
+                }
+                SaveReferenceBackup(batch / L"journal.txt", text);
+            };
+            writeJournal("pending");
 
             const auto writeResult = ApplyMoveReferences(plan.Edits, true, batch);
             if (writeResult == EAssetReferenceWriteResult::Success)
             {
+                writeJournal("committed");
                 report.Result = ApplyResult::Success;
                 report.AppliedDocuments = plan.Edits.size();
                 report.AppliedReferences = plan.PlannedReferences.size();
             }
             else if (writeResult == EAssetReferenceWriteResult::RollbackFailed)
             {
+                writeJournal("rollback_failed");
                 report.Result = ApplyResult::RollbackFailed;
                 BAM_LOG(Error, "Editor", "Asset", "Reference migration rollback failed. Backups: {}",
                     Engine::Unicode::WideToUtf8(batch.wstring()));
             }
             else
             {
+                writeJournal("rolled_back");
                 report.Result = ApplyResult::WriteFailed;
             }
             return report;

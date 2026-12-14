@@ -81,6 +81,30 @@ This document tracks implementation details, architectural decisions, and techni
 - 식생 타입 편집기 실사용: 사용자가 편집기로 `BL_GrassClumps`를 저장하고(세 변형 `UseAuthoredLod2` 켬, CullDistance 150) GrassHill 레이어에서 `UseFoliageType`을 켰다. 편집기 저장·핫 리로드가 동작함을 확인했다.
 - 빌보드 진단: "빌보드 3줄"은 `T_rbojr_4K_Billboard_B-O`가 A·B·C 옆모습 3줄을 담은 아틀라스인데 엔진 생성 쿼드가 UV 0~1 전체를 찍어서 생긴다. `UseAuthoredLod2`로 바꾸자 변형별 한 줄만 나왔지만, 원본 카드가 고정 방향 세로판이라 멀리서 흰 대시로 흩어져 보였다(`Game View_20261214_032412_613.png`). `BillboardDistance` 1000은 `CullDistance − FadeDistance` 이상이라 검증에서 거부되어 잔디 전체가 사라진다(`Game View_20261214_031410_112.png`). 카드가 희게 뜨는 원인은 미확인이다(알베도 BC7 sRGB, 노멀 BC5로 투과 채널 없음). 계획 9절에 후속안을 기록했다.
 
+### [2026-12-15] UR-04/05 헤더 순환 SCC 0개 달성 (`21 → 0`)
+
+- `UIEllipseMaskGeometry.h`·`UIAlphaMaskGeometry.h`를 `Engine/Source/UI/Public/`에서 `Engine/Source/Render/Public/`으로 이동해 `Render → UI` 역방향 헤더 의존을 제거했다(소스 내 경로 고정 include 없음).
+- `TextureMipCache.h`의 순수 구조체 `TextureMipLayout`을 `Engine/Source/Resource/Public/TextureMipLayout.h`로 분리하고 `ResourceStreamer.h`·`TextureMipCache.h`가 이를 포함하도록 바꿔 `Resource → Render` 헤더 의존을 제거했다.
+- `audit_architecture.py --headers-only` 실측 결과: **24개 Engine 모듈 전체에서 순환 SCC 0개 달성(`None detected.`)**, 고유 교차 헤더 간선 **110 → 97**, `Engine → Editor` 역방향 include **0건**.
+- 2026-12-15 사용자가 UR-04/05(SCC 0 달성) 및 UR-06(2단계 컨테이너 지원·4단계 `journal.txt`·5단계 현행화) 변경분의 빌드 완료 및 전체 테스트 통과를 보고했다.
+
+### [2026-12-15] UR-06 5단계 코드 대조 및 계획 문서 현행화
+
+- `ContentBrowserPanel.cpp`(2375, 2796행)와 `AssetReferenceValidator.cpp`(2970행) 대조 결과, `CanSkipMoveReferenceScan` 기반 빠른 경로(`SkipReferenceScan`)가 이미 구현되어 모든 대상이 유효한 `AssetId`를 갖고 색인이 깨끗할 때 `PrepareMoveReferences`·`AnalyzeMove`·`ApplyMoveReferences`를 모두 건너뛴다.
+- 레거시(비-ID) 참조 보호를 위해 폴백 경로는 유지했다. [AssetIdentityAndDeferredReferencesPlan.md](../Plans/Resource/AssetIdentityAndDeferredReferencesPlan.md)의 2026-12-07 기준 오래된 상태 줄을 현행 코드(2~5단계 반영)로 갱신했다.
+
+### [2026-12-15] UR-06 3·4단계 확인 및 이관 저널(`journal.txt`) 추가
+
+- 코드 대조 결과, UR-06 3단계(`PlanSceneMigration`, `PlanProjectReferenceMigration`)와 4단계(`ApplyProjectReferenceMigration`: 미저장 문서 차단, 경로/심볼릭 링크 검사, `.bam/asset-reference-migration/<pid>-<tick>-<idx>/` 백업 및 롤백)가 이미 구현돼 있음을 확인했다.
+- 중단/크래시 시 상태를 판별할 수 있도록 [AssetReferenceMove.cpp](../../Editor/Source/AssetManager/Private/AssetReferenceMove.cpp)의 `ApplyProjectReferenceMigration`에 `journal.txt`(`pending` → `committed` / `rolled_back` / `rollback_failed`, 편집 파일 목록 포함) 기록을 추가했다.
+- 컨테이너 원소 지원(`AssetReferenceValidator.cpp`)과 저널 변경분의 빌드·`AssetReferenceCheck` 실행은 사용자 확인 대기다.
+
+### [2026-12-15] UR-06 2단계: 직접 핸들 이관의 기반 클래스·중첩 반사 객체 재귀 지원
+
+- [AssetReferenceValidator.cpp](../../Editor/Source/AssetManager/Private/AssetReferenceValidator.cpp)의 `PlanSceneComponentHandleMigrationFromText`를 재귀 탐색(`walkType` + `processHandle`)으로 확장했다.
+- `TypeInfo::Bases` 상속 필드와 중첩 반사 구조체(`object_t`) 내부의 `ResourceHandle`까지 탐색·계획·검증한다(`InsertedHandle::Path` 다단계 경로 검증, 깊이 상한 16, 타입 순환 방지). 2026-12-15 사용자가 빌드·`AssetReferenceCheck`·`SceneArchiveCheck` 통과를 보고했다.
+- 후속으로 `PropertyInfo::GetValueKind()`(`Vector`/`Array`) 및 `GetElementCppType()` 기반 컨테이너 원소(`ResourceHandle` 및 중첩 반사 구조체 배열) 탐색과 `PathStep`(`std::variant<std::string, size_t>`) 다단계 검증을 추가했다. 컨테이너 변경분 빌드·테스트 확인은 대기다.
+
 ### [2026-12-15] UR-04/05 TriggerEvent.h 이동 및 남은 6모듈 SCC 간선 정리
 
 - 19줄 순수 이벤트 헤더(`ETriggerEventType`, `TriggerEvent`) `TriggerEvent.h`를 `Engine/Source/Physics/Public/`에서 `Engine/Source/Core/Public/`으로 이동했다(소스 내 경로 고정 include 없음).

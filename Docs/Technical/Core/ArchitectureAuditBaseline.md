@@ -10,13 +10,13 @@
 
 ## 기준선 요약
 
-| 항목 | 최초 기준선 | UR-04/05 우산 이동 후 | `Core/Public/Structs.h` 정리 후 |
+| 항목 | 최초 기준선 | UR-04/05 1~4차 후 | **최종 (`UI*MaskGeometry`·`TextureMipLayout` 분리 후)** |
 | --- | --- | --- | --- |
-| Engine 파일 수 | 748 | 748 | 748 |
+| Engine 파일 수 | 748 | 748 | **749** |
 | Editor 파일 수 | 399 | 399 | 399 |
 | Engine 모듈 수 | 24 | 24 | 24 |
-| 고유 모듈 간 `#include` 간선 수 (헤더 전용) | 110 | 100 | **99** |
-| 순환 SCC (크기 > 1, 헤더 전용) | 1개 (**21개 모듈**) | 1개 (7개 모듈) | 1개 (**6개 모듈**, 누적 **15개 분리**) |
+| 고유 모듈 간 `#include` 간선 수 (헤더 전용) | 110 | 99 | **97** |
+| 순환 SCC (크기 > 1, 헤더 전용) | 1개 (**21개 모듈**) | 1개 (6개 모듈) | **0개 (`None detected.`)** |
 | `Engine` → `Editor` 역방향 include | **0** | **0** | **0** |
 
 ### UR-04/05 헤더 이동 및 정리 완료 내역
@@ -25,13 +25,11 @@
 - `Resources.h` → `Engine/Source/Runtime/Public/` (`Audio` 분리, `Resource` 헤더 Fan-Out 8 → 2)
 - `RenderComponents.h` → `Engine/Source/Runtime/Public/` (`Camera`, `Model`, `Spline`, `Sprite`, `Terrain`, `Tilemap`, `VFX` 분리, `Render` 헤더 Fan-Out 10 → 5)
 - `Core/Public/Structs.h`에서 `RenderTypes.h`·`Vertex.h` 제거 및 `Render/Public/Renderer.h`에 `Vertex.h` 추가 (`Core` 분리, **`Core` 헤더 Fan-Out 0 — 완전한 리프 기반 모듈**)
-- `TriggerEvent.h` → `Engine/Source/Core/Public/` (`World → Physics` 헤더 간선 제거, 고유 간선 **99 → 98**)
-- **남은 SCC (6개 모듈)**: `Animation`, `Physics`, `Render`, `Resource`, `UI`, `World`
-  - 남은 4개 역방향 구조 간선(설계 결정 필요):
-    1. `Resource → Render`: `ResourceStreamer.h` → `TextureMipCache.h`(`TextureMipLayout` 3-uint32 분리 여부)
-    2. `Render → UI`: `RenderCommands.h` → `UIEllipseMaskGeometry.h`, `UIAlphaMaskGeometry.h`
-    3. `Render → Animation`: `SkinnedMeshRendererComponent.h` → `Skeleton.h`
-    4. `Animation → Physics`: `AnimationIK.h` → `PhysicsSystem.h` (인라인 IK 지면 레이캐스트)
+- `TriggerEvent.h` → `Engine/Source/Core/Public/` (`World → Physics` 헤더 간선 제거, 고유 간선 99 → 98)
+- `UIEllipseMaskGeometry.h` · `UIAlphaMaskGeometry.h` → `Engine/Source/Render/Public/` (`Render → UI` 제거)
+- `TextureMipLayout` → `Engine/Source/Resource/Public/TextureMipLayout.h` 분리 (`ResourceStreamer.h`·`TextureMipCache.h` 공유, `Resource → Render` 제거)
+- **결과: 전체 24개 Engine 모듈의 헤더 의존성 순환 SCC 0개 달성 (완전 비순환 DAG, 고유 간선 110 → 97)**
+- 참고: `SkinnedMeshRendererComponent.h → Skeleton.h`, `AnimationIK.h → PhysicsSystem.h`는 이제 순환을 만들지 않는 단방향 간선이므로 추가 변경 없이 유지한다.
 
 ### 순환 SCC
 - **SCC 1 (22개 모듈)**: `AI`, `Animation`, `Audio`, `Camera`, `Core`, `Gameplay`, `Graph`, `Input`, `Model`, `Navigation`, `Network`, `Physics`, `Render`, `Resource`, `Spline`, `Sprite`, `Terrain`, `Tilemap`, `Time`, `UI`, `VFX`, `World`

@@ -2416,7 +2416,8 @@ namespace Editor
 
         ResourcePathMigrationPlan candidate;
         std::vector<std::pair<size_t, std::string>> insertions;
-        struct InsertedHandle { size_t EntityIndex; size_t ComponentIndex; std::string Property; std::string Id; };
+        using PathStep = std::variant<std::string, size_t>;
+        struct InsertedHandle { size_t EntityIndex; size_t ComponentIndex; std::vector<PathStep> Path; std::string Id; };
         std::vector<InsertedHandle> insertedHandles;
         std::set<std::uint64_t> entityIds;
         bool unresolved = false;
@@ -2452,26 +2453,26 @@ namespace Editor
                 const auto* data = dataField == component->end() ? nullptr :
                     dataField->second.get_if<ReferenceJson::object_t>();
                 if (!data) return Result::InvalidMappings;
-                for (const auto& propertyInfo : entry->ReflectionType->Properties)
+                const auto basePointer = "/" + std::string(containerName) + "/Entities/" +
+                    std::to_string(entityIndex) + "/Components/" + std::to_string(componentIndex) + "/Data";
+                const auto baseDisplay = "Entity[" + std::to_string(*entityId) + "]." + *type;
+                std::vector<PathStep> pathTokens;
+                std::set<std::type_index> activeTypes;
+
+                const auto processHandle = [&](const std::type_index valueType,
+                    const ReferenceJson::object_t* fields,
+                    const std::string& pointer,
+                    const std::string& displayPath,
+                    const std::vector<PathStep>& tokens) -> Result
                 {
-                    if (!reflection.IsResourceHandleType(propertyInfo.GetValueCppType())) continue;
-                    if (!reflection.GetPropertyCodecs().HasCodec(propertyInfo.GetValueCppType()))
+                    if (!reflection.GetPropertyCodecs().HasCodec(valueType))
                         return Result::UnsupportedDocument;
-                    bool enabled = true;
-                    if (!archive_reflection::IsSerializationEnabled(propertyInfo.Metadata, propertyInfo.Name, enabled))
-                        return Result::InvalidMappings;
-                    if (!enabled) continue;
-                    const auto& property = propertyInfo.Name;
-                    const auto field = data->find(property);
-                    if (field == data->end()) continue;
-                    const auto* fields = field->second.get_if<ReferenceJson::object_t>();
-                    if (!fields) return Result::InvalidMappings;
                     const auto nullField = fields->find("Null");
                     if (nullField != fields->end())
                     {
                         const auto* isNull = nullField->second.get_if<bool>();
                         if (!isNull) return Result::InvalidMappings;
-                        if (*isNull) continue;
+                        if (*isNull) return Result::NoChanges;
                     }
                     const auto readString = [&](const char* name, std::string& value)
                     {
@@ -2487,12 +2488,12 @@ namespace Editor
                         return Result::InvalidMappings;
                     if (key.empty() && assetPath.empty())
                     {
-                        if (nullField == fields->end() && !fields->contains("AssetId")) continue;
+                        if (nullField == fields->end() && !fields->contains("AssetId")) return Result::NoChanges;
                         return Result::InvalidMappings;
                     }
                     AssetReferenceMigrationItem item;
                     item.SourceFile = Path::ToProjectRelative(source);
-                    item.PropertyName = "Entity[" + std::to_string(*entityId) + "]." + *type + "." + property;
+                    item.PropertyName = displayPath;
                     item.TargetReference = assetPath.empty() ? key : assetPath;
                     item.Kind = EAssetReferenceMigrationKind::Handle;
                     const auto id = fields->find("AssetId");
@@ -2514,30 +2515,124 @@ namespace Editor
                             unresolved = true;
                             candidate.ExistingReferenceIssues.push_back(std::move(item));
                         }
-                        continue;
+                        return Result::NoChanges;
                     }
                     if (!key.empty() && !assetPath.empty() && key != assetPath)
                         item.Status = Status::UnverifiedHandleBinding;
                     else if (IsBuiltinResourceIdentifier(item.TargetReference))
-                        continue;
+                        return Result::NoChanges;
                     else
                         ClassifyLegacyReference(item, ReferenceKind::Handle, root, resolver);
                     if (item.Status != Status::Ready)
                         unresolved = true;
                     else
                     {
-                        const auto pointer = "/" + std::string(containerName) + "/Entities/" +
-                            std::to_string(entityIndex) + "/Components/" + std::to_string(componentIndex) +
-                            "/Data/" + MigrationJsonLocator::PointerToken(property);
                         const auto position = locator.ObjectEnd(pointer);
                         if (position == std::string_view::npos) return Result::AmbiguousJson;
                         std::string serialized;
                         if (glz::write_json(item.AssetId, serialized)) return Result::SerializationFailed;
                         insertions.emplace_back(position, ",\"AssetId\":" + serialized);
-                        insertedHandles.push_back({ entityIndex, componentIndex, property, item.AssetId });
+                        insertedHandles.push_back({ entityIndex, componentIndex, tokens, item.AssetId });
                     }
                     candidate.References.push_back(std::move(item));
-                }
+                    return Result::Planned;
+                };
+
+                const std::function<Result(const reflection::TypeInfo*, const ReferenceJson::object_t*,
+                    const std::string&, const std::string&, size_t)> walkType =
+                    [&](const reflection::TypeInfo* typeInfo, const ReferenceJson::object_t* objectData,
+                        const std::string& jsonPrefix, const std::string& displayPrefix, size_t depth) -> Result
+                {
+                    if (!typeInfo || !objectData) return Result::NoChanges;
+                    if (depth > 16) return Result::UnsupportedDocument;
+                    const auto cppType = typeInfo->GetCppType();
+                    if (!activeTypes.insert(cppType).second) return Result::NoChanges;
+                    struct TypeScope { std::set<std::type_index>& Set; std::type_index Key; ~TypeScope() { Set.erase(Key); } } scope{ activeTypes, cppType };
+
+                    for (const auto& base : typeInfo->Bases)
+                    {
+                        const auto* baseType = reflection.GetRegistry().FindType(base.GetBaseCppType());
+                        if (!baseType) continue;
+                        const auto baseResult = walkType(baseType, objectData, jsonPrefix, displayPrefix, depth + 1);
+                        if (baseResult != Result::Planned && baseResult != Result::NoChanges)
+                            return baseResult;
+                    }
+
+                    for (const auto& propertyInfo : typeInfo->Properties)
+                    {
+                        const auto valueType = propertyInfo.GetValueCppType();
+                        bool enabled = true;
+                        if (!archive_reflection::IsSerializationEnabled(propertyInfo.Metadata, propertyInfo.Name, enabled))
+                            return Result::InvalidMappings;
+                        if (!enabled) continue;
+                        const auto& property = propertyInfo.Name;
+                        const auto field = objectData->find(property);
+                        if (field == objectData->end()) continue;
+                        const auto propPointer = jsonPrefix + "/" + MigrationJsonLocator::PointerToken(property);
+                        const auto propDisplay = displayPrefix + "." + property;
+
+                        if (reflection.IsResourceHandleType(valueType))
+                        {
+                            const auto* fields = field->second.get_if<ReferenceJson::object_t>();
+                            if (!fields) return Result::InvalidMappings;
+                            pathTokens.push_back(property);
+                            const auto handleResult = processHandle(valueType, fields, propPointer, propDisplay, pathTokens);
+                            pathTokens.pop_back();
+                            if (handleResult != Result::Planned && handleResult != Result::NoChanges)
+                                return handleResult;
+                        }
+                        else if (const auto* nestedType = reflection.GetRegistry().FindType(valueType))
+                        {
+                            if (const auto* nestedObj = field->second.get_if<ReferenceJson::object_t>())
+                            {
+                                pathTokens.push_back(property);
+                                const auto nestedResult = walkType(nestedType, nestedObj, propPointer, propDisplay, depth + 1);
+                                pathTokens.pop_back();
+                                if (nestedResult != Result::Planned && nestedResult != Result::NoChanges)
+                                    return nestedResult;
+                            }
+                        }
+                        else if (propertyInfo.GetValueKind() == reflection::PropertyValueKind::Vector ||
+                            propertyInfo.GetValueKind() == reflection::PropertyValueKind::Array)
+                        {
+                            const auto* arr = field->second.get_if<ReferenceJson::array_t>();
+                            if (!arr) continue;
+                            const auto elemType = propertyInfo.GetElementCppType();
+                            const bool isHandleElem = reflection.IsResourceHandleType(elemType);
+                            const auto* elemReflectedType = isHandleElem ? nullptr : reflection.GetRegistry().FindType(elemType);
+                            if (!isHandleElem && !elemReflectedType) continue;
+
+                            pathTokens.push_back(property);
+                            for (size_t elemIndex = 0; elemIndex < arr->size(); ++elemIndex)
+                            {
+                                const auto* elemObj = (*arr)[elemIndex].get_if<ReferenceJson::object_t>();
+                                if (!elemObj)
+                                {
+                                    pathTokens.pop_back();
+                                    return Result::InvalidMappings;
+                                }
+                                const auto elemPointer = propPointer + "/" + std::to_string(elemIndex);
+                                const auto elemDisplay = propDisplay + "[" + std::to_string(elemIndex) + "]";
+                                pathTokens.push_back(elemIndex);
+                                const auto elemResult = isHandleElem
+                                    ? processHandle(elemType, elemObj, elemPointer, elemDisplay, pathTokens)
+                                    : walkType(elemReflectedType, elemObj, elemPointer, elemDisplay, depth + 1);
+                                pathTokens.pop_back();
+                                if (elemResult != Result::Planned && elemResult != Result::NoChanges)
+                                {
+                                    pathTokens.pop_back();
+                                    return elemResult;
+                                }
+                            }
+                            pathTokens.pop_back();
+                        }
+                    }
+                    return Result::NoChanges;
+                };
+
+                const auto walkResult = walkType(entry->ReflectionType, data, basePointer, baseDisplay, 0);
+                if (walkResult != Result::Planned && walkResult != Result::NoChanges)
+                    return walkResult;
             }
         }
         if (unresolved)
@@ -2568,8 +2663,26 @@ namespace Editor
             const auto* data = dataField == component->end() ? nullptr :
                 dataField->second.get_if<ReferenceJson::object_t>();
             if (!data) return Result::SerializationFailed;
-            const auto property = data->find(inserted.Property);
-            const auto* handle = property == data->end() ? nullptr : property->second.get_if<ReferenceJson::object_t>();
+            const ReferenceJson* current = &dataField->second;
+            for (const auto& step : inserted.Path)
+            {
+                if (const auto* key = std::get_if<std::string>(&step))
+                {
+                    const auto* obj = current->get_if<ReferenceJson::object_t>();
+                    if (!obj) return Result::SerializationFailed;
+                    const auto field = obj->find(*key);
+                    if (field == obj->end()) return Result::SerializationFailed;
+                    current = &field->second;
+                }
+                else
+                {
+                    const auto index = std::get<size_t>(step);
+                    const auto* arr = current->get_if<ReferenceJson::array_t>();
+                    if (!arr || index >= arr->size()) return Result::SerializationFailed;
+                    current = &(*arr)[index];
+                }
+            }
+            const auto* handle = current->get_if<ReferenceJson::object_t>();
             if (!handle) return Result::SerializationFailed;
             const auto id = handle->find("AssetId");
             const auto* text = id == handle->end() ? nullptr : id->second.get_if<std::string>();
