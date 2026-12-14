@@ -10,20 +10,28 @@
 
 ## 기준선 요약
 
-| 항목 | 최초 기준선 | UR-04 이동 후 (2026-12-14) |
-| --- | --- | --- |
-| Engine 파일 수 | 748 | 748 |
-| Editor 파일 수 | 399 | 399 |
-| Engine 모듈 수 | 24 | 24 |
-| 고유 모듈 간 `#include` 간선 수 (전체) | 174 | — |
-| 고유 모듈 간 `#include` 간선 수 (헤더 전용) | 110 | **105** |
-| 순환 SCC (크기 > 1, 헤더 전용) | 1개 (**21개 모듈**) | 1개 (**14개 모듈**, 7개 분리) |
-| `Engine` → `Editor` 역방향 include | **0** | **0** |
+| 항목 | 최초 기준선 | UR-04/05 우산 이동 후 | `Core/Public/Structs.h` 정리 후 |
+| --- | --- | --- | --- |
+| Engine 파일 수 | 748 | 748 | 748 |
+| Editor 파일 수 | 399 | 399 | 399 |
+| Engine 모듈 수 | 24 | 24 | 24 |
+| 고유 모듈 간 `#include` 간선 수 (헤더 전용) | 110 | 100 | **99** |
+| 순환 SCC (크기 > 1, 헤더 전용) | 1개 (**21개 모듈**) | 1개 (7개 모듈) | 1개 (**6개 모듈**, 누적 **15개 분리**) |
+| `Engine` → `Editor` 역방향 include | **0** | **0** | **0** |
 
-### UR-04 헤더 이동 완료 내역
+### UR-04/05 헤더 이동 및 정리 완료 내역
 - `Systems.h` · `RuntimeSystemManifest.h` → `Engine/Source/Runtime/Public/` (`AI`, `Gameplay`, `Graph`, `Input`, `Navigation`, `Network` 분리)
 - `ComponentEnable.h` → `Engine/Source/Core/Public/`
 - `Resources.h` → `Engine/Source/Runtime/Public/` (`Audio` 분리, `Resource` 헤더 Fan-Out 8 → 2)
+- `RenderComponents.h` → `Engine/Source/Runtime/Public/` (`Camera`, `Model`, `Spline`, `Sprite`, `Terrain`, `Tilemap`, `VFX` 분리, `Render` 헤더 Fan-Out 10 → 5)
+- `Core/Public/Structs.h`에서 `RenderTypes.h`·`Vertex.h` 제거 및 `Render/Public/Renderer.h`에 `Vertex.h` 추가 (`Core` 분리, **`Core` 헤더 Fan-Out 0 — 완전한 리프 기반 모듈**)
+- `TriggerEvent.h` → `Engine/Source/Core/Public/` (`World → Physics` 헤더 간선 제거, 고유 간선 **99 → 98**)
+- **남은 SCC (6개 모듈)**: `Animation`, `Physics`, `Render`, `Resource`, `UI`, `World`
+  - 남은 4개 역방향 구조 간선(설계 결정 필요):
+    1. `Resource → Render`: `ResourceStreamer.h` → `TextureMipCache.h`(`TextureMipLayout` 3-uint32 분리 여부)
+    2. `Render → UI`: `RenderCommands.h` → `UIEllipseMaskGeometry.h`, `UIAlphaMaskGeometry.h`
+    3. `Render → Animation`: `SkinnedMeshRendererComponent.h` → `Skeleton.h`
+    4. `Animation → Physics`: `AnimationIK.h` → `PhysicsSystem.h` (인라인 IK 지면 레이캐스트)
 
 ### 순환 SCC
 - **SCC 1 (22개 모듈)**: `AI`, `Animation`, `Audio`, `Camera`, `Core`, `Gameplay`, `Graph`, `Input`, `Model`, `Navigation`, `Network`, `Physics`, `Render`, `Resource`, `Spline`, `Sprite`, `Terrain`, `Tilemap`, `Time`, `UI`, `VFX`, `World`

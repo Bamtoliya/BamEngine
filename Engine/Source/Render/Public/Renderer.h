@@ -6,6 +6,7 @@
 #include "Structs.h"
 #include "RHI.h"
 #include "RenderTypes.h"
+#include "Vertex.h"
 #include "RenderTarget.h"
 #include "FrustumCuller.h"
 #include "RenderCommands.h"

@@ -69,6 +69,25 @@ This document tracks implementation details, architectural decisions, and techni
 - 식생 타입 편집기 실사용: 사용자가 편집기로 `BL_GrassClumps`를 저장하고(세 변형 `UseAuthoredLod2` 켬, CullDistance 150) GrassHill 레이어에서 `UseFoliageType`을 켰다. 편집기 저장·핫 리로드가 동작함을 확인했다.
 - 빌보드 진단: "빌보드 3줄"은 `T_rbojr_4K_Billboard_B-O`가 A·B·C 옆모습 3줄을 담은 아틀라스인데 엔진 생성 쿼드가 UV 0~1 전체를 찍어서 생긴다. `UseAuthoredLod2`로 바꾸자 변형별 한 줄만 나왔지만, 원본 카드가 고정 방향 세로판이라 멀리서 흰 대시로 흩어져 보였다(`Game View_20261214_032412_613.png`). `BillboardDistance` 1000은 `CullDistance − FadeDistance` 이상이라 검증에서 거부되어 잔디 전체가 사라진다(`Game View_20261214_031410_112.png`). 카드가 희게 뜨는 원인은 미확인이다(알베도 BC7 sRGB, 노멀 BC5로 투과 채널 없음). 계획 9절에 후속안을 기록했다.
 
+### [2026-12-15] UR-04/05 TriggerEvent.h 이동 및 남은 6모듈 SCC 간선 정리
+
+- 19줄 순수 이벤트 헤더(`ETriggerEventType`, `TriggerEvent`) `TriggerEvent.h`를 `Engine/Source/Physics/Public/`에서 `Engine/Source/Core/Public/`으로 이동했다(소스 내 경로 고정 include 없음).
+- `audit_architecture.py --headers-only` 실측 결과: `World → Physics` 헤더 의존이 완전히 제거되어 고유 교차 헤더 간선이 **99 → 98**로 줄었다(`Core`는 여전히 외부 헤더 의존 0).
+- 남은 6모듈 SCC(`Animation`, `Physics`, `Render`, `Resource`, `UI`, `World`)의 4개 구조 간선을 [ArchitectureAuditBaseline.md](../Technical/Core/ArchitectureAuditBaseline.md)에 기록했다.
+
+### [2026-12-15] UR-04/05 Core 완전 분리(SCC 7→6) 및 UR-06 2단계 코드 확인
+
+- `Core/Public/Structs.h`에서 `RenderTypes.h`·`Vertex.h`를 제거하고, `Structs.h`의 3개 사용처(`Collision.h`, `FrustumCuller.h`, `Renderer.h`) 중 `Renderer.h`에 `Vertex.h`를 명시했다(`RenderTypes.h`는 기존 포함).
+- `audit_architecture.py --headers-only` 실측 결과: 고유 교차 헤더 간선 **100 → 99**, 순환 SCC **7 → 6개 모듈**(`Animation`, `Physics`, `Render`, `Resource`, `UI`, `World`). **`Core`가 외부 헤더 의존 0개인 완전한 리프 기반 모듈로 분리되었다**(최초 21개 대비 **15개 모듈 분리**).
+- UR-06 2단계 확인: `AssetReferenceValidator.cpp`에 단일 스냅샷 통합 이관(`PlanSceneMigration`)이 이미 구현돼 있으나, `PlanSceneComponentHandleMigrationFromText`(2455행)는 `entry->ReflectionType->Properties`의 직접 `ResourceHandle` 필드만 검사한다(기반 클래스·중첩 객체·컨테이너 재귀 미지원).
+- 직전 UR-04/05 빌드·전체 테스트 통과를 사용자가 보고했다. 이번 `Structs.h`·`Renderer.h` 변경 빌드 확인은 대기다.
+
+### [2026-12-14] UR-04/05 RenderComponents.h 이동 (SCC 14→7) 및 UR-06 현황 점검
+
+- 6개 모듈(`Animation`, `Camera`, `Sprite`, `Terrain`, `Tilemap`, `VFX`)을 묶는 우산 헤더 `RenderComponents.h`를 `Engine/Source/Render/Public/`에서 `Engine/Source/Runtime/Public/`으로 이동했다(소스 내 경로 고정 include 없음).
+- `audit_architecture.py --headers-only` 실측 결과: 고유 교차 헤더 간선 **105 → 100**, 순환 SCC **14 → 7개 모듈**(최초 21개 대비 **14개 모듈 분리**: `AI`, `Audio`, `Camera`, `Gameplay`, `Graph`, `Input`, `Model`, `Navigation`, `Network`, `Spline`, `Sprite`, `Terrain`, `Tilemap`, `VFX`). 남은 SCC는 `Animation`, `Core`, `Physics`, `Render`, `Resource`, `UI`, `World`다.
+- UR-06 점검: [AssetIdentityAndDeferredReferencesPlan.md](../Plans/Resource/AssetIdentityAndDeferredReferencesPlan.md) 기준 선행 검증 대상은 `AssetReferenceCheck`·`SceneArchiveCheck`이며, 이후 직접 핸들 중첩·컨테이너 지원 범위 확정 → 단일 스냅샷 통합 이관 → 백업/저널·재실행 → 이동 전체 검색 제거 순서다. CMake 재구성 및 빌드·CTest는 사용자 실행 대기다.
+
 ### [2026-12-14] UR-04 헤더 경계 정리 (Resources.h 이동, SCC 15→14)
 
 - 구체 리소스 7개 모듈을 묶는 우산 헤더 `Resources.h`를 `Engine/Source/Resource/Public/`에서 `Engine/Source/Runtime/Public/`으로 이동했다.
