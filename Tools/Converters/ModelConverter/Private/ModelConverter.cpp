@@ -4,6 +4,7 @@
 
 #include <assimp/GltfMaterial.h>
 #include <assimp/Importer.hpp>
+#include <assimp/ProgressHandler.hpp>
 #include <assimp/postprocess.h>
 #include <assimp/scene.h>
 
@@ -665,8 +666,41 @@ namespace Tools::ModelConversion
             }
         }
 
-    static Result ConvertModel(const std::filesystem::path& path, const Options& options, bool writeCache)
+        class AssimpProgressBridge final : public Assimp::ProgressHandler
+        {
+        public:
+            AssimpProgressBridge(const ProgressCallback& callback, float scale, float& maxReported)
+                : m_Callback(callback), m_Scale(scale), m_MaxReported(maxReported) {}
+
+            bool Update(float percentage) override
+            {
+                if (!m_Callback) return true;
+                if (percentage >= 0.0f && std::isfinite(percentage))
+                {
+                    const float mapped = std::clamp(percentage, 0.0f, 1.0f) * m_Scale;
+                    if (mapped > m_MaxReported) m_MaxReported = mapped;
+                }
+                return m_Callback(m_MaxReported);
+            }
+
+        private:
+            const ProgressCallback& m_Callback;
+            float m_Scale = 0.6f;
+            float& m_MaxReported;
+        };
+
+    static Result ConvertModel(const std::filesystem::path& path, const Options& options, bool writeCache,
+        const ProgressCallback& onProgress)
     {
+        float maxReported = 0.0f;
+        const auto reportProgress = [&](float value) -> bool
+        {
+            if (!onProgress) return true;
+            const float clamped = std::clamp(value, 0.0f, 1.0f);
+            if (clamped > maxReported) maxReported = clamped;
+            return onProgress(maxReported);
+        };
+
         if (!std::isfinite(options.UniformScale) || options.UniformScale <= 0.0f)
             return Fail(Error::InvalidData, "Import scale must be finite and positive.");
         std::error_code ec;
@@ -679,8 +713,14 @@ namespace Tools::ModelConversion
         {
             ModelData cachedModel;
             if (ReadModelData(ddcPath, cachedModel))
+            {
+                (void)reportProgress(1.0f);
                 return { Error::None, {}, std::move(cachedModel) };
+            }
         }
+        if (!reportProgress(0.0f))
+            return Fail(Error::ReadFailed, "Model conversion cancelled.");
+
         unsigned int flags = aiProcess_Triangulate | aiProcess_GenSmoothNormals |
             aiProcess_CalcTangentSpace | aiProcess_LimitBoneWeights;
 
@@ -697,7 +737,10 @@ namespace Tools::ModelConversion
         const std::string filename(reinterpret_cast<const char*>(utf8Path.data()), utf8Path.size());
 
         Assimp::Importer importer;
+        if (onProgress)
+            importer.SetProgressHandler(new AssimpProgressBridge(onProgress, 0.60f, maxReported));
         const aiScene* scene = importer.ReadFile(filename, flags);
+        importer.SetProgressHandler(nullptr);
 
         if (!scene)
             return Fail(Error::ReadFailed, importer.GetErrorString());
@@ -841,6 +884,8 @@ namespace Tools::ModelConversion
         }
 
         // 3. 메시 및 정점 스키닝 가중치 추출
+        if (!reportProgress(0.65f))
+            return Fail(Error::ReadFailed, "Model conversion cancelled.");
         for (unsigned int meshIndex = 0; meshIndex < scene->mNumMeshes; ++meshIndex)
         {
             const aiMesh* source = scene->mMeshes[meshIndex];
@@ -994,6 +1039,10 @@ namespace Tools::ModelConversion
 
             GenerateMeshLODs(mesh, options);
             model.Meshes.push_back(std::move(mesh));
+
+            const float meshRatio = static_cast<float>(meshIndex + 1) / static_cast<float>(scene->mNumMeshes);
+            if (!reportProgress(0.65f + 0.25f * meshRatio))
+                return Fail(Error::ReadFailed, "Model conversion cancelled.");
         }
 
         // 3-1. 머티리얼 및 텍스처(임베디드 포함) 정보 추출
@@ -1076,6 +1125,8 @@ namespace Tools::ModelConversion
         }
 
         // 4. 애니메이션 클립 및 채널(TrackData) 추출
+        if (!reportProgress(0.95f))
+            return Fail(Error::ReadFailed, "Model conversion cancelled.");
         model.Animations.reserve(scene->mNumAnimations);
         for (unsigned int animIdx = 0; animIdx < scene->mNumAnimations; ++animIdx)
         {
@@ -1153,18 +1204,21 @@ namespace Tools::ModelConversion
         {
             SaveModelToDdc(ddcPath, model);
         }
+        (void)reportProgress(1.0f);
         return { Error::None, {}, std::move(model) };
     }
 
-    Result ConvertStaticModel(const std::filesystem::path& path, const Options& options)
+    Result ConvertStaticModel(const std::filesystem::path& path, const Options& options,
+        const ProgressCallback& onProgress)
     {
-        return ConvertModel(path, options, true);
+        return ConvertModel(path, options, true, onProgress);
     }
 
     Result ConvertModelToSnapshot(const std::filesystem::path& sourcePath,
-        const std::filesystem::path& snapshotPath, const Options& options)
+        const std::filesystem::path& snapshotPath, const Options& options,
+        const ProgressCallback& onProgress)
     {
-        auto result = ConvertModel(sourcePath, options, false);
+        auto result = ConvertModel(sourcePath, options, false, onProgress);
         if (result && !WriteModelData(snapshotPath, *result.Model))
             return Fail(Error::InternalError, "Could not write model worker snapshot.");
         return result;

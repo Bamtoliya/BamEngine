@@ -50,6 +50,7 @@ private:
 		std::atomic<bool> Completed{ false };
 		// 모달 닫기·설정 변경으로 결과가 필요 없어졌음을 작업 스레드에 알린다
 		std::atomic<bool> Cancelled{ false };
+		std::atomic<float> Progress{ 0.0f };
 		bool FocusCamera = true;
 	};
 

@@ -203,9 +203,14 @@ namespace Editor
 
 		auto state = std::make_shared<AsyncPreviewState>();
 		state->Task = std::make_unique<ModelImportTask>(std::move(request));
+		state->Task->SetProgressCallback([state](float p) -> bool
+			{
+				state->Progress.store(std::clamp(p, 0.0f, 1.0f), std::memory_order_release);
+				return !state->Cancelled.load(std::memory_order_acquire);
+			});
 		state->FocusCamera = focusCamera;
 		m_AsyncPreview = state;
-		m_PreviewProgress = 0.05f;
+		m_PreviewProgress = 0.0f;
 
 		m_PreviewThread = std::thread([state]()
 			{
@@ -308,7 +313,7 @@ namespace Editor
 		m_NextBuildMeshIndex = 0;
 		m_NextBuildMaterialIndex = 0;
 		m_PreviewBuilding = true;
-		m_PreviewProgress = 0.25f;
+		m_PreviewProgress = 0.60f;
 		return true;
 	}
 
@@ -479,7 +484,7 @@ namespace Editor
 		}
 
 		const size_t doneSteps = m_NextBuildMeshIndex + m_NextBuildMaterialIndex;
-		m_PreviewProgress = 0.25f + 0.70f * (static_cast<float>(doneSteps) / static_cast<float>(totalSteps));
+		m_PreviewProgress = 0.60f + 0.38f * (static_cast<float>(doneSteps) / static_cast<float>(totalSteps));
 
 		if (m_NextBuildMeshIndex < totalMeshes || m_NextBuildMaterialIndex < totalMaterials)
 			return;
@@ -643,18 +648,29 @@ namespace Editor
 		const float barWidth = std::clamp(avail.x * 0.65f, 140.0f, 280.0f);
 		const char* pendingText = LOCAL_CSTR("ModelImport.PreviewPending");
 		const ImVec2 textSize = ImGui::CalcTextSize(pendingText);
-		const float blockHeight = textSize.y + ImGui::GetFrameHeight() + ImGui::GetStyle().ItemSpacing.y * 2.0f;
+		const float spinnerRadius = std::max(6.0f, ImGui::GetFontSize() * 0.45f);
+		const float spinnerDiameter = spinnerRadius * 2.0f;
+		const float rowGap = ImGui::GetStyle().ItemSpacing.x;
+		const float headerWidth = spinnerDiameter + rowGap + textSize.x;
+		const float headerHeight = std::max(spinnerDiameter, textSize.y);
+		const float blockHeight = headerHeight + ImGui::GetFrameHeight() + ImGui::GetStyle().ItemSpacing.y * 2.0f;
 
-		ImGui::SetCursorPosY(std::max(12.0f, (avail.y - blockHeight) * 0.5f));
-		ImGui::SetCursorPosX(std::max(12.0f, (avail.x - textSize.x) * 0.5f));
+		const float startY = std::max(12.0f, (avail.y - blockHeight) * 0.5f);
+		const float headerX = std::max(12.0f, (avail.x - headerWidth) * 0.5f);
+
+		ImGui::SetCursorPos(ImVec2(headerX, startY + (headerHeight - spinnerDiameter) * 0.5f));
+		EditorUI::LoadingSpinner("##ModelImportPreviewSpinner", spinnerRadius);
+		ImGui::SetCursorPos(ImVec2(headerX + spinnerDiameter + rowGap, startY + (headerHeight - textSize.y) * 0.5f));
 		ImGui::TextDisabled("%s", pendingText);
 
-		ImGui::Spacing();
-		ImGui::SetCursorPosX(std::max(12.0f, (avail.x - barWidth) * 0.5f));
-		const float displayProgress = m_PreviewBuilding
-			? m_PreviewProgress
-			: 0.08f + 0.15f * (0.5f + 0.5f * std::sin(static_cast<float>(ImGui::GetTime()) * 4.0f));
-		ImGui::ProgressBar(displayProgress, ImVec2(barWidth, 0.0f));
+		ImGui::SetCursorPos(ImVec2(std::max(12.0f, (avail.x - barWidth) * 0.5f),
+			startY + headerHeight + ImGui::GetStyle().ItemSpacing.y * 2.0f));
+		float displayProgress = 0.0f;
+		if (m_PreviewBuilding)
+			displayProgress = m_PreviewProgress;
+		else if (m_AsyncPreview)
+			displayProgress = m_AsyncPreview->Progress.load(std::memory_order_acquire) * 0.60f;
+		ImGui::ProgressBar(std::clamp(displayProgress, 0.0f, 1.0f), ImVec2(barWidth, 0.0f));
 	}
 
 	void ModelImportModal::Draw()
@@ -706,6 +722,9 @@ namespace Editor
 					if (ImGui::CollapsingHeader(LOCAL_LABEL("ModelImport.Transform").c_str(), ImGuiTreeNodeFlags_DefaultOpen))
 						DrawTransformOptions();
 
+					if (m_PreviewReady && m_PreviewEntity)
+						m_PreviewWidget.DrawModelMeshVisibility(*m_PreviewEntity);
+
 					ImGui::Spacing();
 
 					// Meshes & Materials 옵션
@@ -722,9 +741,6 @@ namespace Editor
 						if (ImGui::Checkbox(LOCAL_LABEL("ModelImport.ImportMaterials").c_str(), &importMats))
 						{
 							if (importMats) m_Desc.ImportOptions |= EModelImportOption::Materials;
-					if (m_PreviewReady && m_PreviewEntity)
-						m_PreviewWidget.DrawModelMeshVisibility(*m_PreviewEntity);
-
 							else m_Desc.ImportOptions &= ~EModelImportOption::Materials;
 
 							m_PreviewReloadRequested = true;

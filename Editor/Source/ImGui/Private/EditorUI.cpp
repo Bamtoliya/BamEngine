@@ -766,3 +766,28 @@ EditorUI::PropertyTableStyle EditorUI::InspectorPropertyTableStyle()
     style.PaddingYInFontUnits = 0.15f;
     return style;
 }
+
+void EditorUI::LoadingSpinner(const char* id, float radius, float thickness, ImU32 color)
+{
+    ImGui::PushID(id);
+    const float diameter = radius * 2.0f;
+    const ImVec2 pos = ImGui::GetCursorScreenPos();
+    ImGui::Dummy(ImVec2(diameter, diameter));
+
+    ImDrawList* drawList = ImGui::GetWindowDrawList();
+    const ImVec2 center(pos.x + radius, pos.y + radius);
+    const float drawRadius = std::max(1.0f, radius - thickness * 0.5f);
+
+    const ImU32 arcColor = color != 0 ? color : ImGui::GetColorU32(ImGuiCol_PlotHistogram);
+    const ImU32 trackColor = ImGui::GetColorU32(ImGuiCol_FrameBgActive, 0.55f);
+
+    drawList->AddCircle(center, drawRadius, trackColor, 24, thickness);
+
+    const float t = static_cast<float>(ImGui::GetTime());
+    const float startAngle = t * 5.0f;
+    const float sweep = 1.6f + 1.2f * (0.5f + 0.5f * std::sin(t * 2.5f));
+    drawList->PathClear();
+    drawList->PathArcTo(center, drawRadius, startAngle, startAngle + sweep, 20);
+    drawList->PathStroke(arcColor, 0, thickness);
+    ImGui::PopID();
+}

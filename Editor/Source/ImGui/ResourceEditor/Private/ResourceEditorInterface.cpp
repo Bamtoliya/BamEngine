@@ -153,11 +153,12 @@ void ResourceEditorInterface::DrawAsyncLoadingOverlay()
 }
 
 void ResourceEditorInterface::DrawStandardAsyncLoadingOverlay(
-    const std::filesystem::path& targetPath, float progress, bool indeterminate, bool failed)
+    const std::filesystem::path& targetPath, float progress, bool waitingBackground, bool failed)
 {
     const ImVec2 avail = ImGui::GetContentRegionAvail();
     if (avail.x <= 1.0f || avail.y <= 1.0f) return;
 
+    const ImVec2 baseCursor = ImGui::GetCursorPos();
     const ImVec2 origin = ImGui::GetCursorScreenPos();
     ImGui::GetWindowDrawList()->AddRectFilled(
         origin, ImVec2(origin.x + avail.x, origin.y + avail.y), IM_COL32(22, 24, 28, 255), 4.0f);
@@ -176,16 +177,25 @@ void ResourceEditorInterface::DrawStandardAsyncLoadingOverlay(
         : LOCAL("ModelImport.PreviewPending") + " (" + filename + ")";
 
     const ImVec2 textSize = ImGui::CalcTextSize(pendingText.c_str());
-    const float blockHeight = textSize.y + ImGui::GetFrameHeight() + ImGui::GetStyle().ItemSpacing.y * 2.0f;
+    const float spinnerRadius = std::max(6.0f, ImGui::GetFontSize() * 0.45f);
+    const float spinnerDiameter = spinnerRadius * 2.0f;
+    const float rowGap = ImGui::GetStyle().ItemSpacing.x;
+    const float headerWidth = spinnerDiameter + rowGap + textSize.x;
+    const float headerHeight = std::max(spinnerDiameter, textSize.y);
+    const float blockHeight = headerHeight + ImGui::GetFrameHeight() + ImGui::GetStyle().ItemSpacing.y * 2.0f;
 
-    ImGui::SetCursorPosY(ImGui::GetCursorPosY() + std::max(12.0f, (avail.y - blockHeight) * 0.5f));
-    ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::max(12.0f, (avail.x - textSize.x) * 0.5f));
+    const float startY = baseCursor.y + std::max(12.0f, (avail.y - blockHeight) * 0.5f);
+    const float headerX = baseCursor.x + std::max(12.0f, (avail.x - headerWidth) * 0.5f);
+
+    ImGui::SetCursorPos(ImVec2(headerX, startY + (headerHeight - spinnerDiameter) * 0.5f));
+    EditorUI::LoadingSpinner("##AsyncResourceLoadingSpinner", spinnerRadius);
+    ImGui::SetCursorPos(ImVec2(headerX + spinnerDiameter + rowGap, startY + (headerHeight - textSize.y) * 0.5f));
     ImGui::TextDisabled("%s", pendingText.c_str());
 
-    ImGui::Spacing();
-    ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::max(12.0f, (avail.x - barWidth) * 0.5f));
-    const float displayProgress = indeterminate
-        ? 0.08f + 0.15f * (0.5f + 0.5f * std::sin(static_cast<float>(ImGui::GetTime()) * 4.0f))
+    ImGui::SetCursorPos(ImVec2(baseCursor.x + std::max(12.0f, (avail.x - barWidth) * 0.5f),
+        startY + headerHeight + ImGui::GetStyle().ItemSpacing.y * 2.0f));
+    const float displayProgress = waitingBackground
+        ? std::clamp(AsyncResourceOpenService::Get().GetProgress(this), 0.0f, 1.0f) * 0.35f
         : std::clamp(progress, 0.0f, 1.0f);
     ImGui::ProgressBar(displayProgress, ImVec2(barWidth, 0.0f));
 }

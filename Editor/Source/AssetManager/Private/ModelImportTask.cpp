@@ -1,4 +1,5 @@
 ﻿#include "ModelImportTask.h"
+#include <algorithm>
 
 namespace Editor
 {
@@ -35,8 +36,13 @@ namespace Editor
 
         try
         {
+            const auto reportConvert = [this](float p) -> bool
+            {
+                return !m_ProgressCallback || m_ProgressCallback(std::clamp(p, 0.0f, 1.0f) * 0.85f);
+            };
             auto converted = snapshotPath.empty()
-                ? Tools::ModelConversion::ConvertStaticModel(m_Request.SourcePath, ModelImporter::MakeConversionOptions(m_Request.Settings))
+                ? Tools::ModelConversion::ConvertStaticModel(
+                    m_Request.SourcePath, ModelImporter::MakeConversionOptions(m_Request.Settings), reportConvert)
                 : Tools::ModelConversion::ReadModelSnapshot(snapshotPath);
             if (!converted)
                 return fail(converted.Code, std::move(converted.Message));
@@ -124,6 +130,8 @@ namespace Editor
                 return outMesh;
             };
 
+            const std::size_t totalMeshes = (std::max)(std::size_t{ 1 }, source.Meshes.size());
+            std::size_t processedMeshes = 0;
             for (auto& sourceMesh : source.Meshes)
             {
                 auto maybeMesh = convertMesh(sourceMesh);
@@ -142,6 +150,9 @@ namespace Editor
                 }
 
                 prepared.Meshes.push_back(std::move(mesh));
+                ++processedMeshes;
+                if (m_ProgressCallback && !m_ProgressCallback(0.85f + 0.15f * (static_cast<float>(processedMeshes) / static_cast<float>(totalMeshes))))
+                    return fail(ConversionError::ReadFailed, "Model preparation cancelled.");
             }
 
             // 모든 메시 준비가 성공했을 때만 결과를 공개합니다.

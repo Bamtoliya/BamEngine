@@ -3,6 +3,7 @@
 #include <array>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <optional>
 #include <string>
 #include <vector>
@@ -170,8 +171,13 @@ namespace Tools::ModelConversion
         }
     };
 
-    [[nodiscard]] Result ConvertStaticModel(const std::filesystem::path& path, const Options& options = {});
+    // 반환값이 false이면 변환을 중단한다. progress 범위는 0.0f ~ 1.0f.
+    using ProgressCallback = std::function<bool(float)>;
+
+    [[nodiscard]] Result ConvertStaticModel(const std::filesystem::path& path, const Options& options = {},
+        const ProgressCallback& onProgress = {});
     [[nodiscard]] Result ConvertModelToSnapshot(const std::filesystem::path& sourcePath,
-        const std::filesystem::path& snapshotPath, const Options& options);
+        const std::filesystem::path& snapshotPath, const Options& options,
+        const ProgressCallback& onProgress = {});
     [[nodiscard]] Result ReadModelSnapshot(const std::filesystem::path& snapshotPath);
 }

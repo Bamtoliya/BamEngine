@@ -109,6 +109,9 @@ namespace EditorUI
     // 남은 영역 중앙에 로캘 안내를 표시한다. 좁은 폭에서는 문구를 줄바꿈한다.
     void EmptyState(const char* messageKey);
 
+    // 회전하는 원형 로딩 스피너를 그린다. color가 0이면 테마 강조색을 사용한다.
+    void LoadingSpinner(const char* id, float radius = 8.0f, float thickness = 2.5f, ImU32 color = 0);
+
     struct TableStyle
     {
         float PaddingXInFontUnits = 0.6f;

@@ -49,6 +49,7 @@ namespace Editor
 
         EResult Prepare() override;
         EResult PrepareFromSnapshot(const filesystem::path& snapshotPath);
+        void SetProgressCallback(Tools::ModelConversion::ProgressCallback callback) { m_ProgressCallback = std::move(callback); }
 
         // Prepare 실행 완료를 동기화한 뒤에만 접근합니다.
         const ModelImportRequest& GetRequest() const { return m_Request; }
@@ -72,6 +73,7 @@ namespace Editor
         Tools::ModelConversion::Error m_ErrorCode = Tools::ModelConversion::Error::None;
         std::string m_ErrorMessage;
         bool m_PrepareStarted = false;
+        Tools::ModelConversion::ProgressCallback m_ProgressCallback;
         friend class ModelImporter;
         std::shared_ptr<ModelFinalizeState> m_FinalizeState;
     };

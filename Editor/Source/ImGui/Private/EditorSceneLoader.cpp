@@ -1,5 +1,6 @@
 #include "EditorSceneLoader.h"
 #include "Application.h"
+#include "EditorUI.h"
 #include "Functions.h"
 #include "LandscapeConversion.h"
 #include "LocalizationManager.h"
@@ -17,9 +18,11 @@
 #include "imgui.h"
 #include <archive/JsonArchive.h>
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <fstream>
 #include <map>
 #include <thread>
 #include <utility>
@@ -87,6 +90,7 @@ struct SceneLoadState
 			SlowestResources.resize(SlowestCount);
 	}
 
+	std::atomic<float> ArchiveProgress{ 0.0f };
 	std::atomic<bool> ArchiveReady = false;
 	std::thread ArchiveThread;
 	void ReadArchive();
@@ -102,9 +106,50 @@ END
 void SceneLoadState::ReadArchive()
 {
 	const auto readStart = std::chrono::steady_clock::now();
-	ArchiveReadResult = Archive->LoadFromFile(ResolvedPath);
+	ArchiveProgress.store(0.0f, std::memory_order_release);
+
+	std::ifstream file(ResolvedPath, std::ios::binary);
+	if (!file)
+	{
+		ArchiveReadResult = { archive::ArchiveErrorCode::FileOpenFailed, {} };
+	}
+	else
+	{
+		std::error_code ec;
+		const auto totalSize = std::filesystem::file_size(ResolvedPath, ec);
+		const bool hasKnownSize = !ec && totalSize > 0;
+		std::string document;
+		if (hasKnownSize)
+			document.reserve(static_cast<size_t>(totalSize));
+
+		std::array<char, 256 * 1024> chunk{};
+		size_t totalRead = 0;
+		while (file.read(chunk.data(), static_cast<std::streamsize>(chunk.size())) || file.gcount() > 0)
+		{
+			const size_t got = static_cast<size_t>(file.gcount());
+			document.append(chunk.data(), got);
+			totalRead += got;
+			if (hasKnownSize)
+			{
+				const float ratio = std::clamp(static_cast<float>(totalRead) / static_cast<float>(totalSize), 0.0f, 1.0f);
+				ArchiveProgress.store(ratio * 0.70f, std::memory_order_release);
+			}
+		}
+
+		if (file.bad())
+		{
+			ArchiveReadResult = { archive::ArchiveErrorCode::FileReadFailed, {} };
+		}
+		else
+		{
+			ArchiveProgress.store(0.70f, std::memory_order_release);
+			ArchiveReadResult = Archive->Parse(document);
+		}
+	}
+
 	if (ArchiveReadResult)
 	{
+		ArchiveProgress.store(0.85f, std::memory_order_release);
 		bool unused = false;
 		Engine::ResourceReferenceSet refs;
 		const auto refResult = Archive->ReadObject("Scene", unused,
@@ -125,6 +170,7 @@ void SceneLoadState::ReadArchive()
 				[&isModel](const Engine::ResourceReference& reference) { return !isModel(reference); });
 		}
 	}
+	ArchiveProgress.store(1.0f, std::memory_order_release);
 	ArchiveMilliseconds = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - readStart).count();
 	ArchiveReady.store(true, std::memory_order_release);
 }
@@ -446,7 +492,7 @@ void EditorSceneLoader::DrawSceneLoadingModal()
 	{
 	case SceneLoadState::EStage::ReadingArchive:
 		stageText = LOCAL("EditorDocument.LoadingSceneReading");
-		progress = 0.08f + 0.12f * (0.5f + 0.5f * std::sin(static_cast<float>(ImGui::GetTime()) * 4.0f));
+		progress = std::clamp(state.ArchiveProgress.load(std::memory_order_acquire), 0.0f, 1.0f) * 0.20f;
 		break;
 	case SceneLoadState::EStage::PreloadingResources:
 	{
@@ -467,8 +513,15 @@ void EditorSceneLoader::DrawSceneLoadingModal()
 		break;
 	}
 
+	const float spinnerRadius = std::max(6.0f, ImGui::GetFontSize() * 0.45f);
+	const float lineHeight = std::max(spinnerRadius * 2.0f, ImGui::GetTextLineHeight());
+	const ImVec2 rowStart = ImGui::GetCursorPos();
+	ImGui::SetCursorPos(ImVec2(rowStart.x, rowStart.y + (lineHeight - spinnerRadius * 2.0f) * 0.5f));
+	EditorUI::LoadingSpinner("##SceneLoadingSpinner", spinnerRadius);
+	ImGui::SetCursorPos(ImVec2(rowStart.x + spinnerRadius * 2.0f + ImGui::GetStyle().ItemSpacing.x,
+		rowStart.y + (lineHeight - ImGui::GetTextLineHeight()) * 0.5f));
 	ImGui::TextDisabled("%s", stageText.c_str());
-	ImGui::Spacing();
-	ImGui::ProgressBar(progress, ImVec2(-1.0f, 0.0f));
+	ImGui::SetCursorPosY(rowStart.y + lineHeight + ImGui::GetStyle().ItemSpacing.y);
+	ImGui::ProgressBar(std::clamp(progress, 0.0f, 1.0f), ImVec2(-1.0f, 0.0f));
 	ImGui::EndPopup();
 }

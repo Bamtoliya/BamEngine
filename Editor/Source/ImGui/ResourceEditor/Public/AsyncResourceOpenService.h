@@ -83,6 +83,7 @@ public:
 		std::atomic<bool> Cancelled{ false };
 		std::atomic<bool> BackgroundDone{ false };
 		std::atomic<bool> Succeeded{ false };
+		std::atomic<float> Progress{ 0.0f };
 		std::string ErrorMessage;
 		uintmax_t FileSize = 0;
 		std::vector<uint8_t> PreloadedBytes;
@@ -143,6 +144,20 @@ public:
 			if (req->Editor == editor)
 				req->Cancelled.store(true, std::memory_order_release);
 		}
+	}
+
+	float GetProgress(const ResourceEditorInterface* editor)
+	{
+		if (!editor) return 0.0f;
+		std::lock_guard<std::mutex> lock(m_Mutex);
+		const auto genIt = m_EditorGenerations.find(const_cast<ResourceEditorInterface*>(editor));
+		if (genIt == m_EditorGenerations.end()) return 0.0f;
+		for (const auto& req : m_ActiveRequests)
+		{
+			if (req && req->Editor == editor && req->Generation == genIt->second)
+				return req->Progress.load(std::memory_order_acquire);
+		}
+		return 0.0f;
 	}
 
 	/**
@@ -242,8 +257,22 @@ private:
 					if (bytesToRead > 0)
 					{
 						req->PreloadedBytes.resize(bytesToRead);
-						file.read(reinterpret_cast<char*>(req->PreloadedBytes.data()), bytesToRead);
-						req->PreloadedBytes.resize(file.gcount());
+						constexpr size_t kChunkBytes = 256 * 1024;
+						size_t offset = 0;
+						while (offset < bytesToRead && !req->Cancelled.load(std::memory_order_acquire))
+						{
+							const size_t toRead = std::min(kChunkBytes, bytesToRead - offset);
+							file.read(reinterpret_cast<char*>(req->PreloadedBytes.data() + offset), static_cast<std::streamsize>(toRead));
+							const size_t got = static_cast<size_t>(file.gcount());
+							offset += got;
+							req->Progress.store(static_cast<float>(offset) / static_cast<float>(bytesToRead), std::memory_order_release);
+							if (got < toRead) break;
+						}
+						req->PreloadedBytes.resize(offset);
+					}
+					else
+					{
+						req->Progress.store(1.0f, std::memory_order_release);
 					}
 					req->Succeeded.store(true, std::memory_order_release);
 				}
@@ -259,6 +288,7 @@ private:
 				req->Succeeded.store(false, std::memory_order_release);
 			}
 
+			req->Progress.store(1.0f, std::memory_order_release);
 			req->BackgroundDone.store(true, std::memory_order_release);
 		}
 	}
