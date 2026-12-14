@@ -21,7 +21,7 @@ void HistoryPanel::Draw()
 	if (!m_Open) return;
 
 	auto& history = Application::Get().GetEditHistory();
-	auto& commands = history.Commands();
+	const auto& commands = history.Commands();
 
 	const bool hasUnsaved = history.HasUnsavedChanges();
 	const ImGuiWindowFlags flags = hasUnsaved ? ImGuiWindowFlags_UnsavedDocument : ImGuiWindowFlags_None;
@@ -47,12 +47,16 @@ void HistoryPanel::Draw()
 		toolbar.Text(LOCAL_CSTR(hasUnsaved ? "History.UnsavedChanges" : "History.AllChangesSaved"), false);
 		ImGui::PopStyleColor();
 
+		if (!history.Error().empty())
+			ImGui::TextWrapped("%s", LOCAL_CSTR(history.Error().c_str()));
+
 		ImGui::Separator();
 
 		// ── 2. 명령 스택 리스트뷰 ──
 		const auto historyItems = commands.GetHistoryView();
 		const std::size_t cursor = commands.GetCursor();
-		const uint64 savedStateId = history.GetSavedStateId();
+		const ImGuiSelectableFlags rowFlags = ImGuiSelectableFlags_SpanAllColumns |
+			(history.CanNavigate() ? ImGuiSelectableFlags_None : ImGuiSelectableFlags_Disabled);
 
 		if (ImGui::BeginTable("HistoryTable", 3, ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_Resizable))
 		{
@@ -75,14 +79,14 @@ void HistoryPanel::Draw()
 
 			ImGui::TableSetColumnIndex(1);
 			const bool initialSelected = (cursor == 0);
-			if (ImGui::Selectable(LOCAL_LABEL("History.InitialState").c_str(), initialSelected, ImGuiSelectableFlags_SpanAllColumns))
+			if (ImGui::Selectable(LOCAL_LABEL("History.InitialState").c_str(), initialSelected, rowFlags))
 			{
-				commands.UndoTo(0);
+				history.MoveTo(0);
 			}
 
 			ImGui::TableSetColumnIndex(2);
 			ImGui::AlignTextToFramePadding();
-			if (savedStateId == 0)
+			if (history.IsSavedState(commands.GetInitialStateId()))
 				ImGui::TextColored(ImVec4(0.3f, 1.0f, 0.4f, 1.0f), "%s", LOCAL_CSTR("History.SavedMarker"));
 
 			// 2) 실행된 명령 스택 순회
@@ -92,7 +96,7 @@ void HistoryPanel::Draw()
 				const std::size_t itemCursor = i + 1;
 				const bool isCurrent = (cursor == itemCursor);
 				const bool isPast = (itemCursor <= cursor);
-				const bool isSaved = (savedStateId != 0 && item.StateId == savedStateId);
+				const bool isSaved = history.IsSavedState(item.StateId);
 
 				ImGui::TableNextRow();
 				ImGui::TableSetColumnIndex(0);
@@ -110,9 +114,9 @@ void HistoryPanel::Draw()
 				if (!isPast)
 					ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.55f, 0.55f, 0.55f, 1.0f));
 
-				if (ImGui::Selectable(rowLabel, isCurrent, ImGuiSelectableFlags_SpanAllColumns))
+				if (ImGui::Selectable(rowLabel, isCurrent, rowFlags))
 				{
-					commands.UndoTo(itemCursor);
+					history.MoveTo(itemCursor);
 				}
 
 				// [호버 툴팁]: 긴 명령 텍스트가 잘려도 전체 이름 확인 가능

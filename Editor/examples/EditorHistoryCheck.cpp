@@ -198,11 +198,13 @@ namespace
         const auto branch = history.GetCurrentStateId();
 
         Check(execute() && execute(), "history limit setup");
+        Check(history.GetInitialStateId() == branch, "eviction lost the first reachable state");
         Check(history.Undo() && history.Undo(), "history limit undo");
         Check(history.GetCurrentStateId() == branch && !history.CanUndo(), "history limit changed state");
 
         history.Clear();
         Check(history.GetCurrentStateId() == branch, "clear changed document state");
+        Check(history.GetInitialStateId() == branch, "empty history must start at the current state");
 
         ++value;
         Check(history.Record(std::make_unique<TestCommand>(value, alive, fail)), "record state");
@@ -222,6 +224,37 @@ namespace
         world.emplace<Engine::HierarchyComponent>(handle);
         return entity;
     }
+    void SceneHistoryNavigation()
+    {
+        ScenePtr scene(Engine::Scene::Create());
+        Check(bool(scene), "navigation scene");
+        int value = 0, alive = 0, before = 0, after = 0;
+        bool failFirst = false, failSecond = false;
+        Editor::SceneEditHistory history;
+        history.ResetDocument(scene.get(), true);
+        history.BeforeReplay = [&] { ++before; };
+        history.AfterReplay = [&] { ++after; };
+        auto& commands = history.Commands();
+        Check(commands.Execute(std::make_unique<TestCommand>(value, alive, failFirst)), "navigation first");
+        Check(history.MarkSaved(), "navigation baseline");
+        Check(commands.Execute(std::make_unique<TestCommand>(value, alive, failSecond)), "navigation second");
+
+        const auto revision = history.Revision();
+        Check(history.MoveTo(2) && history.Revision() == revision && before == 0 && after == 0, "current row replayed");
+        Check(history.MoveTo(0) && value == 0 && before == 1 && after == 1, "batch undo replay callbacks");
+        Check(history.Revision() == revision + 1 && history.HasUnsavedChanges(), "batch undo revision");
+        Check(!history.MoveTo(3) && !commands.UndoTo(3) && value == 0, "invalid row replayed available commands");
+        Check(history.MoveTo(2) && value == 2 && before == 2 && after == 2, "batch redo replay callbacks");
+
+        failFirst = true;
+        Check(!history.MoveTo(0) && value == 1 && commands.GetCursor() == 1, "failed step moved cursor");
+        Check(!history.HasUnsavedChanges() && history.Error() == "History.ReplayFailed" &&
+            before == 3 && after == 3, "partial replay lost saved state or cleanup");
+        failFirst = false;
+        Check(history.Undo() && history.Error().empty() && history.Redo(), "single step recovery");
+        Check(value == 1 && before == 5 && after == 5, "single step replay callbacks");
+    }
+
     void SceneDocumentState()
     {
         ScenePtr scene(Engine::Scene::Create());
@@ -245,6 +278,7 @@ namespace
 
         changeName(L"first");
         Check(history.HasUnsavedChanges() && history.Commands().GetUndoCount() == 0, "pending edit ignored");
+        Check(!history.MoveTo(0) && !history.CanNavigate(), "row navigation accepted a pending gesture");
 
         const auto revision = history.Revision();
         Check(history.MarkSaved() && !history.HasUnsavedChanges(), "save baseline");
@@ -262,6 +296,9 @@ namespace
         Check(!history.IsUnchangedSince(approvedRevision, approvedState), "undo revived stale switch approval");
         Check(world.get<Engine::NameComponent>(handle).name == L"first", "saved value not restored");
         Check(history.Redo() && history.HasUnsavedChanges(), "redo dirty state");
+        Check(history.MoveTo(0) && world.get<Engine::NameComponent>(handle).name == L"before", "initial row");
+        Check(history.MoveTo(1) && !history.HasUnsavedChanges(), "saved row");
+        Check(history.MoveTo(2) && world.get<Engine::NameComponent>(handle).name == L"second", "latest row");
 
         history.Clear();
         Check(history.HasUnsavedChanges() && !history.CanUndo(), "clear marked document saved");
@@ -286,6 +323,7 @@ namespace
         Check(!history.HasUnsavedChanges(), "new document baseline");
         history.Record({}, {}, "invalid");
         Check(history.HasUnsavedChanges(), "capture failure lost dirty state");
+        Check(!history.IsSavedState(history.Commands().GetInitialStateId()), "untracked change marked saved");
 
         history.ResetDocument(restored.get(), true);
         bool rejectedSave = false;
@@ -1204,6 +1242,7 @@ int main()
         ResourceHistoryPreservesSavePoint();
         DocumentOwnership();
         HistoryStateIdentity();
+        SceneHistoryNavigation();
         SceneDocumentState();
         ComponentAndGesture();
         SplinePointHistory();

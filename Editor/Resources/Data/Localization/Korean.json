@@ -1329,7 +1329,7 @@
         "History.CommandAction": "명령",
         "History.Current": ">> 현재",
         "History.InitialState": "[초기 상태]",
-        "History.ReplayFailed": "대상이나 계층이 바뀌어 복원하지 못했습니다. 이력 위치는 유지합니다.",
+        "History.ReplayFailed": "다음 변경을 복원하지 못해 마지막으로 복원에 성공한 상태에서 멈췄습니다.",
         "History.SavedColumn": "저장 여부",
         "History.SavedMarker": "[저장됨]",
         "History.Status": "상태",

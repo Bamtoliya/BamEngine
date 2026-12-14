@@ -38,8 +38,10 @@ namespace Editor
         void Synchronize(Engine::Scene* scene, bool editing);
         bool Undo();
         bool Redo();
-        bool CanUndo() const { return m_Enabled && (m_Pending || m_Commands.CanUndo()); }
-        bool CanRedo() const { return m_Enabled && !m_Pending && m_Commands.CanRedo(); }
+        bool MoveTo(std::size_t targetCursor);
+        bool CanNavigate() const { return m_Enabled && !m_Pending && m_ScopeDepth == 0; }
+        bool CanUndo() const { return m_Enabled && m_ScopeDepth == 0 && (m_Pending || m_Commands.CanUndo()); }
+        bool CanRedo() const { return CanNavigate() && m_Commands.CanRedo(); }
         uint64 Revision() const { return m_Revision; }
         bool IsUnchangedSince(uint64 revision, uint64 stateId) const
         {
@@ -58,6 +60,7 @@ namespace Editor
         bool PrepareAssetPathRelocation(AssetPathRelocation& relocation);
         bool HasUnsavedChanges() const;
         uint64 GetSavedStateId() const { return m_SavedStateId; }
+        bool IsSavedState(uint64 stateId) const { return !m_UntrackedChanges && stateId == m_SavedStateId; }
         bool CanMarkSaved() const
         {
             return m_CurrentScene && m_Enabled && m_ScopeDepth == 0 && !m_Pending;

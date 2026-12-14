@@ -25,7 +25,7 @@ History,Command.UnpackPrefab,Unpack Prefab,프리팹 연결 해제
 History,CommandAction,Command Action,명령
 History,Current,>> Current,>> 현재
 History,InitialState,[Initial State],[초기 상태]
-History,ReplayFailed,The target or hierarchy changed. History position was preserved.,대상이나 계층이 바뀌어 복원하지 못했습니다. 이력 위치는 유지합니다.
+History,ReplayFailed,Could not restore the next change. History stopped at the last successful state.,다음 변경을 복원하지 못해 마지막으로 복원에 성공한 상태에서 멈췄습니다.
 History,SavedColumn,Saved,저장 여부
 History,SavedMarker,[Saved],[저장됨]
 History,Status,Status,상태

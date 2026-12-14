@@ -60,6 +60,12 @@ This document tracks implementation details, architectural decisions, and techni
 - PluginHost가 빌드 후 패널과 라이프사이클 모듈 모두에 Reload를 요청한다. 승인 대기 중 결과 처리를 보류하고 다음 빌드가 미처리 결과를 덮어쓰지 않게 했다.
 - PanelPluginGeneratorCheck에 콜백 순서와 실패 시 이전 세션 보존 검사를 추가했다. 소스와 CMake 연결을 대조했다. 빌드·CTest, 실제 DLL 교체, 동시 승인 요청과 프로젝트 전환은 미검증이다.
 
+### [2026-12-13] 유지보수성 회복 — Editor 씬 이력 이동
+
+- [이력 패널 행 이동](../Technical/Editor/EditorUndoRedo.md#이력-패널에서-여러-단계-이동하기)과 단일 Undo·Redo를 SceneEditHistory::MoveTo에 연결했다. 이동 전후 선택 처리와 변경 번호 갱신을 한 번씩 수행한다. 중간 실패 시 이미 성공한 변경은 유지한다.
+- 첫 행의 저장 표시를 실제 상태 ID로 판정한다. 기록하지 못한 변경이 남으면 저장 표시를 숨긴다. 복원 실패 안내를 Editor.History.csv에서 수정했다.
+- EditorHistoryCheck에 다단계 이동, 중간 실패, 범위 오류, 첫 행의 상태 ID와 실제 씬 이름 복원을 추가했다. 호출 경로를 정적으로 확인했다. 빌드·CTest와 실제 패널의 선택·지형·번역 표시는 미확인이다.
+
 ### [2026-12-13] 유지보수성 회복 — Runtime의 게임플레이 실행 조건
 
 - AI·내비게이션·전투·타임라인에서 반복한 직접 호출 조건을 `SystemManager::IsGameplayUpdateAllowed`로 모았다. 매니저가 없는 독립 실행과 마지막 Update 마스크를 따르는 기존 동작을 유지한다.

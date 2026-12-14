@@ -1329,7 +1329,7 @@
         "History.CommandAction": "Command Action",
         "History.Current": ">> Current",
         "History.InitialState": "[Initial State]",
-        "History.ReplayFailed": "The target or hierarchy changed. History position was preserved.",
+        "History.ReplayFailed": "Could not restore the next change. History stopped at the last successful state.",
         "History.SavedColumn": "Saved",
         "History.SavedMarker": "[Saved]",
         "History.Status": "Status",

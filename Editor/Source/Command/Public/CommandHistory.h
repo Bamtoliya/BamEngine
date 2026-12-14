@@ -76,9 +76,19 @@ namespace Editor
 
         std::size_t GetCursor() const { return m_Cursor; }
 
+        uint64 GetInitialStateId() const
+        {
+            return m_Commands.empty() ? m_CurrentStateId : m_Commands.front().BeforeStateId;
+        }
+
+        bool CanMoveTo(std::size_t targetCursor) const
+        {
+            return !m_IsExecuting && targetCursor <= m_Commands.size();
+        }
+
         bool UndoTo(std::size_t targetCursor)
         {
-            if (m_IsExecuting) return false;
+            if (!CanMoveTo(targetCursor)) return false;
             while (m_Cursor > targetCursor)
             {
                 if (!Undo()) return false;

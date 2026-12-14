@@ -493,20 +493,22 @@ bool Editor::SceneEditHistory::Undo()
 {
     if (!CanUndo()) return false;
     Flush();
-    if (BeforeReplay) BeforeReplay();
-    ++m_Revision;
-    const bool result = m_Commands.Undo();
-    if (AfterReplay) AfterReplay();
-    m_Error = result ? "" : "History.ReplayFailed";
-    return result;
+    return m_Commands.CanUndo() && MoveTo(m_Commands.GetCursor() - 1);
 }
 
 bool Editor::SceneEditHistory::Redo()
 {
-    if (!CanRedo()) return false;
+    return CanRedo() && MoveTo(m_Commands.GetCursor() + 1);
+}
+
+bool Editor::SceneEditHistory::MoveTo(std::size_t targetCursor)
+{
+    if (!CanNavigate() || !m_Commands.CanMoveTo(targetCursor)) return false;
+    if (targetCursor == m_Commands.GetCursor()) return true;
+
     if (BeforeReplay) BeforeReplay();
     ++m_Revision;
-    const bool result = m_Commands.Redo();
+    const bool result = m_Commands.UndoTo(targetCursor);
     if (AfterReplay) AfterReplay();
     m_Error = result ? "" : "History.ReplayFailed";
     return result;
@@ -557,7 +559,7 @@ void Editor::SceneEditHistory::ResetDocument(Engine::Scene* scene, bool editing)
 
 bool Editor::SceneEditHistory::HasUnsavedChanges() const
 {
-    return m_UntrackedChanges || m_Pending || m_Commands.GetCurrentStateId() != m_SavedStateId;
+    return m_Pending || !IsSavedState(m_Commands.GetCurrentStateId());
 }
 
 bool Editor::SceneEditHistory::MarkSaved()
