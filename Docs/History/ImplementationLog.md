@@ -2,6 +2,13 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-15] 식생 A안 모델 잔디 비용 1차 측정과 보류
+
+- `Tools/Scripts/generate_grass_hill.py --model near|far`로 GrassHill 지형·샷에 모델 잔디와 카드 교체 구성(M1: 모델 0~33m, M2: 모델 0~80m)을 만든다. 옵션이 없으면 기존 GrassHill이다.
+- 측정(사용자 Editor, RTX 4090, TAA 꺼짐 추정): 모델 잔디(밀도 4, 크기 5)는 카드만 쓸 때보다 GPU p50이 3.2~3.9 ms 많고(M1), M2는 TotalCPU p50이 두 배(13.6 ms, 원인 미확인)다. 수치는 `FoliageRenderingStrategyPlan.md` 7절.
+- 근거리 노이즈는 픽셀보다 가는 잎의 알파 테스트 계단으로, AlphaCutoff 0.4와 TAA에서 크게 줄었다. `UseGrassShading`(측면 디더)·노멀 GL/DX는 원인이 아니었다. Game View의 TAA는 Scene View 메뉴가 아니라 그래픽·프로젝트 설정을 따른다.
+- 사용자 결정으로 식생 A안은 여기서 보류한다. 재개 항목은 계획 7절 끝.
+
 ### [2026-12-14] 식생 A4: 덤불 변화 설정과 근거리 모델·중거리 카드 교체
 
 - 덤불 변화 상수를 셰이더에서 빼 식생 레이어·`FoliageTypeSettings`의 `ClumpDryness`(0~1, 기본 0.35)와 `ClumpBrightnessVariation`(0~0.5, 기본 0.13)으로 옮겼다. `GetGrassClumpVariation`이 범위를 맞춘 값을 인스턴스 `CustomData.zw`(카드)나 `shape.zw`(모델 잔디)로 넘기고, VS의 `BuildGrassClumpVariation`이 `GrassVariation`(float3)으로 PS에 전달한다.

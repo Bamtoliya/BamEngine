@@ -8,7 +8,10 @@
 - C3: 레이어 0을 Quixel 잔디 지형 레이어로 바꿔 컬링·솎기로 비는 원거리를 같은 색 지형으로 잇는다.
 - 바람(WindComponent, 세기 0.3)과 샷 카메라 3개(근거리·중거리·원거리). 잔디 그림자 거리 25m(C1a).
 - 다시 실행하면 같은 파일을 덮어쓴다.
+- 모델 잔디 비용 측정(FoliageRenderingStrategyPlan.md 7절): --model near|far 로 같은 지형·샷에 모델 잔디 + 카드 교체 씬
+  GrassHillModelNear / GrassHillModelFar 를 만든다. near는 모델 33m·카드 25m부터, far는 모델 80m(LOD1·솎기)·카드 70m부터.
 """
+import argparse
 import json
 import math
 import struct
@@ -26,6 +29,15 @@ GRASS_MATERIAL = "Project://Samples/EnvironmentLab/GrassDetail/MeadowGrassDetail
 # 평균 알베도 (0.170, 0.247, 0.036)가 카드 MeadowGrassAlbedo의 불투명 픽셀 평균 (0.168, 0.255, 0.063)과 맞는다.
 GRASS_LAYER = "Project://Samples/LandScapeLab/Layers/Grass.bamterrainlayer.json"
 NAME = "GrassHill"
+MODEL = "Project://Model/grass_medium_01_4k/grass_medium_01_4k.bammodel"
+MODEL_VARIANTS = [f"grass_medium_01_{size}_{v}_LOD0" for size in ("mid", "large", "tall") for v in "abc"]
+# 모델 컬링 = 카드 StartDistance + FadeDistance. 카드 FadeDistance는 페이드인 폭과 최종 페이드 폭을 같이 정한다.
+MODEL_CONFIGS = {
+    "near": {"model": {"CullDistance": 33.0, "FadeDistance": 8.0, "Lod1Distance": 15.0, "DensityFalloffDistance": 0.0},
+             "card": {"StartDistance": 25.0, "FadeDistance": 8.0}},
+    "far": {"model": {"CullDistance": 80.0, "FadeDistance": 10.0, "Lod1Distance": 20.0, "DensityFalloffDistance": 20.0},
+            "card": {"StartDistance": 70.0, "FadeDistance": 10.0}},
+}
 TILE, RES, MAX_HEIGHT = 128.0, 128, 30.0
 
 
@@ -68,18 +80,37 @@ def grass_rule(template):
     return rule
 
 
-def build():
+def model_rule(card, config):
+    """GrassModelLab의 덤불 모델 레이어(사용자 조정값: 밀도 4, 크기 5)를 측정 구성의 거리로 만든다."""
+    rule = json.loads(json.dumps(card))
+    rule.update({"CardPreset": 0, "MaterialHandle": {"Null": True}, "ModelHandle": handle(MODEL),
+                 "ModelVariants": [{"BillboardMaterialHandle": {"Null": True}, "ModelRoot": name, "UseAuthoredLod2": False}
+                                   for name in MODEL_VARIANTS],
+                 "Density": 4.0, "MinScale": 5.0, "MaxScale": 5.0, "LodCrossFadeDistance": 4.0, "ShadowDistance": 20.0,
+                 "Seed": 2001, "UseGrassShading": True, "StartDistance": 0.0})
+    rule.update(config)
+    return rule
+
+
+def build(model=None):
     if not TEMPLATE.exists():
         sys.exit(f"템플릿 씬이 없다: {TEMPLATE}")
     entities = load_json(TEMPLATE)["Scene"]["Entities"]
     comp = lambda t: next(c["Data"] for e in entities for c in e["Components"] if c["Type"] == t)
     landscape = json.loads(json.dumps(comp("Engine::LandscapeComponent")))
     tile_template = comp("Engine::TerrainComponent")
-    landscape["FoliageLayers"] = [grass_rule(landscape["FoliageLayers"][0])]
+    card = grass_rule(landscape["FoliageLayers"][0])
+    name = NAME
+    if model:
+        config = MODEL_CONFIGS[model]
+        name = f"{NAME}Model{model.capitalize()}"
+        landscape["FoliageLayers"] = [model_rule(card, config["model"]), {**card, **config["card"]}]
+    else:
+        landscape["FoliageLayers"] = [card]
     landscape["Layers"][0] = {"Layer": handle(GRASS_LAYER)}
 
     bl.LAB = OUT  # Scene.save는 생성기 모듈의 LAB에 쓴다
-    s = bl.Scene(NAME)
+    s = bl.Scene(name)
     s.environment()
     s.add("Wind", [{"Type": "Engine::WindComponent", "Data": {
         "IsEnabled": True, "Direction": [1.0, 0.35], "Speed": 5.0, "Strength": 0.3, "GustFrequency": 0.35,
@@ -88,14 +119,14 @@ def build():
     land = s.add("Landscape", [{"Type": "Engine::LandscapeComponent", "Data": landscape}, bl.xform((0, 0, 0))], group)
     for tx in range(2):
         for tz in range(2):
-            data_path = f"{NAME}_{tx}_{tz}.bamterrain"
+            data_path = f"{name}_{tx}_{tz}.bamterrain"
             write_terrain(OUT / data_path, tx, tz)
             tile = json.loads(json.dumps(tile_template))
             tile.update({"DataPath": f"{OUT_URI}/{data_path}", "TileX": tx, "TileZ": tz, "FoliageLayers": landscape["FoliageLayers"],
                          "Layers": landscape["Layers"], "RecoveryDataPath": ""})
             s.add(f"Tile {tx},{tz}", [{"Type": "Engine::TerrainComponent", "Data": tile},
                                        bl.xform((tx * TILE, 0, tz * TILE))], land)
-    s.refs.update({GRASS_MATERIAL, "Engine://Material/TerrainMaterial.bammat.json"})
+    s.refs.update({GRASS_MATERIAL, "Engine://Material/TerrainMaterial.bammat.json"} | ({MODEL} if model else set()))
     s.refs.update(layer["Layer"]["AssetKey"] for layer in landscape["Layers"] if not layer["Layer"].get("Null"))
     eye = lambda x, z, up: (x, round(height_m(x, z) + up, 2), z)
     s.shot_cameras([
@@ -103,8 +134,10 @@ def build():
         ("GH-Mid", eye(-55, 95, 6.0), 8, 120, "D1 중거리: 페이드·밀도 전환"),
         ("GH-Far", (64, 48, -150), 14, 0, "D1 원거리: 두 동산 전경, 상한 빈 띠 확인"),
     ])
-    print(f"Wrote {NAME}: {s.save()} entities, {len(s.shots)} shots -> {OUT}")
+    print(f"Wrote {name}: {s.save()} entities, {len(s.shots)} shots -> {OUT}")
 
 
 if __name__ == "__main__":
-    build()
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--model", choices=sorted(MODEL_CONFIGS), help="모델 잔디 + 카드 교체 측정 씬을 만든다")
+    build(parser.parse_args().model)
