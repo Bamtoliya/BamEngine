@@ -161,6 +161,7 @@ public:
 	EResult ResourceBarrierUAV(RHITexture* texture) override;
 	EResult TransitionStorageBufferToShaderRead(RHIBuffer* buffer) override;
 	EResult TransitionBufferToIndirectArgument(RHIBuffer* buffer) override;
+	EResult TransitionStorageBufferToCopySource(RHIBuffer* buffer) override;
 	EResult CopyBufferToReadback(RHIBuffer* source, RHIBuffer* readback, uint32 size) override;
 #pragma endregion
 

@@ -55,6 +55,8 @@ void Renderer::Free()
 	m_GpuParticleDrawCommands.clear();
 	Safe_Release(m_GpuParticleSpawnPipeline);
 	Safe_Release(m_SceneColorMipsPipeline);
+	Safe_Release(m_TerrainColorBakePipeline);
+	m_PendingTerrainColorBakes.clear();
 	Safe_Release(m_GpuParticleEmptySurface);
 	m_GpuParticleVS = {};
 
@@ -87,7 +89,10 @@ EResult Renderer::BeginFrame()
 	{
 		const EResult result = m_RHI->BeginFrame();
 		if (IsSuccess(result))
+		{
 			m_GpuDrivenGeometry.BeginFrame();
+			CompleteTerrainColorBakes();
+		}
 		return result;
 	}
 	return EResult::Fail;

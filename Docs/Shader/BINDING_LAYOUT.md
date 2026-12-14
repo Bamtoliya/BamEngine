@@ -110,6 +110,15 @@ rootParams[13].InitAsDescriptorTable(1, &bindlessBufferRange, D3D12_SHADER_VISIB
 누적·필터는 크기(`Light.SourceSize`)가 있는 광원이 채널을 받았고 Resource Binding Tier 2 이상일 때만 실행한다.
 광원 버퍼 항목의 마지막 4바이트(오프셋 76)는 `SourceSize`이며 `Light.h`·`light.hlsli`·`light.glsl`이 같아야 한다.
 
+### 지형 ColorBake 바인딩 (D3D12 전용)
+
+`terrainColorBakeCS`는 지형 드로우와 같은 텍스처 슬롯(레이어 알베도 `t8–t15, space1`, 지형 `t0–t11`·`t16–t23, space3`, 샘플러 `s0, space1`)을 읽는다. 이웃 노멀 `t12–t15`는 쓰지 않는다. DX12 `ApplyShaderResources`는 Compute에서 저장 버퍼 slot `0~2`가 묶여 있으면 `t6`·`t8`·`t9, space3`을 조명 버퍼 뷰로 채우므로, 디스패치 전에 세 슬롯을 비운다. 차이는 아래 두 개다.
+
+| Register | 셰이더 | 내용 |
+| --- | --- | --- |
+| `b0, space3` | `terrainColorBakeCS` | `TerrainObjectData` 416바이트(RHI CBV slot `2`). DX12 Compute가 `b0, space2`(slot `1`)를 묶지 않아 `TERRAIN_OBJECT_REGISTER`로 옮긴다 |
+| `u0, space3` | `terrainColorBakeCS` | 정점마다 `uint`(sRGB RGBA8, A = 고체 비율), 높이맵 배치 (`BindComputeStorageBuffer` slot `0`). `TransitionStorageBufferToCopySource` 뒤 `CopyBufferToReadback` |
+
 ### 자동 노출 바인딩 (D3D12 전용)
 
 | Register | 셰이더 | 내용 |

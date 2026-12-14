@@ -266,6 +266,42 @@ namespace
 		draw.shadingParams = vec4(contrast, macroScale, macroStart, macroEnd);
 		draw.shadingExtra = vec4(macroStrength, cliffCosEnd, cliffCosStart, cliffLayer);
 	}
+	// ColorBake 요청(WorldEnvironmentQualityPlan.md 3.3절): 굽기 입력이 바뀌면 키가 바뀌고 렌더러가 다시 굽는다.
+	// 텍스처를 새로 만들면 포인터가, 제자리에서 갱신하면 ColorBakeDataVersion이 바뀐다.
+	void RequestTerrainColorBake(TerrainComponent& terrain, HeightfieldDrawData& draw, const mat4& worldMatrix)
+	{
+		uint64 key = 14695981039346656037ULL;
+		const auto mix = [&key](const void* data, std::size_t size)
+			{
+				const auto* bytes = static_cast<const uint8*>(data);
+				for (std::size_t i = 0; i < size; ++i) key = (key ^ bytes[i]) * 1099511628211ULL;
+			};
+		const auto mixPointer = [&mix](const void* pointer) { mix(&pointer, sizeof(pointer)); };
+		mixPointer(draw.heightmap.get());
+		mixPointer(draw.splatmap.get());
+		mixPointer(draw.splatmapExtra.get());
+		mixPointer(draw.holeMask.get());
+		mix(&terrain.ColorBakeDataVersion, sizeof(terrain.ColorBakeDataVersion));
+		mix(&worldMatrix, sizeof(worldMatrix));
+		mix(&draw.maxHeight, sizeof(draw.maxHeight));
+		mix(&draw.cellSpacing, sizeof(draw.cellSpacing));
+		for (uint32 layer = 0; layer < HeightfieldDrawData::MaxLayers; ++layer)
+		{
+			mixPointer(draw.layerTextures[layer]);
+			mixPointer(draw.layerNormalTextures[layer]);
+			mixPointer(draw.layerOrmhTextures[layer]);
+		}
+		mix(draw.layerTiling.data(), sizeof(draw.layerTiling));
+		mix(draw.layerTints.data(), sizeof(draw.layerTints));
+		mix(draw.layerPbrParams.data(), sizeof(draw.layerPbrParams));
+		mix(&draw.shadingParams, sizeof(draw.shadingParams));
+		mix(&draw.shadingExtra, sizeof(draw.shadingExtra));
+
+		if (!terrain.ColorBake) terrain.ColorBake = std::make_shared<TerrainColorBake>();
+		terrain.ColorBake->requestedKey = key == 0 ? 1 : key;
+		draw.colorBake = terrain.ColorBake;
+	}
+
 	vec3 GetFoliageTerrainLayerColor(const TerrainComponent& terrain, uint32 layer)
 	{
 		const vec3 fallback(DefaultLayerTints[layer]);
@@ -1086,6 +1122,7 @@ void TerrainSystem::UpdateTerrainHeightmap(TerrainComponent& terrain)
 
 	if (IsSuccess(rhi->UploadTextureData(terrain.HeightmapTexture.get(), desc, region.minX, region.minY)))
 	{
+		++terrain.ColorBakeDataVersion;
 		terrain.IsDirty = false;
 		terrain.HeightDirtyRegion.reset();
 	}
@@ -1454,6 +1491,7 @@ void TerrainSystem::OnSubmit(entt::registry& registry, const vector<Scene*>& act
 			FillTerrainLayerDrawData(terrain, baseHeightfield);
 			baseHeightfield.maxHeight = terrain.MaxHeight;
 			baseHeightfield.cellSpacing = cellSpacing;
+			RequestTerrainColorBake(terrain, baseHeightfield, worldTransform.worldMatrix);
 
 			std::shared_ptr<HeightfieldNormalNeighbors> normalNeighbors;
 			const entt::entity landscape = TerrainUtility::FindOwningLandscape(scene->GetRegistry(), entity);
@@ -2004,6 +2042,7 @@ void TerrainSystem::UpdateTerrainSplatmap(TerrainComponent& terrain)
 
 	if (uploaded)
 	{
+		++terrain.ColorBakeDataVersion;
 		terrain.IsSplatDirty = false;
 		terrain.SplatDirtyRegion.reset();
 	}
@@ -2050,6 +2089,7 @@ void TerrainSystem::UpdateTerrainHoleMask(TerrainComponent& terrain)
 	desc.dataSize = static_cast<uint32>(holeMask.size());
 	if (IsSuccess(rhi->UploadTextureData(terrain.HoleMaskTexture.get(), desc, region.minX, region.minY)))
 	{
+		++terrain.ColorBakeDataVersion;
 		terrain.IsAttributeDirty = false;
 		terrain.AttributeDirtyRegion.reset();
 	}

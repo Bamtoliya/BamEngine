@@ -424,6 +424,12 @@ EResult Renderer::RenderColorJob(f32 dt, RenderPass* pass, ERenderPassType passT
 		{
 			frustum = FrustumCuller::ExtractFrustum(cameraBuffer.viewProjMatrix);
 			activeFrustum = &frustum;
+			// 지형 ColorBake는 지형 드로우와 같은 텍스처 슬롯을 쓴다. 기록했으면 카메라·패스 입력을 다시 묶는다.
+			if (BakeTerrainColors(meshIt->second) && IsFailure(bindPassState()))
+			{
+				ENGINE_LOG_ERROR("Failed to rebind pass resources after terrain color bake. Pass ID: {}", pass->GetID());
+				return EResult::Fail;
+			}
 		}
 
 		const bool gpuDriven = m_GpuDrivenGeometryEnabled && activeFrustum;

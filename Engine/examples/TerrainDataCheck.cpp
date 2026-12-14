@@ -1,5 +1,6 @@
 ﻿#include "TerrainUtility.h"
 #include "FoliageRenderData.h"
+#include "RenderCommands.h"
 #include "Collision.h"
 #include "SplineComponent.h"
 #include <algorithm>
@@ -1681,6 +1682,30 @@ int CheckFoliageCardPresets()
 	const vec3 tint = TerrainUtility::SampleFoliageRootColor(terrain, vec3(0.0f), layerColors);
 	if (!Near(tint.r, 0.25f) || !Near(tint.g, 0.75f) || !Near(tint.b, 0.0f))
 		return Fail("Foliage root color must normalize contributions across both splat maps.");
+
+	// ColorBake: 해상도가 맞는 결과가 있으면 그 색을 선형 공간에서 쌍선형으로 읽고, 결과가 바뀌면 드로우 해시가 바뀐다.
+	const uint64 hashWithoutBake = TerrainUtility::ComputeFoliageModelStateHash(terrain, {});
+	auto bake = std::make_shared<TerrainColorBake>();
+	bake->axisCount = terrain.Resolution + 1u;
+	bake->pixels.assign(static_cast<std::size_t>(bake->axisCount) * bake->axisCount, 0xFF0000FFu); // sRGB 빨강
+	const uint32 centerVertex = (terrain.Resolution / 2u) * bake->axisCount + terrain.Resolution / 2u;
+	bake->pixels[centerVertex] = 0xFF00FF00u; // sRGB 초록
+	terrain.ColorBake = bake;
+	const vec3 baked = TerrainUtility::SampleFoliageRootColor(terrain, vec3(0.0f), layerColors);
+	if (!Near(baked.r, 0.0f) || !Near(baked.g, 1.0f) || !Near(baked.b, 0.0f))
+		return Fail("Foliage root color must read the color bake at a vertex.");
+	const f32 halfCell = 0.5f * terrain.Width / static_cast<f32>(terrain.Resolution);
+	const vec3 between = TerrainUtility::SampleFoliageRootColor(terrain, vec3(halfCell, 0.0f, 0.0f), layerColors);
+	if (!Near(between.r, 0.5f) || !Near(between.g, 0.5f) || !Near(between.b, 0.0f))
+		return Fail("Foliage root color must interpolate the color bake in linear space.");
+	const uint64 hashBeforeResult = TerrainUtility::ComputeFoliageModelStateHash(terrain, {});
+	++bake->generation;
+	if (TerrainUtility::ComputeFoliageModelStateHash(terrain, {}) == hashBeforeResult || hashBeforeResult != hashWithoutBake)
+		return Fail("Only a new color bake result must change the foliage draw hash.");
+	bake->axisCount = terrain.Resolution; // 해상도가 다른 옛 결과
+	const vec3 fallback = TerrainUtility::SampleFoliageRootColor(terrain, vec3(0.0f), layerColors);
+	if (!Near(fallback.r, tint.r) || !Near(fallback.g, tint.g) || !Near(fallback.b, tint.b))
+		return Fail("Foliage root color must ignore a color bake for another resolution.");
 	return 0;
 }
 

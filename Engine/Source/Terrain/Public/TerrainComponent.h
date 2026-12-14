@@ -17,6 +17,7 @@
 namespace Engine
 {
 	struct FoliageDrawSource;
+	struct TerrainColorBake;
 	// 청크 LOD·프러스텀 컬링·지연 스트리밍 프레임 통계(직렬화 제외).
 	struct TerrainChunkStats
 	{
@@ -419,6 +420,9 @@ namespace Engine
 		std::optional<PixelRect> HeightDirtyRegion;
 		std::optional<PixelRect> SplatDirtyRegion;
 		std::optional<PixelRect> AttributeDirtyRegion;
+		// ColorBake(WorldEnvironmentQualityPlan.md 3절): 높이·스플랫·구멍 텍스처를 제자리에서 갱신할 때마다 올린다. 굽기 키에 들어간다.
+		uint64 ColorBakeDataVersion = 0;
+		std::shared_ptr<TerrainColorBake> ColorBake;
 
 		// ── 청크 분할 · LOD · 스트리밍 런타임 캐시 (직렬화 제외) ──
 		std::vector<TerrainChunkRuntime> Chunks;

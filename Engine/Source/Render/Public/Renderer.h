@@ -290,5 +290,26 @@ private:
 	class RHIPipeline* m_SceneColorMipsPipeline = { nullptr };
 	bool m_SceneColorMipsFailed = { false };
 #pragma endregion
+
+#pragma region Terrain ColorBake
+private:
+	// Geometry 패스 안, 메시를 그리기 전에 부른다. 키가 바뀐 지형을 굽고 읽기 복사를 기록한다. 하나라도 기록했으면 true(패스 상태를 다시 묶어야 한다).
+	bool BakeTerrainColors(const std::vector<StaticDrawCommand>& commands);
+	// BeginFrame에서 부른다. 같은 프레임 슬롯이 돌아온 굽기 결과를 CPU로 옮긴다.
+	void CompleteTerrainColorBakes();
+	struct PendingTerrainColorBake
+	{
+		std::weak_ptr<TerrainColorBake> bake;
+		uint64 key = 0;
+		uint64 frame = 0;
+		uint32 frameSlot = 0;
+	};
+	std::vector<PendingTerrainColorBake> m_PendingTerrainColorBakes;
+	uint64 m_TerrainBakeFrame = 0;
+	uint32 m_TerrainBakesThisFrame = 0;
+	ResourceHandle<Shader> m_TerrainColorBakeCS;
+	class RHIPipeline* m_TerrainColorBakePipeline = { nullptr };
+	bool m_TerrainColorBakeFailed = { false };
+#pragma endregion
 };
 END

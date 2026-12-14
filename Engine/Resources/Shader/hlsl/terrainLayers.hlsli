@@ -20,7 +20,11 @@ struct TerrainObjectData
 	float4 TerrainShadingParams; // x: HeightBlendContrast, y: MacroTilingScale, z: MacroStart, w: MacroEnd
 	float4 TerrainShadingExtra;  // x: MacroBlendStrength, y: CliffCosEnd, z: CliffCosStart, w: CliffLayerIndex(<0 disabled)
 };
-ConstantBuffer<TerrainObjectData> terrainObject : register(b0, space2);
+// DX12 Compute는 b0, space2(Object CBV)를 묶지 않는다. Compute에서 포함할 때는 TERRAIN_OBJECT_REGISTER를 다른 레지스터로 정의한다.
+#ifndef TERRAIN_OBJECT_REGISTER
+#define TERRAIN_OBJECT_REGISTER register(b0, space2)
+#endif
+ConstantBuffer<TerrainObjectData> terrainObject : TERRAIN_OBJECT_REGISTER;
 
 // ── 텍스처 ──
 // t0~t7, space1은 머티리얼(셰이더 그래프) 범위라 지형 데이터를 두지 않는다.
@@ -58,7 +62,9 @@ struct TerrainPixel
 	float MacroBlend;  // 원거리 매크로 타일링 혼합 계수(0~1)
 };
 
-TerrainPixel TerrainBeginPixel(float3 worldPos, float3 normal, float2 terrainUV)
+// 미분·카메라 거리를 인자로 받는다. Compute(ColorBake)처럼 암묵 미분이 없는 곳에서 직접 부른다.
+// 스플랫·구멍 텍스처는 밉이 1개라 SampleLevel(0)이 Sample과 같다.
+TerrainPixel TerrainBeginPixelExplicit(float3 worldPos, float3 normal, float2 terrainUV, float3 worldDx, float3 worldDy, float cameraDist)
 {
 	TerrainPixel pixel;
 	pixel.WorldPos = worldPos;
@@ -69,12 +75,12 @@ TerrainPixel TerrainBeginPixel(float3 worldPos, float3 normal, float2 terrainUV)
 		orthoTangent = cross(pixel.WorldNormal, float3(0.0f, 0.0f, 1.0f));
 	pixel.WorldTangent = normalize(orthoTangent);
 	pixel.WorldBitangent = cross(pixel.WorldNormal, pixel.WorldTangent);
-	pixel.WorldDx = ddx(worldPos);
-	pixel.WorldDy = ddy(worldPos);
+	pixel.WorldDx = worldDx;
+	pixel.WorldDy = worldDy;
 
 	// 페인트가 합을 255로 맞추지만 양자화 오차를 고려해 다시 정규화한다.
-	const float4 w0 = terrainSplatMap0.Sample(TERRAIN_SAMPLER, terrainUV);
-	const float4 w1 = terrainSplatMap1.Sample(TERRAIN_SAMPLER, terrainUV);
+	const float4 w0 = terrainSplatMap0.SampleLevel(TERRAIN_SAMPLER, terrainUV, 0.0f);
+	const float4 w1 = terrainSplatMap1.SampleLevel(TERRAIN_SAMPLER, terrainUV, 0.0f);
 	const float sum = dot(w0, 1.0f.xxxx) + dot(w1, 1.0f.xxxx);
 	pixel.HasWeights = sum > 1e-4f;
 	const float invSum = pixel.HasWeights ? 1.0f / sum : 0.0f;
@@ -89,9 +95,9 @@ TerrainPixel TerrainBeginPixel(float3 worldPos, float3 normal, float2 terrainUV)
 	terrainHeightMap.GetDimensions(width, height);
 	const int2 texel = int2(saturate(terrainUV) * float2(width - 1, height - 1) + 0.5f);
 	pixel.Height = terrainHeightMap.Load(int3(texel, 0));
-	pixel.Hole = terrainHoleMask.Sample(TERRAIN_SAMPLER, terrainUV);
+	pixel.Hole = terrainHoleMask.SampleLevel(TERRAIN_SAMPLER, terrainUV, 0.0f);
 
-	pixel.CameraDist = length(commonData.CameraPos - worldPos);
+	pixel.CameraDist = cameraDist;
 	const float macroStart = terrainObject.TerrainShadingParams.z;
 	const float macroEnd = terrainObject.TerrainShadingParams.w;
 	const float macroStrength = saturate(terrainObject.TerrainShadingExtra.x);
@@ -99,6 +105,11 @@ TerrainPixel TerrainBeginPixel(float3 worldPos, float3 normal, float2 terrainUV)
 		? saturate((pixel.CameraDist - macroStart) / (macroEnd - macroStart)) * macroStrength
 		: 0.0f;
 	return pixel;
+}
+
+TerrainPixel TerrainBeginPixel(float3 worldPos, float3 normal, float2 terrainUV)
+{
+	return TerrainBeginPixelExplicit(worldPos, normal, terrainUV, ddx(worldPos), ddy(worldPos), length(commonData.CameraPos - worldPos));
 }
 
 bool TerrainIsHole(TerrainPixel pixel)

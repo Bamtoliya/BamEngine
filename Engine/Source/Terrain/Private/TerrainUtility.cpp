@@ -1,6 +1,7 @@
 ﻿#include "TerrainUtility.h"
 #include "Vertex.h"
 #include "TerrainComponent.h"
+#include "RenderCommands.h"
 #include "FoliageAppearance.h"
 #include "FoliageRenderData.h"
 #include "Model.h"
@@ -3623,6 +3624,29 @@ vec3 TerrainUtility::SampleFoliageRootColor(const TerrainComponent& terrain, con
 	if (!std::isfinite(u) || !std::isfinite(v) || !TryGetHeightmapSize(terrain.Resolution, axisCount, sampleCount))
 		return layerColors.front();
 
+	// ColorBake 결과가 현재 해상도와 맞으면 그 색을 쌍선형으로 읽는다(WorldEnvironmentQualityPlan.md 3.4절). 매크로·높이 블렌드·절벽이 반영된다.
+	if (const auto* bake = terrain.ColorBake.get(); bake && bake->axisCount == axisCount && bake->pixels.size() == sampleCount)
+	{
+		const auto decode = [&](uint32 x, uint32 z)
+			{
+				const uint32 pixel = bake->pixels[static_cast<std::size_t>(z) * axisCount + x];
+				vec3 c(static_cast<f32>(pixel & 0xFFu), static_cast<f32>((pixel >> 8) & 0xFFu), static_cast<f32>((pixel >> 16) & 0xFFu));
+				c /= 255.0f;
+				// sRGB → 선형(정확한 구간식). 섞기는 선형 공간에서 한다.
+				for (int i = 0; i < 3; ++i) c[i] = c[i] <= 0.04045f ? c[i] / 12.92f : std::pow((c[i] + 0.055f) / 1.055f, 2.4f);
+				return c;
+			};
+		const f32 x = std::clamp(u, 0.0f, 1.0f) * terrain.Resolution;
+		const f32 z = std::clamp(v, 0.0f, 1.0f) * terrain.Resolution;
+		const auto x0 = (std::min)(static_cast<uint32>(x), terrain.Resolution);
+		const auto z0 = (std::min)(static_cast<uint32>(z), terrain.Resolution);
+		const uint32 x1 = (std::min)(x0 + 1u, terrain.Resolution);
+		const uint32 z1 = (std::min)(z0 + 1u, terrain.Resolution);
+		const f32 tx = x - static_cast<f32>(x0);
+		const f32 tz = z - static_cast<f32>(z0);
+		return glm::mix(glm::mix(decode(x0, z0), decode(x1, z0), tx), glm::mix(decode(x0, z1), decode(x1, z1), tx), tz);
+	}
+
 	const std::size_t index = FoliageSampleIndex(terrain, axisCount, u, v);
 
 	vec3 color(0.0f);
@@ -3825,6 +3849,8 @@ uint64 TerrainUtility::ComputeFoliageModelStateHash(const TerrainComponent& terr
 		mix(texture);
 		mix(texture ? texture->GetVersion() : 0u);
 	}
+	// ColorBake 결과가 들어오면 배치는 그대로 두고 뿌리 색만 다시 채운다.
+	mix(terrain.ColorBake ? terrain.ColorBake->generation : uint64{ 0 });
 	return h;
 }
 

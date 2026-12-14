@@ -3171,6 +3171,28 @@ EResult DirectX12RHI::TransitionStorageBufferToShaderRead(RHIBuffer* buffer)
     MarkBufferStateRecordedThisFrame(buffer);
     return EResult::Success;
 }
+EResult DirectX12RHI::TransitionStorageBufferToCopySource(RHIBuffer* buffer)
+{
+    if (!m_CommandList || !m_FrameRecording || !buffer || !buffer->GetNativeHandle() || buffer->GetBufferType() != ERHIBufferType::Storage)
+        return EResult::InvalidArgument;
+
+    // 루트 UAV로 쓴 버퍼는 UNORDERED_ACCESS로 승격되어 있다. 전환이 앞선 쓰기의 완료도 보장한다.
+    auto* dxBuffer = static_cast<DirectX12Buffer*>(buffer);
+    constexpr D3D12_RESOURCE_STATES copyState = D3D12_RESOURCE_STATE_COPY_SOURCE;
+    if (IsBufferStateRecordedThisFrame(buffer) && dxBuffer->GetCurrentState() == copyState)
+        return EResult::Success;
+
+    D3D12_RESOURCE_BARRIER barrier = {};
+    barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+    barrier.Transition.pResource = static_cast<ID3D12Resource*>(buffer->GetNativeHandle());
+    barrier.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+    barrier.Transition.StateBefore = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
+    barrier.Transition.StateAfter = copyState;
+    m_CommandList->ResourceBarrier(1, &barrier);
+    dxBuffer->SetCurrentState(copyState);
+    MarkBufferStateRecordedThisFrame(buffer);
+    return EResult::Success;
+}
 EResult DirectX12RHI::TransitionBufferToIndirectArgument(RHIBuffer* buffer)
 {
     if (!m_CommandList || !m_FrameRecording || !buffer || !buffer->GetNativeHandle() || buffer->GetBufferType() != ERHIBufferType::IndirectArgs)

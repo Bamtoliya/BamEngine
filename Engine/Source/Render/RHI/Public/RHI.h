@@ -202,6 +202,8 @@ public:
     // BindComputeStorageBuffer로 이번 프레임에 쓴 ERHIBufferType::IndirectArgs 버퍼를 간접 인자와 복사 원본으로 읽을 수 있게 바꾼다.
     // TransitionStorageBufferToShaderRead와 같은 규칙이다: 같은 프레임에 다시 쓰지 않는 버퍼에만 쓰고, 다음 프레임에는 COMMON으로 돌아가 다시 쓸 수 있다.
     virtual EResult TransitionBufferToIndirectArgument(RHIBuffer* buffer) { return EResult::NotImplemented; }
+    // BindComputeStorageBuffer로 이번 프레임에 쓴 ERHIBufferType::Storage 버퍼를 CopyBufferToReadback의 원본으로 바꾼다. 규칙은 위 두 함수와 같다.
+    virtual EResult TransitionStorageBufferToCopySource(RHIBuffer* buffer) { return EResult::NotImplemented; }
     // 간접 인자 버퍼의 앞 size바이트를 ERHIBufferType::Readback 버퍼로 복사한다(TransitionBufferToIndirectArgument 뒤). 읽기는 GetMappedPointer로,
     // 이 커맨드 리스트의 GPU 실행이 끝난 뒤(같은 프레임 슬롯이 다시 기록될 때)에만 유효하다.
     virtual EResult CopyBufferToReadback(RHIBuffer* source, RHIBuffer* readback, uint32 size) { return EResult::NotImplemented; }
