@@ -56,8 +56,6 @@ namespace Engine
 		return false;
 	}
 
-	
-
 	struct ActionResult
 	{
 		EResult Result;
