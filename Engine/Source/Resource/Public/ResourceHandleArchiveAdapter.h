@@ -18,6 +18,7 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <vector>
 
 namespace archive_resource
 {
@@ -100,6 +101,34 @@ namespace archive_resource
             const auto virtualUri = Engine::PlatformPath::ToVirtualUri(candidatePath);
             const auto loaded = manager.LoadFile(virtualUri);
             return manager.IsValid(loaded) ? loaded : Engine::Handle{};
+        }
+
+        // 폴더째 옮겨진 문서의 경로 전용 참조를 다시 찾는다. 문서의 가까운 상위 폴더 3단계 중 저장된 경로에도 있는
+        // 폴더 이름을 기준점으로 삼아, 그 아래의 상대 경로가 실제로 있으면 돌려준다(예: 모델 폴더/Meshes/x.bammesh).
+        inline std::optional<std::filesystem::path> FindMovedWithDocument(const std::filesystem::path& documentPath,
+            const std::wstring& storedPath)
+        {
+            if (documentPath.empty() || storedPath.empty())
+                return std::nullopt;
+            const std::filesystem::path stored = Engine::PlatformPath::ResolveUri(storedPath);
+            const std::vector<std::filesystem::path> parts(stored.begin(), stored.end());
+            auto folder = documentPath.parent_path();
+            for (int depth = 0; depth < 3 && folder.has_relative_path() && parts.size() >= 2; ++depth, folder = folder.parent_path())
+            {
+                // 파일 이름을 뺀 저장 경로를 파일 쪽부터 훑어 가장 가까운 같은 이름 폴더를 쓴다.
+                for (std::size_t i = parts.size() - 1; i-- > 0;)
+                {
+                    if (!Engine::PlatformPath::IsSamePath(parts[i], folder.filename()))
+                        continue;
+                    auto candidate = folder;
+                    for (std::size_t j = i + 1; j < parts.size(); ++j)
+                        candidate /= parts[j];
+                    if (Engine::PlatformPath::IsSamePath(candidate, stored) || !Engine::PakMountManager::Get().ExistsOrOnDisk(candidate))
+                        break;
+                    return candidate;
+                }
+            }
+            return std::nullopt;
         }
     }
 
@@ -576,7 +605,20 @@ namespace archive_resource
                     return { archive::ArchiveErrorCode::InvalidOperation, "ResourceManager" };
 
                 auto& manager = Engine::ResourceManager::Get();
-                const auto handle = ResolveResourceReference(manager, Engine::ResourceReference{ assetKey, assetPath, assetId });
+                auto handle = ResolveResourceReference(manager, Engine::ResourceReference{ assetKey, assetPath, assetId });
+                // ID가 있는 참조는 ID로만 찾는다. 경로 전용 참조만 문서와 함께 옮겨진 위치를 다시 찾는다.
+                const auto* readContext = object.GetReadContext<Engine::ResourceArchiveContext>();
+                if (!manager.IsValid(handle) && !assetId.IsValid() && readContext)
+                {
+                    if (const auto moved = detail::FindMovedWithDocument(readContext->DocumentPath, assetPath))
+                    {
+                        const auto uri = Engine::PlatformPath::ToVirtualUri(*moved);
+                        handle = ResolveResourceHandle(manager, uri, uri);
+                        if (manager.IsValid(handle))
+                            ENGINE_LOG_WARN("Moved reference resolved beside its document; save the document to keep it: \"{}\" -> \"{}\"",
+                                Engine::Unicode::WideToUtf8(assetPath), Engine::Unicode::WideToUtf8(uri));
+                    }
+                }
                 if (!manager.IsValid(handle) || !dynamic_cast<T*>(manager.GetResource(handle)))
                 {
 #if BAM_EDITOR

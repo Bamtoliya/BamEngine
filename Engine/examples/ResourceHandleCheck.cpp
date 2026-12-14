@@ -1053,6 +1053,34 @@ public:
     std::filesystem::path ReadPath;
 };
 
+// 폴더째 옮긴 모델의 경로 전용 메시 참조를 모델 폴더 기준으로 다시 찾는다.
+static bool CheckMovedWithDocument()
+{
+    std::error_code error;
+    AssetId id;
+    if (!AssetId::Generate(id, error))
+        return false;
+    const auto root = std::filesystem::temp_directory_path(error) / ("BamMovedDocument-" + id.ToString());
+    const auto modelDir = root / "New" / "grass";
+    const auto mesh = modelDir / "Meshes" / "a.bammesh";
+    struct DirectoryScope
+    {
+        std::filesystem::path Path;
+        ~DirectoryScope() { std::error_code ignored; std::filesystem::remove_all(Path, ignored); }
+    } scope{ root };
+    if (error || !std::filesystem::create_directories(mesh.parent_path(), error) || error)
+        return false;
+    std::ofstream(mesh).put('x');
+
+    using archive_resource::detail::FindMovedWithDocument;
+    const auto document = modelDir / "grass.bammodel";
+    const auto found = FindMovedWithDocument(document, L"Z:/Old/grass.gltf/grass/Meshes/a.bammesh");
+    return found && PlatformPath::IsSamePath(*found, mesh) &&
+        !FindMovedWithDocument(document, L"Z:/Old/grass/Meshes/missing.bammesh") &&
+        !FindMovedWithDocument(document, L"Z:/Old/other/Meshes/a.bammesh") &&
+        !FindMovedWithDocument({}, L"Z:/Old/grass/Meshes/a.bammesh");
+}
+
 static bool CheckResourceArchiveContext()
 {
     if (!ResourceManager::Create())
@@ -2958,6 +2986,12 @@ int main()
         return 1;
     }
 #endif
+
+    if (!CheckMovedWithDocument())
+    {
+        std::fprintf(stderr, "[FAIL] Moved reference beside its document\n");
+        return 1;
+    }
 
     if (!CheckResourceArchiveContext())
     {

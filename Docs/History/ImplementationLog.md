@@ -2,6 +2,13 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-14] 식생 A1(변형 루트 원점 보정)과 옮겨진 경로 전용 참조 대체
+
+- A1: `Model::BuildRenderParts(parts, root)`가 변형 루트 노드의 모델 공간 위치를 각 파트에서 뺀다(회전·스케일·자식 상대 위치 유지). `grass_medium_01_4k`처럼 덤불 노드를 옆으로 늘어놓은 에셋이 배치 지점에 그려진다. `ResourceHandleCheck`의 변형 기대값을 원점 기준으로 바꾸고, 기울임이 있는 루트에서 위치만 0이 되는지 검사를 추가했다.
+- 옮겨진 참조: 핸들 읽기에서 ID가 없는 참조가 해석되지 않으면 `detail::FindMovedWithDocument`가 읽는 문서의 가까운 상위 폴더 3단계 중 저장 경로에도 있는 폴더 이름을 기준점으로 같은 상대 경로를 찾아 로드하고 경고를 남긴다. 계기: 프로젝트 밖으로 임포트한 뒤 탐색기로 옮긴 `grass_medium_01_4k.bammodel`의 메시 참조가 옛 절대 경로만 가지고 있었다(임포트 생성물은 모델 저장 뒤에 ID가 발급되어 대부분의 `.bammodel` 메시 참조에 `AssetId`가 없다). ID가 있는 참조는 대체하지 않는다. 검사: `CheckMovedWithDocument`.
+- 테스트 씬: `Assets/Samples/GrassModelLab`(로컬 전용, Git 제외)에 GrassCardLab을 복제하고 식생 레이어를 `grass_medium_01_4k` 변형 9개로 바꿨다. 카드 레이어는 꺼서 비교용으로 남겼다.
+- 검증: 사용자 빌드 통과, GrassModelLab에서 덤불 표시 확인. CTest 결과는 보고 전. 남은 것: 모델 재저장 후 경고 소멸, 폴더 이름 변경(미지원), ID 발급 순서(임포트 중 모델 저장 전 발급).
+
 ### [2026-12-14] 월드 환경 품질 방향 확정과 ColorBake 설계
 
 - 사용자가 방향을 확정했다: 랜드스케이프 파생 데이터(`ColorBake` → `WaterField` → `EcoMask`)를 식생·물·지형이 함께 읽는 구조, 식생 A안(근거리 클럼프·중거리 카드·원거리 지형), VW4·VW5 보류. [월드 환경 품질 계획](../Plans/World/WorldEnvironmentQualityPlan.md)을 추가하고 식생 전략·물 계획·World 색인의 상태를 갱신했다. 설계 근거는 Notion `BamEngine | 38 · World Environment Quality`에 기록했다.
