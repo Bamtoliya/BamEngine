@@ -39,10 +39,16 @@ void EmitFoliage(uint lod, float fade, uint base, float scale)
     [unroll]
     for (uint i = 0u; i < 6u; ++i)
         instance.v[i] = g_Candidates.Load4(base + i * 16u);
-    // The first three 16-byte columns are the local axes; scaling them grows the instance about its root.
-    [unroll]
-    for (uint axis = 0u; axis < 3u; ++axis)
-        instance.v[axis] = asuint(asfloat(instance.v[axis]) * scale);
+    // Columns 0-2 are the local axes and column 3 the origin. Scale about the instance root (sphere center),
+    // not the part origin, so every part of a model instance stays attached. Same as AppendFoliageCpuDraws.
+    if (scale != 1.0f)
+    {
+        [unroll]
+        for (uint axis = 0u; axis < 3u; ++axis)
+            instance.v[axis] = asuint(asfloat(instance.v[axis]) * scale);
+        const float3 root = asfloat(g_Candidates.Load3(base + 96u));
+        instance.v[3].xyz = asuint(root + (asfloat(instance.v[3].xyz) - root) * scale);
+    }
     const float instanceIndex = asfloat(instance.v[4].x);
     const bool validPickingIndex = foliage.Control.z != 0u && instanceIndex >= 0.0f &&
         instanceIndex < (float)foliage.Control.w && floor(instanceIndex) == instanceIndex;

@@ -131,6 +131,13 @@ void AppendFoliageCpuDraws(const FoliageDrawBatch& batch, const vec3* eye, bool 
 		if (eye && !ThinFoliageByDistance(source.densityFalloffDistance, center, distance, thin))
 			continue;
 		const vec4 bounds(center, entry.centerRadius.w * thin.scale);
+		// 모델의 부품은 원점이 인스턴스 뿌리와 다르므로 부품 원점이 아니라 뿌리(center)를 기준으로 키운다.
+		mat4 worldMatrix = entry.instance.worldMatrix;
+		if (thin.scale != 1.0f)
+		{
+			for (int axis = 0; axis < 3; ++axis) worldMatrix[axis] *= thin.scale;
+			worldMatrix[3] = vec4(center + (vec3(worldMatrix[3]) - center) * thin.scale, 1.0f);
+		}
 
 		if (frustum && !IsFoliageSphereVisible(*frustum, bounds))
 			continue;
@@ -163,7 +170,7 @@ void AppendFoliageCpuDraws(const FoliageDrawBatch& batch, const vec3* eye, bool 
 			command.mesh = source.meshes[lod];
 			command.material = source.materials[lod];
 			command.foliageOwner = batch.source;
-			command.worldMatrix = thin.scale == 1.0f ? entry.instance.worldMatrix : entry.instance.worldMatrix * glm::scale(mat4(1.0f), vec3(thin.scale));
+			command.worldMatrix = worldMatrix;
 			command.objectId = batch.tile;
 			const uint64 subId = instanceBase + lod;
 			if (validIndex && lod < FoliageMotionLodSlots && subId <= (std::numeric_limits<uint32>::max)())

@@ -1419,17 +1419,24 @@ int CheckFoliageMotionIds()
 		for (uint32 i = 0; i < 64u; ++i)
 		{
 			FoliageGpuInstance ring{};
-			ring.instance.worldMatrix = mat4(1.0f);
 			const f32 angle = static_cast<f32>(i) * 0.098f;
 			ring.centerRadius = vec4(44.0f * std::cos(angle), 0.0f, 44.0f * std::sin(angle), 1.0f);
+			// 모델 부품처럼 원점이 뿌리에서 0.5m 떨어져 있다. 확대 후에도 뿌리 기준 오프셋이 같은 배율로 늘어야 한다.
+			ring.instance.worldMatrix = glm::translate(mat4(1.0f), vec3(ring.centerRadius) + vec3(0.5f, 0.0f, 0.0f));
 			expected += ThinFoliageByDistance(22.0f, vec3(ring.centerRadius), glm::length(vec3(ring.centerRadius) - eye), thin) ? 1u : 0u;
 			thinned->instances.push_back(ring);
 		}
 		std::vector<StaticDrawCommand> drawn;
 		AppendFoliageCpuDraws({ thinned, { 1u, 9u, 0u }, 42u, false }, &eye, false, drawn);
 		if (expected == 0u || expected == 64u || drawn.size() != expected || std::any_of(drawn.begin(), drawn.end(),
-			[](const auto& command) { return std::abs(glm::length(vec3(command.worldMatrix[0])) - std::sqrt(2.0f)) > 1e-3f; }))
-			return Fail("CPU foliage draws must apply the same density thinning and scale as the shared rule.");
+			[](const auto& command)
+			{
+				if (!command.worldBounds) return true;
+				const vec3 offset = vec3(command.worldMatrix[3]) - (command.worldBounds->min + command.worldBounds->max) * 0.5f;
+				return std::abs(glm::length(vec3(command.worldMatrix[0])) - std::sqrt(2.0f)) > 1e-3f ||
+					glm::length(offset - vec3(0.5f * std::sqrt(2.0f), 0.0f, 0.0f)) > 1e-3f;
+			}))
+			return Fail("CPU foliage draws must scale thinned instances about the instance root, as the shared rule does.");
 	}
 
 	commands.clear();

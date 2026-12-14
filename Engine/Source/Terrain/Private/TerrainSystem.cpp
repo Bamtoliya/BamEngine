@@ -842,8 +842,6 @@ bool TerrainSystem::RebuildFoliageDrawSources(TerrainComponent& terrain, const m
 		const f32 maxDistance = std::isfinite(layer.CullDistance) ? (std::max)(0.0f, layer.CullDistance) : 0.0f;
 		const f32 width = deferred && std::isfinite(layer.FadeDistance) ? std::clamp(layer.FadeDistance, 0.0f, maxDistance) : 0.0f;
 		source->range = vec2(maxDistance, maxDistance - width);
-		// 거리 솎기는 잔디 카드에만 쓴다. 나무 LOD 교차 페이드와 겹치지 않게 한다.
-		if (grass && std::isfinite(layer.DensityFalloffDistance)) source->densityFalloffDistance = (std::max)(0.0f, layer.DensityFalloffDistance);
 
 		const f32 limit = maxDistance > 0.0f ? source->range.y : (std::numeric_limits<f32>::max)();
 		const bool useTreeLods = !grass && deferred && material->GetDomain() == EMaterialDomain::Surface;
@@ -924,10 +922,15 @@ bool TerrainSystem::RebuildFoliageDrawSources(TerrainComponent& terrain, const m
 	for (std::size_t i = 0; i < layerDraws.size(); ++i)
 	{
 		const auto appearance = GetFoliageAppearance(terrain.FoliageLayers[i]);
+		// 거리 솎기는 잔디 카드와 모델 식생에만 쓴다(단일 메시 나무 제외). 모델의 모든 부품·빌보드는 같은 인스턴스 중심으로
+		// 난수를 정하므로 함께 남거나 함께 빠진다.
+		const bool model = appearance.ModelHandle.GetRawHandle().IsValid();
+		const f32 falloff = std::isfinite(appearance.DensityFalloffDistance) ? (std::max)(0.0f, appearance.DensityFalloffDistance) : 0.0f;
 		for (auto& draw : layerDraws[i])
 		{
 			for (auto& target : draw.targets)
 			{
+				if (draw.grass || model) target.source->densityFalloffDistance = falloff;
 				ApplyFoliageShadowPolicy(*target.source, appearance.CastShadows, appearance.ShadowDistance);
 				target.source->instances.reserve(draw.instanceCount);
 				terrain.FoliageDrawSources.push_back(target.source);
