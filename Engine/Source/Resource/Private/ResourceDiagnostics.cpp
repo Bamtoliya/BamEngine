@@ -37,11 +37,7 @@ std::vector<ResourceDebugInfo> ResourceManager::GetDebugSnapshot()
 		info.HasManagerReference = slot.HasManagerReference;
 		info.CacheEvictable = slot.CacheEvictable;
 
-		const uint32 managerRefCount = slot.HasManagerReference ? 1u : 0u;
-
-		info.ExternalRefCount = slot.RefCount >= managerRefCount
-			? slot.RefCount - managerRefCount
-			: 0u;
+		info.ExternalRefCount = slot.GetExternalRefCount();
 
 		if (info.ExternalRefCount == 0 && slot.HasManagerReference)
 		{
@@ -79,12 +75,10 @@ ResourceMetrics ResourceManager::GetMetrics()
 
 		++metrics.ActiveResources;
 
-		const uint32 managerRefCount = slot.HasManagerReference ? 1u : 0u;
-
-		if (slot.RefCount > managerRefCount)
+		if (slot.GetExternalRefCount() != 0)
 			++metrics.ReferencedResources;
 
-		if (slot.HasManagerReference && slot.RefCount == 1)
+		if (slot.IsManagerOnly())
 		{
 			++metrics.ManagerOnlyResources;
 

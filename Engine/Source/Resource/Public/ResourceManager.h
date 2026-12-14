@@ -37,6 +37,17 @@ struct ResourceSlot
 	bool CacheEvictable = false;
 
 	std::chrono::steady_clock::time_point IdleSince{};
+
+	[[nodiscard]] uint32 GetExternalRefCount() const noexcept
+	{
+		const uint32 managerRefs = HasManagerReference ? 1u : 0u;
+		return RefCount > managerRefs ? RefCount - managerRefs : 0u;
+	}
+
+	[[nodiscard]] bool IsManagerOnly() const noexcept
+	{
+		return HasManagerReference && RefCount == 1;
+	}
 };
 
 struct ResourceDebugInfo
@@ -195,6 +206,8 @@ private:
 
 	Handle AddResourceInternal(wstring key, Resource* resource, bool assignDefaultPath = false);
 	bool ReleaseReference(const Handle& handle, bool managerReference);
+	// 호출자가 m_PoolMutex를 보유하는 동안만 반환된 슬롯을 사용할 수 있다.
+	ResourceSlot* FindActiveSlotLocked(const Handle& handle);
 	Handle AllocateSlot(Resource* resource);
 	Resource* FreeSlotInternal(uint32 slotIndex);
 #pragma endregion

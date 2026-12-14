@@ -585,6 +585,19 @@ void ResourceManager::ClearResources()
 #pragma endregion
 
 #pragma region Handle Management
+ResourceSlot* ResourceManager::FindActiveSlotLocked(const Handle& handle)
+{
+	const uint32 index = handle.GetIndex();
+	if (index >= m_Resources.size())
+		return nullptr;
+
+	auto& slot = m_Resources[index];
+	if (!slot.IsActive || slot.Generation != handle.GetGeneration() || !slot.Instance)
+		return nullptr;
+
+	return &slot;
+}
+
 bool ResourceManager::TryAddRefResource(const Handle& handle, ResourceHandleAccess::TypeValidator validator)
 {
 	if (!handle.IsValid() || !validator)
@@ -595,30 +608,20 @@ bool ResourceManager::TryAddRefResource(const Handle& handle, ResourceHandleAcce
 	if (m_IsShuttingDown)
 		return false;
 
-	const uint32 index = handle.GetIndex();
-
-	if (index >= m_Resources.size())
+	auto* slot = FindActiveSlotLocked(handle);
+	if (!slot)
 		return false;
 
-	auto& slot = m_Resources[index];
-
-	if (!slot.IsActive ||
-		slot.Generation != handle.GetGeneration() ||
-		!slot.Instance)
+	if (slot->RefCount == 0 ||
+		slot->RefCount == (std::numeric_limits<uint32>::max)())
 	{
 		return false;
 	}
 
-	if (slot.RefCount == 0 ||
-		slot.RefCount == (std::numeric_limits<uint32>::max)())
-	{
-		return false;
-	}
-
-	if (!validator(slot.Instance))
+	if (!validator(slot->Instance))
 		return false;
 
-	++slot.RefCount;
+	++slot->RefCount;
 
 	return true;
 }
@@ -657,22 +660,11 @@ Resource* ResourceManager::GetResource(const Handle& handle)
 
 	shared_lock lock(m_PoolMutex);
 
-	const uint32 index = handle.GetIndex();
-
-	if (index >= m_Resources.size())
+	const auto* slot = FindActiveSlotLocked(handle);
+	if (!slot || slot->RefCount == 0)
 		return nullptr;
 
-	const auto& slot = m_Resources[index];
-
-	if (!slot.IsActive ||
-		slot.Generation != handle.GetGeneration() ||
-		!slot.Instance ||
-		slot.RefCount == 0)
-	{
-		return nullptr;
-	}
-
-	return slot.Instance;
+	return slot->Instance;
 }
 Handle ResourceManager::FindHandleByKey(const wstring& key)
 {
@@ -724,21 +716,11 @@ bool ResourceManager::RenameResourceKey(const Handle& handle, const wstring& new
 	if (m_IsShuttingDown)
 		return false;
 
-	const uint32 index = handle.GetIndex();
-
-	if (index >= m_Resources.size())
+	auto* slot = FindActiveSlotLocked(handle);
+	if (!slot)
 		return false;
 
-	auto& slot = m_Resources[index];
-
-	if (!slot.IsActive ||
-		slot.Generation != handle.GetGeneration() ||
-		!slot.Instance)
-	{
-		return false;
-	}
-
-	if (slot.RegisteredKey == normalizedKey)
+	if (slot->RegisteredKey == normalizedKey)
 		return true;
 
 	if (m_KeyToHandle.contains(normalizedKey))
@@ -752,10 +734,10 @@ bool ResourceManager::RenameResourceKey(const Handle& handle, const wstring& new
 		return false;
 
 	// 기존 인덱스 제거 및 식별자 변경
-	m_KeyToHandle.erase(slot.RegisteredKey);
+	m_KeyToHandle.erase(slot->RegisteredKey);
 
-	slot.RegisteredKey.swap(registeredKey);
-	slot.Instance->ApplyKey(std::move(normalizedKey));
+	slot->RegisteredKey.swap(registeredKey);
+	slot->Instance->ApplyKey(std::move(normalizedKey));
 
 	return true;
 }
@@ -833,25 +815,14 @@ bool ResourceManager::SetCacheEvictable(const Handle& handle, bool evictable)
 	if (m_IsShuttingDown)
 		return false;
 
-	const uint32 index = handle.GetIndex();
-
-	if (index >= m_Resources.size())
+	auto* slot = FindActiveSlotLocked(handle);
+	if (!slot || !slot->HasManagerReference)
 		return false;
 
-	auto& slot = m_Resources[index];
-
-	if (!slot.IsActive ||
-		slot.Generation != handle.GetGeneration() ||
-		!slot.Instance ||
-		!slot.HasManagerReference)
+	if (slot->CacheEvictable != evictable)
 	{
-		return false;
-	}
-
-	if (slot.CacheEvictable != evictable)
-	{
-		slot.CacheEvictable = evictable;
-		slot.IdleSince = std::chrono::steady_clock::now();
+		slot->CacheEvictable = evictable;
+		slot->IdleSince = std::chrono::steady_clock::now();
 	}
 
 	return true;
@@ -894,8 +865,7 @@ uint32 ResourceManager::CollectUnusedResources(
 		{
 			return slot.IsActive &&
 				slot.Instance &&
-				slot.HasManagerReference &&
-				slot.RefCount == 1 &&
+				slot.IsManagerOnly() &&
 				slot.CacheEvictable &&
 				slot.Instance->GetStreamSlot() == 0 &&
 				now - slot.IdleSince >= minIdle;
@@ -1136,54 +1106,38 @@ bool ResourceManager::ReleaseReference(const Handle& handle, bool managerReferen
 		if (m_IsShuttingDown)
 			return false;
 
-		const uint32 index = handle.GetIndex();
-
-		if (index >= m_Resources.size())
+		auto* slot = FindActiveSlotLocked(handle);
+		if (!slot || slot->RefCount == 0)
 			return false;
-
-		auto& slot = m_Resources[index];
-
-		if (!slot.IsActive ||
-			slot.Generation != handle.GetGeneration() ||
-			!slot.Instance ||
-			slot.RefCount == 0)
-		{
-			return false;
-		}
 
 		if (managerReference)
 		{
 			// 매니저의 기본 참조는 한 번만 제거할 수 있다.
-			if (!slot.HasManagerReference)
+			if (!slot->HasManagerReference)
 				return false;
 
-			slot.HasManagerReference = false;
+			slot->HasManagerReference = false;
 		}
-		else
+		else if (slot->GetExternalRefCount() == 0)
 		{
-			// 매니저가 보유한 기본 참조는
-			// 일반적인 핸들 해제로 제거할 수 없다.
-			const uint32 minimumRefCount =
-				slot.HasManagerReference ? 1u : 0u;
-
-			if (slot.RefCount <= minimumRefCount)
-				return false;
+			return false;
 		}
 
-		--slot.RefCount;
+		--slot->RefCount;
 
-		if (slot.HasManagerReference && slot.RefCount == 1)
-			slot.IdleSince = std::chrono::steady_clock::now();
+		if (slot->IsManagerOnly())
+			slot->IdleSince = std::chrono::steady_clock::now();
 
-		if (slot.RefCount == 0)
+		if (slot->RefCount == 0)
 		{
+			const uint32 index = handle.GetIndex();
 			if (IsOwnerThread())
 			{
 				toDelete = FreeSlotInternal(index);
 			}
 			else
 			{
-				m_DeferredDeletes.push_back(slot.Instance);
+				m_DeferredDeletes.push_back(slot->Instance);
 
 				// 객체 삭제는 지연되지만 핸들은 즉시 무효화한다.
 				FreeSlotInternal(index);

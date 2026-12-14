@@ -169,18 +169,21 @@ static bool CheckResourceBundlePaths()
         }
         if (*result != expected)
         {
-            std::fprintf(stderr, "[FAIL] Bundle move %s: expected=%d, actual=%d\n", name, expected, *result);
+            std::fprintf(stderr, "[FAIL] Bundle move %s: expected=%d, actual=%d\n", name,
+                static_cast<int>(expected), static_cast<int>(*result));
             return false;
         }
         return true;
     };
     const auto renamedRoot = allowed / "renamed-tree";
+    // Renaming the document directory at the same depth preserves ../Textures/..name.png.
     if (!survivesMove("unchanged", {}, true) ||
         !survivesMove("bundle rename", { { root, renamedRoot } }, true) ||
         !survivesMove("document rename", { { document, document.parent_path() / "renamed.bammatinst" } }, true) ||
         !survivesMove("target rename", { { target, target.parent_path() / "renamed.png" } }, false) ||
         !survivesMove("document directory rename", { { root / "Materials", root / "OtherMaterials" } }, true) ||
         !survivesMove("document depth change", { { root / "Materials", root / "Nested" / "Materials" } }, false) ||
+        !survivesMove("target directory rename", { { root / "Textures", root / "OtherTextures" } }, false) ||
         !survivesMove("outside allowed root", { { root, temp / "outside-tree" } }, false))
         return false;
     const auto invalidMoveReference = DoesResourceBundleReferenceSurviveMove(
@@ -1191,6 +1194,13 @@ static bool CheckManagerRecreation()
     if (oldMesh.IsValid() || oldMesh.Get() != nullptr)
         return false;
 
+    // 이전 세대로 새 리소스의 키와 수거 정책을 변경할 수 없다.
+    if (ResourceManager::Get().RenameResourceKey(oldRaw, L"Test.Stale") ||
+        ResourceManager::Get().SetCacheEvictable(oldRaw, true))
+    {
+        return false;
+    }
+
     // 이전 Raw Handle을 다시 변환하는 경우도 거부
     ResourceHandle<Mesh> stale(oldRaw);
 
@@ -1392,6 +1402,7 @@ static bool CheckReferenceCounting()
     } scope;
 
     auto& manager = ResourceManager::Get();
+    const auto baseline = manager.GetMetrics();
 
     // 1. 기본 참조를 가진 리소스 등록
     auto mesh = manager.AddResource<Mesh>(
@@ -1408,8 +1419,18 @@ static bool CheckReferenceCounting()
     if (!copied.IsValid())
         return false;
 
+    if (manager.GetMetrics().ReferencedResources != baseline.ReferencedResources + 1)
+        return false;
+
     copied.Reset();
     mesh.Reset();
+
+    const auto idle = manager.GetMetrics();
+    if (idle.ReferencedResources != baseline.ReferencedResources ||
+        idle.ManagerOnlyResources != baseline.ManagerOnlyResources + 1)
+    {
+        return false;
+    }
 
     // 모든 외부 핸들이 제거되어도
     // 매니저 기본 참조가 남아 있어야 한다.
@@ -1433,6 +1454,14 @@ static bool CheckReferenceCounting()
     // 5. 매니저 기본 참조 제거
     if (!manager.ReleaseManagerReference(raw))
         return false;
+
+    const auto external = manager.GetMetrics();
+    if (external.ReferencedResources != baseline.ReferencedResources + 1 ||
+        external.ManagerOnlyResources != baseline.ManagerOnlyResources ||
+        manager.SetCacheEvictable(raw, true))
+    {
+        return false;
+    }
 
     // 외부 핸들이 남아 있으므로 유효해야 한다.
     if (!acquired.IsValid())
@@ -1971,6 +2000,7 @@ static bool CheckResourceCacheCollection()
     } scope;
 
     auto& manager = ResourceManager::Get();
+    const auto baseline = manager.GetMetrics().CacheEvictableResources;
 
     auto pinned = manager.AddResource<Mesh>(
         L"Cache.Pinned", Mesh::CreateEmpty());
@@ -1997,6 +2027,10 @@ static bool CheckResourceCacheCollection()
     pinned.Reset();
     unused.Reset();
 
+    if (manager.GetMetrics().CacheEvictableResources != baseline + 1)
+        return false;
+
+
     // 유휴 시간이 부족하면 제거하지 않는다.
     if (manager.CollectUnusedResources(
         64, std::chrono::hours(1)) != 0)
@@ -2020,6 +2054,10 @@ static bool CheckResourceCacheCollection()
     referenced->SetStreamSlot(1);
     referenced.Reset();
 
+    if (manager.GetMetrics().CacheEvictableResources != baseline + 1)
+        return false;
+
+
     if (manager.CollectUnusedResources(64, std::chrono::milliseconds(0)) != 0)
         return false;
     auto streaming = manager.GetResourceHandle<Mesh>(L"Cache.Referenced");
@@ -2034,7 +2072,8 @@ static bool CheckResourceCacheCollection()
         return false;
     }
 
-    return !manager.IsValid(referencedRaw) &&
+    return manager.GetMetrics().CacheEvictableResources == baseline &&
+        !manager.IsValid(referencedRaw) &&
         manager.IsValid(pinnedRaw);
 }
 

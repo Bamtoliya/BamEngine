@@ -78,6 +78,12 @@ This document tracks implementation details, architectural decisions, and techni
 - [필드 하나의 저장과 복원 추적](../Technical/Core/EngineReflectionIntegration.md#필드-하나의-저장과-복원-추적)에 기본 타입과 엔진 코덱의 확인 위치, 읽기 실패 시 원본 보존 범위를 기록했다.
 - ReflectionArchiveCheck에 JSON·BEVE 정수 왕복과 JSON 고정 배열 길이 오류 시 원본 보존 검사를 추가했다. 기존 목록과 호출부를 정적으로 대조했다. 변경 후 빌드·CTest 및 독립 소비 프로젝트 검증은 미실행이다.
 
+### [2026-12-13] 유지보수성 회복 — 리소스 참조와 캐시 수거
+
+- 조회·참조 획득·반납·키 변경·수거 설정에서 활성 슬롯 확인을 공유한다. 외부 참조 수와 매니저 단독 보유 판정을 진단과 수명 관리에서 함께 사용한다.
+- [리소스 수명 코드 지도](../Technical/Core/ResourceLifetimeCodeMap.md)에 유휴 시간과 스트림 슬롯에 따라 수거 허용 수와 실제 삭제 수가 달라지는 사례를 추가했다.
+- ResourceHandleCheck에 슬롯별 참조 통계, 기본 참조 제거 후 수거 설정 거부, 이전 세대의 키·정책 변경 거부와 수거 전후 통계 검사를 추가했다. 호출부와 조건을 정적으로 대조했다. 변경 후 빌드와 CTest는 미실행이다.
+
 ### [2026-12-13] 유지보수성 회복 — Runtime의 게임플레이 실행 조건
 
 - AI·내비게이션·전투·타임라인에서 반복한 직접 호출 조건을 `SystemManager::IsGameplayUpdateAllowed`로 모았다. 매니저가 없는 독립 실행과 마지막 Update 마스크를 따르는 기존 동작을 유지한다.

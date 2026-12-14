@@ -9,6 +9,19 @@
 3. [ResourceHandle.inl](../../../Engine/Source/Resource/Public/ResourceHandle.inl)의 `ResourceHandle<Mesh>(handle)`은 `TryAddRefResource`에서 세대와 실제 타입 등을 확인한 뒤 참조를 추가한다. 최초 반환 시 2개, 한 번 복사하면 3개다. 이동은 참조를 넘긴다. 두 핸들을 모두 `Reset()`하면 기본 참조 1개가 남고 유휴 시간이 시작된다.
 4. `ReleaseManagerReference`는 소유 스레드에서 기본 참조를 한 번만 제거한다. 외부 참조가 남으면 슬롯도 유지된다. 일반 `ReleaseResource`로는 기본 참조를 제거할 수 없다. `GetResource`는 소유 스레드 밖에서 null을 반환하므로 핸들 유효성만으로 포인터 접근을 판단하지 않는다.
 
+## 수거 허용 수와 실제 삭제 수가 다를 때
+
+[ResourceDiagnostics.cpp](../../../Engine/Source/Resource/Private/ResourceDiagnostics.cpp)의 `GetMetrics`는 슬롯 단위로 센다. 핸들을 복사해도 `ReferencedResources`는 그대로다. [ResourceSlot](../../../Engine/Source/Resource/Public/ResourceManager.h)의 `GetExternalRefCount`는 매니저 기본 참조를 제외하고, `IsManagerOnly`는 기본 참조 하나만 남았는지 판정한다.
+
+| 메시 하나의 상태 | CacheEvictableResources 기여분 | CollectUnusedResources 결과 |
+| --- | --- | --- |
+| 수거 허용, 외부 핸들 보유 | 0 | 유지 |
+| 마지막 외부 핸들 반납, 최소 유휴 시간 미달 | 1 | 유지 |
+| 최소 유휴 시간 충족, 스트림 슬롯 1 | 1 | 유지 |
+| 최소 유휴 시간 충족, 스트림 슬롯 0 | 1 | 수거 한도 안에서 재검사 후 삭제 |
+
+키 변경이나 수거 허용 설정이 거부되면 `FindActiveSlotLocked`에서 인덱스 범위, 활성 상태, 세대, 객체 포인터를 확인한다. 조회·참조 획득·반납도 이 판정을 거친다. 잠금과 소유 스레드 제한은 각 호출부에서 확인한다. 기본 참조를 이미 제거했다면 외부 핸들로 접근할 수 있어도 수거 허용 설정은 거부된다.
+
 ## 삭제 시점을 찾는 법
 
 | 관찰한 상황 | [ResourceManager.cpp](../../../Engine/Source/Resource/Private/ResourceManager.cpp)에서 따라갈 경로 |
@@ -31,13 +44,13 @@
 
 | 확인할 계약 | 검사 함수 |
 | --- | --- |
-| 기본 참조, 복사와 무효 핸들 | `CheckReferenceCounting`, `CheckInvalidHandleCopy` |
+| 기본 참조, 복사 전후의 참조 통계와 무효 핸들 | `CheckReferenceCounting`, `CheckInvalidHandleCopy` |
 | 중복 키, 소유권, 키 변경 | `CheckDuplicateRegistration`, `CheckResourceOwnership`, `CheckResourceKeyRename` |
 | 작업 스레드 해제와 슬롯 재사용 | `CheckWorkerThreadRelease`, `CheckDeferredDeletionSlotReuse` |
 | JSON·BEVE 값 복원 거부 후 해제와 같은 키 재시도 | `CheckResourceArchiveContext` |
 | 업로드 실패 후 재등록 거부, 첫 후보 해제 중 다른 후보 재참조 | `CheckResourceCleanupReentry` |
 | 유휴 시간, 수거 제외, 외부 참조 유지, 스트림 슬롯 1 → 0 | `CheckResourceCacheCollection` |
-| 전체 해제, 종료와 재생성 | `CheckManagerClearResources`, `CheckManagerShutdown`, `CheckManagerRecreation` |
+| 전체 해제, 종료, 재생성 후 이전 세대의 키·수거 정책 변경 거부 | `CheckManagerClearResources`, `CheckManagerShutdown`, `CheckManagerRecreation` |
 
 정적 확인 범위에서 `Engine/Source`, `Editor/Source`, `Client/Source`에는 `SetCacheEvictable`과 `CollectUnusedResources`의 직접 호출이 없다. 검사는 두 API와 스트림 슬롯 값을 직접 제어한다. 실제 스트리밍 작업과 슬롯 번호·세대 한도 소진은 재현하지 않는다.
 
