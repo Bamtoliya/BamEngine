@@ -29,6 +29,8 @@ namespace Engine
 
         void BindRuntime(TimeManager* timeManager, LocalizationManager* localizationManager,
             AudioManager* audioManager, RHI* rhi, RuntimeSettingsHostCallbacks hostCallbacks = {});
+        void BindCallbacks(RuntimeSettingsServiceCallbacks serviceCallbacks,
+            RuntimeSettingsHostCallbacks hostCallbacks = {});
         void UnbindRuntime();
         void SetHostCallbacks(RuntimeSettingsHostCallbacks hostCallbacks);
 
@@ -50,10 +52,7 @@ namespace Engine
 
     private:
         RuntimeSettings m_AppliedSettings{};
-        TimeManager* m_TimeManager = nullptr;
-        LocalizationManager* m_LocalizationManager = nullptr;
-        AudioManager* m_AudioManager = nullptr;
-        RHI* m_RHI = nullptr;
+        RuntimeSettingsServiceCallbacks m_ServiceCallbacks{};
         RuntimeSettingsHostCallbacks m_HostCallbacks{};
         MulticastDelegate<const RuntimeSettings&, ERuntimeSettingField> m_OnSettingsChanged;
     };

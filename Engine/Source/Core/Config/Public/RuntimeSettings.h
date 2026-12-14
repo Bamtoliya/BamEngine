@@ -192,6 +192,15 @@ namespace Engine
         std::function<EResult(std::int32_t qualityPreset, float renderScale)> ApplyQuality;
     };
 
+    // Core 계층이 Audio/Render/Time 구현에 직접 의존하지 않도록 런타임 서비스 적용 경로를 콜백으로 분리한다.
+    struct RuntimeSettingsServiceCallbacks
+    {
+        std::function<EResult(bool requested, bool& outActual)> ApplyVSync;
+        std::function<void(std::int32_t targetFPS)> ApplyTargetFPS;
+        std::function<void(float master, float bgm, float sfx, float ui, float voice)> ApplyAudio;
+        std::function<EResult(const std::string& language)> ApplyLanguage;
+    };
+
     struct RuntimeSettingsApplyResult
     {
         bool Succeeded = false;

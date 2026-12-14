@@ -123,6 +123,7 @@ public:
 			return ComponentVisitResult::NotInitialized;
 		return ReflectionRegistry::Get().ForEachComponent(m_LocalRegistry, entity.GetEntityHandle(), visitor);
 	}
+	// 과도기 호환 래퍼: 신규 코드는 ModelInstance::* 자유 함수를 직접 사용한다.
 	[[nodiscard]] EResult InstantiateModel(const Model& model, const ResourceHandle<MaterialInterface>& material, Entity*& outRoot);
 	[[nodiscard]] EResult InstantiateLinkedModel(const ResourceHandle<Model>& sourceModel, const ResourceHandle<MaterialInterface>& material, Entity*& outRoot);
 	[[nodiscard]] EResult RefreshLinkedModelParts(const Entity& root, bool& changed);

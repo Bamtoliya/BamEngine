@@ -6,6 +6,7 @@
 #include "ShortcutManager.h"
 #include "Application.h"
 #include "Scene.h"
+#include "ModelInstance.h"
 #include "SceneManager.h"
 #include "SceneEditHistory.h"
 #include "SelectionManager.h"
@@ -130,7 +131,7 @@ void ModelEditor::SetupPreview()
 	}
 
 	// 프리뷰 씬에 모델 인스턴스화
-	const Engine::EResult result = m_PreviewWidget.GetScene()->InstantiateModel(*model, matHandle, m_PreviewEntity);
+	const Engine::EResult result = Engine::ModelInstance::Instantiate(*m_PreviewWidget.GetScene(), *model, matHandle, m_PreviewEntity);
 	if (result != Engine::EResult::Success)
 	{
 		EDITOR_LOG_ERROR("Failed to instantiate preview model: {}", ResultToString(result));

@@ -8,6 +8,7 @@
 #include "IconsFontAwesome7.h"
 #include "FileDialogs.h"
 #include "SceneManager.h"
+#include "ModelInstance.h"
 #include "AnimatorComponent.h"
 #include "NameComponent.h"
 #include "HierarchyComponent.h"
@@ -3349,7 +3350,7 @@ bool AnimatorGraphPanel::ReplacePreviewModel(const Engine::ResourceHandle<Engine
 		const Engine::ResourceHandle<Engine::MaterialInterface> material(
 			manager.LoadFile(Editor::AssetFactory::SkinningMaterialUri));
 
-		const auto result = scene->InstantiateModel(*model, material, replacement);
+		const auto result = Engine::ModelInstance::Instantiate(*scene, *model, material, replacement);
 		if (result != Engine::EResult::Success)
 		{
 			EDITOR_LOG_ERROR("Failed to instantiate animator preview model: {}", ResultToString(result));

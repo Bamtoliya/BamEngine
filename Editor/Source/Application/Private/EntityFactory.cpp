@@ -4,6 +4,7 @@
 #include "Application.h"
 #include "Entity.h"
 #include "Model.h"
+#include "ModelInstance.h"
 #include "PostProcessComponent.h"
 #include "Scene.h"
 #include "WorldComponents.h"
@@ -478,7 +479,7 @@ Entity* EntityFactory::InstantiateModelEntity(Scene* scene, const ResourceHandle
 	}
 
 	Entity* root = nullptr;
-	const EResult result = scene->InstantiateLinkedModel(modelHandle, material, root);
+	const EResult result = Engine::ModelInstance::InstantiateLinked(*scene, modelHandle, material, root);
 	if (result != EResult::Success)
 	{
 		EDITOR_LOG_ERROR("Model placement failed: {}", ResultToString(result));

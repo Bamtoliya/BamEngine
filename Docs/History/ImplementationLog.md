@@ -2,6 +2,24 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-15] UR-08/09/10 2차 구조 개편 (`feat/arch-renewal-ur08`, 1차 커밋 `236b6d43` 이후)
+
+- **UR-08 후속 (`Core` 역의존 12 → 1 축소: `RuntimeSettingsManager`·`ReflectionRegistry` 바인딩 분리)**:
+  - `Engine/Source/Core/Config/Public/RuntimeSettings.h`·`RuntimeSettingsManager.h/.cpp`에 `RuntimeSettingsServiceCallbacks` 및 `BindCallbacks`를 도입하고, 구체 서비스(`TimeManager`·`LocalizationManager`·`AudioManager`·`RHI`)를 바인딩하는 `RuntimeSettingsManager::BindRuntime` 구현을 `Engine/Source/Runtime/Private/RuntimeSettingsBindings.cpp`로 이관했다(`RuntimeSettingsManager.cpp`에서 `Engine_Includes.h` 및 `Audio`/`Render`/`Time` include 완전 제거, 기존 ABI·호출부 호환 유지).
+  - `Engine/Source/Core/Reflection/Public/ReflectionRegistry.h`의 `ComponentReflectionEntry`에 `bool Disableable`과 `WriteFunc Write`를 추가하고, `BamEngine.gen.h` 및 9개 상위 모듈 컴포넌트·코덱 등록(`PopulateEngineReflection`, `RegisterComponentOperations`)을 `Engine/Source/Runtime/Private/EngineReflectionBindings.cpp`로 분리했다(`Engine/CMakeLists.txt`의 `SKIP_UNITY_BUILD_INCLUSION ON` 이관 포함).
+  - 정적 감사 결과: `Core` 모듈의 전체(`.cpp` 포함) 외부 의존이 **12개 모듈 → 1개**(`LocalizationManager.cpp -> PakArchive.h`)로, Engine 전체 고유 교차 모듈 간선이 **176 → 165**로 감소했다.
+- **UR-09 후속 (`ResourceManager` 영속화 분리 및 `ModelInstance` 경계 신설)**:
+  - `Engine/Source/Resource/Private/ResourceManagerPersistence.cpp`를 신설해 `TryLoadArchive`·`SaveTo*`·`LoadFrom*`·`SaveAllRegisteredResources` 및 아카이브/Glaze/번들 검증 구현(~295줄)을 `ResourceManager.cpp`에서 분리했다(`ResourceManager.cpp`에서 `<archive/*>`·`<glaze/glaze.hpp>`·`ResourceBundlePath.h` 제거).
+  - `Engine/Source/World/Scene/Public/ModelInstance.h`(`Engine::ModelInstance::Instantiate`/`InstantiateLinked`/`RefreshLinkedParts`/`RestoreLinkedPartMaterial`/`RestoreLinkedPartMesh`/`ReplaceLinkedSkinnedPartMesh`)를 신설하고 Editor 5곳(`EntityFactory.cpp`, `ModelImportModal.cpp`, `ModelEditor.cpp`, `AnimationTimelinePanel.cpp`, `AnimatorGraphPanel.cpp`)을 이관했다(`Scene::InstantiateModel*` 등은 과도기 호환 래퍼 유지).
+- **UR-10 확대 (도메인 모듈 CMake OBJECT 타깃 — `EngineSplineCore`)**:
+  - `Engine/CMake/SplineCore.cmake` 및 `Engine/CMakeLists.txt`에서 순수 스플라인 수학/기하 구현 4개(`SplineCurve.cpp`, `SplineDistanceTable.cpp`, `SplineFrameTable.cpp`, `SplinePlacement.cpp`)를 `EngineSplineCore` OBJECT 타깃(`UNITY_BUILD OFF`, `DISABLE_PRECOMPILE_HEADERS ON`, `Core/Public` + `Spline/Public` + `glm::glm` 전용)으로 분리하고 누락된 표준 헤더를 명시했다.
+- **회귀 검사 및 정적 감사**:
+  - `RuntimeSettingsCheck.cpp`에 `BindCallbacks` 직접 적용·Capabilities 검증을 추가하고, `SceneArchiveCheck.cpp`에 `actor_direct.bamprefab.json` 정리 및 `ModelInstance::InstantiateLinked` 인자 검증을 추가했다.
+  - `Engine/examples/SDKConsumerCheck/CMakeLists.txt`에 `ModelInstance`, `RuntimeSettingsManager` 단독 헤더 검사를 추가했다.
+  - `audit_architecture.py` 정적 확인: 헤더 전용 순환 SCC **0개 유지**(간선 97), 전체 교차 간선 **176 → 165**, `Core` 전체 Fan-Out **12 → 1**, `Engine -> Editor` 역방향 include **0건**.
+  - **검증 현황 (2026-12-15 사용자 보고)**: 새 워크트리(`Temp/arch-renewal`, `x64-ninja-debug`) 전체 빌드 완료 및 모든 CTest 통과 보고(`EngineCoreLeaf`, `EngineSplineCore`, `RuntimeSettingsCheck` 신규 `BindCallbacks` 검사, `SceneArchiveCheck` 신규 `ModelInstance` 검사 포함).
+  - **미검증**: Editor 실환경 수동 UI 확인(모델 프리뷰/배치·프리팹 Apply/Revert·PIE).
+
 ### [2026-12-15] UR-08/09/10 1차 구조 개편 (`feat/arch-renewal-ur08` 워크트리)
 
 - **UR-08 (`EngineContext`·`RuntimeLifecycleHooks` 및 도메인 훅 분리)**:

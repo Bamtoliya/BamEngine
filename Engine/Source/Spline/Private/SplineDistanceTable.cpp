@@ -1,5 +1,8 @@
 ﻿#include "SplineDistanceTable.h"
 #include "SplineCurve.h"
+#include <algorithm>
+#include <cmath>
+#include <iterator>
 
 namespace
 {

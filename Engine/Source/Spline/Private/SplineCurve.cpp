@@ -1,5 +1,8 @@
 ﻿#include "SplineCurve.h"
 #include <glm/gtx/spline.hpp>
+#include <algorithm>
+#include <cmath>
+#include <limits>
 
 namespace
 {

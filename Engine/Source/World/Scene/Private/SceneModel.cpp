@@ -1,4 +1,5 @@
 ﻿#include "Scene.h"
+#include "ModelInstance.h"
 #include "Model.h"
 #include "MaterialInterface.h"
 #include "WorldComponents.h"
@@ -92,6 +93,41 @@ namespace Engine
 			source.isMeshAttachment = true;
 			source.useModelMaterial = true;
 			source.useModelMesh = skeleton.IsValid();
+		}
+	}
+
+	namespace ModelInstance
+	{
+		EResult Instantiate(Scene& scene, const Model& model,
+			const ResourceHandle<MaterialInterface>& material, Entity*& outRoot)
+		{
+			return scene.InstantiateModel(model, material, outRoot);
+		}
+
+		EResult InstantiateLinked(Scene& scene, const ResourceHandle<Model>& sourceModel,
+			const ResourceHandle<MaterialInterface>& material, Entity*& outRoot)
+		{
+			return scene.InstantiateLinkedModel(sourceModel, material, outRoot);
+		}
+
+		EResult RefreshLinkedParts(Scene& scene, const Entity& root, bool& changed)
+		{
+			return scene.RefreshLinkedModelParts(root, changed);
+		}
+
+		EResult RestoreLinkedPartMaterial(Scene& scene, const Entity& part, bool& changed)
+		{
+			return scene.RestoreLinkedModelPartMaterial(part, changed);
+		}
+
+		EResult RestoreLinkedPartMesh(Scene& scene, const Entity& part, bool& changed)
+		{
+			return scene.RestoreLinkedModelPartMesh(part, changed);
+		}
+
+		EResult ReplaceLinkedSkinnedPartMesh(Scene& scene, const Entity& part, const ResourceHandle<Mesh>& replacement)
+		{
+			return scene.ReplaceLinkedSkinnedPartMesh(part, replacement);
 		}
 	}
 

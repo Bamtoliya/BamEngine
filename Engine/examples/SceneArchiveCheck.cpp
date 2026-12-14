@@ -1,6 +1,7 @@
 ﻿#include "Scene.h"
 #include "SceneManager.h"
 #include "PrefabFile.h"
+#include "ModelInstance.h"
 #include "SceneTransitionManager.h"
 #include "WorldComponents.h"
 #include "GraphBindingComponent.h"
@@ -3293,6 +3294,15 @@ namespace
         const auto* directPrefabComp = standaloneScene->GetRegistry().try_get<Engine::PrefabInstanceComponent>(directRoot->GetEntityHandle());
         if (!directPrefabComp || directPrefabComp->prefabAssetPath.empty())
             return Fail("PrefabFile::Instantiate did not attach PrefabInstanceComponent.");
+
+        std::error_code cleanupEc;
+        std::filesystem::remove("actor_direct.bamprefab.json", cleanupEc);
+
+        // Verify ModelInstance::InstantiateLinked rejects invalid handle safely
+        Engine::Entity* invalidModelRoot = nullptr;
+        if (Engine::ModelInstance::InstantiateLinked(*standaloneScene, {}, {}, invalidModelRoot) != Engine::EResult::InvalidArgument ||
+            invalidModelRoot != nullptr)
+            return Fail("ModelInstance::InstantiateLinked must reject an invalid model handle.");
 
         return true;
     }

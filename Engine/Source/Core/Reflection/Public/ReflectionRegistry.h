@@ -23,6 +23,9 @@ using ComponentVisitor = std::function<bool(const reflection::TypeInfo&, const r
 struct ComponentReflectionEntry
 {
     using AddFunc = bool (*)(entt::registry&, entt::entity);
+    using WriteFunc = archive::ArchiveResult (*)(archive::IArchive&, std::string_view,
+        const entt::registry&, entt::entity, const ComponentReflectionEntry&, const reflection::Registry&,
+        const archive_reflection::PropertyCodecs*);
     using ReadFunc = archive::ArchiveResult (*)(const archive::IArchive&, std::string_view,
         entt::registry&, entt::entity, const ComponentReflectionEntry&, const reflection::Registry&,
         const archive_reflection::PropertyCodecs*);
@@ -34,11 +37,13 @@ struct ComponentReflectionEntry
     std::string Category;
     const reflection::TypeInfo* ReflectionType = nullptr;
     bool UserAddable = true;
+    bool Disableable = true;
     bool (*Has)(const entt::registry&, entt::entity) = nullptr;
     AddFunc Add = nullptr;
     reflection::ObjectView (*Edit)(entt::registry&, entt::entity) = nullptr;
     reflection::ObjectView (*View)(const entt::registry&, entt::entity) = nullptr;
     reflection::ObjectView(*Default)() = nullptr;
+    WriteFunc Write = nullptr;
     ReadFunc Read = nullptr;
     bool (*Copy)(const entt::registry&, entt::entity, entt::registry&, entt::entity) = nullptr;
     void (*Remove)(entt::registry&, entt::entity) = nullptr;
@@ -232,6 +237,7 @@ public:
 
 private:
     static bool RegisterGeneratedTypes(reflection::Registry& registry, reflection::RegistrationResult& failure);
+    bool PopulateEngineReflection();
     bool RegisterComponentOperations();
 
     reflection::Registry m_Registry;

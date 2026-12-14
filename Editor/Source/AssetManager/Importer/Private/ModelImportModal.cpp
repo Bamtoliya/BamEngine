@@ -5,6 +5,7 @@
 #include "ResourceManager.h"
 #include "AssetManager.h"
 #include "Scene.h"
+#include "ModelInstance.h"
 #include "TransformComponent.h"
 #include "AnimatorComponent.h"
 #include "IconsFontAwesome7.h"
@@ -512,7 +513,7 @@ namespace Editor
 		}
 
 		const auto& previewModel = *static_cast<Engine::Model*>(model.get());
-		if (scene->InstantiateModel(previewModel, defaultMat, m_PreviewEntity) != EResult::Success ||
+		if (Engine::ModelInstance::Instantiate(*scene, previewModel, defaultMat, m_PreviewEntity) != EResult::Success ||
 			!UpdatePreviewTransform() ||
 			!m_PreviewWidget.SetModelFocusTarget(*m_PreviewEntity, m_PendingFocusCamera))
 		{

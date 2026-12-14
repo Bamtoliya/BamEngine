@@ -422,6 +422,51 @@ int main()
         menuSystem->OnFree();
     }
 
+    // 7. BindCallbacks 직접 바인딩 경로 검증 (Core 계층이 구체 서비스 없이 설정 적용 가능)
+    {
+        bool vsyncApplied = true;
+        std::int32_t appliedFps = 0;
+        float appliedMaster = 1.0f;
+        std::string appliedLang;
+
+        RuntimeSettingsServiceCallbacks serviceCallbacks{};
+        serviceCallbacks.ApplyVSync = [&](bool requested, bool& outActual) -> EResult
+        {
+            vsyncApplied = requested;
+            outActual = requested;
+            return EResult::Success;
+        };
+        serviceCallbacks.ApplyTargetFPS = [&](std::int32_t fps) { appliedFps = fps; };
+        serviceCallbacks.ApplyAudio = [&](float master, float, float, float, float) { appliedMaster = master; };
+        serviceCallbacks.ApplyLanguage = [&](const std::string& lang) -> EResult
+        {
+            appliedLang = lang;
+            return EResult::Success;
+        };
+
+        mgr.BindCallbacks(std::move(serviceCallbacks));
+        const auto cbCaps = mgr.GetCapabilities();
+        if (!cbCaps.CanApplyVSync || !cbCaps.CanApplyTargetFPS || !cbCaps.CanApplyAudio || !cbCaps.CanApplyLanguage ||
+            cbCaps.CanApplyDisplay || cbCaps.CanApplyQuality)
+        {
+            std::cerr << "[RuntimeSettingsCheck] BindCallbacks capabilities mismatch.\n";
+            return 27;
+        }
+
+        RuntimeSettings custom = mgr.GetAppliedSettings();
+        custom.VSync = false;
+        custom.TargetFPS = 144;
+        custom.MasterVolume = 0.6f;
+        custom.Language = "Korean";
+        const auto cbApply = mgr.ApplySettings(custom);
+        if (!cbApply.Succeeded || vsyncApplied || appliedFps != 144 ||
+            std::abs(appliedMaster - 0.6f) > 1e-4f || appliedLang != "Korean")
+        {
+            std::cerr << "[RuntimeSettingsCheck] BindCallbacks failed to apply settings.\n";
+            return 28;
+        }
+    }
+
     mgr.RemoveChangeListener(listenerHandle);
     mgr.UnbindRuntime();
     return 0;

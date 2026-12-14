@@ -1,6 +1,10 @@
 ﻿#include "SplineFrameTable.h"
 #include "SplineCurve.h"
 #include <glm/gtx/quaternion.hpp>
+#include <algorithm>
+#include <cmath>
+#include <limits>
+#include <utility>
 
 namespace
 {

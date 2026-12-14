@@ -20,10 +20,12 @@ file(GLOB_RECURSE ENGINE_INLINE CONFIGURE_DEPENDS "${ENGINE_SOURCE_DIR}/*.inl")
 
 include(ShaderReflection)
 include(CoreLeaf)
+include(SplineCore)
 set(ENGINE_DATA_TABLE_SOURCE "${ENGINE_SOURCE_DIR}/Gameplay/Private/DataTable.cpp")
 set(ENGINE_DEPENDENCY_SOURCE "${ENGINE_SOURCE_DIR}/Resource/Private/ResourceDependencySnapshot.cpp")
 list(REMOVE_ITEM ENGINE_SOURCES
     ${ENGINE_CORE_LEAF_SOURCES}
+    ${ENGINE_SPLINE_CORE_SOURCES}
     "${ENGINE_DEPENDENCY_SOURCE}"
     "${ENGINE_SHADER_REFLECTION_SOURCE}"
     "${ENGINE_DATA_TABLE_SOURCE}"
@@ -44,7 +46,7 @@ target_include_directories(EngineResourceDependencies PRIVATE
 )
 target_link_libraries(EngineResourceDependencies PRIVATE glm::glm)
 
-foreach(object_target IN ITEMS EngineCoreLeaf EngineShaderReflection EngineDataTable EngineResourceDependencies)
+foreach(object_target IN ITEMS EngineCoreLeaf EngineSplineCore EngineShaderReflection EngineDataTable EngineResourceDependencies)
     set_target_properties(${object_target} PROPERTIES
         UNITY_BUILD OFF
         DISABLE_PRECOMPILE_HEADERS ON
@@ -88,6 +90,7 @@ endif()
 add_library(BamEngine ALIAS Engine)
 target_sources(Engine PRIVATE
     $<TARGET_OBJECTS:EngineCoreLeaf>
+    $<TARGET_OBJECTS:EngineSplineCore>
     $<TARGET_OBJECTS:EngineShaderReflection>
     $<TARGET_OBJECTS:EngineDataTable>
     $<TARGET_OBJECTS:EngineResourceDependencies>
@@ -98,7 +101,7 @@ target_sources(Engine PRIVATE
 # ==============================================================================
 # Unity Build 여부는 타깃 생성 시 CMAKE_UNITY_BUILD를 따른다.
 set_source_files_properties(
-    "${ENGINE_SOURCE_DIR}/Core/Reflection/Private/ReflectionRegistry.cpp"
+    "${ENGINE_SOURCE_DIR}/Runtime/Private/EngineReflectionBindings.cpp"
     PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON
 )
 
@@ -129,6 +132,7 @@ set(_engine_glm_definitions
 
 target_compile_definitions(Engine PUBLIC ${_engine_glm_definitions})
 target_compile_definitions(EngineCoreLeaf PRIVATE ${_engine_glm_definitions})
+target_compile_definitions(EngineSplineCore PRIVATE ${_engine_glm_definitions})
 target_compile_definitions(EngineResourceDependencies PRIVATE ${_engine_glm_definitions})
 
 # MSVC 전용 컴파일러 옵션

@@ -1,12 +1,9 @@
-﻿#include "Engine_Includes.h"
-#include "RuntimeSettingsManager.h"
+﻿#include "RuntimeSettingsManager.h"
 
-#include "AudioManager.h"
-#include "LocalizationManager.h"
 #include "Logger.h"
-#include "RHI.h"
 #include "ReflectionRegistry.h"
-#include "TimeManager.h"
+
+BEGIN(Engine)
 
 IMPLEMENT_LAZY_SINGLETON(RuntimeSettingsManager)
 
@@ -22,22 +19,16 @@ void RuntimeSettingsManager::Free()
     m_OnSettingsChanged.Clear();
 }
 
-void RuntimeSettingsManager::BindRuntime(TimeManager* timeManager, LocalizationManager* localizationManager,
-    AudioManager* audioManager, RHI* rhi, RuntimeSettingsHostCallbacks hostCallbacks)
+void RuntimeSettingsManager::BindCallbacks(RuntimeSettingsServiceCallbacks serviceCallbacks,
+    RuntimeSettingsHostCallbacks hostCallbacks)
 {
-    m_TimeManager = timeManager;
-    m_LocalizationManager = localizationManager;
-    m_AudioManager = audioManager;
-    m_RHI = rhi;
+    m_ServiceCallbacks = std::move(serviceCallbacks);
     m_HostCallbacks = std::move(hostCallbacks);
 }
 
 void RuntimeSettingsManager::UnbindRuntime()
 {
-    m_TimeManager = nullptr;
-    m_LocalizationManager = nullptr;
-    m_AudioManager = nullptr;
-    m_RHI = nullptr;
+    m_ServiceCallbacks = {};
     m_HostCallbacks = {};
 }
 
@@ -50,10 +41,10 @@ RuntimeSettingsCapabilities RuntimeSettingsManager::GetCapabilities() const noex
 {
     RuntimeSettingsCapabilities caps;
     caps.CanApplyDisplay = static_cast<bool>(m_HostCallbacks.ApplyDisplay);
-    caps.CanApplyVSync = (m_RHI != nullptr);
-    caps.CanApplyTargetFPS = (m_TimeManager != nullptr);
-    caps.CanApplyAudio = (m_AudioManager != nullptr);
-    caps.CanApplyLanguage = (m_LocalizationManager != nullptr);
+    caps.CanApplyVSync = static_cast<bool>(m_ServiceCallbacks.ApplyVSync);
+    caps.CanApplyTargetFPS = static_cast<bool>(m_ServiceCallbacks.ApplyTargetFPS);
+    caps.CanApplyAudio = static_cast<bool>(m_ServiceCallbacks.ApplyAudio);
+    caps.CanApplyLanguage = static_cast<bool>(m_ServiceCallbacks.ApplyLanguage);
     caps.CanApplyQuality = static_cast<bool>(m_HostCallbacks.ApplyQuality);
     return caps;
 }
@@ -121,15 +112,14 @@ RuntimeSettingsApplyResult RuntimeSettingsManager::ApplySettings(const RuntimeSe
     // VSync
     if (HasFlag(targetFields, ERuntimeSettingField::VSync))
     {
-        if (m_RHI)
+        if (m_ServiceCallbacks.ApplyVSync)
         {
-            EResult vsyncRes = EResult::Success;
-            if (m_RHI->IsVSyncEnabled() != candidate.VSync)
-                vsyncRes = m_RHI->SupportsVSync(candidate.VSync) ? m_RHI->SetVSync(candidate.VSync) : EResult::NotImplemented;
+            bool actualVSync = candidate.VSync;
+            const EResult vsyncRes = m_ServiceCallbacks.ApplyVSync(candidate.VSync, actualVSync);
 
-            if (vsyncRes == EResult::Success && m_RHI->IsVSyncEnabled() == candidate.VSync)
+            if (vsyncRes == EResult::Success && actualVSync == candidate.VSync)
             {
-                nextApplied.VSync = m_RHI->IsVSyncEnabled();
+                nextApplied.VSync = actualVSync;
                 result.AppliedFields |= ERuntimeSettingField::VSync;
                 if (m_AppliedSettings.VSync != nextApplied.VSync)
                     actualChanged |= ERuntimeSettingField::VSync;
@@ -155,9 +145,9 @@ RuntimeSettingsApplyResult RuntimeSettingsManager::ApplySettings(const RuntimeSe
     // TargetFPS
     if (HasFlag(targetFields, ERuntimeSettingField::TargetFPS))
     {
-        if (m_TimeManager)
+        if (m_ServiceCallbacks.ApplyTargetFPS)
         {
-            m_TimeManager->SetTargetFPS(static_cast<uint32>(candidate.TargetFPS));
+            m_ServiceCallbacks.ApplyTargetFPS(candidate.TargetFPS);
             nextApplied.TargetFPS = candidate.TargetFPS;
             result.AppliedFields |= ERuntimeSettingField::TargetFPS;
         }
@@ -206,13 +196,11 @@ RuntimeSettingsApplyResult RuntimeSettingsManager::ApplySettings(const RuntimeSe
     // Audio
     if (HasFlag(targetFields, ERuntimeSettingField::Audio))
     {
-        if (m_AudioManager)
+        if (m_ServiceCallbacks.ApplyAudio)
         {
-            m_AudioManager->SetMasterVolume(candidate.MasterVolume);
-            m_AudioManager->SetBGMVolume(candidate.BGMVolume);
-            m_AudioManager->SetSFXVolume(candidate.SFXVolume);
-            m_AudioManager->SetUIVolume(candidate.UIVolume);
-            m_AudioManager->SetVoiceVolume(candidate.VoiceVolume);
+            m_ServiceCallbacks.ApplyAudio(
+                candidate.MasterVolume, candidate.BGMVolume, candidate.SFXVolume,
+                candidate.UIVolume, candidate.VoiceVolume);
             result.AppliedFields |= ERuntimeSettingField::Audio;
         }
         else
@@ -231,11 +219,9 @@ RuntimeSettingsApplyResult RuntimeSettingsManager::ApplySettings(const RuntimeSe
     // Language
     if (HasFlag(targetFields, ERuntimeSettingField::Language))
     {
-        const auto lang = candidate.Language == "Korean"
-            ? ELocalizationLanguage::Korean : ELocalizationLanguage::English;
-        if (m_LocalizationManager)
+        if (m_ServiceCallbacks.ApplyLanguage)
         {
-            if (m_LocalizationManager->SetCurrentLanguage(lang) == EResult::Success)
+            if (m_ServiceCallbacks.ApplyLanguage(candidate.Language) == EResult::Success)
             {
                 nextApplied.Language = candidate.Language;
                 result.AppliedFields |= ERuntimeSettingField::Language;
@@ -333,3 +319,5 @@ void RuntimeSettingsManager::RemoveChangeListener(DelegateHandle handle)
 {
     m_OnSettingsChanged.Remove(handle);
 }
+
+END

@@ -1,5 +1,8 @@
 ﻿#include "SplinePlacement.h"
 #include "SplineFrameTable.h"
+#include <algorithm>
+#include <cmath>
+#include <utility>
 
 namespace Engine
 {

@@ -13,6 +13,7 @@
 #include "InputManager.h"
 #include "ImGuiManager.h"
 #include "Scene.h"
+#include "ModelInstance.h"
 #include "Functions.h"
 #include "AnimationEvaluator.h"
 #include "SelectionManager.h"
@@ -560,7 +561,7 @@ void AnimationTimelinePanel::SetupPreviewModel()
 	Engine::ResourceHandle<Engine::MaterialInterface> matHandle{};
 	if (!model->GetMaterials().empty()) matHandle = model->GetMaterials()[0];
 
-	if (scene->InstantiateModel(*model, matHandle, m_PreviewModelEntity) == Engine::EResult::Success)
+	if (Engine::ModelInstance::Instantiate(*scene, *model, matHandle, m_PreviewModelEntity) == Engine::EResult::Success)
 	{
 		m_PreviewWidget.SetModelFocusTarget(*m_PreviewModelEntity);
 	}
