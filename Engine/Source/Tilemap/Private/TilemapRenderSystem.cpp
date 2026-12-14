@@ -1,7 +1,7 @@
 ﻿#include "TilemapRenderSystem.h"
 #include "ComponentEnable.h"
 #include "WorldComponents.h"
-#include "RenderComponents.h"
+#include "TilemapComponent.h"
 #include "Sprite.h"
 #include "Mesh.h"
 #include "MaterialInterface.h"

@@ -2,6 +2,22 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-15] UR-08/09/10 4차 구조 개편 (`feat/arch-renewal-ur08`, 3차 커밋 `9348d3f1` 이후)
+
+- **UR-08 4차 (`Runtime` 역참조 5건 제거 — `Runtime` 전체 SCC 탈출 및 Fan-In 0 달성)**:
+  - 모든 도메인 리소스 로더를 조립 등록하는 `Engine/Source/Resource/Private/ResourceLoaders.cpp`를 최상위 조립 계층인 `Engine/Source/Runtime/Private/ResourceLoaders.cpp`로 이동해 `Resource -> Runtime` 역의존과 불필요한 도메인 리소스 역의존을 제거했다.
+  - 우산 헤더 `RenderComponents.h`를 포함하던 7개 구현 파일(`SpriteRenderSystem.cpp`, `TilemapRenderSystem.cpp`, `CompositeVFXSystem.cpp`, `ParticleSystem.cpp`, `MeshRenderSystem.cpp`, `PickingManager.cpp`, `RaytracingSceneManager.cpp`)을 실제 사용하는 개별 컴포넌트 헤더 직접 include로 교체했다.
+  - 정적 감사 결과: **`Runtime` 모듈 Fan-In 5 → 0 달성(전체 순환 SCC 탈출)**, 전체(`.cpp` 포함) 순환 SCC **23 → 19개 모듈**(`Core`, `Input`, `Time`, `Runtime`, `Simulation` 5개 모듈 비순환), 전체 고유 교차 모듈 간선 **176 → 157 (-19)**.
+- **UR-09 4차 (`AnimatorGraphPanel` 책임 분리, -662줄)**:
+  - `Editor/Source/ImGui/AnimatorGraphPanel/Private/AnimatorGraphBlend2D.cpp`를 신설해 `DrawBlend2DPreview`, `DrawBlend2DFreeformEditor`, `DrawBlend2DSamplesSection`(~476줄)을 분리했다.
+  - `Editor/Source/ImGui/AnimatorGraphPanel/Private/AnimatorGraphPreview.cpp`를 신설해 `RequestNew`, `RequestOpen`, `ExecuteNew`, `ReleaseResourceDocument`, `InitializePreview`, `ReplacePreviewModel`, `SyncPreviewStateMachine`, `UpdatePreview`, `DrawPreviewSection`, `CaptureState`, `RestoreState`(~185줄)를 분리했다(`AnimatorGraphPanel.cpp` 3466줄 → 2804줄).
+- **UR-10 4차 (`EngineInputCore` CMake OBJECT 타깃 분리)**:
+  - `Engine/CMake/InputCore.cmake` 및 `Engine/CMakeLists.txt`에서 키 매핑·단축키 평가 구현(`InputMap.cpp`, `KeyChord.cpp`, 표준 헤더 명시)을 `EngineInputCore` OBJECT 타깃(`UNITY_BUILD OFF`, `DISABLE_PRECOMPILE_HEADERS ON`, `Core` + `Input/Public` + `SDL3` + `fmt` + `glm` 전용)으로 분리했다(총 8개 독립 OBJECT 타깃).
+- **정적 감사 및 검증 현황**:
+  - `audit_architecture.py` 정적 확인: 헤더 전용 순환 SCC **0개 유지**(간선 97), 전체 순환 SCC **19개 모듈**(`Core`·`Input`·`Time`·`Runtime` 탈출), 전체 교차 간선 **157**, `Engine -> Editor` 역방향 include **0건**.
+  - **검증 현황 (2026-12-15 사용자 보고)**: 새 워크트리(`Temp/arch-renewal`, `x64-ninja-debug`) 전체 빌드 완료 및 모든 CTest 통과 보고(`EngineInputCore` 포함).
+  - **미검증**: 4차 기준 Release 빌드·`SDKConsumerCheck` 및 Editor 실환경 수동 UI 확인(AnimatorGraphPanel 2D 블렌드 트리·3D 프리뷰).
+
 ### [2026-12-15] UR-08/09/10 3차 구조 개편 (`feat/arch-renewal-ur08`, 2차 커밋 `9e3d71e9` 이후)
 
 - **UR-08 3차 (`Core` 전체 Fan-Out 0 달성 — `LocalizationManager`의 `PakArchive` 역의존 제거)**:

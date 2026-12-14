@@ -11,7 +11,7 @@
 #include "ParticleEffect.h"
 #include "ParticleSystem.h"
 #include "WorldComponents.h"
-#include "RenderComponents.h"
+#include "ParticleEffectComponent.h"
 #include "ResourceManager.h"
 #include "Renderer.h"
 #include "RenderPass.h"

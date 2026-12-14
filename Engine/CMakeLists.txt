@@ -23,6 +23,7 @@ include(CoreLeaf)
 include(SplineCore)
 include(TimeModule)
 include(AICore)
+include(InputCore)
 set(ENGINE_DATA_TABLE_SOURCE "${ENGINE_SOURCE_DIR}/Gameplay/Private/DataTable.cpp")
 set(ENGINE_DEPENDENCY_SOURCE "${ENGINE_SOURCE_DIR}/Resource/Private/ResourceDependencySnapshot.cpp")
 list(REMOVE_ITEM ENGINE_SOURCES
@@ -30,6 +31,7 @@ list(REMOVE_ITEM ENGINE_SOURCES
     ${ENGINE_SPLINE_CORE_SOURCES}
     ${ENGINE_TIME_SOURCES}
     ${ENGINE_AI_CORE_SOURCES}
+    ${ENGINE_INPUT_CORE_SOURCES}
     "${ENGINE_DEPENDENCY_SOURCE}"
     "${ENGINE_SHADER_REFLECTION_SOURCE}"
     "${ENGINE_DATA_TABLE_SOURCE}"
@@ -50,7 +52,7 @@ target_include_directories(EngineResourceDependencies PRIVATE
 )
 target_link_libraries(EngineResourceDependencies PRIVATE glm::glm)
 
-foreach(object_target IN ITEMS EngineCoreLeaf EngineSplineCore EngineTime EngineAICore EngineShaderReflection EngineDataTable EngineResourceDependencies)
+foreach(object_target IN ITEMS EngineCoreLeaf EngineSplineCore EngineTime EngineAICore EngineInputCore EngineShaderReflection EngineDataTable EngineResourceDependencies)
     set_target_properties(${object_target} PROPERTIES
         UNITY_BUILD OFF
         DISABLE_PRECOMPILE_HEADERS ON
@@ -97,6 +99,7 @@ target_sources(Engine PRIVATE
     $<TARGET_OBJECTS:EngineSplineCore>
     $<TARGET_OBJECTS:EngineTime>
     $<TARGET_OBJECTS:EngineAICore>
+    $<TARGET_OBJECTS:EngineInputCore>
     $<TARGET_OBJECTS:EngineShaderReflection>
     $<TARGET_OBJECTS:EngineDataTable>
     $<TARGET_OBJECTS:EngineResourceDependencies>
@@ -141,6 +144,7 @@ target_compile_definitions(EngineCoreLeaf PRIVATE ${_engine_glm_definitions})
 target_compile_definitions(EngineSplineCore PRIVATE ${_engine_glm_definitions})
 target_compile_definitions(EngineTime PRIVATE ${_engine_glm_definitions})
 target_compile_definitions(EngineAICore PRIVATE ${_engine_glm_definitions})
+target_compile_definitions(EngineInputCore PRIVATE ${_engine_glm_definitions})
 target_compile_definitions(EngineResourceDependencies PRIVATE ${_engine_glm_definitions})
 
 # MSVC 전용 컴파일러 옵션

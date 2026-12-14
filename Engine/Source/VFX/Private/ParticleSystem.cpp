@@ -7,7 +7,6 @@
 #include "ParticleEffect.h"
 #include "CompositeEffect.h"
 #include "WorldComponents.h"
-#include "RenderComponents.h"
 #include "ResourceManager.h"
 #include "Renderer.h"
 #include "RHI.h"

@@ -1,7 +1,7 @@
 ﻿#include "SpriteRenderSystem.h"
 #include "ComponentEnable.h"
 #include "WorldComponents.h"
-#include "RenderComponents.h"
+#include "SpriteRendererComponent.h"
 #include "ResourceHandle.h"
 #include "ResourceManager.h" 
 #include "Sprite.h"

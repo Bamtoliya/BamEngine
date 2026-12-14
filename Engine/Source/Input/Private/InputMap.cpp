@@ -1,8 +1,9 @@
-﻿#pragma once
-
-#include "InputMap.h"
+﻿#include "InputMap.h"
 #include <SDL3/SDL_gamepad.h>
 #include <SDL3/SDL_mouse.h>
+#include <algorithm>
+#include <cctype>
+#include <unordered_map>
 
 BEGIN(Engine)
 

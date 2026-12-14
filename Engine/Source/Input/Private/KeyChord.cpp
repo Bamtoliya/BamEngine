@@ -1,5 +1,8 @@
 ﻿#include "KeyChord.h"
 #include "InputManager.h"
+#include <algorithm>
+#include <array>
+#include <cctype>
 
 bool Engine::KeyChord::Evaluate(Engine::InputManager& input) const
 {
