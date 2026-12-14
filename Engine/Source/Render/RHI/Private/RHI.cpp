@@ -4,6 +4,8 @@
 #include "RHITexture.h"
 #include "RHIBuffer.h"
 #include "RHIPipeline.h"
+#include <cassert>
+#include <limits>
 
 void RHI::Free()
 {
@@ -28,9 +30,11 @@ void RHI::Free()
 	{ 
 		Safe_Release(buffer);
 	}
-	for (auto& buffer : m_DynamicInstanceBuffers)
+	for (auto& pages : m_DynamicInstancePages)
 	{
-		Safe_Release(buffer);
+		for (auto& buffer : pages)
+			Safe_Release(buffer);
+		pages.clear();
 	}
 
 	for (auto& renderTarget : m_CurrentRenderTargets) { Safe_Release(renderTarget); }
@@ -165,27 +169,48 @@ EResult RHI::BindInstanceBuffer(RHIBuffer* buffer, uint32 offset)
 EResult RHI::CopyToDynamicRingBuffer(const void* data, uint32 size, RHIBuffer*& outBuffer, uint32& outOffset)
 {
 	if (!data || size == 0) return EResult::InvalidArgument;
-	const uint32 alignedSize = (size + (m_ConstantBufferAlignment - 1)) & ~(m_ConstantBufferAlignment - 1);
-	if (m_DynamicInstanceBufferCursor + alignedSize > DYNAMIC_INSTANCE_BUFFER_SIZE)
+	const uint64 alignmentMask = m_ConstantBufferAlignment - 1u;
+	const uint64 alignedSize = (static_cast<uint64>(size) + alignmentMask) & ~alignmentMask;
+	if (alignedSize > (std::numeric_limits<uint32>::max)())
+		return EResult::InvalidArgument;
+
+	auto& pages = m_DynamicInstancePages[m_CurrentBackBufferIndex];
+	auto pageIndex = m_DynamicInstancePageIndex;
+	uint32 cursor = m_DynamicInstanceBufferCursor;
+	while (pageIndex < pages.size() && alignedSize > pages[pageIndex]->GetSize() - cursor)
 	{
-		ENGINE_LOG_ERROR("Dynamic instance buffer overflow. Needed: {}, Remaining: {}",
-			alignedSize, DYNAMIC_INSTANCE_BUFFER_SIZE - m_DynamicInstanceBufferCursor);
-		return EResult::OutOfMemory;
+		++pageIndex;
+		cursor = 0;
 	}
-	RHIBuffer* ringBuffer = m_DynamicInstanceBuffers[m_CurrentBackBufferIndex];
-	void* mappedPtr = ringBuffer ? ringBuffer->GetMappedPointer() : nullptr;
+	if (pageIndex == pages.size())
+	{
+		const uint32 capacity = (std::max)(DYNAMIC_INSTANCE_PAGE_SIZE, static_cast<uint32>(alignedSize));
+		pages.push_back(nullptr);
+		pages.back() = CreateBuffer(nullptr, capacity, 80, ERHIBufferType::Upload);
+		if (!pages.back())
+		{
+			pages.pop_back();
+			ENGINE_LOG_ERROR("Dynamic instance upload page allocation failed. Capacity: {}", capacity);
+			return EResult::OutOfMemory;
+		}
+	}
+	RHIBuffer* ringBuffer = pages[pageIndex];
+	void* mappedPtr = ringBuffer->GetMappedPointer();
 	if (!mappedPtr) return EResult::Fail;
 
-	memcpy(static_cast<uint8*>(mappedPtr) + m_DynamicInstanceBufferCursor, data, size);
+	assert(cursor <= ringBuffer->GetSize() && alignedSize <= ringBuffer->GetSize() - cursor);
+	memcpy(static_cast<uint8*>(mappedPtr) + cursor, data, size);
 	outBuffer = ringBuffer;
-	outOffset = m_DynamicInstanceBufferCursor;
-	m_DynamicInstanceBufferCursor += alignedSize;
+	outOffset = cursor;
+	m_DynamicInstancePageIndex = pageIndex;
+	m_DynamicInstanceBufferCursor = cursor + static_cast<uint32>(alignedSize);
 	return EResult::Success;
 }
 
 EResult RHI::BindInstanceBuffer(const void* data, uint32 instanceCount, uint32 stride)
 {
-	if (!data || instanceCount == 0 || stride == 0) return EResult::InvalidArgument;
+	if (!data || instanceCount == 0 || stride == 0 || instanceCount > (std::numeric_limits<uint32>::max)() / stride)
+		return EResult::InvalidArgument;
 	RHIBuffer* ringBuffer = nullptr;
 	uint32 offset = 0;
 	if (const EResult result = CopyToDynamicRingBuffer(data, instanceCount * stride, ringBuffer, offset); IsFailure(result))
@@ -284,9 +309,12 @@ EResult RHI::InitializeInstanceBuffers()
 {
 	for (uint32 i = 0; i < m_SwapChainBufferCount; ++i)
 	{
-		m_DynamicInstanceBuffers[i] = CreateBuffer(nullptr, DYNAMIC_INSTANCE_BUFFER_SIZE, 80, ERHIBufferType::Upload);
-		if (!m_DynamicInstanceBuffers[i])
+		auto& pages = m_DynamicInstancePages[i];
+		pages.reserve(1);
+		auto* page = CreateBuffer(nullptr, DYNAMIC_INSTANCE_PAGE_SIZE, 80, ERHIBufferType::Upload);
+		if (!page)
 			return EResult::Fail;
+		pages.push_back(page);
 	}
 	return EResult::Success;
 }

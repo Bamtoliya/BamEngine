@@ -568,6 +568,7 @@ EResult DirectX12RHI::BeginFrame()
 
 	// 다이내믹 CBV 링 버퍼 커서 초기화 (화이트보드 되감기)
 	m_DynamicBufferCursor = 0;
+    m_DynamicInstancePageIndex = 0;
     m_DynamicInstanceBufferCursor = 0;
     ResetDynamicVertexBindings();
 	// 캐시 장부에서 동적 데이터(임시 구조체)만 초기화 (객체 바인딩은 유지)
@@ -1823,7 +1824,7 @@ EResult DirectX12RHI::BindInstanceBuffer(RHIBuffer* buffer, uint32 offset)
 }
 EResult DirectX12RHI::BindDynamicVertexBuffer(uint32 slot, const void* data, uint32 vertexCount, uint32 stride)
 {
-    if (slot >= MAX_BUFFER_SLOTS || !data || vertexCount == 0 || stride == 0)
+    if (slot >= MAX_BUFFER_SLOTS || !data || vertexCount == 0 || stride == 0 || vertexCount > UINT32_MAX / stride)
         return EResult::InvalidArgument;
 
     RHIBuffer* ringBuffer = nullptr;
