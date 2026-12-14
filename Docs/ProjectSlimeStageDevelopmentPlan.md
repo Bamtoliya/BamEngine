@@ -8,6 +8,14 @@
 
 `Main.bamscene.json`의 Start는 `SlimeFirstStage.bamscene.json`을 연다. 플레이그라운드는 개별 조작을 튜닝하는 씬으로 보존한다. 첫 씬은 기존 큐브 메시와 Playground 머티리얼로 시작 점프, 벽타기, 천장 이동, 체크포인트, 스윙, 새총 도착 지점을 배치한 블록아웃이다. 마지막 도착 트리거는 도착 이펙트와 함께 클리어 상태를 켜고(P0-3), `SlimeStageFlow`가 결과 패널 프리팹(`SlimeResultPanel`, 버튼 `SlimeResultRestart`·`SlimeResultTitle`)을 띄운다. 버튼은 지금 이름 비교로 처리하며, 인스펙터 이벤트 바인딩 구조가 생기면 대체한다.
 
+## 2026-12-12 촉수 기능 검증
+
+사용자가 ProjectSlime의 촉수 기능을 직접 검증했다. Notion [통합 개발 계획](https://app.notion.com/p/43190b2f7c8f81e2ab21ef7b49168c87)의 M1 이동 항목 중 DEV-006의 촉수 기능에 해당한다.
+
+현재 게임 모듈은 표면 조준과 발사·회수, 길이 조절, 슬라임과 동적 물체의 상호 당기기, 장력 발사와 두 촉수 연결을 지원한다. 조작법과 개별 확인 절차는 게임 프로젝트의 `ProjectSlime/Docs/Movement.md`에 기록했다.
+
+검증 환경과 세부 항목별 결과는 보고되지 않았다. 점착·새총의 에너지 및 상태 전환, 첫 코스 전체와 독립 Client의 회귀 검증은 별도로 관리한다.
+
 ## 우선순위
 
 | 순서 | 작업 | 완료 기준 |
