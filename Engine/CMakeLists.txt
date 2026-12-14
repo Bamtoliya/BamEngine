@@ -24,6 +24,10 @@ include(SplineCore)
 include(TimeModule)
 include(AICore)
 include(InputCore)
+include(AudioCore)
+if(NOT EMSCRIPTEN)
+    include(NetworkCore)
+endif()
 set(ENGINE_DATA_TABLE_SOURCE "${ENGINE_SOURCE_DIR}/Gameplay/Private/DataTable.cpp")
 set(ENGINE_DEPENDENCY_SOURCE "${ENGINE_SOURCE_DIR}/Resource/Private/ResourceDependencySnapshot.cpp")
 list(REMOVE_ITEM ENGINE_SOURCES
@@ -32,10 +36,14 @@ list(REMOVE_ITEM ENGINE_SOURCES
     ${ENGINE_TIME_SOURCES}
     ${ENGINE_AI_CORE_SOURCES}
     ${ENGINE_INPUT_CORE_SOURCES}
+    ${ENGINE_AUDIO_CORE_SOURCES}
     "${ENGINE_DEPENDENCY_SOURCE}"
     "${ENGINE_SHADER_REFLECTION_SOURCE}"
     "${ENGINE_DATA_TABLE_SOURCE}"
 )
+if(NOT EMSCRIPTEN)
+    list(REMOVE_ITEM ENGINE_SOURCES ${ENGINE_NETWORK_CORE_SOURCES})
+endif()
 
 # CSV parsing and editing use the standard library and the Engine export macro only.
 add_library(EngineDataTable OBJECT "${ENGINE_DATA_TABLE_SOURCE}")
@@ -52,7 +60,22 @@ target_include_directories(EngineResourceDependencies PRIVATE
 )
 target_link_libraries(EngineResourceDependencies PRIVATE glm::glm)
 
-foreach(object_target IN ITEMS EngineCoreLeaf EngineSplineCore EngineTime EngineAICore EngineInputCore EngineShaderReflection EngineDataTable EngineResourceDependencies)
+set(_engine_object_targets
+    EngineCoreLeaf
+    EngineSplineCore
+    EngineTime
+    EngineAICore
+    EngineInputCore
+    EngineAudioCore
+    EngineShaderReflection
+    EngineDataTable
+    EngineResourceDependencies
+)
+if(NOT EMSCRIPTEN)
+    list(APPEND _engine_object_targets EngineNetworkCore)
+endif()
+
+foreach(object_target IN LISTS _engine_object_targets)
     set_target_properties(${object_target} PROPERTIES
         UNITY_BUILD OFF
         DISABLE_PRECOMPILE_HEADERS ON
@@ -100,10 +123,14 @@ target_sources(Engine PRIVATE
     $<TARGET_OBJECTS:EngineTime>
     $<TARGET_OBJECTS:EngineAICore>
     $<TARGET_OBJECTS:EngineInputCore>
+    $<TARGET_OBJECTS:EngineAudioCore>
     $<TARGET_OBJECTS:EngineShaderReflection>
     $<TARGET_OBJECTS:EngineDataTable>
     $<TARGET_OBJECTS:EngineResourceDependencies>
 )
+if(NOT EMSCRIPTEN)
+    target_sources(Engine PRIVATE $<TARGET_OBJECTS:EngineNetworkCore>)
+endif()
 
 # ==============================================================================
 # 4. Target Properties & Compile Options (타겟 속성 및 컴파일 플래그)
@@ -145,7 +172,11 @@ target_compile_definitions(EngineSplineCore PRIVATE ${_engine_glm_definitions})
 target_compile_definitions(EngineTime PRIVATE ${_engine_glm_definitions})
 target_compile_definitions(EngineAICore PRIVATE ${_engine_glm_definitions})
 target_compile_definitions(EngineInputCore PRIVATE ${_engine_glm_definitions})
+target_compile_definitions(EngineAudioCore PRIVATE ${_engine_glm_definitions})
 target_compile_definitions(EngineResourceDependencies PRIVATE ${_engine_glm_definitions})
+if(NOT EMSCRIPTEN)
+    target_compile_definitions(EngineNetworkCore PRIVATE ${_engine_glm_definitions})
+endif()
 
 # MSVC 전용 컴파일러 옵션
 if(MSVC)

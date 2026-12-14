@@ -2,6 +2,24 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-15] UR-08/09/10 5차 구조 개편 (`feat/arch-renewal-ur08`, `main` 병합 `af7b9538` 이후)
+
+- **UR-08 5차 (`Resource` 전체 순환 SCC 탈출 및 `Network → Gameplay` 간선 제거)**:
+  - GPU 업로드·스트리밍·시작 매니페스트 로더 구현 4개(`ResourceUpload.cpp`, `ResourcePreloader.cpp`, `ResourceStreamer.cpp`, `StartupResourceLoader.cpp`)를 `Engine/Source/Resource/Private/`에서 `Engine/Source/Render/Streaming/Private/`로 이동했다(공개 헤더 경로는 SDK/호출부 호환 유지를 위해 `Resource/Public/` 그대로 유지).
+  - `NetworkSystem::RegisterBuiltinComponentReplicators()`(`HealthComponent` 델타 복제 등록)를 `Engine/Source/Network/Private/NetworkSystem.cpp`에서 `Engine/Source/Runtime/Private/NetworkGameplayBindings.cpp`로 분리(`#if !defined(__EMSCRIPTEN__)`)해 `NetworkSystem.cpp`의 `HealthComponent.h` include를 제거했다.
+  - 정적 감사 결과: **`Resource` 모듈 전체 순환 SCC 탈출(외부 의존 `Core` 단독)**, 전체(`.cpp` 포함) 순환 SCC **19 → 18개 모듈**(`Core`, `Resource`, `Input`, `Time`, `Runtime`, `Simulation` 6개 모듈 비순환), 전체 고유 교차 모듈 간선 **157 → 155**(최초 176 대비 -21).
+- **UR-09 5차 (`Application` 및 `AnimatorGraphPanel` 대형 파일 추가 분할)**:
+  - `Editor/Source/Application/Private/ApplicationSceneLifecycle.cpp`를 신설해 씬 문서 채택·핫리로드 씬 스냅샷(`ModuleReloadSnapshot`, `PrepareSceneForModuleReload`, `ReleaseSceneForModuleUnload`, `RestoreSceneAfterModuleReload`, `RebindSceneDocumentAfterPlay`)과 생성자/소멸자(153줄)를 분리했다(`Application.cpp` 1324줄 → 1171줄).
+  - `Editor/Source/ImGui/AnimatorGraphPanel/Private/AnimatorGraphParametersAndLayers.cpp`를 신설해 `DrawParametersTab`, `RenameParameter`, `DrawLayersTab`, `DrawPreviewParameters`(492줄)를 분리했다(`AnimatorGraphPanel.cpp` 2804줄 → 2312줄).
+- **UR-10 5차 (`EngineNetworkCore`·`EngineAudioCore` CMake OBJECT 타깃 분리)**:
+  - `Engine/CMake/NetworkCore.cmake`를 신설해 비-ECS 순수 네트워크 계층 8개(`NetworkAddress.cpp`, `SocketTransport.cpp`, `PacketStream.cpp`, `PacketDispatcher.cpp`, `NetworkConnection.cpp`, `NetworkDriver.cpp`, `NetworkRpc.cpp`, `NetworkPrediction.cpp`)를 `if(NOT EMSCRIPTEN)` 조건의 `EngineNetworkCore` OBJECT 타깃(`UNITY_BUILD OFF`, `DISABLE_PRECOMPILE_HEADERS ON`, `Core/Public` + `Network/Public/*` + `glm::glm` 전용)으로 분리했다.
+  - `Engine/CMake/AudioCore.cmake`를 신설해 FMOD 비의존 순수 오디오 믹서(`AudioMixer.cpp`)를 `EngineAudioCore` OBJECT 타깃(`Core/Public` + `Core/Reflection/Public` + `Audio/Public` + `Reflection::Runtime` + `Archive::Json` + `glm::glm`)으로 분리했다(총 **10개** 독립 OBJECT 타깃, Emscripten 9개).
+  - `Engine/examples/SDKConsumerCheck/CMakeLists.txt`에 `AudioMixer`, `NetworkAddress`, `SocketTransport`, `PacketStream`, `PacketDispatcher`, `NetworkConnection`, `NetworkDriver`, `NetworkRpc`, `NetworkInterpolation`, `NetworkPrediction` 단독 헤더 컴파일 검사 10종을 추가했다.
+- **정적 감사 및 검증 현황**:
+  - `audit_architecture.py` 정적 확인: Engine 파일 761개, Editor 파일 405개, 헤더 전용 순환 SCC **0개 유지**(간선 97), 전체 순환 SCC **18개 모듈**(`Resource` 탈출), 전체 교차 간선 **155**, `Engine -> Editor` 역방향 include **0건**.
+  - **검증 현황 (2026-12-15 사용자 보고)**: 워크트리(`Temp/arch-renewal`, `x64-ninja-debug`) 전체 빌드 완료, 모든 CTest 통과 및 `SDKConsumerCheck`(신규 `AudioMixer`·`Network` 10개 헤더 단독 컴파일 포함) 통과 보고.
+  - **미검증**: Release 빌드 및 Editor 실환경 수동 UI 확인(AnimatorGraphPanel 파라미터/레이어 탭·모듈 핫리로드 씬 복원).
+
 ### [2026-12-15] UR-08/09/10 4차 구조 개편 (`feat/arch-renewal-ur08`, 3차 커밋 `9348d3f1` 이후)
 
 - **UR-08 4차 (`Runtime` 역참조 5건 제거 — `Runtime` 전체 SCC 탈출 및 Fan-In 0 달성)**:

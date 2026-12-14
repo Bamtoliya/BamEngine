@@ -70,7 +70,10 @@ foreach(header IN ITEMS Entity EntityPool SceneManager PrefabFile ModelInstance 
         RectTransformComponent UILayoutGroupComponent SpringArmComponent ThirdPersonControllerComponent
         AIBehaviorTreeAsset AIStateMachineAsset AIDecisionSystem NavigationSystem
         SpringArmSystem LZ4Compressor ModuleManager GraphAITask GraphSystem
-        InputMap KeyChord InputManager ModelSubfolderHelper StartupResourceLoader CompositeVFXSystem
+        InputMap KeyChord InputManager AudioMixer
+        NetworkAddress SocketTransport PacketStream PacketDispatcher NetworkConnection NetworkDriver
+        NetworkRpc NetworkInterpolation NetworkPrediction
+        ModelSubfolderHelper StartupResourceLoader CompositeVFXSystem
         ShaderCompiler PostProcessPipeline ScenePostProcessSettings SDLGPUTypes SDLGPURHI
         DirectX12Types DirectX12RHI DirectX12DescriptorAllocator DirectX12Texture)
     set(source "${CMAKE_CURRENT_BINARY_DIR}/${header}HeaderCheck.cpp")
