@@ -70,7 +70,7 @@ namespace Engine
 
         // 회전 각도 (도 단위)
         PROPERTY(EDITABLE, DISPLAY_NAME("PROP_CAMERA_PITCH"), CATEGORY("CATEGORY_SPRING_ARM_ROTATION"))
-            f32 Pitch = -15.0f;
+            f32 Pitch = 30.0f;
 
         PROPERTY(EDITABLE, DISPLAY_NAME("PROP_YAW"), CATEGORY("CATEGORY_SPRING_ARM_ROTATION"))
             f32 Yaw = 0.0f;
