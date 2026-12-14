@@ -162,8 +162,10 @@ int main()
 			"Surface graph must flip its shading normal on back faces.");
 		Expect(gbufferSource.find("IsDistanceFadeDiscarded(fade, input.Position.xy)") != std::string::npos,
 			"Surface graph must apply distance fade before writing the G-Buffer.");
-		Expect(gbufferSource.find("BlendGrassCardRoot(input.GrassRoot, input.CardHeight, diffuse.rgb, N)") != std::string::npos,
+		Expect(gbufferSource.find("BlendGrassCardRoot(input.GrassRoot, input.CardHeight, diffuse.rgb, N, ao)") != std::string::npos,
 			"Surface graph must apply the grass root blend after evaluating material inputs.");
+		Expect(gbufferSource.find("defaultMeshFlags |= FLAG_FOLIAGE_TRANSMISSION") != std::string::npos,
+			"Surface graph must mark grass cards for foliage transmission.");
 		Expect(gbufferSource.find("ConstantBuffer<MaterialConstants> gMaterial : register(b0, space3);") != std::string::npos,
 			"Missing gMaterial ConstantBuffer declaration.");
 		Expect(gbufferSource.find("gMaterial.baseColor") != std::string::npos, "Default baseColor Fast-Path was incorrect.");

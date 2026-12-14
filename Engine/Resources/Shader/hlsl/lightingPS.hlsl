@@ -837,6 +837,19 @@ bool GetLightIncidence(Light light, float3 worldPosition, out float3 lightDirect
 	return attenuation > 0.0f;
 }
 
+// 얇은 잎의 역광 투과: 카드 뒤에서 들어온 빛(N·L < 0)이 잎 색으로 비쳐 나온다. 빛을 마주 볼수록 강하다.
+// 세기 0.6과 시선 집중 지수 4는 화면 확인 전 시작값이다.
+float3 CalcFoliageTransmission(Light light, float3 worldPosition, float3 normal, float3 viewDirection, float3 albedo)
+{
+	float3 lightDirection;
+	float attenuation;
+	if (!HasLightFlag(light.PackedFlags, LIGHT_FLAG_AFFECT_DIFFUSE) || !GetLightIncidence(light, worldPosition, lightDirection, attenuation))
+		return float3(0.0f, 0.0f, 0.0f);
+	const float back = saturate(-dot(normal, lightDirection));
+	const float facing = lerp(0.3f, 1.0f, pow(saturate(dot(-viewDirection, lightDirection)), 4.0f));
+	return (albedo / PI) * back * facing * 0.6f * light.Color * light.Intensity * attenuation;
+}
+
 // ClearCoat: 기본 층 위에 IOR 1.5(F0 0.04) 투명 코트의 GGX 반사를 더하고, 코트가 반사한 만큼 기본 층을 줄인다(Filament 방식).
 float3 CalcClearCoatLight(Light light, float3 worldPosition, float3 normal, float3 viewDirection, float3 albedo, float roughness, float metallic, float3 f0, float3 specularScale, float coat, float coatRoughness)
 {
@@ -1154,9 +1167,11 @@ PS_OUTPUT main(PS_INPUT input)
             }
         }
 
+        float cloudShadow = 1.0f;
         [branch]
         if (receiveShadow && lightIndex == gLightingData.CloudShadowLight && light.Intensity > 0.0f)
-            shadowFactor *= CalcCloudShadowFactor(worldPosition, -light.Direction);
+            cloudShadow = CalcCloudShadowFactor(worldPosition, -light.Direction);
+        shadowFactor *= cloudShadow;
 
         if (shadingModel == SHADING_MODEL_TOON)
         {
@@ -1188,6 +1203,15 @@ PS_OUTPUT main(PS_INPUT input)
         {
             directLighting += CalcLight(light, worldPosition, normal, viewDirection, albedo, roughness, metallic, f0, specularScale,
                 anisotropy, anisotropyTangent) * shadowFactor;
+            [branch]
+            if ((packedData & FLAG_FOLIAGE_TRANSMISSION) != 0u && lightType == LIGHT_TYPE_DIRECTIONAL)
+            {
+                // 뒤에서 비친 면은 자기 카드가 섀도맵에서 가리므로, 빛 쪽 면(-법선)으로 다시 읽어 다른 물체의 그림자만 남긴다.
+                float backShadow = 1.0f;
+                if (receiveShadow && lightIndex == gLightingData.CascadeShadowLight)
+                    backShadow = lerp(1.0f - light.ShadowStrength, 1.0f, CalcShadowFactor(light, worldPosition, -normal, input.Position.xy));
+                directLighting += CalcFoliageTransmission(light, worldPosition, normal, viewDirection, albedo) * backShadow * cloudShadow;
+            }
         }
     }
 

@@ -47,16 +47,25 @@ float3 GrassCardFacingNormal(float3 normal, float4 grassRoot, bool isFrontFace)
 	return 2.0f * dot(normal, grassRoot.xyz) * grassRoot.xyz - normal;
 }
 
-void BlendGrassCardRoot(float4 grassRoot, float height, inout float3 albedo, inout float3 normal)
+void BlendGrassCardRoot(float4 grassRoot, float height, inout float3 albedo, inout float3 normal, inout float ao)
 {
-	[branch] if (grassRoot.w <= 0.0f || height >= 0.35f)
+	[branch] if (grassRoot.w <= 0.0f)
+		return;
+
+	// 빽빽한 잔디 아래쪽은 이웃 잎에 가려 환경광을 덜 받는다. 뿌리 0.35에서 높이 0.6까지 1로 올린다.
+	ao *= lerp(0.35f, 1.0f, smoothstep(0.0f, 0.6f, height));
+	[branch] if (height >= 0.35f)
 		return;
 
 	const uint rgb = (uint)grassRoot.w - 1u;
 	const float3 rootAlbedo = float3(rgb & 255u, (rgb >> 8u) & 255u, (rgb >> 16u) & 255u) / 255.0f;
 	const float weight = 1.0f - smoothstep(0.0f, 0.35f, height);
-	albedo = lerp(albedo, rootAlbedo, weight);
-	const float3 blendedNormal = lerp(normal, grassRoot.xyz, weight);
+	// 지형 색으로 갈아 끼우지 않고, 카드의 상대 명암을 곱해 줄기 디테일을 남긴다.
+	const float3 luma = float3(0.2126f, 0.7152f, 0.0722f);
+	const float detail = clamp(dot(albedo, luma) / max(dot(rootAlbedo, luma), 1e-4f), 0.5f, 1.5f);
+	albedo = lerp(albedo, rootAlbedo * detail, weight);
+	// 법선을 반만 세운다. 다 세우면 뿌리가 지면처럼 해와 하늘빛을 정면으로 받아 가장 밝아진다.
+	const float3 blendedNormal = lerp(normal, grassRoot.xyz, 0.5f * weight);
 	normal = dot(blendedNormal, blendedNormal) > 1e-6f ? normalize(blendedNormal) : grassRoot.xyz;
 }
 

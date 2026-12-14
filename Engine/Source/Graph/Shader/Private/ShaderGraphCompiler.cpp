@@ -2252,8 +2252,9 @@ float ao = clamp()" + ao + R"(, 0.0f, 1.0f);
 float3 emission = )" + emissive + R"(;
 
 uint defaultMeshFlags = FLAG_RECEIVE_SHADOWS | FLAG_APPLY_SSAO | (input.NoDecals > 0.5f ? 0u : FLAG_RECEIVE_DECALS);
+if (input.GrassRoot.w > 0.0f) defaultMeshFlags |= FLAG_FOLIAGE_TRANSMISSION;
 
-BlendGrassCardRoot(input.GrassRoot, input.CardHeight, diffuse.rgb, N);
+BlendGrassCardRoot(input.GrassRoot, input.CardHeight, diffuse.rgb, N, ao);
 const uint shadingModel = )" + std::string(aovPreview ? "SHADING_MODEL_UNLIT" : "GetMaterialShadingModel(gMaterial.materialFlags)") + R"(;
 if (shadingModel != SHADING_MODEL_UNLIT)
 {
