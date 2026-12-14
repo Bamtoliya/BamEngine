@@ -1462,8 +1462,10 @@ void ContentBrowserPanel::DrawDirectoryGrid()
 
 void ContentBrowserPanel::DrawExternalFolderNoticeBar()
 {
+	const float verticalPadding = 4.0f;
+	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(ImGui::GetStyle().WindowPadding.x, verticalPadding));
 	ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.22f, 0.24f, 0.30f, 0.6f));
-	const float barHeight = ImGui::GetFrameHeight() + 6.0f;
+	const float barHeight = ImGui::GetFrameHeight() + verticalPadding * 2.0f;
 	if (ImGui::BeginChild("##ExternalNoticeBar", ImVec2(0.0f, barHeight), ImGuiChildFlags_Borders,
 		ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse))
 	{
@@ -1481,6 +1483,7 @@ void ContentBrowserPanel::DrawExternalFolderNoticeBar()
 	}
 	ImGui::EndChild();
 	ImGui::PopStyleColor();
+	ImGui::PopStyleVar();
 }
 
 void ContentBrowserPanel::GridViewContextMenu(const filesystem::path& path)
