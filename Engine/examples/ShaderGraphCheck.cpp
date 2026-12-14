@@ -164,6 +164,8 @@ int main()
 			"Surface graph must apply distance fade before writing the G-Buffer.");
 		Expect(gbufferSource.find("BlendGrassCardRoot(input.GrassRoot, input.CardHeight, diffuse.rgb, N, ao)") != std::string::npos,
 			"Surface graph must apply the grass root blend after evaluating material inputs.");
+		Expect(gbufferSource.find("ApplyGrassClumpVariation(input.GrassRoot, input.GrassVariation, diffuse.rgb)") != std::string::npos,
+			"Surface graph must vary grass albedo per clump.");
 		Expect(gbufferSource.find("defaultMeshFlags |= FLAG_FOLIAGE_TRANSMISSION") != std::string::npos,
 			"Surface graph must mark grass cards for foliage transmission.");
 		Expect(gbufferSource.find("ConstantBuffer<MaterialConstants> gMaterial : register(b0, space3);") != std::string::npos,
@@ -246,6 +248,8 @@ int main()
 			"Surface graph must forward the per-instance distance fade.");
 		Expect(vsSource.find("output.CardHeight = GrassHeight(input.Position.y, instance.CustomData, input.TexCoord.y);") != std::string::npos,
 			"Surface graph must use the authored card height (or the model grass height) independently of custom UV outputs.");
+		Expect(vsSource.find("output.GrassVariation = GrassClumpVariation(") != std::string::npos,
+			"Surface graph must forward the per-clump variation.");
 		Expect(vsSource.find("GetFoliageWorldMatrix(instance)") != std::string::npos &&
 			vsSource.find("GetFoliageLocalNormal(input.Position, input.Normal, instance)") != std::string::npos,
 			"Surface graph vertex shaders must use the shared foliage billboard and canopy transformations.");

@@ -21,6 +21,7 @@ struct PS_INPUT
 	nointerpolation float DistanceFade : TEXCOORD8;
 	nointerpolation float4 GrassRoot : TEXCOORD9;
 	float CardHeight : TEXCOORD10; // 뿌리 0, 끝 1(카드는 UV.y, 모델 잔디는 정규화한 로컬 Y)
+	nointerpolation float GrassVariation : TEXCOORD11; // 덤불(인스턴스)별 0~1 해시
 };
 
 struct PS_OUTPUT
@@ -269,6 +270,7 @@ PS_OUTPUT main(PS_INPUT input, bool isFrontFace : SV_IsFrontFace)
 	uint defaultMeshFlags = FLAG_RECEIVE_SHADOWS | FLAG_APPLY_SSAO | (input.NoDecals > 0.5f ? 0u : FLAG_RECEIVE_DECALS);
 	if (input.GrassRoot.w > 0.0f) defaultMeshFlags |= FLAG_FOLIAGE_TRANSMISSION;
 
+	ApplyGrassClumpVariation(input.GrassRoot, input.GrassVariation, diffuse.rgb);
 	BlendGrassCardRoot(input.GrassRoot, input.CardHeight, diffuse.rgb, worldNormal, ao);
 	const uint shadingModel = GetMaterialShadingModel(gMaterial.materialFlags);
 	if (shadingModel != SHADING_MODEL_UNLIT)

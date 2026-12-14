@@ -2,6 +2,11 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-14] 식생 A3: 덤불별 색 변화
+
+- 잔디(카드·잔디 셰이딩 모델)의 VS가 인스턴스 원점 해시를 `GrassVariation : TEXCOORD11`로 넘기고, PS의 `ApplyGrassClumpVariation`이 잎 전체 알베도의 밝기를 0.85~1.12배로 흔들며 상위 35% 덤불을 최대 35%까지 뿌리 지면색(ColorBake) 쪽으로 기울인다. 뿌리 색 해석·명암 보존 계산은 `DecodeGrassRootAlbedo`·`GrassRootToneAlbedo`로 분리해 뿌리 블렌드와 공유한다. Shader Graph 생성 코드에도 같은 처리를 넣고 `ShaderGraphCheck`에 검사 2개를 더했다.
+- 검증: 사용자 빌드 통과, 덤불 색 변화 확인. CTest는 보고 전. 한계: 해시가 부품 원점 기준이라 여러 부품 덤불은 부품마다 값이 다르다. 상수는 시작값이다.
+
 ### [2026-12-14] 식생 A2: 모델 잔디 셰이딩
 
 - 식생 레이어·`FoliageTypeSettings`에 `UseGrassShading`(모델 레이어 전용)을 추가했다. 켜면 모델 식생도 잔디 경로(뿌리 지면색, 뿌리 AO, 역광 투과, 뒷면 법선 보정, 잔디 바람)를 탄다. 나무 바람·구형 수관 법선이 켜지면 무시한다(`IsFoliageModelGrass`).

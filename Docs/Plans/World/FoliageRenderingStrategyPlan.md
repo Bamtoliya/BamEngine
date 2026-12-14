@@ -47,6 +47,11 @@
 - 식생 인스턴스의 `CustomData`는 엔진 데이터이므로 `GetInstanceMaterialCustomData`가 `PickingData.w != 0`이면 0을 돌려준다(이전에는 나무만 막았다. 카드의 값은 원래 0이라 동작이 같다).
 - 한계: 높이는 부품 단위로 정규화한다. 여러 부품으로 된 덤불은 부품마다 기준이 따로다. 구조체 멤버가 늘어 Slime 모듈 DLL을 다시 빌드해야 한다.
 
+### 3.6 덤불별 색 변화 (A3, 2026-12-14 작성·사용자 빌드 전)
+- 잔디(`GrassRoot.w > 0`: 카드와 잔디 셰이딩 모델)의 VS가 인스턴스 원점을 해시해 `GrassVariation : TEXCOORD11`(nointerpolation, 0~1)로 넘긴다(`GrassClumpVariation`). CPU·인스턴스 데이터는 바꾸지 않는다. 스킨드 VS는 0을 쓴다.
+- PS의 `ApplyGrassClumpVariation`이 뿌리 블렌드 전에 잎 전체 알베도에 적용한다: 상위 35% 덤불을 최대 35%까지 뿌리 지면색(ColorBake)의 명암 보존 색으로 기울이고(마른 덤불), 밝기를 0.85~1.12배로 흔든다. 상수는 화면 확인 전 시작값이다. 호출부: `gbufferPS.hlsl`, Shader Graph 생성 코드(`ShaderGraphCheck`가 검사).
+- 한계: 해시는 부품 원점 기준이라 여러 부품 덤불은 부품마다 값이 다르고, 거리 솎기로 커지는 부품은 원점이 움직여 값이 바뀔 수 있다(단일 부품·카드는 해당 없음).
+
 ## 4. 에셋 `grass_medium_01_4k` 분석 (Poly Haven 계열 클럼프 모델)
 
 - 메쉬 변형 17개(tiny·small·mid·large·tall). 높이 5~32cm, 정점 30~7044개. 임포터가 LOD1·LOD2를 자동 생성했다. 텍스처 한 장(4K, BC7)에 잎을 펼친 UV 아틀라스가 들어 있고 알파는 디퓨즈에 합쳐져 있다(평균 알파 0.14). 노멀은 GL·DX 둘 다, 러프니스·AO·ARM·마른 잎 디퓨즈가 있다. 베이스 머티리얼은 `GrassMasked`, AlphaCutoff 0.1.

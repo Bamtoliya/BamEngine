@@ -1877,6 +1877,7 @@ nointerpolation float4 CustomData : TEXCOORD7;
 nointerpolation float DistanceFade : TEXCOORD8;
 nointerpolation float4 GrassRoot : TEXCOORD9;
 float CardHeight : TEXCOORD10;
+nointerpolation float GrassVariation : TEXCOORD11;
 };
 
 #include "instanceData.hlsli"
@@ -1922,6 +1923,7 @@ output.CustomData = GetInstanceMaterialCustomData(g_Instances[instanceId]);
 output.DistanceFade = g_Instances[instanceId].PickingData.z;
 output.GrassRoot = BuildGrassCardRoot(cross(axisZ, axisX) * determinantSign, g_Instances[instanceId].PickingData.w);
 output.CardHeight = GrassHeight(input.Position.y, instance.CustomData, input.TexCoord.y);
+output.GrassVariation = GrassClumpVariation(float3(world[0][3], world[1][3], world[2][3]));
 
 return output;
 }
@@ -2220,6 +2222,7 @@ nointerpolation float4 CustomData : TEXCOORD7;
 nointerpolation float DistanceFade : TEXCOORD8;
 nointerpolation float4 GrassRoot : TEXCOORD9;
 float CardHeight : TEXCOORD10;
+nointerpolation float GrassVariation : TEXCOORD11;
 };
 
 struct PS_OUTPUT
@@ -2254,6 +2257,7 @@ float3 emission = )" + emissive + R"(;
 uint defaultMeshFlags = FLAG_RECEIVE_SHADOWS | FLAG_APPLY_SSAO | (input.NoDecals > 0.5f ? 0u : FLAG_RECEIVE_DECALS);
 if (input.GrassRoot.w > 0.0f) defaultMeshFlags |= FLAG_FOLIAGE_TRANSMISSION;
 
+ApplyGrassClumpVariation(input.GrassRoot, input.GrassVariation, diffuse.rgb);
 BlendGrassCardRoot(input.GrassRoot, input.CardHeight, diffuse.rgb, N, ao);
 const uint shadingModel = )" + std::string(aovPreview ? "SHADING_MODEL_UNLIT" : "GetMaterialShadingModel(gMaterial.materialFlags)") + R"(;
 if (shadingModel != SHADING_MODEL_UNLIT)
