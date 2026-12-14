@@ -49,8 +49,15 @@
 
 ### 3.6 덤불별 색 변화 (A3, 2026-12-14 작성·사용자 빌드 전)
 - 잔디(`GrassRoot.w > 0`: 카드와 잔디 셰이딩 모델)의 VS가 인스턴스 원점을 해시해 `GrassVariation : TEXCOORD11`(nointerpolation, 0~1)로 넘긴다(`GrassClumpVariation`). CPU·인스턴스 데이터는 바꾸지 않는다. 스킨드 VS는 0을 쓴다.
-- PS의 `ApplyGrassClumpVariation`이 뿌리 블렌드 전에 잎 전체 알베도에 적용한다: 상위 35% 덤불을 최대 35%까지 뿌리 지면색(ColorBake)의 명암 보존 색으로 기울이고(마른 덤불), 밝기를 0.85~1.12배로 흔든다. 상수는 화면 확인 전 시작값이다. 호출부: `gbufferPS.hlsl`, Shader Graph 생성 코드(`ShaderGraphCheck`가 검사).
+- PS의 `ApplyGrassClumpVariation`이 뿌리 블렌드 전에 잎 전체 알베도에 적용한다: 해시 상위 35% 덤불을 최대 `ClumpDryness`만큼 뿌리 지면색(ColorBake)의 명암 보존 색으로 기울이고(마른 덤불), 밝기를 `1 ± ClumpBrightnessVariation`배로 흔든다. 호출부: `gbufferPS.hlsl`, Shader Graph 생성 코드(`ShaderGraphCheck`가 검사).
+- 설정(2026-12-14 추가): 식생 레이어·`FoliageTypeSettings`의 `ClumpDryness`(0~1, 기본 0.35)와 `ClumpBrightnessVariation`(0~0.5, 기본 0.13). `GetGrassClumpVariation`이 범위·유한성을 맞춘 값을 인스턴스 `CustomData.zw`로 넘긴다(카드는 `TerrainSystem`이 인스턴스에, 모델 잔디는 `shape.zw`에). VS의 `BuildGrassClumpVariation`이 (해시, 마른 정도, 밝기 폭)을 `GrassVariation`(float3)으로 PS에 넘긴다. 렌더 전용이라 `ComputeFoliageModelStateHash`만 바뀐다.
 - 한계: 해시는 부품 원점 기준이라 여러 부품 덤불은 부품마다 값이 다르고, 거리 솎기로 커지는 부품은 원점이 움직여 값이 바뀔 수 있다(단일 부품·카드는 해당 없음).
+
+### 3.7 근거리 모델·중거리 카드 교체 (A4 A안, 2026-12-14 사용자 빌드·디더 교체 확인)
+- 카드 레이어(`CardPreset != None`, 모델 없음)와 `FoliageTypeSettings`에 `StartDistance`(m, 기본 0)를 추가했다. `TerrainSystem`이 카드 소스에 `minDistance = StartDistance`, `billboardFadeInEnd = StartDistance + FadeDistance`(둘 다 최종 페이드 시작 `range.y` 이하로 자름)를 넣는다. 카드는 그 구간에서 기존 빌보드 페이드인 경로(CPU `SelectFoliageLods`, GPU `foliageCullCS`)로 디더링하며 나타난다. 0이면 동작이 같다.
+- `IsFoliageFadeConfigurationValid`의 페이드인 조건에서 `mode[0] == -4`(빌보드) 제한을 없앴다. 단일 LOD 소스만 허용하는 조건은 유지한다.
+- 교체 설정: 모델 레이어의 `CullDistance = 카드 StartDistance + FadeDistance`, 두 레이어의 `FadeDistance`를 같게 둔다. 그러면 모델의 페이드아웃과 카드의 페이드인이 같은 구간에서 서로 보완하는 디더 임계값을 쓴다. 두 레이어는 따로 배치되므로 같은 위치를 교체하는 것이 아니라 밀도가 이어지는 것이다.
+- 한계: 카드 그림자도 `StartDistance` 안쪽에서는 그리지 않는다(근거리는 모델 그림자가 맡는다). 거리 기준은 인스턴스 중심이다.
 
 ## 4. 에셋 `grass_medium_01_4k` 분석 (Poly Haven 계열 클럼프 모델)
 

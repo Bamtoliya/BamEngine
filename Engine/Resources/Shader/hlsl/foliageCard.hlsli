@@ -76,15 +76,21 @@ float GrassClumpVariation(float3 origin)
 	return (h >> 8u) * (1.0f / 16777216.0f);
 }
 
-// 덤불마다 밝기를 흔들고 일부를 뿌리의 지면색(ColorBake) 쪽으로 기울여 카펫처럼 균일한 인상을 줄인다. 상수는 화면 확인 전 시작값이다.
-void ApplyGrassClumpVariation(float4 grassRoot, float variation, inout float3 albedo)
+// VS가 PS로 넘기는 덤불 변화: x 덤불 해시, y 마른 정도, z 밝기 폭(레이어 설정, 인스턴스 CustomData.zw).
+float3 BuildGrassClumpVariation(float4x4 world, float4 customData)
+{
+	return float3(GrassClumpVariation(float3(world[0][3], world[1][3], world[2][3])), customData.zw);
+}
+
+// 덤불마다 밝기를 흔들고 해시 상위 35% 덤불을 뿌리의 지면색(ColorBake) 쪽으로 기울여 카펫처럼 균일한 인상을 줄인다.
+void ApplyGrassClumpVariation(float4 grassRoot, float3 variation, inout float3 albedo)
 {
 	[branch] if (grassRoot.w <= 0.0f)
 		return;
 
-	const float dry = 0.35f * smoothstep(0.65f, 1.0f, variation);
+	const float dry = variation.y * smoothstep(0.65f, 1.0f, variation.x);
 	albedo = lerp(albedo, GrassRootToneAlbedo(albedo, DecodeGrassRootAlbedo(grassRoot.w)), dry);
-	albedo *= lerp(0.85f, 1.12f, frac(variation * 7.31f));
+	albedo *= 1.0f + variation.z * (2.0f * frac(variation.x * 7.31f) - 1.0f);
 }
 
 void BlendGrassCardRoot(float4 grassRoot, float height, inout float3 albedo, inout float3 normal, inout float ao)

@@ -730,6 +730,7 @@ bool TerrainSystem::RebuildFoliageDrawSources(TerrainComponent& terrain, const m
 		f32 radius = 0.0f;
 		bool grass = false;
 		bool treeWind = false;
+		vec2 clumpVariation{ 0.0f }; // 잔디 CustomData.zw: 마른 정도, 밝기 폭
 	};
 	std::vector<std::vector<VariantDraw>> layerDraws(terrain.FoliageLayers.size());
 	for (std::size_t i = 0; i < terrain.FoliageLayers.size(); ++i)
@@ -758,6 +759,7 @@ bool TerrainSystem::RebuildFoliageDrawSources(TerrainComponent& terrain, const m
 			draw.grass = layer.ModelHandle.GetRawHandle().IsValid() ? IsFoliageModelGrass(layer)
 				: layer.CardPreset != ETerrainFoliageCardPreset::None;
 			draw.treeWind = layer.EnableTreeWind;
+			draw.clumpVariation = GetGrassClumpVariation(layer);
 		}
 		if (layer.ModelHandle.GetRawHandle().IsValid())
 		{
@@ -881,6 +883,14 @@ bool TerrainSystem::RebuildFoliageDrawSources(TerrainComponent& terrain, const m
 		const f32 maxDistance = std::isfinite(layer.CullDistance) ? (std::max)(0.0f, layer.CullDistance) : 0.0f;
 		const f32 width = deferred && std::isfinite(layer.FadeDistance) ? std::clamp(layer.FadeDistance, 0.0f, maxDistance) : 0.0f;
 		source->range = vec2(maxDistance, maxDistance - width);
+		// 카드는 StartDistance부터 FadeDistance 폭으로 디더링하며 나타나, 가까운 모델 풀과 겹쳐 교체된다.
+		f32 start = grass && std::isfinite(layer.StartDistance) ? (std::max)(0.0f, layer.StartDistance) : 0.0f;
+		if (maxDistance > 0.0f) start = (std::min)(start, source->range.y);
+		if (start > 0.0f)
+		{
+			source->minDistance = start;
+			source->billboardFadeInEnd = maxDistance > 0.0f ? (std::min)(start + width, source->range.y) : start + width;
+		}
 
 		const f32 limit = maxDistance > 0.0f ? source->range.y : (std::numeric_limits<f32>::max)();
 		const bool useTreeLods = !grass && deferred && material->GetDomain() == EMaterialDomain::Surface;
@@ -1002,7 +1012,7 @@ bool TerrainSystem::RebuildFoliageDrawSources(TerrainComponent& terrain, const m
 		auto& matrix = entry.instance.worldMatrix;
 		matrix = world * BuildFoliageLocalMatrix(inst);
 		entry.instance.pickingData = vec4(static_cast<f32>(index), 1.0f, 0.0f, grassRootColor);
-		entry.instance.customData = vec4(0.0f);
+		entry.instance.customData = grass ? vec4(0.0f, 0.0f, draw.clumpVariation) : vec4(0.0f);
 		const vec3 center(matrix[3]);
 		const f32 radius = draw.radius;
 		const f32 scale = std::sqrt(glm::dot(vec3(matrix[0]), vec3(matrix[0])) +

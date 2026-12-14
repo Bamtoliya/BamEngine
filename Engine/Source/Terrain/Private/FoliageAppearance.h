@@ -2,6 +2,9 @@
 
 #include "TerrainComponent.h"
 
+#include <algorithm>
+#include <cmath>
+
 BEGIN(Engine)
 
 // Borrow only for the current submission. Keep the layer's placement rules and serialized handles untouched.
@@ -19,6 +22,9 @@ struct FoliageAppearance
 	const decltype(FoliageTypeSettings::LodCrossFadeDistance)& LodCrossFadeDistance;
 	const decltype(FoliageTypeSettings::UseSphericalCanopyNormals)& UseSphericalCanopyNormals;
 	const decltype(FoliageTypeSettings::UseGrassShading)& UseGrassShading;
+	const decltype(FoliageTypeSettings::ClumpDryness)& ClumpDryness;
+	const decltype(FoliageTypeSettings::ClumpBrightnessVariation)& ClumpBrightnessVariation;
+	const decltype(FoliageTypeSettings::StartDistance)& StartDistance;
 	const decltype(FoliageTypeSettings::MaterialHandle)& MaterialHandle;
 	const decltype(FoliageTypeSettings::CullDistance)& CullDistance;
 	const decltype(FoliageTypeSettings::FadeDistance)& FadeDistance;
@@ -40,6 +46,9 @@ struct FoliageAppearance
 		  LodCrossFadeDistance(settings.LodCrossFadeDistance),
 		  UseSphericalCanopyNormals(settings.UseSphericalCanopyNormals),
 		  UseGrassShading(settings.UseGrassShading),
+		  ClumpDryness(settings.ClumpDryness),
+		  ClumpBrightnessVariation(settings.ClumpBrightnessVariation),
+		  StartDistance(settings.StartDistance),
 		  MaterialHandle(settings.MaterialHandle),
 		  CullDistance(settings.CullDistance),
 		  FadeDistance(settings.FadeDistance),
@@ -54,6 +63,13 @@ struct FoliageAppearance
 inline bool IsFoliageModelGrass(const FoliageAppearance& layer)
 {
 	return layer.UseGrassShading && !layer.EnableTreeWind && !layer.UseSphericalCanopyNormals;
+}
+
+// 잔디 인스턴스 CustomData.zw로 셰이더에 넘기는 덤불 변화(마른 정도, 밝기 폭). 저장 값은 신뢰하지 않고 범위를 맞춘다.
+inline glm::vec2 GetGrassClumpVariation(const FoliageAppearance& layer)
+{
+	const auto clampOr = [](f32 value, f32 high) { return std::isfinite(value) ? std::clamp(value, 0.0f, high) : 0.0f; };
+	return glm::vec2(clampOr(layer.ClumpDryness, 1.0f), clampOr(layer.ClumpBrightnessVariation, 0.5f));
 }
 
 inline const FoliageTypeAsset* GetFoliageType(const TerrainFoliageLayer& rule)

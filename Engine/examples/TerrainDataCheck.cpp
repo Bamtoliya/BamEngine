@@ -1178,6 +1178,14 @@ int CheckProceduralFoliageAndResnap()
 		if (TerrainUtility::ComputeFoliageModelStateHash(terrain, {}) == drawHash)
 			return Fail("Toggling grass shading must refresh foliage draw sources.");
 		rule = original;
+		rule.ClumpDryness += 0.1f;
+		if (TerrainUtility::ComputeFoliageModelStateHash(terrain, {}) == drawHash)
+			return Fail("Changing clump variation must refresh foliage draw sources.");
+		rule = original;
+		rule.StartDistance = 30.0f;
+		if (TerrainUtility::ComputeFoliageModelStateHash(terrain, {}) == drawHash)
+			return Fail("Changing the card start distance must refresh foliage draw sources.");
+		rule = original;
 		++terrain.TileX;
 		const bool tileMoved = TerrainUtility::ComputeFoliageConfigHash(terrain) != legacyHash;
 		--terrain.TileX;
@@ -1639,6 +1647,14 @@ int CheckFoliageBillboardTransition()
 	billboard.lodCount = 2u;
 	if (IsFoliageFadeConfigurationValid(billboard))
 		return Fail("Billboard fade-in must not be used by a multi-LOD source.");
+	FoliageDrawSource card;
+	card.minDistance = 30.0f;
+	card.billboardFadeInEnd = 38.0f;
+	card.range = vec2(60.0f, 52.0f);
+	if (!IsFoliageFadeConfigurationValid(card) || SelectFoliageLods(card, 29.0f, false, partChoice) != 0u ||
+		SelectFoliageLods(card, 34.0f, false, partChoice) != 1u || !Near(partChoice[0].fade, -0.5f) ||
+		SelectFoliageLods(card, 45.0f, false, partChoice) != 1u || !Near(partChoice[0].fade, 0.0f))
+		return Fail("A grass card source must fade in from its start distance.");
 	part.shadowRange = vec2(10.0f, 11.0f);
 	if (IsFoliageFadeConfigurationValid(part))
 		return Fail("An invalid Foliage shadow range must be rejected.");

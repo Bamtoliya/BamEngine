@@ -64,7 +64,7 @@ struct FoliageDrawSource
 	vec2 range{ 0.0f }; // 최대 거리, 거리 페이드 시작. 최대 거리 0은 무제한.
 	f32 minDistance = 0.0f; // 포함되는 최소 거리(그림자 포함). 0은 제한 없음.
 	f32 densityFalloffDistance = 0.0f; // 이 거리 밖에서 인스턴스를 솎고 남은 것을 키운다. 0은 비활성.
-	f32 billboardFadeInEnd = 0.0f; // 빌보드 단독 소스의 페이드인 종료 거리. 0은 비활성.
+	f32 billboardFadeInEnd = 0.0f; // 단일 LOD 소스(빌보드·풀 카드)의 페이드인 종료 거리. 0은 비활성.
 	std::optional<vec2> shadowRange; // 별도 설정 시 그림자에서만 최대 거리와 페이드 시작을 대체한다.
 	std::optional<vec2> modelOnlyRange; // 빌보드를 그리지 않는 비그림자 패스의 대체 거리.
 	std::optional<FoliageTreeSpace> treeSpace;
@@ -161,7 +161,7 @@ inline bool IsFoliageFadeConfigurationValid(const FoliageDrawSource& source)
 		return true;
 	if (!std::isfinite(source.billboardFadeInEnd) || !std::isfinite(source.minDistance) ||
 		source.minDistance < 0.0f || source.billboardFadeInEnd < source.minDistance ||
-		source.billboardFadeInEnd <= 0.0f || source.lodCount != 1u || source.mode[0] != -4.0f ||
+		source.billboardFadeInEnd <= 0.0f || source.lodCount != 1u ||
 		!std::isfinite(source.range.x) || source.range.x < 0.0f)
 		return false;
 	return source.range.x == 0.0f ||

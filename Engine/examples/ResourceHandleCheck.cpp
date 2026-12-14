@@ -2501,6 +2501,8 @@ static bool CheckFoliageModelParts()
         return fail("part instances and motion IDs", __LINE__);
     // A2: 잔디 셰이딩 모델은 부품 메시 높이 정규화 값을 shape에 싣고 mode는 0(잔디 경로)으로 둔다.
     layer.UseGrassShading = true;
+    layer.ClumpDryness = 5.f; // 범위 밖 저장 값은 1로 맞춰진다.
+    layer.ClumpBrightnessVariation = 0.2f;
     std::vector<FoliagePartInstanceTarget> grassTargets;
     f32 grassRadius = 0.f;
     if (TerrainUtility::BuildFoliageModelDrawSources(*model, layer, trunk, mirroredWorld, 3u, grassTargets, grassRadius) != EResult::Success ||
@@ -2511,12 +2513,14 @@ static bool CheckFoliageModelParts()
         const Mesh* mesh = grassTargets[0].source->meshes[lod];
         const vec4 shape = grassTargets[0].source->shape[lod];
         if (!mesh || !nearlyEqual(shape.x, mesh->GetMin().y) || !nearlyEqual(shape.y, 1.f / (mesh->GetMax().y - mesh->GetMin().y)) ||
-            grassTargets[0].source->mode[lod] != 0.f)
+            grassTargets[0].source->mode[lod] != 0.f || shape.z != 1.f || !nearlyEqual(shape.w, 0.2f))
             return fail("model grass height shape", __LINE__);
     }
     if (grassTargets[2].source->mode[0] != -4.f || targets[0].source->shape[0] != vec4(0.f))
         return fail("model grass leaves billboards and plain models alone", __LINE__);
     layer.UseGrassShading = false;
+    layer.ClumpDryness = 0.35f;
+    layer.ClumpBrightnessVariation = 0.13f;
     const f32 stillRadius = drawRadius;
     layer.EnableTreeWind = true;
     layer.UseSphericalCanopyNormals = true;

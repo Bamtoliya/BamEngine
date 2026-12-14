@@ -21,7 +21,7 @@ struct PS_INPUT
 	nointerpolation float DistanceFade : TEXCOORD8;
 	nointerpolation float4 GrassRoot : TEXCOORD9;
 	float CardHeight : TEXCOORD10; // 뿌리 0, 끝 1(카드는 UV.y, 모델 잔디는 정규화한 로컬 Y)
-	nointerpolation float GrassVariation : TEXCOORD11; // 덤불(인스턴스)별 0~1 해시
+	nointerpolation float3 GrassVariation : TEXCOORD11; // 덤불 해시, 마른 정도, 밝기 폭
 };
 
 struct PS_OUTPUT

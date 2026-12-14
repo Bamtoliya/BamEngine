@@ -3530,12 +3530,14 @@ EResult TerrainUtility::BuildFoliageModelDrawSources(const Model& model, const T
 		if (IsFoliageModelGrass(layer))
 		{
 			// 모델 잔디는 아틀라스 UV를 높이로 쓸 수 없어 부품 메시의 로컬 Y로 정규화한다(셰이더가 CustomData.xy로 받는다).
+			// shape가 인스턴스 CustomData를 대체하므로 zw에 덤불 변화를 함께 싣는다(카드는 TerrainSystem이 인스턴스에 싣는다).
+			const vec2 variation = GetGrassClumpVariation(layer);
 			for (uint32 lod = 0; lod < source->lodCount; ++lod)
 			{
 				const f32 low = source->meshes[lod]->GetMin().y;
 				const f32 height = source->meshes[lod]->GetMax().y - low;
 				if (std::isfinite(height) && height > 1e-4f)
-					source->shape[lod] = vec4(low, 1.0f / height, 0.0f, 0.0f);
+					source->shape[lod] = vec4(low, 1.0f / height, variation);
 			}
 		}
 		if (!IsFoliageFadeConfigurationValid(*source))
@@ -3809,6 +3811,9 @@ uint64 TerrainUtility::ComputeFoliageModelStateHash(const TerrainComponent& terr
 		mix(layer.EnableTreeWind);
 		mix(layer.UseSphericalCanopyNormals);
 		mix(layer.UseGrassShading);
+		mix(layer.ClumpDryness);
+		mix(layer.ClumpBrightnessVariation);
+		mix(layer.StartDistance);
 		mix(layer.FadeDistance);
 		mix(layer.Lod1Distance);
 		mix(layer.BillboardDistance);

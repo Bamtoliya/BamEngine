@@ -2,6 +2,12 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-14] 식생 A4: 덤불 변화 설정과 근거리 모델·중거리 카드 교체
+
+- 덤불 변화 상수를 셰이더에서 빼 식생 레이어·`FoliageTypeSettings`의 `ClumpDryness`(0~1, 기본 0.35)와 `ClumpBrightnessVariation`(0~0.5, 기본 0.13)으로 옮겼다. `GetGrassClumpVariation`이 범위를 맞춘 값을 인스턴스 `CustomData.zw`(카드)나 `shape.zw`(모델 잔디)로 넘기고, VS의 `BuildGrassClumpVariation`이 `GrassVariation`(float3)으로 PS에 전달한다.
+- 카드 레이어에 `StartDistance`를 추가했다. 카드 소스의 `minDistance`·`billboardFadeInEnd`에 넣어 기존 빌보드 페이드인 경로(CPU·GPU)로 디더링하며 나타난다. `IsFoliageFadeConfigurationValid`는 단일 LOD 소스면 빌보드가 아니어도 페이드인을 허용한다. 교체 설정: 모델 `CullDistance = 카드 StartDistance + FadeDistance`, `FadeDistance`는 같게 둔다. 계약은 `FoliageRenderingStrategyPlan.md` 3.6·3.7절.
+- 검증: 사용자 빌드 통과, GrassModelLab에서 디더 교체 확인. CTest(`TerrainDataCheck` 해시·카드 페이드인, `ResourceHandleCheck` 모델 잔디 shape, `ShaderGraphCheck`)는 보고 전. 화면에서 모델 잔디(회백색)와 카드(녹색)의 색 차이로 경계가 보이며, 레이어별 덤불 값·AlphaCutoff·텍스처 차이로 추정한다(미확인). 구조체가 바뀌어 Slime 모듈 DLL 재빌드가 필요하다.
+
 ### [2026-12-14] 식생 A3: 덤불별 색 변화
 
 - 잔디(카드·잔디 셰이딩 모델)의 VS가 인스턴스 원점 해시를 `GrassVariation : TEXCOORD11`로 넘기고, PS의 `ApplyGrassClumpVariation`이 잎 전체 알베도의 밝기를 0.85~1.12배로 흔들며 상위 35% 덤불을 최대 35%까지 뿌리 지면색(ColorBake) 쪽으로 기울인다. 뿌리 색 해석·명암 보존 계산은 `DecodeGrassRootAlbedo`·`GrassRootToneAlbedo`로 분리해 뿌리 블렌드와 공유한다. Shader Graph 생성 코드에도 같은 처리를 넣고 `ShaderGraphCheck`에 검사 2개를 더했다.

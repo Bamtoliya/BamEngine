@@ -248,7 +248,7 @@ int main()
 			"Surface graph must forward the per-instance distance fade.");
 		Expect(vsSource.find("output.CardHeight = GrassHeight(input.Position.y, instance.CustomData, input.TexCoord.y);") != std::string::npos,
 			"Surface graph must use the authored card height (or the model grass height) independently of custom UV outputs.");
-		Expect(vsSource.find("output.GrassVariation = GrassClumpVariation(") != std::string::npos,
+		Expect(vsSource.find("output.GrassVariation = BuildGrassClumpVariation(world, instance.CustomData);") != std::string::npos,
 			"Surface graph must forward the per-clump variation.");
 		Expect(vsSource.find("GetFoliageWorldMatrix(instance)") != std::string::npos &&
 			vsSource.find("GetFoliageLocalNormal(input.Position, input.Normal, instance)") != std::string::npos,
