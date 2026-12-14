@@ -252,6 +252,7 @@ EResult Model::BuildRenderParts(vector<ModelRenderPart>& outParts, std::wstring_
 	}
 
 	vector<bool> subtree;
+	vec3 rootOffset(0.0f);
 	if (!root.empty())
 	{
 		size_t keyIndex = m_Nodes.size();
@@ -275,6 +276,8 @@ EResult Model::BuildRenderParts(vector<ModelRenderPart>& outParts, std::wstring_
 		if (rootIndex == m_Nodes.size() || (keyIndex == m_Nodes.size() && ambiguousName))
 			return EResult::InvalidArgument;
 
+		// 변형 루트를 원점에 두어, 노드를 옆으로 늘어놓은 에셋도 배치 지점에 그려지게 한다. 회전·스케일은 유지한다.
+		rootOffset = vec3(transforms[rootIndex][3]);
 		subtree.resize(m_Nodes.size(), false);
 		for (size_t i = rootIndex; i < m_Nodes.size(); ++i)
 		{
@@ -290,6 +293,7 @@ EResult Model::BuildRenderParts(vector<ModelRenderPart>& outParts, std::wstring_
 			continue;
 		if (baseCount != i)
 			parts[baseCount] = std::move(parts[i]);
+		parts[baseCount].ModelLocalTransform[3] -= vec4(rootOffset, 0.0f);
 		++baseCount;
 	}
 	if (!root.empty() && baseCount == 0)

@@ -117,7 +117,7 @@ public:
 	// Missing material mappings yield empty handles; placement rotation and per-mesh skin checks belong to the caller.
 	// LOD meshes attached at the same model-local transform as their base part are represented by the LOD handles.
 	[[nodiscard]] EResult BuildRenderParts(std::vector<ModelRenderPart>& outParts) const;
-	// A non-empty root selects a subtree by source node key or unique node name.
+	// A non-empty root selects a subtree by source node key or unique node name and moves the root's model position to the origin.
 	[[nodiscard]] EResult BuildRenderParts(std::vector<ModelRenderPart>& outParts, std::wstring_view root) const;
 	const std::vector<ModelMeshLOD>& GetMeshLODs() const { return m_MeshLODs; }
 	ResourceHandle<Mesh> GetMeshLOD(uint32 meshIndex, uint32 lodLevel) const

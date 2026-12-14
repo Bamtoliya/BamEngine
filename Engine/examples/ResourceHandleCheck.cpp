@@ -2397,7 +2397,7 @@ static bool CheckFoliageModelParts()
         f32 cardRadius = 0.f;
         if (TerrainUtility::BuildFoliageModelDrawSources(*asset, layer, {}, mirroredWorld, 3u,
                 draws, cardRadius, &original) != EResult::Success || draws.size() != 1u ||
-            draws[0].modelLocalTransform != parts[0].ModelLocalTransform || cardRadius < 12.f)
+            draws[0].modelLocalTransform != placement.GetLocalMatrix() || cardRadius < 12.f)
             return fail("authored LOD2 draws and radius", __LINE__);
         const auto& src = *draws[0].source;
         std::array<FoliageLodChoice, 2> selected{};
@@ -2437,8 +2437,8 @@ static bool CheckFoliageModelParts()
     if (TerrainUtility::BuildFoliageModelDrawSources(*model, layer, trunk, mirroredWorld, 3u,
             variantTargets, variantRadius, &variant) != EResult::Success ||
         variantTargets.size() != 1u || variantTargets[0].source->meshOwners[0] != leaves ||
-        variantTargets[0].modelLocalTransform != parts[1].ModelLocalTransform)
-        return fail("variant by name", __LINE__);
+        variantTargets[0].modelLocalTransform != placement.GetLocalMatrix())
+        return fail("variant root moved to the origin", __LINE__);
     variant.ModelRoot = L"Missing";
     if (TerrainUtility::BuildFoliageModelDrawSources(*model, layer, trunk, mirroredWorld, 3u,
             variantTargets, variantRadius, &variant) != EResult::InvalidArgument ||
@@ -2766,9 +2766,11 @@ static bool CheckModelRenderParts()
         authoredParts[3].MeshHandle != lod1 || authoredParts[3].NodeIndex != 3 ||
         authoredParts[3].ModelLocalTransform != root.LocalTransform * lodReuse.LocalTransform)
         return false;
+    mat4 rootAtOrigin = root.LocalTransform * lodReuse.LocalTransform;
+    rootAtOrigin[3] = vec4(0.f, 0.f, 0.f, 1.f);
     if (authoredModel->BuildRenderParts(authoredParts, lodNode.Name) != EResult::InvalidArgument || authoredParts.size() != 4 ||
         authoredModel->BuildRenderParts(authoredParts, lodReuse.Name) != EResult::Success ||
-        authoredParts.size() != 1 || authoredParts[0].NodeIndex != 3)
+        authoredParts.size() != 1 || authoredParts[0].NodeIndex != 3 || authoredParts[0].ModelLocalTransform != rootAtOrigin)
         return false;
 
     desc.Key = L"RenderParts.Skinned";
