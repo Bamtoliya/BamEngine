@@ -31,11 +31,11 @@
 - **결과: 전체 24개 Engine 모듈의 헤더 의존성 순환 SCC 0개 달성 (완전 비순환 DAG, 고유 간선 110 → 97)**
 - 참고: `SkinnedMeshRendererComponent.h → Skeleton.h`, `AnimationIK.h → PhysicsSystem.h`는 이제 순환을 만들지 않는 단방향 간선이므로 추가 변경 없이 유지한다.
 
-### UR-08/09/10 1~2차 개편 내역 (`feat/arch-renewal-ur08`, 2026-12-15)
-- **UR-08 1·2차**: `EngineContext`·`RuntimeLifecycleHooks`·`RuntimeFeatureBindings.cpp` 분리, `RuntimeSettingsServiceCallbacks` + `RuntimeSettingsBindings.cpp` 이관, `ReflectionRegistry`의 `PopulateEngineReflection`/`RegisterComponentOperations` → `EngineReflectionBindings.cpp` 이관.
-- **UR-09 1·2차**: `PrefabFile::Save`/`Instantiate` 분리 및 Editor 4곳 이관, `ResourceManagerPersistence.cpp` 분리, `ModelInstance::*` 경계 신설 및 Editor 5곳 이관.
-- **UR-10 1·2차**: `EngineCoreLeaf`(`LZ4Compressor`, `DebugDraw`, `FloatCurve`) 및 `EngineSplineCore`(`SplineCurve`, `SplineDistanceTable`, `SplineFrameTable`, `SplinePlacement`) OBJECT 타깃(`UNITY_BUILD OFF`, `DISABLE_PRECOMPILE_HEADERS ON`) 분리.
-- **실측 변화 (2차 후)**: Engine 파일 760개, 헤더 전용 순환 SCC **0개 유지**(간선 97), 전체(`.cpp` 포함) 교차 모듈 간선 **176 → 165**, `Core` 전체 Fan-Out **12 → 1**(`LocalizationManager.cpp -> PakArchive.h` 1건만 잔존). 사용자 전체 빌드 및 모든 테스트 통과 보고(2026-12-15).
+### UR-08/09/10 1~3차 개편 내역 (`feat/arch-renewal-ur08`, 2026-12-15)
+- **UR-08 1~3차**: `EngineContext`·`RuntimeLifecycleHooks`·`RuntimeFeatureBindings.cpp` 분리, `RuntimeSettingsServiceCallbacks` + `RuntimeSettingsBindings.cpp` 이관, `ReflectionRegistry`의 `PopulateEngineReflection`/`RegisterComponentOperations` → `EngineReflectionBindings.cpp` 이관, `LocalizationManager`의 `LocalizationFileReader` 주입 및 `PakArchive.cpp` RAII 등록으로 `Core → Resource` 제거.
+- **UR-09 1~3차**: `PrefabFile::Save`/`Instantiate` 분리 및 Editor 4곳 이관, `ResourceManagerPersistence.cpp` 분리, `ModelInstance::*` 경계 신설 및 Editor 6곳 이관, `InspectorPanel` → `InspectorPrefabAndModel.cpp` + `InspectorMultiSelection.cpp` 분리(-644줄).
+- **UR-10 1~3차**: `EngineCoreLeaf`(`LZ4Compressor`, `DebugDraw`, `FloatCurve`), `EngineSplineCore`(`SplineCurve`, `SplineDistanceTable`, `SplineFrameTable`, `SplinePlacement`), `EngineTime`(`TimeManager`), `EngineAICore`(`AIBlackboard`, `AIStateMachine`, `AIBehaviorTree`) OBJECT 타깃(`UNITY_BUILD OFF`, `DISABLE_PRECOMPILE_HEADERS ON`) 분리 — 기존 3개 포함 총 7개 독립 OBJECT 타깃.
+- **실측 변화 (3차 후)**: Engine 파일 760개, Editor 파일 401개, 헤더 전용 순환 SCC **0개 유지**(간선 97), 전체(`.cpp` 포함) 교차 모듈 간선 **176 → 164**, **`Core` 전체 Fan-Out 12 → 0 (완전 리프 모듈 달성)**, 전체 순환 SCC **23개 → 20개 모듈**(`Core`, `Input`, `Time` 탈출). 1~3차 사용자 전체 빌드·모든 CTest 및 `SDKConsumerCheck` 통과 보고(2026-12-15).
 
 ### 순환 SCC
 - **SCC 1 (22개 모듈)**: `AI`, `Animation`, `Audio`, `Camera`, `Core`, `Gameplay`, `Graph`, `Input`, `Model`, `Navigation`, `Network`, `Physics`, `Render`, `Resource`, `Spline`, `Sprite`, `Terrain`, `Tilemap`, `Time`, `UI`, `VFX`, `World`

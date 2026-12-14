@@ -36,6 +36,12 @@ private:
 	string m_Fallback;
 };
 
+struct LocalizationFileReader
+{
+	std::function<bool(const std::filesystem::path&)> Exists;
+	std::function<EResult(const std::filesystem::path&, std::vector<std::uint8_t>&)> ReadBytes;
+};
+
 class ENGINE_API LocalizationManager : public Base
 {
 	DECLARE_SINGLETON(LocalizationManager)
@@ -73,6 +79,8 @@ public:
 	const std::vector<std::filesystem::path>& GetProjectCatalogFiles() const { return m_ProjectCatalogFiles; }
 
 	EResult RegisterLocalizationData(const wstring& filePath);
+	// Core 계층이 Resource(PakArchive)에 직접 의존하지 않도록 파일 존재/읽기 경로를 외부에서 주입한다.
+	static void SetFileReader(LocalizationFileReader reader);
 private:
 	const string* FindText(std::string_view key) const;
 public:

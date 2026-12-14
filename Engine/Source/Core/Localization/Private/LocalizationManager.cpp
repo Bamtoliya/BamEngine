@@ -2,10 +2,56 @@
 
 #include "LocalizationManager.h"
 #include "PlatformPath.h"
-#include "PakArchive.h"
+#include <fstream>
+#include <iterator>
+#include <mutex>
 
 namespace
 {
+	std::mutex& GetLocalizationFileReaderMutex()
+	{
+		static std::mutex s_Mutex;
+		return s_Mutex;
+	}
+
+	Engine::LocalizationFileReader& GetLocalizationFileReaderStorage()
+	{
+		static Engine::LocalizationFileReader s_Reader{};
+		return s_Reader;
+	}
+
+	bool ExistsLocalizationFile(const std::filesystem::path& resolvedPath)
+	{
+		std::function<bool(const std::filesystem::path&)> existsFn;
+		{
+			std::lock_guard<std::mutex> lock(GetLocalizationFileReaderMutex());
+			existsFn = GetLocalizationFileReaderStorage().Exists;
+		}
+		if (existsFn)
+			return existsFn(resolvedPath);
+		std::error_code ec;
+		return std::filesystem::exists(resolvedPath, ec) && !ec;
+	}
+
+	Engine::EResult ReadLocalizationFileBytes(const std::filesystem::path& pathOrUri, std::vector<std::uint8_t>& outBytes)
+	{
+		std::function<Engine::EResult(const std::filesystem::path&, std::vector<std::uint8_t>&)> readFn;
+		{
+			std::lock_guard<std::mutex> lock(GetLocalizationFileReaderMutex());
+			readFn = GetLocalizationFileReaderStorage().ReadBytes;
+		}
+		if (readFn)
+			return readFn(pathOrUri, outBytes);
+
+		const auto resolved = Engine::PlatformPath::ResolveUri(pathOrUri);
+		std::ifstream file(resolved, std::ios::binary);
+		if (!file)
+			return Engine::EResult::FileNotFound;
+
+		outBytes.assign(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
+		return file.bad() ? Engine::EResult::Fail : Engine::EResult::Success;
+	}
+
 	bool IsGraphNodeFormat(std::string_view key)
 	{
 		return key.starts_with("NODE_REFLECTED_PROPERTY_") || key.starts_with("NODE_VARIABLE_") ||
@@ -35,7 +81,7 @@ EResult LocalizationManager::LoadData()
 	for (const wstring& filePath : m_RegisteredFiles)
 	{
 		std::vector<uint8_t> bytes;
-		if (PakMountManager::Get().ReadBytesWithFallback(filePath, bytes) != EResult::Success)
+		if (ReadLocalizationFileBytes(filePath, bytes) != EResult::Success)
 		{
 			BAM_LOG(Error, "Engine", "Localization", "Failed to open localization file: {}", std::filesystem::path(filePath).string());
 			continue;
@@ -89,10 +135,16 @@ EResult LocalizationManager::ReloadData()
 }
 
 
+void LocalizationManager::SetFileReader(LocalizationFileReader reader)
+{
+	std::lock_guard<std::mutex> lock(GetLocalizationFileReaderMutex());
+	GetLocalizationFileReaderStorage() = std::move(reader);
+}
+
 EResult LocalizationManager::RegisterLocalizationData(const wstring& filePath)
 {
 	const auto resolved = PlatformPath::ResolveUri(filePath);
-	if (!PakMountManager::Get().ExistsOrOnDisk(resolved)) return EResult::FileNotFound;
+	if (!ExistsLocalizationFile(resolved)) return EResult::FileNotFound;
 	const auto norm = PlatformPath::Normalize(resolved).wstring();
 	if (std::find(m_RegisteredFiles.begin(), m_RegisteredFiles.end(), norm) != m_RegisteredFiles.end())
 		return EResult::Success;

@@ -1,5 +1,8 @@
-﻿#pragma once
-#include "TimeManager.h"
+﻿#include "TimeManager.h"
+#include <cmath>
+#include <thread>
+
+BEGIN(Engine)
 
 IMPLEMENT_SINGLETON(TimeManager)
 
@@ -96,6 +99,8 @@ bool TimeManager::IsFixedUpdateReady()
 	return false;
 }
 #pragma endregion
+
+END
 
 
 

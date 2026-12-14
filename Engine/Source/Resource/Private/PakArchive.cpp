@@ -1,4 +1,5 @@
 ﻿#include "PakArchive.h"
+#include "LocalizationManager.h"
 #include "PlatformPath.h"
 #include "Functions.h"
 
@@ -806,6 +807,29 @@ const std::vector<std::unique_ptr<PakReader>>& PakMountManager::GetReaders() con
 PakMountManager& PakMountManager::Get() noexcept
 {
     static PakMountManager s_instance;
+    struct LocalizationReaderGuard
+    {
+        explicit LocalizationReaderGuard(PakMountManager* manager) noexcept
+        {
+            try
+            {
+                LocalizationFileReader reader{};
+                reader.Exists = [manager](const std::filesystem::path& path) { return manager->ExistsOrOnDisk(path); };
+                reader.ReadBytes = [manager](const std::filesystem::path& path, std::vector<std::uint8_t>& out)
+                {
+                    return manager->ReadBytesWithFallback(path, out);
+                };
+                LocalizationManager::SetFileReader(std::move(reader));
+            }
+            catch (...) {}
+        }
+        ~LocalizationReaderGuard()
+        {
+            try { LocalizationManager::SetFileReader({}); }
+            catch (...) {}
+        }
+    };
+    static LocalizationReaderGuard s_localizationGuard(&s_instance);
     return s_instance;
 }
 

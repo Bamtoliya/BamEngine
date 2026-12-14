@@ -2,6 +2,23 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-15] UR-08/09/10 3차 구조 개편 (`feat/arch-renewal-ur08`, 2차 커밋 `9e3d71e9` 이후)
+
+- **UR-08 3차 (`Core` 전체 Fan-Out 0 달성 — `LocalizationManager`의 `PakArchive` 역의존 제거)**:
+  - `Engine/Source/Core/Localization/Public/LocalizationManager.h`·`Private/LocalizationManager.cpp`에 `LocalizationFileReader`(`Exists`·`ReadBytes`) 및 `SetFileReader`를 도입해 디스크 폴백을 기본으로 하고 `#include "PakArchive.h"`를 제거했다.
+  - `Engine/Source/Resource/Private/PakArchive.cpp`의 `PakMountManager::Get()` 싱글톤 생성 직후 RAII 가드(`LocalizationReaderGuard`)로 `PakMountManager`의 `ExistsOrOnDisk`/`ReadBytesWithFallback`을 자동 등록하고 소멸 직전 안전하게 해제하도록 연결했다(`Runtime` 없이 `PakMountManager`만 쓰는 단위 테스트 포함 100% 호환).
+  - 정적 감사 결과: **`Core` 모듈의 전체(`.cpp` 포함) 외부 의존 0개 달성**(최초 12 → 0), 전체(`.cpp` 포함) 순환 SCC **23개 → 20개 모듈**(`Core`, `Input`, `Time` 3개 모듈 탈출), 고유 교차 간선 **176 → 164**.
+- **UR-09 3차 (`InspectorPanel` 책임 분리)**:
+  - `Editor/Source/ImGui/InspectorPanel/Private/InspectorPrefabAndModel.cpp`를 신설해 `DrawPrefabHeaderBar`·`ExecutePendingPrefabRevert`·`DrawModelMaterialRefresh`를 분리하고, 모델 파트 갱신/복원 호출을 `Engine::ModelInstance::*` 자유 함수 포인터로 이관했다.
+  - `Editor/Source/ImGui/InspectorPanel/Private/InspectorMultiSelection.cpp`를 신설해 `DrawCommonComponents`·`DrawCommonTransformVector`·`DrawCommonFlags`·`DrawCommonReflectedProperties`를 분리했다(`InspectorPanel.cpp` 2102줄 → 1458줄, -644줄).
+- **UR-10 3차 (`EngineTime`·`EngineAICore` CMake OBJECT 타깃 분리)**:
+  - `Engine/CMake/TimeModule.cmake` (`EngineTime`: `TimeManager.cpp`, 표준 `<cmath>`/`<thread>` 명시) 및 `Engine/CMake/AICore.cmake` (`EngineAICore`: `AIBlackboard.cpp`, `AIStateMachine.cpp`, `AIBehaviorTree.cpp`)를 신설해 `UNITY_BUILD OFF`, `DISABLE_PRECOMPILE_HEADERS ON`으로 독립 빌드 경계를 적용했다(총 7개 독립 OBJECT 타깃).
+- **회귀 검사 및 정적 감사**:
+  - `Engine/examples/SDKConsumerCheck/CMakeLists.txt`에 `LocalizationManager`, `TimeManager`, `AIBlackboard`, `AIStateMachine`, `AIBehaviorTree` 단독 헤더 검사를 추가했다.
+  - `audit_architecture.py` 정적 확인: 헤더 전용 순환 SCC **0개 유지**(간선 97), 전체 순환 SCC **20개 모듈**(`Core`·`Input`·`Time` 탈출), `Core` 전체 Fan-Out **0**, `Engine -> Editor` 역방향 include **0건**.
+  - **검증 현황 (2026-12-15 사용자 보고)**: 새 워크트리(`Temp/arch-renewal`, `x64-ninja-debug`) 전체 빌드 완료, 모든 CTest 통과 및 독립 SDK 컴파일 검사(`SDKConsumerCheck`) 통과 보고.
+  - **미검증**: Editor 실환경 수동 UI 확인(인스펙터 다중 선택·프리팹 헤더/Revert·모델 머티리얼 갱신).
+
 ### [2026-12-15] UR-08/09/10 2차 구조 개편 (`feat/arch-renewal-ur08`, 1차 커밋 `236b6d43` 이후)
 
 - **UR-08 후속 (`Core` 역의존 12 → 1 축소: `RuntimeSettingsManager`·`ReflectionRegistry` 바인딩 분리)**:

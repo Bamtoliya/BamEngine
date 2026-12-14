@@ -50,7 +50,8 @@ add_test(NAME SDKConsumerCheck COMMAND SDKConsumerCheck
 
 # Compile each public header without declarations from earlier includes.
 foreach(header IN ITEMS Entity EntityPool SceneManager PrefabFile ModelInstance System SystemManager TransformSystem
-        EngineContext RuntimeLifecycleHooks RuntimeSettingsManager FloatCurve DebugDraw
+        EngineContext RuntimeLifecycleHooks RuntimeSettingsManager LocalizationManager TimeManager FloatCurve DebugDraw
+        AIBlackboard AIStateMachine AIBehaviorTree
         WorldComponents EventBindingSystem EntityIdRemapContext SceneEntityReference SaveGameManager GraphGameplayApi
         GraphAnimationNodes GraphProgressNodes GraphNavigationNodes GraphAudioNodes GraphSceneNodes GraphUINodes
         GraphAINodes GraphAnimatorNodes GraphAudioPlaybackNodes GraphCombatNodes GraphControllerNodes
