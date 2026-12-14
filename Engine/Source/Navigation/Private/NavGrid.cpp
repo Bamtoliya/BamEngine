@@ -1,4 +1,5 @@
 ﻿#include "NavGrid.h"
+#include "NavBakeHelpers.h"
 #include "Scene.h"
 #include "ColliderComponent.h"
 #include "TerrainComponent.h"
@@ -318,6 +319,11 @@ bool NavGrid::CalculateSceneBounds(const Scene& scene, BoundingBox& outBounds)
 			}
 		}
 
+		if (IsMovingEntityForNavBake(world, entity))
+		{
+			continue;
+		}
+
 		mat4 worldMatrix = glm::identity<mat4>();
 		if (const auto* wt = world.try_get<WorldTransformComponent>(entity))
 		{
@@ -346,6 +352,11 @@ bool NavGrid::CalculateSceneBounds(const Scene& scene, BoundingBox& outBounds)
 			{
 				continue;
 			}
+		}
+
+		if (IsMovingEntityForNavBake(world, entity))
+		{
+			continue;
 		}
 
 		const auto& terrain = terrainView.get<TerrainComponent>(entity);
@@ -409,6 +420,11 @@ void NavGrid::BakeObstaclesFromScene(const Scene& scene, f32 agentRadius, f32 ma
 			{
 				continue;
 			}
+		}
+
+		if (IsMovingEntityForNavBake(world, entity))
+		{
+			continue;
 		}
 
 		const auto& terrain = terrainView.get<TerrainComponent>(entity);
@@ -559,6 +575,11 @@ void NavGrid::BakeObstaclesFromScene(const Scene& scene, f32 agentRadius, f32 ma
 			{
 				continue;
 			}
+		}
+
+		if (IsMovingEntityForNavBake(world, entity))
+		{
+			continue;
 		}
 
 		mat4 worldMatrix = glm::identity<mat4>();

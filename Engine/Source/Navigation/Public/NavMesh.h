@@ -40,11 +40,29 @@ struct NavMeshBuildStats
 	f64 landingMs = 0.0;    // 3차: 면 위 착지
 };
 
+enum class ENavMeshObstacleType : uint8
+{
+	Box = 0,
+	Sphere = 1,
+	Capsule = 2
+};
+
+struct ENGINE_API NavMeshObstacle
+{
+	ENavMeshObstacleType type = ENavMeshObstacleType::Box;
+	vec3 minBounds = vec3(0.0f);
+	vec3 maxBounds = vec3(0.0f);
+	vec3 center = vec3(0.0f);
+	vec3 segmentEnd = vec3(0.0f);
+	f32 radius = 0.0f;
+};
+
 struct ENGINE_API NavMeshBuildInput
 {
 	std::vector<vec3> vertices;
 	std::vector<uint32> indices;
 	std::vector<f32> triangleCosts;
+	std::vector<NavMeshObstacle> obstacles;
 	NavMeshBuildSettings settings;
 	NavMeshBuildStats stats;
 

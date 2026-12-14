@@ -2,6 +2,22 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-14] 랜드스케이프 내비게이션 4단계 마무리 (NAV-L04 평평한 영역 볼록 블록 병합)
+
+- [랜드스케이프 물리·내비게이션 계획](../Plans/World/LandscapePhysicsNavigationPlan.md) 4단계 나머지(`NAV-L04`)를 반영했다.
+- `DefaultNavMeshBuilder::Build`의 1차 공유 에지 연결 직후, 같은 비용·법선 1° 이내·평면 거리 0.01m 이내·최대 정점 16개·비오목 조건을 만족하는 인접 폴리곤을 경계 격자 정점을 유지한 채 볼록 블록으로 병합하고 1차 공유 에지 이웃을 재구축했다.
+- 3차 면 위 착지 판정도 N각형(볼록 폴리곤 팬)을 지원하도록 수정했다.
+- `NavigationAICheck`에 `TestNavMeshConvexMerge`(2×2 평면 8삼각형 → 1폴리곤·외곽 정점 8개 유지·경로 탐색 확인)를 추가했다.
+- 3단계 `NavigationAICheck`는 사용자 실행 통과를 확인했다. 4단계 빌드·CTest 및 `Terrain` 씬 베이크 수치 확인은 대기다.
+
+### [2026-12-14] 랜드스케이프 내비게이션 3단계 (NAV-G06, NAV-L08, NAV-L09)
+
+- [랜드스케이프 물리·내비게이션 계획](../Plans/World/LandscapePhysicsNavigationPlan.md) 3단계 코드를 반영했다.
+- `NavBakeHelpers.h`에 `IsMovingEntityForNavBake`를 추가해 `NavGrid::BakeObstaclesFromScene`과 `NavMeshBuildInput::CollectFromScene`에서 동적/키네마틱 `RigidBodyComponent`, `RigidBody2DComponent`, `CharacterControllerComponent`, `NavAgentComponent`가 붙은 움직이는 엔티티를 베이크에서 제외했다.
+- `NavMeshBuildInput::CollectFromScene`이 지형(`TerrainComponent`)의 `WalkableMaxSlopeDeg`를 `settings.maxSlopeDegrees`에 반영하도록 일치시켰다.
+- `NavMesh.h/.cpp`에 `NavMeshObstacle`(Box·Sphere·Capsule) 수집 및 `DefaultNavMeshBuilder::Build` 내 `agentRadius` 확장 장애물 삼각형 제외를 추가했다.
+- `NavigationAICheck`에 `TestNavBakeExclusionsAndSlope`를 추가했다. 변경 후 빌드·CTest 및 Editor 실환경 확인은 사용자 실행 대기다.
+
 ### [2026-12-13] 잔디 카메라 주변 셀 생성 결정
 
 - Editor 확인 목록([WorldEditorVerification.md](../Testing/WorldEditorVerification.md))에서 빌드·전체 CTest, 경계 페인트·Undo, 레이어 팔레트 통과를 사용자가 보고했다. F-6은 실패했다(원거리 LOD2 카드 줄무늬).

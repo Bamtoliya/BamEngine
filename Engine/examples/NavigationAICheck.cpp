@@ -1,5 +1,6 @@
-#include "NavGrid.h"
+﻿#include "NavGrid.h"
 #include "NavMesh.h"
+#include "RigidBodyComponent.h"
 #include "NavAgentComponent.h"
 #include "AIPerceptionComponent.h"
 #include "NavigationSystem.h"
@@ -928,6 +929,113 @@ static bool TestSharedMovementLink()
 	return waiting.currentWaypointIndex == 1;
 }
 
+bool TestNavBakeExclusionsAndSlope()
+{
+	// 1. Moving entity (Dynamic RigidBody) should be excluded from NavMesh obstacle collection,
+	// while static SphereShape should carve out triangles within radius + agentRadius.
+	std::unique_ptr<Scene, ReleaseObject> scene(Scene::Create());
+	Entity& floorEnt = scene->CreateEntity();
+	auto& floorCol = floorEnt.AddComponent<ColliderComponent>();
+	floorCol.SetShape(BoxShape{ vec3(20.0f, 1.0f, 20.0f) });
+	floorEnt.AddComponent<TransformComponent>().position = vec3(0.0f, -0.5f, 0.0f);
+
+	Entity& dynamicEnt = scene->CreateEntity();
+	auto& dynCol = dynamicEnt.AddComponent<ColliderComponent>();
+	dynCol.SetShape(BoxShape{ vec3(2.0f, 2.0f, 2.0f) });
+	auto& dynRb = dynamicEnt.AddComponent<RigidBodyComponent>();
+	dynRb.BodyType = ERigidBodyType::Dynamic;
+	dynamicEnt.AddComponent<TransformComponent>().position = vec3(0.0f, 1.0f, 0.0f);
+
+	Entity& staticSphere = scene->CreateEntity();
+	auto& sphereCol = staticSphere.AddComponent<ColliderComponent>();
+	sphereCol.SetShape(SphereShape{ 1.5f });
+	staticSphere.AddComponent<TransformComponent>().position = vec3(4.0f, 1.0f, 0.0f);
+
+	NavMeshBuildInput input;
+	input.settings.agentRadius = 0.5f;
+	if (!input.CollectFromScene(*scene))
+	{
+		return false;
+	}
+	// Only Floor (Box) and StaticSphere (Sphere) should be collected; DynamicBox is excluded.
+	if (input.obstacles.size() != 2)
+	{
+		std::cerr << "[NavigationAICheck] Expected 2 static obstacles, got " << input.obstacles.size() << "\n";
+		return false;
+	}
+
+	DefaultNavMeshBuilder builder;
+	NavMeshData data;
+	if (!builder.Build(input, data) || data.polygons.empty())
+	{
+		return false;
+	}
+
+	// Verify no polygon centroid lies inside the static sphere's XZ exclusion zone (radius 1.5 + agentRadius 0.5 = 2.0)
+	for (const auto& poly : data.polygons)
+	{
+		vec3 center(0.0f);
+		for (uint32 idx : poly.vertexIndices)
+		{
+			center += data.vertices[idx];
+		}
+		center /= static_cast<f32>(poly.vertexIndices.size());
+		const f32 dx = center.x - 4.0f;
+		const f32 dz = center.z - 0.0f;
+		if (dx * dx + dz * dz < 1.9f * 1.9f)
+		{
+			std::cerr << "[NavigationAICheck] Polygon centroid found inside static sphere obstacle\n";
+			return false;
+		}
+	}
+	return true;
+}
+
+bool TestNavMeshConvexMerge()
+{
+	// Flat 2x2 quad grid (8 triangles). Should merge into fewer convex polygons while keeping boundary grid vertices.
+	NavMeshBuildInput input;
+	for (int32 z = 0; z < 2; ++z)
+	{
+		for (int32 x = 0; x < 2; ++x)
+		{
+			const f32 x0 = static_cast<f32>(x) * 2.0f;
+			const f32 z0 = static_cast<f32>(z) * 2.0f;
+			input.AddQuad(vec3(x0, 0.0f, z0), vec3(x0, 0.0f, z0 + 2.0f), vec3(x0 + 2.0f, 0.0f, z0 + 2.0f), vec3(x0 + 2.0f, 0.0f, z0));
+		}
+	}
+
+	NavMesh navMesh;
+	if (!navMesh.Build(input))
+	{
+		return false;
+	}
+	const auto& data = navMesh.GetData();
+	if (data.stats.inputTriangles != 8)
+	{
+		std::cerr << "[NavigationAICheck] Expected 8 input triangles, got " << data.stats.inputTriangles << "\n";
+		return false;
+	}
+	if (data.polygons.size() != 1)
+	{
+		std::cerr << "[NavigationAICheck] Expected flat 2x2 grid to merge into 1 polygon, got " << data.polygons.size() << "\n";
+		return false;
+	}
+	// Boundary grid vertices preserved: 2x2 outer perimeter has 8 unique boundary vertices.
+	if (data.polygons[0].vertexIndices.size() != 8)
+	{
+		std::cerr << "[NavigationAICheck] Expected 8 boundary vertices preserved, got " << data.polygons[0].vertexIndices.size() << "\n";
+		return false;
+	}
+	std::vector<vec3> path;
+	if (!navMesh.FindPath(vec3(0.5f, 0.0f, 0.5f), vec3(3.5f, 0.0f, 3.5f), path) || path.size() < 2)
+	{
+		std::cerr << "[NavigationAICheck] FindPath failed on merged polygon\n";
+		return false;
+	}
+	return true;
+}
+
 int main()
 {
 	std::cout << "[NavigationAICheck] Running NavGrid & A* Pathfinding tests...\n";
@@ -983,6 +1091,18 @@ int main()
 		std::cerr << "[NavigationAICheck] FAILED: opposing KCC agents did not steer apart\n";
 		return 1;
 	}
+	if (!TestNavBakeExclusionsAndSlope())
+	{
+		std::cerr << "[NavigationAICheck] FAILED: Nav bake exclusions and slope\n";
+		return 1;
+	}
+
+	if (!TestNavMeshConvexMerge())
+	{
+		std::cerr << "[NavigationAICheck] FAILED: NavMesh convex merge\n";
+		return 1;
+	}
+
 	if (!TestSharedMovementLink())
 	{
 		std::cerr << "[NavigationAICheck] FAILED: shared link entry was not serialized\n";

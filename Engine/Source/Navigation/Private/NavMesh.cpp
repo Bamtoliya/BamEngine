@@ -1,4 +1,5 @@
 ﻿#include "NavMesh.h"
+#include "NavBakeHelpers.h"
 #include "Scene.h"
 #include "ColliderComponent.h"
 #include "TerrainComponent.h"
@@ -272,6 +273,7 @@ void NavMeshBuildInput::Clear()
 	vertices.clear();
 	indices.clear();
 	triangleCosts.clear();
+	obstacles.clear();
 	stats = {};
 }
 
@@ -360,7 +362,13 @@ bool NavMeshBuildInput::CollectFromScene(const Scene& scene)
 			}
 		}
 
+		if (IsMovingEntityForNavBake(world, entity))
+		{
+			continue;
+		}
+
 		const auto& terrain = terrainView.get<TerrainComponent>(entity);
+		settings.maxSlopeDegrees = terrain.WalkableMaxSlopeDeg;
 		const uint32 res = terrain.Resolution;
 		const uint32 axisCount = res + 1;
 		if (res == 0 || terrain.HeightData.size() < static_cast<size_t>(axisCount) * axisCount)
@@ -473,6 +481,11 @@ bool NavMeshBuildInput::CollectFromScene(const Scene& scene)
 			}
 		}
 
+		if (IsMovingEntityForNavBake(world, entity))
+		{
+			continue;
+		}
+
 		mat4 worldMatrix = mat4(1.0f);
 		if (const auto* wt = world.try_get<WorldTransformComponent>(entity))
 		{
@@ -485,7 +498,56 @@ bool NavMeshBuildInput::CollectFromScene(const Scene& scene)
 
 		if (const auto* box = std::get_if<BoxShape>(&col.GetShape()))
 		{
-			AddBox(col.GetOffset(), box->Size * 0.5f, worldMatrix, 1.0f);
+			const vec3 halfExtents = box->Size * 0.5f;
+			AddBox(col.GetOffset(), halfExtents, worldMatrix, 1.0f);
+
+			const vec3 centerWorld = vec3(worldMatrix * vec4(col.GetOffset(), 1.0f));
+			const vec3 axisX = vec3(worldMatrix[0]);
+			const vec3 axisY = vec3(worldMatrix[1]);
+			const vec3 axisZ = vec3(worldMatrix[2]);
+			const vec3 worldHalf = glm::abs(axisX) * halfExtents.x + glm::abs(axisY) * halfExtents.y + glm::abs(axisZ) * halfExtents.z;
+
+			NavMeshObstacle obs;
+			obs.type = ENavMeshObstacleType::Box;
+			obs.center = centerWorld;
+			obs.minBounds = centerWorld - worldHalf;
+			obs.maxBounds = centerWorld + worldHalf;
+			obstacles.push_back(obs);
+			++stats.colliderCount;
+		}
+		else if (const auto* sphere = std::get_if<SphereShape>(&col.GetShape()))
+		{
+			const vec3 centerWorld = vec3(worldMatrix * vec4(col.GetOffset(), 1.0f));
+			const f32 maxScale = std::max({ glm::length(vec3(worldMatrix[0])), glm::length(vec3(worldMatrix[1])), glm::length(vec3(worldMatrix[2])) });
+			const f32 r = sphere->Radius * maxScale;
+
+			NavMeshObstacle obs;
+			obs.type = ENavMeshObstacleType::Sphere;
+			obs.center = centerWorld;
+			obs.radius = r;
+			obs.minBounds = centerWorld - vec3(r);
+			obs.maxBounds = centerWorld + vec3(r);
+			obstacles.push_back(obs);
+			++stats.colliderCount;
+		}
+		else if (const auto* capsule = std::get_if<CapsuleShape>(&col.GetShape()))
+		{
+			const f32 halfH = capsule->Height * 0.5f;
+			const vec3 localA = col.GetOffset() + vec3(0.0f, -halfH, 0.0f);
+			const vec3 localB = col.GetOffset() + vec3(0.0f, halfH, 0.0f);
+			const vec3 worldA = vec3(worldMatrix * vec4(localA, 1.0f));
+			const vec3 worldB = vec3(worldMatrix * vec4(localB, 1.0f));
+			const f32 maxScale = std::max({ glm::length(vec3(worldMatrix[0])), glm::length(vec3(worldMatrix[1])), glm::length(vec3(worldMatrix[2])) });
+			const f32 r = capsule->Radius * maxScale;
+
+			NavMeshObstacle obs;
+			obs.type = ENavMeshObstacleType::Capsule;
+			obs.center = worldA;
+			obs.segmentEnd = worldB;
+			obs.radius = r;
+			obs.minBounds = glm::min(worldA, worldB) - vec3(r);
+			obs.maxBounds = glm::max(worldA, worldB) + vec3(r);
+			obstacles.push_back(obs);
 			++stats.colliderCount;
 		}
 	}
@@ -567,6 +629,68 @@ bool DefaultNavMeshBuilder::Build(const NavMeshBuildInput& input, NavMeshData& o
 			continue;
 		}
 
+		if (!input.obstacles.empty())
+		{
+			const vec3 triCenter = (p0 + p1 + p2) * (1.0f / 3.0f);
+			const f32 agentRadius = std::max(0.0f, input.settings.agentRadius);
+			const f32 agentHeight = std::max(0.0f, input.settings.agentHeight);
+			bool blocked = false;
+			for (const NavMeshObstacle& obs : input.obstacles)
+			{
+				if (obs.type == ENavMeshObstacleType::Box)
+				{
+					if (triCenter.y < obs.maxBounds.y - 0.05f &&
+						triCenter.y >= obs.minBounds.y - agentHeight &&
+						triCenter.x >= obs.minBounds.x - agentRadius &&
+						triCenter.x <= obs.maxBounds.x + agentRadius &&
+						triCenter.z >= obs.minBounds.z - agentRadius &&
+						triCenter.z <= obs.maxBounds.z + agentRadius)
+					{
+						blocked = true;
+						break;
+					}
+				}
+				else if (obs.type == ENavMeshObstacleType::Sphere)
+				{
+					if (triCenter.y <= obs.maxBounds.y && triCenter.y >= obs.minBounds.y - agentHeight)
+					{
+						const f32 dx = triCenter.x - obs.center.x;
+						const f32 dz = triCenter.z - obs.center.z;
+						const f32 r = obs.radius + agentRadius;
+						if (dx * dx + dz * dz <= r * r)
+						{
+							blocked = true;
+							break;
+						}
+					}
+				}
+				else if (obs.type == ENavMeshObstacleType::Capsule)
+				{
+					if (triCenter.y <= obs.maxBounds.y && triCenter.y >= obs.minBounds.y - agentHeight)
+					{
+						const vec2 a(obs.center.x, obs.center.z);
+						const vec2 b(obs.segmentEnd.x, obs.segmentEnd.z);
+						const vec2 p(triCenter.x, triCenter.z);
+						const vec2 ab = b - a;
+						const f32 abLenSq = glm::dot(ab, ab);
+						const f32 t = abLenSq > 1e-6f ? std::clamp(glm::dot(p - a, ab) / abLenSq, 0.0f, 1.0f) : 0.0f;
+						const vec2 closest = a + ab * t;
+						const vec2 diff = p - closest;
+						const f32 r = obs.radius + agentRadius;
+						if (glm::dot(diff, diff) <= r * r)
+						{
+							blocked = true;
+							break;
+						}
+					}
+				}
+			}
+			if (blocked)
+			{
+				continue;
+			}
+		}
+
 		const uint32 w0 = getOrInsertVertex(p0);
 		const uint32 w1 = getOrInsertVertex(p1);
 		const uint32 w2 = getOrInsertVertex(p2);
@@ -627,6 +751,224 @@ bool DefaultNavMeshBuilder::Build(const NavMeshBuildInput& input, NavMeshData& o
 	}
 
 	outData.stats.sharedEdgeMs = lap();
+
+	// 평평한 인접 삼각형/폴리곤을 경계 격자 정점을 유지한 채 볼록 블록으로 병합 (NAV-L04)
+	{
+		constexpr f32 kMergeCosMaxAngle = 0.9998477f; // cos(1 deg)
+		constexpr f32 kMergeMaxPlaneDist = 0.01f;
+		constexpr size_t kMergeMaxVerts = 16;
+
+		const auto buildMergedVertices = [&](const NavMeshPoly& a, size_t eA, const NavMeshPoly& b, size_t eB,
+			std::vector<uint32>& outVerts) -> bool
+		{
+			const size_t nA = a.vertexIndices.size();
+			const size_t nB = b.vertexIndices.size();
+			if (nA + nB - 2 > kMergeMaxVerts)
+			{
+				return false;
+			}
+			outVerts.clear();
+			outVerts.reserve(nA + nB - 2);
+			// A의 (eA+1)부터 eA까지 순회 (공유 에지 eA->eA+1의 반대쪽 경계)
+			for (size_t i = 0; i < nA; ++i)
+			{
+				outVerts.push_back(a.vertexIndices[(eA + 1 + i) % nA]);
+			}
+			// B의 (eB+2)부터 (nB-2)개 추가 (공유 에지 정점 제외)
+			for (size_t i = 2; i < nB; ++i)
+			{
+				outVerts.push_back(b.vertexIndices[(eB + i) % nB]);
+			}
+
+			// 중복 정점 검사 (단순 폐루프 유지)
+			for (size_t i = 0; i < outVerts.size(); ++i)
+			{
+				for (size_t j = i + 1; j < outVerts.size(); ++j)
+				{
+					if (outVerts[i] == outVerts[j])
+					{
+						return false;
+					}
+				}
+			}
+
+			// 볼록성 검사 (법선 방향 기준 비오목, 일직선 경계 정점은 허용)
+			const size_t m = outVerts.size();
+			for (size_t i = 0; i < m; ++i)
+			{
+				const vec3& prev = outData.vertices[outVerts[(i + m - 1) % m]];
+				const vec3& curr = outData.vertices[outVerts[i]];
+				const vec3& next = outData.vertices[outVerts[(i + 1) % m]];
+				const vec3 c = glm::cross(curr - prev, next - curr);
+				if (glm::dot(c, a.normal) < -1e-5f)
+				{
+					return false;
+				}
+			}
+			return true;
+		};
+
+		const size_t origCount = outData.polygons.size();
+		std::vector<uint8> removed(origCount, 0);
+		std::vector<uint32> mergedVerts;
+		bool anyMerged = false;
+
+		for (size_t pA = 0; pA < origCount; ++pA)
+		{
+			if (removed[pA])
+			{
+				continue;
+			}
+			bool mergedThisPoly = true;
+			while (mergedThisPoly)
+			{
+				mergedThisPoly = false;
+				auto& polyA = outData.polygons[pA];
+				const size_t nA = polyA.vertexIndices.size();
+				for (size_t eA = 0; eA < nA; ++eA)
+				{
+					const int32 pB = polyA.neighbors[eA];
+					if (pB < 0 || static_cast<size_t>(pB) == pA || removed[static_cast<size_t>(pB)])
+					{
+						continue;
+					}
+					const auto& polyB = outData.polygons[static_cast<size_t>(pB)];
+					if (std::abs(polyA.cost - polyB.cost) > 1e-4f)
+					{
+						continue;
+					}
+					if (glm::dot(polyA.normal, polyB.normal) < kMergeCosMaxAngle)
+					{
+						continue;
+					}
+					bool coplanar = true;
+					for (uint32 vIdx : polyB.vertexIndices)
+					{
+						const f32 dist = std::abs(glm::dot(outData.vertices[vIdx] - polyA.center, polyA.normal));
+						if (dist > kMergeMaxPlaneDist)
+						{
+							coplanar = false;
+							break;
+						}
+					}
+					if (!coplanar)
+					{
+						continue;
+					}
+
+					const uint32 u = polyA.vertexIndices[eA];
+					const uint32 v = polyA.vertexIndices[(eA + 1) % nA];
+					const size_t nB = polyB.vertexIndices.size();
+					size_t eB = nB;
+					for (size_t j = 0; j < nB; ++j)
+					{
+						if (polyB.vertexIndices[j] == v && polyB.vertexIndices[(j + 1) % nB] == u)
+						{
+							eB = j;
+							break;
+						}
+					}
+					if (eB == nB)
+					{
+						continue;
+					}
+					if (!buildMergedVertices(polyA, eA, polyB, eB, mergedVerts))
+					{
+						continue;
+					}
+
+					// 병합 실행: polyA를 갱신하고 polyB의 이웃 포인터를 polyA로 리디렉션
+					std::vector<int32> newNeighbors;
+					newNeighbors.reserve(mergedVerts.size());
+					for (size_t i = 0; i < nA; ++i)
+					{
+						const size_t srcEdge = (eA + 1 + i) % nA;
+						if (i + 1 < nA)
+						{
+							newNeighbors.push_back(polyA.neighbors[srcEdge]);
+						}
+					}
+					for (size_t i = 1; i < nB; ++i)
+					{
+						const size_t srcEdge = (eB + i) % nB;
+						newNeighbors.push_back(polyB.neighbors[srcEdge]);
+					}
+
+					polyA.vertexIndices = mergedVerts;
+					polyA.neighbors = std::move(newNeighbors);
+					vec3 center(0.0f);
+					for (uint32 idx : polyA.vertexIndices)
+					{
+						center += outData.vertices[idx];
+					}
+					polyA.center = center / static_cast<f32>(polyA.vertexIndices.size());
+
+					removed[static_cast<size_t>(pB)] = 1;
+					for (int32 nb : polyA.neighbors)
+					{
+						if (nb >= 0 && !removed[static_cast<size_t>(nb)])
+						{
+							auto& nbPoly = outData.polygons[static_cast<size_t>(nb)];
+							for (int32& ref : nbPoly.neighbors)
+							{
+								if (ref == pB)
+								{
+									ref = static_cast<int32>(pA);
+								}
+							}
+						}
+					}
+
+					anyMerged = true;
+					mergedThisPoly = true;
+					break;
+				}
+			}
+		}
+
+		if (anyMerged)
+		{
+			std::vector<NavMeshPoly> compacted;
+			compacted.reserve(origCount);
+			for (size_t i = 0; i < origCount; ++i)
+			{
+				if (!removed[i])
+				{
+					auto& poly = outData.polygons[i];
+					poly.neighbors.assign(poly.vertexIndices.size(), -1);
+					compacted.push_back(std::move(poly));
+				}
+			}
+			outData.polygons = std::move(compacted);
+
+			// 병합된 폴리곤 기준으로 1차 공유 에지 이웃 재구축
+			edgeMap.clear();
+			edgeMap.reserve(outData.polygons.size() * 4);
+			for (int32 p = 0; p < static_cast<int32>(outData.polygons.size()); ++p)
+			{
+				auto& poly = outData.polygons[static_cast<size_t>(p)];
+				const size_t n = poly.vertexIndices.size();
+				for (size_t e = 0; e < n; ++e)
+				{
+					const UndirectedEdgeKey key(poly.vertexIndices[e], poly.vertexIndices[(e + 1) % n]);
+					const auto it = edgeMap.find(key);
+					if (it == edgeMap.end())
+					{
+						edgeMap.emplace(key, EdgeRef{ p, static_cast<int32>(e) });
+					}
+					else if (it->second.polyIdx != p)
+					{
+						auto& otherPoly = outData.polygons[static_cast<size_t>(it->second.polyIdx)];
+						if (otherPoly.neighbors[static_cast<size_t>(it->second.edgeIdx)] == -1 && poly.neighbors[e] == -1)
+						{
+							poly.neighbors[e] = it->second.polyIdx;
+							otherPoly.neighbors[static_cast<size_t>(it->second.edgeIdx)] = p;
+						}
+					}
+				}
+			}
+		}
+	}
 
 	const PolygonGridXZ polygonGrid(outData);
 	std::vector<int32> candidates;
@@ -738,11 +1080,20 @@ bool DefaultNavMeshBuilder::Build(const NavMeshBuildInput& input, NavMeshData& o
 					if (polyB.vertexIndices.size() < 3) continue;
 
 					const vec3& b0 = outData.vertices[polyB.vertexIndices[0]];
-					const vec3& b1 = outData.vertices[polyB.vertexIndices[1]];
-					const vec3& b2 = outData.vertices[polyB.vertexIndices[2]];
-					if (!isPointInsideTriXZ(mid, b0, b1, b2)) continue;
-
-					const vec3 closestOnB = ClosestPointOnTriangle3D(mid, b0, b1, b2);
+					bool inside = false;
+					vec3 closestOnB(0.0f);
+					for (size_t k = 1; k + 1 < polyB.vertexIndices.size(); ++k)
+					{
+						const vec3& b1 = outData.vertices[polyB.vertexIndices[k]];
+						const vec3& b2 = outData.vertices[polyB.vertexIndices[k + 1]];
+						if (isPointInsideTriXZ(mid, b0, b1, b2))
+						{
+							inside = true;
+							closestOnB = ClosestPointOnTriangle3D(mid, b0, b1, b2);
+							break;
+						}
+					}
+					if (!inside) continue;
 					if (std::abs(mid.y - closestOnB.y) > maxStep) continue;
 
 					polyA.extraLinks.push_back({ pB, a0, a1 });
