@@ -2,6 +2,39 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-14] 식생 표현 방식 정리와 분기 대기
+
+- [식생 표현 방식 비교와 분기](../Plans/World/FoliageRenderingStrategyPlan.md)를 추가했다. 블레이드·클럼프·카드·지형 셰이딩 비교, Q1~Q3 구현 계약(평균색 필드, 뿌리 셰이딩, 투과 플래그), 모델 식생 솎기 규칙, 에셋 `grass_medium_01_4k` 분석, 분기 A/B/C를 담았다. 설계 근거는 Notion `BamEngine | 37 · Foliage Rendering Strategy`에 기록했다.
+- 사용자 확인: 지형 알베도를 다시 임포트해 Q1 평균색이 적용됨을 확인했다. GrassCardLab 스크린샷(4장) 평가는 Q2 뿌리 AO가 보이고 Q3는 역광 샷이 없어 판단하지 못했다. 빌드·CTest 결과는 보고 전이다.
+- `grass_medium_01_4k`는 변형 노드가 X축으로 최대 3m 떨어져 있어 변형 루트의 위치를 빼지 않으면 덤불이 배치 지점에서 어긋난다(미수정). 다음 분기는 사용자 결정 대기다.
+- 작업 트리를 기능별로 나눠 로컬 커밋했다(푸시·빌드·테스트 안 함, 모든 해시는 로컬 main).
+  - 식생: `a386812d` 식생 타입 편집기, `df608f85` 모델 식생 인스턴스 루트 기준 감쇠, `d070f642` 텍스처 평균 색, `e813974c` 잔디 카드 뿌리 셰이딩·역광 투과.
+  - 월드·런타임: `b57c753c` NavMesh, `f6d7eba5` 게임플레이 갱신 조건, `d7058d2f` 물 텍스처, `2af8b113` SpringArm 기본 Pitch 30(출처 미확인, 확인 필요).
+  - 렌더·RHI·리소스: `a557d4e6` 렌더 그래프 리소스 접근, `d3a64c0c` 동적 인스턴스 업로드 페이지, `14838616` 활성 슬롯 조회 공유, `92c431e5` 0바이트 임시 파일 덮어쓰기.
+  - 에디터·씬·직렬화: `c6755e43` 씬 히스토리, `7a4131bb` 스칼라 타입 목록, `6751390a` 엔티티 ID, `aa321d20`/`9734ef09`/`59babc9c` 모델 미리보기·로딩·폴더 바, `c3c97a09` 텍스처 워커 로그.
+  - 빌드·로캘·문서: `678807d3`, `e521d16c`, `e3346315`, `41636c80`, `0d1ccdc7`.
+
+### [2026-12-14] 잔디 카드 품질 시험 랩
+
+- 사용자 요청으로 원거리·모델 잔디 대신 일반 잔디 카드의 근거리 품질부터 올린다. 생성기 `Tools/Scripts/generate_grass_card_lab.py`를 추가하고 실행해 `Assets/Samples/GrassCardLab`(32m 평평한 타일 1개, 1m 격자, 레이어 0 잔디, 카드 BentCluster 밀도 4·크기 2, 컬링 60m, 솎기 끔, 바람 0.3, 지면 평판 꺼짐)을 만들었다. 샷 카메라: GC-Eye, GC-Macro, GC-Low, GC-Over. 파일 크기·엔티티만 확인했고 Editor에서 열어 보지 않았다.
+- 확인한 제약: 엔진 카드 메시(`CreateFoliageCardMesh`)의 UV는 (u, 높이)라 텍스처 위쪽 행이 카드 뿌리다. 현재 `MeadowGrassAlbedo.png`(512², RGBA)도 뿌리가 위로 뒤집혀 있다. 카드 프리셋은 텍스처 전체를 한 장으로 쓰므로 아틀라스는 지원하지 않는다.
+- 사용자 보고(랩 첫 화면): 뿌리 색과 지형 색이 다르고, 조명이 평평하며, 조금만 멀어지면 잔디가 없고, 감소 구간이 디더처럼 보인다. 뿌리 색은 압축(BC7) 지형 알베도를 CPU가 읽지 못해 기본 연두색(0.35, 0.65, 0.25)이 들어간 탓이다.
+- Q1 텍스처 평균색: `DirectXTexCompressor::GetRawCompressedData`가 결과(캐시 적중 포함)의 가장 작은 밉을 풀어 선형 평균색을 `TextureCompressionResult::AverageColor`로 돌려준다. 에디터 `TextureImporter`와 `BamAssetWorker`가 이를 `Texture::SetAverageColor`로 넘기고 `.bamtex`에 선택 필드 `AverageColor`(f32 4개)로 저장한다. 형식 버전은 1 그대로이며 옛 파일은 필드 없이 읽힌다. `GetFoliageTerrainLayerColor`는 평균색을 먼저 쓰고, 없으면 기존 RGBA8 샘플·기본색으로 물러난다. 기존 지형 알베도는 다시 임포트해야 평균색이 생긴다. `Texture`의 멤버가 늘어 Slime 모듈 DLL을 다시 빌드해야 한다.
+- 뿌리 블렌딩을 지형 색 바꿔치기에서 색조 입히기로 바꿨다(`foliageCard.hlsli` `BlendGrassCardRoot`): 지형 색에 카드/지형 휘도 비(0.5~1.5로 제한)를 곱해 줄기 명암을 남긴다. 법선 블렌딩은 그대로다.
+- Q2 뿌리 음영: `BlendGrassCardRoot`가 G-Buffer AO를 높이로 낮춘다(뿌리 0.35 → 높이 0.6에서 1, 환경광에만 적용). 뿌리 법선은 인스턴스 위 방향으로 절반만 세운다(전에는 전부 세워 뿌리가 해와 하늘빛을 정면으로 받았다). 시그니처에 `inout float ao`를 더해 `gbufferPS`, Shader Graph 생성 코드(`ShaderGraphCompiler`), `ShaderGraphCheck` 기대 문자열을 함께 바꿨다. 상수는 화면 확인 전 시작값이다.
+- Q3 역광 투과: G-Buffer 메시 플래그 `FLAG_FOLIAGE_TRANSMISSION`(0x100, `_Normal` 16F 정수)을 추가하고 잔디 카드(`GrassRoot.w > 0`)가 `gbufferPS`·Shader Graph 생성 코드에서 자동으로 켠다. `lightingPS`의 DefaultLit 경로가 방향광에 대해 `CalcFoliageTransmission`(N·L < 0 면, 알베도/π × 0.6, 빛을 마주 볼수록 강함)을 더한다. 등진 면은 자기 카드가 섀도맵에서 가리므로 캐스케이드 그림자를 −법선으로 다시 읽어 다른 물체의 그림자만 적용하고 구름 그림자도 곱한다. 기존 Subsurface 모델은 피부용(화면 공간 산란 블러·광택·그림자 무시 투과)이라 쓰지 않았다. 점·스폿광과 레이트레이싱 그림자는 투과하지 않는다. `ShaderGraphCheck`에 플래그 기대 문자열을 추가했다.
+- `AssetWorkerTextureOutputCheck`가 `AverageColor` 존재·범위를 검사하고, 선형 RGBA 출력은 가장 작은 밉 바이트 평균과 대조한다. 빌드·CTest·Editor 확인 전이다.
+
+### [2026-12-13] 식생 타입 편집기
+
+- 사용자 보고: 식생 타입 사용 시 프레임 드랍, 타입을 편집할 방법이 없다. `BL_GrassClumps.bamfoliage.json`은 `CullDistance` 1000이고 `ShadowDistance`·`DensityFalloffDistance` 필드가 없어 0(제한 없음·솎기 없음)으로 읽힌다. 프레임 드랍의 유력한 원인으로 보며 캡처로 확인하지 않았다.
+- `FoliageTypeEditor`(`Editor/Source/ImGui/ResourceEditor`)를 추가했다. `TerrainLayerEditor`와 같은 구조로 `FoliageTypeSettings` 사본을 반사 속성 표로 편집하고, 실행 취소·저장(`FoliageTypeEditor.Save`)·문서 이력을 지원한다. 저장은 `SetSettings` 검증(음수 거리·중복 변형 루트 거부)을 통과해야 파일을 쓴다. 저장 후 핫 리로드가 런타임 타입을 갱신한다.
+- 단축키 문맥 `EShortcutContext::FoliageTypeEditor`를 열거 끝에 추가했다. 변형 `ModelRoot` 노드 선택 콤보가 타입 편집기에서도 같은 설정의 `ModelHandle`을 쓰도록 했다. 로캘은 `Editor.ResourceEditor.csv`와 새 `Editor.FoliageTypeEditor.csv`.
+- 빌드·Editor 확인 전이다. `BL_GrassClumps` 값은 바꾸지 않았다(새 편집기로 사용자가 조정해 확인).
+- 모델 잔디 거리 솎기(문제 2·3의 2단계): 사용자가 여러 메시로 된 `rbojr` 모델 잔디에서 원거리 깜빡임, 메시와 빌보드 사이의 띠, 흐린 근거리 잔디를 보고했다. C2 솎기를 모델 식생 소스(부품·빌보드)에도 적용했다(`TerrainSystem`). 난수 키가 인스턴스 중심이므로 한 인스턴스의 부품은 함께 남거나 함께 빠진다. 확대 기준을 부품 원점에서 인스턴스 뿌리로 바꿨다(CPU `AppendFoliageCpuDraws`, GPU `foliageCullCS`). 이렇게 해야 부품 오프셋이 함께 늘어나 부품이 흩어지지 않는다. `TerrainDataCheck` 링 검사에 부품 오프셋 검사를 추가했다. 단일 메시 나무는 계속 제외한다. 사용자 확인: 원거리 깜빡임이 줄었다(TerrainDataCheck 결과는 보고 전).
+- 식생 타입 편집기 실사용: 사용자가 편집기로 `BL_GrassClumps`를 저장하고(세 변형 `UseAuthoredLod2` 켬, CullDistance 150) GrassHill 레이어에서 `UseFoliageType`을 켰다. 편집기 저장·핫 리로드가 동작함을 확인했다.
+- 빌보드 진단: "빌보드 3줄"은 `T_rbojr_4K_Billboard_B-O`가 A·B·C 옆모습 3줄을 담은 아틀라스인데 엔진 생성 쿼드가 UV 0~1 전체를 찍어서 생긴다. `UseAuthoredLod2`로 바꾸자 변형별 한 줄만 나왔지만, 원본 카드가 고정 방향 세로판이라 멀리서 흰 대시로 흩어져 보였다(`Game View_20261214_032412_613.png`). `BillboardDistance` 1000은 `CullDistance − FadeDistance` 이상이라 검증에서 거부되어 잔디 전체가 사라진다(`Game View_20261214_031410_112.png`). 카드가 희게 뜨는 원인은 미확인이다(알베도 BC7 sRGB, 노멀 BC5로 투과 채널 없음). 계획 9절에 후속안을 기록했다.
+
 ### [2026-12-14] 랜드스케이프 내비게이션 4단계 마무리 (NAV-L04 평평한 영역 볼록 블록 병합)
 
 - [랜드스케이프 물리·내비게이션 계획](../Plans/World/LandscapePhysicsNavigationPlan.md) 4단계 나머지(`NAV-L04`)를 반영했다.
@@ -110,6 +143,7 @@ This document tracks implementation details, architectural decisions, and techni
 
 ### [2026-12-13] 2차 구조 개편 통합 점검
 
+- 2차 개편 변경 65개 파일을 로컬 main `6831c3a0`으로 커밋했다. [개편 결과와 남은 확인 항목](../Technical/Core/RuntimeCodeMap.md#2차-구조-개편-결과)에 1차 병합 이후의 검증 범위를 정리했다.
 - 기존 x64-ninja-release의 Ninja 파일과 Unity 소스에서 Renderer·DeferredScene·타임라인 카메라·리소스 진단·Scene View 관련 구현 파일 22개가 각각 한 번씩 컴파일 대상으로 포함된 것을 확인했다. 생성된 BamEngine.gen.cpp의 Graph.Id 메타데이터에서 기능별 헤더 16개의 노드 ID 155개가 각각 한 번씩 나타났다.
 - Release 구성의 CTest 등록은 99개다. [헤더 검증 절차](../Technical/Core/RuntimeHeaderDependencies.md#실행-순서)의 9개는 선별 검사다. 등록 수는 실제 실행 수를 나타내지 않는다.
 - [SDKConsumerCheck](../../Engine/examples/SDKConsumerCheck/main.cpp)에 활성 리소스 수 대조와 단독 노드·자기 참조 검사를 추가했다. Release Engine.dll의 내보내기 표에서 GetDependencySnapshot과 HasKnownCycle을 확인했다. 사용자가 독립 SDK 빌드와 테스트 완료를 보고했고, sdk-public-headers-release의 CTest 로그에서 SDKConsumerCheck 1/1 통과를 확인했다. 실행 당시 활성 리소스는 0개였다.
@@ -138,6 +172,11 @@ This document tracks implementation details, architectural decisions, and techni
 - 개편 브랜치를 `cd3bbcaf`까지 main에 병합했다. [Runtime 코드 지도](../Technical/Core/RuntimeCodeMap.md#arch-01부터-arch-05까지-검증-범위)에 병합 전후 검증 범위를 구분했다.
 - 병합 후 기존 식생 작업이 포함된 환경에서 [ResourceHandleCheck](../../Engine/examples/ResourceHandleCheck.cpp)의 CheckFoliageModelParts가 모델 생성 단계에서 실패했다. SourceNodeKey가 있는 노드의 메시 하나에 대응하는 MeshAttachmentKeys가 비어 있었다. `b1649af5`에서 테스트 데이터에 연결 키를 추가하고 실패 구간과 줄 번호를 출력하도록 했다. Model::OnPostLoad의 검증 조건은 유지했다.
 - 사용자가 수정 후 병합된 main에서 전체 테스트 통과를 보고했다. 이 결과는 2차 개편 전 기준이다.
+
+### [2026-12-12] ProjectSlime 촉수 기능 사용자 검증
+
+- 사용자가 촉수 기능을 직접 검증했다. [첫 스테이지 개발 계획](../ProjectSlimeStageDevelopmentPlan.md#2026-12-12-촉수-기능-검증)과 게임 프로젝트의 `Docs/Movement.md`에 반영했다.
+- 검증 환경과 개별 결과는 미보고다. DEV-006 전체와 독립 Client의 검증 상태는 유지했다.
 
 ### [2026-12-12] 랜드스케이프 월드 타일 미리보기와 바이옴별 식생 후보
 
@@ -190,6 +229,11 @@ This document tracks implementation details, architectural decisions, and techni
 - **변경:** `Model::BuildRenderParts`가 기본 파트와 같은 모델 로컬 행렬에 붙은 LOD1·LOD2 메시를 독립 파트에서 제외한다. Foliage의 리소스 준비와 드로우 소스 생성이 모두 이 목록을 쓴다. 다른 위치에 재사용한 메시와 레이어의 원거리 빌보드는 기존 경로로 처리한다.
 - **확인:** Quixel 잔디 에셋의 모델 데이터에서 9개 노드 부착 중 6개가 같은 위치의 명시적 LOD 링크와 일치했다. `ResourceHandleCheck`에 두 LOD 링크와 다른 위치의 메시 재사용을 포함한 회귀 사례를 추가했다. 빌드·CTest·Editor 화면과 프레임 시간은 미검증이다. [모델·Foliage 개발 계획](../Plans/World/ModelAndFoliageMeshPlan.md)
 
+### [2026-12-12] 에이전트 협업 지침과 문서 탐색 정비
+
+- [AGENTS.md 13절](../../AGENTS.md#13-연속-작업의-진행-보고와-마무리)에 구현 전 실행 흐름과 변경 영향 확인, 책임 단위 변경, 구현 후 검증 범위 보고를 반영했다. 파일 편집·빌드·테스트·Git 권한은 2절을 따른다.
+- [문서 색인](../INDEX.md)과 Notion 운영 문서를 연결하고, 엔진·에디터·클라이언트 작성 지침과 에디터 UX 검증 지침의 상대 링크를 복구했다.
+- 문서 경로와 해당 절을 대조하고 변경 diff를 확인했다. 빌드와 테스트는 실행하지 않았다. 기존 Docs 전체의 본문 링크 감사는 별도 범위다.
 ### [2026-12-12] ARCH-01~05 로컬 통합 준비
 
 - 엔진과 게임 모듈 변경은 `a6503453`, Editor와 Client 변경은 `4115ce81`에 정리했다. [Runtime 코드 지도](../Technical/Core/RuntimeCodeMap.md)에 검증 범위를 기록했다.
