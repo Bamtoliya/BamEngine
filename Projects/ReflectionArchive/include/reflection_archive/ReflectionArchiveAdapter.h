@@ -378,6 +378,27 @@ namespace archive_reflection
             return {};
         }
 
+        template<typename... Types>
+        struct ScalarTypeDispatch
+        {
+            static bool Contains(std::type_index type) noexcept
+            {
+                return ((type == std::type_index{ typeid(Types) }) || ...);
+            }
+
+            template<typename Visitor>
+            static archive::ArchiveResult Visit(std::type_index type, std::string_view field, Visitor&& visitor)
+            {
+                archive::ArchiveResult result{ archive::ArchiveErrorCode::UnsupportedType, std::string{ field } };
+                ((type == std::type_index{ typeid(Types) }
+                    ? (result = visitor.template operator()<Types>(), true) : false) || ...);
+                return result;
+            }
+        };
+
+        using ArchiveScalarTypes = ScalarTypeDispatch<bool, std::int8_t, std::uint8_t, std::int16_t, std::uint16_t,
+            std::int32_t, std::uint32_t, std::int64_t, std::uint64_t, float, double, std::string, std::wstring>;
+
         template<typename T>
         bool TryWriteScalar(archive::IArchive& ar, const reflection::PropertyInfo& property,
             const reflection::ValueView& value, archive::ArchiveResult& result)
@@ -394,8 +415,8 @@ namespace archive_reflection
         }
 
         template<typename... Types>
-        archive::ArchiveResult WriteScalar(archive::IArchive& ar,
-            const reflection::PropertyInfo& property, const reflection::ValueView& value)
+        archive::ArchiveResult WriteScalar(ScalarTypeDispatch<Types...>,
+            archive::IArchive& ar, const reflection::PropertyInfo& property, const reflection::ValueView& value)
         {
             archive::ArchiveResult result;
 
@@ -447,8 +468,8 @@ namespace archive_reflection
         }
 
         template<typename... Types>
-        std::optional<archive::ArchiveResult> WriteScalarArray(archive::IArchive& ar,
-            const reflection::PropertyInfo& property, const reflection::ValueView& value)
+        std::optional<archive::ArchiveResult> WriteScalarArray(ScalarTypeDispatch<Types...>,
+            archive::IArchive& ar, const reflection::PropertyInfo& property, const reflection::ValueView& value)
         {
             archive::ArchiveResult result;
 
@@ -491,8 +512,8 @@ namespace archive_reflection
         }
 
         template<typename... Types>
-        std::optional<archive::ArchiveResult> ReadScalarArray(const archive::IArchive& ar,
-            const reflection::PropertyInfo& property, const reflection::ObjectView& object)
+        std::optional<archive::ArchiveResult> ReadScalarArray(ScalarTypeDispatch<Types...>,
+            const archive::IArchive& ar, const reflection::PropertyInfo& property, const reflection::ObjectView& object)
         {
             archive::ArchiveResult result;
 
@@ -545,8 +566,8 @@ namespace archive_reflection
         }
 
         template<typename... Types>
-        std::optional<archive::ArchiveResult> WriteFixedArray(archive::IArchive& ar,
-            const reflection::PropertyInfo& property, const reflection::ObjectView& object)
+        std::optional<archive::ArchiveResult> WriteFixedArray(ScalarTypeDispatch<Types...>,
+            archive::IArchive& ar, const reflection::PropertyInfo& property, const reflection::ObjectView& object)
         {
             archive::ArchiveResult result;
 
@@ -605,8 +626,8 @@ namespace archive_reflection
         }
 
         template<typename... Types>
-        std::optional<archive::ArchiveResult> ReadFixedArray(const archive::IArchive& ar,
-            const reflection::PropertyInfo& property, const reflection::ObjectView& object)
+        std::optional<archive::ArchiveResult> ReadFixedArray(ScalarTypeDispatch<Types...>,
+            const archive::IArchive& ar, const reflection::PropertyInfo& property, const reflection::ObjectView& object)
         {
             archive::ArchiveResult result;
 
@@ -686,41 +707,20 @@ namespace archive_reflection
             return result;
         }
 
-        template<typename... Types>
-        struct ScalarTypeDispatch
-        {
-            static bool Contains(std::type_index type) noexcept
-            {
-                return ((type == std::type_index{ typeid(Types) }) || ...);
-            }
-
-            template<typename Visitor>
-            static archive::ArchiveResult Visit(std::type_index type, std::string_view field, Visitor&& visitor)
-            {
-                archive::ArchiveResult result{ archive::ArchiveErrorCode::UnsupportedType, std::string{ field } };
-                ((type == std::type_index{ typeid(Types) }
-                    ? (result = visitor.template operator()<Types>(), true) : false) || ...);
-                return result;
-            }
-        };
-
-        using MapScalarTypes = ScalarTypeDispatch<bool, std::int8_t, std::uint8_t, std::int16_t, std::uint16_t,
-            std::int32_t, std::uint32_t, std::int64_t, std::uint64_t, float, double, std::string, std::wstring>;
-
         inline bool IsMapScalarType(std::type_index type, const reflection::Registry* registry)
         {
-            return MapScalarTypes::Contains(type) || FindSupportedEnum(registry, type) != nullptr;
+            return ArchiveScalarTypes::Contains(type) || FindSupportedEnum(registry, type) != nullptr;
         }
 
         inline archive::ArchiveResult WriteMapScalar(archive::IArchive& ar,
             std::string_view field, const reflection::ValueView& value, const reflection::Registry* registry)
         {
-            if (!MapScalarTypes::Contains(value.GetCppType()))
+            if (!ArchiveScalarTypes::Contains(value.GetCppType()))
             {
                 return WriteEnumValue(ar, field, value, registry);
             }
 
-            return MapScalarTypes::Visit(value.GetCppType(), field, [&]<typename T>() -> archive::ArchiveResult
+            return ArchiveScalarTypes::Visit(value.GetCppType(), field, [&]<typename T>() -> archive::ArchiveResult
                 {
                     const auto* source = value.Get<T>();
 
@@ -754,7 +754,7 @@ namespace archive_reflection
         archive::ArchiveResult ReadMapScalar(const archive::IArchive& ar, std::string_view field,
             std::type_index type, const reflection::Registry* registry, Visitor&& visitor)
         {
-            if (!MapScalarTypes::Contains(type))
+            if (!ArchiveScalarTypes::Contains(type))
             {
                 const auto* enumeration = FindSupportedEnum(registry, type);
 
@@ -766,7 +766,7 @@ namespace archive_reflection
                 return ReadEnumValue(ar, field, *enumeration, visitor);
             }
 
-            return MapScalarTypes::Visit(type, field,
+            return ArchiveScalarTypes::Visit(type, field,
                 [&]<typename T>() -> archive::ArchiveResult
                 {
                     T value{};
@@ -806,14 +806,14 @@ namespace archive_reflection
             {
                 return sequence && IsAutomaticContainerSupported(*nested, registry, codecs);
             }
-            if (MapScalarTypes::Contains(property.GetElementCppType()))
+            if (ArchiveScalarTypes::Contains(property.GetElementCppType()))
             {
                 if (property.GetValueKind() == reflection::PropertyValueKind::Array)
                 {
                     return true;
                 }
                 bool supported = false;
-                const auto checked = MapScalarTypes::Visit(property.GetElementCppType(), property.Name,
+                const auto checked = ArchiveScalarTypes::Visit(property.GetElementCppType(), property.Name,
                     [&]<typename T>() -> archive::ArchiveResult
                     {
                         supported = property.IsValueType<std::vector<T>>() || property.IsValueType<std::set<T>>() ||
@@ -1337,9 +1337,7 @@ namespace archive_reflection
             }
             else if (property.GetValueKind() == reflection::PropertyValueKind::Array)
             {
-                const auto scalar = WriteFixedArray<bool, std::int8_t, std::uint8_t, std::int16_t, std::uint16_t,
-                    std::int32_t, std::uint32_t, std::int64_t, std::uint64_t,
-                    float, double, std::string, std::wstring>(ar, property, object);
+                const auto scalar = WriteFixedArray(ArchiveScalarTypes{}, ar, property, object);
 
                 if (scalar)
                 {
@@ -1354,9 +1352,7 @@ namespace archive_reflection
                 property.GetValueKind() == reflection::PropertyValueKind::Set ||
                 property.GetValueKind() == reflection::PropertyValueKind::UnorderedSet)
             {
-                const auto scalar = WriteScalarArray<bool, std::int8_t, std::uint8_t, std::int16_t, std::uint16_t,
-                    std::int32_t, std::uint32_t, std::int64_t, std::uint64_t,
-                    float, double, std::string, std::wstring>(ar, property, readResult.Value);
+                const auto scalar = WriteScalarArray(ArchiveScalarTypes{}, ar, property, readResult.Value);
 
                 if (scalar)
                 {
@@ -1393,10 +1389,7 @@ namespace archive_reflection
             }
             else
             {
-                result = WriteScalar<
-                    bool, std::int8_t, std::uint8_t, std::int16_t, std::uint16_t,
-                    std::int32_t, std::uint32_t, std::int64_t, std::uint64_t,
-                    float, double, std::string, std::wstring>(ar, property, readResult.Value);
+                result = WriteScalar(ArchiveScalarTypes{}, ar, property, readResult.Value);
             }
 
             if (!result)
@@ -1438,8 +1431,8 @@ namespace archive_reflection
         }
 
         template<typename... Types>
-        archive::ArchiveResult ReadScalar(const archive::IArchive& ar,
-            const reflection::PropertyInfo& property, const reflection::ObjectView& object)
+        archive::ArchiveResult ReadScalar(ScalarTypeDispatch<Types...>,
+            const archive::IArchive& ar, const reflection::PropertyInfo& property, const reflection::ObjectView& object)
         {
             archive::ArchiveResult result;
 
@@ -1525,9 +1518,7 @@ namespace archive_reflection
             }
             else if (property.GetValueKind() == reflection::PropertyValueKind::Array)
             {
-                const auto scalar = ReadFixedArray<bool, std::int8_t, std::uint8_t, std::int16_t, std::uint16_t,
-                    std::int32_t, std::uint32_t, std::int64_t, std::uint64_t,
-                    float, double, std::string, std::wstring>(ar, property, object);
+                const auto scalar = ReadFixedArray(ArchiveScalarTypes{}, ar, property, object);
 
                 if (scalar)
                 {
@@ -1542,9 +1533,7 @@ namespace archive_reflection
                 property.GetValueKind() == reflection::PropertyValueKind::Set ||
                 property.GetValueKind() == reflection::PropertyValueKind::UnorderedSet)
             {
-                const auto scalar = ReadScalarArray<bool, std::int8_t, std::uint8_t, std::int16_t, std::uint16_t,
-                    std::int32_t, std::uint32_t, std::int64_t, std::uint64_t,
-                    float, double, std::string, std::wstring>(ar, property, object);
+                const auto scalar = ReadScalarArray(ArchiveScalarTypes{}, ar, property, object);
 
                 if (scalar)
                 {
@@ -1581,10 +1570,7 @@ namespace archive_reflection
             }
             else
             {
-                result = ReadScalar<
-                    bool, std::int8_t, std::uint8_t, std::int16_t, std::uint16_t,
-                    std::int32_t, std::uint32_t, std::int64_t, std::uint64_t,
-                    float, double, std::string, std::wstring>(ar, property, object);
+                result = ReadScalar(ArchiveScalarTypes{}, ar, property, object);
             }
 
             if (!result)

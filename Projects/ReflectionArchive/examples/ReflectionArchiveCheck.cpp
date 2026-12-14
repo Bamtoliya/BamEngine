@@ -4,6 +4,7 @@
 #include <reflection_archive/PropertyArchiveCodecs.h>
 #include <reflection_archive/ReflectionArchiveAdapter.h>
 
+#include <array>
 #include <cstdint>
 #include <iostream>
 #include <map>
@@ -50,6 +51,29 @@ namespace
     {
         int Value = 1;
     };
+
+    struct ScalarFields
+    {
+        std::int32_t Number{};
+        std::array<std::int32_t, 2> Fixed{};
+        std::vector<std::int32_t> Values;
+        std::map<std::string, std::int32_t> ByName;
+
+        bool operator==(const ScalarFields&) const = default;
+    };
+
+    template<typename Archive>
+    bool CheckScalarFields(const reflection::TypeInfo& type)
+    {
+        const ScalarFields source{ -7, { -7, 42 }, { 42, -7 }, { { "sample", -7 } } };
+        Archive writer;
+        Archive reader;
+        std::string document;
+        ScalarFields target{};
+        return archive_reflection::WriteObject(writer, "Data", type, reflection::ObjectView::From(source)) &&
+            writer.Encode(document) && reader.Decode(document) &&
+            archive_reflection::ReadObject(reader, "Data", type, target) && target == source;
+    }
 
     struct OptionalBundle
     {
@@ -310,6 +334,32 @@ int main()
     if (!CheckArchiveNullContract<archive::JsonArchive>() || !CheckArchiveNullContract<archive::BeveArchive>())
     {
         return Fail("IArchive WriteNull/IsNull contract failed.");
+    }
+
+    auto scalarType = reflection::TypeInfo::For<ScalarFields>("test::ScalarFields");
+    auto& fields = scalarType.Properties;
+    fields.push_back(reflection::MakeProperty<&ScalarFields::Number>("Number", "int32_t"));
+    fields.push_back(reflection::MakeProperty<&ScalarFields::Fixed>("Fixed", "std::array<int32_t, 2>"));
+    fields.push_back(reflection::MakeProperty<&ScalarFields::Values>("Values", "std::vector<int32_t>"));
+    fields.push_back(reflection::MakeProperty<&ScalarFields::ByName>("ByName", "std::map<std::string, int32_t>"));
+    if (!CheckScalarFields<archive::JsonArchive>(scalarType) || !CheckScalarFields<archive::BeveArchive>(scalarType))
+    {
+        return Fail("Scalar, fixed array, vector or map round trip failed.");
+    }
+
+    {
+        archive::JsonArchive reader;
+        if (!reader.Parse(R"({"Data":{"Number":42,"Fixed":[1],"Values":[],"ByName":[]}})"))
+        {
+            return Fail("Failed to parse fixed array length fixture.");
+        }
+        const ScalarFields original{ 9, { 3, 4 }, { 5 }, {} };
+        auto target = original;
+        const auto result = archive_reflection::ReadObject(reader, "Data", scalarType, target);
+        if (result.Code != archive::ArchiveErrorCode::InvalidValue || result.Field != "Fixed" || target != original)
+        {
+            return Fail("Invalid fixed array length must preserve the entire target.");
+        }
     }
 
     const OptionalBundle populated = MakePopulatedBundle();

@@ -72,6 +72,12 @@ This document tracks implementation details, architectural decisions, and techni
 - 덮어쓰기마다 모든 패스의 접근 목록을 재탐색하던 코드를 제거했다. 이제 읽은 버전의 다음 작성 패스를 VersionProducerPass에서 조회한다. [렌더 코드 지도](../Technical/Core/RenderCodeMap.md)에 패스 유지·제거 사례를 기록했다.
 - RenderGraphCheck에 여러 패스의 읽기와 덮어쓰기, 미래 버전 거부, 첫 오류 보존, 버전 한도 검사를 추가했다. 등록과 의존성 생성 경로를 정적으로 검토했다. 빌드·CTest·실제 GPU 출력 및 성능 측정은 미실행이다.
 
+### [2026-12-13] 유지보수성 회복 — ReflectionArchive 기본 타입 처리
+
+- 단일 값·고정 배열·벡터와 집합·맵의 읽기와 쓰기에서 반복하던 스칼라 타입 목록을 ArchiveScalarTypes로 통합했다. 기존 13개 타입과 순서, 사용자 코덱 우선순위를 유지했다.
+- [필드 하나의 저장과 복원 추적](../Technical/Core/EngineReflectionIntegration.md#필드-하나의-저장과-복원-추적)에 기본 타입과 엔진 코덱의 확인 위치, 읽기 실패 시 원본 보존 범위를 기록했다.
+- ReflectionArchiveCheck에 JSON·BEVE 정수 왕복과 JSON 고정 배열 길이 오류 시 원본 보존 검사를 추가했다. 기존 목록과 호출부를 정적으로 대조했다. 변경 후 빌드·CTest 및 독립 소비 프로젝트 검증은 미실행이다.
+
 ### [2026-12-13] 유지보수성 회복 — Runtime의 게임플레이 실행 조건
 
 - AI·내비게이션·전투·타임라인에서 반복한 직접 호출 조건을 `SystemManager::IsGameplayUpdateAllowed`로 모았다. 매니저가 없는 독립 실행과 마지막 Update 마스크를 따르는 기존 동작을 유지한다.

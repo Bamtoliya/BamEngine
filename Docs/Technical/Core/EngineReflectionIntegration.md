@@ -18,6 +18,14 @@ Engine::ReflectionRegistry는 엔진 타입 정보와 ECS 컴포넌트 작업의
 기존 EntityComponentRegistry와 별도의 정적 GetEntityComponentRegistry 함수는 제거했다.
 GameObject의 클래스형 ComponentRegistry는 별도로 유지한다.
 
+## 필드 하나의 저장과 복원 추적
+
+1. [ReflectionArchiveAdapter.h](../../../Projects/ReflectionArchive/include/reflection_archive/ReflectionArchiveAdapter.h)의 `WriteObject`와 `ReadObject`가 루트 객체와 등록 타입을 대조한다. `VisitProperties`는 기반 타입이 있으면 `CollectProperties`로 상속된 필드까지 모으고, 없으면 필드를 바로 순회한다. 필드 제외 조건은 `ReadSerializationPolicy`에서 확인한다.
+2. `WriteProperty`와 `ReadProperty`는 등록된 사용자 코덱을 먼저 시도한다. 엔진 타입이라면 아래 등록 순서를 확인한다. 기본 숫자나 문자열이라면 `ArchiveScalarTypes`에서 시작한다. 단일 값과 배열은 이 목록을 펼쳐 타입을 찾고 맵은 같은 목록의 `Contains`와 `Visit`을 쓴다.
+3. 예를 들어 길이 2인 고정 배열에 값이 하나만 들어오면 `TryReadFixedArray`가 해당 필드 이름과 `InvalidValue`를 반환한다. [IArchive::ReadObject](../../../Projects/Archive/include/archive/ArchiveInterface.h)는 복사본에 읽고 성공할 때만 대입하므로 앞서 읽은 일반 값 필드도 원본에 반영되지 않는다. 공유 포인터가 가리키는 객체나 외부 코덱의 부수 효과까지 되돌린다는 보장은 없다.
+
+[ReflectionArchiveCheck](../../../Projects/ReflectionArchive/examples/ReflectionArchiveCheck.cpp)에서 JSON·BEVE 왕복과 JSON 배열 길이 오류를 확인한다. 기본 타입의 지원 범위와 필드 누락 정책은 [독립 모듈 문서](../../../Projects/ReflectionArchive/README.md#타입-처리)를 따른다.
+
 ## 저장 타입의 코덱 등록을 확인할 때
 
 [ReflectionRegistry::Initialize](../../../Engine/Source/Core/Reflection/Private/ReflectionRegistry.cpp)에서 아래 순서로 확인한다.

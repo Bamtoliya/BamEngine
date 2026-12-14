@@ -78,6 +78,12 @@ Optional 필드도 저장 대상이면 이름 충돌 검사에 포함하고, 저
 
 기본 경로는 지원하는 숫자형, bool, std::string과 std::wstring을 처리합니다.
 
+[ReflectionArchiveAdapter.h](include/reflection_archive/ReflectionArchiveAdapter.h)의 `detail::ArchiveScalarTypes`가
+단일 값, 고정 배열, 벡터·집합, 맵 키·값의 공통 스칼라 목록입니다.
+지원 타입을 바꿀 때는 Archive의 단일 값·배열 입출력 지원도 확인합니다.
+[ReflectionArchiveCheck](examples/ReflectionArchiveCheck.cpp)의 `CheckScalarFields`는
+같은 정수를 단일 값·고정 배열·벡터·맵 값으로 저장하고 JSON과 BEVE에서 복원합니다.
+
 scoped enum은 Registry에 등록된 EnumInfo를 이용해 숫자로 저장·복원합니다.
 등록된 중첩 객체는 Registry로 TypeInfo를 찾아 프로퍼티를 처리합니다.
 
