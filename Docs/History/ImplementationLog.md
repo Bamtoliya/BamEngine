@@ -84,6 +84,12 @@ This document tracks implementation details, architectural decisions, and techni
 - [리소스 수명 코드 지도](../Technical/Core/ResourceLifetimeCodeMap.md)에 유휴 시간과 스트림 슬롯에 따라 수거 허용 수와 실제 삭제 수가 달라지는 사례를 추가했다.
 - ResourceHandleCheck에 슬롯별 참조 통계, 기본 참조 제거 후 수거 설정 거부, 이전 세대의 키·정책 변경 거부와 수거 전후 통계 검사를 추가했다. 호출부와 조건을 정적으로 대조했다. 변경 후 빌드와 CTest는 미실행이다.
 
+### [2026-12-13] 유지보수성 회복 — 엔티티 생성과 삭제
+
+- [Scene·Entity·System 코드 지도](../Technical/Core/SceneEntityCodeMap.md)에 단일 생성·일괄 생성·복원 시 ID를 결정하는 경로와 삭제·프리팹 복원의 외부 참조 정책을 기록했다.
+- SceneEntityIds.h에 ID 순환과 충돌 회피를 모았다. 참조 수 조회와 삭제는 같은 소속·계층 검사를 거친다. 삭제 한 건에서 읽기 전용 참조 검사와 수정 가능한 참조 정리가 동일한 대상 목록을 사용한다.
+- SceneArchiveCheck에 프리팹 ID 충돌, 외부 씬과 잘못된 계층의 삭제 거부, 정상 삭제 후 약한 참조 만료 및 외부 참조 정리 검사를 추가했다. 소스를 대조했고 변경 후 빌드·CTest와 Editor 실행은 확인 전이다.
+
 ### [2026-12-13] 유지보수성 회복 — Runtime의 게임플레이 실행 조건
 
 - AI·내비게이션·전투·타임라인에서 반복한 직접 호출 조건을 `SystemManager::IsGameplayUpdateAllowed`로 모았다. 매니저가 없는 독립 실행과 마지막 Update 마스크를 따르는 기존 동작을 유지한다.

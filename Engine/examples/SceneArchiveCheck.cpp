@@ -3016,6 +3016,25 @@ namespace
         if (!foreign || scene->CountExternalEntityReferences(*root) != std::optional<std::size_t>(0) ||
             scene->CountExternalEntityReferences(*foreign).has_value())
             return Fail("Cleared references or entities from another scene were handled incorrectly.");
+        if (scene->DestroyEntity(*foreign) || other->FindEntity(foreignHandle) != foreign)
+            return Fail("A foreign entity must not be removed through another scene.");
+
+        const auto rootRef = root->GetWeakRef();
+        const auto childRef = child->GetWeakRef();
+        outsideArm.TargetEntity = childHandle;
+        auto& childLink = world.get<Engine::HierarchyComponent>(childHandle);
+        childLink.parent = entt::null;
+        if (scene->CountExternalEntityReferences(*root).has_value() || scene->DestroyEntity(*root))
+            return Fail("A mismatched child link must block both reference counting and removal.");
+        if (Engine::Entity::Resolve(rootRef) != root || Engine::Entity::Resolve(childRef) != child ||
+            outsideArm.TargetEntity != childHandle)
+            return Fail("Rejected removal changed the subtree or an outside reference.");
+
+        childLink.parent = rootHandle;
+        if (!scene->DestroyEntity(*root) || Engine::Entity::Resolve(rootRef) || Engine::Entity::Resolve(childRef))
+            return Fail("Removing the repaired subtree must expire both entity references.");
+        if (!world.valid(outsideHandle) || world.get<Engine::SpringArmComponent>(outsideHandle).TargetEntity != entt::null)
+            return Fail("Subtree removal must preserve the outside entity and clear its target.");
         return true;
     }
 
@@ -3052,6 +3071,9 @@ namespace
             auto& world = live->GetRegistry();
             const auto instanceChild = world.get<Engine::HierarchyComponent>(instanceRoot->GetEntityHandle()).children.at(0);
             const auto childId = world.get<Engine::IDComponent>(instanceChild).id;
+            const auto rootId = world.get<Engine::IDComponent>(instanceRoot->GetEntityHandle()).id;
+            if (rootId == 0 || childId == 0 || rootId == 2 || childId == 2 || rootId == childId)
+                return Fail("Prefab allocation must skip occupied IDs and assign distinct nonzero IDs.");
             const auto& instanceBindings = world.get<Engine::EventBindingComponent>(instanceRoot->GetEntityHandle()).bindings;
             if (instanceBindings.size() != 2 || instanceBindings[0].targetEntity.PersistentId != childId)
                 return Fail("A nested reference inside the prefab was not remapped to the instance's child.");

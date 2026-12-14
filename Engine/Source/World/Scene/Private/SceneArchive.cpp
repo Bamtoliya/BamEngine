@@ -1,4 +1,5 @@
 ﻿#include "Scene.h"
+#include "SceneEntityIds.h"
 #include "WorldComponents.h"
 #include "GraphBindingComponent.h"
 #include "AnimatorComponent.h"
@@ -597,12 +598,8 @@ namespace
                 if (id == 0 || idToHandle.contains(id))
                     return { archive::ArchiveErrorCode::InvalidValue, "Id" };
 
-                while (idToHandle.contains(nextEntityId))
-                {
-                    nextEntityId = nextEntityId == (std::numeric_limits<uint64>::max)() ? 1 : nextEntityId + 1;
-                }
-
-                const entt::entity handle = createEntity(nextEntityId);
+                const uint64 candidate = Engine::SceneEntityIds::FirstAvailable(nextEntityId, idToHandle);
+                const entt::entity handle = createEntity(candidate);
                 world.get<Engine::IDComponent>(handle).id = id;
                 idToHandle.emplace(id, handle);
                 return {};

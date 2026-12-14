@@ -1,6 +1,7 @@
 ﻿#pragma once
 
 #include "Scene.h"
+#include "SceneEntityIds.h"
 #include "SceneEntityReference.h"
 #include "EntityReferenceWalker.h"
 #include "WorldComponents.h"
@@ -8,6 +9,8 @@
 #include "NativeScriptComponent.h"
 #include "NativeScriptSystem.h"
 #include "Adapters/GlmArchiveAdapter.h"
+#include <unordered_map>
+#include <unordered_set>
 
 #pragma region Constructor&Destructor
 EResult Scene::Initialize(void* arg)
@@ -61,31 +64,34 @@ void Scene::LateUpdate(f32 dt)
 #pragma endregion
 
 #pragma region Entity Management
+namespace
+{
+	std::unordered_set<uint64> CollectOccupiedSceneIds(const entt::registry& world,
+		const std::unordered_map<entt::entity, Entity*>& entities)
+	{
+		std::unordered_set<uint64> occupied;
+		occupied.reserve(entities.size());
+		for (auto [handle, idComponent] : world.view<const IDComponent>().each())
+		{
+			if (entities.contains(handle))
+				occupied.insert(idComponent.id);
+		}
+		return occupied;
+	}
+}
+
 Entity& Scene::CreateEntity()
 {
-	if (FindEntityById(m_NextEntityId) != nullptr)
-	{
-		std::unordered_set<uint64> occupiedIds;
-		occupiedIds.reserve(m_EntityMap.size());
+	if (!FindEntityById(m_NextEntityId))
+		return CreateEntityWithId(m_NextEntityId);
 
-		for (auto [handle, idComponent] : m_LocalRegistry.view<const IDComponent>().each())
-		{
-			if (m_EntityMap.contains(handle))
-				occupiedIds.insert(idComponent.id);
-		}
-
-		do
-		{
-			m_NextEntityId = m_NextEntityId == (std::numeric_limits<uint64>::max)() ?
-				1 : m_NextEntityId + 1;
-		} while (occupiedIds.contains(m_NextEntityId));
-	}
-
-	return CreateEntityWithId(m_NextEntityId);
+	const auto occupied = CollectOccupiedSceneIds(m_LocalRegistry, m_EntityMap);
+	return CreateEntityWithId(SceneEntityIds::FirstAvailable(m_NextEntityId, occupied));
 }
+
 Entity& Scene::CreateEntityWithId(uint64 id)
 {
-	m_NextEntityId = id == (std::numeric_limits<uint64>::max)() ? 1 : id + 1;
+	m_NextEntityId = SceneEntityIds::Next(id);
 
 	const entt::entity entityHandle = m_LocalRegistry.create();
 	m_LocalRegistry.emplace<IDComponent>(entityHandle, id);
@@ -100,30 +106,17 @@ std::vector<entt::entity> Scene::CreateEntities(std::size_t count)
 	if (count == 0) return created;
 	created.reserve(count);
 
-	std::unordered_set<uint64> occupiedIds;
-	occupiedIds.reserve(m_EntityMap.size());
-
-	for (auto [handle, idComponent] : m_LocalRegistry.view<const IDComponent>().each())
-	{
-		if (m_EntityMap.contains(handle))
-			occupiedIds.insert(idComponent.id);
-	}
-
+	auto occupiedIds = CollectOccupiedSceneIds(m_LocalRegistry, m_EntityMap);
 	for (std::size_t i = 0; i < count; ++i)
 	{
-		while (occupiedIds.contains(m_NextEntityId))
-		{
-			m_NextEntityId = m_NextEntityId == (std::numeric_limits<uint64>::max)() ?
-				1 : m_NextEntityId + 1;
-		}
-
-		const uint64 id = m_NextEntityId;
+		const uint64 id = SceneEntityIds::FirstAvailable(m_NextEntityId, occupiedIds);
 		occupiedIds.insert(id);
 		created.push_back(CreateEntityWithId(id).GetEntityHandle());
 	}
 
 	return created;
 }
+
 Entity* Scene::FindEntity(entt::entity handle)
 {
 	if (!m_LocalRegistry.valid(handle))
@@ -133,21 +126,30 @@ Entity* Scene::FindEntity(entt::entity handle)
 
 	return it != m_EntityMap.end() ? it->second : nullptr;
 }
+
 namespace
 {
-
-	// root와 모든 하위 엔티티를 모은다. 계층 링크가 어긋났거나 하위 트리 밖의 엔티티가 그 안을 부모로 가리키면 실패한다.
-	bool CollectSceneSubtreeForRemoval(Scene& scene, entt::registry& world, entt::entity root,
-		std::vector<entt::entity>& removal, std::unordered_set<entt::entity>& removalSet)
+	struct SceneRemoval
 	{
-		std::vector<entt::entity> pending{ root };
+		std::vector<entt::entity> Order;
+		std::unordered_set<entt::entity> Handles;
+		std::unordered_set<uint64> PersistentIds;
+	};
+
+	// 참조 조회와 삭제가 같은 소속·계층 검사를 거치도록 한다.
+	bool CollectSceneSubtreeForRemoval(Scene& scene, Entity& root, SceneRemoval& removal)
+	{
+		if (root.GetScene() != &scene || scene.FindEntity(root.GetEntityHandle()) != &root) return false;
+
+		auto& world = scene.GetRegistry();
+		std::vector<entt::entity> pending{ root.GetEntityHandle() };
 		while (!pending.empty())
 		{
 			const auto current = pending.back();
 			pending.pop_back();
 
-			if (!scene.FindEntity(current) || !removalSet.insert(current).second) return false;
-			removal.push_back(current);
+			if (!scene.FindEntity(current) || !removal.Handles.insert(current).second) return false;
+			removal.Order.push_back(current);
 
 			if (const auto* link = world.try_get<HierarchyComponent>(current))
 			{
@@ -162,8 +164,17 @@ namespace
 
 		for (auto [other, link] : world.view<HierarchyComponent>().each())
 		{
-			if (removalSet.contains(other)) continue;
-			if (removalSet.contains(link.parent)) return false;
+			if (removal.Handles.contains(other)) continue;
+			if (removal.Handles.contains(link.parent)) return false;
+		}
+
+		if (ReflectionRegistry::IsCreated())
+		{
+			for (const auto handle : removal.Order)
+			{
+				if (const auto* id = world.try_get<IDComponent>(handle); id && id->id != 0)
+					removal.PersistentIds.insert(id->id);
+			}
 		}
 		return true;
 	}
@@ -176,17 +187,10 @@ namespace
 
 	// 하위 트리 밖 컴포넌트의 리플렉션 엔티티 참조 중 하위 트리를 가리키는 것을 센다(중첩 구조체·vector 포함, EntityReferenceWalker).
 	// clear가 true이면 쓸 수 있는 참조를 비운다. 읽기 전용 참조는 비울 수 없어 ReadOnly로만 센다.
-	ExternalReferenceCount VisitExternalSceneEntityReferences(entt::registry& world, const std::unordered_set<entt::entity>& removalSet, bool clear)
+	ExternalReferenceCount VisitExternalSceneEntityReferences(entt::registry& world, const SceneRemoval& removal, bool clear)
 	{
 		ExternalReferenceCount count;
 		if (!ReflectionRegistry::IsCreated()) return count;
-
-		std::unordered_set<uint64> removalIds;
-		for (const auto handle : removalSet)
-		{
-			if (const auto* id = world.try_get<IDComponent>(handle); id && id->id != 0)
-				removalIds.insert(id->id);
-		}
 
 		const auto onMatch = [&](bool writable)
 		{
@@ -199,17 +203,17 @@ namespace
 			if (!entry.ReflectionType || !entry.MatchesStorage(world)) continue;
 			for (auto [handle] : world.storage<entt::entity>().each())
 			{
-				if (!entry.Has(world, handle) || removalSet.contains(handle)) continue;
+				if (!entry.Has(world, handle) || removal.Handles.contains(handle)) continue;
 				ForEachEntityReference(registry, *entry.ReflectionType, entry.Edit(world, handle),
 					[&](entt::entity& value, bool writable)
 					{
-						if (!removalSet.contains(value) || !onMatch(writable)) return false;
+						if (!removal.Handles.contains(value) || !onMatch(writable)) return false;
 						value = entt::null;
 						return true;
 					},
 					[&](SceneEntityReference& value, bool writable)
 					{
-						if (!removalIds.contains(value.PersistentId) || !onMatch(writable)) return false;
+						if (!removal.PersistentIds.contains(value.PersistentId) || !onMatch(writable)) return false;
 						value = {};
 						return true;
 					});
@@ -221,36 +225,30 @@ namespace
 
 std::optional<std::size_t> Scene::CountExternalEntityReferences(Entity& root)
 {
-	if (root.GetScene() != this || FindEntity(root.GetEntityHandle()) != &root) return std::nullopt;
+	SceneRemoval removal;
+	if (!CollectSceneSubtreeForRemoval(*this, root, removal)) return std::nullopt;
 
-	std::vector<entt::entity> removal;
-	std::unordered_set<entt::entity> removalSet;
-	if (!CollectSceneSubtreeForRemoval(*this, m_LocalRegistry, root.GetEntityHandle(), removal, removalSet)) return std::nullopt;
-
-	const auto count = VisitExternalSceneEntityReferences(m_LocalRegistry, removalSet, false);
+	const auto count = VisitExternalSceneEntityReferences(m_LocalRegistry, removal, false);
 	return count.Writable + count.ReadOnly;
 }
 
 bool Scene::DestroyEntity(Entity& entity)
 {
-	if (entity.GetScene() != this || FindEntity(entity.GetEntityHandle()) != &entity) return false;
-
-	std::vector<entt::entity> removal;
-	std::unordered_set<entt::entity> removalSet;
-	if (!CollectSceneSubtreeForRemoval(*this, m_LocalRegistry, entity.GetEntityHandle(), removal, removalSet)) return false;
+	SceneRemoval removal;
+	if (!CollectSceneSubtreeForRemoval(*this, entity, removal)) return false;
 
 	// 읽기 전용 참조는 비울 수 없으므로 삭제를 거부한다. 확인이 끝난 뒤에만 비운다.
-	if (VisitExternalSceneEntityReferences(m_LocalRegistry, removalSet, false).ReadOnly != 0) return false;
-	VisitExternalSceneEntityReferences(m_LocalRegistry, removalSet, true);
+	if (VisitExternalSceneEntityReferences(m_LocalRegistry, removal, false).ReadOnly != 0) return false;
+	VisitExternalSceneEntityReferences(m_LocalRegistry, removal, true);
 
 	for (auto [other, link] : m_LocalRegistry.view<HierarchyComponent>().each())
-		std::erase_if(link.children, [&](auto child) { return removalSet.contains(child); });
+		std::erase_if(link.children, [&](auto child) { return removal.Handles.contains(child); });
 
-	for (const auto handle : removal)
+	for (const auto handle : removal.Order)
 		if (m_LocalRegistry.all_of<NativeScriptComponent>(handle))
 			NativeScriptSystem::OnComponentRemoved(m_LocalRegistry, handle);
 
-	for (const auto handle : removal)
+	for (const auto handle : removal.Order)
 	{
 		Entity* wrapper = m_EntityMap.at(handle);
 		m_EntityMap.erase(handle);
