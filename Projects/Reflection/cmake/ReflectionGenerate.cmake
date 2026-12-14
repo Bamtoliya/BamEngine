@@ -248,6 +248,7 @@ function(reflection_generate)
             "${_input_cpp}"
             --
             "-std=c++${arg_CXX_STANDARD}"
+            "-D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH"
             "${_definition_arguments}"
             "${_include_arguments}"
             "-resource-dir=${_resource_dir}"

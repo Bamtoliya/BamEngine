@@ -45,10 +45,11 @@ endif()
 
 if(WIN32)
     add_executable(PanelPluginGeneratorCheck examples/PanelPluginGeneratorCheck.cpp
-        Source/Plugin/Private/PanelPluginGenerator.cpp Source/Plugin/Private/PluginDiscovery.cpp)
+        Source/Plugin/Private/PanelPluginGenerator.cpp Source/Plugin/Private/PluginDiscovery.cpp
+        Source/HotReload/Private/PluginModule.cpp)
     target_include_directories(PanelPluginGeneratorCheck PRIVATE ${EDITOR_PUBLIC_INCLUDE_DIRS}
         "${EDITOR_SOURCE_DIR}" "${CMAKE_SOURCE_DIR}/ThirdParty")
-    target_link_libraries(PanelPluginGeneratorCheck PRIVATE BamEngine)
+    target_link_libraries(PanelPluginGeneratorCheck PRIVATE BamEngine bcrypt)
     target_precompile_headers(PanelPluginGeneratorCheck PRIVATE
         "${CMAKE_SOURCE_DIR}/Engine/Source/Core/Public/Engine_Includes.h")
     target_compile_definitions(PanelPluginGeneratorCheck PRIVATE NOMINMAX)
