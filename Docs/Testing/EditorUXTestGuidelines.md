@@ -2,7 +2,7 @@
 
 - 작성일: 2026-11-14
 - 적용 범위: `Editor/` 전체 패널, 리소스 편집기, 모달·팝업, 공용 UI 위젯(`EditorUI`), 뷰포트 및 단축키/입력/다국어 경로
-- 관련 구현 지침: [EngineEditorClientGuidelines.md](EngineEditorClientGuidelines.md) (10·14·16~19절), [ImGuiDevelopmentPlan.md](ImGuiDevelopmentPlan.md), [EditorWorkflowAndInteractionPlan.md](EditorWorkflowAndInteractionPlan.md)
+- 관련 구현 지침: [EngineEditorClientGuidelines.md](../Guidelines/EngineEditorClientGuidelines.md) (10·14·16~19절), [ImGuiDevelopmentPlan.md](../Plans/Editor/ImGuiDevelopmentPlan.md), [EditorWorkflowAndInteractionPlan.md](../Plans/Editor/EditorWorkflowAndInteractionPlan.md)
 
 ## 1. 문서의 목적과 검증 원칙
 
@@ -30,7 +30,7 @@
 | **Tier 2. 헤드리스 UI·상호작용 자동 검사** | 창·GPU 없이 `ImGui::CreateContext()`와 합성 입력(`io.AddMouse*`, `AddKeyEvent`, `InputManager`)으로 실행 (CTest) | - 배율별(`0.75x`~`2.0x`) 및 한·영 전환 후 메뉴바 첫 클릭·드래그 영역 분리<br>- 단축키 문맥 우선순위, 비활성 로컬 명령의 `Global` 폴백 차단, 텍스트 입력/키 캡처 억제, 동적 `GetShortcutHint()`<br>- 무입력 `Draw` 불변성, 언어 전환 후 카테고리 상태 유지, 드래그 앤 드롭 타입 안전성, 읽기 전용 차단<br>- 계층 트리 클릭·드래그 부모 변경·교차 씬 드롭 차단, `StateId` 기반 Undo 기준점·미저장 보호 | `MainMenuBarLayoutCheck`, `ShortcutManagerCheck`, `ReflectionInspectorCheck`, `HierarchyEditorCheck`, `EditorHistoryCheck`, `CanvasViewCheck`, `GraphMessageLocalizationCheck` |
 | **Tier 3. 실환경 대화형·GPU·OS 통합 검증** | 실제 `Editor` 실행 후 시각·조작·OS 연동 수동 검증 | - SDL3 네이티브 창 드래그, 최소화/최대화/복원, 다중 모니터 DPI 이동, OS 파일 다이얼로그<br>- 3D 뷰포트/프리뷰어 렌더링(`ViewportDeferredPipeline`, G-Buffer 채널 뷰, `EditorCameraController`, `ImGuizmo`)<br>- 오버레이 클릭 관통 방지, 비동기 썸네일 업로드 예산 및 대량 폴더 프레임 시간<br>- PIE(`F5`/`Shift+F5`) 시점 분리 및 재실행 시 `Workspace.json` / `EditorPreferences.json` / `EditorStyle.json` 복원 | 5절 실환경 회귀 점검 시트 |
 
-> `GenerateLocalization`은 [에디터 로캘 폴더](../Editor/Resources/Data/Localization)의 그룹별 CSV와 [Engine.csv](../Engine/Resources/Data/Localization/Engine.csv)를 읽어 번역본 JSON(`English.json`, `Korean.json`)을 동기화한다.
+> `GenerateLocalization`은 [에디터 로캘 폴더](../../Editor/Resources/Data/Localization)의 그룹별 CSV와 [Engine.csv](../../Engine/Resources/Data/Localization/Engine.csv)를 읽어 번역본 JSON(`English.json`, `Korean.json`)을 동기화한다.
 
 #### 원본 이동과 분할 검증
 
@@ -235,7 +235,7 @@ ctest --test-dir out/build/x64-debug -C Debug --output-on-failure -R "Localizati
   - [ ] 리소스 전환 및 언어 전환 뒤에도 도킹 탭 위치가 풀리지 않으며, 파일 경로가 없는 리소스에서는 경로 복사 버튼이 비활성화된다.
   - [ ] 뷰포트/프리뷰어 우측 상단 RGBA·2D/3D 오버레이 클릭 시 뒤쪽 3D 카메라나 기즈모가 움직이지 않는다.
 - **C. `EditorUI::DialogButtonBar` 모달 및 팝업**
-  - 고유 ID 전환 전의 이동 확인창·참조 문서 갱신 검사는 아래 현재 동작 기준을 유지한다. 전환 후에는 [고유 ID 계획의 검증 매트릭스](AssetIdentityAndDeferredReferencesPlan.md#7-검증-매트릭스)에 따라 검색 없는 이동, 참조 해석과 파일 이력을 다시 판정한다. 해당 기능은 아직 미구현이다.
+  - 고유 ID 전환 전의 이동 확인창·참조 문서 갱신 검사는 아래 현재 동작 기준을 유지한다. 전환 후에는 [고유 ID 계획의 검증 매트릭스](../Plans/Resource/AssetIdentityAndDeferredReferencesPlan.md#7-검증-매트릭스)에 따라 검색 없는 이동, 참조 해석과 파일 이력을 다시 판정한다. 해당 기능은 아직 미구현이다.
   - [ ] 크래시 복원 모달(`DrawRecoveryModal`)에서 `Escape`를 눌렀을 때 첫 번째 버튼(스냅샷 폐기)이 실행되지 않는다.
   - [ ] 파일 충돌 모달의 `[건너뛰기] [덮어쓰기(적색)] [복사본 만들기]` 및 일괄 처리 흐름이 유지된다.
   - [ ] 잘라내기 붙여넣기와 폴더 드롭에서 같은 이동 확인창이 열리고, 출발·목적 경로 및 폴더 내부 에셋의 사용처를 보여준다. 함께 옮기는 머티리얼과 텍스처의 내부 참조도 표시한다.
@@ -310,7 +310,7 @@ ctest --test-dir out/build/x64-debug -C Debug --output-on-failure -R "Localizati
 
 - **H. 프리뷰 오버레이와 모델 임포트 푸터**
   - [ ] 모델·VFX 프리뷰에서 렌더 타깃 목록을 열어 중간 타깃과 최종 출력을 바꾼다. 조명 팝업은 현재 저장값으로 열리고 변경은 현재 프리뷰에 표시된다. 취소·바깥 클릭·툴바가 가려질 정도의 축소 뒤에는 저장값으로 돌아오며, 적용하면 다른 프리뷰에도 반영된다.
-  - [ ] 한글·공백이 있는 긴 파일명의 대형 모델 임포트에서 푸터의 단계 표시와 취소 버튼을 확인한다. 좁은 폭에서 파일명이 잘려도 공간이 허용되는 동안 취소 버튼은 클릭할 수 있다. 취소 후 출력과 이후 작업을 [모델 임포트 1차 검증](OutOfProcessAssetPipelinePlan.md#모델-임포트-1차-검증)에 따라 확인한다.
+  - [ ] 한글·공백이 있는 긴 파일명의 대형 모델 임포트에서 푸터의 단계 표시와 취소 버튼을 확인한다. 좁은 폭에서 파일명이 잘려도 공간이 허용되는 동안 취소 버튼은 클릭할 수 있다. 취소 후 출력과 이후 작업을 [모델 임포트 1차 검증](../Plans/Resource/OutOfProcessAssetPipelinePlan.md#모델-임포트-1차-검증)에 따라 확인한다.
 
 ---
 

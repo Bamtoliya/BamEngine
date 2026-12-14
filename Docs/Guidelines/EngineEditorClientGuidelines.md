@@ -6,9 +6,9 @@
 여기에 적힌 기능이 현재 구현되었거나 검증되었다는 뜻은 아니다.
 
 작업 방식과 코드 평가 기준은 루트 AGENTS.md를 따른다.
-리플렉션과 직렬화의 세부 원칙은 Docs/ReflectionArchiveGuidelines.md를 따른다.
+리플렉션과 직렬화의 세부 원칙은 [리플렉션·직렬화 지침](ReflectionArchiveGuidelines.md)을 따른다.
 소스 분류·의존성·PCH·파일 조직은 [SourceOrganizationGuidelines.md](SourceOrganizationGuidelines.md)를 따른다.
-여러 개발 계획의 작업 선택·선행 조건·보류 상태는 [DevelopmentPriorities.md](DevelopmentPriorities.md)에서 관리한다.
+여러 개발 계획의 작업 선택·선행 조건·보류 상태는 [DevelopmentPriorities.md](../Plans/Roadmap/DevelopmentPriorities.md)에서 관리한다.
 
 현재 구현 상태와 단기 작업 순서는 개발 계획 및 구현 기록에서 관리한다.
 장기 목표에 포함되었다는 이유만으로 모든 기능을 한 번에 구현하지 않는다.
@@ -46,7 +46,7 @@ BamEngine은 다음 결과물을 제작하고 실행할 수 있는 엔진과 에
 
 Engine은 Editor의 창, 패널, 선택 상태, 편집 명령에 의존하지 않는다.
 개별 게임이나 아바타 프로젝트의 규칙을 공통 실행 코드에 넣지 않는다.
-엔진 내부에 에디터 연동 또는 디버깅을 위해 추가된 함수·인터페이스는 독립형 Client 빌드 시 전처리기로 완전히 제거(Strip)되어야 하며, 제거된 상태에서도 No-Op 인라인 스텁 및 방어적 널 안전성을 통해 컴파일 파손이나 런타임 크래시 없이 안정적으로 실행되어야 한다. 세부 규칙은 [BuildConfigurationAndPreprocessing.md](BuildConfigurationAndPreprocessing.md) 3.1절을 따른다.
+엔진 내부에 에디터 연동 또는 디버깅을 위해 추가된 함수·인터페이스는 독립형 Client 빌드 시 전처리기로 완전히 제거(Strip)되어야 하며, 제거된 상태에서도 No-Op 인라인 스텁 및 방어적 널 안전성을 통해 컴파일 파손이나 런타임 크래시 없이 안정적으로 실행되어야 한다. 세부 규칙은 [BuildConfigurationAndPreprocessing.md](../Build/BuildConfigurationAndPreprocessing.md) 3.1절을 따른다.
 
 ### Editor
 
@@ -322,7 +322,7 @@ Editor는 프로젝트의 대상 플랫폼과 빌드 구성을 선택하고
 - **엔진 빌트인 리소스 (`Engine/Resources/`, `Engine://`)**: 기본 셰이더, 기본 머티리얼·텍스처, 프리미티브 메시, 엔진/에디터 표준 번역 데이터 등 엔진 구동에 필수적인 불변(Immutable) 시스템 자원이다. 에디터에서 임의로 수정하거나 삭제할 수 없으며(Read-Only), 패키징 시 런타임 필수 요소만 선별 수집한다.
 - **사용자 프로젝트 애셋 (`Assets/`, `Project://`)**: 씬, 임포트된 모델, 텍스처, 오디오, 사용자 머티리얼 등 프로젝트 제작에 사용되는 가변(Mutable) 자원이다.
 - **경로 참조 독립성**: 코드 및 직렬화 데이터는 특정 드라이브나 절대 경로에 의존하지 않고 가상 마운트 스킴(`Engine://`, `Project://`) 또는 프로젝트 상대 경로를 사용하여 다른 환경에서도 동일하게 해석될 수 있어야 한다.
-- 세부 구현 및 단계별 마이그레이션 계획은 [ResourceAndAssetSeparationPlan.md](ResourceAndAssetSeparationPlan.md)를 따른다.
+- 세부 구현 및 단계별 마이그레이션 계획은 [ResourceAndAssetSeparationPlan.md](../Plans/Resource/ResourceAndAssetSeparationPlan.md)를 따른다.
 
 ### 12.2 독자 리소스 확장자 및 이중 포맷 명명 규칙 (*.bam*)
 
@@ -466,7 +466,7 @@ Editor는 프로젝트의 대상 플랫폼과 빌드 구성을 선택하고
    셀 내용에 큰따옴표가 있으면 `""`로 적는다. 서식 인자가 있는 문구는 두 언어에서 인자를 확인한다.
 3. 파일 분리나 이동에서는 최종 키와 두 언어의 값을 바꾸지 않는다. 대상 파일에 옮긴 행은 같은 변경에서 원본에서 제거한다.
    모든 행의 이동이 끝나면 기존 CSV 파일을 제거한다. 변환기는 같은 폴더의 모든 CSV를 읽으므로 기존 파일을 복사본으로 남겨 두면 키가 중복된다.
-4. [로캘 검증 절차](EditorUXTestGuidelines.md#원본-이동과-분할-검증)에 따라 JSON을 재생성하고 엄격 감사를 한다.
+4. [로캘 검증 절차](../Testing/EditorUXTestGuidelines.md#원본-이동과-분할-검증)에 따라 JSON을 재생성하고 엄격 감사를 한다.
    순수 이동은 언어별 JSON의 키와 값을 비교한다. 문구를 함께 고쳤다면 차이를 확인하고 이유를 변경 기록에 남긴다.
 
 ### InputManager와 UI 문맥의 역할
@@ -670,7 +670,7 @@ Editor는 프로젝트의 대상 플랫폼과 빌드 구성을 선택하고
 
 ### 7. 리소스 편집기 기본 기능 (Resource Editor Baseline)
 
-`ResourceEditorInterface`를 상속하는 편집기는 편집 대상의 성격과 무관하게 다음을 갖춘다. 편집기별 현황은 [ImGuiDevelopmentPlan.md](ImGuiDevelopmentPlan.md) 24절에 기록한다.
+`ResourceEditorInterface`를 상속하는 편집기는 편집 대상의 성격과 무관하게 다음을 갖춘다. 편집기별 현황은 [ImGuiDevelopmentPlan.md](../Plans/Editor/ImGuiDevelopmentPlan.md) 24절에 기록한다.
 
 - **필수 (편집 가능한 리소스 편집기)**
   1. **공통 3줄 구성**: 메뉴(`DrawCustomToolbar`) → 퀵액세스(`DrawCustomQuickAccess`) → 작업 영역(`DrawCustomContent`). 메뉴와 퀵액세스의 같은 기능은 같은 함수를 호출한다.
@@ -687,9 +687,9 @@ Editor는 프로젝트의 대상 플랫폼과 빌드 구성을 선택하고
   - **읽기 전용 리소스(`Engine://`)**: 엔진 기본 리소스를 열면 저장을 비활성화하고 읽기 전용 배지(`ContentBrowser.EngineReadOnlyBadge`)를 표시한다.
   - **보기 전용 편집기**(텍스처·셰이더 등): 저장·미저장·교체 확인을 두지 않으며, 경로 복사(`DrawCopyResourcePath`)를 제공한다.
 - **로캘**: 공용 동작은 `EditorCommon.*`(저장·닫기·실행 취소 등), 파일 대화상자 필터는 `FileDialog.*` 키를 쓴다. 다른 편집기 그룹의 키(예: `AnimatorGraph.Unsaved`)를 빌려 쓰지 않는다.
-- **플러그인 편집기**: `PluginResourceEditor`는 위 동작을 플러그인 API에 위임한다. 위임 범위는 [EditorPluginArchitecturePlan.md](EditorPluginArchitecturePlan.md)에서 정한다.
+- **플러그인 편집기**: `PluginResourceEditor`는 위 동작을 플러그인 API에 위임한다. 위임 범위는 [EditorPluginArchitecturePlan.md](../Plans/Editor/EditorPluginArchitecturePlan.md)에서 정한다.
 
-에디터 UI/UX 기능의 계층별 검증(정적 감사, 헤드리스 ImGui CTest, 실환경 대화형·GPU 검증), 표준 테스트 환경 매트릭스(언어·배율·도킹 폭) 및 영역별 Pass/Fail 판정 기준은 [EditorUXTestGuidelines.md](EditorUXTestGuidelines.md)를 따른다.
+에디터 UI/UX 기능의 계층별 검증(정적 감사, 헤드리스 ImGui CTest, 실환경 대화형·GPU 검증), 표준 테스트 환경 매트릭스(언어·배율·도킹 폭) 및 영역별 Pass/Fail 판정 기준은 [EditorUXTestGuidelines.md](../Testing/EditorUXTestGuidelines.md)를 따른다.
 
 ## 20. 비동기 작업 및 스레드 수명 관리 지침 (Concurrency & Thread Lifecycle Guidelines)
 
