@@ -13,6 +13,7 @@
 #include "InputManager.h"
 #include "ImViewGuizmoCompat.h"
 #include "SceneManager.h"
+#include "PrefabFile.h"
 
 #include "Entity.h"
 #include "Scene.h"
@@ -557,7 +558,7 @@ static void PlaceDroppedAssets(const ImGuiPayload& payload, bool multiple)
 		else
 		{
 			archive::JsonArchive ar;
-			if (sceneManager.InstantiatePrefab(ar, path, root, nullptr) != Engine::EResult::Success)
+			if (Engine::PrefabFile::Instantiate(*scene, ar, path, root, nullptr) != Engine::EResult::Success)
 				root = nullptr;
 		}
 		if (!root)

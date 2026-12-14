@@ -24,6 +24,7 @@
 #include "AnimationEvaluator.h"
 #include "NotificationManager.h"
 #include "SceneManager.h"
+#include "PrefabFile.h"
 #include "Archive/JsonArchive.h"
 #include <imgui_internal.h>
 #include "FileDialogs.h"
@@ -469,7 +470,7 @@ void InspectorPanel::DrawPrefabHeaderBar(Engine::Entity& entity)
 		if (ImGui::MenuItem((std::string(ICON_FA_CHECK " ") + LOCAL("Prefab.ApplyAll")).c_str()))
 		{
 			archive::JsonArchive ar;
-			const Engine::EResult res = Engine::SceneManager::Get().SavePrefab(ar, prefabComp->prefabAssetPath, *rootEntity);
+			const Engine::EResult res = Engine::PrefabFile::Save(*scene, ar, prefabComp->prefabAssetPath, *rootEntity);
 
 			if (res == Engine::EResult::Success)
 				NotificationManager::Get().AddNotification(LOCAL("ResourceType.Prefab"), LOCAL_FMT("Notification.PrefabApplied", prefabFileName), ELogLevel::Info, 3.0f);
@@ -548,7 +549,7 @@ void InspectorPanel::ExecutePendingPrefabRevert()
 	// 원본이 없거나 손상되면 배치가 실패하고 기존 트리는 그대로 남는다.
 	archive::JsonArchive ar;
 	Engine::Entity* newRoot = nullptr;
-	if (SceneManager::Get().InstantiatePrefab(ar, prefabPath, newRoot, parent) != Engine::EResult::Success || !newRoot)
+	if (Engine::PrefabFile::Instantiate(*scene, ar, prefabPath, newRoot, parent) != Engine::EResult::Success || !newRoot)
 		return fail();
 
 	// 인스턴스를 놓은 자리(위치·회전)만 유지한다. 스케일은 프리팹이 정한 값이므로 원본 값으로 되돌린다.

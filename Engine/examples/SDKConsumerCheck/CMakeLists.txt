@@ -49,7 +49,8 @@ add_test(NAME SDKConsumerCheck COMMAND SDKConsumerCheck
     WORKING_DIRECTORY "$<TARGET_FILE_DIR:BamEngine::Engine>")
 
 # Compile each public header without declarations from earlier includes.
-foreach(header IN ITEMS Entity EntityPool SceneManager System SystemManager TransformSystem
+foreach(header IN ITEMS Entity EntityPool SceneManager PrefabFile System SystemManager TransformSystem
+        EngineContext RuntimeLifecycleHooks FloatCurve DebugDraw
         WorldComponents EventBindingSystem EntityIdRemapContext SceneEntityReference SaveGameManager GraphGameplayApi
         GraphAnimationNodes GraphProgressNodes GraphNavigationNodes GraphAudioNodes GraphSceneNodes GraphUINodes
         GraphAINodes GraphAnimatorNodes GraphAudioPlaybackNodes GraphCombatNodes GraphControllerNodes

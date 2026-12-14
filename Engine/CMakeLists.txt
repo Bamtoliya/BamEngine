@@ -19,9 +19,15 @@ file(GLOB_RECURSE ENGINE_SOURCES CONFIGURE_DEPENDS "${ENGINE_SOURCE_DIR}/*.cpp")
 file(GLOB_RECURSE ENGINE_INLINE CONFIGURE_DEPENDS "${ENGINE_SOURCE_DIR}/*.inl")
 
 include(ShaderReflection)
+include(CoreLeaf)
 set(ENGINE_DATA_TABLE_SOURCE "${ENGINE_SOURCE_DIR}/Gameplay/Private/DataTable.cpp")
 set(ENGINE_DEPENDENCY_SOURCE "${ENGINE_SOURCE_DIR}/Resource/Private/ResourceDependencySnapshot.cpp")
-list(REMOVE_ITEM ENGINE_SOURCES "${ENGINE_DEPENDENCY_SOURCE}" "${ENGINE_SHADER_REFLECTION_SOURCE}" "${ENGINE_DATA_TABLE_SOURCE}")
+list(REMOVE_ITEM ENGINE_SOURCES
+    ${ENGINE_CORE_LEAF_SOURCES}
+    "${ENGINE_DEPENDENCY_SOURCE}"
+    "${ENGINE_SHADER_REFLECTION_SOURCE}"
+    "${ENGINE_DATA_TABLE_SOURCE}"
+)
 
 # CSV parsing and editing use the standard library and the Engine export macro only.
 add_library(EngineDataTable OBJECT "${ENGINE_DATA_TABLE_SOURCE}")
@@ -38,7 +44,7 @@ target_include_directories(EngineResourceDependencies PRIVATE
 )
 target_link_libraries(EngineResourceDependencies PRIVATE glm::glm)
 
-foreach(object_target IN ITEMS EngineShaderReflection EngineDataTable EngineResourceDependencies)
+foreach(object_target IN ITEMS EngineCoreLeaf EngineShaderReflection EngineDataTable EngineResourceDependencies)
     set_target_properties(${object_target} PROPERTIES
         UNITY_BUILD OFF
         DISABLE_PRECOMPILE_HEADERS ON
@@ -81,6 +87,7 @@ else()
 endif()
 add_library(BamEngine ALIAS Engine)
 target_sources(Engine PRIVATE
+    $<TARGET_OBJECTS:EngineCoreLeaf>
     $<TARGET_OBJECTS:EngineShaderReflection>
     $<TARGET_OBJECTS:EngineDataTable>
     $<TARGET_OBJECTS:EngineResourceDependencies>
@@ -121,6 +128,7 @@ set(_engine_glm_definitions
 )
 
 target_compile_definitions(Engine PUBLIC ${_engine_glm_definitions})
+target_compile_definitions(EngineCoreLeaf PRIVATE ${_engine_glm_definitions})
 target_compile_definitions(EngineResourceDependencies PRIVATE ${_engine_glm_definitions})
 
 # MSVC 전용 컴파일러 옵션

@@ -11,6 +11,7 @@
 #include "ResourceManager.h"
 
 #include "SceneManager.h"
+#include "PrefabFile.h"
 #include "Scene.h"
 
 #include "EntityFactory.h"
@@ -617,7 +618,7 @@ void HierarchyPanel::DrawEntityHierarchy(Scene* scene)
 			if (FileDialogs::SaveFileDialog(outPath, filters, defaultName + L".bamprefab.json", L"bamprefab.json", EFileDialogContext::PrefabSave))
 			{
 				archive::JsonArchive ar;
-				const Engine::EResult res = SceneManager::Get().SavePrefab(ar, outPath, *entity);
+				const Engine::EResult res = Engine::PrefabFile::Save(*scene, ar, outPath, *entity);
 				if (res == Engine::EResult::Success)
 				{
 					NotificationManager::Get().AddNotification(LOCAL("ResourceType.Prefab"), LOCAL_FMT("Notification.PrefabSaved", Engine::Unicode::WideToUtf8(std::filesystem::path(outPath).filename().wstring())), ELogLevel::Info, 3.0f);
@@ -732,7 +733,7 @@ void HierarchyPanel::DrawEntityHierarchy(Scene* scene)
 			return;
 		}
 
-		if (SceneManager::Get().InstantiatePrefab(ar, action.DropPrefabFile, spawned, parentEntity) == Engine::EResult::Success && spawned)
+		if (Engine::PrefabFile::Instantiate(*scene, ar, action.DropPrefabFile, spawned, parentEntity) == Engine::EResult::Success && spawned)
 		{
 			if (before) history.Record(std::move(before), SceneEditSnapshot::Capture(*scene), "History.Command.InstantiatePrefab");
 			SelectionManager::Get().SetSelectedEntity(spawned);

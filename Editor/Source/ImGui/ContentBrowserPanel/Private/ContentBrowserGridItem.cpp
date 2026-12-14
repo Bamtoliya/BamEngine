@@ -10,6 +10,7 @@
 #include <archive/JsonArchive.h>
 #include <archive/BeveArchive.h>
 #include "SceneManager.h"
+#include "PrefabFile.h"
 #include "NotificationManager.h"
 #include "Application.h"
 #include "AssetManager.h"
@@ -387,7 +388,7 @@ namespace
 		auto before = history.Enabled() ? SceneEditSnapshot::Capture(*currentScene) : SceneEditSnapshot{};
 		archive::JsonArchive ar;
 		Engine::Entity* spawnedEntity = nullptr;
-		const Engine::EResult result = Engine::SceneManager::Get().InstantiatePrefab(ar, path.wstring(), spawnedEntity, parent);
+		const Engine::EResult result = Engine::PrefabFile::Instantiate(*currentScene, ar, path.wstring(), spawnedEntity, parent);
 		if (result == Engine::EResult::Success && spawnedEntity)
 		{
 			if (before) history.Record(std::move(before), SceneEditSnapshot::Capture(*currentScene), "History.Command.InstantiatePrefab");

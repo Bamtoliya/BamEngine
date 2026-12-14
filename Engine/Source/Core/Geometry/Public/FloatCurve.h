@@ -1,6 +1,7 @@
 ﻿#pragma once
 
 #include "Engine_API.h"
+#include "Types.h"
 #include "ReflectionMacro.h"
 #include <vector>
 #include <cstdint>

@@ -1,7 +1,9 @@
 ﻿#pragma once
 
 #include "Base.h"
+#include "EngineContext.h"
 #include "RendererDesc.h"
+#include "RuntimeLifecycleHooks.h"
 #include "SystemPhase.h"
 #include "PlatformPath.h"
 #include <entt/entity/registry.hpp>
@@ -45,11 +47,21 @@ private:
 	virtual ~Runtime() = default;
 	EResult Initialize(void* arg = nullptr);
 	void ConfigurePaths(const RUNTIMEDESC& desc);
+	void SyncContext();
 	void ReleaseServices();
 	void ReleaseWorldServices();
 	void ReleaseRenderingServices();
 public:
 	virtual void Free() override;
+#pragma endregion
+
+#pragma region Context & Lifecycle Hooks
+public:
+	[[nodiscard]] const EngineContext& GetContext() const noexcept { return m_Context; }
+	RuntimeHookHandle RegisterPreUpdateHook(RuntimePreUpdateHook hook) { return m_LifecycleHooks.RegisterPreUpdate(std::move(hook)); }
+	bool UnregisterPreUpdateHook(RuntimeHookHandle handle) { return m_LifecycleHooks.UnregisterPreUpdate(handle); }
+	RuntimeHookHandle RegisterShutdownHook(RuntimeShutdownHook hook) { return m_LifecycleHooks.RegisterShutdown(std::move(hook)); }
+	bool UnregisterShutdownHook(RuntimeHookHandle handle) { return m_LifecycleHooks.UnregisterShutdown(handle); }
 #pragma endregion
 
 #pragma region Loop
@@ -101,6 +113,8 @@ private:
 	std::filesystem::path m_ProjectRoot;
 	std::filesystem::path m_AssetRoot;
 	std::filesystem::path m_EngineResourceRoot;
+	EngineContext m_Context;
+	RuntimeLifecycleHooks m_LifecycleHooks;
 #pragma endregion
 };
 

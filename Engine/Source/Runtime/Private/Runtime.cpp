@@ -1,7 +1,7 @@
 ﻿#pragma once
 #include "Runtime.h"
 #include "Core/Path/Private/RuntimePathScope.h"
-#include "Gameplay/Private/GameplaySession.h"
+#include "Runtime/Private/RuntimeFeatureBindings.h"
 #include "Renderer.h"
 #include "TimeManager.h"
 #include "InputManager.h"
@@ -23,8 +23,6 @@
 #include "IBLManager.h"
 #include "Logger.h"
 #include "RuntimeSettingsManager.h"
-#include "ActionCombatHelpers.h"
-#include "SceneEnvironment.h"
 #if BAM_EDITOR
 #include <chrono>
 #endif
@@ -104,8 +102,37 @@ EResult Runtime::Initialize(void* arg)
 	if (RuntimeSettingsManager::IsCreated())
 		RuntimeSettingsManager::Get().BindRuntime(m_TimeManager, m_LocalizationManager, m_AudioManager, m_Renderer->GetRHI());
 
+	SyncContext();
+	RegisterDefaultRuntimeFeatureHooks(m_LifecycleHooks);
 	paths.Commit();
 	return EResult::Success;
+}
+
+void Runtime::SyncContext()
+{
+	m_Context.GlobalRegistry = &m_GlobalRegistry;
+	m_Context.Reflection = m_ReflectionRegistry;
+	m_Context.Modules = m_ModuleManager;
+	m_Context.Time = m_TimeManager;
+	m_Context.Input = m_InputManager;
+	m_Context.Audio = m_AudioManager;
+	m_Context.Resources = m_ResourceManager;
+	m_Context.Streamer = m_ResourceStreamer;
+	m_Context.Scenes = m_SceneManager;
+	m_Context.Systems = m_SystemManager;
+	m_Context.Localization = m_LocalizationManager;
+	m_Context.RenderTargets = m_RenderTargetManager;
+	m_Context.RenderPasses = m_RenderPassManager;
+	m_Context.RendererService = m_Renderer;
+	m_Context.Pipelines = m_PipelineManager;
+	m_Context.Samplers = m_SamplerManager;
+	m_Context.Lights = m_LightManager;
+	m_Context.Raytracing = m_RaytracingSceneManager;
+	m_Context.Picking = m_PickingManager;
+	m_Context.ProjectRoot = &m_ProjectRoot;
+	m_Context.AssetRoot = &m_AssetRoot;
+	m_Context.EngineResourceRoot = &m_EngineResourceRoot;
+	m_Context.Initialized = true;
 }
 
 void Runtime::ConfigurePaths(const RUNTIMEDESC& desc)
@@ -129,12 +156,14 @@ void Runtime::Free()
 		RuntimeSettingsManager::Get().UnbindRuntime();
 	RuntimeSettingsManager::Destroy();
 	ReleaseServices();
-	GameplaySession::Get().Reset();
+	m_LifecycleHooks.RunShutdown();
+	m_LifecycleHooks.Clear();
 	RuntimePathScope::SetStartupRoot({});
 }
 
 void Runtime::ReleaseServices()
 {
+	m_Context = {};
 	ReleaseWorldServices();
 	Safe_Destroy(m_TimeManager);
 	Safe_Destroy(m_InputManager);
@@ -204,18 +233,8 @@ void Runtime::Update(f32 dt, bool updateInput, uint8 phaseMask)
 			Milliseconds(scenesStart - audioStart).count(), Milliseconds(Clock::now() - scenesStart).count());
 	}
 #endif
-	const f32 hitstopScale = CombatEffectService::Update(dt);
-	const f32 scaledDt = dt * hitstopScale;
-	// 엔티티별 히트스톱은 전역 배율과 무관하게 비스케일 dt로 만료시킨다. 각 시스템이 GetEntityTimeScale로 자기 dt에 곱한다.
-	for (Scene* scene : activeScenes)
-	{
-		if (!scene) continue;
-		CombatEffectService::UpdateEntityHitstops(scene->GetRegistry(), dt);
-		if (!scene->IsPaused() && (phaseMask & static_cast<uint8>(ESystemPhase::Presentation)) != 0)
-		{
-			UpdateSceneWeatherAndWetness(*scene, scaledDt);
-		}
-	}
+	f32 scaledDt = dt;
+	m_LifecycleHooks.RunPreUpdate(activeScenes, dt, phaseMask, scaledDt);
 	systems.Update(m_GlobalRegistry, activeScenes, scaledDt, phaseMask);
 }
 void Runtime::LateUpdate(f32 dt)

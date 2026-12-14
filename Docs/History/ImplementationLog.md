@@ -2,6 +2,25 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-15] UR-08/09/10 1차 구조 개편 (`feat/arch-renewal-ur08` 워크트리)
+
+- **UR-08 (`EngineContext`·`RuntimeLifecycleHooks` 및 도메인 훅 분리)**:
+  - `Engine/Source/Runtime/Public/EngineContext.h`에 `Runtime`이 소유하는 서비스·경로 non-owning 조회 뷰(`EngineContext`)를 추가하고 `Runtime::GetContext()`로 노출했다(`Initialize` 성공 시 채우고 `ReleaseServices` 시작 시 초기화).
+  - `Engine/Source/Runtime/Public/RuntimeLifecycleHooks.h`·`Private/RuntimeLifecycleHooks.cpp`에 프레임 사전 갱신(`RegisterPreUpdate`/`UnregisterPreUpdate`)과 역순(LIFO) 종료 훅(`RegisterShutdown`/`UnregisterShutdown`) 레지스트리를 도입했다.
+  - `Runtime.cpp`에 직접 결합돼 있던 `CombatEffectService`·`UpdateSceneWeatherAndWetness`·`GameplaySession::Reset` 호출을 `Engine/Source/Runtime/Private/RuntimeFeatureBindings.h/.cpp`로 분리해 `Runtime.cpp`에서 `Gameplay`·`SceneEnvironment` include를 제거했다(기존 실행 순서 및 초기화 실패 롤백 계약 보존).
+- **UR-09 (`SceneManager` 프리팹 파일 I/O 분리 — `PrefabFile`)**:
+  - `Engine/Source/World/Scene/Public/PrefabFile.h`·`Private/PrefabFile.cpp`에 `PrefabFile::Save` / `PrefabFile::Instantiate`를 신설했다.
+  - Editor 호출처 4곳(`ContentBrowserGridItem.cpp`, `HierarchyPanel.cpp`, `InspectorPanel.cpp`, `SceneViewportPanel.cpp`)을 `PrefabFile` 직접 호출로 이관했고, `SceneManager::SavePrefab` / `InstantiatePrefab`은 기존 ABI·외부 모듈 호환을 위한 과도기 위임 래퍼로 유지했다(`SceneManager.cpp`에서 `PrefabInstanceComponent.h`·`PakArchive.h`·`PlatformPath.h` include 제거).
+- **UR-10 (시범 CMake OBJECT 타깃 — `EngineCoreLeaf`)**:
+  - `Engine/Source/Core/Geometry/Public/FloatCurve.h`에 누락된 `Types.h`를 명시했다.
+  - `Engine/CMake/CoreLeaf.cmake` 및 `Engine/CMakeLists.txt`에서 순수 Core 리프 구현 3개(`LZ4Compressor.cpp`, `DebugDraw.cpp`, `FloatCurve.cpp`)를 `EngineCoreLeaf` OBJECT 타깃(`UNITY_BUILD OFF`, `DISABLE_PRECOMPILE_HEADERS ON`, `Core` Public 경로 전용)으로 분리해 기존 `Engine` 바이너리에 링크했다.
+- **회귀 검사 및 정적 감사**:
+  - `RuntimeSystemManifestCheck.cpp`에 `EngineContext`·`RuntimeLifecycleHooks` 단위 검사(실행 순서·`scaledDt` 전파·실행 중 자기 해제·역순 종료·`Clear`)를 추가했고, `SceneArchiveCheck.cpp`에 독립 씬 대상 `PrefabFile::Save`/`Instantiate` 검사를 추가했다.
+  - `Engine/examples/SDKConsumerCheck/CMakeLists.txt`에 `EngineContext`, `RuntimeLifecycleHooks`, `PrefabFile`, `FloatCurve`, `DebugDraw` 단독 헤더 검사를 추가했다.
+  - `audit_architecture.py --headers-only` 정적 확인: 24개 Engine 모듈 순환 SCC **0개 유지**, 고유 교차 헤더 간선 **97개(증가 0)**, `Engine -> Editor` 역방향 include **0건**.
+  - **검증 현황 (2026-12-15 사용자 보고)**: 새 워크트리(`Temp/arch-renewal`, `x64-ninja-debug`) 전체 빌드 완료 및 `VirtualPathCheck` 1건을 제외한 전체 CTest(`RuntimeSystemManifestCheck`, `SceneArchiveCheck` 신규 검사 포함) 통과. `VirtualPathCheck` 실패(`VirtualPathCheck.cpp:283`)는 코드 회귀가 아니라 새 워크트리에 로컬 미추적 파일 `Assets/Scenes/RaytracingScene.bamscene.json`이 없는 환경 차이임을 확인.
+  - **미검증**: `Assets/Scenes` 연결 후 `VirtualPathCheck` 재확인, `SDKConsumerCheck` 독립 SDK 빌드·실행, Editor 실환경(프리팹 저장·드래그 배치·Revert All·PIE).
+
 ### [2026-12-15] 모델 임포트의 미사용 끝쪽 머티리얼 제거
 
 - Assimp glTF 임포터가 머티리얼 없는 메시용 기본 머티리얼을 끝에 덧붙여 임포트마다 `Material_<n>`(DefaultMaterial, Metallic 1)이 생겼다. `ModelConverter`가 메시가 쓰는 가장 큰 번호까지만 머티리얼을 내보낸다(앞 번호 유지). 모델 DDC 버전을 5로 올려 이전 캐시를 다시 변환한다.

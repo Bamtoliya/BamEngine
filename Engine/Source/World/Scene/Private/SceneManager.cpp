@@ -1,6 +1,7 @@
 ﻿#pragma once
 
 #include "SceneManager.h"
+#include "PrefabFile.h"
 #include "SceneTransitionManager.h"
 #include "ActionTimelineSystem.h"
 #include "NativeScriptSystem.h"
@@ -12,11 +13,8 @@
 #include <archive/ArchiveInterface.h>
 #include <archive/JsonArchive.h>
 #include "LightManager.h"
-#include "PrefabInstanceComponent.h"
 #include "ScenePersistenceComponent.h"
 #include "WorldComponents.h"
-#include "PakArchive.h"
-#include "PlatformPath.h"
 
 #pragma region Constructor&Destructor
 IMPLEMENT_SINGLETON(SceneManager)
@@ -123,54 +121,20 @@ EResult SceneManager::SavePrefab(archive::IArchive& ar, const wstring& filePath,
 {
 	if (filePath.empty())
 		return EResult::InvalidArgument;
-	if (PlatformPath::IsReadOnlyTarget(filePath))
-		return EResult::AccessDenied;
-
 	if (!m_CurrentScene)
 		return EResult::Fail;
 
-	auto result = m_CurrentScene->WritePrefabArchive(ar, rootEntity);
-	if (result)
-		result = ar.SaveToFile(PlatformPath::ResolveUri(filePath));
-
-	if (!result)
-	{
-		ENGINE_LOG_ERROR("Prefab save failed: code={}, field={}, path={}",
-			static_cast<int32>(result.Code), result.Field, Engine::Unicode::WideToUtf8(filePath));
-		return EResult::Fail;
-	}
-
-	return EResult::Success;
+	return PrefabFile::Save(*m_CurrentScene, ar, filePath, rootEntity);
 }
 
 EResult SceneManager::InstantiatePrefab(archive::IArchive& ar, const wstring& filePath, Entity*& outRootEntity, Entity* parent)
 {
 	if (filePath.empty() || outRootEntity != nullptr)
 		return EResult::InvalidArgument;
-
 	if (!m_CurrentScene)
 		return EResult::Fail;
 
-	const auto physical = PlatformPath::ResolveUri(filePath);
-	auto result = PakMountManager::Get().LoadArchiveWithFallback(ar, filePath);
-	if (result)
-		result = m_CurrentScene->InstantiatePrefabArchive(ar, outRootEntity, parent);
-
-	if (!result)
-	{
-		ENGINE_LOG_ERROR("Prefab load failed: code={}, field={}, path={}",
-			static_cast<int32>(result.Code), result.Field, Engine::Unicode::WideToUtf8(filePath));
-		return EResult::Fail;
-	}
-
-	if (outRootEntity)
-	{
-		auto& comp = m_CurrentScene->GetRegistry().emplace_or_replace<PrefabInstanceComponent>(outRootEntity->GetEntityHandle());
-		const auto uri = PlatformPath::ToVirtualUri(physical);
-		comp.prefabAssetPath = PlatformPath::IsProjectUri(uri) ? uri : filePath;
-	}
-
-	return EResult::Success;
+	return PrefabFile::Instantiate(*m_CurrentScene, ar, filePath, outRootEntity, parent);
 }
 
 EResult SceneManager::AddScene(Scene* scene)

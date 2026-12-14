@@ -1,5 +1,6 @@
 ﻿#include "Scene.h"
 #include "SceneManager.h"
+#include "PrefabFile.h"
 #include "SceneTransitionManager.h"
 #include "WorldComponents.h"
 #include "GraphBindingComponent.h"
@@ -3266,6 +3267,32 @@ namespace
             world.storage<Engine::IDComponent>().size() != rollbackCount ||
             scene->FindEntity(rollbackParentHandle) == nullptr)
             return Fail("Reordered prefab rollback failed.");
+
+        // Verify direct PrefabFile::Save / Instantiate on an independent scene without going through SceneManager
+        Engine::Scene* standaloneScene = Engine::Scene::Create();
+        if (!standaloneScene)
+            return Fail("Failed to create standalone scene for PrefabFile check.");
+        struct StandaloneSceneGuard { Engine::Scene* s; ~StandaloneSceneGuard() { Engine::Safe_Release(s); } } standaloneGuard{ standaloneScene };
+
+        archive::JsonArchive directWriter;
+        if (Engine::PrefabFile::Save(*scene, directWriter, L"", *rootEntity) != Engine::EResult::InvalidArgument)
+            return Fail("PrefabFile::Save must reject empty file paths.");
+        if (Engine::PrefabFile::Save(*scene, directWriter, L"actor_direct.bamprefab.json", *rootEntity) != Engine::EResult::Success)
+            return Fail("PrefabFile::Save failed.");
+
+        archive::JsonArchive directReader;
+        Engine::Entity* nonNullRoot = rootEntity;
+        if (Engine::PrefabFile::Instantiate(*standaloneScene, directReader, L"actor_direct.bamprefab.json", nonNullRoot) != Engine::EResult::InvalidArgument)
+            return Fail("PrefabFile::Instantiate must reject non-null outRootEntity.");
+
+        Engine::Entity* directRoot = nullptr;
+        if (Engine::PrefabFile::Instantiate(*standaloneScene, directReader, L"actor_direct.bamprefab.json", directRoot) != Engine::EResult::Success ||
+            directRoot == nullptr)
+            return Fail("PrefabFile::Instantiate failed on standalone scene.");
+
+        const auto* directPrefabComp = standaloneScene->GetRegistry().try_get<Engine::PrefabInstanceComponent>(directRoot->GetEntityHandle());
+        if (!directPrefabComp || directPrefabComp->prefabAssetPath.empty())
+            return Fail("PrefabFile::Instantiate did not attach PrefabInstanceComponent.");
 
         return true;
     }
