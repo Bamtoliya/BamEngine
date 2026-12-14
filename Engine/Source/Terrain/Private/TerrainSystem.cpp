@@ -272,11 +272,13 @@ namespace
 		const auto* asset = layer < terrain.Layers.size() ? terrain.Layers[layer].Layer.Get() : nullptr;
 		const auto* albedo = asset ? asset->GetSettings().Albedo.Get() : nullptr;
 		if (!albedo) return fallback;
+		// 임포트가 보관한 평균색은 압축 알베도에도 있고, 원거리 지형(가장 작은 밉)의 색과 같다.
+		if (const auto& average = albedo->GetAverageColor()) return vec3(*average);
 
 		const auto& header = albedo->GetCachedHeader();
 		const bool bgra = header.format == ETextureFormat::B8G8R8A8_UNORM || header.format == ETextureFormat::B8G8R8A8_UNORM_SRGB;
 		const bool srgb = header.format == ETextureFormat::R8G8B8A8_UNORM_SRGB || header.format == ETextureFormat::B8G8R8A8_UNORM_SRGB;
-		// shortcut: CPU RGBA8/BGRA8만 읽는다. 압축 알베도 색이 필요하면 텍스처 임포트에서 대표색을 보관한다.
+		// 평균색이 없는 옛 .bamtex와 PNG는 CPU RGBA8/BGRA8만 읽는다. 압축 형식은 다시 임포트해야 평균색을 얻는다.
 		if ((!bgra && !srgb && header.format != ETextureFormat::R8G8B8A8_UNORM) ||
 			header.dimension != ETextureDimension::Texture2D || header.arraySize != 1u ||
 			header.width == 0 || header.height == 0)

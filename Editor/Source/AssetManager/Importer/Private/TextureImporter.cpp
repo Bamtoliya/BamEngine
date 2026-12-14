@@ -116,6 +116,7 @@ EResult TextureImporter::Import(const filesystem::path& sourcePath, const filesy
 	std::unique_ptr<Engine::Texture, decltype(destroyTexture)> texture(
 		Engine::Texture::Create(texHeader, rawData, bamtexPath.wstring()), destroyTexture);
 	if (!texture) return EResult::Fail;
+	if (compressionResult.AverageColor) texture->SetAverageColor(*compressionResult.AverageColor);
 
 	const EResult result = ResourceManager::Get().SaveToBinaryFile(texture.get(), staged.bamtex.wstring());
 	if (result != EResult::Success) return result;

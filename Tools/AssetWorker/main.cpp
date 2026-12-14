@@ -150,6 +150,7 @@ namespace
                 Engine::Texture::Create(header, compressedData, finalBamtexPath.wstring()), destroyTexture);
             if (!texture)
                 return false;
+            if (compressionResult.AverageColor) texture->SetAverageColor(*compressionResult.AverageColor);
 
             const EResult saveResult = Engine::ResourceManager::Get().SaveToBinaryFile(texture.get(), stagedBamtexPath.wstring());
             if (saveResult != EResult::Success)

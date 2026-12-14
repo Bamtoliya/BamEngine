@@ -11,6 +11,7 @@
 #include <wrl/client.h>
 #pragma pop_macro("new")
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -117,6 +118,46 @@ namespace
 			height = (std::max)(size_t{ 1 }, height / 2);
 		}
 		return total == dataSize;
+	}
+
+	// 가장 작은 밉(전체 밉 체인이면 1×1)을 풀어 선형 공간 평균색을 구한다. ValidateStoredTexture를 통과한 데이터만 넘긴다.
+	std::optional<Engine::vec4> ComputeAverageColor(const std::vector<uint8>& data, const Engine::TextureBinaryHeader& header)
+	{
+		const DXGI_FORMAT format = GetStoredDXGIFormat(header.format);
+		const size_t width = (std::max)(1u, header.width >> (header.mipLevels - 1u));
+		const size_t height = (std::max)(1u, header.height >> (header.mipLevels - 1u));
+		size_t rowPitch = 0, slicePitch = 0;
+		if (FAILED(DirectX::ComputePitch(format, width, height, rowPitch, slicePitch)) || slicePitch > data.size())
+			return std::nullopt;
+
+		// 배열 1장의 밉은 연속 저장되므로 마지막 밉이 데이터 끝에 있다.
+		const DirectX::Image smallest{ width, height, format, rowPitch, slicePitch, const_cast<uint8_t*>(data.data() + data.size() - slicePitch) };
+		const bool srgb = DirectX::IsSRGB(format);
+		DirectX::ScratchImage decoded;
+		const DirectX::Image* rgba = &smallest;
+		if (DirectX::IsCompressed(format))
+		{
+			if (FAILED(DirectX::Decompress(smallest, srgb ? DXGI_FORMAT_R8G8B8A8_UNORM_SRGB : DXGI_FORMAT_R8G8B8A8_UNORM, decoded)))
+				return std::nullopt;
+			rgba = decoded.GetImage(0, 0, 0);
+		}
+		if (!rgba || (rgba->format != DXGI_FORMAT_R8G8B8A8_UNORM && rgba->format != DXGI_FORMAT_R8G8B8A8_UNORM_SRGB))
+			return std::nullopt;
+
+		const auto toLinear = [srgb](uint8_t value)
+			{
+				const float c = value / 255.0f;
+				if (!srgb) return c;
+				return c <= 0.04045f ? c / 12.92f : std::pow((c + 0.055f) / 1.055f, 2.4f);
+			};
+		Engine::vec4 total(0.0f);
+		for (size_t y = 0; y < rgba->height; ++y)
+		{
+			const uint8_t* row = rgba->pixels + y * rgba->rowPitch;
+			for (size_t x = 0; x < rgba->width; ++x)
+				total += Engine::vec4(toLinear(row[x * 4u]), toLinear(row[x * 4u + 1u]), toLinear(row[x * 4u + 2u]), row[x * 4u + 3u] / 255.0f);
+		}
+		return total / static_cast<float>(rgba->width * rgba->height);
 	}
 
 	std::filesystem::path GetDdcCachePath(const std::wstring& inputFilePath,
@@ -308,6 +349,7 @@ bool DirectXTexCompressor::GetRawCompressedData(const std::wstring& inputFilePat
 				? ETextureCompressionBackend::CachedGpu
 				: HasFlag(flags, ECompressFlags::FastBC7) && targetFormat == Engine::ETextureFormat::BC7_RGBA_UNORM
 				? ETextureCompressionBackend::CachedCpuFast : ETextureCompressionBackend::CachedCpu;
+		if (result) result->AverageColor = ComputeAverageColor(outData, outHeader);
 		BAM_LOG(Info, "Tools", "Asset", "Texture compression backend: cached result.");
 		return true;
 	}
@@ -422,6 +464,7 @@ bool DirectXTexCompressor::GetRawCompressedData(const std::wstring& inputFilePat
 	// 5. Raw 픽셀 데이터를 outData 벡터에 복사
 	const uint8_t* pPixels = currentImage->GetPixels();
 	outData.assign(pPixels, pPixels + outHeader.dataSize);
+	if (result) result->AverageColor = ComputeAverageColor(outData, outHeader);
 
 	// ── 6. DDC 디스크 캐시에 원자적 저장 ──
 	if (!gpuFallback)

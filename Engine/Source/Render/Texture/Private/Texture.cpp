@@ -567,6 +567,7 @@ EResult Texture::AdoptPrepared(Resource& prepared)
 	std::swap(m_CachedHeader, source.m_CachedHeader);
 	std::swap(m_TempData, source.m_TempData);
 	m_PixelPerUnit = source.m_PixelPerUnit;
+	m_AverageColor = source.m_AverageColor;
 	return EResult::Success;
 }
 
@@ -647,6 +648,13 @@ archive::ArchiveResult Texture::WriteArchive(archive::IArchive& ar) const
 			if (!result)
 				return result;
 
+			if (const auto& color = texture.m_AverageColor)
+			{
+				result = destination.WriteArray("AverageColor", std::vector<f32>{ color->r, color->g, color->b, color->a });
+				if (!result)
+					return result;
+			}
+
 			return destination.WriteArray("PixelData", texture.m_TempData);
 		});
 }
@@ -659,9 +667,10 @@ archive::ArchiveResult Texture::ReadArchive(const archive::IArchive& ar)
 	TextureBinaryHeader textureHeader;
 	f32 pixelPerUnit = DEFAULT_PPU;
 	vector<uint8> pixelData;
+	std::optional<vec4> averageColor;
 
 	auto result = ar.ReadObject("Texture", textureHeader,
-		[&assetHeader, &pixelPerUnit, &pixelData](archive::IArchive& source, TextureBinaryHeader& header)
+		[&assetHeader, &pixelPerUnit, &pixelData, &averageColor](archive::IArchive& source, TextureBinaryHeader& header)
 		-> archive::ArchiveResult
 		{
 			auto result = source.ReadObject("AssetHeader", assetHeader,
@@ -720,6 +729,21 @@ archive::ArchiveResult Texture::ReadArchive(const archive::IArchive& ar)
 			if (!result)
 				return result;
 
+			bool hasAverageColor = false;
+			result = source.HasField("AverageColor", hasAverageColor);
+			if (!result)
+				return result;
+			if (hasAverageColor)
+			{
+				vector<f32> color;
+				result = source.ReadArray("AverageColor", color);
+				if (!result)
+					return result;
+				if (color.size() != 4u)
+					return { archive::ArchiveErrorCode::InvalidValue, "Texture.AverageColor" };
+				averageColor = vec4(color[0], color[1], color[2], color[3]);
+			}
+
 			uint32 byteCount = 0;
 			result = ValidateTextureHeader(header, pixelPerUnit, byteCount);
 			if (!result)
@@ -767,6 +791,7 @@ archive::ArchiveResult Texture::ReadArchive(const archive::IArchive& ar)
 	m_CachedHeader = textureHeader;
 	m_TempData = std::move(pixelData);
 	m_PixelPerUnit = pixelPerUnit;
+	m_AverageColor = averageColor;
 	m_RHITexture = texture;
 	MarkResident();
 	IncreaseVersion();
@@ -841,6 +866,7 @@ EResult Texture::Reload(const std::filesystem::path& filePath)
 				m_CachedHeader = replacement.m_CachedHeader;
 				m_TempData = std::move(replacement.m_TempData);
 				m_PixelPerUnit = replacement.m_PixelPerUnit;
+				m_AverageColor = replacement.m_AverageColor;
 				MarkResident();
 				IncreaseVersion();
 				if (previous) previous->Release();

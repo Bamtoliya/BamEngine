@@ -41,6 +41,7 @@ struct TextureCompressionResult
 {
 	ETextureCompressionBackend Backend = ETextureCompressionBackend::Cpu;
 	uint32 GpuError = 0;
+	std::optional<Engine::vec4> AverageColor; // 가장 작은 밉의 선형 평균색. 풀 수 없는 형식이면 비어 있다.
 };
 
 inline ECompressFlags ApplyTextureCompressionMode(ECompressFlags flags, ETextureCompressionMode mode, Engine::ETextureFormat format)

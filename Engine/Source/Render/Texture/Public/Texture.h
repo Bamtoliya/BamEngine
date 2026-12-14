@@ -4,6 +4,7 @@
 #include "TextureBinaryHeader.h"
 #include "Resource.h"
 #include "TextureMipCache.h"
+#include <optional>
 #include <vector>
 
 BEGIN(Engine)
@@ -59,11 +60,14 @@ public:
 	f32 GetPixelPerUnit() const { return m_PixelPerUnit; }
 	const TextureBinaryHeader& GetCachedHeader() const { RequireResident(); return m_CachedHeader; }
 	const std::vector<uint8>& GetTempData() const { RequireResident(); return m_TempData; }
+	// 임포트 때 가장 작은 밉에서 구한 선형 공간 평균색. 압축 형식이라 CPU가 픽셀을 풀 수 없을 때 쓴다.
+	const std::optional<vec4>& GetAverageColor() const { RequireResident(); return m_AverageColor; }
 #pragma endregion
 
 #pragma region Setter
 public:
 	void SetPixelPerUnit(f32 ppu) { m_PixelPerUnit = ppu; IncreaseVersion(); }
+	void SetAverageColor(const vec4& color) { m_AverageColor = color; IncreaseVersion(); }
 #pragma endregion
 
 #pragma region TempData
@@ -104,6 +108,7 @@ private:
 
 	TextureBinaryHeader m_CachedHeader; // 보관한 CPU 픽셀의 형식과 크기
 	std::vector<uint8> m_TempData; // 저장과 재로드에 사용할 CPU 픽셀
+	std::optional<vec4> m_AverageColor; // 옛 .bamtex에는 없다.
 #pragma endregion
 };
 END

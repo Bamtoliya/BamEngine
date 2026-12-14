@@ -2,6 +2,7 @@
 #include <DirectXTex.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cwchar>
 #include <filesystem>
 #include <iostream>
@@ -41,6 +42,7 @@ int wmain(int argc, wchar_t* argv[])
 
     Engine::TextureBinaryHeader header{};
     std::vector<uint8_t> pixels;
+    std::vector<float> averageColor;
     const auto result = archive.ReadObject("Texture", header,
         [&](archive::IArchive& texture, Engine::TextureBinaryHeader& value) -> archive::ArchiveResult
         {
@@ -58,6 +60,7 @@ int wmain(int argc, wchar_t* argv[])
                     return r;
                 });
             if (read) read = texture.ReadArray("PixelData", pixels);
+            if (read) read = texture.ReadArray("AverageColor", averageColor);
             return read;
         });
     if (!result)
@@ -94,6 +97,25 @@ int wmain(int argc, wchar_t* argv[])
         !std::equal(pixels.begin(), pixels.end(), image.GetPixels()))
     {
         std::cerr << "BAM texture and DDS metadata or pixels differ.\n";
+        return 1;
+    }
+
+    // 평균색은 가장 작은 밉의 선형 평균이다. 비압축 선형 RGBA는 바이트를 직접 평균해 대조한다.
+    bool averageValid = averageColor.size() == 4u &&
+        std::all_of(averageColor.begin(), averageColor.end(), [](float c) { return c >= 0.0f && c <= 1.0f; });
+    if (averageValid && expectedFormat == DXGI_FORMAT_R8G8B8A8_UNORM)
+    {
+        const DirectX::Image* smallest = image.GetImage(metadata.mipLevels - 1u, 0, 0);
+        float expected[4] = {};
+        for (size_t y = 0; y < smallest->height; ++y)
+            for (size_t x = 0; x < smallest->width * 4u; ++x)
+                expected[x % 4u] += smallest->pixels[y * smallest->rowPitch + x] / 255.0f;
+        for (size_t c = 0; c < 4u; ++c)
+            averageValid = averageValid && std::abs(expected[c] / (smallest->width * smallest->height) - averageColor[c]) < 1e-3f;
+    }
+    if (!averageValid)
+    {
+        std::cerr << "BAM texture must store the linear average colour of its smallest mip.\n";
         return 1;
     }
 
