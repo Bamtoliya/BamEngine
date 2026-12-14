@@ -2,7 +2,7 @@
 
 잔디·식생을 어떤 표현으로 그릴지 비교하고, 잔디 카드 품질 작업(Q1~Q3)의 계약과 다음 분기 선택지를 기록한다. 설계 근거와 대안은 Notion `BamEngine | 37 · Foliage Rendering Strategy`에, 이 문서는 구현 계약과 상태를 기준으로 한다. 배치·거리 솎기·식생 타입의 기본 구조는 [LandscapeFoliageRestructurePlan.md](LandscapeFoliageRestructurePlan.md)를 따른다.
 
-**상태: 다음 분기(A/B/C)는 사용자 결정 대기.** 아래 6절.
+**상태: A안 확정(사용자, 2026-12-14).** 아래 6절. 실행 순서와 뿌리 색의 ColorBake 전환은 [WorldEnvironmentQualityPlan.md](WorldEnvironmentQualityPlan.md)를 따른다.
 
 ## 1. 표현 방식 비교
 
@@ -54,7 +54,7 @@
 - 스크린샷 평가(GrassCardLab 4장): 뿌리가 위로 갈수록 밝아지는 Q2 효과가 보이고 뿌리 민트색 현상은 사라졌다. 화면 품질의 가장 큰 한계는 임시 카드 텍스처의 디테일 부족이고, 덤불마다 색 변화가 없어 카펫처럼 보인다. Q3 투과는 역광 샷이 없어 판단하지 못했다.
 - 빌드·CTest는 이 문서 작성 시점에 사용자 보고 전이다.
 
-## 6. 분기 선택지 (미결)
+## 6. 분기 선택지 (A안 확정, 2026-12-14)
 
 | 안 | 내용 | 필요한 작업 |
 | --- | --- | --- |

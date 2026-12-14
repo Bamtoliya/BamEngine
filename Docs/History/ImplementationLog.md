@@ -2,6 +2,15 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-14] 월드 환경 품질 방향 확정과 ColorBake 설계
+
+- 사용자가 방향을 확정했다: 랜드스케이프 파생 데이터(`ColorBake` → `WaterField` → `EcoMask`)를 식생·물·지형이 함께 읽는 구조, 식생 A안(근거리 클럼프·중거리 카드·원거리 지형), VW4·VW5 보류. [월드 환경 품질 계획](../Plans/World/WorldEnvironmentQualityPlan.md)을 추가하고 식생 전략·물 계획·World 색인의 상태를 갱신했다. 설계 근거는 Notion `BamEngine | 38 · World Environment Quality`에 기록했다.
+- ColorBake CB1·CB2 설계: DX12 Compute로 타일 정점 격자 해상도의 원거리 알베도를 굽고, 버퍼 읽기로 CPU에 가져와 잔디 뿌리 색에 쓴다. 정적 확인으로 찾은 제약: RHI에 텍스처→버퍼 복사와 저장 버퍼의 복사 원본 전환이 없고, Compute는 DX12만 지원하며, 지형 패스 SRV `t0–t23, space3`에 빈 칸이 없다(원거리 지형 소비 CB3는 바인딩 결정 필요).
+- CB1 1단계(동작 보존): `terrainLayers.hlsli`의 `TerrainBeginPixel`을 미분·카메라 거리를 인자로 받는 `TerrainBeginPixelExplicit`와 이를 `ddx/ddy`·`commonData.CameraPos`로 부르는 래퍼로 나눴다. 스플랫·구멍 샘플은 `SampleLevel(0)`로 바꿨다(밉 1개라 결과 동일). 호출부(`terrainPS.hlsl`, 셰이더 그래프 Terrain 도메인 생성 코드)는 그대로다. 사용자 확인: 빌드 통과, 화면 동일.
+- CB1 2단계(굽기·읽기): `terrainColorBakeCS.hlsl` 추가, `terrainLayers.hlsli`에 `TERRAIN_OBJECT_REGISTER` 재정의 지점 추가, RHI `TransitionStorageBufferToCopySource`(DX12) 추가, `TerrainColorBake` 상태와 `Renderer::BakeTerrainColors`/`CompleteTerrainColorBakes`(`RendererTerrainBake.cpp`), `TerrainSystem`의 굽기 키 요청과 `ColorBakeDataVersion`. `TerrainComponent`·`Renderer` 멤버가 늘어 Slime 모듈 DLL을 다시 빌드해야 한다. 소비처가 없어 화면 변화는 없다. 사용자 확인: 빌드 통과, 타일별 굽기 로그 확인.
+- CB2: `SampleFoliageRootColor`가 해상도가 맞는 ColorBake 결과를 쌍선형으로 읽고, `ComputeFoliageModelStateHash`가 결과 `generation`을 포함한다. `TerrainDataCheck`에 4개 항목을 추가했다.
+- CB2 결함 수정: 사용자 실행에서 굽기 결과가 전부 0(`average sRGB (0, 0, 0), solid 0/255`)이고 뿌리가 지면색을 따르지 않았다. 원인은 DX12 `ApplyShaderResources`가 Compute를 조명 패스처럼 취급해, 저장 버퍼 slot 0~2가 묶여 있으면 패스 SRV `t6`·`t8`·`t9`를 조명 버퍼 뷰로 바꾸는 것이다. 높이맵(`t8`)이 버퍼 뷰가 되어 셰이더가 크기 0으로 일찍 반환했다. 굽기 전에 세 슬롯을 비우도록 고쳤다. 사용자 확인: 빌드 통과, 로그 `33x33, average sRGB (102, 84, 53), solid 255/255`, 뿌리가 지면색을 따라감. CTest 결과와 조명 회귀(점·스폿광) 확인은 보고되지 않았다.
+
 ### [2026-12-14] 식생 표현 방식 정리와 분기 대기
 
 - [식생 표현 방식 비교와 분기](../Plans/World/FoliageRenderingStrategyPlan.md)를 추가했다. 블레이드·클럼프·카드·지형 셰이딩 비교, Q1~Q3 구현 계약(평균색 필드, 뿌리 셰이딩, 투과 플래그), 모델 식생 솎기 규칙, 에셋 `grass_medium_01_4k` 분석, 분기 A/B/C를 담았다. 설계 근거는 Notion `BamEngine | 37 · Foliage Rendering Strategy`에 기록했다.

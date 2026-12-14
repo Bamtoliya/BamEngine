@@ -12,3 +12,4 @@
 - [TerrainLandscapeAdvancementPlan.md](TerrainLandscapeAdvancementPlan.md)
 - [TerrainSystemExpansionPlan.md](TerrainSystemExpansionPlan.md)
 - [TerrainWaterPlan.md](TerrainWaterPlan.md)
+- [WorldEnvironmentQualityPlan.md](WorldEnvironmentQualityPlan.md) — 지형·식생·물 품질 방향과 ColorBake 설계 (현행 진입점)
