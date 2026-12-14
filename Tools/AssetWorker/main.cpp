@@ -149,12 +149,20 @@ namespace
             std::unique_ptr<Engine::Texture, decltype(destroyTexture)> texture(
                 Engine::Texture::Create(header, compressedData, finalBamtexPath.wstring()), destroyTexture);
             if (!texture)
+            {
+                std::cout << "ERROR\t" << requestId << "\t0\tTexture::Create failed: compressedSize="
+                    << compressedData.size() << ", width=" << header.width << ", height=" << header.height << '\n' << std::flush;
                 return false;
+            }
             if (compressionResult.AverageColor) texture->SetAverageColor(*compressionResult.AverageColor);
 
             const EResult saveResult = Engine::ResourceManager::Get().SaveToBinaryFile(texture.get(), stagedBamtexPath.wstring());
             if (saveResult != EResult::Success)
+            {
+                std::cout << "ERROR\t" << requestId << "\t" << static_cast<int>(saveResult)
+                    << "\tSaveToBinaryFile failed: path=" << stagedBamtex << '\n' << std::flush;
                 return false;
+            }
 
             std::cout << "PROGRESS\t" << requestId << "\t3\n" << std::flush;
             if (!compressor->SaveCompressedDataToDDS(stagedDdsPath.wstring(), compressedData, header))
