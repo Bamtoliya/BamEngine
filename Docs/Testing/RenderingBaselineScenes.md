@@ -92,9 +92,10 @@
 | WT-S2 | 수조 굴절·깊이 흡수 |
 | WT-S3 | 낮은 각도 프레넬·반사, D1 |
 | WT-S4 | 태양 반짝임, D2 |
-| WT-S5 | 수면 3종 나란히(평평/파도/바다) |
+| WT-S5 | 수면 나란히: 기존 바다·평평·파도 + 새 경로 바다·평평(2026-12-15) |
 | WT-S6 | 수중에서 수면을 올려다봄 |
 | WT-S7 | 강 흐름·지형 교차 |
+| WT-N0~N4 | 새 물 경로(`OceanSurfaceMaterial`·`WaterSurfaceMaterial`). 같은 번호 WT-S 샷과 x만 다르다(N2 = 굴절 수조). [WaterRenderingRebuildPlan.md](../Plans/World/WaterRenderingRebuildPlan.md) |
 
 | ID | 항목 | 샷 | 실패 증상 |
 | --- | --- | --- | --- |

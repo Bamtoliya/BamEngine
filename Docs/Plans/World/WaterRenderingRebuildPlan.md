@@ -3,7 +3,7 @@
 [World 계획 색인](INDEX.md). [WorldEnvironmentQualityPlan.md](WorldEnvironmentQualityPlan.md)의 2절 4단계(물 기본 품질)를 대체한다.
 볼륨·유체 시뮬레이션 단계는 [TerrainWaterPlan.md](TerrainWaterPlan.md) 8절의 `VW` 트랙을 그대로 쓰고, 이 문서는 순서와 연결만 정한다.
 
-상태: 2026-12-15 방향 확정, R0 범위 조사 완료. 코드 변경 없음.
+상태: 2026-12-15 방향 확정, R0 범위 조사 완료, R1 완료(사용자 빌드·BL_Water 비교 캡처 확인), R2 진행.
 
 ## 1. 결정 (2026-12-15, 사용자 확정)
 
@@ -48,6 +48,24 @@
 | S2 | 시뮬레이션(`VW4`): GPU SPH + SSFR. 광학 함수는 R3 모듈을 공유 | TerrainWaterPlan 8.3절 VW4 기준 |
 
 순서: R1 → R2 → R3 → R5 → R4 → R6. S1은 R3 이후, S2는 R4 이후 별도 결정. 기존 셰이더 제거나 기본 머티리얼 교체는 R6 비교 뒤 따로 정한다.
+
+### 3.1 R1 구현 (2026-12-15 완료)
+
+| 파일 | 내용 |
+| --- | --- |
+| `waterSurfaceVertex.hlsli` | 정점 단계 공통. `WATER_SURFACE_WAVES`가 1이면 `oceanWaves.hlsli` 거스트너 변위, 0이면 평면. CustomData.w 음수 = 파도 시각 고정(oceanVS와 같은 약속) |
+| `waterSurfaceVS.hlsl`·`waterSurfaceFlatVS.hlsl` | 위 hlsli를 파도/평면으로 include |
+| `waterSurface.hlsli` | 표면 법선(`EvaluateWaterSurfaceNormal`, FFT 교체 경계), 채널별 Beer-Lambert 투과, 단일 산란, Schlick 프레넬(F0 0.02), GGX 태양·달 정반사 |
+| `waterSurfacePS.hlsl` | 굴절 바닥 × 투과 + 산란 + 하늘 반사 + 정반사. 거품·커스틱·잔물결·수중은 없다 |
+| `OceanSurfaceMaterial`·`WaterSurfaceMaterial` | 파도/평면 VS, 같은 PS. 매개변수 버퍼(오프셋 64~95): `Absorption`(float3, 1/m), `Backscattering`(1/m), `ScatterTint`(float3), `RefractionStrength`. 표준 `Roughness` 사용 |
+
+- 기본값(맑은 바닷물 근사): Absorption (0.35, 0.07, 0.03), Backscattering 0.002, ScatterTint 1, RefractionStrength 0.03, Roughness 0.04. 되돌아오는 빛은 해양 광학 근사 R = 0.33·bb/(a+bb)로, 흡수가 채널마다 달라 깊은 물의 남색이 생긴다.
+- 1차 캡처(2026-12-15) 수정: 처음엔 전체 산란(0.04)을 모두 되돌려 새 바다가 약 20배 밝은 하늘색이었다. 경사 사면의 반사 방향이 수평선 아래 큐브맵을 읽어 흰 얼룩이 생겼다. 위 반구로 누르기만 하면 모두 가장 밝은 수평선 띠를 읽어 흰 띠가 되므로(2차 캡처), 수평선 아래 반사는 무한 수심의 물 색(투과 0인 산란)으로 섞는다. 등진 법선은 뒤집지 않고 시선 쪽으로 굽힌다. 물속 사각형은 잠긴 해안 상자이며 맑은 물 기본값에서는 보이는 것이 맞다.
+- 반사 하늘 계약(3차 캡처·진단으로 확인): 새 물은 반사 하늘로 동적 하늘 IBL(`SkyAtmosphereComponent::EnableDynamicSkyIBL`) 또는 수동 IBL 큐브맵을 쓴다. 둘 다 없으면 `SkyHorizon`/`SkyZenith` 그라데이션으로 대체되는데, 이 값(HorizonColor 0.70·0.82·0.95)은 화면의 물리 대기 하늘보다 3~4배 밝아 스치는 반사가 흰 띠가 된다. 기본값이 꺼져 있으므로 BL_Water는 생성기에서 켠다. 기존 oceanPS도 같은 대체 경로이며 반사에 0.4를 곱해 가려 왔다. IBL 없이도 맞추는 방법(물 패스에 SkyView LUT 바인딩, 또는 물이 있으면 동적 IBL 자동 사용)은 R2에서 정한다.
+- 셰이더 이름 판정 `RefractsSceneColor`에 `watersurfaceps`, 클라이언트 패키지 필수 머티리얼에 두 머티리얼을 추가했다.
+- BL_Water 섹션 3·4(새 바다+해안, 새 굴절 수조)와 샷 WT-N0~N4를 생성기에 추가했다. 섹션 2 수면 줄에도 새 머티리얼 2개를 붙였다.
+- 알려진 한계: 시선 경로 길이로만 감쇠한다(태양 경로 감쇠는 R3). 파도 유무를 머티리얼(VS)로 정하므로 `WaterBodyComponent::UseOceanWaves`(CPU 부력)와 어긋날 수 있다(기존 OceanMaterial과 같은 상태, R6에서 정리). 새 매개변수의 표시 이름 로캘 키는 없다(ParallaxDepth 선례와 같음).
+- 완료 기준(사용자 확인): 셰이더 컴파일, BL_Water에서 WT-S0·N0, S2·N2, S3·N3, S4·N4를 같은 조건으로 비교 캡처, 새 수면이 검게 비거나 앞쪽 물체가 굴절에 끼지 않음.
 
 ## 4. FFT 교체 경계
 

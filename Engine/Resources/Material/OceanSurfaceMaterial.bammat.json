@@ -1,0 +1,207 @@
+{
+    "AssetHeader": {
+        "MagicNumber": 6072351289621954882,
+        "ResourceType": 3,
+        "Version": 0
+    },
+    "m_BlendMode": 2,
+    "m_BufferLayout": {
+        "Entries": [
+            {
+                "Name": "Absorption",
+                "Offset": 64,
+                "Size": 12,
+                "Type": 2
+            },
+            {
+                "Name": "Backscattering",
+                "Offset": 76,
+                "Size": 4,
+                "Type": 0
+            },
+            {
+                "Name": "ScatterTint",
+                "Offset": 80,
+                "Size": 12,
+                "Type": 2
+            },
+            {
+                "Name": "RefractionStrength",
+                "Offset": 92,
+                "Size": 4,
+                "Type": 0
+            }
+        ],
+        "TotalBufferSize": 96
+    },
+    "m_CullMode": 0,
+    "m_DepthCompareOp": 1,
+    "m_DepthMode": 2,
+    "m_FillMode": 1,
+    "m_FrontFace": 1,
+    "m_Key": "Resources/Material/OceanSurfaceMaterial",
+    "m_Parameters": [
+        {
+            "Key": "Roughness",
+            "Value": {
+                "data": [
+                    10,
+                    215,
+                    35,
+                    61
+                ],
+                "defaultValue": [
+                    10,
+                    215,
+                    35,
+                    61
+                ],
+                "displayNameKey": "",
+                "isColor": false,
+                "maxValue": 1.0,
+                "minValue": 0.0,
+                "offset": 4,
+                "type": 0
+            }
+        },
+        {
+            "Key": "Absorption",
+            "Value": {
+                "data": [
+                    51,
+                    51,
+                    179,
+                    62,
+                    41,
+                    92,
+                    143,
+                    61,
+                    143,
+                    194,
+                    245,
+                    60
+                ],
+                "defaultValue": [
+                    51,
+                    51,
+                    179,
+                    62,
+                    41,
+                    92,
+                    143,
+                    61,
+                    143,
+                    194,
+                    245,
+                    60
+                ],
+                "displayNameKey": "",
+                "isColor": false,
+                "maxValue": 4.0,
+                "minValue": 0.0,
+                "offset": 64,
+                "type": 2
+            }
+        },
+        {
+            "Key": "Backscattering",
+            "Value": {
+                "data": [
+                    111,
+                    18,
+                    3,
+                    59
+                ],
+                "defaultValue": [
+                    111,
+                    18,
+                    3,
+                    59
+                ],
+                "displayNameKey": "",
+                "isColor": false,
+                "maxValue": 0.5,
+                "minValue": 0.0,
+                "offset": 76,
+                "type": 0
+            }
+        },
+        {
+            "Key": "ScatterTint",
+            "Value": {
+                "data": [
+                    0,
+                    0,
+                    128,
+                    63,
+                    0,
+                    0,
+                    128,
+                    63,
+                    0,
+                    0,
+                    128,
+                    63
+                ],
+                "defaultValue": [
+                    0,
+                    0,
+                    128,
+                    63,
+                    0,
+                    0,
+                    128,
+                    63,
+                    0,
+                    0,
+                    128,
+                    63
+                ],
+                "displayNameKey": "",
+                "isColor": true,
+                "maxValue": 4.0,
+                "minValue": 0.0,
+                "offset": 80,
+                "type": 2
+            }
+        },
+        {
+            "Key": "RefractionStrength",
+            "Value": {
+                "data": [
+                    143,
+                    194,
+                    245,
+                    60
+                ],
+                "defaultValue": [
+                    143,
+                    194,
+                    245,
+                    60
+                ],
+                "displayNameKey": "",
+                "isColor": false,
+                "maxValue": 0.2,
+                "minValue": 0.0,
+                "offset": 92,
+                "type": 0
+            }
+        }
+    ],
+    "m_PassShaders": [],
+    "m_Path": "",
+    "m_PixelShaderHandle": {
+        "AssetKey": "Resources/Shader/waterSurfacePS",
+        "AssetPath": "Resources/Shader/bin/dxil/waterSurfacePS.cso",
+        "Null": false
+    },
+    "m_ResourceType": 3,
+    "m_TextureBindings": [],
+    "m_Version": 0,
+    "m_VertexShaderHandle": {
+        "AssetKey": "Resources/Shader/waterSurfaceVS",
+        "AssetPath": "Resources/Shader/bin/dxil/waterSurfaceVS.cso",
+        "Null": false
+    }
+}

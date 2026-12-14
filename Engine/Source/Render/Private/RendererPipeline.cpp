@@ -383,7 +383,7 @@ bool Renderer::RefractsSceneColor(MaterialInterface* material, ERenderPassType p
 	{
 		std::wstring key = shader->GetKey();
 		std::transform(key.begin(), key.end(), key.begin(), [](wchar_t c) { return static_cast<wchar_t>(std::towlower(c)); });
-		for (const wchar_t* suffix : { L"glassps", L"waterps", L"waveps", L"oceanps" })
+		for (const wchar_t* suffix : { L"glassps", L"waterps", L"waveps", L"oceanps", L"watersurfaceps" })
 		{
 			const std::wstring_view tail(suffix);
 			if (key.size() >= tail.size() && std::wstring_view(key).substr(key.size() - tail.size()) == tail)
