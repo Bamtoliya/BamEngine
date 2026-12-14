@@ -139,7 +139,7 @@ SDK의 `main.cpp`에서 `ResourceManager.h`를 포함하면 `Resources.h`에 나
 
 #### ResourceManager를 사용하는 코드의 include 기준
 
-[ResourceManager.h](../../../Engine/Source/Resource/Public/ResourceManager.h)는 기본 리소스, 핸들, 경로 및 로드 템플릿의 정의를 제공한다. 구체 리소스 헤더 목록은 [Resources.h](../../../Engine/Source/Resource/Public/Resources.h)에 있다. [ResourceLoaders.cpp](../../../Engine/Source/Resource/Private/ResourceLoaders.cpp)와 여러 리소스 타입을 등록하는 [ReflectionPropertyDrawer.cpp](../../../Editor/Source/ImGui/InspectorPanel/Private/ReflectionPropertyDrawer.cpp)는 목록을 직접 포함한다. Editor PCH도 기존 소비자를 위해 목록을 직접 포함한다.
+[ResourceManager.h](../../../Engine/Source/Resource/Public/ResourceManager.h)는 기본 리소스, 핸들, 경로 및 로드 템플릿의 정의를 제공한다. 구체 리소스 헤더 목록은 [Resources.h](../../../Engine/Source/Runtime/Public/Resources.h)에 있다. [ResourceLoaders.cpp](../../../Engine/Source/Resource/Private/ResourceLoaders.cpp)와 여러 리소스 타입을 등록하는 [ReflectionPropertyDrawer.cpp](../../../Editor/Source/ImGui/InspectorPanel/Private/ReflectionPropertyDrawer.cpp)는 목록을 직접 포함한다. Editor PCH도 기존 소비자를 위해 목록을 직접 포함한다.
 
 SDK에서 매니저를 생성하고 메트릭을 읽는 예제는 [main.cpp](../../../Engine/examples/SDKConsumerCheck/main.cpp)처럼 `ResourceManager.h`를 먼저 포함한다. `GetResourceHandle<Mesh>`처럼 구체 타입을 쓰는 코드는 `Mesh.h`도 직접 포함한다. 기존에 매니저 헤더를 통해 구체 타입을 사용하던 외부 코드에도 이 변경이 필요하다.
 

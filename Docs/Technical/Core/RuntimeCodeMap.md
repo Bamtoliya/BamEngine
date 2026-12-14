@@ -30,7 +30,7 @@ Editor와 Client가 Runtime을 생성하고 한 프레임을 실행한 뒤 종�
 ### 시스템을 추가했는데 실행되지 않을 때
 
 1. `Runtime::Initialize`에서 `SceneManager`와 `SystemManager`를 차례로 생성한다. 두 매니저의 `Initialize`는 빈 상태로 성공을 반환한다.
-2. [Editor의 Application::InitializeSystem](../../../Editor/Source/Application/Private/Application.cpp)은 `RegisterEditor`, [Client의 ClientGameRuntime::InitializeSystems](../../../Client/Source/Execution/Private/ClientGameRuntime.cpp)는 `RegisterClient`를 호출한다. [RuntimeSystemManifest.h](../../../Engine/Source/World/System/Public/RuntimeSystemManifest.h)에서 해당 경로의 등록 순서를 확인한다. Client는 등록이 끝난 뒤 `LoadStartupScene`을 호출한다.
+2. [Editor의 Application::InitializeSystem](../../../Editor/Source/Application/Private/Application.cpp)은 `RegisterEditor`, [Client의 ClientGameRuntime::InitializeSystems](../../../Client/Source/Execution/Private/ClientGameRuntime.cpp)는 `RegisterClient`를 호출한다. [RuntimeSystemManifest.h](../../../Engine/Source/Runtime/Public/RuntimeSystemManifest.h)에서 해당 경로의 등록 순서를 확인한다. Client는 등록이 끝난 뒤 `LoadStartupScene`을 호출한다.
 3. [AddSystem<T>](../../../Engine/Source/World/System/Public/SystemManager.inl)는 같은 타입이 있으면 기존 포인터를 반환하고, 처음이면 `T::Create` 성공 후 실행 목록 끝에 추가한다. `OnAwake`와 `OnInitialize`를 순회 호출하는 `SystemManager::InitializeSystems`는 별도 함수다. 두 호스트의 등록 경로에서 이 함수를 직접 호출하지 않는다.
 
 ### 시스템을 어느 목록에 추가할까

@@ -1,0 +1,86 @@
+# BamEngine Architecture Audit Baseline (UR-03 / ARCH-01)
+
+- 작성일: 2026-12-14
+- 검사 도구: [audit_architecture.py](../../../Tools/Audit/ArchitectureAuditor/audit_architecture.py) (읽기 전용 정적 `#include "..."` 분석)
+- 실행 명령:
+  ```powershell
+  python Tools/Audit/ArchitectureAuditor/audit_architecture.py
+  python Tools/Audit/ArchitectureAuditor/audit_architecture.py --json
+  ```
+
+## 기준선 요약
+
+| 항목 | 최초 기준선 | UR-04 이동 후 (2026-12-14) |
+| --- | --- | --- |
+| Engine 파일 수 | 748 | 748 |
+| Editor 파일 수 | 399 | 399 |
+| Engine 모듈 수 | 24 | 24 |
+| 고유 모듈 간 `#include` 간선 수 (전체) | 174 | — |
+| 고유 모듈 간 `#include` 간선 수 (헤더 전용) | 110 | **105** |
+| 순환 SCC (크기 > 1, 헤더 전용) | 1개 (**21개 모듈**) | 1개 (**14개 모듈**, 7개 분리) |
+| `Engine` → `Editor` 역방향 include | **0** | **0** |
+
+### UR-04 헤더 이동 완료 내역
+- `Systems.h` · `RuntimeSystemManifest.h` → `Engine/Source/Runtime/Public/` (`AI`, `Gameplay`, `Graph`, `Input`, `Navigation`, `Network` 분리)
+- `ComponentEnable.h` → `Engine/Source/Core/Public/`
+- `Resources.h` → `Engine/Source/Runtime/Public/` (`Audio` 분리, `Resource` 헤더 Fan-Out 8 → 2)
+
+### 순환 SCC
+- **SCC 1 (22개 모듈)**: `AI`, `Animation`, `Audio`, `Camera`, `Core`, `Gameplay`, `Graph`, `Input`, `Model`, `Navigation`, `Network`, `Physics`, `Render`, `Resource`, `Spline`, `Sprite`, `Terrain`, `Tilemap`, `Time`, `UI`, `VFX`, `World`
+
+### 상위 Fan-Out (다른 모듈을 많이 include하는 모듈)
+| 모듈 | 의존 모듈 수 |
+| --- | --- |
+| `World` | 19 |
+| `Graph` | 16 |
+| `Physics` | 13 |
+| `Render` | 13 |
+| `Animation` | 11 |
+| `Core` | 11 |
+| `VFX` | 10 |
+| `Resource` | 9 |
+| `Runtime` | 8 |
+| `Terrain` | 7 |
+| `UI` | 7 |
+| `Camera` | 6 |
+
+### 상위 Fan-In (다른 모듈에서 많이 include되는 모듈)
+| 모듈 | 피의존 모듈 수 |
+| --- | --- |
+| `Core` | 23 |
+| `World` | 19 |
+| `Render` | 16 |
+| `Resource` | 15 |
+| `Physics` | 13 |
+| `Animation` | 9 |
+| `Gameplay` | 9 |
+| `Audio` | 7 |
+| `Sprite` | 7 |
+| `UI` | 7 |
+| `Camera` | 6 |
+| `Terrain` | 6 |
+
+## 핵심 관찰
+1. **`Engine` → `Editor` 역방향 의존은 0건**으로 계층 경계가 유지되고 있다.
+2. **전체(`.cpp` 포함) vs 헤더 전용(`--headers-only`) 비교**:
+   - 헤더 전용에서도 고유 교차 간선 **110개**, 순환 SCC 1개(**21개 모듈**)가 유지된다(`Time`만 빠짐).
+   - `Core`의 상위 모듈 include 11개 중 **9개 모듈은 `Core/Reflection/Private/ReflectionRegistry.cpp`**, **3개 모듈(`Audio`/`Render`/`Time`)은 `Core/Config/Private/RuntimeSettingsManager.cpp`**, **1개(`Resource`)는 `Core/Localization/Private/LocalizationManager.cpp`**라는 3개 `.cpp` 파일에 집중되어 있다.
+   - `Core` 공개 헤더의 외부 include는 단 2건뿐이다:
+     - `Core/Public/Structs.h` → `RenderTypes.h`, `Vertex.h` (`Render`)
+     - `Core/Reflection/Public/ReflectionRegistry.h` → `ComponentEnable.h` (`World`)
+   - 따라서 실제 헤더 SCC를 깨는 핵심 병목은 `Core`가 아니라 **`World`(헤더 Fan-In 18 / Fan-Out 18)**와 `Core/Reflection/Public/ReflectionRegistry.h`의 `World` 역참조다.
+3. **`World` 헤더 의존성 상세 분석 (`--detail-module World`) 및 시뮬레이션 결과**:
+   - `World` 헤더 외부 include 18개 모듈 중 **15개 모듈이 단 하나의 우산 헤더 `World/System/Public/Systems.h`에서 발생**한다(유일한 사용처: `World/System/Public/RuntimeSystemManifest.h`).
+   - `World/Entity/Public/ComponentEnable.h`(84줄)는 EnTT와 표준 헤더만 의존하며 `World` 타입에 전혀 의존하지 않는다.
+   - **시뮬레이션(읽기 전용)**: `Systems.h`·`RuntimeSystemManifest.h`를 `Runtime/Public/`으로, `ComponentEnable.h`를 `Core/Public/`으로 옮기면 헤더 전용 순환 SCC가 **21개 모듈 → 15개 모듈**로 즉시 축소된다(`AI`, `Gameplay`, `Graph`, `Input`, `Navigation`, `Network` **6개 모듈 분리**).
+4. 이 도구는 동일한 파일명을 가진 모호한 헤더와 조건부 전처리기(`#if`)를 구분하지 않으므로, 실제 링크/타깃 분리 판단 전에는 [RuntimeHeaderDependencies.md](RuntimeHeaderDependencies.md) 및 컴파일러 의존성 그래프와 교차 확인한다.
+
+## 기존 핵심 코드 지도 색인
+- [RuntimeCodeMap.md](RuntimeCodeMap.md) — 초기화·프레임·종료·2차 개편 결과
+- [SceneEntityCodeMap.md](SceneEntityCodeMap.md) — 엔티티 생성·삭제·ID·참조
+- [ResourceLifetimeCodeMap.md](ResourceLifetimeCodeMap.md) — 리소스 수명·참조·수거
+- [RenderCodeMap.md](RenderCodeMap.md) — RenderGraph·패스 순서·제출
+- [EngineReflectionIntegration.md](EngineReflectionIntegration.md) — Reflection·Archive·코덱
+- [GameApiCodeMap.md](GameApiCodeMap.md) — 게임/모듈 공개 API 경계
+- [SceneResourceReferenceCodeMap.md](SceneResourceReferenceCodeMap.md) — 씬-리소스 참조
+- [RuntimeHeaderDependencies.md](RuntimeHeaderDependencies.md) — 런타임 헤더 의존성 검증 절차

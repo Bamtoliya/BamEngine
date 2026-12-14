@@ -2949,6 +2949,53 @@ static bool CheckResourceFileKey(bool bindStartupRoot)
     return true;
 }
 
+bool CheckEmptyStagingFileSaveAllowed()
+{
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    const fs::path tempDir = fs::temp_directory_path(ec) / L"BamEngine_EmptyTmpSaveCheck";
+    if (ec) return false;
+    fs::remove_all(tempDir, ec);
+    fs::create_directories(tempDir, ec);
+    if (ec) return false;
+
+    const fs::path emptyTmp = tempDir / L"BAM_stage.tmp";
+    {
+        std::ofstream touch(emptyTmp, std::ios::binary | std::ios::trunc);
+        if (!touch) { fs::remove_all(tempDir, ec); return false; }
+    }
+
+    const fs::path corruptFile = tempDir / L"corrupt.tmp";
+    {
+        std::ofstream corrupt(corruptFile, std::ios::binary | std::ios::trunc);
+        corrupt << "not-a-valid-archive";
+        if (!corrupt) { fs::remove_all(tempDir, ec); return false; }
+    }
+
+    vec3 positions[] = { {0, 0, 0}, {1, 0, 0}, {0, 1, 0} };
+    uint32 indices[] = { 0, 1, 2 };
+    MeshCreateDesc desc{};
+    desc.Key = L"Test.EmptyTmpMesh";
+    desc.Path = emptyTmp.wstring();
+    desc.Streams[static_cast<uint32>(EMeshStream::Position)] = { positions, 3, sizeof(vec3) };
+    desc.IndexData = indices;
+    desc.IndexCount = 3;
+    desc.IndexStride = sizeof(indices[0]);
+    Mesh* mesh = Mesh::Create(&desc);
+    if (!mesh) { fs::remove_all(tempDir, ec); return false; }
+
+    auto& manager = ResourceManager::Get();
+    const EResult emptyResult = manager.SaveToBinaryFile(mesh, emptyTmp.wstring());
+    const uintmax_t writtenSize = fs::file_size(emptyTmp, ec);
+    const EResult corruptResult = manager.SaveToBinaryFile(mesh, corruptFile.wstring());
+
+    mesh->Free();
+    delete mesh;
+    fs::remove_all(tempDir, ec);
+
+    return emptyResult == EResult::Success && !ec && writtenSize > 0 && corruptResult != EResult::Success;
+}
+
 int main()
 {
     if (!CheckFoliageModelParts())
@@ -3189,6 +3236,8 @@ int main()
 
     expect(newMesh.IsValid(), "Replacement resource failed");
     expect(!stale.IsValid(), "Stale handle became valid again");
+
+    expect(CheckEmptyStagingFileSaveAllowed(), "Empty .tmp staging file save or corrupt target rejection failed");
 
     std::printf("ResourceHandleCheck: %s\n",
         failures == 0 ? "PASS" : "FAIL");

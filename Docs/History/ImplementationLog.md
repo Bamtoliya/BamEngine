@@ -51,13 +51,41 @@ This document tracks implementation details, architectural decisions, and techni
 - 식생 타입 편집기 실사용: 사용자가 편집기로 `BL_GrassClumps`를 저장하고(세 변형 `UseAuthoredLod2` 켬, CullDistance 150) GrassHill 레이어에서 `UseFoliageType`을 켰다. 편집기 저장·핫 리로드가 동작함을 확인했다.
 - 빌보드 진단: "빌보드 3줄"은 `T_rbojr_4K_Billboard_B-O`가 A·B·C 옆모습 3줄을 담은 아틀라스인데 엔진 생성 쿼드가 UV 0~1 전체를 찍어서 생긴다. `UseAuthoredLod2`로 바꾸자 변형별 한 줄만 나왔지만, 원본 카드가 고정 방향 세로판이라 멀리서 흰 대시로 흩어져 보였다(`Game View_20261214_032412_613.png`). `BillboardDistance` 1000은 `CullDistance − FadeDistance` 이상이라 검증에서 거부되어 잔디 전체가 사라진다(`Game View_20261214_031410_112.png`). 카드가 희게 뜨는 원인은 미확인이다(알베도 BC7 sRGB, 노멀 BC5로 투과 채널 없음). 계획 9절에 후속안을 기록했다.
 
+### [2026-12-14] UR-04 헤더 경계 정리 (Resources.h 이동, SCC 15→14)
+
+- 구체 리소스 7개 모듈을 묶는 우산 헤더 `Resources.h`를 `Engine/Source/Resource/Public/`에서 `Engine/Source/Runtime/Public/`으로 이동했다.
+- `Resource`의 `Runtime` 역참조 점검 결과, 실제 `Runtime` 모듈 include는 없었으며 `ResourceManager.cpp`는 `Core/Path/Private/RuntimePathScope.h`만 사용한다.
+- `audit_architecture.py --headers-only` 실측 결과: 고유 교차 간선 **109 → 105**, 순환 SCC **15 → 14개 모듈**(`Audio` 분리), `Resource` 헤더 Fan-Out **8 → 2**(`Core`, `Render`).
+- [RuntimeHeaderDependencies.md](../Technical/Core/RuntimeHeaderDependencies.md) 링크를 갱신했다. CMake 재구성 및 빌드·CTest는 사용자 실행 대기다.
+
+### [2026-12-14] UR-04 헤더 경계 정리 (3개 오배치 헤더 이동, SCC 21→15)
+
+- `Systems.h`·`RuntimeSystemManifest.h`를 `Engine/Source/World/System/Public/`에서 `Engine/Source/Runtime/Public/`으로, `ComponentEnable.h`를 `Engine/Source/World/Entity/Public/`에서 `Engine/Source/Core/Public/`으로 이동했다.
+- `audit_architecture.py --headers-only` 실측 결과: 헤더 전용 순환 SCC가 **21개 → 15개 모듈**로 축소되었다(`AI`, `Gameplay`, `Graph`, `Input`, `Navigation`, `Network` 6개 모듈 분리). `World`는 상위 Fan-Out 목록에서 빠지고 런타임 조립 책임이 `Runtime`(Fan-Out 18)으로 모였다.
+- [RuntimeCodeMap.md](../Technical/Core/RuntimeCodeMap.md)·[SceneEntityCodeMap.md](../Technical/Core/SceneEntityCodeMap.md) 링크를 갱신했다. CMake 재구성 및 빌드·CTest 검증은 사용자 실행 대기다.
+
+### [2026-12-14] UR-03 ArchitectureAuditor 및 모듈 의존성 기준선
+
+- 읽기 전용 정적 `#include` 분석 도구 [audit_architecture.py](../../Tools/Audit/ArchitectureAuditor/audit_architecture.py)를 추가하고 실행해 현재 기준선을 확보했다.
+- 기준선: Engine 748개·Editor 399개 파일, Engine 24개 모듈, 고유 교차 간선 174개, 순환 SCC 1개(22개 모듈), `Engine`→`Editor` 역방향 include 0건.
+- 결과 요약과 기존 핵심 코드 지도 8종의 색인을 [ArchitectureAuditBaseline.md](../Technical/Core/ArchitectureAuditBaseline.md)에 기록했다.
+
+### [2026-12-14] 텍스처 워커 stage=2 실패 수정 및 MSVC 14.52 리플렉션 호환
+
+- `AssetWorkerHost`가 `GetTempFileNameW`로 만든 0바이트 `.tmp` 스테이징 파일을 `CheckResourceSaveTarget`이 빈 파일(비유효 JSON/BEVE)로 거부해 모든 텍스처 변환이 `stage=2`에서 실패하던 문제를 수정했다(`ResourceManager.cpp`에서 `bytes.empty()` 허용).
+- `Tools/AssetWorker/main.cpp`의 실패 진단을 `std::cerr`(`NUL` 리다이렉션)에서 `std::cout`의 `ERROR\t<requestId>\t<code>\t<detail>` 프로토콜로 옮기고 `AssetWorkerHost.cpp`에서 `Editor.log`에 기록하도록 추가했다.
+- Visual Studio 18(MSVC `14.52.37025`) STL의 `STL1000`(Clang 22+ 요구)을 우회하기 위해 `Projects/Reflection/cmake/ReflectionGenerate.cmake`의 Clang 인자에 `"-D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH"`를 추가했다.
+- `ResourceHandleCheck`에 `CheckEmptyStagingFileSaveAllowed`(0바이트 `.tmp` 저장 허용 + 비유효 비어 있지 않은 파일 거부 유지) 회귀 검사를 추가했다.
+- `ResourceHandleCheck` 빌드·실행, 텍스처 변환 실환경 재확인 및 장기 LLVM 22+ 업그레이드 여부는 미완료다.
+
 ### [2026-12-14] 랜드스케이프 내비게이션 4단계 마무리 (NAV-L04 평평한 영역 볼록 블록 병합)
 
 - [랜드스케이프 물리·내비게이션 계획](../Plans/World/LandscapePhysicsNavigationPlan.md) 4단계 나머지(`NAV-L04`)를 반영했다.
 - `DefaultNavMeshBuilder::Build`의 1차 공유 에지 연결 직후, 같은 비용·법선 1° 이내·평면 거리 0.01m 이내·최대 정점 16개·비오목 조건을 만족하는 인접 폴리곤을 경계 격자 정점을 유지한 채 볼록 블록으로 병합하고 1차 공유 에지 이웃을 재구축했다.
 - 3차 면 위 착지 판정도 N각형(볼록 폴리곤 팬)을 지원하도록 수정했다.
-- `NavigationAICheck`에 `TestNavMeshConvexMerge`(2×2 평면 8삼각형 → 1폴리곤·외곽 정점 8개 유지·경로 탐색 확인)를 추가했다.
-- 3단계 `NavigationAICheck`는 사용자 실행 통과를 확인했다. 4단계 빌드·CTest 및 `Terrain` 씬 베이크 수치 확인은 대기다.
+- `NavMesh::FindPathInternal`에서 인접 폴리곤 법선 각도가 변할 때(`dot < 0.99f`) 포털 중점으로 퍼널 세그먼트를 분할해, 다층(바닥↔램프↔다리) 3D 폴드백이 2D XZ 직선으로 단축되는 문제를 수정했다.
+- `NavigationAICheck`의 `TestMultiLayerNavMesh` 기대 폴리곤 수를 `6`→`3`으로 갱신하고 `TestNavMeshConvexMerge`(2×2 평면 8삼각형 → 1..2개 블록, 경계 정점 유지, `FindPath` 확인)를 추가했다.
+- 2026-12-14 사용자가 3·4단계 `NavigationAICheck` 전체 통과를 보고했다. `Terrain` 씬 에디터 베이크 수치 확인은 대기다.
 
 ### [2026-12-14] 랜드스케이프 내비게이션 3단계 (NAV-G06, NAV-L08, NAV-L09)
 

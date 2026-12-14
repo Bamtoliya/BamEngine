@@ -1589,8 +1589,21 @@ bool NavMesh::FindPathInternal(const vec3& startWorld, const vec3& goalWorld, st
 		vec3 right(0.0f);
 		if (GetPortalEdge(polyPath[i], polyPath[i + 1], left, right))
 		{
-			portalLeft.push_back(left);
-			portalRight.push_back(right);
+			const vec3& normA = m_Data.polygons[static_cast<size_t>(polyPath[i])].normal;
+			const vec3& normB = m_Data.polygons[static_cast<size_t>(polyPath[i + 1])].normal;
+			// 다층·경사 전환(바닥↔램프↔다리)에서 2D XZ 퍼널이 3D 폴드백을 직선으로 단축하지 않도록 포털 중점에서 세그먼트를 분할한다.
+			if (glm::dot(normA, normB) < 0.99f)
+			{
+				const vec3 mid = 0.5f * (left + right);
+				appendWalkingSegment(mid);
+				portalLeft.push_back(mid);
+				portalRight.push_back(mid);
+			}
+			else
+			{
+				portalLeft.push_back(left);
+				portalRight.push_back(right);
+			}
 		}
 	}
 
