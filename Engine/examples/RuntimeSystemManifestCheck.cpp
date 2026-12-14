@@ -1,6 +1,10 @@
 #include "RuntimeSystemManifest.h"
 #include "EngineContext.h"
 #include "RuntimeLifecycleHooks.h"
+#include "EventBindingSystem.h"
+#include "PhysicsSystem.h"
+#include "SceneManager.h"
+#include "Scene.h"
 #include "NativeScriptSystem.h"
 
 #include <algorithm>
@@ -148,6 +152,86 @@ namespace
 
         return true;
     }
+
+    bool CheckGraphDecouplingHooks()
+    {
+        // 1. EventBindingSystem::SetGraphEventBridge
+        static std::string s_DispatchedTag;
+        static int s_DispatchCount = 0;
+        s_DispatchedTag.clear();
+        s_DispatchCount = 0;
+
+        EventBindingSystem::SetGraphEventBridge({
+            [](Scene&, entt::entity, std::string_view tag) {
+                ++s_DispatchCount;
+                s_DispatchedTag = std::string(tag);
+            },
+            [](const entt::registry*, entt::entity) -> std::vector<std::string> {
+                return { "OnInteract", "OnWave6" };
+            }
+        });
+
+        const auto candidates = EventBindingSystem::GetTargetCandidates(EEventBindingKind::Graph);
+        if (candidates.size() != 2 || candidates[0] != "OnInteract" || candidates[1] != "OnWave6")
+        {
+            std::cerr << "EventBindingSystem GraphEventBridge GetTargetCandidates mismatch\n";
+            EventBindingSystem::SetGraphEventBridge({});
+            return false;
+        }
+
+        // 2. PhysicsSystem::SetExternalTriggerDispatcher + EventBindingSystem::Dispatch
+        Scene* scene = Scene::Create();
+        if (!scene)
+        {
+            std::cerr << "Failed to create test Scene for decoupling hook check\n";
+            EventBindingSystem::SetGraphEventBridge({});
+            return false;
+        }
+
+        auto& world = scene->GetRegistry();
+        const entt::entity entityA = world.create();
+        const entt::entity entityB = world.create();
+        auto& bindings = world.emplace<EventBindingComponent>(entityA);
+        bindings.bindings.push_back({ std::string(EventBindingSystem::TriggerEnter), EEventBindingKind::Graph, "OnWave6" });
+
+        static int s_TriggerHookCount = 0;
+        static ETriggerEventType s_TriggerHookType = ETriggerEventType::Exit;
+        s_TriggerHookCount = 0;
+        s_TriggerHookType = ETriggerEventType::Exit;
+
+        PhysicsSystem::SetExternalTriggerDispatcher([](Scene&, entt::entity self, entt::entity other, ETriggerEventType type) {
+            if (self != entt::null && other != entt::null)
+            {
+                ++s_TriggerHookCount;
+                s_TriggerHookType = type;
+            }
+        });
+
+        const std::vector<TriggerEvent> events{ TriggerEvent{ entityA, entityB, ETriggerEventType::Enter } };
+        PhysicsSystem::DispatchTriggerEvents(*scene, events);
+
+        PhysicsSystem::SetExternalTriggerDispatcher(nullptr);
+        EventBindingSystem::SetGraphEventBridge({});
+
+        if (s_TriggerHookCount != 2 || s_TriggerHookType != ETriggerEventType::Enter ||
+            s_DispatchCount != 1 || s_DispatchedTag != "OnWave6")
+        {
+            std::cerr << "PhysicsSystem/EventBindingSystem decoupling dispatch mismatch\n";
+            Safe_Release(scene);
+            return false;
+        }
+
+        // 3. SceneManager::RegisterScenePreparedCallback / UnregisterScenePreparedCallback
+        int ownerToken = 0;
+        static int s_PreparedCount = 0;
+        s_PreparedCount = 0;
+        SceneManager::RegisterScenePreparedCallback(&ownerToken, [](Scene&) { ++s_PreparedCount; });
+        SceneManager::RegisterScenePreparedCallback(&ownerToken, [](Scene&) { s_PreparedCount += 10; });
+        SceneManager::UnregisterScenePreparedCallback(&ownerToken);
+
+        Safe_Release(scene);
+        return true;
+    }
 }
 
 int main()
@@ -204,6 +288,9 @@ int main()
         return 1;
 
     if (!CheckRuntimeContextAndLifecycleHooks())
+        return 1;
+
+    if (!CheckGraphDecouplingHooks())
         return 1;
 
     return 0;

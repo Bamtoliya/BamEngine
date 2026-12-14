@@ -14,6 +14,13 @@
 #include "ResourceHandleArchiveAdapter.h"
 #include "World/Entity/Private/EntityReferenceCodecs.h"
 #include "GraphValueArchiveAdapter.h"
+#include "GraphBindingComponent.h"
+#include "ActionTimelineComponent.h"
+#include "AnimatorComponent.h"
+#include "PrefabInstanceComponent.h"
+#include "NativeScriptComponent.h"
+#include "TerrainComponent.h"
+#include "Unicode.h"
 #include "BlendTree1D.h"
 
 #include <reflection_archive/ReflectionArchiveAdapter.h>
@@ -360,6 +367,125 @@ bool ReflectionRegistry::RegisterComponentOperations()
         }
     }
     m_Components = std::move(entries);
+    m_AssetPathBindings = {
+        {
+            "Engine.GraphBindingComponent", "graphFile",
+            [](const entt::registry& world, entt::entity, const std::function<void(entt::entity, const std::wstring&)>& emit) {
+                for (const auto [entity, binding] : world.view<const GraphBindingComponent>().each())
+                    emit(entity, binding.graphFile);
+            },
+            [](const entt::registry& world, entt::entity entity, std::wstring& outPath) {
+                const auto* binding = world.try_get<const GraphBindingComponent>(entity);
+                if (!binding) return false;
+                outPath = binding->graphFile;
+                return true;
+            },
+            [](entt::registry& world, entt::entity entity, std::wstring&& resolvedUri) {
+                auto* binding = world.try_get<GraphBindingComponent>(entity);
+                if (!binding) return false;
+                binding->graphFile = std::move(resolvedUri);
+                return true;
+            }
+        },
+        {
+            "Engine.AnimatorComponent", "controllerPath",
+            [](const entt::registry& world, entt::entity, const std::function<void(entt::entity, const std::wstring&)>& emit) {
+                for (const auto [entity, animator] : world.view<const AnimatorComponent>().each())
+                    emit(entity, Unicode::Utf8ToWide(animator.controllerPath));
+            },
+            [](const entt::registry& world, entt::entity entity, std::wstring& outPath) {
+                const auto* animator = world.try_get<const AnimatorComponent>(entity);
+                if (!animator) return false;
+                outPath = Unicode::Utf8ToWide(animator->controllerPath);
+                return true;
+            },
+            [](entt::registry& world, entt::entity entity, std::wstring&& resolvedUri) {
+                auto* animator = world.try_get<AnimatorComponent>(entity);
+                if (!animator) return false;
+                animator->controllerPath = Unicode::WideToUtf8(resolvedUri);
+                return true;
+            }
+        },
+        {
+            "Engine.ActionTimelineComponent", "timelinePath",
+            [](const entt::registry& world, entt::entity, const std::function<void(entt::entity, const std::wstring&)>& emit) {
+                for (const auto [entity, timeline] : world.view<const ActionTimelineComponent>().each())
+                    emit(entity, Unicode::Utf8ToWide(timeline.timelinePath));
+            },
+            [](const entt::registry& world, entt::entity entity, std::wstring& outPath) {
+                const auto* timeline = world.try_get<const ActionTimelineComponent>(entity);
+                if (!timeline) return false;
+                outPath = Unicode::Utf8ToWide(timeline->timelinePath);
+                return true;
+            },
+            [](entt::registry& world, entt::entity entity, std::wstring&& resolvedUri) {
+                auto* timeline = world.try_get<ActionTimelineComponent>(entity);
+                if (!timeline) return false;
+                timeline->timelinePath = Unicode::WideToUtf8(resolvedUri);
+                return true;
+            }
+        },
+        {
+            "Engine.PrefabInstanceComponent", "prefabAssetPath",
+            [](const entt::registry& world, entt::entity prefabRoot, const std::function<void(entt::entity, const std::wstring&)>& emit) {
+                // A prefab archive omits its root component, so it must also omit that path mapping.
+                for (const auto [entity, prefabInstance] : world.view<const PrefabInstanceComponent>().each())
+                    if (entity != prefabRoot)
+                        emit(entity, prefabInstance.prefabAssetPath);
+            },
+            [](const entt::registry& world, entt::entity entity, std::wstring& outPath) {
+                const auto* prefabInstance = world.try_get<const PrefabInstanceComponent>(entity);
+                if (!prefabInstance) return false;
+                outPath = prefabInstance->prefabAssetPath;
+                return true;
+            },
+            [](entt::registry& world, entt::entity entity, std::wstring&& resolvedUri) {
+                auto* prefabInstance = world.try_get<PrefabInstanceComponent>(entity);
+                if (!prefabInstance) return false;
+                prefabInstance->prefabAssetPath = std::move(resolvedUri);
+                return true;
+            }
+        },
+        {
+            "Engine.NativeScriptComponent", "luaScriptFile",
+            [](const entt::registry& world, entt::entity, const std::function<void(entt::entity, const std::wstring&)>& emit) {
+                for (const auto [entity, script] : world.view<const NativeScriptComponent>().each())
+                    if (script.csharpScriptFile.empty())
+                        emit(entity, Unicode::Utf8ToWide(script.luaScriptFile));
+            },
+            [](const entt::registry& world, entt::entity entity, std::wstring& outPath) {
+                const auto* script = world.try_get<const NativeScriptComponent>(entity);
+                if (!script || !script->csharpScriptFile.empty()) return false;
+                outPath = Unicode::Utf8ToWide(script->luaScriptFile);
+                return true;
+            },
+            [](entt::registry& world, entt::entity entity, std::wstring&& resolvedUri) {
+                auto* script = world.try_get<NativeScriptComponent>(entity);
+                if (!script) return false;
+                script->luaScriptFile = Unicode::WideToUtf8(resolvedUri);
+                return true;
+            }
+        },
+        {
+            "Engine.TerrainComponent", "DataPath",
+            [](const entt::registry& world, entt::entity, const std::function<void(entt::entity, const std::wstring&)>& emit) {
+                for (const auto [entity, terrain] : world.view<const TerrainComponent>().each())
+                    emit(entity, Unicode::Utf8ToWide(terrain.DataPath));
+            },
+            [](const entt::registry& world, entt::entity entity, std::wstring& outPath) {
+                const auto* terrain = world.try_get<const TerrainComponent>(entity);
+                if (!terrain) return false;
+                outPath = Unicode::Utf8ToWide(terrain->DataPath);
+                return true;
+            },
+            [](entt::registry& world, entt::entity entity, std::wstring&& resolvedUri) {
+                auto* terrain = world.try_get<TerrainComponent>(entity);
+                if (!terrain) return false;
+                terrain->DataPath = Unicode::WideToUtf8(resolvedUri);
+                return true;
+            }
+        }
+    };
     return true;
 }
 

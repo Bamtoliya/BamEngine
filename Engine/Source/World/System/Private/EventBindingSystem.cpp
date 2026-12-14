@@ -1,14 +1,11 @@
 #include "EventBindingSystem.h"
 #include "ComponentEnable.h"
 #include "EventBindingComponent.h"
-#include "GraphBindingComponent.h"
-#include "GraphSystem.h"
 #include "NativeScriptComponent.h"
 #include "NativeScriptSystem.h"
 #include "Logger.h"
 #include "ReflectionRegistry.h"
 #include "Scene.h"
-#include "SystemManager.h"
 #include <algorithm>
 #include <span>
 #include <variant>
@@ -26,6 +23,7 @@ namespace
         Engine::vec3 position = Engine::vec3(0.f);
     };
     thread_local EventContext t_Context;
+    Engine::EventBindingSystem::GraphEventBridge s_GraphEventBridge{};
 
     // 호출이 끝나면(함수가 던져도) 이전 컨텍스트로 되돌린다. 바인딩된 함수가 다른 이벤트를 다시 일으켜도 안전하다.
     struct ContextScope
@@ -95,7 +93,11 @@ void EventBindingSystem::Dispatch(Scene& scene, entt::entity self, entt::entity 
         t_Context.target = target;
         t_Context.constant = binding.constant;
         if (binding.kind == EEventBindingKind::Function) InvokeFunction(binding.target);
-        else if (binding.kind == EEventBindingKind::Graph) GraphSystem::DispatchCustomEvent(&scene, target, binding.target);
+        else if (binding.kind == EEventBindingKind::Graph)
+        {
+            if (s_GraphEventBridge.DispatchCustomEvent)
+                s_GraphEventBridge.DispatchCustomEvent(scene, target, binding.target);
+        }
         else if (binding.kind == EEventBindingKind::Script) NativeScriptSystem::InvokeEventMethod(scene, target, binding.target);
     }
 }
@@ -120,9 +122,8 @@ std::vector<std::string> EventBindingSystem::GetTargetCandidates(EEventBindingKi
     std::vector<std::string> ids;
     if (kind == EEventBindingKind::Graph)
     {
-        const auto* graphBinding = world && world->valid(entity) ? world->try_get<GraphBindingComponent>(entity) : nullptr;
-        auto* graphSystem = SystemManager::Get().GetSystem<GraphSystem>();
-        if (graphBinding && graphSystem) ids = graphSystem->GetCustomEventTags(graphBinding->graphFile);
+        if (s_GraphEventBridge.GetCustomEventTags)
+            ids = s_GraphEventBridge.GetCustomEventTags(world, entity);
         return ids;
     }
     if (kind == EEventBindingKind::Script)
@@ -140,6 +141,11 @@ std::vector<std::string> EventBindingSystem::GetTargetCandidates(EEventBindingKi
     std::sort(ids.begin(), ids.end());
     ids.erase(std::unique(ids.begin(), ids.end()), ids.end());
     return ids;
+}
+
+void EventBindingSystem::SetGraphEventBridge(GraphEventBridge bridge)
+{
+    s_GraphEventBridge = bridge;
 }
 
 END

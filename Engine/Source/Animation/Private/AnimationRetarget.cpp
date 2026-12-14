@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cwctype>
 
+BEGIN(Engine)
+
 namespace
 {
 	wstring RetargetLower(wstring name)
@@ -11,7 +13,7 @@ namespace
 		return name;
 	}
 
-	wstring RetargetNormalize(const wstring& name, const vector<wstring>& prefixes)
+	wstring RetargetNormalize(const wstring& name, const std::vector<wstring>& prefixes)
 	{
 		wstring lowered = RetargetLower(name);
 		for (const auto& prefix : prefixes)
@@ -31,15 +33,15 @@ RetargetResult AnimationRetarget::Build(const Animation& source, const Skeleton&
 	result.desc.Duration = source.GetDuration();
 	result.desc.TicksPerSecond = source.GetTicksPerSecond();
 
-	unordered_map<wstring, const AnimationTrack*> trackByName;
+	std::unordered_map<wstring, const AnimationTrack*> trackByName;
 	for (const auto& track : source.GetTracks())
 		trackByName[RetargetNormalize(track.TargetBoneName, options.stripPrefixes)] = &track;
 
-	unordered_map<wstring, const Bone*> sourceBoneByName;
+	std::unordered_map<wstring, const Bone*> sourceBoneByName;
 	for (const auto& bone : sourceSkeleton.GetBones())
 		sourceBoneByName[RetargetNormalize(bone.Name, options.stripPrefixes)] = &bone;
 
-	unordered_map<wstring, wstring> explicitMap;
+	std::unordered_map<wstring, wstring> explicitMap;
 	for (const auto& [targetName, sourceName] : options.explicitMap)
 		explicitMap[RetargetNormalize(targetName, options.stripPrefixes)] = RetargetNormalize(sourceName, options.stripPrefixes);
 
@@ -92,3 +94,5 @@ RetargetResult AnimationRetarget::Build(const Animation& source, const Skeleton&
 	}
 	return result;
 }
+
+END

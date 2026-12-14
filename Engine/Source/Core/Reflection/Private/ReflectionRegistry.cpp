@@ -87,9 +87,18 @@ bool ComponentReflectionEntry::SetEnabled(entt::registry& world, entt::entity en
 void ReflectionRegistry::Free()
 {
     m_Components.clear();
+    m_AssetPathBindings.clear();
     m_Codecs = archive_reflection::PropertyCodecs{};
     m_ResourceHandleTypes.clear();
     m_Registry = reflection::Registry{};
+}
+
+const ComponentAssetPathBinding* ReflectionRegistry::FindAssetPathBinding(std::string_view component, std::string_view property) const
+{
+    for (const auto& binding : m_AssetPathBindings)
+        if (binding.Component == component && binding.Property == property)
+            return &binding;
+    return nullptr;
 }
 
 const ComponentReflectionEntry* ReflectionRegistry::FindComponent(std::type_index type) const

@@ -2,6 +2,24 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-15] UR-08/09/10 6차 구조 개편 (`feat/arch-renewal-ur08`, 5차 커밋 `bffdee69` 이후)
+
+- **UR-08 6차 (`Graph`·`Network`·`AI` 3개 모듈 동시 전체 순환 SCC 탈출 및 `World → Terrain` 제거)**:
+  - `Engine/Source/Core/Reflection/Public/ReflectionRegistry.h`·`Private/ReflectionRegistry.cpp`에 `ComponentAssetPathBinding` 등록 테이블(`GetAssetPathBindings`, `FindAssetPathBinding`)을 추가하고, 기존 6개 컴포넌트(`GraphBindingComponent`, `AnimatorComponent`, `ActionTimelineComponent`, `PrefabInstanceComponent`, `NativeScriptComponent`, `TerrainComponent`)의 에셋 경로 수집·복원 어댑터를 `Engine/Source/Runtime/Private/EngineReflectionBindings.cpp`로 이관했다. `SceneArchive.cpp`에서 하드코딩된 6종 분기(-75줄)와 `GraphBindingComponent.h`·`AnimatorComponent.h`·`ActionTimelineComponent.h`·`NativeScriptComponent.h`·`TerrainComponent.h` include를 제거했다(**`World → Terrain` 간선 0건**).
+  - `EventBindingSystem::SetGraphEventBridge`, `PhysicsSystem::SetExternalTriggerDispatcher`, `SceneManager::RegisterScenePreparedCallback`/`UnregisterScenePreparedCallback` 브릿지 API를 신설하고 `GraphSystem::OnInitialize()`/`Free()`에서 자동 등록·해제하도록 연결해 `EventBindingSystem.cpp`, `PhysicsSystem.cpp`, `SceneManager.cpp`의 `GraphSystem.h`·`GraphBindingComponent.h` include를 모두 제거했다.
+  - 정적 감사 결과: **`Graph`·`Network`·`AI` 3개 모듈 동시 전체 순환 SCC 탈출**, 전체(`.cpp` 포함) 순환 SCC **18 → 15개 모듈**(`Core`, `Resource`, `Input`, `Time`, `Runtime`, `Simulation`, `Graph`, `Network`, `AI` 9개 모듈 비순환), 전체 고유 교차 모듈 간선 **155 → 152**(최초 176 대비 -24), `World` Fan-Out 9 → 7, `Physics` Fan-Out 13 → 12.
+- **UR-09 6차 (`ContentBrowserPanel.cpp` 저장소 최대 파일 분할, -953줄)**:
+  - `Editor/Source/ImGui/ContentBrowserPanel/Private/ContentBrowserTreeAndModals.cpp`를 신설해 디렉터리 트리, 외부 마운트 트리·추가 모달, 스프라이트 시트 베이크 모달(`DrawDirectoryTree`, `DrawExternalMountsTree`, `OpenMountAddModal`, `DrawMountAddModal`, `OpenSpriteSheetBakeModal`, `DrawSpriteSheetBakeModal`, `ResizeRGBA8Bilinear`)을 분리했다.
+  - `Editor/Source/ImGui/ContentBrowserPanel/Private/ContentBrowserHeaderBar.cpp`를 신설해 폴더 탐색 이력, 주소창 편집·브레드크럼, 검색 바, 콘텐츠 필터(`BackButton`, `ApplyDirectory`, `NavigateTo`, `StepFolderHistory`, `RefreshButton`, `StartAddressBarEdit`, `NavigateToAddress`, `AddressBar`, `SearchBar`, `ContentFilter`)를 분리했다(`ContentBrowserPanel.cpp` 4250줄 → 3297줄).
+- **UR-10 6차 (`EngineAnimationCore` CMake OBJECT 타깃 분리)**:
+  - `Engine/CMake/AnimationCore.cmake` 및 `Engine/CMakeLists.txt`에서 순수 애니메이션 평가·블렌드 트리·리타게팅·타임라인 이벤트 5개(`BlendTree1D.cpp`, `BlendTree2D.cpp`, `AnimationEvaluator.cpp`, `AnimationRetarget.cpp`, `ActionTimelineEvents.cpp`, 누락된 `BEGIN(Engine)`·표준 헤더·`std::` 한정자 정리)를 `EngineAnimationCore` OBJECT 타깃(`UNITY_BUILD OFF`, `DISABLE_PRECOMPILE_HEADERS ON`, `Core` + `Resource/Public` + `Animation` Public 경로 전용)으로 분리했다(총 **11개** 독립 OBJECT 타깃, Emscripten 10개).
+- **회귀 검사 및 정적 감사**:
+  - `Engine/examples/RuntimeSystemManifestCheck.cpp`에 `CheckGraphDecouplingHooks()`(`EventBindingSystem::SetGraphEventBridge`, `PhysicsSystem::SetExternalTriggerDispatcher`, `SceneManager::RegisterScenePreparedCallback`) 단위 검사를 추가했다.
+  - `Engine/examples/SDKConsumerCheck/CMakeLists.txt`에 `ActionTimelineEvents`, `ActionTimelinePlayback`, `Animation`, `Bone` 단독 헤더 컴파일 검사 4종을 추가했다.
+  - `audit_architecture.py` 정적 확인: Engine 파일 761개, Editor 파일 407개, 헤더 전용 순환 SCC **0개 유지**(간선 97), 전체 순환 SCC **15개 모듈**, 전체 교차 간선 **152**, `Engine -> Editor` 역방향 include **0건**.
+  - **검증 현황 (2026-12-15 사용자 보고)**: 워크트리(`Temp/arch-renewal`, `x64-ninja-debug`) 전체 빌드 완료, 모든 CTest(`RuntimeSystemManifestCheck` 신규 `CheckGraphDecouplingHooks`·`SceneArchiveCheck` 6종 `AssetPathReferences`·`BlendTree2DCheck`·`AnimationLayerCheck`·`AnimationRetargetCheck`·`GraphExecutionCheck` 포함) 통과 및 `SDKConsumerCheck`(신규 4개 헤더 포함) 통과 보고. UR-08/09/10 1~6차 아키텍처 개편 트랙 마무리.
+  - **미검증**: Release 빌드 및 Editor 실환경 수동 UI 확인(`ContentBrowserPanel` 트리/외부 마운트/주소창/스프라이트 베이크 모달).
+
 ### [2026-12-15] UR-08/09/10 5차 구조 개편 (`feat/arch-renewal-ur08`, `main` 병합 `af7b9538` 이후)
 
 - **UR-08 5차 (`Resource` 전체 순환 SCC 탈출 및 `Network → Gameplay` 간선 제거)**:

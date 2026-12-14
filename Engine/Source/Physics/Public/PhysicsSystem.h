@@ -88,6 +88,10 @@ public:
 	static void RegisterGlobalTriggerCallback(GlobalTriggerCallback callback);
 	static void ClearGlobalTriggerCallbacks();
 
+	// 상위 모듈(예: GraphSystem) 트리거 이벤트 브릿지
+	using ExternalTriggerDispatchCallback = void (*)(Scene& scene, entt::entity self, entt::entity other, ETriggerEventType eventType);
+	static void SetExternalTriggerDispatcher(ExternalTriggerDispatchCallback callback);
+
 	// 2D & 3D 통합 이벤트 디스패처
 	static void DispatchTriggerEvents(Scene& scene, const std::vector<TriggerEvent>& events);
 

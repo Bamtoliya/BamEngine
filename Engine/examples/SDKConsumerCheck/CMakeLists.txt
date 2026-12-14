@@ -61,7 +61,8 @@ foreach(header IN ITEMS Entity EntityPool SceneManager PrefabFile ModelInstance 
         ActionCombatHelpers GameplayCombatSystem Platformer2DHelpers StrategyRpgHelpers
         CollisionCallbackComponent KinematicCharacterSystem PhysicsSystem SpatialBroadphase
         TriggerEvent TriggerCallbackComponent CharacterControllerComponent
-        ActionTimelineSystem AnimatorComponent AnimationEvaluator AnimationIK AnimationRetarget
+        ActionTimelineSystem ActionTimelineEvents ActionTimelinePlayback Animation Bone
+        AnimatorComponent AnimationEvaluator AnimationIK AnimationRetarget
         AnimatorStateMachine BlendTree1D BlendTree2D BoneMask RootMotion
         SplineComponent SplineCurve SplineDistanceTable SplineFollowerComponent
         SplineMeshComponent SplineMeshDeformCache SplinePlacement SplineFollowSystem SplineFrameTable SplineMeshDeformer

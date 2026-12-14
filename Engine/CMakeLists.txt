@@ -25,6 +25,7 @@ include(TimeModule)
 include(AICore)
 include(InputCore)
 include(AudioCore)
+include(AnimationCore)
 if(NOT EMSCRIPTEN)
     include(NetworkCore)
 endif()
@@ -37,6 +38,7 @@ list(REMOVE_ITEM ENGINE_SOURCES
     ${ENGINE_AI_CORE_SOURCES}
     ${ENGINE_INPUT_CORE_SOURCES}
     ${ENGINE_AUDIO_CORE_SOURCES}
+    ${ENGINE_ANIMATION_CORE_SOURCES}
     "${ENGINE_DEPENDENCY_SOURCE}"
     "${ENGINE_SHADER_REFLECTION_SOURCE}"
     "${ENGINE_DATA_TABLE_SOURCE}"
@@ -67,6 +69,7 @@ set(_engine_object_targets
     EngineAICore
     EngineInputCore
     EngineAudioCore
+    EngineAnimationCore
     EngineShaderReflection
     EngineDataTable
     EngineResourceDependencies
@@ -124,6 +127,7 @@ target_sources(Engine PRIVATE
     $<TARGET_OBJECTS:EngineAICore>
     $<TARGET_OBJECTS:EngineInputCore>
     $<TARGET_OBJECTS:EngineAudioCore>
+    $<TARGET_OBJECTS:EngineAnimationCore>
     $<TARGET_OBJECTS:EngineShaderReflection>
     $<TARGET_OBJECTS:EngineDataTable>
     $<TARGET_OBJECTS:EngineResourceDependencies>
@@ -173,6 +177,7 @@ target_compile_definitions(EngineTime PRIVATE ${_engine_glm_definitions})
 target_compile_definitions(EngineAICore PRIVATE ${_engine_glm_definitions})
 target_compile_definitions(EngineInputCore PRIVATE ${_engine_glm_definitions})
 target_compile_definitions(EngineAudioCore PRIVATE ${_engine_glm_definitions})
+target_compile_definitions(EngineAnimationCore PRIVATE ${_engine_glm_definitions})
 target_compile_definitions(EngineResourceDependencies PRIVATE ${_engine_glm_definitions})
 if(NOT EMSCRIPTEN)
     target_compile_definitions(EngineNetworkCore PRIVATE ${_engine_glm_definitions})

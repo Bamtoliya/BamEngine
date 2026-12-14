@@ -1,14 +1,9 @@
 ﻿#include "Scene.h"
 #include "SceneEntityIds.h"
 #include "WorldComponents.h"
-#include "GraphBindingComponent.h"
-#include "AnimatorComponent.h"
-#include "ActionTimelineComponent.h"
-#include "NativeScriptComponent.h"
 #include "TransformSystem.h"
 #include "UIComponents.h"
 #include "PrefabInstanceComponent.h"
-#include "TerrainComponent.h"
 #include "SkyAtmosphereComponent.h"
 #include "VolumetricCloudComponent.h"
 #include <archive/ArchiveInterface.h>
@@ -57,19 +52,6 @@ namespace
         std::wstring AssetPath;
         Engine::AssetId Id;
     };
-
-    constexpr std::string_view GraphBindingReferenceComponent = "Engine.GraphBindingComponent";
-    constexpr std::string_view GraphBindingReferenceProperty = "graphFile";
-    constexpr std::string_view AnimatorReferenceComponent = "Engine.AnimatorComponent";
-    constexpr std::string_view AnimatorReferenceProperty = "controllerPath";
-    constexpr std::string_view ActionTimelineReferenceComponent = "Engine.ActionTimelineComponent";
-    constexpr std::string_view ActionTimelineReferenceProperty = "timelinePath";
-    constexpr std::string_view PrefabInstanceReferenceComponent = "Engine.PrefabInstanceComponent";
-    constexpr std::string_view PrefabInstanceReferenceProperty = "prefabAssetPath";
-    constexpr std::string_view NativeScriptReferenceComponent = "Engine.NativeScriptComponent";
-    constexpr std::string_view NativeScriptReferenceProperty = "luaScriptFile";
-    constexpr std::string_view TerrainReferenceComponent = "Engine.TerrainComponent";
-    constexpr std::string_view TerrainReferenceProperty = "DataPath";
 
     struct SceneDeleter
     {
@@ -282,26 +264,15 @@ namespace
             references.push_back({ persistentId->second, std::string(component), std::string(property), path, id });
         };
 
-        for (const auto [entity, binding] : world.view<const Engine::GraphBindingComponent>().each())
-            addReference(entity, GraphBindingReferenceComponent, GraphBindingReferenceProperty, binding.graphFile);
-        for (const auto [entity, animator] : world.view<const Engine::AnimatorComponent>().each())
-            addReference(entity, AnimatorReferenceComponent, AnimatorReferenceProperty,
-                Engine::Unicode::Utf8ToWide(animator.controllerPath));
-        for (const auto [entity, timeline] : world.view<const Engine::ActionTimelineComponent>().each())
-            addReference(entity, ActionTimelineReferenceComponent, ActionTimelineReferenceProperty,
-                Engine::Unicode::Utf8ToWide(timeline.timelinePath));
-        // A prefab archive omits its root component, so it must also omit that path mapping.
-        for (const auto [entity, prefabInstance] : world.view<const Engine::PrefabInstanceComponent>().each())
-            if (entity != prefabRoot)
-                addReference(entity, PrefabInstanceReferenceComponent, PrefabInstanceReferenceProperty,
-                    prefabInstance.prefabAssetPath);
-        for (const auto [entity, script] : world.view<const Engine::NativeScriptComponent>().each())
-            if (script.csharpScriptFile.empty())
-                addReference(entity, NativeScriptReferenceComponent, NativeScriptReferenceProperty,
-                    Engine::Unicode::Utf8ToWide(script.luaScriptFile));
-        for (const auto [entity, terrain] : world.view<const Engine::TerrainComponent>().each())
-            addReference(entity, TerrainReferenceComponent, TerrainReferenceProperty,
-                Engine::Unicode::Utf8ToWide(terrain.DataPath));
+        for (const auto& binding : Engine::ReflectionRegistry::Get().GetAssetPathBindings())
+        {
+            if (binding.Collect == nullptr)
+                continue;
+            binding.Collect(world, prefabRoot, [&](entt::entity entity, const std::wstring& path)
+            {
+                addReference(entity, binding.Component, binding.Property, path);
+            });
+        }
 
         std::sort(references.begin(), references.end(), [](const auto& left, const auto& right)
         {
@@ -380,47 +351,12 @@ namespace
             if (entity == entitiesByPersistentId.end())
                 return { archive::ArchiveErrorCode::InvalidValue, "AssetPathReferences.EntityId" };
 
-            Engine::GraphBindingComponent* binding = nullptr;
-            Engine::AnimatorComponent* animator = nullptr;
-            Engine::ActionTimelineComponent* timeline = nullptr;
-            Engine::PrefabInstanceComponent* prefabInstance = nullptr;
-            Engine::NativeScriptComponent* nativeScript = nullptr;
-            Engine::TerrainComponent* terrain = nullptr;
-            if (reference.Component == GraphBindingReferenceComponent &&
-                reference.Property == GraphBindingReferenceProperty)
-                binding = world.try_get<Engine::GraphBindingComponent>(entity->second);
-            else if (reference.Component == AnimatorReferenceComponent &&
-                reference.Property == AnimatorReferenceProperty)
-                animator = world.try_get<Engine::AnimatorComponent>(entity->second);
-            else if (reference.Component == ActionTimelineReferenceComponent &&
-                reference.Property == ActionTimelineReferenceProperty)
-                timeline = world.try_get<Engine::ActionTimelineComponent>(entity->second);
-            else if (reference.Component == PrefabInstanceReferenceComponent &&
-                reference.Property == PrefabInstanceReferenceProperty)
-                prefabInstance = world.try_get<Engine::PrefabInstanceComponent>(entity->second);
-            else if (reference.Component == NativeScriptReferenceComponent &&
-                reference.Property == NativeScriptReferenceProperty)
-                nativeScript = world.try_get<Engine::NativeScriptComponent>(entity->second);
-            else if (reference.Component == TerrainReferenceComponent &&
-                reference.Property == TerrainReferenceProperty)
-                terrain = world.try_get<Engine::TerrainComponent>(entity->second);
-            else
+            const auto* binding = Engine::ReflectionRegistry::Get().FindAssetPathBinding(reference.Component, reference.Property);
+            if (binding == nullptr || binding->ReadPath == nullptr || binding->WritePath == nullptr)
                 return { archive::ArchiveErrorCode::UnsupportedType, "AssetPathReferences" };
 
             std::wstring currentPath;
-            if (binding != nullptr)
-                currentPath = binding->graphFile;
-            else if (animator != nullptr)
-                currentPath = Engine::Unicode::Utf8ToWide(animator->controllerPath);
-            else if (timeline != nullptr)
-                currentPath = Engine::Unicode::Utf8ToWide(timeline->timelinePath);
-            else if (prefabInstance != nullptr)
-                currentPath = prefabInstance->prefabAssetPath;
-            else if (nativeScript != nullptr && nativeScript->csharpScriptFile.empty())
-                currentPath = Engine::Unicode::Utf8ToWide(nativeScript->luaScriptFile);
-            else if (terrain != nullptr)
-                currentPath = Engine::Unicode::Utf8ToWide(terrain->DataPath);
-            if (currentPath.empty() || currentPath != reference.AssetPath)
+            if (!binding->ReadPath(world, entity->second, currentPath) || currentPath.empty() || currentPath != reference.AssetPath)
                 return { archive::ArchiveErrorCode::InvalidValue, "AssetPathReferences.AssetPath" };
 
             if (resolver == nullptr)
@@ -434,18 +370,7 @@ namespace
             const auto lookup = resolver->FindPath(reference.Id, resolvedUri);
             if (lookup == Engine::AssetIdLookup::Found)
             {
-                if (binding != nullptr)
-                    binding->graphFile = std::move(resolvedUri);
-                else if (animator != nullptr)
-                    animator->controllerPath = Engine::Unicode::WideToUtf8(resolvedUri);
-                else if (timeline != nullptr)
-                    timeline->timelinePath = Engine::Unicode::WideToUtf8(resolvedUri);
-                else if (prefabInstance != nullptr)
-                    prefabInstance->prefabAssetPath = std::move(resolvedUri);
-                else if (nativeScript != nullptr)
-                    nativeScript->luaScriptFile = Engine::Unicode::WideToUtf8(resolvedUri);
-                else
-                    terrain->DataPath = Engine::Unicode::WideToUtf8(resolvedUri);
+                static_cast<void>(binding->WritePath(world, entity->second, std::move(resolvedUri)));
                 continue;
             }
             if (lookup == Engine::AssetIdLookup::NotReady)

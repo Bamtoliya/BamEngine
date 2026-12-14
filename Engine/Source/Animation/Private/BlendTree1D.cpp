@@ -1,5 +1,8 @@
 ﻿#include "BlendTree1D.h"
 #include <algorithm>
+#include <cstddef>
+
+BEGIN(Engine)
 
 void BlendTree1D::AddSample(float threshold, const ResourceHandle<Animation>& clip)
 {
@@ -57,3 +60,5 @@ bool BlendTree1D::Evaluate(float paramValue, const Animation*& outClipA, const A
 	outClipA = samples.back().clip.Get();
 	return outClipA != nullptr;
 }
+
+END

@@ -23,8 +23,6 @@
 #include "CharacterControllerComponent.h"
 #include "EventBindingSystem.h"
 #include "NativeScriptSystem.h"
-#include "GraphSystem.h"
-#include "GraphBindingComponent.h"
 #include "TilemapComponent.h"
 #include "Platformer2DHelpers.h"
 
@@ -758,6 +756,7 @@ static void CollectPhysicsTriggerEvents3D(Scene& scene);
 namespace
 {
     std::vector<PhysicsSystem::GlobalTriggerCallback> s_GlobalTriggerCallbacks;
+    PhysicsSystem::ExternalTriggerDispatchCallback s_ExternalTriggerDispatcher = nullptr;
     std::vector<PhysicsSystem::GlobalCollisionCallback> s_GlobalCollisionCallbacks;
     Engine::PhysicsSettings s_PhysicsSettings;
 
@@ -2393,10 +2392,10 @@ void PhysicsSystem::DispatchTriggerEvents(Scene& scene, const std::vector<Trigge
             }
             // 2. 유니티 스타일 NativeScriptComponent 가상 함수 호출
             NativeScriptSystem::DispatchTrigger(scene, self, other, event.type);
-            // 3. 비주얼 스크립팅 GraphBindingComponent 이벤트 노드 디스패치
-            if (world.valid(self) && world.all_of<GraphBindingComponent>(self))
+            // 3. 상위 모듈(GraphSystem 등) 외부 트리거 디스패치
+            if (s_ExternalTriggerDispatcher && world.valid(self))
             {
-                GraphSystem::DispatchTriggerEvent(&scene, self, other, static_cast<uint8>(event.type));
+                s_ExternalTriggerDispatcher(scene, self, other, event.type);
             }
             // 4. 인스펙터에서 지정한 EventBindingComponent 바인딩 (EventBindingPlan.md)
             EventBindingSystem::Dispatch(scene, self, other,
@@ -2429,6 +2428,10 @@ void PhysicsSystem::RegisterGlobalTriggerCallback(GlobalTriggerCallback callback
 void PhysicsSystem::ClearGlobalTriggerCallbacks()
 {
     s_GlobalTriggerCallbacks.clear();
+}
+void PhysicsSystem::SetExternalTriggerDispatcher(ExternalTriggerDispatchCallback callback)
+{
+    s_ExternalTriggerDispatcher = callback;
 }
 
 void PhysicsSystem::DispatchCollisionEvents(Scene& scene, const std::vector<CollisionEvent>& events)

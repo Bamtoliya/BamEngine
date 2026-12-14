@@ -145,6 +145,20 @@ namespace detail
     }
 }
 
+struct ComponentAssetPathBinding
+{
+    using CollectFunc = void (*)(const entt::registry& world, entt::entity prefabRoot,
+        const std::function<void(entt::entity, const std::wstring&)>& emit);
+    using ReadPathFunc = bool (*)(const entt::registry& world, entt::entity entity, std::wstring& outPath);
+    using WritePathFunc = bool (*)(entt::registry& world, entt::entity entity, std::wstring&& resolvedUri);
+
+    std::string_view Component;
+    std::string_view Property;
+    CollectFunc Collect = nullptr;
+    ReadPathFunc ReadPath = nullptr;
+    WritePathFunc WritePath = nullptr;
+};
+
 class ENGINE_API ReflectionRegistry final : public Base
 {
     DECLARE_SINGLETON(ReflectionRegistry)
@@ -169,6 +183,8 @@ public:
         return m_RegistrationResult;
     }
     [[nodiscard]] std::span<const ComponentReflectionEntry> GetComponentEntries() const { return m_Components; }
+    [[nodiscard]] std::span<const ComponentAssetPathBinding> GetAssetPathBindings() const { return m_AssetPathBindings; }
+    [[nodiscard]] const ComponentAssetPathBinding* FindAssetPathBinding(std::string_view component, std::string_view property) const;
     [[nodiscard]] const ComponentReflectionEntry* FindComponent(std::type_index type) const;
     [[nodiscard]] const ComponentReflectionEntry* FindComponent(entt::id_type storageId) const;
     [[nodiscard]] const ComponentReflectionEntry* FindComponent(std::string_view qualifiedName) const;
@@ -243,6 +259,7 @@ private:
     reflection::Registry m_Registry;
     reflection::RegistrationResult m_RegistrationResult;
     std::vector<ComponentReflectionEntry> m_Components;
+    std::vector<ComponentAssetPathBinding> m_AssetPathBindings;
     archive_reflection::PropertyCodecs m_Codecs;
     std::unordered_set<std::type_index> m_ResourceHandleTypes;
 };

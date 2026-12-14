@@ -7,14 +7,48 @@
 #include "NativeScriptSystem.h"
 #if BAM_EDITOR
 #include "AnimationSystem.h"
-#include "GraphSystem.h"
-#include "SystemManager.h"
 #endif
 #include <archive/ArchiveInterface.h>
 #include <archive/JsonArchive.h>
 #include "LightManager.h"
 #include "ScenePersistenceComponent.h"
 #include "WorldComponents.h"
+
+namespace
+{
+	struct ScenePreparedEntry
+	{
+		const void* Owner = nullptr;
+		Engine::SceneManager::ScenePreparedCallback Callback = nullptr;
+	};
+
+	std::vector<ScenePreparedEntry>& ScenePreparedCallbacks()
+	{
+		static std::vector<ScenePreparedEntry> s_Callbacks;
+		return s_Callbacks;
+	}
+}
+
+void SceneManager::RegisterScenePreparedCallback(const void* owner, ScenePreparedCallback callback)
+{
+	if (!owner || !callback) return;
+	auto& callbacks = ScenePreparedCallbacks();
+	for (auto& entry : callbacks)
+	{
+		if (entry.Owner == owner)
+		{
+			entry.Callback = callback;
+			return;
+		}
+	}
+	callbacks.push_back({ owner, callback });
+}
+
+void SceneManager::UnregisterScenePreparedCallback(const void* owner)
+{
+	auto& callbacks = ScenePreparedCallbacks();
+	std::erase_if(callbacks, [owner](const ScenePreparedEntry& entry) { return entry.Owner == owner; });
+}
 
 #pragma region Constructor&Destructor
 IMPLEMENT_SINGLETON(SceneManager)
@@ -73,10 +107,11 @@ EResult SceneManager::OpenScene(Scene* newScene)
 	ActionTimelineSystem::PrepareSceneResources(*newScene);
 #if BAM_EDITOR
 	AnimationSystem::PrepareSceneControllerResources(*newScene);
-	if (SystemManager::IsCreated())
+	const auto preparedCallbacks = ScenePreparedCallbacks();
+	for (const auto& entry : preparedCallbacks)
 	{
-		if (auto* graphs = SystemManager::Get().GetSystem<GraphSystem>())
-			graphs->PrepareSceneGraphs(*newScene);
+		if (entry.Callback)
+			entry.Callback(*newScene);
 	}
 #endif
 	return EResult::Success;

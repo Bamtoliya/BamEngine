@@ -1,8 +1,12 @@
 #include "AnimationEvaluator.h"
 #include <glm/gtx/quaternion.hpp>
 #include <algorithm>
+#include <cmath>
+#include <cstddef>
 
-vec3 AnimationEvaluator::InterpolatePosition(const vector<VectorKeyframe>& keys, f64 animTime, f64 duration, bool isLooping)
+BEGIN(Engine)
+
+vec3 AnimationEvaluator::InterpolatePosition(const std::vector<VectorKeyframe>& keys, f64 animTime, f64 duration, bool isLooping)
 {
 	if (keys.empty()) return vec3(0.0f);
 	if (keys.size() == 1) return keys.front().Value;
@@ -36,7 +40,7 @@ vec3 AnimationEvaluator::InterpolatePosition(const vector<VectorKeyframe>& keys,
 	return (animTime <= keys.front().Time) ? keys.front().Value : keys.back().Value;
 }
 
-quat AnimationEvaluator::InterpolateRotation(const vector<QuaternionKeyframe>& keys, f64 animTime, f64 duration, bool isLooping)
+quat AnimationEvaluator::InterpolateRotation(const std::vector<QuaternionKeyframe>& keys, f64 animTime, f64 duration, bool isLooping)
 {
 	if (keys.empty()) return glm::identity<quat>();
 	if (keys.size() == 1) return glm::normalize(keys.front().Value);
@@ -70,7 +74,7 @@ quat AnimationEvaluator::InterpolateRotation(const vector<QuaternionKeyframe>& k
 	return (animTime <= keys.front().Time) ? glm::normalize(keys.front().Value) : glm::normalize(keys.back().Value);
 }
 
-vec3 AnimationEvaluator::InterpolateScale(const vector<VectorKeyframe>& keys, f64 animTime, f64 duration, bool isLooping)
+vec3 AnimationEvaluator::InterpolateScale(const std::vector<VectorKeyframe>& keys, f64 animTime, f64 duration, bool isLooping)
 {
 	if (keys.empty()) return vec3(1.0f);
 	if (keys.size() == 1) return keys.front().Value;
@@ -104,7 +108,7 @@ vec3 AnimationEvaluator::InterpolateScale(const vector<VectorKeyframe>& keys, f6
 	return (animTime <= keys.front().Time) ? keys.front().Value : keys.back().Value;
 }
 
-void AnimationEvaluator::SampleLocalTRS(const Animation& animation, const unordered_map<wstring, const AnimationTrack*>& trackMap, const Bone& bone, f32 timeInSeconds, vec3& outPos, quat& outRot, vec3& outScale, bool isLooping, float loopBlendDuration)
+void AnimationEvaluator::SampleLocalTRS(const Animation& animation, const std::unordered_map<wstring, const AnimationTrack*>& trackMap, const Bone& bone, f32 timeInSeconds, vec3& outPos, quat& outRot, vec3& outScale, bool isLooping, float loopBlendDuration)
 {
 	const f64 ticksPerSecond = animation.GetTicksPerSecond() > 0.0 ? animation.GetTicksPerSecond() : 25.0;
 	const f64 durationTicks = animation.GetDuration();
@@ -154,7 +158,7 @@ void AnimationEvaluator::EvaluateLocalPose(const Animation& animation, const Ske
 	const auto& bones = skeleton.GetBones();
 	outPose.resize(bones.size());
 
-	unordered_map<wstring, const AnimationTrack*> trackMap;
+	std::unordered_map<wstring, const AnimationTrack*> trackMap;
 	for (const auto& track : animation.GetTracks())
 		trackMap[track.TargetBoneName] = &track;
 
@@ -194,8 +198,8 @@ void AnimationEvaluator::EvaluateBlendedLocalPose(const Animation& clipA, f32 ti
 	const auto& bones = skeleton.GetBones();
 	outPose.resize(bones.size());
 
-	unordered_map<wstring, const AnimationTrack*> trackMapA;
-	unordered_map<wstring, const AnimationTrack*> trackMapB;
+	std::unordered_map<wstring, const AnimationTrack*> trackMapA;
+	std::unordered_map<wstring, const AnimationTrack*> trackMapB;
 	for (const auto& track : clipA.GetTracks())
 		trackMapA[track.TargetBoneName] = &track;
 	for (const auto& track : clipB.GetTracks())
@@ -227,7 +231,7 @@ void AnimationEvaluator::ApplyMaskedLocalPose(const Animation& layerClip, f32 la
 	const f32 alpha = std::clamp(layerAlpha, 0.0f, 1.0f);
 	if (alpha <= 0.0f) return;
 
-	unordered_map<wstring, const AnimationTrack*> trackMap;
+	std::unordered_map<wstring, const AnimationTrack*> trackMap;
 	for (const auto& track : layerClip.GetTracks())
 		trackMap[track.TargetBoneName] = &track;
 
@@ -320,3 +324,5 @@ void AnimationEvaluator::EvaluateMaskedSkinningMatrices(const Animation& baseCli
 	ApplyMaskedLocalPose(layerClip, layerTime, boneMaskWeights, layerAlpha, skeleton, pose, isLoopingLayer);
 	BuildSkinningMatrices(skeleton, pose, outBoneMatrices);
 }
+
+END

@@ -5,7 +5,11 @@
 #include "ReflectionRegistry.h"
 #include "GraphBindingComponent.h"
 #include "GraphAITask.h"
+#include "EventBindingSystem.h"
+#include "PhysicsSystem.h"
 #include "Scene.h"
+#include "SceneManager.h"
+#include "SystemManager.h"
 #include "Logger.h"
 #include "LocalizationManager.h"
 #include "PakArchive.h"
@@ -300,7 +304,13 @@ void GraphSystem::Free()
 	m_TimelineEndHandle = 0;
 	m_GraphCache.clear();
 	ClearCurrentContext();
-	if (m_Initialized) GraphAITask::Unregister();
+	if (m_Initialized)
+	{
+		EventBindingSystem::SetGraphEventBridge({});
+		PhysicsSystem::SetExternalTriggerDispatcher(nullptr);
+		SceneManager::UnregisterScenePreparedCallback(this);
+		GraphAITask::Unregister();
+	}
 	m_Initialized = false;
 }
 void GraphSystem::OnInitialize()
@@ -329,6 +339,29 @@ void GraphSystem::OnInitialize()
 			if (IsActive()) QueueTimelineEnd(event);
 		});
 	GraphAITask::Register();
+	EventBindingSystem::SetGraphEventBridge({
+		[](Scene& scene, entt::entity target, std::string_view tag) {
+			GraphSystem::DispatchCustomEvent(&scene, target, tag);
+		},
+		[](const entt::registry* world, entt::entity entity) -> std::vector<std::string> {
+			if (!world || !world->valid(entity) || !SystemManager::IsCreated()) return {};
+			const auto* graphBinding = world->try_get<GraphBindingComponent>(entity);
+			auto* graphSystem = SystemManager::Get().GetSystem<GraphSystem>();
+			return (graphBinding && graphSystem) ? graphSystem->GetCustomEventTags(graphBinding->graphFile) : std::vector<std::string>{};
+		}
+	});
+	PhysicsSystem::SetExternalTriggerDispatcher([](Scene& scene, entt::entity self, entt::entity other, ETriggerEventType eventType) {
+		GraphSystem::DispatchTriggerEvent(&scene, self, other, static_cast<uint8>(eventType));
+	});
+#if BAM_EDITOR
+	SceneManager::RegisterScenePreparedCallback(this, [](Scene& scene) {
+		if (SystemManager::IsCreated())
+		{
+			if (auto* graphs = SystemManager::Get().GetSystem<GraphSystem>())
+				graphs->PrepareSceneGraphs(scene);
+		}
+	});
+#endif
 	m_Initialized = true;
 }
 

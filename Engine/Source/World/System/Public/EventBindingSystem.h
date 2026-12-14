@@ -46,5 +46,12 @@ public:
     // Function: EVENT_CALLABLE 함수 id. Graph: 그 엔티티의 GraphBindingComponent 그래프에 있는 Event.OnCustomEvent 태그(world와 entity 필요).
     // Script: 그 엔티티의 NativeScriptComponent 스크립트 클래스에서 EVENT_METHOD가 붙은 멤버 함수 이름(world와 entity 필요).
     static std::vector<std::string> GetTargetCandidates(EEventBindingKind kind, const entt::registry* world = nullptr, entt::entity entity = entt::null);
+
+    struct GraphEventBridge
+    {
+        void (*DispatchCustomEvent)(Scene& scene, entt::entity target, std::string_view tag) = nullptr;
+        std::vector<std::string> (*GetCustomEventTags)(const entt::registry* world, entt::entity entity) = nullptr;
+    };
+    static void SetGraphEventBridge(GraphEventBridge bridge);
 };
 END
