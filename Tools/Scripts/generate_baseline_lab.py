@@ -107,10 +107,10 @@ class Scene:
         return self.add(name, [{"Type": "Engine::StaticMeshRendererComponent", "Data": data},
                                xform(position, scale, pitch, yaw)], parent)
 
-    def environment(self):
+    def environment(self, ground_y=0.0):
         """공통 환경(지면·후처리·하늘광)과 조명 프리셋 3벌."""
         env = self.add("Environment", [xform((0, 0, 0))])
-        self.add("Ground Plane 240m", [*self.base_components(3), xform((0, 0, 0), (240, 1, 240))], env)
+        self.add("Ground Plane 240m", [*self.base_components(3), xform((0, ground_y, 0), (240, 1, 240))], env)
         self.add("PostProcessVolume", [*self.base_components(5), xform((0, 0, 0))], env)
         self.add("Sky Light", [*self.base_components(8), xform((0, 0, 0))], env)
         self.refs.update({"Engine://Material/DefaultMaterial.bammat.json", "Engine://Material/SkyMaterial.bammat.json"})
@@ -338,7 +338,8 @@ def build_material():
 
 def build_water():
     s = Scene("BL_Water")
-    s.environment()
+    # 지면이 수면(y=0)과 겹치면 바다가 가려진다. 해안 상자(-7)·수중 볼륨(-8) 아래로 내린다.
+    s.environment(ground_y=-9.0)
     content = s.add("Water Stands", [xform((0, 0, 0))])
     ocean = "Engine://Material/OceanMaterial.bammat.json"
     spacing = 160

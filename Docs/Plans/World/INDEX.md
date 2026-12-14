@@ -12,4 +12,5 @@
 - [TerrainLandscapeAdvancementPlan.md](TerrainLandscapeAdvancementPlan.md)
 - [TerrainSystemExpansionPlan.md](TerrainSystemExpansionPlan.md)
 - [TerrainWaterPlan.md](TerrainWaterPlan.md)
+- [WaterRenderingRebuildPlan.md](WaterRenderingRebuildPlan.md) — 물 렌더링 재작성 단계(R0~R6, S1·S2)와 비교·확장 계약
 - [WorldEnvironmentQualityPlan.md](WorldEnvironmentQualityPlan.md) — 지형·식생·물 품질 방향과 ColorBake 설계 (현행 진입점)

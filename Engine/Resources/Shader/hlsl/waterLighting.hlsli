@@ -25,11 +25,12 @@ TextureCube<float4> waterPrefiltered : register(t11, space3);
 #endif
 SamplerState g_PassSampler : register(s0, space3);
 
-// Bitmask for repeatable captures of normal detail (1), foam (2) and caustics (4).
-static const uint WATER_DETAIL_CAPTURE_MASK = 7u;
+// Bitmask for repeatable captures of normal detail (1), foam (2), caustics (4) and sun/moon glints (8).
+static const uint WATER_DETAIL_CAPTURE_MASK = 15u;
 static const bool WATER_MICRO_NORMALS = (WATER_DETAIL_CAPTURE_MASK & 1u) != 0u;
 static const bool WATER_FOAM = (WATER_DETAIL_CAPTURE_MASK & 2u) != 0u;
 static const bool WATER_CAUSTICS = (WATER_DETAIL_CAPTURE_MASK & 4u) != 0u;
+static const bool WATER_GLINTS = (WATER_DETAIL_CAPTURE_MASK & 8u) != 0u;
 
 float WaterPhaseWeight(float phaseFootprint)
 {
@@ -221,6 +222,8 @@ float WaterGlint(float3 normal, float3 viewDirection, float3 lightDirection, flo
 
 float3 WaterDirectGlints(float3 normal, float3 viewDirection, float power = 256.0f)
 {
+    if (!WATER_GLINTS)
+        return 0.0f;
     if (waterLighting.HasSceneLighting == 0u)
         return float3(1.0f, 0.96f, 0.88f) * WaterGlint(normal, viewDirection, normalize(float3(0.4f, 0.85f, 0.35f)), power);
 

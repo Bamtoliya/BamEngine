@@ -27,8 +27,8 @@
 | --- | --- | --- |
 | 1 | 범위 정리: VW4·VW5 보류 표시, 검증 대기 항목 중 화면에 직접 영향을 주는 것만 사용자 확인 | 이 문서와 관련 계획 상태 줄 갱신 (완료) |
 | 2 | **ColorBake** (3절). 첫 소비처는 잔디 뿌리 색, 다음은 원거리 지형 | 3.6절 |
-| 3 | 식생 A안: 변형 루트 오프셋 수정, 모델 잔디에 뿌리 색·AO·투과, 덤불별 색 변화(ColorBake 기반), 클럼프↔카드 전환 | FoliageRenderingStrategyPlan에 단계별 기록 |
-| 4 | 물 기본 품질: 노멀 거리 감쇠·밉 보존으로 원경 줄무늬·전경 반복 제거, 다음 `WaterField`로 해안 거품·파도 감쇠·젖은 띠 | E2 DoD(EnvironmentAndFoliageAdvancementPlan) |
+| 3 | 식생 A안: 변형 루트 오프셋 수정, 모델 잔디에 뿌리 색·AO·투과, 덤불별 색 변화(ColorBake 기반), 클럼프↔카드 전환 | FoliageRenderingStrategyPlan에 단계별 기록 (2026-12-15 A1~A4 완료, 모델 잔디 비용 측정 후 보류. 재개 항목은 같은 문서 7절) |
+| 4 | 물 렌더링 재작성 (2026-12-15 부분 수정에서 전환). [WaterRenderingRebuildPlan.md](WaterRenderingRebuildPlan.md) | 같은 문서 3절 단계별 기준 |
 | 5 | 지형 V0 측정 → V1 레이어 마스크 ([LandscapeRestructurePlan.md](LandscapeRestructurePlan.md) 6.2절) | 같은 카메라 GPU 시간 기록 |
 | 6 | VW1 닫힌 수체, FFT 바다, VT 본체 중 측정 근거가 있는 것 | 별도 결정 |
 
@@ -93,6 +93,12 @@ DX12 Compute 셰이더 `terrainColorBakeCS.hlsl`이 굽는다. 지형 레이어 
 - `TerrainUtility::SampleFoliageRootColor`: `ColorBake`의 `axisCount`가 현재 `Resolution + 1`과 같고 `pixels` 크기가 맞으면, 인스턴스 위치에서 sRGB를 선형으로 풀어 쌍선형으로 읽는다. 아니면 기존 스플랫 × 레이어 평균색을 쓴다.
 - `ComputeFoliageModelStateHash`에 `ColorBake::generation`을 넣었다. 새 결과가 들어오면 배치는 유지하고 드로우 소스만 다시 만든다.
 - `TerrainDataCheck`: 정점 위치에서 구운 색, 두 정점 사이의 선형 보간, 결과가 들어올 때만 해시 변화, 해상도가 다른 결과 무시.
+
+## 3A. 물 기본 품질 진단 (2026-12-15, 종료)
+
+BL_Water에서 `WATER_DETAIL_CAPTURE_MASK`(1 잔물결 노멀, 2 거품, 4 커스틱, 8 반짝임. 8은 이번에 추가)를 바꿔 캡처했지만 화면이 거의 바뀌지 않았다. 엔진 물 머티리얼 3종은 텍스처 바인딩이 비어 잔물결 노멀이 돌지 않으므로 노멀 밉·러프니스 가설은 이 장면에서 검증할 수 없었다. 보인 문제는 얕은 곳의 반복 커스틱 그물과 `wavePS` 마루 거품의 대각선 흰 줄이다. BL_Water 지면이 수면과 겹쳐 바다를 가리던 문제는 생성기에서 지면을 −9m로 내려 고쳤다. E2 원경 줄무늬는 이 장면에서 재현되지 않았다.
+
+결론: 부분 수정 대신 재작성. [WaterRenderingRebuildPlan.md](WaterRenderingRebuildPlan.md)
 
 ## 4. 미결 사항
 
