@@ -231,6 +231,7 @@ EResult ImGuiManager::CreateResourceEditors()
 		!initializeClosed(new ParticleEditorPanel()) ||
 		!initializeClosed(new VFXEditorPanel()) ||
 		!initializeClosed(new TerrainLayerEditor()) ||
+		!initializeClosed(new FoliageTypeEditor()) ||
 		!initializeClosed(new PhysicsMaterialEditor()) ||
 		!initializeClosed(new AIGraphEditor()) ||
 		!initializeClosed(new DataTableEditor()))

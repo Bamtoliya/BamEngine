@@ -2572,7 +2572,8 @@ namespace Editor
 			ReflectionObjectEditSettings* editSettings, const char* fullWidthDisplayName)
 		{
 			const Engine::Model* foliageModel = s_FoliageVariantModel;
-			if (object.Is<Engine::TerrainFoliageLayer>() && property.Name == "ModelVariants")
+			// 식생 레이어와 식생 타입 편집기 모두 같은 객체의 ModelHandle에서 노드 후보를 얻는다.
+			if ((object.Is<Engine::TerrainFoliageLayer>() || object.Is<Engine::FoliageTypeSettings>()) && property.Name == "ModelVariants")
 			{
 				foliageModel = nullptr;
 				const auto* layerType = registry ? registry->FindType(object.GetCppType()) : nullptr;

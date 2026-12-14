@@ -1,0 +1,4 @@
+Group,Key,English,Korean
+FoliageTypeEditor,Hint,Changes apply to every foliage layer that uses this type after saving.,저장하면 이 타입을 쓰는 모든 식생 레이어에 반영됩니다.
+FoliageTypeEditor,LoadFailed,Could not open {} as a foliage type.,{} 파일을 식생 타입으로 열지 못했습니다.
+FoliageTypeEditor,SaveFailed,"Could not save {}. Check for negative distances or duplicate variant roots.","{} 파일을 저장하지 못했습니다. 음수 거리나 중복된 변형 루트가 없는지 확인하세요."

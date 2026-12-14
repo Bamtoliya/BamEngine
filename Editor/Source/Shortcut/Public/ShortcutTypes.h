@@ -26,6 +26,7 @@ enum class EShortcutContext : uint8
     PhysicsMaterialEditor, // 물리 재질 에셋 편집기 활성 시
     NodeGraph,      // 노드 그래프 편집기(GraphEditor·MaterialEditor·AnimatorGraph·AIGraphEditor) 공용 상위 문맥. 패널이 직접 보고하지 않는다.
     AIGraphEditor,  // AI 상태 머신·Behavior Tree 그래프 편집기 활성 시
+    FoliageTypeEditor, // 식생 타입 에셋 편집기 활성 시
     Count
 };
 
