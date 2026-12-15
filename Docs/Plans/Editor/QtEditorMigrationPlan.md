@@ -1,7 +1,9 @@
 # Qt 에디터 도입 및 ImGui 단계적 대체 계획
 
-- 작성일: 2026-11-29
-- 상태: **계획만 있다. 코드 변경, 빌드, 테스트는 수행하지 않았다.** 아래 현황은 정적 조사(읽기 전용)이며 실행 검증이 아니다.
+- 작성일: 2026-11-29 (최종 갱신: 2026-12-15)
+- 상태: **Q0/Q1/Q2 통과(빌드·`QtInputBridgeCheck` 21항목 CTest·`QtViewportSpike` 실환경 확인 완료, `Temp/qt-editor` `feat/qt-editor-q0-q1`) — Q3 하이브리드 셸 착수.**
+  - Q0/Q1 (통과): `CMakePresets.json`(`x64-ninja-qt-debug`, `x64-ninja-qt-vcpkg-debug`), `Editor/CMake/QtBuild.cmake`(CMake 기반 Qt6 DLL + `QWindowsIntegrationPlugin` 무경고 배포, Debug PCH 충돌 방지 `SKIP_PRECOMPILE_HEADERS ON`), `Editor/Source/Qt/Public/QtDx12ViewportWidget.h`·`Private/QtDx12ViewportWidget.cpp`(네이티브 Win32 자식 `HWND` DX12 스왑체인, `PRESENT→RenderTarget` 배리어, 프레임 경계 리사이즈 병합, 우클릭 마우스 캡처), `Editor/examples/QtViewportSpike.cpp`(다크 Fusion `QMainWindow` + 도킹 Hierarchy/Inspector + 한글 IME).
+  - Q2 (통과): `Editor/Source/Qt/Public/QtInputBridge.h`·`Private/QtInputBridge.cpp`(Qt 키/마우스/휠/포커스/한글 IME 조합 → `Engine::InputManager` Virtual Input + `Editor::ShortcutManager` 중앙 평가, 1프레임 빠른 탭 보존 및 포커스 상실 시 stuck-key 해제), `QtViewportSpike` 실연동(`QAction::setShortcut` 미사용, `GetShortcutHint` 표시 + `ExecuteAction` 실행, 모달 다이얼로그 억제), `Editor/examples/QtInputBridgeCheck.cpp`(21개 항목 헤드리스 CTest 통과).
 - 관련 문서: [EngineEditorClientGuidelines.md](EngineEditorClientGuidelines.md) 14·19절(로캘·입력·UI 패턴), [EditorUXTestGuidelines.md](EditorUXTestGuidelines.md), [EditorPluginArchitecturePlan.md](EditorPluginArchitecturePlan.md), [ImGuiDevelopmentPlan.md](ImGuiDevelopmentPlan.md), [MultiPlatformAndRHIExpansionPlan.md](MultiPlatformAndRHIExpansionPlan.md), [DevelopmentPriorities.md](DevelopmentPriorities.md)
 
 ## 1. 목표와 방향

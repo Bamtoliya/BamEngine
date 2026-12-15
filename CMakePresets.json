@@ -106,6 +106,23 @@
       }
     },
     {
+      "name": "x64-ninja-qt-debug",
+      "displayName": "x64 Ninja Qt6 Debug (External Qt SDK)",
+      "inherits": "x64-ninja-debug",
+      "cacheVariables": {
+        "BAM_ENABLE_QT_EDITOR": "ON"
+      }
+    },
+    {
+      "name": "x64-ninja-qt-vcpkg-debug",
+      "displayName": "x64 Ninja Qt6 Debug (vcpkg qtbase)",
+      "inherits": "x64-ninja-debug",
+      "cacheVariables": {
+        "BAM_ENABLE_QT_EDITOR": "ON",
+        "VCPKG_MANIFEST_FEATURES": "qt-editor"
+      }
+    },
+    {
       "name": "x86-debug",
       "displayName": "x86 Debug",
       "inherits": "windows-base",
@@ -205,6 +222,16 @@
     {
       "name": "x64-ninja-release",
       "configurePreset": "x64-ninja-release",
+      "inherits": "windows-ninja-build-base"
+    },
+    {
+      "name": "x64-ninja-qt-debug",
+      "configurePreset": "x64-ninja-qt-debug",
+      "inherits": "windows-ninja-build-base"
+    },
+    {
+      "name": "x64-ninja-qt-vcpkg-debug",
+      "configurePreset": "x64-ninja-qt-vcpkg-debug",
       "inherits": "windows-ninja-build-base"
     }
   ],

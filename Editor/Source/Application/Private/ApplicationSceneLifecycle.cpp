@@ -2,6 +2,7 @@
 #include "EditorSceneSnapshot.h"
 #include "EditorSettingsService.h"
 #include "HotReloadManager.h"
+#include "ModuleHotReloadManager.h"
 #include "ImGuiManager.h"
 #include "PIEManager.h"
 #include "PickingManager.h"
