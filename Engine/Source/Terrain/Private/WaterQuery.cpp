@@ -183,8 +183,9 @@ namespace Engine
 				const vec3 local = vec3(glm::inverse(transform.worldMatrix) * vec4(worldX, 0.0f, worldZ, 1.0f));
 				if (std::abs(local.x) > body.Extent.x * 0.5f || std::abs(local.z) > body.Extent.y * 0.5f)
 					continue;
-				const WaterSurface::Sample surf = WaterSurface::SampleOcean(worldX, worldZ, time, center.y,
-					body.BodyType == EWaterBodyType::Ocean && body.UseOceanWaves);
+				const bool waves = body.BodyType == EWaterBodyType::Ocean && body.UseOceanWaves;
+				const WaterSurface::Sample surf = WaterSurface::SampleOcean(
+					waves ? WaterSurface::ResolveOceanSpectrum(&registry) : WaterSurface::OceanSpectrum{}, worldX, worldZ, time, center.y, waves);
 				if (!outResult.HasWater || surf.Height > outResult.WaterHeight)
 				{
 					outResult.HasWater = true;

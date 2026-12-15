@@ -423,6 +423,7 @@ void Engine::DeferredSceneRenderer::Submit(const CameraBuffer& cameraBuffer, Sce
 		{
 			pass->SetPassSampledTexture(WaterReflectionSlot, nullptr);
 			pass->SetPassSampledTexture(AerialPerspectiveSlot, nullptr);
+			pass->SetPassSampledTexture(SkyViewSlot, nullptr);
 			if (pass->IsEnabled())
 				pass->SetPassConstantStruct(3, waterData);
 		}

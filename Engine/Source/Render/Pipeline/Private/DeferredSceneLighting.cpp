@@ -68,6 +68,23 @@ namespace Engine::DeferredSceneInputs
 	{
 		WaterLightingData data;
 		data.Fog = fog;
+		const auto spectrum = Engine::WaterSurface::ResolveOceanSpectrum(scene ? &scene->GetRegistry() : nullptr);
+		data.OceanWaveCount = spectrum.Count;
+		for (uint32 i = 0; i < spectrum.Count; ++i)
+		{
+			const auto& wave = spectrum.Waves[i];
+			data.OceanWaveShape[i] = vec4(wave.DirX, wave.DirZ, wave.Wavelength, wave.Amplitude);
+			data.OceanWaveMotion[i] = vec4(wave.Steepness, wave.Phase, 0.0f, 0.0f);
+		}
+		data.OceanRipple = vec4(spectrum.WindDirection, spectrum.RippleSlopeVariance, spectrum.RippleTileSize);
+		data.OceanUnresolvedSlopeVariance = spectrum.UnresolvedSlopeVariance;
+		// SkyView LUT 값에 곱하는 배율. atmosphereSkyRadiance.hlsli EvaluateAtmosphereSky와 같은 기본값·식이다. w는 LUT를 묶을 때 켠다.
+		const vec3 lutSun = glm::length(skyData.SunDirection) > 0.001f ? glm::normalize(skyData.SunDirection) : glm::normalize(vec3(0.4f, 0.7f, -0.5f));
+		const vec3 lutSunColor = glm::length(skyData.SunColor) > 0.001f ? skyData.SunColor : vec3(1.0f, 0.95f, 0.85f);
+		const f32 lutScale = (skyData.SunIntensity > 0.001f ? skyData.SunIntensity : 2.5f) * (skyData.SkyIntensity > 0.001f ? skyData.SkyIntensity : 1.0f) *
+			(skyData.SkyRadianceScale > 0.001f ? skyData.SkyRadianceScale : 3.0f);
+		data.SkyViewSun = vec4(lutSun, 0.0f);
+		data.SkyViewRadiance = vec4(lutSunColor * lutScale, glm::length(camera.cameraPosition + vec3(0.0f, 6360000.0f, 0.0f)));
 		if (scene && camera.projMatrix[3][3] == 0.0f && Engine::Renderer::Get().GetRHIType() == Engine::ERHIType::DirectX12)
 			data.UnderwaterImmersion = Engine::ResolveUnderwaterView(scene->GetRegistry(), camera.cameraPosition).MinimumAndImmersion.w;
 		if (const auto* sky = environment.Sky)
@@ -348,12 +365,14 @@ void Engine::DeferredSceneRenderer::SubmitLightingPass(const CameraBuffer& camer
 			}
 			else
 				m_CloudTemporal.History.Reset();
+			RHITexture* skyViewLut = nullptr; // 물 반사도 IBL이 없으면 화면 하늘과 같은 LUT를 쓴다(아래 물 패스 바인딩).
 			if (skyPass && skyPass->IsEnabled())
 			{
 				// The cloud-free LUT is optional when the separate cloud target was produced this frame.
 				auto* lut = skyView && (skyData.Cloud.EnableClouds == 0u || cloudTexture)
 					? UpdateAtmosphereViewLut(m_SkyViewLut, false, *rhi, *skyView, *sampler, sceneCamera.cameraPosition,
 						skyData, transmittanceLut, multipleScatteringLut) : nullptr;
+				skyViewLut = lut;
 				if (cloudTexture || lut)
 				{
 					auto screenSky = skyData;
@@ -622,17 +641,19 @@ void Engine::DeferredSceneRenderer::SubmitLightingPass(const CameraBuffer& camer
 				const float skyIntensity = skyData.SkyIntensity > 0.001f ? skyData.SkyIntensity : 1.0f;
 				lightingData.Aerial = { sun, 1u, color * (intensity * skyIntensity * 20.0f) };
 			}
-			if (waterIbl || lightingData.Aerial.Enabled != 0u)
+			auto surfaceLighting = waterData;
+			surfaceLighting.HasPrefilteredMap = waterIbl ? 1u : 0u;
+			surfaceLighting.Aerial = lightingData.Aerial;
+			surfaceLighting.SkyViewSun.w = skyViewLut ? 1.0f : 0.0f;
+			if (waterIbl || lightingData.Aerial.Enabled != 0u || skyViewLut)
 			{
-				auto surfaceLighting = waterData;
-				surfaceLighting.HasPrefilteredMap = waterIbl ? 1u : 0u;
-				surfaceLighting.Aerial = lightingData.Aerial;
 				for (const auto passID : { waterPassID, waterOitPassID })
 				{
 					if (auto* pass = RenderPassManager::Get().GetRenderPassByID(passID); pass && pass->IsEnabled())
 					{
 						pass->SetPassSampledTexture(WaterReflectionSlot, waterIbl ? prefilteredCube : nullptr);
 						pass->SetPassSampledTexture(AerialPerspectiveSlot, lightingData.Aerial.Enabled ? aerialLut : nullptr);
+						pass->SetPassSampledTexture(SkyViewSlot, skyViewLut);
 						pass->SetPassConstantStruct(3, surfaceLighting);
 					}
 				}

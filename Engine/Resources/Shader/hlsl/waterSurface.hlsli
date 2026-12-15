@@ -9,15 +9,111 @@
 // 물의 수직 입사 반사율((1.33-1)/(1.33+1))^2.
 static const float WATER_F0 = 0.02f;
 
-// 수면 법선. FFT로 바꿀 때도 이 서명(변위 전 XZ, 시각, 화면 발자국)을 유지한다(계획 4절).
-float3 EvaluateWaterSurfaceNormal(float3 vertexNormal, float2 restXZ, float time, bool useWaves)
+// 잔물결 기울기 맵(머티리얼 슬롯 0). Tools/Scripts/generate_water_ripple_slope.py가 굽는다(계획 3.5절).
+// R·G: 정규화 기울기(∂h/∂u, ∂h/∂v, ±3), B: 평균 제곱 기울기 ÷ 9(밉에서 픽셀 안 분산 계산용), A: 1(유효). 바람 = +u, 전체 평균 제곱 기울기 1.
+// 손으로 그린 스타일 맵도 이 형식을 따라야 한다. 비어 있으면(null SRV, A = 0) 잔물결을 건너뛴다.
+Texture2D g_WaterRippleSlope : register(t0, space1);
+SamplerState g_WaterRippleSampler : register(s0, space1);
+// 거품 맵(머티리얼 슬롯 1). Tools/Scripts/generate_water_foam_caustics.py가 굽는다(계획 3.9절).
+// R: 거품 밀도 순위(0~1 균등 분포), G·B: 예약(0), A: 1. 비어 있으면(A = 0) 거품을 건너뛴다. 커스틱은 슬롯 0 잔물결 맵의 곡률로 계산한다(3.10절).
+Texture2D g_WaterFoamCaustics : register(t1, space1);
+SamplerState g_WaterFoamCausticsSampler : register(s1, space1);
+
+// 해수 거품의 가시광 반사율(약 0.5~0.6). 램버트로 본다.
+static const float WATER_FOAM_ALBEDO = 0.6f;
+// 거품이 덮을 수 있는 최대 면적. 실제 거품은 짙어도 방울 막 사이로 물이 보인다.
+static const float WATER_FOAM_MAX_COVERAGE = 0.8f;
+
+// 풍향 기준 층 좌표(u = 진행 방향, v = 수직)로 돌리는 행렬. 잔물결·거품·커스틱이 같은 두 층 배치(풍향 −20°, +26°)를 쓴다.
+float2x2 WaterLayerRotation(float2 wind, uint layer)
 {
-    float3 normal = normalize(vertexNormal);
+    const float angle = layer == 0 ? -0.349066f : 0.453786f;
+    const float2 dir = float2(wind.x * cos(angle) - wind.y * sin(angle), wind.x * sin(angle) + wind.y * cos(angle));
+    return float2x2(dir.x, dir.y, -dir.y, dir.x);
+}
+
+// 잔물결 세기를 흔드는 큰 덩어리 바람 얼룩(0.35~1.65배, 평균 약 1). 잔물결 법선과 커스틱이 같은 값을 써서 수면 얼룩과 바닥 무늬가 맞는다.
+float WaterRippleGust(float2 xz, float2 wind, float time)
+{
+    const float2 p = xz - wind * (2.0f * time);
+    return lerp(0.35f, 1.65f, WaterValueNoise2D(p * 0.03f) * 0.65f + WaterValueNoise2D(p * 0.11f + 17.0f) * 0.35f);
+}
+
+// 잔물결 층 UV. 층은 대표 파장(타일/32)의 심해 위상 속도로 층의 +u(풍향 기준 회전) 쪽으로 흐른다.
+float2 WaterRippleLayerUV(float2x2 toLayer, float2 xz, float tile, float time)
+{
+    const float speed = sqrt(9.81f * tile / (32.0f * 6.2831853f));
+    return (mul(toLayer, xz) - float2(speed * time, 0.0f)) / tile;
+}
+
+struct WaterSurfaceSample
+{
+    float3 Normal;
+    float SlopeVariance; // 화면에서 표현하지 못한 평균 제곱 기울기. WaterEffectiveRoughness로 러프니스에 더한다.
+    // 픽셀에서 다시 평가한 정점 대역 파도의 야코비안(1 미만이면 모임)과 정지 수면 대비 높이(m). 파도가 꺼져 있으면 1, 0.
+    // 거품은 메시 해상도와 무관하도록 정점 보간값 대신 이 값을 쓴다(꼭짓점 4개 평면에서도 같은 결과).
+    float Jacobian;
+    float Elevation;
+};
+
+// 수면 법선. 정점 대역 거스트너를 픽셀에서 다시 평가하고, 같은 스펙트럼 꼬리로 구운 잔물결 기울기 맵 두 층을 더한다.
+// 화면 픽셀보다 짧은 파도의 기울기 분산은 SlopeVariance로 넘긴다(정점 대역은 해석적 페이드, 잔물결은 밉의 B − |RG|²).
+// FFT로 바꿀 때도 이 서명(변위 전 XZ, 시각, 화면 발자국은 내부 ddx/ddy)을 유지한다(계획 4절).
+// rippleStrength: 잔물결과 표현 밖 물결의 기울기 배율(머티리얼). 1이 스펙트럼 그대로다.
+WaterSurfaceSample EvaluateWaterSurface(float3 vertexNormal, float2 restXZ, float time, bool useWaves, float rippleStrength)
+{
+    WaterSurfaceSample result;
+    result.Normal = normalize(vertexNormal);
+    const float strength = max(rippleStrength, 0.0f);
+    result.SlopeVariance = waterLighting.OceanUnresolvedSlopeVariance * strength * strength;
+    result.Jacobian = 1.0f;
+    result.Elevation = 0.0f;
     const float2 footprintDx = ddx(restXZ);
     const float2 footprintDy = ddy(restXZ);
     [branch] if (useWaves)
-        normal = normalize(EvaluateOcean(restXZ, time, footprintDx, footprintDy).Normal);
-    return normal;
+    {
+        const OceanSurface ocean = EvaluateOcean(restXZ, time, footprintDx, footprintDy);
+        result.Normal = normalize(ocean.Normal);
+        result.SlopeVariance += ocean.FilteredSlopeVariance;
+        result.Jacobian = ocean.Jacobian;
+        result.Elevation = ocean.Offset.y;
+    }
+    [branch] if (strength <= 0.0f)
+        return result;
+
+    const float4 ripple = waterLighting.OceanRipple;
+    const float2 wind = normalize(ripple.xy + float2(1.0e-5f, 0.0f));
+    // 바람 얼룩(WaterRippleGust)으로 잔물결 세기를 흔든다. 평균 배율은 약 1이라 기울기 분산 총량은 유지된다.
+    // 두 층이 잔물결 분산을 반씩 나눠 가진다. 맵은 평균 제곱 기울기 1로 정규화돼 있다.
+    const float amplitude = strength * WaterRippleGust(restXZ, wind, time) * sqrt(max(ripple.z, 0.0f) * 0.5f);
+
+    // 같은 맵을 크기(1 : 1.618)와 방향(풍향 −20°, +26°)이 다른 두 층으로 겹쳐 타일 반복을 숨기고, 서로 다른 속도로 흘려
+    // 한 장이 통째로 미끄러지는 느낌을 없앤다. 속도는 층의 대표 파장(타일/32)의 심해 위상 속도다.
+    // 미분은 분기 밖에서 구한 발자국을 층 좌표로 돌려 넘긴다(SampleGrad).
+    float2 slope = -result.Normal.xz / max(result.Normal.y, 0.05f);
+    [unroll] for (uint i = 0; i < 2; ++i)
+    {
+        const float tile = max(ripple.w, 0.5f) * (i == 0 ? 1.0f : 1.618034f);
+        const float2x2 toLayer = WaterLayerRotation(wind, i); // 월드 XZ → 층
+        const float2 uv = WaterRippleLayerUV(toLayer, restXZ, tile, time);
+        const float4 texel = g_WaterRippleSlope.SampleGrad(g_WaterRippleSampler, uv, mul(toLayer, footprintDx) / tile,
+            mul(toLayer, footprintDy) / tile);
+        if (texel.a < 0.5f)
+            continue;
+        const float2 layerSlope = (texel.rg * 2.0f - 1.0f) * 3.0f;
+        slope += mul(transpose(toLayer), layerSlope) * amplitude;
+        // 밉으로 평균되며 사라진 픽셀 안 기울기 분산: E[s²] − |E[s]|².
+        result.SlopeVariance += max(texel.b * 9.0f - dot(layerSlope, layerSlope), 0.0f) * amplitude * amplitude;
+    }
+    result.Normal = normalize(float3(-slope.x, 1.0f, -slope.y));
+    return result;
+}
+
+// 머티리얼 러프니스에 표현하지 못한 기울기 분산을 더한다. GGX α ≈ Beckmann 기울기 RMS로 보고 α² = α_material² + 분산.
+float WaterEffectiveRoughness(float roughness, float slopeVariance)
+{
+    const float alpha = roughness * roughness;
+    return sqrt(sqrt(alpha * alpha + max(slopeVariance, 0.0f)));
 }
 
 // 시선 경로 길이(m)에 대한 채널별 Beer-Lambert 투과율. extinction = absorption + backscattering(1/m). 전방 산란은 바닥 상을 흐릴 뿐 빛을 거의 잃지 않아 뺀다.
@@ -26,16 +122,156 @@ float3 WaterTransmittance(float3 extinction, float pathLength)
     return exp(-extinction * max(pathLength, 0.0f));
 }
 
+// 수심 z(m)에 있는 바닥이 보이기까지 빛이 물속을 지나는 길이(R3): 햇빛이 z까지 내려오는 길(z / μ_down) + 바닥에서 굴절된 시선을 따라 올라오는 길(z / μ_view).
+// 굴절된 햇빛은 임계각(48.6°) 안으로 들어와 μ_down ≥ 0.66이다. 하늘빛도 같은 값으로 본다.
+// 수심이 같으면 경로도 같으므로, 같은 깊이의 산란 몫도 이 경로의 투과율 T로 (1 - T)만큼 쌓인다(WaterInscatter).
+// shortcut: 내려오는 빛은 태양 방향 하나로 본다(하늘 확산광의 평균 코사인 약 0.8과의 차이 무시), 흐린 날 하늘빛 비중이 크면 섞는다.
+float WaterTwoWayPath(float3 normal, float3 viewDirection, float verticalDepth)
+{
+    const float eta = 1.0f / 1.333f;
+    const float viewCosine = max(-refract(-viewDirection, normal, eta).y, 0.2f);
+    const float sunCosine = waterLighting.HasSceneLighting != 0u ? saturate(waterLighting.SunDirection.y) : 1.0f;
+    const float downCosine = sqrt(1.0f - (1.0f - sunCosine * sunCosine) * eta * eta);
+    return max(verticalDepth, 0.0f) * (1.0f / viewCosine + 1.0f / downCosine);
+}
+
 // 물속에서 다시 수면 밖으로 나오는 빛. 해양 광학 근사 R = 0.33 * bb / (a + bb)를 쓴다(bb: 후방 산란 계수).
 // 전방으로 흩어진 빛은 대부분 흡수되므로 전체 산란이 아니라 후방 산란만 되돌아온다.
-// shortcut: 깊이별 태양 감쇠·위상 함수 없음, R3(VW0)에서 수직 경로 감쇠와 전방 산란으로 바꾼다.
+// transmittance는 WaterTwoWayPath의 왕복 경로 투과율이다. 얕을수록 산란이 적고 깊을수록 R로 수렴한다.
+// shortcut: 위상 함수 없음(등방 후방 산란), 태양 쪽 전방 산란 광채가 필요해지면 추가한다.
+// 수평면에 내리는 하늘·태양 복사를 π로 나눈 값. 램버트 면(반사율 ρ)의 밝기는 ρ × 이 값이다. 하늘은 천정 방향 하나로 근사한다.
+float3 WaterDownwelling(float3 legacyZenith)
+{
+    float3 incident = SampleWaterSurfaceSky(float3(0.0f, 1.0f, 0.0f), 1.0f, legacyZenith);
+    if (waterLighting.HasSceneLighting != 0u)
+        incident += waterLighting.SunColor * (waterLighting.SunIntensity * saturate(waterLighting.SunDirection.y) * (1.0f / 3.14159265f));
+    return incident;
+}
+
 float3 WaterInscatter(float3 absorption, float backscattering, float3 transmittance, float3 legacyZenith)
 {
     const float3 albedo = 0.33f * backscattering / max(absorption + backscattering, 1.0e-4f);
-    float3 incident = SampleWaterSky(float3(0.0f, 1.0f, 0.0f), 1.0f, legacyZenith) * (1.0f - WATER_F0);
-    if (waterLighting.HasSceneLighting != 0u)
-        incident += waterLighting.SunColor * (waterLighting.SunIntensity * saturate(waterLighting.SunDirection.y) * (1.0f / 3.14159265f));
-    return albedo * incident * (1.0f - transmittance);
+    return albedo * WaterDownwelling(legacyZenith) * (1.0f - WATER_F0) * (1.0f - transmittance);
+}
+
+// 거품 가림 정도(0~1). coverage는 덮임 비율(0~1)이다. 맵 R이 균등 분포라 두 층의 max가 1 − c를 넘는 면적이 정확히 c다
+// (max(r0, r1) > t의 확률 = 1 − t², t = √(1 − c)). 두 층은 잔물결과 같은 방향·크기 비로 서로 다르게 흘러 반복을 깬다.
+// 멀어져 밉이 무늬를 평균하면 경계를 넓혀 평균 밝기가 덮임 비율에 가깝게 남는다.
+// 덮임은 WATER_FOAM_MAX_COVERAGE에서 멈춘다. 짙은 거품 안에도 그만큼 물이 비치는 구멍(방울 사이)이 남는다.
+// 반드시 균일한 흐름에서 부른다(내부에서 ddx/ddy를 쓴다).
+// shortcut: 거품이 시간이 지나며 남고 옅어지는 지속성 없음(마루를 떠나면 바로 사라진다), 시간 누적 버퍼가 생기면 추가한다.
+float WaterFoamMask(float2 restXZ, float time, float coverage)
+{
+    const float2 footprintDx = ddx(restXZ);
+    const float2 footprintDy = ddy(restXZ);
+    const float2 wind = normalize(waterLighting.OceanRipple.xy + float2(1.0e-5f, 0.0f));
+    const float baseTile = max(waterLighting.OceanRipple.w, 0.5f) * 0.5f;
+    float density = 0.0f;
+    float texels = 0.0f;
+    [unroll] for (uint i = 0; i < 2; ++i)
+    {
+        const float tile = baseTile * (i == 0 ? 1.0f : 1.618034f);
+        const float2x2 toLayer = WaterLayerRotation(wind, i);
+        // shortcut: 바람 표류 속도를 층마다 고정값(0.25, 0.4 m/s)으로 둔다(풍속의 약 3%가 실제), 풍속을 상수 버퍼로 넘기면 바꾼다.
+        const float2 uv = (mul(toLayer, restXZ) - float2((i == 0 ? 0.25f : 0.4f) * time, 0.0f)) / tile;
+        const float2 dx = mul(toLayer, footprintDx) / tile;
+        const float2 dy = mul(toLayer, footprintDy) / tile;
+        const float4 texel = g_WaterFoamCaustics.SampleGrad(g_WaterFoamCausticsSampler, uv, dx, dy);
+        if (texel.a < 0.5f)
+            return 0.0f;
+        density = max(density, texel.r);
+        texels = max(texels, max(length(dx), length(dy)) * 512.0f);
+    }
+    if (coverage <= 0.0f)
+        return 0.0f;
+    const float threshold = sqrt(saturate(1.0f - min(coverage, WATER_FOAM_MAX_COVERAGE)));
+    const float softness = 0.06f + 0.4f * saturate(log2(max(texels, 1.0f)) / 6.0f);
+    return smoothstep(threshold - softness, threshold + softness, density) * saturate(coverage * 20.0f);
+}
+
+// 해안·접촉·쇄파 거품의 덮임 배율(0~2, 평균 약 1). 크기가 다른 두 얼룩(약 3 m, 1 m)이 서로 다른 방향으로 흘러 띠가 끊기고 모양이 바뀐다.
+float WaterFoamPatchiness(float2 xz, float time)
+{
+    const float n = WaterValueNoise2D(xz * 0.35f + float2(0.11f, 0.07f) * time) * 0.6f
+        + WaterValueNoise2D(xz * 1.1f - float2(0.05f, 0.19f) * time + 7.0f) * 0.4f;
+    return 2.0f * smoothstep(0.25f, 0.75f, n);
+}
+
+// 잔물결 맵 밉 L에서 한 텍셀 차분으로 잰 곡률 RMS의 log2(층 UV 단위). generate_water_ripple_slope.py 맵에서 잰 값이다(계획 3.10절).
+// 0~4번 밉은 약 300 · 2^-L이고, 그 위는 맵의 저주파 자름(타일당 4주기) 때문에 빨리 줄어든다.
+static const float WATER_RIPPLE_CURVATURE_LOG2[8] = { 8.21f, 7.37f, 6.31f, 5.26f, 4.21f, 2.93f, 1.07f, -1.74f };
+// 커스틱 목표 대비 κ(두 층을 합친 굴절 야코비안 편차의 RMS 추정). 0.5면 밝기 표준편차 약 1(이전 구운 무늬와 비슷), 접힘 1% 미만이다.
+static const float WATER_CAUSTIC_FOCUS = 0.5f;
+
+float WaterRippleCurvature(float lod)
+{
+    const float l = clamp(lod, 0.0f, 7.0f);
+    const uint i = min((uint)l, 6u);
+    return exp2(lerp(WATER_RIPPLE_CURVATURE_LOG2[i], WATER_RIPPLE_CURVATURE_LOG2[i + 1], l - (float)i));
+}
+
+// 바닥에 맺히는 커스틱 배율(평균 1). 수면 기울기 s는 굴절된 햇빛을 바닥(수심 z)에서 수평으로 0.25·z·s만큼 옮기므로(η = 1.333, 수직 입사 근사)
+// 바닥 밝기는 1 / |det(I + 0.25·z·H)|다(H: 수면 높이의 곡률). H는 잔물결 법선과 같은 두 층(크기·방향·속도·바람 얼룩)의 기울기 맵을
+// 한 텍셀 차분해 더한다. 두 층이 서로 다르게 흐르므로 합친 곡률의 행렬식이 비선형으로 바뀌어 무늬가 미끄러지지 않고 모양이 변한다.
+// 깊을수록 초점 거리가 긴(파장이 긴) 대역이 맺히므로 대비가 WATER_CAUSTIC_FOCUS가 되는 밉을 골라 그 대역만 읽는다.
+// 얕으면 0번 밉에서도 대비가 작아 약하고, 화면에서 작으면 발자국 밉이 더 거칠어 평균 1로 수렴한다.
+// 발자국을 넘기지 않는 형은 균일한 흐름에서 부른다(내부에서 ddx/ddy를 쓴다).
+// shortcut: 광선 하나 근사(초점을 지나 겹친 광선의 합 없음, 바닥점 = 출발점이라 무늬가 변위만큼 어긋남), 깊은 물 무늬가 부족하면 광자 뿌리기로 바꾼다.
+// shortcut: 바닥 밝기 전체(하늘빛·그림자 포함)에 곱한다(햇빛 몫만 골라내지 못함), 조명 버퍼를 나눠 받으면 햇빛에만 곱한다.
+// shortcut: 정점 대역(거스트너) 파도의 곡률은 넣지 않는다, 얕은 해안에서 큰 파도의 커스틱이 필요하면 해석적 곡률을 더한다.
+// footprintDx·Dy: 화면 한 픽셀이 덮는 수면 XZ 변화(m). 미분을 못 쓰는 곳(반복문·분기, 대기 패스의 빛줄기)에서 직접 넘긴다.
+float WaterCaustics(float3 bottomPosition, float bottomDepth, float time, float strength, float rippleStrength,
+    float2 footprintDx, float2 footprintDy)
+{
+    const float3 sun = waterLighting.SunDirection;
+    const float3 refracted = refract(-sun, float3(0.0f, 1.0f, 0.0f), 1.0f / 1.333f);
+    const float2 surfaceXZ = bottomPosition.xz - refracted.xz * (bottomDepth / max(-refracted.y, 0.5f));
+    if (strength <= 0.0f || waterLighting.HasSceneLighting == 0u || waterLighting.SunIntensity <= 0.0f || sun.y <= 0.0f)
+        return 1.0f;
+
+    const float4 ripple = waterLighting.OceanRipple;
+    const float2 wind = normalize(ripple.xy + float2(1.0e-5f, 0.0f));
+    const float meanAmplitude = max(rippleStrength, 0.0f) * sqrt(max(ripple.z, 0.0f) * 0.5f);
+    const float amplitude = meanAmplitude * WaterRippleGust(surfaceXZ, wind, time);
+    const float reach = 0.25f * min(bottomDepth, 100.0f); // 기울기 1당 바닥에서의 수평 변위(m)
+    const float footprint = max(length(footprintDx), length(footprintDy)) * 512.0f;
+    float2x2 curvature = 0.0f;
+    float contrast = 0.0f; // 층별 κ²의 합
+    [unroll] for (uint i = 0; i < 2; ++i)
+    {
+        const float tile = max(ripple.w, 0.5f) * (i == 0 ? 1.0f : 1.618034f);
+        const float2x2 toLayer = WaterLayerRotation(wind, i);
+        const float2 uv = WaterRippleLayerUV(toLayer, surfaceXZ, tile, time);
+        // 층마다 κ가 목표의 1/√2가 되는 밉(곡률 RMS ≈ 300 · 2^-L). 화면 발자국 밉보다 세밀하게 읽지 않는다.
+        const float focusLod = log2(max(300.0f * 1.41421356f * reach * meanAmplitude / (WATER_CAUSTIC_FOCUS * tile), 1.0e-6f));
+        const float lod = clamp(max(focusLod, log2(max(footprint / tile, 1.0e-6f))), 0.0f, 7.0f);
+        const float texelStep = exp2(lod) / 512.0f;
+        const float4 center = g_WaterRippleSlope.SampleLevel(g_WaterRippleSampler, uv, lod);
+        if (center.a < 0.5f)
+            return 1.0f;
+        const float2 alongU = g_WaterRippleSlope.SampleLevel(g_WaterRippleSampler, uv + float2(texelStep, 0.0f), lod).rg;
+        const float2 alongV = g_WaterRippleSlope.SampleLevel(g_WaterRippleSampler, uv + float2(0.0f, texelStep), lod).rg;
+        const float2 du = (alongU - center.rg) * (6.0f / texelStep); // 디코드 (rg · 2 − 1) · 3의 차분 = 6 · Δrg
+        const float2 dv = (alongV - center.rg) * (6.0f / texelStep);
+        const float twist = 0.5f * (du.y + dv.x);
+        // 층 UV → 월드: 기울기는 transpose(toLayer)로 돌리고, uv = toLayer · xz / tile이라 미분에 toLayer / tile이 붙는다.
+        curvature += mul(transpose(toLayer), mul(float2x2(du.x, twist, twist, dv.y), toLayer)) * (amplitude / tile);
+        const float kappa = reach * amplitude * WaterRippleCurvature(lod) / tile;
+        contrast += kappa * kappa;
+    }
+    const float intensity = 1.0f / max(abs(determinant(float2x2(1.0f, 0.0f, 0.0f, 1.0f) + curvature * reach)), 0.1f);
+    // 같은 κ에서 1/|det|의 평균(이 함수를 CPU로 옮겨 잰 값에 맞춘 다항식, 오차 10% 이내). 나눠서 바닥 평균 밝기를 보존한다.
+    const float kappa = min(sqrt(contrast), 0.85f);
+    const float mean = 1.0f + kappa * kappa * (-0.203f + kappa * (6.69f - 4.65f * kappa));
+    const float amount = strength * smoothstep(0.0f, 0.2f, sun.y);
+    return max(1.0f + amount * (intensity / mean - 1.0f), 0.0f);
+}
+
+float WaterCaustics(float3 bottomPosition, float bottomDepth, float time, float strength, float rippleStrength)
+{
+    const float3 refracted = refract(-waterLighting.SunDirection, float3(0.0f, 1.0f, 0.0f), 1.0f / 1.333f);
+    const float2 surfaceXZ = bottomPosition.xz - refracted.xz * (bottomDepth / max(-refracted.y, 0.5f));
+    return WaterCaustics(bottomPosition, bottomDepth, time, strength, rippleStrength, ddx(surfaceXZ), ddy(surfaceXZ));
 }
 
 float WaterFresnel(float nDotV)
@@ -66,6 +302,34 @@ float3 WaterSunSpecular(float3 normal, float3 viewDirection, float roughness)
         result += radiance * (distribution * WaterFresnel(lDotH) * nDotL / max(4.0f * lDotH * lDotH, 1.0e-3f));
     }
     return result;
+}
+
+// 물속에서 수면을 지나 들어오는 햇빛(R4a, 물속 시점의 태양 광채). 거친 경계면 투과 BTDF(Walter 2007, 그림자 항 G = 1).
+// 광원 쪽이 공기(η = 1), 카메라 쪽이 물(η = 1.333)이다. 반벡터 h ∝ L + 1.333·V이고, 밀한 매질로 들어오며 복사휘도가 η²배가 된다.
+// V는 수면에서 카메라(물속) 방향이라 N(위쪽)과의 내적이 음수다.
+float3 WaterSunTransmission(float3 normal, float3 viewDirection, float roughness)
+{
+    if (waterLighting.HasSceneLighting == 0u)
+        return 0.0f;
+    const float3 l = waterLighting.SunDirection;
+    const float lDotN = dot(l, normal);
+    const float vDotN = dot(viewDirection, normal);
+    if (lDotN <= 0.0f || vDotN >= 0.0f)
+        return 0.0f;
+    const float3 h = normalize(l + 1.333f * viewDirection);
+    const float lDotH = dot(l, h);
+    const float vDotH = dot(viewDirection, h);
+    if (lDotH * vDotH >= 0.0f) // 두 방향이 반벡터의 같은 쪽이면 굴절로 이어질 수 없다
+        return 0.0f;
+    const float alpha = max(roughness * roughness, 0.0025f);
+    const float alpha2 = alpha * alpha;
+    const float nDotH = dot(normal, h);
+    const float d = nDotH * nDotH * (alpha2 - 1.0f) + 1.0f;
+    const float distribution = alpha2 / (3.14159265f * d * d);
+    const float denominator = lDotH + 1.333f * vDotH;
+    const float btdf = abs(lDotH * vDotH) / (lDotN * -vDotN) * (1.333f * 1.333f) * (1.0f - WaterFresnel(abs(lDotH))) * distribution
+        / max(denominator * denominator, 1.0e-4f);
+    return waterLighting.SunColor * (waterLighting.SunIntensity * btdf * lDotN);
 }
 
 #endif

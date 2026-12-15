@@ -48,6 +48,7 @@ foreach(check_target IN ITEMS
     CollisionGeometryCheck
     KinematicCharacterCheck
     SplineCurveCheck
+    WaterSurfaceCheck
     BuiltInMeshWindingCheck
     RaytracedShadowSettingsCheck
     RaytracingBuildPolicyCheck

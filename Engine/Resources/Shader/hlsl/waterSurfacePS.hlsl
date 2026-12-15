@@ -1,6 +1,6 @@
 // 새 물 경로(WaterRenderingRebuildPlan R1) 픽셀 셰이더. 기존 waterPS·oceanPS·wavePS와 나란히 비교하기 위한 기초다.
 // 굴절된 바닥 × 채널별 Beer-Lambert 투과 + 단일 산란 + 프레넬 하늘 반사 + GGX 태양 정반사.
-// 거품·커스틱·잔물결 노멀·수중 시점은 아직 없다(R2·R4·R5).
+// 잔물결은 같은 스펙트럼의 고주파 대역(R2b), 수심 광학(R3), 거품·커스틱(R5, 커스틱은 잔물결 곡률로 계산), 물속에서 본 수면(R4a: 스넬 창·전반사).
 #include "common.hlsli"
 #include "waterSurface.hlsli"
 
@@ -35,6 +35,10 @@ struct WaterSurfaceConstants
     float backscattering;      // 76: 후방 산란 계수(1/m). 맑은 바다 약 0.002, 탁한 물일수록 크다
     float3 scatterTint;        // 80: 산란색 배율. 1이면 물리값 그대로, 스타일라이즈 조정용
     float refractionStrength;  // 92: 굴절 화면 오프셋 배율
+    float rippleStrength;      // 96: 잔물결·표현 밖 물결의 기울기 배율. 1이면 바람 스펙트럼 그대로
+    float foamStrength;        // 100: 거품 덮임 배율(마루 접힘 + 얕은 곳). 0이면 거품 없음
+    float shoreFoamWidth;      // 104: 해안·물체 접촉 거품이 생기는 수심(m)
+    float causticStrength;     // 108: 커스틱 대비 배율. 1이면 잔물결 곡률 그대로
 };
 
 // 진단용(셰이더 핫 리로드로 바꿔 캡처): 0 정상, 1 반사 항만, 2 물 몸체(투과+산란)만, 3 반사를 큐브맵 대신 장면 하늘색 그라데이션으로,
@@ -45,6 +49,45 @@ ConstantBuffer<WaterSurfaceConstants> gMaterial : register(b0, space3);
 
 Texture2D g_SceneColor : register(t0, space3);
 Texture2D g_ScenePosition : register(t4, space3);
+
+// 물속에서 올려다본 수면(R4a). 물 쪽 법선 −N으로 보고, 공기 쪽 굴절 방향 t가 없으면(입사각 48.6° 밖) 전반사다.
+// 투과(스넬 창): 하늘 반구 전체가 약 97° 원뿔 안으로 모이므로 t 방향 하늘을 읽는다. t 방향에 수면 위 물체가 화면에 있으면 그 장면색을 쓴다.
+//   밀한 매질로 들어오며 복사휘도가 η²배가 되고, 프레넬은 공기 쪽 각도로 계산한다(Schlick은 큰 쪽 각도를 써야 한다).
+// 반사·전반사: 물속을 비춘다. 화면 공간 반사가 없어 무한 수심의 물 몸체 색(위로 올라오는 산란광)으로 본다.
+// 거품: 아래에서는 반사하지 않은 몫(1 − 반사율)이 흩어져 내려오는 흰 막으로 보인다.
+// 카메라와 수면 사이 물의 감쇠·산란은 여기서 하지 않는다. 수중 후처리(R4b)가 맡는다.
+// shortcut: 전반사에 바닥·물체가 비치지 않는다(깊은 물 색), 얕은 수조에서 필요해지면 화면 공간 반사를 붙인다.
+float3 ShadeWaterUnderside(float3 normal, float3 V, float3 worldPos, WaterDepthSample depth, float roughness, float foam,
+    float3 absorption, float backscattering, float3 legacyZenith)
+{
+    // 시선과 등진 파도 사면은 물 위 경로처럼 시선 쪽으로 살짝 굽힌다.
+    float3 n = -normal;
+    const float nDotV = dot(n, V);
+    if (nDotV < 0.02f)
+        n = normalize(n + V * (0.02f - nDotV));
+    const float3 t = refract(-V, n, 1.333f);
+    const bool totalReflection = dot(t, t) < 1.0e-6f;
+    const float fresnel = totalReflection ? 1.0f : WaterFresnel(dot(t, -n));
+
+    float3 transmitted = 0.0f;
+    if (!totalReflection)
+    {
+        float3 above = SampleWaterSurfaceSky(normalize(float3(t.x, max(t.y, 1.0e-3f), t.z)), roughness, legacyZenith);
+        // 수면 위 물체: 원래 시선 뒤 배경까지의 거리만큼 t로 나아간 점을 화면에 투영한다.
+        const float reach = depth.HasBackground ? clamp(length(depth.BackgroundPosition.xyz - worldPos), 1.0f, 200.0f) : 200.0f;
+        const float4 clip = mul(commonData.ViewProjection, float4(worldPos + t * reach, 1.0f));
+        if (clip.w > 0.0f)
+        {
+            const float2 uv = clip.xy / clip.w * float2(0.5f, -0.5f) + 0.5f;
+            const float4 background = ReadWaterBackground(g_ScenePosition, uv);
+            if (all(uv > 0.0f) && all(uv < 1.0f) && HasWaterBackground(background) && background.y > worldPos.y)
+                above = g_SceneColor.SampleLevel(g_PassSampler, uv, 0).rgb;
+        }
+        transmitted = above * ((1.0f - fresnel) * 1.333f * 1.333f) + WaterSunTransmission(-n, V, roughness);
+    }
+    const float3 deepWater = WaterInscatter(absorption, backscattering, 0.0f, legacyZenith) * max(gMaterial.scatterTint, 0.0f);
+    return lerp(transmitted + deepWater * fresnel, (1.0f - WATER_FOAM_ALBEDO) * WaterDownwelling(legacyZenith), foam);
+}
 
 float4 main(PS_INPUT input, bool frontFace : SV_IsFrontFace) : SV_TARGET
 {
@@ -57,7 +100,9 @@ float4 main(PS_INPUT input, bool frontFace : SV_IsFrontFace) : SV_TARGET
     const float3 V = normalize(commonData.CameraPos - input.WorldPos);
     const float3 legacyZenith = float3(0.68f, 0.80f, 0.94f);
 
-    float3 N = EvaluateWaterSurfaceNormal(input.Normal, input.RestXZ, input.WaveShading.x, input.WaveShading.y > 0.0f);
+    const WaterSurfaceSample surface = EvaluateWaterSurface(input.Normal, input.RestXZ, input.WaveShading.x, input.WaveShading.y > 0.0f,
+        gMaterial.rippleStrength);
+    float3 N = surface.Normal;
     // 시선과 등진 파도 사면은 뒤집지 않고 시선 쪽으로 살짝 굽힌다. 뒤집으면 반사가 엉뚱한 방향으로 튄다.
     const float nDotV = dot(N, V);
     if (nDotV < 0.02f)
@@ -68,45 +113,63 @@ float4 main(PS_INPUT input, bool frontFace : SV_IsFrontFace) : SV_TARGET
     const float3 absorption = max(gMaterial.absorption, 0.0f);
     const float backscattering = max(gMaterial.backscattering, 0.0f);
 
-    // 굴절: 얕은 곳은 거의 휘지 않고 깊을수록 오프셋이 커진다. 앞쪽 물체가 끼어들면 원래 UV로 되돌린다.
+    // 굴절: 수심 2 m까지 수심에 비례해 오프셋이 커진다. 해안 접선(수심 0)에서 0이라 이음새가 없다. 앞쪽 물체가 끼어들면 원래 UV로 되돌린다.
     const float3 viewNormal = mul((float3x3)commonData.View, N);
-    const float offsetScale = gMaterial.refractionStrength * saturate(depth.OpticalDepth * 0.5f);
+    const float offsetScale = gMaterial.refractionStrength * saturate(depth.VerticalDepth * 0.5f);
     float2 refractedUV = clamp(screenUV + float2(viewNormal.x, -viewNormal.y) * offsetScale, 0.001f, 0.999f);
     const float4 refractedBottom = ResolveWaterRefraction(g_ScenePosition, screenUV, depth.BackgroundPosition,
         commonData.CameraPos, depth.WaterDistance, refractedUV);
-    const float pathLength = HasWaterBackground(refractedBottom)
-        ? max(0.0f, length(refractedBottom.xyz - commonData.CameraPos) - depth.WaterDistance)
-        : depth.OpticalDepth;
+    // 바닥이 없으면(먼 바다·바닥 메시 없음) 무한 수심: 투과 0, 산란색만 남는다.
+    const float bottomDepth = HasWaterBackground(refractedBottom) ? max(0.0f, input.WorldPos.y - refractedBottom.y) : 1.0e3f;
+    const float pathLength = WaterTwoWayPath(N, V, bottomDepth);
+    const float caustics = WaterCaustics(refractedBottom.xyz, bottomDepth, input.WaveShading.x, max(gMaterial.causticStrength, 0.0f),
+        gMaterial.rippleStrength);
+    // 거품 덮임(야코비안·마루 높이는 픽셀에서 다시 평가한 값): 마루가 접히는 곳(야코비안 0.8 미만부터) + 수심이 얕은 곳(해안선과 물에 잠긴 물체 둘레, 화면에 보이는 깊이만)
+    // + 파도가 부서지는 곳(마루 높이가 정지 수심의 약 0.4배 이상, 파고/수심 0.78 기준). 쇄파 거품은 마루와 함께 해안으로 밀려온다.
+    // 해안·쇄파 거품은 흐르는 얼룩으로 띠를 끊는다.
+    // shortcut: 쇄파 거품은 마루가 지나면 바로 사라진다(남아서 옅어지는 지속성 없음), 시간 누적 버퍼가 생기면 추가한다.
+    const bool waves = input.WaveShading.y > 0.0f;
+    const bool hasBottom = frontFace && depth.HasBackground && !depth.IsOccluded; // 물속에서 보면 배경이 수면 위라 해안 판정이 없다
+    const float crestCoverage = waves ? saturate((0.8f - surface.Jacobian) * 2.0f) : 0.0f;
+    const float shoreCoverage = hasBottom ? 1.0f - smoothstep(0.0f, max(gMaterial.shoreFoamWidth, 0.01f), depth.VerticalDepth) : 0.0f;
+    const float restDepth = input.RestWaterLevel - depth.BackgroundPosition.y;
+    const float breakingCoverage = waves && hasBottom ? smoothstep(0.3f, 0.6f, surface.Elevation / max(restDepth, 0.05f)) : 0.0f;
+    const float edgeCoverage = (shoreCoverage + breakingCoverage) * WaterFoamPatchiness(input.RestXZ, input.WaveShading.x);
+    const float foam = WaterFoamMask(input.RestXZ, input.WaveShading.x, saturate((crestCoverage + edgeCoverage) * max(gMaterial.foamStrength, 0.0f)));
     if (depth.IsOccluded || !WaterVisibleFace(frontFace, input.RestWaterLevel))
         discard;
+    const float roughness = WaterEffectiveRoughness(clamp(gMaterial.roughness, 0.02f, 1.0f), surface.SlopeVariance);
+    // 보이는 뒷면은 카메라가 물속이라는 뜻이다(WaterVisibleFace).
+    if (!frontFace)
+        return float4(ShadeWaterUnderside(surface.Normal, V, input.WorldPos, depth, roughness, foam, absorption, backscattering, legacyZenith), 1.0f);
 
     const float3 transmittance = WaterTransmittance(absorption + backscattering, pathLength);
-    const float3 sceneColor = g_SceneColor.Sample(g_PassSampler, refractedUV).rgb;
+    const float3 sceneColor = g_SceneColor.Sample(g_PassSampler, refractedUV).rgb * caustics;
     const float3 transmitted = sceneColor * transmittance;
     const float3 body = transmitted + WaterInscatter(absorption, backscattering, transmittance, legacyZenith) * max(gMaterial.scatterTint, 0.0f);
 
-    const float roughness = clamp(gMaterial.roughness, 0.02f, 1.0f);
     const float fresnel = WaterFresnel(dot(N, V));
-    // 수평선 아래로 향한 반사는 맞은편 파도, 즉 깊은 바다 자신을 비춘다. 하늘 큐브맵 아래 반구나 수평선 띠 대신
-    // 무한 수심의 물 색(투과 0인 산란)으로 섞는다.
+    // 수평선 아래로 향한 반사는 맞은편 파도, 즉 바로 옆 물 자신을 비춘다. 하늘 큐브맵 아래 반구나 수평선 띠 대신
+    // 이 픽셀의 물 몸체 색(바닥 투과 + 산란)으로 섞는다. 무한 수심 색을 쓰면 얕은 곳에서 파도 뒷면이 어두운 줄이 된다.
     // shortcut: 맞은편 파도의 실제 기울기·하이라이트는 없음, 화면 공간 반사가 생기면 그것으로 바꾼다.
     const float3 reflectionDir = reflect(-V, N);
     const float3 skyDir = normalize(float3(reflectionDir.x, max(reflectionDir.y, 0.0f), reflectionDir.z) + float3(0.0f, 1.0e-3f, 0.0f));
-    const float3 deepWater = WaterInscatter(absorption, backscattering, 0.0f, legacyZenith) * max(gMaterial.scatterTint, 0.0f);
-    float3 sky = SampleWaterSky(skyDir, roughness, legacyZenith);
+    float3 sky = SampleWaterSurfaceSky(skyDir, roughness, legacyZenith);
     if (WATER_SURFACE_DEBUG == 3u && waterLighting.HasSceneLighting != 0u)
         sky = lerp(waterLighting.SkyHorizon, waterLighting.SkyZenith, skyDir.y) * waterLighting.IBLIntensity;
-    const float3 reflection = lerp(sky, deepWater, smoothstep(0.0f, 0.15f, -reflectionDir.y));
+    const float3 reflection = lerp(sky, body, smoothstep(0.0f, 0.15f, -reflectionDir.y));
     if (WATER_SURFACE_DEBUG == 1u)
         return float4(reflection * fresnel, 1.0f);
     if (WATER_SURFACE_DEBUG == 2u)
         return float4(body * (1.0f - fresnel), 1.0f);
-    const float3 color = lerp(body, reflection, fresnel) + WaterSunSpecular(N, V, roughness);
+    // 거품은 수면을 덮는 흰 램버트 층이라 반사·정반사·물 몸체를 모두 가린다.
+    const float3 color = lerp(lerp(body, reflection, fresnel) + WaterSunSpecular(N, V, roughness),
+        WATER_FOAM_ALBEDO * WaterDownwelling(legacyZenith), foam);
 
     // 굴절된 장면색에는 이미 대기·안개가 들어 있으므로 그 몫(투과분)은 다시 적용하지 않는다.
-    // ApplyWaterAtmosphere는 넘긴 값에 (1 - surfaceWeight)를 곱해 이미 대기가 적용된 몫으로 본다. 그 몫이 transmitted × (1 - fresnel)이 되게 나눠 넘긴다.
+    // ApplyWaterAtmosphere는 넘긴 값에 (1 - surfaceWeight)를 곱해 이미 대기가 적용된 몫으로 본다. 그 몫이 transmitted × (1 - fresnel) × (1 - foam)이 되게 나눠 넘긴다.
     const float meanTransmittance = dot(transmittance, 1.0f / 3.0f);
-    const float surfaceWeight = 1.0f - (1.0f - fresnel) * meanTransmittance;
+    const float surfaceWeight = 1.0f - (1.0f - fresnel) * (1.0f - foam) * meanTransmittance;
     return float4(ApplyWaterAtmosphere(color, input.WorldPos, commonData.CameraPos, surfaceWeight,
         transmitted / max(meanTransmittance, 1.0e-4f)), 1.0f);
 }

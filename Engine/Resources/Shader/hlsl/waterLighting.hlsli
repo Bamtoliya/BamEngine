@@ -8,6 +8,9 @@
 #include "normalMapDecode.hlsli"
 #include "shading_flags.hlsli"
 
+// Engine::WaterSurface::kMaxOceanWaves와 같아야 한다.
+#define OCEAN_MAX_WAVES 16
+
 struct WaterLightingData
 {
     FogData Fog;
@@ -18,10 +21,17 @@ struct WaterLightingData
     float3 SkyHorizon; uint HasSceneLighting;
     float3 MoonDirection; float UnderwaterImmersion;
     AerialPerspectiveData Aerial;
+    uint OceanWaveCount; float OceanUnresolvedSlopeVariance; float2 OceanPadding;
+    float4 OceanWaveShape[OCEAN_MAX_WAVES];  // 방향 XZ, 파장(m), 진폭(m)
+    float4 OceanWaveMotion[OCEAN_MAX_WAVES]; // 뾰족함, 위상(rad)
+    float4 OceanRipple; // 잔물결 기울기 맵: xy 풍향, z 잔물결 평균 제곱 기울기, w 첫 층 타일 크기(m)
+    float4 SkyViewSun;      // LUT를 구운 태양 방향, w: LUT가 묶였으면 1
+    float4 SkyViewRadiance; // LUT 값에 곱할 태양 복사, w: 행성 중심~카메라 거리(m)
 };
 ConstantBuffer<WaterLightingData> waterLighting : register(b1, space3);
 #ifdef _DX12_
 TextureCube<float4> waterPrefiltered : register(t11, space3);
+Texture2D<float4> waterSkyViewLut : register(t14, space3);
 #endif
 SamplerState g_PassSampler : register(s0, space3);
 
@@ -186,6 +196,37 @@ float3 SampleWaterSky(float3 reflectionDir, float roughness, float3 legacyZenith
     const float day = smoothstep(-0.16f, 0.10f, waterLighting.SunDirection.y);
     const float3 night = lerp(float3(0.010f, 0.015f, 0.024f), float3(0.018f, 0.027f, 0.046f), up);
     return lerp(night, lerp(waterLighting.SkyHorizon, waterLighting.SkyZenith, up), day) * waterLighting.IBLIntensity;
+}
+
+// 화면에 그린 물리 대기 하늘과 같은 SkyView LUT로 하늘을 본다(IBL이 없을 때, 새 물 경로 전용). 태양 원반·구름은 들어 있지 않다.
+// 매개화는 atmosphereSkyRadiance.hlsli의 SampleSkyView와 같아야 한다(그 파일은 b1, space3를 하늘 상수로 써서 include할 수 없다).
+// shortcut: 위 방향을 (0, 1, 0)으로 둔다(카메라가 원점에서 수 km 안이면 차이 1e-3 rad 미만), 더 멀어지면 카메라 위치를 넘긴다.
+float3 SampleWaterSurfaceSky(float3 dir, float roughness, float3 legacyZenith)
+{
+#ifdef _DX12_
+    if (waterLighting.HasPrefilteredMap == 0u && waterLighting.SkyViewSun.w > 0.5f)
+    {
+        const float pi = 3.14159265f;
+        const float3 sunDir = waterLighting.SkyViewSun.xyz;
+        const float viewCosine = clamp(dir.y, -1.0f, 1.0f);
+        const float3 viewHorizontal = float3(dir.x, 0.0f, dir.z);
+        const float3 sunHorizontal = float3(sunDir.x, 0.0f, sunDir.z);
+        const float horizontalLength = length(viewHorizontal) * length(sunHorizontal);
+        const float azimuth = horizontalLength > 1e-6f ? acos(clamp(dot(viewHorizontal, sunHorizontal) / horizontalLength, -1.0f, 1.0f)) : 0.0f;
+        const float horizon = -acos(saturate(6360000.0f / waterLighting.SkyViewRadiance.w));
+        const float elevation = saturate((asin(viewCosine) - horizon) / (0.5f * pi - horizon));
+        uint width, height;
+        waterSkyViewLut.GetDimensions(width, height);
+        const float2 size = float2(width, height);
+        const float2 uv = (0.5f + float2(azimuth / pi, sqrt(elevation)) * (size - 1.0f)) / size;
+        const float3 day = waterSkyViewLut.SampleLevel(g_PassSampler, uv, 0).rgb * waterLighting.SkyViewRadiance.rgb;
+        // LUT는 해가 지면 0이 된다. 밤하늘은 SampleWaterSky와 같은 값을 더한다.
+        const float night = 1.0f - smoothstep(-0.16f, 0.10f, sunDir.y);
+        const float3 nightSky = lerp(float3(0.010f, 0.015f, 0.024f), float3(0.018f, 0.027f, 0.046f), saturate(dir.y));
+        return (day + nightSky * night) * waterLighting.IBLIntensity;
+    }
+#endif
+    return SampleWaterSky(dir, roughness, legacyZenith);
 }
 
 float3 WaterAmbientScale(float3 legacyZenith)

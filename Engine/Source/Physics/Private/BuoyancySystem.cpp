@@ -49,19 +49,24 @@ namespace Engine
 
         const vec3 center = vec3(worldMatrix[3]);
         const f32 volumePerPontoon = buoyancy.BodyVolume / static_cast<f32>(kBuoyancyPontoonCount);
-        const f32 radius = std::max(0.f, buoyancy.PontoonRadius);
+        // 폰툰은 상자 위·아래 절반의 중심(±hy/2)에 두고, 반지름이 그 절반 두께의 절반 이상이어야 평평한 물에서 잠긴 부피가 상자와 같다.
+        // 꼭짓점(±hy)에 작은 구를 두면 두 층 사이에 부력이 변하지 않는 구간이 생겨 잠김 깊이가 틀리고 상자가 떠다닌다.
+        const f32 layerHalfHeight = 0.5f * std::abs(buoyancy.PontoonHalfExtents.y) * glm::length(vec3(worldMatrix[1]));
+        const f32 radius = std::max(std::max(0.f, buoyancy.PontoonRadius), std::isfinite(layerHalfHeight) ? layerHalfHeight : 0.f);
         const f32 dragPerPontoon = std::max(0.f, buoyancy.LinearDrag) / static_cast<f32>(kBuoyancyPontoonCount);
 
+        // shortcut: 몸체마다 스펙트럼을 다시 만든다(파도 16개). 부력 물체가 많아 비용이 보이면 씬 단위로 캐시한다.
+        const WaterSurface::OceanSpectrum spectrum = WaterSurface::ResolveOceanSpectrum(sceneRegistry);
         vec3 force(0.f);
         vec3 torque(0.f);
         f32 submergedSum = 0.f;
         for (int i = 0; i < kBuoyancyPontoonCount; ++i)
         {
             const vec3 local((i & 1) ? buoyancy.PontoonHalfExtents.x : -buoyancy.PontoonHalfExtents.x,
-                (i & 2) ? buoyancy.PontoonHalfExtents.y : -buoyancy.PontoonHalfExtents.y,
+                (i & 2) ? 0.5f * buoyancy.PontoonHalfExtents.y : -0.5f * buoyancy.PontoonHalfExtents.y,
                 (i & 4) ? buoyancy.PontoonHalfExtents.z : -buoyancy.PontoonHalfExtents.z);
             const vec3 point = vec3(worldMatrix * vec4(local, 1.f));
-            WaterSurface::Sample surface = WaterSurface::SampleOcean(point.x, point.z, time, buoyancy.WaterLevel, buoyancy.UseOceanWaves);
+            WaterSurface::Sample surface = WaterSurface::SampleOcean(spectrum, point.x, point.z, time, buoyancy.WaterLevel, buoyancy.UseOceanWaves);
             if (sceneRegistry)
             {
                 WaterQueryResult query{};

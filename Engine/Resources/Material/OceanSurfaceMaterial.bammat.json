@@ -30,9 +30,33 @@
                 "Offset": 92,
                 "Size": 4,
                 "Type": 0
+            },
+            {
+                "Name": "RippleStrength",
+                "Offset": 96,
+                "Size": 4,
+                "Type": 0
+            },
+            {
+                "Name": "FoamStrength",
+                "Offset": 100,
+                "Size": 4,
+                "Type": 0
+            },
+            {
+                "Name": "ShoreFoamWidth",
+                "Offset": 104,
+                "Size": 4,
+                "Type": 0
+            },
+            {
+                "Name": "CausticStrength",
+                "Offset": 108,
+                "Size": 4,
+                "Type": 0
             }
         ],
-        "TotalBufferSize": 96
+        "TotalBufferSize": 112
     },
     "m_CullMode": 0,
     "m_DepthCompareOp": 1,
@@ -187,6 +211,98 @@
                 "offset": 92,
                 "type": 0
             }
+        },
+        {
+            "Key": "RippleStrength",
+            "Value": {
+                "data": [
+                    0,
+                    0,
+                    128,
+                    63
+                ],
+                "defaultValue": [
+                    0,
+                    0,
+                    128,
+                    63
+                ],
+                "displayNameKey": "",
+                "isColor": false,
+                "maxValue": 2.0,
+                "minValue": 0.0,
+                "offset": 96,
+                "type": 0
+            }
+        },
+        {
+            "Key": "FoamStrength",
+            "Value": {
+                "data": [
+                    0,
+                    0,
+                    128,
+                    63
+                ],
+                "defaultValue": [
+                    0,
+                    0,
+                    128,
+                    63
+                ],
+                "displayNameKey": "",
+                "isColor": false,
+                "maxValue": 4.0,
+                "minValue": 0.0,
+                "offset": 100,
+                "type": 0
+            }
+        },
+        {
+            "Key": "ShoreFoamWidth",
+            "Value": {
+                "data": [
+                    0,
+                    0,
+                    0,
+                    63
+                ],
+                "defaultValue": [
+                    0,
+                    0,
+                    0,
+                    63
+                ],
+                "displayNameKey": "",
+                "isColor": false,
+                "maxValue": 5.0,
+                "minValue": 0.01,
+                "offset": 104,
+                "type": 0
+            }
+        },
+        {
+            "Key": "CausticStrength",
+            "Value": {
+                "data": [
+                    0,
+                    0,
+                    128,
+                    63
+                ],
+                "defaultValue": [
+                    0,
+                    0,
+                    128,
+                    63
+                ],
+                "displayNameKey": "",
+                "isColor": false,
+                "maxValue": 3.0,
+                "minValue": 0.0,
+                "offset": 108,
+                "type": 0
+            }
         }
     ],
     "m_PassShaders": [],
@@ -197,7 +313,58 @@
         "Null": false
     },
     "m_ResourceType": 3,
-    "m_TextureBindings": [],
+    "m_TextureBindings": [
+        {
+            "hasCustomSampler": true,
+            "name": "RippleSlope",
+            "samplerDesc": {
+                "AddressU": 0,
+                "AddressV": 0,
+                "AddressW": 0,
+                "BorderColor": [
+                    0,
+                    0,
+                    0,
+                    0
+                ],
+                "MagFilter": 1,
+                "MaxAnisotropy": 8,
+                "MinFilter": 2,
+                "MipFilter": 1
+            },
+            "slot": 0,
+            "texture": {
+                "AssetKey": "Engine://Texture/Water/WaterRippleSlope.png",
+                "AssetPath": "Engine://Texture/Water/WaterRippleSlope.png",
+                "Null": false
+            }
+        },
+        {
+            "hasCustomSampler": true,
+            "name": "FoamCaustics",
+            "samplerDesc": {
+                "AddressU": 0,
+                "AddressV": 0,
+                "AddressW": 0,
+                "BorderColor": [
+                    0,
+                    0,
+                    0,
+                    0
+                ],
+                "MagFilter": 1,
+                "MaxAnisotropy": 8,
+                "MinFilter": 2,
+                "MipFilter": 1
+            },
+            "slot": 1,
+            "texture": {
+                "AssetKey": "Engine://Texture/Water/WaterFoamCaustics.png",
+                "AssetPath": "Engine://Texture/Water/WaterFoamCaustics.png",
+                "Null": false
+            }
+        }
+    ],
     "m_Version": 0,
     "m_VertexShaderHandle": {
         "AssetKey": "Resources/Shader/waterSurfaceVS",

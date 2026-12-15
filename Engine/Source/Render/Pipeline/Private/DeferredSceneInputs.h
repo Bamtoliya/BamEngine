@@ -2,6 +2,7 @@
 
 #include "FogComponent.h"
 #include "RenderTargetTypes.h"
+#include "WaterSurface.h"
 
 struct CameraBuffer;
 
@@ -53,8 +54,21 @@ namespace Engine::DeferredSceneInputs
 		vec3 MoonDirection{ 0.0f, -1.0f, 0.0f };
 		float UnderwaterImmersion = 0.0f;
 		AerialPerspectiveData Aerial;
+		// 바다 파도 표(WaterSurface::BuildOceanSpectrum). oceanWaves.hlsli의 정점 변위와 CPU 부력이 같은 값을 쓴다.
+		uint32 OceanWaveCount = 0;
+		f32 OceanUnresolvedSlopeVariance = 0.0f; // 러프니스로 옮길 표현 밖 물결의 평균 제곱 기울기
+		vec2 OceanPadding{ 0.0f };
+		vec4 OceanWaveShape[Engine::WaterSurface::kMaxOceanWaves]{};  // 방향 XZ, 파장(m), 진폭(m)
+		vec4 OceanWaveMotion[Engine::WaterSurface::kMaxOceanWaves]{}; // 뾰족함, 위상(rad)
+		vec4 OceanRipple{ 1.0f, 0.0f, 0.0f, 8.0f }; // 잔물결 기울기 맵: 풍향 XZ, 기울기 분산, 첫 층 타일 크기(m)
+		// IBL이 없을 때 반사 하늘로 쓰는 SkyView LUT(t14, space3). 하늘 패스가 이번 프레임에 구운 것과 같다.
+		vec4 SkyViewSun{ 0.0f, 1.0f, 0.0f, 0.0f }; // LUT를 구운 태양 방향, w: LUT가 묶였으면 1
+		vec4 SkyViewRadiance{ 0.0f };              // LUT 값에 곱할 태양 복사(rgb, 하늘 패스와 같은 배율), w: 행성 중심~카메라 거리(m)
 	};
-	static_assert(sizeof(WaterLightingData) == 176 && offsetof(WaterLightingData, SunDirection) == 48);
+	static_assert(sizeof(WaterLightingData) == 752 && offsetof(WaterLightingData, SunDirection) == 48);
+	static_assert(offsetof(WaterLightingData, SkyViewSun) == 720 && offsetof(WaterLightingData, SkyViewRadiance) == 736);
+	static_assert(offsetof(WaterLightingData, OceanWaveCount) == 176 && offsetof(WaterLightingData, OceanWaveShape) == 192);
+	static_assert(offsetof(WaterLightingData, OceanWaveMotion) == 448 && offsetof(WaterLightingData, OceanRipple) == 704);
 	static_assert(offsetof(WaterLightingData, HasPrefilteredMap) == 108 && offsetof(WaterLightingData, HasSceneLighting) == 124);
 	static_assert(offsetof(WaterLightingData, MoonDirection) == 128 && offsetof(WaterLightingData, UnderwaterImmersion) == 140);
 	static_assert(offsetof(WaterLightingData, Aerial) == 144);

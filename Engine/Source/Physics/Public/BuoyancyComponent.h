@@ -6,7 +6,7 @@
 
 namespace Engine
 {
-    // 수면 위에 뜨는 3D 강체. 상자 모서리 8점(폰툰)마다 잠긴 부피에 비례한 부력과 수면에 대한 상대 속도 항력을 RigidBodyComponent에 준다.
+    // 수면 위에 뜨는 3D 강체. 상자 위·아래 절반의 네 귀퉁이 8점(폰툰)마다 잠긴 부피에 비례한 부력과 수면에 대한 상대 속도 항력을 RigidBodyComponent에 준다.
     // 수면 높이는 바다 셰이더(oceanVS)와 같은 파도 표로 CPU에서 계산한다(WaterSurface.h).
     STRUCT(COMPONENT, DISPLAY_NAME("STRUCT_BUOYANCY"), CATEGORY("CATEGORY_PHYSICS_3D"))
     struct BuoyancyComponent
@@ -33,7 +33,7 @@ namespace Engine
         // 폰툰 모서리 상자의 절반 크기(로컬 공간, 엔티티 스케일 적용 전)
         PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_PONTOON_HALF_EXTENTS"), CATEGORY("CATEGORY_SHAPE"))
         vec3 PontoonHalfExtents = vec3(0.5f);
-        // 폰툰 구 반지름. 클수록 잠기는 정도가 부드럽게 변한다.
+        // 폰툰 구 반지름. 클수록 잠기는 정도가 부드럽게 변한다. 상자 절반 두께의 절반(월드)보다 작으면 그 값을 쓴다.
         PROPERTY(EDITABLE, ALLOW_MISSING, RANGE(0.0, 100.0), DISPLAY_NAME("PROP_PONTOON_RADIUS"),
             CATEGORY("CATEGORY_SHAPE"))
         f32 PontoonRadius = 0.25f;

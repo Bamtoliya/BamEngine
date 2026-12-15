@@ -340,19 +340,20 @@ def build_material():
 def build_water():
     s = Scene("BL_Water")
     # 지면이 수면(y=0)과 겹치면 바다가 가려진다. 해안 상자(-7)·수중 볼륨(-8) 아래로 내린다.
-    s.environment(ground_y=-9.0, dynamic_ibl=True)  # 새 물 경로의 반사 하늘(계획 3.1)
+    s.environment(ground_y=-9.0, dynamic_ibl=True)  # 새 물 경로의 반사 하늘(계획 3.1). 물속 매질은 대기 효과가 꺼져 있어도 그린다(3.13)
     content = s.add("Water Stands", [xform((0, 0, 0))])
     ocean = "Engine://Material/OceanMaterial.bammat.json"
     spacing = 160
 
     # 섹션 0: 바다 + 해안(기울인 큰 상자가 수면 y=0을 가른다). 파도 시각 고정.
-    s.prop("Ocean", (0, 0, 0), (100, 1, 100), "PlaneMesh", ocean, content, custom=(0, 0, 0, -OCEAN_FIXED_TIME))
+    # 수면은 모두 그림자를 드리우지 않는다. 물속 감쇠는 물 셰이더가 햇빛 내려오는 길까지 계산하므로(계획 3.8절) 수면 그림자는 이중 감쇠다.
+    s.prop("Ocean", (0, 0, 0), (100, 1, 100), "PlaneMesh", ocean, content, cast=False, custom=(0, 0, 0, -OCEAN_FIXED_TIME))
     s.prop("Shore slope", (0, -3.0, 30), (60, 8, 40), "CubeMesh", "Engine://Material/DefaultMaterial.bammat.json", content, pitch=-7)
 
     # 섹션 1: 굴절 수조. 바닥 체커는 DefaultChecker 텍스처를 쓴 재질.
     checker = material("BL_BasinChecker", RL / "RL_Checker.bammat.json", texture="Engine://Texture/DefaultChecker.png")
     s.prop("Basin floor", (spacing, -2.0, 0), (16, 1, 16), "PlaneMesh", checker, content)
-    s.prop("Basin water", (spacing, 0, 0), (16, 1, 16), "PlaneMesh", ocean, content, custom=(0, 0, 0, -OCEAN_FIXED_TIME))
+    s.prop("Basin water", (spacing, 0, 0), (16, 1, 16), "PlaneMesh", ocean, content, cast=False, custom=(0, 0, 0, -OCEAN_FIXED_TIME))
 
     # 섹션 2: 수면 3종. 평평한 수면·파도 수면은 렌더 시간이 고정되지 않는다(Docs 3.2절).
     for i, (key, mesh_key, custom) in enumerate((("OceanMaterial", "PlaneMesh", (0, 0, 0, -OCEAN_FIXED_TIME)),
@@ -360,16 +361,44 @@ def build_water():
                                                   ("OceanSurfaceMaterial", "PlaneMesh", (0, 0, 0, -OCEAN_FIXED_TIME)),
                                                   ("WaterSurfaceMaterial", "PlaneMesh", None))):
         s.prop(f"Surface {key}", (2 * spacing + (i - 1) * 22, 0, 0), (10, 1, 10) if mesh_key == "PlaneMesh" else (1, 1, 1),
-               mesh_key, f"Engine://Material/{key}.bammat.json", content, custom=custom)
+               mesh_key, f"Engine://Material/{key}.bammat.json", content, cast=False, custom=custom)
+
+    # 새 물 경로 수면은 WaterGridMesh(10 m, 64분할) 타일로 깐다. PlaneMesh는 꼭짓점 4개라 파도 변위가 없어
+    # 해안선이 직선이 되고 부력 물체가 평평한 수면과 어긋난다(계획 3.11절). 부력은 메시가 아니라 BuoyancyComponent 수면을 읽는다.
+    def water_grid(name, center, size, material, custom=None, tile=20.0):
+        count = max(1, round(size / tile))
+        tile = size / count
+        group = s.add(name, [xform(center)], content)
+        for ix in range(count):
+            for iz in range(count):
+                offset = ((ix - (count - 1) / 2) * tile, 0, (iz - (count - 1) / 2) * tile)
+                s.prop(f"{name} {ix}-{iz}", offset, (tile / 10, 1, tile / 10), "WaterGridMesh", material, group, cast=False, custom=custom)
 
     # 섹션 3·4: 새 물 경로(WaterRenderingRebuildPlan R1). 섹션 0·1과 같은 배치에 머티리얼만 바꿔 나란히 비교한다.
     new_ocean = "Engine://Material/OceanSurfaceMaterial.bammat.json"
-    s.prop("New Ocean", (3 * spacing, 0, 0), (100, 1, 100), "PlaneMesh", new_ocean, content, custom=(0, 0, 0, -OCEAN_FIXED_TIME))
+    water_grid("New Ocean", (3 * spacing, 0, 0), 100, new_ocean, custom=(0, 0, 0, -OCEAN_FIXED_TIME))
     s.prop("New Shore slope", (3 * spacing, -3.0, 30), (60, 8, 40), "CubeMesh", "Engine://Material/DefaultMaterial.bammat.json",
            content, pitch=-7)
     s.prop("New Basin floor", (4 * spacing, -2.0, 0), (16, 1, 16), "PlaneMesh", checker, content)
-    s.prop("New Basin water", (4 * spacing, 0, 0), (16, 1, 16), "PlaneMesh",
-           "Engine://Material/WaterSurfaceMaterial.bammat.json", content)
+    water_grid("New Basin water", (4 * spacing, 0, 0), 16, "Engine://Material/WaterSurfaceMaterial.bammat.json")
+
+    # 섹션 5: 부력 확인(R2 완료 기준). 부력은 실제 시각으로 파도를 계산하므로 이 바다는 파도 시각을 고정하지 않는다. PIE에서 본다.
+    water_grid("Live Ocean", (5 * spacing, 0, 0), 100, new_ocean)
+    # PhysicsSystem은 부모가 있는 강체를 적분하지 않으므로 부력 물체는 루트에 둔다. 잠김 비율 = 질량 / (1000 × 부피).
+    for i, (name, scale, mass) in enumerate((("Buoy 25%", (1, 1, 1), 250), ("Buoy 50%", (1, 1, 1), 500),
+                                             ("Buoy 80%", (1, 1, 1), 800), ("Buoy raft 50%", (3, 0.4, 1.5), 900))):
+        body = {"AngularDamping": 0, "AngularVelocity": [0, 0, 0], "BodyType": 1, "CCDMotionThreshold": 0.25, "FreezeRotation": False,
+                "GravityScale": 1, "LinearDamping": 0, "LinearVelocity": [0, 0, 0], "Mass": mass, "UseCCD": False}
+        # 상하 진동 감쇠비 약 0.25: c = 2·0.25·√(k·m), k = ρ·g·수선면적. 기본값 50은 감쇠비 0.01이라 수십 초 동안 튄다.
+        drag = round(0.5 * math.sqrt(1000 * 9.81 * scale[0] * scale[2] * mass))
+        buoyancy = {"AngularDrag": 20, "BodyVolume": round(scale[0] * scale[1] * scale[2], 4), "Enabled": True, "FluidDensity": 1000,
+                    "LinearDrag": drag, "PontoonHalfExtents": [0.5, 0.5, 0.5], "PontoonRadius": 0.25, "UseOceanWaves": True,
+                    "WaterLevel": 0}
+        mesh_data = {"castShadow": True, "materialHandle": handle("Engine://Material/DefaultMaterial.bammat.json"),
+                     "meshHandle": handle("CubeMesh")}
+        s.add(name, [{"Type": "Engine::RigidBodyComponent", "Data": body}, {"Type": "Engine::BuoyancyComponent", "Data": buoyancy},
+                     {"Type": "Engine::StaticMeshRendererComponent", "Data": mesh_data},
+                     xform((5 * spacing + (i - 1.5) * 4, 1.5, 0), scale)])
 
     # 수중 감쇠 볼륨: 섹션 0 수면 아래
     s.add("Underwater Volume", [{"Type": "Engine::UnderwaterVolumeComponent",
@@ -380,7 +409,8 @@ def build_water():
                       ("WT-S5  Ocean | Water | Wave | New ocean | New flat (oceans time-fixed)", (2 * spacing + 22, 6, 0)),
                       ("Ocean", (2 * spacing - 22, 2, 0)), ("Water (flat)", (2 * spacing, 2, 0)), ("Wave grid", (2 * spacing + 22, 2, 0)),
                       ("New ocean", (2 * spacing + 44, 2, 0)), ("New flat", (2 * spacing + 66, 2, 0)),
-                      ("WT-N0/N1/N3/N4  New ocean + shore (R1)", (3 * spacing, 6, 0)), ("WT-N2  New basin (R1)", (4 * spacing, 4, 0))):
+                      ("WT-N0/N1/N3/N4  New ocean + shore (R1)", (3 * spacing, 6, 0)), ("WT-N2  New basin (R1)", (4 * spacing, 4, 0)),
+                      ("WT-B0  Buoyancy, live waves (PIE)", (5 * spacing, 5, 0))):
         s.label(text, pos, 30 if text.startswith("WT") else 24)
     s.shot_cameras([
         ("WT-S0", (0, 6, -45), 12, 0, "D1 개관"), ("WT-S1", (0, 3, 8), 14, 0, "D1 해안선"),
@@ -391,6 +421,11 @@ def build_water():
         ("WT-N0", (3 * spacing, 6, -45), 12, 0, "R1 개관"), ("WT-N1", (3 * spacing, 3, 8), 14, 0, "R1 해안선"),
         ("WT-N2", (4 * spacing, 6, -9), 35, 0, "R1 굴절 수조"), ("WT-N3", (3 * spacing, 0.8, -30), 2, 0, "R1 낮은 각도 프레넬"),
         ("WT-N4", (3 * spacing, 3, -30), 6, 0, "R1 태양 반짝임"),
+        ("WT-U0", (3 * spacing, -3, -30), -35, 0, "R4a 물속에서 올려다본 스넬 창(약 97° 원 안에 하늘, 밖은 전반사)"),
+        ("WT-U1", (3 * spacing, -1.5, -30), -6, 0, "R4a 물속 수평 시선: 수면 아래쪽 전반사 띠와 해안 경사면"),
+        # 수면선은 수면이 근평면(수 cm)을 가를 때만 보여, 파도 높이를 맞출 수 없는 바다 대신 평평한 수조 수면 높이에 둔다.
+        ("WT-U2", (4 * spacing, 0, -6), 0, 0, "R4b 수조 수면 높이 카메라: 화면 가운데 수면선 위는 물 위, 아래는 물속 매질"),
+        ("WT-B0", (5 * spacing, 2.5, -10), 10, 0, "부력: PIE에서 상자가 수면을 따라 움직임(파도 시각 고정 안 함)"),
     ])
     return s
 

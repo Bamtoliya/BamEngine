@@ -1,35 +1,62 @@
 #pragma once
 
+#include "Engine_API.h"
 #include "Types.h"
 
 #include <array>
 #include <cmath>
+#include <entt/entity/fwd.hpp>
 #include <glm/glm.hpp>
 
 namespace Engine
 {
-    // 바다 수면의 CPU 평가. Engine/Resources/Shader/hlsl/oceanWaves.hlsli(GPU 정점 변위)와 같은 파도 표·같은 식이다.
-    // 둘 중 하나를 바꾸면 다른 쪽도 같이 바꿔야 부력이 보이는 수면과 어긋나지 않는다.
+    struct OceanWavesComponent;
+
+    // 바다 수면의 CPU 평가. 파도 표는 BuildOceanSpectrum이 한 번 만들고, 렌더러가 같은 표를 상수 버퍼(WaterLightingData)로
+    // GPU에 올린다. EvaluateDisplacement의 식은 Engine/Resources/Shader/hlsl/oceanWaves.hlsli의 EvaluateOcean과 같아야
+    // 부력이 보이는 수면과 어긋나지 않는다.
     namespace WaterSurface
     {
+        inline constexpr uint32 kMaxOceanWaves = 16;
+        inline constexpr uint32 kOceanDetailWaves = 16;
+
         struct Wave
         {
-            f32 DirX;
-            f32 DirZ;
-            f32 Wavelength; // m
-            f32 Amplitude;  // m
-            f32 Steepness;
-            f32 SpeedScale;
+            f32 DirX = 1.f; // 진행 방향(정규화됨)
+            f32 DirZ = 0.f;
+            f32 Wavelength = 1.f; // m
+            f32 Amplitude = 0.f;  // m
+            f32 Steepness = 0.f;
+            f32 Phase = 0.f;      // rad
         };
 
-        inline constexpr std::array<Wave, 6> OceanWaves = { {
-            { 0.80f, 0.60f, 96.0f, 1.40f, 0.55f, 1.0f },
-            { 0.95f, -0.30f, 57.0f, 0.80f, 0.50f, 1.0f },
-            { 0.50f, 0.85f, 31.0f, 0.42f, 0.50f, 1.0f },
-            { -0.30f, 0.95f, 17.0f, 0.20f, 0.45f, 1.0f },
-            { 0.70f, -0.70f, 8.5f, 0.09f, 0.40f, 1.0f },
-            { -0.90f, 0.40f, 4.2f, 0.04f, 0.35f, 1.0f }
-        } };
+        // 잔물결 대역(정점 대역보다 짧은 파도)의 사인파 근사. GPU는 이 표 대신 구운 기울기 맵을 쓰고(계획 3.5절),
+        // 여기서는 잔물결 기울기 분산의 합과 A안(노이즈 층)의 층 정의로 쓴다. 부력에는 들어가지 않는다.
+        struct DetailWave
+        {
+            f32 KX = 0.f;    // 파수 벡터(rad/m) = 2π/파장 × 진행 방향
+            f32 KZ = 0.f;
+            f32 Slope = 0.f; // 기울기 진폭 k·a
+            f32 Phase = 0.f; // rad
+        };
+
+        struct OceanSpectrum
+        {
+            std::array<Wave, kMaxOceanWaves> Waves{};
+            uint32 Count = 0;
+            std::array<DetailWave, kOceanDetailWaves> Detail{};
+            vec2 WindDirection{ 1.f, 0.f };   // 정규화된 풍향(XZ). 잔물결 맵의 +u 축이다.
+            f32 RippleSlopeVariance = 0.f;    // 잔물결 대역의 평균 제곱 기울기(Detail 합). 기울기 맵 진폭을 정한다.
+            f32 RippleTileSize = 8.f;         // 잔물결 맵 첫 층의 타일 크기(m). 정점 대역이 끝나는 파장의 4배다.
+            // 표현한 파도보다 작은 물결(표면장력 물결 등)의 평균 제곱 기울기. Cox–Munk 관측값에서 표현한 몫을 뺀 값으로, 러프니스로 옮긴다.
+            f32 UnresolvedSlopeVariance = 0.f;
+        };
+
+        // 바람 설정의 JONSWAP 스펙트럼을 WaveCount개의 거스트너 파도(정점·부력)와 그보다 짧은 잔물결 대역으로 나눈다.
+        // 비정상 입력은 기본값으로 바꾼다.
+        ENGINE_API OceanSpectrum BuildOceanSpectrum(const OceanWavesComponent& settings);
+        // 씬의 첫 활성 OceanWavesComponent로 만든 스펙트럼. registry가 null이거나 컴포넌트가 없으면 기본값으로 만든다.
+        ENGINE_API OceanSpectrum ResolveOceanSpectrum(const entt::registry* registry);
 
         struct Sample
         {
@@ -39,19 +66,20 @@ namespace Engine
         };
 
         // 원래 격자 위치 origin(XZ)에서 파도가 밀어낸 변위와 속도. 셰이더의 EvaluateOcean과 같은 식이다.
-        inline void EvaluateDisplacement(f32 originX, f32 originZ, f32 time, vec3& offset, vec3& normal, vec3& velocity)
+        inline void EvaluateDisplacement(const OceanSpectrum& spectrum, f32 originX, f32 originZ, f32 time, vec3& offset, vec3& normal, vec3& velocity)
         {
             offset = vec3(0.f);
             velocity = vec3(0.f);
             normal = vec3(0.f, 1.f, 0.f);
-            for (const Wave& wave : OceanWaves)
+            for (uint32 i = 0; i < spectrum.Count && i < kMaxOceanWaves; ++i)
             {
+                const Wave& wave = spectrum.Waves[i];
                 const f32 dirLength = std::sqrt(wave.DirX * wave.DirX + wave.DirZ * wave.DirZ);
                 const f32 dx = wave.DirX / dirLength;
                 const f32 dz = wave.DirZ / dirLength;
                 const f32 k = 2.f * 3.14159265f / wave.Wavelength;
-                const f32 c = std::sqrt(9.81f / k) * wave.SpeedScale;
-                const f32 f = k * (dx * originX + dz * originZ - c * time);
+                const f32 c = std::sqrt(9.81f / k);
+                const f32 f = k * (dx * originX + dz * originZ - c * time) + wave.Phase;
                 const f32 q = wave.Steepness / (k * wave.Amplitude * 4.f + 0.001f);
                 const f32 cosF = std::cos(f);
                 const f32 sinF = std::sin(f);
@@ -77,9 +105,9 @@ namespace Engine
         }
 
         // 월드 위치 (x, z) 바로 위의 수면. 정점이 수평으로도 밀리므로 origin + offset(origin) = (x, z)가 되는 origin을
-        // 고정점 반복으로 찾는다. 파도 표의 수평 변위 기울기 합이 1보다 작아 몇 번 안에 수렴한다.
+        // 고정점 반복으로 찾는다. 수평 변위 기울기 합(Choppiness)이 1보다 작아 몇 번 안에 수렴한다.
         // waterLevel은 수면 평면의 월드 Y이고 waves가 거짓이면 평평한 수면을 돌려준다.
-        inline Sample SampleOcean(f32 x, f32 z, f32 time, f32 waterLevel, bool waves = true)
+        inline Sample SampleOcean(const OceanSpectrum& spectrum, f32 x, f32 z, f32 time, f32 waterLevel, bool waves = true)
         {
             Sample sample;
             sample.Height = waterLevel;
@@ -94,11 +122,11 @@ namespace Engine
             constexpr int kIterations = 4; // shortcut: 고정 4회. 야코비안이 0 근처인 마루 끝에서는 오차가 남는다.
             for (int i = 0; i < kIterations; ++i)
             {
-                EvaluateDisplacement(originX, originZ, time, offset, normal, velocity);
+                EvaluateDisplacement(spectrum, originX, originZ, time, offset, normal, velocity);
                 originX = x - offset.x;
                 originZ = z - offset.z;
             }
-            EvaluateDisplacement(originX, originZ, time, offset, normal, velocity);
+            EvaluateDisplacement(spectrum, originX, originZ, time, offset, normal, velocity);
             sample.Height = waterLevel + offset.y;
             sample.Normal = normal;
             sample.Velocity = velocity;

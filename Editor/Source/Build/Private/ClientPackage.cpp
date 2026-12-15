@@ -657,7 +657,7 @@ namespace
             L"Texture/blue1x1.png", L"Texture/green1x1.png", L"Texture/magenta1x1.png",
             L"Texture/DefaultChecker.png", L"Texture/DefaultNormal.png", L"Texture/DefaultPBR.png",
             L"Texture/MissingTexture.png", L"Texture/Particle_Ring.png", L"Texture/Particle_Smoke.png",
-            L"Texture/Particle_SoftCircle.png", L"Texture/Particle_Spark.png"
+            L"Texture/Particle_SoftCircle.png", L"Texture/Particle_Spark.png", L"Texture/Water/WaterRippleSlope.png", L"Texture/Water/WaterFoamCaustics.png"
         };
         for (const auto* relative : essentialTextures)
             addIfPresent(relative, "engine fallback resource");
