@@ -1,0 +1,25 @@
+Group,Key,English,Korean
+Preset,SaveMenu,Save Preset...,프리셋 저장...
+Preset,ApplyMenu,Apply Preset...,프리셋 적용...
+Preset,ApplyModalTitle,Apply Component Preset,컴포넌트 프리셋 적용
+Preset,TargetComponent,Component,컴포넌트
+Preset,PresetFile,Preset File,프리셋 파일
+Preset,SummaryFormat,{} changed / {} total ({} selected),변경 {}개 / 전체 {}개 (선택 {}개)
+Preset,ChangedOnly,Show changed only,변경된 속성만 표시
+Preset,SelectAll,Select All,전체 선택
+Preset,SelectChanged,Changed Only,변경 항목만
+Preset,SelectNone,Select None,선택 해제
+Preset,ColumnApply,Apply,적용
+Preset,ColumnProperty,Property,속성
+Preset,ColumnCurrent,Current Value,현재 값
+Preset,ColumnPreset,Preset Value,프리셋 값
+Preset,NoChanges,All properties already match this preset.,모든 속성이 이미 프리셋과 같습니다.
+Preset,SavedTitle,Preset Saved,프리셋 저장 완료
+Preset,SavedMessage,Saved preset to {}.,프리셋을 저장했습니다: {}
+Preset,SaveFailedTitle,Preset Save Failed,프리셋 저장 실패
+Preset,LoadFailedTitle,Preset Load Failed,프리셋 불러오기 실패
+Preset,TypeMismatchMessage,Preset type '{}' does not match component '{}'.,프리셋 타입 '{}'이(가) 컴포넌트 '{}'와 일치하지 않습니다.
+Preset,AppliedTitle,Preset Applied,프리셋 적용 완료
+Preset,AppliedMessage,{}: applied {} properties.,{}: 속성 {}개를 적용했습니다.
+Preset,ApplyFailedTitle,Preset Apply Failed,프리셋 적용 실패
+Preset,FilterName,BamEngine Preset,BamEngine 프리셋

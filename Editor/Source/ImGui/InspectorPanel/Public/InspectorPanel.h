@@ -13,14 +13,16 @@ struct ComponentReflectionEntry;
 END
 
 BEGIN(Editor)
+struct ComponentPresetModalState;
+
 class InspectorPanel final : public IImGui
 {
 public:
     explicit InspectorPanel(uint32 panelId = 0);
-    virtual ~InspectorPanel() = default;
+    virtual ~InspectorPanel() override;
 
     void Draw() override;
-    void OnBeforeSceneUnload() override { ClearCachedSnapshot(); m_PendingPrefabRevert.reset(); }
+    void OnBeforeSceneUnload() override { ClearCachedSnapshot(); m_PendingPrefabRevert.reset(); ClearPresetModalState(); }
     EResult SetSelectedEntity(Engine::Entity* entity);
     EPanelMenuCategory GetPanelMenuCategory() const override { return EPanelMenuCategory::SceneEditing; }
     [[nodiscard]] bool IsLocked() const { return m_IsLocked; }
@@ -39,6 +41,10 @@ private:
     void DrawEntityProperties(Engine::Entity& entity);
     void DrawAddComponentButton(Engine::Entity& entity);
     void DrawAddComponentPopup(Engine::Entity& entity);
+    void ClearPresetModalState();
+    void SaveComponentPreset(Engine::Entity& entity, const Engine::ComponentReflectionEntry& entry);
+    void OpenApplyComponentPreset(Engine::Entity& entity, const Engine::ComponentReflectionEntry& entry);
+    void DrawComponentPresetModal();
 
 private:
     uint32 m_PanelId = 0;
@@ -70,5 +76,6 @@ private:
         uint64 RootId = 0;
     };
     std::optional<PrefabRevertRequest> m_PendingPrefabRevert;
+    std::unique_ptr<ComponentPresetModalState> m_PresetModal;
 };
 END

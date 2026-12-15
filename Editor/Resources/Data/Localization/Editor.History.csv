@@ -35,3 +35,4 @@ History,UnsavedChanges,[Unsaved Changes],[저장되지 않은 변경 사항]
 History,Command.RotateSplinePoint,Rotate Spline Point,스플라인 제어점 회전
 History,Command.EditAutotileRule,Edit autotile rule,자동 타일 규칙 편집
 History,Command.PaintTilemap,Paint tilemap,타일맵 칠하기
+History,Command.ApplyPreset,Apply preset,프리셋 적용

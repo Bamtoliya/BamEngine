@@ -329,3 +329,27 @@ endif()
 if(BUILD_TESTING)
     add_test(NAME CommandPaletteCheck COMMAND CommandPaletteCheck)
 endif()
+
+# ComponentPresetCheck: FP-34 컴포넌트 프리셋 캡처·Diff·선택 적용·Undo/Redo·비전파 검사
+add_executable(ComponentPresetCheck
+    examples/ComponentPresetCheck.cpp
+    Source/AssetManager/Private/ComponentPresetService.cpp
+    Source/AssetManager/Private/AssetPathRelocation.cpp
+    Source/Command/Private/CommandHistory.cpp
+    Source/Command/Private/SceneEditHistory.cpp)
+target_include_directories(ComponentPresetCheck PRIVATE
+    "${EDITOR_SOURCE_DIR}/AssetManager/Public"
+    "${EDITOR_SOURCE_DIR}/Command/Public"
+    ${EDITOR_PUBLIC_INCLUDE_DIRS}
+    "${EDITOR_SOURCE_DIR}"
+    "${CMAKE_SOURCE_DIR}/ThirdParty")
+target_link_libraries(ComponentPresetCheck PRIVATE BamEngine imgui::imgui)
+target_precompile_headers(ComponentPresetCheck PRIVATE
+    "${CMAKE_SOURCE_DIR}/Engine/Source/Core/Public/Engine_Includes.h")
+set_target_properties(ComponentPresetCheck PROPERTIES UNITY_BUILD OFF FOLDER "Checks")
+if(MSVC)
+    target_compile_options(ComponentPresetCheck PRIVATE /utf-8)
+endif()
+if(BUILD_TESTING)
+    add_test(NAME ComponentPresetCheck COMMAND ComponentPresetCheck)
+endif()

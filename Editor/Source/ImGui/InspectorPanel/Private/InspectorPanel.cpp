@@ -1,5 +1,6 @@
 ﻿#pragma once
 #include "InspectorPanel.h"
+#include "ComponentPresetService.h"
 #include "EditorUI.h"
 #include "Application.h"
 #include "SelectionManager.h"
@@ -310,6 +311,7 @@ void InspectorPanel::Draw()
 
 	// 이번 프레임에 targetEntity를 쓰는 그리기가 모두 끝난 뒤에 실행한다.
 	ExecutePendingPrefabRevert();
+	DrawComponentPresetModal();
 }
 
 void InspectorPanel::DrawHeaderBar(Engine::Entity* currentEntity, std::size_t selectionCount)
@@ -557,11 +559,16 @@ void InspectorPanel::DrawEntityProperties(Engine::Entity& entity)
 		});
 
 	std::string componentToRemove;
+	std::string componentToSavePreset;
+	std::string componentToApplyPreset;
 	for (std::size_t i = 0; i < items.size(); ++i)
 	{
 		const auto& [typePtr, object] = items[i];
 		const auto& type = *typePtr;
 		++componentCount;
+
+		const auto* entry = Engine::ReflectionRegistry::Get().FindComponent(std::string_view(type.QualifiedName));
+		const bool isPresettable = entry != nullptr && ComponentPresetService::IsComponentPresettable(*entry);
 
 		// 헤더바에서만 띄울 컨텍스트 메뉴 람다 정의
 		auto drawHeaderMenu = [&]()
@@ -574,6 +581,15 @@ void InspectorPanel::DrawEntityProperties(Engine::Entity& entity)
 				if (ImGui::MenuItem(LOCAL_LABEL("Inspector.MoveDown").c_str(), nullptr, false, i + 1 < items.size()))
 				{
 					std::swap(order[i], order[i + 1]);
+				}
+				ImGui::Separator();
+				if (ImGui::MenuItem(LOCAL_LABEL("Preset.SaveMenu").c_str(), nullptr, false, isPresettable))
+				{
+					componentToSavePreset = type.QualifiedName;
+				}
+				if (ImGui::MenuItem(LOCAL_LABEL("Preset.ApplyMenu").c_str(), nullptr, false, isPresettable))
+				{
+					componentToApplyPreset = type.QualifiedName;
 				}
 				ImGui::Separator();
 				if (ImGui::MenuItem(LOCAL_LABEL("Inspector.RemoveComponent").c_str(), nullptr, false, isRemovable))
@@ -598,7 +614,6 @@ void InspectorPanel::DrawEntityProperties(Engine::Entity& entity)
 		auto& componentSettings = entityEditState.Components[type.QualifiedName];
 		bool changed = false;
 		std::optional<bool> requestedEnable;
-		const auto* entry = Engine::ReflectionRegistry::Get().FindComponent(std::string_view(type.QualifiedName));
 		ComponentHeaderActions headerActions;
 		headerActions.DrawMenu = drawHeaderMenu;
 
@@ -1287,6 +1302,16 @@ void InspectorPanel::DrawEntityProperties(Engine::Entity& entity)
 			entry->Remove(world, handle);
 			anyChanged = true;
 		}
+	}
+	if (!componentToSavePreset.empty())
+	{
+		if (const auto* entry = Engine::ReflectionRegistry::Get().FindComponent(componentToSavePreset))
+			SaveComponentPreset(entity, *entry);
+	}
+	if (!componentToApplyPreset.empty())
+	{
+		if (const auto* entry = Engine::ReflectionRegistry::Get().FindComponent(componentToApplyPreset))
+			OpenApplyComponentPreset(entity, *entry);
 	}
 	DrawAddComponentButton(entity);
 	ImGui::EndDisabled();

@@ -2,6 +2,25 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-15] UR-12 2단계: FP-34 Component Preset System 구현 (`feat/ur12-editor-ux`, `369d9093` 이후)
+
+- **순수 컴포넌트 프리셋 캡처·Diff·적용 코어 (`ComponentPresetService`)**:
+  - `Editor/Source/AssetManager/Public/ComponentPresetService.h`·`Private/ComponentPresetService.cpp`에 ImGui 비의존 프리셋 서비스를 신설했다.
+  - `.bampreset.json` 스키마(`SchemaVersion: 1`, `TargetType`, `Description`, `IncludedProperties`, `Values`)를 `archive::JsonArchive` + `archive::detail::ArchiveValue` + `archive_reflection::detail::VisitProperties`/`WriteProperty`/`ReadProperty`로 직렬화·역직렬화한다.
+  - 제외 정책(`34-V01`): 구조·식별·인스턴스 링크 컴포넌트(`IDComponent`, `NameComponent`, `FlagComponent`, `HierarchyComponent`, `TransformComponent`, `WorldTransformComponent`, `PrefabInstanceComponent`, `ModelInstanceComponent`, `ModelSourceComponent`, `UIInteractionStateComponent`) 및 읽기 전용(`!CanWrite()`, `ReadOnly`), 숨김(`VISIBLE(false)`), 비직렬화(`Serialize=false`, `NoSerialize`, `Transient`) 속성을 캡처·Diff·적용 전 단계에서 일관되게 제외하고, `TargetType` 불일치 프리셋 적용을 차단한다.
+  - 롤백 안전성: `ApplyToComponent`는 적용 전 `entry.Copy`로 백업 스냅샷을 확보하고 중간 속성 역직렬화 실패 시 원본 컴포넌트로 원복하며, `CameraComponent`·`LightComponent` 적용 후 `InvalidateCache()`를 호출한다. 적용은 단발 값 복사로 동작하며 프리셋 파일 사후 편집이 기존 엔티티에 전파되지 않는다(`34-V03`).
+- **인스펙터 프리셋 저장·Diff 미리보기·적용 모달 UI 및 로캘 연동**:
+  - `Editor/Source/ImGui/InspectorPanel/Public/InspectorPanel.h`·`Private/InspectorPanel.cpp`의 컴포넌트 헤더 컨텍스트 메뉴에 `Preset.SaveMenu`("프리셋 저장...")·`Preset.ApplyMenu`("프리셋 적용...") 항목을 추가했다(프리셋 불가 컴포넌트는 비활성).
+  - `Editor/Source/ImGui/InspectorPanel/Private/InspectorComponentPreset.cpp`에 프리셋 저장·불러오기·Diff 미리보기 모달(`DrawComponentPresetModal`)을 분리 구현했다.
+  - 모달은 `EditorUI::BeginSettingsTable`, `EditorUI::TextEllipsis`/`TextEllipsisColored`/`TextEllipsisDisabled`, `EditorUI::EmptyState`, `EditorUI::TextButton`, `EditorUI::DialogButtonBar` 표준을 따르며, "변경된 속성만 표시" 필터와 전체 선택/변경 항목만/선택 해제 토글, 속성별 적용 체크박스(제외 마스크)를 제공한다.
+  - 적용 실행 시 `SceneEditSnapshot::Capture` 전후 스냅샷을 `SceneEditHistory::Record(..., "History.Command.ApplyPreset", false)` 단일 트랜잭션으로 기록해 `Ctrl+Z` 한 번으로 프리셋 적용 전체를 되돌릴 수 있다(`34-V02`). 씬 언로드(`OnBeforeSceneUnload`) 시 모달 상태를 즉시 정리하고 엔티티는 포인터 대신 `Scene* + EntityId`로 재조회한다.
+  - `Editor/Resources/Data/Localization/Editor.Preset.csv` 신설 및 `Editor.History.csv`(`History.Command.ApplyPreset`) 보강으로 모든 표시 문구를 원본 CSV에 한/영 등록했다(JSON 미직접수정).
+- **헤드리스 회귀 검사 및 정적 감사**:
+  - `Editor/examples/ComponentPresetCheck.cpp` 및 `Editor/CMake/Checks.cmake`에 `ComponentPresetCheck`를 추가했다(구조/식별 컴포넌트·`VISIBLE(false)` `LightingLayerMask` 제외, 한글 경로 확장자 정규화, `.bampreset.json` 저장·로드 왕복, 타입 불일치 거부, Diff 정확도, 제외 마스크 선택 적용, `SceneEditHistory` 단일 Undo/Redo, 파일 사후 수정 비전파, 누락/손상 JSON/미지원 SchemaVersion 진단).
+  - 정적 감사 확인: `audit_localization.py --strict` 기준 신규/수정 파일 위반 **0건**, `audit_architecture.py --headers-only` 기준 헤더 SCC **0개 유지**·`Engine -> Editor` **0건**.
+  - **검증 현황 (2026-12-15 사용자 보고)**: 워크트리(`Temp/arch-renewal`, `x64-ninja-debug`) `GenerateLocalization`·`Editor`·`ComponentPresetCheck` 빌드 완료 및 전체 CTest(`ComponentPresetCheck` 포함) 통과.
+  - **미검증**: Release 빌드 및 에디터 실환경 수동 UI 확인(인스펙터 헤더 메뉴 저장/적용, Diff 모달 필터·체크박스, `Ctrl+Z`/`Ctrl+Y`, 한글 경로 저장).
+
 ### [2026-12-15] UR-12 1단계: FP-31 Command Palette 구현 (`feat/ur12-editor-ux`, `a5ec836a` 기반)
 
 - **순수 검색·랭킹·외부 명령 코어 (`CommandPaletteIndex`)**:
