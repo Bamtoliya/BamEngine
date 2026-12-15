@@ -1985,6 +1985,7 @@
         "PROP_WATER_SOURCE_OFFSET": "물 유입 오프셋",
         "PROP_WATER_SOURCE_RATE": "물 유입량",
         "PROP_WATER_SUBDIVISIONS": "분할 수",
+        "PROP_WATER_VOLUME_DEPTH": "볼륨 깊이",
         "PROP_WEATHER_CONDITION": "날씨 상태",
         "PROP_WEATHER_SIZE": "웨더 맵 군집 크기",
         "PROP_WEATHER_TRANSITION_SECONDS": "날씨 전환 시간 (초)",

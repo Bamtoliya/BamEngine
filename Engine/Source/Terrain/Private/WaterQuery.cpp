@@ -8,6 +8,7 @@
 #include "WaterSurface.h"
 #include "WorldComponents.h"
 #include "ComponentEnable.h"
+#include "MaterialInterface.h"
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -184,8 +185,9 @@ namespace Engine
 				if (std::abs(local.x) > body.Extent.x * 0.5f || std::abs(local.z) > body.Extent.y * 0.5f)
 					continue;
 				const bool waves = body.BodyType == EWaterBodyType::Ocean && body.UseOceanWaves;
-				const WaterSurface::Sample surf = WaterSurface::SampleOcean(
-					waves ? WaterSurface::ResolveOceanSpectrum(&registry) : WaterSurface::OceanSpectrum{}, worldX, worldZ, time, center.y, waves);
+				const WaterSurface::OceanSpectrum spectrum = waves ? WaterSurface::ResolveOceanSpectrum(&registry) : WaterSurface::OceanSpectrum{};
+				const f32 waveScale = waves ? BodyWaveScale(registry, body, spectrum, center.y, worldX, worldZ) : 1.0f;
+				const WaterSurface::Sample surf = WaterSurface::SampleOcean(spectrum, worldX, worldZ, time, center.y, waves, waveScale);
 				if (!outResult.HasWater || surf.Height > outResult.WaterHeight)
 				{
 					outResult.HasWater = true;
@@ -199,5 +201,15 @@ namespace Engine
 		if (!outResult.HasWater) return false;
 		outResult.Depth = outResult.HasTerrain ? (std::max)(0.0f, outResult.WaterHeight - outResult.TerrainHeight) : 100.0f;
 		return outResult.Depth > 0.0f;
+	}
+
+	f32 WaterQuery::BodyWaveScale(const entt::registry& registry, const WaterBodyComponent& body, const WaterSurface::OceanSpectrum& spectrum,
+		f32 restLevel, f32 worldX, f32 worldZ)
+	{
+		const MaterialInterface* material = body.WaterMaterial.Get();
+		TerrainSurfaceSample ground{};
+		if (!material || !material->HasParameter("Absorption") || !TerrainUtility::SampleSceneHeightWorld(registry, worldX, worldZ, ground))
+			return 1.0f;
+		return WaterSurface::DepthWaveScale(spectrum, restLevel - ground.WorldY);
 	}
 }

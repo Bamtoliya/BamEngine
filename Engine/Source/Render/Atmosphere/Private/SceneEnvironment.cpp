@@ -194,7 +194,9 @@ namespace Engine
 			for (uint32 i = 0; i < spectrum.Count; ++i)
 				waveReach += spectrum.Waves[i].Amplitude;
 			// customW: 물 VS와 같은 파도 시각 약속(음수면 고정 시각 −w, 아니면 엔진 누적 시간).
-			const auto tryWaterSurface = [&](const MaterialInterface* material, const Mesh* mesh, const mat4& world, bool waves, f32 restLevel, f32 customW)
+			// waveScale: 카메라 지점 수심의 파도 진폭 배율(R6c-3, 수체만. 메시 렌더러는 1).
+			const auto tryWaterSurface = [&](const MaterialInterface* material, const Mesh* mesh, const mat4& world, bool waves, f32 restLevel, f32 customW,
+				f32 waveScale)
 			{
 				// 셰이더 키 대신 물 광학 매개변수로 찾는다. 같은 매개변수를 쓰는 스타일라이즈 물 PS도 포함된다.
 				if (!mesh || !material || !material->HasParameter("Absorption") || !material->HasParameter("Backscattering"))
@@ -205,14 +207,14 @@ namespace Engine
 					cameraPosition.z < bounds.min.z || cameraPosition.z > bounds.max.z)
 					return false;
 
-				const f32 reach = waves ? waveReach : 0.0f;
+				const f32 reach = waves ? waveReach * waveScale : 0.0f;
 				// 카메라가 수면 바로 위여도 근평면 아래쪽이 잠길 수 있어 여유를 둔다(근평면 반높이보다 크게).
 				constexpr f32 lensMargin = 0.25f;
 				if (!std::isfinite(restLevel) || cameraPosition.y >= restLevel + reach + lensMargin)
 					return false;
 
 				const f32 time = customW < 0.0f ? -customW : static_cast<f32>(TimeManager::Get().GetTotalTime());
-				const f32 height = WaterSurface::SampleOcean(spectrum, cameraPosition.x, cameraPosition.z, time, restLevel, waves).Height;
+				const f32 height = WaterSurface::SampleOcean(spectrum, cameraPosition.x, cameraPosition.z, time, restLevel, waves, waveScale).Height;
 				const vec3 absorption = glm::max(material->GetParameter<vec3>("Absorption", vec3(0.35f, 0.07f, 0.03f)), vec3(0.0f));
 				const f32 backscattering = std::max(material->GetParameter<f32>("Backscattering", 0.002f), 0.0f);
 				const vec3 tint = glm::max(material->GetParameter<vec3>("ScatterTint", vec3(1.0f)), vec3(0.0f));
@@ -226,7 +228,7 @@ namespace Engine
 				result.ScatterColor = vec4(0.022f, 0.17f, 0.25f, 0.0f);
 				result.Absorption = vec4(absorption, backscattering);
 				result.ScatterTint = vec4(tint, 1.0f);
-				result.Surface = vec4(restLevel, waves ? 1.0f : 0.0f, reach, customW);
+				result.Surface = vec4(restLevel, waves ? waveScale : 0.0f, reach, customW);
 				result.Caustics = vec4(std::max(material->GetParameter<f32>("CausticStrength", 1.0f), 0.0f),
 					std::max(material->GetParameter<f32>("RippleStrength", 1.0f), 0.0f), 0.0f, 0.0f);
 				if (!std::isfinite(result.Caustics.x) || !std::isfinite(result.Caustics.y))
@@ -243,7 +245,7 @@ namespace Engine
 				const auto* material = renderer.materialHandle.Get();
 				const auto* vertexShader = material ? material->GetVertexShaderHandle().Get() : nullptr;
 				const bool waves = vertexShader && vertexShader->GetKey().find(L"waterSurfaceFlatVS") == wstring::npos;
-				if (tryWaterSurface(material, renderer.meshHandle.Get(), transform.worldMatrix, waves, transform.worldMatrix[3].y, renderer.customData.w))
+				if (tryWaterSurface(material, renderer.meshHandle.Get(), transform.worldMatrix, waves, transform.worldMatrix[3].y, renderer.customData.w, 1.0f))
 					return result;
 			}
 
@@ -268,7 +270,13 @@ namespace Engine
 						continue;
 					restLevel = slopedWater->WaterHeight;
 				}
-				if (tryWaterSurface(body.WaterMaterial.Get(), body.CachedMesh.get(), transform.worldMatrix, waves, restLevel, 0.0f))
+				// 닫힌 볼륨(R6b)이면 옆면 바닥보다 아래는 물 밖이다. shortcut: 가장 깊은 옆면 바닥 기준이다, 바닥이 고르지 않은 수체에서 틀리면 지점별로 판정한다.
+				BoundingBox skirtBounds;
+				if (body.CachedSkirtMesh && BoundingBox(body.CachedSkirtMesh->GetMin(), body.CachedSkirtMesh->GetMax()).TryTransformToAABB(transform.worldMatrix, skirtBounds) &&
+					cameraPosition.y < skirtBounds.min.y)
+					continue;
+				const f32 waveScale = waves ? WaterQuery::BodyWaveScale(registry, body, spectrum, restLevel, cameraPosition.x, cameraPosition.z) : 1.0f;
+				if (tryWaterSurface(body.WaterMaterial.Get(), body.CachedMesh.get(), transform.worldMatrix, waves, restLevel, 0.0f, waveScale))
 					return result;
 			}
 		}

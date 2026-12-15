@@ -65,8 +65,23 @@ namespace Engine
             vec3 Velocity{ 0.f }; // 수면 점의 속도(m/s)
         };
 
+        // 정지 수심 depth(m)에서의 파도 진폭 배율(R6c-3). 쇄파 한계 H ≤ 0.78·d(H = 마루~골 ≈ 2 × 진폭 합)를 넘지 않게 줄인다.
+        // 셰이더 OceanDepthWaveScale과 같은 식이다. 진폭 합이 0이면 1.
+        inline f32 DepthWaveScale(const OceanSpectrum& spectrum, f32 depth)
+        {
+            f32 amplitudeSum = 0.f;
+            for (uint32 i = 0; i < spectrum.Count && i < kMaxOceanWaves; ++i)
+                amplitudeSum += spectrum.Waves[i].Amplitude;
+            if (!(amplitudeSum > 0.f))
+                return 1.f;
+            const f32 scale = 0.39f * (depth > 0.f ? depth : 0.f) / amplitudeSum;
+            return scale < 1.f ? scale : 1.f;
+        }
+
         // 원래 격자 위치 origin(XZ)에서 파도가 밀어낸 변위와 속도. 셰이더의 EvaluateOcean과 같은 식이다.
-        inline void EvaluateDisplacement(const OceanSpectrum& spectrum, f32 originX, f32 originZ, f32 time, vec3& offset, vec3& normal, vec3& velocity)
+        // amplitudeScale: 모든 파도의 진폭 배율(R6c-3). 뾰족함 비 q는 원래 진폭으로 정해 변위·기울기·속도가 배율에 비례한다.
+        inline void EvaluateDisplacement(const OceanSpectrum& spectrum, f32 originX, f32 originZ, f32 time, vec3& offset, vec3& normal, vec3& velocity,
+            f32 amplitudeScale = 1.f)
         {
             offset = vec3(0.f);
             velocity = vec3(0.f);
@@ -81,13 +96,14 @@ namespace Engine
                 const f32 c = std::sqrt(9.81f / k);
                 const f32 f = k * (dx * originX + dz * originZ - c * time) + wave.Phase;
                 const f32 q = wave.Steepness / (k * wave.Amplitude * 4.f + 0.001f);
+                const f32 a = wave.Amplitude * amplitudeScale;
                 const f32 cosF = std::cos(f);
                 const f32 sinF = std::sin(f);
-                const f32 wa = k * wave.Amplitude;
+                const f32 wa = k * a;
 
-                offset.x += q * wave.Amplitude * dx * cosF;
-                offset.y += wave.Amplitude * sinF;
-                offset.z += q * wave.Amplitude * dz * cosF;
+                offset.x += q * a * dx * cosF;
+                offset.y += a * sinF;
+                offset.z += q * a * dz * cosF;
 
                 normal.x -= dx * wa * cosF;
                 normal.z -= dz * wa * cosF;
@@ -95,9 +111,9 @@ namespace Engine
 
                 // df/dt = -k c 이므로 d(offset)/dt는 위상 미분에 -k c를 곱한 값이다.
                 const f32 phaseRate = -k * c;
-                velocity.x += q * wave.Amplitude * dx * -sinF * phaseRate;
-                velocity.y += wave.Amplitude * cosF * phaseRate;
-                velocity.z += q * wave.Amplitude * dz * -sinF * phaseRate;
+                velocity.x += q * a * dx * -sinF * phaseRate;
+                velocity.y += a * cosF * phaseRate;
+                velocity.z += q * a * dz * -sinF * phaseRate;
             }
             const f32 length = std::sqrt(normal.x * normal.x + normal.y * normal.y + normal.z * normal.z);
             if (length > 1.0e-6f)
@@ -106,8 +122,9 @@ namespace Engine
 
         // 월드 위치 (x, z) 바로 위의 수면. 정점이 수평으로도 밀리므로 origin + offset(origin) = (x, z)가 되는 origin을
         // 고정점 반복으로 찾는다. 수평 변위 기울기 합(Choppiness)이 1보다 작아 몇 번 안에 수렴한다.
-        // waterLevel은 수면 평면의 월드 Y이고 waves가 거짓이면 평평한 수면을 돌려준다.
-        inline Sample SampleOcean(const OceanSpectrum& spectrum, f32 x, f32 z, f32 time, f32 waterLevel, bool waves = true)
+        // waterLevel은 수면 평면의 월드 Y이고 waves가 거짓이면 평평한 수면을 돌려준다. amplitudeScale은 DepthWaveScale 배율이다.
+        // shortcut: 배율은 질의 지점 수심 하나로 고정한다(GPU는 정지 격자 정점의 수심을 보간), 해안에서 부력 오차가 보이면 origin마다 수심을 구한다.
+        inline Sample SampleOcean(const OceanSpectrum& spectrum, f32 x, f32 z, f32 time, f32 waterLevel, bool waves = true, f32 amplitudeScale = 1.f)
         {
             Sample sample;
             sample.Height = waterLevel;
@@ -122,11 +139,11 @@ namespace Engine
             constexpr int kIterations = 4; // shortcut: 고정 4회. 야코비안이 0 근처인 마루 끝에서는 오차가 남는다.
             for (int i = 0; i < kIterations; ++i)
             {
-                EvaluateDisplacement(spectrum, originX, originZ, time, offset, normal, velocity);
+                EvaluateDisplacement(spectrum, originX, originZ, time, offset, normal, velocity, amplitudeScale);
                 originX = x - offset.x;
                 originZ = z - offset.z;
             }
-            EvaluateDisplacement(spectrum, originX, originZ, time, offset, normal, velocity);
+            EvaluateDisplacement(spectrum, originX, originZ, time, offset, normal, velocity, amplitudeScale);
             sample.Height = waterLevel + offset.y;
             sample.Normal = normal;
             sample.Velocity = velocity;

@@ -1984,6 +1984,7 @@
 ,PROP_WATER_SOURCE_OFFSET,Water Source Offset,물 유입 오프셋
 ,PROP_WATER_SOURCE_RATE,Water Source Rate,물 유입량
 ,PROP_WATER_SUBDIVISIONS,Subdivisions,분할 수
+,PROP_WATER_VOLUME_DEPTH,Volume Depth,볼륨 깊이
 ,PROP_WEATHER_CONDITION,Weather Condition,날씨 상태
 ,PROP_WEATHER_SIZE,Weather Map Size,웨더 맵 군집 크기
 ,PROP_WEATHER_TRANSITION_SECONDS,Weather Transition (s),날씨 전환 시간 (초)

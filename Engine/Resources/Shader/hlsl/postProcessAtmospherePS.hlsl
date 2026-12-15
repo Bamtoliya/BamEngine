@@ -30,7 +30,7 @@ struct AtmosphereParams
     float4 WaterScatterColor;
     float4 WaterAbsorption;  // rgb: 흡수(1/m), w: 후방 산란(1/m)
     float4 WaterScatterTint; // rgb: 머티리얼 ScatterTint, w: 1이면 물 표면 광학(아래 ResolveWaterOptics)
-    float4 WaterSurface;     // x: 정지 수면 Y, y: 파도 1/0, z: 파도 진폭 합(m), w: 음수면 고정 파도 시각 −w
+    float4 WaterSurface;     // x: 정지 수면 Y, y: 파도 진폭 배율(0이면 파도 없음, R6c-3 수심 감쇠), z: 배율을 곱한 파도 진폭 합(m), w: 음수면 고정 파도 시각 −w
     float4 WaterCausticParams; // x: 커스틱 세기(0이면 잔물결 맵이 묶이지 않음), y: 잔물결 세기
 };
 
@@ -252,13 +252,14 @@ float WaterExitDistance(float origin, float direction, float minimum, float maxi
 }
 
 // 부력(WaterSurface::SampleOcean)과 같은 고정점 4회로, 변위 뒤 XZ가 xz인 수면의 정지 수면 대비 높이를 찾는다.
-float WaterWaveHeightAt(float2 xz, float time)
+// scale: 진폭 배율(R6c-3). shortcut: 카메라 지점 수심의 배율 하나를 화면 전체에 쓴다, 물속 수면선이 해안에서 어긋나면 픽셀마다 수심을 구한다.
+float WaterWaveHeightAt(float2 xz, float time, float scale)
 {
     float2 origin = xz;
     [loop]
     for (uint i = 0u; i < 4u; ++i)
-        origin = xz - EvaluateOcean(origin, time).Offset.xz;
-    return EvaluateOcean(origin, time).Offset.y;
+        origin = xz - EvaluateOcean(origin, time, 0.0f.xx, 0.0f.xx, scale).Offset.xz;
+    return EvaluateOcean(origin, time, 0.0f.xx, 0.0f.xx, scale).Offset.y;
 }
 
 // 물속 햇빛 단일 산란(빛줄기, 계획 3.13절 R4c). 굴절된 햇빛이 시선 위 점까지 수심만큼 감쇠하고, 태양 그림자 맵으로 가려지며,
@@ -350,7 +351,7 @@ float3 ResolveWaterOptics(float3 sceneColor, float2 uv, bool hasSurface, float3 
     float submerged = 1.0f;
     [branch] if (lens.y > water.x - water.z)
     {
-        const float height = water.x + (water.y > 0.5f ? WaterWaveHeightAt(lens.xz, time) : 0.0f);
+        const float height = water.x + (water.y > 0.0f ? WaterWaveHeightAt(lens.xz, time, water.y) : 0.0f);
         submerged = saturate((height - lens.y) / pixelHeight + 0.5f);
     }
     [branch] if (submerged <= 0.0f)

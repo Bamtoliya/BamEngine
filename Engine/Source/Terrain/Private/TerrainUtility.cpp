@@ -321,7 +321,7 @@ Mesh* TerrainUtility::CreateGridMesh(float width, float length, uint32 resolutio
 	return CreateGridMesh(width, length, resolution, resolution, false);
 }
 
-Mesh* TerrainUtility::CreateGridMesh(float width, float length, uint32 segmentsX, uint32 segmentsZ, bool reverseWinding)
+Mesh* TerrainUtility::CreateGridMesh(float width, float length, uint32 segmentsX, uint32 segmentsZ, bool reverseWinding, const std::vector<f32>* vertexColorAlpha)
 {
 	TerrainGridMeshLayout layout;
 	if (!std::isfinite(width) || width <= 0.0f || !std::isfinite(length) || length <= 0.0f ||
@@ -404,6 +404,10 @@ Mesh* TerrainUtility::CreateGridMesh(float width, float length, uint32 segmentsX
 		// ── 디스크 캐시에 원자적 저장 ──
 		SaveTerrainGridToCache(cachePath, positions, materials, indices, layout);
 	}
+
+	// 정점 색 A에 호출자 값(물 수체의 정지 수심, R6c-3)을 넣는다. 캐시에는 저장하지 않아 다른 호출자는 1을 받는다.
+	if (vertexColorAlpha && vertexColorAlpha->size() == layout.VertexCount)
+		for (uint32 i = 0; i < layout.VertexCount; ++i) materials[i].color.a = (*vertexColorAlpha)[i];
 
 	MeshCreateDesc desc{};
 	desc.Streams[static_cast<uint32>(EMeshStream::Position)] =
@@ -684,7 +688,8 @@ Mesh* TerrainUtility::CreateWaterMesh(const TerrainComponent& terrain, uint32 mi
 	return Mesh::Create(&desc);
 }
 
-Mesh* TerrainUtility::CreateRiverSplineMesh(const SplineComponent& spline, const mat4& splineWorldMatrix, f32 width, f32 flowSpeed, uint32 subdivisions)
+Mesh* TerrainUtility::CreateRiverSplineMesh(const SplineComponent& spline, const mat4& splineWorldMatrix, f32 width, f32 flowSpeed, uint32 subdivisions,
+	std::vector<std::vector<vec3>>* outOutlines)
 {
 	if (!spline.IsValid() || width <= 0.01f || subdivisions < 2u) return nullptr;
 
@@ -755,6 +760,96 @@ Mesh* TerrainUtility::CreateRiverSplineMesh(const SplineComponent& spline, const
 			indices.push_back(i1); indices.push_back(i3); indices.push_back(i2);
 		}
 	}
+
+	MeshCreateDesc desc{};
+	desc.Streams[static_cast<uint32>(EMeshStream::Position)] = { positions.data(), static_cast<uint32>(positions.size()), sizeof(VertexPosition) };
+	desc.Streams[static_cast<uint32>(EMeshStream::Material)] = { materials.data(), static_cast<uint32>(materials.size()), sizeof(VertexMaterial) };
+	desc.IndexData = indices.data();
+	desc.IndexCount = static_cast<uint32>(indices.size());
+	desc.IndexStride = sizeof(uint32);
+	desc.BoundingBoxMin = minBounds;
+	desc.BoundingBoxMax = maxBounds;
+	desc.Flags = EMeshFlag::KeepRawData | EMeshFlag::HasPosition | EMeshFlag::HasNormal | EMeshFlag::HasTexCoord | EMeshFlag::HasTangent;
+
+	if (outOutlines)
+	{
+		// 링마다 [왼쪽, 오른쪽] 순서다. 왼쪽 둑은 앞으로, 오른쪽 둑은 뒤로 돌아야 바깥 법선이 강 밖을 향한다.
+		// 열린 강은 시작 끝(오른쪽→왼쪽)과 끝 끝을 이어 한 고리, 닫힌 강은 두 둑이 각각 고리다.
+		outOutlines->clear();
+		std::vector<vec3> left;
+		std::vector<vec3> right;
+		for (uint32 i = 0; i < ringCount; ++i)
+		{
+			left.push_back(positions[static_cast<std::size_t>(i) * 2u].position);
+			right.push_back(positions[static_cast<std::size_t>(i) * 2u + 1u].position);
+		}
+		std::reverse(right.begin(), right.end());
+		if (spline.Closed)
+		{
+			outOutlines->push_back(std::move(left));
+			outOutlines->push_back(std::move(right));
+		}
+		else
+		{
+			std::vector<vec3> loop = std::move(left);
+			loop.insert(loop.end(), right.begin(), right.end());
+			outOutlines->push_back(std::move(loop));
+		}
+	}
+	return Mesh::Create(&desc);
+}
+
+Mesh* TerrainUtility::CreateWaterSkirtMesh(const std::vector<std::vector<vec4>>& outlines, const std::vector<std::vector<f32>>* waterDepths)
+{
+	std::vector<VertexPosition> positions;
+	std::vector<VertexMaterial> materials;
+	std::vector<uint32> indices;
+	vec3 minBounds(FLT_MAX);
+	vec3 maxBounds(-FLT_MAX);
+
+	for (std::size_t loopIndex = 0; loopIndex < outlines.size(); ++loopIndex)
+	{
+		const auto& loop = outlines[loopIndex];
+		const std::size_t count = loop.size();
+		const std::vector<f32>* loopDepths = waterDepths && loopIndex < waterDepths->size() && (*waterDepths)[loopIndex].size() == count
+			? &(*waterDepths)[loopIndex] : nullptr;
+		for (std::size_t i = 0; count >= 2u && i < count; ++i)
+		{
+			const vec4 a = loop[i];
+			const vec4 b = loop[(i + 1u) % count];
+			const f32 waterDepthA = loopDepths ? (*loopDepths)[i] : 1.0f;
+			const f32 waterDepthB = loopDepths ? (*loopDepths)[(i + 1u) % count] : 1.0f;
+			vec3 dir = vec3(b) - vec3(a);
+			dir.y = 0.0f;
+			if (glm::length(dir) < 1e-5f) continue;
+			dir = glm::normalize(dir);
+			const vec3 outward(dir.z, 0.0f, -dir.x);
+
+			// 사각형 [a 위, b 위, b 아래, a 아래]. (0,1,3)·(1,2,3) 순서면 바깥에서 볼 때 앞면이다(격자와 같은 감김).
+			const vec3 corners[4] = { vec3(a), vec3(b), vec3(b.x, (std::min)(b.w, b.y), b.z), vec3(a.x, (std::min)(a.w, a.y), a.z) };
+			const f32 depths[4] = { 0.0f, 0.0f, b.y - corners[2].y, a.y - corners[3].y };
+			const uint32 base = static_cast<uint32>(positions.size());
+			for (uint32 k = 0; k < 4u; ++k)
+			{
+				VertexPosition position{};
+				position.position = corners[k];
+				positions.push_back(position);
+				VertexMaterial material{};
+				material.texCoord = vec2(0.0f, depths[k]);
+				material.texCoord1 = material.texCoord;
+				material.normal = outward;
+				material.tangent = dir;
+				material.binormal = vec3(0.0f, 1.0f, 0.0f);
+				material.color = vec4(1.0f, 1.0f, 1.0f, (k == 1u || k == 2u) ? waterDepthB : waterDepthA);
+				materials.push_back(material);
+				minBounds = glm::min(minBounds, corners[k]);
+				maxBounds = glm::max(maxBounds, corners[k]);
+			}
+			for (const uint32 index : { 0u, 1u, 3u, 1u, 2u, 3u })
+				indices.push_back(base + index);
+		}
+	}
+	if (indices.empty()) return nullptr;
 
 	MeshCreateDesc desc{};
 	desc.Streams[static_cast<uint32>(EMeshStream::Position)] = { positions.data(), static_cast<uint32>(positions.size()), sizeof(VertexPosition) };

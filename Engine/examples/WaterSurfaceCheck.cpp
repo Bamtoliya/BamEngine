@@ -118,6 +118,25 @@ int main()
 		ok &= Expect(glm::length(numeric - velocity) < 0.05f, "water particle velocity matches the numeric derivative of displacement");
 	}
 
+	// 4b. 수심 감쇠(R6c-3): 깊은 물은 배율 1, 물가(수심 0)는 0, 쇄파 한계(2 × 진폭 합 ≤ 0.78 × 수심)를 넘지 않는다.
+	//     배율 s를 주면 같은 원점의 변위·속도가 정확히 s배다(뾰족함 비는 원래 진폭 기준).
+	{
+		f32 amplitudeSum = 0.f;
+		for (uint32 i = 0; i < spectrum.Count; ++i) amplitudeSum += spectrum.Waves[i].Amplitude;
+		const f32 shallow = amplitudeSum; // 진폭 합과 같은 수심
+		const f32 scale = WaterSurface::DepthWaveScale(spectrum, shallow);
+		ok &= Expect(WaterSurface::DepthWaveScale(spectrum, 1.0e4f) == 1.f && WaterSurface::DepthWaveScale(spectrum, 0.f) == 0.f &&
+			WaterSurface::DepthWaveScale(spectrum, -3.f) == 0.f && std::abs(2.f * amplitudeSum * scale - 0.78f * shallow) < 1.0e-3f,
+			"depth scale is 1 in deep water, 0 at the shore and keeps wave height at the breaking limit");
+		vec3 full(0.f), scaled(0.f), normal(0.f), fullVelocity(0.f), scaledVelocity(0.f);
+		WaterSurface::EvaluateDisplacement(spectrum, 20.f, -35.f, 4.f, full, normal, fullVelocity);
+		WaterSurface::EvaluateDisplacement(spectrum, 20.f, -35.f, 4.f, scaled, normal, scaledVelocity, 0.25f);
+		ok &= Expect(glm::length(scaled - 0.25f * full) < 1.0e-4f && glm::length(scaledVelocity - 0.25f * fullVelocity) < 1.0e-4f,
+			"amplitude scale scales displacement and velocity linearly");
+		const auto calm = WaterSurface::SampleOcean(spectrum, 20.f, -35.f, 4.f, 1.5f, true, 0.f);
+		ok &= Expect(calm.Height == 1.5f, "zero amplitude scale returns the rest water level");
+	}
+
 	// 5. 평평한 물에서 상자가 평형(중심 높이 0)에 가라앉고 멈춘다.
 	{
 		f32 maxVelocity = 0.f;

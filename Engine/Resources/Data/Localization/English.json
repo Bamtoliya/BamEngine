@@ -1985,6 +1985,7 @@
         "PROP_WATER_SOURCE_OFFSET": "Water Source Offset",
         "PROP_WATER_SOURCE_RATE": "Water Source Rate",
         "PROP_WATER_SUBDIVISIONS": "Subdivisions",
+        "PROP_WATER_VOLUME_DEPTH": "Volume Depth",
         "PROP_WEATHER_CONDITION": "Weather Condition",
         "PROP_WEATHER_SIZE": "Weather Map Size",
         "PROP_WEATHER_TRANSITION_SECONDS": "Weather Transition (s)",

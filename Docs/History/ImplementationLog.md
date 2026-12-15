@@ -2,6 +2,14 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-16] 물 재작성 R6b·R6c-3: 닫힌 볼륨 옆면, 파도 수심 감쇠
+
+- **R6b 닫힌 볼륨**: `WaterBodyComponent::VolumeDepth`(로캘 키 `PROP_WATER_VOLUME_DEPTH`, 0이면 옆면 없음). 강 스플라인 메시와 격자 수체가 가장자리 고리를 내고 `TerrainUtility::CreateWaterSkirtMesh`가 옆면을 만든다. 바닥은 수면 − `VolumeDepth`와 그 아래 지형 − 0.1 m 중 낮은 쪽이고 지형이 바뀌면 다시 만든다. 옆면은 별도 드로우(subId `0x9001`, `CustomData.y` 1 옆면·2 닫힌 볼륨 수면), VS는 윗줄만 파도로 움직이고 PS는 `ShadeWaterSkirt`·`WaterSurfaceVisibleFace`. 카메라가 옆면 바닥보다 낮으면 물 밖이다(`SceneEnvironment`). `BuiltInMeshWindingCheck`에 옆면 대상, BL_Water 생성기에 `volume_depth`.
+- **R6c-2 보류(사용자 결정)**: 수심 감쇠는 지형 높이 샘플링으로 충분해 WaterField는 해안 거리 소비처가 생길 때 만든다.
+- **R6c-3 수심 감쇠**: 진폭 배율 s = min(1, 0.39 × 수심 / 진폭 합)(쇄파 한계 H ≤ 0.78·d). 새 물 경로 파도 바다는 격자·옆면 정점 색 A에 정지 수심을 굽고 `CustomData.x = 1`로 표시한다. VS가 `OceanDepthWaveScale`로 진폭을 줄이고 PS·대기 패스(`WaterSurface.y`)가 같은 배율을 쓴다. CPU는 `WaterSurface::DepthWaveScale`·`SampleOcean(…, amplitudeScale)`과 `WaterQuery::BodyWaveScale`로 부력·수중 판정이 같은 수면을 본다.
+- **검증**: 사용자 확인 — R6b W1·W3 캡처 의도대로(셰이더 컴파일, `BuiltInMeshWindingCheck` 통과), 해안 쪽 파고 감쇠, 질량을 맞춘 부력 물체가 감쇠된 수면을 따라 뜸. `WaterSurfaceCheck` 4b 추가.
+- **미검증·한계**: R6c-3 뒤 `WaterSurfaceCheck`·`BuiltInMeshWindingCheck` 재실행, SPIR-V. 수체 밖·수면 아래 시점에서 옆면 너머 커스틱 없음(보류), GPU는 격자 정점 수심 보간(최대 128칸). 공개 구조체 변경으로 모듈 DLL 재빌드 필요.
+
 ### [2026-12-16] 물 재작성 R6c-1·R6c-1b: 지형 물 머티리얼 슬롯, 수면 브러시 분지 채우기
 
 - **R6c-1 지형 물 머티리얼**: `TerrainComponent::WaterMaterial`(로캘 키 `PROP_WATER_MATERIAL` 재사용, 비우면 기본 지형 물 머티리얼). 새 물 경로 머티리얼(`Absorption`)이면 칠한 물은 `CustomData.z = 1`(평면)로 그린다. `LandscapeComponent::WaterMaterial`은 `SyncLandscapeTiles`가 타일로 복사하고 랜드스케이프 변환의 같은 설정 판정·복사에도 넣었다. 공개 구조체 크기가 바뀌어 모듈 DLL 재빌드가 필요하다.

@@ -329,7 +329,8 @@ class ENGINE_API TerrainUtility
 public:
 	// 지정한 가로/세로 크기와 분할 해상도로 XZ 평면 그리드 Mesh를 생성하여 반환합니다.
 	static Mesh* CreateGridMesh(float width, float length, uint32 resolution);
-	static Mesh* CreateGridMesh(float width, float length, uint32 segmentsX, uint32 segmentsZ, bool reverseWinding);
+	// vertexColorAlpha가 있으면(정점 수와 같은 크기, 행 우선) 정점 색 A에 넣는다(물 수체의 정지 수심, R6c-3).
+	static Mesh* CreateGridMesh(float width, float length, uint32 segmentsX, uint32 segmentsZ, bool reverseWinding, const std::vector<f32>* vertexColorAlpha = nullptr);
 	// 전체 그리드 [0..resolution] 중 [minVertexX..maxVertexX] x [minVertexZ..maxVertexZ] 서브영역을 lodStep 간격으로 샘플링한 청크 Mesh를 생성한다.
 	// skirtDepth > 0이면 인접 LOD 경계 크랙(T-junction)을 막기 위해 4변 아래로 스커트 띠를 추가한다.
 	static Mesh* CreateChunkGridMesh(float width, float length, uint32 resolution, uint32 minVertexX, uint32 maxVertexX, uint32 minVertexZ, uint32 maxVertexZ, uint32 lodStep, float skirtDepth = 0.0f);
@@ -338,7 +339,14 @@ public:
 	// 청크 또는 전체 타일 범위에서 수면이 지형보다 높은 셀만 모아 수면 Mesh를 생성한다(W2). 수면이 없으면 nullptr.
 	static Mesh* CreateWaterMesh(const TerrainComponent& terrain, uint32 minVertexX, uint32 maxVertexX, uint32 minVertexZ, uint32 maxVertexZ);
 	// 스플라인 경로를 따라 강(River) 수면 리본 메시(VertexMaterial::color에 Flow Vector 인코딩)를 생성한다(W3).
-	static Mesh* CreateRiverSplineMesh(const SplineComponent& spline, const mat4& splineWorldMatrix, f32 width, f32 flowSpeed, uint32 subdivisions = 48);
+	// outOutlines가 있으면 닫힌 볼륨 옆면(R6b)용 가장자리 고리(CreateWaterSkirtMesh 약속의 방향)를 채운다.
+	static Mesh* CreateRiverSplineMesh(const SplineComponent& spline, const mat4& splineWorldMatrix, f32 width, f32 flowSpeed, uint32 subdivisions = 48,
+		std::vector<std::vector<vec3>>* outOutlines = nullptr);
+	// 수면 가장자리 고리마다 아래로 내려가는 옆면 메시(닫힌 볼륨, R6b). 각 고리는 닫혀 있고, 위에서 볼 때 바깥 법선이 (dz, 0, -dx)가 되는 방향이다
+	// (격자라면 -Z 변을 +X로 먼저 지나는 방향). xyz는 수면 가장자리 로컬 위치, w는 그 아래 옆면 바닥의 로컬 Y.
+	// 옆면 정점의 texCoord.y는 수면에서 내려온 깊이(윗줄 0)이고, 물 VS가 윗줄만 파도로 움직인다.
+	// waterDepths가 있으면(고리·점마다) 그 위치의 정지 수심을 정점 색 A에 넣는다(윗줄 파도 감쇠를 수면 가장자리와 맞춤, R6c-3).
+	static Mesh* CreateWaterSkirtMesh(const std::vector<std::vector<vec4>>& outlines, const std::vector<std::vector<f32>>* waterDepths = nullptr);
 	// 인접한 두 지형 타일(a에서 b로 향하는 방향 dirX/dirZ ∈ {-1,0,1})의 공유 경계 높이·스플랫 심을 평균 동기화한다(L4-1).
 	static bool SyncTileEdgeSeam(TerrainComponent& a, TerrainComponent& b, int32 dirX, int32 dirZ);
 	// 씬 내에서 편집된 타일 엔티티와 인접한 4방향 타일(TileX±1, TileZ±1)의 경계 심을 자동 동기화한다(L4-1).

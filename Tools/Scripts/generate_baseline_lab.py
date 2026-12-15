@@ -405,19 +405,20 @@ def build_water():
     flat_water, wave_water = "Engine://Material/WaterSurfaceMaterial.bammat.json", new_ocean
     s.refs.update({flat_water, wave_water})
 
-    def water_body(name, position, body_type, water_material, extent=(40, 40), subdivisions=48, extra=()):
+    def water_body(name, position, body_type, water_material, extent=(40, 40), subdivisions=48, extra=(), volume_depth=0):
         data = {"BodyType": body_type, "Extent": list(extent), "FlowSpeed": 1.5, "InitialWaterDepth": 0.4, "IsEnabled": True,
-                "RiverWidth": 12, "Subdivisions": subdivisions, "UseOceanWaves": body_type == 2, "WaterMaterial": handle(water_material),
-                "WaterSourceOffset": [0, 0], "WaterSourceRate": 0}
+                "RiverWidth": 12, "Subdivisions": subdivisions, "UseOceanWaves": body_type == 2, "VolumeDepth": volume_depth,
+                "WaterMaterial": handle(water_material), "WaterSourceOffset": [0, 0], "WaterSourceRate": 0}
         s.add(name, [{"Type": "Engine::WaterBodyComponent", "Data": data}, *extra, xform(position)], content)
 
     river_points = [(0, 0, -45), (7, 0, -20), (-6, 0, 5), (5, 0, 30), (0, 0, 50)]
     spline = {"Type": "Engine::SplineComponent",
               "Data": {"Closed": False, "Points": [{"Position": list(p), "RollDegrees": 0} for p in river_points]}}
-    water_body("River body", (6 * spacing, 0, 0), 0, flat_water, subdivisions=72, extra=(spline,))
+    # 닫힌 볼륨(R6b): 옆면이 바닥(강 -1.5 m, 호수 -2 m)보다 조금 깊게 내려가 바닥 아래로 묻힌다. 바다 수체는 0(옆면 없음, 기본값 확인).
+    water_body("River body", (6 * spacing, 0, 0), 0, flat_water, subdivisions=72, extra=(spline,), volume_depth=2.0)
     s.prop("River bed", (6 * spacing, -1.5, 0), (40, 1, 110), "PlaneMesh", checker, content)
     water_body("Ocean body (flat VS material)", (7 * spacing, 0, 0), 2, flat_water, extent=(80, 80), subdivisions=128)
-    water_body("Lake body (wave VS material)", (7 * spacing + 70, 0, 0), 1, wave_water, extent=(30, 30))
+    water_body("Lake body (wave VS material)", (7 * spacing + 70, 0, 0), 1, wave_water, extent=(30, 30), volume_depth=2.5)
     # 바닥을 수면보다 넓게 깐다. 같은 크기면 가장자리 수면 너머 시선이 바닥을 지나쳐 깊은 지면(-9 m)을 보며 어두운 띠가 된다.
     s.prop("Lake floor", (7 * spacing + 70, -2.0, 0), (60, 1, 60), "PlaneMesh", checker, content)
 

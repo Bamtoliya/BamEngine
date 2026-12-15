@@ -70,10 +70,15 @@ int main()
 	auto& rm = ResourceManager::Get();
 	RegisterBuiltInPrimitiveMeshes(rm);
 	rm.AddResource<Mesh>(L"WindingCheck.TerrainGrid", TerrainUtility::CreateGridMesh(4.0f, 4.0f, 4));
+	// 물 닫힌 볼륨 옆면(R6b): 격자 가장자리 방향의 고리, 바닥 높이가 고르지 않아도 앞면이 바깥 법선 쪽이어야 한다.
+	const std::vector<std::vector<vec4>> skirtOutline = { { vec4(-2.0f, 0.0f, -2.0f, -1.0f), vec4(2.0f, 0.0f, -2.0f, -3.0f),
+		vec4(2.0f, 0.0f, 2.0f, -1.0f), vec4(-2.0f, 0.0f, 2.0f, -2.0f) } };
+	rm.AddResource<Mesh>(L"WindingCheck.WaterSkirt", TerrainUtility::CreateWaterSkirtMesh(skirtOutline));
 
 	struct Target { const wchar_t* Key; const char* Name; };
 	const Target targets[] = { { L"QuadMesh", "Quad" }, { L"CubeMesh", "Cube" }, { L"SphereMesh", "Sphere" }, { L"PlaneMesh", "Plane" },
-		{ L"CylinderMesh", "Cylinder" }, { L"CapsuleMesh", "Capsule" }, { L"WindingCheck.TerrainGrid", "TerrainGrid" } };
+		{ L"CylinderMesh", "Cylinder" }, { L"CapsuleMesh", "Capsule" }, { L"WindingCheck.TerrainGrid", "TerrainGrid" },
+		{ L"WindingCheck.WaterSkirt", "WaterSkirt" } };
 
 	int failures = 0;
 	for (const auto& target : targets)

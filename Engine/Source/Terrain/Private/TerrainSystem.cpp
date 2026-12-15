@@ -1932,6 +1932,37 @@ void TerrainSystem::OnSubmit(entt::registry& registry, const vector<Scene*>& act
 			uint32 bits = 0;
 			const auto hashFloat = [&](f32 f) { std::memcpy(&bits, &f, sizeof(bits)); hashCombine(bits); };
 
+			MaterialInterface* waterMat = body.WaterMaterial.Get() ? body.WaterMaterial.Get() : GetDefaultTerrainWaterMaterial();
+			if (!waterMat) continue;
+			const bool newWaterPath = waterMat->HasParameter("Absorption");
+			// 새 물 경로(waterSurface 계열) 머티리얼이면 파도 여부를 VS 종류가 아니라 BodyType으로 정한다(CustomData.z: 1 평면, 2 파도).
+			// 부력·WaterQuery와 같은 기준이라 화면 수면과 떠 있는 물체가 어긋나지 않는다.
+			const bool surfaceWaves = body.BodyType == EWaterBodyType::Ocean && body.UseOceanWaves;
+			// 지형 높이가 바뀌었는지 보는 서명(옆면 바닥·정점 수심이 지형을 따른다).
+			const auto terrainSignature = [&]() -> uint64
+				{
+					uint64 terrainSig = 14695981039346656037ULL;
+					const auto mix = [&terrainSig](uint64 v) { terrainSig ^= v; terrainSig *= 1099511628211ULL; };
+					const auto mixFloat = [&](f32 f) { uint32 b = 0; std::memcpy(&b, &f, sizeof(b)); mix(b); };
+					auto terrainView = scene->GetRegistry().view<TerrainComponent, WorldTransformComponent>();
+					for (auto [terrainEntity, terrain, terrainTransform] : terrainView.each())
+					{
+						mix(static_cast<uint64>(entt::to_integral(terrainEntity)));
+						mix(terrain.ColorBakeDataVersion);
+						mix(static_cast<uint64>(terrain.TileStreamState));
+						mix(terrain.HeightData.size());
+						mixFloat(terrainTransform.worldMatrix[3].x); mixFloat(terrainTransform.worldMatrix[3].y); mixFloat(terrainTransform.worldMatrix[3].z);
+					}
+					return terrainSig;
+				};
+			// 월드 점 바로 아래 지형까지의 정지 수심(m). 지형이 없으면 noGroundDepth(깊은 물, 파도 그대로).
+			constexpr f32 noGroundDepth = 1.0e4f;
+			const auto restDepthAt = [&](const vec3& world) -> f32
+				{
+					TerrainSurfaceSample ground{};
+					return TerrainUtility::SampleSceneHeightWorld(scene->GetRegistry(), world.x, world.z, ground) ? world.y - ground.WorldY : noGroundDepth;
+				};
+
 			if (body.BodyType == EWaterBodyType::ShallowWater)
 			{
 				if (!body.FluidSolver)
@@ -1955,7 +1986,7 @@ void TerrainSystem::OnSubmit(entt::registry& registry, const vector<Scene*>& act
 				}
 				if (!body.CachedMesh || body.CachedSignature != sig)
 				{
-					body.CachedMesh = WrapOwnedMesh(TerrainUtility::CreateRiverSplineMesh(*spline, worldTransform.worldMatrix, body.RiverWidth, body.FlowSpeed, body.Subdivisions));
+					body.CachedMesh = WrapOwnedMesh(TerrainUtility::CreateRiverSplineMesh(*spline, worldTransform.worldMatrix, body.RiverWidth, body.FlowSpeed, body.Subdivisions, &body.CachedSkirtOutlines));
 					body.CachedSignature = sig;
 				}
 			}
@@ -1963,17 +1994,89 @@ void TerrainSystem::OnSubmit(entt::registry& registry, const vector<Scene*>& act
 			{
 				hashFloat(body.Extent.x);
 				hashFloat(body.Extent.y);
+				// 새 물 경로의 파도 바다는 정점 색 A에 정지 수심을 굽는다(R6c-3 수심 감쇠). 변환·지형이 바뀌면 다시 만든다.
+				// shortcut: 수심은 격자 정점에서만 샘플링해 보간한다(최대 128칸), 넓은 바다의 해안선이 거칠게 감쇠되면 해안 쪽 격자를 촘촘히 한다.
+				const bool bakeDepth = newWaterPath && surfaceWaves;
+				hashCombine(bakeDepth ? 1u : 0u);
+				if (bakeDepth)
+				{
+					for (int col = 0; col < 4; ++col)
+						for (int row = 0; row < 4; ++row) hashFloat(worldTransform.worldMatrix[col][row]);
+					hashCombine(terrainSignature());
+				}
 				if (!body.CachedMesh || body.CachedSignature != sig)
 				{
 					const uint32 segs = std::clamp(body.Subdivisions, 2u, 128u);
-					body.CachedMesh = WrapOwnedMesh(TerrainUtility::CreateGridMesh((std::max)(1.0f, body.Extent.x), (std::max)(1.0f, body.Extent.y), segs, segs, false));
+					const f32 width = (std::max)(1.0f, body.Extent.x);
+					const f32 length = (std::max)(1.0f, body.Extent.y);
+					const f32 startX = -width * 0.5f;
+					const f32 startZ = -length * 0.5f;
+					const f32 dx = width / static_cast<f32>(segs);
+					const f32 dz = length / static_cast<f32>(segs);
+					std::vector<f32> depths;
+					if (bakeDepth)
+					{
+						depths.reserve(static_cast<std::size_t>(segs + 1u) * (segs + 1u));
+						for (uint32 z = 0; z <= segs; ++z)
+							for (uint32 x = 0; x <= segs; ++x)
+								depths.push_back(restDepthAt(vec3(worldTransform.worldMatrix * vec4(startX + static_cast<f32>(x) * dx, 0.0f, startZ + static_cast<f32>(z) * dz, 1.0f))));
+					}
+					body.CachedMesh = WrapOwnedMesh(TerrainUtility::CreateGridMesh(width, length, segs, segs, false, bakeDepth ? &depths : nullptr));
 					body.CachedSignature = sig;
+					// 격자 가장자리 정점과 같은 식으로 고리를 만든다(-Z 변을 +X로 먼저, CreateWaterSkirtMesh 약속).
+					auto& outlines = body.CachedSkirtOutlines;
+					outlines.assign(1u, {});
+					for (uint32 i = 0; i < segs; ++i) outlines[0].emplace_back(startX + static_cast<f32>(i) * dx, 0.0f, startZ);
+					for (uint32 i = 0; i < segs; ++i) outlines[0].emplace_back(startX + static_cast<f32>(segs) * dx, 0.0f, startZ + static_cast<f32>(i) * dz);
+					for (uint32 i = segs; i > 0; --i) outlines[0].emplace_back(startX + static_cast<f32>(i) * dx, 0.0f, startZ + static_cast<f32>(segs) * dz);
+					for (uint32 i = segs; i > 0; --i) outlines[0].emplace_back(startX, 0.0f, startZ + static_cast<f32>(i) * dz);
 				}
 			}
 
 			if (!body.CachedMesh) continue;
-			MaterialInterface* waterMat = body.WaterMaterial.Get() ? body.WaterMaterial.Get() : GetDefaultTerrainWaterMaterial();
-			if (!waterMat) continue;
+
+			// 닫힌 볼륨 옆면(R6b): 새 물 경로이고 VolumeDepth > 0일 때만. 바닥 = min(수면 − VolumeDepth, 그 아래 지형 − 0.1 m).
+			// 수면 메시(서명)·깊이·변환·지형(높이 갱신 버전·스트리밍 상태)이 바뀌면 다시 만든다. 지형을 깎는 동안에는 매 프레임 다시 만든다.
+			// shortcut: 지형이 겹치면 처음 찾은 지형 높이를 쓴다(SampleSceneHeightWorld), 겹친 지형·동굴이 생기면 수면 아래 가장 높은 지형을 고른다.
+			const bool wantsSkirt = newWaterPath && body.BodyType != EWaterBodyType::ShallowWater && body.VolumeDepth > 0.0f;
+			if (!wantsSkirt)
+			{
+				body.CachedSkirtMesh.reset();
+				body.CachedSkirtSignature = 0;
+			}
+			else
+			{
+				uint64 skirtSig = body.CachedSignature;
+				const auto skirtHash = [&skirtSig](uint64 v) { skirtSig ^= v; skirtSig *= 1099511628211ULL; };
+				const auto skirtHashFloat = [&](f32 f) { uint32 b = 0; std::memcpy(&b, &f, sizeof(b)); skirtHash(b); };
+				skirtHashFloat(body.VolumeDepth);
+				for (int col = 0; col < 4; ++col)
+					for (int row = 0; row < 4; ++row) skirtHashFloat(worldTransform.worldMatrix[col][row]);
+				skirtHash(terrainSignature());
+
+				if (body.CachedSkirtSignature != skirtSig)
+				{
+					const mat4 inverseWorld = glm::inverse(worldTransform.worldMatrix);
+					std::vector<std::vector<vec4>> skirtOutlines;
+					std::vector<std::vector<f32>> skirtDepths; // 윗줄 파도 감쇠용 정지 수심(수면 격자 가장자리와 같은 값, R6c-3)
+					for (const auto& loop : body.CachedSkirtOutlines)
+					{
+						auto& out = skirtOutlines.emplace_back();
+						auto& outDepths = skirtDepths.emplace_back();
+						for (const vec3& top : loop)
+						{
+							const vec3 topWorld = vec3(worldTransform.worldMatrix * vec4(top, 1.0f));
+							const f32 restDepth = restDepthAt(topWorld);
+							const f32 drop = restDepth < noGroundDepth ? (std::max)(body.VolumeDepth, restDepth + 0.1f) : body.VolumeDepth;
+							const f32 bottomWorldY = topWorld.y - drop;
+							out.emplace_back(top, (inverseWorld * vec4(topWorld.x, bottomWorldY, topWorld.z, 1.0f)).y);
+							outDepths.push_back(restDepth);
+						}
+					}
+					body.CachedSkirtMesh = WrapOwnedMesh(TerrainUtility::CreateWaterSkirtMesh(skirtOutlines, &skirtDepths));
+					body.CachedSkirtSignature = skirtSig;
+				}
+			}
 
 			StaticDrawCommand waterCmd;
 			waterCmd.mesh = body.CachedMesh.get();
@@ -1981,11 +2084,14 @@ void TerrainSystem::OnSubmit(entt::registry& registry, const vector<Scene*>& act
 			waterCmd.worldMatrix = worldTransform.worldMatrix;
 			waterCmd.objectId = { sceneHash, static_cast<uint32>(entt::to_integral(entity)), 0x9000u };
 			waterCmd.pickingId = PickingManager::Get().RegisterPickingEntity<WaterBodyComponent>(scene, entity);
-			// 새 물 경로(waterSurface 계열) 머티리얼이면 파도 여부를 VS 종류가 아니라 BodyType으로 정한다(CustomData.z: 1 평면, 2 파도).
-			// 부력·WaterQuery와 같은 기준이라 화면 수면과 떠 있는 물체가 어긋나지 않는다.
-			const bool surfaceWaves = body.BodyType == EWaterBodyType::Ocean && body.UseOceanWaves;
-			if (waterMat->HasParameter("Absorption"))
+			if (newWaterPath)
 				waterCmd.customData.z = surfaceWaves ? 2.0f : 1.0f;
+			// CustomData.x = 1: 정점 색 A가 정지 수심이다(파도 바다 격자·옆면, R6c-3). VS가 OceanDepthWaveScale로 파고를 줄인다.
+			if (newWaterPath && surfaceWaves)
+				waterCmd.customData.x = 1.0f;
+			// CustomData.y: 0 열린 수면, 1 옆면, 2 닫힌 볼륨의 수면. 닫힌 볼륨은 물속 여부를 CPU 판정(UnderwaterImmersion)만으로 정한다(R6b).
+			if (body.CachedSkirtMesh)
+				waterCmd.customData.y = 2.0f;
 			BoundingBox localBounds(body.CachedMesh->GetMin(), body.CachedMesh->GetMax());
 			BoundingBox worldBounds{};
 			if (TerrainUtility::ComputeChunkWorldBounds(localBounds, worldTransform.worldMatrix, worldBounds))
@@ -2007,6 +2113,31 @@ void TerrainSystem::OnSubmit(entt::registry& registry, const vector<Scene*>& act
 			{
 				if (target.isShadow || !target.pass->IsAcceptsBlendMode(waterMat->GetBlendMode())) continue;
 				renderer.SubmitStatic(waterCmd, target.pass->GetID());
+			}
+
+			// 옆면은 같은 머티리얼·파도 설정의 별도 드로우다. CustomData.y = 1이 옆면 표시(물 VS·PS).
+			if (body.CachedSkirtMesh)
+			{
+				StaticDrawCommand skirtCmd = waterCmd;
+				skirtCmd.mesh = body.CachedSkirtMesh.get();
+				skirtCmd.objectId.subId = 0x9001u;
+				skirtCmd.customData.y = 1.0f;
+				BoundingBox skirtBounds{};
+				if (TerrainUtility::ComputeChunkWorldBounds(BoundingBox(body.CachedSkirtMesh->GetMin(), body.CachedSkirtMesh->GetMax()), worldTransform.worldMatrix, skirtBounds))
+				{
+					// 윗줄은 수면과 같이 파도로 움직이므로 파도만큼 넓힌 수면 경계와 합친다.
+					if (waterCmd.worldBounds)
+					{
+						skirtBounds.min = glm::min(skirtBounds.min, waterCmd.worldBounds->min);
+						skirtBounds.max = glm::max(skirtBounds.max, waterCmd.worldBounds->max);
+					}
+					skirtCmd.worldBounds = skirtBounds;
+				}
+				for (const TargetPassEntry& target : targetPasses)
+				{
+					if (target.isShadow || !target.pass->IsAcceptsBlendMode(waterMat->GetBlendMode())) continue;
+					renderer.SubmitStatic(skirtCmd, target.pass->GetID());
+				}
 			}
 		}
 	}

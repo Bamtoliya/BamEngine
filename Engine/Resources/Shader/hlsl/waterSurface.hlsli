@@ -60,7 +60,8 @@ struct WaterSurfaceSample
 // 화면 픽셀보다 짧은 파도의 기울기 분산은 SlopeVariance로 넘긴다(정점 대역은 해석적 페이드, 잔물결은 밉의 B − |RG|²).
 // FFT로 바꿀 때도 이 서명(변위 전 XZ, 시각, 화면 발자국은 내부 ddx/ddy)을 유지한다(계획 4절).
 // rippleStrength: 잔물결과 표현 밖 물결의 기울기 배율(머티리얼). 1이 스펙트럼 그대로다.
-WaterSurfaceSample EvaluateWaterSurface(float3 vertexNormal, float2 restXZ, float time, bool useWaves, float rippleStrength)
+// waveScale: 정점 대역 파도의 진폭 배율(R6c-3 수심 감쇠, VS와 같은 값). 잔물결은 줄이지 않는다.
+WaterSurfaceSample EvaluateWaterSurface(float3 vertexNormal, float2 restXZ, float time, bool useWaves, float rippleStrength, float waveScale)
 {
     WaterSurfaceSample result;
     result.Normal = normalize(vertexNormal);
@@ -72,7 +73,7 @@ WaterSurfaceSample EvaluateWaterSurface(float3 vertexNormal, float2 restXZ, floa
     const float2 footprintDy = ddy(restXZ);
     [branch] if (useWaves)
     {
-        const OceanSurface ocean = EvaluateOcean(restXZ, time, footprintDx, footprintDy);
+        const OceanSurface ocean = EvaluateOcean(restXZ, time, footprintDx, footprintDy, waveScale);
         result.Normal = normalize(ocean.Normal);
         result.SlopeVariance += ocean.FilteredSlopeVariance;
         result.Jacobian = ocean.Jacobian;

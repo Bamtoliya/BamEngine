@@ -14,7 +14,8 @@ struct OceanSurface
     float FilteredSlopeVariance; // 화면 픽셀보다 짧아 끈 파도의 평균 제곱 기울기. 러프니스로 옮긴다.
 };
 
-OceanSurface EvaluateOcean(float2 originXZ, float time, float2 footprintDx, float2 footprintDy)
+// amplitudeScale: 모든 파도의 진폭 배율(R6c-3 수심 감쇠). 뾰족함 비 q는 원래 진폭으로 정해 모양을 유지하므로 변위·기울기가 배율에 비례한다.
+OceanSurface EvaluateOcean(float2 originXZ, float time, float2 footprintDx, float2 footprintDy, float amplitudeScale)
 {
     OceanSurface s;
     s.FilteredSlopeVariance = 0.0f;
@@ -34,12 +35,12 @@ OceanSurface EvaluateOcean(float2 originXZ, float time, float2 footprintDx, floa
         const float4 shape = waterLighting.OceanWaveShape[i];
         const float2 d = normalize(shape.xy);
         const float wavelength = shape.z;
-        const float a = shape.w;
         const float steepness = waterLighting.OceanWaveMotion[i].x;
         const float k = 2.0f * 3.14159265f / wavelength;
         const float c = sqrt(9.81f / k);
         const float f = k * (dot(d, originXZ) - c * time) + waterLighting.OceanWaveMotion[i].y;
-        const float q = steepness / (k * a * 4.0f + 0.001f);
+        const float q = steepness / (k * shape.w * 4.0f + 0.001f);
+        const float a = shape.w * amplitudeScale;
         const float phaseFootprint = k * (abs(dot(d, footprintDx)) + abs(dot(d, footprintDy)));
         const float waveWeight = 1.0f - smoothstep(1.57079633f, 3.14159265f, phaseFootprint);
         const float cosF = cos(f) * waveWeight;
@@ -69,9 +70,26 @@ OceanSurface EvaluateOcean(float2 originXZ, float time, float2 footprintDx, floa
     return s;
 }
 
+OceanSurface EvaluateOcean(float2 originXZ, float time, float2 footprintDx, float2 footprintDy)
+{
+    return EvaluateOcean(originXZ, time, footprintDx, footprintDy, 1.0f);
+}
+
 OceanSurface EvaluateOcean(float2 originXZ, float time)
 {
-    return EvaluateOcean(originXZ, time, 0.0f.xx, 0.0f.xx);
+    return EvaluateOcean(originXZ, time, 0.0f.xx, 0.0f.xx, 1.0f);
+}
+
+// 정지 수심 depth(m)에서의 파도 진폭 배율(R6c-3). 쇄파 한계 H ≤ 0.78·d(H = 마루~골 ≈ 2 × 진폭 합)를 넘지 않게 줄인다.
+// CPU WaterSurface::DepthWaveScale과 같은 식이다.
+float OceanDepthWaveScale(float depth)
+{
+    float amplitudeSum = 0.0f;
+    const uint waveCount = min(waterLighting.OceanWaveCount, (uint)OCEAN_MAX_WAVES);
+    [loop]
+    for (uint i = 0; i < waveCount; ++i)
+        amplitudeSum += waterLighting.OceanWaveShape[i].w;
+    return amplitudeSum > 0.0f ? saturate(0.39f * max(depth, 0.0f) / amplitudeSum) : 1.0f;
 }
 
 #endif

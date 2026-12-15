@@ -6,6 +6,7 @@
 #include "ResourceHandle.h"
 #include "Types.h"
 #include <memory>
+#include <vector>
 
 namespace Engine
 {
@@ -61,13 +62,21 @@ namespace Engine
 		PROPERTY(EDITABLE, ALLOW_MISSING, RANGE(0.0, 10.0, 0.1), DISPLAY_NAME("PROP_INITIAL_WATER_DEPTH"), CATEGORY("CATEGORY_RENDER"))
 		f32 InitialWaterDepth = 0.8f;
 
+		// 닫힌 볼륨(R6b): 0보다 크면 새 물 머티리얼(Absorption 매개변수) 수체 가장자리에 아래로 내려가는 옆면을 붙인다.
+		// 옆면 바닥은 수면에서 이 깊이(m) 아래, 그 아래 지형이 더 깊으면 지형까지다. 0이면 옆면 없음. ShallowWater는 쓰지 않는다.
+		PROPERTY(EDITABLE, ALLOW_MISSING, RANGE(0.0, 100.0, 0.1), DISPLAY_NAME("PROP_WATER_VOLUME_DEPTH"), CATEGORY("CATEGORY_RENDER"))
+		f32 VolumeDepth = 0.0f;
+
 		// 비어 있으면 Engine://Material/WaterMaterial.bammat.json을 기본 사용한다.
 		PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_WATER_MATERIAL"), CATEGORY("CATEGORY_RENDER"))
 		ResourceHandle<MaterialInterface> WaterMaterial;
 
 		// 런타임 메시/유체 솔버 캐시 (직렬화 제외)
 		std::shared_ptr<Mesh> CachedMesh;
+		std::shared_ptr<Mesh> CachedSkirtMesh; // 닫힌 볼륨 옆면(R6b)
+		std::vector<std::vector<vec3>> CachedSkirtOutlines; // 수면 메시를 만들 때 함께 만든 가장자리 고리(로컬)
 		std::shared_ptr<class ShallowWaterSolver> FluidSolver;
 		uint64 CachedSignature = 0;
+		uint64 CachedSkirtSignature = 0;
 	};
 }

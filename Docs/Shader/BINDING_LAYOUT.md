@@ -267,6 +267,8 @@ Lighting의 Compute 명령이 출력에 성공하면 해당 프레임의 Forward
 - DX12의 `t11, space3`에는 디퍼드 조명과 같은 정반사 IBL 큐브를 전달한다. 큐브가 없는 경우 플래그를 끄고 하늘색으로 복귀한다. 정렬 반투명에서 씬 컬러를 다시 복사할 때 `RenderPass`의 상수와 큐브를 함께 바인딩한다.
 - `oceanVS`는 `InstanceData.CustomData.w`가 유한한 음수이면 절댓값을 고정 파도 시간(초)으로 사용한다. `WaveShading : TEXCOORD8`의 X는 파도 시간, Y는 `CustomData.z`에서 읽은 픽셀 법선 가중치다. `RestXZ : TEXCOORD9`는 변위 전 월드 좌표로 픽셀 법선 재평가에 쓰인다. 기본 Z=0은 정점 법선을 쓰고 기본 W=0은 공통 시간을 쓴다. `coastalDioramaOceanVS`는 공통 시간과 가중치 0을 전달한다.
 - `waterSurfaceVS`·`waterSurfaceFlatVS`도 `CustomData.w` 음수를 고정 파도 시간으로 쓴다. `CustomData.z`는 파도 모드다: 0이면 VS 기본값(`waterSurfaceVS` 파도, `waterSurfaceFlatVS` 평면), 1이면 평면, 2면 파도. `TerrainSystem`은 머티리얼에 `Absorption` 매개변수가 있는(새 물 경로) `WaterBodyComponent`에 `BodyType == Ocean && UseOceanWaves`면 2, 아니면 1을 넣는다(R6a). 정점 색 a < 0.5면 rg = 흐름 방향, b = 속도/4이고 `waterSurfacePS`가 잔물결·거품을 두 위상 흐름 맵으로 민다(`CreateRiverSplineMesh`·`ShallowWaterSolver`, 기존 `waterPS`와 같은 약속).
+- `CustomData.y`는 닫힌 볼륨 종류다(R6b): 0 열린 수면, 1 옆면 드로우(`TerrainUtility::CreateWaterSkirtMesh`), 2 옆면이 있는 수체의 수면. 1·2는 보이는 면을 카메라 높이 대신 `WaterLightingData::UnderwaterImmersion`(CPU 물속 판정)만으로 정한다. 옆면 정점의 `texCoord.y`는 수면에서 내려온 깊이(윗줄 0)이고, VS는 윗줄만 수면과 같이 파도로 움직이며 메시의 바깥 수평 법선을 그대로 넘긴다. `RestWaterLevel`은 그 정점 위 수면 높이, `WaveShading : TEXCOORD8`은 `float3`로 z가 `CustomData.y` 값이다. `waterSurfacePS`는 z = 1이면 `ShadeWaterSkirt`로 분기한다.
+- `CustomData.x`는 수심 감쇠 표시다(R6c-3): 1이면 정점 색 A가 그 정점의 정지 수심(m)이고, 물 VS가 `OceanDepthWaveScale`(쇄파 한계 2 × 진폭 합 ≤ 0.78 × 수심, CPU `WaterSurface::DepthWaveScale`과 같은 식)로 모든 파도 진폭을 줄인다. `TerrainSystem`이 새 물 경로의 파도 바다 수체(격자·옆면)에만 굽고 켠다. 배율은 `WaveScale : TEXCOORD10`(보간)으로 PS에 넘어가 `EvaluateWaterSurface`가 같은 배율로 파도 법선을 다시 평가한다. 물속 대기 패스의 `WaterSurface.y`는 파도 1/0 대신 카메라 지점의 진폭 배율(0이면 파도 없음)이고 z는 배율을 곱한 진폭 합이다.
 
 ### 프로브 GI 바인딩 (D3D12 전용)
 
