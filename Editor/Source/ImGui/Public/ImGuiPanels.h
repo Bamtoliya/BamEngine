@@ -15,3 +15,4 @@
 #include "AnimationTimelinePanel.h"
 #include "BuildProfilePanel.h"
 #include "RenderGraphViewerPanel.h"
+#include "TerminalPanel.h"

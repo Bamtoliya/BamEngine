@@ -196,6 +196,7 @@ EResult ImGuiManager::CreateDefaultPanels()
 		!InitializePanel(new RenderGraphViewerPanel()) ||
 		!InitializePanel(new AnimationTimelinePanel()) ||
 		!InitializePanel(new TilePalettePanel()) ||
+		!InitializePanel(new TerminalPanel()) ||
 		!InitializePanel(new ModelImportModal()))
 		return EResult::Fail;
 

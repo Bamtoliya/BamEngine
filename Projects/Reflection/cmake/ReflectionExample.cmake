@@ -19,13 +19,20 @@ if(REFLECTION_BUILD_EXAMPLE)
         )
     endif()
 
+    set(_demo_schema_path "${CMAKE_CURRENT_BINARY_DIR}/reflection/ReflectionExample/Demo/$<CONFIG>/Demo.schema.json")
+
     reflection_generate(
         TARGET ReflectionExample
         MODULE Demo
+        SCHEMA_OUTPUT "${_demo_schema_path}"
         HEADERS
             examples/ExampleTypes.h
             examples/ExtraTypes.h
             examples/DiagnosticsTypes.h
+    )
+
+    target_compile_definitions(ReflectionExample PRIVATE
+        "REFLECTION_DEMO_SCHEMA_PATH=\"${_demo_schema_path}\""
     )
 
     reflection_generate(

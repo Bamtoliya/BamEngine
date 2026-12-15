@@ -196,6 +196,7 @@ void Client::ClientRenderPipeline::Submit(const CameraBuffer& camera, Engine::Sc
     if (!useInternal)
         ui->SetColorAttachments({ color });
     renderer.RegisterUIPass(ui, camera);
+    m_LastColorTarget = color;
     ClientPresentParams presentParams{};
     if (Engine::SceneTransitionManager::IsCreated())
     {
@@ -275,4 +276,5 @@ void Client::ClientRenderPipeline::Free()
     m_PointUpscale = false;
     m_OutputWidth = 0;
     m_OutputHeight = 0;
+    m_LastColorTarget.clear();
 }

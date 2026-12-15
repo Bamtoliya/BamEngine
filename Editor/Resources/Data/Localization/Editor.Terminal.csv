@@ -1,0 +1,16 @@
+Group,Key,English,Korean
+Terminal,Title,Terminal,터미널
+Terminal,NewTab,New Terminal Tab,새 터미널 탭
+Terminal,Clear,Clear Terminal,터미널 지우기
+Terminal,Restart,Restart Shell,셸 재시작
+Terminal,CloseTab,Close Tab,탭 닫기
+Terminal,ShellDefault,Default Shell,기본 셸
+Terminal,ShellPwsh,PowerShell (pwsh),PowerShell (pwsh)
+Terminal,ShellPowerShell,Windows PowerShell,Windows PowerShell
+Terminal,ShellCmd,Command Prompt (cmd),명령 프롬프트 (cmd)
+Terminal,OpenHere,Open in Embedded Terminal,내장 터미널에서 열기
+Terminal,ExitedBadge,Exited ({0}),종료됨 ({0})
+Terminal,EmptyState,No open terminal tabs. Click '+' to start a shell.,열린 터미널 탭이 없습니다. '+'를 눌러 셸을 시작하세요.
+Terminal,StartFailed,Failed to start terminal: {0},터미널 시작 실패: {0}
+Terminal,CopySelection,Copy,복사
+Terminal,PasteClipboard,Paste,붙여넣기

@@ -48,6 +48,7 @@
 #include "ReflectionModel.h"
 #include "ReflectionUnit.h"
 #include "RegistrationEmitter.h"
+#include "SchemaEmitter.h"
 #pragma endregion
 
 namespace
@@ -60,10 +61,12 @@ namespace
     llvm::cl::opt<std::string> TypeListMetadata("type-list-metadata", llvm::cl::desc("Boolean metadata key used to select listed types"), llvm::cl::init(""), llvm::cl::cat(ReflectionOptions));
     llvm::cl::opt<std::string> RegistryHeader("registry-header", llvm::cl::desc("Header declaring the registry owner"), llvm::cl::init(""), llvm::cl::cat(ReflectionOptions));
     llvm::cl::opt<std::string> RegistryType("registry-type", llvm::cl::desc("Qualified registry owner type"), llvm::cl::init(""), llvm::cl::cat(ReflectionOptions));
+    llvm::cl::opt<std::string> SchemaOutputPath("schema-output", llvm::cl::desc("Generated reflection schema .json output path"), llvm::cl::init(""), llvm::cl::cat(ReflectionOptions));
 
     std::optional<std::string> GeneratedCode;
     std::optional<std::string> GeneratedHeaderCode;
     std::optional<std::string> GeneratedMetadata;
+    std::optional<std::string> GeneratedSchema;
 
     class ReflectionDependencies final : public clang::DependencyCollector
     {
@@ -897,6 +900,11 @@ namespace
 
             GeneratedMetadata = EmitMetadataManifest(m_markers);
 
+            if (!SchemaOutputPath.getValue().empty())
+            {
+                GeneratedSchema = reflection_codegen::EmitSchemaJson(grouped.Unit, ModuleName.getValue());
+            }
+
             for (const ReflectionMarker& marker : m_markers)
             {
                 const auto& model = *marker.Model;
@@ -1098,6 +1106,12 @@ int main(int argc, const char** argv)
         return 1;
     }
 
+    if (SchemaOutputPath.getValue().find_first_of("\"\r\n") != std::string::npos)
+    {
+        llvm::errs() << "Schema output path must not contain quotes or line breaks.\n";
+        return 1;
+    }
+
     clang::tooling::ClangTool tool(
         options->getCompilations(),
         options->getSourcePathList()
@@ -1117,7 +1131,8 @@ int main(int argc, const char** argv)
         return result;
     }
 
-    if (!GeneratedCode || !GeneratedHeaderCode || !GeneratedMetadata)
+    if (!GeneratedCode || !GeneratedHeaderCode || !GeneratedMetadata ||
+        (!SchemaOutputPath.getValue().empty() && !GeneratedSchema))
     {
         llvm::errs() << "No registration code or metadata was produced.\n";
         return 1;
@@ -1169,6 +1184,16 @@ int main(int argc, const char** argv)
     }
 
     llvm::outs() << "Generated metadata: " << metadataPath << '\n';
+
+    if (!SchemaOutputPath.getValue().empty())
+    {
+        if (!SaveGeneratedFile(SchemaOutputPath.getValue(), *GeneratedSchema))
+        {
+            return 1;
+        }
+
+        llvm::outs() << "Generated schema: " << SchemaOutputPath.getValue() << '\n';
+    }
 
     llvm::SmallString<256> generatedHeaderPath(OutputPath.getValue());
     llvm::sys::path::replace_extension(generatedHeaderPath, ".h");

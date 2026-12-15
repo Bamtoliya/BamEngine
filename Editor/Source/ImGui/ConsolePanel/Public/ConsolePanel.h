@@ -1,6 +1,7 @@
 ﻿#pragma once
 
 #include "Editor_Includes.h"
+#include "ConsoleRegistry.h"
 #include "LogEntry.h"
 #include <imgui.h>
 #include <cstddef>
@@ -52,6 +53,10 @@ private:
 
 	void DrawLog();
 	void DrawLogItem(const ConsoleRow& row, float rowHeight);
+	void DrawCommandInputBar();
+	void RefreshCommandCompletions();
+	void ExecuteConsoleCommand(std::string_view rawLine);
+	static int CommandInputCallback(ImGuiInputTextCallbackData* data);
 	void RebuildVisibleRows();
 	void OnLanguageChanged(ELocalizationLanguage newLang);
 
@@ -80,5 +85,12 @@ private:
 	std::optional<std::string> m_SourceFilter;
 	int m_SelectedRowIndex = -1;
 	float m_DetailViewHeight = 160.0f;
+
+	char m_CommandInput[512] = {};
+	int m_CommandHistoryCursor = -1;
+	std::string m_CommandHistoryDraft;
+	std::vector<Engine::ConsoleCompletionItem> m_CommandCompletions;
+	int m_SelectedCompletion = 0;
+	bool m_FocusCommandInput = false;
 };
 END

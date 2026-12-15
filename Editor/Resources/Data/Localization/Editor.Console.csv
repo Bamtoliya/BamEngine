@@ -13,3 +13,8 @@ Console,EmptySource,Unspecified source,발생 주체 미지정
 Console,Levels,Levels ({}/{}),로그 수준 ({}/{})
 Console,Status,Rows: {}   Stored logs: {}   Dropped: {}   Expired: {},표시 행: {}   보관 로그: {}   수집 누락: {}   오래된 항목 제거: {}
 Console,Title,Console,콘솔
+Console,CommandHint,"Enter CVar or command (Tab: autocomplete, Up/Down: history)...","CVar 또는 명령 입력 (Tab: 자동완성, 위/아래: 기록)..."
+Console,Run,Run,실행
+Console,OverlayTitle,Developer Console,개발자 콘솔
+Console,OverlayHint,Press ` or Esc to close,` 또는 Esc 키로 닫기
+Console,NoOutput,Type 'help' to list available CVars and commands.,'help'를 입력해 사용 가능한 CVar와 명령을 확인하세요.

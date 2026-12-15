@@ -6,6 +6,7 @@
 #include "ProjectHubModal.h"
 #include "CommandPaletteModal.h"
 #include "EditorLayoutPreset.h"
+#include "ConsoleOverlay.h"
 #include <SDL3/SDL.h>
 #include "EditorSettings.h"
 #include "EditorDocumentController.h"
@@ -151,6 +152,8 @@ public:
 #pragma region Helper
 public:
 	ImTextureID GetImGuiTextureID(Engine::RHITexture* texture);
+	ImFont* GetMonospaceFont() const { return m_MonospaceFont; }
+	SDL_Window* GetMainWindow() const { return m_Window; }
 	bool IsMainWindowDragArea(const SDL_Point& point) const { return m_ToolBar.IsMainWindowDragArea(point); }
 private:
 	void ReleaseFrameTextures();
@@ -190,6 +193,8 @@ public:
 	void OpenProjectHub();
 	void OpenCommandPalette();
 	bool IsCommandPaletteOpen() const { return m_CommandPaletteModal.IsOpen(); }
+	void ToggleConsoleOverlay() { m_ConsoleOverlay.Toggle(); }
+	bool IsConsoleOverlayOpen() const { return m_ConsoleOverlay.IsOpen(); }
 	void ShowProjectStartupError(const std::string& message) { m_ProjectHubModal.ShowStartupError(message); }
 	bool RequestProjectSwitch(const std::filesystem::path& projectFileOrRoot);
 	void OpenProjectHubOnStartup();
@@ -252,6 +257,7 @@ private:
 	CommandPaletteModal m_CommandPaletteModal;
 	std::optional<EEditorLayoutPreset> m_PendingLayoutPreset;
 	bool m_NotifyPendingLayoutPreset = false;
+	ConsoleOverlay m_ConsoleOverlay;
 	EShortcutContext m_LastShortcutContext = EShortcutContext::Global;
 	std::wstring m_LastShortcutPanelName;
 	vector<IImGui*> m_ImGuiPanels;
@@ -261,6 +267,7 @@ private:
 	bool m_ShowNewSceneDialog = false;
 	ESceneTemplate m_SelectedSceneTemplate = ESceneTemplate::Basic;
 	ImGuiStyle m_BaseStyle{};
+	ImFont* m_MonospaceFont = nullptr;
 	float m_UIScale = 1.0f;
 	vector<IImGui*> m_WorkspacePanels;
 	vector<PluginResourceEditor*> m_PluginResourceEditors;

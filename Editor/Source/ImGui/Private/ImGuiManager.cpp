@@ -158,6 +158,68 @@ EResult ImGuiManager::Initialize(void* arg)
 		}
 	}
 
+	// 1-B. 터미널 전용 고정폭 폰트 슬롯 (CascadiaMono -> Consolas + malgun.ttf 한글 병합)
+	{
+		const std::filesystem::path sysFontDir = Engine::PlatformPath::GetSystemFontDirectory();
+		std::filesystem::path monoPath = sysFontDir / "CascadiaMono.ttf";
+		if (!std::filesystem::exists(monoPath))
+			monoPath = sysFontDir / "consola.ttf";
+
+		if (std::filesystem::exists(monoPath))
+		{
+			static ImVector<ImWchar> monoRanges;
+			if (monoRanges.empty())
+			{
+				ImFontGlyphRangesBuilder builder;
+				builder.AddRanges(io.Fonts->GetGlyphRangesDefault());
+				static const ImWchar tuiRanges[] = {
+					0x2000, 0x206F, // General Punctuation
+					0x2190, 0x21FF, // Arrows
+					0x2500, 0x257F, // Box Drawing (TUI 테두리)
+					0x2580, 0x259F, // Block Elements
+					0x25A0, 0x25FF, // Geometric Shapes
+					0x2600, 0x26FF, // Misc Symbols
+					0x2700, 0x27BF, // Dingbats
+					0x2800, 0x28FF, // Braille Patterns (TUI 스피너)
+					0
+				};
+				builder.AddRanges(tuiRanges);
+				builder.BuildRanges(&monoRanges);
+			}
+
+			const float monoSize = std::clamp(std::round(fontSize * 0.9f), 12.0f, 36.0f);
+			ImFontConfig monoCfg;
+			monoCfg.OversampleH = 1;
+			monoCfg.OversampleV = 1;
+			monoCfg.PixelSnapH = true;
+			const auto utf8MonoPath = monoPath.u8string();
+			m_MonospaceFont = io.Fonts->AddFontFromFileTTF(
+				reinterpret_cast<const char*>(utf8MonoPath.c_str()), monoSize, &monoCfg, monoRanges.Data);
+
+			const std::filesystem::path koreanFallback = sysFontDir / "malgun.ttf";
+			if (m_MonospaceFont && std::filesystem::exists(koreanFallback))
+			{
+				static ImVector<ImWchar> monoKoreanRanges;
+				if (monoKoreanRanges.empty())
+				{
+					ImFontGlyphRangesBuilder kBuilder;
+					kBuilder.AddRanges(io.Fonts->GetGlyphRangesKorean());
+					static const ImWchar kJamo[] = { 0x3131, 0x3163, 0 };
+					kBuilder.AddRanges(kJamo);
+					kBuilder.BuildRanges(&monoKoreanRanges);
+				}
+				ImFontConfig mergeCfg;
+				mergeCfg.MergeMode = true;
+				mergeCfg.OversampleH = 1;
+				mergeCfg.OversampleV = 1;
+				mergeCfg.PixelSnapH = true;
+				const auto utf8KorPath = koreanFallback.u8string();
+				io.Fonts->AddFontFromFileTTF(
+					reinterpret_cast<const char*>(utf8KorPath.c_str()), monoSize, &mergeCfg, monoKoreanRanges.Data);
+			}
+		}
+	}
+
 	// [2. 스타일 적용 함수 호출]
 	SetCustomStyle();
 	m_BaseStyle = ImGui::GetStyle();
@@ -177,6 +239,7 @@ EResult ImGuiManager::Initialize(void* arg)
 
 	m_DocumentController = std::make_unique<EditorDocumentController>(Application::Get().GetDocuments());
 	EditorActionRegistry::RegisterAll();
+	m_ConsoleOverlay.RegisterEditorConsoleBindings();
 	for (auto* panel : m_PluginResourceEditors)
 		panel->RegisterSaveAction();
 
@@ -201,6 +264,8 @@ void ImGuiManager::Free()
 {
 	m_ProjectHubModal.Close();
 	m_CommandPaletteModal.Close();
+	m_ConsoleOverlay.Close();
+	m_ConsoleOverlay.UnregisterEditorConsoleBindings();
 	AsyncResourceOpenService::Get().Shutdown();
 	m_SceneLoader->Shutdown();
 	ReleaseFrameTextures();
@@ -241,6 +306,7 @@ void ImGuiManager::Free()
 		ImGui::DestroyContext(m_ImGuiContext);
 		m_ImGuiContext = nullptr;
 	}
+	m_MonospaceFont = nullptr;
 
 	Safe_Release(m_RHI);
 	m_Window = nullptr;
@@ -380,6 +446,7 @@ void ImGuiManager::Draw()
 	m_ProjectHubModal.Draw();
 	m_CommandPaletteModal.ProcessPendingExecution();
 	m_CommandPaletteModal.Draw();
+	m_ConsoleOverlay.Draw();
 	if (Engine::ResourceStreamer::IsCreated() && EditorSettingsService::IsCreated())
 	{
 		const auto budget = EditorSettingsService::Get().GetProjectSettings().ResourceStreamingBudgetMB;
@@ -417,7 +484,8 @@ void ImGuiManager::Draw()
 		history.Flush();
 
 		const bool hasPopup = ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);
-		const bool blockedByEditorState = ImGui::GetIO().WantTextInput || m_DocumentController->HasPendingAction() ||
+		const bool blockedByEditorState = ImGui::GetIO().WantTextInput || m_ConsoleOverlay.WasClosedThisFrame() ||
+			m_DocumentController->HasPendingAction() ||
 			m_DocumentController->HasResourceConfirmation() ||
 			IsSceneLoading() || EditorSettingsService::Get().IsWindowChangePending() || ShortcutManager::Get().IsCapturing();
 		const bool suppressed = blockedByEditorState || hasPopup;

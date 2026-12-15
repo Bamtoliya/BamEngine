@@ -1,0 +1,442 @@
+#if defined(_WIN32)
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#include <windows.h>
+#endif
+
+#include "EditorBridgeServer.h"
+
+#include <chrono>
+#include <cstdio>
+#include <cstring>
+#include <ctime>
+#include <fstream>
+#include <system_error>
+
+namespace Editor
+{
+    namespace
+    {
+        constexpr std::size_t kMaxHttpRequestBytes = 4 * 1024 * 1024; // 4 MiB
+
+        std::string FormatUtcIso8601Now()
+        {
+            const auto now = std::chrono::system_clock::now();
+            const std::time_t t = std::chrono::system_clock::to_time_t(now);
+            std::tm utc{};
+#if defined(_WIN32)
+            gmtime_s(&utc, &t);
+#else
+            gmtime_r(&t, &utc);
+#endif
+            char buf[32];
+            std::snprintf(buf, sizeof(buf), "%04d-%02d-%02dT%02d:%02d:%02dZ",
+                utc.tm_year + 1900, utc.tm_mon + 1, utc.tm_mday,
+                utc.tm_hour, utc.tm_min, utc.tm_sec);
+            return std::string(buf);
+        }
+
+        std::string FsPathToUtf8(const std::filesystem::path& path)
+        {
+            const std::u8string u8 = path.u8string();
+            return std::string(reinterpret_cast<const char*>(u8.data()), u8.size());
+        }
+
+        std::uint32_t CurrentProcessId()
+        {
+#if defined(_WIN32)
+            return static_cast<std::uint32_t>(GetCurrentProcessId());
+#else
+            return 0;
+#endif
+        }
+
+        std::size_t ParseContentLength(std::string_view headers)
+        {
+            std::size_t pos = 0;
+            while (pos < headers.size())
+            {
+                std::size_t end = headers.find("\r\n", pos);
+                if (end == std::string_view::npos) end = headers.size();
+                const std::string_view line = headers.substr(pos, end - pos);
+                const std::size_t colon = line.find(':');
+                if (colon != std::string_view::npos)
+                {
+                    std::string key;
+                    key.reserve(colon);
+                    for (std::size_t i = 0; i < colon; ++i)
+                    {
+                        const unsigned char ch = static_cast<unsigned char>(line[i]);
+                        if (ch != ' ' && ch != '\t')
+                            key.push_back(static_cast<char>(std::tolower(ch)));
+                    }
+                    if (key == "content-length")
+                    {
+                        std::string_view val = line.substr(colon + 1);
+                        while (!val.empty() && (val.front() == ' ' || val.front() == '\t')) val.remove_prefix(1);
+                        std::size_t len = 0;
+                        for (char ch : val)
+                        {
+                            if (ch < '0' || ch > '9') break;
+                            len = len * 10 + static_cast<std::size_t>(ch - '0');
+                            if (len > kMaxHttpRequestBytes) return kMaxHttpRequestBytes + 1;
+                        }
+                        return len;
+                    }
+                }
+                pos = end + 2;
+            }
+            return 0;
+        }
+    }
+
+    EditorBridgeServer::~EditorBridgeServer()
+    {
+        Stop();
+    }
+
+    bool EditorBridgeServer::Start(const std::filesystem::path& projectRoot, std::string* outError)
+    {
+        Stop();
+
+#if !defined(_WIN32)
+        if (outError) *outError = "EditorBridgeServer is currently supported on Windows only.";
+        return false;
+#else
+        if (projectRoot.empty())
+        {
+            if (outError) *outError = "Project root is empty.";
+            return false;
+        }
+
+        WSADATA wsaData{};
+        if (WSAStartup(MAKEWORD(2, 2), &wsaData) != 0)
+        {
+            if (outError) *outError = "WSAStartup failed.";
+            return false;
+        }
+        m_WsaInitialized = true;
+
+        SOCKET listenSock = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+        if (listenSock == INVALID_SOCKET)
+        {
+            if (outError) *outError = "Failed to create TCP listen socket.";
+            Stop();
+            return false;
+        }
+
+        sockaddr_in addr{};
+        addr.sin_family = AF_INET;
+        addr.sin_port = htons(0); // OS 에페메랄 포트
+        inet_pton(AF_INET, "127.0.0.1", &addr.sin_addr);
+
+        if (bind(listenSock, reinterpret_cast<const sockaddr*>(&addr), sizeof(addr)) == SOCKET_ERROR)
+        {
+            closesocket(listenSock);
+            if (outError) *outError = "Failed to bind 127.0.0.1 ephemeral port.";
+            Stop();
+            return false;
+        }
+
+        sockaddr_in boundAddr{};
+        int boundLen = sizeof(boundAddr);
+        if (getsockname(listenSock, reinterpret_cast<sockaddr*>(&boundAddr), &boundLen) == SOCKET_ERROR)
+        {
+            closesocket(listenSock);
+            if (outError) *outError = "Failed to query bound port.";
+            Stop();
+            return false;
+        }
+
+        if (listen(listenSock, SOMAXCONN) == SOCKET_ERROR)
+        {
+            closesocket(listenSock);
+            if (outError) *outError = "Failed to listen on loopback socket.";
+            Stop();
+            return false;
+        }
+
+        m_ListenSocket = static_cast<std::uintptr_t>(listenSock);
+        m_Port = ntohs(boundAddr.sin_port);
+        m_Token = GenerateBridgeSessionToken();
+        m_ProjectRoot = projectRoot.lexically_normal();
+        m_DiscoveryPath = m_ProjectRoot / ".bam" / "editor-bridge.json";
+
+        std::error_code ec;
+        std::filesystem::create_directories(m_DiscoveryPath.parent_path(), ec);
+        const std::string discoveryJson = BuildBridgeDiscoveryJson(
+            CurrentProcessId(), m_Port, m_Token, FsPathToUtf8(m_ProjectRoot), FormatUtcIso8601Now());
+
+        const std::filesystem::path tmpPath = m_DiscoveryPath.wstring() + L".tmp";
+        {
+            std::ofstream out(tmpPath, std::ios::binary | std::ios::trunc);
+            if (!out || !(out << discoveryJson))
+            {
+                if (outError) *outError = "Failed to write .bam/editor-bridge.json.";
+                Stop();
+                return false;
+            }
+        }
+        std::filesystem::rename(tmpPath, m_DiscoveryPath, ec);
+        if (ec)
+        {
+            ec.clear();
+            std::filesystem::remove(m_DiscoveryPath, ec);
+            ec.clear();
+            std::filesystem::rename(tmpPath, m_DiscoveryPath, ec);
+            if (ec)
+            {
+                if (outError) *outError = "Failed to publish .bam/editor-bridge.json: " + ec.message();
+                Stop();
+                return false;
+            }
+        }
+
+        m_Running.store(true, std::memory_order_release);
+        m_ListenerThread = std::thread(&EditorBridgeServer::ListenerLoop, this);
+        return true;
+#endif
+    }
+
+    void EditorBridgeServer::Stop()
+    {
+        m_Running.store(false, std::memory_order_release);
+
+#if defined(_WIN32)
+        if (m_ListenSocket != static_cast<std::uintptr_t>(~0ULL))
+        {
+            closesocket(static_cast<SOCKET>(m_ListenSocket));
+            m_ListenSocket = static_cast<std::uintptr_t>(~0ULL);
+        }
+#endif
+
+        // 메인 스레드 대기 중인 요청들이 즉시 깨어나도록 종료 오류를 전달합니다.
+        {
+            std::lock_guard<std::mutex> lock(m_QueueMutex);
+            while (!m_Queue.empty())
+            {
+                auto item = std::move(m_Queue.front());
+                m_Queue.pop_front();
+                try
+                {
+                    item->Promise.set_value(BridgeRpcResponse::Fail(
+                        "BRIDGE_SHUTTING_DOWN", "Editor AI bridge is shutting down.", -32000));
+                }
+                catch (...) {}
+            }
+        }
+
+        if (m_ListenerThread.joinable())
+        {
+            m_ListenerThread.join();
+        }
+
+        RemoveDiscoveryFile();
+        m_Port = 0;
+        m_Token.clear();
+        m_ProjectRoot.clear();
+
+#if defined(_WIN32)
+        if (m_WsaInitialized)
+        {
+            WSACleanup();
+            m_WsaInitialized = false;
+        }
+#endif
+    }
+
+    void EditorBridgeServer::RemoveDiscoveryFile()
+    {
+        if (m_DiscoveryPath.empty()) return;
+        std::error_code ec;
+        std::filesystem::remove(m_DiscoveryPath, ec);
+        m_DiscoveryPath.clear();
+    }
+
+    std::size_t EditorBridgeServer::ProcessMainThreadQueue(const RpcHandler& handler, std::size_t maxPerFrame)
+    {
+        std::size_t processed = 0;
+        while (processed < maxPerFrame)
+        {
+            std::shared_ptr<PendingRequest> req;
+            {
+                std::lock_guard<std::mutex> lock(m_QueueMutex);
+                if (m_Queue.empty()) break;
+                req = std::move(m_Queue.front());
+                m_Queue.pop_front();
+            }
+
+            BridgeRpcResponse response;
+            try
+            {
+                response = handler
+                    ? handler(req->Method, req->Params)
+                    : BridgeRpcResponse::Fail("HANDLER_UNAVAILABLE", "No RPC handler bound.", -32603);
+            }
+            catch (const std::exception& ex)
+            {
+                response = BridgeRpcResponse::Fail("INTERNAL_EXCEPTION", ex.what(), -32603);
+            }
+            catch (...)
+            {
+                response = BridgeRpcResponse::Fail("INTERNAL_EXCEPTION", "Unhandled exception in bridge handler.", -32603);
+            }
+
+            try
+            {
+                req->Promise.set_value(std::move(response));
+            }
+            catch (...) {}
+
+            ++processed;
+        }
+        return processed;
+    }
+
+    void EditorBridgeServer::ListenerLoop()
+    {
+#if defined(_WIN32)
+        while (m_Running.load(std::memory_order_acquire))
+        {
+            const SOCKET listenSock = static_cast<SOCKET>(m_ListenSocket);
+            if (listenSock == INVALID_SOCKET) break;
+
+            fd_set readSet;
+            FD_ZERO(&readSet);
+            FD_SET(listenSock, &readSet);
+
+            timeval tv{};
+            tv.tv_sec = 0;
+            tv.tv_usec = 50000; // 50ms
+            const int ready = select(0, &readSet, nullptr, nullptr, &tv);
+            if (ready <= 0) continue;
+            if (!m_Running.load(std::memory_order_acquire)) break;
+
+            SOCKET clientSock = accept(listenSock, nullptr, nullptr);
+            if (clientSock == INVALID_SOCKET) continue;
+
+            HandleClientSocket(static_cast<std::uintptr_t>(clientSock));
+            closesocket(clientSock);
+        }
+#endif
+    }
+
+    void EditorBridgeServer::HandleClientSocket(std::uintptr_t clientSocketHandle)
+    {
+#if defined(_WIN32)
+        const SOCKET sock = static_cast<SOCKET>(clientSocketHandle);
+        const DWORD timeoutMs = 5000;
+        setsockopt(sock, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char*>(&timeoutMs), sizeof(timeoutMs));
+        setsockopt(sock, SOL_SOCKET, SO_SNDTIMEO, reinterpret_cast<const char*>(&timeoutMs), sizeof(timeoutMs));
+
+        std::string raw;
+        char chunk[4096];
+        std::size_t headerEnd = std::string::npos;
+        std::size_t expectedTotal = 0;
+
+        while (raw.size() < kMaxHttpRequestBytes)
+        {
+            const int received = recv(sock, chunk, static_cast<int>(sizeof(chunk)), 0);
+            if (received <= 0) break;
+            raw.append(chunk, static_cast<std::size_t>(received));
+
+            if (headerEnd == std::string::npos)
+            {
+                headerEnd = raw.find("\r\n\r\n");
+                if (headerEnd != std::string::npos)
+                {
+                    const std::size_t contentLen = ParseContentLength(std::string_view(raw).substr(0, headerEnd));
+                    if (contentLen > kMaxHttpRequestBytes)
+                    {
+                        const std::string body = BuildJsonRpcErrorBody({}, -32600, "Payload too large.", "PAYLOAD_TOO_LARGE");
+                        const std::string resp = BuildHttpJsonResponse(413, "Payload Too Large", body);
+                        send(sock, resp.data(), static_cast<int>(resp.size()), 0);
+                        return;
+                    }
+                    expectedTotal = headerEnd + 4 + contentLen;
+                }
+            }
+
+            if (headerEnd != std::string::npos && raw.size() >= expectedTotal)
+            {
+                raw.resize(expectedTotal);
+                break;
+            }
+        }
+
+        if (raw.empty()) return;
+
+        const ParsedBridgeRpcRequest parsed = ParseHttpJsonRpcRequest(raw, m_Token);
+        if (!parsed.Valid)
+        {
+            const std::string body = BuildJsonRpcErrorBody(
+                parsed.Id, parsed.JsonRpcErrorCode, parsed.ErrorMessage, parsed.ErrorCode);
+            const std::string resp = BuildHttpJsonResponse(parsed.HttpStatus, parsed.HttpStatusText, body);
+            send(sock, resp.data(), static_cast<int>(resp.size()), 0);
+            return;
+        }
+
+        auto pending = std::make_shared<PendingRequest>();
+        pending->Method = parsed.Method;
+        pending->Params = parsed.Params;
+        auto future = pending->Promise.get_future();
+
+        {
+            std::lock_guard<std::mutex> lock(m_QueueMutex);
+            if (!m_Running.load(std::memory_order_acquire))
+            {
+                const std::string body = BuildJsonRpcErrorBody(
+                    parsed.Id, -32000, "Editor AI bridge is shutting down.", "BRIDGE_SHUTTING_DOWN");
+                const std::string resp = BuildHttpJsonResponse(503, "Service Unavailable", body);
+                send(sock, resp.data(), static_cast<int>(resp.size()), 0);
+                return;
+            }
+            m_Queue.push_back(pending);
+        }
+
+        std::string responseBody;
+        int httpStatus = 200;
+        std::string_view statusText = "OK";
+
+        if (future.wait_for(std::chrono::seconds(15)) == std::future_status::ready)
+        {
+            BridgeRpcResponse rpcResp = future.get();
+            if (rpcResp.Succeeded)
+            {
+                responseBody = BuildJsonRpcSuccessBody(parsed.Id, std::move(rpcResp.Result));
+            }
+            else
+            {
+                responseBody = BuildJsonRpcErrorBody(
+                    parsed.Id, rpcResp.JsonRpcErrorCode, rpcResp.ErrorMessage,
+                    rpcResp.ErrorCode, std::move(rpcResp.ErrorData));
+            }
+        }
+        else
+        {
+            httpStatus = 504;
+            statusText = "Gateway Timeout";
+            responseBody = BuildJsonRpcErrorBody(
+                parsed.Id, -32002, "Timed out waiting for Editor main thread.", "MAIN_THREAD_TIMEOUT");
+        }
+
+        const std::string httpResp = BuildHttpJsonResponse(httpStatus, statusText, responseBody);
+        std::size_t totalSent = 0;
+        while (totalSent < httpResp.size())
+        {
+            const int sent = send(sock, httpResp.data() + totalSent,
+                static_cast<int>(httpResp.size() - totalSent), 0);
+            if (sent <= 0) break;
+            totalSent += static_cast<std::size_t>(sent);
+        }
+#else
+        (void)clientSocketHandle;
+#endif
+    }
+}

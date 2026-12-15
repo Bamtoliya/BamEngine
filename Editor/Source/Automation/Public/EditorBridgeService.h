@@ -1,0 +1,54 @@
+#pragma once
+
+#include "EditorBridgeServer.h"
+
+#include <filesystem>
+#include <string>
+
+namespace Editor
+{
+    // 에디터 메인 스레드에서 로컬 JSON-RPC 요청을 디스패치하는 브릿지 서비스.
+    class EditorBridgeService final
+    {
+    public:
+        EditorBridgeService() = default;
+        ~EditorBridgeService();
+
+        EditorBridgeService(const EditorBridgeService&) = delete;
+        EditorBridgeService& operator=(const EditorBridgeService&) = delete;
+
+        // 설정 토글 및 프로젝트 루트 변경에 맞춰 서버 시작/중지/재시작을 동기화합니다.
+        void SyncEnabledState(bool desiredEnabled, const std::filesystem::path& projectRoot);
+
+        // Application::Run 프레임 루프(렌더 기록 밖)에서 대기 중인 RPC 요청을 처리합니다.
+        void UpdateMainThread(std::size_t maxPerFrame = 8);
+
+        void Stop();
+
+        [[nodiscard]] bool IsRunning() const noexcept { return m_Server.IsRunning(); }
+        [[nodiscard]] std::uint16_t GetPort() const noexcept { return m_Server.GetPort(); }
+
+    private:
+        BridgeRpcResponse DispatchRpc(const std::string& method, const BridgeJsonObject& params);
+
+        BridgeRpcResponse HandleBridgePing();
+        BridgeRpcResponse HandleEditorGetState();
+        BridgeRpcResponse HandleEditorGetLogs(const BridgeJsonObject& params);
+        BridgeRpcResponse HandleSchemaGet(const BridgeJsonObject& params);
+        BridgeRpcResponse HandleAssetsList(const BridgeJsonObject& params);
+
+        BridgeRpcResponse HandleSceneGetHierarchy(const BridgeJsonObject& params);
+        BridgeRpcResponse HandleSceneInspectEntity(const BridgeJsonObject& params);
+        BridgeRpcResponse HandleSceneValidate();
+        BridgeRpcResponse HandleSceneMutationSingle(const std::string& opName, const BridgeJsonObject& params);
+        BridgeRpcResponse HandleSceneBatch(const BridgeJsonObject& params);
+        BridgeRpcResponse HandleSceneSave(const BridgeJsonObject& params);
+
+        BridgeRpcResponse HandleViewportCapture(const BridgeJsonObject& params);
+        BridgeRpcResponse HandlePieControl(const BridgeJsonObject& params);
+
+        EditorBridgeServer m_Server;
+        std::filesystem::path m_ActiveProjectRoot;
+        bool m_StartFailedForCurrentConfig = false;
+    };
+}

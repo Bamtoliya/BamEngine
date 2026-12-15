@@ -4,6 +4,7 @@
 #include "ContentBrowserPanel.h"
 #include "ContentBrowserDragPayload.h"
 #include "ImGuiManager.h"
+#include "TerminalPanel.h"
 #include "ShortcutManager.h"
 #include "Editor_Macros.h"
 
@@ -118,6 +119,14 @@ void ContentBrowserTreeItem::ContextMenu(ContentBrowserPanel& browser, const std
 		if (ImGui::MenuItem((ICON_FA_FOLDER_OPEN " " + LOCAL_LABEL("EditorCommon.ShowInExplorer")).c_str()))
 		{
 			ShellExecuteA(NULL, "open", path.string().c_str(), NULL, NULL, SW_SHOWNORMAL);
+		}
+		if (ImGui::MenuItem((ICON_FA_TERMINAL " " + LOCAL_LABEL("Terminal.OpenHere")).c_str()))
+		{
+			if (auto* terminal = dynamic_cast<TerminalPanel*>(ImGuiManager::Get().GetImGuiPanel(L"Terminal")))
+			{
+				terminal->OpenNewTab(path);
+				terminal->Focus();
+			}
 		}
 
 		browser.DrawPathCopyMenu({ path });

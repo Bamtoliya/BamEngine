@@ -1,6 +1,7 @@
 #include "ScriptableEntity.h"
 #include "NativeScriptRegistry.h"
 #include "NativeScriptComponent.h"
+#include "ConsoleRegistry.h"
 #include <iostream>
 
 namespace

@@ -95,3 +95,7 @@ Action,Timeline.NextMarker,Next Marker,다음 마커로 이동
 Action,Timeline.GoToSelection,Go to Selected Item,선택 항목으로 이동
 Action,Timeline.ToggleSnap,Toggle Snap,스냅 켜기/끄기
 Action,Viewport.Screenshot,Save Viewport Screenshot,뷰포트 스크린샷 저장
+Action,Terminal.TogglePanel,Toggle Embedded Terminal,내장 터미널 토글
+Action,Terminal.NewTab,New Terminal Tab,새 터미널 탭
+Action,Terminal.Clear,Clear Terminal,터미널 지우기
+Action,Console.ToggleOverlay,Toggle Developer Console Overlay,개발자 콘솔 오버레이 토글

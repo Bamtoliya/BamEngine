@@ -27,6 +27,7 @@ private:
     float m_DraftFontSize = 18.0f;
     bool m_DraftAutoSaveEnabled = true;
     int32 m_DraftAutoSaveIntervalMinutes = 5;
+    bool m_DraftEnableAIBridge = false;
 
     bool m_LanguageDirty = false;
     bool m_UIScaleDirty = false;

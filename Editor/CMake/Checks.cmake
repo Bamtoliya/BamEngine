@@ -377,3 +377,55 @@ endif()
 if(BUILD_TESTING)
     add_test(NAME GameTemplateCheck COMMAND GameTemplateCheck)
 endif()
+
+if(WIN32)
+    add_executable(EditorBridgeCheck
+        examples/EditorBridgeCheck.cpp
+        Source/Automation/Private/EditorBridgeProtocol.cpp
+        Source/Automation/Private/EditorBridgeServer.cpp)
+    target_include_directories(EditorBridgeCheck PRIVATE
+        "${EDITOR_SOURCE_DIR}/Automation/Public")
+    target_link_libraries(EditorBridgeCheck PRIVATE BamEngine bcrypt ws2_32)
+    target_compile_definitions(EditorBridgeCheck PRIVATE NOMINMAX)
+    set_target_properties(EditorBridgeCheck PROPERTIES UNITY_BUILD OFF FOLDER "Checks")
+    if(MSVC)
+        target_compile_options(EditorBridgeCheck PRIVATE /utf-8)
+    endif()
+    if(BUILD_TESTING)
+        add_test(NAME EditorBridgeCheck COMMAND EditorBridgeCheck)
+    endif()
+endif()
+
+add_executable(TerminalBufferCheck
+    examples/TerminalBufferCheck.cpp
+    Source/Terminal/Private/TerminalBuffer.cpp)
+target_include_directories(TerminalBufferCheck PRIVATE
+    "${EDITOR_SOURCE_DIR}/Terminal/Public")
+target_link_libraries(TerminalBufferCheck PRIVATE libvterm)
+set_target_properties(TerminalBufferCheck PROPERTIES UNITY_BUILD OFF FOLDER "Checks")
+if(MSVC)
+    target_compile_options(TerminalBufferCheck PRIVATE /utf-8)
+endif()
+if(BUILD_TESTING)
+    add_test(NAME TerminalBufferCheck COMMAND TerminalBufferCheck)
+endif()
+
+if(WIN32)
+    add_executable(ConPtySessionCheck
+        examples/ConPtySessionCheck.cpp
+        Source/Terminal/Private/TerminalBuffer.cpp
+        Source/Terminal/Private/TerminalSession.cpp
+        Source/Terminal/Private/Platform/Win32/ConPtyBackend.cpp)
+    target_include_directories(ConPtySessionCheck PRIVATE
+        "${EDITOR_SOURCE_DIR}/Terminal/Public")
+    target_link_libraries(ConPtySessionCheck PRIVATE libvterm)
+    target_compile_definitions(ConPtySessionCheck PRIVATE NOMINMAX)
+    set_target_properties(ConPtySessionCheck PROPERTIES UNITY_BUILD OFF FOLDER "Checks")
+    if(MSVC)
+        target_compile_options(ConPtySessionCheck PRIVATE /utf-8)
+    endif()
+    if(BUILD_TESTING)
+        add_test(NAME ConPtySessionCheck COMMAND ConPtySessionCheck)
+        set_tests_properties(ConPtySessionCheck PROPERTIES TIMEOUT 30)
+    endif()
+endif()

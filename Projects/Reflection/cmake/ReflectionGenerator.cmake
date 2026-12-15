@@ -58,6 +58,8 @@ add_executable(ReflectionGenerator
     generator/ReflectionUnit.cpp
     generator/RegistrationEmitter.h
     generator/RegistrationEmitter.cpp
+    generator/SchemaEmitter.h
+    generator/SchemaEmitter.cpp
 )
 
 target_compile_features(ReflectionGenerator PRIVATE cxx_std_20)

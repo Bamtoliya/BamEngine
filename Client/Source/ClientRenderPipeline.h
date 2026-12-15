@@ -49,6 +49,7 @@ namespace Client
             m_SceneRenderer.SetSubsurfaceScattering(enabled, width);
         }
         bool UsesDeferredProfile() const { return m_PresentPass != Engine::INVALID_PASS_ID; }
+        const std::wstring& GetLastColorTargetName() const { return m_LastColorTarget; }
 
     private:
         Engine::DeferredProfilePasses m_Passes;
@@ -64,5 +65,6 @@ namespace Client
         bool m_PointUpscale = false;
         Engine::uint32 m_OutputWidth = 0;
         Engine::uint32 m_OutputHeight = 0;
+        std::wstring m_LastColorTarget;
     };
 }

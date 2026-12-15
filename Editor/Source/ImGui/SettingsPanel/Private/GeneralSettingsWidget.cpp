@@ -14,6 +14,7 @@ void GeneralSettingsWidget::ReloadDraft(const EditorPreferences& preferences)
     m_DraftFontSize = preferences.FontSize >= 10.0f ? preferences.FontSize : 18.0f;
     m_DraftAutoSaveEnabled = preferences.AutoSaveEnabled;
     m_DraftAutoSaveIntervalMinutes = preferences.AutoSaveIntervalMinutes;
+    m_DraftEnableAIBridge = preferences.EnableAIBridge;
 
     m_LanguageDirty = false;
     m_UIScaleDirty = false;
@@ -30,6 +31,7 @@ void GeneralSettingsWidget::ResetToDefaults(const EditorPreferences& defaults)
     m_DraftFontSize = defaults.FontSize;
     m_DraftAutoSaveEnabled = defaults.AutoSaveEnabled;
     m_DraftAutoSaveIntervalMinutes = defaults.AutoSaveIntervalMinutes;
+    m_DraftEnableAIBridge = defaults.EnableAIBridge;
 
     m_LanguageDirty = true;
     m_UIScaleDirty = true;
@@ -47,6 +49,7 @@ void GeneralSettingsWidget::WriteDraft(EditorPreferences& candidate) const
 
     candidate.AutoSaveEnabled = m_DraftAutoSaveEnabled;
     candidate.AutoSaveIntervalMinutes = m_DraftAutoSaveIntervalMinutes;
+    candidate.EnableAIBridge = m_DraftEnableAIBridge;
     candidate.CustomFontPath = m_DraftCustomFontPath;
     candidate.FontSize = m_DraftFontSize;
 }
@@ -195,6 +198,29 @@ void GeneralSettingsWidget::Draw()
                 if (ImGui::SliderInt("###AutoSaveInterval", &m_DraftAutoSaveIntervalMinutes, 1, 60, "%d min"))
                     m_EditorDirty = true;
             }
+
+            EditorUI::EndPropertyTable();
+        }
+        ImGui::Spacing();
+    }
+
+    // 5. AI 에이전트 브리지
+    if (ImGui::CollapsingHeader(LOCAL_CSTR("Settings.SectionAIBridge"), ImGuiTreeNodeFlags_DefaultOpen))
+    {
+        if (EditorUI::BeginPropertyTable("##GeneralAIBridgeTable", tableStyle))
+        {
+            ImGui::TableNextRow();
+            ImGui::TableSetColumnIndex(0);
+            ImGui::AlignTextToFramePadding();
+            ImGui::TextUnformatted(LOCAL_CSTR("Settings.EnableAIBridge"));
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("%s", LOCAL_CSTR("Settings.EnableAIBridgeHint"));
+
+            ImGui::TableSetColumnIndex(1);
+            if (ImGui::Checkbox("###EnableAIBridge", &m_DraftEnableAIBridge))
+                m_EditorDirty = true;
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("%s", LOCAL_CSTR("Settings.EnableAIBridgeHint"));
 
             EditorUI::EndPropertyTable();
         }

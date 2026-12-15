@@ -1,5 +1,6 @@
 ﻿#pragma once
 #include "ImGuiManager.h"
+#include "TerminalPanel.h"
 #include "EditorAssetFactory.h"
 #include "AssetFileActions.h"
 #include "ContentBrowserGridItem.h"
@@ -706,6 +707,17 @@ void ContentBrowserGridItem::ContextMenu(ContentBrowserPanel& browser, ImGuiSele
 			{
 				const std::wstring param = L"/select,\"" + absPath + L"\"";
 				ShellExecuteW(nullptr, L"open", L"explorer.exe", param.c_str(), nullptr, SW_SHOWNORMAL);
+			}
+		}
+		if (isDir)
+		{
+			if (ImGui::MenuItem((ICON_FA_TERMINAL " " + LOCAL_LABEL("Terminal.OpenHere")).c_str()))
+			{
+				if (auto* terminal = dynamic_cast<TerminalPanel*>(ImGuiManager::Get().GetImGuiPanel(L"Terminal")))
+				{
+					terminal->OpenNewTab(path);
+					terminal->Focus();
+				}
 			}
 		}
 		if (isDir && browser.IsExternalUnregisteredDirectory(path))

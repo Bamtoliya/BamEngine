@@ -657,11 +657,22 @@ int main()
         EXPECT_EQ(ProjectDescriptor::FindProjectFile(testProjDir), PlatformPath::Normalize(testProjFile));
         EXPECT_EQ(ProjectDescriptor::FindProjectFile(testProjFile), PlatformPath::Normalize(testProjFile));
 
-        // (4) ScaffoldNewProject 격리 디렉터리 및 필수 파일 생성 검증
+        // (4) ScaffoldNewProject 격리 디렉터리 및 필수 파일 + AI 컨텍스트 패키지 생성 검증
+        const fs::path fakeEngineRoot = PlatformPath::Normalize(tempRoot / "FakeEngineRoot");
+        fs::create_directories(fakeEngineRoot / "Config");
+        {
+            std::ofstream schemaOut(fakeEngineRoot / "Config" / "engine-schema.json", std::ios::binary);
+            schemaOut << "{\"schemaVersion\":1,\"module\":\"BamEngine\"}\n";
+        }
+        const fs::path prevEngineRoot = PlatformPath::GetEngineRoot();
+        PlatformPath::SetEngineRoot(fakeEngineRoot);
+
         const fs::path scaffoldDir = PlatformPath::Normalize(tempRoot / "ScaffoldedGame");
         fs::path createdProjFile;
         std::string scaffoldErr;
         EXPECT_TRUE(ProjectDescriptor::ScaffoldNewProject(scaffoldDir, "ScaffoldedGame", &createdProjFile, &scaffoldErr, EProjectTemplate::Empty));
+        PlatformPath::SetEngineRoot(prevEngineRoot);
+
         EXPECT_TRUE(fs::exists(createdProjFile));
         EXPECT_EQ(createdProjFile, PlatformPath::Normalize(scaffoldDir / "ScaffoldedGame.bamproject"));
         EXPECT_TRUE(fs::exists(scaffoldDir / "Config" / "Project.json"));
@@ -669,6 +680,24 @@ int main()
         const std::string configText((std::istreambuf_iterator<char>(settings)), std::istreambuf_iterator<char>());
         EXPECT_TRUE(configText.find(ProjectSettings::DefaultStartupManifestPath) != std::string::npos);
         EXPECT_TRUE(fs::exists(scaffoldDir / "Assets" / "Scenes" / "Main.bamscene.json"));
+
+        // AI 컨텍스트 패키지(AGENTS.md, Docs/GameQuickReference.md, Config/engine-schema.json) 검증
+        EXPECT_TRUE(fs::exists(scaffoldDir / "AGENTS.md"));
+        EXPECT_TRUE(fs::exists(scaffoldDir / "Docs" / "GameQuickReference.md"));
+        EXPECT_TRUE(fs::exists(scaffoldDir / "Config" / "engine-schema.json"));
+        {
+            std::ifstream agentsIn(scaffoldDir / "AGENTS.md");
+            const std::string agentsText((std::istreambuf_iterator<char>(agentsIn)), std::istreambuf_iterator<char>());
+            EXPECT_TRUE(agentsText.find("Config/engine-schema.json") != std::string::npos);
+            EXPECT_TRUE(agentsText.find("BamTool validate-scene") != std::string::npos);
+            EXPECT_TRUE(agentsText.find("Project://") != std::string::npos);
+        }
+        {
+            std::ifstream quickIn(scaffoldDir / "Docs" / "GameQuickReference.md");
+            const std::string quickText((std::istreambuf_iterator<char>(quickIn)), std::istreambuf_iterator<char>());
+            EXPECT_TRUE(quickText.find("ScriptableEntity") != std::string::npos);
+            EXPECT_TRUE(quickText.find("patch-scene") != std::string::npos);
+        }
 
         ProjectDescriptor scaffoldDesc;
         EXPECT_TRUE(ProjectDescriptor::LoadFromFile(createdProjFile, scaffoldDesc, &loadErr));

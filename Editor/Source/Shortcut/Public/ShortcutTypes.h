@@ -27,6 +27,7 @@ enum class EShortcutContext : uint8
     NodeGraph,      // 노드 그래프 편집기(GraphEditor·MaterialEditor·AnimatorGraph·AIGraphEditor) 공용 상위 문맥. 패널이 직접 보고하지 않는다.
     AIGraphEditor,  // AI 상태 머신·Behavior Tree 그래프 편집기 활성 시
     FoliageTypeEditor, // 식생 타입 에셋 편집기 활성 시
+    Terminal,       // 내장 ConPTY 터미널 패널 활성 시 (전역 단축키 격리)
     Count
 };
 
@@ -58,6 +59,7 @@ struct EditorAction
     bool WhileHeld = false;
     std::wstring PanelScope;
     bool AllowInModalPreview = false; // 모달 팝업 안의 프리뷰 뷰포트가 대상일 때도 실행 허용
+    bool AllowInTerminal = false;     // 터미널 포커스(EShortcutContext::Terminal) 중에도 전역 실행 허용
 };
 
 END

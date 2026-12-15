@@ -3,7 +3,7 @@
 function(reflection_generate)
     set(_single_value_arguments
         TARGET MODULE GENERATOR RESOURCE_DIR VISIBILITY TYPE_LIST_METADATA CXX_STANDARD
-        HEADER_INCLUDE_ROOT OUTPUT_DIRECTORY REGISTRY_HEADER REGISTRY_TYPE
+        HEADER_INCLUDE_ROOT OUTPUT_DIRECTORY REGISTRY_HEADER REGISTRY_TYPE SCHEMA_OUTPUT
     )
 
     cmake_parse_arguments(PARSE_ARGV 0 arg
@@ -226,6 +226,20 @@ function(reflection_generate)
     endif()
 
     set(_input_cpp "${_base_directory}/ReflectionInput.cpp")
+    set(_schema_output)
+    set(_schema_arguments)
+
+    if(arg_SCHEMA_OUTPUT)
+        get_filename_component(_schema_output "${arg_SCHEMA_OUTPUT}" ABSOLUTE
+            BASE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
+
+        if(_schema_output MATCHES "[\"\r\n]")
+            message(FATAL_ERROR "Unsupported schema output path: ${_schema_output}")
+        endif()
+
+        list(APPEND _schema_arguments --schema-output "${_schema_output}")
+    endif()
+
     set(_generated_cpp "${_generated_directory}/${arg_MODULE}.gen.cpp")
     set(_generated_header "${_generated_directory}/${arg_MODULE}.gen.h")
     set(_depfile "${_generated_directory}/${arg_MODULE}.gen.d")
@@ -243,6 +257,7 @@ function(reflection_generate)
             "--type-list-metadata=${arg_TYPE_LIST_METADATA}"
             ${_header_arguments}
             ${_registry_arguments}
+            ${_schema_arguments}
             --output "${_generated_cpp}"
             --depfile "${_depfile}"
             "${_input_cpp}"
@@ -280,6 +295,10 @@ function(reflection_generate)
         REFLECTION_MODULES "${arg_MODULE}")
     set_property(TARGET "${arg_TARGET}" APPEND PROPERTY
         REFLECTION_METADATA_FILES "${_metadata_json}")
+    if(_schema_output)
+        set_property(TARGET "${arg_TARGET}" APPEND PROPERTY
+            REFLECTION_SCHEMA_FILES "${_schema_output}")
+    endif()
 
     if(arg_REGISTRY_TYPE)
         set_property(TARGET "${arg_TARGET}" PROPERTY REFLECTION_REGISTRY_OWNER "${arg_REGISTRY_TYPE}")

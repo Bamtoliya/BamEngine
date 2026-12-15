@@ -7,6 +7,7 @@
 #include <utility>
 #include <string_view>
 #include <filesystem>
+#include <vector>
 #include <fmt/format.h>
 
 #include "LogEntry.h"
@@ -24,6 +25,7 @@ public:
 	ENGINE_API static void SetMinLevel(ELogLevel level);
 	ENGINE_API static bool IsEnabled(ELogLevel level);
 	ENGINE_API static LogBatch DrainPendingEntries();
+	ENGINE_API static std::vector<LogEntry> SnapshotRecentEntries(std::size_t maxCount = 200, ELogLevel minLevel = ELogLevel::Trace);
 
 	template<typename... Args>
 	static void Log(ELogLevel level, std::string_view source, std::string_view category, std::source_location location, fmt::format_string<Args...> format, Args&&... args)

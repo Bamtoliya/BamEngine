@@ -101,6 +101,117 @@ namespace Engine
             return sanitized;
         }
 
+        std::string BuildGameProjectAgentsMd(std::string_view projectName, std::string_view moduleName)
+        {
+            std::string text;
+            text.reserve(2400);
+            text += "# ";
+            text += projectName;
+            text += " — AI Agent Project Guide\n\n";
+            text += "This project runs on **BamEngine**. Follow these rules when authoring scenes, assets, or gameplay code.\n\n";
+            text += "## 1. Project Layout & Virtual URIs\n";
+            text += "- `Config/Project.json`: startup scene, render pipeline profile, and window settings.\n";
+            text += "- `Config/engine-schema.json`: machine-readable catalog of reflected Engine enums, components, properties, and metadata.\n";
+            text += "- `Assets/`: project content root mapped to `Project://` (for example, `Project://Scenes/Main.bamscene.json`).\n";
+            text += "- `Engine/Resources/`: built-in engine assets mapped to `Engine://` (read-only).\n";
+            if (!moduleName.empty())
+            {
+                text += "- `Source/";
+                text += moduleName;
+                text += "/`: C++ gameplay module built via `bamengine_add_game_module`.\n";
+            }
+            text += "- Never hardcode machine-local absolute paths in scenes, assets, or scripts. Always use `Project://` or `Engine://` URIs.\n\n";
+            text += "## 2. Coordinate System & Units\n";
+            text += "- Left-handed coordinate system: `+X` Right, `+Y` Up, `+Z` Forward.\n";
+            text += "- `Engine::TransformComponent`: `position` in meters (`[x, y, z]`), `eulerRotation` in degrees (`[pitch, yaw, roll]`), `rotation` as quaternion `[x, y, z, w]`, `scale` as `[x, y, z]`.\n\n";
+            text += "## 3. Schema-First Authoring (No Guessing)\n";
+            text += "- Before adding or editing any component, look up its exact qualified name, property names, types, enum values, and metadata (`Editable`, `NoSerialize`, `RangeMin`, `RangeMax`, `Bitmask`) in `Config/engine-schema.json`.\n";
+            text += "- Do not hand-edit `.bamscene.json` text directly when modifying hierarchy or components. Use `BamTool` so persistent IDs, hierarchy links, and `ResourceReferences` stay valid.\n\n";
+            text += "## 4. Automated Verification Loop\n";
+            text += "1. Inspect scene structure:\n";
+            text += "   `BamTool inspect-scene --project . --scene Project://Scenes/Main.bamscene.json --components`\n";
+            text += "2. Patch scene atomically (supports `--dry-run`):\n";
+            text += "   `BamTool patch-scene --project . --scene Project://Scenes/Main.bamscene.json --ops ops.json`\n";
+            text += "3. Validate scene integrity and resource references:\n";
+            text += "   `BamTool validate-scene --project . --scene Project://Scenes/Main.bamscene.json`\n";
+            text += "4. Capture rendered output and inspect logs:\n";
+            text += "   `Client --project . --scene Project://Scenes/Main.bamscene.json --frames 15 --width 1280 --height 720 --screenshot Saved/Screenshots/verify.png --log-json Saved/Screenshots/verify.json --exit`\n\n";
+            text += "## 5. C++ Gameplay API Boundaries\n";
+            text += "- Include only public engine headers exposed by `BamEngine::Engine`. Do not reach into engine `Private/` headers or internal singletons.\n";
+            text += "- See `Docs/GameQuickReference.md` for minimal verified C++ patterns.\n";
+            return text;
+        }
+
+        std::string BuildGameQuickReferenceMd(std::string_view projectName, std::string_view moduleName)
+        {
+            std::string text;
+            text.reserve(2800);
+            text += "# ";
+            text += projectName;
+            text += " — BamEngine Quick Reference\n\n";
+            text += "## 1. Create an Entity and Store a Safe Weak Reference\n";
+            text += "```cpp\n";
+            text += "#include \"Scene.h\"\n";
+            text += "#include \"NameComponent.h\"\n";
+            text += "#include \"TransformComponent.h\"\n\n";
+            text += "Engine::Entity::WeakRef SpawnMarker(Engine::Scene& scene)\n";
+            text += "{\n";
+            text += "    auto& entity = scene.CreateEntity();\n";
+            text += "    entity.AddComponent<Engine::NameComponent>(L\"Marker\");\n";
+            text += "    auto& transform = entity.AddComponent<Engine::TransformComponent>();\n";
+            text += "    transform.position = { 0.0f, 1.0f, 0.0f };\n";
+            text += "    return entity.GetWeakRef();\n";
+            text += "}\n";
+            text += "```\n";
+            text += "- Across frames, resolve weak references with `Engine::Entity::Resolve(ref)` and check for `nullptr`.\n";
+            text += "- Check `scene.HasComponent<T>(entity)` before `entity.GetComponent<T>()` when presence is not guaranteed.\n\n";
+            text += "## 2. Load a Resource with a Typed Handle\n";
+            text += "```cpp\n";
+            text += "#include \"ResourceManager.h\"\n";
+            text += "#include \"Material.h\"\n\n";
+            text += "Engine::ResourceHandle<Engine::Material> LoadCardMaterial()\n";
+            text += "{\n";
+            text += "    return Engine::ResourceHandle<Engine::Material>(\n";
+            text += "        Engine::ResourceManager::Get().LoadFile(L\"Project://Materials/Card.bammat.json\"));\n";
+            text += "}\n";
+            text += "```\n";
+            text += "- Always verify `handle.Get() != nullptr` and store the `ResourceHandle<T>` (not a raw pointer) to retain ownership.\n\n";
+            text += "## 3. Native Script Callback (`ScriptableEntity`)\n";
+            text += "```cpp\n";
+            text += "#include \"ScriptableEntity.h\"\n\n";
+            text += "class GoalTrigger final : public Engine::ScriptableEntity\n";
+            text += "{\n";
+            text += "public:\n";
+            text += "    void OnTriggerEnter(entt::entity other) override\n";
+            text += "    {\n";
+            text += "        m_LastEntered = other;\n";
+            text += "    }\n\n";
+            text += "private:\n";
+            text += "    entt::entity m_LastEntered = entt::null;\n";
+            text += "};\n";
+            text += "```\n";
+            text += "- Register script factories in your module's `OnLoad()` via `Engine::NativeScriptRegistry` and unregister them in `OnUnload()`.\n\n";
+            text += "## 4. `BamTool patch-scene` Operation Example\n";
+            text += "```json\n";
+            text += "{\n";
+            text += "  \"ops\": [\n";
+            text += "    { \"op\": \"create_entity\", \"ref\": \"prop\", \"name\": \"Crate\", \"parentId\": 0 },\n";
+            text += "    { \"op\": \"add_component\", \"entityRef\": \"prop\", \"type\": \"Engine::TransformComponent\",\n";
+            text += "      \"data\": { \"position\": [0.0, 1.0, 4.0], \"scale\": [1.0, 1.0, 1.0] } }\n";
+            text += "  ]\n";
+            text += "}\n";
+            text += "```\n";
+            if (!moduleName.empty())
+            {
+                text += "\n## 5. C++ Module Build (`Source/";
+                text += moduleName;
+                text += "`)\n";
+                text += "- Set `BAMENGINE_ROOT` to your BamEngine checkout and configure `Source/CMakeLists.txt`.\n";
+                text += "- Headers with `CLASS(...)`, `STRUCT(...)`, `ENUM(...)`, `PROPERTY(...)`, or `FUNCTION(...)` are collected automatically by `bamengine_add_game_module`.\n";
+            }
+            return text;
+        }
+
         bool WriteUtf8File(const std::filesystem::path& filePath, std::string_view content, std::string* outError)
         {
             std::error_code ec;
@@ -562,6 +673,43 @@ namespace Engine
 
             if (!ProjectDescriptorDetail::WriteUtf8File(moduleDir / (Utf8ToPath(moduleName).wstring() + L".cpp"), moduleCpp, outError))
                 return false;
+        }
+
+        // 5. Game-project AI context package (AGENTS.md, Docs/GameQuickReference.md, optional Config/engine-schema.json)
+        if (!ProjectDescriptorDetail::WriteUtf8File(
+                normDir / "AGENTS.md",
+                ProjectDescriptorDetail::BuildGameProjectAgentsMd(trimmedName, moduleName),
+                outError))
+        {
+            return false;
+        }
+
+        if (!ProjectDescriptorDetail::WriteUtf8File(
+                normDir / "Docs" / "GameQuickReference.md",
+                ProjectDescriptorDetail::BuildGameQuickReferenceMd(trimmedName, moduleName),
+                outError))
+        {
+            return false;
+        }
+
+        const std::filesystem::path engineRoot = PlatformPath::GetEngineRoot();
+        if (!engineRoot.empty())
+        {
+            const std::filesystem::path sourceSchema = engineRoot / "Config" / "engine-schema.json";
+            std::error_code schemaEc;
+            if (std::filesystem::is_regular_file(sourceSchema, schemaEc) && !schemaEc)
+            {
+                std::filesystem::copy_file(
+                    sourceSchema,
+                    configDir / "engine-schema.json",
+                    std::filesystem::copy_options::overwrite_existing,
+                    schemaEc);
+                if (schemaEc)
+                {
+                    ProjectDescriptorDetail::SetError(outError, "Failed to copy engine-schema.json: " + schemaEc.message());
+                    return false;
+                }
+            }
         }
 
         if (outProjectFile) *outProjectFile = bamProjectPath;

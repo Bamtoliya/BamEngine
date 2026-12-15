@@ -14,11 +14,10 @@
 #include "RHI.h"
 #include "RHITexture.h"
 #include "PlatformPath.h"
-#include <stb_image_write.h>
+#include "TextureReadbackPng.h"
 #include <chrono>
 #include <cstdio>
 #include <ctime>
-#include <fstream>
 
 #pragma region Contructor&Destructor
 EResult BaseViewportPanel::OnInitialize(void* arg)
@@ -615,30 +614,6 @@ void BaseViewportPanel::ProcessScreenshotRequest()
 	auto* rt = RenderTargetManager::Get().GetRenderTarget(m_DisplayRTName);
 	auto* texture = rt ? rt->GetTexture() : nullptr;
 	Engine::RHI* rhi = Renderer::Get().GetRHI();
-	if (!texture || !rhi)
-	{
-		notify(LOCAL("Viewport.ScreenshotNoImage"), ELogLevel::Warn);
-		return;
-	}
-
-	// 톤매핑·감마가 끝난 RGBA8 출력만 그대로 저장한다. HDR·float 채널은 표시 변환 규칙이 따로 있어 제외한다.
-	const auto format = texture->GetFormat();
-	if (format != Engine::ETextureFormat::R8G8B8A8_UNORM && format != Engine::ETextureFormat::R8G8B8A8_UNORM_SRGB)
-	{
-		notify(LOCAL("Viewport.ScreenshotUnsupportedFormat"), ELogLevel::Warn);
-		return;
-	}
-
-	const uint32 width = texture->GetWidth();
-	const uint32 height = texture->GetHeight();
-	std::vector<uint8> pixels(static_cast<size_t>(width) * height * 4);
-	if (rhi->ReadTexturePixels(texture, pixels.data(), static_cast<uint32>(pixels.size())) != EResult::Success)
-	{
-		notify(LOCAL("Viewport.ScreenshotReadbackFailed"), ELogLevel::Error);
-		return;
-	}
-	for (size_t i = 3; i < pixels.size(); i += 4)
-		pixels[i] = 255; // 후처리가 남긴 알파 때문에 PNG가 비쳐 보이지 않게 불투명으로 저장한다.
 
 	const auto now = std::chrono::system_clock::now();
 	const std::time_t time = std::chrono::system_clock::to_time_t(now);
@@ -652,19 +627,34 @@ void BaseViewportPanel::ProcessScreenshotRequest()
 
 	const std::filesystem::path directory = Engine::PlatformPath::GetProjectRoot() / "Saved" / "Screenshots";
 	const std::filesystem::path path = directory / (m_Name + suffix);
-	std::error_code ec;
-	std::filesystem::create_directories(directory, ec);
-
-	// stbi_write_png는 좁은 문자 경로만 받으므로 한글 경로를 위해 wide 경로 스트림으로 쓴다.
-	std::ofstream out(path, std::ios::binary);
-	const auto write = [](void* context, void* data, int size) { static_cast<std::ofstream*>(context)->write(static_cast<const char*>(data), size); };
-	const bool encoded = out && stbi_write_png_to_func(write, &out, static_cast<int>(width), static_cast<int>(height), 4, pixels.data(), static_cast<int>(width * 4)) != 0;
-	out.close();
-
 	const string displayPath = Engine::Unicode::WideToUtf8(path.wstring());
-	if (encoded && !out.fail())
+
+	const auto capture = Engine::SaveTextureToPng(rhi, texture, path, true);
+	switch (capture.Status)
+	{
+	case Engine::ETexturePngCaptureStatus::Success:
 		notify(LOCAL_FMT("Viewport.ScreenshotSaved", displayPath), ELogLevel::Info);
-	else
+		break;
+	case Engine::ETexturePngCaptureStatus::NoImage:
+		notify(LOCAL("Viewport.ScreenshotNoImage"), ELogLevel::Warn);
+		break;
+	case Engine::ETexturePngCaptureStatus::UnsupportedFormat:
+		notify(LOCAL("Viewport.ScreenshotUnsupportedFormat"), ELogLevel::Warn);
+		break;
+	case Engine::ETexturePngCaptureStatus::ReadbackFailed:
+		notify(LOCAL("Viewport.ScreenshotReadbackFailed"), ELogLevel::Error);
+		break;
+	case Engine::ETexturePngCaptureStatus::SaveFailed:
 		notify(LOCAL_FMT("Viewport.ScreenshotSaveFailed", displayPath), ELogLevel::Error);
+		break;
+	}
+}
+
+Engine::TexturePngCaptureResult BaseViewportPanel::CaptureToPath(const std::filesystem::path& outputPath, bool allowFloatConversion) const
+{
+	auto* rt = RenderTargetManager::Get().GetRenderTarget(m_DisplayRTName);
+	auto* texture = rt ? rt->GetTexture() : nullptr;
+	Engine::RHI* rhi = Renderer::IsCreated() ? Renderer::Get().GetRHI() : nullptr;
+	return Engine::SaveTextureToPng(rhi, texture, outputPath, true, allowFloatConversion);
 }
 #pragma endregion

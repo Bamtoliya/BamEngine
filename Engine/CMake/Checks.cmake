@@ -76,6 +76,7 @@ foreach(check_target IN ITEMS
     RuntimeSystemManifestCheck
     ResourceHandleCheck
     AssetIdCheck
+    ConsoleRegistryCheck
 )
     add_executable(${check_target} examples/${check_target}.cpp)
     target_link_libraries(${check_target} PRIVATE BamEngine)
@@ -90,7 +91,7 @@ foreach(check_target IN ITEMS
     endif()
 endforeach()
 
-set_target_properties(NativeScriptApiCheck RuntimeSystemManifestCheck PROPERTIES DISABLE_PRECOMPILE_HEADERS ON)
+set_target_properties(NativeScriptApiCheck RuntimeSystemManifestCheck ConsoleRegistryCheck PROPERTIES DISABLE_PRECOMPILE_HEADERS ON)
 
 add_executable(BlendTree2DCheck examples/BlendTree2DCheck.cpp)
 target_link_libraries(BlendTree2DCheck PRIVATE BamEngine)

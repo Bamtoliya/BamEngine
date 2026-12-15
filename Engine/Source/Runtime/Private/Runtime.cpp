@@ -2,6 +2,8 @@
 #include "Runtime.h"
 #include "Core/Path/Private/RuntimePathScope.h"
 #include "Runtime/Private/RuntimeFeatureBindings.h"
+#include "Runtime/Private/ConsoleBindings.h"
+#include "ConsoleRegistry.h"
 #include "Renderer.h"
 #include "TimeManager.h"
 #include "InputManager.h"
@@ -104,6 +106,15 @@ EResult Runtime::Initialize(void* arg)
 
 	SyncContext();
 	RegisterDefaultRuntimeFeatureHooks(m_LifecycleHooks);
+	RegisterRuntimeConsoleBindings(this, m_LifecycleHooks);
+	{
+		const auto autoExecPath = ResolveProjectRelativePath("Config/AutoExec.cfg");
+		const auto execResult = ConsoleRegistry::Get().ExecuteFile(autoExecPath, true);
+		if (!execResult.Succeeded())
+		{
+			BAM_LOG(Warn, "Engine", "Console", "AutoExec.cfg completed with errors ({})", autoExecPath.string());
+		}
+	}
 	paths.Commit();
 	return EResult::Success;
 }
@@ -152,6 +163,7 @@ void Runtime::ConfigurePaths(const RUNTIMEDESC& desc)
 
 void Runtime::Free()
 {
+	UnregisterRuntimeConsoleBindings(this);
 	if (RuntimeSettingsManager::IsCreated())
 		RuntimeSettingsManager::Get().UnbindRuntime();
 	RuntimeSettingsManager::Destroy();

@@ -1,0 +1,23 @@
+{
+  "name": "bamengine-mcp",
+  "version": "0.1.0",
+  "description": "Unified MCP server for BamEngine (live Editor bridge + offline BamTool/Client CLI fallback)",
+  "type": "module",
+  "main": "dist/src/index.js",
+  "bin": {
+    "bamengine-mcp": "dist/src/index.js"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "start": "node dist/src/index.js",
+    "test": "npm run build && node --test dist/test/*.test.js"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.12.0",
+    "zod": "^3.24.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.8.0"
+  }
+}
