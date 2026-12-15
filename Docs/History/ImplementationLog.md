@@ -2,6 +2,17 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-15] 물 재작성 R6a: WaterBodyComponent를 새 물 경로에 연결(BodyType 파도, 강 흐름, 수중 판정)
+
+- **조사**: `TerrainSystem`이 수체마다 메시(호수·바다 격자, 강 스플라인, 얕은 물 솔버)를 만들고 `StaticDrawCommand`로 제출한다. 기본 머티리얼 `WaterMaterial`(gbufferVS + waterPS)은 유지하고(사용자 결정), `Absorption` 매개변수를 가진 새 물 머티리얼을 지정했을 때만 새 경로 규약을 적용한다.
+- **파도 방식(사용자 결정: BodyType 기준)**: 인스턴스 `CustomData.z`가 0이면 VS 기본, 1이면 평면, 2이면 파도. `BodyType == Ocean && UseOceanWaves`일 때만 2를 넣고, 파도 진폭 합만큼 컬링 경계를 넓힌다. VS 키(`waterSurfaceVS`/`waterSurfaceFlatVS`)와 무관하게 수체 종류가 파도를 정한다.
+- **강 흐름**: 정점 색(a < 0.5 흐름, rg 방향, b 속도/4)을 `waterSurfacePS`가 2초 주기 2위상 흐름 맵으로 읽어 잔물결·거품·바닥 커스틱을 흐름 방향으로 민다. 흐르는 픽셀은 잔물결 시간을 0으로 두어 바람 표류가 흐름을 가리지 않게 했다.
+- **강 감김 수정**: `CreateRiverSplineMesh`의 삼각형 감김이 격자와 반대여서 `WaterVisibleFace`가 양면을 모두 버렸다. +Y 앞면으로 바꿨다(유일한 호출부는 `TerrainSystem`).
+- **수중 판정**: `ResolveUnderwaterView`가 `WaterBodyComponent`(캐시 메시, 활성 상태)도 검사한다. 강·얕은 물의 정지 수면은 카메라 위치의 `WaterQuery::SampleAt` 높이를 쓴다.
+- **시험 장면**: `generate_baseline_lab.py` BL_Water에 강(스플라인, 체커 바닥), 평면 VS 바다 수체, 파도 VS 호수 수체(바닥 60 m)를 추가하고 샷 `WT-W0`~`WT-W3`을 등록했다. `BINDING_LAYOUT.md`에 `CustomData.z`·흐름 정점 색 규약을 적었다.
+- **검증(사용자 빌드·캡처)**: W0 강 표시·스플라인 방향 흐름, W2 평면 VS 바다 수체 파도, W3 파도 VS 호수 평면, W1 물속 매질, 기존 머티리얼 육안 이상 없음.
+- **미검증·한계**: 60 m 바닥 W3 재캡처, 흐르지 않는 물 N2 커스틱 회귀, SPIR-V 컴파일, GPU 비용, 2초 흐름 맥동 수용 여부. 대기 패스 커스틱은 흐름을 모른다. 강 물속 전반사 영역이 거의 검다(R4d), 강둑 밖이 열려 있다(R6b). 호수 둘레 어두운 띠는 직선 광선 수심 표본의 시차로, R3b에서 다룬다. 상세는 `Docs/Plans/World/WaterRenderingRebuildPlan.md` 3.14절.
+
 ### [2026-12-15] 물 재작성 R4: 수중 시점(물속 수면, 수중 매질, 빛줄기·물속 커스틱)
 
 - **R4a 물속에서 본 수면**: `waterSurfacePS`가 보이는 뒷면이면 `ShadeWaterUnderside`로 분기한다. 굴절이 없으면 전반사(깊은 물 색), 있으면 스넬 창 안에 굴절된 하늘·수면 위 물체(η² 배)와 태양 투과 광채(`WaterSurfaceTransmission`, Walter 2007 BTDF). 물속에서는 해안·쇄파 거품 판정을 끈다.
@@ -19,7 +30,7 @@ This document tracks implementation details, architectural decisions, and techni
 - **R5·R5b 거품과 커스틱**: `generate_water_foam_caustics.py`가 거품 밀도 맵(`WaterFoamCaustics.png` R, 슬롯 1)을 굽는다. 커스틱은 구운 무늬 대신 잔물결 기울기 맵 두 층의 곡률로 매 프레임 1/|det(I + 0.25·z·H)|를 계산해 형태가 변한다(수심별 밉 선택, 평균 밝기 다항식 보정). 거품은 마루(야코비안)·해안·접촉·쇄파(파고/수심) 덮임에 흐르는 노이즈 얼룩과 0.8 상한을 둔다.
 - **3.11 테스트 수면**: BL_Water 새 물 섹션을 `PlaneMesh`에서 `WaterGridMesh` 타일로 바꿔 정점 변위가 생기게 했고, 거품이 픽셀에서 다시 평가한 야코비안·높이를 쓴다. 생성기의 모든 수면 `castShadow`를 껐다(이중 감쇠).
 - **검증(사용자 빌드·캡처)**: R2c N0·N3·D2, R3 N0~N2 확인. R5b·3.11은 육안 확인 후 거품 어색함을 R5c 후속으로 기록(계획 3.12절). 커스틱은 R4c U2 수조 바닥에서도 확인.
-- **미검증·보류**: 파도 뒷면 반사 수정의 단독 캡처, Translucent GPU 시간(R5 대비), `WaterSurfaceCheck` 실행 결과, SDL/SPIR-V. 타일 관리 B/C안(3.11절), 3D 강체 회전(3.6절), 엔진 수면 그림자 기본값, R5c 거품은 미결. 상세는 계획 3.7~3.12절.
+- **미검증·보류**: 파도 뒷면 반사 수정의 단독 캡처, Translucent GPU 시간(R5 대비), SDL/SPIR-V. (`9f25ba98` 뒤 사용자 빌드·`WaterSurfaceCheck` 통과, 2026-12-15) 타일 관리 B/C안(3.11절), 3D 강체 회전(3.6절), 엔진 수면 그림자 기본값, R5c 거품은 미결. 상세는 계획 3.7~3.12절.
 
 ### [2026-12-15] 물 재작성 R2a·R2b: 런타임 파도 스펙트럼, 구운 잔물결 맵, 부력 폰툰 수정
 
@@ -27,7 +38,7 @@ This document tracks implementation details, architectural decisions, and techni
 - **R2b 잔물결과 러프니스**: 사인파 잔물결은 격자 무늬가 남아 C안으로 바꿨다. `Tools/Scripts/generate_water_ripple_slope.py`가 스펙트럼 k⁻⁴로 구운 512² 기울기 맵(`Engine/Resources/Texture/Water/WaterRippleSlope.png`, RG 기울기·B 평균 제곱 기울기)을 만들고, `waterSurface.hlsli`가 머티리얼 슬롯 0에서 두 층(풍향 −20°/+26°, 타일 T/1.618T)을 겹쳐 샘플한다. 밉으로 잃은 기울기 분산과 Cox–Munk 기준 표현 밖 분산을 러프니스에 더한다. `WaterLightingData` 720바이트(`OceanRipple` 704). 머티리얼 `RippleStrength`(바다 1, 평면 물 0.25).
 - **부력**: `BuoyancySystem::Apply`의 폰툰을 꼭짓점에서 위·아래 절반 중심으로 옮겨 잠김 깊이가 밀도를 따르게 했다. BL_Water 섹션 5(`Live Ocean`, 상자 4개, 샷 `WT-B0`)를 생성기에 추가했다.
 - **검증(사용자)**: R2a 빌드·`WaterSurfaceCheck` 통과, 풍속 변경 반영. R2b C안 육안 채택(격자 무늬 없음). GPU(RTX 4090, Debug): 새 바다 전체 2.31 ms ≈ 기존 2.33 ms, 잔물결 비용은 잡음 수준(약 0.3 ms 이하). 상세는 `Docs/Plans/World/WaterRenderingRebuildPlan.md` 3.3~3.6절.
-- **미검증·보류**: 폰툰 수정 후 `WaterSurfaceCheck`(25·80% 잠김 깊이 검사 추가) 실행 결과 미보고. SDL/SPIR-V 셰이더 미확인. 3D 강체 회전 적분 문제(관성 = 질량, 오일러 각 덧셈)로 부력 상자가 돌고 뒤집힌다 — 후보와 예상 문제는 계획 3.6절, 사용자 결정 대기.
+- **미검증·보류**: 폰툰 수정 후 `WaterSurfaceCheck`(25·80% 잠김 깊이 검사 추가)는 2026-12-15 `9f25ba98` 빌드에서 사용자 통과 확인. SDL/SPIR-V 셰이더 미확인. 3D 강체 회전 적분 문제(관성 = 질량, 오일러 각 덧셈)로 부력 상자가 돌고 뒤집힌다 — 후보와 예상 문제는 계획 3.6절, 사용자 결정 대기.
 - **부수**: `WaterSurfaceCheck`가 `Checks.cmake`에 등록되지 않아 그동안 돌지 않았던 것을 등록했다.
 
 ### [2026-12-15] UR-12 후속 보강: Command Palette 크래시 수정 및 기본 도킹 레이아웃 프리셋 4종 (`feat/ur12-editor-ux`, `16ae6482` 이후)

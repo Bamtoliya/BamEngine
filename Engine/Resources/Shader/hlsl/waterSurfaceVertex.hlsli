@@ -39,21 +39,24 @@ VS_OUTPUT main(VS_INPUT input, uint instanceId : SV_InstanceID)
     const float4 worldPosition = mul(instance.WorldMatrix, float4(input.Position, 1.0f));
 
     // oceanVS와 같은 약속: 머티리얼 CustomData.w가 음수면 그 절댓값 시각으로 파도를 멈춘다(비교 캡처용).
-    const float fixedWaveTime = -GetInstanceMaterialCustomData(instance).w;
+    const float4 customData = GetInstanceMaterialCustomData(instance);
+    const float fixedWaveTime = -customData.w;
     const float waveTime = fixedWaveTime > 0.0f && isfinite(fixedWaveTime) ? fixedWaveTime : commonData.Time;
+    // CustomData.z: 0이면 이 VS의 기본값, 1이면 평면, 2면 파도. WaterBodyComponent는 BodyType·UseOceanWaves로 정해 넣는다(CPU 부력과 같은 기준, R6a).
+    const bool waves = customData.z > 1.5f || (customData.z < 0.5f && WATER_SURFACE_WAVES != 0);
 
-#if WATER_SURFACE_WAVES
-    const OceanSurface surface = EvaluateOcean(worldPosition.xz, waveTime);
-    const float3 displaced = worldPosition.xyz + surface.Offset;
-    output.Normal = normalize(surface.Normal);
-    output.Tangent = normalize(surface.Tangent);
-    output.Jacobian = surface.Jacobian;
-#else
-    const float3 displaced = worldPosition.xyz;
+    float3 displaced = worldPosition.xyz;
     output.Normal = normalize(mul((float3x3)instance.WorldMatrix, input.Normal));
     output.Tangent = normalize(mul((float3x3)instance.WorldMatrix, input.Tangent));
     output.Jacobian = 1.0f;
-#endif
+    [branch] if (waves)
+    {
+        const OceanSurface surface = EvaluateOcean(worldPosition.xz, waveTime);
+        displaced += surface.Offset;
+        output.Normal = normalize(surface.Normal);
+        output.Tangent = normalize(surface.Tangent);
+        output.Jacobian = surface.Jacobian;
+    }
 
     output.Position = mul(commonData.ViewProjection, float4(displaced, 1.0f));
     output.WorldPos = displaced;
@@ -61,7 +64,7 @@ VS_OUTPUT main(VS_INPUT input, uint instanceId : SV_InstanceID)
     output.Color = input.Color;
     output.PickingId = instance.PickingData.x;
     output.RestWaterLevel = worldPosition.y;
-    output.WaveShading = float2(waveTime, WATER_SURFACE_WAVES ? 1.0f : 0.0f);
+    output.WaveShading = float2(waveTime, waves ? 1.0f : 0.0f);
     output.RestXZ = worldPosition.xz;
     return output;
 }

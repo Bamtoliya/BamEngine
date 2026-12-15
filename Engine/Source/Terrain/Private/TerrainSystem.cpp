@@ -4,6 +4,7 @@
 #include "TerrainComponent.h"
 #include "FoliageAppearance.h"
 #include "WaterBodyComponent.h"
+#include "WaterSurface.h"
 #include "ShallowWaterSolver.h"
 #include "BuoyancyComponent.h"
 #include "RigidBodyComponent.h"
@@ -1977,10 +1978,27 @@ void TerrainSystem::OnSubmit(entt::registry& registry, const vector<Scene*>& act
 			waterCmd.worldMatrix = worldTransform.worldMatrix;
 			waterCmd.objectId = { sceneHash, static_cast<uint32>(entt::to_integral(entity)), 0x9000u };
 			waterCmd.pickingId = PickingManager::Get().RegisterPickingEntity<WaterBodyComponent>(scene, entity);
+			// 새 물 경로(waterSurface 계열) 머티리얼이면 파도 여부를 VS 종류가 아니라 BodyType으로 정한다(CustomData.z: 1 평면, 2 파도).
+			// 부력·WaterQuery와 같은 기준이라 화면 수면과 떠 있는 물체가 어긋나지 않는다.
+			const bool surfaceWaves = body.BodyType == EWaterBodyType::Ocean && body.UseOceanWaves;
+			if (waterMat->HasParameter("Absorption"))
+				waterCmd.customData.z = surfaceWaves ? 2.0f : 1.0f;
 			BoundingBox localBounds(body.CachedMesh->GetMin(), body.CachedMesh->GetMax());
 			BoundingBox worldBounds{};
 			if (TerrainUtility::ComputeChunkWorldBounds(localBounds, worldTransform.worldMatrix, worldBounds))
+			{
+				// 파도 정점 변위(높이·수평 모두 진폭 합 이하)만큼 넓혀 가장자리 마루가 컬링되지 않게 한다.
+				if (surfaceWaves)
+				{
+					f32 waveReach = 0.0f;
+					const auto spectrum = WaterSurface::ResolveOceanSpectrum(&scene->GetRegistry());
+					for (uint32 i = 0; i < spectrum.Count; ++i)
+						waveReach += spectrum.Waves[i].Amplitude;
+					worldBounds.min -= vec3(waveReach);
+					worldBounds.max += vec3(waveReach);
+				}
 				waterCmd.worldBounds = worldBounds;
+			}
 
 			for (const TargetPassEntry& target : targetPasses)
 			{

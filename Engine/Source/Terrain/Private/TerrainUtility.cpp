@@ -737,8 +737,10 @@ Mesh* TerrainUtility::CreateRiverSplineMesh(const SplineComponent& spline, const
 			const uint32 i1 = i0 + 1u;
 			const uint32 i2 = i0 + 2u;
 			const uint32 i3 = i0 + 3u;
-			indices.push_back(i0); indices.push_back(i2); indices.push_back(i1);
-			indices.push_back(i1); indices.push_back(i2); indices.push_back(i3);
+			// 위(+Y)에서 볼 때 앞면이 되게 감는다(CreateGridMesh·ShallowWaterSolver와 같음). 왼쪽 점이 +right 반대편이라
+			// 격자와 같은 (i0, i2, i1) 순서면 뒤집힌다. 새 물 셰이더는 보이는 면으로 물속 여부를 정한다(WaterVisibleFace).
+			indices.push_back(i0); indices.push_back(i1); indices.push_back(i2);
+			indices.push_back(i1); indices.push_back(i3); indices.push_back(i2);
 		}
 	}
 

@@ -100,8 +100,29 @@ float4 main(PS_INPUT input, bool frontFace : SV_IsFrontFace) : SV_TARGET
     const float3 V = normalize(commonData.CameraPos - input.WorldPos);
     const float3 legacyZenith = float3(0.68f, 0.80f, 0.94f);
 
-    const WaterSurfaceSample surface = EvaluateWaterSurface(input.Normal, input.RestXZ, input.WaveShading.x, input.WaveShading.y > 0.0f,
+    // 강·천수 메시는 정점 색에 흐름을 담는다(rg 방향, b 속도/4, a < 0.5면 흐름: CreateRiverSplineMesh, ShallowWaterSolver, 기존 waterPS와 같은 약속).
+    // 흐름 맵 두 위상: 잔물결·거품·바닥 커스틱 표본 위치를 흐름 쪽으로 밀고, 한 위상이 처음으로 되돌아갈 때는 다른 위상이 가린다.
+    // 흐름 여부는 메시 전체가 같으므로 분기 안의 ddx/ddy가 안전하다.
+    const bool flowing = input.Color.a < 0.5f;
+    const float2 flow = flowing ? normalize(input.Color.rg * 2.0f - 1.0f + float2(1.0e-5f, 0.0f)) * (input.Color.b * 4.0f) : float2(0.0f, 0.0f);
+    const float flowPeriod = 2.0f; // 초. 길수록 굽은 강에서 무늬가 더 늘어난다.
+    const float flowPhase = frac(input.WaveShading.x / flowPeriod);
+    const float2 flowXZ = input.RestXZ - flow * (flowPhase * flowPeriod);
+    const float2 flowXZOther = input.RestXZ - flow * (frac(flowPhase + 0.5f) * flowPeriod);
+    const float flowWeight = 1.0f - abs(2.0f * flowPhase - 1.0f); // flowXZ 쪽 가중치, 그 위상이 되돌아가는 순간 0
+    // 흐르는 물에서는 잔물결·바람 얼룩·거품의 바람 표류(시간 의존)를 멈춘다. 표류가 흐름보다 빠르면(얼룩 2 m/s) 무늬가 풍향으로 흘러 보인다.
+    // 흐르는 메시는 파도가 없으므로(BodyType River·ShallowWater) 시각 0이 정점 대역 파도에 영향을 주지 않는다.
+    const float rippleTime = flowing ? 0.0f : input.WaveShading.x;
+
+    WaterSurfaceSample surface = EvaluateWaterSurface(input.Normal, flowXZ, rippleTime, input.WaveShading.y > 0.0f,
         gMaterial.rippleStrength);
+    [branch] if (flowing)
+    {
+        const WaterSurfaceSample other = EvaluateWaterSurface(input.Normal, flowXZOther, rippleTime, input.WaveShading.y > 0.0f,
+            gMaterial.rippleStrength);
+        surface.Normal = normalize(lerp(other.Normal, surface.Normal, flowWeight));
+        surface.SlopeVariance = lerp(other.SlopeVariance, surface.SlopeVariance, flowWeight);
+    }
     float3 N = surface.Normal;
     // 시선과 등진 파도 사면은 뒤집지 않고 시선 쪽으로 살짝 굽힌다. 뒤집으면 반사가 엉뚱한 방향으로 튄다.
     const float nDotV = dot(N, V);
@@ -122,8 +143,16 @@ float4 main(PS_INPUT input, bool frontFace : SV_IsFrontFace) : SV_TARGET
     // 바닥이 없으면(먼 바다·바닥 메시 없음) 무한 수심: 투과 0, 산란색만 남는다.
     const float bottomDepth = HasWaterBackground(refractedBottom) ? max(0.0f, input.WorldPos.y - refractedBottom.y) : 1.0e3f;
     const float pathLength = WaterTwoWayPath(N, V, bottomDepth);
-    const float caustics = WaterCaustics(refractedBottom.xyz, bottomDepth, input.WaveShading.x, max(gMaterial.causticStrength, 0.0f),
+    // 커스틱은 바닥점 위 수면의 잔물결로 정해지므로 같은 흐름 이동(수면 XZ 차이)만큼 바닥점을 밀어 읽는다.
+    const float3 flowShift = float3(input.RestXZ - flowXZ, 0.0f).xzy;
+    float caustics = WaterCaustics(refractedBottom.xyz - flowShift, bottomDepth, rippleTime, max(gMaterial.causticStrength, 0.0f),
         gMaterial.rippleStrength);
+    [branch] if (flowing)
+    {
+        const float3 flowShiftOther = float3(input.RestXZ - flowXZOther, 0.0f).xzy;
+        caustics = lerp(WaterCaustics(refractedBottom.xyz - flowShiftOther, bottomDepth, rippleTime, max(gMaterial.causticStrength, 0.0f),
+            gMaterial.rippleStrength), caustics, flowWeight);
+    }
     // 거품 덮임(야코비안·마루 높이는 픽셀에서 다시 평가한 값): 마루가 접히는 곳(야코비안 0.8 미만부터) + 수심이 얕은 곳(해안선과 물에 잠긴 물체 둘레, 화면에 보이는 깊이만)
     // + 파도가 부서지는 곳(마루 높이가 정지 수심의 약 0.4배 이상, 파고/수심 0.78 기준). 쇄파 거품은 마루와 함께 해안으로 밀려온다.
     // 해안·쇄파 거품은 흐르는 얼룩으로 띠를 끊는다.
@@ -135,7 +164,10 @@ float4 main(PS_INPUT input, bool frontFace : SV_IsFrontFace) : SV_TARGET
     const float restDepth = input.RestWaterLevel - depth.BackgroundPosition.y;
     const float breakingCoverage = waves && hasBottom ? smoothstep(0.3f, 0.6f, surface.Elevation / max(restDepth, 0.05f)) : 0.0f;
     const float edgeCoverage = (shoreCoverage + breakingCoverage) * WaterFoamPatchiness(input.RestXZ, input.WaveShading.x);
-    const float foam = WaterFoamMask(input.RestXZ, input.WaveShading.x, saturate((crestCoverage + edgeCoverage) * max(gMaterial.foamStrength, 0.0f)));
+    const float foamCoverage = saturate((crestCoverage + edgeCoverage) * max(gMaterial.foamStrength, 0.0f));
+    float foam = WaterFoamMask(flowXZ, rippleTime, foamCoverage);
+    [branch] if (flowing)
+        foam = lerp(WaterFoamMask(flowXZOther, rippleTime, foamCoverage), foam, flowWeight);
     if (depth.IsOccluded || !WaterVisibleFace(frontFace, input.RestWaterLevel))
         discard;
     const float roughness = WaterEffectiveRoughness(clamp(gMaterial.roughness, 0.02f, 1.0f), surface.SlopeVariance);

@@ -400,6 +400,27 @@ def build_water():
                      {"Type": "Engine::StaticMeshRendererComponent", "Data": mesh_data},
                      xform((5 * spacing + (i - 1.5) * 4, 1.5, 0), scale)])
 
+    # 섹션 6·7: WaterBodyComponent 수체(R6a). 파도는 BodyType 기준이라 바다 수체에는 평면 VS 머티리얼, 호수에는 파도 VS 머티리얼을
+    # 일부러 끼운다(바다는 출렁이고 호수는 평평해야 한다). 강은 스플라인 리본이고 흐름(정점 색)을 따라 잔물결·거품이 흐른다.
+    flat_water, wave_water = "Engine://Material/WaterSurfaceMaterial.bammat.json", new_ocean
+    s.refs.update({flat_water, wave_water})
+
+    def water_body(name, position, body_type, water_material, extent=(40, 40), subdivisions=48, extra=()):
+        data = {"BodyType": body_type, "Extent": list(extent), "FlowSpeed": 1.5, "InitialWaterDepth": 0.4, "IsEnabled": True,
+                "RiverWidth": 12, "Subdivisions": subdivisions, "UseOceanWaves": body_type == 2, "WaterMaterial": handle(water_material),
+                "WaterSourceOffset": [0, 0], "WaterSourceRate": 0}
+        s.add(name, [{"Type": "Engine::WaterBodyComponent", "Data": data}, *extra, xform(position)], content)
+
+    river_points = [(0, 0, -45), (7, 0, -20), (-6, 0, 5), (5, 0, 30), (0, 0, 50)]
+    spline = {"Type": "Engine::SplineComponent",
+              "Data": {"Closed": False, "Points": [{"Position": list(p), "RollDegrees": 0} for p in river_points]}}
+    water_body("River body", (6 * spacing, 0, 0), 0, flat_water, subdivisions=72, extra=(spline,))
+    s.prop("River bed", (6 * spacing, -1.5, 0), (40, 1, 110), "PlaneMesh", checker, content)
+    water_body("Ocean body (flat VS material)", (7 * spacing, 0, 0), 2, flat_water, extent=(80, 80), subdivisions=128)
+    water_body("Lake body (wave VS material)", (7 * spacing + 70, 0, 0), 1, wave_water, extent=(30, 30))
+    # 바닥을 수면보다 넓게 깐다. 같은 크기면 가장자리 수면 너머 시선이 바닥을 지나쳐 깊은 지면(-9 m)을 보며 어두운 띠가 된다.
+    s.prop("Lake floor", (7 * spacing + 70, -2.0, 0), (60, 1, 60), "PlaneMesh", checker, content)
+
     # 수중 감쇠 볼륨: 섹션 0 수면 아래
     s.add("Underwater Volume", [{"Type": "Engine::UnderwaterVolumeComponent",
                                  "Data": {"IsEnabled": True, "HalfExtents": [50, 4, 50], "Density": 0.36,
@@ -410,7 +431,10 @@ def build_water():
                       ("Ocean", (2 * spacing - 22, 2, 0)), ("Water (flat)", (2 * spacing, 2, 0)), ("Wave grid", (2 * spacing + 22, 2, 0)),
                       ("New ocean", (2 * spacing + 44, 2, 0)), ("New flat", (2 * spacing + 66, 2, 0)),
                       ("WT-N0/N1/N3/N4  New ocean + shore (R1)", (3 * spacing, 6, 0)), ("WT-N2  New basin (R1)", (4 * spacing, 4, 0)),
-                      ("WT-B0  Buoyancy, live waves (PIE)", (5 * spacing, 5, 0))):
+                      ("WT-B0  Buoyancy, live waves (PIE)", (5 * spacing, 5, 0)),
+                      ("WT-W0/W1  River body (flow)", (6 * spacing, 5, -45)),
+                      ("WT-W2  Ocean body: flat-VS material, waves by BodyType", (7 * spacing, 6, -40)),
+                      ("WT-W3  Lake body: wave-VS material, flat by BodyType", (7 * spacing + 70, 4, -15))):
         s.label(text, pos, 30 if text.startswith("WT") else 24)
     s.shot_cameras([
         ("WT-S0", (0, 6, -45), 12, 0, "D1 개관"), ("WT-S1", (0, 3, 8), 14, 0, "D1 해안선"),
@@ -426,6 +450,11 @@ def build_water():
         # 수면선은 수면이 근평면(수 cm)을 가를 때만 보여, 파도 높이를 맞출 수 없는 바다 대신 평평한 수조 수면 높이에 둔다.
         ("WT-U2", (4 * spacing, 0, -6), 0, 0, "R4b 수조 수면 높이 카메라: 화면 가운데 수면선 위는 물 위, 아래는 물속 매질"),
         ("WT-B0", (5 * spacing, 2.5, -10), 10, 0, "부력: PIE에서 상자가 수면을 따라 움직임(파도 시각 고정 안 함)"),
+        # R6a 수체: 파도 시각을 고정하지 않으므로(수체 CustomData 없음) 움직임은 PIE나 연속 캡처로 본다.
+        ("WT-W0", (6 * spacing, 8, -60), 18, 0, "R6a 강 수체: 잔물결·무늬가 스플라인 흐름 방향으로 흐름(굽은 곳에서 끊김·늘어짐 확인)"),
+        ("WT-W1", (6 * spacing + 3, -0.7, -32), -4, 0, "R6a 강 물속: 수체 판정으로 물속 매질·수면선, 정지 수면 = WaterQuery 강 높이"),
+        ("WT-W2", (7 * spacing, 6, -60), 10, 0, "R6a 바다 수체(평면 VS 머티리얼): BodyType Ocean이라 파도가 있어야 함"),
+        ("WT-W3", (7 * spacing + 70, 5, -25), 20, 0, "R6a 호수 수체(파도 VS 머티리얼): BodyType Lake라 평평해야 함"),
     ])
     return s
 
