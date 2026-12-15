@@ -87,6 +87,7 @@ void TerrainEditor::LoadUserPresets()
 		reader.Read(p + "NoiseScale", preset.Brush.NoiseScale);
 		reader.Read(p + "NoiseSeed", preset.Brush.NoiseSeed);
 		reader.Read(p + "TerraceSteps", preset.Brush.TerraceSteps);
+		reader.Read(p + "TerraceSharpness", preset.Brush.TerraceSharpness);
 		reader.Read(p + "StampRot", preset.Brush.StampRotationDeg);
 		reader.Read(p + "FollowStroke", preset.Brush.FollowStrokeDirection);
 		reader.Read(p + "RotJitter", preset.Brush.RotationJitterDeg);
@@ -125,6 +126,7 @@ void TerrainEditor::SaveUserPresets() const
 		writer.Write(p + "NoiseScale", preset.Brush.NoiseScale);
 		writer.Write(p + "NoiseSeed", preset.Brush.NoiseSeed);
 		writer.Write(p + "TerraceSteps", preset.Brush.TerraceSteps);
+		writer.Write(p + "TerraceSharpness", preset.Brush.TerraceSharpness);
 		writer.Write(p + "StampRot", preset.Brush.StampRotationDeg);
 		writer.Write(p + "FollowStroke", preset.Brush.FollowStrokeDirection);
 		writer.Write(p + "RotJitter", preset.Brush.RotationJitterDeg);
@@ -1078,6 +1080,9 @@ void TerrainEditor::Draw()
 							EditorUI::PropertyRow("TerrainEditor.TerraceSteps");
 							ImGui::SetNextItemWidth(-FLT_MIN);
 							ImGui::SliderFloat("##TerraceSteps", &m_BrushParams.TerraceSteps, 2.0f, 32.0f, "%.0f");
+							EditorUI::PropertyRow("TerrainEditor.TerraceSharpness");
+							ImGui::SetNextItemWidth(-FLT_MIN);
+							ImGui::SliderFloat("##TerraceSharpness", &m_BrushParams.TerraceSharpness, 0.0f, 1.0f, "%.2f");
 						}
 					}
 					EditorUI::EndPropertyTable();

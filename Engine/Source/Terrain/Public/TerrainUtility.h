@@ -8,6 +8,7 @@
 #include "ResourceHandle.h"
 #include <entt/entity/registry.hpp>
 #include <cstddef>
+#include <functional>
 #include <span>
 #include <string_view>
 #include <vector>
@@ -156,6 +157,12 @@ struct TerrainBrushParams
 	f32 NoiseScale = 0.08f;
 	uint32 NoiseSeed = 1337u;
 	f32 TerraceSteps = 8.0f;
+	// 계단 라이저 날카로움(0~1). 1이면 가장 가까운 단으로 끊어 맞추고(라이저 1칸, 비스듬하면 톱니), 작을수록 단 사이를 smoothstep으로 이어
+	// 라이저가 경사에 비례해 여러 칸에 걸친다(등고선을 따라 매끄럽다). 값은 단 높이 중 이어 붙이는 비율의 보수(1 − 폭)다.
+	f32 TerraceSharpness = 0.5f;
+	// 스트로크 시작 때의 정규화 높이를 격자 정점 (x, z)로 조회한다(단일 지형은 타일 정점, 랜드스케이프는 전역 정점 좌표). 없거나 false면 지금 높이.
+	// Terrace는 목표를 이 높이로 정해, 오래 눌러도 매 프레임 다시 끊어 맞추며 라이저가 1칸으로 좁아지지 않는다.
+	const std::function<bool(int32 x, int32 z, f32& outHeight)>* StrokeStartHeight = nullptr;
 	// L7-1: 커스텀 폴오프 · 알파 스탬프 · 지터 · 스페이싱
 	ETerrainFalloffCurve FalloffCurve = ETerrainFalloffCurve::Smooth;
 	const TerrainAlphaStamp* AlphaStamp = nullptr;

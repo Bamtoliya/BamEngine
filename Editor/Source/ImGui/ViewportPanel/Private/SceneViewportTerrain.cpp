@@ -548,6 +548,27 @@ void SceneViewportPanel::HandleTerrainSculpting(bool imageHovered)
 			}
 		}
 
+		// 계단 브러시의 목표 기준인 스트로크 시작 높이. Undo용 타일 복사본(스트로크에서 처음 바뀌기 전)에서 읽고,
+		// 아직 복사본이 없는 타일은 이번 스트로크에서 바뀐 적이 없으므로 지금 높이를 쓴다(false).
+		const std::function<bool(int32, int32, float&)> strokeStartHeight = [&](int32 x, int32 z, float& outHeight)
+			{
+				const bool landscapeGrid = brushTargets.Landscape != entt::null;
+				for (const auto& [tile, before] : m_SculptTileBefore)
+				{
+					if (!landscapeGrid && tile != hitTile) continue;
+					const int32 res = static_cast<int32>(before.Resolution);
+					const int32 lx = landscapeGrid ? x - before.TileX * res : x;
+					const int32 lz = landscapeGrid ? z - before.TileZ * res : z;
+					const std::size_t index = static_cast<std::size_t>(lz) * static_cast<std::size_t>(res + 1) + static_cast<std::size_t>(lx);
+					if (lx < 0 || lz < 0 || lx > res || lz > res || index >= before.HeightData.size()) continue;
+					outHeight = before.HeightData[index];
+					return true;
+				}
+				return false;
+			};
+		if (brush.Mode == Engine::ETerrainBrushMode::Terrace)
+			brush.StrokeStartHeight = &strokeStartHeight;
+
 		bool modified = false;
 		switch (terrainEditor->GetTool())
 		{

@@ -2,6 +2,13 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-16] 지형 계단 브러시: 부드러운 라이저, 스트로크 시작 높이 기준
+
+- **문제**: Terrace가 가장 가까운 단으로 반올림해 비스듬한 경사에서 라이저가 1칸 톱니로 보였다. 날카로움만 낮추면 오래 누를수록 smoothstep 고정점(단 바닥·꼭대기)으로 수렴해 다시 날카로워졌다(사용자 지적).
+- **구현**: `TerrainBrushParams::TerraceSharpness`(0~1, 기본 0.5). 단 안 위치를 가운데 폭 `1 − sharpness`만큼 smoothstep으로 넘기고, 1이면 예전 반올림과 같다. 목표는 `StrokeStartHeight` 콜백으로 스트로크 시작 높이에서 정한다(에디터는 Undo용 타일 복사본 `m_SculptTileBefore`에서 조회). 에디터 슬라이더·프리셋 저장(`TerraceSharpness`), 로캘 키 `TerrainEditor.TerraceSharpness`. 공개 구조체 변경으로 모듈 DLL 재빌드 필요.
+- **검증**: `TerrainDataCheck`에 경사 시험(날카로움 1은 단 하나 점프, 0은 그 절반 미만, 80회 누르기에서 시작 높이 기준만 부드러움 유지) 추가, 브러시 회귀 비교는 날카로움 1로 고정.
+- **미검증·한계**: `TerrainDataCheck` 실행 결과, 실환경 브러시 확인. 대각선 절벽의 옆 방향 뾰족함은 높이맵 해상도 한계다(부드러운 라이저·해상도·바위 메시로 완화).
+
 ### [2026-12-16] 물 재작성 R6c-1 후속: 칠한 물의 물속 화면을 수체와 같은 광학으로
 
 - **문제**: 칠한 물(지형 수면)은 `ResolveUnderwaterView`의 새 경로 판정에 없어 물속에서 예전 대체 경로(고정 안개)만 받았고, 같은 머티리얼의 수체 안과 화면이 달랐다(사용자 보고).

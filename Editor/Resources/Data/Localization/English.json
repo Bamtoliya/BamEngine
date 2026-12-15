@@ -2922,6 +2922,7 @@
         "TerrainEditor.NoiseScale": "Noise Scale",
         "TerrainEditor.Seed": "Seed",
         "TerrainEditor.TerraceSteps": "Terrace Steps",
+        "TerrainEditor.TerraceSharpness": "Terrace Sharpness",
         "TerrainEditor.PaintMaskSection": "Auto Mask (Height / Slope)",
         "TerrainEditor.UseHeightMask": "Filter by Height",
         "TerrainEditor.MinHeight": "Min Height",

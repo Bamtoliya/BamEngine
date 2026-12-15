@@ -57,6 +57,7 @@ TerrainEditor,RampHint,Drag from start to end in the viewport to build a linear 
 TerrainEditor,NoiseScale,Noise Scale,노이즈 스케일
 TerrainEditor,Seed,Seed,시드
 TerrainEditor,TerraceSteps,Terrace Steps,계단 수
+TerrainEditor,TerraceSharpness,Terrace Sharpness,계단 날카로움
 TerrainEditor,PaintMaskSection,Auto Mask (Height / Slope),자동 마스크 (높이 / 경사)
 TerrainEditor,UseHeightMask,Filter by Height,높이 범위 필터
 TerrainEditor,MinHeight,Min Height,최소 높이

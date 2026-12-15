@@ -869,6 +869,45 @@ int CheckAuthoringAndErosion()
 		if (!TerrainUtility::ApplyBrush(terrain, vec3(0.0f), identity, terraceBrush, 0.5f) ||
 			std::abs(terrain.HeightData[8 * 17 + 8] - 0.5f) >= std::abs(0.40f - 0.5f))
 			return Fail("Terrace brush did not snap heights toward step level.");
+
+		// 부드러운 라이저: x 방향 선형 경사에 계단을 끝까지 적용하면, 날카로움 1은 단 사이가 한 칸에서 뛰고
+		// 날카로움 0은 단 사이를 이어 붙여 이웃 칸 차이가 훨씬 작고 높이가 줄지 않는다(등고선을 따르는 라이저).
+		// passes > 1이면 세기를 낮춰 여러 번(오래 누른 것처럼) 칠하고, strokeStart면 스트로크 시작 높이를 목표 기준으로 넘긴다.
+		const auto terraceRamp = [&](f32 sharpness, int passes = 1, bool strokeStart = false)
+			{
+				TerrainComponent ramp = MakeBrushTerrain();
+				for (uint32 z = 0; z <= 16; ++z)
+					for (uint32 x = 0; x <= 16; ++x) ramp.HeightData[z * 17 + x] = 0.1f + 0.6f * static_cast<f32>(x) / 16.0f;
+				const std::vector<f32> start = ramp.HeightData;
+				const std::function<bool(int32, int32, f32&)> lookup = [&](int32 x, int32 z, f32& out) { out = start[static_cast<std::size_t>(z) * 17 + x]; return true; };
+				TerrainBrushParams brush;
+				brush.Mode = ETerrainBrushMode::Terrace;
+				brush.Radius = 30.0f;
+				brush.Strength = passes > 1 ? 0.5f : 1000.0f;
+				brush.TerraceSteps = 4.0f;
+				brush.TerraceSharpness = sharpness;
+				brush.StrokeStartHeight = strokeStart ? &lookup : nullptr;
+				for (int pass = 0; pass < passes; ++pass)
+					TerrainUtility::ApplyBrush(ramp, vec3(0.0f), identity, brush, 1.0f);
+				f32 maxJump = 0.0f;
+				bool monotonic = true;
+				for (uint32 x = 0; x < 16; ++x)
+				{
+					const f32 step = ramp.HeightData[8 * 17 + x + 1] - ramp.HeightData[8 * 17 + x];
+					maxJump = (std::max)(maxJump, step);
+					monotonic &= step >= -1.0e-5f;
+				}
+				return std::pair{ maxJump, monotonic };
+			};
+		const auto [hardJump, hardMonotonic] = terraceRamp(1.0f);
+		const auto [softJump, softMonotonic] = terraceRamp(0.0f);
+		if (!hardMonotonic || !softMonotonic || !(hardJump > 0.2f) || !(softJump < 0.5f * hardJump))
+			return Fail("Soft terrace risers must spread the step over several vertices while hard terraces jump a whole step.");
+		// 오래 누르기: 지금 높이 기준이면 smoothstep 고정점(단 바닥·꼭대기)으로 갈라져 날카로워지고, 스트로크 시작 기준이면 한 번 칠한 모양에 머문다.
+		const auto [heldJump, heldMonotonic] = terraceRamp(0.0f, 80, false);
+		const auto [startJump, startMonotonic] = terraceRamp(0.0f, 80, true);
+		if (!heldMonotonic || !startMonotonic || !(heldJump > 2.0f * softJump) || std::abs(startJump - softJump) > 1.0e-3f)
+			return Fail("Holding a soft terrace must keep the soft riser by aiming at the stroke-start height.");
 	}
 
 	// 2. Ramp 선형 경사로
@@ -2399,6 +2438,7 @@ int CheckBrushRegression()
 				params.NoiseScale = 0.3f;
 				params.NoiseSeed = 7u;
 				params.TerraceSteps = 5.0f;
+				params.TerraceSharpness = 1.0f; // 예전 브러시(반올림 계단)와 비교한다
 				params.DabIndex = static_cast<uint32>(h) + 3u;
 				params.ScaleJitter = 0.3f;
 				params.RotationJitterDeg = 20.0f;

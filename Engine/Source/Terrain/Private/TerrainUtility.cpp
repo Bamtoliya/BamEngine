@@ -2169,7 +2169,19 @@ namespace
 					case ETerrainBrushMode::Terrace:
 					{
 						const float steps = (std::max)(1.0f, params.TerraceSteps);
-						const float snapped = std::round(currentHeight * steps) / steps;
+						// 단 안의 위치 f(0~1)를 가운데 폭 riser만큼 smoothstep으로 넘긴다. 폭 0(날카로움 1)은 예전 반올림과 같다.
+						// 목표는 스트로크 시작 높이로 정한다. 지금 높이로 정하면 반복할수록 단 바닥·꼭대기(smoothstep 고정점)로 갈라져 날카로워진다.
+						float source = currentHeight;
+						if (params.StrokeStartHeight && *params.StrokeStartHeight)
+						{
+							float start = 0.0f;
+							if ((*params.StrokeStartHeight)(x, z, start)) source = start;
+						}
+						const float riser = 1.0f - std::clamp(params.TerraceSharpness, 0.0f, 1.0f);
+						const float level = source * steps;
+						const float base = std::floor(level);
+						const float snapped = riser <= 1.0e-4f ? std::round(level) / steps
+							: (base + glm::smoothstep(0.5f - riser * 0.5f, 0.5f + riser * 0.5f, level - base)) / steps;
 						currentHeight = glm::mix(currentHeight, snapped, glm::clamp(params.Strength * dt * weight, 0.0f, 1.0f));
 						break;
 					}

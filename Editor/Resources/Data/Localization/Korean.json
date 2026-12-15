@@ -2922,6 +2922,7 @@
         "TerrainEditor.NoiseScale": "노이즈 스케일",
         "TerrainEditor.Seed": "시드",
         "TerrainEditor.TerraceSteps": "계단 수",
+        "TerrainEditor.TerraceSharpness": "계단 날카로움",
         "TerrainEditor.PaintMaskSection": "자동 마스크 (높이 / 경사)",
         "TerrainEditor.UseHeightMask": "높이 범위 필터",
         "TerrainEditor.MinHeight": "최소 높이",
