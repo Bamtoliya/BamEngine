@@ -2,6 +2,12 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-16] 물 재작성 R6c-1 후속: 칠한 물의 물속 화면을 수체와 같은 광학으로
+
+- **문제**: 칠한 물(지형 수면)은 `ResolveUnderwaterView`의 새 경로 판정에 없어 물속에서 예전 대체 경로(고정 안개)만 받았고, 같은 머티리얼의 수체 안과 화면이 달랐다(사용자 보고).
+- **구현(`SceneEnvironment`)**: 수체 다음에 지형을 돌며 `TerrainComponent::WaterMaterial`이 새 물 머티리얼(`Absorption`)이면 같은 `tryWaterSurface`로 판정한다. 파도 없음, 정지 수면은 카메라 XZ의 `WaterQuery` 수면, 범위 확인은 칠한 물 메시(단일 또는 청크별).
+- **미검증·한계**: 사용자 빌드·실환경 확인 전. 물가 칸에서는 `WaterQuery`가 마른 정점의 지형 높이와 보간해 수면이 조금 낮다.
+
 ### [2026-12-16] 물 재작성 R6b·R6c-3: 닫힌 볼륨 옆면, 파도 수심 감쇠
 
 - **R6b 닫힌 볼륨**: `WaterBodyComponent::VolumeDepth`(로캘 키 `PROP_WATER_VOLUME_DEPTH`, 0이면 옆면 없음). 강 스플라인 메시와 격자 수체가 가장자리 고리를 내고 `TerrainUtility::CreateWaterSkirtMesh`가 옆면을 만든다. 바닥은 수면 − `VolumeDepth`와 그 아래 지형 − 0.1 m 중 낮은 쪽이고 지형이 바뀌면 다시 만든다. 옆면은 별도 드로우(subId `0x9001`, `CustomData.y` 1 옆면·2 닫힌 볼륨 수면), VS는 윗줄만 파도로 움직이고 PS는 `ShadeWaterSkirt`·`WaterSurfaceVisibleFace`. 카메라가 옆면 바닥보다 낮으면 물 밖이다(`SceneEnvironment`). `BuiltInMeshWindingCheck`에 옆면 대상, BL_Water 생성기에 `volume_depth`.

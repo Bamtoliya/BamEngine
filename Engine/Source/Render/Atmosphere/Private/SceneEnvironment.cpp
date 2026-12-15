@@ -26,6 +26,7 @@
 #include "TimeManager.h"
 #include "WaterSurface.h"
 #include "WaterBodyComponent.h"
+#include "TerrainComponent.h"
 
 #include <algorithm>
 #include <cmath>
@@ -186,6 +187,7 @@ namespace Engine
 		// 몰입도는 카메라 바로 위 수면(부력과 같은 파도 식)으로 정하고, 반쯤 잠긴 화면의 수면선은 대기 패스가 픽셀마다 정한다.
 		// UnderwaterVolumeComponent 박스가 먼저 잡았으면 그 박스를 따른다.
 		// WaterBodyComponent(강·호수·바다·천수)가 새 물 머티리얼을 쓰면 같은 방식으로 판정한다(R6a). 파도 여부는 BodyType 기준(렌더·부력과 같음).
+		// 지형에 칠한 물도 지형 수면 머티리얼이 새 물 머티리얼이면 같은 방식이다(R6c-1 후속).
 		// shortcut: 처음 찾은 물 표면 하나만 쓴다(겹친 물 메시는 첫 엔티티), 물 메시가 겹치는 장면이 생기면 가장 가까운 수면을 고른다.
 		if (result.MinimumAndImmersion.w <= 0.0f)
 		{
@@ -278,6 +280,29 @@ namespace Engine
 				const f32 waveScale = waves ? WaterQuery::BodyWaveScale(registry, body, spectrum, restLevel, cameraPosition.x, cameraPosition.z) : 1.0f;
 				if (tryWaterSurface(body.WaterMaterial.Get(), body.CachedMesh.get(), transform.worldMatrix, waves, restLevel, 0.0f, waveScale))
 					return result;
+			}
+
+			// 지형에 칠한 물도 새 물 머티리얼(지형 수면 머티리얼, R6c-1)이면 같은 방식으로 판정한다. 파도는 없고(평면) 정지 수면은 카메라 XZ의 WaterQuery 수면이다.
+			// shortcut: WaterQuery는 겹친 물 중 가장 높은 수면이고 물가 칸에서는 마른 정점의 지형 높이와 보간돼 조금 낮다, 물가에서 수면선이 어긋나면 칠한 물 수위를 직접 읽는다.
+			for (auto [entity, terrain, transform] : registry.view<const TerrainComponent, const WorldTransformComponent>().each())
+			{
+				const MaterialInterface* material = terrain.WaterMaterial.Get();
+				if (!material || !material->HasParameter("Absorption") || !IsComponentEnabled(registry, entity, terrain) || !IsEnvironmentEntityActive(registry, entity))
+					continue;
+				if (!slopedWater)
+				{
+					WaterQueryResult query{};
+					slopedWater = WaterQuery::SampleAt(registry, cameraPosition.x, cameraPosition.z, 0.0f, query) ? query : WaterQueryResult{};
+				}
+				if (!slopedWater->HasWater)
+					break;
+				// 메시는 카메라 XZ가 칠한 물 범위 안인지 보는 데만 쓴다(청크 LOD면 청크마다).
+				const auto tryPainted = [&](const Mesh* mesh) { return tryWaterSurface(material, mesh, transform.worldMatrix, false, slopedWater->WaterHeight, 0.0f, 1.0f); };
+				if (terrain.SingleWaterMesh && tryPainted(terrain.SingleWaterMesh.get()))
+					return result;
+				for (const auto& chunk : terrain.Chunks)
+					if (chunk.WaterMesh && tryPainted(chunk.WaterMesh.get()))
+						return result;
 			}
 		}
 		// UnderwaterVolumeComponent 박스 밖이라도 실제 수면(W2/W3/W4) 아래로 카메라가 들어가면 수중 효과를 자동 활성화한다.
