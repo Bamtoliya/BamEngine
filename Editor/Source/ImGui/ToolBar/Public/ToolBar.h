@@ -12,6 +12,8 @@ public:
 	void ApplyPendingLanguageChange();
 	bool IsMainWindowDragArea(const SDL_Point& point) const;
 	float GetFooterBarHeight() const;
+	void SetExternalShellChrome(bool enabled) noexcept { m_ExternalShellChrome = enabled; }
+	[[nodiscard]] bool IsExternalShellChrome() const noexcept { return m_ExternalShellChrome; }
 
 #pragma region File Menu
 private:
@@ -70,6 +72,7 @@ private:
 	bool m_ShowNewViewportPopup = false;
 	ViewportPanelDesc m_newViewportDesc;
 	char m_NewViewportNameBuf[256] = "Viewport";
+	bool m_ExternalShellChrome = false;
 #pragma endregion
 
 };

@@ -78,9 +78,11 @@ namespace
 float ToolBar::Draw(SDL_Window* window)
 {
 	m_MainMenuBarLayout = {};
-	const auto framePadding = ImGui::GetStyle().FramePadding;
-	ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(framePadding.x, std::max(framePadding.y, ImGui::GetFontSize() * 0.15f)));
-	if (ImGui::BeginMainMenuBar())
+	if (!m_ExternalShellChrome)
+	{
+		const auto framePadding = ImGui::GetStyle().FramePadding;
+		ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(framePadding.x, std::max(framePadding.y, ImGui::GetFontSize() * 0.15f)));
+		if (ImGui::BeginMainMenuBar())
 	{
 		const float controlWidth = GetWindowControlWidth();
 		const float available = GetMainMenuRightEdge() - ImGui::GetCursorScreenPos().x;
@@ -111,10 +113,11 @@ float ToolBar::Draw(SDL_Window* window)
 		m_MainMenuBarLayout.WindowButtonsBeginX = barPos.x - viewportPos.x + ImGui::GetWindowWidth();
 		DrawWindowControls(window);
 
-		ImGui::EndMainMenuBar();
-	}
+			ImGui::EndMainMenuBar();
+		}
 
-	ImGui::PopStyleVar();
+		ImGui::PopStyleVar();
+	}
 	const ImGuiViewport* vp = ImGui::GetMainViewport();
 	const float playBarH = GetPlayBarHeight();
 	const float footerBarH = GetFooterBarHeight();
@@ -138,20 +141,23 @@ float ToolBar::Draw(SDL_Window* window)
 	ImGui::End();
 	ImGui::PopStyleVar(2);
 
-	// 2. 하단 슬림 Footer Bar (WindowMinSize 제한 해제 및 패딩 축소)
-	ImGui::PushStyleVar(ImGuiStyleVar_WindowMinSize, ImVec2(1.0f, 1.0f));
-	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(8.0f, 2.0f));
-	ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(4.0f, 1.0f));
-	ImGui::SetNextWindowPos(ImVec2(vp->WorkPos.x, vp->WorkPos.y + vp->WorkSize.y - footerBarH));
-	ImGui::SetNextWindowSize(ImVec2(vp->WorkSize.x, footerBarH));
-	ImGui::SetNextWindowViewport(vp->ID);
-	if (ImGui::Begin("##FooterBarRow", nullptr, barFlags))
+	// 2. 하단 슬림 Footer Bar (외부 Qt 셸이 QStatusBar를 담당할 때는 중복 표시하지 않는다)
+	if (!m_ExternalShellChrome && footerBarH > 0.0f)
 	{
-		DrawFooterControls();
+		ImGui::PushStyleVar(ImGuiStyleVar_WindowMinSize, ImVec2(1.0f, 1.0f));
+		ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(8.0f, 2.0f));
+		ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(4.0f, 1.0f));
+		ImGui::SetNextWindowPos(ImVec2(vp->WorkPos.x, vp->WorkPos.y + vp->WorkSize.y - footerBarH));
+		ImGui::SetNextWindowSize(ImVec2(vp->WorkSize.x, footerBarH));
+		ImGui::SetNextWindowViewport(vp->ID);
+		if (ImGui::Begin("##FooterBarRow", nullptr, barFlags))
+		{
+			DrawFooterControls();
+		}
+		ImGui::End();
+		ImGui::PopStyleVar(3);
 	}
-	ImGui::End();
 	NotificationManager::Get().DrawHistoryPopup();
-	ImGui::PopStyleVar(3);
 	ImGui::PopStyleVar(2);
 	return playBarBottom;
 }
@@ -675,6 +681,8 @@ void ToolBar::DrawPlayControls()
 #pragma region Footer
 float ToolBar::GetFooterBarHeight() const
 {
+	if (m_ExternalShellChrome)
+		return 0.0f;
 	return ImGui::GetFontSize() + 6.0f;
 }
 void ToolBar::DrawFooterControls()

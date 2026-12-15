@@ -21,6 +21,7 @@ struct ApplicationCreateInfo
 	uint32 width = 1280;
 	uint32 height = 720;
 	const char* AppName = "BamEngine Editor";
+	bool EnableQtShell = false;
 };
 
 class Application final : public Base
@@ -138,6 +139,7 @@ private:
 private:
 	bool m_InitializationCompleted = false;
 	bool m_ExitBeforeLaunch = false;
+	bool m_EnableQtShell = false;
 #pragma endregion
 };
 

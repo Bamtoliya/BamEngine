@@ -1,81 +1,161 @@
 ﻿#ifdef BAM_ENABLE_QT_EDITOR
 
 #include <QApplication>
-#include <QDockWidget>
-#include <QLabel>
-#include <QMainWindow>
-#include <QTreeWidget>
-#include <QTreeWidgetItem>
+#include <QColor>
+#include <QCoreApplication>
+#include <QPalette>
+#include <QString>
+#include <QStyleFactory>
 
+#include "QtEditorShellWindow.h"
 #include "QtManager.h"
-#include "LocalizationManager.h"
+
+namespace
+{
+    void ApplyHybridShellDarkPalette(QApplication& app)
+    {
+        app.setStyle(QStyleFactory::create(QStringLiteral("Fusion")));
+        QPalette dark;
+        dark.setColor(QPalette::Window, QColor(37, 37, 38));
+        dark.setColor(QPalette::WindowText, QColor(230, 230, 230));
+        dark.setColor(QPalette::Base, QColor(28, 28, 30));
+        dark.setColor(QPalette::AlternateBase, QColor(42, 42, 46));
+        dark.setColor(QPalette::Text, QColor(235, 235, 235));
+        dark.setColor(QPalette::Button, QColor(50, 50, 54));
+        dark.setColor(QPalette::ButtonText, QColor(235, 235, 235));
+        dark.setColor(QPalette::Highlight, QColor(56, 128, 214));
+        dark.setColor(QPalette::HighlightedText, Qt::white);
+        app.setPalette(dark);
+    }
+}
 
 using namespace Editor;
-
 
 IMPLEMENT_SINGLETON(QtManager)
 
 QtManager::QtManager() = default;
 QtManager::~QtManager() = default;
 
+void QtManager::EnsureApplication()
+{
+    if (QCoreApplication::instance() != nullptr)
+        return;
+
+    m_OwnedArgStrings = { "BamEngineEditor" };
+    m_OwnedArgv.clear();
+    m_OwnedArgv.push_back(m_OwnedArgStrings[0].data());
+    m_OwnedArgv.push_back(nullptr);
+    m_OwnedArgc = 1;
+
+    m_OwnedApp = std::make_unique<QApplication>(m_OwnedArgc, m_OwnedArgv.data());
+    m_OwnedApp->setApplicationName(QStringLiteral("BamEngine Editor"));
+    ApplyHybridShellDarkPalette(*m_OwnedApp);
+}
+
 Engine::EResult QtManager::Initialize(void* arg)
 {
-	if (!arg)
-		return Engine::EResult::InvalidArgument;
+    if (!arg)
+        return Engine::EResult::InvalidArgument;
 
-	if (!qobject_cast<QApplication*>(QCoreApplication::instance()))
-		return Engine::EResult::InvalidArgument;
+    const auto& desc = *static_cast<const QtManagerDesc*>(arg);
+    if (desc.Width <= 0 || desc.Height <= 0 || !desc.Title)
+        return Engine::EResult::InvalidArgument;
 
-	const auto& desc = *static_cast<const QtManagerDesc*>(arg);
-	if (desc.Width <= 0 || desc.Height <= 0 || !desc.Title)
-		return Engine::EResult::InvalidArgument;
-	const auto text = [](const char* key)
-	{
-		if (!Engine::LocalizationManager::IsCreated()) return QString::fromUtf8(key);
-		return QString::fromStdString(Engine::LocalizationManager::Get().GetText(key));
-	};
+    EnsureApplication();
+    if (!qobject_cast<QApplication*>(QCoreApplication::instance()))
+        return Engine::EResult::Fail;
 
-	m_MainWindow = std::make_unique<QMainWindow>();
+    m_ShellWindow = std::make_unique<QtEditorShellWindow>();
+    m_ShellWindow->setWindowTitle(QString::fromUtf8(desc.Title));
+    m_ShellWindow->resize(desc.Width, desc.Height);
 
-	auto* window = m_MainWindow.get();
-	window->setWindowTitle(QString::fromUtf8(desc.Title) + QStringLiteral(" - Qt"));
-	window->resize(desc.Width, desc.Height);
-	window->setDockNestingEnabled(true);
-	window->setAttribute(Qt::WA_DeleteOnClose, false);
+    if (desc.OnCloseRequested)
+        m_ShellWindow->SetCloseRequestCallback(desc.OnCloseRequested);
 
-	auto* viewport = new QLabel(text("QtEditor.ViewportPending"), window);
-	viewport->setAlignment(Qt::AlignCenter);
-	window->setCentralWidget(viewport);
+    if (desc.NativeHostWindow)
+        m_ShellWindow->EmbedNativeHostWindow(desc.NativeHostWindow);
 
-	auto* hierarchyDock = new QDockWidget(text("Hierarchy.Title"), window);
-	hierarchyDock->setObjectName("HierarchyDock");
+    m_ShellWindow->RebuildMenusFromShortcutManager();
+    m_ShellWindow->RestoreLayoutState(desc.InitialGeometry, desc.InitialState);
 
-	auto* hierarchyTree = new QTreeWidget(hierarchyDock);
-	hierarchyTree->setHeaderLabel(text("Viewport.Scene"));
-
-	auto* sceneItem = new QTreeWidgetItem(hierarchyTree);
-	sceneItem->setText(0, text("QtEditor.ScenePending"));
-
-	hierarchyDock->setWidget(hierarchyTree);
-	window->addDockWidget(Qt::LeftDockWidgetArea, hierarchyDock);
-
-	auto* inspectorDock = new QDockWidget(text("Inspector.Title"), window);
-	inspectorDock->setObjectName("InspectorDock");
-	inspectorDock->setWidget(new QLabel(text("QtEditor.SelectionPending"), inspectorDock));
-	window->addDockWidget(Qt::RightDockWidgetArea, inspectorDock);
-
-	return Engine::EResult::Success;
+    return Engine::EResult::Success;
 }
 
 void QtManager::Show()
 {
-	if (m_MainWindow)
-		m_MainWindow->show();
+    if (m_ShellWindow)
+        m_ShellWindow->show();
+}
+
+void QtManager::Hide()
+{
+    if (m_ShellWindow)
+        m_ShellWindow->hide();
+}
+
+void QtManager::ProcessEvents()
+{
+    if (QCoreApplication::instance() != nullptr)
+        QCoreApplication::processEvents();
+}
+
+void QtManager::RefreshMenus()
+{
+    if (m_ShellWindow)
+        m_ShellWindow->RefreshActionStates();
+}
+
+void QtManager::SetWindowTitle(std::string_view title)
+{
+    if (m_ShellWindow)
+        m_ShellWindow->setWindowTitle(QString::fromUtf8(title.data(), static_cast<qsizetype>(title.size())));
+}
+
+void QtManager::SetStatusText(std::string_view text)
+{
+    if (m_ShellWindow)
+        m_ShellWindow->SetStatusText(QString::fromUtf8(text.data(), static_cast<qsizetype>(text.size())));
+}
+
+void QtManager::SaveLayoutState(std::string& outGeometryBase64, std::string& outStateBase64) const
+{
+    if (m_ShellWindow)
+        m_ShellWindow->SaveLayoutState(outGeometryBase64, outStateBase64);
+}
+
+void QtManager::AllowForceClose(bool allow)
+{
+    if (m_ShellWindow)
+        m_ShellWindow->AllowForceClose(allow);
+}
+
+bool QtManager::ConsumePendingHostResize(
+    std::uint32_t& outPixelW,
+    std::uint32_t& outPixelH,
+    int& outLogicalW,
+    int& outLogicalH)
+{
+    return m_ShellWindow && m_ShellWindow->ConsumePendingHostResize(outPixelW, outPixelH, outLogicalW, outLogicalH);
+}
+
+bool QtManager::HasEmbeddedHost() const noexcept
+{
+    return m_ShellWindow && m_ShellWindow->HasEmbeddedHost();
 }
 
 void QtManager::Free()
 {
-	m_MainWindow.reset();
+    if (m_ShellWindow)
+    {
+        m_ShellWindow->AllowForceClose(true);
+        m_ShellWindow->DetachNativeHostWindow();
+        m_ShellWindow->close();
+        m_ShellWindow.reset();
+    }
+    m_OwnedApp.reset();
+    m_OwnedArgv.clear();
+    m_OwnedArgStrings.clear();
+    m_OwnedArgc = 0;
 }
 
 #endif // BAM_ENABLE_QT_EDITOR

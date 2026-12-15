@@ -59,6 +59,9 @@
 #include "PlatformPath.h"
 #include "EditorSplashScreen.h"
 #include "StartupProjectHub.h"
+#ifdef BAM_ENABLE_QT_EDITOR
+#include "QtManager.h"
+#endif
 #include <chrono>
 
 IMPLEMENT_SINGLETON(Application)
@@ -68,6 +71,7 @@ EResult Application::Initialize(void* arg)
 {
     if (!arg) return EResult::InvalidArgument;
     CAST_DESC;
+    m_EnableQtShell = desc->EnableQtShell;
 
     // 0. 스플래시 화면 전에 엔진 루트를 고정하고 경량 프로젝트 허브를 먼저 실행해 대상 프로젝트를 확정한다.
     const auto initialEngineRoot = Engine::PlatformPath::GetEngineRoot();
@@ -187,7 +191,42 @@ EResult Application::Initialize(void* arg)
     // 8. 초기화 완료: 스플래시 창을 닫고 메인 에디터 창 표시
     EditorSplashScreen::UpdateProgress(1.0f, LOCAL("Startup.Done"));
     EditorSplashScreen::Hide();
+#ifdef BAM_ENABLE_QT_EDITOR
+    bool launchedQtShell = false;
+    if (m_EnableQtShell && m_Window)
+    {
+        void* nativeHwnd = nullptr;
+        if (SDL_PropertiesID props = SDL_GetWindowProperties(m_Window))
+            nativeHwnd = SDL_GetPointerProperty(props, SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr);
+
+        const auto& workspace = EditorSettingsService::Get().GetWorkspace();
+        QtManagerDesc qtDesc{};
+        qtDesc.Width = workspace.HasValidWindowSize() ? workspace.WindowWidth : static_cast<int>(desc->width);
+        qtDesc.Height = workspace.HasValidWindowSize() ? workspace.WindowHeight : static_cast<int>(desc->height);
+        qtDesc.Title = desc->AppName;
+        qtDesc.NativeHostWindow = nativeHwnd;
+        qtDesc.InitialGeometry = workspace.QtShellGeometry;
+        qtDesc.InitialState = workspace.QtShellState;
+        qtDesc.OnCloseRequested = []()
+        {
+            if (ImGuiManager::IsCreated())
+                ImGuiManager::Get().RequestQuit();
+        };
+
+        if (QtManager::Create(&qtDesc) != nullptr)
+        {
+            if (m_ImGuiManager)
+                m_ImGuiManager->SetExternalShellChrome(true);
+            QtManager::Get().Show();
+            SDL_ShowWindow(m_Window);
+            launchedQtShell = true;
+        }
+    }
+    if (!launchedQtShell)
+        SDL_ShowWindow(m_Window);
+#else
     SDL_ShowWindow(m_Window);
+#endif
 
     m_InitializationCompleted = true;
     return EResult::Success;
@@ -383,6 +422,14 @@ void Application::ShutdownRuntimeAndHost()
 
     ProjectSessionManager::Destroy();
 
+#ifdef BAM_ENABLE_QT_EDITOR
+    if (QtManager::IsCreated())
+    {
+        QtManager::Get().AllowForceClose(true);
+        QtManager::Destroy();
+    }
+#endif
+
     if (m_Window)
     {
         SDL_DestroyWindow(m_Window);
@@ -435,10 +482,13 @@ EResult Application::InitializeWindow(const ApplicationCreateInfo& createInfo)
     SDL_WindowFlags windowFlags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_BORDERLESS |
         SDL_WINDOW_HIGH_PIXEL_DENSITY | SDL_WINDOW_VULKAN | SDL_WINDOW_HIDDEN;
 
-    if (workspace.WindowFullscreen)
-        windowFlags |= SDL_WINDOW_FULLSCREEN;
-    else if (workspace.WindowMaximized)
-        windowFlags |= SDL_WINDOW_MAXIMIZED;
+    if (!m_EnableQtShell)
+    {
+        if (workspace.WindowFullscreen)
+            windowFlags |= SDL_WINDOW_FULLSCREEN;
+        else if (workspace.WindowMaximized)
+            windowFlags |= SDL_WINDOW_MAXIMIZED;
+    }
 
     SDL_SetHint(SDL_HINT_IME_IMPLEMENTED_UI, "1");
 
@@ -453,7 +503,7 @@ EResult Application::InitializeWindow(const ApplicationCreateInfo& createInfo)
 
     SDL_SetWindowMinimumSize(m_Window, 320, 240);
 
-    if (m_Window)
+    if (m_Window && !m_EnableQtShell)
     {
         SDL_SetWindowHitTest(m_Window, [](SDL_Window* win, const SDL_Point* area, void* data) -> SDL_HitTestResult {
             int winWidth, winHeight;
@@ -791,6 +841,23 @@ void Application::Run(int argc, char* argv[])
     bool measuredFirstPIEFrame = false;
     while (bIsRunning)
     {
+#ifdef BAM_ENABLE_QT_EDITOR
+        if (QtManager::IsCreated())
+        {
+            QtManager::Get().ProcessEvents();
+            std::uint32_t hostPixelW = 0;
+            std::uint32_t hostPixelH = 0;
+            int hostLogicalW = 0;
+            int hostLogicalH = 0;
+            if (QtManager::Get().ConsumePendingHostResize(hostPixelW, hostPixelH, hostLogicalW, hostLogicalH))
+            {
+                if (m_Window && hostLogicalW > 0 && hostLogicalH > 0)
+                    SDL_SetWindowSize(m_Window, hostLogicalW, hostLogicalH);
+                if (RHI* rhi = Renderer::Get().GetRHI())
+                    rhi->Resize(hostPixelW, hostPixelH);
+            }
+        }
+#endif
 
         auto& settings = EditorSettingsService::Get();
         settings.ProcessPendingVSyncChange();
@@ -1025,6 +1092,13 @@ void Application::UpdateTitle(f32 dt)
         lastFPS = currentFPS;
         std::string title = fmt::format("BamEngine Editor - FPS: {}", currentFPS);
         SDL_SetWindowTitle(m_Window, title.c_str());
+#ifdef BAM_ENABLE_QT_EDITOR
+        if (QtManager::IsCreated())
+        {
+            QtManager::Get().SetWindowTitle(title);
+            QtManager::Get().SetStatusText(title);
+        }
+#endif
     }
 }
 #pragma endregion
@@ -1069,6 +1143,16 @@ void Application::CaptureAndSaveEditorWorkspace()
 
     if (m_ImGuiManager)
         EditorSettingsService::Get().CaptureWorkspace(*m_ImGuiManager);
+
+#ifdef BAM_ENABLE_QT_EDITOR
+    if (QtManager::IsCreated())
+    {
+        std::string qtGeometry;
+        std::string qtState;
+        QtManager::Get().SaveLayoutState(qtGeometry, qtState);
+        EditorSettingsService::Get().CaptureQtShellLayout(qtGeometry, qtState);
+    }
+#endif
 
     EditorSettingsService::Get().SaveWorkspace();
 }

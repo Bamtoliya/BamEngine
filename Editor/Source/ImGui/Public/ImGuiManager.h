@@ -59,6 +59,7 @@ public:
 	void End();
 	void ProcessEvent(const SDL_Event* event);
 	void Draw();
+	void SetExternalShellChrome(bool enabled) { m_ToolBar.SetExternalShellChrome(enabled); }
 #pragma endregion
 
 #pragma region ImGui Management

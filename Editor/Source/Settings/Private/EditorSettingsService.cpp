@@ -570,6 +570,12 @@ void EditorSettingsService::CaptureWorkspace(ImGuiManager& gui)
     gui.CaptureWorkspace(m_EditorWorkspace);
 }
 
+void EditorSettingsService::CaptureQtShellLayout(const std::string& geometryBase64, const std::string& stateBase64)
+{
+    m_EditorWorkspace.QtShellGeometry = geometryBase64;
+    m_EditorWorkspace.QtShellState = stateBase64;
+}
+
 std::vector<EditorViewportResolutionSnapshot> EditorSettingsService::GetViewportResolutionStates() const
 {
     std::vector<EditorViewportResolutionSnapshot> states;

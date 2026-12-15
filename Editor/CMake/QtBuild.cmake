@@ -15,6 +15,7 @@ set_source_files_properties(
     "${CMAKE_CURRENT_LIST_DIR}/../Source/Qt/Private/QtManager.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/../Source/Qt/Private/QtDx12ViewportWidget.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/../Source/Qt/Private/QtInputBridge.cpp"
+    "${CMAKE_CURRENT_LIST_DIR}/../Source/Qt/Private/QtEditorShellWindow.cpp"
     PROPERTIES
         SKIP_UNITY_BUILD_INCLUSION ON
         SKIP_PRECOMPILE_HEADERS ON
@@ -97,7 +98,31 @@ if(WIN32)
     endif()
     bam_deploy_qt_runtime(QtInputBridgeCheck)
 
+    # Q3 하이브리드 셸 메뉴·단축키 힌트·레이아웃 저장/복원 회귀 테스트
+    add_executable(QtShellCheck
+        "${CMAKE_CURRENT_LIST_DIR}/../examples/QtShellCheck.cpp"
+        "${CMAKE_CURRENT_LIST_DIR}/../Source/Qt/Private/QtEditorShellWindow.cpp"
+        "${CMAKE_CURRENT_LIST_DIR}/../Source/Shortcut/Private/ShortcutManager.cpp"
+    )
+    target_include_directories(QtShellCheck PRIVATE
+        ${EDITOR_PUBLIC_INCLUDE_DIRS}
+        "${EDITOR_SOURCE_DIR}"
+        "${CMAKE_SOURCE_DIR}/ThirdParty"
+    )
+    target_link_libraries(QtShellCheck PRIVATE BamEngine Qt6::Widgets imgui::imgui)
+    target_compile_definitions(QtShellCheck PRIVATE BAM_ENABLE_QT_EDITOR QT_NO_KEYWORDS NOMINMAX)
+    set_target_properties(QtShellCheck PROPERTIES
+        AUTOMOC OFF
+        UNITY_BUILD OFF
+        FOLDER "Checks"
+    )
+    if(MSVC)
+        target_compile_options(QtShellCheck PRIVATE /utf-8)
+    endif()
+    bam_deploy_qt_runtime(QtShellCheck)
+
     if(BUILD_TESTING)
         add_test(NAME QtInputBridgeCheck COMMAND QtInputBridgeCheck)
+        add_test(NAME QtShellCheck COMMAND QtShellCheck)
     endif()
 endif()

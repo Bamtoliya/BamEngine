@@ -270,6 +270,12 @@ namespace Editor
         std::string ImGuiLayout;
 
         PROPERTY(META("Optional", true))
+        std::string QtShellGeometry;
+
+        PROPERTY(META("Optional", true))
+        std::string QtShellState;
+
+        PROPERTY(META("Optional", true))
         std::string ContentBrowserDirectory;
 
         PROPERTY(META("Optional", true))

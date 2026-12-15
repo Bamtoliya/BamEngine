@@ -99,6 +99,7 @@ public:
 
     void CaptureWindowState(const EditorApplicationState& state);
     void CaptureWorkspace(ImGuiManager& gui);
+    void CaptureQtShellLayout(const std::string& geometryBase64, const std::string& stateBase64);
 
     EEditorSettingsSaveStatus SaveWorkspace() const;
 
