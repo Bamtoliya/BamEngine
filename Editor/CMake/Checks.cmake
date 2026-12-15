@@ -358,10 +358,12 @@ endif()
 add_executable(GameTemplateCheck
     examples/GameTemplateCheck.cpp
     Source/Project/Private/GameTemplateService.cpp
-    Source/AssetManager/Private/ComponentPresetService.cpp)
+    Source/AssetManager/Private/ComponentPresetService.cpp
+    Source/ImGui/Private/EditorLayoutPreset.cpp)
 target_include_directories(GameTemplateCheck PRIVATE
     "${EDITOR_SOURCE_DIR}/Project/Public"
     "${EDITOR_SOURCE_DIR}/AssetManager/Public"
+    "${EDITOR_SOURCE_DIR}/ImGui/Public"
     ${EDITOR_PUBLIC_INCLUDE_DIRS}
     "${EDITOR_SOURCE_DIR}"
     "${CMAKE_SOURCE_DIR}/ThirdParty")

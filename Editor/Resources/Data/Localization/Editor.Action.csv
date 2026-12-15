@@ -8,6 +8,10 @@ Action,Edit.Deselect,Deselect All,선택 해제
 Action,Edit.Duplicate,Duplicate,복제
 Action,Edit.Rename,Rename,이름 변경
 Action,Editor.CommandPalette,Command Palette...,명령 팔레트...
+Action,Layout.Preset.Default,Layout: Default (3D),레이아웃: 기본 (3D)
+Action,Layout.Preset.TwoD,Layout: 2D / Tilemap,레이아웃: 2D / 타일맵
+Action,Layout.Preset.WideViewport,Layout: Wide Viewport,레이아웃: 넓은 뷰포트
+Action,Layout.Preset.ScriptingGraph,Layout: Scripting & Graph,레이아웃: 스크립팅·그래프
 Action,Editor.OpenSettings,Preferences / Settings,환경설정
 Action,File.CloseScene,Close Scene,씬 닫기
 Action,File.Exit,Exit,에디터 종료

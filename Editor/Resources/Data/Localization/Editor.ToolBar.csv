@@ -14,6 +14,7 @@ ToolBar,ModuleReload,Hot Reload,핫 리로드
 ToolBar,NewContentBrowser,New Content Browser,새 콘텐츠 브라우저
 ToolBar,NewViewportPanel,New Viewport Panel,새 뷰포트 패널
 ToolBar,Panels,Panels,패널
+ToolBar,Layouts,Layouts,레이아웃
 ToolBar,PauseTooltip,"Pause: 게임 정지, 에디터 조작 가능","일시정지: 게임 정지, 에디터 조작 가능"
 ToolBar,PlayTooltip,Play (Enter PIE),재생 (PIE 시작)
 ToolBar,ReloadModuleTooltip,Reload GameModule DLL (Version: {}),GameModule DLL 다시 로드 (버전: {})

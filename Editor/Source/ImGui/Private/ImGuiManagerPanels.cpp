@@ -263,6 +263,15 @@ void ImGuiManager::RestoreWorkspace(const EditorWorkspace& workspace)
 	auto* previousContext = ImGui::GetCurrentContext();
 	ImGui::SetCurrentContext(m_ImGuiContext);
 
+	if (workspace.ImGuiLayout.empty() && workspace.PanelOpenStates.empty())
+	{
+		const EEditorLayoutPreset defaultPreset =
+			EditorLayoutPresets::ResolveForProjectRoot(Engine::PlatformPath::GetProjectRoot());
+		RequestLayoutPreset(defaultPreset, false);
+		ImGui::SetCurrentContext(previousContext);
+		return;
+	}
+
 	if (!workspace.ImGuiLayout.empty())
 		ImGui::LoadIniSettingsFromMemory(workspace.ImGuiLayout.data(), workspace.ImGuiLayout.size());
 

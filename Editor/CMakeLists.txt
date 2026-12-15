@@ -70,6 +70,7 @@ set_source_files_properties(
     "${EDITOR_SOURCE_DIR}/ImGui/Private/ImGuiManagerDocuments.cpp"
     "${EDITOR_SOURCE_DIR}/ImGui/Private/ImGuiManagerStyle.cpp"
     "${EDITOR_SOURCE_DIR}/ImGui/Private/ImGuiManagerPanels.cpp"
+    "${EDITOR_SOURCE_DIR}/ImGui/Private/ImGuiManagerLayout.cpp"
     "${EDITOR_SOURCE_DIR}/ImGui/Private/ImGuiManagerResourceEditors.cpp"
     "${EDITOR_SOURCE_DIR}/ImGui/Private/ResourceEditorTarget.cpp"
     "${EDITOR_SOURCE_DIR}/ImGui/Private/MissingResourceRecovery.cpp"

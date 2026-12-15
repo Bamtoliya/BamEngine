@@ -5,6 +5,7 @@
 #include "ToolBar.h"
 #include "ProjectHubModal.h"
 #include "CommandPaletteModal.h"
+#include "EditorLayoutPreset.h"
 #include <SDL3/SDL.h>
 #include "EditorSettings.h"
 #include "EditorDocumentController.h"
@@ -167,6 +168,10 @@ public:
 public:
 	void RestoreWorkspace(const EditorWorkspace& workspace);
 	void CaptureWorkspace(EditorWorkspace& workspace);
+	void RequestLayoutPreset(EEditorLayoutPreset preset, bool showNotification = true);
+private:
+	void ApplyLayoutPanelVisibility(EEditorLayoutPreset preset);
+	void ApplyPendingLayoutPreset(ImGuiID dockspaceId, ImVec2 dockSize);
 #pragma endregion
 
 #pragma region Document
@@ -245,6 +250,8 @@ private:
 	ToolBar m_ToolBar;
 	ProjectHubModal m_ProjectHubModal;
 	CommandPaletteModal m_CommandPaletteModal;
+	std::optional<EEditorLayoutPreset> m_PendingLayoutPreset;
+	bool m_NotifyPendingLayoutPreset = false;
 	EShortcutContext m_LastShortcutContext = EShortcutContext::Global;
 	std::wstring m_LastShortcutPanelName;
 	vector<IImGui*> m_ImGuiPanels;

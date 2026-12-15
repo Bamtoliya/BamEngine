@@ -467,7 +467,8 @@ void ImGuiManager::MainDockspace()
 	const ImGuiViewport* viewport = ImGui::GetMainViewport();
 	const float dockBottom = viewport->WorkPos.y + viewport->WorkSize.y - m_ToolBar.GetFooterBarHeight();
 	ImGui::SetNextWindowPos(ImVec2(viewport->WorkPos.x, playBarBottom));
-	ImGui::SetNextWindowSize(ImVec2(viewport->WorkSize.x, std::max(1.0f, dockBottom - playBarBottom)));
+	const ImVec2 dockSize(viewport->WorkSize.x, std::max(1.0f, dockBottom - playBarBottom));
+	ImGui::SetNextWindowSize(dockSize);
 	ImGui::SetNextWindowViewport(viewport->ID);
 
 	ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.0f);
@@ -483,6 +484,7 @@ void ImGuiManager::MainDockspace()
 	ImGui::PopStyleVar(3);
 
 	ImGuiID dockspace_id = ImGui::GetID("MyDockSpace");
+	ApplyPendingLayoutPreset(dockspace_id, dockSize);
 	// [수정] ImGuiDockNodeFlags_PassthruCentralNode 대신 ImGuiDockNodeFlags_None 사용
 	ImGui::DockSpace(dockspace_id, ImVec2(0.0f, 0.0f), ImGuiDockNodeFlags_None);
 

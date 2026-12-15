@@ -209,7 +209,12 @@ void CommandPaletteModal::Draw()
         m_IsOpen = true;
     }
 
+    if (!m_IsOpen && !ImGui::IsPopupOpen(title.c_str()))
+        return;
+
     const ImGuiViewport* viewport = ImGui::GetMainViewport();
+    if (!viewport)
+        return;
     const float modalWidth = std::clamp(viewport->WorkSize.x * 0.46f, 460.0f, 720.0f);
     const float modalMaxHeight = std::clamp(viewport->WorkSize.y * 0.62f, 320.0f, 560.0f);
     const ImVec2 popupPos(viewport->WorkPos.x + (viewport->WorkSize.x - modalWidth) * 0.5f,
@@ -217,7 +222,8 @@ void CommandPaletteModal::Draw()
 
     ImGui::SetNextWindowPos(popupPos, ImGuiCond_Appearing);
     ImGui::SetNextWindowSize(ImVec2(modalWidth, modalMaxHeight), ImGuiCond_Appearing);
-    ImGui::SetNextWindowSizeConstraints(ImVec2(420.0f, 260.0f), ImVec2(820.0f, viewport->WorkSize.y * 0.85f));
+    ImGui::SetNextWindowSizeConstraints(
+        ImVec2(420.0f, 260.0f), ImVec2(820.0f, std::max(260.0f, viewport->WorkSize.y * 0.85f)));
 
     ImVec4 popupBg = ImGui::GetStyleColorVec4(ImGuiCol_PopupBg);
     popupBg.w = 1.0f;
@@ -314,7 +320,7 @@ void CommandPaletteModal::Draw()
 
             ImGui::PushID(static_cast<int>(i));
             const ImVec2 rowStart = ImGui::GetCursorPos();
-            const float availWidth = ImGui::GetContentRegionAvail().x;
+            const float availWidth = std::max(1.0f, ImGui::GetContentRegionAvail().x);
 
             if (!item.Entry.Enabled)
                 ImGui::BeginDisabled();
@@ -371,7 +377,10 @@ void CommandPaletteModal::Draw()
                 ImGui::TextColored(accentColor, "%s", recentBadge.c_str());
             }
 
-            ImGui::SetCursorPos(ImVec2(rowStart.x, rowStart.y + rowHeight + ImGui::GetStyle().ItemSpacing.y));
+            // Dear ImGui 1.89+에서는 SetCursorPos 직후 아이템을 제출하지 않고 EndChild하면
+            // ErrorCheckUsingSetCursorPosToExtendParentBoundaries() 단언이 발생하므로 Dummy(0,0)로 경계를 확정한다.
+            ImGui::SetCursorPos(ImVec2(rowStart.x, rowStart.y + rowHeight));
+            ImGui::Dummy(ImVec2(0.0f, 0.0f));
 
             if (clicked && item.Entry.Enabled)
             {

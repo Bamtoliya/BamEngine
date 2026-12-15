@@ -463,6 +463,15 @@ void ToolBar::DrawWindowMenu()
 
 		ImGui::Separator();
 
+		if (ImGui::BeginMenu(LOCAL_LABEL("ToolBar.Layouts").c_str()))
+		{
+			ACTION_MENU_ITEM(LOCAL_CSTR("Action.Layout.Preset.Default"), "Layout.Preset.Default");
+			ACTION_MENU_ITEM(LOCAL_CSTR("Action.Layout.Preset.TwoD"), "Layout.Preset.TwoD");
+			ACTION_MENU_ITEM(LOCAL_CSTR("Action.Layout.Preset.WideViewport"), "Layout.Preset.WideViewport");
+			ACTION_MENU_ITEM(LOCAL_CSTR("Action.Layout.Preset.ScriptingGraph"), "Layout.Preset.ScriptingGraph");
+			ImGui::EndMenu();
+		}
+
 		if (ImGui::BeginMenu(LOCAL_LABEL("ToolBar.Panels").c_str()))
 		{
 			const auto drawCategory = [&gui](EPanelMenuCategory category, const string& label)

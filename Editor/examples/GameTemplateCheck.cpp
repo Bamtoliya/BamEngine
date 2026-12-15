@@ -1,5 +1,6 @@
 #include "GameTemplateService.h"
 #include "ComponentPresetService.h"
+#include "EditorLayoutPreset.h"
 #include "PhysicsComponent.h"
 #include "ProjectDescriptor.h"
 #include "ReflectionRegistry.h"
@@ -207,6 +208,21 @@ namespace
         Check(bool(emptyRes), "Empty template creation failed");
         std::cout << "[GameTemplateCheck] empty: " << emptyRes.DurationMs << " ms, "
                   << emptyRes.TotalBytesWritten << " bytes\n";
+
+        // Verify default layout preset selection matches generated project templates
+        Check(Editor::EditorLayoutPresets::GetAll().size() == 4, "Expected 4 builtin editor layout presets");
+        Check(Editor::EditorLayoutPresets::ResolveForProjectRoot(tpRes.ProjectRoot) == Editor::EEditorLayoutPreset::Default,
+            "3D template project should resolve to Default layout preset");
+        Check(Editor::EditorLayoutPresets::ResolveForProjectRoot(p2dRes.ProjectRoot) == Editor::EEditorLayoutPreset::TwoD,
+            "2D template project should resolve to TwoD layout preset");
+        Check(Editor::EditorLayoutPresets::IsPanelOpenInPreset(Editor::EEditorLayoutPreset::Default, L"Scene View"),
+            "Default layout must open Scene View");
+        Check(!Editor::EditorLayoutPresets::IsPanelOpenInPreset(Editor::EEditorLayoutPreset::Default, L"Terrain Editor"),
+            "Default layout must keep specialized Terrain Editor closed");
+        Check(Editor::EditorLayoutPresets::IsPanelOpenInPreset(Editor::EEditorLayoutPreset::TwoD, L"Tile Palette"),
+            "TwoD layout must open Tile Palette");
+        Check(Editor::EditorLayoutPresets::IsPanelOpenInPreset(Editor::EEditorLayoutPreset::ScriptingGraph, L"Graph"),
+            "ScriptingGraph layout must open Graph panel");
 
         // Confirm zero leftover .bamstage_* directories
         for (const auto& entry : std::filesystem::directory_iterator(tempDir))

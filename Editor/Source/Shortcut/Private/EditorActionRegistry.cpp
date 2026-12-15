@@ -1459,6 +1459,44 @@ void EditorActionRegistry::RegisterAll()
         .CanExecute = []() { return ImGuiManager::IsCreated() && !ImGuiManager::Get().IsCommandPaletteOpen(); }
     });
 
+    // ── [View / Layout Presets] ──
+    sm.RegisterAction({
+        .Id = "Layout.Preset.Default",
+        .DisplayNameKey = "Action.Layout.Preset.Default",
+        .CategoryKey = "EditorMenu.View",
+        .Context = EShortcutContext::Global,
+        .DefaultChord = ShortcutChord(),
+        .ExecuteHandler = []() { ImGuiManager::Get().RequestLayoutPreset(EEditorLayoutPreset::Default, true); },
+        .CanExecute = []() { return ImGuiManager::IsCreated(); }
+    });
+    sm.RegisterAction({
+        .Id = "Layout.Preset.TwoD",
+        .DisplayNameKey = "Action.Layout.Preset.TwoD",
+        .CategoryKey = "EditorMenu.View",
+        .Context = EShortcutContext::Global,
+        .DefaultChord = ShortcutChord(),
+        .ExecuteHandler = []() { ImGuiManager::Get().RequestLayoutPreset(EEditorLayoutPreset::TwoD, true); },
+        .CanExecute = []() { return ImGuiManager::IsCreated(); }
+    });
+    sm.RegisterAction({
+        .Id = "Layout.Preset.WideViewport",
+        .DisplayNameKey = "Action.Layout.Preset.WideViewport",
+        .CategoryKey = "EditorMenu.View",
+        .Context = EShortcutContext::Global,
+        .DefaultChord = ShortcutChord(),
+        .ExecuteHandler = []() { ImGuiManager::Get().RequestLayoutPreset(EEditorLayoutPreset::WideViewport, true); },
+        .CanExecute = []() { return ImGuiManager::IsCreated(); }
+    });
+    sm.RegisterAction({
+        .Id = "Layout.Preset.ScriptingGraph",
+        .DisplayNameKey = "Action.Layout.Preset.ScriptingGraph",
+        .CategoryKey = "EditorMenu.View",
+        .Context = EShortcutContext::Global,
+        .DefaultChord = ShortcutChord(),
+        .ExecuteHandler = []() { ImGuiManager::Get().RequestLayoutPreset(EEditorLayoutPreset::ScriptingGraph, true); },
+        .CanExecute = []() { return ImGuiManager::IsCreated(); }
+    });
+
     sm.RegisterAction({
         .Id = "Editor.OpenSettings",
         .DisplayNameKey = "Action.Editor.OpenSettings",

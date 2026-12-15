@@ -2,6 +2,20 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-15] UR-12 후속 보강: Command Palette 크래시 수정 및 기본 도킹 레이아웃 프리셋 4종 (`feat/ur12-editor-ux`, `16ae6482` 이후)
+
+- **Command Palette 실환경 크래시 수정 (`CommandPaletteModal.cpp`)**:
+  - 목록 루프 마지막 행의 `ImGui::SetCursorPos` 직후 아이템 미제출로 Dear ImGui 1.89+ `ErrorCheckUsingSetCursorPosToExtendParentBoundaries()` 단언이 발생하던 결함을 `ImGui::Dummy(ImVec2(0.0f, 0.0f))` 제출로 수정하고, 닫힌 상태 조기 반환 및 뷰포트/제약 크기 안전 가드를 추가했다(사용자 실환경 모달 오픈·검색 정상 확인 보고).
+- **기본 도킹 레이아웃 프리셋 4종 및 새 프로젝트 자동 적용 (`EditorLayoutPreset`, `ImGuiManagerLayout`)**:
+  - `Editor/Source/ImGui/Public/EditorLayoutPreset.h`·`Private/EditorLayoutPreset.cpp`에 4종 내장 레이아웃 프리셋(`Default`, `TwoD`, `WideViewport`, `ScriptingGraph`) 메타데이터·패널 구성·`Config/TemplateManifest.json` 기반 프로젝트 템플릿 매핑(`platformer_2d` → `TwoD`, 그 외 → `Default`)을 신설했다.
+  - `Editor/Source/ImGui/Private/ImGuiManagerLayout.cpp`에서 `ImGui::DockBuilder` 기반으로 4종 도킹 분할을 구현하고, 프리셋에 속하지 않는 보조 도구 패널은 닫되 미저장 변경이 있는 `ResourceEditorInterface`는 강제 닫기에서 제외했다(`Editor/CMakeLists.txt`에 `SKIP_UNITY_BUILD_INCLUSION ON` 등록).
+  - `ImGuiManagerPanels.cpp`(`RestoreWorkspace`)와 `ProjectSessionManager.cpp`(`SwitchProject`)에서 저장된 `EditorWorkspace.json`이 비어 있는 새 프로젝트 첫 진입 시 템플릿에 맞는 기본 레이아웃을 자동 적용하도록 연결해 20여 개 패널이 화면 위에 일괄 오픈되던 문제를 해소했다(기존 워크스페이스가 있는 프로젝트는 기존 레이아웃 보존).
+  - `EditorActionRegistry.cpp`에 4종 액션(`Layout.Preset.Default`, `Layout.Preset.TwoD`, `Layout.Preset.WideViewport`, `Layout.Preset.ScriptingGraph`)을 등록해 Command Palette(`Ctrl+Shift+P`)와 단축키 설정에서 즉시 검색·실행할 수 있으며, `ToolBar.cpp`의 `보기 → 레이아웃` 서브메뉴에도 `ACTION_MENU_ITEM`으로 연결했다.
+  - `Editor.Action.csv`·`Editor.ToolBar.csv`에 한/영 키를 추가했고(JSON 미직접수정), `GameTemplateCheck.cpp`에 레이아웃 프리셋·템플릿 매핑 검증을 보강했다.
+- **정적 감사 및 검증 현황**:
+  - 정적 감사 확인: `audit_localization.py --strict` 신규/수정 파일 위반 **0건**, `audit_architecture.py --headers-only` 헤더 SCC **0개 유지**·`Engine -> Editor` **0건**.
+  - **미검증**: `GenerateLocalization`·`Editor`·`GameTemplateCheck` 재빌드, `GameTemplateCheck` 실행 및 에디터 실환경 레이아웃 전환·새 프로젝트 첫 진입 확인.
+
 ### [2026-12-15] UR-12 3단계: FP-41 Game Template & SDK Samples 구현 (`feat/ur12-editor-ux`, `55cd3020` 이후)
 
 - **장르별 게임 템플릿 카탈로그 및 원자적 스테이징 생성기 (`GameTemplateService`)**:

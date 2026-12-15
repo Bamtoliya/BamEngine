@@ -377,6 +377,8 @@ ProjectSwitchResult ProjectSessionManager::SwitchProject(const std::filesystem::
     if (EditorSettingsService::IsCreated())
     {
         EditorSettingsService::Get().ReloadProjectSettings(newProjectRoot);
+        if (ImGuiManager::IsCreated())
+            ImGuiManager::Get().RestoreWorkspace(EditorSettingsService::Get().GetWorkspace());
     }
     if (Engine::LocalizationManager::IsCreated())
     {
