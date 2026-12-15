@@ -1,6 +1,6 @@
 // 새 물 경로(WaterRenderingRebuildPlan R1) 픽셀 셰이더. 기존 waterPS·oceanPS·wavePS와 나란히 비교하기 위한 기초다.
 // 굴절된 바닥 × 채널별 Beer-Lambert 투과 + 단일 산란 + 프레넬 하늘 반사 + GGX 태양 정반사.
-// 잔물결은 같은 스펙트럼의 고주파 대역(R2b), 수심 광학(R3), 거품·커스틱(R5, 커스틱은 잔물결 곡률로 계산), 물속에서 본 수면(R4a: 스넬 창·전반사).
+// 잔물결은 같은 스펙트럼의 고주파 대역(R2b), 수심 광학(R3), 거품·커스틱(R5, 커스틱은 잔물결 곡률로 계산), 물속에서 본 수면(R4a: 스넬 창·전반사, R4d: 전반사 바닥 반사).
 #include "common.hlsli"
 #include "waterSurface.hlsli"
 
@@ -53,10 +53,83 @@ Texture2D g_ScenePosition : register(t4, space3);
 // 물속에서 올려다본 수면(R4a). 물 쪽 법선 −N으로 보고, 공기 쪽 굴절 방향 t가 없으면(입사각 48.6° 밖) 전반사다.
 // 투과(스넬 창): 하늘 반구 전체가 약 97° 원뿔 안으로 모이므로 t 방향 하늘을 읽는다. t 방향에 수면 위 물체가 화면에 있으면 그 장면색을 쓴다.
 //   밀한 매질로 들어오며 복사휘도가 η²배가 되고, 프레넬은 공기 쪽 각도로 계산한다(Schlick은 큰 쪽 각도를 써야 한다).
-// 반사·전반사: 물속을 비춘다. 화면 공간 반사가 없어 무한 수심의 물 몸체 색(위로 올라오는 산란광)으로 본다.
+// 반사·전반사: 물속을 비춘다(R4d 화면 공간 반사, WaterUndersideReflection). 못 찾으면 무한 수심의 물 몸체 색(위로 올라오는 산란광)이다.
 // 거품: 아래에서는 반사하지 않은 몫(1 − 반사율)이 흩어져 내려오는 흰 막으로 보인다.
 // 카메라와 수면 사이 물의 감쇠·산란은 여기서 하지 않는다. 수중 후처리(R4b)가 맡는다.
-// shortcut: 전반사에 바닥·물체가 비치지 않는다(깊은 물 색), 얕은 수조에서 필요해지면 화면 공간 반사를 붙인다.
+
+// 반사 시선 위 점 p를 화면에 투영해 그 화면 위치의 장면 위치를 읽는다. behind > 0이면 p가 장면 표면 뒤다(같은 카메라 시선 위 거리 차).
+// 화면 밖이거나 카메라 뒤면 false.
+bool WaterProjectReflection(float3 p, out float2 uv, out float4 hit, out float behind)
+{
+    uv = 0.0f;
+    hit = 0.0f;
+    behind = -1.0f;
+    const float4 clip = mul(commonData.ViewProjection, float4(p, 1.0f));
+    if (clip.w <= 1.0e-4f)
+        return false;
+    uv = clip.xy / clip.w * float2(0.5f, -0.5f) + 0.5f;
+    if (any(uv <= 0.0f) || any(uv >= 1.0f))
+        return false;
+    hit = ReadWaterBackground(g_ScenePosition, uv);
+    if (HasWaterBackground(hit))
+        behind = length(p - commonData.CameraPos) - length(hit.xyz - commonData.CameraPos);
+    return true;
+}
+
+// 물속에서 본 수면의 반사(R4d). 반사 시선을 20 m까지 16단계(가까울수록 촘촘)로 따라가 수면 아래 장면(바닥·물체)을 지나치면 그 색을 쓴다.
+// 스치는 카메라 시선에서는 바닥을 조금만 지나도 거리 차가 커지므로, 처음 지나친 단계를 이분법 4회로 좁힌 뒤 판정한다.
+// 수면에서 맞은 점까지 R3 감쇠·산란을 적용하고, 화면 가장자리에서는 깊은 물 색으로 서서히 섞는다. 못 찾거나 화면 밖이면 깊은 물 색이다.
+// shortcut: 반사된 바닥에 물속 커스틱이 없다(대기 패스가 나중에 그린다), 반사가 밋밋해 보이면 커스틱을 곱한다.
+float3 WaterUndersideReflection(float3 n, float3 V, float3 worldPos, float3 absorption, float backscattering, float3 deepWater,
+    float3 legacyZenith)
+{
+    const float3 r = reflect(-V, n);
+    float previous = 0.0f;
+    [loop] for (int i = 1; i <= 16; ++i)
+    {
+        const float t = 20.0f * (i / 16.0f) * (i / 16.0f);
+        float2 uv;
+        float4 hit;
+        float behind;
+        if (!WaterProjectReflection(worldPos + r * t, uv, hit, behind))
+            break;
+        if (behind > 0.0f)
+        {
+            float lo = previous;
+            float hi = t;
+            [unroll] for (int k = 0; k < 4; ++k)
+            {
+                const float mid = 0.5f * (lo + hi);
+                float2 midUV;
+                float4 midHit;
+                float midBehind;
+                // 양 끝이 화면 안·카메라 앞이므로 중간점도 그렇다.
+                WaterProjectReflection(worldPos + r * mid, midUV, midHit, midBehind);
+                if (midBehind > 0.0f)
+                {
+                    hi = mid;
+                    uv = midUV;
+                    hit = midHit;
+                    behind = midBehind;
+                }
+                else
+                    lo = mid;
+            }
+        }
+        // 맞은 점: 수면 아래 장면이고 교차점 근처다. 거리 차가 크면 앞을 가린 물체 뒤로 지나간 것이라 계속 따라간다.
+        if (behind > 0.0f && hit.y < worldPos.y && behind < 0.25f + 0.05f * length(hit.xyz - commonData.CameraPos))
+        {
+            const float3 transmittance = WaterTransmittance(absorption + backscattering, length(hit.xyz - worldPos));
+            const float3 color = g_SceneColor.SampleLevel(g_PassSampler, uv, 0).rgb * transmittance +
+                WaterInscatter(absorption, backscattering, transmittance, legacyZenith) * max(gMaterial.scatterTint, 0.0f);
+            const float2 edge = min(uv, 1.0f - uv);
+            return lerp(deepWater, color, smoothstep(0.0f, 0.1f, min(edge.x, edge.y)));
+        }
+        previous = t;
+    }
+    return deepWater;
+}
+
 float3 ShadeWaterUnderside(float3 normal, float3 V, float3 worldPos, WaterDepthSample depth, float roughness, float foam,
     float3 absorption, float backscattering, float3 legacyZenith)
 {
@@ -86,7 +159,8 @@ float3 ShadeWaterUnderside(float3 normal, float3 V, float3 worldPos, WaterDepthS
         transmitted = above * ((1.0f - fresnel) * 1.333f * 1.333f) + WaterSunTransmission(-n, V, roughness);
     }
     const float3 deepWater = WaterInscatter(absorption, backscattering, 0.0f, legacyZenith) * max(gMaterial.scatterTint, 0.0f);
-    return lerp(transmitted + deepWater * fresnel, (1.0f - WATER_FOAM_ALBEDO) * WaterDownwelling(legacyZenith), foam);
+    const float3 reflected = WaterUndersideReflection(n, V, worldPos, absorption, backscattering, deepWater, legacyZenith);
+    return lerp(transmitted + reflected * fresnel, (1.0f - WATER_FOAM_ALBEDO) * WaterDownwelling(legacyZenith), foam);
 }
 
 float4 main(PS_INPUT input, bool frontFace : SV_IsFrontFace) : SV_TARGET
