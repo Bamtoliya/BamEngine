@@ -299,6 +299,45 @@ int CheckLayersAndAttributes()
 	if (TerrainUtility::ApplyAttributePaint(terrain, hit, world, static_cast<uint8>(ETerrainAttribute::Water), 1.0f))
 		return Fail("Repainting the same attribute must report no change.");
 
+	// 수면 분지 채우기(R6c-1b): 둘레가 높은 3×3 분지 두 개. 첫 분지 가운데 (2, 2)를 반경 2로 칠한다(채우기 반경 8).
+	{
+		TerrainComponent basin;
+		basin.Width = 16.f;
+		basin.Length = 16.f;
+		basin.Resolution = 8; // 정점 간격 2
+		basin.MaxHeight = 10.f;
+		basin.HeightData.assign(81, 0.5f);
+		const auto at = [](int x, int z) { return static_cast<std::size_t>(z) * 9 + static_cast<std::size_t>(x); };
+		for (int z = 1; z <= 3; ++z)
+			for (int x = 1; x <= 3; ++x) { basin.HeightData[at(x, z)] = 0.1f; basin.HeightData[at(x + 4, z + 4)] = 0.1f; }
+		const auto bowlIs = [&](int ox, int oz, float expected)
+			{
+				for (int z = 1; z <= 3; ++z)
+					for (int x = 1; x <= 3; ++x)
+						if (std::abs(basin.WaterHeightData[at(x + ox, z + oz)] - expected) > 1e-5f) return false;
+				return true;
+			};
+		const glm::mat4 identity(1.0f);
+		const glm::vec3 center(-4.f, 0.f, -4.f);
+		const uint8 waterAttr = static_cast<uint8>(ETerrainAttribute::Water);
+		// 모서리 (1, 1)은 가운데에서 2.8 떨어져 브러시 반경 밖이지만 이어진 분지라 같이 찬다.
+		if (!TerrainUtility::ApplyWaterBrush(basin, center, identity, ETerrainWaterBrushMode::RaiseWater, 2.f, 1.f, 1.f, 0.1f))
+			return Fail("Raise water on a dry basin must report a change.");
+		const float level = basin.WaterHeightData[at(2, 2)];
+		if (!(level > 0.1f) || !bowlIs(0, 0, level) || basin.WaterHeightData[at(0, 0)] != -1.f || !bowlIs(4, 4, -1.f) || basin.AttributeData[at(1, 1)] != waterAttr)
+			return Fail("Raise water must fill the connected basin beyond the brush radius to one level and stop at the rim.");
+		basin.WaterHeightData[at(1, 1)] = 0.3f; // 예전 브러시가 남긴 계단
+		if (!TerrainUtility::ApplyWaterBrush(basin, center, identity, ETerrainWaterBrushMode::FlattenWater, 2.f, 1.f, 1.f, 0.1f) || !bowlIs(0, 0, level))
+			return Fail("Flatten water must bring a stepped basin back to the clicked level.");
+		// 반경 0.25(채우기 반경 1)는 정점 간격 2보다 작아 마른 땅으로는 못 번지지만, 이어진 물은 반경 밖까지 같이 오른다.
+		if (!TerrainUtility::ApplyWaterBrush(basin, center, identity, ETerrainWaterBrushMode::RaiseWater, 0.25f, 1.f, 1.f, 0.1f) ||
+			!(basin.WaterHeightData[at(2, 2)] > level) || !bowlIs(0, 0, basin.WaterHeightData[at(2, 2)]))
+			return Fail("Raising inside existing water must move the whole connected water, even beyond the fill radius.");
+		if (!TerrainUtility::ApplyWaterBrush(basin, center, identity, ETerrainWaterBrushMode::LowerWater, 2.f, 10.f, 1.f, 0.1f) || !bowlIs(0, 0, -1.f) ||
+			basin.AttributeData[at(1, 1)] == waterAttr)
+			return Fail("Lowering water below the basin floor must dry the whole basin and clear the water attribute.");
+	}
+
 	// ETerrainAttribute::Hole 페인트 및 재페인트 판정
 	terrain.IsAttributeDirty = false;
 	if (!TerrainUtility::ApplyAttributePaint(terrain, hit, world, static_cast<uint8>(ETerrainAttribute::Hole), 1.0f) ||

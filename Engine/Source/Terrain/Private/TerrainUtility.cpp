@@ -581,11 +581,10 @@ Mesh* TerrainUtility::CreateWaterMesh(const TerrainComponent& terrain, uint32 mi
 	vec3 minBounds(FLT_MAX);
 	vec3 maxBounds(-FLT_MAX);
 
-	const auto getOrAddVertex = [&](uint32 vx, uint32 vz) -> uint32
+	const f32 maxCellStep = MaxWaterCellSlope * (std::min)(terrain.Width, terrain.Length) * invRes;
+	// 정점의 수면 높이(정규화). 물이 없는 정점은 인접 수면 높이를 쓴다.
+	const auto surfaceHeight = [&](uint32 vx, uint32 vz) -> f32
 		{
-			const std::size_t subIdx = static_cast<std::size_t>(vz - minVertexZ) * subCols + (vx - minVertexX);
-			if (vertexMap[subIdx] != UINT32_MAX) return vertexMap[subIdx];
-
 			const std::size_t idx = static_cast<std::size_t>(vz) * axisCount + vx;
 			const f32 wh = terrain.WaterHeightData[idx];
 			f32 normH = wh;
@@ -613,6 +612,15 @@ Mesh* TerrainUtility::CreateWaterMesh(const TerrainComponent& terrain, uint32 mi
 				}
 				normH = (countH > 0u) ? (sumH / static_cast<f32>(countH)) : terrain.HeightData[idx];
 			}
+			return normH;
+		};
+
+	const auto getOrAddVertex = [&](uint32 vx, uint32 vz) -> uint32
+		{
+			const std::size_t subIdx = static_cast<std::size_t>(vz - minVertexZ) * subCols + (vx - minVertexX);
+			if (vertexMap[subIdx] != UINT32_MAX) return vertexMap[subIdx];
+
+			const f32 normH = surfaceHeight(vx, vz);
 			const f32 u = static_cast<f32>(vx) * invRes;
 			const f32 v = static_cast<f32>(vz) * invRes;
 			const vec3 pos(startX + u * terrain.Width, normH * terrain.MaxHeight, startZ + v * terrain.Length);
@@ -648,6 +656,10 @@ Mesh* TerrainUtility::CreateWaterMesh(const TerrainComponent& terrain, uint32 mi
 				terrain.WaterHeightData[idx2] > terrain.HeightData[idx2] + 1e-4f ||
 				terrain.WaterHeightData[idx3] > terrain.HeightData[idx3] + 1e-4f;
 			if (!hasWater) continue;
+			// 모서리 수면 높이 차이가 정점 간격보다 큰(45°보다 가파른) 칸은 수위가 다른 두 물을 잇는 벽이라 그리지 않는다(R6c-1b).
+			// 물 셰이더는 수평에 가까운 수면을 가정해 수직 벽을 눈높이에서 톱니로 자른다. 경사를 따라 생긴 단 사이의 완만한 칸은 그린다.
+			const f32 h0 = surfaceHeight(x, z), h1 = surfaceHeight(x + 1u, z), h2 = surfaceHeight(x, z + 1u), h3 = surfaceHeight(x + 1u, z + 1u);
+			if (((std::max)({ h0, h1, h2, h3 }) - (std::min)({ h0, h1, h2, h3 })) * terrain.MaxHeight > maxCellStep) continue;
 
 			const uint32 i0 = getOrAddVertex(x, z);
 			const uint32 i1 = getOrAddVertex(x + 1u, z);
@@ -1026,6 +1038,7 @@ void TerrainUtility::SyncLandscapeTiles(entt::registry& registry)
 			tile->TileStreamingDistance = landscape.TileStreamingDistance;
 			tile->ProxyLodDistance = landscape.ProxyLodDistance;
 			tile->TerrainMaterial = landscape.TerrainMaterial;
+			tile->WaterMaterial = landscape.WaterMaterial;
 			// 벡터는 다를 때만 복사해 매 프레임 할당을 피한다. 배치·드로우 무효화는 TerrainSystem의 두 해시가 판단한다.
 			if (tile->Layers != landscape.Layers) tile->Layers = landscape.Layers;
 			tile->HeightBlendContrast = landscape.HeightBlendContrast;
@@ -2276,21 +2289,17 @@ namespace
 		const f32 step = (std::max)(0.0f, strength) * (std::max)(0.0f, dt) / grid.MaxHeight;
 		const f32 centerTerrain = grid.Heights[cIdx];
 		const f32 centerWater = grid.WaterHeights[cIdx];
-		f32 goalWater = 0.0f;
+		const bool centerWet = centerWater > centerTerrain + 1e-4f;
+		f32 level = 0.0f;
 		if (mode == ETerrainWaterBrushMode::RaiseWater)
-		{
-			const f32 base = (centerWater >= 0.0f) ? centerWater : (centerTerrain + 0.25f / grid.MaxHeight);
-			goalWater = std::clamp(base + step, 0.0f, 1.0f);
-		}
+			level = std::clamp((centerWet ? centerWater : centerTerrain + 0.25f / grid.MaxHeight) + step, 0.0f, 1.0f);
 		else if (mode == ETerrainWaterBrushMode::LowerWater)
 		{
-			if (centerWater < 0.0f) return false;
-			goalWater = centerWater - step;
+			if (!centerWet) return false;
+			level = centerWater - step;
 		}
 		else if (mode == ETerrainWaterBrushMode::FlattenWater)
-		{
-			goalWater = (centerWater >= 0.0f) ? centerWater : std::clamp(centerTerrain + 0.5f / grid.MaxHeight, 0.0f, 1.0f);
-		}
+			level = centerWet ? centerWater : std::clamp(centerTerrain + 0.5f / grid.MaxHeight, 0.0f, 1.0f);
 
 		bool anyWaterChanged = false;
 		const uint8 waterAttr = static_cast<uint8>(ETerrainAttribute::Water);
@@ -2298,37 +2307,10 @@ namespace
 		const uint8 holeAttr = static_cast<uint8>(ETerrainAttribute::Hole);
 		const uint8 blockedAttr = static_cast<uint8>(ETerrainAttribute::Blocked);
 
-		ForEachGridBrushVertex(grid, local, radius, falloff, [&](std::size_t index, float weight, int32, int32)
+		// 정점 수위를 쓰고 물 속성을 맞춘다(Hole·Blocked 보존). 속성이 바뀌었으면 true.
+		const auto setWater = [&](std::size_t index, f32 newWater)
 			{
 				const f32 terrainH = grid.Heights[index];
-				const f32 oldWater = grid.WaterHeights[index];
-				f32 newWater = oldWater;
-
-				if (mode == ETerrainWaterBrushMode::RaiseWater)
-				{
-					if (terrainH < goalWater)
-						newWater = (oldWater >= 0.0f) ? (std::max)(oldWater, goalWater) : goalWater;
-				}
-				else if (mode == ETerrainWaterBrushMode::LowerWater)
-				{
-					if (oldWater >= 0.0f)
-					{
-						newWater = (std::min)(oldWater, goalWater);
-						if (newWater <= terrainH) newWater = -1.0f;
-					}
-				}
-				else if (mode == ETerrainWaterBrushMode::FlattenWater)
-				{
-					const f32 base = (oldWater >= 0.0f) ? oldWater : terrainH;
-					const f32 alpha = std::clamp(strength * (std::max)(0.0f, dt) * weight, 0.0f, 1.0f);
-					newWater = std::clamp(base + (goalWater - base) * alpha, 0.0f, 1.0f);
-					if (newWater <= terrainH) newWater = -1.0f;
-				}
-				else if (mode == ETerrainWaterBrushMode::EraseWater)
-				{
-					newWater = -1.0f;
-				}
-
 				bool attrChanged = false;
 				if (grid.Attributes)
 				{
@@ -2347,14 +2329,58 @@ namespace
 						attrChanged = true;
 					}
 				}
-
-				if (std::memcmp(&oldWater, &newWater, sizeof(f32)) != 0)
+				if (std::memcmp(&grid.WaterHeights[index], &newWater, sizeof(f32)) != 0)
 				{
 					grid.WaterHeights[index] = newWater;
 					anyWaterChanged = true;
 				}
 				return attrChanged;
-			}, attrDirty);
+			};
+
+		if (mode == ETerrainWaterBrushMode::EraseWater)
+		{
+			ForEachGridBrushVertex(grid, local, radius, falloff, [&](std::size_t index, float, int32, int32) { return setWater(index, -1.0f); }, attrDirty);
+			return anyWaterChanged || attrDirty.has_value();
+		}
+
+		// 분지 채우기(R6c-1b): 클릭한 정점과 이어진 물, 그리고 수위보다 낮은 지형을 모두 수위 하나로 맞춘다.
+		// 이어진 물 하나에 수위 하나라 계단이 생기지 않고, 물가는 지형과 수면이 만나는 선이 된다.
+		// 수위보다 높은 지형의 물은 말린다(낮추기로 드러난 물가). 말린 정점에서는 물이 있는 이웃으로만 넘어간다.
+		// 반경 제한은 마른 땅으로 번질 때만 건다. 이미 이어진 물은 반경 밖이어도 끝까지 따라가 같은 수위로 맞춘다(원 경계 계단 방지).
+		// shortcut: 수위가 분지 테두리를 넘으면 브러시 반경 × WaterFillRadiusScale 원에서 멈춰 그 경계가 각지게 남는다, 넘침이 잦으면 경고를 띄운다.
+		// shortcut: 랜드스케이프는 에디터가 모은 영역(같은 반경) 밖의 물을 보지 못해 영역 경계에 계단이 남을 수 있다, 생기면 이어진 물 범위만큼 영역을 넓힌다.
+		const f32 stepX = grid.Width / res;
+		const f32 stepZ = grid.Length / res;
+		const f32 fillRadius = radius * TerrainUtility::WaterFillRadiusScale;
+		const auto isWet = [&](std::size_t index) { return grid.WaterHeights[index] > grid.Heights[index] + 1e-4f; };
+		std::vector<uint8> visited(grid.SampleCount(), 0u);
+		std::vector<std::pair<int32, int32>> pending{ { cx, cz } };
+		visited[cIdx] = 1u;
+		while (!pending.empty())
+		{
+			const auto [x, z] = pending.back();
+			pending.pop_back();
+			const std::size_t index = grid.Index(x, z);
+			const bool filled = grid.Heights[index] < level;
+			if (setWater(index, filled ? level : -1.0f))
+				IncludeRect(attrDirty, x, z, x + 1, z + 1);
+			const std::pair<int32, int32> neighbors[4] = { { x - 1, z }, { x + 1, z }, { x, z - 1 }, { x, z + 1 } };
+			for (const auto& [nx, nz] : neighbors)
+			{
+				if (!grid.Has(nx, nz)) continue;
+				const std::size_t next = grid.Index(nx, nz);
+				if (visited[next]) continue;
+				if (!isWet(next))
+				{
+					if (!filled || !(grid.Heights[next] < level)) continue;
+					const f32 dx = static_cast<f32>(nx) * stepX - halfW - local.x;
+					const f32 dz = static_cast<f32>(nz) * stepZ - halfL - local.z;
+					if (dx * dx + dz * dz > fillRadius * fillRadius) continue;
+				}
+				visited[next] = 1u;
+				pending.push_back({ nx, nz });
+			}
+		}
 		return anyWaterChanged || attrDirty.has_value();
 	}
 

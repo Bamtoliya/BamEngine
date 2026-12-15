@@ -378,6 +378,10 @@ namespace Engine
 		PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_MATERIAL_HANDLE"), CATEGORY("CATEGORY_TERRAIN_SURFACE"))
 		ResourceHandle<MaterialInterface> TerrainMaterial;
 
+		// 지형에 칠한 물(WaterHeightData)의 머티리얼(R6c-1). 비어 있으면 Engine://Material/WaterMaterial.bammat.json.
+		PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_WATER_MATERIAL"), CATEGORY("CATEGORY_TERRAIN_SURFACE"))
+		ResourceHandle<MaterialInterface> WaterMaterial;
+
 		// 엔진 기본 지형 머티리얼(추적되는 엔진 리소스). 머티리얼이 비어 있거나 찾지 못한 지형도 이것으로 그린다.
 		static constexpr const wchar_t* DefaultMaterialUri = L"Engine://Material/TerrainMaterial.bammat.json";
 

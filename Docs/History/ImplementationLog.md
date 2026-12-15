@@ -2,6 +2,14 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-16] 물 재작성 R6c-1·R6c-1b: 지형 물 머티리얼 슬롯, 수면 브러시 분지 채우기
+
+- **R6c-1 지형 물 머티리얼**: `TerrainComponent::WaterMaterial`(로캘 키 `PROP_WATER_MATERIAL` 재사용, 비우면 기본 지형 물 머티리얼). 새 물 경로 머티리얼(`Absorption`)이면 칠한 물은 `CustomData.z = 1`(평면)로 그린다. `LandscapeComponent::WaterMaterial`은 `SyncLandscapeTiles`가 타일로 복사하고 랜드스케이프 변환의 같은 설정 판정·복사에도 넣었다. 공개 구조체 크기가 바뀌어 모듈 DLL 재빌드가 필요하다.
+- **R6c-1b 분지 채우기(`PaintWater`)**: 올리기·낮추기·평탄화는 클릭한 정점에서 4이웃으로 이어진 물과 수위보다 낮은 지형을 수위 하나로 맞추고, 수위보다 높은 지형의 물은 말린다. 마른 땅으로 번질 때만 브러시 반경 × `WaterFillRadiusScale`(4) 안으로 제한하고 이미 이어진 물은 반경 밖도 따라간다. 지우기는 기존 반경 브러시. 에디터 영역 수집도 채우기 반경을 쓴다(`SceneViewportTerrain`).
+- **메시 안전장치(`CreateWaterMesh`)**: 네 모서리 수면 높이 차이가 정점 간격 × `MaxWaterCellSlope`(1 = 45°)보다 큰 칸은 그리지 않는다(수위가 다른 물 사이 수직 벽이 눈높이에서 톱니로 잘리던 문제). 처음의 0.1 m 고정값은 경사진 골에 띠 모양 구멍을 내 기울기 기준으로 바꿨다. 흐르는 물은 강 수체를 쓰는 용도 지침을 계획 3.17절에 기록했다.
+- **검증**: 사용자 확인 — 수면 페인트가 새 물 경로로 그려짐, 가파른 벽 톱니 사라짐. `TerrainDataCheck`에 분지 두 개 시험 추가(반경 밖 분지 한 수위, 둘레에서 멈춤, 계단 평탄화, 기존 물 안 올리기, 낮추기로 말림·물 속성 해제).
+- **미검증·한계**: `TerrainDataCheck` 실행 결과, 랜드스케이프 `WaterMaterial` 전파 실환경 확인. 넘친 경계·지우기 경계는 각지게 남는다(계획 3.17절 shortcut).
+
 ### [2026-12-15] 물 재작성 R4d: 물속에서 본 수면의 전반사 바닥 반사
 
 - **문제**: R4a는 물속에서 올려다본 수면의 전반사 영역을 무한 수심 물색으로 칠해, 얕은 강(R6a W1)에서 바닥이 비치지 않고 거의 검었다.

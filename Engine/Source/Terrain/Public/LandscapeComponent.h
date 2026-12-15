@@ -65,6 +65,10 @@ namespace Engine
 		PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_MATERIAL_HANDLE"), CATEGORY("CATEGORY_TERRAIN_SURFACE"))
 		ResourceHandle<MaterialInterface> TerrainMaterial;
 
+		// 타일에 칠한 물의 머티리얼(R6c-1). 타일 TerrainComponent::WaterMaterial로 복사된다.
+		PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_WATER_MATERIAL"), CATEGORY("CATEGORY_TERRAIN_SURFACE"))
+		ResourceHandle<MaterialInterface> WaterMaterial;
+
 		PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_TERRAIN_LAYERS"), CATEGORY("CATEGORY_TERRAIN_SURFACE"))
 		std::vector<TerrainLayerSlot> Layers;
 

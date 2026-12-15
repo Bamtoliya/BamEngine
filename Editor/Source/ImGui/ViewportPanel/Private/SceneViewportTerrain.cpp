@@ -588,7 +588,9 @@ void SceneViewportPanel::HandleTerrainSculpting(bool imageHovered)
 		{
 			const Engine::ETerrainWaterBrushMode waterMode = terrainEditor->GetWaterBrushMode();
 			const float waterStrength = terrainEditor->GetWaterStrength();
-			modified = applyDab(brush.Radius, Engine::ETerrainRegionChannels::HeightsWaterAndAttributes, false, false,
+			// 분지 채우기가 브러시 반경 밖까지 퍼지므로 영역을 채우기 반경만큼 모은다.
+			const float reach = waterMode == Engine::ETerrainWaterBrushMode::EraseWater ? brush.Radius : brush.Radius * Engine::TerrainUtility::WaterFillRadiusScale;
+			modified = applyDab(reach, Engine::ETerrainRegionChannels::HeightsWaterAndAttributes, false, false,
 				[&](Engine::TerrainRegionBuffer& region, const glm::vec3& center) { return Engine::TerrainUtility::ApplyWaterBrush(region, center, waterMode, brush.Radius, waterStrength, brush.Falloff, dt); },
 				[&](Engine::TerrainComponent& t, const glm::mat4& world) { return Engine::TerrainUtility::ApplyWaterBrush(t, hitResult.point, world, waterMode, brush.Radius, waterStrength, brush.Falloff, dt); });
 			break;

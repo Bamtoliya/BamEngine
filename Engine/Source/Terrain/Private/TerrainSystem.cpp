@@ -1689,11 +1689,14 @@ void TerrainSystem::OnSubmit(entt::registry& registry, const vector<Scene*>& act
 			const auto submitWaterMesh = [&](Mesh* waterMesh, uint32 subId)
 				{
 					if (!waterMesh) return;
-					MaterialInterface* waterMat = GetDefaultTerrainWaterMaterial();
+					MaterialInterface* waterMat = terrain.WaterMaterial.Get() ? terrain.WaterMaterial.Get() : GetDefaultTerrainWaterMaterial();
 					if (!waterMat) return;
 					StaticDrawCommand waterCmd;
 					waterCmd.mesh = waterMesh;
 					waterCmd.material = waterMat;
+					// 새 물 경로(waterSurface 계열)면 칠한 물은 파도 없이 평면이다(CustomData.z = 1, R6a 수체와 같은 약속).
+					if (waterMat->HasParameter("Absorption"))
+						waterCmd.customData.z = 1.0f;
 					waterCmd.worldMatrix = worldTransform.worldMatrix;
 					waterCmd.objectId = { sceneHash, entityId, subId };
 					waterCmd.pickingId = pickingId;

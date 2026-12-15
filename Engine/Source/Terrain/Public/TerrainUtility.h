@@ -471,7 +471,12 @@ public:
 	static bool ApplyPaint(TerrainComponent& terrain, const vec3& hitWorldPos, const glm::mat4& worldMatrix, uint32 targetLayer, f32 radius, f32 intensity, f32 falloff, const TerrainPaintMask& mask = {}, bool mirrorX = false, bool mirrorZ = false);
 	// 속성 맵(ETerrainAttribute)을 반경 안 정점에 그대로 칠한다. 바뀐 정점이 있으면 true.
 	static bool ApplyAttributePaint(TerrainComponent& terrain, const vec3& hitWorldPos, const glm::mat4& worldMatrix, uint8 attribute, f32 radius);
-	// 타일 수면 높이맵 브러시(W2).
+	// 타일 수면 높이맵 브러시(W2). 올리기·낮추기·평탄화는 클릭한 물과 이어진 분지를 수위 하나로 채운다(R6c-1b).
+	// 채우기는 브러시 반경 × WaterFillRadiusScale 원 안에서만 퍼진다. 랜드스케이프 영역도 이 반경만큼 모아야 한다.
+	static constexpr f32 WaterFillRadiusScale = 4.0f;
+	// 칠한 물 메시에서 네 모서리 수면 높이 차이가 정점 간격 × 이 값(기울기, 1 = 45°)보다 큰 칸은 그리지 않는다(수위가 다른 두 물 사이의 벽 방지).
+	// 경사를 따라 생긴 단 사이의 완만한 칸은 그린다. 흐르는 물은 강 수체(WaterBodyComponent)를 쓴다.
+	static constexpr f32 MaxWaterCellSlope = 1.0f;
 	static bool ApplyWaterBrush(TerrainComponent& terrain, const vec3& hitWorldPos, const glm::mat4& worldMatrix, ETerrainWaterBrushMode mode, f32 radius, f32 strength, f32 falloff, f32 dt);
 	// 레이어 0~3·4~7 평면과 속성 맵이 현재 해상도 크기인지 맞춘다. 비었으면 기본값(레이어 0 = 255, 나머지 0)으로 채운다.
 	// 해상도가 바뀌어 크기가 다르면 최근접 리샘플링한다. 데이터가 바뀌었으면 true.

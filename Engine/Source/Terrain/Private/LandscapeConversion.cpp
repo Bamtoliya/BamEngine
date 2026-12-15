@@ -29,7 +29,7 @@ namespace
 
 	bool SameLayers(const TerrainComponent& a, const TerrainComponent& b)
 	{
-		return a.TerrainMaterial == b.TerrainMaterial &&
+		return a.TerrainMaterial == b.TerrainMaterial && a.WaterMaterial == b.WaterMaterial &&
 			std::ranges::equal(a.Layers, b.Layers, [](const TerrainLayerSlot& l, const TerrainLayerSlot& r) { return l.Layer == r.Layer; });
 	}
 
@@ -108,6 +108,7 @@ namespace
 		landscape.TileStreamingDistance = tile.TileStreamingDistance;
 		landscape.ProxyLodDistance = tile.ProxyLodDistance;
 		landscape.TerrainMaterial = tile.TerrainMaterial;
+		landscape.WaterMaterial = tile.WaterMaterial;
 		landscape.Layers = tile.Layers;
 		landscape.HeightBlendContrast = tile.HeightBlendContrast;
 		landscape.MacroTilingScale = tile.MacroTilingScale;
