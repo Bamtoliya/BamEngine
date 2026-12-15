@@ -101,6 +101,18 @@ namespace Editor
         return !g_FaSolidFamily.isEmpty();
     }
 
+    QString QtIconProvider::GetSolidFontFamily()
+    {
+        EnsureFontsLoaded();
+        return g_FaSolidFamily;
+    }
+
+    QString QtIconProvider::GetSolidFontStyle()
+    {
+        EnsureFontsLoaded();
+        return g_FaSolidStyle;
+    }
+
     QIcon QtIconProvider::MakeFaIcon(
         const char* iconUtf8,
         int pixelSize,

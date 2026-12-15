@@ -26,6 +26,8 @@ class QWindow;
 
 namespace Editor
 {
+    class QtConsoleDockWidget;
+
     // Q3 하이브리드 셸 메인 창:
     // - 네이티브 메뉴바(File/Edit/Scene/Window/Help), 툴바, 상태줄(알림·빌드·핫리로드)을 담당한다.
     // - 중앙 위젯에 기존 SDL/DX12/ImGui 호스트 창(HWND)을 임베드하고 Win32 포커스/리사이즈를 동기화한다.
@@ -78,6 +80,7 @@ namespace Editor
         }
         [[nodiscard]] bool HasEmbeddedHost() const noexcept { return m_HostContainer != nullptr; }
         [[nodiscard]] bool HasFooterControls() const noexcept { return m_NotificationBtn != nullptr; }
+        [[nodiscard]] QtConsoleDockWidget* GetConsoleDock() const noexcept { return m_ConsoleDock; }
 
     protected:
         void closeEvent(QCloseEvent* event) override;
@@ -106,6 +109,7 @@ namespace Editor
         QWindow* m_ForeignHostWindow = nullptr;
         QWidget* m_HostContainer = nullptr;
         QToolBar* m_MainToolBar = nullptr;
+        QtConsoleDockWidget* m_ConsoleDock = nullptr;
 
         QWidget* m_BrandWidget = nullptr;
         QLabel* m_BrandIconLabel = nullptr;

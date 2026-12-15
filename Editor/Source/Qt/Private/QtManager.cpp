@@ -4,6 +4,7 @@
 #include <QColor>
 #include <QCoreApplication>
 #include <QPalette>
+#include <QProxyStyle>
 #include <QString>
 #include <QStyleFactory>
 
@@ -12,9 +13,22 @@
 
 namespace
 {
+    // Fusion 기본 툴팁 대기(700ms)는 ImGui DelayNormal(0.4s)보다 느려 체감 지연이 크므로 맞춘다.
+    class HybridShellStyle final : public QProxyStyle
+    {
+    public:
+        using QProxyStyle::QProxyStyle;
+        int styleHint(StyleHint hint, const QStyleOption* option, const QWidget* widget, QStyleHintReturn* returnData) const override
+        {
+            if (hint == SH_ToolTip_WakeUpDelay)
+                return 400;
+            return QProxyStyle::styleHint(hint, option, widget, returnData);
+        }
+    };
+
     void ApplyHybridShellDarkPalette(QApplication& app)
     {
-        app.setStyle(QStyleFactory::create(QStringLiteral("Fusion")));
+        app.setStyle(new HybridShellStyle(QStyleFactory::create(QStringLiteral("Fusion"))));
         QPalette dark;
         dark.setColor(QPalette::Window, QColor(37, 37, 38));
         dark.setColor(QPalette::WindowText, QColor(230, 230, 230));
@@ -51,6 +65,8 @@ void QtManager::EnsureApplication()
     m_OwnedArgv.push_back(nullptr);
     m_OwnedArgc = 1;
 
+    // createWindowContainer(SDL HWND)가 형제 위젯(도킹 패널·메뉴바)까지 네이티브 HWND로 만들면 리사이즈 때 흰 배경이 깜빡이므로 막는다.
+    QCoreApplication::setAttribute(Qt::AA_DontCreateNativeWidgetSiblings);
     m_OwnedApp = std::make_unique<QApplication>(m_OwnedArgc, m_OwnedArgv.data());
     m_OwnedApp->setApplicationName(QStringLiteral("BamEngine Editor"));
     ApplyHybridShellDarkPalette(*m_OwnedApp);

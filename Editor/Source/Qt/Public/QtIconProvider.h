@@ -15,6 +15,8 @@ namespace Editor
     public:
         static bool EnsureFontsLoaded();
         [[nodiscard]] static bool IsFontLoaded() noexcept;
+        [[nodiscard]] static QString GetSolidFontFamily();
+        [[nodiscard]] static QString GetSolidFontStyle();
 
         [[nodiscard]] static QIcon MakeFaIcon(
             const char* iconUtf8,

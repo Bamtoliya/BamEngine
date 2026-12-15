@@ -1,10 +1,11 @@
 # Qt 에디터 도입 및 ImGui 단계적 대체 계획
 
 - 작성일: 2026-11-29 (최종 갱신: 2026-12-15)
-- 상태: **Q0/Q1/Q2 통과(`b9d6fa27`), Q3 하이브리드 셸 + 후속 보완(WASD 포커스·5대 메뉴·FA7 아이콘·UIScale 연동·통합 타이틀바) 구현 완료 (`Temp/qt-editor` `feat/qt-editor-q0-q1`) — 통합 타이틀바 실환경 최종 확인 후 Q4 진입 예정.**
+- 상태: **Q0~Q3 통과(`85fb9afe`), Q4-1 `QtConsoleDockWidget` 및 `QtConsoleDockCheck` CTest 작성 완료 (`Temp/qt-editor` `feat/qt-editor-q0-q1`) — Q4-1 빌드·CTest·실환경 확인 대기.**
   - Q0/Q1 (통과): `CMakePresets.json`(`x64-ninja-qt-debug`, `x64-ninja-qt-vcpkg-debug`), `Editor/CMake/QtBuild.cmake`(CMake 기반 Qt6 DLL + `QWindowsIntegrationPlugin` 무경고 배포, Debug PCH 충돌 방지 `SKIP_PRECOMPILE_HEADERS ON`), `Editor/Source/Qt/Public/QtDx12ViewportWidget.h`·`Private/QtDx12ViewportWidget.cpp`(네이티브 Win32 자식 `HWND` DX12 스왑체인, `PRESENT→RenderTarget` 배리어, 프레임 경계 리사이즈 병합, 우클릭 마우스 캡처), `Editor/examples/QtViewportSpike.cpp`(다크 Fusion `QMainWindow` + 도킹 Hierarchy/Inspector + 한글 IME).
   - Q2 (통과): `Editor/Source/Qt/Public/QtInputBridge.h`·`Private/QtInputBridge.cpp`(Qt 키/마우스/휠/포커스/한글 IME 조합 → `Engine::InputManager` Virtual Input + `Editor::ShortcutManager` 중앙 평가, 1프레임 빠른 탭 보존 및 포커스 상실 시 stuck-key 해제), `QtViewportSpike` 실연동(`QAction::setShortcut` 미사용, `GetShortcutHint` 표시 + `ExecuteAction` 실행, 모달 다이얼로그 억제), `Editor/examples/QtInputBridgeCheck.cpp`(21개 항목 헤드리스 CTest 통과).
-  - Q3 (구현·`QtShellCheck` 13항목 통과·WASD/리사이즈/FA7/UIScale 확인, 통합 타이틀바 최종 확인 대기): `QtEditorShellWindow` + `QtIconProvider` + `QtShellTypes` + `QtManager` + `Application --qt-shell` — Win32 `SetFocus` 전달(WASD 정상 동작), 5대 메뉴바(파일·편집·씬·창/레이아웃/패널·도움말/언어), 6종 FA7 푸터 컨트롤(알림·컴파일·자동컴파일·핫리로드·자동리로드·셰이더), `EditorPreferences::UIScale`/`FontSize` 일괄 연동, `WM_NCCALCSIZE`/`WM_NCHITTEST` 기반 통합 타이틀+메뉴바(BamEngine 로고·창 제어 버튼·Aero 스냅 유지).
+  - Q3 (통과): `QtEditorShellWindow` + `QtIconProvider` + `QtShellTypes` + `QtManager` + `Application --qt-shell` — Win32 `SetFocus` 전달(WASD 정상 동작), 5대 메뉴바, 6종 FA7 푸터 컨트롤, `EditorPreferences::UIScale`/`FontSize` 일괄 연동, `WM_NCCALCSIZE`/`WM_NCHITTEST` 기반 통합 타이틀+메뉴바, `QtShellCheck` 13항목 통과.
+  - Q4-1 (구현 완료·검증 대기): `Editor/Source/Qt/Public/QtConsoleDockWidget.h`·`Private/QtConsoleDockWidget.cpp`(한글 IME 검색창·Escape 리셋·레벨/소스 필터·연속 중복 접기·상세 뷰 `QSplitter`·Empty State·복사·링 버퍼 1,000건·`UIScale`/언어 연동, `--qt-shell` 활성 시 기존 ImGui Console 중복 비활성화), `Editor/examples/QtConsoleDockCheck.cpp`(7개 항목 CTest).
 - 관련 문서: [EngineEditorClientGuidelines.md](EngineEditorClientGuidelines.md) 14·19절(로캘·입력·UI 패턴), [EditorUXTestGuidelines.md](EditorUXTestGuidelines.md), [EditorPluginArchitecturePlan.md](EditorPluginArchitecturePlan.md), [ImGuiDevelopmentPlan.md](ImGuiDevelopmentPlan.md), [MultiPlatformAndRHIExpansionPlan.md](MultiPlatformAndRHIExpansionPlan.md), [DevelopmentPriorities.md](DevelopmentPriorities.md)
 
 ## 1. 목표와 방향

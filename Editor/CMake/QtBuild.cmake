@@ -16,6 +16,7 @@ set_source_files_properties(
     "${CMAKE_CURRENT_LIST_DIR}/../Source/Qt/Private/QtDx12ViewportWidget.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/../Source/Qt/Private/QtInputBridge.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/../Source/Qt/Private/QtEditorShellWindow.cpp"
+    "${CMAKE_CURRENT_LIST_DIR}/../Source/Qt/Private/QtConsoleDockWidget.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/../Source/Qt/Private/QtIconProvider.cpp"
     PROPERTIES
         SKIP_UNITY_BUILD_INCLUSION ON
@@ -103,6 +104,7 @@ if(WIN32)
     add_executable(QtShellCheck
         "${CMAKE_CURRENT_LIST_DIR}/../examples/QtShellCheck.cpp"
         "${CMAKE_CURRENT_LIST_DIR}/../Source/Qt/Private/QtEditorShellWindow.cpp"
+        "${CMAKE_CURRENT_LIST_DIR}/../Source/Qt/Private/QtConsoleDockWidget.cpp"
         "${CMAKE_CURRENT_LIST_DIR}/../Source/Qt/Private/QtIconProvider.cpp"
         "${CMAKE_CURRENT_LIST_DIR}/../Source/Shortcut/Private/ShortcutManager.cpp"
     )
@@ -123,8 +125,32 @@ if(WIN32)
     endif()
     bam_deploy_qt_runtime(QtShellCheck)
 
+    # Q4-1 Console 도킹 패널 회귀 테스트 (중복 접기·레벨/소스/한글 검색 필터·링 버퍼)
+    add_executable(QtConsoleDockCheck
+        "${CMAKE_CURRENT_LIST_DIR}/../examples/QtConsoleDockCheck.cpp"
+        "${CMAKE_CURRENT_LIST_DIR}/../Source/Qt/Private/QtConsoleDockWidget.cpp"
+        "${CMAKE_CURRENT_LIST_DIR}/../Source/Qt/Private/QtIconProvider.cpp"
+    )
+    target_include_directories(QtConsoleDockCheck PRIVATE
+        ${EDITOR_PUBLIC_INCLUDE_DIRS}
+        "${EDITOR_SOURCE_DIR}"
+        "${CMAKE_SOURCE_DIR}/ThirdParty"
+    )
+    target_link_libraries(QtConsoleDockCheck PRIVATE BamEngine Qt6::Widgets)
+    target_compile_definitions(QtConsoleDockCheck PRIVATE BAM_ENABLE_QT_EDITOR QT_NO_KEYWORDS NOMINMAX)
+    set_target_properties(QtConsoleDockCheck PROPERTIES
+        AUTOMOC OFF
+        UNITY_BUILD OFF
+        FOLDER "Checks"
+    )
+    if(MSVC)
+        target_compile_options(QtConsoleDockCheck PRIVATE /utf-8)
+    endif()
+    bam_deploy_qt_runtime(QtConsoleDockCheck)
+
     if(BUILD_TESTING)
         add_test(NAME QtInputBridgeCheck COMMAND QtInputBridgeCheck)
         add_test(NAME QtShellCheck COMMAND QtShellCheck)
+        add_test(NAME QtConsoleDockCheck COMMAND QtConsoleDockCheck)
     endif()
 endif()

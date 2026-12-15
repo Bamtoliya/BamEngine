@@ -1,6 +1,7 @@
 #ifdef BAM_ENABLE_QT_EDITOR
 
 #include "QtEditorShellWindow.h"
+#include "QtConsoleDockWidget.h"
 #include "QtIconProvider.h"
 
 #include <QAction>
@@ -156,6 +157,9 @@ namespace Editor
 
         BuildTitleBarCorners();
         BuildFooterControls();
+
+        m_ConsoleDock = new QtConsoleDockWidget(this);
+        addDockWidget(Qt::BottomDockWidgetArea, m_ConsoleDock);
     }
 
     QtEditorShellWindow::~QtEditorShellWindow()
@@ -472,6 +476,8 @@ namespace Editor
         RefreshTitleBarCorners();
         RefreshActionStates();
         RefreshFooterLabels();
+        if (m_ConsoleDock)
+            m_ConsoleDock->RefreshLocalizedTexts();
         RefreshFooterStatus();
     }
 
@@ -565,6 +571,11 @@ namespace Editor
     void QtEditorShellWindow::PopulatePanelsSubmenu(QMenu* panelsMenu)
     {
         panelsMenu->clear();
+        if (m_ConsoleDock)
+        {
+            panelsMenu->addAction(m_ConsoleDock->toggleViewAction());
+            panelsMenu->addSeparator();
+        }
         if (!m_Callbacks.QueryPanelEntries)
             return;
 
@@ -832,11 +843,16 @@ namespace Editor
         RefreshTitleBarCorners();
         RefreshActionStates();
         RefreshFooterIcons(m_LastCompilingState);
+        if (m_ConsoleDock)
+            m_ConsoleDock->ApplyUIScale(shellFont, m_FooterIconPx);
         SyncEmbeddedHostGeometry();
     }
 
     void QtEditorShellWindow::RefreshFooterStatus()
     {
+        if (m_ConsoleDock)
+            m_ConsoleDock->DrainLogger();
+
         if (!m_Callbacks.QueryFooterSnapshot)
             return;
 

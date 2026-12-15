@@ -360,7 +360,12 @@ EResult Application::Initialize(void* arg)
         if (QtManager::Create(&qtDesc) != nullptr)
         {
             if (m_ImGuiManager)
+            {
                 m_ImGuiManager->SetExternalShellChrome(true);
+                // Q4-1: Qt Console 도킹 패널이 Logger::DrainPendingEntries()를 단독 수신하도록 ImGui Console 중복 표시를 닫는다.
+                if (IImGui* legacyConsole = m_ImGuiManager->GetImGuiPanel(L"Console"))
+                    legacyConsole->SetOpen(false);
+            }
             QtManager::Get().Show();
             SDL_ShowWindow(m_Window);
             QtManager::Get().FocusNativeHostWindow();
