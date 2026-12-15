@@ -473,7 +473,10 @@ void Engine::DeferredSceneRenderer::Submit(const CameraBuffer& cameraBuffer, Sce
 			previousJitterNDC, useProbeGI, transmittanceLut, multipleScatteringLut);
 	}
 	else
+	{
 		m_CloudTemporal.History.Reset();
+		m_WaterView = {}; // 조명 패스가 없으면 대기 패스는 고정 계수 수중 경로로 돌아간다.
+	}
 }
 
 Engine::SkyAtmosphereData Engine::DeferredSceneRenderer::BuildSkyAtmosphereData(const SceneEnvironment& environment, const FoliageWindData& wind)

@@ -7,6 +7,7 @@
 #include "RenderTargetTypes.h"
 #include "RHITextureTypes.h"
 #include "RaytracedShadowSettings.h"
+#include "SceneEnvironment.h"
 #include "MotionHistory.h"
 #include "ProbeGrid.h"
 #include "ShaderReflection.h"
@@ -124,6 +125,8 @@ public:
 	void SetTranslucentDepthEnabled(bool enabled);
 	// 마지막 Submit에서 기록했으면 타깃 이름, 아니면 빈 문자열
 	const std::wstring& GetTranslucentDepthRTName() const;
+	// 조명 패스가 렌더 스레드에서 매 프레임 채우는 물 조명 값. 대기 후처리(수중 시점)가 같은 프레임에 읽는다.
+	const WaterViewBinding* GetWaterViewBinding() const { return &m_WaterView; }
 	// 켜면 알파 반투명 메시(AlphaBlend·NonPremultiplied)를 정렬 없이 가중 평균으로 합성한다. 켜진 뷰에서 정적·스킨드 메시만 해당하고
 	// 파티클·스프라이트·Additive는 기존 반투명 패스에 남는다. 다음 Submit부터 적용되며 DirectX12와 반투명 패스의 씬 색 복사가 있어야 한다.
 	void SetOrderIndependentTransparency(bool enabled);
@@ -232,6 +235,7 @@ private:
 	uint32 m_LightingShaderGeneration = 0; // GetLightingPixelShaderGeneration 값으로 만든 파이프라인인지
 	bool CreateLightingPipeline();
 	AtmosphereViewLut m_SkyViewLut;
+	WaterViewBinding m_WaterView;
 	std::wstring m_CloudTraceTargetName;
 	std::wstring m_CloudSunCacheTargetName;
 	CloudTemporalState m_CloudTemporal;

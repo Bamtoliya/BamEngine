@@ -350,7 +350,8 @@ void SceneViewportPanel::SubmitFrame(f32 dt)
 		m_PostProcessChain.GetPipeline().SetSceneInputs({ m_Pipeline.GetPositionRTName(), m_Pipeline.GetDiffuseRTName(), *cameraBuffer,
 			std::nullopt, m_Pipeline.GetNormalRTName(), m_Pipeline.GetTranslucentDepthRTName(),
 			isPassEnabled(m_LightingPassID) && isPassEnabled(m_Pipeline.GetShadowPassID()) ?
-				m_Pipeline.GetShadowDepthRTName() : wstring{}, isPassEnabled(m_LightingPassID) ? activeScene : nullptr });
+				m_Pipeline.GetShadowDepthRTName() : wstring{}, isPassEnabled(m_LightingPassID) ? activeScene : nullptr,
+			m_Pipeline.GetWaterViewBinding() });
 	SubmitPostProcessPass(dt, ppSlot, currentRT);
 	if (isPassEnabled(m_UIOverlayPassID))
 		SubmitUIOverlayPass(currentRT);

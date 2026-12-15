@@ -15,7 +15,9 @@ public:
 	void Free() override { m_Pipeline = nullptr; }
 	EResult SubmitPass(f32 dt, RenderPassID passID, const wstring& sourceRT) override;
 	bool WritesHdr() const override { return true; }
-	bool UsesTranslucentDepth() const override { return true; }
+	// 물속 매질은 효과가 꺼져 있어도 그린다. 반투명 깊이는 켜졌거나 직전 프레임이 물속일 때만 준비한다(물에 들어간 첫 프레임은 없이 그림).
+	bool UsesTranslucentDepth() const override { return IsEnabled() || m_UnderwaterLastFrame; }
+	bool SubmitsWhenDisabled() const override { return true; }
 	void SetSceneInputs(const PostProcessSceneInputs* inputs) override { m_Inputs = inputs; }
 
 	const std::unordered_map<string, MaterialParameter>& GetParameters() const override { return m_Parameters; }
@@ -30,6 +32,7 @@ private:
 	std::unordered_map<string, MaterialParameter> m_Parameters;
 	const PostProcessSceneInputs* m_Inputs = nullptr;
 	RHIPipeline* m_Pipeline = nullptr;
+	bool m_UnderwaterLastFrame = false;
 };
 
 END

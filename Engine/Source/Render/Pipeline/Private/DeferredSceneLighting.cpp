@@ -327,6 +327,8 @@ void Engine::DeferredSceneRenderer::SubmitLightingPass(const CameraBuffer& camer
 			raytracedOverrides = m_RaytracedShadowOverrides, ambientOcclusion, previousJitterNDC, useProbeGI,
 			probeGIVolume = m_ProbeGIVolume, probeGIDebugView = m_ProbeGIDebugView, useSubsurface = m_SubsurfaceActive](f32, Engine::RenderPass*) -> Engine::EResult
 		{
+			// 실패로 일찍 끝난 프레임에 대기 패스가 지난 프레임의 텍스처 포인터를 쓰지 않도록 먼저 비운다.
+			m_WaterView = {};
 			auto* rhi = Engine::Renderer::Get().GetRHI();
 			auto& rtMgr = Engine::RenderTargetManager::Get();
 			auto* sampler = Engine::SamplerManager::Get().GetDefaultSampler();
@@ -645,6 +647,9 @@ void Engine::DeferredSceneRenderer::SubmitLightingPass(const CameraBuffer& camer
 			surfaceLighting.HasPrefilteredMap = waterIbl ? 1u : 0u;
 			surfaceLighting.Aerial = lightingData.Aerial;
 			surfaceLighting.SkyViewSun.w = skyViewLut ? 1.0f : 0.0f;
+			// 수중 시점 대기 패스(R4b)가 물 패스와 같은 하늘·파도 값으로 물속 산란과 수면선을 계산한다.
+			const auto* waterBytes = reinterpret_cast<const uint8*>(&surfaceLighting);
+			m_WaterView = { std::vector<uint8>(waterBytes, waterBytes + sizeof(surfaceLighting)), waterIbl ? prefilteredCube : nullptr, skyViewLut };
 			if (waterIbl || lightingData.Aerial.Enabled != 0u || skyViewLut)
 			{
 				for (const auto passID : { waterPassID, waterOitPassID })

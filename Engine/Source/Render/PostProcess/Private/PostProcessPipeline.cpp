@@ -419,7 +419,7 @@ void PostProcessPipeline::SetHistoryScene(const void* scene)
 bool PostProcessPipeline::UsesTranslucentDepth() const
 {
 	for (const IPostProcessEffect* effect : m_Effects)
-		if (effect && effect->IsEnabled() && effect->UsesTranslucentDepth())
+		if (effect && effect->ShouldSubmit() && effect->UsesTranslucentDepth())
 			return true;
 	return false;
 }
@@ -431,6 +431,7 @@ wstring PostProcessPipeline::Execute(f32 dt, const wstring& inputRT, bool useFXA
 	m_HasSceneInputs = false;
 
 	// 활성화된 이펙트가 없으면 패스를 아예 타지 않고 입력 RT를 그대로 바이패스 (Zero-Cost)
+	// shortcut: 꺼져 있어도 제출하는 효과(물속 매질)는 여기서 세지 않는다. 톤매핑까지 모두 끈 체인은 물속 매질도 건너뛴다.
 	bool hasAnyActiveEffect = false;
 	for (auto* effect : m_Effects)
 	{
@@ -454,7 +455,7 @@ wstring PostProcessPipeline::Execute(f32 dt, const wstring& inputRT, bool useFXA
 
 	for (auto* effect : m_Effects)
 	{
-		if (!effect || !effect->IsEnabled() || slot >= m_PassIDs.size())
+		if (!effect || !effect->ShouldSubmit() || slot >= m_PassIDs.size())
 			continue;
 
 		wstring writeRT = m_PPRTNames[slot % 2];
@@ -878,7 +879,17 @@ archive::ArchiveResult PostProcessPipeline::ReadArchive(const archive::IArchive&
 	}
 
 	// 파일에 없는 효과(예전 프리셋 뒤에 추가된 효과)는 현재 순서에서 뒤따르는 효과 앞에 둔다.
+	const std::vector<IPostProcessEffect*> listedEffects = reorderedEffects;
 	reorderedEffects = MergeEffectOrder(m_Effects, std::move(reorderedEffects));
+	// 파일에서 톤매핑 뒤에 둔 효과 앞에 끼워져 톤매핑 뒤로 간 HDR 효과(대기·피사계 심도 등)는 톤매핑 바로 앞으로 옮긴다.
+	// HDR 값을 톤매핑 뒤에 쓰면 최종 출력이 HDR 타깃이 된다. 파일에 적힌 효과의 순서는 건드리지 않는다.
+	const auto toneMapping = std::find_if(reorderedEffects.begin(), reorderedEffects.end(),
+		[](const IPostProcessEffect* effect) { return effect && effect->GetDisplayNameKey() == ToneMappingKey; });
+	if (toneMapping != reorderedEffects.end())
+		std::stable_partition(toneMapping, reorderedEffects.end(), [&listedEffects](const IPostProcessEffect* effect)
+		{
+			return effect && effect->WritesHdr() && std::find(listedEffects.begin(), listedEffects.end(), effect) == listedEffects.end();
+		});
 
 	for (const auto& apply : pendingChanges)
 		apply();

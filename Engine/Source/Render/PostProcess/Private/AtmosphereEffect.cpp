@@ -4,6 +4,7 @@
 #include "LightComponent.h"
 #include "LightManager.h"
 #include "LocalFogVolumeComponent.h"
+#include "MaterialInterface.h"
 #include "PipelineManager.h"
 #include "PlatformPath.h"
 #include "PostProcessPipeline.h"
@@ -15,6 +16,7 @@
 #include "SceneEnvironment.h"
 #include "Shader.h"
 #include "SkyAtmosphereComponent.h"
+#include "TimeManager.h"
 #include "WorldTransformComponent.h"
 #include <cmath>
 #include <cstring>
@@ -52,7 +54,7 @@ namespace
 	static_assert(offsetof(AtmosphereParams, ShadowSplitsAndBias) == 288);
 	static_assert(offsetof(AtmosphereParams, LocalFogCount) == 304 && offsetof(AtmosphereParams, UnderwaterEnabled) == 308);
 	static_assert(offsetof(AtmosphereParams, LocalFogVolumes) == 320);
-	static_assert(offsetof(AtmosphereParams, Underwater) == 704 && sizeof(AtmosphereParams) == 752);
+	static_assert(offsetof(AtmosphereParams, Underwater) == 704 && sizeof(AtmosphereParams) == 816);
 }
 
 Engine::AtmosphereEffect::AtmosphereEffect()
@@ -160,18 +162,30 @@ Engine::EResult Engine::AtmosphereEffect::SubmitPass(f32, RenderPassID passID, c
 		!pos || !pos->GetTexture() || !diffuse || !diffuse->GetTexture())
 		return EResult::Fail;
 
+	// 꺼져 있으면 공기 안개·국소 안개·플레어는 그리지 않고 물속 매질만 그린다(SubmitsWhenDisabled).
+	const bool enabled = IsEnabled();
 	AtmosphereParams params{};
-	params.FogSettings = vec4(ReadFloat("FogDensity"), ReadFloat("FogHeight"), ReadFloat("HeightFalloff"), ReadFloat("MaxDistance"));
+	params.FogSettings = vec4(enabled ? ReadFloat("FogDensity") : 0.0f, ReadFloat("FogHeight"), ReadFloat("HeightFalloff"), ReadFloat("MaxDistance"));
 	vec3 fogColor{};
 	std::memcpy(&fogColor, m_Parameters.at("FogColor").data.data(), sizeof(fogColor));
 	params.FogColorAndScattering = vec4(fogColor, ReadFloat("SunScattering"));
 
 	auto& world = m_Inputs->SourceScene->GetRegistry();
-	const CameraBuffer camera = m_Inputs->Camera;
+	CameraBuffer camera = m_Inputs->Camera;
+	camera.time = static_cast<f32>(TimeManager::Get().GetTotalTime()); // 물 VS와 같은 파도 시각(수면선)
+	const MaterialInterface* waterMaterial = nullptr;
 	if (camera.projMatrix[3][3] == 0.0f)
-		params.Underwater = ResolveUnderwaterView(world, camera.cameraPosition);
+		params.Underwater = ResolveUnderwaterView(world, camera.cameraPosition, &waterMaterial);
 	const float immersion = params.Underwater.MinimumAndImmersion.w;
-	params.UnderwaterEnabled = immersion > 0.0f ? 1u : 0u;
+	const bool waterOptics = params.Underwater.ScatterTint.w > 0.5f;
+	// 물 표면 광학이면 카메라 점이 물 밖이어도 화면 아래쪽이 잠길 수 있어 켠다. 픽셀별 수면선은 셰이더가 정한다.
+	params.UnderwaterEnabled = immersion > 0.0f || waterOptics ? 1u : 0u;
+	m_UnderwaterLastFrame = params.UnderwaterEnabled != 0u;
+	// R4c 빛줄기·물속 커스틱이 읽는 잔물결 기울기 맵(물 머티리얼 슬롯 0). 없으면 커스틱을 끈다(빈 슬롯에 다른 머티리얼 텍스처가 남아 있을 수 있다).
+	const Texture* rippleTexture = waterMaterial ? waterMaterial->GetTextureBySlot(0) : nullptr;
+	RHITexture* rippleMap = rippleTexture ? rippleTexture->GetRHITexture() : nullptr;
+	if (!rippleMap)
+		params.Underwater.Caustics.x = 0.0f;
 	if (immersion > 0.0f && FindSceneSky(world) != entt::null)
 	{
 		const auto sky = ReadSceneCelestialLighting(world);
@@ -179,6 +193,7 @@ Engine::EResult Engine::AtmosphereEffect::SubmitPass(f32, RenderPassID passID, c
 		params.Underwater.ScatterColor *= glm::mix(0.24f, 1.0f, daylight);
 	}
 	// shortcut: keep a camera-independent set of eight volumes until larger scenes need spatial culling.
+	if (enabled)
 	for (auto [entity, volume, transform] : world.view<const LocalFogVolumeComponent, const WorldTransformComponent>().each())
 	{
 		if (!IsComponentEnabled(world, entity, volume) || !std::isfinite(volume.Radius) || volume.Radius <= 0.0f ||
@@ -204,7 +219,8 @@ Engine::EResult Engine::AtmosphereEffect::SubmitPass(f32, RenderPassID passID, c
 	const bool hasFog = params.FogSettings.x > 0.0f || params.LocalFogCount != 0u;
 	const LightComponent* primaryLight = nullptr;
 	bool wantsDirectionalShadow = false;
-	if (hasFog && params.FogColorAndScattering.w > 0.0f)
+	// 물속 빛줄기(R4c)도 태양 그림자 맵을 쓴다.
+	if ((hasFog && params.FogColorAndScattering.w > 0.0f) || waterOptics)
 	{
 		const uint32 shadowFlags = static_cast<uint32>(ELightFlags::CastShadows | ELightFlags::UseInDeferredRendering);
 		for (auto [entity, light] : world.view<LightComponent>().each())
@@ -223,7 +239,7 @@ Engine::EResult Engine::AtmosphereEffect::SubmitPass(f32, RenderPassID passID, c
 		}
 	}
 
-	const f32 flareIntensity = ReadFloat("FlareIntensity");
+	const f32 flareIntensity = enabled ? ReadFloat("FlareIntensity") : 0.0f;
 	if (const auto* sky = flareIntensity > 0.0f ? world.try_get<SkyAtmosphereComponent>(FindSceneSky(world)) : nullptr)
 	{
 		const auto celestial = ReadSceneCelestialLighting(world);
@@ -241,13 +257,13 @@ Engine::EResult Engine::AtmosphereEffect::SubmitPass(f32, RenderPassID passID, c
 		}
 	}
 	params.Flare.z *= 1.0f - immersion;
-	if (!hasFog && params.Flare.z <= 0.0f && immersion <= 0.0f)
+	if (!hasFog && params.Flare.z <= 0.0f && params.UnderwaterEnabled == 0u)
 		return EResult::Fail;
 
 	const wstring shadowName = wantsDirectionalShadow ? m_Inputs->DirectionalShadowRT : wstring{};
 	Renderer::Get().SubmitCustomCommand(
 		[pipeline = m_Pipeline, sourceRT, posName = m_Inputs->PositionRT, diffuseName = m_Inputs->DiffuseRT,
-			translucentName = m_Inputs->TranslucentDepthRT, shadowName, camera, params]
+			translucentName = m_Inputs->TranslucentDepthRT, shadowName, camera, params, water = m_Inputs->Water, rippleMap]
 		(f32, RenderPass*) mutable -> EResult
 		{
 			auto& targets = RenderTargetManager::Get();
@@ -278,6 +294,23 @@ Engine::EResult Engine::AtmosphereEffect::SubmitPass(f32, RenderPassID passID, c
 			auto* sampler = SamplerManager::Get().GetOrCreateSampler(desc);
 			auto* rhi = Renderer::Get().GetRHI();
 			constexpr uint32 slot = MAX_MATERIAL_TEXTURE_SLOTS;
+			// 물 표면 아래(R4b): 조명 패스가 물 패스에 묶은 것과 같은 물 조명 값(b1)·하늘 큐브(t11)·SkyView LUT(t14, space3).
+			// 받지 못한 프레임은 고정 계수 수중 경로로 돌아간다. 패스 샘플러는 s0 하나라 큐브·LUT도 점 샘플링한다(천정 한 방향만 읽는다).
+			if (params.Underwater.ScatterTint.w > 0.5f && (!sampler || !water || water->Constants.empty() ||
+				IsFailure(rhi->BindConstantBuffer(water->Constants.data(), static_cast<uint32>(water->Constants.size()), 3)) ||
+				(water->Prefiltered && IsFailure(rhi->BindTextureSampler(water->Prefiltered, sampler, slot + 11))) ||
+				(water->SkyViewLut && IsFailure(rhi->BindTextureSampler(water->SkyViewLut, sampler, slot + 14)))))
+				params.Underwater.ScatterTint.w = 0.0f;
+			if (params.Underwater.ScatterTint.w > 0.5f && params.Underwater.Caustics.x > 0.0f)
+			{
+				// 잔물결 맵은 머티리얼 슬롯 0(t0·s0, space1)에 물 패스와 같은 반복·삼선형 샘플러로 묶는다. 패스 샘플러(s0, space3)와 따로다.
+				SamplerDesc rippleDesc{};
+				rippleDesc.MinFilter = rippleDesc.MagFilter = rippleDesc.MipFilter = ESamplerFilter::Linear;
+				rippleDesc.AddressU = rippleDesc.AddressV = rippleDesc.AddressW = ESamplerAddressMode::Wrap;
+				auto* rippleSampler = SamplerManager::Get().GetOrCreateSampler(rippleDesc);
+				if (!rippleSampler || IsFailure(rhi->BindTextureSampler(rippleMap, rippleSampler, 0)))
+					params.Underwater.Caustics.x = 0.0f;
+			}
 			if (!sampler || IsFailure(rhi->BindTextureSampler(src->GetTexture(), sampler, slot)) ||
 				IsFailure(rhi->BindTextureSampler(pos->GetTexture(), sampler, slot + 1)) ||
 				IsFailure(rhi->BindTextureSampler(diffuse->GetTexture(), sampler, slot + 2)) ||

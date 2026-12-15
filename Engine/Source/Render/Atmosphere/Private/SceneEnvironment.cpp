@@ -18,6 +18,13 @@
 #include "SkinnedMeshRendererComponent.h"
 #include "SceneWeatherComponent.h"
 #include "WorldTransformComponent.h"
+#include "BoundingBox.h"
+#include "MaterialInterface.h"
+#include "Mesh.h"
+#include "Shader.h"
+#include "StaticMeshRendererComponent.h"
+#include "TimeManager.h"
+#include "WaterSurface.h"
 
 #include <algorithm>
 #include <cmath>
@@ -139,9 +146,11 @@ namespace
 
 namespace Engine
 {
-	UnderwaterViewData ResolveUnderwaterView(const entt::registry& registry, const vec3& cameraPosition)
+	UnderwaterViewData ResolveUnderwaterView(const entt::registry& registry, const vec3& cameraPosition, const MaterialInterface** waterMaterial)
 	{
 		UnderwaterViewData result;
+		if (waterMaterial)
+			*waterMaterial = nullptr;
 		const auto finite = [](const vec3& v)
 		{
 			return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
@@ -170,6 +179,65 @@ namespace Engine
 			result.ScatterColor = vec4(glm::clamp(volume.ScatterColor, vec3(0.0f), vec3(1.0f)), 0.0f);
 			if (immersion >= 1.0f)
 				break;
+		}
+		// 물 표면 머티리얼(Absorption·Backscattering 매개변수, waterSurfacePS 계열) 메시의 XZ 범위 안에서 파도 마루가 닿을 수 있는 높이보다 낮으면 그 머티리얼의 광학 계수를 넘긴다(R4b).
+		// 몰입도는 카메라 바로 위 수면(부력과 같은 파도 식)으로 정하고, 반쯤 잠긴 화면의 수면선은 대기 패스가 픽셀마다 정한다.
+		// UnderwaterVolumeComponent 박스가 먼저 잡았으면 그 박스를 따른다.
+		// shortcut: 처음 찾은 물 표면 하나만 쓴다(겹친 물 메시는 첫 엔티티), 물 메시가 겹치는 장면이 생기면 가장 가까운 수면을 고른다.
+		if (result.MinimumAndImmersion.w <= 0.0f)
+		{
+			const auto spectrum = WaterSurface::ResolveOceanSpectrum(&registry);
+			f32 waveReach = 0.0f;
+			for (uint32 i = 0; i < spectrum.Count; ++i)
+				waveReach += spectrum.Waves[i].Amplitude;
+			for (auto [entity, renderer, transform] : registry.view<const StaticMeshRendererComponent, const WorldTransformComponent>().each())
+			{
+				// 셰이더 키 대신 물 광학 매개변수로 찾는다. 같은 매개변수를 쓰는 스타일라이즈 물 PS도 포함된다.
+				const auto* material = renderer.materialHandle.Get();
+				const auto* mesh = renderer.meshHandle.Get();
+				if (!mesh || !material || !material->HasParameter("Absorption") || !material->HasParameter("Backscattering") ||
+					!IsComponentEnabled(registry, entity, renderer) || !IsEnvironmentEntityActive(registry, entity))
+					continue;
+				BoundingBox bounds;
+				if (!BoundingBox(mesh->GetMin(), mesh->GetMax()).TryTransformToAABB(transform.worldMatrix, bounds) ||
+					cameraPosition.x < bounds.min.x || cameraPosition.x > bounds.max.x ||
+					cameraPosition.z < bounds.min.z || cameraPosition.z > bounds.max.z)
+					continue;
+
+				const auto* vertexShader = material->GetVertexShaderHandle().Get();
+				const bool waves = vertexShader && vertexShader->GetKey().find(L"waterSurfaceFlatVS") == wstring::npos;
+				const f32 restLevel = transform.worldMatrix[3].y;
+				const f32 reach = waves ? waveReach : 0.0f;
+				// 카메라가 수면 바로 위여도 근평면 아래쪽이 잠길 수 있어 여유를 둔다(근평면 반높이보다 크게).
+				constexpr f32 lensMargin = 0.25f;
+				if (!std::isfinite(restLevel) || cameraPosition.y >= restLevel + reach + lensMargin)
+					continue;
+
+				// 물 VS와 같은 파도 시각: customData.w가 음수면 고정 시각 −w, 아니면 엔진 누적 시간.
+				const f32 time = renderer.customData.w < 0.0f ? -renderer.customData.w : static_cast<f32>(TimeManager::Get().GetTotalTime());
+				const f32 height = WaterSurface::SampleOcean(spectrum, cameraPosition.x, cameraPosition.z, time, restLevel, waves).Height;
+				const vec3 absorption = glm::max(material->GetParameter<vec3>("Absorption", vec3(0.35f, 0.07f, 0.03f)), vec3(0.0f));
+				const f32 backscattering = std::max(material->GetParameter<f32>("Backscattering", 0.002f), 0.0f);
+				const vec3 tint = glm::max(material->GetParameter<vec3>("ScatterTint", vec3(1.0f)), vec3(0.0f));
+				if (!finite(absorption) || !std::isfinite(backscattering) || !finite(tint))
+					continue;
+
+				result.MinimumAndImmersion = vec4(cameraPosition.x - 50.0f, restLevel - 1000.0f, cameraPosition.z - 50.0f,
+					glm::smoothstep(0.0f, 0.18f, height - cameraPosition.y));
+				// 아래 세 값은 대기 패스가 물 조명 값을 받지 못한 프레임의 고정 계수 경로용이다(WaterQuery 경로와 같은 값).
+				result.MaximumAndDensity = vec4(cameraPosition.x + 50.0f, height, cameraPosition.z + 50.0f, 0.36f);
+				result.ScatterColor = vec4(0.022f, 0.17f, 0.25f, 0.0f);
+				result.Absorption = vec4(absorption, backscattering);
+				result.ScatterTint = vec4(tint, 1.0f);
+				result.Surface = vec4(restLevel, waves ? 1.0f : 0.0f, reach, renderer.customData.w);
+				result.Caustics = vec4(std::max(material->GetParameter<f32>("CausticStrength", 1.0f), 0.0f),
+					std::max(material->GetParameter<f32>("RippleStrength", 1.0f), 0.0f), 0.0f, 0.0f);
+				if (!std::isfinite(result.Caustics.x) || !std::isfinite(result.Caustics.y))
+					result.Caustics = vec4(0.0f);
+				if (waterMaterial)
+					*waterMaterial = material;
+				return result;
+			}
 		}
 		// UnderwaterVolumeComponent 박스 밖이라도 실제 수면(W2/W3/W4) 아래로 카메라가 들어가면 수중 효과를 자동 활성화한다.
 		if (result.MinimumAndImmersion.w < 1.0f)

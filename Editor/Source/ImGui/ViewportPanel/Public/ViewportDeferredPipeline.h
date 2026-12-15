@@ -96,6 +96,7 @@ public:
 	void SetTranslucentDepthEnabled(bool enabled) { m_SceneRenderer.SetTranslucentDepthEnabled(enabled); }
 	[[nodiscard]] const std::wstring& GetTranslucentDepthRTName() const { return m_SceneRenderer.GetTranslucentDepthRTName(); }
 	[[nodiscard]] const std::wstring& GetShadowDepthRTName() const { return m_ShadowDepthName; }
+	[[nodiscard]] const Engine::WaterViewBinding* GetWaterViewBinding() const { return m_SceneRenderer.GetWaterViewBinding(); }
 	[[nodiscard]] const std::wstring& GetPointShadowDepthRTName() const { return m_PointShadowDepthName; }
 	[[nodiscard]] const std::vector<std::wstring>& GetOwnedRTNames() const { return m_OwnedRTNames; }
 

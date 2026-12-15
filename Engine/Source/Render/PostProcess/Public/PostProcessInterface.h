@@ -11,6 +11,7 @@
 BEGIN(Engine)
 
 class Scene;
+struct WaterViewBinding;
 
 // 장면 깊이가 필요한 효과(피사계 심도)가 읽는 입력. G-Buffer가 없는 썸네일·프리뷰는 넘기지 않는다.
 struct PostProcessSceneInputs
@@ -24,6 +25,8 @@ struct PostProcessSceneInputs
 	wstring TranslucentDepthRT; // 가장 앞 반투명 표면의 시선 거리(선택, R32_FLOAT, 0이면 반투명 없음). 비어 있으면 G-Buffer 깊이만 쓴다.
 	wstring DirectionalShadowRT;
 	Scene* SourceScene = nullptr; // Execute 중 장면 설정을 읽을 때만 사용한다.
+	// 조명 패스가 렌더 스레드에서 채우는 물 조명 값(선택). 대기 효과가 물속 산란에 쓴다. 렌더러가 소유하며 렌더러보다 오래 쓰지 않는다.
+	const WaterViewBinding* Water = nullptr;
 
 	bool IsValid() const { return !PositionRT.empty() && !DiffuseRT.empty(); }
 };
@@ -53,6 +56,9 @@ public:
 	virtual void SetSceneInputs(const PostProcessSceneInputs* inputs) {}
 	// 켜져 있으면 반투명 표면의 깊이(PostProcessSceneInputs::TranslucentDepthRT)를 읽는다. 장면을 그리기 전에 렌더러가 그 타깃을 준비할지 정하는 데 쓴다.
 	virtual bool UsesTranslucentDepth() const { return false; }
+	// 켜져 있지 않아도 SubmitPass를 부를 효과. 꺼진 상태에서는 꼭 필요한 몫(예: 물속 매질)만 그리고, 할 일이 없으면 실패를 돌려 건너뛴다.
+	virtual bool SubmitsWhenDisabled() const { return false; }
+	bool ShouldSubmit() const { return m_Enabled || SubmitsWhenDisabled(); }
 
 public:
 	const wstring& GetName() const { return m_Name; }

@@ -138,7 +138,7 @@ void GameViewportPanel::SubmitFrame(f32 dt)
 		// 피사계 심도·아웃라인 등이 읽는 장면 입력. 메인 카메라가 덮어쓰기를 켰으면 그 초점 값을 쓴다.
 		m_PostProcessChain.GetPipeline().SetSceneInputs({ m_Pipeline.GetPositionRTName(), m_Pipeline.GetDiffuseRTName(), *cameraBuffer,
 			m_CameraDepthOfField, m_Pipeline.GetNormalRTName(), m_Pipeline.GetTranslucentDepthRTName(),
-			m_Pipeline.GetShadowDepthRTName(), activeScene });
+			m_Pipeline.GetShadowDepthRTName(), activeScene, m_Pipeline.GetWaterViewBinding() });
 		currentRT = m_PostProcessChain.ExecuteChain(dt, currentRT, m_Pipeline.UsesFXAA() && !m_UsePixelPerfectView);
 	}
 	RenderPassManager::Get().GetRenderPassByID(m_UIOverlayPassID)->SetColorAttachments({ currentRT });

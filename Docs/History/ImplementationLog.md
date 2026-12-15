@@ -2,6 +2,34 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-15] 물 재작성 R4: 수중 시점(물속 수면, 수중 매질, 빛줄기·물속 커스틱)
+
+- **R4a 물속에서 본 수면**: `waterSurfacePS`가 보이는 뒷면이면 `ShadeWaterUnderside`로 분기한다. 굴절이 없으면 전반사(깊은 물 색), 있으면 스넬 창 안에 굴절된 하늘·수면 위 물체(η² 배)와 태양 투과 광채(`WaterSurfaceTransmission`, Walter 2007 BTDF). 물속에서는 해안·쇄파 거품 판정을 끈다.
+- **R4b 수중 매질**: `ResolveUnderwaterView`가 볼륨이 없으면 `Absorption`·`Backscattering` 매개변수를 가진 물 머티리얼 메시(AABB XZ 안, 파도 마루 + 0.25 m 아래)를 찾아 흡수·산란·정지 수면·파도 범위·시각을 `UnderwaterViewData`(112바이트, `AtmosphereParams` 816바이트)에 담는다. 렌더러가 조명 패스의 `WaterLightingData`·하늘 큐브·SkyView LUT를 `WaterViewBinding`으로 넘기고(A안), `postProcessAtmospherePS`의 `ResolveWaterOptics`가 투과 exp(−c·D)와 수심 감쇠 경로 산란(닫힌 식)을 적용한다. 수면선은 근평면 점과 파도 높이(고정점 4회)로 픽셀마다 나눈다. 시험 샷 `WT-U0`~`WT-U2`.
+- **항상 그리기(사용자 결정)**: `IPostProcessEffect::SubmitsWhenDisabled`/`ShouldSubmit`을 더해 `Volumetric Atmosphere`가 꺼져 있어도 물속 매질만 그린다(공기 안개·국소 안개·플레어 0).
+- **효과 순서 수정**: 씬 목록에 없던 HDR 효과가 `MergeEffectOrder`로 톤매핑 뒤에 끼면 최종 출력이 HDR이 되어 스크린샷이 막혔다. `PostProcessPipeline::ReadArchive`가 그런 효과를 톤매핑 바로 앞으로 옮긴다.
+- **R4c 빛**: `WaterSunShafts`(60 m, 10단계, 그림자 맵·곡률 커스틱으로 빛기둥, HG g = 0.85, b = 50·bb)와 물속 표면 커스틱(그림자·면 방향 `sunFacing` 가중). 잔물결 맵을 머티리얼 슬롯 0에 묶고 `WaterCaustics`에 발자국을 받는 형을 더했다.
+- **검증(사용자 빌드·캡처)**: U0·U1·U2 감쇠·수면선·스넬 창·빛줄기·수조 바닥 커스틱 확인, 물 위 샷 N0 불변, Auto Exposure를 켠 U1·U2로 밝기 판정(코드 변경 없음). 진단 로그로 판정·바인딩 성공 확인 후 로그 제거.
+- **미검증·한계**: SPIR-V 컴파일, GPU 비용(픽셀당 그림자 표본 최대 11회·잔물결 66회), TAA 없는 빛줄기 잡음, 60 m 너머 산란 없음, 미분 법선이 실루엣에서 튐. 공개 구조체 크기 변경으로 모듈 DLL 재빌드 필요. 상세는 `Docs/Plans/World/WaterRenderingRebuildPlan.md` 3.13절.
+
+### [2026-12-15] 물 재작성 R2c·R3·R5·R5b: SkyView 반사, 수심 광학, 거품·곡률 커스틱, 변위 테스트 수면
+
+- **R2c**: IBL이 없을 때 새 물 반사가 화면 하늘과 같은 SkyView LUT(`t14, space3`, `SampleWaterSurfaceSky`)를 읽는다. `WaterLightingData` 752바이트(`SkyViewSun` 720, `SkyViewRadiance` 736).
+- **R3 수심 광학**: `WaterTwoWayPath`가 햇빛이 내려오는 길 + 굴절된 시선 경로로 왕복 투과 T와 산란 R∞(1 − T)를 같은 T로 계산한다. 굴절 오프셋을 수심에 비례시켜 해안 접선 이음새를 없앴고, 파도 뒷면 반사 대체 색을 물 몸체 색으로 바꿨다.
+- **R5·R5b 거품과 커스틱**: `generate_water_foam_caustics.py`가 거품 밀도 맵(`WaterFoamCaustics.png` R, 슬롯 1)을 굽는다. 커스틱은 구운 무늬 대신 잔물결 기울기 맵 두 층의 곡률로 매 프레임 1/|det(I + 0.25·z·H)|를 계산해 형태가 변한다(수심별 밉 선택, 평균 밝기 다항식 보정). 거품은 마루(야코비안)·해안·접촉·쇄파(파고/수심) 덮임에 흐르는 노이즈 얼룩과 0.8 상한을 둔다.
+- **3.11 테스트 수면**: BL_Water 새 물 섹션을 `PlaneMesh`에서 `WaterGridMesh` 타일로 바꿔 정점 변위가 생기게 했고, 거품이 픽셀에서 다시 평가한 야코비안·높이를 쓴다. 생성기의 모든 수면 `castShadow`를 껐다(이중 감쇠).
+- **검증(사용자 빌드·캡처)**: R2c N0·N3·D2, R3 N0~N2 확인. R5b·3.11은 육안 확인 후 거품 어색함을 R5c 후속으로 기록(계획 3.12절). 커스틱은 R4c U2 수조 바닥에서도 확인.
+- **미검증·보류**: 파도 뒷면 반사 수정의 단독 캡처, Translucent GPU 시간(R5 대비), `WaterSurfaceCheck` 실행 결과, SDL/SPIR-V. 타일 관리 B/C안(3.11절), 3D 강체 회전(3.6절), 엔진 수면 그림자 기본값, R5c 거품은 미결. 상세는 계획 3.7~3.12절.
+
+### [2026-12-15] 물 재작성 R2a·R2b: 런타임 파도 스펙트럼, 구운 잔물결 맵, 부력 폰툰 수정
+
+- **R2a 런타임 스펙트럼**: 씬 환경 컴포넌트 `OceanWavesComponent`(`Physics/Public`)의 풍속·풍향·취송 거리·방향 퍼짐·뾰족함·파도 수로 `WaterSurface::BuildOceanSpectrum`(`Physics/Private/WaterSurface.cpp`)이 JONSWAP 거스트너 표를 만든다. 부력·`WaterQuery`는 같은 표를 CPU에서, `oceanVS`·`coastalDioramaOceanVS`·`waterSurfaceVS`는 `WaterLightingData`(`b1, space3`)의 같은 표를 GPU에서 읽는다. 정적 표는 제거했다.
+- **R2b 잔물결과 러프니스**: 사인파 잔물결은 격자 무늬가 남아 C안으로 바꿨다. `Tools/Scripts/generate_water_ripple_slope.py`가 스펙트럼 k⁻⁴로 구운 512² 기울기 맵(`Engine/Resources/Texture/Water/WaterRippleSlope.png`, RG 기울기·B 평균 제곱 기울기)을 만들고, `waterSurface.hlsli`가 머티리얼 슬롯 0에서 두 층(풍향 −20°/+26°, 타일 T/1.618T)을 겹쳐 샘플한다. 밉으로 잃은 기울기 분산과 Cox–Munk 기준 표현 밖 분산을 러프니스에 더한다. `WaterLightingData` 720바이트(`OceanRipple` 704). 머티리얼 `RippleStrength`(바다 1, 평면 물 0.25).
+- **부력**: `BuoyancySystem::Apply`의 폰툰을 꼭짓점에서 위·아래 절반 중심으로 옮겨 잠김 깊이가 밀도를 따르게 했다. BL_Water 섹션 5(`Live Ocean`, 상자 4개, 샷 `WT-B0`)를 생성기에 추가했다.
+- **검증(사용자)**: R2a 빌드·`WaterSurfaceCheck` 통과, 풍속 변경 반영. R2b C안 육안 채택(격자 무늬 없음). GPU(RTX 4090, Debug): 새 바다 전체 2.31 ms ≈ 기존 2.33 ms, 잔물결 비용은 잡음 수준(약 0.3 ms 이하). 상세는 `Docs/Plans/World/WaterRenderingRebuildPlan.md` 3.3~3.6절.
+- **미검증·보류**: 폰툰 수정 후 `WaterSurfaceCheck`(25·80% 잠김 깊이 검사 추가) 실행 결과 미보고. SDL/SPIR-V 셰이더 미확인. 3D 강체 회전 적분 문제(관성 = 질량, 오일러 각 덧셈)로 부력 상자가 돌고 뒤집힌다 — 후보와 예상 문제는 계획 3.6절, 사용자 결정 대기.
+- **부수**: `WaterSurfaceCheck`가 `Checks.cmake`에 등록되지 않아 그동안 돌지 않았던 것을 등록했다.
+
 ### [2026-12-15] UR-12 후속 보강: Command Palette 크래시 수정 및 기본 도킹 레이아웃 프리셋 4종 (`feat/ur12-editor-ux`, `16ae6482` 이후)
 
 - **Command Palette 실환경 크래시 수정 (`CommandPaletteModal.cpp`)**:

@@ -1,4 +1,6 @@
 #include "common.hlsli"
+// 물 표면 아래 시선(R4b)은 물 패스와 같은 물 조명 값(b1)·하늘(t11·t14)·파도 식을 쓴다. 패스 샘플러는 g_PassSampler(s0, space3)다.
+#include "waterSurface.hlsli"
 
 static const uint MAX_LOCAL_FOG_VOLUMES = 8u;
 
@@ -26,6 +28,10 @@ struct AtmosphereParams
     float4 WaterMinimumAndImmersion;
     float4 WaterMaximumAndDensity;
     float4 WaterScatterColor;
+    float4 WaterAbsorption;  // rgb: 흡수(1/m), w: 후방 산란(1/m)
+    float4 WaterScatterTint; // rgb: 머티리얼 ScatterTint, w: 1이면 물 표면 광학(아래 ResolveWaterOptics)
+    float4 WaterSurface;     // x: 정지 수면 Y, y: 파도 1/0, z: 파도 진폭 합(m), w: 음수면 고정 파도 시각 −w
+    float4 WaterCausticParams; // x: 커스틱 세기(0이면 잔물결 맵이 묶이지 않음), y: 잔물결 세기
 };
 
 struct PSInput
@@ -39,7 +45,6 @@ Texture2D<float4> gPosition : register(t1, space3);
 Texture2D<float4> gDiffuse : register(t2, space3);
 Texture2D<float> gShadow : register(t3, space3);
 Texture2D<float> gTranslucentDepth : register(t4, space3);
-SamplerState gPointClamp : register(s0, space3);
 ConstantBuffer<AtmosphereParams> gAtmosphere : register(b0, space3);
 
 float SampleCascade(float3 worldPosition, uint cascade)
@@ -54,7 +59,7 @@ float SampleCascade(float3 worldPosition, uint cascade)
     uint width, height;
     gShadow.GetDimensions(width, height);
     float2 inset = 0.5f / float2(width, height);
-    float depth = gShadow.SampleLevel(gPointClamp, clamp(uv, offset + inset, offset + 0.5f - inset), 0);
+    float depth = gShadow.SampleLevel(g_PassSampler, clamp(uv, offset + inset, offset + 0.5f - inset), 0);
     return projection.z - max(gAtmosphere.ShadowSplitsAndBias.w, 0.0001f) <= depth ? 1.0f : 0.0f;
 }
 
@@ -144,7 +149,7 @@ float3 ResolveVolume(float3 sceneColor, float2 uv, bool hasSurface, float3 surfa
 
     if (gAtmosphere.LightColor.w > 0.5f)
     {
-        float depth = gTranslucentDepth.SampleLevel(gPointClamp, uv, 0);
+        float depth = gTranslucentDepth.SampleLevel(g_PassSampler, uv, 0);
         float startZ = mul(commonData.View, float4(start, 1.0f)).z;
         float directionZ = mul(commonData.View, float4(direction, 0.0f)).z;
         // shortcut: the nearest mesh depth also limits fog behind it; use per-layer fog for accurate transmission.
@@ -216,8 +221,8 @@ float SunVisibility(float2 uv, float radius, float aspect)
     for (uint i = 0; i < 5u; ++i)
     {
         float2 sampleUV = uv + offsets[i] * radius * 0.48f / float2(aspect, 1);
-        float3 color = gScene.SampleLevel(gPointClamp, sampleUV, 0).rgb;
-        float sky = 1.0f - step(0.01f, gDiffuse.SampleLevel(gPointClamp, sampleUV, 0).a);
+        float3 color = gScene.SampleLevel(g_PassSampler, sampleUV, 0).rgb;
+        float sky = 1.0f - step(0.01f, gDiffuse.SampleLevel(g_PassSampler, sampleUV, 0).a);
         visibility += sky * smoothstep(0.48f, 0.91f, max(color.r, max(color.g, color.b)));
     }
     return visibility * 0.2f;
@@ -246,8 +251,165 @@ float WaterExitDistance(float origin, float direction, float minimum, float maxi
     return ((direction > 0.0f ? maximum : minimum) - origin) / direction;
 }
 
+// 부력(WaterSurface::SampleOcean)과 같은 고정점 4회로, 변위 뒤 XZ가 xz인 수면의 정지 수면 대비 높이를 찾는다.
+float WaterWaveHeightAt(float2 xz, float time)
+{
+    float2 origin = xz;
+    [loop]
+    for (uint i = 0u; i < 4u; ++i)
+        origin = xz - EvaluateOcean(origin, time).Offset.xz;
+    return EvaluateOcean(origin, time).Offset.y;
+}
+
+// 물속 햇빛 단일 산란(빛줄기, 계획 3.13절 R4c). 굴절된 햇빛이 시선 위 점까지 수심만큼 감쇠하고, 태양 그림자 맵으로 가려지며,
+// 그 점의 R5b 곡률 커스틱으로 밝기가 바뀐다. 커스틱은 수면 점을 햇빛 진행 방향으로 투영해 읽으므로 그 방향으로 늘어진 기둥이 된다.
+// 산란 계수 b는 머티리얼 후방 산란 bb에서 해양 입자의 후방 산란 비율(약 2%)로 추정하고, 위상은 전방이 강한 Henyey-Greenstein이다.
+// 전방 산란은 감쇠(c = a + bb)에서 뺐으므로(WaterTransmittance) 여기서 더하는 빛과 겹치지 않는다.
+// shortcut: 60 m까지 10단계만 적분한다(그 너머 햇빛 산란 없음), 맑은 물에서 먼 빛기둥이 끊겨 보이면 범위를 늘린다.
+// shortcut: 수면 굴절 투과율은 평평한 수면의 프레넬로 본다(파도 기울기 무시).
+static const uint WATER_SHAFT_STEPS = 10u;
+static const float WATER_SHAFT_RANGE = 60.0f;
+static const float WATER_SCATTER_PER_BACKSCATTER = 50.0f;
+static const float WATER_SHAFT_PHASE_G = 0.85f;
+
+float3 WaterSunShafts(float3 origin, float3 ray, float rayLength, float3 extinction, float restLevel, float time, float pixelAngle,
+    float jitter)
+{
+    const float3 sunDirection = waterLighting.SunDirection;
+    if (waterLighting.HasSceneLighting == 0u || waterLighting.SunIntensity <= 0.0f || sunDirection.y <= 0.0f)
+        return 0.0f;
+
+    const float3 travel = refract(-sunDirection, float3(0.0f, 1.0f, 0.0f), 1.0f / 1.333f); // 물속 햇빛 진행 방향
+    const float sunCosine = max(-travel.y, 0.2f);
+    const float g = WATER_SHAFT_PHASE_G;
+    const float phase = (1.0f - g * g) / (4.0f * 3.14159265f * pow(max(1.0f + g * g - 2.0f * g * dot(travel, -ray), 1.0e-4f), 1.5f));
+    const float scattering = gAtmosphere.WaterAbsorption.w * WATER_SCATTER_PER_BACKSCATTER;
+    const float3 source = waterLighting.SunColor * (waterLighting.SunIntensity * (1.0f - WaterFresnel(sunDirection.y)) * scattering * phase);
+    const bool shadows = gAtmosphere.ShadowSplitsAndBias.z > 0.0f;
+    const float range = min(rayLength, WATER_SHAFT_RANGE);
+    float3 result = 0.0f;
+    float3 viewTransmittance = 1.0f;
+    float previous = 0.0f;
+    [loop]
+    for (uint i = 0u; i < WATER_SHAFT_STEPS; ++i)
+    {
+        // 가까운 곳을 촘촘히(제곱 분포), 구간 안 표본 위치는 픽셀마다 흔들어 계단 무늬를 잡음으로 바꾼다.
+        const float fraction = float(i + 1u) / float(WATER_SHAFT_STEPS);
+        const float end = range * fraction * fraction;
+        const float s = lerp(previous, end, jitter);
+        const float3 p = origin + ray * s;
+        const float depth = max(restLevel - p.y, 0.0f);
+        float light = shadows ? LightVisibility(p) : 1.0f;
+        [branch] if (light > 0.0f && gAtmosphere.WaterCausticParams.x > 0.0f)
+        {
+            const float footprint = pixelAngle * max(s, 0.1f);
+            light *= WaterCaustics(p, depth, time, gAtmosphere.WaterCausticParams.x, gAtmosphere.WaterCausticParams.y,
+                float2(footprint, 0.0f), float2(0.0f, footprint));
+        }
+        const float3 segmentTransmittance = exp(-extinction * (end - previous));
+        result += viewTransmittance * (1.0f - segmentTransmittance) / extinction * exp(-extinction * (depth / sunCosine)) * light;
+        viewTransmittance *= segmentTransmittance;
+        previous = end;
+    }
+    return result * source;
+}
+
+// 물 표면 머티리얼 아래 시선(물 렌더링 계획 3.13절 R4b). 소산 c = a + bb로 감쇠하고, 경로 산란은 물 표면 아랫면의
+// 깊은 물 색(ShadeWaterUnderside의 deepWater)을 수심에 따라 exp(−Kd·수심)으로 줄인 값에서 받는다.
+// 시선 위 산란: ∫₀ᴰ c·e^(−c·s)·L₀·e^(−Kd·(z₀ − s·ray.y)) ds = L₀·c·(e^(−Kd·z₀) − e^(−Kd·z₀ − k·D)) / k, k = c − Kd·ray.y.
+// 수평으로 멀리 보면 L₀·e^(−Kd·z₀)로 수렴해 수면 바로 아래에서는 전반사 천장 색과 이어진다.
+// R4c: 햇빛 단일 산란(WaterSunShafts)을 더하고, 물속 표면(G-Buffer)에는 햇빛이 닿는 곳에 곡률 커스틱을 곱한다.
+float3 ResolveWaterOptics(float3 sceneColor, float2 uv, bool hasSurface, float3 surface)
+{
+    const float2 ndc = uv * float2(2.0f, -2.0f) + float2(-1.0f, 1.0f);
+    const float4 nearPoint = mul(commonData.InvViewProjection, float4(ndc, 0.0f, 1.0f));
+    const float4 target = mul(commonData.InvViewProjection, float4(ndc, 0.5f, 1.0f));
+    const float3 lens = nearPoint.xyz / nearPoint.w;
+    const float3 origin = commonData.CameraPos;
+    const float3 ray = normalize(target.xyz / target.w - origin);
+    const float4 water = gAtmosphere.WaterSurface;
+    const float time = water.w < 0.0f ? -water.w : commonData.Time;
+    // 미분은 분기 전에 구한다: 픽셀 하나의 시선 각도(빛줄기 커스틱 밉), 표면 위치의 픽셀 간 변화(표면 커스틱 밉).
+    const float pixelAngle = max(length(ddx(ray)), length(ddy(ray)));
+    const float3 surfaceDx3 = ddx(surface);
+    const float3 surfaceDy3 = ddy(surface);
+    const float2 surfaceDx = surfaceDx3.xz;
+    const float2 surfaceDy = surfaceDy3.xz;
+    // 표면 법선은 위치의 화면 미분으로 근사한다(G-Buffer 법선을 묶지 않음). 카메라 쪽을 향하게 뒤집는다.
+    float3 surfaceNormal = normalize(cross(surfaceDy3, surfaceDx3) + float3(0.0f, 1.0e-6f, 0.0f));
+    if (dot(surfaceNormal, -ray) < 0.0f)
+        surfaceNormal = -surfaceNormal;
+    uint width, height;
+    gScene.GetDimensions(width, height);
+    const float2 pixel = uv * float2(width, height);
+    const float jitter = frac(52.9829189f * frac(dot(pixel, float2(0.06711056f, 0.00583715f)))); // 교차 기울기 잡음
+
+    // 수면선: 근평면 점이 그 위치의 파도 수면보다 아래인 픽셀만 물속이다. 경계는 근평면에서 약 1픽셀 폭으로 거르며,
+    // 미분은 분기 밖에서 구한다. 파도 마루보다 아래면 파도를 계산하지 않는다.
+    const float pixelHeight = max(abs(ddx(lens.y)) + abs(ddy(lens.y)), 1.0e-6f);
+    float submerged = 1.0f;
+    [branch] if (lens.y > water.x - water.z)
+    {
+        const float height = water.x + (water.y > 0.5f ? WaterWaveHeightAt(lens.xz, time) : 0.0f);
+        submerged = saturate((height - lens.y) / pixelHeight + 0.5f);
+    }
+    [branch] if (submerged <= 0.0f)
+        return sceneColor;
+
+    // 시선이 물속을 지나는 길이: G-Buffer 표면, 가장 앞 반투명 면(물 표면 아랫면), 파도 마루 높이 중 가장 가까운 곳까지.
+    // 아무것도 없으면(아래로 열린 깊은 물) 충분히 먼 물로 본다.
+    float distance = 1.0e4f;
+    const float surfaceDistance = max(dot(surface - origin, ray), 0.0f);
+    if (hasSurface)
+        distance = surfaceDistance;
+    if (gAtmosphere.LightColor.w > 0.5f)
+    {
+        const float translucentDepth = gTranslucentDepth.SampleLevel(g_PassSampler, uv, 0);
+        const float viewRayZ = mul((float3x3)commonData.View, ray).z;
+        if (translucentDepth > 0.0f && viewRayZ > 0.0001f)
+            distance = min(distance, translucentDepth / viewRayZ);
+    }
+    if (ray.y > 1.0e-4f)
+        distance = min(distance, max(water.x + water.z - origin.y, 0.0f) / ray.y);
+
+    const float3 absorption = gAtmosphere.WaterAbsorption.rgb;
+    const float backscattering = gAtmosphere.WaterAbsorption.w;
+    const float3 extinction = max(absorption + backscattering, 1.0e-4f);
+    const float3 legacyZenith = float3(0.68f, 0.80f, 0.94f);
+    const float3 deepWater = WaterInscatter(absorption, backscattering, 0.0f, legacyZenith) * gAtmosphere.WaterScatterTint.rgb;
+    // 하향 확산 감쇠 Kd ≈ c / 평균 코사인 0.8(WaterTwoWayPath의 하향 경로와 같은 근사).
+    const float3 kd = extinction / 0.8f;
+    const float cameraDepth = max(water.x - origin.y, 0.0f);
+    const float3 k = extinction - kd * ray.y;
+    const float3 safeK = max(abs(k), 1.0e-4f) * (step(0.0f, k) * 2.0f - 1.0f);
+    // 두 지수를 합쳐 계산한다(위를 볼 때 k < 0이라 따로 계산하면 깊은 곳에서 넘친다).
+    const float3 inscatter = deepWater * extinction *
+        (exp(-kd * cameraDepth) - exp(-kd * cameraDepth - safeK * distance)) / safeK;
+
+    // 물속 표면 커스틱: 가장 앞이 G-Buffer 표면(물 표면 아랫면·마루 높이가 앞을 막지 않음)이고 수면 아래일 때만.
+    float3 bottomColor = sceneColor;
+    const float surfaceDepth = water.x - surface.y;
+    [branch] if (hasSurface && distance >= surfaceDistance - 0.05f && surfaceDepth > 0.0f && gAtmosphere.WaterCausticParams.x > 0.0f)
+    {
+        const float sunlit = gAtmosphere.ShadowSplitsAndBias.z > 0.0f ? LightVisibility(surface + waterLighting.SunDirection * 0.05f) : 1.0f;
+        const float caustics = WaterCaustics(surface, surfaceDepth, time, gAtmosphere.WaterCausticParams.x, gAtmosphere.WaterCausticParams.y,
+            surfaceDx, surfaceDy);
+        // 커스틱은 햇빛 몫에만 생기므로 햇빛을 비스듬히 받는 면(벽)일수록 약하게 한다. 바닥(수평면)은 1이라 R5b와 같다.
+        // shortcut: 햇빛 몫을 굴절 햇빛과 법선의 코사인 비로 근사한다(하늘빛 비중 무시), 조명 버퍼를 나눠 받으면 햇빛 몫에만 곱한다.
+        const float3 sunTravel = refract(-waterLighting.SunDirection, float3(0.0f, 1.0f, 0.0f), 1.0f / 1.333f);
+        const float sunFacing = saturate(dot(surfaceNormal, -sunTravel) / max(-sunTravel.y, 0.2f));
+        bottomColor *= lerp(1.0f, caustics, sunlit * sunFacing);
+    }
+    const float3 shafts = WaterSunShafts(origin, ray, distance, extinction, water.x, time, pixelAngle, jitter) * gAtmosphere.WaterScatterTint.rgb;
+    const float3 submergedColor = bottomColor * exp(-extinction * distance) + inscatter + shafts;
+    return lerp(sceneColor, submergedColor, submerged);
+}
+
 float3 ResolveUnderwater(float3 sceneColor, float2 uv, bool hasSurface, float3 surface)
 {
+    if (gAtmosphere.WaterScatterTint.w > 0.5f)
+        return ResolveWaterOptics(sceneColor, uv, hasSurface, surface);
+
     const float2 ndc = uv * float2(2.0f, -2.0f) + float2(-1.0f, 1.0f);
     const float4 target = mul(commonData.InvViewProjection, float4(ndc, 0.5f, 1.0f));
     const float3 origin = commonData.CameraPos;
@@ -262,7 +424,7 @@ float3 ResolveUnderwater(float3 sceneColor, float2 uv, bool hasSurface, float3 s
         distance = min(distance, dot(surface - origin, ray));
     if (gAtmosphere.LightColor.w > 0.5f)
     {
-        const float translucentDepth = gTranslucentDepth.SampleLevel(gPointClamp, uv, 0);
+        const float translucentDepth = gTranslucentDepth.SampleLevel(g_PassSampler, uv, 0);
         const float viewRayZ = mul((float3x3)commonData.View, ray).z;
         if (translucentDepth > 0.0f && viewRayZ > 0.0001f)
             distance = min(distance, translucentDepth / viewRayZ);
@@ -276,13 +438,13 @@ float3 ResolveUnderwater(float3 sceneColor, float2 uv, bool hasSurface, float3 s
 
 float4 main(PSInput input) : SV_TARGET
 {
-    float4 source = gScene.SampleLevel(gPointClamp, input.TexCoord, 0);
+    float4 source = gScene.SampleLevel(g_PassSampler, input.TexCoord, 0);
     const bool fog = gAtmosphere.FogSettings.x > 0.0f || gAtmosphere.LocalFogCount != 0u;
     const bool underwater = gAtmosphere.UnderwaterEnabled != 0u;
     if (fog || underwater)
     {
-        bool hasSurface = gDiffuse.SampleLevel(gPointClamp, input.TexCoord, 0).a >= 0.01f;
-        float3 surface = gPosition.SampleLevel(gPointClamp, input.TexCoord, 0).xyz;
+        bool hasSurface = gDiffuse.SampleLevel(g_PassSampler, input.TexCoord, 0).a >= 0.01f;
+        float3 surface = gPosition.SampleLevel(g_PassSampler, input.TexCoord, 0).xyz;
         if (fog)
             source.rgb = ResolveVolume(source.rgb, input.TexCoord, hasSurface, surface);
         if (underwater)
