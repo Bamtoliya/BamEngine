@@ -6,14 +6,15 @@ This document tracks implementation details, architectural decisions, and techni
 
 - **문제**: Terrace가 가장 가까운 단으로 반올림해 비스듬한 경사에서 라이저가 1칸 톱니로 보였다. 날카로움만 낮추면 오래 누를수록 smoothstep 고정점(단 바닥·꼭대기)으로 수렴해 다시 날카로워졌다(사용자 지적).
 - **구현**: `TerrainBrushParams::TerraceSharpness`(0~1, 기본 0.5). 단 안 위치를 가운데 폭 `1 − sharpness`만큼 smoothstep으로 넘기고, 1이면 예전 반올림과 같다. 목표는 `StrokeStartHeight` 콜백으로 스트로크 시작 높이에서 정한다(에디터는 Undo용 타일 복사본 `m_SculptTileBefore`에서 조회). 에디터 슬라이더·프리셋 저장(`TerraceSharpness`), 로캘 키 `TerrainEditor.TerraceSharpness`. 공개 구조체 변경으로 모듈 DLL 재빌드 필요.
-- **검증**: `TerrainDataCheck`에 경사 시험(날카로움 1은 단 하나 점프, 0은 그 절반 미만, 80회 누르기에서 시작 높이 기준만 부드러움 유지) 추가, 브러시 회귀 비교는 날카로움 1로 고정.
-- **미검증·한계**: `TerrainDataCheck` 실행 결과, 실환경 브러시 확인. 대각선 절벽의 옆 방향 뾰족함은 높이맵 해상도 한계다(부드러운 라이저·해상도·바위 메시로 완화).
+- **검증**: `TerrainDataCheck`에 경사 시험(날카로움 1은 단 하나 점프, 0은 그 절반 미만, 80회 누르기에서 시작 높이 기준만 부드러움 유지) 추가, 브러시 회귀 비교는 날카로움 1로 고정. 사용자 빌드·전체 테스트 통과, 실환경에서 오래 눌러도 부드러운 라이저가 유지됨(사용자 확인 2026-12-16).
+- **한계**: 대각선 절벽의 옆 방향 뾰족함은 높이맵 해상도 한계다(부드러운 라이저·해상도·바위 메시로 완화).
 
 ### [2026-12-16] 물 재작성 R6c-1 후속: 칠한 물의 물속 화면을 수체와 같은 광학으로
 
 - **문제**: 칠한 물(지형 수면)은 `ResolveUnderwaterView`의 새 경로 판정에 없어 물속에서 예전 대체 경로(고정 안개)만 받았고, 같은 머티리얼의 수체 안과 화면이 달랐다(사용자 보고).
 - **구현(`SceneEnvironment`)**: 수체 다음에 지형을 돌며 `TerrainComponent::WaterMaterial`이 새 물 머티리얼(`Absorption`)이면 같은 `tryWaterSurface`로 판정한다. 파도 없음, 정지 수면은 카메라 XZ의 `WaterQuery` 수면, 범위 확인은 칠한 물 메시(단일 또는 청크별).
-- **미검증·한계**: 사용자 빌드·실환경 확인 전. 물가 칸에서는 `WaterQuery`가 마른 정점의 지형 높이와 보간해 수면이 조금 낮다.
+- **검증**: 사용자 빌드·전체 테스트 통과, 칠한 물 안의 물속 화면이 같은 머티리얼의 수체 안과 같음(사용자 확인 2026-12-16).
+- **한계**: 물가 칸에서는 `WaterQuery`가 마른 정점의 지형 높이와 보간해 수면이 조금 낮다.
 
 ### [2026-12-16] 물 재작성 R6b·R6c-3: 닫힌 볼륨 옆면, 파도 수심 감쇠
 
@@ -21,7 +22,8 @@ This document tracks implementation details, architectural decisions, and techni
 - **R6c-2 보류(사용자 결정)**: 수심 감쇠는 지형 높이 샘플링으로 충분해 WaterField는 해안 거리 소비처가 생길 때 만든다.
 - **R6c-3 수심 감쇠**: 진폭 배율 s = min(1, 0.39 × 수심 / 진폭 합)(쇄파 한계 H ≤ 0.78·d). 새 물 경로 파도 바다는 격자·옆면 정점 색 A에 정지 수심을 굽고 `CustomData.x = 1`로 표시한다. VS가 `OceanDepthWaveScale`로 진폭을 줄이고 PS·대기 패스(`WaterSurface.y`)가 같은 배율을 쓴다. CPU는 `WaterSurface::DepthWaveScale`·`SampleOcean(…, amplitudeScale)`과 `WaterQuery::BodyWaveScale`로 부력·수중 판정이 같은 수면을 본다.
 - **검증**: 사용자 확인 — R6b W1·W3 캡처 의도대로(셰이더 컴파일, `BuiltInMeshWindingCheck` 통과), 해안 쪽 파고 감쇠, 질량을 맞춘 부력 물체가 감쇠된 수면을 따라 뜸. `WaterSurfaceCheck` 4b 추가.
-- **미검증·한계**: R6c-3 뒤 `WaterSurfaceCheck`·`BuiltInMeshWindingCheck` 재실행, SPIR-V. 수체 밖·수면 아래 시점에서 옆면 너머 커스틱 없음(보류), GPU는 격자 정점 수심 보간(최대 128칸). 공개 구조체 변경으로 모듈 DLL 재빌드 필요.
+- **검증(2026-12-16)**: 커밋 분할 뒤 사용자 빌드·전체 테스트 통과(`WaterSurfaceCheck`·`BuiltInMeshWindingCheck` 포함).
+- **미검증·한계**: SPIR-V, GPU 비용. 수체 밖·수면 아래 시점에서 옆면 너머 커스틱 없음(보류), GPU는 격자 정점 수심 보간(최대 128칸). 공개 구조체 변경으로 모듈 DLL 재빌드 필요.
 
 ### [2026-12-16] 물 재작성 R6c-1·R6c-1b: 지형 물 머티리얼 슬롯, 수면 브러시 분지 채우기
 
@@ -29,7 +31,8 @@ This document tracks implementation details, architectural decisions, and techni
 - **R6c-1b 분지 채우기(`PaintWater`)**: 올리기·낮추기·평탄화는 클릭한 정점에서 4이웃으로 이어진 물과 수위보다 낮은 지형을 수위 하나로 맞추고, 수위보다 높은 지형의 물은 말린다. 마른 땅으로 번질 때만 브러시 반경 × `WaterFillRadiusScale`(4) 안으로 제한하고 이미 이어진 물은 반경 밖도 따라간다. 지우기는 기존 반경 브러시. 에디터 영역 수집도 채우기 반경을 쓴다(`SceneViewportTerrain`).
 - **메시 안전장치(`CreateWaterMesh`)**: 네 모서리 수면 높이 차이가 정점 간격 × `MaxWaterCellSlope`(1 = 45°)보다 큰 칸은 그리지 않는다(수위가 다른 물 사이 수직 벽이 눈높이에서 톱니로 잘리던 문제). 처음의 0.1 m 고정값은 경사진 골에 띠 모양 구멍을 내 기울기 기준으로 바꿨다. 흐르는 물은 강 수체를 쓰는 용도 지침을 계획 3.17절에 기록했다.
 - **검증**: 사용자 확인 — 수면 페인트가 새 물 경로로 그려짐, 가파른 벽 톱니 사라짐. `TerrainDataCheck`에 분지 두 개 시험 추가(반경 밖 분지 한 수위, 둘레에서 멈춤, 계단 평탄화, 기존 물 안 올리기, 낮추기로 말림·물 속성 해제).
-- **미검증·한계**: `TerrainDataCheck` 실행 결과, 랜드스케이프 `WaterMaterial` 전파 실환경 확인. 넘친 경계·지우기 경계는 각지게 남는다(계획 3.17절 shortcut).
+- **검증(2026-12-16)**: 사용자 빌드·전체 테스트 통과(`TerrainDataCheck` 포함), 랜드스케이프 `WaterMaterial`이 타일로 전파됨(사용자 확인).
+- **한계**: 넘친 경계·지우기 경계는 각지게 남는다(계획 3.17절 shortcut).
 
 ### [2026-12-15] 물 재작성 R4d: 물속에서 본 수면의 전반사 바닥 반사
 
