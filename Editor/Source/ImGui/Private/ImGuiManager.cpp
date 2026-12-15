@@ -200,6 +200,7 @@ EResult ImGuiManager::InitializeImGui()
 void ImGuiManager::Free()
 {
 	m_ProjectHubModal.Close();
+	m_CommandPaletteModal.Close();
 	AsyncResourceOpenService::Get().Shutdown();
 	m_SceneLoader->Shutdown();
 	ReleaseFrameTextures();
@@ -377,6 +378,8 @@ void ImGuiManager::Draw()
 	DrawDocumentConfirmation();
 	DrawNewSceneDialog();
 	m_ProjectHubModal.Draw();
+	m_CommandPaletteModal.ProcessPendingExecution();
+	m_CommandPaletteModal.Draw();
 	if (Engine::ResourceStreamer::IsCreated() && EditorSettingsService::IsCreated())
 	{
 		const auto budget = EditorSettingsService::Get().GetProjectSettings().ResourceStreamingBudgetMB;
@@ -433,6 +436,9 @@ void ImGuiManager::Draw()
 			break;
 		}
 
+		m_LastShortcutContext = activeContext;
+		m_LastShortcutPanelName.assign(activePanel);
+
 		// Panel draws can change focus before we evaluate the shortcuts for this frame.
 		if (activeContext == EShortcutContext::ContentBrowser)
 			history.BeginFrame();
@@ -448,6 +454,11 @@ void ImGuiManager::Draw()
 	}
 
 	NotificationManager::Get().DrawNotificationUI(m_ToolBar.GetFooterBarHeight());
+}
+
+void ImGuiManager::OpenCommandPalette()
+{
+	m_CommandPaletteModal.Open(m_LastShortcutContext, m_LastShortcutPanelName);
 }
 
 void ImGuiManager::MainDockspace()

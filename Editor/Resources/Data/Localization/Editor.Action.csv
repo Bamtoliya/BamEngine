@@ -7,6 +7,7 @@ Action,Edit.Delete,Delete,삭제
 Action,Edit.Deselect,Deselect All,선택 해제
 Action,Edit.Duplicate,Duplicate,복제
 Action,Edit.Rename,Rename,이름 변경
+Action,Editor.CommandPalette,Command Palette...,명령 팔레트...
 Action,Editor.OpenSettings,Preferences / Settings,환경설정
 Action,File.CloseScene,Close Scene,씬 닫기
 Action,File.Exit,Exit,에디터 종료

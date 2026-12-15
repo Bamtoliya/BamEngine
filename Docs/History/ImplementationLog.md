@@ -2,6 +2,23 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-15] UR-12 1단계: FP-31 Command Palette 구현 (`feat/ur12-editor-ux`, `a5ec836a` 기반)
+
+- **순수 검색·랭킹·외부 명령 코어 (`CommandPaletteIndex`)**:
+  - `Editor/Source/Shortcut/Public/CommandPaletteIndex.h`·`Private/CommandPaletteIndex.cpp`에 ImGui 비의존 검색 코어를 신설했다.
+  - 다중 토큰 질의(공백 구분), 결정적 점수 랭킹(완전 일치 > 접두사 > 단어 경계 > 부분 문자열 > ASCII 부분수열, UTF-8 멀티바이트 한글 오탐 방지), 최근 실행(MRU, 최대 24개) 우선 정렬 및 동점 결정 규칙(점수 → 활성 여부 → MRU → 카테고리 → 표시명 → ID)을 구현했다.
+  - 플러그인 등 외부 명령용 `RegisterExternalCommand` / `UnregisterExternalCommands(owner)` / `TryExecuteExternalCommand`를 제공해 타 소유자 덮어쓰기 차단 및 언로드 후 stale 콜백을 원천 방지했다.
+- **에디터 모달 UI 및 단축키·메뉴·로캘 연동 (`CommandPaletteModal`)**:
+  - `Editor/Source/ImGui/CommandPalette/Public/CommandPaletteModal.h`·`Private/CommandPaletteModal.cpp`를 신설했다.
+  - `EditorActionRegistry.cpp`에 `Editor.CommandPalette`(`Ctrl+Shift+P`, `EShortcutContext::Global`)를 등록하고 `ToolBar.cpp`의 `Edit` 메뉴에 `ACTION_MENU_ITEM`으로 연결했다.
+  - `ImGuiManager.h/.cpp`에서 팔레트 열기 직전의 활성 `EShortcutContext`·패널 이름을 스냅샷해 전역 액션·활성 문맥 액션·전체 에디터 패널 열기·외부 등록 명령을 통합 검색하며, 명령 실행은 팝업이 닫힌 다음 프레임(`ProcessPendingExecution`)에 `CanExecute`를 재검증한 뒤 수행해 모달 중첩·포커스 충돌을 방지했다.
+  - UI 표준 준수: `EditorUI::DrawSearchBar`, `EditorUI::EmptyState`, `EditorUI::TextEllipsis`/`TextEllipsisDisabled`, `InputManager` 기반 `Up/Down/Enter/Escape` 처리, `GetShortcutHint()` 동적 단축키 표시, `Editor.Action.csv`·`Editor.CommandPalette.csv` 원본 CSV 한/영 번역 키 등록(JSON 미직접수정).
+- **헤드리스 회귀 검사 및 정적 감사**:
+  - `Editor/examples/CommandPaletteCheck.cpp` 및 `Editor/CMake/Checks.cmake`에 `CommandPaletteCheck`를 추가했다(결정적 랭킹·여분 길이 페널티 반영·한/영/ID 검색·MRU·비활성 명령 실행 차단·Owner 해제 후 stale 콜백 방지·1,000개 명령 검색 p95 확인).
+  - 정적 감사 확인: `audit_localization.py --strict` 기준 신규/수정 파일 위반 **0건**(누락 키·미번역·중복 키·하드코딩 UI·원시 ImGui 입력 없음), `audit_architecture.py --headers-only` 기준 헤더 SCC **0개 유지**·`Engine -> Editor` **0건**.
+  - **검증 현황 (2026-12-15 사용자 보고)**: 워크트리(`Temp/arch-renewal`, `x64-ninja-debug`) `Editor`·`GenerateLocalization`·`CommandPaletteCheck` 빌드 및 `CommandPaletteCheck` 통과(1,000개 명령 검색 Debug **p95 = 3.1616 ms**).
+  - **미검증**: Release 빌드 및 에디터 실환경 수동 UI 확인(`Ctrl+Shift+P` 호출, 한/영 언어 전환·IME 입력, `↑/↓/Enter/Esc`, 단축키 설정 창 재바인딩, 모달을 여는 명령 실행).
+
 ### [2026-12-15] UR-08/09/10 6차 구조 개편 (`feat/arch-renewal-ur08`, 5차 커밋 `bffdee69` 이후)
 
 - **UR-08 6차 (`Graph`·`Network`·`AI` 3개 모듈 동시 전체 순환 SCC 탈출 및 `World → Terrain` 제거)**:

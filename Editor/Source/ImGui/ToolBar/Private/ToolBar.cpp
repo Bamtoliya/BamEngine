@@ -333,6 +333,7 @@ void ToolBar::DrawEditMenu()
 		ACTION_MENU_ITEM(LOCAL_CSTR("Hierarchy.Duplicate"), "Edit.Duplicate");
 		ACTION_MENU_ITEM(LOCAL_CSTR("EditorCommon.Delete"), "Edit.Delete");
 		ImGui::Separator();
+		ACTION_MENU_ITEM(LOCAL_CSTR("Action.Editor.CommandPalette"), "Editor.CommandPalette");
 		if (ImGui::MenuItem(LOCAL_LABEL("Settings.CategoryShortcuts").c_str()))
 		{
 			if (auto* panel = dynamic_cast<UnifiedSettingsPanel*>(ImGuiManager::Get().GetImGuiPanel(L"UnifiedSettings")))

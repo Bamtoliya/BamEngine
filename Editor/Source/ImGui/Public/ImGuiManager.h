@@ -4,6 +4,7 @@
 #include "EditorAssetFactory.h"
 #include "ToolBar.h"
 #include "ProjectHubModal.h"
+#include "CommandPaletteModal.h"
 #include <SDL3/SDL.h>
 #include "EditorSettings.h"
 #include "EditorDocumentController.h"
@@ -182,6 +183,8 @@ public:
 	// 종료와 같은 미저장 확인(리소스 편집기·씬 문서)을 거쳐 승인되면 action을 실행한다. 거부되면 false.
 	bool RequestGuardedAction(std::function<void()> action);
 	void OpenProjectHub();
+	void OpenCommandPalette();
+	bool IsCommandPaletteOpen() const { return m_CommandPaletteModal.IsOpen(); }
 	void ShowProjectStartupError(const std::string& message) { m_ProjectHubModal.ShowStartupError(message); }
 	bool RequestProjectSwitch(const std::filesystem::path& projectFileOrRoot);
 	void OpenProjectHubOnStartup();
@@ -241,6 +244,9 @@ private:
 private:
 	ToolBar m_ToolBar;
 	ProjectHubModal m_ProjectHubModal;
+	CommandPaletteModal m_CommandPaletteModal;
+	EShortcutContext m_LastShortcutContext = EShortcutContext::Global;
+	std::wstring m_LastShortcutPanelName;
 	vector<IImGui*> m_ImGuiPanels;
 	vector<IImGui*> m_PendingAddPanels;
 	vector<IImGui*> m_PendingRemovePanels;

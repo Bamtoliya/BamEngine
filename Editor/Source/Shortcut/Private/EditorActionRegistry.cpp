@@ -1450,6 +1450,16 @@ void EditorActionRegistry::RegisterAll()
 
     // ── [Edit / Editor Actions] ──
     sm.RegisterAction({
+        .Id = "Editor.CommandPalette",
+        .DisplayNameKey = "Action.Editor.CommandPalette",
+        .CategoryKey = "EditorMenu.Edit",
+        .Context = EShortcutContext::Global,
+        .DefaultChord = ShortcutChord(Engine::EKeyCode::P, EModifierKey::Ctrl | EModifierKey::Shift),
+        .ExecuteHandler = []() { ImGuiManager::Get().OpenCommandPalette(); },
+        .CanExecute = []() { return ImGuiManager::IsCreated() && !ImGuiManager::Get().IsCommandPaletteOpen(); }
+    });
+
+    sm.RegisterAction({
         .Id = "Editor.OpenSettings",
         .DisplayNameKey = "Action.Editor.OpenSettings",
         .CategoryKey = "EditorMenu.File",
