@@ -2,6 +2,14 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-15] 물 재작성 R3b: 물리 기반 화면 공간 굴절
+
+- **문제**: 새 물 PS가 수심·바닥을 굴절 없는 직선 시선으로 읽고, 굴절은 법선 × `RefractionStrength`(0.03) × 수심 비율의 화면 오프셋이었다. 스치는 시선에서 바닥 너머를 읽어 바닥이 실제보다 깊어 보였다(R6a W3 호수 둘레 띠).
+- **모델**: `waterSurfacePS`가 굴절 방향 T = refract(−V, N, 1/η)로 직선 시선 수심만큼 내려간 점을 화면에 투영해 바닥을 다시 읽고, 그 바닥 수심으로 한 번 더 투영한다(위치 버퍼 읽기 최대 2회). 화면 밖·앞쪽 물체·수면 위 점·배경 없음이면 직전(처음엔 직선 시선) 바닥으로 되돌린다. 수심 0에서 이동도 0이라 해안선 이음새가 없다.
+- **매개변수(사용자 결정 A안)**: `RefractionStrength` 슬롯을 유지하고 굴절 정도로 의미를 바꿨다. η = 1 + 0.333 × 값(1 실제 물, 0 직선 시선, 1 초과 과장). `WaterSurfaceMaterial`·`OceanSurfaceMaterial` 기본값 0.03 → 1. 버퍼 배치 불변이라 모듈 DLL 재빌드 불필요. 기존 `waterPS`·`oceanPS`·`wavePS`·`coastalDioramaVolumePS`는 예전 오프셋을 그대로 쓴다.
+- **검증(사용자 빌드·캡처)**: N2 체커 바닥·수조 가장자리 이음새 없음, W3 호수 둘레 어두운 띠 사라짐(60 m 바닥 확장 포함), 파도 해안선 샷 이상 없음.
+- **미검증·한계**: U0~U2·N0·N3·N4·W0 재캡처, SPIR-V 컴파일, GPU 비용. 화면 공간이라 화면 밖·가려진 바닥은 직선 시선으로 되돌아가 경계가 끊길 수 있다(해안선 샷 중앙 직선 모서리는 R3b 이전과 비교하지 않음). 상세는 `Docs/Plans/World/WaterRenderingRebuildPlan.md` 3.15절.
+
 ### [2026-12-15] 물 재작성 R6a: WaterBodyComponent를 새 물 경로에 연결(BodyType 파도, 강 흐름, 수중 판정)
 
 - **조사**: `TerrainSystem`이 수체마다 메시(호수·바다 격자, 강 스플라인, 얕은 물 솔버)를 만들고 `StaticDrawCommand`로 제출한다. 기본 머티리얼 `WaterMaterial`(gbufferVS + waterPS)은 유지하고(사용자 결정), `Absorption` 매개변수를 가진 새 물 머티리얼을 지정했을 때만 새 경로 규약을 적용한다.

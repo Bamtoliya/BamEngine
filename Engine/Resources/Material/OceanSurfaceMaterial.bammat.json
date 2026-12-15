@@ -193,10 +193,10 @@
             "Key": "RefractionStrength",
             "Value": {
                 "data": [
-                    143,
-                    194,
-                    245,
-                    60
+                    0,
+                    0,
+                    128,
+                    63
                 ],
                 "defaultValue": [
                     143,

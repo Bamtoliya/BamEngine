@@ -34,7 +34,7 @@ struct WaterSurfaceConstants
     float3 absorption;         // 64: 채널별 흡수 계수(1/m)
     float backscattering;      // 76: 후방 산란 계수(1/m). 맑은 바다 약 0.002, 탁한 물일수록 크다
     float3 scatterTint;        // 80: 산란색 배율. 1이면 물리값 그대로, 스타일라이즈 조정용
-    float refractionStrength;  // 92: 굴절 화면 오프셋 배율
+    float refractionStrength;  // 92: 굴절 정도. 굴절률 1 + 0.333 × 값: 1 실제 물, 0 꺾이지 않음, 1 초과는 과장
     float rippleStrength;      // 96: 잔물결·표현 밖 물결의 기울기 배율. 1이면 바람 스펙트럼 그대로
     float foamStrength;        // 100: 거품 덮임 배율(마루 접힘 + 얕은 곳). 0이면 거품 없음
     float shoreFoamWidth;      // 104: 해안·물체 접촉 거품이 생기는 수심(m)
@@ -134,12 +134,32 @@ float4 main(PS_INPUT input, bool frontFace : SV_IsFrontFace) : SV_TARGET
     const float3 absorption = max(gMaterial.absorption, 0.0f);
     const float backscattering = max(gMaterial.backscattering, 0.0f);
 
-    // 굴절: 수심 2 m까지 수심에 비례해 오프셋이 커진다. 해안 접선(수심 0)에서 0이라 이음새가 없다. 앞쪽 물체가 끼어들면 원래 UV로 되돌린다.
-    const float3 viewNormal = mul((float3x3)commonData.View, N);
-    const float offsetScale = gMaterial.refractionStrength * saturate(depth.VerticalDepth * 0.5f);
-    float2 refractedUV = clamp(screenUV + float2(viewNormal.x, -viewNormal.y) * offsetScale, 0.001f, 0.999f);
-    const float4 refractedBottom = ResolveWaterRefraction(g_ScenePosition, screenUV, depth.BackgroundPosition,
-        commonData.CameraPos, depth.WaterDistance, refractedUV);
+    // 굴절(R3b, 스넬 법칙): 직선 시선 수심까지 굴절 방향으로 나아간 점을 화면에 투영해 바닥을 다시 읽고, 그 바닥의 수심으로 한 번 더 투영한다.
+    // 수심 0(해안선)이면 이동도 0이라 이음새가 없다. 화면 밖·앞쪽 물체·수면 위 점·배경 없음이면 직전(처음엔 직선 시선) 바닥을 쓴다.
+    // shortcut: 화면 공간이라 화면 밖·가려진 바닥은 직선 시선으로 되돌아간다, 경계 끊김이 문제 되면 레이 마칭 굴절로 바꾼다.
+    float2 refractedUV = screenUV;
+    float4 refractedBottom = depth.BackgroundPosition;
+    const float3 T = refract(-V, N, 1.0f / (1.0f + 0.333f * max(gMaterial.refractionStrength, 0.0f)));
+    [branch] if (frontFace && depth.HasBackground && !depth.IsOccluded && T.y < -1.0e-3f)
+    {
+        float refractedDepth = depth.VerticalDepth;
+        [unroll] for (int i = 0; i < 2; ++i)
+        {
+            const float4 clip = mul(commonData.ViewProjection, float4(input.WorldPos + T * (refractedDepth / max(-T.y, 0.1f)), 1.0f));
+            if (clip.w <= 1.0e-4f)
+                break;
+            const float2 uv = clip.xy / clip.w * float2(0.5f, -0.5f) + 0.5f;
+            if (any(uv <= 0.0f) || any(uv >= 1.0f))
+                break;
+            const float4 background = ReadWaterBackground(g_ScenePosition, uv);
+            if (!HasWaterBackground(background) || background.y > input.WorldPos.y ||
+                length(background.xyz - commonData.CameraPos) < depth.WaterDistance - 0.02f)
+                break;
+            refractedUV = uv;
+            refractedBottom = background;
+            refractedDepth = input.WorldPos.y - background.y;
+        }
+    }
     // 바닥이 없으면(먼 바다·바닥 메시 없음) 무한 수심: 투과 0, 산란색만 남는다.
     const float bottomDepth = HasWaterBackground(refractedBottom) ? max(0.0f, input.WorldPos.y - refractedBottom.y) : 1.0e3f;
     const float pathLength = WaterTwoWayPath(N, V, bottomDepth);
