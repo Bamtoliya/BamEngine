@@ -160,6 +160,7 @@ namespace Editor
 
     QtEditorShellWindow::~QtEditorShellWindow()
     {
+        m_IsDestroying = true;
         DetachNativeHostWindow();
     }
 
@@ -1059,10 +1060,10 @@ namespace Editor
     bool QtEditorShellWindow::nativeEvent(const QByteArray& eventType, void* message, qintptr* result)
     {
 #ifdef _WIN32
-        if (eventType == "windows_generic_MSG" && message && result && !testAttribute(Qt::WA_DontShowOnScreen))
+        if (!m_IsDestroying && eventType == "windows_generic_MSG" && message && result && !testAttribute(Qt::WA_DontShowOnScreen))
         {
             MSG* msg = static_cast<MSG*>(message);
-            if (msg->message == WM_NCCALCSIZE && msg->wParam == TRUE)
+            if (msg->message == WM_NCCALCSIZE && msg->wParam == TRUE && msg->lParam != 0)
             {
                 auto* params = reinterpret_cast<NCCALCSIZE_PARAMS*>(msg->lParam);
                 if (IsZoomed(msg->hwnd))
@@ -1076,10 +1077,11 @@ namespace Editor
                 *result = 0;
                 return true;
             }
-            if (msg->message == WM_NCHITTEST)
+            if (msg->message == WM_NCHITTEST && isVisible())
             {
                 RECT winRect{};
-                GetWindowRect(msg->hwnd, &winRect);
+                if (!GetWindowRect(msg->hwnd, &winRect))
+                    return QMainWindow::nativeEvent(eventType, message, result);
                 const int px = GET_X_LPARAM(msg->lParam);
                 const int py = GET_Y_LPARAM(msg->lParam);
                 const int border = static_cast<int>(std::lround(6.0 * std::max(1.0, devicePixelRatioF())));
@@ -1101,7 +1103,7 @@ namespace Editor
                     if (bottom)            { *result = HTBOTTOM;      return true; }
                 }
 
-                if (QMenuBar* mb = menuBar())
+                if (QMenuBar* mb = findChild<QMenuBar*>(QString(), Qt::FindDirectChildrenOnly))
                 {
                     const QPoint localInMenu = mb->mapFromGlobal(QCursor::pos());
                     if (mb->rect().contains(localInMenu))

@@ -115,6 +115,7 @@ namespace Editor
         QToolButton* m_MaximizeBtn = nullptr;
         QToolButton* m_CloseBtn = nullptr;
         bool m_DwmFrameInitialized = false;
+        bool m_IsDestroying = false;
 
         QLabel* m_StatusSummaryLabel = nullptr;
         QToolButton* m_NotificationBtn = nullptr;
