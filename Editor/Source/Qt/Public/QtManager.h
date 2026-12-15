@@ -7,6 +7,7 @@
 #include <string_view>
 #include <vector>
 #include "Base.h"
+#include "QtShellTypes.h"
 
 #ifdef BAM_ENABLE_QT_EDITOR
 
@@ -24,7 +25,7 @@ struct QtManagerDesc
     void* NativeHostWindow = nullptr;
     std::string InitialGeometry;
     std::string InitialState;
-    std::function<void()> OnCloseRequested;
+    QtShellCallbacks Callbacks;
 };
 
 class QtManager final : public Engine::Base
@@ -45,6 +46,8 @@ public:
     void Hide();
     void ProcessEvents();
     void RefreshMenus();
+    void RefreshFooterStatus();
+    void FocusNativeHostWindow();
     void SetWindowTitle(std::string_view title);
     void SetStatusText(std::string_view text);
     void SaveLayoutState(std::string& outGeometryBase64, std::string& outStateBase64) const;

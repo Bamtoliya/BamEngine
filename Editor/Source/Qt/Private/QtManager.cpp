@@ -25,7 +25,11 @@ namespace
         dark.setColor(QPalette::ButtonText, QColor(235, 235, 235));
         dark.setColor(QPalette::Highlight, QColor(56, 128, 214));
         dark.setColor(QPalette::HighlightedText, Qt::white);
+        dark.setColor(QPalette::ToolTipBase, QColor(42, 42, 48));
+        dark.setColor(QPalette::ToolTipText, QColor(240, 240, 245));
         app.setPalette(dark);
+        app.setStyleSheet(QStringLiteral(
+            "QToolTip { background-color: #2A2A30; color: #F0F0F5; border: 1px solid #555560; padding: 4px 6px; }"));
     }
 }
 
@@ -68,9 +72,7 @@ Engine::EResult QtManager::Initialize(void* arg)
     m_ShellWindow = std::make_unique<QtEditorShellWindow>();
     m_ShellWindow->setWindowTitle(QString::fromUtf8(desc.Title));
     m_ShellWindow->resize(desc.Width, desc.Height);
-
-    if (desc.OnCloseRequested)
-        m_ShellWindow->SetCloseRequestCallback(desc.OnCloseRequested);
+    m_ShellWindow->SetCallbacks(desc.Callbacks);
 
     if (desc.NativeHostWindow)
         m_ShellWindow->EmbedNativeHostWindow(desc.NativeHostWindow);
@@ -103,6 +105,18 @@ void QtManager::RefreshMenus()
 {
     if (m_ShellWindow)
         m_ShellWindow->RefreshActionStates();
+}
+
+void QtManager::RefreshFooterStatus()
+{
+    if (m_ShellWindow)
+        m_ShellWindow->RefreshFooterStatus();
+}
+
+void QtManager::FocusNativeHostWindow()
+{
+    if (m_ShellWindow)
+        m_ShellWindow->FocusNativeHostWindow();
 }
 
 void QtManager::SetWindowTitle(std::string_view title)

@@ -61,6 +61,12 @@
 #include "StartupProjectHub.h"
 #ifdef BAM_ENABLE_QT_EDITOR
 #include "QtManager.h"
+#include "ToolBar.h"
+#include "UnifiedSettingsPanel.h"
+#include "ContentBrowserPanel.h"
+#include "ModuleBuildManager.h"
+#include "ShaderHotReloadManager.h"
+#include "AssetWorkerHost.h"
 #endif
 #include <chrono>
 
@@ -207,10 +213,148 @@ EResult Application::Initialize(void* arg)
         qtDesc.NativeHostWindow = nativeHwnd;
         qtDesc.InitialGeometry = workspace.QtShellGeometry;
         qtDesc.InitialState = workspace.QtShellState;
-        qtDesc.OnCloseRequested = []()
+
+        auto& cb = qtDesc.Callbacks;
+        cb.OnCloseRequested = []()
         {
             if (ImGuiManager::IsCreated())
                 ImGuiManager::Get().RequestQuit();
+        };
+        cb.OnImportAsset = []() { ToolBar::ImportAsset(); };
+        cb.OnLoadResourceFile = []() { ToolBar::LoadResourceFile(); };
+        cb.OnOpenShortcutSettings = []()
+        {
+            if (ImGuiManager::IsCreated())
+            {
+                if (auto* panel = dynamic_cast<UnifiedSettingsPanel*>(ImGuiManager::Get().GetImGuiPanel(L"UnifiedSettings")))
+                    panel->OpenWithCategory(EUnifiedSettingsCategory::Shortcuts);
+            }
+        };
+        cb.OnOpenGraphicSettings = []()
+        {
+            if (ImGuiManager::IsCreated())
+            {
+                if (auto* panel = dynamic_cast<UnifiedSettingsPanel*>(ImGuiManager::Get().GetImGuiPanel(L"UnifiedSettings")))
+                    panel->OpenWithCategory(EUnifiedSettingsCategory::Graphic);
+            }
+        };
+        cb.OnOpenPluginManager = []()
+        {
+            if (ImGuiManager::IsCreated())
+            {
+                if (auto* panel = ImGuiManager::Get().GetImGuiPanel(L"PluginManager"))
+                    panel->Focus();
+            }
+        };
+        cb.OnOpenNewContentBrowser = []() { ContentBrowserPanel::OpenAdditional(); };
+        cb.QueryPanelEntries = []() -> std::vector<QtShellPanelEntry>
+        {
+            std::vector<QtShellPanelEntry> result;
+            if (!ImGuiManager::IsCreated())
+                return result;
+            const auto categoryKeyFor = [](EPanelMenuCategory cat) -> const char*
+            {
+                switch (cat)
+                {
+                case EPanelMenuCategory::Viewport:       return "EditorMenu.PanelViewports";
+                case EPanelMenuCategory::SceneEditing:   return "EditorMenu.PanelSceneEditing";
+                case EPanelMenuCategory::Assets:         return "EditorMenu.PanelAssets";
+                case EPanelMenuCategory::GraphAnimation: return "EditorMenu.PanelGraphAnimation";
+                case EPanelMenuCategory::Diagnostics:    return "EditorMenu.PanelDiagnostics";
+                default:                                 return "EditorCommon.Other";
+                }
+            };
+            for (auto* panel : ImGuiManager::Get().GetImGuiPanels())
+            {
+                if (!panel) continue;
+                QtShellPanelEntry entry;
+                entry.CategoryKey = categoryKeyFor(panel->GetPanelMenuCategory());
+                entry.DisplayName = panel->GetDisplayName();
+                entry.IsOpen = panel->IsOpen();
+                entry.SetOpen = [panel](bool open) { panel->SetOpen(open); };
+                result.push_back(std::move(entry));
+            }
+            return result;
+        };
+        cb.QueryCurrentLanguage = []() -> std::string
+        {
+            if (!LocalizationManager::IsCreated())
+                return "Korean";
+            return LocalizationManager::Get().GetCurrentLanguage() == ELocalizationLanguage::English ? "English" : "Korean";
+        };
+        cb.OnChangeLanguage = [](const std::string& lang)
+        {
+            if (!EditorSettingsService::IsCreated() || !ImGuiManager::IsCreated())
+                return;
+            const auto target = (lang == "English") ? ELocalizationLanguage::English : ELocalizationLanguage::Korean;
+            const auto result = EditorSettingsService::Get().SetEditorLanguage(target);
+            ImGuiManager::Get().NotifySettingsChange(result);
+        };
+        cb.QueryFooterSnapshot = []() -> QtShellFooterSnapshot
+        {
+            QtShellFooterSnapshot snap;
+            const uint32 fps = TimeManager::IsCreated() ? TimeManager::Get().GetFPS() : 0;
+            snap.StatusSummary = fmt::format("BamEngine Editor | FPS: {}", fps);
+
+            AssetWorkerHost::ActiveImportStatus workerStatus;
+            if (AssetWorkerHost::IsCreated() && AssetWorkerHost::Get().GetActiveImportStatus(workerStatus))
+                snap.StatusSummary += fmt::format(" | Importing: {} ({:.0f}%)", workerStatus.AssetName, workerStatus.Progress * 100.0f);
+            else if (AssetManager::IsCreated() && AssetManager::Get().GetActiveTaskCount() > 0)
+                snap.StatusSummary += fmt::format(" | {}", LOCAL_FMT("ContentBrowser.Importing", static_cast<int>(AssetManager::Get().GetActiveTaskCount())));
+            if (SceneViewportPanel::IsNavMeshBakeInProgress())
+                snap.StatusSummary += fmt::format(" | {}", LOCAL("Viewport.NavMeshBakingStatus"));
+
+            if (NotificationManager::IsCreated())
+            {
+                snap.NotificationCount = NotificationManager::Get().GetHistoryCount();
+                snap.NotificationHistoryOpen = NotificationManager::Get().IsHistoryPopupOpen();
+            }
+            if (HotReloadManager::IsCreated())
+            {
+                auto& builder = HotReloadManager::Get().GetModuleBuilder();
+                auto& reloader = HotReloadManager::Get().GetModuleReloader();
+                snap.IsCompilingModule = builder.IsCompiling();
+                snap.AutoCompileEnabled = builder.IsAutoCompileEnabled();
+                snap.AutoReloadEnabled = reloader.IsAutoReloadEnabled();
+                snap.ReloadIndex = reloader.GetReloadIndex();
+            }
+            if (EditorSettingsService::IsCreated())
+            {
+                const auto& prefs = EditorSettingsService::Get().GetPreferences();
+                snap.UIScale = prefs.UIScale;
+                snap.FontSize = prefs.FontSize;
+            }
+            return snap;
+        };
+        cb.OnToggleNotificationHistory = []()
+        {
+            if (NotificationManager::IsCreated())
+                NotificationManager::Get().ToggleHistoryPopup();
+        };
+        cb.OnCompileModule = []()
+        {
+            if (HotReloadManager::IsCreated())
+                HotReloadManager::Get().GetModuleBuilder().RequestBuild();
+        };
+        cb.OnSetAutoCompile = [](bool enabled)
+        {
+            if (HotReloadManager::IsCreated())
+                HotReloadManager::Get().GetModuleBuilder().SetAutoCompileEnabled(enabled);
+        };
+        cb.OnReloadModule = []()
+        {
+            if (HotReloadManager::IsCreated())
+                HotReloadManager::Get().GetModuleReloader().RequestReload();
+        };
+        cb.OnSetAutoReload = [](bool enabled)
+        {
+            if (HotReloadManager::IsCreated())
+                HotReloadManager::Get().GetModuleReloader().SetAutoReload(enabled);
+        };
+        cb.OnReloadShaders = []()
+        {
+            if (HotReloadManager::IsCreated())
+                HotReloadManager::Get().GetShaderReloader().RequestRecompileAll();
         };
 
         if (QtManager::Create(&qtDesc) != nullptr)
@@ -219,6 +363,7 @@ EResult Application::Initialize(void* arg)
                 m_ImGuiManager->SetExternalShellChrome(true);
             QtManager::Get().Show();
             SDL_ShowWindow(m_Window);
+            QtManager::Get().FocusNativeHostWindow();
             launchedQtShell = true;
         }
     }
@@ -871,6 +1016,10 @@ void Application::Run(int argc, char* argv[])
         }
 
         while (SDL_PollEvent(&event)) {
+#ifdef BAM_ENABLE_QT_EDITOR
+            if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN && m_EnableQtShell && QtManager::IsCreated())
+                QtManager::Get().FocusNativeHostWindow();
+#endif
             ImGuiManager::Get().ProcessEvent(&event);
             InputManager::Get().ProcessEvent(event);
             if (event.type == SDL_EVENT_WINDOW_RESIZED || event.type == SDL_EVENT_WINDOW_MAXIMIZED ||
@@ -1096,7 +1245,7 @@ void Application::UpdateTitle(f32 dt)
         if (QtManager::IsCreated())
         {
             QtManager::Get().SetWindowTitle(title);
-            QtManager::Get().SetStatusText(title);
+            QtManager::Get().RefreshFooterStatus();
         }
 #endif
     }

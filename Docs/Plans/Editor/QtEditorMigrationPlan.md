@@ -1,11 +1,10 @@
 # Qt 에디터 도입 및 ImGui 단계적 대체 계획
 
 - 작성일: 2026-11-29 (최종 갱신: 2026-12-15)
-- 상태: **Q0/Q1/Q2 통과(`b9d6fa27`), Q3 하이브리드 셸 1차 구현 및 실환경 구동·리사이즈 확인 (`Temp/qt-editor` `feat/qt-editor-q0-q1`) — Q3 후속 보완 필요.**
+- 상태: **Q0/Q1/Q2 통과(`b9d6fa27`), Q3 하이브리드 셸 + 후속 보완(WASD 포커스·5대 메뉴·FA7 아이콘·UIScale 연동·통합 타이틀바) 구현 완료 (`Temp/qt-editor` `feat/qt-editor-q0-q1`) — 통합 타이틀바 실환경 최종 확인 후 Q4 진입 예정.**
   - Q0/Q1 (통과): `CMakePresets.json`(`x64-ninja-qt-debug`, `x64-ninja-qt-vcpkg-debug`), `Editor/CMake/QtBuild.cmake`(CMake 기반 Qt6 DLL + `QWindowsIntegrationPlugin` 무경고 배포, Debug PCH 충돌 방지 `SKIP_PRECOMPILE_HEADERS ON`), `Editor/Source/Qt/Public/QtDx12ViewportWidget.h`·`Private/QtDx12ViewportWidget.cpp`(네이티브 Win32 자식 `HWND` DX12 스왑체인, `PRESENT→RenderTarget` 배리어, 프레임 경계 리사이즈 병합, 우클릭 마우스 캡처), `Editor/examples/QtViewportSpike.cpp`(다크 Fusion `QMainWindow` + 도킹 Hierarchy/Inspector + 한글 IME).
   - Q2 (통과): `Editor/Source/Qt/Public/QtInputBridge.h`·`Private/QtInputBridge.cpp`(Qt 키/마우스/휠/포커스/한글 IME 조합 → `Engine::InputManager` Virtual Input + `Editor::ShortcutManager` 중앙 평가, 1프레임 빠른 탭 보존 및 포커스 상실 시 stuck-key 해제), `QtViewportSpike` 실연동(`QAction::setShortcut` 미사용, `GetShortcutHint` 표시 + `ExecuteAction` 실행, 모달 다이얼로그 억제), `Editor/examples/QtInputBridgeCheck.cpp`(21개 항목 헤드리스 CTest 통과).
-  - Q3 1차 (구동·리사이즈·헤더/푸터 중복 제거 확인, 후속 과제 남음): `Editor/Source/Qt/Public/QtEditorShellWindow.h`·`Private/QtEditorShellWindow.cpp`(네이티브 메뉴바·툴바·상태줄 + `QWindow::fromWinId`/`createWindowContainer` 기반 SDL/DX12/ImGui 중앙 호스트 임베드 + Win32 `WS_CHILD`/`MoveWindow` 리사이즈 동기화 + `ShortcutManager` 액션 동적 메뉴 + CSV 로캘 + `EditorWorkspace` `QtShellGeometry`/`QtShellState` Base64 영속화), `QtManager` 확장, `Editor --qt-shell` CLI 플래그 및 `SetExternalShellChrome` 중복 헤더/푸터 숨김, `Editor/examples/QtShellCheck.cpp`(12개 항목 CTest).
-  - **Q3 후속 필수 보완 (실환경 발견)**: (1) 임베드된 SDL/ImGui 창에서 WASD 등 키보드 포커스/입력 전달 보강, (2) 숨겨진 ImGui 헤더(창/레이아웃/도움말 메뉴)와 푸터(알림·상태·빌드/핫리로드 정보)의 역할을 Qt 메뉴바·상태줄로 동등 커버.
+  - Q3 (구현·`QtShellCheck` 13항목 통과·WASD/리사이즈/FA7/UIScale 확인, 통합 타이틀바 최종 확인 대기): `QtEditorShellWindow` + `QtIconProvider` + `QtShellTypes` + `QtManager` + `Application --qt-shell` — Win32 `SetFocus` 전달(WASD 정상 동작), 5대 메뉴바(파일·편집·씬·창/레이아웃/패널·도움말/언어), 6종 FA7 푸터 컨트롤(알림·컴파일·자동컴파일·핫리로드·자동리로드·셰이더), `EditorPreferences::UIScale`/`FontSize` 일괄 연동, `WM_NCCALCSIZE`/`WM_NCHITTEST` 기반 통합 타이틀+메뉴바(BamEngine 로고·창 제어 버튼·Aero 스냅 유지).
 - 관련 문서: [EngineEditorClientGuidelines.md](EngineEditorClientGuidelines.md) 14·19절(로캘·입력·UI 패턴), [EditorUXTestGuidelines.md](EditorUXTestGuidelines.md), [EditorPluginArchitecturePlan.md](EditorPluginArchitecturePlan.md), [ImGuiDevelopmentPlan.md](ImGuiDevelopmentPlan.md), [MultiPlatformAndRHIExpansionPlan.md](MultiPlatformAndRHIExpansionPlan.md), [DevelopmentPriorities.md](DevelopmentPriorities.md)
 
 ## 1. 목표와 방향

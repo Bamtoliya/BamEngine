@@ -16,6 +16,7 @@ set_source_files_properties(
     "${CMAKE_CURRENT_LIST_DIR}/../Source/Qt/Private/QtDx12ViewportWidget.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/../Source/Qt/Private/QtInputBridge.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/../Source/Qt/Private/QtEditorShellWindow.cpp"
+    "${CMAKE_CURRENT_LIST_DIR}/../Source/Qt/Private/QtIconProvider.cpp"
     PROPERTIES
         SKIP_UNITY_BUILD_INCLUSION ON
         SKIP_PRECOMPILE_HEADERS ON
@@ -102,6 +103,7 @@ if(WIN32)
     add_executable(QtShellCheck
         "${CMAKE_CURRENT_LIST_DIR}/../examples/QtShellCheck.cpp"
         "${CMAKE_CURRENT_LIST_DIR}/../Source/Qt/Private/QtEditorShellWindow.cpp"
+        "${CMAKE_CURRENT_LIST_DIR}/../Source/Qt/Private/QtIconProvider.cpp"
         "${CMAKE_CURRENT_LIST_DIR}/../Source/Shortcut/Private/ShortcutManager.cpp"
     )
     target_include_directories(QtShellCheck PRIVATE
