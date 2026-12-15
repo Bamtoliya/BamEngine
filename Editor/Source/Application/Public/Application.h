@@ -8,6 +8,7 @@
 #include "EditorEditContext.h"
 #include "EditorDocumentManager.h"
 #include "EditorSceneRetirement.h"
+#include "EditorBridgeService.h"
 #include <memory>
 #include <vector>
 
@@ -126,6 +127,8 @@ private: //Caching pointers to managers for easy access
 private:
 	EditorEditContext m_EditContext;
 	EditorDocumentManager m_Documents;
+	EditorBridgeService m_BridgeService;
+	bool m_ForceEnableAIBridge = false;
 	bool m_QuitApproved = false;
 private:
 	// 게임 모듈 핫 리로드 동안 보관하는 편집 씬(저장하지 않은 편집 포함). 새 모듈 로드 후 복원하고 비운다.

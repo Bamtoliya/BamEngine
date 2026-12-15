@@ -38,6 +38,12 @@ endif()
 # Conditional members must be generated separately for each build configuration.
 set(_engine_generated_directory "${CMAKE_CURRENT_BINARY_DIR}/Generated/$<CONFIG>")
 
+set(_engine_schema_arguments)
+if(NOT EMSCRIPTEN)
+    get_filename_component(_engine_schema_output "${CMAKE_CURRENT_SOURCE_DIR}/../Config/engine-schema.json" ABSOLUTE)
+    set(_engine_schema_arguments SCHEMA_OUTPUT "${_engine_schema_output}")
+endif()
+
 reflection_generate(
     TARGET Engine
     MODULE BamEngine
@@ -48,6 +54,7 @@ reflection_generate(
     HEADERS ${ENGINE_REFLECTION_HEADERS}
     HEADER_INCLUDE_ROOT "${ENGINE_SOURCE_DIR}"
     OUTPUT_DIRECTORY "${_engine_generated_directory}"
+    ${_engine_schema_arguments}
     COMPILE_OPTIONS ${_engine_parser_options}
     VISIBILITY PRIVATE
 )

@@ -35,6 +35,7 @@
 #include "MaterialEditor.h"
 #include "TilePalettePanel.h"
 #include "TerrainEditor.h"
+#include "TerminalPanel.h"
 #include "EditorCameraController.h"
 #include "NotificationManager.h"
 #include "ProjectSessionManager.h"
@@ -1656,6 +1657,85 @@ void EditorActionRegistry::RegisterAll()
         return panel && panel->CanRenameTarget();
     }
         });
+
+    // =========================================================================================
+    // [Embedded Terminal Actions]
+    // =========================================================================================
+    auto getTerminalPanel = []() -> TerminalPanel* {
+        return ImGuiManager::IsCreated()
+            ? dynamic_cast<TerminalPanel*>(ImGuiManager::Get().GetImGuiPanel(L"Terminal"))
+            : nullptr;
+    };
+
+    sm.RegisterAction({
+        .Id = "Terminal.TogglePanel",
+        .DisplayNameKey = "Action.Terminal.TogglePanel",
+        .CategoryKey = "Terminal.Title",
+        .Context = EShortcutContext::Global,
+        .DefaultChord = ShortcutChord(Engine::EKeyCode::GraveAccent, EModifierKey::Ctrl),
+        .ExecuteHandler = [getTerminalPanel]() {
+            if (auto* panel = getTerminalPanel())
+            {
+                if (panel->IsOpen() && panel->IsFocused())
+                    panel->Close();
+                else
+                    panel->Focus();
+            }
+        },
+        .CanExecute = [getTerminalPanel]() { return getTerminalPanel() != nullptr; },
+        .AllowInTerminal = true
+    });
+
+    sm.RegisterAction({
+        .Id = "Terminal.NewTab",
+        .DisplayNameKey = "Action.Terminal.NewTab",
+        .CategoryKey = "Terminal.Title",
+        .Context = EShortcutContext::Terminal,
+        .DefaultChord = ShortcutChord(Engine::EKeyCode::T, EModifierKey::Ctrl | EModifierKey::Shift),
+        .ExecuteHandler = [getTerminalPanel]() {
+            if (auto* panel = getTerminalPanel())
+            {
+                panel->OpenNewTab();
+                panel->Focus();
+            }
+        },
+        .CanExecute = [getTerminalPanel]() {
+            const auto* panel = getTerminalPanel();
+            return panel && panel->IsOpen();
+        }
+    });
+
+    sm.RegisterAction({
+        .Id = "Terminal.Clear",
+        .DisplayNameKey = "Action.Terminal.Clear",
+        .CategoryKey = "Terminal.Title",
+        .Context = EShortcutContext::Terminal,
+        .DefaultChord = ShortcutChord(Engine::EKeyCode::L, EModifierKey::Ctrl | EModifierKey::Shift),
+        .ExecuteHandler = [getTerminalPanel]() {
+            if (auto* panel = getTerminalPanel())
+                panel->ClearActiveTab();
+        },
+        .CanExecute = [getTerminalPanel]() {
+            const auto* panel = getTerminalPanel();
+            return panel && panel->IsOpen();
+        }
+    });
+
+    // =========================================================================================
+    // [Developer Console Overlay Action]
+    // =========================================================================================
+    sm.RegisterAction({
+        .Id = "Console.ToggleOverlay",
+        .DisplayNameKey = "Action.Console.ToggleOverlay",
+        .CategoryKey = "Console.Title",
+        .Context = EShortcutContext::Global,
+        .DefaultChord = ShortcutChord(Engine::EKeyCode::GraveAccent),
+        .ExecuteHandler = []() {
+            if (ImGuiManager::IsCreated())
+                ImGuiManager::Get().ToggleConsoleOverlay();
+        },
+        .CanExecute = []() { return ImGuiManager::IsCreated(); }
+    });
 }
 
 END

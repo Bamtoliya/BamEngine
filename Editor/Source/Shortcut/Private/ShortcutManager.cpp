@@ -145,10 +145,14 @@ void ShortcutManager::ProcessShortcuts(EShortcutContext activeContext, bool supp
         }
     }
     // 2. Global Context 검사
+    // 터미널 포커스 중에는 일반 전역 단축키(Ctrl+Z/C/V/S, W/E/R, Delete 등)가 셸 입력을 가로채지 않도록 격리하고
+    // AllowInTerminal이 명시된 전역 액션(예: 터미널 토글)만 허용한다.
+    const bool terminalFocused = (activeContext == EShortcutContext::Terminal);
     for (const auto& [id, chord] : m_ActiveBindings)
     {
         const auto* action = FindAction(id);
         if (!action || action->Context != EShortcutContext::Global) continue;
+        if (terminalFocused && !action->AllowInTerminal) continue;
         if (chord.Evaluate(input, action->AllowRepeat))
         {
             if (!action->CanExecute || action->CanExecute())

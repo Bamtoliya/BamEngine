@@ -1,4 +1,5 @@
 ﻿#include "ModuleHotReloadManager.h"
+#include "ConsoleRegistry.h"
 #include "PIEManager.h"
 #include "Functions.h"
 #include "ResourcePreloader.h"
@@ -322,6 +323,7 @@ EResult ModuleHotReloadManager::UnloadModule()
     if (m_CurrentModule)
     {
         m_CurrentModule->OnUnload();
+        Engine::ConsoleRegistry::Get().UnregisterByOwner(m_CurrentModule);
         if (m_DestroyFunc)
             m_DestroyFunc(m_CurrentModule);
         m_CurrentModule = nullptr;

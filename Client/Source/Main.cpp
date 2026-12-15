@@ -15,13 +15,21 @@
 #include "CartPoleEnvironment.h"
 #include "RLServer.h"
 #endif
+#include "ClientCliOptions.h"
+#include "ConsoleRegistry.h"
 #include "ClientGameRuntime.h"
 #include "ClientStartupSplash.h"
 #include "DirectX12RHI.h"
+#include "RenderTargetManager.h"
 #include "Renderer.h"
 #include "RuntimeSettingsManager.h"
+#include "TextureReadbackPng.h"
 #include "TimeManager.h"
+#include <archive/ArchiveValue.h>
+#include <glaze/json.hpp>
 #include <chrono>
+#include <fstream>
+#include <vector>
 #if defined(_WIN32)
 #include "CrashHandler.h"
 #endif
@@ -57,14 +65,17 @@ public:
         }
     }
 
-    Engine::EResult Initialize()
+    Engine::EResult Initialize(const ClientCliOptions& cli = {})
     {
+        m_Cli = cli;
         const auto startupBegan = std::chrono::steady_clock::now();
         ClientStartupSplash splash;
-        const bool splashVisible = splash.Show();
+        const bool splashVisible = !m_Cli.IsAutomationMode() && splash.Show();
 
         // 1. 프로젝트 루트를 가장 먼저 확정하고 PlatformPath/CWD를 고정
-        m_ProjectRoot = ResolveProjectRoot();
+        m_ProjectRoot = !m_Cli.ProjectRoot.empty()
+            ? Engine::PlatformPath::Normalize(std::filesystem::path(Engine::Unicode::Utf8ToWide(m_Cli.ProjectRoot)))
+            : ResolveProjectRoot();
         Engine::PlatformPath::SetProjectRoot(m_ProjectRoot);
         std::error_code rootEc;
         if (std::filesystem::exists(m_ProjectRoot / ".bam-client-package", rootEc) && !rootEc)
@@ -80,12 +91,15 @@ public:
         m_LoggerInitialized = true;
         if (rootEc)
             BAM_LOG(Warn, "Client", "Startup", "Could not set working directory to {}: {}", m_ProjectRoot.string(), rootEc.message());
-        if (!splashVisible)
+        if (!m_Cli.IsAutomationMode() && !splashVisible)
             BAM_LOG(Warn, "Client", "Startup", "The BamEngine startup screen could not be shown.");
 #if defined(_WIN32)
         Engine::CrashHandler::Initialize(m_ProjectRoot / "Logs" / "Crashes");
         Engine::CrashHandler::SetCustomContext("Host", "Client");
 #endif
+
+        if (!m_Cli.ScenePath.empty())
+            m_ClientRuntime.SetStartupSceneOverride(m_Cli.ScenePath);
 
         if (const auto result = m_ClientRuntime.LoadProject(m_ProjectRoot); result != Engine::EResult::Success)
         {
@@ -104,9 +118,11 @@ public:
         const auto& runtimeSettings = Engine::RuntimeSettingsManager::Get().GetAppliedSettings();
         const char* title = settings.WindowTitle.empty() ? "BamEngine Client" : settings.WindowTitle.c_str();
         SDL_WindowFlags windowFlags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY | SDL_WINDOW_HIDDEN;
-        if (runtimeSettings.Fullscreen)
+        if (runtimeSettings.Fullscreen && !m_Cli.IsAutomationMode())
             windowFlags |= SDL_WINDOW_FULLSCREEN;
-        m_Window = SDL_CreateWindow(title, runtimeSettings.ResolutionWidth, runtimeSettings.ResolutionHeight, windowFlags);
+        const int initialWidth = m_Cli.Width > 0 ? static_cast<int>(m_Cli.Width) : runtimeSettings.ResolutionWidth;
+        const int initialHeight = m_Cli.Height > 0 ? static_cast<int>(m_Cli.Height) : runtimeSettings.ResolutionHeight;
+        m_Window = SDL_CreateWindow(title, initialWidth, initialHeight, windowFlags);
 
         if (!m_Window)
         {
@@ -149,6 +165,20 @@ public:
         }
         if (initialized != Engine::EResult::Success)
             return initialized;
+
+#if !BAM_SHIPPING
+        for (const auto& cmd : m_Cli.ExecCommands)
+        {
+            const auto execRes = Engine::ConsoleRegistry::Get().ExecuteLine(cmd, false);
+            for (const auto& line : execRes.OutputLines)
+            {
+                if (execRes.Succeeded())
+                    BAM_LOG(Info, "Client", "Console", "{}", line);
+                else
+                    BAM_LOG(Warn, "Client", "Console", "{}", line);
+            }
+        }
+#endif
 
         if (Engine::RuntimeSettingsManager::IsCreated())
         {
@@ -203,6 +233,8 @@ public:
         }
 
         splash.Hide();
+        m_ExecutedFrames = 1;
+        DrainLogs();
         time.ResetFrameClock();
         const auto millis = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - startupBegan);
         BAM_LOG(Info, "Client", "Startup", "First game frame completed after {} ms.", millis.count());
@@ -211,6 +243,54 @@ public:
 
     Engine::EResult Run()
     {
+        if (m_Cli.IsAutomationMode())
+        {
+            const Engine::uint32 targetFrames = m_Cli.EffectiveFrameCount();
+            bool shouldQuit = false;
+            while (!shouldQuit && m_ExecutedFrames < targetFrames)
+            {
+                const Engine::EResult result = RunFrame(shouldQuit);
+                DrainLogs();
+                if (result != Engine::EResult::Success)
+                    return result;
+                ++m_ExecutedFrames;
+            }
+
+            if (auto* rhi = Engine::Renderer::IsCreated() ? Engine::Renderer::Get().GetRHI() : nullptr)
+            {
+                auto* dx12 = static_cast<Engine::DirectX12RHI*>(rhi);
+                const auto waited = dx12->WaitForGPU();
+                if (waited != Engine::EResult::Success)
+                {
+                    BAM_LOG(Error, "Client", "Automation", "WaitForGPU failed before capture: {}", Engine::ResultToString(waited));
+                    return waited;
+                }
+            }
+
+            if (!m_Cli.ScreenshotPath.empty())
+            {
+                const auto& targetName = m_ClientRuntime.GetRenderPipeline().GetLastColorTargetName();
+                auto* rt = (!targetName.empty() && Engine::RenderTargetManager::IsCreated())
+                    ? Engine::RenderTargetManager::Get().GetRenderTarget(targetName)
+                    : nullptr;
+                auto* texture = rt ? rt->GetTexture() : nullptr;
+                auto* rhi = Engine::Renderer::IsCreated() ? Engine::Renderer::Get().GetRHI() : nullptr;
+                const std::filesystem::path outPath(Engine::Unicode::Utf8ToWide(m_Cli.ScreenshotPath));
+                m_CaptureResult = Engine::SaveTextureToPng(rhi, texture, outPath, true, true);
+                if (!m_CaptureResult.Succeeded())
+                {
+                    BAM_LOG(Error, "Client", "Automation", "Screenshot capture failed ({}): {}",
+                        m_Cli.ScreenshotPath, m_CaptureResult.Error);
+                    return Engine::EResult::Fail;
+                }
+                BAM_LOG(Info, "Client", "Automation", "Saved screenshot ({}x{}) to {}",
+                    m_CaptureResult.Width, m_CaptureResult.Height, m_Cli.ScreenshotPath);
+            }
+
+            if (m_Cli.ExitAfterFrames || !m_Cli.ScreenshotPath.empty())
+                return Engine::EResult::Success;
+        }
+
         bool shouldQuit = false;
         while (!shouldQuit)
         {
@@ -220,6 +300,102 @@ public:
         }
 
         return Engine::EResult::Success;
+    }
+
+    void WriteAutomationLogJsonIfRequested(bool overallOk, Engine::EResult finalResult)
+    {
+        if (m_Cli.LogJsonPath.empty())
+            return;
+        if (m_LoggerInitialized)
+            DrainLogs();
+
+        using JsonValue = archive::detail::ArchiveValue;
+        using JsonObject = JsonValue::object_t;
+        using JsonArray = JsonValue::array_t;
+
+        auto makeStr = [](std::string s) { JsonValue v; v.data = std::move(s); return v; };
+        auto makeBool = [](bool b) { JsonValue v; v.data = b; return v; };
+        auto makeUint = [](std::uint64_t u) { JsonValue v; v.data = u; return v; };
+        auto makeObj = [](JsonObject o) { JsonValue v; v.data = std::move(o); return v; };
+        auto makeArr = [](JsonArray a) { JsonValue v; v.data = std::move(a); return v; };
+
+        auto levelName = [](Engine::ELogLevel level) -> const char*
+        {
+            switch (level)
+            {
+            case Engine::ELogLevel::Trace: return "trace";
+            case Engine::ELogLevel::Info: return "info";
+            case Engine::ELogLevel::Warn: return "warn";
+            case Engine::ELogLevel::Error: return "error";
+            case Engine::ELogLevel::Fatal: return "fatal";
+            default: return "info";
+            }
+        };
+
+        std::uint64_t infoCount = 0, warnCount = 0, errorCount = 0, fatalCount = 0;
+        JsonArray entries;
+        for (const auto& entry : m_CapturedLogs)
+        {
+            switch (entry.Level)
+            {
+            case Engine::ELogLevel::Info: ++infoCount; break;
+            case Engine::ELogLevel::Warn: ++warnCount; break;
+            case Engine::ELogLevel::Error: ++errorCount; break;
+            case Engine::ELogLevel::Fatal: ++fatalCount; break;
+            default: break;
+            }
+            if (entry.Level >= Engine::ELogLevel::Warn)
+            {
+                JsonObject item;
+                item["level"] = makeStr(levelName(entry.Level));
+                item["source"] = makeStr(entry.Source);
+                item["category"] = makeStr(entry.Category);
+                item["message"] = makeStr(entry.Message);
+                entries.push_back(makeObj(std::move(item)));
+            }
+        }
+
+        JsonObject screenshotObj;
+        screenshotObj["requested"] = makeBool(!m_Cli.ScreenshotPath.empty());
+        screenshotObj["succeeded"] = makeBool(m_CaptureResult.Succeeded());
+        screenshotObj["path"] = makeStr(m_Cli.ScreenshotPath);
+        screenshotObj["width"] = makeUint(m_CaptureResult.Width);
+        screenshotObj["height"] = makeUint(m_CaptureResult.Height);
+        if (!m_CaptureResult.Error.empty())
+            screenshotObj["error"] = makeStr(m_CaptureResult.Error);
+
+        JsonObject logSummary;
+        logSummary["info"] = makeUint(infoCount);
+        logSummary["warn"] = makeUint(warnCount);
+        logSummary["error"] = makeUint(errorCount);
+        logSummary["fatal"] = makeUint(fatalCount);
+        logSummary["dropped"] = makeUint(m_DroppedLogCount);
+
+        JsonObject root;
+        root["ok"] = makeBool(overallOk);
+        root["result"] = makeStr(Engine::ResultToString(finalResult));
+        root["projectRoot"] = makeStr(Engine::Unicode::WideToUtf8(m_ProjectRoot.wstring()));
+        root["scene"] = makeStr(m_Cli.ScenePath.empty() ? m_ClientRuntime.GetProjectSettings().StartupScenePath : m_Cli.ScenePath);
+        root["framesExecuted"] = makeUint(m_ExecutedFrames);
+        root["screenshot"] = makeObj(std::move(screenshotObj));
+        root["logSummary"] = makeObj(std::move(logSummary));
+        root["warningsAndErrors"] = makeArr(std::move(entries));
+
+        const std::filesystem::path logOutPath(Engine::Unicode::Utf8ToWide(m_Cli.LogJsonPath));
+        if (!logOutPath.parent_path().empty())
+        {
+            std::error_code ec;
+            std::filesystem::create_directories(logOutPath.parent_path(), ec);
+        }
+
+        std::string encoded;
+        constexpr auto opts = glz::opts{ .prettify = true, .indentation_width = 2 };
+        if (!glz::write<opts>(makeObj(std::move(root)), encoded))
+        {
+            std::ofstream out(logOutPath, std::ios::binary);
+            if (out)
+                out << encoded << '\n';
+        }
     }
 
     Engine::EResult RunFrame(bool& shouldQuit)
@@ -406,9 +582,22 @@ private:
         }
         return exeDir;
     }
+    void DrainLogs()
+    {
+        auto batch = Engine::Logger::DrainPendingEntries();
+        m_DroppedLogCount += batch.DroppedCount;
+        for (auto& entry : batch.Entries)
+            m_CapturedLogs.push_back(std::move(entry));
+    }
+
 private:
     SDL_Window* m_Window = nullptr;
     ClientGameRuntime m_ClientRuntime;
+    ClientCliOptions m_Cli;
+    Engine::TexturePngCaptureResult m_CaptureResult;
+    std::vector<Engine::LogEntry> m_CapturedLogs;
+    std::uint64_t m_DroppedLogCount = 0;
+    Engine::uint32 m_ExecutedFrames = 0;
     bool m_SDLInitialized = false;
     bool m_LoggerInitialized = false;
     std::filesystem::path m_ProjectRoot;
@@ -418,29 +607,34 @@ END
 
 int main(int argc, char* argv[])
 {
+    Client::ClientCliOptions cliOptions;
 #if !BAM_SHIPPING
-    // ── 강화학습 헤드리스 모드 (--rl 또는 --headless-rl) ──
-    for (int i = 1; i < argc; ++i)
+    std::string cliError;
+    if (!Client::ParseClientCliOptions(argc, argv, cliOptions, cliError))
     {
-        if (std::string_view(argv[i]) == "--rl" || std::string_view(argv[i]) == "--headless-rl")
-        {
-            auto env = std::make_shared<Engine::CartPoleEnvironment>();
-            Engine::RLServer server(env);
-            if (server.Start(9999))
-            {
-                fmt::print("=====================================================\n");
-                fmt::print("  BamEngine RLServer running on 127.0.0.1:9999\n");
-                fmt::print("  Waiting for Python gymnasium client... (Ctrl+C to stop)\n");
-                fmt::print("=====================================================\n");
+        fmt::print(stderr, "Client CLI error: {}\n", cliError);
+        return 1;
+    }
 
-                while (server.IsRunning())
-                {
-                    if (server.AcceptClient())
-                        server.ServeClient();
-                }
+    // ── 강화학습 헤드리스 모드 (--rl 또는 --headless-rl) ──
+    if (cliOptions.HeadlessRL)
+    {
+        auto env = std::make_shared<Engine::CartPoleEnvironment>();
+        Engine::RLServer server(env);
+        if (server.Start(9999))
+        {
+            fmt::print("=====================================================\n");
+            fmt::print("  BamEngine RLServer running on 127.0.0.1:9999\n");
+            fmt::print("  Waiting for Python gymnasium client... (Ctrl+C to stop)\n");
+            fmt::print("=====================================================\n");
+
+            while (server.IsRunning())
+            {
+                if (server.AcceptClient())
+                    server.ServeClient();
             }
-            return 0;
         }
+        return 0;
     }
 #else
     (void)argc;
@@ -450,10 +644,12 @@ int main(int argc, char* argv[])
     SDL_SetMainReady();
 
     Client::Application application;
-    Engine::EResult result = application.Initialize();
+    Engine::EResult result = application.Initialize(cliOptions);
 
     if (result == Engine::EResult::Success)
         result = application.Run();
+
+    application.WriteAutomationLogJsonIfRequested(result == Engine::EResult::Success, result);
 
     if (result != Engine::EResult::Success)
     {

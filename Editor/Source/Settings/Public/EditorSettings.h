@@ -75,6 +75,8 @@ namespace Editor
         PROPERTY(META("Optional", true))
             std::int32_t AutoSaveIntervalMinutes = 5;
         PROPERTY(META("Optional", true))
+            bool EnableAIBridge = false;
+        PROPERTY(META("Optional", true))
             float CameraSpeed = 100.0f;
         PROPERTY(META("Optional", true))
             float CameraFOV = 60.0f;

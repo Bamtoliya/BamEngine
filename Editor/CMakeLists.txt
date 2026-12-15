@@ -8,6 +8,7 @@ list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/CMake")
 # 외부 라이브러리 및 Python 로드
 include(Dependencies)
 include(NodeEditor)
+include(LibVTerm)
 
 # ==============================================================================
 # 2. Source Files & Directories Setup
@@ -50,7 +51,7 @@ target_compile_definitions(Editor PRIVATE NOMINMAX)
 if(WIN32)
     target_compile_definitions(Editor PRIVATE "BAM_EDITOR_CMAKE_COMMAND=L\"${CMAKE_COMMAND}\"")
     target_compile_definitions(Editor PRIVATE "BAM_EDITOR_CMAKE_VERSION=\"${CMAKE_VERSION}\"")
-    target_link_libraries(Editor PRIVATE bcrypt)
+    target_link_libraries(Editor PRIVATE bcrypt ws2_32)
     if(CMAKE_GENERATOR MATCHES "^Visual Studio")
         target_compile_definitions(Editor PRIVATE BAM_EDITOR_MSBUILD)
     endif()
@@ -74,11 +75,19 @@ set_source_files_properties(
     "${EDITOR_SOURCE_DIR}/ImGui/Private/ImGuiManagerResourceEditors.cpp"
     "${EDITOR_SOURCE_DIR}/ImGui/Private/ResourceEditorTarget.cpp"
     "${EDITOR_SOURCE_DIR}/ImGui/Private/MissingResourceRecovery.cpp"
+    "${EDITOR_SOURCE_DIR}/Automation/Private/EditorBridgeService.cpp"
+    "${EDITOR_SOURCE_DIR}/ImGui/TerminalPanel/Private/TerminalPanel.cpp"
+    "${EDITOR_SOURCE_DIR}/ImGui/ConsoleOverlay/Private/ConsoleOverlay.cpp"
     PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON
 )
 
 set_source_files_properties(
     "${EDITOR_SOURCE_DIR}/AssetManager/Private/StbImageImpl.cpp"
+    "${EDITOR_SOURCE_DIR}/Automation/Private/EditorBridgeProtocol.cpp"
+    "${EDITOR_SOURCE_DIR}/Automation/Private/EditorBridgeServer.cpp"
+    "${EDITOR_SOURCE_DIR}/Terminal/Private/TerminalBuffer.cpp"
+    "${EDITOR_SOURCE_DIR}/Terminal/Private/TerminalSession.cpp"
+    "${EDITOR_SOURCE_DIR}/Terminal/Private/Platform/Win32/ConPtyBackend.cpp"
     PROPERTIES
         SKIP_UNITY_BUILD_INCLUSION ON
         SKIP_PRECOMPILE_HEADERS ON
@@ -122,6 +131,7 @@ target_link_libraries(Editor
         TextureConverter
         imgui::imgui
         imgui-node-editor
+        libvterm
         imguizmo::imguizmo
         assimp::assimp
         efsw::efsw

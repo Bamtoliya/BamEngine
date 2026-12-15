@@ -195,8 +195,8 @@ Engine::EResult Client::ClientGameRuntime::Initialize(const Engine::RendererDesc
         loadModules();
     if (onStageChanged)
         onStageChanged(ClientStartupStage::Scene);
-    if (IsFailure(LoadStartupScene()))
-        return Engine::EResult::Fail;
+    if (const auto sceneResult = LoadStartupScene(); sceneResult != Engine::EResult::Success)
+        return sceneResult;
     if (!ValidateStartupGraphs())
     {
         BAM_LOG(Error, "Client", "Startup", "ValidateStartupGraphs failed.");
@@ -412,7 +412,11 @@ Engine::EResult Client::ClientGameRuntime::InitializeSystems()
 
 Engine::EResult Client::ClientGameRuntime::LoadStartupScene()
 {
-    if (m_ProjectSettings.StartupScenePath.empty())
+    const std::string& configuredScene = m_StartupSceneOverride.empty()
+        ? m_ProjectSettings.StartupScenePath
+        : m_StartupSceneOverride;
+
+    if (configuredScene.empty())
     {
         BAM_LOG(Error, "Client", "Startup", "StartupScenePath is empty.");
         return Engine::EResult::InvalidArgument;
@@ -421,14 +425,17 @@ Engine::EResult Client::ClientGameRuntime::LoadStartupScene()
     archive::JsonArchive ar;
     Engine::EResult result = Engine::EResult::Fail;
 
-    std::string sceneUri = m_ProjectSettings.StartupScenePath;
-    if (!Engine::PlatformPath::IsVirtualUri(sceneUri))
+    const std::filesystem::path rawScenePath(Engine::Unicode::Utf8ToWide(configuredScene));
+    const bool isAbsoluteDiskPath = !Engine::PlatformPath::IsVirtualUri(configuredScene) && rawScenePath.is_absolute();
+
+    std::string sceneUri = configuredScene;
+    if (!Engine::PlatformPath::IsVirtualUri(sceneUri) && !isAbsoluteDiskPath)
     {
         sceneUri = "Project://" + sceneUri;
     }
 
     std::vector<uint8_t> sceneBytes;
-    if (Engine::PakMountManager::Get().HasEntry(sceneUri) &&
+    if (!isAbsoluteDiskPath && Engine::PakMountManager::Get().HasEntry(sceneUri) &&
         Engine::PakMountManager::Get().TryReadBytes(sceneUri, sceneBytes) == Engine::EResult::Success)
     {
         std::string_view jsonView(reinterpret_cast<const char*>(sceneBytes.data()), sceneBytes.size());
@@ -456,9 +463,11 @@ Engine::EResult Client::ClientGameRuntime::LoadStartupScene()
     }
     else
     {
-        const std::filesystem::path scenePath = Engine::PlatformPath::IsVirtualUri(m_ProjectSettings.StartupScenePath)
-            ? Engine::PlatformPath::ResolveUri(m_ProjectSettings.StartupScenePath)
-            : Engine::PlatformPath::GetProjectAssetRoot() / std::filesystem::u8path(m_ProjectSettings.StartupScenePath);
+        const std::filesystem::path scenePath = Engine::PlatformPath::IsVirtualUri(configuredScene)
+            ? Engine::PlatformPath::ResolveUri(configuredScene)
+            : (isAbsoluteDiskPath
+                ? Engine::PlatformPath::Normalize(rawScenePath)
+                : Engine::PlatformPath::GetProjectAssetRoot() / rawScenePath);
         if (!std::filesystem::exists(scenePath))
         {
             BAM_LOG(Error, "Client", "Startup", "Configured startup scene file does not exist: {}",
@@ -475,9 +484,9 @@ Engine::EResult Client::ClientGameRuntime::LoadStartupScene()
         return result;
     }
 #if defined(_WIN32)
-    Engine::CrashHandler::SetActiveScenePath(m_ProjectSettings.StartupScenePath);
+    Engine::CrashHandler::SetActiveScenePath(configuredScene);
 #endif
-    BAM_LOG(Info, "Client", "Startup", "Loaded startup scene: {}", m_ProjectSettings.StartupScenePath);
+    BAM_LOG(Info, "Client", "Startup", "Loaded startup scene: {}", configuredScene);
     return Engine::EResult::Success;
 }
 

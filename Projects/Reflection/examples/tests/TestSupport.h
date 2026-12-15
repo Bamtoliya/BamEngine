@@ -29,4 +29,7 @@ namespace reflection_tests
 
     // Property
     bool ValidatePropertyDiagnostics();
+
+    // Schema
+    bool ValidateGeneratedSchema();
 }

@@ -1,4 +1,5 @@
 ﻿#include "ModuleManager.h"
+#include "ConsoleRegistry.h"
 #include "Logger.h"
 #include "Functions.h"
 #include "Unicode.h"
@@ -113,6 +114,7 @@ EResult ModuleManager::UnloadModule(const std::wstring& moduleName)
     if (info.Instance)
     {
         info.Instance->OnUnload();
+        ConsoleRegistry::Get().UnregisterByOwner(info.Instance);
         if (info.DestroyFunc)
             info.DestroyFunc(info.Instance);
         info.Instance = nullptr;

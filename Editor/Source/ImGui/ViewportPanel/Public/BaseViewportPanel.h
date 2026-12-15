@@ -5,6 +5,8 @@
 #include "ImGuiInterface.h"
 #include "ChannelFilter.h"
 #include "PostProcess.h"
+#include "TextureReadbackPng.h"
+#include <filesystem>
 
 enum class EViewportResolutionMode : uint8
 {
@@ -133,6 +135,7 @@ public:
 	void RequestScreenshot() { m_ScreenshotRequested = true; }
 	// 프레임 기록 밖(ImGuiManager::Update)에서 호출한다. 직전 프레임에 표시한 이미지를 PNG로 저장한다.
 	void ProcessScreenshotRequest();
+	[[nodiscard]] Engine::TexturePngCaptureResult CaptureToPath(const std::filesystem::path& outputPath, bool allowFloatConversion = true) const;
 private:
 	inline static BaseViewportPanel* s_ActiveViewport = nullptr;
 	bool m_ScreenshotRequested = false;

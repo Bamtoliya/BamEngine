@@ -83,6 +83,7 @@ if(NOT EMSCRIPTEN)
     add_subdirectory(Tools/Converters/ModelConverter)
     add_subdirectory(Tools/Converters/TextureConverter)
     add_subdirectory(Tools/AssetWorker)
+    add_subdirectory(Tools/BamTool)
 
     if(BAMENGINE_WITH_EDITOR)
         add_subdirectory(Editor)

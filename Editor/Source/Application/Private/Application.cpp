@@ -313,6 +313,8 @@ void Application::Free()
 
 void Application::ShutdownEditorServices()
 {
+    m_BridgeService.Stop();
+
     if (m_InitializationCompleted)
     {
         m_InitializationCompleted = false;
@@ -782,6 +784,13 @@ void Application::Run(int argc, char* argv[])
     if (m_ExitBeforeLaunch)
         return;
 
+    m_ForceEnableAIBridge = false;
+    for (int i = 1; i < argc; ++i)
+    {
+        if (argv[i] && std::string_view(argv[i]) == "--enable-bridge")
+            m_ForceEnableAIBridge = true;
+    }
+
     bool bIsRunning = true;
     m_QuitApproved = false;
     SDL_Event event;
@@ -880,6 +889,11 @@ void Application::Run(int argc, char* argv[])
         NotificationManager::Get().Update(dt);
         if (RecoveryManager::IsCreated())
             RecoveryManager::Get().Update(dt);
+        {
+            const bool desiredBridgeEnabled = m_ForceEnableAIBridge || settings.GetPreferences().EnableAIBridge;
+            m_BridgeService.SyncEnabledState(desiredBridgeEnabled, settings.GetProjectRoot());
+            m_BridgeService.UpdateMainThread();
+        }
 
         auto& input = InputManager::Get();
         auto& imgui = ImGuiManager::Get();
@@ -1013,6 +1027,8 @@ void Application::Run(int argc, char* argv[])
         if (m_QuitApproved)
             bIsRunning = false;
     }
+
+    m_BridgeService.Stop();
 }
 void Application::UpdateTitle(f32 dt)
 {

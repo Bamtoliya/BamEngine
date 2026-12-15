@@ -36,6 +36,9 @@ namespace Client
         void Free();
 
         const Engine::ProjectSettings& GetProjectSettings() const { return m_ProjectSettings; }
+        const ClientRenderPipeline& GetRenderPipeline() const { return m_RenderPipeline; }
+        void SetStartupSceneOverride(std::string scenePathOrUri) { m_StartupSceneOverride = std::move(scenePathOrUri); }
+        const std::string& GetStartupSceneOverride() const { return m_StartupSceneOverride; }
         std::filesystem::path GetRuntimeSettingsPath() const;
         Engine::ConfigSaveResult SaveRuntimeSettings() const;
 
@@ -51,6 +54,7 @@ namespace Client
 
         Engine::Runtime* m_Runtime = nullptr;
         std::filesystem::path m_ProjectRoot;
+        std::string m_StartupSceneOverride;
         Engine::ProjectSettings m_ProjectSettings;
         Engine::ProjectContentMounts m_ProjectMounts;
         Engine::ManifestAssetIdResolver m_AssetIdResolver;

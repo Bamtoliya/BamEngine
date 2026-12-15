@@ -22,6 +22,12 @@ EResult AudioClip::Initialize(void* arg)
 {
 	if (Resource::Initialize(arg) != EResult::Success) return EResult::Fail;
 
+	if (!AudioManager::IsCreated())
+	{
+		BAM_LOG(Error, "Engine", "AudioClip", "AudioManager is not initialized");
+		return EResult::Fail;
+	}
+
 	FMOD::System* fmodSystem = AudioManager::Get().GetFMODSystem();
 	if (!fmodSystem)
 	{

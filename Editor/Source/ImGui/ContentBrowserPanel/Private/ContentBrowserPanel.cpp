@@ -15,6 +15,8 @@
 #include "ContentBrowserTreeItem.h"
 #include "ContentBrowserDragPayload.h"
 #include "ContentBrowserRename.h"
+#include "ImGuiManager.h"
+#include "TerminalPanel.h"
 #include "PIEManager.h"
 #include "Editor_Macros.h"
 #include "EditorSettings.h"
@@ -968,6 +970,14 @@ void ContentBrowserPanel::GridViewContextMenu(const filesystem::path& path)
 		if (ImGui::MenuItem((ICON_FA_FOLDER_OPEN " " + LOCAL_LABEL("EditorCommon.ShowInExplorer")).c_str()))
 		{
 			ShellExecuteW(NULL, L"open", path.wstring().c_str(), NULL, NULL, SW_SHOWNORMAL);
+		}
+		if (ImGui::MenuItem((ICON_FA_TERMINAL " " + LOCAL_LABEL("Terminal.OpenHere")).c_str()))
+		{
+			if (auto* terminal = dynamic_cast<TerminalPanel*>(ImGuiManager::Get().GetImGuiPanel(L"Terminal")))
+			{
+				terminal->OpenNewTab(path);
+				terminal->Focus();
+			}
 		}
 
 		ImGui::EndPopup();

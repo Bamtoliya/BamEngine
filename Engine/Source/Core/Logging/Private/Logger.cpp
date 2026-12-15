@@ -20,8 +20,10 @@ struct LoggerState
     // Console 전달용 큐 보호
     std::mutex QueueMutex;
     std::deque<Engine::LogEntry> PendingEntries;
+    std::deque<Engine::LogEntry> RecentEntries;
 
     static constexpr std::size_t MaxPendingEntries = 4096;
+    static constexpr std::size_t MaxRecentEntries = 1024;
     std::uint64_t DroppedCount = 0;
 };
 
@@ -131,6 +133,26 @@ ENGINE_API LogBatch Logger::DrainPendingEntries()
     return batch;
 }
 
+ENGINE_API std::vector<LogEntry> Logger::SnapshotRecentEntries(std::size_t maxCount, ELogLevel minLevel)
+{
+    auto& state = GetLoggerState();
+    std::vector<LogEntry> result;
+    if (maxCount == 0)
+        return result;
+
+    std::lock_guard lock(state.QueueMutex);
+    result.reserve(std::min(maxCount, state.RecentEntries.size()));
+
+    for (auto it = state.RecentEntries.rbegin(); it != state.RecentEntries.rend() && result.size() < maxCount; ++it)
+    {
+        if (it->Level >= minLevel)
+            result.push_back(*it);
+    }
+
+    std::reverse(result.begin(), result.end());
+    return result;
+}
+
 ENGINE_API void Logger::Write(ELogLevel level, std::string_view source, std::string_view category, std::string_view message, std::source_location location)
 {
     auto& state = GetLoggerState();
@@ -153,6 +175,12 @@ ENGINE_API void Logger::Write(ELogLevel level, std::string_view source, std::str
 
     {
         std::lock_guard queueLock(state.QueueMutex);
+
+        state.RecentEntries.push_back(entry);
+        if (state.RecentEntries.size() > LoggerState::MaxRecentEntries)
+        {
+            state.RecentEntries.pop_front();
+        }
 
         state.PendingEntries.push_back(std::move(entry));
 

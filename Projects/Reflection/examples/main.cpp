@@ -32,7 +32,8 @@ int main()
         { reflection_tests::ValidateRegistrationDiagnostics, "Registration diagnostics checks failed.", 17 },
         { reflection_tests::ValidateModuleDiagnostics, "Module diagnostics checks failed.", 18 },
         { reflection_tests::ValidateAtomicRegistration, "Atomic registration checks failed.", 19 },
-        { reflection_tests::ValidatePropertyDiagnostics, "Property access diagnostics checks failed.", 20 }
+        { reflection_tests::ValidatePropertyDiagnostics, "Property access diagnostics checks failed.", 20 },
+        { reflection_tests::ValidateGeneratedSchema, "Generated schema checks failed.", 22 }
     };
 
     for (const auto& check : checks)

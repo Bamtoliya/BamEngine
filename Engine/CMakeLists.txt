@@ -142,6 +142,7 @@ endif()
 # Unity Build 여부는 타깃 생성 시 CMAKE_UNITY_BUILD를 따른다.
 set_source_files_properties(
     "${ENGINE_SOURCE_DIR}/Runtime/Private/EngineReflectionBindings.cpp"
+    "${ENGINE_SOURCE_DIR}/Runtime/Private/ConsoleBindings.cpp"
     PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON
 )
 
