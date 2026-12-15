@@ -1,4 +1,5 @@
 ﻿#include "ProjectSessionManager.h"
+#include "GameTemplateService.h"
 #include "PlatformPath.h"
 #include "ProjectStartupScene.h"
 #include "EditorSettingsService.h"
@@ -147,24 +148,23 @@ static ProjectSwitchResult ScaffoldProjectFiles(const std::filesystem::path& tar
     const std::string& projectName, Engine::EProjectTemplate projectTemplate, bool createCppModule)
 {
     ProjectSwitchResult result;
-    if (targetDirectory.empty() || projectName.empty())
-    {
-        result.ErrorMessage = "Target directory and project name must not be empty.";
-        return result;
-    }
+    GameTemplateCreateOptions options;
+    options.TargetDirectory = targetDirectory;
+    options.ProjectName = projectName;
+    options.TemplateEnum = projectTemplate;
+    options.CreateCppModule = createCppModule;
+    options.RejectExistingNonEmptyDirectory = true;
 
-    std::filesystem::path createdProjectFile;
-    std::string scaffoldError;
-    if (!Engine::ProjectDescriptor::ScaffoldNewProject(
-            targetDirectory, projectName, &createdProjectFile, &scaffoldError, projectTemplate, createCppModule))
+    const auto created = GameTemplateService::CreateProjectFromTemplate(options);
+    if (!created)
     {
-        result.ErrorMessage = scaffoldError.empty() ? "Failed to scaffold new project." : scaffoldError;
+        result.ErrorMessage = created.ErrorMessage.empty() ? "Failed to scaffold new project." : created.ErrorMessage;
         return result;
     }
 
     result.Succeeded = true;
-    result.ProjectFilePath = createdProjectFile;
-    result.ProjectRoot = Engine::PlatformPath::Normalize(createdProjectFile.parent_path());
+    result.ProjectFilePath = created.ProjectFilePath;
+    result.ProjectRoot = created.ProjectRoot;
     return result;
 }
 

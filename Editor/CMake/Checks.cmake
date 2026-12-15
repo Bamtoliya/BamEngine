@@ -353,3 +353,25 @@ endif()
 if(BUILD_TESTING)
     add_test(NAME ComponentPresetCheck COMMAND ComponentPresetCheck)
 endif()
+
+# GameTemplateCheck: FP-41 장르별 게임 템플릿 생성·검증·한글 경로·비전파·씬 재로드 검사
+add_executable(GameTemplateCheck
+    examples/GameTemplateCheck.cpp
+    Source/Project/Private/GameTemplateService.cpp
+    Source/AssetManager/Private/ComponentPresetService.cpp)
+target_include_directories(GameTemplateCheck PRIVATE
+    "${EDITOR_SOURCE_DIR}/Project/Public"
+    "${EDITOR_SOURCE_DIR}/AssetManager/Public"
+    ${EDITOR_PUBLIC_INCLUDE_DIRS}
+    "${EDITOR_SOURCE_DIR}"
+    "${CMAKE_SOURCE_DIR}/ThirdParty")
+target_link_libraries(GameTemplateCheck PRIVATE BamEngine)
+target_precompile_headers(GameTemplateCheck PRIVATE
+    "${CMAKE_SOURCE_DIR}/Engine/Source/Core/Public/Engine_Includes.h")
+set_target_properties(GameTemplateCheck PROPERTIES UNITY_BUILD OFF FOLDER "Checks")
+if(MSVC)
+    target_compile_options(GameTemplateCheck PRIVATE /utf-8)
+endif()
+if(BUILD_TESTING)
+    add_test(NAME GameTemplateCheck COMMAND GameTemplateCheck)
+endif()

@@ -2,6 +2,7 @@
 #include "EditorUI.h"
 #include "FileDialogs.h"
 #include "EditorSettingsService.h"
+#include "GameTemplateService.h"
 #include "ProjectSessionManager.h"
 #include "PrefabModeManager.h"
 #include "LocalizationManager.h"
@@ -354,17 +355,51 @@ void ProjectHubModal::DrawCreateProjectSection()
 		}
 
 		EditorUI::PropertyRow("ProjectHub.Template");
-		const std::string templateEmpty = LOCAL("ProjectHub.TemplateEmpty");
-		const std::string template3D = LOCAL("ProjectHub.Template3D");
-		const std::string template2D = LOCAL("ProjectHub.Template2D");
-		const char* templateLabels[3] = { templateEmpty.c_str(), template3D.c_str(), template2D.c_str() };
-		ImGui::SetNextItemWidth(-FLT_MIN);
-		ImGui::Combo("##ProjectTemplateCombo", &m_SelectedTemplateIndex, templateLabels, 3);
+		const auto templates = GameTemplateService::GetBuiltinTemplates();
+		if (templates.empty())
+		{
+			EditorUI::TextWrappedDisabled("-");
+		}
+		else
+		{
+			m_SelectedTemplateIndex = std::clamp(m_SelectedTemplateIndex, 0, static_cast<int>(templates.size()) - 1);
+			std::vector<std::string> labelStorage;
+			std::vector<const char*> labelPtrs;
+			labelStorage.reserve(templates.size());
+			labelPtrs.reserve(templates.size());
+			for (const auto& tpl : templates)
+			{
+				labelStorage.push_back(LOCAL(tpl.TitleKey));
+				labelPtrs.push_back(labelStorage.back().c_str());
+			}
+			ImGui::SetNextItemWidth(-FLT_MIN);
+			ImGui::Combo("##ProjectTemplateCombo", &m_SelectedTemplateIndex, labelPtrs.data(), static_cast<int>(labelPtrs.size()));
+		}
 
 		EditorUI::PropertyRow("ProjectHub.CreateCppModule");
 		ImGui::Checkbox("##CreateCppModuleCheckbox", &m_CreateCppModule);
 
 		EditorUI::EndPropertyTable();
+
+		if (!templates.empty())
+		{
+			const auto& selected = templates[static_cast<std::size_t>(m_SelectedTemplateIndex)];
+			ImGui::Spacing();
+			if (ImGui::BeginChild("ProjectHubTemplateDetails", ImVec2(0.0f, ImGui::GetTextLineHeightWithSpacing() * 5.2f), ImGuiChildFlags_Borders))
+			{
+				ImGui::TextUnformatted(LOCAL_CSTR("ProjectHub.TemplateDetails"));
+				ImGui::SameLine();
+				ImGui::TextDisabled("[%s]", LOCAL_CSTR(selected.CategoryKey.c_str()));
+				ImGui::Separator();
+				EditorUI::TextWrappedDisabled(LOCAL_CSTR(selected.DescriptionKey.c_str()));
+				ImGui::Spacing();
+				const std::string metaLine = fmt::format("{}: {}  |  {}: {}",
+					LOCAL("ProjectHub.TemplateStartupScene"), selected.StartupSceneUri,
+					LOCAL("ProjectHub.TemplateLicense"), selected.LicenseId);
+				EditorUI::TextEllipsisDisabled(metaLine.c_str());
+			}
+			ImGui::EndChild();
+		}
 	}
 }
 
@@ -507,11 +542,13 @@ void ProjectHubModal::TryCreateProject()
 	}
 
 	const std::filesystem::path targetDir = std::filesystem::path(Engine::Unicode::Utf8ToWide(targetFolderUtf8)) / Engine::Unicode::Utf8ToWide(projectName);
+	const auto templates = GameTemplateService::GetBuiltinTemplates();
 	Engine::EProjectTemplate projectTemplate = Engine::EProjectTemplate::Empty;
-	if (m_SelectedTemplateIndex == 1)
-		projectTemplate = Engine::EProjectTemplate::Default3D;
-	else if (m_SelectedTemplateIndex == 2)
-		projectTemplate = Engine::EProjectTemplate::Default2D;
+	if (!templates.empty())
+	{
+		const std::size_t idx = static_cast<std::size_t>(std::clamp(m_SelectedTemplateIndex, 0, static_cast<int>(templates.size()) - 1));
+		projectTemplate = templates[idx].TemplateEnum;
+	}
 
 	const auto result = ProjectSessionManager::CreateProjectFiles(
 		targetDir, projectName, projectTemplate, m_CreateCppModule);

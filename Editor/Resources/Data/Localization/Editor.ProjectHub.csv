@@ -40,3 +40,14 @@ ProjectHub,CleanMissing,Remove Missing,없는 항목 정리
 ProjectHub,Subtitle,Select a project or create a new one,프로젝트를 선택하거나 새로 생성하세요
 ProjectHub,Exit,Exit,종료
 ProjectHub,ContinueDefault,Continue with Default Project,기본 프로젝트로 계속
+ProjectHub,TemplateFPS,First-Person 3D Starter,1인칭 3D 시작 프로젝트
+ProjectHub,TemplateEmptyDesc,Minimal blank project with an empty scene and default engine settings.,빈 씬과 기본 엔진 설정만 포함된 최소 시작 프로젝트입니다.
+ProjectHub,Template3DDesc,"3D third-person starter with perspective camera, directional sun, sky atmosphere, ground collider, KCC player, light preset, and WASD input bindings.",원근 카메라·태양광·대기·바닥 콜라이더·KCC 플레이어·조명 프리셋·WASD 입력이 구성된 3인칭 3D 시작 프로젝트입니다.
+ProjectHub,Template2DDesc,"2D platformer starter with orthographic camera, ground and elevated platforms, 2D physics player, and A/D/Space input bindings.",직교 카메라·바닥/발판 플랫폼·2D 물리 플레이어·A/D/Space 입력이 구성된 2D 플랫포머 시작 프로젝트입니다.
+ProjectHub,TemplateFPSDesc,"First-person 3D starter with 75-degree camera, KCC player rig, directional and point lighting, arena floor, target prop, and FPS input bindings.",75도 1인칭 카메라·KCC 플레이어·태양광/포인트 라이트·아레나 바닥·타깃 프롭·FPS 입력이 구성된 1인칭 3D 시작 프로젝트입니다.
+ProjectHub,CategoryCore,Core,기본
+ProjectHub,Category3D,3D,3D
+ProjectHub,Category2D,2D,2D
+ProjectHub,TemplateDetails,Template Details,템플릿 정보
+ProjectHub,TemplateLicense,License,라이선스
+ProjectHub,TemplateStartupScene,Startup Scene,시작 씬

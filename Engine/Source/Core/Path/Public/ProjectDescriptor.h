@@ -55,7 +55,8 @@ namespace Engine
     {
         Empty = 0,
         Default3D = 1,
-        Default2D = 2
+        Default2D = 2,
+        FirstPerson3D = 3
     };
 
     struct ProjectDescriptor

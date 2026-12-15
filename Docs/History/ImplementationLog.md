@@ -2,6 +2,27 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-15] UR-12 3단계: FP-41 Game Template & SDK Samples 구현 (`feat/ur12-editor-ux`, `55cd3020` 이후)
+
+- **장르별 게임 템플릿 카탈로그 및 원자적 스테이징 생성기 (`GameTemplateService`)**:
+  - `Engine/Source/Core/Path/Public/ProjectDescriptor.h`의 `EProjectTemplate`에 `FirstPerson3D = 3`을 추가했다(`Core` 외부 의존 추가 없음, `Core` Fan-Out 0 유지).
+  - `Editor/Source/Project/Public/GameTemplateService.h`·`Private/GameTemplateService.cpp`에 4종 내장 템플릿 카탈로그(`empty`, `third_person_3d`, `platformer_2d`, `first_person_3d`)와 원자적 스테이징 생성기(`CreateProjectFromTemplate`)를 구현했다.
+  - **검증·진단 (`41-V01`)**: 빈 이름·Windows 예약어(`CON`/`NUL` 등)·경로 순회(`..`)·불법 문자 차단, 한글/공백 경로 지원, 기존 비어 있지 않은 디렉터리 거부(기존 파일 보존), 매니페스트 `StartupSceneUri`(`Project://`) 및 `MinEngineVersion` 시맨틱 버전 호환성 진단.
+  - **실제 리플렉션 직렬화 스타터 콘텐츠 (`41-V02`, `41-V03`)**:
+    - `ThirdPerson3D`(원근 카메라·태양광·대기·바닥 콜라이더·KCC 플레이어·조명 프리셋 `.bampreset.json`·WASD `InputActions.json`), `Platformer2D`(직교 카메라·바닥/발판 플랫폼·2D 물리 플레이어·A/D/Space 입력), `FirstPerson3D`(75° 카메라·KCC·태양광/포인트 라이트·아레나/타깃·FPS 입력) 시작 씬을 `Engine::Scene::WriteArchive`로 직렬화한다.
+    - `StartupProjectHub`처럼 `ReflectionRegistry` 초기화 이전 호출에서도 안전하도록 `ScopedReflectionGuard`를 적용했다.
+    - `CreateCppModule=true`일 때 실제 `.bamproject`에 등록된 모듈명을 읽어 장르별 리플렉션 샘플 컴포넌트 헤더(`ThirdPersonSettings.h`/`PlatformerSettings.h`/`FirstPersonSettings.h`)와 `IModule` 샘플을 생성한다.
+    - `Config/TemplateManifest.json` 출처·라이선스(`MIT`) 스냅샷을 기록하며(라이브 링크 없음, 사후 비전파), 스테이징 폴더 전체에서 작성자 머신 절대 경로(`C:/`, `I:\`, `/Users/`, `/home/` 등) 혼입을 검사한 뒤 원자적 `rename`으로 게시하고 소요 시간(`DurationMs`)과 생성 크기(`TotalBytesWritten`)를 반환한다(`41-V03`, `41-V04`).
+- **ProjectHub·StartupProjectHub 연동 및 로캘 CSV**:
+  - `Editor/Source/Project/Private/ProjectSessionManager.cpp`의 `ScaffoldProjectFiles`를 `GameTemplateService::CreateProjectFromTemplate`으로 일원화했다.
+  - `Editor/Source/ImGui/ProjectHub/Private/ProjectHubModal.cpp`와 `Editor/Source/Application/Private/StartupProjectHub.cpp`를 `GameTemplateService::GetBuiltinTemplates()` 동적 목록과 템플릿 설명·카테고리·시작 씬·라이선스 요약 카드로 업그레이드했다.
+  - `Editor/Resources/Data/Localization/Editor.ProjectHub.csv`에 신규 11개 한/영 키를 추가했다(JSON 미직접수정).
+- **헤드리스 회귀 검사 및 정적 감사**:
+  - `Editor/examples/GameTemplateCheck.cpp` 및 `Editor/CMake/Checks.cmake`에 `GameTemplateCheck`를 추가했다(매니페스트 버전/URI 진단, 예약어·경로순회·기존 비어 있지 않은 폴더 거부, 한글+공백 경로 3D/2D/FPS/Empty 생성 및 `Scene::CreateFromArchive` 실재로드, `ComponentPresetService` 스타터 프리셋 로드, 절대 경로 미혼입 및 사후 독립성 검증, 생성 시간·크기 출력).
+  - 정적 감사 확인: `audit_localization.py --strict` 기준 신규/수정 파일 위반 **0건**, `audit_architecture.py --headers-only` 기준 헤더 SCC **0개 유지**·`Engine -> Editor` **0건**.
+  - **검증 현황 (2026-12-15 사용자 보고)**: 워크트리(`Temp/arch-renewal`, `x64-ninja-debug`) `GenerateLocalization`·`Editor`·`GameTemplateCheck` 빌드 완료 및 전체 CTest(`CommandPaletteCheck`, `ComponentPresetCheck`, `GameTemplateCheck` 포함) 통과.
+  - **미검증**: Release 빌드 및 에디터 실환경 수동 UI 확인(`StartupProjectHub` / `ProjectHubModal` 템플릿 카드, 프로젝트 생성→열기→PIE).
+
 ### [2026-12-15] UR-12 2단계: FP-34 Component Preset System 구현 (`feat/ur12-editor-ux`, `369d9093` 이후)
 
 - **순수 컴포넌트 프리셋 캡처·Diff·적용 코어 (`ComponentPresetService`)**:
