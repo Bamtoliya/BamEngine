@@ -2,6 +2,12 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-16] MCP: `open_scene`, `set_viewport_camera`, 에디터 카메라 상태
+
+- **문제**: MCP로 씬을 다시 열 수 없었고, PIE 중 움직이는 물체를 가까이 볼 수 없어 항적 거품을 판단하지 못했다.
+- **구현**: 브리지 `scene.open`(`ImGuiManager::RequestOpenScene`, 로딩·핫 리로드·PIE 중과 저장 안 한 변경(`SCENE_DIRTY`, 저장 확인 모달 방지)은 거절, `Project://`는 Assets 기준·그 밖은 프로젝트 루트 기준, `.bamscene.json`만), `viewport.set_camera`(`target` 또는 `entityId`의 현재 월드 위치를 `position`/`offset`/기본 [0, 7, 7]에서 바라봄, PIE 중 가능), `editor.get_state`에 `cameraPosition`·`cameraForward`. `SceneViewportPanel::LookAtWorldPoint`를 추가하고 `FocusWorldPoint`가 이를 쓴다. MCP 라우터는 Live 전용 호출을 `callLiveOnly`로 모았고(`control_pie` 포함), `open_scene`은 활성 씬 경로가 바뀌고 로딩이 끝날 때까지 최대 60초 기다린다.
+- **검증**: 사용자 에디터 빌드·MCP 재연결 후 AI가 실제 호출 — `open_scene`으로 BL_WaterWake 다시 열림(로그), PIE 중 `set_viewport_camera` `entityId`로 배를 따라 캡처, 카메라 상태 반환. `router.test.ts`에 live `open_scene`·`set_viewport_camera`와 오프라인 `EDITOR_OFFLINE` 추가(`npm test` 결과 미확인). 사용자 가이드(`TerminalConsoleAndAIGuide.md`) 도구 표는 미갱신.
+
 ### [2026-12-16] 물 R3b 후속: 흔들림만 굴절(a안)
 
 - **문제**: BL_WaterWake 낮은 시점에서 화면 아래 약 10% 띠와 물 위 물체 뒤 사각형의 굴절이 달랐고, 수면에 가까울수록 띠가 커졌다(사용자 보고). 평평한 수면에서도 스넬 굴절이 물속 화면 전체를 아래쪽 바닥으로 옮겨 읽어(카메라 높이 6·3·1 m에서 화면 높이의 약 7·12·23%), 화면 밖·가려진 바닥의 되돌림이 띠·사각형이 됐다. `RefractionStrength` 0에서 둘 다 사라져 원인을 확정했다(사용자 확인). 가장자리 압축·윤곽 이분 탐색만으로는 띠가 남았다.

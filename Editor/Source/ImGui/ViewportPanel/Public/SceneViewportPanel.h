@@ -62,6 +62,8 @@ public:
 	void FocusSelectedEntity();
 	// 미니맵·파티션 패널에서 지정한 월드 좌표로 에디터 카메라를 즉시 이동(안내)한다(L2-4).
 	void FocusWorldPoint(const Engine::vec3& worldPos, float distance = 40.0f);
+	// 에디터 카메라를 position에 두고 target을 바라보게 즉시 옮긴다. 두 점이 겹치거나 카메라가 없으면 false.
+	bool LookAtWorldPoint(const Engine::vec3& position, const Engine::vec3& target);
 	std::optional<Engine::vec3> GetEditorCameraPosition() const;
 	std::optional<Engine::vec3> GetEditorCameraForward() const;
 	void RequestHDRCaptureFromCurrentLocation();

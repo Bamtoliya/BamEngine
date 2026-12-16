@@ -1842,15 +1842,20 @@ void SceneViewportPanel::FocusSelectedEntity()
 
 void SceneViewportPanel::FocusWorldPoint(const Engine::vec3& worldPos, float distance)
 {
-	if (!m_CameraController) return;
-	auto* transform = m_CameraController->GetTransformComponent();
-	if (!transform) return;
-
 	const float clampedDist = std::clamp(distance, 4.0f, 1000.0f);
 	// 대상 지점을 45도 위에서 내려다보는 안정적인 시점으로 즉시 안내한다.
-	const Engine::vec3 offset(0.0f, clampedDist * 0.7f, clampedDist * 0.7f);
-	const Engine::vec3 cameraPos = worldPos + offset;
-	const Engine::vec3 forwardDir = glm::normalize(worldPos - cameraPos);
+	(void)LookAtWorldPoint(worldPos + Engine::vec3(0.0f, clampedDist * 0.7f, clampedDist * 0.7f), worldPos);
+}
+
+bool SceneViewportPanel::LookAtWorldPoint(const Engine::vec3& cameraPos, const Engine::vec3& worldPos)
+{
+	if (!m_CameraController) return false;
+	auto* transform = m_CameraController->GetTransformComponent();
+	if (!transform) return false;
+
+	const Engine::vec3 delta = worldPos - cameraPos;
+	if (glm::dot(delta, delta) < 1.0e-6f) return false;
+	const Engine::vec3 forwardDir = glm::normalize(delta);
 	const float pitch = -glm::degrees(std::asin(std::clamp(forwardDir.y, -1.0f, 1.0f)));
 	const float yaw = glm::degrees(std::atan2(forwardDir.x, forwardDir.z));
 	const Engine::vec3 euler(std::clamp(pitch, -89.0f, 89.0f), yaw, 0.0f);
@@ -1860,6 +1865,7 @@ void SceneViewportPanel::FocusWorldPoint(const Engine::vec3& worldPos, float dis
 	m_CameraController->SetControlRotation(euler);
 	m_CameraController->RefreshMatrices();
 	Focus();
+	return true;
 }
 
 std::optional<Engine::vec3> SceneViewportPanel::GetEditorCameraPosition() const

@@ -43,8 +43,10 @@ namespace Editor
         BridgeRpcResponse HandleSceneMutationSingle(const std::string& opName, const BridgeJsonObject& params);
         BridgeRpcResponse HandleSceneBatch(const BridgeJsonObject& params);
         BridgeRpcResponse HandleSceneSave(const BridgeJsonObject& params);
+        BridgeRpcResponse HandleSceneOpen(const BridgeJsonObject& params);
 
         BridgeRpcResponse HandleViewportCapture(const BridgeJsonObject& params);
+        BridgeRpcResponse HandleViewportSetCamera(const BridgeJsonObject& params);
         BridgeRpcResponse HandlePieControl(const BridgeJsonObject& params);
 
         EditorBridgeServer m_Server;

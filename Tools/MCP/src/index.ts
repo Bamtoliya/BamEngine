@@ -195,6 +195,15 @@ async function main() {
   );
 
   server.tool(
+    "open_scene",
+    "Open a scene in the live Editor and wait until it finishes loading. Fails with SCENE_DIRTY if the active scene has unsaved changes.",
+    {
+      path: z.string().describe("Project:// URI (Assets-relative, e.g. Project://Samples/Lab.bamscene.json) or project-root-relative .bamscene.json path."),
+    },
+    async (args) => toMcpToolResult(await router.openScene(args))
+  );
+
+  server.tool(
     "validate_scene",
     "Validate the active Editor scene or an offline scene file for archive/schema/missing-resource errors.",
     {
@@ -217,6 +226,19 @@ async function main() {
       includeImage: z.boolean().optional().describe("Include base64 PNG image block in MCP response (default: true)."),
     },
     async (args) => toMcpToolResult(await router.captureViewport(args))
+  );
+
+  const vec3 = z.array(z.number()).length(3);
+  server.tool(
+    "set_viewport_camera",
+    "Move the live Editor scene-viewport camera to look at a world point or entity (works during PIE; use capture_viewport view=scene afterwards).",
+    {
+      target: vec3.optional().describe("World point to look at [x, y, z]."),
+      entityId: z.number().int().positive().optional().describe("Look at this entity's current world position (overrides target)."),
+      position: vec3.optional().describe("Absolute camera position [x, y, z]."),
+      offset: vec3.optional().describe("Camera position relative to the target (used when position is omitted; default [0, 7, 7])."),
+    },
+    async (args) => toMcpToolResult(await router.setViewportCamera(args))
   );
 
   server.tool(

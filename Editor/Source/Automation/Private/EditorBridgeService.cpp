@@ -37,9 +37,11 @@
 #include <algorithm>
 #include <cctype>
 #include <chrono>
+#include <cmath>
 #include <ctime>
 #include <fstream>
 #include <iomanip>
+#include <optional>
 #include <set>
 #include <sstream>
 #include <unordered_map>
@@ -169,6 +171,48 @@ namespace Editor
         {
             return HotReloadManager::IsCreated() &&
                 HotReloadManager::Get().GetModuleReloader().GetState() == EHotReloadState::Reloading;
+        }
+
+        std::optional<double> GetNumberValue(const BridgeJsonValue& value)
+        {
+            if (const auto* d = value.get_if<double>()) return *d;
+            if (const auto* i = value.get_if<std::int64_t>()) return static_cast<double>(*i);
+            if (const auto* u = value.get_if<std::uint64_t>()) return static_cast<double>(*u);
+            return std::nullopt;
+        }
+
+        // [x, y, z] 유한 숫자 배열만 받는다. 키가 없으면 nullopt, 형식이 틀리면 outInvalid = true.
+        std::optional<Engine::vec3> GetVec3(const BridgeJsonObject& params, std::string_view key, bool& outInvalid)
+        {
+            const BridgeJsonValue* value = BridgeJson::Find(params, key);
+            if (!value) return std::nullopt;
+            const auto* items = value->get_if<BridgeJsonArray>();
+            Engine::vec3 out(0.0f);
+            bool valid = items && items->size() == 3;
+            for (std::size_t i = 0; valid && i < 3; ++i)
+            {
+                const auto number = GetNumberValue((*items)[i]);
+                valid = number && std::isfinite(*number);
+                if (valid) out[static_cast<int>(i)] = static_cast<float>(*number);
+            }
+            if (!valid)
+            {
+                outInvalid = true;
+                return std::nullopt;
+            }
+            return out;
+        }
+
+        BridgeJsonValue Vec3ToJson(const Engine::vec3& value)
+        {
+            BridgeJsonArray items;
+            for (int i = 0; i < 3; ++i)
+            {
+                BridgeJsonValue number;
+                number.data = static_cast<double>(value[i]);
+                items.push_back(std::move(number));
+            }
+            return BridgeJson::Array(std::move(items));
         }
 
         std::vector<std::pair<std::uint64_t, entt::entity>> CollectSortedEntities(const Engine::Scene& scene)
@@ -885,8 +929,10 @@ namespace Editor
         if (method == "scene.instantiate_prefab") return HandleSceneMutationSingle("instantiate_prefab", params);
         if (method == "scene.batch") return HandleSceneBatch(params);
         if (method == "scene.save") return HandleSceneSave(params);
+        if (method == "scene.open") return HandleSceneOpen(params);
 
         if (method == "viewport.capture") return HandleViewportCapture(params);
+        if (method == "viewport.set_camera") return HandleViewportSetCamera(params);
         if (method == "pie.control") return HandlePieControl(params);
 
         return BridgeRpcResponse::Fail("METHOD_NOT_FOUND", "Unknown RPC method: " + method, -32601);
@@ -951,6 +997,12 @@ namespace Editor
         if (ImGuiManager::IsCreated())
         {
             result["unresolvedMissingResources"] = BridgeJson::Uint(ImGuiManager::Get().GetUnresolvedMissingResourceCount());
+        }
+
+        if (const auto* viewport = SceneViewportPanel::GetActiveSceneViewport())
+        {
+            if (const auto position = viewport->GetEditorCameraPosition()) result["cameraPosition"] = Vec3ToJson(*position);
+            if (const auto forward = viewport->GetEditorCameraForward()) result["cameraForward"] = Vec3ToJson(*forward);
         }
 
         return BridgeRpcResponse::Ok(BridgeJson::Object(std::move(result)));
@@ -1584,6 +1636,93 @@ namespace Editor
         result["ok"] = BridgeJson::Bool(true);
         result["path"] = BridgeJson::String(Engine::Unicode::WideToUtf8(targetPath.wstring()));
         result["dirty"] = BridgeJson::Bool(doc->HasUnsavedChanges());
+        return BridgeRpcResponse::Ok(BridgeJson::Object(std::move(result)));
+    }
+
+    BridgeRpcResponse EditorBridgeService::HandleSceneOpen(const BridgeJsonObject& params)
+    {
+        if (!ImGuiManager::IsCreated())
+            return BridgeRpcResponse::Fail("EDITOR_UI_UNAVAILABLE", "ImGuiManager is not initialized.");
+        if (IsSceneLoadingNow())
+            return BridgeRpcResponse::Fail("BUSY_SCENE_LOADING", "A scene is currently loading.");
+        if (IsHotReloadingNow())
+            return BridgeRpcResponse::Fail("BUSY_HOT_RELOAD", "GameModule hot reload is in progress.");
+        if (PIEManager::IsCreated() && !PIEManager::Get().IsEditing())
+            return BridgeRpcResponse::Fail("PIE_ACTIVE", "Cannot open a scene while Play In Editor is active.");
+        // 변경이 남아 있으면 에디터가 저장 확인 모달을 띄워 요청이 사람 입력을 기다리게 되므로 먼저 거절한다.
+        if (const auto* doc = Application::Get().GetSceneDocument(); doc && doc->HasUnsavedChanges())
+            return BridgeRpcResponse::Fail("SCENE_DIRTY", "Active scene has unsaved changes; save_scene first or discard them in the Editor.");
+
+        const auto requestedPath = BridgeJson::GetString(params, "path");
+        if (!requestedPath || requestedPath->empty())
+            return BridgeRpcResponse::Fail("MISSING_FIELD", "scene.open requires string field 'path'.");
+
+        // Project:// URI는 assets.list와 같이 프로젝트 Assets 폴더 기준, 그 밖의 상대 경로는 프로젝트 루트 기준이다.
+        constexpr std::string_view projectScheme = "Project://";
+        const bool isProjectUri = requestedPath->starts_with(projectScheme);
+        const std::filesystem::path root = isProjectUri
+            ? Engine::PlatformPath::Normalize(Engine::PlatformPath::GetProjectAssetRoot()) : m_ActiveProjectRoot;
+        const std::string_view relative = isProjectUri ? std::string_view(*requestedPath).substr(projectScheme.size()) : std::string_view(*requestedPath);
+
+        std::filesystem::path scenePath;
+        if (!ResolveProjectSafePath(root, relative, scenePath))
+            return BridgeRpcResponse::Fail("PATH_OUTSIDE_PROJECT", "Scene path must stay inside the active project.");
+        if (!ToLowerAscii(Engine::Unicode::WideToUtf8(scenePath.filename().wstring())).ends_with(".bamscene.json"))
+            return BridgeRpcResponse::Fail("INVALID_VALUE", "Scene path must end with .bamscene.json.");
+        std::error_code ec;
+        if (!std::filesystem::is_regular_file(scenePath, ec))
+            return BridgeRpcResponse::Fail("FILE_NOT_FOUND", "Scene file does not exist: " + Engine::Unicode::WideToUtf8(scenePath.wstring()));
+
+        if (!ImGuiManager::Get().RequestOpenScene(scenePath))
+            return BridgeRpcResponse::Fail("SCENE_OPEN_FAILED", "The Editor rejected the scene open request.");
+
+        // 로딩은 비동기다. 호출자는 editor.get_state의 sceneLoading이 false가 될 때까지 기다린다.
+        BridgeJsonObject result;
+        result["ok"] = BridgeJson::Bool(true);
+        result["path"] = BridgeJson::String(Engine::Unicode::WideToUtf8(scenePath.wstring()));
+        result["sceneLoading"] = BridgeJson::Bool(IsSceneLoadingNow());
+        return BridgeRpcResponse::Ok(BridgeJson::Object(std::move(result)));
+    }
+
+    BridgeRpcResponse EditorBridgeService::HandleViewportSetCamera(const BridgeJsonObject& params)
+    {
+        if (IsSceneLoadingNow())
+            return BridgeRpcResponse::Fail("BUSY_SCENE_LOADING", "A scene is currently loading.");
+        auto* viewport = SceneViewportPanel::GetActiveSceneViewport();
+        if (!viewport)
+            return BridgeRpcResponse::Fail("VIEWPORT_NOT_FOUND", "No active Scene Viewport.");
+
+        bool invalid = false;
+        std::optional<Engine::vec3> target = GetVec3(params, "target", invalid);
+        const std::optional<Engine::vec3> position = GetVec3(params, "position", invalid);
+        const std::optional<Engine::vec3> offset = GetVec3(params, "offset", invalid);
+        if (invalid)
+            return BridgeRpcResponse::Fail("INVALID_VALUE", "'target', 'position' and 'offset' must be [x, y, z] finite number arrays.");
+
+        // entityId가 있으면 현재 씬(PIE 중이면 PIE 씬)의 월드 위치를 바라본다. 움직이는 물체를 따라가며 찍을 때 쓴다.
+        if (const auto entityId = BridgeJson::GetUint64(params, "entityId"))
+        {
+            auto* scene = SceneManager::IsCreated() ? SceneManager::Get().GetCurrentScene() : nullptr;
+            Engine::Entity* entity = scene ? scene->FindEntityById(*entityId) : nullptr;
+            if (!entity)
+                return BridgeRpcResponse::Fail("ENTITY_NOT_FOUND", "Entity " + std::to_string(*entityId) + " was not found.");
+            const auto* world = scene->GetRegistry().try_get<Engine::WorldTransformComponent>(entity->GetEntityHandle());
+            if (!world)
+                return BridgeRpcResponse::Fail("INVALID_VALUE", "Entity has no WorldTransformComponent.");
+            target = Engine::vec3(world->worldMatrix[3]);
+        }
+        if (!target)
+            return BridgeRpcResponse::Fail("MISSING_FIELD", "viewport.set_camera requires 'target' [x, y, z] or 'entityId'.");
+
+        // position(절대) > offset(target 기준) > 기본값(target 뒤 위 45도, 10 m) 순서로 카메라 위치를 정한다.
+        const Engine::vec3 cameraPosition = position ? *position : *target + (offset ? *offset : Engine::vec3(0.0f, 7.0f, 7.0f));
+        if (!viewport->LookAtWorldPoint(cameraPosition, *target))
+            return BridgeRpcResponse::Fail("INVALID_VALUE", "Camera position must differ from target and the editor camera must exist.");
+
+        BridgeJsonObject result;
+        result["ok"] = BridgeJson::Bool(true);
+        result["position"] = Vec3ToJson(cameraPosition);
+        result["target"] = Vec3ToJson(*target);
         return BridgeRpcResponse::Ok(BridgeJson::Object(std::move(result)));
     }
 

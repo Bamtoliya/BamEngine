@@ -95,9 +95,13 @@ test("routes to live Editor bridge when discovery file and ping succeed", async 
       if (rpc.method === "bridge.ping") {
         result = { ok: true, protocolVersion: 1, port: 0 };
       } else if (rpc.method === "editor.get_state") {
-        result = { sceneName: "LiveScene", dirty: false, playState: "Edit", canUndo: false };
+        result = { sceneName: "LiveScene", scenePath: "C:\\P\\Assets\\Live.bamscene.json", sceneLoading: false, dirty: false, playState: "Edit", canUndo: false };
       } else if (rpc.method === "scene.create_entity") {
         result = { ok: true, entityId: 99, canUndo: true };
+      } else if (rpc.method === "scene.open") {
+        result = { ok: true, path: "c:\\p\\assets\\live.bamscene.json", sceneLoading: true };
+      } else if (rpc.method === "viewport.set_camera") {
+        result = { ok: true, ...rpc.params };
       } else if (rpc.method === "viewport.capture") {
         result = { ok: true, view: rpc.params?.view ?? "scene", path: shotPath, width: 1, height: 1, bytes: TINY_PNG.length };
       }
@@ -136,6 +140,14 @@ test("routes to live Editor bridge when discovery file and ping succeed", async 
     assert.equal(created.data.mode, "editor-live");
     assert.equal(created.data.entityId, 99);
     assert.equal(created.data.canUndo, true);
+
+    const opened = await router.openScene({ path: "Project://Live.bamscene.json" });
+    assert.equal(opened.isError, undefined);
+    assert.equal(opened.data.sceneName, "LiveScene");
+
+    const camera = await router.setViewportCamera({ entityId: 7, offset: [0, 2, -8] });
+    assert.equal(camera.isError, undefined);
+    assert.deepEqual(camera.data.offset, [0, 2, -8]);
 
     const capture = await router.captureViewport({ view: "scene" });
     assert.equal(capture.data.mode, "editor-live");
@@ -216,6 +228,9 @@ test("falls back to offline-cli on stale discovery file without deleting it", as
     const pieErr = await router.controlPie({ action: "play" });
     assert.equal(pieErr.isError, true);
     assert.equal((pieErr.data.error as { code: string }).code, "EDITOR_OFFLINE");
+
+    const openErr = await router.openScene({ path: "Project://Scenes/Main.bamscene.json" });
+    assert.equal((openErr.data.error as { code: string }).code, "EDITOR_OFFLINE");
   } finally {
     await fs.rm(projectRoot, { recursive: true, force: true });
   }

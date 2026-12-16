@@ -387,15 +387,43 @@ export class BamToolRouter {
   }
 
   async controlPie(params: { action: "play" | "stop" | "pause" | "resume" | "step" }): Promise<ToolResponsePayload> {
+    return this.callLiveOnly("pie.control", { action: params.action }, "control_pie");
+  }
+
+  async openScene(params: { path: string }): Promise<ToolResponsePayload> {
+    const opened = await this.callLiveOnly("scene.open", { path: params.path }, "open_scene");
+    if (opened.isError) return opened;
+
+    // The Editor loads scenes asynchronously; wait so the next tool call sees the new scene.
+    const openedPath = String(opened.data.path).toLowerCase();
+    try {
+      for (let waited = 0; waited < 60000; waited += 250) {
+        const state = await this.bridge.callRpc<Record<string, unknown>>("editor.get_state", {});
+        if (state.sceneLoading !== true && String(state.scenePath).toLowerCase() === openedPath) {
+          return makeOk("editor-live", { ok: true, sceneName: state.sceneName, scenePath: state.scenePath, sceneLoading: false });
+        }
+        await new Promise((resolve) => setTimeout(resolve, 250));
+      }
+    } catch (err) {
+      return fromException("editor-live", err);
+    }
+    return makeError("editor-live", "SCENE_LOAD_TIMEOUT", "The scene did not become active within 60 s; check get_recent_logs and get_editor_state.");
+  }
+
+  async setViewportCamera(params: { target?: number[]; entityId?: number; position?: number[]; offset?: number[] }): Promise<ToolResponsePayload> {
+    return this.callLiveOnly("viewport.set_camera", params, "set_viewport_camera");
+  }
+
+  private async callLiveOnly(method: string, params: Record<string, unknown>, toolName: string): Promise<ToolResponsePayload> {
     if (await this.isEditorLive()) {
       try {
-        const result = await this.bridge.callRpc("pie.control", { action: params.action });
+        const result = await this.bridge.callRpc(method, params);
         return makeOk("editor-live", result);
       } catch (err) {
         return fromException("editor-live", err);
       }
     }
     return makeError("offline-cli", "EDITOR_OFFLINE",
-      "control_pie requires a running BamEngine Editor with AI Agent Bridge enabled.");
+      `${toolName} requires a running BamEngine Editor with AI Agent Bridge enabled.`);
   }
 }
