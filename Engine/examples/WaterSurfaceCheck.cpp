@@ -1,6 +1,11 @@
 #include "BuoyancySystem.h"
+#include "ColliderComponent.h"
 #include "OceanWavesComponent.h"
+#include "PhysicsSystem.h"
 #include "WaterSurface.h"
+
+#include <glm/gtc/matrix_transform.hpp>
+#include <glm/gtc/quaternion.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -70,7 +75,7 @@ int main()
 
 	// 2. 역변환: 찾은 원점에 변위를 다시 적용하면 질의한 (x, z)로 돌아온다.
 	{
-		f32 worst = 0.f;
+		f32 worst = 0.f, worstRestOffset = 0.f;
 		for (int i = 0; i < 200; ++i)
 		{
 			const f32 x = -300.f + 3.1f * static_cast<f32>(i);
@@ -87,8 +92,11 @@ int main()
 			}
 			WaterSurface::EvaluateDisplacement(spectrum, originX, originZ, time, offset, normal, velocity);
 			worst = std::max(worst, std::abs(originX + offset.x - x) + std::abs(originZ + offset.z - z));
+			const vec2 restOffset = WaterSurface::SampleOcean(spectrum, x, z, time, 0.f).RestOffset;
+			worstRestOffset = std::max(worstRestOffset, glm::length(restOffset - vec2(offset.x, offset.z)));
 		}
 		ok &= Expect(worst < 0.05f, "inverse horizontal displacement lands on the queried position");
+		ok &= Expect(worstRestOffset < 1.0e-5f, "SampleOcean reports the horizontal rest offset of the queried point");
 	}
 
 	// 3. 파도 높이는 진폭 합을 넘지 않고 법선은 위를 향한다.
@@ -235,6 +243,82 @@ int main()
 		ok &= Expect(detailOrdered && shortestDetail < 0.08f, "detail ripples continue the spectrum down to centimetre waves");
 		ok &= Expect(spectrum.UnresolvedSlopeVariance > 0.f && std::abs(resolved + spectrum.UnresolvedSlopeVariance - coxMunk) < 1.0e-4f,
 			"resolved plus unresolved slope variance matches Cox-Munk");
+	}
+
+	// 12. 3D 강체 관성: 상자 (1, 2, 3) m × 스케일 (2, 1, 1), 12 kg → 중심 관성 (13, 13, 8). 오프셋 (0, 1, 0)은 평행축 정리로 (+12, 0, +12).
+	{
+		ColliderComponent collider;
+		BoxShape box;
+		box.Size = vec3(1.f, 2.f, 3.f);
+		const bool configured = collider.SetShape(box) && collider.SetOffset(vec3(0.f, 1.f, 0.f));
+		const mat3 inverse = PhysicsSystem::ComputeInverseInertiaLocal3D(12.f, &collider, vec3(2.f, 1.f, 1.f));
+		const bool diagonal = std::abs(inverse[0][0] * 25.f - 1.f) < 1.0e-4f && std::abs(inverse[1][1] * 13.f - 1.f) < 1.0e-4f &&
+			std::abs(inverse[2][2] * 20.f - 1.f) < 1.0e-4f;
+		const bool offDiagonal = std::abs(inverse[0][1]) + std::abs(inverse[0][2]) + std::abs(inverse[1][2]) < 1.0e-6f;
+		ok &= Expect(configured && diagonal && offDiagonal, "box collider inertia uses scaled size and the parallel-axis offset");
+
+		const mat3 fallback = PhysicsSystem::ComputeInverseInertiaLocal3D(4.f, nullptr, vec3(1.f));
+		ok &= Expect(fallback == mat3(0.25f), "a body without a collider keeps inertia equal to mass");
+	}
+
+	// 13. 회전은 월드 축으로 쌓인다: 90° 요(앞 = +X) 뒤 월드 X축으로 90° 돌리면 앞은 그대로 +X, 위는 +Z.
+	//     예전 오일러 덧셈은 로컬 축으로 돌아 앞이 기울었다.
+	{
+		RigidBodyComponent body;
+		body.InverseInertiaLocal = mat3(1.f);
+		body.AngularVelocity = vec3(glm::half_pi<f32>(), 0.f, 0.f);
+		quat rotation = glm::angleAxis(glm::half_pi<f32>(), vec3(0.f, 1.f, 0.f));
+		for (int step = 0; step < 100; ++step)
+			rotation = PhysicsSystem::IntegrateRotation3D(body, rotation, vec3(0.f), 0.01f);
+		const vec3 forward = rotation * vec3(0.f, 0.f, 1.f);
+		const vec3 up = rotation * vec3(0.f, 1.f, 0.f);
+		ok &= Expect(glm::length(forward - vec3(1.f, 0.f, 0.f)) < 1.0e-3f && glm::length(up - vec3(0.f, 0.f, 1.f)) < 1.0e-3f,
+			"angular velocity rotates about world axes");
+	}
+
+	// 14. 반쯤 잠긴 2 × 0.4 × 2 m 뗏목(복원 높이 약 1.6 m)은 파도 기울기를 따르고 뒤집히거나 제자리에서 돌지 않는다.
+	//     예전 적분(관성 = 질량, 오일러 덧셈)에서는 가벼운 상자가 뒤집히고 방향이 계속 돌았다(계획 3.6절).
+	{
+		ColliderComponent collider;
+		BoxShape box;
+		box.Size = vec3(2.f, 0.4f, 2.f);
+		RigidBodyComponent body;
+		body.BodyType = ERigidBodyType::Dynamic;
+		body.Mass = 800.f;
+		body.InverseInertiaLocal = collider.SetShape(box) ? PhysicsSystem::ComputeInverseInertiaLocal3D(body.Mass, &collider, vec3(1.f)) : mat3(0.f);
+		BuoyancyComponent buoyancy;
+		buoyancy.UseOceanWaves = true;
+		buoyancy.BodyVolume = 1.6f;
+		buoyancy.PontoonHalfExtents = vec3(1.f, 0.2f, 1.f);
+
+		constexpr f32 dt = 1.0f / 60.0f;
+		const vec3 gravity(0.f, -9.81f, 0.f);
+		vec3 position(0.f);
+		quat rotation(1.f, 0.f, 0.f, 0.f);
+		f32 tiltSum = 0.f, maxTilt = 0.f, maxYaw = 0.f;
+		int steps = 0;
+		bool finite = true;
+		for (f32 time = 0.f; time < 40.f; time += dt, ++steps)
+		{
+			const mat4 world = glm::translate(mat4(1.f), position) * glm::mat4_cast(rotation);
+			body.AccumulatedForce = vec3(0.f);
+			body.AccumulatedTorque = vec3(0.f);
+			BuoyancySystem::Apply(buoyancy, body, world, time, gravity);
+			body.LinearVelocity += (gravity + body.AccumulatedForce / body.Mass) * dt;
+			position += body.LinearVelocity * dt;
+			rotation = PhysicsSystem::IntegrateRotation3D(body, rotation, body.AccumulatedTorque, dt);
+
+			const vec3 up = rotation * vec3(0.f, 1.f, 0.f);
+			const vec3 forward = rotation * vec3(0.f, 0.f, 1.f);
+			finite &= IsFinite(position) && IsFinite(up);
+			const f32 tilt = glm::degrees(std::acos(std::clamp(up.y, -1.f, 1.f)));
+			tiltSum += tilt;
+			maxTilt = std::max(maxTilt, tilt);
+			maxYaw = std::max(maxYaw, std::abs(glm::degrees(std::atan2(forward.x, forward.z))));
+		}
+		const f32 meanTilt = tiltSum / static_cast<f32>(steps);
+		std::cout << "  raft tilt mean " << meanTilt << " deg, max " << maxTilt << " deg, max yaw " << maxYaw << " deg\n";
+		ok &= Expect(finite && maxTilt < 60.f && meanTilt < 25.f && maxYaw < 45.f, "a stable raft follows the waves without capsizing or spinning");
 	}
 
 	return ok ? 0 : 1;

@@ -19,6 +19,7 @@
 #include "TerrainComponent.h"
 #include "Mesh.h"
 #include <glm/gtc/matrix_transform.hpp>
+#include <glm/gtc/quaternion.hpp>
 #include "TriggerCallbackComponent.h"
 #include "CharacterControllerComponent.h"
 #include "EventBindingSystem.h"
@@ -1413,6 +1414,78 @@ void PhysicsSystem::Free()
 #pragma endregion
 
 #pragma region Loop
+mat3 PhysicsSystem::ComputeInverseInertiaLocal3D(f32 mass, const ColliderComponent* collider, const vec3& scale)
+{
+	if (!std::isfinite(mass) || mass <= 0.f)
+		return mat3(0.f);
+
+	const mat3 fallback(1.f / mass);
+	if (!collider || !collider->GetSettings().Enabled || collider->GetSettings().IsTrigger || !IsFinite(scale))
+		return fallback;
+
+	// 콜라이더 중심 기준 주관성 모멘트(Ixx, Iyy, Izz). 스케일 적용 방식은 충돌·CCD 코드와 같다.
+	const vec3 s = glm::abs(scale);
+	vec3 principal(0.f);
+	const auto& shape = collider->GetShape();
+	if (const auto* box = std::get_if<BoxShape>(&shape); box && box->HasValidParameters())
+	{
+		const vec3 size = box->Size * s;
+		const vec3 size2 = size * size;
+		principal = mass / 12.f * vec3(size2.y + size2.z, size2.x + size2.z, size2.x + size2.y);
+	}
+	else if (const auto* sphere = std::get_if<SphereShape>(&shape); sphere && sphere->HasValidParameters())
+	{
+		const f32 r = sphere->Radius * std::max(s.x, std::max(s.y, s.z));
+		principal = vec3(0.4f * mass * r * r);
+	}
+	else if (const auto* capsule = std::get_if<CapsuleShape>(&shape); capsule && capsule->HasValidParameters())
+	{
+		// 원기둥 + 양 끝 반구, 질량은 부피 비례(π는 약분). 축은 로컬 Y.
+		const f32 r = capsule->Radius * std::max(s.x, s.z);
+		const f32 h = (capsule->Height - 2.f * capsule->Radius) * s.y;
+		const f32 cylinderVolume = h * r * r, capsVolume = 4.f / 3.f * r * r * r;
+		const f32 cylinderMass = mass * cylinderVolume / (cylinderVolume + capsVolume), capsMass = mass - cylinderMass;
+		const f32 axial = cylinderMass * r * r * 0.5f + capsMass * 0.4f * r * r;
+		const f32 lateral = cylinderMass * (h * h / 12.f + r * r * 0.25f) + capsMass * (0.4f * r * r + h * h * 0.25f + 0.375f * h * r);
+		principal = vec3(lateral, axial, lateral);
+	}
+
+	// shortcut: Mesh 콜라이더는 관성 = 질량으로 둔다. 메시 회전이 중요해지면 메시 부피 적분(Mirtich)이나 AABB 상자로 바꾼다.
+	if (!IsFinite(principal) || std::min(principal.x, std::min(principal.y, principal.z)) <= 0.f)
+		return fallback;
+
+	mat3 inertia(0.f);
+	inertia[0][0] = principal.x;
+	inertia[1][1] = principal.y;
+	inertia[2][2] = principal.z;
+	// 질량 중심은 엔티티 원점이라 콜라이더 오프셋만큼 평행축 정리로 관성을 더한다.
+	const vec3 offset = collider->GetOffset() * scale;
+	inertia += mass * (glm::dot(offset, offset) * mat3(1.f) - glm::outerProduct(offset, offset));
+	const mat3 inverse = glm::inverse(inertia);
+	return IsFinite(inverse[0]) && IsFinite(inverse[1]) && IsFinite(inverse[2]) ? inverse : fallback;
+}
+
+quat PhysicsSystem::IntegrateRotation3D(RigidBodyComponent& body, const quat& rotation, const vec3& torque, f32 dt)
+{
+	const mat3 basis = glm::mat3_cast(rotation);
+	const mat3 inverseInertiaWorld = basis * body.InverseInertiaLocal * glm::transpose(basis);
+	const f32 damping = static_cast<f32>(std::exp(-static_cast<double>(body.AngularDamping) * dt));
+	// shortcut: 자이로 항(ω × Iω)이 없어 길쭉한 물체가 빠르게 돌 때 세차하지 않는다. 필요하면 암시적 자이로 적분을 더한다.
+	const vec3 angularVelocity = (body.AngularVelocity + inverseInertiaWorld * torque * dt) * damping;
+	if (!IsFinite(angularVelocity))
+	{
+		body.AngularVelocity = vec3(0.f);
+		return rotation;
+	}
+
+	body.AngularVelocity = angularVelocity;
+	const f32 speed = glm::length(angularVelocity);
+	if (speed <= 1.0e-5f)
+		return rotation;
+	// 월드 각속도라 증분 회전을 왼쪽에 곱한다(오일러 각에 더하면 축이 섞인 회전에서 어긋난다).
+	return glm::normalize(glm::angleAxis(speed * dt, angularVelocity / speed) * rotation);
+}
+
 void PhysicsSystem::OnFixedUpdate(entt::registry& registry, const std::vector<Scene*>& activeScenes, f32 dt)
 {
     // 첫 단계에서는 PIE 복원 대상인 씬의 강체만 처리합니다.
@@ -1734,15 +1807,11 @@ void PhysicsSystem::OnFixedUpdate(entt::registry& registry, const std::vector<Sc
 
             if (!body.FreezeRotation)
             {
-                const double angDamping = std::exp(-static_cast<double>(body.AngularDamping) * dt);
-                body.AngularVelocity = (body.AngularVelocity + (torque / body.Mass) * dt) * static_cast<f32>(angDamping);
-                if (glm::length(body.AngularVelocity) > 1.0e-5f)
+                body.InverseInertiaLocal = ComputeInverseInertiaLocal3D(body.Mass, TryGetEnabledComponent<ColliderComponent>(world, entity), candidate.scale);
+                const quat rotation = IntegrateRotation3D(body, candidate.rotation, torque, dt);
+                if (rotation != candidate.rotation && candidate.SetLocalRotation(rotation))
                 {
-                    vec3 euler = candidate.eulerRotation + glm::degrees(body.AngularVelocity * dt);
-                    if (candidate.SetEulerRotation(euler))
-                    {
-                        TransformSystem::UpdateRootWorld(candidate, candidateWorld);
-                    }
+                    TransformSystem::UpdateRootWorld(candidate, candidateWorld);
                 }
             }
 

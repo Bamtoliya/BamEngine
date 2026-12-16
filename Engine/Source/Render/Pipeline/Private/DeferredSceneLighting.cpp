@@ -38,11 +38,12 @@
 
 namespace Engine::DeferredSceneInputs
 {
-	uint32 CollectWaterWakeSources(const Engine::Scene* scene, const vec3& cameraPosition, std::array<vec4, WaterWakeSourceVectors * MaxWaterWakeSources>& out)
+	uint32 CollectWaterWakeSources(const Engine::Scene* scene, const vec3& cameraPosition, std::array<vec4, WaterWakeSourceVectors * MaxWaterWakeSources>& out,
+		std::array<uint64, MaxWaterWakeSources>* outIds)
 	{
 		if (!scene)
 			return 0u;
-		struct Source { f32 Distance; vec4 Shape; vec4 Motion; vec4 Hull; };
+		struct Source { uint64 Id; f32 Distance; vec4 Shape; vec4 Motion; vec4 Hull; };
 		std::vector<Source> sources;
 		const auto& registry = scene->GetRegistry();
 		for (auto [entity, buoyancy, body, transform] :
@@ -55,12 +56,20 @@ namespace Engine::DeferredSceneInputs
 			// shortcut: 회전과 관계없이 폰툰 상자 XZ 대각선 절반을 반지름으로 본다, 길쭉한 배의 항적 폭이 어색하면 진행 방향 폭을 쓴다.
 			const f32 radius = (std::max)(glm::length(vec2(buoyancy.PontoonHalfExtents.x, buoyancy.PontoonHalfExtents.z)) * scale, 0.1f);
 			const f32 submerged = std::clamp(buoyancy.SubmergedRatio, 0.0f, 1.0f);
-			// 흘수 = 폰툰 높이 × 잠긴 비율. 거의 다 잠기면 수면을 누르지 않는 것으로 본다(물속 물체는 수면을 패지 않는다).
+			// 흘수 = 폰툰 높이 × 평형 잠김 비율(질량 / (밀도 × 부피), 아르키메데스). 순간 잠김 비율을 쓰면 파도에 실려 오르내리는
+			// 물체의 흘수가 0.8 m ↔ 0으로 펌프질해, 풀린 구덩이가 가운데로 모여 수 m 물기둥으로 솟았다(BL_Water 2026-12-16).
+			// 순간 비율은 물에 닿았는지만 본다. 평형 비율이 1에 가까우면(가라앉는 물체) 수면을 누르지 않는 것으로 본다.
 			// shortcut: 완전히 잠긴 채 수면 가까이 움직이는 물체는 항적 높이장을 만들지 않는다, 잠수 물체 항적이 필요하면 깊이 감쇠 원천으로 바꾼다.
-			const f32 draft = 2.0f * buoyancy.PontoonHalfExtents.y * glm::length(vec3(transform.worldMatrix[1])) * submerged *
-				std::clamp((1.0f - submerged) * 5.0f, 0.0f, 1.0f);
-			// w = 물에 대한 수평 상대 속력. 파도에 실려 같이 출렁이는 물체는 거품을 만들지 않는다(xy 절대 속도는 높이장 원천 보간용).
-			const f32 relativeSpeed = glm::length(vec2(body.LinearVelocity.x - buoyancy.SurfaceVelocity.x, body.LinearVelocity.z - buoyancy.SurfaceVelocity.z));
+			const f32 equilibrium = body.Mass / (buoyancy.FluidDensity * buoyancy.BodyVolume);
+			const f32 displaced = std::isfinite(equilibrium) ? std::clamp(equilibrium, 0.0f, 1.0f) : submerged;
+			const f32 draft = 2.0f * buoyancy.PontoonHalfExtents.y * glm::length(vec3(transform.worldMatrix[1])) * displaced *
+				std::clamp((1.0f - displaced) * 5.0f, 0.0f, 1.0f) * std::clamp(submerged * 5.0f, 0.0f, 1.0f);
+			// 항적·거품 버퍼는 물 입자의 정지 XZ로 그리므로 원천도 정지 좌표(월드 XZ − 수면 수평 변위)에 두고, 그 좌표의 변화율인
+			// 물에 대한 상대 속도로 움직인다. 월드 XZ에 두면 파도 궤도 운동(큰 파도에서 약 1 m)만큼 원천이 흔들려 파를 펌프질했다.
+			// 파도에 실려 같이 출렁이는 물체는 정지 좌표에서 멈춰 있어 거품도 높이장 파도도 만들지 않는다. w = 상대 속력.
+			const vec2 restPosition = vec2(position.x, position.z) - buoyancy.SurfaceRestOffset;
+			const vec2 relativeVelocity = vec2(body.LinearVelocity.x - buoyancy.SurfaceVelocity.x, body.LinearVelocity.z - buoyancy.SurfaceVelocity.z);
+			const f32 relativeSpeed = glm::length(relativeVelocity);
 			// 선체 발자국(B1): 폰툰 상자를 수평면에 눕힌 타원. 로컬 X축의 수평 방향과 두 축 반길이(스케일 포함).
 			// shortcut: 기울기(롤·피치)를 무시하고 상자를 타원으로 본다, 배 모양 수선면이 필요하면 메시 단면을 쓴다.
 			const vec2 axisX(transform.worldMatrix[0].x, transform.worldMatrix[0].z);
@@ -69,8 +78,8 @@ namespace Engine::DeferredSceneInputs
 			const vec4 hull = axisLength > 1.0e-4f
 				? vec4(axisX / axisLength, (std::max)(buoyancy.PontoonHalfExtents.x * axisLength, 0.1f), (std::max)(buoyancy.PontoonHalfExtents.z * glm::length(axisZ), 0.1f))
 				: vec4(1.0f, 0.0f, radius, radius);
-			sources.push_back({ glm::distance(position, cameraPosition), vec4(position.x, position.z, radius, submerged),
-				vec4(body.LinearVelocity.x, body.LinearVelocity.z, draft, relativeSpeed), hull });
+			sources.push_back({ static_cast<uint64>(entity), glm::distance(position, cameraPosition), vec4(restPosition, radius, submerged),
+				vec4(relativeVelocity, draft, relativeSpeed), hull });
 		}
 		// 원천이 많으면 카메라에서 가까운 것만 쓴다.
 		const std::size_t count = (std::min)(sources.size(), static_cast<std::size_t>(MaxWaterWakeSources));
@@ -81,6 +90,8 @@ namespace Engine::DeferredSceneInputs
 			out[i * WaterWakeSourceVectors] = sources[i].Shape;
 			out[i * WaterWakeSourceVectors + 1] = sources[i].Motion;
 			out[i * WaterWakeSourceVectors + 2] = sources[i].Hull;
+			if (outIds)
+				(*outIds)[i] = sources[i].Id;
 		}
 		return static_cast<uint32>(count);
 	}
@@ -349,7 +360,8 @@ void Engine::DeferredSceneRenderer::SubmitLightingPass(const CameraBuffer& camer
 	// 거품 지속성 버퍼(R5c-1): 파도 표나 항적 원천이 있고 물 패스가 켜졌을 때만 갱신한다.
 	// 항적(R5c-3)만 있어도 갱신한다(파도 없는 호수의 배).
 	std::array<vec4, WaterWakeSourceVectors * MaxWaterWakeSources> wakeSources{};
-	const uint32 wakeSourceCount = passes.AcceptSceneMeshes ? CollectWaterWakeSources(targetScene, sceneCamera.cameraPosition, wakeSources) : 0u;
+	std::array<uint64, MaxWaterWakeSources> wakeSourceIds{};
+	const uint32 wakeSourceCount = passes.AcceptSceneMeshes ? CollectWaterWakeSources(targetScene, sceneCamera.cameraPosition, wakeSources, &wakeSourceIds) : 0u;
 	RHIPipeline* waterFoamPipeline = nullptr;
 	if ((waterData.OceanWaveCount > 0u || wakeSourceCount > 0u) && passes.AcceptSceneMeshes)
 	{
@@ -391,7 +403,7 @@ void Engine::DeferredSceneRenderer::SubmitLightingPass(const CameraBuffer& camer
 	Engine::Renderer::Get().SubmitCustomCommand(
 		[this, cameraBuffer, sceneCamera, targetScene, skyData, fogData, irradiance, prefiltered, brdfLut, defaultLut, getCube,
 			cloudShape, cloudWeather, transmittanceLut, multipleScatteringLut, waterData, waterPassID = passes.ForwardTransparent, waterOitPassID = m_OitAccumPassID,
-			iblIntensity, shadowAmbientFloor, skyIblThreshold, skyCapture, skyFilter, skyView, aerialPipeline, waterFoamPipeline, waterWakePipeline, wakeSources, wakeSourceCount, cloudShadow, atmosphereSun,
+			iblIntensity, shadowAmbientFloor, skyIblThreshold, skyCapture, skyFilter, skyView, aerialPipeline, waterFoamPipeline, waterWakePipeline, wakeSources, wakeSourceIds, wakeSourceCount, cloudShadow, atmosphereSun,
 			forwardOpaque = passes.ForwardOpaque, cloudTrace, cloudTraceDivisor, cloudTemporal, cloudSunCache, inputs = passes.LightingInputs,
 			pointDepth = passes.PointShadowInput, acceptSceneMeshes = passes.AcceptSceneMeshes, viewID = passes.Geometry, useRaytracedShadow, useRaytracedReflection,
 			raytracedOverrides = m_RaytracedShadowOverrides, ambientOcclusion, previousJitterNDC, useProbeGI,
@@ -465,7 +477,7 @@ void Engine::DeferredSceneRenderer::SubmitLightingPass(const CameraBuffer& camer
 				m_WaterFoam.Valid = false;
 			vec4 wakeHeightParams{ 0.0f };
 			RHITexture* wakeHeight = waterWakePipeline
-				? UpdateWaterWake(*rhi, *waterWakePipeline, sceneCamera.cameraPosition, frameTime, wakeSources.data(), wakeSourceCount, wakeHeightParams)
+				? UpdateWaterWake(*rhi, *waterWakePipeline, sceneCamera.cameraPosition, frameTime, wakeSources.data(), wakeSourceCount, wakeHeightParams, wakeSourceIds.data())
 				: nullptr;
 			if (!wakeHeight)
 				m_WaterWake.Valid = false;

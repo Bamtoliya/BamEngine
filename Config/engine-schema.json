@@ -7371,6 +7371,36 @@
             "ReadOnly": true,
             "Visible": false
           }
+        },
+        {
+          "name": "SurfaceVelocity",
+          "qualifiedName": "Engine::BuoyancyComponent::SurfaceVelocity",
+          "access": "public",
+          "type": "vec3",
+          "canonicalType": "struct glm::vec<3, float>",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "NoSerialize": true,
+            "ReadOnly": true,
+            "Visible": false
+          }
+        },
+        {
+          "name": "SurfaceRestOffset",
+          "qualifiedName": "Engine::BuoyancyComponent::SurfaceRestOffset",
+          "access": "public",
+          "type": "vec2",
+          "canonicalType": "struct glm::vec<2, float>",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "NoSerialize": true,
+            "ReadOnly": true,
+            "Visible": false
+          }
         }
       ],
       "functions": []
@@ -12056,6 +12086,22 @@
           }
         },
         {
+          "name": "WaterMaterial",
+          "qualifiedName": "Engine::LandscapeComponent::WaterMaterial",
+          "access": "public",
+          "type": "ResourceHandle<MaterialInterface>",
+          "canonicalType": "class Engine::ResourceHandle<class Engine::MaterialInterface>",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_TERRAIN_SURFACE",
+            "DisplayName": "PROP_WATER_MATERIAL",
+            "Editable": true,
+            "Optional": true
+          }
+        },
+        {
           "name": "Layers",
           "qualifiedName": "Engine::LandscapeComponent::Layers",
           "access": "public",
@@ -15015,6 +15061,153 @@
             "Editable": true,
             "Optional": true,
             "Step": 1
+          }
+        }
+      ],
+      "functions": []
+    },
+    {
+      "name": "OceanWavesComponent",
+      "qualifiedName": "Engine::OceanWavesComponent",
+      "kind": "struct",
+      "access": "none",
+      "isAbstract": false,
+      "bases": [],
+      "metadata": {
+        "Category": "CATEGORY_RENDER",
+        "Component": true,
+        "DisplayName": "STRUCT_OCEAN_WAVES"
+      },
+      "properties": [
+        {
+          "name": "IsEnabled",
+          "qualifiedName": "Engine::OceanWavesComponent::IsEnabled",
+          "access": "public",
+          "type": "bool",
+          "canonicalType": "bool",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "ComponentEnable": true,
+            "DisplayName": "PROP_ENABLED",
+            "Editable": true,
+            "Optional": true
+          }
+        },
+        {
+          "name": "WindSpeed",
+          "qualifiedName": "Engine::OceanWavesComponent::WindSpeed",
+          "access": "public",
+          "type": "f32",
+          "canonicalType": "float",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_RENDER",
+            "DisplayName": "PROP_SCENE_WIND_SPEED",
+            "Editable": true,
+            "Optional": true,
+            "Range": "0.5, 30.0, 0.1",
+            "RangeMax": 30,
+            "RangeMin": 0.5,
+            "Step": 0.10000000000000001
+          }
+        },
+        {
+          "name": "WindDirection",
+          "qualifiedName": "Engine::OceanWavesComponent::WindDirection",
+          "access": "public",
+          "type": "vec2",
+          "canonicalType": "struct glm::vec<2, float>",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_RENDER",
+            "DisplayName": "PROP_SCENE_WIND_DIRECTION",
+            "Editable": true,
+            "Optional": true
+          }
+        },
+        {
+          "name": "FetchKm",
+          "qualifiedName": "Engine::OceanWavesComponent::FetchKm",
+          "access": "public",
+          "type": "f32",
+          "canonicalType": "float",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_RENDER",
+            "DisplayName": "PROP_OCEAN_FETCH",
+            "Editable": true,
+            "Optional": true,
+            "Range": "1.0, 1000.0, 1.0",
+            "RangeMax": 1000,
+            "RangeMin": 1,
+            "Step": 1
+          }
+        },
+        {
+          "name": "DirectionalSpread",
+          "qualifiedName": "Engine::OceanWavesComponent::DirectionalSpread",
+          "access": "public",
+          "type": "f32",
+          "canonicalType": "float",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_RENDER",
+            "DisplayName": "PROP_OCEAN_DIRECTIONAL_SPREAD",
+            "Editable": true,
+            "Optional": true,
+            "Range": "0.0, 1.0, 0.01",
+            "RangeMax": 1,
+            "RangeMin": 0,
+            "Step": 0.01
+          }
+        },
+        {
+          "name": "Choppiness",
+          "qualifiedName": "Engine::OceanWavesComponent::Choppiness",
+          "access": "public",
+          "type": "f32",
+          "canonicalType": "float",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_RENDER",
+            "DisplayName": "PROP_OCEAN_CHOPPINESS",
+            "Editable": true,
+            "Optional": true,
+            "Range": "0.0, 0.9, 0.01",
+            "RangeMax": 0.90000000000000002,
+            "RangeMin": 0,
+            "Step": 0.01
+          }
+        },
+        {
+          "name": "WaveCount",
+          "qualifiedName": "Engine::OceanWavesComponent::WaveCount",
+          "access": "public",
+          "type": "uint32",
+          "canonicalType": "unsigned int",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_RENDER",
+            "DisplayName": "PROP_OCEAN_WAVE_COUNT",
+            "Editable": true,
+            "Optional": true,
+            "Range": "1, 16",
+            "RangeMax": 16,
+            "RangeMin": 1
           }
         }
       ],
@@ -23419,6 +23612,22 @@
           }
         },
         {
+          "name": "WaterMaterial",
+          "qualifiedName": "Engine::TerrainComponent::WaterMaterial",
+          "access": "public",
+          "type": "ResourceHandle<MaterialInterface>",
+          "canonicalType": "class Engine::ResourceHandle<class Engine::MaterialInterface>",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_TERRAIN_SURFACE",
+            "DisplayName": "PROP_WATER_MATERIAL",
+            "Editable": true,
+            "Optional": true
+          }
+        },
+        {
           "name": "Layers",
           "qualifiedName": "Engine::TerrainComponent::Layers",
           "access": "public",
@@ -30515,6 +30724,26 @@
             "Optional": true,
             "Range": "0.0, 10.0, 0.1",
             "RangeMax": 10,
+            "RangeMin": 0,
+            "Step": 0.10000000000000001
+          }
+        },
+        {
+          "name": "VolumeDepth",
+          "qualifiedName": "Engine::WaterBodyComponent::VolumeDepth",
+          "access": "public",
+          "type": "f32",
+          "canonicalType": "float",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_RENDER",
+            "DisplayName": "PROP_WATER_VOLUME_DEPTH",
+            "Editable": true,
+            "Optional": true,
+            "Range": "0.0, 100.0, 0.1",
+            "RangeMax": 100,
             "RangeMin": 0,
             "Step": 0.10000000000000001
           }

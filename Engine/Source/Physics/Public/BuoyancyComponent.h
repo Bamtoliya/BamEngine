@@ -52,5 +52,8 @@ namespace Engine
         // 런타임 상태 (비직렬화): 잠긴 폰툰이 본 수면 속도의 잠김 가중 평균(m/s). 항적 거품이 물에 대한 상대 속도로 세기를 정한다.
         PROPERTY(READONLY, NOSERIALIZE, VISIBLE(false))
         vec3 SurfaceVelocity = vec3(0.f);
+        // 런타임 상태 (비직렬화): 잠긴 폰툰이 본 수면 수평 변위(월드 XZ − 정지 XZ)의 잠김 가중 평균. 항적 원천을 정지 좌표에 둔다.
+        PROPERTY(READONLY, NOSERIALIZE, VISIBLE(false))
+        vec2 SurfaceRestOffset = vec2(0.f);
     };
 }

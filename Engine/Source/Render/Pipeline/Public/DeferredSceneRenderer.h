@@ -234,17 +234,24 @@ private:
 	// 물체 항적 높이장(B1, 계획 3.19절). 카메라 주변 월드 XZ의 iWave 상태를 두 장 번갈아 쓰며 고정 시간 간격으로 진행한다.
 	struct WaterWake
 	{
+		struct DraftState
+		{
+			uint64 Id = 0;
+			f32 Value = 0.0f;
+		};
 		std::array<RHITexture*, 2> Textures{};
 		uint32 WriteIndex = 0;      // 다음에 쓸 텍스처, 최신 상태는 WriteIndex ^ 1
 		bool Valid = false;
 		vec2 Origin{ 0.0f };        // 버퍼 최소 월드 XZ, 텍셀 배수
 		double Time = 0.0;          // 최신 상태의 시뮬레이션 시각
 		double LastSourceTime = 0.0; // 원천이 마지막으로 있던 프레임 시각(원천이 없어도 남은 파가 잦아들 때까지 돌린다)
+		std::array<DraftState, 16> Drafts{}; // 원천 엔티티별 완화된 흘수(급낙하 충격파 방지)
+		uint32 DraftCount = 0;
 	};
 	// 이번 프레임 단계(0~4회)를 진행하고 물 패스가 읽을 최신 상태를 돌려준다. outParams는 WaterLightingData::WakeHeight 값이다.
-	// wakeSources는 CollectWaterWakeSources의 vec4 쌍이다(흘수는 둘째 vec4의 z).
+	// wakeSources는 CollectWaterWakeSources의 vec4 세 개 묶음이다(흘수는 둘째 vec4의 z). wakeSourceIds는 원천 엔티티 ID다.
 	RHITexture* UpdateWaterWake(RHI& rhi, RHIPipeline& pipeline, const vec3& cameraPosition, double frameTime, const vec4* wakeSources,
-		uint32 wakeSourceCount, vec4& outParams);
+		uint32 wakeSourceCount, vec4& outParams, const uint64* wakeSourceIds = nullptr);
 
 	struct CloudTemporalState
 	{

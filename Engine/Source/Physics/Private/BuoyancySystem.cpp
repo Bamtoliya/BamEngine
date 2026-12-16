@@ -42,6 +42,7 @@ namespace Engine
     {
         buoyancy.SubmergedRatio = 0.f;
         buoyancy.SurfaceVelocity = vec3(0.f);
+        buoyancy.SurfaceRestOffset = vec2(0.f);
         const f32 gravityMagnitude = glm::length(gravity);
         if (!std::isfinite(time) || !std::isfinite(buoyancy.FluidDensity) || !std::isfinite(buoyancy.BodyVolume) ||
             buoyancy.FluidDensity <= 0.f || buoyancy.BodyVolume <= 0.f || !std::isfinite(gravityMagnitude) || gravityMagnitude <= 0.f ||
@@ -62,6 +63,7 @@ namespace Engine
         vec3 torque(0.f);
         f32 submergedSum = 0.f;
         vec3 surfaceVelocitySum(0.f);
+        vec2 restOffsetSum(0.f);
         for (int i = 0; i < kBuoyancyPontoonCount; ++i)
         {
             const vec3 local((i & 1) ? buoyancy.PontoonHalfExtents.x : -buoyancy.PontoonHalfExtents.x,
@@ -77,6 +79,7 @@ namespace Engine
                     surface.Height = query.WaterHeight;
                     surface.Normal = query.SurfaceNormal;
                     surface.Velocity = query.Velocity;
+                    surface.RestOffset = query.RestOffset;
                 }
             }
             const f32 submerged = WaterSurface::SubmergedFraction(point.y, surface.Height, radius);
@@ -84,6 +87,7 @@ namespace Engine
                 continue;
             submergedSum += submerged;
             surfaceVelocitySum += submerged * surface.Velocity;
+            restOffsetSum += submerged * surface.RestOffset;
 
             const vec3 arm = point - center;
             const vec3 pointVelocity = body.LinearVelocity + glm::cross(body.AngularVelocity, arm);
@@ -100,6 +104,7 @@ namespace Engine
         if (submergedSum <= 0.f)
             return;
         buoyancy.SurfaceVelocity = surfaceVelocitySum / submergedSum;
+        buoyancy.SurfaceRestOffset = restOffsetSum / submergedSum;
 
         torque -= std::max(0.f, buoyancy.AngularDrag) * buoyancy.SubmergedRatio * body.AngularVelocity;
         if (!IsFinite(force) || !IsFinite(torque))

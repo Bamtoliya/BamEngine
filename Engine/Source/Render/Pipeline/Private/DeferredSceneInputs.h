@@ -88,7 +88,8 @@ namespace Engine::DeferredSceneInputs
 	// w 물에 대한 수평 상대 속력 m/s / xy 선체 로컬 X축의 XZ 방향(단위), z 그 축 반길이 m, w 직교 축 반길이 m). 거품 버퍼·항적 높이장이 같이 쓴다.
 	inline constexpr uint32 MaxWaterWakeSources = 16;
 	inline constexpr uint32 WaterWakeSourceVectors = 3;
-	uint32 CollectWaterWakeSources(const Engine::Scene* scene, const vec3& cameraPosition, std::array<vec4, WaterWakeSourceVectors * MaxWaterWakeSources>& out);
+	uint32 CollectWaterWakeSources(const Engine::Scene* scene, const vec3& cameraPosition, std::array<vec4, WaterWakeSourceVectors * MaxWaterWakeSources>& out,
+		std::array<uint64, MaxWaterWakeSources>* outIds = nullptr);
 	WaterLightingData BuildWaterLighting(const Engine::SceneEnvironment& environment, const Engine::SkyAtmosphereData& skyData,
 		const Engine::Scene* scene, const Engine::FogData& fog, const CameraBuffer& camera);
 }

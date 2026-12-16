@@ -194,6 +194,7 @@ namespace Engine
 					outResult.WaterHeight = surf.Height;
 					outResult.Velocity = surf.Velocity;
 					outResult.SurfaceNormal = surf.Normal;
+					outResult.RestOffset = surf.RestOffset;
 				}
 			}
 		}

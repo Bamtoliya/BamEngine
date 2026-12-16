@@ -16,6 +16,8 @@
 BEGIN(Engine)
 class Entity;
 class Scene;
+struct ColliderComponent;
+struct RigidBodyComponent;
 
 struct ENGINE_API SceneRaycastHit
 {
@@ -74,6 +76,12 @@ public:
 public:
 	static const PhysicsSettings& GetSettings();
 	static void SetSettings(const PhysicsSettings& settings);
+public:
+	// 콜라이더(Box·Sphere·Capsule)와 엔티티 스케일로 엔티티 원점 기준 로컬 역관성 텐서를 구한다(오프셋은 평행축 정리).
+	// 콜라이더가 없거나 Mesh·트리거·비활성이면 예전과 같이 관성 = 질량(1/Mass 단위 행렬)이다.
+	static mat3 ComputeInverseInertiaLocal3D(f32 mass, const ColliderComponent* collider, const vec3& scale);
+	// body.InverseInertiaLocal을 월드로 돌려(R·I⁻¹·Rᵀ) 각속도를 갱신·감쇠하고, 회전을 쿼터니언으로 적분해 돌려준다.
+	static quat IntegrateRotation3D(RigidBodyComponent& body, const quat& rotation, const vec3& torque, f32 dt);
 public:
 	static bool Overlap2D(const Entity& entityA, const Entity& entityB, HitResult& outHitResult);
 	static bool Overlap3D(const Scene& scene, entt::entity entityA, entt::entity entityB, HitResult& outHitResult);

@@ -939,7 +939,7 @@ Engine::RHITexture* Engine::DeferredSceneRenderer::UpdateWaterFoamHistory(RHI& r
 }
 
 Engine::RHITexture* Engine::DeferredSceneRenderer::UpdateWaterWake(RHI& rhi, RHIPipeline& pipeline, const vec3& cameraPosition,
-	double frameTime, const vec4* wakeSources, uint32 wakeSourceCount, vec4& outParams)
+	double frameTime, const vec4* wakeSources, uint32 wakeSourceCount, vec4& outParams, const uint64* wakeSourceIds)
 {
 	// 512 텍셀 × 0.25 m = 카메라 주변 128 m. 0.25 m 격자는 파장 약 1 m(속력 약 1.3 m/s 물체의 켈빈 파장)까지 표현한다.
 	// shortcut: 범위·해상도·감쇠·흡수 띠가 상수다, 큰 배나 먼 항적이 잘리면 범위를 넓히거나 두 단계 격자로 바꾼다.
@@ -982,7 +982,37 @@ Engine::RHITexture* Engine::DeferredSceneRenderer::UpdateWaterWake(RHI& rhi, RHI
 	if (elapsed < 0.0 || elapsed > 1.0)
 		state.Valid = false;
 	if (!state.Valid)
+	{
 		state.Time = frameTime - stepTime;
+		state.DraftCount = 0;
+	}
+	const uint32 sourceCount = wakeSources ? (std::min)(wakeSourceCount, DeferredSceneInputs::MaxWaterWakeSources) : 0u;
+	std::array<f32, DeferredSceneInputs::MaxWaterWakeSources> currentDrafts{};
+	for (uint32 i = 0; i < sourceCount; ++i)
+	{
+		const f32 targetDraft = wakeSources[DeferredSceneInputs::WaterWakeSourceVectors * i + 1u].z;
+		if (!state.Valid)
+		{
+			// 이력이 없는 첫 프레임은 셰이더가 평형(h = -D)으로 시작하므로 목표 흘수를 바로 쓴다.
+			currentDrafts[i] = targetDraft;
+			continue;
+		}
+		const uint64 sourceId = wakeSourceIds ? wakeSourceIds[i] : static_cast<uint64>(i + 1u);
+		f32 previousDraft = 0.0f;
+		for (uint32 d = 0; d < state.DraftCount; ++d)
+		{
+			if (state.Drafts[d].Id == sourceId)
+			{
+				previousDraft = state.Drafts[d].Value;
+				break;
+			}
+		}
+		currentDrafts[i] = previousDraft;
+	}
+	constexpr f32 draftTimeConstant = 0.35f; // 목표 흘수까지 부드럽게 올라가는 시간 상수(초)
+	constexpr f32 maxDraftRate = 1.5f;       // 급낙하·출수 시 흘수 최대 변화 속도(m/s)
+	const f32 draftAlpha = 1.0f - std::exp(-static_cast<f32>(stepTime) / draftTimeConstant);
+	const f32 maxDraftDelta = maxDraftRate * static_cast<f32>(stepTime);
 	const uint32 steps = state.Valid ? (std::min)(static_cast<uint32>(elapsed / stepTime), maxSteps) : 1u;
 	const f32 half = 0.5f * static_cast<f32>(resolution) * texelSize;
 	const vec2 origin = glm::floor((vec2(cameraPosition.x, cameraPosition.z) - half) / texelSize) * texelSize;
@@ -1011,7 +1041,7 @@ Engine::RHITexture* Engine::DeferredSceneRenderer::UpdateWaterWake(RHI& rhi, RHI
 	params.CurrentWeight = (2.0f - damping * dt) / denominator;
 	params.PreviousWeight = 1.0f / denominator;
 	params.GravityWeight = 9.81f * dt * dt / (texelSize * denominator);
-	params.SourceCount = wakeSources ? (std::min)(wakeSourceCount, DeferredSceneInputs::MaxWaterWakeSources) : 0u;
+	params.SourceCount = sourceCount;
 	params.EdgeWidth = edgeWidth;
 	std::copy(kernel.begin(), kernel.end(), params.Kernel);
 
@@ -1025,14 +1055,19 @@ Engine::RHITexture* Engine::DeferredSceneRenderer::UpdateWaterWake(RHI& rhi, RHI
 		{
 			const vec4& shape = wakeSources[DeferredSceneInputs::WaterWakeSourceVectors * i];
 			const vec4& motion = wakeSources[DeferredSceneInputs::WaterWakeSourceVectors * i + 1u];
-			const auto at = [&](double t)
+			const f32 draftBefore = currentDrafts[i];
+			const f32 draftAfter = state.Valid
+				? draftBefore + std::clamp((motion.z - draftBefore) * draftAlpha, -maxDraftDelta, maxDraftDelta)
+				: draftBefore;
+			const auto at = [&](double t, f32 draft)
 			{
 				const f32 back = static_cast<f32>(t - frameTime);
-				return vec4(shape.x + motion.x * back, shape.y + motion.y * back, shape.z, motion.z);
+				return vec4(shape.x + motion.x * back, shape.y + motion.y * back, shape.z, draft);
 			};
-			params.Sources[i] = at(time);
-			params.NextSources[i] = at(time + stepTime);
+			params.Sources[i] = at(time, draftBefore);
+			params.NextSources[i] = at(time + stepTime, draftAfter);
 			params.Hulls[i] = wakeSources[DeferredSceneInputs::WaterWakeSourceVectors * i + 2u];
+			currentDrafts[i] = draftAfter;
 		}
 		params.Origin = origin;
 		params.Shift[0] = state.Valid ? static_cast<int32>(std::lround((origin.x - state.Origin.x) / texelSize)) : 0;
@@ -1060,8 +1095,13 @@ Engine::RHITexture* Engine::DeferredSceneRenderer::UpdateWaterWake(RHI& rhi, RHI
 	if (!updated || !state.Valid)
 	{
 		state.Valid = false;
+		state.DraftCount = 0;
 		return nullptr;
 	}
+	// 이번 프레임에 보인 원천만 남긴다(물 밖으로 나간 원천은 재입수 시 0에서 다시 부드럽게 올라간다).
+	state.DraftCount = sourceCount;
+	for (uint32 i = 0; i < sourceCount; ++i)
+		state.Drafts[i] = { wakeSourceIds ? wakeSourceIds[i] : static_cast<uint64>(i + 1u), currentDrafts[i] };
 	// 4단계로도 못 따라가면(15 fps 미만) 밀린 시간을 버린다. 그런 프레임에서는 파가 느려 보인다.
 	if (frameTime - state.Time >= stepTime)
 		state.Time = frameTime;

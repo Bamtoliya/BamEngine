@@ -18,6 +18,7 @@ namespace Engine
 		f32 Depth = 0.0f;
 		vec3 Velocity{ 0.0f };
 		vec3 SurfaceNormal{ 0.0f, 1.0f, 0.0f };
+		vec2 RestOffset{ 0.0f }; // 파도 바다 수면 점의 수평 변위(WaterSurface::Sample::RestOffset), 그 밖의 물은 0
 	};
 
 	// W2(타일 수면 높이맵) + W3(WaterBodyComponent: River/Lake/Ocean) + 지형 높이를 통합 조회하는 단일 질의 계층.

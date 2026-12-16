@@ -46,6 +46,12 @@ def xform(position, scale=(1, 1, 1), pitch=0.0, yaw=0.0):
                      "rotation": quat(pitch, yaw), "scale": list(scale)}}
 
 
+# 엔티티 스케일을 따르는 단위 Box 콜라이더. 3D 강체의 관성 텐서가 이 모양에서 나온다(없으면 관성 = 질량이라 회전이 둔하다, 계획 3.6절).
+UNIT_BOX_COLLIDER = {"Type": "Engine::ColliderComponent", "Data": {
+    "m_Offset": [0, 0, 0], "m_Shape": {"ShapeData": {"Size": [1, 1, 1]}, "ShapeType": 0},
+    "m_Settings": {"CollisionLayer": 1, "CollisionMask": 4294967295, "Enabled": True, "Friction": 0.5, "IsTrigger": False, "Restitution": 0}}}
+
+
 class Scene:
     def __init__(self, name):
         base = load_json(BASE_SCENE)["Scene"]
@@ -398,7 +404,7 @@ def build_water():
         mesh_data = {"castShadow": True, "materialHandle": handle("Engine://Material/DefaultMaterial.bammat.json"),
                      "meshHandle": handle("CubeMesh")}
         s.add(name, [{"Type": "Engine::RigidBodyComponent", "Data": body}, {"Type": "Engine::BuoyancyComponent", "Data": buoyancy},
-                     {"Type": "Engine::StaticMeshRendererComponent", "Data": mesh_data},
+                     {"Type": "Engine::StaticMeshRendererComponent", "Data": mesh_data}, UNIT_BOX_COLLIDER,
                      xform((5 * spacing + (i - 1.5) * 4, 1.5, 0), scale)])
 
     # 섹션 6·7: WaterBodyComponent 수체(R6a). 파도는 BodyType 기준이라 바다 수체에는 평면 VS 머티리얼, 호수에는 파도 VS 머티리얼을
@@ -501,7 +507,7 @@ def build_wake():
         mesh_data = {"castShadow": True, "materialHandle": handle("Engine://Material/DefaultMaterial.bammat.json"),
                      "meshHandle": handle("CubeMesh")}
         s.add(name, [{"Type": "Engine::RigidBodyComponent", "Data": body}, {"Type": "Engine::BuoyancyComponent", "Data": buoyancy},
-                     {"Type": "Engine::StaticMeshRendererComponent", "Data": mesh_data}, xform(position, scale)])
+                     {"Type": "Engine::StaticMeshRendererComponent", "Data": mesh_data}, UNIT_BOX_COLLIDER, xform(position, scale)])
 
     for text, pos in (("WK-0  Boat 3 m/s (Kelvin wavelength 5.8 m)", (-55, 3, -15)), ("WK-1  Boat 1.5 m/s (1.4 m)", (-55, 3, 15)),
                       ("WK-2  Still boat: no wake foam", (40, 3, 50))):

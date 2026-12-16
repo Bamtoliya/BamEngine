@@ -63,6 +63,7 @@ namespace Engine
             f32 Height = 0.f;     // 수면의 월드 Y (정지 수면 높이 + 파도 변위)
             vec3 Normal{ 0.f, 1.f, 0.f };
             vec3 Velocity{ 0.f }; // 수면 점의 속도(m/s)
+            vec2 RestOffset{ 0.f }; // 이 수면 점이 정지 위치에서 수평으로 밀린 양(월드 XZ − 정지 XZ). 항적 버퍼는 정지 XZ로 그린다
         };
 
         // 정지 수심 depth(m)에서의 파도 진폭 배율(R6c-3). 쇄파 한계 H ≤ 0.78·d(H = 마루~골 ≈ 2 × 진폭 합)를 넘지 않게 줄인다.
@@ -147,6 +148,7 @@ namespace Engine
             sample.Height = waterLevel + offset.y;
             sample.Normal = normal;
             sample.Velocity = velocity;
+            sample.RestOffset = vec2(offset.x, offset.z);
             return sample;
         }
 
