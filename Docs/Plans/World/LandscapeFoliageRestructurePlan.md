@@ -320,3 +320,13 @@ Near는 카메라 위치를 옮겨 C0와 화면이 다르다. 그림자 제출 �
   - B: 원본 카드가 없는 에셋용으로 엔진 쿼드에 변형별 UV 영역을 둔다. 필요가 생길 때 검토한다.
 - 미확인: 카드·근거리 잔디가 희게 뜨는 원인, 메시와 빌보드 사이 띠(A 적용 후 같은 위치에서 재확인).
 - 사용성 문제: `BillboardDistance`가 `CullDistance − FadeDistance` 이상이면 변형 준비가 실패해 잔디 전체가 조용히 사라진다(`TerrainUtility.cpp` 검증). 인스펙터 제한이나 빌보드만 끄는 처리가 후보다.
+
+## 10. 5단계 제작 경로 마감 (2026-12-16 완료)
+
+- **구현**:
+  - `MissingResourceRecovery.cpp`: `MISSING_RECOVERY_RESOURCE(FoliageTypeAsset)`를 추가해 `.bamfoliage.json` 누락 시 복구 모달에서 대체 식생 타입 지정·비우기를 지원한다.
+  - `TerrainEditor.cpp` / `Editor.TerrainEditor.csv`: 식생 탭의 각 레이어 행에 상태별 액션 버튼을 추가했다. 타입이 연결된 레이어는 **[타입 편집]**으로 `FoliageTypeEditor`를 바로 열고, 인라인 규칙은 **[타입으로 변환]**으로 `.bamfoliage.json`을 저장한 뒤 `UseFoliageType = true`·`TypeHandle`을 단일 `SceneEditHistory` Undo/Redo 단위로 연결한다.
+- **검증 (2026-12-16, 사용자 빌드·실환경 확인)**:
+  - `x64-ninja-debug` 빌드 및 `TerrainDataCheck`·`SceneArchiveCheck` 통과.
+  - 에디터 실환경에서 인라인 → 타입 변환 및 `Ctrl+Z`/`Ctrl+Y`, 타입 편집·핫리로드, 누락 리소스 복구 모달, 저장·재열기·PIE 및 패키징 Client 로드까지 4개 항목 모두 정상 동작 확인.
+- **관찰 기록**: 디버그 에디터에서 `GrassHillModelFar` 실행 시 프레임 드랍 관찰(모델 잔디 GPU 비용 + 그림자 패스 CPU 개별 제출 + Debug 오버헤드). 최신 프레임 캡처 분석으로 후속 최적화 여부 판단.

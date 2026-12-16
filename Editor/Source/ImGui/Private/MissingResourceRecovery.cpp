@@ -1,6 +1,7 @@
 #include "MissingResourceRecovery.h"
 #include "Application.h"
 #include "EditorUI.h"
+#include "FoliageTypeAsset.h"
 #include "Functions.h"
 #include "LocalizationManager.h"
 #include "NotificationManager.h"
@@ -193,6 +194,7 @@ void MissingResourceRecovery::Draw()
 		MISSING_RECOVERY_RESOURCE(ParticleEffect)
 		MISSING_RECOVERY_RESOURCE(CompositeEffect)
 		MISSING_RECOVERY_RESOURCE(TerrainLayerAsset)
+		MISSING_RECOVERY_RESOURCE(FoliageTypeAsset)
 		MISSING_RECOVERY_RESOURCE(PhysicsMaterial)
 #undef MISSING_RECOVERY_RESOURCE
 		return false;

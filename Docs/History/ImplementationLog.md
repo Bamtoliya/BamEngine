@@ -27,6 +27,15 @@ This document tracks implementation details, architectural decisions, and techni
 - **수정 파일**: `Editor/Source/Automation/Public/EditorBridgeService.h`, `Editor/Source/Automation/Private/EditorBridgeService.cpp`, `Editor/Source/HotReload/Public/AssetHotReloadManager.h`, `Editor/Source/HotReload/Private/AssetHotReloadManager.cpp`, `Tools/MCP/src/offlineClient.ts`, `Tools/MCP/src/router.ts`, `Tools/MCP/src/index.ts`, `Tools/MCP/test/router.test.ts`.
 - **검증**: 사용자 `Editor` C++ 빌드 및 `Tools/MCP` TypeScript 빌드·단위 테스트(`npm run build`, `npm test`) 완료 보고(2026-12-16). 미확인: 실행 중인 에디터에서 신규 RPC 14종(`assets.validate`/`reload`/`reimport`, `shader.check`, `prefab.create`, `scene.duplicate_entity`, `editor.select_entities`/`undo_redo`, `terrain.*`)의 실환경 E2E 호출 검증.
 
+### [2026-12-16] 식생 5단계 제작 경로 마감: 타입 편집 진입점·인라인 변환·누락 복구
+
+- **구현**:
+  - `Editor/Source/ImGui/Private/MissingResourceRecovery.cpp`: `FoliageTypeAsset`을 누락 리소스 복구 모달 대상(`MISSING_RECOVERY_RESOURCE`)에 추가.
+  - `Editor/Source/ImGui/TerrainEditor/Private/TerrainEditor.cpp`: 식생 탭 레이어 행에 **[타입 편집]**(연결된 `.bamfoliage.json`을 `FoliageTypeEditor`로 열기)과 **[타입으로 변환]**(인라인 `TerrainFoliageLayer` 표현 필드를 `.bamfoliage.json`으로 저장하고 `UseFoliageType = true`·`TypeHandle` 연결, `SceneEditHistory` 단일 Undo/Redo 기록) 추가.
+  - `Editor/Resources/Data/Localization/Editor.TerrainEditor.csv`: `FoliageEditType`, `FoliageConvertToType`, `FoliageConvertSaveTitle`, `FoliageConvertFailed`, `FoliageConvertSaved` 한/영 키 추가.
+- **검증**: 사용자 `x64-ninja-debug` 빌드 및 `TerrainDataCheck`·`SceneArchiveCheck` 통과 보고. 에디터 실환경에서 인라인→타입 변환·Undo/Redo, 타입 편집·핫리로드, 누락 복구 모달, 저장·재열기·PIE·패키징 Client 로드 모두 정상 확인.
+- **관찰**: 디버그 에디터 `GrassHillModelFar`에서 프레임 드랍 관찰(후속 프레임 캡처 분석 예정).
+
 ### [2026-12-16] 물 항적 B안: 첫 낙하 물기둥·반복 동심원 완화(원천별 흘수 시간 필터)
 
 - **문제**: `BL_Water` PIE 시작 직후 공중에서 떨어지는 부력 상자(`Buoy 50%`·`80%`)가 1단계(1/60초)에 목표 흘수까지 급상승하면서 `waterWakeCS.hlsl`의 수두(`D`)에 큰 충격을 주어, 초기 물기둥·구덩이·반복 동심원이 발생했다.

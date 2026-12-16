@@ -230,6 +230,39 @@ namespace
 			ImGuiManager::Get().RequestOpenResourceEditor(resolved);
 	}
 
+	std::filesystem::path ResolveFoliageTypeAssetPath(const Engine::FoliageTypeAsset& asset)
+	{
+		const auto& uri = asset.GetPath().empty() ? asset.GetKey() : asset.GetPath();
+		return Engine::PlatformPath::ResolveUri(uri);
+	}
+
+	Engine::FoliageTypeSettings BuildFoliageTypeSettingsFromLayer(const Engine::TerrainFoliageLayer& layer)
+	{
+		Engine::FoliageTypeSettings settings;
+		settings.ModelHandle = layer.ModelHandle;
+		settings.ModelVariants = layer.ModelVariants;
+		settings.MeshHandle = layer.MeshHandle;
+		settings.CardPreset = layer.CardPreset;
+		settings.EnableTreeWind = layer.EnableTreeWind;
+		settings.Lod1MeshHandle = layer.Lod1MeshHandle;
+		settings.Lod1Distance = layer.Lod1Distance;
+		settings.BillboardMaterialHandle = layer.BillboardMaterialHandle;
+		settings.BillboardDistance = layer.BillboardDistance;
+		settings.LodCrossFadeDistance = layer.LodCrossFadeDistance;
+		settings.UseSphericalCanopyNormals = layer.UseSphericalCanopyNormals;
+		settings.UseGrassShading = layer.UseGrassShading;
+		settings.ClumpDryness = layer.ClumpDryness;
+		settings.ClumpBrightnessVariation = layer.ClumpBrightnessVariation;
+		settings.StartDistance = layer.StartDistance;
+		settings.MaterialHandle = layer.MaterialHandle;
+		settings.CullDistance = layer.CullDistance;
+		settings.FadeDistance = layer.FadeDistance;
+		settings.DensityFalloffDistance = layer.DensityFalloffDistance;
+		settings.CastShadows = layer.CastShadows;
+		settings.ShadowDistance = layer.ShadowDistance;
+		return settings;
+	}
+
 	std::filesystem::path FindNewLayerDirectory(const std::vector<Engine::TerrainLayerSlot>& layers)
 	{
 		std::error_code ec;
@@ -1639,7 +1672,12 @@ void TerrainEditor::Draw()
 					const std::string rowLabel = LOCAL_FMT("TerrainEditor.FoliageTargetLayer", fi + 1);
 					ImGui::TextUnformatted(rowLabel.c_str());
 					ImGui::SameLine();
-					ImGui::SetNextItemWidth(-FLT_MIN);
+					const bool hasFoliageType = foliageTarget[fi].UseFoliageType && foliageTarget[fi].TypeHandle.Get() != nullptr;
+					const std::string actionLabel = hasFoliageType
+						? LOCAL("TerrainEditor.FoliageEditType")
+						: LOCAL("TerrainEditor.FoliageConvertToType");
+					const float actionButtonWidth = ImGui::CalcTextSize(actionLabel.c_str()).x + ImGui::GetStyle().FramePadding.x * 2.0f + 8.0f;
+					ImGui::SetNextItemWidth(-(actionButtonWidth + ImGui::GetStyle().ItemSpacing.x));
 					if (DrawLayerNameCombo("##FoliageTargetLayer", selectedLayer, activeLayers))
 					{
 						const std::array targets{ landscapeComp ? landscapeEntity : targetHandle };
@@ -1651,6 +1689,61 @@ void TerrainEditor::Draw()
 							terrainComp->IsFoliageDirty = true;
 						SceneEditSnapshot after = SceneEditSnapshot::Capture(*scene, targets);
 						Application::Get().GetEditHistory().Record(std::move(before), std::move(after), LOCAL("TerrainEditor.HistoryFoliage"));
+					}
+					ImGui::SameLine();
+					EditorUI::TextButtonOptions actionBtnOptions;
+					actionBtnOptions.MaxWidth = actionButtonWidth;
+					if (EditorUI::TextButtonRaw("##FoliageTypeAction", actionLabel.c_str(), actionBtnOptions))
+					{
+						if (hasFoliageType)
+						{
+							const auto resolved = ResolveFoliageTypeAssetPath(*foliageTarget[fi].TypeHandle.Get());
+							if (!resolved.empty())
+								ImGuiManager::Get().RequestOpenResourceEditor(resolved);
+						}
+						else
+						{
+							std::wstring savePath;
+							const std::vector<FileDialogFilter> filters = { { L"Foliage Type (*.bamfoliage.json)", L"*.bamfoliage.json" } };
+							const std::wstring defaultName = L"FoliageType_" + std::to_wstring(fi + 1);
+							if (FileDialogs::SaveFileDialog(savePath, filters, defaultName, L"bamfoliage.json"))
+							{
+								std::filesystem::path fsPath(savePath);
+								if (!Engine::FoliageTypeAsset::IsFoliageTypeFile(fsPath))
+									fsPath += Engine::FoliageTypeAsset::FileSuffix;
+								Engine::FoliageTypeCreateDesc desc;
+								auto* asset = Engine::FoliageTypeAsset::Create(&desc);
+								const bool saved = asset && asset->SetSettings(BuildFoliageTypeSettingsFromLayer(foliageTarget[fi])) && asset->SaveToFile(fsPath);
+								Engine::ResourceManager::DestroyUnregisteredResource(asset);
+								const auto fileName = Engine::Unicode::WideToUtf8(fsPath.filename().wstring());
+								if (saved)
+								{
+									Detail::InvalidatePickerAssetCatalog();
+									const auto handle = Engine::ResourceManager::Get().LoadFile(fsPath.wstring());
+									if (handle.IsValid())
+									{
+										const std::array targets{ landscapeComp ? landscapeEntity : targetHandle };
+										SceneEditSnapshot before = SceneEditSnapshot::Capture(*scene, targets);
+										foliageTarget[fi].UseFoliageType = true;
+										foliageTarget[fi].TypeHandle = Engine::ResourceHandle<Engine::FoliageTypeAsset>(handle);
+										if (landscapeComp)
+											Engine::TerrainUtility::SyncLandscapeTiles(registry);
+										else
+											terrainComp->IsFoliageDirty = true;
+										SceneEditSnapshot after = SceneEditSnapshot::Capture(*scene, targets);
+										Application::Get().GetEditHistory().Record(std::move(before), std::move(after), LOCAL("TerrainEditor.HistoryFoliage"));
+									}
+									ImGuiManager::Get().RequestOpenResourceEditor(fsPath);
+									NotificationManager::Get().AddNotification(LOCAL("TerrainEditor.Foliage"),
+										LOCAL_FMT("TerrainEditor.FoliageConvertSaved", fileName), ELogLevel::Info);
+								}
+								else
+								{
+									NotificationManager::Get().AddNotification(LOCAL("TerrainEditor.Foliage"),
+										LOCAL_FMT("TerrainEditor.FoliageConvertFailed", fileName), ELogLevel::Warn);
+								}
+							}
+						}
 					}
 					ImGui::PopID();
 				}

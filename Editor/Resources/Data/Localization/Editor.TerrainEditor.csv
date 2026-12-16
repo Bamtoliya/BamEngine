@@ -167,6 +167,11 @@ TerrainEditor,LayerDropInvalid,Drop a .bamterrainlayer asset.,지형 레이어(.
 TerrainEditor,HistoryLayerAssign,Assign Terrain Layer,지형 레이어 할당
 TerrainEditor,HistoryLayerClear,Clear Terrain Layer,지형 레이어 비우기
 TerrainEditor,FoliageTargetLayer,Foliage {} Target Layer,식생 {} 대상 레이어
+TerrainEditor,FoliageEditType,Edit Type,타입 편집
+TerrainEditor,FoliageConvertToType,Convert to Type,타입으로 변환
+TerrainEditor,FoliageConvertSaveTitle,Save Foliage Type,식생 타입 저장
+TerrainEditor,FoliageConvertFailed,Failed to save foliage type: {},식생 타입 저장 실패: {}
+TerrainEditor,FoliageConvertSaved,Converted foliage layer to type: {},식생 레이어를 타입 에셋으로 변환했습니다: {}
 TerrainEditor,HistoryEditLayerInit,Enable Edit Layers,편집 레이어 활성화
 TerrainEditor,HistoryEditLayerAdd,Add Edit Layer,편집 레이어 추가
 TerrainEditor,HistoryEditLayerEdit,Edit Layer Stack,편집 레이어 변경
