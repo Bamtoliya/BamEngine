@@ -8,10 +8,88 @@
 #include "ProjectSessionManager.h"
 #include "ResourceManager.h"
 #include "SpriteSheetBaker.h"
+#include "ThumbnailRenderer.h"
+#include "Renderer.h"
+#include "RHI.h"
+#include "RHITexture.h"
 #include <algorithm>
 #include <cstring>
 
 using namespace std;
+
+namespace
+{
+	bool CaptureThumbnailFrameRGBA(
+		Engine::Model* model,
+		std::vector<uint8>& outRgbaPixels,
+		int32& outWidth,
+		int32& outHeight,
+		std::string* outError = nullptr,
+		f32 yawDegrees = 0.0f)
+	{
+		outRgbaPixels.clear();
+		outWidth = 0;
+		outHeight = 0;
+
+		if (!model)
+		{
+			if (outError) *outError = "Model pointer is null.";
+			return false;
+		}
+
+		if (!ThumbnailRenderer::IsCreated())
+		{
+			if (outError) *outError = "ThumbnailRenderer is not initialized.";
+			return false;
+		}
+
+		auto* rhi = Engine::Renderer::IsCreated() ? Engine::Renderer::Get().GetRHI() : nullptr;
+		if (!rhi)
+		{
+			if (outError) *outError = "Renderer RHI is not available.";
+			return false;
+		}
+
+		auto& thumbRenderer = ThumbnailRenderer::Get();
+		if (!thumbRenderer.SubmitModel(model, yawDegrees))
+		{
+			if (outError) *outError = "ThumbnailRenderer::SubmitModel failed.";
+			return false;
+		}
+
+		Engine::RHITexture* snapshotTex = thumbRenderer.CreateThumbnailTexture();
+		if (!snapshotTex)
+		{
+			if (outError) *outError = "ThumbnailRenderer::CreateThumbnailTexture returned null.";
+			return false;
+		}
+
+		const uint32 texW = snapshotTex->GetWidth();
+		const uint32 texH = snapshotTex->GetHeight();
+		if (texW == 0 || texH == 0)
+		{
+			Engine::Safe_Release(snapshotTex);
+			if (outError) *outError = "Captured thumbnail texture has zero dimensions.";
+			return false;
+		}
+
+		std::vector<uint8> pixels(static_cast<size_t>(texW) * static_cast<size_t>(texH) * 4);
+		const Engine::EResult readResult = rhi->ReadTexturePixels(
+			snapshotTex, pixels.data(), static_cast<uint32>(pixels.size()));
+		Engine::Safe_Release(snapshotTex);
+
+		if (Engine::IsFailure(readResult))
+		{
+			if (outError) *outError = "RHI::ReadTexturePixels failed for captured thumbnail.";
+			return false;
+		}
+
+		outRgbaPixels = std::move(pixels);
+		outWidth = static_cast<int32>(texW);
+		outHeight = static_cast<int32>(texH);
+		return true;
+	}
+}
 
 #pragma region TreeView
 void ContentBrowserPanel::DrawDirectoryTree(const filesystem::path& path, const filesystem::path& rootPath)
@@ -512,7 +590,7 @@ void ContentBrowserPanel::DrawSpriteSheetBakeModal()
 						std::vector<uint8> captured;
 						int32 srcW = 0;
 						int32 srcH = 0;
-						if (!SpriteSheetBaker::CaptureThumbnailFrameRGBA(model, captured, srcW, srcH, &captureError, yawDegrees))
+						if (!CaptureThumbnailFrameRGBA(model, captured, srcW, srcH, &captureError, yawDegrees))
 							return false;
 						if (srcW == config.frameWidth && srcH == config.frameHeight)
 						{

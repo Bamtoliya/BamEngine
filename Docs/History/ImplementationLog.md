@@ -43,6 +43,16 @@ This document tracks implementation details, architectural decisions, and techni
   - 사용자 `GenerateLocalization CompileShaders Engine Editor` 및 `Tools/MCP` `npm run build`·`npm test` 통과.
   - `RenderingFeatureLab` MCP 실환경에서 `fsrActive: true`(`1280×720 → 1920×1080`) 떨림 해소, `Sharpen` CAS(`1.2` 링잉 없음)·`Bloom` 토글, `Shadow` 패스 토글 동작을 확인했다.
 
+### [2026-12-17] 계층 책임 분리 Phase 3-B-2: 엔진 코어 잔여 장르 역의존 3곳(`ActionTimeline`·`Navigation`·`SaveGame`) 훅 분리
+
+- **`ActionTimelineSystem` ↔ `HitboxComponent` 분리 (`ActionTimelineSystem.h/.cpp`, `GameplayCombatSystem.cpp`)**:
+  - `ActionTimelineSystem::SetHitboxWindowHandler()` 정적 훅을 추가하고 `ActionTimelineSystem.cpp`에서 `HitboxComponent.h` 참조를 제거했다. `GameplayCombatSystem.cpp` 정적 등록기에서 엔티티·직계 자식 히트박스 창 제어를 주입한다.
+- **`NavigationSystem` ↔ `ThirdPersonControllerComponent` 분리 (`NavigationSystem.h/.cpp`, `ThirdPersonControllerSystem.cpp`)**:
+  - `NavigationSystem::SetExternalControllerCheck()` 정적 훅을 추가하고 `NavigationSystem.cpp`에서 `ThirdPersonControllerComponent.h` 참조를 제거했다. `ThirdPersonControllerSystem.cpp` 정적 등록기에서 활성 컨트롤러 판별을 주입한다.
+- **`SaveGameManager` ↔ `HealthComponent` 분리 (`SaveGameManager.h/.cpp`, `GameplayCombatSystem.cpp`)**:
+  - `SaveGameManager::SetCheckpointEntityHooks()` 정적 훅을 추가하고 `SaveGameManager.cpp`에서 `HealthComponent.h` 참조를 제거했다. `GameplayCombatSystem.cpp` 정적 등록기에서 `HealthComponent` 체크포인트 캡처/복원을 주입한다.
+- **검증**: 사용자 `Engine`·`Editor`·`Client` 및 `ActionTimelinePlaybackCheck`·`NavigationCheck`·`SaveGameCheck`·`GameplayCommonCheck` 포함 전체 CTest 통과 확인(`SaveGameManager.cpp` `SaveGameDetail` 중괄호 정리 포함).
+
 ### [2026-12-17] 계층 책임 분리 Phase 3-B-1: `GameplayFeedbackService` 분리 및 `ActionCombatHelpers`의 `EngineGameplayTemplates` 격리
 
 - **범용 피드백 인프라 분리 (`GameplayFeedbackService.h/.cpp`)**:
@@ -52,7 +62,7 @@ This document tracks implementation details, architectural decisions, and techni
   - `AnimationSystem.cpp`, `ActionTimelineSystem.cpp`, `CameraSystem.cpp`, `CompositeVFXSystem.cpp`, `ParticleSystem.cpp`, `RuntimeFeatureBindings.cpp`, `GameplaySession.h`의 `#include "ActionCombatHelpers.h"`를 `#include "GameplayFeedbackService.h"`로 전환했다.
 - **`EngineGameplayTemplates` 격리 확장 (`Engine/CMake/GameplayTemplates.cmake`)**:
   - `ActionCombatHelpers.cpp`를 `EngineGameplayTemplates` OBJECT 타깃(`UNITY_BUILD OFF`, `DISABLE_PRECOMPILE_HEADERS ON`)으로 이관하고 `EnTT::EnTT`를 링크해 `Platformer2DHelpers`·`StrategyRpgHelpers`와 함께 템플릿 계층으로 격리했다.
-- **검증 상태**: 코드·CMake·문서 작성 완료. `Engine`·`Editor`·`Client` 및 `GameplayCommonCheck`·`ActionTimelinePlaybackCheck`·`SDKConsumerCheck` 빌드·CTest는 사용자 실행 대기.
+- **검증**: 사용자 `Engine`·`Editor`·`Client` 및 `GameplayCommonCheck`·`ActionTimelinePlaybackCheck`·`SDKConsumerCheck` 포함 전체 CTest 통과 확인.
 
 ### [2026-12-17] 계층 책임 분리 Phase 4-D: `SpriteSheetBaker`의 `BamAssetTools` 편입 및 `LAY-06 == 0` 달성 (Phase 4 완료)
 

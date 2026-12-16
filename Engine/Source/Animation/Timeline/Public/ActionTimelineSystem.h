@@ -41,6 +41,9 @@ private:
 	EResult Initialize(void* arg = nullptr) { return EResult::Success; }
 
 public:
+	using HitboxWindowHandlerFn = void(*)(entt::registry&, entt::entity, bool active, bool includeChildren);
+	static void SetHitboxWindowHandler(HitboxWindowHandlerFn fn);
+
 	static ActionTimelineSystem* Create(void* arg = nullptr);
 	static void PrepareSceneResources(const Scene& scene);
 	virtual void Free() override {}

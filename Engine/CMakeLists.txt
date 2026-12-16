@@ -26,6 +26,8 @@ include(AICore)
 include(InputCore)
 include(AudioCore)
 include(AnimationCore)
+include(GameplayTemplates)
+include(RLBenchmarks)
 if(NOT EMSCRIPTEN)
     include(NetworkCore)
 endif()
@@ -39,6 +41,8 @@ list(REMOVE_ITEM ENGINE_SOURCES
     ${ENGINE_INPUT_CORE_SOURCES}
     ${ENGINE_AUDIO_CORE_SOURCES}
     ${ENGINE_ANIMATION_CORE_SOURCES}
+    ${ENGINE_GAMEPLAY_TEMPLATE_SOURCES}
+    ${ENGINE_RL_BENCHMARK_SOURCES}
     "${ENGINE_DEPENDENCY_SOURCE}"
     "${ENGINE_SHADER_REFLECTION_SOURCE}"
     "${ENGINE_DATA_TABLE_SOURCE}"
@@ -73,7 +77,11 @@ set(_engine_object_targets
     EngineShaderReflection
     EngineDataTable
     EngineResourceDependencies
+    EngineGameplayTemplates
 )
+if(NOT BAMENGINE_SHIPPING)
+    list(APPEND _engine_object_targets EngineRLBenchmarks)
+endif()
 if(NOT EMSCRIPTEN)
     list(APPEND _engine_object_targets EngineNetworkCore)
 endif()
@@ -131,7 +139,11 @@ target_sources(Engine PRIVATE
     $<TARGET_OBJECTS:EngineShaderReflection>
     $<TARGET_OBJECTS:EngineDataTable>
     $<TARGET_OBJECTS:EngineResourceDependencies>
+    $<TARGET_OBJECTS:EngineGameplayTemplates>
 )
+if(NOT BAMENGINE_SHIPPING)
+    target_sources(Engine PRIVATE $<TARGET_OBJECTS:EngineRLBenchmarks>)
+endif()
 if(NOT EMSCRIPTEN)
     target_sources(Engine PRIVATE $<TARGET_OBJECTS:EngineNetworkCore>)
 endif()

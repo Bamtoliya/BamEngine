@@ -1,14 +1,10 @@
 #pragma once
 
-#include "Editor_Includes.h"
+#include "Engine_Includes.h"
 #include <filesystem>
 #include <functional>
 #include <string>
 #include <vector>
-
-BEGIN(Engine)
-class Model;
-END
 
 BEGIN(Editor)
 
@@ -76,15 +72,6 @@ public:
 	static SpriteSheetBakeResult BakeTurntableFromCapture(
 		const SpriteSheetBakeConfig& config,
 		const TurntableCaptureCallback& captureFrameFn);
-
-	// ThumbnailRenderer 오프스크린 파이프라인을 통해 모델 1프레임을 렌더링하고 RGBA8 픽셀을 Readback
-	static bool CaptureThumbnailFrameRGBA(
-		Engine::Model* model,
-		std::vector<uint8>& outRgbaPixels,
-		int32& outWidth,
-		int32& outHeight,
-		std::string* outError = nullptr,
-		f32 yawDegrees = 0.0f);
 };
 
 END

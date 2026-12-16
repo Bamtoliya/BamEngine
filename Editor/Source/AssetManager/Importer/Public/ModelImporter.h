@@ -2,22 +2,16 @@
 
 #include "ImporterInterface.h"
 #include "TextureCompressorInterface.h"
+#include <functional>
 
 namespace Tools::ModelConversion
 {
 	struct Options;
 }
 
-#undef DBG_NEW
-#undef new
 #include "assimp/Importer.hpp"
 #include "assimp/scene.h"
 #include "assimp/postprocess.h"
-
-#ifndef DBG_NEW 
-#define DBG_NEW new ( _NORMAL_BLOCK , __FILE__ , __LINE__ ) 
-#define new DBG_NEW 
-#endif
 
 ENUM()
 enum class EModelPostProcessFlag : uint32
@@ -130,6 +124,10 @@ public:
 	static bool SaveImportOptions(const std::filesystem::path& sidecarPath, const ModelImportDesc& desc);
 	static bool LoadImportOptions(const std::filesystem::path& sidecarPath, ModelImportDesc& outDesc);
 	static std::filesystem::path ResolveSidecarPath(const std::filesystem::path& modelOrSourcePath, const std::filesystem::path& destDir = {});
+
+	using AssetFileHook = std::function<void(const filesystem::path&)>;
+	static void SetOnMeshFilePublished(AssetFileHook hook);
+	static void SetOnEmbeddedTextureWritten(AssetFileHook hook);
 private:
 	std::optional<EResult> FinalizeOneStep(ModelImportTask& task);
 };

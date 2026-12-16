@@ -7,7 +7,7 @@
 #include "AnimationEvaluator.h"
 #include "Scene.h"
 #include "AnimationSceneQuery.h"
-#include "ActionCombatHelpers.h"
+#include "GameplayFeedbackService.h"
 #include "Skeleton.h"
 #include "AnimatorPoseUpdate.h"
 #include "RootMotion.h"

@@ -36,7 +36,7 @@
 #include <tuple>
 #include <unordered_map>
 #include "SplineCurve.h"
-#include "ActionCombatHelpers.h"
+#include "GameplayFeedbackService.h"
 #include "EventBindingSystem.h"
 #include "MaterialInterface.h"
 #include "Texture.h"

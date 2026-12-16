@@ -1,6 +1,7 @@
 ﻿#pragma once
 
-#include "Editor_Includes.h"
+#include "Engine_Includes.h"
+#include "Base.h"
 #include "ImportJob.h"
 
 BEGIN(Editor)

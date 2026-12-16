@@ -1,6 +1,6 @@
 #include "Runtime/Private/RuntimeFeatureBindings.h"
 #include "RuntimeLifecycleHooks.h"
-#include "ActionCombatHelpers.h"
+#include "GameplayFeedbackService.h"
 #include "Gameplay/Private/GameplaySession.h"
 #include "Scene.h"
 #include "SceneEnvironment.h"

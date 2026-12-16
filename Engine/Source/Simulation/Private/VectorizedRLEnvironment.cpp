@@ -1,6 +1,8 @@
 #include "VectorizedRLEnvironment.h"
 
+#if !BAM_SHIPPING
 #include "CartPoleEnvironment.h"
+#endif
 #include "SceneRLEnvironment.h"
 
 namespace Engine
@@ -45,6 +47,7 @@ namespace Engine
 
 	std::shared_ptr<VectorizedRLEnvironment> VectorizedRLEnvironment::CreateCartPole(std::size_t numEnvs, bool autoReset)
 	{
+#if !BAM_SHIPPING
 		return std::make_shared<VectorizedRLEnvironment>(
 			numEnvs,
 			[](std::size_t) -> std::unique_ptr<IRLEnvironment>
@@ -52,6 +55,11 @@ namespace Engine
 				return std::make_unique<CartPoleEnvironment>();
 			},
 			autoReset);
+#else
+		(void)numEnvs;
+		(void)autoReset;
+		return nullptr;
+#endif
 	}
 
 	std::shared_ptr<VectorizedRLEnvironment> VectorizedRLEnvironment::CreateSceneNavigation(std::size_t numEnvs, bool autoReset)

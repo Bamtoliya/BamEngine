@@ -6,6 +6,7 @@
 #include "ThirdPersonControllerComponent.h"
 #include "SpringArmComponent.h"
 #include "InputManager.h"
+#include "NavigationSystem.h"
 #include "HealthComponent.h"
 #include "ActionCombatHelpers.h"
 #include "CameraComponent.h"
@@ -49,6 +50,17 @@ void ThirdPersonControllerSystem::OnUpdate(entt::registry& globalRegistry, const
 
 namespace
 {
+    struct ThirdPersonNavHookRegistrar
+    {
+        ThirdPersonNavHookRegistrar()
+        {
+            NavigationSystem::SetExternalControllerCheck([](const entt::registry& world, entt::entity entity) -> bool
+            {
+                return TryGetEnabledComponent<ThirdPersonControllerComponent>(world, entity) != nullptr;
+            });
+        }
+    } s_ThirdPersonNavHookRegistrar;
+
     struct ThirdPersonMoveInput
     {
         vec2 Axis;

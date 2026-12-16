@@ -4,7 +4,6 @@
 #include "NavGrid.h"
 #include "ComponentEnable.h"
 #include "CharacterControllerComponent.h"
-#include "ThirdPersonControllerComponent.h"
 #include "Scene.h"
 #include "TransformComponent.h"
 #include "WorldTransformComponent.h"
@@ -28,6 +27,12 @@ BEGIN(Engine)
 
 namespace
 {
+	NavigationSystem::ExternalControllerCheckFn s_ExternalControllerCheck = nullptr;
+
+	bool IsExternallyControlled(const entt::registry& world, entt::entity entity)
+	{
+		return s_ExternalControllerCheck && s_ExternalControllerCheck(world, entity);
+	}
 	vec3 GetEntityWorldPosition(const entt::registry& world, entt::entity entity)
 	{
 		if (const auto* wt = world.try_get<WorldTransformComponent>(entity))
@@ -275,6 +280,11 @@ EResult NavigationSystem::Initialize(void* arg)
 	return EResult::Success;
 }
 
+void NavigationSystem::SetExternalControllerCheck(ExternalControllerCheckFn fn)
+{
+	s_ExternalControllerCheck = fn;
+}
+
 NavigationSystem* NavigationSystem::Create(void* arg)
 {
 	NavigationSystem* instance = new NavigationSystem();
@@ -435,7 +445,7 @@ bool NavigationSystem::TrySetClickDestination(Scene& scene, const mat4& inverseV
 			(flag && (!flag->IsActiveInHierarchy() || HasFlag(flag->effectiveFlags, EEntityFlag::Dead) ||
 				HasFlag(flag->effectiveFlags, EEntityFlag::Paused))) ||
 			(TryGetEnabledComponent<CharacterControllerComponent>(world, entity) &&
-				TryGetEnabledComponent<ThirdPersonControllerComponent>(world, entity)))
+				IsExternallyControlled(world, entity)))
 			continue;
 		if (agentEntity != entt::null)
 			return false;
@@ -544,7 +554,7 @@ void NavigationSystem::ProcessRegistry(entt::registry& world, f32 dt, const Scen
 		auto* controller = TryGetEnabledComponent<CharacterControllerComponent>(world, entity);
 		const auto* hierarchy = world.try_get<HierarchyComponent>(entity);
 		if (controller && (!scene || !world.all_of<WorldTransformComponent>(entity) ||
-			TryGetEnabledComponent<ThirdPersonControllerComponent>(world, entity) ||
+			IsExternallyControlled(world, entity) ||
 			(hierarchy && hierarchy->parent != entt::null)))
 			continue;
 

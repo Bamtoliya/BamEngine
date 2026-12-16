@@ -20,6 +20,8 @@ file(GLOB_RECURSE EDITOR_HEADERS CONFIGURE_DEPENDS "${EDITOR_SOURCE_DIR}/*.h")
 file(GLOB_RECURSE EDITOR_SOURCES CONFIGURE_DEPENDS "${EDITOR_SOURCE_DIR}/*.cpp")
 file(GLOB_RECURSE EDITOR_INLINE CONFIGURE_DEPENDS "${EDITOR_SOURCE_DIR}/*.inl")
 list(FILTER EDITOR_SOURCES EXCLUDE REGEX ".*/ImGui/(ConsolePanel|MetricsPanel|NetworkProfilerPanel|AssetReferencePanel)/Private/.*\\.cpp$")
+include(AssetTools)
+list(REMOVE_ITEM EDITOR_SOURCES ${EDITOR_ASSET_TOOLS_SOURCES})
 
 # 소스 목록 취합 및 IDE 트리 구조 생성
 list(APPEND EDITOR_SOURCES ${EDITOR_INLINE})
@@ -127,6 +129,7 @@ target_include_directories(Editor
 target_link_libraries(Editor
     PRIVATE
         BamEngine
+        BamAssetTools
         BamTools::ModelConverter
         TextureConverter
         imgui::imgui

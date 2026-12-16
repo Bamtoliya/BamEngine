@@ -4,6 +4,8 @@
 #include "ResourceManager.h"
 #include "Sprite.h"
 
+using namespace Editor;
+
 EResult SpriteImporter::Import(const filesystem::path& sourcePath, const filesystem::path& destDir, void* arg)
 {
 	wstring extension = sourcePath.extension().wstring();

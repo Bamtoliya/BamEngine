@@ -57,13 +57,17 @@ namespace Engine
         [[nodiscard]] bool MigrateSaveData(SaveGameData& data,
             uint32 targetVersion = SaveGameData::CurrentSchemaVersion) const;
 
-        // 씬 체크포인트 헬퍼: 엔티티의 TransformComponent::position / HealthComponent 자동 캡처
+        // 씬 체크포인트 헬퍼: 엔티티의 TransformComponent::position 및 등록된 확장 상태(체력 등) 자동 캡처
         [[nodiscard]] static bool CaptureCheckpointFromEntity(const Scene& scene, entt::entity playerEntity,
             std::string_view sceneUri, std::string_view checkpointId, SaveGameData& outData);
 
         // 씬 체크포인트 헬퍼: 저장된 세이브 데이터로 엔티티 복원
         [[nodiscard]] static bool ApplyCheckpointToEntity(Scene& scene, entt::entity playerEntity,
             const SaveGameData& data);
+
+        using CheckpointCaptureHook = void(*)(const Scene&, entt::entity, SaveGameData&);
+        using CheckpointApplyHook = void(*)(Scene&, entt::entity, const SaveGameData&);
+        static void SetCheckpointEntityHooks(CheckpointCaptureHook captureHook, CheckpointApplyHook applyHook);
 
     private:
         struct SaveMigrationEntry

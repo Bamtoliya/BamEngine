@@ -132,14 +132,22 @@ def run_audit(repo_root: Path) -> dict:
         if CLIENT_EDITOR_PAT.search(text):
             client_editor_leaks.append(rel)
 
+    asset_tools_stems: set[str] = {"ImporterInterface"}
+    asset_tools_cmake = repo_root / "Editor/CMake/AssetTools.cmake"
+    if asset_tools_cmake.exists():
+        for m in re.finditer(r"/([A-Za-z0-9_]+)\.cpp", asset_tools_cmake.read_text(encoding="utf-8", errors="ignore")):
+            asset_tools_stems.add(m.group(1))
+
     editor_asset_tools: list[str] = []
     for sub in ["Editor/Source/AssetManager/Importer", "Editor/Source/AssetManager/Baking"]:
         p = repo_root / sub
         if p.exists():
             for fp in sorted(p.rglob("*.h")):
+                if fp.stem in asset_tools_stems or fp.stem.endswith("Modal"):
+                    continue
                 editor_asset_tools.append(rel_posix(fp, repo_root))
     validator = repo_root / "Editor/Source/AssetManager/Public/AssetReferenceValidator.h"
-    if validator.exists():
+    if validator.exists() and validator.stem not in asset_tools_stems:
         editor_asset_tools.append(rel_posix(validator, repo_root))
 
     picking_files.sort(key=lambda x: (-x["count"], x["file"]))

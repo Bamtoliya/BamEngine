@@ -10,6 +10,8 @@
 #include <memory>
 #include <Windows.h>
 
+using namespace Editor;
+
 tagTextureImportDesc TextureImporter::GetDefaultImportDesc(const filesystem::path& sourcePath)
 {
 	tagTextureImportDesc desc{};

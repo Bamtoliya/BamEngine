@@ -10,6 +10,9 @@
 #include "ModelImportTask.h"
 #include "ThumbnailRenderer.h"
 #include "AssetWorkerHost.h"
+#include "AssetCache.h"
+#include "HotReloadManager.h"
+#include "AssetHotReloadManager.h"
 
 #include <memory>
 
@@ -55,6 +58,16 @@ EResult AssetManager::Initialize(void* arg)
 	m_Importers[".bamtex"] = SpriteImporter::Create();
 
 	m_Importers[".fbx"] = ModelImporter::Create();
+	ModelImporter::SetOnMeshFilePublished([](const filesystem::path& meshPath)
+	{
+		if (HotReloadManager::IsCreated())
+			HotReloadManager::Get().GetAssetReloader().RecordMeshFileState(meshPath);
+	});
+	ModelImporter::SetOnEmbeddedTextureWritten([](const filesystem::path& texPath)
+	{
+		if (AssetCache::IsCreated())
+			AssetCache::Get().RequestInvalidate(texPath);
+	});
 
 	m_Importers[".obj"] = m_Importers[".fbx"];
 	Safe_AddRef(m_Importers[".obj"]);

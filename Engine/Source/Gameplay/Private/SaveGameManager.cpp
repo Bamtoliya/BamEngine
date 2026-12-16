@@ -2,7 +2,6 @@
 #include "PlatformPath.h"
 #include "Scene.h"
 #include "TransformComponent.h"
-#include "HealthComponent.h"
 #include "Logger.h"
 #include "Adapters/GlmArchiveAdapter.h"
 #include <archive/JsonArchive.h>
@@ -29,6 +28,8 @@ namespace Engine
 {
     namespace SaveGameDetail
     {
+        SaveGameManager::CheckpointCaptureHook s_CheckpointCaptureHook = nullptr;
+        SaveGameManager::CheckpointApplyHook s_CheckpointApplyHook = nullptr;
         struct SaveSlotMetadataDto
         {
             std::string slotName{};
@@ -554,6 +555,12 @@ namespace Engine
         return result;
     }
 
+    void SaveGameManager::SetCheckpointEntityHooks(CheckpointCaptureHook captureHook, CheckpointApplyHook applyHook)
+    {
+        SaveGameDetail::s_CheckpointCaptureHook = captureHook;
+        SaveGameDetail::s_CheckpointApplyHook = applyHook;
+    }
+
     bool SaveGameManager::CaptureCheckpointFromEntity(const Scene& scene, entt::entity playerEntity,
         std::string_view sceneUri, std::string_view checkpointId, SaveGameData& outData)
     {
@@ -575,10 +582,9 @@ namespace Engine
             outData.playerEulerRotation = transform->eulerRotation;
         }
 
-        if (const auto* health = registry.try_get<HealthComponent>(playerEntity))
+        if (SaveGameDetail::s_CheckpointCaptureHook)
         {
-            outData.playerHealth = health->currentHealth;
-            outData.playerMaxHealth = health->maxHealth;
+            SaveGameDetail::s_CheckpointCaptureHook(scene, playerEntity, outData);
         }
 
         return true;
@@ -599,11 +605,9 @@ namespace Engine
             (void)transform->SetEulerRotation(data.playerEulerRotation);
         }
 
-        if (auto* health = registry.try_get<HealthComponent>(playerEntity))
+        if (SaveGameDetail::s_CheckpointApplyHook)
         {
-            health->maxHealth = data.playerMaxHealth;
-            health->currentHealth = data.playerHealth;
-            health->isDead = (health->currentHealth <= 0.0f);
+            SaveGameDetail::s_CheckpointApplyHook(scene, playerEntity, data);
         }
 
         return true;

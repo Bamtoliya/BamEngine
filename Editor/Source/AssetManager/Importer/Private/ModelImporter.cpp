@@ -5,25 +5,36 @@
 #include "ModelImportTask.h"
 #include "ModelConverter.h"
 #include "TextureImporter.h"
+#include "MaterialInstance.h"
 #include "AssetWorkerHost.h"
 #include "ResourceManager.h"
 #include "Logger.h"
 #include "PlatformPath.h"
 #include "AssetOutputRedirect.h"
 #include "ModelSubfolderHelper.h"
-#include "AssetCache.h"
 
-#pragma push_macro("new")
-#undef new
 #include <archive/BeveArchive.h>
 #include <archive/JsonArchive.h>
-#pragma pop_macro("new")
 
-#include "HotReloadManager.h"
-#include "AssetHotReloadManager.h"
+using namespace Editor;
 
 namespace Editor
 {
+	namespace
+	{
+		ModelImporter::AssetFileHook g_OnMeshFilePublished;
+		ModelImporter::AssetFileHook g_OnEmbeddedTextureWritten;
+	}
+
+	void ModelImporter::SetOnMeshFilePublished(AssetFileHook hook)
+	{
+		g_OnMeshFilePublished = std::move(hook);
+	}
+
+	void ModelImporter::SetOnEmbeddedTextureWritten(AssetFileHook hook)
+	{
+		g_OnEmbeddedTextureWritten = std::move(hook);
+	}
 	struct ModelFinalizeState
 	{
 		~ModelFinalizeState() noexcept;
@@ -724,9 +735,9 @@ namespace
 				BAM_LOG(Error, "Editor", "Asset", "Mesh rollback failed: path={}, backup={}, error={}",
 					Engine::Unicode::WideToUtf8(saved.PublishedPath.wstring()), backupPath, ec.message());
 			}
-			else if (HotReloadManager::IsCreated())
+			else if (g_OnMeshFilePublished)
 			{
-				HotReloadManager::Get().GetAssetReloader().RecordMeshFileState(saved.PublishedPath);
+				g_OnMeshFilePublished(saved.PublishedPath);
 			}
 		}
 	}
@@ -1244,8 +1255,8 @@ namespace
 						}
 					}
 
-					if (wroteEmbeddedFile && AssetCache::IsCreated())
-						AssetCache::Get().RequestInvalidate(texFilePath);
+					if (wroteEmbeddedFile && g_OnEmbeddedTextureWritten)
+						g_OnEmbeddedTextureWritten(texFilePath);
 
 					material.SetTextureBySlot(slot, ResourceHandle<Texture>(handle));
 					return EResult::Success;
@@ -2003,8 +2014,8 @@ std::optional<EResult> ModelImporter::FinalizeOneStep(ModelImportTask& task)
 			saved.File->Owned = false;
 			++state->NextPublish;
 
-			if (HotReloadManager::IsCreated())
-				HotReloadManager::Get().GetAssetReloader().RecordMeshFileState(meshPath);
+			if (g_OnMeshFilePublished)
+				g_OnMeshFilePublished(meshPath);
 
 			const double publishMs =
 				std::chrono::duration<double, std::milli>(Clock::now() - publishStart).count();

@@ -22,6 +22,9 @@ private:
 	static inline std::unordered_map<const Scene*, std::shared_ptr<NavMesh>> s_SceneNavMeshes;
 
 public:
+	using ExternalControllerCheckFn = bool(*)(const entt::registry&, entt::entity);
+	static void SetExternalControllerCheck(ExternalControllerCheckFn fn);
+
 	static NavigationSystem* Create(void* arg = nullptr);
 	virtual void Free() override;
 

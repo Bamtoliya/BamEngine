@@ -18,6 +18,8 @@
 #include <memory>
 #include <sstream>
 
+using namespace Editor;
+
 IMPLEMENT_SINGLETON(AssetWorkerHost)
 
 namespace

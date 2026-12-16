@@ -9,7 +9,6 @@
 #include "WorldTransformComponent.h"
 #include "FlagComponent.h"
 #include "HierarchyComponent.h"
-#include "HitboxComponent.h"
 #include "ResourceManager.h"
 #include "ResourceHandle.h"
 #include "AudioManager.h"
@@ -34,7 +33,7 @@
 #include "ActionTimelineEvents.h"
 #include "ActionTimelinePlayback.h"
 #include "SystemManager.h"
-#include "ActionCombatHelpers.h"
+#include "GameplayFeedbackService.h"
 #include <algorithm>
 #include <chrono>
 #include <filesystem>
@@ -43,6 +42,7 @@
 
 namespace
 {
+	ActionTimelineSystem::HitboxWindowHandlerFn s_HitboxWindowHandler = nullptr;
 	enum class TimelineResourceLoadStage { ScenePreparation, Playback };
 	using TimelineClock = std::chrono::steady_clock;
 
@@ -202,14 +202,8 @@ namespace
 	// 엔티티와 직계 자식의 히트박스를 함께 켜거나 끈다.
 	void SetTimelineHitboxesActive(entt::registry& world, entt::entity entity, bool active)
 	{
-		if (auto* hitbox = world.try_get<HitboxComponent>(entity)) hitbox->SetActive(active);
-		const auto* hier = world.try_get<HierarchyComponent>(entity);
-		if (!hier) return;
-		for (entt::entity child : hier->children)
-		{
-			if (!world.valid(child)) continue;
-			if (auto* childHitbox = world.try_get<HitboxComponent>(child)) childHitbox->SetActive(active);
-		}
+		if (s_HitboxWindowHandler)
+			s_HitboxWindowHandler(world, entity, active, true);
 	}
 
 	// 추적하던 재생 세션을 끝낸다. 세션이 연 히트박스 창은 사유와 관계없이 닫고, 종료 이벤트는 씬 갱신 뒤에 보낸다.
@@ -311,7 +305,7 @@ namespace
 		Engine::TimelineCamera::EndCameraOverride(world, timeline);
 		ReleaseHeldVFXForOwner(world, entity, true);
 		if (timeline.hitboxWindowOpen) SetTimelineHitboxesActive(world, entity, false);
-		else if (auto* hitbox = world.try_get<HitboxComponent>(entity)) hitbox->SetActive(false);
+		else if (s_HitboxWindowHandler) s_HitboxWindowHandler(world, entity, false, false);
 	}
 
 	void EnsureDestroyHook(entt::registry& world)
@@ -521,6 +515,11 @@ bool Engine::IsActionTimelineParticleFinished(const ParticleEffectComponent& par
 	{
 		return !emitter.particles.empty() || emitter.gpuVisible;
 	});
+}
+
+void ActionTimelineSystem::SetHitboxWindowHandler(HitboxWindowHandlerFn fn)
+{
+	s_HitboxWindowHandler = fn;
 }
 
 ActionTimelineSystem* ActionTimelineSystem::Create(void* arg)

@@ -1,4 +1,6 @@
 ﻿#include "GameplayCombatSystem.h"
+#include "ActionTimelineSystem.h"
+#include "SaveGameManager.h"
 #include "ComponentEnable.h"
 #include "HitboxComponent.h"
 #include "ActionCombatHelpers.h"
@@ -28,6 +30,52 @@ BEGIN(Engine)
 
 namespace
 {
+	struct GameplayCoreHooksRegistrar
+	{
+		GameplayCoreHooksRegistrar()
+		{
+			ActionTimelineSystem::SetHitboxWindowHandler(
+				[](entt::registry& world, entt::entity entity, bool active, bool includeChildren)
+				{
+					if (auto* hitbox = world.try_get<HitboxComponent>(entity))
+						hitbox->SetActive(active);
+					if (!includeChildren)
+						return;
+					const auto* hier = world.try_get<HierarchyComponent>(entity);
+					if (!hier)
+						return;
+					for (entt::entity child : hier->children)
+					{
+						if (!world.valid(child))
+							continue;
+						if (auto* childHitbox = world.try_get<HitboxComponent>(child))
+							childHitbox->SetActive(active);
+					}
+				});
+
+			SaveGameManager::SetCheckpointEntityHooks(
+				[](const Scene& scene, entt::entity playerEntity, SaveGameData& outData)
+				{
+					const auto& registry = scene.GetRegistry();
+					if (const auto* health = registry.try_get<HealthComponent>(playerEntity))
+					{
+						outData.playerHealth = health->currentHealth;
+						outData.playerMaxHealth = health->maxHealth;
+					}
+				},
+				[](Scene& scene, entt::entity playerEntity, const SaveGameData& data)
+				{
+					auto& registry = scene.GetRegistry();
+					if (auto* health = registry.try_get<HealthComponent>(playerEntity))
+					{
+						health->maxHealth = data.playerMaxHealth;
+						health->currentHealth = data.playerHealth;
+						health->isDead = (health->currentHealth <= 0.0f);
+					}
+				});
+		}
+	} s_GameplayCoreHooksRegistrar;
+
 	vec3 GetEntityWorldPosition(const entt::registry& world, entt::entity entity)
 	{
 		if (const auto* wt = world.try_get<WorldTransformComponent>(entity))
