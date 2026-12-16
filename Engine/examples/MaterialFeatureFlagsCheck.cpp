@@ -96,5 +96,39 @@ int main()
 		std::cout << "[FAIL] out-of-range slot must give 0" << std::endl;
 		++failures;
 	}
+
+	// 내장 파라미터 스키마: 셰이딩 모델·블렌드 모드별 필수 키·기본값·범위 및 별칭 조회 일치 검사
+	const auto hasSpec = [](const std::vector<BuiltInMaterialParameterSpec>& specs, const char* key)
+	{
+		for (const auto& s : specs)
+			if (std::string(s.name) == key) return true;
+		return false;
+	};
+	const auto sssSpecs = GetBuiltInMaterialParameterSpecs(
+		EMaterialDomain::Surface, ERenderPassType::Geometry, EShadingModel::Subsurface, EBlendMode::Masked);
+	const bool sssOk = hasSpec(sssSpecs, "BaseColor") && hasSpec(sssSpecs, "Roughness") &&
+		hasSpec(sssSpecs, "SubsurfaceColor") && hasSpec(sssSpecs, "SubsurfaceStrength") &&
+		hasSpec(sssSpecs, "AlphaCutoff") && !hasSpec(sssSpecs, "ClearCoat");
+	std::cout << (sssOk ? "[PASS] " : "[FAIL] ") << "BuiltInMaterialParameterSpecs(Subsurface+Masked)" << std::endl;
+	if (!sssOk) ++failures;
+
+	const auto unlitSpecs = GetBuiltInMaterialParameterSpecs(
+		EMaterialDomain::Surface, ERenderPassType::Geometry, EShadingModel::Unlit, EBlendMode::Opaque);
+	const bool unlitOk = hasSpec(unlitSpecs, "BaseColor") && hasSpec(unlitSpecs, "EmissiveColor") &&
+		!hasSpec(unlitSpecs, "Roughness") && !hasSpec(unlitSpecs, "AlphaCutoff");
+	std::cout << (unlitOk ? "[PASS] " : "[FAIL] ") << "BuiltInMaterialParameterSpecs(Unlit+Opaque)" << std::endl;
+	if (!unlitOk) ++failures;
+
+	const auto* sssColorSpec = FindBuiltInMaterialParameterSpec("subsurfacecolor");
+	const auto* sssStrengthSpec = FindBuiltInMaterialParameterSpec("SubsurfaceStrength");
+	const auto* anisoSpec = FindBuiltInMaterialParameterSpec("Anisotropy");
+	const auto* aliasColorSpec = FindBuiltInMaterialParameterSpec("Color");
+	const bool metaOk = sssColorSpec && sssColorSpec->isColor && sssColorSpec->defaultValue.x == 1.0f &&
+		sssStrengthSpec && sssStrengthSpec->maxValue == 4.0f &&
+		anisoSpec && anisoSpec->minValue == -1.0f && anisoSpec->maxValue == 1.0f &&
+		aliasColorSpec && std::string(aliasColorSpec->name) == "BaseColor";
+	std::cout << (metaOk ? "[PASS] " : "[FAIL] ") << "FindBuiltInMaterialParameterSpec metadata & aliases" << std::endl;
+	if (!metaOk) ++failures;
+
 	return failures == 0 ? 0 : 1;
 }

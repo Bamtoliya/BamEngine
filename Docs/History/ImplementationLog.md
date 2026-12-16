@@ -2,6 +2,36 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-16] 머티리얼 내장 파라미터 스키마 및 에디터 유효 파라미터(Copy-on-Write) 노출
+
+- **설계 문서 (`Docs/Technical/Render/MaterialParameterSchemaDesign.md`, `Docs/Technical/INDEX.md`)**:
+  - `Domain / PrimaryPass / ShadingModel / BlendMode`별 엔진 내장 파라미터와 `m_BufferLayout` 커스텀 파라미터의 노출·병합·Copy-on-Write 저장·리셋 계약을 정의했다.
+- **엔진 스키마 단일화 (`Engine/Source/Render/Material/Public/MaterialInterface.h`, `Engine/Source/Render/Material/Private/MaterialInterface.cpp`)**:
+  - `EMaterialParameterCategory`, `BuiltInMaterialParameterSpec`, `GetBuiltInMaterialParameterSpecs()`, `FindBuiltInMaterialParameterSpec()`, `MakeMaterialParameterFromSpec()`를 추가하고 `BuildMaterialConstants()`의 `Subsurface`·`ClearCoat`·`Cloth` 기본값을 동일 스키마 테이블(`kBuiltInParamTable`)에서 읽도록 통일했다.
+- **에디터 유효 파라미터 UI (`Editor/Source/ImGui/ResourceEditor/Private/MaterialEditor.cpp`, `Editor/Resources/Data/Localization/Editor.MaterialEditor.csv`)**:
+  - `MaterialEditor::DrawParameters()`가 스키마 + 베이스 + 로컬 + `m_BufferLayout` 파라미터를 4개 그룹(`Surface (PBR)` / `Shading Model` / `Blend` / `Custom`)으로 병합 표시한다.
+  - 출처 상태(`Default` / `Inherited` / `Override` / `Unused`)를 표시하고, `Default`·`Inherited` 편집 시 스키마의 `min/max/isColor` 메타데이터를 보존해 로컬에 저장(Copy-on-Write)하며, 액션 메뉴에서 `RestoreDefaultBinding` / `RestoreInheritedBinding`으로 원복할 수 있다.
+- **단위 검증 추가 (`Engine/examples/MaterialFeatureFlagsCheck.cpp`)**:
+  - `Subsurface+Masked`, `Unlit+Opaque` 스키마 목록, `SubsurfaceStrength(0..4)`·`Anisotropy(-1..1)` 범위 및 `Color` 별칭 조회 검증을 추가했다.
+- **검증**: 사용자 `GenerateLocalization`·`BamEngine`·`Editor`·`MaterialFeatureFlagsCheck` 빌드 및 CTest 통과. MCP 라이브 에디터(`NatureValley`)에서 `SampleTree__Beech_Leaves_.bammatinst`의 `SubsurfaceColor`/`SubsurfaceStrength`/`Roughness` Copy-on-Write 저장, 나무 잎 올리브 색조 해소, UI/로캘 경고·오류 없음 확인. 미검증/후속: 커스텀 HLSL 패스 DXC 리플렉션 자동 추출(3단계).
+
+### [2026-12-16] 날씨·표면 퇴적 Phase W3: Top-Down Weather Occlusion + 먹구름 연동 및 엔진 범위 마감(B안)
+
+- **RHI Bindless Graphics 및 Depth-Only 배리어 보강 (`RHI.h`, `DirectX12RHI.h/.cpp`)**:
+  - `PeekBindlessIndex(RHITexture*)`를 추가해 `Submit` 단계에서 배리어 없이 읽기 전용 SRV 인덱스를 조회할 수 있게 했다.
+  - `DirectX12RHI::ApplyShaderResources()`의 Graphics Fast/Slow Path 양쪽에 `BINDLESS_TEXTURE_ROOT_INDEX (12)`(`t0.., space4`)를 바인딩해 기존 `terrainPS`의 `t0~t23, space3` 슬롯과 충돌 없이 Bindless 텍스처 샘플링을 지원한다.
+  - `EndRenderPass()`에서 Depth-Only 패스(`rtCount == 0`, `ETextureUsage::Sampler`) 종료 시 깊이 텍스처를 `D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE`로 전이한다.
+- **Top-Down Weather Occlusion 패스 및 먹구름 연동 (`CameraBuffer.h`, `common.hlsli`, `DeferredSceneRenderer.h/.cpp`, `weatherOcclusion.hlsli`, `BINDING_LAYOUT.md`)**:
+  - `CameraBuffer`에 `weatherOcclusionBounds` + `weatherOcclusionTextureIndex`를 추가(`17,824 → 17,856` bytes)하고, 512×512 `D32_FLOAT` 64m×64m(`0.5m` 스냅) 탑다운 깊이 패스(`WeatherOcclusionPass`)를 추가했다.
+  - 에디터 `GeometryPass`의 `priority == 0` 환경에서 언더플로우를 방지(`(priority > 0) ? (priority - 1) : 0`)하고 `m_WeatherOcclusionDepthValid`로 첫 프레임 미기록 읽기를 차단했다.
+  - `weatherOcclusion.hlsli`의 4-tap PCF `SampleWeatherOcclusion(worldPos)`를 `surfaceAccumulation.hlsli`, `surfaceWetness.hlsli`, `terrainPuddles.hlsli`, `waterSurfacePS.hlsl`에 연결했다.
+  - `BuildSkyAtmosphereData()`에서 Rain/Snow/Ash 강도에 따라 `VolumetricCloud`의 `CloudAlbedo`/`ExtinctionFactor`/`AmbientOcclusionStrength`를 변조하도록 연동했다.
+- **엔진·클라이언트 경계 결정 (B안)**:
+  - `Docs/Plans/World/WeatherAndSurfaceAccumulationPlan.md`에 W3 완료와 함께, 장르·아트 종속성이 높은 W4(전용 눈/재 파티클)·W5(전용 눈/재 발자국 맵)는 범용 GPU 파티클/머티리얼 확장 계층 도입 후 클라이언트·에셋 레벨로 이관하기로 기록하고 엔진 측 날씨 작업을 마감했다.
+- **검증 상태**:
+  - `cmake --build out/build/x64-ninja-debug --target CompileShaders Engine Editor` 빌드 통과(사용자 실행).
+  - `NatureValley` 에디터 실환경 MCP 검증 완료: 호숫가 경계(풀·흙·수면) 위 임시 지붕(`12×0.5×12`, `castShadow=true`) 배치 후 Snow(지붕 위 적설 + 아래 흙/풀/바닥 차단 + 설운), Rain(아래 젖음·수면 빗방울 파장 차단 + 먹구름), Ashfall(아래 화산재·불씨 차단 + 화산재 구름) 3종 모두 정상 동작 및 RHI/D3D12 오류 0건 확인.
+
 ### [2026-12-16] 날씨·표면 퇴적 Phase W1~W2: 공간 WeatherMap 상수, 눈·화산재 퇴적, 식생·수면 빗방울 파장
 
 - **Phase W1 (`SceneWeatherComponent.h`, `Engine.csv`, `SceneEnvironment.h/.cpp`, `CameraBuffer.h`, `common.hlsli`, `DeferredSceneRenderer.cpp`, `BINDING_LAYOUT.md`)**:

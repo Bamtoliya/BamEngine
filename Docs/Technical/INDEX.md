@@ -42,6 +42,7 @@
 - [BuiltInResourcesAndShaders.md](Render/BuiltInResourcesAndShaders.md)
 - [GpuDrivenM1Stage1.md](Render/GpuDrivenM1Stage1.md)
 - [MaterialGraphSynchronizationAndStageDesign.md](Render/MaterialGraphSynchronizationAndStageDesign.md)
+- [MaterialParameterSchemaDesign.md](Render/MaterialParameterSchemaDesign.md)
 - [MaterialPrimaryPassTypeDesign.md](Render/MaterialPrimaryPassTypeDesign.md)
 
 ## UI

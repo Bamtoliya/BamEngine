@@ -1034,6 +1034,115 @@ uint32 MaterialInterface::TextureFeatureFlags(uint32 slot, const Texture* textur
     return MaterialTextureFlag(slot) | (isBC5 ? MaterialTextureBC5Flag(slot) : 0u);
 }
 
+namespace
+{
+    const BuiltInMaterialParameterSpec kBuiltInParamTable[] = {
+        // Surface (Geometry)
+        { "BaseColor",          EMaterialParameterType::Float4, EMaterialParameterCategory::Surface,      vec4(1.0f, 1.0f, 1.0f, 1.0f), 0.0f, 1.0f, true  },
+        { "Roughness",          EMaterialParameterType::Float,  EMaterialParameterCategory::Surface,      vec4(0.2f, 0.0f, 0.0f, 0.0f), 0.0f, 1.0f, false },
+        { "Metallic",           EMaterialParameterType::Float,  EMaterialParameterCategory::Surface,      vec4(0.0f, 0.0f, 0.0f, 0.0f), 0.0f, 1.0f, false },
+        { "SpecularLevel",      EMaterialParameterType::Float,  EMaterialParameterCategory::Surface,      vec4(0.5f, 0.0f, 0.0f, 0.0f), 0.0f, 1.0f, false },
+        { "AO",                 EMaterialParameterType::Float,  EMaterialParameterCategory::Surface,      vec4(1.0f, 0.0f, 0.0f, 0.0f), 0.0f, 1.0f, false },
+        { "Cavity",             EMaterialParameterType::Float,  EMaterialParameterCategory::Surface,      vec4(0.5f, 0.0f, 0.0f, 0.0f), 0.0f, 1.0f, false },
+        { "EmissiveColor",      EMaterialParameterType::Float3, EMaterialParameterCategory::Surface,      vec4(0.0f, 0.0f, 0.0f, 0.0f), 0.0f, 1.0f, true  },
+        // Blend (Masked)
+        { "AlphaCutoff",        EMaterialParameterType::Float,  EMaterialParameterCategory::Blend,        vec4(DEFAULT_ALPHA_CUTOFF, 0.0f, 0.0f, 0.0f), 0.0f, 1.0f, false },
+        // ShadingModel
+        { "SubsurfaceColor",    EMaterialParameterType::Float3, EMaterialParameterCategory::ShadingModel, vec4(1.0f, 0.55f, 0.40f, 0.0f), 0.0f, 1.0f, true  },
+        { "SubsurfaceStrength", EMaterialParameterType::Float,  EMaterialParameterCategory::ShadingModel, vec4(1.0f, 0.0f, 0.0f, 0.0f),   0.0f, 4.0f, false },
+        { "ClearCoat",          EMaterialParameterType::Float,  EMaterialParameterCategory::ShadingModel, vec4(1.0f, 0.0f, 0.0f, 0.0f),   0.0f, 1.0f, false },
+        { "ClearCoatRoughness", EMaterialParameterType::Float,  EMaterialParameterCategory::ShadingModel, vec4(0.1f, 0.0f, 0.0f, 0.0f),   0.0f, 1.0f, false },
+        { "SheenColor",         EMaterialParameterType::Float3, EMaterialParameterCategory::ShadingModel, vec4(0.5f, 0.5f, 0.5f, 0.0f),   0.0f, 1.0f, true  },
+        { "Anisotropy",         EMaterialParameterType::Float,  EMaterialParameterCategory::ShadingModel, vec4(0.0f, 0.0f, 0.0f, 0.0f),  -1.0f, 1.0f, false },
+        { "ShadingParams",      EMaterialParameterType::Float3, EMaterialParameterCategory::ShadingModel, vec4(0.0f, 0.0f, 0.0f, 0.0f),   0.0f, 1.0f, false },
+    };
+
+    const BuiltInMaterialParameterSpec& RequireBuiltInSpec(std::string_view name)
+    {
+        for (const auto& spec : kBuiltInParamTable)
+            if (EqualsIgnoreCaseAscii(spec.name, name)) return spec;
+        return kBuiltInParamTable[0];
+    }
+}
+
+BEGIN(Engine)
+
+std::vector<BuiltInMaterialParameterSpec> GetBuiltInMaterialParameterSpecs(
+    EMaterialDomain domain, ERenderPassType primaryPass, EShadingModel shadingModel, EBlendMode blendMode)
+{
+    std::vector<BuiltInMaterialParameterSpec> result;
+    if (domain == EMaterialDomain::Surface && primaryPass == ERenderPassType::Geometry)
+    {
+        result.push_back(RequireBuiltInSpec("BaseColor"));
+        if (shadingModel != EShadingModel::Unlit)
+        {
+            result.push_back(RequireBuiltInSpec("Roughness"));
+            result.push_back(RequireBuiltInSpec("Metallic"));
+            result.push_back(RequireBuiltInSpec("SpecularLevel"));
+            result.push_back(RequireBuiltInSpec("AO"));
+            result.push_back(RequireBuiltInSpec("Cavity"));
+        }
+        result.push_back(RequireBuiltInSpec("EmissiveColor"));
+
+        switch (shadingModel)
+        {
+        case EShadingModel::Subsurface:
+            result.push_back(RequireBuiltInSpec("SubsurfaceColor"));
+            result.push_back(RequireBuiltInSpec("SubsurfaceStrength"));
+            break;
+        case EShadingModel::ClearCoat:
+            result.push_back(RequireBuiltInSpec("ClearCoat"));
+            result.push_back(RequireBuiltInSpec("ClearCoatRoughness"));
+            break;
+        case EShadingModel::Cloth:
+            result.push_back(RequireBuiltInSpec("SheenColor"));
+            break;
+        case EShadingModel::Anisotropic:
+            result.push_back(RequireBuiltInSpec("Anisotropy"));
+            break;
+        default:
+            if (shadingModel >= EShadingModel::Project8)
+                result.push_back(RequireBuiltInSpec("ShadingParams"));
+            break;
+        }
+    }
+
+    if (blendMode == EBlendMode::Masked)
+        result.push_back(RequireBuiltInSpec("AlphaCutoff"));
+
+    return result;
+}
+
+const BuiltInMaterialParameterSpec* FindBuiltInMaterialParameterSpec(std::string_view name)
+{
+    if (EqualsIgnoreCaseAscii(name, "Color")) return &RequireBuiltInSpec("BaseColor");
+    if (EqualsIgnoreCaseAscii(name, "Emission") || EqualsIgnoreCaseAscii(name, "Emissive"))
+        return &RequireBuiltInSpec("EmissiveColor");
+    for (const auto& spec : kBuiltInParamTable)
+        if (EqualsIgnoreCaseAscii(spec.name, name)) return &spec;
+    return nullptr;
+}
+
+MaterialParameter MakeMaterialParameterFromSpec(const BuiltInMaterialParameterSpec& spec)
+{
+    switch (spec.type)
+    {
+    case EMaterialParameterType::Float:
+        return MaterialParameter(spec.type, &spec.defaultValue.x, sizeof(f32), 0, spec.minValue, spec.maxValue, "", spec.isColor);
+    case EMaterialParameterType::Float3:
+    {
+        const vec3 v(spec.defaultValue.x, spec.defaultValue.y, spec.defaultValue.z);
+        return MaterialParameter(spec.type, &v, sizeof(vec3), 0, spec.minValue, spec.maxValue, "", spec.isColor);
+    }
+    case EMaterialParameterType::Float4:
+        return MaterialParameter(spec.type, &spec.defaultValue, sizeof(vec4), 0, spec.minValue, spec.maxValue, "", spec.isColor);
+    default:
+        return MaterialParameter(spec.type, &spec.defaultValue.x, sizeof(f32), 0, spec.minValue, spec.maxValue, "", spec.isColor);
+    }
+}
+
+END
+
 void MaterialInterface::BuildMaterialConstants(MaterialConstants& outConstants) const
 {
     outConstants = MaterialConstants{};
@@ -1046,10 +1155,13 @@ void MaterialInterface::BuildMaterialConstants(MaterialConstants& outConstants) 
     }
 
     const auto shadingModel = GetShadingModel();
-    // 모델별 _ShadingData rgb 기본값. Subsurface의 (1, 0.55, 0.40)은 이전 고정 산란 색과 같다.
-    if (shadingModel == EShadingModel::Subsurface) outConstants.shadingParams = vec3(1.0f, 0.55f, 0.40f);
-    else if (shadingModel == EShadingModel::ClearCoat) outConstants.shadingParams = vec3(1.0f, 0.1f, 0.0f);
-    else if (shadingModel == EShadingModel::Cloth) outConstants.shadingParams = vec3(0.5f);
+    // 모델별 _ShadingData rgb 기본값은 kBuiltInParamTable(단일 진실 원천)에서 가져온다.
+    if (shadingModel == EShadingModel::Subsurface)
+        outConstants.shadingParams = vec3(RequireBuiltInSpec("SubsurfaceColor").defaultValue);
+    else if (shadingModel == EShadingModel::ClearCoat)
+        outConstants.shadingParams = vec3(RequireBuiltInSpec("ClearCoat").defaultValue.x, RequireBuiltInSpec("ClearCoatRoughness").defaultValue.x, 0.0f);
+    else if (shadingModel == EShadingModel::Cloth)
+        outConstants.shadingParams = vec3(RequireBuiltInSpec("SheenColor").defaultValue);
     ApplyParameterConstants(outConstants);
     // Anisotropic의 기본 세기는 0(등방)이다. 회전각(RT5 g)은 G-Buffer PS가 접선에서 계산한다.
     if (shadingModel <= EShadingModel::Project15)

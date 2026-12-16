@@ -210,3 +210,9 @@ MaterialEditor,PinGroupVertex,Vertex,정점
 MaterialEditor,PinGroupShadingModel,Shading Model,셰이딩 모델
 MaterialEditor,PinGroupTransmission,Transmission,투과
 MaterialEditor,PinGroupOutput,Output,출력
+MaterialEditor,BindingDefault,Default,기본값
+MaterialEditor,RestoreDefaultBinding,Reset to Default,기본값으로 복원
+MaterialEditor,ParamGroupSurface,Surface (PBR),표면 (PBR)
+MaterialEditor,ParamGroupShadingModel,Shading Model,셰이딩 모델
+MaterialEditor,ParamGroupBlend,Blend,블렌드
+MaterialEditor,ParamGroupCustom,Custom,커스텀

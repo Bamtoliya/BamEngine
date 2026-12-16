@@ -10,6 +10,7 @@
 #include "RenderPassTypes.h"
 #include <cstring>
 #include <optional>
+#include <string_view>
 #include <unordered_map>
 #include <vector>
 
@@ -210,6 +211,35 @@ struct MaterialParameter
 
 	bool operator==(const MaterialParameter& other) const = default;
 };
+
+enum class EMaterialParameterCategory : uint8
+{
+	Surface = 0,
+	ShadingModel = 1,
+	Blend = 2,
+	Custom = 3,
+};
+
+struct BuiltInMaterialParameterSpec
+{
+	const char* name = "";
+	EMaterialParameterType type = EMaterialParameterType::Float;
+	EMaterialParameterCategory category = EMaterialParameterCategory::Surface;
+	vec4 defaultValue = vec4(0.0f);
+	f32 minValue = 0.0f;
+	f32 maxValue = 1.0f;
+	bool isColor = false;
+};
+
+// 현재 도메인·주 패스·셰이딩 모델·블렌드 모드에서 엔진이 소비하는 내장 파라미터 스키마 목록을 반환한다.
+ENGINE_API std::vector<BuiltInMaterialParameterSpec> GetBuiltInMaterialParameterSpecs(
+	EMaterialDomain domain, ERenderPassType primaryPass, EShadingModel shadingModel, EBlendMode blendMode);
+
+// 이름으로 내장 파라미터 스키마를 조회한다(대소문자 무시, Color/Emission 등 별칭 포함).
+ENGINE_API const BuiltInMaterialParameterSpec* FindBuiltInMaterialParameterSpec(std::string_view name);
+
+// 스키마 기본값과 메타데이터(min/max/isColor)로 MaterialParameter 인스턴스를 생성한다.
+ENGINE_API MaterialParameter MakeMaterialParameterFromSpec(const BuiltInMaterialParameterSpec& spec);
 
 // HLSL 16바이트 패킹 규칙에 맞춘 동적 상수 버퍼 파라미터 엔트리
 STRUCT()

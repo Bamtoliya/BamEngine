@@ -33,6 +33,8 @@
 #include <imgui_stdlib.h>
 #include <algorithm>
 #include <cstring>
+#include <map>
+#include <unordered_set>
 #include <fmt/ranges.h>
 
 namespace
@@ -1532,49 +1534,176 @@ void MaterialEditor::DrawParameters()
 	bool confirmDelete = false;
 	const auto* instance = dynamic_cast<const Engine::MaterialInstance*>(m_Material);
 	const auto* base = instance ? instance->GetBaseMaterial() : nullptr;
-	auto params = m_Material->GetParameters();
-	if (base)
-		for (const auto& [name, parameter] : base->GetParameters())
-			params.try_emplace(name, parameter);
-	const std::string filterLower = Engine::ToLowerStr(m_ParameterSearch);
+	const auto& localParams = m_Material->GetParameters();
+	const auto builtInSpecs = Engine::GetBuiltInMaterialParameterSpecs(
+		m_Material->GetDomain(), m_Material->GetPrimaryPassType(), m_Material->GetShadingModel(), m_Material->GetBlendMode());
 
-	if (!params.empty())
+	struct EffectiveParamRow
 	{
-		if (ImGui::BeginTable("##ParamsTable", 3, ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp))
+		std::string name;
+		Engine::MaterialParameter param;
+		Engine::EMaterialParameterCategory category = Engine::EMaterialParameterCategory::Custom;
+		bool isLocal = false;
+		bool isInherited = false;
+		bool isBuiltIn = false;
+		bool isBuiltInUnused = false;
+	};
+
+	const auto findParamKey = [](const auto& map, const std::string& canonicalLower) -> const std::string*
+	{
+		for (const auto& [k, v] : map)
+		{
+			const auto kl = Engine::ToLowerStr(k);
+			if (kl == canonicalLower) return &k;
+			if (canonicalLower == "basecolor" && kl == "color") return &k;
+			if (canonicalLower == "emissivecolor" && (kl == "emission" || kl == "emissive")) return &k;
+		}
+		return nullptr;
+	};
+
+	std::vector<EffectiveParamRow> rows;
+	std::unordered_set<std::string> addedLower;
+
+	// 1. 현재 Domain/Pass/ShadingModel/BlendMode가 소비하는 내장 파라미터 스키마(단일 진실 원천)
+	for (const auto& spec : builtInSpecs)
+	{
+		const std::string canonicalLower = Engine::ToLowerStr(spec.name);
+		const std::string* localKey = findParamKey(localParams, canonicalLower);
+		const std::string* baseKey = base ? findParamKey(base->GetParameters(), canonicalLower) : nullptr;
+		const std::string effectiveName = localKey ? *localKey : (baseKey ? *baseKey : std::string(spec.name));
+
+		EffectiveParamRow row;
+		row.name = effectiveName;
+		row.category = spec.category;
+		row.isLocal = localKey != nullptr;
+		row.isInherited = baseKey != nullptr;
+		row.isBuiltIn = true;
+		if (localKey) row.param = localParams.at(*localKey);
+		else if (baseKey) row.param = base->GetParameters().at(*baseKey);
+		else row.param = Engine::MakeMaterialParameterFromSpec(spec);
+
+		addedLower.insert(Engine::ToLowerStr(effectiveName));
+		addedLower.insert(canonicalLower);
+		rows.push_back(std::move(row));
+	}
+
+	// 2. 스키마에 포함되지 않은 로컬/베이스 파라미터(커스텀 파라미터 또는 다른 모델에서 남은 내장 키)
+	std::map<std::string, Engine::MaterialParameter> remainingParams;
+	for (const auto& [name, param] : localParams)
+	{
+		if (!addedLower.contains(Engine::ToLowerStr(name)))
+			remainingParams.try_emplace(name, param);
+	}
+	if (base)
+	{
+		for (const auto& [name, param] : base->GetParameters())
+		{
+			if (!addedLower.contains(Engine::ToLowerStr(name)))
+				remainingParams.try_emplace(name, param);
+		}
+	}
+	for (const auto& [name, param] : remainingParams)
+	{
+		const auto* builtInSpec = Engine::FindBuiltInMaterialParameterSpec(name);
+		EffectiveParamRow row;
+		row.name = name;
+		row.param = param;
+		row.category = Engine::EMaterialParameterCategory::Custom;
+		row.isLocal = m_Material->HasParameter(name);
+		row.isInherited = base && base->HasParameter(name);
+		row.isBuiltIn = builtInSpec != nullptr;
+		row.isBuiltInUnused = builtInSpec != nullptr;
+		addedLower.insert(Engine::ToLowerStr(name));
+		rows.push_back(std::move(row));
+	}
+
+	// 3. m_BufferLayout에 선언된 커스텀 패스/셰이더 파라미터 중 아직 저장되지 않은 항목
+	const auto& bufferLayout = m_Material->GetBufferLayout().HasCustomParameters()
+		? m_Material->GetBufferLayout()
+		: (base ? base->GetBufferLayout() : m_Material->GetBufferLayout());
+	for (const auto& entry : bufferLayout.Entries)
+	{
+		if (entry.Name.empty() || addedLower.contains(Engine::ToLowerStr(entry.Name)))
+			continue;
+		const size_t size = entry.Size > 0 ? static_cast<size_t>(entry.Size) : sizeof(float) * 4;
+		std::vector<Engine::uint8> zeros(size, 0);
+		EffectiveParamRow row;
+		row.name = entry.Name;
+		row.param = Engine::MaterialParameter(entry.Type, zeros.data(), zeros.size(), entry.Offset);
+		row.category = Engine::EMaterialParameterCategory::Custom;
+		addedLower.insert(Engine::ToLowerStr(entry.Name));
+		rows.push_back(std::move(row));
+	}
+
+	const std::string filterLower = Engine::ToLowerStr(m_ParameterSearch);
+	std::string paramToRemove;
+
+	constexpr struct { Engine::EMaterialParameterCategory category; const char* titleKey; const char* tableId; } kGroups[] = {
+		{ Engine::EMaterialParameterCategory::Surface,      "MaterialEditor.ParamGroupSurface",      "##ParamsTable_Surface" },
+		{ Engine::EMaterialParameterCategory::ShadingModel, "MaterialEditor.ParamGroupShadingModel", "##ParamsTable_ShadingModel" },
+		{ Engine::EMaterialParameterCategory::Blend,        "MaterialEditor.ParamGroupBlend",        "##ParamsTable_Blend" },
+		{ Engine::EMaterialParameterCategory::Custom,       "MaterialEditor.ParamGroupCustom",       "##ParamsTable_Custom" },
+	};
+
+	for (const auto& group : kGroups)
+	{
+		std::vector<const EffectiveParamRow*> visibleRows;
+		for (const auto& row : rows)
+		{
+			if (row.category != group.category) continue;
+			const bool hidden = m_HiddenParameters.contains(row.name);
+			if ((hidden && !m_ShowHiddenParameters) ||
+				(!filterLower.empty() && Engine::ToLowerStr(row.name).find(filterLower) == std::string::npos))
+				continue;
+			visibleRows.push_back(&row);
+		}
+		if (visibleRows.empty()) continue;
+
+		ImGui::SeparatorText(LOCAL_CSTR(group.titleKey));
+		if (ImGui::BeginTable(group.tableId, 3, ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp))
 		{
 			ImGui::TableSetupColumn(LOCAL_CSTR("MaterialEditor.Name"), ImGuiTableColumnFlags_WidthStretch, 0.40f);
 			ImGui::TableSetupColumn(LOCAL_CSTR("MaterialEditor.Value"), ImGuiTableColumnFlags_WidthStretch, 0.60f);
 			ImGui::TableSetupColumn("##ParamActions", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFrameHeight());
 			ImGui::TableHeadersRow();
 
-			std::string paramToRemove;
-
-			for (const auto& [name, param] : params)
+			for (const auto* rowPtr : visibleRows)
 			{
+				const auto& row = *rowPtr;
+				const auto& name = row.name;
+				const auto& param = row.param;
 				const bool hidden = m_HiddenParameters.contains(name);
-				if ((hidden && !m_ShowHiddenParameters) ||
-					(!filterLower.empty() && Engine::ToLowerStr(name).find(filterLower) == std::string::npos))
-					continue;
 
 				ImGui::PushID(name.c_str());
 				ImGui::TableNextRow();
 
 				ImGui::TableSetColumnIndex(0);
 				ImGui::AlignTextToFramePadding();
+				const bool isDefaultOnly = !row.isLocal && !row.isInherited;
+				if (isDefaultOnly)
+					ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
 				EditorUI::TextEllipsis(name.c_str());
-				if (base && base->HasParameter(name))
-					ImGui::TextDisabled("%s", LOCAL_CSTR(m_Material->HasParameter(name)
-						? "MaterialEditor.BindingOverride" : "MaterialEditor.BindingInherited"));
+				if (isDefaultOnly)
+					ImGui::PopStyleColor();
+
+				if (isDefaultOnly)
+					ImGui::TextDisabled("%s", LOCAL_CSTR("MaterialEditor.BindingDefault"));
+				else if (row.isLocal && (row.isInherited || row.isBuiltIn))
+					ImGui::TextDisabled("%s", LOCAL_CSTR("MaterialEditor.BindingOverride"));
+				else if (!row.isLocal && row.isInherited)
+					ImGui::TextDisabled("%s", LOCAL_CSTR("MaterialEditor.BindingInherited"));
+
 				const bool declared = m_GraphReady && m_ShaderGraph.Data.FindVariable(name);
 				const auto getter = "Variable.Get." + name;
 				const auto& graph = m_ShaderGraph.Data;
 				const auto hasNode = declared && std::ranges::any_of(graph.GetNodes(),
 					[&](const auto& node) { return node.Type == getter; });
-				if (declared && !std::ranges::any_of(graph.GetLinks(), [&](const auto& link)
+				const bool graphUnused = declared && !std::ranges::any_of(graph.GetLinks(), [&](const auto& link)
 				{
 					const auto* node = graph.FindNode(link.From.Node);
 					return node && node->Type == getter;
-				}))
+				});
+				if (graphUnused || row.isBuiltInUnused)
 					ImGui::TextDisabled("%s", LOCAL_CSTR("MaterialEditor.ParameterUnused"));
 				if (FindStaticParameter(name))
 					ImGui::TextDisabled("%s", LOCAL_CSTR("MaterialEditor.StaticParameter"));
@@ -1590,8 +1719,8 @@ void MaterialEditor::DrawParameters()
 					ImGui::OpenPopup("##ParameterActions");
 				if (ImGui::BeginPopup("##ParameterActions"))
 				{
-					const bool local = m_Material->HasParameter(name);
-					const bool inherited = base && base->HasParameter(name);
+					const bool local = row.isLocal;
+					const bool inherited = row.isInherited;
 					if (declared)
 					{
 						if (ImGui::MenuItem(LOCAL_LABEL("GraphPanel.AddVariableGet").c_str(), nullptr, false, CanEditShaderGraph()))
@@ -1601,11 +1730,7 @@ void MaterialEditor::DrawParameters()
 					}
 					else if (m_GraphReady && CanEditShaderGraph() && local)
 					{
-						const auto lower = Engine::ToLowerStr(name);
-						const bool builtIn = lower == "basecolor" || lower == "roughness" || lower == "metallic" ||
-							lower == "cavity" || lower == "ao" || lower == "emissive" || lower == "emissivecolor" || lower == "alphacutoff" ||
-							lower == "specularlevel" || lower == "subsurfacecolor" || lower == "sheencolor" ||
-							lower == "clearcoat" || lower == "clearcoatroughness";
+						const bool builtIn = Engine::FindBuiltInMaterialParameterSpec(name) != nullptr;
 						const auto [type, initial] = ReadGraphParameterDefault(param);
 						if (!builtIn && type != Engine::EGraphPinType::Execution &&
 							ImGui::MenuItem(LOCAL_LABEL("MaterialEditor.ExposeParameter").c_str()) &&
@@ -1620,16 +1745,20 @@ void MaterialEditor::DrawParameters()
 						if (hidden) m_HiddenParameters.erase(name);
 						else m_HiddenParameters.insert(name);
 					}
-					if (local && ImGui::MenuItem(
-						LOCAL_LABEL(inherited && !declared ? "MaterialEditor.RestoreInheritedBinding" : "MaterialEditor.DeleteParam").c_str(),
-						nullptr, false, !declared || CanEditShaderGraph()))
+					if (local)
 					{
-						if (declared)
+						const char* removeKey = "MaterialEditor.DeleteParam";
+						if (!declared && inherited) removeKey = "MaterialEditor.RestoreInheritedBinding";
+						else if (!declared && row.isBuiltIn) removeKey = "MaterialEditor.RestoreDefaultBinding";
+						if (ImGui::MenuItem(LOCAL_LABEL(removeKey).c_str(), nullptr, false, !declared || CanEditShaderGraph()))
 						{
-							m_ParameterToDelete = name;
-							confirmDelete = true;
+							if (declared)
+							{
+								m_ParameterToDelete = name;
+								confirmDelete = true;
+							}
+							else paramToRemove = name;
 						}
-						else paramToRemove = name;
 					}
 					ImGui::EndPopup();
 				}
@@ -1637,18 +1766,18 @@ void MaterialEditor::DrawParameters()
 				ImGui::PopID();
 			}
 
-			if (!paramToRemove.empty())
-			{
-				m_Material->RemoveParameter(paramToRemove);
-				m_HiddenParameters.erase(paramToRemove);
-				if (!m_GraphReady && FindStaticParameter(paramToRemove)) RefreshInstanceStaticVariant();
-				m_Material->IncreaseVersion();
-				m_History.MarkEdited();
-				m_PreviewDirtyTimer = 0.2f;
-			}
-
 			ImGui::EndTable();
 		}
+	}
+
+	if (!paramToRemove.empty())
+	{
+		m_Material->RemoveParameter(paramToRemove);
+		m_HiddenParameters.erase(paramToRemove);
+		if (!m_GraphReady && FindStaticParameter(paramToRemove)) RefreshInstanceStaticVariant();
+		m_Material->IncreaseVersion();
+		m_History.MarkEdited();
+		m_PreviewDirtyTimer = 0.2f;
 	}
 
 	const auto deleteTitle = LOCAL_LABEL("MaterialEditor.DeleteGraphParameterTitle");
@@ -1690,20 +1819,22 @@ void MaterialEditor::DrawMaterialParameterValue(const std::string& name, const E
 {
 	ImGui::SetNextItemWidth(-FLT_MIN);
 	const auto lower = Engine::ToLowerStr(name);
-	const bool isColorParam = param.isColor || lower.find("color") != std::string::npos || lower.find("tint") != std::string::npos;
+	const auto* builtInSpec = Engine::FindBuiltInMaterialParameterSpec(name);
+	const bool isColorParam = param.isColor || (builtInSpec && builtInSpec->isColor) ||
+		lower.find("color") != std::string::npos || lower.find("tint") != std::string::npos;
 	switch (param.type)
 	{
 	case Engine::EMaterialParameterType::Float:
 	{
 		float val = param.data.size() >= sizeof(float) ? *reinterpret_cast<const float*>(param.data.data()) : 0.0f;
-		// PBR 주요 파라미터(roughness, metallic, ao 등)는 0~1 슬라이더로 인스펙터 스타일 렌더링
+		// 내장 스키마 범위(예: SubsurfaceStrength 0~4, Anisotropy -1~1)를 우선 사용하고, 그 외에는 param의 min/max를 따른다.
 		bool changed = false;
-		if (lower == "roughness" || lower == "metallic" || lower == "ao" || lower == "cavity" || lower == "specularlevel" ||
-			lower == "clearcoat" || lower == "clearcoatroughness" ||
-			(param.minValue < param.maxValue))
+		const bool hasSpecRange = builtInSpec && builtInSpec->minValue < builtInSpec->maxValue;
+		const bool hasParamRange = param.minValue < param.maxValue;
+		if (hasSpecRange || hasParamRange)
 		{
-			const float minV = (param.minValue < param.maxValue) ? param.minValue : 0.0f;
-			const float maxV = (param.minValue < param.maxValue) ? param.maxValue : 1.0f;
+			const float minV = hasSpecRange ? builtInSpec->minValue : param.minValue;
+			const float maxV = hasSpecRange ? builtInSpec->maxValue : param.maxValue;
 			changed = ImGui::SliderFloat("##val", &val, minV, maxV, "%.6g");
 		}
 		else
@@ -1713,7 +1844,10 @@ void MaterialEditor::DrawMaterialParameterValue(const std::string& name, const E
 
 		if (changed)
 		{
-			m_Material->SetFloat(name, val);
+			if (!m_Material->HasParameter(name) && builtInSpec)
+				m_Material->AddFloat(name, val, builtInSpec->minValue, builtInSpec->maxValue);
+			else
+				m_Material->SetFloat(name, val);
 			SyncGraphFromParameter(name, &val, Engine::EMaterialParameterType::Float);
 			m_Material->IncreaseVersion();
 			m_History.MarkEdited();
@@ -1728,7 +1862,10 @@ void MaterialEditor::DrawMaterialParameterValue(const std::string& name, const E
 		{
 			if (ImGui::ColorEdit3("##val", &val.x, ImGuiColorEditFlags_NoInputs | ImGuiColorEditFlags_Float))
 			{
-				m_Material->SetFloat3(name, val);
+				if (!m_Material->HasParameter(name))
+					m_Material->AddColor3(name, val);
+				else
+					m_Material->SetFloat3(name, val);
 				SyncGraphFromParameter(name, &val, Engine::EMaterialParameterType::Float3);
 				m_Material->IncreaseVersion();
 				m_History.MarkEdited();
@@ -1755,7 +1892,10 @@ void MaterialEditor::DrawMaterialParameterValue(const std::string& name, const E
 		{
 			if (ImGui::ColorEdit4("##val", &val.x, ImGuiColorEditFlags_AlphaBar | ImGuiColorEditFlags_Float))
 			{
-				m_Material->SetFloat4(name, val);
+				if (!m_Material->HasParameter(name))
+					m_Material->AddColor4(name, val);
+				else
+					m_Material->SetFloat4(name, val);
 				SyncGraphFromParameter(name, &val, Engine::EMaterialParameterType::Float4);
 				m_Material->IncreaseVersion();
 				m_History.MarkEdited();
