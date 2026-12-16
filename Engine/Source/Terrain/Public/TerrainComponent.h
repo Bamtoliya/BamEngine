@@ -458,9 +458,12 @@ namespace Engine
 		static constexpr uint32 MaxFoliageInstancesPerLayer = 4096;
 		std::vector<TerrainFoliageInstance> FoliageInstances;
 		// 카메라 주변 셀 생성: 셀별 배치를 캐시하고 컬링 반경 밖 셀은 비운다. FoliageInstances는 활성 셀을 이은 결과다.
-		static constexpr f32 FoliageCellSize = 32.0f;
+		static constexpr f32 FoliageCellSize = 64.0f;
 		std::vector<std::vector<TerrainFoliageInstance>> FoliageCellInstances;
 		std::vector<uint8> FoliageCellActive;
+		// 셀 단위 독립 드로우 소스 캐시(안 B: 카메라 이동 시 변경된 셀만 GPU 버퍼 생성/해제).
+		std::vector<std::vector<std::shared_ptr<FoliageDrawSource>>> FoliageCellDrawSources;
+		std::vector<uint8> FoliageCellDrawBuilt;
 		bool IsFoliageDirty = true;
 		uint64 FoliageGeneration = 0;
 		uint64 FoliageConfigHash = 0;

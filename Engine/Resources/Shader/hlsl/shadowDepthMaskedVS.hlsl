@@ -23,7 +23,7 @@ VS_OUTPUT main(VS_INPUT input, uint instanceId : SV_InstanceID)
 {
     VS_OUTPUT output;
     float4 worldPosition = mul(g_Instances[instanceId].WorldMatrix, float4(input.Position, 1.0f));
-    worldPosition.xyz += ComputeFoliageWindOffset(input.Position, worldPosition.xyz, g_Instances[instanceId]);
+    worldPosition.xyz += ComputeFoliageWindOffset(input.Position, worldPosition.xyz, g_Instances[instanceId], input.Color);
     output.Position = mul(commonData.ViewProjection, worldPosition);
     output.TexCoord = input.TexCoord;
     output.Color = GrassCardMaterialColor(input.Color, g_Instances[instanceId].PickingData.w);

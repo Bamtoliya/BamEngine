@@ -37,7 +37,7 @@ VS_OUTPUT main(VS_INPUT input, uint instanceId : SV_InstanceID)
     const InstanceData instance = g_Instances[instanceId];
     const float4x4 world = GetFoliageWorldMatrix(instance);
     float4 worldPosition = mul(world, float4(input.Position, 1.0f));
-    worldPosition.xyz += ComputeFoliageWindOffset(input.Position, worldPosition.xyz, g_Instances[instanceId]);
+    worldPosition.xyz += ComputeFoliageWindOffset(input.Position, worldPosition.xyz, g_Instances[instanceId], input.Color);
 
     output.Position = mul(commonData.ViewProjection, worldPosition);
     output.WorldPos = worldPosition.xyz;

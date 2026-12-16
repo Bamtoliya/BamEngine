@@ -6,6 +6,7 @@
 #include <array>
 #include <future>
 #include <optional>
+#include <span>
 #include <unordered_map>
 
 BEGIN(Engine)
@@ -45,7 +46,10 @@ private:
 	std::shared_ptr<Mesh> EnsureChunkLodMesh(const TerrainComponent& terrain, TerrainChunkRuntime& chunk, uint32 lodLevel);
 	std::shared_ptr<Mesh> EnsureProxyMesh(TerrainComponent& terrain);
 	// True when synchronous loads changed the model state and every requested model source was prepared.
-	bool RebuildFoliageDrawSources(TerrainComponent& terrain, const mat4& world);
+	bool RebuildFoliageDrawSources(TerrainComponent& terrain, const mat4& world, bool forceRebuildAll = true);
+	bool BuildFoliageDrawSourcesForInstances(TerrainComponent& terrain, const mat4& world,
+		std::span<const TerrainFoliageInstance> instances, std::size_t pickingIndexBase,
+		std::vector<std::shared_ptr<FoliageDrawSource>>& outSources, bool& outLoadedPending);
 	Mesh* EnsureFoliageCardMesh(ETerrainFoliageCardPreset preset);
 	void PollAsyncTileLoad(uint64 tileKey, TerrainComponent& terrain);
 	void StartAsyncTileLoad(uint64 tileKey, TerrainComponent& terrain);

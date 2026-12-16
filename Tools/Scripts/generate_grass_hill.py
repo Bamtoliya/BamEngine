@@ -27,6 +27,7 @@ OUT_URI = "Project://Samples/Baseline"
 TEMPLATE = ROOT / "Assets" / "Samples" / "BaselineLab" / "BL_Terrain.bamscene.json"
 GRASS_MATERIAL = "Project://Samples/EnvironmentLab/GrassDetail/MeadowGrassDetail.bammat.json"
 BLADE_MATERIAL = "Project://Samples/Baseline/GrassBladeOpaque.bammat.json"
+TREE_MODEL = "Project://Model/SampleTree/SampleTree.bammodel"
 # 평균 알베도 (0.170, 0.247, 0.036)가 카드 MeadowGrassAlbedo의 불투명 픽셀 평균 (0.168, 0.255, 0.063)과 맞는다.
 GRASS_LAYER = "Project://Samples/LandScapeLab/Layers/Grass.bamterrainlayer.json"
 NAME = "GrassHill"
@@ -102,7 +103,19 @@ def blade_rule(card):
     return rule
 
 
-def build(model=None, blade=False):
+def tree_rule(card):
+    """SampleTree 나무 식생 레이어(Phase 4-A 3단계 나무 바람 + 구면 수관 법선 + 그림자 GPU 인스턴싱)."""
+    rule = json.loads(json.dumps(card))
+    rule.update({"CardPreset": 0, "MaterialHandle": {"Null": True}, "ModelHandle": handle(TREE_MODEL),
+                 "ModelVariants": [], "Density": 0.002, "MinScale": 0.85, "MaxScale": 1.35, "AlignToNormal": False,
+                 "MaxSlopeDeg": 32.0, "Lod1Distance": 35.0, "BillboardDistance": 180.0, "LodCrossFadeDistance": 8.0,
+                 "CullDistance": 350.0, "FadeDistance": 25.0, "DensityFalloffDistance": 0.0,
+                 "EnableTreeWind": True, "UseSphericalCanopyNormals": True, "UseGrassShading": False,
+                 "CastShadows": True, "ShadowDistance": 80.0, "Seed": 4001})
+    return rule
+
+
+def build(model=None, blade=False, forest=False):
     template_path = TEMPLATE
     if not template_path.exists():
         sys.exit(f"템플릿 씬이 없다: {template_path}")
@@ -115,7 +128,10 @@ def build(model=None, blade=False):
     tile_template = comp("Engine::TerrainComponent")
     card = grass_rule(landscape["FoliageLayers"][0])
     name = NAME
-    if blade:
+    if forest:
+        name = f"{NAME}Forest"
+        landscape["FoliageLayers"] = [blade_rule(card), tree_rule(card)]
+    elif blade:
         name = f"{NAME}Blade"
         landscape["FoliageLayers"] = [blade_rule(card)]
     elif model:
@@ -130,8 +146,9 @@ def build(model=None, blade=False):
     s = bl.Scene(name)
     s.environment()
     s.add("Wind", [{"Type": "Engine::WindComponent", "Data": {
-        "IsEnabled": True, "Direction": [1.0, 0.35], "Speed": 5.0, "Strength": 0.3, "GustFrequency": 0.35,
-        "GustStrength": 0.35, "Turbulence": 0.35}}, bl.xform((0, 0, 0))])
+        "IsEnabled": True, "Direction": [1.0, 0.35], "Speed": 5.0, "Strength": 0.45 if forest else 0.3,
+        "GustFrequency": 0.35, "GustStrength": 0.5 if forest else 0.35, "Turbulence": 0.45 if forest else 0.35}},
+        bl.xform((0, 0, 0))])
     group = s.add("Terrain Tiles", [bl.xform((0, 0, 0))])
     land = s.add("Landscape", [{"Type": "Engine::LandscapeComponent", "Data": landscape}, bl.xform((0, 0, 0))], group)
     for tx in range(2):
@@ -143,8 +160,9 @@ def build(model=None, blade=False):
                          "Layers": landscape["Layers"], "RecoveryDataPath": ""})
             s.add(f"Tile {tx},{tz}", [{"Type": "Engine::TerrainComponent", "Data": tile},
                                        bl.xform((tx * TILE, 0, tz * TILE))], land)
-    s.refs.update({BLADE_MATERIAL if blade else GRASS_MATERIAL, "Engine://Material/TerrainMaterial.bammat.json"} | ({MODEL} if model else set()))
-    if blade:
+    extra_refs = ({MODEL} if model else set()) | ({TREE_MODEL} if forest else set())
+    s.refs.update({BLADE_MATERIAL if (blade or forest) else GRASS_MATERIAL, "Engine://Material/TerrainMaterial.bammat.json"} | extra_refs)
+    if blade or forest:
         interactor_pos = (-6.0, round(height_m(-6.0, -56.0) + 0.5, 2), -56.0)
         s.add("GrassInteractor", [{"Type": "Engine::FoliageInteractorComponent", "Data": {"Enabled": True, "Radius": 2.5}},
                                   bl.xform(interactor_pos)])
@@ -162,5 +180,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--model", choices=sorted(MODEL_CONFIGS), help="모델 잔디 + 카드 교체 측정 씬을 만든다")
     parser.add_argument("--blade", action="store_true", help="Opaque 절차적 잔디 가닥(BladeClump) 시험 씬 GrassHillBlade를 만든다")
+    parser.add_argument("--forest", action="store_true", help="Opaque 잔디 + SampleTree 숲 시험 씬 GrassHillForest를 만든다")
     args = parser.parse_args()
-    build(args.model, blade=args.blade)
+    build(args.model, blade=args.blade, forest=args.forest)

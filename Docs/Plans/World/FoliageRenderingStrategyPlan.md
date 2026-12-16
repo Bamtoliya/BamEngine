@@ -152,5 +152,9 @@ A를 추천하는 이유: 에셋과 엔진 경로(식생 타입의 모델 변형
 2. **3-B. 식생 상호작용 2단계 (지속 자국 맵, 선택)**: `WaterWake`와 같은 카메라 주변 월드 XZ 핑퐁 R8G8 버퍼로 지나간 풀길을 수 초간 유지·감쇠한다(후속 보류).
 
 ### Phase 4: 대규모 숲·나무 표현 고도화
-1. **4-A. 정점 컬러 기반 3단계 나무 바람 (경량 SpeedTree)**: `R=줄기 굽힘, G=가지 위상, B=잎 떨림` 규약 + 임포터 자동 생성 + `foliageWind.hlsli` 3단계 진동 합산.
+1. **4-A. 정점 컬러 기반 3단계 나무 바람 (경량 SpeedTree — 2026-12-16 완료)**:
+   - `foliageWind.hlsli` + `gbufferVS.hlsl` + `shadowDepthMaskedVS.hlsl`: `ComputeFoliageWindOffset`에 `vertexColor = float4(1,1,1,1)` 기본 인자 추가(깊이 전용 VS 호환). 정점 컬러(`R=줄기 굽힘, G=가지 위상, B=잎 떨림`) 우선 적용 + 미페인트 모델은 높이·수평 반경·방위각 기반 3단계 자동 추정.
+   - 1차 관찰(초당 6.6회 고주파 경련·그림자 지글거림) 수정: 줄기(주기 6~8초, 진폭 0.55) → 가지(주기 3~4초, 진폭 0.12) → 잎(초당 ~1회, 진폭 0.015~0.06)으로 안정화.
+   - `Tools/Scripts/generate_grass_hill.py --forest`: `GrassHillForest.bamscene.json`(Opaque `BladeClump` 잔디 + `SampleTree.bammodel` 나무 숲) 생성.
+   - **병행 안정화(셀 단위 독립 GPU 버퍼 · 안 B, 2026-12-16 완료)**: `TerrainComponent`에 `FoliageCellDrawSources`·`FoliageCellDrawBuilt`를 추가하고 `FoliageCellSize = 64.0f`, 히스테리시스 `1.5×size`, 프레임당 1셀 예산, `SubmitFoliage` 사전 거리 컬링(`shadowRange`/`range`)을 적용. `GrassHillForest` RTX 4090 Debug p50(`capture_20261216_190739.csv` → `191437.csv`): `DeltaMs` 91.65→**38.32 ms**(-58.2%), `GeometryPass.CPU` 60.91→**19.96 ms**, `ShadowPass.GPU` 2.67→**0.56 ms**(-79.2%), `GeometryPass.GpuBatches` 192→**48**, `ShadowPass.GpuBatches` 192→**18**, 셀 교체 스파이크 해소(`FoliagePrepareCPUMs` 0.047 ms).
 2. **4-B. Octahedral Impostor (8면체 임포스터 베이커 & 셰이더)**: 에디터 `IBL-Capture` 패턴을 재사용해 나무 8×8 반구 아틀라스(Albedo+Alpha, Normal+Depth)를 굽고, 최원거리 LOD에서 3셀 블렌딩으로 렌더링한다.

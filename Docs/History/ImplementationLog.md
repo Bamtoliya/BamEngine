@@ -27,6 +27,12 @@ This document tracks implementation details, architectural decisions, and techni
 - **수정 파일**: `Editor/Source/Automation/Public/EditorBridgeService.h`, `Editor/Source/Automation/Private/EditorBridgeService.cpp`, `Editor/Source/HotReload/Public/AssetHotReloadManager.h`, `Editor/Source/HotReload/Private/AssetHotReloadManager.cpp`, `Tools/MCP/src/offlineClient.ts`, `Tools/MCP/src/router.ts`, `Tools/MCP/src/index.ts`, `Tools/MCP/test/router.test.ts`.
 - **검증**: 사용자 `Editor` C++ 빌드 및 `Tools/MCP` TypeScript 빌드·단위 테스트(`npm run build`, `npm test`) 완료 보고(2026-12-16). 미확인: 실행 중인 에디터에서 신규 RPC 14종(`assets.validate`/`reload`/`reimport`, `shader.check`, `prefab.create`, `scene.duplicate_entity`, `editor.select_entities`/`undo_redo`, `terrain.*`)의 실환경 E2E 호출 검증.
 
+### [2026-12-16] 식생 고도화 Phase 4-A (3단계 나무 바람) 및 셀 단위 독립 GPU 버퍼(안 B)
+
+- **Phase 4-A (3단계 나무 바람)**: `foliageWind.hlsli`·`gbufferVS.hlsl`·`shadowDepthMaskedVS.hlsl`에 `vertexColor` 기반 3단계 계층적 나무 바람(줄기 굽힘 · 가지 독립 출렁임 · 잎 살랑임)을 구현하고 미페인트 모델의 높이·수평 반경 자동 폴백을 추가했다. `GrassHillForest` 연속 캡처에서 확인된 고주파 경련·그림자 지글거림을 주기·진폭 조정으로 안정화했다. `generate_grass_hill.py --forest`로 `SampleTree` + Opaque `BladeClump` 숲 테스트 씬 `GrassHillForest.bamscene.json`을 추가했다.
+- **셀 단위 독립 GPU 버퍼(안 B)**: `TerrainComponent`에 `FoliageCellDrawSources`·`FoliageCellDrawBuilt`를 추가하고 `FoliageCellSize = 64.0f`, 히스테리시스 `1.5×size`, 프레임당 1셀 점진 생성, `SubmitFoliage` 사전 거리 컬링(`shadowRange`/`range`)을 적용했다.
+- **검증**: 사용자 `x64-ninja-debug` 빌드·`TerrainDataCheck` 통과 및 `GrassHillForest` RTX 4090 Debug 300프레임 p50(`capture_20261216_190739`→`191437`): `DeltaMs` 91.65→38.32 ms(-58.2%), `TotalCPUMs` 90.43→37.06 ms, `TotalGPUMs` 22.88→14.13 ms, `ShadowPass.GPU` 2.67→0.56 ms, `Geometry.GpuBatches` 192→48, `Shadow.GpuBatches` 192→18, `FoliagePrepareCPUMs` 0.047 ms(셀 스파이크 해소).
+
 ### [2026-12-16] 식생 고도화 Phase 3-A: `foliageCullCS` 8×8 Max-Depth Hi-Z 오클루전 컬링
 
 - **구현**: `hizBuildCS.hlsl`을 신설해 `DeferredSceneLighting::SubmitLightingPass`에서 GBuffer 위치(`sourceNames[4]`, `t0, space3`)로부터 8×8 Max-Depth(`R32_FLOAT`)를 단 1회 디스패치로 굽고 `Renderer::SetFoliageOcclusionHiZ`로 전달한다. 다음 프레임 `Geometry` 패스의 `foliageCullCS.hlsl`(`GpuDrivenGeometry::CullFoliage`)가 `t0, space3`와 `PrevViewProj`로 바운딩 구 6극점을 투영해 4×4 Hi-Z 텍셀 이내의 가려진 인스턴스를 GPU 컬링한다(`BINDING_LAYOUT.md` 갱신).

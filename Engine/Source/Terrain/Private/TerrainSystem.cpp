@@ -56,7 +56,14 @@ namespace
 		{
 			terrain.FoliageCellInstances.assign(count, {});
 			terrain.FoliageCellActive.assign(count, 0u);
+			terrain.FoliageCellDrawSources.assign(count, {});
+			terrain.FoliageCellDrawBuilt.assign(count, 0u);
 			reset = true;
+		}
+		else if (terrain.FoliageCellDrawSources.size() != count || terrain.FoliageCellDrawBuilt.size() != count)
+		{
+			terrain.FoliageCellDrawSources.assign(count, {});
+			terrain.FoliageCellDrawBuilt.assign(count, 0u);
 		}
 		if (eyes.empty() && !reset) return false; // 카메라가 없는 프레임은 현재 셀을 유지한다.
 
@@ -73,6 +80,13 @@ namespace
 		}
 
 		bool changed = reset;
+		struct PendingCell
+		{
+			std::size_t index = 0;
+			f32 distance = 0.0f;
+			vec4 rect{ 0.0f };
+		};
+		std::vector<PendingCell> pendingActivate;
 		for (uint32 cz = 0; cz < cellsZ; ++cz)
 		{
 			for (uint32 cx = 0; cx < cellsX; ++cx)
@@ -86,20 +100,37 @@ namespace
 					nearest = (std::min)(nearest, glm::length(d));
 				}
 				const bool active = terrain.FoliageCellActive[index] != 0u;
-				// 경계에서 셀이 번갈아 생기고 지워지지 않도록 활성 셀은 반 칸 더 유지한다.
-				const bool keep = nearest <= radius + (active ? size * 0.5f : 0.0f);
+				// 경계 왕복 시 반복 생성·삭제를 막기 위해 활성 셀은 1.5칸(48m) 여유를 두고 유지한다.
+				const bool keep = nearest <= radius + (active ? size * 1.5f : 0.0f);
 				if (keep && !active)
 				{
-					TerrainUtility::GenerateFoliageInstances(terrain, terrain.FoliageCellInstances[index], &rect);
-					terrain.FoliageCellActive[index] = 1u;
-					changed = true;
+					pendingActivate.push_back({ index, nearest, rect });
 				}
 				else if (!keep && active)
 				{
 					std::vector<TerrainFoliageInstance>().swap(terrain.FoliageCellInstances[index]);
+					std::vector<std::shared_ptr<FoliageDrawSource>>().swap(terrain.FoliageCellDrawSources[index]);
 					terrain.FoliageCellActive[index] = 0u;
+					terrain.FoliageCellDrawBuilt[index] = 0u;
 					changed = true;
 				}
+			}
+		}
+		if (!pendingActivate.empty())
+		{
+			std::sort(pendingActivate.begin(), pendingActivate.end(),
+				[](const PendingCell& a, const PendingCell& b) { return a.distance < b.distance; });
+			// 카메라 이동 시 스파이크를 막기 위해 프레임당 가까운 64m 셀 최대 1개만 생성한다.
+			constexpr std::size_t maxNewCellsPerFrame = 1u;
+			const std::size_t activateCount = (std::min)(pendingActivate.size(), maxNewCellsPerFrame);
+			for (std::size_t i = 0; i < activateCount; ++i)
+			{
+				const auto& cell = pendingActivate[i];
+				TerrainUtility::GenerateFoliageInstances(terrain, terrain.FoliageCellInstances[cell.index], &cell.rect);
+				terrain.FoliageCellActive[cell.index] = 1u;
+				terrain.FoliageCellDrawSources[cell.index].clear();
+				terrain.FoliageCellDrawBuilt[cell.index] = 0u;
+				changed = true;
 			}
 		}
 		if (!changed) return false;
@@ -710,10 +741,13 @@ Mesh* TerrainSystem::EnsureFoliageCardMesh(ETerrainFoliageCardPreset preset)
 	return cached.get();
 }
 
-bool TerrainSystem::RebuildFoliageDrawSources(TerrainComponent& terrain, const mat4& world)
+bool TerrainSystem::BuildFoliageDrawSourcesForInstances(TerrainComponent& terrain, const mat4& world,
+	std::span<const TerrainFoliageInstance> instances, std::size_t pickingIndexBase,
+	std::vector<std::shared_ptr<FoliageDrawSource>>& outSources, bool& outLoadedPending)
 {
-	terrain.FoliageDrawWorld = world;
-	terrain.FoliageDrawSources.clear();
+	outSources.clear();
+	if (instances.empty())
+		return true;
 	bool loadedPending = false;
 	bool modelsReady = true;
 	const auto ensureResource = [&](Resource* resource)
@@ -737,16 +771,16 @@ bool TerrainSystem::RebuildFoliageDrawSources(TerrainComponent& terrain, const m
 	for (std::size_t i = 0; i < terrain.FoliageLayers.size(); ++i)
 		layerDraws[i].resize((std::max)(std::size_t{ 1 }, GetFoliageAppearance(terrain.FoliageLayers[i]).ModelVariants.size()));
 
-	for (const auto& instance : terrain.FoliageInstances)
+	for (const auto& instance : instances)
 	{
 		if (instance.LayerIndex < layerDraws.size() && instance.VariantIndex < layerDraws[instance.LayerIndex].size())
 			++layerDraws[instance.LayerIndex][instance.VariantIndex].instanceCount;
 	}
 	std::optional<std::array<vec3, TerrainComponent::MaxLayers>> grassLayerColors;
 	uint32 motionBase = 0u;
-	const std::size_t instanceCount = terrain.FoliageInstances.size();
+	const std::size_t instanceCount = instances.size();
 	const bool motionIdsValid = instanceCount <= FoliageMaxExactInstanceCount &&
-		TryGetFoliageMotionBase(0u, static_cast<uint32>(instanceCount), motionBase);
+		TryGetFoliageMotionBase(static_cast<uint32>(pickingIndexBase), static_cast<uint32>(instanceCount), motionBase);
 	if (!motionIdsValid && instanceCount != 0u)
 		ENGINE_LOG_WARN("Foliage instance count {} exceeds the motion ID capacity; motion tracking is disabled.", instanceCount);
 
@@ -983,15 +1017,15 @@ bool TerrainSystem::RebuildFoliageDrawSources(TerrainComponent& terrain, const m
 				if (draw.grass || model) target.source->densityFalloffDistance = falloff;
 				ApplyFoliageShadowPolicy(*target.source, appearance.CastShadows, appearance.ShadowDistance);
 				target.source->instances.reserve(draw.instanceCount);
-				terrain.FoliageDrawSources.push_back(target.source);
+				outSources.push_back(target.source);
 			}
 		}
 	}
 
 	bool invalidFoliageTransformReported = false;
-	for (std::size_t index = 0; index < terrain.FoliageInstances.size(); ++index)
+	for (std::size_t index = 0; index < instances.size(); ++index)
 	{
-		const auto& inst = terrain.FoliageInstances[index];
+		const auto& inst = instances[index];
 		if (inst.LayerIndex >= layerDraws.size() || inst.VariantIndex >= layerDraws[inst.LayerIndex].size()) continue;
 		const auto& draw = layerDraws[inst.LayerIndex][inst.VariantIndex];
 		if (draw.targets.empty()) continue;
@@ -1012,7 +1046,7 @@ bool TerrainSystem::RebuildFoliageDrawSources(TerrainComponent& terrain, const m
 		FoliageGpuInstance entry{};
 		auto& matrix = entry.instance.worldMatrix;
 		matrix = world * BuildFoliageLocalMatrix(inst);
-		entry.instance.pickingData = vec4(static_cast<f32>(index), 1.0f, 0.0f, grassRootColor);
+		entry.instance.pickingData = vec4(static_cast<f32>(pickingIndexBase + index), 1.0f, 0.0f, grassRootColor);
 		entry.instance.customData = grass ? vec4(0.0f, 0.0f, draw.clumpVariation) : vec4(0.0f);
 		const vec3 center(matrix[3]);
 		const f32 radius = draw.radius;
@@ -1030,7 +1064,7 @@ bool TerrainSystem::RebuildFoliageDrawSources(TerrainComponent& terrain, const m
 		}
 	}
 
-	for (auto& source : terrain.FoliageDrawSources)
+	for (auto& source : outSources)
 	{
 		if (!source || source->instances.empty()) continue;
 		vec3 low((std::numeric_limits<f32>::max)()), high((std::numeric_limits<f32>::lowest)());
@@ -1047,7 +1081,56 @@ bool TerrainSystem::RebuildFoliageDrawSources(TerrainComponent& terrain, const m
 		}
 		if (bounded) source->bounds = BoundingBox(low, high);
 	}
-	return loadedPending && modelsReady && !invalidFoliageTransformReported;
+	outLoadedPending |= loadedPending;
+	return modelsReady && !invalidFoliageTransformReported;
+}
+
+bool TerrainSystem::RebuildFoliageDrawSources(TerrainComponent& terrain, const mat4& world, bool forceRebuildAll)
+{
+	terrain.FoliageDrawWorld = world;
+	terrain.FoliageDrawSources.clear();
+	const std::size_t cellCount = terrain.FoliageCellActive.size();
+	if (cellCount == 0u || terrain.FoliageCellInstances.size() != cellCount)
+	{
+		bool loadedPending = false;
+		const bool ok = BuildFoliageDrawSourcesForInstances(terrain, world, terrain.FoliageInstances, 0u,
+			terrain.FoliageDrawSources, loadedPending);
+		return loadedPending && ok;
+	}
+	if (terrain.FoliageCellDrawSources.size() != cellCount || terrain.FoliageCellDrawBuilt.size() != cellCount)
+	{
+		terrain.FoliageCellDrawSources.assign(cellCount, {});
+		terrain.FoliageCellDrawBuilt.assign(cellCount, 0u);
+		forceRebuildAll = true;
+	}
+	if (forceRebuildAll)
+		std::fill(terrain.FoliageCellDrawBuilt.begin(), terrain.FoliageCellDrawBuilt.end(), 0u);
+
+	bool anyLoadedPending = false;
+	bool allReady = true;
+	std::size_t pickingOffset = 0u;
+	for (std::size_t c = 0u; c < cellCount; ++c)
+	{
+		const auto& cellInstances = terrain.FoliageCellInstances[c];
+		if (terrain.FoliageCellActive[c] != 0u)
+		{
+			if (terrain.FoliageCellDrawBuilt[c] == 0u)
+			{
+				const bool cellReady = BuildFoliageDrawSourcesForInstances(terrain, world, cellInstances, pickingOffset,
+					terrain.FoliageCellDrawSources[c], anyLoadedPending);
+				allReady &= cellReady;
+				if (cellReady)
+					terrain.FoliageCellDrawBuilt[c] = 1u;
+			}
+			for (const auto& source : terrain.FoliageCellDrawSources[c])
+			{
+				if (source && !source->instances.empty())
+					terrain.FoliageDrawSources.push_back(source);
+			}
+		}
+		pickingOffset += cellInstances.size();
+	}
+	return anyLoadedPending && allReady;
 }
 
 void TerrainSystem::PollAsyncTileLoad(uint64 tileKey, TerrainComponent& terrain)
@@ -1403,6 +1486,8 @@ void TerrainSystem::OnSubmit(entt::registry& registry, const vector<Scene*>& act
 				{
 					terrain.TileStreamState = ETerrainTileStreamState::Unloaded;
 					terrain.FoliageDrawSources.clear();
+					terrain.FoliageCellDrawSources.clear();
+					terrain.FoliageCellDrawBuilt.clear();
 					terrain.IsFoliageDirty = true;
 					terrain.IsUsingProxyLod = false;
 					terrain.ProxyMesh.reset();
@@ -1567,6 +1652,8 @@ void TerrainSystem::OnSubmit(entt::registry& registry, const vector<Scene*>& act
 					if (terrain.FoliageLayers.empty())
 					{
 						terrain.FoliageDrawSources.clear();
+						terrain.FoliageCellDrawSources.clear();
+						terrain.FoliageCellDrawBuilt.clear();
 						return;
 					}
 					const auto prepareStart = std::chrono::steady_clock::now();
@@ -1596,9 +1683,10 @@ void TerrainSystem::OnSubmit(entt::registry& registry, const vector<Scene*>& act
 						terrain.FoliageConfigHash = cfgHash;
 						terrain.IsFoliageDirty = false;
 					}
-					if (regenerate || terrain.FoliageModelStateHash != modelStateHash || terrain.FoliageDrawWorld != worldTransform.worldMatrix)
+					const bool fullRebuild = reset || terrain.FoliageModelStateHash != modelStateHash || terrain.FoliageDrawWorld != worldTransform.worldMatrix;
+					if (regenerate || fullRebuild)
 					{
-						const bool refreshModelHash = RebuildFoliageDrawSources(terrain, worldTransform.worldMatrix);
+						const bool refreshModelHash = RebuildFoliageDrawSources(terrain, worldTransform.worldMatrix, fullRebuild);
 						terrain.FoliageModelStateHash = refreshModelHash
 							? TerrainUtility::ComputeFoliageModelStateHash(terrain, billboardMesh) : modelStateHash;
 					}
@@ -1639,6 +1727,20 @@ void TerrainSystem::OnSubmit(entt::registry& registry, const vector<Scene*>& act
 								if (target.pointShadowBounds && source->bounds && source->bounds->IsValid() &&
 									!Collision::Intersects(*target.pointShadowBounds, *source->bounds))
 									continue;
+								// 64m 셀 바운드가 패스 유효 거리(특히 Shadow의 shadowRange) 밖이면 제출 자체를 생략한다.
+								if (source->bounds && source->bounds->IsValid() && (target.hasLODCamera || target.hasCamera))
+								{
+									const vec3 refEye = target.hasLODCamera ? target.lodCamera.cameraPosition : target.camera.cameraPosition;
+									const vec2 activeRange = (target.isShadow && source->shadowRange && source->shadowRange->x > 0.0f)
+										? *source->shadowRange : source->range;
+									if (activeRange.x > 0.0f)
+									{
+										const vec3 closest = glm::clamp(refEye, source->bounds->min, source->bounds->max);
+										const vec3 delta = closest - refEye;
+										if (glm::dot(delta, delta) > activeRange.x * activeRange.x)
+											continue;
+									}
+								}
 								const bool geometry = target.pass->GetPassType() == ERenderPassType::Geometry;
 								const bool acceptsLastLod = target.pass->IsAcceptsBlendMode(source->materials[source->lodCount - 1u]->GetBlendMode());
 								const bool allowGpuPass = (geometry && acceptsLastLod) || target.isShadow;
