@@ -527,7 +527,7 @@ void TerrainBlendLayersPBR(TerrainPixel pixel, out float4 outAlbedo, out float3 
 		layerNormals[layer] = float3(0.0f, 0.0f, 1.0f);
 		layerOrmhs[layer] = float4(1.0f, 0.85f, 0.0f, 0.5f);
 
-		[branch] if (weight > 0.0f)
+		[branch] if (weight > 0.004f)
 		{
 			float4 albedo;
 			float3 normal;

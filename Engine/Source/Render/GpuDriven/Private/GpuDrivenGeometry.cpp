@@ -446,9 +446,6 @@ EResult GpuDrivenGeometry::CullFoliage(const FoliageDrawBatch& batch, const Frus
 	if (status == EResult::Success) status = m_RHI->Dispatch((count + ComputeGroupSize - 1u) / ComputeGroupSize, 1, 1);
 	if (status == EResult::Success) status = m_RHI->TransitionStorageBufferToShaderRead(run.visible);
 	if (status == EResult::Success) status = m_RHI->TransitionBufferToIndirectArgument(run.arguments);
-	if (useHiZ) m_RHI->BindTexture(nullptr, MAX_MATERIAL_TEXTURE_SLOTS + 0);
-	m_RHI->InvalidatePipelineBinding(m_FoliageCullPipeline);
-	m_RHI->BindStorageBuffer(nullptr, 0);
 
 	if (status != EResult::Success) return status;
 	result.instanceBuffer = run.visible;

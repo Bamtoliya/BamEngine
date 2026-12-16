@@ -12,9 +12,11 @@ This document tracks implementation details, architectural decisions, and techni
   - Non-Shader-Visible Null SRV/UAV 템플릿 힙(44칸 × 2종)을 도입해 `!reuseTable` 시 `CopyDescriptorsSimple` 1회로 빈 슬롯을 일괄 초기화하고 실제 리소스가 묶인 슬롯만 `CreateShaderResourceView/UAV`를 호출한다(`foliageCullCS` 226회 Dispatch × 44 View = 9,944회 → ~220회).
   - `m_SrvBindingsDirty` Dirty Flag로 텍스처·스토리지버퍼·UAV·TLAS 변경이 없을 때 직전 GPU 디스크립터 테이블 핸들을 즉시 재사용한다.
   - `BeginRenderPass`에서 출력 RT/Depth 포인터를 1회 캐싱해 `ApplyShaderResources()` 내부의 `RenderTargetManager::GetRenderTarget(wstring)` 반복 조회를 제거했다.
-- **검증 (`NatureValley`, RTX 4090 Debug Game View, 300프레임 p50, `capture_20261216_211706` → `212928` → `215657`)**:
-  - `DeltaMs` 49.62 → 48.14 → **20.61 ms**(-58.5%), `TotalCPUMs` 48.45 → 46.99 → **19.43 ms**(-59.9%), `Geometry.CPU` 24.72 → 25.47 → **4.94 ms**(-80.0%), `Shadow.CPU` 12.68 → 11.94 → **4.94 ms**(-61.0%).
-  - `TotalGPUMs` 12.33 → 8.07 → **7.16 ms**(-41.9%), `Geometry.GPU` 5.57 → 4.08 → **3.81 ms**(-31.7%), `Shadow.GPU` 2.37 → 0.74 → **0.74 ms**(-68.9%), `Lighting.GPU` 2.01 → 1.29 → **0.86 ms**(-57.2%).
+- **최적화 3순위 — `CullFoliage` 반복 재바인딩 제거 및 지형 미세 가중치 스킵 (`GpuDrivenGeometry.cpp`, `RendererMeshes.cpp`, `terrainLayers.hlsli`)**:
+  - `CullFoliage` 매 호출 끝의 불필요한 `InvalidatePipelineBinding`을 제거하고(`BindPipeline`이 Compute↔Graphics 전환을 자동 감지), Hi-Z·입력 스토리지 버퍼 해제를 `RenderFoliageBatches` Pass 1 종료 후 1회로 묶었다. `terrainLayers.hlsli`의 `TerrainBlendLayersPBR`에서 `weight > 0.004f`로 1/255 미만 양자화 경계 레이어 샘플링을 생략했다.
+- **검증 (`NatureValley`, RTX 4090 Debug Game View, 300프레임 p50, `capture_20261216_211706` → `212928` → `215657` → `220219`)**:
+  - `DeltaMs` 49.62 → 48.14 → 20.61 → **20.20 ms**(-59.3%), `TotalCPUMs` 48.45 → 46.99 → 19.43 → **19.05 ms**(-60.7%), `Geometry.CPU` 24.72 → 25.47 → 4.94 → **4.87 ms**(-80.3%), `Shadow.CPU` 12.68 → 11.94 → 4.94 → **4.81 ms**(-62.0%).
+  - `TotalGPUMs` 12.33 → 8.07 → 7.16 → **8.49 ms**(-31.1%, OPT-3 `Lighting.GPU` 차이는 구름 커버리지 변동), `Shadow.GPU` 2.37 → 0.74 → 0.74 → **0.74 ms**(-68.7%).
   - MCP `game` 뷰포트 캡처에서 구름·호수·지형·4종 식생·임포스터·그림자 시각 회귀 없음 확인. 미확인: Release 빌드 실측.
 
 ### [2026-12-16] 식생 고도화 Phase 3-B: 식생 지속 자국 맵(Foliage Trail Map) 및 인터랙터 강도 조절

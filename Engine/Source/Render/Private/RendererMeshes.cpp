@@ -595,6 +595,14 @@ EResult Renderer::RenderFoliageBatches(const vector<FoliageDrawBatch>& batches, 
 			batch, &lodEye, isShadow, fallback, isShadow, &frustum);
 	}
 
+	// Pass 1 종료 후 Compute에서 바인딩한 Hi-Z·입력 스토리지 버퍼를 일괄 정리한다(배치마다 반복 해제/재바인딩 방지).
+	if (!gpuCulls.empty())
+	{
+		if (hizTexture)
+			m_RHI->BindTexture(nullptr, MAX_MATERIAL_TEXTURE_SLOTS + 0);
+		m_RHI->BindStorageBuffer(nullptr, 0);
+	}
+
 	// Pass 2 (Graphics): 수집된 GPU 간접 드로우 항목을 (material, mesh, mirrored, treeSpace) 순으로 정렬해
 	// PSO·머티리얼·메시·메시경계·지속자국 텍스처 바인딩을 셀 간 재사용한다.
 	if (!gpuCulls.empty())
