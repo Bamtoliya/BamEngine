@@ -104,7 +104,10 @@ void main(uint3 dispatchId : SV_DispatchThreadID)
 				const float sampleDistance = length(delta);
 				if (sampleDistance < 0.0001f)
 					continue;
-				const float weight = saturate(sampleDistance * falloffMul + falloffAdd);
+				const float distWeight = saturate(sampleDistance * falloffMul + falloffAdd);
+				// 박막 오클루더 보정(Thin Occluder Compensation): 원거리·얇은 전경 물체가 배경에 검은 헤일로를 만들지 않도록 감쇠한다.
+				const float thinCompensation = exp(-max(sampleDistance - gAOParams.Radius * 0.45f, 0.0f) * 1.5f / max(gAOParams.Radius, 0.01f));
+				const float weight = distWeight * thinCompensation;
 				if (side == 0u)
 					horizon0 = max(horizon0, lerp(lowHorizon0, dot(delta / sampleDistance, viewVec), weight));
 				else

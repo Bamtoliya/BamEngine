@@ -242,3 +242,5 @@ Phase 2 이후 코드 변경에 들어가기 전에 다음 3가지를 확정하�
   - `tonemapping.hlsli`·`PostProcessPipeline.cpp`: `AgXToneMap` (`Mode 4: AgX Base`, `Mode 5: AgX Punchy`) 추가 및 `RenderingFeatureLab` 실환경 캡처 확인.
   - `lightingPS.hlsl`: Probe GI 정반사 `0.1` 하한 제거 + 차폐분 실내 프로브 간접 반사 대체 (`S1 GI Box` 실환경 확인).
   - `MaterialInterface.cpp`·`gbufferPS.hlsl`·`bloomCompositePS.hlsl`: 내장 `EmissivePower` (`0~50`, 기본 `1.0`) 추가 및 Bloom 합성 계수 `0.08 → 0.18` 조정 (재빌드 확인 대기).
+- **2026-12-17 4차 반영 및 실환경 검증 완료 (`P3-3` AO 품질·시공간 안정성 고도화)**:
+  - `ambientOcclusion.hlsli`·`screenSpaceAmbientOcclusionCS.hlsl`·`ambientOcclusionTemporalCS.hlsl`: IGN+R2 노이즈, 5×5비트 옥타헤드럴 법선 패킹, GTAO 박막 오클루더 보정, 2×2 쌍선형·깊이/법선 가중 시간 재투영 적용 및 `RenderingFeatureLab` `S3` GTAO/RTAO MCP 캡처 검증 완료.

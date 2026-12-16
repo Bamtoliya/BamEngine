@@ -63,7 +63,7 @@ void main(uint3 dispatchId : SV_DispatchThreadID)
 	const float mean = moment1 / max(weightSum, 0.0001f);
 	const float deviation = sqrt(max(moment2 / max(weightSum, 0.0001f) - mean * mean, 0.0f));
 
-	// 2. 이전 화면에서 같은 면 찾기. 이전 G-Buffer의 지터만큼 옮겨 읽는다.
+	// 2. 이전 화면에서 같은 면 찾기 (2x2 쌍선형 + 깊이·법선 가중 재투영).
 	float history = mean;
 	float count = 0.0f;
 	if (gAOParams.HistoryValid != 0u)
@@ -74,13 +74,37 @@ void main(uint3 dispatchId : SV_DispatchThreadID)
 			const float2 previousUV = previousClip.xy / previousClip.w * float2(0.5f, -0.5f) + 0.5f + gAOParams.PrevJitterUV;
 			if (all(previousUV >= 0.0f) && all(previousUV < 1.0f))
 			{
-				const float4 previous = gHistory.Load(int3(int2(previousUV * float2(width, height)), 0));
+				const float2 texelPos = previousUV * float2(width, height) - 0.5f;
+				const int2 baseCoord = int2(floor(texelPos));
+				const float2 f = frac(texelPos);
 				const float expectedDistance = distance(position, gAOParams.PrevCameraPosition);
-				// 거리가 다르면 다른 면이 드러난 것이므로 버린다.
-				if (previous.b > 0.0f && abs(previous.g - expectedDistance) < 0.05f + 0.03f * expectedDistance)
+				const float depthTol = 0.05f + 0.03f * expectedDistance;
+
+				float histSum = 0.0f;
+				float countSum = 0.0f;
+				float wSum = 0.0f;
+				[unroll]
+				for (int dy = 0; dy <= 1; ++dy)
 				{
-					history = previous.r;
-					count = previous.b;
+					[unroll]
+					for (int dx = 0; dx <= 1; ++dx)
+					{
+						const int2 c = clamp(baseCoord + int2(dx, dy), int2(0, 0), int2((int)width - 1, (int)height - 1));
+						const float4 prev = gHistory.Load(int3(c, 0));
+						if (prev.b <= 0.0f || abs(prev.g - expectedDistance) >= depthTol)
+							continue;
+						if (dot(normal, UnpackOctNormal10(prev.a)) <= 0.85f)
+							continue;
+						const float bw = (dx == 0 ? (1.0f - f.x) : f.x) * (dy == 0 ? (1.0f - f.y) : f.y);
+						histSum += prev.r * bw;
+						countSum += prev.b * bw;
+						wSum += bw;
+					}
+				}
+				if (wSum > 1e-4f)
+				{
+					history = histSum / wSum;
+					count = countSum / wSum;
 				}
 			}
 		}
@@ -91,5 +115,5 @@ void main(uint3 dispatchId : SV_DispatchThreadID)
 	history = clamp(history, mean - margin, mean + margin);
 	count = min(count + 1.0f, max(gAOParams.MaxHistory, 1.0f));
 	const float result = saturate(lerp(history, mean, 1.0f / count));
-	gOutput[dispatchId.xy] = float4(result, cameraDistance, count, 1.0f);
+	gOutput[dispatchId.xy] = float4(result, cameraDistance, count, PackOctNormal10(normal));
 }

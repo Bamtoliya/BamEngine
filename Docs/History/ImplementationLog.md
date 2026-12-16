@@ -2,6 +2,17 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-17] UR-11 Phase 3 (`P3-3`): AO(GTAO/RTAO) 품질·시공간 안정성 고도화
+
+- **IGN + R2 저불일치 노이즈 & 옥타헤드럴 법선 패킹 (`ambientOcclusion.hlsli`)**:
+  - `RandomAO`를 백색 해시에서 IGN + R2/황금비 시간 오프셋으로 교체하고, `RGBA16F` 알파 채널에 손실 없이 저장되는 `PackOctNormal10` / `UnpackOctNormal10`을 추가했다.
+- **GTAO 박막 오클루더 보정 (`screenSpaceAmbientOcclusionCS.hlsl`)**:
+  - 반경 45% 이후 거리에 비례해 지평선 기여를 감쇠(`exp(-max(sampleDistance - Radius * 0.45, 0) * 1.5 / Radius)`)시켜 전경 얇은 물체(기둥·계단·판) 주변의 검은 헤일로를 억제했다.
+- **2×2 쌍선형 + 깊이·법선 가중 시간 재투영 (`ambientOcclusionTemporalCS.hlsl`)**:
+  - 최근접 1픽셀 `Load` 대신 2×2 쌍선형 필터와 깊이 허용치·법선 내적(`dot > 0.85`) 검사를 함께 적용해 지글거림과 모서리 이면 번짐을 제거했다.
+- **검증 상태**:
+  - 사용자 `CompileShaders` 빌드 통과 및 `RenderingFeatureLab` `S3` 영역에서 MCP `ScreenSpace`/`Raytraced` 전환 캡처로 전경 헤일로 억제·수렴 안정성을 확인했다.
+
 ### [2026-12-17] UR-11 그래픽 화질 개선 3차: AgX 톤매퍼(`P2-1`), 실내 Probe GI 정반사 가림(`P3-1`), `EmissivePower`
 
 - **AgX 톤매퍼 추가 (`P2-1`, `tonemapping.hlsli`, `PostProcessPipeline.cpp`)**:

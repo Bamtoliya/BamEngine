@@ -69,8 +69,36 @@ uint HashAO(uint value)
 
 float RandomAO(uint2 pixel, uint frameIndex, uint index)
 {
-	const uint seed = HashAO(pixel.x + HashAO(pixel.y + HashAO(frameIndex * 16u + index)));
-	return (float)(seed & 0x00FFFFFFu) / 16777216.0f;
+	// IGN + R2 준난수 시공간 시퀀스로 공간 블루 노이즈 분포와 프레임 누적 수렴 속도를 높인다.
+	const uint t = frameIndex & 63u;
+	const float2 r2Offset = float2(0.7548776662466927f, 0.5698402909980532f) * (float)(t + index * 17u);
+	const float2 p = float2(pixel) + frac(r2Offset) * 64.0f;
+	const float ign = frac(52.9829189f * frac(dot(p, float2(0.06711056f, 0.00583715f))));
+	const float phi = frac(0.61803398875f * (float)(index + t * 3u));
+	return frac(ign + phi);
+}
+
+// 5비트 x 5비트(0..1023) 옥타헤드럴 법선 패킹: RGBA16F 알파 채널에 손실 없이 저장·복원한다.
+float PackOctNormal10(float3 n)
+{
+	n /= max(abs(n.x) + abs(n.y) + abs(n.z), 1e-5f);
+	const float2 signOct = float2(n.x >= 0.0f ? 1.0f : -1.0f, n.y >= 0.0f ? 1.0f : -1.0f);
+	float2 oct = n.z >= 0.0f ? n.xy : (1.0f - abs(n.yx)) * signOct;
+	const uint2 q = uint2(round(saturate(oct * 0.5f + 0.5f) * 31.0f));
+	return (float)((q.y << 5u) | q.x);
+}
+
+float3 UnpackOctNormal10(float packed)
+{
+	const uint code = (uint)round(clamp(packed, 0.0f, 1023.0f));
+	const float2 oct = (float2(code & 31u, (code >> 5u) & 31u) / 31.0f) * 2.0f - 1.0f;
+	float3 n = float3(oct.x, oct.y, 1.0f - abs(oct.x) - abs(oct.y));
+	if (n.z < 0.0f)
+	{
+		const float2 signOct = float2(n.x >= 0.0f ? 1.0f : -1.0f, n.y >= 0.0f ? 1.0f : -1.0f);
+		n.xy = (1.0f - abs(n.yx)) * signOct;
+	}
+	return normalize(n);
 }
 
 #endif
