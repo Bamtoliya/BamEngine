@@ -1195,6 +1195,19 @@ std::vector<Engine::MaterialTextureBinding> MaterialEditor::GetEffectiveTextureB
 				bindings.push_back(binding);
 		}
 	}
+	const auto reflected = Engine::ReflectMaterialShaders(*m_Material);
+	for (const auto& texSlot : reflected.textureSlots)
+	{
+		const bool alreadyPresent = std::ranges::any_of(bindings,
+			[&](const auto& b) { return b.slot == texSlot.slot; });
+		if (alreadyPresent) continue;
+		Engine::MaterialTextureBinding placeholder;
+		placeholder.slot = texSlot.slot;
+		placeholder.name = texSlot.name;
+		bindings.push_back(std::move(placeholder));
+	}
+	std::sort(bindings.begin(), bindings.end(),
+		[](const auto& a, const auto& b) { return a.slot < b.slot; });
 	return bindings;
 }
 
@@ -1399,13 +1412,20 @@ void MaterialEditor::DrawTextureBindings()
 				// 1. 바인딩 이름 (수직 중앙 정렬)
 				ImGui::TableSetColumnIndex(1);
 				if (textOffsetY > 0.0f) ImGui::SetCursorPosY(ImGui::GetCursorPosY() + textOffsetY);
-				EditorUI::TextEllipsis(binding.name.c_str());
 				const bool local = m_Material->HasTextureBindingBySlot(binding.slot);
 				const auto* instance = dynamic_cast<const Engine::MaterialInstance*>(m_Material);
 				const auto* base = instance ? instance->GetBaseMaterial() : nullptr;
-				const bool overrides = local && base &&
-					(base->HasTextureBindingBySlot(binding.slot) || base->HasTextureBinding(binding.name));
-				if (!local || overrides)
+				const bool inherited = base && (base->HasTextureBindingBySlot(binding.slot) || base->HasTextureBinding(binding.name));
+				const bool overrides = local && inherited;
+				const bool isReflectedOnly = !local && !inherited;
+				if (isReflectedOnly)
+					ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+				EditorUI::TextEllipsis(binding.name.c_str());
+				if (isReflectedOnly)
+					ImGui::PopStyleColor();
+				if (isReflectedOnly)
+					ImGui::TextDisabled("%s", LOCAL_CSTR("MaterialEditor.BindingDefault"));
+				else if (!local || overrides)
 					ImGui::TextDisabled("%s", LOCAL_CSTR(local ? "MaterialEditor.BindingOverride" : "MaterialEditor.BindingInherited"));
 
 				// 2. 텍스처 리소스 피커 (클릭 시 에셋 선택 팝업 오픈, 썸네일 보이는 버전)
@@ -1635,6 +1655,22 @@ void MaterialEditor::DrawParameters()
 		rows.push_back(std::move(row));
 	}
 
+	// 4. 주 패스 셰이더(SPIR-V 리플렉션)에서 추출된 커스텀 cbuffer(b0, space3) 파라미터
+	const auto reflectedSchema = Engine::ReflectMaterialShaders(*m_Material);
+	for (const auto& entry : reflectedSchema.customParameters)
+	{
+		if (entry.Name.empty() || addedLower.contains(Engine::ToLowerStr(entry.Name)))
+			continue;
+		const size_t size = entry.Size > 0 ? static_cast<size_t>(entry.Size) : sizeof(float) * 4;
+		std::vector<Engine::uint8> zeros(size, 0);
+		EffectiveParamRow row;
+		row.name = entry.Name;
+		row.param = Engine::MaterialParameter(entry.Type, zeros.data(), zeros.size(), entry.Offset);
+		row.category = Engine::EMaterialParameterCategory::Custom;
+		addedLower.insert(Engine::ToLowerStr(entry.Name));
+		rows.push_back(std::move(row));
+	}
+
 	const std::string filterLower = Engine::ToLowerStr(m_ParameterSearch);
 	std::string paramToRemove;
 
@@ -1820,6 +1856,25 @@ void MaterialEditor::DrawMaterialParameterValue(const std::string& name, const E
 	ImGui::SetNextItemWidth(-FLT_MIN);
 	const auto lower = Engine::ToLowerStr(name);
 	const auto* builtInSpec = Engine::FindBuiltInMaterialParameterSpec(name);
+	const auto ensureReflectedLayoutEntry = [this, &name, builtInSpec]()
+	{
+		if (builtInSpec || m_Material->GetBufferLayout().Find(name))
+			return;
+		const auto reflected = Engine::ReflectMaterialShaders(*m_Material);
+		for (const auto& entry : reflected.customParameters)
+		{
+			if (Engine::ToLowerStr(entry.Name) != Engine::ToLowerStr(name))
+				continue;
+			auto layout = m_Material->GetBufferLayout();
+			layout.Entries.push_back(entry);
+			const Engine::uint32 endOffset = entry.Offset + entry.Size;
+			const Engine::uint32 alignedSize = (endOffset + 15u) & ~15u;
+			if (alignedSize > layout.TotalBufferSize)
+				layout.TotalBufferSize = alignedSize;
+			m_Material->SetBufferLayout(layout);
+			break;
+		}
+	};
 	const bool isColorParam = param.isColor || (builtInSpec && builtInSpec->isColor) ||
 		lower.find("color") != std::string::npos || lower.find("tint") != std::string::npos;
 	switch (param.type)
@@ -1844,6 +1899,7 @@ void MaterialEditor::DrawMaterialParameterValue(const std::string& name, const E
 
 		if (changed)
 		{
+			ensureReflectedLayoutEntry();
 			if (!m_Material->HasParameter(name) && builtInSpec)
 				m_Material->AddFloat(name, val, builtInSpec->minValue, builtInSpec->maxValue);
 			else
@@ -1862,6 +1918,7 @@ void MaterialEditor::DrawMaterialParameterValue(const std::string& name, const E
 		{
 			if (ImGui::ColorEdit3("##val", &val.x, ImGuiColorEditFlags_NoInputs | ImGuiColorEditFlags_Float))
 			{
+				ensureReflectedLayoutEntry();
 				if (!m_Material->HasParameter(name))
 					m_Material->AddColor3(name, val);
 				else
@@ -1876,6 +1933,7 @@ void MaterialEditor::DrawMaterialParameterValue(const std::string& name, const E
 		{
 			if (ImGui::DragFloat3("##val", &val.x, 0.01f, 0.0f, 0.0f, "%.6g"))
 			{
+				ensureReflectedLayoutEntry();
 				m_Material->SetFloat3(name, val);
 				SyncGraphFromParameter(name, &val, Engine::EMaterialParameterType::Float3);
 				m_Material->IncreaseVersion();
@@ -1892,6 +1950,7 @@ void MaterialEditor::DrawMaterialParameterValue(const std::string& name, const E
 		{
 			if (ImGui::ColorEdit4("##val", &val.x, ImGuiColorEditFlags_AlphaBar | ImGuiColorEditFlags_Float))
 			{
+				ensureReflectedLayoutEntry();
 				if (!m_Material->HasParameter(name))
 					m_Material->AddColor4(name, val);
 				else
@@ -1906,6 +1965,7 @@ void MaterialEditor::DrawMaterialParameterValue(const std::string& name, const E
 		{
 			if (ImGui::DragFloat4("##val", &val.x, 0.01f, 0.0f, 0.0f, "%.6g"))
 			{
+				ensureReflectedLayoutEntry();
 				m_Material->SetFloat4(name, val);
 				SyncGraphFromParameter(name, &val, Engine::EMaterialParameterType::Float4);
 				m_Material->IncreaseVersion();
@@ -1920,6 +1980,7 @@ void MaterialEditor::DrawMaterialParameterValue(const std::string& name, const E
 		Engine::vec2 val = param.data.size() >= sizeof(Engine::vec2) ? *reinterpret_cast<const Engine::vec2*>(param.data.data()) : Engine::vec2(0.0f);
 		if (ImGui::DragFloat2("##val", &val.x, 0.01f, 0.0f, 0.0f, "%.6g"))
 		{
+			ensureReflectedLayoutEntry();
 			m_Material->SetFloat2(name, val);
 			m_Material->IncreaseVersion();
 			m_History.MarkEdited();
@@ -1932,6 +1993,7 @@ void MaterialEditor::DrawMaterialParameterValue(const std::string& name, const E
 		int val = param.data.size() >= sizeof(int) ? *reinterpret_cast<const int*>(param.data.data()) : 0;
 		if (ImGui::DragInt("##val", &val))
 		{
+			ensureReflectedLayoutEntry();
 			m_Material->SetInt(name, val);
 			m_Material->IncreaseVersion();
 			m_History.MarkEdited();
@@ -1944,6 +2006,7 @@ void MaterialEditor::DrawMaterialParameterValue(const std::string& name, const E
 		bool val = param.data.size() >= sizeof(bool) ? *reinterpret_cast<const bool*>(param.data.data()) : false;
 		if (ImGui::Checkbox("##val", &val))
 		{
+			ensureReflectedLayoutEntry();
 			m_Material->SetBool(name, val);
 			// 정적 값은 그래프 상수라 그래프 기본값을 바꾸고 다시 컴파일한다(Undo는 그래프 스냅샷으로 함께 되돌린다).
 			const auto* variable = m_GraphReady ? m_ShaderGraph.Data.FindVariable(name) : nullptr;

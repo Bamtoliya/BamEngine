@@ -39,11 +39,23 @@ struct ShaderEntryPointInfo
     EShaderType ShaderType = EShaderType::Unknown;
 };
 
+enum class EShaderMemberBaseType : std::uint8_t
+{
+    Unknown = 0,
+    Float,
+    Int,
+    UInt,
+    Bool,
+};
+
 struct ShaderUniformMemberInfo
 {
-    std::string   Name;
-    std::uint32_t   Offset;
-    std::uint32_t   Size;
+    std::string Name;
+    std::uint32_t Offset = 0;
+    std::uint32_t Size = 0;
+    EShaderMemberBaseType BaseType = EShaderMemberBaseType::Unknown;
+    std::uint32_t VectorSize = 1;
+    std::uint32_t Columns = 1;
 };
 
 struct ShaderResourceBindingInfo
@@ -97,3 +109,4 @@ struct ShaderReflectionInfo
 };
 
 ENGINE_API ShaderReflectionInfo ReflectSPIRV(const std::vector<std::uint8_t>& bytecode);
+ENGINE_API ShaderReflectionInfo ReflectShaderFile(const std::wstring& spirvPath);

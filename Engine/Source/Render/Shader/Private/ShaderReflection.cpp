@@ -1,6 +1,8 @@
 ﻿#include "ShaderReflection.h"
 #include <spirv_cross_c.h>
 #include <cstddef>
+#include <filesystem>
+#include <fstream>
 #include <utility>
 
 static EShaderType ToShaderType(SpvExecutionModel model)
@@ -32,6 +34,31 @@ static EShaderResourceKind ToResourceKind(spvc_resource_type type)
     case SPVC_RESOURCE_TYPE_STAGE_INPUT: return EShaderResourceKind::StageInput;
     case SPVC_RESOURCE_TYPE_STAGE_OUTPUT: return EShaderResourceKind::StageOutput;
     default: return EShaderResourceKind::Unknown;
+    }
+}
+
+static EShaderMemberBaseType ToMemberBaseType(spvc_basetype baseType)
+{
+    switch (baseType)
+    {
+    case SPVC_BASETYPE_FP16:
+    case SPVC_BASETYPE_FP32:
+    case SPVC_BASETYPE_FP64:
+        return EShaderMemberBaseType::Float;
+    case SPVC_BASETYPE_INT8:
+    case SPVC_BASETYPE_INT16:
+    case SPVC_BASETYPE_INT32:
+    case SPVC_BASETYPE_INT64:
+        return EShaderMemberBaseType::Int;
+    case SPVC_BASETYPE_UINT8:
+    case SPVC_BASETYPE_UINT16:
+    case SPVC_BASETYPE_UINT32:
+    case SPVC_BASETYPE_UINT64:
+        return EShaderMemberBaseType::UInt;
+    case SPVC_BASETYPE_BOOLEAN:
+        return EShaderMemberBaseType::Bool;
+    default:
+        return EShaderMemberBaseType::Unknown;
     }
 }
 
@@ -119,6 +146,14 @@ static void AppendResourceList(
                 std::size_t memberSize = 0;
                 spvc_compiler_get_declared_struct_member_size(compiler, baseType, m, &memberSize);
                 member.Size = static_cast<std::uint32_t>(memberSize);
+
+                const spvc_type_id memberTypeId = spvc_type_get_member_type(baseType, m);
+                if (spvc_type memberType = spvc_compiler_get_type_handle(compiler, memberTypeId))
+                {
+                    member.BaseType = ToMemberBaseType(spvc_type_get_basetype(memberType));
+                    member.VectorSize = spvc_type_get_vector_size(memberType);
+                    member.Columns = spvc_type_get_columns(memberType);
+                }
 
                 item.Members.push_back(std::move(member));
             }
@@ -248,4 +283,30 @@ ShaderReflectionInfo ReflectSPIRV(const std::vector<std::uint8_t>& bytecode)
 
     spvc_context_destroy(context);
     return info;
+}
+
+ShaderReflectionInfo ReflectShaderFile(const std::wstring& spirvPath)
+{
+    if (spirvPath.empty())
+        return {};
+
+    std::error_code ec;
+    const std::filesystem::path filePath(spirvPath);
+    if (!std::filesystem::exists(filePath, ec) || ec)
+        return {};
+
+    std::ifstream file(filePath, std::ios::binary | std::ios::ate);
+    if (!file.is_open())
+        return {};
+
+    const std::streamsize fileSize = file.tellg();
+    if (fileSize <= 0)
+        return {};
+
+    std::vector<std::uint8_t> bytecode(static_cast<std::size_t>(fileSize));
+    file.seekg(0, std::ios::beg);
+    if (!file.read(reinterpret_cast<char*>(bytecode.data()), fileSize))
+        return {};
+
+    return ReflectSPIRV(bytecode);
 }

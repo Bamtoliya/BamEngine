@@ -1,5 +1,7 @@
 #include "MaterialInterface.h"
+#include "ShaderReflection.h"
 
+#include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <regex>
@@ -129,6 +131,36 @@ int main()
 		aliasColorSpec && std::string(aliasColorSpec->name) == "BaseColor";
 	std::cout << (metaOk ? "[PASS] " : "[FAIL] ") << "FindBuiltInMaterialParameterSpec metadata & aliases" << std::endl;
 	if (!metaOk) ++failures;
+
+	// 3단계 SPIR-V 리플렉션 검증: 커스텀 cbuffer(b0, space3) 오프셋 64+ 멤버 및 텍스처 슬롯(t*, space1) 자동 추출
+	const auto spirvPath = std::filesystem::path(BAM_SHADING_FLAGS_PATH).parent_path().parent_path() / "bin" / "spirv" / "coastalDioramaBlendPS.spv";
+	if (std::filesystem::exists(spirvPath))
+	{
+		const ShaderReflectionInfo refl = ReflectShaderFile(spirvPath.wstring());
+		bool hasSandBlend = false;
+		bool hasHeightMapSlot4 = false;
+		bool hasSandColorSlot5 = false;
+		for (const auto& res : refl.Resources)
+		{
+			if (res.Kind == EShaderResourceKind::UniformBuffer && res.Set == 3u && res.Binding == 0u)
+			{
+				for (const auto& m : res.Members)
+				{
+					if (m.Name == "SandBlend" && m.Offset >= sizeof(MaterialConstants) &&
+						m.BaseType == EShaderMemberBaseType::Float && m.VectorSize == 1u)
+						hasSandBlend = true;
+				}
+			}
+			else if ((res.Kind == EShaderResourceKind::SeparateImage || res.Kind == EShaderResourceKind::SampledImage) && res.Set == 1u)
+			{
+				if (res.Binding == 4u && res.Name == "heightMap") hasHeightMapSlot4 = true;
+				if (res.Binding == 5u && res.Name == "sandColorMap") hasSandColorSlot5 = true;
+			}
+		}
+		const bool reflOk = hasSandBlend && hasHeightMapSlot4 && hasSandColorSlot5;
+		std::cout << (reflOk ? "[PASS] " : "[FAIL] ") << "ReflectShaderFile(coastalDioramaBlendPS.spv)" << std::endl;
+		if (!reflOk) ++failures;
+	}
 
 	return failures == 0 ? 0 : 1;
 }

@@ -1,10 +1,11 @@
 # 머티리얼 파라미터 스키마 및 유효 파라미터 노출 계약
 
-- 상태: 1·2단계 구현 및 검증 완료 (기준 SHA: `bdd14866`, 3단계 DXC 리플렉션 확장은 후속)
+- 상태: 1~3단계 구현 및 단위 검증 완료 (기준 SHA: `00857996`)
 - 관련 설계(Notion): `BamEngine | 설계 문서 DB` — `머티리얼 파라미터 스키마 및 유효 파라미터 노출 설계`
 - 관련 코드:
-  - `Engine/Source/Render/Material/Public/MaterialInterface.h`
-  - `Engine/Source/Render/Material/Private/MaterialInterface.cpp`
+  - `Engine/Source/Render/Shader/Public/ShaderReflection.h` / `Private/ShaderReflection.cpp`
+  - `Engine/Source/Render/Shader/Public/Shader.h` / `Private/Shader.cpp`
+  - `Engine/Source/Render/Material/Public/MaterialInterface.h` / `Private/MaterialInterface.cpp`
   - `Editor/Source/ImGui/ResourceEditor/Private/MaterialEditor.cpp`
   - `Editor/Resources/Data/Localization/Editor.MaterialEditor.csv`
 
@@ -51,11 +52,20 @@
 4. **리셋:** `Override` 항목을 리셋하면 로컬 `m_Parameters`에서 제거하여 `Inherited` 또는 `Default` 상태로 복귀한다.
 5. **미사용 표시:** 내장 파라미터 키이지만 현재 `ShadingModel`/`BlendMode` 스키마에 속하지 않는 항목(예: `DefaultLit`에 남아 있는 `SubsurfaceColor`)은 `Unused` 배지로 표시한다.
 
+## 3.5 3단계: 셰이더 리플렉션 기반 커스텀 패스 파라미터·텍스처 슬롯 자동 추출
+
+1. **SPIR-V 리플렉션 활용 (크로스 플랫폼·무의존성):** 모든 그래픽/머티리얼 셰이더는 `ShaderBuild.cmake`가 DXIL(`.cso`)과 함께 시프트 없는 SPIR-V(`.spv`, `Set == space`, `Binding == register`)를 생성하므로, 기존 `spirv-cross-c` 기반 `ReflectSPIRV()`에 멤버 타입(`EShaderMemberBaseType`, `VectorSize`, `Columns`)과 `ReflectShaderFile()`을 추가해 재사용한다.
+2. **지연 캐시(`Shader::GetReflection()`):** `m_SpirvPath`가 비어 있으면 `m_DxilPath`에서 형제 `bin/spirv/<stem>.spv` 경로를 유도해 최초 조회 시 1회만 리플렉션하고 캐시한다(`OnPostLoad`/`UpdateBytecode` 시 무효화).
+3. **머티리얼 추출(`ReflectMaterialShaders()`):** 주 패스 픽셀·정점 셰이더에서
+   - `UniformBuffer(Set 3, Binding 0)`의 커스텀 멤버(`MaterialConstants` 64바이트 이후 또는 비표준 cbuffer 멤버, 패딩 제외)를 `customParameters`로,
+   - `SeparateImage`/`SampledImage(Set 1, Binding 0..15)`를 `textureSlots`로 추출한다.
+4. **에디터 연동:** `MaterialEditor::DrawParameters()`가 리플렉션된 커스텀 파라미터를 `Custom` 그룹에 `Default`로 표시하고, 편집 시 `m_BufferLayout`에 해당 `MaterialParameterEntry`를 자동 등록해 GPU 상수 버퍼에 즉시 반영한다. `GetEffectiveTextureBindings()`/`DrawTextureBindings()`는 리플렉션된 텍스처 슬롯을 `Default` 행으로 자동 노출한다.
+
 ## 4. 완료 및 검증 기준
 
-- **단위 검증 (`MaterialFeatureFlagsCheck`)**: `GetBuiltInMaterialParameterSpecs()`가 각 `EShadingModel`·`EBlendMode` 조합에서 계약 표와 일치하는 키·기본값·범위를 반환하며, `BuildMaterialConstants()`의 기본값과 일치함 — **통과 (사용자 빌드 및 CTest 확인)**
-- **에디터 실환경 검증 (`NatureValley` / `SampleTree__Beech_Leaves_.bammatinst`)**:
-  1. `SampleTree__Beech_Leaves_.bammatinst`에서 `SubsurfaceColor`, `SubsurfaceStrength`가 기본값으로 즉시 노출되고, Copy-on-Write 편집(`SubsurfaceColor = (0.0, 0.254, 0.026)`, `SubsurfaceStrength = 1.0`, `Roughness = 0.8`)이 정상 저장됨 — **MCP 및 에셋 바이너리 확인 완료**
-  2. `NatureValley` 씬 뷰포트에서 나무 잎의 누런 올리브 색조가 해소되고 에디터 로그에 머티리얼 UI·로캘 오류 없음 — **MCP `capture_viewport`·`get_recent_logs` 확인 완료**
-- **미검증/후속 항목**:
-  - 수동 작성 HLSL 커스텀 패스 셰이더 대상 DXC 리플렉션 자동 추출(3단계) 및 `ShadingModel` 전환 시 `Unused` 배지 수동 회귀 체크.
+- **단위 검증 (`MaterialFeatureFlagsCheck`)**:
+  - 1·2단계: `GetBuiltInMaterialParameterSpecs()` 및 `FindBuiltInMaterialParameterSpec()` 검증 — **통과**
+  - 3단계: `ReflectShaderFile(coastalDioramaBlendPS.spv)`에서 `SandBlend(Offset >= 64, Float)` 및 `t4 heightMap`, `t5 sandColorMap` 추출 검증 — **통과 (사용자 빌드 및 CTest 확인)**
+- **에디터 실환경 검증**:
+  1. `SampleTree__Beech_Leaves_.bammatinst` Copy-on-Write 및 `NatureValley` 나무 색 해소 — **MCP 확인 완료**
+  2. `coastalDioramaBlendPS` / `coastalDioramaPomPS` / `gbufferPS` 기반 머티리얼 열기 → `Custom` 그룹에 `ParallaxDepth` / `SandBlend` 등 커스텀 파라미터와 `Texture Bindings`에 셰이더가 읽는 `t0..t10` 슬롯이 `기본값`으로 자동 노출되는지 확인 — **실환경 확인 대기**

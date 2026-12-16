@@ -23,7 +23,8 @@ enum class EMaterialDomain : uint8
 	Surface, // 일반 메시: 그래프가 정점·픽셀 셰이더를 모두 만든다
 	Terrain, // 지형: 정점 셰이더는 엔진 terrainVS(높이 변위), 그래프는 픽셀 표면만 만든다(Terrain.* 노드 사용 가능)
 	Decal,      // 데칼(G11): 정점 셰이더는 엔진 decalVS, 그래프는 디퍼드 데칼 PS의 RT0~2 표면 값만 만든다. DecalComponent만 그린다
-	PostProcess // 후처리(G11b): 정점 셰이더는 FullscreenQuadVS, 그래프는 PostProcess 패스 PS. 후처리 스택의 톤매핑 전 효과로 쓴다
+	PostProcess,// 후처리(G11b): 정점 셰이더는 FullscreenQuadVS, 그래프는 PostProcess 패스 PS. 후처리 스택의 톤매핑 전 효과로 쓴다
+	Particle    // 파티클(E1): 정점 셰이더는 gbufferGpuParticleVS(또는 스프라이트 VS), 그래프는 ForwardTransparent 파티클 PS를 만든다
 };
 
 STRUCT()
@@ -256,6 +257,21 @@ struct MaterialParameterEntry
 	PROPERTY()
 	uint32 Size = 0;
 };
+
+struct ReflectedMaterialTextureSlot
+{
+	uint32 slot = 0;
+	string name = {};
+};
+
+struct ReflectedMaterialSchema
+{
+	std::vector<MaterialParameterEntry> customParameters;
+	std::vector<ReflectedMaterialTextureSlot> textureSlots;
+};
+
+// 머티리얼의 주 패스 셰이더(SPIR-V 리플렉션)에서 커스텀 cbuffer(b0, space3) 파라미터와 텍스처 슬롯(t*, space1)을 추출한다.
+ENGINE_API ReflectedMaterialSchema ReflectMaterialShaders(const class MaterialInterface& material);
 
 // 셰이더 그래프에서 수집된 텍스처 슬롯/파라미터 디스크립터
 STRUCT()

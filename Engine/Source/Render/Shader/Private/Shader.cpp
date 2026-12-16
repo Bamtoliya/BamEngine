@@ -253,9 +253,39 @@ EResult Shader::UpdateBytecode(const vector<uint8>& newBytecode)
 
 	// 2. 이 RHIShader를 참조하는 모든 파이프라인의 내부 D3D12 PSO만 실시간 Rebuild
 	PipelineManager::Get().RebuildPipelinesWithShader(m_RHIShader);
+	m_ReflectionLoaded = false;
+	m_Reflection = {};
 
 	IncreaseVersion();
 	return EResult::Success;
+}
+
+const ShaderReflectionInfo& Shader::GetReflection() const
+{
+	if (m_ReflectionLoaded)
+		return m_Reflection;
+
+	m_ReflectionLoaded = true;
+	m_Reflection = {};
+
+	std::wstring spirvCandidate = m_SpirvPath;
+	if (spirvCandidate.empty() && !m_DxilPath.empty())
+	{
+		std::filesystem::path p(m_DxilPath);
+		const auto directory = p.parent_path();
+		if (directory.filename() == L"dxil")
+			p = directory.parent_path() / L"spirv" / p.filename();
+		p.replace_extension(L".spv");
+		spirvCandidate = p.wstring();
+	}
+
+	if (!spirvCandidate.empty())
+	{
+		const auto resolved = PlatformPath::ResolveUri(spirvCandidate);
+		const std::wstring targetPath = resolved.empty() ? spirvCandidate : resolved.wstring();
+		m_Reflection = ReflectShaderFile(targetPath);
+	}
+	return m_Reflection;
 }
 #pragma endregion
 
@@ -294,6 +324,8 @@ EResult Shader::OnPostLoad()
 	}
 
 	Safe_Release(m_RHIShader);
+	m_ReflectionLoaded = false;
+	m_Reflection = {};
 	ResolveLegacyBinaryPaths();
 	UpdateKeyFlags();
 
@@ -319,6 +351,15 @@ void Shader::ResolveLegacyBinaryPaths()
 
 	if (m_SpirvPath.empty() && extension == L".spv")
 		m_SpirvPath = m_Path;
+	else if (m_SpirvPath.empty() && !m_DxilPath.empty())
+	{
+		std::filesystem::path spirvPath(m_DxilPath);
+		const auto directory = spirvPath.parent_path();
+		if (directory.filename() == L"dxil")
+			spirvPath = directory.parent_path() / L"spirv" / spirvPath.filename();
+		spirvPath.replace_extension(L".spv");
+		m_SpirvPath = spirvPath.wstring();
+	}
 
 	if (m_WgslPath.empty())
 	{

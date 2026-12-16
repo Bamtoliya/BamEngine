@@ -2,6 +2,19 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-17] 머티리얼 파라미터 스키마 3단계: SPIR-V 셰이더 리플렉션 기반 커스텀 파라미터·텍스처 슬롯 자동 노출
+
+- **셰이더 리플렉션 확장 (`ShaderReflection.h/.cpp`, `Shader.h/.cpp`)**:
+  - `ShaderUniformMemberInfo`에 `EShaderMemberBaseType`, `VectorSize`, `Columns`를 추가하고 `ReflectSPIRV()`에서 `spirv-cross-c` 타입 정보를 추출하며 파일 로드 헬퍼 `ReflectShaderFile()`을 추가했다.
+  - `Shader::ResolveLegacyBinaryPaths()`가 `m_DxilPath`(`bin/dxil/*.cso`)에서 형제 `bin/spirv/*.spv` 경로를 자동 유도하도록 보강하고, 지연 캐시 `Shader::GetReflection()`을 추가했다(`OnPostLoad`/`UpdateBytecode` 시 무효화).
+- **머티리얼 셰이더 스키마 추출 (`MaterialInterface.h/.cpp`)**:
+  - `ReflectMaterialShaders(const MaterialInterface&)`를 추가해 주 패스 픽셀·정점 셰이더의 `UniformBuffer(Set 3, Binding 0)` 커스텀 멤버(오프셋 64+ 또는 비표준 cbuffer)와 `SeparateImage/SampledImage(Set 1, Binding 0..15)` 텍스처 슬롯을 추출한다.
+- **에디터 자동 노출 및 GPU 레이아웃 동기화 (`MaterialEditor.cpp`)**:
+  - `DrawParameters()`가 리플렉션된 커스텀 파라미터를 `Custom` 그룹에 `Default`로 표시하고, 편집 시 `m_BufferLayout`에 해당 엔트리를 자동 동기화해 GPU 상수 버퍼에 즉시 반영한다.
+  - `GetEffectiveTextureBindings()`·`DrawTextureBindings()`가 리플렉션된 텍스처 슬롯을 슬롯 번호 순 `Default` 행으로 자동 노출해 별도 슬롯 번호 추측 없이 바로 텍스처를 지정할 수 있게 했다.
+- **검증 (`MaterialFeatureFlagsCheck.cpp`, `MaterialParameterSchemaDesign.md`)**:
+  - 사용자 `BamEngine`·`Editor`·`MaterialFeatureFlagsCheck` 빌드 및 CTest 통과(`ReflectShaderFile(coastalDioramaBlendPS.spv)`에서 `SandBlend`, `t4 heightMap`, `t5 sandColorMap` 추출 검증 포함). 미검증: 커스텀 패스 머티리얼(`coastalDioramaBlendPS` 등) 에디터 UI 실환경 육안 확인.
+
 ### [2026-12-16] 머티리얼 내장 파라미터 스키마 및 에디터 유효 파라미터(Copy-on-Write) 노출
 
 - **설계 문서 (`Docs/Technical/Render/MaterialParameterSchemaDesign.md`, `Docs/Technical/INDEX.md`)**:
@@ -31,6 +44,11 @@ This document tracks implementation details, architectural decisions, and techni
 - **검증 상태**:
   - `cmake --build out/build/x64-ninja-debug --target CompileShaders Engine Editor` 빌드 통과(사용자 실행).
   - `NatureValley` 에디터 실환경 MCP 검증 완료: 호숫가 경계(풀·흙·수면) 위 임시 지붕(`12×0.5×12`, `castShadow=true`) 배치 후 Snow(지붕 위 적설 + 아래 흙/풀/바닥 차단 + 설운), Rain(아래 젖음·수면 빗방울 파장 차단 + 먹구름), Ashfall(아래 화산재·불씨 차단 + 화산재 구름) 3종 모두 정상 동작 및 RHI/D3D12 오류 0건 확인.
+- **확인된 시각 품질 한계 (후속 개선 대상)**:
+  - 이파리(식생) 적설 시 너무 하얗게 새어 보이는 과백화 현상.
+  - 쌓인 눈/화산재의 볼륨·층감(두께감 및 경계 입체감) 부족.
+  - 수면 아래에 잠긴 지형 바닥에도 눈·화산재·불씨 퇴적 효과가 적용되는 문제(수중 영역 컷오프 필요).
+  - 어두운 먹구름·적층운의 두꺼운 밀도 및 하부 음영 표현 부족.
 
 ### [2026-12-16] 날씨·표면 퇴적 Phase W1~W2: 공간 WeatherMap 상수, 눈·화산재 퇴적, 식생·수면 빗방울 파장
 

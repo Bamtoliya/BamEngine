@@ -6,6 +6,7 @@
 #include "ResourceStreamer.h"
 #include "Renderer.h"
 #include <archive/JsonArchive.h>
+#include <algorithm>
 #include <array>
 #include <iterator>
 #include <string_view>
@@ -1139,6 +1140,116 @@ MaterialParameter MakeMaterialParameterFromSpec(const BuiltInMaterialParameterSp
     default:
         return MaterialParameter(spec.type, &spec.defaultValue.x, sizeof(f32), 0, spec.minValue, spec.maxValue, "", spec.isColor);
     }
+}
+
+namespace
+{
+    bool IsStandardMaterialConstantMember(std::string_view name)
+    {
+        return EqualsIgnoreCaseAscii(name, "materialFlags") ||
+            EqualsIgnoreCaseAscii(name, "roughness") ||
+            EqualsIgnoreCaseAscii(name, "metallic") ||
+            EqualsIgnoreCaseAscii(name, "cavity") ||
+            EqualsIgnoreCaseAscii(name, "baseColor") ||
+            EqualsIgnoreCaseAscii(name, "emissiveColor") ||
+            EqualsIgnoreCaseAscii(name, "ao") ||
+            EqualsIgnoreCaseAscii(name, "shadingParams") ||
+            EqualsIgnoreCaseAscii(name, "specularLevel");
+    }
+
+    bool IsPaddingMemberName(std::string_view name)
+    {
+        return name.empty() ||
+            (name.size() >= 3 && EqualsIgnoreCaseAscii(name.substr(0, 3), "pad")) ||
+            (name.size() >= 4 && EqualsIgnoreCaseAscii(name.substr(0, 4), "_pad"));
+    }
+
+    EMaterialParameterType ToMaterialParameterType(const ShaderUniformMemberInfo& member)
+    {
+        if (member.Columns == 4 && member.VectorSize == 4)
+            return EMaterialParameterType::Matrix;
+        if (member.BaseType == EShaderMemberBaseType::Bool)
+            return EMaterialParameterType::Bool;
+        if (member.BaseType == EShaderMemberBaseType::Int || member.BaseType == EShaderMemberBaseType::UInt)
+            return EMaterialParameterType::Int;
+        if (member.VectorSize == 2) return EMaterialParameterType::Float2;
+        if (member.VectorSize == 3) return EMaterialParameterType::Float3;
+        if (member.VectorSize == 4) return EMaterialParameterType::Float4;
+        return EMaterialParameterType::Float;
+    }
+
+    uint32 DefaultSizeForParameterType(EMaterialParameterType type)
+    {
+        switch (type)
+        {
+        case EMaterialParameterType::Float: return sizeof(f32);
+        case EMaterialParameterType::Float2: return sizeof(vec2);
+        case EMaterialParameterType::Float3: return sizeof(vec3);
+        case EMaterialParameterType::Float4: return sizeof(vec4);
+        case EMaterialParameterType::Int: return sizeof(int32);
+        case EMaterialParameterType::Bool: return sizeof(bool);
+        case EMaterialParameterType::Matrix: return sizeof(mat4);
+        default: return sizeof(f32);
+        }
+    }
+}
+
+ReflectedMaterialSchema ReflectMaterialShaders(const MaterialInterface& material)
+{
+    ReflectedMaterialSchema schema;
+    const ERenderPassType primaryPass = material.GetPrimaryPassType();
+    const Shader* shaders[] = { material.GetPixelShader(primaryPass), material.GetVertexShader(primaryPass) };
+
+    const auto hasParam = [&schema](std::string_view name)
+    {
+        for (const auto& entry : schema.customParameters)
+            if (EqualsIgnoreCaseAscii(entry.Name, name)) return true;
+        return false;
+    };
+    const auto hasSlot = [&schema](uint32 slot)
+    {
+        for (const auto& tex : schema.textureSlots)
+            if (tex.slot == slot) return true;
+        return false;
+    };
+
+    for (const Shader* shader : shaders)
+    {
+        if (!shader) continue;
+        const ShaderReflectionInfo& refl = shader->GetReflection();
+        for (const auto& res : refl.Resources)
+        {
+            if (res.Kind == EShaderResourceKind::UniformBuffer && res.Set == 3u && res.Binding == 0u)
+            {
+                const bool hasStandardHeader = !res.Members.empty() &&
+                    EqualsIgnoreCaseAscii(res.Members[0].Name, "materialFlags");
+                for (const auto& member : res.Members)
+                {
+                    if (IsPaddingMemberName(member.Name)) continue;
+                    if (hasStandardHeader && (member.Offset < sizeof(MaterialConstants) || IsStandardMaterialConstantMember(member.Name)))
+                        continue;
+                    if (hasParam(member.Name)) continue;
+
+                    MaterialParameterEntry entry;
+                    entry.Name = member.Name;
+                    entry.Type = ToMaterialParameterType(member);
+                    entry.Offset = member.Offset;
+                    entry.Size = member.Size > 0 ? member.Size : DefaultSizeForParameterType(entry.Type);
+                    schema.customParameters.push_back(std::move(entry));
+                }
+            }
+            else if ((res.Kind == EShaderResourceKind::SeparateImage || res.Kind == EShaderResourceKind::SampledImage) &&
+                res.Set == 1u && res.Binding < 16u)
+            {
+                if (!hasSlot(res.Binding))
+                    schema.textureSlots.push_back({ res.Binding, res.Name });
+            }
+        }
+    }
+
+    std::sort(schema.textureSlots.begin(), schema.textureSlots.end(),
+        [](const ReflectedMaterialTextureSlot& a, const ReflectedMaterialTextureSlot& b) { return a.slot < b.slot; });
+    return schema;
 }
 
 END

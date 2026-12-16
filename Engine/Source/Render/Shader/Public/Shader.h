@@ -127,6 +127,7 @@ public:
 	const ShaderResourceBindingInfo* FindResource(uint32 set, uint32 binding) const;
 	const ShaderResourceBindingInfo* FindResource(uint32 location) const;
 	const ShaderResourceBindingInfo* FindResource(const string& name) const;
+	const ShaderReflectionInfo& GetReflection() const;
 	RHIShaderDesc BuildRHIShaderDesc() const;
 	[[nodiscard]] archive::ArchiveResult WriteArchive(archive::IArchive& ar) const override;
 	[[nodiscard]] archive::ArchiveResult ReadArchive(const archive::IArchive& ar) override;
@@ -183,6 +184,8 @@ private:
 	std::vector<ShaderResourceBindingInfo> m_StorageBuffers = {};
 	std::vector<ShaderResourceBindingInfo> m_Samplers = {};
 	std::vector<ShaderResourceBindingInfo> m_StorageTextures = {};
+	mutable bool m_ReflectionLoaded = false;
+	mutable ShaderReflectionInfo m_Reflection = {};
 	std::vector<ShaderInterfaceVariableInfo> m_StageInputs = {};
 	std::vector<ShaderInterfaceVariableInfo> m_StageOutputs = {};
 
