@@ -9906,6 +9906,26 @@
             "RangeMin": 0,
             "Step": 0.050000000000000003
           }
+        },
+        {
+          "name": "Strength",
+          "qualifiedName": "Engine::FoliageInteractorComponent::Strength",
+          "access": "public",
+          "type": "f32",
+          "canonicalType": "float",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_TERRAIN_FOLIAGE",
+            "DisplayName": "PROP_FOLIAGE_INTERACTOR_STRENGTH",
+            "Editable": true,
+            "Optional": true,
+            "Range": "0.0, 1.0, 0.01",
+            "RangeMax": 1,
+            "RangeMin": 0,
+            "Step": 0.01
+          }
         }
       ],
       "functions": []

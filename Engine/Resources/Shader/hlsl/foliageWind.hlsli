@@ -8,13 +8,13 @@
 
 Texture2D<float4> g_FoliageTrailMap : register(t23, space3);
 
-float3 SampleFoliageTrail(float2 worldXZ)
+float3 SampleFoliageTrail(float3 worldPos)
 {
 	const float4 bounds = commonData.FoliageWind.TrailOriginAndInvSpan;
 	if (bounds.w <= 0.5f)
 		return 0.0f;
 
-	const float2 uv = (worldXZ - bounds.xy) * bounds.z;
+	const float2 uv = (worldPos.xz - bounds.xy) * bounds.z;
 	if (any(uv <= 0.0f) || any(uv >= 1.0f))
 		return 0.0f;
 
@@ -28,19 +28,33 @@ float3 SampleFoliageTrail(float2 worldXZ)
 	const int2 p1 = min(p0 + int2(1, 1), int2(w - 1u, h - 1u));
 	const float2 f = frac(max(texelPos, 0.0f));
 
-	const float3 s00 = g_FoliageTrailMap.Load(int3(p0.x, p0.y, 0)).rgb;
-	const float3 s10 = g_FoliageTrailMap.Load(int3(p1.x, p0.y, 0)).rgb;
-	const float3 s01 = g_FoliageTrailMap.Load(int3(p0.x, p1.y, 0)).rgb;
-	const float3 s11 = g_FoliageTrailMap.Load(int3(p1.x, p1.y, 0)).rgb;
-	const float3 s = lerp(lerp(s00, s10, f.x), lerp(s01, s11, f.x), f.y);
+	const float w00 = (1.0f - f.x) * (1.0f - f.y);
+	const float w10 = f.x * (1.0f - f.y);
+	const float w01 = (1.0f - f.x) * f.y;
+	const float w11 = f.x * f.y;
 
-	const float strength = saturate(s.z);
+	const float4 s00 = g_FoliageTrailMap.Load(int3(p0.x, p0.y, 0));
+	const float4 s10 = g_FoliageTrailMap.Load(int3(p1.x, p0.y, 0));
+	const float4 s01 = g_FoliageTrailMap.Load(int3(p0.x, p1.y, 0));
+	const float4 s11 = g_FoliageTrailMap.Load(int3(p1.x, p1.y, 0));
+
+	const float strength = saturate(s00.b * w00 + s10.b * w10 + s01.b * w01 + s11.b * w11);
 	if (strength <= 0.005f)
 		return 0.0f;
 
-	const float dirLenSq = dot(s.xy, s.xy);
-	const float2 dir = dirLenSq > 1e-4f ? (s.xy * rsqrt(dirLenSq)) : float2(0.0f, 0.0f);
-	return float3(dir, strength);
+	// 빈 텍셀(b=0, a=0)이 자국 높이를 0으로 끌어내리지 않도록 strength 가중 평균으로 trailY를 복원한다.
+	const float yWeight = max(s00.b * w00 + s10.b * w10 + s01.b * w01 + s11.b * w11, 1e-4f);
+	const float trailY = (s00.a * s00.b * w00 + s10.a * s10.b * w10 + s01.a * s01.b * w01 + s11.a * s11.b * w11) / yWeight;
+	const float verticalDist = abs(worldPos.y - trailY);
+	const float verticalAtten = 1.0f - smoothstep(0.4f, 1.6f, verticalDist);
+	const float finalStrength = strength * verticalAtten;
+	if (finalStrength <= 0.005f)
+		return 0.0f;
+
+	const float2 blendedDir = s00.rg * w00 + s10.rg * w10 + s01.rg * w01 + s11.rg * w11;
+	const float dirLenSq = dot(blendedDir, blendedDir);
+	const float2 dir = dirLenSq > 1e-4f ? (blendedDir * rsqrt(dirLenSq)) : float2(0.0f, 0.0f);
+	return float3(dir, finalStrength);
 }
 
 float3 ComputeGrassInteraction(float3 worldPosition, uint count)
@@ -153,7 +167,7 @@ float3 ComputeFoliageWindOffset(float3 localPosition, float3 worldPosition, Inst
 		// 인스턴스 원점 기준으로 방향·강도를 통일해 블레이드 폭을 보존한다.
 		const float3 instanceOrigin = float3(instance.WorldMatrix[0][3], instance.WorldMatrix[1][3], instance.WorldMatrix[2][3]);
 		const float3 liveBend = interactorCount != 0u ? ComputeGrassInteraction(instanceOrigin, interactorCount) : 0.0f;
-		const float3 trailBend = hasTrail ? SampleFoliageTrail(instanceOrigin.xz) : 0.0f;
+		const float3 trailBend = hasTrail ? SampleFoliageTrail(instanceOrigin) : 0.0f;
 		const bool useLive = liveBend.z >= trailBend.z;
 		const float2 bendDir = useLive ? liveBend.xy : trailBend.xy;
 		const float bendStrength = max(liveBend.z, trailBend.z);

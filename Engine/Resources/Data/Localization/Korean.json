@@ -1334,6 +1334,7 @@
         "PROP_FOG_TYPE": "안개 타입",
         "PROP_FOLIAGE_AUTHORED_LOD2": "원본 LOD2 카드 사용",
         "PROP_FOLIAGE_INTERACTOR_RADIUS": "풀 눕힘 반경 (m)",
+        "PROP_FOLIAGE_INTERACTOR_STRENGTH": "풀 눕힘 강도",
         "PROP_FOV": "시야각",
         "PROP_FPS": "초당 프레임 수",
         "PROP_FRAMES": "프레임 목록",

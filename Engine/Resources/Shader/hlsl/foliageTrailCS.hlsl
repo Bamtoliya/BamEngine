@@ -32,14 +32,20 @@ void main(uint3 dispatchId : SV_DispatchThreadID)
 
 	float2 dir = float2(0.0f, 0.0f);
 	float strength = 0.0f;
+	float trailY = 0.0f;
 	if (gTrail.HistoryValid != 0u && all(prevTexel >= 0) && all(prevTexel < size))
 	{
 		const float4 prev = gPreviousTrail.Load(int3(prevTexel, 0));
 		strength = prev.b * gTrail.Decay;
 		if (strength >= 0.005f)
+		{
 			dir = prev.rg;
+			trailY = prev.a;
+		}
 		else
+		{
 			strength = 0.0f;
+		}
 	}
 
 	const float2 worldXZ = gTrail.Origin + (float2(dispatchId.xy) + 0.5f) * gTrail.TexelSize;
@@ -47,6 +53,8 @@ void main(uint3 dispatchId : SV_DispatchThreadID)
 	float2 pushSum = float2(0.0f, 0.0f);
 	float inflSum = 0.0f;
 	float maxInfl = 0.0f;
+	float newY = 0.0f;
+	bool hasNewY = false;
 
 	[loop]
 	for (uint i = 0u; i < count; ++i)
@@ -58,14 +66,26 @@ void main(uint3 dispatchId : SV_DispatchThreadID)
 		if (distSq >= radius * radius)
 			continue;
 
+		// 제자리 점프·상공 통과 보호: 기존 바닥 자국이 살아있으면 그보다 0.5m 이상 높은 공중 인터랙터는 덮어쓰지 않는다.
+		if (strength > 0.05f && interactor.y > trailY + 0.5f)
+			continue;
+
 		const float dist = sqrt(distSq);
 		const float interactorStrength = saturate(gTrail.InteractorStrengths[i >> 2u][i & 3u]);
 		// 중심부(반경 35%)는 최대 눌림을 유지하고 외곽에서 부드럽게 감쇠해 자국 폭이 또렷하게 남도록 한다.
 		const float infl = (1.0f - smoothstep(radius * 0.35f, radius, dist)) * interactorStrength;
+		if (infl <= 1e-4f)
+			continue;
+
 		const float2 push = distSq > 1e-4f ? (delta * rsqrt(distSq)) : float2(0.0f, 1.0f);
 		pushSum += push * infl;
 		inflSum += infl;
 		maxInfl = max(maxInfl, infl);
+		if (!hasNewY || interactor.y < newY)
+		{
+			newY = interactor.y;
+			hasNewY = true;
+		}
 	}
 
 	if (inflSum > 1e-4f)
@@ -73,13 +93,15 @@ void main(uint3 dispatchId : SV_DispatchThreadID)
 		const float pushLenSq = dot(pushSum, pushSum);
 		const float2 newDir = pushLenSq > 1e-5f ? (pushSum * rsqrt(pushLenSq)) : float2(0.0f, 1.0f);
 		const float newStrength = saturate(maxInfl);
-		if (newStrength >= strength)
+		if (newStrength >= strength || (hasNewY && newY < trailY - 0.5f))
 		{
 			const float blend = saturate(newStrength / max(strength + newStrength, 1e-4f) + 0.35f);
 			const float2 mixed = lerp(dir, newDir, strength > 0.005f ? blend : 1.0f);
 			const float mLenSq = dot(mixed, mixed);
 			dir = mLenSq > 1e-5f ? (mixed * rsqrt(mLenSq)) : newDir;
 			strength = newStrength;
+			if (hasNewY)
+				trailY = newY;
 		}
 		else
 		{
@@ -89,5 +111,5 @@ void main(uint3 dispatchId : SV_DispatchThreadID)
 		}
 	}
 
-	gTrailOutput[dispatchId.xy] = float4(dir, strength, 0.0f);
+	gTrailOutput[dispatchId.xy] = float4(dir, strength, trailY);
 }

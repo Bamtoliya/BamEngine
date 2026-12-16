@@ -1334,6 +1334,7 @@
         "PROP_FOG_TYPE": "Fog Type",
         "PROP_FOLIAGE_AUTHORED_LOD2": "Use Original LOD2 Card",
         "PROP_FOLIAGE_INTERACTOR_RADIUS": "Bend Radius (m)",
+        "PROP_FOLIAGE_INTERACTOR_STRENGTH": "Bend Strength",
         "PROP_FOV": "Field of View",
         "PROP_FPS": "Frames Per Second",
         "PROP_FRAMES": "Frames",
