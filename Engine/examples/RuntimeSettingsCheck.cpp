@@ -12,11 +12,13 @@
 #include "UISettingsMenuSystem.h"
 #include "WorldComponents.h"
 
+#include <chrono>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <limits>
+#include <thread>
 
 int main()
 {
@@ -469,5 +471,45 @@ int main()
 
     mgr.RemoveChangeListener(listenerHandle);
     mgr.UnbindRuntime();
+
+    // TimeManager: 물리가 버린 시간은 총 시간(파도 시계)에서도 빠지고, 일시정지 중에는 멈추며, 한 단계 진행은 한 단계만큼 간다.
+    {
+        auto& time = TimeManager::Get();
+        time.SetTargetFPS(0);
+        const f64 step = time.GetFixedStep();
+        time.ResetFrameClock();
+        std::this_thread::sleep_for(std::chrono::milliseconds(100)); // 프레임 멈춤: 고정 단계 6개 이상 밀림
+        f64 before = time.GetTotalTime();
+        time.Update();
+        int steps = 0;
+        while (steps < 2 && time.IsFixedUpdateReady())
+            ++steps;
+        time.DiscardFixedBacklog();
+        if (steps != 2 || std::abs(time.GetTotalTime() - before - 2.0 * step) > 1e-9 || time.GetFixedAccumulator() != 0.0f)
+        {
+            std::cerr << "[RuntimeSettingsCheck] Discarded fixed backlog still advanced total time.\n";
+            return 29;
+        }
+
+        std::this_thread::sleep_for(std::chrono::milliseconds(30));
+        before = time.GetTotalTime();
+        time.Update();
+        time.DiscardFixedBacklog();
+        if (std::abs(time.GetTotalTime() - before) > 1e-9)
+        {
+            std::cerr << "[RuntimeSettingsCheck] Total time advanced while paused.\n";
+            return 30;
+        }
+
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        before = time.GetTotalTime();
+        time.Update();
+        time.DiscardFixedBacklog(step);
+        if (std::abs(time.GetTotalTime() - before - step) > 1e-9)
+        {
+            std::cerr << "[RuntimeSettingsCheck] Single step did not advance total time by one fixed step.\n";
+            return 31;
+        }
+    }
     return 0;
 }

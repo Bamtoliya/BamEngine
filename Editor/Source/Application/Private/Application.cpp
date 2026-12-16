@@ -1,6 +1,7 @@
 ﻿#pragma once
 #include "Application.h"
 #include <SDL3/SDL.h>
+#include <algorithm>
 #include "EditorSceneSnapshot.h"
 #include "Runtime.h"
 #include "InputManager.h"
@@ -966,7 +967,7 @@ void Application::Run(int argc, char* argv[])
             }
             if (subStepsRan >= maxSubSteps)
             {
-                while (timeManager.IsFixedUpdateReady()) {}
+                timeManager.DiscardFixedBacklog();
             }
 
             if (measurePIE)
@@ -974,25 +975,33 @@ void Application::Run(int argc, char* argv[])
                 fixedEnd = Clock::now();
                 SystemManager::Get().RequestUpdateTiming();
             }
-            m_Runtime->Update(dt, false);
+            // 프레임 단위 시스템도 물리가 따라잡은 만큼(최대 maxSubSteps 단계)만 진행해 총 시간과 맞춘다.
+            const f32 gameDt = (std::min)(dt, static_cast<f32>(maxSubSteps) * timeManager.GetFixedStep());
+            m_Runtime->Update(gameDt, false);
             if (measurePIE) updateEnd = Clock::now();
-            m_Runtime->LateUpdate(dt);
+            m_Runtime->LateUpdate(gameDt);
             if (measurePIE) firstPIESubSteps = subStepsRan;
         }
         else if (PIEManager::Get().IsPaused() && PIEManager::Get().ConsumeSingleStepRequest())
         {
-            while (timeManager.IsFixedUpdateReady())
-            {
-            }
             const f32 fixedStep = timeManager.GetFixedStep();
+            timeManager.DiscardFixedBacklog(fixedStep);
             m_Runtime->FixedUpdate(fixedStep);
             m_Runtime->Update(fixedStep, false);
             m_Runtime->LateUpdate(fixedStep);
         }
         else
         {
-            while (timeManager.IsFixedUpdateReady())
+            // PIE 일시정지 중에는 물리가 멈추므로 총 시간(파도 시계)도 멈춘다. 편집 중에는 파도 미리보기를 위해 흐르게 둔다.
+            if (PIEManager::Get().IsPaused())
             {
+                timeManager.DiscardFixedBacklog();
+            }
+            else
+            {
+                while (timeManager.IsFixedUpdateReady())
+                {
+                }
             }
 
             // [하이브리드 프리뷰] 뷰포트의 Realtime 토글이 켜져 있을 때만 시각 효과(Presentation) 시스템을 선별 틱

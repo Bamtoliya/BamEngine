@@ -1,4 +1,5 @@
 ﻿#include "TimeManager.h"
+#include <algorithm>
 #include <cmath>
 #include <thread>
 
@@ -11,6 +12,7 @@ EResult TimeManager::Initialize(void* arg)
 {
     ResetFrameClock();
     m_TotalTime = 0.0;
+    m_TimeScale = 1.0f;
 
     m_TargetFPS = 0;
     m_FixedStep = DefaultFixedStep;
@@ -35,6 +37,14 @@ void TimeManager::ResetFrameClock() noexcept
     m_AccTime = 0.0;
 }
 
+void TimeManager::DiscardFixedBacklog(f64 steppedTime) noexcept
+{
+    // 이번 프레임에 더한 시간보다 많이 버리면 총 시간이 뒤로 가 항적·거품 이력이 초기화되므로, 일시정지 중에는 1단계 미만 나머지를 남긴다.
+    const f64 dropped = (std::min)(m_AccTime, m_TotalTime - m_FrameStartTime);
+    m_TotalTime -= dropped - steppedTime;
+    m_AccTime -= dropped;
+}
+
 void TimeManager::Update()
 {
     auto currentTime = std::chrono::steady_clock::now();
@@ -52,19 +62,24 @@ void TimeManager::Update()
         }
     }
 
-    m_DeltaTime = elapsedTime;
+    const f32 rawDt = elapsedTime;
+    // 긴 멈춤(로딩·캡처) 뒤 한 프레임이 가변 dt 시스템을 크게 건너뛰지 않게 누적 상한으로 자른다.
+    const f32 scaledDt = rawDt * m_TimeScale;
+    m_DeltaTime = (std::min)(scaledDt, static_cast<f32>(MaxAccumulatedTime));
     m_LastTime = currentTime;
 
+    m_FrameStartTime = m_TotalTime;
     m_TotalTime += static_cast<f64>(m_DeltaTime);
     m_AccTime += static_cast<f64>(m_DeltaTime);
 
     if (m_AccTime > MaxAccumulatedTime)
     {
+        m_TotalTime -= m_AccTime - MaxAccumulatedTime;
         m_AccTime = MaxAccumulatedTime;
     }
 
     m_FrameCount++;
-    m_FPSTimer += m_DeltaTime;
+    m_FPSTimer += rawDt;
     if (m_FPSTimer >= 1.0f)
     {
         m_FPS = m_FrameCount;
@@ -83,6 +98,15 @@ bool TimeManager::SetFixedStep(f32 step)
         return false;
 
     m_FixedStep = step;
+    return true;
+}
+
+bool TimeManager::SetTimeScale(f32 scale) noexcept
+{
+    if (!std::isfinite(scale) || scale < MinTimeScale || scale > MaxTimeScale)
+        return false;
+
+    m_TimeScale = scale;
     return true;
 }
 #pragma endregion
