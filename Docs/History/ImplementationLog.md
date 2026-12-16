@@ -13,11 +13,47 @@ This document tracks implementation details, architectural decisions, and techni
 - **수정 파일**: `Editor/Source/Automation/Public/EditorBridgeService.h`, `Editor/Source/Automation/Private/EditorBridgeService.cpp`, `Editor/Source/HotReload/Public/AssetHotReloadManager.h`, `Editor/Source/HotReload/Private/AssetHotReloadManager.cpp`, `Tools/MCP/src/offlineClient.ts`, `Tools/MCP/src/router.ts`, `Tools/MCP/src/index.ts`, `Tools/MCP/test/router.test.ts`.
 - **검증**: 사용자 `Editor` C++ 빌드 및 `Tools/MCP` TypeScript 빌드·단위 테스트(`npm run build`, `npm test`) 완료 보고(2026-12-16). 미확인: 실행 중인 에디터에서 신규 RPC 14종(`assets.validate`/`reload`/`reimport`, `shader.check`, `prefab.create`, `scene.duplicate_entity`, `editor.select_entities`/`undo_redo`, `terrain.*`)의 실환경 E2E 호출 검증.
 
+### [2026-12-16] 물 항적 B안: 첫 낙하 물기둥·반복 동심원 완화(원천별 흘수 시간 필터)
+
+- **문제**: `BL_Water` PIE 시작 직후 공중에서 떨어지는 부력 상자(`Buoy 50%`·`80%`)가 1단계(1/60초)에 목표 흘수까지 급상승하면서 `waterWakeCS.hlsl`의 수두(`D`)에 큰 충격을 주어, 초기 물기둥·구덩이·반복 동심원이 발생했다.
+- **구현**: 물리가 보고하는 평형 흘수(`draft`)는 유지하고 렌더러 내부에서만 원천 엔티티별 흘수를 시간 필터링했다.
+  - `DeferredSceneInputs.h` / `DeferredSceneLighting.cpp`: `CollectWaterWakeSources`에 선택 인자 `outIds`를 추가해 거리 정렬 후에도 `static_cast<uint64>(entity)`를 `UpdateWaterWake`에 전달(`SubmitCustomCommand` 람다 캡처에 `wakeSourceIds` 포함).
+  - `DeferredSceneRenderer.h` / `DeferredSceneRenderer.cpp`: `WaterWake`에 고정 크기 `Drafts[16]`(`Id`, `Value`)·`DraftCount`를 추가하고, `!state.Valid` 첫 프레임은 목표 흘수를 바로 쓰되 이후 프레임은 지수 감쇠(`draftTimeConstant = 0.35 s`)와 변화율 상한(`maxDraftRate = 1.5 m/s`)으로 `draftBefore` → `draftAfter`를 계산해 `Sources[i].w`·`NextSources[i].w`에 각각 기록한다. 물 밖으로 나간 원천은 목록에서 즉시 제거해 재입수 시 `0`에서 다시 부드럽게 올라간다.
+- **검증**: 사용자 빌드 완료 및 에디터 실구동. BamEngine MCP 실환경 검증(2026-12-16, AI):
+  - `BL_Water` (`Shot_WT-B0`, `game` 뷰포트 PIE 연속 캡처): 첫 낙하 직후~안정화 구간에서 큰 물기둥·구덩이·반복 동심원 소멸, 접촉 거품·평형 흘수(25·50·80%)·3D 회전 정상 확인.
+  - `BL_WaterWake` (`game` 뷰포트 PIE 연속 캡처): `WK-0 (3 m/s)` 배의 V자 켈빈 항적·거품 세기 유지 및 `WK-2 (정지)` 무항적 확인.
+
+### [2026-12-16] 시간: 총 시간을 물리와 같은 게임 시간으로(프레임 멈춤 물튐, PIE 일시정지, dt 상한)
+
+- **문제**: MCP 캡처처럼 프레임이 멈추면 PIE는 고정 단계를 2번만 돌리고 남은 시간을 버리지만 `TimeManager` 총 시간은 실제 경과를 모두 더했다. 총 시간으로 움직이는 파도(부력·물 VS·항적)만 건너뛰어 부력 물체가 튀었다. PIE가 30 fps 아래면 평소에도 파도가 물리보다 앞섰다.
+- **구현**: 불변식은 "총 시간 − 물리 시간 = 고정 단계 누적(1단계 미만)".
+  - `TimeManager::DiscardFixedBacklog(steppedTime)`: 누적을 이번 프레임에 더한 시간(`m_FrameStartTime` 기준)까지만 총 시간과 함께 버리고 `steppedTime`을 더한다. 총 시간이 뒤로 가지 않아 항적·거품 이력이 초기화되지 않는다.
+  - PIE 재생: 2단계를 넘는 백로그를 버린다. PIE 일시정지: 총 시간을 멈춘다(파도·거품·항적도 멈춤). 한 단계 진행: 총 시간도 한 단계 간다. 편집 중: 파도 미리보기를 위해 그대로 흐른다.
+  - `Update`의 누적 상한(0.5초)이 자른 시간도 총 시간에서 뺀다. `GetDeltaTime`은 0.5초로 자르고(FPS 계산은 실제 경과), PIE 재생의 `Update`·`LateUpdate` dt는 물리가 따라잡는 2단계(1/30초)로 자른다.
+- **영향**: PIE가 30 fps 아래이거나 멈출 때 파도·비·하늘·데칼과 프레임 단위 시스템(내비게이션·파티클 등)이 물리만큼만 진행한다. 클라이언트는 단계 제한이 없어 0.5초까지 같다. `TimeManager.h` 공개 헤더·멤버 변경으로 모듈 DLL 재빌드 필요.
+- **검증**: 정적 확인과 Python 모델 검사(무작위 프레임 5만 개 × 5: 총 시간 단조 증가, 불변식 유지). `RuntimeSettingsCheck`에 실제 `TimeManager` 검사 29~31(백로그 버림, 일시정지 정지, 한 단계 진행) 추가. 미확인: 사용자 빌드·테스트, BL_Water PIE 연속 캡처·일시정지 재개에서 물튐 소멸.
+- **남은 것**: 씬 단위 일시정지(`Scene::IsPaused`, 게임 일시정지 메뉴) 중 총 시간 진행. `PhysicsSettings`는 어디서도 `SetSettings`되지 않아 `FixedTimeStep`(0.02)을 포함한 전체가 기본값 고정(실제 고정 단계는 `TimeManager` 1/60초)이며 물리 설정 UI를 만들 때 `SetFixedStep`에 연결한다. 총 시간 f32 정밀도(에디터 하루 이상 실행 시 파도 끊김).
+
+### [2026-12-16] 물 B 후속: 파도 위 부력 물체 항적 원천을 평형 흘수·정지 좌표로(계획 3.19절)
+
+- **문제**: BL_Water 큰 파도 위 부력 상자가 항적 높이장에 가끔 약 5 m 물기둥과 구덩이·큰 고리 거품을 만들었다. 원인은 둘이다. (1) 흘수가 순간 잠김 비율을 따라 2 m 파도에서 0.8 m ↔ 0으로 펌프질했고, 풀린 함몰이 중앙 물기둥으로 모였다(수치 불안정 아님, ωΔt ≈ 0.18). (2) 항적 버퍼는 정지 좌표인데 원천은 월드 XZ에 놓여 궤도 운동(약 1 m)만큼 흔들렸다.
+- **구현**: `CollectWaterWakeSources` 흘수 = 높이 × 평형 잠김(질량 / (밀도 × 부피)) × 가라앉는 물체 감쇠 × saturate(순간 잠김 × 5). `WaterSurface::Sample::RestOffset`, `WaterQueryResult::RestOffset`, `BuoyancyComponent::SurfaceRestOffset`(잠김 가중 평균, 읽기 전용·비저장)을 더하고, 원천을 정지 좌표(월드 XZ − 수평 변위)·물 상대 속도로 놓는다(거품 꼬리 방향도 상대 속도). 호수·강(변위 0)은 같다. `WaterSurfaceCheck` 2에 `SampleOcean` 변위 일치 검사.
+- **검증**: 사용자 빌드. MCP PIE(AI): 수정 1만으로는 약 15초 뒤 구덩이·고리가 다시 쌓였고, 수정 2 뒤 BL_Water 8·20·35초 캡처에서 물기둥·구덩이·고리 없음(상자 옆 작은 접촉 거품은 남음). BL_WaterWake 배 항적 그대로. 미확인: `WaterSurfaceCheck` 2 새 검사의 사용자 실행 결과.
+- **한계**: `BuoyancyComponent` 레이아웃 변경으로 모듈 DLL 재빌드 필요. 상대 운동 접촉 거품 세기는 조절하지 않았다.
+
+### [2026-12-16] 물리: 3D 강체 회전을 쿼터니언 적분·콜라이더 관성 텐서로(계획 3.6절 A안)
+
+- **문제**: 3D 강체가 각가속도를 `torque / Mass`(관성 자리에 질량, 1 m 상자는 실제의 6배 둔함)로 구하고 각속도를 오일러 각에 그대로 더해, 파도 위 가벼운 부력 상자가 뒤집히고 기울기와 방향이 섞이며 제자리에서 돌았다.
+- **결정(사용자)**: A안 — 쿼터니언 적분과 콜라이더 모양의 관성 텐서. Slime 모듈은 3D 강체를 쓰지 않아 RL 재확인은 하지 않는다.
+- **구현**: `PhysicsSystem::ComputeInverseInertiaLocal3D`(Box·Sphere·Capsule, 엔티티 스케일, 오프셋 평행축 정리, 콜라이더 없음·Mesh·트리거는 관성 = 질량)를 매 단계 `RigidBodyComponent::InverseInertiaLocal`에 쓰고, `PhysicsSystem::IntegrateRotation3D`가 월드 역관성 R·I⁻¹·Rᵀ로 각속도를 갱신해 회전을 q ← 회전(ω·dt) × q로 적분한다(`SetLocalRotation`). 생성기는 BL_Water 섹션 5 부력 상자와 BL_WaterWake 배에 단위 Box 콜라이더를 붙인다.
+- **검증**: 사용자 빌드·전체 테스트 통과(`WaterSurfaceCheck` 12~14: 상자 관성·평행축, 월드 축 회전, 뗏목 평균 6.4°·최대 18.9°·방향 3.7°). MCP PIE(AI): BL_Water 부력 상자 30초 평균 기울기 5~11°·최대 28°·방향 ±8° 안, 뒤집힘·제자리 회전 없음. BL_WaterWake 배 수평 직진. 미확인: 기존 3D 물리 샘플의 회전 변화.
+- **한계**: 자이로 항 없음, Mesh 콜라이더 관성은 질량, 3D 접촉은 선속도만 바꾼다. 콜라이더가 있는 모든 3D 동적 강체의 토크 반응이 바뀐다. 공개 헤더(`PhysicsSystem.h`) 변경으로 모듈 DLL 재빌드 필요.
+
 ### [2026-12-16] MCP: `open_scene`, `set_viewport_camera`, 에디터 카메라 상태
 
 - **문제**: MCP로 씬을 다시 열 수 없었고, PIE 중 움직이는 물체를 가까이 볼 수 없어 항적 거품을 판단하지 못했다.
 - **구현**: 브리지 `scene.open`(`ImGuiManager::RequestOpenScene`, 로딩·핫 리로드·PIE 중과 저장 안 한 변경(`SCENE_DIRTY`, 저장 확인 모달 방지)은 거절, `Project://`는 Assets 기준·그 밖은 프로젝트 루트 기준, `.bamscene.json`만), `viewport.set_camera`(`target` 또는 `entityId`의 현재 월드 위치를 `position`/`offset`/기본 [0, 7, 7]에서 바라봄, PIE 중 가능), `editor.get_state`에 `cameraPosition`·`cameraForward`. `SceneViewportPanel::LookAtWorldPoint`를 추가하고 `FocusWorldPoint`가 이를 쓴다. MCP 라우터는 Live 전용 호출을 `callLiveOnly`로 모았고(`control_pie` 포함), `open_scene`은 활성 씬 경로가 바뀌고 로딩이 끝날 때까지 최대 60초 기다린다.
-- **검증**: 사용자 에디터 빌드·MCP 재연결 후 AI가 실제 호출 — `open_scene`으로 BL_WaterWake 다시 열림(로그), PIE 중 `set_viewport_camera` `entityId`로 배를 따라 캡처, 카메라 상태 반환. `router.test.ts`에 live `open_scene`·`set_viewport_camera`와 오프라인 `EDITOR_OFFLINE` 추가(`npm test` 결과 미확인). 사용자 가이드(`TerminalConsoleAndAIGuide.md`) 도구 표는 미갱신.
+- **검증**: 사용자 에디터 빌드·MCP 재연결 후 AI가 실제 호출 — `open_scene`으로 BL_WaterWake 다시 열림(로그), PIE 중 `set_viewport_camera` `entityId`로 배를 따라 캡처, 카메라 상태 반환. `router.test.ts`에 live `open_scene`·`set_viewport_camera`와 오프라인 `EDITOR_OFFLINE` 추가, 사용자 `npm test` 2개 통과(2026-12-16). 사용자 가이드(`TerminalConsoleAndAIGuide.md`) 도구 표는 미갱신.
 
 ### [2026-12-16] 물 R3b 후속: 흔들림만 굴절(a안)
 
@@ -33,6 +69,12 @@ This document tracks implementation details, architectural decisions, and techni
 - **시험 씬**: `generate_baseline_lab.py --wake` → `BL_WaterWake`(호수 140 m, 바닥 −20 m, 배 3척, `LinearDrag` 30).
 - **검증**: 사용자 디버그 뷰 캡처로 3 m/s 배 뒤 켈빈 쐐기 확인, 선체 타원 뒤 쐐기가 좁고 선명. MCP 근접 캡처(AI)로 뱃머리 접촉 거품, 고물 꼬리, 낮은 시점 항적 물결, 흔들림 링 없음 확인. V자 물마루 거품은 보이지 않으며 기준 유지(사용자 결정, 물리 근거는 계획서 3.19절). 미확인: SPIR-V, GPU 시간, 꼬리 소멸 시간, 1.5 m/s 배.
 - **한계**: 카메라 중심 128 m 버퍼라 카메라를 멀리 옮기면 항적 이력이 사라진다(약 60 m 이동에서 확인). 부력은 항적 높이를 모르고, 롤·피치를 무시한 타원, 흐르는 물에서 파·꼬리가 흐름을 따라가지 않는다. 해석 켈빈 혼합(④)은 보류.
+
+### [2026-12-16] MCP: live 모드에서 `dryRun`·`scenePath` 거부
+
+- **문제**: 에디터 브릿지 연결 중 `BamToolRouter::runSceneMutation`이 두 인자를 버리고 RPC를 보내, `dryRun` 호출이 실제 편집되고 다른 씬을 지정한 호출이 열린 씬을 수정했다.
+- **수정**: live 분기에서 둘 중 하나가 있으면 RPC 전에 `UNSUPPORTED_IN_LIVE_MODE` 반환. `router.test.ts` live 테스트에 두 경우 추가.
+- **검증**: 미실행. 사용자 `Tools/MCP` `npm test` 대기.
 
 ### [2026-12-16] 물 R5c: 거품 지속성·음영·항적, 물속 빛줄기 잡음
 
@@ -107,6 +149,23 @@ This document tracks implementation details, architectural decisions, and techni
 - **검증(사용자 빌드·캡처)**: W0 강 표시·스플라인 방향 흐름, W2 평면 VS 바다 수체 파도, W3 파도 VS 호수 평면, W1 물속 매질, 기존 머티리얼 육안 이상 없음.
 - **미검증·한계**: 60 m 바닥 W3 재캡처, 흐르지 않는 물 N2 커스틱 회귀, SPIR-V 컴파일, GPU 비용, 2초 흐름 맥동 수용 여부. 대기 패스 커스틱은 흐름을 모른다. 강 물속 전반사 영역이 거의 검다(R4d), 강둑 밖이 열려 있다(R6b). 호수 둘레 어두운 띠는 직선 광선 수심 표본의 시차로, R3b에서 다룬다. 상세는 `Docs/Plans/World/WaterRenderingRebuildPlan.md` 3.14절.
 
+### [2026-12-15] 계획 41번 개발자 콘솔(CVar) 및 에디터 내장 ConPTY 터미널 구현 (`feat/ai-agent-and-terminal`, `8bc991212`)
+
+- **확정 조건**: Track B(내장 ConPTY 터미널) 선행 → Track A(개발자 콘솔·CVar), `libvterm-0.3.3.tar.gz`(MIT, SHA-256 고정) CMake `FetchContent` 도입, Windows 시스템 고정폭 폰트(`CascadiaMono.ttf` → `consola.ttf` + `malgun.ttf` 한글 병합) 우선 로드.
+- **Track B — 에디터 내장 ConPTY 터미널 (B1~B3 + B4 핵심 검증)**:
+  - **B1**: `Editor/CMake/LibVTerm.cmake` (`FetchContent`, `UNITY_BUILD OFF`, C11) 및 ImGui·OS 비의존 `Editor/Source/Terminal/Public/TerminalBuffer.h`·`Private/TerminalBuffer.cpp`(16/256/24-bit 색상, 5,000줄 스크롤백 링 버퍼, Alternate Screen, 한글 전각 폭 2셀 정렬, 정·역방향 선택 UTF-8 추출, 키/Bracketed Paste 인코딩) + `TerminalBufferCheck` CTest 추가.
+  - **B2**: `ITerminalBackend.h`, Win32 `ConPtyBackend.cpp`(`CreatePseudoConsole` + `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` + `STARTF_USESTDHANDLES`/`nullptr`로 부모 리다이렉트 파이프 우회 차단 + 전용 리더 스레드 8 MiB 상한 큐 + 데드락 방지 종료 순서), `TerminalSession.h/.cpp`(프레임당 64 KiB 드레인 + DSR 자동 회신) + `ConPtySessionCheck` CTest 추가.
+  - **B3**: `ImGuiManager` 고정폭 폰트 슬롯(TUI Box Drawing/Braille + `malgun.ttf`), `EShortcutContext::Terminal` + `EditorAction::AllowInTerminal` 단축키 격리, `TerminalPanel.h/.cpp`(다중 탭 `pwsh`/`powershell`/`cmd`, 고정폭 배칭 렌더러, 50ms 리사이즈 디바운스, 한글 IME 인라인 프리뷰, `Ctrl+C` 복사/SIGINT 분기, `Ctrl+V` Bracketed Paste, `InputManager` 중앙 마우스 입력), `EditorActionRegistry` `` Ctrl+` ``/`Ctrl+Shift+T`/`Ctrl+Shift+L`, 콘텐츠 브라우저 폴더 우클릭 "내장 터미널에서 열기", `Editor.Terminal.csv`·`Editor.Action.csv` 추가.
+- **Track A — 개발자 콘솔 & CVar (A1~A3)**:
+  - **A1**: `Engine/Source/Core/Console/`(`ConsoleTypes.h`, `ConsoleRegistry.h/.cpp`, `EnumBit.h` 비트마스크 적용)를 `EngineCoreLeaf` 독립 `OBJECT` 타깃에 편입해 Core Fan-Out 0·헤더 SCC 0 유지. 내장 명령 6종(`help`, `find`, `cvar.list`, `cvar.reset`, `exec`, `clear`), 따옴표/이스케이프/`;`/주석 파싱, 타입·범위·`ReadOnly`·`Cheat` 가드, `Owner` 일괄 해제, 결정적 자동완성, 200건 히스토리 + `ConsoleRegistryCheck` CTest 추가.
+  - **A2**: `Engine/Source/Runtime/Private/ConsoleBindings.h/.cpp`(`time.scale`, `r.vsync`, `r.fps.limit`, `r.gpudriven`, `log.level`, `scene.entities`) 및 `Runtime::Initialize`의 `Config/AutoExec.cfg` 선택 로드 연결, `ModuleManager`·`ModuleHotReloadManager` 언로드 시 `UnregisterByOwner` 자동 호출, `NativeScriptApiCheck` 단독 헤더 컴파일 검증 추가.
+  - **A3**: `Editor/Source/ImGui/ConsoleOverlay/`(`editor.layout`, `pie.start`, `pie.stop`, `editor.command` 바인딩 + `` ` `` 상단 드롭다운 오버레이 + 동일 프레임 재열림 방지 가드), `ConsolePanel`(플러그인) 하단 명령 입력 바·자동완성 팝업, 비-Shipping `Client --exec`(ImGui 미의존, `ClientStartupCheck` 확장), `Editor.Console.csv`·`Editor.Action.csv` 추가.
+- **검증 현황 (2026-12-15 사용자 실행·보고)**:
+  - CTest 통과: `TerminalBufferCheck`, `ConPtySessionCheck`, `ShortcutManagerCheck`, `ConsoleRegistryCheck`, `NativeScriptApiCheck`, `ClientStartupCheck`.
+  - `AuditLocalization`: 신규 C++ 파일(`TerminalPanel.cpp`, `ShortcutManager.cpp`, `ConsoleOverlay.cpp`, `ConsolePanel.cpp`) 위반 **0건** 확인 (`Editor.Console.csv:16` `CommandHint` 따옴표 누락 수정 완료, 재생성 대기).
+  - 실환경 B4 확인: `` Ctrl+` `` 토글 및 `pwsh` 시작, 한글 IME·`git status` ANSI 컬러, 단축키 격리·`Ctrl+C`/`Ctrl+V`, 콘텐츠 브라우저 "내장 터미널에서 열기", 에디터 종료 후 좀비 프로세스 0개 확인.
+- **미검증**: `main`(`9f25ba983`) 리베이스(`8bc991212`) 이후 전체 빌드·CTest 재실행, B4 항목 5(`claude`/`codex` 풀스크린 TUI 복원 및 대량 출력 스트레스), A3 `Editor.Console.csv` 수정 후 `GenerateLocalization`/`AuditLocalization` 재확인 및 실환경 `` ` `` 오버레이·`ConsolePanel` 명령 실행·`Client --exec` 실실행, Release 빌드.
+
 ### [2026-12-15] 물 재작성 R4: 수중 시점(물속 수면, 수중 매질, 빛줄기·물속 커스틱)
 
 - **R4a 물속에서 본 수면**: `waterSurfacePS`가 보이는 뒷면이면 `ShadeWaterUnderside`로 분기한다. 굴절이 없으면 전반사(깊은 물 색), 있으면 스넬 창 안에 굴절된 하늘·수면 위 물체(η² 배)와 태양 투과 광채(`WaterSurfaceTransmission`, Walter 2007 BTDF). 물속에서는 해안·쇄파 거품 판정을 끈다.
@@ -125,6 +184,32 @@ This document tracks implementation details, architectural decisions, and techni
 - **3.11 테스트 수면**: BL_Water 새 물 섹션을 `PlaneMesh`에서 `WaterGridMesh` 타일로 바꿔 정점 변위가 생기게 했고, 거품이 픽셀에서 다시 평가한 야코비안·높이를 쓴다. 생성기의 모든 수면 `castShadow`를 껐다(이중 감쇠).
 - **검증(사용자 빌드·캡처)**: R2c N0·N3·D2, R3 N0~N2 확인. R5b·3.11은 육안 확인 후 거품 어색함을 R5c 후속으로 기록(계획 3.12절). 커스틱은 R4c U2 수조 바닥에서도 확인.
 - **미검증·보류**: 파도 뒷면 반사 수정의 단독 캡처, Translucent GPU 시간(R5 대비), SDL/SPIR-V. (`9f25ba98` 뒤 사용자 빌드·`WaterSurfaceCheck` 통과, 2026-12-15) 타일 관리 B/C안(3.11절), 3D 강체 회전(3.6절), 엔진 수면 그림자 기본값, R5c 거품은 미결. 상세는 계획 3.7~3.12절.
+
+### [2026-12-15] AI 에이전트 연동 인프라 Phase 1~5 구현 (`feat/ai-agent-and-terminal`, `8bc991212`)
+
+- **계약 문서**: `Docs/Plans/Core/AIAgentIntegrationPlan.md` 및 Notion 설계 문서 #40 신설(`AI-INT-01`~`AI-INT-06` 전원 확정).
+- **Phase 1 — 머신 리더블 리플렉션 스키마 생성**:
+  - `Projects/Reflection/generator/SchemaEmitter.h/.cpp`와 `--schema-output`, `reflection_generate(... SCHEMA_OUTPUT ...)`를 추가해 `Engine` 빌드 시 결정적 정렬 JSON(`Config/engine-schema.json`, 1,176,479 bytes: Enum 84 / Type 228 / Component 100 / FreeFunction 273)을 자동 생성한다(`Projects/Reflection` 엔진 비의존성 유지, `clean` 비삭제).
+  - `Projects/Reflection/examples/tests/SchemaTests.cpp`(`ValidateGeneratedSchema`) 추가.
+- **Phase 2A/2B — 오프라인 씬 CLI(`Tools/BamTool`) 및 GPU 캡처(`Client`)**:
+  - 독립 콘솔 타깃 `Tools/BamTool`(`validate-scene`, `inspect-scene`, `patch-scene` 7종 연산, Fail-Loud `UNKNOWN_PROPERTY` + `validProperties`, 순환 계층 롤백, `--dry-run`, 원자적 저장) 및 `BamToolCheck`(7종) 추가. 헤드리스 `AudioClip` 로드를 위해 `AudioManager::IsCreated()` 가드를 보강했다.
+  - 공용 리드백 헬퍼 `Engine::SaveTextureToPng`(`Engine/Source/Render/Texture/Public/TextureReadbackPng.h/.cpp`, RGBA8/BGRA8 및 옵션 FP16/FP32 클램프 변환)을 추출해 `BaseViewportPanel`과 `Client`가 공유하도록 통합했다.
+  - `Client`에 비-Shipping 전용 CLI 플래그(`--project`, `--scene`, `--frames`, `--width`, `--height`, `--screenshot`, `--log-json`, `--exit`)를 추가하고, 누락 씬 실패 시 Debug `__debugbreak()` 없이 종료 코드·JSON 로그를 출력하도록 보강했다(`ClientStartupCheck` 확장).
+- **Phase 3 — 게임 프로젝트 AI 컨텍스트 키트**:
+  - `Engine/Source/Core/Path/Private/ProjectDescriptor.cpp`의 `ScaffoldNewProject`가 신규 프로젝트에 게임용 `AGENTS.md`, `Docs/GameQuickReference.md`(절대 경로 미혼입), `Config/engine-schema.json` 사본을 자동 생성하도록 확장하고 `VirtualPathCheck`를 보강했다.
+- **Phase 4 — 에디터 실시간 로컬 JSON-RPC 브릿지**:
+  - `EditorSettings::EnableAIBridge = false` + `GeneralSettingsWidget` 토글 + `Editor.Settings.csv` 한/영 키 추가(`--enable-bridge` CLI 오버라이드 지원).
+  - `Engine::Logger::SnapshotRecentEntries` 비파괴 링 버퍼(최대 1024건)를 추가해 `ConsolePanel`의 `DrainPendingEntries()` 큐를 방해하지 않도록 분리했다.
+  - `Editor/Source/Automation/`에 `EditorBridgeProtocol`(BCrypt 64-hex 토큰, 상수 시간 검증, 경로 탈출 차단), `EditorBridgeServer`(Winsock2 `127.0.0.1:0`, `.bam/editor-bridge.json` 원자적 생성/종료 삭제, 메인 스레드 큐), `EditorBridgeService`(조회·`SceneEditHistory` Undo 연동 씬 편집·`viewport.capture`·`pie.control`·상태 게이트)를 구현하고 `Application::Run`/`ShutdownEditorServices`에 연결했다. `EditorBridgeCheck` CTest 추가.
+- **Phase 5 — 통합 Node/TypeScript MCP 서버 (`Tools/MCP/`)**:
+  - `@modelcontextprotocol/sdk` + `zod` 기반 `bamengine-mcp`(16종 도구)를 구현했다. `.bam/editor-bridge.json` + `bridge.ping`으로 `editor-live` / `offline-cli`를 자동 라우팅하며(stale 파일 비삭제), 모든 응답에 `mode`를 명시하고 `capture_viewport`는 base64 PNG 이미지 블록을 함께 반환한다.
+- **검증 현황 (2026-12-15 사용자 실행·보고)**:
+  - Phase 1: `ReflectionGenerator`·`ReflectionExample`·`Engine` 빌드 및 `ctest -R ReflectionExample` 통과.
+  - Phase 2: `BamTool`·`Client`·`ClientStartupCheck`·`Editor` 빌드, `BamToolCheck`(7/7)·`ClientStartupCheck` 통과, `BL_Material.bamscene.json` 1280×720 실제 GPU 캡처 PNG·JSON 로그(`error: 0`, `fatal: 0`) 확인.
+  - Phase 3: `VirtualPathCheck`·`GameTemplateCheck` 통과.
+  - Phase 4: `BamEngine`·`Editor`·`EditorBridgeCheck`·`EditorSettingsCheck`·`BamTool` 빌드, `EditorBridgeCheck`·`EditorSettingsCheck`·`BamToolCheck` 통과, 실구동 Editor에서 PowerShell RPC `scene.create_entity` → Hierarchy 반영 → `Ctrl+Z` 원복 확인.
+  - Phase 5: `Tools/MCP` `npm install`·`npm run build`·`npm test`(2/2) 통과, stdio `initialize`/`tools/list` 16종 도구 노출 및 `BamTool.exe`/`Client.exe` 자동 탐색 확인.
+- **미검증**: `main`(`9f25ba983`) 리베이스(`8bc991212`) 이후 전체 빌드·CTest 재실행, Release 빌드, 외부 MCP 클라이언트(Claude/Codex/Antigravity) 실제 연결 E2E, `viewport.capture`/`pie.control`/상태 게이트 실환경 호출, 외부 코딩 에이전트 신규 게임 프로젝트 스모크 제작.
 
 ### [2026-12-15] 물 재작성 R2a·R2b: 런타임 파도 스펙트럼, 구운 잔물결 맵, 부력 폰툰 수정
 

@@ -1,7 +1,8 @@
 # Qt 에디터 도입 및 ImGui 단계적 대체 계획
 
 - 작성일: 2026-11-29
-- 상태: **계획만 있다. 코드 변경, 빌드, 테스트는 수행하지 않았다.** 아래 현황은 정적 조사(읽기 전용)이며 실행 검증이 아니다.
+- 상태: **보류 (2026-12-16).** Q0~Q3과 Q4-1(Console)까지 실험한 뒤 중단했다. 코드는 `main`에 병합하지 않고 원격 브랜치 `qt-experiment`(`f6b634c2`)에 보존한다. 아래 2절 이하 현황은 계획 작성 당시의 정적 조사다.
+- 보류 결정과 근거: [9. 보류 결정](#9-보류-결정-2026-12-16)
 - 관련 문서: [EngineEditorClientGuidelines.md](EngineEditorClientGuidelines.md) 14·19절(로캘·입력·UI 패턴), [EditorUXTestGuidelines.md](EditorUXTestGuidelines.md), [EditorPluginArchitecturePlan.md](EditorPluginArchitecturePlan.md), [ImGuiDevelopmentPlan.md](ImGuiDevelopmentPlan.md), [MultiPlatformAndRHIExpansionPlan.md](MultiPlatformAndRHIExpansionPlan.md), [DevelopmentPriorities.md](DevelopmentPriorities.md)
 
 ## 1. 목표와 방향
@@ -65,7 +66,7 @@
 - **에디터 플러그인**: `PanelPluginGenerator`가 ImGui 패널을 생성한다. Qt 패널용 템플릿이 필요하며, 같은 Qt 버전·CRT로 빌드해야 하는 ABI 제약이 핫리로드와 맞물린다.
 - **빌드**: `Q_OBJECT`를 쓰면 AUTOMOC을 다시 켜야 하고 빌드가 느려질 수 있다. 시그널·슬롯 대신 람다 연결만 쓰는 방식(`QT_NO_KEYWORDS` 유지)을 권한다.
 - **Qt 라이선스(미결정)**: LGPL 동적 링크 조건을 지킬지 상용 라이선스를 쓸지 Q0에서 정한다.
-- **목적(미결정)**: ImGui를 대체하려는 가장 큰 이유(IME, 접근성, 네이티브 룩, 도킹 품질 등)가 단계 우선순위를 바꿀 수 있다. 확인되면 Q4의 이관 순서를 조정한다.
+- **목적(결정됨)**: 에디터는 ImGui처럼 부드럽고 즉각적인 반응을 우선한다. 이 기준에 따라 Qt 전환을 보류했다(9절).
 
 ## 7. 미검증·확인 필요 항목
 
@@ -78,3 +79,14 @@
 ## 8. 갱신 규칙
 
 각 단계를 마치면 `ImplementationLog.md`에 변경과 실제 검증 결과를 기록하고 이 문서의 단계 표에 상태를 반영한다. 사용자가 방향을 바꾸면 1절을 먼저 갱신한다.
+
+## 9. 보류 결정 (2026-12-16)
+
+- **결정**: Qt 전환을 중단하고 ImGui 에디터를 유지한다. ImGui에서 불편한 점(예: 한글 IME)은 ImGui 안에서 개선한다.
+- **보존 위치**: 원격 브랜치 `qt-experiment`(`f6b634c2`). Q0~Q3 통과 결과(`85fb9afe`)와 Q4-1 `QtConsoleDockWidget`·`QtConsoleDockCheck`(CTest 미실행), 실험 중 수정(`AA_DontCreateNativeWidgetSiblings`, 툴팁 대기 400ms)을 포함한다.
+- **근거 (사용자 실환경 확인)**:
+  - Qt 셸 안에 SDL·DX12 자식 창을 넣는 하이브리드 구조에서는, 중앙 호스트 크기가 바뀔 때(도킹 경계 드래그, 창 크기 변경, 패널 분리·재도킹) Qt 메뉴바·툴바·콘솔·푸터가 하얗게 깜빡였다.
+  - Qt가 먼저 다시 배치되고 DX12 스왑체인은 다음 프레임에 `ResizeBuffers`(GPU 대기 포함)로 따라가므로, 넓어진 영역에 1~2프레임 늘어난 화면이나 잔상이 보였다.
+  - SDL 창 크기 동기화를 끊는 실험에서 깜빡임이 줄어, SDL·DX12 리사이즈 경로가 주원인으로 좁혀졌다. `DXGI_SCALING_NONE`은 늘어남은 없앴지만 Qt 요소 깜빡임을 다시 키워 되돌렸다.
+  - 최종 형태(Q7)에서도 뷰포트와 커스텀 편집기는 DX12·ImGui 자식 창으로 남으므로, 같은 프레임 어긋남이 구조적으로 반복된다. 한 스왑체인에 모두 그리는 ImGui 수준의 즉각성은 기대하기 어렵다고 판단했다.
+- **재검토 조건**: ImGui로 해결하기 어려운 요구(한글 IME·대형 텍스트 편집·접근성 등)가 실제 불편으로 확인되고, 크기 변경 시 1프레임 어긋남을 감수할 수 있을 때. 이때는 DX12 창을 Qt 안에 넣지 않는 별도 창 도구(설정·프로젝트 허브 등)부터 범위를 줄여 검토한다.

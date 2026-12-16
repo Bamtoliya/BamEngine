@@ -33,6 +33,7 @@
 | [추가 시스템](AdvancedSystems.md) | 기능 목록 및 탐색 시작점 |
 | [C++ 프로젝트 개발](CppDevelopment.md) | 사용 절차 및 주의 사항 |
 | [플러그인 개발](PluginDevelopment.md) | 확장 경계 및 추가 조사 |
+| [터미널, 개발자 콘솔 및 AI(MCP) 연동](TerminalConsoleAndAIGuide.md) | 개발자 콘솔(CVar)·내장 ConPTY 터미널·AI MCP 연결 및 활용 가이드 |
 | [PIE, 빌드 및 패키징](BuildAndPackaging.md) | 사용 절차 및 주의 사항 |
 | [문제 해결과 검증](Troubleshooting.md) | 사용 절차 및 주의 사항 |
 | [소스 및 참고 문서](Sources.md) | 커밋 고정 근거 링크 |
