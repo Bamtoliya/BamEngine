@@ -42,5 +42,6 @@ float4 main(PS_INPUT input) : SV_TARGET
     upsample += (b + d + f + h) * (2.0f / 16.0f);
     upsample += (a + c + g + i) * (1.0f / 16.0f);
 
-    return float4(upsample, 1.0f);
+    // 에너지 보존 정규화 업샘플: AlphaBlend(0.5)로 상위 밉과 50:50 평균 누적한다.
+    return float4(upsample, 0.5f);
 }

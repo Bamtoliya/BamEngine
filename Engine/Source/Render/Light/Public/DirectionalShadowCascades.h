@@ -112,9 +112,11 @@ namespace Engine
             centerLS.y = std::floor(centerLS.y / texel) * texel;
             center = vec3(lightAxesInverse * vec4(centerLS, 1.0f));
 
-            const vec3 eye = center - direction * radius;
+            // 저각도 태양에서 외접 구 상류 캐스터가 Near 평면에 잘리지 않도록 광원 카메라를 충분히 뒤로 물린다.
+            const f32 pullback = std::max(radius * 2.0f, 60.0f);
+            const vec3 eye = center - direction * pullback;
             const mat4 shadowView = glm::lookAtLH(eye, center, up);
-            const mat4 shadowProjection = glm::orthoLH_ZO(-radius, radius, -radius, radius, 0.0f, radius * 2.0f);
+            const mat4 shadowProjection = glm::orthoLH_ZO(-radius, radius, -radius, radius, 0.0f, pullback + radius);
             cascades.Cameras[c] = CameraBuffer::FromMatrices(shadowView, shadowProjection, eye, 0.0f);
             if (!detail::IsFiniteShadowMatrix(cascades.Cameras[c].viewProjMatrix)) return false;
         }

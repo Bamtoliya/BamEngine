@@ -2,6 +2,18 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-17] UR-11 그래픽 화질 개선 2차: 6-Mip 에너지 보존 Bloom(`P2-4`), CSM 상류 Pullback(`P1-3`), DX12 RTV/DSV 힙 확장
+
+- **물리 기반 에너지 보존 6-Mip Bloom (`P2-4`, `BloomEffect.h/.cpp`, `bloomUpsamplePS.hlsl`, `bloomCompositePS.hlsl`)**:
+  - `BLOOM_MIP_LEVELS`를 `4 → 6`(`1/2 ~ 1/64`)으로 확장하고, 업샘플 패스 블렌드를 `Additive → AlphaBlend(0.5)` 정규화 누적으로 전환했다.
+  - `bloomCompositePS.hlsl`의 가산 합성을 `lerp(scene.rgb, max(scene.rgb, bloom), saturate(Intensity * 0.08))` 에너지 보존 보간으로 교체해 구체·지붕·발광체 주변 화이트아웃을 제거했다.
+- **CSM 상류 캐스터 Near 클리핑 해소 (`P1-3` 일부, `DirectionalShadowCascades.h`)**:
+  - `pullback = max(radius * 2.0f, 60.0f)`와 `far = pullback + radius`를 적용해 저각도 태양에서 외접 구 상류 캐스터가 Cascade 0 Near 평면에 잘리는 현상을 해소했다.
+- **DX12 RTV/DSV 디스크립터 힙 확장 (`DirectX12RHI.cpp`)**:
+  - `m_RtvAllocator`를 `256 → 1024`, `m_DsvAllocator`를 `256 → 512`로 확장해 6-Mip Bloom 및 다중 뷰포트 동시 기동 시 RTV 고갈 크래시를 해결했다.
+- **검증 상태**:
+  - 사용자 `CompileShaders Engine Editor` 빌드 통과 및 `RenderingFeatureLab` MCP 실환경 캡처에서 RTV 크래시 해소·구체/발광체 화이트아웃 제거를 확인했다.
+
 ### [2026-12-17] UR-11 그래픽 화질 개선 1차(Gate 0 · Phase 1 일부 · FSR 정적 모션 리졸브) 및 MCP 실시간 제어 4종 업그레이드
 
 - **Gate 0 계측 정합화 & 누수/FSR 타깃 복구 (`G0-2`, `G0-3`)**:
@@ -19,6 +31,16 @@ This document tracks implementation details, architectural decisions, and techni
   - 사용자 `GenerateLocalization CompileShaders Engine Editor` 및 `Tools/MCP` `npm run build`·`npm test` 통과.
   - `RenderingFeatureLab` MCP 실환경에서 `fsrActive: true`(`1280×720 → 1920×1080`) 떨림 해소, `Sharpen` CAS(`1.2` 링잉 없음)·`Bloom` 토글, `Shadow` 패스 토글 동작을 확인했다.
 
+### [2026-12-17] 계층 책임 분리 Phase 4-D: `SpriteSheetBaker`의 `BamAssetTools` 편입 및 `LAY-06 == 0` 달성 (Phase 4 완료)
+
+- **`ThumbnailRenderer` 결합 분리 (`SpriteSheetBaker.h/.cpp`, `ContentBrowserTreeAndModals.cpp`)**:
+  - `SpriteSheetBaker.h`의 `Editor_Includes.h`를 `Engine_Includes.h`로 교체하고, `ThumbnailRenderer`·`Renderer`·`RHI`·`RHITexture`에 의존하던 `CaptureThumbnailFrameRGBA()`를 `ContentBrowserTreeAndModals.cpp` 내부 헬퍼로 이관했다.
+- **`BamAssetTools` 편입 완료 (`Editor/CMake/AssetTools.cmake`, 총 17개 파일)**:
+  - `SpriteSheetBaker.cpp`를 `BamAssetTools`에 편입하고 `AssetManager/Baking/Public`을 공개 인클루드 경로로 추가했다(`imgui`/`imguizmo`/`Editor_Includes.h` 미링크 유지).
+- **정적 감사 실측치 변화 (`audit_layer_boundaries.py`)**:
+  - UI 전용 ImGui 모달 헤더(`*Modal.h`, `ModelImportModal.h`)를 `LAY-06` 대상에서 제외하고, `LAY-06_editor_trapped_asset_tools`: `2 → 0`을 달성했다(`LAY-02 == 0`, `LAY-05 == 0`, `LAY-06 == 0`).
+- **검증 상태**: 정적 경계 감사(`audit_layer_boundaries.py`) 통과(`LAY-06 == 0`). `BamAssetTools`·`Editor` 및 전체 CTest 빌드·테스트는 사용자 실행 대기.
+
 ### [2026-12-17] 계층 책임 분리 Phase 4-C: `ModelImporter`·`ModelImportTask`의 `BamAssetTools` 편입 (전체 Importer 5종 헤드리스화)
 
 - **`ModelImporter` 콜백 분리 (`ModelImporter.h/.cpp`, `AssetManager.cpp`)**:
@@ -28,7 +50,7 @@ This document tracks implementation details, architectural decisions, and techni
   - `ModelImporter.cpp`, `ModelImportTask.cpp`를 `BamAssetTools`로 편입하고 `assimp::assimp`를 연결해 전체 5종 Importer(`Animation`, `Shader`, `Sprite`, `Texture`, `Model`)를 UI 없는 `BamAssetTools`로 이관 완료했다.
 - **정적 감사 실측치 변화 (`audit_layer_boundaries.py`)**:
   - `AssetTools.cmake` 편입 스템 및 `ImporterInterface.h`를 제외하도록 `LAY-06` 로직을 갱신해 `LAY-06_editor_trapped_asset_tools`: `10 → 2`(`ModelImportModal.h`, `SpriteSheetBaker.h`만 잔존).
-- **검증 상태**: 정적 경계 감사 재실행 통과. `BamAssetTools`·`Editor` 및 전체 CTest 빌드·테스트는 사용자 실행 대기.
+- **검증**: 사용자 `BamAssetTools`·`Editor` 빌드 완료 및 전체 CTest 통과 확인(`ModelImporter.cpp`의 `using namespace Editor;` 및 `#include "MaterialInstance.h"` 보정 포함), 정적 경계 감사 통과.
 
 ### [2026-12-17] 계층 책임 분리 Phase 4-B: Importer 4종·`AssetWorkerHost`의 `BamAssetTools` 편입 및 `Editor_Includes.h` 의존 제거
 

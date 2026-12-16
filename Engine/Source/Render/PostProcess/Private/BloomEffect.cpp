@@ -18,6 +18,8 @@ namespace
 BloomEffect::BloomEffect()
 	: IPostProcessEffect(L"Bloom", "EFFECT_POST_PROCESS_BLOOM")
 {
+	m_DownPassIDs.fill(INVALID_PASS_ID);
+	m_UpPassIDs.fill(INVALID_PASS_ID);
 	AddFloat("Threshold", 1.0f, 0.0f, 5.0f, "PROP_POST_PROCESS_BLOOM_THRESHOLD");
 	AddFloat("SoftKnee", 0.5f, 0.0f, 1.0f, "PROP_POST_PROCESS_BLOOM_SOFT_KNEE");
 	AddFloat("Intensity", 1.0f, 0.0f, 5.0f, "PROP_POST_PROCESS_BLOOM_INTENSITY");
@@ -60,7 +62,7 @@ void BloomEffect::Initialize(const wstring& prefix)
 
 	m_PrefilterPipeline = CreatePostPipeline(L"PostProcess_BloomPrefilterPS", EBlendMode::None, BloomFormat);
 	m_DownsamplePipeline = CreatePostPipeline(L"PostProcess_BloomDownsamplePS", EBlendMode::None, BloomFormat);
-	m_UpsamplePipeline = CreatePostPipeline(L"PostProcess_BloomUpsamplePS", EBlendMode::Additive, BloomFormat);
+	m_UpsamplePipeline = CreatePostPipeline(L"PostProcess_BloomUpsamplePS", EBlendMode::AlphaBlend, BloomFormat);
 	m_CompositePipeline = CreatePostPipeline(L"PostProcess_BloomCompositePS", EBlendMode::None, PostProcessPipeline::HdrFormat);
 
 	// 1. 렌더타깃 이름 설정 및 선행 생성 (최초 256x256으로 객체 생성 보장)
@@ -88,15 +90,15 @@ void BloomEffect::Initialize(const wstring& prefix)
 			vec4(0.f, 0.f, 0.f, 1.f), PostProcessPrePassPriority(0), ERenderSortType::None, ERenderPassType::PostProcess, EBlendMode::None);
 	}
 
-	// Upsample Passes (RPLO_Load로 기존 타깃 밉에 가산 누적)
+	// Upsample Passes (RPLO_Load로 기존 타깃 밉에 정규화 알파 블렌드 누적)
 	for (uint32 i = 0; i < BLOOM_MIP_LEVELS - 1; ++i)
 	{
-		const uint32 targetMip = (BLOOM_MIP_LEVELS - 2) - i; // 2 -> 1 -> 0
+		const uint32 targetMip = (BLOOM_MIP_LEVELS - 2) - i;
 		m_UpPassIDs[i] = rpMgr.RegisterRenderPass(
 			m_Prefix + L"_Bloom_Up_" + std::to_wstring(i), { m_DownRTNames[targetMip] }, L"",
 			ERenderPassLoadOperation::RPLO_Load, ERenderPassStoreOperation::RPSO_Store,
 			ERenderPassLoadOperation::RPLO_Load, ERenderPassStoreOperation::RPSO_Store,
-			vec4(0.f, 0.f, 0.f, 1.f), PostProcessPrePassPriority(0), ERenderSortType::None, ERenderPassType::PostProcess, EBlendMode::Additive);
+			vec4(0.f, 0.f, 0.f, 1.f), PostProcessPrePassPriority(0), ERenderSortType::None, ERenderPassType::PostProcess, EBlendMode::AlphaBlend);
 	}
 
 	// 3. 초기 상태에서는 서브 패스들을 모두 비활성화

@@ -234,3 +234,7 @@ Phase 2 이후 코드 변경에 들어가기 전에 다음 3가지를 확정하�
   - `MAX_TIMESTAMP_QUERIES` `128 → 512`, `PerfCaptureRecorder`에 `LightingPass`/`ForwardOpaquePass` 요약 추가, `DeferredProfilePasses::SyncTransientPool` 유령 VRAM 할당 중단, `SceneViewportPanel` FSR 타깃 조회 복구.
   - `lightingPS.hlsl`·`waterLighting.hlsli` 동적 밉 수 조회(`GetDimensions`), `probeGIBlend.hlsli` 뒷면 거리 5배 복원, `probeGISample.hlsli` 시선 바이어스 코사인 감쇠, `postprocess_tonemappingPS.hlsl` IGN TPDF 디더링, `bloomPrefilterPS.hlsl` 4-tap Karis + NaN 가드, `sharpenPS.hlsl` 5-tap CAS 클램핑.
   - `resolveCameraMotionCS.hlsl` 추가 및 실제 카메라 Near/Far/FOV 전달로 AMD FSR 화면 떨림 해소(`RenderingFeatureLab` MCP 캡처 확인).
+- **2026-12-17 2차 반영 및 실환경 검증 완료 (`P2-4`, `P1-3` 일부, DX12 RTV/DSV 힙 확장)**:
+  - `BloomEffect.h/.cpp`·`bloomUpsamplePS.hlsl`·`bloomCompositePS.hlsl`: 6-Mip(`1/2~1/64`) + `AlphaBlend(0.5)` 정규화 업샘플 + 에너지 보존 `lerp` 합성으로 하이라이트 화이트아웃 해소.
+  - `DirectionalShadowCascades.h`: `pullback = max(radius * 2.0f, 60.0f)` 적용으로 CSM 상류 캐스터 Near 클리핑 해소.
+  - `DirectX12RHI.cpp`: RTV/DSV 디스크립터 힙 용량 `256 → 1024 / 512` 확장 (`RenderingFeatureLab` MCP 캡처 확인).

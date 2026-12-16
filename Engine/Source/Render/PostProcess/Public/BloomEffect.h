@@ -10,7 +10,7 @@ class RHIPipeline;
 class ENGINE_API BloomEffect : public IPostProcessEffect
 {
 public:
-	static constexpr uint32 BLOOM_MIP_LEVELS = 4; // 1/2, 1/4, 1/8, 1/16 피라미드
+	static constexpr uint32 BLOOM_MIP_LEVELS = 6; // 1/2 ~ 1/64 피라미드
 
 public:
 	BloomEffect();
@@ -54,12 +54,8 @@ private:
 
 	// 서브 렌더패스 IDs
 	RenderPassID m_PrefilterPassID = INVALID_PASS_ID;
-	std::array<RenderPassID, BLOOM_MIP_LEVELS - 1> m_DownPassIDs = {
-		INVALID_PASS_ID, INVALID_PASS_ID, INVALID_PASS_ID
-	};
-	std::array<RenderPassID, BLOOM_MIP_LEVELS - 1> m_UpPassIDs = {
-		INVALID_PASS_ID, INVALID_PASS_ID, INVALID_PASS_ID
-	};
+	std::array<RenderPassID, BLOOM_MIP_LEVELS - 1> m_DownPassIDs{};
+	std::array<RenderPassID, BLOOM_MIP_LEVELS - 1> m_UpPassIDs{};
 
 	// 파이프라인 PSOs
 	RHIPipeline* m_PrefilterPipeline = nullptr;
