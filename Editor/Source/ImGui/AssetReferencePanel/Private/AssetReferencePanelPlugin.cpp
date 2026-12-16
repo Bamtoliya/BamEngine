@@ -1,6 +1,6 @@
+#include <imgui.h>
 #include "AssetReferencePanel.h"
 #include "ModuleApiExport.h"
-#include <imgui.h>
 #include <cstring>
 #include <iterator>
 

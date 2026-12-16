@@ -1,3 +1,4 @@
+#include <imgui.h>
 #include "Engine_Includes.h"
 #include "EntityHierarchyView.h"
 #include "Scene.h"
@@ -11,7 +12,6 @@
 #include "TerrainComponent.h"
 #include "TerrainUtility.h"
 #include <archive/JsonArchive.h>
-#include <imgui.h>
 #include <iostream>
 #include <memory>
 #include <utility>

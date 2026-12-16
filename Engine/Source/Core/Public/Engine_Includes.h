@@ -151,11 +151,6 @@ namespace filesystem = std::filesystem;
 using std::array, std::atomic, std::deque, std::error_code, std::function, std::map, std::numeric_limits;
 using std::pair, std::set, std::shared_lock, std::span, std::unique_lock, std::unordered_map, std::variant, std::vector;
 
-#if BAM_EDITOR && !defined(__EMSCRIPTEN__)
-#include "imgui.h"
-#endif
-
-
 #if defined(_DEBUG)
 #define _CRTDBG_MAP_ALLOC
 #include <stdlib.h>
@@ -163,7 +158,6 @@ using std::pair, std::set, std::shared_lock, std::span, std::unique_lock, std::u
 
 #ifndef DBG_NEW 
 #define DBG_NEW new ( _NORMAL_BLOCK , __FILE__ , __LINE__ ) 
-#define new DBG_NEW 
 #endif
 
 #endif

@@ -1,7 +1,7 @@
+#include <imgui.h>
 #include "MetricsPanel.h"
 #include "EditorPanelPluginApi.h"
 #include "ModuleApiExport.h"
-#include <imgui.h>
 #include <cstring>
 #include <iterator>
 

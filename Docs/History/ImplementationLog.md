@@ -2,6 +2,19 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-17] 계층 책임 분리 Phase 1: 엔진 `ImGui`·레거시 `editorGrid`·`gbufferPS` 샘플 블렌드 분리
+
+- **`Engine_Includes.h` `ImGui` 및 전역 `new` 매크로 제거 (`Engine/Source/Core/Public/Engine_Includes.h`, `Editor/Source/Editor_Includes.h`, 비-PCH Check/Plugin 7개 파일)**:
+  - `Engine_Includes.h`의 조건부 `#include "imgui.h"`와 전역 `#define new DBG_NEW` 치환을 제거해 서드파티 `imgui.h` placement `operator new` 충돌을 근본 해소하고, `Editor_Includes.h`와 비-PCH Check/Plugin 7개 파일의 `<imgui.h>` 포함 순서를 정리했다.
+- **미사용 레거시 `editorGrid` 제거 및 Client 패키징 보호 (`Engine/Resources/Shader/hlsl/editorGridVS/PS.hlsl`, `Editor/Source/Build/Private/ClientPackage.cpp`)**:
+  - 엔진·에디터·에셋 전역에서 미참조 상태인 `editorGridVS.hlsl`, `editorGridPS.hlsl`을 삭제하고 `IsEditorOnlyEngineShader()`에서 제거했다.
+  - Shipping 패키지에 샘플 전용 셰이더가 포함되지 않도록 `IsEditorOnlyEngineShader()`에 `coastaldiorama*` 6종을 추가했다.
+- **`gbufferPS.hlsl` 샘플 코드 분리 (`Engine/Resources/Shader/hlsl/gbufferPS.hlsl`, `coastalDioramaBlendPS.hlsl`)**:
+  - `gbufferPS.hlsl` 내부의 `BAM_GBUFFER_COAST_BLEND` 분기(`SandBlend`, `CoastalRockMacro`, `sandColorMap`, `sandNormalMap`)를 모두 제거하고, `coastalDioramaBlendPS.hlsl`을 독립 완결형 셰이더로 분리해 기존 `EnvironmentCoastal*.bamscene.json` 샘플 동작을 보존했다.
+- **정적 감사 실측치 변화 (`python Tools/Audit/ArchitectureAuditor/audit_layer_boundaries.py`)**:
+  - `LAY-02_engine_imgui_includes`: `1 → 0`, `LAY-02_engine_editor_shaders`: `2 → 0`, `LAY-01_sample_shader_files`: `9 → 8`, `LAY-04_bam_editor_occurrences`: `61 → 60`.
+- **검증**: 사용자 `CompileShaders`·`BamEngine`·`Editor`·`Client` 빌드 완료, 전체 CTest 통과, 에디터 씬 렌더링 회귀 없음 확인.
+
 ### [2026-12-17] 범용 GPU 파티클·머티리얼 확장 계층 Phase E4: 범용 월드 스탬프 맵(`WorldStampMap`) 및 `Shader.WorldStamp` 노드
 
 - **공용 Bindless Space 4 헤더 분리 (`bindlessSpace4.hlsli`, `weatherOcclusion.hlsli`)**:
