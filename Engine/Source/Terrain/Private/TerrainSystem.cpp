@@ -1578,7 +1578,7 @@ void TerrainSystem::OnSubmit(entt::registry& registry, const vector<Scene*>& act
 			const uint32 entityId = static_cast<uint32>(entt::to_integral(entity));
 			const uint64 axisCount = static_cast<uint64>(terrain.Resolution) + 1;
 			const uint64 baseMotionStamp = MakeHeightfieldMotionStamp(terrain.HeightmapTexture.get(), terrain.MaxHeight, cellSpacing.x, cellSpacing.y);
-			const uint32 pickingId = PickingManager::Get().RegisterPickingEntity<TerrainComponent>(scene, entity);
+			const uint32 pickingId = PickingManager::RegisterPickingEntityIfActive<TerrainComponent>(scene, entity);
 
 			HeightfieldDrawData baseHeightfield{};
 			baseHeightfield.heightmap = terrain.HeightmapTexture;
@@ -1704,7 +1704,7 @@ void TerrainSystem::OnSubmit(entt::registry& registry, const vector<Scene*>& act
 							if (terrain.FoliageInstances.size() <= 0x00ffffffu)
 							{
 								const uint32 count = static_cast<uint32>(terrain.FoliageInstances.size());
-								foliagePickingBase = PickingManager::Get().RegisterPickingSubobjects(scene, entity,
+								foliagePickingBase = PickingManager::RegisterPickingSubobjectsIfActive(scene, entity,
 									entt::type_hash<TerrainComponent>::value(), count, terrain.FoliageGeneration);
 								if (foliagePickingBase != 0u) foliagePickingCount = count;
 							}
@@ -2186,7 +2186,7 @@ void TerrainSystem::OnSubmit(entt::registry& registry, const vector<Scene*>& act
 			waterCmd.material = waterMat;
 			waterCmd.worldMatrix = worldTransform.worldMatrix;
 			waterCmd.objectId = { sceneHash, static_cast<uint32>(entt::to_integral(entity)), 0x9000u };
-			waterCmd.pickingId = PickingManager::Get().RegisterPickingEntity<WaterBodyComponent>(scene, entity);
+			waterCmd.pickingId = PickingManager::RegisterPickingEntityIfActive<WaterBodyComponent>(scene, entity);
 			if (newWaterPath)
 				waterCmd.customData.z = surfaceWaves ? 2.0f : 1.0f;
 			// CustomData.x = 1: 정점 색 A가 정지 수심이다(파도 바다 격자·옆면, R6c-3). VS가 OceanDepthWaveScale로 파고를 줄인다.

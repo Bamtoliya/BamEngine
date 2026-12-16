@@ -149,7 +149,7 @@ EResult Renderer::RenderPassJobs(f32 dt, RenderPass* pass, const std::vector<Vie
 		if (IsFailure(m_RHI->EndRenderPass()))
 			return EResult::Fail;
 		if (passType == ERenderPassType::Geometry)
-			PickingManager::Get().MarkPickingPass(pass->GetID());
+			PickingManager::MarkPickingPassIfActive(pass->GetID());
 	}
 	GetRenderPassDelegate(pass->GetID()).Broadcast(dt);
 	m_RHI->EndPassMetrics();

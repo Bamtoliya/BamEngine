@@ -1911,7 +1911,7 @@ void Engine::ParticleSystem::SubmitSceneParticles(Scene* scene, const CameraBuff
 		if (!material) continue;
 		if (!VFXPassHelper::IsBlendModeAccepted(acceptedBlendModes, material->GetBlendMode())) continue;
 
-		const uint32 pickingId = PickingManager::Get().RegisterPickingEntity<ParticleEmitterComponent>(scene, entity);
+		const uint32 pickingId = PickingManager::RegisterPickingEntityIfActive<ParticleEmitterComponent>(scene, entity);
 		const bool isWorldSpace = (emitter.simulationSpace == EParticleSimulationSpace::World);
 
 		if (customMesh)
@@ -2008,7 +2008,7 @@ void Engine::ParticleSystem::SubmitSceneParticles(Scene* scene, const CameraBuff
 		if (!effect) continue;
 
 		const auto& emitters = effect->GetEmitters();
-		const uint32 pickingId = PickingManager::Get().RegisterPickingEntity<ParticleEffectComponent>(scene, entity);
+		const uint32 pickingId = PickingManager::RegisterPickingEntityIfActive<ParticleEffectComponent>(scene, entity);
 
 		for (size_t eIdx = 0; eIdx < emitters.size() && eIdx < effectComp.instances.size(); ++eIdx)
 		{
@@ -2184,7 +2184,7 @@ void Engine::ParticleSystem::SubmitSceneParticles(Scene* scene, const CameraBuff
 		if (!effect) continue;
 
 		const auto& pTracks = effect->GetParticleTracks();
-		const uint32 pickingId = PickingManager::Get().RegisterPickingEntity<CompositeVFXComponent>(scene, entity);
+		const uint32 pickingId = PickingManager::RegisterPickingEntityIfActive<CompositeVFXComponent>(scene, entity);
 
 		for (size_t tIdx = 0; tIdx < pTracks.size() && tIdx < vfxComp.particleRuntimes.size(); ++tIdx)
 		{

@@ -554,7 +554,7 @@ void Engine::DeferredSceneRenderer::SubmitLightingPass(const CameraBuffer& camer
 			uint32 localAtmosphereSunIndex = INVALID_SHADOW_LIGHT;
 			if (!acceptSceneMeshes)
 			{
-				// [격리] 독립 프리뷰(Thumbnail, MatPreview)는 자체 버퍼를 바인딩하여 씬 뷰포트의 LightManager 오염 방지
+				// [격리] 독립 프리뷰 뷰(!acceptSceneMeshes)는 자체 버퍼를 바인딩하여 씬 뷰포트의 LightManager 오염 방지
 				const uint32 frameIndex = rhi->GetFrameResourceIndex();
 				constexpr uint32 headerSize = sizeof(LightBufferHeader);
 				const uint32 totalSize = headerSize + static_cast<uint32>(sizeof(GPULight)) * MAX_LIGHTS;

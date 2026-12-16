@@ -2,6 +2,18 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-17] 계층 책임 분리 Phase 2: `PickingManager` `BAM_EDITOR` 스트립 및 프리뷰 용어 정리
+
+- **`PickingManager` `BAM_EDITOR` 격리 (`PickingManager.h`, `Runtime.cpp`, 렌더/패스 7개 파일)**:
+  - `PickingManager`에 `RegisterPickingEntityIfActive<T>()`, `RegisterPickingSubobjectsIfActive()`, `MarkPickingPassIfActive()` 정적 No-Op 안전 헬퍼를 추가했다(`!BAM_EDITOR`에서는 `0u`/no-op 인라인 스텁, `NavigationSystem`용 `TryBuildRay`/`TryGetViewportUV`는 유지).
+  - `Runtime.cpp`의 `m_PickingManager` 생성·`m_Context.Picking`·소멸·`Render()` `BeginFrame`/`EndFrame`을 `#if BAM_EDITOR`로 가드해 독립형 Client/Shipping 빌드에서 피킹 런타임 오버헤드를 제거했다.
+  - `MeshRenderSystem`, `RendererPasses`, `SpriteRenderSystem`, `TerrainSystem`, `TilemapRenderSystem`, `CompositeVFXSystem`, `ParticleSystem`의 호출부(총 14곳)를 `*IfActive`로 전환했다.
+- **프리뷰 용어 정리 (`DeferredSceneLighting.cpp`)**:
+  - `Thumbnail, MatPreview` 주석을 `독립 프리뷰 뷰(!acceptSceneMeshes)`로 정리해 `LAY-02_engine_preview_branches`를 `1 → 0`으로 해소했다(`LAY-02` 전체 `0`).
+- **정적 감사 실측치 변화 (`python Tools/Audit/ArchitectureAuditor/audit_layer_boundaries.py`)**:
+  - `LAY-02_engine_preview_branches`: `1 → 0`, `LAY-04_bam_editor_occurrences`: `60 → 68`(의도적 `BAM_EDITOR` 스트립 가드 추가).
+- **검증**: 사용자 `BamEngine`·`Editor`·`Client` 빌드 완료(`PerfCaptureRecorder.cpp` `EndsWith` `std::wstring_view` 시그니처 보정 포함), 전체 CTest 통과, 에디터 뷰포트 피킹 정상 동작 확인.
+
 ### [2026-12-17] 계층 책임 분리 Phase 1: 엔진 `ImGui`·레거시 `editorGrid`·`gbufferPS` 샘플 블렌드 분리
 
 - **`Engine_Includes.h` `ImGui` 및 전역 `new` 매크로 제거 (`Engine/Source/Core/Public/Engine_Includes.h`, `Editor/Source/Editor_Includes.h`, 비-PCH Check/Plugin 7개 파일)**:

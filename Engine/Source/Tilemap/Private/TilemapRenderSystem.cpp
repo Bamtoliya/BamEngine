@@ -87,7 +87,7 @@ void TilemapRenderSystem::OnSubmit(entt::registry& registry, const vector<Scene*
 			if (!mesh || !material) continue;
 
 			const mat4& worldMatrix = worldTransform.worldMatrix;
-			const uint32 pickingId = PickingManager::Get().RegisterPickingEntity<TilemapComponent>(scene, entity);
+			const uint32 pickingId = PickingManager::RegisterPickingEntityIfActive<TilemapComponent>(scene, entity);
 
 			for (const auto& target : geometryTargets)
 			{

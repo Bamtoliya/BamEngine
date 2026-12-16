@@ -97,7 +97,9 @@ EResult Runtime::Initialize(void* arg)
 	raytracingDesc.RHI = m_Renderer->GetRHI();
 	if (!create(m_RaytracingSceneManager, &raytracingDesc)) return fail("RaytracingSceneManager");
 
+#if BAM_EDITOR
 	if (!create(m_PickingManager)) return fail("PickingManager");
+#endif
 
 	if (!RuntimeSettingsManager::IsCreated())
 		RuntimeSettingsManager::Create();
@@ -139,7 +141,11 @@ void Runtime::SyncContext()
 	m_Context.Samplers = m_SamplerManager;
 	m_Context.Lights = m_LightManager;
 	m_Context.Raytracing = m_RaytracingSceneManager;
+#if BAM_EDITOR
 	m_Context.Picking = m_PickingManager;
+#else
+	m_Context.Picking = nullptr;
+#endif
 	m_Context.ProjectRoot = &m_ProjectRoot;
 	m_Context.AssetRoot = &m_AssetRoot;
 	m_Context.EngineResourceRoot = &m_EngineResourceRoot;
@@ -196,7 +202,9 @@ void Runtime::ReleaseWorldServices()
 	if (m_Renderer)
 		m_Renderer->ClearAllRenderQueues();
 	Safe_Destroy(m_ResourceStreamer);
+#if BAM_EDITOR
 	Safe_Destroy(m_PickingManager);
+#endif
 
 	// 모듈 코드는 씬 정리까지, SystemManager는 모듈 언로드까지 필요하다.
 	Safe_Destroy(m_SceneManager);
@@ -267,19 +275,23 @@ EResult Runtime::Render(f32 dt)
 		m_ResourceManager->FlushDeferredDeletes();
 
 	auto& renderer = Renderer::Get();
-	auto& picking = PickingManager::Get();
 	auto* rhi = renderer.GetRHI();
 
 	if (!rhi)
 		return EResult::Fail;
 
 	rhi->BeginMetricsFrame();
+#if BAM_EDITOR
+	auto& picking = PickingManager::Get();
 	picking.BeginFrame();
+#endif
 
 	// 실패로 일찍 반환할 때도 이번 렌더 시도의 통계를 확정합니다.
-	const auto finish = [&rhi, &picking](EResult result)
+	const auto finish = [&rhi](EResult result)
 		{
-			picking.EndFrame(result == EResult::Success);
+#if BAM_EDITOR
+			PickingManager::Get().EndFrame(result == EResult::Success);
+#endif
 			rhi->EndMetricsFrame(result == EResult::Success);
 			
 			return result;

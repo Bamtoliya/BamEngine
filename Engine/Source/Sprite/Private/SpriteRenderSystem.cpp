@@ -172,7 +172,7 @@ void SpriteRenderSystem::OnSubmit(entt::registry& registry, const vector<Scene*>
                 baseUV.w = -baseUV.w;
             }
 
-            const uint32 pickingId = PickingManager::Get().RegisterPickingEntity<SpriteRendererComponent>(scene, entity);
+            const uint32 pickingId = PickingManager::RegisterPickingEntityIfActive<SpriteRendererComponent>(scene, entity);
 
             for (const auto& target : geometryTargets)
             {

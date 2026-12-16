@@ -311,7 +311,7 @@ void MeshRenderSystem::OnSubmit(entt::registry& registry, const vector<Scene*>& 
                     continue;
                 }
 
-                const uint32 pickingId = PickingManager::Get().RegisterPickingEntity<StaticMeshRendererComponent>(scene, entity);
+                const uint32 pickingId = PickingManager::RegisterPickingEntityIfActive<StaticMeshRendererComponent>(scene, entity);
                 StaticDrawCommand deformedCommand;
                 std::span<const StaticDrawCommand> commands;
 
@@ -385,7 +385,7 @@ void MeshRenderSystem::OnSubmit(entt::registry& registry, const vector<Scene*>& 
                 continue;
             }
 
-            const uint32 pickingId = PickingManager::Get().RegisterPickingEntity<StaticMeshRendererComponent>(scene, entity);
+            const uint32 pickingId = PickingManager::RegisterPickingEntityIfActive<StaticMeshRendererComponent>(scene, entity);
 
             // 정점에 배치가 구워진 메시도 올바르게 판정하도록 엔티티 위치가 아니라 경계 상자 중심에서 거리를 잰다.
             vec3 lodCenter(0.0f);
@@ -543,7 +543,7 @@ void MeshRenderSystem::OnSubmit(entt::registry& registry, const vector<Scene*>& 
 				const f32 response = wetness->Response == EWetSurfaceResponse::Cloth ? -1.0f : -2.0f;
 				command.surfaceWetness = vec4(wetness->AbsorbedWater, wetness->SurfaceWater, wetness->UseVertexAlpha ? 1.0f : 0.0f, response);
 			}
-            command.pickingId = PickingManager::Get().RegisterPickingEntity<SkinnedMeshRendererComponent>(scene, entity);
+            command.pickingId = PickingManager::RegisterPickingEntityIfActive<SkinnedMeshRendererComponent>(scene, entity);
             command.receiveDecals = skinnedRenderer.receiveDecals;
             command.objectId = { motionSceneId, static_cast<uint32>(entt::to_integral(entity)) };
 

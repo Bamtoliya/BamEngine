@@ -929,7 +929,7 @@ void CompositeVFXSystem::SubmitSceneVFX(Scene* scene, const CameraBuffer& camera
 		CompositeEffect* effect = vfxComp.effectHandle.Get();
 		if (!effect) continue;
 
-		const uint32 pickingId = PickingManager::Get().RegisterPickingEntity<CompositeVFXComponent>(scene, entity);
+		const uint32 pickingId = PickingManager::RegisterPickingEntityIfActive<CompositeVFXComponent>(scene, entity);
 
 		// ── 스프라이트 플립북 트랙 렌더링 ──
 		const auto& spriteTracks = effect->GetSpriteTracks();
@@ -1120,7 +1120,7 @@ void CompositeVFXSystem::SubmitSceneVFX(Scene* scene, const CameraBuffer& camera
 		if (!flag.IsActiveInHierarchy() || !flag.IsVisibleInHierarchy() || HasFlag(flag.effectiveFlags, EEntityFlag::Dead)) continue;
 		if (trail.runtime.points.empty()) continue;
 
-		const uint32 pickingId = PickingManager::Get().RegisterPickingEntity<TrailComponent>(scene, entity);
+		const uint32 pickingId = PickingManager::RegisterPickingEntityIfActive<TrailComponent>(scene, entity);
 		const TrailRenderParams params{
 			trail.lifetime, trail.width, trail.taperRatio,
 			trail.alignment, trail.colorStart, trail.colorEnd

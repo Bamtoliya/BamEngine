@@ -41,6 +41,38 @@ public:
 	}
 	// 반환된 ID는 [시작, 시작 + count) 구간이다. revision의 유효성은 해당 데이터를 소유한 측에서 확인한다.
 	uint32 RegisterPickingSubobjects(class Scene* scene, entt::entity entity, entt::id_type source, uint32 count, uint64 revision);
+	template<typename T>
+	static uint32 RegisterPickingEntityIfActive(class Scene* scene, entt::entity entity)
+	{
+#if BAM_EDITOR
+		return IsCreated() ? Get().RegisterPickingEntity<T>(scene, entity) : 0u;
+#else
+		(void)scene;
+		(void)entity;
+		return 0u;
+#endif
+	}
+	static uint32 RegisterPickingSubobjectsIfActive(class Scene* scene, entt::entity entity, entt::id_type source, uint32 count, uint64 revision)
+	{
+#if BAM_EDITOR
+		return IsCreated() ? Get().RegisterPickingSubobjects(scene, entity, source, count, revision) : 0u;
+#else
+		(void)scene;
+		(void)entity;
+		(void)source;
+		(void)count;
+		(void)revision;
+		return 0u;
+#endif
+	}
+	static void MarkPickingPassIfActive(RenderPassID passID)
+	{
+#if BAM_EDITOR
+		if (IsCreated()) Get().MarkPickingPass(passID);
+#else
+		(void)passID;
+#endif
+	}
 	class Entity* ResolvePickingEntity(uint32 pickingId) const;
 	std::optional<PickingSubobject> ResolvePickingSubobject(uint32 pickingId) const;
 	void BeginFrame();
