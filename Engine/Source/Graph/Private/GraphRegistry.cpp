@@ -996,6 +996,13 @@ GraphDiagnostic GraphRegistry::RegisterBuiltins()
 			{ "z", Direction::Output, Type::Float, {}, {}, "PIN_Z" },
 			{ "w", Direction::Output, Type::Float, {}, {}, "PIN_W" }
 		}, "NODE_SHADER_GLOBAL_PARAM", "CATEGORY_SHADER", "TOOLTIP_SHADER_GLOBAL_PARAM" },
+		// E4: 범용 월드 스탬프 맵(발자국·바퀴 자국·크레이터 눌림·융기·법선).
+		{ "Shader.WorldStamp", shader, {
+			{ "worldPos", Direction::Input, Type::Float3, std::array<float, 3>{ 0.0f, 0.0f, 0.0f }, {}, "PIN_WORLD_POSITION" },
+			{ "depth", Direction::Output, Type::Float, {}, {}, "PIN_DEPTH" },
+			{ "rim", Direction::Output, Type::Float, {}, {}, "PIN_RIM" },
+			{ "normal", Direction::Output, Type::Float3, {}, {}, "PIN_NORMAL" }
+		}, "NODE_SHADER_WORLD_STAMP", "CATEGORY_SHADER", "TOOLTIP_SHADER_WORLD_STAMP" },
 		// G10: 오브젝트 원점의 월드 위치. 정점 단계 전용(픽셀 단계로 넘기는 값이 없다).
 		{ "Shader.ObjectPosition", shader, {
 			{ "position", Direction::Output, Type::Float3, {}, {}, "PIN_POSITION" }

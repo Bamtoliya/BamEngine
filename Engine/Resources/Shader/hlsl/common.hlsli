@@ -39,6 +39,9 @@ struct CommonData
 	uint   WeatherOcclusionTextureIndex;
 	uint3  WeatherOcclusionPadding;
 	float4 GlobalMaterialParams[16]; // Phase E3: 범용 전역 머티리얼 파라미터 (MPC)
+	float4 WorldStampBounds; // xy: originXZ (m), z: 1/Span (0=disabled), w: texelSize (m)
+	uint   WorldStampTextureIndex;
+	uint3  WorldStampPadding;
 };
 
 #ifdef BAM_COMMON_SDL_VERTEX_BINDING

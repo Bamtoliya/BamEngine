@@ -45,6 +45,10 @@ struct CameraBuffer
 	// Phase E3: 범용 전역 머티리얼 파라미터 채널 (MPC, 16 x vec4 = 256B)
 	static constexpr Engine::uint32 MaxGlobalMaterialParams = 16u;
 	std::array<Engine::vec4, MaxGlobalMaterialParams> globalMaterialParams{};
+	// Phase E4: 범용 월드 스탬프 맵(64m x 64m, 512x512 R16G16_FLOAT)
+	Engine::vec4 worldStampBounds{ 0.0f }; // xy: originXZ (m), z: 1/Span (0=disabled), w: texelSize (m)
+	Engine::uint32 worldStampTextureIndex = 0xFFFFFFFFu;
+	Engine::uint32 worldStampPadding[3]{};
 
     static CameraBuffer FromMatrices(const Engine::mat4& view, const Engine::mat4& proj,
         const Engine::vec3& position, Engine::f32 frameTime)
@@ -65,4 +69,4 @@ static_assert(offsetof(CameraBuffer, foliageWind) == 400 && offsetof(CameraBuffe
 static_assert(offsetof(CameraBuffer, rainWetnessCount) == 612 && offsetof(CameraBuffer, rainWetnessPatches) == 624);
 static_assert(offsetof(CameraBuffer, groundWetness) == 1392 && offsetof(CameraBuffer, weatherParams) == 17792 &&
 	offsetof(CameraBuffer, weatherOcclusionBounds) == 17824 && offsetof(CameraBuffer, globalMaterialParams) == 17856 &&
-	sizeof(CameraBuffer) == 18112);
+	offsetof(CameraBuffer, worldStampBounds) == 18112 && sizeof(CameraBuffer) == 18144);

@@ -256,6 +256,9 @@ void Engine::DeferredSceneRenderer::Free()
 	for (auto*& texture : m_FoliageTrail.Textures)
 		Safe_Release(texture);
 	m_FoliageTrail = {};
+	for (auto*& texture : m_WorldStamp.Textures)
+		Safe_Release(texture);
+	m_WorldStamp = {};
 	for (auto*& buffer : m_LocalLightBuffer)
 		Safe_Release(buffer);
 	m_WeatherOcclusionPipeline = nullptr;
@@ -353,6 +356,14 @@ void Engine::DeferredSceneRenderer::Submit(const CameraBuffer& cameraBuffer, Sce
 	}
 	viewCamera.surfaceWetness = passes.AcceptSceneMeshes ? environment.SurfaceWetness : 0.0f;
 	viewCamera.globalMaterialParams = Renderer::Get().GetGlobalMaterialParams();
+	viewCamera.worldStampBounds = vec4(0.0f);
+	viewCamera.worldStampTextureIndex = RHI::INVALID_BINDLESS_INDEX;
+	if (passes.AcceptSceneMeshes && m_WorldStamp.Valid && m_WorldStamp.LatestBindlessIndex != RHI::INVALID_BINDLESS_INDEX)
+	{
+		viewCamera.worldStampBounds = vec4(
+			m_WorldStamp.Origin.x, m_WorldStamp.Origin.y, 1.0f / WorldStamp::WorldSpan, WorldStamp::TexelSize);
+		viewCamera.worldStampTextureIndex = m_WorldStamp.LatestBindlessIndex;
+	}
 	viewCamera.weatherParams = vec4(0.0f);
 	viewCamera.weatherMapParams = vec4(0.0f);
 	if (passes.AcceptSceneMeshes)
@@ -1176,6 +1187,155 @@ Engine::RHITexture* Engine::DeferredSceneRenderer::UpdateFoliageTrail(RHI& rhi, 
 	m_FoliageTrail.Valid = true;
 	m_FoliageTrail.ViewID = viewID;
 	m_FoliageTrail.WriteIndex ^= 1u;
+	return outTex;
+}
+
+Engine::RHITexture* Engine::DeferredSceneRenderer::UpdateWorldStampMap(RHI& rhi, RHIPipeline& pipeline,
+	const vec3& cameraPosition, double frameTime, const FoliageWindData& windData, f32 weatherAccumulation)
+{
+	if (!rhi.GetCapabilities().SupportsCompute || !rhi.GetCapabilities().SupportsBindlessResources)
+		return nullptr;
+
+	constexpr uint32 resolution = WorldStamp::Resolution;
+	constexpr f32 texelSize = WorldStamp::TexelSize;
+	constexpr f32 worldSpan = WorldStamp::WorldSpan;
+	constexpr double idleTimeout = 30.0;
+
+	std::array<vec4, WorldStamp::MaxStamps> stampPosRadius{};
+	std::array<vec4, WorldStamp::MaxStamps> stampDepthRim{};
+	uint32 stampCount = 0u;
+
+	if (Engine::Renderer::IsCreated())
+	{
+		for (const auto& s : Engine::Renderer::Get().GetWorldStamps())
+		{
+			if (stampCount >= WorldStamp::MaxStamps) break;
+			stampPosRadius[stampCount] = vec4(s.position, s.radius);
+			stampDepthRim[stampCount] = vec4(s.depth, s.rim, 0.0f, 0.0f);
+			++stampCount;
+		}
+	}
+
+	const uint32 interactorCount = (std::min)(static_cast<uint32>(windData.gustTurbulenceCount.w), FoliageWindData::MaxInteractors);
+	for (uint32 i = 0u; i < interactorCount && stampCount < WorldStamp::MaxStamps; ++i)
+	{
+		const vec4& interactor = windData.interactors[i];
+		const f32 strength = std::clamp(windData.interactorStrengths[i >> 2u][i & 3u], 0.0f, 1.0f);
+		if (interactor.w <= 0.0f || strength <= 0.0f) continue;
+		stampPosRadius[stampCount] = interactor;
+		stampDepthRim[stampCount] = vec4(strength, 0.45f * strength, 0.0f, 0.0f);
+		++stampCount;
+	}
+
+	if (stampCount > 0u)
+		m_WorldStamp.LastActiveTime = frameTime;
+
+	f32 refillRate = Engine::Renderer::IsCreated() ? Engine::Renderer::Get().GetWorldStampRefillRate() : 0.0f;
+	if (refillRate <= 0.0f && weatherAccumulation > 0.1f)
+		refillRate = 0.025f * weatherAccumulation;
+
+	if (stampCount == 0u && (!m_WorldStamp.Valid || (refillRate > 0.0f && (frameTime - m_WorldStamp.LastActiveTime) > idleTimeout)))
+	{
+		m_WorldStamp.Valid = false;
+		m_WorldStamp.LatestBindlessIndex = RHI::INVALID_BINDLESS_INDEX;
+		return nullptr;
+	}
+
+	if (!m_WorldStamp.Textures[0] || !m_WorldStamp.Textures[1])
+	{
+		for (auto*& texture : m_WorldStamp.Textures)
+			Safe_Release(texture);
+		RHITextureDesc desc{};
+		desc.width = resolution;
+		desc.height = resolution;
+		desc.format = ETextureFormat::R16G16_FLOAT;
+		desc.dimension = ETextureDimension::Texture2D;
+		desc.usage = ETextureUsage::Sampler | ETextureUsage::ComputeReadWrite;
+		m_WorldStamp.Textures[0] = rhi.CreateTexture(desc);
+		m_WorldStamp.Textures[1] = rhi.CreateTexture(desc);
+		if (!m_WorldStamp.Textures[0] || !m_WorldStamp.Textures[1])
+		{
+			for (auto*& texture : m_WorldStamp.Textures)
+				Safe_Release(texture);
+			m_WorldStamp.Valid = false;
+			m_WorldStamp.LatestBindlessIndex = RHI::INVALID_BINDLESS_INDEX;
+			return nullptr;
+		}
+		m_WorldStamp.WriteIndex = 0u;
+		m_WorldStamp.Valid = false;
+		m_WorldStamp.LatestBindlessIndex = RHI::INVALID_BINDLESS_INDEX;
+	}
+
+	const vec2 rawOrigin(cameraPosition.x - worldSpan * 0.5f, cameraPosition.z - worldSpan * 0.5f);
+	const glm::ivec2 newTexelOrigin(
+		static_cast<int32>(std::floor(rawOrigin.x / texelSize)),
+		static_cast<int32>(std::floor(rawOrigin.y / texelSize)));
+	const vec2 snappedOrigin(static_cast<f32>(newTexelOrigin.x) * texelSize, static_cast<f32>(newTexelOrigin.y) * texelSize);
+
+	glm::ivec2 shift(0, 0);
+	f32 dt = 1.0f / 60.0f;
+	bool historyValid = m_WorldStamp.Valid;
+	if (historyValid)
+	{
+		const glm::ivec2 oldTexelOrigin(
+			static_cast<int32>(std::round(m_WorldStamp.Origin.x / texelSize)),
+			static_cast<int32>(std::round(m_WorldStamp.Origin.y / texelSize)));
+		shift = newTexelOrigin - oldTexelOrigin;
+		if (std::abs(shift.x) >= static_cast<int32>(resolution) || std::abs(shift.y) >= static_cast<int32>(resolution))
+			historyValid = false;
+		const double elapsed = frameTime - m_WorldStamp.Time;
+		if (elapsed >= 0.0 && elapsed <= 1.0)
+			dt = static_cast<f32>(elapsed);
+	}
+
+	if (stampCount == 0u && historyValid && refillRate <= 0.0f && shift.x == 0 && shift.y == 0)
+	{
+		m_WorldStamp.Time = frameTime;
+		return m_WorldStamp.Textures[m_WorldStamp.WriteIndex ^ 1u];
+	}
+
+	struct WorldStampParams
+	{
+		vec2 Origin;
+		glm::ivec2 Shift;
+		f32 TexelSize;
+		f32 RefillFactor;
+		uint32 HistoryValid;
+		uint32 StampCount;
+		std::array<vec4, WorldStamp::MaxStamps> StampPosRadius;
+		std::array<vec4, WorldStamp::MaxStamps> StampDepthRim;
+	};
+	WorldStampParams cb{};
+	cb.Origin = snappedOrigin;
+	cb.Shift = shift;
+	cb.TexelSize = texelSize;
+	cb.RefillFactor = refillRate > 0.0f ? std::exp(-dt * refillRate) : 1.0f;
+	cb.HistoryValid = historyValid ? 1u : 0u;
+	cb.StampCount = stampCount;
+	cb.StampPosRadius = stampPosRadius;
+	cb.StampDepthRim = stampDepthRim;
+
+	RHITexture* prevTex = m_WorldStamp.Textures[m_WorldStamp.WriteIndex ^ 1u];
+	RHITexture* outTex = m_WorldStamp.Textures[m_WorldStamp.WriteIndex];
+
+	EResult status = rhi.BindPipeline(&pipeline);
+	if (status == EResult::Success) status = rhi.BindTexture(historyValid ? prevTex : nullptr, MAX_MATERIAL_TEXTURE_SLOTS + 0);
+	if (status == EResult::Success) status = rhi.BindComputeStorageTexture(outTex, 0, 0);
+	if (status == EResult::Success) status = rhi.BindConstantBuffer(&cb, sizeof(cb), 2);
+	if (status == EResult::Success) status = rhi.Dispatch((resolution + 15u) / 16u, (resolution + 15u) / 16u, 1u);
+	if (status == EResult::Success) status = rhi.ResourceBarrierUAV(outTex);
+	rhi.BindTexture(nullptr, MAX_MATERIAL_TEXTURE_SLOTS + 0);
+	rhi.InvalidatePipelineBinding(&pipeline);
+
+	if (status != EResult::Success)
+		return nullptr;
+
+	// 다음 프레임 그래픽스 패스의 Bindless SRV 읽기에 대비해 ALL_SHADER_RESOURCE 상태로 전이한다.
+	m_WorldStamp.LatestBindlessIndex = rhi.GetBindlessIndex(outTex);
+	m_WorldStamp.Origin = snappedOrigin;
+	m_WorldStamp.Time = frameTime;
+	m_WorldStamp.Valid = true;
+	m_WorldStamp.WriteIndex ^= 1u;
 	return outTex;
 }
 

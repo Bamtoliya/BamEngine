@@ -165,12 +165,24 @@ namespace
 		return false;
 	}
 
+	bool UsesWorldStamp(const Graph& graph)
+	{
+		for (const auto& node : graph.GetNodes())
+			if (node.Type == "Shader.WorldStamp") return true;
+		return false;
+	}
+
 	void InjectWeatherOcclusionInclude(const Graph& graph, std::string& source)
 	{
-		if (!UsesWeatherOcclusion(graph)) return;
+		std::string includes;
+		if (UsesWeatherOcclusion(graph))
+			includes += "#include \"weatherOcclusion.hlsli\"\n";
+		if (UsesWorldStamp(graph))
+			includes += "#include \"worldStamp.hlsli\"\n";
+		if (includes.empty()) return;
 		constexpr std::string_view anchor = "#include \"common.hlsli\"\n";
 		if (const auto pos = source.find(anchor); pos != std::string::npos)
-			source.insert(pos + anchor.size(), "#include \"weatherOcclusion.hlsli\"\n");
+			source.insert(pos + anchor.size(), includes);
 	}
 
 	// AOV 미리보기 생성 중이면 그 커스텀 출력 노드(GenerateAovPreviewHlsl). 0이면 일반 생성이다.
@@ -616,7 +628,7 @@ float GraphSceneDepth(float2 uv)
 			"Shader.TextureSample", "Shader.Sampler",
 			"Shader.ScreenUV", "Shader.SceneColor", "Shader.SceneDepth", "Shader.DepthFade", "Shader.ObjectPosition", "Shader.ObjectBounds",
 			"Shader.ParticleColor", "Shader.ParticleAge", "Shader.ParticleRandom",
-			"Shader.Weather", "Shader.WeatherOcclusion", "Shader.GlobalWind", "Shader.GlobalParam",
+			"Shader.Weather", "Shader.WeatherOcclusion", "Shader.GlobalWind", "Shader.GlobalParam", "Shader.WorldStamp",
 			"Shader.TexCoord0", "Shader.TexCoord1",
 			"Shader.StaticSwitchFloat", "Shader.StaticSwitchFloat2", "Shader.StaticSwitchFloat3", "Shader.StaticSwitchFloat4",
 			"Shader.Time", "Shader.InstanceCustomData", "Shader.WorldPosition", "Shader.WorldNormal", "Shader.ViewDirection", "Shader.Fresnel",
@@ -1093,6 +1105,29 @@ float GraphSceneDepth(float2 uv)
 				if (auto result = resolvePin("worldPos", EGraphPinType::Float3, worldPosExpr); !result.Succeeded()) return result;
 			outExpression = "SampleWeatherOcclusion(" + worldPosExpr + ")";
 			return {};
+		}
+
+		if (type == "Shader.WorldStamp")
+		{
+			std::string worldPosExpr = stage == EShaderStage::Vertex ? "worldPosition.xyz" : "input.WorldPos";
+			if (HasInputLink(graph, producer->Id, "worldPos"))
+				if (auto result = resolvePin("worldPos", EGraphPinType::Float3, worldPosExpr); !result.Succeeded()) return result;
+			if (outputPin.Pin == "depth" && expectedType == EGraphPinType::Float)
+			{
+				outExpression = "SampleWorldStamp(" + worldPosExpr + ").x";
+				return {};
+			}
+			if (outputPin.Pin == "rim" && expectedType == EGraphPinType::Float)
+			{
+				outExpression = "SampleWorldStamp(" + worldPosExpr + ").y";
+				return {};
+			}
+			if (outputPin.Pin == "normal" && expectedType == EGraphPinType::Float3)
+			{
+				outExpression = "SampleWorldStampNormal(" + worldPosExpr + ")";
+				return {};
+			}
+			return { EGraphError::UnsupportedCompilation, outputPin.Node, outputPin.Pin, 0, "GRAPH_ERROR_SHADER_UNSUPPORTED_NODE" };
 		}
 
 		if (type == "Shader.GlobalWind")

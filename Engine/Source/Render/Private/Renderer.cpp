@@ -15,6 +15,8 @@
 #include "Texture.h"
 #include "LightManager.h"
 #include "RaytracingSceneManager.h"
+#include <algorithm>
+#include <cmath>
 
 IMPLEMENT_SINGLETON(Renderer)
 
@@ -165,6 +167,7 @@ void Renderer::ClearFrameQueues()
 	for (auto& [passID, jobs] : m_ViewportJobsPerPass) jobs.clear();
 
 	m_ViewportCameras.clear();
+	m_WorldStamps.clear();
 	if (RaytracingSceneManager::IsCreated())
 		RaytracingSceneManager::Get().ClearRequests();
 }
@@ -197,5 +200,26 @@ vec4 Renderer::GetGlobalMaterialParam(uint32 slot) const
 void Renderer::ResetGlobalMaterialParams()
 {
 	m_GlobalMaterialParams.fill(vec4(0.0f));
+}
+
+void Renderer::AddWorldStamp(const vec3& position, f32 radius, f32 depth, f32 rim)
+{
+	if (m_WorldStamps.size() >= MaxWorldStampsPerFrame)
+		return;
+	if (!std::isfinite(position.x) || !std::isfinite(position.y) || !std::isfinite(position.z) ||
+		!std::isfinite(radius) || !std::isfinite(depth) || !std::isfinite(rim))
+		return;
+	if (radius <= 0.0f || depth <= 0.0f)
+		return;
+	m_WorldStamps.push_back(WorldStampInput{
+		position,
+		std::min(radius, 32.0f),
+		std::clamp(depth, 0.0f, 1.0f),
+		std::clamp(rim, 0.0f, 1.0f) });
+}
+
+void Renderer::SetWorldStampRefillRate(f32 ratePerSecond)
+{
+	m_WorldStampRefillRate = std::isfinite(ratePerSecond) ? std::max(ratePerSecond, 0.0f) : 0.0f;
 }
 #pragma endregion

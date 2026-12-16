@@ -2,6 +2,34 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-17] 범용 GPU 파티클·머티리얼 확장 계층 Phase E4: 범용 월드 스탬프 맵(`WorldStampMap`) 및 `Shader.WorldStamp` 노드
+
+- **공용 Bindless Space 4 헤더 분리 (`bindlessSpace4.hlsli`, `weatherOcclusion.hlsli`)**:
+  - `g_BindlessTextures2D[]` (`t0, space4`)와 `g_BindlessLinearSampler` (`s0, space4`)를 공용 헤더로 분리해 `Shader.WeatherOcclusion`과 `Shader.WorldStamp` 동시 사용 시 레지스터 중복 선언 충돌을 제거했다.
+- **`CameraBuffer` & `Renderer` 스탬프 API (`CameraBuffer.h`, `common.hlsli`, `BINDING_LAYOUT.md`, `Renderer.h/.cpp`)**:
+  - `CameraBuffer`에 `worldStampBounds`, `worldStampTextureIndex`를 추가(`18,112 → 18,144`B)하고 `Renderer::AddWorldStamp(position, radius, depth, rim)`(프레임당 최대 32개) 및 `SetWorldStampRefillRate(ratePerSecond)`를 구현했다.
+- **핑퐁 Compute 파이프라인 (`worldStampCS.hlsl`, `DeferredProfileShaders.cpp`, `DeferredSceneRenderer.h/.cpp`, `DeferredSceneLighting.cpp`)**:
+  - 카메라 주변 `64m × 64m` (`512×512`, `0.125m/texel`, `R16G16_FLOAT`) 핑퐁 버퍼에 `Renderer::GetWorldStamps()` 및 `FoliageInteractorComponent`의 눌림(`R`)과 외곽 융기(`G`)를 누적하고 `RefillFactor`로 서서히 복원한다(Idle 시 디스패치 생략, 완료 후 `GetBindlessIndex`로 `ALL_SHADER_RESOURCE` 전이).
+- **`Shader.WorldStamp` 그래프 노드 (`worldStamp.hlsli`, `GraphRegistry.cpp`, `ShaderGraphCompiler.cpp`, `Engine.csv`)**:
+  - `SampleWorldStamp`/`SampleWorldStampNormal`과 `Shader.WorldStamp`(`depth`, `rim`, `normal`) 노드 및 조건부 include 주입을 구현했다.
+- **검증 상태**:
+  - 사용자 `CompileShaders Engine Editor` 빌드 통과.
+  - 테스트 에셋(`E4_WorldStampSnow.bamgraph.json`/`.bammat.json`)을 `NatureValley`의 `E4_StampPad`/`E4_StampInteractor`에 배치해 컴파일(`Shader.WeatherOcclusion` 동시 사용 포함), D3D12 경고 없음, `capture_viewport` 상 눌림 궤적·외곽 융기 링·법선 요철 동작을 확인했다.
+
+### [2026-12-17] 계층 책임 분리 Phase 0: Engine·Editor·Client·Plugin 경계 매트릭스 및 정적 경계 감사 도구
+
+- **문서화 (`Docs/Technical/Core/LayerResponsibilityMatrix.md`, `Docs/Technical/INDEX.md`)**:
+  - 4계층(`Engine Core` / `Optional Runtime Plugins` / `Client · GameModule` / `Editor & AssetTools`) 판별 기준, Phase 0 실측 기준선, Phase 1~4 분리 로드맵 및 신규 기능 자체 점검 체크리스트를 정의했다.
+- **정적 경계 감사 도구 (`Tools/Audit/ArchitectureAuditor/audit_layer_boundaries.py`)**:
+  - 기존 `audit_architecture.py`(#include/SCC)가 잡지 못하는 의미적 계층 누수(`LAY-01`~`LAY-06`)를 검사하는 읽기 전용 스크립트(`--json` 지원)를 추가했다.
+- **Phase 0 실측 기준선 (`python Tools/Audit/ArchitectureAuditor/audit_layer_boundaries.py`)**:
+  - `LAY-01`: 샘플 셰이더/플래그 파일 `9`건, 장르/벤치마크 특화 파일 `16`건
+  - `LAY-02`: Engine ImGui include `1`건(`Engine_Includes.h`), 에디터 셰이더 `2`건(`editorGridVS/PS.hlsl`), 프리뷰 문자열 분기 `1`건(`DeferredSceneLighting.cpp`)
+  - `LAY-03`: Engine 피킹 결합 파일 `15`건, VFX `PlayState` `0`건
+  - `LAY-04`: `BAM_EDITOR` 출현 `61`회 (`Core` 13, `Graph` 13, `World` 11, `Resource` 9 등)
+  - `LAY-05`: `Client → Editor` 역참조 `0`건 / `LAY-06`: Editor 내 헤드리스 가능 에셋 도구 헤더 `10`건
+- **검증**: `audit_layer_boundaries.py` 및 `--json` 실행(exit code 0) 완료. C++/셰이더 코드 변경 없음.
+
 ### [2026-12-17] 범용 GPU 파티클·머티리얼 확장 계층 Phase E1~E3 구현 및 실환경 검증
 
 - **계획 수립 (`Docs/Plans/Rendering/GpuParticleAndMaterialExtensionPlan.md`, `Rendering/INDEX.md`, `VFX/INDEX.md`)**:

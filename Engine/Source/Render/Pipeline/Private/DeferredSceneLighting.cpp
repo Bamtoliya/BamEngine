@@ -379,10 +379,12 @@ void Engine::DeferredSceneRenderer::SubmitLightingPass(const CameraBuffer& camer
 	}
 	RHIPipeline* hizPipeline = nullptr;
 	RHIPipeline* foliageTrailPipeline = nullptr;
+	RHIPipeline* worldStampPipeline = nullptr;
 	if (passes.AcceptSceneMeshes)
 	{
 		hizPipeline = GetRaytracingPipeline(L"Resources/Shader/hizBuildCS", L"hizBuildCS.cso", m_HiZShaderMissing);
 		foliageTrailPipeline = GetRaytracingPipeline(L"Resources/Shader/foliageTrailCS", L"foliageTrailCS.cso", m_FoliageTrailShaderMissing);
+		worldStampPipeline = GetRaytracingPipeline(L"Resources/Shader/worldStampCS", L"worldStampCS.cso", m_WorldStampShaderMissing);
 	}
 
 	RHIPipeline* aerialPipeline = nullptr;
@@ -410,7 +412,7 @@ void Engine::DeferredSceneRenderer::SubmitLightingPass(const CameraBuffer& camer
 	Engine::Renderer::Get().SubmitCustomCommand(
 		[this, cameraBuffer, sceneCamera, targetScene, skyData, fogData, irradiance, prefiltered, brdfLut, defaultLut, getCube,
 			cloudShape, cloudWeather, transmittanceLut, multipleScatteringLut, waterData, waterPassID = passes.ForwardTransparent, waterOitPassID = m_OitAccumPassID,
-			iblIntensity, shadowAmbientFloor, skyIblThreshold, skyCapture, skyFilter, skyView, aerialPipeline, waterFoamPipeline, waterWakePipeline, hizPipeline, foliageTrailPipeline, wakeSources, wakeSourceIds, wakeSourceCount, cloudShadow, atmosphereSun,
+			iblIntensity, shadowAmbientFloor, skyIblThreshold, skyCapture, skyFilter, skyView, aerialPipeline, waterFoamPipeline, waterWakePipeline, hizPipeline, foliageTrailPipeline, worldStampPipeline, wakeSources, wakeSourceIds, wakeSourceCount, cloudShadow, atmosphereSun,
 			forwardOpaque = passes.ForwardOpaque, cloudTrace, cloudTraceDivisor, cloudTemporal, cloudSunCache, inputs = passes.LightingInputs,
 			pointDepth = passes.PointShadowInput, acceptSceneMeshes = passes.AcceptSceneMeshes, viewID = passes.Geometry, useRaytracedShadow, useRaytracedReflection,
 			raytracedOverrides = m_RaytracedShadowOverrides, ambientOcclusion, previousJitterNDC, useProbeGI,
@@ -507,6 +509,10 @@ void Engine::DeferredSceneRenderer::SubmitLightingPass(const CameraBuffer& camer
 						{
 							if (auto* trailTex = UpdateFoliageTrail(*rhi, *foliageTrailPipeline, sceneCamera.cameraPosition, frameTime, sceneCamera.foliageWind, viewID))
 								Engine::Renderer::Get().SetFoliageTrailMap(viewID, trailTex);
+						}
+						if (worldStampPipeline)
+						{
+							UpdateWorldStampMap(*rhi, *worldStampPipeline, sceneCamera.cameraPosition, frameTime, sceneCamera.foliageWind, sceneCamera.weatherParams.x);
 						}
 					}
 				}

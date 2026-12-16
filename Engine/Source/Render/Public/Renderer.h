@@ -210,6 +210,25 @@ private:
 	std::array<vec4, MaxGlobalMaterialParams> m_GlobalMaterialParams{};
 #pragma endregion
 
+#pragma region World Stamp Map
+public:
+	struct WorldStampInput
+	{
+		vec3 position{ 0.0f };
+		f32 radius = 0.5f;
+		f32 depth = 1.0f;
+		f32 rim = 0.5f;
+	};
+	static constexpr uint32 MaxWorldStampsPerFrame = 32u;
+	void AddWorldStamp(const vec3& position, f32 radius, f32 depth = 1.0f, f32 rim = 0.5f);
+	void SetWorldStampRefillRate(f32 ratePerSecond);
+	f32 GetWorldStampRefillRate() const { return m_WorldStampRefillRate; }
+	const std::vector<WorldStampInput>& GetWorldStamps() const { return m_WorldStamps; }
+private:
+	std::vector<WorldStampInput> m_WorldStamps;
+	f32 m_WorldStampRefillRate = 0.0f;
+#pragma endregion
+
 #pragma region Getter
 public:
 	class RHI* GetRHI() const { return m_RHI; }

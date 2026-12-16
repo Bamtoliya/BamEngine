@@ -840,6 +840,7 @@
 ,NODE_SHADER_WORLD_BITANGENT,World Bitangent,월드 바이탄젠트
 ,NODE_SHADER_WORLD_NORMAL,World Normal,월드 법선
 ,NODE_SHADER_WORLD_POSITION,World Position,월드 위치
+,NODE_SHADER_WORLD_STAMP,World Stamp,월드 스탬프
 ,NODE_SHADER_WORLD_TANGENT,World Tangent,월드 탄젠트
 ,NODE_SPRING_ARM_ADD_PITCH,SpringArm Add Pitch,스프링 암 상하 회전 추가
 ,NODE_SPRING_ARM_ADD_YAW,SpringArm Add Yaw,스프링 암 좌우 회전 추가
@@ -1048,6 +1049,7 @@
 ,PIN_RGBA,RGBA,RGBA
 ,PIN_RIGHT_STICK,Right Stick,오른쪽 스틱
 ,PIN_RIGHT_TRIGGER,Right Trigger,오른쪽 트리거
+,PIN_RIM,Rim,외곽 융기
 ,PIN_ROLL,Roll,롤
 ,PIN_ROUGHNESS,Roughness,거칠기
 ,PIN_RPC_NAME,Rpc Name,RPC 이름
@@ -2172,6 +2174,7 @@
 ,TOOLTIP_SHADER_SCENE_DEPTH,Linear view depth (m) of the opaque scene. ForwardTransparent only.,불투명 씬의 선형 뷰 깊이(m)입니다. ForwardTransparent 전용입니다.
 ,TOOLTIP_SHADER_SCREEN_UV,"Normalized screen-space coordinates [0, 1].",0~1 범위의 정규화된 화면 공간 좌표입니다.
 ,TOOLTIP_SHADER_STATIC_SWITCH,Chooses an input when the shader is compiled. The unused input is not generated.,셰이더를 컴파일할 때 입력 하나를 고릅니다. 고르지 않은 입력은 생성하지 않습니다.
+,TOOLTIP_SHADER_WORLD_STAMP,Samples the camera-centered 64m World Stamp Map for depression depth (R), rim ridge (G)
 ,TOOLTIP_TERRAIN_FOLIAGE_CLUMP_BRIGHTNESS,Grass only. Each clump's brightness varies by up to this fraction (0.13 = ±13%). 0 disables.,잔디 전용. 덤불마다 밝기를 이 비율까지 바꿉니다(0.13 = ±13%). 0이면 끕니다.
 ,TOOLTIP_TERRAIN_FOLIAGE_CLUMP_DRYNESS,"Grass only. About a third of the clumps shift up to this amount toward the baked ground colour, like dry grass. 0 disables.",잔디 전용. 덤불의 약 3분의 1을 이 정도까지 구운 지면색 쪽으로 바꿔 마른 풀처럼 보이게 합니다. 0이면 끕니다.
 ,TOOLTIP_TERRAIN_FOLIAGE_DENSITY_FALLOFF_DISTANCE,"Grass cards beyond this distance are thinned to distance-proportional density (at least 10%), and the rest grow to keep coverage. 0 disables.","이 거리 밖의 잔디 카드는 거리에 반비례해 솎고(최소 10%), 남은 카드를 키워 덮는 면적을 유지합니다. 0이면 끕니다."

@@ -2,12 +2,10 @@
 #define BAM_WEATHER_OCCLUSION_HLSLI
 
 #include "common.hlsli"
+#include "bindlessSpace4.hlsli"
 
 // Phase W3: 탑다운 날씨 차폐 깊이 맵(64m x 64m, 512x512 D32_FLOAT) Bindless 샘플러.
 // 지붕·처마·다리 아래에서는 0(차폐), 하늘이 열린 곳에서는 1(노출)을 반환한다.
-
-Texture2D<float4> g_WeatherBindlessTextures[] : register(t0, space4);
-SamplerState g_WeatherBindlessSampler : register(s0, space4);
 
 float SampleWeatherOcclusion(float3 worldPos)
 {
@@ -32,8 +30,8 @@ float SampleWeatherOcclusion(float3 worldPos)
 	float exposed = 0.0f;
 	[unroll] for (uint i = 0u; i < 4u; ++i)
 	{
-		const float d = g_WeatherBindlessTextures[NonUniformResourceIndex(texIdx)].SampleLevel(
-			g_WeatherBindlessSampler, uv + offsets[i], 0.0f).r;
+		const float d = g_BindlessTextures2D[NonUniformResourceIndex(texIdx)].SampleLevel(
+			g_BindlessLinearSampler, uv + offsets[i], 0.0f).r;
 		const float occluderY = topY - (0.1f + d * 119.9f);
 		exposed += (d >= 0.9995f || worldPos.y >= occluderY - 0.25f) ? 0.25f : 0.0f;
 	}

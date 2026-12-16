@@ -281,6 +281,25 @@ private:
 	RHITexture* UpdateFoliageTrail(RHI& rhi, RHIPipeline& pipeline, const vec3& cameraPosition, double frameTime,
 		const FoliageWindData& windData, RenderPassID viewID);
 
+	// Phase E4: 범용 월드 스탬프 맵(512x512, 0.125m/texel = 64m x 64m, R16G16_FLOAT).
+	// 발자국·바퀴 자국·크레이터 등의 눌림 깊이(R)와 외곽 융기(G)를 핑퐁 Compute 버퍼에 누적한다.
+	struct WorldStamp
+	{
+		static constexpr uint32 Resolution = 512u;
+		static constexpr f32 TexelSize = 0.125f;
+		static constexpr f32 WorldSpan = static_cast<f32>(Resolution) * TexelSize; // 64.0m
+		static constexpr uint32 MaxStamps = 32u;
+		std::array<RHITexture*, 2> Textures{};
+		uint32 WriteIndex = 0u;
+		bool Valid = false;
+		vec2 Origin{ 0.0f };
+		double Time = 0.0;
+		double LastActiveTime = -100.0;
+		uint32 LatestBindlessIndex = 0xFFFFFFFFu;
+	};
+	RHITexture* UpdateWorldStampMap(RHI& rhi, RHIPipeline& pipeline, const vec3& cameraPosition, double frameTime,
+		const FoliageWindData& windData, f32 weatherAccumulation);
+
 	// Phase W3: 탑다운 날씨 차폐 깊이 맵(64m x 64m, 512x512 D32_FLOAT, 정적 메시 지붕·다리·처마 차폐).
 	void SubmitWeatherOcclusionPass(const CameraBuffer& viewCamera, const DeferredScenePassBindings& passes,
 		const Scene* scene, bool needOcclusion, CameraBuffer& outCamera);
@@ -461,6 +480,8 @@ private:
 	bool m_HiZShaderMissing = false;
 	FoliageTrail m_FoliageTrail;
 	bool m_FoliageTrailShaderMissing = false;
+	WorldStamp m_WorldStamp;
+	bool m_WorldStampShaderMissing = false;
 	RenderPassID m_WeatherOcclusionPassID = INVALID_PASS_ID;
 	std::wstring m_WeatherOcclusionDepthName;
 	RHIPipeline* m_WeatherOcclusionPipeline = nullptr;
