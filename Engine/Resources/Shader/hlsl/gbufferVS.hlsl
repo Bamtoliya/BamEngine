@@ -64,6 +64,19 @@ VS_OUTPUT main(VS_INPUT input, uint instanceId : SV_InstanceID)
     output.DistanceFade = g_Instances[instanceId].PickingData.z;
     output.GrassRoot = BuildGrassCardRoot(cross(axisZ, axisX) * determinantSign, g_Instances[instanceId].PickingData.w);
     output.CardHeight = GrassHeight(input.Position.y, instance.CustomData, input.TexCoord.y);
-    output.GrassVariation = BuildGrassClumpVariation(world, instance.CustomData);
+    if (instance.PickingData.w == -4.0f)
+    {
+        // 임포스터 빌보드: 원본 인스턴스의 수평 회전(Yaw) 및 미러 부호를 전달해 3D 나무와 각도를 동기화한다.
+        const float2 instX = float2(instance.WorldMatrix[0][0], instance.WorldMatrix[2][0]);
+        const float2 instZ = float2(instance.WorldMatrix[0][2], instance.WorldMatrix[2][2]);
+        const float instXLenSq = dot(instX, instX);
+        const float2 lx = instXLenSq > 1e-6f ? (instX * rsqrt(instXLenSq)) : float2(1.0f, 0.0f);
+        const float detSign = (instX.x * instZ.y - instX.y * instZ.x) >= 0.0f ? 1.0f : -1.0f;
+        output.GrassVariation = float3(lx.x, lx.y, detSign);
+    }
+    else
+    {
+        output.GrassVariation = BuildGrassClumpVariation(world, instance.CustomData);
+    }
     return output;
 }

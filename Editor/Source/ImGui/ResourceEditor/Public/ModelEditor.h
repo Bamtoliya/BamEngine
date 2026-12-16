@@ -97,6 +97,27 @@ private:
 	std::chrono::steady_clock::time_point m_AsyncStartTime{};
 	std::chrono::steady_clock::time_point m_AsyncLoadStart{};
 	double m_AsyncLoadDurationMs = 0.0;
+
+	// Phase 4-B: 8x8 반구 8면체 임포스터 베이커 상태 머신 (64프레임 비차단 캡처)
+	struct ImpostorBakeState
+	{
+		static constexpr uint32 GridSize = 8u;
+		static constexpr uint32 CellSize = 256u;
+		static constexpr uint32 AtlasSize = GridSize * CellSize;
+		bool Active = false;
+		uint32 CellIndex = 0u; // 0: 첫 방향 세팅, 1..64: 직전 프레임 리드백 + 다음 방향 세팅
+		bool SavedGridVisible = true;
+		Engine::vec3 FocusCenter{ 0.0f };
+		Engine::f32 Distance = 5.0f;
+		std::filesystem::path OutputDir;
+		std::string ModelStem;
+		std::vector<uint8> AlbedoAtlas;
+		std::vector<uint8> NormalAtlas;
+	};
+	ImpostorBakeState m_ImpostorBake;
+	void StartImpostorBake();
+	void StepImpostorBake();
+	void FinalizeImpostorBake();
 };
 
 END

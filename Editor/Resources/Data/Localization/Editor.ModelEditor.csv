@@ -22,6 +22,10 @@ ModelEditor,NoSkeleton,None (Static Mesh),없음 (스태틱 메시)
 ModelEditor,Placement,Scene Placement,씬 배치
 ModelEditor,SkeletonInfo,Skeleton,스켈레톤
 ModelEditor,ToggleGrid,Toggle Grid (G),그리드 표시 전환 (G)
+ModelEditor,BakeImpostor,Bake Octahedral Impostor (8x8),8면체 임포스터 굽기 (8x8)
+ModelEditor,ImpostorBakeProgress,Baking Impostor ({}/64)...,임포스터 굽는 중 ({}/64)...
+ModelEditor,ImpostorBakeDone,Saved octahedral impostor: {},8면체 임포스터를 저장했습니다: {}
+ModelEditor,ImpostorBakeFailed,Failed to bake octahedral impostor.,8면체 임포스터 굽기에 실패했습니다.
 ModelEditor,ClipName,Clip Name,클립 이름
 ModelEditor,Duration,Duration,재생 시간
 ModelEditor,EmbeddedClips,Embedded Clips,내장 클립 목록

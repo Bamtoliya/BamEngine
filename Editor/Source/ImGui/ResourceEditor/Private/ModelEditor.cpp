@@ -26,7 +26,17 @@
 #include "StaticMeshRendererComponent.h"
 #include "SkinnedMeshRendererComponent.h"
 #include "LODGroupComponent.h" 
+#include "PlatformPath.h"
+#include "RenderTarget.h"
+#include "RenderTargetManager.h"
+#include "Renderer.h"
+#include "RHI.h"
+#include "RHITexture.h"
+#include <stb_image_write.h>
+#include <algorithm>
 #include <chrono>
+#include <cmath>
+#include <fstream>
 
 ModelEditor::ModelEditor()
 {
@@ -66,6 +76,9 @@ void ModelEditor::Update(f32 dt)
 {
 	if (!m_Open)
 		return;
+
+	if (m_ImpostorBake.Active)
+		StepImpostorBake();
 
 	m_PreviewWidget.BeginFrame(dt);
 	m_PreviewWidget.Submit(dt);
@@ -246,6 +259,16 @@ void ModelEditor::DrawCustomToolbar()
 		if (ImGui::MenuItem((ICON_FA_BORDER_ALL " " + LOCAL_LABEL("ModelEditor.ToggleGrid")).c_str(), sm.GetShortcutHint("Viewport.ToggleGrid"), m_PreviewWidget.IsGridVisible()))
 		{
 			m_PreviewWidget.ToggleGrid();
+		}
+
+		ImGui::Separator();
+		const bool canBakeImpostor = m_PreviewEntity != nullptr && m_ModelHandle.IsValid() && !m_ImpostorBake.Active;
+		const std::string bakeLabel = m_ImpostorBake.Active
+			? LOCAL_FMT("ModelEditor.ImpostorBakeProgress", m_ImpostorBake.CellIndex)
+			: LOCAL("ModelEditor.BakeImpostor");
+		if (ImGui::MenuItem((ICON_FA_IMAGE " " + bakeLabel).c_str(), nullptr, false, canBakeImpostor))
+		{
+			StartImpostorBake();
 		}
 
 		ImGui::EndMenu();
@@ -1245,5 +1268,433 @@ void ModelEditor::SelectAnimation(int index, bool autoPlay)
 		{
 			animator->isPlaying = true;
 		}
+	}
+}
+
+namespace
+{
+	Engine::vec3 DecodeHemiOctahedron(uint32 cx, uint32 cy, uint32 gridSize)
+	{
+		const float u = (gridSize > 1u ? static_cast<float>(cx) / static_cast<float>(gridSize - 1u) : 0.5f) * 2.0f - 1.0f;
+		const float v = (gridSize > 1u ? static_cast<float>(cy) / static_cast<float>(gridSize - 1u) : 0.5f) * 2.0f - 1.0f;
+		const float x = 0.5f * (u + v);
+		const float z = 0.5f * (u - v);
+		const float y = (std::max)(0.0f, 1.0f - std::abs(x) - std::abs(z));
+		const Engine::vec3 dir(x, y, z);
+		const float len = glm::length(dir);
+		return len > 1e-5f ? (dir / len) : Engine::vec3(0.0f, 1.0f, 0.0f);
+	}
+
+	float HalfBitsToFloat(uint16 bits)
+	{
+		const uint32 sign = (static_cast<uint32>(bits & 0x8000u)) << 16u;
+		const uint32 exp = (bits & 0x7C00u) >> 10u;
+		const uint32 mant = bits & 0x03FFu;
+		uint32 out = 0u;
+		if (exp == 0u)
+		{
+			if (mant != 0u)
+			{
+				uint32 m = mant;
+				int e = -14;
+				while ((m & 0x0400u) == 0u) { m <<= 1u; --e; }
+				m &= 0x03FFu;
+				out = sign | (static_cast<uint32>(e + 127) << 23u) | (m << 13u);
+			}
+			else out = sign;
+		}
+		else if (exp == 31u)
+			out = sign | 0x7F800000u | (mant << 13u);
+		else
+			out = sign | ((exp + 112u) << 23u) | (mant << 13u);
+		float value = 0.0f;
+		std::memcpy(&value, &out, sizeof(float));
+		return value;
+	}
+
+	bool ReadTextureToFloatRGBA(Engine::RHI* rhi, Engine::RHITexture* texture, std::vector<float>& outRgba, uint32& outW, uint32& outH)
+	{
+		if (!rhi || !texture) return false;
+		outW = texture->GetWidth();
+		outH = texture->GetHeight();
+		const std::size_t pixelCount = static_cast<std::size_t>(outW) * outH;
+		if (pixelCount == 0u) return false;
+		outRgba.resize(pixelCount * 4u);
+
+		const auto fmt = texture->GetFormat();
+		if (fmt == Engine::ETextureFormat::R8G8B8A8_UNORM || fmt == Engine::ETextureFormat::R8G8B8A8_UNORM_SRGB ||
+			fmt == Engine::ETextureFormat::B8G8R8A8_UNORM || fmt == Engine::ETextureFormat::B8G8R8A8_UNORM_SRGB)
+		{
+			std::vector<uint8> raw(pixelCount * 4u);
+			if (rhi->ReadTexturePixels(texture, raw.data(), static_cast<uint32>(raw.size())) != Engine::EResult::Success)
+				return false;
+			const bool bgra = (fmt == Engine::ETextureFormat::B8G8R8A8_UNORM || fmt == Engine::ETextureFormat::B8G8R8A8_UNORM_SRGB);
+			for (std::size_t i = 0; i < pixelCount; ++i)
+			{
+				const std::size_t idx = i * 4u;
+				outRgba[idx + 0] = static_cast<float>(raw[idx + (bgra ? 2 : 0)]) / 255.0f;
+				outRgba[idx + 1] = static_cast<float>(raw[idx + 1]) / 255.0f;
+				outRgba[idx + 2] = static_cast<float>(raw[idx + (bgra ? 0 : 2)]) / 255.0f;
+				outRgba[idx + 3] = static_cast<float>(raw[idx + 3]) / 255.0f;
+			}
+			return true;
+		}
+		if (fmt == Engine::ETextureFormat::R16G16B16A16_FLOAT)
+		{
+			std::vector<uint16> raw(pixelCount * 4u);
+			if (rhi->ReadTexturePixels(texture, raw.data(), static_cast<uint32>(raw.size() * sizeof(uint16))) != Engine::EResult::Success)
+				return false;
+			for (std::size_t i = 0; i < raw.size(); ++i)
+				outRgba[i] = HalfBitsToFloat(raw[i]);
+			return true;
+		}
+		if (fmt == Engine::ETextureFormat::R32G32B32A32_FLOAT)
+		{
+			return rhi->ReadTexturePixels(texture, outRgba.data(), static_cast<uint32>(outRgba.size() * sizeof(float))) == Engine::EResult::Success;
+		}
+		return false;
+	}
+
+	bool WriteRgbaPngFile(const std::filesystem::path& path, const std::vector<uint8>& pixels, uint32 width, uint32 height)
+	{
+		std::ofstream out(path, std::ios::binary | std::ios::trunc);
+		if (!out) return false;
+		const auto writeFn = [](void* ctx, void* data, int size)
+		{
+			auto* stream = static_cast<std::ofstream*>(ctx);
+			if (stream && data && size > 0)
+				stream->write(static_cast<const char*>(data), size);
+		};
+		return stbi_write_png_to_func(writeFn, &out, static_cast<int>(width), static_cast<int>(height), 4,
+			pixels.data(), static_cast<int>(width * 4u)) != 0 && out.good();
+	}
+}
+
+void ModelEditor::StartImpostorBake()
+{
+	if (!m_PreviewEntity || !m_ModelHandle.IsValid() || m_TargetResourcePath.empty())
+		return;
+
+	m_ImpostorBake = {};
+	m_ImpostorBake.Active = true;
+	m_ImpostorBake.CellIndex = 0u;
+	m_ImpostorBake.SavedGridVisible = m_PreviewWidget.IsGridVisible();
+	m_ImpostorBake.FocusCenter = m_PreviewWidget.GetFocusPosition();
+	m_ImpostorBake.Distance = (std::max)(m_PreviewWidget.GetFocusDistance(), 1.0f);
+	Engine::BoundingBox modelBounds;
+	if (m_PreviewWidget.TryGetFocusedModelBounds(modelBounds))
+	{
+		m_ImpostorBake.FocusCenter = (modelBounds.min + modelBounds.max) * 0.5f;
+		const Engine::vec3 size = modelBounds.max - modelBounds.min;
+		const float maxExtent = (std::max)({ size.x, size.y, size.z });
+		// FOV 60° (tan 30° = 0.57735)에서 모델 전체가 셀의 ~82.5%에 들어와 사방 안전 여백이 확보되도록 거리를 설정한다(빌보드 halfExtent 1.21배와 1:1 크기 일치).
+		m_ImpostorBake.Distance = (std::max)(maxExtent * 1.05f, 1.0f);
+	}
+	m_ImpostorBake.OutputDir = m_TargetResourcePath.parent_path();
+	m_ImpostorBake.ModelStem = Engine::Unicode::WideToUtf8(m_TargetResourcePath.stem().wstring());
+	const std::size_t atlasBytes = static_cast<std::size_t>(ImpostorBakeState::AtlasSize) * ImpostorBakeState::AtlasSize * 4u;
+	m_ImpostorBake.AlbedoAtlas.assign(atlasBytes, 0u);
+	m_ImpostorBake.NormalAtlas.assign(atlasBytes, 0u);
+
+	m_PreviewWidget.SetGridVisible(false);
+	// 모델 에디터 창 크기·종횡비·사용자 FOV와 무관하게 항상 512x512 정사각형·FOV 60°로 고정 캡처한다(2x2 SSAA -> 256x256 셀).
+	m_PreviewWidget.SetBakeViewportOverride(ImpostorBakeState::CellSize * 2u, ImpostorBakeState::CellSize * 2u, 60.0f);
+}
+
+void ModelEditor::StepImpostorBake()
+{
+	constexpr uint32 grid = ImpostorBakeState::GridSize;
+	constexpr uint32 totalCells = grid * grid;
+	constexpr uint32 cellSize = ImpostorBakeState::CellSize;
+	constexpr uint32 atlasSize = ImpostorBakeState::AtlasSize;
+
+	// 직전 프레임에 렌더된 셀(CellIndex - 1)을 GBuffer에서 리드백해 아틀라스에 복사
+	if (m_ImpostorBake.CellIndex > 0u)
+	{
+		const uint32 prevCell = m_ImpostorBake.CellIndex - 1u;
+		const uint32 cx = prevCell % grid;
+		const uint32 cy = prevCell / grid;
+
+		auto* rhi = Engine::Renderer::Get().GetRHI();
+		auto& rtm = Engine::RenderTargetManager::Get();
+		auto* diffRT = rtm.GetRenderTarget(m_PreviewWidget.GetGBufferDiffuseRTName());
+		auto* normRT = rtm.GetRenderTarget(m_PreviewWidget.GetGBufferNormalRTName());
+
+		std::vector<float> diffPx, normPx;
+		uint32 w = 0u, h = 0u, nw = 0u, nh = 0u;
+		if (!diffRT || !normRT ||
+			!ReadTextureToFloatRGBA(rhi, diffRT->GetTexture(), diffPx, w, h) ||
+			!ReadTextureToFloatRGBA(rhi, normRT->GetTexture(), normPx, nw, nh) ||
+			w != nw || h != nh)
+		{
+			m_ImpostorBake.Active = false;
+			m_PreviewWidget.ClearBakeViewportOverride();
+			m_PreviewWidget.SetGridVisible(m_ImpostorBake.SavedGridVisible);
+			m_PreviewWidget.RefocusTarget();
+			NotificationManager::Get().AddNotification(LOCAL("ResourceEditor.ModelTitle"),
+				LOCAL("ModelEditor.ImpostorBakeFailed"), ELogLevel::Warn);
+			return;
+		}
+
+		// 프리뷰 뷰포트가 가로/세로 직사각형이어도 종횡비가 찌그러지지 않도록 중앙 정사각형 영역만 크롭한다.
+		const uint32 square = (std::min)(w, h);
+		const uint32 xOff = (w - square) / 2u;
+		const uint32 yOff = (h - square) / 2u;
+		const auto linearToSrgbByte = [](float c) -> uint8
+		{
+			const float clamped = (std::clamp)(c, 0.0f, 1.0f);
+			const float srgb = (clamped <= 0.0031308f) ? (clamped * 12.92f) : (1.055f * std::pow(clamped, 1.0f / 2.4f) - 0.055f);
+			return static_cast<uint8>((std::clamp)(srgb * 255.0f + 0.5f, 0.0f, 255.0f));
+		};
+
+		for (uint32 ty = 0u; ty < cellSize; ++ty)
+		{
+			const uint32 sy0 = yOff + (ty * square) / cellSize;
+			const uint32 sy1 = yOff + (std::max)((ty * square) / cellSize + 1u, ((ty + 1u) * square) / cellSize);
+			for (uint32 tx = 0u; tx < cellSize; ++tx)
+			{
+				const uint32 sx0 = xOff + (tx * square) / cellSize;
+				const uint32 sx1 = xOff + (std::max)((tx * square) / cellSize + 1u, ((tx + 1u) * square) / cellSize);
+
+				float rSum = 0.0f, gSum = 0.0f, bSum = 0.0f;
+				float nxSum = 0.0f, nySum = 0.0f, nzSum = 0.0f;
+				uint32 hitCount = 0u, totalCount = 0u;
+				for (uint32 sy = sy0; sy < sy1 && sy < h; ++sy)
+				{
+					for (uint32 sx = sx0; sx < sx1 && sx < w; ++sx)
+					{
+						const std::size_t idx = (static_cast<std::size_t>(sy) * w + sx) * 4u;
+						++totalCount;
+						// 프리뷰 뷰포트는 PickingId=0이므로 Position.w 대신 GBuffer Normal(배경 0, 모델 worldNormal*0.5+0.5)로 실루엣을 판정한다.
+						const float nMagSq = normPx[idx + 0] * normPx[idx + 0] + normPx[idx + 1] * normPx[idx + 1] + normPx[idx + 2] * normPx[idx + 2];
+						if (nMagSq > 0.01f)
+						{
+							rSum += diffPx[idx + 0];
+							gSum += diffPx[idx + 1];
+							bSum += diffPx[idx + 2];
+							nxSum += normPx[idx + 0];
+							nySum += normPx[idx + 1];
+							nzSum += normPx[idx + 2];
+							++hitCount;
+						}
+					}
+				}
+
+				const std::size_t dstIdx = (static_cast<std::size_t>(cy * cellSize + ty) * atlasSize + (cx * cellSize + tx)) * 4u;
+				const float alpha = totalCount > 0u ? static_cast<float>(hitCount) / static_cast<float>(totalCount) : 0.0f;
+				const auto toByte = [](float v) -> uint8 { return static_cast<uint8>((std::clamp)(v * 255.0f + 0.5f, 0.0f, 255.0f)); };
+				if (hitCount > 0u)
+				{
+					const float invHit = 1.0f / static_cast<float>(hitCount);
+					// 원본 PNG는 R8G8B8A8_UNORM(선형)으로 로드되므로 GBuffer 선형 Diffuse를 그대로 저장한다.
+					m_ImpostorBake.AlbedoAtlas[dstIdx + 0] = toByte(rSum * invHit);
+					m_ImpostorBake.AlbedoAtlas[dstIdx + 1] = toByte(gSum * invHit);
+					m_ImpostorBake.AlbedoAtlas[dstIdx + 2] = toByte(bSum * invHit);
+					m_ImpostorBake.AlbedoAtlas[dstIdx + 3] = toByte(alpha);
+
+					m_ImpostorBake.NormalAtlas[dstIdx + 0] = toByte(nxSum * invHit);
+					m_ImpostorBake.NormalAtlas[dstIdx + 1] = toByte(nySum * invHit);
+					m_ImpostorBake.NormalAtlas[dstIdx + 2] = toByte(nzSum * invHit);
+					m_ImpostorBake.NormalAtlas[dstIdx + 3] = 255u;
+				}
+				else
+				{
+					m_ImpostorBake.AlbedoAtlas[dstIdx + 3] = 0u;
+					m_ImpostorBake.NormalAtlas[dstIdx + 0] = 128u;
+					m_ImpostorBake.NormalAtlas[dstIdx + 1] = 255u;
+					m_ImpostorBake.NormalAtlas[dstIdx + 2] = 128u;
+					m_ImpostorBake.NormalAtlas[dstIdx + 3] = 0u;
+				}
+			}
+		}
+	}
+
+	if (m_ImpostorBake.CellIndex >= totalCells)
+	{
+		FinalizeImpostorBake();
+		return;
+	}
+
+	const uint32 nextCx = m_ImpostorBake.CellIndex % grid;
+	const uint32 nextCy = m_ImpostorBake.CellIndex / grid;
+	const Engine::vec3 dir = DecodeHemiOctahedron(nextCx, nextCy, grid);
+	m_PreviewWidget.SetCameraFromDirection(m_ImpostorBake.FocusCenter, dir, m_ImpostorBake.Distance);
+	++m_ImpostorBake.CellIndex;
+}
+
+void ModelEditor::FinalizeImpostorBake()
+{
+	m_ImpostorBake.Active = false;
+	m_PreviewWidget.ClearBakeViewportOverride();
+	m_PreviewWidget.SetGridVisible(m_ImpostorBake.SavedGridVisible);
+	m_PreviewWidget.RefocusTarget();
+
+	const std::filesystem::path albedoPath = m_ImpostorBake.OutputDir / Engine::Utf8ToPath(m_ImpostorBake.ModelStem + "_Impostor_Albedo.png");
+	const std::filesystem::path normalPath = m_ImpostorBake.OutputDir / Engine::Utf8ToPath(m_ImpostorBake.ModelStem + "_Impostor_Normal.png");
+	const std::filesystem::path matPath = m_ImpostorBake.OutputDir / Engine::Utf8ToPath(m_ImpostorBake.ModelStem + "_Impostor.bammat.json");
+
+	// 셀 경계를 넘지 않고 각 셀 내부에서 불투명 픽셀의 RGB·Normal을 투명 영역으로 확장(Alpha Dilation)해 검은 테두리 블리딩을 방지한다.
+	{
+		constexpr uint32 grid = ImpostorBakeState::GridSize;
+		constexpr uint32 cellSize = ImpostorBakeState::CellSize;
+		constexpr uint32 atlasSize = ImpostorBakeState::AtlasSize;
+		constexpr uint32 dilationPasses = 8u;
+		std::vector<uint8> mask(static_cast<std::size_t>(cellSize) * cellSize, 0u);
+		std::vector<uint8> nextMask(static_cast<std::size_t>(cellSize) * cellSize, 0u);
+		std::vector<uint8> nextAlbedo(static_cast<std::size_t>(cellSize) * cellSize * 3u, 0u);
+		std::vector<uint8> nextNormal(static_cast<std::size_t>(cellSize) * cellSize * 3u, 0u);
+
+		for (uint32 cy = 0u; cy < grid; ++cy)
+		{
+			for (uint32 cx = 0u; cx < grid; ++cx)
+			{
+				const uint32 baseX = cx * cellSize;
+				const uint32 baseY = cy * cellSize;
+				for (uint32 y = 0u; y < cellSize; ++y)
+				{
+					for (uint32 x = 0u; x < cellSize; ++x)
+					{
+						const std::size_t aIdx = (static_cast<std::size_t>(baseY + y) * atlasSize + (baseX + x)) * 4u;
+						mask[static_cast<std::size_t>(y) * cellSize + x] = (m_ImpostorBake.AlbedoAtlas[aIdx + 3] > 0u) ? 1u : 0u;
+					}
+				}
+
+				for (uint32 pass = 0u; pass < dilationPasses; ++pass)
+				{
+					nextMask = mask;
+					bool changed = false;
+					for (uint32 y = 0u; y < cellSize; ++y)
+					{
+						for (uint32 x = 0u; x < cellSize; ++x)
+						{
+							const std::size_t localIdx = static_cast<std::size_t>(y) * cellSize + x;
+							if (mask[localIdx] != 0u)
+								continue;
+
+							uint32 rSum = 0u, gSum = 0u, bSum = 0u;
+							uint32 nxSum = 0u, nySum = 0u, nzSum = 0u;
+							uint32 count = 0u;
+							for (int dy = -1; dy <= 1; ++dy)
+							{
+								const int ny = static_cast<int>(y) + dy;
+								if (ny < 0 || ny >= static_cast<int>(cellSize)) continue;
+								for (int dx = -1; dx <= 1; ++dx)
+								{
+									if (dx == 0 && dy == 0) continue;
+									const int nx = static_cast<int>(x) + dx;
+									if (nx < 0 || nx >= static_cast<int>(cellSize)) continue;
+									if (mask[static_cast<std::size_t>(ny) * cellSize + static_cast<uint32>(nx)] == 0u) continue;
+
+									const std::size_t nIdx = (static_cast<std::size_t>(baseY + static_cast<uint32>(ny)) * atlasSize + (baseX + static_cast<uint32>(nx))) * 4u;
+									rSum += m_ImpostorBake.AlbedoAtlas[nIdx + 0];
+									gSum += m_ImpostorBake.AlbedoAtlas[nIdx + 1];
+									bSum += m_ImpostorBake.AlbedoAtlas[nIdx + 2];
+									nxSum += m_ImpostorBake.NormalAtlas[nIdx + 0];
+									nySum += m_ImpostorBake.NormalAtlas[nIdx + 1];
+									nzSum += m_ImpostorBake.NormalAtlas[nIdx + 2];
+									++count;
+								}
+							}
+
+							if (count > 0u)
+							{
+								nextMask[localIdx] = 1u;
+								nextAlbedo[localIdx * 3u + 0] = static_cast<uint8>(rSum / count);
+								nextAlbedo[localIdx * 3u + 1] = static_cast<uint8>(gSum / count);
+								nextAlbedo[localIdx * 3u + 2] = static_cast<uint8>(bSum / count);
+								nextNormal[localIdx * 3u + 0] = static_cast<uint8>(nxSum / count);
+								nextNormal[localIdx * 3u + 1] = static_cast<uint8>(nySum / count);
+								nextNormal[localIdx * 3u + 2] = static_cast<uint8>(nzSum / count);
+								changed = true;
+							}
+						}
+					}
+
+					if (!changed)
+						break;
+
+					for (uint32 y = 0u; y < cellSize; ++y)
+					{
+						for (uint32 x = 0u; x < cellSize; ++x)
+						{
+							const std::size_t localIdx = static_cast<std::size_t>(y) * cellSize + x;
+							if (mask[localIdx] == 0u && nextMask[localIdx] != 0u)
+							{
+								const std::size_t aIdx = (static_cast<std::size_t>(baseY + y) * atlasSize + (baseX + x)) * 4u;
+								m_ImpostorBake.AlbedoAtlas[aIdx + 0] = nextAlbedo[localIdx * 3u + 0];
+								m_ImpostorBake.AlbedoAtlas[aIdx + 1] = nextAlbedo[localIdx * 3u + 1];
+								m_ImpostorBake.AlbedoAtlas[aIdx + 2] = nextAlbedo[localIdx * 3u + 2];
+								m_ImpostorBake.NormalAtlas[aIdx + 0] = nextNormal[localIdx * 3u + 0];
+								m_ImpostorBake.NormalAtlas[aIdx + 1] = nextNormal[localIdx * 3u + 1];
+								m_ImpostorBake.NormalAtlas[aIdx + 2] = nextNormal[localIdx * 3u + 2];
+							}
+						}
+					}
+					mask.swap(nextMask);
+				}
+			}
+		}
+	}
+
+	const bool pngOk = WriteRgbaPngFile(albedoPath, m_ImpostorBake.AlbedoAtlas, ImpostorBakeState::AtlasSize, ImpostorBakeState::AtlasSize) &&
+		WriteRgbaPngFile(normalPath, m_ImpostorBake.NormalAtlas, ImpostorBakeState::AtlasSize, ImpostorBakeState::AtlasSize);
+
+	const std::string albedoUri = Engine::Unicode::WideToUtf8(Engine::PlatformPath::ToVirtualUri(albedoPath));
+	const std::string normalUri = Engine::Unicode::WideToUtf8(Engine::PlatformPath::ToVirtualUri(normalPath));
+	const std::string matUri = Engine::Unicode::WideToUtf8(Engine::PlatformPath::ToVirtualUri(matPath));
+
+	bool matOk = false;
+	if (pngOk)
+	{
+		std::ofstream matOut(matPath, std::ios::binary | std::ios::trunc);
+		if (matOut)
+		{
+			matOut << "{\n"
+				"    \"AssetHeader\": { \"MagicNumber\": 6072351289621954882, \"ResourceType\": 3, \"Version\": 0 },\n"
+				"    \"m_BlendMode\": 16,\n"
+				"    \"m_BufferLayout\": { \"Entries\": [], \"TotalBufferSize\": 64 },\n"
+				"    \"m_CullMode\": 0,\n"
+				"    \"m_DepthCompareOp\": 1,\n"
+				"    \"m_DepthMode\": 2,\n"
+				"    \"m_Domain\": 0,\n"
+				"    \"m_FillMode\": 1,\n"
+				"    \"m_FrontFace\": 1,\n"
+				"    \"m_Key\": \"" << matUri << "\",\n"
+				"    \"m_Parameters\": [\n"
+				"        { \"Key\": \"BaseColor\", \"Value\": { \"data\": [0,0,128,63,0,0,128,63,0,0,128,63,0,0,128,63], \"defaultValue\": [0,0,128,63,0,0,128,63,0,0,128,63,0,0,128,63], \"displayNameKey\": \"\", \"isColor\": true, \"maxValue\": 1, \"minValue\": 0, \"offset\": 0, \"type\": 3 } },\n"
+				"        { \"Key\": \"Roughness\", \"Value\": { \"data\": [51,51,51,63], \"defaultValue\": [51,51,51,63], \"displayNameKey\": \"\", \"isColor\": false, \"maxValue\": 1, \"minValue\": 0, \"offset\": 16, \"type\": 0 } },\n"
+				"        { \"Key\": \"Metallic\", \"Value\": { \"data\": [0,0,0,0], \"defaultValue\": [0,0,0,0], \"displayNameKey\": \"\", \"isColor\": false, \"maxValue\": 1, \"minValue\": 0, \"offset\": 20, \"type\": 0 } }\n"
+				"    ],\n"
+				"    \"m_PassShaders\": [],\n"
+				"    \"m_PixelShaderHandle\": { \"AssetKey\": \"Resources/Shader/ImpostorOctahedralPS\", \"AssetPath\": \"Engine://Shader/bin/dxil/impostorOctahedralPS.cso\", \"Null\": false },\n"
+				"    \"m_PrimaryPassType\": 1,\n"
+				"    \"m_ResourceType\": 3,\n"
+				"    \"m_SamplerDescriptors\": [],\n"
+				"    \"m_ShaderGraphPath\": \"\",\n"
+				"    \"m_ShadingModel\": 0,\n"
+				"    \"m_TextureBindings\": [\n"
+				"        { \"hasCustomSampler\": true, \"name\": \"Diffuse\", \"samplerDesc\": { \"AddressU\": 2, \"AddressV\": 2, \"AddressW\": 2, \"BorderColor\": [0,0,0,0], \"MagFilter\": 1, \"MaxAnisotropy\": 1, \"MinFilter\": 1, \"MipFilter\": 1 }, \"slot\": 0, \"texture\": { \"AssetKey\": \"" << albedoUri << "\", \"AssetPath\": \"" << albedoUri << "\", \"Null\": false } },\n"
+				"        { \"hasCustomSampler\": true, \"name\": \"Normal\", \"samplerDesc\": { \"AddressU\": 2, \"AddressV\": 2, \"AddressW\": 2, \"BorderColor\": [0,0,0,0], \"MagFilter\": 1, \"MaxAnisotropy\": 1, \"MinFilter\": 1, \"MipFilter\": 1 }, \"slot\": 1, \"texture\": { \"AssetKey\": \"" << normalUri << "\", \"AssetPath\": \"" << normalUri << "\", \"Null\": false } }\n"
+				"    ],\n"
+				"    \"m_TextureDescriptors\": [],\n"
+				"    \"m_VertexShaderHandle\": { \"AssetKey\": \"Resources/Shader/GBufferVS\", \"AssetPath\": \"Engine://Shader/bin/dxil/gbufferVS.cso\", \"Null\": false }\n"
+				"}\n";
+			matOk = matOut.good();
+		}
+	}
+
+	m_ImpostorBake.AlbedoAtlas.clear();
+	m_ImpostorBake.NormalAtlas.clear();
+
+	if (pngOk && matOk)
+	{
+		Detail::InvalidatePickerAssetCatalog();
+		NotificationManager::Get().AddNotification(LOCAL("ResourceEditor.ModelTitle"),
+			LOCAL_FMT("ModelEditor.ImpostorBakeDone", Engine::Unicode::WideToUtf8(matPath.filename().wstring())), ELogLevel::Info);
+	}
+	else
+	{
+		NotificationManager::Get().AddNotification(LOCAL("ResourceEditor.ModelTitle"),
+			LOCAL("ModelEditor.ImpostorBakeFailed"), ELogLevel::Warn);
 	}
 }

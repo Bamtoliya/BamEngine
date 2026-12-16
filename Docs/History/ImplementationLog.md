@@ -2,6 +2,13 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-16] 식생 고도화 Phase 4-B: 8×8 반구 8면체 임포스터(Octahedral Impostor) 베이커·셰이더
+
+- **구현**:
+  - **에디터 베이커 (`ModelEditor.h/.cpp`, `PreviewViewportWidget.h/.cpp`, `Editor.ModelEditor.csv`)**: 모델 에디터에 64프레임 비차단 8×8 반구 8면체 베이커를 추가했다. `SetBakeViewportOverride(512, 512, 60°)`로 창 크기·비율·사용자 FOV와 무관하게 고정 정사각형 캡처(2×2 SSAA → 256×256/셀, 2048×2048 아틀라스)를 수행하고, 셀 경계 내 8패스 Alpha Dilation(Edge Padding)으로 검은 테두리 블리딩을 제거한 뒤 `_Impostor_Albedo.png`, `_Impostor_Normal.png`, `_Impostor.bammat.json`(`m_ShadingModel: 0`)을 출력한다.
+  - **임포스터 렌더링 (`impostorOctahedralPS.hlsl`, `DeferredProfileShaders.cpp`, `foliageTree.hlsli`, `gbufferVS.hlsl`)**: 구면 빌보드 기저로 상단 시점 찌그러짐을 방지하고, `GBufferVS`가 빌보드 인스턴스의 수평 회전(Yaw)과 미러 부호를 `GrassVariation`으로 전달해 3D 나무와 실루엣 각도를 동기화한다. `SampleGrad` 기울기 상한으로 아틀라스 인접 셀 밉 블리드(세로 실선)를 차단하고, 무게중심 가중치 샤프닝(`w^2.5`)·구형 수관 법선 65% 블렌딩(`+Y` 바이어스 0.20)·`FLAG_FOLIAGE_TRANSMISSION` 활성화·`FLAG_APPLY_SSAO` 제외로 3D 나무와 밝기·입체감을 맞췄다.
+- **검증**: 사용자 `x64-ninja-debug` `CompileShaders`/`Editor` 빌드 완료 및 `SampleTree` 2048×2048 베이크, `GrassHillForest` MCP `scene` 뷰포트 연속 캡처로 색감·밝기·아티팩트 해소·크기 개선 확인. 미확인: `GrassHillForest` 원경(`BillboardDistance >= 100m`) 전환 기준 프레임 프로파일 수치 비교. 미세 참고: 원근 베이킹 특성상 매우 가까운 전환 거리에서 살짝 커 보일 경우 `foliageTree.hlsli`의 `halfExtent` 계수를 `0.90~0.95`로 미세 조정 가능.
+
 ### [2026-12-16] MCP 확장 Phase F~H: 뷰포트 디버그·카메라·통계·물리 조회·PIE 입력/배속
 
 - **구현**:

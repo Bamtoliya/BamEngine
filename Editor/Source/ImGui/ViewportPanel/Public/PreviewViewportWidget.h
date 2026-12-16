@@ -63,6 +63,16 @@ public:
 
 	// ── 텍스처 조회 ──
 	[[nodiscard]] const std::wstring& GetDisplayRTName() const { return m_DisplayRTName; }
+	[[nodiscard]] const std::wstring& GetGBufferDiffuseRTName() const { return m_Pipeline.GetDiffuseRTName(); }
+	[[nodiscard]] const std::wstring& GetGBufferNormalRTName() const { return m_Pipeline.GetNormalRTName(); }
+	[[nodiscard]] const std::wstring& GetGBufferPositionRTName() const { return m_Pipeline.GetPositionRTName(); }
+	[[nodiscard]] const Engine::vec3& GetFocusPosition() const { return m_FocusPosition; }
+	[[nodiscard]] Engine::f32 GetFocusDistance() const { return m_FocusDistance; }
+	bool TryGetFocusedModelBounds(Engine::BoundingBox& outBounds) const;
+	void SetCameraFromDirection(const Engine::vec3& targetPos, const Engine::vec3& dirFromTarget, Engine::f32 distance);
+	// 임포스터 베이킹 등 UI 창 크기·비율·사용자 FOV와 무관하게 고정 해상도·FOV로 캡처해야 할 때 사용한다.
+	void SetBakeViewportOverride(uint32 width, uint32 height, Engine::f32 fovDegrees);
+	void ClearBakeViewportOverride();
 	[[nodiscard]] Engine::RHITexture* GetPreviewRHITexture() const;
 	[[nodiscard]] PostProcessChain& GetPostProcessChain() { return m_PostProcessChain; }
 	[[nodiscard]] const PostProcessChain& GetPostProcessChain() const { return m_PostProcessChain; }
@@ -120,6 +130,8 @@ private:
 	std::wstring m_Id;
 	uint32 m_Width = 512;
 	uint32 m_Height = 512;
+	bool m_BakeOverrideActive = false;
+	Engine::f32 m_SavedBakeFov = 60.0f;
 	ImVec2 m_ViewportScreenPos{ 0.0f, 0.0f };
 
 	// 렌더링 파이프라인 & 후처리

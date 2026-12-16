@@ -35,6 +35,7 @@ std::vector<Engine::DeferredProfileShader> Engine::GetDeferredProfileShaders(con
 		{ L"Resources/Shader/RaytracedShadowMaskRTCS", L"raytracedShadowMaskRTCS.cso", Stage::Compute, true },
 		{ L"Resources/Shader/GBufferVS", L"gbufferVS.cso", Stage::Vertex },
 		{ L"Resources/Shader/GBufferPS", L"gbufferPS.cso", Stage::Fragment },
+		{ L"Resources/Shader/ImpostorOctahedralPS", L"impostorOctahedralPS.cso", Stage::Fragment },
 		{ L"Resources/Shader/GBufferSkinningVS", L"gbufferSkinningVS.cso", Stage::Vertex },
 		{ L"Resources/Shader/ShadowDepthVS", L"shadowDepthVS.cso", Stage::Vertex },
 		{ L"Resources/Shader/ShadowDepthPS", L"shadowDepthPS.cso", Stage::Fragment },

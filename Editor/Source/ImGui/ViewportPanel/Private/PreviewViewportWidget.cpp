@@ -495,9 +495,64 @@ void PreviewViewportWidget::ApplyFocus(const Engine::vec3& targetPos, Engine::f3
 	m_CameraController->RefreshMatrices();
 }
 
+bool PreviewViewportWidget::TryGetFocusedModelBounds(Engine::BoundingBox& outBounds) const
+{
+	if (!m_PreviewScene || m_FocusModel == entt::null)
+		return false;
+	return TryGetModelBounds(m_FocusModel, outBounds) && outBounds.IsValid();
+}
+
+void PreviewViewportWidget::SetCameraFromDirection(const Engine::vec3& targetPos, const Engine::vec3& dirFromTarget, Engine::f32 distance)
+{
+	auto* transform = m_CameraController ? m_CameraController->GetTransformComponent() : nullptr;
+	if (!transform) return;
+
+	const Engine::f32 len = glm::length(dirFromTarget);
+	const Engine::vec3 dir = (len > 1e-5f) ? (dirFromTarget / len) : Engine::vec3(0.0f, 0.0f, 1.0f);
+	const Engine::vec3 cameraPos = targetPos + dir * distance;
+	const Engine::vec3 forward = -dir;
+	const Engine::f32 pitchDeg = glm::degrees(std::asin(std::clamp(-forward.y, -0.999f, 0.999f)));
+	const Engine::f32 yawDeg = glm::degrees(std::atan2(forward.x, forward.z));
+
+	(void)transform->SetLocalPosition(cameraPos);
+	m_CameraController->SetPivotPoint(targetPos);
+	m_CameraController->SetControlRotation(Engine::vec3(pitchDeg, yawDeg, 0.0f));
+	m_CameraController->RefreshMatrices();
+}
+
 void PreviewViewportWidget::SetCameraSpeed(Engine::f32 speed)
 {
 	if (m_CameraController) m_CameraController->SetCameraSpeed(speed);
+}
+
+void PreviewViewportWidget::SetBakeViewportOverride(uint32 width, uint32 height, Engine::f32 fovDegrees)
+{
+	if (m_CameraController)
+	{
+		if (auto* camera = m_CameraController->GetCameraComponent())
+		{
+			if (!m_BakeOverrideActive)
+				m_SavedBakeFov = camera->FOV;
+			camera->FOV = fovDegrees;
+		}
+	}
+	m_BakeOverrideActive = true;
+	CheckResize(width, height);
+	if (m_CameraController)
+		m_CameraController->RefreshMatrices();
+}
+
+void PreviewViewportWidget::ClearBakeViewportOverride()
+{
+	if (!m_BakeOverrideActive)
+		return;
+	m_BakeOverrideActive = false;
+	if (m_CameraController)
+	{
+		if (auto* camera = m_CameraController->GetCameraComponent())
+			camera->FOV = m_SavedBakeFov;
+		m_CameraController->RefreshMatrices();
+	}
 }
 
 void PreviewViewportWidget::CheckResize(uint32 targetWidth, uint32 targetHeight)
@@ -689,9 +744,12 @@ void PreviewViewportWidget::Submit(Engine::f32 dt)
 void PreviewViewportWidget::Draw(const ImVec2& size)
 {
 	const ImVec2 avail = (size.x > 0.0f && size.y > 0.0f) ? size : ImGui::GetContentRegionAvail();
-	const uint32 targetWidth = static_cast<uint32>(std::max(avail.x, 64.0f));
-	const uint32 targetHeight = static_cast<uint32>(std::max(avail.y, 64.0f));
-	CheckResize(targetWidth, targetHeight);
+	if (!m_BakeOverrideActive)
+	{
+		const uint32 targetWidth = static_cast<uint32>(std::max(avail.x, 64.0f));
+		const uint32 targetHeight = static_cast<uint32>(std::max(avail.y, 64.0f));
+		CheckResize(targetWidth, targetHeight);
+	}
 	if (m_ModelFocusPending)
 	{
 		m_ModelFocusPending = false;
