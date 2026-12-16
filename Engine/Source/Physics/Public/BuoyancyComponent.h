@@ -49,5 +49,8 @@ namespace Engine
         // 런타임 상태 (비직렬화): 잠긴 폰툰 비율(0~1) — 물에 들어왔는지 판단하는 데 쓴다.
         PROPERTY(READONLY, NOSERIALIZE, VISIBLE(false))
         f32 SubmergedRatio = 0.f;
+        // 런타임 상태 (비직렬화): 잠긴 폰툰이 본 수면 속도의 잠김 가중 평균(m/s). 항적 거품이 물에 대한 상대 속도로 세기를 정한다.
+        PROPERTY(READONLY, NOSERIALIZE, VISIBLE(false))
+        vec3 SurfaceVelocity = vec3(0.f);
     };
 }

@@ -27,6 +27,9 @@
 #include "SkyAtmosphereComponent.h"
 #include "Texture.h"
 #include "TimeManager.h"
+#include "BuoyancyComponent.h"
+#include "RigidBodyComponent.h"
+#include "WorldTransformComponent.h"
 #include <algorithm>
 #include <cmath>
 #include <optional>
@@ -35,6 +38,53 @@
 
 namespace Engine::DeferredSceneInputs
 {
+	uint32 CollectWaterWakeSources(const Engine::Scene* scene, const vec3& cameraPosition, std::array<vec4, WaterWakeSourceVectors * MaxWaterWakeSources>& out)
+	{
+		if (!scene)
+			return 0u;
+		struct Source { f32 Distance; vec4 Shape; vec4 Motion; vec4 Hull; };
+		std::vector<Source> sources;
+		const auto& registry = scene->GetRegistry();
+		for (auto [entity, buoyancy, body, transform] :
+			registry.view<const BuoyancyComponent, const RigidBodyComponent, const WorldTransformComponent>().each())
+		{
+			if (buoyancy.SubmergedRatio <= 0.0f || !Engine::IsComponentEnabled(registry, entity, buoyancy))
+				continue;
+			const vec3 position(transform.worldMatrix[3]);
+			const f32 scale = (std::max)(glm::length(vec3(transform.worldMatrix[0])), glm::length(vec3(transform.worldMatrix[2])));
+			// shortcut: 회전과 관계없이 폰툰 상자 XZ 대각선 절반을 반지름으로 본다, 길쭉한 배의 항적 폭이 어색하면 진행 방향 폭을 쓴다.
+			const f32 radius = (std::max)(glm::length(vec2(buoyancy.PontoonHalfExtents.x, buoyancy.PontoonHalfExtents.z)) * scale, 0.1f);
+			const f32 submerged = std::clamp(buoyancy.SubmergedRatio, 0.0f, 1.0f);
+			// 흘수 = 폰툰 높이 × 잠긴 비율. 거의 다 잠기면 수면을 누르지 않는 것으로 본다(물속 물체는 수면을 패지 않는다).
+			// shortcut: 완전히 잠긴 채 수면 가까이 움직이는 물체는 항적 높이장을 만들지 않는다, 잠수 물체 항적이 필요하면 깊이 감쇠 원천으로 바꾼다.
+			const f32 draft = 2.0f * buoyancy.PontoonHalfExtents.y * glm::length(vec3(transform.worldMatrix[1])) * submerged *
+				std::clamp((1.0f - submerged) * 5.0f, 0.0f, 1.0f);
+			// w = 물에 대한 수평 상대 속력. 파도에 실려 같이 출렁이는 물체는 거품을 만들지 않는다(xy 절대 속도는 높이장 원천 보간용).
+			const f32 relativeSpeed = glm::length(vec2(body.LinearVelocity.x - buoyancy.SurfaceVelocity.x, body.LinearVelocity.z - buoyancy.SurfaceVelocity.z));
+			// 선체 발자국(B1): 폰툰 상자를 수평면에 눕힌 타원. 로컬 X축의 수평 방향과 두 축 반길이(스케일 포함).
+			// shortcut: 기울기(롤·피치)를 무시하고 상자를 타원으로 본다, 배 모양 수선면이 필요하면 메시 단면을 쓴다.
+			const vec2 axisX(transform.worldMatrix[0].x, transform.worldMatrix[0].z);
+			const vec2 axisZ(transform.worldMatrix[2].x, transform.worldMatrix[2].z);
+			const f32 axisLength = glm::length(axisX);
+			const vec4 hull = axisLength > 1.0e-4f
+				? vec4(axisX / axisLength, (std::max)(buoyancy.PontoonHalfExtents.x * axisLength, 0.1f), (std::max)(buoyancy.PontoonHalfExtents.z * glm::length(axisZ), 0.1f))
+				: vec4(1.0f, 0.0f, radius, radius);
+			sources.push_back({ glm::distance(position, cameraPosition), vec4(position.x, position.z, radius, submerged),
+				vec4(body.LinearVelocity.x, body.LinearVelocity.z, draft, relativeSpeed), hull });
+		}
+		// 원천이 많으면 카메라에서 가까운 것만 쓴다.
+		const std::size_t count = (std::min)(sources.size(), static_cast<std::size_t>(MaxWaterWakeSources));
+		std::partial_sort(sources.begin(), sources.begin() + count, sources.end(),
+			[](const Source& a, const Source& b) { return a.Distance < b.Distance; });
+		for (std::size_t i = 0; i < count; ++i)
+		{
+			out[i * WaterWakeSourceVectors] = sources[i].Shape;
+			out[i * WaterWakeSourceVectors + 1] = sources[i].Motion;
+			out[i * WaterWakeSourceVectors + 2] = sources[i].Hull;
+		}
+		return static_cast<uint32>(count);
+	}
+
 	Engine::FogData BuildSceneFogData(const Engine::SceneEnvironment& environment)
 	{
 		Engine::FogData data{};
@@ -296,6 +346,26 @@ void Engine::DeferredSceneRenderer::SubmitLightingPass(const CameraBuffer& camer
 	if (cloudTrace && cloudTraceDivisor == 2 && environment.Clouds->EnableCloudSunCache && cloud.ExtinctionFactor > 0.0f)
 		cloudSunCache = GetRaytracingPipeline(L"Resources/Shader/CloudSunCacheCS", L"cloudSunCacheCS.cso", m_CloudSunCacheShaderMissing);
 
+	// 거품 지속성 버퍼(R5c-1): 파도 표나 항적 원천이 있고 물 패스가 켜졌을 때만 갱신한다.
+	// 항적(R5c-3)만 있어도 갱신한다(파도 없는 호수의 배).
+	std::array<vec4, WaterWakeSourceVectors * MaxWaterWakeSources> wakeSources{};
+	const uint32 wakeSourceCount = passes.AcceptSceneMeshes ? CollectWaterWakeSources(targetScene, sceneCamera.cameraPosition, wakeSources) : 0u;
+	RHIPipeline* waterFoamPipeline = nullptr;
+	if ((waterData.OceanWaveCount > 0u || wakeSourceCount > 0u) && passes.AcceptSceneMeshes)
+	{
+		const auto* waterPass = RenderPassManager::Get().GetRenderPassByID(passes.ForwardTransparent);
+		if (waterPass && waterPass->IsEnabled())
+			waterFoamPipeline = GetRaytracingPipeline(L"Resources/Shader/WaterFoamHistoryCS", L"waterFoamHistoryCS.cso", m_WaterFoamShaderMissing);
+	}
+	// 물체 항적 높이장(B1): 물 패스가 켜졌으면 준비만 하고, 돌릴지는 렌더 명령이 원천·남은 파로 정한다(UpdateWaterWake).
+	RHIPipeline* waterWakePipeline = nullptr;
+	if (passes.AcceptSceneMeshes)
+	{
+		const auto* waterPass = RenderPassManager::Get().GetRenderPassByID(passes.ForwardTransparent);
+		if (waterPass && waterPass->IsEnabled())
+			waterWakePipeline = GetRaytracingPipeline(L"Resources/Shader/WaterWakeCS", L"waterWakeCS.cso", m_WaterWakeShaderMissing);
+	}
+
 	RHIPipeline* aerialPipeline = nullptr;
 	// The LUT rays start at the camera position, as in the perspective projection.
 	if (sky && sky->EnableAerialPerspective && transmittanceLut && passes.AcceptSceneMeshes && sceneCamera.projMatrix[3][3] == 0.0f)
@@ -321,7 +391,7 @@ void Engine::DeferredSceneRenderer::SubmitLightingPass(const CameraBuffer& camer
 	Engine::Renderer::Get().SubmitCustomCommand(
 		[this, cameraBuffer, sceneCamera, targetScene, skyData, fogData, irradiance, prefiltered, brdfLut, defaultLut, getCube,
 			cloudShape, cloudWeather, transmittanceLut, multipleScatteringLut, waterData, waterPassID = passes.ForwardTransparent, waterOitPassID = m_OitAccumPassID,
-			iblIntensity, shadowAmbientFloor, skyIblThreshold, skyCapture, skyFilter, skyView, aerialPipeline, cloudShadow, atmosphereSun,
+			iblIntensity, shadowAmbientFloor, skyIblThreshold, skyCapture, skyFilter, skyView, aerialPipeline, waterFoamPipeline, waterWakePipeline, wakeSources, wakeSourceCount, cloudShadow, atmosphereSun,
 			forwardOpaque = passes.ForwardOpaque, cloudTrace, cloudTraceDivisor, cloudTemporal, cloudSunCache, inputs = passes.LightingInputs,
 			pointDepth = passes.PointShadowInput, acceptSceneMeshes = passes.AcceptSceneMeshes, viewID = passes.Geometry, useRaytracedShadow, useRaytracedReflection,
 			raytracedOverrides = m_RaytracedShadowOverrides, ambientOcclusion, previousJitterNDC, useProbeGI,
@@ -385,6 +455,20 @@ void Engine::DeferredSceneRenderer::SubmitLightingPass(const CameraBuffer& camer
 					skyPass->SetPassSampledTexture(SkyViewSlot, lut);
 				}
 			}
+			// 거품 지속성 버퍼(R5c-1). 조명 그래픽스 상태를 묶기 전에 Compute로 갱신한다.
+			vec4 foamHistoryParams{ 0.0f };
+			RHITexture* foamHistory = waterFoamPipeline
+				? UpdateWaterFoamHistory(*rhi, *waterFoamPipeline, &waterData, sizeof(waterData), vec2(waterData.OceanRipple),
+					sceneCamera.cameraPosition, frameTime, wakeSources.data(), wakeSourceCount, foamHistoryParams)
+				: nullptr;
+			if (!foamHistory)
+				m_WaterFoam.Valid = false;
+			vec4 wakeHeightParams{ 0.0f };
+			RHITexture* wakeHeight = waterWakePipeline
+				? UpdateWaterWake(*rhi, *waterWakePipeline, sceneCamera.cameraPosition, frameTime, wakeSources.data(), wakeSourceCount, wakeHeightParams)
+				: nullptr;
+			if (!wakeHeight)
+				m_WaterWake.Valid = false;
 			const auto& sourceNames = inputs;
 			bool useTiledCulling = false;
 			// 1. 타일 기반 광원 컬링 Compute Shader 디스패치 (메인 씬인 경우에만 그래픽스 상태 확립 전에 선행 실행)
@@ -647,10 +731,12 @@ void Engine::DeferredSceneRenderer::SubmitLightingPass(const CameraBuffer& camer
 			surfaceLighting.HasPrefilteredMap = waterIbl ? 1u : 0u;
 			surfaceLighting.Aerial = lightingData.Aerial;
 			surfaceLighting.SkyViewSun.w = skyViewLut ? 1.0f : 0.0f;
+			surfaceLighting.FoamHistory = foamHistory ? foamHistoryParams : vec4(0.0f);
+			surfaceLighting.WakeHeight = wakeHeight ? wakeHeightParams : vec4(0.0f);
 			// 수중 시점 대기 패스(R4b)가 물 패스와 같은 하늘·파도 값으로 물속 산란과 수면선을 계산한다.
 			const auto* waterBytes = reinterpret_cast<const uint8*>(&surfaceLighting);
 			m_WaterView = { std::vector<uint8>(waterBytes, waterBytes + sizeof(surfaceLighting)), waterIbl ? prefilteredCube : nullptr, skyViewLut };
-			if (waterIbl || lightingData.Aerial.Enabled != 0u || skyViewLut)
+			if (waterIbl || lightingData.Aerial.Enabled != 0u || skyViewLut || foamHistory || wakeHeight)
 			{
 				for (const auto passID : { waterPassID, waterOitPassID })
 				{
@@ -659,6 +745,8 @@ void Engine::DeferredSceneRenderer::SubmitLightingPass(const CameraBuffer& camer
 						pass->SetPassSampledTexture(WaterReflectionSlot, waterIbl ? prefilteredCube : nullptr);
 						pass->SetPassSampledTexture(AerialPerspectiveSlot, lightingData.Aerial.Enabled ? aerialLut : nullptr);
 						pass->SetPassSampledTexture(SkyViewSlot, skyViewLut);
+						pass->SetPassSampledTexture(WaterFoamHistorySlot, foamHistory);
+						pass->SetPassSampledTexture(WaterWakeSlot, wakeHeight);
 						pass->SetPassConstantStruct(3, surfaceLighting);
 					}
 				}

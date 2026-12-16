@@ -148,6 +148,66 @@ namespace
 		return data;
 	}
 
+	// iWave 수직 미분 커널(Tessendorf 2004): 기호가 |k|인 연산자 √(−∇²)의 13×13 격자 근사. 대칭이라 (|i|, |j|) 7×7 값만 둔다(waterWakeCS).
+	// 격자 기본 영역 [−π, π]²에서 |k|·exp(−σ|k|²)를 역변환하고(σ는 13×13 잘림 물결을 줄인다), 합을 0으로 맞춘 뒤(평균 수위가 떠오르지 않게)
+	// k = 0.5 rad/텍셀에서 기호가 |k|가 되도록 배율을 맞춘다. 자체 확인에 실패하면 빈 커널을 돌려 항적 높이장을 끈다.
+	std::array<f32, 52> BuildWaterWakeKernel()
+	{
+		constexpr int radius = 6;
+		constexpr int samples = 96;
+		constexpr double sigma = 0.1;
+		const double pi = glm::pi<double>();
+		double kernel[radius + 1][radius + 1]{};
+		for (int i = 0; i <= radius; ++i)
+		{
+			for (int j = i; j <= radius; ++j)
+			{
+				// 짝함수라 (1/π²)∫∫[0,π]² S(k) cos(kx·i) cos(kz·j) dk, 중점 규칙.
+				double sum = 0.0;
+				for (int a = 0; a < samples; ++a)
+				{
+					const double kx = (a + 0.5) * pi / samples;
+					for (int b = 0; b < samples; ++b)
+					{
+						const double kz = (b + 0.5) * pi / samples;
+						const double k = std::sqrt(kx * kx + kz * kz);
+						sum += k * std::exp(-sigma * k * k) * std::cos(kx * i) * std::cos(kz * j);
+					}
+				}
+				kernel[i][j] = kernel[j][i] = sum / (samples * samples);
+			}
+		}
+		const auto symbol = [&](double kx, double kz)
+		{
+			double value = 0.0;
+			for (int i = -radius; i <= radius; ++i)
+				for (int j = -radius; j <= radius; ++j)
+					value += kernel[std::abs(i)][std::abs(j)] * std::cos(kx * i + kz * j);
+			return value;
+		};
+		kernel[0][0] -= symbol(0.0, 0.0);
+		const double scale = 0.5 / symbol(0.5, 0.0);
+
+		// 자체 확인: 0.5~1.5 rad/텍셀(0.25 m 격자에서 파장 약 1~3 m)에서 기호가 |k|의 ±25% 안이고, 영역 어디서도 음수가 아니어야 한다(음수면 파가 지수로 자란다).
+		// 13×13 커널은 합이 0이라 k → 0에서 기호가 |k|가 아니라 k²로 줄어든다(0.25 rad/텍셀에서 0.62배). 이 구간을 검사하면 늘 실패한다.
+		// shortcut: 파장이 약 3 m(12텍셀)보다 긴 파는 실제보다 느려 짧게 그려진다(속력 2 m/s 이상 물체의 가로 파), 빠른 배가 어색하면 FFT 스펙트럼 방식으로 바꾼다.
+		bool valid = std::isfinite(scale) && scale > 0.0;
+		for (const double k : { 0.5, 1.0, 1.5 })
+			valid = valid && std::abs(symbol(k, 0.0) * scale / k - 1.0) < 0.25;
+		for (int a = 0; a <= 16 && valid; ++a)
+			for (int b = 0; b <= 16 && valid; ++b)
+				valid = symbol(a * pi / 16.0, b * pi / 16.0) * scale > -1.0e-3;
+		std::array<f32, 52> result{};
+		if (!valid)
+		{
+			ENGINE_LOG_WARN("Water wake kernel failed its dispersion check; wake simulation disabled.");
+			return result;
+		}
+		for (int i = 0; i <= radius; ++i)
+			for (int j = 0; j <= radius; ++j)
+				result[i * 7 + j] = static_cast<f32>(kernel[i][j] * scale);
+		return result;
+	}
 }
 
 Engine::DeferredSceneRenderer::~DeferredSceneRenderer()
@@ -172,6 +232,12 @@ void Engine::DeferredSceneRenderer::Free()
 		Safe_Release(lut->Texture);
 		*lut = {};
 	}
+	for (auto*& texture : m_WaterFoam.Textures)
+		Safe_Release(texture);
+	m_WaterFoam = {};
+	for (auto*& texture : m_WaterWake.Textures)
+		Safe_Release(texture);
+	m_WaterWake = {};
 	for (auto*& buffer : m_LocalLightBuffer)
 		Safe_Release(buffer);
 	m_LightingPipeline = nullptr;
@@ -424,6 +490,8 @@ void Engine::DeferredSceneRenderer::Submit(const CameraBuffer& cameraBuffer, Sce
 			pass->SetPassSampledTexture(WaterReflectionSlot, nullptr);
 			pass->SetPassSampledTexture(AerialPerspectiveSlot, nullptr);
 			pass->SetPassSampledTexture(SkyViewSlot, nullptr);
+			pass->SetPassSampledTexture(WaterFoamHistorySlot, nullptr);
+			pass->SetPassSampledTexture(WaterWakeSlot, nullptr);
 			if (pass->IsEnabled())
 				pass->SetPassConstantStruct(3, waterData);
 		}
@@ -773,6 +841,232 @@ Engine::RHITexture* Engine::DeferredSceneRenderer::UpdateAtmosphereViewLut(Atmos
 		lut.FailureLogged = true;
 	}
 	return nullptr;
+}
+
+Engine::RHITexture* Engine::DeferredSceneRenderer::UpdateWaterFoamHistory(RHI& rhi, RHIPipeline& pipeline, const void* waterLighting,
+	uint32 waterLightingSize, const vec2& wind, const vec3& cameraPosition, double frameTime, const vec4* wakeSources,
+	uint32 wakeSourceCount, vec4& outParams)
+{
+	// 512 텍셀 × 0.25 m = 카메라 주변 128 m. 수명은 접힘이 e배 줄어드는 시간이다(마루 거품이 약 1~4초 남는다). 항적은 더 오래 남는다.
+	// shortcut: 범위·해상도·수명·표류 속도가 상수다, 바다 크기나 풍속에 맞춰야 하면 OceanWavesComponent 값으로 옮긴다.
+	constexpr uint32 resolution = 512;
+	constexpr f32 texelSize = 0.25f;
+	constexpr f32 lifetime = 3.0f;
+	constexpr f32 wakeLifetime = 8.0f;
+	constexpr f32 driftSpeed = 0.3f; // 거품 무늬 두 층의 표류(0.25·0.4 m/s)와 맞춘 값
+	constexpr f32 fadeRate = 0.05f;  // 초당 선형 감소(덮임 1이 항적은 약 8초, 마루 접힘은 약 4.5초 뒤 0)
+	outParams = vec4(0.0f);
+
+	auto& state = m_WaterFoam;
+	for (auto*& texture : state.Textures)
+	{
+		if (texture)
+			continue;
+		RHITextureDesc desc{};
+		desc.width = resolution;
+		desc.height = resolution;
+		desc.format = ETextureFormat::R16G16B16A16_FLOAT;
+		desc.dimension = ETextureDimension::Texture2D;
+		desc.usage = ETextureUsage::Sampler | ETextureUsage::ComputeReadWrite;
+		texture = rhi.CreateTexture(desc);
+		if (!texture)
+			return nullptr;
+		state.Valid = false;
+	}
+
+	// 시간이 되돌아가거나(재생 재시작) 크게 건너뛰면 이력을 버린다. 멈춰 있으면(dt 0) 감쇠도 멈춘다.
+	const double dt = frameTime - state.Time;
+	const bool historyValid = state.Valid && dt >= 0.0 && dt < 1.0;
+	const f32 step = historyValid ? static_cast<f32>(dt) : 0.0f;
+	const vec2 windDirection = glm::length(wind) > 1.0e-4f ? glm::normalize(wind) : vec2(1.0f, 0.0f);
+	const vec2 drift = (historyValid ? state.Drift : vec2(0.0f)) + windDirection * (driftSpeed * step);
+	const f32 half = 0.5f * static_cast<f32>(resolution) * texelSize;
+	const vec2 origin = glm::floor((vec2(cameraPosition.x, cameraPosition.z) - drift - half) / texelSize) * texelSize;
+
+	struct Params
+	{
+		vec2 Origin;
+		int32 Shift[2];
+		f32 TexelSize;
+		f32 Time;
+		f32 Decay;
+		uint32 HistoryValid;
+		uint32 WakeSourceCount;
+		f32 WakeDecay;
+		f32 FadeStep;
+		f32 Padding;
+		vec4 WakeSources[DeferredSceneInputs::WaterWakeSourceVectors * DeferredSceneInputs::MaxWaterWakeSources];
+	} params{};
+	static_assert(sizeof(Params) == 48 + 48 * DeferredSceneInputs::MaxWaterWakeSources);
+	params.Origin = origin + drift; // 셰이더는 정지 XZ로 파도를 평가한다
+	params.Shift[0] = static_cast<int32>(std::lround((origin.x - state.Origin.x) / texelSize));
+	params.Shift[1] = static_cast<int32>(std::lround((origin.y - state.Origin.y) / texelSize));
+	params.TexelSize = texelSize;
+	params.Time = static_cast<f32>(frameTime);
+	params.Decay = std::exp(-step / lifetime);
+	params.HistoryValid = historyValid ? 1u : 0u;
+	params.WakeSourceCount = wakeSources ? (std::min)(wakeSourceCount, DeferredSceneInputs::MaxWaterWakeSources) : 0u;
+	params.WakeDecay = std::exp(-step / wakeLifetime);
+	params.FadeStep = fadeRate * step;
+	for (uint32 i = 0; i < DeferredSceneInputs::WaterWakeSourceVectors * params.WakeSourceCount; ++i)
+		params.WakeSources[i] = wakeSources[i];
+
+	RHITexture* previous = state.Textures[state.WriteIndex ^ 1u];
+	RHITexture* output = state.Textures[state.WriteIndex];
+	rhi.BeginPassMetrics(L"WaterFoamHistory");
+	const bool updated = IsSuccess(rhi.BindPipeline(&pipeline)) &&
+		IsSuccess(rhi.BindConstantBuffer(&params, sizeof(params), 2)) &&
+		IsSuccess(rhi.BindConstantBuffer(waterLighting, waterLightingSize, 3)) &&
+		IsSuccess(rhi.BindTexture(previous, DeferredSceneInputs::WaterFoamHistorySlot)) &&
+		IsSuccess(rhi.BindComputeStorageTexture(output, 0)) &&
+		IsSuccess(rhi.Dispatch((resolution + 7) / 8, (resolution + 7) / 8, 1));
+	(void)rhi.BindTexture(nullptr, DeferredSceneInputs::WaterFoamHistorySlot);
+	(void)rhi.BindComputeStorageTexture(nullptr, 0);
+	rhi.EndPassMetrics();
+	if (!updated)
+	{
+		state.Valid = false;
+		return nullptr;
+	}
+
+	state.Valid = true;
+	state.Origin = origin;
+	state.Drift = drift;
+	state.Time = frameTime;
+	state.WriteIndex ^= 1u;
+	outParams = vec4(params.Origin, static_cast<f32>(resolution) * texelSize, params.Time);
+	return output;
+}
+
+Engine::RHITexture* Engine::DeferredSceneRenderer::UpdateWaterWake(RHI& rhi, RHIPipeline& pipeline, const vec3& cameraPosition,
+	double frameTime, const vec4* wakeSources, uint32 wakeSourceCount, vec4& outParams)
+{
+	// 512 텍셀 × 0.25 m = 카메라 주변 128 m. 0.25 m 격자는 파장 약 1 m(속력 약 1.3 m/s 물체의 켈빈 파장)까지 표현한다.
+	// shortcut: 범위·해상도·감쇠·흡수 띠가 상수다, 큰 배나 먼 항적이 잘리면 범위를 넓히거나 두 단계 격자로 바꾼다.
+	constexpr uint32 resolution = 512;
+	constexpr f32 texelSize = 0.25f;
+	constexpr double stepTime = 1.0 / 60.0;
+	constexpr uint32 maxSteps = 4;
+	constexpr f32 damping = 0.2f;     // α(1/s): 파가 약 5초에 e배 줄어든다
+	constexpr f32 edgeWidth = 8.0f;   // m
+	constexpr double quietTime = 20.0; // 원천이 사라진 뒤 남은 파를 이만큼 더 진행한다(초)
+	static const std::array<f32, 52> kernel = BuildWaterWakeKernel();
+	outParams = vec4(0.0f);
+	auto& state = m_WaterWake;
+	if (wakeSourceCount > 0u && wakeSources)
+		state.LastSourceTime = frameTime;
+	if (kernel[0] == 0.0f || ((wakeSourceCount == 0u || !wakeSources) && (!state.Valid || frameTime - state.LastSourceTime > quietTime)))
+	{
+		state.Valid = false;
+		return nullptr;
+	}
+
+	for (auto*& texture : state.Textures)
+	{
+		if (texture)
+			continue;
+		RHITextureDesc desc{};
+		desc.width = resolution;
+		desc.height = resolution;
+		desc.format = ETextureFormat::R16G16B16A16_FLOAT;
+		desc.dimension = ETextureDimension::Texture2D;
+		desc.usage = ETextureUsage::Sampler | ETextureUsage::ComputeReadWrite;
+		texture = rhi.CreateTexture(desc);
+		if (!texture)
+			return nullptr;
+		state.Valid = false;
+	}
+
+	// 고정 간격으로 진행한다(도약 개구리 적분은 간격이 일정해야 한다). 시간이 되돌아가거나 크게 건너뛰면 평형에서 다시 시작한다.
+	const double elapsed = frameTime - state.Time;
+	if (elapsed < 0.0 || elapsed > 1.0)
+		state.Valid = false;
+	if (!state.Valid)
+		state.Time = frameTime - stepTime;
+	const uint32 steps = state.Valid ? (std::min)(static_cast<uint32>(elapsed / stepTime), maxSteps) : 1u;
+	const f32 half = 0.5f * static_cast<f32>(resolution) * texelSize;
+	const vec2 origin = glm::floor((vec2(cameraPosition.x, cameraPosition.z) - half) / texelSize) * texelSize;
+
+	struct Params
+	{
+		vec2 Origin;
+		int32 Shift[2];
+		f32 TexelSize;
+		f32 CurrentWeight;
+		f32 PreviousWeight;
+		f32 GravityWeight;
+		uint32 HistoryValid;
+		uint32 SourceCount;
+		f32 EdgeWidth;
+		f32 Padding;
+		f32 Kernel[52];
+		vec4 Sources[DeferredSceneInputs::MaxWaterWakeSources];
+		vec4 NextSources[DeferredSceneInputs::MaxWaterWakeSources];
+		vec4 Hulls[DeferredSceneInputs::MaxWaterWakeSources];
+	} params{};
+	static_assert(sizeof(Params) == 48 + 208 + 48 * DeferredSceneInputs::MaxWaterWakeSources);
+	const f32 dt = static_cast<f32>(stepTime);
+	const f32 denominator = 1.0f + damping * dt;
+	params.TexelSize = texelSize;
+	params.CurrentWeight = (2.0f - damping * dt) / denominator;
+	params.PreviousWeight = 1.0f / denominator;
+	params.GravityWeight = 9.81f * dt * dt / (texelSize * denominator);
+	params.SourceCount = wakeSources ? (std::min)(wakeSourceCount, DeferredSceneInputs::MaxWaterWakeSources) : 0u;
+	params.EdgeWidth = edgeWidth;
+	std::copy(kernel.begin(), kernel.end(), params.Kernel);
+
+	rhi.BeginPassMetrics(L"WaterWake");
+	bool updated = true;
+	for (uint32 step = 0; step < steps && updated; ++step)
+	{
+		// 원천 위치는 이번 프레임 값을 단계 시각까지 속도로 되돌려 잡는다. 이번 단계(누르는 수두)와 다음 단계(상태 r에 더할 수두) 두 시각이 필요하다.
+		const double time = state.Time;
+		for (uint32 i = 0; i < params.SourceCount; ++i)
+		{
+			const vec4& shape = wakeSources[DeferredSceneInputs::WaterWakeSourceVectors * i];
+			const vec4& motion = wakeSources[DeferredSceneInputs::WaterWakeSourceVectors * i + 1u];
+			const auto at = [&](double t)
+			{
+				const f32 back = static_cast<f32>(t - frameTime);
+				return vec4(shape.x + motion.x * back, shape.y + motion.y * back, shape.z, motion.z);
+			};
+			params.Sources[i] = at(time);
+			params.NextSources[i] = at(time + stepTime);
+			params.Hulls[i] = wakeSources[DeferredSceneInputs::WaterWakeSourceVectors * i + 2u];
+		}
+		params.Origin = origin;
+		params.Shift[0] = state.Valid ? static_cast<int32>(std::lround((origin.x - state.Origin.x) / texelSize)) : 0;
+		params.Shift[1] = state.Valid ? static_cast<int32>(std::lround((origin.y - state.Origin.y) / texelSize)) : 0;
+		params.HistoryValid = state.Valid ? 1u : 0u;
+
+		RHITexture* previous = state.Textures[state.WriteIndex ^ 1u];
+		RHITexture* output = state.Textures[state.WriteIndex];
+		updated = IsSuccess(rhi.BindPipeline(&pipeline)) &&
+			IsSuccess(rhi.BindConstantBuffer(&params, sizeof(params), 2)) &&
+			IsSuccess(rhi.BindTexture(previous, DeferredSceneInputs::WaterWakeSlot)) &&
+			IsSuccess(rhi.BindComputeStorageTexture(output, 0)) &&
+			IsSuccess(rhi.Dispatch((resolution + 15) / 16, (resolution + 15) / 16, 1));
+		(void)rhi.BindTexture(nullptr, DeferredSceneInputs::WaterWakeSlot);
+		(void)rhi.BindComputeStorageTexture(nullptr, 0);
+		if (updated)
+		{
+			state.Valid = true;
+			state.Origin = origin;
+			state.Time = time + stepTime;
+			state.WriteIndex ^= 1u;
+		}
+	}
+	rhi.EndPassMetrics();
+	if (!updated || !state.Valid)
+	{
+		state.Valid = false;
+		return nullptr;
+	}
+	// 4단계로도 못 따라가면(15 fps 미만) 밀린 시간을 버린다. 그런 프레임에서는 파가 느려 보인다.
+	if (frameTime - state.Time >= stepTime)
+		state.Time = frameTime;
+	outParams = vec4(state.Origin, static_cast<f32>(resolution) * texelSize, 0.0f);
+	return state.Textures[state.WriteIndex ^ 1u];
 }
 
 Engine::Shader* Engine::DeferredSceneRenderer::GetOwnedShader(const wchar_t* shaderKey, const wchar_t* shaderFile, EShaderType type, bool& shaderMissing)

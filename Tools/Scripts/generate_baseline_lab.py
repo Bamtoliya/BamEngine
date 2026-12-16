@@ -7,6 +7,7 @@
   태양 방향은 하늘 컴포넌트의 TimeOfDay·Latitude가 정한다(AutoSyncDirectionalLight). 값은 Docs 2절 표.
 - 샷 카메라: `Shots` 그룹의 `Shot_<ID>`. 위치·회전은 처음 값이므로 Game View에서 확인한 뒤 이 파일의 SHOTS를 고친다.
 - 다시 실행하면 같은 파일을 덮어쓴다(에디터에서 손본 씬도 덮어쓴다).
+- `--wake`: 항적 시험 씬 BL_WaterWake만 만든다(다른 씬·README는 건드리지 않는다).
 """
 import json
 import math
@@ -460,6 +461,58 @@ def build_water():
     return s
 
 
+# ── BL_WaterWake ──────────────────────────────────────────
+
+def build_wake():
+    """물체 항적 시험(WaterRenderingRebuildPlan 3.19 B1). 파도 없는 호수 수체 위로 부력 상자가 미끄러진다. PIE에서 본다."""
+    s = Scene("BL_WaterWake")
+    # 수면 굴곡은 하늘 반사의 대비로 보인다. 바닥이 얕고 밝으면 투과가 반사를 덮어 항적(높이 1~2 cm)이 안 보이므로 20 m 깊이로 둔다.
+    s.environment(ground_y=-25.0, dynamic_ibl=True)
+    content = s.add("Wake Stand", [xform((0, 0, 0))])
+    checker = material("BL_BasinChecker", RL / "RL_Checker.bammat.json", texture="Engine://Texture/DefaultChecker.png")
+    flat_water = "Engine://Material/WaterSurfaceMaterial.bammat.json"
+    s.refs.add(flat_water)
+    # BodyType 1(호수) + UseOceanWaves 끔: 렌더·WaterQuery 모두 파도 0. 정점 간격 140/256 ≈ 0.55 m(1.5 m/s 켈빈 파장 1.4 m까지 변위가 보인다).
+    lake = {"BodyType": 1, "Extent": [140, 140], "FlowSpeed": 0, "InitialWaterDepth": 0.4, "IsEnabled": True, "RiverWidth": 12,
+            "Subdivisions": 256, "UseOceanWaves": False, "VolumeDepth": 20.5, "WaterMaterial": handle(flat_water),
+            "WaterSourceOffset": [0, 0], "WaterSourceRate": 0}
+    s.add("Calm lake", [{"Type": "Engine::WaterBodyComponent", "Data": lake}, xform((0, 0, 0))], content)
+    # 호수도 바람 스펙트럼의 잔물결 노멀을 받는다. 기본 풍속 10 m/s의 잔물결 기울기(약 0.2)가 항적 기울기(수 %)를 덮으므로 최소 풍속으로 둔다.
+    calm = {"Choppiness": 0.6, "DirectionalSpread": 0.5, "FetchKm": 1, "IsEnabled": True, "WaveCount": 12, "WindDirection": [0.8, 0.6],
+            "WindSpeed": 0.5}
+    s.add("Calm wind", [{"Type": "Engine::OceanWavesComponent", "Data": calm}, xform((0, 0, 0))], content)
+    s.prop("Lake floor", (0, -20.0, 0), (160, 1, 160), "PlaneMesh", checker, content)
+
+    # 배 모양 상자 3 × 0.6 × 1.2 m, 질량 864 kg = 잠긴 비율 0.4(흘수 0.24 m). 폰툰은 선형 잠김이라 평형 중심 높이가
+    # 0.3 − 0.24 = 0.06 m다. 그 높이에서 시작해야 상하 진동(감쇠비 약 0.01)이 링 파를 만들지 않는다.
+    # LinearDrag 30: 수평 속도 시간 상수 = 864 / (30 × 0.4) ≈ 72초라 30초 뒤에도 3 m/s 배가 2 m/s 이상이다(100이면 14초에 1.2 m/s로 떨어져
+    # 거품·항적이 금방 약해졌다, 2026-12-16 MCP 확인). 3 m/s 배는 30초에 약 75 m를 가므로 호수(x ±70) 안에서 끝난다.
+    # 0초에 속도를 바로 주므로 출발점에서 큰 동심원(출발 충격파)이 퍼진다. 배가 앞질러 나가므로 출발 5초 뒤부터 배 뒤를 본다.
+    # 멈춘 배는 상하 감쇠가 임계의 약 1%라 작은 흔들림도 링을 낸다. 다른 배의 파와 섞이지 않게 떨어뜨려 둔다.
+    # 루트에 둔다(PhysicsSystem은 부모가 있는 강체를 적분하지 않는다).
+    scale, mass = (3, 0.6, 1.2), 864
+    for name, position, speed in (("Boat 3 m/s", (-55, 0.06, -15), 3.0), ("Boat 1.5 m/s", (-55, 0.06, 15), 1.5),
+                                  ("Still boat (no foam)", (40, 0.06, 50), 0.0)):
+        body = {"AngularDamping": 2, "AngularVelocity": [0, 0, 0], "BodyType": 1, "CCDMotionThreshold": 0.25, "FreezeRotation": False,
+                "GravityScale": 1, "LinearDamping": 0, "LinearVelocity": [speed, 0, 0], "Mass": mass, "UseCCD": False}
+        buoyancy = {"AngularDrag": 20, "BodyVolume": round(scale[0] * scale[1] * scale[2], 4), "Enabled": True, "FluidDensity": 1000,
+                    "LinearDrag": 30, "PontoonHalfExtents": [0.5, 0.5, 0.5], "PontoonRadius": 0.15, "UseOceanWaves": False,
+                    "WaterLevel": 0}
+        mesh_data = {"castShadow": True, "materialHandle": handle("Engine://Material/DefaultMaterial.bammat.json"),
+                     "meshHandle": handle("CubeMesh")}
+        s.add(name, [{"Type": "Engine::RigidBodyComponent", "Data": body}, {"Type": "Engine::BuoyancyComponent", "Data": buoyancy},
+                     {"Type": "Engine::StaticMeshRendererComponent", "Data": mesh_data}, xform(position, scale)])
+
+    for text, pos in (("WK-0  Boat 3 m/s (Kelvin wavelength 5.8 m)", (-55, 3, -15)), ("WK-1  Boat 1.5 m/s (1.4 m)", (-55, 3, 15)),
+                      ("WK-2  Still boat: no wake foam", (40, 3, 50))):
+        s.label(text, pos, 26)
+    s.shot_cameras([
+        ("WK-S0", (-30, 18, -50), 25, 0, "개관: 두 배가 +X로 미끄러지며 뒤로 약 19.5° V자 잔물결(반사·굴곡). D2로 바꾸면 반짝임으로 더 잘 보인다"),
+        ("WK-S1", (-40, 3, -30), 6, 0, "낮은 각도: 하늘 반사가 휘는 V자 무늬, 뱃머리 수면 솟음"),
+    ])
+    return s
+
+
 # ── BL_Terrain ────────────────────────────────────────────
 
 def build_terrain():
@@ -519,6 +572,12 @@ def write_readme(scenes):
 
 
 def main():
+    if "--wake" in sys.argv:
+        global KEEP_EXISTING_MATERIALS
+        KEEP_EXISTING_MATERIALS = True  # BL_Water와 같은 체커 재질을 덮어쓰지 않는다
+        scene = build_wake()
+        print(f"Wrote {scene.name}: {scene.save()} entities, {len(scene.shots)} shots")
+        return
     if "--append" in sys.argv:  # 기존 씬·재질 유지, 지정한 구역(기본 6 7 8 9)만 추가. 예: --append 10 11
         nums = [int(a) for a in sys.argv if a.isdigit()]
         append_material_extras(nums or [6, 7, 8, 9])

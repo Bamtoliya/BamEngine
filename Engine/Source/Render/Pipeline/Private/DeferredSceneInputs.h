@@ -3,6 +3,7 @@
 #include "FogComponent.h"
 #include "RenderTargetTypes.h"
 #include "WaterSurface.h"
+#include <array>
 
 struct CameraBuffer;
 
@@ -19,6 +20,10 @@ namespace Engine::DeferredSceneInputs
 	inline constexpr uint32 SkyViewSlot = MAX_MATERIAL_TEXTURE_SLOTS + 14;
 	inline constexpr uint32 CloudTraceSlot = MAX_MATERIAL_TEXTURE_SLOTS + 22;
 	inline constexpr uint32 AerialPerspectiveSlot = MAX_MATERIAL_TEXTURE_SLOTS + 16;
+	// 물 패스(ForwardTransparent·OIT 누적)가 읽는 거품 지속성 버퍼(R5c-1). 거품 Compute에서는 이전 버퍼 입력이다.
+	inline constexpr uint32 WaterFoamHistorySlot = MAX_MATERIAL_TEXTURE_SLOTS + 15;
+	// 물 패스(정점·픽셀)가 읽는 물체 항적 높이장(B1). 항적 Compute에서는 이전 상태 입력이다.
+	inline constexpr uint32 WaterWakeSlot = MAX_MATERIAL_TEXTURE_SLOTS + 18;
 	inline constexpr const wchar_t* ScreenSpaceAOShaderKey = L"Resources/Shader/ScreenSpaceAmbientOcclusionCS";
 	inline constexpr const wchar_t* ScreenSpaceAOShaderFile = L"screenSpaceAmbientOcclusionCS.cso";
 	inline constexpr const wchar_t* RaytracedAOShaderKey = L"Resources/Shader/RaytracedAmbientOcclusionRTCS";
@@ -64,8 +69,13 @@ namespace Engine::DeferredSceneInputs
 		// IBL이 없을 때 반사 하늘로 쓰는 SkyView LUT(t14, space3). 하늘 패스가 이번 프레임에 구운 것과 같다.
 		vec4 SkyViewSun{ 0.0f, 1.0f, 0.0f, 0.0f }; // LUT를 구운 태양 방향, w: LUT가 묶였으면 1
 		vec4 SkyViewRadiance{ 0.0f };              // LUT 값에 곱할 태양 복사(rgb, 하늘 패스와 같은 배율), w: 행성 중심~카메라 거리(m)
+		// 거품 지속성 버퍼(R5c-1, t15): xy 버퍼 최소 정지 XZ(m), z 한 변 길이(m, 0이면 버퍼 없음), w 버퍼를 만든 파도 시각.
+		vec4 FoamHistory{ 0.0f };
+		// 물체 항적 높이장(B1, t18): xy 버퍼 최소 월드 XZ(m), z 한 변 길이(m, 0이면 없음), w 예약.
+		vec4 WakeHeight{ 0.0f };
 	};
-	static_assert(sizeof(WaterLightingData) == 752 && offsetof(WaterLightingData, SunDirection) == 48);
+	static_assert(sizeof(WaterLightingData) == 784 && offsetof(WaterLightingData, SunDirection) == 48);
+	static_assert(offsetof(WaterLightingData, FoamHistory) == 752 && offsetof(WaterLightingData, WakeHeight) == 768);
 	static_assert(offsetof(WaterLightingData, SkyViewSun) == 720 && offsetof(WaterLightingData, SkyViewRadiance) == 736);
 	static_assert(offsetof(WaterLightingData, OceanWaveCount) == 176 && offsetof(WaterLightingData, OceanWaveShape) == 192);
 	static_assert(offsetof(WaterLightingData, OceanWaveMotion) == 448 && offsetof(WaterLightingData, OceanRipple) == 704);
@@ -74,6 +84,11 @@ namespace Engine::DeferredSceneInputs
 	static_assert(offsetof(WaterLightingData, Aerial) == 144);
 
 	Engine::FogData BuildSceneFogData(const Engine::SceneEnvironment& environment);
+	// 항적 원천(R5c-3, B1): 물에 잠긴 부력 강체. 원천마다 vec4 세 개(xy 위치 XZ, z 반지름 m, w 잠긴 비율 / xy 수평 속도 m/s, z 흘수 m,
+	// w 물에 대한 수평 상대 속력 m/s / xy 선체 로컬 X축의 XZ 방향(단위), z 그 축 반길이 m, w 직교 축 반길이 m). 거품 버퍼·항적 높이장이 같이 쓴다.
+	inline constexpr uint32 MaxWaterWakeSources = 16;
+	inline constexpr uint32 WaterWakeSourceVectors = 3;
+	uint32 CollectWaterWakeSources(const Engine::Scene* scene, const vec3& cameraPosition, std::array<vec4, WaterWakeSourceVectors * MaxWaterWakeSources>& out);
 	WaterLightingData BuildWaterLighting(const Engine::SceneEnvironment& environment, const Engine::SkyAtmosphereData& skyData,
 		const Engine::Scene* scene, const Engine::FogData& fog, const CameraBuffer& camera);
 }

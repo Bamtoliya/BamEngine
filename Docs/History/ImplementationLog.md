@@ -2,6 +2,29 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-16] 물 R3b 후속: 흔들림만 굴절(a안)
+
+- **문제**: BL_WaterWake 낮은 시점에서 화면 아래 약 10% 띠와 물 위 물체 뒤 사각형의 굴절이 달랐고, 수면에 가까울수록 띠가 커졌다(사용자 보고). 평평한 수면에서도 스넬 굴절이 물속 화면 전체를 아래쪽 바닥으로 옮겨 읽어(카메라 높이 6·3·1 m에서 화면 높이의 약 7·12·23%), 화면 밖·가려진 바닥의 되돌림이 띠·사각형이 됐다. `RefractionStrength` 0에서 둘 다 사라져 원인을 확정했다(사용자 확인). 가장자리 압축·윤곽 이분 탐색만으로는 띠가 남았다.
+- **결정·구현(사용자 a안)**: `waterSurfacePS` 굴절을 실제 법선과 평평한 법선으로 꺾은 두 점의 화면 차이만큼만 직선 시선 위치에서 옮긴다. 평평한 물은 직선 시선과 같고 파도 일렁임은 남는다. 바닥이 1/1.33로 얕아 보이는 효과는 잃는다. 가장자리 압축·윤곽 이분 탐색(4회 + 2픽셀 물러남)은 큰 파도용 안전장치로 남겼다. 계획서 3.15절.
+- **검증**: MCP 캡처(카메라 높이 1.5·4·7 m, `RefractionStrength` 1)에서 띠·사각형 없음(AI 판정). 미확인: 파도 바다 일렁임 유지, BL_Water W3 호수 둘레 띠, SPIR-V.
+
+### [2026-12-16] 물 B1·B2: 물체 항적 높이장(iWave)과 항적 거품 재설계
+
+- **B1 높이장**: `waterWakeCS.hlsl` Tessendorf iWave(깊은 물 분산, 13×13 커널, 512²·0.25 m 카메라 중심 핑퐁, Δt 1/60초, α 0.2/s, 가장자리 8 m 흡수). `DeferredSceneRenderer::UpdateWaterWake`·`BuildWaterWakeKernel`, 물 VS 변위·PS 기울기, `WaterLightingData::WakeHeight`, `t18, space3`. 커널 자체 확인이 0.25 rad/텍셀에서 늘 실패해(합 0 유한 커널은 저주파에서 k²로 줄어 0.62배) B1이 꺼져 있었고, 검사를 0.5·1·1.5 rad/텍셀로 고쳤다. 디버그 뷰 `WATER_SURFACE_DEBUG = 5`(솟음·꺼짐·5 mm 등고선).
+- **원천**: 폰툰 상자를 수평면에 눕힌 선체 타원(로컬 X축, 두 축 반길이, `Hulls[16]`, b0 1024바이트). 거품 세기는 수평 상대 속력 |v − `BuoyancyComponent::SurfaceVelocity`|(파도 궤도 운동만으로 모든 물체에 거품이 나던 문제). `SurfaceVelocity` 추가로 모듈 DLL 재빌드 필요.
+- **B2 거품**: `waterFoamHistoryCS`의 R5c-3 둘레 고리·곧은 꼬리를 뱃머리 가중 접촉 띠와 고물 뒤 선체 폭 난류 띠(버퍼 감쇠로 꼬리)로 바꿨고(원천마다 vec4 셋, 816바이트), PS가 항적 마루 기울기 0.15~0.35에 순간 거품을 더한다. R5c 거품 두 채널에 초당 0.05 선형 감소(`FadeStep`)를 더해 항적이 0에 닿는다.
+- **시험 씬**: `generate_baseline_lab.py --wake` → `BL_WaterWake`(호수 140 m, 바닥 −20 m, 배 3척, `LinearDrag` 30).
+- **검증**: 사용자 디버그 뷰 캡처로 3 m/s 배 뒤 켈빈 쐐기 확인, 선체 타원 뒤 쐐기가 좁고 선명. MCP 근접 캡처(AI)로 뱃머리 접촉 거품, 고물 꼬리, 낮은 시점 항적 물결, 흔들림 링 없음 확인. V자 물마루 거품은 보이지 않으며 기준 유지(사용자 결정, 물리 근거는 계획서 3.19절). 미확인: SPIR-V, GPU 시간, 꼬리 소멸 시간, 1.5 m/s 배.
+- **한계**: 카메라 중심 128 m 버퍼라 카메라를 멀리 옮기면 항적 이력이 사라진다(약 60 m 이동에서 확인). 부력은 항적 높이를 모르고, 롤·피치를 무시한 타원, 흐르는 물에서 파·꼬리가 흐름을 따라가지 않는다. 해석 켈빈 혼합(④)은 보류.
+
+### [2026-12-16] 물 R5c: 거품 지속성·음영·항적, 물속 빛줄기 잡음
+
+- **설계**: 거품 시간 누적 버퍼 하나로 마루 거품 지속성과 항적을 함께 처리한다(사용자 결정, 과거 시각 재계산안은 짧은 파도의 유령 띠 때문에 기각). 카메라 중심 512²·0.25 m(128 m) RGBA16F 핑퐁, 정지 좌표(Gerstner 라그랑주 라벨)에서 바람 표류 0.3 m/s를 빼고 원점은 텍셀 단위로만 옮겨 재표본 흐림이 없다. r = max(1 − J, 이전·exp(−dt/3 s)), g = 항적 max(주입, 이전·exp(−dt/8 s)). 부서짐·해안 거품은 순간값 유지.
+- **구현**: `waterFoamHistoryCS.hlsl`(b0·b1 space3, t15 이전, u2 출력), `DeferredSceneRenderer::UpdateWaterFoamHistory`, `CollectWaterWakeSources`(부력+강체+월드 변환, 잠김 > 0, 카메라 가까운 16개, 속도 0.3 m/s 이상에서 둘레 고리·꼬리 띠 주입). `WaterLightingData::FoamHistory`(768바이트), PS t15 space3(D3D12 전용, 파도 시각이 다르면 건너뜀). R5c-2: 거품 두께에 따른 불투명도, 감싸기 램버트 음영, 얇은 막 물빛 투과, 수면 아래 기포층. `DeferredSceneRenderer.h` 구조 변경으로 모듈 DLL 재빌드 필요.
+- **물속 빛줄기**: 1차로 커스틱을 구간 투영 길이만큼 미리 걸렀으나 빛줄기 자체가 사라져 기각(사용자 지적). 단계마다 지터를 황금비로 어긋나게 하고 10 → 16단계로 바꿨다(대기 후처리는 TAA 뒤라 시간 평균 없음).
+- **검증(사용자)**: 빌드 성공, R5c-1 `Live Ocean` 거품 잔존 확인, R5c-2 수면 아래쪽 거품 보임(기포층 구분은 미확인), 빛줄기 무늬 해결. 미확인: R5c-3 항적(테스트 물체 없음), 버퍼 경계 이음새, SPIR-V, GPU 비용. 계획서 3.18절.
+- **결정**: 기존 물 셰이더와 기본 물 머티리얼은 유지(계획서 6절).
+
 ### [2026-12-16] 빌드: FMOD DLL 복사를 매 빌드 확인, 의존성 폴더 소실 기록
 
 - **사고**: `Temp/` 작업 트리들이 본 저장소의 Git 제외 폴더를 정션으로 가리키고 있었고, 작업 트리 삭제가 정션을 따라가 `Projects/Reflection/dependencies/llvm-20.1.8`, `ThirdParty/FMOD/lib/x64`, `Engine/Resources/Fonts/fontawesome-free-7.1.0-desktop`를 비웠다(2026-12-16 08:00). LLVM 20.1.8 공식 배포판·FMOD 2.03.15·Font Awesome 7.1.0으로 복구했다. 처음 복사한 FMOD 2.02.25는 헤더(2.03.15)와 달라 `System_Create`가 버전 불일치로 실패했다. 작업 트리를 지울 때는 정션을 먼저 끊는다(`cmd /c rmdir`), 남은 정션은 `Temp/ai-agent-phase1-schema`, `Temp/arch-renewal`(`Assets/Scenes` 포함).

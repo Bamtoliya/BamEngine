@@ -41,6 +41,7 @@ namespace Engine
     void BuoyancySystem::Apply(BuoyancyComponent& buoyancy, RigidBodyComponent& body, const mat4& worldMatrix, f32 time, const vec3& gravity, const entt::registry* sceneRegistry)
     {
         buoyancy.SubmergedRatio = 0.f;
+        buoyancy.SurfaceVelocity = vec3(0.f);
         const f32 gravityMagnitude = glm::length(gravity);
         if (!std::isfinite(time) || !std::isfinite(buoyancy.FluidDensity) || !std::isfinite(buoyancy.BodyVolume) ||
             buoyancy.FluidDensity <= 0.f || buoyancy.BodyVolume <= 0.f || !std::isfinite(gravityMagnitude) || gravityMagnitude <= 0.f ||
@@ -60,6 +61,7 @@ namespace Engine
         vec3 force(0.f);
         vec3 torque(0.f);
         f32 submergedSum = 0.f;
+        vec3 surfaceVelocitySum(0.f);
         for (int i = 0; i < kBuoyancyPontoonCount; ++i)
         {
             const vec3 local((i & 1) ? buoyancy.PontoonHalfExtents.x : -buoyancy.PontoonHalfExtents.x,
@@ -81,6 +83,7 @@ namespace Engine
             if (submerged <= 0.f)
                 continue;
             submergedSum += submerged;
+            surfaceVelocitySum += submerged * surface.Velocity;
 
             const vec3 arm = point - center;
             const vec3 pointVelocity = body.LinearVelocity + glm::cross(body.AngularVelocity, arm);
@@ -96,6 +99,7 @@ namespace Engine
         buoyancy.SubmergedRatio = submergedSum / static_cast<f32>(kBuoyancyPontoonCount);
         if (submergedSum <= 0.f)
             return;
+        buoyancy.SurfaceVelocity = surfaceVelocitySum / submergedSum;
 
         torque -= std::max(0.f, buoyancy.AngularDrag) * buoyancy.SubmergedRatio * body.AngularVelocity;
         if (!IsFinite(force) || !IsFinite(torque))

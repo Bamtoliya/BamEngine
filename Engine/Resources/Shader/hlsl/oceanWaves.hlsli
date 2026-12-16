@@ -92,4 +92,36 @@ float OceanDepthWaveScale(float depth)
     return amplitudeSum > 0.0f ? saturate(0.39f * max(depth, 0.0f) / amplitudeSum) : 1.0f;
 }
 
+#ifdef _DX12_
+// 물체 항적 높이장(B1, waterWakeCS). g = 높이(m), ba = 높이의 XZ 기울기. 물 VS(변위)와 PS(법선)가 읽는다.
+Texture2D<float4> g_WaterWake : register(t18, space3);
+#endif
+
+// 월드 XZ의 항적 높이(x, m)와 XZ 기울기(yz)를 쌍선형으로 읽는다. 버퍼가 없으면(DX12 외, 항적 없음) 0이다.
+// 버퍼 가장자리는 시뮬레이션의 흡수 띠가 이미 0으로 줄여 둔다.
+float3 WaterWakeSample(float2 worldXZ)
+{
+#ifdef _DX12_
+    const float4 wake = waterLighting.WakeHeight;
+    if (wake.z <= 0.0f)
+        return 0.0f.xxx;
+    const float2 local = (worldXZ - wake.xy) / wake.z;
+    if (any(local <= 0.0f) || any(local >= 1.0f))
+        return 0.0f.xxx;
+    uint width, height;
+    g_WaterWake.GetDimensions(width, height);
+    const float2 p = local * float2(width, height) - 0.5f;
+    const float2 f = frac(p);
+    const int2 base = int2(floor(p));
+    const int2 last = int2(width, height) - 1;
+    const float3 a = g_WaterWake.Load(int3(clamp(base, 0, last), 0)).gba;
+    const float3 b = g_WaterWake.Load(int3(clamp(base + int2(1, 0), 0, last), 0)).gba;
+    const float3 c = g_WaterWake.Load(int3(clamp(base + int2(0, 1), 0, last), 0)).gba;
+    const float3 d = g_WaterWake.Load(int3(clamp(base + int2(1, 1), 0, last), 0)).gba;
+    return lerp(lerp(a, b, f.x), lerp(c, d, f.x), f.y);
+#else
+    return 0.0f.xxx;
+#endif
+}
+
 #endif

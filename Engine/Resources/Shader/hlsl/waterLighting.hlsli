@@ -27,6 +27,8 @@ struct WaterLightingData
     float4 OceanRipple; // 잔물결 기울기 맵: xy 풍향, z 잔물결 평균 제곱 기울기, w 첫 층 타일 크기(m)
     float4 SkyViewSun;      // LUT를 구운 태양 방향, w: LUT가 묶였으면 1
     float4 SkyViewRadiance; // LUT 값에 곱할 태양 복사, w: 행성 중심~카메라 거리(m)
+    float4 FoamHistory;     // 거품 지속성 버퍼(R5c-1, t15): xy 버퍼 최소 정지 XZ(m), z 한 변 길이(m, 0이면 없음), w 버퍼의 파도 시각
+    float4 WakeHeight;      // 물체 항적 높이장(B1, t18): xy 버퍼 최소 월드 XZ(m), z 한 변 길이(m, 0이면 없음), w 예약
 };
 ConstantBuffer<WaterLightingData> waterLighting : register(b1, space3);
 #ifdef _DX12_

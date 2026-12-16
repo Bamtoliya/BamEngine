@@ -70,6 +70,10 @@ VS_OUTPUT main(VS_INPUT input, uint instanceId : SV_InstanceID)
         }
     }
 
+    // 물체 항적 높이장(B1)을 정지 XZ에서 읽어 올린다. 옆면은 수면과 맞닿은 윗줄만 움직인다. 법선은 PS가 기울기로 더한다.
+    if (skirtDepth < 1.0e-4f)
+        displaced.y += WaterWakeSample(worldPosition.xz).x;
+
     output.Position = mul(commonData.ViewProjection, float4(displaced, 1.0f));
     output.WorldPos = displaced;
     output.TexCoord = input.TexCoord;

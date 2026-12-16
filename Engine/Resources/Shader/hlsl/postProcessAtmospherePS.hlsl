@@ -266,9 +266,10 @@ float WaterWaveHeightAt(float2 xz, float time, float scale)
 // 그 점의 R5b 곡률 커스틱으로 밝기가 바뀐다. 커스틱은 수면 점을 햇빛 진행 방향으로 투영해 읽으므로 그 방향으로 늘어진 기둥이 된다.
 // 산란 계수 b는 머티리얼 후방 산란 bb에서 해양 입자의 후방 산란 비율(약 2%)로 추정하고, 위상은 전방이 강한 Henyey-Greenstein이다.
 // 전방 산란은 감쇠(c = a + bb)에서 뺐으므로(WaterTransmittance) 여기서 더하는 빛과 겹치지 않는다.
-// shortcut: 60 m까지 10단계만 적분한다(그 너머 햇빛 산란 없음), 맑은 물에서 먼 빛기둥이 끊겨 보이면 범위를 늘린다.
+// shortcut: 60 m까지 16단계만 적분한다(그 너머 햇빛 산란 없음), 맑은 물에서 먼 빛기둥이 끊겨 보이면 범위를 늘린다.
+// shortcut: 표본 잡음을 시간·공간으로 거르지 않는다(TAA 뒤 패스), 잡음이 여전히 거슬리면 빛줄기만 반 해상도로 그려 흐림·시간 누적한다.
 // shortcut: 수면 굴절 투과율은 평평한 수면의 프레넬로 본다(파도 기울기 무시).
-static const uint WATER_SHAFT_STEPS = 10u;
+static const uint WATER_SHAFT_STEPS = 16u;
 static const float WATER_SHAFT_RANGE = 60.0f;
 static const float WATER_SCATTER_PER_BACKSCATTER = 50.0f;
 static const float WATER_SHAFT_PHASE_G = 0.85f;
@@ -295,9 +296,11 @@ float3 WaterSunShafts(float3 origin, float3 ray, float rayLength, float3 extinct
     for (uint i = 0u; i < WATER_SHAFT_STEPS; ++i)
     {
         // 가까운 곳을 촘촘히(제곱 분포), 구간 안 표본 위치는 픽셀마다 흔들어 계단 무늬를 잡음으로 바꾼다.
+        // 단계마다 지터를 황금비만큼 어긋나게 해(R1 수열) 모든 단계가 같이 움직이며 잡음의 격자 구조가 드러나는 것을 막는다
+        // (이 패스는 TAA 뒤라 시간으로 평균되지 않는다, 사용자 보고 2026-12-16).
         const float fraction = float(i + 1u) / float(WATER_SHAFT_STEPS);
         const float end = range * fraction * fraction;
-        const float s = lerp(previous, end, jitter);
+        const float s = lerp(previous, end, frac(jitter + 0.618034f * float(i)));
         const float3 p = origin + ray * s;
         const float depth = max(restLevel - p.y, 0.0f);
         float light = shadows ? LightVisibility(p) : 1.0f;

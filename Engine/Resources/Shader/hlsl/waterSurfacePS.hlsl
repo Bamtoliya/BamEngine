@@ -43,13 +43,47 @@ struct WaterSurfaceConstants
 };
 
 // 진단용(셰이더 핫 리로드로 바꿔 캡처): 0 정상, 1 반사 항만, 2 물 몸체(투과+산란)만, 3 반사를 큐브맵 대신 장면 하늘색 그라데이션으로,
-// 4 바인딩 확인(빨강: 반사 큐브맵 있음, 초록: 대기 원근 LUT 있음, 파랑: 장면 조명 있음).
+// 4 바인딩 확인(빨강: 반사 큐브맵 있음, 초록: 대기 원근 LUT 있음, 파랑: 장면 조명 있음),
+// 5 항적 높이장(B1): 빨강 솟음·파랑 꺼짐(√ 눈금이라 약한 파도 보인다, 3 cm에서 포화), 초록 5 mm 간격 등고선(1 mm 미만은 생략),
+//   어두운 회색 = 항적 버퍼 없음(원천 없음·커널 검사 실패·셰이더 없음).
 static const uint WATER_SURFACE_DEBUG = 0u;
 
 ConstantBuffer<WaterSurfaceConstants> gMaterial : register(b0, space3);
 
 Texture2D g_SceneColor : register(t0, space3);
 Texture2D g_ScenePosition : register(t4, space3);
+#ifdef _DX12_
+// 거품 지속성 버퍼(R5c-1, waterFoamHistoryCS). r = 정지 좌표 텍셀의 마루 접힘 이력(진폭 배율 1 기준), g = 항적 덮임(R5c-3).
+Texture2D<float4> g_WaterFoamHistory : register(t15, space3);
+#endif
+
+// 이 물 입자(정지 XZ)의 마루 접힘 이력(x)과 항적 덮임(y)을 쌍선형으로 읽는다. 버퍼 가장자리 8 m에서 0으로 줄여 순간값과 이어 붙인다.
+// 버퍼가 없거나(DX12 외, 파도·항적 없음) 파도 시각이 버퍼와 다르면(CustomData.w 고정 시각) 0이다.
+float2 WaterFoamHistorySample(float2 restXZ, float waveTime)
+{
+#ifdef _DX12_
+    const float4 history = waterLighting.FoamHistory;
+    if (history.z <= 0.0f || abs(waveTime - history.w) > 0.05f)
+        return 0.0f.xx;
+    const float2 local = (restXZ - history.xy) / history.z;
+    const float edge = min(min(local.x, 1.0f - local.x), min(local.y, 1.0f - local.y)) * history.z;
+    if (edge <= 0.0f)
+        return 0.0f.xx;
+    uint width, height;
+    g_WaterFoamHistory.GetDimensions(width, height);
+    const float2 p = local * float2(width, height) - 0.5f;
+    const float2 f = frac(p);
+    const int2 base = int2(floor(p));
+    const int2 last = int2(width, height) - 1;
+    const float2 a = g_WaterFoamHistory.Load(int3(clamp(base, 0, last), 0)).rg;
+    const float2 b = g_WaterFoamHistory.Load(int3(clamp(base + int2(1, 0), 0, last), 0)).rg;
+    const float2 c = g_WaterFoamHistory.Load(int3(clamp(base + int2(0, 1), 0, last), 0)).rg;
+    const float2 d = g_WaterFoamHistory.Load(int3(clamp(base + int2(1, 1), 0, last), 0)).rg;
+    return lerp(lerp(a, b, f.x), lerp(c, d, f.x), f.y) * saturate(edge / 8.0f);
+#else
+    return 0.0f.xx;
+#endif
+}
 
 // 물속에서 올려다본 수면(R4a). 물 쪽 법선 −N으로 보고, 공기 쪽 굴절 방향 t가 없으면(입사각 48.6° 밖) 전반사다.
 // 투과(스넬 창): 하늘 반구 전체가 약 97° 원뿔 안으로 모이므로 t 방향 하늘을 읽는다. t 방향에 수면 위 물체가 화면에 있으면 그 장면색을 쓴다.
@@ -166,6 +200,13 @@ float3 ShadeWaterUnderside(float3 normal, float3 V, float3 worldPos, WaterDepthS
 
 // 보이는 면 판정. 닫힌 볼륨(옆면·그 수면)은 수체 밖이면서 수면보다 낮은 카메라가 있을 수 있어 높이 비교 없이 CPU 물속 판정만 쓴다.
 // shortcut: UnderwaterImmersion은 장면에 하나라 카메라가 한 수체 안이면 다른 닫힌 볼륨도 물속 시점으로 그린다, 겹쳐 보이는 수체가 생기면 수체별 판정을 넘긴다.
+// 굴절 시선이 읽은 배경이 이 수면 아래 바닥인가. 앞쪽 물체(물 위로 나온 선체 등)·수면보다 높은 점·배경 없음이면 아니다.
+bool WaterRefractedBottomValid(float4 background, float waterY, float waterDistance)
+{
+    return HasWaterBackground(background) && background.y <= waterY &&
+        length(background.xyz - commonData.CameraPos) >= waterDistance - 0.02f;
+}
+
 bool WaterSurfaceVisibleFace(bool frontFace, PS_INPUT input)
 {
     if (input.WaveShading.z > 0.5f)
@@ -208,6 +249,16 @@ float4 main(PS_INPUT input, bool frontFace : SV_IsFrontFace) : SV_TARGET
     if (WATER_SURFACE_DEBUG == 4u)
         return float4(waterLighting.HasPrefilteredMap != 0u ? 1.0f : 0.0f, waterLighting.Aerial.Enabled != 0u ? 1.0f : 0.0f,
             waterLighting.HasSceneLighting != 0u ? 1.0f : 0.0f, 1.0f);
+    if (WATER_SURFACE_DEBUG == 5u)
+    {
+        if (waterLighting.WakeHeight.z <= 0.0f)
+            return float4(0.15f, 0.15f, 0.15f, 1.0f);
+        const float height = WaterWakeSample(input.RestXZ).x;
+        const float level = sqrt(saturate(abs(height) / 0.03f));
+        const float scaled = height / 0.005f;
+        const float contour = abs(height) < 0.001f ? 0.0f : 1.0f - saturate(abs(frac(scaled + 0.5f) - 0.5f) / max(fwidth(scaled), 1.0e-4f));
+        return float4(height > 0.0f ? level : 0.0f, 0.6f * contour, height < 0.0f ? level : 0.0f, 1.0f);
+    }
     float width, height;
     g_SceneColor.GetDimensions(width, height);
     const float2 screenUV = input.Position.xy / float2(width, height);
@@ -239,6 +290,13 @@ float4 main(PS_INPUT input, bool frontFace : SV_IsFrontFace) : SV_TARGET
         surface.Normal = normalize(lerp(other.Normal, surface.Normal, flowWeight));
         surface.SlopeVariance = lerp(other.SlopeVariance, surface.SlopeVariance, flowWeight);
     }
+    // 물체 항적 높이장(B1)의 기울기를 더한다. 높이장을 겹치면 기울기가 더해진다. 흐름 좌표가 아닌 정지 XZ에서 읽는다.
+    const float3 wake = WaterWakeSample(input.RestXZ);
+    [branch] if (any(wake.yz != 0.0f))
+    {
+        const float2 slope = -surface.Normal.xz / max(surface.Normal.y, 0.05f) + wake.yz;
+        surface.Normal = normalize(float3(-slope.x, 1.0f, -slope.y));
+    }
     float3 N = surface.Normal;
     // 시선과 등진 파도 사면은 뒤집지 않고 시선 쪽으로 살짝 굽힌다. 뒤집으면 반사가 엉뚱한 방향으로 튄다.
     const float nDotV = dot(N, V);
@@ -250,28 +308,63 @@ float4 main(PS_INPUT input, bool frontFace : SV_IsFrontFace) : SV_TARGET
     const float3 absorption = max(gMaterial.absorption, 0.0f);
     const float backscattering = max(gMaterial.backscattering, 0.0f);
 
-    // 굴절(R3b, 스넬 법칙): 직선 시선 수심까지 굴절 방향으로 나아간 점을 화면에 투영해 바닥을 다시 읽고, 그 바닥의 수심으로 한 번 더 투영한다.
-    // 수심 0(해안선)이면 이동도 0이라 이음새가 없다. 화면 밖·앞쪽 물체·수면 위 점·배경 없음이면 직전(처음엔 직선 시선) 바닥을 쓴다.
-    // shortcut: 화면 공간이라 화면 밖·가려진 바닥은 직선 시선으로 되돌아간다, 경계 끊김이 문제 되면 레이 마칭 굴절로 바꾼다.
+    // 굴절(R3b → 2026-12-16 흔들림만): 실제 법선 N과 평평한 법선으로 각각 꺾은 시선을 직선 시선 수심까지 내려 화면에 투영하고,
+    // 그 차이만큼만 직선 시선 위치에서 옮겨 바닥을 다시 읽는다(바닥의 수심으로 한 번 더). 평평한 물은 이동이 0이다.
+    // 평평한 수면 기준의 큰 이동(바닥이 1/1.33로 얕아 보이는 효과)까지 옮기면 물속 화면 전체가 화면 높이의 7~23%(카메라 높이 6~1 m)만큼
+    // 밀려 화면 아래 띠·물체 뒤 사각형에 읽을 바닥이 없다(사용자 2026-12-16 확인, RefractionStrength 0이면 사라짐).
+    // shortcut: 바닥이 실제보다 깊어 보인다(겉보기 수심 효과 없음), 얕아 보이는 효과가 필요하면 화면보다 넓은 장면 버퍼가 있어야 한다.
+    // 수심 0(해안선)이면 이동도 0이라 이음새가 없다. 큰 파도에서 이동이 화면 밖·앞쪽 물체에 닿으면:
+    // - 화면 가장자리: 남은 거리의 절반까지만 옮겨 가장자리 쪽 바닥을 압축한다(가장자리 한 줄에 맞춰 자르면 세로 줄무늬로 늘어진다).
+    // - 앞쪽 물체·수면 위 점: 이분 탐색으로 가려지기 직전까지 옮기고 2픽셀 더 물러난다(윤곽 픽셀의 장면색에는 물체색이 섞여 있다).
     float2 refractedUV = screenUV;
     float4 refractedBottom = depth.BackgroundPosition;
-    const float3 T = refract(-V, N, 1.0f / (1.0f + 0.333f * max(gMaterial.refractionStrength, 0.0f)));
-    [branch] if (frontFace && depth.HasBackground && !depth.IsOccluded && T.y < -1.0e-3f)
+    const float eta = 1.0f / (1.0f + 0.333f * max(gMaterial.refractionStrength, 0.0f));
+    const float3 T = refract(-V, N, eta);
+    const float3 flatT = refract(-V, float3(0.0f, 1.0f, 0.0f), eta);
+    [branch] if (frontFace && depth.HasBackground && !depth.IsOccluded && T.y < -1.0e-3f && flatT.y < -1.0e-3f)
     {
         float refractedDepth = depth.VerticalDepth;
+        uint sceneWidth, sceneHeight;
+        g_ScenePosition.GetDimensions(sceneWidth, sceneHeight);
         [unroll] for (int i = 0; i < 2; ++i)
         {
             const float4 clip = mul(commonData.ViewProjection, float4(input.WorldPos + T * (refractedDepth / max(-T.y, 0.1f)), 1.0f));
-            if (clip.w <= 1.0e-4f)
+            const float4 flatClip = mul(commonData.ViewProjection, float4(input.WorldPos + flatT * (refractedDepth / max(-flatT.y, 0.1f)), 1.0f));
+            if (clip.w <= 1.0e-4f || flatClip.w <= 1.0e-4f)
                 break;
-            const float2 uv = clip.xy / clip.w * float2(0.5f, -0.5f) + 0.5f;
-            if (any(uv <= 0.0f) || any(uv >= 1.0f))
+            const float2 target = screenUV + (clip.xy / clip.w - flatClip.xy / flatClip.w) * float2(0.5f, -0.5f);
+            const float2 delta = target - refractedUV;
+            const float edge = 1.0e-3f;
+            const float reachX = delta.x < 0.0f ? (refractedUV.x - edge) / -delta.x : (1.0f - edge - refractedUV.x) / max(delta.x, 1.0e-6f);
+            const float reachY = delta.y < 0.0f ? (refractedUV.y - edge) / -delta.y : (1.0f - edge - refractedUV.y) / max(delta.y, 1.0e-6f);
+            float reach = saturate(0.5f * min(reachX, reachY));
+            float4 background = ReadWaterBackground(g_ScenePosition, refractedUV + delta * reach);
+            [branch] if (!WaterRefractedBottomValid(background, input.WorldPos.y, depth.WaterDistance))
+            {
+                // 직전 바닥(0)은 유효하고 끝점(reach)은 가려졌다. 윤곽 하나를 사이에 둔다고 보고 이분 탐색한다.
+                float valid = 0.0f;
+                float blocked = reach;
+                background = refractedBottom;
+                [unroll] for (int s = 0; s < 4; ++s)
+                {
+                    const float middle = 0.5f * (valid + blocked);
+                    const float4 candidate = ReadWaterBackground(g_ScenePosition, refractedUV + delta * middle);
+                    if (WaterRefractedBottomValid(candidate, input.WorldPos.y, depth.WaterDistance))
+                    {
+                        valid = middle;
+                        background = candidate;
+                    }
+                    else
+                        blocked = middle;
+                }
+                reach = max(valid - 2.0f / max(length(delta * float2(sceneWidth, sceneHeight)), 1.0e-3f), 0.0f);
+                background = reach > 0.0f ? ReadWaterBackground(g_ScenePosition, refractedUV + delta * reach) : refractedBottom;
+                if (!WaterRefractedBottomValid(background, input.WorldPos.y, depth.WaterDistance))
+                    break;
+            }
+            if (reach <= 0.0f)
                 break;
-            const float4 background = ReadWaterBackground(g_ScenePosition, uv);
-            if (!HasWaterBackground(background) || background.y > input.WorldPos.y ||
-                length(background.xyz - commonData.CameraPos) < depth.WaterDistance - 0.02f)
-                break;
-            refractedUV = uv;
+            refractedUV += delta * reach;
             refractedBottom = background;
             refractedDepth = input.WorldPos.y - background.y;
         }
@@ -292,18 +385,34 @@ float4 main(PS_INPUT input, bool frontFace : SV_IsFrontFace) : SV_TARGET
     // 거품 덮임(야코비안·마루 높이는 픽셀에서 다시 평가한 값): 마루가 접히는 곳(야코비안 0.8 미만부터) + 수심이 얕은 곳(해안선과 물에 잠긴 물체 둘레, 화면에 보이는 깊이만)
     // + 파도가 부서지는 곳(마루 높이가 정지 수심의 약 0.4배 이상, 파고/수심 0.78 기준). 쇄파 거품은 마루와 함께 해안으로 밀려온다.
     // 해안·쇄파 거품은 흐르는 얼룩으로 띠를 끊는다.
-    // shortcut: 쇄파 거품은 마루가 지나면 바로 사라진다(남아서 옅어지는 지속성 없음), 시간 누적 버퍼가 생기면 추가한다.
+    // 마루 거품은 지속성 버퍼(R5c-1)의 접힘 이력으로 마루가 지난 뒤에도 수 초 남아 옅어진다. 이력은 진폭 배율 1 기준이라 수심 감쇠 배율을 곱한다.
+    // shortcut: 쇄파·해안 거품은 바닥 깊이가 화면 공간에만 있어 이력에 넣지 않는다(마루가 지나면 바로 사라진다), 바닥 높이를 Compute에서 읽게 되면 넣는다.
     const bool waves = input.WaveShading.y > 0.0f;
     const bool hasBottom = frontFace && depth.HasBackground && !depth.IsOccluded; // 물속에서 보면 배경이 수면 위라 해안 판정이 없다
-    const float crestCoverage = waves ? saturate((0.8f - surface.Jacobian) * 2.0f) : 0.0f;
+    // 항적 거품(B2)은 파도와 관계없이 더한다(파도 없는 호수의 배도 남긴다): 버퍼 g(선체 접촉·고물 난류 꼬리) + 항적 높이장 마루가
+    // 가파른 곳(기울기 0.15~0.35, 깊은 물 쇄파 한계 약 0.45보다 낮게 시작). 작은 배의 V자 팔은 완만해 대부분 뱃머리 근처에만 생긴다.
+    // shortcut: 높이장 마루 거품은 지속되지 않는다(마루와 함께 움직인다), V자 팔에 남는 거품 줄이 필요하면 버퍼에 넣는다.
+    const float2 history = WaterFoamHistorySample(input.RestXZ, input.WaveShading.x);
+    const float wakeCrest = wake.x > 0.0f ? smoothstep(0.15f, 0.35f, length(wake.yz)) : 0.0f;
+    const float historyFold = waves ? input.WaveScale * history.x : 0.0f;
+    const float crestCoverage = waves ? saturate((max(1.0f - surface.Jacobian, historyFold) - 0.2f) * 2.0f) : 0.0f;
     const float shoreCoverage = hasBottom ? 1.0f - smoothstep(0.0f, max(gMaterial.shoreFoamWidth, 0.01f), depth.VerticalDepth) : 0.0f;
     const float restDepth = input.RestWaterLevel - depth.BackgroundPosition.y;
     const float breakingCoverage = waves && hasBottom ? smoothstep(0.3f, 0.6f, surface.Elevation / max(restDepth, 0.05f)) : 0.0f;
     const float edgeCoverage = (shoreCoverage + breakingCoverage) * WaterFoamPatchiness(input.RestXZ, input.WaveShading.x);
-    const float foamCoverage = saturate((crestCoverage + edgeCoverage) * max(gMaterial.foamStrength, 0.0f));
-    float foam = WaterFoamMask(flowXZ, rippleTime, foamCoverage);
+    const float foamCoverage = saturate((crestCoverage + edgeCoverage + history.y + wakeCrest) * max(gMaterial.foamStrength, 0.0f));
+    // 수면 바로 아래 잠긴 방울 층(R5c-2): 같은 덮임의 70%를 다른 무늬 위치에서 읽는다.
+    const float2 submergedOffset = float2(3.7f, -5.3f);
+    float foamThickness, submergedThickness;
+    float foam = WaterFoamMask(flowXZ, rippleTime, foamCoverage, foamThickness);
+    float submerged = WaterFoamMask(flowXZ + submergedOffset, rippleTime, foamCoverage * 0.7f, submergedThickness);
     [branch] if (flowing)
-        foam = lerp(WaterFoamMask(flowXZOther, rippleTime, foamCoverage), foam, flowWeight);
+    {
+        float otherThickness;
+        foam = lerp(WaterFoamMask(flowXZOther, rippleTime, foamCoverage, otherThickness), foam, flowWeight);
+        foamThickness = lerp(otherThickness, foamThickness, flowWeight);
+        submerged = lerp(WaterFoamMask(flowXZOther + submergedOffset, rippleTime, foamCoverage * 0.7f, otherThickness), submerged, flowWeight);
+    }
     if (depth.IsOccluded || !WaterSurfaceVisibleFace(frontFace, input))
         discard;
     const float roughness = WaterEffectiveRoughness(clamp(gMaterial.roughness, 0.02f, 1.0f), surface.SlopeVariance);
@@ -330,14 +439,19 @@ float4 main(PS_INPUT input, bool frontFace : SV_IsFrontFace) : SV_TARGET
         return float4(reflection * fresnel, 1.0f);
     if (WATER_SURFACE_DEBUG == 2u)
         return float4(body * (1.0f - fresnel), 1.0f);
-    // 거품은 수면을 덮는 흰 램버트 층이라 반사·정반사·물 몸체를 모두 가린다.
-    const float3 color = lerp(lerp(body, reflection, fresnel) + WaterSunSpecular(N, V, roughness),
-        WATER_FOAM_ALBEDO * WaterDownwelling(legacyZenith), foam);
+    // 잠긴 방울(R5c-2)은 0.3 m 아래에서 물을 왕복 0.6 m 지나 청록으로 물든 거품 빛으로 물 몸체를 일부 가린다. 바닥이 그보다 얕으면 줄인다.
+    const float3 extinction = absorption + backscattering;
+    const float submergedCover = submerged * 0.6f * saturate(bottomDepth / 0.3f);
+    const float3 bubbleBody = lerp(body, WaterFoamRadiance(N, 1.0f, extinction, legacyZenith) * exp(-extinction * 0.6f), submergedCover);
+    // 수면 거품은 반사·정반사·물 몸체를 모두 가리는 층이다. 덮는 정도와 색은 두께를 따른다(WaterFoamMask, WaterFoamRadiance).
+    const float3 color = lerp(lerp(bubbleBody, reflection, fresnel) + WaterSunSpecular(N, V, roughness),
+        WaterFoamRadiance(N, foamThickness, extinction, legacyZenith), foam);
 
     // 굴절된 장면색에는 이미 대기·안개가 들어 있으므로 그 몫(투과분)은 다시 적용하지 않는다.
-    // ApplyWaterAtmosphere는 넘긴 값에 (1 - surfaceWeight)를 곱해 이미 대기가 적용된 몫으로 본다. 그 몫이 transmitted × (1 - fresnel) × (1 - foam)이 되게 나눠 넘긴다.
+    // ApplyWaterAtmosphere는 넘긴 값에 (1 - surfaceWeight)를 곱해 이미 대기가 적용된 몫으로 본다.
+    // 그 몫이 transmitted × (1 - fresnel) × (1 - foam) × (1 - 잠긴 방울)이 되게 나눠 넘긴다.
     const float meanTransmittance = dot(transmittance, 1.0f / 3.0f);
-    const float surfaceWeight = 1.0f - (1.0f - fresnel) * (1.0f - foam) * meanTransmittance;
+    const float surfaceWeight = 1.0f - (1.0f - fresnel) * (1.0f - foam) * (1.0f - submergedCover) * meanTransmittance;
     return float4(ApplyWaterAtmosphere(color, input.WorldPos, commonData.CameraPos, surfaceWeight,
         transmitted / max(meanTransmittance, 1.0e-4f)), 1.0f);
 }

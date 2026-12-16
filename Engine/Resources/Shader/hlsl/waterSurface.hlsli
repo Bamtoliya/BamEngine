@@ -149,6 +149,20 @@ float3 WaterDownwelling(float3 legacyZenith)
     return incident;
 }
 
+// 거품 층의 밝기(R5c-2). 햇빛은 수면 법선에 감싼 램버트(wrap 0.3, 방울 속 다중 산란)라 해를 등진 마루 사면의 거품이 어둡다.
+// 하늘빛은 위 반구 그대로다. 얇은 막(thickness 0)은 막 아래 물빛이 비쳐 물을 0.2 m 지난 색(청록)으로 물든다.
+float3 WaterFoamRadiance(float3 normal, float thickness, float3 extinction, float3 legacyZenith)
+{
+    float3 incident = SampleWaterSurfaceSky(float3(0.0f, 1.0f, 0.0f), 1.0f, legacyZenith);
+    if (waterLighting.HasSceneLighting != 0u)
+    {
+        const float wrap = 0.3f;
+        const float sun = saturate((dot(normal, waterLighting.SunDirection) + wrap) / (1.0f + wrap)) * saturate(waterLighting.SunDirection.y * 4.0f);
+        incident += waterLighting.SunColor * (waterLighting.SunIntensity * sun * (1.0f / 3.14159265f));
+    }
+    return WATER_FOAM_ALBEDO * incident * lerp(exp(-extinction * 0.2f), 1.0f, thickness);
+}
+
 float3 WaterInscatter(float3 absorption, float backscattering, float3 transmittance, float3 legacyZenith)
 {
     const float3 albedo = 0.33f * backscattering / max(absorption + backscattering, 1.0e-4f);
@@ -160,9 +174,12 @@ float3 WaterInscatter(float3 absorption, float backscattering, float3 transmitta
 // 멀어져 밉이 무늬를 평균하면 경계를 넓혀 평균 밝기가 덮임 비율에 가깝게 남는다.
 // 덮임은 WATER_FOAM_MAX_COVERAGE에서 멈춘다. 짙은 거품 안에도 그만큼 물이 비치는 구멍(방울 사이)이 남는다.
 // 반드시 균일한 흐름에서 부른다(내부에서 ddx/ddy를 쓴다).
-// shortcut: 거품이 시간이 지나며 남고 옅어지는 지속성 없음(마루를 떠나면 바로 사라진다), 시간 누적 버퍼가 생기면 추가한다.
-float WaterFoamMask(float2 restXZ, float time, float coverage)
+// 마루 거품이 남아 옅어지는 지속성은 덮임 쪽에서 다룬다(waterSurfacePS의 거품 지속성 버퍼, R5c-1).
+// thickness(R5c-2): 밀도가 임계값을 넘은 정도(0 가장자리의 얇은 막 ~ 1 무늬 안쪽의 짙은 덩어리). 얇은 막은 반투명해 덮는 정도가 0.45까지 준다.
+// 멀어서 밉이 무늬를 평균하면 두께를 1로 둬 평균 밝기가 덮임 비율에 가깝게 남는다.
+float WaterFoamMask(float2 restXZ, float time, float coverage, out float thickness)
 {
+    thickness = 0.0f;
     const float2 footprintDx = ddx(restXZ);
     const float2 footprintDy = ddy(restXZ);
     const float2 wind = normalize(waterLighting.OceanRipple.xy + float2(1.0e-5f, 0.0f));
@@ -186,8 +203,10 @@ float WaterFoamMask(float2 restXZ, float time, float coverage)
     if (coverage <= 0.0f)
         return 0.0f;
     const float threshold = sqrt(saturate(1.0f - min(coverage, WATER_FOAM_MAX_COVERAGE)));
-    const float softness = 0.06f + 0.4f * saturate(log2(max(texels, 1.0f)) / 6.0f);
-    return smoothstep(threshold - softness, threshold + softness, density) * saturate(coverage * 20.0f);
+    const float far = saturate(log2(max(texels, 1.0f)) / 6.0f);
+    const float softness = 0.06f + 0.4f * far;
+    thickness = lerp(saturate((density - threshold) / max(1.0f - threshold, 0.05f)), 1.0f, far);
+    return smoothstep(threshold - softness, threshold + softness, density) * saturate(coverage * 20.0f) * lerp(0.45f, 1.0f, thickness);
 }
 
 // 해안·접촉·쇄파 거품의 덮임 배율(0~2, 평균 약 1). 크기가 다른 두 얼룩(약 3 m, 1 m)이 서로 다른 방향으로 흘러 띠가 끊기고 모양이 바뀐다.

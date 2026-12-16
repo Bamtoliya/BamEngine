@@ -215,6 +215,37 @@ private:
 		const CameraBuffer& camera, const mat4& projection, const Scene* scene, double frameTime, const SkyAtmosphereData& skyData,
 		RHITexture& shape, RHITexture& weather, uint32 divisor, bool temporal, RHIPipeline* sunCachePipeline);
 
+	// 거품 지속성 버퍼(R5c-1, 계획 3.18절). 카메라 주변 정지 좌표 공간의 마루 접힘 이력을 두 장 번갈아 쓴다.
+	struct WaterFoamHistory
+	{
+		std::array<RHITexture*, 2> Textures{};
+		uint32 WriteIndex = 0;
+		bool Valid = false;
+		vec2 Origin{ 0.0f }; // 표류 좌표(정지 XZ − Drift)의 버퍼 최소점, 텍셀 배수
+		vec2 Drift{ 0.0f };  // 누적 바람 표류(m)
+		double Time = 0.0;
+	};
+	// 이번 프레임 버퍼를 갱신하고 물 패스가 읽을 텍스처를 돌려준다. outParams는 WaterLightingData::FoamHistory 값이다.
+	// waterLighting은 파도 표가 든 WaterLightingData(b1, space3로 묶는다)이고 wind는 OceanRipple.xy다.
+	// wakeSources는 항적 원천(R5c-3) vec4 쌍 wakeSourceCount개다(DeferredSceneInputs::CollectWaterWakeSources).
+	RHITexture* UpdateWaterFoamHistory(RHI& rhi, RHIPipeline& pipeline, const void* waterLighting, uint32 waterLightingSize,
+		const vec2& wind, const vec3& cameraPosition, double frameTime, const vec4* wakeSources, uint32 wakeSourceCount, vec4& outParams);
+
+	// 물체 항적 높이장(B1, 계획 3.19절). 카메라 주변 월드 XZ의 iWave 상태를 두 장 번갈아 쓰며 고정 시간 간격으로 진행한다.
+	struct WaterWake
+	{
+		std::array<RHITexture*, 2> Textures{};
+		uint32 WriteIndex = 0;      // 다음에 쓸 텍스처, 최신 상태는 WriteIndex ^ 1
+		bool Valid = false;
+		vec2 Origin{ 0.0f };        // 버퍼 최소 월드 XZ, 텍셀 배수
+		double Time = 0.0;          // 최신 상태의 시뮬레이션 시각
+		double LastSourceTime = 0.0; // 원천이 마지막으로 있던 프레임 시각(원천이 없어도 남은 파가 잦아들 때까지 돌린다)
+	};
+	// 이번 프레임 단계(0~4회)를 진행하고 물 패스가 읽을 최신 상태를 돌려준다. outParams는 WaterLightingData::WakeHeight 값이다.
+	// wakeSources는 CollectWaterWakeSources의 vec4 쌍이다(흘수는 둘째 vec4의 z).
+	RHITexture* UpdateWaterWake(RHI& rhi, RHIPipeline& pipeline, const vec3& cameraPosition, double frameTime, const vec4* wakeSources,
+		uint32 wakeSourceCount, vec4& outParams);
+
 	struct CloudTemporalState
 	{
 		TemporalHistory History;
@@ -242,6 +273,10 @@ private:
 	bool m_CloudTraceShaderMissing = false;
 	bool m_CloudSunCacheShaderMissing = false;
 	AtmosphereViewLut m_AerialPerspectiveLut;
+	WaterFoamHistory m_WaterFoam;
+	bool m_WaterFoamShaderMissing = false;
+	WaterWake m_WaterWake;
+	bool m_WaterWakeShaderMissing = false;
 	bool m_SkyViewShaderMissing = false;
 	bool m_AerialPerspectiveShaderMissing = false;
 	bool m_SkyIblCaptureShaderMissing = false;
