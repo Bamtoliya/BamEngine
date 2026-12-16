@@ -88,9 +88,25 @@ def run_audit(repo_root: Path) -> dict:
     bam_editor_by_module: dict[str, int] = {}
     client_editor_leaks: list[str] = []
 
+    isolated_genre_sources: set[str] = set()
+    for cmake_rel in [
+        "Engine/CMake/GameplayTemplates.cmake",
+        "Engine/CMake/GameplayCombat.cmake",
+        "Engine/CMake/RLBenchmarks.cmake",
+    ]:
+        cmake_path = repo_root / cmake_rel
+        if cmake_path.exists():
+            for m in re.finditer(r"\$\{ENGINE_SOURCE_DIR\}/([A-Za-z0-9_./]+\.cpp)", cmake_path.read_text(encoding="utf-8", errors="ignore")):
+                isolated_genre_sources.add(f"Engine/Source/{m.group(1)}")
+
     for rel in GENRE_ENGINE_FILES:
         if (repo_root / rel).exists():
             genre_leaks.append(rel)
+
+    unisolated_genre_cpp = [
+        rel for rel in genre_leaks
+        if rel.endswith(".cpp") and rel not in isolated_genre_sources
+    ]
 
     for path in engine_files:
         rel = rel_posix(path, repo_root)
@@ -156,6 +172,7 @@ def run_audit(repo_root: Path) -> dict:
         "summary": {
             "LAY-01_sample_shader_files": len(sample_leaks),
             "LAY-01_genre_engine_files": len(genre_leaks),
+            "LAY-01_genre_engine_unisolated_cpp": len(unisolated_genre_cpp),
             "LAY-02_engine_imgui_includes": len(editor_imgui_leaks),
             "LAY-02_engine_editor_shaders": len(editor_shader_leaks),
             "LAY-02_engine_preview_branches": len(preview_string_leaks),
@@ -168,6 +185,7 @@ def run_audit(repo_root: Path) -> dict:
         "details": {
             "LAY-01_sample_shader_leaks": sample_leaks,
             "LAY-01_genre_engine_files": genre_leaks,
+            "LAY-01_genre_engine_unisolated_cpp": unisolated_genre_cpp,
             "LAY-02_engine_imgui_includes": editor_imgui_leaks,
             "LAY-02_engine_editor_shaders": editor_shader_leaks,
             "LAY-02_engine_preview_branches": preview_string_leaks,

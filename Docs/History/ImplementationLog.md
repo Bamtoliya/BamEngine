@@ -67,6 +67,14 @@ This document tracks implementation details, architectural decisions, and techni
   - 사용자 `GenerateLocalization CompileShaders Engine Editor` 및 `Tools/MCP` `npm run build`·`npm test` 통과.
   - `RenderingFeatureLab` MCP 실환경에서 `fsrActive: true`(`1280×720 → 1920×1080`) 떨림 해소, `Sharpen` CAS(`1.2` 링잉 없음)·`Bloom` 토글, `Shadow` 패스 토글 동작을 확인했다.
 
+### [2026-12-17] 계층 책임 분리 Phase 3-B-3 (옵션 A 3단계): `EngineGameplayTemplates` 옵션 통합 및 `LAY-01_genre_engine_unisolated_cpp == 0`
+
+- **`EngineGameplayTemplates` 조건부 통합 (`Engine/CMake/GameplayTemplates.cmake`, `Engine/CMakeLists.txt`)**:
+  - `EngineGameplayTemplates`(`ActionCombatHelpers.cpp`, `Platformer2DHelpers.cpp`, `StrategyRpgHelpers.cpp`)를 `BAMENGINE_WITH_GAMEPLAY_PACK` 조건부로 편입해 `EngineGameplayCombat`과 함께 단일 옵션으로 제어할 수 있게 했다.
+- **정적 감사 지표 정밀화 (`Tools/Audit/ArchitectureAuditor/audit_layer_boundaries.py`)**:
+  - `GameplayTemplates.cmake`·`GameplayCombat.cmake`·`RLBenchmarks.cmake`에 격리된 `.cpp`를 제외해 미격리 장르 구현을 추적하는 `LAY-01_genre_engine_unisolated_cpp` 지표를 추가했다.
+- **검증**: 정적 경계 감사 통과(`LAY-01_genre_engine_unisolated_cpp: 0`, `LAY-02: 0`, `LAY-05: 0`, `LAY-06: 0`) 및 사용자 기본 빌드(`BAMENGINE_WITH_GAMEPLAY_PACK=ON`) 통과 확인(`-DBAMENGINE_WITH_GAMEPLAY_PACK=OFF` 별도 구성 빌드는 미검증).
+
 ### [2026-12-17] 계층 책임 분리 Phase 3-B-3 (옵션 A 2단계): `Network`·`DebugRenderer`·`Graph`의 `BAM_WITH_GAMEPLAY_PACK` 가드 완료
 
 - **네트워크/에디터 디버그 가드 (`NetworkGameplayBindings.cpp`, `DebugRenderer.cpp`)**:

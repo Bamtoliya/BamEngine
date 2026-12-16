@@ -77,8 +77,10 @@ set(_engine_object_targets
     EngineShaderReflection
     EngineDataTable
     EngineResourceDependencies
-    EngineGameplayTemplates
 )
+if(BAMENGINE_WITH_GAMEPLAY_PACK)
+    list(APPEND _engine_object_targets EngineGameplayTemplates)
+endif()
 if(NOT BAMENGINE_SHIPPING)
     list(APPEND _engine_object_targets EngineRLBenchmarks)
 endif()
@@ -141,13 +143,15 @@ target_sources(Engine PRIVATE
     $<TARGET_OBJECTS:EngineShaderReflection>
     $<TARGET_OBJECTS:EngineDataTable>
     $<TARGET_OBJECTS:EngineResourceDependencies>
-    $<TARGET_OBJECTS:EngineGameplayTemplates>
 )
 if(NOT BAMENGINE_SHIPPING)
     target_sources(Engine PRIVATE $<TARGET_OBJECTS:EngineRLBenchmarks>)
 endif()
 if(BAMENGINE_WITH_GAMEPLAY_PACK)
-    target_sources(Engine PRIVATE $<TARGET_OBJECTS:EngineGameplayCombat>)
+    target_sources(Engine PRIVATE
+        $<TARGET_OBJECTS:EngineGameplayTemplates>
+        $<TARGET_OBJECTS:EngineGameplayCombat>
+    )
 endif()
 if(NOT EMSCRIPTEN)
     target_sources(Engine PRIVATE $<TARGET_OBJECTS:EngineNetworkCore>)
