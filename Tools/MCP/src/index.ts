@@ -307,17 +307,84 @@ async function main() {
     async (args) => toMcpToolResult(await router.captureViewport(args))
   );
 
+  const vec2 = z.array(z.number()).length(2);
   const vec3 = z.array(z.number()).length(3);
+
+  server.tool(
+    "get_viewport_camera",
+    "Get the live Editor scene-viewport camera state (position, forward, rotation, projection, fov, clip planes, speed; live Editor only).",
+    {},
+    async () => toMcpToolResult(await router.getViewportCamera())
+  );
+
   server.tool(
     "set_viewport_camera",
-    "Move the live Editor scene-viewport camera to look at a world point or entity (works during PIE; use capture_viewport view=scene afterwards).",
+    "Control the live Editor scene-viewport camera: look at a target/entity, or set position, rotation, projection, fov, speed, and clip planes (works during PIE; live Editor only).",
     {
       target: vec3.optional().describe("World point to look at [x, y, z]."),
       entityId: z.number().int().positive().optional().describe("Look at this entity's current world position (overrides target)."),
       position: vec3.optional().describe("Absolute camera position [x, y, z]."),
-      offset: vec3.optional().describe("Camera position relative to the target (used when position is omitted; default [0, 7, 7])."),
+      offset: vec3.optional().describe("Camera position relative to the target (used when target/entityId is set and position is omitted; default [0, 7, 7])."),
+      rotation: vec3.optional().describe("Camera control rotation [pitch, yaw, roll] in degrees (used when target/entityId is omitted)."),
+      projection: z.enum(["perspective", "orthographic"]).optional().describe("Camera projection mode."),
+      fov: z.number().min(1).max(170).optional().describe("Vertical field of view in degrees (1..170)."),
+      speed: z.number().positive().optional().describe("Editor camera fly speed (> 0)."),
+      nearPlane: z.number().positive().optional().describe("Near clip plane distance (> 0)."),
+      farPlane: z.number().positive().optional().describe("Far clip plane distance (> nearPlane)."),
     },
     async (args) => toMcpToolResult(await router.setViewportCamera(args))
+  );
+
+  server.tool(
+    "get_viewport_debug_options",
+    "Inspect live Editor Scene Viewport debug overlays, realtime mode, render target preview, and channel filter (live Editor only).",
+    {},
+    async () => toMcpToolResult(await router.getViewportDebugOptions())
+  );
+
+  server.tool(
+    "set_viewport_debug_options",
+    "Partially update live Editor Scene Viewport debug overlays, realtime mode, render target preview, and channel view (live Editor only).",
+    {
+      grid: z.boolean().optional().describe("Show/hide viewport grid."),
+      colliders: z.boolean().optional().describe("Show/hide physics collider wireframe overlay."),
+      gameplayGizmos: z.boolean().optional().describe("Show/hide gameplay gizmos overlay."),
+      navGrid: z.boolean().optional().describe("Show/hide NavGrid overlay."),
+      navMesh: z.boolean().optional().describe("Show/hide NavMesh overlay."),
+      realtime: z.boolean().optional().describe("Toggle realtime viewport updates."),
+      showFinalComposed: z.boolean().optional().describe("Show final composed output (true) or preview RT (false)."),
+      previewRenderTarget: z.string().optional().describe("Render target name to preview (empty string restores final composed output)."),
+      channelView: z.enum(["rgba", "rgb", "r", "g", "b", "a"]).optional().describe("Channel filter mask for render target inspection."),
+    },
+    async (args) => toMcpToolResult(await router.setViewportDebugOptions(args))
+  );
+
+  server.tool(
+    "get_editor_stats",
+    "Get live Editor frame timing (FPS, deltaTime, totalTime, fixedStep, targetFps, timeScale), PIE state, entity count, and RHI frame metrics (live Editor only).",
+    {},
+    async () => toMcpToolResult(await router.getEditorStats())
+  );
+
+  server.tool(
+    "raycast_scene",
+    "Cast a 3D physics ray in the active Editor scene and return closest or all hits (live Editor only).",
+    {
+      origin: vec3.describe("Ray origin [x, y, z]."),
+      direction: vec3.describe("Ray direction [x, y, z] (non-zero; normalized automatically)."),
+      maxDistance: z.number().positive().optional().describe("Maximum ray distance (> 0, default 1000.0)."),
+      all: z.boolean().optional().describe("Return all hits along the ray instead of only the closest hit (default false)."),
+    },
+    async (args) => toMcpToolResult(await router.raycastScene(args))
+  );
+
+  server.tool(
+    "get_entity_bounds",
+    "Compute the world-space AABB (min, max, center, extents) of an entity from its mesh renderer and/or collider components (live Editor only).",
+    {
+      entityId: z.number().int().positive().describe("Persistent entity ID."),
+    },
+    async (args) => toMcpToolResult(await router.getEntityBounds(args))
   );
 
   server.tool(
@@ -327,6 +394,36 @@ async function main() {
       action: z.enum(["play", "stop", "pause", "resume", "step"]).describe("PIE control action."),
     },
     async (args) => toMcpToolResult(await router.controlPie(args))
+  );
+
+  server.tool(
+    "inject_pie_input",
+    "Inject virtual keyboard/mouse input during Play In Editor (Play or Pause state; live Editor only).",
+    {
+      enabled: z.boolean().optional().describe("Enable or disable virtual input mode."),
+      gameplayInput: z.boolean().optional().describe("Enable or disable virtual gameplay input routing."),
+      clear: z.boolean().optional().describe("Clear all held virtual keys, mouse buttons, delta, and scroll before applying new events."),
+      keys: z.array(z.object({
+        key: z.string().describe("Engine key name (e.g. 'W', 'Space', 'LShift', 'Escape')."),
+        pressed: z.boolean().describe("Key pressed state."),
+      })).optional().describe("Virtual key state updates."),
+      mouseButtons: z.array(z.object({
+        button: z.enum(["left", "right", "middle", "x1", "x2"]).describe("Mouse button name."),
+        pressed: z.boolean().describe("Button pressed state."),
+      })).optional().describe("Virtual mouse button state updates."),
+      mouseDelta: vec2.optional().describe("Virtual mouse movement delta [dx, dy] added for the next frame."),
+      mouseScroll: vec2.optional().describe("Virtual mouse scroll delta [sx, sy] added for the next frame."),
+    },
+    async (args) => toMcpToolResult(await router.injectPieInput(args))
+  );
+
+  server.tool(
+    "set_time_scale",
+    "Set the engine TimeManager time scale in [0.0, 10.0] (live Editor only).",
+    {
+      scale: z.number().min(0).max(10).describe("Time scale multiplier (0.0 = frozen, 1.0 = normal, up to 10.0)."),
+    },
+    async (args) => toMcpToolResult(await router.setTimeScale(args))
   );
 
   server.tool(

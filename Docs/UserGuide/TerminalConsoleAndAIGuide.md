@@ -174,7 +174,7 @@ Claude Code, Codex, Cursor, Antigravity 등 stdio MCP를 지원하는 클라이�
 
 > **다른 게임 프로젝트를 열 때**: `--project`를 해당 게임 프로젝트 폴더로 지정하고 `--engine-root`만 BamEngine 루트로 유지하면 됩니다. 새 프로젝트를 에디터에서 생성할 때 `AGENTS.md`, `Docs/GameQuickReference.md`, `Config/engine-schema.json` 사본이 자동으로 함께 생성됩니다.
 
-### 4.4 제공 MCP 도구 (34종)
+### 4.4 제공 MCP 도구 (42종)
 
 | 분류 | 도구명 | 동작 모드 | 설명 |
 | --- | --- | --- | --- |
@@ -190,6 +190,9 @@ Claude Code, Codex, Cursor, Antigravity 등 stdio MCP를 지원하는 클라이�
 | 조회 | `get_scene_hierarchy` | Live / Offline | 엔티티 계층(부모·자식) 및 부착 컴포넌트 목록 조회 |
 | 조회 | `inspect_entity` | Live / Offline | 특정 영구 ID 엔티티의 직렬화된 컴포넌트 데이터 전체 조회 |
 | 조회 | `get_recent_logs` | Live / Offline | 에디터 실시간 로그 링 버퍼(최대 1024건) 또는 `Logs/*.log` 조회 |
+| 조회 | `get_editor_stats` | Live 전용 | FPS, 델타타임, `TimeScale`, PIE 상태, 엔티티 수, RHI 드로우콜·프레임 통계 조회 |
+| 조회 | `raycast_scene` | Live 전용 | 씬 물리 레이캐스트(`PhysicsSystem::Raycast`/`RaycastAll`)로 히트 엔티티·좌표·노멀 조회 |
+| 조회 | `get_entity_bounds` | Live 전용 | 엔티티의 월드 AABB(`min`, `max`, `center`, `extents`) 조회 |
 | 편집 | `create_entity` | Live(Undo) / Offline | 새 엔티티 생성 |
 | 편집 | `delete_entity` | Live(Undo) / Offline | 영구 ID로 엔티티 삭제 |
 | 편집 | `reparent_entity` | Live(Undo) / Offline | 부모 변경 (`0`이면 루트로 분리, 순환 계층 자동 거부) |
@@ -206,8 +209,13 @@ Claude Code, Codex, Cursor, Antigravity 등 stdio MCP를 지원하는 클라이�
 | 씬 | `open_scene` | Live 전용 | 에디터에서 다른 `.bamscene.json` 열기 (`SCENE_DIRTY` 보호, 로딩 대기) |
 | 검증 | `validate_scene` | Live / Offline | 씬 아카이브·스키마·누락 리소스 검증 |
 | 관찰 | `capture_viewport` | Live / Offline | Scene/Game 뷰포트(Live) 또는 `Client --screenshot`(Offline) PNG 캡처 + base64 이미지 블록 반환 |
-| 관찰 | `set_viewport_camera` | Live 전용 | Scene 뷰포트 카메라를 대상 좌표/엔티티로 이동 (PIE 중 가능) |
+| 관찰 | `get_viewport_camera` | Live 전용 | Scene 뷰포트 카메라 위치·방향·회전·투영 모드·FOV·클립 평면·이동 속도 조회 |
+| 관찰 | `set_viewport_camera` | Live 전용 | Scene 뷰포트 카메라 이동·주시(`target`/`entityId`) 및 회전·투영·FOV·클립 평면·속도 제어 |
+| 관찰 | `get_viewport_debug_options` | Live 전용 | 뷰포트 그리드·콜라이더·기즈모·NavGrid/NavMesh·실시간·RT 프리뷰·채널 필터 상태 조회 |
+| 관찰 | `set_viewport_debug_options` | Live 전용 | 뷰포트 디버그 오버레이 및 렌더 타겟/채널 프리뷰 토글 |
 | 제어 | `control_pie` | Live 전용 | PIE `play` / `stop` / `pause` / `resume` / `step` 제어 |
+| 제어 | `inject_pie_input` | Live 전용 | PIE 실행 중 가상 키보드·마우스 입력(`InputManager` Virtual Input) 주입 |
+| 제어 | `set_time_scale` | Live 전용 | `Engine::TimeManager` 전역 시간 배속(`0.0..10.0`) 설정 |
 | 지형 | `terrain_get_info` | Live 전용 | 씬 내 `TerrainComponent`/`LandscapeComponent` 정보 조회 |
 | 지형 | `terrain_sample_height` | Live 전용 | 월드 XZ 좌표의 지형 높이·속성 샘플링 |
 | 지형 | `terrain_sculpt` | Live(Undo) 전용 | 지형 브러시 스컬프팅 (`raise`/`lower`/`smooth`/`flatten`/`noise`/`terrace`/`erode`/`pinch`/`clay`) |

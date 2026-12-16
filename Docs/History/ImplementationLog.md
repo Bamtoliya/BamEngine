@@ -2,6 +2,20 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-16] MCP 확장 Phase F~H: 뷰포트 디버그·카메라·통계·물리 조회·PIE 입력/배속
+
+- **구현**:
+  - **Phase F(뷰포트 디버그 접근자)**: `SceneViewportPanel`의 그리드/콜라이더/게임플레이 기즈모/NavGrid/NavMesh/실시간/최종 합성/RT 프리뷰 접근자 및 `ChannelFilter::GetChannelView`/`SetChannelView` 공개.
+  - **Phase G(시간 배속)**: `Engine::TimeManager::GetTimeScale`/`SetTimeScale`(0.0~10.0) 추가.
+  - **Phase H(브리지 RPC·MCP 도구 연결)**:
+    - 카메라: `viewport.get_camera`(`get_viewport_camera`) 추가, `viewport.set_camera`(`set_viewport_camera`)에 `rotation`/`projection`/`fov`/`speed`/`nearPlane`/`farPlane` 선택 인자 및 `target`/`entityId` 없이 단독 제어 지원.
+    - 디버그 오버레이·RT 프리뷰: `viewport.get_debug_options`(`get_viewport_debug_options`), `viewport.set_debug_options`(`set_viewport_debug_options`, `previewRenderTarget`/`showFinalComposed`를 `grid`보다 먼저 적용).
+    - 프레임·렌더·씬 통계: `editor.get_stats`(`get_editor_stats`, `TimeManager` + `PIEManager` + `Scene` 엔티티 수 + `Renderer::GetRHI()->GetLastFrameMetrics()`).
+    - 공간·물리 조회: `scene.raycast`(`raycast_scene`, `PhysicsSystem::Raycast`/`RaycastAll`), `scene.get_bounds`(`get_entity_bounds`, `StaticMeshRendererComponent`/`SkinnedMeshRendererComponent`/`ColliderComponent` 월드 AABB).
+    - PIE 가상 입력·배속: `pie.inject_input`(`inject_pie_input`, Edit 상태 거부 `INVALID_PIE_STATE`, `InputManager` Virtual Input 래핑), `pie.set_time_scale`(`set_time_scale`).
+- **수정 파일**: `Editor/Source/ImGui/ViewportPanel/Public/SceneViewportPanel.h`, `Editor/Source/ImGui/ViewportPanel/Private/SceneViewportPanel.cpp`, `Engine/Source/Time/Public/TimeManager.h`, `Engine/Source/Time/Private/TimeManager.cpp`, `Editor/Source/ImGui/ViewportPanel/Public/ChannelFilter.h`, `Editor/Source/Automation/Public/EditorBridgeService.h`, `Editor/Source/Automation/Private/EditorBridgeService.cpp`, `Tools/MCP/src/router.ts`, `Tools/MCP/src/index.ts`, `Tools/MCP/test/router.test.ts`.
+- **검증**: 사용자 `Engine`/`Editor` C++ 빌드(`cmake --build build --target Engine Editor --config Debug`) 및 `Tools/MCP` TypeScript 빌드·단위 테스트(`npm run build`, `npm test`) 통과 보고(2026-12-16). 미확인: 실행 중인 에디터에서 Phase F~H 신규·확장 RPC(`viewport.get_camera`/`set_camera`, `viewport.get_debug_options`/`set_debug_options`, `editor.get_stats`, `scene.raycast`/`get_bounds`, `pie.inject_input`/`set_time_scale`)의 실환경 E2E 호출 검증.
+
 ### [2026-12-16] MCP 확장 Phase A~E: 씬 배치·에셋 I/O·프리팹/편집·지형·리임포트/셰이더 검사
 
 - **구현(추가 도구)**:

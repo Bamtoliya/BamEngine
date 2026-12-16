@@ -34,6 +34,7 @@ namespace Editor
         BridgeRpcResponse HandleBridgePing();
         BridgeRpcResponse HandleEditorGetState();
         BridgeRpcResponse HandleEditorGetLogs(const BridgeJsonObject& params);
+        BridgeRpcResponse HandleEditorGetStats();
         BridgeRpcResponse HandleSchemaGet(const BridgeJsonObject& params);
         BridgeRpcResponse HandleAssetsList(const BridgeJsonObject& params);
         BridgeRpcResponse HandleAssetsReload(const BridgeJsonObject& params);
@@ -50,12 +51,19 @@ namespace Editor
         BridgeRpcResponse HandleSceneOpen(const BridgeJsonObject& params);
         BridgeRpcResponse HandlePrefabCreate(const BridgeJsonObject& params);
         BridgeRpcResponse HandleSceneDuplicateEntity(const BridgeJsonObject& params);
+        BridgeRpcResponse HandleSceneRaycast(const BridgeJsonObject& params);
+        BridgeRpcResponse HandleSceneGetBounds(const BridgeJsonObject& params);
         BridgeRpcResponse HandleEditorSelectEntities(const BridgeJsonObject& params);
         BridgeRpcResponse HandleEditorUndoRedo(const BridgeJsonObject& params);
 
         BridgeRpcResponse HandleViewportCapture(const BridgeJsonObject& params);
+        BridgeRpcResponse HandleViewportGetCamera();
         BridgeRpcResponse HandleViewportSetCamera(const BridgeJsonObject& params);
+        BridgeRpcResponse HandleViewportGetDebugOptions();
+        BridgeRpcResponse HandleViewportSetDebugOptions(const BridgeJsonObject& params);
         BridgeRpcResponse HandlePieControl(const BridgeJsonObject& params);
+        BridgeRpcResponse HandlePieInjectInput(const BridgeJsonObject& params);
+        BridgeRpcResponse HandlePieSetTimeScale(const BridgeJsonObject& params);
 
         BridgeRpcResponse HandleTerrainGetInfo(const BridgeJsonObject& params);
         BridgeRpcResponse HandleTerrainSampleHeight(const BridgeJsonObject& params);

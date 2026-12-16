@@ -104,8 +104,107 @@ test("routes to live Editor bridge when discovery file and ping succeed", async 
         result = { ok: true, appliedCount: Array.isArray(rpc.params?.ops) ? rpc.params.ops.length : 0, canUndo: true };
       } else if (rpc.method === "scene.open") {
         result = { ok: true, path: "c:\\p\\assets\\live.bamscene.json", sceneLoading: true };
+      } else if (rpc.method === "viewport.get_camera") {
+        result = {
+          ok: true,
+          position: [0, 4, -8],
+          forward: [0, -0.447, 0.894],
+          rotation: [26.565, 0, 0],
+          projection: "perspective",
+          fov: 60,
+          nearPlane: 0.1,
+          farPlane: 1000,
+          speed: 100,
+        };
       } else if (rpc.method === "viewport.set_camera") {
         result = { ok: true, ...rpc.params };
+      } else if (rpc.method === "viewport.get_debug_options") {
+        result = {
+          ok: true,
+          grid: true,
+          colliders: false,
+          gameplayGizmos: true,
+          navGrid: false,
+          navMesh: false,
+          realtime: true,
+          showFinalComposed: true,
+          selectedRenderTarget: "",
+          availableRenderTargets: ["Scene Viewport_Albedo", "Scene Viewport_Normal"],
+          channelView: "rgba",
+        };
+      } else if (rpc.method === "viewport.set_debug_options") {
+        result = {
+          ok: true,
+          grid: rpc.params?.grid ?? true,
+          colliders: rpc.params?.colliders ?? false,
+          gameplayGizmos: rpc.params?.gameplayGizmos ?? true,
+          navGrid: rpc.params?.navGrid ?? false,
+          navMesh: rpc.params?.navMesh ?? false,
+          realtime: rpc.params?.realtime ?? true,
+          showFinalComposed: rpc.params?.showFinalComposed ?? false,
+          selectedRenderTarget: rpc.params?.previewRenderTarget ?? "",
+          availableRenderTargets: ["Scene Viewport_Albedo", "Scene Viewport_Normal"],
+          channelView: rpc.params?.channelView ?? "rgba",
+        };
+      } else if (rpc.method === "editor.get_stats") {
+        result = {
+          ok: true,
+          fps: 60,
+          deltaTime: 0.0166,
+          totalTime: 12.5,
+          fixedStep: 0.0166667,
+          targetFps: 60,
+          timeScale: 1.0,
+          playState: "Edit",
+          entityCount: 12,
+          metricsAvailable: true,
+          renderSucceeded: true,
+          drawCalls: 4,
+          indexedDrawCalls: 36,
+          totalDrawCalls: 40,
+          submittedVertices: 12000,
+          submittedIndices: 36000,
+          totalCpuTimeMs: 2.1,
+          totalGpuTimeMs: 4.5,
+        };
+      } else if (rpc.method === "scene.raycast") {
+        result = {
+          ok: true,
+          hit: true,
+          count: 1,
+          hits: [
+            {
+              entityId: 42,
+              entityName: "Floor",
+              distance: 5.0,
+              point: [0, 0, 0],
+              normal: [0, 1, 0],
+            },
+          ],
+          ...rpc.params,
+        };
+      } else if (rpc.method === "scene.get_bounds") {
+        result = {
+          ok: true,
+          entityId: rpc.params?.entityId,
+          hasBounds: true,
+          worldPosition: [1, 2, 3],
+          min: [0, 1, 2],
+          max: [2, 3, 4],
+          center: [1, 2, 3],
+          extents: [1, 1, 1],
+        };
+      } else if (rpc.method === "pie.inject_input") {
+        result = {
+          ok: true,
+          virtualInputEnabled: rpc.params?.enabled ?? true,
+          gameplayInputEnabled: rpc.params?.gameplayInput ?? true,
+          keysApplied: Array.isArray(rpc.params?.keys) ? rpc.params.keys.length : 0,
+          mouseButtonsApplied: Array.isArray(rpc.params?.mouseButtons) ? rpc.params.mouseButtons.length : 0,
+          ...rpc.params,
+        };
+      } else if (rpc.method === "pie.set_time_scale") {
+        result = { ok: true, timeScale: rpc.params?.scale };
       } else if (rpc.method === "viewport.capture") {
         result = { ok: true, view: rpc.params?.view ?? "scene", path: shotPath, width: 1, height: 1, bytes: TINY_PNG.length };
       } else if (rpc.method === "assets.reload") {
@@ -247,6 +346,89 @@ test("routes to live Editor bridge when discovery file and ping succeed", async 
     assert.equal(camera.isError, undefined);
     assert.deepEqual(camera.data.offset, [0, 2, -8]);
 
+    const gotCamera = await router.getViewportCamera();
+    assert.equal(gotCamera.isError, undefined);
+    assert.equal(gotCamera.data.mode, "editor-live");
+    assert.equal(gotCamera.data.projection, "perspective");
+    assert.equal(gotCamera.data.fov, 60);
+
+    const extCamera = await router.setViewportCamera({
+      position: [1, 5, -10],
+      rotation: [15, 45, 0],
+      projection: "orthographic",
+      fov: 75,
+      speed: 25,
+      nearPlane: 0.2,
+      farPlane: 2000,
+    });
+    assert.equal(extCamera.isError, undefined);
+    assert.deepEqual(extCamera.data.position, [1, 5, -10]);
+    assert.deepEqual(extCamera.data.rotation, [15, 45, 0]);
+    assert.equal(extCamera.data.projection, "orthographic");
+    assert.equal(extCamera.data.fov, 75);
+    assert.equal(extCamera.data.speed, 25);
+    assert.equal(extCamera.data.nearPlane, 0.2);
+    assert.equal(extCamera.data.farPlane, 2000);
+
+    const debugOpts = await router.getViewportDebugOptions();
+    assert.equal(debugOpts.isError, undefined);
+    assert.equal(debugOpts.data.mode, "editor-live");
+    assert.equal(debugOpts.data.grid, true);
+    assert.equal(debugOpts.data.channelView, "rgba");
+
+    const updatedDebugOpts = await router.setViewportDebugOptions({
+      colliders: true,
+      grid: false,
+      previewRenderTarget: "Scene Viewport_Normal",
+      channelView: "r",
+    });
+    assert.equal(updatedDebugOpts.isError, undefined);
+    assert.equal(updatedDebugOpts.data.colliders, true);
+    assert.equal(updatedDebugOpts.data.grid, false);
+    assert.equal(updatedDebugOpts.data.selectedRenderTarget, "Scene Viewport_Normal");
+    assert.equal(updatedDebugOpts.data.channelView, "r");
+
+    const stats = await router.getEditorStats();
+    assert.equal(stats.isError, undefined);
+    assert.equal(stats.data.mode, "editor-live");
+    assert.equal(stats.data.fps, 60);
+    assert.equal(stats.data.totalDrawCalls, 40);
+
+    const ray = await router.raycastScene({ origin: [0, 5, 0], direction: [0, -1, 0], maxDistance: 50, all: true });
+    assert.equal(ray.isError, undefined);
+    assert.equal(ray.data.mode, "editor-live");
+    assert.equal(ray.data.hit, true);
+    assert.equal(ray.data.count, 1);
+    assert.equal(ray.data.maxDistance, 50);
+    assert.equal(ray.data.all, true);
+
+    const bounds = await router.getEntityBounds({ entityId: 42 });
+    assert.equal(bounds.isError, undefined);
+    assert.equal(bounds.data.mode, "editor-live");
+    assert.equal(bounds.data.entityId, 42);
+    assert.equal(bounds.data.hasBounds, true);
+    assert.deepEqual(bounds.data.center, [1, 2, 3]);
+
+    const injected = await router.injectPieInput({
+      enabled: true,
+      gameplayInput: true,
+      keys: [{ key: "W", pressed: true }],
+      mouseButtons: [{ button: "left", pressed: true }],
+      mouseDelta: [10, -5],
+      mouseScroll: [0, 1],
+    });
+    assert.equal(injected.isError, undefined);
+    assert.equal(injected.data.mode, "editor-live");
+    assert.equal(injected.data.virtualInputEnabled, true);
+    assert.equal(injected.data.keysApplied, 1);
+    assert.equal(injected.data.mouseButtonsApplied, 1);
+    assert.deepEqual(injected.data.mouseDelta, [10, -5]);
+
+    const timeScale = await router.setTimeScale({ scale: 0.25 });
+    assert.equal(timeScale.isError, undefined);
+    assert.equal(timeScale.data.mode, "editor-live");
+    assert.equal(timeScale.data.timeScale, 0.25);
+
     const capture = await router.captureViewport({ view: "scene" });
     assert.equal(capture.data.mode, "editor-live");
     assert.equal(capture.imageMimeType, "image/png");
@@ -380,6 +562,15 @@ test("routes to live Editor bridge when discovery file and ping succeed", async 
     assert.ok(receivedMethods.includes("terrain.sample_height"));
     assert.ok(receivedMethods.includes("terrain.sculpt"));
     assert.ok(receivedMethods.includes("terrain.paint_layer"));
+    assert.ok(receivedMethods.includes("viewport.get_camera"));
+    assert.ok(receivedMethods.includes("viewport.set_camera"));
+    assert.ok(receivedMethods.includes("viewport.get_debug_options"));
+    assert.ok(receivedMethods.includes("viewport.set_debug_options"));
+    assert.ok(receivedMethods.includes("editor.get_stats"));
+    assert.ok(receivedMethods.includes("scene.raycast"));
+    assert.ok(receivedMethods.includes("scene.get_bounds"));
+    assert.ok(receivedMethods.includes("pie.inject_input"));
+    assert.ok(receivedMethods.includes("pie.set_time_scale"));
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
     await fs.rm(projectRoot, { recursive: true, force: true });
@@ -541,6 +732,43 @@ test("falls back to offline-cli on stale discovery file without deleting it", as
     const terrainPaintErr = await router.terrainPaintLayer({ entityId: 1, layerIndex: 0, worldPos: [0, 0, 0], radius: 5 });
     assert.equal(terrainPaintErr.isError, true);
     assert.equal((terrainPaintErr.data.error as { code: string }).code, "EDITOR_OFFLINE");
+
+    // Offline Phase H debugging tools return EDITOR_OFFLINE
+    const getCamErr = await router.getViewportCamera();
+    assert.equal(getCamErr.isError, true);
+    assert.equal((getCamErr.data.error as { code: string }).code, "EDITOR_OFFLINE");
+
+    const setCamErr = await router.setViewportCamera({ position: [0, 2, -5], rotation: [10, 0, 0], fov: 65 });
+    assert.equal(setCamErr.isError, true);
+    assert.equal((setCamErr.data.error as { code: string }).code, "EDITOR_OFFLINE");
+
+    const getDebugErr = await router.getViewportDebugOptions();
+    assert.equal(getDebugErr.isError, true);
+    assert.equal((getDebugErr.data.error as { code: string }).code, "EDITOR_OFFLINE");
+
+    const setDebugErr = await router.setViewportDebugOptions({ colliders: true });
+    assert.equal(setDebugErr.isError, true);
+    assert.equal((setDebugErr.data.error as { code: string }).code, "EDITOR_OFFLINE");
+
+    const statsErr = await router.getEditorStats();
+    assert.equal(statsErr.isError, true);
+    assert.equal((statsErr.data.error as { code: string }).code, "EDITOR_OFFLINE");
+
+    const rayErr = await router.raycastScene({ origin: [0, 5, 0], direction: [0, -1, 0] });
+    assert.equal(rayErr.isError, true);
+    assert.equal((rayErr.data.error as { code: string }).code, "EDITOR_OFFLINE");
+
+    const boundsErr = await router.getEntityBounds({ entityId: 1 });
+    assert.equal(boundsErr.isError, true);
+    assert.equal((boundsErr.data.error as { code: string }).code, "EDITOR_OFFLINE");
+
+    const inputErr = await router.injectPieInput({ enabled: true, keys: [{ key: "W", pressed: true }] });
+    assert.equal(inputErr.isError, true);
+    assert.equal((inputErr.data.error as { code: string }).code, "EDITOR_OFFLINE");
+
+    const timeScaleErr = await router.setTimeScale({ scale: 0.5 });
+    assert.equal(timeScaleErr.isError, true);
+    assert.equal((timeScaleErr.data.error as { code: string }).code, "EDITOR_OFFLINE");
 
     // Offline validate_asset: valid .bammat.json, broken JSON diagnostic, and path traversal rejection
     const validMat = await router.validateAsset({ path: "Project://Materials/NewMat.bammat.json" });

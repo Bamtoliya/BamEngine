@@ -44,6 +44,8 @@ public:
 
 	const wstring& GetChannelPreviewRTName() const { return m_ChannelPreviewRTName; }
 	RenderTarget* GetChannelPreviewRT() const;
+	EViewportChannelView GetChannelView() const { return m_ChannelView; }
+	void SetChannelView(EViewportChannelView view) { m_ChannelView = view; }
 	bool IsReady() const { return (m_ChannelPreviewPassID != INVALID_PASS_ID) && (m_ChannelPreviewPipeline != nullptr); }
 	[[nodiscard]] static bool CanSampleAsTexture2D(const Engine::RHITexture* texture);
 

@@ -588,8 +588,109 @@ export class BamToolRouter {
     return makeError("editor-live", "SCENE_LOAD_TIMEOUT", "The scene did not become active within 60 s; check get_recent_logs and get_editor_state.");
   }
 
-  async setViewportCamera(params: { target?: number[]; entityId?: number; position?: number[]; offset?: number[] }): Promise<ToolResponsePayload> {
-    return this.callLiveOnly("viewport.set_camera", params, "set_viewport_camera");
+  async getViewportCamera(): Promise<ToolResponsePayload> {
+    return this.callLiveOnly("viewport.get_camera", {}, "get_viewport_camera");
+  }
+
+  async setViewportCamera(params: {
+    target?: number[];
+    entityId?: number;
+    position?: number[];
+    offset?: number[];
+    rotation?: number[];
+    projection?: "perspective" | "orthographic";
+    fov?: number;
+    speed?: number;
+    nearPlane?: number;
+    farPlane?: number;
+  }): Promise<ToolResponsePayload> {
+    const payload: Record<string, unknown> = {};
+    if (params.target !== undefined) payload.target = params.target;
+    if (params.entityId !== undefined) payload.entityId = params.entityId;
+    if (params.position !== undefined) payload.position = params.position;
+    if (params.offset !== undefined) payload.offset = params.offset;
+    if (params.rotation !== undefined) payload.rotation = params.rotation;
+    if (params.projection !== undefined) payload.projection = params.projection;
+    if (params.fov !== undefined) payload.fov = params.fov;
+    if (params.speed !== undefined) payload.speed = params.speed;
+    if (params.nearPlane !== undefined) payload.nearPlane = params.nearPlane;
+    if (params.farPlane !== undefined) payload.farPlane = params.farPlane;
+    return this.callLiveOnly("viewport.set_camera", payload, "set_viewport_camera");
+  }
+
+  async getViewportDebugOptions(): Promise<ToolResponsePayload> {
+    return this.callLiveOnly("viewport.get_debug_options", {}, "get_viewport_debug_options");
+  }
+
+  async setViewportDebugOptions(params: {
+    grid?: boolean;
+    colliders?: boolean;
+    gameplayGizmos?: boolean;
+    navGrid?: boolean;
+    navMesh?: boolean;
+    realtime?: boolean;
+    showFinalComposed?: boolean;
+    previewRenderTarget?: string;
+    channelView?: "rgba" | "rgb" | "r" | "g" | "b" | "a";
+  }): Promise<ToolResponsePayload> {
+    const payload: Record<string, unknown> = {};
+    if (params.grid !== undefined) payload.grid = params.grid;
+    if (params.colliders !== undefined) payload.colliders = params.colliders;
+    if (params.gameplayGizmos !== undefined) payload.gameplayGizmos = params.gameplayGizmos;
+    if (params.navGrid !== undefined) payload.navGrid = params.navGrid;
+    if (params.navMesh !== undefined) payload.navMesh = params.navMesh;
+    if (params.realtime !== undefined) payload.realtime = params.realtime;
+    if (params.showFinalComposed !== undefined) payload.showFinalComposed = params.showFinalComposed;
+    if (params.previewRenderTarget !== undefined) payload.previewRenderTarget = params.previewRenderTarget;
+    if (params.channelView !== undefined) payload.channelView = params.channelView;
+    return this.callLiveOnly("viewport.set_debug_options", payload, "set_viewport_debug_options");
+  }
+
+  async getEditorStats(): Promise<ToolResponsePayload> {
+    return this.callLiveOnly("editor.get_stats", {}, "get_editor_stats");
+  }
+
+  async raycastScene(params: {
+    origin: number[];
+    direction: number[];
+    maxDistance?: number;
+    all?: boolean;
+  }): Promise<ToolResponsePayload> {
+    const payload: Record<string, unknown> = {
+      origin: params.origin,
+      direction: params.direction,
+    };
+    if (params.maxDistance !== undefined) payload.maxDistance = params.maxDistance;
+    if (params.all !== undefined) payload.all = params.all;
+    return this.callLiveOnly("scene.raycast", payload, "raycast_scene");
+  }
+
+  async getEntityBounds(params: { entityId: number }): Promise<ToolResponsePayload> {
+    return this.callLiveOnly("scene.get_bounds", { entityId: params.entityId }, "get_entity_bounds");
+  }
+
+  async injectPieInput(params: {
+    enabled?: boolean;
+    gameplayInput?: boolean;
+    clear?: boolean;
+    keys?: Array<{ key: string; pressed: boolean }>;
+    mouseButtons?: Array<{ button: "left" | "right" | "middle" | "x1" | "x2"; pressed: boolean }>;
+    mouseDelta?: number[];
+    mouseScroll?: number[];
+  }): Promise<ToolResponsePayload> {
+    const payload: Record<string, unknown> = {};
+    if (params.enabled !== undefined) payload.enabled = params.enabled;
+    if (params.gameplayInput !== undefined) payload.gameplayInput = params.gameplayInput;
+    if (params.clear !== undefined) payload.clear = params.clear;
+    if (params.keys !== undefined) payload.keys = params.keys;
+    if (params.mouseButtons !== undefined) payload.mouseButtons = params.mouseButtons;
+    if (params.mouseDelta !== undefined) payload.mouseDelta = params.mouseDelta;
+    if (params.mouseScroll !== undefined) payload.mouseScroll = params.mouseScroll;
+    return this.callLiveOnly("pie.inject_input", payload, "inject_pie_input");
+  }
+
+  async setTimeScale(params: { scale: number }): Promise<ToolResponsePayload> {
+    return this.callLiveOnly("pie.set_time_scale", { scale: params.scale }, "set_time_scale");
   }
 
   async createPrefab(params: { entityId: number; path: string }): Promise<ToolResponsePayload> {
