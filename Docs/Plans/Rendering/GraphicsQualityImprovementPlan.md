@@ -238,3 +238,7 @@ Phase 2 이후 코드 변경에 들어가기 전에 다음 3가지를 확정하�
   - `BloomEffect.h/.cpp`·`bloomUpsamplePS.hlsl`·`bloomCompositePS.hlsl`: 6-Mip(`1/2~1/64`) + `AlphaBlend(0.5)` 정규화 업샘플 + 에너지 보존 `lerp` 합성으로 하이라이트 화이트아웃 해소.
   - `DirectionalShadowCascades.h`: `pullback = max(radius * 2.0f, 60.0f)` 적용으로 CSM 상류 캐스터 Near 클리핑 해소.
   - `DirectX12RHI.cpp`: RTV/DSV 디스크립터 힙 용량 `256 → 1024 / 512` 확장 (`RenderingFeatureLab` MCP 캡처 확인).
+- **2026-12-17 3차 반영 (`P2-1` AgX, `P3-1` 실내 Probe GI 정반사 가림, `EmissivePower`, Bloom `0.18` 조정)**:
+  - `tonemapping.hlsli`·`PostProcessPipeline.cpp`: `AgXToneMap` (`Mode 4: AgX Base`, `Mode 5: AgX Punchy`) 추가 및 `RenderingFeatureLab` 실환경 캡처 확인.
+  - `lightingPS.hlsl`: Probe GI 정반사 `0.1` 하한 제거 + 차폐분 실내 프로브 간접 반사 대체 (`S1 GI Box` 실환경 확인).
+  - `MaterialInterface.cpp`·`gbufferPS.hlsl`·`bloomCompositePS.hlsl`: 내장 `EmissivePower` (`0~50`, 기본 `1.0`) 추가 및 Bloom 합성 계수 `0.08 → 0.18` 조정 (재빌드 확인 대기).

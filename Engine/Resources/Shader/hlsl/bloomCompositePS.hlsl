@@ -23,7 +23,7 @@ float4 main(PS_INPUT input) : SV_TARGET
     float3 bloom = bloomTexture.Sample(defaultSampler, input.TexCoord).rgb;
 
     // 에너지 보존 블룸 합성: 단순 가산 화이트아웃을 방지하고 기존 Intensity=1.0 기준과 호환되는 비율로 보간한다.
-    const float blend = saturate(gParams.Intensity * 0.08f);
+    const float blend = saturate(gParams.Intensity * 0.18f);
     scene.rgb = lerp(scene.rgb, max(scene.rgb, bloom), blend);
 
     return scene;

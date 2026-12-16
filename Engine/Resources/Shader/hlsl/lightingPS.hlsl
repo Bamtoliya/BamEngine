@@ -1316,9 +1316,10 @@ PS_OUTPUT main(PS_INPUT input)
                 if (skyLuma > 1e-4f)
                 {
                     const float irradianceRatio = saturate(dot(probeIrradiance * probeGI.Intensity, lumaWeights) / skyLuma);
-                    const float specularOcclusion = max(irradianceRatio, 0.1f);
-                    // RT 반사로 대체된 비율은 아래 5단계에서 (1 - reflection.a)로 빠지므로, 여기서는 환경광 정반사 전체에 곱해도 추적 결과에 영향이 없다.
-                    specularIBL *= lerp(1.0f, specularOcclusion, giWeight);
+                    // 실내에서 야외 하늘 IBL이 0.1 하한으로 새지 않도록 완전히 가리고, 차폐된 몫은 실내 프로브 간접 반사로 대체한다.
+                    const float3 indoorSpecular = probeIrradiance * probeGI.Intensity * EnvBRDFApprox(f0, roughness, normalDotView);
+                    const float3 occludedSpecularIBL = lerp(indoorSpecular, specularIBL, irradianceRatio);
+                    specularIBL = lerp(specularIBL, occludedSpecularIBL, giWeight);
                 }
             }
         }

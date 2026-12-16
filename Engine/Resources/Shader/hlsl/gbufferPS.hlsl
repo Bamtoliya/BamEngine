@@ -161,7 +161,7 @@ PS_OUTPUT main(PS_INPUT input, bool isFrontFace : SV_IsFrontFace)
 	if (gMaterial.materialFlags & FLAG_HAS_EMISSIVE_MAP)
 	{
 		float4 emissionSample = SAMPLE_SURFACE(emissiveMap);
-		emission = emissionSample.rgb;
+		emission = emissionSample.rgb * (any(gMaterial.emissiveColor > 0.0f) ? gMaterial.emissiveColor : 1.0f);
 	}
 
 	uint defaultMeshFlags = FLAG_RECEIVE_SHADOWS | FLAG_APPLY_SSAO | (input.NoDecals > 0.5f ? 0u : FLAG_RECEIVE_DECALS);

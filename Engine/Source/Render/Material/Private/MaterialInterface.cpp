@@ -537,6 +537,7 @@ void MaterialInterface::ApplyParameterConstants(MaterialConstants& outConstants)
     const MaterialParameter* emissiveColorParam = nullptr;
     const MaterialParameter* emissionParam = nullptr;
     const MaterialParameter* emissiveParam = nullptr;
+    const MaterialParameter* emissivePowerParam = nullptr;
     const MaterialParameter* subsurfaceColorParam = nullptr;
     const MaterialParameter* subsurfaceStrengthParam = nullptr;
     const MaterialParameter* sheenColorParam = nullptr;
@@ -582,6 +583,8 @@ void MaterialInterface::ApplyParameterConstants(MaterialConstants& outConstants)
             emissionParam = &param;
         else if (EqualsIgnoreCaseAscii(key, "Emissive"))
             emissiveParam = &param;
+        else if (EqualsIgnoreCaseAscii(key, "EmissivePower") || EqualsIgnoreCaseAscii(key, "EmissiveIntensity"))
+            emissivePowerParam = &param;
     }
 
     if (baseColorParam && baseColorParam->data.size() >= sizeof(vec4))
@@ -632,6 +635,9 @@ void MaterialInterface::ApplyParameterConstants(MaterialConstants& outConstants)
         else if (emissive->data.size() >= sizeof(vec3))
             outConstants.emissiveColor = *reinterpret_cast<const vec3*>(emissive->data.data());
     }
+    float emissivePower = 1.0f;
+    readFloat(emissivePowerParam, emissivePower);
+    outConstants.emissiveColor *= std::max(0.0f, emissivePower);
 }
 
 void MaterialInterface::ApplyCustomParametersToBlob(vector<uint8>& outBlob, const MaterialBufferLayout& layout) const
@@ -1046,6 +1052,7 @@ namespace
         { "AO",                 EMaterialParameterType::Float,  EMaterialParameterCategory::Surface,      vec4(1.0f, 0.0f, 0.0f, 0.0f), 0.0f, 1.0f, false },
         { "Cavity",             EMaterialParameterType::Float,  EMaterialParameterCategory::Surface,      vec4(0.5f, 0.0f, 0.0f, 0.0f), 0.0f, 1.0f, false },
         { "EmissiveColor",      EMaterialParameterType::Float3, EMaterialParameterCategory::Surface,      vec4(0.0f, 0.0f, 0.0f, 0.0f), 0.0f, 1.0f, true  },
+        { "EmissivePower",      EMaterialParameterType::Float,  EMaterialParameterCategory::Surface,      vec4(1.0f, 0.0f, 0.0f, 0.0f), 0.0f, 50.0f, false },
         // Blend (Masked)
         { "AlphaCutoff",        EMaterialParameterType::Float,  EMaterialParameterCategory::Blend,        vec4(DEFAULT_ALPHA_CUTOFF, 0.0f, 0.0f, 0.0f), 0.0f, 1.0f, false },
         // ShadingModel
@@ -1084,6 +1091,7 @@ std::vector<BuiltInMaterialParameterSpec> GetBuiltInMaterialParameterSpecs(
             result.push_back(RequireBuiltInSpec("Cavity"));
         }
         result.push_back(RequireBuiltInSpec("EmissiveColor"));
+        result.push_back(RequireBuiltInSpec("EmissivePower"));
 
         switch (shadingModel)
         {
@@ -1119,6 +1127,8 @@ const BuiltInMaterialParameterSpec* FindBuiltInMaterialParameterSpec(std::string
     if (EqualsIgnoreCaseAscii(name, "Color")) return &RequireBuiltInSpec("BaseColor");
     if (EqualsIgnoreCaseAscii(name, "Emission") || EqualsIgnoreCaseAscii(name, "Emissive"))
         return &RequireBuiltInSpec("EmissiveColor");
+    if (EqualsIgnoreCaseAscii(name, "EmissiveIntensity"))
+        return &RequireBuiltInSpec("EmissivePower");
     for (const auto& spec : kBuiltInParamTable)
         if (EqualsIgnoreCaseAscii(spec.name, name)) return &spec;
     return nullptr;

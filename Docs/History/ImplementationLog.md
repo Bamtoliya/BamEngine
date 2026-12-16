@@ -2,6 +2,18 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-17] UR-11 그래픽 화질 개선 3차: AgX 톤매퍼(`P2-1`), 실내 Probe GI 정반사 가림(`P3-1`), `EmissivePower`
+
+- **AgX 톤매퍼 추가 (`P2-1`, `tonemapping.hlsli`, `PostProcessPipeline.cpp`)**:
+  - `AgXToneMap(color, punchy)` (Inset/Outset 행렬 + log2 정규화 + 6차 다항식 시그모이드)를 구현하고 `Tone Mapping (ACES)`의 `Mode`를 `0..5`(`4=AgX Base`, `5=AgX Punchy`)로 확장했다.
+- **실내 Probe GI 정반사 가림 개선 (`P3-1` 일부, `lightingPS.hlsl`)**:
+  - 어두운 실내에서도 야외 하늘 IBL을 10% 남기던 `max(irradianceRatio, 0.1f)` 하한을 제거하고, 차폐된 몫을 `probeIrradiance * probeGI.Intensity * EnvBRDFApprox` 실내 간접 반사로 대체했다.
+- **머티리얼 `EmissivePower` & Bloom 합성 계수 튜닝 (`MaterialInterface.cpp`, `gbufferPS.hlsl`, `bloomCompositePS.hlsl`)**:
+  - 내장 파라미터 스키마(`kBuiltInParamTable`, `Surface (PBR)`)에 `EmissivePower` (`0~50`, 기본 `1.0`, `EmissiveIntensity` 별칭)를 추가해 `emissiveColor *= emissivePower` 및 `emissiveMap` 연동이 GPU CB 크기 변경 없이 동작하도록 했다.
+  - `bloomCompositePS.hlsl`의 합성 계수를 `0.08 → 0.18`로 조정해 고휘도 발광체의 6-Mip 글로우가 선명하게 드러나도록 튜닝했다.
+- **검증 상태**:
+  - `RenderingFeatureLab` MCP 실환경에서 `AgX Base/Punchy` 색 보존 및 `S1 GI Box` 실내 정반사 가림 확인 완료. `EmissivePower`·Bloom `0.18` 변경분은 사용자 재빌드 확인 대기.
+
 ### [2026-12-17] UR-11 그래픽 화질 개선 2차: 6-Mip 에너지 보존 Bloom(`P2-4`), CSM 상류 Pullback(`P1-3`), DX12 RTV/DSV 힙 확장
 
 - **물리 기반 에너지 보존 6-Mip Bloom (`P2-4`, `BloomEffect.h/.cpp`, `bloomUpsamplePS.hlsl`, `bloomCompositePS.hlsl`)**:
@@ -31,6 +43,17 @@ This document tracks implementation details, architectural decisions, and techni
   - 사용자 `GenerateLocalization CompileShaders Engine Editor` 및 `Tools/MCP` `npm run build`·`npm test` 통과.
   - `RenderingFeatureLab` MCP 실환경에서 `fsrActive: true`(`1280×720 → 1920×1080`) 떨림 해소, `Sharpen` CAS(`1.2` 링잉 없음)·`Bloom` 토글, `Shadow` 패스 토글 동작을 확인했다.
 
+### [2026-12-17] 계층 책임 분리 Phase 3-B-1: `GameplayFeedbackService` 분리 및 `ActionCombatHelpers`의 `EngineGameplayTemplates` 격리
+
+- **범용 피드백 인프라 분리 (`GameplayFeedbackService.h/.cpp`)**:
+  - `ActionCombatHelpers.h/.cpp`에 혼재돼 있던 범용 시간·카메라 피드백 서비스(`HitstopState`, `LocalHitstopComponent`, `CameraShakeState`, `CombatEffectService`)를 `Engine/Source/Gameplay/Public/GameplayFeedbackService.h` 및 `Private/GameplayFeedbackService.cpp`로 분리했다.
+  - `ActionCombatHelpers.h`는 `#include "GameplayFeedbackService.h"`를 유지해 기존 호출부·`SDKConsumerCheck` 호환성을 보존하고, `TargetCandidate`·`TargetLockOnSelector`만 남겼다.
+- **엔진 코어 역의존 7곳 제거**:
+  - `AnimationSystem.cpp`, `ActionTimelineSystem.cpp`, `CameraSystem.cpp`, `CompositeVFXSystem.cpp`, `ParticleSystem.cpp`, `RuntimeFeatureBindings.cpp`, `GameplaySession.h`의 `#include "ActionCombatHelpers.h"`를 `#include "GameplayFeedbackService.h"`로 전환했다.
+- **`EngineGameplayTemplates` 격리 확장 (`Engine/CMake/GameplayTemplates.cmake`)**:
+  - `ActionCombatHelpers.cpp`를 `EngineGameplayTemplates` OBJECT 타깃(`UNITY_BUILD OFF`, `DISABLE_PRECOMPILE_HEADERS ON`)으로 이관하고 `EnTT::EnTT`를 링크해 `Platformer2DHelpers`·`StrategyRpgHelpers`와 함께 템플릿 계층으로 격리했다.
+- **검증 상태**: 코드·CMake·문서 작성 완료. `Engine`·`Editor`·`Client` 및 `GameplayCommonCheck`·`ActionTimelinePlaybackCheck`·`SDKConsumerCheck` 빌드·CTest는 사용자 실행 대기.
+
 ### [2026-12-17] 계층 책임 분리 Phase 4-D: `SpriteSheetBaker`의 `BamAssetTools` 편입 및 `LAY-06 == 0` 달성 (Phase 4 완료)
 
 - **`ThumbnailRenderer` 결합 분리 (`SpriteSheetBaker.h/.cpp`, `ContentBrowserTreeAndModals.cpp`)**:
@@ -39,7 +62,7 @@ This document tracks implementation details, architectural decisions, and techni
   - `SpriteSheetBaker.cpp`를 `BamAssetTools`에 편입하고 `AssetManager/Baking/Public`을 공개 인클루드 경로로 추가했다(`imgui`/`imguizmo`/`Editor_Includes.h` 미링크 유지).
 - **정적 감사 실측치 변화 (`audit_layer_boundaries.py`)**:
   - UI 전용 ImGui 모달 헤더(`*Modal.h`, `ModelImportModal.h`)를 `LAY-06` 대상에서 제외하고, `LAY-06_editor_trapped_asset_tools`: `2 → 0`을 달성했다(`LAY-02 == 0`, `LAY-05 == 0`, `LAY-06 == 0`).
-- **검증 상태**: 정적 경계 감사(`audit_layer_boundaries.py`) 통과(`LAY-06 == 0`). `BamAssetTools`·`Editor` 및 전체 CTest 빌드·테스트는 사용자 실행 대기.
+- **검증**: 사용자 `BamAssetTools`·`Editor` 빌드 완료 및 전체 CTest 통과 확인(`LAY-06 == 0`, Phase 4 완료).
 
 ### [2026-12-17] 계층 책임 분리 Phase 4-C: `ModelImporter`·`ModelImportTask`의 `BamAssetTools` 편입 (전체 Importer 5종 헤드리스화)
 
