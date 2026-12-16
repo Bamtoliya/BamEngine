@@ -2,7 +2,6 @@
 #include "EditorUI.h"
 #include "ImGuiSplitter.h"
 #include <algorithm>
-#include <cctype>
 #include <cmath>
 #include <cstring>
 #include <type_traits>
@@ -96,7 +95,6 @@ void ConsolePanel::Draw(bool isRightMouseButtonDown)
 
     ImGui::Separator();
     DrawLog();
-    DrawCommandInputBar();
 }
 
 void ConsolePanel::Update(float /*dt*/)
@@ -354,9 +352,7 @@ void ConsolePanel::DrawLog()
         return;
 
     const float contentWidth = std::floor(avail.x);
-    const float commandBarReserve = ImGui::GetFrameHeightWithSpacing() + ImGui::GetStyle().ItemSpacing.y + 4.0f;
-    const float totalAvailY = std::max(1.0f, avail.y - commandBarReserve);
-    if (totalAvailY < 1.0f) return;
+    const float totalAvailY = avail.y;
 
     const float minTableHeight = (std::max)(60.0f, rowHeight * 2.0f);
     const float minDetailHeight = 60.0f;
@@ -540,176 +536,6 @@ void ConsolePanel::DrawLogItem(const ConsoleRow& row, float rowHeight)
         ImGui::TextUnformatted(LOCAL_CSTR("Console.CopyHint"));
         ImGui::PopTextWrapPos();
         ImGui::EndTooltip();
-    }
-}
-
-void ConsolePanel::RefreshCommandCompletions()
-{
-    std::string_view raw(m_CommandInput);
-    std::size_t i = 0;
-    while (i < raw.size() && std::isspace(static_cast<unsigned char>(raw[i])))
-        ++i;
-    const std::size_t start = i;
-    while (i < raw.size() && !std::isspace(static_cast<unsigned char>(raw[i])))
-        ++i;
-
-    m_CommandCompletions = Engine::ConsoleRegistry::Get().GetCompletions(raw.substr(start, i - start), 8);
-    if (m_SelectedCompletion >= static_cast<int>(m_CommandCompletions.size()))
-        m_SelectedCompletion = 0;
-}
-
-void ConsolePanel::ExecuteConsoleCommand(std::string_view rawLine)
-{
-    if (rawLine.empty())
-        return;
-
-    BAM_LOG(Info, "Console", "Command", "> {}", rawLine);
-    const auto result = Engine::ConsoleRegistry::Get().ExecuteLine(rawLine, true);
-    for (const auto& line : result.OutputLines)
-    {
-        if (result.Succeeded())
-            BAM_LOG(Info, "Console", "Command", "{}", line);
-        else
-            BAM_LOG(Warn, "Console", "Command", "{}", line);
-    }
-
-    // 'clear' 명령 입력 시 현재 로그 뷰어도 함께 정리
-    std::string_view trimmed = rawLine;
-    while (!trimmed.empty() && std::isspace(static_cast<unsigned char>(trimmed.front()))) trimmed.remove_prefix(1);
-    while (!trimmed.empty() && std::isspace(static_cast<unsigned char>(trimmed.back()))) trimmed.remove_suffix(1);
-    if (trimmed == "clear")
-        ClearLog();
-
-    m_CommandHistoryCursor = -1;
-    m_CommandHistoryDraft.clear();
-    m_ScrollToBottom = true;
-}
-
-int ConsolePanel::CommandInputCallback(ImGuiInputTextCallbackData* data)
-{
-    auto* self = static_cast<ConsolePanel*>(data->UserData);
-    if (!self)
-        return 0;
-
-    if (data->EventFlag == ImGuiInputTextFlags_CallbackCompletion)
-    {
-        self->RefreshCommandCompletions();
-        if (!self->m_CommandCompletions.empty())
-        {
-            const int idx = std::clamp(self->m_SelectedCompletion, 0, static_cast<int>(self->m_CommandCompletions.size()) - 1);
-            const std::string completed = self->m_CommandCompletions[static_cast<std::size_t>(idx)].Name + " ";
-            data->DeleteChars(0, data->BufTextLen);
-            data->InsertChars(0, completed.c_str());
-            self->m_SelectedCompletion = (idx + 1) % static_cast<int>(self->m_CommandCompletions.size());
-        }
-    }
-    else if (data->EventFlag == ImGuiInputTextFlags_CallbackHistory)
-    {
-        const auto history = Engine::ConsoleRegistry::Get().GetHistory();
-        if (history.empty())
-            return 0;
-
-        if (data->EventKey == ImGuiKey_UpArrow)
-        {
-            if (self->m_CommandHistoryCursor < 0)
-            {
-                self->m_CommandHistoryDraft.assign(data->Buf, static_cast<std::size_t>(data->BufTextLen));
-                self->m_CommandHistoryCursor = static_cast<int>(history.size()) - 1;
-            }
-            else if (self->m_CommandHistoryCursor > 0)
-            {
-                --self->m_CommandHistoryCursor;
-            }
-        }
-        else if (data->EventKey == ImGuiKey_DownArrow)
-        {
-            if (self->m_CommandHistoryCursor >= 0)
-            {
-                ++self->m_CommandHistoryCursor;
-                if (self->m_CommandHistoryCursor >= static_cast<int>(history.size()))
-                    self->m_CommandHistoryCursor = -1;
-            }
-        }
-
-        const std::string& target = (self->m_CommandHistoryCursor >= 0)
-            ? history[static_cast<std::size_t>(self->m_CommandHistoryCursor)]
-            : self->m_CommandHistoryDraft;
-        data->DeleteChars(0, data->BufTextLen);
-        data->InsertChars(0, target.c_str());
-    }
-    return 0;
-}
-
-void ConsolePanel::DrawCommandInputBar()
-{
-    ImGui::Separator();
-
-    const float runWidth = EditorUI::GetTextButtonSize(LOCAL_CSTR("Console.Run")).x;
-    const float inputWidth = std::max(100.0f, ImGui::GetContentRegionAvail().x - runWidth - ImGui::GetStyle().ItemSpacing.x);
-
-    if (m_FocusCommandInput)
-    {
-        ImGui::SetKeyboardFocusHere();
-        m_FocusCommandInput = false;
-    }
-
-    ImGui::SetNextItemWidth(inputWidth);
-    const ImGuiInputTextFlags inputFlags =
-        ImGuiInputTextFlags_EnterReturnsTrue |
-        ImGuiInputTextFlags_CallbackCompletion |
-        ImGuiInputTextFlags_CallbackHistory;
-
-    bool submitted = ImGui::InputTextWithHint("##ConsoleCommandInput", LOCAL_CSTR("Console.CommandHint"),
-        m_CommandInput, sizeof(m_CommandInput), inputFlags, &ConsolePanel::CommandInputCallback, this);
-    const bool inputActive = ImGui::IsItemActive();
-    const ImVec2 inputMin = ImGui::GetItemRectMin();
-    const ImVec2 inputMax = ImGui::GetItemRectMax();
-
-    if (ImGui::IsItemEdited())
-        RefreshCommandCompletions();
-
-    ImGui::SameLine();
-    if (EditorUI::TextButton("##ConsoleCommandRun", "Console.Run"))
-        submitted = true;
-
-    if (submitted && m_CommandInput[0] != '\0')
-    {
-        const std::string cmd(m_CommandInput);
-        m_CommandInput[0] = '\0';
-        ExecuteConsoleCommand(cmd);
-        RefreshCommandCompletions();
-        m_FocusCommandInput = true;
-    }
-
-    // 입력창이 활성화되어 있고 후보가 있을 때 위쪽으로 자동완성 툴팁 팝업 표시
-    if (inputActive && m_CommandInput[0] != '\0' && !m_CommandCompletions.empty())
-    {
-        const float popupH = std::min(160.0f, static_cast<float>(m_CommandCompletions.size()) * ImGui::GetTextLineHeightWithSpacing() + 14.0f);
-        ImGui::SetNextWindowPos(ImVec2(inputMin.x, std::max(0.0f, inputMin.y - popupH - 4.0f)), ImGuiCond_Always);
-        ImGui::SetNextWindowSize(ImVec2(std::max(320.0f, inputMax.x - inputMin.x), popupH), ImGuiCond_Always);
-        const ImGuiWindowFlags popupFlags =
-            ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove |
-            ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoSavedSettings;
-        if (ImGui::Begin("##ConsolePanelCompletions", nullptr, popupFlags))
-        {
-            for (int i = 0; i < static_cast<int>(m_CommandCompletions.size()); ++i)
-            {
-                const auto& item = m_CommandCompletions[static_cast<std::size_t>(i)];
-                const std::string rowLabel = item.Name +
-                    (item.Summary.empty() ? "" : "  [" + item.Summary + "]") +
-                    (item.Description.empty() ? "" : "  - " + item.Description);
-                if (ImGui::Selectable((rowLabel + "##cp_comp_" + std::to_string(i)).c_str(), i == m_SelectedCompletion))
-                {
-                    const std::string completed = item.Name + " ";
-                    const std::size_t copyLen = std::min(completed.size(), sizeof(m_CommandInput) - 1);
-                    std::memcpy(m_CommandInput, completed.data(), copyLen);
-                    m_CommandInput[copyLen] = '\0';
-                    m_FocusCommandInput = true;
-                    RefreshCommandCompletions();
-                }
-            }
-        }
-        ImGui::End();
     }
 }
 

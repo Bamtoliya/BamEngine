@@ -1,7 +1,13 @@
 {
     "Settings": {
+        "AmbientOcclusionMode": 0,
         "AssetDirectory": "Assets",
         "EngineResourceDirectory": "Engine/Resources",
+        "MeshToParticlesMaxConcurrent": 8,
+        "MeshToParticlesMaxParticles": 20000,
+        "ParticleMaxCpuParticles": 50000,
+        "ParticleSimulationDistance": 0,
+        "ProbeGIMode": 0,
         "ProjectName": "BamEngine",
         "RaytracedReflectionMode": 1,
         "RaytracedShadowMode": 0,
@@ -9,10 +15,12 @@
         "RequiredGameplayActions": ["MoveForward", "MoveBackward", "MoveLeft", "MoveRight", "OrbitCamera", "Jump", "Attack", "Restart"],
         "RequiredGameplayActionsScene": "Project://Scenes/BaselineVerification.bamscene.json",
         "ResourceStreamingBudgetMB": 512,
+        "RuntimeAssets": [],
         "SchemaVersion": 1,
         "ShaderSourceDirectory": "Engine/Resources/Shader/hlsl",
         "StartupManifestPath": "Engine://Config/Startup/StartupManifest.json",
         "StartupScenePath": "Scenes/2DRegressionLabReady.bamscene.json",
+        "TemporalAAMode": 1,
         "WindowTitle": ""
     }
 }

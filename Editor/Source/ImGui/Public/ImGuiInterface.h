@@ -34,7 +34,7 @@ public:
 	bool IsOpen() const { return m_Open; }
 	virtual void SetOpen(bool open) { m_Open = open; }
 	void ToggleOpen() { SetOpen(!m_Open); }
-	void Open() { m_Open = true; }
+	void Open() { Focus(); }
 	void Close() { SetOpen(false); }
 	void Focus() { m_Open = true; m_FocusRequested = true; }
 	bool IsFocused() const { return m_Focused; }

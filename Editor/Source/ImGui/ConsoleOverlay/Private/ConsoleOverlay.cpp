@@ -296,6 +296,8 @@ void ConsoleOverlay::Draw()
     ImGui::SetNextWindowSize(ImVec2(drawerWidth, drawerHeight), ImGuiCond_Always);
     ImGui::SetNextWindowViewport(viewport->ID);
     ImGui::SetNextWindowBgAlpha(0.94f);
+    if (m_RequestInputFocus)
+        ImGui::SetNextWindowFocus();
 
     const ImGuiWindowFlags flags =
         ImGuiWindowFlags_NoDocking |

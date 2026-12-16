@@ -52,6 +52,23 @@ public:
 	void ToggleRealtime() { m_IsRealtime = !m_IsRealtime; }
 	void ToggleSnap() { ToggleGizmoSnap(); } // 기존 호출부 하위 호환
 	void ToggleGrid() { m_Grid.Toggle(); }
+	bool IsGridVisible() const;
+	void SetGridVisible(bool visible);
+	bool IsDrawColliders() const { return m_DebugRenderer.IsDrawColliders(); }
+	void SetDrawColliders(bool draw) { m_DebugRenderer.SetDrawColliders(draw); }
+	bool IsDrawGameplayGizmos() const { return m_DebugRenderer.IsDrawGameplayGizmos(); }
+	void SetDrawGameplayGizmos(bool draw) { m_DebugRenderer.SetDrawGameplayGizmos(draw); }
+	bool IsShowNavGridOverlay() const { return m_DebugRenderer.IsShowNavGridOverlay(); }
+	void SetShowNavGridOverlay(bool show) { m_DebugRenderer.SetShowNavGridOverlay(show); }
+	bool IsShowNavMeshOverlay() const { return m_DebugRenderer.IsShowNavMeshOverlay(); }
+	void SetShowNavMeshOverlay(bool show) { m_DebugRenderer.SetShowNavMeshOverlay(show); }
+	bool IsShowFinalComposed() const { return m_ShowFinalComposed; }
+	void SetShowFinalComposed(bool show) { m_ShowFinalComposed = show; }
+	const std::wstring& GetSelectedRenderTargetName() const { return m_SelectedRTName; }
+	std::vector<std::wstring> GetAvailableRenderTargetNames() const;
+	bool SetPreviewRenderTarget(const std::wstring& rtName);
+	ChannelFilter& GetChannelFilter() { return m_ChannelFilter; }
+	const ChannelFilter& GetChannelFilter() const { return m_ChannelFilter; }
 	void ToggleNavGridOverlay() { m_DebugRenderer.ToggleShowNavGridOverlay(); }
 	void BakeSceneNavGrid();
 	bool HasActiveNavGrid() const;

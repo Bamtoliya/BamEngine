@@ -832,7 +832,7 @@ void EditorActionRegistry::RegisterAll()
         .DisplayNameKey = "Action.Viewport.ToggleCoord",
         .CategoryKey = "Shortcuts.CategoryViewport",
         .Context = EShortcutContext::Global,
-        .DefaultChord = ShortcutChord(Engine::EKeyCode::GraveAccent),
+        .DefaultChord = ShortcutChord(Engine::EKeyCode::X),
         .ExecuteHandler = []() {
             if (auto* host = GizmoHelper::GetActiveHost())
                 host->ToggleGizmoMode();

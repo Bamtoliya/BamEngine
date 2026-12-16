@@ -770,6 +770,58 @@ void SceneViewportPanel::DrawPickingMenu()
 #pragma endregion
 
 #pragma region Options Bar
+bool SceneViewportPanel::IsGridVisible() const
+{
+	const bool* visible = const_cast<Grid&>(m_Grid).GetVisible();
+	return visible && *visible;
+}
+
+void SceneViewportPanel::SetGridVisible(bool visible)
+{
+	if (visible)
+		m_Grid.Show();
+	else
+		m_Grid.Hide();
+}
+
+std::vector<std::wstring> SceneViewportPanel::GetAvailableRenderTargetNames() const
+{
+	std::vector<std::wstring> result;
+	auto appendUnique = [&result](const std::wstring& name)
+	{
+		if (name.empty())
+			return;
+		if (std::find(result.begin(), result.end(), name) == result.end())
+			result.push_back(name);
+	};
+
+	for (const auto& name : m_OwnedRTNames)
+		appendUnique(name);
+	appendUnique(m_ShadowDepthName);
+	appendUnique(m_PointShadowDepthName);
+	appendUnique(m_LightingColorName);
+	return result;
+}
+
+bool SceneViewportPanel::SetPreviewRenderTarget(const std::wstring& rtName)
+{
+	if (rtName.empty())
+	{
+		m_ShowFinalComposed = true;
+		m_Grid.Show();
+		return true;
+	}
+
+	const auto available = GetAvailableRenderTargetNames();
+	if (std::find(available.begin(), available.end(), rtName) == available.end())
+		return false;
+
+	m_SelectedRTName = rtName;
+	m_ShowFinalComposed = false;
+	m_Grid.Hide();
+	return true;
+}
+
 void SceneViewportPanel::DrawSceneRenderTargetMenu()
 {
 	if (ImGui::BeginMenu(LOCAL_CSTR("Viewport.RenderTargetsMenu")))

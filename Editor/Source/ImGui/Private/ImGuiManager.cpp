@@ -446,7 +446,6 @@ void ImGuiManager::Draw()
 	m_ProjectHubModal.Draw();
 	m_CommandPaletteModal.ProcessPendingExecution();
 	m_CommandPaletteModal.Draw();
-	m_ConsoleOverlay.Draw();
 	if (Engine::ResourceStreamer::IsCreated() && EditorSettingsService::IsCreated())
 	{
 		const auto budget = EditorSettingsService::Get().GetProjectSettings().ResourceStreamingBudgetMB;
@@ -476,6 +475,7 @@ void ImGuiManager::Draw()
 
 	ApplyPendingPanelChanges();
 	OpenPendingResourceEditor();
+	m_ConsoleOverlay.Draw();
 	// ImGui::ShowMetricsWindow(); // ImGui 내부 디버그 창: 상시 호출하지 않는다(필요 시 일시적으로 활성화)
 	SynchronizeSceneDocumentAccess();
 	if (!ImGui::IsAnyItemActive() && !ImGuizmo::IsUsing() &&
