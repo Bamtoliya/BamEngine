@@ -263,6 +263,24 @@ private:
 	};
 	RHITexture* UpdateFoliageHiZ(RHI& rhi, RHIPipeline& pipeline, RHITexture* positionTexture, const mat4& viewProj, RenderPassID viewID);
 
+	// 식생 지속 자국 맵(Phase 3-B, 256x256, 0.25m/texel = 64m x 64m, R16G16B16A16_FLOAT).
+	// 카메라 주변 월드 XZ 핑퐁 버퍼에 인터랙터가 지나간 눕힘 방향·강도를 기록하고 수 초간 감쇠한다.
+	struct FoliageTrail
+	{
+		static constexpr uint32 Resolution = 256u;
+		static constexpr f32 TexelSize = 0.25f;
+		static constexpr f32 WorldSpan = static_cast<f32>(Resolution) * TexelSize; // 64.0m
+		std::array<RHITexture*, 2> Textures{};
+		uint32 WriteIndex = 0u;
+		bool Valid = false;
+		vec2 Origin{ 0.0f };
+		double Time = 0.0;
+		double LastActiveTime = -100.0;
+		RenderPassID ViewID = INVALID_PASS_ID;
+	};
+	RHITexture* UpdateFoliageTrail(RHI& rhi, RHIPipeline& pipeline, const vec3& cameraPosition, double frameTime,
+		const FoliageWindData& windData, RenderPassID viewID);
+
 	struct CloudTemporalState
 	{
 		TemporalHistory History;
@@ -437,6 +455,8 @@ private:
 	bool m_SssFailureLogged = false;
 	FoliageHiZ m_FoliageHiZ;
 	bool m_HiZShaderMissing = false;
+	FoliageTrail m_FoliageTrail;
+	bool m_FoliageTrailShaderMissing = false;
 };
 
 END

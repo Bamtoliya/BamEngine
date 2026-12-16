@@ -12,8 +12,11 @@ namespace Engine
 		vec4 directionSpeedStrength{ 0.0f }; // xy: normalized world XZ, z: speed, w: strength
 		vec4 gustTurbulenceCount{ 0.0f }; // x: gust Hz, y: gust strength, z: turbulence, w: interactor count
 		vec4 interactors[MaxInteractors]{}; // xyz: world position, w: radius
+		vec4 trailOriginAndInvSpan{ 0.0f }; // xy: world XZ origin, z: 1 / worldSpan, w: enabled (1 or 0)
+		vec4 interactorStrengths[2]{};      // 각 인터랙터별 눌림 강도 [0..1] (index i -> [i>>2][i&3])
 	};
-	static_assert(sizeof(FoliageWindData) == 160 && offsetof(FoliageWindData, interactors) == 32);
+	static_assert(sizeof(FoliageWindData) == 208 && offsetof(FoliageWindData, interactors) == 32 &&
+		offsetof(FoliageWindData, trailOriginAndInvSpan) == 160 && offsetof(FoliageWindData, interactorStrengths) == 176);
 }
 
 struct CameraBuffer
@@ -48,6 +51,6 @@ struct CameraBuffer
         return buffer;
     }
 };
-static_assert(offsetof(CameraBuffer, foliageWind) == 400 && offsetof(CameraBuffer, surfaceWetness) == 560);
-static_assert(offsetof(CameraBuffer, rainWetnessCount) == 564 && offsetof(CameraBuffer, rainWetnessPatches) == 576);
-static_assert(offsetof(CameraBuffer, groundWetness) == 1344 && sizeof(CameraBuffer) == 17744);
+static_assert(offsetof(CameraBuffer, foliageWind) == 400 && offsetof(CameraBuffer, surfaceWetness) == 608);
+static_assert(offsetof(CameraBuffer, rainWetnessCount) == 612 && offsetof(CameraBuffer, rainWetnessPatches) == 624);
+static_assert(offsetof(CameraBuffer, groundWetness) == 1392 && sizeof(CameraBuffer) == 17792);

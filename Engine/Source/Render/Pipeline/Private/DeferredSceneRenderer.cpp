@@ -142,9 +142,12 @@ namespace
 			if (!Engine::IsComponentEnabled(world, entity, interactor)) continue;
 			const vec3 center(transform.worldMatrix[3]);
 			const f32 radius = bounded(interactor.Radius, 20.0f);
-			if (radius <= 0.0f || !std::isfinite(center.x) || !std::isfinite(center.y) || !std::isfinite(center.z)) continue;
+			const f32 strength = bounded(interactor.Strength, 1.0f);
+			if (radius <= 0.0f || strength <= 0.0f || !std::isfinite(center.x) || !std::isfinite(center.y) || !std::isfinite(center.z)) continue;
 
-			data.interactors[count++] = vec4(center, radius);
+			data.interactors[count] = vec4(center, radius);
+			data.interactorStrengths[count >> 2u][count & 3u] = strength;
+			++count;
 			if (count == Engine::FoliageWindData::MaxInteractors) break;
 		}
 		data.gustTurbulenceCount.w = static_cast<f32>(count);
@@ -245,6 +248,11 @@ void Engine::DeferredSceneRenderer::Free()
 		Engine::Renderer::Get().ClearFoliageOcclusionHiZ(m_FoliageHiZ.ViewID);
 	Safe_Release(m_FoliageHiZ.Texture);
 	m_FoliageHiZ = {};
+	if (m_FoliageTrail.ViewID != INVALID_PASS_ID && Engine::Renderer::IsCreated())
+		Engine::Renderer::Get().ClearFoliageTrailMap(m_FoliageTrail.ViewID);
+	for (auto*& texture : m_FoliageTrail.Textures)
+		Safe_Release(texture);
+	m_FoliageTrail = {};
 	for (auto*& buffer : m_LocalLightBuffer)
 		Safe_Release(buffer);
 	m_LightingPipeline = nullptr;
@@ -332,6 +340,11 @@ void Engine::DeferredSceneRenderer::Submit(const CameraBuffer& cameraBuffer, Sce
 	const SceneEnvironment environment = sceneToQuery ? ResolveSceneEnvironment(sceneToQuery->GetRegistry()) : SceneEnvironment{};
 	CameraBuffer viewCamera = cameraBuffer;
 	viewCamera.foliageWind = passes.AcceptSceneMeshes ? CollectFoliageWind(sceneToQuery, environment.Wind) : FoliageWindData{};
+	if (passes.AcceptSceneMeshes && m_FoliageTrail.Valid && m_FoliageTrail.Textures[m_FoliageTrail.WriteIndex ^ 1u])
+	{
+		viewCamera.foliageWind.trailOriginAndInvSpan = vec4(
+			m_FoliageTrail.Origin.x, m_FoliageTrail.Origin.y, 1.0f / FoliageTrail::WorldSpan, 1.0f);
+	}
 	viewCamera.surfaceWetness = passes.AcceptSceneMeshes ? environment.SurfaceWetness : 0.0f;
 	viewCamera.rainWetnessCount = 0;
 	viewCamera.groundWetness.CenterAndWidth.w = 0.0f;
@@ -995,6 +1008,126 @@ Engine::RHITexture* Engine::DeferredSceneRenderer::UpdateFoliageHiZ(RHI& rhi, RH
 	rhi.BindTexture(nullptr, MAX_MATERIAL_TEXTURE_SLOTS + 0);
 	rhi.InvalidatePipelineBinding(&pipeline);
 	return status == EResult::Success ? m_FoliageHiZ.Texture : nullptr;
+}
+
+Engine::RHITexture* Engine::DeferredSceneRenderer::UpdateFoliageTrail(RHI& rhi, RHIPipeline& pipeline,
+	const vec3& cameraPosition, double frameTime, const FoliageWindData& windData, RenderPassID viewID)
+{
+	if (!rhi.GetCapabilities().SupportsCompute)
+		return nullptr;
+
+	constexpr uint32 resolution = FoliageTrail::Resolution;
+	constexpr f32 texelSize = FoliageTrail::TexelSize;
+	constexpr f32 worldSpan = FoliageTrail::WorldSpan;
+	constexpr f32 recoverySeconds = 6.0f;
+	constexpr double idleTimeout = 20.0;
+
+	const uint32 interactorCount = (std::min)(static_cast<uint32>(windData.gustTurbulenceCount.w), FoliageWindData::MaxInteractors);
+	if (interactorCount > 0u)
+		m_FoliageTrail.LastActiveTime = frameTime;
+
+	// 인터랙터가 없고 기존 자국도 충분히 복원되었으면 디스패치를 생략한다(Idle GPU 비용 0).
+	if (interactorCount == 0u && (!m_FoliageTrail.Valid || (frameTime - m_FoliageTrail.LastActiveTime) > idleTimeout))
+	{
+		if (m_FoliageTrail.Valid)
+		{
+			m_FoliageTrail.Valid = false;
+			if (m_FoliageTrail.ViewID != INVALID_PASS_ID && Engine::Renderer::IsCreated())
+				Engine::Renderer::Get().ClearFoliageTrailMap(m_FoliageTrail.ViewID);
+		}
+		return nullptr;
+	}
+
+	if (!m_FoliageTrail.Textures[0] || !m_FoliageTrail.Textures[1])
+	{
+		for (auto*& texture : m_FoliageTrail.Textures)
+			Safe_Release(texture);
+		RHITextureDesc desc{};
+		desc.width = resolution;
+		desc.height = resolution;
+		desc.format = ETextureFormat::R16G16B16A16_FLOAT;
+		desc.dimension = ETextureDimension::Texture2D;
+		desc.usage = ETextureUsage::Sampler | ETextureUsage::ComputeReadWrite;
+		m_FoliageTrail.Textures[0] = rhi.CreateTexture(desc);
+		m_FoliageTrail.Textures[1] = rhi.CreateTexture(desc);
+		if (!m_FoliageTrail.Textures[0] || !m_FoliageTrail.Textures[1])
+		{
+			for (auto*& texture : m_FoliageTrail.Textures)
+				Safe_Release(texture);
+			return nullptr;
+		}
+		m_FoliageTrail.WriteIndex = 0u;
+		m_FoliageTrail.Valid = false;
+	}
+
+	const vec2 rawOrigin(cameraPosition.x - worldSpan * 0.5f, cameraPosition.z - worldSpan * 0.5f);
+	const glm::ivec2 newTexelOrigin(
+		static_cast<int32>(std::floor(rawOrigin.x / texelSize)),
+		static_cast<int32>(std::floor(rawOrigin.y / texelSize)));
+	const vec2 snappedOrigin(static_cast<f32>(newTexelOrigin.x) * texelSize, static_cast<f32>(newTexelOrigin.y) * texelSize);
+
+	glm::ivec2 shift(0, 0);
+	f32 dt = 1.0f / 60.0f;
+	bool historyValid = m_FoliageTrail.Valid;
+	if (historyValid)
+	{
+		const glm::ivec2 oldTexelOrigin(
+			static_cast<int32>(std::round(m_FoliageTrail.Origin.x / texelSize)),
+			static_cast<int32>(std::round(m_FoliageTrail.Origin.y / texelSize)));
+		shift = newTexelOrigin - oldTexelOrigin;
+		if (std::abs(shift.x) >= static_cast<int32>(resolution) || std::abs(shift.y) >= static_cast<int32>(resolution))
+			historyValid = false;
+		const double elapsed = frameTime - m_FoliageTrail.Time;
+		if (elapsed < 0.0 || elapsed > 1.0)
+			dt = 1.0f / 60.0f;
+		else
+			dt = static_cast<f32>(elapsed);
+	}
+
+	struct FoliageTrailParams
+	{
+		vec2 Origin;
+		glm::ivec2 Shift;
+		f32 TexelSize;
+		f32 Decay;
+		uint32 HistoryValid;
+		uint32 InteractorCount;
+		vec4 Interactors[FoliageWindData::MaxInteractors];
+		vec4 InteractorStrengths[2];
+	};
+	FoliageTrailParams cb{};
+	cb.Origin = snappedOrigin;
+	cb.Shift = shift;
+	cb.TexelSize = texelSize;
+	cb.Decay = std::exp(-dt / recoverySeconds);
+	cb.HistoryValid = historyValid ? 1u : 0u;
+	cb.InteractorCount = interactorCount;
+	for (uint32 i = 0u; i < FoliageWindData::MaxInteractors; ++i)
+		cb.Interactors[i] = windData.interactors[i];
+	cb.InteractorStrengths[0] = windData.interactorStrengths[0];
+	cb.InteractorStrengths[1] = windData.interactorStrengths[1];
+
+	RHITexture* prevTex = m_FoliageTrail.Textures[m_FoliageTrail.WriteIndex ^ 1u];
+	RHITexture* outTex = m_FoliageTrail.Textures[m_FoliageTrail.WriteIndex];
+
+	EResult status = rhi.BindPipeline(&pipeline);
+	if (status == EResult::Success) status = rhi.BindTexture(historyValid ? prevTex : nullptr, MAX_MATERIAL_TEXTURE_SLOTS + 0);
+	if (status == EResult::Success) status = rhi.BindComputeStorageTexture(outTex, 0, 0);
+	if (status == EResult::Success) status = rhi.BindConstantBuffer(&cb, sizeof(cb), 2);
+	if (status == EResult::Success) status = rhi.Dispatch((resolution + 15u) / 16u, (resolution + 15u) / 16u, 1u);
+	if (status == EResult::Success) status = rhi.ResourceBarrierUAV(outTex);
+	rhi.BindTexture(nullptr, MAX_MATERIAL_TEXTURE_SLOTS + 0);
+	rhi.InvalidatePipelineBinding(&pipeline);
+
+	if (status != EResult::Success)
+		return nullptr;
+
+	m_FoliageTrail.Origin = snappedOrigin;
+	m_FoliageTrail.Time = frameTime;
+	m_FoliageTrail.Valid = true;
+	m_FoliageTrail.ViewID = viewID;
+	m_FoliageTrail.WriteIndex ^= 1u;
+	return outTex;
 }
 
 Engine::RHITexture* Engine::DeferredSceneRenderer::UpdateWaterWake(RHI& rhi, RHIPipeline& pipeline, const vec3& cameraPosition,

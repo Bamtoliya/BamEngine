@@ -135,6 +135,8 @@ public: //Entity Submit
 	void SubmitFoliage(const FoliageDrawBatch& batch, RenderPassID passID);
 	void SetFoliageOcclusionHiZ(RenderPassID viewID, class RHITexture* hizTexture, const mat4& prevViewProj);
 	void ClearFoliageOcclusionHiZ(RenderPassID viewID);
+	void SetFoliageTrailMap(RenderPassID viewID, class RHITexture* trailTexture);
+	void ClearFoliageTrailMap(RenderPassID viewID);
 	void SubmitStatic(const StaticDrawCommand& command, RenderPassID passID);
 	void SubmitSkinned(const SkinnedDrawCommand& command, RenderPassID passID);
 	void SubmitSprite(const SpriteDrawCommand& command, RenderPassID passID);
@@ -280,6 +282,7 @@ private:
 		mat4 prevViewProj{ 1.0f };
 	};
 	std::unordered_map<RenderPassID, FoliageHiZState> m_FoliageHiZ;
+	std::unordered_map<RenderPassID, class RHITexture*> m_FoliageTrail;
 	std::vector<ViewportCameraInfo> m_ViewportCameras;
 	std::unordered_map<RenderPassID, std::vector<ViewportJob>> m_ViewportJobsPerPass;
 	std::vector<mat4> m_MotionPassScratchBones;

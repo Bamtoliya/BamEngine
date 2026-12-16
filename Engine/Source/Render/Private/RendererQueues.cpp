@@ -83,6 +83,23 @@ void Renderer::ClearFoliageOcclusionHiZ(RenderPassID viewID)
 		m_FoliageHiZ.erase(viewID);
 }
 
+void Renderer::SetFoliageTrailMap(RenderPassID viewID, RHITexture* trailTexture)
+{
+	if (viewID == INVALID_PASS_ID) return;
+	if (!trailTexture)
+	{
+		m_FoliageTrail.erase(viewID);
+		return;
+	}
+	m_FoliageTrail[viewID] = trailTexture;
+}
+
+void Renderer::ClearFoliageTrailMap(RenderPassID viewID)
+{
+	if (viewID != INVALID_PASS_ID)
+		m_FoliageTrail.erase(viewID);
+}
+
 //Entity Submit
 void Renderer::SubmitFoliage(const FoliageDrawBatch& batch, RenderPassID passID)
 {

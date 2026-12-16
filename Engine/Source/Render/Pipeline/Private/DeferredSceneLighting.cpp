@@ -378,8 +378,12 @@ void Engine::DeferredSceneRenderer::SubmitLightingPass(const CameraBuffer& camer
 			waterWakePipeline = GetRaytracingPipeline(L"Resources/Shader/WaterWakeCS", L"waterWakeCS.cso", m_WaterWakeShaderMissing);
 	}
 	RHIPipeline* hizPipeline = nullptr;
+	RHIPipeline* foliageTrailPipeline = nullptr;
 	if (passes.AcceptSceneMeshes)
+	{
 		hizPipeline = GetRaytracingPipeline(L"Resources/Shader/hizBuildCS", L"hizBuildCS.cso", m_HiZShaderMissing);
+		foliageTrailPipeline = GetRaytracingPipeline(L"Resources/Shader/foliageTrailCS", L"foliageTrailCS.cso", m_FoliageTrailShaderMissing);
+	}
 
 	RHIPipeline* aerialPipeline = nullptr;
 	// The LUT rays start at the camera position, as in the perspective projection.
@@ -406,7 +410,7 @@ void Engine::DeferredSceneRenderer::SubmitLightingPass(const CameraBuffer& camer
 	Engine::Renderer::Get().SubmitCustomCommand(
 		[this, cameraBuffer, sceneCamera, targetScene, skyData, fogData, irradiance, prefiltered, brdfLut, defaultLut, getCube,
 			cloudShape, cloudWeather, transmittanceLut, multipleScatteringLut, waterData, waterPassID = passes.ForwardTransparent, waterOitPassID = m_OitAccumPassID,
-			iblIntensity, shadowAmbientFloor, skyIblThreshold, skyCapture, skyFilter, skyView, aerialPipeline, waterFoamPipeline, waterWakePipeline, hizPipeline, wakeSources, wakeSourceIds, wakeSourceCount, cloudShadow, atmosphereSun,
+			iblIntensity, shadowAmbientFloor, skyIblThreshold, skyCapture, skyFilter, skyView, aerialPipeline, waterFoamPipeline, waterWakePipeline, hizPipeline, foliageTrailPipeline, wakeSources, wakeSourceIds, wakeSourceCount, cloudShadow, atmosphereSun,
 			forwardOpaque = passes.ForwardOpaque, cloudTrace, cloudTraceDivisor, cloudTemporal, cloudSunCache, inputs = passes.LightingInputs,
 			pointDepth = passes.PointShadowInput, acceptSceneMeshes = passes.AcceptSceneMeshes, viewID = passes.Geometry, useRaytracedShadow, useRaytracedReflection,
 			raytracedOverrides = m_RaytracedShadowOverrides, ambientOcclusion, previousJitterNDC, useProbeGI,
@@ -498,6 +502,11 @@ void Engine::DeferredSceneRenderer::SubmitLightingPass(const CameraBuffer& camer
 						{
 							if (auto* hizTex = UpdateFoliageHiZ(*rhi, *hizPipeline, posTex, sceneCamBuf.viewProjMatrix, viewID))
 								Engine::Renderer::Get().SetFoliageOcclusionHiZ(viewID, hizTex, sceneCamBuf.viewProjMatrix);
+						}
+						if (foliageTrailPipeline)
+						{
+							if (auto* trailTex = UpdateFoliageTrail(*rhi, *foliageTrailPipeline, sceneCamera.cameraPosition, frameTime, sceneCamera.foliageWind, viewID))
+								Engine::Renderer::Get().SetFoliageTrailMap(viewID, trailTex);
 						}
 					}
 				}

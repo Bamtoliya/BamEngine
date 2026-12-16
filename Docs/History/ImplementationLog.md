@@ -2,6 +2,14 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-16] 식생 고도화 Phase 3-B: 식생 지속 자국 맵(Foliage Trail Map) 및 인터랙터 강도 조절
+
+- **구현**:
+  - **지속 자국 핑퐁 Compute (`foliageTrailCS.hlsl`, `DeferredProfileShaders.cpp`, `DeferredSceneRenderer.h/.cpp`, `DeferredSceneLighting.cpp`)**: 카메라 중심 `64m × 64m` (`256×256`, `0.25m/texel`) `R16G16B16A16_FLOAT` 핑퐁 버퍼에 정수 텍셀 `Shift` 이동 + `exp(-dt / 6.0)` 감쇠 + 최대 8개 인터랙터 누적을 구현했다(인터랙터 부재 후 20초 경과 시 자동 중단).
+  - **VS 샘플링·호의 길이 보존 회전 (`foliageWind.hlsli`, `Renderer.h`, `RendererQueues.cpp`, `RendererMeshes.cpp`)**: `Geometry` 패스에서 최신 자국 텍스처를 `t23, space3`에 바인딩하고, `Load` 2×2 바이리니어 보간으로 샘플링한다. 인스턴스 원점(`instanceOrigin`) 기준으로 밀어내기 방향·강도를 통일하고 `worldH * sin/cos` 호의 길이 보존 회전과 바람 85% 억제를 적용해 블레이드 늘어남·중앙선 찢어짐을 방지했다.
+  - **인터랙터 반경·강도 조절 (`WindComponent.h`, `CameraBuffer.h`, `common.hlsli`, `Engine.csv`, `BINDING_LAYOUT.md`)**: `FoliageInteractorComponent::Strength` (`0.0~1.0`, 기본 `1.0`, `ALLOW_MISSING`) 및 `FoliageWindData::interactorStrengths[2]`를 추가했다(`CommonData` `17,744 → 17,792`바이트).
+- **검증**: 사용자 `GrassHillBlade` 실환경 빌드·실행에서 지속 자국 생성·6초 원복 및 `instanceOrigin` 호의 길이 보존 수정 후 블레이드 찢어짐·커짐 해소 확인. 미확인: `FoliageInteractorComponent::Strength` 추가 및 `GenerateLocalization` 반영 후 최종 빌드·인스펙터 강도 조절 확인.
+
 ### [2026-12-16] 식생 고도화 Phase 4-B: 8×8 반구 8면체 임포스터(Octahedral Impostor) 베이커·셰이더
 
 - **구현**:

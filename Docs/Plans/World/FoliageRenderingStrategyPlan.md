@@ -149,7 +149,10 @@ A를 추천하는 이유: 에셋과 엔진 경로(식생 타입의 모델 변형
    - `hizBuildCS.hlsl` + `DeferredSceneRenderer::UpdateFoliageHiZ`: 조명 패스 직전 GBuffer 위치(`sourceNames[4]`, `t0, space3`)에서 8×8 Max-Depth(`R32_FLOAT`)를 단 1회 디스패치로 굽고 `Renderer::SetFoliageOcclusionHiZ`로 등록.
    - `foliageCullCS.hlsl` + `GpuDrivenGeometry::CullFoliage`: `Geometry` 패스(`!isShadow`)에서 이전 프레임 Hi-Z(`t0, space3`)와 `PrevViewProj`로 구 6극점 투영 → 4×4 텍셀 이내 객체가 완전히 가려졌으면(`minZ > maxDepth + 0.0005`) GPU 컬링.
    - 검증(RTX 4090 Debug Game View, 300프레임 p50): `GrassHillModelFar`(`capture_20261216_182741.csv`) `Geometry.GPU` 14.17→**12.35 ms**(-12.8%), `TotalGPUMs` 19.57→**17.73 ms**, `Lighting.GPU`(Hi-Z 포함) 0.45 ms. `GrassHillBlade`(`182753`) `TotalGPUMs` 5.81 ms(p95 7.89→7.13 ms), `DeltaMs` 20.36 ms. 두 씬 모두 오컬링 없음 확인.
-2. **3-B. 식생 상호작용 2단계 (지속 자국 맵, 선택)**: `WaterWake`와 같은 카메라 주변 월드 XZ 핑퐁 R8G8 버퍼로 지나간 풀길을 수 초간 유지·감쇠한다(후속 보류).
+2. **3-B. 식생 상호작용 2단계 — 지속 자국 맵 (Foliage Trail Map, 2026-12-16 완료)**:
+   - `foliageTrailCS.hlsl` + `DeferredSceneRenderer` + `DeferredSceneLighting` + `Renderer`: 카메라 중심 `64m × 64m` (`256×256`, `0.25m/texel`) `R16G16B16A16_FLOAT` 핑퐁 버퍼로 `FoliageInteractorComponent` 자국을 기록하고 `exp(-dt / 6.0)`(6초 복원)으로 감쇠(인터랙터 부재 20초 경과 시 Idle 중단, GPU 비용 0).
+   - `foliageWind.hlsli` + `CameraBuffer.h` + `common.hlsli` + `WindComponent.h` + `Engine.csv`: `t23, space3` `g_FoliageTrailMap`을 샘플러 없이 2×2 바이리니어 `Load`로 읽고, **인스턴스 원점 기준 호의 길이 보존(Arc-Length Preservation) 회전**(`worldH * sin/cos`) 및 눌린 자국 바람 85% 억제로 블레이드 늘어남·찢어짐 없이 선명한 자국과 원복을 구현. `FoliageInteractorComponent`에 `Strength`(0~1, `ALLOW_MISSING`)를 추가해 반경(`Radius`)과 눌림 강도(`Strength`)를 모두 인스펙터에서 조절 가능하도록 연결.
+   - 검증: 사용자 `GrassHillBlade` 실환경에서 지속 자국·6초 원복 및 `instanceOrigin` 호의 길이 보존으로 블레이드 찢어짐·커짐 해소 확인(`Strength` 추가분은 최종 빌드 후 인스펙터 조절 확인 대기).
 
 ### Phase 4: 대규모 숲·나무 표현 고도화
 1. **4-A. 정점 컬러 기반 3단계 나무 바람 (경량 SpeedTree — 2026-12-16 완료)**:

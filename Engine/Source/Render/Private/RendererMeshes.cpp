@@ -536,6 +536,7 @@ EResult Renderer::RenderFoliageBatches(const vector<FoliageDrawBatch>& batches, 
 	const bool isShadow = pass->GetPassType() == ERenderPassType::Shadow;
 	RHITexture* hizTexture = nullptr;
 	const mat4* prevViewProj = nullptr;
+	RHITexture* trailTexture = nullptr;
 	if (!isShadow)
 	{
 		const auto hizIt = m_FoliageHiZ.find(pass->GetID());
@@ -544,7 +545,11 @@ EResult Renderer::RenderFoliageBatches(const vector<FoliageDrawBatch>& batches, 
 			hizTexture = hizIt->second.texture;
 			prevViewProj = &hizIt->second.prevViewProj;
 		}
+		const auto trailIt = m_FoliageTrail.find(pass->GetID());
+		if (trailIt != m_FoliageTrail.end() && trailIt->second)
+			trailTexture = trailIt->second;
 	}
+	constexpr uint32 FoliageTrailSlot = MAX_MATERIAL_TEXTURE_SLOTS + 23;
 
 	vector<StaticDrawCommand> fallback;
 
@@ -580,7 +585,11 @@ EResult Renderer::RenderFoliageBatches(const vector<FoliageDrawBatch>& batches, 
 			m_GpuDrivenGeometry.CullFoliage(batch, frustum, lodEye, cull, isShadow, hizTexture, prevViewProj)
 			== EResult::Success)
 		{
+			if (trailTexture)
+				m_RHI->BindTexture(trailTexture, FoliageTrailSlot);
 			const EResult drawn = DrawGpuDrivenBatches(cull, pass);
+			if (trailTexture)
+				m_RHI->BindTexture(nullptr, FoliageTrailSlot);
 
 			if (IsFailure(drawn))
 				return drawn;
@@ -608,9 +617,14 @@ EResult Renderer::RenderFoliageBatches(const vector<FoliageDrawBatch>& batches, 
 				GetFoliageTreeSpace(a), GetFoliageTreeSpace(b));
 		});
 
-	return fallback.empty()
-		? EResult::Success
-		: RenderMeshes(fallback, pass, &frustum);
+	if (fallback.empty())
+		return EResult::Success;
+	if (trailTexture)
+		m_RHI->BindTexture(trailTexture, FoliageTrailSlot);
+	const EResult fallbackResult = RenderMeshes(fallback, pass, &frustum);
+	if (trailTexture)
+		m_RHI->BindTexture(nullptr, FoliageTrailSlot);
+	return fallbackResult;
 }
 
 EResult Renderer::DrawGpuDrivenBatches(const GpuDrivenCullResult& cull, RenderPass* renderPass)

@@ -6,6 +6,8 @@ struct FoliageWindData
 	float4 DirectionSpeedStrength;
 	float4 GustTurbulenceCount;
 	float4 Interactors[8];
+	float4 TrailOriginAndInvSpan; // xy: world XZ origin, z: 1 / worldSpan, w: enabled (1 or 0)
+	float4 InteractorStrengths[2]; // 각 인터랙터별 눌림 강도 [0..1] (index i -> [i>>2][i&3])
 };
 
 struct RainWetnessPatch
