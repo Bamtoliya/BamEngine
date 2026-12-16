@@ -360,6 +360,59 @@ async function main() {
   );
 
   server.tool(
+    "get_viewport_render_settings",
+    "Inspect live Editor Scene Viewport render passes, raytracing, Probe GI, AO, AA, and Temporal Upscaling (FSR/NativeTSR) settings (live Editor only).",
+    {},
+    async () => toMcpToolResult(await router.getViewportRenderSettings())
+  );
+
+  server.tool(
+    "set_viewport_render_settings",
+    "Partially update live Editor Scene Viewport render pass toggles, raytracing, Probe GI, AO, AA, and FSR/NativeTSR upscaling settings (live Editor only).",
+    {
+      renderPasses: z.record(z.boolean()).optional().describe("Map of render pass name -> enabled boolean."),
+      raytracedShadow: z.enum(["inherit", "on", "off"]).optional().describe("Raytraced shadow override mode."),
+      raytracedReflection: z.enum(["inherit", "on", "off"]).optional().describe("Raytraced reflection override mode."),
+      probeGI: z.enum(["inherit", "on", "off"]).optional().describe("Probe GI override mode."),
+      probeGIDebugView: z.boolean().optional().describe("Toggle Probe GI debug view."),
+      ambientOcclusion: z.enum(["inherit", "off", "screenSpace", "raytraced"]).optional().describe("Ambient occlusion mode."),
+      antiAliasing: z.enum(["inherit", "taa", "off", "fxaa"]).optional().describe("Anti-aliasing mode."),
+      upscalerBackend: z.enum(["off", "nativeTSR", "fsr", "dlss"]).optional().describe("Temporal upscaler backend."),
+      upscalingQuality: z.enum(["native", "quality", "balanced", "performance", "ultraPerformance", "custom"]).optional().describe("Upscaling quality preset."),
+      upscalingSharpness: z.number().min(0).max(1).optional().describe("Upscaling sharpness [0..1]."),
+      dynamicResolution: z.boolean().optional().describe("Enable/disable dynamic resolution."),
+      dynamicResolutionTargetFps: z.number().min(30).max(240).optional().describe("Dynamic resolution target FPS [30..240]."),
+      orderIndependentTransparency: z.boolean().optional().describe("Toggle OIT preview."),
+      subsurfaceScattering: z.boolean().optional().describe("Toggle screen-space subsurface scattering."),
+      subsurfaceWidth: z.number().min(0).max(0.2).optional().describe("Subsurface scattering width in meters [0..0.2]."),
+    },
+    async (args) => toMcpToolResult(await router.setViewportRenderSettings(args))
+  );
+
+  server.tool(
+    "get_post_process_settings",
+    "Inspect live Editor Scene Viewport post-process effect chain states and parameters (live Editor only).",
+    {},
+    async () => toMcpToolResult(await router.getPostProcessSettings())
+  );
+
+  server.tool(
+    "set_post_process_settings",
+    "Partially update live Editor Scene Viewport post-process effects (single effectName + enabled/parameters, or effects array) (live Editor only).",
+    {
+      effectName: z.string().optional().describe("Target post-process effect name (e.g. 'Tone Mapping (ACES)', 'Bloom', 'Sharpen')."),
+      enabled: z.boolean().optional().describe("Enable or disable the target effect."),
+      parameters: z.record(z.unknown()).optional().describe("Partial parameter map to merge into the target effect."),
+      effects: z.array(z.object({
+        effectName: z.string(),
+        enabled: z.boolean().optional(),
+        parameters: z.record(z.unknown()).optional(),
+      })).optional().describe("Batch list of post-process effect patches."),
+    },
+    async (args) => toMcpToolResult(await router.setPostProcessSettings(args))
+  );
+
+  server.tool(
     "get_editor_stats",
     "Get live Editor frame timing (FPS, deltaTime, totalTime, fixedStep, targetFps, timeScale), PIE state, entity count, and RHI frame metrics (live Editor only).",
     {},

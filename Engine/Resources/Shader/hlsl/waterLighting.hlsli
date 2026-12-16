@@ -190,7 +190,12 @@ float3 SampleWaterSky(float3 reflectionDir, float roughness, float3 legacyZenith
 {
 #ifdef _DX12_
     if (waterLighting.HasPrefilteredMap != 0u)
-        return waterPrefiltered.SampleLevel(g_PassSampler, reflectionDir, roughness * 4.0f).rgb * waterLighting.IBLIntensity;
+    {
+        uint prefW = 0u, prefH = 0u, prefMips = 1u;
+        waterPrefiltered.GetDimensions(0, prefW, prefH, prefMips);
+        const float maxReflectionLod = max((float)prefMips - 1.0f, 0.0f);
+        return waterPrefiltered.SampleLevel(g_PassSampler, reflectionDir, roughness * maxReflectionLod).rgb * waterLighting.IBLIntensity;
+    }
 #endif
     const float up = saturate(reflectionDir.y);
     if (waterLighting.HasSceneLighting == 0u)

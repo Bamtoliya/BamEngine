@@ -69,6 +69,10 @@ public:
 	bool SetPreviewRenderTarget(const std::wstring& rtName);
 	ChannelFilter& GetChannelFilter() { return m_ChannelFilter; }
 	const ChannelFilter& GetChannelFilter() const { return m_ChannelFilter; }
+	ViewportDeferredPipeline& GetDeferredPipeline() { return m_Pipeline; }
+	const ViewportDeferredPipeline& GetDeferredPipeline() const { return m_Pipeline; }
+	std::vector<ViewportPassInfo>& GetPassOptions() { return m_PassOptions; }
+	const std::vector<ViewportPassInfo>& GetPassOptions() const { return m_PassOptions; }
 	void ToggleNavGridOverlay() { m_DebugRenderer.ToggleShowNavGridOverlay(); }
 	void BakeSceneNavGrid();
 	bool HasActiveNavGrid() const;

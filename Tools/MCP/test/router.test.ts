@@ -146,6 +146,17 @@ test("routes to live Editor bridge when discovery file and ping succeed", async 
           availableRenderTargets: ["Scene Viewport_Albedo", "Scene Viewport_Normal"],
           channelView: rpc.params?.channelView ?? "rgba",
         };
+      } else if (rpc.method === "viewport.get_render_settings" || rpc.method === "viewport.set_render_settings") {
+        result = {
+          ok: true,
+          upscalerBackend: rpc.params?.upscalerBackend ?? "nativeTSR",
+          upscalingQuality: rpc.params?.upscalingQuality ?? "native",
+        };
+      } else if (rpc.method === "viewport.get_post_process" || rpc.method === "viewport.set_post_process") {
+        result = {
+          ok: true,
+          Effects: [{ Name: rpc.params?.effectName ?? "Bloom", Enabled: rpc.params?.enabled ?? false }],
+        };
       } else if (rpc.method === "editor.get_stats") {
         result = {
           ok: true,
@@ -564,8 +575,21 @@ test("routes to live Editor bridge when discovery file and ping succeed", async 
     assert.ok(receivedMethods.includes("terrain.paint_layer"));
     assert.ok(receivedMethods.includes("viewport.get_camera"));
     assert.ok(receivedMethods.includes("viewport.set_camera"));
+    const renderSettings = await router.getViewportRenderSettings();
+    assert.equal(renderSettings.data.ok, true);
+    const updatedRender = await router.setViewportRenderSettings({ upscalerBackend: "fsr", upscalingQuality: "quality" });
+    assert.equal(updatedRender.data.upscalerBackend, "fsr");
+    const postProcess = await router.getPostProcessSettings();
+    assert.equal(postProcess.data.ok, true);
+    const updatedPost = await router.setPostProcessSettings({ effectName: "Bloom", enabled: true });
+    assert.equal(updatedPost.data.ok, true);
+
     assert.ok(receivedMethods.includes("viewport.get_debug_options"));
     assert.ok(receivedMethods.includes("viewport.set_debug_options"));
+    assert.ok(receivedMethods.includes("viewport.get_render_settings"));
+    assert.ok(receivedMethods.includes("viewport.set_render_settings"));
+    assert.ok(receivedMethods.includes("viewport.get_post_process"));
+    assert.ok(receivedMethods.includes("viewport.set_post_process"));
     assert.ok(receivedMethods.includes("editor.get_stats"));
     assert.ok(receivedMethods.includes("scene.raycast"));
     assert.ok(receivedMethods.includes("scene.get_bounds"));

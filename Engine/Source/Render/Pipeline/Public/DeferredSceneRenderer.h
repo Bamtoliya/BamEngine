@@ -411,6 +411,7 @@ private:
 	RenderPassID m_TemporalPassID = INVALID_PASS_ID;
 	bool m_TemporalShaderMissing = false;
 	bool m_MotionTerrainShaderMissing = false;
+	bool m_ResolveCameraMotionShaderMissing = false;
 	bool m_TemporalFailureLogged = false;
 
 	AmbientOcclusionOverrides m_AmbientOcclusionOverrides;

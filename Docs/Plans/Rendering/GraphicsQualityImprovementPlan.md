@@ -230,3 +230,7 @@ Phase 2 이후 코드 변경에 들어가기 전에 다음 3가지를 확정하�
 - **P2-1 일부(2026-12-09):** 톤매핑 머티리얼에 정수 `Mode`(0 기존 ACES, 1 ACES Fitted AP1, 2 PBR Neutral, 3 없음)와 `Srgb`(0 감마, 1 sRGB)를 추가. 기본은 기존 동작이다. AgX와 3D LUT는 미구현이고 SDL GPU 경로는 미동기화.
 - **P2-2 추가:** `SkyRadianceScale`(컴포넌트 속성), `SkyFollowsSunIntensity`(방향광 세기가 하늘·환경광에 곱해질지), Scene 뷰의 환경광 경로 표시. 물리 광량 단위와 EV100은 미착수.
 - 변경은 모두 컴파일·화면 확인 전이다. 자세한 내용과 미검증 항목은 [ImplementationLog.md](ImplementationLog.md)의 같은 날짜 두 번째 항목에 있다.
+- **2026-12-17 1차 반영 및 실환경 검증 완료 (`G0-2`, `G0-3`, `P1-2` 일부, `P1-4`, `P1-5` 3종, FSR 정적 모션 리졸브)**:
+  - `MAX_TIMESTAMP_QUERIES` `128 → 512`, `PerfCaptureRecorder`에 `LightingPass`/`ForwardOpaquePass` 요약 추가, `DeferredProfilePasses::SyncTransientPool` 유령 VRAM 할당 중단, `SceneViewportPanel` FSR 타깃 조회 복구.
+  - `lightingPS.hlsl`·`waterLighting.hlsli` 동적 밉 수 조회(`GetDimensions`), `probeGIBlend.hlsli` 뒷면 거리 5배 복원, `probeGISample.hlsli` 시선 바이어스 코사인 감쇠, `postprocess_tonemappingPS.hlsl` IGN TPDF 디더링, `bloomPrefilterPS.hlsl` 4-tap Karis + NaN 가드, `sharpenPS.hlsl` 5-tap CAS 클램핑.
+  - `resolveCameraMotionCS.hlsl` 추가 및 실제 카메라 Near/Far/FOV 전달로 AMD FSR 화면 떨림 해소(`RenderingFeatureLab` MCP 캡처 확인).

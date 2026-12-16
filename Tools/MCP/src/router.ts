@@ -646,6 +646,68 @@ export class BamToolRouter {
     return this.callLiveOnly("viewport.set_debug_options", payload, "set_viewport_debug_options");
   }
 
+  async getViewportRenderSettings(): Promise<ToolResponsePayload> {
+    return this.callLiveOnly("viewport.get_render_settings", {}, "get_viewport_render_settings");
+  }
+
+  async setViewportRenderSettings(params: {
+    renderPasses?: Record<string, boolean>;
+    raytracedShadow?: "inherit" | "on" | "off";
+    raytracedReflection?: "inherit" | "on" | "off";
+    probeGI?: "inherit" | "on" | "off";
+    probeGIDebugView?: boolean;
+    ambientOcclusion?: "inherit" | "off" | "screenSpace" | "raytraced";
+    antiAliasing?: "inherit" | "taa" | "off" | "fxaa";
+    upscalerBackend?: "off" | "nativeTSR" | "fsr" | "dlss";
+    upscalingQuality?: "native" | "quality" | "balanced" | "performance" | "ultraPerformance" | "custom";
+    upscalingSharpness?: number;
+    dynamicResolution?: boolean;
+    dynamicResolutionTargetFps?: number;
+    orderIndependentTransparency?: boolean;
+    subsurfaceScattering?: boolean;
+    subsurfaceWidth?: number;
+  }): Promise<ToolResponsePayload> {
+    const payload: Record<string, unknown> = {};
+    if (params.renderPasses !== undefined) payload.renderPasses = params.renderPasses;
+    if (params.raytracedShadow !== undefined) payload.raytracedShadow = params.raytracedShadow;
+    if (params.raytracedReflection !== undefined) payload.raytracedReflection = params.raytracedReflection;
+    if (params.probeGI !== undefined) payload.probeGI = params.probeGI;
+    if (params.probeGIDebugView !== undefined) payload.probeGIDebugView = params.probeGIDebugView;
+    if (params.ambientOcclusion !== undefined) payload.ambientOcclusion = params.ambientOcclusion;
+    if (params.antiAliasing !== undefined) payload.antiAliasing = params.antiAliasing;
+    if (params.upscalerBackend !== undefined) payload.upscalerBackend = params.upscalerBackend;
+    if (params.upscalingQuality !== undefined) payload.upscalingQuality = params.upscalingQuality;
+    if (params.upscalingSharpness !== undefined) payload.upscalingSharpness = params.upscalingSharpness;
+    if (params.dynamicResolution !== undefined) payload.dynamicResolution = params.dynamicResolution;
+    if (params.dynamicResolutionTargetFps !== undefined) payload.dynamicResolutionTargetFps = params.dynamicResolutionTargetFps;
+    if (params.orderIndependentTransparency !== undefined) payload.orderIndependentTransparency = params.orderIndependentTransparency;
+    if (params.subsurfaceScattering !== undefined) payload.subsurfaceScattering = params.subsurfaceScattering;
+    if (params.subsurfaceWidth !== undefined) payload.subsurfaceWidth = params.subsurfaceWidth;
+    return this.callLiveOnly("viewport.set_render_settings", payload, "set_viewport_render_settings");
+  }
+
+  async getPostProcessSettings(): Promise<ToolResponsePayload> {
+    return this.callLiveOnly("viewport.get_post_process", {}, "get_post_process_settings");
+  }
+
+  async setPostProcessSettings(params: {
+    effectName?: string;
+    enabled?: boolean;
+    parameters?: Record<string, unknown>;
+    effects?: Array<{
+      effectName: string;
+      enabled?: boolean;
+      parameters?: Record<string, unknown>;
+    }>;
+  }): Promise<ToolResponsePayload> {
+    const payload: Record<string, unknown> = {};
+    if (params.effectName !== undefined) payload.effectName = params.effectName;
+    if (params.enabled !== undefined) payload.enabled = params.enabled;
+    if (params.parameters !== undefined) payload.parameters = params.parameters;
+    if (params.effects !== undefined) payload.effects = params.effects;
+    return this.callLiveOnly("viewport.set_post_process", payload, "set_post_process_settings");
+  }
+
   async getEditorStats(): Promise<ToolResponsePayload> {
     return this.callLiveOnly("editor.get_stats", {}, "get_editor_stats");
   }

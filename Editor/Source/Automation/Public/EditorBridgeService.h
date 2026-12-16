@@ -61,6 +61,10 @@ namespace Editor
         BridgeRpcResponse HandleViewportSetCamera(const BridgeJsonObject& params);
         BridgeRpcResponse HandleViewportGetDebugOptions();
         BridgeRpcResponse HandleViewportSetDebugOptions(const BridgeJsonObject& params);
+        BridgeRpcResponse HandleViewportGetRenderSettings();
+        BridgeRpcResponse HandleViewportSetRenderSettings(const BridgeJsonObject& params);
+        BridgeRpcResponse HandleViewportGetPostProcess();
+        BridgeRpcResponse HandleViewportSetPostProcess(const BridgeJsonObject& params);
         BridgeRpcResponse HandlePieControl(const BridgeJsonObject& params);
         BridgeRpcResponse HandlePieInjectInput(const BridgeJsonObject& params);
         BridgeRpcResponse HandlePieSetTimeScale(const BridgeJsonObject& params);

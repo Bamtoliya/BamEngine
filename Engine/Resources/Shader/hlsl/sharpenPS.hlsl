@@ -20,23 +20,25 @@ ConstantBuffer<SharpenParams> gParams : register(b0, space3);
 float4 main(PS_INPUT input) : SV_TARGET
 {
     // 텍스처 해상도를 쿼리하여 정확한 1픽셀(Texel) 크기 계산
-    uint width, height;
+    uint width = 1u, height = 1u;
     inputTexture.GetDimensions(width, height);
-    float2 texelSize = 1.0f / float2(width, height);
+    const float2 texelSize = 1.0f / float2(max(width, 1u), max(height, 1u));
 
-    float4 center = inputTexture.Sample(inputSampler, input.TexCoord);
-    float3 up     = inputTexture.Sample(inputSampler, input.TexCoord + float2(0.0f, -texelSize.y)).rgb;
-    float3 down   = inputTexture.Sample(inputSampler, input.TexCoord + float2(0.0f,  texelSize.y)).rgb;
-    float3 left   = inputTexture.Sample(inputSampler, input.TexCoord + float2(-texelSize.x, 0.0f)).rgb;
-    float3 right  = inputTexture.Sample(inputSampler, input.TexCoord + float2( texelSize.x, 0.0f)).rgb;
+    const float4 center = inputTexture.Sample(inputSampler, input.TexCoord);
+    const float3 up     = inputTexture.Sample(inputSampler, input.TexCoord + float2(0.0f, -texelSize.y)).rgb;
+    const float3 down   = inputTexture.Sample(inputSampler, input.TexCoord + float2(0.0f,  texelSize.y)).rgb;
+    const float3 left   = inputTexture.Sample(inputSampler, input.TexCoord + float2(-texelSize.x, 0.0f)).rgb;
+    const float3 right  = inputTexture.Sample(inputSampler, input.TexCoord + float2( texelSize.x, 0.0f)).rgb;
 
-    // 주변 4개 픽셀의 합산
-    float3 neighborSum = up + down + left + right;
+    // 5-tap 대비 적응형 샤프닝(CAS 근사): 고대비 경계에서 과도한 링잉 헤일로를 차단한다.
+    const float3 minN = min(center.rgb, min(min(up, down), min(left, right)));
+    const float3 maxN = max(center.rgb, max(max(up, down), max(left, right)));
+    const float3 contrast = max(maxN - minN, 1e-5f);
+    const float3 amp = saturate(min(minN, 1.0f - maxN) / contrast);
+    const float3 weight = -0.125f * saturate(gParams.Sharpness * 0.5f) * sqrt(amp);
 
-    // 표준 라플라시안 엣지 강조 공식:
-    // Sharpness가 0이면 정확히 center.rgb 반환
-    // Sharpness가 올라갈수록 중심과 주변의 차이가 뚜렷하게 증폭됨
-    float3 sharpened = center.rgb * (1.0f + 4.0f * gParams.Sharpness) - neighborSum * gParams.Sharpness;
+    const float3 neighborSum = up + down + left + right;
+    const float3 sharpened = (center.rgb + neighborSum * weight) / (1.0f + 4.0f * weight);
 
-    return float4(saturate(sharpened), center.a);
+    return float4(clamp(sharpened, minN, maxN), center.a);
 }

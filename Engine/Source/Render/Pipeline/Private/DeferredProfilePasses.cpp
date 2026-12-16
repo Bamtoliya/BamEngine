@@ -204,28 +204,11 @@ namespace Engine
 
     void DeferredProfilePasses::SyncTransientPool(std::uint64_t frameIndex)
     {
-        if (!IsRenderGraphExecutionEnabled())
-        {
-            m_TransientAllocationFailed = false;
-            if (m_GpuTransientPool.GetCachedTextureCount() > 0)
-                m_GpuTransientPool.ReleaseAll();
-            return;
-        }
-
-        m_GpuTransientPool.BeginFrame(frameIndex);
-        if (!Renderer::IsCreated() || !Renderer::Get().GetRHI() || !m_RenderGraph.IsCompiled())
-        {
-            m_TransientAllocationFailed = false;
-            return;
-        }
-
-        const bool acquired = m_GpuTransientPool.AcquireForPlan(*Renderer::Get().GetRHI(), m_TransientPlan);
-        // 실제 패스와 배리어는 이름 기반 타깃을 사용한다. 풀 실패는 해당 뷰에서만 보고한다.
-        if (!acquired && !m_TransientAllocationFailed)
-            ENGINE_LOG_WARN("Transient texture allocation failed: view={}, slots={}, frame={}",
-                m_ViewName, m_TransientPlan.TextureSlots.size(), frameIndex);
-        m_TransientAllocationFailed = !acquired;
-        m_GpuTransientPool.TrimUnused(3);
+        // 실제 패스와 배리어는 이름 기반 RenderTarget을 사용하므로, 실연동 전까지 중복 GPU 텍스처 할당을 중단한다.
+        m_TransientAllocationFailed = false;
+        if (m_GpuTransientPool.GetCachedTextureCount() > 0)
+            m_GpuTransientPool.ReleaseAll();
+        (void)frameIndex;
     }
 
     RenderPipelineProfileResult DeferredProfilePasses::CompileRenderGraph(uint32 width, uint32 height)

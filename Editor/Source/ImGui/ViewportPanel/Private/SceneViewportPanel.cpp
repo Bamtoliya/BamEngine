@@ -341,7 +341,8 @@ void SceneViewportPanel::SubmitFrame(f32 dt)
 			renderer.RegisterViewportCamera(rpMgr.GetRenderPassByID(m_UIOverlayPassID));
 	}
 	uint32 ppSlot = 0;
-	wstring currentRT = m_LightingColorName;
+	const wstring finalColorRT = m_Pipeline.GetFinalColorRTName();
+	wstring currentRT = finalColorRT.empty() ? m_LightingColorName : finalColorRT;
 	// Lighting이 꺼진 경우 디버깅 화면으로 GBuffer_Diffuse(0번 인덱스)를 우회 표시
 	if (!isPassEnabled(m_LightingPassID) && !m_OwnedRTNames.empty())
 		currentRT = m_OwnedRTNames[0];

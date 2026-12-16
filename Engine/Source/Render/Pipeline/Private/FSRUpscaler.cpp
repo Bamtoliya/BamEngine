@@ -124,9 +124,9 @@ namespace Engine
         dispatch.frameTimeDelta = desc.DeltaTimeSeconds * 1000.0f;
         dispatch.preExposure = 1.0f;
         dispatch.reset = desc.ResetHistory || m_PendingReset;
-        dispatch.cameraNear = 0.1f;
-        dispatch.cameraFar = 1000.0f;
-        dispatch.cameraFovAngleVertical = 1.0472f;
+        dispatch.cameraNear = desc.CameraNear > 0.0f ? desc.CameraNear : 0.1f;
+        dispatch.cameraFar = desc.CameraFar > dispatch.cameraNear ? desc.CameraFar : 1000.0f;
+        dispatch.cameraFovAngleVertical = desc.CameraFovY > 0.0f ? desc.CameraFovY : 1.0472f;
         dispatch.viewSpaceToMetersFactor = 1.0f;
         dispatch.flags = 0u;
 

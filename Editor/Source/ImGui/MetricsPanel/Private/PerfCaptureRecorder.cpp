@@ -42,7 +42,7 @@ namespace
         return result;
     }
 
-    bool EndsWith(const std::wstring& text, const std::wstring& suffix)
+    bool EndsWith(std::wstring_view text, std::wstring_view suffix)
     {
         return text.size() >= suffix.size() && text.compare(text.size() - suffix.size(), suffix.size(), suffix) == 0;
     }
@@ -181,34 +181,49 @@ void PerfCaptureRecorder::BuildSummary()
         column([](const Row& r) { return r.FoliagePassSubmitCPUMs; }));
     add("DrawCalls", "Metrics.CaptureMetricDraws", column([](const Row& r) { return r.DrawCalls + r.IndexedDrawCalls; }));
 
-    // 뷰 이름이 앞에 붙은 Geometry 패스(예: "Scene View_GeometryPass") 중 첫 번째를 요약한다.
-    std::wstring geometryPass;
-    for (const auto& row : m_Rows)
-    {
-        for (const auto& [name, sample] : row.Passes)
+    // 뷰 이름이 앞에 붙은 주요 패스(예: "Scene View_GeometryPass") 중 첫 번째를 요약한다.
+    const auto addPassSummary = [&](std::wstring_view suffix, std::wstring_view bare,
+        const char* cpuName, const char* cpuKey, const char* gpuName, const char* gpuKey)
         {
-            if (EndsWith(name, L"_GeometryPass") || name == L"GeometryPass")
+            std::wstring matchedPass;
+            for (const auto& row : m_Rows)
             {
-                geometryPass = name;
-                break;
-            }
-        }
-        if (!geometryPass.empty())
-            break;
-    }
-    if (!geometryPass.empty())
-    {
-        const auto passColumn = [&](bool gpu)
-            {
-                return column([&](const Row& r)
+                for (const auto& [name, sample] : row.Passes)
+                {
+                    if (EndsWith(name, suffix) || name == bare)
                     {
-                        const auto found = r.Passes.find(geometryPass);
-                        return found == r.Passes.end() ? 0.0f : (gpu ? found->second.GPUTimeMs : found->second.CPUTimeMs);
-                    });
-            };
-        add("GeometryPassCPUMs", "Metrics.CaptureMetricGeoCPU", passColumn(false));
-        add("GeometryPassGPUMs", "Metrics.CaptureMetricGeoGPU", passColumn(true));
-    }
+                        matchedPass = name;
+                        break;
+                    }
+                }
+                if (!matchedPass.empty())
+                    break;
+            }
+            if (matchedPass.empty())
+                return;
+            const auto passColumn = [&](bool gpu)
+                {
+                    return column([&](const Row& r)
+                        {
+                            const auto found = r.Passes.find(matchedPass);
+                            return found == r.Passes.end() ? 0.0f : (gpu ? found->second.GPUTimeMs : found->second.CPUTimeMs);
+                        });
+                };
+            if (cpuName && cpuKey)
+                add(cpuName, cpuKey, passColumn(false));
+            if (gpuName && gpuKey)
+                add(gpuName, gpuKey, passColumn(true));
+        };
+
+    addPassSummary(L"_GeometryPass", L"GeometryPass",
+        "GeometryPassCPUMs", "Metrics.CaptureMetricGeoCPU",
+        "GeometryPassGPUMs", "Metrics.CaptureMetricGeoGPU");
+    addPassSummary(L"_LightingPass", L"LightingPass",
+        "LightingPassCPUMs", "Metrics.CaptureMetricLightCPU",
+        "LightingPassGPUMs", "Metrics.CaptureMetricLightGPU");
+    addPassSummary(L"_ForwardOpaquePass", L"ForwardOpaquePass",
+        nullptr, nullptr,
+        "ForwardOpaquePassGPUMs", "Metrics.CaptureMetricForwardOpaqueGPU");
 
     add("GdCullCpuMs", "Metrics.CaptureMetricCullCpu", column([](const Row& r) { return r.GdCullCpuMs; }, true));
     add("GdTotalCpuMs", "Metrics.CaptureMetricGdCpu", column([](const Row& r) { return r.GdTotalCpuMs; }, true));

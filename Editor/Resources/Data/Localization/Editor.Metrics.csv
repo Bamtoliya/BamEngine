@@ -163,6 +163,9 @@ Metrics,CaptureMetricFoliagePrepareCPU,Foliage preparation CPU (ms),식생 준�
 Metrics,CaptureMetricFoliagePassSubmitCPU,Foliage pass submission CPU (ms),식생 패스 제출 CPU (ms)
 Metrics,CaptureMetricGeoCPU,Geometry pass CPU (ms),Geometry 패스 CPU (ms)
 Metrics,CaptureMetricGeoGPU,Geometry pass GPU (ms),Geometry 패스 GPU (ms)
+Metrics,CaptureMetricLightCPU,Lighting pass CPU (ms),Lighting 패스 CPU (ms)
+Metrics,CaptureMetricLightGPU,Lighting pass GPU (ms),Lighting 패스 GPU (ms)
+Metrics,CaptureMetricForwardOpaqueGPU,ForwardOpaque pass GPU (ms),ForwardOpaque 패스 GPU (ms)
 Metrics,CaptureMetricCullCpu,GPU driven cull CPU (ms),GPU 드리븐 컬링 CPU (ms)
 Metrics,CaptureMetricGdCpu,GPU driven Geometry CPU (ms),GPU 드리븐 Geometry 전체 CPU (ms)
 Metrics,GpuDrivenCompareToggle,Compare with CPU culling,CPU 컬링과 비교

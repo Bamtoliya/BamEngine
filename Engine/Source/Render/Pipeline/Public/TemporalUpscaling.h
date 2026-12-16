@@ -142,6 +142,9 @@ namespace Engine
         vec2 JitterOffsetPixels{ 0.0f, 0.0f };
         float DeltaTimeSeconds = 0.016f;
         float Sharpness = 0.5f;
+        float CameraNear = 0.1f;
+        float CameraFar = 1000.0f;
+        float CameraFovY = 1.0472f;
         bool ResetHistory = false;
     };
 

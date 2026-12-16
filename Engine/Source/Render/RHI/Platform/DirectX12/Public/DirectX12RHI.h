@@ -394,7 +394,7 @@ private:
 	std::vector<DeferredReleaseEntry> m_DeferredReleases;
 
 #pragma region Frame Metrics
-	static constexpr uint32 MAX_TIMESTAMP_QUERIES = 128;
+	static constexpr uint32 MAX_TIMESTAMP_QUERIES = 512;
 	Microsoft::WRL::ComPtr<ID3D12QueryHeap> m_TimestampQueryHeap;
 	Microsoft::WRL::ComPtr<ID3D12Resource> m_TimestampReadbackBuffers[MAX_SWAPCHAIN_BUFFERS];
 	uint64 m_TimestampFrequency = 0;

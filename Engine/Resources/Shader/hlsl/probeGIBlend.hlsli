@@ -26,7 +26,9 @@ float4 BlendTexel(uint row, uint2 local, float4 previous)
 		const float4 rayResult = rayData.Load(int3(rayIndex, row, 0));
 #if PROBE_BLEND_DISTANCE
 		const float distanceWeight = pow(weight, gParams.DistanceExponent);
-		const float rayDistance = min(abs(rayResult.a), gParams.MaxProbeDistance);
+		// probeGITraceRTCS는 뒷면 적중 시 -0.2 * hitDistance로 기록하므로 5배를 곱해 원래 거리로 복원한다.
+		const float rawDist = rayResult.a < 0.0f ? (-rayResult.a * 5.0f) : rayResult.a;
+		const float rayDistance = min(rawDist, gParams.MaxProbeDistance);
 		sum.rg += float2(rayDistance, rayDistance * rayDistance) * distanceWeight;
 		totalWeight += distanceWeight;
 #else

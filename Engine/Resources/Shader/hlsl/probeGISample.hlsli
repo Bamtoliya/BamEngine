@@ -52,7 +52,7 @@ float3 SampleProbeIrradiance(ProbeGILightingData gi, float3 position, float3 nor
 {
 	// 프로브 간격의 45%를 넘지 않게 바이어스를 제한해 얇은 벽 반대편·이웃 셀로 표본이 넘어가지 않게 한다.
 	const float minSpacing = min(gi.GridSpacing.x, min(gi.GridSpacing.y, gi.GridSpacing.z));
-	float3 surfaceBias = normal * gi.NormalBias + viewDirection * gi.ViewBias;
+	float3 surfaceBias = normal * gi.NormalBias + viewDirection * (gi.ViewBias * saturate(dot(normal, viewDirection)));
 	const float biasLength = length(surfaceBias);
 	const float maxBias = minSpacing * 0.45f;
 	if (biasLength > maxBias && biasLength > 1e-5f)

@@ -2,6 +2,60 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-17] UR-11 그래픽 화질 개선 1차(Gate 0 · Phase 1 일부 · FSR 정적 모션 리졸브) 및 MCP 실시간 제어 4종 업그레이드
+
+- **Gate 0 계측 정합화 & 누수/FSR 타깃 복구 (`G0-2`, `G0-3`)**:
+  - `DirectX12RHI.h`의 `MAX_TIMESTAMP_QUERIES`를 `128 → 512`로 확장하고 `PerfCaptureRecorder.cpp`·`Editor.Metrics.csv`에 `LightingPass`·`ForwardOpaquePass` 요약을 추가했다.
+  - `DeferredProfilePasses::SyncTransientPool()`의 미바인딩 GPU 텍스처 중복 할당을 중단해 유령 VRAM을 제거하고, `SceneViewportPanel.cpp`에서 `m_Pipeline.GetFinalColorRTName()`을 매 프레임 조회하도록 복구했다.
+- **Phase 1 화질 결함 교정 (`P1-2` 일부, `P1-4`, `P1-5` 3종)**:
+  - `lightingPS.hlsl`·`waterLighting.hlsli`: `MAX_REFLECTION_LOD = 4.0f` 하드코딩 제거, `GetDimensions` 기반 동적 밉 수 조회로 전환.
+  - `probeGIBlend.hlsli`·`probeGISample.hlsli`: 뒷면 기록(`-0.2 * dist`) 5배 거리 복원 및 `ViewBias * saturate(dot(normal, viewDirection))`로 얇은 벽 관통 빛샘 억제.
+  - `postprocess_tonemappingPS.hlsl`(IGN TPDF 디더링), `bloomPrefilterPS.hlsl`(4-tap Karis + NaN/Inf 가드), `sharpenPS.hlsl`(5-tap CAS + 이웃 `[min, max]` 클램핑).
+- **AMD FSR 정적 모션 리졸브 (`resolveCameraMotionCS.hlsl`, `DeferredScenePostProcess.cpp`, `TemporalUpscaling.h`, `FSRUpscaler.cpp`)**:
+  - `_MotionVectors`의 `NO_MOTION(100.0)` 픽셀만 카메라 재투영 모션으로 채우는 `resolveCameraMotionCS`를 추가하고, `invProjMatrix`/`projMatrix`에서 산출한 실제 `CameraNear`/`CameraFar`/`CameraFovY`를 전달해 FSR 떨림을 해소했다.
+- **MCP 실시간 렌더·후처리 제어 4종 추가 (`SceneViewportPanel.h`, `EditorBridgeService.h/.cpp`, `Tools/MCP`)**:
+  - `get_viewport_render_settings`, `set_viewport_render_settings`, `get_post_process_settings`, `set_post_process_settings` 도구를 추가해 개별 렌더 패스 ON/OFF, RT/Probe GI/AO/AA/FSR, 후처리 체인 파라미터를 실시간 제어할 수 있게 했다.
+- **검증 상태**:
+  - 사용자 `GenerateLocalization CompileShaders Engine Editor` 및 `Tools/MCP` `npm run build`·`npm test` 통과.
+  - `RenderingFeatureLab` MCP 실환경에서 `fsrActive: true`(`1280×720 → 1920×1080`) 떨림 해소, `Sharpen` CAS(`1.2` 링잉 없음)·`Bloom` 토글, `Shadow` 패스 토글 동작을 확인했다.
+
+### [2026-12-17] 계층 책임 분리 Phase 4-C: `ModelImporter`·`ModelImportTask`의 `BamAssetTools` 편입 (전체 Importer 5종 헤드리스화)
+
+- **`ModelImporter` 콜백 분리 (`ModelImporter.h/.cpp`, `AssetManager.cpp`)**:
+  - `ModelImporter.h`의 레거시 `#undef DBG_NEW` / `#define new DBG_NEW` 우회 블록을 제거하고 `SetOnMeshFilePublished`, `SetOnEmbeddedTextureWritten` 정적 콜백을 추가했다.
+  - `ModelImporter.cpp`에서 `HotReloadManager`, `AssetHotReloadManager`, `AssetCache` 직접 참조를 제거하고 `AssetManager::Initialize()`에서 에디터 훅으로 주입하도록 전환했다.
+- **`BamAssetTools` 확장 (`Editor/CMake/AssetTools.cmake`, 총 16개 파일)**:
+  - `ModelImporter.cpp`, `ModelImportTask.cpp`를 `BamAssetTools`로 편입하고 `assimp::assimp`를 연결해 전체 5종 Importer(`Animation`, `Shader`, `Sprite`, `Texture`, `Model`)를 UI 없는 `BamAssetTools`로 이관 완료했다.
+- **정적 감사 실측치 변화 (`audit_layer_boundaries.py`)**:
+  - `AssetTools.cmake` 편입 스템 및 `ImporterInterface.h`를 제외하도록 `LAY-06` 로직을 갱신해 `LAY-06_editor_trapped_asset_tools`: `10 → 2`(`ModelImportModal.h`, `SpriteSheetBaker.h`만 잔존).
+- **검증 상태**: 정적 경계 감사 재실행 통과. `BamAssetTools`·`Editor` 및 전체 CTest 빌드·테스트는 사용자 실행 대기.
+
+### [2026-12-17] 계층 책임 분리 Phase 4-B: Importer 4종·`AssetWorkerHost`의 `BamAssetTools` 편입 및 `Editor_Includes.h` 의존 제거
+
+- **`Editor_Includes.h` 결합 제거 (`ImporterInterface.h`, `AssetWorkerHost.h`)**:
+  - 두 헤더의 `#include "Editor_Includes.h"`를 `#include "Engine_Includes.h"` + `#include "Base.h"`로 교체해 `ImGui`/에디터 PCH 결합을 제거했다.
+- **`BamAssetTools` 확장 (`Editor/CMake/AssetTools.cmake`, 총 14개 파일)**:
+  - `AnimationImporter.cpp`, `ShaderImporter.cpp`, `SpriteImporter.cpp`, `TextureImporter.cpp`, `AssetWorkerHost.cpp`를 `BamAssetTools`로 편입하고 `BamTools::ModelConverter`, `TextureConverter`를 링크했다(`imgui`/`imguizmo` 링크 여전히 없음).
+  - 남은 `ModelImporter`(HotReload 의존)와 `SpriteSheetBaker`(ThumbnailRenderer 의존)는 후속 콜백 분리 대상으로 유지한다.
+- **검증**: 사용자 `BamAssetTools`·`Editor` 빌드 완료 및 전체 CTest 통과 확인(`ShaderImporter.h`·`TextureImporter.cpp`·`AnimationImporter.cpp`·`SpriteImporter.cpp`·`AssetWorkerHost.cpp`에 `Editor` 네임스페이스 명시 보정 포함).
+
+### [2026-12-17] 계층 책임 분리 Phase 4-A: 헤드리스 에셋 파이프라인 라이브러리(`BamAssetTools`) 분리
+
+- **`BamAssetTools` 정적 라이브러리 신설 (`Editor/CMake/AssetTools.cmake`, `Editor/CMakeLists.txt`)**:
+  - `Editor/Source/AssetManager/`에서 `ImGui`·`EditorUI`·`Application` 의존성이 없는 핵심 에셋 파이프라인 9개 소스(`AssetIdentityMetadata.cpp`, `AssetIdentityMetadataFile.cpp`, `AssetIdentityIndex.cpp`, `AssetOutputRedirect.cpp`, `AssetPathRelocation.cpp`, `AssetReferenceMove.cpp`, `AssetReferenceValidator.cpp`, `SpriteSlicingService.cpp`, `TextureMapRole.cpp`)를 `BamAssetTools`(`UNITY_BUILD OFF`, `DISABLE_PRECOMPILE_HEADERS ON`)로 분리했다.
+  - `BamAssetTools`는 `BamEngine`만 공개 링크하고 `imgui`, `imguizmo`, `Editor_Includes.h`를 포함/링크하지 않아 컴파일·링크 수준에서 헤드리스 UI 독립성을 강제한다.
+  - `Editor` 타깃은 `EDITOR_SOURCES`에서 해당 9개 소스를 제외하고 `BamAssetTools`를 링크한다.
+- **검증**: 사용자 `BamAssetTools`·`Editor` 빌드 완료 및 전체 CTest(`AssetReferenceCheck`, `AssetIdentityMetadataCheck`, `AssetOutputRedirectCheck`, `TextureMapRoleCheck`, `SpriteSlicingCheck` 포함) 통과 확인.
+
+### [2026-12-17] 계층 책임 분리 Phase 3-A: `EngineRLBenchmarks`(Shipping 스트립)·`EngineGameplayTemplates` 독립 OBJECT 타깃 분리
+
+- **`EngineRLBenchmarks` 분리 및 Shipping 스트립 (`Engine/CMake/RLBenchmarks.cmake`, `Engine/CMakeLists.txt`, `VectorizedRLEnvironment.cpp`)**:
+  - `CartPoleEnvironment.cpp`를 독립 OBJECT 타깃 `EngineRLBenchmarks`(`UNITY_BUILD OFF`, `DISABLE_PRECOMPILE_HEADERS ON`)로 분리하고, `BAMENGINE_SHIPPING=ON`일 때는 타깃을 제외하도록 구성했다.
+  - `VectorizedRLEnvironment::CreateCartPole()`을 `#if !BAM_SHIPPING`으로 가드해 Shipping 빌드에서는 `CartPoleEnvironment` 심볼 의존 없이 `nullptr`을 반환한다.
+- **`EngineGameplayTemplates` 독립 OBJECT 타깃 분리 (`Engine/CMake/GameplayTemplates.cmake`, `Engine/CMakeLists.txt`)**:
+  - `Platformer2DHelpers.cpp`·`StrategyRpgHelpers.cpp`를 독립 OBJECT 타깃 `EngineGameplayTemplates`(`Core/Public`, `Gameplay/Public`, `UI/Public`만 참조)로 분리해 PCH·Unity 의존 없는 빌드 경계를 확보하고 기존 `Engine.dll`·`SDKConsumerCheck` 계약을 그대로 유지했다.
+- **검증**: 사용자 `BamEngine`·`Client` 빌드 완료 및 전체 CTest(`RLSimulationCheck`, `GameplayCommonCheck`, `SDKConsumerCheck` 포함) 통과 확인.
+
 ### [2026-12-17] 계층 책임 분리 Phase 2: `PickingManager` `BAM_EDITOR` 스트립 및 프리뷰 용어 정리
 
 - **`PickingManager` `BAM_EDITOR` 격리 (`PickingManager.h`, `Runtime.cpp`, 렌더/패스 7개 파일)**:

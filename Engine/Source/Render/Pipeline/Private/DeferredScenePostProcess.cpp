@@ -489,16 +489,19 @@ CameraBuffer Engine::DeferredSceneRenderer::PrepareTemporalAA(const CameraBuffer
 
 	const uint32 width = color->GetWidth();
 	const uint32 height = color->GetHeight();
-	struct TargetInfo { const wchar_t* Suffix; ETextureFormat Format; vec4 ClearColor; };
+	struct TargetInfo { const wchar_t* Suffix; ETextureFormat Format; vec4 ClearColor; ETextureUsage Usage; };
 	const TargetInfo targetInfos[TemporalTargetCount] = {
-		{ L"_MotionVectors", ETextureFormat::R16G16_FLOAT, vec4(NoMotion, NoMotion, 0.0f, 0.0f) },
-		{ L"_TemporalColor0", ETextureFormat::R16G16B16A16_FLOAT, vec4(0.0f) },
-		{ L"_TemporalColor1", ETextureFormat::R16G16B16A16_FLOAT, vec4(0.0f) },
+		{ L"_MotionVectors", ETextureFormat::R16G16_FLOAT, vec4(NoMotion, NoMotion, 0.0f, 0.0f),
+			ETextureUsage::RenderTarget | ETextureUsage::Sampler | ETextureUsage::ComputeReadWrite },
+		{ L"_TemporalColor0", ETextureFormat::R16G16B16A16_FLOAT, vec4(0.0f),
+			ETextureUsage::RenderTarget | ETextureUsage::Sampler },
+		{ L"_TemporalColor1", ETextureFormat::R16G16B16A16_FLOAT, vec4(0.0f),
+			ETextureUsage::RenderTarget | ETextureUsage::Sampler },
 	};
 	for (int index = 0; index < TemporalTargetCount; ++index)
 	{
 		if (!EnsureOwnedTarget(colorName + targetInfos[index].Suffix, targetInfos[index].Format, width, height, m_TemporalTargetNames[index],
-			ETextureUsage::RenderTarget | ETextureUsage::Sampler, targetInfos[index].ClearColor))
+			targetInfos[index].Usage, targetInfos[index].ClearColor))
 			return disable();
 	}
 	if (!EnsureTemporalAAPasses(passes.Geometry, passes.ForwardTransparent, colorName))
@@ -646,20 +649,69 @@ CameraBuffer Engine::DeferredSceneRenderer::PrepareTemporalAA(const CameraBuffer
 		}
 	}
 	m_FSRActive = tryFSR;
+	RHIPipeline* resolveMotionPipeline = tryFSR
+		? GetRaytracingPipeline(L"Resources/Shader/resolveCameraMotionCS", L"resolveCameraMotionCS.cso", m_ResolveCameraMotionShaderMissing)
+		: nullptr;
 
-	renderer.SubmitCustomCommand([this, pipeline, params, inputs, tryFSR, depthRTName, width, height, dispW, dispH, resetHistory = !frame.Valid](f32 dt, RenderPass*) -> EResult
+	const vec4 nearCorner = camera.invProjMatrix * vec4(0.0f, 0.0f, 0.0f, 1.0f);
+	const vec4 farCorner = camera.invProjMatrix * vec4(0.0f, 0.0f, 1.0f, 1.0f);
+	const f32 cameraNear = std::abs(nearCorner.w) > 1e-6f ? std::abs(nearCorner.z / nearCorner.w) : 0.1f;
+	const f32 cameraFar = std::abs(farCorner.w) > 1e-6f ? std::abs(farCorner.z / farCorner.w) : 1000.0f;
+	const f32 cameraFovY = std::abs(camera.projMatrix[1][1]) > 1e-5f
+		? 2.0f * std::atan(1.0f / std::abs(camera.projMatrix[1][1]))
+		: 1.0472f;
+
+	renderer.SubmitCustomCommand([this, pipeline, resolveMotionPipeline, params, inputs, tryFSR, depthRTName, width, height, dispW, dispH,
+		cameraNear, cameraFar, cameraFovY, resetHistory = !frame.Valid](f32 dt, RenderPass*) -> EResult
 		{
 			auto* rhi = Renderer::Get().GetRHI();
 			if (tryFSR && rhi && m_ExternalUpscaler)
 			{
 				auto& rtMgr = RenderTargetManager::Get();
+				auto* diffuseRT = rtMgr.GetRenderTarget(inputs[0]);
 				auto* colorRT = rtMgr.GetRenderTarget(inputs[1]);
 				auto* depthRT = rtMgr.GetRenderTarget(depthRTName);
 				auto* motionRT = rtMgr.GetRenderTarget(inputs[3]);
+				auto* posRT = rtMgr.GetRenderTarget(inputs[4]);
 				auto* outRT = rtMgr.GetRenderTarget(m_FSROutputRTName);
 				if (colorRT && colorRT->GetTexture() && depthRT && depthRT->GetTexture() &&
 					motionRT && motionRT->GetTexture() && outRT && outRT->GetTexture())
 				{
+					if (resolveMotionPipeline && diffuseRT && diffuseRT->GetTexture() && posRT && posRT->GetTexture())
+					{
+						RHI::RHIResourceBarrier motionPrepBarriers[3]{};
+						motionPrepBarriers[0] = { diffuseRT->GetTexture(), nullptr, RHI::ERHIResourceState::ShaderResource, false };
+						motionPrepBarriers[1] = { posRT->GetTexture(), nullptr, RHI::ERHIResourceState::ShaderResource, false };
+						motionPrepBarriers[2] = { motionRT->GetTexture(), nullptr, RHI::ERHIResourceState::UnorderedAccess, false };
+						(void)rhi->ResourceBarriers(motionPrepBarriers, 3);
+
+						struct ResolveCameraMotionCB
+						{
+							mat4 ViewProjection;
+							mat4 PreviousViewProjection;
+							mat4 InvViewProjection;
+							vec3 CameraPosition;
+							uint32 HasHistory;
+						};
+						ResolveCameraMotionCB motionCB{};
+						motionCB.ViewProjection = params.ViewProjection;
+						motionCB.PreviousViewProjection = params.PreviousViewProjection;
+						motionCB.InvViewProjection = params.InvViewProjection;
+						motionCB.CameraPosition = params.CameraPosition;
+						motionCB.HasHistory = params.HasHistory;
+
+						EResult motionStatus = rhi->BindPipeline(resolveMotionPipeline);
+						if (motionStatus == EResult::Success) motionStatus = rhi->BindTexture(diffuseRT->GetTexture(), MAX_MATERIAL_TEXTURE_SLOTS + 0);
+						if (motionStatus == EResult::Success) motionStatus = rhi->BindTexture(posRT->GetTexture(), MAX_MATERIAL_TEXTURE_SLOTS + 1);
+						if (motionStatus == EResult::Success) motionStatus = rhi->BindComputeStorageTexture(motionRT->GetTexture(), 0, 0);
+						if (motionStatus == EResult::Success) motionStatus = rhi->BindConstantBuffer(&motionCB, sizeof(motionCB), 2);
+						if (motionStatus == EResult::Success) motionStatus = rhi->Dispatch((width + 7u) / 8u, (height + 7u) / 8u, 1u);
+						if (motionStatus == EResult::Success) motionStatus = rhi->ResourceBarrierUAV(motionRT->GetTexture());
+						rhi->BindTexture(nullptr, MAX_MATERIAL_TEXTURE_SLOTS + 0);
+						rhi->BindTexture(nullptr, MAX_MATERIAL_TEXTURE_SLOTS + 1);
+						rhi->InvalidatePipelineBinding(resolveMotionPipeline);
+					}
+
 					RHI::RHIResourceBarrier preBarriers[4]{};
 					preBarriers[0] = { colorRT->GetTexture(), nullptr, RHI::ERHIResourceState::ShaderResource, false };
 					preBarriers[1] = { depthRT->GetTexture(), nullptr, RHI::ERHIResourceState::ShaderResource, false };
@@ -679,6 +731,9 @@ CameraBuffer Engine::DeferredSceneRenderer::PrepareTemporalAA(const CameraBuffer
 					fsrDesc.JitterOffsetPixels = params.JitterPixels;
 					fsrDesc.DeltaTimeSeconds = dt > 0.0f ? dt : 0.016f;
 					fsrDesc.Sharpness = params.Sharpness;
+					fsrDesc.CameraNear = cameraNear;
+					fsrDesc.CameraFar = cameraFar;
+					fsrDesc.CameraFovY = cameraFovY;
 					fsrDesc.ResetHistory = resetHistory;
 
 					const bool fsrOk = m_ExternalUpscaler->Dispatch(*rhi, fsrDesc);

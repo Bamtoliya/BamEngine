@@ -1229,14 +1229,16 @@ PS_OUTPUT main(PS_INPUT input)
         skyDiffuseAmbient = irradiance * gLightingData.IBLIntensity;
 
         float3 reflectDir = reflect(-viewDirection, specularNormal);
-        const float MAX_REFLECTION_LOD = 4.0f;
-        float3 prefilteredColor = gPrefilteredEnvMap.SampleLevel(gBufferSampler, reflectDir, roughness * MAX_REFLECTION_LOD).rgb;
+        uint prefW = 0u, prefH = 0u, prefMips = 1u;
+        gPrefilteredEnvMap.GetDimensions(0, prefW, prefH, prefMips);
+        const float maxReflectionLod = max((float)prefMips - 1.0f, 0.0f);
+        float3 prefilteredColor = gPrefilteredEnvMap.SampleLevel(gBufferSampler, reflectDir, roughness * maxReflectionLod).rgb;
 
         float2 brdf = gBRDFLut.Sample(gBufferSampler, float2(normalDotView, roughness)).rg;
         float3 specularBRDF = f0 * brdf.x + brdf.y;
         specularIBL = prefilteredColor * specularBRDF * gLightingData.IBLIntensity;
         coatRadiance = clearCoat > 0.0f
-            ? gPrefilteredEnvMap.SampleLevel(gBufferSampler, reflectDir, clearCoatRoughness * MAX_REFLECTION_LOD).rgb * gLightingData.IBLIntensity
+            ? gPrefilteredEnvMap.SampleLevel(gBufferSampler, reflectDir, clearCoatRoughness * maxReflectionLod).rgb * gLightingData.IBLIntensity
             : float3(0.0f, 0.0f, 0.0f);
     }
     else if (hasSkyLight)

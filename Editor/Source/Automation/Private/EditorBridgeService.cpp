@@ -32,6 +32,8 @@
 #include "ReflectionRegistry.h"
 #include "RenderComponents.h"
 #include "Renderer.h"
+#include "RenderPassManager.h"
+#include "PostProcessPipeline.h"
 #include "RHI.h"
 #include "Scene.h"
 #include "SceneManager.h"
@@ -1256,6 +1258,10 @@ namespace Editor
         if (method == "viewport.set_camera") return HandleViewportSetCamera(params);
         if (method == "viewport.get_debug_options") return HandleViewportGetDebugOptions();
         if (method == "viewport.set_debug_options") return HandleViewportSetDebugOptions(params);
+        if (method == "viewport.get_render_settings") return HandleViewportGetRenderSettings();
+        if (method == "viewport.set_render_settings") return HandleViewportSetRenderSettings(params);
+        if (method == "viewport.get_post_process") return HandleViewportGetPostProcess();
+        if (method == "viewport.set_post_process") return HandleViewportSetPostProcess(params);
         if (method == "pie.control") return HandlePieControl(params);
         if (method == "pie.inject_input") return HandlePieInjectInput(params);
         if (method == "pie.set_time_scale") return HandlePieSetTimeScale(params);
@@ -2768,6 +2774,417 @@ namespace Editor
             viewport->GetChannelFilter().SetChannelView(*channelView);
 
         return HandleViewportGetDebugOptions();
+    }
+
+    namespace
+    {
+        const char* RaytracedModeToString(Engine::ERaytracedShadowMode mode)
+        {
+            switch (mode)
+            {
+            case Engine::ERaytracedShadowMode::On: return "on";
+            case Engine::ERaytracedShadowMode::Off: return "off";
+            case Engine::ERaytracedShadowMode::Inherit:
+            default: return "inherit";
+            }
+        }
+
+        std::optional<Engine::ERaytracedShadowMode> ParseRaytracedMode(std::string_view text)
+        {
+            const std::string lower = ToLowerAscii(text);
+            if (lower == "inherit") return Engine::ERaytracedShadowMode::Inherit;
+            if (lower == "on") return Engine::ERaytracedShadowMode::On;
+            if (lower == "off") return Engine::ERaytracedShadowMode::Off;
+            return std::nullopt;
+        }
+
+        const char* AmbientOcclusionModeToString(Engine::EAmbientOcclusionMode mode)
+        {
+            switch (mode)
+            {
+            case Engine::EAmbientOcclusionMode::Off: return "off";
+            case Engine::EAmbientOcclusionMode::ScreenSpace: return "screenSpace";
+            case Engine::EAmbientOcclusionMode::Raytraced: return "raytraced";
+            case Engine::EAmbientOcclusionMode::Inherit:
+            default: return "inherit";
+            }
+        }
+
+        std::optional<Engine::EAmbientOcclusionMode> ParseAmbientOcclusionMode(std::string_view text)
+        {
+            const std::string lower = ToLowerAscii(text);
+            if (lower == "inherit") return Engine::EAmbientOcclusionMode::Inherit;
+            if (lower == "off") return Engine::EAmbientOcclusionMode::Off;
+            if (lower == "screenspace" || lower == "ssao" || lower == "gtao") return Engine::EAmbientOcclusionMode::ScreenSpace;
+            if (lower == "raytraced" || lower == "rtao") return Engine::EAmbientOcclusionMode::Raytraced;
+            return std::nullopt;
+        }
+
+        const char* AntiAliasingModeToString(Engine::EAntiAliasingMode mode)
+        {
+            switch (mode)
+            {
+            case Engine::EAntiAliasingMode::TAA: return "taa";
+            case Engine::EAntiAliasingMode::Off: return "off";
+            case Engine::EAntiAliasingMode::FXAA: return "fxaa";
+            case Engine::EAntiAliasingMode::Inherit:
+            default: return "inherit";
+            }
+        }
+
+        std::optional<Engine::EAntiAliasingMode> ParseAntiAliasingMode(std::string_view text)
+        {
+            const std::string lower = ToLowerAscii(text);
+            if (lower == "inherit") return Engine::EAntiAliasingMode::Inherit;
+            if (lower == "taa") return Engine::EAntiAliasingMode::TAA;
+            if (lower == "off") return Engine::EAntiAliasingMode::Off;
+            if (lower == "fxaa") return Engine::EAntiAliasingMode::FXAA;
+            return std::nullopt;
+        }
+
+        const char* UpscalerBackendToString(Engine::EUpscalerBackend backend)
+        {
+            switch (backend)
+            {
+            case Engine::EUpscalerBackend::Off: return "off";
+            case Engine::EUpscalerBackend::FSR: return "fsr";
+            case Engine::EUpscalerBackend::DLSS: return "dlss";
+            case Engine::EUpscalerBackend::NativeTSR:
+            default: return "nativeTSR";
+            }
+        }
+
+        std::optional<Engine::EUpscalerBackend> ParseUpscalerBackend(std::string_view text)
+        {
+            const std::string lower = ToLowerAscii(text);
+            if (lower == "off") return Engine::EUpscalerBackend::Off;
+            if (lower == "nativetsr" || lower == "tsr") return Engine::EUpscalerBackend::NativeTSR;
+            if (lower == "fsr") return Engine::EUpscalerBackend::FSR;
+            if (lower == "dlss") return Engine::EUpscalerBackend::DLSS;
+            return std::nullopt;
+        }
+
+        const char* UpscalingQualityToString(Engine::EUpscalingQuality quality)
+        {
+            switch (quality)
+            {
+            case Engine::EUpscalingQuality::Quality: return "quality";
+            case Engine::EUpscalingQuality::Balanced: return "balanced";
+            case Engine::EUpscalingQuality::Performance: return "performance";
+            case Engine::EUpscalingQuality::UltraPerformance: return "ultraPerformance";
+            case Engine::EUpscalingQuality::Custom: return "custom";
+            case Engine::EUpscalingQuality::Native:
+            default: return "native";
+            }
+        }
+
+        std::optional<Engine::EUpscalingQuality> ParseUpscalingQuality(std::string_view text)
+        {
+            const std::string lower = ToLowerAscii(text);
+            if (lower == "native") return Engine::EUpscalingQuality::Native;
+            if (lower == "quality") return Engine::EUpscalingQuality::Quality;
+            if (lower == "balanced") return Engine::EUpscalingQuality::Balanced;
+            if (lower == "performance") return Engine::EUpscalingQuality::Performance;
+            if (lower == "ultraperformance" || lower == "ultra_performance") return Engine::EUpscalingQuality::UltraPerformance;
+            if (lower == "custom") return Engine::EUpscalingQuality::Custom;
+            return std::nullopt;
+        }
+    }
+
+    BridgeRpcResponse EditorBridgeService::HandleViewportGetRenderSettings()
+    {
+        if (IsSceneLoadingNow())
+            return BridgeRpcResponse::Fail("BUSY_SCENE_LOADING", "A scene is currently loading.");
+        auto* viewport = SceneViewportPanel::GetActiveSceneViewport();
+        if (!viewport)
+            return BridgeRpcResponse::Fail("VIEWPORT_NOT_FOUND", "No active Scene Viewport.");
+
+        const auto& pipeline = viewport->GetDeferredPipeline();
+        BridgeJsonArray passes;
+        for (const auto& pass : viewport->GetPassOptions())
+        {
+            BridgeJsonObject entry;
+            entry["name"] = BridgeJson::String(Engine::Unicode::WideToUtf8(pass.Name));
+            entry["enabled"] = BridgeJson::Bool(pass.Enabled);
+            passes.push_back(BridgeJson::Object(std::move(entry)));
+        }
+
+        BridgeJsonObject result;
+        result["ok"] = BridgeJson::Bool(true);
+        result["renderPasses"] = BridgeJson::Array(std::move(passes));
+        result["raytracedShadow"] = BridgeJson::String(RaytracedModeToString(pipeline.GetRaytracedShadowMode()));
+        result["raytracedShadowActive"] = BridgeJson::Bool(pipeline.IsRaytracedShadowActive());
+        result["raytracedReflection"] = BridgeJson::String(RaytracedModeToString(pipeline.GetRaytracedReflectionMode()));
+        result["raytracedReflectionActive"] = BridgeJson::Bool(pipeline.IsRaytracedReflectionActive());
+        result["probeGI"] = BridgeJson::String(RaytracedModeToString(pipeline.GetProbeGIMode()));
+        result["probeGIActive"] = BridgeJson::Bool(pipeline.IsProbeGIActive());
+        result["probeGIDebugView"] = BridgeJson::Bool(pipeline.IsProbeGIDebugView());
+        result["ambientOcclusion"] = BridgeJson::String(AmbientOcclusionModeToString(pipeline.GetAmbientOcclusionMode()));
+        result["activeAmbientOcclusion"] = BridgeJson::String(AmbientOcclusionModeToString(pipeline.GetActiveAmbientOcclusion()));
+        result["antiAliasing"] = BridgeJson::String(AntiAliasingModeToString(pipeline.GetAntiAliasingMode()));
+        result["temporalAAActive"] = BridgeJson::Bool(pipeline.IsTemporalAAActive());
+        result["upscalerBackend"] = BridgeJson::String(UpscalerBackendToString(pipeline.GetUpscalerBackend()));
+        result["fsrActive"] = BridgeJson::Bool(pipeline.IsFSRActive());
+        result["upscalingQuality"] = BridgeJson::String(UpscalingQualityToString(pipeline.GetUpscalingQuality()));
+        result["upscalingSharpness"] = BridgeJsonValue{ static_cast<double>(pipeline.GetUpscalingSharpness()) };
+        result["dynamicResolution"] = BridgeJson::Bool(pipeline.IsDynamicResolutionEnabled());
+        result["dynamicResolutionTargetFps"] = BridgeJsonValue{ static_cast<double>(pipeline.GetDynamicResolutionTargetFPS()) };
+        result["orderIndependentTransparency"] = BridgeJson::Bool(pipeline.IsOrderIndependentTransparency());
+        result["orderIndependentTransparencyActive"] = BridgeJson::Bool(pipeline.IsOrderIndependentTransparencyActive());
+        result["subsurfaceScattering"] = BridgeJson::Bool(pipeline.IsSubsurfaceScattering());
+        result["subsurfaceWidth"] = BridgeJsonValue{ static_cast<double>(pipeline.GetSubsurfaceWidth()) };
+        result["subsurfaceScatteringActive"] = BridgeJson::Bool(pipeline.IsSubsurfaceScatteringActive());
+        result["renderWidth"] = BridgeJson::Uint(pipeline.GetWidth());
+        result["renderHeight"] = BridgeJson::Uint(pipeline.GetHeight());
+        result["displayWidth"] = BridgeJson::Uint(pipeline.GetDisplayWidth());
+        result["displayHeight"] = BridgeJson::Uint(pipeline.GetDisplayHeight());
+        return BridgeRpcResponse::Ok(BridgeJson::Object(std::move(result)));
+    }
+
+    BridgeRpcResponse EditorBridgeService::HandleViewportSetRenderSettings(const BridgeJsonObject& params)
+    {
+        if (IsSceneLoadingNow())
+            return BridgeRpcResponse::Fail("BUSY_SCENE_LOADING", "A scene is currently loading.");
+        auto* viewport = SceneViewportPanel::GetActiveSceneViewport();
+        if (!viewport)
+            return BridgeRpcResponse::Fail("VIEWPORT_NOT_FOUND", "No active Scene Viewport.");
+
+        auto& pipeline = viewport->GetDeferredPipeline();
+        auto& passOptions = viewport->GetPassOptions();
+
+        if (const auto* passesVal = BridgeJson::Find(params, "renderPasses"))
+        {
+            if (!passesVal->is_object())
+                return BridgeRpcResponse::Fail("INVALID_VALUE", "'renderPasses' must be an object mapping pass names to booleans.");
+            const auto& passesObj = passesVal->get_object();
+            for (const auto& [name, val] : passesObj)
+            {
+                const bool* boolVal = val.get_if<bool>();
+                if (!boolVal)
+                    return BridgeRpcResponse::Fail("INVALID_VALUE", "Pass enabled value for '" + name + "' must be boolean.");
+                const std::wstring wideName = Engine::Unicode::Utf8ToWide(name);
+                bool found = false;
+                for (auto& pass : passOptions)
+                {
+                    if (pass.Name == wideName)
+                    {
+                        pass.Enabled = *boolVal;
+                        if (Engine::RenderPassManager::IsCreated())
+                        {
+                            if (auto* rp = Engine::RenderPassManager::Get().GetRenderPassByID(pass.PassID))
+                                rp->SetEnabled(pass.Enabled);
+                        }
+                        found = true;
+                        break;
+                    }
+                }
+                if (!found)
+                    return BridgeRpcResponse::Fail("INVALID_VALUE", "Unknown render pass '" + name + "'.");
+            }
+        }
+
+        if (const auto s = BridgeJson::GetString(params, "raytracedShadow"))
+        {
+            const auto mode = ParseRaytracedMode(*s);
+            if (!mode) return BridgeRpcResponse::Fail("INVALID_VALUE", "Invalid 'raytracedShadow' mode.");
+            pipeline.SetRaytracedShadowMode(*mode);
+        }
+        if (const auto s = BridgeJson::GetString(params, "raytracedReflection"))
+        {
+            const auto mode = ParseRaytracedMode(*s);
+            if (!mode) return BridgeRpcResponse::Fail("INVALID_VALUE", "Invalid 'raytracedReflection' mode.");
+            pipeline.SetRaytracedReflectionMode(*mode);
+        }
+        if (const auto s = BridgeJson::GetString(params, "probeGI"))
+        {
+            const auto mode = ParseRaytracedMode(*s);
+            if (!mode) return BridgeRpcResponse::Fail("INVALID_VALUE", "Invalid 'probeGI' mode.");
+            pipeline.SetProbeGIMode(*mode);
+        }
+        if (const auto b = BridgeJson::GetBool(params, "probeGIDebugView"))
+            pipeline.SetProbeGIDebugView(*b);
+
+        if (const auto s = BridgeJson::GetString(params, "ambientOcclusion"))
+        {
+            const auto mode = ParseAmbientOcclusionMode(*s);
+            if (!mode) return BridgeRpcResponse::Fail("INVALID_VALUE", "Invalid 'ambientOcclusion' mode.");
+            pipeline.SetAmbientOcclusionMode(*mode);
+        }
+        if (const auto s = BridgeJson::GetString(params, "antiAliasing"))
+        {
+            const auto mode = ParseAntiAliasingMode(*s);
+            if (!mode) return BridgeRpcResponse::Fail("INVALID_VALUE", "Invalid 'antiAliasing' mode.");
+            pipeline.SetAntiAliasingMode(*mode);
+        }
+        if (const auto s = BridgeJson::GetString(params, "upscalerBackend"))
+        {
+            const auto backend = ParseUpscalerBackend(*s);
+            if (!backend) return BridgeRpcResponse::Fail("INVALID_VALUE", "Invalid 'upscalerBackend'.");
+            pipeline.SetUpscalerBackend(*backend);
+        }
+        if (const auto s = BridgeJson::GetString(params, "upscalingQuality"))
+        {
+            const auto quality = ParseUpscalingQuality(*s);
+            if (!quality) return BridgeRpcResponse::Fail("INVALID_VALUE", "Invalid 'upscalingQuality'.");
+            pipeline.SetUpscalingQuality(*quality);
+        }
+
+        bool numInvalid = false;
+        if (const auto sharpness = GetFiniteNumber(params, "upscalingSharpness", numInvalid))
+            pipeline.SetUpscalingSharpness(std::clamp(static_cast<float>(*sharpness), 0.0f, 1.0f));
+        if (const auto targetFps = GetFiniteNumber(params, "dynamicResolutionTargetFps", numInvalid))
+            pipeline.SetDynamicResolutionTargetFPS(std::clamp(static_cast<float>(*targetFps), 30.0f, 240.0f));
+        const auto sssWidth = GetFiniteNumber(params, "subsurfaceWidth", numInvalid);
+        if (numInvalid)
+            return BridgeRpcResponse::Fail("INVALID_VALUE", "Numeric render settings must be finite numbers.");
+
+        if (const auto b = BridgeJson::GetBool(params, "dynamicResolution"))
+            pipeline.SetDynamicResolutionEnabled(*b);
+        if (const auto b = BridgeJson::GetBool(params, "orderIndependentTransparency"))
+            pipeline.SetOrderIndependentTransparency(*b);
+
+        const auto sssEnabled = BridgeJson::GetBool(params, "subsurfaceScattering");
+        if (sssEnabled || sssWidth)
+        {
+            pipeline.SetSubsurfaceScattering(
+                sssEnabled.value_or(pipeline.IsSubsurfaceScattering()),
+                sssWidth ? std::clamp(static_cast<float>(*sssWidth), 0.0f, 0.2f) : pipeline.GetSubsurfaceWidth());
+        }
+
+        return HandleViewportGetRenderSettings();
+    }
+
+    BridgeRpcResponse EditorBridgeService::HandleViewportGetPostProcess()
+    {
+        if (IsSceneLoadingNow())
+            return BridgeRpcResponse::Fail("BUSY_SCENE_LOADING", "A scene is currently loading.");
+        auto* viewport = SceneViewportPanel::GetActiveSceneViewport();
+        if (!viewport)
+            return BridgeRpcResponse::Fail("VIEWPORT_NOT_FOUND", "No active Scene Viewport.");
+
+        auto* postChain = viewport->GetPostProcessChain();
+        if (!postChain)
+            return BridgeRpcResponse::Fail("INTERNAL_ERROR", "Post-process chain is unavailable.");
+
+        std::string json;
+        if (!postChain->GetPipeline().SaveToString(json))
+            return BridgeRpcResponse::Fail("INTERNAL_ERROR", "Failed to serialize post-process pipeline.");
+
+        BridgeJsonValue parsed;
+        if (!BridgeJson::Parse(json, parsed) || !parsed.is_object())
+            return BridgeRpcResponse::Fail("INTERNAL_ERROR", "Failed to parse serialized post-process JSON.");
+
+        BridgeJsonObject result = parsed.get_object();
+        result["ok"] = BridgeJson::Bool(true);
+        return BridgeRpcResponse::Ok(BridgeJson::Object(std::move(result)));
+    }
+
+    BridgeRpcResponse EditorBridgeService::HandleViewportSetPostProcess(const BridgeJsonObject& params)
+    {
+        if (IsSceneLoadingNow())
+            return BridgeRpcResponse::Fail("BUSY_SCENE_LOADING", "A scene is currently loading.");
+        auto* viewport = SceneViewportPanel::GetActiveSceneViewport();
+        if (!viewport)
+            return BridgeRpcResponse::Fail("VIEWPORT_NOT_FOUND", "No active Scene Viewport.");
+
+        auto* postChain = viewport->GetPostProcessChain();
+        if (!postChain)
+            return BridgeRpcResponse::Fail("INTERNAL_ERROR", "Post-process chain is unavailable.");
+
+        auto& pipeline = postChain->GetPipeline();
+        std::string json;
+        if (!pipeline.SaveToString(json))
+            return BridgeRpcResponse::Fail("INTERNAL_ERROR", "Failed to serialize post-process pipeline.");
+
+        BridgeJsonValue parsed;
+        if (!BridgeJson::Parse(json, parsed) || !parsed.is_object())
+            return BridgeRpcResponse::Fail("INTERNAL_ERROR", "Failed to parse serialized post-process JSON.");
+
+        auto rootObj = parsed.get_object();
+        auto* effectsVal = BridgeJson::Find(rootObj, "Effects");
+        if (!effectsVal || !effectsVal->is_array())
+            return BridgeRpcResponse::Fail("INTERNAL_ERROR", "Serialized post-process JSON has no 'Effects' array.");
+        auto effectsArr = effectsVal->get_array();
+
+        auto applyPatch = [&](const std::string& name, const std::optional<bool>& enabled, const BridgeJsonValue* paramPatch) -> BridgeRpcResponse
+        {
+            bool matched = false;
+            std::string available;
+            for (auto& item : effectsArr)
+            {
+                if (!item.is_object()) continue;
+                auto obj = item.get_object();
+                const auto curName = BridgeJson::GetString(obj, "Name");
+                if (curName)
+                {
+                    if (!available.empty()) available += ", ";
+                    available += *curName;
+                }
+                if (curName && *curName == name)
+                {
+                    if (enabled)
+                        obj["Enabled"] = BridgeJson::Bool(*enabled);
+                    if (paramPatch)
+                    {
+                        if (!paramPatch->is_object())
+                            return BridgeRpcResponse::Fail("INVALID_VALUE", "'parameters' for '" + name + "' must be an object.");
+                        BridgeJsonObject mergedParams;
+                        if (const auto* existing = BridgeJson::Find(obj, "Parameters"); existing && existing->is_object())
+                            mergedParams = existing->get_object();
+                        for (const auto& [k, v] : paramPatch->get_object())
+                            mergedParams[k] = v;
+                        obj["Parameters"] = BridgeJson::Object(std::move(mergedParams));
+                    }
+                    item = BridgeJson::Object(std::move(obj));
+                    matched = true;
+                    break;
+                }
+            }
+            if (!matched)
+                return BridgeRpcResponse::Fail("INVALID_VALUE", "Unknown post-process effect '" + name + "'. Available: " + available);
+            return BridgeRpcResponse::Ok(BridgeJson::Object({}));
+        };
+
+        if (const auto singleName = BridgeJson::GetString(params, "effectName"))
+        {
+            const auto err = applyPatch(*singleName, BridgeJson::GetBool(params, "enabled"), BridgeJson::Find(params, "parameters"));
+            if (!err.Succeeded) return err;
+        }
+        else if (const auto* patchList = BridgeJson::Find(params, "effects"))
+        {
+            if (!patchList->is_array())
+                return BridgeRpcResponse::Fail("INVALID_VALUE", "'effects' must be an array.");
+            for (const auto& entry : patchList->get_array())
+            {
+                if (!entry.is_object())
+                    return BridgeRpcResponse::Fail("INVALID_VALUE", "Each entry in 'effects' must be an object.");
+                const auto& entryObj = entry.get_object();
+                const auto name = BridgeJson::GetString(entryObj, "effectName").has_value()
+                    ? BridgeJson::GetString(entryObj, "effectName")
+                    : BridgeJson::GetString(entryObj, "Name");
+                if (!name)
+                    return BridgeRpcResponse::Fail("INVALID_VALUE", "Post-process entry missing 'effectName'.");
+                const auto enabled = BridgeJson::GetBool(entryObj, "enabled").has_value()
+                    ? BridgeJson::GetBool(entryObj, "enabled")
+                    : BridgeJson::GetBool(entryObj, "Enabled");
+                const auto* paramPatch = BridgeJson::Find(entryObj, "parameters")
+                    ? BridgeJson::Find(entryObj, "parameters")
+                    : BridgeJson::Find(entryObj, "Parameters");
+                const auto err = applyPatch(*name, enabled, paramPatch);
+                if (!err.Succeeded) return err;
+            }
+        }
+        else
+        {
+            return BridgeRpcResponse::Fail("INVALID_VALUE", "Provide 'effectName' (with 'enabled'/'parameters') or 'effects' array.");
+        }
+
+        rootObj["Effects"] = BridgeJson::Array(std::move(effectsArr));
+        const std::string updatedJson = BridgeJson::Dump(BridgeJson::Object(std::move(rootObj)), false);
+        if (!pipeline.LoadFromString(updatedJson))
+            return BridgeRpcResponse::Fail("INVALID_VALUE", "Failed to apply post-process settings.");
+
+        return HandleViewportGetPostProcess();
     }
 
     BridgeRpcResponse EditorBridgeService::HandleEditorGetStats()
