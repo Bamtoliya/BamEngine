@@ -2,7 +2,7 @@
 
 ## 0. 상태와 적용 범위
 
-- 작성일: 2026-12-15 · 기준 커밋: `02e40ece` · 상태: **Track B(B1~B3 + B4 일부) 및 Track A(A1~A3) 구현·자동검증 완료 (워크트리 `feat/ai-agent-phase1-schema`, 미커밋)**
+- 작성일: 2026-12-15 (최종 갱신: 2026-12-16) · 기준 커밋: `0d93e50e` / `70904551` · 상태: **Track A(A1~A3: `ConsoleRegistry`, `ConsoleBindings`, `ConsoleOverlay`/입력 바) 및 Track B(B1~B4: `ConPtyBackend`, `TerminalBuffer`, `TerminalSession`, `TerminalPanel`) `main` 병합 완료** (자동 검증 `ConsoleRegistryCheck`·`TerminalBufferCheck`·`ConPtySessionCheck` 작성·병합, 후속 실환경·Release 회귀만 별도 유지)
 - 설계 배경·대안 비교 원본: [Notion 41 · Developer Console & Embedded Terminal](https://app.notion.com/p/43790b2f7c8f819dbcc0d06cf12e2b9a)
 - 문서 역할 경계: 설계 이유·대안·장기 판단은 Notion 41번에 두고, 이 문서는 **Notion 연결 없이도 로컬에서 구현·검증할 수 있는 모듈 경계, API·포맷, 단축키·로캘·UI 계약 및 CTest/실환경 완료 기준**을 정의한다.
 - 연관 문서:

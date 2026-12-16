@@ -66,7 +66,8 @@ Engine·Render·Editor·Client 계획에서 무엇을 먼저 연결하고 무엇
 - [PrefabSceneWorkflowPlan.md](PrefabSceneWorkflowPlan.md): 프리팹 생성·격리 편집·인스턴스 오버라이드·참조 재매핑 및 씬 워크플로 계획.
 - [ProjectSlimeStageDevelopmentPlan.md](ProjectSlimeStageDevelopmentPlan.md) 및 [SlimeRLPlan.md](SlimeRLPlan.md): ProjectSlime 첫 스테이지 실전 검증(1차 클리어·재시작 확인) 및 Slime 강화학습 연동 계획.
 - [QtEditorMigrationPlan.md](QtEditorMigrationPlan.md): Qt 도입과 ImGui 단계적 대체(하이브리드) 계획. **보류(2026-12-16)**: 리사이즈 시 Qt·DX12 프레임 어긋남으로 중단, 실험 코드는 `qt-experiment` 브랜치에 보존.
-- [AIAgentIntegrationPlan.md](../Core/AIAgentIntegrationPlan.md): 외부 코딩 에이전트 게임 제작(스키마 자동 추출·오프라인 검증/패치 CLI·자동 캡처·게임 프로젝트 AI 컨텍스트) 및 에디터 실시간 협업(로컬 JSON-RPC 브리지·`SceneEditHistory` Undo 연동·통합 MCP 서버) 5단계 계획(Phase 1~5 구현 완료, 2026-12-16 Antigravity `bamengine` MCP 실환경 연결·PIE/뷰포트 캡처/씬 편집 E2E 확인).
+- [AIAgentIntegrationPlan.md](../Core/AIAgentIntegrationPlan.md): 외부 코딩 에이전트 게임 제작(스키마 자동 추출·오프라인 검증/패치 CLI·자동 캡처·게임 프로젝트 AI 컨텍스트) 및 에디터 실시간 협업(로컬 JSON-RPC 브리지·`SceneEditHistory` Undo 연동·통합 MCP 서버) 5단계 계획(Phase 1~5 `main` 병합 완료, 2026-12-16 Antigravity `bamengine` MCP 실환경 연결·PIE/뷰포트 캡처/씬 편집 E2E 확인).
+- [DeveloperConsoleAndTerminalPlan.md](../Editor/DeveloperConsoleAndTerminalPlan.md): 개발자 콘솔(CVar·명령 레지스트리 `ConsoleRegistry`, `ConsoleBindings`, `ConsoleOverlay`) 및 내장 ConPTY 터미널(`ConPtyBackend`, `TerminalBuffer`, `TerminalSession`, `TerminalPanel`) 계획(Track A·B 구현 및 `main` 병합 완료, `0d93e50e`·`70904551`).
 - [BamEngineProgressScorecard-2026-12-09.md](BamEngineProgressScorecard-2026-12-09.md): 목표 대비 종합·영역별 진행도 채점표(주관적 추정, 가중치는 평가자 가정).
 
 전체 작업 선택은 이 문서, 기능 내부의 구현 순서·실패 정책은 상세 계획을 따른다.
