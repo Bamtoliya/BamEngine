@@ -31,6 +31,8 @@ export interface OfflineCaptureParams {
 export interface IOfflineClient {
   getComponentSchema(params: SchemaQueryParams): Promise<Record<string, unknown>>;
   listAssets(params: ListAssetsParams): Promise<Record<string, unknown>>;
+  readAsset(assetPath: string): Promise<Record<string, unknown>>;
+  writeAsset(assetPath: string, content: string, overwrite?: boolean): Promise<Record<string, unknown>>;
   getRecentLogs(params: RecentLogsParams): Promise<Record<string, unknown>>;
   validateScene(scenePath: string, strict?: boolean): Promise<Record<string, unknown>>;
   inspectScene(scenePath: string, entityId?: number, includeComponents?: boolean): Promise<Record<string, unknown>>;
@@ -52,6 +54,29 @@ export function resolveInsideRoot(rootDir: string, requestedPath: string): strin
     return null;
   }
   return candidate;
+}
+
+const MAX_TEXT_ASSET_BYTES = 2 * 1024 * 1024;
+
+export function resolveInsideAssets(
+  projectRoot: string,
+  requestedPath: string
+): { fullPath: string; relativePath: string; uri: string } {
+  const assetRoot = path.resolve(projectRoot, "Assets");
+  const trimmed = requestedPath.trim();
+  const stripped = /^project:\/\//i.test(trimmed)
+    ? trimmed.replace(/^project:\/\//i, "").replace(/^[/\\]+/, "")
+    : trimmed;
+  const normalizedInput = stripped.replaceAll("\\", "/");
+  const resolved = resolveInsideRoot(assetRoot, normalizedInput);
+  if (!resolved) {
+    throw new Error("PATH_OUTSIDE_PROJECT: Asset path must stay inside the project Assets directory.");
+  }
+  const relativePath = path.relative(assetRoot, resolved).replaceAll("\\", "/");
+  if (!relativePath || relativePath === ".") {
+    throw new Error("INVALID_ASSET_PATH: Asset path must point to a file inside Assets/.");
+  }
+  return { fullPath: resolved, relativePath, uri: `Project://${relativePath}` };
 }
 
 const LOG_LEVEL_RANK: Record<string, number> = {
@@ -272,6 +297,74 @@ export class OfflineCliClient implements IOfflineClient {
 
     results.sort((a, b) => a.relativePath.localeCompare(b.relativePath));
     return { count: results.length, truncated, assets: results };
+  }
+
+  async readAsset(assetPath: string): Promise<Record<string, unknown>> {
+    const { fullPath, relativePath, uri } = resolveInsideAssets(this.projectRoot, assetPath);
+    let stat: Awaited<ReturnType<typeof fs.stat>>;
+    try {
+      stat = await fs.stat(fullPath);
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === "ENOENT") {
+        throw new Error(`ASSET_NOT_FOUND: Asset '${uri}' does not exist.`);
+      }
+      throw err;
+    }
+    if (!stat.isFile()) {
+      throw new Error(`ASSET_NOT_FOUND: '${uri}' is not a regular file.`);
+    }
+    if (stat.size > MAX_TEXT_ASSET_BYTES) {
+      throw new Error(
+        `ASSET_TOO_LARGE: Asset '${uri}' is ${stat.size} bytes (max ${MAX_TEXT_ASSET_BYTES} bytes).`
+      );
+    }
+    const content = await fs.readFile(fullPath, "utf8");
+    return { ok: true, uri, relativePath, sizeBytes: stat.size, content };
+  }
+
+  async writeAsset(assetPath: string, content: string, overwrite = true): Promise<Record<string, unknown>> {
+    const { fullPath, relativePath, uri } = resolveInsideAssets(this.projectRoot, assetPath);
+    if (relativePath.toLowerCase().endsWith(".json")) {
+      try {
+        JSON.parse(content);
+      } catch (err) {
+        throw new Error(`INVALID_JSON: ${(err as Error).message}`);
+      }
+    }
+
+    let existed = false;
+    try {
+      const stat = await fs.stat(fullPath);
+      if (!stat.isFile()) {
+        throw new Error(`ASSET_WRITE_FAILED: Target '${uri}' exists and is not a regular file.`);
+      }
+      existed = true;
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== "ENOENT") {
+        throw err;
+      }
+    }
+
+    if (existed && !overwrite) {
+      throw new Error(`ASSET_ALREADY_EXISTS: Asset '${uri}' already exists and overwrite is false.`);
+    }
+
+    const dir = path.dirname(fullPath);
+    await fs.mkdir(dir, { recursive: true });
+    const tempPath = path.join(
+      dir,
+      `.${path.basename(fullPath)}.${process.pid}.${Date.now()}.${Math.random().toString(16).slice(2)}.tmp`
+    );
+    try {
+      await fs.writeFile(tempPath, content, "utf8");
+      await fs.rename(tempPath, fullPath);
+    } catch (err) {
+      await fs.rm(tempPath, { force: true }).catch(() => {});
+      throw err;
+    }
+
+    const sizeBytes = Buffer.byteLength(content, "utf8");
+    return { ok: true, uri, relativePath, sizeBytes, created: !existed };
   }
 
   async getRecentLogs(params: RecentLogsParams): Promise<Record<string, unknown>> {

@@ -1,7 +1,7 @@
 import fs from "node:fs/promises";
 import { BridgeRpcError, IBridgeClient } from "./bridgeClient.js";
 import { McpRuntimeConfig } from "./config.js";
-import { IOfflineClient } from "./offlineClient.js";
+import { IOfflineClient, resolveInsideAssets } from "./offlineClient.js";
 
 export type ExecutionMode = "editor-live" | "offline-cli";
 
@@ -45,6 +45,31 @@ function fromException(mode: ExecutionMode, err: unknown): ToolResponsePayload {
     return makeError(mode, msg.slice(0, colonIdx), msg.slice(colonIdx + 1).trim());
   }
   return makeError(mode, "TOOL_EXECUTION_FAILED", msg);
+}
+
+function classifyAssetKind(relativePath: string): string {
+  const lower = relativePath.toLowerCase();
+  if (lower.endsWith(".bammatinst.json") || lower.endsWith(".bammatinst")) return "material_instance";
+  if (lower.endsWith(".bammat.json") || lower.endsWith(".bammat")) return "material";
+  if (lower.endsWith(".bamshader.json") || lower.endsWith(".bamshader")) return "shader_asset";
+  if (lower.endsWith(".bamsprite.json") || lower.endsWith(".bamsprite")) return "sprite";
+  if (lower.endsWith(".bameffect.json") || lower.endsWith(".bameffect")) return "effect";
+  if (lower.endsWith(".bamvfx.json") || lower.endsWith(".bamvfx")) return "vfx";
+  if (lower.endsWith(".bamtimeline.json") || lower.endsWith(".bamtimeline") ||
+      lower.endsWith(".actiontimeline.json") || lower.endsWith(".actiontimeline")) return "timeline";
+  if (lower.endsWith(".bamgraph.json") || lower.endsWith(".bamgraph")) return "graph";
+  if (lower.endsWith(".bamterrainlayer.json") || lower.endsWith(".bamterrainlayer")) return "terrain_layer";
+  if (lower.endsWith(".bamfoliage.json") || lower.endsWith(".bamfoliage")) return "foliage_type";
+  if (lower.endsWith(".bamphysmat.json") || lower.endsWith(".bamphysmat")) return "physics_material";
+  if (lower.endsWith(".bamprefab.json") || lower.endsWith(".bamprefab")) return "prefab";
+  if (lower.endsWith(".bamscene.json") || lower.endsWith(".bamscene")) return "scene";
+  if (lower.endsWith(".bammesh.json") || lower.endsWith(".bammesh")) return "mesh";
+  if (lower.endsWith(".hlsl") || lower.endsWith(".hlsli")) return "shader";
+  if (lower.endsWith(".png") || lower.endsWith(".jpg") || lower.endsWith(".jpeg") ||
+      lower.endsWith(".tga") || lower.endsWith(".bmp") || lower.endsWith(".dds") || lower.endsWith(".bamtex")) return "texture";
+  if (lower.endsWith(".csv")) return "localization";
+  if (lower.endsWith(".json")) return "json";
+  return "unknown";
 }
 
 export class BamToolRouter {
@@ -97,6 +122,96 @@ export class BamToolRouter {
     try {
       const result = await this.offline.listAssets(params);
       return makeOk("offline-cli", result);
+    } catch (err) {
+      return fromException("offline-cli", err);
+    }
+  }
+
+  async readAsset(params: { path: string }): Promise<ToolResponsePayload> {
+    try {
+      const result = await this.offline.readAsset(params.path);
+      return makeOk("offline-cli", result);
+    } catch (err) {
+      return fromException("offline-cli", err);
+    }
+  }
+
+  async writeAsset(params: { path: string; content: string; overwrite?: boolean }): Promise<ToolResponsePayload> {
+    try {
+      const result = await this.offline.writeAsset(params.path, params.content, params.overwrite);
+      const live = await this.isEditorLive();
+      return makeOk("offline-cli", {
+        ...result,
+        ...(live ? { note: "File written to disk. Call reload_asset to apply changes immediately in the live Editor." } : {}),
+      });
+    } catch (err) {
+      return fromException("offline-cli", err);
+    }
+  }
+
+  async reloadAsset(params: { path: string }): Promise<ToolResponsePayload> {
+    return this.callLiveOnly("assets.reload", { path: params.path }, "reload_asset");
+  }
+
+  async reimportAsset(params: { path: string }): Promise<ToolResponsePayload> {
+    return this.callLiveOnly("assets.reimport", { path: params.path }, "reimport_asset");
+  }
+
+  async checkShader(params: { path: string }): Promise<ToolResponsePayload> {
+    return this.callLiveOnly("shader.check", { path: params.path }, "check_shader");
+  }
+
+  async validateAsset(params: { path: string }): Promise<ToolResponsePayload> {
+    if (await this.isEditorLive()) {
+      try {
+        const result = await this.bridge.callRpc("assets.validate", { path: params.path });
+        return makeOk("editor-live", result);
+      } catch (err) {
+        return fromException("editor-live", err);
+      }
+    }
+
+    try {
+      const { fullPath, relativePath, uri } = resolveInsideAssets(this.config.projectRoot, params.path);
+      let stat: Awaited<ReturnType<typeof fs.stat>>;
+      try {
+        stat = await fs.stat(fullPath);
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code === "ENOENT") {
+          return makeError("offline-cli", "ASSET_NOT_FOUND", `Asset '${uri}' does not exist.`);
+        }
+        throw err;
+      }
+      if (!stat.isFile()) {
+        return makeError("offline-cli", "ASSET_NOT_FOUND", `'${uri}' is not a regular file.`);
+      }
+
+      const kind = classifyAssetKind(relativePath);
+      const diagnostics: Array<{ severity: string; code: string; message: string }> = [];
+      let valid = true;
+
+      if (relativePath.toLowerCase().endsWith(".json")) {
+        const content = await fs.readFile(fullPath, "utf8");
+        try {
+          JSON.parse(content);
+        } catch (err) {
+          valid = false;
+          diagnostics.push({
+            severity: "error",
+            code: "INVALID_JSON",
+            message: err instanceof Error ? err.message : String(err),
+          });
+        }
+      }
+
+      return makeOk("offline-cli", {
+        ok: true,
+        valid,
+        path: uri,
+        kind,
+        sizeBytes: stat.size,
+        diagnostics,
+      });
     } catch (err) {
       return fromException("offline-cli", err);
     }
@@ -192,6 +307,10 @@ export class BamToolRouter {
     dryRun?: boolean
   ): Promise<ToolResponsePayload> {
     if (await this.isEditorLive()) {
+      // The bridge has no dry run and always edits the open scene.
+      if (dryRun || scenePath) {
+        return makeError("editor-live", "UNSUPPORTED_IN_LIVE_MODE", "dryRun and scenePath are offline-only. Omit them to edit the scene open in the Editor, or close the Editor.");
+      }
       try {
         const result = await this.bridge.callRpc(liveMethod, liveParams);
         return makeOk("editor-live", result);
@@ -288,6 +407,65 @@ export class BamToolRouter {
       params.scenePath,
       params.dryRun
     );
+  }
+
+  async removeComponent(params: {
+    entityId: number;
+    type: string;
+    scenePath?: string;
+    dryRun?: boolean;
+  }): Promise<ToolResponsePayload> {
+    const payload = { entityId: params.entityId, type: params.type };
+    return this.runSceneMutation(
+      "scene.remove_component",
+      payload,
+      { op: "remove_component", ...payload },
+      params.scenePath,
+      params.dryRun
+    );
+  }
+
+  async batchSceneOps(params: {
+    ops: Record<string, unknown>[];
+    scenePath?: string;
+    dryRun?: boolean;
+  }): Promise<ToolResponsePayload> {
+    const live = await this.isEditorLive();
+    const mode: ExecutionMode = live ? "editor-live" : "offline-cli";
+    if (!Array.isArray(params.ops) || params.ops.length === 0) {
+      return makeError(mode, "INVALID_OPS", "'ops' must be a non-empty array of scene operation objects.");
+    }
+
+    if (live) {
+      if (params.dryRun || params.scenePath) {
+        return makeError(
+          "editor-live",
+          "UNSUPPORTED_IN_LIVE_MODE",
+          "dryRun and scenePath are offline-only. Omit them to edit the scene open in the Editor, or close the Editor."
+        );
+      }
+      try {
+        const result = await this.bridge.callRpc("scene.batch", { ops: params.ops });
+        return makeOk("editor-live", result);
+      } catch (err) {
+        return fromException("editor-live", err);
+      }
+    }
+
+    if (!params.scenePath) {
+      return makeError(
+        "offline-cli",
+        "MISSING_SCENE_PATH",
+        "Editor is not running. Provide 'scenePath' to patch a scene file offline via BamTool."
+      );
+    }
+    try {
+      const result = await this.offline.patchScene(params.scenePath, params.ops, Boolean(params.dryRun));
+      const isOk = result.ok !== false;
+      return isOk ? makeOk("offline-cli", result) : { isError: true, data: { mode: "offline-cli", ...result } };
+    } catch (err) {
+      return fromException("offline-cli", err);
+    }
   }
 
   async instantiatePrefab(params: { uri: string; parentId?: number; scenePath?: string; dryRun?: boolean }): Promise<ToolResponsePayload> {
@@ -412,6 +590,79 @@ export class BamToolRouter {
 
   async setViewportCamera(params: { target?: number[]; entityId?: number; position?: number[]; offset?: number[] }): Promise<ToolResponsePayload> {
     return this.callLiveOnly("viewport.set_camera", params, "set_viewport_camera");
+  }
+
+  async createPrefab(params: { entityId: number; path: string }): Promise<ToolResponsePayload> {
+    return this.callLiveOnly("prefab.create", { entityId: params.entityId, path: params.path }, "create_prefab");
+  }
+
+  async duplicateEntity(params: { entityId: number; name?: string; parentId?: number }): Promise<ToolResponsePayload> {
+    const payload: Record<string, unknown> = { entityId: params.entityId };
+    if (params.name !== undefined) payload.name = params.name;
+    if (params.parentId !== undefined) payload.parentId = params.parentId;
+    return this.callLiveOnly("scene.duplicate_entity", payload, "duplicate_entity");
+  }
+
+  async selectEntities(params: { entityIds: number[] }): Promise<ToolResponsePayload> {
+    return this.callLiveOnly("editor.select_entities", { entityIds: params.entityIds }, "select_entities");
+  }
+
+  async undoRedo(params: { action: "undo" | "redo"; steps?: number }): Promise<ToolResponsePayload> {
+    const payload: Record<string, unknown> = { action: params.action };
+    if (params.steps !== undefined) payload.steps = params.steps;
+    return this.callLiveOnly("editor.undo_redo", payload, "undo_redo");
+  }
+
+  async terrainGetInfo(params: { entityId?: number }): Promise<ToolResponsePayload> {
+    const payload: Record<string, unknown> = {};
+    if (params.entityId !== undefined) payload.entityId = params.entityId;
+    return this.callLiveOnly("terrain.get_info", payload, "terrain_get_info");
+  }
+
+  async terrainSampleHeight(params: { worldX: number; worldZ: number }): Promise<ToolResponsePayload> {
+    return this.callLiveOnly("terrain.sample_height", { worldX: params.worldX, worldZ: params.worldZ }, "terrain_sample_height");
+  }
+
+  async terrainSculpt(params: {
+    entityId: number;
+    mode: "raise" | "lower" | "smooth" | "flatten" | "noise" | "terrace" | "erode" | "pinch" | "clay";
+    worldPos: number[];
+    radius: number;
+    strength?: number;
+    falloff?: number;
+    targetHeight?: number;
+    dt?: number;
+  }): Promise<ToolResponsePayload> {
+    const payload: Record<string, unknown> = {
+      entityId: params.entityId,
+      mode: params.mode,
+      worldPos: params.worldPos,
+      radius: params.radius,
+    };
+    if (params.strength !== undefined) payload.strength = params.strength;
+    if (params.falloff !== undefined) payload.falloff = params.falloff;
+    if (params.targetHeight !== undefined) payload.targetHeight = params.targetHeight;
+    if (params.dt !== undefined) payload.dt = params.dt;
+    return this.callLiveOnly("terrain.sculpt", payload, "terrain_sculpt");
+  }
+
+  async terrainPaintLayer(params: {
+    entityId: number;
+    layerIndex: number;
+    worldPos: number[];
+    radius: number;
+    intensity?: number;
+    falloff?: number;
+  }): Promise<ToolResponsePayload> {
+    const payload: Record<string, unknown> = {
+      entityId: params.entityId,
+      layerIndex: params.layerIndex,
+      worldPos: params.worldPos,
+      radius: params.radius,
+    };
+    if (params.intensity !== undefined) payload.intensity = params.intensity;
+    if (params.falloff !== undefined) payload.falloff = params.falloff;
+    return this.callLiveOnly("terrain.paint_layer", payload, "terrain_paint_layer");
   }
 
   private async callLiveOnly(method: string, params: Record<string, unknown>, toolName: string): Promise<ToolResponsePayload> {

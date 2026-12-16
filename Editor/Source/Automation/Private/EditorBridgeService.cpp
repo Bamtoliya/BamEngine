@@ -1,6 +1,7 @@
 #include "EditorBridgeService.h"
 
 #include "Application.h"
+#include "AssetHotReloadManager.h"
 #include "EditorSettingsService.h"
 #include "GameViewportPanel.h"
 #include "HotReloadManager.h"
@@ -11,6 +12,8 @@
 #include "SceneDocument.h"
 #include "SceneEditHistory.h"
 #include "SceneViewportPanel.h"
+#include "SelectionManager.h"
+#include "ShaderHotReloadManager.h"
 
 #include "Entity.h"
 #include "HierarchyComponent.h"
@@ -25,7 +28,9 @@
 #include "RenderComponents.h"
 #include "Scene.h"
 #include "SceneManager.h"
+#include "LandscapeComponent.h"
 #include "TerrainComponent.h"
+#include "TerrainUtility.h"
 #include "TransformComponent.h"
 #include "TransformSystem.h"
 #include "Unicode.h"
@@ -178,6 +183,53 @@ namespace Editor
             if (const auto* d = value.get_if<double>()) return *d;
             if (const auto* i = value.get_if<std::int64_t>()) return static_cast<double>(*i);
             if (const auto* u = value.get_if<std::uint64_t>()) return static_cast<double>(*u);
+            return std::nullopt;
+        }
+
+        BridgeJsonValue MakeDouble(double value)
+        {
+            BridgeJsonValue number;
+            number.data = value;
+            return number;
+        }
+
+        std::optional<double> GetFiniteNumber(const BridgeJsonObject& params, std::string_view key, bool& outInvalid)
+        {
+            const BridgeJsonValue* value = BridgeJson::Find(params, key);
+            if (!value) return std::nullopt;
+            const auto number = GetNumberValue(*value);
+            if (!number || !std::isfinite(*number))
+            {
+                outInvalid = true;
+                return std::nullopt;
+            }
+            return *number;
+        }
+
+        const char* TerrainAttributeToString(Engine::ETerrainAttribute attribute)
+        {
+            switch (attribute)
+            {
+            case Engine::ETerrainAttribute::None: return "None";
+            case Engine::ETerrainAttribute::Blocked: return "Blocked";
+            case Engine::ETerrainAttribute::Water: return "Water";
+            case Engine::ETerrainAttribute::Hole: return "Hole";
+            default: return "Unknown";
+            }
+        }
+
+        std::optional<Engine::ETerrainBrushMode> ParseTerrainBrushMode(std::string_view modeText)
+        {
+            const std::string lower = ToLowerAscii(modeText);
+            if (lower == "raise") return Engine::ETerrainBrushMode::Raise;
+            if (lower == "lower") return Engine::ETerrainBrushMode::Lower;
+            if (lower == "smooth") return Engine::ETerrainBrushMode::Smooth;
+            if (lower == "flatten") return Engine::ETerrainBrushMode::Flatten;
+            if (lower == "noise") return Engine::ETerrainBrushMode::Noise;
+            if (lower == "terrace") return Engine::ETerrainBrushMode::Terrace;
+            if (lower == "erode") return Engine::ETerrainBrushMode::Erode;
+            if (lower == "pinch") return Engine::ETerrainBrushMode::Pinch;
+            if (lower == "clay") return Engine::ETerrainBrushMode::Clay;
             return std::nullopt;
         }
 
@@ -821,6 +873,145 @@ namespace Editor
             std::replace(text.begin(), text.end(), '\\', '/');
             return text;
         }
+
+        std::string_view TrimAscii(std::string_view text)
+        {
+            while (!text.empty() && std::isspace(static_cast<unsigned char>(text.front())))
+                text.remove_prefix(1);
+            while (!text.empty() && std::isspace(static_cast<unsigned char>(text.back())))
+                text.remove_suffix(1);
+            return text;
+        }
+
+        bool ResolveAssetPathInsideAssets(std::string_view requestedPath, std::filesystem::path& outResolved)
+        {
+            std::string_view trimmed = TrimAscii(requestedPath);
+            if (trimmed.empty()) return false;
+
+            const std::string lower = ToLowerAscii(trimmed);
+            constexpr std::string_view projectScheme = "project://";
+            if (lower.starts_with(projectScheme))
+            {
+                trimmed.remove_prefix(projectScheme.size());
+                while (!trimmed.empty() && (trimmed.front() == '/' || trimmed.front() == '\\'))
+                    trimmed.remove_prefix(1);
+            }
+            else if (lower.starts_with("assets/") || lower.starts_with("assets\\"))
+            {
+                trimmed.remove_prefix(7);
+                while (!trimmed.empty() && (trimmed.front() == '/' || trimmed.front() == '\\'))
+                    trimmed.remove_prefix(1);
+            }
+
+            if (trimmed.empty()) return false;
+
+            const std::filesystem::path assetRoot = Engine::PlatformPath::Normalize(Engine::PlatformPath::GetProjectAssetRoot());
+            if (!ResolveProjectSafePath(assetRoot, trimmed, outResolved))
+                return false;
+
+            return Engine::PlatformPath::Normalize(outResolved) != assetRoot;
+        }
+
+        std::string ClassifyAssetKindFromFilename(std::string_view filenameUtf8)
+        {
+            const std::string lower = ToLowerAscii(filenameUtf8);
+            if (lower.ends_with(".bammatinst.json") || lower.ends_with(".bammatinst")) return "material_instance";
+            if (lower.ends_with(".bammat.json") || lower.ends_with(".bammat")) return "material";
+            if (lower.ends_with(".bamshader.json") || lower.ends_with(".bamshader")) return "shader_asset";
+            if (lower.ends_with(".bamsprite.json") || lower.ends_with(".bamsprite")) return "sprite";
+            if (lower.ends_with(".bameffect.json") || lower.ends_with(".bameffect")) return "effect";
+            if (lower.ends_with(".bamvfx.json") || lower.ends_with(".bamvfx")) return "vfx";
+            if (lower.ends_with(".bamtimeline.json") || lower.ends_with(".bamtimeline") ||
+                lower.ends_with(".actiontimeline.json") || lower.ends_with(".actiontimeline")) return "timeline";
+            if (lower.ends_with(".bamgraph.json") || lower.ends_with(".bamgraph")) return "graph";
+            if (lower.ends_with(".bamterrainlayer.json") || lower.ends_with(".bamterrainlayer")) return "terrain_layer";
+            if (lower.ends_with(".bamfoliage.json") || lower.ends_with(".bamfoliage")) return "foliage_type";
+            if (lower.ends_with(".bamphysmat.json") || lower.ends_with(".bamphysmat")) return "physics_material";
+            if (lower.ends_with(".bamprefab.json") || lower.ends_with(".bamprefab")) return "prefab";
+            if (lower.ends_with(".bamscene.json") || lower.ends_with(".bamscene")) return "scene";
+            if (lower.ends_with(".bammesh.json") || lower.ends_with(".bammesh")) return "mesh";
+            if (lower.ends_with(".hlsl") || lower.ends_with(".hlsli")) return "shader";
+            if (lower.ends_with(".png") || lower.ends_with(".jpg") || lower.ends_with(".jpeg") ||
+                lower.ends_with(".tga") || lower.ends_with(".bmp") || lower.ends_with(".dds") || lower.ends_with(".bamtex")) return "texture";
+            if (lower.ends_with(".csv")) return "localization";
+            if (lower.ends_with(".json")) return "json";
+            return "unknown";
+        }
+
+        bool TriggerAssetReloadOrRecompile(const std::filesystem::path& targetPath, std::string& outKind,
+            std::string& outErrorCode, std::string& outErrorMessage)
+        {
+            if (!HotReloadManager::IsCreated())
+            {
+                outErrorCode = "INVALID_STATE";
+                outErrorMessage = "HotReloadManager is not initialized.";
+                return false;
+            }
+
+            const std::string extLower = ToLowerAscii(Engine::Unicode::WideToUtf8(targetPath.extension().wstring()));
+            if (extLower == ".hlsl" || extLower == ".hlsli")
+            {
+                HotReloadManager::Get().GetShaderReloader().RecompileFile(targetPath);
+                outKind = "shader";
+                return true;
+            }
+
+            std::string reloadError;
+            if (!HotReloadManager::Get().GetAssetReloader().ReloadAsset(targetPath, outKind, reloadError))
+            {
+                outErrorCode = (outKind == "unsupported") ? "UNSUPPORTED_ASSET_TYPE" : "ASSET_RELOAD_FAILED";
+                outErrorMessage = reloadError.empty() ? "Failed to hot-reload asset." : reloadError;
+                return false;
+            }
+
+            return true;
+        }
+
+        bool ReadAndValidateJsonFile(const std::filesystem::path& filePath, bool& outValidJson)
+        {
+            outValidJson = false;
+            std::ifstream input(filePath, std::ios::binary);
+            if (!input.is_open()) return false;
+
+            std::ostringstream buffer;
+            buffer << input.rdbuf();
+
+            BridgeJsonValue parsed;
+            outValidJson = BridgeJson::Parse(buffer.str(), parsed);
+            return true;
+        }
+
+        bool LogEntryEquals(const Engine::LogEntry& a, const Engine::LogEntry& b)
+        {
+            return a.Timestamp == b.Timestamp &&
+                a.Level == b.Level &&
+                a.Line == b.Line &&
+                a.ThreadId == b.ThreadId &&
+                a.Source == b.Source &&
+                a.Category == b.Category &&
+                a.Message == b.Message &&
+                a.FileName == b.FileName;
+        }
+
+        std::size_t FindNewLogStartIndex(const std::vector<Engine::LogEntry>& before, const std::vector<Engine::LogEntry>& after)
+        {
+            const std::size_t maxOverlap = std::min(before.size(), after.size());
+            for (std::size_t overlap = maxOverlap; overlap > 0; --overlap)
+            {
+                bool matches = true;
+                const std::size_t beforeOffset = before.size() - overlap;
+                for (std::size_t i = 0; i < overlap; ++i)
+                {
+                    if (!LogEntryEquals(before[beforeOffset + i], after[i]))
+                    {
+                        matches = false;
+                        break;
+                    }
+                }
+                if (matches) return overlap;
+            }
+            return 0;
+        }
     }
 
     EditorBridgeService::~EditorBridgeService()
@@ -916,6 +1107,10 @@ namespace Editor
         if (method == "editor.get_logs") return HandleEditorGetLogs(params);
         if (method == "schema.get") return HandleSchemaGet(params);
         if (method == "assets.list") return HandleAssetsList(params);
+        if (method == "assets.reload") return HandleAssetsReload(params);
+        if (method == "assets.reimport") return HandleAssetsReimport(params);
+        if (method == "assets.validate") return HandleAssetsValidate(params);
+        if (method == "shader.check") return HandleShaderCheck(params);
 
         if (method == "scene.get_hierarchy") return HandleSceneGetHierarchy(params);
         if (method == "scene.inspect_entity") return HandleSceneInspectEntity(params);
@@ -930,10 +1125,19 @@ namespace Editor
         if (method == "scene.batch") return HandleSceneBatch(params);
         if (method == "scene.save") return HandleSceneSave(params);
         if (method == "scene.open") return HandleSceneOpen(params);
+        if (method == "prefab.create") return HandlePrefabCreate(params);
+        if (method == "scene.duplicate_entity") return HandleSceneDuplicateEntity(params);
+        if (method == "editor.select_entities") return HandleEditorSelectEntities(params);
+        if (method == "editor.undo_redo") return HandleEditorUndoRedo(params);
 
         if (method == "viewport.capture") return HandleViewportCapture(params);
         if (method == "viewport.set_camera") return HandleViewportSetCamera(params);
         if (method == "pie.control") return HandlePieControl(params);
+
+        if (method == "terrain.get_info") return HandleTerrainGetInfo(params);
+        if (method == "terrain.sample_height") return HandleTerrainSampleHeight(params);
+        if (method == "terrain.sculpt") return HandleTerrainSculpt(params);
+        if (method == "terrain.paint_layer") return HandleTerrainPaintLayer(params);
 
         return BridgeRpcResponse::Fail("METHOD_NOT_FOUND", "Unknown RPC method: " + method, -32601);
     }
@@ -1253,6 +1457,216 @@ namespace Editor
         result["truncated"] = BridgeJson::Bool(truncated);
         result["assets"] = BridgeJson::Array(std::move(arr));
         return BridgeRpcResponse::Ok(BridgeJson::Object(std::move(result)));
+    }
+
+    BridgeRpcResponse EditorBridgeService::HandleAssetsReload(const BridgeJsonObject& params)
+    {
+        const auto requestedPath = BridgeJson::GetString(params, "path");
+        if (!requestedPath || requestedPath->empty())
+            return BridgeRpcResponse::Fail("MISSING_FIELD", "assets.reload requires string field 'path'.");
+
+        std::filesystem::path resolvedPath;
+        if (!ResolveAssetPathInsideAssets(*requestedPath, resolvedPath))
+            return BridgeRpcResponse::Fail("PATH_OUTSIDE_PROJECT", "Asset path must stay inside the project Assets directory.");
+
+        std::error_code ec;
+        if (!std::filesystem::is_regular_file(resolvedPath, ec) || ec)
+            return BridgeRpcResponse::Fail("ASSET_NOT_FOUND", "Asset file does not exist: " + Engine::Unicode::WideToUtf8(resolvedPath.wstring()));
+
+        std::string kind;
+        std::string errorCode;
+        std::string errorMessage;
+        if (!TriggerAssetReloadOrRecompile(resolvedPath, kind, errorCode, errorMessage))
+            return BridgeRpcResponse::Fail(errorCode, errorMessage);
+
+        BridgeJsonObject result;
+        result["ok"] = BridgeJson::Bool(true);
+        result["path"] = BridgeJson::String(Engine::Unicode::WideToUtf8(resolvedPath.wstring()));
+        result["kind"] = BridgeJson::String(kind);
+        result["reloaded"] = BridgeJson::Bool(true);
+        return BridgeRpcResponse::Ok(BridgeJson::Object(std::move(result)));
+    }
+
+    BridgeRpcResponse EditorBridgeService::HandleAssetsReimport(const BridgeJsonObject& params)
+    {
+        const auto requestedPath = BridgeJson::GetString(params, "path");
+        if (!requestedPath || requestedPath->empty())
+            return BridgeRpcResponse::Fail("MISSING_FIELD", "assets.reimport requires string field 'path'.");
+
+        std::filesystem::path resolvedPath;
+        if (!ResolveAssetPathInsideAssets(*requestedPath, resolvedPath))
+            return BridgeRpcResponse::Fail("PATH_OUTSIDE_PROJECT", "Asset path must stay inside the project Assets directory.");
+
+        std::error_code ec;
+        if (!std::filesystem::is_regular_file(resolvedPath, ec) || ec)
+            return BridgeRpcResponse::Fail("ASSET_NOT_FOUND", "Asset file does not exist: " + Engine::Unicode::WideToUtf8(resolvedPath.wstring()));
+
+        std::filesystem::path targetPath = resolvedPath;
+        const std::string filenameUtf8 = Engine::Unicode::WideToUtf8(resolvedPath.filename().wstring());
+        constexpr std::string_view importSuffix = ".bamimport.json";
+        if (ToLowerAscii(filenameUtf8).ends_with(importSuffix))
+        {
+            const std::string companionName = filenameUtf8.substr(0, filenameUtf8.size() - importSuffix.size());
+            if (companionName.empty())
+                return BridgeRpcResponse::Fail("SOURCE_NOT_FOUND", "Could not derive companion source asset name from sidecar.");
+
+            targetPath = resolvedPath.parent_path() / Engine::Unicode::Utf8ToWide(companionName);
+            if (!std::filesystem::is_regular_file(targetPath, ec) || ec)
+                return BridgeRpcResponse::Fail("SOURCE_NOT_FOUND", "Companion source asset does not exist: " + Engine::Unicode::WideToUtf8(targetPath.wstring()));
+        }
+
+        std::string kind;
+        std::string errorCode;
+        std::string errorMessage;
+        if (!TriggerAssetReloadOrRecompile(targetPath, kind, errorCode, errorMessage))
+            return BridgeRpcResponse::Fail(errorCode, errorMessage);
+
+        BridgeJsonObject result;
+        result["ok"] = BridgeJson::Bool(true);
+        result["path"] = BridgeJson::String(Engine::Unicode::WideToUtf8(resolvedPath.wstring()));
+        result["targetPath"] = BridgeJson::String(Engine::Unicode::WideToUtf8(targetPath.wstring()));
+        result["kind"] = BridgeJson::String(kind);
+        result["reimported"] = BridgeJson::Bool(true);
+        return BridgeRpcResponse::Ok(BridgeJson::Object(std::move(result)));
+    }
+
+    BridgeRpcResponse EditorBridgeService::HandleAssetsValidate(const BridgeJsonObject& params)
+    {
+        const auto requestedPath = BridgeJson::GetString(params, "path");
+        if (!requestedPath || requestedPath->empty())
+            return BridgeRpcResponse::Fail("MISSING_FIELD", "assets.validate requires string field 'path'.");
+
+        std::filesystem::path resolvedPath;
+        if (!ResolveAssetPathInsideAssets(*requestedPath, resolvedPath))
+            return BridgeRpcResponse::Fail("PATH_OUTSIDE_PROJECT", "Asset path must stay inside the project Assets directory.");
+
+        std::error_code ec;
+        if (!std::filesystem::is_regular_file(resolvedPath, ec) || ec)
+            return BridgeRpcResponse::Fail("ASSET_NOT_FOUND", "Asset file does not exist: " + Engine::Unicode::WideToUtf8(resolvedPath.wstring()));
+
+        const std::uint64_t sizeBytes = std::filesystem::file_size(resolvedPath, ec);
+        const std::string filenameUtf8 = Engine::Unicode::WideToUtf8(resolvedPath.filename().wstring());
+        const std::string kind = ClassifyAssetKindFromFilename(filenameUtf8);
+
+        BridgeJsonArray diagnostics;
+        bool valid = true;
+
+        if (ToLowerAscii(filenameUtf8).ends_with(".json"))
+        {
+            if (!ReadAndValidateJsonFile(resolvedPath, valid))
+                return BridgeRpcResponse::Fail("ASSET_READ_FAILED", "Could not open asset file for validation.");
+
+            if (!valid)
+            {
+                BridgeJsonObject diag;
+                diag["severity"] = BridgeJson::String("error");
+                diag["code"] = BridgeJson::String("INVALID_JSON");
+                diag["message"] = BridgeJson::String("Asset file contains invalid JSON syntax.");
+                diagnostics.push_back(BridgeJson::Object(std::move(diag)));
+            }
+        }
+
+        BridgeJsonObject result;
+        result["ok"] = BridgeJson::Bool(true);
+        result["valid"] = BridgeJson::Bool(valid);
+        result["path"] = BridgeJson::String(Engine::Unicode::WideToUtf8(resolvedPath.wstring()));
+        result["kind"] = BridgeJson::String(kind);
+        result["sizeBytes"] = BridgeJson::Uint(ec ? 0ULL : sizeBytes);
+        result["diagnostics"] = BridgeJson::Array(std::move(diagnostics));
+        return BridgeRpcResponse::Ok(BridgeJson::Object(std::move(result)));
+    }
+
+    BridgeRpcResponse EditorBridgeService::HandleShaderCheck(const BridgeJsonObject& params)
+    {
+        const auto requestedPath = BridgeJson::GetString(params, "path");
+        if (!requestedPath || requestedPath->empty())
+            return BridgeRpcResponse::Fail("MISSING_FIELD", "shader.check requires string field 'path'.");
+
+        std::filesystem::path resolvedPath;
+        if (!ResolveAssetPathInsideAssets(*requestedPath, resolvedPath))
+            return BridgeRpcResponse::Fail("PATH_OUTSIDE_PROJECT", "Shader path must stay inside the project Assets directory.");
+
+        std::error_code ec;
+        if (!std::filesystem::is_regular_file(resolvedPath, ec) || ec)
+            return BridgeRpcResponse::Fail("ASSET_NOT_FOUND", "Shader file does not exist: " + Engine::Unicode::WideToUtf8(resolvedPath.wstring()));
+
+        const std::string resolvedUtf8 = Engine::Unicode::WideToUtf8(resolvedPath.wstring());
+        const std::string filenameLower = ToLowerAscii(Engine::Unicode::WideToUtf8(resolvedPath.filename().wstring()));
+        const std::string extLower = ToLowerAscii(Engine::Unicode::WideToUtf8(resolvedPath.extension().wstring()));
+
+        if (extLower == ".hlsl" || extLower == ".hlsli")
+        {
+            if (!HotReloadManager::IsCreated())
+                return BridgeRpcResponse::Fail("INVALID_STATE", "HotReloadManager is not initialized.");
+
+            constexpr std::size_t kLogSnapshotLimit = 1024;
+            const auto beforeEntries = Engine::Logger::SnapshotRecentEntries(kLogSnapshotLimit, Engine::ELogLevel::Warn);
+            HotReloadManager::Get().GetShaderReloader().RecompileFile(resolvedPath);
+            const auto afterEntries = Engine::Logger::SnapshotRecentEntries(kLogSnapshotLimit, Engine::ELogLevel::Warn);
+
+            const std::size_t startIdx = FindNewLogStartIndex(beforeEntries, afterEntries);
+            BridgeJsonArray diagnostics;
+            std::uint64_t errorCount = 0;
+            std::uint64_t warningCount = 0;
+
+            for (std::size_t i = startIdx; i < afterEntries.size(); ++i)
+            {
+                const auto& entry = afterEntries[i];
+                if (entry.Level == Engine::ELogLevel::Warn)
+                    ++warningCount;
+                else if (entry.Level >= Engine::ELogLevel::Error)
+                    ++errorCount;
+                else
+                    continue;
+
+                BridgeJsonObject diag;
+                diag["severity"] = BridgeJson::String(ToLowerAscii(LogLevelToString(entry.Level)));
+                diag["message"] = BridgeJson::String(entry.Message);
+                diag["category"] = BridgeJson::String(entry.Category);
+                diagnostics.push_back(BridgeJson::Object(std::move(diag)));
+            }
+
+            BridgeJsonObject result;
+            result["ok"] = BridgeJson::Bool(true);
+            result["valid"] = BridgeJson::Bool(errorCount == 0);
+            result["path"] = BridgeJson::String(resolvedUtf8);
+            result["kind"] = BridgeJson::String("hlsl");
+            result["errorCount"] = BridgeJson::Uint(errorCount);
+            result["warningCount"] = BridgeJson::Uint(warningCount);
+            result["diagnostics"] = BridgeJson::Array(std::move(diagnostics));
+            return BridgeRpcResponse::Ok(BridgeJson::Object(std::move(result)));
+        }
+
+        if (filenameLower.ends_with(".bamshader.json"))
+        {
+            bool validJson = false;
+            if (!ReadAndValidateJsonFile(resolvedPath, validJson))
+                return BridgeRpcResponse::Fail("ASSET_READ_FAILED", "Could not open shader asset file for validation.");
+
+            BridgeJsonArray diagnostics;
+            std::uint64_t errorCount = 0;
+            if (!validJson)
+            {
+                errorCount = 1;
+                BridgeJsonObject diag;
+                diag["severity"] = BridgeJson::String("error");
+                diag["message"] = BridgeJson::String("Shader asset file contains invalid JSON syntax.");
+                diag["category"] = BridgeJson::String("Shader");
+                diagnostics.push_back(BridgeJson::Object(std::move(diag)));
+            }
+
+            BridgeJsonObject result;
+            result["ok"] = BridgeJson::Bool(true);
+            result["valid"] = BridgeJson::Bool(errorCount == 0);
+            result["path"] = BridgeJson::String(resolvedUtf8);
+            result["kind"] = BridgeJson::String("bamshader");
+            result["errorCount"] = BridgeJson::Uint(errorCount);
+            result["warningCount"] = BridgeJson::Uint(0);
+            result["diagnostics"] = BridgeJson::Array(std::move(diagnostics));
+            return BridgeRpcResponse::Ok(BridgeJson::Object(std::move(result)));
+        }
+
+        return BridgeRpcResponse::Fail("UNSUPPORTED_ASSET_TYPE", "shader.check only supports .hlsl, .hlsli, and .bamshader.json files.");
     }
 
     BridgeRpcResponse EditorBridgeService::HandleSceneGetHierarchy(const BridgeJsonObject& params)
@@ -1684,6 +2098,307 @@ namespace Editor
         return BridgeRpcResponse::Ok(BridgeJson::Object(std::move(result)));
     }
 
+    BridgeRpcResponse EditorBridgeService::HandlePrefabCreate(const BridgeJsonObject& params)
+    {
+        if (IsSceneLoadingNow())
+            return BridgeRpcResponse::Fail("BUSY_SCENE_LOADING", "A scene is currently loading.");
+        if (IsHotReloadingNow())
+            return BridgeRpcResponse::Fail("BUSY_HOT_RELOAD", "GameModule hot reload is in progress.");
+        if (PIEManager::IsCreated() && !PIEManager::Get().IsEditing())
+            return BridgeRpcResponse::Fail("PIE_ACTIVE", "Cannot create prefab while Play In Editor is active.");
+        if (!SceneManager::IsCreated())
+            return BridgeRpcResponse::Fail("NO_ACTIVE_SCENE", "SceneManager is not initialized.");
+
+        auto* scene = SceneManager::Get().GetCurrentScene();
+        if (!scene)
+            return BridgeRpcResponse::Fail("NO_ACTIVE_SCENE", "No active scene is open in the editor.");
+
+        const auto entityId = BridgeJson::GetUint64(params, "entityId");
+        if (!entityId || *entityId == 0)
+            return BridgeRpcResponse::Fail("MISSING_FIELD", "prefab.create requires non-zero 'entityId'.");
+
+        const auto requestedPath = BridgeJson::GetString(params, "path");
+        if (!requestedPath || requestedPath->empty())
+            return BridgeRpcResponse::Fail("MISSING_FIELD", "prefab.create requires string field 'path'.");
+
+        std::filesystem::path resolvedPath;
+        if (!ResolveAssetPathInsideAssets(*requestedPath, resolvedPath))
+            return BridgeRpcResponse::Fail("PATH_OUTSIDE_PROJECT", "Prefab path must stay inside the project Assets directory.");
+
+        if (!ToLowerAscii(Engine::Unicode::WideToUtf8(resolvedPath.filename().wstring())).ends_with(".bamprefab.json"))
+            return BridgeRpcResponse::Fail("INVALID_VALUE", "Prefab path must end with .bamprefab.json.");
+
+        Engine::Entity* entity = scene->FindEntityById(*entityId);
+        if (!entity)
+            return BridgeRpcResponse::Fail("ENTITY_NOT_FOUND", "Entity " + std::to_string(*entityId) + " was not found.");
+
+        std::error_code dirEc;
+        if (!resolvedPath.parent_path().empty())
+            std::filesystem::create_directories(resolvedPath.parent_path(), dirEc);
+
+        archive::JsonArchive ar;
+        const Engine::EResult saveRes = Engine::PrefabFile::Save(*scene, ar, resolvedPath.wstring(), *entity);
+        if (saveRes != Engine::EResult::Success)
+            return BridgeRpcResponse::Fail("PREFAB_SAVE_FAILED", "Engine::PrefabFile::Save failed for '" + Engine::Unicode::WideToUtf8(resolvedPath.wstring()) + "'.");
+
+        const std::filesystem::path assetRoot = Engine::PlatformPath::Normalize(Engine::PlatformPath::GetProjectAssetRoot());
+        std::error_code relEc;
+        const std::filesystem::path rel = std::filesystem::relative(resolvedPath, assetRoot, relEc);
+        const std::string uri = (!relEc && !rel.empty())
+            ? ("Project://" + NormalizeSlashes(Engine::Unicode::WideToUtf8(rel.wstring())))
+            : Engine::Unicode::WideToUtf8(Engine::PlatformPath::ToVirtualUri(resolvedPath));
+
+        BridgeJsonObject result;
+        result["ok"] = BridgeJson::Bool(true);
+        result["entityId"] = BridgeJson::Uint(*entityId);
+        result["path"] = BridgeJson::String(Engine::Unicode::WideToUtf8(resolvedPath.wstring()));
+        result["uri"] = BridgeJson::String(uri);
+        return BridgeRpcResponse::Ok(BridgeJson::Object(std::move(result)));
+    }
+
+    BridgeRpcResponse EditorBridgeService::HandleSceneDuplicateEntity(const BridgeJsonObject& params)
+    {
+        Engine::Scene* scene = nullptr;
+        SceneEditHistory* history = nullptr;
+        if (auto gateError = CheckSceneEditGates(scene, history))
+            return *gateError;
+
+        const auto sourceEntityId = BridgeJson::GetUint64(params, "entityId");
+        if (!sourceEntityId || *sourceEntityId == 0)
+            return BridgeRpcResponse::Fail("MISSING_FIELD", "scene.duplicate_entity requires non-zero 'entityId'.");
+
+        Engine::Entity* sourceEntity = scene->FindEntityById(*sourceEntityId);
+        if (!sourceEntity)
+            return BridgeRpcResponse::Fail("ENTITY_NOT_FOUND", "Entity " + std::to_string(*sourceEntityId) + " was not found.");
+
+        std::optional<std::string> requestedName;
+        if (BridgeJson::Find(params, "name") != nullptr)
+        {
+            const auto nameOpt = BridgeJson::GetString(params, "name");
+            if (!nameOpt)
+                return BridgeRpcResponse::Fail("INVALID_VALUE", "scene.duplicate_entity 'name' must be a string.");
+            requestedName = *nameOpt;
+        }
+
+        Engine::Entity* targetParent = nullptr;
+        if (BridgeJson::Find(params, "parentId") != nullptr)
+        {
+            const auto parentIdOpt = BridgeJson::GetUint64(params, "parentId");
+            if (!parentIdOpt)
+                return BridgeRpcResponse::Fail("INVALID_VALUE", "scene.duplicate_entity 'parentId' must be an unsigned integer.");
+            if (*parentIdOpt != 0)
+            {
+                targetParent = scene->FindEntityById(*parentIdOpt);
+                if (!targetParent)
+                    return BridgeRpcResponse::Fail("ENTITY_NOT_FOUND", "Parent entity " + std::to_string(*parentIdOpt) + " was not found.");
+            }
+        }
+        else
+        {
+            const auto& world = scene->GetRegistry();
+            if (const auto* hier = world.try_get<Engine::HierarchyComponent>(sourceEntity->GetEntityHandle()))
+            {
+                if (hier->parent != entt::null && world.valid(hier->parent))
+                    targetParent = scene->FindEntity(hier->parent);
+            }
+        }
+
+        archive::JsonArchive writer;
+        const auto writeRes = scene->WritePrefabArchive(writer, *sourceEntity);
+        if (!writeRes)
+            return BridgeRpcResponse::Fail("DUPLICATE_ENTITY_FAILED", std::string("WritePrefabArchive failed: ") + ArchiveErrorCodeToString(writeRes.Code));
+
+        std::string serializedJson;
+        const auto encodeRes = writer.ToJson(serializedJson);
+        if (!encodeRes)
+            return BridgeRpcResponse::Fail("DUPLICATE_ENTITY_FAILED", std::string("Failed to encode prefab archive JSON: ") + ArchiveErrorCodeToString(encodeRes.Code));
+
+        archive::JsonArchive reader;
+        const auto parseRes = reader.Parse(serializedJson);
+        if (!parseRes)
+            return BridgeRpcResponse::Fail("DUPLICATE_ENTITY_FAILED", std::string("Failed to parse prefab archive JSON: ") + ArchiveErrorCodeToString(parseRes.Code));
+
+        std::uint64_t newPersistentId = 0;
+        std::string errorCode;
+        std::string errorMessage;
+        {
+            const std::string label = BridgeJson::GetString(params, "label").value_or("AI Bridge: duplicate_entity");
+            SceneEditScope editScope(*history, *scene, label);
+
+            Engine::Entity* duplicated = nullptr;
+            const auto instRes = scene->InstantiatePrefabArchive(reader, duplicated, nullptr);
+            if (!instRes || duplicated == nullptr)
+            {
+                errorCode = "DUPLICATE_ENTITY_FAILED";
+                errorMessage = std::string("InstantiatePrefabArchive failed: ") + ArchiveErrorCodeToString(instRes.Code);
+            }
+            else
+            {
+                if (targetParent != nullptr)
+                {
+                    const auto reparent = scene->ReparentEntity(*duplicated, targetParent);
+                    if (reparent != Engine::EntityReparentResult::Success &&
+                        reparent != Engine::EntityReparentResult::Unchanged)
+                    {
+                        (void)scene->DestroyEntity(*duplicated);
+                        errorCode = ReparentResultToCode(reparent);
+                        errorMessage = "Failed to reparent duplicated entity to requested parent.";
+                    }
+                }
+
+                if (errorCode.empty())
+                {
+                    auto& world = scene->GetRegistry();
+                    const entt::entity dupHandle = duplicated->GetEntityHandle();
+                    if (requestedName.has_value())
+                    {
+                        world.emplace_or_replace<Engine::NameComponent>(dupHandle, Engine::Unicode::Utf8ToWide(*requestedName));
+                    }
+                    RefreshEditedEntityCaches(*scene, dupHandle);
+                    Engine::TransformSystem::UpdateHierarchy(world);
+                    scene->UpdateHierarchyFlags();
+                    newPersistentId = world.get<Engine::IDComponent>(dupHandle).id;
+                }
+            }
+        }
+
+        if (!errorCode.empty())
+            return BridgeRpcResponse::Fail(errorCode, errorMessage);
+
+        BridgeJsonObject result;
+        result["ok"] = BridgeJson::Bool(true);
+        result["sourceEntityId"] = BridgeJson::Uint(*sourceEntityId);
+        result["entityId"] = BridgeJson::Uint(newPersistentId);
+        result["canUndo"] = BridgeJson::Bool(history->CanUndo());
+        return BridgeRpcResponse::Ok(BridgeJson::Object(std::move(result)));
+    }
+
+    BridgeRpcResponse EditorBridgeService::HandleEditorSelectEntities(const BridgeJsonObject& params)
+    {
+        if (IsSceneLoadingNow())
+            return BridgeRpcResponse::Fail("BUSY_SCENE_LOADING", "A scene is currently loading.");
+        if (!SceneManager::IsCreated())
+            return BridgeRpcResponse::Fail("NO_ACTIVE_SCENE", "SceneManager is not initialized.");
+        if (!SelectionManager::IsCreated())
+            return BridgeRpcResponse::Fail("INVALID_STATE", "SelectionManager is not initialized.");
+
+        auto* scene = SceneManager::Get().GetCurrentScene();
+        if (!scene)
+            return BridgeRpcResponse::Fail("NO_ACTIVE_SCENE", "No active scene is open in the editor.");
+
+        const BridgeJsonValue* idsVal = BridgeJson::Find(params, "entityIds");
+        if (idsVal == nullptr || !idsVal->is_array())
+            return BridgeRpcResponse::Fail("MISSING_FIELD", "editor.select_entities requires array field 'entityIds'.");
+
+        const auto& idsArray = idsVal->get_array();
+        std::vector<std::uint64_t> requestedIds;
+        requestedIds.reserve(idsArray.size());
+        for (const auto& item : idsArray)
+        {
+            if (const auto* u = item.get_if<std::uint64_t>())
+                requestedIds.push_back(*u);
+            else if (const auto* i = item.get_if<std::int64_t>(); i && *i >= 0)
+                requestedIds.push_back(static_cast<std::uint64_t>(*i));
+            else
+                return BridgeRpcResponse::Fail("INVALID_VALUE", "editor.select_entities 'entityIds' elements must be non-negative integers.");
+        }
+
+        auto& selection = SelectionManager::Get();
+        selection.ClearSelection();
+
+        BridgeJsonArray selectedIds;
+        BridgeJsonArray missingIds;
+        std::unordered_set<std::uint64_t> seenSelected;
+        for (const std::uint64_t id : requestedIds)
+        {
+            if (id == 0)
+            {
+                missingIds.push_back(BridgeJson::Uint(id));
+                continue;
+            }
+            Engine::Entity* entity = scene->FindEntityById(id);
+            if (!entity)
+            {
+                missingIds.push_back(BridgeJson::Uint(id));
+                continue;
+            }
+            selection.AddToSelection(entity);
+            if (seenSelected.insert(id).second)
+                selectedIds.push_back(BridgeJson::Uint(id));
+        }
+
+        BridgeJsonObject result;
+        result["ok"] = BridgeJson::Bool(true);
+        result["selectedIds"] = BridgeJson::Array(std::move(selectedIds));
+        result["missingIds"] = BridgeJson::Array(std::move(missingIds));
+        return BridgeRpcResponse::Ok(BridgeJson::Object(std::move(result)));
+    }
+
+    BridgeRpcResponse EditorBridgeService::HandleEditorUndoRedo(const BridgeJsonObject& params)
+    {
+        if (IsSceneLoadingNow())
+            return BridgeRpcResponse::Fail("BUSY_SCENE_LOADING", "A scene is currently loading.");
+        if (IsHotReloadingNow())
+            return BridgeRpcResponse::Fail("BUSY_HOT_RELOAD", "GameModule hot reload is in progress.");
+        if (PIEManager::IsCreated() && !PIEManager::Get().IsEditing())
+            return BridgeRpcResponse::Fail("PIE_ACTIVE", "Undo/Redo is blocked while Play In Editor is active.");
+
+        const auto actionOpt = BridgeJson::GetString(params, "action");
+        if (!actionOpt || actionOpt->empty())
+            return BridgeRpcResponse::Fail("MISSING_FIELD", "editor.undo_redo requires string field 'action' ('undo' or 'redo').");
+
+        const std::string action = ToLowerAscii(*actionOpt);
+        if (action != "undo" && action != "redo")
+            return BridgeRpcResponse::Fail("INVALID_VALUE", "editor.undo_redo 'action' must be 'undo' or 'redo'.");
+
+        std::uint64_t steps = 1;
+        if (const BridgeJsonValue* stepsVal = BridgeJson::Find(params, "steps"))
+        {
+            if (const auto reqSteps = BridgeJson::GetUint64(params, "steps"))
+                steps = std::clamp<std::uint64_t>(*reqSteps, 1, 50);
+            else if (const auto* signedSteps = stepsVal->get_if<std::int64_t>())
+                steps = static_cast<std::uint64_t>(std::clamp<std::int64_t>(*signedSteps, 1, 50));
+            else
+                return BridgeRpcResponse::Fail("INVALID_VALUE", "editor.undo_redo 'steps' must be an integer.");
+        }
+
+        auto& history = Application::Get().GetEditHistory();
+        if (!history.Enabled())
+            return BridgeRpcResponse::Fail("INVALID_STATE", "Scene edit history is currently disabled.");
+
+        std::uint64_t appliedSteps = 0;
+        for (std::uint64_t i = 0; i < steps; ++i)
+        {
+            if (action == "undo")
+            {
+                if (!history.CanUndo()) break;
+                if (!history.Undo())
+                {
+                    const std::string& err = history.Error();
+                    return BridgeRpcResponse::Fail("UNDO_FAILED", err.empty() ? "SceneEditHistory::Undo failed." : err);
+                }
+            }
+            else
+            {
+                if (!history.CanRedo()) break;
+                if (!history.Redo())
+                {
+                    const std::string& err = history.Error();
+                    return BridgeRpcResponse::Fail("REDO_FAILED", err.empty() ? "SceneEditHistory::Redo failed." : err);
+                }
+            }
+            ++appliedSteps;
+        }
+
+        BridgeJsonObject result;
+        result["ok"] = BridgeJson::Bool(true);
+        result["action"] = BridgeJson::String(action);
+        result["appliedSteps"] = BridgeJson::Uint(appliedSteps);
+        result["canUndo"] = BridgeJson::Bool(history.CanUndo());
+        result["canRedo"] = BridgeJson::Bool(history.CanRedo());
+        return BridgeRpcResponse::Ok(BridgeJson::Object(std::move(result)));
+    }
+
     BridgeRpcResponse EditorBridgeService::HandleViewportSetCamera(const BridgeJsonObject& params)
     {
         if (IsSceneLoadingNow())
@@ -1838,6 +2553,305 @@ namespace Editor
         result["ok"] = BridgeJson::Bool(true);
         result["action"] = BridgeJson::String(action);
         result["playState"] = BridgeJson::String(PlayStateToString(pie.GetState()));
+        return BridgeRpcResponse::Ok(BridgeJson::Object(std::move(result)));
+    }
+
+    BridgeRpcResponse EditorBridgeService::HandleTerrainGetInfo(const BridgeJsonObject& params)
+    {
+        if (IsSceneLoadingNow())
+            return BridgeRpcResponse::Fail("BUSY_SCENE_LOADING", "A scene is currently loading.");
+        if (!SceneManager::IsCreated())
+            return BridgeRpcResponse::Fail("NO_ACTIVE_SCENE", "SceneManager is not initialized.");
+
+        auto* scene = SceneManager::Get().GetCurrentScene();
+        if (!scene)
+            return BridgeRpcResponse::Fail("NO_ACTIVE_SCENE", "No active scene is open.");
+
+        std::optional<std::uint64_t> entityIdFilter;
+        if (BridgeJson::Find(params, "entityId") != nullptr)
+        {
+            entityIdFilter = BridgeJson::GetUint64(params, "entityId");
+            if (!entityIdFilter || *entityIdFilter == 0)
+                return BridgeRpcResponse::Fail("INVALID_PARAMS", "terrain.get_info 'entityId' must be a positive integer.");
+        }
+
+        const auto& world = scene->GetRegistry();
+        const auto allEntities = CollectSortedEntities(*scene);
+
+        // Pre-count landscape child tiles for each LandscapeComponent entity.
+        std::unordered_map<entt::entity, std::uint64_t> landscapeTileCounts;
+        for (const auto& [persistentId, handle] : allEntities)
+        {
+            if (!world.all_of<Engine::TerrainComponent>(handle)) continue;
+            const entt::entity owner = Engine::TerrainUtility::FindOwningLandscape(world, handle);
+            if (owner != entt::null)
+                ++landscapeTileCounts[owner];
+        }
+
+        BridgeJsonArray terrainsJson;
+        BridgeJsonArray landscapesJson;
+        for (const auto& [persistentId, handle] : allEntities)
+        {
+            if (entityIdFilter.has_value() && persistentId != *entityIdFilter) continue;
+
+            std::string name;
+            if (const auto* nameComp = world.try_get<Engine::NameComponent>(handle))
+                name = Engine::Unicode::WideToUtf8(nameComp->name);
+
+            if (const auto* terrain = world.try_get<Engine::TerrainComponent>(handle))
+            {
+                const entt::entity ownerLandscape = Engine::TerrainUtility::FindOwningLandscape(world, handle);
+
+                BridgeJsonObject obj;
+                obj["entityId"] = BridgeJson::Uint(persistentId);
+                obj["name"] = BridgeJson::String(name);
+                obj["width"] = MakeDouble(terrain->Width);
+                obj["length"] = MakeDouble(terrain->Length);
+                obj["maxHeight"] = MakeDouble(terrain->MaxHeight);
+                obj["resolution"] = BridgeJson::Uint(terrain->Resolution);
+                obj["chunkCountPerAxis"] = BridgeJson::Uint(terrain->ChunkCountPerAxis);
+                obj["enableChunkLOD"] = BridgeJson::Bool(terrain->EnableChunkLOD);
+                obj["tileX"] = BridgeJson::Int(terrain->TileX);
+                obj["tileZ"] = BridgeJson::Int(terrain->TileZ);
+                obj["isTilePinned"] = BridgeJson::Bool(terrain->IsTilePinned);
+                obj["layerCount"] = BridgeJson::Uint(terrain->Layers.size());
+                obj["foliageLayerCount"] = BridgeJson::Uint(terrain->FoliageLayers.size());
+                obj["enableGpuFoliage"] = BridgeJson::Bool(terrain->EnableGpuFoliage);
+                obj["hasHeightData"] = BridgeJson::Bool(!terrain->HeightData.empty());
+                obj["hasSplatData"] = BridgeJson::Bool(!terrain->SplatData.empty());
+                obj["isDataDirty"] = BridgeJson::Bool(terrain->IsDataDirty);
+                obj["dataPath"] = BridgeJson::String(terrain->DataPath);
+                obj["isLandscapeTile"] = BridgeJson::Bool(ownerLandscape != entt::null);
+                if (ownerLandscape != entt::null && world.valid(ownerLandscape))
+                {
+                    if (const auto* lid = world.try_get<Engine::IDComponent>(ownerLandscape))
+                        obj["landscapeEntityId"] = BridgeJson::Uint(lid->id);
+                }
+                if (const auto* wt = world.try_get<Engine::WorldTransformComponent>(handle))
+                    obj["worldPosition"] = Vec3ToJson(Engine::vec3(wt->worldMatrix[3]));
+                terrainsJson.push_back(BridgeJson::Object(std::move(obj)));
+            }
+
+            if (const auto* landscape = world.try_get<Engine::LandscapeComponent>(handle))
+            {
+                BridgeJsonObject obj;
+                obj["entityId"] = BridgeJson::Uint(persistentId);
+                obj["name"] = BridgeJson::String(name);
+                obj["tileWidth"] = MakeDouble(landscape->TileWidth);
+                obj["tileLength"] = MakeDouble(landscape->TileLength);
+                obj["maxHeight"] = MakeDouble(landscape->MaxHeight);
+                obj["tileResolution"] = BridgeJson::Uint(landscape->TileResolution);
+                obj["chunkCountPerAxis"] = BridgeJson::Uint(landscape->ChunkCountPerAxis);
+                obj["enableChunkLOD"] = BridgeJson::Bool(landscape->EnableChunkLOD);
+                obj["layerCount"] = BridgeJson::Uint(landscape->Layers.size());
+                obj["foliageLayerCount"] = BridgeJson::Uint(landscape->FoliageLayers.size());
+                obj["enableGpuFoliage"] = BridgeJson::Bool(landscape->EnableGpuFoliage);
+                const auto tileIt = landscapeTileCounts.find(handle);
+                obj["tileCount"] = BridgeJson::Uint(tileIt != landscapeTileCounts.end() ? tileIt->second : 0ULL);
+                landscapesJson.push_back(BridgeJson::Object(std::move(obj)));
+            }
+        }
+
+        if (entityIdFilter.has_value() && terrainsJson.empty() && landscapesJson.empty())
+        {
+            if (!scene->FindEntityById(*entityIdFilter))
+                return BridgeRpcResponse::Fail("ENTITY_NOT_FOUND", "Entity " + std::to_string(*entityIdFilter) + " was not found.");
+            return BridgeRpcResponse::Fail("INVALID_COMPONENT",
+                "Entity " + std::to_string(*entityIdFilter) + " does not have TerrainComponent or LandscapeComponent.");
+        }
+
+        BridgeJsonObject result;
+        result["ok"] = BridgeJson::Bool(true);
+        result["terrainCount"] = BridgeJson::Uint(terrainsJson.size());
+        result["terrains"] = BridgeJson::Array(std::move(terrainsJson));
+        result["landscapeCount"] = BridgeJson::Uint(landscapesJson.size());
+        result["landscapes"] = BridgeJson::Array(std::move(landscapesJson));
+        return BridgeRpcResponse::Ok(BridgeJson::Object(std::move(result)));
+    }
+
+    BridgeRpcResponse EditorBridgeService::HandleTerrainSampleHeight(const BridgeJsonObject& params)
+    {
+        if (IsSceneLoadingNow())
+            return BridgeRpcResponse::Fail("BUSY_SCENE_LOADING", "A scene is currently loading.");
+        if (!SceneManager::IsCreated())
+            return BridgeRpcResponse::Fail("NO_ACTIVE_SCENE", "SceneManager is not initialized.");
+
+        auto* scene = SceneManager::Get().GetCurrentScene();
+        if (!scene)
+            return BridgeRpcResponse::Fail("NO_ACTIVE_SCENE", "No active scene is open.");
+
+        bool invalid = false;
+        const auto worldX = GetFiniteNumber(params, "worldX", invalid);
+        const auto worldZ = GetFiniteNumber(params, "worldZ", invalid);
+        if (invalid || !worldX || !worldZ)
+            return BridgeRpcResponse::Fail("INVALID_PARAMS", "terrain.sample_height requires finite numbers 'worldX' and 'worldZ'.");
+
+        const auto& world = scene->GetRegistry();
+        Engine::TerrainSurfaceSample sample{};
+        const bool hit = Engine::TerrainUtility::SampleSceneHeightWorld(
+            world, static_cast<Engine::f32>(*worldX), static_cast<Engine::f32>(*worldZ), sample);
+
+        BridgeJsonObject result;
+        result["ok"] = BridgeJson::Bool(true);
+        result["hit"] = BridgeJson::Bool(hit);
+        result["worldX"] = MakeDouble(*worldX);
+        result["worldZ"] = MakeDouble(*worldZ);
+        if (hit)
+        {
+            std::uint64_t tileEntityId = 0;
+            if (sample.TileEntity != entt::null && world.valid(sample.TileEntity))
+            {
+                if (const auto* idComp = world.try_get<Engine::IDComponent>(sample.TileEntity))
+                    tileEntityId = idComp->id;
+            }
+            result["worldY"] = MakeDouble(sample.WorldY);
+            result["normHeight"] = MakeDouble(sample.NormHeight);
+            result["attribute"] = BridgeJson::String(TerrainAttributeToString(sample.Attribute));
+            result["tileEntityId"] = BridgeJson::Uint(tileEntityId);
+        }
+        return BridgeRpcResponse::Ok(BridgeJson::Object(std::move(result)));
+    }
+
+    BridgeRpcResponse EditorBridgeService::HandleTerrainSculpt(const BridgeJsonObject& params)
+    {
+        Engine::Scene* scene = nullptr;
+        SceneEditHistory* history = nullptr;
+        if (auto gateError = CheckSceneEditGates(scene, history))
+            return *gateError;
+
+        const auto entityId = BridgeJson::GetUint64(params, "entityId");
+        if (!entityId || *entityId == 0)
+            return BridgeRpcResponse::Fail("INVALID_PARAMS", "terrain.sculpt requires positive integer 'entityId'.");
+
+        const auto modeOpt = BridgeJson::GetString(params, "mode");
+        if (!modeOpt || modeOpt->empty())
+            return BridgeRpcResponse::Fail("INVALID_PARAMS", "terrain.sculpt requires string 'mode'.");
+
+        const auto brushMode = ParseTerrainBrushMode(*modeOpt);
+        if (!brushMode)
+            return BridgeRpcResponse::Fail("INVALID_PARAMS", "Unsupported terrain brush mode '" + *modeOpt + "'.");
+
+        bool invalid = false;
+        const auto worldPos = GetVec3(params, "worldPos", invalid);
+        const auto radius = GetFiniteNumber(params, "radius", invalid);
+        const auto strength = GetFiniteNumber(params, "strength", invalid);
+        const auto falloff = GetFiniteNumber(params, "falloff", invalid);
+        const auto targetHeight = GetFiniteNumber(params, "targetHeight", invalid);
+        const auto dtOpt = GetFiniteNumber(params, "dt", invalid);
+        if (invalid || !worldPos || !radius || !(*radius > 0.0) || (dtOpt && !(*dtOpt > 0.0)))
+            return BridgeRpcResponse::Fail("INVALID_PARAMS", "terrain.sculpt requires valid 'worldPos' [x,y,z] and positive 'radius' (and positive optional 'dt').");
+
+        Engine::Entity* entity = scene->FindEntityById(*entityId);
+        if (!entity)
+            return BridgeRpcResponse::Fail("ENTITY_NOT_FOUND", "Entity " + std::to_string(*entityId) + " was not found.");
+
+        auto& world = scene->GetRegistry();
+        const entt::entity handle = entity->GetEntityHandle();
+        auto* terrain = world.try_get<Engine::TerrainComponent>(handle);
+        if (!terrain)
+            return BridgeRpcResponse::Fail("INVALID_COMPONENT", "Entity " + std::to_string(*entityId) + " does not have TerrainComponent.");
+
+        Engine::TransformSystem::UpdateHierarchy(world);
+        Engine::mat4 worldMatrix(1.0f);
+        if (const auto* wt = world.try_get<Engine::WorldTransformComponent>(handle))
+            worldMatrix = wt->worldMatrix;
+
+        Engine::TerrainBrushParams brushParams{};
+        brushParams.Mode = *brushMode;
+        brushParams.Radius = static_cast<Engine::f32>(*radius);
+        brushParams.Strength = static_cast<Engine::f32>(strength.value_or(5.0));
+        brushParams.Falloff = static_cast<Engine::f32>(std::clamp(falloff.value_or(0.5), 0.0, 1.0));
+        brushParams.TargetHeight = static_cast<Engine::f32>(targetHeight.value_or(0.0));
+        const float dt = static_cast<float>(dtOpt.value_or(0.1));
+
+        bool applied = false;
+        Engine::uint32 seamsSynced = 0;
+        {
+            const std::string label = BridgeJson::GetString(params, "label").value_or("AI Bridge: terrain.sculpt");
+            SceneEditScope editScope(*history, *scene, label);
+
+            applied = Engine::TerrainUtility::ApplyBrush(*terrain, *worldPos, worldMatrix, brushParams, dt);
+            if (applied)
+            {
+                if (!terrain->IsDirty) terrain->MarkHeightDirty();
+                terrain->IsDataDirty = true;
+                seamsSynced = Engine::TerrainUtility::SyncSceneTerrainSeams(world, handle);
+            }
+        }
+
+        BridgeJsonObject result;
+        result["ok"] = BridgeJson::Bool(true);
+        result["entityId"] = BridgeJson::Uint(*entityId);
+        result["mode"] = BridgeJson::String(ToLowerAscii(*modeOpt));
+        result["applied"] = BridgeJson::Bool(applied);
+        result["seamsSynced"] = BridgeJson::Uint(seamsSynced);
+        result["canUndo"] = BridgeJson::Bool(history->CanUndo());
+        return BridgeRpcResponse::Ok(BridgeJson::Object(std::move(result)));
+    }
+
+    BridgeRpcResponse EditorBridgeService::HandleTerrainPaintLayer(const BridgeJsonObject& params)
+    {
+        Engine::Scene* scene = nullptr;
+        SceneEditHistory* history = nullptr;
+        if (auto gateError = CheckSceneEditGates(scene, history))
+            return *gateError;
+
+        const auto entityId = BridgeJson::GetUint64(params, "entityId");
+        if (!entityId || *entityId == 0)
+            return BridgeRpcResponse::Fail("INVALID_PARAMS", "terrain.paint_layer requires positive integer 'entityId'.");
+
+        const auto layerIndexOpt = BridgeJson::GetUint64(params, "layerIndex");
+        if (!layerIndexOpt || *layerIndexOpt >= Engine::TerrainComponent::MaxLayers)
+            return BridgeRpcResponse::Fail("INVALID_PARAMS", "terrain.paint_layer requires 'layerIndex' in range [0, 7].");
+
+        bool invalid = false;
+        const auto worldPos = GetVec3(params, "worldPos", invalid);
+        const auto radius = GetFiniteNumber(params, "radius", invalid);
+        const auto intensityOpt = GetFiniteNumber(params, "intensity", invalid);
+        const auto falloffOpt = GetFiniteNumber(params, "falloff", invalid);
+        if (invalid || !worldPos || !radius || !(*radius > 0.0) || (intensityOpt && !(*intensityOpt > 0.0)))
+            return BridgeRpcResponse::Fail("INVALID_PARAMS", "terrain.paint_layer requires valid 'worldPos' [x,y,z] and positive 'radius' (and positive optional 'intensity').");
+
+        Engine::Entity* entity = scene->FindEntityById(*entityId);
+        if (!entity)
+            return BridgeRpcResponse::Fail("ENTITY_NOT_FOUND", "Entity " + std::to_string(*entityId) + " was not found.");
+
+        auto& world = scene->GetRegistry();
+        const entt::entity handle = entity->GetEntityHandle();
+        auto* terrain = world.try_get<Engine::TerrainComponent>(handle);
+        if (!terrain)
+            return BridgeRpcResponse::Fail("INVALID_COMPONENT", "Entity " + std::to_string(*entityId) + " does not have TerrainComponent.");
+
+        Engine::TransformSystem::UpdateHierarchy(world);
+        Engine::mat4 worldMatrix(1.0f);
+        if (const auto* wt = world.try_get<Engine::WorldTransformComponent>(handle))
+            worldMatrix = wt->worldMatrix;
+
+        const Engine::uint32 layerIndex = static_cast<Engine::uint32>(*layerIndexOpt);
+        const Engine::f32 paintRadius = static_cast<Engine::f32>(*radius);
+        const Engine::f32 intensity = static_cast<Engine::f32>(intensityOpt.value_or(1.0));
+        const Engine::f32 falloff = static_cast<Engine::f32>(std::clamp(falloffOpt.value_or(0.5), 0.0, 1.0));
+
+        bool applied = false;
+        {
+            const std::string label = BridgeJson::GetString(params, "label").value_or("AI Bridge: terrain.paint_layer");
+            SceneEditScope editScope(*history, *scene, label);
+
+            applied = Engine::TerrainUtility::ApplyPaint(*terrain, *worldPos, worldMatrix, layerIndex, paintRadius, intensity, falloff);
+            if (applied)
+            {
+                if (!terrain->IsSplatDirty) terrain->MarkSplatDirty();
+                terrain->IsDataDirty = true;
+                (void)Engine::TerrainUtility::SyncSceneTerrainSeams(world, handle);
+            }
+        }
+
+        BridgeJsonObject result;
+        result["ok"] = BridgeJson::Bool(true);
+        result["entityId"] = BridgeJson::Uint(*entityId);
+        result["layerIndex"] = BridgeJson::Uint(layerIndex);
+        result["applied"] = BridgeJson::Bool(applied);
+        result["canUndo"] = BridgeJson::Bool(history->CanUndo());
         return BridgeRpcResponse::Ok(BridgeJson::Object(std::move(result)));
     }
 }

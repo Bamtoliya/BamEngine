@@ -73,6 +73,62 @@ async function main() {
   );
 
   server.tool(
+    "read_asset",
+    "Read a UTF-8 text or JSON asset file inside the project's Assets/ directory (max 2 MB).",
+    {
+      path: z.string().describe("Asset path as Project:// URI or Assets-relative path (e.g. Project://Materials/Default.bammat.json)."),
+    },
+    async (args) => toMcpToolResult(await router.readAsset(args))
+  );
+
+  server.tool(
+    "write_asset",
+    "Write a UTF-8 text or JSON asset file inside the project's Assets/ directory (validates JSON for .json paths; atomic write).",
+    {
+      path: z.string().describe("Asset path as Project:// URI or Assets-relative path (e.g. Project://Materials/NewMat.bammat.json)."),
+      content: z.string().describe("Full UTF-8 text content to write."),
+      overwrite: z.boolean().optional().describe("Overwrite existing file if it exists (default: true)."),
+    },
+    async (args) => toMcpToolResult(await router.writeAsset(args))
+  );
+
+  server.tool(
+    "validate_asset",
+    "Validate an asset file inside Assets/ (checks existence, asset kind, and JSON syntax for .json assets).",
+    {
+      path: z.string().describe("Asset path as Project:// URI or Assets-relative path (e.g. Project://Materials/Default.bammat.json)."),
+    },
+    async (args) => toMcpToolResult(await router.validateAsset(args))
+  );
+
+  server.tool(
+    "reload_asset",
+    "Immediately hot-reload a modified asset or .hlsl shader in the running BamEngine Editor (live Editor only).",
+    {
+      path: z.string().describe("Asset path as Project:// URI or Assets-relative path (e.g. Project://Materials/Default.bammat.json)."),
+    },
+    async (args) => toMcpToolResult(await router.reloadAsset(args))
+  );
+
+  server.tool(
+    "reimport_asset",
+    "Reimport an asset or .bamimport.json sidecar's companion source asset in the running BamEngine Editor (live Editor only).",
+    {
+      path: z.string().describe("Asset or .bamimport.json sidecar path as Project:// URI or Assets-relative path (e.g. Project://Textures/Hero.png.bamimport.json)."),
+    },
+    async (args) => toMcpToolResult(await router.reimportAsset(args))
+  );
+
+  server.tool(
+    "check_shader",
+    "Recompile a .hlsl/.hlsli shader or validate a .bamshader.json asset in the running BamEngine Editor and return structured diagnostics (live Editor only).",
+    {
+      path: z.string().describe("Shader path (.hlsl, .hlsli, or .bamshader.json) as Project:// URI or Assets-relative path (e.g. Project://Shaders/Custom.hlsl)."),
+    },
+    async (args) => toMcpToolResult(await router.checkShader(args))
+  );
+
+  server.tool(
     "get_editor_state",
     "Get live BamEngine Editor state (scene, dirty flag, PIE state, Undo availability) or offline connection status.",
     {},
@@ -174,6 +230,29 @@ async function main() {
   );
 
   server.tool(
+    "remove_component",
+    "Remove a reflected component from an entity (Undo-backed in live Editor, or via BamTool patch-scene offline).",
+    {
+      entityId: z.number().int().positive().describe("Persistent entity ID."),
+      type: z.string().describe("Registered component qualified name (e.g. Engine::LightComponent)."),
+      scenePath: z.string().optional().describe("Target scene path when Editor is offline."),
+      dryRun: z.boolean().optional().describe("Offline mode only: validate patch without writing to disk."),
+    },
+    async (args) => toMcpToolResult(await router.removeComponent(args))
+  );
+
+  server.tool(
+    "batch_scene_ops",
+    "Execute multiple scene mutation ops atomically (single Undo step in live Editor via scene.batch, or via BamTool patch-scene offline).",
+    {
+      ops: z.array(z.record(z.unknown())).min(1).describe("Non-empty list of scene patch operation objects (each with an 'op' field)."),
+      scenePath: z.string().optional().describe("Target scene path when Editor is offline."),
+      dryRun: z.boolean().optional().describe("Offline mode only: validate patch without writing to disk."),
+    },
+    async (args) => toMcpToolResult(await router.batchSceneOps(args))
+  );
+
+  server.tool(
     "instantiate_prefab",
     "Instantiate a .bamprefab.json asset into the scene.",
     {
@@ -248,6 +327,95 @@ async function main() {
       action: z.enum(["play", "stop", "pause", "resume", "step"]).describe("PIE control action."),
     },
     async (args) => toMcpToolResult(await router.controlPie(args))
+  );
+
+  server.tool(
+    "create_prefab",
+    "Save an entity (and its subtree) from the active Editor scene as a .bamprefab.json asset inside Assets/ (live Editor only).",
+    {
+      entityId: z.number().int().positive().describe("Persistent entity ID of the prefab root."),
+      path: z.string().describe("Target prefab path as Project:// URI or Assets-relative .bamprefab.json path."),
+    },
+    async (args) => toMcpToolResult(await router.createPrefab(args))
+  );
+
+  server.tool(
+    "duplicate_entity",
+    "Duplicate an entity (and its subtree) in the active Editor scene with full Undo support (live Editor only).",
+    {
+      entityId: z.number().int().positive().describe("Persistent entity ID to duplicate."),
+      name: z.string().optional().describe("Optional display name for the duplicated root entity."),
+      parentId: z.number().int().nonnegative().optional().describe("Optional parent entity ID (0 for root; omitted keeps the source entity's parent)."),
+    },
+    async (args) => toMcpToolResult(await router.duplicateEntity(args))
+  );
+
+  server.tool(
+    "select_entities",
+    "Replace the live Editor entity selection by persistent IDs (pass an empty array to clear selection; live Editor only).",
+    {
+      entityIds: z.array(z.number().int().positive()).describe("Persistent entity IDs to select (empty array clears selection)."),
+    },
+    async (args) => toMcpToolResult(await router.selectEntities(args))
+  );
+
+  server.tool(
+    "undo_redo",
+    "Undo or redo scene edits in the live Editor via SceneEditHistory (live Editor only).",
+    {
+      action: z.enum(["undo", "redo"]).describe("History direction: 'undo' or 'redo'."),
+      steps: z.number().int().min(1).max(50).optional().describe("Number of undo/redo steps to apply (default 1, clamped 1..50)."),
+    },
+    async (args) => toMcpToolResult(await router.undoRedo(args))
+  );
+
+  server.tool(
+    "terrain_get_info",
+    "Inspect TerrainComponent and LandscapeComponent entities in the active Editor scene (dimensions, resolution, height scale, tiles, layers, foliage; live Editor only).",
+    {
+      entityId: z.number().int().positive().optional().describe("Optional persistent entity ID filter."),
+    },
+    async (args) => toMcpToolResult(await router.terrainGetInfo(args))
+  );
+
+  server.tool(
+    "terrain_sample_height",
+    "Sample ground surface world height, normalized height, terrain attribute, and tile entity ID at a world XZ coordinate (live Editor only).",
+    {
+      worldX: z.number().describe("World X coordinate."),
+      worldZ: z.number().describe("World Z coordinate."),
+    },
+    async (args) => toMcpToolResult(await router.terrainSampleHeight(args))
+  );
+
+  server.tool(
+    "terrain_sculpt",
+    "Sculpt a TerrainComponent heightmap at a world position using a brush with Undo support and automatic tile seam sync (live Editor only).",
+    {
+      entityId: z.number().int().positive().describe("Persistent entity ID with TerrainComponent."),
+      mode: z.enum(["raise", "lower", "smooth", "flatten", "noise", "terrace", "erode", "pinch", "clay"]).describe("Terrain brush mode."),
+      worldPos: vec3.describe("Brush center world position [x, y, z]."),
+      radius: z.number().positive().describe("Brush radius (> 0)."),
+      strength: z.number().optional().describe("Brush strength (default 5.0)."),
+      falloff: z.number().min(0).max(1).optional().describe("Brush edge falloff in [0, 1] (default 0.5)."),
+      targetHeight: z.number().optional().describe("Target normalized height for flatten mode (default 0.0)."),
+      dt: z.number().positive().optional().describe("Simulated brush step duration in seconds (default 0.1)."),
+    },
+    async (args) => toMcpToolResult(await router.terrainSculpt(args))
+  );
+
+  server.tool(
+    "terrain_paint_layer",
+    "Paint a splat texture layer (0..7) on a TerrainComponent at a world position with Undo support (live Editor only).",
+    {
+      entityId: z.number().int().positive().describe("Persistent entity ID with TerrainComponent."),
+      layerIndex: z.number().int().min(0).max(7).describe("Target splat layer index (0..7)."),
+      worldPos: vec3.describe("Brush center world position [x, y, z]."),
+      radius: z.number().positive().describe("Brush radius (> 0)."),
+      intensity: z.number().positive().optional().describe("Paint intensity (> 0, default 1.0)."),
+      falloff: z.number().min(0).max(1).optional().describe("Brush edge falloff in [0, 1] (default 0.5)."),
+    },
+    async (args) => toMcpToolResult(await router.terrainPaintLayer(args))
   );
 
   const transport = new StdioServerTransport();

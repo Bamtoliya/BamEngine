@@ -18,6 +18,7 @@ public:
 #pragma endregion
 public:
 	void Update() override;
+	bool ReloadAsset(const std::filesystem::path& filePath, std::string& outKind, std::string& outError);
 	void RecordMeshFileState(const std::filesystem::path& filePath);
 	void RequestProjectLocalizationImport(std::filesystem::path source);
 	void RequestProjectLocalizationReload();

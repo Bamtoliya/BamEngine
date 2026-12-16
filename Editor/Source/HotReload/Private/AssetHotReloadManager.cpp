@@ -21,6 +21,23 @@ namespace
 {
 	enum class EAssetReloadKind { Unsupported, Texture, Material, Mesh, ActionTimeline, TerrainLayer, FoliageType, PhysicsMaterial, Localization };
 
+	const char* AssetReloadKindToString(EAssetReloadKind kind)
+	{
+		switch (kind)
+		{
+		case EAssetReloadKind::Texture: return "texture";
+		case EAssetReloadKind::Material: return "material";
+		case EAssetReloadKind::Mesh: return "mesh";
+		case EAssetReloadKind::ActionTimeline: return "timeline";
+		case EAssetReloadKind::TerrainLayer: return "terrain_layer";
+		case EAssetReloadKind::FoliageType: return "foliage_type";
+		case EAssetReloadKind::PhysicsMaterial: return "physics_material";
+		case EAssetReloadKind::Localization: return "localization";
+		case EAssetReloadKind::Unsupported:
+		default: return "unsupported";
+		}
+	}
+
 	std::wstring LowerAscii(std::wstring value)
 	{
 		for (wchar_t& ch : value)
@@ -352,6 +369,40 @@ void AssetHotReloadManager::Update()
 		}
 	}
 	if (reloadProject) ReloadProjectLocalization();
+}
+
+bool AssetHotReloadManager::ReloadAsset(const std::filesystem::path& filePath, std::string& outKind, std::string& outError)
+{
+	outKind = "unsupported";
+	outError.clear();
+
+	std::error_code ec;
+	if (filePath.empty() || !std::filesystem::exists(filePath, ec) || ec)
+	{
+		outError = "Asset file does not exist.";
+		return false;
+	}
+
+	const EAssetReloadKind kind = ClassifyAssetReload(filePath);
+	outKind = AssetReloadKindToString(kind);
+	switch (kind)
+	{
+	case EAssetReloadKind::Texture: ProcessModifiedTexture(filePath); return true;
+	case EAssetReloadKind::Material: ProcessModifiedMaterial(filePath); return true;
+	case EAssetReloadKind::Mesh: ProcessModifiedMesh(filePath); return true;
+	case EAssetReloadKind::ActionTimeline: ProcessModifiedTimeline(filePath); return true;
+	case EAssetReloadKind::TerrainLayer: ProcessModifiedTerrainLayer(filePath); return true;
+	case EAssetReloadKind::FoliageType: ProcessModifiedFoliageType(filePath); return true;
+	case EAssetReloadKind::PhysicsMaterial: ProcessModifiedPhysicsMaterial(filePath); return true;
+	case EAssetReloadKind::Localization:
+		if (IsProjectLocalizationEvent(filePath)) ReloadProjectLocalization();
+		else ProcessModifiedLocalization(filePath);
+		return true;
+	case EAssetReloadKind::Unsupported:
+		outError = "Asset file type is not supported for live hot-reload.";
+		return false;
+	}
+	return false;
 }
 
 void AssetHotReloadManager::RequestProjectLocalizationImport(std::filesystem::path source)

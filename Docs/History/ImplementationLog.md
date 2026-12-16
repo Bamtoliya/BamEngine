@@ -2,6 +2,17 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-16] MCP 확장 Phase A~E: 씬 배치·에셋 I/O·프리팹/편집·지형·리임포트/셰이더 검사
+
+- **구현(추가 도구)**:
+  - **Phase A(씬 편집)**: `remove_component`(`scene.remove_component`), `batch_scene_ops`(`scene.batch`, 단일 Undo 스텝).
+  - **Phase B(에셋 I/O·검증·리로드)**: `read_asset`, `write_asset`, `validate_asset`(`assets.validate` + 오프라인 JSON 검사), `reload_asset`(`assets.reload`).
+  - **Phase C(프리팹·선택·이력)**: `create_prefab`(`prefab.create`), `duplicate_entity`(`scene.duplicate_entity`), `select_entities`(`editor.select_entities`), `undo_redo`(`editor.undo_redo`).
+  - **Phase D(지형 편집)**: `terrain_get_info`(`terrain.get_info`), `terrain_sample_height`(`terrain.sample_height`), `terrain_sculpt`(`terrain.sculpt`), `terrain_paint_layer`(`terrain.paint_layer`).
+  - **Phase E(리임포트·셰이더 진단)**: `reimport_asset`(`assets.reimport`, 직접 에셋 및 `.bamimport.json` 사이드카의 원본 에셋 해석 후 리로드/재컴파일 재사용), `check_shader`(`shader.check`, `.hlsl`/`.hlsli`는 `ShaderHotReloadManager::RecompileFile` 전후 `Logger::SnapshotRecentEntries` 차분으로 `Warn`/`Error`/`Fatal` 진단 수집, `.bamshader.json`은 JSON 구문 검사).
+- **수정 파일**: `Editor/Source/Automation/Public/EditorBridgeService.h`, `Editor/Source/Automation/Private/EditorBridgeService.cpp`, `Editor/Source/HotReload/Public/AssetHotReloadManager.h`, `Editor/Source/HotReload/Private/AssetHotReloadManager.cpp`, `Tools/MCP/src/offlineClient.ts`, `Tools/MCP/src/router.ts`, `Tools/MCP/src/index.ts`, `Tools/MCP/test/router.test.ts`.
+- **검증**: 사용자 `Editor` C++ 빌드 및 `Tools/MCP` TypeScript 빌드·단위 테스트(`npm run build`, `npm test`) 완료 보고(2026-12-16). 미확인: 실행 중인 에디터에서 신규 RPC 14종(`assets.validate`/`reload`/`reimport`, `shader.check`, `prefab.create`, `scene.duplicate_entity`, `editor.select_entities`/`undo_redo`, `terrain.*`)의 실환경 E2E 호출 검증.
+
 ### [2026-12-16] MCP: `open_scene`, `set_viewport_camera`, 에디터 카메라 상태
 
 - **문제**: MCP로 씬을 다시 열 수 없었고, PIE 중 움직이는 물체를 가까이 볼 수 없어 항적 거품을 판단하지 못했다.
