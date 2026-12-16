@@ -118,6 +118,8 @@ source_group(TREE "${ENGINE_SOURCE_DIR}" FILES ${ENGINE_HEADERS} ${ENGINE_SOURCE
 
 include(EnginePublicIncludes)
 bamengine_collect_public_includes(ENGINE_PUBLIC_INCLUDE_DIRS ENGINE_HEADERS ENGINE_INLINE)
+include(GameplayCombat)
+list(REMOVE_ITEM ENGINE_SOURCES ${ENGINE_GAMEPLAY_COMBAT_SOURCES})
 
 # ==============================================================================
 # 3. Main Target Creation (엔진 라이브러리 타겟 생성)
@@ -143,6 +145,9 @@ target_sources(Engine PRIVATE
 )
 if(NOT BAMENGINE_SHIPPING)
     target_sources(Engine PRIVATE $<TARGET_OBJECTS:EngineRLBenchmarks>)
+endif()
+if(BAMENGINE_WITH_GAMEPLAY_PACK)
+    target_sources(Engine PRIVATE $<TARGET_OBJECTS:EngineGameplayCombat>)
 endif()
 if(NOT EMSCRIPTEN)
     target_sources(Engine PRIVATE $<TARGET_OBJECTS:EngineNetworkCore>)
@@ -175,6 +180,12 @@ if(BAMENGINE_WITH_EDITOR)
     target_compile_definitions(Engine PUBLIC BAM_EDITOR=1)
 else()
     target_compile_definitions(Engine PUBLIC BAM_EDITOR=0)
+endif()
+
+if(BAMENGINE_WITH_GAMEPLAY_PACK)
+    target_compile_definitions(Engine PUBLIC BAM_WITH_GAMEPLAY_PACK=1)
+else()
+    target_compile_definitions(Engine PUBLIC BAM_WITH_GAMEPLAY_PACK=0)
 endif()
 
 set(_engine_glm_definitions

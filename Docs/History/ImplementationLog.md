@@ -67,6 +67,15 @@ This document tracks implementation details, architectural decisions, and techni
   - 사용자 `GenerateLocalization CompileShaders Engine Editor` 및 `Tools/MCP` `npm run build`·`npm test` 통과.
   - `RenderingFeatureLab` MCP 실환경에서 `fsrActive: true`(`1280×720 → 1920×1080`) 떨림 해소, `Sharpen` CAS(`1.2` 링잉 없음)·`Bloom` 토글, `Shadow` 패스 토글 동작을 확인했다.
 
+### [2026-12-17] 계층 책임 분리 Phase 3-B-3 (옵션 A 2단계): `Network`·`DebugRenderer`·`Graph`의 `BAM_WITH_GAMEPLAY_PACK` 가드 완료
+
+- **네트워크/에디터 디버그 가드 (`NetworkGameplayBindings.cpp`, `DebugRenderer.cpp`)**:
+  - `NetworkSystem::RegisterBuiltinComponentReplicators()`의 `HealthComponent` 리플리케이터 등록과 `DebugRenderer.cpp`의 `HitboxComponent`·`InteractableComponent` 영역/반경 디버그 시각화를 `#if BAM_WITH_GAMEPLAY_PACK`으로 가드했다.
+- **그래프 노드 라이브러리 정리 (`GraphCombatNodes.h`, `GraphGameplayLibrary.cpp`, `GraphControllerNodes.h`, `GraphEventNodes.h`)**:
+  - `GraphCombatNodes.h`·`GraphGameplayLibrary.cpp`의 `ActionCombatHelpers.h` 참조를 `GameplayFeedbackService.h`로 전환해 `Graph`의 `ActionCombatHelpers` 의존을 완전히 제거했다.
+  - `GraphControllerNodes.h`(`ThirdPersonController.*`)와 `GraphEventNodes.h`(`Gameplay.ApplyDamage`/`Heal`/`GetHealth`)의 리플렉션 시그니처를 유지한 채 본문과 컴포넌트 헤더 포함을 `#if BAM_WITH_GAMEPLAY_PACK`으로 가드했다(`OFF` 시 안전 폴백 반환).
+- **검증**: 사용자 `Engine`·`Editor`·`Client` 및 `GameplayCommonCheck`·`GraphExecutionCheck`·`NetworkRpcCheck`·`RuntimeSystemManifestCheck`·`SDKConsumerCheck` 포함 전체 CTest 통과 확인.
+
 ### [2026-12-17] 계층 책임 분리 Phase 3-B-3 (옵션 A 1단계): `EngineGameplayCombat` 독립 타깃 분리 및 `BAMENGINE_WITH_GAMEPLAY_PACK` 옵션 도입
 
 - **선택적 게임플레이 팩 옵션 (`CMakeLists.txt`, `Engine/CMake/GameplayCombat.cmake`, `Engine/CMakeLists.txt`)**:
@@ -74,7 +83,7 @@ This document tracks implementation details, architectural decisions, and techni
   - `GameplayCombatSystem.cpp`·`ThirdPersonControllerSystem.cpp`를 독립 OBJECT 타깃 `EngineGameplayCombat`(`UNITY_BUILD OFF`, `DISABLE_PRECOMPILE_HEADERS ON`)으로 분리하고 두 소스에 `#include "Engine_Includes.h"`를 명시했다(`GameplayCombatSystem.cpp`의 `ActionCombatHelpers.h` → `GameplayFeedbackService.h` 정리 포함).
 - **시스템 등록 경계 가드 (`Systems.h`, `RuntimeSystemManifest.h`)**:
   - `Systems.h`의 `ThirdPersonControllerSystem.h`·`GameplayCombatSystem.h` 포함과 `RuntimeSystemManifest.h`의 `RegisterThirdPersonController()`·`RegisterGameplayCombat()` 등록을 `#if BAM_WITH_GAMEPLAY_PACK`으로 가드하고 기존 업데이트 순서를 그대로 유지했다.
-- **검증 상태**: 코드·CMake·문서 작성 완료. `Engine`·`Editor`·`Client` 및 `GameplayCommonCheck`·`RuntimeSystemManifestCheck`·`SDKConsumerCheck` 빌드·CTest는 사용자 실행 대기.
+- **검증**: 사용자 `Engine`·`Editor`·`Client` 및 `GameplayCommonCheck`·`RuntimeSystemManifestCheck`·`SDKConsumerCheck` 포함 전체 CTest 통과 확인.
 
 ### [2026-12-17] 계층 책임 분리 Phase 3-B-2: 엔진 코어 잔여 장르 역의존 3곳(`ActionTimeline`·`Navigation`·`SaveGame`) 훅 분리
 

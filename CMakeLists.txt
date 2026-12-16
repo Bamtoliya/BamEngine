@@ -33,6 +33,7 @@ else()
     set(_bamengine_with_editor_default ON)
 endif()
 option(BAMENGINE_WITH_EDITOR "Build with editor support and editor-only engine APIs" ${_bamengine_with_editor_default})
+option(BAMENGINE_WITH_GAMEPLAY_PACK "Build optional action/combat/third-person gameplay pack" ON)
 
 if(EMSCRIPTEN AND BAMENGINE_WITH_EDITOR)
     message(FATAL_ERROR "BAMENGINE_WITH_EDITOR is not supported by the Emscripten build.")

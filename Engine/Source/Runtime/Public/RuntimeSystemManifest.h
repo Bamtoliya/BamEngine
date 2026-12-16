@@ -50,13 +50,36 @@ namespace RuntimeSystemManifest
 #endif
     }
 
+    template<typename Manager>
+    bool RegisterThirdPersonController(Manager& manager)
+    {
+#if BAM_WITH_GAMEPLAY_PACK
+        return Add<ThirdPersonControllerSystem>(manager);
+#else
+        (void)manager;
+        return true;
+#endif
+    }
+
+    template<typename Manager>
+    bool RegisterGameplayCombat(Manager& manager)
+    {
+#if BAM_WITH_GAMEPLAY_PACK
+        return Add<GameplayCombatSystem>(manager);
+#else
+        (void)manager;
+        return true;
+#endif
+    }
+
 #if !defined(__EMSCRIPTEN__)
     template<typename Manager>
     bool RegisterEditor(Manager& manager)
     {
         return Add<TransformSystem>(manager) &&
             RegisterRendering(manager) &&
-            Add<ThirdPersonControllerSystem, RagdollSystem, BuoyancySystem>(manager) &&
+            RegisterThirdPersonController(manager) &&
+            Add<RagdollSystem, BuoyancySystem>(manager) &&
             RegisterEffects(manager) &&
             RegisterNetwork(manager) &&
             RegisterNavigation(manager) &&
@@ -79,7 +102,7 @@ namespace RuntimeSystemManifest
         return RegisterView(manager, registerLight) &&
             RegisterRendering(manager) &&
             RegisterEffects(manager) &&
-            Add<ThirdPersonControllerSystem>(manager) &&
+            RegisterThirdPersonController(manager) &&
             RegisterNavigation(manager) &&
             Add<KinematicCharacterSystem, RagdollSystem, BuoyancySystem>(manager) &&
             RegisterNetwork(manager) &&
@@ -95,11 +118,12 @@ namespace RuntimeSystemManifest
         return RegisterView(manager, registerLight) &&
             RegisterRendering(manager) &&
             RegisterEffects(manager) &&
-            Add<ThirdPersonControllerSystem, KinematicCharacterSystem, RagdollSystem, BuoyancySystem>(manager) &&
+            RegisterThirdPersonController(manager) &&
+            Add<KinematicCharacterSystem, RagdollSystem, BuoyancySystem>(manager) &&
             RegisterNetwork(manager) &&
             Add<UIRenderSystem, UISettingsMenuSystem>(manager) &&
             RegisterWorld(manager) &&
-            Add<GameplayCombatSystem>(manager) &&
+            RegisterGameplayCombat(manager) &&
             RegisterNavigation(manager) &&
             Add<GraphSystem, SplineFollowSystem>(manager);
     }

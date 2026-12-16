@@ -5,7 +5,12 @@
 #include "Scene.h"
 #include "ComponentEnable.h"
 #include "CharacterControllerComponent.h"
+#ifndef BAM_WITH_GAMEPLAY_PACK
+#define BAM_WITH_GAMEPLAY_PACK 1
+#endif
+#if BAM_WITH_GAMEPLAY_PACK
 #include "ThirdPersonControllerComponent.h"
+#endif
 #include "SpringArmComponent.h"
 #include "InputManager.h"
 #include <array>
@@ -103,6 +108,7 @@ namespace Engine::GraphGameplay
 		return kcc ? kcc->GroundAngle : 0.0f;
 	}
 
+#if BAM_WITH_GAMEPLAY_PACK
 	inline ThirdPersonControllerComponent* FindGraphMoveController()
 	{
 		auto* scene = GraphSystem::GetCurrentScene();
@@ -114,6 +120,7 @@ namespace Engine::GraphGameplay
 		auto* ctrl = TryGetEnabledComponent<ThirdPersonControllerComponent>(world, entity);
 		return ctrl && ctrl->InputEnabled && ctrl->UseGraphMoveInput ? ctrl : nullptr;
 	}
+#endif
 
 	FUNCTION(GRAPH_CALLABLE("ThirdPersonController.SetMoveInput"), DISPLAY_NAME("NODE_THIRD_PERSON_SET_MOVE_INPUT"),
 		CATEGORY("CATEGORY_PHYSICS"),
@@ -121,6 +128,7 @@ namespace Engine::GraphGameplay
 		GRAPH_PIN_NAME("x", "PIN_X"), GRAPH_PIN_NAME("z", "PIN_Z"), GRAPH_PIN_NAME("run", "PIN_RUN"))
 		inline void SetThirdPersonMoveInput(float x, float z, bool run)
 	{
+#if BAM_WITH_GAMEPLAY_PACK
 		if (auto* ctrl = FindGraphMoveController())
 		{
 			// 왼쪽 스틱을 더한다(위쪽이 -y이므로 전진은 부호를 뒤집는다). 그래프가 이동을 막으려면 이 노드를 부르지 않는다.
@@ -130,16 +138,22 @@ namespace Engine::GraphGameplay
 			ctrl->GraphMoveAxis = axis;
 			ctrl->GraphSprint = run;
 		}
+#else
+		(void)x; (void)z; (void)run;
+#endif
 	}
 
 	FUNCTION(GRAPH_CALLABLE("ThirdPersonController.RequestJump"), DISPLAY_NAME("NODE_THIRD_PERSON_REQUEST_JUMP"),
 		CATEGORY("CATEGORY_PHYSICS"))
 		inline void RequestThirdPersonJump()
 	{
+#if BAM_WITH_GAMEPLAY_PACK
 		if (auto* ctrl = FindGraphMoveController())
 			ctrl->GraphJumpRequested = true;
+#endif
 	}
 
+#if BAM_WITH_GAMEPLAY_PACK
 	// 락온 노드는 그래프 이동 입력 사용 여부와 무관하게 현재 엔티티의 컨트롤러를 본다.
 	inline ThirdPersonControllerComponent* FindLockOnController()
 	{
@@ -148,13 +162,18 @@ namespace Engine::GraphGameplay
 		if (!scene || !scene->GetRegistry().valid(entity)) return nullptr;
 		return TryGetEnabledComponent<ThirdPersonControllerComponent>(scene->GetRegistry(), entity);
 	}
+#endif
 
 	FUNCTION(GRAPH_PURE("ThirdPersonController.IsLockedOn"), DISPLAY_NAME("NODE_THIRD_PERSON_IS_LOCKED_ON"),
 		CATEGORY("CATEGORY_PHYSICS"))
 		inline bool IsThirdPersonLockedOn()
 	{
+#if BAM_WITH_GAMEPLAY_PACK
 		const auto* ctrl = FindLockOnController();
 		return ctrl && ctrl->LockOnTarget != entt::null;
+#else
+		return false;
+#endif
 	}
 
 	// 락온 대상이 없으면 -1 (AI.GetDetectedTarget과 같은 규칙)
@@ -162,17 +181,23 @@ namespace Engine::GraphGameplay
 		CATEGORY("CATEGORY_PHYSICS"))
 		inline std::int64_t GetThirdPersonLockOnTarget()
 	{
+#if BAM_WITH_GAMEPLAY_PACK
 		const auto* ctrl = FindLockOnController();
 		if (!ctrl || ctrl->LockOnTarget == entt::null) return -1;
 		return static_cast<std::int64_t>(static_cast<std::uint32_t>(ctrl->LockOnTarget));
+#else
+		return -1;
+#endif
 	}
 
 	FUNCTION(GRAPH_CALLABLE("ThirdPersonController.ClearLockOn"), DISPLAY_NAME("NODE_THIRD_PERSON_CLEAR_LOCK_ON"),
 		CATEGORY("CATEGORY_PHYSICS"))
 		inline void ClearThirdPersonLockOn()
 	{
+#if BAM_WITH_GAMEPLAY_PACK
 		if (auto* ctrl = FindLockOnController())
 			ctrl->LockOnTarget = entt::null;
+#endif
 	}
 
 	// ── 스프링 암 노드 (SpringArm) ──

@@ -10,8 +10,13 @@
 #include "WorldComponents.h"
 #include "PhysicsComponent.h"
 #include "SpringArmComponent.h"
+#ifndef BAM_WITH_GAMEPLAY_PACK
+#define BAM_WITH_GAMEPLAY_PACK 1
+#endif
+#if BAM_WITH_GAMEPLAY_PACK
 #include "HitboxComponent.h"
 #include "InteractableComponent.h"
+#endif
 #include "NavAgentComponent.h"
 #include "AIPerceptionComponent.h"
 #include "NavGrid.h"
@@ -560,6 +565,7 @@ void DebugRenderer::RegisterGameplayDebug(const CameraBuffer& cameraBuffer)
 		}
 	}
 
+#if BAM_WITH_GAMEPLAY_PACK
 	// 1. HitboxComponent 영역 디버그 시각화
 	for (auto [entity, hitbox] : registry.view<HitboxComponent>().each())
 	{
@@ -671,6 +677,7 @@ void DebugRenderer::RegisterGameplayDebug(const CameraBuffer& cameraBuffer)
 		DrawSphere(worldPos, interactable.interactRange, sphereColor);
 		DrawCircleXZ(worldPos, interactable.interactRange * 1.01f, ringColor);
 	}
+#endif
 
 	// 3. NavAgentComponent 디버그 시각화 (반경 링, 목적지, 경로 웨이포인트)
 	for (auto [entity, navAgent] : registry.view<NavAgentComponent>().each())

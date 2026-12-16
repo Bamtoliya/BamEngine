@@ -5,7 +5,12 @@
 #include "Scene.h"
 #include "GraphGameplayTarget.h"
 #include "EventBindingSystem.h"
+#ifndef BAM_WITH_GAMEPLAY_PACK
+#define BAM_WITH_GAMEPLAY_PACK 1
+#endif
+#if BAM_WITH_GAMEPLAY_PACK
 #include "HealthComponent.h"
+#endif
 #include "ComponentEnable.h"
 #include <array>
 #include <cstdint>
@@ -47,6 +52,7 @@ namespace Engine::GraphGameplay
 		GRAPH_PIN_NAME("targetEntityId", "PIN_TARGET_ENTITY_ID"))
 		inline float ApplyDamage(float amount, std::int64_t targetEntityId)
 	{
+#if BAM_WITH_GAMEPLAY_PACK
 		Scene* scene = GraphSystem::GetCurrentScene();
 		if (!scene) return 0.0f;
 
@@ -57,6 +63,10 @@ namespace Engine::GraphGameplay
 		auto* health = TryGetEnabledComponent<HealthComponent>(reg, target);
 		if (!health) return 0.0f;
 		return health->ApplyDamage(amount);
+#else
+		(void)amount; (void)targetEntityId;
+		return 0.0f;
+#endif
 	}
 
 	FUNCTION(GRAPH_CALLABLE("Gameplay.Heal"), DISPLAY_NAME("NODE_GAMEPLAY_HEAL"), CATEGORY("CATEGORY_GAMEPLAY"),
@@ -64,6 +74,7 @@ namespace Engine::GraphGameplay
 		GRAPH_PIN_NAME("targetEntityId", "PIN_TARGET_ENTITY_ID"))
 		inline float Heal(float amount, std::int64_t targetEntityId)
 	{
+#if BAM_WITH_GAMEPLAY_PACK
 		Scene* scene = GraphSystem::GetCurrentScene();
 		if (!scene) return 0.0f;
 
@@ -74,12 +85,17 @@ namespace Engine::GraphGameplay
 		auto* health = TryGetEnabledComponent<HealthComponent>(reg, target);
 		if (!health) return 0.0f;
 		return health->Heal(amount);
+#else
+		(void)amount; (void)targetEntityId;
+		return 0.0f;
+#endif
 	}
 
 	FUNCTION(GRAPH_PURE("Gameplay.GetHealth"), DISPLAY_NAME("NODE_GAMEPLAY_GET_HEALTH"), CATEGORY("CATEGORY_GAMEPLAY"),
 		GRAPH_PIN_DEFAULT("targetEntityId", -1), GRAPH_PIN_NAME("targetEntityId", "PIN_TARGET_ENTITY_ID"))
 		inline float GetHealth(std::int64_t targetEntityId)
 	{
+#if BAM_WITH_GAMEPLAY_PACK
 		Scene* scene = GraphSystem::GetCurrentScene();
 		if (!scene) return 0.0f;
 
@@ -89,5 +105,9 @@ namespace Engine::GraphGameplay
 
 		const auto* health = TryGetEnabledComponent<HealthComponent>(reg, target);
 		return health ? health->currentHealth : 0.0f;
+#else
+		(void)targetEntityId;
+		return 0.0f;
+#endif
 	}
 }

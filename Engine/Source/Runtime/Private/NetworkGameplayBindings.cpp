@@ -1,6 +1,11 @@
 #if !defined(__EMSCRIPTEN__)
 #include "NetworkSystem.h"
+#ifndef BAM_WITH_GAMEPLAY_PACK
+#define BAM_WITH_GAMEPLAY_PACK 1
+#endif
+#if BAM_WITH_GAMEPLAY_PACK
 #include "HealthComponent.h"
+#endif
 #include <cmath>
 #include <memory>
 #include <unordered_map>
@@ -9,6 +14,7 @@ BEGIN(Engine)
 
 void NetworkSystem::RegisterBuiltinComponentReplicators()
 {
+#if BAM_WITH_GAMEPLAY_PACK
     struct HealthSnapshot
     {
         f32 maxHealth = 100.0f;
@@ -57,6 +63,7 @@ void NetworkSystem::RegisterBuiltinComponentReplicators()
     healthHandler.clearCache = [healthCache](Network::NetId netId) { healthCache->erase(netId); };
 
     m_ComponentReplicator.RegisterHandler(std::move(healthHandler));
+#endif
 }
 
 END

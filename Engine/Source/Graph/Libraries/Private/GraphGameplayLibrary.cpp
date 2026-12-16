@@ -25,7 +25,7 @@
 #include "SceneTransitionManager.h"
 #include "SystemManager.h"
 #include "DataTable.h"
-#include "ActionCombatHelpers.h"
+#include "GameplayFeedbackService.h"
 #include "Gameplay/Private/GameplaySession.h"
 #include "PlatformPath.h"
 #include "UITween.h"
