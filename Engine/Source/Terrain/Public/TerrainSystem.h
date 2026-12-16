@@ -53,7 +53,7 @@ private:
 	void UpdateTerrainSplatmap(TerrainComponent& terrain);
 	void UpdateTerrainHoleMask(TerrainComponent& terrain);
 
-	std::array<std::shared_ptr<Mesh>, 3> m_FoliageCardMeshes{};
+	std::array<std::shared_ptr<Mesh>, 4> m_FoliageCardMeshes{};
 	TerrainChunkStats m_LastFrameStats{};
 	std::unordered_map<uint64, AsyncTileLoadJob> m_PendingTileLoads;
 };

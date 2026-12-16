@@ -2174,6 +2174,10 @@
         {
           "name": "BentCluster",
           "value": 3
+        },
+        {
+          "name": "BladeClump",
+          "value": 4
         }
       ]
     },

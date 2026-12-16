@@ -26,6 +26,7 @@ OUT = ROOT / "Assets" / "Samples" / "Baseline"
 OUT_URI = "Project://Samples/Baseline"
 TEMPLATE = ROOT / "Assets" / "Samples" / "BaselineLab" / "BL_Terrain.bamscene.json"
 GRASS_MATERIAL = "Project://Samples/EnvironmentLab/GrassDetail/MeadowGrassDetail.bammat.json"
+BLADE_MATERIAL = "Project://Samples/Baseline/GrassBladeOpaque.bammat.json"
 # 평균 알베도 (0.170, 0.247, 0.036)가 카드 MeadowGrassAlbedo의 불투명 픽셀 평균 (0.168, 0.255, 0.063)과 맞는다.
 GRASS_LAYER = "Project://Samples/LandScapeLab/Layers/Grass.bamterrainlayer.json"
 NAME = "GrassHill"
@@ -92,16 +93,32 @@ def model_rule(card, config):
     return rule
 
 
-def build(model=None):
-    if not TEMPLATE.exists():
-        sys.exit(f"템플릿 씬이 없다: {TEMPLATE}")
-    entities = load_json(TEMPLATE)["Scene"]["Entities"]
+def blade_rule(card):
+    """Opaque 절차적 잔디 가닥(BladeClump, CardPreset=4) 레이어."""
+    rule = json.loads(json.dumps(card))
+    rule.update({"CardPreset": 4, "MaterialHandle": handle(BLADE_MATERIAL), "MinScale": 1.2, "MaxScale": 1.8,
+                 "Density": 4.0, "CullDistance": 400.0, "FadeDistance": 30.0, "DensityFalloffDistance": 30.0,
+                 "CastShadows": True, "ShadowDistance": 25.0, "Seed": 3001})
+    return rule
+
+
+def build(model=None, blade=False):
+    template_path = TEMPLATE
+    if not template_path.exists():
+        sys.exit(f"템플릿 씬이 없다: {template_path}")
+    entities = load_json(template_path)["Scene"]["Entities"]
+    has_landscape = any(c["Type"] == "Engine::LandscapeComponent" for e in entities for c in e["Components"])
+    if not has_landscape and (OUT / "GrassHill.bamscene.json").exists():
+        entities = load_json(OUT / "GrassHill.bamscene.json")["Scene"]["Entities"]
     comp = lambda t: next(c["Data"] for e in entities for c in e["Components"] if c["Type"] == t)
     landscape = json.loads(json.dumps(comp("Engine::LandscapeComponent")))
     tile_template = comp("Engine::TerrainComponent")
     card = grass_rule(landscape["FoliageLayers"][0])
     name = NAME
-    if model:
+    if blade:
+        name = f"{NAME}Blade"
+        landscape["FoliageLayers"] = [blade_rule(card)]
+    elif model:
         config = MODEL_CONFIGS[model]
         name = f"{NAME}Model{model.capitalize()}"
         landscape["FoliageLayers"] = [model_rule(card, config["model"]), {**card, **config["card"]}]
@@ -126,7 +143,11 @@ def build(model=None):
                          "Layers": landscape["Layers"], "RecoveryDataPath": ""})
             s.add(f"Tile {tx},{tz}", [{"Type": "Engine::TerrainComponent", "Data": tile},
                                        bl.xform((tx * TILE, 0, tz * TILE))], land)
-    s.refs.update({GRASS_MATERIAL, "Engine://Material/TerrainMaterial.bammat.json"} | ({MODEL} if model else set()))
+    s.refs.update({BLADE_MATERIAL if blade else GRASS_MATERIAL, "Engine://Material/TerrainMaterial.bammat.json"} | ({MODEL} if model else set()))
+    if blade:
+        interactor_pos = (-6.0, round(height_m(-6.0, -56.0) + 0.5, 2), -56.0)
+        s.add("GrassInteractor", [{"Type": "Engine::FoliageInteractorComponent", "Data": {"Enabled": True, "Radius": 2.5}},
+                                  bl.xform(interactor_pos)])
     s.refs.update(layer["Layer"]["AssetKey"] for layer in landscape["Layers"] if not layer["Layer"].get("Null"))
     eye = lambda x, z, up: (x, round(height_m(x, z) + up, 2), z)
     s.shot_cameras([
@@ -140,4 +161,6 @@ def build(model=None):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--model", choices=sorted(MODEL_CONFIGS), help="모델 잔디 + 카드 교체 측정 씬을 만든다")
-    build(parser.parse_args().model)
+    parser.add_argument("--blade", action="store_true", help="Opaque 절차적 잔디 가닥(BladeClump) 시험 씬 GrassHillBlade를 만든다")
+    args = parser.parse_args()
+    build(args.model, blade=args.blade)

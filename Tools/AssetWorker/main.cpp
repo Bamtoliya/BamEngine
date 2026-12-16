@@ -90,7 +90,12 @@ namespace
                 return false;
 
             const auto flagsValue = std::stoul(flagsField, &parsed);
-            if (parsed != flagsField.size() || flagsValue > 0xffu)
+            constexpr uint32_t validCompressFlagsMask =
+                static_cast<uint32_t>(ECompressFlags::GenerateMipMaps | ECompressFlags::HighQuality |
+                    ECompressFlags::UseGPU | ECompressFlags::SRGB | ECompressFlags::FilpY |
+                    ECompressFlags::PremultiplyAlpha | ECompressFlags::NormalMap |
+                    ECompressFlags::FastBC7 | ECompressFlags::PreserveAlphaCoverage);
+            if (parsed != flagsField.size() || (flagsValue & ~validCompressFlagsMask) != 0u)
                 return false;
 
             const auto format = static_cast<Engine::ETextureFormat>(formatValue);

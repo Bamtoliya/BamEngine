@@ -27,6 +27,13 @@ This document tracks implementation details, architectural decisions, and techni
 - **수정 파일**: `Editor/Source/Automation/Public/EditorBridgeService.h`, `Editor/Source/Automation/Private/EditorBridgeService.cpp`, `Editor/Source/HotReload/Public/AssetHotReloadManager.h`, `Editor/Source/HotReload/Private/AssetHotReloadManager.cpp`, `Tools/MCP/src/offlineClient.ts`, `Tools/MCP/src/router.ts`, `Tools/MCP/src/index.ts`, `Tools/MCP/test/router.test.ts`.
 - **검증**: 사용자 `Editor` C++ 빌드 및 `Tools/MCP` TypeScript 빌드·단위 테스트(`npm run build`, `npm test`) 완료 보고(2026-12-16). 미확인: 실행 중인 에디터에서 신규 RPC 14종(`assets.validate`/`reload`/`reimport`, `shader.check`, `prefab.create`, `scene.duplicate_entity`, `editor.select_entities`/`undo_redo`, `terrain.*`)의 실환경 E2E 호출 검증.
 
+### [2026-12-16] 식생 고도화 Phase 1~2: 그림자 GPU 최적화 · Alpha Coverage 밉맵 · Opaque `Grass Blade`
+
+- **Phase 1-A (그림자 GPU 최적화)**: `RendererPasses.cpp`에서 방향광 CSM 최원거리 캐스케이드(`c >= 2`) 식생 제출을 생략하고, `GpuDrivenGeometry.cpp`에서 그림자 패스 다단계 메시 LOD 시 `LOD1`을 바로 선택하도록 적용. `GrassHillModelFar` Debug 캡처(`capture_20261216_175022.csv`)에서 `ShadowPass.GPU` 8.87→3.31 ms(-62.6%), `TotalGPUMs` 24.43→19.57 ms, `DeltaMs` 38.16→32.74 ms 확인.
+- **Phase 1-B (Alpha Coverage 보존 밉맵)**: `ECompressFlags::PreserveAlphaCoverage (1 << 8)` 추가, `DirectXTexCompressor.cpp`에서 `GenerateMipMaps` 직후 Mip0 커버리지 기준 이진 탐색(12회) 알파 스케일 보정 구현, `TextureInspector`·`TextureEditor`·`Editor.TextureInspector.csv` 노출. `Tools/AssetWorker/main.cpp`의 8비트 상한(`0xffu`)을 유효 비트마스크 검증으로 수정해 워커 변환 정상화.
+- **Phase 1-C (인터랙터 버그 수정)**: `DeferredSceneRenderer.cpp::CollectFoliageWind`에서 `WindComponent` 부재 시에도 `FoliageInteractorComponent`가 수집되도록 수정.
+- **Phase 2-A/2-B (`Grass Blade` Opaque 절차적 잔디)**: `ETerrainFoliageCardPreset::BladeClump`(7가닥 × 5삼각형 = 35삼각형, `t²` 곡률, V자 단면 법선, 정점 컬러 그라데이션) 및 `GrassBladeOpaque.bammat.json` · `GrassHillBlade.bamscene.json`(`generate_grass_hill.py --blade`) 추가. `capture_20261216_181039.csv`(RTX 4090 Debug p50): `TotalGPUMs` **5.86 ms**, `GeometryPass.GPU` **4.82 ms**, `ShadowPass.GPU` **0.35 ms**, GPU 배치 4개, `DeltaMs` **23.38 ms**. MCP 뷰포트 캡처로 알파테스트 없는 3D 잔디 실루엣·그라데이션 정상 확인.
+
 ### [2026-12-16] 식생 그림자 GPU 인스턴싱 경로 확장
 
 - **문제**: `GrassHillModelFar` Debug 캡처(`capture_20261216_172654.csv`)에서 `Geometry` 패스는 GPU 인스턴싱(40배치)이었으나 `Shadow` 패스는 `AppendFoliageCpuDraws`로 4,984개 CPU 개별 명령을 제출해 `FoliagePassSubmitCPUMs` 9.76 ms·`ShadowPass.CPU` 21.23 ms의 CPU 병목이 발생했다.

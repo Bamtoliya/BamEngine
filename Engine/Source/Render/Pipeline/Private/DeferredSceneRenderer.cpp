@@ -124,14 +124,17 @@ namespace
 	Engine::FoliageWindData CollectFoliageWind(Engine::Scene* scene, const Engine::WindComponent* wind)
 	{
 		Engine::FoliageWindData data{};
-		if (!scene || !wind) return data;
+		if (!scene) return data;
 
 		const auto& world = scene->GetRegistry();
 
 		const auto bounded = [](f32 value, f32 maximum) { return std::isfinite(value) ? std::clamp(value, 0.0f, maximum) : 0.0f; };
-		data.directionSpeedStrength = Engine::ReadSceneWindMotion(wind);
-		data.gustTurbulenceCount = vec4(bounded(wind->GustFrequency, 8.0f), bounded(wind->GustStrength, 2.0f),
-			bounded(wind->Turbulence, 1.0f), 0.0f);
+		if (wind)
+		{
+			data.directionSpeedStrength = Engine::ReadSceneWindMotion(wind);
+			data.gustTurbulenceCount = vec4(bounded(wind->GustFrequency, 8.0f), bounded(wind->GustStrength, 2.0f),
+				bounded(wind->Turbulence, 1.0f), 0.0f);
+		}
 
 		uint32 count = 0u;
 		for (auto [entity, interactor, transform] : world.view<const Engine::FoliageInteractorComponent, const Engine::WorldTransformComponent>().each())

@@ -229,7 +229,7 @@ EResult Renderer::RenderShadowJob(f32 dt, RenderPass* pass, RenderPassID pid, co
 		camera.time = static_cast<f32>(TimeManager::Get().GetTotalTime());
 		camera.foliageWind = job.hasViewCamera ? job.viewCamera.foliageWind : FoliageWindData{};
 	};
-	const auto renderShadowCasters = [&](const CameraBuffer& lightCamera) -> EResult
+	const auto renderShadowCasters = [&](const CameraBuffer& lightCamera, bool includeFoliage = true) -> EResult
 	{
 		const vector<StaticDrawCommand>* staticCasters = hasStaticCasters ? &meshIt->second : nullptr;
 		vector<SkinnedDrawCommand>* skinnedCasters = hasSkinnedCasters ? &skinnedIt->second : nullptr;
@@ -244,7 +244,7 @@ EResult Renderer::RenderShadowJob(f32 dt, RenderPass* pass, RenderPassID pid, co
 			const EResult result = RenderMeshes(*staticCasters, pass, &frustum);
 			if (IsFailure(result)) return result;
 		}
-		if (hasFoliageCasters)
+		if (hasFoliageCasters && includeFoliage)
 		{
 			const EResult foliageResult = RenderFoliageBatches(foliageIt->second, pass, lightCamera);
 			if (IsFailure(foliageResult)) return foliageResult;
@@ -317,7 +317,8 @@ EResult Renderer::RenderShadowJob(f32 dt, RenderPass* pass, RenderPassID pid, co
 				}
 
 				rasterOnly = filterCascades;
-				const EResult result = renderShadowCasters(cascadeCam);
+				// 최원거리 CSM 캐스케이드(c >= 2)는 식생 그림자 시인성이 낮아 GPU 비용 절감을 위해 생략한다.
+				const EResult result = renderShadowCasters(cascadeCam, c < 2u);
 				if (IsFailure(result))
 				{
 					ENGINE_LOG_ERROR("Shadow mesh rendering failed for cascade: {}", c);

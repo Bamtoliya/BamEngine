@@ -15,6 +15,7 @@ enum class ECompressFlags : uint32
 	PremultiplyAlpha = 1 << 5,
 	NormalMap = 1 << 6,
 	FastBC7 = 1 << 7,
+	PreserveAlphaCoverage = 1 << 8,
 };
 
 ENABLE_BITMASK_OPERATORS(ECompressFlags)

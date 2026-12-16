@@ -432,6 +432,7 @@ void TextureEditor::DrawTextureConversion()
 			}
 		};
 		drawFlag("TextureInspector.GenerateMipMaps", "##TextureMipmaps", ECompressFlags::GenerateMipMaps);
+		drawFlag("TextureInspector.PreserveAlphaCoverage", "##TexturePreserveAlphaCoverage", ECompressFlags::PreserveAlphaCoverage);
 		drawFlag("TextureEditor.ParallelCompression", "##TextureHighQuality", ECompressFlags::HighQuality);
 		ImGui::BeginDisabled(m_ImportDesc.TargetFormat == Engine::ETextureFormat::BC4_R_UNORM ||
 			m_ImportDesc.TargetFormat == Engine::ETextureFormat::BC5_RG_UNORM);

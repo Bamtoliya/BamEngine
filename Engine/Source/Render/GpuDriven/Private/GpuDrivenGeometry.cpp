@@ -366,6 +366,12 @@ EResult GpuDrivenGeometry::CullFoliage(const FoliageDrawBatch& batch, const Frus
 		constants.planes[i] = vec4(frustum.Planes[i].Normal, frustum.Planes[i].Distance);
 	constants.camera = vec4(eye, source->billboardFadeInEnd);
 	constants.transition = source->transition;
+	// 그림자 패스에서 다단계 메시 LOD가 있으면(LOD1이 빌보드가 아닌 경우) LOD0 대신 저정점 LOD1을 바로 사용해 GPU 비용을 줄인다.
+	if (isShadow && source->lodCount > 1u && source->mode[1] != -4.0f)
+	{
+		constants.transition.x = 0.0f;
+		constants.transition.y = 0.0f;
+	}
 	const vec2 activeRange = (isShadow && source->shadowRange && source->shadowRange->x > 0.0f) ? *source->shadowRange : source->range;
 	constants.rangePicking = vec4(activeRange, static_cast<f32>(batch.pickingId), source->minDistance);
 	constants.density = vec4(source->densityFalloffDistance, FoliageMinDensityFraction, 0.0f, 0.0f);

@@ -8,6 +8,7 @@ TextureInspector,Dimension,Dimension: {},차원: {}
 TextureInspector,FileName,File Name: {},파일 이름: {}
 TextureInspector,FlipY,Flip Y Axis,Y축 뒤집기
 TextureInspector,GenerateMipMaps,Generate MipMaps,밉맵 생성
+TextureInspector,PreserveAlphaCoverage,Preserve Alpha Coverage (Foliage),알파 커버리지 보존 (식생)
 TextureInspector,HighQuality,High Quality (Parallel),고품질 (병렬)
 TextureInspector,Import,Import / Re-Compress,임포트 / 다시 압축
 TextureInspector,ImportResult,Import Result,임포트 결과

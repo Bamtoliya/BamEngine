@@ -19,6 +19,7 @@ enum class ETerrainFoliageCardPreset : uint8
 	CrossQuad,
 	Star3Plane,
 	BentCluster,
+	BladeClump,
 };
 
 STRUCT()

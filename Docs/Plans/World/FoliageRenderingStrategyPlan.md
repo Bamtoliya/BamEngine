@@ -120,3 +120,34 @@ A를 추천하는 이유: 에셋과 엔진 경로(식생 타입의 모델 변형
   3. M2의 TotalCPU 두 배 원인을 프로파일러로 확인.
   4. 모델 잔디의 은회색 톤(텍스처 자체 색으로 추정, 미확인)과 카드와의 색 차이.
 - 별건: 임포트할 때마다 붙는 미사용 `Material_<n>`(Metallic 1)은 Assimp glTF 기본 머티리얼이며 잔디 색과 무관하다(사용자 확인). 임포터 수정은 구현 기록에 따로 남긴다.
+
+## 8. 식생 표현·렌더링 최적화 통합 로드맵 (2026-12-16 확정)
+
+식생 5단계 마감 및 그림자 패스 GPU 인스턴싱(`b651d7e1`) 이후, 잔디·나무의 **GPU 비용 절감(Geometry/Shadow)**과 **표현·상호작용 고도화**를 4단계로 통합 진행한다. 각 단계는 기존 `FoliageTypeAsset`·`foliageCullCS`·`ColorBake` 파이프라인을 재사용하며, 단계별 완료 기준과 실측을 거쳐 다음 단계로 넘어간다.
+
+### Phase 1: 기반 최적화 & 즉시 품질·상호작용 확보 (모든 식생 공통 — 2026-12-16 완료)
+1. **1-A. 그림자 GPU 최적화 (CSM 캐스케이드 제한 + 그림자 하위 LOD 강제 — 완료)**
+   - `RendererPasses.cpp`: 방향광 CSM 최원거리 캐스케이드(`c >= 2`)에서 식생 그림자 제출 생략(근거리 CSM 0·1 및 Spot·Point 유지).
+   - `GpuDrivenGeometry.cpp`: 그림자 패스(`isShadow = true`)에서 다단계 메시 LOD가 있으면(`lodCount > 1 && mode[1] != -4.0f`) `transition.xy = 0`으로 `LOD1`을 바로 선택.
+   - 검증(`capture_20261216_175022.csv`, `GrassHillModelFar`, RTX 4090 Debug p50): `ShadowPass.GPU` 8.87→**3.31 ms**(-62.6%), `TotalGPUMs` 24.43→**19.57 ms**, `ShadowPass.CPU` 8.88→**7.09 ms**, `DeltaMs` 38.16→**32.74 ms**.
+2. **1-B. Alpha Coverage 보존 밉맵 (`DirectXTexCompressor` — 완료)**
+   - `ECompressFlags::PreserveAlphaCoverage (1 << 8)` 추가, `DirectXTexCompressor::GetRawCompressedData`에서 `GenerateMipMaps` 직후 Mip0 `alpha >= 0.5` 비율을 기준으로 Mip1..N-1 이진 탐색(12회) 알파 스케일 보정.
+   - `TextureInspector`·`TextureEditor`·`Editor.TextureInspector.csv` UI/로캘 노출, `Tools/AssetWorker/main.cpp`의 8비트 상한(`0xffu`)을 유효 비트마스크 검증으로 수정해 워커 변환 정상화.
+3. **1-C. 식생 상호작용 1단계 (`FoliageInteractorComponent` + `foliageWind.hlsli` — 기존 구현 확인 + 버그 수정)**
+   - 기존 `ComputeGrassInteraction` + `FoliageInteractorComponent`(최대 8개) 확인. `DeferredSceneRenderer.cpp::CollectFoliageWind`에서 `WindComponent`가 없을 때 인터랙터 수집이 건너뛰어지던 조기 반환 버그 수정.
+
+### Phase 2: Opaque 절차적 잔디 (`Grass Blade`) 도입 (2026-12-16 완료)
+1. **2-A. `ETerrainFoliageCardPreset::BladeClump` + Opaque 셰이딩 경로 (완료)**
+   - `FoliageTypeAsset.h/.cpp`, `TerrainSystem.h`(`m_FoliageCardMeshes` 3→4), `TerrainUtility::CreateFoliageCardMesh`: 7가닥 × 5삼각형(35삼각형/클럼프) Opaque 3D 리본 메시 구현(황금각 분산, `t²` 곡률, V자 단면 법선, 뿌리→끝단 정점 컬러 그라데이션, `UV.y = t`, `Color.a = t`로 기존 `ColorBake`·`ClumpVariation`·`FLAG_FOLIAGE_TRANSMISSION`·바람·인터랙터·GPU 컬링/그림자 인스턴싱 100% 재사용).
+   - `Tools/Scripts/generate_grass_hill.py --blade`, `GrassBladeOpaque.bammat.json`, `GrassHillBlade.bamscene.json` 생성(`GrassInteractor` 포함).
+2. **2-B. 성능·품질 비교 측정 (`capture_20261216_181039.csv`, RTX 4090 Debug p50, 밀도 4.0)**:
+   - `GrassHillModelFar` 최초(`172654`) 대비 `TotalGPUMs` 19.68→**5.86 ms**(-70.2%), `GeometryPass.GPU` 12.49→**4.82 ms**, `ShadowPass.GPU` 5.19→**0.35 ms**(-93.2%), `FoliagePassSubmitCPUMs` 9.76→**0.009 ms**, GPU 배치 40→**4개**, `DeltaMs` 59.06→**23.38 ms**.
+   - MCP `scene` 뷰포트 캡처에서 알파테스트 없이 7가닥 3D 실루엣·그라데이션·뿌리색·덤불 색 변화 정상 확인.
+
+### Phase 3: GPU 오클루전 컬링 & 지속 자국 (오픈월드 가속)
+1. **3-A. `foliageCullCS` Hi-Z 오클루전 컬링**: 이전 프레임 깊이 피라미드(Hi-Z)를 샘플링해 지형·언덕 뒤 가려진 식생 인스턴스를 GPU에서 컬링한다.
+2. **3-B. 식생 상호작용 2단계 (지속 자국 맵, 선택)**: `WaterWake`와 같은 카메라 주변 월드 XZ 핑퐁 R8G8 버퍼로 지나간 풀길을 수 초간 유지·감쇠한다.
+
+### Phase 4: 대규모 숲·나무 표현 고도화
+1. **4-A. 정점 컬러 기반 3단계 나무 바람 (경량 SpeedTree)**: `R=줄기 굽힘, G=가지 위상, B=잎 떨림` 규약 + 임포터 자동 생성 + `foliageWind.hlsli` 3단계 진동 합산.
+2. **4-B. Octahedral Impostor (8면체 임포스터 베이커 & 셰이더)**: 에디터 `IBL-Capture` 패턴을 재사용해 나무 8×8 반구 아틀라스(Albedo+Alpha, Normal+Depth)를 굽고, 최원거리 LOD에서 3셀 블렌딩으로 렌더링한다.

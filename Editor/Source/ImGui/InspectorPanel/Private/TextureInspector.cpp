@@ -121,6 +121,7 @@ bool TextureInspector::OnInspectorGUI(const std::filesystem::path& assetPath)
         };
 
     DrawFlag("TextureInspector.GenerateMipMaps", ECompressFlags::GenerateMipMaps);
+    DrawFlag("TextureInspector.PreserveAlphaCoverage", ECompressFlags::PreserveAlphaCoverage);
     DrawFlag("TextureInspector.HighQuality", ECompressFlags::HighQuality);
     const string modeLabels[] = {
         LOCAL("TextureInspector.CompressionCpuStandard"), LOCAL("TextureInspector.CompressionCpuFast"),

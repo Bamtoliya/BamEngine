@@ -14,7 +14,7 @@ namespace
 {
 	bool IsValidFoliageTypeSettings(const FoliageTypeSettings& settings)
 	{
-		if (settings.CardPreset > ETerrainFoliageCardPreset::BentCluster)
+		if (settings.CardPreset > ETerrainFoliageCardPreset::BladeClump)
 			return false;
 
 		for (const f32 distance : { settings.Lod1Distance, settings.BillboardDistance, settings.LodCrossFadeDistance,

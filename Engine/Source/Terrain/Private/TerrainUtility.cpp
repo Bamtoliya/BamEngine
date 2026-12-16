@@ -3714,38 +3714,106 @@ EResult TerrainUtility::BuildFoliageModelDrawSources(const Model& model, const T
 
 Mesh* TerrainUtility::CreateFoliageCardMesh(ETerrainFoliageCardPreset preset)
 {
+	const bool blade = preset == ETerrainFoliageCardPreset::BladeClump;
 	const bool bent = preset == ETerrainFoliageCardPreset::BentCluster;
 	const bool cross = preset == ETerrainFoliageCardPreset::CrossQuad;
-	if (!bent && !cross && preset != ETerrainFoliageCardPreset::Star3Plane) return nullptr;
+	if (!blade && !bent && !cross && preset != ETerrainFoliageCardPreset::Star3Plane) return nullptr;
 
-	const uint32 planeCount = cross ? 2u : 3u;
-	const uint32 rowCount = bent ? 3u : 2u;
 	std::vector<VertexPosition> positions;
 	std::vector<VertexMaterial> materials;
 	std::vector<uint32> indices;
-	for (uint32 plane = 0; plane < planeCount; ++plane)
+
+	if (blade)
 	{
-		const f32 angle = glm::radians(static_cast<f32>(plane) * (bent ? 120.0f : 180.0f / planeCount));
-		const vec3 right(std::cos(angle), 0.0f, std::sin(angle));
+		// Opaque 절차적 잔디 가닥 클럼프(7가닥 × 5삼각형 = 35삼각형). 알파테스트 없이 Early-Z를 그대로 활용한다.
+		constexpr uint32 bladeCount = 7u;
+		constexpr uint32 segmentCount = 3u; // 하단 2개 쿼드 + 상단 뾰족한 삼각형 1개
+		constexpr f32 goldenAngle = 2.39996323f; // 약 137.5도
 		const vec3 up(0.0f, 1.0f, 0.0f);
-		const vec3 facing = glm::cross(right, up);
-		const uint32 firstVertex = static_cast<uint32>(positions.size());
-		for (uint32 row = 0; row < rowCount; ++row)
+
+		for (uint32 b = 0u; b < bladeCount; ++b)
 		{
-			const f32 height = static_cast<f32>(row) / static_cast<f32>(rowCount - 1u);
-			const f32 width = bent ? 0.52f - 0.24f * height : 0.64f;
-			const vec3 center = height * up + (bent ? 0.38f * height * height * facing : vec3(0.0f));
-			const vec3 along = glm::normalize(up + (bent ? 0.76f * height * facing : vec3(0.0f)));
-			const vec3 normal = glm::normalize(glm::cross(right, along) + 1.1f * up);
-			for (uint32 side = 0; side < 2; ++side)
+			const f32 fi = static_cast<f32>(b);
+			const f32 radius = (b == 0u) ? 0.03f : (0.10f + 0.14f * std::sqrt(fi / static_cast<f32>(bladeCount - 1u)));
+			const f32 orbitAngle = fi * goldenAngle;
+			const vec3 rootOffset(std::cos(orbitAngle) * radius, 0.0f, std::sin(orbitAngle) * radius);
+
+			const f32 faceAngle = orbitAngle + 0.35f * std::sin(fi * 2.1f);
+			const vec3 facing(std::cos(faceAngle), 0.0f, std::sin(faceAngle));
+			const vec3 right = glm::cross(up, facing);
+
+			const f32 bladeHeight = 0.72f + 0.30f * (0.5f + 0.5f * std::sin(fi * 1.7f + 0.5f));
+			const f32 baseWidth = 0.075f + 0.025f * (0.5f + 0.5f * std::cos(fi * 2.3f));
+			const f32 bendAmount = 0.22f + 0.18f * (0.5f + 0.5f * std::sin(fi * 3.1f));
+
+			const uint32 firstVertex = static_cast<uint32>(positions.size());
+			for (uint32 row = 0u; row < segmentCount; ++row)
 			{
-				const f32 u = static_cast<f32>(side);
-				positions.emplace_back(center + (u - 0.5f) * width * right);
-				materials.emplace_back(normal, vec2(u, height), right, along, vec4(1.0f, 1.0f, 1.0f, height));
+				const f32 t = static_cast<f32>(row) / static_cast<f32>(segmentCount);
+				const f32 width = baseWidth * (1.0f - 0.55f * t * t);
+				const vec3 center = rootOffset + vec3(0.0f, bladeHeight * t, 0.0f) + facing * (bendAmount * t * t);
+				const vec3 tangentAlong = glm::normalize(vec3(0.0f, bladeHeight, 0.0f) + facing * (2.0f * bendAmount * t));
+				const vec3 flatNormal = glm::normalize(glm::cross(right, tangentAlong) + 0.85f * up);
+				// 뿌리→끝단 명암 그라데이션(Opaque 기본 머티리얼만 붙여도 자연스러운 잔디 톤 유지, Color.a = t로 바람/뿌리 블렌드 호환)
+				const vec3 rgb = glm::mix(vec3(0.45f, 0.58f, 0.34f), vec3(0.92f, 1.0f, 0.74f), t);
+
+				for (uint32 side = 0u; side < 2u; ++side)
+				{
+					const f32 u = static_cast<f32>(side);
+					const f32 sideSign = (side == 0u) ? -1.0f : 1.0f;
+					// 약한 V자 법선 기울기로 햇빛 하이라이트 입체감 부여
+					const vec3 normal = glm::normalize(flatNormal + sideSign * 0.35f * right);
+					positions.emplace_back(center + (u - 0.5f) * width * right);
+					materials.emplace_back(normal, vec2(u, t), right, tangentAlong, vec4(rgb, t));
+				}
+
+				if (row > 0u)
+				{
+					const uint32 base = firstVertex + (row - 1u) * 2u;
+					indices.insert(indices.end(), { base, base + 1u, base + 2u, base + 1u, base + 3u, base + 2u });
+				}
 			}
-			if (row == 0) continue;
-			const uint32 base = firstVertex + (row - 1u) * 2u;
-			indices.insert(indices.end(), { base, base + 1u, base + 2u, base + 1u, base + 3u, base + 2u });
+
+			// 상단 뾰족한 끝점(t = 1.0)
+			const vec3 tipCenter = rootOffset + vec3(0.0f, bladeHeight, 0.0f) + facing * bendAmount;
+			const vec3 tipAlong = glm::normalize(vec3(0.0f, bladeHeight, 0.0f) + facing * (2.0f * bendAmount));
+			const vec3 tipNormal = glm::normalize(glm::cross(right, tipAlong) + 0.95f * up);
+			const uint32 tipIndex = static_cast<uint32>(positions.size());
+			positions.emplace_back(tipCenter);
+			materials.emplace_back(tipNormal, vec2(0.5f, 1.0f), right, tipAlong, vec4(0.96f, 1.0f, 0.78f, 1.0f));
+
+			const uint32 lastRowBase = firstVertex + (segmentCount - 1u) * 2u;
+			indices.insert(indices.end(), { lastRowBase, lastRowBase + 1u, tipIndex });
+		}
+	}
+	else
+	{
+		const uint32 planeCount = cross ? 2u : 3u;
+		const uint32 rowCount = bent ? 3u : 2u;
+		for (uint32 plane = 0; plane < planeCount; ++plane)
+		{
+			const f32 angle = glm::radians(static_cast<f32>(plane) * (bent ? 120.0f : 180.0f / planeCount));
+			const vec3 right(std::cos(angle), 0.0f, std::sin(angle));
+			const vec3 up(0.0f, 1.0f, 0.0f);
+			const vec3 facing = glm::cross(right, up);
+			const uint32 firstVertex = static_cast<uint32>(positions.size());
+			for (uint32 row = 0; row < rowCount; ++row)
+			{
+				const f32 height = static_cast<f32>(row) / static_cast<f32>(rowCount - 1u);
+				const f32 width = bent ? 0.52f - 0.24f * height : 0.64f;
+				const vec3 center = height * up + (bent ? 0.38f * height * height * facing : vec3(0.0f));
+				const vec3 along = glm::normalize(up + (bent ? 0.76f * height * facing : vec3(0.0f)));
+				const vec3 normal = glm::normalize(glm::cross(right, along) + 1.1f * up);
+				for (uint32 side = 0; side < 2; ++side)
+				{
+					const f32 u = static_cast<f32>(side);
+					positions.emplace_back(center + (u - 0.5f) * width * right);
+					materials.emplace_back(normal, vec2(u, height), right, along, vec4(1.0f, 1.0f, 1.0f, height));
+				}
+				if (row == 0) continue;
+				const uint32 base = firstVertex + (row - 1u) * 2u;
+				indices.insert(indices.end(), { base, base + 1u, base + 2u, base + 1u, base + 3u, base + 2u });
+			}
 		}
 	}
 

@@ -369,11 +369,81 @@ bool DirectXTexCompressor::GetRawCompressedData(const std::wstring& inputFilePat
 	DirectX::ScratchImage mipChain;
 	const DirectX::ScratchImage* currentImage = &image;
 
+	// Masked 식생 텍스처의 원거리 잎 소실을 막기 위해, 각 밉의 alpha >= cutoff 비율을 Mip0와 같아지도록 알파 스케일을 보정한다.
+	const auto preserveMipAlphaCoverage = [](DirectX::ScratchImage& mipChain, float alphaCutoff = 0.5f)
+	{
+		const DirectX::TexMetadata& meta = mipChain.GetMetadata();
+		if (meta.mipLevels <= 1) return;
+		const DXGI_FORMAT fmt = meta.format;
+		if (fmt != DXGI_FORMAT_R8G8B8A8_UNORM && fmt != DXGI_FORMAT_R8G8B8A8_UNORM_SRGB &&
+			fmt != DXGI_FORMAT_B8G8R8A8_UNORM && fmt != DXGI_FORMAT_B8G8R8A8_UNORM_SRGB)
+			return;
+
+		const uint8 cutoffByte = static_cast<uint8>((std::clamp)(alphaCutoff * 255.0f, 1.0f, 254.0f));
+		const auto computeCoverage = [&](const DirectX::Image& img, float scale) -> float
+		{
+			const size_t total = img.width * img.height;
+			if (total == 0) return 0.0f;
+			size_t passed = 0;
+			for (size_t y = 0; y < img.height; ++y)
+			{
+				const uint8* row = img.pixels + y * img.rowPitch;
+				for (size_t x = 0; x < img.width; ++x)
+				{
+					const float scaled = static_cast<float>(row[x * 4 + 3]) * scale;
+					if (scaled >= static_cast<float>(cutoffByte))
+						++passed;
+				}
+			}
+			return static_cast<float>(passed) / static_cast<float>(total);
+		};
+
+		for (size_t item = 0; item < meta.arraySize; ++item)
+		{
+			const DirectX::Image* mip0 = mipChain.GetImage(0, item, 0);
+			if (!mip0) continue;
+			const float targetCoverage = computeCoverage(*mip0, 1.0f);
+			if (targetCoverage <= 0.001f || targetCoverage >= 0.999f)
+				continue;
+
+			for (size_t mip = 1; mip < meta.mipLevels; ++mip)
+			{
+				const DirectX::Image* img = mipChain.GetImage(mip, item, 0);
+				if (!img) continue;
+				float lo = 0.25f;
+				float hi = 4.0f;
+				for (int iter = 0; iter < 12; ++iter)
+				{
+					const float mid = 0.5f * (lo + hi);
+					if (computeCoverage(*img, mid) < targetCoverage)
+						lo = mid;
+					else
+						hi = mid;
+				}
+				const float bestScale = 0.5f * (lo + hi);
+				for (size_t y = 0; y < img->height; ++y)
+				{
+					uint8* row = img->pixels + y * img->rowPitch;
+					for (size_t x = 0; x < img->width; ++x)
+					{
+						const float scaled = (std::clamp)(static_cast<float>(row[x * 4 + 3]) * bestScale + 0.5f, 0.0f, 255.0f);
+						row[x * 4 + 3] = static_cast<uint8>(scaled);
+					}
+				}
+			}
+		}
+	};
+
 	// 2. 밉맵 생성
 	if (HasFlag(flags, ECompressFlags::GenerateMipMaps))
 	{
 		hr = DirectX::GenerateMipMaps(image.GetImages(), image.GetImageCount(), image.GetMetadata(), DirectX::TEX_FILTER_DEFAULT, 0, mipChain);
-		if (SUCCEEDED(hr)) currentImage = &mipChain;
+		if (SUCCEEDED(hr))
+		{
+			if (HasFlag(flags, ECompressFlags::PreserveAlphaCoverage))
+				preserveMipAlphaCoverage(mipChain);
+			currentImage = &mipChain;
+		}
 	}
 
 	DirectX::ScratchImage compressedImage;
