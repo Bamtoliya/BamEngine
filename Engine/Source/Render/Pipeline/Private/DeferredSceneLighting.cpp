@@ -377,6 +377,9 @@ void Engine::DeferredSceneRenderer::SubmitLightingPass(const CameraBuffer& camer
 		if (waterPass && waterPass->IsEnabled())
 			waterWakePipeline = GetRaytracingPipeline(L"Resources/Shader/WaterWakeCS", L"waterWakeCS.cso", m_WaterWakeShaderMissing);
 	}
+	RHIPipeline* hizPipeline = nullptr;
+	if (passes.AcceptSceneMeshes)
+		hizPipeline = GetRaytracingPipeline(L"Resources/Shader/hizBuildCS", L"hizBuildCS.cso", m_HiZShaderMissing);
 
 	RHIPipeline* aerialPipeline = nullptr;
 	// The LUT rays start at the camera position, as in the perspective projection.
@@ -403,7 +406,7 @@ void Engine::DeferredSceneRenderer::SubmitLightingPass(const CameraBuffer& camer
 	Engine::Renderer::Get().SubmitCustomCommand(
 		[this, cameraBuffer, sceneCamera, targetScene, skyData, fogData, irradiance, prefiltered, brdfLut, defaultLut, getCube,
 			cloudShape, cloudWeather, transmittanceLut, multipleScatteringLut, waterData, waterPassID = passes.ForwardTransparent, waterOitPassID = m_OitAccumPassID,
-			iblIntensity, shadowAmbientFloor, skyIblThreshold, skyCapture, skyFilter, skyView, aerialPipeline, waterFoamPipeline, waterWakePipeline, wakeSources, wakeSourceIds, wakeSourceCount, cloudShadow, atmosphereSun,
+			iblIntensity, shadowAmbientFloor, skyIblThreshold, skyCapture, skyFilter, skyView, aerialPipeline, waterFoamPipeline, waterWakePipeline, hizPipeline, wakeSources, wakeSourceIds, wakeSourceCount, cloudShadow, atmosphereSun,
 			forwardOpaque = passes.ForwardOpaque, cloudTrace, cloudTraceDivisor, cloudTemporal, cloudSunCache, inputs = passes.LightingInputs,
 			pointDepth = passes.PointShadowInput, acceptSceneMeshes = passes.AcceptSceneMeshes, viewID = passes.Geometry, useRaytracedShadow, useRaytracedReflection,
 			raytracedOverrides = m_RaytracedShadowOverrides, ambientOcclusion, previousJitterNDC, useProbeGI,
@@ -489,7 +492,14 @@ void Engine::DeferredSceneRenderer::SubmitLightingPass(const CameraBuffer& camer
 				if (auto* posRT = rtMgr.GetRenderTarget(sourceNames[4]))
 				{
 					if (auto* posTex = posRT->GetTexture())
+					{
 						useTiledCulling = Engine::IsSuccess(lightManager.DispatchLightCulling(sceneCamBuf, posTex));
+						if (hizPipeline)
+						{
+							if (auto* hizTex = UpdateFoliageHiZ(*rhi, *hizPipeline, posTex, sceneCamBuf.viewProjMatrix, viewID))
+								Engine::Renderer::Get().SetFoliageOcclusionHiZ(viewID, hizTex, sceneCamBuf.viewProjMatrix);
+						}
+					}
 				}
 			}
 			// 2. 조명 그래픽스 파이프라인 바인딩 (모든 그래픽스 리소스 바인딩보다 먼저 실행하여 Root Signature 상태 확립)

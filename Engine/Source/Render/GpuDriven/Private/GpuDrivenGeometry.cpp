@@ -332,7 +332,7 @@ EResult GpuDrivenGeometry::Cull(const std::vector<StaticDrawCommand>& commands, 
 	return EResult::Success;
 }
 EResult GpuDrivenGeometry::CullFoliage(const FoliageDrawBatch& batch, const Frustum& frustum, const vec3& eye,
-	GpuDrivenCullResult& result, bool isShadow)
+	GpuDrivenCullResult& result, bool isShadow, RHITexture* hizTexture, const mat4* prevViewProj)
 {
 	const auto* source = batch.source.get();
 	if (!m_RHI || !source || source->instances.empty() || source->instances.size() > MaxCandidates)
@@ -359,8 +359,10 @@ EResult GpuDrivenGeometry::CullFoliage(const FoliageDrawBatch& batch, const Frus
 		glm::uvec4 indexCountsAndLods;
 		glm::uvec4 control;
 		vec4 density;
+		mat4 prevViewProj;
+		vec4 hizParams;
 	};
-	static_assert(sizeof(Constants) == 256 && offsetof(Constants, camera) == 96 && offsetof(Constants, control) == 224);
+	static_assert(sizeof(Constants) == 336 && offsetof(Constants, camera) == 96 && offsetof(Constants, control) == 224);
 	Constants constants{};
 	for (uint32 i = 0; i < 6; ++i)
 		constants.planes[i] = vec4(frustum.Planes[i].Normal, frustum.Planes[i].Distance);
@@ -375,6 +377,17 @@ EResult GpuDrivenGeometry::CullFoliage(const FoliageDrawBatch& batch, const Frus
 	const vec2 activeRange = (isShadow && source->shadowRange && source->shadowRange->x > 0.0f) ? *source->shadowRange : source->range;
 	constants.rangePicking = vec4(activeRange, static_cast<f32>(batch.pickingId), source->minDistance);
 	constants.density = vec4(source->densityFalloffDistance, FoliageMinDensityFraction, 0.0f, 0.0f);
+	const bool useHiZ = !isShadow && hizTexture && prevViewProj && hizTexture->GetWidth() > 0 && hizTexture->GetHeight() > 0;
+	if (useHiZ)
+	{
+		constants.prevViewProj = *prevViewProj;
+		constants.hizParams = vec4(static_cast<f32>(hizTexture->GetWidth()), static_cast<f32>(hizTexture->GetHeight()), 1.0f, 0.0005f);
+	}
+	else
+	{
+		constants.prevViewProj = mat4(1.0f);
+		constants.hizParams = vec4(0.0f);
+	}
 
 	const uint32 count = static_cast<uint32>(source->instances.size());
 	result = {};
@@ -422,6 +435,7 @@ EResult GpuDrivenGeometry::CullFoliage(const FoliageDrawBatch& batch, const Frus
 
 	EResult status = m_RHI->BindStorageBuffer(input.get(), 0);
 	if (status == EResult::Success) status = m_RHI->BindPipeline(m_FoliageCullPipeline);
+	if (status == EResult::Success && useHiZ) status = m_RHI->BindTexture(hizTexture, MAX_MATERIAL_TEXTURE_SLOTS + 0);
 	if (status == EResult::Success) status = m_RHI->BindComputeStorageBuffer(run.visible, 0);
 	if (status == EResult::Success) status = m_RHI->BindComputeStorageBuffer(run.arguments, 1);
 	if (status == EResult::Success) status = m_RHI->BindConstantBuffer(&constants, sizeof(constants), 2);
@@ -432,6 +446,7 @@ EResult GpuDrivenGeometry::CullFoliage(const FoliageDrawBatch& batch, const Frus
 	if (status == EResult::Success) status = m_RHI->Dispatch((count + ComputeGroupSize - 1u) / ComputeGroupSize, 1, 1);
 	if (status == EResult::Success) status = m_RHI->TransitionStorageBufferToShaderRead(run.visible);
 	if (status == EResult::Success) status = m_RHI->TransitionBufferToIndirectArgument(run.arguments);
+	if (useHiZ) m_RHI->BindTexture(nullptr, MAX_MATERIAL_TEXTURE_SLOTS + 0);
 	m_RHI->InvalidatePipelineBinding(m_FoliageCullPipeline);
 	m_RHI->BindStorageBuffer(nullptr, 0);
 

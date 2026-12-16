@@ -534,6 +534,17 @@ EResult Renderer::RenderFoliageBatches(const vector<FoliageDrawBatch>& batches, 
 {
 	const Frustum frustum = FrustumCuller::ExtractFrustum(camera.viewProjMatrix);
 	const bool isShadow = pass->GetPassType() == ERenderPassType::Shadow;
+	RHITexture* hizTexture = nullptr;
+	const mat4* prevViewProj = nullptr;
+	if (!isShadow)
+	{
+		const auto hizIt = m_FoliageHiZ.find(pass->GetID());
+		if (hizIt != m_FoliageHiZ.end() && hizIt->second.texture)
+		{
+			hizTexture = hizIt->second.texture;
+			prevViewProj = &hizIt->second.prevViewProj;
+		}
+	}
 
 	vector<StaticDrawCommand> fallback;
 
@@ -566,7 +577,7 @@ EResult Renderer::RenderFoliageBatches(const vector<FoliageDrawBatch>& batches, 
 		GpuDrivenCullResult cull;
 
 		if ((m_GpuDrivenGeometryEnabled || batch.allowGpu) &&
-			m_GpuDrivenGeometry.CullFoliage(batch, frustum, lodEye, cull, isShadow)
+			m_GpuDrivenGeometry.CullFoliage(batch, frustum, lodEye, cull, isShadow, hizTexture, prevViewProj)
 			== EResult::Success)
 		{
 			const EResult drawn = DrawGpuDrivenBatches(cull, pass);

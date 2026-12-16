@@ -145,8 +145,11 @@ A를 추천하는 이유: 에셋과 엔진 경로(식생 타입의 모델 변형
    - MCP `scene` 뷰포트 캡처에서 알파테스트 없이 7가닥 3D 실루엣·그라데이션·뿌리색·덤불 색 변화 정상 확인.
 
 ### Phase 3: GPU 오클루전 컬링 & 지속 자국 (오픈월드 가속)
-1. **3-A. `foliageCullCS` Hi-Z 오클루전 컬링**: 이전 프레임 깊이 피라미드(Hi-Z)를 샘플링해 지형·언덕 뒤 가려진 식생 인스턴스를 GPU에서 컬링한다.
-2. **3-B. 식생 상호작용 2단계 (지속 자국 맵, 선택)**: `WaterWake`와 같은 카메라 주변 월드 XZ 핑퐁 R8G8 버퍼로 지나간 풀길을 수 초간 유지·감쇠한다.
+1. **3-A. `foliageCullCS` Hi-Z 오클루전 컬링 (2026-12-16 완료)**:
+   - `hizBuildCS.hlsl` + `DeferredSceneRenderer::UpdateFoliageHiZ`: 조명 패스 직전 GBuffer 위치(`sourceNames[4]`, `t0, space3`)에서 8×8 Max-Depth(`R32_FLOAT`)를 단 1회 디스패치로 굽고 `Renderer::SetFoliageOcclusionHiZ`로 등록.
+   - `foliageCullCS.hlsl` + `GpuDrivenGeometry::CullFoliage`: `Geometry` 패스(`!isShadow`)에서 이전 프레임 Hi-Z(`t0, space3`)와 `PrevViewProj`로 구 6극점 투영 → 4×4 텍셀 이내 객체가 완전히 가려졌으면(`minZ > maxDepth + 0.0005`) GPU 컬링.
+   - 검증(RTX 4090 Debug Game View, 300프레임 p50): `GrassHillModelFar`(`capture_20261216_182741.csv`) `Geometry.GPU` 14.17→**12.35 ms**(-12.8%), `TotalGPUMs` 19.57→**17.73 ms**, `Lighting.GPU`(Hi-Z 포함) 0.45 ms. `GrassHillBlade`(`182753`) `TotalGPUMs` 5.81 ms(p95 7.89→7.13 ms), `DeltaMs` 20.36 ms. 두 씬 모두 오컬링 없음 확인.
+2. **3-B. 식생 상호작용 2단계 (지속 자국 맵, 선택)**: `WaterWake`와 같은 카메라 주변 월드 XZ 핑퐁 R8G8 버퍼로 지나간 풀길을 수 초간 유지·감쇠한다(후속 보류).
 
 ### Phase 4: 대규모 숲·나무 표현 고도화
 1. **4-A. 정점 컬러 기반 3단계 나무 바람 (경량 SpeedTree)**: `R=줄기 굽힘, G=가지 위상, B=잎 떨림` 규약 + 임포터 자동 생성 + `foliageWind.hlsli` 3단계 진동 합산.

@@ -133,6 +133,8 @@ public:
 	void ClearAllRenderQueues();
 public: //Entity Submit
 	void SubmitFoliage(const FoliageDrawBatch& batch, RenderPassID passID);
+	void SetFoliageOcclusionHiZ(RenderPassID viewID, class RHITexture* hizTexture, const mat4& prevViewProj);
+	void ClearFoliageOcclusionHiZ(RenderPassID viewID);
 	void SubmitStatic(const StaticDrawCommand& command, RenderPassID passID);
 	void SubmitSkinned(const SkinnedDrawCommand& command, RenderPassID passID);
 	void SubmitSprite(const SpriteDrawCommand& command, RenderPassID passID);
@@ -272,6 +274,12 @@ private: //ECS Based Render Queue
 private:
 	class RenderPassManager* m_RenderPassManager = { nullptr };
 private:
+	struct FoliageHiZState
+	{
+		class RHITexture* texture = nullptr;
+		mat4 prevViewProj{ 1.0f };
+	};
+	std::unordered_map<RenderPassID, FoliageHiZState> m_FoliageHiZ;
 	std::vector<ViewportCameraInfo> m_ViewportCameras;
 	std::unordered_map<RenderPassID, std::vector<ViewportJob>> m_ViewportJobsPerPass;
 	std::vector<mat4> m_MotionPassScratchBones;

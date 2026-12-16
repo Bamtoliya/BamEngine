@@ -253,6 +253,16 @@ private:
 	RHITexture* UpdateWaterWake(RHI& rhi, RHIPipeline& pipeline, const vec3& cameraPosition, double frameTime, const vec4* wakeSources,
 		uint32 wakeSourceCount, vec4& outParams, const uint64* wakeSourceIds = nullptr);
 
+	// 식생 Hi-Z 오클루전 버퍼(8x8 Max-Depth, R32_FLOAT). 이전 프레임 GBuffer 위치에서 구워 다음 프레임 foliageCullCS가 읽는다.
+	struct FoliageHiZ
+	{
+		RHITexture* Texture = nullptr;
+		uint32 Width = 0;
+		uint32 Height = 0;
+		RenderPassID ViewID = INVALID_PASS_ID;
+	};
+	RHITexture* UpdateFoliageHiZ(RHI& rhi, RHIPipeline& pipeline, RHITexture* positionTexture, const mat4& viewProj, RenderPassID viewID);
+
 	struct CloudTemporalState
 	{
 		TemporalHistory History;
@@ -425,6 +435,8 @@ private:
 	f32 m_SubsurfaceWidth = 0.02f;
 	bool m_SssShaderMissing = false;
 	bool m_SssFailureLogged = false;
+	FoliageHiZ m_FoliageHiZ;
+	bool m_HiZShaderMissing = false;
 };
 
 END

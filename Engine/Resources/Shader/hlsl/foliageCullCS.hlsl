@@ -11,8 +11,61 @@ struct FoliageCullConstants
     uint4 IndexCountsAndLods;
     uint4 Control; // x: source count, y: initialize counters, z/w: picking base/count
     float4 Density; // x: density falloff distance (0 disables), y: minimum kept fraction
+    float4x4 PrevViewProj;
+    float4 HiZParams; // x: dstW, y: dstH, z: enabled (>0.5), w: depthBias
 };
 ConstantBuffer<FoliageCullConstants> foliage : register(b0, space3);
+Texture2D<float> g_HiZ : register(t0, space3);
+
+bool IsOccludedByHiZ(float3 center, float radius)
+{
+    if (foliage.HiZParams.z < 0.5f || radius <= 0.0f)
+        return false;
+
+    const float3 offsets[6] = {
+        float3(radius, 0.0f, 0.0f), float3(-radius, 0.0f, 0.0f),
+        float3(0.0f, radius, 0.0f), float3(0.0f, -radius, 0.0f),
+        float3(0.0f, 0.0f, radius), float3(0.0f, 0.0f, -radius)
+    };
+
+    float2 minUV = float2(1.0f, 1.0f);
+    float2 maxUV = float2(0.0f, 0.0f);
+    float minZ = 1.0f;
+
+    [unroll]
+    for (uint i = 0u; i < 6u; ++i)
+    {
+        const float4 clip = mul(foliage.PrevViewProj, float4(center + offsets[i], 1.0f));
+        if (clip.w <= 0.05f)
+            return false; // 카메라 뒤 또는 근평면 교차 시 보수적으로 통과
+        const float invW = rcp(clip.w);
+        const float3 ndc = clip.xyz * invW;
+        const float2 uv = float2(ndc.x * 0.5f + 0.5f, 0.5f - ndc.y * 0.5f);
+        minUV = min(minUV, uv);
+        maxUV = max(maxUV, uv);
+        minZ = min(minZ, ndc.z);
+    }
+
+    if (minZ <= 0.0f || maxUV.x < 0.0f || minUV.x > 1.0f || maxUV.y < 0.0f || minUV.y > 1.0f)
+        return false;
+
+    const float2 hizSize = foliage.HiZParams.xy;
+    const int2 maxCoord = int2(hizSize) - int2(1, 1);
+    const int2 pMin = clamp(int2(floor(saturate(minUV) * hizSize)), int2(0, 0), maxCoord);
+    const int2 pMax = clamp(int2(floor(saturate(maxUV) * hizSize)), int2(0, 0), maxCoord);
+
+    // 화면에서 4x4 Hi-Z 텍셀(32x32 픽셀)보다 큰 근거리 객체는 보수적으로 통과한다.
+    if ((pMax.x - pMin.x) > 3 || (pMax.y - pMin.y) > 3)
+        return false;
+
+    float maxDepth = 0.0f;
+    for (int y = pMin.y; y <= pMax.y; ++y)
+    {
+        for (int x = pMin.x; x <= pMax.x; ++x)
+            maxDepth = max(maxDepth, g_HiZ.Load(int3(x, y, 0)));
+    }
+    return minZ > (maxDepth + foliage.HiZParams.w);
+}
 
 // Same rule as ThinFoliageByDistance in FoliageRenderData.h. Returns false when the instance is thinned out.
 bool ThinFoliage(float3 center, float distance, out float scale, out float fade)
@@ -105,6 +158,8 @@ void main(uint3 id : SV_DispatchThreadID)
         for (uint plane = 0u; plane < 6u; ++plane)
             if (dot(foliage.Planes[plane].xyz, sphere.xyz) + foliage.Planes[plane].w < -sphere.w * scale)
                 return;
+        if (IsOccludedByHiZ(sphere.xyz, sphere.w * scale))
+            return;
     }
 
     const float fadeInEnd = foliage.CameraPosition.w;

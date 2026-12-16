@@ -241,6 +241,10 @@ void Engine::DeferredSceneRenderer::Free()
 	for (auto*& texture : m_WaterWake.Textures)
 		Safe_Release(texture);
 	m_WaterWake = {};
+	if (m_FoliageHiZ.ViewID != INVALID_PASS_ID && Engine::Renderer::IsCreated())
+		Engine::Renderer::Get().ClearFoliageOcclusionHiZ(m_FoliageHiZ.ViewID);
+	Safe_Release(m_FoliageHiZ.Texture);
+	m_FoliageHiZ = {};
 	for (auto*& buffer : m_LocalLightBuffer)
 		Safe_Release(buffer);
 	m_LightingPipeline = nullptr;
@@ -939,6 +943,58 @@ Engine::RHITexture* Engine::DeferredSceneRenderer::UpdateWaterFoamHistory(RHI& r
 	state.WriteIndex ^= 1u;
 	outParams = vec4(params.Origin, static_cast<f32>(resolution) * texelSize, params.Time);
 	return output;
+}
+
+Engine::RHITexture* Engine::DeferredSceneRenderer::UpdateFoliageHiZ(RHI& rhi, RHIPipeline& pipeline,
+	RHITexture* positionTexture, const mat4& viewProj, RenderPassID viewID)
+{
+	if (!positionTexture || !rhi.GetCapabilities().SupportsCompute)
+		return nullptr;
+
+	const uint32 srcW = positionTexture->GetWidth();
+	const uint32 srcH = positionTexture->GetHeight();
+	if (srcW == 0u || srcH == 0u)
+		return nullptr;
+
+	const uint32 dstW = (srcW + 7u) / 8u;
+	const uint32 dstH = (srcH + 7u) / 8u;
+	if (!m_FoliageHiZ.Texture || m_FoliageHiZ.Width != dstW || m_FoliageHiZ.Height != dstH)
+	{
+		if (m_FoliageHiZ.ViewID != INVALID_PASS_ID && Engine::Renderer::IsCreated())
+			Engine::Renderer::Get().ClearFoliageOcclusionHiZ(m_FoliageHiZ.ViewID);
+		Safe_Release(m_FoliageHiZ.Texture);
+		m_FoliageHiZ = {};
+
+		RHITextureDesc desc{};
+		desc.width = dstW;
+		desc.height = dstH;
+		desc.format = ETextureFormat::R32_FLOAT;
+		desc.dimension = ETextureDimension::Texture2D;
+		desc.usage = ETextureUsage::Sampler | ETextureUsage::ComputeReadWrite;
+		m_FoliageHiZ.Texture = rhi.CreateTexture(desc);
+		if (!m_FoliageHiZ.Texture)
+			return nullptr;
+		m_FoliageHiZ.Width = dstW;
+		m_FoliageHiZ.Height = dstH;
+	}
+	m_FoliageHiZ.ViewID = viewID;
+
+	struct HiZBuildConstants
+	{
+		mat4 ViewProj;
+		glm::uvec4 Dimensions;
+	};
+	HiZBuildConstants cb{ viewProj, glm::uvec4(srcW, srcH, dstW, dstH) };
+
+	EResult status = rhi.BindPipeline(&pipeline);
+	if (status == EResult::Success) status = rhi.BindTexture(positionTexture, MAX_MATERIAL_TEXTURE_SLOTS + 0);
+	if (status == EResult::Success) status = rhi.BindComputeStorageTexture(m_FoliageHiZ.Texture, 0, 0);
+	if (status == EResult::Success) status = rhi.BindConstantBuffer(&cb, sizeof(cb), 2);
+	if (status == EResult::Success) status = rhi.Dispatch((dstW + 7u) / 8u, (dstH + 7u) / 8u, 1u);
+	if (status == EResult::Success) status = rhi.ResourceBarrierUAV(m_FoliageHiZ.Texture);
+	rhi.BindTexture(nullptr, MAX_MATERIAL_TEXTURE_SLOTS + 0);
+	rhi.InvalidatePipelineBinding(&pipeline);
+	return status == EResult::Success ? m_FoliageHiZ.Texture : nullptr;
 }
 
 Engine::RHITexture* Engine::DeferredSceneRenderer::UpdateWaterWake(RHI& rhi, RHIPipeline& pipeline, const vec3& cameraPosition,

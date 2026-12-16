@@ -328,6 +328,7 @@ Geometry 패스의 정적 메시를 GPU에서 컬링하는 Compute 두 개(`gpuD
 후보 128바이트(`GpuDrivenCandidate`): `InstanceData` 96바이트, `boundsMin.xyz` + 배치 번호(`uint`), `boundsMax.xyz` + 출력 시작 위치(`uint`, 인스턴스 단위).
 `GpuDrivenGeometry.h`의 `GpuDrivenHeader`·`GpuDrivenCandidate`와 `gpuDriven.hlsli`의 `GPU_DRIVEN_*` 상수가 같아야 한다.
 `t6`·`t9`는 조명 패스의 광원 버퍼·타일 목록 슬롯(`m_StorageBuffers[0]`·`[2]`)을 같은 Compute 안에서만 빌려 쓰고 끝나면 비우며, 조명 패스가 다시 묶는다.
+- **식생 Hi-Z 오클루전 버퍼 (Phase 3-A, 2026-12-16)**: `hizBuildCS`가 조명 패스 직전 `t0, space3`(GBuffer 위치)에서 8×8 Max-Depth(`R32_FLOAT`)를 `u2, space3`로 굽고, 다음 프레임 `foliageCullCS`가 `t0, space3`로 읽어 언덕·지형 뒤 가려진 식생 인스턴스를 컬링한다(그림자 패스 제외, 디스패치 후 `t0, space3` 언바인드).
 쓴 뒤 `u0` 버퍼는 `TransitionStorageBufferToShaderRead`, `u1` 버퍼는 `TransitionBufferToIndirectArgument`(간접 인자 + 복사 원본)로 읽기 상태가 된다. 한 프레임에서 컬링을 반복하면 실행마다 다른 버퍼를 쓴다.
 
 ### 재질 알파 기준값

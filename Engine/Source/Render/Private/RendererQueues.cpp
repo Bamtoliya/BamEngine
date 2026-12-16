@@ -63,6 +63,24 @@ void Renderer::ForgetRenderPass(RenderPassID passID)
 	ClearRenderQueue(passID);
 	UnregisterViewportCamera(passID);
 	m_RenderPassDelegates.erase(passID);
+	m_FoliageHiZ.erase(passID);
+}
+
+void Renderer::SetFoliageOcclusionHiZ(RenderPassID viewID, RHITexture* hizTexture, const mat4& prevViewProj)
+{
+	if (viewID == INVALID_PASS_ID) return;
+	if (!hizTexture)
+	{
+		m_FoliageHiZ.erase(viewID);
+		return;
+	}
+	m_FoliageHiZ[viewID] = { hizTexture, prevViewProj };
+}
+
+void Renderer::ClearFoliageOcclusionHiZ(RenderPassID viewID)
+{
+	if (viewID != INVALID_PASS_ID)
+		m_FoliageHiZ.erase(viewID);
 }
 
 //Entity Submit

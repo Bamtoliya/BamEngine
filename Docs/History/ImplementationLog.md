@@ -27,6 +27,11 @@ This document tracks implementation details, architectural decisions, and techni
 - **수정 파일**: `Editor/Source/Automation/Public/EditorBridgeService.h`, `Editor/Source/Automation/Private/EditorBridgeService.cpp`, `Editor/Source/HotReload/Public/AssetHotReloadManager.h`, `Editor/Source/HotReload/Private/AssetHotReloadManager.cpp`, `Tools/MCP/src/offlineClient.ts`, `Tools/MCP/src/router.ts`, `Tools/MCP/src/index.ts`, `Tools/MCP/test/router.test.ts`.
 - **검증**: 사용자 `Editor` C++ 빌드 및 `Tools/MCP` TypeScript 빌드·단위 테스트(`npm run build`, `npm test`) 완료 보고(2026-12-16). 미확인: 실행 중인 에디터에서 신규 RPC 14종(`assets.validate`/`reload`/`reimport`, `shader.check`, `prefab.create`, `scene.duplicate_entity`, `editor.select_entities`/`undo_redo`, `terrain.*`)의 실환경 E2E 호출 검증.
 
+### [2026-12-16] 식생 고도화 Phase 3-A: `foliageCullCS` 8×8 Max-Depth Hi-Z 오클루전 컬링
+
+- **구현**: `hizBuildCS.hlsl`을 신설해 `DeferredSceneLighting::SubmitLightingPass`에서 GBuffer 위치(`sourceNames[4]`, `t0, space3`)로부터 8×8 Max-Depth(`R32_FLOAT`)를 단 1회 디스패치로 굽고 `Renderer::SetFoliageOcclusionHiZ`로 전달한다. 다음 프레임 `Geometry` 패스의 `foliageCullCS.hlsl`(`GpuDrivenGeometry::CullFoliage`)가 `t0, space3`와 `PrevViewProj`로 바운딩 구 6극점을 투영해 4×4 Hi-Z 텍셀 이내의 가려진 인스턴스를 GPU 컬링한다(`BINDING_LAYOUT.md` 갱신).
+- **검증**: 사용자 빌드·`TerrainDataCheck` 통과 및 RTX 4090 Debug Game View 300프레임 캡처: `GrassHillModelFar`(`capture_20261216_182741.csv`) `Geometry.GPU` 14.17→12.35 ms(-12.8%), `TotalGPUMs` 19.57→17.73 ms, `Lighting.GPU`(Hi-Z 포함) 0.45 ms. `GrassHillBlade`(`182753`) `TotalGPUMs` 5.81 ms(p95 7.89→7.13 ms), `DeltaMs` 20.36 ms. 두 씬 모두 오컬링 없음 확인.
+
 ### [2026-12-16] 식생 고도화 Phase 1~2: 그림자 GPU 최적화 · Alpha Coverage 밉맵 · Opaque `Grass Blade`
 
 - **Phase 1-A (그림자 GPU 최적화)**: `RendererPasses.cpp`에서 방향광 CSM 최원거리 캐스케이드(`c >= 2`) 식생 제출을 생략하고, `GpuDrivenGeometry.cpp`에서 그림자 패스 다단계 메시 LOD 시 `LOD1`을 바로 선택하도록 적용. `GrassHillModelFar` Debug 캡처(`capture_20261216_175022.csv`)에서 `ShadowPass.GPU` 8.87→3.31 ms(-62.6%), `TotalGPUMs` 24.43→19.57 ms, `DeltaMs` 38.16→32.74 ms 확인.
