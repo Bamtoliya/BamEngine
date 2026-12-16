@@ -960,6 +960,42 @@ GraphDiagnostic GraphRegistry::RegisterBuiltins()
 			{ "distance", Direction::Input, Type::Float, 1.0f, {}, "PIN_FADE_DISTANCE" },
 			{ "fade", Direction::Output, Type::Float, {}, {}, "PIN_FADE" }
 		}, "NODE_SHADER_DEPTH_FADE", "CATEGORY_SHADER", "TOOLTIP_SHADER_DEPTH_FADE" },
+		// E1: GPU 파티클 전용 입력 노드(Particle 도메인 PS에서 gbufferGpuParticleVS의 Color/ParticleData를 읽는다).
+		{ "Shader.ParticleColor", shader, {
+			{ "color", Direction::Output, Type::Float4, {}, {}, "PIN_COLOR" }
+		}, "NODE_SHADER_PARTICLE_COLOR", "CATEGORY_SHADER", "TOOLTIP_SHADER_PARTICLE_COLOR" },
+		{ "Shader.ParticleAge", shader, {
+			{ "normalizedAge", Direction::Output, Type::Float, {}, {}, "PIN_NORMALIZED_AGE" },
+			{ "age", Direction::Output, Type::Float, {}, {}, "PIN_AGE" },
+			{ "lifetime", Direction::Output, Type::Float, {}, {}, "PIN_LIFETIME" }
+		}, "NODE_SHADER_PARTICLE_AGE", "CATEGORY_SHADER", "TOOLTIP_SHADER_PARTICLE_AGE" },
+		{ "Shader.ParticleRandom", shader, {
+			{ "value", Direction::Output, Type::Float, {}, {}, "PIN_VALUE" }
+		}, "NODE_SHADER_PARTICLE_RANDOM", "CATEGORY_SHADER", "TOOLTIP_SHADER_PARTICLE_RANDOM" },
+		// E3: 씬 환경·전역 머티리얼 파라미터(MPC) 노드.
+		{ "Shader.Weather", shader, {
+			{ "accumulation", Direction::Output, Type::Float, {}, {}, "PIN_ACCUMULATION" },
+			{ "accumulationType", Direction::Output, Type::Float, {}, {}, "PIN_ACCUMULATION_TYPE" },
+			{ "rainIntensity", Direction::Output, Type::Float, {}, {}, "PIN_RAIN_INTENSITY" },
+			{ "wetness", Direction::Output, Type::Float, {}, {}, "PIN_WETNESS" }
+		}, "NODE_SHADER_WEATHER", "CATEGORY_SHADER", "TOOLTIP_SHADER_WEATHER" },
+		{ "Shader.WeatherOcclusion", shader, {
+			{ "worldPos", Direction::Input, Type::Float3, std::array<float, 3>{ 0.0f, 0.0f, 0.0f }, {}, "PIN_WORLD_POSITION" },
+			{ "exposure", Direction::Output, Type::Float, {}, {}, "PIN_EXPOSURE" }
+		}, "NODE_SHADER_WEATHER_OCCLUSION", "CATEGORY_SHADER", "TOOLTIP_SHADER_WEATHER_OCCLUSION" },
+		{ "Shader.GlobalWind", shader, {
+			{ "direction", Direction::Output, Type::Float3, {}, {}, "PIN_DIRECTION" },
+			{ "speed", Direction::Output, Type::Float, {}, {}, "PIN_SPEED" },
+			{ "strength", Direction::Output, Type::Float, {}, {}, "PIN_STRENGTH" }
+		}, "NODE_SHADER_GLOBAL_WIND", "CATEGORY_SHADER", "TOOLTIP_SHADER_GLOBAL_WIND" },
+		{ "Shader.GlobalParam", shader, {
+			{ "index", Direction::Input, Type::Int, std::int64_t{ 0 }, {}, "PIN_INDEX", true },
+			{ "value", Direction::Output, Type::Float4, {}, {}, "PIN_VALUE" },
+			{ "x", Direction::Output, Type::Float, {}, {}, "PIN_X" },
+			{ "y", Direction::Output, Type::Float, {}, {}, "PIN_Y" },
+			{ "z", Direction::Output, Type::Float, {}, {}, "PIN_Z" },
+			{ "w", Direction::Output, Type::Float, {}, {}, "PIN_W" }
+		}, "NODE_SHADER_GLOBAL_PARAM", "CATEGORY_SHADER", "TOOLTIP_SHADER_GLOBAL_PARAM" },
 		// G10: 오브젝트 원점의 월드 위치. 정점 단계 전용(픽셀 단계로 넘기는 값이 없다).
 		{ "Shader.ObjectPosition", shader, {
 			{ "position", Direction::Output, Type::Float3, {}, {}, "PIN_POSITION" }

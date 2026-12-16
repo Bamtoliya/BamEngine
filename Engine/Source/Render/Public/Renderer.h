@@ -199,6 +199,17 @@ public:
 	bool IsGpuDrivenCompareEnabled() const { return m_GpuDrivenGeometry.IsCompareEnabled(); }
 #pragma endregion
 
+#pragma region Global Material Params
+public:
+	static constexpr uint32 MaxGlobalMaterialParams = CameraBuffer::MaxGlobalMaterialParams;
+	void SetGlobalMaterialParam(uint32 slot, const vec4& value);
+	vec4 GetGlobalMaterialParam(uint32 slot) const;
+	void ResetGlobalMaterialParams();
+	const std::array<vec4, MaxGlobalMaterialParams>& GetGlobalMaterialParams() const { return m_GlobalMaterialParams; }
+private:
+	std::array<vec4, MaxGlobalMaterialParams> m_GlobalMaterialParams{};
+#pragma endregion
+
 #pragma region Getter
 public:
 	class RHI* GetRHI() const { return m_RHI; }

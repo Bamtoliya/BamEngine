@@ -51,6 +51,14 @@ namespace Engine
 		[[nodiscard]] static GraphDiagnostic GenerateForwardTransparentMaterialHlsl(
 			const Graph& graph, const GraphRegistry& registry, std::string& outSource);
 
+		// Particle 도메인 픽셀 셰이더(E1). 정점 셰이더는 gbufferGpuParticleVS를 쓰며 ParticleColor/ParticleAge/ParticleRandom 노드를 지원한다.
+		[[nodiscard]] static GraphDiagnostic GenerateParticleMaterialHlsl(
+			const Graph& graph, const GraphRegistry& registry, std::string& outSource);
+
+		// Particle 도메인 프리뷰 정점 셰이더(E1). gbufferGpuParticleVS/GenerateParticleMaterialHlsl과 동일한 VS_OUTPUT 시그니처를 제공한다.
+		[[nodiscard]] static GraphDiagnostic GenerateParticleMaterialVS(
+			const Graph& graph, const GraphRegistry& registry, std::string& outSource);
+
 		// AOV 미리보기(O4, 에디터 전용): G-Buffer 픽셀 셰이더와 같되 고른 Shader.CustomOutput* 노드의 value를 Unlit 색으로 낸다.
 		[[nodiscard]] static GraphDiagnostic GenerateAovPreviewHlsl(const Graph& graph, const GraphRegistry& registry,
 			GraphNodeId customOutputNode, std::string& outSource);

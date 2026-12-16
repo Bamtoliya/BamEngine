@@ -1368,7 +1368,7 @@ void TerrainSystem::OnSubmit(entt::registry& registry, const vector<Scene*>& act
 	for (const auto& viewport : renderer.GetActiveViewportCameras())
 	{
 		RenderPass* pass = viewport.renderPass;
-		if (!pass) continue;
+		if (!pass || !viewport.acceptsSceneSubmissions) continue;
 
 		const ERenderPassType passType = pass->GetPassType();
 		const bool isShadowPass = passType == ERenderPassType::Shadow;

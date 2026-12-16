@@ -150,6 +150,29 @@ namespace
 		~ForwardTransparentScope() { t_ForwardTransparentDomain = false; }
 	};
 
+	thread_local bool t_ParticleDomain = false;
+
+	struct ParticleDomainScope
+	{
+		ParticleDomainScope() { t_ParticleDomain = true; }
+		~ParticleDomainScope() { t_ParticleDomain = false; }
+	};
+
+	bool UsesWeatherOcclusion(const Graph& graph)
+	{
+		for (const auto& node : graph.GetNodes())
+			if (node.Type == "Shader.WeatherOcclusion") return true;
+		return false;
+	}
+
+	void InjectWeatherOcclusionInclude(const Graph& graph, std::string& source)
+	{
+		if (!UsesWeatherOcclusion(graph)) return;
+		constexpr std::string_view anchor = "#include \"common.hlsli\"\n";
+		if (const auto pos = source.find(anchor); pos != std::string::npos)
+			source.insert(pos + anchor.size(), "#include \"weatherOcclusion.hlsli\"\n");
+	}
+
 	// AOV 미리보기 생성 중이면 그 커스텀 출력 노드(GenerateAovPreviewHlsl). 0이면 일반 생성이다.
 	thread_local GraphNodeId t_AovPreviewNode = 0;
 
@@ -592,6 +615,8 @@ float GraphSceneDepth(float2 uv)
 			"Shader.CustomOutputFloat", "Shader.CustomOutputFloat2", "Shader.CustomOutputFloat3", "Shader.CustomOutputFloat4",
 			"Shader.TextureSample", "Shader.Sampler",
 			"Shader.ScreenUV", "Shader.SceneColor", "Shader.SceneDepth", "Shader.DepthFade", "Shader.ObjectPosition", "Shader.ObjectBounds",
+			"Shader.ParticleColor", "Shader.ParticleAge", "Shader.ParticleRandom",
+			"Shader.Weather", "Shader.WeatherOcclusion", "Shader.GlobalWind", "Shader.GlobalParam",
 			"Shader.TexCoord0", "Shader.TexCoord1",
 			"Shader.StaticSwitchFloat", "Shader.StaticSwitchFloat2", "Shader.StaticSwitchFloat3", "Shader.StaticSwitchFloat4",
 			"Shader.Time", "Shader.InstanceCustomData", "Shader.WorldPosition", "Shader.WorldNormal", "Shader.ViewDirection", "Shader.Fresnel",
@@ -1007,6 +1032,99 @@ float GraphSceneDepth(float2 uv)
 				return { EGraphError::UnsupportedCompilation, outputPin.Node, outputPin.Pin, 0, "GRAPH_ERROR_SHADER_UNSUPPORTED_NODE" };
 			outExpression = stage == EShaderStage::Vertex ? "GetInstanceMaterialCustomData(g_Instances[instanceId])" : "input.CustomData";
 			return {};
+		}
+
+		if (type == "Shader.ParticleColor")
+		{
+			if (stage == EShaderStage::Vertex)
+				return { EGraphError::UnsupportedCompilation, producer->Id, outputPin.Pin, 0, "GRAPH_ERROR_SHADER_NODE_PIXEL_ONLY" };
+			if (outputPin.Pin != "color" || expectedType != EGraphPinType::Float4)
+				return { EGraphError::UnsupportedCompilation, outputPin.Node, outputPin.Pin, 0, "GRAPH_ERROR_SHADER_UNSUPPORTED_NODE" };
+			outExpression = t_ParticleDomain ? "input.Color" : "float4(1.0f, 1.0f, 1.0f, 1.0f)";
+			return {};
+		}
+
+		if (type == "Shader.ParticleAge")
+		{
+			if (stage == EShaderStage::Vertex)
+				return { EGraphError::UnsupportedCompilation, producer->Id, outputPin.Pin, 0, "GRAPH_ERROR_SHADER_NODE_PIXEL_ONLY" };
+			if (expectedType != EGraphPinType::Float)
+				return { EGraphError::UnsupportedCompilation, outputPin.Node, outputPin.Pin, 0, "GRAPH_ERROR_SHADER_UNSUPPORTED_NODE" };
+			if (!t_ParticleDomain)
+			{
+				if (outputPin.Pin != "normalizedAge" && outputPin.Pin != "age" && outputPin.Pin != "lifetime")
+					return { EGraphError::UnsupportedCompilation, outputPin.Node, outputPin.Pin, 0, "GRAPH_ERROR_SHADER_UNSUPPORTED_NODE" };
+				outExpression = outputPin.Pin == "lifetime" ? "1.0f" : "0.0f";
+				return {};
+			}
+			if (outputPin.Pin == "normalizedAge") { outExpression = "input.ParticleData.x"; return {}; }
+			if (outputPin.Pin == "age") { outExpression = "input.ParticleData.y"; return {}; }
+			if (outputPin.Pin == "lifetime") { outExpression = "input.ParticleData.z"; return {}; }
+			return { EGraphError::UnsupportedCompilation, outputPin.Node, outputPin.Pin, 0, "GRAPH_ERROR_SHADER_UNSUPPORTED_NODE" };
+		}
+
+		if (type == "Shader.ParticleRandom")
+		{
+			if (stage == EShaderStage::Vertex)
+				return { EGraphError::UnsupportedCompilation, producer->Id, outputPin.Pin, 0, "GRAPH_ERROR_SHADER_NODE_PIXEL_ONLY" };
+			if (outputPin.Pin != "value" || expectedType != EGraphPinType::Float)
+				return { EGraphError::UnsupportedCompilation, outputPin.Node, outputPin.Pin, 0, "GRAPH_ERROR_SHADER_UNSUPPORTED_NODE" };
+			outExpression = t_ParticleDomain ? "input.ParticleData.w" : "0.0f";
+			return {};
+		}
+
+		if (type == "Shader.Weather")
+		{
+			if (expectedType != EGraphPinType::Float)
+				return { EGraphError::UnsupportedCompilation, outputPin.Node, outputPin.Pin, 0, "GRAPH_ERROR_SHADER_UNSUPPORTED_NODE" };
+			if (outputPin.Pin == "accumulation") { outExpression = "commonData.WeatherParams.x"; return {}; }
+			if (outputPin.Pin == "accumulationType") { outExpression = "commonData.WeatherParams.y"; return {}; }
+			if (outputPin.Pin == "rainIntensity") { outExpression = "commonData.WeatherParams.z"; return {}; }
+			if (outputPin.Pin == "wetness") { outExpression = "commonData.SurfaceWetness"; return {}; }
+			return { EGraphError::UnsupportedCompilation, outputPin.Node, outputPin.Pin, 0, "GRAPH_ERROR_SHADER_UNSUPPORTED_NODE" };
+		}
+
+		if (type == "Shader.WeatherOcclusion")
+		{
+			if (outputPin.Pin != "exposure" || expectedType != EGraphPinType::Float)
+				return { EGraphError::UnsupportedCompilation, outputPin.Node, outputPin.Pin, 0, "GRAPH_ERROR_SHADER_UNSUPPORTED_NODE" };
+			std::string worldPosExpr = stage == EShaderStage::Vertex ? "worldPosition.xyz" : "input.WorldPos";
+			if (HasInputLink(graph, producer->Id, "worldPos"))
+				if (auto result = resolvePin("worldPos", EGraphPinType::Float3, worldPosExpr); !result.Succeeded()) return result;
+			outExpression = "SampleWeatherOcclusion(" + worldPosExpr + ")";
+			return {};
+		}
+
+		if (type == "Shader.GlobalWind")
+		{
+			if (outputPin.Pin == "direction" && expectedType == EGraphPinType::Float3)
+			{
+				outExpression = "float3(commonData.FoliageWind.DirectionSpeedStrength.x, 0.0f, commonData.FoliageWind.DirectionSpeedStrength.y)";
+				return {};
+			}
+			if (expectedType == EGraphPinType::Float)
+			{
+				if (outputPin.Pin == "speed") { outExpression = "commonData.FoliageWind.DirectionSpeedStrength.z"; return {}; }
+				if (outputPin.Pin == "strength") { outExpression = "commonData.FoliageWind.DirectionSpeedStrength.w"; return {}; }
+			}
+			return { EGraphError::UnsupportedCompilation, outputPin.Node, outputPin.Pin, 0, "GRAPH_ERROR_SHADER_UNSUPPORTED_NODE" };
+		}
+
+		if (type == "Shader.GlobalParam")
+		{
+			int paramIndex = 0;
+			if (const auto it = producer->InputValues.find("index"); it != producer->InputValues.end())
+				if (const auto* val = std::get_if<std::int64_t>(&it->second))
+					paramIndex = std::clamp<int>(static_cast<int>(*val), 0, 15);
+			const std::string slotExpr = "commonData.GlobalMaterialParams[" + std::to_string(paramIndex) + "]";
+			if (outputPin.Pin == "value" && expectedType == EGraphPinType::Float4) { outExpression = slotExpr; return {}; }
+			if (expectedType == EGraphPinType::Float &&
+				(outputPin.Pin == "x" || outputPin.Pin == "y" || outputPin.Pin == "z" || outputPin.Pin == "w"))
+			{
+				outExpression = slotExpr + "." + outputPin.Pin;
+				return {};
+			}
+			return { EGraphError::UnsupportedCompilation, outputPin.Node, outputPin.Pin, 0, "GRAPH_ERROR_SHADER_UNSUPPORTED_NODE" };
 		}
 
 		if (type == "Shader.WorldPosition")
@@ -1813,6 +1931,58 @@ GraphDiagnostic ShaderGraphCompiler::GenerateGBufferMaterialVS(const Graph& grap
 	return {};
 }
 
+GraphDiagnostic ShaderGraphCompiler::GenerateParticleMaterialVS(
+	const Graph& graph, const GraphRegistry& registry, std::string& outSource)
+{
+	(void)graph;
+	(void)registry;
+	outSource = R"(#include "common.hlsli"
+
+struct VS_INPUT
+{
+float3 Position : POSITION;
+float3 Normal : NORMAL;
+float2 TexCoord : TEXCOORD0;
+float3 Tangent : TANGENT;
+float3 Binormal : BINORMAL;
+float4 Color : COLOR;
+float2 TexCoord1 : TEXCOORD1;
+};
+
+#include "instanceData.hlsli"
+
+struct VS_OUTPUT
+{
+float4 Position : SV_POSITION;
+float3 WorldPos : WORLD_POSITION;
+float3 Normal : NORMAL;
+float2 TexCoord : TEXCOORD0;
+float3 Tangent : TANGENT;
+float4 Color : COLOR0;
+nointerpolation float PickingId : TEXCOORD5;
+float4 ParticleData : TEXCOORD1;
+};
+
+VS_OUTPUT main(VS_INPUT input, uint instanceId : SV_InstanceID)
+{
+VS_OUTPUT output;
+const InstanceData instance = g_Instances[instanceId];
+const float4 worldPosition = mul(instance.WorldMatrix, float4(input.Position, 1.0f));
+output.Position = mul(commonData.ViewProjection, worldPosition);
+output.WorldPos = worldPosition.xyz;
+output.Normal = normalize(mul((float3x3)instance.WorldMatrix, input.Normal));
+output.TexCoord = input.TexCoord;
+output.Tangent = normalize(mul((float3x3)instance.WorldMatrix, input.Tangent));
+output.Color = input.Color;
+output.PickingId = instance.PickingData.x;
+const float previewPhase = frac(commonData.Time * 0.25f);
+output.ParticleData = float4(previewPhase, previewPhase, 1.0f, 0.5f);
+return output;
+}
+)";
+	return {};
+}
+
 GraphDiagnostic ShaderGraphCompiler::GenerateGBufferMaterialVS(const Graph& graph, const GraphRegistry& registry,
 	ShaderGraphCompiledVS& outCompiled, EShaderOutputTarget target)
 {
@@ -1929,6 +2099,7 @@ return output;
 }
 )";
 
+	InjectWeatherOcclusionInclude(graph, source);
 	outCompiled.VertexShaderSource.swap(source);
 	// 그림자 정점 셰이더는 ShadowDepth 대상 출력으로 따로 만든다(O3). 그 WPO가 연결되지 않았으면 빈 문자열이다.
 	// 그림자가 쓸 출력이 없으면(다른 패스 전용 출력만 있음) 그림자 WPO 없이 둔다.
@@ -2097,6 +2268,7 @@ return output;
 }
 )";
 
+	InjectWeatherOcclusionInclude(graph, source);
 	outSource.swap(source);
 	return {};
 }
@@ -2279,6 +2451,7 @@ return output;
 }
 )";
 
+	InjectWeatherOcclusionInclude(graph, source);
 	outSource.swap(source);
 	return {};
 }
@@ -2453,6 +2626,98 @@ float3 litColor = diffuse.rgb * ((0.35f * hemi + 0.75f * ndl) * aoVal) + ()" + e
 )" + outputBlock + R"(}
 )";
 
+	InjectWeatherOcclusionInclude(graph, source);
+	outSource.swap(source);
+	return {};
+}
+
+GraphDiagnostic ShaderGraphCompiler::GenerateParticleMaterialHlsl(
+	const Graph& graph, const GraphRegistry& registry, std::string& outSource)
+{
+	if (graph.HasSubgraphCalls())
+	{
+		Graph expanded(EGraphDomain::Shader);
+		if (const auto result = graph.ExpandSubgraphs(expanded); !result.Succeeded()) return result;
+		return GenerateParticleMaterialHlsl(expanded, registry, outSource);
+	}
+	const HoistScope hoistScope;
+	const ForwardTransparentScope transparentScope;
+	const ParticleDomainScope particleScope;
+	ShaderOutputs outputs;
+	std::string baseColor = "gMaterial.baseColor";
+	std::vector<GraphPinReference> callStack;
+
+	const auto diagnostic = ValidateShaderGraph(graph, registry, outputs, EShaderOutputTarget::ForwardTransparent);
+	if (!diagnostic.Succeeded()) return diagnostic;
+
+	const char* colorPin = outputs.Color ? "color" : "baseColor";
+	if (auto result = ResolveLinkedOutput(graph, registry, outputs, colorPin, EGraphPinType::Float4, EShaderStage::Pixel, callStack, baseColor);
+		!result.Succeeded())
+		return result;
+
+	std::string emissive = "gMaterial.emissiveColor";
+	std::string opacityMaskExpr;
+	bool hasOpacityMaskLink = false;
+	const struct { const char* Pin; EGraphPinType Type; std::string* Expression; bool* Linked; } surfacePins[] = {
+		{ "emissive", EGraphPinType::Float3, &emissive, nullptr },
+		{ "opacityMask", EGraphPinType::Float, &opacityMaskExpr, &hasOpacityMaskLink } };
+	for (const auto& pin : surfacePins)
+	{
+		const auto result = ResolveLinkedOutput(graph, registry, outputs, pin.Pin, pin.Type, EShaderStage::Pixel, callStack,
+			*pin.Expression, pin.Linked);
+		if (!result.Succeeded()) return result;
+	}
+
+	const MaterialBufferLayout layout = BuildMaterialBufferLayout(graph);
+	const std::string materialConstantsBlock = BuildMaterialConstantsHlsl(layout);
+	const bool useMaterialTexture = outputs.IsMaterial() && !SamplesGraphTexture0(baseColor);
+	const char* materialDiffuseSample = useMaterialTexture
+		? "if ((gMaterial.materialFlags & FLAG_HAS_DIFFUSE_MAP) != 0u)\n{\n\tdiffuse *= diffuseMap.Sample(materialSampler, input.TexCoord);\n}\n"
+		: "";
+	const std::string opacityMaskClip = hasOpacityMaskLink
+		? "float opacityMask = " + opacityMaskExpr + ";\nclip(opacityMask - 0.5f);\n"
+		: "";
+
+	std::string source = R"(#include "common.hlsli"
+#include "shading_flags.hlsli"
+
+struct PS_INPUT
+{
+float4 Position : SV_POSITION;
+float3 WorldPos : WORLD_POSITION;
+float3 Normal : NORMAL;
+float2 TexCoord : TEXCOORD0;
+float3 Tangent : TANGENT;
+float4 Color : COLOR0;
+nointerpolation float PickingId : TEXCOORD5;
+float4 ParticleData : TEXCOORD1;
+};
+
+)" + SceneSamplingHlsl(4) + R"(
+// 이 표면에서 뒤쪽 불투명 표면까지 뷰 깊이 차이를 distance(m)로 나눈 비율. 0 = 맞닿음, 1 = distance 이상 떨어짐.
+float GraphDepthFade(float2 screenUV, float3 worldPosition, float distance)
+{
+	const float surfaceDepth = mul(commonData.View, float4(worldPosition, 1.0f)).z;
+	return saturate((GraphSceneDepth(screenUV) - surfaceDepth) / max(distance, 1e-4f));
+}
+
+)" + materialConstantsBlock + BuildGraphTextureHlsl(graph, useMaterialTexture) + BuildGraphNodeHlsl(graph, EShaderStage::Pixel) + R"(
+float4 main(PS_INPUT input) : SV_TARGET0
+{
+float _sceneWidth, _sceneHeight;
+g_SceneColor.GetDimensions(_sceneWidth, _sceneHeight);
+float2 screenUV = input.Position.xy / float2(max(_sceneWidth, 1.0f), max(_sceneHeight, 1.0f));
+)" + HoistedLocalsHlsl() + R"(
+float4 diffuse = ()" + baseColor + R"() * input.Color;
+)" + materialDiffuseSample + opacityMaskClip + R"(
+float alpha = saturate(diffuse.a);
+if (alpha < 0.005f) discard;
+float3 finalColor = diffuse.rgb + ()" + emissive + R"();
+return float4(finalColor, alpha);
+}
+)";
+
+	InjectWeatherOcclusionInclude(graph, source);
 	outSource.swap(source);
 	return {};
 }
@@ -2528,6 +2793,7 @@ const float4 graphColor = )" + color + R"(;
 return float4(max(graphColor.rgb, 0.0f), 1.0f);
 }
 )";
+	InjectWeatherOcclusionInclude(graph, source);
 	outSource.swap(source);
 	return {};
 }
@@ -2626,6 +2892,7 @@ output.PBR = float4(clamp(surface, float3(0.04f, 0.0f, 0.0f), float3(1.0f, 1.0f,
 return output;
 }
 )";
+	InjectWeatherOcclusionInclude(graph, source);
 	outSource.swap(source);
 	return {};
 }
@@ -2737,6 +3004,7 @@ return output;
 }
 )";
 
+	InjectWeatherOcclusionInclude(graph, source);
 	outSource.swap(source);
 	return {};
 }

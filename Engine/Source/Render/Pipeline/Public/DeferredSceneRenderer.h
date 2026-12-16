@@ -281,6 +281,10 @@ private:
 	RHITexture* UpdateFoliageTrail(RHI& rhi, RHIPipeline& pipeline, const vec3& cameraPosition, double frameTime,
 		const FoliageWindData& windData, RenderPassID viewID);
 
+	// Phase W3: 탑다운 날씨 차폐 깊이 맵(64m x 64m, 512x512 D32_FLOAT, 정적 메시 지붕·다리·처마 차폐).
+	void SubmitWeatherOcclusionPass(const CameraBuffer& viewCamera, const DeferredScenePassBindings& passes,
+		const Scene* scene, bool needOcclusion, CameraBuffer& outCamera);
+
 	struct CloudTemporalState
 	{
 		TemporalHistory History;
@@ -457,6 +461,10 @@ private:
 	bool m_HiZShaderMissing = false;
 	FoliageTrail m_FoliageTrail;
 	bool m_FoliageTrailShaderMissing = false;
+	RenderPassID m_WeatherOcclusionPassID = INVALID_PASS_ID;
+	std::wstring m_WeatherOcclusionDepthName;
+	RHIPipeline* m_WeatherOcclusionPipeline = nullptr;
+	bool m_WeatherOcclusionDepthValid = false;
 };
 
 END

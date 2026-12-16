@@ -2,6 +2,24 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-17] 범용 GPU 파티클·머티리얼 확장 계층 Phase E1~E3 구현 및 실환경 검증
+
+- **계획 수립 (`Docs/Plans/Rendering/GpuParticleAndMaterialExtensionPlan.md`, `Rendering/INDEX.md`, `VFX/INDEX.md`)**:
+  - 장르·아트 특화 연출을 엔진 코어 하드코딩에서 분리하고, 클라이언트가 `.bameffect`/`.bammat`/`.bamgraph` 조합으로 제작할 수 있는 4단계 확장 계획(E1~E4)을 수립했다.
+- **Phase E1 — GPU 파티클 머티리얼 연동 & `Particle` 그래프 도메인**:
+  - `Renderer::RenderGpuParticles()`(`RendererDraws.cpp`)가 `command.material->Bind(2)`(`b0, space3` + 머티리얼 텍스처/샘플러)를 호출하고, 슬롯 0 텍스처가 없을 때만 `command.texture` 폴백을 바인딩하도록 수정했다.
+  - `ParticleSystem.cpp`의 `HasCustomParticleMesh()`로 기본 `"QuadMesh"`를 3D 커스텀 메시 파티클로 오판하던 문제를 수정해 기존 `.bameffect` 호환성을 복구했다.
+  - `EMaterialDomain::Particle`(`MaterialInterface.h`, `Engine.csv`), `Shader.ParticleColor`/`ParticleAge`/`ParticleRandom`(`GraphRegistry.cpp`), `GenerateParticleMaterialHlsl()`/`GenerateParticleMaterialVS()`(`ShaderGraphCompiler.h/.cpp`), `MaterialEditorShader.cpp`를 구현하고 `gbufferGpuParticleVS.hlsl` 끝(`PickingId` 아래)에 `float4 ParticleData : TEXCOORD1`을 추가했다.
+- **Phase E2 — GPU 파티클 환경 볼륨(`Camera-Wrap`) & Top-Down Occlusion**:
+  - `ParticleEffect.h`(`cameraWrapBox`, `weatherOcclusion`), `Engine.csv`, `RenderCommands.h`(`GpuParticleSpawnCameraWrap`, `GpuParticleWeatherOcclusion`), `RendererQueues.cpp`, `ParticleSystem.cpp`(`cameraWrapBox` 거리 컬링 예외)를 추가하고 `gpuParticleSpawnCS.hlsl`·`gbufferGpuParticleVS.hlsl`에 카메라 중심 무한 순환 스폰/래핑 및 `SampleWeatherOcclusion` 차폐를 구현했다.
+- **Phase E3 — 머티리얼 전역 파라미터 채널(MPC) & 환경 그래프 노드**:
+  - `CameraBuffer.h`·`common.hlsli`·`BINDING_LAYOUT.md`에 `GlobalMaterialParams[16]`(256B, `CameraBuffer` `17,856 → 18,112`B)을 추가하고, `Renderer::SetGlobalMaterialParam`/`GetGlobalMaterialParam`/`ResetGlobalMaterialParams` 및 `DeferredSceneRenderer.cpp` 연결을 구현했다.
+  - `Shader.Weather`, `Shader.WeatherOcclusion`, `Shader.GlobalWind`, `Shader.GlobalParam` 노드와 조건부 `#include "weatherOcclusion.hlsli"` 주입(`InjectWeatherOcclusionInclude`)을 추가했다.
+  - `TerrainSystem.cpp`에서 `acceptsSceneSubmissions == false`인 독립 프리뷰 뷰포트(파티클/머티리얼 에디터)로 `WaterBodyComponent`가 유입되지 않도록 차단했다.
+- **검증 상태**:
+  - 사용자 `GenerateLocalization CompileShaders Engine Editor` 빌드 통과.
+  - 테스트 에셋(`E1_ParticleEmber.bammat.json`, `E3_WeatherAndGlobalParam.bammat.json`, `SnowAmbient_GpuTest.bameffect.json`) 및 `NatureValley` MCP 실환경 검증 완료: 지붕 경계에서 `Shader.WeatherOcclusion` 실시간 차폐 분기, `Particle` 도메인 셰이더 컴파일, GPU 파티클 `Camera-Wrap` 및 지붕 차폐 정상 동작 확인.
+
 ### [2026-12-17] 머티리얼 파라미터 스키마 3단계: SPIR-V 셰이더 리플렉션 기반 커스텀 파라미터·텍스처 슬롯 자동 노출
 
 - **셰이더 리플렉션 확장 (`ShaderReflection.h/.cpp`, `Shader.h/.cpp`)**:

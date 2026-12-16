@@ -252,6 +252,7 @@
 ,Engine::ELightType.Sky,Sky,하늘광
 ,Engine::ELightType.Spot,Spot,스포트라이트
 ,Engine::EMaterialDomain.Decal,Decal,데칼
+,Engine::EMaterialDomain.Particle,Particle,파티클
 ,Engine::EMaterialDomain.PostProcess,Post Process,후처리
 ,Engine::EMaterialDomain.Surface,Surface,표면
 ,Engine::EMaterialDomain.Terrain,Terrain,지형
@@ -1560,10 +1561,12 @@
 ,PROP_OWNER_CLIENT_ID,Owner Client ID,소유자 클라이언트 ID
 ,PROP_PARAMETERS,Parameters,매개변수
 ,PROP_PARENT_EMITTER_INDEX,Parent Emitter Index,부모 이미터 인덱스
+,PROP_PARTICLE_CAMERA_WRAP_BOX,Camera Wrap Volume,카메라 랩어라운드 볼륨
 ,PROP_PARTICLE_SPEED,Particle Speed,파티클 속도
 ,PROP_PARTICLE_TRACKS,Particle Tracks,파티클 트랙
 ,PROP_PARTICLE_USE_SCENE_RAIN,Use Scene Rain,씬 강우 사용
 ,PROP_PARTICLE_USE_SCENE_WIND,Use Scene Wind,씬 바람 사용
+,PROP_PARTICLE_WEATHER_OCCLUSION,Weather Occlusion,날씨 차폐(지붕 아래 숨김)
 ,PROP_PASS_SHADERS,Pass Shaders,패스별 셰이더
 ,PROP_PEAK_INTENSITY,Peak Intensity,최대 강도
 ,PROP_PERSISTENT_GROUP,Persistent Group,지속 그룹

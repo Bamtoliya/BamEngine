@@ -176,9 +176,10 @@ void Renderer::DispatchGpuParticleUpdates()
 		if (albedo) constants->control.x |= GpuParticleSpawnAlbedo;
 		// 화면 깊이 충돌: 같은 장면을 그린 지난 프레임 G-Buffer(t0·t1·t4, space3, 조명 패스와 같은 자리)와 그 카메라. 없으면 이번 단계는 충돌 없이 움직인다.
 		RHITexture* sceneTextures[3] = {};
+		const auto view = std::find_if(m_ParticleCollisionViews.begin(), m_ParticleCollisionViews.end(),
+			[&update](const ParticleCollisionView& v) { return v.scene == update.scene; });
 		if (constants->control.x & GpuParticleSpawnSceneDepth)
 		{
-			const auto view = std::find_if(m_ParticleCollisionViews.begin(), m_ParticleCollisionViews.end(), [&update](const ParticleCollisionView& v) { return v.scene == update.scene; });
 			if (view != m_ParticleCollisionViews.end())
 			{
 				auto& targets = RenderTargetManager::Get();
@@ -189,6 +190,24 @@ void Renderer::DispatchGpuParticleUpdates()
 				constants->collisionCamera = vec4(view->cameraPosition, constants->collisionCamera.w);
 			}
 			if (!sceneTextures[0] || !sceneTextures[1] || !sceneTextures[2]) constants->control.x &= ~GpuParticleSpawnSceneDepth;
+		}
+		if ((constants->control.x & GpuParticleSpawnCameraWrap) && !(constants->control.x & GpuParticleSpawnSceneDepth))
+		{
+			if (view != m_ParticleCollisionViews.end())
+			{
+				constants->collisionCamera = vec4(view->cameraPosition, constants->collisionCamera.w);
+			}
+			else
+			{
+				for (const auto& vp : m_ViewportCameras)
+				{
+					if (vp.acceptsSceneSubmissions && vp.hasCamera)
+					{
+						constants->collisionCamera = vec4(vp.cameraBuffer.cameraPosition, constants->collisionCamera.w);
+						break;
+					}
+				}
+			}
 		}
 
 		// t6, space3 = 표면 표, u0 = 입자 칸, t0·t1, space1 = 노이즈·알베도(Load로 읽어 샘플러가 필요 없다), b0, space3 = 상수 + 뼈

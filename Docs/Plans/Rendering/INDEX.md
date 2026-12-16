@@ -4,6 +4,7 @@
 
 - [AtmosphereAndLensEffectsPlan.md](AtmosphereAndLensEffectsPlan.md)
 - [GBufferRedesignPlan.md](GBufferRedesignPlan.md)
+- [GpuParticleAndMaterialExtensionPlan.md](GpuParticleAndMaterialExtensionPlan.md)
 - [GraphicsQualityImprovementPlan.md](GraphicsQualityImprovementPlan.md)
 - [MaterialShaderGraphIntegrationPlan.md](MaterialShaderGraphIntegrationPlan.md)
 - [RenderGraphPlan.md](RenderGraphPlan.md)

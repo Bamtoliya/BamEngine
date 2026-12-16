@@ -1,5 +1,6 @@
 #include "common.hlsli"
 #include "gpuParticle.hlsli"
+#include "weatherOcclusion.hlsli"
 
 // GPU 입자. 칸(GpuParticleState)의 위치·속도는 Compute(gpuParticleSpawnCS)가 생성하고 매 프레임 적분한다. 여기서는 나이로 크기·색·방향만 계산한다.
 // 출력은 gbufferSpriteVS와 같아 스프라이트용 픽셀 셰이더(gbufferSpritePS, gbufferSpriteLitPS 등)를 그대로 쓴다.
@@ -20,6 +21,7 @@ struct VS_OUTPUT
     float3 Tangent : TANGENT;
     float4 Color : COLOR0;
     nointerpolation float PickingId : TEXCOORD5;
+    float4 ParticleData : TEXCOORD1;
 };
 
 StructuredBuffer<GpuParticleState> g_Particles : register(t0, space2);
@@ -40,6 +42,7 @@ cbuffer GpuParticleConstants : register(b0, space2)
 static const uint FlagBillboardNone = 1u;
 static const uint FlagSurfaceDisk = 2u;
 static const uint FlagAlignVelocity = 4u;
+static const uint FlagWeatherOcclusion = 8u;
 
 VS_OUTPUT Discard()
 {
@@ -61,6 +64,8 @@ VS_OUTPUT main(VS_INPUT input, uint instanceId : SV_InstanceID)
     if (age < 0.0f || age >= p.Lifetime) return Discard();
 
     const float3 worldPos = mul(World, float4(p.Position, 1.0f)).xyz;
+    if ((flags & FlagWeatherOcclusion) != 0u && SampleWeatherOcclusion(worldPos) < 0.5f)
+        return Discard();
 
     // 수명 곡선(32칸 표): x 크기 배율, y 알파 배율
     const float t = saturate(age / p.Lifetime);
@@ -137,6 +142,7 @@ VS_OUTPUT main(VS_INPUT input, uint instanceId : SV_InstanceID)
     output.WorldPos = vertexWorld;
     output.Normal = normalize(axisX * input.Normal.x + axisY * input.Normal.y + axisZ * input.Normal.z);
     output.TexCoord = uvTransform.xy + input.TexCoord * uvTransform.zw;
+    output.ParticleData = float4(t, age, p.Lifetime, frac(sin((float)instanceId * 12.9898f + p.Birth * 78.233f) * 43758.5453f));
     output.Tangent = normalize(axisX);
     output.Color = input.Color * color;
     output.PickingId = SubUV.w;

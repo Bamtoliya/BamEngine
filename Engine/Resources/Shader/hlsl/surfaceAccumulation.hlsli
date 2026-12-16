@@ -3,6 +3,7 @@
 
 #include "common.hlsli"
 #include "shading_flags.hlsli"
+#include "weatherOcclusion.hlsli"
 
 // Phase W2: WeatherMap 기반 눈(Snow)·화산재(Ash) 표면 퇴적 공용 셰이더.
 // 지형(terrainPS), 일반/스킨드 메시·식생(gbufferPS), 임포스터(impostorOctahedralPS)에서 공용으로 호출한다.
@@ -77,8 +78,12 @@ float ApplySurfaceAccumulation(
 	if (altMask <= 0.001f)
 		return 0.0f;
 
+	const float skyExposure = occlusionExposure * SampleWeatherOcclusion(worldPos);
+	if (skyExposure <= 0.001f)
+		return 0.0f;
+
 	const float spatial = SampleSpatialWeatherFactor(worldPos.xz);
-	const float localAmount = saturate(amount * (0.45f + 0.55f * spatial) * altMask * occlusionExposure);
+	const float localAmount = saturate(amount * (0.45f + 0.55f * spatial) * altMask * skyExposure);
 	if (localAmount <= 0.001f)
 		return 0.0f;
 

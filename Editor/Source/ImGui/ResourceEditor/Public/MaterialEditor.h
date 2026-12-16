@@ -266,6 +266,7 @@ private:
 	bool IsDecalDomain() const;
 	static Engine::ResourceHandle<Engine::Shader> GetDecalVertexShader();
 	bool IsPostProcessDomain() const;
+	bool IsParticleDomain() const;
 	static bool IsGraphShader(const Engine::ResourceHandle<Engine::Shader>& handle);
 	void TryLoadLinkedShaderGraph();
 	// 사용자가 요청했을 때만 기본 그래프를 만들어 머티리얼에 연결한다.

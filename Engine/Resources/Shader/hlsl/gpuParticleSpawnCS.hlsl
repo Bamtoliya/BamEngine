@@ -48,6 +48,7 @@ static const uint FlagAlbedo = 32u;
 static const uint FlagCurl = 64u;
 static const uint FlagFloor = 128u;
 static const uint FlagSceneDepth = 256u;
+static const uint FlagCameraWrap = 512u;
 // EParticleCollisionResponse와 같은 순서
 static const uint ResponseBounce = 0u;
 static const uint ResponseSlide = 1u;
@@ -203,7 +204,16 @@ GpuParticleState Spawn(uint particle, float birth, uint flags)
     const float speed = lerp(SpeedLifetime.x, SpeedLifetime.y, Random(particle, 8u));
 
     const bool worldSpace = (flags & FlagWorldSpace) != 0u;
-    state.Position = worldSpace ? mul(World, float4(offset, 1.0f)).xyz : offset;
+    if ((flags & FlagCameraWrap) != 0u)
+    {
+        const float3 wrapExtents = max(BoxExtents.xyz, float3(1.0f, 1.0f, 1.0f));
+        const float3 randOffset = (float3(Random(particle, 3u), Random(particle, 4u), Random(particle, 5u)) * 2.0f - 1.0f) * wrapExtents;
+        state.Position = CollisionCamera.xyz + randOffset;
+    }
+    else
+    {
+        state.Position = worldSpace ? mul(World, float4(offset, 1.0f)).xyz : offset;
+    }
     state.Velocity = (worldSpace ? mul((float3x3)World, coneDir) : coneDir) * speed;
 
     if ((flags & FlagHold) != 0u)
@@ -374,6 +384,13 @@ void Integrate(inout GpuParticleState p, float clock, uint flags)
         hit = FindSceneDepthHit(next, moveVelocity, hitPoint, normal);
     }
     if (hit && !RespondToCollision(p, next, hitPoint, normal, hitFraction, moveVelocity, dt, worldSpace)) return;
+    if ((flags & FlagCameraWrap) != 0u)
+    {
+        const float3 extents = max(BoxExtents.xyz, float3(1.0f, 1.0f, 1.0f));
+        const float3 span = extents * 2.0f;
+        const float3 rel = next - CollisionCamera.xyz + extents;
+        next = CollisionCamera.xyz - extents + (rel - floor(rel / span) * span);
+    }
     p.Position = worldSpace ? next : mul(InvWorld, float4(next, 1.0f)).xyz;
 }
 

@@ -109,6 +109,11 @@ namespace Editor
 		return m_Material && m_Material->GetDomain() == Engine::EMaterialDomain::PostProcess;
 	}
 
+	bool MaterialEditor::IsParticleDomain() const
+	{
+		return m_Material && m_Material->GetDomain() == Engine::EMaterialDomain::Particle;
+	}
+
 	bool MaterialEditor::IsGraphShader(const Engine::ResourceHandle<Engine::Shader>& handle)
 	{
 		const auto* shader = handle.Get();
@@ -253,6 +258,7 @@ namespace Editor
 		if (IsPostProcessDomain()) return Engine::ShaderGraphCompiler::GeneratePostProcessMaterialHlsl(graph, m_GraphRegistry, outSource);
 		if (IsDecalDomain()) return Engine::ShaderGraphCompiler::GenerateDecalMaterialHlsl(graph, m_GraphRegistry, outSource);
 		if (IsTerrainDomain()) return Engine::ShaderGraphCompiler::GenerateTerrainMaterialHlsl(graph, m_GraphRegistry, outSource);
+		if (IsParticleDomain()) return Engine::ShaderGraphCompiler::GenerateParticleMaterialHlsl(graph, m_GraphRegistry, outSource);
 		if (m_Material && m_Material->GetPrimaryPassType() == Engine::ERenderPassType::ForwardTransparent)
 			return Engine::ShaderGraphCompiler::GenerateForwardTransparentMaterialHlsl(graph, m_GraphRegistry, outSource);
 		return Engine::ShaderGraphCompiler::GenerateGBufferMaterialHlsl(graph, m_GraphRegistry, outSource);
@@ -356,9 +362,11 @@ namespace Editor
 
 		if (!engineVertex)
 		{
-			m_LastGraphDiagnostic = Engine::ShaderGraphCompiler::GenerateGBufferMaterialVS(m_ShaderGraph.Data, m_GraphRegistry, candidateVs,
-				primaryPass == Engine::ERenderPassType::ForwardTransparent ? Engine::EShaderOutputTarget::ForwardTransparent
-				: Engine::EShaderOutputTarget::GBuffer);
+			m_LastGraphDiagnostic = IsParticleDomain()
+				? Engine::ShaderGraphCompiler::GenerateParticleMaterialVS(m_ShaderGraph.Data, m_GraphRegistry, candidateVs)
+				: Engine::ShaderGraphCompiler::GenerateGBufferMaterialVS(m_ShaderGraph.Data, m_GraphRegistry, candidateVs,
+					primaryPass == Engine::ERenderPassType::ForwardTransparent ? Engine::EShaderOutputTarget::ForwardTransparent
+					: Engine::EShaderOutputTarget::GBuffer);
 			if (!m_LastGraphDiagnostic.Succeeded())
 			{
 				build.MaterialCurrent = false;
@@ -464,9 +472,11 @@ namespace Editor
 		std::string candidateVsHlsl;
 		if (!engineVertex)
 		{
-			auto diagVs = Engine::ShaderGraphCompiler::GenerateGBufferMaterialVS(graph, m_GraphRegistry, candidateVsHlsl,
-				primaryPass == Engine::ERenderPassType::ForwardTransparent ? Engine::EShaderOutputTarget::ForwardTransparent
-				: Engine::EShaderOutputTarget::GBuffer);
+			auto diagVs = IsParticleDomain()
+				? Engine::ShaderGraphCompiler::GenerateParticleMaterialVS(graph, m_GraphRegistry, candidateVsHlsl)
+				: Engine::ShaderGraphCompiler::GenerateGBufferMaterialVS(graph, m_GraphRegistry, candidateVsHlsl,
+					primaryPass == Engine::ERenderPassType::ForwardTransparent ? Engine::EShaderOutputTarget::ForwardTransparent
+					: Engine::EShaderOutputTarget::GBuffer);
 			if (!diagVs.Succeeded())
 			{
 				build.StatusKey = "MaterialEditor.CompileFailed";

@@ -4,6 +4,7 @@
 #include "common.hlsli"
 #include "waterSurface.hlsli"
 #include "rainRipples.hlsli"
+#include "weatherOcclusion.hlsli"
 
 struct PS_INPUT
 {
@@ -293,7 +294,8 @@ float4 main(PS_INPUT input, bool frontFace : SV_IsFrontFace) : SV_TARGET
     }
     // 물체 항적 높이장(B1)과 우천 동심원 빗방울 파장(Phase W2)의 기울기를 더한다.
     const float3 wake = WaterWakeSample(input.RestXZ);
-    const float2 rainRippleSlope = EvaluateRainRippleSlope(input.RestXZ, length(commonData.CameraPos - input.WorldPos), commonData.WeatherParams.z);
+    const float waterSkyExposure = SampleWeatherOcclusion(input.WorldPos);
+    const float2 rainRippleSlope = EvaluateRainRippleSlope(input.RestXZ, length(commonData.CameraPos - input.WorldPos), commonData.WeatherParams.z, waterSkyExposure);
     const float2 extraSlope = wake.yz + rainRippleSlope;
     [branch] if (any(extraSlope != 0.0f))
     {

@@ -2084,6 +2084,27 @@ EResult DirectX12RHI::EndRenderPass()
         barrier.Transition.StateAfter = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
         texture->SetCurrentState(D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
     }
+    if (rtCount == 0 && !m_CurrentRenderPass->GetDepthStencilName().empty())
+    {
+        if (RenderTarget* ds = RenderTargetManager::Get().GetRenderTarget(m_CurrentRenderPass->GetDepthStencilName()))
+        {
+            if (auto* depthTex = static_cast<DirectX12Texture*>(ds->GetTexture());
+                depthTex && HasFlag(depthTex->GetUsage(), ETextureUsage::Sampler))
+            {
+                const D3D12_RESOURCE_STATES before = depthTex->GetCurrentState();
+                if ((before & D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE) == 0)
+                {
+                    D3D12_RESOURCE_BARRIER& barrier = barriers[barrierCount++];
+                    barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+                    barrier.Transition.pResource = static_cast<ID3D12Resource*>(depthTex->GetNativeHandle());
+                    barrier.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+                    barrier.Transition.StateBefore = before;
+                    barrier.Transition.StateAfter = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
+                    depthTex->SetCurrentState(D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+                }
+            }
+        }
+    }
     if (barrierCount > 0)
         m_CommandList->ResourceBarrier(barrierCount, barriers);
     m_CurrentRenderPass = nullptr;
@@ -2515,6 +2536,8 @@ EResult DirectX12RHI::ApplyShaderResources()
         {
             m_CommandList->SetGraphicsRootDescriptorTable(1, m_SrvAllocator->GetGPUHandle(m_LastAppliedSrvTableIndex));
             m_CommandList->SetGraphicsRootDescriptorTable(7, m_SrvAllocator->GetGPUHandle(m_LastAppliedSrvTableIndex + MAX_MATERIAL_TEXTURE_SLOTS));
+            if (m_BindlessSupported)
+                m_CommandList->SetGraphicsRootDescriptorTable(BINDLESS_TEXTURE_ROOT_INDEX, m_SrvAllocator->GetGPUHandle(0));
         }
         return EResult::Success;
     }
@@ -2879,6 +2902,8 @@ EResult DirectX12RHI::ApplyShaderResources()
     {
         m_CommandList->SetGraphicsRootDescriptorTable(1, m_SrvAllocator->GetGPUHandle(tableIndex));
         m_CommandList->SetGraphicsRootDescriptorTable(7, m_SrvAllocator->GetGPUHandle(tableIndex + MAX_MATERIAL_TEXTURE_SLOTS));
+        if (m_BindlessSupported)
+            m_CommandList->SetGraphicsRootDescriptorTable(BINDLESS_TEXTURE_ROOT_INDEX, m_SrvAllocator->GetGPUHandle(0));
     }
 
     if (!reuseTable)
@@ -3131,6 +3156,14 @@ uint32 DirectX12RHI::GetBindlessIndex(RHITexture* texture)
         dxTexture->SetCurrentState(readState);
     }
     return dxTexture->GetSRVDescriptorIndex();
+}
+uint32 DirectX12RHI::PeekBindlessIndex(RHITexture* texture) const
+{
+    if (!m_BindlessSupported || !texture || !texture->GetNativeHandle()) return INVALID_BINDLESS_INDEX;
+    if (texture->GetDimension() != ETextureDimension::Texture2D || !HasFlag(texture->GetUsage(), ETextureUsage::Sampler)) return INVALID_BINDLESS_INDEX;
+    const auto* dxTexture = static_cast<const DirectX12Texture*>(texture);
+    const uint32 index = dxTexture->GetSRVDescriptorIndex();
+    return index == UINT32_MAX ? INVALID_BINDLESS_INDEX : index;
 }
 
 uint32 DirectX12RHI::GetBindlessIndex(RHIBuffer* buffer)

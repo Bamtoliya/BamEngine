@@ -99,9 +99,20 @@
 | --- | --- | --- | --- |
 | **Phase W1** | **통합 WeatherMap & `SceneWeatherComponent` 확장 (2026-12-16 완료)** | `SceneWeatherComponent.h`, `Engine.csv`, `SceneEnvironment.h/.cpp`, `CameraBuffer.h`, `common.hlsli`, `DeferredSceneRenderer.cpp`, `BINDING_LAYOUT.md` | `ESceneWeather`에 `Snow`/`Blizzard`/`Ashfall` 및 `EWeatherAccumulationType`·`WeatherParams`·`WeatherMapParams` 추가(`CommonData` 17,824B) |
 | **Phase W2** | **표면 퇴적 & 식생·캐릭터·수면 반응 (2026-12-16 완료)** | `surfaceAccumulation.hlsli`, `rainRipples.hlsli`, `terrainPS.hlsl`, `terrainPuddles.hlsli`, `gbufferPS.hlsl`, `impostorOctahedralPS.hlsl`, `foliageWind.hlsli`, `waterSurfacePS.hlsl` | `NatureValley` MCP 3종(Rain/Snow/Ashfall) 캡처로 눈더미 법선 요철·식생 서리/파묻힘·화산재 잔열·호수 동심원 빗방울 파장 확인 완료 |
-| **Phase W3** | **탑다운 날씨 차폐 깊이 맵 (`WeatherOcclusionPass`)** | `DeferredSceneRenderer`, `RendererPasses`, `surfaceAccumulation.hlsli`, `rainRipples.hlsli`, `SurfaceWetnessReceiverComponent` | 지붕·다리·처마 아래에서 눈/재 퇴적, 캐릭터 젖음, 수면 빗방울 파장이 모두 자연스럽게 차단됨 (평상시 GPU 비용 `< 0.1 ms`) |
-| **Phase W4** | **다종 강수 입자 (`Snow` / `Ash` + 차폐 연동)** | `SceneRainRenderer.*`, 강수 셰이더, `WeatherVolumeComponent` | 눈(느린 나선 낙하)·재(부유+불씨) 입자가 바람과 연동되고, 탑다운 차폐로 실내/지붕 아래로 뚫고 들어오지 않음 |
-| **Phase W5** | **눈/재 발자국 변형 (`SurfaceDeformMap` 핑퐁 Compute)** | `surfaceDeformCS.hlsl`, `DeferredSceneRenderer`, `terrainPS.hlsl`, `FoliageInteractorComponent` 공용 연동 | 인터랙터/캐릭터 이동 시 눈밭·재에 파인 발자국(법선·AO·바닥 노출)이 남고, 강설 시 서서히 메워짐 |
+| **Phase W3** | **탑다운 날씨 차폐 깊이 맵 (`WeatherOcclusionPass`) + 먹구름 연동 (2026-12-16 완료)** | `RHI.h`, `DirectX12RHI.h/.cpp`, `CameraBuffer.h`, `common.hlsli`, `DeferredSceneRenderer.h/.cpp`, `weatherOcclusion.hlsli`, `surfaceAccumulation.hlsli`, `surfaceWetness.hlsli`, `terrainPuddles.hlsli`, `waterSurfacePS.hlsl`, `BINDING_LAYOUT.md` | `DirectX12RHI` Graphics Bindless SRV(`t0.., space4`) 바인딩 + Depth-Only `PIXEL_SHADER_RESOURCE` 전이, 512×512 `D32_FLOAT` 64m 탑다운 오클루전 패스(`0.5m` 스냅), `VolumetricCloud` 먹구름 연동 구현. `NatureValley` MCP 임시 지붕(`12×0.5×12`) 테스트에서 Snow/Rain/Ashfall 3종 모두 지붕 아래 퇴적·젖음·수면 빗방울 파장 차단 및 RHI/D3D12 오류 0건 확인 |
+| **Phase W4** | **다종 강수 입자 (`Snow` / `Ash` + 차폐 연동) — 보류 (클라이언트·에셋 레벨 이관)** | 범용 GPU 파티클 시스템 도입 후 프로젝트/에셋 레벨에서 구현 | **설계 경계 결정(B안, 2026-12-16)**: 눈·화산재·불씨 등 장르 특화 강수 연출을 엔진 코어 전용 패스에 추가하지 않고, 범용 GPU 파티클 시스템 위에서 클라이언트가 조합하도록 이관 |
+| **Phase W5** | **눈/재 발자국 변형 (`SurfaceDeformMap` 핑퐁 Compute) — 보류 (클라이언트·에셋 레벨 이관)** | 범용 표면 변형/머티리얼 확장 계층 도입 후 프로젝트/에셋 레벨에서 구현 | **설계 경계 결정(B안, 2026-12-16)**: 엔진 코어에 눈/재 전용 발자국 패스를 하드코딩하지 않고, 추후 범용 핑퐁 변형/머티리얼 확장 계층 위에서 클라이언트가 선택적으로 활용하도록 이관 |
+
+> **엔진·클라이언트 경계 마감 결정 (2026-12-16, B안 채택)**
+> - **엔진 코어 마감 범위 (W1~W3)**: Bindless Graphics SRV 바인딩, Depth-Only 리소스 전이, Top-Down Weather Occlusion Depth 패스 인프라(`WeatherOcclusionPass`), 전역 날씨 상수 채널(`CameraBuffer`), 기본 표면 젖음·퇴적·수면 파장·먹구름 연동까지로 엔진 측 작업을 마감한다.
+> - **클라이언트·에셋 이관 범위 (W4~W5)**: 장르·아트 디렉션 종속성이 높은 특수 강수 파티클(W4)과 눈/재 전용 발자국 변형(W5)은 엔진 코어 비대화를 막기 위해 보류하고, 범용 GPU 파티클/머티리얼 확장 계층 구축 이후 클라이언트 레벨로 이관한다.
+> - **후속 우선순위**: 모든 프로젝트에 공통으로 이득이 되는 `GraphicsQualityImprovementPlan`(UR-11 톤매핑·라이팅·Probe GI·후처리)으로 진행한다.
+>
+> **확인된 시각 품질 한계 및 후속 개선 항목 (2026-12-16 실환경 검증 기록)**
+> 1. **이파리 적설 과백화**: 나뭇잎·식생에 눈이 쌓일 때 하얗게 과도하게 새어 보이는 현상(알베도·덮임 강도·잎 투과 감쇠 조정 필요).
+> 2. **퇴적 볼륨·층감 부족**: 눈/화산재가 쌓인 표면의 두께감·적층 경계(버텍스 팽창/높이 맵 기반 턱·입체감)가 충분히 드러나지 않음.
+> 3. **수면 아래 지형 퇴적 누수**: 호수 수면 아래에 잠긴 지형 바닥에도 눈·화산재·불씨 효과가 그대로 적용됨(수면 고도 또는 수중 영역 기준 퇴적 차단 필요).
+> 4. **어두운 먹구름·적층운 표현 부족**: 현재 `VolumetricCloud`의 Albedo·Extinction 변조만으로는 두껍고 어두운 비구름(적층운/난층운)의 밀도·하부 음영이 충분히 드러나지 않음.
 
 ---
 

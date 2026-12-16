@@ -216,6 +216,7 @@ public:
 #pragma region Bindless
 public:
 	virtual uint32 GetBindlessIndex(RHITexture* texture) override;
+	virtual uint32 PeekBindlessIndex(RHITexture* texture) const override;
 	virtual uint32 GetBindlessIndex(RHIBuffer* buffer) override;
 	// 버퍼가 해제될 때 번호를 지연 반환한다.
 	void ReleaseBindlessBuffer(uint32 descriptorIndex);

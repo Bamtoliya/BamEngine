@@ -13,6 +13,9 @@
 #include "RHI.h"
 #include "Shader.h"
 #include "MaterialInterface.h"
+#include "Mesh.h"
+#include "StaticMeshRendererComponent.h"
+#include "InstanceData.h"
 #include "PlatformPath.h"
 #include "RHIBuffer.h"
 #include "RHIPipeline.h"
@@ -255,8 +258,10 @@ void Engine::DeferredSceneRenderer::Free()
 	m_FoliageTrail = {};
 	for (auto*& buffer : m_LocalLightBuffer)
 		Safe_Release(buffer);
+	m_WeatherOcclusionPipeline = nullptr;
+	m_WeatherOcclusionDepthValid = false;
 	m_LightingPipeline = nullptr;
-	for (RenderPassID* pass : { &m_SssBlurPassID, &m_SssCompositePassID, &m_TemporalPassID, &m_TranslucentMotionPassID, &m_MotionPassID, &m_DecalPassID, &m_ForwardDecalPassID, &m_TranslucentDepthPassID, &m_OitAccumPassID, &m_OitCompositePassID, &m_ShadowTransmittancePassID, &m_DistortionWritePassID, &m_DistortionCompositePassID })
+	for (RenderPassID* pass : { &m_WeatherOcclusionPassID, &m_SssBlurPassID, &m_SssCompositePassID, &m_TemporalPassID, &m_TranslucentMotionPassID, &m_MotionPassID, &m_DecalPassID, &m_ForwardDecalPassID, &m_TranslucentDepthPassID, &m_OitAccumPassID, &m_OitCompositePassID, &m_ShadowTransmittancePassID, &m_DistortionWritePassID, &m_DistortionCompositePassID })
 	{
 		if (*pass != INVALID_PASS_ID && Engine::RenderPassManager::IsCreated())
 			Engine::RenderPassManager::Get().RemoveRenderPass(*pass);
@@ -283,6 +288,7 @@ void Engine::DeferredSceneRenderer::Free()
 	m_Decals.clear();
 	removeTarget(m_DistortionOffsetTargetName);
 	removeTarget(m_SssTempTargetName);
+	removeTarget(m_WeatherOcclusionDepthName);
 	m_SubsurfaceActive = false;
 	m_AmbientSource = EAmbientSource::Unknown;
 	removeTarget(m_TranslucentDepthTargetName);
@@ -346,6 +352,7 @@ void Engine::DeferredSceneRenderer::Submit(const CameraBuffer& cameraBuffer, Sce
 			m_FoliageTrail.Origin.x, m_FoliageTrail.Origin.y, 1.0f / FoliageTrail::WorldSpan, 1.0f);
 	}
 	viewCamera.surfaceWetness = passes.AcceptSceneMeshes ? environment.SurfaceWetness : 0.0f;
+	viewCamera.globalMaterialParams = Renderer::Get().GetGlobalMaterialParams();
 	viewCamera.weatherParams = vec4(0.0f);
 	viewCamera.weatherMapParams = vec4(0.0f);
 	if (passes.AcceptSceneMeshes)
@@ -363,6 +370,8 @@ void Engine::DeferredSceneRenderer::Submit(const CameraBuffer& cameraBuffer, Sce
 			const vec2 drift = windDir * (driftSpeed * viewCamera.time);
 			viewCamera.weatherMapParams = vec4(drift.x, drift.y, 1.0f / w.WeatherMapScale, w.WeatherMapContrast);
 		}
+		const bool needOcclusion = (w.Accumulation > 0.001f || w.Rain > 0.01f || environment.SurfaceWetness > 0.01f);
+		SubmitWeatherOcclusionPass(viewCamera, passes, sceneToQuery, needOcclusion, viewCamera);
 	}
 	viewCamera.rainWetnessCount = 0;
 	viewCamera.groundWetness.CenterAndWidth.w = 0.0f;
@@ -666,6 +675,28 @@ Engine::SkyAtmosphereData Engine::DeferredSceneRenderer::BuildSkyAtmosphereData(
 		skyData.Cloud.CloudAlbedo = cloud.CloudAlbedo;
 		skyData.Cloud.ExtinctionFactor = cloud.ExtinctionFactor;
 		skyData.Cloud.PowderExtinction = cloud.PowderExtinction;
+
+		// 날씨 강수(비·눈보라·화산재)에 따라 구름을 묵직한 먹구름·설운·화산재 암운 톤으로 연동한다.
+		const f32 rainStorm = std::clamp(environment.Weather.Rain, 0.0f, 1.0f);
+		const f32 snowStorm = std::clamp(environment.Weather.Snow, 0.0f, 1.0f);
+		const f32 ashStorm = std::clamp(environment.Weather.Ash, 0.0f, 1.0f);
+		if (rainStorm > 0.001f)
+		{
+			skyData.Cloud.CloudAlbedo = glm::mix(skyData.Cloud.CloudAlbedo, cloud.CloudAlbedo * vec3(0.45f, 0.49f, 0.56f), rainStorm);
+			skyData.Cloud.ExtinctionFactor *= 1.0f + 0.55f * rainStorm;
+			skyData.Cloud.AmbientOcclusionStrength = std::max(skyData.Cloud.AmbientOcclusionStrength, 0.35f * rainStorm);
+		}
+		if (snowStorm > 0.001f)
+		{
+			skyData.Cloud.CloudAlbedo = glm::mix(skyData.Cloud.CloudAlbedo, cloud.CloudAlbedo * vec3(0.68f, 0.72f, 0.78f), snowStorm);
+			skyData.Cloud.ExtinctionFactor *= 1.0f + 0.25f * snowStorm;
+		}
+		if (ashStorm > 0.001f)
+		{
+			skyData.Cloud.CloudAlbedo = glm::mix(skyData.Cloud.CloudAlbedo, cloud.CloudAlbedo * vec3(0.28f, 0.26f, 0.25f), ashStorm);
+			skyData.Cloud.ExtinctionFactor *= 1.0f + 0.75f * ashStorm;
+			skyData.Cloud.AmbientOcclusionStrength = std::max(skyData.Cloud.AmbientOcclusionStrength, 0.45f * ashStorm);
+		}
 	}
 
 	return skyData;
@@ -1146,6 +1177,190 @@ Engine::RHITexture* Engine::DeferredSceneRenderer::UpdateFoliageTrail(RHI& rhi, 
 	m_FoliageTrail.ViewID = viewID;
 	m_FoliageTrail.WriteIndex ^= 1u;
 	return outTex;
+}
+
+void Engine::DeferredSceneRenderer::SubmitWeatherOcclusionPass(const CameraBuffer& viewCamera, const DeferredScenePassBindings& passes,
+	const Scene* scene, bool needOcclusion, CameraBuffer& outCamera)
+{
+	outCamera.weatherOcclusionBounds = vec4(0.0f);
+	outCamera.weatherOcclusionTextureIndex = RHI::INVALID_BINDLESS_INDEX;
+
+	auto& renderer = Engine::Renderer::Get();
+	auto* rhi = renderer.GetRHI();
+	if (!needOcclusion || !scene || !rhi || renderer.GetRHIType() != ERHIType::DirectX12)
+	{
+		if (m_WeatherOcclusionPassID != INVALID_PASS_ID && Engine::RenderPassManager::IsCreated())
+		{
+			if (auto* pass = Engine::RenderPassManager::Get().GetRenderPassByID(m_WeatherOcclusionPassID))
+				pass->SetEnabled(false);
+		}
+		return;
+	}
+
+	auto& rpm = Engine::RenderPassManager::Get();
+	auto& rtm = Engine::RenderTargetManager::Get();
+	auto* geomPass = rpm.GetRenderPassByID(passes.Geometry);
+	if (!geomPass)
+		return;
+
+	constexpr uint32 occRes = 512u;
+	constexpr f32 occSpan = 64.0f;
+	constexpr f32 occHalf = occSpan * 0.5f;
+	constexpr f32 occDepthRange = 120.0f;
+	constexpr uint32 maxOccluders = 256u;
+
+	if (m_WeatherOcclusionDepthName.empty())
+	{
+		m_WeatherOcclusionDepthName = geomPass->GetName() + L"_WeatherOcclusionDepth";
+		if (!rtm.GetRenderTarget(m_WeatherOcclusionDepthName))
+		{
+			RenderTargetDesc rtDesc{};
+			rtDesc.name = m_WeatherOcclusionDepthName;
+			rtDesc.fixedSize = true;
+			rtDesc.textureDesc.width = occRes;
+			rtDesc.textureDesc.height = occRes;
+			rtDesc.textureDesc.format = ETextureFormat::D32_FLOAT;
+			rtDesc.textureDesc.dimension = ETextureDimension::Texture2D;
+			rtDesc.textureDesc.usage = ETextureUsage::DepthStencilTarget | ETextureUsage::Sampler;
+			if (!rtm.CreateRenderTarget(&rtDesc))
+			{
+				m_WeatherOcclusionDepthName.clear();
+				return;
+			}
+		}
+	}
+
+	auto* depthRT = rtm.GetRenderTarget(m_WeatherOcclusionDepthName);
+	RHITexture* depthTex = depthRT ? depthRT->GetTexture() : nullptr;
+	const uint32 bindlessIdx = depthTex ? rhi->PeekBindlessIndex(depthTex) : RHI::INVALID_BINDLESS_INDEX;
+	if (!depthTex || bindlessIdx == RHI::INVALID_BINDLESS_INDEX)
+		return;
+
+	if (m_WeatherOcclusionPassID == INVALID_PASS_ID)
+	{
+		RenderPassDesc desc{};
+		desc.name = geomPass->GetName() + L"_WeatherOcclusionPass";
+		desc.priority = (geomPass->GetPriority() > 0u) ? (geomPass->GetPriority() - 1u) : 0u;
+		desc.clearFlag = ERenderPassClearFlag::Depth;
+		desc.loadOperation = ERenderPassLoadOperation::RPLO_Discard;
+		desc.stencilLoadOperation = ERenderPassLoadOperation::RPLO_Clear;
+		desc.passType = ERenderPassType::PostProcess;
+		desc.acceptedBlendModes = EBlendMode::None;
+		desc.depthStencilName = m_WeatherOcclusionDepthName;
+		m_WeatherOcclusionPassID = rpm.RegisterRenderPass(std::move(desc));
+		if (m_WeatherOcclusionPassID == INVALID_PASS_ID)
+			return;
+	}
+
+	auto* occPass = rpm.GetRenderPassByID(m_WeatherOcclusionPassID);
+	if (!occPass)
+		return;
+
+	// 카메라 XZ를 0.5m(4텍셀) 배수로 스냅해 이동 시 처마 경계 깜빡임을 방지한다.
+	const f32 cx = std::floor(viewCamera.cameraPosition.x * 2.0f) * 0.5f;
+	const f32 cz = std::floor(viewCamera.cameraPosition.z * 2.0f) * 0.5f;
+	const f32 topY = viewCamera.cameraPosition.y + 80.0f;
+
+	struct OccluderDraw
+	{
+		Mesh* mesh = nullptr;
+		InstanceData instance{};
+	};
+	std::vector<OccluderDraw> draws;
+	draws.reserve(64u);
+
+	const auto& reg = scene->GetRegistry();
+	for (auto [entity, meshComp, transComp] : reg.view<const StaticMeshRendererComponent, const WorldTransformComponent>().each())
+	{
+		if (draws.size() >= maxOccluders)
+			break;
+		if (!meshComp.castShadow || !IsComponentEnabled(reg, entity, meshComp))
+			continue;
+		if (const auto* flag = reg.try_get<FlagComponent>(entity); flag && !HasFlag(flag->flags, EEntityFlag::Active | EEntityFlag::Visible))
+			continue;
+		auto* mesh = meshComp.meshHandle.Get();
+		if (!mesh || !mesh->GetPositionBuffer() || !mesh->GetIndexBuffer() || mesh->GetIndexCount() == 0)
+			continue;
+
+		const vec3 pos(transComp.worldMatrix[3]);
+		if (std::abs(pos.x - cx) > occHalf + 24.0f || std::abs(pos.z - cz) > occHalf + 24.0f)
+			continue;
+
+		OccluderDraw item{};
+		item.mesh = mesh;
+		item.instance.worldMatrix = transComp.worldMatrix;
+		item.instance.pickingData = vec4(0.0f);
+		item.instance.customData = vec4(0.0f);
+		draws.push_back(item);
+	}
+
+	occPass->SetEnabled(true);
+	const mat4 occView = glm::lookAtLH(vec3(cx, topY, cz), vec3(cx, topY - 1.0f, cz), vec3(0.0f, 0.0f, 1.0f));
+	const mat4 occProj = glm::orthoLH_ZO(-occHalf, occHalf, -occHalf, occHalf, 0.1f, occDepthRange);
+	const CameraBuffer occCamera = CameraBuffer::FromMatrices(occView, occProj, vec3(cx, topY, cz), viewCamera.time);
+
+	renderer.RegisterViewportCamera(occCamera, occPass, false, passes.Geometry);
+	renderer.SubmitCustomCommand(
+		[this, occCamera, draws = std::move(draws)](f32, RenderPass*) -> EResult
+		{
+			m_WeatherOcclusionDepthValid = true;
+			if (draws.empty())
+				return EResult::Success;
+			auto* rhi = Renderer::Get().GetRHI();
+			if (!rhi)
+				return EResult::Fail;
+
+			if (!m_WeatherOcclusionPipeline)
+			{
+				auto& rm = ResourceManager::Get();
+				auto vsHandle = rm.GetResourceHandle<Shader>(L"Resources/Shader/ShadowDepthVS");
+				auto psHandle = rm.GetResourceHandle<Shader>(L"Resources/Shader/ShadowDepthPS");
+				auto* vs = vsHandle.Get();
+				auto* ps = psHandle.Get();
+				if (!vs || !ps || !vs->GetRHIShader() || !ps->GetRHIShader())
+					return EResult::Success;
+
+				RHIPipelineDesc pDesc{};
+				pDesc.pipelineType = EPipelineType::Graphics;
+				pDesc.vertexShader = vs->GetRHIShader();
+				pDesc.pixelShader = ps->GetRHIShader();
+				pDesc.inputLayouts = draws[0].mesh->GetInputLayoutDescs();
+				pDesc.topology = ETopology::TriangleList;
+				pDesc.cullMode = ECullMode::None; // 단면 평면 지붕도 위에서 차폐
+				pDesc.fillMode = EFillMode::Solid;
+				pDesc.depthStencilState.depthTestEnable = true;
+				pDesc.depthStencilState.depthWriteEnable = true;
+				pDesc.depthStencilState.depthCompareOp = ECompareOp::Less;
+				pDesc.depthStencilAttachmentFormat = ETextureFormat::D32_FLOAT;
+				pDesc.colorAttachmentCount = 0;
+				m_WeatherOcclusionPipeline = PipelineManager::Get().GetOrCreatePipeline(pDesc);
+				if (!m_WeatherOcclusionPipeline)
+					return EResult::Success;
+			}
+
+			if (IsFailure(rhi->BindPipeline(m_WeatherOcclusionPipeline)))
+				return EResult::Fail;
+			if (IsFailure(rhi->BindConstantBuffer(&occCamera, sizeof(CameraBuffer), 0)))
+				return EResult::Fail;
+
+			for (std::size_t i = 0; i < draws.size(); ++i)
+			{
+				if (IsFailure(rhi->BindInstanceBuffer(&draws[i].instance, 1, static_cast<uint32>(sizeof(InstanceData)))))
+					return EResult::Fail;
+				if (IsFailure(draws[i].mesh->Bind(0)))
+					return EResult::Fail;
+				if (IsFailure(rhi->DrawIndexedInstanced(draws[i].mesh->GetIndexCount(), 1, 0, 0, 0)))
+					return EResult::Fail;
+			}
+			m_WeatherOcclusionDepthValid = true;
+			return EResult::Success;
+		}, m_WeatherOcclusionPassID);
+
+	if (geomPass->GetPriority() > 0u || m_WeatherOcclusionDepthValid)
+	{
+		outCamera.weatherOcclusionBounds = vec4(cx, cz, topY, 1.0f / occSpan);
+		outCamera.weatherOcclusionTextureIndex = bindlessIdx;
+	}
 }
 
 Engine::RHITexture* Engine::DeferredSceneRenderer::UpdateWaterWake(RHI& rhi, RHIPipeline& pipeline, const vec3& cameraPosition,

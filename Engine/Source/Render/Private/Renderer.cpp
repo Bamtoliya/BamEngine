@@ -182,4 +182,20 @@ EResult Renderer::EndFrame()
 	ClearFrameQueues();
 	return frameResult;
 }
+
+void Renderer::SetGlobalMaterialParam(uint32 slot, const vec4& value)
+{
+	if (slot < MaxGlobalMaterialParams)
+		m_GlobalMaterialParams[slot] = value;
+}
+
+vec4 Renderer::GetGlobalMaterialParam(uint32 slot) const
+{
+	return slot < MaxGlobalMaterialParams ? m_GlobalMaterialParams[slot] : vec4(0.0f);
+}
+
+void Renderer::ResetGlobalMaterialParams()
+{
+	m_GlobalMaterialParams.fill(vec4(0.0f));
+}
 #pragma endregion

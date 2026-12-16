@@ -210,6 +210,7 @@ enum GpuParticleSpawnFlag : uint32
 	GpuParticleSpawnCurl = 1u << 6,         // 와류(컬 노이즈)를 이동에 더한다
 	GpuParticleSpawnFloor = 1u << 7,        // 바닥 평면 충돌(높이 curlFloor.w, 응답 control.z)
 	GpuParticleSpawnSceneDepth = 1u << 8,   // 화면 깊이 충돌. 이 장면을 그린 G-Buffer가 없으면 Renderer가 끈다
+	GpuParticleSpawnCameraWrap = 1u << 9,   // 카메라 중심 BoxExtents 영역으로 초기 위치·적분을 무한 순환(랩어라운드)한다
 };
 
 // 이미터 하나의 생성·적분 Compute. 시뮬레이션 단계마다 하나씩 제출하고 제출 순서대로 실행한다(미리보기는 한 프레임에 여러 단계).
@@ -244,6 +245,7 @@ enum GpuParticleFlag : uint32
 	GpuParticleBillboardNone = 1u << 0, // 카메라를 보지 않고 XY 평면에 눕힌다
 	GpuParticleSurfaceDisk = 1u << 1,   // 수평 원판(충격파)
 	GpuParticleAlignVelocity = 1u << 2, // 화면에 투영한 속도 방향으로 돌린다
+	GpuParticleWeatherOcclusion = 1u << 3, // 탑다운 날씨 차폐 깊이 맵 아래의 입자를 숨긴다
 };
 
 // 이미터 하나의 GPU 입자를 인스턴스 그리기 한 번으로 그린다. state는 같은 프레임의 GpuParticleUpdateCommand가 채운다.

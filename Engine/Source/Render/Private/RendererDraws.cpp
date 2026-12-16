@@ -174,10 +174,9 @@ EResult Renderer::RenderGpuParticles(const vector<GpuParticleDrawCommand>& comma
 	const SpriteTimer timer{ m_SpriteStats };
 	for (const auto& command : commands)
 	{
-		if (!command.mesh || !command.material || !command.texture || !command.state || command.count == 0) continue;
+		if (!command.mesh || !command.material || !command.state || command.count == 0) continue;
 		if (frustum && command.worldBounds && !FrustumCuller::TestBoundingBox(*frustum, *command.worldBounds)) continue;
-		RHITexture* texture = command.texture->GetRHITexture();
-		if (!texture || !command.mesh->GetIndexBuffer()) continue;
+		if (!command.mesh->GetIndexBuffer()) continue;
 
 		// 머티리얼의 픽셀 셰이더·블렌드·깊이는 그대로 두고 정점 셰이더만 GPU 입자용으로 바꾼다.
 		RHIPipelineDesc desc = passDesc;
@@ -186,7 +185,20 @@ EResult Renderer::RenderGpuParticles(const vector<GpuParticleDrawCommand>& comma
 		RHIPipeline* pipeline = PipelineManager::Get().GetOrCreatePipeline(desc);
 		if (!pipeline) continue;
 
-		if (IsFailure(m_RHI->BindPipeline(pipeline)) || IsFailure(m_RHI->BindTextureSampler(texture, sampler, 0)) || IsFailure(command.mesh->Bind(0)) ||
+		if (IsFailure(m_RHI->BindPipeline(pipeline)) || IsFailure(command.material->Bind(2)))
+			return EResult::Fail;
+
+		// 머티리얼이 슬롯 0 텍스처를 직접 바인딩하지 않은 기존 이펙트만 이미터/폴백 텍스처로 t0를 채운다.
+		if (!command.material->GetTextureBySlot(0) && command.texture)
+		{
+			if (RHITexture* texture = command.texture->GetRHITexture())
+			{
+				if (IsFailure(m_RHI->BindTextureSampler(texture, sampler, 0)))
+					return EResult::Fail;
+			}
+		}
+
+		if (IsFailure(command.mesh->Bind(0)) ||
 			IsFailure(m_RHI->BindConstantBuffer(&command.constants, sizeof(GpuParticleConstants), 1)) ||
 			IsFailure(m_RHI->BindInstanceBuffer(command.state.get(), 0)) ||
 			IsFailure(m_RHI->DrawIndexedInstanced(command.mesh->GetIndexCount(), command.count)))

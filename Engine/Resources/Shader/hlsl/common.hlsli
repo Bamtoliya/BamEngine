@@ -35,6 +35,10 @@ struct CommonData
 	float4 GroundWetnessWater[1024];
 	float4 WeatherParams;    // x: Accumulation (0..1), y: Type (0=None, 1=Snow, 2=Ash), z: RainIntensity, w: MinAltitude (m)
 	float4 WeatherMapParams; // xy: Wind drift XZ (m), z: 1/Scale (0=disabled), w: Contrast (0..1)
+	float4 WeatherOcclusionBounds; // xy: centerXZ, z: topY, w: 1/Span (0=disabled)
+	uint   WeatherOcclusionTextureIndex;
+	uint3  WeatherOcclusionPadding;
+	float4 GlobalMaterialParams[16]; // Phase E3: 범용 전역 머티리얼 파라미터 (MPC)
 };
 
 #ifdef BAM_COMMON_SDL_VERTEX_BINDING

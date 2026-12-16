@@ -1064,6 +1064,10 @@
         {
           "name": "PostProcess",
           "value": 3
+        },
+        {
+          "name": "Particle",
+          "value": 4
         }
       ]
     },
@@ -16294,6 +16298,40 @@
           "metadata": {
             "Category": "CATEGORY_PARTICLE_EMISSION",
             "DisplayName": "PROP_GPU_SIMULATION",
+            "Editable": true,
+            "Optional": true
+          }
+        },
+        {
+          "name": "cameraWrapBox",
+          "qualifiedName": "Engine::ParticleEmitterData::cameraWrapBox",
+          "access": "public",
+          "type": "bool",
+          "canonicalType": "bool",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_PARTICLE_EMISSION",
+            "DisplayName": "PROP_PARTICLE_CAMERA_WRAP_BOX",
+            "EditCondition": "gpuSimulation",
+            "Editable": true,
+            "Optional": true
+          }
+        },
+        {
+          "name": "weatherOcclusion",
+          "qualifiedName": "Engine::ParticleEmitterData::weatherOcclusion",
+          "access": "public",
+          "type": "bool",
+          "canonicalType": "bool",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_PARTICLE_EMISSION",
+            "DisplayName": "PROP_PARTICLE_WEATHER_OCCLUSION",
+            "EditCondition": "gpuSimulation",
             "Editable": true,
             "Optional": true
           }

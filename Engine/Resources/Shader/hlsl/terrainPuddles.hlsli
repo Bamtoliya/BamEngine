@@ -125,7 +125,8 @@ void ApplyDynamicTerrainWaterRipples(TerrainPixel pixel, float puddleAmount, ino
 		return;
 
 	const float rainStrength = max(commonData.WeatherParams.z, commonData.SurfaceWetness * 0.65f);
-	const float2 rainSlope = EvaluateRainRippleSlope(pixel.WorldPos.xz, pixel.CameraDist, rainStrength) * puddleAmount;
+	const float skyExposure = SampleWeatherOcclusion(pixel.WorldPos);
+	const float2 rainSlope = EvaluateRainRippleSlope(pixel.WorldPos.xz, pixel.CameraDist, rainStrength, skyExposure) * puddleAmount;
 	if (any(rainSlope != 0.0f))
 	{
 		normal = normalize(normal + float3(-rainSlope.x, 0.0f, -rainSlope.y));

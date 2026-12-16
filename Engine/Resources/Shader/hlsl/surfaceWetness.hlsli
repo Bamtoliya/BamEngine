@@ -2,6 +2,7 @@
 #define BAM_SURFACE_WETNESS_HLSLI
 
 #include "common.hlsli"
+#include "weatherOcclusion.hlsli"
 
 void ApplySurfaceWetnessAmount(inout float3 albedo, inout float roughness, float metallic, float wetness)
 {
@@ -55,8 +56,9 @@ void ApplySurfaceWetness(inout float3 albedo, inout float roughness, float metal
 		const float contribution = patch.PositionAndStrength.w * facing * thickness * falloff;
 		impactWetness += (1.0f - impactWetness) * contribution;
 	}
-	const float baseWetness = max(commonData.SurfaceWetness, SampleGroundWetness(worldPos, worldNormal));
-	ApplySurfaceWetnessAmount(albedo, roughness, metallic, max(baseWetness, impactWetness));
+	const float skyExposure = SampleWeatherOcclusion(worldPos);
+	const float baseWetness = max(commonData.SurfaceWetness * skyExposure, SampleGroundWetness(worldPos, worldNormal));
+	ApplySurfaceWetnessAmount(albedo, roughness, metallic, max(baseWetness, impactWetness * skyExposure));
 	const float impactContrast = max(0.0f, impactWetness - commonData.SurfaceWetness) * (1.0f - metallic);
 	albedo *= lerp(1.0f, 0.82f, impactContrast);
 }

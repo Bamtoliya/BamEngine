@@ -72,6 +72,14 @@ struct ENGINE_API ParticleEmitterData
 	PROPERTY(EDITABLE, ALLOW_MISSING, CATEGORY("CATEGORY_PARTICLE_EMISSION"), DISPLAY_NAME("PROP_GPU_SIMULATION"))
 	bool gpuSimulation = false;
 
+	// 켜면 GPU 시뮬레이션 입자가 카메라 중심 BoxExtents 영역을 무한 순환(랩어라운드)한다. 눈·재·먼지 등 환경 파티클용.
+	PROPERTY(EDITABLE, ALLOW_MISSING, CATEGORY("CATEGORY_PARTICLE_EMISSION"), EDITCONDITION(gpuSimulation), DISPLAY_NAME("PROP_PARTICLE_CAMERA_WRAP_BOX"))
+	bool cameraWrapBox = false;
+
+	// 켜면 탑다운 날씨 차폐 깊이 맵(WeatherOcclusion)을 참조해 지붕·다리 아래 입자를 숨긴다.
+	PROPERTY(EDITABLE, ALLOW_MISSING, CATEGORY("CATEGORY_PARTICLE_EMISSION"), EDITCONDITION(gpuSimulation), DISPLAY_NAME("PROP_PARTICLE_WEATHER_OCCLUSION"))
+	bool weatherOcclusion = false;
+
 	// Zero duration preserves the unbounded emission of existing assets.
 	PROPERTY(EDITABLE, ALLOW_MISSING, CATEGORY("CATEGORY_PARTICLE_EMISSION"), RANGE(0.0, 30.0, 0.02), DISPLAY_NAME("PROP_EMISSION_START_TIME"))
 	f32 emissionStartTime = 0.0f;

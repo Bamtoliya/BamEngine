@@ -327,12 +327,19 @@ namespace
 		Engine::TransformSystem::UpdateRootWorld(transform, worldTransform);
 	}
 
+	bool HasCustomParticleMesh(const Engine::ResourceHandle<Engine::Mesh>& handle)
+	{
+		if (!handle.IsValid()) return false;
+		const auto* mesh = handle.Get();
+		return mesh && mesh->GetKey() != L"QuadMesh";
+	}
+
 	// GPU 경로(gpuParticleSpawnCS + gbufferGpuParticleVS)가 이 이미터를 돌릴 수 있는가. 셰이더에 없는 기능을 쓰면 CPU로 둔다.
 	// edgeMode = 메시→파티클 변환 중인 MeshSurface 이미터. 그중 즉시 교체(hold)만 GPU로 돈다.
 	bool CanSimulateOnGpu(const Engine::ParticleEmitterData& emitterData, bool edgeMode, bool hold)
 	{
 		using namespace Engine;
-		if (!emitterData.gpuSimulation || emitterData.meshHandle.IsValid()) return false;
+		if (!emitterData.gpuSimulation || HasCustomParticleMesh(emitterData.meshHandle)) return false;
 		if (emitterData.triggerMode != EParticleEmitterTrigger::Continuous || emitterData.spawnShape == EParticleSpawnShape::Spline) return false;
 		if (edgeMode && !hold) return false;
 		if (!edgeMode && emitterData.emissionRate > 0.0f && emitterData.burstCount > 0) return false; // 방출률과 버스트를 함께 쓰면 태어나는 시각을 칸 번호로 풀 수 없다
@@ -753,7 +760,9 @@ void Engine::ParticleSystem::SimulateSceneParticles(Scene* scene, f32 dt)
 		const f32 entityDt = dt * CombatEffectService::GetEntityTimeScale(scene->GetRegistry(), entity);
 		// 무한 반복(재생 길이 0) 이펙트만 시뮬레이션 거리 밖에서 멈춘다. 길이가 있는 이펙트는 끝나야 정리되므로 계속 돈다.
 		const ParticleEffect* asset = effectComp.effectHandle.Get();
-		const bool culled = asset && asset->GetPlaybackDuration() <= 0.0f && !effectComp.stopEmission && IsBeyondSimulationDistance(vec3(transform.worldMatrix[3]));
+		const bool hasCameraWrapEmitter = asset && std::any_of(asset->GetEmitters().begin(), asset->GetEmitters().end(),
+			[](const ParticleEmitterData& em) { return em.enabled && em.gpuSimulation && em.cameraWrapBox; });
+		const bool culled = asset && !hasCameraWrapEmitter && asset->GetPlaybackDuration() <= 0.0f && !effectComp.stopEmission && IsBeyondSimulationDistance(vec3(transform.worldMatrix[3]));
 		if (culled) ++s_FrameStats.culledEffects;
 		else if (entityDt > 0.0f)
 		{
@@ -1214,12 +1223,13 @@ static bool UpdateGpuEmitter(const Engine::Scene* scene, const Engine::ParticleE
 	constants.curlFloor = vec4(emitterData.curlNoiseStrength, emitterData.curlNoiseFrequency, emitterData.curlNoiseScrollSpeed, emitterData.floorHeight + emitterData.collisionRadius);
 	constants.counts = glm::uvec4(count, inst.gpuSeed, emitterData.burstCount, boneCount);
 	uint32 flags = 0;
-	if (worldSpace) flags |= GpuParticleSpawnWorldSpace;
+	if (worldSpace || emitterData.cameraWrapBox) flags |= GpuParticleSpawnWorldSpace;
 	if (emitterData.spawnAlignToSurfaceNormal) flags |= GpuParticleSpawnAlignSurface;
 	if (hold) flags |= GpuParticleSpawnHold;
 	if (emitterData.enableCurlNoise && emitterData.curlNoiseStrength > 0.0f) flags |= GpuParticleSpawnCurl;
 	if (emitterData.collisionMode == EParticleCollisionMode::FloorPlane) flags |= GpuParticleSpawnFloor;
 	if (emitterData.collisionMode == EParticleCollisionMode::SceneDepth) flags |= GpuParticleSpawnSceneDepth;
+	if (emitterData.cameraWrapBox) flags |= GpuParticleSpawnCameraWrap;
 	// y: 방출 비율(0~1, float 비트). Compute가 입자 번호의 난수로 솎아내므로 재생 중에 바꿔도 이미 태어난 입자 번호가 흔들리지 않는다.
 	constants.control = glm::uvec4(flags, glm::floatBitsToUint(glm::clamp(effectComp.emissionScale, 0.0f, 1.0f)), static_cast<uint32>(emitterData.collisionResponse), 0u);
 	constants.collision = vec4(glm::clamp(emitterData.restitution, 0.0f, 1.0f), glm::clamp(emitterData.friction, 0.0f, 1.0f), emitterData.minBounceSpeed, emitterData.collisionRadius);
@@ -1250,7 +1260,7 @@ static bool UpdateGpuEmitter(const Engine::Scene* scene, const Engine::ParticleE
 	}
 	Renderer::Get().SubmitGpuParticleUpdate(std::move(update));
 	inst.gpuWorldBounds.reset();
-	if (!hold)
+	if (!hold && !emitterData.cameraWrapBox)
 		inst.gpuWorldBounds = ComputeGpuEmitterBounds(emitterData, inst, transform.worldMatrix, lifetimeMax, effectComp.sizeScale, glm::length(worldWind));
 	return true;
 }
@@ -1895,7 +1905,8 @@ void Engine::ParticleSystem::SubmitSceneParticles(Scene* scene, const CameraBuff
 		if (!flag.IsActiveInHierarchy() || !flag.IsVisibleInHierarchy() || HasFlag(flag.effectiveFlags, EEntityFlag::Dead)) continue;
 		if (emitter.particles.empty()) continue;
 
-		Mesh* customMesh = emitter.meshHandle.Get();
+		Mesh* rawMesh = emitter.meshHandle.Get();
+		Mesh* customMesh = (rawMesh && rawMesh != defaultQuadMesh && rawMesh->GetKey() != L"QuadMesh") ? rawMesh : nullptr;
 		MaterialInterface* material = emitter.materialHandle.Get() ? emitter.materialHandle.Get() : defaultMaterial;
 		if (!material) continue;
 		if (!VFXPassHelper::IsBlendModeAccepted(acceptedBlendModes, material->GetBlendMode())) continue;
@@ -2005,7 +2016,8 @@ void Engine::ParticleSystem::SubmitSceneParticles(Scene* scene, const CameraBuff
 			const auto& inst = effectComp.instances[eIdx];
 			if (!emitterData.enabled || (inst.particles.empty() && !(inst.gpuState && inst.gpuVisible))) continue;
 
-			Mesh* customMesh = emitterData.meshHandle.Get();
+			Mesh* rawMesh = emitterData.meshHandle.Get();
+			Mesh* customMesh = (rawMesh && rawMesh != defaultQuadMesh && rawMesh->GetKey() != L"QuadMesh") ? rawMesh : nullptr;
 			MaterialInterface* material = emitterData.materialHandle.Get() ? emitterData.materialHandle.Get() : defaultMaterial;
 			if (!material) continue;
 			if (!VFXPassHelper::IsBlendModeAccepted(acceptedBlendModes, material->GetBlendMode())) continue;
@@ -2025,12 +2037,13 @@ void Engine::ParticleSystem::SubmitSceneParticles(Scene* scene, const CameraBuff
 				command.count = inst.gpuCount;
 				command.worldBounds = inst.gpuWorldBounds;
 				GpuParticleConstants& c = command.constants;
-				c.world = isWorldSpace ? mat4(1.0f) : transform.worldMatrix;
+				c.world = (isWorldSpace || emitterData.cameraWrapBox) ? mat4(1.0f) : transform.worldMatrix;
 				c.clock = vec4(inst.gpuClock, 0.0f, 0.0f, 0.0f);
 				uint32 flags = 0;
 				if (emitterData.billboardMode == ESpriteBillboardMode::None) flags |= GpuParticleBillboardNone;
 				if (emitterData.alignToSurfaceDisk) flags |= GpuParticleSurfaceDisk;
 				if (emitterData.alignToVelocity) flags |= GpuParticleAlignVelocity;
+				if (emitterData.weatherOcclusion) flags |= GpuParticleWeatherOcclusion;
 				const f32 colorBlend = inst.surfaceEdge ? inst.surfaceEdge->colorBlendTime : 0.0f;
 				c.sizeFlags = vec4(inst.edgeSizeScale * effectComp.sizeScale, colorBlend, 0.0f, static_cast<f32>(flags));
 				c.sizeStartEnd = vec4(emitterData.sizeStart, emitterData.sizeEnd);
@@ -2194,7 +2207,8 @@ void Engine::ParticleSystem::SubmitSceneParticles(Scene* scene, const CameraBuff
 				const auto& inst = rt.emitterInstances[eIdx];
 				if (!emitterData.enabled || inst.particles.empty()) continue;
 
-				Mesh* customMesh = emitterData.meshHandle.Get();
+				Mesh* rawMesh = emitterData.meshHandle.Get();
+				Mesh* customMesh = (rawMesh && rawMesh != defaultQuadMesh && rawMesh->GetKey() != L"QuadMesh") ? rawMesh : nullptr;
 				MaterialInterface* material = emitterData.materialHandle.Get() ? emitterData.materialHandle.Get() : defaultMaterial;
 				if (!material) continue;
 				if (!VFXPassHelper::IsBlendModeAccepted(acceptedBlendModes, material->GetBlendMode())) continue;
