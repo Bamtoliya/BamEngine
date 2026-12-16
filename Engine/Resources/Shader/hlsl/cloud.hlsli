@@ -112,7 +112,7 @@ float CumulusHeightGradient(float h, float cloudBase, float cloudTop, float base
 {
     float baseCut = smoothstep(cloudBase, cloudBase + 0.15f, h);
     // 약한 형상은 윗면에서 먼저 옅어지고, 짙은 봉우리는 밀도를 더 높은 곳까지 유지한다.
-    float topFadeStart = cloudTop * lerp(0.50f, 0.75f, smoothstep(0.35f, 0.65f, baseNoise));
+    float topFadeStart = cloudTop * lerp(0.58f, 0.82f, smoothstep(0.35f, 0.65f, baseNoise));
     float topRound = 1.0f - smoothstep(topFadeStart, cloudTop, h);
     return baseCut * topRound;
 }
@@ -138,6 +138,7 @@ float SampleCloudDensity(
         weatherMask = smoothstep(cloud.WeatherMapClearThreshold, cloud.WeatherMapClearThreshold + 0.08f, weather.r);
     }
     float3 shapeCoord = advectedPos * cloud.ShapeScale;
+    shapeCoord.y *= 0.45f;
     float phase = time * cloud.MorphSpeed;
     float3 evolutionCoord = shapeCoord * 0.25f + phase * float3(0.11f, 0.07f, 0.13f);
     float4 evolution = baseShapeTex.SampleLevel(smp, evolutionCoord, 0);
@@ -225,13 +226,15 @@ float2 ComputeCloudSunTransmittance(
         if (segmentLength <= 0.0f) continue;
         const bool fixedStep = referenceStepMeters > 0.0f;
         const int segmentSteps = fixedStep ? int(ceil(segmentLength / max(referenceStepMeters, 1.0f))) : lightSteps;
+        const float sampledLength = fixedStep ? segmentLength : min(segmentLength, 6000.0f);
+        float lastDensity = 0.0f;
         [loop]
         for (int j = 0; j < segmentSteps; ++j)
         {
             float u0 = float(j) / float(lightSteps);
             float u1 = float(j + 1) / float(lightSteps);
-            float s0 = segmentLength * u0 * u0;
-            float s1 = segmentLength * u1 * u1;
+            float s0 = sampledLength * u0 * u0;
+            float s1 = sampledLength * u1 * u1;
             if (fixedStep)
             {
                 s0 = float(j) * referenceStepMeters;
@@ -249,9 +252,14 @@ float2 ComputeCloudSunTransmittance(
             }
             float density = SampleCloudDensity(
                 lightPos, layerBottom, layerTop, cloud, windOffset, time, baseShapeTex, weatherMapTex, smp, 0.0f);
+            lastDensity = density;
             opticalDepth += density * extinctionCoeff * (s1 - s0);
             if (opticalDepth * MULTIPLE_EXTINCTION_SCALE >= 8.0f)
                 return float2(0.0f, 0.0f);
+        }
+        if (!fixedStep && segmentLength > sampledLength)
+        {
+            opticalDepth += lastDensity * 0.25f * extinctionCoeff * (segmentLength - sampledLength);
         }
 
     }

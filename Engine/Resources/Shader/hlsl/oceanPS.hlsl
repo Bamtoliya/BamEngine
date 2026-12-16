@@ -168,7 +168,7 @@ float4 main(PS_INPUT input, bool frontFace : SV_IsFrontFace) : SV_TARGET
     const float NdotV = saturate(dot(worldNormal, V));
     const float fresnel = 0.02f + 0.98f * pow(1.0f - NdotV, 5.0f);
     const float3 reflection = SampleWaterSky(reflect(-V, worldNormal), max(gMaterial.roughness, 0.04f), legacyZenith);
-    const float reflectionWeight = fresnel * 0.4f * (1.0f - totalFoam);
+    const float reflectionWeight = saturate(fresnel * 0.92f) * (1.0f - totalFoam);
     const float3 glints = WaterDirectGlints(worldNormal, V, 96.0f) * (0.28f * (1.0f - totalFoam) * detail);
     float3 finalColor = lerp(waterBodyColor, reflection, reflectionWeight) + glints;
 

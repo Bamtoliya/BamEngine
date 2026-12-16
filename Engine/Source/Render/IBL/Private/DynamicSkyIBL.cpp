@@ -15,12 +15,12 @@ namespace Engine
 	namespace
 	{
 		constexpr uint32 FaceCount = 6;
-		constexpr uint32 CaptureSize = 64;
+		constexpr uint32 CaptureSize = 128;
 		constexpr uint32 SkyTransmittanceSlot = MAX_MATERIAL_TEXTURE_SLOTS + 12;
 		constexpr uint32 SkyMultipleScatteringSlot = MAX_MATERIAL_TEXTURE_SLOTS + 13;
 		constexpr uint32 DiffuseSize = 16;
-		constexpr uint32 SpecularSize = 32;
-		constexpr uint32 SpecularMips = 5;
+		constexpr uint32 SpecularSize = 64;
+		constexpr uint32 SpecularMips = 6;
 		constexpr double MovingCloudRefreshSeconds = 1.0;
 		constexpr double BlendSeconds = 0.35;
 

@@ -168,10 +168,11 @@ PS_OUTPUT main(PS_INPUT input)
 	mean /= 9.0f;
 	const float3 deviation = sqrt(max(squared / 9.0f - mean * mean, 0.0f));
 
-	// 2. 이전 결과
+	// 2. 이전 결과 (깊이 Disocclusion 리젝션 포함)
 	float3 result = filtered;
 	float motionSpeed = 0.0f;
 	float2 motion;
+	const float currentDistance = hasSurface ? min(nearestDistance, 65000.0f) : 65000.0f;
 	if (gParams.HasHistory != 0u && FindMotion(nearestPixel, uv, hasSurface, motion))
 	{
 		const float2 previousUV = uv + motion;
@@ -189,8 +190,28 @@ PS_OUTPUT main(PS_INPUT input)
 			if (outside > 1.0f)
 				history = boxCenter + direction / outside;
 
+			float disocclusion = 0.0f;
+			const float prevDistance = gHistory.SampleLevel(gSampler, previousUV, 0.0f).a;
+			if (prevDistance > 0.0f)
+			{
+				const bool curSky = currentDistance >= 64000.0f;
+				const bool prevSky = prevDistance >= 64000.0f;
+				if (curSky != prevSky)
+				{
+					disocclusion = 1.0f;
+				}
+				else if (!curSky)
+				{
+					const float depthTol = 0.25f + 0.08f * min(currentDistance, prevDistance);
+					disocclusion = saturate((abs(currentDistance - prevDistance) - depthTol) / max(depthTol, 0.01f));
+				}
+			}
+
 			motionSpeed = length(motion * float2(size));
-			result = lerp(history, filtered, lerp(gParams.StillBlend, gParams.MovingBlend, saturate(motionSpeed / 8.0f)));
+			const float blendFactor = max(
+				lerp(gParams.StillBlend, gParams.MovingBlend, saturate(motionSpeed / 8.0f)),
+				disocclusion);
+			result = lerp(history, filtered, blendFactor);
 		}
 	}
 
@@ -210,6 +231,6 @@ PS_OUTPUT main(PS_INPUT input)
 	}
 	PS_OUTPUT output;
 	output.Color = float4(Expand(displayCompressed), center.a);
-	output.History = float4(compressed, 1.0f);
+	output.History = float4(compressed, currentDistance);
 	return output;
 }

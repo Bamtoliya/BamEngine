@@ -203,7 +203,7 @@ float4 main(PS_INPUT input) : SV_TARGET
     float fresnel = F0 + (1.0f - F0) * pow(1.0f - NdotV, 5.0f);
 
     const float3 reflection = SampleWaterSky(reflect(-V, worldNormal), max(gMaterial.roughness, 0.04f), legacyZenith);
-    const float reflectionWeight = fresnel * 0.55f;
+    const float reflectionWeight = saturate(fresnel * 0.92f);
     const float3 glints = WaterDirectGlints(worldNormal, V) * (0.6f * isTopSurface);
     const float3 finalColor = lerp(waterBodyColor, reflection, reflectionWeight) + glints;
     const float shorelineAlpha = WaterShorelineAlpha(depth, 0.14f);

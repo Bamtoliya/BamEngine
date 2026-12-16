@@ -2,6 +2,19 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-17] UR-11 4차: TAA 깊이 Disocclusion(`P3-4`), 동적 하늘 IBL 128/64(`P4-1`), 구름(`P4-2`), 수면 프레넬(`P4-5`)
+
+- **TAA 깊이 Disocclusion 리젝션 (`P3-4` 일부, `temporalAAPS.hlsl`)**:
+  - `output.History.a`에 현재 선형 카메라 거리를 기록하고, 재투영 시 하늘↔표면 경계 또는 깊이 허용치(`0.25 + 0.08 * min(d0, d1)`) 초과 시 현재 프레임 쪽 블렌드 비율을 올려 고스팅을 억제했다.
+- **동적 하늘 IBL 해상도 상향 (`P4-1` 일부, `DynamicSkyIBL.cpp`)**:
+  - `CaptureSize` `64 → 128`, `SpecularSize` `32 → 64`, `SpecularMips` `5 → 6`으로 상향해 동적 밉 조회(`GetDimensions`)와 연동했다.
+- **볼류메트릭 구름 품질 개선 (`P4-2`, `cloud.hlsli`)**:
+  - `shapeCoord.y *= 0.45f`로 수직 노이즈 반복 층 분리를 해소하고, `CumulusHeightGradient` 상부 페이드 완화 및 광원 적분 근거리 6km 집중으로 저각도 가로띠를 완화했다.
+- **수면 물리 프레넬 복원 (`P4-5` 일부, `waterPS.hlsl`, `oceanPS.hlsl`, `wavePS.hlsl`)**:
+  - `fresnel * 0.4~0.55` 인위 감쇠를 `saturate(fresnel * 0.92f)`로 복원해 수평선·스침각 반사를 회복했다.
+- **검증 상태**:
+  - 사용자 `CompileShaders Engine Editor` 빌드 통과 및 `NatureValley` MCP 실환경 캡처에서 수면 프레넬 전이·구름·실루엣 안정성 및 D3D12 오류 0건을 확인했다.
+
 ### [2026-12-17] UR-11 Phase 3 (`P3-3`): AO(GTAO/RTAO) 품질·시공간 안정성 고도화
 
 - **IGN + R2 저불일치 노이즈 & 옥타헤드럴 법선 패킹 (`ambientOcclusion.hlsli`)**:
@@ -53,6 +66,15 @@ This document tracks implementation details, architectural decisions, and techni
 - **검증 상태**:
   - 사용자 `GenerateLocalization CompileShaders Engine Editor` 및 `Tools/MCP` `npm run build`·`npm test` 통과.
   - `RenderingFeatureLab` MCP 실환경에서 `fsrActive: true`(`1280×720 → 1920×1080`) 떨림 해소, `Sharpen` CAS(`1.2` 링잉 없음)·`Bloom` 토글, `Shadow` 패스 토글 동작을 확인했다.
+
+### [2026-12-17] 계층 책임 분리 Phase 3-B-3 (옵션 A 1단계): `EngineGameplayCombat` 독립 타깃 분리 및 `BAMENGINE_WITH_GAMEPLAY_PACK` 옵션 도입
+
+- **선택적 게임플레이 팩 옵션 (`CMakeLists.txt`, `Engine/CMake/GameplayCombat.cmake`, `Engine/CMakeLists.txt`)**:
+  - 루트 `CMakeLists.txt`에 `BAMENGINE_WITH_GAMEPLAY_PACK`(기본 `ON`) 옵션을 추가하고 `Engine` 타깃에 `PUBLIC BAM_WITH_GAMEPLAY_PACK=1/0` 매크로를 노출했다.
+  - `GameplayCombatSystem.cpp`·`ThirdPersonControllerSystem.cpp`를 독립 OBJECT 타깃 `EngineGameplayCombat`(`UNITY_BUILD OFF`, `DISABLE_PRECOMPILE_HEADERS ON`)으로 분리하고 두 소스에 `#include "Engine_Includes.h"`를 명시했다(`GameplayCombatSystem.cpp`의 `ActionCombatHelpers.h` → `GameplayFeedbackService.h` 정리 포함).
+- **시스템 등록 경계 가드 (`Systems.h`, `RuntimeSystemManifest.h`)**:
+  - `Systems.h`의 `ThirdPersonControllerSystem.h`·`GameplayCombatSystem.h` 포함과 `RuntimeSystemManifest.h`의 `RegisterThirdPersonController()`·`RegisterGameplayCombat()` 등록을 `#if BAM_WITH_GAMEPLAY_PACK`으로 가드하고 기존 업데이트 순서를 그대로 유지했다.
+- **검증 상태**: 코드·CMake·문서 작성 완료. `Engine`·`Editor`·`Client` 및 `GameplayCommonCheck`·`RuntimeSystemManifestCheck`·`SDKConsumerCheck` 빌드·CTest는 사용자 실행 대기.
 
 ### [2026-12-17] 계층 책임 분리 Phase 3-B-2: 엔진 코어 잔여 장르 역의존 3곳(`ActionTimeline`·`Navigation`·`SaveGame`) 훅 분리
 

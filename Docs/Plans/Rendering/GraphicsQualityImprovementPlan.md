@@ -244,3 +244,8 @@ Phase 2 이후 코드 변경에 들어가기 전에 다음 3가지를 확정하�
   - `MaterialInterface.cpp`·`gbufferPS.hlsl`·`bloomCompositePS.hlsl`: 내장 `EmissivePower` (`0~50`, 기본 `1.0`) 추가 및 Bloom 합성 계수 `0.08 → 0.18` 조정 (재빌드 확인 대기).
 - **2026-12-17 4차 반영 및 실환경 검증 완료 (`P3-3` AO 품질·시공간 안정성 고도화)**:
   - `ambientOcclusion.hlsli`·`screenSpaceAmbientOcclusionCS.hlsl`·`ambientOcclusionTemporalCS.hlsl`: IGN+R2 노이즈, 5×5비트 옥타헤드럴 법선 패킹, GTAO 박막 오클루더 보정, 2×2 쌍선형·깊이/법선 가중 시간 재투영 적용 및 `RenderingFeatureLab` `S3` GTAO/RTAO MCP 캡처 검증 완료.
+- **2026-12-17 5차 반영 및 실환경 검증 완료 (`P3-4`, `P4-1`, `P4-2`, `P4-5` 일부)**:
+  - `temporalAAPS.hlsl`: `History.a` 선형 카메라 거리 기반 깊이 Disocclusion 리젝션 추가.
+  - `DynamicSkyIBL.cpp`: 동적 하늘 IBL `CaptureSize 64→128`, `SpecularSize 32→64`, `SpecularMips 5→6`.
+  - `cloud.hlsli`: `shapeCoord.y *= 0.45f` 수직 층 분리 해소, `CumulusHeightGradient` 상부 페이드 완화, 광원 스텝 근거리 6km 집중.
+  - `waterPS.hlsl`·`oceanPS.hlsl`·`wavePS.hlsl`: `fresnel * 0.4~0.55` 인위 감쇠를 `saturate(fresnel * 0.92f)`로 복원 (`NatureValley` MCP 캡처 확인).
