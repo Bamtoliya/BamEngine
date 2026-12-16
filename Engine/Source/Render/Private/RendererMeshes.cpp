@@ -533,6 +533,7 @@ EResult Renderer::RenderMeshesGpuDriven(const vector<StaticDrawCommand>& command
 EResult Renderer::RenderFoliageBatches(const vector<FoliageDrawBatch>& batches, RenderPass* pass, const CameraBuffer& camera)
 {
 	const Frustum frustum = FrustumCuller::ExtractFrustum(camera.viewProjMatrix);
+	const bool isShadow = pass->GetPassType() == ERenderPassType::Shadow;
 
 	vector<StaticDrawCommand> fallback;
 
@@ -543,6 +544,7 @@ EResult Renderer::RenderFoliageBatches(const vector<FoliageDrawBatch>& batches, 
 
 		const auto& source = *batch.source;
 		const vec3 lodEye = batch.lodEye.value_or(camera.cameraPosition);
+		const vec2 activeRange = (isShadow && source.shadowRange && source.shadowRange->x > 0.0f) ? *source.shadowRange : source.range;
 
 		if (source.bounds)
 		{
@@ -554,8 +556,8 @@ EResult Renderer::RenderFoliageBatches(const vector<FoliageDrawBatch>& batches, 
 
 			const vec3 delta = closest - lodEye;
 
-			if (source.range.x > 0.0f &&
-				glm::dot(delta, delta) > source.range.x * source.range.x)
+			if (activeRange.x > 0.0f &&
+				glm::dot(delta, delta) > activeRange.x * activeRange.x)
 			{
 				continue;
 			}
@@ -564,7 +566,7 @@ EResult Renderer::RenderFoliageBatches(const vector<FoliageDrawBatch>& batches, 
 		GpuDrivenCullResult cull;
 
 		if ((m_GpuDrivenGeometryEnabled || batch.allowGpu) &&
-			m_GpuDrivenGeometry.CullFoliage(batch, frustum, lodEye, cull)
+			m_GpuDrivenGeometry.CullFoliage(batch, frustum, lodEye, cull, isShadow)
 			== EResult::Success)
 		{
 			const EResult drawn = DrawGpuDrivenBatches(cull, pass);
@@ -576,7 +578,7 @@ EResult Renderer::RenderFoliageBatches(const vector<FoliageDrawBatch>& batches, 
 		}
 
 		AppendFoliageCpuDraws(
-			batch, &lodEye, false, fallback, false, &frustum);
+			batch, &lodEye, isShadow, fallback, isShadow, &frustum);
 	}
 
 	std::sort(fallback.begin(), fallback.end(),

@@ -330,3 +330,18 @@ Near는 카메라 위치를 옮겨 C0와 화면이 다르다. 그림자 제출 �
   - `x64-ninja-debug` 빌드 및 `TerrainDataCheck`·`SceneArchiveCheck` 통과.
   - 에디터 실환경에서 인라인 → 타입 변환 및 `Ctrl+Z`/`Ctrl+Y`, 타입 편집·핫리로드, 누락 리소스 복구 모달, 저장·재열기·PIE 및 패키징 Client 로드까지 4개 항목 모두 정상 동작 확인.
 - **관찰 기록**: 디버그 에디터에서 `GrassHillModelFar` 실행 시 프레임 드랍 관찰(모델 잔디 GPU 비용 + 그림자 패스 CPU 개별 제출 + Debug 오버헤드). 최신 프레임 캡처 분석으로 후속 최적화 여부 판단.
+
+## 11. 식생 그림자 GPU 인스턴싱 경로 (2026-12-16 완료)
+
+- **배경**: `capture_20261216_172654.csv`(`GrassHillModelFar`, RTX 4090 Debug)에서 식생 그림자 패스가 CPU 개별 명령 4,984개(`FoliagePassSubmitCPUMs` 9.76 ms, `ShadowPass.CPU` 21.23 ms)를 생성하며 CPU 1등 병목이 되었다.
+- **구현**:
+  - `GpuDrivenGeometry::CullFoliage(..., bool isShadow = false)`: 그림자 패스 시 `shadowRange` 적용.
+  - `Renderer::RenderFoliageBatches`: `ERenderPassType::Shadow` 판별 후 `activeRange`·`CullFoliage`·CPU 폴백에 `isShadow` 전달.
+  - `Renderer::RenderShadowJob`: `hasFoliageCasters` 추가 및 각 광원 뷰(`renderShadowCasters`)에서 `RenderFoliageBatches` 실행.
+  - `TerrainSystem::OnSubmit`: `Shadow` 패스도 GPU Driven 경로(`SubmitFoliage`)로 제출.
+- **검증 (`capture_20261216_173701.csv`, RTX 4090 Debug, 300프레임, p50)**:
+  - `Foliage.ShadowPass.CpuCommands`: 4,984 → **0** (GPU 배치 40개)
+  - `FoliagePassSubmitCPUMs`: 9.76 ms → **0.054 ms** (-99.4%)
+  - `Scene View_ShadowPass.CPU`: 21.23 ms → **8.88 ms** (-58.2%)
+  - `TotalCPUMs`: 57.94 ms → **36.84 ms** (-36.4%), `DeltaMs`: 59.06 ms → **38.16 ms** (-35.4%).
+  - 미확인: 동일 고정 카메라·Release 빌드에서의 `ShadowPass.GPU` 정밀 비교.

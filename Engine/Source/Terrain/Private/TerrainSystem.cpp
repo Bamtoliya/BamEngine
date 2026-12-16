@@ -1641,7 +1641,8 @@ void TerrainSystem::OnSubmit(entt::registry& registry, const vector<Scene*>& act
 									continue;
 								const bool geometry = target.pass->GetPassType() == ERenderPassType::Geometry;
 								const bool acceptsLastLod = target.pass->IsAcceptsBlendMode(source->materials[source->lodCount - 1u]->GetBlendMode());
-								if (geometry && acceptsLastLod &&
+								const bool allowGpuPass = (geometry && acceptsLastLod) || target.isShadow;
+								if (allowGpuPass &&
 									(batch.allowGpu || renderer.IsGpuDrivenGeometryEnabled()))
 								{
 									FoliageDrawBatch viewBatch = batch;

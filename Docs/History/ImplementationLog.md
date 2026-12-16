@@ -27,6 +27,12 @@ This document tracks implementation details, architectural decisions, and techni
 - **수정 파일**: `Editor/Source/Automation/Public/EditorBridgeService.h`, `Editor/Source/Automation/Private/EditorBridgeService.cpp`, `Editor/Source/HotReload/Public/AssetHotReloadManager.h`, `Editor/Source/HotReload/Private/AssetHotReloadManager.cpp`, `Tools/MCP/src/offlineClient.ts`, `Tools/MCP/src/router.ts`, `Tools/MCP/src/index.ts`, `Tools/MCP/test/router.test.ts`.
 - **검증**: 사용자 `Editor` C++ 빌드 및 `Tools/MCP` TypeScript 빌드·단위 테스트(`npm run build`, `npm test`) 완료 보고(2026-12-16). 미확인: 실행 중인 에디터에서 신규 RPC 14종(`assets.validate`/`reload`/`reimport`, `shader.check`, `prefab.create`, `scene.duplicate_entity`, `editor.select_entities`/`undo_redo`, `terrain.*`)의 실환경 E2E 호출 검증.
 
+### [2026-12-16] 식생 그림자 GPU 인스턴싱 경로 확장
+
+- **문제**: `GrassHillModelFar` Debug 캡처(`capture_20261216_172654.csv`)에서 `Geometry` 패스는 GPU 인스턴싱(40배치)이었으나 `Shadow` 패스는 `AppendFoliageCpuDraws`로 4,984개 CPU 개별 명령을 제출해 `FoliagePassSubmitCPUMs` 9.76 ms·`ShadowPass.CPU` 21.23 ms의 CPU 병목이 발생했다.
+- **구현**: `GpuDrivenGeometry::CullFoliage(..., bool isShadow = false)`에 `shadowRange` 분기를 추가하고, `Renderer::RenderFoliageBatches`·`Renderer::RenderShadowJob`·`TerrainSystem::OnSubmit`이 `Shadow` 패스도 `SubmitFoliage` GPU 간접 드로우 경로로 실행하도록 확장했다(셰이더·공개 구조체 변경 없음).
+- **검증**: 사용자 `x64-ninja-debug` 빌드·`TerrainDataCheck` 통과 및 `capture_20261216_173701.csv`(RTX 4090 Debug, 300프레임 p50): `ShadowPass.CpuCommands` 4,984→0(GPU 배치 40), `FoliagePassSubmitCPUMs` 9.76→0.054 ms, `ShadowPass.CPU` 21.23→8.88 ms, `TotalCPUMs` 57.94→36.84 ms, `DeltaMs` 59.06→38.16 ms. 미확인: 동일 고정 카메라 Release 기준 `ShadowPass.GPU` 비교.
+
 ### [2026-12-16] 식생 5단계 제작 경로 마감: 타입 편집 진입점·인라인 변환·누락 복구
 
 - **구현**:
