@@ -2,6 +2,12 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-16] 빌드: FMOD DLL 복사를 매 빌드 확인, 의존성 폴더 소실 기록
+
+- **사고**: `Temp/` 작업 트리들이 본 저장소의 Git 제외 폴더를 정션으로 가리키고 있었고, 작업 트리 삭제가 정션을 따라가 `Projects/Reflection/dependencies/llvm-20.1.8`, `ThirdParty/FMOD/lib/x64`, `Engine/Resources/Fonts/fontawesome-free-7.1.0-desktop`를 비웠다(2026-12-16 08:00). LLVM 20.1.8 공식 배포판·FMOD 2.03.15·Font Awesome 7.1.0으로 복구했다. 처음 복사한 FMOD 2.02.25는 헤더(2.03.15)와 달라 `System_Create`가 버전 불일치로 실패했다. 작업 트리를 지울 때는 정션을 먼저 끊는다(`cmd /c rmdir`), 남은 정션은 `Temp/ai-agent-phase1-schema`, `Temp/arch-renewal`(`Assets/Scenes` 포함).
+- **수정**: FMOD DLL 복사가 Engine POST_BUILD라 다시 링크될 때만 돌아, 출력 폴더의 DLL을 지우면 Editor가 0xc0000135로 실행되지 않았다. 출력 없는 `EngineFmodRuntime` 타깃(`make_directory` + `copy_if_different`)으로 옮기고 Engine이 의존하게 했다.
+- **검증**: 사용자 빌드·실행 결과 기다림(DLL 삭제 후 빌드로 재생성 확인). VS 다중 구성 프리셋 미확인.
+
 ### [2026-12-16] 지형 계단 브러시: 부드러운 라이저, 스트로크 시작 높이 기준
 
 - **문제**: Terrace가 가장 가까운 단으로 반올림해 비스듬한 경사에서 라이저가 1칸 톱니로 보였다. 날카로움만 낮추면 오래 누를수록 smoothstep 고정점(단 바닥·꼭대기)으로 수렴해 다시 날카로워졌다(사용자 지적).

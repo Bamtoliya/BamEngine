@@ -342,12 +342,17 @@ endif()
 # 7. Post-Build FMOD DLL Copy
 # ==============================================================================
 if(WIN32)
-    add_custom_command(TARGET Engine POST_BUILD
+    # POST_BUILD는 Engine이 다시 링크될 때만 돌아, 출력 폴더의 DLL이 지워지거나 SDK를 교체해도 복사되지 않았다.
+    # 출력이 없는 사용자 정의 타깃은 매 빌드 실행되고, copy_if_different가 같은 파일이면 건너뛴다.
+    # 깨끗한 빌드에서는 Engine보다 먼저 돌아 출력 폴더가 아직 없으므로 만든다.
+    add_custom_target(EngineFmodRuntime
+        COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:Engine>"
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
             "$<IF:$<CONFIG:Debug>,${CMAKE_SOURCE_DIR}/ThirdParty/FMOD/lib/x64/fmodL.dll,${CMAKE_SOURCE_DIR}/ThirdParty/FMOD/lib/x64/fmod.dll>"
             "$<TARGET_FILE_DIR:Engine>/"
         COMMENT "Copying FMOD runtime DLL to target output directory"
     )
+    add_dependencies(Engine EngineFmodRuntime)
     if(BAMENGINE_FSR_ENABLED)
         add_custom_command(TARGET Engine POST_BUILD
             COMMAND ${CMAKE_COMMAND} -E copy_if_different
