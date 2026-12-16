@@ -2,6 +2,17 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-16] 날씨·표면 퇴적 Phase W1~W2: 공간 WeatherMap 상수, 눈·화산재 퇴적, 식생·수면 빗방울 파장
+
+- **Phase W1 (`SceneWeatherComponent.h`, `Engine.csv`, `SceneEnvironment.h/.cpp`, `CameraBuffer.h`, `common.hlsli`, `DeferredSceneRenderer.cpp`, `BINDING_LAYOUT.md`)**:
+  - `ESceneWeather`에 `Snow`·`Blizzard`·`Ashfall`을 추가하고 `EWeatherAccumulationType`(`None`/`Snow`/`Ash`), 퇴적량·속도·녹음 속도·최소 고도·공간 WeatherMap 스케일/대비 필드를 `ALLOW_MISSING`으로 확장했다.
+  - `CommonData`에 `WeatherParams`·`WeatherMapParams`(바람 드리프트 XZ 포함) 32바이트를 추가했다(`17,824`바이트).
+- **Phase W2 (`surfaceAccumulation.hlsli`, `rainRipples.hlsli`, `terrainPS.hlsl`, `terrainPuddles.hlsli`, `gbufferPS.hlsl`, `impostorOctahedralPS.hlsl`, `foliageWind.hlsli`, `waterSurfacePS.hlsl`)**:
+  - 눈(눈더미 절차적 법선 요철·서리→설백 그라데이션·22m 근거리 스파클·푸른 서브서피스 산란)과 화산재(어두운 무광 회색·틈새 맥동 주황 불씨)를 지형·메시·캐릭터·임포스터에 통합 적용했다.
+  - 식생은 `isFoliage` 전용 경로(저채도 서리 톤·뿌리 파묻힘·화산재 불씨 제외)와 빗물/적설 하중 처짐(`Weight Droop`)·빗방울 미세 떨림을 적용했다.
+  - 호수·강·바다 수면(`waterSurfacePS`)과 지형 웅덩이(`terrainPuddles`)에 공용 절차적 동심원 빗방울 파장(`rainRipples.hlsli`)을 적용했다.
+- **검증**: 사용자 `CompileShaders`/`GenerateLocalization`/`Engine`/`Editor` 빌드 완료 및 셰이더 핫리로드 확인. `NatureValley` MCP `scene` 뷰포트에서 Rain(호수 동심원 빗방울 파장), Snow(눈더미 요철·식생 서리/파묻힘), Ashfall(화산재·틈새 불씨·식생 잿빛) 3종 모두 정상 확인.
+
 ### [2026-12-16] 자연물 통합 씬(`NatureValley`) 구축 및 식생 2-Pass·DirectX12RHI SRV 고속 경로 최적화
 
 - **통합 쇼케이스 씬 (`Tools/Scripts/generate_nature_valley.py`, `Assets/Samples/Baseline/NatureValley.bamscene.json` + `.bamterrain` 4타일)**:

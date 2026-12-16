@@ -41,6 +41,14 @@ namespace Engine
 		f32 Overcast = 0.0f;
 		f32 Rain = 0.0f;
 		f32 Wetness = 0.0f;
+		f32 Snow = 0.0f;
+		f32 Ash = 0.0f;
+		f32 Accumulation = 0.0f;       // 현재 누적 눈/재 퇴적량 (0~1)
+		uint32 AccumulationType = 0u;  // 0: None, 1: Snow, 2: Ash
+		f32 MinAltitude = -1000.0f;
+		f32 WeatherMapScale = 250.0f;
+		f32 WeatherMapContrast = 0.6f;
+		bool UseWeatherMap = false;
 		bool RenderRain = false;
 		bool UseImpactWetness = false;
 

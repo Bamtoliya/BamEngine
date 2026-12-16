@@ -35,6 +35,9 @@ struct CameraBuffer
 	Engine::f32 environmentPadding[2]{};
 	std::array<Engine::RainWetnessPatch, Engine::RainImpactWetness::Capacity> rainWetnessPatches{};
 	Engine::GroundWetnessGrid groundWetness{};
+	// Phase W1: 공간 날씨·눈/재 퇴적 공용 상수
+	Engine::vec4 weatherParams{ 0.0f };    // x: Accumulation (0..1), y: Type (0=None, 1=Snow, 2=Ash), z: RainIntensity, w: MinAltitude (m)
+	Engine::vec4 weatherMapParams{ 0.0f }; // xy: Wind drift XZ (m), z: 1/Scale (0=disabled), w: Contrast (0..1)
 
     static CameraBuffer FromMatrices(const Engine::mat4& view, const Engine::mat4& proj,
         const Engine::vec3& position, Engine::f32 frameTime)
@@ -53,4 +56,4 @@ struct CameraBuffer
 };
 static_assert(offsetof(CameraBuffer, foliageWind) == 400 && offsetof(CameraBuffer, surfaceWetness) == 608);
 static_assert(offsetof(CameraBuffer, rainWetnessCount) == 612 && offsetof(CameraBuffer, rainWetnessPatches) == 624);
-static_assert(offsetof(CameraBuffer, groundWetness) == 1392 && sizeof(CameraBuffer) == 17792);
+static_assert(offsetof(CameraBuffer, groundWetness) == 1392 && offsetof(CameraBuffer, weatherParams) == 17792 && sizeof(CameraBuffer) == 17824);

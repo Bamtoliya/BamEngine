@@ -1878,6 +1878,18 @@
         {
           "name": "Clearing",
           "value": 3
+        },
+        {
+          "name": "Snow",
+          "value": 4
+        },
+        {
+          "name": "Blizzard",
+          "value": 5
+        },
+        {
+          "name": "Ashfall",
+          "value": 6
         }
       ]
     },
@@ -3025,6 +3037,31 @@
         {
           "name": "ShallowWater",
           "value": 3
+        }
+      ]
+    },
+    {
+      "name": "EWeatherAccumulationType",
+      "qualifiedName": "Engine::EWeatherAccumulationType",
+      "access": "none",
+      "isScoped": true,
+      "isUnsigned": true,
+      "underlyingType": "uint8",
+      "metadata": {
+        "DisplayName": "ENUM_WEATHER_ACCUMULATION_TYPE"
+      },
+      "entries": [
+        {
+          "name": "None",
+          "value": 0
+        },
+        {
+          "name": "Snow",
+          "value": 1
+        },
+        {
+          "name": "Ash",
+          "value": 2
         }
       ]
     },
@@ -20417,6 +20454,158 @@
             "Range": "0.0f, 32.0f",
             "RangeMax": 32,
             "RangeMin": 0
+          }
+        },
+        {
+          "name": "AccumulationType",
+          "qualifiedName": "Engine::SceneWeatherComponent::AccumulationType",
+          "access": "public",
+          "type": "EWeatherAccumulationType",
+          "canonicalType": "enum Engine::EWeatherAccumulationType",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_RENDER",
+            "DisplayName": "PROP_WEATHER_ACCUMULATION_TYPE",
+            "Editable": true,
+            "Optional": true
+          }
+        },
+        {
+          "name": "AccumulationAmount",
+          "qualifiedName": "Engine::SceneWeatherComponent::AccumulationAmount",
+          "access": "public",
+          "type": "f32",
+          "canonicalType": "float",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_RENDER",
+            "DisplayName": "PROP_WEATHER_ACCUMULATION_AMOUNT",
+            "Editable": true,
+            "Optional": true,
+            "Range": "0.0f, 1.0f, 0.01f",
+            "RangeMax": 1,
+            "RangeMin": 0,
+            "Step": 0.01
+          }
+        },
+        {
+          "name": "AccumulationRate",
+          "qualifiedName": "Engine::SceneWeatherComponent::AccumulationRate",
+          "access": "public",
+          "type": "f32",
+          "canonicalType": "float",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_RENDER",
+            "DisplayName": "PROP_WEATHER_ACCUMULATION_RATE",
+            "Editable": true,
+            "Optional": true,
+            "Range": "0.0f, 0.5f, 0.005f",
+            "RangeMax": 0.5,
+            "RangeMin": 0,
+            "Step": 0.0050000000000000001
+          }
+        },
+        {
+          "name": "MeltRate",
+          "qualifiedName": "Engine::SceneWeatherComponent::MeltRate",
+          "access": "public",
+          "type": "f32",
+          "canonicalType": "float",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_RENDER",
+            "DisplayName": "PROP_WEATHER_MELT_RATE",
+            "Editable": true,
+            "Optional": true,
+            "Range": "0.0f, 0.5f, 0.005f",
+            "RangeMax": 0.5,
+            "RangeMin": 0,
+            "Step": 0.0050000000000000001
+          }
+        },
+        {
+          "name": "AccumulationMinAltitude",
+          "qualifiedName": "Engine::SceneWeatherComponent::AccumulationMinAltitude",
+          "access": "public",
+          "type": "f32",
+          "canonicalType": "float",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_RENDER",
+            "DisplayName": "PROP_WEATHER_MIN_ALTITUDE",
+            "Editable": true,
+            "Optional": true,
+            "Range": "-1000.0f, 2000.0f, 0.5f",
+            "RangeMax": 2000,
+            "RangeMin": -1000,
+            "Step": 0.5
+          }
+        },
+        {
+          "name": "UseWeatherMap",
+          "qualifiedName": "Engine::SceneWeatherComponent::UseWeatherMap",
+          "access": "public",
+          "type": "bool",
+          "canonicalType": "bool",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_RENDER",
+            "DisplayName": "PROP_WEATHER_USE_MAP",
+            "Editable": true,
+            "Optional": true
+          }
+        },
+        {
+          "name": "WeatherMapScale",
+          "qualifiedName": "Engine::SceneWeatherComponent::WeatherMapScale",
+          "access": "public",
+          "type": "f32",
+          "canonicalType": "float",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_RENDER",
+            "DisplayName": "PROP_WEATHER_MAP_SCALE",
+            "Editable": true,
+            "Optional": true,
+            "Range": "20.0f, 4000.0f, 5.0f",
+            "RangeMax": 4000,
+            "RangeMin": 20,
+            "Step": 5
+          }
+        },
+        {
+          "name": "WeatherMapContrast",
+          "qualifiedName": "Engine::SceneWeatherComponent::WeatherMapContrast",
+          "access": "public",
+          "type": "f32",
+          "canonicalType": "float",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_RENDER",
+            "DisplayName": "PROP_WEATHER_MAP_CONTRAST",
+            "Editable": true,
+            "Optional": true,
+            "Range": "0.0f, 1.0f, 0.01f",
+            "RangeMax": 1,
+            "RangeMin": 0,
+            "Step": 0.01
           }
         }
       ],

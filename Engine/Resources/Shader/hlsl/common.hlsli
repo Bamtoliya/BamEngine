@@ -33,6 +33,8 @@ struct CommonData
 	RainWetnessPatch RainWetnessPatches[24];
 	float4 GroundWetnessCenterAndWidth;
 	float4 GroundWetnessWater[1024];
+	float4 WeatherParams;    // x: Accumulation (0..1), y: Type (0=None, 1=Snow, 2=Ash), z: RainIntensity, w: MinAltitude (m)
+	float4 WeatherMapParams; // xy: Wind drift XZ (m), z: 1/Scale (0=disabled), w: Contrast (0..1)
 };
 
 #ifdef BAM_COMMON_SDL_VERTEX_BINDING

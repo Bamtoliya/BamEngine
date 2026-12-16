@@ -346,6 +346,24 @@ void Engine::DeferredSceneRenderer::Submit(const CameraBuffer& cameraBuffer, Sce
 			m_FoliageTrail.Origin.x, m_FoliageTrail.Origin.y, 1.0f / FoliageTrail::WorldSpan, 1.0f);
 	}
 	viewCamera.surfaceWetness = passes.AcceptSceneMeshes ? environment.SurfaceWetness : 0.0f;
+	viewCamera.weatherParams = vec4(0.0f);
+	viewCamera.weatherMapParams = vec4(0.0f);
+	if (passes.AcceptSceneMeshes)
+	{
+		const auto& w = environment.Weather;
+		viewCamera.weatherParams = vec4(
+			w.Accumulation,
+			static_cast<f32>(w.AccumulationType),
+			w.Rain,
+			w.MinAltitude);
+		if (w.UseWeatherMap && w.WeatherMapScale > 0.0f)
+		{
+			const vec2 windDir(viewCamera.foliageWind.directionSpeedStrength.x, viewCamera.foliageWind.directionSpeedStrength.y);
+			const f32 driftSpeed = viewCamera.foliageWind.directionSpeedStrength.z * 0.35f;
+			const vec2 drift = windDir * (driftSpeed * viewCamera.time);
+			viewCamera.weatherMapParams = vec4(drift.x, drift.y, 1.0f / w.WeatherMapScale, w.WeatherMapContrast);
+		}
+	}
 	viewCamera.rainWetnessCount = 0;
 	viewCamera.groundWetness.CenterAndWidth.w = 0.0f;
 	if (passes.AcceptSceneMeshes && environment.Weather.UseImpactWetness && sceneToQuery)

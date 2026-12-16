@@ -97,8 +97,8 @@
 
 | 단계 | 핵심 작업 | 수정·신규 범위 | 완료 기준 (검증) |
 | --- | --- | --- | --- |
-| **Phase W1** | **통합 WeatherMap & `SceneWeatherComponent` 확장** | `SceneWeatherComponent.h`, `CameraBuffer.h`, `common.hlsli`, `DeferredSceneRenderer`, `CloudResources` | `ESceneWeather`에 `Snow`/`Ashfall` 추가, `WeatherMap`을 구름·지표가 공유, `NatureValley`에서 지역별 강수/퇴적량 변화 확인 |
-| **Phase W2** | **표면 퇴적 & 식생·캐릭터·수면 반응** | `surfaceAccumulation.hlsli`, `rainRipples.hlsli`, `terrainPS.hlsl`, `terrainPuddles.hlsli`, `gbufferPS.hlsl`, `impostorOctahedralPS.hlsl`, `foliageWind.hlsli`, `waterSurfacePS.hlsl` | 지형·바위·나무·임포스터·캐릭터 윗면 눈/재 퇴적, 식생 빗물/적설 처짐·광택, 호수·강·웅덩이 수면 동심원 빗방울 파장 확인 |
+| **Phase W1** | **통합 WeatherMap & `SceneWeatherComponent` 확장 (2026-12-16 완료)** | `SceneWeatherComponent.h`, `Engine.csv`, `SceneEnvironment.h/.cpp`, `CameraBuffer.h`, `common.hlsli`, `DeferredSceneRenderer.cpp`, `BINDING_LAYOUT.md` | `ESceneWeather`에 `Snow`/`Blizzard`/`Ashfall` 및 `EWeatherAccumulationType`·`WeatherParams`·`WeatherMapParams` 추가(`CommonData` 17,824B) |
+| **Phase W2** | **표면 퇴적 & 식생·캐릭터·수면 반응 (2026-12-16 완료)** | `surfaceAccumulation.hlsli`, `rainRipples.hlsli`, `terrainPS.hlsl`, `terrainPuddles.hlsli`, `gbufferPS.hlsl`, `impostorOctahedralPS.hlsl`, `foliageWind.hlsli`, `waterSurfacePS.hlsl` | `NatureValley` MCP 3종(Rain/Snow/Ashfall) 캡처로 눈더미 법선 요철·식생 서리/파묻힘·화산재 잔열·호수 동심원 빗방울 파장 확인 완료 |
 | **Phase W3** | **탑다운 날씨 차폐 깊이 맵 (`WeatherOcclusionPass`)** | `DeferredSceneRenderer`, `RendererPasses`, `surfaceAccumulation.hlsli`, `rainRipples.hlsli`, `SurfaceWetnessReceiverComponent` | 지붕·다리·처마 아래에서 눈/재 퇴적, 캐릭터 젖음, 수면 빗방울 파장이 모두 자연스럽게 차단됨 (평상시 GPU 비용 `< 0.1 ms`) |
 | **Phase W4** | **다종 강수 입자 (`Snow` / `Ash` + 차폐 연동)** | `SceneRainRenderer.*`, 강수 셰이더, `WeatherVolumeComponent` | 눈(느린 나선 낙하)·재(부유+불씨) 입자가 바람과 연동되고, 탑다운 차폐로 실내/지붕 아래로 뚫고 들어오지 않음 |
 | **Phase W5** | **눈/재 발자국 변형 (`SurfaceDeformMap` 핑퐁 Compute)** | `surfaceDeformCS.hlsl`, `DeferredSceneRenderer`, `terrainPS.hlsl`, `FoliageInteractorComponent` 공용 연동 | 인터랙터/캐릭터 이동 시 눈밭·재에 파인 발자국(법선·AO·바닥 노출)이 남고, 강설 시 서서히 메워짐 |

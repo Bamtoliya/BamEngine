@@ -53,22 +53,36 @@ namespace
 	{
 		entt::entity Source = entt::null;
 		Engine::ESceneWeather Target = Engine::ESceneWeather::Clear;
-		Engine::vec2 Start{ 0.0f };
+		Engine::vec4 Start{ 0.0f }; // x: Overcast, y: Rain, z: Snow, w: Ash
 		Engine::SceneWeather Current;
 		Engine::f32 Elapsed = 0.0f;
 		Engine::f32 Duration = 0.0f;
 	};
 
-	Engine::vec2 WeatherTarget(Engine::ESceneWeather condition)
+	Engine::vec4 WeatherTarget(Engine::ESceneWeather condition)
 	{
 		using Engine::ESceneWeather;
 		switch (condition)
 		{
-		case ESceneWeather::Overcast: return { 0.65f, 0.0f };
-		case ESceneWeather::Rain: return { 1.0f, 1.0f };
-		case ESceneWeather::Clearing: return { 0.2f, 0.0f };
-		default: return { 0.0f, 0.0f };
+		case ESceneWeather::Overcast: return { 0.65f, 0.0f, 0.0f, 0.0f };
+		case ESceneWeather::Rain: return { 1.0f, 1.0f, 0.0f, 0.0f };
+		case ESceneWeather::Clearing: return { 0.2f, 0.0f, 0.0f, 0.0f };
+		case ESceneWeather::Snow: return { 0.85f, 0.0f, 1.0f, 0.0f };
+		case ESceneWeather::Blizzard: return { 1.0f, 0.0f, 1.6f, 0.0f };
+		case ESceneWeather::Ashfall: return { 0.80f, 0.0f, 0.0f, 1.0f };
+		default: return { 0.0f, 0.0f, 0.0f, 0.0f };
 		}
+	}
+
+	Engine::uint32 ResolveAccumulationType(const Engine::SceneWeatherComponent& weather)
+	{
+		if (weather.AccumulationType != Engine::EWeatherAccumulationType::None)
+			return static_cast<Engine::uint32>(weather.AccumulationType);
+		if (weather.Condition == Engine::ESceneWeather::Snow || weather.Condition == Engine::ESceneWeather::Blizzard)
+			return static_cast<Engine::uint32>(Engine::EWeatherAccumulationType::Snow);
+		if (weather.Condition == Engine::ESceneWeather::Ashfall)
+			return static_cast<Engine::uint32>(Engine::EWeatherAccumulationType::Ash);
+		return 0u;
 	}
 
 	Engine::f32 ReadRainIntensity(const Engine::SceneWeatherComponent& weather)
@@ -400,28 +414,59 @@ namespace Engine
 			wetness->Count = count;
 		}
 
-		const vec2 target = WeatherTarget(weather->Condition);
+		const vec4 target = WeatherTarget(weather->Condition);
+		const f32 baseAccum = std::isfinite(weather->AccumulationAmount) ? std::clamp(weather->AccumulationAmount, 0.0f, 1.0f) : 0.0f;
 		auto& state = registry.ctx().emplace<SceneWeatherTransition>();
 		if (state.Source != entity)
 		{
 			registry.ctx().erase<GroundWetnessGrid>();
-			state = { entity, weather->Condition, target, { target.x, target.y, 0.0f } };
+			state = {};
+			state.Source = entity;
+			state.Target = weather->Condition;
+			state.Start = target;
+			state.Current.Overcast = target.x;
+			state.Current.Rain = target.y;
+			state.Current.Snow = target.z;
+			state.Current.Ash = target.w;
+			state.Current.Accumulation = baseAccum;
 		}
 		else if (state.Target != weather->Condition)
 		{
 			state.Target = weather->Condition;
-			state.Start = vec2(state.Current.Overcast, state.Current.Rain);
+			state.Start = vec4(state.Current.Overcast, state.Current.Rain, state.Current.Snow, state.Current.Ash);
 			state.Elapsed = 0.0f;
 			state.Duration = std::isfinite(weather->TransitionSeconds) ? std::clamp(weather->TransitionSeconds, 0.0f, 60.0f) : 5.0f;
 		}
 
 		state.Elapsed = std::min(state.Elapsed + dt, state.Duration);
 		const f32 progress = state.Duration > 0.0f ? glm::smoothstep(0.0f, 1.0f, state.Elapsed / state.Duration) : 1.0f;
-		const vec2 current = glm::mix(state.Start, target, progress);
+		const vec4 current = glm::mix(state.Start, target, progress);
 		state.Current.Overcast = current.x;
 		state.Current.Rain = current.y;
-		const f32 wetnessTarget = std::min(current.y * ReadRainIntensity(*weather), 1.0f);
+		state.Current.Snow = current.z;
+		state.Current.Ash = current.w;
+
+		const f32 intensity = ReadRainIntensity(*weather);
+		const f32 wetnessTarget = std::min(current.y * intensity, 1.0f);
 		state.Current.Wetness += std::clamp(wetnessTarget - state.Current.Wetness, -dt / 24.0f, dt / 8.0f);
+
+		const f32 accumRate = std::isfinite(weather->AccumulationRate) ? std::clamp(weather->AccumulationRate, 0.0f, 0.5f) : 0.02f;
+		const f32 meltRate = std::isfinite(weather->MeltRate) ? std::clamp(weather->MeltRate, 0.0f, 0.5f) : 0.01f;
+		const f32 solidPrecip = std::max(current.z, current.w) * intensity;
+		if (accumRate <= 0.0f && meltRate <= 0.0f)
+		{
+			state.Current.Accumulation = baseAccum;
+		}
+		else if (solidPrecip > 0.01f)
+		{
+			state.Current.Accumulation = std::min(1.0f, std::max(state.Current.Accumulation, baseAccum) + accumRate * std::min(solidPrecip, 2.0f) * dt);
+		}
+		else
+		{
+			const f32 rainMeltBoost = 1.0f + current.y * 2.0f;
+			const f32 nextAccum = state.Current.Accumulation - meltRate * rainMeltBoost * dt;
+			state.Current.Accumulation = std::max(baseAccum, std::max(0.0f, nextAccum));
+		}
 	}
 
 	SceneWeather ReadSceneWeather(const entt::registry& registry)
@@ -430,16 +475,41 @@ namespace Engine
 		const auto* weather = registry.try_get<SceneWeatherComponent>(entity);
 		if (!weather) return {};
 		const f32 intensity = ReadRainIntensity(*weather);
+		const uint32 accumType = ResolveAccumulationType(*weather);
+		const f32 minAlt = std::isfinite(weather->AccumulationMinAltitude) ? weather->AccumulationMinAltitude : -1000.0f;
+		const f32 mapScale = std::isfinite(weather->WeatherMapScale) ? std::clamp(weather->WeatherMapScale, 20.0f, 4000.0f) : 250.0f;
+		const f32 mapContrast = std::isfinite(weather->WeatherMapContrast) ? std::clamp(weather->WeatherMapContrast, 0.0f, 1.0f) : 0.6f;
+
 		if (const auto* state = registry.ctx().find<SceneWeatherTransition>(); state && state->Source == entity)
 		{
 			auto result = state->Current;
 			result.Rain *= intensity;
+			result.Snow *= intensity;
+			result.Ash *= intensity;
+			result.AccumulationType = accumType;
+			result.MinAltitude = minAlt;
+			result.WeatherMapScale = mapScale;
+			result.WeatherMapContrast = mapContrast;
+			result.UseWeatherMap = weather->UseWeatherMap;
 			result.RenderRain = weather->RenderRain;
 			result.UseImpactWetness = weather->UseImpactWetness;
 			return result;
 		}
-		const vec2 target = WeatherTarget(weather->Condition);
-		return { target.x, target.y * intensity, 0.0f, weather->RenderRain, weather->UseImpactWetness };
+		const vec4 target = WeatherTarget(weather->Condition);
+		SceneWeather result{};
+		result.Overcast = target.x;
+		result.Rain = target.y * intensity;
+		result.Snow = target.z * intensity;
+		result.Ash = target.w * intensity;
+		result.Accumulation = std::isfinite(weather->AccumulationAmount) ? std::clamp(weather->AccumulationAmount, 0.0f, 1.0f) : 0.0f;
+		result.AccumulationType = accumType;
+		result.MinAltitude = minAlt;
+		result.WeatherMapScale = mapScale;
+		result.WeatherMapContrast = mapContrast;
+		result.UseWeatherMap = weather->UseWeatherMap;
+		result.RenderRain = weather->RenderRain;
+		result.UseImpactWetness = weather->UseImpactWetness;
+		return result;
 	}
 
 	std::vector<SceneRainBox> CollectSceneRainBoxes(const entt::registry& registry)

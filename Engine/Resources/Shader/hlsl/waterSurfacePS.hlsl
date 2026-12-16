@@ -3,6 +3,7 @@
 // 잔물결은 같은 스펙트럼의 고주파 대역(R2b), 수심 광학(R3), 거품·커스틱(R5, 커스틱은 잔물결 곡률로 계산), 물속에서 본 수면(R4a: 스넬 창·전반사, R4d: 전반사 바닥 반사).
 #include "common.hlsli"
 #include "waterSurface.hlsli"
+#include "rainRipples.hlsli"
 
 struct PS_INPUT
 {
@@ -290,11 +291,13 @@ float4 main(PS_INPUT input, bool frontFace : SV_IsFrontFace) : SV_TARGET
         surface.Normal = normalize(lerp(other.Normal, surface.Normal, flowWeight));
         surface.SlopeVariance = lerp(other.SlopeVariance, surface.SlopeVariance, flowWeight);
     }
-    // 물체 항적 높이장(B1)의 기울기를 더한다. 높이장을 겹치면 기울기가 더해진다. 흐름 좌표가 아닌 정지 XZ에서 읽는다.
+    // 물체 항적 높이장(B1)과 우천 동심원 빗방울 파장(Phase W2)의 기울기를 더한다.
     const float3 wake = WaterWakeSample(input.RestXZ);
-    [branch] if (any(wake.yz != 0.0f))
+    const float2 rainRippleSlope = EvaluateRainRippleSlope(input.RestXZ, length(commonData.CameraPos - input.WorldPos), commonData.WeatherParams.z);
+    const float2 extraSlope = wake.yz + rainRippleSlope;
+    [branch] if (any(extraSlope != 0.0f))
     {
-        const float2 slope = -surface.Normal.xz / max(surface.Normal.y, 0.05f) + wake.yz;
+        const float2 slope = -surface.Normal.xz / max(surface.Normal.y, 0.05f) + extraSlope;
         surface.Normal = normalize(float3(-slope.x, 1.0f, -slope.y));
     }
     float3 N = surface.Normal;

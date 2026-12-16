@@ -1,6 +1,7 @@
 #include "shading_flags.hlsli"
 #include "specularAA.hlsli"
 #include "terrainPuddles.hlsli"
+#include "surfaceAccumulation.hlsli"
 
 // 기본 지형 표면. 셰이더 그래프 Terrain 도메인이 같은 함수(terrainLayers.hlsli)로 같은 결과를 만들 수 있다.
 
@@ -72,12 +73,18 @@ PS_OUTPUT main(PS_INPUT input)
 	float3 worldNormal = normalize(mul(finalNormalTS, TBN));
 	ApplyWetTerrainSurface(pixel, input.TexCoord, finalMetallic, finalColor.rgb, finalRoughness, worldNormal);
 
+	float3 terrainEmission = float3(0.0f, 0.0f, 0.0f);
+	uint terrainShadingModel = SHADING_MODEL_DEFAULT_LIT;
+	float3 terrainShadingParams = DEFAULT_SHADING_DATA.rgb;
+	ApplySurfaceAccumulation(input.WorldPos, worldNormal, finalColor.rgb, finalRoughness, finalMetallic,
+		terrainEmission, terrainShadingModel, terrainShadingParams);
+
 	const uint defaultMeshFlags = FLAG_RECEIVE_SHADOWS | FLAG_RECEIVE_DECALS | FLAG_APPLY_SSAO;
 	output.Diffuse = finalColor;
-	output.Normal = float4(worldNormal * 0.5f + 0.5f, PackShadingData(SHADING_MODEL_DEFAULT_LIT, defaultMeshFlags));
+	output.Normal = float4(worldNormal * 0.5f + 0.5f, PackShadingData(terrainShadingModel, defaultMeshFlags));
 	output.PBR = float4(ApplySpecularAntiAliasing(finalRoughness, worldNormal), finalMetallic, 0.5f, saturate(finalAO));
-	output.Emission = float4(0.0f, 0.0f, 0.0f, 0.0f);
+	output.Emission = float4(terrainEmission, 0.0f);
 	output.Position = float4(input.WorldPos, input.PickingId);
-	output.ShadingData = DEFAULT_SHADING_DATA;
+	output.ShadingData = float4(terrainShadingParams, DEFAULT_SHADING_DATA.a);
 	return output;
 }

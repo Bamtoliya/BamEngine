@@ -1,6 +1,8 @@
 #include "common.hlsli"
 #include "shading_flags.hlsli"
 #include "foliageCard.hlsli"
+#include "surfaceWetness.hlsli"
+#include "surfaceAccumulation.hlsli"
 
 // Phase 4-B: 8x8 반구 8면체 임포스터(Octahedral Impostor) G-Buffer 픽셀 셰이더.
 // GBufferVS + GetFoliageWorldMatrix(QuadMesh 빌보드)와 함께 사용하며,
@@ -170,16 +172,28 @@ PS_OUTPUT main(PS_INPUT input)
 	const float3 canopyNormal = normalize(billRight * sphereXY.x + billUp * sphereXY.y + billFront * sphereZ + float3(0.0f, 0.20f, 0.0f));
 	worldNormal = normalize(lerp(worldNormal, canopyNormal, 0.65f));
 
-	const uint shadingModel = GetMaterialShadingModel(gMaterial.materialFlags);
+	uint shadingModel = GetMaterialShadingModel(gMaterial.materialFlags);
+	float3 shadingParams = gMaterial.shadingParams;
+	float3 finalAlbedo = albedoRgb * gMaterial.baseColor.rgb;
+	float finalRoughness = gMaterial.roughness;
+	float finalMetallic = gMaterial.metallic;
+	float3 finalEmission = gMaterial.emissiveColor;
+
+	ApplySurfaceWetness(finalAlbedo, finalRoughness, finalMetallic, input.WorldPos, worldNormal);
+	// 원경 임포스터 나무는 구형 수관 법선 특성상 3D 나무보다 상단 적설이 적게 잡히므로 상단 UV 바이어스를 부여한다.
+	const float canopyTopBias = (1.0f - input.TexCoord.y) * 0.42f;
+	ApplySurfaceAccumulation(input.WorldPos, worldNormal, finalAlbedo, finalRoughness, finalMetallic,
+		finalEmission, shadingModel, shadingParams, 1.0f, canopyTopBias, true, 1.0f - input.TexCoord.y);
+
 	// 원거리 임포스터 쿼드는 겹침에 의한 SSAO 과다 차폐를 막기 위해 FLAG_APPLY_SSAO를 제외한다.
 	const uint meshFlags = FLAG_RECEIVE_SHADOWS | FLAG_FOLIAGE_TRANSMISSION
 		| (input.NoDecals > 0.5f ? 0u : FLAG_RECEIVE_DECALS);
 
-	output.Diffuse = float4(albedoRgb * gMaterial.baseColor.rgb, 1.0f);
+	output.Diffuse = float4(finalAlbedo, 1.0f);
 	output.Normal = float4(worldNormal * 0.5f + 0.5f, PackShadingData(shadingModel, meshFlags));
-	output.PBR = float4(gMaterial.roughness, gMaterial.metallic, gMaterial.cavity, gMaterial.ao);
-	output.Emission = float4(gMaterial.emissiveColor, 1.0f);
+	output.PBR = float4(finalRoughness, finalMetallic, gMaterial.cavity, gMaterial.ao);
+	output.Emission = float4(finalEmission, 1.0f);
 	output.Position = float4(input.WorldPos, input.PickingId);
-	output.ShadingData = float4(gMaterial.shadingParams, gMaterial.specularLevel);
+	output.ShadingData = float4(shadingParams, gMaterial.specularLevel);
 	return output;
 }

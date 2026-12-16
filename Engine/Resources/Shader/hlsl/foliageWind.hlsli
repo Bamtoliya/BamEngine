@@ -96,8 +96,10 @@ float3 ComputeFoliageWindOffset(float3 localPosition, float3 worldPosition, Inst
 	const bool hasWind = wind.w > 0.0f && dot(wind.xy, wind.xy) > 0.0f;
 	const bool grass = foliage > 0.0f;
 	const bool hasTrail = grass && commonData.FoliageWind.TrailOriginAndInvSpan.w > 0.5f;
+	const float weatherAccum = (commonData.WeatherParams.y >= 0.5f) ? saturate(commonData.WeatherParams.x) : 0.0f;
+	const float weatherRain = saturate(commonData.WeatherParams.z);
 	if (!grass && (GetFoliageMode(instance) & 1u) == 0u) return 0.0f;
-	if (!hasWind && (!grass || (interactorCount == 0u && !hasTrail)))
+	if (!hasWind && weatherAccum <= 0.001f && weatherRain <= 0.01f && (!grass || (interactorCount == 0u && !hasTrail)))
 		return 0.0f;
 
 	// F2 카드의 로컬 Y는 TexCoord.y와 정점 알파와 동일하다. 깊이 전용 VS도 여기서 같은 가중치를 얻는다.
@@ -159,6 +161,20 @@ float3 ComputeFoliageWindOffset(float3 localPosition, float3 worldPosition, Inst
 
 			offset = wind.w * gustGain * (trunkOffset + branchOffset + flutterOffset);
 		}
+	}
+
+	// Phase W2: 빗물 무게 처짐·미세 떨림 및 눈/재 적설 하중 처짐(Weight Droop)
+	if (weatherAccum > 0.001f)
+	{
+		offset *= (1.0f - 0.50f * weatherAccum);
+		offset.y -= (grass ? 0.24f : 0.35f) * weatherAccum * weight;
+	}
+	if (weatherRain > 0.01f)
+	{
+		const float jitterPhase = dot(worldPosition.xz, float2(7.3f, 5.1f)) + commonData.Time * 11.0f;
+		const float rainJitter = sin(jitterPhase) * cos(jitterPhase * 1.7f) * 0.012f * weatherRain * weight;
+		offset.y -= (grass ? 0.08f : 0.05f) * weatherRain * weight;
+		offset.y += rainJitter;
 	}
 
 	[branch] if (grass && (interactorCount != 0u || hasTrail))

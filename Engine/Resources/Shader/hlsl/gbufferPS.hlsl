@@ -3,6 +3,7 @@
 #include "normalMapDecode.hlsli"
 #include "foliageCard.hlsli"
 #include "surfaceWetness.hlsli"
+#include "surfaceAccumulation.hlsli"
 #include "anisotropy.hlsli"
 #ifdef BAM_GBUFFER_PARALLAX
 #include "parallaxOcclusion.hlsli"
@@ -272,7 +273,8 @@ PS_OUTPUT main(PS_INPUT input, bool isFrontFace : SV_IsFrontFace)
 
 	ApplyGrassClumpVariation(input.GrassRoot, input.GrassVariation, diffuse.rgb);
 	BlendGrassCardRoot(input.GrassRoot, input.CardHeight, diffuse.rgb, worldNormal, ao);
-	const uint shadingModel = GetMaterialShadingModel(gMaterial.materialFlags);
+	uint shadingModel = GetMaterialShadingModel(gMaterial.materialFlags);
+	float3 shadingParams = gMaterial.shadingParams;
 	if (shadingModel != SHADING_MODEL_UNLIT)
 	{
 		if (input.GrassRoot.w < 0.0f)
@@ -280,13 +282,17 @@ PS_OUTPUT main(PS_INPUT input, bool isFrontFace : SV_IsFrontFace)
 				input.GrassRoot, input.TexCoord, input.Color.a);
 		else
 			ApplySurfaceWetness(diffuse.rgb, roughness, metallic, input.WorldPos, normalize(input.Normal));
+
+		const bool isGrassFoliage = (input.GrassRoot.w > 0.0f);
+		ApplySurfaceAccumulation(input.WorldPos, worldNormal, diffuse.rgb, roughness, metallic,
+			emission, shadingModel, shadingParams, 1.0f, 0.0f, isGrassFoliage, input.CardHeight);
 	}
 	output.Diffuse = diffuse;
 	output.Normal = float4(worldNormal * 0.5f + 0.5f, PackShadingData(shadingModel, defaultMeshFlags));
 	output.PBR = float4(ApplySpecularAntiAliasing(roughness, worldNormal), metallic, cavity, ao);
 	output.Emission = float4(emission, 1.0f);
 	output.Position = float4(input.WorldPos, input.PickingId);
-	output.ShadingData = float4(gMaterial.shadingParams, gMaterial.specularLevel);
+	output.ShadingData = float4(shadingParams, gMaterial.specularLevel);
 	// 이방성(G12): 결 방향은 메시 접선. 법선 기준 틀의 회전각으로 RT5 g에 둔다.
 	if (shadingModel == SHADING_MODEL_ANISOTROPIC)
 		output.ShadingData.g = EncodeAnisotropyAngle(worldNormal, input.Tangent);

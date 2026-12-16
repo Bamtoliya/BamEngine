@@ -3,6 +3,7 @@
 
 #include "terrainLayers.hlsli"
 #include "surfaceWetness.hlsli"
+#include "rainRipples.hlsli"
 
 Texture2D<float> puddleHeightNegX : register(t12, space3);
 Texture2D<float> puddleHeightPosX : register(t13, space3);
@@ -117,12 +118,22 @@ float ApplyStaticTerrainWetness(TerrainPixel pixel, float2 terrainUV, float meta
 	return totalPuddle;
 }
 
-// 근거리 동적 물결 노멀(시간 의존, V3 VT 캐시 제외 대상).
+// 근거리 동적 물결 노멀(시간 의존, V3 VT 캐시 제외 대상). 우천 시 공용 동심원 빗방울 파장을 합성한다.
 void ApplyDynamicTerrainWaterRipples(TerrainPixel pixel, float puddleAmount, inout float3 normal)
 {
-	[branch] if (puddleAmount <= 0.01f || pixel.CameraDist >= 35.0f)
+	[branch] if (puddleAmount <= 0.01f || pixel.CameraDist >= 42.0f)
 		return;
 
+	const float rainStrength = max(commonData.WeatherParams.z, commonData.SurfaceWetness * 0.65f);
+	const float2 rainSlope = EvaluateRainRippleSlope(pixel.WorldPos.xz, pixel.CameraDist, rainStrength) * puddleAmount;
+	if (any(rainSlope != 0.0f))
+	{
+		normal = normalize(normal + float3(-rainSlope.x, 0.0f, -rainSlope.y));
+		return;
+	}
+
+	if (pixel.CameraDist >= 35.0f)
+		return;
 	const float distFade = (1.0f - smoothstep(18.0f, 35.0f, pixel.CameraDist)) * puddleAmount;
 	const float2 p = pixel.WorldPos.xz;
 	const float t = commonData.Time;
