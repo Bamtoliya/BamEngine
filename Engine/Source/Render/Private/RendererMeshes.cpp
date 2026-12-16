@@ -552,7 +552,10 @@ EResult Renderer::RenderFoliageBatches(const vector<FoliageDrawBatch>& batches, 
 	constexpr uint32 FoliageTrailSlot = MAX_MATERIAL_TEXTURE_SLOTS + 23;
 
 	vector<StaticDrawCommand> fallback;
+	vector<GpuDrivenCullResult> gpuCulls;
+	gpuCulls.reserve(batches.size());
 
+	// Pass 1 (Compute): 가시 식생 배치의 GPU 컬링을 연속 실행해 Compute↔Graphics 전환 스톨을 최소화한다.
 	for (const auto& batch : batches)
 	{
 		if (!batch.source || batch.source->instances.empty())
@@ -580,25 +583,118 @@ EResult Renderer::RenderFoliageBatches(const vector<FoliageDrawBatch>& batches, 
 		}
 
 		GpuDrivenCullResult cull;
-
 		if ((m_GpuDrivenGeometryEnabled || batch.allowGpu) &&
 			m_GpuDrivenGeometry.CullFoliage(batch, frustum, lodEye, cull, isShadow, hizTexture, prevViewProj)
 			== EResult::Success)
 		{
-			if (trailTexture)
-				m_RHI->BindTexture(trailTexture, FoliageTrailSlot);
-			const EResult drawn = DrawGpuDrivenBatches(cull, pass);
-			if (trailTexture)
-				m_RHI->BindTexture(nullptr, FoliageTrailSlot);
-
-			if (IsFailure(drawn))
-				return drawn;
-
+			gpuCulls.emplace_back(std::move(cull));
 			continue;
 		}
 
 		AppendFoliageCpuDraws(
 			batch, &lodEye, isShadow, fallback, isShadow, &frustum);
+	}
+
+	// Pass 2 (Graphics): 수집된 GPU 간접 드로우 항목을 (material, mesh, mirrored, treeSpace) 순으로 정렬해
+	// PSO·머티리얼·메시·메시경계·지속자국 텍스처 바인딩을 셀 간 재사용한다.
+	if (!gpuCulls.empty())
+	{
+		struct FoliageGpuDrawItem
+		{
+			uint32 cullIndex;
+			uint32 batchIndex;
+		};
+		vector<FoliageGpuDrawItem> drawItems;
+		drawItems.reserve(gpuCulls.size() * 2u);
+		for (uint32 ci = 0; ci < static_cast<uint32>(gpuCulls.size()); ++ci)
+		{
+			const uint32 bCount = static_cast<uint32>(gpuCulls[ci].batches.size());
+			for (uint32 bi = 0; bi < bCount; ++bi)
+				drawItems.push_back({ ci, bi });
+		}
+
+		std::sort(drawItems.begin(), drawItems.end(),
+			[&gpuCulls](const FoliageGpuDrawItem& lhs, const FoliageGpuDrawItem& rhs)
+			{
+				const GpuDrivenBatch& a = gpuCulls[lhs.cullIndex].batches[lhs.batchIndex];
+				const GpuDrivenBatch& b = gpuCulls[rhs.cullIndex].batches[rhs.batchIndex];
+				if (a.material != b.material) return std::less<MaterialInterface*>{}(a.material, b.material);
+				if (a.mesh != b.mesh) return std::less<Mesh*>{}(a.mesh, b.mesh);
+				if (a.mirrored != b.mirrored) return a.mirrored < b.mirrored;
+				return std::less<const FoliageTreeSpace*>{}(a.treeSpace, b.treeSpace);
+			});
+
+		RHIPipelineDesc pipelineDesc;
+		const EResult prepareResult = PreparePassPipelineDesc(pass, pipelineDesc);
+		if (IsFailure(prepareResult))
+			return prepareResult;
+
+		const ERenderPassType passType = pass->GetPassType();
+		MaterialInterface* lastMaterial = nullptr;
+		Mesh* lastMesh = nullptr;
+		Mesh* lastBoundsMesh = nullptr;
+		const FoliageTreeSpace* lastTreeSpace = nullptr;
+		RHIPipeline* lastPipeline = nullptr;
+		bool lastMirrored = false;
+
+		if (trailTexture)
+			m_RHI->BindTexture(trailTexture, FoliageTrailSlot);
+
+		EResult drawStatus = EResult::Success;
+		for (const FoliageGpuDrawItem& item : drawItems)
+		{
+			const GpuDrivenCullResult& cull = gpuCulls[item.cullIndex];
+			const GpuDrivenBatch& batch = cull.batches[item.batchIndex];
+
+			const bool sameMeshPipelineSignature = (batch.material == lastMaterial && lastMesh != nullptr && lastPipeline != nullptr &&
+				batch.mirrored == lastMirrored &&
+				batch.mesh->IsSkinned() == lastMesh->IsSkinned() &&
+				batch.mesh->GetTopology() == lastMesh->GetTopology() &&
+				batch.mesh->GetInputLayoutDescs() == lastMesh->GetInputLayoutDescs());
+
+			if (!sameMeshPipelineSignature)
+			{
+				if (BindMeshPipeline(batch.mesh, batch.material, passType, pipelineDesc, &lastPipeline, batch.mirrored) != EResult::Success)
+					continue;
+				lastMirrored = batch.mirrored;
+			}
+			if (batch.material != lastMaterial)
+			{
+				if (batch.material->Bind(2) != EResult::Success)
+					continue;
+				lastMaterial = batch.material;
+			}
+			if (batch.mesh != lastMesh)
+			{
+				if (IsFailure(batch.mesh->Bind(0)))
+				{
+					drawStatus = EResult::Fail;
+					break;
+				}
+				lastMesh = batch.mesh;
+			}
+			if (batch.mesh != lastBoundsMesh || batch.treeSpace != lastTreeSpace)
+			{
+				if (IsFailure(BindMeshBounds(*m_RHI, *batch.mesh, batch.treeSpace)))
+				{
+					drawStatus = EResult::Fail;
+					break;
+				}
+				lastBoundsMesh = batch.mesh;
+				lastTreeSpace = batch.treeSpace;
+			}
+			if (IsFailure(m_RHI->BindInstanceBuffer(cull.instanceBuffer, batch.firstCandidate * static_cast<uint32>(sizeof(InstanceData)))) ||
+				IsFailure(m_RHI->DrawIndexedInstancedIndirect(cull.argumentBuffer, item.batchIndex * RHI::INDIRECT_DRAW_INDEXED_ARGUMENT_STRIDE)))
+			{
+				drawStatus = EResult::Fail;
+				break;
+			}
+		}
+
+		if (trailTexture)
+			m_RHI->BindTexture(nullptr, FoliageTrailSlot);
+		if (IsFailure(drawStatus))
+			return drawStatus;
 	}
 
 	std::sort(fallback.begin(), fallback.end(),

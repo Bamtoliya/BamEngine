@@ -66,7 +66,9 @@ public:
 public:
 	EResult BindRenderTarget(RHITexture* renderTarget, RHITexture* depthStencil) override;
 	EResult BindDepthSlice(RHITexture* depthStencil, uint32 sliceIndex) override;
+	EResult BindTexture(RHITexture* texture, uint32 slot) override;
 	EResult BindTextureSampler(RHITexture* texture, RHISampler* sampler, uint32 slot) override;
+	EResult BindStorageBuffer(RHIBuffer* buffer, uint32 slot) override;
 	EResult BindRenderTargets(uint32 count, RHITexture** renderTargets, RHITexture* depthStencil) override;
 	EResult BindShader(RHIShader* shader) override;
 	EResult BindPipeline(RHIPipeline* pipeline) override;
@@ -324,6 +326,16 @@ private:
 	static constexpr uint32 MAX_BINDLESS_BUFFERS = 16384;
 	bool m_BindlessSupported = false;
 	uint32 m_BindlessBufferCount = 0;
+	// 빈 슬롯(Null SRV/UAV)을 매번 40~44회 CreateShaderResourceView/UAV로 만들지 않고
+	// Non-Shader-Visible CPU-only 템플릿 힙에서 CopyDescriptorsSimple 1회로 일괄 복사한다.
+	static constexpr uint32 NULL_TEMPLATE_STRIDE = SRV_TABLE_SIZE + UAV_TABLE_SIZE;
+	Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> m_NullDescriptorTemplateHeap;
+	bool m_SrvBindingsDirty = true;
+	uint32 m_LastAppliedSrvTableIndex = UINT32_MAX;
+	bool m_LastAppliedWasCompute = false;
+	RHITexture* m_CurrentPassOutputTextures[MAX_RENDER_TARGET_COUNT + 1] = {};
+	uint32 m_CurrentPassOutputCount = 0;
+
 	uint32 m_SRVTableStartIndices[MAX_SWAPCHAIN_BUFFERS] = {};
 	// 같은 프레임에서 리소스 조합이 같은 그래픽스 드로우는 SRV 테이블을 공유한다. 드로우마다 새 테이블을 쓰면
 	// 캐스케이드처럼 드로우가 많은 프레임이 FRAME_SRV_DESCRIPTOR_COUNT를 넘는다.
