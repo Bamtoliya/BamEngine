@@ -1,0 +1,62 @@
+# BamEngine 계층 책임 분리 매트릭스 및 Phase 0 기준선
+
+- 작성일: 2026-12-17 (기준 SHA: `8126f67a`)
+- 상위 지침: [EngineEditorClientGuidelines.md](../../Guidelines/EngineEditorClientGuidelines.md), [ArchitectureAuditBaseline.md](ArchitectureAuditBaseline.md), [WeatherAndSurfaceAccumulationPlan.md](../../Plans/World/WeatherAndSurfaceAccumulationPlan.md)
+- 관련 Notion: `BamEngine | 설계 문서 DB` — `34 · Architecture Dependency Audit`
+- 감사 도구: [audit_layer_boundaries.py](../../../Tools/Audit/ArchitectureAuditor/audit_layer_boundaries.py) (읽기 전용 정적 경계 검사)
+- 실행 명령:
+  ```powershell
+  python Tools/Audit/ArchitectureAuditor/audit_layer_boundaries.py
+  python Tools/Audit/ArchitectureAuditor/audit_layer_boundaries.py --json
+  ```
+
+---
+
+## 1. 4계층 책임 판별 매트릭스
+
+| 계층 | 포함 기준 (Yes) | 제외 기준 (No) | 대표 모듈·위치 |
+| :--- | :--- | :--- | :--- |
+| **1. Engine Core (`Engine.dll`)** | 모든 프로젝트(2D/3D 게임, 아바타, RL)가 공통으로 쓰는 실행 인프라·프리미티브·확장점 (`ECS`, `RHI`, `PBR/IBL`, `Physics`, `Audio`, `Input`, `Graph Runtime`, `SaveGame`, `DataTable`, `WeatherMap`/`WeatherOcclusion` 공용 채널) | 특정 장르 규칙(HP/전투/3인칭), 특정 샘플 셰이더(`CoastalDiorama`), 에디터 UI/피킹/그리드 | `Engine/Source/` (비-장르 코어 모듈) |
+| **2. Optional Runtime Plugins (`Plugins/`)** | 여러 게임이 선택적으로 활성화해 쓰는 기능 패키지 (예: 전투·장르 헬퍼, 3인칭 컨트롤러, RL 샘플 환경) | 엔진 코어에 강제 링크되는 의존성 | `Plugins/` |
+| **3. Client · GameModule (`Projects/`)** | 개별 게임의 규칙·아트 연출·전용 셰이더·특수 파티클/표면 변형(날씨 W4~W5 등) | 엔진 코어 소스를 직접 수정해야만 붙는 하드코딩 | `Client/`, `Projects/GameModule/` |
+| **4. Editor & AssetTools (`Editor/`, `Tools/`)** | 씬 편집, 선택/피킹, 기즈모, Undo/Redo, 프리뷰/썸네일, 임포트/베이킹/참조 검증(UI 없는 `AssetTools`로 분리) | 독립형 Client 실행 시 필수 의존성 | `Editor/`, `Tools/` |
+
+---
+
+## 2. Phase 0 실측 기준선 (2026-12-17)
+
+`python Tools/Audit/ArchitectureAuditor/audit_layer_boundaries.py` 실행 결과 실측치:
+
+| 규칙 | 측정 항목 | 실측 수 | 주요 대상 |
+| --- | --- | ---: | --- |
+| `LAY-01` | 엔진 내 샘플/데모 셰이더·플래그 파일 (`sample_shader_files`) | **9** | `MaterialInterface.h` (`HasSandColor`, `HasSandNormal`, `SandNormalBC5`), `coastalDiorama*` 7종, `gbufferPS.hlsl` (`BAM_GBUFFER_COAST_BLEND`, `CoastalRockMacro`) |
+| `LAY-01` | 엔진 내 장르/벤치마크 특화 파일 (`genre_engine_files`) | **16** | `Gameplay` 전투/장르 헬퍼·컴포넌트 12개, `ThirdPersonController*` 2개, `CartPoleEnvironment.*` 2개 |
+| `LAY-02` | 엔진 내 ImGui include (`engine_imgui_includes`) | **1** | `Engine/Source/Core/Public/Engine_Includes.h` |
+| `LAY-02` | 엔진 리소스 내 에디터 전용 셰이더 (`engine_editor_shaders`) | **2** | `Engine/Resources/Shader/hlsl/editorGridVS.hlsl`, `editorGridPS.hlsl` |
+| `LAY-02` | 엔진 내 프리뷰 문자열 분기 (`engine_preview_branches`) | **1** | `Engine/Source/Render/Pipeline/Private/DeferredSceneLighting.cpp` (`MatPreview`, `Thumbnail` 2회) |
+| `LAY-03` | 엔진 내 뷰포트 피킹 결합 파일 (`engine_picking_files`) | **15** | `ShaderGraphCompiler.cpp`(22), `PickingManager.cpp`(18), `MeshRenderSystem.cpp`(4), `TerrainSystem.cpp`(4), `ParticleSystem.cpp`(4), `Runtime.cpp`(3) 등 |
+| `LAY-03` | `Engine/Source/VFX/` 내 `PlayState` 참조 (`vfx_playstate_files`) | **0** | *(기존 `PlayState` 직접 토큰 매칭 0건)* |
+| `LAY-04` | 엔진 내 `BAM_EDITOR` 전처리 분포 (`bam_editor_occurrences`) | **61** | `Core`(13), `Graph`(13), `World`(11), `Resource`(9), `Animation`(5), `Model`(4), `Runtime`(4), `Render`(1), `Terrain`(1) |
+| `LAY-05` | Client → Editor 역참조 (`client_editor_leaks`) | **0** | 없음 |
+| `LAY-06` | Editor 내 헤드리스 가능 에셋 도구 헤더 (`editor_trapped_asset_tools`) | **10** | `Editor/Source/AssetManager/Importer/` 8종, `SpriteSheetBaker.h`, `AssetReferenceValidator.h` |
+
+---
+
+## 3. 단계별 분리 로드맵 (Phase 0 ~ Phase 4)
+
+| 단계 | 작업 내용 | 위험도 | 완료 기준 |
+| :--- | :--- | :--- | :--- |
+| **Phase 0 (완료)** | `LayerResponsibilityMatrix.md` 작성 및 `audit_layer_boundaries.py` 기준선 확보 | 매우 낮음 | `LAY-01`~`LAY-06` 실측 수치 기록 및 자동 검사 스크립트 동작 확인 |
+| **Phase 1** | ① `CoastalDiorama` 셰이더 7종 + `gbufferPS` `COAST_BLEND` + `MaterialInterface::HasSandColor/Normal` 샘플 이관/제거<br>② `Engine_Includes.h`의 `ImGui` include 제거<br>③ `editorGridVS/PS`를 `Editor/Resources/`로 이동 | 낮음 | `LAY-01_sample_shader_files == 0`, `LAY-02_engine_imgui_includes == 0`, `LAY-02_engine_editor_shaders == 0` |
+| **Phase 2** | ① `PickingManager`·`PickingId` 경로를 `BAM_EDITOR` 스트립 또는 에디터 렌더 훅으로 분리<br>② `MatPreview`/`Thumbnail` 문자열 분기 → `RenderViewFlags` 통합 | 중간 | `BAMENGINE_WITH_EDITOR=OFF` (`Client`/`Shipping`) 빌드에서 피킹 코드 제거 및 `ClientStartupCheck` 통과, `LAY-02_engine_preview_branches == 0` |
+| **Phase 3** | ① `Gameplay` 전투/장르 헬퍼·컴포넌트 → `Plugins/BamGameplay` 분리 (`DataTable`·`SaveGame`만 코어 유지)<br>② `ThirdPersonController`·`CartPoleEnvironment` 선택형 플러그인/테스트 분리 | 중간~높음 | `LAY-01_genre_engine_files == 0`, 샘플/게임 프로젝트가 플러그인 로드로 기존 테스트 통과 |
+| **Phase 4** | `Editor/Source/AssetManager`의 임포터·베이커·참조 검증기를 UI 없는 `AssetTools` 라이브러리로 분리 | 높음 | `Editor` UI 없이 CLI로 임포트·베이킹·참조 검증 실행 가능 |
+
+---
+
+## 4. 신규 기능 추가 시 자체 점검 체크리스트
+
+1. **범용성 확인:** 이 기능이 2D/3D 게임·아바타·RL 중 둘 이상의 프로젝트 유형에 공통 인프라로 필요한가? 특정 장르/샘플 전용이라면 `Plugins/` 또는 `Projects/`에 둔다.
+2. **에디터 독립성:** 독립형 `Client` / `Shipping`(`BAMENGINE_WITH_EDITOR=OFF`) 실행에 필요한가? 에디터 전용이라면 `Editor/` 또는 `BAM_EDITOR` 가드 뒤에 둔다.
+3. **공용 셰이더·ABI 오염 방지:** `gbufferPS.hlsl`, `EMaterialFeatureFlags`, `CommonData`에 특정 샘플/장르 전용 필드·분기를 추가하지 않는다.
+4. **도구 재사용성:** 임포트·변환·검증 로직은 `ImGui`/패널 상태에 의존하지 않도록 UI와 분리한다.

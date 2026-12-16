@@ -12,6 +12,7 @@
 
 - [Architecture.en.md](Core/Architecture.en.md)
 - [Architecture.md](Core/Architecture.md)
+- [LayerResponsibilityMatrix.md](Core/LayerResponsibilityMatrix.md)
 - [엔진 Reflection 등록과 사용](Core/EngineReflectionIntegration.md) · [필드 하나의 저장과 복원 추적](Core/EngineReflectionIntegration.md#필드-하나의-저장과-복원-추적)
 - [Runtime 코드 지도](Core/RuntimeCodeMap.md) · [2차 구조 개편 결과](Core/RuntimeCodeMap.md#2차-구조-개편-결과) · [기능별 수정 위치](Core/RuntimeCodeMap.md#2차-개편-후-변경할-파일-찾기)
 - [Runtime 공개 헤더 의존성](Core/RuntimeHeaderDependencies.md)
