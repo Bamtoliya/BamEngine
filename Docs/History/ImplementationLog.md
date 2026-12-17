@@ -2,6 +2,19 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-17] 계층 책임 분리 Phase 0~4 및 Phase 3-B-3 완료 (`4e10fc45`~`39f7ea16`)
+
+- **Phase 0~2 (`4e10fc45`, `c32f10f4`, `b187c466`)**:
+  - 4계층 책임 판별 매트릭스(`Docs/Technical/Core/LayerResponsibilityMatrix.md`) 및 읽기 전용 정적 경계 감사 스크립트(`Tools/Audit/ArchitectureAuditor/audit_layer_boundaries.py`)를 추가했다.
+  - 엔진 코어 내 ImGui include(`Engine_Includes.h`), `editorGrid` 셰이더, 프리뷰 문자열 분기(`DeferredSceneLighting.cpp`)를 분리하여 `LAY-02` 3종을 모두 `0`으로 해소했고, `PickingManager`의 `BAM_EDITOR` 스트립을 적용했다.
+- **Phase 3-A/3-B-1~2 및 Phase 4-A~D (`ae9a677b`)**:
+  - `Editor/Source/AssetManager/Importer/` 등 헤드리스 가능 에셋 도구 17개 파일을 `BamAssetTools`로 분리하여 `LAY-06` `editor_trapped_asset_tools`를 `10 → 0`으로 해소했다.
+- **Phase 1-B 및 Phase 3-B-3 (`df450166`, `997e8d41`, `3f11e550`, `9e08b6a3`, `1b7788eb`, `39f7ea16`)**:
+  - `coastalDiorama*` 7종을 `Assets/Shader/hlsl/`로 이관해 `LAY-01` `sample_shader_files`를 `9 → 0`으로 해소했다.
+  - `EngineGameplayCombat`·`EngineRLBenchmarks`를 `BAM_WITH_GAMEPLAY_PACK` 가드로 100% 격리(`genre_engine_unisolated_cpp` `6 → 0`)하고, 비-리플렉션 장르 파일 10종을 `Projects/Plugins/BamGameplay/`로 이동했으며, `GraphSystem`·`SystemManager`의 `BAM_EDITOR` 헬퍼 통합으로 `LAY-04` 출현 빈도를 `68 → 61`로 축소했다.
+- **검증 상태**:
+  - 정적 경계 감사(`audit_layer_boundaries.py`) 실측치 갱신 및 `BAM_WITH_GAMEPLAY_PACK=OFF` 빌드 검증(`3f11e550`) 기록 완료. 전체 최종 커밋(`39f7ea16`) 기준 사용자 전체 빌드/CTest는 별도 확인.
+
 ### [2026-12-17] UR-11 4차: TAA 깊이 Disocclusion(`P3-4`), 동적 하늘 IBL 128/64(`P4-1`), 구름(`P4-2`), 수면 프레넬(`P4-5`)
 
 - **TAA 깊이 Disocclusion 리젝션 (`P3-4` 일부, `temporalAAPS.hlsl`)**:

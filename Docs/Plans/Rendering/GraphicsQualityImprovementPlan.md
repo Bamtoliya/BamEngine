@@ -1,7 +1,7 @@
 # 엔진 그래픽 퀄리티 개선 계획
 
 - 작성일: 2026-12-07
-- 상태: 계획 · 코드 정적 진단 완료 (파일 구현·빌드·CTest·실환경 캡처 미수행, Gate 0 / R0 기준선 확보 대기)
+- 상태: Gate 0 일부 + Phase 1~4 핵심 화질 개선 및 FSR 정적 모션 리졸브 1~5차 반영·MCP 실환경 검증 완료 (9절 참조, 전체 R0 샷·Release 성능 계측 및 잔여 항목은 후속 진행)
 - 기준 평가표: [RenderingQualityScorecard.md](RenderingQualityScorecard.md)
 - 관련 문서: [RenderingDevelopmentPlan.md](RenderingDevelopmentPlan.md), [EnvironmentLightingReference.md](EnvironmentLightingReference.md), [EnvironmentQualityHandoff.md](EnvironmentQualityHandoff.md), [TemporalUpscalingPlan.md](TemporalUpscalingPlan.md), [AtmosphereAndLensEffectsPlan.md](AtmosphereAndLensEffectsPlan.md), [RenderGraphPlan.md](RenderGraphPlan.md), [Shader/BINDING_LAYOUT.md](Shader/BINDING_LAYOUT.md)
 - 통합 우선순위: [DevelopmentPriorities.md](DevelopmentPriorities.md)
