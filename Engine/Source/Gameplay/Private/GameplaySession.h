@@ -2,7 +2,12 @@
 
 #include "GameplayFeedbackService.h"
 #include "DataTable.h"
+#ifndef BAM_WITH_GAMEPLAY_PACK
+#define BAM_WITH_GAMEPLAY_PACK 1
+#endif
+#if BAM_WITH_GAMEPLAY_PACK
 #include "StrategyRpgHelpers.h"
+#endif
 #include <mutex>
 #include <string>
 #include <unordered_map>
@@ -14,8 +19,10 @@ namespace Engine
 	{
 		std::mutex Mutex;
 		std::unordered_map<std::string, DataTable> Tables;
+#if BAM_WITH_GAMEPLAY_PACK
 		QuestTracker Quests;
 		InventoryContainer Inventory;
+#endif
 
 		static GameplaySession& Get()
 		{
@@ -28,8 +35,10 @@ namespace Engine
 			{
 				std::lock_guard lock(Mutex);
 				Tables.clear();
+#if BAM_WITH_GAMEPLAY_PACK
 				Quests.Clear();
 				Inventory.Clear();
+#endif
 			}
 			CombatEffectService::Reset();
 		}

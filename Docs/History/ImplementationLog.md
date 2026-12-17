@@ -67,6 +67,13 @@ This document tracks implementation details, architectural decisions, and techni
   - 사용자 `GenerateLocalization CompileShaders Engine Editor` 및 `Tools/MCP` `npm run build`·`npm test` 통과.
   - `RenderingFeatureLab` MCP 실환경에서 `fsrActive: true`(`1280×720 → 1920×1080`) 떨림 해소, `Sharpen` CAS(`1.2` 링잉 없음)·`Bloom` 토글, `Shadow` 패스 토글 동작을 확인했다.
 
+### [2026-12-17] 계층 책임 분리 Phase 3-B-3 (옵션 A 5단계): `StrategyRpgHelpers`의 `EngineGameplayCombat` 편입 및 `GameplaySession`·`GraphGameplayLibrary` 가드
+
+- **`StrategyRpgHelpers` 가드 및 타깃 이관 (`GameplaySession.h`, `GraphGameplayLibrary.cpp`, `GameplayTemplates.cmake`, `GameplayCombat.cmake`)**:
+  - `GameplaySession.h`의 `QuestTracker`/`InventoryContainer` 필드 및 `Reset()` 호출과 `GraphGameplayLibrary.cpp`의 퀘스트·인벤토리 그래프 함수 8종(`StartQuest`, `AdvanceQuest`, `FailQuest`, `IsQuestCompleted`, `AddInventoryItem`, `RemoveInventoryItem`, `GetInventoryItemCount`, `ClearInventory`)을 `#if BAM_WITH_GAMEPLAY_PACK`으로 가드했다(`OFF` 시 `false`/`0`/no-op 반환).
+  - `StrategyRpgHelpers.cpp`를 `EngineGameplayTemplates`에서 `BAMENGINE_WITH_GAMEPLAY_PACK` 제어 대상인 `EngineGameplayCombat`(4개 파일)으로 이동했다.
+- **검증**: 사용자 `-DBAMENGINE_WITH_GAMEPLAY_PACK=OFF`(`x64-ninja-nogameplay`) 구성에서 `Engine`·`Editor`·`Client` 및 `RuntimeSystemManifestCheck`·`ActionTimelinePlaybackCheck`·`ClientStartupCheck` 빌드·테스트 통과 확인.
+
 ### [2026-12-17] 계층 책임 분리 Phase 3-B-3 (옵션 A 4단계): `BAMENGINE_WITH_GAMEPLAY_PACK=OFF` 실빌드·CTest 검증 통과
 
 - **선택 타깃 경계 확정 (`GameplayTemplates.cmake`, `GameplayCombat.cmake`, `Engine/CMakeLists.txt`)**:

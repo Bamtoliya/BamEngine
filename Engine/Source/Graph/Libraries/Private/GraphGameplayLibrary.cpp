@@ -713,6 +713,7 @@ namespace Engine
 
 	bool GraphGameplayLibrary::StartQuest(const std::string& questId, int64 targetCount)
 	{
+#if BAM_WITH_GAMEPLAY_PACK
 		if (questId.empty() || targetCount < 0 || targetCount > std::numeric_limits<uint32>::max())
 		{
 			return false;
@@ -720,10 +721,15 @@ namespace Engine
 		auto& session = GameplaySession::Get();
 		std::lock_guard lock(session.Mutex);
 		return session.Quests.StartQuest(HashFnv1a64(questId), static_cast<uint32>(targetCount));
+#else
+		(void)questId; (void)targetCount;
+		return false;
+#endif
 	}
 
 	bool GraphGameplayLibrary::AdvanceQuest(const std::string& questId, int64 delta)
 	{
+#if BAM_WITH_GAMEPLAY_PACK
 		if (questId.empty() || delta <= 0 || delta > std::numeric_limits<uint32>::max())
 		{
 			return false;
@@ -731,22 +737,36 @@ namespace Engine
 		auto& session = GameplaySession::Get();
 		std::lock_guard lock(session.Mutex);
 		return session.Quests.AdvanceQuest(HashFnv1a64(questId), static_cast<uint32>(delta));
+#else
+		(void)questId; (void)delta;
+		return false;
+#endif
 	}
 
 	bool GraphGameplayLibrary::FailQuest(const std::string& questId)
 	{
+#if BAM_WITH_GAMEPLAY_PACK
 		if (questId.empty()) return false;
 		auto& session = GameplaySession::Get();
 		std::lock_guard lock(session.Mutex);
 		return session.Quests.FailQuest(HashFnv1a64(questId));
+#else
+		(void)questId;
+		return false;
+#endif
 	}
 
 	bool GraphGameplayLibrary::IsQuestCompleted(const std::string& questId)
 	{
+#if BAM_WITH_GAMEPLAY_PACK
 		if (questId.empty()) return false;
 		auto& session = GameplaySession::Get();
 		std::lock_guard lock(session.Mutex);
 		return session.Quests.GetQuestState(HashFnv1a64(questId)) == QuestState::Completed;
+#else
+		(void)questId;
+		return false;
+#endif
 	}
 
 	// ── UI Tween & Projection ──
@@ -873,6 +893,7 @@ namespace Engine
 	// ── Inventory ──
 	int64 GraphGameplayLibrary::AddInventoryItem(const std::string& itemId, int64 count, int64 maxStack)
 	{
+#if BAM_WITH_GAMEPLAY_PACK
 		if (itemId.empty() || count <= 0 || maxStack <= 0)
 			return 0;
 
@@ -880,10 +901,15 @@ namespace Engine
 		std::lock_guard lock(session.Mutex);
 		return static_cast<int64>(session.Inventory.AddItem(
 			HashFnv1a64(itemId), ClampPositiveToUint32(count), ClampPositiveToUint32(maxStack)));
+#else
+		(void)itemId; (void)count; (void)maxStack;
+		return 0;
+#endif
 	}
 
 	int64 GraphGameplayLibrary::RemoveInventoryItem(const std::string& itemId, int64 count)
 	{
+#if BAM_WITH_GAMEPLAY_PACK
 		if (itemId.empty() || count <= 0)
 			return 0;
 
@@ -891,23 +917,34 @@ namespace Engine
 		std::lock_guard lock(session.Mutex);
 		return static_cast<int64>(session.Inventory.RemoveItem(
 			HashFnv1a64(itemId), ClampPositiveToUint32(count)));
+#else
+		(void)itemId; (void)count;
+		return 0;
+#endif
 	}
 
 	int64 GraphGameplayLibrary::GetInventoryItemCount(const std::string& itemId)
 	{
+#if BAM_WITH_GAMEPLAY_PACK
 		if (itemId.empty())
 			return 0;
 
 		auto& session = GameplaySession::Get();
 		std::lock_guard lock(session.Mutex);
 		return static_cast<int64>(session.Inventory.GetItemCount(HashFnv1a64(itemId)));
+#else
+		(void)itemId;
+		return 0;
+#endif
 	}
 
 	void GraphGameplayLibrary::ClearInventory()
 	{
+#if BAM_WITH_GAMEPLAY_PACK
 		auto& session = GameplaySession::Get();
 		std::lock_guard lock(session.Mutex);
 		session.Inventory.Clear();
+#endif
 	}
 
 	// ── NavGrid Dynamic Obstacles ──

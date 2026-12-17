@@ -1,6 +1,5 @@
 set(ENGINE_GAMEPLAY_TEMPLATE_SOURCES
     "${ENGINE_SOURCE_DIR}/Gameplay/Private/Platformer2DHelpers.cpp"
-    "${ENGINE_SOURCE_DIR}/Gameplay/Private/StrategyRpgHelpers.cpp"
 )
 
 add_library(EngineGameplayTemplates OBJECT ${ENGINE_GAMEPLAY_TEMPLATE_SOURCES})
