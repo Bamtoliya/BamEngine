@@ -33,7 +33,8 @@ struct VolumetricCloudData
     int CloudDebugView;
     float DebugViewStepMeters;
     float DebugLightStepMeters;
-    float2 _pad2;
+    float WeatherEvolutionStrength;
+    float WindShearStrength;
 };
 
 static const float CLOUD_PI = 3.14159265359f;
@@ -127,6 +128,35 @@ float CumulusHeightGradient(float h, float cloudBase, float cloudTop, float base
     return baseCut * topRound;
 }
 
+float4 SampleDynamicWeatherMap(
+    float2 baseUV, VolumetricCloudData cloud, float time,
+    Texture2D<float4> weatherMapTex, SamplerState smp)
+{
+    const float evo = saturate(cloud.WeatherEvolutionStrength);
+    if (evo <= 0.001f)
+        return weatherMapTex.SampleLevel(smp, baseUV, 0);
+
+    const float2 windRaw = cloud.WindDirection.xz;
+    const float windLen = length(windRaw);
+    const float2 windDir = windLen > 1e-4f ? (windRaw / windLen) : float2(1.0f, 0.0f);
+    const float2 windPerp = float2(-windDir.y, windDir.x);
+    const float phase = time * max(cloud.MorphSpeed, 0.005f);
+
+    // 저주파 흐름장 도메인 워프: 바람과 직교 성분으로 천천히 회전·왜곡
+    const float2 warpUV = baseUV * 0.55f + windPerp * (phase * 0.06f) + float2(0.19f, 0.61f);
+    const float2 flowWarp = (weatherMapTex.SampleLevel(smp, warpUV, 0).rg - 0.5f) * (0.18f * evo);
+
+    const float4 weatherA = weatherMapTex.SampleLevel(smp, baseUV + flowWarp, 0);
+    // 2차 교차 레이어: 비축 스케일·속도 차이·직교 이동으로 구름 군집이 만나 뭉치고 갈라지며 흩어지도록 함
+    const float2 uvB = baseUV * 1.37f - flowWarp * 0.65f + windPerp * (phase * 0.14f)
+        + windDir * (time * cloud.WindSpeed * cloud.WeatherScale * 0.35f) + float2(0.37f, 0.71f);
+    const float4 weatherB = weatherMapTex.SampleLevel(smp, uvB, 0);
+
+    // 두 레이어의 간섭 합성: 겹치는 구역은 뭉쳐서 두꺼워지고 어긋나는 구역은 자연스럽게 흩어짐
+    const float4 coalesced = saturate(weatherA * 0.68f + weatherB * 0.52f - float4(0.10f, 0.08f, 0.0f, 0.0f));
+    return lerp(weatherA, coalesced, evo);
+}
+
 // ── 3D 텍스처 및 2D 웨더 맵 기반 볼륨 밀도 샘플링 ──
 float SampleCloudDensity(
     float3 pos, float layerBottom, float layerTop,
@@ -138,9 +168,13 @@ float SampleCloudDensity(
     float h = saturate((dist - layerBottom) / (layerTop - layerBottom));
     if (h <= 0.005f || h >= 0.995f) return 0.0f;
     float3 relPos = float3(pos.x, dist - layerBottom, pos.z);
-    float3 advectedPos = relPos - windOffset;
+    const float2 windXZ = cloud.WindDirection.xz;
+    const float windXZLen = length(windXZ);
+    const float2 windDirXZ = windXZLen > 1e-4f ? (windXZ / windXZLen) : float2(1.0f, 0.0f);
+    const float3 shearOffset = float3(windDirXZ.x, 0.0f, windDirXZ.y) * (h * h * cloud.LayerHeight * 0.25f * cloud.WindShearStrength);
+    float3 advectedPos = relPos - windOffset - shearOffset;
     float2 weatherUV = advectedPos.xz * cloud.WeatherScale;
-    float4 weather = weatherMapTex.SampleLevel(smp, weatherUV, 0);
+    float4 weather = SampleDynamicWeatherMap(weatherUV, cloud, time, weatherMapTex, smp);
     float weatherMask = 1.0f;
     if (cloud.WeatherMapClearThreshold > 0.0f)
     {

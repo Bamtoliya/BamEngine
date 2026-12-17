@@ -713,6 +713,10 @@ Engine::SkyAtmosphereData Engine::DeferredSceneRenderer::BuildSkyAtmosphereData(
 			skyData.Cloud.WindSpeed = wind.directionSpeedStrength.z;
 		}
 		skyData.Cloud.MorphSpeed = cloud.MorphSpeed;
+		skyData.Cloud.WeatherEvolutionStrength = std::isfinite(cloud.WeatherEvolutionStrength)
+			? std::clamp(cloud.WeatherEvolutionStrength, 0.0f, 1.0f) : 0.35f;
+		skyData.Cloud.WindShearStrength = std::isfinite(cloud.WindShearStrength)
+			? std::clamp(cloud.WindShearStrength, 0.0f, 2.0f) : 0.25f;
 		skyData.Cloud.CloudAlbedo = cloud.CloudAlbedo;
 		skyData.Cloud.ExtinctionFactor = cloud.ExtinctionFactor;
 		skyData.Cloud.PowderExtinction = cloud.PowderExtinction;

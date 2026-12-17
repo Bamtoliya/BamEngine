@@ -1224,6 +1224,8 @@
         "PROP_CLOUD_VERTICAL_SHAPE": "Vertical Shape Strength",
         "PROP_CLOUD_VIEW_RAY_SAMPLE_MULTIPLIER": "View Ray Sample Multiplier",
         "PROP_CLOUD_WEATHER_CLEAR_THRESHOLD": "Weather Map Clear Threshold",
+        "PROP_CLOUD_WEATHER_EVOLUTION": "Weather Evolution Strength",
+        "PROP_CLOUD_WIND_SHEAR": "Wind Shear Strength",
         "PROP_COLLISION_LAYER": "Collision Layer",
         "PROP_COLLISION_MASK": "Collision Mask",
         "PROP_COLLISION_MODE": "Collision Mode",

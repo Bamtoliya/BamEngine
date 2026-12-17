@@ -2,6 +2,15 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-17] 하늘 구름 동적 WeatherMap 이류·진화 및 고도 바람 전단(1단계)
+
+- **컴포넌트·로캘 확장 (`VolumetricCloudComponent.h`, `Engine.csv`, `English.json`, `Korean.json`)**:
+  - `VolumetricCloudData`(128B ABI 유지, 기존 패딩 슬롯 활용)와 `VolumetricCloudComponent`에 `WeatherEvolutionStrength`(기본 `0.35`) 및 `WindShearStrength`(기본 `0.25`)를 `ALLOW_MISSING`으로 추가했다.
+- **렌더러 데이터 전달 및 동적 셰이더 (`DeferredSceneRenderer.cpp`, `cloud.hlsli`)**:
+  - `BuildSkyAtmosphereData`에서 두 파라미터를 클램핑해 전달하고, `cloud.hlsli`에 `SampleDynamicWeatherMap`(저주파 도메인 워프 + 이중 위상 교차 이류 간섭 합성)과 `SampleCloudDensity` 내 `h²` 비례 `shearOffset`을 구현했다.
+- **검증 상태**:
+  - 사용자 `GenerateLocalization CompileShaders Engine Editor` 빌드 완료 및 `EnvironmentCloudCumulusStudy` MCP 검증(D3D12/셰이더 오류 0건, 컴포넌트 속성 노출 확인) 완료.
+
 ### [2026-12-17] UR-11 13차: 자동 노출 중심 가중 측광 및 HDR FP16 오버플로·NaN 방어(P2-2 일부)
 
 - **자동 노출 중심 가중 측광 및 NaN/Inf 방어 (`autoExposureHistogramCS.hlsl`)**:

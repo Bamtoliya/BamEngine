@@ -1224,6 +1224,8 @@
         "PROP_CLOUD_VERTICAL_SHAPE": "구름 상하 굴곡 강도",
         "PROP_CLOUD_VIEW_RAY_SAMPLE_MULTIPLIER": "시선 샘플 배율",
         "PROP_CLOUD_WEATHER_CLEAR_THRESHOLD": "날씨맵 맑음 임계값",
+        "PROP_CLOUD_WEATHER_EVOLUTION": "기상 맵 진화 강도",
+        "PROP_CLOUD_WIND_SHEAR": "고도 바람 전단",
         "PROP_COLLISION_LAYER": "충돌 레이어",
         "PROP_COLLISION_MASK": "충돌 마스크",
         "PROP_COLLISION_MODE": "충돌 모드",

@@ -36,7 +36,8 @@ namespace Engine
         int32 CloudDebugView = 0;
         float DebugViewStepMeters = 100.0f;
         float DebugLightStepMeters = 100.0f;
-        float _pad1[2] = { 0.0f };
+        float WeatherEvolutionStrength = 0.35f; // WeatherMap 도메인 워프·교차 이류 뭉침/흩어짐 강도 (0=정적)
+        float WindShearStrength = 0.25f;        // 고도별 상층풍 기울임(Wind Shear) 강도
 
         bool operator==(const VolumetricCloudData&) const = default;
     };
@@ -52,6 +53,8 @@ namespace Engine
     static_assert(offsetof(VolumetricCloudData, CloudDebugView) == 108);
     static_assert(offsetof(VolumetricCloudData, DebugViewStepMeters) == 112);
     static_assert(offsetof(VolumetricCloudData, DebugLightStepMeters) == 116);
+    static_assert(offsetof(VolumetricCloudData, WeatherEvolutionStrength) == 120);
+    static_assert(offsetof(VolumetricCloudData, WindShearStrength) == 124);
 
     STRUCT(COMPONENT, DISPLAY_NAME("STRUCT_VOLUMETRIC_CLOUD"), CATEGORY("CATEGORY_RENDER"))
         struct VolumetricCloudComponent
@@ -121,6 +124,12 @@ namespace Engine
 
         PROPERTY(EDITABLE, ALLOW_MISSING, CATEGORY("CATEGORY_WIND_EVOLUTION"), DISPLAY_NAME("PROP_MORPH_SPEED"))
         f32 MorphSpeed = 0.05f; // 구름이 피어오르고 흩어지는 대류 속도
+
+        PROPERTY(EDITABLE, ALLOW_MISSING, RANGE(0.0f, 1.0f, 0.01f), CATEGORY("CATEGORY_WIND_EVOLUTION"), DISPLAY_NAME("PROP_CLOUD_WEATHER_EVOLUTION"))
+        f32 WeatherEvolutionStrength = 0.35f;
+
+        PROPERTY(EDITABLE, ALLOW_MISSING, RANGE(0.0f, 2.0f, 0.05f), CATEGORY("CATEGORY_WIND_EVOLUTION"), DISPLAY_NAME("PROP_CLOUD_WIND_SHEAR"))
+        f32 WindShearStrength = 0.25f;
 
         // ── 빛 및 음영 (Lighting) ──
         PROPERTY(EDITABLE, COLOR_PROPERTY, ALLOW_MISSING, CATEGORY("CATEGORY_LIGHTING"), DISPLAY_NAME("PROP_ALBEDO"))
