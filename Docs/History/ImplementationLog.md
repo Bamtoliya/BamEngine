@@ -2,6 +2,16 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-17] UR-11 10차: Volumetric Fog IGN 지터 및 DXR 소프트 섀도 모션 벡터·반그림자 리셋(P5-3)
+
+- **Volumetric Fog 서브스텝 IGN 지터 (`postProcessAtmospherePS.hlsl`)**:
+  - `AtmosphereIGN`을 추가해 `IntegrateFogRange`의 고정 중점(`0.5f`) 샘플링을 픽셀·시간 회전 지터(`lerp(previous, end, stepJitter)`)로 교체하여 적은 스텝 수에서 나타나는 안개 층 밴딩을 완화했다.
+- **DXR 소프트 섀도 `_MotionVectors` 연동 및 반그림자 급변 리셋 (`raytracedShadow.hlsli`, `DeferredSceneRaytracing.cpp`, `raytracedShadowTemporalRTCS.hlsl`)**:
+  - `RaytracedShadowDenoiseParams`(128B → 144B)에 `MotionTexture`를 추가하고, TAA 활성 시 `_MotionVectors` Bindless 인덱스를 전달하도록 연결했다.
+  - `raytracedShadowTemporalRTCS.hlsl`에서 `LoadSurfaceMotion`으로 이동 표면의 모션 벡터를 읽어 `pixelUV + surfaceMotion`으로 재투영하고, 반그림자 반지름 급변 시(`penumbraJump`) `0.65f` 가중치로 즉시 수렴시켜 움직이는 캐스터의 잔상을 억제했다.
+- **검증 상태**:
+  - 사용자 `x64-ninja-debug` 빌드 완료 및 라이브 에디터 MCP 검증(`RenderingFeatureLab` DXR 소프트 섀도 + `NatureValley` Volumetric Atmosphere 활성 캡처, D3D12/셰이더 오류 0건) 완료.
+
 ### [2026-12-17] UR-11 9차: 정적 .hdr GPU 컨볼루션(P1-2) 및 식생 폭설 아랫면 서리·풀 파묻힘 보완
 
 - **정적 `.hdr` GPU 컨볼루션 (`P1-2`, `skyIblFilterCS.hlsl`, `IBLManager.h`, `DynamicSkyIBL.cpp`, `IBLManager.cpp`, `DeferredSceneLighting.cpp`)**:

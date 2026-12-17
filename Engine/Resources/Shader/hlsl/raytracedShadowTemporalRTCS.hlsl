@@ -21,7 +21,7 @@ float4 LoadBindless(uint index, int2 pixel)
 }
 
 // 이전 화면의 uv 주변 4픽셀 중 같은 면인 것만 섞는다. 없으면 false.
-bool SampleHistory(float2 uv, uint2 size, float expectedDistance, float3 normal, out float4 history, out float4 penumbra, out float historyLength)
+bool SampleHistory(float2 uv, uint2 size, float expectedDistance, float distanceTolerance, float3 normal, out float4 history, out float4 penumbra, out float historyLength)
 {
 	history = float4(0.0f, 0.0f, 0.0f, 0.0f);
 	penumbra = float4(0.0f, 0.0f, 0.0f, 0.0f);
@@ -42,7 +42,9 @@ bool SampleHistory(float2 uv, uint2 size, float expectedDistance, float3 normal,
 				continue;
 			const float4 geometry = LoadBindless(gParams.GeometryTexture, tap);
 			// 추적하지 않은 픽셀은 누적 횟수가 0이다.
-			if (geometry.a < 0.5f || abs(geometry.r - expectedDistance) > expectedDistance * 0.02f || dot(DecodeNormal(geometry.gb), normal) < 0.9f)
+			if (geometry.a < 0.5f ||
+				(distanceTolerance > 0.0f && abs(geometry.r - expectedDistance) > expectedDistance * distanceTolerance) ||
+				dot(DecodeNormal(geometry.gb), normal) < 0.9f)
 				continue;
 			const float weight = (x == 0 ? 1.0f - f.x : f.x) * (y == 0 ? 1.0f - f.y : f.y);
 			history += LoadBindless(gParams.HistoryTexture, tap) * weight;
@@ -69,6 +71,18 @@ bool ProjectPrevious(float3 position, float2 pixelUV, out float2 uv)
 	if (current.w <= 0.0f || previous.w <= 0.0f)
 		return false;
 	uv = pixelUV + (previous.xy / previous.w - current.xy / current.w) * float2(0.5f, -0.5f);
+	return true;
+}
+
+bool LoadSurfaceMotion(int2 pixel, out float2 motion)
+{
+	motion = float2(0.0f, 0.0f);
+	if (gParams.MotionTexture == REFLECTION_INVALID_TEXTURE)
+		return false;
+	const float2 value = LoadBindless(gParams.MotionTexture, pixel).xy;
+	if (!all(abs(value) < REFLECTION_NO_MOTION * 0.5f))
+		return false;
+	motion = value;
 	return true;
 }
 
@@ -112,8 +126,22 @@ void main(uint3 dispatchId : SV_DispatchThreadID)
 	float4 history, historyPenumbra;
 	float historyLength;
 	float2 uv;
-	if (gParams.HistoryState != SHADOW_HISTORY_NONE && any(soft > 0.0f) && ProjectPrevious(position, pixelUV, uv) &&
-		SampleHistory(uv, size, length(position - gParams.PrevCameraPosition), normal, history, historyPenumbra, historyLength))
+	float2 surfaceMotion;
+	const bool surfaceMoved = LoadSurfaceMotion(pixel, surfaceMotion);
+	bool hasHistorySample = false;
+	if (gParams.HistoryState != SHADOW_HISTORY_NONE && any(soft > 0.0f))
+	{
+		if (surfaceMoved)
+		{
+			uv = pixelUV + surfaceMotion;
+			hasHistorySample = SampleHistory(uv, size, 0.0f, 0.0f, normal, history, historyPenumbra, historyLength);
+		}
+		else if (ProjectPrevious(position, pixelUV, uv))
+		{
+			hasHistorySample = SampleHistory(uv, size, length(position - gParams.PrevCameraPosition), 0.02f, normal, history, historyPenumbra, historyLength);
+		}
+	}
+	if (hasHistorySample)
 	{
 		// 이번 프레임 주변 5x5의 평균과 편차. 완전히 밝거나 어두운 곳은 편차가 0이라 움직인 물체의 그림자가 바로 바뀌고,
 		// 반그림자 안은 표본이 0과 1로 흔들려 편차가 크므로 누적한 값이 그대로 남는다.
@@ -138,15 +166,17 @@ void main(uint3 dispatchId : SV_DispatchThreadID)
 		const float4 range = deviation * 1.5f + 0.05f;
 		history = clamp(history, mean - range, mean + range);
 
-		const bool isStatic = gParams.HistoryState == SHADOW_HISTORY_STATIC;
+		const bool isStatic = (gParams.HistoryState == SHADOW_HISTORY_STATIC) && !surfaceMoved;
 		length1 = min(historyLength + 1.0f, isStatic ? gParams.MaxHistory : gParams.MaxHistory * 0.375f);
 		result = lerp(history, current, 1.0f / length1);
 
-		// 반그림자 반지름은 가려진 표본에서만 나온다. 이번에 가려지지 않았으면 이전 값을 조금씩 줄여 쓴다.
+		// 반그림자 반지름은 가려진 표본에서만 나온다. 이번에 가려지지 않았으면 이전 값을 조금씩 줄여 쓰고, 급변 시 빠르게 리셋한다.
 		const float4 hasHistory = (float4)(historyPenumbra > 0.0f);
 		const float4 hasCurrent = (float4)(currentPenumbra > 0.0f);
+		const float4 penumbraJump = (float4)(abs(currentPenumbra - historyPenumbra) > max(historyPenumbra * 0.5f, 0.15f));
 		const float4 previousPenumbra = lerp(currentPenumbra, historyPenumbra, hasHistory);
-		penumbra = lerp(historyPenumbra * 0.9f, lerp(previousPenumbra, currentPenumbra, max(1.0f / length1, 0.1f)), hasCurrent);
+		const float4 blendFactor = lerp(max(1.0f / length1, 0.1f), 0.65f, penumbraJump * hasHistory);
+		penumbra = lerp(historyPenumbra * 0.9f, lerp(previousPenumbra, currentPenumbra, blendFactor), hasCurrent);
 	}
 
 	gAccumulated[pixel] = lerp(current, result, soft);

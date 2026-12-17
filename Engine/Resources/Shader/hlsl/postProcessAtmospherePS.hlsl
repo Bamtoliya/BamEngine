@@ -94,8 +94,14 @@ bool ClipLocalFog(float3 start, float3 direction, float limit, float4 centerAndR
     return interval.y > interval.x;
 }
 
+float AtmosphereIGN(float2 pixelPos)
+{
+    const float2 jittered = pixelPos + float2(5.588238f, 5.588238f) * frac(commonData.Time * 60.0f);
+    return frac(52.9829189f * frac(dot(jittered, float2(0.06711056f, 0.00583715f))));
+}
+
 void IntegrateFogRange(float3 start, float3 direction, float2 interval, uint stepCount, uint localMask,
-    float3 globalAmbient, float3 sun, inout float3 scattering, inout float transmittance)
+    float3 globalAmbient, float3 sun, float stepJitter, inout float3 scattering, inout float transmittance)
 {
     const bool hasLocalFog = localMask != 0u;
     if (interval.y <= interval.x || (!hasLocalFog && gAtmosphere.FogSettings.x <= 0.0f))
@@ -107,7 +113,7 @@ void IntegrateFogRange(float3 start, float3 direction, float2 interval, uint ste
     {
         float t = float(i + 1u) / float(stepCount);
         float end = lerp(interval.x, interval.y, hasLocalFog ? t : t * t);
-        float3 samplePosition = start + direction * ((previous + end) * 0.5f);
+        float3 samplePosition = start + direction * lerp(previous, end, stepJitter);
         float height = (gAtmosphere.FogSettings.y - samplePosition.y) * gAtmosphere.FogSettings.z;
         float density = min(gAtmosphere.FogSettings.x * exp(clamp(height, -16.0f, 8.0f)), 2.0f);
         float3 weightedAmbient = density * globalAmbient;
@@ -174,9 +180,12 @@ float3 ResolveVolume(float3 sceneColor, float2 uv, bool hasSurface, float3 surfa
         if (ClipLocalFog(start, direction, distanceLimit, sphere, intervals[index]))
             hitMask |= 1u << index;
     }
+    uint sceneW, sceneH;
+    gScene.GetDimensions(sceneW, sceneH);
+    const float stepJitter = AtmosphereIGN(uv * float2(sceneW, sceneH));
     if (hitMask == 0u)
     {
-        IntegrateFogRange(start, direction, float2(0.0f, distanceLimit), 16u, 0u, ambient, sun, scattering, transmittance);
+        IntegrateFogRange(start, direction, float2(0.0f, distanceLimit), 16u, 0u, ambient, sun, stepJitter, scattering, transmittance);
         return sceneColor * transmittance + scattering;
     }
 
@@ -205,7 +214,7 @@ float3 ResolveVolume(float3 sceneColor, float2 uv, bool hasSurface, float3 surfa
             }
         }
         IntegrateFogRange(start, direction, float2(intervalStart, intervalEnd),
-            activeMask != 0u ? localSteps : globalSteps, activeMask, ambient, sun, scattering, transmittance);
+            activeMask != 0u ? localSteps : globalSteps, activeMask, ambient, sun, stepJitter, scattering, transmittance);
         intervalStart = intervalEnd;
     }
     return sceneColor * transmittance + scattering;

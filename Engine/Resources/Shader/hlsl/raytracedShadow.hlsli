@@ -22,6 +22,8 @@ struct RaytracedShadowDenoiseParams
 	float PixelSizeConstant;        // 픽셀 하나의 월드 크기(m) = PixelSizeConstant + 카메라 거리 * PixelSizePerMeter
 	float PixelSizePerMeter;
 	uint4 Lights;                   // 채널별 광원 버퍼 인덱스
+	uint MotionTexture;             // 누적: _MotionVectors Bindless 번호 (없으면 INVALID)
+	uint3 MotionPadding;
 };
 
 static const uint SHADOW_HISTORY_NONE = 0u;

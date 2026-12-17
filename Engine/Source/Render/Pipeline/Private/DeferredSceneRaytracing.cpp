@@ -51,9 +51,12 @@ namespace
 		f32 PixelSizeConstant = 0.0f;
 		f32 PixelSizePerMeter = 0.001f;
 		std::array<uint32, MAX_RAYTRACED_SHADOW_LIGHTS> Lights{};
+		uint32 MotionTexture = Engine::RHI::INVALID_BINDLESS_INDEX;
+		uint32 MotionPadding[3]{};
 	};
-	static_assert(sizeof(RaytracedShadowDenoiseParams) == 128);
+	static_assert(sizeof(RaytracedShadowDenoiseParams) == 144);
 	static_assert(offsetof(RaytracedShadowDenoiseParams, Lights) == 112);
+	static_assert(offsetof(RaytracedShadowDenoiseParams, MotionTexture) == 128);
 
 	constexpr const wchar_t* ShadowTemporalShaderKey = L"Resources/Shader/RaytracedShadowTemporalRTCS";
 	constexpr const wchar_t* ShadowTemporalShaderFile = L"raytracedShadowTemporalRTCS.cso";
@@ -739,6 +742,12 @@ Engine::RHITexture* Engine::DeferredSceneRenderer::DispatchRaytracedShadowMask(E
 	denoiseParams.HistoryTexture = rhi.GetBindlessIndex(textures[ShadowAccumulated0 + frame.ReadIndex]);
 	denoiseParams.PenumbraHistoryTexture = rhi.GetBindlessIndex(textures[ShadowPenumbraHistory0 + frame.ReadIndex]);
 	denoiseParams.GeometryTexture = rhi.GetBindlessIndex(textures[ShadowGeometry0 + frame.ReadIndex]);
+	if (m_TemporalAAActive && !m_TemporalTargetNames[TemporalMotion].empty())
+	{
+		const Engine::RenderTarget* motion = Engine::RenderTargetManager::Get().GetRenderTarget(m_TemporalTargetNames[TemporalMotion]);
+		if (motion && motion->GetTexture())
+			denoiseParams.MotionTexture = rhi.GetBindlessIndex(motion->GetTexture());
+	}
 	for (const Engine::uint32 index : { denoiseParams.InputTexture, denoiseParams.PenumbraTexture, denoiseParams.HistoryTexture,
 		denoiseParams.PenumbraHistoryTexture, denoiseParams.GeometryTexture })
 	{
