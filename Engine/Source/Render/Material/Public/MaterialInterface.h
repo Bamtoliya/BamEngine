@@ -87,9 +87,9 @@ enum class EMaterialFeatureFlags : uint32
 	Texture2BC5 = 1 << 10,
 	Texture3BC5 = 1 << 11,
 	HasParallaxHeight = 1 << 12, // 슬롯 4: POM 높이 맵
-	HasSandColor = 1 << 13, // 슬롯 5: 절개면 모래색
-	HasSandNormal = 1 << 14, // 슬롯 6: 절개면 모래 노멀
-	SandNormalBC5 = 1 << 15,
+	HasTexture5 = 1 << 13, // 슬롯 5: 커스텀 텍스처 5
+	HasTexture6 = 1 << 14, // 슬롯 6: 커스텀 텍스처 6
+	Texture6BC5 = 1 << 15, // 슬롯 6: BC5 노멀
 	// 비트 16~19는 셰이딩 모델, 24~31은 알파 기준값. 20~22는 셰이더 그래프 슬롯 4·5·7의 BC5 노멀 표시.
 	Texture4BC5 = 1 << 20,
 	Texture5BC5 = 1 << 21,

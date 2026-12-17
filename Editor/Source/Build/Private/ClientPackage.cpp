@@ -591,9 +591,7 @@ namespace
         constexpr std::string_view editorShaders[] = {
             "infinitegridvs.cso", "infinitegridps.cso",
             "infinitegrid2dps.cso", "materialpreviewps.cso", "viewport_channelps.cso",
-            "shadingmodelexampleps.cso", // G13 훅 컴파일 검사용 예시(런타임에 쓰지 않음)
-            "coastaldioramablendps.cso", "coastaldioramaoceanvs.cso", "coastaldioramapomps.cso",
-            "coastaldioramavolumeps.cso", "coastaldioramavolumevs.cso", "coastaldioramawatersideps.cso"
+            "shadingmodelexampleps.cso" // G13 훅 컴파일 검사용 예시(런타임에 쓰지 않음)
         };
         return std::ranges::find(editorShaders, std::string_view(lower)) != std::end(editorShaders);
     }

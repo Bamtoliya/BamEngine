@@ -1,4 +1,5 @@
 set(ENGINE_GAMEPLAY_COMBAT_SOURCES
+    "${ENGINE_SOURCE_DIR}/Gameplay/Private/ActionCombatHelpers.cpp"
     "${ENGINE_SOURCE_DIR}/Gameplay/Private/GameplayCombatSystem.cpp"
     "${ENGINE_SOURCE_DIR}/Physics/Private/ThirdPersonControllerSystem.cpp"
 )

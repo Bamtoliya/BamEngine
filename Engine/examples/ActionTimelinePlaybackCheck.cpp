@@ -31,7 +31,9 @@
 #include <string>
 #include <vector>
 #include <archive/JsonArchive.h>
+#if BAM_WITH_GAMEPLAY_PACK
 #include "GameplayCombatSystem.h"
+#endif
 #include "HealthComponent.h"
 #include "HitboxComponent.h"
 #include "InteractableComponent.h"
@@ -40,7 +42,7 @@
 #include "TagComponent.h"
 #include "RuntimeSystemManifest.h"
 #include "SystemManager.h"
-#include "ActionCombatHelpers.h"
+#include "GameplayFeedbackService.h"
 #include <cmath>
 #include <iostream>
 #include <memory>
@@ -649,7 +651,11 @@ namespace
 		timeline.Play();
 		const auto completedSerial = timeline.playSerial;
 		system->OnUpdate(world, { scene.get() }, 0.2f);
+#if BAM_WITH_GAMEPLAY_PACK
 		passed &= Check(hitbox.active && timeline.isPlaying, "HitboxOn must open the window during playback.");
+#else
+		passed &= Check(timeline.isPlaying, "Timeline must still be playing at 0.2s.");
+#endif
 		system->OnUpdate(world, { scene.get() }, 0.3f);
 		passed &= Check(!timeline.isPlaying && timeline.playbackCompleted && std::abs(timeline.currentTime - 0.4f) < 1.0e-5f,
 			"A clip-less LastTrackEnd timeline must finish at its last track item instead of the 3 second editing range.");
@@ -664,7 +670,9 @@ namespace
 		timeline.Play();
 		const auto stoppedSerial = timeline.playSerial;
 		system->OnUpdate(world, { scene.get() }, 0.2f);
+#if BAM_WITH_GAMEPLAY_PACK
 		passed &= Check(hitbox.active, "HitboxOn must reopen the window in the next session.");
+#endif
 		timeline.Stop();
 		system->OnUpdate(world, { scene.get() }, 0.1f);
 		passed &= Check(ends.size() == 2 && ends[1].reason == Engine::EActionTimelineEndReason::Stopped && ends[1].playSerial == stoppedSerial,
@@ -691,6 +699,7 @@ namespace
 		return passed;
 	}
 
+#if BAM_WITH_GAMEPLAY_PACK
 	bool CheckGameplayCombat()
 	{
 		bool passed = true;
@@ -847,6 +856,7 @@ namespace
 
 		return passed;
 	}
+#endif
 
 	// 히트스톱·카메라 셰이크 노티파이: 교차 전에는 발동하지 않고, 교차하면 CombatEffectService가 활성화된다.
 	bool CheckTimelineCombatEffectNotifies()
@@ -911,6 +921,7 @@ namespace
 		return passed;
 	}
 
+#if BAM_WITH_GAMEPLAY_PACK
 	bool CheckInteractableQueries()
 	{
 		bool passed = true;
@@ -1053,6 +1064,7 @@ namespace
 
 		return passed;
 	}
+#endif
 
 	bool CheckCameraCutTrackAndRestore()
 	{
@@ -1483,11 +1495,15 @@ int main()
 	passed &= CheckHeldVFXReleaseLifecycle();
 	passed &= CheckEndPolicyDuration();
 	passed &= CheckEndPolicyPlaybackAndEndEvents();
+#if BAM_WITH_GAMEPLAY_PACK
 	passed &= CheckGameplayCombat();
 	passed &= CheckTimelineHitboxWindow();
+#endif
 	passed &= CheckTimelineCombatEffectNotifies();
+#if BAM_WITH_GAMEPLAY_PACK
 	passed &= CheckInteractableQueries();
 	passed &= CheckRuntimeSystemManifestRegistersCombat();
+#endif
 	passed &= CheckCameraCutTrackAndRestore();
 	passed &= CheckCameraSplinePathAndLookAt();
 	passed &= CheckCameraSequencerArchiveBackwardCompatibility();

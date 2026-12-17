@@ -241,7 +241,11 @@ int main()
 #if !defined(__EMSCRIPTEN__)
     const auto editorOrder = SystemOrder<
         TransformSystem, MeshRenderSystem, SpriteRenderSystem, SpriteAnimationSystem, TilemapRenderSystem,
-        AnimationSystem, ThirdPersonControllerSystem, RagdollSystem, BuoyancySystem, ParticleSystem,
+        AnimationSystem,
+#if BAM_WITH_GAMEPLAY_PACK
+        ThirdPersonControllerSystem,
+#endif
+        RagdollSystem, BuoyancySystem, ParticleSystem,
         ActionTimelineSystem, CompositeVFXSystem, NetworkSystem, NavigationSystem, AIDecisionSystem,
         KinematicCharacterSystem, CameraSystem, SpringArmSystem, LightSystem, UIRenderSystem,
         AudioSystem, TerrainSystem, PhysicsSystem, NativeScriptSystem, GraphSystem, SplineFollowSystem>();
@@ -254,7 +258,11 @@ int main()
     auto clientOrder = SystemOrder<
         TransformSystem, SpringArmSystem, CameraSystem, LightSystem, MeshRenderSystem, SpriteRenderSystem,
         SpriteAnimationSystem, TilemapRenderSystem, AnimationSystem, ParticleSystem, ActionTimelineSystem,
-        CompositeVFXSystem, ThirdPersonControllerSystem, NavigationSystem, AIDecisionSystem,
+        CompositeVFXSystem,
+#if BAM_WITH_GAMEPLAY_PACK
+        ThirdPersonControllerSystem,
+#endif
+        NavigationSystem, AIDecisionSystem,
         KinematicCharacterSystem, RagdollSystem, BuoyancySystem,
 #if !defined(__EMSCRIPTEN__)
         NetworkSystem,
@@ -272,11 +280,18 @@ int main()
     auto commonOrder = SystemOrder<
         TransformSystem, SpringArmSystem, CameraSystem, LightSystem, MeshRenderSystem, SpriteRenderSystem,
         SpriteAnimationSystem, TilemapRenderSystem, AnimationSystem, ParticleSystem, ActionTimelineSystem,
-        CompositeVFXSystem, ThirdPersonControllerSystem, KinematicCharacterSystem, RagdollSystem, BuoyancySystem,
+        CompositeVFXSystem,
+#if BAM_WITH_GAMEPLAY_PACK
+        ThirdPersonControllerSystem,
+#endif
+        KinematicCharacterSystem, RagdollSystem, BuoyancySystem,
 #if !defined(__EMSCRIPTEN__)
         NetworkSystem,
 #endif
-        UIRenderSystem, UISettingsMenuSystem, AudioSystem, TerrainSystem, PhysicsSystem, GameplayCombatSystem,
+        UIRenderSystem, UISettingsMenuSystem, AudioSystem, TerrainSystem, PhysicsSystem,
+#if BAM_WITH_GAMEPLAY_PACK
+        GameplayCombatSystem,
+#endif
         NavigationSystem, AIDecisionSystem, GraphSystem, SplineFollowSystem>();
 
     if (!CheckRegistration("Common with light",

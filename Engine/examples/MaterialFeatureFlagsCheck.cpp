@@ -49,8 +49,8 @@ int main()
 		{ "FLAG_HAS_ROUGHNESS_MAP", F::HasRoughnessMap }, { "FLAG_HAS_METALLIC_MAP", F::HasMetallicMap },
 		{ "FLAG_HAS_AO_MAP", F::HasAOMap }, { "FLAG_HAS_CAVITY_MAP", F::HasCavityMap },
 		{ "FLAG_NORMAL_MAP_BC5", F::NormalMapBC5 }, { "FLAG_HAS_PARALLAX_HEIGHT", F::HasParallaxHeight },
-		{ "FLAG_HAS_SAND_COLOR", F::HasSandColor }, { "FLAG_HAS_SAND_NORMAL", F::HasSandNormal },
-		{ "FLAG_SAND_NORMAL_BC5", F::SandNormalBC5 }, { "FLAG_TEXTURE4_BC5", F::Texture4BC5 },
+		{ "FLAG_HAS_TEXTURE5", F::HasTexture5 }, { "FLAG_HAS_TEXTURE6", F::HasTexture6 },
+		{ "FLAG_TEXTURE6_BC5", F::Texture6BC5 }, { "FLAG_TEXTURE4_BC5", F::Texture4BC5 },
 		{ "FLAG_TEXTURE5_BC5", F::Texture5BC5 }, { "FLAG_TEXTURE7_BC5", F::Texture7BC5 },
 	};
 	int failures = 0;
@@ -63,8 +63,8 @@ int main()
 	}
 
 	// 슬롯 표: 존재 비트는 열거형 순서와, BC5 비트는 HLSL IsBC5MaterialTexture 표와 같아야 한다.
-	const F slotFlags[] = { F::HasDiffuse, F::HasNormal, F::HasPBR, F::HasEmissive, F::HasParallaxHeight, F::HasSandColor,
-		F::HasSandNormal, F::HasRoughnessMap, F::HasMetallicMap, F::HasAOMap, F::HasCavityMap };
+	const F slotFlags[] = { F::HasDiffuse, F::HasNormal, F::HasPBR, F::HasEmissive, F::HasParallaxHeight, F::HasTexture5,
+		F::HasTexture6, F::HasRoughnessMap, F::HasMetallicMap, F::HasAOMap, F::HasCavityMap };
 	for (uint32 slot = 0; slot < 11u; ++slot)
 	{
 		const bool ok = MaterialTextureFlag(slot) == static_cast<uint32>(slotFlags[slot]);
@@ -133,32 +133,30 @@ int main()
 	if (!metaOk) ++failures;
 
 	// 3단계 SPIR-V 리플렉션 검증: 커스텀 cbuffer(b0, space3) 오프셋 64+ 멤버 및 텍스처 슬롯(t*, space1) 자동 추출
-	const auto spirvPath = std::filesystem::path(BAM_SHADING_FLAGS_PATH).parent_path().parent_path() / "bin" / "spirv" / "coastalDioramaBlendPS.spv";
+	const auto spirvPath = std::filesystem::path(BAM_SHADING_FLAGS_PATH).parent_path().parent_path() / "bin" / "spirv" / "gbufferParallaxPS.spv";
 	if (std::filesystem::exists(spirvPath))
 	{
 		const ShaderReflectionInfo refl = ReflectShaderFile(spirvPath.wstring());
-		bool hasSandBlend = false;
+		bool hasParallaxDepth = false;
 		bool hasHeightMapSlot4 = false;
-		bool hasSandColorSlot5 = false;
 		for (const auto& res : refl.Resources)
 		{
 			if (res.Kind == EShaderResourceKind::UniformBuffer && res.Set == 3u && res.Binding == 0u)
 			{
 				for (const auto& m : res.Members)
 				{
-					if (m.Name == "SandBlend" && m.Offset >= sizeof(MaterialConstants) &&
+					if (m.Name == "ParallaxDepth" && m.Offset >= sizeof(MaterialConstants) &&
 						m.BaseType == EShaderMemberBaseType::Float && m.VectorSize == 1u)
-						hasSandBlend = true;
+						hasParallaxDepth = true;
 				}
 			}
 			else if ((res.Kind == EShaderResourceKind::SeparateImage || res.Kind == EShaderResourceKind::SampledImage) && res.Set == 1u)
 			{
 				if (res.Binding == 4u && res.Name == "heightMap") hasHeightMapSlot4 = true;
-				if (res.Binding == 5u && res.Name == "sandColorMap") hasSandColorSlot5 = true;
 			}
 		}
-		const bool reflOk = hasSandBlend && hasHeightMapSlot4 && hasSandColorSlot5;
-		std::cout << (reflOk ? "[PASS] " : "[FAIL] ") << "ReflectShaderFile(coastalDioramaBlendPS.spv)" << std::endl;
+		const bool reflOk = hasParallaxDepth && hasHeightMapSlot4;
+		std::cout << (reflOk ? "[PASS] " : "[FAIL] ") << "ReflectShaderFile(gbufferParallaxPS.spv)" << std::endl;
 		if (!reflOk) ++failures;
 	}
 

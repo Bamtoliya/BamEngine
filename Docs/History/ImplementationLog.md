@@ -67,6 +67,27 @@ This document tracks implementation details, architectural decisions, and techni
   - 사용자 `GenerateLocalization CompileShaders Engine Editor` 및 `Tools/MCP` `npm run build`·`npm test` 통과.
   - `RenderingFeatureLab` MCP 실환경에서 `fsrActive: true`(`1280×720 → 1920×1080`) 떨림 해소, `Sharpen` CAS(`1.2` 링잉 없음)·`Bloom` 토글, `Shadow` 패스 토글 동작을 확인했다.
 
+### [2026-12-17] 계층 책임 분리 Phase 3-B-3 (옵션 A 4단계): `BAMENGINE_WITH_GAMEPLAY_PACK=OFF` 실빌드·CTest 검증 통과
+
+- **선택 타깃 경계 확정 (`GameplayTemplates.cmake`, `GameplayCombat.cmake`, `Engine/CMakeLists.txt`)**:
+  - `-DBAMENGINE_WITH_GAMEPLAY_PACK=OFF` 링크 검증에서 `EngineGameplayCombat`(`GameplayCombatSystem`, `ThirdPersonControllerSystem`)은 코어 미해결 심볼 0건이 확인되었고, `ActionCombatHelpers.cpp`(`TargetLockOnSelector`)도 `EngineGameplayCombat`으로 이동해 함께 스트립되도록 정리했다.
+  - `PhysicsSystem`·`CameraSystem`·`GameplaySession`·`GraphGameplayLibrary`가 직접 호출하는 `Platformer2DHelpers.cpp`·`StrategyRpgHelpers.cpp`(`EngineGameplayTemplates`)는 기존과 같이 항상 `Engine`에 링크되도록 유지했다.
+- **CTest 타깃·검증 코드 가드 (`Engine/CMake/Checks.cmake`, `RuntimeSystemManifestCheck.cpp`, `ActionTimelinePlaybackCheck.cpp`)**:
+  - `Checks.cmake`에서 `GameplayCommonCheck`를 `if(BAMENGINE_WITH_GAMEPLAY_PACK)` 조건부로 등록하도록 전환했다.
+  - `RuntimeSystemManifestCheck.cpp`의 `ThirdPersonControllerSystem`·`GameplayCombatSystem` 기대 순서와 `ActionTimelinePlaybackCheck.cpp`의 전투·상호작용·타임라인 히트박스 창(`CheckEndPolicyPlaybackAndEndEvents` 포함) 검사를 `#if BAM_WITH_GAMEPLAY_PACK`으로 가드하고 `ActionCombatHelpers.h` → `GameplayFeedbackService.h`로 정리했다.
+- **검증**: 사용자 `-DBAMENGINE_WITH_GAMEPLAY_PACK=OFF`(`x64-ninja-nogameplay`) 구성에서 `CompileShaders`·`Engine`·`Editor`·`Client`·`RuntimeSystemManifestCheck`·`ActionTimelinePlaybackCheck`·`MaterialFeatureFlagsCheck`·`ClientStartupCheck` 빌드 및 4종 CTest 100% 통과 확인.
+
+### [2026-12-17] 계층 책임 분리 Phase 1-B: `CoastalDiorama` 샘플 셰이더 7종 프로젝트 이관 및 `LAY-01_sample_shader_files == 0` 달성
+
+- **샘플 셰이더 이관 (`Engine/Resources/Shader/hlsl/coastalDiorama*` → `Assets/Shader/hlsl/`)**:
+  - `coastalDioramaBlendPS.hlsl`, `coastalDioramaOceanVS.hlsl`, `coastalDioramaPomPS.hlsl`, `coastalDioramaVolume.hlsli`, `coastalDioramaVolumePS.hlsl`, `coastalDioramaVolumeVS.hlsl`, `coastalDioramaWaterSidePS.hlsl` 7종을 엔진 리소스에서 프로젝트 셰이더(`Project://Shader/hlsl/`)로 이관했다.
+  - `Assets/Samples/EnvironmentLab/` 하위 6개 `.bamshader.json`의 `DxilPath`/`SpirvPath`/`WgslPath`를 `Engine://Shader/bin/` → `Project://Shader/bin/`으로 전환했다.
+- **슬롯 플래그 범용화 (`MaterialInterface.h`, `shading_flags.hlsli`)**:
+  - 비트 위치(`1<<13`, `1<<14`, `1<<15`)를 유지한 채 샘플 특화 이름(`HasSandColor`/`HasSandNormal`/`SandNormalBC5`)을 범용 슬롯 이름(`HasTexture5`/`HasTexture6`/`Texture6BC5`)으로 일반화했다.
+- **패키징·테스트 갱신 (`ClientPackage.cpp`, `MaterialFeatureFlagsCheck.cpp`)**:
+  - `IsEditorOnlyEngineShader()`의 `coastaldiorama*.cso` 예외 목록을 제거하고, `MaterialFeatureFlagsCheck.cpp` SPIR-V 리플렉션 검사를 엔진 기본 셰이더(`gbufferParallaxPS.spv`) 기준으로 전환했다.
+- **검증**: 정적 경계 감사 통과(`LAY-01_sample_shader_files: 8 → 0`, `LAY-01_genre_engine_unisolated_cpp: 0`, `LAY-02: 0`, `LAY-05: 0`, `LAY-06: 0`), 사용자 `CompileShaders`·`Engine`·`Editor`·`MaterialFeatureFlagsCheck` 빌드 및 CTest 통과 확인.
+
 ### [2026-12-17] 계층 책임 분리 Phase 3-B-3 (옵션 A 3단계): `EngineGameplayTemplates` 옵션 통합 및 `LAY-01_genre_engine_unisolated_cpp == 0`
 
 - **`EngineGameplayTemplates` 조건부 통합 (`Engine/CMake/GameplayTemplates.cmake`, `Engine/CMakeLists.txt`)**:

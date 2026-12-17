@@ -71,7 +71,6 @@ foreach(check_target IN ITEMS
     DepthOfFieldCheck
     VFXBlendAndPassCheck
     MeshSurfaceSamplerCheck
-    GameplayCommonCheck
     NativeScriptApiCheck
     RuntimeSystemManifestCheck
     ResourceHandleCheck
@@ -92,6 +91,18 @@ foreach(check_target IN ITEMS
 endforeach()
 
 set_target_properties(NativeScriptApiCheck RuntimeSystemManifestCheck ConsoleRegistryCheck PROPERTIES DISABLE_PRECOMPILE_HEADERS ON)
+
+if(BAMENGINE_WITH_GAMEPLAY_PACK)
+    add_executable(GameplayCommonCheck examples/GameplayCommonCheck.cpp)
+    target_link_libraries(GameplayCommonCheck PRIVATE BamEngine)
+    set_target_properties(GameplayCommonCheck PROPERTIES UNITY_BUILD OFF FOLDER "Checks")
+    if(MSVC)
+        target_compile_options(GameplayCommonCheck PRIVATE /utf-8 /Zc:preprocessor)
+    endif()
+    if(BUILD_TESTING)
+        add_test(NAME GameplayCommonCheck COMMAND GameplayCommonCheck)
+    endif()
+endif()
 
 add_executable(BlendTree2DCheck examples/BlendTree2DCheck.cpp)
 target_link_libraries(BlendTree2DCheck PRIVATE BamEngine)

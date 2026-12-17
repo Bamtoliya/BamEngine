@@ -1137,15 +1137,15 @@
           "value": 4096
         },
         {
-          "name": "HasSandColor",
+          "name": "HasTexture5",
           "value": 8192
         },
         {
-          "name": "HasSandNormal",
+          "name": "HasTexture6",
           "value": 16384
         },
         {
-          "name": "SandNormalBC5",
+          "name": "Texture6BC5",
           "value": 32768
         },
         {
