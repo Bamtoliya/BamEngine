@@ -24,7 +24,7 @@ namespace
 	// raytracedShadowMaskRTCS.hlsl의 RaytracedShadowParams (b1, space3)
 	struct RaytracedShadowParams
 	{
-		f32 NormalBias = 0.02f;
+		f32 NormalBias = 0.006f;
 		f32 DistanceBiasScale = 0.0005f;
 		f32 RayMaxDistance = 10000.0f;
 		uint32 FrameIndex = 0u;
@@ -95,7 +95,7 @@ namespace
 	// raytracedReflectionRTCS.hlsl의 RaytracedReflectionParams (b1, space3)
 	struct RaytracedReflectionParams
 	{
-		f32 NormalBias = 0.02f;
+		f32 NormalBias = 0.006f;
 		f32 DistanceBiasScale = 0.0005f;
 		f32 RayMaxDistance = 10000.0f;
 		// 아주 거친 면은 표본 하나로 안정되지 않고 환경광과 차이도 작아 추적하지 않는다. 측정 전 시작값이다.
@@ -193,7 +193,7 @@ namespace
 		uint32 StepCount = 6u;
 		uint32 RayCount = 2u;
 		f32 MaxHistory = 16.0f;
-		f32 NormalBias = 0.02f;
+		f32 NormalBias = 0.006f;
 		f32 DistanceBiasScale = 0.0005f;
 		vec2 Pad{ 0.0f };
 	};

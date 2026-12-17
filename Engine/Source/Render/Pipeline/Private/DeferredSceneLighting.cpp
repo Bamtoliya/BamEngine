@@ -773,19 +773,16 @@ void Engine::DeferredSceneRenderer::SubmitLightingPass(const CameraBuffer& camer
 			// 수중 시점 대기 패스(R4b)가 물 패스와 같은 하늘·파도 값으로 물속 산란과 수면선을 계산한다.
 			const auto* waterBytes = reinterpret_cast<const uint8*>(&surfaceLighting);
 			m_WaterView = { std::vector<uint8>(waterBytes, waterBytes + sizeof(surfaceLighting)), waterIbl ? prefilteredCube : nullptr, skyViewLut };
-			if (waterIbl || lightingData.Aerial.Enabled != 0u || skyViewLut || foamHistory || wakeHeight)
+			for (const auto passID : { waterPassID, waterOitPassID })
 			{
-				for (const auto passID : { waterPassID, waterOitPassID })
+				if (auto* pass = RenderPassManager::Get().GetRenderPassByID(passID); pass && pass->IsEnabled())
 				{
-					if (auto* pass = RenderPassManager::Get().GetRenderPassByID(passID); pass && pass->IsEnabled())
-					{
-						pass->SetPassSampledTexture(WaterReflectionSlot, waterIbl ? prefilteredCube : nullptr);
-						pass->SetPassSampledTexture(AerialPerspectiveSlot, lightingData.Aerial.Enabled ? aerialLut : nullptr);
-						pass->SetPassSampledTexture(SkyViewSlot, skyViewLut);
-						pass->SetPassSampledTexture(WaterFoamHistorySlot, foamHistory);
-						pass->SetPassSampledTexture(WaterWakeSlot, wakeHeight);
-						pass->SetPassConstantStruct(3, surfaceLighting);
-					}
+					pass->SetPassSampledTexture(WaterReflectionSlot, waterIbl ? prefilteredCube : nullptr);
+					pass->SetPassSampledTexture(AerialPerspectiveSlot, lightingData.Aerial.Enabled ? aerialLut : nullptr);
+					pass->SetPassSampledTexture(SkyViewSlot, skyViewLut);
+					pass->SetPassSampledTexture(WaterFoamHistorySlot, foamHistory);
+					pass->SetPassSampledTexture(WaterWakeSlot, wakeHeight);
+					pass->SetPassConstantStruct(3, surfaceLighting);
 				}
 			}
 			// 9. 조명 패스 상수 버퍼 바인딩 (slot 3 -> b1, space3)

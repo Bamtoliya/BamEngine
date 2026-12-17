@@ -2,6 +2,24 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-17] UR-11 5차: 그림자 PCF2x2·접촉그림자·DXR 바이어스(P1-3), BRDF 클램핑(P1-2), 반투명 대기산란(P4-3)
+
+- **그림자 샘플링 및 접촉 그림자 (`P1-3`, `lightingPS.hlsl`, `DeferredSceneRaytracing.cpp`)**:
+  - `FindBlocker`: `gShadowDepth.SampleLevel` → 정수 `gShadowDepth.Load`로 교체해 선형 깊이 보간 오염 제거.
+  - `SampleShadowPCF2x2` 추가: `GatherRed` 2×2 raw 깊이 비교(HLSL 2021 스칼라 삼항) 후 가시성만 bilinear 보간, `EvaluateCascadeShadow` 및 `CalcSpotShadowFactor`에 적용.
+  - `EvaluateCascadeShadow`: 캐스케이드별 월드 텍셀 크기(`worldTexel * 0.75f`) 비례 `NormalBias` 적용.
+  - `CalcContactShadow`: `gPosition.SampleLevel` → 정수 `gPosition.Load`로 교체해 실루엣 링 아티팩트 제거, 끝 25% 구간 `smoothstep` 감쇠 추가, 호출부 차폐 상한 `0.4f → 0.15f`(최대 85% 차폐)로 완화.
+  - DXR 접촉부 갭 개선: `RaytracedShadowParams`·`RaytracedReflectionParams`·`AmbientOcclusionParams`의 `NormalBias`를 `0.02f → 0.006f`로 축소(`ProbeGIUpdateParams`는 `0.02f` 유지).
+- **BRDF LUT 경계 Wrap 방지 (`P1-2`, `lightingPS.hlsl`)**:
+  - `gBRDFLut.GetDimensions` 기반 half-texel 클램핑 후 `SampleLevel(..., 0)` 호출로 스침각 금속 가장자리 Wrap 아티팩트 제거.
+- **Aerial Perspective 반투명 통합 (`P4-3`, `DeferredSceneLighting.cpp`, `glassPS.hlsl`, `forwardParticlePS.hlsl`)**:
+  - `ForwardTransparent`·`OitAccum` 패스의 `b1, space3` 상수 및 `t16, space3` LUT 바인딩을 매 프레임 갱신하도록 조건 완화.
+  - `glassPS.hlsl` 및 `forwardParticlePS.hlsl`에 `TranslucentAtmospherePassData`(`offset 144B`)와 `ApplyAerialPerspective` 연동.
+- **빌드 프리셋 보강 (`CMakePresets.json`)**:
+  - `x64-debug`, `x64-ninja-debug`에 `"toolset": { "value": "host=x64", "strategy": "external" }` 추가.
+- **검증 상태**:
+  - 사용자 `x64-ninja-debug` 빌드 완료 및 에디터 MCP 실환경 검증(`NatureValley` 전경 + `RenderingFeatureLab` `raytracedShadow` `inherit`/`off` 전환 비교, 셰이더·D3D12 오류 0건) 완료.
+
 ### [2026-12-17] 계층 책임 분리 Phase 0~4 및 Phase 3-B-3 완료 (`4e10fc45`~`39f7ea16`)
 
 - **Phase 0~2 (`4e10fc45`, `c32f10f4`, `b187c466`)**:

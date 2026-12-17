@@ -1,4 +1,5 @@
 #include "common.hlsli"
+#include "aerialPerspective.hlsli"
 
 struct PS_INPUT
 {
@@ -16,6 +17,15 @@ SamplerState textureSampler : register(s0, space1);
 
 Texture2D gSceneNormal : register(t1, space3);
 Texture2D gScenePosition : register(t4, space3);
+SamplerState g_PassSampler : register(s0, space3);
+
+// ForwardTransparent/OIT 패스 상수 버퍼(WaterLightingData)의 offset 144B(9 * float4) Aerial 필드와 레이아웃 일치
+struct TranslucentAtmospherePassData
+{
+    float4 _PreAerial[9];
+    AerialPerspectiveData Aerial;
+};
+ConstantBuffer<TranslucentAtmospherePassData> gTranslucentAtmosphere : register(b1, space3);
 
 float4 main(PS_INPUT input) : SV_TARGET0
 {
@@ -64,6 +74,9 @@ float4 main(PS_INPUT input) : SV_TARGET0
         if (texColor.a < 0.005f)
             discard;
     }
+
+    texColor.rgb = ApplyAerialPerspective(texColor.rgb, input.WorldPos, commonData.CameraPos,
+        gTranslucentAtmosphere.Aerial, g_PassSampler, 0.0f, 1.0f);
 
     return texColor;
 }

@@ -140,17 +140,18 @@ static const float2 VOGEL_DISK_16[16] = {
 	float2(0.7161f, 0.4921f),  float2(-0.8407f, 0.3168f), float2(0.4746f, -0.7937f), float2(0.1895f, 0.9657f)
 };
 
-bool FindBlocker(float3 projCoord, float depthBias, float2 searchRadius, float2x2 rot, float2 minUV, float2 maxUV, out float avgBlockerDepth)
+bool FindBlocker(float3 projCoord, float depthBias, float2 searchRadius, float2x2 rot, float2 minUV, float2 maxUV, uint2 shadowDims, out float avgBlockerDepth)
 {
 	int blockerCount = 0;
 	float blockerDepthSum = 0.0f;
 
-	// 8개 샘플로 주변 차폐물(Blocker) 평균 깊이 탐색
+	// 8개 샘플로 주변 차폐물(Blocker) 평균 깊이 탐색 (선형 깊이 보간 오염 방지를 위해 Load 사용)
 	for (int i = 0; i < 8; ++i)
 	{
 		float2 offset = mul(rot, VOGEL_DISK_16[i * 2]) * searchRadius;
 		float2 sampleUV = clamp(projCoord.xy + offset, minUV, maxUV);
-		float sampleDepth = gShadowDepth.SampleLevel(gBufferSampler, sampleUV, 0).r;
+		int2 texelCoord = int2(min(uint2(sampleUV * float2(shadowDims)), shadowDims - 1u));
+		float sampleDepth = gShadowDepth.Load(int3(texelCoord, 0)).r;
 		if (sampleDepth < projCoord.z - depthBias)
 		{
 			blockerDepthSum += sampleDepth;
@@ -166,6 +167,20 @@ bool FindBlocker(float3 projCoord, float depthBias, float2 searchRadius, float2x
 
 	avgBlockerDepth = blockerDepthSum / float(blockerCount);
 	return true;
+}
+
+// 깊이 텍스처를 선형 보간하지 않고 2x2 GatherRed 비교 후 가시성만 보간하는 PCF 필터
+float SampleShadowPCF2x2(float2 uv, float receiverDepth, float depthBias, uint2 shadowDims)
+{
+	const float4 d = gShadowDepth.GatherRed(gBufferSampler, uv);
+	const float threshold = receiverDepth - depthBias;
+	const float4 cmp = float4(
+		threshold <= d.x ? 1.0f : 0.0f,
+		threshold <= d.y ? 1.0f : 0.0f,
+		threshold <= d.z ? 1.0f : 0.0f,
+		threshold <= d.w ? 1.0f : 0.0f);
+	const float2 f = frac(uv * float2(shadowDims) - 0.5f);
+	return lerp(lerp(cmp.w, cmp.z, f.x), lerp(cmp.x, cmp.y, f.x), f.y);
 }
 
 // 받는 면보다 광원 쪽에 있는 반투명 표면의 투과율을 필터 반지름 안에서 평균한다. 투과율 맵은 노이즈 없이 매끈해 8탭이면 충분하다.
@@ -243,9 +258,15 @@ float ShadowPenumbraRadius(bool directional, float sourceSize, float blockerDist
 }
 
 // 단일 캐스케이드에 대한 PCSS + Vogel Disk 16-Tap 샘플링. sourceSize는 광원 겉보기 반각의 탄젠트다.
-float EvaluateCascadeShadow(uint cascadeIndex, float3 biasedWorldPos, float depthBias, float2 screenPos, float2x2 rot, float2 texelSize, float sourceSize)
+float EvaluateCascadeShadow(uint cascadeIndex, float3 worldPos, float3 normal, float depthBias, float2 screenPos, float2x2 rot, uint2 shadowDims, float2 texelSize, float sourceSize)
 {
 	const float4x4 lightViewProjection = gLightingData.Shadow.LightViewProjections[cascadeIndex];
+	// 캐스케이드별 월드 텍셀 크기에 비례한 NormalBias 적용 (원거리 캐스케이드 아크네 방지)
+	const float uvPerMeter = 0.25f * length(lightViewProjection[0].xyz);
+	const float worldTexel = 1.0f / max(uvPerMeter * float(shadowDims.x), 1e-4f);
+	const float cascadeNormalBias = max(gLightingData.Shadow.NormalBias, worldTexel * 0.75f);
+	const float3 biasedWorldPos = worldPos + normal * cascadeNormalBias;
+
 	float4 lightClip = mul(lightViewProjection, float4(biasedWorldPos, 1.0f));
 	float3 projection = lightClip.xyz / max(lightClip.w, 0.0001f);
 	projection.xy = projection.xy * 0.5f + 0.5f;
@@ -269,14 +290,13 @@ float EvaluateCascadeShadow(uint cascadeIndex, float3 biasedWorldPos, float dept
 	if (sourceSize > 0.0f)
 	{
 		float avgBlockerDepth = 0.0f;
-		if (!FindBlocker(atlasProj, depthBias, texelSize * SHADOW_MAX_FILTER_TEXELS, rot, minUV, maxUV, avgBlockerDepth))
+		if (!FindBlocker(atlasProj, depthBias, texelSize * SHADOW_MAX_FILTER_TEXELS, rot, minUV, maxUV, shadowDims, avgBlockerDepth))
 		{
 			return translucent;
 		}
 
 		// 직교 투영이라 월드 1m당 깊이와 아틀라스 UV 변화가 위치와 무관하다(아틀라스는 캐스케이드마다 절반 크기).
 		const float depthPerMeter = max(length(lightViewProjection[2].xyz), 1e-6f);
-		const float uvPerMeter = 0.25f * length(lightViewProjection[0].xyz);
 		const float blockerDistance = max(projection.z - avgBlockerDepth, 0.0f) / depthPerMeter;
 		filterRadiusScale = clamp(ShadowPenumbraRadius(true, sourceSize, blockerDistance, 0.0f) * uvPerMeter,
 			texelSize.x * SHADOW_MIN_FILTER_TEXELS, texelSize.x * SHADOW_MAX_FILTER_TEXELS);
@@ -288,8 +308,7 @@ float EvaluateCascadeShadow(uint cascadeIndex, float3 biasedWorldPos, float dept
 	{
 		float2 sampleOffset = mul(rot, VOGEL_DISK_16[i]) * filterRadius;
 		float2 sampleUV = clamp(atlasProj.xy + sampleOffset, minUV, maxUV);
-		float closestDepth = gShadowDepth.Sample(gBufferSampler, sampleUV).r;
-		visibility += (projection.z - depthBias <= closestDepth) ? 1.0f : 0.0f;
+		visibility += SampleShadowPCF2x2(sampleUV, projection.z, depthBias, shadowDims);
 	}
 
 	return visibility / 16.0f * translucent;
@@ -345,7 +364,6 @@ float CalcShadowFactor(Light light, float3 worldPosition, float3 normal, float2 
 	float cosTheta = saturate(dot(normal, lightDirection));
 	float sinTheta = sqrt(max(1.0f - cosTheta * cosTheta, 0.0f));
 	float depthBias = gLightingData.Shadow.BaseBias + gLightingData.Shadow.SlopeBias * sinTheta;
-	float3 biasedWorldPosition = worldPosition + normal * gLightingData.Shadow.NormalBias;
 
 	// 카메라 뷰 공간 깊이(View Z)를 기준으로 캐스케이드 선택
 	float viewDepth = mul(commonData.View, float4(worldPosition, 1.0f)).z;
@@ -357,7 +375,8 @@ float CalcShadowFactor(Light light, float3 worldPosition, float3 normal, float2 
 	uint shadowWidth;
 	uint shadowHeight;
 	gShadowDepth.GetDimensions(shadowWidth, shadowHeight);
-	float2 texelSize = 1.0f / float2(shadowWidth, shadowHeight);
+	uint2 shadowDims = uint2(shadowWidth, shadowHeight);
+	float2 texelSize = 1.0f / float2(shadowDims);
 
 	float randomAngle = InterleavedGradientNoise(screenPos) * 6.2831853f;
 	float sinA, cosA;
@@ -382,13 +401,13 @@ float CalcShadowFactor(Light light, float3 worldPosition, float3 normal, float2 
 
 	float blendStart = splitDist * (1.0f - blendBandRatio);
 	const float sourceSize = max(light.SourceSize, 0.0f);
-	float shadow = EvaluateCascadeShadow(primaryCascade, biasedWorldPosition, depthBias, screenPos, rot, texelSize, sourceSize);
+	float shadow = EvaluateCascadeShadow(primaryCascade, worldPosition, normal, depthBias, screenPos, rot, shadowDims, texelSize, sourceSize);
 
 	// 1) 다음 캐스케이드와의 경계선 블렌딩 (Cascade 0 -> 1, Cascade 1 -> 2)
 	if (primaryCascade < 2 && viewDepth > blendStart)
 	{
 		float blendFactor = saturate((viewDepth - blendStart) / (splitDist - blendStart));
-		float nextShadow = EvaluateCascadeShadow(primaryCascade + 1, biasedWorldPosition, depthBias, screenPos, rot, texelSize, sourceSize);
+		float nextShadow = EvaluateCascadeShadow(primaryCascade + 1, worldPosition, normal, depthBias, screenPos, rot, shadowDims, texelSize, sourceSize);
 		shadow = lerp(shadow, nextShadow, blendFactor);
 	}
 	// 2) 마지막 캐스케이드(원거리)에서의 최대 거리 페이드아웃 (Fade-out to Light)
@@ -442,7 +461,8 @@ float CalcSpotShadowFactor(Light light, float3 worldPosition, float3 normal, flo
 
 	uint shadowWidth, shadowHeight;
 	gShadowDepth.GetDimensions(shadowWidth, shadowHeight);
-	float2 texelSize = 1.0f / float2(shadowWidth, shadowHeight);
+	uint2 shadowDims = uint2(shadowWidth, shadowHeight);
+	float2 texelSize = 1.0f / float2(shadowDims);
 
 	// 우하단 사분면 (0.5, 0.5) 아틀라스 매핑
 	float2 atlasOffset = float2(0.5f, 0.5f);
@@ -467,7 +487,7 @@ float CalcSpotShadowFactor(Light light, float3 worldPosition, float3 normal, flo
 	if (sourceSize > 0.0f)
 	{
 		float avgBlockerDepth = 0.0f;
-		if (!FindBlocker(atlasProj, depthBias, texelSize * SHADOW_MAX_FILTER_TEXELS, rot, minUV, maxUV, avgBlockerDepth))
+		if (!FindBlocker(atlasProj, depthBias, texelSize * SHADOW_MAX_FILTER_TEXELS, rot, minUV, maxUV, shadowDims, avgBlockerDepth))
 		{
 			return translucent;
 		}
@@ -487,8 +507,7 @@ float CalcSpotShadowFactor(Light light, float3 worldPosition, float3 normal, flo
 	{
 		float2 sampleOffset = mul(rot, VOGEL_DISK_16[i]) * filterRadius;
 		float2 sampleUV = clamp(atlasProj.xy + sampleOffset, minUV, maxUV);
-		float closestDepth = gShadowDepth.Sample(gBufferSampler, sampleUV).r;
-		visibility += (projection.z - depthBias <= closestDepth) ? 1.0f : 0.0f;
+		visibility += SampleShadowPCF2x2(sampleUV, projection.z, depthBias, shadowDims);
 	}
 
 	return visibility / 16.0f * translucent;
@@ -589,6 +608,9 @@ float CalcContactShadow(float3 worldPosition, float3 normal, float3 lightDirecti
 	// 시작 오프셋을 1.5mm로 줄여 접촉면 틈새 밀착
 	float3 rayPos = worldPosition + normal * 0.0015f + lightDirection * (stepSize * dither);
 
+	uint posW = 1u, posH = 1u;
+	gPosition.GetDimensions(posW, posH);
+
 	float shadow = 1.0f;
 
 	[unroll(16)]
@@ -602,17 +624,20 @@ float CalcContactShadow(float3 worldPosition, float3 normal, float3 lightDirecti
 		float2 uv = clipPos.xy / clipPos.w * float2(0.5f, -0.5f) + 0.5f;
 		if (uv.x < 0.0f || uv.x > 1.0f || uv.y < 0.0f || uv.y > 1.0f) break;
 
-		float3 surfacePos = gPosition.SampleLevel(gBufferSampler, uv, 0).rgb;
+		// 실루엣 보간 아티팩트를 피하기 위해 정수 텍셀 Load로 G-Buffer 위치 조회
+		int2 coord = clamp(int2(uv * float2(posW, posH)), int2(0, 0), int2(int(posW) - 1, int(posH) - 1));
+		float3 surfacePos = gPosition.Load(int3(coord, 0)).rgb;
 		if (length(surfacePos) < 0.0001f) continue;
 
 		float rayDist = length(rayPos - commonData.CameraPos);
 		float surfaceDist = length(surfacePos - commonData.CameraPos);
 		float depthDiff = rayDist - surfaceDist;
 
-		// 1mm 이상 파고들면 즉시 완벽한 접촉 그림자로 차폐
+		// 1mm 이상 파고들면 접촉 그림자 차폐 (거리 끝 25% 구간에서 부드럽게 감쇠)
 		if (depthDiff > 0.001f && depthDiff < thickness)
 		{
-			shadow = 0.0f;
+			float distFade = smoothstep(1.0f, 0.75f, float(i + 1) / float(stepCount));
+			shadow = 1.0f - distFade;
 			break;
 		}
 	}
@@ -1159,9 +1184,9 @@ PS_OUTPUT main(PS_INPUT input)
                 // Subsurface는 Wrap 확산이 명암 경계 너머까지 밝아서, 스크린 공간 접촉 그림자(7.5mm 스텝, 1mm 판정)가 만드는 계단이 그대로 보인다.
                 if (lightType == LIGHT_TYPE_DIRECTIONAL && shadingModel != SHADING_MODEL_SUBSURFACE)
                 {
-                    // 접촉 그림자를 부드럽게 감쇠(최대 40% 차폐)하여 주 그림자와 자연스럽게 합성
+                    // 접촉 그림자를 부드럽게 감쇠(최대 85% 차폐)하여 주 그림자와 자연스럽게 합성
                     float contactShadow = CalcContactShadow(worldPosition, normal, normalize(-light.Direction), input.Position.xy);
-                    rawShadow = min(rawShadow, lerp(0.4f, 1.0f, contactShadow));
+                    rawShadow = min(rawShadow, lerp(0.15f, 1.0f, contactShadow));
                 }
                 shadowFactor = lerp(1.0f - light.ShadowStrength, 1.0f, rawShadow);
             }
@@ -1234,7 +1259,11 @@ PS_OUTPUT main(PS_INPUT input)
         const float maxReflectionLod = max((float)prefMips - 1.0f, 0.0f);
         float3 prefilteredColor = gPrefilteredEnvMap.SampleLevel(gBufferSampler, reflectDir, roughness * maxReflectionLod).rgb;
 
-        float2 brdf = gBRDFLut.Sample(gBufferSampler, float2(normalDotView, roughness)).rg;
+        uint lutW = 0u, lutH = 0u;
+        gBRDFLut.GetDimensions(lutW, lutH);
+        float2 halfTexel = 0.5f / max(float2(lutW, lutH), float2(1.0f, 1.0f));
+        float2 brdfUV = clamp(float2(normalDotView, roughness), halfTexel, 1.0f - halfTexel);
+        float2 brdf = gBRDFLut.SampleLevel(gBufferSampler, brdfUV, 0).rg;
         float3 specularBRDF = f0 * brdf.x + brdf.y;
         specularIBL = prefilteredColor * specularBRDF * gLightingData.IBLIntensity;
         coatRadiance = clearCoat > 0.0f

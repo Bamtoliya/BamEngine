@@ -1,6 +1,7 @@
 #include "common.hlsli"
 #include "shading_flags.hlsli"
 #include "normalMapDecode.hlsli"
+#include "aerialPerspective.hlsli"
 
 struct PS_INPUT
 {
@@ -32,6 +33,14 @@ ConstantBuffer<MaterialConstants> gMaterial : register(b0, space3);
 // Pass Texture: SceneColorCopy (Space 3, t0 / RHI Slot 16)
 Texture2D g_SceneColor : register(t0, space3);
 SamplerState g_SceneColorSampler : register(s0, space3);
+
+// ForwardTransparent/OIT 패스 상수 버퍼(WaterLightingData)의 offset 144B(9 * float4) Aerial 필드와 레이아웃 일치
+struct TranslucentAtmospherePassData
+{
+    float4 _PreAerial[9];
+    AerialPerspectiveData Aerial;
+};
+ConstantBuffer<TranslucentAtmospherePassData> gTranslucentAtmosphere : register(b1, space3);
 
 // Material Texture: Diffuse (Space 1, t0) - 알파 마스크로만 사용 (점액 흔적 등 블롭 모양 반투명 표현)
 Texture2D g_DiffuseMap : register(t0, space1);
@@ -96,6 +105,8 @@ float4 main(PS_INPUT input) : SV_TARGET
     // (미바인딩 IBL 텍스처로 인해 검게 타는 현상을 원천 방지하고 맑은 유리 반사감 부여)
     float3 rimHighlight = float3(1.0f, 1.0f, 1.0f) * 0.35f;
     float3 finalColor = glassColor + rimHighlight * fresnel;
+    finalColor = ApplyAerialPerspective(finalColor, input.WorldPos, commonData.CameraPos,
+        gTranslucentAtmosphere.Aerial, g_SceneColorSampler, glassColor, saturate(fresnel));
 
     float outAlpha = (gMaterial.baseColor.a > 0.001f) ? saturate(gMaterial.baseColor.a) : 1.0f;
     if (gMaterial.materialFlags & FLAG_HAS_DIFFUSE_MAP)
