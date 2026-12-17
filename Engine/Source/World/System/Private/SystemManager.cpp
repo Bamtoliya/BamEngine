@@ -6,6 +6,37 @@
 #include <chrono>
 #include <typeinfo>
 #include <utility>
+namespace
+{
+	struct ScopedSystemUpdateTimer
+	{
+		bool Enabled = false;
+		const Engine::ISystem* System = nullptr;
+		std::chrono::steady_clock::time_point Start{};
+
+		ScopedSystemUpdateTimer(bool enabled, const Engine::ISystem* system)
+			: Enabled(enabled), System(system)
+			, Start(enabled ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{})
+		{
+		}
+
+		~ScopedSystemUpdateTimer()
+		{
+			if (!Enabled || !System) return;
+			const double elapsed = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - Start).count();
+			if (elapsed >= 5.0)
+				BAM_LOG(Info, "Engine", "UpdateTiming", "First PIE update: {} took {:.2f} ms", typeid(*System).name(), elapsed);
+		}
+	};
+}
+#else
+namespace
+{
+	struct ScopedSystemUpdateTimer
+	{
+		ScopedSystemUpdateTimer(bool, const Engine::ISystem*) {}
+	};
+}
 #endif
 
 IMPLEMENT_SINGLETON(SystemManager)
@@ -41,26 +72,14 @@ void SystemManager::FixedUpdate(entt::registry& registry, const vector<Scene*>& 
 void SystemManager::Update(entt::registry& registry, const vector<Scene*>& activeScenes, f32 dt, uint8 phaseMask)
 {
 	m_UpdatePhaseMask = phaseMask;
-#if BAM_EDITOR
-	const bool measure = std::exchange(m_UpdateTimingRequested, false);
-	using Clock = std::chrono::steady_clock;
-#endif
+	bool measure = false;
+	BAM_EDITOR_ONLY(measure = std::exchange(m_UpdateTimingRequested, false));
 	for (ISystem* system : m_Systems)
 	{
 		if (!system->IsActive() || !(system->GetExecutionPhases() & phaseMask)) continue;
 
-#if BAM_EDITOR
-		const auto start = measure ? Clock::now() : Clock::time_point{};
-#endif
+		ScopedSystemUpdateTimer timer(measure, system);
 		system->OnUpdate(registry, activeScenes, dt);
-#if BAM_EDITOR
-		if (measure)
-		{
-			const double elapsed = std::chrono::duration<double, std::milli>(Clock::now() - start).count();
-			if (elapsed >= 5.0)
-				BAM_LOG(Info, "Engine", "UpdateTiming", "First PIE update: {} took {:.2f} ms", typeid(*system).name(), elapsed);
-		}
-#endif
 	}
 }
 

@@ -1,9 +1,9 @@
 set(ENGINE_GAMEPLAY_COMBAT_SOURCES
-    "${ENGINE_SOURCE_DIR}/Gameplay/Private/ActionCombatHelpers.cpp"
-    "${ENGINE_SOURCE_DIR}/Gameplay/Private/Platformer2DHelpers.cpp"
-    "${ENGINE_SOURCE_DIR}/Gameplay/Private/StrategyRpgHelpers.cpp"
-    "${ENGINE_SOURCE_DIR}/Gameplay/Private/GameplayCombatSystem.cpp"
-    "${ENGINE_SOURCE_DIR}/Physics/Private/ThirdPersonControllerSystem.cpp"
+    "${CMAKE_SOURCE_DIR}/Projects/Plugins/BamGameplay/Private/ActionCombatHelpers.cpp"
+    "${CMAKE_SOURCE_DIR}/Projects/Plugins/BamGameplay/Private/Platformer2DHelpers.cpp"
+    "${CMAKE_SOURCE_DIR}/Projects/Plugins/BamGameplay/Private/StrategyRpgHelpers.cpp"
+    "${CMAKE_SOURCE_DIR}/Projects/Plugins/BamGameplay/Private/GameplayCombatSystem.cpp"
+    "${CMAKE_SOURCE_DIR}/Projects/Plugins/BamGameplay/Private/ThirdPersonControllerSystem.cpp"
 )
 
 if(BAMENGINE_WITH_GAMEPLAY_PACK)
@@ -20,6 +20,7 @@ if(BAMENGINE_WITH_GAMEPLAY_PACK)
         $<$<NOT:$<BOOL:${BAMENGINE_WITH_EDITOR}>>:BAM_EDITOR=0>
     )
     target_include_directories(EngineGameplayCombat PRIVATE
+        "${CMAKE_SOURCE_DIR}/Projects/Plugins/BamGameplay/Public"
         ${ENGINE_PUBLIC_INCLUDE_DIRS}
         ${CPPCODEC_INCLUDE_DIRS}
     )

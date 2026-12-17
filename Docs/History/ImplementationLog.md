@@ -67,6 +67,18 @@ This document tracks implementation details, architectural decisions, and techni
   - 사용자 `GenerateLocalization CompileShaders Engine Editor` 및 `Tools/MCP` `npm run build`·`npm test` 통과.
   - `RenderingFeatureLab` MCP 실환경에서 `fsrActive: true`(`1280×720 → 1920×1080`) 떨림 해소, `Sharpen` CAS(`1.2` 링잉 없음)·`Bloom` 토글, `Shadow` 패스 토글 동작을 확인했다.
 
+### [2026-12-17] 계층 책임 분리 Phase 3-B-4 (1단계) 및 `LAY-04` (`BAM_EDITOR`) 정리: `Projects/Plugins/BamGameplay` 물리 이동
+
+- **비-리플렉션 장르 파일 10개 물리 이동 (`Engine/Source/` → `Projects/Plugins/BamGameplay/`)**:
+  - `ActionCombatHelpers.h/.cpp`, `Platformer2DHelpers.h/.cpp`, `StrategyRpgHelpers.h/.cpp`, `GameplayCombatSystem.h/.cpp`, `ThirdPersonControllerSystem.h/.cpp` 10개 파일을 `Projects/Plugins/BamGameplay/Public/`·`Private/`로 물리 이동했다(리플렉션 `STRUCT(COMPONENT)` 5종 헤더는 `ReflectionTool`·`engine-schema.json` 호환성을 위해 `Engine/Source/`에 유지).
+  - `Engine/CMake/GameplayCombat.cmake`와 `Engine/CMakeLists.txt`의 소스·인클루드 경로를 `Projects/Plugins/BamGameplay/` 기준으로 전환했다.
+- **`LAY-04` (`BAM_EDITOR`) 분산 축소 (`GraphSystem.cpp`, `SystemManager.cpp`)**:
+  - `GraphSystem.cpp`의 인라인 `#if BAM_EDITOR` 5곳을 제로 오버헤드 인라인 헬퍼(`AttachNodeStepHook`, `NotifyNodeHook`, `NotifyEnteredTraceNodes`)로 통합했다.
+  - `SystemManager.cpp::Update()`의 인라인 `#if BAM_EDITOR` 3곳을 RAII `ScopedSystemUpdateTimer`로 통합해 `LAY-04_bam_editor_occurrences`를 `68 → 61`으로 축소했다.
+- **정적 경계 감사 (`audit_layer_boundaries.py`)**:
+  - `LAY-01_genre_engine_files`: `16 → 7`, `LAY-01_genre_engine_unisolated_cpp`: `0`, `LAY-04_bam_editor_occurrences`: `68 → 61`.
+- **검증**: 정적 경계 감사 통과(`LAY-01_genre_engine_files`: `16 → 7`, `LAY-01_genre_engine_unisolated_cpp`: `0`, `LAY-04`: `68 → 61`) 및 사용자 `Engine`·`Editor`·`Client`·`GameplayCommonCheck`·`ActionTimelinePlaybackCheck`·`RuntimeSystemManifestCheck`·`SDKConsumerCheck` 빌드·전체 CTest 통과 확인.
+
 ### [2026-12-17] 계층 책임 분리 Phase 3-B-3 (옵션 A 6단계 — 완료): `Platformer2DHelpers` 통합 및 장르 `.cpp` 100% 스트립
 
 - **코어 역참조 2곳 제거 (`CameraSystem.cpp`, `PhysicsSystem.cpp`)**:

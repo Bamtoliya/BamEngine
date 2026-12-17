@@ -229,6 +229,7 @@ target_include_directories(Engine
     PUBLIC
         ${ENGINE_PUBLIC_INCLUDE_DIRS}
         ${CPPCODEC_INCLUDE_DIRS}
+        $<$<BOOL:${BAMENGINE_WITH_GAMEPLAY_PACK}>:${CMAKE_SOURCE_DIR}/Projects/Plugins/BamGameplay/Public>
     PRIVATE
         ${ENGINE_SOURCE_DIR}
         "${CMAKE_SOURCE_DIR}/ThirdParty/FMOD/inc"

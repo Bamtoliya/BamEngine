@@ -51,6 +51,30 @@ namespace
 		const auto* runtime = s_CurrentScene->GetRegistry().try_get<GraphRuntimeState>(s_CurrentEntity);
 		if (runtime) s_NodeExecuteHook(runtime->sourcePath, node);
 	}
+
+	inline void AttachNodeStepHook(GraphExecutor& executor)
+	{
+		executor.SetNodeStepCallback(NotifyCurrentGraphNode);
+	}
+
+	inline void NotifyNodeHook(const std::wstring& sourcePath, GraphNodeId node)
+	{
+		if (s_NodeExecuteHook) s_NodeExecuteHook(sourcePath, node);
+	}
+
+	inline void NotifyEnteredTraceNodes(const std::wstring& sourcePath, const GraphExecutor& executor)
+	{
+		if (!s_NodeExecuteHook) return;
+		for (const auto& event : executor.GetTrace())
+		{
+			if (event.Kind == EGraphTraceKind::Enter)
+				s_NodeExecuteHook(sourcePath, event.Node);
+		}
+	}
+#else
+	inline void AttachNodeStepHook(GraphExecutor&) {}
+	inline void NotifyNodeHook(const std::wstring&, GraphNodeId) {}
+	inline void NotifyEnteredTraceNodes(const std::wstring&, const GraphExecutor&) {}
 #endif
 
 	std::vector<GraphRuntimeState::ActionEventEntry> CollectActionEventEntries(const Graph& graph, const GraphRegistry& registry)
@@ -507,9 +531,7 @@ void GraphSystem::OnUpdate(entt::registry& globalRegistry, const std::vector<Sce
 				graphTemplate->RegisterDocumentNodes(m_Registry);
 
 				newState.loadedPath = binding.graphFile;
-#if BAM_EDITOR
-				newState.executor.SetNodeStepCallback(NotifyCurrentGraphNode);
-#endif
+				AttachNodeStepHook(newState.executor);
 				const auto diag = newState.executor.Load(*graphTemplate, m_Registry, sourceRegistry);
 				if (!diag.Succeeded())
 				{
@@ -551,9 +573,7 @@ void GraphSystem::OnUpdate(entt::registry& globalRegistry, const std::vector<Sce
 					for (GraphNodeId startEntry : runtime->startNodes)
 					{
 						if (s_CurrentEntityDestroyRequested) break;
-#if BAM_EDITOR
-						if (s_NodeExecuteHook) s_NodeExecuteHook(runtime->sourcePath, startEntry);
-#endif
+						NotifyNodeHook(runtime->sourcePath, startEntry);
 
 						if (runtime->executor.Begin(startEntry, 0.0f).Succeeded())
 						{
@@ -602,9 +622,7 @@ void GraphSystem::OnUpdate(entt::registry& globalRegistry, const std::vector<Sce
 				for (GraphNodeId updateEntry : runtime->updateNodes)
 				{
 					if (!runtime->isValid || s_CurrentEntityDestroyRequested) break;
-#if BAM_EDITOR
-					if (s_NodeExecuteHook) s_NodeExecuteHook(runtime->sourcePath, updateEntry);
-#endif
+					NotifyNodeHook(runtime->sourcePath, updateEntry);
 
 					if (runtime->executor.Begin(updateEntry, dt).Succeeded())
 					{
@@ -612,18 +630,7 @@ void GraphSystem::OnUpdate(entt::registry& globalRegistry, const std::vector<Sce
 						while (runtime->executor.GetState() == EGraphExecutionState::Running)
 						{
 							runtime->executor.Tick();
-
-#if BAM_EDITOR
-							// 와이어를 타고 진입하는 노드들도 훅에 통보
-							if (s_NodeExecuteHook)
-							{
-								for (const auto& event : runtime->executor.GetTrace())
-								{
-									if (event.Kind == EGraphTraceKind::Enter)
-										s_NodeExecuteHook(runtime->sourcePath, event.Node);
-								}
-							}
-#endif
+							NotifyEnteredTraceNodes(runtime->sourcePath, runtime->executor);
 						}
 					}
 					else if (runtime->executor.GetDiagnostic().Code == EGraphError::ExecutionLimit)
@@ -727,9 +734,7 @@ void GraphSystem::ReloadReflectedNodes(const std::vector<Scene*>& activeScenes)
 			const bool wasStarted = runtime.hasStarted;
 
 			runtime.executor.Clear();
-#if BAM_EDITOR
-			runtime.executor.SetNodeStepCallback(NotifyCurrentGraphNode);
-#endif
+			AttachNodeStepHook(runtime.executor);
 
 			const auto diag = runtime.executor.Load(*graphTemplate, m_Registry, &reflection);
 			if (!diag.Succeeded())

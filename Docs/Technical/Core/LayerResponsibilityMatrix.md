@@ -40,6 +40,18 @@
 | `LAY-05` | Client → Editor 역참조 (`client_editor_leaks`) | **0** | 없음 |
 | `LAY-06` | Editor 내 헤드리스 가능 에셋 도구 헤더 (`editor_trapped_asset_tools`) | **10** | `Editor/Source/AssetManager/Importer/` 8종, `SpriteSheetBaker.h`, `AssetReferenceValidator.h` |
 
+### 현재 실측치 비교 (Phase 0 → 2026-12-17 완료 기준)
+
+| 규칙 | 측정 항목 | Phase 0 | 현재 | 비고 |
+| --- | --- | ---: | ---: | --- |
+| `LAY-01` | `sample_shader_files` | 9 | **0** | `coastalDiorama*` 7종 `Assets/Shader/hlsl/` 이관 완료 |
+| `LAY-01` | `genre_engine_files` | 16 | **7** | 비-리플렉션 10종 `Projects/Plugins/BamGameplay/` 이동 (리플렉션 컴포넌트 5종 + `CartPoleEnvironment` 2종 잔존) |
+| `LAY-01` | `genre_engine_unisolated_cpp` | 6 | **0** | `EngineGameplayCombat` + `EngineRLBenchmarks` 100% 격리 |
+| `LAY-02` | `engine_imgui_includes` / `editor_shaders` / `preview_branches` | 1 / 2 / 1 | **0 / 0 / 0** | `Engine_Includes.h`·`editorGrid`·프리뷰 문자열 완전 해소 |
+| `LAY-04` | `bam_editor_occurrences` | 61 | **61** | Phase 2(`60→68`) 이후 `GraphSystem`·`SystemManager` 헬퍼 통합으로 `68 → 61` 축소 |
+| `LAY-05` | `client_editor_leaks` | 0 | **0** | 역참조 없음 유지 |
+| `LAY-06` | `editor_trapped_asset_tools` | 10 | **0** | `BamAssetTools` 17개 파일 분리 완료 |
+
 ---
 
 ## 3. 단계별 분리 로드맵 (Phase 0 ~ Phase 4)
@@ -58,7 +70,7 @@
 | **Phase 3-B-3 (옵션 A 4단계 — 완료 — `-DBAMENGINE_WITH_GAMEPLAY_PACK=OFF` 빌드·CTest 통과)** | `ActionCombatHelpers.cpp`를 `EngineGameplayCombat`으로 이동하고 `EngineGameplayTemplates`(`Platformer2DHelpers`·`StrategyRpgHelpers`)의 코어 링크는 유지한 뒤, `Checks.cmake` (`GameplayCommonCheck`), `RuntimeSystemManifestCheck.cpp`, `ActionTimelinePlaybackCheck.cpp`에 `BAM_WITH_GAMEPLAY_PACK` 조건부 가드 적용 | 낮음 | `-DBAMENGINE_WITH_GAMEPLAY_PACK=OFF` 구성에서 `CompileShaders`, `Engine`, `Editor`, `Client`, `RuntimeSystemManifestCheck`, `ActionTimelinePlaybackCheck`, `MaterialFeatureFlagsCheck`, `ClientStartupCheck` 빌드·CTest 통과 (완료) |
 | **Phase 3-B-3 (옵션 A 5단계 — 완료 — `-DBAMENGINE_WITH_GAMEPLAY_PACK=OFF` 빌드·CTest 통과)** | `StrategyRpgHelpers.cpp`(`QuestTracker`·`InventoryContainer`)를 `EngineGameplayCombat`으로 이동하고 `GameplaySession.h`·`GraphGameplayLibrary.cpp`를 `#if BAM_WITH_GAMEPLAY_PACK`으로 가드 | 낮음 | `-DBAMENGINE_WITH_GAMEPLAY_PACK=OFF` 구성에서 `Engine`, `Editor`, `Client`, `RuntimeSystemManifestCheck`, `ActionTimelinePlaybackCheck`, `ClientStartupCheck` 빌드·CTest 통과 (완료) |
 | **Phase 3-B-3 (옵션 A 6단계 — 완료 — `-DBAMENGINE_WITH_GAMEPLAY_PACK=OFF` 빌드·CTest 통과, 장르 `.cpp` 100% 스트립)** | `CameraSystem.cpp`·`PhysicsSystem.cpp`의 `Platformer2DHelpers.h` 직접 참조를 내부 헬퍼로 분리하고, `Platformer2DHelpers.cpp`를 `EngineGameplayCombat`(총 5개 파일)에 통합해 빈 `GameplayTemplates.cmake` 제거 | 낮음 | `-DBAMENGINE_WITH_GAMEPLAY_PACK=OFF` 구성에서 `Engine`, `Editor`, `Client`, `RuntimeSystemManifestCheck`, `ActionTimelinePlaybackCheck`, `ClientStartupCheck` 빌드·CTest 통과 (`LAY-01_genre_engine_unisolated_cpp == 0`, 완료) |
-| **Phase 3-B-4 (선택 후속)** | `EngineGameplayCombat` 5개 `.cpp`와 관련 컴포넌트 헤더(`Health`/`Hitbox`/`AttackChallenge`/`Interactable`/`ThirdPersonController`)를 `Plugins/BamGameplay` 동적 DLL + `plugin.json`으로 물리 이관 | 중간~높음 | `LAY-01_genre_engine_files == 0`, 호스트/샘플 프로젝트가 동적 플러그인 로드로 기존 테스트 통과 |
+| **Phase 3-B-4 (1단계 — 완료 — 빌드·전체 CTest 통과)** | ① 비-리플렉션 장르 헤더·소스 10개(`ActionCombatHelpers`·`Platformer2DHelpers`·`StrategyRpgHelpers`·`GameplayCombatSystem`·`ThirdPersonControllerSystem` `.h/.cpp`)를 `Engine/Source/`에서 `Projects/Plugins/BamGameplay/`로 물리 이동하고 `GameplayCombat.cmake`·`Engine/CMakeLists.txt` 경로 전환 (`LAY-01_genre_engine_files`: `16 → 7`)<br>② `LAY-04` 정리: `GraphSystem.cpp`·`SystemManager.cpp`의 분산 `#if BAM_EDITOR` 블록을 제로 오버헤드 헬퍼(`AttachNodeStepHook`·`NotifyNodeHook`·`ScopedSystemUpdateTimer`)로 통합 (`LAY-04`: `68 → 61`) | 중간 | `Engine`, `Editor`, `Client`, `GameplayCommonCheck`, `ActionTimelinePlaybackCheck`, `RuntimeSystemManifestCheck`, `SDKConsumerCheck` 빌드·전체 CTest 통과 (완료) |
 | **Phase 4-A (완료 — 빌드·전체 CTest 통과)** | `Editor/Source/AssetManager/`에서 `ImGui`·`EditorUI`·`Application` 의존성이 0인 에셋 파이프라인 소스 9개(`AssetIdentityMetadata*`, `AssetIdentityIndex`, `AssetOutputRedirect`, `AssetPathRelocation`, `AssetReferenceMove`, `AssetReferenceValidator`, `SpriteSlicingService`, `TextureMapRole`)를 UI 없는 정적 라이브러리 `BamAssetTools`(`UNITY_BUILD OFF`, `DISABLE_PRECOMPILE_HEADERS ON`)로 분리 | 중간 | `BamAssetTools`, `Editor` 및 관련 CTest(`AssetReferenceCheck`, `AssetIdentityMetadataCheck`, `AssetOutputRedirectCheck`, `TextureMapRoleCheck`, `SpriteSlicingCheck`) 빌드·테스트 통과 |
 | **Phase 4-B (완료 — 빌드·전체 CTest 통과 — Importers 4종·AssetWorkerHost 편입, 총 14개 파일)** | `ImporterInterface.h`·`AssetWorkerHost.h`에서 `Editor_Includes.h` 의존 제거 후 `AnimationImporter`·`ShaderImporter`·`SpriteImporter`·`TextureImporter`·`AssetWorkerHost`를 `BamAssetTools`로 편입 | 중간~높음 | `BamAssetTools`, `Editor` 빌드 및 관련 CTest 통과 (`ImGui`/`Editor_Includes.h` 없이 독립 컴파일 유지) |
 | **Phase 4-C (완료 — 빌드·전체 CTest 통과 — `ModelImporter`·`ModelImportTask` 편입, 총 16개 파일)** | `ModelImporter`의 `HotReloadManager`·`AssetCache` 직접 결합을 정적 콜백(`SetOnMeshFilePublished`, `SetOnEmbeddedTextureWritten`)으로 분리해 `AssetManager::Initialize()`에 위임하고, `ModelImporter.cpp`·`ModelImportTask.cpp`를 `BamAssetTools`로 편입(`LAY-06`: `10 → 2`, 전체 5종 Importer 헤드리스화 달성) | 중간 | `BamAssetTools`, `Editor` 빌드 및 관련 CTest 통과 (완료) |
