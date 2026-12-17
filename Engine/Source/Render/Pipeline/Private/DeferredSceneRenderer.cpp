@@ -320,6 +320,7 @@ void Engine::DeferredSceneRenderer::Free()
 		removeTarget(name);
 	m_ProbeGISchedule.Reset();
 	m_ProbeGIActive = false;
+	Safe_Release(m_GroundWetnessTexture);
 }
 
 bool Engine::DeferredSceneRenderer::Initialize()
@@ -385,11 +386,40 @@ void Engine::DeferredSceneRenderer::Submit(const CameraBuffer& cameraBuffer, Sce
 		SubmitWeatherOcclusionPass(viewCamera, passes, sceneToQuery, needOcclusion, viewCamera);
 	}
 	viewCamera.rainWetnessCount = 0;
-	viewCamera.groundWetness.CenterAndWidth.w = 0.0f;
+	viewCamera.groundWetnessCenterAndWidth = vec4(0.0f);
+	viewCamera.groundWetnessTextureIndex = RHI::INVALID_BINDLESS_INDEX;
 	if (passes.AcceptSceneMeshes && environment.Weather.UseImpactWetness && sceneToQuery)
 	{
-		if (const auto* grid = sceneToQuery->GetRegistry().ctx().find<GroundWetnessGrid>())
-			viewCamera.groundWetness = *grid;
+		if (const auto* grid = sceneToQuery->GetRegistry().ctx().find<GroundWetnessGrid>();
+			grid && grid->CenterAndWidth.w > 0.0f && renderer.GetRHIType() == ERHIType::DirectX12)
+		{
+			if (auto* rhi = renderer.GetRHI())
+			{
+				RHITextureDesc desc{};
+				desc.width = GroundWetnessGrid::Side;
+				desc.height = GroundWetnessGrid::Side;
+				desc.mipLevels = 1;
+				desc.arraySize = 1;
+				desc.format = ETextureFormat::R32_FLOAT;
+				desc.dimension = ETextureDimension::Texture2D;
+				desc.usage = ETextureUsage::Sampler;
+				desc.data = const_cast<vec4*>(grid->Water.data());
+				desc.dataSize = static_cast<uint32>(sizeof(grid->Water));
+				if (!m_GroundWetnessTexture)
+					m_GroundWetnessTexture = rhi->CreateTexture(desc);
+				else
+					(void)rhi->UploadTextureData(m_GroundWetnessTexture, desc);
+				if (m_GroundWetnessTexture)
+				{
+					const uint32 idx = rhi->GetBindlessIndex(m_GroundWetnessTexture);
+					if (idx != RHI::INVALID_BINDLESS_INDEX)
+					{
+						viewCamera.groundWetnessCenterAndWidth = grid->CenterAndWidth;
+						viewCamera.groundWetnessTextureIndex = idx;
+					}
+				}
+			}
+		}
 		if (const auto* wetness = ReadRainImpactWetness(sceneToQuery->GetRegistry()))
 		{
 			viewCamera.rainWetnessCount = wetness->Count;

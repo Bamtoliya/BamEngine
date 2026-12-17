@@ -19,24 +19,17 @@ void ApplySurfaceWetness(inout float3 albedo, inout float roughness, float metal
 	ApplySurfaceWetnessAmount(albedo, roughness, metallic, commonData.SurfaceWetness);
 }
 
-float GroundWaterAt(uint2 cell)
-{
-	uint index = cell.y * 64u + cell.x;
-	return commonData.GroundWetnessWater[index / 4u][index % 4u];
-}
-
 float SampleGroundWetness(float3 worldPos, float3 normal)
 {
 	float4 region = commonData.GroundWetnessCenterAndWidth;
-	if (region.w <= 0.0f || normal.y < 0.9f || abs(worldPos.y - region.y) > 0.04f) return 0.0f;
+	const uint texIdx = commonData.GroundWetnessTextureIndex;
+	if (region.w <= 0.0f || texIdx == 0xFFFFFFFFu || normal.y < 0.9f || abs(worldPos.y - region.y) > 0.04f)
+		return 0.0f;
 	float2 uv = (worldPos.xz - region.xz) / region.w + 0.5f;
-	if (any(uv < 0.0f) || any(uv > 1.0f)) return 0.0f;
-	float2 cell = clamp(uv * 64.0f - 0.5f, 0.0f, 63.0f);
-	uint2 a = (uint2)cell;
-	uint2 b = min(a + 1u, 63u);
-	float2 f = frac(cell);
-	float water = lerp(lerp(GroundWaterAt(a), GroundWaterAt(uint2(b.x, a.y)), f.x),
-		lerp(GroundWaterAt(uint2(a.x, b.y)), GroundWaterAt(b), f.x), f.y);
+	if (any(uv < 0.0f) || any(uv > 1.0f))
+		return 0.0f;
+	const float water = g_BindlessTextures2D[NonUniformResourceIndex(texIdx)].SampleLevel(
+		g_BindlessLinearSampler, uv, 0.0f).r;
 	float2 edge = min(uv, 1.0f - uv) * 64.0f;
 	return water * saturate(min(edge.x, edge.y));
 }

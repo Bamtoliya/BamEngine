@@ -34,7 +34,9 @@ struct CameraBuffer
 	Engine::uint32 rainWetnessCount = 0;
 	Engine::f32 environmentPadding[2]{};
 	std::array<Engine::RainWetnessPatch, Engine::RainImpactWetness::Capacity> rainWetnessPatches{};
-	Engine::GroundWetnessGrid groundWetness{};
+	Engine::vec4 groundWetnessCenterAndWidth{ 0.0f };
+	Engine::uint32 groundWetnessTextureIndex = 0xFFFFFFFFu;
+	Engine::uint32 groundWetnessPadding[3]{};
 	// Phase W1: 공간 날씨·눈/재 퇴적 공용 상수
 	Engine::vec4 weatherParams{ 0.0f };    // x: Accumulation (0..1), y: Type (0=None, 1=Snow, 2=Ash), z: RainIntensity, w: MinAltitude (m)
 	Engine::vec4 weatherMapParams{ 0.0f }; // xy: Wind drift XZ (m), z: 1/Scale (0=disabled), w: Contrast (0..1)
@@ -67,6 +69,10 @@ struct CameraBuffer
 };
 static_assert(offsetof(CameraBuffer, foliageWind) == 400 && offsetof(CameraBuffer, surfaceWetness) == 608);
 static_assert(offsetof(CameraBuffer, rainWetnessCount) == 612 && offsetof(CameraBuffer, rainWetnessPatches) == 624);
-static_assert(offsetof(CameraBuffer, groundWetness) == 1392 && offsetof(CameraBuffer, weatherParams) == 17792 &&
-	offsetof(CameraBuffer, weatherOcclusionBounds) == 17824 && offsetof(CameraBuffer, globalMaterialParams) == 17856 &&
-	offsetof(CameraBuffer, worldStampBounds) == 18112 && sizeof(CameraBuffer) == 18144);
+static_assert(offsetof(CameraBuffer, groundWetnessCenterAndWidth) == 1392 &&
+	offsetof(CameraBuffer, groundWetnessTextureIndex) == 1408 &&
+	offsetof(CameraBuffer, weatherParams) == 1424 &&
+	offsetof(CameraBuffer, weatherOcclusionBounds) == 1456 &&
+	offsetof(CameraBuffer, globalMaterialParams) == 1488 &&
+	offsetof(CameraBuffer, worldStampBounds) == 1744 &&
+	sizeof(CameraBuffer) == 1776);

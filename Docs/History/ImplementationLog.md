@@ -2,6 +2,16 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-17] UR-11 12차: CameraBuffer GroundWetnessGrid Bindless 텍스처 분리(P4-4)
+
+- **`CameraBuffer` · `CommonData` 90.2% 축소 (`CameraBuffer.h`, `common.hlsli`, `BINDING_LAYOUT.md`)**:
+  - `CameraBuffer`와 `CommonData`에서 16,384바이트 `GroundWetnessWater[1024]` 배열을 제거하고 `GroundWetnessTextureIndex`·패딩(16B)으로 교체해 `sizeof(CameraBuffer)`를 `18,144 B → 1,776 B`로 축소했다.
+- **Bindless 2D 텍스처 업로드 및 하드웨어 쌍선형 조회 (`DeferredSceneRenderer.h/.cpp`, `surfaceWetness.hlsli`)**:
+  - `DeferredSceneRenderer`에 `m_GroundWetnessTexture`(`64×64 R32_FLOAT`)를 추가해 `UploadTextureData`로 업로드하고 Bindless 인덱스를 `viewCamera.groundWetnessTextureIndex`로 전달하도록 구현했다(`ReleaseResources` 시 `Safe_Release`).
+  - `surfaceWetness.hlsli`의 `GroundWaterAt` 수동 인덱싱을 제거하고 `g_BindlessTextures2D[NonUniformResourceIndex(texIdx)].SampleLevel(g_BindlessLinearSampler, uv, 0.0f).r`로 전환했다.
+- **검증 상태**:
+  - 사용자 `x64-ninja-debug` 전 셰이더·엔진·에디터 빌드 완료 및 `EnvironmentRainImpactStudy`·`NatureValley` MCP 실환경 검증(D3D12/셰이더 오류 0건) 완료.
+
 ### [2026-12-17] UR-11 11차: DoF·Outline 업스케일 좌표 정합화(P5-1) 및 CloudSunCache 고도화(P4-2)
 
 - **DoF·Outline G-Buffer `GetDimensions` 좌표 스케일 정합화 (`P5-1`, `dofPrefilterPS.hlsl`, `dofCompositePS.hlsl`, `outlinePS.hlsl`)**:

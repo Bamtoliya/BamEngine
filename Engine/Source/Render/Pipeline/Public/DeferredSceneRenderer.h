@@ -306,6 +306,8 @@ private:
 	void SubmitWeatherOcclusionPass(const CameraBuffer& viewCamera, const DeferredScenePassBindings& passes,
 		const Scene* scene, bool needOcclusion, CameraBuffer& outCamera);
 
+	RHITexture* m_GroundWetnessTexture = nullptr;
+
 	struct CloudTemporalState
 	{
 		TemporalHistory History;

@@ -32,7 +32,8 @@ struct CommonData
 	float2 EnvironmentPadding;
 	RainWetnessPatch RainWetnessPatches[24];
 	float4 GroundWetnessCenterAndWidth;
-	float4 GroundWetnessWater[1024];
+	uint   GroundWetnessTextureIndex;
+	uint3  GroundWetnessPadding;
 	float4 WeatherParams;    // x: Accumulation (0..1), y: Type (0=None, 1=Snow, 2=Ash), z: RainIntensity, w: MinAltitude (m)
 	float4 WeatherMapParams; // xy: Wind drift XZ (m), z: 1/Scale (0=disabled), w: Contrast (0..1)
 	float4 WeatherOcclusionBounds; // xy: centerXZ, z: topY, w: 1/Span (0=disabled)
