@@ -13,3 +13,4 @@
 - [StylizedRenderingAndSpriteBakingPlan.md](StylizedRenderingAndSpriteBakingPlan.md)
 - [SubsurfaceScatteringPlan.md](SubsurfaceScatteringPlan.md)
 - [TemporalUpscalingPlan.md](TemporalUpscalingPlan.md)
+- [VolumetricFluidSmokePlan.md](VolumetricFluidSmokePlan.md)

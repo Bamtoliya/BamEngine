@@ -1,7 +1,8 @@
 # 볼류메트릭 포그, 갓레이, 렌즈 플레어 구현 계획
 
-- 작성일 2026-12-02
-- 상태는 엔진 소스와 Stage01 적용, 정적 확인까지다. 빌드 및 실환경 확인은 대기 중이다.
+- 작성일: 2026-12-02 (최종 갱신: 2026-12-18 · 기준 커밋 `2ca16d66`)
+- 상태: Volumetric Fog·갓레이·렌즈 플레어·배치형 `LocalFogVolumeComponent` 구현 완료. 2026-12-17~18 기간에 서브스텝 IGN 지터(`89da87a1`), 3D 바람 이류 노이즈(`c09080db`), 연막 덩어리감·3-step 태양 자가 그림자·풍향 기울기(Plume Tilt) 및 씬 바람 전달 일원화(`2ca16d66`)를 반영하고 `EnvironmentCloudCumulusStudy`·`NatureValley` MCP 실환경에서 검증했다(Release 단일 뷰 GPU 타이밍 비교는 별도 미검증 유지).
+- 역할 분리: 본 문서의 `LocalFogVolumeComponent`는 절차적 3D 노이즈 기반의 경량 안개·배경 연막(최대 8개)을 담당하며, 실시간 Navier-Stokes 3D GPU 유체 연기는 [VolumetricFluidSmokePlan.md](VolumetricFluidSmokePlan.md)의 `FluidSmokeVolumeComponent`(설계 확정·`시작 전`)로 분리한다.
 - 적용 경로는 DX12 Deferred의 Scene View, Game View, Windows Client다.
 - 기존 높이 안개와 볼류메트릭 구름을 보존한다. 새 효과는 기본 비활성으로 등록한다.
 

@@ -157,14 +157,16 @@ ctest --test-dir out/build/x64-debug -C Debug -R '^(SceneReflection|SceneArchive
 
 ## 현재 개발 상태
 
-**2026-12-05 기준 · WIP**
+**2026-12-18 기준 · WIP (`main` `2ca16d66`)**
 
 | 구분 | 상태 |
 | --- | --- |
 | Windows / DirectX 12 | 주력 개발·검증 경로 |
-| 2D·3D 게임 제작 및 에디터 | 핵심 제작 기능 구현, 실제 게임 제작과 회귀 검증 진행 |
-| Render Graph · Temporal Upscaling | Render Graph 기본 ON 실행·뷰어 확인, 자체 TSR·CAS·동적 해상도 및 FidelityFX SDK 2.4.0 DX12 FSR 실연동 확인 (DLSS 플러그인 대기) |
-| AI 의사결정 · 네트워크 | Blackboard·FSM·BT 에셋 및 `AIGraphEditor` 보기(E1) 확인(E2 진행 중); 네트워크 1·2차 확장 `NetworkRpcCheck` 루프백 UDP 검증 (다중 프로세스/WAN 검증 후속) |
+| 아키텍처 · 계층 분리 | 24개 Engine 모듈 헤더 SCC 0 달성, 독립 `OBJECT` 타깃 11개 확대, 4계층 책임 분리(`BamAssetTools` 분리·`EngineGameplayCombat`/`EngineRLBenchmarks` 격리) 완료 |
+| 2D·3D 게임 제작 및 에디터 | 핵심 제작 기능 구현 + Command Palette·Component Preset·Game Template 4종·도킹 레이아웃 프리셋·개발자 콘솔(CVar)·내장 ConPTY 터미널·`bamengine` MCP 연동 완료 |
+| Render Graph · Temporal Upscaling | Render Graph 기본 ON 실행·뷰어 확인, 자체 TSR·CAS·동적 해상도 및 FidelityFX SDK 2.4.0 DX12 FSR(`resolveCameraMotionCS` 포함) 실연동 확인 (DLSS 플러그인 대기) |
+| 그래픽 품질 · 자연물 · 날씨 | UR-11 그래픽 화질 개선 1~13차(AgX, 6-Mip Bloom, Probe GI 실내 반사·양면 재질, GTAO/RTAO, TAA Disocclusion·식생 바람 모션, 정적 `.hdr` GPU IBL 컨볼루션, `CloudSunCache` 고도화, `CameraBuffer` Bindless 분리 등), `NatureValley` 식생·DX12 최적화, WeatherMap W1~W3, GPU 파티클/머티리얼 E1~E4, 구름/안개 바람 이류·연막 자가 그림자·전 시스템 바람 방향 일원화 MCP 실환경 검증 완료 |
+| AI 의사결정 · 네트워크 | Blackboard·FSM·BT 에셋 및 `AIGraphEditor` 보기(E1)·편집(E2) 확인 완료; 네트워크 1·2차 확장 `NetworkRpcCheck` 루프백 UDP 검증 (다중 프로세스/WAN 검증 후속) |
 | Windows 독립 Shipping Client | 2026-11-25 빌드·내보내기·구동 확인 기록 (`BuildTarget`·증분 스테이징 추가분 재검증 대기) |
 | .bampak 패키징 | 2026-11-25 원본 Assets 없이 팩 로딩 확인 기록 |
 | HDR 환경맵 캡처 | 2026-11-25 실행 확인 기록 |

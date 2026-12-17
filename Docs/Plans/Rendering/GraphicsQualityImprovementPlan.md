@@ -1,7 +1,7 @@
 # 엔진 그래픽 퀄리티 개선 계획
 
 - 작성일: 2026-12-07
-- 상태: Gate 0 일부 + Phase 1~4 핵심 화질 개선 및 FSR 정적 모션 리졸브 1~5차 반영·MCP 실환경 검증 완료 (9절 참조, 전체 R0 샷·Release 성능 계측 및 잔여 항목은 후속 진행)
+- 상태: Gate 0 일부 + Phase 1~5 핵심 화질 개선(1~13차, `1173987e`~`32db17d9`) 반영·MCP 실환경 검증 완료 (9절 참조, 전체 R0 샷·Release 성능 계측 및 P5-2/P5-4/P4-3/P2-2 전면 통일 등은 후속 진행)
 - 기준 평가표: [RenderingQualityScorecard.md](RenderingQualityScorecard.md)
 - 관련 문서: [RenderingDevelopmentPlan.md](RenderingDevelopmentPlan.md), [EnvironmentLightingReference.md](EnvironmentLightingReference.md), [EnvironmentQualityHandoff.md](EnvironmentQualityHandoff.md), [TemporalUpscalingPlan.md](TemporalUpscalingPlan.md), [AtmosphereAndLensEffectsPlan.md](AtmosphereAndLensEffectsPlan.md), [RenderGraphPlan.md](RenderGraphPlan.md), [Shader/BINDING_LAYOUT.md](Shader/BINDING_LAYOUT.md)
 - 통합 우선순위: [DevelopmentPriorities.md](DevelopmentPriorities.md)
@@ -249,6 +249,11 @@ Phase 2 이후 코드 변경에 들어가기 전에 다음 3가지를 확정하�
   - `DynamicSkyIBL.cpp`: 동적 하늘 IBL `CaptureSize 64→128`, `SpecularSize 32→64`, `SpecularMips 5→6`.
   - `cloud.hlsli`: `shapeCoord.y *= 0.45f` 수직 층 분리 해소, `CumulusHeightGradient` 상부 페이드 완화, 광원 스텝 근거리 6km 집중.
   - `waterPS.hlsl`·`oceanPS.hlsl`·`wavePS.hlsl`: `fresnel * 0.4~0.55` 인위 감쇠를 `saturate(fresnel * 0.92f)`로 복원 (`NatureValley` MCP 캡처 확인).
+- **2026-12-17 6차 반영 및 실환경 검증 완료 (`P3-1` RT 반사 `ShadeHit` Probe GI 연동, `P3-5` Probe GI 양면 재질 지원)**:
+  - `DeferredSceneRenderer.h`·`DeferredSceneLighting.cpp`·`DeferredSceneRaytracing.cpp`·`raytracedReflectionRTCS.hlsl` (`P3-1`): `DispatchProbeGIUpdate`를 `DispatchRaytracedReflection`보다 선행 실행해 `RaytracedReflectionParams`(64→144B)에 Probe GI 아틀라스 Bindless 인덱스를 전달하고, 실내 적중 면 `ShadeHit`에 `SampleProbeIrradiance`를 보간 적용해 실내 반사 하늘광 누수를 해소(`RenderingFeatureLab` `GI Box`·`Dark Room` MCP 확인).
+  - `shading_flags.hlsli`·`RaytracingSceneManager.cpp`·`probeGITraceRTCS.hlsl` (`P3-5`): `FLAG_MATERIAL_TWO_SIDED` (`1u << 23u`) 추가 및 양면 재질 뒷면 적중 시 반전 법선 정상 셰이딩 적용.
+- **2026-12-17 7차 반영 및 실환경 검증 완료 (`P3-4` 식생 바람 모션 벡터 및 저알파 반투명 모션 차단)**:
+  - `foliageWind.hlsli`·`motionVectorFoliageVS.hlsl`·`Renderer.h`·`DeferredSceneRenderer.h`·`DeferredScenePostProcess.cpp`·`RendererMotion.cpp`: 이전 프레임 시각(`m_PreviousMotionTime`) 기반 식생 바람 모션 벡터 생성(카메라 45m 이내 가시 `FoliageDrawBatch`) 및 `baseColor.a < 0.25f` 저알파 반투명 모션 덮어쓰기 차단(`NatureValley` TAA 활성 MCP 확인).
 - **2026-12-17 8차 반영 및 실환경 검증 완료 (`P3-2`, `P2-3` 일부, 식생 적설 및 Simplex 눈더미 노이즈)**:
   - `raytracing.hlsli`·`shadowDepthMaskedPS.hlsl` (`P3-2`): `PassesAlphaTest` 3정점 `vertexAlpha` 보간 + Mip 0 샘플링 및 Masked 그림자 `SampleBias(-1.0)` 적용.
   - `lightingPS.hlsl` (`P2-3` 일부): `ComputeSpecularOcclusion` (Lagarde 2014) Stage 6 `specularIBL` 적용.

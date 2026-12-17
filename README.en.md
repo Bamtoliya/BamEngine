@@ -157,14 +157,16 @@ These commands illustrate selected checks; they do not replace the full suite or
 
 ## Current Status
 
-**As of 2026-12-05 · Work in progress**
+**As of 2026-12-18 · Work in progress (`main` `2ca16d66`)**
 
 | Area | Status |
 | --- | --- |
 | Windows / DirectX 12 | Primary development and validation path |
-| 2D/3D game creation and editor | Core authoring features implemented; real-game and regression validation ongoing |
-| Render Graph · Temporal Upscaling | Render Graph enabled by default with live viewer; native TSR, CAS, dynamic resolution and FidelityFX SDK 2.4.0 DX12 FSR verified (DLSS plugin pending) |
-| AI decision-making · Networking | Blackboard, FSM/BT assets and `AIGraphEditor` view (E1) verified (E2 in progress); networking phase 1–2 extensions passed loopback `NetworkRpcCheck` (multi-process/WAN validation pending) |
+| Architecture · Layer Separation | 0 header cyclic SCCs across 24 Engine modules, 11 standalone `OBJECT` targets, and 4-layer responsibility separation (`BamAssetTools` extraction, `EngineGameplayCombat`/`EngineRLBenchmarks` isolation) completed |
+| 2D/3D game creation and editor | Core authoring features plus Command Palette, Component Preset, 4 Game Templates, Docking Layout Presets, Developer Console (CVar), Embedded ConPTY Terminal, and `bamengine` MCP integration completed |
+| Render Graph · Temporal Upscaling | Render Graph enabled by default with live viewer; native TSR, CAS, dynamic resolution and FidelityFX SDK 2.4.0 DX12 FSR (including `resolveCameraMotionCS`) verified (DLSS plugin pending) |
+| Graphics Quality · Nature · Weather | UR-11 graphics quality rounds 1–13 (AgX, 6-Mip Bloom, Probe GI indoor reflections/two-sided, GTAO/RTAO, TAA disocclusion & foliage wind motion, static `.hdr` GPU IBL convolution, `CloudSunCache` upgrade, Bindless `GroundWetnessGrid` separation), `NatureValley` foliage/DX12 optimization, WeatherMap W1–W3, GPU particle/material E1–E4, cloud/fog wind advection, smoke self-shadowing, and unified scene wind direction verified via live MCP |
+| AI decision-making · Networking | Blackboard, FSM/BT assets and `AIGraphEditor` view (E1) & editing (E2) verified; networking phase 1–2 extensions passed loopback `NetworkRpcCheck` (multi-process/WAN validation pending) |
 | Standalone Windows shipping client | Build, export and launch recorded as verified on 2026-11-25 (re-verification pending for `BuildTarget` and incremental staging additions) |
 | .bampak packaging | Loading without loose original Assets recorded as verified on 2026-11-25 |
 | HDR environment capture | Execution recorded as verified on 2026-11-25 |
