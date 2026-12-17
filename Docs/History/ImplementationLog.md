@@ -67,6 +67,14 @@ This document tracks implementation details, architectural decisions, and techni
   - 사용자 `GenerateLocalization CompileShaders Engine Editor` 및 `Tools/MCP` `npm run build`·`npm test` 통과.
   - `RenderingFeatureLab` MCP 실환경에서 `fsrActive: true`(`1280×720 → 1920×1080`) 떨림 해소, `Sharpen` CAS(`1.2` 링잉 없음)·`Bloom` 토글, `Shadow` 패스 토글 동작을 확인했다.
 
+### [2026-12-17] 계층 책임 분리 Phase 3-B-3 (옵션 A 6단계 — 완료): `Platformer2DHelpers` 통합 및 장르 `.cpp` 100% 스트립
+
+- **코어 역참조 2곳 제거 (`CameraSystem.cpp`, `PhysicsSystem.cpp`)**:
+  - `CameraSystem.cpp`와 `PhysicsSystem.cpp`에서 `Platformer2DHelpers.h` 포함을 제거하고, 2D 룸 클램프(`ClampCamera2DToRoomBounds`) 및 원웨이 플랫폼 판별(`ShouldCollideOneWayPlatform`) 내부 헬퍼로 분리했다.
+- **`EngineGameplayCombat` 단일 타깃 통합 (`GameplayCombat.cmake`, `Engine/CMakeLists.txt`, `GameplayTemplates.cmake` 삭제)**:
+  - `Platformer2DHelpers.cpp`를 `EngineGameplayCombat`(`ActionCombatHelpers.cpp`, `Platformer2DHelpers.cpp`, `StrategyRpgHelpers.cpp`, `GameplayCombatSystem.cpp`, `ThirdPersonControllerSystem.cpp` — 총 5개 파일)으로 통합해, `BAMENGINE_WITH_GAMEPLAY_PACK=OFF` 시 엔진 내 장르 `.cpp` 구현이 100% 스트립되도록 완료했다(`GameplayTemplates.cmake` 및 `EngineGameplayTemplates` 제거).
+- **검증**: 정적 경계 감사(`audit_layer_boundaries.py`) 통과(`LAY-01_sample_shader_files: 0`, `LAY-01_genre_engine_unisolated_cpp: 0`, `LAY-02: 0`, `LAY-05: 0`, `LAY-06: 0`) 및 사용자 `-DBAMENGINE_WITH_GAMEPLAY_PACK=OFF`(`x64-ninja-nogameplay`) 구성에서 `Engine`·`Editor`·`Client`·`RuntimeSystemManifestCheck`·`ActionTimelinePlaybackCheck`·`ClientStartupCheck` 빌드·테스트 통과 확인.
+
 ### [2026-12-17] 계층 책임 분리 Phase 3-B-3 (옵션 A 5단계): `StrategyRpgHelpers`의 `EngineGameplayCombat` 편입 및 `GameplaySession`·`GraphGameplayLibrary` 가드
 
 - **`StrategyRpgHelpers` 가드 및 타깃 이관 (`GameplaySession.h`, `GraphGameplayLibrary.cpp`, `GameplayTemplates.cmake`, `GameplayCombat.cmake`)**:

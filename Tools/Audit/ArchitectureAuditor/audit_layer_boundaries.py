@@ -90,7 +90,6 @@ def run_audit(repo_root: Path) -> dict:
 
     isolated_genre_sources: set[str] = set()
     for cmake_rel in [
-        "Engine/CMake/GameplayTemplates.cmake",
         "Engine/CMake/GameplayCombat.cmake",
         "Engine/CMake/RLBenchmarks.cmake",
     ]:

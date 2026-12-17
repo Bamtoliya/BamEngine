@@ -25,9 +25,17 @@
 #include "EventBindingSystem.h"
 #include "NativeScriptSystem.h"
 #include "TilemapComponent.h"
-#include "Platformer2DHelpers.h"
 
 #pragma region Helper
+static bool ShouldCollideOneWayPlatform(f32 prevFootY, f32 currFootY, f32 velocityY, f32 platformTopY, f32 tolerance) noexcept
+{
+    if (velocityY > 0.0f)
+        return false;
+
+    const f32 safeTolerance = std::max(0.0f, tolerance);
+    return prevFootY >= (platformTopY - safeTolerance) && currFootY <= (platformTopY + safeTolerance);
+}
+
 using PhysicsShape2D = variant<Rect, Circle, Capsule>;
 
 static mat3 GetPhysicsMatrix2D(const mat4& world)
@@ -270,7 +278,7 @@ static std::optional<f32> FindOneWayTileLanding(entt::registry& world, entt::ent
                     continue;
                 const auto topY = static_cast<f32>(top);
                 if ((landingTop && topY <= *landingTop) ||
-                    !OneWayPlatform2D::ShouldCollide(boundsMin.y, nextFoot, displacement.y, topY, false, tolerance))
+                    !ShouldCollideOneWayPlatform(boundsMin.y, nextFoot, displacement.y, topY, tolerance))
                     continue;
 
                 const f32 fraction = std::clamp((topY - boundsMin.y) / displacement.y, 0.f, 1.f);

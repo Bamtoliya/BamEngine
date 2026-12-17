@@ -5,14 +5,37 @@
 #include "CameraComponent.h"
 #include "Camera2DRoomComponent.h"
 #include "PixelPerfectCameraComponent.h"
-#include "Platformer2DHelpers.h"
 #include "WorldTransformComponent.h"
 
 #include <glm/ext/matrix_clip_space.hpp>
+#include <algorithm>
 #include <cmath>
 
 namespace
 {
+	Engine::f32 ClampCameraAxisToRoom(Engine::f32 desired, Engine::f32 halfView, Engine::f32 roomMin, Engine::f32 roomMax) noexcept
+	{
+		const Engine::f32 minBound = std::min(roomMin, roomMax);
+		const Engine::f32 maxBound = std::max(roomMin, roomMax);
+		const Engine::f32 safeHalfView = std::max(0.0f, halfView);
+
+		const Engine::f32 lower = minBound + safeHalfView;
+		const Engine::f32 upper = maxBound - safeHalfView;
+		if (lower >= upper)
+			return 0.5f * (minBound + maxBound);
+
+		return std::clamp(desired, lower, upper);
+	}
+
+	Engine::vec2 ClampCamera2DToRoomBounds(const Engine::vec2& desiredPos, const Engine::vec2& halfViewSize,
+		const Engine::vec2& roomMin, const Engine::vec2& roomMax) noexcept
+	{
+		return Engine::vec2(
+			ClampCameraAxisToRoom(desiredPos.x, halfViewSize.x, roomMin.x, roomMax.x),
+			ClampCameraAxisToRoom(desiredPos.y, halfViewSize.y, roomMin.y, roomMax.y)
+		);
+	}
+
 	bool IsFiniteCameraMatrix(const glm::mat4& matrix)
 	{
 		for (int column = 0; column < 4; ++column)
@@ -238,7 +261,7 @@ bool CameraSystem::UpdateCamera(entt::registry& registry, entt::entity entity, u
 		if (const auto* room = TryGetEnabledComponent<Camera2DRoomComponent>(registry, entity))
 		{
 			const vec2 halfViewSize(orthographicSize * camera.AspectRatio * 0.5f, orthographicSize * 0.5f);
-			const vec2 clampedPos = Camera2DRoomBounds::ClampPosition(
+			const vec2 clampedPos = ClampCamera2DToRoomBounds(
 				vec2(camPos.x, camPos.y), halfViewSize, room->roomMin, room->roomMax);
 			camPos.x = clampedPos.x;
 			camPos.y = clampedPos.y;
