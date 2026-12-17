@@ -9,6 +9,7 @@
 #include <cassert>
 #include <cmath>
 #include <cstddef>
+#include <unordered_map>
 
 namespace Engine
 {
@@ -21,6 +22,9 @@ namespace Engine
 		constexpr uint32 DiffuseSize = 16;
 		constexpr uint32 SpecularSize = 64;
 		constexpr uint32 SpecularMips = 6;
+		constexpr uint32 StaticDiffuseSize = 32;
+		constexpr uint32 StaticSpecularSize = 128;
+		constexpr uint32 StaticSpecularMips = 7;
 		constexpr double MovingCloudRefreshSeconds = 1.0;
 		constexpr double BlendSeconds = 0.35;
 
@@ -176,6 +180,86 @@ namespace Engine
 			if (ok) std::swap(state.Published, state.BlendOutput);
 			return ok;
 		}
+		struct StaticIblEntry
+		{
+			uint32 SourceWidth = 0;
+			uint32 SourceHeight = 0;
+			uint32 SourceMips = 0;
+			IblMaps Maps;
+			bool Failed = false;
+		};
+
+		std::unordered_map<const RHITexture*, StaticIblEntry>& StaticIblCache()
+		{
+			static std::unordered_map<const RHITexture*, StaticIblEntry> cache;
+			return cache;
+		}
+	}
+
+	void IBLManager::ClearStaticIblCache()
+	{
+		StaticIblCache().clear();
+	}
+
+	DynamicSkyIblMaps IBLManager::GetOrConvolveStaticIbl(RHI& rhi, RHITexture* sourceCube, RHIPipeline* filter, RHISampler* sampler)
+	{
+		if (!sourceCube || !filter || !sampler || sourceCube->GetDimension() != ETextureDimension::TextureCube)
+			return {};
+
+		auto& cache = StaticIblCache();
+		const uint32 srcWidth = sourceCube->GetWidth();
+		const uint32 srcHeight = sourceCube->GetHeight();
+		const uint32 srcMips = sourceCube->GetMipLevels();
+		if (auto it = cache.find(sourceCube); it != cache.end() &&
+			it->second.SourceWidth == srcWidth && it->second.SourceHeight == srcHeight && it->second.SourceMips == srcMips)
+		{
+			if (it->second.Failed) return {};
+			return { it->second.Maps.Irradiance.get(), it->second.Maps.Prefiltered.get() };
+		}
+
+		StaticIblEntry& entry = cache[sourceCube];
+		entry.SourceWidth = srcWidth;
+		entry.SourceHeight = srcHeight;
+		entry.SourceMips = srcMips;
+		entry.Failed = false;
+		entry.Maps.Irradiance = CreateSkyCube(rhi, StaticDiffuseSize, 1);
+		entry.Maps.Prefiltered = CreateSkyCube(rhi, StaticSpecularSize, StaticSpecularMips);
+		if (!entry.Maps.Irradiance || !entry.Maps.Prefiltered)
+		{
+			entry.Failed = true;
+			entry.Maps = {};
+			ENGINE_LOG_ERROR("Static IBL textures could not be created.");
+			return {};
+		}
+
+		rhi.BeginPassMetrics(L"StaticIblConvolve");
+		bool ok = IsSuccess(rhi.BindPipeline(filter)) && IsSuccess(rhi.BindTextureSampler(sourceCube, sampler, 0));
+		const auto filterCube = [&](RHITexture* output, uint32 mip, const FilterParams& params) -> bool
+		{
+			const uint32 side = std::max(1u, output->GetWidth() >> mip);
+			return IsSuccess(rhi.BindConstantBuffer(&params, sizeof(params), 2)) &&
+				IsSuccess(rhi.BindComputeStorageTexture(output, 0, mip)) &&
+				IsSuccess(rhi.Dispatch((side + 7) / 8, (side + 7) / 8, FaceCount));
+		};
+		if (ok)
+			ok = filterCube(entry.Maps.Irradiance.get(), 0, { 0.0f, 1u });
+		for (uint32 mip = 0; ok && mip < StaticSpecularMips; ++mip)
+		{
+			const f32 roughness = static_cast<f32>(mip) / static_cast<f32>(StaticSpecularMips - 1);
+			ok = filterCube(entry.Maps.Prefiltered.get(), mip, { roughness, 0u });
+		}
+		(void)rhi.BindTexture(nullptr, 0);
+		(void)rhi.BindComputeStorageTexture(nullptr, 0);
+		rhi.EndPassMetrics();
+
+		if (!ok)
+		{
+			entry.Failed = true;
+			entry.Maps = {};
+			ENGINE_LOG_ERROR("Static IBL GPU convolution failed.");
+			return {};
+		}
+		return { entry.Maps.Irradiance.get(), entry.Maps.Prefiltered.get() };
 	}
 
 	DynamicSkyIblMaps IBLManager::UpdateDynamicSky(RHI& rhi, Scene& scene, const SkyAtmosphereData& sky,

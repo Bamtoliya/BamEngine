@@ -618,6 +618,7 @@ Texture* IBLManager::GetDefaultBRDFLUT()
 
 void IBLManager::Free()
 {
+	ClearStaticIblCache();
 	m_DefaultBRDFLUTHandle.Reset();
 	m_HeadlessBRDFLUT.reset();
 }

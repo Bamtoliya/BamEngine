@@ -129,8 +129,10 @@ float ApplySurfaceAccumulation(
 		const float luma = dot(albedo, float3(0.299f, 0.587f, 0.114f));
 		if (accumType == 1u)
 		{
-			// 뿌리 쪽은 지면 눈밭에 파묻히고, 하늘을 향한 잎 윗면(N.y > 0.12)에는 잎 1장 안에서도 부분적으로 눈이 얹혀 초록 잎이 함께 남도록 cm 스케일 패치 사용
-			const float buried = (1.0f - smoothstep(0.05f, 0.45f * localAmount + 0.05f, foliageHeight)) * smoothstep(0.2f, 0.8f, localAmount);
+			// 폭설 구간(0.45~0.95): 풀은 지면 눈 속에 더 깊게 파묻히고, 나뭇잎 아랫면도 순백 대신 차가운 회청색 서리 비율이 점진적으로 올라간다.
+			const float heavySnow = smoothstep(0.45f, 0.95f, localAmount);
+			const float buryHeight = lerp(0.05f, 0.78f, saturate(localAmount * 0.72f + heavySnow * 0.28f));
+			const float buried = (1.0f - smoothstep(0.04f, buryHeight, foliageHeight)) * smoothstep(0.18f, 0.75f, localAmount);
 			const float upFacing = smoothstep(-0.08f, 0.52f, worldNormal.y + surfaceBias);
 			const float leafNoiseA = WeatherValueNoise(worldPos.xz * 11.0f + float2(worldPos.y * 8.5f, -worldPos.y * 6.5f));
 			const float leafNoiseB = WeatherValueNoise(worldPos.xz * 25.0f + float2(-worldPos.y * 15.0f, worldPos.y * 13.0f));
@@ -138,11 +140,18 @@ float ApplySurfaceAccumulation(
 			const float patchThreshold = lerp(0.86f, 0.36f, localAmount);
 			const float patchMask = smoothstep(patchThreshold - 0.09f, patchThreshold + 0.09f, upFacing * (0.20f + 0.92f * leafPatch));
 			const float snowMask = upFacing * patchMask * localAmount;
-			const float cover = saturate(max(buried * 0.88f, snowMask * 0.90f));
+
+			// 폭설 시 잎/풀 아랫면(N.y <= 0) 서리·회청색 음영: 윗면 순백과 명암 대비를 유지해 납작해지지 않도록 한다.
+			const float underFrost = heavySnow * (1.0f - upFacing) * lerp(0.32f, 0.56f, leafPatch);
+			const float3 frostUnderCol = lerp(float3(luma * 0.72f, luma * 0.80f, luma * 0.90f), float3(0.64f, 0.73f, 0.84f), 0.65f);
+			albedo = lerp(albedo, frostUnderCol, underFrost);
+			roughness = lerp(roughness, 0.54f, underFrost * 0.6f);
+
+			const float cover = saturate(max(buried * 0.92f, snowMask * 0.90f));
 			const float3 snowCol = lerp(float3(0.78f, 0.85f, 0.93f), float3(0.93f, 0.96f, 1.00f), saturate(patchMask * 0.75f + 0.20f));
 			albedo = lerp(albedo, snowCol, cover);
 			roughness = lerp(roughness, 0.46f, cover);
-			return cover;
+			return max(cover, underFrost * 0.5f);
 		}
 		else if (accumType == 2u)
 		{

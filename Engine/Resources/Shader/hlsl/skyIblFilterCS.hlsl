@@ -34,11 +34,15 @@ void main(uint3 id : SV_DispatchThreadID)
         return;
     }
 
+    uint srcWidth, srcHeight, srcLevels;
+    SkyCube.GetDimensions(0, srcWidth, srcHeight, srcLevels);
+    const float saTexel = 4.0f * 3.14159265359f / max(6.0f * float(srcWidth) * float(srcWidth), 1.0f);
+
     const float3 up = abs(normal.y) < 0.99f ? float3(0.0f, 1.0f, 0.0f) : float3(1.0f, 0.0f, 0.0f);
     const float3 tangent = normalize(cross(up, normal));
     const float3 bitangent = cross(normal, tangent);
     const float alpha2 = Roughness * Roughness * Roughness * Roughness;
-    const uint sampleCount = 64u;
+    const uint sampleCount = (srcLevels > 1u) ? 128u : 64u;
     float3 color = 0.0f;
     float totalWeight = 0.0f;
 
@@ -53,7 +57,24 @@ void main(uint3 id : SV_DispatchThreadID)
         const float weight = Diffuse != 0u ? 1.0f : saturate(dot(normal, light));
         if (weight > 0.0f)
         {
-            color += SkyCube.SampleLevel(SkySampler, light, 0.0f).rgb * weight;
+            float sampleMip = 0.0f;
+            if (srcLevels > 1u)
+            {
+                float pdf = 1.0f;
+                if (Diffuse != 0u)
+                {
+                    pdf = max(cosTheta / 3.14159265359f, 1e-4f);
+                }
+                else
+                {
+                    const float denom = (cosTheta * cosTheta) * (alpha2 - 1.0f) + 1.0f;
+                    const float D = alpha2 / max(3.14159265359f * denom * denom, 1e-5f);
+                    pdf = max(D * 0.25f, 1e-4f);
+                }
+                const float saSample = 1.0f / (float(sampleCount) * pdf + 1e-4f);
+                sampleMip = clamp(0.5f * log2(saSample / saTexel), 0.0f, float(srcLevels - 1u));
+            }
+            color += SkyCube.SampleLevel(SkySampler, light, sampleMip).rgb * weight;
             totalWeight += weight;
         }
     }

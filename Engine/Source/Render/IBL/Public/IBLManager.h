@@ -56,6 +56,9 @@ public:
 		double frameTime, RHIPipeline* capture, RHIPipeline* filter, RHISampler* sampler,
 		RHITexture* cloudShape, RHITexture* cloudWeather, RHITexture* transmittanceLut, RHITexture* multipleScatteringLut);
 
+	// 정적 환경 큐브맵(.hdr 등)에서 Irradiance(32^2) + GGX Prefiltered(128^2, 7 mips)를 GPU로 1회 컨볼루션해 캐싱한다.
+	DynamicSkyIblMaps GetOrConvolveStaticIbl(RHI& rhi, RHITexture* sourceCube, RHIPipeline* filter, RHISampler* sampler);
+
 	// 리소스 해제
 	void Free();
 
@@ -64,6 +67,7 @@ private:
 	~IBLManager() { Free(); }
 
 	Texture* GenerateBRDFLUT(uint32 size, RHI* rhi);
+	void ClearStaticIblCache();
 
 private:
 	ResourceHandle<Texture> m_DefaultBRDFLUTHandle;

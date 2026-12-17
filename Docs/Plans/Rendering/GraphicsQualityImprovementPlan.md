@@ -253,3 +253,6 @@ Phase 2 이후 코드 변경에 들어가기 전에 다음 3가지를 확정하�
   - `raytracing.hlsli`·`shadowDepthMaskedPS.hlsl` (`P3-2`): `PassesAlphaTest` 3정점 `vertexAlpha` 보간 + Mip 0 샘플링 및 Masked 그림자 `SampleBias(-1.0)` 적용.
   - `lightingPS.hlsl` (`P2-3` 일부): `ComputeSpecularOcclusion` (Lagarde 2014) Stage 6 `specularIBL` 적용.
   - `foliageWind.hlsli`·`surfaceAccumulation.hlsli`: 나무 적설 하중 처짐·잎 분포 보완 및 `WeatherSimplexNoiseDeriv` 2D Simplex + 해석적 도함수로 지형 눈더미 격자선 근본 제거 (`NatureValley` G-Buffer/최종 합성 MCP 캡처 확인).
+- **2026-12-17 9차 반영 및 실환경 검증 완료 (`P1-2` 완결, `P2-3` 완결 확인, 식생 폭설 보완)**:
+  - `skyIblFilterCS.hlsl`·`IBLManager.h`·`DynamicSkyIBL.cpp`·`DeferredSceneLighting.cpp`: 정적 `.hdr` 큐브맵 128-샘플 PDF 밉 필터링 + GPU `StaticIblConvolve` 캐시(`32²`/`128²` 7밉) 연동(`RenderingFeatureLab` `grasslands_sunset_4k.hdr` MCP 검증). `P2-3`은 기존 `energyCompensation`·`cavityOcclusion` 및 8차 `ComputeSpecularOcclusion`으로 완결 확인.
+  - `surfaceAccumulation.hlsli`: 폭설 구간 풀 파묻힘 상한(`0.78`) 및 나뭇잎 아랫면 회청색 서리 음영(`underFrost`) 보완(`NatureValley` MCP 확인).

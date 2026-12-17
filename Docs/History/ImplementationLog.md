@@ -2,6 +2,17 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-17] UR-11 9차: 정적 .hdr GPU 컨볼루션(P1-2) 및 식생 폭설 아랫면 서리·풀 파묻힘 보완
+
+- **정적 `.hdr` GPU 컨볼루션 (`P1-2`, `skyIblFilterCS.hlsl`, `IBLManager.h`, `DynamicSkyIBL.cpp`, `IBLManager.cpp`, `DeferredSceneLighting.cpp`)**:
+  - `skyIblFilterCS.hlsl`에서 `SkyCube.GetDimensions`로 입력 큐브맵 해상도와 실제 밉 개수를 조회하고, `srcLevels > 1u`인 정적 `.hdr` 큐브맵에 128 샘플 + Cosine/GGX PDF 기반 Filtered Importance Sampling 밉 레벨 선택을 적용했다(`srcLevels == 1u` 동적 하늘은 64 샘플·Mip 0 유지).
+  - `IBLManager::GetOrConvolveStaticIbl` 및 정적 IBL 캐시(`Irradiance 32²` 1밉 + `Prefiltered 128²` 7밉, `IBLManager::Free()` 시 해제)를 추가했다.
+  - `DeferredSceneLighting.cpp`에서 단일 정적 환경맵 연결 시 `StaticIblConvolve` 결과를 자동 바인딩하도록 연동했다.
+- **식생 폭설 표현 보완 (`surfaceAccumulation.hlsli`)**:
+  - `localAmount` `0.45~0.95` 폭설 구간에서 풀 파묻힘 상한(`buryHeight`)을 `0.50 → 0.78`로 강화하고, 나뭇잎·풀 아랫면(`N.y <= 0`)에 윗면 순백과 대비되는 차가운 회청색 서리 음영(`underFrost`)이 점진적으로 섞이도록 보완했다.
+- **검증 상태**:
+  - 사용자 `x64-ninja-debug` 빌드 완료 및 라이브 에디터 MCP 검증(`NatureValley` 폭설 식생 + `RenderingFeatureLab` `grasslands_sunset_4k.hdr` RT 반사 off 순수 GGX 7-Mip 블러, `StaticIblConvolve`/D3D12 오류 0건) 완료.
+
 ### [2026-12-17] UR-11 8차: Masked 그림자 알파 정렬(P3-2)·Lagarde Specular AO(P2-3)·식생 적설 및 Simplex 눈더미 노이즈 개선
 
 - **Masked 그림자 알파 테스트 정렬 (`P3-2`, `raytracing.hlsli`, `shadowDepthMaskedPS.hlsl`)**:

@@ -325,14 +325,18 @@ void Engine::DeferredSceneRenderer::SubmitLightingPass(const CameraBuffer& camer
 			return texture && texture->GetRHITexture() && texture->GetRHITexture()->GetDimension() == ETextureDimension::TextureCube
 				? texture->GetRHITexture() : nullptr;
 		};
-	const bool hasManualIbl = getCube(irradiance.Get()) || getCube(prefiltered.Get());
+	auto* manualIrradiance = getCube(irradiance.Get());
+	auto* manualPrefiltered = getCube(prefiltered.Get());
+	const bool hasManualIbl = manualIrradiance || manualPrefiltered;
+	const bool needsStaticConvolve = hasManualIbl && (!manualIrradiance || !manualPrefiltered || manualIrradiance == manualPrefiltered);
 	RHIPipeline* skyCapture = nullptr;
 	RHIPipeline* skyFilter = nullptr;
 	const f32 skyIblThreshold = sky ? sky->DynamicIBLUpdateThresholdDeg : 1.0f;
-	if (!hasManualIbl && sky && sky->EnableDynamicSkyIBL && passes.AcceptSceneMeshes &&
-		Renderer::Get().GetRHIType() == ERHIType::DirectX12)
+	if ((needsStaticConvolve || (!hasManualIbl && sky && sky->EnableDynamicSkyIBL)) &&
+		passes.AcceptSceneMeshes && Renderer::Get().GetRHIType() == ERHIType::DirectX12)
 	{
-		skyCapture = GetRaytracingPipeline(L"Resources/Shader/SkyIblCaptureCS", L"skyIblCaptureCS.cso", m_SkyIblCaptureShaderMissing);
+		if (!hasManualIbl)
+			skyCapture = GetRaytracingPipeline(L"Resources/Shader/SkyIblCaptureCS", L"skyIblCaptureCS.cso", m_SkyIblCaptureShaderMissing);
 		skyFilter = GetRaytracingPipeline(L"Resources/Shader/SkyIblFilterCS", L"skyIblFilterCS.cso", m_SkyIblFilterShaderMissing);
 	}
 
@@ -440,7 +444,14 @@ void Engine::DeferredSceneRenderer::SubmitLightingPass(const CameraBuffer& camer
 			auto* shapeRHI = shapeTexture ? shapeTexture->GetRHITexture() : nullptr;
 			auto* weatherRHI = weatherTexture ? weatherTexture->GetRHITexture() : nullptr;
 			DynamicSkyIblMaps dynamicIbl{};
-			if (targetScene && skyCapture && skyFilter)
+			DynamicSkyIblMaps staticIbl{};
+			auto* manualIrr = getCube(irradiance.Get());
+			auto* manualPref = getCube(prefiltered.Get());
+			RHITexture* staticSourceCube = (!manualIrr || !manualPref || manualIrr == manualPref)
+				? (manualPref ? manualPref : manualIrr) : nullptr;
+			if (staticSourceCube && skyFilter)
+				staticIbl = IBLManager::Get().GetOrConvolveStaticIbl(*rhi, staticSourceCube, skyFilter, sampler);
+			else if (targetScene && skyCapture && skyFilter)
 				dynamicIbl = IBLManager::Get().UpdateDynamicSky(*rhi, *targetScene, skyData, skyIblThreshold,
 					frameTime, skyCapture, skyFilter, sampler, shapeRHI, weatherRHI, transmittanceLut, multipleScatteringLut);
 
@@ -661,7 +672,12 @@ void Engine::DeferredSceneRenderer::SubmitLightingPass(const CameraBuffer& camer
 			auto* irradianceCube = getCube(irradiance.Get());
 			auto* prefilteredCube = getCube(prefiltered.Get());
 			const bool usesDynamicIbl = !irradianceCube && !prefilteredCube;
-			if (!irradianceCube && !prefilteredCube)
+			if (staticIbl.Irradiance && staticIbl.Prefiltered)
+			{
+				irradianceCube = staticIbl.Irradiance;
+				prefilteredCube = staticIbl.Prefiltered;
+			}
+			else if (!irradianceCube && !prefilteredCube)
 			{
 				irradianceCube = dynamicIbl.Irradiance;
 				prefilteredCube = dynamicIbl.Prefiltered;
