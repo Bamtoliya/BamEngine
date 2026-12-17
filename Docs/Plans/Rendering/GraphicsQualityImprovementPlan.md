@@ -259,3 +259,6 @@ Phase 2 이후 코드 변경에 들어가기 전에 다음 3가지를 확정하�
 - **2026-12-17 10차 반영 및 실환경 검증 완료 (`P5-3` 일부: Volumetric Fog IGN 지터 + DXR 소프트 섀도 모션 재투영·리셋)**:
   - `postProcessAtmospherePS.hlsl`: `AtmosphereIGN` 서브스텝 지터로 볼류메트릭 안개 밴딩 완화(`NatureValley` MCP 확인).
   - `raytracedShadow.hlsli`·`DeferredSceneRaytracing.cpp`·`raytracedShadowTemporalRTCS.hlsl`: `_MotionVectors` Bindless 연동 재투영 및 반그림자 급변 리셋 적용(`RenderingFeatureLab` MCP 확인).
+- **2026-12-17 11차 반영 및 실환경 검증 완료 (`P5-1` DoF·Outline 정합화, `P4-2` CloudSunCache 고도화)**:
+  - `dofPrefilterPS.hlsl`·`dofCompositePS.hlsl`·`outlinePS.hlsl`: `gPosition.GetDimensions` 기반 G-Buffer UV 스케일 정합화(`RenderingFeatureLab` FSR Quality 1.5x 업스케일 `Outline`/`DoF` MCP 검증).
+  - `cloudSunCache.hlsli`·`cloudSunCacheCS.hlsl`·`DeferredSceneRenderer.cpp`: `HEIGHT 64→128`, 범위 `30km→15km`, `substeps 4→8` 상향(`EnvironmentCloudCumulusStudy` MCP 검증).

@@ -38,7 +38,7 @@ void main(uint3 id : SV_DispatchThreadID)
         const float s1 = min(float(slice) * depthStep, exit);
         if (intersectsCloudLayer && s1 > s0 && opticalDepth < 16.0f)
         {
-            const uint substeps = clamp(uint(ceil((s1 - s0) / 150.0f)), 1u, 4u);
+            const uint substeps = clamp(uint(ceil((s1 - s0) / 100.0f)), 1u, 8u);
             const float stepLength = (s1 - s0) / float(substeps);
             [loop]
             for (uint tap = 0; tap < substeps; ++tap)

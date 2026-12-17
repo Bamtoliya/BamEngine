@@ -2,6 +2,16 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-17] UR-11 11차: DoF·Outline 업스케일 좌표 정합화(P5-1) 및 CloudSunCache 고도화(P4-2)
+
+- **DoF·Outline G-Buffer `GetDimensions` 좌표 스케일 정합화 (`P5-1`, `dofPrefilterPS.hlsl`, `dofCompositePS.hlsl`, `outlinePS.hlsl`)**:
+  - `gPosition.GetDimensions`로 실제 G-Buffer 해상도를 동적 조회해 업스케일링(FSR 등) 시 `gScene` 해상도와 G-Buffer 해상도가 다른 경우에도 깊이·노멀·반투명 깊이 샘플 좌표가 정확히 매핑되도록 정렬했다.
+- **`CloudSunCache` 근거리 집중 및 해상도·적분 정밀도 상향 (`P4-2`, `cloudSunCache.hlsli`, `cloudSunCacheCS.hlsl`, `DeferredSceneRenderer.cpp`)**:
+  - `CLOUD_SUN_CACHE_HEIGHT`를 `64 → 128`로 상향하고 캐시 범위를 `30km → 15km`로 집중해 공간 해상도를 4배 높였다(15km 밖은 기존 fallback 경로 유지).
+  - `cloudSunCacheCS.hlsl`의 슬라이스당 적분 `substeps`를 `1~4`(150m 간격) → `1~8`(100m 간격)으로 상향했다.
+- **검증 상태**:
+  - 사용자 `x64-ninja-debug` 빌드 완료 및 라이브 에디터 MCP 검증(`RenderingFeatureLab` FSR Quality 1.5x 업스케일 상태에서 `Outline` 및 `Depth Of Field` 정합성 확인 후 원복, `EnvironmentCloudCumulusStudy` 저각도 석양 구름 및 D3D12/셰이더 오류 0건 확인) 완료.
+
 ### [2026-12-17] UR-11 10차: Volumetric Fog IGN 지터 및 DXR 소프트 섀도 모션 벡터·반그림자 리셋(P5-3)
 
 - **Volumetric Fog 서브스텝 IGN 지터 (`postProcessAtmospherePS.hlsl`)**:

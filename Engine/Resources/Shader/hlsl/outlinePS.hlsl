@@ -72,31 +72,36 @@ float4 main(PS_INPUT input) : SV_TARGET
 
     const float4 scene = gScene.Load(int3(pixel, 0));
 
+    uint gbufW = 1, gbufH = 1;
+    gPosition.GetDimensions(gbufW, gbufH);
+    const int2 gbufMaxCoord = int2(int(gbufW) - 1, int(gbufH) - 1);
+    const int2 gbufPixel = clamp(int2((float2(pixel) + 0.5f) / float2(width, height) * float2(gbufW, gbufH)), int2(0, 0), gbufMaxCoord);
+
     // Thickness=1.0일 때 (0,0), (1,1), (1,0), (0,1)의 정확한 1픽셀 Roberts Cross 커널을 사용한다.
     const float halfThickness = max(gOutline.Thickness, 0.5f) * 0.5f;
     const int halfFloor = int(floor(halfThickness));
     const int halfCeil  = max(1, int(ceil(halfThickness)));
 
-    const int2 p00 = pixel + int2(-halfFloor, -halfFloor);
-    const int2 p11 = pixel + int2( halfCeil,   halfCeil);
-    const int2 p10 = pixel + int2( halfCeil,  -halfFloor);
-    const int2 p01 = pixel + int2(-halfFloor,  halfCeil);
+    const int2 p00 = gbufPixel + int2(-halfFloor, -halfFloor);
+    const int2 p11 = gbufPixel + int2( halfCeil,   halfCeil);
+    const int2 p10 = gbufPixel + int2( halfCeil,  -halfFloor);
+    const int2 p01 = gbufPixel + int2(-halfFloor,  halfCeil);
 
     // 1. Roberts Cross 깊이 불연속성 검출
-    const float z00 = SampleViewDepth(p00, maxCoord);
-    const float z11 = SampleViewDepth(p11, maxCoord);
-    const float z10 = SampleViewDepth(p10, maxCoord);
-    const float z01 = SampleViewDepth(p01, maxCoord);
+    const float z00 = SampleViewDepth(p00, gbufMaxCoord);
+    const float z11 = SampleViewDepth(p11, gbufMaxCoord);
+    const float z10 = SampleViewDepth(p10, gbufMaxCoord);
+    const float z01 = SampleViewDepth(p01, gbufMaxCoord);
 
     const float d0 = abs(z00 - z11) / max(min(z00, z11), 1e-4f);
     const float d1 = abs(z10 - z01) / max(min(z10, z01), 1e-4f);
     const float depthEdge = sqrt(d0 * d0 + d1 * d1);
 
     // 2. Roberts Cross 법선 불연속성 검출
-    const float3 n00 = SampleWorldNormal(p00, maxCoord);
-    const float3 n11 = SampleWorldNormal(p11, maxCoord);
-    const float3 n10 = SampleWorldNormal(p10, maxCoord);
-    const float3 n01 = SampleWorldNormal(p01, maxCoord);
+    const float3 n00 = SampleWorldNormal(p00, gbufMaxCoord);
+    const float3 n11 = SampleWorldNormal(p11, gbufMaxCoord);
+    const float3 n10 = SampleWorldNormal(p10, gbufMaxCoord);
+    const float3 n01 = SampleWorldNormal(p01, gbufMaxCoord);
 
     const float3 nDiff0 = n00 - n11;
     const float3 nDiff1 = n10 - n01;

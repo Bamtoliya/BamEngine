@@ -12,8 +12,11 @@ float4 main(PS_INPUT input) : SV_TARGET
 {
     const int3 pixel = int3(int2(input.Position.xy), 0);
     const float2 uv = (float2(pixel.xy) + 0.5f) * gDof.InvSourceSize;
+    uint gbufW = 1u, gbufH = 1u;
+    gPosition.GetDimensions(gbufW, gbufH);
+    const int3 gbufPixel = int3(clamp(int2(uv * float2(gbufW, gbufH)), int2(0, 0), int2(int(gbufW) - 1, int(gbufH) - 1)), 0);
     const float4 scene = gScene.Load(pixel);
-    const float coc = DofComputeCoC(DofSurfaceDepth(DofViewDepth(gPosition.Load(pixel).xyz, gDiffuse.Load(pixel).a), gTranslucentDepth.Load(pixel).r));
+    const float coc = DofComputeCoC(DofSurfaceDepth(DofViewDepth(gPosition.Load(gbufPixel).xyz, gDiffuse.Load(gbufPixel).a), gTranslucentDepth.Load(gbufPixel).r));
 
     // 반지름 0.5픽셀까지는 원래 화면, 2픽셀부터는 절반 해상도 흐림만 쓴다.
     float3 color = scene.rgb;

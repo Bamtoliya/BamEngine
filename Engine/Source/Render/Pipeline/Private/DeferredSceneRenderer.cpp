@@ -48,7 +48,7 @@ namespace
 	constexpr uint32 CloudSunCacheSlot = MAX_MATERIAL_TEXTURE_SLOTS + 23;
 	// Match cloudSunCache.hlsli.
 	constexpr uint32 CloudSunCacheWidth = 256u;
-	constexpr uint32 CloudSunCacheHeight = 64u;
+	constexpr uint32 CloudSunCacheHeight = 128u;
 	constexpr uint32 CloudSunCacheSlices = 96u;
 	constexpr uint32 SkyViewWidth = 192;
 	constexpr uint32 SkyViewHeight = 64;
@@ -69,7 +69,7 @@ namespace
 	CloudSunCacheData MakeCloudSunCacheData(const vec3& cameraPosition, const Engine::SkyAtmosphereData& sky)
 	{
 		constexpr f32 radius = 6360000.0f; // Match PLANET_RADIUS in atmosphereSkyRadiance.hlsli.
-		constexpr f32 extent = 30000.0f; // Match CLOUD_DISTANCE_FADE_END in cloud.hlsli.
+		constexpr f32 extent = 15000.0f; // Focus sun cache on near 15 km; distant steps use fallback.
 		const vec2 horizontal = glm::abs(vec2(cameraPosition.x, cameraPosition.z));
 		const vec2 farthest = horizontal + extent;
 		const vec2 closest = glm::max(horizontal - extent, vec2(0.0f));
