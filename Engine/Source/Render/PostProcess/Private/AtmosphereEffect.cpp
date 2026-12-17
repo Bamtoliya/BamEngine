@@ -179,6 +179,7 @@ Engine::EResult Engine::AtmosphereEffect::SubmitPass(f32, RenderPassID passID, c
 	auto& world = m_Inputs->SourceScene->GetRegistry();
 	CameraBuffer camera = m_Inputs->Camera;
 	camera.time = static_cast<f32>(TimeManager::Get().GetTotalTime()); // 물 VS와 같은 파도 시각(수면선)
+	camera.foliageWind.directionSpeedStrength = ReadSceneWindMotion(FindSceneWind(world));
 	const MaterialInterface* waterMaterial = nullptr;
 	if (camera.projMatrix[3][3] == 0.0f)
 		params.Underwater = ResolveUnderwaterView(world, camera.cameraPosition, &waterMaterial);

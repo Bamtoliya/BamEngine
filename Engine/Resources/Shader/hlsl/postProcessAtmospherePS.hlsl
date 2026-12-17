@@ -128,9 +128,39 @@ float FogValueNoise3D(float3 p)
     return lerp(lerp(nx00, nx10, u.y), lerp(nx01, nx11, u.y), u.z);
 }
 
-float SampleFogAdvectedNoise3D(float3 p)
+float SampleFogClumpNoise3D(float3 p)
 {
-    return FogValueNoise3D(p) * 0.65f + FogValueNoise3D(p * 2.13f + float3(7.1f, 3.7f, 11.3f)) * 0.35f;
+    const float3 warp = float3(
+        FogValueNoise3D(p * 0.72f + float3(3.1f, 5.7f, 1.9f)),
+        FogValueNoise3D(p * 0.72f + float3(11.3f, 2.3f, 7.7f)),
+        FogValueNoise3D(p * 0.72f + float3(5.9f, 13.1f, 4.3f))
+    ) - 0.5f;
+    const float3 wp = p + warp * 0.65f;
+    const float n = FogValueNoise3D(wp) * 0.65f + FogValueNoise3D(wp * 2.13f + float3(7.1f, 3.7f, 11.3f)) * 0.35f;
+    return smoothstep(0.28f, 0.74f, n);
+}
+
+float SampleLocalFogDensity(LocalFogData fog, float3 samplePosition, float3 windAdvect, float3 windTiltVec, out float outEdgeWeight)
+{
+    const float r = max(fog.CenterAndRadius.w, 0.001f);
+    const float relY = clamp((samplePosition.y - fog.CenterAndRadius.y) / r, -1.0f, 1.0f);
+    const float3 tiltedPos = samplePosition - windTiltVec * (max(relY + 0.35f, 0.0f) * r);
+    const float fraction = distance(tiltedPos, fog.CenterAndRadius.xyz) / r;
+    const float edgeWeight = 1.0f - smoothstep(1.0f - fog.Falloff.x, 1.0f, fraction);
+    outEdgeWeight = edgeWeight;
+    if (edgeWeight <= 0.0f)
+        return 0.0f;
+
+    float localDensity = edgeWeight * fog.ColorAndDensity.w;
+    if (fog.Falloff.y > 0.001f)
+    {
+        const float3 localAdvect = windAdvect * fog.Falloff.w + float3(0.0f, commonData.Time * 0.45f * fog.Falloff.w, 0.0f);
+        const float3 localP = (tiltedPos - localAdvect) * fog.Falloff.z;
+        const float ln = SampleFogClumpNoise3D(localP);
+        const float eroded = saturate((edgeWeight - (1.0f - ln) * 0.68f * fog.Falloff.y) / max(1.0f - 0.55f * fog.Falloff.y, 0.25f));
+        localDensity = lerp(edgeWeight, eroded * (0.20f + 2.10f * ln), fog.Falloff.y) * fog.ColorAndDensity.w;
+    }
+    return localDensity;
 }
 
 void IntegrateFogRange(float3 start, float3 direction, float2 interval, uint stepCount, uint localMask,
@@ -143,7 +173,9 @@ void IntegrateFogRange(float3 start, float3 direction, float2 interval, uint ste
     const float2 windDir = commonData.FoliageWind.DirectionSpeedStrength.xy;
     const float windSpeed = commonData.FoliageWind.DirectionSpeedStrength.z;
     const float windStr = max(commonData.FoliageWind.DirectionSpeedStrength.w, 0.25f);
-    const float3 windAdvect = float3(windDir.x, 0.0f, windDir.y) * (commonData.Time * max(windSpeed, 0.5f) * windStr);
+    const float3 windAdvect = float3(windDir.x, 0.0f, windDir.y) * (commonData.Time * windSpeed * windStr * 0.35f);
+    const float3 windTiltVec = float3(windDir.x, 0.0f, windDir.y) * saturate(windSpeed * windStr * 0.08f) * 0.45f;
+    const float3 toSun = normalize(gAtmosphere.LightDirectionAndIntensity.xyz + float3(0.0f, 1e-5f, 0.0f));
 
     float previous = interval.x;
     [loop]
@@ -156,11 +188,12 @@ void IntegrateFogRange(float3 start, float3 direction, float2 interval, uint ste
         float density = min(gAtmosphere.FogSettings.x * exp(clamp(height, -16.0f, 8.0f)), 2.0f);
         if (density > 0.0f && gAtmosphere.GlobalFogNoiseStrength > 0.001f)
         {
-            const float3 globalP = (samplePosition - windAdvect * gAtmosphere.GlobalFogWindInfluence) * 0.06f;
-            const float gn = SampleFogAdvectedNoise3D(globalP);
-            density *= lerp(1.0f, 0.25f + 1.50f * gn, gAtmosphere.GlobalFogNoiseStrength);
+            const float3 globalP = (samplePosition - windAdvect * gAtmosphere.GlobalFogWindInfluence) * 0.09f;
+            const float gn = SampleFogClumpNoise3D(globalP);
+            density *= lerp(1.0f, gn * 2.25f, gAtmosphere.GlobalFogNoiseStrength);
         }
         float3 weightedAmbient = density * globalAmbient;
+        float3 weightedSunTint = density * float3(1.0f, 1.0f, 1.0f);
         uint remainingVolumes = localMask;
         [loop]
         while (remainingVolumes != 0u)
@@ -168,26 +201,36 @@ void IntegrateFogRange(float3 start, float3 direction, float2 interval, uint ste
             const uint index = firstbitlow(remainingVolumes);
             remainingVolumes &= remainingVolumes - 1u;
             const LocalFogData fog = gAtmosphere.LocalFogVolumes[index];
-            const float fraction = distance(samplePosition, fog.CenterAndRadius.xyz) / fog.CenterAndRadius.w;
-            const float edgeWeight = 1.0f - smoothstep(1.0f - fog.Falloff.x, 1.0f, fraction);
-            float localDensity = edgeWeight * fog.ColorAndDensity.w;
-            if (localDensity > 0.0f && fog.Falloff.y > 0.001f)
+            float edgeWeight = 0.0f;
+            const float localDensity = SampleLocalFogDensity(fog, samplePosition, windAdvect, windTiltVec, edgeWeight);
+            if (localDensity > 0.0005f)
             {
-                const float3 localAdvect = windAdvect * fog.Falloff.w + float3(0.0f, commonData.Time * 0.35f * fog.Falloff.w, 0.0f);
-                const float3 localP = (samplePosition - localAdvect) * fog.Falloff.z;
-                const float ln = SampleFogAdvectedNoise3D(localP);
-                localDensity *= lerp(1.0f, 0.15f + 1.70f * ln, fog.Falloff.y);
+                const float r = max(fog.CenterAndRadius.w, 0.001f);
+                float unusedEdge = 0.0f;
+                const float d0 = SampleLocalFogDensity(fog, samplePosition + toSun * (r * 0.14f), windAdvect, windTiltVec, unusedEdge);
+                const float d1 = SampleLocalFogDensity(fog, samplePosition + toSun * (r * 0.34f), windAdvect, windTiltVec, unusedEdge);
+                const float d2 = SampleLocalFogDensity(fog, samplePosition + toSun * (r * 0.62f), windAdvect, windTiltVec, unusedEdge);
+                const float shadowOD = d0 * (r * 0.18f) + d1 * (r * 0.24f) + d2 * (r * 0.34f);
+                const float sunSelfShadow = max(exp(-shadowOD * 2.2f), exp(-shadowOD * 0.55f) * 0.28f);
+                const float powder = lerp(0.55f, 1.15f, 1.0f - exp(-localDensity * r * 0.65f));
+                const float relYNorm = saturate(((samplePosition.y - fog.CenterAndRadius.y) / r) * 0.5f + 0.5f);
+                const float heightShade = lerp(0.45f, 1.15f, relYNorm);
+                const float coreAO = lerp(1.0f, 0.38f, saturate(edgeWeight * 0.75f + (1.0f - relYNorm) * 0.35f));
+
+                weightedAmbient += localDensity * fog.ColorAndDensity.rgb * (heightShade * coreAO) * 0.55f;
+                weightedSunTint += localDensity * fog.ColorAndDensity.rgb * (sunSelfShadow * powder * 1.35f);
+                density += localDensity;
             }
-            weightedAmbient += localDensity * fog.ColorAndDensity.rgb * 0.58f;
-            density += localDensity;
         }
-        const float3 ambient = hasLocalFog ? weightedAmbient / max(density, 0.00001f) : globalAmbient;
+        const float invDensity = 1.0f / max(density, 0.00001f);
+        const float3 ambient = hasLocalFog ? weightedAmbient * invDensity : globalAmbient;
+        const float3 sunTint = hasLocalFog ? weightedSunTint * invDensity : float3(1.0f, 1.0f, 1.0f);
 
         float segmentT = exp(-density * (end - previous));
         float visibility = 1.0f;
         if (any(sun > 0.0f) && gAtmosphere.ShadowSplitsAndBias.z > 0.0f)
             visibility = LightVisibility(samplePosition);
-        scattering += transmittance * (1.0f - segmentT) * (ambient + sun * visibility);
+        scattering += transmittance * (1.0f - segmentT) * (ambient + sun * sunTint * visibility);
         transmittance *= segmentT;
         previous = end;
     }
@@ -242,7 +285,7 @@ float3 ResolveVolume(float3 sceneColor, float2 uv, bool hasSurface, float3 surfa
 
     const uint hitCount = countbits(hitMask);
     const uint globalSteps = 16u / (hitCount + 1u);
-    const uint localSteps = min(8u, 32u / (2u * hitCount - 1u));
+    const uint localSteps = min(14u, 32u / (2u * hitCount - 1u));
     float intervalStart = 0.0f;
     [loop]
     for (uint segment = 0u; segment <= 2u * hitCount && intervalStart < distanceLimit && transmittance >= 0.005f; ++segment)

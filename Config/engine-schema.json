@@ -12965,6 +12965,66 @@
             "RangeMax": 1,
             "RangeMin": 0.01
           }
+        },
+        {
+          "name": "NoiseStrength",
+          "qualifiedName": "Engine::LocalFogVolumeComponent::NoiseStrength",
+          "access": "public",
+          "type": "f32",
+          "canonicalType": "float",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_FOG_PARAMETERS",
+            "DisplayName": "PROP_LOCAL_FOG_NOISE_STRENGTH",
+            "Editable": true,
+            "Optional": true,
+            "Range": "0.0f, 1.0f, 0.01f",
+            "RangeMax": 1,
+            "RangeMin": 0,
+            "Step": 0.01
+          }
+        },
+        {
+          "name": "NoiseScale",
+          "qualifiedName": "Engine::LocalFogVolumeComponent::NoiseScale",
+          "access": "public",
+          "type": "f32",
+          "canonicalType": "float",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_FOG_PARAMETERS",
+            "DisplayName": "PROP_LOCAL_FOG_NOISE_SCALE",
+            "Editable": true,
+            "Optional": true,
+            "Range": "0.05f, 4.0f, 0.05f",
+            "RangeMax": 4,
+            "RangeMin": 0.050000000000000003,
+            "Step": 0.050000000000000003
+          }
+        },
+        {
+          "name": "WindInfluence",
+          "qualifiedName": "Engine::LocalFogVolumeComponent::WindInfluence",
+          "access": "public",
+          "type": "f32",
+          "canonicalType": "float",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_FOG_PARAMETERS",
+            "DisplayName": "PROP_LOCAL_FOG_WIND_INFLUENCE",
+            "Editable": true,
+            "Optional": true,
+            "Range": "0.0f, 4.0f, 0.05f",
+            "RangeMax": 4,
+            "RangeMin": 0,
+            "Step": 0.050000000000000003
+          }
         }
       ],
       "functions": []
@@ -15192,6 +15252,22 @@
           "metadata": {
             "Category": "CATEGORY_RENDER",
             "DisplayName": "PROP_SCENE_WIND_DIRECTION",
+            "Editable": true,
+            "Optional": true
+          }
+        },
+        {
+          "name": "UseSceneWind",
+          "qualifiedName": "Engine::OceanWavesComponent::UseSceneWind",
+          "access": "public",
+          "type": "bool",
+          "canonicalType": "bool",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_RENDER",
+            "DisplayName": "PROP_CLOUD_USE_SCENE_WIND",
             "Editable": true,
             "Optional": true
           }
@@ -30543,6 +30619,46 @@
             "DisplayName": "PROP_MORPH_SPEED",
             "Editable": true,
             "Optional": true
+          }
+        },
+        {
+          "name": "WeatherEvolutionStrength",
+          "qualifiedName": "Engine::VolumetricCloudComponent::WeatherEvolutionStrength",
+          "access": "public",
+          "type": "f32",
+          "canonicalType": "float",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_WIND_EVOLUTION",
+            "DisplayName": "PROP_CLOUD_WEATHER_EVOLUTION",
+            "Editable": true,
+            "Optional": true,
+            "Range": "0.0f, 1.0f, 0.01f",
+            "RangeMax": 1,
+            "RangeMin": 0,
+            "Step": 0.01
+          }
+        },
+        {
+          "name": "WindShearStrength",
+          "qualifiedName": "Engine::VolumetricCloudComponent::WindShearStrength",
+          "access": "public",
+          "type": "f32",
+          "canonicalType": "float",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_WIND_EVOLUTION",
+            "DisplayName": "PROP_CLOUD_WIND_SHEAR",
+            "Editable": true,
+            "Optional": true,
+            "Range": "0.0f, 2.0f, 0.05f",
+            "RangeMax": 2,
+            "RangeMin": 0,
+            "Step": 0.050000000000000003
           }
         },
         {

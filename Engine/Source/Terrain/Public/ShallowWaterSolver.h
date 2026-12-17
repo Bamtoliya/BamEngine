@@ -17,7 +17,7 @@ namespace Engine
 	public:
 		void Initialize(const entt::registry& registry, const mat4& worldMatrix, vec2 extent, uint32 gridSize, f32 initialCenterDepth);
 		bool HasSampledTerrain() const { return m_HasSampledTerrain; }
-		void Step(f32 dt, f32 damping = 0.992f);
+		void Step(f32 dt, f32 damping = 0.992f, const vec2& windAccelXZ = vec2(0.0f));
 
 		void AddWater(f32 worldX, f32 worldZ, f32 radius, f32 volumeDelta);
 		void AddWake(f32 worldX, f32 worldZ, f32 radius, const vec2& velocityXZ, f32 strength = 0.35f);

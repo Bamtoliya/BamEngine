@@ -149,7 +149,7 @@ float4 SampleDynamicWeatherMap(
     const float4 weatherA = weatherMapTex.SampleLevel(smp, baseUV + flowWarp, 0);
     // 2차 교차 레이어: 비축 스케일·속도 차이·직교 이동으로 구름 군집이 만나 뭉치고 갈라지며 흩어지도록 함
     const float2 uvB = baseUV * 1.37f - flowWarp * 0.65f + windPerp * (phase * 0.14f)
-        + windDir * (time * cloud.WindSpeed * cloud.WeatherScale * 0.35f) + float2(0.37f, 0.71f);
+        - windDir * (time * cloud.WindSpeed * cloud.WeatherScale * 0.35f) + float2(0.37f, 0.71f);
     const float4 weatherB = weatherMapTex.SampleLevel(smp, uvB, 0);
 
     // 두 레이어의 간섭 합성: 겹치는 구역은 뭉쳐서 두꺼워지고 어긋나는 구역은 자연스럽게 흩어짐

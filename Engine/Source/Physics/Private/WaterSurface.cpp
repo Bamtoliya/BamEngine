@@ -2,6 +2,7 @@
 #include "ComponentEnable.h"
 #include "FlagComponent.h"
 #include "OceanWavesComponent.h"
+#include "WindComponent.h"
 
 #include <algorithm>
 
@@ -95,6 +96,7 @@ namespace Engine::WaterSurface
 
     OceanSpectrum ResolveOceanSpectrum(const entt::registry* registry)
     {
+        OceanWavesComponent resolved;
         if (registry)
         {
             for (auto [entity, settings] : registry->view<const OceanWavesComponent>().each())
@@ -102,9 +104,28 @@ namespace Engine::WaterSurface
                 const auto* flag = registry->try_get<FlagComponent>(entity);
                 const bool active = !flag || (flag->IsActiveInHierarchy() && !HasFlag(flag->effectiveFlags, EEntityFlag::Dead));
                 if (active && IsComponentEnabled(*registry, entity, settings))
-                    return BuildOceanSpectrum(settings);
+                {
+                    resolved = settings;
+                    break;
+                }
+            }
+
+            if (resolved.UseSceneWind)
+            {
+                for (auto [entity, wind] : registry->view<const WindComponent>().each())
+                {
+                    const auto* flag = registry->try_get<FlagComponent>(entity);
+                    const bool active = !flag || (flag->IsActiveInHierarchy() && !HasFlag(flag->effectiveFlags, EEntityFlag::Dead));
+                    if (!active || !IsComponentEnabled(*registry, entity, wind))
+                        continue;
+
+                    const f32 lenSq = glm::dot(wind.Direction, wind.Direction);
+                    if (std::isfinite(lenSq) && lenSq > 1.0e-8f)
+                        resolved.WindDirection = wind.Direction * glm::inversesqrt(lenSq);
+                    break;
+                }
             }
         }
-        return BuildOceanSpectrum(OceanWavesComponent{});
+        return BuildOceanSpectrum(resolved);
     }
 }

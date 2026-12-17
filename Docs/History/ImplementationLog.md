@@ -2,6 +2,18 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-18] 연막 자가 그림자·풍향 기울기 및 전 시스템 바람 방향 일원화
+
+- **연막·안개 덩어리감, 내부 자가 그림자 및 풍향 기울기 (`postProcessAtmospherePS.hlsl`, `AtmosphereEffect.cpp`)**:
+  - `SampleFogClumpNoise3D`(도메인 워프 + 2옥타브 노이즈 + `smoothstep`), 외곽 침식(`eroded`), 3-step 태양 광선 마칭 자가 그림자 + Dual-lobe Beer-Lambert + Powder + 코어·하단 AO, 상단 풍향 기울기(`windTiltVec`, Plume Tilt), 로컬 스텝 상향(`8 → 14`)을 구현했다.
+  - `AtmosphereEffect::SubmitPass`에서 `camera.foliageWind.directionSpeedStrength = ReadSceneWindMotion(FindSceneWind(world))` 누락 버그를 수정해 전역 안개·로컬 연기가 씬 바람을 정상 수신하도록 했다.
+- **전 시스템 바람 방향(`+WindComponent.Direction`) 일원화 (`cloud.hlsli`, `VolumetricCloudComponent.h`, `OceanWavesComponent.h`, `WaterSurface.cpp`, `waterPS.hlsl`, `ParticleEmitterComponent.h`, `ParticleEffect.h`, `ShallowWaterSolver.h/.cpp`, `TerrainSystem.cpp`, `Config/engine-schema.json`)**:
+  - `cloud.hlsli` `SampleDynamicWeatherMap` 2차 레이어(`uvB`) 바람 역주행 부호 버그(`+ windDir → - windDir`)를 수정하고 `VolumetricCloudComponent::UseSceneWind = true` 기본값으로 전환했다.
+  - `OceanWavesComponent::UseSceneWind = true` 추가 및 `WaterSurface::ResolveOceanSpectrum`에서 활성 `WindComponent.Direction` 자동 동기화, 레거시 `waterPS.hlsl` 바람 방향 스크롤 통일을 적용했다.
+  - `ParticleEmitterComponent` / `ParticleEffect`의 `useSceneWind = true` 기본값 전환과 `ShallowWaterSolver::Step`의 질량 보존형 4방향 파이프 바람 외력(`windAccelXZ`) 및 `TerrainSystem` 연동을 구현했다.
+- **검증 상태**:
+  - 사용자 `Editor` 빌드 완료, 셰이더 핫 리로드 오류 0건, `NatureValley` 라이브 에디터 MCP 캡처 및 풍향 반전(`[-0.85, -0.52]`) 반응 검증 완료.
+
 ### [2026-12-17] 지상 Volumetric Fog 및 LocalFogVolume 바람 이류(2단계)
 
 - **컴포넌트·후처리 파라미터·로캘 (`LocalFogVolumeComponent.h`, `AtmosphereEffect.cpp`, `Engine.csv`, `English.json`, `Korean.json`)**:

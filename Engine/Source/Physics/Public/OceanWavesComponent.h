@@ -24,6 +24,10 @@ namespace Engine
         PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_SCENE_WIND_DIRECTION"), CATEGORY("CATEGORY_RENDER"))
         vec2 WindDirection{ 0.8f, 0.6f };
 
+        // 씬의 WindComponent 풍향을 물결·잔물결·부력 방향에 자동 동기화한다.
+        PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_CLOUD_USE_SCENE_WIND"), CATEGORY("CATEGORY_RENDER"))
+        bool UseSceneWind = true;
+
         // 바람이 물 위를 지나온 거리(km). 길수록 파장이 길고 파고가 높다.
         PROPERTY(EDITABLE, ALLOW_MISSING, RANGE(1.0, 1000.0, 1.0), DISPLAY_NAME("PROP_OCEAN_FETCH"), CATEGORY("CATEGORY_RENDER"))
         f32 FetchKm = 100.0f;

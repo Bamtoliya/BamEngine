@@ -65,6 +65,11 @@ float4 main(PS_INPUT input) : SV_TARGET
     const float2 flowDir = useFlow ? normalize(input.Color.rg * 2.0f - 1.0f + float2(1e-5f, 0.0f)) : float2(0.0f, 0.0f);
     const float flowSpeed = useFlow ? (input.Color.b * 4.0f) : 0.0f;
 
+    const float2 windRaw = commonData.FoliageWind.DirectionSpeedStrength.xy;
+    const float windLen = length(windRaw);
+    const float2 windDir = windLen > 1e-4f ? (windRaw / windLen) : normalize(float2(0.8f, 0.6f));
+    const float2 windPerp = float2(-windDir.y, windDir.x);
+
     if (!WATER_MICRO_NORMALS)
         waveNormalTangent = float3(0.0f, 0.0f, 1.0f);
     else if ((gMaterial.materialFlags & 0x02u) != 0u) // FLAG_HAS_NORMAL_MAP
@@ -81,8 +86,11 @@ float4 main(PS_INPUT input) : SV_TARGET
         }
         else
         {
-            float2 scrollUV1 = uv1 + float2(0.035f, 0.02f) * (time * waveSpeed);
-            float2 scrollUV2 = uv2 + float2(-0.025f, 0.03f) * (time * waveSpeed);
+            const float2 dir1 = windDir * 0.94f - windPerp * 0.34f;
+            const float2 dir2 = windDir * 0.90f + windPerp * 0.44f;
+            const float windRate = max(commonData.FoliageWind.DirectionSpeedStrength.z * 0.008f, 0.035f) * waveSpeed;
+            float2 scrollUV1 = uv1 - dir1 * (time * windRate);
+            float2 scrollUV2 = uv2 - dir2 * (time * windRate * 0.85f);
             const float3 n1 = DecodeTangentNormal(g_NormalMap.Sample(g_MaterialSampler, scrollUV1).xyz, isBC5);
             const float3 n2 = DecodeTangentNormal(g_NormalMap.Sample(g_MaterialSampler, scrollUV2).xyz, isBC5);
             waveNormalTangent = normalize(float3(n1.xy + n2.xy, n1.z * n2.z));
@@ -90,20 +98,20 @@ float4 main(PS_INPUT input) : SV_TARGET
     }
     else
     {
-        // 서로 비조화 각도와 위상 왜곡을 써서 삼각함수 격자(땡땡이) 무늬를 제거한 잔잔한 물결
-        float2 dir1 = float2(0.37f, 0.93f);
-        float2 dir2 = float2(-0.81f, 0.58f);
-        float2 dir3 = float2(0.24f, -0.97f);
+        // 서로 비조화 각도와 위상 왜곡을 써서 삼각함수 격자(땡땡이) 무늬를 제거한 잔잔한 물결 (+windDir 방향 전진)
+        float2 dir1 = windDir * 0.951f - windPerp * 0.309f; // -18°
+        float2 dir2 = windDir * 0.914f + windPerp * 0.407f; // +24°
+        float2 dir3 = windDir * 0.743f + windPerp * 0.669f; // +42°
 
         const float2 flowShift = useFlow ? (-flowDir * (time * flowSpeed * 0.45f)) : float2(0.0f, 0.0f);
         const float2 fuv1 = uv1 + flowShift;
         const float2 fuv2 = uv2 + flowShift * 1.23f;
 
         float t = time * waveSpeed;
-        float warp = sin(dot(fuv1, float2(0.6f, -0.8f)) * 2.1f + t * 0.7f) * 0.65f;
-        float p1 = dot(fuv1, dir1) * 4.3f + warp + t * 1.0f;
+        float warp = sin(dot(fuv1, windPerp) * 2.1f - t * 0.7f) * 0.65f;
+        float p1 = dot(fuv1, dir1) * 4.3f + warp - t * 1.0f;
         float p2 = dot(fuv1, dir2) * 6.7f - warp * 0.8f - t * 1.17f;
-        float p3 = dot(fuv2, dir3) * 9.1f + t * 0.91f;
+        float p3 = dot(fuv2, dir3) * 9.1f - t * 0.91f;
 
         const float3 waves = float3(WaterFilteredCos(p1), WaterFilteredCos(p2), WaterFilteredCos(p3));
         float dHdx = waves.x * dir1.x * 0.032f + waves.y * dir2.x * 0.024f + waves.z * dir3.x * 0.018f;

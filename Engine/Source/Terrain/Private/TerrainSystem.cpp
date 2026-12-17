@@ -6,6 +6,7 @@
 #include "WaterBodyComponent.h"
 #include "WaterSurface.h"
 #include "ShallowWaterSolver.h"
+#include "SceneEnvironment.h"
 #include "BuoyancyComponent.h"
 #include "RigidBodyComponent.h"
 #include "SplineComponent.h"
@@ -1242,6 +1243,8 @@ void TerrainSystem::OnUpdate(entt::registry& registry, const vector<Scene*>& act
 		// W4: 로컬 2D Shallow Water 유체 시뮬레이션 갱신
 		if (scene->IsActive() && !scene->IsPaused() && std::isfinite(dt) && dt > 0.0f)
 		{
+			const vec4 sceneWind = ReadSceneWindMotion(FindSceneWind(sceneReg));
+			const vec2 shallowWindAccel = vec2(sceneWind.x, sceneWind.y) * (sceneWind.z * sceneWind.w);
 			auto fluidView = sceneReg.view<WaterBodyComponent, WorldTransformComponent, FlagComponent>();
 			for (auto [entity, body, worldTransform, flag] : fluidView.each())
 			{
@@ -1279,7 +1282,7 @@ void TerrainSystem::OnUpdate(entt::registry& registry, const vector<Scene*>& act
 					body.FluidSolver->AddWake(pos.x, pos.z, radius, vec2(rb.LinearVelocity.x, rb.LinearVelocity.z));
 				}
 
-				body.FluidSolver->Step(dt);
+				body.FluidSolver->Step(dt, 0.992f, shallowWindAccel);
 
 				// 물에 닿은 지형 타일의 RuntimeWaterWetMask를 갱신해 지형이 젖도록 한다.
 				auto terrainWetView = sceneReg.view<TerrainComponent, WorldTransformComponent>();

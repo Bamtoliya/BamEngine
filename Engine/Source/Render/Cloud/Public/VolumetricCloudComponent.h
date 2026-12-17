@@ -117,7 +117,7 @@ namespace Engine
         vec3 WindDirection{ 1.0f, 0.0f, 0.3f };
 
         PROPERTY(EDITABLE, ALLOW_MISSING, CATEGORY("CATEGORY_WIND_EVOLUTION"), DISPLAY_NAME("PROP_CLOUD_USE_SCENE_WIND"))
-        bool UseSceneWind = false;
+        bool UseSceneWind = true;
 
         PROPERTY(EDITABLE, ALLOW_MISSING, CATEGORY("CATEGORY_WIND_EVOLUTION"), DISPLAY_NAME("PROP_WIND_SPEED"))
         f32 WindSpeed = 8.0f; // 바람 속도 (m/s)

@@ -63,13 +63,14 @@ namespace Engine
 		}
 	}
 
-	void ShallowWaterSolver::Step(f32 dt, f32 damping)
+	void ShallowWaterSolver::Step(f32 dt, f32 damping, const vec2& windAccelXZ)
 	{
 		if (!IsInitialized() || !std::isfinite(dt) || dt <= 0.0f) return;
 		const f32 clampedDt = (std::min)(dt, 1.0f / 30.0f);
 		const f32 cellArea = m_CellSizeX * m_CellSizeZ;
 		const f32 pipeFactor = clampedDt * 9.81f / (std::max)(0.25f, (m_CellSizeX + m_CellSizeZ) * 0.5f);
 		const uint32 n = m_GridSize;
+		const vec3 localWind = vec3(m_InvWorldMatrix * vec4(windAccelXZ.x, 0.0f, windAccelXZ.y, 0.0f));
 
 		// 1. 수위 차 기반 4방향 파이프 유량 갱신 및 질량 보존 스케일링
 		for (uint32 z = 0; z < n; ++z)
@@ -83,6 +84,17 @@ namespace Engine
 				f32 fR = (x + 1u < n) ? (std::max)(0.0f, m_FluxR[idx] * damping + pipeFactor * (hCenter - (m_TerrainY[idx + 1] + m_Depth[idx + 1]))) : 0.0f;
 				f32 fB = (z > 0) ? (std::max)(0.0f, m_FluxB[idx] * damping + pipeFactor * (hCenter - (m_TerrainY[idx - n] + m_Depth[idx - n]))) : 0.0f;
 				f32 fT = (z + 1u < n) ? (std::max)(0.0f, m_FluxT[idx] * damping + pipeFactor * (hCenter - (m_TerrainY[idx + n] + m_Depth[idx + n]))) : 0.0f;
+
+				if (m_Depth[idx] > 0.001f)
+				{
+					const f32 windScale = clampedDt * 0.08f * (std::min)(m_Depth[idx], 0.5f);
+					const f32 wx = localWind.x * windScale;
+					const f32 wz = localWind.z * windScale;
+					if (x > 0 && wx < 0.0f) fL += -wx;
+					if (x + 1u < n && wx > 0.0f) fR += wx;
+					if (z > 0 && wz < 0.0f) fB += -wz;
+					if (z + 1u < n && wz > 0.0f) fT += wz;
+				}
 
 				const f32 totalOut = (fL + fR + fB + fT) * clampedDt;
 				const f32 maxOut = m_Depth[idx] * cellArea;
