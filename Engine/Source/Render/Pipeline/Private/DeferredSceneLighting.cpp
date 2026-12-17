@@ -680,7 +680,21 @@ void Engine::DeferredSceneRenderer::SubmitLightingPass(const CameraBuffer& camer
 			}
 			m_AmbientSource = lightingData.HasIBLMaps != 0u ? (usesDynamicIbl ? EAmbientSource::DynamicIBL : EAmbientSource::StaticIBL)
 				: (lightManager.HasSkyLight() ? EAmbientSource::SkyLight : EAmbientSource::SkyColor);
-			// 8-1. 레이트레이싱 반사 (G-Buffer·광원·환경광 바인딩을 그대로 사용하는 Compute)
+			// 8-1. 프로브 GI 갱신 (광원·환경광 바인딩을 그대로 사용하는 Compute). RT 반사 ShadeHit과 조명 패스 모두가 이번 프레임 아틀라스를 쓴다.
+			ProbeGIAtlases probeAtlases{};
+			bool probeUpdated = false;
+			if (useProbeGI)
+			{
+				RaytracedReflectionInputs probeEnvironment;
+				probeEnvironment.SkyZenith = glm::max(lightingData.SkyZenithColor, vec3(0.05f)) * glm::max(lightingData.SkyIntensity, 0.2f);
+				probeEnvironment.IBLIntensity = lightingData.IBLIntensity;
+				probeEnvironment.HasIBLMaps = lightingData.HasIBLMaps != 0u;
+				rhi->BeginPassMetrics(sourceNames[4] + L"_ProbeGIUpdate");
+				probeUpdated = DispatchProbeGIUpdate(*rhi, targetScene, viewID, sourceNames[4], probeGIVolume, probeEnvironment, probeAtlases);
+				rhi->EndPassMetrics();
+			}
+			// 8-2. 레이트레이싱 반사 (G-Buffer·광원·환경광·Probe GI 아틀라스 바인딩을 사용하는 Compute)
+			Engine::RHITexture* reflectionTexture = nullptr;
 			if (useRaytracedReflection)
 			{
 				// 이전 프레임의 출력이 SRV로 남아 있으면 같은 텍스처에 쓸 수 없다.
@@ -690,12 +704,20 @@ void Engine::DeferredSceneRenderer::SubmitLightingPass(const CameraBuffer& camer
 				reflectionInputs.SkyZenith = glm::max(lightingData.SkyZenithColor, vec3(0.05f)) * glm::max(lightingData.SkyIntensity, 0.2f);
 				reflectionInputs.IBLIntensity = lightingData.IBLIntensity;
 				reflectionInputs.HasIBLMaps = lightingData.HasIBLMaps != 0u;
+				if (probeUpdated)
+				{
+					reflectionInputs.ProbeGI = &probeGIVolume;
+					reflectionInputs.ProbeAtlases = probeAtlases;
+				}
 				rhi->BeginPassMetrics(sourceNames[4] + L"_RaytracedReflection");
-				Engine::RHITexture* reflection = DispatchRaytracedReflection(*rhi, targetScene, viewID, sourceNames[4], camBuf, reflectionInputs);
+				reflectionTexture = DispatchRaytracedReflection(*rhi, targetScene, viewID, sourceNames[4], camBuf, reflectionInputs);
 				rhi->EndPassMetrics();
-				if (Engine::IsFailure(rhi->BindPipeline(m_LightingPipeline)))
-					return Engine::EResult::Fail;
-				if (reflection && Engine::IsSuccess(rhi->BindTextureSampler(reflection, sampler, RaytracedReflectionSlot)))
+			}
+			if ((useProbeGI || useRaytracedReflection) && Engine::IsFailure(rhi->BindPipeline(m_LightingPipeline)))
+				return Engine::EResult::Fail;
+			if (useRaytracedReflection)
+			{
+				if (reflectionTexture && Engine::IsSuccess(rhi->BindTextureSampler(reflectionTexture, sampler, RaytracedReflectionSlot)))
 				{
 					lightingData.UseRaytracedReflections = 1u;
 				}
@@ -705,24 +727,13 @@ void Engine::DeferredSceneRenderer::SubmitLightingPass(const CameraBuffer& camer
 					m_RaytracedReflectionFailureLogged = true;
 				}
 			}
-			// 8-2. 프로브 GI 갱신 (광원·환경광 바인딩을 그대로 사용하는 Compute). 이번 프레임에 갱신한 아틀라스만 조명에 쓴다.
 			bool probeGIBound = false;
 			if (useProbeGI)
 			{
-				RaytracedReflectionInputs probeEnvironment;
-				probeEnvironment.SkyZenith = glm::max(lightingData.SkyZenithColor, vec3(0.05f)) * glm::max(lightingData.SkyIntensity, 0.2f);
-				probeEnvironment.IBLIntensity = lightingData.IBLIntensity;
-				probeEnvironment.HasIBLMaps = lightingData.HasIBLMaps != 0u;
-				ProbeGIAtlases atlases;
-				rhi->BeginPassMetrics(sourceNames[4] + L"_ProbeGIUpdate");
-				const bool updated = DispatchProbeGIUpdate(*rhi, targetScene, viewID, sourceNames[4], probeGIVolume, probeEnvironment, atlases);
-				rhi->EndPassMetrics();
-				if (Engine::IsFailure(rhi->BindPipeline(m_LightingPipeline)))
-					return Engine::EResult::Fail;
 				// 재질 슬롯 2·3·4(t2·t3·t4, space1)에 기본 선형 샘플러로 묶는다. 셰이더는 gBufferSampler로 읽는다.
-				probeGIBound = updated && Engine::IsSuccess(rhi->BindTextureSampler(atlases.Irradiance, sampler, ProbeGIIrradianceSlot)) &&
-					Engine::IsSuccess(rhi->BindTextureSampler(atlases.Distance, sampler, ProbeGIDistanceSlot)) &&
-					Engine::IsSuccess(rhi->BindTextureSampler(atlases.ProbeData, sampler, ProbeGIProbeDataSlot));
+				probeGIBound = probeUpdated && Engine::IsSuccess(rhi->BindTextureSampler(probeAtlases.Irradiance, sampler, ProbeGIIrradianceSlot)) &&
+					Engine::IsSuccess(rhi->BindTextureSampler(probeAtlases.Distance, sampler, ProbeGIDistanceSlot)) &&
+					Engine::IsSuccess(rhi->BindTextureSampler(probeAtlases.ProbeData, sampler, ProbeGIProbeDataSlot));
 				if (probeGIBound)
 				{
 					const ProbeGrid::GridDesc& grid = probeGIVolume.Grid;

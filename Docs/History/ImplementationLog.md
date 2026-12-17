@@ -2,6 +2,16 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-17] UR-11 6차: RT 반사 ShadeHit Probe GI 연동(P3-1) 및 Probe GI 양면 재질 지원(P3-5)
+
+- **RT 반사 `ShadeHit` Probe GI 연동 (`P3-1`, `DeferredSceneRenderer.h`, `DeferredSceneLighting.cpp`, `DeferredSceneRaytracing.cpp`, `raytracedReflectionRTCS.hlsl`)**:
+  - `DispatchProbeGIUpdate`를 `DispatchRaytracedReflection`보다 선행 실행해 갱신된 Probe GI 아틀라스 3종의 Bindless 인덱스를 `RaytracedReflectionParams`(64→144B)에 전달했다.
+  - `raytracedReflectionRTCS` `ShadeHit`에서 `ProbeVolumeWeight` 내부 적중 면에 대해 야외 하늘광(`gIrradianceMap`) 대신 `SampleProbeIrradiance` 실내 간접광을 보간 적용해 실내 반사의 하늘광 누수를 해소했다.
+- **Probe GI 양면 재질(`CullMode::None`) 지원 (`P3-5`, `shading_flags.hlsli`, `RaytracingSceneManager.cpp`, `probeGITraceRTCS.hlsl`)**:
+  - `FLAG_MATERIAL_TWO_SIDED` (`1u << 23u`)를 추가하고 `ECullMode::None` 재질 인스턴스에 플래그를 기록하며, `probeGITraceRTCS`에서 양면 뒷면 적중 시 `-0.2f * hitDistance` 폐기 대신 법선을 반전해 정상 셰이딩한다.
+- **검증 상태**:
+  - 사용자 `x64-ninja-debug` 빌드 완료 및 `RenderingFeatureLab` MCP 실환경 검증(`GI Box` 실내 금구체 RT 반사·`Dark Room`·D3D12/셰이더 오류 0건) 완료.
+
 ### [2026-12-17] Weather W3 잔여 시각 품질 4건 개선 (이파리 부분 적설·볼륨 대비·수중 마스킹·먹구름 적층운)
 
 - **이파리 과백화 완화 및 잎 1장 내부 부분 적설 (`surfaceAccumulation.hlsli`, `gbufferPS.hlsl`)**:

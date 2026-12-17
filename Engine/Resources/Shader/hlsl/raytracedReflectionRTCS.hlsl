@@ -7,6 +7,7 @@
 #include "raytracing.hlsli"
 #include "raytracingSurface.hlsli"
 #include "reflection.hlsli"
+#include "probeGISample.hlsli"
 
 static const float PI = 3.14159265359f;
 static const uint INVALID_LIGHT = 0xFFFFFFFFu;
@@ -29,6 +30,18 @@ struct RaytracedReflectionParams
 	uint MaxHitLights;         // 닿은 면에서 확인할 광원 수
 	uint FrameIndex;
 	float MirrorRoughness;     // 이보다 매끈하면 거울 방향만 쏜다
+	float3 ProbeGridOrigin;
+	uint ProbeGIEnabled;
+	float3 ProbeGridSpacing;
+	float ProbeGIIntensity;
+	uint3 ProbeGridCounts;
+	float ProbeGIBlendDistance;
+	float ProbeGINormalBias;
+	float ProbeGIViewBias;
+	uint ProbeIrradianceTexture;
+	uint ProbeDistanceTexture;
+	uint ProbeDataTexture;
+	uint3 ProbePad;
 };
 
 Texture2D gDiffuse : register(t0, space3);
@@ -200,7 +213,35 @@ float3 ShadeHit(ReflectionHit hit, float3 origin, float3 direction, float primar
 	{
 		irradiance = lerp(gParams.SkyZenith * 0.25f, gParams.SkyZenith, saturate(normal.y * 0.5f + 0.5f));
 	}
-	return direct + ambientColor * irradiance * gParams.IBLIntensity * ambientOcclusion + emission;
+	float3 ambientRadiance = irradiance * gParams.IBLIntensity;
+	if (gParams.ProbeGIEnabled != 0u)
+	{
+		ProbeGILightingData gi;
+		gi.GridOrigin = gParams.ProbeGridOrigin;
+		gi.Enabled = 1u;
+		gi.GridSpacing = gParams.ProbeGridSpacing;
+		gi.Intensity = gParams.ProbeGIIntensity;
+		gi.GridCounts = gParams.ProbeGridCounts;
+		gi.BlendDistance = gParams.ProbeGIBlendDistance;
+		gi.NormalBias = gParams.ProbeGINormalBias;
+		gi.ViewBias = gParams.ProbeGIViewBias;
+		gi.DebugView = 0u;
+		gi._Pad = 0u;
+
+		const float giWeight = ProbeVolumeWeight(gi, position);
+		if (giWeight > 0.0f)
+		{
+			bool probeValid = false;
+			const float3 probeIrradiance = SampleProbeIrradiance(gi, position, normal, viewDirection,
+				gBindlessTextures[gParams.ProbeIrradianceTexture],
+				gBindlessTextures[gParams.ProbeDistanceTexture],
+				gBindlessTextures[gParams.ProbeDataTexture],
+				gBindlessSampler, probeValid);
+			if (probeValid)
+				ambientRadiance = lerp(ambientRadiance, probeIrradiance * gi.Intensity, giWeight);
+		}
+	}
+	return direct + ambientColor * ambientRadiance * ambientOcclusion + emission;
 }
 
 // 보이는 미세면만 뽑는 GGX 표본(Heitz 2018). view와 결과는 법선이 +Z인 공간이다.

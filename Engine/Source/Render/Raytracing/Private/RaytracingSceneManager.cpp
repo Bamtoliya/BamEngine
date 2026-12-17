@@ -283,6 +283,8 @@ bool RaytracingSceneManager::BuildInstanceData(const Mesh& mesh, const MaterialI
 	else
 		material.BuildMaterialConstants(constants);
 	data.MaterialFlags = constants.materialFlags;
+	if (material.GetCullMode() == ECullMode::None)
+		data.MaterialFlags |= (1u << 23u);
 	data.Roughness = constants.roughness;
 	data.Metallic = constants.metallic;
 	data.BaseColor = constants.baseColor;

@@ -110,8 +110,20 @@ namespace
 		uint32 MaxHitLights = 64u;
 		uint32 FrameIndex = 0u;
 		f32 MirrorRoughness = ReflectionMirrorRoughness;
+		vec3 ProbeGridOrigin{ 0.0f };
+		uint32 ProbeGIEnabled = 0u;
+		vec3 ProbeGridSpacing{ 1.0f };
+		f32 ProbeGIIntensity = 1.0f;
+		std::array<uint32, 3> ProbeGridCounts{};
+		f32 ProbeGIBlendDistance = 1.0f;
+		f32 ProbeGINormalBias = 0.05f;
+		f32 ProbeGIViewBias = 0.15f;
+		uint32 ProbeIrradianceTexture = Engine::RHI::INVALID_BINDLESS_INDEX;
+		uint32 ProbeDistanceTexture = Engine::RHI::INVALID_BINDLESS_INDEX;
+		uint32 ProbeDataTexture = Engine::RHI::INVALID_BINDLESS_INDEX;
+		uint32 ProbePad[3]{};
 	};
-	static_assert(sizeof(RaytracedReflectionParams) == 64);
+	static_assert(sizeof(RaytracedReflectionParams) == 144);
 	static_assert(offsetof(RaytracedReflectionParams, SkyZenith) == 32);
 
 	constexpr const wchar_t* RaytracedReflectionShaderKey = L"Resources/Shader/RaytracedReflectionRTCS";
@@ -462,6 +474,29 @@ Engine::RHITexture* Engine::DeferredSceneRenderer::DispatchRaytracedReflection(E
 	params.HasIBLMaps = inputs.HasIBLMaps ? 1u : 0u;
 	params.PixelSpread = 2.0f / (glm::max(std::abs(camera.projMatrix[1][1]), 0.1f) * static_cast<Engine::f32>(glm::max(height, 1u)));
 	params.FrameIndex = frame.FrameIndex;
+	if (inputs.ProbeGI && inputs.ProbeAtlases.Irradiance && inputs.ProbeAtlases.Distance && inputs.ProbeAtlases.ProbeData)
+	{
+		const Engine::uint32 irrIdx = rhi.GetBindlessIndex(inputs.ProbeAtlases.Irradiance);
+		const Engine::uint32 distIdx = rhi.GetBindlessIndex(inputs.ProbeAtlases.Distance);
+		const Engine::uint32 dataIdx = rhi.GetBindlessIndex(inputs.ProbeAtlases.ProbeData);
+		if (irrIdx != Engine::RHI::INVALID_BINDLESS_INDEX &&
+			distIdx != Engine::RHI::INVALID_BINDLESS_INDEX &&
+			dataIdx != Engine::RHI::INVALID_BINDLESS_INDEX)
+		{
+			const ProbeGrid::GridDesc& grid = inputs.ProbeGI->Grid;
+			params.ProbeGridOrigin = grid.Origin;
+			params.ProbeGIEnabled = 1u;
+			params.ProbeGridSpacing = grid.Spacing;
+			params.ProbeGIIntensity = inputs.ProbeGI->Intensity;
+			params.ProbeGridCounts = { grid.Counts.X, grid.Counts.Y, grid.Counts.Z };
+			params.ProbeGIBlendDistance = inputs.ProbeGI->BlendDistance;
+			params.ProbeGINormalBias = inputs.ProbeGI->NormalBias;
+			params.ProbeGIViewBias = inputs.ProbeGI->ViewBias;
+			params.ProbeIrradianceTexture = irrIdx;
+			params.ProbeDistanceTexture = distIdx;
+			params.ProbeDataTexture = dataIdx;
+		}
+	}
 	if (!dispatch(L"_ReflectionTracePass", tracePipeline, params, { textures[ReflectionTrace], textures[ReflectionDistance] }, true))
 		return nullptr;
 

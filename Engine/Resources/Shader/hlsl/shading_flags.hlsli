@@ -41,6 +41,7 @@ static const uint FLAG_TEXTURE6_BC5         = 1u << 15u; // 슬롯 6: BC5 노멀
 static const uint FLAG_TEXTURE4_BC5         = 1u << 20u; // 셰이더 그래프 슬롯 4·5·7의 BC5 노멀
 static const uint FLAG_TEXTURE5_BC5         = 1u << 21u;
 static const uint FLAG_TEXTURE7_BC5         = 1u << 22u;
+static const uint FLAG_MATERIAL_TWO_SIDED   = 1u << 23u; // CullMode::None 양면 재질(Probe GI 뒷면 반전 셰이딩)
 
 // 슬롯별 BC5 비트. C++ MaterialTextureBC5Flag와 같은 표다. 슬롯 0~3의 값은 이전 공식과 같다.
 bool IsBC5MaterialTexture(uint materialFlags, uint slot)

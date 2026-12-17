@@ -30,15 +30,6 @@ class Scene;
 struct SkyAtmosphereData;
 struct SceneEnvironment;
 
-// 반사가 닿은 면의 밝기를 정하는 값
-struct RaytracedReflectionInputs
-{
-	uint32 SunLight = INVALID_SHADOW_LIGHT;
-	vec3 SkyZenith{ 0.0f };
-	f32 IBLIntensity = 1.0f;
-	bool HasIBLMaps = false;
-};
-
 // 이번 프레임에 쓰는 프로브 GI 볼륨(ProbeGIVolumeComponent에서 범위를 자른 값)
 struct ProbeGIVolumeData
 {
@@ -58,6 +49,17 @@ struct ProbeGIAtlases
 	class RHITexture* Irradiance = nullptr;
 	class RHITexture* Distance = nullptr;
 	class RHITexture* ProbeData = nullptr; // rgb 벽 속에서 옮긴 거리, a 사용 여부
+};
+
+// 반사가 닿은 면의 밝기를 정하는 값
+struct RaytracedReflectionInputs
+{
+	uint32 SunLight = INVALID_SHADOW_LIGHT;
+	vec3 SkyZenith{ 0.0f };
+	f32 IBLIntensity = 1.0f;
+	bool HasIBLMaps = false;
+	const ProbeGIVolumeData* ProbeGI = nullptr;
+	ProbeGIAtlases ProbeAtlases{};
 };
 
 struct DeferredScenePassBindings
@@ -411,6 +413,8 @@ private:
 	RenderPassID m_TemporalPassID = INVALID_PASS_ID;
 	bool m_TemporalShaderMissing = false;
 	bool m_MotionTerrainShaderMissing = false;
+	bool m_MotionFoliageShaderMissing = false;
+	f32 m_PreviousMotionTime = 0.0f;
 	bool m_ResolveCameraMotionShaderMissing = false;
 	bool m_TemporalFailureLogged = false;
 

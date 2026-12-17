@@ -186,14 +186,20 @@ void main(uint3 dispatchId : SV_DispatchThreadID)
 		const RaytracedInstance instance = LoadRaytracedInstance(gParams.InstanceTable, query.CommittedInstanceID());
 		// 광선 하나가 맡는 입체각(4π / 광선 수)이 닿은 곳에서 덮는 너비로 밉을 고른다.
 		const float footprint = hitDistance * sqrt(4.0f * PI / (float)gParams.RaysPerProbe);
-		const HitSurface surface = LoadHitSurface(instance, query.CommittedPrimitiveIndex(), query.CommittedTriangleBarycentrics(),
+		HitSurface surface = LoadHitSurface(instance, query.CommittedPrimitiveIndex(), query.CommittedTriangleBarycentrics(),
 			query.CommittedObjectToWorld3x4(), query.CommittedWorldToObject3x4(), ray.Origin, direction, hitDistance, footprint);
-		if (surface.BackFace)
+		const bool isTwoSided = (instance.MaterialFlags & FLAG_MATERIAL_TWO_SIDED) != 0u;
+		if (surface.BackFace && !isTwoSided)
 		{
 			result = float4(0.0f, 0.0f, 0.0f, -0.2f * hitDistance);
 		}
 		else
 		{
+			if (surface.BackFace)
+			{
+				surface.Normal = -surface.Normal;
+				surface.SurfaceNormal = -surface.SurfaceNormal;
+			}
 			const float3 radiance = ShadeProbeHit(surface, direction);
 			const bool invalid = any(isnan(radiance)) || any(isinf(radiance));
 			const float brightest = max(radiance.r, max(radiance.g, radiance.b));
