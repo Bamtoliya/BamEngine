@@ -109,14 +109,21 @@ float3 GetBarycentricWeights(float2 barycentrics)
 	return float3(1.0f - barycentrics.x - barycentrics.y, barycentrics.x, barycentrics.y);
 }
 
-// Masked 재질의 알파 검사. 광선마다 여러 번 부르므로 낮은 밉을 쓴다.
+// Masked 재질의 알파 검사. Mip 0 텍셀과 정점 컬러 알파를 반영해 래스터 Masked 그림자와 일치시킨다.
 bool PassesAlphaTest(RaytracedInstance instance, uint primitiveIndex, float2 barycentrics)
 {
-	float alpha = instance.BaseColor.a;
+	const uint3 indices = LoadTriangleIndices(instance, primitiveIndex);
+	const float3 weights = GetBarycentricWeights(barycentrics);
+	const ByteAddressBuffer materials = gBindlessBuffers[NonUniformResourceIndex(instance.MaterialBuffer)];
+	const float vertexAlpha =
+		asfloat(materials.Load(indices.x * instance.MaterialStride + VERTEX_COLOR_OFFSET + 12u)) * weights.x +
+		asfloat(materials.Load(indices.y * instance.MaterialStride + VERTEX_COLOR_OFFSET + 12u)) * weights.y +
+		asfloat(materials.Load(indices.z * instance.MaterialStride + VERTEX_COLOR_OFFSET + 12u)) * weights.z;
+	float alpha = instance.BaseColor.a * vertexAlpha;
 	if (instance.BaseColorTexture != INVALID_BINDLESS_INDEX)
 	{
-		const float2 uv = InterpolateUV(instance, LoadTriangleIndices(instance, primitiveIndex), GetBarycentricWeights(barycentrics));
-		alpha *= gBindlessTextures[NonUniformResourceIndex(instance.BaseColorTexture)].SampleLevel(gBindlessSampler, uv, 1.0f).a;
+		const float2 uv = InterpolateUV(instance, indices, weights);
+		alpha *= gBindlessTextures[NonUniformResourceIndex(instance.BaseColorTexture)].SampleLevel(gBindlessSampler, uv, 0.0f).a;
 	}
 	return alpha >= GetAlphaDiscardThreshold(instance.MaterialFlags);
 }

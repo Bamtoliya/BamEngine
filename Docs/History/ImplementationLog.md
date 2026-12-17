@@ -2,6 +2,20 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-17] UR-11 8차: Masked 그림자 알파 정렬(P3-2)·Lagarde Specular AO(P2-3)·식생 적설 및 Simplex 눈더미 노이즈 개선
+
+- **Masked 그림자 알파 테스트 정렬 (`P3-2`, `raytracing.hlsli`, `shadowDepthMaskedPS.hlsl`)**:
+  - `PassesAlphaTest`에 3정점 보간 `vertexAlpha`(`VERTEX_COLOR_OFFSET + 12u`)를 적용하고, 텍스처 샘플링을 `SampleLevel(..., 1.0f)`에서 `SampleLevel(..., 0.0f)`(Mip 0)로 상향했다.
+  - `shadowDepthMaskedPS.hlsl`에서 `diffuseMap.Sample`을 `diffuseMap.SampleBias(materialSampler, input.TexCoord, -1.0f)`로 변경해 원거리 밉에서 알파 테스트 식생/메시 그림자가 소실되는 현상을 완화했다.
+- **Lagarde Specular AO 적용 (`P2-3`, `lightingPS.hlsl`)**:
+  - `ComputeSpecularOcclusion(NdotV, ao, roughness)`(Lagarde 2014)를 추가해 Stage 6 `specularIBL`에 적용하여 차폐된 틈새의 과도한 IBL 정반사 누수를 억제했다.
+- **식생 적설 분포·처짐 및 Simplex 눈더미 노이즈 근본 개선 (`foliageWind.hlsli`, `surfaceAccumulation.hlsli`)**:
+  - `foliageWind.hlsli`: 나무(`!grass`) 적설 하중 처짐을 `0.48f * (0.35f + 0.65f * weight)`로 강화해 중층 수관의 적설 가시성을 개선했다.
+  - `surfaceAccumulation.hlsli`: 식생 눈 `upFacing`(`smoothstep(-0.08f, 0.52f, ...)`) 및 `patchThreshold`(`lerp(0.86f, 0.36f, localAmount)`)를 보정했다.
+  - `surfaceAccumulation.hlsli`: Value Noise의 정수 격자 경계 0-기울기 띠와 유한 차분 아티팩트를 근본 제거하기 위해 `WeatherSimplexNoiseDeriv`(2D Simplex Gradient Noise + 해석적 도함수)와 `EvaluateSnowDrift`로 전면 교체했다.
+- **검증 상태**:
+  - 라이브 에디터 셰이더 핫 리로드(오류 0건) + `NatureValley` MCP `GBuffer_Diffuse`/`GBuffer_Normal`/`GBuffer_PBR` 및 최종 합성(`ForwardTransparent` off/on) 캡처로 직선 격자 완전 제거를 확인했다.
+
 ### [2026-12-17] UR-11 7차: 식생 바람 모션 벡터 및 저알파 반투명 모션 차단(P3-4)
 
 - **식생 바람 시간 이력 셰이더 (`foliageWind.hlsli`, `motionVectorFoliageVS.hlsl`)**:

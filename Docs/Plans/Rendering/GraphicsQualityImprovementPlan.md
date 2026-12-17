@@ -249,3 +249,7 @@ Phase 2 이후 코드 변경에 들어가기 전에 다음 3가지를 확정하�
   - `DynamicSkyIBL.cpp`: 동적 하늘 IBL `CaptureSize 64→128`, `SpecularSize 32→64`, `SpecularMips 5→6`.
   - `cloud.hlsli`: `shapeCoord.y *= 0.45f` 수직 층 분리 해소, `CumulusHeightGradient` 상부 페이드 완화, 광원 스텝 근거리 6km 집중.
   - `waterPS.hlsl`·`oceanPS.hlsl`·`wavePS.hlsl`: `fresnel * 0.4~0.55` 인위 감쇠를 `saturate(fresnel * 0.92f)`로 복원 (`NatureValley` MCP 캡처 확인).
+- **2026-12-17 8차 반영 및 실환경 검증 완료 (`P3-2`, `P2-3` 일부, 식생 적설 및 Simplex 눈더미 노이즈)**:
+  - `raytracing.hlsli`·`shadowDepthMaskedPS.hlsl` (`P3-2`): `PassesAlphaTest` 3정점 `vertexAlpha` 보간 + Mip 0 샘플링 및 Masked 그림자 `SampleBias(-1.0)` 적용.
+  - `lightingPS.hlsl` (`P2-3` 일부): `ComputeSpecularOcclusion` (Lagarde 2014) Stage 6 `specularIBL` 적용.
+  - `foliageWind.hlsli`·`surfaceAccumulation.hlsli`: 나무 적설 하중 처짐·잎 분포 보완 및 `WeatherSimplexNoiseDeriv` 2D Simplex + 해석적 도함수로 지형 눈더미 격자선 근본 제거 (`NatureValley` G-Buffer/최종 합성 MCP 캡처 확인).

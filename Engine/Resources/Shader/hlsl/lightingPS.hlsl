@@ -133,6 +133,12 @@ float3 EnvBRDFApprox(float3 f0, float roughness, float normalDotView)
 	return f0 * AB.x + AB.y;
 }
 
+// Lagarde (2014) Specular Occlusion: 거칠기·시선각에 따라 정반사 AO 감쇠를 조절해 구석 반사 암전을 완화한다.
+float ComputeSpecularOcclusion(float normalDotView, float ao, float roughness)
+{
+	return saturate(pow(max(normalDotView + ao, 1e-4f), exp2(-16.0f * roughness - 1.0f)) - 1.0f + ao);
+}
+
 static const float2 VOGEL_DISK_16[16] = {
 	float2(-0.1345f, 0.1165f), float2(0.1874f, -0.2443f), float2(-0.0694f, 0.3891f), float2(-0.2505f, -0.3951f),
 	float2(0.5057f, 0.1706f),  float2(-0.4907f, 0.2928f), float2(0.2072f, -0.6033f), float2(0.2520f, 0.6375f),
@@ -1373,7 +1379,8 @@ PS_OUTPUT main(PS_INPUT input)
 
     // Cavity는 환경 확산광에 미세 차폐로, 정반사(환경·레이트레이싱)에는 에너지 보정과 함께 곱한다.
     const float3 ambientDiffuse = diffuseIBL * cavityOcclusion * ambientOcclusion;
-    const float3 ambientRest = specularIBL * specularScale * ambientOcclusion + raytracedSpecular * specularScale;
+    const float specularAO = ComputeSpecularOcclusion(normalDotView, ambientOcclusion, roughness);
+    const float3 ambientRest = specularIBL * specularScale * specularAO + raytracedSpecular * specularScale;
     // 분리하면 확산 몫(직접광 + 환경광)은 SV_TARGET1로 가고, 화면 공간 산란 패스가 번지게 한 뒤 HdrColor에 더한다.
     float3 color = ambientRest + directLighting + emission + (separateScatter ? float3(0.0f, 0.0f, 0.0f) : ambientDiffuse);
     const float3 scatterRadiance = scatterDirectDiffuse + ambientDiffuse;

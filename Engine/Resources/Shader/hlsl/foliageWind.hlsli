@@ -167,7 +167,7 @@ float3 ComputeFoliageWindOffset(float3 localPosition, float3 worldPosition, Inst
 	if (weatherAccum > 0.001f)
 	{
 		offset *= (1.0f - 0.50f * weatherAccum);
-		offset.y -= (grass ? 0.24f : 0.35f) * weatherAccum * weight;
+		offset.y -= grass ? (0.24f * weatherAccum * weight) : (0.48f * weatherAccum * (0.35f + 0.65f * weight));
 	}
 	if (weatherRain > 0.01f)
 	{

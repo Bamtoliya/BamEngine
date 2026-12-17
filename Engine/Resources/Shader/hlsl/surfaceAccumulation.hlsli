@@ -15,16 +15,49 @@ float WeatherHash21(float2 p)
 	return frac(p.x * p.y);
 }
 
+float2 WeatherGrad2(float2 cell)
+{
+	const float angle = WeatherHash21(cell) * 6.2831853f;
+	return float2(cos(angle), sin(angle));
+}
+
+// 2D Simplex Gradient Noise + 해석적 도함수(dN/dx, dN/dy).
+// Value Noise의 정수 격자 경계 0-기울기 밴드 및 축 정렬 격자 아티팩트를 근본적으로 제거한다.
+// 반환값: float3(noise01 in [0, 1], dNoise01/dx, dNoise01/dy)
+float3 WeatherSimplexNoiseDeriv(float2 p)
+{
+	const float K1 = 0.366025404f; // (sqrt(3) - 1) / 2
+	const float K2 = 0.211324865f; // (3 - sqrt(3)) / 6
+
+	const float2 i = floor(p + (p.x + p.y) * K1);
+	const float2 a = p - i + (i.x + i.y) * K2;
+	const float2 o = (a.x > a.y) ? float2(1.0f, 0.0f) : float2(0.0f, 1.0f);
+	const float2 b = a - o + K2;
+	const float2 c = a - 1.0f + 2.0f * K2;
+
+	const float3 h = max(0.5f - float3(dot(a, a), dot(b, b), dot(c, c)), 0.0f);
+	const float3 h2 = h * h;
+	const float3 h3 = h2 * h;
+	const float3 h4 = h2 * h2;
+
+	const float2 g0 = WeatherGrad2(i);
+	const float2 g1 = WeatherGrad2(i + o);
+	const float2 g2 = WeatherGrad2(i + 1.0f);
+
+	const float3 n = float3(dot(g0, a), dot(g1, b), dot(g2, c));
+	const float scale = 45.0f * 0.5f; // [-1, 1] -> [-0.5, 0.5]
+	const float val = saturate(dot(h4, n) * scale + 0.5f);
+	const float2 grad = (
+		(h4.x * g0 - 8.0f * h3.x * n.x * a) +
+		(h4.y * g1 - 8.0f * h3.y * n.y * b) +
+		(h4.z * g2 - 8.0f * h3.z * n.z * c)
+	) * scale;
+	return float3(val, grad);
+}
+
 float WeatherValueNoise(float2 p)
 {
-	const float2 i = floor(p);
-	const float2 f = frac(p);
-	const float2 u = f * f * (3.0f - 2.0f * f);
-	const float a = WeatherHash21(i);
-	const float b = WeatherHash21(i + float2(1.0f, 0.0f));
-	const float c = WeatherHash21(i + float2(0.0f, 1.0f));
-	const float d = WeatherHash21(i + float2(1.0f, 1.0f));
-	return lerp(lerp(a, b, u.x), lerp(c, d, u.x), u.y);
+	return WeatherSimplexNoiseDeriv(p).x;
 }
 
 // 공간 WeatherMap 분포(0~1). WeatherMapParams.z == 0이면 씬 전체 균일(1.0) 반환.
@@ -41,20 +74,15 @@ float SampleSpatialWeatherFactor(float2 worldXZ)
 	return lerp(1.0f, mapVal, saturate(commonData.WeatherMapParams.w));
 }
 
-// 바람에 날려 쌓인 부드러운 눈더미(Snow Drift)의 절차적 높이 및 표면 기울기(dH/dx, dH/dz)
-float EvaluateSnowDriftHeight(float2 worldXZ)
+// 바람에 날려 쌓인 부드러운 눈더미(Snow Drift)의 절차적 높이 및 해석적 표면 기울기(dH/dx, dH/dz)
+void EvaluateSnowDrift(float2 worldXZ, out float driftHeight, out float2 driftSlope)
 {
-	const float2 p = worldXZ * 0.45f;
-	return WeatherValueNoise(p) * 0.65f + WeatherValueNoise(p * 2.8f + float2(5.2f, 1.7f)) * 0.35f;
-}
-
-float2 EvaluateSnowDriftSlope(float2 worldXZ)
-{
-	const float eps = 0.08f;
-	const float h0 = EvaluateSnowDriftHeight(worldXZ);
-	const float hx = EvaluateSnowDriftHeight(worldXZ + float2(eps / 0.45f, 0.0f));
-	const float hz = EvaluateSnowDriftHeight(worldXZ + float2(0.0f, eps / 0.45f));
-	return float2(hx - h0, hz - h0) / eps;
+	const float s0 = 0.45f;
+	const float s1 = 0.45f * 2.35f;
+	const float3 d0 = WeatherSimplexNoiseDeriv(worldXZ * s0);
+	const float3 d1 = WeatherSimplexNoiseDeriv(worldXZ * s1 + float2(5.2f, 1.7f));
+	driftHeight = d0.x * 0.65f + d1.x * 0.35f;
+	driftSlope = d0.yz * (0.65f * s0) + d1.yz * (0.35f * s1);
 }
 
 // 반환값: 최종 퇴적 덮임 비율 (0~1)
@@ -103,11 +131,11 @@ float ApplySurfaceAccumulation(
 		{
 			// 뿌리 쪽은 지면 눈밭에 파묻히고, 하늘을 향한 잎 윗면(N.y > 0.12)에는 잎 1장 안에서도 부분적으로 눈이 얹혀 초록 잎이 함께 남도록 cm 스케일 패치 사용
 			const float buried = (1.0f - smoothstep(0.05f, 0.45f * localAmount + 0.05f, foliageHeight)) * smoothstep(0.2f, 0.8f, localAmount);
-			const float upFacing = smoothstep(0.12f, 0.68f, worldNormal.y + surfaceBias);
+			const float upFacing = smoothstep(-0.08f, 0.52f, worldNormal.y + surfaceBias);
 			const float leafNoiseA = WeatherValueNoise(worldPos.xz * 11.0f + float2(worldPos.y * 8.5f, -worldPos.y * 6.5f));
 			const float leafNoiseB = WeatherValueNoise(worldPos.xz * 25.0f + float2(-worldPos.y * 15.0f, worldPos.y * 13.0f));
 			const float leafPatch = saturate(leafNoiseA * 0.62f + leafNoiseB * 0.38f);
-			const float patchThreshold = lerp(0.88f, 0.44f, localAmount);
+			const float patchThreshold = lerp(0.86f, 0.36f, localAmount);
 			const float patchMask = smoothstep(patchThreshold - 0.09f, patchThreshold + 0.09f, upFacing * (0.20f + 0.92f * leafPatch));
 			const float snowMask = upFacing * patchMask * localAmount;
 			const float cover = saturate(max(buried * 0.88f, snowMask * 0.90f));
@@ -137,7 +165,9 @@ float ApplySurfaceAccumulation(
 	if (cover <= 0.001f)
 		return 0.0f;
 
-	const float driftHeight = EvaluateSnowDriftHeight(worldPos.xz);
+	float driftHeight;
+	float2 rawDriftSlope;
+	EvaluateSnowDrift(worldPos.xz, driftHeight, rawDriftSlope);
 	const float edgeCrevice = smoothstep(0.0f, 0.26f, cover) * (1.0f - smoothstep(0.26f, 0.68f, cover));
 
 	if (accumType == 1u)
@@ -152,7 +182,7 @@ float ApplySurfaceAccumulation(
 		metallic = lerp(metallic, 0.0f, cover);
 
 		// 평평한 페인트 느낌을 없애는 눈더미 절차적 법선 요철
-		const float2 driftSlope = EvaluateSnowDriftSlope(worldPos.xz) * (0.55f * cover * (0.4f + 0.6f * thickness));
+		const float2 driftSlope = rawDriftSlope * (0.55f * cover * (0.4f + 0.6f * thickness));
 		const float3 snowNormal = normalize(float3(-driftSlope.x, 1.0f, -driftSlope.y));
 		worldNormal = normalize(lerp(worldNormal, snowNormal, cover * 0.82f));
 
@@ -182,7 +212,10 @@ float ApplySurfaceAccumulation(
 		roughness = lerp(roughness, 0.94f, cover);
 		metallic = lerp(metallic, 0.0f, cover);
 
-		const float2 ashSlope = EvaluateSnowDriftSlope(worldPos.xz * 1.6f) * (0.45f * cover);
+		float unusedAshHeight;
+		float2 rawAshSlope;
+		EvaluateSnowDrift(worldPos.xz * 1.6f, unusedAshHeight, rawAshSlope);
+		const float2 ashSlope = rawAshSlope * (0.45f * cover);
 		const float3 ashNormal = normalize(float3(-ashSlope.x, 1.0f, -ashSlope.y));
 		worldNormal = normalize(lerp(worldNormal, ashNormal, cover * 0.68f));
 
