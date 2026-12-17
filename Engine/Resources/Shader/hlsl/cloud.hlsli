@@ -63,6 +63,16 @@ float GetCloudDistanceWeight(float viewDistance)
     return 1.0f - smoothstep(CLOUD_DISTANCE_FADE_START, CLOUD_DISTANCE_FADE_END, viewDistance);
 }
 
+// 구름량 또는 강수/적설 날씨에 비례한 먹구름·적층운(Stratus/Nimbostratus) 강도
+float GetCloudOvercastFactor(VolumetricCloudData cloud)
+{
+    float overcast = smoothstep(0.55f, 0.92f, cloud.CloudCoverage);
+#ifdef BAM_COMMON_HLSL
+    overcast = max(overcast, saturate(max(commonData.WeatherParams.z, commonData.WeatherParams.x * 0.70f)));
+#endif
+    return overcast;
+}
+
 bool IntersectSphere(float3 rayOrigin, float3 rayDir, float sphereRadius, out float t0, out float t1)
 {
     float b = dot(rayOrigin, rayDir);
@@ -142,8 +152,10 @@ float SampleCloudDensity(
     float phase = time * cloud.MorphSpeed;
     float3 evolutionCoord = shapeCoord * 0.25f + phase * float3(0.11f, 0.07f, 0.13f);
     float4 evolution = baseShapeTex.SampleLevel(smp, evolutionCoord, 0);
+    const float overcast = GetCloudOvercastFactor(cloud);
     float growth = (evolution.r - 0.5f) * 0.5f;
     float localCoverage = saturate(weather.r * (cloud.CloudCoverage * 1.6f) + growth);
+    localCoverage = saturate(lerp(localCoverage, max(localCoverage, 0.70f + weather.r * 0.30f), overcast * 0.80f));
     if (cloud.CloudCoverage <= 0.0f || localCoverage <= 0.04f) return 0.0f;
     float cloudTop = max(weather.g, 0.5f);
     const float peakRise = (1.0f - cloudTop) * (0.65f * cloud.VerticalShapeStrength);
@@ -157,7 +169,10 @@ float SampleCloudDensity(
         cloudBase = (1.0f - core) * (0.18f * cloud.VerticalShapeStrength);
         cloudTop += lerp(-cloudTop * (0.20f * cloud.VerticalShapeStrength), peakRise, core);
     }
+    cloudBase = lerp(cloudBase, 0.02f, overcast * 0.70f);
     float baseShape = baseNoise * CumulusHeightGradient(h, cloudBase, cloudTop, baseNoise);
+    const float stratusProfile = smoothstep(0.04f, 0.22f, h) * (1.0f - smoothstep(0.52f, 0.92f, h));
+    baseShape = lerp(baseShape, max(baseShape, stratusProfile * (0.45f + 0.55f * weather.r)), overcast * 0.55f);
     // 낮은 밀도가 뭉게구름 덩어리 사이를 잇지 않도록 기본 형상을 더 깊게 깎는다.
     float densityCutoff = (1.0f - localCoverage) * 0.60f;
     float cloudShape = saturate((baseShape - densityCutoff) / (1.0f - densityCutoff));
@@ -174,7 +189,7 @@ float SampleCloudDensity(
     }
     // 실루엣 근처의 밀도를 부드럽게 0으로 줄인다.
     float edgeFade = smoothstep(0.0f, 0.15f, cloudShape);
-    return cloudShape * edgeFade * cloud.CloudDensity * weatherMask;
+    return cloudShape * edgeFade * cloud.CloudDensity * weatherMask * lerp(1.0f, 1.40f, overcast);
 }
 
 float2 ComputeCloudSunTransmittance(
@@ -373,13 +388,14 @@ float4 RenderCloudLayer(
     float phase = lerp(HenyeyGreensteinPhase(cosAngle, 0.76f), HenyeyGreensteinPhase(cosAngle, -0.2f), 0.30f);
     float multiplePhase = lerp(HenyeyGreensteinPhase(cosAngle, 0.38f), HenyeyGreensteinPhase(cosAngle, -0.1f), 0.30f);
     const float MULTIPLE_SCATTERING_STRENGTH = 0.35f;
+    const float overcast = GetCloudOvercastFactor(cloud);
     float transmittance = 1.0f;
     float3 cloudScattering = float3(0.0f, 0.0f, 0.0f);
-    float3 sunLight = sunColor * (sunIntensity * 24.0f) * cloud.CloudAlbedo;
-    float3 ambientLight = ambientRadiance * cloud.CloudAlbedo;
+    float3 sunLight = sunColor * (sunIntensity * 24.0f) * cloud.CloudAlbedo * lerp(1.0f, 0.68f, overcast);
+    float3 ambientLight = ambientRadiance * cloud.CloudAlbedo * lerp(1.0f, 0.50f, overcast);
     const float3 moonLight = moonRadiance * cloud.CloudAlbedo * (2.0f * HenyeyGreensteinPhase(dot(rayDir, moonDir), 0.45f));
     const bool moonEnabled = any(moonLight > 0.0001f);
-    float extinctionCoeff = max(cloud.ExtinctionFactor, 0.0f) * 0.004f;
+    float extinctionCoeff = max(cloud.ExtinctionFactor, 0.0f) * 0.004f * lerp(1.0f, 1.45f, overcast);
     float3 windOffset = GetCloudWindOffset(cloud, time);
     const bool debugReference = debugView == CLOUD_DEBUG_SUN_REFERENCE || debugDenseView || debugView == CLOUD_DEBUG_CLOUD_ONLY;
     const int sunMaxSteps = debugReference ? CLOUD_REFERENCE_LIGHT_STEPS : cloud.SunTransmittanceMaxSteps;
@@ -454,7 +470,7 @@ float4 RenderCloudLayer(
         }
         float powderSugar = 1.0f - exp(-sampleDensity * max(cloud.PowderExtinction, 0.0f) * 1.25f);
         float3 singleScattering = sunLight * (lightTransmittance.x * phase * (1.0f + powderSugar));
-        float multipleWeight = MULTIPLE_SCATTERING_STRENGTH * (1.0f - lightTransmittance.x);
+        float multipleWeight = MULTIPLE_SCATTERING_STRENGTH * (1.0f - lightTransmittance.x) * lerp(1.0f, 0.65f, overcast);
         // The square root halves the optical depth of the diffuse multiple-scattering term.
         const float softTransmittance = lerp(lightTransmittance.y, sqrt(lightTransmittance.y), cloud.MultipleScatteringSoftness);
         float3 multipleScattering = sunLight * cloud.CloudAlbedo *

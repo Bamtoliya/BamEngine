@@ -2,6 +2,20 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-17] Weather W3 잔여 시각 품질 4건 개선 (이파리 부분 적설·볼륨 대비·수중 마스킹·먹구름 적층운)
+
+- **이파리 과백화 완화 및 잎 1장 내부 부분 적설 (`surfaceAccumulation.hlsli`, `gbufferPS.hlsl`)**:
+  - `gbufferPS.hlsl`에서 알파 테스트 식생 카드(`((gMaterial.materialFlags >> MATERIAL_ALPHA_CUTOFF_SHIFT) != 0u)`)도 `isFoliageCard = true`로 분기해 지면용 두꺼운 눈 경로로 들어가지 않도록 수정했다.
+  - `surfaceAccumulation.hlsli`의 식생 눈 분기에서 전체 채도 감소를 제거하고, `upFacing`(`N.y > 0.12`) + cm 스케일 고주파 3D 패치 노이즈(`leafNoiseA/B`)로 하늘을 향한 잎 윗면 일부에만 부분적으로 눈이 얹히고 원래 초록 잎 질감이 함께 남도록 개선했다(`Cull None` 뒷면은 `GrassCardFacingNormal`의 `-normal` 반전으로 `upFacing = 0` 자동 유지).
+- **눈·화산재 볼륨 및 층 대비 강화 (`surfaceAccumulation.hlsli`)**:
+  - `EvaluateSnowDriftHeight` 및 퇴적 경계 접촉 음영(`edgeCrevice`)을 추가하고 `driftSlope` 법선 강도(`0.35f → 0.55f`, 화산재 `0.25f → 0.45f`)와 화산재 골짜기 잔열(`ember`) 가중치를 보강했다.
+- **수중 지형 퇴적 마스킹 (`terrainPS.hlsl`)**:
+  - `waterDryMask = 1.0f - SampleTerrainWaterAttribute(input.TexCoord)`를 `ApplySurfaceAccumulation`의 `occlusionExposure`로 전달해 `ETerrainAttribute::Water` 수중 지형에 눈·화산재·불씨가 쌓이지 않도록 차단했다.
+- **먹구름·적층운 밀도 및 암부 개선 (`cloud.hlsli`)**:
+  - `GetCloudOvercastFactor`를 추가해 `CloudCoverage` 및 `WeatherParams.z/x`에 따라 수평 적층운(`stratusProfile`)·밀도 증폭(`1.40x`)·소광(`1.45x`)·직사/환경광 감쇠를 적용했다.
+- **검증 상태**:
+  - `CompileShaders` 빌드 완료 및 에디터 핫리로드(오류 0건) 후 `NatureValley` MCP에서 Snow/Ash 전환 수중 마스킹과 나무 이파리 근접 부분 적설을 확인 완료했다.
+
 ### [2026-12-17] UR-11 5차: 그림자 PCF2x2·접촉그림자·DXR 바이어스(P1-3), BRDF 클램핑(P1-2), 반투명 대기산란(P4-3)
 
 - **그림자 샘플링 및 접촉 그림자 (`P1-3`, `lightingPS.hlsl`, `DeferredSceneRaytracing.cpp`)**:

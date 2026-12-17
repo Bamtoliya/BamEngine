@@ -179,9 +179,11 @@ PS_OUTPUT main(PS_INPUT input, bool isFrontFace : SV_IsFrontFace)
 		else
 			ApplySurfaceWetness(diffuse.rgb, roughness, metallic, input.WorldPos, normalize(input.Normal));
 
-		const bool isGrassFoliage = (input.GrassRoot.w > 0.0f);
+		const bool isGrass = (input.GrassRoot.w > 0.0f);
+		const bool isFoliageCard = isGrass || ((gMaterial.materialFlags >> MATERIAL_ALPHA_CUTOFF_SHIFT) != 0u);
+		const float foliageHeight = isGrass ? input.CardHeight : 1.0f;
 		ApplySurfaceAccumulation(input.WorldPos, worldNormal, diffuse.rgb, roughness, metallic,
-			emission, shadingModel, shadingParams, 1.0f, 0.0f, isGrassFoliage, input.CardHeight);
+			emission, shadingModel, shadingParams, 1.0f, 0.0f, isFoliageCard, foliageHeight);
 	}
 	output.Diffuse = diffuse;
 	output.Normal = float4(worldNormal * 0.5f + 0.5f, PackShadingData(shadingModel, defaultMeshFlags));

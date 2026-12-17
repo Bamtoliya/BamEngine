@@ -76,8 +76,9 @@ PS_OUTPUT main(PS_INPUT input)
 	float3 terrainEmission = float3(0.0f, 0.0f, 0.0f);
 	uint terrainShadingModel = SHADING_MODEL_DEFAULT_LIT;
 	float3 terrainShadingParams = DEFAULT_SHADING_DATA.rgb;
+	const float waterDryMask = 1.0f - SampleTerrainWaterAttribute(input.TexCoord);
 	ApplySurfaceAccumulation(input.WorldPos, worldNormal, finalColor.rgb, finalRoughness, finalMetallic,
-		terrainEmission, terrainShadingModel, terrainShadingParams);
+		terrainEmission, terrainShadingModel, terrainShadingParams, waterDryMask);
 
 	const uint defaultMeshFlags = FLAG_RECEIVE_SHADOWS | FLAG_RECEIVE_DECALS | FLAG_APPLY_SSAO;
 	output.Diffuse = finalColor;
