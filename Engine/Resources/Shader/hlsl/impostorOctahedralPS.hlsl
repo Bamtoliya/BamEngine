@@ -163,14 +163,14 @@ PS_OUTPUT main(PS_INPUT input)
 		}
 	}
 
-	// 3D 나무(UseSphericalCanopyNormals)와 태양·하늘광 밝기 톤을 맞추기 위해 구형 수관 법선(+Y 상향 바이어스 포함)을 78% 블렌딩한다.
+	// 3D 나무(UseSphericalCanopyNormals)와 태양·하늘광 밝기 톤을 맞추되 구운 잎 법선 디테일을 보존한다.
 	const float3 billRight = normalize(input.Tangent);
 	const float3 billFront = normalize(input.Normal);
 	const float3 billUp = normalize(cross(billRight, billFront));
 	const float2 sphereXY = float2(input.TexCoord.x * 2.0f - 1.0f, 1.0f - input.TexCoord.y * 2.0f);
 	const float sphereZ = sqrt(max(1.0f - dot(sphereXY, sphereXY), 0.05f));
-	const float3 canopyNormal = normalize(billRight * sphereXY.x + billUp * sphereXY.y + billFront * sphereZ + float3(0.0f, 0.20f, 0.0f));
-	worldNormal = normalize(lerp(worldNormal, canopyNormal, 0.65f));
+	const float3 canopyNormal = normalize(billRight * sphereXY.x + billUp * sphereXY.y + billFront * sphereZ + float3(0.0f, 0.12f, 0.0f));
+	worldNormal = normalize(lerp(worldNormal, canopyNormal, 0.35f));
 
 	uint shadingModel = GetMaterialShadingModel(gMaterial.materialFlags);
 	float3 shadingParams = gMaterial.shadingParams;

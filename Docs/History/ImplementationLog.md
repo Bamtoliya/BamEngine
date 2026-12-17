@@ -2,6 +2,37 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-18] 원거리 임포스터 셰이딩 정렬 및 WeatherOcclusion·WeatherMap·GlobalParam 안정화
+
+- **원거리 3D 나무 ↔ 임포스터 Lighting 단절 해소 (`SampleTree_Impostor.bammat.json`, `impostorOctahedralPS.hlsl`, `NatureValley.bamscene.json`, `generate_nature_valley.py`)**:
+  - 3D 나무(`SampleTree__Beech_Leaves_.bammatinst`, `m_ShadingModel = 3 Subsurface`)와 임포스터(`SampleTree_Impostor.bammat.json`, 기존 `0 DefaultLit`)의 셰이딩 모델 불일치로 `Lighting` 패스에서 발생하던 경계 단절을 해소하기 위해 임포스터 머티리얼을 `Subsurface`(`Roughness 0.8`, `SubsurfaceColor [0, 0.2545, 0.0259]`, `SubsurfaceStrength 1.0`)로 정렬했다.
+  - `impostorOctahedralPS.hlsl`의 구형 수관 법선 블렌드(`0.65 → 0.35`)와 `+Y` 바이어스(`0.20 → 0.12`)를 완화해 원거리 잎 법선 디테일을 보존했다.
+  - `NatureValley`의 삐져나온 `Ground Plane 240m`을 비활성화하고 `Sun` `ShadowMaxDistance`(`100 → 260`), `SampleTree` `BillboardDistance`(`115 → 150`)·`LodCrossFadeDistance`(`10 → 30`)·`ShadowDistance`(`85 → 140`)를 상향했다.
+- **`WeatherOcclusion`·`WeatherMap`·`GlobalMaterialParams` 안정화 (`weatherOcclusion.hlsli`, `DeferredSceneRenderer.h/.cpp`, `PIEManager.cpp`)**:
+  - `weatherOcclusion.hlsli`: `D32_FLOAT` 깊이 선형 샘플링을 정수 텍셀 `Load` 기반 2×2 PCF 비교 후 쌍선형 보간으로 교체하고, 깊이 범위 `120m → 240m` 확장 및 64m 외곽 8%(약 5m) `smoothstep` 소프트 페이드를 추가했다.
+  - `DeferredSceneRenderer.cpp`: `WeatherOcclusion` `topY` 16m 단위 스냅, 계층 가시성 플래그(`IsActiveInHierarchy`/`IsVisibleInHierarchy`/`!Dead`) 교정, 메시 월드 AABB 교차 컬링 + 거리순 256개 선별, `geomPass->GetPriority() == 0` 1프레임 바운드 짝맞춤(`m_WeatherOcclusionLastBounds`)을 반영했다.
+  - `DeferredSceneRenderer.cpp`: `WeatherMap` 바람 드리프트를 `time` 곱셈에서 `dt` 누적(`m_WeatherMapDrift`, `WeatherMapScale` 래핑)으로 전환했다.
+  - `DeferredSceneRenderer.cpp`, `PIEManager.cpp`: 독립 프리뷰 뷰포트(`!AcceptSceneMeshes`)에 `GlobalMaterialParams`를 `0`으로 격리하고, 씬 전환 및 `PIEManager::FinishPlaySession()` 시 `ResetGlobalMaterialParams()`를 호출하도록 연결했다.
+- **검증 상태**:
+  - 사용자 `CompileShaders Engine Editor` 빌드 완료 및 `NatureValley` 라이브 에디터 MCP 실환경 검증(원거리 3D↔임포스터 경계 해소, `Weather` Snow + `TestRoof_E2`·`E3_WeatherAndGlobalParam` 근거리/`+50m` 고도 이동 차폐 안정성, 셰이더/D3D12 오류 0건 확인 후 상태 원복) 완료.
+
+### [2026-12-18] 3D GPU Fluid 기반 볼류메트릭 연기/안개 (Phase F1~F4)
+
+- **Phase F1 — RHI Texture3D UAV 및 컴포넌트 기반 (`DirectX12RHI.cpp`, `FluidSmokeVolumeComponent.h`, `RenderComponents.h`, `EngineReflectionBindings.cpp`, `Engine.csv`, `FluidSmokeCheck.cpp`)**:
+  - `DirectX12RHI::ApplyShaderResources()`의 Compute Storage Texture UAV 바인딩에 `D3D12_UAV_DIMENSION_TEXTURE3D` 지원을 추가했다.
+  - `FluidSmokeVolumeComponent` 및 `EFluidGridResolution`(`Low 32³`, `Medium 48³`, `High 64³`), 예산/디스패치 헬퍼, 리플렉션·공간 컴포넌트 등록, `Engine.csv` 로캘 키 21행, `FluidSmokeCheck` 단위 테스트를 추가했다.
+- **Phase F2 — 5-Pass Navier-Stokes GPU Compute 솔버 (`FluidSimulationManager.h/.cpp`, `fluidSimulation.hlsli`, `fluidInject/Advect/Divergence/PressureJacobi/ProjectCS.hlsl`, `DeferredProfileShaders.cpp`)**:
+  - 최대 4개 활성 볼륨 카메라 거리 우선순위 선택, 7장 `Texture3D` 지연 할당 및 비활성 시 즉시 해제(비용 0 유지), `ReadSceneWindMotion`의 `+windDir` 볼륨 로컬 회전 역변환, 5-Pass Ping-Pong Compute 파이프라인과 패스 간 `ResourceBarrierUAV`를 구현했다.
+- **Phase F3 — 볼류메트릭 렌더링 통합 (`AtmosphereEffect.h/.cpp`, `postProcessAtmospherePS.hlsl`, `Docs/Shader/BINDING_LAYOUT.md`)**:
+  - 기존 `AtmosphereParams` 816B ABI를 보존한 채 오프셋 816부터 `FluidVolumeCount`·`FluidVolumes[4]`(총 1,216B)를 확장하고, `t5~t8, space3`(`Texture3D`) + `s1, space1`(삼선형 클램프)로 바인딩했다.
+  - `postProcessAtmospherePS.hlsl`에 OBB 슬랩 교차, 불투명/반투명 깊이 클리핑, 외곽 12% 소프트 페이드, `AtmosphereIGN` 지터 레이마칭 + 3-step 태양 자가 그림자(Dual-lobe Beer-Lambert + Powder) + 캐스케이드 섀도를 통합했다.
+- **Phase F4 — 인터랙터 교란, 품질 보강 및 거리 LOD (`FluidSimulationManager.h/.cpp`, `fluidSimulation.hlsli`, `fluidInjectCS.hlsl`, `fluidAdvectCS.hlsl`, `postProcessAtmospherePS.hlsl`, `FluidSmokeCheck.cpp`)**:
+  - `FoliageInteractorComponent`의 프레임 간 월드 이동 속도를 추적해 최대 8개(`FluidSimParams`, 368B)를 볼륨 로컬로 투영, 연기 가르기 및 와류 교란을 구현했다.
+  - 분출원 시간 변화 3D 난류 변조 + 초기 와류 시드, Vorticity Confinement 스케일 보정, MacCormack(BFECC) 2차 보정(8-이웃 Min/Max 클램핑), 레이마칭 고주파 디테일 침식·코어 AO 대비 강화, 카메라 거리 기반 스텝 LOD(`24/18/12`)를 적용했다.
+- **검증 상태**:
+  - **검증 완료**: Phase F1~F3 사용자 빌드·셰이더 컴파일(`CompileShaders`)·`FluidSmokeCheck`/`SceneReflectionCheck` CTest 통과, `NatureValley` 라이브 에디터 MCP 캡처 및 로그 오류 0건 확인.
+  - **미검증(재확인 필요)**: Phase F4(인터랙터 교란·MacCormack·디테일 침식·거리 LOD) 반영 후 재빌드, `FluidSmokeCheck` CTest, 에디터 실환경 인터랙터 교란 및 GPU 타임스탬프 계측(`64³` 시뮬레이션 ≤ `0.6 ms`, 레이마칭 ≤ `0.8 ms`).
+
 ### [2026-12-18] 연막 자가 그림자·풍향 기울기 및 전 시스템 바람 방향 일원화
 
 - **연막·안개 덩어리감, 내부 자가 그림자 및 풍향 기울기 (`postProcessAtmospherePS.hlsl`, `AtmosphereEffect.cpp`)**:

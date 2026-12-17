@@ -171,10 +171,10 @@ def make_foliage_layers(base_template):
         "TargetTerrainLayer": 0, "MinLayerWeight": 0.15, "ScaleDensityByLayerWeight": False,
         "Density": 0.0022, "MinHeight": (WATER_Y + 2.5) / MAX_HEIGHT, "MaxHeight": 0.95,
         "MinSlopeDeg": 0.0, "MaxSlopeDeg": 26.0, "MinScale": 0.85, "MaxScale": 1.35, "AlignToNormal": False,
-        "Lod1Distance": 45.0, "BillboardDistance": 115.0, "LodCrossFadeDistance": 10.0,
+        "Lod1Distance": 45.0, "BillboardDistance": 150.0, "LodCrossFadeDistance": 30.0,
         "CullDistance": 380.0, "FadeDistance": 25.0, "DensityFalloffDistance": 0.0, "Seed": 3301,
         "EnableTreeWind": True, "UseSphericalCanopyNormals": True, "UseGrassShading": False,
-        "CastShadows": True, "ShadowDistance": 85.0,
+        "CastShadows": True, "ShadowDistance": 140.0,
     })
 
     # 3. 자연 화강암 바위 (호수 물가·경사면 포인트)
@@ -220,12 +220,17 @@ def build():
 
     bl.LAB = OUT
     s = bl.Scene(NAME)
-    # 호수 아래 지면 플레인은 호수 바닥보다 낮게 두고, 동적 하늘 IBL을 켠다.
+    # 호수 아래 지면 플레인은 256m 지형 바깥으로 삐져나오므로 비활성화하고, 동적 하늘 IBL과 원거리 CSM(260m)을 설정한다.
     s.environment(ground_y=-2.0, dynamic_ibl=True)
 
     # 오후 사광(TimeOfDay=15.8)으로 그림자·수면 반짝임·잎 역광 입체감을 살리고, 대기 원근감·동적 하늘 IBL을 켠다.
     for ent in s.entities:
+        is_ground = any(c["Type"] == "Engine::NameComponent" and c["Data"].get("name") == "Ground Plane 240m" for c in ent["Components"])
         for c in ent["Components"]:
+            if is_ground and c["Type"] == "Engine::FlagComponent":
+                c["Data"]["flags"] = 0
+            if c["Type"] == "Engine::LightComponent" and c["Data"].get("LightType") == 1:
+                c["Data"]["ShadowMaxDistance"] = 260.0
             if c["Type"] == "Engine::SkyAtmosphereComponent":
                 if abs(c["Data"].get("TimeOfDay", 12.0) - 12.0) < 0.1:
                     c["Data"]["TimeOfDay"] = 15.8

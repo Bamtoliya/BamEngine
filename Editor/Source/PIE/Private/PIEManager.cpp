@@ -11,6 +11,7 @@
 #include "InputManager.h"
 #include "NavigationSystem.h"
 #include "GraphGameplayApi.h"
+#include "Renderer.h"
 #include <chrono>
 
 IMPLEMENT_SINGLETON(PIEManager)
@@ -139,6 +140,8 @@ void PIEManager::FinishPlaySession()
 {
     Engine::SceneTransitionManager::Destroy();
     Engine::GraphGameplayLibrary::ResetSessionState();
+    if (Engine::Renderer::IsCreated())
+        Engine::Renderer::Get().ResetGlobalMaterialParams();
     m_State = EPlayState::Edit;
     m_SingleStepRequested = false;
 }

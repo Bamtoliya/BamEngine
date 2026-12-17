@@ -493,6 +493,11 @@ private:
 	std::wstring m_WeatherOcclusionDepthName;
 	RHIPipeline* m_WeatherOcclusionPipeline = nullptr;
 	bool m_WeatherOcclusionDepthValid = false;
+	vec4 m_WeatherOcclusionLastBounds{ 0.0f };
+	vec2 m_WeatherMapDrift{ 0.0f };
+	double m_WeatherMapDriftLastTime = 0.0;
+	bool m_WeatherMapDriftInitialized = false;
+	const Scene* m_LastGlobalParamScene = nullptr;
 };
 
 END

@@ -263,6 +263,11 @@ void Engine::DeferredSceneRenderer::Free()
 		Safe_Release(buffer);
 	m_WeatherOcclusionPipeline = nullptr;
 	m_WeatherOcclusionDepthValid = false;
+	m_WeatherOcclusionLastBounds = vec4(0.0f);
+	m_WeatherMapDrift = vec2(0.0f);
+	m_WeatherMapDriftLastTime = 0.0;
+	m_WeatherMapDriftInitialized = false;
+	m_LastGlobalParamScene = nullptr;
 	m_LightingPipeline = nullptr;
 	for (RenderPassID* pass : { &m_WeatherOcclusionPassID, &m_SssBlurPassID, &m_SssCompositePassID, &m_TemporalPassID, &m_TranslucentMotionPassID, &m_MotionPassID, &m_DecalPassID, &m_ForwardDecalPassID, &m_TranslucentDepthPassID, &m_OitAccumPassID, &m_OitCompositePassID, &m_ShadowTransmittancePassID, &m_DistortionWritePassID, &m_DistortionCompositePassID })
 	{
@@ -356,7 +361,21 @@ void Engine::DeferredSceneRenderer::Submit(const CameraBuffer& cameraBuffer, Sce
 			m_FoliageTrail.Origin.x, m_FoliageTrail.Origin.y, 1.0f / FoliageTrail::WorldSpan, 1.0f);
 	}
 	viewCamera.surfaceWetness = passes.AcceptSceneMeshes ? environment.SurfaceWetness : 0.0f;
-	viewCamera.globalMaterialParams = Renderer::Get().GetGlobalMaterialParams();
+	if (passes.AcceptSceneMeshes)
+	{
+		if (m_LastGlobalParamScene && sceneToQuery != m_LastGlobalParamScene)
+		{
+			Renderer::Get().ResetGlobalMaterialParams();
+			m_WeatherMapDrift = vec2(0.0f);
+			m_WeatherMapDriftInitialized = false;
+		}
+		m_LastGlobalParamScene = sceneToQuery;
+		viewCamera.globalMaterialParams = Renderer::Get().GetGlobalMaterialParams();
+	}
+	else
+	{
+		viewCamera.globalMaterialParams.fill(vec4(0.0f));
+	}
 	viewCamera.worldStampBounds = vec4(0.0f);
 	viewCamera.worldStampTextureIndex = RHI::INVALID_BINDLESS_INDEX;
 	if (passes.AcceptSceneMeshes && m_WorldStamp.Valid && m_WorldStamp.LatestBindlessIndex != RHI::INVALID_BINDLESS_INDEX)
@@ -379,8 +398,22 @@ void Engine::DeferredSceneRenderer::Submit(const CameraBuffer& cameraBuffer, Sce
 		{
 			const vec2 windDir(viewCamera.foliageWind.directionSpeedStrength.x, viewCamera.foliageWind.directionSpeedStrength.y);
 			const f32 driftSpeed = viewCamera.foliageWind.directionSpeedStrength.z * 0.35f;
-			const vec2 drift = windDir * (driftSpeed * viewCamera.time);
-			viewCamera.weatherMapParams = vec4(drift.x, drift.y, 1.0f / w.WeatherMapScale, w.WeatherMapContrast);
+			const double now = static_cast<double>(viewCamera.time);
+			if (!m_WeatherMapDriftInitialized || now < m_WeatherMapDriftLastTime)
+			{
+				m_WeatherMapDriftLastTime = now;
+				m_WeatherMapDriftInitialized = true;
+			}
+			else
+			{
+				const f32 dt = static_cast<f32>((std::clamp)(now - m_WeatherMapDriftLastTime, 0.0, 0.25));
+				m_WeatherMapDrift += windDir * (driftSpeed * dt);
+				// 누적 좌표가 과도하게 커져 float 정밀도가 떨어지지 않도록 타일 주기로 감싼다.
+				m_WeatherMapDrift.x = std::fmod(m_WeatherMapDrift.x, w.WeatherMapScale);
+				m_WeatherMapDrift.y = std::fmod(m_WeatherMapDrift.y, w.WeatherMapScale);
+				m_WeatherMapDriftLastTime = now;
+			}
+			viewCamera.weatherMapParams = vec4(m_WeatherMapDrift.x, m_WeatherMapDrift.y, 1.0f / w.WeatherMapScale, w.WeatherMapContrast);
 		}
 		const bool needOcclusion = (w.Accumulation > 0.001f || w.Rain > 0.01f || environment.SurfaceWetness > 0.01f);
 		SubmitWeatherOcclusionPass(viewCamera, passes, sceneToQuery, needOcclusion, viewCamera);
@@ -1400,7 +1433,7 @@ void Engine::DeferredSceneRenderer::SubmitWeatherOcclusionPass(const CameraBuffe
 	constexpr uint32 occRes = 512u;
 	constexpr f32 occSpan = 64.0f;
 	constexpr f32 occHalf = occSpan * 0.5f;
-	constexpr f32 occDepthRange = 120.0f;
+	constexpr f32 occDepthRange = 240.0f;
 	constexpr uint32 maxOccluders = 256u;
 
 	if (m_WeatherOcclusionDepthName.empty())
@@ -1450,15 +1483,16 @@ void Engine::DeferredSceneRenderer::SubmitWeatherOcclusionPass(const CameraBuffe
 	if (!occPass)
 		return;
 
-	// 카메라 XZ를 0.5m(4텍셀) 배수로 스냅해 이동 시 처마 경계 깜빡임을 방지한다.
+	// 카메라 XZ는 0.5m(4텍셀), Y는 16m 배수로 스냅해 이동 시 처마 경계·고도 깜빡임을 방지한다.
 	const f32 cx = std::floor(viewCamera.cameraPosition.x * 2.0f) * 0.5f;
 	const f32 cz = std::floor(viewCamera.cameraPosition.z * 2.0f) * 0.5f;
-	const f32 topY = viewCamera.cameraPosition.y + 80.0f;
+	const f32 topY = std::floor((viewCamera.cameraPosition.y + 120.0f) / 16.0f) * 16.0f + 16.0f;
 
 	struct OccluderDraw
 	{
 		Mesh* mesh = nullptr;
 		InstanceData instance{};
+		f32 distSq = 0.0f;
 	};
 	std::vector<OccluderDraw> draws;
 	draws.reserve(64u);
@@ -1466,38 +1500,56 @@ void Engine::DeferredSceneRenderer::SubmitWeatherOcclusionPass(const CameraBuffe
 	const auto& reg = scene->GetRegistry();
 	for (auto [entity, meshComp, transComp] : reg.view<const StaticMeshRendererComponent, const WorldTransformComponent>().each())
 	{
-		if (draws.size() >= maxOccluders)
-			break;
 		if (!meshComp.castShadow || !IsComponentEnabled(reg, entity, meshComp))
 			continue;
-		if (const auto* flag = reg.try_get<FlagComponent>(entity); flag && !HasFlag(flag->flags, EEntityFlag::Active | EEntityFlag::Visible))
+		if (const auto* flag = reg.try_get<FlagComponent>(entity);
+			flag && (!flag->IsActiveInHierarchy() || !flag->IsVisibleInHierarchy() || HasFlag(flag->effectiveFlags, EEntityFlag::Dead)))
 			continue;
 		auto* mesh = meshComp.meshHandle.Get();
 		if (!mesh || !mesh->GetPositionBuffer() || !mesh->GetIndexBuffer() || mesh->GetIndexCount() == 0)
 			continue;
 
-		const vec3 pos(transComp.worldMatrix[3]);
-		if (std::abs(pos.x - cx) > occHalf + 24.0f || std::abs(pos.z - cz) > occHalf + 24.0f)
+		// 원점 기준이 아닌 메시 월드 AABB로 차폐 영역(±occHalf)과 교차 여부를 판정해 대형 지붕 누락을 방지한다.
+		const vec3 localMin = mesh->GetMin();
+		const vec3 localMax = mesh->GetMax();
+		const vec3 localCenter = (localMin + localMax) * 0.5f;
+		const vec3 localExtent = glm::max((localMax - localMin) * 0.5f, vec3(0.0f));
+		const vec3 worldCenter = vec3(transComp.worldMatrix * vec4(localCenter, 1.0f));
+		const f32 extX = std::abs(transComp.worldMatrix[0][0]) * localExtent.x + std::abs(transComp.worldMatrix[1][0]) * localExtent.y + std::abs(transComp.worldMatrix[2][0]) * localExtent.z;
+		const f32 extZ = std::abs(transComp.worldMatrix[0][2]) * localExtent.x + std::abs(transComp.worldMatrix[1][2]) * localExtent.y + std::abs(transComp.worldMatrix[2][2]) * localExtent.z;
+		if (worldCenter.x + extX < cx - occHalf || worldCenter.x - extX > cx + occHalf ||
+			worldCenter.z + extZ < cz - occHalf || worldCenter.z - extZ > cz + occHalf)
 			continue;
 
+		const f32 dx = worldCenter.x - cx;
+		const f32 dz = worldCenter.z - cz;
 		OccluderDraw item{};
 		item.mesh = mesh;
 		item.instance.worldMatrix = transComp.worldMatrix;
 		item.instance.pickingData = vec4(0.0f);
 		item.instance.customData = vec4(0.0f);
+		item.distSq = dx * dx + dz * dz;
 		draws.push_back(item);
+	}
+	if (draws.size() > maxOccluders)
+	{
+		std::nth_element(draws.begin(), draws.begin() + maxOccluders, draws.end(),
+			[](const OccluderDraw& a, const OccluderDraw& b) { return a.distSq < b.distSq; });
+		draws.resize(maxOccluders);
 	}
 
 	occPass->SetEnabled(true);
+	const vec4 currentBounds(cx, cz, topY, 1.0f / occSpan);
 	const mat4 occView = glm::lookAtLH(vec3(cx, topY, cz), vec3(cx, topY - 1.0f, cz), vec3(0.0f, 0.0f, 1.0f));
 	const mat4 occProj = glm::orthoLH_ZO(-occHalf, occHalf, -occHalf, occHalf, 0.1f, occDepthRange);
 	const CameraBuffer occCamera = CameraBuffer::FromMatrices(occView, occProj, vec3(cx, topY, cz), viewCamera.time);
 
 	renderer.RegisterViewportCamera(occCamera, occPass, false, passes.Geometry);
 	renderer.SubmitCustomCommand(
-		[this, occCamera, draws = std::move(draws)](f32, RenderPass*) -> EResult
+		[this, occCamera, currentBounds, draws = std::move(draws)](f32, RenderPass*) -> EResult
 		{
 			m_WeatherOcclusionDepthValid = true;
+			m_WeatherOcclusionLastBounds = currentBounds;
 			if (draws.empty())
 				return EResult::Success;
 			auto* rhi = Renderer::Get().GetRHI();
@@ -1550,9 +1602,15 @@ void Engine::DeferredSceneRenderer::SubmitWeatherOcclusionPass(const CameraBuffe
 			return EResult::Success;
 		}, m_WeatherOcclusionPassID);
 
-	if (geomPass->GetPriority() > 0u || m_WeatherOcclusionDepthValid)
+	if (geomPass->GetPriority() > 0u)
 	{
-		outCamera.weatherOcclusionBounds = vec4(cx, cz, topY, 1.0f / occSpan);
+		outCamera.weatherOcclusionBounds = currentBounds;
+		outCamera.weatherOcclusionTextureIndex = bindlessIdx;
+	}
+	else if (m_WeatherOcclusionDepthValid && m_WeatherOcclusionLastBounds.w > 0.0f)
+	{
+		// 지오메트리 패스 우선순위가 0이면 직전 프레임 깊이 맵과 당시 바운드를 짝맞춰 1프레임 밀림을 막는다.
+		outCamera.weatherOcclusionBounds = m_WeatherOcclusionLastBounds;
 		outCamera.weatherOcclusionTextureIndex = bindlessIdx;
 	}
 }
