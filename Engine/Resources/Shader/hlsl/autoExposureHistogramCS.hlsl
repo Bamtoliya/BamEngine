@@ -16,7 +16,13 @@ void main(uint3 pixel : SV_DispatchThreadID, uint index : SV_GroupIndex)
     if (all(pixel.xy < gParams.SourceSize))
     {
         float3 color = gSource.Load(int3(pixel.xy, 0)).rgb;
-        InterlockedAdd(s_Bins[LuminanceToBin(ExposureLuminance(color))], 1);
+        if (!any(isnan(color)) && !any(isinf(color)))
+        {
+            const float2 uv = (float2(pixel.xy) + 0.5f) / max(float2(gParams.SourceSize), 1.0f);
+            const float2 centered = uv * 2.0f - 1.0f;
+            const uint weight = 1u + uint(round(3.0f * exp(-dot(centered, centered) * 3.5f)));
+            InterlockedAdd(s_Bins[LuminanceToBin(ExposureLuminance(color))], weight);
+        }
     }
     GroupMemoryBarrierWithGroupSync();
 

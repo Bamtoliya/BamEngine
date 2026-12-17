@@ -1397,6 +1397,15 @@ PS_OUTPUT main(PS_INPUT input)
 #if DEBUG_TILE_LIGHT_HEATMAP
     color = ApplyTileHeatmapDebug(color, tileLightCount, input.Position.xy);
 #endif
+    if (any(isnan(color)) || any(isinf(color)))
+        color = float3(0.0f, 0.0f, 0.0f);
+    color = clamp(color, 0.0f, 65000.0f);
+    if (separateScatter)
+    {
+        if (any(isnan(scatterOut)) || any(isinf(scatterOut)))
+            scatterOut = float3(0.0f, 0.0f, 0.0f);
+        scatterOut = clamp(scatterOut, 0.0f, 65000.0f);
+    }
     PS_OUTPUT output = MakeOutput(float4(color, diffuseSample.a));
     if (separateScatter) output.ScatterDiffuse = float4(scatterOut, 1.0f);
     return output;

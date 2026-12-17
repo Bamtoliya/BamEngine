@@ -2,6 +2,15 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-17] UR-11 13차: 자동 노출 중심 가중 측광 및 HDR FP16 오버플로·NaN 방어(P2-2 일부)
+
+- **자동 노출 중심 가중 측광 및 NaN/Inf 방어 (`autoExposureHistogramCS.hlsl`)**:
+  - 화면 중앙부 가우시안 가중치(`1u + round(3.0f * exp(-dot(centered, centered) * 3.5f))`)를 적용해 하늘·가장자리 밝기에 의한 노출 흔들림을 줄이고, `!any(isnan(color)) && !any(isinf(color))` 가드로 비정상 픽셀의 히스토그램 오염을 차단했다.
+- **FP16(`65504`) 오버플로 방지 및 NaN 방어 (`lightingPS.hlsl`)**:
+  - `MakeOutput` 직전에 `color`와 `scatterOut`의 `isnan`/`isinf`를 `0`으로 치환하고 `[0.0, 65000.0]`으로 클램핑해 `RGBA16F` HDR 버퍼의 `Inf` 및 블룸 번짐을 차단했다.
+- **검증 상태**:
+  - 라이브 에디터 셰이더 핫 리로드(오류 0건) 및 `NatureValley` `Auto Exposure` 임시 활성화 MCP 캡처(D3D12 오류 0건, 이후 `false` 원복) 확인 완료. (물리 럭스/EV100 전면 단위 통일은 기존 씬 마이그레이션 정책 결정 후 후속 진행.)
+
 ### [2026-12-17] UR-11 12차: CameraBuffer GroundWetnessGrid Bindless 텍스처 분리(P4-4)
 
 - **`CameraBuffer` · `CommonData` 90.2% 축소 (`CameraBuffer.h`, `common.hlsli`, `BINDING_LAYOUT.md`)**:

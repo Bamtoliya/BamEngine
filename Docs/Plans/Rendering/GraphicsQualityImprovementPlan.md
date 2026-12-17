@@ -264,3 +264,5 @@ Phase 2 이후 코드 변경에 들어가기 전에 다음 3가지를 확정하�
   - `cloudSunCache.hlsli`·`cloudSunCacheCS.hlsl`·`DeferredSceneRenderer.cpp`: `HEIGHT 64→128`, 범위 `30km→15km`, `substeps 4→8` 상향(`EnvironmentCloudCumulusStudy` MCP 검증).
 - **2026-12-17 12차 반영 및 실환경 검증 완료 (`P4-4`: `CameraBuffer` `GroundWetnessGrid` Bindless 텍스처 분리)**:
   - `CameraBuffer.h`·`common.hlsli`·`surfaceWetness.hlsli`·`DeferredSceneRenderer.h/.cpp`·`BINDING_LAYOUT.md`: `GroundWetnessWater[1024]` 제거로 `CameraBuffer` `18,144 B → 1,776 B` 축소, `64×64 R32_FLOAT` Bindless 텍스처 전환(`EnvironmentRainImpactStudy`·`NatureValley` MCP 검증).
+- **2026-12-17 13차 반영 및 실환경 검증 완료 (`P2-2` 일부: 중심 가중 측광 + FP16 오버플로·NaN 방어)**:
+  - `autoExposureHistogramCS.hlsl`·`lightingPS.hlsl`: 중앙 가우시안 측광 가중치 및 `MakeOutput` 직전 `65000.0` FP16 클램프·NaN/Inf 가드 적용(`NatureValley` 핫 리로드·`Auto Exposure` MCP 검증). (전면 Lux/EV100 단위 통일은 기존 씬 마이그레이션 정책 확정 후 후속.)
