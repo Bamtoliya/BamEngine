@@ -18,6 +18,7 @@
 #include "SkyAtmosphereComponent.h"
 #include "TimeManager.h"
 #include "WorldTransformComponent.h"
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 
@@ -32,6 +33,14 @@ namespace
 		vec4 Falloff{ 0.0f };
 	};
 	static_assert(sizeof(LocalFogData) == 48);
+
+	struct FluidVolumeData
+	{
+		mat4 WorldToLocal{ 1.0f };
+		vec4 BoundsAndDensity{ 4.0f, 4.0f, 4.0f, 0.0f }; // xyz: BoundsHalfExtents, w: DensityScale
+		vec4 ColorAndGrid{ 0.75f, 0.78f, 0.82f, 48.0f }; // rgb: FogColor, w: GridDimension
+	};
+	static_assert(sizeof(FluidVolumeData) == 96);
 
 	struct AtmosphereParams
 	{
@@ -49,6 +58,10 @@ namespace
 		f32 GlobalFogWindInfluence = 1.0f;
 		LocalFogData LocalFogVolumes[MaxLocalFogVolumes]{};
 		Engine::UnderwaterViewData Underwater;
+		// 기존 816바이트 ABI 보존 후 오프셋 816부터 3D GPU 유체 연기 볼륨 메타데이터 확장
+		uint32 FluidVolumeCount = 0;
+		uint32 _FluidPad[3]{};
+		FluidVolumeData FluidVolumes[Engine::MAX_ACTIVE_FLUID_VOLUMES]{};
 	};
 	static_assert(MAX_SHADOW_CASCADES == 3);
 	static_assert(offsetof(AtmosphereParams, ShadowMatrices) == 96);
@@ -56,7 +69,8 @@ namespace
 	static_assert(offsetof(AtmosphereParams, LocalFogCount) == 304 && offsetof(AtmosphereParams, UnderwaterEnabled) == 308);
 	static_assert(offsetof(AtmosphereParams, GlobalFogNoiseStrength) == 312);
 	static_assert(offsetof(AtmosphereParams, LocalFogVolumes) == 320);
-	static_assert(offsetof(AtmosphereParams, Underwater) == 704 && sizeof(AtmosphereParams) == 816);
+	static_assert(offsetof(AtmosphereParams, Underwater) == 704);
+	static_assert(offsetof(AtmosphereParams, FluidVolumeCount) == 816 && sizeof(AtmosphereParams) == 1216);
 }
 
 Engine::AtmosphereEffect::AtmosphereEffect()
@@ -153,7 +167,7 @@ Engine::f32 Engine::AtmosphereEffect::ReadFloat(const char* name) const
 	return value;
 }
 
-Engine::EResult Engine::AtmosphereEffect::SubmitPass(f32, RenderPassID passID, const wstring& sourceRT)
+Engine::EResult Engine::AtmosphereEffect::SubmitPass(f32 dt, RenderPassID passID, const wstring& sourceRT)
 {
 	if (!m_Pipeline || !m_Pipeline->GetNativeHandle() || !m_Inputs || !m_Inputs->IsValid() || !m_Inputs->SourceScene)
 		return EResult::Fail;
@@ -226,11 +240,13 @@ Engine::EResult Engine::AtmosphereEffect::SubmitPass(f32, RenderPassID passID, c
 		if (params.LocalFogCount == MaxLocalFogVolumes)
 			break;
 	}
+	const bool hasFluid = !SelectActiveFluidVolumeEntities(world, camera.cameraPosition, MAX_ACTIVE_FLUID_VOLUMES).empty();
+	m_FluidLastFrame = hasFluid;
 	const bool hasFog = params.FogSettings.x > 0.0f || params.LocalFogCount != 0u;
 	const LightComponent* primaryLight = nullptr;
 	bool wantsDirectionalShadow = false;
-	// 물속 빛줄기(R4c)도 태양 그림자 맵을 쓴다.
-	if ((hasFog && params.FogColorAndScattering.w > 0.0f) || waterOptics)
+	// 물속 빛줄기(R4c)와 3D 유체 연기 자가 그림자도 태양 방향광·그림자 맵을 쓴다.
+	if ((hasFog && params.FogColorAndScattering.w > 0.0f) || hasFluid || waterOptics)
 	{
 		const uint32 shadowFlags = static_cast<uint32>(ELightFlags::CastShadows | ELightFlags::UseInDeferredRendering);
 		for (auto [entity, light] : world.view<LightComponent>().each())
@@ -267,13 +283,15 @@ Engine::EResult Engine::AtmosphereEffect::SubmitPass(f32, RenderPassID passID, c
 		}
 	}
 	params.Flare.z *= 1.0f - immersion;
-	if (!hasFog && params.Flare.z <= 0.0f && params.UnderwaterEnabled == 0u)
+	if (!hasFog && !hasFluid && params.Flare.z <= 0.0f && params.UnderwaterEnabled == 0u)
 		return EResult::Fail;
 
+	Scene* sourceScene = m_Inputs->SourceScene;
 	const wstring shadowName = wantsDirectionalShadow ? m_Inputs->DirectionalShadowRT : wstring{};
 	Renderer::Get().SubmitCustomCommand(
-		[pipeline = m_Pipeline, sourceRT, posName = m_Inputs->PositionRT, diffuseName = m_Inputs->DiffuseRT,
-			translucentName = m_Inputs->TranslucentDepthRT, shadowName, camera, params, water = m_Inputs->Water, rippleMap]
+		[this, pipeline = m_Pipeline, sourceRT, posName = m_Inputs->PositionRT, diffuseName = m_Inputs->DiffuseRT,
+			translucentName = m_Inputs->TranslucentDepthRT, shadowName, camera, params, water = m_Inputs->Water,
+			rippleMap, sourceScene, dt, hasFluid]
 		(f32, RenderPass*) mutable -> EResult
 		{
 			auto& targets = RenderTargetManager::Get();
@@ -282,6 +300,30 @@ Engine::EResult Engine::AtmosphereEffect::SubmitPass(f32, RenderPassID passID, c
 			const auto* diffuse = targets.GetRenderTarget(diffuseName);
 			if (!src || !src->GetTexture() || !pos || !pos->GetTexture() || !diffuse || !diffuse->GetTexture())
 				return EResult::Fail;
+
+			auto* rhi = Renderer::Get().GetRHI();
+			constexpr uint32 slot = MAX_MATERIAL_TEXTURE_SLOTS;
+
+			// 3D GPU 유체 연기 시뮬레이션 (씬에 활성 FluidSmokeVolumeComponent가 있을 때만 실행, 없으면 비용 0)
+			if (hasFluid && sourceScene)
+			{
+				m_FluidManager.SimulateFrame(rhi, sourceScene->GetRegistry(), camera.cameraPosition, dt, camera.time);
+				const auto& activeFluids = m_FluidManager.GetActiveVolumes();
+				const uint32 count = std::min<uint32>(static_cast<uint32>(activeFluids.size()), MAX_ACTIVE_FLUID_VOLUMES);
+				params.FluidVolumeCount = count;
+				for (uint32 i = 0; i < count; ++i)
+				{
+					const auto& view = activeFluids[i];
+					auto& dst = params.FluidVolumes[i];
+					dst.WorldToLocal = view.WorldToLocal;
+					dst.BoundsAndDensity = vec4(view.BoundsHalfExtents, view.DensityScale);
+					dst.ColorAndGrid = vec4(view.FogColor, static_cast<f32>(view.GridDimension));
+				}
+			}
+			else if (m_FluidManager.GetAllocatedSlotCount() > 0u)
+			{
+				m_FluidManager.Shutdown();
+			}
 
 			const auto* translucent = translucentName.empty() ? nullptr : targets.GetRenderTarget(translucentName);
 			auto* translucentDepth = translucent ? translucent->GetTexture() : nullptr;
@@ -302,8 +344,6 @@ Engine::EResult Engine::AtmosphereEffect::SubmitPass(f32, RenderPassID passID, c
 			desc.MinFilter = desc.MagFilter = desc.MipFilter = ESamplerFilter::Point;
 			desc.AddressU = desc.AddressV = desc.AddressW = ESamplerAddressMode::Clamp;
 			auto* sampler = SamplerManager::Get().GetOrCreateSampler(desc);
-			auto* rhi = Renderer::Get().GetRHI();
-			constexpr uint32 slot = MAX_MATERIAL_TEXTURE_SLOTS;
 			// 물 표면 아래(R4b): 조명 패스가 물 패스에 묶은 것과 같은 물 조명 값(b1)·하늘 큐브(t11)·SkyView LUT(t14, space3).
 			// 받지 못한 프레임은 고정 계수 수중 경로로 돌아간다. 패스 샘플러는 s0 하나라 큐브·LUT도 점 샘플링한다(천정 한 방향만 읽는다).
 			if (params.Underwater.ScatterTint.w > 0.5f && (!sampler || !water || water->Constants.empty() ||
@@ -321,6 +361,23 @@ Engine::EResult Engine::AtmosphereEffect::SubmitPass(f32, RenderPassID passID, c
 				if (!rippleSampler || IsFailure(rhi->BindTextureSampler(rippleMap, rippleSampler, 0)))
 					params.Underwater.Caustics.x = 0.0f;
 			}
+			// 3D 유체 밀도 텍스처(t5..t8, space3) 및 전용 삼선형 클램프 샘플러(s1, space1) 바인딩
+			if (params.FluidVolumeCount > 0u)
+			{
+				SamplerDesc fluidSamplerDesc{};
+				fluidSamplerDesc.MinFilter = fluidSamplerDesc.MagFilter = fluidSamplerDesc.MipFilter = ESamplerFilter::Linear;
+				fluidSamplerDesc.AddressU = fluidSamplerDesc.AddressV = fluidSamplerDesc.AddressW = ESamplerAddressMode::Clamp;
+				auto* fluidSampler = SamplerManager::Get().GetOrCreateSampler(fluidSamplerDesc);
+				const auto& activeFluids = m_FluidManager.GetActiveVolumes();
+				bool fluidBound = fluidSampler && IsSuccess(rhi->BindMaterialSampler(fluidSampler, 1u));
+				for (uint32 i = 0; i < params.FluidVolumeCount && fluidBound; ++i)
+				{
+					fluidBound = activeFluids[i].DensityTempSRV &&
+						IsSuccess(rhi->BindTexture(activeFluids[i].DensityTempSRV, slot + 5u + i));
+				}
+				if (!fluidBound)
+					params.FluidVolumeCount = 0u;
+			}
 			if (!sampler || IsFailure(rhi->BindTextureSampler(src->GetTexture(), sampler, slot)) ||
 				IsFailure(rhi->BindTextureSampler(pos->GetTexture(), sampler, slot + 1)) ||
 				IsFailure(rhi->BindTextureSampler(diffuse->GetTexture(), sampler, slot + 2)) ||
@@ -329,7 +386,13 @@ Engine::EResult Engine::AtmosphereEffect::SubmitPass(f32, RenderPassID passID, c
 				IsFailure(rhi->BindConstantBuffer(&camera, sizeof(camera), 0)) ||
 				IsFailure(rhi->BindConstantBuffer(&params, sizeof(params), 2)) || IsFailure(rhi->BindPipeline(pipeline)))
 				return EResult::Fail;
-			return rhi->Draw(3);
+			const EResult drawResult = rhi->Draw(3);
+			if (params.FluidVolumeCount > 0u)
+			{
+				for (uint32 i = 0; i < MAX_ACTIVE_FLUID_VOLUMES; ++i)
+					rhi->BindTexture(nullptr, slot + 5u + i);
+			}
+			return drawResult;
 		}, passID);
 	return EResult::Success;
 }

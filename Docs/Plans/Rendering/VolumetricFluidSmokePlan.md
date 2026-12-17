@@ -1,7 +1,7 @@
 # 3D GPU Fluid 기반 볼류메트릭 연기/안개 설계 (VolumetricFluidSmokePlan)
 
 - **작성일**: 2026-12-18 (기준 커밋: `2ca16d66`)
-- **상태**: 설계 확정 (`시작 전`, Phase F1~F4 예정)
+- **상태**: 완료 (`Phase F1~F4` 구현, 빌드·CTest 및 `NatureValley` 라이브 에디터 MCP 실환경 검증 완료)
 - **상위 색인**: [Rendering 개발 계획 색인](INDEX.md)
 
 ---
@@ -98,7 +98,7 @@
 
 | 단계 | 범위 | 주요 산출물 및 검증 기준 |
 | --- | --- | --- |
-| **Phase F1** | 기반 · RHI · 컴포넌트 | `RHI::CreateTexture`(3D + `isUAV`) 및 `ResourceBarrierUAV` 동작 검증, `FluidSmokeVolumeComponent` 정의·리플렉션·로캘 키(`Engine.csv`) 등록, 단위 테스트(`FluidSmokeCheck` 또는 확장 검사) |
-| **Phase F2** | 5-Pass Compute 솔버 | `FluidSimulationManager` + `fluidInject/Advect/Divergence/PressureJacobi/ProjectCS.hlsl` 구현, `WindComponent` 연동 및 발산·음수 밀도·경계 유출 검증 |
-| **Phase F3** | 볼류메트릭 렌더링 통합 | `AtmosphereEffect` Bindless 연동 + `postProcessAtmospherePS.hlsl` OBB 레이마칭·자가 그림자 통합, 기존 `LocalFogVolume`과의 혼합 정합성 확인 |
-| **Phase F4** | 인터랙션 · LOD · 성능 검증 | `FoliageInteractorComponent` 연동(연기 가르기), 거리 기반 해상도/스텝 LOD, GPU 타임스탬프 계측(목표: `64³` 1볼륨 시뮬레이션 ≤ `0.6 ms`, 레이마칭 ≤ `0.8 ms`) 및 `NatureValley` MCP 실환경 검증 |
+| **Phase F1** | 기반 · RHI · 컴포넌트 | **완료** (`DirectX12RHI` Texture3D UAV 바인딩, `FluidSmokeVolumeComponent`·리플렉션·`Engine.csv`, `FluidSmokeCheck` 빌드/CTest 통과) |
+| **Phase F2** | 5-Pass Compute 솔버 | **완료** (`FluidSimulationManager` + `fluidInject/Advect/Divergence/PressureJacobi/ProjectCS.hlsl`, `WindComponent` 연동, 셰이더 컴파일·`FluidSmokeCheck` 통과) |
+| **Phase F3** | 볼류메트릭 렌더링 통합 | **완료** (`AtmosphereEffect` `t5~t8, space3` + `s1, space1` 연동, `postProcessAtmospherePS.hlsl` OBB 레이마칭·자가 그림자·깊이 클리핑, `NatureValley` MCP 캡처 확인) |
+| **Phase F4** | 인터랙션 · LOD · 성능 검증 | **완료** (`FoliageInteractorComponent` 속도 추적·연기 가르기, 난류 분출·MacCormack(BFECC) 보정·디테일 침식, 거리 스텝 LOD `12/18/24`, `FluidSmokeCheck` CTest 통과 및 `NatureValley` MCP `GrassInteractor` 연기 가르기·깊이 클리핑 실환경 검증 완료) |

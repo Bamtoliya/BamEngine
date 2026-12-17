@@ -30,8 +30,8 @@ This document tracks implementation details, architectural decisions, and techni
   - `FoliageInteractorComponent`의 프레임 간 월드 이동 속도를 추적해 최대 8개(`FluidSimParams`, 368B)를 볼륨 로컬로 투영, 연기 가르기 및 와류 교란을 구현했다.
   - 분출원 시간 변화 3D 난류 변조 + 초기 와류 시드, Vorticity Confinement 스케일 보정, MacCormack(BFECC) 2차 보정(8-이웃 Min/Max 클램핑), 레이마칭 고주파 디테일 침식·코어 AO 대비 강화, 카메라 거리 기반 스텝 LOD(`24/18/12`)를 적용했다.
 - **검증 상태**:
-  - **검증 완료**: Phase F1~F3 사용자 빌드·셰이더 컴파일(`CompileShaders`)·`FluidSmokeCheck`/`SceneReflectionCheck` CTest 통과, `NatureValley` 라이브 에디터 MCP 캡처 및 로그 오류 0건 확인.
-  - **미검증(재확인 필요)**: Phase F4(인터랙터 교란·MacCormack·디테일 침식·거리 LOD) 반영 후 재빌드, `FluidSmokeCheck` CTest, 에디터 실환경 인터랙터 교란 및 GPU 타임스탬프 계측(`64³` 시뮬레이션 ≤ `0.6 ms`, 레이마칭 ≤ `0.8 ms`).
+  - **검증 완료**: Phase F1~F4 전체 사용자 빌드·셰이더 컴파일(`CompileShaders`)·`FluidSmokeCheck`/`SceneReflectionCheck` CTest 통과, `NatureValley` 라이브 에디터 MCP 캡처(로그 오류 0건, 난류 말림·자가 그림자 개선, `GrassInteractor` 볼륨 진입 시 연기 가르기 및 깊이 클리핑 확인 후 원복) 완료.
+  - **미검증**: `64³` 단일 볼륨 전용 GPU 타임스탬프 패스 프로파일링(`≤ 0.6 ms` 시뮬레이션 / `≤ 0.8 ms` 레이마칭 세부 수치).
 
 ### [2026-12-18] 연막 자가 그림자·풍향 기울기 및 전 시스템 바람 방향 일원화
 

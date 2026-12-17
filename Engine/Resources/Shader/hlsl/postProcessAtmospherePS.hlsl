@@ -3,12 +3,20 @@
 #include "waterSurface.hlsli"
 
 static const uint MAX_LOCAL_FOG_VOLUMES = 8u;
+static const uint MAX_ACTIVE_FLUID_VOLUMES = 4u;
 
 struct LocalFogData
 {
     float4 CenterAndRadius;
     float4 ColorAndDensity;
     float4 Falloff;
+};
+
+struct FluidVolumeData
+{
+    float4x4 WorldToLocal;
+    float4 BoundsAndDensity; // xyz: BoundsHalfExtents, w: DensityScale
+    float4 ColorAndGrid;     // rgb: FogColor, w: GridDimension
 };
 
 struct AtmosphereParams
@@ -33,6 +41,9 @@ struct AtmosphereParams
     float4 WaterScatterTint; // rgb: 머티리얼 ScatterTint, w: 1이면 물 표면 광학(아래 ResolveWaterOptics)
     float4 WaterSurface;     // x: 정지 수면 Y, y: 파도 진폭 배율(0이면 파도 없음, R6c-3 수심 감쇠), z: 배율을 곱한 파도 진폭 합(m), w: 음수면 고정 파도 시각 −w
     float4 WaterCausticParams; // x: 커스틱 세기(0이면 잔물결 맵이 묶이지 않음), y: 잔물결 세기
+    uint FluidVolumeCount;
+    uint3 _FluidPad;
+    FluidVolumeData FluidVolumes[MAX_ACTIVE_FLUID_VOLUMES];
 };
 
 struct PSInput
@@ -46,6 +57,11 @@ Texture2D<float4> gPosition : register(t1, space3);
 Texture2D<float4> gDiffuse : register(t2, space3);
 Texture2D<float> gShadow : register(t3, space3);
 Texture2D<float> gTranslucentDepth : register(t4, space3);
+Texture3D<float2> gFluidDensity0 : register(t5, space3);
+Texture3D<float2> gFluidDensity1 : register(t6, space3);
+Texture3D<float2> gFluidDensity2 : register(t7, space3);
+Texture3D<float2> gFluidDensity3 : register(t8, space3);
+SamplerState gFluidLinearClamp : register(s1, space1);
 ConstantBuffer<AtmosphereParams> gAtmosphere : register(b0, space3);
 
 float SampleCascade(float3 worldPosition, uint cascade)
@@ -314,6 +330,160 @@ float3 ResolveVolume(float3 sceneColor, float2 uv, bool hasSurface, float3 surfa
     return sceneColor * transmittance + scattering;
 }
 
+float SampleFluidDensityRaw(uint volumeIndex, float3 uvw)
+{
+    if (volumeIndex == 0u) return gFluidDensity0.SampleLevel(gFluidLinearClamp, uvw, 0.0f).x;
+    if (volumeIndex == 1u) return gFluidDensity1.SampleLevel(gFluidLinearClamp, uvw, 0.0f).x;
+    if (volumeIndex == 2u) return gFluidDensity2.SampleLevel(gFluidLinearClamp, uvw, 0.0f).x;
+    return gFluidDensity3.SampleLevel(gFluidLinearClamp, uvw, 0.0f).x;
+}
+
+bool IntersectFluidOBB(float3 localOrigin, float3 localDir, float3 halfExtents, float maxDist, out float2 interval)
+{
+    interval = float2(0.0f, 0.0f);
+    float3 safeDir = float3(
+        abs(localDir.x) < 1e-6f ? (localDir.x >= 0.0f ? 1e-6f : -1e-6f) : localDir.x,
+        abs(localDir.y) < 1e-6f ? (localDir.y >= 0.0f ? 1e-6f : -1e-6f) : localDir.y,
+        abs(localDir.z) < 1e-6f ? (localDir.z >= 0.0f ? 1e-6f : -1e-6f) : localDir.z);
+    float3 invDir = 1.0f / safeDir;
+    float3 t0 = (-halfExtents - localOrigin) * invDir;
+    float3 t1 = ( halfExtents - localOrigin) * invDir;
+    float3 tMinV = min(t0, t1);
+    float3 tMaxV = max(t0, t1);
+    float tNear = max(max(tMinV.x, tMinV.y), tMinV.z);
+    float tFar = min(min(tMaxV.x, tMaxV.y), tMaxV.z);
+    interval = float2(max(tNear, 0.0f), min(tFar, maxDist));
+    return interval.y > interval.x;
+}
+
+float SampleFluidVolumeDensity(uint volumeIndex, FluidVolumeData vol, float3 localPos, bool applyDetail, out float outEdgeWeight)
+{
+    const float3 halfExtents = max(vol.BoundsAndDensity.xyz, float3(0.05f, 0.05f, 0.05f));
+    const float3 normAbs = abs(localPos) / halfExtents;
+    const float maxAxis = max(normAbs.x, max(normAbs.y, normAbs.z));
+    // 볼륨 경계 외곽 12% 소프트 페이드로 박스 절단면 방지
+    const float edgeWeight = 1.0f - smoothstep(0.88f, 1.0f, maxAxis);
+    outEdgeWeight = edgeWeight;
+    if (edgeWeight <= 0.0f)
+        return 0.0f;
+
+    const float3 uvw = saturate(localPos / (halfExtents * 2.0f) + 0.5f);
+    const float rawDensity = max(SampleFluidDensityRaw(volumeIndex, uvw), 0.0f);
+    if (rawDensity <= 0.002f)
+        return 0.0f;
+
+    float sculpted = rawDensity;
+    if (applyDetail)
+    {
+        // 격자 해상도 이상의 미세 연기 말림 가장자리 침식 (저밀도 외곽일수록 선명하게 조각)
+        const float3 detailP = localPos * 0.95f + float3(0.0f, -commonData.Time * 0.55f, 0.0f);
+        const float detailN = SampleFogClumpNoise3D(detailP);
+        const float erosion = (1.0f - detailN) * 0.32f * (1.0f - saturate(rawDensity * 0.9f));
+        sculpted = max(rawDensity - erosion, 0.0f) * lerp(0.72f, 1.32f, detailN);
+    }
+    return sculpted * vol.BoundsAndDensity.w * edgeWeight;
+}
+
+float3 ResolveFluidSmoke(float3 sceneColor, float2 uv, bool hasSurface, float3 surface)
+{
+    const uint count = min(gAtmosphere.FluidVolumeCount, MAX_ACTIVE_FLUID_VOLUMES);
+    if (count == 0u)
+        return sceneColor;
+
+    float2 ndc = uv * float2(2.0f, -2.0f) + float2(-1.0f, 1.0f);
+    float4 nearPoint = mul(commonData.InvViewProjection, float4(ndc, 0.0f, 1.0f));
+    float4 midPoint = mul(commonData.InvViewProjection, float4(ndc, 0.5f, 1.0f));
+    float3 start = nearPoint.xyz / nearPoint.w;
+    float3 direction = normalize(midPoint.xyz / midPoint.w - start);
+
+    float distanceLimit = 1000.0f;
+    if (hasSurface)
+        distanceLimit = clamp(dot(surface - start, direction), 0.0f, distanceLimit);
+    if (gAtmosphere.LightColor.w > 0.5f)
+    {
+        float depth = gTranslucentDepth.SampleLevel(g_PassSampler, uv, 0);
+        float startZ = mul(commonData.View, float4(start, 1.0f)).z;
+        float directionZ = mul(commonData.View, float4(direction, 0.0f)).z;
+        if (depth > 0.0f && directionZ > 0.0001f)
+            distanceLimit = min(distanceLimit, max((depth - startZ) / directionZ, 0.0f));
+    }
+
+    uint sceneW, sceneH;
+    gScene.GetDimensions(sceneW, sceneH);
+    const float stepJitter = AtmosphereIGN(uv * float2(sceneW, sceneH));
+
+    const float3 toSun = normalize(gAtmosphere.LightDirectionAndIntensity.xyz + float3(0.0f, 1e-5f, 0.0f));
+    const float g = 0.58f;
+    const float cosine = dot(direction, toSun);
+    const float phase = (1.0f - g * g) / pow(max(1.0f + g * g - 2.0f * g * cosine, 0.05f), 1.5f);
+    const float lightIntensity = max(gAtmosphere.LightDirectionAndIntensity.w, 0.0f);
+    const float3 sunLight = (lightIntensity > 0.0f)
+        ? gAtmosphere.LightColor.rgb * (lightIntensity * lerp(0.65f, 1.45f, saturate(phase * 0.50f)))
+        : float3(0.82f, 0.85f, 0.90f);
+
+    float3 scattering = float3(0.0f, 0.0f, 0.0f);
+    float transmittance = 1.0f;
+
+    [loop]
+    for (uint v = 0u; v < count && transmittance >= 0.005f; ++v)
+    {
+        const FluidVolumeData vol = gAtmosphere.FluidVolumes[v];
+        const float3 halfExtents = max(vol.BoundsAndDensity.xyz, float3(0.05f, 0.05f, 0.05f));
+        const float3 localOrigin = mul(vol.WorldToLocal, float4(start, 1.0f)).xyz;
+        const float3 localDir = mul((float3x3)vol.WorldToLocal, direction);
+
+        float2 interval;
+        if (!IntersectFluidOBB(localOrigin, localDir, halfExtents, distanceLimit, interval))
+            continue;
+
+        // 카메라 거리 기반 레이마칭 스텝 LOD (근거리 24 / 중거리 18 / 원거리 12)
+        const float radiusScale = max(halfExtents.x, max(halfExtents.y, halfExtents.z));
+        const float distRatio = interval.x / max(radiusScale, 0.5f);
+        const uint stepCount = (distRatio < 4.0f) ? 24u : ((distRatio < 10.0f) ? 18u : 12u);
+        const bool useDetailNoise = distRatio < 12.0f;
+
+        const float stepLen = (interval.y - interval.x) / float(stepCount);
+        const float3 localSunDir = normalize(mul((float3x3)vol.WorldToLocal, toSun) + float3(0.0f, 1e-5f, 0.0f));
+        const float3 albedo = vol.ColorAndGrid.rgb;
+
+        [loop]
+        for (uint s = 0u; s < stepCount && transmittance >= 0.005f; ++s)
+        {
+            const float t = interval.x + (float(s) + stepJitter) * stepLen;
+            const float3 localPos = localOrigin + localDir * t;
+            float edgeWeight = 0.0f;
+            const float density = SampleFluidVolumeDensity(v, vol, localPos, useDetailNoise, edgeWeight);
+            if (density <= 0.001f)
+                continue;
+
+            // 3-step 태양 자가 그림자 + Dual-lobe Beer-Lambert + Powder (입체 명암 대비 강화)
+            float unusedEdge = 0.0f;
+            const float d0 = SampleFluidVolumeDensity(v, vol, localPos + localSunDir * (radiusScale * 0.12f), false, unusedEdge);
+            const float d1 = SampleFluidVolumeDensity(v, vol, localPos + localSunDir * (radiusScale * 0.30f), false, unusedEdge);
+            const float d2 = SampleFluidVolumeDensity(v, vol, localPos + localSunDir * (radiusScale * 0.58f), false, unusedEdge);
+            const float shadowOD = d0 * (radiusScale * 0.22f) + d1 * (radiusScale * 0.28f) + d2 * (radiusScale * 0.38f);
+            const float sunSelfShadow = max(exp(-shadowOD * 2.6f), exp(-shadowOD * 0.65f) * 0.24f);
+            const float powder = lerp(0.50f, 1.25f, 1.0f - exp(-density * stepLen * 2.1f));
+
+            const float relYNorm = saturate((localPos.y / halfExtents.y) * 0.5f + 0.5f);
+            const float heightShade = lerp(0.36f, 1.12f, relYNorm);
+            const float coreAO = lerp(1.0f, 0.42f, saturate(density * 0.45f) * (1.0f - relYNorm * 0.45f));
+            const float3 worldPos = start + direction * t;
+            const float cascadeVis = (lightIntensity > 0.0f && gAtmosphere.ShadowSplitsAndBias.z > 0.0f)
+                ? LightVisibility(worldPos)
+                : 1.0f;
+
+            const float3 ambientTerm = albedo * (heightShade * coreAO * 0.38f);
+            const float3 sunTerm = albedo * sunLight * (sunSelfShadow * powder * cascadeVis * 1.25f);
+            const float segmentT = exp(-density * stepLen);
+            scattering += transmittance * (1.0f - segmentT) * (ambientTerm + sunTerm);
+            transmittance *= segmentT;
+        }
+    }
+
+    return sceneColor * transmittance + scattering;
+}
+
 float SunVisibility(float2 uv, float radius, float aspect)
 {
     static const float2 offsets[5] = {
@@ -547,13 +717,16 @@ float4 main(PSInput input) : SV_TARGET
 {
     float4 source = gScene.SampleLevel(g_PassSampler, input.TexCoord, 0);
     const bool fog = gAtmosphere.FogSettings.x > 0.0f || gAtmosphere.LocalFogCount != 0u;
+    const bool fluid = gAtmosphere.FluidVolumeCount != 0u;
     const bool underwater = gAtmosphere.UnderwaterEnabled != 0u;
-    if (fog || underwater)
+    if (fog || fluid || underwater)
     {
         bool hasSurface = gDiffuse.SampleLevel(g_PassSampler, input.TexCoord, 0).a >= 0.01f;
         float3 surface = gPosition.SampleLevel(g_PassSampler, input.TexCoord, 0).xyz;
         if (fog)
             source.rgb = ResolveVolume(source.rgb, input.TexCoord, hasSurface, surface);
+        if (fluid)
+            source.rgb = ResolveFluidSmoke(source.rgb, input.TexCoord, hasSurface, surface);
         if (underwater)
             source.rgb = ResolveUnderwater(source.rgb, input.TexCoord, hasSurface, surface);
     }

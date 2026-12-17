@@ -67,6 +67,12 @@ std::vector<Engine::DeferredProfileShader> Engine::GetDeferredProfileShaders(con
 			{ L"PostProcess_BloomUpsamplePS", L"bloomUpsamplePS.cso", Stage::Fragment },
 			{ L"PostProcess_BloomCompositePS", L"bloomCompositePS.cso", Stage::Fragment },
 			{ L"PostProcess_AtmospherePS", L"postProcessAtmospherePS.cso", Stage::Fragment, true },
+			// 3D GPU 유체 연기 시뮬레이션 Compute 셰이더 (Texture3D UAV는 DirectX12 전용)
+			{ L"Resources/Shader/fluidInjectCS", L"fluidInjectCS.cso", Stage::Compute, true },
+			{ L"Resources/Shader/fluidAdvectCS", L"fluidAdvectCS.cso", Stage::Compute, true },
+			{ L"Resources/Shader/fluidDivergenceCS", L"fluidDivergenceCS.cso", Stage::Compute, true },
+			{ L"Resources/Shader/fluidPressureJacobiCS", L"fluidPressureJacobiCS.cso", Stage::Compute, true },
+			{ L"Resources/Shader/fluidProjectCS", L"fluidProjectCS.cso", Stage::Compute, true },
 			// 자동 노출은 Compute UAV를 쓰므로 DirectX12에서만 동작한다.
 			{ L"PostProcess_AutoExposureHistogramCS", L"autoExposureHistogramCS.cso", Stage::Compute, true },
 			{ L"PostProcess_AutoExposureAdaptCS", L"autoExposureAdaptCS.cso", Stage::Compute, true },

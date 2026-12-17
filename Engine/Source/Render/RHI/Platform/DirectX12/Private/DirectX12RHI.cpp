@@ -2749,16 +2749,25 @@ EResult DirectX12RHI::ApplyShaderResources()
             const bool isCube = texture->GetDimension() == ETextureDimension::TextureCube && resourceDesc.DepthOrArraySize == 6;
             const bool isTex2D = resourceDesc.Dimension == D3D12_RESOURCE_DIMENSION_TEXTURE2D
                 && (resourceDesc.DepthOrArraySize == 1 || isCube) && resourceDesc.SampleDesc.Count == 1;
-            if (!isTex2D || IsDepthFormat(ToDXGIFormat(texture->GetFormat())) ||
+            const bool isTex3D = texture->GetDimension() == ETextureDimension::Texture3D
+                && resourceDesc.Dimension == D3D12_RESOURCE_DIMENSION_TEXTURE3D && resourceDesc.SampleDesc.Count == 1;
+            if ((!isTex2D && !isTex3D) || IsDepthFormat(ToDXGIFormat(texture->GetFormat())) ||
                 (resourceDesc.Flags & D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS) == 0)
             {
-                ENGINE_LOG_ERROR("Compute storage texture must be a single-sample color Texture2D or TextureCube created with UAV access.");
+                ENGINE_LOG_ERROR("Compute storage texture must be a single-sample color Texture2D, Texture3D, or TextureCube created with UAV access.");
                 return EResult::NotImplemented;
             }
 
             uavView.Format = resourceDesc.Format;
             const uint32 mip = m_ComputeStorageTextureMips[slot];
-            if (isCube)
+            if (isTex3D)
+            {
+                uavView.ViewDimension = D3D12_UAV_DIMENSION_TEXTURE3D;
+                uavView.Texture3D.MipSlice = mip;
+                uavView.Texture3D.FirstWSlice = 0;
+                uavView.Texture3D.WSize = (std::max)(1u, static_cast<uint32>(resourceDesc.DepthOrArraySize) >> mip);
+            }
+            else if (isCube)
             {
                 uavView.ViewDimension = D3D12_UAV_DIMENSION_TEXTURE2DARRAY;
                 uavView.Texture2DArray.MipSlice = mip;

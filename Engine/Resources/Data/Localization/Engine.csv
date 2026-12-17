@@ -46,6 +46,11 @@
 ,CATEGORY_ENTITY,Entity,엔티티
 ,CATEGORY_EVENT,Event,이벤트
 ,CATEGORY_FLOW,Flow,흐름
+,CATEGORY_FLUID_APPEARANCE,Fluid Appearance,유체 외형
+,CATEGORY_FLUID_BOUNDS,Fluid Bounds,유체 영역
+,CATEGORY_FLUID_INTERACTION,Fluid Interaction,유체 상호작용
+,CATEGORY_FLUID_SIMULATION,Fluid Simulation,유체 시뮬레이션
+,CATEGORY_FLUID_SOURCE,Fluid Source,유체 분출원
 ,CATEGORY_FOG_COLOR,Fog Color,안개 색상
 ,CATEGORY_FOG_PARAMETERS,Fog Parameters,안개 매개변수
 ,CATEGORY_FOG_PLACEMENT,Fog Placement,안개 배치
@@ -192,6 +197,7 @@
 ,ENUM_CURVE_INTERP_MODE,Curve Interpolation Mode,커브 보간 모드
 ,ENUM_DEPTH_OF_FIELD_MODE,Depth of Field Mode,피사계 심도 모드
 ,ENUM_ENTITY_FLAG,Entity Flags,엔티티 플래그
+,ENUM_FLUID_GRID_RESOLUTION,Grid Resolution,격자 해상도
 ,ENUM_FOG_TYPE,Fog Type,안개 타입
 ,ENUM_LIGHT_FLAGS,Light Flags,조명 플래그
 ,ENUM_LIGHT_TYPE,Light Type,조명 타입
@@ -235,6 +241,9 @@
 ,Engine::EEntityFlag.None,None,없음
 ,Engine::EEntityFlag.Paused,Paused,일시정지
 ,Engine::EEntityFlag.Visible,Visible,표시
+,Engine::EFluidGridResolution.High,High (64³),높음 (64³)
+,Engine::EFluidGridResolution.Low,Low (32³),낮음 (32³)
+,Engine::EFluidGridResolution.Medium,Medium (48³),보통 (48³)
 ,Engine::EFogType.Exponential,Exponential,지수
 ,Engine::EFogType.ExponentialHeight,Exponential Height,높이 기반 지수
 ,Engine::EFogType.Linear,Linear,선형
@@ -1323,7 +1332,18 @@
 ,PROP_FLIPX,FlipX,X 반전
 ,PROP_FLIPY,FlipY,Y 반전
 ,PROP_FLOOR_HEIGHT,Floor Height,바닥 높이
+,PROP_FLUID_BOUNDS_HALF_EXTENTS,Bounds Half Extents (m),영역 반크기 (m)
+,PROP_FLUID_BUOYANCY,Buoyancy,부력
 ,PROP_FLUID_DENSITY,Fluid Density (kg/m³),유체 밀도(kg/m³)
+,PROP_FLUID_DENSITY_SCALE,Density Scale,밀도 배율
+,PROP_FLUID_DISSIPATION,Dissipation,감쇠율
+,PROP_FLUID_ENABLE_INTERACTORS,Enable Interactors,인터랙터 교란 사용
+,PROP_FLUID_GRID_PRESET,Grid Resolution,격자 해상도
+,PROP_FLUID_INJECTION_RATE,Injection Rate,주입 속도
+,PROP_FLUID_SOURCE_OFFSET,Source Offset (m),분출원 오프셋 (m)
+,PROP_FLUID_SOURCE_RADIUS,Source Radius (m),분출원 반경 (m)
+,PROP_FLUID_USE_SCENE_WIND,Use Scene Wind,씬 바람 연동
+,PROP_FLUID_VORTICITY,Vorticity,소용돌이 강도
 ,PROP_FOCUS_BONE,Focus Bone,포커스 본
 ,PROP_FOCUS_DISTANCE,Focus Distance (m),초점 거리 (m)
 ,PROP_FOCUS_RANGE,Focus Range (m),초점 범위 (m)
@@ -2078,6 +2098,7 @@
 ,STRUCT_EVENT_BINDING,Event Binding,이벤트 바인딩
 ,STRUCT_FLAG,Flag,플래그
 ,STRUCT_FLOAT_CURVE,Float Curve,실수 커브
+,STRUCT_FLUID_SMOKE_VOLUME,Fluid Smoke Volume,유체 연기 볼륨
 ,STRUCT_FOG,Fog,안개
 ,STRUCT_FOLIAGE_INTERACTOR,Foliage Interactor,식생 인터랙터
 ,STRUCT_GRAPH_BINDING,Graph Binding,그래프 연결

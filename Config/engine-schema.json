@@ -841,6 +841,31 @@
       ]
     },
     {
+      "name": "EFluidGridResolution",
+      "qualifiedName": "Engine::EFluidGridResolution",
+      "access": "none",
+      "isScoped": true,
+      "isUnsigned": true,
+      "underlyingType": "uint32",
+      "metadata": {
+        "DisplayName": "ENUM_FLUID_GRID_RESOLUTION"
+      },
+      "entries": [
+        {
+          "name": "Low",
+          "value": 0
+        },
+        {
+          "name": "Medium",
+          "value": 1
+        },
+        {
+          "name": "High",
+          "value": 2
+        }
+      ]
+    },
+    {
       "name": "EFogType",
       "qualifiedName": "Engine::EFogType",
       "access": "none",
@@ -9723,6 +9748,284 @@
           "metadata": {
             "DisplayName": "PROP_KEYS",
             "Editable": true
+          }
+        }
+      ],
+      "functions": []
+    },
+    {
+      "name": "FluidSmokeVolumeComponent",
+      "qualifiedName": "Engine::FluidSmokeVolumeComponent",
+      "kind": "struct",
+      "access": "none",
+      "isAbstract": false,
+      "bases": [],
+      "metadata": {
+        "Category": "CATEGORY_RENDER",
+        "Component": true,
+        "DisplayName": "STRUCT_FLUID_SMOKE_VOLUME"
+      },
+      "properties": [
+        {
+          "name": "IsEnabled",
+          "qualifiedName": "Engine::FluidSmokeVolumeComponent::IsEnabled",
+          "access": "public",
+          "type": "bool",
+          "canonicalType": "bool",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "ComponentEnable": true,
+            "DisplayName": "PROP_ENABLED",
+            "Editable": true,
+            "Optional": true
+          }
+        },
+        {
+          "name": "GridPreset",
+          "qualifiedName": "Engine::FluidSmokeVolumeComponent::GridPreset",
+          "access": "public",
+          "type": "EFluidGridResolution",
+          "canonicalType": "enum Engine::EFluidGridResolution",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_FLUID_SIMULATION",
+            "DisplayName": "PROP_FLUID_GRID_PRESET",
+            "Editable": true,
+            "Optional": true
+          }
+        },
+        {
+          "name": "BoundsHalfExtents",
+          "qualifiedName": "Engine::FluidSmokeVolumeComponent::BoundsHalfExtents",
+          "access": "public",
+          "type": "vec3",
+          "canonicalType": "struct glm::vec<3, float>",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_FLUID_BOUNDS",
+            "DisplayName": "PROP_FLUID_BOUNDS_HALF_EXTENTS",
+            "Editable": true,
+            "Optional": true,
+            "Range": "0.25f, 100.0f, 0.1f",
+            "RangeMax": 100,
+            "RangeMin": 0.25,
+            "Step": 0.10000000000000001
+          }
+        },
+        {
+          "name": "DensityScale",
+          "qualifiedName": "Engine::FluidSmokeVolumeComponent::DensityScale",
+          "access": "public",
+          "type": "f32",
+          "canonicalType": "float",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_FLUID_APPEARANCE",
+            "DisplayName": "PROP_FLUID_DENSITY_SCALE",
+            "Editable": true,
+            "Optional": true,
+            "Range": "0.0f, 10.0f, 0.05f",
+            "RangeMax": 10,
+            "RangeMin": 0,
+            "Step": 0.050000000000000003
+          }
+        },
+        {
+          "name": "FogColor",
+          "qualifiedName": "Engine::FluidSmokeVolumeComponent::FogColor",
+          "access": "public",
+          "type": "vec3",
+          "canonicalType": "struct glm::vec<3, float>",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_FLUID_APPEARANCE",
+            "Color": "",
+            "DisplayName": "PROP_FOG_COLOR",
+            "Editable": true,
+            "Optional": true
+          }
+        },
+        {
+          "name": "SourceOffset",
+          "qualifiedName": "Engine::FluidSmokeVolumeComponent::SourceOffset",
+          "access": "public",
+          "type": "vec3",
+          "canonicalType": "struct glm::vec<3, float>",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_FLUID_SOURCE",
+            "DisplayName": "PROP_FLUID_SOURCE_OFFSET",
+            "Editable": true,
+            "Optional": true,
+            "Range": "-100.0f, 100.0f, 0.1f",
+            "RangeMax": 100,
+            "RangeMin": -100,
+            "Step": 0.10000000000000001
+          }
+        },
+        {
+          "name": "SourceRadius",
+          "qualifiedName": "Engine::FluidSmokeVolumeComponent::SourceRadius",
+          "access": "public",
+          "type": "f32",
+          "canonicalType": "float",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_FLUID_SOURCE",
+            "DisplayName": "PROP_FLUID_SOURCE_RADIUS",
+            "Editable": true,
+            "Optional": true,
+            "Range": "0.05f, 50.0f, 0.05f",
+            "RangeMax": 50,
+            "RangeMin": 0.050000000000000003,
+            "Step": 0.050000000000000003
+          }
+        },
+        {
+          "name": "InjectionRate",
+          "qualifiedName": "Engine::FluidSmokeVolumeComponent::InjectionRate",
+          "access": "public",
+          "type": "f32",
+          "canonicalType": "float",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_FLUID_SOURCE",
+            "DisplayName": "PROP_FLUID_INJECTION_RATE",
+            "Editable": true,
+            "Optional": true,
+            "Range": "0.0f, 20.0f, 0.05f",
+            "RangeMax": 20,
+            "RangeMin": 0,
+            "Step": 0.050000000000000003
+          }
+        },
+        {
+          "name": "Buoyancy",
+          "qualifiedName": "Engine::FluidSmokeVolumeComponent::Buoyancy",
+          "access": "public",
+          "type": "f32",
+          "canonicalType": "float",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_FLUID_SIMULATION",
+            "DisplayName": "PROP_FLUID_BUOYANCY",
+            "Editable": true,
+            "Optional": true,
+            "Range": "-10.0f, 20.0f, 0.05f",
+            "RangeMax": 20,
+            "RangeMin": -10,
+            "Step": 0.050000000000000003
+          }
+        },
+        {
+          "name": "Vorticity",
+          "qualifiedName": "Engine::FluidSmokeVolumeComponent::Vorticity",
+          "access": "public",
+          "type": "f32",
+          "canonicalType": "float",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_FLUID_SIMULATION",
+            "DisplayName": "PROP_FLUID_VORTICITY",
+            "Editable": true,
+            "Optional": true,
+            "Range": "0.0f, 10.0f, 0.05f",
+            "RangeMax": 10,
+            "RangeMin": 0,
+            "Step": 0.050000000000000003
+          }
+        },
+        {
+          "name": "Dissipation",
+          "qualifiedName": "Engine::FluidSmokeVolumeComponent::Dissipation",
+          "access": "public",
+          "type": "f32",
+          "canonicalType": "float",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_FLUID_SIMULATION",
+            "DisplayName": "PROP_FLUID_DISSIPATION",
+            "Editable": true,
+            "Optional": true,
+            "Range": "0.8f, 1.0f, 0.001f",
+            "RangeMax": 1,
+            "RangeMin": 0.80000000000000004,
+            "Step": 0.001
+          }
+        },
+        {
+          "name": "UseSceneWind",
+          "qualifiedName": "Engine::FluidSmokeVolumeComponent::UseSceneWind",
+          "access": "public",
+          "type": "bool",
+          "canonicalType": "bool",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_FLUID_INTERACTION",
+            "DisplayName": "PROP_FLUID_USE_SCENE_WIND",
+            "Editable": true,
+            "Optional": true
+          }
+        },
+        {
+          "name": "WindInfluence",
+          "qualifiedName": "Engine::FluidSmokeVolumeComponent::WindInfluence",
+          "access": "public",
+          "type": "f32",
+          "canonicalType": "float",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_FLUID_INTERACTION",
+            "DisplayName": "PROP_LOCAL_FOG_WIND_INFLUENCE",
+            "EditCondition": "UseSceneWind",
+            "Editable": true,
+            "Optional": true,
+            "Range": "0.0f, 4.0f, 0.05f",
+            "RangeMax": 4,
+            "RangeMin": 0,
+            "Step": 0.050000000000000003
+          }
+        },
+        {
+          "name": "EnableInteractors",
+          "qualifiedName": "Engine::FluidSmokeVolumeComponent::EnableInteractors",
+          "access": "public",
+          "type": "bool",
+          "canonicalType": "bool",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_FLUID_INTERACTION",
+            "DisplayName": "PROP_FLUID_ENABLE_INTERACTORS",
+            "Editable": true,
+            "Optional": true
           }
         }
       ],
