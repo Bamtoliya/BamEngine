@@ -45,7 +45,8 @@ namespace
 		vec4 ShadowSplitsAndBias{ 0.0f };
 		uint32 LocalFogCount = 0;
 		uint32 UnderwaterEnabled = 0;
-		uint32 LocalFogPadding[2]{};
+		f32 GlobalFogNoiseStrength = 0.0f;
+		f32 GlobalFogWindInfluence = 1.0f;
 		LocalFogData LocalFogVolumes[MaxLocalFogVolumes]{};
 		Engine::UnderwaterViewData Underwater;
 	};
@@ -53,6 +54,7 @@ namespace
 	static_assert(offsetof(AtmosphereParams, ShadowMatrices) == 96);
 	static_assert(offsetof(AtmosphereParams, ShadowSplitsAndBias) == 288);
 	static_assert(offsetof(AtmosphereParams, LocalFogCount) == 304 && offsetof(AtmosphereParams, UnderwaterEnabled) == 308);
+	static_assert(offsetof(AtmosphereParams, GlobalFogNoiseStrength) == 312);
 	static_assert(offsetof(AtmosphereParams, LocalFogVolumes) == 320);
 	static_assert(offsetof(AtmosphereParams, Underwater) == 704 && sizeof(AtmosphereParams) == 816);
 }
@@ -71,6 +73,8 @@ Engine::AtmosphereEffect::AtmosphereEffect()
 	addFloat("MaxDistance", 80.0f, 1.0f, 1000.0f, "PROP_POST_PROCESS_ATMOSPHERE_MAX_DISTANCE");
 	addFloat("SunScattering", 0.35f, 0.0f, 2.0f, "PROP_POST_PROCESS_ATMOSPHERE_SUN_SCATTERING");
 	addFloat("FlareIntensity", 0.15f, 0.0f, 2.0f, "PROP_POST_PROCESS_ATMOSPHERE_FLARE_INTENSITY");
+	addFloat("FogNoiseStrength", 0.0f, 0.0f, 1.0f, "PROP_POST_PROCESS_ATMOSPHERE_FOG_NOISE_STRENGTH");
+	addFloat("FogWindInfluence", 1.0f, 0.0f, 4.0f, "PROP_POST_PROCESS_ATMOSPHERE_FOG_WIND_INFLUENCE");
 	const vec3 color(0.67f, 0.75f, 0.81f);
 	m_Parameters.emplace("FogColor", MaterialParameter(EMaterialParameterType::Float3, &color, sizeof(color),
 		0, 0.0f, 1.0f, "PROP_POST_PROCESS_ATMOSPHERE_FOG_COLOR", true));
@@ -166,6 +170,8 @@ Engine::EResult Engine::AtmosphereEffect::SubmitPass(f32, RenderPassID passID, c
 	const bool enabled = IsEnabled();
 	AtmosphereParams params{};
 	params.FogSettings = vec4(enabled ? ReadFloat("FogDensity") : 0.0f, ReadFloat("FogHeight"), ReadFloat("HeightFalloff"), ReadFloat("MaxDistance"));
+	params.GlobalFogNoiseStrength = enabled ? glm::clamp(ReadFloat("FogNoiseStrength"), 0.0f, 1.0f) : 0.0f;
+	params.GlobalFogWindInfluence = enabled ? glm::clamp(ReadFloat("FogWindInfluence"), 0.0f, 4.0f) : 1.0f;
 	vec3 fogColor{};
 	std::memcpy(&fogColor, m_Parameters.at("FogColor").data.data(), sizeof(fogColor));
 	params.FogColorAndScattering = vec4(fogColor, ReadFloat("SunScattering"));
@@ -213,6 +219,9 @@ Engine::EResult Engine::AtmosphereEffect::SubmitPass(f32, RenderPassID passID, c
 		fog.CenterAndRadius = vec4(center, glm::clamp(volume.Radius, 0.05f, 1000.0f));
 		fog.ColorAndDensity = vec4(glm::clamp(volume.FogColor, vec3(0.0f), vec3(1.0f)), glm::min(volume.Density, 2.0f));
 		fog.Falloff.x = glm::clamp(volume.EdgeFalloff, 0.01f, 1.0f);
+		fog.Falloff.y = std::isfinite(volume.NoiseStrength) ? glm::clamp(volume.NoiseStrength, 0.0f, 1.0f) : 0.0f;
+		fog.Falloff.z = std::isfinite(volume.NoiseScale) ? glm::clamp(volume.NoiseScale, 0.05f, 4.0f) : 0.35f;
+		fog.Falloff.w = std::isfinite(volume.WindInfluence) ? glm::clamp(volume.WindInfluence, 0.0f, 4.0f) : 1.0f;
 		if (params.LocalFogCount == MaxLocalFogVolumes)
 			break;
 	}

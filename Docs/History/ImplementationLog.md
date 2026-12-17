@@ -2,6 +2,16 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-17] 지상 Volumetric Fog 및 LocalFogVolume 바람 이류(2단계)
+
+- **컴포넌트·후처리 파라미터·로캘 (`LocalFogVolumeComponent.h`, `AtmosphereEffect.cpp`, `Engine.csv`, `English.json`, `Korean.json`)**:
+  - `LocalFogVolumeComponent`에 `NoiseStrength`(기본 `0.0`), `NoiseScale`(기본 `0.35`), `WindInfluence`(기본 `1.0`)를 `ALLOW_MISSING`으로 추가했다.
+  - `AtmosphereEffect`에 `FogNoiseStrength`(기본 `0.0`), `FogWindInfluence`(기본 `1.0`)를 추가하고, `AtmosphereParams`(816B ABI 유지) 및 `LocalFogData.Falloff.yzw`에 패킹했다.
+- **3D 바람 이류 노이즈 셰이더 (`postProcessAtmospherePS.hlsl`)**:
+  - `SampleFogAdvectedNoise3D`(2옥타브 3D Quintic 노이즈)와 `commonData.FoliageWind` 이류 벡터를 `IntegrateFogRange`에 통합해 전역 안개와 국소 볼륨 안개/연막이 바람 방향을 따라 흘러가도록 구현했다(`NoiseStrength == 0`이면 기존 균일 밀도 유지).
+- **검증 상태**:
+  - 사용자 `GenerateLocalization CompileShaders Engine Editor` 빌드 완료 및 `EnvironmentCloudCumulusStudy` MCP에서 `Volumetric Atmosphere`(`FogNoiseStrength=0.7`, `FogWindInfluence=1.5`) 활성화·렌더링·D3D12/셰이더 오류 0건 확인 후 원복 완료.
+
 ### [2026-12-17] 하늘 구름 동적 WeatherMap 이류·진화 및 고도 바람 전단(1단계)
 
 - **컴포넌트·로캘 확장 (`VolumetricCloudComponent.h`, `Engine.csv`, `English.json`, `Korean.json`)**:

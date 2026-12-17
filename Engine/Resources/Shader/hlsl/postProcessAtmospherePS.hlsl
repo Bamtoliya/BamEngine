@@ -23,7 +23,8 @@ struct AtmosphereParams
     float4 ShadowSplitsAndBias;
     uint LocalFogCount;
     uint UnderwaterEnabled;
-    uint2 LocalFogPadding;
+    float GlobalFogNoiseStrength;
+    float GlobalFogWindInfluence;
     LocalFogData LocalFogVolumes[MAX_LOCAL_FOG_VOLUMES];
     float4 WaterMinimumAndImmersion;
     float4 WaterMaximumAndDensity;
@@ -100,12 +101,49 @@ float AtmosphereIGN(float2 pixelPos)
     return frac(52.9829189f * frac(dot(jittered, float2(0.06711056f, 0.00583715f))));
 }
 
+float FogHash31(float3 p)
+{
+    p = frac(p * float3(0.1031f, 0.1030f, 0.0973f));
+    p += dot(p, p.yxz + 33.33f);
+    return frac((p.x + p.y) * p.z);
+}
+
+float FogValueNoise3D(float3 p)
+{
+    const float3 i = floor(p);
+    const float3 f = frac(p);
+    const float3 u = f * f * f * (f * (f * 6.0f - 15.0f) + 10.0f);
+    const float n000 = FogHash31(i + float3(0.0f, 0.0f, 0.0f));
+    const float n100 = FogHash31(i + float3(1.0f, 0.0f, 0.0f));
+    const float n010 = FogHash31(i + float3(0.0f, 1.0f, 0.0f));
+    const float n110 = FogHash31(i + float3(1.0f, 1.0f, 0.0f));
+    const float n001 = FogHash31(i + float3(0.0f, 0.0f, 1.0f));
+    const float n101 = FogHash31(i + float3(1.0f, 0.0f, 1.0f));
+    const float n011 = FogHash31(i + float3(0.0f, 1.0f, 1.0f));
+    const float n111 = FogHash31(i + float3(1.0f, 1.0f, 1.0f));
+    const float nx00 = lerp(n000, n100, u.x);
+    const float nx10 = lerp(n010, n110, u.x);
+    const float nx01 = lerp(n001, n101, u.x);
+    const float nx11 = lerp(n011, n111, u.x);
+    return lerp(lerp(nx00, nx10, u.y), lerp(nx01, nx11, u.y), u.z);
+}
+
+float SampleFogAdvectedNoise3D(float3 p)
+{
+    return FogValueNoise3D(p) * 0.65f + FogValueNoise3D(p * 2.13f + float3(7.1f, 3.7f, 11.3f)) * 0.35f;
+}
+
 void IntegrateFogRange(float3 start, float3 direction, float2 interval, uint stepCount, uint localMask,
     float3 globalAmbient, float3 sun, float stepJitter, inout float3 scattering, inout float transmittance)
 {
     const bool hasLocalFog = localMask != 0u;
     if (interval.y <= interval.x || (!hasLocalFog && gAtmosphere.FogSettings.x <= 0.0f))
         return;
+
+    const float2 windDir = commonData.FoliageWind.DirectionSpeedStrength.xy;
+    const float windSpeed = commonData.FoliageWind.DirectionSpeedStrength.z;
+    const float windStr = max(commonData.FoliageWind.DirectionSpeedStrength.w, 0.25f);
+    const float3 windAdvect = float3(windDir.x, 0.0f, windDir.y) * (commonData.Time * max(windSpeed, 0.5f) * windStr);
 
     float previous = interval.x;
     [loop]
@@ -116,6 +154,12 @@ void IntegrateFogRange(float3 start, float3 direction, float2 interval, uint ste
         float3 samplePosition = start + direction * lerp(previous, end, stepJitter);
         float height = (gAtmosphere.FogSettings.y - samplePosition.y) * gAtmosphere.FogSettings.z;
         float density = min(gAtmosphere.FogSettings.x * exp(clamp(height, -16.0f, 8.0f)), 2.0f);
+        if (density > 0.0f && gAtmosphere.GlobalFogNoiseStrength > 0.001f)
+        {
+            const float3 globalP = (samplePosition - windAdvect * gAtmosphere.GlobalFogWindInfluence) * 0.06f;
+            const float gn = SampleFogAdvectedNoise3D(globalP);
+            density *= lerp(1.0f, 0.25f + 1.50f * gn, gAtmosphere.GlobalFogNoiseStrength);
+        }
         float3 weightedAmbient = density * globalAmbient;
         uint remainingVolumes = localMask;
         [loop]
@@ -126,7 +170,14 @@ void IntegrateFogRange(float3 start, float3 direction, float2 interval, uint ste
             const LocalFogData fog = gAtmosphere.LocalFogVolumes[index];
             const float fraction = distance(samplePosition, fog.CenterAndRadius.xyz) / fog.CenterAndRadius.w;
             const float edgeWeight = 1.0f - smoothstep(1.0f - fog.Falloff.x, 1.0f, fraction);
-            const float localDensity = edgeWeight * fog.ColorAndDensity.w;
+            float localDensity = edgeWeight * fog.ColorAndDensity.w;
+            if (localDensity > 0.0f && fog.Falloff.y > 0.001f)
+            {
+                const float3 localAdvect = windAdvect * fog.Falloff.w + float3(0.0f, commonData.Time * 0.35f * fog.Falloff.w, 0.0f);
+                const float3 localP = (samplePosition - localAdvect) * fog.Falloff.z;
+                const float ln = SampleFogAdvectedNoise3D(localP);
+                localDensity *= lerp(1.0f, 0.15f + 1.70f * ln, fog.Falloff.y);
+            }
             weightedAmbient += localDensity * fog.ColorAndDensity.rgb * 0.58f;
             density += localDensity;
         }
