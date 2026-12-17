@@ -2,6 +2,16 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-17] UR-11 7차: 식생 바람 모션 벡터 및 저알파 반투명 모션 차단(P3-4)
+
+- **식생 바람 시간 이력 셰이더 (`foliageWind.hlsli`, `motionVectorFoliageVS.hlsl`)**:
+  - `ComputeFoliageWindOffset`에 `windTime` 파라미터(기본값 `commonData.Time`)를 추가하고, `motionVectorFoliageVS.hlsl`에서 현재 시각과 이전 프레임 시각(`gMotion.Options.y`)의 바람 변위를 각각 계산해 화면 모션 벡터를 생성하도록 구현했다.
+- **프레임 시각·식생 드로우·저알파 반투명 필터링 (`Renderer.h`, `DeferredSceneRenderer.h`, `DeferredScenePostProcess.cpp`, `RendererMotion.cpp`)**:
+  - `MotionVectorInfo`에 `foliageVertexShader`, `camera`, `previousTime`을 추가하고 `m_PreviousMotionTime`으로 이전 프레임 시각을 추적했다.
+  - 반투명 모션 패스에서 `baseColor.a < 0.25f` 저알파 표면이 배경 모션 벡터를 덮어쓰지 않도록 필터링하고, 바람/강우 활성 시 카메라 45m 이내 가시 `FoliageDrawBatch`를 `motionVectorFoliageVS`로 인스턴싱 드로우했다.
+- **검증 상태**:
+  - 사용자 `x64-ninja-debug` 빌드 완료 및 `NatureValley` MCP 실환경 검증(TAA 활성 상태 `motionVectorFoliageVS`·`MotionVectorPass`·D3D12 오류 0건) 완료.
+
 ### [2026-12-17] UR-11 6차: RT 반사 ShadeHit Probe GI 연동(P3-1) 및 Probe GI 양면 재질 지원(P3-5)
 
 - **RT 반사 `ShadeHit` Probe GI 연동 (`P3-1`, `DeferredSceneRenderer.h`, `DeferredSceneLighting.cpp`, `DeferredSceneRaytracing.cpp`, `raytracedReflectionRTCS.hlsl`)**:

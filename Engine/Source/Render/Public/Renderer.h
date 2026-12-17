@@ -61,8 +61,11 @@ struct MotionVectorInfo
 	class Shader* staticVertexShader = nullptr;
 	class Shader* skinnedVertexShader = nullptr;
 	class Shader* terrainVertexShader = nullptr; // 없으면 움직인 지형은 카메라 이동만 반영한다.
+	class Shader* foliageVertexShader = nullptr;
 	class Shader* pixelShader = nullptr;
 	class RHITexture* position = nullptr; // G-Buffer 위치
+	CameraBuffer camera{};
+	f32 previousTime = 0.0f;
 	bool draw = false; // false면 다음 프레임을 위해 변환만 기록한다.
 };
 

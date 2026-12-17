@@ -11,6 +11,7 @@
 #include "MaterialInterface.h"
 #include "Texture.h"
 #include "MotionHistory.h"
+#include "FoliageRenderData.h"
 #include <algorithm>
 
 EResult Renderer::RenderMotionVectors(const MotionVectorInfo& info, MotionHistory& history, RenderPass* renderPass)
@@ -97,7 +98,7 @@ EResult Renderer::RenderMotionVectors(const MotionVectorInfo& info, MotionHistor
 		vec4 options; // x: 1이면 G-Buffer 위치 비교를 건너뛴다(반투명 단계)
 	};
 	const MotionConstants constants{ info.jitteredViewProjection, info.viewProjection, info.previousViewProjection,
-		vec4(info.translucentPhase ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f) };
+		vec4(info.translucentPhase ? 1.0f : 0.0f, info.previousTime, 0.0f, 0.0f) };
 
 	RHIPipeline* lastPipeline = nullptr;
 	const auto bindPipeline = [&](Shader* vertexShader, const Mesh& mesh, size_t layoutCount)
@@ -154,6 +155,13 @@ EResult Renderer::RenderMotionVectors(const MotionVectorInfo& info, MotionHistor
 			const auto* previous = history.FindMoved(motionKey(command.objectId, false, info.translucentPhase));
 			if (!previous || command.mesh->IsSkinned() || command.mesh->GetTopology() != ETopology::TriangleList) continue;
 			if (command.worldBounds && !FrustumCuller::TestBoundingBox(frustum, *command.worldBounds)) continue;
+			// 저알파 반투명 표면이 배경 모션 벡터를 덮어쓰지 않도록 제외한다.
+			if (info.translucentPhase && command.material)
+			{
+				MaterialConstants mc{};
+				command.material->BuildMaterialConstants(mc);
+				if (mc.baseColor.a < 0.25f) continue;
+			}
 			if (drawnInstances + batch.size() >= maxStaticInstances) break;
 
 			if (command.mesh != batchMesh || batch.size() >= maxBatch)
@@ -230,6 +238,82 @@ EResult Renderer::RenderMotionVectors(const MotionVectorInfo& info, MotionHistor
 				IsFailure(m_RHI->BindInstanceBuffer(bones.data(), static_cast<uint32>(bones.size()), sizeof(mat4))) || IsFailure(draw(*command.mesh, 1u)))
 				return EResult::Fail;
 			++drawCount;
+		}
+	}
+
+	// 근거리 바람·강우 식생의 정점 변위 모션 벡터를 그린다.
+	if (!info.translucentPhase && isReady(info.foliageVertexShader))
+	{
+		const bool hasWindOrRain = info.camera.foliageWind.directionSpeedStrength.w > 0.0f || info.camera.weatherParams.z > 0.01f;
+		const auto foliageIt = m_FoliageDrawCommands.find(info.geometryPass);
+		if (hasWindOrRain && foliageIt != m_FoliageDrawCommands.end() && !foliageIt->second.empty())
+		{
+			struct FoliageMeshDrawData
+			{
+				vec3 minBounds{ 0.0f };
+				f32 pad0 = 0.0f;
+				vec3 maxBounds{ 0.0f };
+				f32 pad1 = 0.0f;
+				FoliageTreeSpace treeSpace{};
+			};
+			static_assert(sizeof(FoliageMeshDrawData) == 176);
+
+			(void)m_RHI->BindConstantBuffer(&info.camera, sizeof(CameraBuffer), 0);
+			constexpr uint32 FoliageTrailSlot = MAX_MATERIAL_TEXTURE_SLOTS + 23;
+			RHITexture* trailTexture = nullptr;
+			if (const auto trailIt = m_FoliageTrail.find(info.geometryPass); trailIt != m_FoliageTrail.end())
+				trailTexture = trailIt->second;
+			if (trailTexture)
+				(void)m_RHI->BindTexture(trailTexture, FoliageTrailSlot);
+
+			const Frustum frustum = FrustumCuller::ExtractFrustum(info.jitteredViewProjection);
+			constexpr f32 maxFoliageMotionDistSq = 45.0f * 45.0f;
+			uint32 totalFoliageInstances = 0u;
+			vector<InstanceData> batch;
+			batch.reserve(maxBatch);
+
+			for (const auto& drawBatch : foliageIt->second)
+			{
+				if (!drawBatch.source || drawBatch.source->instances.empty()) continue;
+				const auto& source = *drawBatch.source;
+				Mesh* mesh = source.meshes[0];
+				if (!mesh || mesh->GetTopology() != ETopology::TriangleList) continue;
+				if (source.bounds && !FrustumCuller::TestBoundingBox(frustum, *source.bounds)) continue;
+				if (!bindPipeline(info.foliageVertexShader, *mesh, mesh->GetInputLayoutDescs().size())) continue;
+
+				FoliageMeshDrawData meshDrawData{};
+				if (source.treeSpace)
+					meshDrawData.treeSpace = *source.treeSpace;
+				(void)m_RHI->BindConstantBuffer(&meshDrawData, sizeof(meshDrawData), 1);
+				if (IsFailure(mesh->Bind(0))) continue;
+
+				batch.clear();
+				for (const auto& gpuInst : source.instances)
+				{
+					const vec3 delta = vec3(gpuInst.centerRadius) - info.camera.cameraPosition;
+					if (glm::dot(delta, delta) > maxFoliageMotionDistSq) continue;
+					if (totalFoliageInstances >= maxStaticInstances) break;
+					batch.push_back(gpuInst.instance);
+					++totalFoliageInstances;
+					if (batch.size() >= maxBatch)
+					{
+						const uint32 count = static_cast<uint32>(batch.size());
+						if (IsFailure(m_RHI->BindInstanceBuffer(batch.data(), count, sizeof(InstanceData))) || IsFailure(draw(*mesh, count)))
+							return EResult::Fail;
+						batch.clear();
+					}
+				}
+				if (!batch.empty())
+				{
+					const uint32 count = static_cast<uint32>(batch.size());
+					if (IsFailure(m_RHI->BindInstanceBuffer(batch.data(), count, sizeof(InstanceData))) || IsFailure(draw(*mesh, count)))
+						return EResult::Fail;
+					batch.clear();
+				}
+				if (totalFoliageInstances >= maxStaticInstances) break;
+			}
+			if (trailTexture)
+				(void)m_RHI->BindTexture(nullptr, FoliageTrailSlot);
 		}
 	}
 	return EResult::Success;

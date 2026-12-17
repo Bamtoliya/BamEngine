@@ -84,7 +84,7 @@ float3 ComputeGrassInteraction(float3 worldPosition, uint count)
 	return float3(dir, saturate(maxInfluence));
 }
 
-float3 ComputeFoliageWindOffset(float3 localPosition, float3 worldPosition, InstanceData instance, float4 vertexColor = float4(1.0f, 1.0f, 1.0f, 1.0f))
+float3 ComputeFoliageWindOffset(float3 localPosition, float3 worldPosition, InstanceData instance, float4 vertexColor = float4(1.0f, 1.0f, 1.0f, 1.0f), float windTime = commonData.Time)
 {
 	const float foliage = instance.PickingData.w;
 	[branch] if (foliage == 0.0f)
@@ -113,7 +113,7 @@ float3 ComputeFoliageWindOffset(float3 localPosition, float3 worldPosition, Inst
 
 	[branch] if (hasWind)
 	{
-		const float t = commonData.Time;
+		const float t = windTime;
 		const float along = dot(worldPosition.xz, wind.xy);
 		const float across = dot(worldPosition.xz, float2(-wind.y, wind.x));
 		const float flow = along - t * wind.z;
@@ -171,7 +171,7 @@ float3 ComputeFoliageWindOffset(float3 localPosition, float3 worldPosition, Inst
 	}
 	if (weatherRain > 0.01f)
 	{
-		const float jitterPhase = dot(worldPosition.xz, float2(7.3f, 5.1f)) + commonData.Time * 11.0f;
+		const float jitterPhase = dot(worldPosition.xz, float2(7.3f, 5.1f)) + windTime * 11.0f;
 		const float rainJitter = sin(jitterPhase) * cos(jitterPhase * 1.7f) * 0.012f * weatherRain * weight;
 		offset.y -= (grass ? 0.08f : 0.05f) * weatherRain * weight;
 		offset.y += rainJitter;

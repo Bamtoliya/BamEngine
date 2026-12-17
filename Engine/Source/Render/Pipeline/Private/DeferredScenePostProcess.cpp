@@ -14,6 +14,7 @@
 #include "SamplerManager.h"
 #include "Scene.h"
 #include "TemporalAA.h"
+#include "TimeManager.h"
 #include "TemporalUpscaling.h"
 #include "UpscalerFactory.h"
 #include <algorithm>
@@ -53,6 +54,8 @@ namespace
 	constexpr const wchar_t* MotionVectorSkinningVSFile = L"motionVectorSkinningVS.cso";
 	constexpr const wchar_t* MotionVectorTerrainVSKey = L"Resources/Shader/MotionVectorTerrainVS";
 	constexpr const wchar_t* MotionVectorTerrainVSFile = L"motionVectorTerrainVS.cso";
+	constexpr const wchar_t* MotionVectorFoliageVSKey = L"Resources/Shader/MotionVectorFoliageVS";
+	constexpr const wchar_t* MotionVectorFoliageVSFile = L"motionVectorFoliageVS.cso";
 	constexpr const wchar_t* MotionVectorPSKey = L"Resources/Shader/MotionVectorPS";
 	constexpr const wchar_t* MotionVectorPSFile = L"motionVectorPS.cso";
 
@@ -481,8 +484,9 @@ CameraBuffer Engine::DeferredSceneRenderer::PrepareTemporalAA(const CameraBuffer
 	Engine::Shader* motionVS = GetOwnedShader(MotionVectorVSKey, MotionVectorVSFile, EShaderType::Vertex, m_TemporalShaderMissing);
 	Engine::Shader* motionSkinningVS = GetOwnedShader(MotionVectorSkinningVSKey, MotionVectorSkinningVSFile, EShaderType::Vertex, m_TemporalShaderMissing);
 	Engine::Shader* motionPS = GetOwnedShader(MotionVectorPSKey, MotionVectorPSFile, EShaderType::Fragment, m_TemporalShaderMissing);
-	// 지형 셰이더가 없어도 TAA는 켜 두고 움직인 지형만 카메라 이동으로 처리한다.
+	// 지형·식생 셰이더가 없어도 TAA는 켜 두고 해당 물체만 카메라 이동으로 처리한다.
 	Engine::Shader* motionTerrainVS = GetOwnedShader(MotionVectorTerrainVSKey, MotionVectorTerrainVSFile, EShaderType::Vertex, m_MotionTerrainShaderMissing);
+	Engine::Shader* motionFoliageVS = GetOwnedShader(MotionVectorFoliageVSKey, MotionVectorFoliageVSFile, EShaderType::Vertex, m_MotionFoliageShaderMissing);
 	const auto fullscreenVS = Engine::ResourceManager::Get().GetResourceHandle<Engine::Shader>(L"FullscreenQuadVS");
 	if (!resolvePS || !motionVS || !motionSkinningVS || !motionPS || !fullscreenVS.Get() || !fullscreenVS->GetRHIShader())
 		return disable();
@@ -553,7 +557,12 @@ CameraBuffer Engine::DeferredSceneRenderer::PrepareTemporalAA(const CameraBuffer
 	motionInfo.staticVertexShader = motionVS;
 	motionInfo.skinnedVertexShader = motionSkinningVS;
 	motionInfo.terrainVertexShader = motionTerrainVS;
+	motionInfo.foliageVertexShader = motionFoliageVS;
 	motionInfo.pixelShader = motionPS;
+	motionInfo.camera = jittered;
+	motionInfo.camera.time = static_cast<f32>(TimeManager::Get().GetTotalTime());
+	motionInfo.previousTime = frame.Valid ? m_PreviousMotionTime : motionInfo.camera.time;
+	m_PreviousMotionTime = motionInfo.camera.time;
 	motionInfo.draw = frame.Valid;
 	renderer.SubmitCustomCommand([this, motionInfo, positionName = passes.LightingInputs[4]](f32, RenderPass* pass) mutable -> EResult
 		{
