@@ -57,7 +57,9 @@ struct AtmosphereParams
     uint SsfrEnabled;
     uint2 _LiquidPad;
     LiquidVolumeData LiquidVolumes[MAX_ACTIVE_LIQUID_VOLUMES];
-    float4 SsfrLiquidColor;
+    float4 SsfrLiquidColor; // w: 1이면 WaterLightingData + 하늘 IBL 활성
+    float4 LiquidAbsorption; // rgb: Absorption(1/m), w: Backscattering(1/m)
+    float4 LiquidScatterTintAndRoughness; // rgb: ScatterTint, w: Roughness
 };
 
 struct PSInput
@@ -527,6 +529,133 @@ float3 ComputeLiquidSdfNormal(uint volumeIndex, float3 halfExtents, float3 local
     return normalize(float3(dx, dy, dz) + float3(0.0f, 1e-5f, 0.0f));
 }
 
+// 현실적인 물거품 그물망(Lacy/Cellular Foam): Ridged FBM으로 방울 사이 투명 구멍과 실타래 생성
+float LiquidFoamLacePattern(float3 hitWorld, float time)
+{
+    float2 p = hitWorld.xz + float2(hitWorld.y * 0.35f, -hitWorld.y * 0.25f);
+    float2 uv0 = p * 0.75f + float2(0.18f, -0.14f) * time;
+    float2 uv1 = p * 2.15f + float2(-0.27f, 0.21f) * time + float2(13.7f, 5.3f);
+    float2 uv2 = p * 4.80f + float2(0.31f, 0.19f) * time + float2(3.1f, 19.4f);
+
+    float n0 = WaterValueNoise2D(uv0);
+    float ridge1 = 1.0f - abs(WaterValueNoise2D(uv1) * 2.0f - 1.0f);
+    float ridge2 = 1.0f - abs(WaterValueNoise2D(uv2) * 2.0f - 1.0f);
+    float web = pow(saturate(ridge1), 2.2f) * 0.62f + pow(saturate(ridge2), 2.6f) * 0.38f;
+    return saturate(n0 * 0.42f + web * 0.72f);
+}
+
+float3 ShadeUnifiedWaterLiquid(
+    float3 sceneColor,
+    float2 uv,
+    float3 hitWorld,
+    float3 worldNormal,
+    float3 viewDir,
+    float3 viewNormal,
+    float thickness,
+    float foamEnergy,
+    float fresnelScale,
+    float surfaceGap,
+    float3 fallbackTint)
+{
+    const bool useWaterLighting = (gAtmosphere.SsfrLiquidColor.w > 0.5f);
+    const float3 absorption = gAtmosphere.LiquidAbsorption.rgb;
+    const float backscattering = gAtmosphere.LiquidAbsorption.w;
+    const float3 extinction = absorption + backscattering;
+    const float3 scatterTint = gAtmosphere.LiquidScatterTintAndRoughness.rgb;
+    const float roughness = clamp(gAtmosphere.LiquidScatterTintAndRoughness.w, 0.02f, 0.65f);
+    const float3 legacyZenith = float3(0.32f, 0.48f, 0.68f);
+
+    // 1. 굴절 배경 + 호수(waterSurface.hlsli)와 동일한 Beer-Lambert 흡수 및 후방 산란
+    // 폭포는 공기 혼입으로 빛이 내부에서 다중 산란되므로 흡수 경로 길이를 완만하게 스케일링해 검게 타는 현상 방지
+    float effectiveThickness = min(thickness * 0.42f, 1.85f);
+    float2 refractUV = saturate(uv + viewNormal.xy * float2(0.022f, -0.022f) * saturate(effectiveThickness * 0.65f));
+    float3 refractedBg = gScene.SampleLevel(gFluidLinearClamp, refractUV, 0.0f).rgb;
+
+    float3 transmitted;
+    if (useWaterLighting)
+    {
+        float3 trans = WaterTransmittance(extinction, effectiveThickness);
+        float3 inscatter = WaterInscatter(absorption, max(backscattering, 0.015f), trans, legacyZenith) * scatterTint;
+        // 수직 폭포 공기 혼입 산란(호수 수면과 명도 균형 맞춤)
+        float3 aeration = WaterDownwelling(legacyZenith) * scatterTint * (0.08f * (1.0f - trans));
+        transmitted = refractedBg * trans + inscatter + aeration;
+    }
+    else
+    {
+        float3 fallbackAbs = max(float3(1.0f, 1.0f, 1.0f) - fallbackTint, float3(0.08f, 0.08f, 0.08f)) * 1.15f;
+        transmitted = refractedBg * exp(-fallbackAbs * effectiveThickness) + fallbackTint * (1.0f - exp(-effectiveThickness * 0.55f)) * 0.42f;
+    }
+
+    // 2. 호수와 동일한 WATER_F0 Schlick 프레넬 + 하늘 IBL 큐브맵/SkyView LUT 반사
+    // 수직 폭포 법선이 아래/어두운 지평선을 반사해 검어지지 않도록 반사 벡터 Y 하한 보정
+    float ndotv = saturate(dot(worldNormal, viewDir));
+    float fresnel = (WATER_F0 + (1.0f - WATER_F0) * pow(1.0f - ndotv, 5.0f)) * fresnelScale;
+    float3 reflDir = reflect(-viewDir, worldNormal);
+    reflDir = normalize(float3(reflDir.x, max(reflDir.y, 0.14f), reflDir.z));
+    float3 skyRefl = useWaterLighting
+        ? SampleWaterSurfaceSky(reflDir, max(roughness, 0.08f), legacyZenith)
+        : lerp(float3(0.32f, 0.44f, 0.54f), float3(0.65f, 0.80f, 0.98f), saturate(reflDir.y * 0.5f + 0.5f));
+
+    // 3. 태양 방향광 GGX 스페큘러 + 캐스케이드 섀도
+    float3 toSun = useWaterLighting && waterLighting.HasSceneLighting != 0u
+        ? normalize(waterLighting.SunDirection + float3(0.0f, 1e-5f, 0.0f))
+        : normalize(gAtmosphere.LightDirectionAndIntensity.xyz + float3(0.0f, 1e-5f, 0.0f));
+    float lightIntensity = useWaterLighting && waterLighting.HasSceneLighting != 0u
+        ? max(waterLighting.SunIntensity, 0.0f)
+        : max(gAtmosphere.LightDirectionAndIntensity.w, 0.0f);
+    float3 sunColor = useWaterLighting && waterLighting.HasSceneLighting != 0u
+        ? waterLighting.SunColor * lightIntensity
+        : ((lightIntensity > 0.0f) ? gAtmosphere.LightColor.rgb * lightIntensity : float3(1.0f, 0.98f, 0.94f));
+
+    float3 halfVec = normalize(toSun + viewDir);
+    float ndoth = saturate(dot(worldNormal, halfVec));
+    float ndotl = saturate(dot(worldNormal, toSun));
+    float alpha = roughness * roughness;
+    float alpha2 = max(alpha * alpha, 1e-4f);
+    float denom = ndoth * ndoth * (alpha2 - 1.0f) + 1.0f;
+    float ggxD = alpha2 / (3.14159265f * denom * denom + 1e-5f);
+    float spec = min(ggxD * fresnel * ndotl * 0.35f, 6.0f);
+    float shadowVis = (lightIntensity > 0.0f && gAtmosphere.ShadowSplitsAndBias.z > 0.0f) ? LightVisibility(hitWorld) : 1.0f;
+
+    float3 liquidColor = lerp(transmitted, skyRefl, fresnel) + sunColor * (spec * shadowVis);
+
+    // 4. 방안 C + 현실적인 기포/그물망(Lacy) 거품 패턴 (우유처럼 꽉 찬 불투명 판 및 딱딱한 입자 음영 제거)
+    float foamLace = LiquidFoamLacePattern(hitWorld, commonData.Time);
+    float contactFoam = (surfaceGap < 0.55f) ? (1.0f - smoothstep(0.03f, 0.55f, surfaceGap)) * 0.32f : 0.0f;
+    float foamDrive = saturate(foamEnergy * 0.88f + contactFoam);
+    // foamDrive가 높을수록 임계값이 낮아져 코어는 조밀하고 바깥쪽은 그물망 실타래만 남으며 사이로 맑은 물이 비침
+    float laceThreshold = lerp(0.86f, 0.24f, foamDrive);
+    float foamMask = smoothstep(laceThreshold - 0.16f, laceThreshold + 0.16f, foamLace) * smoothstep(0.06f, 0.35f, foamDrive);
+    float foamDensity = saturate(foamMask * lerp(0.45f, 1.0f, foamDrive));
+
+    // 미세 기포는 빛을 전방향 다중 산란하므로 SSFR 입자 구체 법선의 어두운 Lambert 음영을 크게 완화
+    float3 foamNormal = normalize(lerp(float3(0.0f, 1.0f, 0.0f), worldNormal, 0.16f));
+    float3 foamRadiance;
+    if (useWaterLighting)
+    {
+        float3 skyAmbient = SampleWaterSurfaceSky(float3(0.0f, 1.0f, 0.0f), 1.0f, legacyZenith);
+        float sunWrap = saturate((dot(foamNormal, toSun) + 0.85f) / 1.85f) * saturate(toSun.y * 4.0f);
+        float3 directSun = (waterLighting.HasSceneLighting != 0u)
+            ? waterLighting.SunColor * (waterLighting.SunIntensity * sunWrap * (1.0f / 3.14159265f) * lerp(0.65f, 1.0f, shadowVis))
+            : float3(0.0f, 0.0f, 0.0f);
+        // 얇은 거품 막은 아래 물의 청록색(exp(-extinction * 0.35))이 비치고, 두꺼운 기포만 밝은 백색
+        float3 thinTint = lerp(exp(-extinction * 0.35f), float3(1.0f, 1.0f, 1.0f), foamDensity);
+        foamRadiance = (skyAmbient + directSun) * (WATER_FOAM_ALBEDO * 1.18f) * thinTint;
+    }
+    else
+    {
+        float sunWrap = saturate((dot(foamNormal, toSun) + 0.85f) / 1.85f);
+        foamRadiance = float3(0.86f, 0.91f, 0.95f) * (0.62f + 0.38f * sunWrap * lerp(0.65f, 1.0f, shadowVis));
+    }
+
+    // 거품이 맑은 물의 반사와 투명도를 페인트처럼 덮지 않도록 최대 불투명도를 0.68로 제한하고 얇은 막은 반투명 처리
+    float foamAlpha = foamMask * lerp(0.28f, 0.68f, foamDensity);
+    float3 shaded = lerp(liquidColor, foamRadiance, foamAlpha);
+
+    float contactAlpha = smoothstep(0.0f, 0.14f, surfaceGap);
+    return lerp(sceneColor, shaded, contactAlpha);
+}
+
 float3 ResolveLiquidSdf(float3 sceneColor, float2 uv, bool hasSurface, float3 surface)
 {
     const uint count = min(gAtmosphere.ParticleFluidCount, MAX_ACTIVE_LIQUID_VOLUMES);
@@ -626,37 +755,13 @@ float3 ResolveLiquidSdf(float3 sceneColor, float2 uv, bool hasSurface, float3 su
         if (dot(worldNormal, viewDir) < 0.0f)
             worldNormal = -worldNormal;
 
-        // 1. 굴절 배경 샘플링 + Beer-Lambert 두께 흡수
         float3 viewNormal = normalize(mul((float3x3)commonData.View, worldNormal));
-        float2 refractUV = saturate(uv + viewNormal.xy * float2(0.032f, -0.032f));
-        float3 refractedBg = gScene.SampleLevel(gFluidLinearClamp, refractUV, 0.0f).rgb;
-
-        // 표면 안쪽으로 한 걸음 더 들어가 액체 두께 근사
         float innerDepth = saturate(-SampleLiquidSdfAtLocal(v, halfExtents, hitLocal + localDir * (voxelSize * 1.5f)).x / max(voxelSize * 2.0f, 0.05f));
         float thickness = 0.35f + innerDepth * 2.2f;
-        float3 liquidTint = vol.ColorAndMode.rgb;
-        float3 absorption = max(float3(1.0f, 1.0f, 1.0f) - liquidTint, float3(0.08f, 0.08f, 0.08f)) * 1.65f;
-        float3 transmitted = refractedBg * exp(-absorption * thickness) + liquidTint * (1.0f - exp(-thickness * 0.65f)) * 0.35f;
-
-        // 2. Schlick 프레넬(물 IOR 1.333 -> F0=0.02) + 하늘 반사 + 날카로운 태양 스페큘러
-        float ndotv = saturate(dot(worldNormal, viewDir));
-        float fresnel = 0.02f + 0.98f * pow(1.0f - ndotv, 5.0f);
-        float3 reflDir = reflect(-viewDir, worldNormal);
-        float skyFactor = saturate(reflDir.y * 0.5f + 0.5f);
-        float3 skyRefl = lerp(float3(0.28f, 0.38f, 0.46f), float3(0.62f, 0.78f, 0.96f), skyFactor);
-
-        float3 halfVec = normalize(toSun + viewDir);
-        float spec = pow(saturate(dot(worldNormal, halfVec)), 128.0f) * 2.2f;
-        float ndotl = saturate(dot(worldNormal, toSun));
-        float shadowVis = (lightIntensity > 0.0f && gAtmosphere.ShadowSplitsAndBias.z > 0.0f) ? LightVisibility(hitWorld) : 1.0f;
-
-        float3 liquidColor = lerp(transmitted, skyRefl, fresnel)
-            + sunColor * (spec * shadowVis + liquidTint * ndotl * 0.22f * shadowVis);
-
-        // 3. Whitewater(충돌·비산 거품) 합성
-        float foamMask = saturate(hitFoam * 1.35f);
-        float3 foamColor = float3(0.92f, 0.96f, 1.0f) * (0.45f + 0.55f * ndotl * shadowVis);
-        bestColor = lerp(liquidColor, foamColor, foamMask * 0.85f);
+        float surfaceGap = hasSurface ? max(distanceLimit - t, 0.0f) : 10.0f;
+        bestColor = ShadeUnifiedWaterLiquid(
+            sceneColor, uv, hitWorld, worldNormal, viewDir, viewNormal,
+            thickness, hitFoam, 1.0f, surfaceGap, vol.ColorAndMode.rgb);
     }
 
     return anyHit ? bestColor : sceneColor;
@@ -686,17 +791,21 @@ float3 ResolveLiquidSsfr(float3 sceneColor, float2 uv, bool hasSurface, float3 s
         return sceneColor;
 
     // 불투명/반투명 깊이 클리핑 (씬 표면보다 뒤에 있는 물 픽셀 기각)
+    float surfaceGap = 10.0f;
     if (hasSurface)
     {
         float surfaceViewZ = mul(commonData.View, float4(surface, 1.0f)).z;
         if (depth > surfaceViewZ + 0.05f)
             return sceneColor;
+        surfaceGap = min(surfaceGap, max(surfaceViewZ - depth, 0.0f));
     }
     if (gAtmosphere.LightColor.w > 0.5f)
     {
         float translucentZ = gTranslucentDepth.SampleLevel(g_PassSampler, uv, 0.0f);
         if (translucentZ > 0.0f && depth > translucentZ + 0.05f)
             return sceneColor;
+        if (translucentZ > 0.0f)
+            surfaceGap = min(surfaceGap, max(translucentZ - depth, 0.0f));
     }
 
     float2 texel = 1.0f / float2(ssfrW, ssfrH);
@@ -724,38 +833,44 @@ float3 ResolveLiquidSsfr(float3 sceneColor, float2 uv, bool hasSurface, float3 s
         viewNormal = -viewNormal;
     float3 worldNormal = normalize(mul(viewNormal, (float3x3)commonData.View));
 
-    int2 ssfrPx = clamp(int2(uv * float2(ssfrW, ssfrH)), int2(0, 0), int2(int(ssfrW) - 1, int(ssfrH) - 1));
-    float thickness = clamp(float(gSsfrThickness.Load(int3(ssfrPx, 0))) / 256.0f, 0.15f, 6.0f);
-    float foam = saturate(float(gSsfrFoam.Load(int3(ssfrPx, 0))) / 65535.0f);
+    int2 maxPx = int2(int(ssfrW) - 1, int(ssfrH) - 1);
+    int2 ssfrPx = clamp(int2(uv * float2(ssfrW, ssfrH)), int2(0, 0), maxPx);
+    int2 pxL = clamp(ssfrPx + int2(-1, 0), int2(0, 0), maxPx);
+    int2 pxR = clamp(ssfrPx + int2(1, 0), int2(0, 0), maxPx);
+    int2 pxU = clamp(ssfrPx + int2(0, -1), int2(0, 0), maxPx);
+    int2 pxD = clamp(ssfrPx + int2(0, 1), int2(0, 0), maxPx);
 
-    float2 refractUV = saturate(uv + viewNormal.xy * float2(0.028f, -0.028f) * saturate(thickness * 0.5f));
-    float3 refractedBg = gScene.SampleLevel(gFluidLinearClamp, refractUV, 0.0f).rgb;
+    // 5-탭 평균으로 두께·거품의 낱알 경계(원형 고리) 완화
+    float rawThickness = (
+        float(gSsfrThickness.Load(int3(ssfrPx, 0))) * 2.0f +
+        float(gSsfrThickness.Load(int3(pxL, 0))) + float(gSsfrThickness.Load(int3(pxR, 0))) +
+        float(gSsfrThickness.Load(int3(pxU, 0))) + float(gSsfrThickness.Load(int3(pxD, 0)))) / (6.0f * 256.0f);
+    float thickness = clamp(rawThickness, 0.04f, 6.0f);
+    float foam = saturate((
+        float(gSsfrFoam.Load(int3(ssfrPx, 0))) * 2.0f +
+        float(gSsfrFoam.Load(int3(pxL, 0))) + float(gSsfrFoam.Load(int3(pxR, 0))) +
+        float(gSsfrFoam.Load(int3(pxU, 0))) + float(gSsfrFoam.Load(int3(pxD, 0)))) / (6.0f * 65535.0f));
 
-    float3 liquidTint = gAtmosphere.SsfrLiquidColor.rgb;
-    float3 absorption = max(float3(1.0f, 1.0f, 1.0f) - liquidTint, float3(0.08f, 0.08f, 0.08f)) * 1.45f;
-    float3 transmitted = refractedBg * exp(-absorption * thickness) + liquidTint * (1.0f - exp(-thickness * 0.55f)) * 0.35f;
+    // 1. 배경 인접 외곽 + 내부 깊이 점프(edgeJump) 경계 모두 법선 완화 (어두운 원형 고리 선 제거)
+    float neighborCoverage =
+        ((dL < 1.0e5f) ? 0.25f : 0.0f) + ((dR < 1.0e5f) ? 0.25f : 0.0f) +
+        ((dU < 1.0e5f) ? 0.25f : 0.0f) + ((dD < 1.0e5f) ? 0.25f : 0.0f);
+    float edgeJump = max(abs(dR - dL), abs(dD - dU));
+    float edgeSoft = (1.0f - smoothstep(0.14f, 0.70f, edgeJump)) * neighborCoverage;
+    worldNormal = normalize(lerp(float3(0.0f, 1.0f, 0.0f), worldNormal, saturate(edgeSoft * 1.1f)));
+    viewNormal = normalize(mul((float3x3)commonData.View, worldNormal));
 
     float3 viewDir = normalize(mul(-normalize(posC), (float3x3)commonData.View));
-    float ndotv = saturate(dot(worldNormal, viewDir));
-    // 깊이 불연속 에지에서 급격한 프레넬 흰 링(윤곽선) 억제
-    float edgeJump = max(abs(dR - dL), abs(dD - dU));
-    float edgeSoft = 1.0f - smoothstep(0.18f, 0.85f, edgeJump);
-    float fresnel = (0.02f + 0.98f * pow(1.0f - ndotv, 5.0f)) * lerp(0.35f, 1.0f, edgeSoft);
-    float3 reflDir = reflect(-viewDir, worldNormal);
-    float skyFactor = saturate(reflDir.y * 0.5f + 0.5f);
-    float3 skyRefl = lerp(float3(0.28f, 0.38f, 0.46f), float3(0.65f, 0.80f, 0.98f), skyFactor);
+    float3 hitWorld = commonData.CameraPos - viewDir * length(posC);
+    float fresnelScale = lerp(0.25f, 1.0f, edgeSoft);
 
-    const float3 toSun = normalize(gAtmosphere.LightDirectionAndIntensity.xyz + float3(0.0f, 1e-5f, 0.0f));
-    const float lightIntensity = max(gAtmosphere.LightDirectionAndIntensity.w, 0.0f);
-    const float3 sunColor = (lightIntensity > 0.0f) ? gAtmosphere.LightColor.rgb * lightIntensity : float3(1.0f, 0.98f, 0.94f);
-    float3 halfVec = normalize(toSun + viewDir);
-    float spec = pow(saturate(dot(worldNormal, halfVec)), 128.0f) * 2.4f;
-    float ndotl = saturate(dot(worldNormal, toSun));
+    float3 shaded = ShadeUnifiedWaterLiquid(
+        sceneColor, uv, hitWorld, worldNormal, viewDir, viewNormal,
+        thickness, foam, fresnelScale, surfaceGap, gAtmosphere.SsfrLiquidColor.rgb);
 
-    float3 liquidColor = lerp(transmitted, skyRefl, fresnel) + sunColor * (spec + liquidTint * ndotl * 0.24f);
-    float foamMask = saturate(foam * 1.4f + saturate(thickness - 2.5f) * 0.12f);
-    float3 foamColor = float3(0.93f, 0.97f, 1.0f) * (0.48f + 0.52f * ndotl);
-    return lerp(liquidColor, foamColor, foamMask * 0.88f);
+    // 2. 얇은 외곽·거품 가장자리 Soft-Alpha 페이드 (딱딱한 타원 스티커 경계 제거)
+    float softAlpha = smoothstep(0.015f, 0.24f, rawThickness) * lerp(0.28f, 1.0f, neighborCoverage);
+    return lerp(sceneColor, shaded, softAlpha);
 }
 
 float SunVisibility(float2 uv, float radius, float aspect)

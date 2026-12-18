@@ -1,6 +1,8 @@
 #pragma once
 
 #include "ComponentAnnotations.h"
+#include "MaterialInterface.h"
+#include "ResourceHandle.h"
 #include "Types.h"
 
 namespace Engine
@@ -132,6 +134,10 @@ namespace Engine
 
         PROPERTY(EDITABLE, ALLOW_MISSING, COLOR_PROPERTY, DISPLAY_NAME("PROP_PBF_LIQUID_COLOR"), CATEGORY("CATEGORY_PBF_RENDERING"))
         vec3 LiquidColor{ 0.12f, 0.42f, 0.52f };
+
+        // 비어 있으면 씬의 활성 WaterBody/Terrain WaterMaterial 광학 계수(Absorption/Backscattering/ScatterTint/Roughness)를 자동 상속한다.
+        PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_WATER_MATERIAL"), CATEGORY("CATEGORY_PBF_RENDERING"))
+        ResourceHandle<MaterialInterface> WaterMaterial;
 
         PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_PBF_ENABLE_WHITEWATER"), CATEGORY("CATEGORY_PBF_RENDERING"))
         bool EnableWhitewater = true;

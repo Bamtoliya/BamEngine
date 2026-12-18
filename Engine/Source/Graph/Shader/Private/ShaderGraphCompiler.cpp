@@ -172,6 +172,13 @@ namespace
 		return false;
 	}
 
+	bool UsesLiquidSurface(const Graph& graph)
+	{
+		for (const auto& node : graph.GetNodes())
+			if (node.Type == "Shader.LiquidSurface") return true;
+		return false;
+	}
+
 	void InjectWeatherOcclusionInclude(const Graph& graph, std::string& source)
 	{
 		std::string includes;
@@ -179,6 +186,8 @@ namespace
 			includes += "#include \"weatherOcclusion.hlsli\"\n";
 		if (UsesWorldStamp(graph))
 			includes += "#include \"worldStamp.hlsli\"\n";
+		if (UsesLiquidSurface(graph))
+			includes += "#include \"liquidSurfaceGraph.hlsli\"\n";
 		if (includes.empty()) return;
 		constexpr std::string_view anchor = "#include \"common.hlsli\"\n";
 		if (const auto pos = source.find(anchor); pos != std::string::npos)
@@ -637,7 +646,7 @@ float GraphSceneDepth(float2 uv)
 			"Shader.TextureSample", "Shader.Sampler",
 			"Shader.ScreenUV", "Shader.SceneColor", "Shader.SceneDepth", "Shader.DepthFade", "Shader.ObjectPosition", "Shader.ObjectBounds",
 			"Shader.ParticleColor", "Shader.ParticleAge", "Shader.ParticleRandom",
-			"Shader.Weather", "Shader.WeatherOcclusion", "Shader.GlobalWind", "Shader.GlobalParam", "Shader.WorldStamp",
+			"Shader.Weather", "Shader.WeatherOcclusion", "Shader.GlobalWind", "Shader.GlobalParam", "Shader.WorldStamp", "Shader.LiquidSurface",
 			"Shader.TexCoord0", "Shader.TexCoord1",
 			"Shader.StaticSwitchFloat", "Shader.StaticSwitchFloat2", "Shader.StaticSwitchFloat3", "Shader.StaticSwitchFloat4",
 			"Shader.Time", "Shader.InstanceCustomData", "Shader.WorldPosition", "Shader.WorldNormal", "Shader.ViewDirection", "Shader.Fresnel",
@@ -1134,6 +1143,38 @@ float GraphSceneDepth(float2 uv)
 			if (outputPin.Pin == "normal" && expectedType == EGraphPinType::Float3)
 			{
 				outExpression = "SampleWorldStampNormal(" + worldPosExpr + ")";
+				return {};
+			}
+			return { EGraphError::UnsupportedCompilation, outputPin.Node, outputPin.Pin, 0, "GRAPH_ERROR_SHADER_UNSUPPORTED_NODE" };
+		}
+
+		if (type == "Shader.LiquidSurface")
+		{
+			if (!t_PostProcessDomain || stage != EShaderStage::Pixel)
+				return { EGraphError::UnsupportedCompilation, outputPin.Node, outputPin.Pin, 0, "GRAPH_ERROR_SHADER_UNSUPPORTED_NODE" };
+			if (outputPin.Pin == "hasLiquid" && expectedType == EGraphPinType::Float)
+			{
+				outExpression = "graphLiquid.HasLiquid";
+				return {};
+			}
+			if (outputPin.Pin == "normal" && expectedType == EGraphPinType::Float3)
+			{
+				outExpression = "graphLiquid.WorldNormal";
+				return {};
+			}
+			if (outputPin.Pin == "thickness" && expectedType == EGraphPinType::Float)
+			{
+				outExpression = "graphLiquid.Thickness";
+				return {};
+			}
+			if (outputPin.Pin == "foam" && expectedType == EGraphPinType::Float)
+			{
+				outExpression = "graphLiquid.Foam";
+				return {};
+			}
+			if (outputPin.Pin == "surfaceGap" && expectedType == EGraphPinType::Float)
+			{
+				outExpression = "graphLiquid.SurfaceGap";
 				return {};
 			}
 			return { EGraphError::UnsupportedCompilation, outputPin.Node, outputPin.Pin, 0, "GRAPH_ERROR_SHADER_UNSUPPORTED_NODE" };
@@ -2855,9 +2896,9 @@ input.Color = float4(1.0f, 1.0f, 1.0f, 1.0f);
 input.PickingId = 0.0f;
 input.NoDecals = 0.0f;
 input.CustomData = float4(0.0f, 0.0f, 0.0f, 0.0f);
-)" + HoistedLocalsHlsl() + R"(
+)" + std::string(UsesLiquidSurface(graph) ? "const GraphLiquidSurface graphLiquid = SampleGraphLiquidSurface(screenUV, sceneNdcDepth);\n" : "") + HoistedLocalsHlsl() + R"(
 const float4 graphColor = )" + color + R"(;
-return float4(max(graphColor.rgb, 0.0f), 1.0f);
+return float4(max(graphColor.rgb, 0.0f), )" + std::string(UsesLiquidSurface(graph) ? "saturate(graphColor.a)" : "1.0f") + R"();
 }
 )";
 	InjectWeatherOcclusionInclude(graph, source);

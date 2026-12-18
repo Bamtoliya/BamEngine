@@ -16,7 +16,9 @@
 #include "SceneEnvironment.h"
 #include "Shader.h"
 #include "SkyAtmosphereComponent.h"
+#include "TerrainComponent.h"
 #include "TimeManager.h"
+#include "WaterBodyComponent.h"
 #include "WorldTransformComponent.h"
 #include <algorithm>
 #include <cmath>
@@ -75,7 +77,10 @@ namespace
 		uint32 SsfrEnabled = 0;
 		uint32 _LiquidPad[2]{};
 		LiquidVolumeData LiquidVolumes[Engine::PBF_MAX_ACTIVE_VOLUMES]{};
-		vec4 SsfrLiquidColor{ 0.12f, 0.42f, 0.52f, 0.0f };
+		vec4 SsfrLiquidColor{ 0.12f, 0.42f, 0.52f, 0.0f }; // w: 1이면 WaterLightingData + 하늘 IBL 바인딩 활성
+		// 오프셋 1440부터 호수 WaterMaterial 공용 광학 계수(방안 A)
+		vec4 LiquidAbsorption{ 0.35f, 0.07f, 0.03f, 0.002f }; // rgb: Absorption(1/m), w: Backscattering(1/m)
+		vec4 LiquidScatterTintAndRoughness{ 1.0f, 1.0f, 1.0f, 0.06f }; // rgb: ScatterTint, w: Roughness
 	};
 	static_assert(MAX_SHADOW_CASCADES == 3);
 	static_assert(offsetof(AtmosphereParams, ShadowMatrices) == 96);
@@ -85,7 +90,31 @@ namespace
 	static_assert(offsetof(AtmosphereParams, LocalFogVolumes) == 320);
 	static_assert(offsetof(AtmosphereParams, Underwater) == 704);
 	static_assert(offsetof(AtmosphereParams, FluidVolumeCount) == 816);
-	static_assert(offsetof(AtmosphereParams, ParticleFluidCount) == 1216 && sizeof(AtmosphereParams) == 1440);
+	static_assert(offsetof(AtmosphereParams, ParticleFluidCount) == 1216);
+	static_assert(offsetof(AtmosphereParams, LiquidAbsorption) == 1440 && sizeof(AtmosphereParams) == 1472);
+
+	const Engine::MaterialInterface* ResolveSharedWaterMaterial(
+		const entt::registry& world, const Engine::ParticleFluidVolumeComponent* volume)
+	{
+		auto isWaterMat = [](const Engine::MaterialInterface* mat) -> bool
+		{
+			return mat && mat->HasParameter("Absorption") && mat->HasParameter("Backscattering");
+		};
+		if (volume && isWaterMat(volume->WaterMaterial.Get()))
+			return volume->WaterMaterial.Get();
+		for (auto [entity, body] : world.view<const Engine::WaterBodyComponent>().each())
+		{
+			if (Engine::IsComponentEnabled(world, entity, body) && isWaterMat(body.WaterMaterial.Get()))
+				return body.WaterMaterial.Get();
+		}
+		for (auto [entity, terrain] : world.view<const Engine::TerrainComponent>().each())
+		{
+			if (Engine::IsComponentEnabled(world, entity, terrain) && isWaterMat(terrain.WaterMaterial.Get()))
+				return terrain.WaterMaterial.Get();
+		}
+		auto fallback = Engine::ResourceManager::Get().GetResourceHandle<Engine::MaterialInterface>(L"Engine://Material/WaterMaterial.bammat.json");
+		return isWaterMat(fallback.Get()) ? fallback.Get() : nullptr;
+	}
 }
 
 Engine::AtmosphereEffect::AtmosphereEffect()
@@ -256,9 +285,33 @@ Engine::EResult Engine::AtmosphereEffect::SubmitPass(f32 dt, RenderPassID passID
 			break;
 	}
 	const bool hasFluid = !SelectActiveFluidVolumeEntities(world, camera.cameraPosition, MAX_ACTIVE_FLUID_VOLUMES).empty();
-	const bool hasParticleFluid = !SelectActiveParticleFluidEntities(world, camera.cameraPosition, PBF_MAX_ACTIVE_VOLUMES).empty();
+	const auto activeParticleFluidEntities = SelectActiveParticleFluidEntities(world, camera.cameraPosition, PBF_MAX_ACTIVE_VOLUMES);
+	const bool hasParticleFluid = !activeParticleFluidEntities.empty();
+	MaterialInterface* customLiquidMaterial = nullptr;
 	if (hasParticleFluid)
+	{
 		m_ParticleFluidManager.PrepareTerrainHeightmaps(Renderer::Get().GetRHI(), world, camera.cameraPosition);
+		const auto* primaryFluid = world.try_get<ParticleFluidVolumeComponent>(activeParticleFluidEntities[0]);
+		if (primaryFluid)
+		{
+			MaterialInterface* assigned = primaryFluid->WaterMaterial.Get();
+			if (assigned && assigned->GetDomain() == EMaterialDomain::PostProcess &&
+				assigned->GetPixelShader(ERenderPassType::PostProcess) &&
+				assigned->GetPixelShader(ERenderPassType::PostProcess)->GetRHIShader())
+			{
+				customLiquidMaterial = assigned;
+			}
+		}
+		if (const MaterialInterface* sharedMat = ResolveSharedWaterMaterial(world, primaryFluid))
+		{
+			const vec3 absorption = glm::max(sharedMat->GetParameter<vec3>("Absorption", vec3(0.35f, 0.07f, 0.03f)), vec3(0.0f));
+			const f32 backscattering = std::max(sharedMat->GetParameter<f32>("Backscattering", 0.002f), 0.0f);
+			const vec3 scatterTint = glm::max(sharedMat->GetParameter<vec3>("ScatterTint", vec3(1.0f)), vec3(0.0f));
+			const f32 roughness = std::clamp(sharedMat->GetParameter<f32>("Roughness", 0.06f), 0.01f, 0.8f);
+			params.LiquidAbsorption = vec4(absorption, backscattering);
+			params.LiquidScatterTintAndRoughness = vec4(scatterTint, roughness);
+		}
+	}
 	m_FluidLastFrame = hasFluid;
 	m_ParticleFluidLastFrame = hasParticleFluid;
 	const bool hasFog = params.FogSettings.x > 0.0f || params.LocalFogCount != 0u;
@@ -308,9 +361,9 @@ Engine::EResult Engine::AtmosphereEffect::SubmitPass(f32 dt, RenderPassID passID
 	Scene* sourceScene = m_Inputs->SourceScene;
 	const wstring shadowName = wantsDirectionalShadow ? m_Inputs->DirectionalShadowRT : wstring{};
 	Renderer::Get().SubmitCustomCommand(
-		[this, pipeline = m_Pipeline, sourceRT, posName = m_Inputs->PositionRT, diffuseName = m_Inputs->DiffuseRT,
-			translucentName = m_Inputs->TranslucentDepthRT, shadowName, camera, params, water = m_Inputs->Water,
-			rippleMap, sourceScene, dt, hasFluid, hasParticleFluid]
+		[this, pipeline = m_Pipeline, sourceRT, posName = m_Inputs->PositionRT, normalName = m_Inputs->NormalRT,
+			diffuseName = m_Inputs->DiffuseRT, translucentName = m_Inputs->TranslucentDepthRT, shadowName,
+			camera, params, water = m_Inputs->Water, rippleMap, sourceScene, dt, hasFluid, hasParticleFluid, customLiquidMaterial]
 		(f32, RenderPass*) mutable -> EResult
 		{
 			auto& targets = RenderTargetManager::Get();
@@ -394,13 +447,19 @@ Engine::EResult Engine::AtmosphereEffect::SubmitPass(f32 dt, RenderPassID passID
 			desc.MinFilter = desc.MagFilter = desc.MipFilter = ESamplerFilter::Point;
 			desc.AddressU = desc.AddressV = desc.AddressW = ESamplerAddressMode::Clamp;
 			auto* sampler = SamplerManager::Get().GetOrCreateSampler(desc);
-			// 물 표면 아래(R4b): 조명 패스가 물 패스에 묶은 것과 같은 물 조명 값(b1)·하늘 큐브(t11)·SkyView LUT(t14, space3).
-			// 받지 못한 프레임은 고정 계수 수중 경로로 돌아간다. 패스 샘플러는 s0 하나라 큐브·LUT도 점 샘플링한다(천정 한 방향만 읽는다).
-			if (params.Underwater.ScatterTint.w > 0.5f && (!sampler || !water || water->Constants.empty() ||
-				IsFailure(rhi->BindConstantBuffer(water->Constants.data(), static_cast<uint32>(water->Constants.size()), 3)) ||
-				(water->Prefiltered && IsFailure(rhi->BindTextureSampler(water->Prefiltered, sampler, slot + 11))) ||
-				(water->SkyViewLut && IsFailure(rhi->BindTextureSampler(water->SkyViewLut, sampler, slot + 14)))))
+			// 물 표면 아래(R4b) 및 입자 액체 유체(방안 A): 조명 패스가 물 패스에 묶은 것과 같은 물 조명 값(b1)·하늘 큐브(t11)·SkyView LUT(t14, space3).
+			const bool wantsWaterLighting = (params.Underwater.ScatterTint.w > 0.5f) || (params.ParticleFluidCount > 0u) || (params.SsfrEnabled != 0u);
+			bool waterLightingBound = false;
+			if (wantsWaterLighting && sampler && water && !water->Constants.empty() &&
+				IsSuccess(rhi->BindConstantBuffer(water->Constants.data(), static_cast<uint32>(water->Constants.size()), 3)) &&
+				(!water->Prefiltered || IsSuccess(rhi->BindTextureSampler(water->Prefiltered, sampler, slot + 11))) &&
+				(!water->SkyViewLut || IsSuccess(rhi->BindTextureSampler(water->SkyViewLut, sampler, slot + 14))))
+			{
+				waterLightingBound = true;
+			}
+			if (params.Underwater.ScatterTint.w > 0.5f && !waterLightingBound)
 				params.Underwater.ScatterTint.w = 0.0f;
+			params.SsfrLiquidColor.w = waterLightingBound ? 1.0f : 0.0f;
 			if (params.Underwater.ScatterTint.w > 0.5f && params.Underwater.Caustics.x > 0.0f)
 			{
 				// 잔물결 맵은 머티리얼 슬롯 0(t0·s0, space1)에 물 패스와 같은 반복·삼선형 샘플러로 묶는다. 패스 샘플러(s0, space3)와 따로다.
@@ -472,6 +531,11 @@ Engine::EResult Engine::AtmosphereEffect::SubmitPass(f32 dt, RenderPassID passID
 					}
 				}
 			}
+			// 방안 B: 커스텀 PostProcess 셰이더 그래프 머티리얼이 지정되면 기본 SSFR 합성을 끄고 뒤이어 커스텀 머티리얼로 덧그린다.
+			const bool useCustomLiquidGraph = (customLiquidMaterial != nullptr && params.SsfrEnabled != 0u);
+			if (useCustomLiquidGraph)
+				params.SsfrEnabled = 0u;
+
 			if (!sampler || IsFailure(rhi->BindTextureSampler(src->GetTexture(), sampler, slot)) ||
 				IsFailure(rhi->BindTextureSampler(pos->GetTexture(), sampler, slot + 1)) ||
 				IsFailure(rhi->BindTextureSampler(diffuse->GetTexture(), sampler, slot + 2)) ||
@@ -480,7 +544,50 @@ Engine::EResult Engine::AtmosphereEffect::SubmitPass(f32 dt, RenderPassID passID
 				IsFailure(rhi->BindConstantBuffer(&camera, sizeof(camera), 0)) ||
 				IsFailure(rhi->BindConstantBuffer(&params, sizeof(params), 2)) || IsFailure(rhi->BindPipeline(pipeline)))
 				return EResult::Fail;
-			const EResult drawResult = rhi->Draw(3);
+			EResult drawResult = rhi->Draw(3);
+
+			if (IsSuccess(drawResult) && useCustomLiquidGraph)
+			{
+				Shader* vs = customLiquidMaterial->GetVertexShader(ERenderPassType::PostProcess);
+				if (!vs) vs = ResourceManager::Get().GetResourceHandle<Shader>(L"FullscreenQuadVS").Get();
+				Shader* ps = customLiquidMaterial->GetPixelShader(ERenderPassType::PostProcess);
+				if (vs && vs->GetRHIShader() && ps && ps->GetRHIShader())
+				{
+					RHIPipelineDesc pd{};
+					pd.pipelineType = EPipelineType::Graphics;
+					pd.vertexShader = vs->GetRHIShader();
+					pd.pixelShader = ps->GetRHIShader();
+					pd.colorAttachmentCount = 1;
+					pd.colorAttachmentFormats[0] = PostProcessPipeline::HdrFormat;
+					pd.depthStencilAttachmentFormat = ETextureFormat::UNKNOWN;
+					pd.depthStencilState.depthTestEnable = false;
+					pd.depthStencilState.depthWriteEnable = false;
+					pd.topology = ETopology::TriangleList;
+					pd.cullMode = ECullMode::None;
+					pd.blendState = BlendState(EBlendMode::AlphaBlend);
+					if (auto* customPipe = PipelineManager::Get().GetOrCreatePipeline(pd))
+					{
+						SamplerDesc customLiquidSamplerDesc{};
+						customLiquidSamplerDesc.MinFilter = customLiquidSamplerDesc.MagFilter = customLiquidSamplerDesc.MipFilter = ESamplerFilter::Linear;
+						customLiquidSamplerDesc.AddressU = customLiquidSamplerDesc.AddressV = customLiquidSamplerDesc.AddressW = ESamplerAddressMode::Clamp;
+						auto* customLiquidSampler = SamplerManager::Get().GetOrCreateSampler(customLiquidSamplerDesc);
+						const auto* normalTarget = normalName.empty() ? nullptr : targets.GetRenderTarget(normalName);
+						if (IsSuccess(rhi->BindPipeline(customPipe)) &&
+							IsSuccess(rhi->BindConstantBuffer(&camera, sizeof(camera), 0)) &&
+							IsSuccess(customLiquidMaterial->Bind(2)) &&
+							(!customLiquidSampler || IsSuccess(rhi->BindMaterialSampler(customLiquidSampler, 1u))) &&
+							IsSuccess(rhi->BindTextureSampler(src->GetTexture(), sampler, slot)) &&
+							IsSuccess(rhi->BindTextureSampler(pos->GetTexture(), sampler, slot + 1)) &&
+							IsSuccess(normalTarget && normalTarget->GetTexture()
+								? rhi->BindTextureSampler(normalTarget->GetTexture(), sampler, slot + 2)
+								: rhi->BindTexture(nullptr, slot + 2)))
+						{
+							drawResult = rhi->Draw(3);
+						}
+					}
+				}
+			}
+
 			if (params.FluidVolumeCount > 0u)
 			{
 				for (uint32 i = 0; i < MAX_ACTIVE_FLUID_VOLUMES; ++i)
@@ -491,7 +598,7 @@ Engine::EResult Engine::AtmosphereEffect::SubmitPass(f32 dt, RenderPassID passID
 				for (uint32 i = 0; i < PBF_MAX_ACTIVE_VOLUMES; ++i)
 					rhi->BindTexture(nullptr, slot + 9u + i);
 			}
-			if (params.SsfrEnabled != 0u)
+			if (params.SsfrEnabled != 0u || useCustomLiquidGraph)
 			{
 				rhi->BindTexture(nullptr, slot + 12u);
 				rhi->BindTexture(nullptr, slot + 13u);

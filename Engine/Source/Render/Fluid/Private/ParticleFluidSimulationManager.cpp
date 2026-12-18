@@ -13,6 +13,7 @@
 #include "SceneEnvironment.h"
 #include "Shader.h"
 #include "TerrainUtility.h"
+#include "WaterQuery.h"
 #include "WindComponent.h"
 #include "WorldTransformComponent.h"
 
@@ -463,10 +464,23 @@ namespace Engine
                 const f32 u = (static_cast<f32>(x) + 0.5f) / static_cast<f32>(PBF_TERRAIN_HEIGHTMAP_DIM);
                 const f32 lx = (u * 2.0f - 1.0f) * halfExtents.x;
                 const vec3 worldPt = vec3(worldMatrix * vec4(lx, 0.0f, lz, 1.0f));
+                f32 surfaceWorldY = -1e9f;
+                bool hasHit = false;
                 TerrainSurfaceSample sample{};
                 if (TerrainUtility::SampleSceneHeightWorld(registry, worldPt.x, worldPt.z, sample))
                 {
-                    const vec3 localHit = vec3(worldToLocal * vec4(worldPt.x, sample.WorldY, worldPt.z, 1.0f));
+                    surfaceWorldY = (std::max)(surfaceWorldY, sample.WorldY);
+                    hasHit = true;
+                }
+                WaterQueryResult waterSample{};
+                if (WaterQuery::SampleAt(registry, worldPt.x, worldPt.z, 0.0f, waterSample) && waterSample.HasWater)
+                {
+                    surfaceWorldY = (std::max)(surfaceWorldY, waterSample.WaterHeight);
+                    hasHit = true;
+                }
+                if (hasHit)
+                {
+                    const vec3 localHit = vec3(worldToLocal * vec4(worldPt.x, surfaceWorldY, worldPt.z, 1.0f));
                     heights[static_cast<size_t>(z) * PBF_TERRAIN_HEIGHTMAP_DIM + x] = localHit.y;
                     anyTerrain = true;
                 }

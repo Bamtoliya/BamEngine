@@ -833,6 +833,7 @@
 ,NODE_SHADER_GRADIENT_NOISE,Gradient Noise,그레디언트 노이즈
 ,NODE_SHADER_HEIGHT_BLEND,Height Blend,높이 블렌드
 ,NODE_SHADER_INSTANCE_CUSTOM_DATA,Instance Custom Data,인스턴스 사용자 데이터
+,NODE_SHADER_LIQUID_SURFACE,Liquid Surface,액체 표면 (입자 유체)
 ,NODE_SHADER_MATERIAL_OUTPUT,Material Output,머티리얼 출력
 ,NODE_SHADER_NORMAL_BLEND,Normal Blend,법선 블렌드
 ,NODE_SHADER_NORMAL_STRENGTH,Normal Strength,법선 강도
@@ -989,6 +990,7 @@
 ,PIN_FALSE,False,거짓
 ,PIN_FILE_PATH,File Path,파일 경로
 ,PIN_FIRST,First,첫 인덱스
+,PIN_FOAM,Foam,거품
 ,PIN_FOOT_HEIGHT_OFFSET,Foot Height Offset,발 높이 오프셋
 ,PIN_FRAME_INDEX,Frame Index,프레임 인덱스
 ,PIN_FREQUENCY,Frequency,주파수
@@ -997,6 +999,7 @@
 ,PIN_G,G,G
 ,PIN_GAMEPAD_INDEX,Gamepad Index,게임패드 인덱스
 ,PIN_GROUP,Group,그룹
+,PIN_HAS_LIQUID,Has Liquid,액체 여부
 ,PIN_HEIGHT,Height,높이
 ,PIN_HEIGHT_A,Height A,높이 A
 ,PIN_HEIGHT_B,Height B,높이 B
@@ -1101,6 +1104,7 @@
 ,PIN_SUBSURFACE_COLOR,Subsurface Color,표면하 산란 색
 ,PIN_SUB_SCENE_NAME,Sub Scene Name,하위 씬 이름
 ,PIN_SUCCESS,Success,성공
+,PIN_SURFACE_GAP,Surface Gap,표면 간격
 ,PIN_T,T,진행도
 ,PIN_TABLE_ID,Table Id,테이블 ID
 ,PIN_TANGENT,Tangent,탄젠트
@@ -2228,6 +2232,7 @@
 ,TOOLTIP_MATH_ANGLES_IN_RADIANS,Angles use radians.,각도는 라디안 단위를 사용합니다.
 ,TOOLTIP_SHADER_CUSTOM_OUTPUT,A named value. Pick it in the material editor output preview to see it on the preview mesh. It is not used in game rendering yet.,이름 붙은 값입니다. 머티리얼 에디터의 출력 미리보기에서 고르면 미리보기 메시에 그대로 보입니다. 게임 렌더링에서는 아직 쓰지 않습니다.
 ,TOOLTIP_SHADER_DEPTH_FADE,"0 where this surface touches the opaque scene behind it, 1 at Fade Distance or more. ForwardTransparent only.","뒤쪽 불투명 표면과 맞닿으면 0, 페이드 거리 이상 떨어지면 1입니다. ForwardTransparent 전용입니다."
+,TOOLTIP_SHADER_LIQUID_SURFACE,"Samples the GPU particle fluid (SSFR) surface mask, world normal, thickness, foam, and surface gap.","GPU 입자 유체(SSFR) 표면 마스크, 월드 법선, 두께, 거품, 표면 간격을 샘플링합니다."
 ,TOOLTIP_SHADER_OBJECT_BOUNDS,Mesh bounds in local space (vertex and pixel) and the instance's world-space center and half size (vertex inputs only).,메시 로컬 경계(정점·픽셀)와 인스턴스의 월드 중심·반크기(정점 입력 전용)입니다.
 ,TOOLTIP_SHADER_OBJECT_POSITION,World position of the object origin. Vertex inputs only.,오브젝트 원점의 월드 위치입니다. 정점 입력 전용입니다.
 ,TOOLTIP_SHADER_SCENE_COLOR,Sample the opaque scene background color buffer.,불투명 씬의 배경 색상 버퍼를 샘플링합니다.

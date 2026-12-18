@@ -2,6 +2,25 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-18] GPU 입자 유체(PBF) · 호수 머티리얼 통합(방안 A+B+C) 및 1차 마감 (후속 퀄리티 업그레이드 필요)
+
+- **방안 A — 호수 `WaterMaterial` 공유 및 공용 물리 광학 통합 (`ParticleFluidVolumeComponent.h`, `AtmosphereEffect.cpp`, `postProcessAtmospherePS.hlsl`, `BINDING_LAYOUT.md`)**:
+  - `ParticleFluidVolumeComponent::WaterMaterial` 추가(비어 있으면 씬의 `WaterBodyComponent`/`TerrainComponent` 물 머티리얼 자동 상속).
+  - `AtmosphereParams`를 1,472B로 확장(`LiquidAbsorption`, `LiquidScatterTintAndRoughness`, `SsfrLiquidColor.w = waterLightingBound`)하고 `WaterLightingData`(`b1`)·하늘 큐브(`t11`)·`SkyViewLut`(`t14`) 바인딩을 `ParticleFluidVolume` 활성 시에도 보장했다.
+  - `ShadeUnifiedWaterLiquid()`에서 `waterSurface.hlsli`의 `SampleWaterSurfaceSky`, `WaterTransmittance`, `WaterInscatter`, `WATER_F0`, GGX 스페큘러 및 공기 혼입 산란을 공유하도록 통합했다.
+- **방안 B — 커스텀 `PostProcess` 셰이더 그래프 머티리얼 지원 (`liquidSurfaceGraph.hlsli`, `GraphRegistry.cpp`, `ShaderGraphCompiler.cpp`, `AtmosphereEffect.cpp`, `Engine.csv`)**:
+  - `Shader.LiquidSurface` 노드(`hasLiquid`, `normal`, `thickness`, `foam`, `surfaceGap`) 및 `liquidSurfaceGraph.hlsli`의 `SampleGraphLiquidSurface`를 신설하고, `WaterMaterial`이 `EMaterialDomain::PostProcess` 커스텀 셰이더를 가진 경우 `EBlendMode::AlphaBlend`로 직접 합성하도록 연결했다.
+- **방안 C + 시각적 마감 (`ParticleFluidSimulationManager.cpp`, `pbfFinalizeVelocityCS.hlsl`, `pbfSsfrSplatCS.hlsl`, `postProcessAtmospherePS.hlsl`)**:
+  - `EnsureSlotTerrainHeightmap`에서 `WaterQuery::SampleAt`을 함께 조회해 `max(TerrainHeight, WaterHeight)`로 호수 수면 충돌 높이맵을 베이킹하고, `pbfFinalizeVelocityCS.hlsl`에서 고속 착수 시 상향+방사형 Splash 반발과 거품 생성을 추가했다.
+  - `pbfSsfrSplatCS.hlsl`에 속도 방향 타원체(Anisotropic Ellipsoid) 스플래팅을 적용하고, `postProcessAtmospherePS.hlsl`에 수면 접합부 Soft-Blend, 외곽 Soft-Alpha, 5-탭 두께·거품 필터링, 내부 `edgeJump` 법선 완화 및 `LiquidFoamLacePattern` + 다중 산란 거품 조명을 추가했다.
+- **검증 상태**:
+  - **검증 완료**: 방안 A+B+C + 수면 충돌 Splash + 타원체 스플래팅 + 외곽 Soft-Alpha까지 사용자 빌드·`ParticleFluidCheck`/`SceneReflectionCheck`/`SceneArchiveCheck`/`EditorHistoryCheck` CTest 통과 및 `NatureValley` MCP 뷰포트 검증 완료(낙하 물줄기 투명도·반사 및 외곽선 개선 확인).
+  - **미검증**: 마지막에 추가한 거품 그물망(`LiquidFoamLacePattern`)·다중 산란 조명·5-탭 필터링(`postProcessAtmospherePS.hlsl`) 및 거품 감쇠 조정(`pbfFinalizeVelocityCS.hlsl`)은 `CompileShaders` 재컴파일 및 실환경 확인 전 상태에서 1차 마감.
+- **후속 퀄리티 업그레이드 과제 (필수)**:
+  - **거품(Whitewater/Foam) 실사 퀄리티 업그레이드**: 현재 SSFR 거품이 우유처럼 불투명하거나 입자 음영이 남는 문제를 근본 해결하기 위해 2차 Spray/Mist/Foam 빌보드 파티클 분리 및 호수 거품 텍스처(`g_WaterFoamCaustics`) 직접 공유 필요.
+  - **SSFR 두께·거품 전용 블러 패스 및 수면 접합 일체화**: 수면 위 낱알/원형 고리 아티팩트 근본 제거 및 호수 수면과의 완벽한 광학·물보라 일체화 필요.
+  - **`32K` 볼륨 GPU 타임스탬프 성능 계측** 후속 진행.
+
 ### [2026-12-18] UR-11 16차: `D32_FLOAT` 깊이 통일 · `GBuffer_Position` 제거 및 `GBuffer_Picking` 분리(P5-4)
 
 - **16차-A — 깊이 포맷 통일 및 후처리 HDR 핑퐁 회수 (`RHIPipeline.h`, `DeferredProfilePasses.cpp`, `ViewportDeferredPipeline.cpp`, `PostProcessPipeline.cpp`, `worldPosition.hlsli`)**:

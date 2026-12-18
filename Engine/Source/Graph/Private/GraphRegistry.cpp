@@ -1003,6 +1003,14 @@ GraphDiagnostic GraphRegistry::RegisterBuiltins()
 			{ "rim", Direction::Output, Type::Float, {}, {}, "PIN_RIM" },
 			{ "normal", Direction::Output, Type::Float3, {}, {}, "PIN_NORMAL" }
 		}, "NODE_SHADER_WORLD_STAMP", "CATEGORY_SHADER", "TOOLTIP_SHADER_WORLD_STAMP" },
+		// Phase B: GPU 입자 유체(SSFR) 표면 데이터를 커스텀 PostProcess 셰이더 그래프에서 직접 샘플링한다.
+		{ "Shader.LiquidSurface", shader, {
+			{ "hasLiquid", Direction::Output, Type::Float, {}, {}, "PIN_HAS_LIQUID" },
+			{ "normal", Direction::Output, Type::Float3, {}, {}, "PIN_NORMAL" },
+			{ "thickness", Direction::Output, Type::Float, {}, {}, "PIN_THICKNESS" },
+			{ "foam", Direction::Output, Type::Float, {}, {}, "PIN_FOAM" },
+			{ "surfaceGap", Direction::Output, Type::Float, {}, {}, "PIN_SURFACE_GAP" }
+		}, "NODE_SHADER_LIQUID_SURFACE", "CATEGORY_SHADER", "TOOLTIP_SHADER_LIQUID_SURFACE" },
 		// G10: 오브젝트 원점의 월드 위치. 정점 단계 전용(픽셀 단계로 넘기는 값이 없다).
 		{ "Shader.ObjectPosition", shader, {
 			{ "position", Direction::Output, Type::Float3, {}, {}, "PIN_POSITION" }

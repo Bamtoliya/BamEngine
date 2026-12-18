@@ -106,3 +106,19 @@
 | **Phase L3** | 파티클 → 3D SDF 표면 렌더링 | **완료** (`pbfSplatSdfCS.hlsl` `64³ R16G16F` Smooth-Min SDF + `postProcessAtmospherePS` OBB Sphere-Tracing·굴절·프레넬·Whitewater, `NatureValley` MCP 확인) |
 | **Phase L4** | 폭포·광역 물줄기용 SSFR + Whitewater | **완료** (`ContainInBox` Open 측면 경계, `TerrainUtility` 로컬 지형 높이맵 Submit 단계 업로드, Compute SSFR 3-Pass + 2회 Narrow-Range Bilateral Filter + 에지 프레넬 보정, `NatureValley` MCP 확인) |
 | **Phase L5** | 인터랙터 · `ShallowWaterSolver` 연동 · 성능 검증 | **완료** (`FoliageInteractorComponent` 물줄기 가르기, `TerrainSystem` 폭포 낙하 지점 → `ShallowWaterSolver::AddWake/AddWater` 연동, `ParticleFluidCheck` CTest 및 MCP 오류 0건 확인; 세부 GPU 타임스탬프 계측 후속) |
+| **Phase L5+** | 호수 머티리얼 통합 (방안 A+B+C) 및 1차 시각 마감 | **1차 마감 (후속 퀄리티 업그레이드 필요)** (`WaterMaterial` 자동 상속 + `waterSurface.hlsli` 광학 통합, `Shader.LiquidSurface` 커스텀 PostProcess 그래프 노드, `WaterQuery::SampleAt` 호수 수면 충돌 + Splash 반발 + 속도 방향 타원체 스플래팅 + 외곽 Soft-Alpha/거품 레이스 튜닝) |
+
+---
+
+## 5. 후속 퀄리티 업그레이드 과제 (보류 · 추후 진행)
+
+현재 Phase L1~L5 및 호수 머티리얼 통합(방안 A+B+C)까지 기본 파이프라인을 1차 마감했으며, 실제 호수 물과 위화감 없이 어우러지는 실사급 퀄리티를 위해 아래 항목을 후속 업그레이드 과제로 기록한다.
+
+1. **거품(Whitewater / Foam) 실사 퀄리티 고도화**:
+   - 현재 SSFR 표면 위 거품이 우유처럼 불투명하게 뭉치거나 입자 음영이 드러나는 한계가 남아 있다(최신 `LiquidFoamLacePattern` + 다중 산란 패치는 코드 적용 완료, 셰이더 재컴파일·실환경 검증 대기).
+   - 근본 개선으로 **2차 Spray / Mist / Foam 빌보드 파티클 방출**(`pbfWhitewaterClassifyCS` + 전용 소프트 파티클 패스)을 분리하고, 호수 `waterSurface.hlsli`의 거품 텍스처(`g_WaterFoamCaustics`)를 직접 공유 샘플링해 호수 거품과 동일한 질감을 구현한다.
+2. **SSFR 두께 전용 블러 패스 및 수면 접합부 일체화**:
+   - 현재 `gSsfrDepth`만 2회 Bilateral Smooth를 거치고 `gSsfrThickness`/`gSsfrFoam`은 5-탭 샘플링으로 보정 중이다.
+   - 두께·거품 전용 2-Pass 분리 블러(또는 풀 해상도 업샘플 Bilateral)를 추가해 수면 위 낱알/원형 고리 아티팩트를 근본적으로 제거하고, 착수 시 물보라와 호수 수면의 광학·반사·파동 일체화를 고도화한다.
+3. **성능 계측 및 최적화**:
+   - `32K` 단일 볼륨 기준 PBF 시뮬레이션(`≤ 1.2 ms`) 및 SSFR 표면 렌더링(`≤ 0.8 ms`) GPU 타임스탬프 실측 및 최적화.
