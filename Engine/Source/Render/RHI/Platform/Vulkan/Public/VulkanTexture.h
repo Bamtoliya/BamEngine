@@ -39,6 +39,8 @@ public:
 	VkImageLayout GetCurrentLayout() const { return m_CurrentLayout; }
 	void SetCurrentLayout(VkImageLayout layout) { m_CurrentLayout = layout; }
 	bool IsOwned() const { return m_IsOwned; }
+	uint32 GetBindlessIndex() const { return m_BindlessIndex; }
+	void SetBindlessIndex(uint32 index) { m_BindlessIndex = index; }
 
 	void TransitionLayout(VkCommandBuffer cmd, VkImageLayout newLayout);
 
@@ -54,6 +56,7 @@ private:
 	VkFormat m_VkFormat = VK_FORMAT_UNDEFINED;
 	VkImageLayout m_CurrentLayout = VK_IMAGE_LAYOUT_UNDEFINED;
 	bool m_IsOwned = true;
+	uint32 m_BindlessIndex = 0xFFFFFFFFu;
 };
 
 END

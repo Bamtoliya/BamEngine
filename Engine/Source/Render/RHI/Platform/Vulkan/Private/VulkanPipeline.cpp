@@ -62,7 +62,16 @@ EResult VulkanPipeline::CreateComputePipeline()
 	stage.module = cs->GetShaderModule();
 	stage.pName = cs->GetEntryPoint().empty() ? "main" : cs->GetEntryPoint().c_str();
 
-	VkPipelineLayout pipelineLayout = vkRHI->GetComputePipelineLayout();
+	const bool usesRaytracing = cs->UsesAccelerationStructure();
+	VkPipelineLayout pipelineLayout = usesRaytracing
+		? vkRHI->GetRaytracingPipelineLayout()
+		: vkRHI->GetComputePipelineLayout();
+	if (pipelineLayout == VK_NULL_HANDLE)
+	{
+		ENGINE_LOG_ERROR("VulkanPipeline: required {} pipeline layout is unavailable on this device.",
+			usesRaytracing ? "raytracing compute" : "compute");
+		return EResult::NotImplemented;
+	}
 
 	VkComputePipelineCreateInfo info{};
 	info.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO;
@@ -79,6 +88,7 @@ EResult VulkanPipeline::CreateComputePipeline()
 	DestroyPipeline();
 	m_Pipeline = newPipeline;
 	m_PipelineLayout = pipelineLayout;
+	m_UsesRaytracingLayout = usesRaytracing;
 	return EResult::Success;
 }
 
@@ -260,6 +270,7 @@ EResult VulkanPipeline::CreateGraphicsPipeline()
 	DestroyPipeline();
 	m_Pipeline = newPipeline;
 	m_PipelineLayout = pipelineLayout;
+	m_UsesRaytracingLayout = false;
 	return EResult::Success;
 }
 

@@ -134,11 +134,23 @@ EShaderType ShaderCompiler::DeduceShaderTypeFromPath(const std::filesystem::path
     return EShaderType::Unknown;
 }
 
-bool ShaderCompiler::IsDirectX12OnlyShader(const std::filesystem::path& hlslPath)
+bool ShaderCompiler::IsRaytracingShader(const std::filesystem::path& hlslPath)
 {
     std::string stem = hlslPath.stem().string();
     for (char& c : stem) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
     return stem.ends_with("RTCS");
+}
+
+bool ShaderCompiler::SupportsShaderForRHI(const std::filesystem::path& hlslPath, ERHIType rhiType)
+{
+    if (!IsRaytracingShader(hlslPath))
+        return true;
+    return rhiType == ERHIType::DirectX12 || rhiType == ERHIType::Vulkan;
+}
+
+bool ShaderCompiler::IsDirectX12OnlyShader(const std::filesystem::path& hlslPath)
+{
+    return IsRaytracingShader(hlslPath);
 }
 
 ShaderCompileResult ShaderCompiler::Compile(
@@ -157,10 +169,10 @@ ShaderCompileResult ShaderCompiler::Compile(
     }
     const std::filesystem::path dxcPath = FindDxcPath();
     const std::string stem = hlslPath.stem().string();
-    const bool directX12Only = IsDirectX12OnlyShader(hlslPath);
-    if (directX12Only && rhiType != ERHIType::DirectX12)
+    const bool isRaytracing = IsRaytracingShader(hlslPath);
+    if (!SupportsShaderForRHI(hlslPath, rhiType))
     {
-        result.ErrorMessage = "DXR shader '" + hlslPath.filename().string() + "' supports only the DirectX12 backend.";
+        result.ErrorMessage = "Raytracing shader '" + hlslPath.filename().string() + "' requires DirectX12 or Vulkan backend.";
         return result;
     }
     // 셰이더 타겟 프로파일 결정 (RTCS는 RayQuery를 위해 Shader Model 6.5)
@@ -169,7 +181,7 @@ ShaderCompileResult ShaderCompiler::Compile(
     {
     case EShaderType::Vertex: profile = "vs_6_0"; break;
     case EShaderType::Fragment: profile = "ps_6_0"; break;
-    case EShaderType::Compute: profile = directX12Only ? "cs_6_5" : "cs_6_0"; break;
+    case EShaderType::Compute: profile = isRaytracing ? "cs_6_5" : "cs_6_0"; break;
     default:
         result.ErrorMessage = "Unsupported shader type for: " + hlslPath.string();
         return result;
@@ -199,7 +211,12 @@ ShaderCompileResult ShaderCompiler::Compile(
     if (isDx12)
         cmd += L"-D _DX12_=1 ";
     else
-        cmd += L"-spirv -fvk-b-shift 0 all -fvk-t-shift 16 all -fvk-s-shift 48 all -fvk-u-shift 64 all ";
+    {
+        cmd += L"-spirv ";
+        if (isRaytracing)
+            cmd += L"-fspv-target-env=vulkan1.3 ";
+        cmd += L"-fvk-b-shift 0 all -fvk-t-shift 16 all -fvk-s-shift 48 all -fvk-u-shift 64 all ";
+    }
     cmd += L"-I \"" + hlslPath.parent_path().wstring() + L"\" ";
     const std::filesystem::path engineHlslDir = Engine::PlatformPath::ResolveUri(L"Engine://Shader/hlsl");
     if (!engineHlslDir.empty() && engineHlslDir != hlslPath.parent_path() && std::filesystem::exists(engineHlslDir, ec))

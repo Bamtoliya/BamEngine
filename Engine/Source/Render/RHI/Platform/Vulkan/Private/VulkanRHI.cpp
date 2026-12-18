@@ -1,6 +1,7 @@
 ﻿#if !defined(__EMSCRIPTEN__)
 
 #include "VulkanRHI.h"
+#include "VulkanAccelerationStructure.h"
 #include "VulkanBuffer.h"
 #include "VulkanPipeline.h"
 #include "VulkanSampler.h"
@@ -328,12 +329,75 @@ EResult VulkanRHI::PickPhysicalDevice()
 	m_ConstantBufferAlignment = (std::max)(256u, (std::max)(minUboAlign, minSsboAlign));
 	m_MaxUniformBufferRange = (props.limits.maxUniformBufferRange > 0) ? props.limits.maxUniformBufferRange : 65536u;
 
-	ENGINE_LOG_INFO("Vulkan device selected: {} (API {}.{}.{}, validation={})",
+	// 4d: Descriptor Indexing(Bindless) 및 VK_KHR_acceleration_structure / VK_KHR_ray_query 지원 조회
+	VkPhysicalDeviceVulkan12Features supported12{};
+	supported12.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES;
+	VkPhysicalDeviceAccelerationStructureFeaturesKHR supportedAS{};
+	supportedAS.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR;
+	VkPhysicalDeviceRayQueryFeaturesKHR supportedRQ{};
+	supportedRQ.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_QUERY_FEATURES_KHR;
+
+	const bool hasRtExtensions =
+		VulkanDetail::HasDeviceExtension(m_PhysicalDevice, VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME) &&
+		VulkanDetail::HasDeviceExtension(m_PhysicalDevice, VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME) &&
+		VulkanDetail::HasDeviceExtension(m_PhysicalDevice, VK_KHR_RAY_QUERY_EXTENSION_NAME);
+
+	VkPhysicalDeviceFeatures2 features2{};
+	features2.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
+	features2.pNext = &supported12;
+	if (hasRtExtensions)
+	{
+		supported12.pNext = &supportedAS;
+		supportedAS.pNext = &supportedRQ;
+	}
+	vkGetPhysicalDeviceFeatures2(m_PhysicalDevice, &features2);
+
+	VkPhysicalDeviceVulkan12Properties props12{};
+	props12.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_PROPERTIES;
+	VkPhysicalDeviceAccelerationStructurePropertiesKHR asProps{};
+	asProps.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_PROPERTIES_KHR;
+	VkPhysicalDeviceProperties2 props2{};
+	props2.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2;
+	props2.pNext = &props12;
+	if (hasRtExtensions)
+		props12.pNext = &asProps;
+	vkGetPhysicalDeviceProperties2(m_PhysicalDevice, &props2);
+
+	m_BufferDeviceAddressSupported = (supported12.bufferDeviceAddress == VK_TRUE);
+	const bool descriptorIndexingReady =
+		props.limits.maxBoundDescriptorSets >= BINDLESS_DESCRIPTOR_SET_COUNT &&
+		supported12.descriptorIndexing == VK_TRUE &&
+		supported12.shaderSampledImageArrayNonUniformIndexing == VK_TRUE &&
+		supported12.shaderStorageBufferArrayNonUniformIndexing == VK_TRUE &&
+		supported12.descriptorBindingSampledImageUpdateAfterBind == VK_TRUE &&
+		supported12.descriptorBindingStorageBufferUpdateAfterBind == VK_TRUE &&
+		supported12.descriptorBindingPartiallyBound == VK_TRUE &&
+		supported12.runtimeDescriptorArray == VK_TRUE &&
+		props12.maxDescriptorSetUpdateAfterBindSampledImages >= 1024u &&
+		props12.maxDescriptorSetUpdateAfterBindStorageBuffers >= 1024u;
+
+	m_BindlessSupported = descriptorIndexingReady;
+	if (m_BindlessSupported)
+	{
+		m_MaxBindlessTextures = (std::min)(MAX_BINDLESS_CAP, props12.maxDescriptorSetUpdateAfterBindSampledImages);
+		m_MaxBindlessBuffers = (std::min)(MAX_BINDLESS_CAP, props12.maxDescriptorSetUpdateAfterBindStorageBuffers);
+	}
+
+	m_RayQuerySupported = hasRtExtensions &&
+		m_BufferDeviceAddressSupported &&
+		supportedAS.accelerationStructure == VK_TRUE &&
+		supportedRQ.rayQuery == VK_TRUE;
+	if (m_RayQuerySupported && asProps.minAccelerationStructureScratchOffsetAlignment > 0u)
+		m_MinASScratchAlignment = asProps.minAccelerationStructureScratchOffsetAlignment;
+
+	ENGINE_LOG_INFO("Vulkan device selected: {} (API {}.{}.{}, validation={}, bindless={}, rayQuery={})",
 		props.deviceName,
 		VK_API_VERSION_MAJOR(props.apiVersion),
 		VK_API_VERSION_MINOR(props.apiVersion),
 		VK_API_VERSION_PATCH(props.apiVersion),
-		m_ValidationEnabled ? "on" : "off");
+		m_ValidationEnabled ? "on" : "off",
+		m_BindlessSupported ? "on" : "off",
+		m_RayQuerySupported ? "on" : "off");
 	return EResult::Success;
 }
 
@@ -351,8 +415,44 @@ EResult VulkanRHI::CreateLogicalDevice()
 	features13.dynamicRendering = VK_TRUE;
 	features13.synchronization2 = VK_TRUE;
 
+	VkPhysicalDeviceVulkan12Features features12{};
+	features12.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES;
+	if (m_BindlessSupported)
+	{
+		features12.descriptorIndexing = VK_TRUE;
+		features12.shaderSampledImageArrayNonUniformIndexing = VK_TRUE;
+		features12.shaderStorageBufferArrayNonUniformIndexing = VK_TRUE;
+		features12.descriptorBindingSampledImageUpdateAfterBind = VK_TRUE;
+		features12.descriptorBindingStorageBufferUpdateAfterBind = VK_TRUE;
+		features12.descriptorBindingPartiallyBound = VK_TRUE;
+		features12.runtimeDescriptorArray = VK_TRUE;
+	}
+	if (m_BufferDeviceAddressSupported && m_RayQuerySupported)
+		features12.bufferDeviceAddress = VK_TRUE;
+
+	VkPhysicalDeviceAccelerationStructureFeaturesKHR asFeatures{};
+	asFeatures.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR;
+	asFeatures.accelerationStructure = VK_TRUE;
+
+	VkPhysicalDeviceRayQueryFeaturesKHR rqFeatures{};
+	rqFeatures.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_QUERY_FEATURES_KHR;
+	rqFeatures.rayQuery = VK_TRUE;
+
+	features13.pNext = &features12;
+	if (m_RayQuerySupported)
+	{
+		features12.pNext = &asFeatures;
+		asFeatures.pNext = &rqFeatures;
+	}
+
 	VkPhysicalDeviceFeatures deviceFeatures{};
-	const char* deviceExtensions[] = { VK_KHR_SWAPCHAIN_EXTENSION_NAME };
+	std::vector<const char*> deviceExtensions = { VK_KHR_SWAPCHAIN_EXTENSION_NAME };
+	if (m_RayQuerySupported)
+	{
+		deviceExtensions.push_back(VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME);
+		deviceExtensions.push_back(VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME);
+		deviceExtensions.push_back(VK_KHR_RAY_QUERY_EXTENSION_NAME);
+	}
 
 	VkDeviceCreateInfo createInfo{};
 	createInfo.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;
@@ -360,8 +460,8 @@ EResult VulkanRHI::CreateLogicalDevice()
 	createInfo.queueCreateInfoCount = 1;
 	createInfo.pQueueCreateInfos = &queueInfo;
 	createInfo.pEnabledFeatures = &deviceFeatures;
-	createInfo.enabledExtensionCount = 1;
-	createInfo.ppEnabledExtensionNames = deviceExtensions;
+	createInfo.enabledExtensionCount = static_cast<uint32>(deviceExtensions.size());
+	createInfo.ppEnabledExtensionNames = deviceExtensions.data();
 
 	if (vkCreateDevice(m_PhysicalDevice, &createInfo, nullptr, &m_Device) != VK_SUCCESS)
 	{
@@ -370,6 +470,28 @@ EResult VulkanRHI::CreateLogicalDevice()
 	}
 
 	vkGetDeviceQueue(m_Device, m_GraphicsQueueFamilyIndex, 0, &m_GraphicsQueue);
+
+	if (m_RayQuerySupported)
+	{
+		m_RaytracingFn.CreateAS = reinterpret_cast<PFN_vkCreateAccelerationStructureKHR>(
+			vkGetDeviceProcAddr(m_Device, "vkCreateAccelerationStructureKHR"));
+		m_RaytracingFn.DestroyAS = reinterpret_cast<PFN_vkDestroyAccelerationStructureKHR>(
+			vkGetDeviceProcAddr(m_Device, "vkDestroyAccelerationStructureKHR"));
+		m_RaytracingFn.GetBuildSizes = reinterpret_cast<PFN_vkGetAccelerationStructureBuildSizesKHR>(
+			vkGetDeviceProcAddr(m_Device, "vkGetAccelerationStructureBuildSizesKHR"));
+		m_RaytracingFn.CmdBuildAS = reinterpret_cast<PFN_vkCmdBuildAccelerationStructuresKHR>(
+			vkGetDeviceProcAddr(m_Device, "vkCmdBuildAccelerationStructuresKHR"));
+		m_RaytracingFn.GetASDeviceAddress = reinterpret_cast<PFN_vkGetAccelerationStructureDeviceAddressKHR>(
+			vkGetDeviceProcAddr(m_Device, "vkGetAccelerationStructureDeviceAddressKHR"));
+
+		if (!m_RaytracingFn.CreateAS || !m_RaytracingFn.DestroyAS || !m_RaytracingFn.GetBuildSizes ||
+			!m_RaytracingFn.CmdBuildAS || !m_RaytracingFn.GetASDeviceAddress)
+		{
+			ENGINE_LOG_WARN("VulkanRHI: acceleration structure function pointers unavailable; disabling RayQuery.");
+			m_RayQuerySupported = false;
+			m_RaytracingFn = {};
+		}
+	}
 
 	VkCommandPoolCreateInfo immPoolInfo{};
 	immPoolInfo.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO;
@@ -496,10 +618,102 @@ EResult VulkanRHI::CreateDescriptorSetLayouts()
 			return EResult::Fail;
 	}
 
+	// 4d: Bindless Set 4 (space4: Texture2D[] + linear wrap Sampler) & Set 5 (space5: ByteAddressBuffer[])
+	if (m_BindlessSupported)
+	{
+		{
+			VkDescriptorSetLayoutBinding bindings[2]{};
+			bindings[0].binding = BINDING_SHIFT_SRV + 0u;
+			bindings[0].descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
+			bindings[0].descriptorCount = m_MaxBindlessTextures;
+			bindings[0].stageFlags = allStages;
+
+			bindings[1].binding = BINDING_SHIFT_SAMPLER + 0u;
+			bindings[1].descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER;
+			bindings[1].descriptorCount = 1u;
+			bindings[1].stageFlags = allStages;
+
+			const VkDescriptorBindingFlags bindingFlags[2] = {
+				VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT | VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT,
+				0u
+			};
+			VkDescriptorSetLayoutBindingFlagsCreateInfo flagsInfo{};
+			flagsInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_BINDING_FLAGS_CREATE_INFO;
+			flagsInfo.bindingCount = 2u;
+			flagsInfo.pBindingFlags = bindingFlags;
+
+			VkDescriptorSetLayoutCreateInfo info{};
+			info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
+			info.pNext = &flagsInfo;
+			info.flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_UPDATE_AFTER_BIND_POOL_BIT;
+			info.bindingCount = 2u;
+			info.pBindings = bindings;
+			if (vkCreateDescriptorSetLayout(m_Device, &info, nullptr, &m_BindlessTextureSetLayout) != VK_SUCCESS)
+				return EResult::Fail;
+		}
+		{
+			VkDescriptorSetLayoutBinding binding{};
+			binding.binding = BINDING_SHIFT_SRV + 0u;
+			binding.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+			binding.descriptorCount = m_MaxBindlessBuffers;
+			binding.stageFlags = allStages;
+
+			const VkDescriptorBindingFlags bindingFlag =
+				VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT | VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT;
+			VkDescriptorSetLayoutBindingFlagsCreateInfo flagsInfo{};
+			flagsInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_BINDING_FLAGS_CREATE_INFO;
+			flagsInfo.bindingCount = 1u;
+			flagsInfo.pBindingFlags = &bindingFlag;
+
+			VkDescriptorSetLayoutCreateInfo info{};
+			info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
+			info.pNext = &flagsInfo;
+			info.flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_UPDATE_AFTER_BIND_POOL_BIT;
+			info.bindingCount = 1u;
+			info.pBindings = &binding;
+			if (vkCreateDescriptorSetLayout(m_Device, &info, nullptr, &m_BindlessBufferSetLayout) != VK_SUCCESS)
+				return EResult::Fail;
+		}
+
+		const VkDescriptorPoolSize bindlessPoolSizes[3] = {
+			{ VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, m_MaxBindlessTextures },
+			{ VK_DESCRIPTOR_TYPE_SAMPLER, 1u },
+			{ VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, m_MaxBindlessBuffers }
+		};
+		VkDescriptorPoolCreateInfo poolInfo{};
+		poolInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
+		poolInfo.flags = VK_DESCRIPTOR_POOL_CREATE_UPDATE_AFTER_BIND_BIT;
+		poolInfo.maxSets = 2u;
+		poolInfo.poolSizeCount = 3u;
+		poolInfo.pPoolSizes = bindlessPoolSizes;
+		if (vkCreateDescriptorPool(m_Device, &poolInfo, nullptr, &m_BindlessDescriptorPool) != VK_SUCCESS)
+			return EResult::Fail;
+
+		const VkDescriptorSetLayout bindlessLayouts[2] = { m_BindlessTextureSetLayout, m_BindlessBufferSetLayout };
+		VkDescriptorSet bindlessSets[2] = {};
+		VkDescriptorSetAllocateInfo allocInfo{};
+		allocInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
+		allocInfo.descriptorPool = m_BindlessDescriptorPool;
+		allocInfo.descriptorSetCount = 2u;
+		allocInfo.pSetLayouts = bindlessLayouts;
+		if (vkAllocateDescriptorSets(m_Device, &allocInfo, bindlessSets) != VK_SUCCESS)
+			return EResult::Fail;
+		m_BindlessTextureSet = bindlessSets[0];
+		m_BindlessBufferSet = bindlessSets[1];
+	}
+
+	const VkDescriptorSetLayout graphicsSetLayouts[BINDLESS_DESCRIPTOR_SET_COUNT] = {
+		m_DescriptorSetLayouts[0],
+		m_DescriptorSetLayouts[1],
+		m_DescriptorSetLayouts[2],
+		m_DescriptorSetLayouts[3],
+		m_BindlessTextureSetLayout,
+		m_BindlessBufferSetLayout
+	};
 	VkPipelineLayoutCreateInfo layoutInfo{};
 	layoutInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
-	layoutInfo.setLayoutCount = DESCRIPTOR_SET_COUNT;
-	layoutInfo.pSetLayouts = m_DescriptorSetLayouts.data();
+	layoutInfo.setLayoutCount = m_BindlessSupported ? BINDLESS_DESCRIPTOR_SET_COUNT : DESCRIPTOR_SET_COUNT;
+	layoutInfo.pSetLayouts = graphicsSetLayouts;
 	if (vkCreatePipelineLayout(m_Device, &layoutInfo, nullptr, &m_DefaultPipelineLayout) != VK_SUCCESS)
 	{
 		ENGINE_LOG_ERROR("VulkanRHI: vkCreatePipelineLayout failed.");
@@ -508,6 +722,7 @@ EResult VulkanRHI::CreateDescriptorSetLayouts()
 
 	// Compute용 Set 3 (space3): t6/t8/t9는 Lighting/Compute 스토리지 버퍼(STORAGE_BUFFER),
 	// u0..u1은 Compute 버퍼 UAV(STORAGE_BUFFER), u2..u5는 RWTexture UAV(STORAGE_IMAGE)로 구성한다.
+	auto createComputeSet3 = [&](bool withRaytracingTlas, VkDescriptorSetLayout& outLayout) -> EResult
 	{
 		std::vector<VkDescriptorSetLayoutBinding> bindings;
 		bindings.reserve(2u + PASS_SRV_COUNT + PASS_SAMPLER_COUNT + COMPUTE_UAV_BUFFER_COUNT + COMPUTE_UAV_TEXTURE_COUNT);
@@ -522,10 +737,14 @@ EResult VulkanRHI::CreateDescriptorSetLayouts()
 		}
 		for (uint32 i = 0; i < PASS_SRV_COUNT; ++i)
 		{
-			const bool isBufferSrv = (i == 6u || i == 8u || i == 9u);
 			VkDescriptorSetLayoutBinding b{};
 			b.binding = BINDING_SHIFT_SRV + i;
-			b.descriptorType = isBufferSrv ? VK_DESCRIPTOR_TYPE_STORAGE_BUFFER : VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
+			if (withRaytracingTlas && i == 13u)
+				b.descriptorType = VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR;
+			else if (i == 6u || i == 8u || i == 9u)
+				b.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+			else
+				b.descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
 			b.descriptorCount = 1;
 			b.stageFlags = allStages;
 			bindings.push_back(b);
@@ -562,24 +781,53 @@ EResult VulkanRHI::CreateDescriptorSetLayouts()
 		info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
 		info.bindingCount = static_cast<uint32>(bindings.size());
 		info.pBindings = bindings.data();
-		if (vkCreateDescriptorSetLayout(m_Device, &info, nullptr, &m_ComputeSet3Layout) != VK_SUCCESS)
-			return EResult::Fail;
-	}
+		return (vkCreateDescriptorSetLayout(m_Device, &info, nullptr, &outLayout) == VK_SUCCESS)
+			? EResult::Success : EResult::Fail;
+	};
 
-	const VkDescriptorSetLayout computeSetLayouts[DESCRIPTOR_SET_COUNT] = {
+	if (IsFailure(createComputeSet3(false, m_ComputeSet3Layout)))
+		return EResult::Fail;
+
+	const VkDescriptorSetLayout computeSetLayouts[BINDLESS_DESCRIPTOR_SET_COUNT] = {
 		m_DescriptorSetLayouts[0],
 		m_DescriptorSetLayouts[1],
 		m_DescriptorSetLayouts[2],
-		m_ComputeSet3Layout
+		m_ComputeSet3Layout,
+		m_BindlessTextureSetLayout,
+		m_BindlessBufferSetLayout
 	};
 	VkPipelineLayoutCreateInfo computeLayoutInfo{};
 	computeLayoutInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
-	computeLayoutInfo.setLayoutCount = DESCRIPTOR_SET_COUNT;
+	computeLayoutInfo.setLayoutCount = m_BindlessSupported ? BINDLESS_DESCRIPTOR_SET_COUNT : DESCRIPTOR_SET_COUNT;
 	computeLayoutInfo.pSetLayouts = computeSetLayouts;
 	if (vkCreatePipelineLayout(m_Device, &computeLayoutInfo, nullptr, &m_ComputePipelineLayout) != VK_SUCCESS)
 	{
 		ENGINE_LOG_ERROR("VulkanRHI: compute vkCreatePipelineLayout failed.");
 		return EResult::Fail;
+	}
+
+	if (m_RayQuerySupported)
+	{
+		if (IsFailure(createComputeSet3(true, m_RaytracingSet3Layout)))
+			return EResult::Fail;
+
+		const VkDescriptorSetLayout rtSetLayouts[BINDLESS_DESCRIPTOR_SET_COUNT] = {
+			m_DescriptorSetLayouts[0],
+			m_DescriptorSetLayouts[1],
+			m_DescriptorSetLayouts[2],
+			m_RaytracingSet3Layout,
+			m_BindlessTextureSetLayout,
+			m_BindlessBufferSetLayout
+		};
+		VkPipelineLayoutCreateInfo rtLayoutInfo{};
+		rtLayoutInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
+		rtLayoutInfo.setLayoutCount = m_BindlessSupported ? BINDLESS_DESCRIPTOR_SET_COUNT : DESCRIPTOR_SET_COUNT;
+		rtLayoutInfo.pSetLayouts = rtSetLayouts;
+		if (vkCreatePipelineLayout(m_Device, &rtLayoutInfo, nullptr, &m_RaytracingPipelineLayout) != VK_SUCCESS)
+		{
+			ENGINE_LOG_ERROR("VulkanRHI: raytracing vkCreatePipelineLayout failed.");
+			return EResult::Fail;
+		}
 	}
 
 	return EResult::Success;
@@ -589,6 +837,11 @@ void VulkanRHI::DestroyDescriptorSetLayouts()
 {
 	if (!m_Device)
 		return;
+	if (m_RaytracingPipelineLayout != VK_NULL_HANDLE)
+	{
+		vkDestroyPipelineLayout(m_Device, m_RaytracingPipelineLayout, nullptr);
+		m_RaytracingPipelineLayout = VK_NULL_HANDLE;
+	}
 	if (m_ComputePipelineLayout != VK_NULL_HANDLE)
 	{
 		vkDestroyPipelineLayout(m_Device, m_ComputePipelineLayout, nullptr);
@@ -598,6 +851,28 @@ void VulkanRHI::DestroyDescriptorSetLayouts()
 	{
 		vkDestroyPipelineLayout(m_Device, m_DefaultPipelineLayout, nullptr);
 		m_DefaultPipelineLayout = VK_NULL_HANDLE;
+	}
+	if (m_BindlessDescriptorPool != VK_NULL_HANDLE)
+	{
+		vkDestroyDescriptorPool(m_Device, m_BindlessDescriptorPool, nullptr);
+		m_BindlessDescriptorPool = VK_NULL_HANDLE;
+		m_BindlessTextureSet = VK_NULL_HANDLE;
+		m_BindlessBufferSet = VK_NULL_HANDLE;
+	}
+	if (m_BindlessBufferSetLayout != VK_NULL_HANDLE)
+	{
+		vkDestroyDescriptorSetLayout(m_Device, m_BindlessBufferSetLayout, nullptr);
+		m_BindlessBufferSetLayout = VK_NULL_HANDLE;
+	}
+	if (m_BindlessTextureSetLayout != VK_NULL_HANDLE)
+	{
+		vkDestroyDescriptorSetLayout(m_Device, m_BindlessTextureSetLayout, nullptr);
+		m_BindlessTextureSetLayout = VK_NULL_HANDLE;
+	}
+	if (m_RaytracingSet3Layout != VK_NULL_HANDLE)
+	{
+		vkDestroyDescriptorSetLayout(m_Device, m_RaytracingSet3Layout, nullptr);
+		m_RaytracingSet3Layout = VK_NULL_HANDLE;
 	}
 	if (m_ComputeSet3Layout != VK_NULL_HANDLE)
 	{
@@ -680,11 +955,36 @@ EResult VulkanRHI::CreateFallbackResources()
 	if (!m_FallbackSampler)
 		return EResult::Fail;
 
+	if (m_BindlessSupported && m_BindlessTextureSet != VK_NULL_HANDLE)
+	{
+		VkDescriptorImageInfo sampInfo{};
+		sampInfo.sampler = m_FallbackSampler->GetVkSampler();
+		VkWriteDescriptorSet write{};
+		write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+		write.dstSet = m_BindlessTextureSet;
+		write.dstBinding = BINDING_SHIFT_SAMPLER + 0u;
+		write.descriptorCount = 1u;
+		write.descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER;
+		write.pImageInfo = &sampInfo;
+		vkUpdateDescriptorSets(m_Device, 1u, &write, 0u, nullptr);
+	}
+
+	if (m_RayQuerySupported)
+	{
+		m_FallbackTLAS = VulkanAccelerationStructure::CreateEmptyTopLevelImmediate(this);
+		if (!m_FallbackTLAS)
+		{
+			ENGINE_LOG_WARN("VulkanRHI: failed to create fallback empty TLAS; disabling RayQuery.");
+			m_RayQuerySupported = false;
+		}
+	}
+
 	return EResult::Success;
 }
 
 void VulkanRHI::DestroyFallbackResources()
 {
+	Safe_Release(m_FallbackTLAS);
 	Safe_Release(m_FallbackStorageTexture);
 	Safe_Release(m_FallbackWhiteTexture);
 	Safe_Release(m_FallbackBuffer);
@@ -872,18 +1172,21 @@ EResult VulkanRHI::CreateFrameSyncObjects()
 	fenceInfo.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
 	fenceInfo.flags = VK_FENCE_CREATE_SIGNALED_BIT;
 
-	const VkDescriptorPoolSize poolSizes[5] = {
+	std::vector<VkDescriptorPoolSize> poolSizes = {
 		{ VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 4096u },
 		{ VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 4096u },
 		{ VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 32768u },
 		{ VK_DESCRIPTOR_TYPE_SAMPLER, 16384u },
 		{ VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 2048u }
 	};
+	if (m_RayQuerySupported)
+		poolSizes.push_back({ VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, 256u });
+
 	VkDescriptorPoolCreateInfo descPoolInfo{};
 	descPoolInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
 	descPoolInfo.maxSets = 4096u;
-	descPoolInfo.poolSizeCount = 5u;
-	descPoolInfo.pPoolSizes = poolSizes;
+	descPoolInfo.poolSizeCount = static_cast<uint32>(poolSizes.size());
+	descPoolInfo.pPoolSizes = poolSizes.data();
 
 	for (auto& frame : m_Frames)
 	{
@@ -950,16 +1253,57 @@ void VulkanRHI::InitializeCapabilities()
 	VkPhysicalDeviceProperties props{};
 	vkGetPhysicalDeviceProperties(m_PhysicalDevice, &props);
 	m_Capabilities.AdapterName = Unicode::Utf8ToWide(props.deviceName);
-	// 4a~4c 범위: 인스턴싱, 동적 정점 버퍼, 오프스크린 리드백, Compute 디스패치 및 Storage Texture UAV 지원.
+	// 4a~4d 범위: Compute, 인스턴싱, 동적 정점 버퍼, Storage Texture UAV, 리드백, 선택적 Bindless 및 Inline RayQuery 지원.
 	m_Capabilities.SupportsCompute = true;
 	m_Capabilities.SupportsInstancing = true;
 	m_Capabilities.SupportsDynamicVertexBuffers = true;
 	m_Capabilities.SupportsStorageTextures = true;
 	m_Capabilities.SupportsTextureReadback = true;
+	m_Capabilities.SupportsDescriptorIndexing = m_BindlessSupported;
+	m_Capabilities.SupportsBindlessResources = m_BindlessSupported;
+	m_Capabilities.SupportsRaytracing = m_RayQuerySupported;
+	m_Capabilities.SupportsInlineRaytracing = m_RayQuerySupported;
+	m_Capabilities.RaytracingTier = m_RayQuerySupported ? 11u : 0u;
+	m_Capabilities.HighestShaderModel = m_RayQuerySupported ? 0x65u : 0x60u;
+	m_Capabilities.MaxComputeWorkGroupInvocations = props.limits.maxComputeWorkGroupInvocations;
+}
+
+void VulkanRHI::FlushDeferredReleases(FrameSync& frame)
+{
+	if (m_Device != VK_NULL_HANDLE)
+	{
+		for (const auto& entry : frame.DeferredAS)
+		{
+			if (entry.Handle != VK_NULL_HANDLE && m_RaytracingFn.DestroyAS)
+				m_RaytracingFn.DestroyAS(m_Device, entry.Handle, nullptr);
+			if (entry.Buffer != VK_NULL_HANDLE)
+				vkDestroyBuffer(m_Device, entry.Buffer, nullptr);
+			if (entry.Memory != VK_NULL_HANDLE)
+				vkFreeMemory(m_Device, entry.Memory, nullptr);
+		}
+		for (const auto& entry : frame.DeferredBuffers)
+		{
+			if (entry.Buffer != VK_NULL_HANDLE)
+				vkDestroyBuffer(m_Device, entry.Buffer, nullptr);
+			if (entry.Memory != VK_NULL_HANDLE)
+				vkFreeMemory(m_Device, entry.Memory, nullptr);
+		}
+	}
+	frame.DeferredAS.clear();
+	frame.DeferredBuffers.clear();
+
+	for (uint32 idx : frame.DeferredFreeBindlessTextures)
+		m_FreeBindlessTextureSlots.push_back(idx);
+	frame.DeferredFreeBindlessTextures.clear();
+
+	for (uint32 idx : frame.DeferredFreeBindlessBuffers)
+		m_FreeBindlessBufferSlots.push_back(idx);
+	frame.DeferredFreeBindlessBuffers.clear();
 }
 
 void VulkanRHI::Free()
 {
+	m_ShuttingDown = true;
 	if (m_Device != VK_NULL_HANDLE)
 		vkDeviceWaitIdle(m_Device);
 
@@ -970,6 +1314,8 @@ void VulkanRHI::Free()
 	m_ComputeStorageBuffers.fill(nullptr);
 	m_ComputeStorageTextures.fill(nullptr);
 	m_ComputeStorageTextureMips.fill(0u);
+	m_ComputeAccelerationStructure = nullptr;
+	m_ComputeAccelerationStructureSlot = UINT32_MAX;
 
 	DestroyFallbackResources();
 
@@ -978,6 +1324,8 @@ void VulkanRHI::Free()
 	RHI::Free();
 
 	DestroySwapchain();
+	for (auto& frame : m_Frames)
+		FlushDeferredReleases(frame);
 	DestroyFrameSyncObjects();
 
 	if (m_Device != VK_NULL_HANDLE)
@@ -1089,6 +1437,8 @@ EResult VulkanRHI::BeginFrame()
 	if (vkWaitForFences(m_Device, 1, &frame.InFlightFence, VK_TRUE, UINT64_MAX) != VK_SUCCESS)
 		return EResult::Fail;
 
+	FlushDeferredReleases(frame);
+
 	VkResult acquireRes = vkAcquireNextImageKHR(
 		m_Device, m_Swapchain, UINT64_MAX, frame.ImageAvailable, VK_NULL_HANDLE, &m_AcquiredImageIndex);
 	if (acquireRes == VK_ERROR_OUT_OF_DATE_KHR)
@@ -1141,6 +1491,11 @@ EResult VulkanRHI::BeginFrame()
 	m_ComputeStorageBuffers.fill(nullptr);
 	m_ComputeStorageTextures.fill(nullptr);
 	m_ComputeStorageTextureMips.fill(0u);
+	m_ComputeAccelerationStructure = nullptr;
+	m_ComputeAccelerationStructureSlot = UINT32_MAX;
+	m_LastBoundComputeLayout = VK_NULL_HANDLE;
+	m_BindlessGraphicsBound = false;
+	m_BindlessComputeBound = false;
 	m_DirtySetMask = 0xFu;
 	m_DirtyComputeSetMask = 0xFu;
 	m_DynamicRenderingSuspended = false;
@@ -1583,7 +1938,7 @@ EResult VulkanRHI::ApplyGraphicsDescriptors()
 {
 	if (!m_ActiveCommandBuffer || !m_DefaultPipelineLayout || !m_FallbackBuffer || !m_FallbackWhiteTexture || !m_FallbackSampler)
 		return EResult::Fail;
-	if (m_DirtySetMask == 0u)
+	if (m_DirtySetMask == 0u && (!m_BindlessSupported || m_BindlessGraphicsBound))
 		return EResult::Success;
 
 	FrameSync& frame = m_Frames[m_CurrentFrameSlot];
@@ -1806,18 +2161,40 @@ EResult VulkanRHI::ApplyGraphicsDescriptors()
 		vkCmdBindDescriptorSets(m_ActiveCommandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, m_DefaultPipelineLayout, 3, 1, &set3, 0, nullptr);
 	}
 
+	if (m_BindlessSupported && !m_BindlessGraphicsBound &&
+		m_BindlessTextureSet != VK_NULL_HANDLE && m_BindlessBufferSet != VK_NULL_HANDLE)
+	{
+		const VkDescriptorSet bindlessSets[2] = { m_BindlessTextureSet, m_BindlessBufferSet };
+		vkCmdBindDescriptorSets(m_ActiveCommandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
+			m_DefaultPipelineLayout, 4u, 2u, bindlessSets, 0u, nullptr);
+		m_BindlessGraphicsBound = true;
+	}
+
 	m_DirtySetMask = 0u;
 	return EResult::Success;
 }
 
 EResult VulkanRHI::ApplyComputeDescriptors()
 {
-	if (!m_ActiveCommandBuffer || !m_ComputePipelineLayout || !m_FallbackBuffer ||
+	const bool useRaytracingLayout = m_CurrentPipeline &&
+		static_cast<VulkanPipeline*>(m_CurrentPipeline)->UsesRaytracingLayout();
+	VkPipelineLayout activeLayout = useRaytracingLayout ? m_RaytracingPipelineLayout : m_ComputePipelineLayout;
+	if (!m_ActiveCommandBuffer || !activeLayout || !m_FallbackBuffer ||
 		!m_FallbackWhiteTexture || !m_FallbackStorageTexture || !m_FallbackSampler)
 	{
 		return EResult::Fail;
 	}
-	if (m_DirtyComputeSetMask == 0u)
+	if (useRaytracingLayout && (!m_RaytracingSet3Layout || !m_FallbackTLAS))
+		return EResult::Fail;
+
+	if (activeLayout != m_LastBoundComputeLayout)
+	{
+		// Set 0~2는 레이아웃이 동일해 호환되며, Set 3 이후만 재바인딩한다.
+		m_DirtyComputeSetMask |= (1u << 3);
+		m_BindlessComputeBound = false;
+		m_LastBoundComputeLayout = activeLayout;
+	}
+	if (m_DirtyComputeSetMask == 0u && (!m_BindlessSupported || m_BindlessComputeBound))
 		return EResult::Success;
 
 	FrameSync& frame = m_Frames[m_CurrentFrameSlot];
@@ -1910,7 +2287,7 @@ EResult VulkanRHI::ApplyComputeDescriptors()
 		write.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
 		write.pBufferInfo = &b0Info;
 		vkUpdateDescriptorSets(m_Device, 1, &write, 0, nullptr);
-		vkCmdBindDescriptorSets(m_ActiveCommandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, m_ComputePipelineLayout, 0, 1, &set0, 0, nullptr);
+		vkCmdBindDescriptorSets(m_ActiveCommandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, activeLayout, 0, 1, &set0, 0, nullptr);
 	}
 
 	// Compute Set 1 (space1): Material SRVs + Samplers
@@ -1951,7 +2328,7 @@ EResult VulkanRHI::ApplyComputeDescriptors()
 			w.pImageInfo = &sampInfos[i];
 		}
 		vkUpdateDescriptorSets(m_Device, static_cast<uint32>(writes.size()), writes.data(), 0, nullptr);
-		vkCmdBindDescriptorSets(m_ActiveCommandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, m_ComputePipelineLayout, 1, 1, &set1, 0, nullptr);
+		vkCmdBindDescriptorSets(m_ActiveCommandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, activeLayout, 1, 1, &set1, 0, nullptr);
 	}
 
 	// Compute Set 2 (space2): Object CBV + Instance SSBO
@@ -1983,18 +2360,19 @@ EResult VulkanRHI::ApplyComputeDescriptors()
 		writes[1].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
 		writes[1].pBufferInfo = &instInfo;
 		vkUpdateDescriptorSets(m_Device, 2, writes, 0, nullptr);
-		vkCmdBindDescriptorSets(m_ActiveCommandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, m_ComputePipelineLayout, 2, 1, &set2, 0, nullptr);
+		vkCmdBindDescriptorSets(m_ActiveCommandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, activeLayout, 2, 1, &set2, 0, nullptr);
 	}
 
-	// Compute Set 3 (space3): b0-b1, t0-t23 (t6/t8/t9=SSBO), s0-s7, u0-u1 (SSBO), u2-u5 (StorageImage)
+	// Compute Set 3 (space3): b0-b1, t0-t23 (t6/t8/t9=SSBO, RT 파이프라인은 t13=TLAS), s0-s7, u0-u1 (SSBO), u2-u5 (StorageImage)
 	if ((m_DirtyComputeSetMask & (1u << 3)) != 0u)
 	{
 		VkDescriptorSet set3 = VK_NULL_HANDLE;
+		VkDescriptorSetLayout set3Layout = useRaytracingLayout ? m_RaytracingSet3Layout : m_ComputeSet3Layout;
 		VkDescriptorSetAllocateInfo allocInfo{};
 		allocInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
 		allocInfo.descriptorPool = frame.DescriptorPool;
 		allocInfo.descriptorSetCount = 1;
-		allocInfo.pSetLayouts = &m_ComputeSet3Layout;
+		allocInfo.pSetLayouts = &set3Layout;
 		if (vkAllocateDescriptorSets(m_Device, &allocInfo, &set3) != VK_SUCCESS)
 			return EResult::OutOfMemory;
 
@@ -2008,6 +2386,19 @@ EResult VulkanRHI::ApplyComputeDescriptors()
 		std::array<VkDescriptorImageInfo, PASS_SAMPLER_COUNT> sampInfos{};
 		std::array<VkDescriptorBufferInfo, COMPUTE_UAV_BUFFER_COUNT> uavBufInfos{};
 		std::array<VkDescriptorImageInfo, COMPUTE_UAV_TEXTURE_COUNT> uavImgInfos{};
+
+		VkAccelerationStructureKHR tlasHandle = m_FallbackTLAS ? m_FallbackTLAS->GetVkHandle() : VK_NULL_HANDLE;
+		if (useRaytracingLayout && m_ComputeAccelerationStructure &&
+			m_ComputeAccelerationStructureSlot == MAX_MATERIAL_TEXTURE_SLOTS + 13u)
+		{
+			auto* vkTlas = static_cast<VulkanAccelerationStructure*>(m_ComputeAccelerationStructure);
+			if (vkTlas->GetVkHandle() != VK_NULL_HANDLE)
+				tlasHandle = vkTlas->GetVkHandle();
+		}
+		VkWriteDescriptorSetAccelerationStructureKHR asWriteInfo{};
+		asWriteInfo.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET_ACCELERATION_STRUCTURE_KHR;
+		asWriteInfo.accelerationStructureCount = 1u;
+		asWriteInfo.pAccelerationStructures = &tlasHandle;
 
 		constexpr uint32 totalWrites = 2u + PASS_SRV_COUNT + PASS_SAMPLER_COUNT + COMPUTE_UAV_BUFFER_COUNT + COMPUTE_UAV_TEXTURE_COUNT;
 		std::array<VkWriteDescriptorSet, totalWrites> writes{};
@@ -2030,7 +2421,12 @@ EResult VulkanRHI::ApplyComputeDescriptors()
 			w.dstSet = set3;
 			w.dstBinding = BINDING_SHIFT_SRV + i;
 			w.descriptorCount = 1;
-			if (i == 6u || i == 8u || i == 9u)
+			if (useRaytracingLayout && i == 13u)
+			{
+				w.descriptorType = VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR;
+				w.pNext = &asWriteInfo;
+			}
+			else if (i == 6u || i == 8u || i == 9u)
 			{
 				const uint32 bufIdx = (i == 6u) ? 0u : ((i == 8u) ? 1u : 2u);
 				w.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
@@ -2086,7 +2482,16 @@ EResult VulkanRHI::ApplyComputeDescriptors()
 		}
 
 		vkUpdateDescriptorSets(m_Device, idx, writes.data(), 0, nullptr);
-		vkCmdBindDescriptorSets(m_ActiveCommandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, m_ComputePipelineLayout, 3, 1, &set3, 0, nullptr);
+		vkCmdBindDescriptorSets(m_ActiveCommandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, activeLayout, 3, 1, &set3, 0, nullptr);
+	}
+
+	if (m_BindlessSupported && !m_BindlessComputeBound &&
+		m_BindlessTextureSet != VK_NULL_HANDLE && m_BindlessBufferSet != VK_NULL_HANDLE)
+	{
+		const VkDescriptorSet bindlessSets[2] = { m_BindlessTextureSet, m_BindlessBufferSet };
+		vkCmdBindDescriptorSets(m_ActiveCommandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE,
+			activeLayout, 4u, 2u, bindlessSets, 0u, nullptr);
+		m_BindlessComputeBound = true;
 	}
 
 	m_DirtyComputeSetMask = 0u;
@@ -2718,7 +3123,7 @@ EResult VulkanRHI::Dispatch(uint32 threadGroupCountX, uint32 threadGroupCountY, 
 	if (IsSuccess(applyResult))
 		vkCmdDispatch(m_ActiveCommandBuffer, threadGroupCountX, threadGroupCountY, threadGroupCountZ);
 
-	// DirectX12RHI와 동일하게 RWTexture 바인딩은 1회 Dispatch 후 비운다.
+	// DirectX12RHI와 동일하게 RWTexture 및 TLAS 바인딩은 1회 Dispatch 후 비운다.
 	bool cleared = false;
 	for (uint32 i = 0; i < COMPUTE_UAV_TEXTURE_COUNT; ++i)
 	{
@@ -2728,6 +3133,12 @@ EResult VulkanRHI::Dispatch(uint32 threadGroupCountX, uint32 threadGroupCountY, 
 			m_ComputeStorageTextureMips[i] = 0u;
 			cleared = true;
 		}
+	}
+	if (m_ComputeAccelerationStructure != nullptr)
+	{
+		m_ComputeAccelerationStructure = nullptr;
+		m_ComputeAccelerationStructureSlot = UINT32_MAX;
+		cleared = true;
 	}
 	if (cleared)
 		m_DirtyComputeSetMask |= (1u << 3);
@@ -2922,6 +3333,259 @@ EResult VulkanRHI::CopyBufferToReadback(RHIBuffer* source, RHIBuffer* readback, 
 	dep.bufferMemoryBarrierCount = 1;
 	dep.pBufferMemoryBarriers = &hostBarrier;
 	vkCmdPipelineBarrier2(m_ActiveCommandBuffer, &dep);
+	return EResult::Success;
+}
+#pragma endregion
+
+#pragma region Bindless & Raytracing
+void VulkanRHI::SuspendDynamicRenderingForComputeOrRT()
+{
+	if (m_DynamicRenderingActive)
+		SuspendDynamicRendering();
+}
+
+void VulkanRHI::DeferDestroyBuffer(VkBuffer buffer, VkDeviceMemory memory)
+{
+	if (buffer == VK_NULL_HANDLE && memory == VK_NULL_HANDLE)
+		return;
+	if (m_ShuttingDown)
+	{
+		if (m_Device != VK_NULL_HANDLE)
+		{
+			if (buffer != VK_NULL_HANDLE) vkDestroyBuffer(m_Device, buffer, nullptr);
+			if (memory != VK_NULL_HANDLE) vkFreeMemory(m_Device, memory, nullptr);
+		}
+		return;
+	}
+	const uint32 slot = m_FrameRecording
+		? m_CurrentFrameSlot
+		: ((m_CurrentFrameSlot + MAX_FRAMES_IN_FLIGHT - 1u) % MAX_FRAMES_IN_FLIGHT);
+	m_Frames[slot].DeferredBuffers.push_back({ buffer, memory });
+}
+
+void VulkanRHI::DeferDestroyAccelerationStructure(VkAccelerationStructureKHR handle, VkBuffer buffer, VkDeviceMemory memory)
+{
+	if (handle == VK_NULL_HANDLE && buffer == VK_NULL_HANDLE && memory == VK_NULL_HANDLE)
+		return;
+	if (m_ShuttingDown)
+	{
+		if (m_Device != VK_NULL_HANDLE)
+		{
+			if (handle != VK_NULL_HANDLE && m_RaytracingFn.DestroyAS)
+				m_RaytracingFn.DestroyAS(m_Device, handle, nullptr);
+			if (buffer != VK_NULL_HANDLE) vkDestroyBuffer(m_Device, buffer, nullptr);
+			if (memory != VK_NULL_HANDLE) vkFreeMemory(m_Device, memory, nullptr);
+		}
+		return;
+	}
+	const uint32 slot = m_FrameRecording
+		? m_CurrentFrameSlot
+		: ((m_CurrentFrameSlot + MAX_FRAMES_IN_FLIGHT - 1u) % MAX_FRAMES_IN_FLIGHT);
+	m_Frames[slot].DeferredAS.push_back({ handle, buffer, memory });
+}
+
+uint32 VulkanRHI::RegisterBindlessTexture(VulkanTexture* texture)
+{
+	if (!m_BindlessSupported || m_ShuttingDown || !m_Device || m_BindlessTextureSet == VK_NULL_HANDLE || !texture)
+		return INVALID_BINDLESS_INDEX;
+	if (texture->GetVkImageView() == VK_NULL_HANDLE)
+		return INVALID_BINDLESS_INDEX;
+	if (texture->GetBindlessIndex() != INVALID_BINDLESS_INDEX)
+		return texture->GetBindlessIndex();
+
+	uint32 index = INVALID_BINDLESS_INDEX;
+	if (!m_FreeBindlessTextureSlots.empty())
+	{
+		index = m_FreeBindlessTextureSlots.back();
+		m_FreeBindlessTextureSlots.pop_back();
+	}
+	else if (m_NextBindlessTextureSlot < m_MaxBindlessTextures)
+	{
+		index = m_NextBindlessTextureSlot++;
+	}
+	else
+	{
+		return INVALID_BINDLESS_INDEX;
+	}
+
+	VkDescriptorImageInfo imgInfo{};
+	imgInfo.imageView = texture->GetVkImageView();
+	imgInfo.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+
+	VkWriteDescriptorSet write{};
+	write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+	write.dstSet = m_BindlessTextureSet;
+	write.dstBinding = BINDING_SHIFT_SRV + 0u;
+	write.dstArrayElement = index;
+	write.descriptorCount = 1u;
+	write.descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
+	write.pImageInfo = &imgInfo;
+	vkUpdateDescriptorSets(m_Device, 1u, &write, 0u, nullptr);
+	return index;
+}
+
+void VulkanRHI::ReleaseBindlessTexture(uint32 index)
+{
+	if (!m_BindlessSupported || m_ShuttingDown || index == INVALID_BINDLESS_INDEX)
+		return;
+	if (m_Device != VK_NULL_HANDLE && m_BindlessTextureSet != VK_NULL_HANDLE &&
+		m_FallbackWhiteTexture && m_FallbackWhiteTexture->GetVkImageView() != VK_NULL_HANDLE)
+	{
+		VkDescriptorImageInfo imgInfo{};
+		imgInfo.imageView = m_FallbackWhiteTexture->GetVkImageView();
+		imgInfo.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+
+		VkWriteDescriptorSet write{};
+		write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+		write.dstSet = m_BindlessTextureSet;
+		write.dstBinding = BINDING_SHIFT_SRV + 0u;
+		write.dstArrayElement = index;
+		write.descriptorCount = 1u;
+		write.descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
+		write.pImageInfo = &imgInfo;
+		vkUpdateDescriptorSets(m_Device, 1u, &write, 0u, nullptr);
+	}
+	if (m_FrameRecording)
+		m_Frames[m_CurrentFrameSlot].DeferredFreeBindlessTextures.push_back(index);
+	else
+		m_FreeBindlessTextureSlots.push_back(index);
+}
+
+void VulkanRHI::ReleaseBindlessBuffer(uint32 index)
+{
+	if (!m_BindlessSupported || m_ShuttingDown || index == INVALID_BINDLESS_INDEX)
+		return;
+	if (m_Device != VK_NULL_HANDLE && m_BindlessBufferSet != VK_NULL_HANDLE &&
+		m_FallbackBuffer && m_FallbackBuffer->GetVkBuffer() != VK_NULL_HANDLE)
+	{
+		VkDescriptorBufferInfo bufInfo{};
+		bufInfo.buffer = m_FallbackBuffer->GetVkBuffer();
+		bufInfo.offset = 0;
+		bufInfo.range = m_FallbackBuffer->GetSize();
+
+		VkWriteDescriptorSet write{};
+		write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+		write.dstSet = m_BindlessBufferSet;
+		write.dstBinding = BINDING_SHIFT_SRV + 0u;
+		write.dstArrayElement = index;
+		write.descriptorCount = 1u;
+		write.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+		write.pBufferInfo = &bufInfo;
+		vkUpdateDescriptorSets(m_Device, 1u, &write, 0u, nullptr);
+	}
+	if (m_FrameRecording)
+		m_Frames[m_CurrentFrameSlot].DeferredFreeBindlessBuffers.push_back(index);
+	else
+		m_FreeBindlessBufferSlots.push_back(index);
+}
+
+uint32 VulkanRHI::GetBindlessIndex(RHITexture* texture)
+{
+	if (!m_BindlessSupported || !m_ActiveCommandBuffer || !m_FrameRecording || !texture || !texture->GetNativeHandle())
+		return INVALID_BINDLESS_INDEX;
+	if (texture->GetDimension() != ETextureDimension::Texture2D || !HasFlag(texture->GetUsage(), ETextureUsage::Sampler))
+		return INVALID_BINDLESS_INDEX;
+
+	auto* vkTex = static_cast<VulkanTexture*>(texture);
+	uint32 index = vkTex->GetBindlessIndex();
+	if (index == INVALID_BINDLESS_INDEX)
+	{
+		index = RegisterBindlessTexture(vkTex);
+		if (index == INVALID_BINDLESS_INDEX)
+			return INVALID_BINDLESS_INDEX;
+		vkTex->SetBindlessIndex(index);
+	}
+
+	if (vkTex->GetCurrentLayout() != VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
+	{
+		if (m_DynamicRenderingActive)
+			SuspendDynamicRendering();
+		vkTex->TransitionLayout(m_ActiveCommandBuffer, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+	}
+	return index;
+}
+
+uint32 VulkanRHI::PeekBindlessIndex(RHITexture* texture) const
+{
+	if (!m_BindlessSupported || !texture || !texture->GetNativeHandle())
+		return INVALID_BINDLESS_INDEX;
+	if (texture->GetDimension() != ETextureDimension::Texture2D || !HasFlag(texture->GetUsage(), ETextureUsage::Sampler))
+		return INVALID_BINDLESS_INDEX;
+	return static_cast<const VulkanTexture*>(texture)->GetBindlessIndex();
+}
+
+uint32 VulkanRHI::GetBindlessIndex(RHIBuffer* buffer)
+{
+	if (!m_BindlessSupported || !m_ActiveCommandBuffer || !m_FrameRecording || !buffer || !buffer->GetNativeHandle())
+		return INVALID_BINDLESS_INDEX;
+	if (buffer->GetSize() < 4u || buffer->GetBufferType() == ERHIBufferType::Constant || buffer->GetBufferType() == ERHIBufferType::Readback)
+		return INVALID_BINDLESS_INDEX;
+
+	auto* vkBuf = static_cast<VulkanBuffer*>(buffer);
+	uint32 index = vkBuf->GetBindlessIndex();
+	if (index == INVALID_BINDLESS_INDEX)
+	{
+		if (!m_FreeBindlessBufferSlots.empty())
+		{
+			index = m_FreeBindlessBufferSlots.back();
+			m_FreeBindlessBufferSlots.pop_back();
+		}
+		else if (m_NextBindlessBufferSlot < m_MaxBindlessBuffers)
+		{
+			index = m_NextBindlessBufferSlot++;
+		}
+		else
+		{
+			return INVALID_BINDLESS_INDEX;
+		}
+
+		VkDescriptorBufferInfo bufInfo{};
+		bufInfo.buffer = vkBuf->GetVkBuffer();
+		bufInfo.offset = 0;
+		bufInfo.range = vkBuf->GetSize();
+
+		VkWriteDescriptorSet write{};
+		write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+		write.dstSet = m_BindlessBufferSet;
+		write.dstBinding = BINDING_SHIFT_SRV + 0u;
+		write.dstArrayElement = index;
+		write.descriptorCount = 1u;
+		write.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+		write.pBufferInfo = &bufInfo;
+		vkUpdateDescriptorSets(m_Device, 1u, &write, 0u, nullptr);
+		vkBuf->SetBindlessIndex(index);
+	}
+	return index;
+}
+
+RHIAccelerationStructure* VulkanRHI::CreateBottomLevelAS(const RHIRaytracingGeometryDesc& desc)
+{
+	return VulkanAccelerationStructure::CreateBottomLevel(this, desc);
+}
+
+EResult VulkanRHI::UpdateBottomLevelAS(RHIAccelerationStructure* bottomLevel, const RHIRaytracingGeometryDesc& desc)
+{
+	return VulkanAccelerationStructure::UpdateBottomLevel(this, bottomLevel, desc);
+}
+
+EResult VulkanRHI::BuildTopLevelAS(RHIAccelerationStructure*& topLevel, const RHIRaytracingInstanceDesc* instances, uint32 instanceCount)
+{
+	return VulkanAccelerationStructure::BuildTopLevel(this, topLevel, instances, instanceCount);
+}
+
+EResult VulkanRHI::BindAccelerationStructure(RHIAccelerationStructure* topLevel, uint32 slot)
+{
+	if (!m_RayQuerySupported)
+		return EResult::NotImplemented;
+	if (!m_ActiveCommandBuffer || !m_FrameRecording)
+		return EResult::Fail;
+	if (slot < MAX_MATERIAL_TEXTURE_SLOTS || slot >= MAX_TEXTURE_SLOTS)
+		return EResult::InvalidArgument;
+	if (topLevel && (topLevel->GetType() != ERHIAccelerationStructureType::TopLevel || !topLevel->GetNativeHandle()))
+		return EResult::InvalidArgument;
+	m_ComputeAccelerationStructure = topLevel;
+	m_ComputeAccelerationStructureSlot = topLevel ? slot : UINT32_MAX;
+	m_DirtyComputeSetMask |= (1u << 3);
 	return EResult::Success;
 }
 #pragma endregion

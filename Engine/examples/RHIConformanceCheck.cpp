@@ -190,6 +190,13 @@ namespace
         Expect(sdesc.Path == sdesc.spirvPath && sdesc.spirvPath.ends_with(L"spritePS.spv"), "Vulkan shader path must select .spv");
         PopulateShaderDescBinaryPaths(sdesc, fakeBin, L"spritePS.cso", ERHIType::WebGPU);
         Expect(sdesc.Path == sdesc.wgslPath && sdesc.wgslPath.ends_with(L"spritePS.wgsl"), "WebGPU shader path must select .wgsl");
+
+        // RTCS 셰이더 백엔드 지원 계약: DX12/Vulkan 지원, SDLGPU/WebGPU 차단
+        Expect(ShaderCompiler::IsRaytracingShader("raytracedShadowMaskRTCS.hlsl"), "IsRaytracingShader must match *RTCS.hlsl");
+        Expect(ShaderCompiler::SupportsShaderForRHI("raytracedShadowMaskRTCS.hlsl", ERHIType::DirectX12), "RTCS must be supported on DX12");
+        Expect(ShaderCompiler::SupportsShaderForRHI("raytracedShadowMaskRTCS.hlsl", ERHIType::Vulkan), "RTCS must be supported on Vulkan");
+        Expect(!ShaderCompiler::SupportsShaderForRHI("raytracedShadowMaskRTCS.hlsl", ERHIType::SDLGPU), "RTCS must be rejected on SDLGPU");
+        Expect(!ShaderCompiler::SupportsShaderForRHI("raytracedShadowMaskRTCS.hlsl", ERHIType::WebGPU), "RTCS must be rejected on WebGPU");
     }
 
     struct ScopedTempDir
@@ -941,6 +948,271 @@ float4 main(PSIn input) : SV_TARGET
                     Expect(IsSuccess(rhi->ReadTexturePixel(rt, 32u, 32u, blittedPx)), "ReadTexturePixel(compute blitted center) must succeed");
                     ExpectColor(blittedPx, fillColor, "compute-written storage texture blitted pixel must match (0.25, 0.75, 0.50, 1.0)");
                 }
+            }
+
+            // 10. 4d Bindless (space4 Texture2D[] + s0, space5 ByteAddressBuffer[]) 단언
+            if (caps.SupportsBindlessResources && sampleTex && storageBuf && readbackBuf)
+            {
+                const char* bindlessCsSrc = R"HLSL(
+Texture2D<float4> gBindlessTextures[] : register(t0, space4);
+SamplerState gBindlessSampler : register(s0, space4);
+ByteAddressBuffer gBindlessBuffers[] : register(t0, space5);
+cbuffer BindlessParams : register(b0, space3)
+{
+    uint TexIndex;
+    uint BufIndex;
+    uint2 Pad;
+};
+RWStructuredBuffer<uint> gOut : register(u0, space3);
+[numthreads(1, 1, 1)]
+void main(uint3 tid : SV_DispatchThreadID)
+{
+    float4 texel = gBindlessTextures[TexIndex].SampleLevel(gBindlessSampler, float2(0.5f, 0.5f), 0.0f);
+    uint2 vals = gBindlessBuffers[BufIndex].Load2(0u);
+    gOut[0] = (uint)round(texel.r * 255.0f);
+    gOut[1] = (uint)round(texel.g * 255.0f);
+    gOut[2] = vals.x;
+    gOut[3] = vals.y;
+}
+)HLSL";
+                RHIShader* bindlessCs = CompileInlineShader(rhi, tempDir.Path, "conformanceBindlessCS.hlsl", bindlessCsSrc, EShaderType::Compute, rhiType, compilerMissing);
+                Expect(bindlessCs != nullptr, "bindless compute shader must compile and create successfully");
+
+                RHIPipeline* bindlessPipe = nullptr;
+                RHIBuffer* bindlessSrcBuf = nullptr;
+                if (bindlessCs)
+                {
+                    RHIPipelineDesc bpd{};
+                    bpd.pipelineType = EPipelineType::Compute;
+                    bpd.computeShader = bindlessCs;
+                    bindlessPipe = rhi->CreatePipeline(bpd);
+                    Expect(bindlessPipe != nullptr, "bindless compute pipeline creation must succeed");
+
+                    const uint32 srcData[4] = { 777u, 1337u, 0u, 0u };
+                    bindlessSrcBuf = rhi->CreateVertexBuffer(const_cast<uint32*>(srcData), static_cast<uint32>(sizeof(srcData)), sizeof(uint32));
+                    Expect(bindlessSrcBuf != nullptr, "bindless vertex source buffer creation must succeed");
+
+                    if (bindlessPipe && bindlessSrcBuf)
+                    {
+                        uint32 texIdx = RHI::INVALID_BINDLESS_INDEX;
+                        uint32 peekIdx = RHI::INVALID_BINDLESS_INDEX;
+                        uint32 bufIdx = RHI::INVALID_BINDLESS_INDEX;
+                        bool bindlessOk = IsSuccess(rhi->BeginFrame());
+                        if (bindlessOk)
+                        {
+                            texIdx = rhi->GetBindlessIndex(sampleTex);
+                            peekIdx = rhi->PeekBindlessIndex(sampleTex);
+                            bufIdx = rhi->GetBindlessIndex(bindlessSrcBuf);
+                            const uint32 params[4] = { texIdx, bufIdx, 0u, 0u };
+                            bindlessOk =
+                                (texIdx != RHI::INVALID_BINDLESS_INDEX) &&
+                                (peekIdx == texIdx) &&
+                                (bufIdx != RHI::INVALID_BINDLESS_INDEX) &&
+                                IsSuccess(rhi->BindPipeline(bindlessPipe)) &&
+                                IsSuccess(rhi->BindConstantBuffer(params, static_cast<uint32>(sizeof(params)), 2u)) &&
+                                IsSuccess(rhi->BindComputeStorageBuffer(storageBuf, 0u)) &&
+                                IsSuccess(rhi->Dispatch(1u, 1u, 1u)) &&
+                                IsSuccess(rhi->TransitionStorageBufferToCopySource(storageBuf)) &&
+                                IsSuccess(rhi->CopyBufferToReadback(storageBuf, readbackBuf, static_cast<uint32>(sizeof(uint32) * 4u))) &&
+                                IsSuccess(rhi->EndFrame());
+                        }
+                        Expect(bindlessOk, "bindless space4/space5 compute dispatch frame must succeed");
+
+                        vec4 syncPx(0.0f);
+                        Expect(IsSuccess(rhi->ReadTexturePixel(rt, 0u, 0u, syncPx)), "ReadTexturePixel queue sync after bindless dispatch must succeed");
+                        const auto* mapped = static_cast<const uint32*>(readbackBuf->GetMappedPointer());
+                        Expect(mapped != nullptr, "bindless readback mapped pointer must be valid");
+                        if (mapped)
+                        {
+                            // sampleTex는 Check 6의 (204, 102, 255, 255)
+                            const bool valuesOk = (mapped[0] == 204u && mapped[1] == 102u && mapped[2] == 777u && mapped[3] == 1337u);
+                            if (!valuesOk)
+                            {
+                                std::fprintf(stderr, "RHIConformanceCheck failed: bindless readback mismatch (actual=%u,%u,%u,%u expected=204,102,777,1337)\n",
+                                    mapped[0], mapped[1], mapped[2], mapped[3]);
+                                ++g_Failures;
+                            }
+                        }
+                    }
+                }
+                Safe_Release(bindlessSrcBuf);
+                Safe_Release(bindlessPipe);
+                Safe_Release(bindlessCs);
+            }
+
+            // 11. 4d Inline RayQuery (BLAS 빌드 + TLAS 빌드 + UpdateBottomLevelAS refit + 빈 TLAS) 단언
+            if (caps.SupportsInlineRaytracing && storageBuf && readbackBuf)
+            {
+                const char* rayQueryCsSrc = R"HLSL(
+RaytracingAccelerationStructure gSceneTLAS : register(t13, space3);
+RWStructuredBuffer<uint> gOut : register(u0, space3);
+[numthreads(1, 1, 1)]
+void main(uint3 tid : SV_DispatchThreadID)
+{
+    RayDesc ray0;
+    ray0.Origin = float3(0.0f, 0.0f, -2.0f);
+    ray0.Direction = float3(0.0f, 0.0f, 1.0f);
+    ray0.TMin = 0.01f;
+    ray0.TMax = 100.0f;
+    RayQuery<RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> q0;
+    q0.TraceRayInline(gSceneTLAS, RAY_FLAG_NONE, 0xFFu, ray0);
+    q0.Proceed();
+    const bool hit0 = (q0.CommittedStatus() == COMMITTED_TRIANGLE_HIT);
+
+    RayDesc ray1;
+    ray1.Origin = float3(5.0f, 0.0f, -2.0f);
+    ray1.Direction = float3(0.0f, 0.0f, 1.0f);
+    ray1.TMin = 0.01f;
+    ray1.TMax = 100.0f;
+    RayQuery<RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> q1;
+    q1.TraceRayInline(gSceneTLAS, RAY_FLAG_NONE, 0xFFu, ray1);
+    q1.Proceed();
+    const bool hit1 = (q1.CommittedStatus() == COMMITTED_TRIANGLE_HIT);
+
+    gOut[0] = hit0 ? 1u : 0u;
+    gOut[1] = hit0 ? q0.CommittedInstanceID() : 0xFFFFFFFFu;
+    gOut[2] = hit1 ? 1u : 0u;
+    gOut[3] = hit1 ? q1.CommittedInstanceID() : 0xFFFFFFFFu;
+}
+)HLSL";
+                RHIShader* rtCs = CompileInlineShader(rhi, tempDir.Path, "conformanceRayQueryRTCS.hlsl", rayQueryCsSrc, EShaderType::Compute, rhiType, compilerMissing);
+                Expect(rtCs != nullptr, "inline RayQuery RTCS shader must compile and create successfully");
+
+                RHIPipeline* rtPipe = nullptr;
+                RHIBuffer* rtTriVb = nullptr;
+                RHIBuffer* rtMovedVb = nullptr;
+                RHIAccelerationStructure* blas = nullptr;
+                RHIAccelerationStructure* tlas = nullptr;
+
+                if (rtCs)
+                {
+                    RHIPipelineDesc rpd{};
+                    rpd.pipelineType = EPipelineType::Compute;
+                    rpd.computeShader = rtCs;
+                    rtPipe = rhi->CreatePipeline(rpd);
+                    Expect(rtPipe != nullptr, "inline RayQuery compute pipeline creation must succeed");
+
+                    const vec3 initialVerts[3] = { vec3(-1.0f, -1.0f, 1.0f), vec3(1.0f, -1.0f, 1.0f), vec3(0.0f, 1.0f, 1.0f) };
+                    const vec3 movedVerts[3] = { vec3(4.0f, -1.0f, 1.0f), vec3(6.0f, -1.0f, 1.0f), vec3(5.0f, 1.0f, 1.0f) };
+                    rtTriVb = rhi->CreateVertexBuffer(const_cast<vec3*>(initialVerts), static_cast<uint32>(sizeof(initialVerts)), sizeof(vec3));
+                    rtMovedVb = rhi->CreateVertexBuffer(const_cast<vec3*>(movedVerts), static_cast<uint32>(sizeof(movedVerts)), sizeof(vec3));
+                    Expect(rtTriVb && rtMovedVb, "raytracing triangle vertex buffers creation must succeed");
+
+                    if (rtPipe && rtTriVb && rtMovedVb)
+                    {
+                        // 11a. 초기 BLAS + TLAS (instanceID = 42): ray0 hit, ray1 miss
+                        RHIRaytracingGeometryDesc geomDesc{};
+                        geomDesc.positionBuffer = rtTriVb;
+                        geomDesc.vertexCount = 3u;
+                        geomDesc.vertexStride = sizeof(vec3);
+                        geomDesc.allowUpdate = true;
+
+                        bool rtInitOk = IsSuccess(rhi->BeginFrame());
+                        if (rtInitOk)
+                        {
+                            blas = rhi->CreateBottomLevelAS(geomDesc);
+                            RHIRaytracingInstanceDesc inst{};
+                            inst.worldMatrix = mat4(1.0f);
+                            inst.bottomLevel = blas;
+                            inst.instanceID = 42u;
+                            inst.instanceMask = 0xFFu;
+                            rtInitOk =
+                                (blas != nullptr) &&
+                                IsSuccess(rhi->BuildTopLevelAS(tlas, &inst, 1u)) &&
+                                (tlas != nullptr) &&
+                                IsSuccess(rhi->BindPipeline(rtPipe)) &&
+                                IsSuccess(rhi->BindAccelerationStructure(tlas, MAX_MATERIAL_TEXTURE_SLOTS + 13u)) &&
+                                IsSuccess(rhi->BindComputeStorageBuffer(storageBuf, 0u)) &&
+                                IsSuccess(rhi->Dispatch(1u, 1u, 1u)) &&
+                                IsSuccess(rhi->TransitionStorageBufferToCopySource(storageBuf)) &&
+                                IsSuccess(rhi->CopyBufferToReadback(storageBuf, readbackBuf, static_cast<uint32>(sizeof(uint32) * 4u))) &&
+                                IsSuccess(rhi->EndFrame());
+                        }
+                        Expect(rtInitOk, "initial BLAS/TLAS build and RayQuery dispatch frame must succeed");
+
+                        vec4 syncPx(0.0f);
+                        Expect(IsSuccess(rhi->ReadTexturePixel(rt, 0u, 0u, syncPx)), "ReadTexturePixel queue sync after initial RayQuery must succeed");
+                        const auto* mapped = static_cast<const uint32*>(readbackBuf->GetMappedPointer());
+                        if (mapped)
+                        {
+                            const bool hitOk = (mapped[0] == 1u && mapped[1] == 42u && mapped[2] == 0u && mapped[3] == 0xFFFFFFFFu);
+                            if (!hitOk)
+                            {
+                                std::fprintf(stderr, "RHIConformanceCheck failed: RayQuery initial hit mismatch (actual=%u,%u,%u,%u expected=1,42,0,4294967295)\n",
+                                    mapped[0], mapped[1], mapped[2], mapped[3]);
+                                ++g_Failures;
+                            }
+                        }
+
+                        // 11b. UpdateBottomLevelAS refit + TLAS 재빌드 (instanceID = 99): ray0 miss, ray1 hit
+                        if (blas && tlas)
+                        {
+                            RHIRaytracingGeometryDesc movedGeom = geomDesc;
+                            movedGeom.positionBuffer = rtMovedVb;
+                            RHIRaytracingInstanceDesc movedInst{};
+                            movedInst.worldMatrix = mat4(1.0f);
+                            movedInst.bottomLevel = blas;
+                            movedInst.instanceID = 99u;
+                            movedInst.instanceMask = 0xFFu;
+
+                            const bool rtRefitOk =
+                                IsSuccess(rhi->BeginFrame()) &&
+                                IsSuccess(rhi->UpdateBottomLevelAS(blas, movedGeom)) &&
+                                IsSuccess(rhi->BuildTopLevelAS(tlas, &movedInst, 1u)) &&
+                                IsSuccess(rhi->BindPipeline(rtPipe)) &&
+                                IsSuccess(rhi->BindAccelerationStructure(tlas, MAX_MATERIAL_TEXTURE_SLOTS + 13u)) &&
+                                IsSuccess(rhi->BindComputeStorageBuffer(storageBuf, 0u)) &&
+                                IsSuccess(rhi->Dispatch(1u, 1u, 1u)) &&
+                                IsSuccess(rhi->TransitionStorageBufferToCopySource(storageBuf)) &&
+                                IsSuccess(rhi->CopyBufferToReadback(storageBuf, readbackBuf, static_cast<uint32>(sizeof(uint32) * 4u))) &&
+                                IsSuccess(rhi->EndFrame());
+                            Expect(rtRefitOk, "BLAS refit + TLAS rebuild and RayQuery dispatch frame must succeed");
+
+                            Expect(IsSuccess(rhi->ReadTexturePixel(rt, 0u, 0u, syncPx)), "ReadTexturePixel queue sync after refit RayQuery must succeed");
+                            if (mapped)
+                            {
+                                const bool refitOk = (mapped[0] == 0u && mapped[1] == 0xFFFFFFFFu && mapped[2] == 1u && mapped[3] == 99u);
+                                if (!refitOk)
+                                {
+                                    std::fprintf(stderr, "RHIConformanceCheck failed: RayQuery refit hit mismatch (actual=%u,%u,%u,%u expected=0,4294967295,1,99)\n",
+                                        mapped[0], mapped[1], mapped[2], mapped[3]);
+                                    ++g_Failures;
+                                }
+                            }
+
+                            // 11c. 0-instance 빈 TLAS: 두 광선 모두 miss
+                            const bool rtEmptyOk =
+                                IsSuccess(rhi->BeginFrame()) &&
+                                IsSuccess(rhi->BuildTopLevelAS(tlas, nullptr, 0u)) &&
+                                IsSuccess(rhi->BindPipeline(rtPipe)) &&
+                                IsSuccess(rhi->BindAccelerationStructure(tlas, MAX_MATERIAL_TEXTURE_SLOTS + 13u)) &&
+                                IsSuccess(rhi->BindComputeStorageBuffer(storageBuf, 0u)) &&
+                                IsSuccess(rhi->Dispatch(1u, 1u, 1u)) &&
+                                IsSuccess(rhi->TransitionStorageBufferToCopySource(storageBuf)) &&
+                                IsSuccess(rhi->CopyBufferToReadback(storageBuf, readbackBuf, static_cast<uint32>(sizeof(uint32) * 4u))) &&
+                                IsSuccess(rhi->EndFrame());
+                            Expect(rtEmptyOk, "empty 0-instance TLAS build and RayQuery dispatch frame must succeed");
+
+                            Expect(IsSuccess(rhi->ReadTexturePixel(rt, 0u, 0u, syncPx)), "ReadTexturePixel queue sync after empty TLAS RayQuery must succeed");
+                            if (mapped)
+                            {
+                                const bool emptyOk = (mapped[0] == 0u && mapped[1] == 0xFFFFFFFFu && mapped[2] == 0u && mapped[3] == 0xFFFFFFFFu);
+                                if (!emptyOk)
+                                {
+                                    std::fprintf(stderr, "RHIConformanceCheck failed: RayQuery empty TLAS mismatch (actual=%u,%u,%u,%u expected=0,4294967295,0,4294967295)\n",
+                                        mapped[0], mapped[1], mapped[2], mapped[3]);
+                                    ++g_Failures;
+                                }
+                            }
+                        }
+                    }
+                }
+                Safe_Release(tlas);
+                Safe_Release(blas);
+                Safe_Release(rtMovedVb);
+                Safe_Release(rtTriVb);
+                Safe_Release(rtPipe);
+                Safe_Release(rtCs);
             }
 
             Safe_Release(storageTex);

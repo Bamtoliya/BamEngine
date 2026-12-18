@@ -22,6 +22,7 @@ public:
 
 public:
 	VkShaderModule GetShaderModule() const { return m_ShaderModule; }
+	bool UsesAccelerationStructure() const { return m_UsesAccelerationStructure; }
 	virtual void UpdateBytecode(const std::vector<uint8>& bytecode) override;
 	virtual void* GetNativeHandle() const override { return ToNativeVkHandle(m_ShaderModule); }
 	virtual void SetNativeHandle(void* nativeHandle) override { m_ShaderModule = FromNativeVkHandle<VkShaderModule>(nativeHandle); }
@@ -32,6 +33,7 @@ private:
 
 private:
 	VkShaderModule m_ShaderModule = VK_NULL_HANDLE;
+	bool m_UsesAccelerationStructure = false;
 };
 
 END

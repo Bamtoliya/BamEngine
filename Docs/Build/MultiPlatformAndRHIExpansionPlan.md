@@ -1,7 +1,7 @@
 # 멀티 플랫폼 패키징 · RHI 확장 · Web · Slang 통합 계획
 
 - 작성일: 2026-11-29 (최종 갱신: 2026-12-18)
-- 상태: **3절 1a~2단계(`BuildTarget` 표, `ClientBuildJob`/`ClientPackage`/`ProjectDescriptor` 치환, `BuildProfileWorkspace` 플랫폼·Shipping 영속화 및 패널 콤보박스), 5절 `Web (Preview)` 내보내기 패널 배관, 4절 순서 2~5(`RHICapabilities`, 헤드리스 `RHIConformanceCheck`, `VulkanRHI` 4a~4c, 백엔드 선택 경로 정리 및 `--rhi` 실행 옵션) 구현 및 빌드·CTest 검증 완료.** 나머지(4d 선택 Bindless/RayQuery·Linux 패키징·Wasm Client·Slang PoC)는 미구현이다.
+- 상태: **3절 1a~2단계(`BuildTarget` 표, `ClientBuildJob`/`ClientPackage`/`ProjectDescriptor` 치환, `BuildProfileWorkspace` 플랫폼·Shipping 영속화 및 패널 콤보박스), 5절 `Web (Preview)` 내보내기 패널 배관, 4절 순서 2~5 및 4d 전체(`RHICapabilities`, 헤드리스 `RHIConformanceCheck` 체크 1~11, `VulkanRHI` 4a~4d Bindless `space4`/`space5` + `VK_KHR_ray_query`/BLAS·TLAS, `RTCS` SPIR-V 컴파일, 백엔드 선택 경로 정리 및 `--rhi` 실행 옵션) 구현 및 빌드·CTest 검증 완료.** 나머지(실제 `Editor`/`Client` `--rhi vulkan` 프레임 렌더 검증·Linux 패키징·Wasm Client·Slang PoC)는 후속/미구현이다.
 - 근거: 4개 조사(Slang, Web 빌드, 멀티 플랫폼 패키징, RHI 확장)와 2026-11-29 사용자 결정.
 - 관련 문서: [BuildAndPackagingPlan.md](BuildAndPackagingPlan.md), [ShaderToolchainEvaluation.md](ShaderToolchainEvaluation.md), [RenderingDevelopmentPlan.md](RenderingDevelopmentPlan.md), [Shader/BINDING_LAYOUT.md](Shader/BINDING_LAYOUT.md), [BuildConfigurationAndPreprocessing.md](BuildConfigurationAndPreprocessing.md), [DevelopmentPriorities.md](DevelopmentPriorities.md)
 
@@ -94,7 +94,7 @@ Slang ─► 어느 작업에도 필수가 아님 (Tint가 없어 WGSL 직접 �
 | 4a | `VulkanRHI` 최소: 인스턴스·디바이스·스왑체인, 버퍼·텍스처, SPIR-V 셰이더, 포워드 삼각형 | **검증 완료 (2026-12-18)** — `RHIConformanceCheck` (DX12) 및 `RHIConformanceCheck_Vulkan` (Vulkan 1.3 + Validation Layer) 통과 |
 | 4b | 인스턴싱과 동적 정점 버퍼, 기본 씬 렌더 | **검증 완료 (2026-12-18)** — `RHIConformanceCheck` (DX12) · `RHIConformanceCheck_Vulkan` (Check 1~7) · `MaterialFeatureFlagsCheck` 통과 |
 | 4c | 컴퓨트와 스토리지 바인딩(타일 컬링, 자동노출) | **검증 완료 (2026-12-18)** — `RHIConformanceCheck` (DX12) · `RHIConformanceCheck_Vulkan` (Check 1~9) 전체 통과 |
-| 4d | (선택) descriptor indexing(Bindless), `VK_KHR_ray_query`(RTCS와 레이트레이싱 그림자) | Capabilities로 차단/허용 |
+| 4d | (선택) descriptor indexing(Bindless), `VK_KHR_ray_query`(RTCS와 레이트레이싱 그림자) | **검증 완료 (2026-12-18)** — 12종 `*RTCS.hlsl` DXIL/SPIR-V 컴파일, `RHIConformanceCheck` (DX12) · `RHIConformanceCheck_Vulkan` (Vulkan 1.3 + Validation Layer, Check 1~11) · `MaterialFeatureFlagsCheck` 전체 통과 |
 | 5 | 선택 경로 정리: `Editor_Macros.h`의 고정 매크로, `Application.cpp`의 무효 분기, Client의 HWND·DX12 하드코딩, 백엔드별 셰이더 경로 삼항 중복 통합 | **검증 완료 (2026-12-18)** — `Engine`·`Editor`·`Client`·`RHIConformanceCheck`(DX12/Vulkan)·`ClientStartupCheck` 빌드 및 전체 테스트 통과 |
 
 SDL GPU는 이 계획에서 새로 투자하지 않는다. Metal은 SDL GPU를 쓸지 직접 구현할지 Linux 이후에 다시 결정한다. 이는 `BINDING_LAYOUT.md`의 SDL GPU 관련 서술과 문서상 불일치(`set=2` 서술 대 `-fvk` 없는 SPIR-V)를 해소하지 않는다. 문서 정리는 4a 착수 시점에 한다.

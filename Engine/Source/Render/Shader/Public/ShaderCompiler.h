@@ -41,8 +41,10 @@ public:
     // 파일명 접미사(VS, PS 등)를 통해 셰이더 스테이지 자동 추론
     static EShaderType DeduceShaderTypeFromPath(const std::filesystem::path& hlslPath);
 
-    // 파일명이 RTCS로 끝나는 셰이더는 DXR 인라인 RayQuery를 사용하는 Compute 셰이더다.
-    // cs_6_5로 DXIL만 생성하며 SPIR-V·WGSL 경로는 지원하지 않는다.
+    // 파일명이 RTCS로 끝나는 셰이더는 인라인 RayQuery(cs_6_5) Compute 셰이더다.
+    // DX12(DXIL)와 Vulkan 1.3(SPIR-V, VK_KHR_ray_query)에서 지원하며 SDLGPU/WebGPU는 제외된다.
+    static bool IsRaytracingShader(const std::filesystem::path& hlslPath);
+    static bool SupportsShaderForRHI(const std::filesystem::path& hlslPath, ERHIType rhiType);
     static bool IsDirectX12OnlyShader(const std::filesystem::path& hlslPath);
 
 private:

@@ -167,7 +167,7 @@ void ShaderHotReloadManager::CompileStaleProjectShaders()
 		const EShaderType shaderType = Engine::ShaderCompiler::DeduceShaderTypeFromPath(entry.path());
 		if (shaderType == EShaderType::Unknown)
 			continue;
-		if (rhiType != Engine::ERHIType::DirectX12 && Engine::ShaderCompiler::IsDirectX12OnlyShader(entry.path()))
+		if (!Engine::ShaderCompiler::SupportsShaderForRHI(entry.path(), rhiType))
 			continue;
 
 		// forceRecompile=false: 바이너리가 소스와 .hlsli보다 새로우면 dxc를 실행하지 않는다(ShaderCompiler::IsUpToDate).
@@ -307,8 +307,8 @@ void ShaderHotReloadManager::ProcessModifiedFile(const std::filesystem::path& hl
 		? Engine::Renderer::Get().GetRHIType()
 		: Engine::ERHIType::DirectX12;
 
-	// DXR 전용(RTCS) 셰이더는 다른 백엔드에서 사용하지 않으므로 공용 헤더 변경에도 재컴파일 오류를 내지 않는다.
-	if (rhiType != Engine::ERHIType::DirectX12 && Engine::ShaderCompiler::IsDirectX12OnlyShader(hlslPath))
+	// 현재 RHI 백엔드에서 지원하지 않는 셰이더(예: SDLGPU/WebGPU의 RTCS)는 공용 헤더 변경에도 재컴파일 오류를 내지 않는다.
+	if (!Engine::ShaderCompiler::SupportsShaderForRHI(hlslPath, rhiType))
 		return;
 
 	const Engine::ShaderCompileResult result = Engine::ShaderCompiler::Compile(

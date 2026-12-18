@@ -996,10 +996,10 @@ RHIPipeline* RaytracingSceneManager::GetSkinningPipeline()
 	auto handle = resources.GetResourceHandle<Shader>(SkinningShaderKey);
 	if (!handle.Get())
 	{
+		const ERHIType rhiType = Renderer::IsCreated() ? Renderer::Get().GetRHIType() : DefaultHostRHIType();
 		ShaderDesc desc{};
 		desc.Key = SkinningShaderKey;
-		desc.dxilPath = (PlatformPath::GetEngineResourceRoot() / "Shader" / "bin" / "dxil" / SkinningShaderFile).wstring();
-		desc.Path = desc.dxilPath;
+		PopulateShaderDescBinaryPaths(desc, PlatformPath::GetEngineResourceRoot() / "Shader" / "bin", SkinningShaderFile, rhiType);
 		desc.shaderType = EShaderType::Compute;
 		handle = resources.LoadResource<Shader>(&desc);
 	}

@@ -2,6 +2,44 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-18] 트랙 3-C 순서 4d: `VulkanRHI` Descriptor Indexing(Bindless `space4`/`space5`) · `VK_KHR_ray_query`(BLAS/TLAS) · `RTCS` SPIR-V 지원
+
+- **Vulkan Bindless (`space4`/`space5`, `VulkanRHI.h/.cpp`, `VulkanTexture.h/.cpp`, `VulkanBuffer.h/.cpp`)**:
+  - `PickPhysicalDevice`/`CreateLogicalDevice`에서 Vulkan 1.2 `descriptorIndexing`·`runtimeDescriptorArray`·`shaderSampledImageArrayNonUniformIndexing`·`shaderStorageBufferArrayNonUniformIndexing`·`descriptorBinding*UpdateAfterBind`·`descriptorBindingPartiallyBound` 및 `maxBoundDescriptorSets >= 6` 지원 여부를 조회·활성화하고 `RHICapabilities::SupportsDescriptorIndexing`/`SupportsBindlessResources`로 노출했다.
+  - 영구 `UPDATE_AFTER_BIND` 풀에 `Set 4`(`t0[]` `SAMPLED_IMAGE` + `s0` 선형 반복 `SAMPLER`)와 `Set 5`(`t0[]` `STORAGE_BUFFER`)를 생성해 그래픽스·Compute·RayQuery 파이프라인 레이아웃에 공통 연결했다.
+  - `VulkanTexture::Initialize`에서 2D `Sampler` 텍스처를 즉시 등록해 `PeekBindlessIndex` 계약을 DX12와 일치시켰으며, `VulkanBuffer`의 `Vertex`/`Index`/`Structured`/`Storage`/`Upload` 용도에 `STORAGE_BUFFER_BIT` 및 `SHADER_DEVICE_ADDRESS_BIT | ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR`를 추가하고, 프레임 펜스 연동 지연 해제 큐(`FlushDeferredReleases`)로 슬롯·버퍼·AS 수명을 보호했다.
+- **Vulkan 인라인 `RayQuery` & 가속 구조 (`VulkanAccelerationStructure.h/.cpp`, `VulkanShader.h/.cpp`, `VulkanPipeline.h/.cpp`, `VulkanRHI.cpp`)**:
+  - `VK_KHR_deferred_host_operations`·`VK_KHR_acceleration_structure`·`VK_KHR_ray_query` 및 `bufferDeviceAddress` 지원 시 장치 함수 포인터를 로드하고 `RHICapabilities::SupportsRaytracing`/`SupportsInlineRaytracing`/`RaytracingTier=11`/`HighestShaderModel=0x65`를 활성화했다.
+  - `VulkanAccelerationStructure`에 `CreateBottomLevel`(`allowUpdate` 지원), `UpdateBottomLevel`(in-place refit), `BuildTopLevel`(0-instance 빈 TLAS 및 3×4 행 우선 인스턴스 변환·`minAccelerationStructureScratchOffsetAlignment` 정렬 포함), `CreateEmptyTopLevelImmediate`(미바인딩 안전 폴백 TLAS)를 구현했다.
+  - `VulkanShader`에서 SPIR-V의 `OpCapability RayQueryKHR`/`OpTypeAccelerationStructureKHR`를 탐지해 `VulkanPipeline`이 `t13, space3 = ACCELERATION_STRUCTURE_KHR` 전용 `m_RaytracingPipelineLayout`을 자동 선택하도록 연결했다(일반 Compute 셰이더의 `t13 = Texture2D`와 충돌 없이 공존).
+- **셰이더 툴체인 및 RTCS 경로 통합 (`ShaderBuild.cmake`, `ShaderCompiler.h/.cpp`, `ShaderHotReloadManager.cpp`, `RaytracingSceneManager.cpp`)**:
+  - `ShaderBuild.cmake`와 `ShaderCompiler.cpp`에서 `*RTCS.hlsl`을 DX12(`.cso`)뿐 아니라 Vulkan 1.3 SPIR-V(`-spirv -fspv-target-env=vulkan1.3 -T cs_6_5`)로도 컴파일하도록 확장하고, `ShaderCompiler::IsRaytracingShader`/`SupportsShaderForRHI`로 SDLGPU/WebGPU는 계속 차단했다.
+  - `RaytracingSceneManager::GetSkinningPipeline()`의 `dxil` 단독 경로를 `PopulateShaderDescBinaryPaths()`로 교체했다.
+- **헤드리스 적합성 테스트 (`RHIConformanceCheck.cpp`)**:
+  - `ShaderCompiler::SupportsShaderForRHI` 계약 단언, Check 10(`space4` 텍스처 + `space5` 버퍼 Bindless Compute 읽기 검증), Check 11(`RayQuery` 초기 BLAS/TLAS 히트 + `UpdateBottomLevelAS` refit + 0-instance 빈 TLAS 검증)을 추가했다.
+- **검증 상태**:
+  - **검증 완료**: 사용자 환경(RTX 4090)에서 `CompileShaders`(12종 `*RTCS.hlsl` DXIL + Vulkan 1.3 SPIR-V)·`Engine`·`Editor`·`RHIConformanceCheck` 빌드 및 `RHIConformanceCheck` (DX12, Check 1~11), `RHIConformanceCheck_Vulkan` (Vulkan 1.3 + Validation Layer 오류 0건, Check 1~11), `MaterialFeatureFlagsCheck` 전체 통과 보고.
+  - **미검증**: `--rhi vulkan`을 통한 실제 `Editor`/`Client` 씬 프레임 렌더 실환경 검증.
+
+### [2026-12-18] M-09(GraphExecutor 리플렉션 객체·프로퍼티·멤버 실행), M-03(CompositeVFX GPU 파티클), L 항목 정리
+
+- **Logic Graph 리플렉션 객체·프로퍼티·멤버 함수 실행 (`M-09`)**:
+  - `Projects/Reflection/include/reflection/ObjectView.h`: `GetReadAddress()`, `GetMutableAddress()` 추가.
+  - `Engine/Source/Graph/Public/GraphNode.h` · `Private/GraphReflection.cpp`: `EGraphReflectionKind::ObjectGet`을 추가하고 Graph 메타데이터가 있는 인스턴스 멤버/프로퍼티 소유 타입에 `Object.Get.<Owner>` 노드를 자동 등록했으며, 동적 멤버 함수의 반환형 조회(`CanInvokeDynamic()`)를 보완했다.
+  - `Engine/Source/Graph/Public/GraphExecutor.h` · `Private/GraphExecutor.cpp` · `Private/GraphExecutorValues.cpp`: `GraphObjectRef`·`GraphResolvedObject`·`GraphObjectResolver`(`SetObjectResolver`)를 도입해 생 포인터 저장 없이 접근 시점에 안전하게 객체를 해석하고, `Load()`/`Execute()`/`Evaluate()`/`Invoke()`에서 `ObjectGet`, `PropertyGet`/`PropertySet`, 인스턴스 멤버 함수(`InvokeDynamic`)를 지원했다.
+  - `Engine/Source/Graph/Public/GraphSystem.h` · `Private/GraphSystem.cpp`: `GraphSystem::CreateSceneObjectResolver()`를 구현해 ECS 컴포넌트 조회 및 쓰기 후 `Transform`/`Camera`/`Light`/`Collider`/`Collider2D`/`Terrain` 캐시 무효화를 연결했다.
+  - `Engine/Resources/Data/Localization/Engine.csv`(및 생성된 `English.json`/`Korean.json`): `CATEGORY_REFLECTION_OBJECTS`, `NODE_REFLECTED_OBJECT_GET`, `GRAPH_ERROR_OBJECT_*`, `GRAPH_ERROR_PROPERTY_*` 등 11개 키를 추가했다.
+  - `Engine/examples/GraphReflectionCheck.cpp` · `GraphExecutionCheck.cpp`: `Object.Get` 생성 검증 및 `CheckReflectedObjectAccess`(프로퍼티 쓰기·인스턴스 멤버 호출·재조회·읽기 전용/미바인딩/누락 대상 실패 안전성) 회귀 테스트를 추가했다.
+- **VFX GPU 파티클 경로 연결 (`M-03`)**:
+  - `Engine/Source/VFX/Private/CompositeVFXSystem.cpp` · `ParticleSystem.cpp`: `allowGpu = true` 및 `draining` GPU 가시성 체크를 복구하고 `SubmitSceneParticles`의 CompositeVFX 루프에서 `renderer.SubmitGpuParticles` 제출을 연결했다.
+- **경미 정리 (`L`)**:
+  - `Engine/Source/World/System/Public/SystemManager.h` · `Private/SystemManager.cpp` · `Engine/Source/Runtime/Private/Runtime.cpp`: `Sumbit` 오타를 `Submit`으로 교정했다.
+  - `Engine/Source/Time/Public/Timer.h` · `Private/Timer.cpp`: 미사용 레거시 타이머 파일을 삭제했다.
+  - `Engine/Source/Input/Private/InputManager.cpp`: `UpdateVirtual`에서 마우스 down/up/더블클릭/드래그 상태 갱신을 보완했다.
+- **검증 상태**:
+  - **검증 완료**: `audit_architecture.py --headers-only`(순환 SCC 0, 역참조 0), `audit_localization.py`(0건), 사용자 환경에서 `GenerateLocalization`, `Engine`, `Editor`, `Client`, `GraphReflectionCheck`, `GraphExecutionCheck`, `VFXBlendAndPassCheck`, `InputManagerCheck`, `RuntimeSystemManifestCheck` 빌드 및 CTest 전체 통과 보고.
+  - **미검증**: 에디터 그래프 패널 UI에서 `Object.Get`·`PropertyGet`/`Set` 노드 실환경 수동 배치 및 PIE 확인.
+
 ### [2026-12-18] 전수 건강성 감사 후속 일괄 수정 (H-02~H-07, M-01~M-10)
 
 - **Runtime · Resource · Core (`H-02`, `M-01`, `M-02`, `M-07`)**:

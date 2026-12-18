@@ -169,6 +169,8 @@ EResult VulkanTexture::Initialize(const DESC& desc)
 	}
 
 	m_CurrentLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+	if (m_Dimension == ETextureDimension::Texture2D && HasFlag(m_Usage, ETextureUsage::Sampler) && vkRHI->IsBindlessSupported())
+		m_BindlessIndex = vkRHI->RegisterBindlessTexture(this);
 	return EResult::Success;
 }
 
@@ -189,6 +191,11 @@ void VulkanTexture::Free()
 	if (m_RHI)
 	{
 		auto* vkRHI = static_cast<VulkanRHI*>(m_RHI);
+		if (m_BindlessIndex != RHI::INVALID_BINDLESS_INDEX)
+		{
+			vkRHI->ReleaseBindlessTexture(m_BindlessIndex);
+			m_BindlessIndex = RHI::INVALID_BINDLESS_INDEX;
+		}
 		VkDevice device = vkRHI->GetDevice();
 		if (device)
 		{

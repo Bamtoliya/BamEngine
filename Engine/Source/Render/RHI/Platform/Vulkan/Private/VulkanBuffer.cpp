@@ -9,23 +9,33 @@ BEGIN(Engine)
 
 namespace
 {
-	VkBufferUsageFlags ToVkBufferUsageFlags(ERHIBufferType type)
+	VkBufferUsageFlags ToVkBufferUsageFlags(ERHIBufferType type, bool enableDeviceAddress)
 	{
+		const VkBufferUsageFlags rtBuildFlags = enableDeviceAddress
+			? (VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT | VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR)
+			: 0u;
 		switch (type)
 		{
-		case ERHIBufferType::Vertex: return VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
-		case ERHIBufferType::Index: return VK_BUFFER_USAGE_INDEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
-		case ERHIBufferType::Constant: return VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+		case ERHIBufferType::Vertex:
+			return VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT | rtBuildFlags;
+		case ERHIBufferType::Index:
+			return VK_BUFFER_USAGE_INDEX_BUFFER_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT | rtBuildFlags;
+		case ERHIBufferType::Constant:
+			return VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
 		case ERHIBufferType::Structured:
-		case ERHIBufferType::Storage: return VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
-		case ERHIBufferType::IndirectArgs: return VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
-		case ERHIBufferType::Readback: return VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+		case ERHIBufferType::Storage:
+			return VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT | rtBuildFlags;
+		case ERHIBufferType::IndirectArgs:
+			return VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+		case ERHIBufferType::Readback:
+			return VK_BUFFER_USAGE_TRANSFER_DST_BIT;
 		case ERHIBufferType::Upload:
-			// RHI 동적 링 버퍼(CBV/인스턴스 SSBO/동적 VB)가 Upload 타입으로 생성되므로 세 용도를 모두 포함한다.
+			// RHI 동적 링 버퍼(CBV/인스턴스 SSBO/동적 VB)와 Bindless 업로드 버퍼가 Upload 타입으로 생성된다.
 			return VK_BUFFER_USAGE_TRANSFER_SRC_BIT |
 				VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT |
 				VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
-				VK_BUFFER_USAGE_VERTEX_BUFFER_BIT;
+				VK_BUFFER_USAGE_VERTEX_BUFFER_BIT |
+				rtBuildFlags;
 		default: return VK_BUFFER_USAGE_VERTEX_BUFFER_BIT;
 		}
 	}
@@ -41,10 +51,11 @@ EResult VulkanBuffer::Initialize(const DESC& desc)
 	if (!device)
 		return EResult::Fail;
 
+	const bool enableDeviceAddress = vkRHI->IsRayQuerySupported();
 	VkBufferCreateInfo bufferInfo{};
 	bufferInfo.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
 	bufferInfo.size = desc.size;
-	bufferInfo.usage = ToVkBufferUsageFlags(desc.bufferType);
+	bufferInfo.usage = ToVkBufferUsageFlags(desc.bufferType, enableDeviceAddress);
 	bufferInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
 
 	if (vkCreateBuffer(device, &bufferInfo, nullptr, &m_Buffer) != VK_SUCCESS)
@@ -66,8 +77,14 @@ EResult VulkanBuffer::Initialize(const DESC& desc)
 		return EResult::OutOfMemory;
 	}
 
+	VkMemoryAllocateFlagsInfo allocFlagsInfo{};
+	allocFlagsInfo.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_FLAGS_INFO;
+	allocFlagsInfo.flags = VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_BIT;
+
 	VkMemoryAllocateInfo allocInfo{};
 	allocInfo.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
+	if ((bufferInfo.usage & VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT) != 0u)
+		allocInfo.pNext = &allocFlagsInfo;
 	allocInfo.allocationSize = memReqs.size;
 	allocInfo.memoryTypeIndex = memoryTypeIndex;
 
@@ -79,6 +96,14 @@ EResult VulkanBuffer::Initialize(const DESC& desc)
 
 	if (vkBindBufferMemory(device, m_Buffer, m_Memory, 0) != VK_SUCCESS)
 		return EResult::Fail;
+
+	if ((bufferInfo.usage & VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT) != 0u)
+	{
+		VkBufferDeviceAddressInfo addrInfo{};
+		addrInfo.sType = VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO;
+		addrInfo.buffer = m_Buffer;
+		m_DeviceAddress = vkGetBufferDeviceAddress(device, &addrInfo);
+	}
 
 	if (vkMapMemory(device, m_Memory, 0, desc.size, 0, &m_MappedData) != VK_SUCCESS)
 		return EResult::Fail;
@@ -105,6 +130,11 @@ void VulkanBuffer::Free()
 	if (m_RHI)
 	{
 		auto* vkRHI = static_cast<VulkanRHI*>(m_RHI);
+		if (m_BindlessIndex != RHI::INVALID_BINDLESS_INDEX)
+		{
+			vkRHI->ReleaseBindlessBuffer(m_BindlessIndex);
+			m_BindlessIndex = RHI::INVALID_BINDLESS_INDEX;
+		}
 		VkDevice device = vkRHI->GetDevice();
 		if (device)
 		{

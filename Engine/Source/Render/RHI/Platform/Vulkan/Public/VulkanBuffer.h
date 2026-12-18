@@ -29,11 +29,16 @@ public:
 	virtual void SetData(const void* data, uint32 size) override;
 	virtual EResult UpdateData(const void* data, uint32 size) override;
 	virtual void* GetMappedPointer() const override { return m_MappedData; }
+	VkDeviceAddress GetDeviceAddress() const { return m_DeviceAddress; }
+	uint32 GetBindlessIndex() const { return m_BindlessIndex; }
+	void SetBindlessIndex(uint32 index) { m_BindlessIndex = index; }
 
 private:
 	VkBuffer m_Buffer = VK_NULL_HANDLE;
 	VkDeviceMemory m_Memory = VK_NULL_HANDLE;
 	void* m_MappedData = nullptr;
+	VkDeviceAddress m_DeviceAddress = 0;
+	uint32 m_BindlessIndex = 0xFFFFFFFFu;
 };
 
 END

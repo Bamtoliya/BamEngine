@@ -158,8 +158,9 @@ foreach(SHADER_FILE ${HLSL_SOURCES})
         endif()
 
     elseif(UPPER_NAME MATCHES "RTCS$")
-        # DXR 인라인 RayQuery Compute 셰이더: Shader Model 6.5, DXIL 전용 (SPIR-V·WGSL 미생성)
+        # 인라인 RayQuery Compute 셰이더: Shader Model 6.5 (DXIL + Vulkan 1.3 SPIR-V, WGSL 미생성)
         set(DXIL_OUT "${DXIL_OUT_DIR}/${SHADER_NAME_WE}.cso")
+        set(SPIRV_OUT "${SPIRV_OUT_DIR}/${SHADER_NAME_WE}.spv")
 
         add_custom_command(
             OUTPUT "${DXIL_OUT}"
@@ -167,7 +168,13 @@ foreach(SHADER_FILE ${HLSL_SOURCES})
             DEPENDS ${_shader_dependencies} "${CMAKE_CURRENT_LIST_FILE}"
             COMMENT "Compiling ${SHADER_NAME_WE} (DXIL, RT CS)..."
         )
-        list(APPEND ALL_SHADER_OUTPUTS "${DXIL_OUT}")
+        add_custom_command(
+            OUTPUT "${SPIRV_OUT}"
+            COMMAND "${DXC_COMPILER}" -spirv -fspv-target-env=vulkan1.3 ${DXC_SPIRV_SHIFT_FLAGS} -T cs_6_5 -E main -Fo "${SPIRV_OUT}" "${SHADER_FILE}"
+            DEPENDS ${_shader_dependencies} "${CMAKE_CURRENT_LIST_FILE}"
+            COMMENT "Compiling ${SHADER_NAME_WE} (SPIR-V, RT CS)..."
+        )
+        list(APPEND ALL_SHADER_OUTPUTS "${DXIL_OUT}" "${SPIRV_OUT}")
 
     elseif(UPPER_NAME MATCHES "CS$" OR UPPER_NAME MATCHES "_CS$")
         set(DXIL_OUT "${DXIL_OUT_DIR}/${SHADER_NAME_WE}.cso")

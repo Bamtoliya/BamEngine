@@ -9,6 +9,7 @@
 
 BEGIN(Engine)
 
+class VulkanAccelerationStructure;
 class VulkanBuffer;
 class VulkanSampler;
 class VulkanTexture;
@@ -18,12 +19,23 @@ class ENGINE_API VulkanRHI final : public RHI
 public:
 	static constexpr uint32 MAX_FRAMES_IN_FLIGHT = 2;
 	static constexpr uint32 DESCRIPTOR_SET_COUNT = 4;
+	static constexpr uint32 BINDLESS_DESCRIPTOR_SET_COUNT = 6;
 	static constexpr uint32 MATERIAL_SRV_COUNT = 16;
 	static constexpr uint32 MATERIAL_SAMPLER_COUNT = 8;
 	static constexpr uint32 PASS_SRV_COUNT = MAX_PASS_TEXTURE_SLOTS;
 	static constexpr uint32 PASS_SAMPLER_COUNT = 8;
 	static constexpr uint32 COMPUTE_UAV_BUFFER_COUNT = 2;
 	static constexpr uint32 COMPUTE_UAV_TEXTURE_COUNT = 4;
+	static constexpr uint32 MAX_BINDLESS_CAP = 16384u;
+
+	struct RaytracingFunctions
+	{
+		PFN_vkCreateAccelerationStructureKHR CreateAS = nullptr;
+		PFN_vkDestroyAccelerationStructureKHR DestroyAS = nullptr;
+		PFN_vkGetAccelerationStructureBuildSizesKHR GetBuildSizes = nullptr;
+		PFN_vkCmdBuildAccelerationStructuresKHR CmdBuildAS = nullptr;
+		PFN_vkGetAccelerationStructureDeviceAddressKHR GetASDeviceAddress = nullptr;
+	};
 
 	// DXC SPIR-V 레지스터 시프트 계약 (-fvk-b-shift 0, -fvk-t-shift 16, -fvk-s-shift 48, -fvk-u-shift 64)
 	static constexpr uint32 BINDING_SHIFT_CBV = 0;
@@ -106,6 +118,17 @@ public:
 	virtual EResult CopyBufferToReadback(RHIBuffer* source, RHIBuffer* readback, uint32 size) override;
 
 public:
+	virtual uint32 GetBindlessIndex(RHITexture* texture) override;
+	virtual uint32 PeekBindlessIndex(RHITexture* texture) const override;
+	virtual uint32 GetBindlessIndex(RHIBuffer* buffer) override;
+
+public:
+	virtual RHIAccelerationStructure* CreateBottomLevelAS(const RHIRaytracingGeometryDesc& desc) override;
+	virtual EResult UpdateBottomLevelAS(RHIAccelerationStructure* bottomLevel, const RHIRaytracingGeometryDesc& desc) override;
+	virtual EResult BuildTopLevelAS(RHIAccelerationStructure*& topLevel, const RHIRaytracingInstanceDesc* instances, uint32 instanceCount) override;
+	virtual EResult BindAccelerationStructure(RHIAccelerationStructure* topLevel, uint32 slot) override;
+
+public:
 	virtual EResult SetClearColor(vec4 color) override;
 	virtual EResult SetViewport(int32 x, int32 y, uint32 width, uint32 height) override;
 	virtual EResult SetScissorRect(uint32 left, uint32 top, uint32 right, uint32 bottom) override;
@@ -124,10 +147,35 @@ public:
 	uint32 GetGraphicsQueueFamilyIndex() const { return m_GraphicsQueueFamilyIndex; }
 	VkPipelineLayout GetDefaultPipelineLayout() const { return m_DefaultPipelineLayout; }
 	VkPipelineLayout GetComputePipelineLayout() const { return m_ComputePipelineLayout; }
+	VkPipelineLayout GetRaytracingPipelineLayout() const { return m_RaytracingPipelineLayout; }
+	VkCommandBuffer GetActiveCommandBuffer() const { return m_ActiveCommandBuffer; }
+	VkCommandPool GetImmediateCommandPool() const { return m_ImmediateCommandPool; }
+	bool IsFrameRecording() const { return m_FrameRecording; }
+	bool IsBindlessSupported() const { return m_BindlessSupported; }
+	bool IsRayQuerySupported() const { return m_RayQuerySupported; }
+	uint64 GetMinAccelerationStructureScratchAlignment() const { return m_MinASScratchAlignment; }
+	const RaytracingFunctions& GetRaytracingFunctions() const { return m_RaytracingFn; }
+	uint32 RegisterBindlessTexture(VulkanTexture* texture);
+	void ReleaseBindlessTexture(uint32 index);
+	void ReleaseBindlessBuffer(uint32 index);
+	void DeferDestroyBuffer(VkBuffer buffer, VkDeviceMemory memory);
+	void DeferDestroyAccelerationStructure(VkAccelerationStructureKHR handle, VkBuffer buffer, VkDeviceMemory memory);
+	void SuspendDynamicRenderingForComputeOrRT();
 	bool FindMemoryType(uint32 typeFilter, VkMemoryPropertyFlags properties, uint32& outIndex) const;
 	EResult WaitForGPU();
 
 private:
+	struct DeferredBufferRelease
+	{
+		VkBuffer Buffer = VK_NULL_HANDLE;
+		VkDeviceMemory Memory = VK_NULL_HANDLE;
+	};
+	struct DeferredASRelease
+	{
+		VkAccelerationStructureKHR Handle = VK_NULL_HANDLE;
+		VkBuffer Buffer = VK_NULL_HANDLE;
+		VkDeviceMemory Memory = VK_NULL_HANDLE;
+	};
 	struct FrameSync
 	{
 		VkCommandPool CommandPool = VK_NULL_HANDLE;
@@ -135,7 +183,13 @@ private:
 		VkDescriptorPool DescriptorPool = VK_NULL_HANDLE;
 		VkSemaphore ImageAvailable = VK_NULL_HANDLE;
 		VkFence InFlightFence = VK_NULL_HANDLE;
+		std::vector<DeferredBufferRelease> DeferredBuffers;
+		std::vector<DeferredASRelease> DeferredAS;
+		std::vector<uint32> DeferredFreeBindlessTextures;
+		std::vector<uint32> DeferredFreeBindlessBuffers;
 	};
+
+	void FlushDeferredReleases(FrameSync& frame);
 
 	EResult CreateInstance();
 	EResult CreateSurface();
@@ -182,16 +236,38 @@ private:
 	VkCommandPool m_ImmediateCommandPool = VK_NULL_HANDLE;
 	std::array<VkDescriptorSetLayout, DESCRIPTOR_SET_COUNT> m_DescriptorSetLayouts{};
 	VkDescriptorSetLayout m_ComputeSet3Layout = VK_NULL_HANDLE;
+	VkDescriptorSetLayout m_RaytracingSet3Layout = VK_NULL_HANDLE;
+	VkDescriptorSetLayout m_BindlessTextureSetLayout = VK_NULL_HANDLE;
+	VkDescriptorSetLayout m_BindlessBufferSetLayout = VK_NULL_HANDLE;
+	VkDescriptorPool m_BindlessDescriptorPool = VK_NULL_HANDLE;
+	VkDescriptorSet m_BindlessTextureSet = VK_NULL_HANDLE;
+	VkDescriptorSet m_BindlessBufferSet = VK_NULL_HANDLE;
 	VkPipelineLayout m_DefaultPipelineLayout = VK_NULL_HANDLE;
 	VkPipelineLayout m_ComputePipelineLayout = VK_NULL_HANDLE;
+	VkPipelineLayout m_RaytracingPipelineLayout = VK_NULL_HANDLE;
+
+	// 4d: Bindless (space4/space5) & RayQuery (VK_KHR_acceleration_structure + VK_KHR_ray_query)
+	bool m_BindlessSupported = false;
+	bool m_RayQuerySupported = false;
+	bool m_BufferDeviceAddressSupported = false;
+	bool m_ShuttingDown = false;
+	uint32 m_MaxBindlessTextures = 0u;
+	uint32 m_MaxBindlessBuffers = 0u;
+	uint32 m_NextBindlessTextureSlot = 0u;
+	uint32 m_NextBindlessBufferSlot = 0u;
+	std::vector<uint32> m_FreeBindlessTextureSlots;
+	std::vector<uint32> m_FreeBindlessBufferSlots;
+	uint64 m_MinASScratchAlignment = 256u;
+	RaytracingFunctions m_RaytracingFn{};
 
 	// 미바인딩 슬롯에 채워 넣는 기본 리소스(Vulkan Validation 안전 보장)
 	VulkanTexture* m_FallbackWhiteTexture = nullptr;
 	VulkanTexture* m_FallbackStorageTexture = nullptr;
 	VulkanBuffer* m_FallbackBuffer = nullptr;
 	VulkanSampler* m_FallbackSampler = nullptr;
+	VulkanAccelerationStructure* m_FallbackTLAS = nullptr;
 
-	// 슬롯별 바인딩 상태 (space0~3 디스크립터 갱신용)
+	// 슬롯별 바인딩 상태 (space0~5 디스크립터 갱신용)
 	std::array<uint32, MAX_CONSTANT_BUFFER_SLOTS> m_ConstantBufferSizes{};
 	std::array<RHISampler*, MATERIAL_SAMPLER_COUNT> m_MaterialSamplers{};
 	std::array<RHISampler*, PASS_SAMPLER_COUNT> m_PassSamplers{};
@@ -200,6 +276,11 @@ private:
 	std::array<RHIBuffer*, COMPUTE_UAV_BUFFER_COUNT> m_ComputeStorageBuffers{};
 	std::array<RHITexture*, COMPUTE_UAV_TEXTURE_COUNT> m_ComputeStorageTextures{};
 	std::array<uint32, COMPUTE_UAV_TEXTURE_COUNT> m_ComputeStorageTextureMips{};
+	RHIAccelerationStructure* m_ComputeAccelerationStructure = nullptr;
+	uint32 m_ComputeAccelerationStructureSlot = UINT32_MAX;
+	VkPipelineLayout m_LastBoundComputeLayout = VK_NULL_HANDLE;
+	bool m_BindlessGraphicsBound = false;
+	bool m_BindlessComputeBound = false;
 	uint32 m_DirtySetMask = 0xFu;
 	uint32 m_DirtyComputeSetMask = 0xFu;
 
