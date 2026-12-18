@@ -1,5 +1,6 @@
 #include "ParticleFluidVolumeComponent.h"
 #include "ParticleFluidSimulationManager.h"
+#include "ColliderComponent.h"
 #include "FlagComponent.h"
 #include "RHITexture.h"
 #include "SceneEnvironment.h"
@@ -46,8 +47,8 @@ namespace
         Expect(Near(comp.Viscosity, 0.04f), "default Viscosity must be 0.04");
         Expect(Near(comp.SurfaceTension, 0.002f), "default SurfaceTension must be 0.002");
         Expect(Near(comp.EmissionRate, 4000.0f), "default EmissionRate must be 4000.0");
-        Expect(comp.EnableWhitewater && comp.EnableTerrainCollision && comp.EnableInteractors && comp.UseSceneWind,
-            "default interaction/whitewater/wind toggles must be enabled");
+        Expect(comp.EnableWhitewater && comp.EnableTerrainCollision && comp.EnableColliderCollision && comp.EnableInteractors && comp.UseSceneWind,
+            "default interaction/whitewater/collider/wind toggles must be enabled");
         Expect(!comp.ContainInBox, "default ContainInBox must be false (open side boundaries for waterfall/splash)");
     }
 
@@ -90,7 +91,8 @@ namespace
     void CheckPbfSimParamsAndPhysics()
     {
         static_assert(sizeof(PbfInteractorData) == 32, "PbfInteractorData must be 32 bytes");
-        static_assert(sizeof(PbfSimParams) == 448, "PbfSimParams must be 448 bytes");
+        static_assert(sizeof(PbfObstacleData) == 80, "PbfObstacleData must be 80 bytes");
+        static_assert(sizeof(PbfSimParams) == 1728, "PbfSimParams must be 1728 bytes");
 
         ParticleFluidVolumeComponent vol{};
         vol.ParticleBudget = EParticleFluidBudget::Medium; // 16384
@@ -117,8 +119,138 @@ namespace
             "Y-rotated volume must preserve local gravity along -Y");
         Expect(Near(params.LocalWindAccel.x, 0.0f, 1e-4f) && Near(params.LocalWindAccel.y, 0.0f, 1e-4f) && Near(params.LocalWindAccel.z, 2.0f, 1e-4f),
             "Y+90 deg rotated volume must map world +X wind to local +Z");
-        Expect((params.Flags & PBF_FLAG_TERRAIN_COLLISION) != 0u && (params.Flags & PBF_FLAG_WHITEWATER) != 0u && (params.Flags & PBF_FLAG_RESET) == 0u,
+        Expect((params.Flags & PBF_FLAG_TERRAIN_COLLISION) != 0u && (params.Flags & PBF_FLAG_COLLIDER_COLLISION) != 0u &&
+            (params.Flags & PBF_FLAG_WHITEWATER) != 0u && (params.Flags & PBF_FLAG_RESET) == 0u,
             "simulation flags must match component toggles");
+    }
+
+    void CheckPbfObstacleCollectionAndTransform()
+    {
+        entt::registry registry;
+        const auto fluidEntity = registry.create();
+        {
+            // 유체 엔티티 자신에 붙은 콜라이더는 자기 자신 충돌에서 제외되어야 함
+            auto& selfCol = registry.emplace<ColliderComponent>(fluidEntity);
+            (void)selfCol.SetShape(BoxShape{ vec3(4.0f, 4.0f, 4.0f) });
+            auto& wt = registry.emplace<WorldTransformComponent>(fluidEntity);
+            wt.worldMatrix = glm::translate(mat4(1.0f), vec3(10.0f, 0.0f, 0.0f));
+            registry.emplace<FlagComponent>(fluidEntity);
+        }
+
+        // 1. 회전 + 스케일된 Box 바위 장애물
+        const auto boxEntity = registry.create();
+        {
+            auto& col = registry.emplace<ColliderComponent>(boxEntity);
+            (void)col.SetShape(BoxShape{ vec3(2.0f, 4.0f, 1.0f) });
+            (void)col.SetOffset(vec3(0.0f, 0.5f, 0.0f));
+            ColliderSettings s{};
+            s.Friction = 0.4f;
+            (void)col.SetSettings(s);
+            auto& wt = registry.emplace<WorldTransformComponent>(boxEntity);
+            wt.worldMatrix = glm::translate(mat4(1.0f), vec3(12.0f, 1.0f, 0.0f)) *
+                glm::rotate(mat4(1.0f), glm::radians(90.0f), vec3(0.0f, 1.0f, 0.0f));
+            registry.emplace<FlagComponent>(boxEntity);
+        }
+
+        // 2. Sphere 장애물
+        const auto sphereEntity = registry.create();
+        {
+            auto& col = registry.emplace<ColliderComponent>(sphereEntity);
+            (void)col.SetShape(SphereShape{ 1.25f });
+            auto& wt = registry.emplace<WorldTransformComponent>(sphereEntity);
+            wt.worldMatrix = glm::translate(mat4(1.0f), vec3(9.0f, 2.0f, 1.0f));
+            registry.emplace<FlagComponent>(sphereEntity);
+        }
+
+        // 3. Capsule 장애물
+        const auto capsuleEntity = registry.create();
+        {
+            auto& col = registry.emplace<ColliderComponent>(capsuleEntity);
+            (void)col.SetShape(CapsuleShape{ 0.5f, 3.0f }); // halfCyl = 1.0
+            auto& wt = registry.emplace<WorldTransformComponent>(capsuleEntity);
+            wt.worldMatrix = glm::translate(mat4(1.0f), vec3(11.0f, -1.0f, -1.0f));
+            registry.emplace<FlagComponent>(capsuleEntity);
+        }
+
+        // 4. Trigger & Disabled & 범위 밖 장애물 (모두 필터링되어야 함)
+        const auto triggerEntity = registry.create();
+        {
+            auto& col = registry.emplace<ColliderComponent>(triggerEntity);
+            ColliderSettings s{};
+            s.IsTrigger = true;
+            (void)col.SetSettings(s);
+            auto& wt = registry.emplace<WorldTransformComponent>(triggerEntity);
+            wt.worldMatrix = glm::translate(mat4(1.0f), vec3(10.0f, 0.0f, 0.0f));
+            registry.emplace<FlagComponent>(triggerEntity);
+        }
+        const auto disabledEntity = registry.create();
+        {
+            auto& col = registry.emplace<ColliderComponent>(disabledEntity);
+            ColliderSettings s{};
+            s.Enabled = false;
+            (void)col.SetSettings(s);
+            auto& wt = registry.emplace<WorldTransformComponent>(disabledEntity);
+            wt.worldMatrix = glm::translate(mat4(1.0f), vec3(10.0f, 0.0f, 0.0f));
+            registry.emplace<FlagComponent>(disabledEntity);
+        }
+        const auto farEntity = registry.create();
+        {
+            auto& col = registry.emplace<ColliderComponent>(farEntity);
+            (void)col.SetShape(BoxShape{ vec3(1.0f) });
+            auto& wt = registry.emplace<WorldTransformComponent>(farEntity);
+            wt.worldMatrix = glm::translate(mat4(1.0f), vec3(120.0f, 0.0f, 0.0f));
+            registry.emplace<FlagComponent>(farEntity);
+        }
+
+        std::unordered_map<entt::entity, vec3> prevPos;
+        prevPos[boxEntity] = vec3(11.0f, 1.5f, 0.0f); // dx = +1.0m over dt=0.5s -> vx = +2.0 m/s
+        std::unordered_map<entt::entity, vec3> nextPos;
+        const auto worldObs = CollectPbfWorldObstacles(registry, prevPos, nextPos, 0.5f);
+        // self + box + sphere + capsule + far = 5 (trigger/disabled 제외)
+        Expect(worldObs.size() == 5u, "CollectPbfWorldObstacles must filter trigger and disabled colliders");
+
+        ParticleFluidVolumeComponent vol{};
+        const mat4 fluidWorld = glm::translate(mat4(1.0f), vec3(10.0f, 0.0f, 0.0f));
+        PbfSimParams params = BuildPbfSimParams(vol, fluidWorld, vec4(0.0f), 0.016f, 1.0f, 0u, 0u, 1u, false);
+        const uint32 added = PopulatePbfLocalObstacles(params, fluidEntity, glm::inverse(fluidWorld), worldObs);
+        Expect(added == 3u && params.ObstacleCount == 3u,
+            "PopulatePbfLocalObstacles must exclude self and far obstacles, keeping box/sphere/capsule");
+
+        bool foundBox = false;
+        bool foundSphere = false;
+        bool foundCapsule = false;
+        for (uint32 i = 0u; i < params.ObstacleCount; ++i)
+        {
+            const auto& o = params.Obstacles[i];
+            const uint32 type = static_cast<uint32>(o.ExtentsAndType.w + 0.5f);
+            if (type == PBF_OBSTACLE_BOX)
+            {
+                foundBox = true;
+                Expect(Near(o.ExtentsAndType.x, 1.0f, 1e-4f) && Near(o.ExtentsAndType.y, 2.0f, 1e-4f) && Near(o.ExtentsAndType.z, 0.5f, 1e-4f),
+                    "box obstacle half extents must match Size * 0.5");
+                Expect(Near(o.VelocityAndFriction.x, 2.0f, 1e-4f) && Near(o.VelocityAndFriction.w, 0.4f, 1e-4f),
+                    "box obstacle dynamic velocity and friction must match");
+                // 로컬 중심 (2.0, 1.5, 0.0)을 장애물 로컬로 변환하면 원점 (0, 0, 0)
+                const vec3 centerL(2.0f, 1.5f, 0.0f);
+                const f32 qx = glm::dot(vec3(o.LocalToObsRow0), centerL) + o.LocalToObsRow0.w;
+                const f32 qy = glm::dot(vec3(o.LocalToObsRow1), centerL) + o.LocalToObsRow1.w;
+                const f32 qz = glm::dot(vec3(o.LocalToObsRow2), centerL) + o.LocalToObsRow2.w;
+                Expect(Near(qx, 0.0f, 1e-4f) && Near(qy, 0.0f, 1e-4f) && Near(qz, 0.0f, 1e-4f),
+                    "box obstacle LocalToObs transform must map center to origin");
+            }
+            else if (type == PBF_OBSTACLE_SPHERE)
+            {
+                foundSphere = true;
+                Expect(Near(o.ExtentsAndType.x, 1.25f, 1e-4f), "sphere obstacle radius must match");
+            }
+            else if (type == PBF_OBSTACLE_CAPSULE)
+            {
+                foundCapsule = true;
+                Expect(Near(o.ExtentsAndType.x, 0.5f, 1e-4f) && Near(o.ExtentsAndType.y, 1.0f, 1e-4f),
+                    "capsule obstacle radius and half-cylinder height must match");
+            }
+        }
+        Expect(foundBox && foundSphere && foundCapsule, "all three collider obstacle shapes must be populated");
     }
 
     void CheckSelectionAndInteractors()
@@ -169,6 +301,7 @@ int main()
     CheckComponentDefaults();
     CheckBudgetAndBufferSpecs();
     CheckPbfSimParamsAndPhysics();
+    CheckPbfObstacleCollectionAndTransform();
     CheckSelectionAndInteractors();
 
     if (g_Failures != 0)

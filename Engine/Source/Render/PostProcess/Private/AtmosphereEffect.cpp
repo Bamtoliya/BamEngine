@@ -288,6 +288,7 @@ Engine::EResult Engine::AtmosphereEffect::SubmitPass(f32 dt, RenderPassID passID
 	const auto activeParticleFluidEntities = SelectActiveParticleFluidEntities(world, camera.cameraPosition, PBF_MAX_ACTIVE_VOLUMES);
 	const bool hasParticleFluid = !activeParticleFluidEntities.empty();
 	MaterialInterface* customLiquidMaterial = nullptr;
+	RHITexture* liquidFoamMap = nullptr;
 	if (hasParticleFluid)
 	{
 		m_ParticleFluidManager.PrepareTerrainHeightmaps(Renderer::Get().GetRHI(), world, camera.cameraPosition);
@@ -310,6 +311,8 @@ Engine::EResult Engine::AtmosphereEffect::SubmitPass(f32 dt, RenderPassID passID
 			const f32 roughness = std::clamp(sharedMat->GetParameter<f32>("Roughness", 0.06f), 0.01f, 0.8f);
 			params.LiquidAbsorption = vec4(absorption, backscattering);
 			params.LiquidScatterTintAndRoughness = vec4(scatterTint, roughness);
+			if (const Texture* foamTex = sharedMat->GetTextureBySlot(1))
+				liquidFoamMap = foamTex->GetRHITexture();
 		}
 	}
 	m_FluidLastFrame = hasFluid;
@@ -363,7 +366,7 @@ Engine::EResult Engine::AtmosphereEffect::SubmitPass(f32 dt, RenderPassID passID
 	Renderer::Get().SubmitCustomCommand(
 		[this, pipeline = m_Pipeline, sourceRT, posName = m_Inputs->PositionRT, normalName = m_Inputs->NormalRT,
 			diffuseName = m_Inputs->DiffuseRT, translucentName = m_Inputs->TranslucentDepthRT, shadowName,
-			camera, params, water = m_Inputs->Water, rippleMap, sourceScene, dt, hasFluid, hasParticleFluid, customLiquidMaterial]
+			camera, params, water = m_Inputs->Water, rippleMap, liquidFoamMap, sourceScene, dt, hasFluid, hasParticleFluid, customLiquidMaterial]
 		(f32, RenderPass*) mutable -> EResult
 		{
 			auto& targets = RenderTargetManager::Get();
@@ -470,7 +473,18 @@ Engine::EResult Engine::AtmosphereEffect::SubmitPass(f32 dt, RenderPassID passID
 				if (!rippleSampler || IsFailure(rhi->BindTextureSampler(rippleMap, rippleSampler, 0)))
 					params.Underwater.Caustics.x = 0.0f;
 			}
-			// 3D 유체 밀도 텍스처(t5..t8, space3) + 3D 액체 SDF(t9..t10, space3) + SSFR(t12,t13,t15, space3) 및 샘플러(s1, space1)
+			// Phase Q2: 호수 머티리얼의 거품 텍스처(슬롯 1, g_WaterFoamCaustics)를 입자 유체 패스에 직접 공유 바인딩
+			const bool wantsLiquidFoam = (params.ParticleFluidCount > 0u || params.SsfrEnabled != 0u);
+			if (wantsLiquidFoam)
+			{
+				SamplerDesc wrapDesc{};
+				wrapDesc.MinFilter = wrapDesc.MagFilter = wrapDesc.MipFilter = ESamplerFilter::Linear;
+				wrapDesc.AddressU = wrapDesc.AddressV = wrapDesc.AddressW = ESamplerAddressMode::Wrap;
+				if (auto* wrapSampler = SamplerManager::Get().GetOrCreateSampler(wrapDesc))
+					rhi->BindMaterialSampler(wrapSampler, 0u);
+				rhi->BindTexture(liquidFoamMap, 1u);
+			}
+			// 3D 유체 밀도 텍스처(t5..t8, space3) + 3D 액체 SDF(t9..t10, space3) + SSFR(t12,t13,t15,t17, space3) 및 샘플러(s1, space1)
 			if (params.FluidVolumeCount > 0u || params.ParticleFluidCount > 0u || params.SsfrEnabled != 0u)
 			{
 				SamplerDesc fluidSamplerDesc{};
@@ -521,10 +535,12 @@ Engine::EResult Engine::AtmosphereEffect::SubmitPass(f32 dt, RenderPassID passID
 						auto* ssfrDepth = m_ParticleFluidManager.GetSsfrDepthSRV();
 						auto* ssfrThick = m_ParticleFluidManager.GetSsfrThicknessSRV();
 						auto* ssfrFoam = m_ParticleFluidManager.GetSsfrFoamSRV();
-						if (!ssfrDepth || !ssfrThick || !ssfrFoam ||
+						auto* ssfrAttr = m_ParticleFluidManager.GetSsfrAttrSRV();
+						if (!ssfrDepth || !ssfrThick || !ssfrFoam || !ssfrAttr ||
 							IsFailure(rhi->BindTexture(ssfrDepth, slot + 12u)) ||
 							IsFailure(rhi->BindTexture(ssfrThick, slot + 13u)) ||
-							IsFailure(rhi->BindTexture(ssfrFoam, slot + 15u)))
+							IsFailure(rhi->BindTexture(ssfrFoam, slot + 15u)) ||
+							IsFailure(rhi->BindTexture(ssfrAttr, slot + 17u)))
 						{
 							params.SsfrEnabled = 0u;
 						}
@@ -545,6 +561,99 @@ Engine::EResult Engine::AtmosphereEffect::SubmitPass(f32 dt, RenderPassID passID
 				IsFailure(rhi->BindConstantBuffer(&params, sizeof(params), 2)) || IsFailure(rhi->BindPipeline(pipeline)))
 				return EResult::Fail;
 			EResult drawResult = rhi->Draw(3);
+
+			// Phase Q6: 하이브리드 폭포 코어 수막 리본 드로우 (Vertex Buffer 없이 SV_VertexID 12x24 곡면 리본)
+			if (IsSuccess(drawResult) && hasParticleFluid)
+			{
+				if (auto* corePipe = m_ParticleFluidManager.GetCoreSheetDrawPipeline())
+				{
+					struct CoreSheetParams
+					{
+						vec4 EmitWorldAndHalfWidth;
+						vec4 AxisXAndThickness;
+						vec4 VelWorldAndFallTime;
+						vec4 AccelWorldAndOpacity;
+						vec4 AbsorptionAndBackscatter;
+						vec4 ScatterTintAndRoughness;
+						vec4 FogSettings;
+						vec4 FogColorAndWaterFlag;
+						vec4 SunDirAndIntensity;
+						vec4 SunColorAndTranslucent;
+						vec4 ScrollAndWaterY;
+					};
+					static_assert(sizeof(CoreSheetParams) == 176);
+
+					for (const auto& view : m_ParticleFluidManager.GetActiveVolumes())
+					{
+						if (!view.EnableCoreSheet || view.CoreSheetOpacity <= 0.005f)
+							continue;
+						CoreSheetParams cs{};
+						cs.EmitWorldAndHalfWidth = vec4(view.CoreEmitWorld, view.CoreHalfWidth);
+						cs.AxisXAndThickness = vec4(view.CoreAxisX, view.CoreThickness);
+						cs.VelWorldAndFallTime = vec4(view.CoreVelWorld, view.CoreFallTime);
+						cs.AccelWorldAndOpacity = vec4(view.CoreAccelWorld, view.CoreSheetOpacity);
+						cs.AbsorptionAndBackscatter = params.LiquidAbsorption;
+						cs.ScatterTintAndRoughness = params.LiquidScatterTintAndRoughness;
+						cs.FogSettings = params.FogSettings;
+						cs.FogColorAndWaterFlag = vec4(vec3(params.FogColorAndScattering), waterLightingBound ? 1.0f : 0.0f);
+						cs.SunDirAndIntensity = params.LightDirectionAndIntensity;
+						cs.SunColorAndTranslucent = params.LightColor;
+						cs.ScrollAndWaterY = vec4(view.CoreSheetScrollSpeed, view.CoreWaterY, 0.0f, 0.0f);
+
+						if (IsSuccess(rhi->BindPipeline(corePipe)) &&
+							IsSuccess(rhi->BindConstantBuffer(&camera, sizeof(camera), 0)) &&
+							IsSuccess(rhi->BindConstantBuffer(&cs, sizeof(cs), 2)))
+						{
+							drawResult = rhi->Draw(12u * 24u * 6u);
+						}
+					}
+				}
+			}
+
+			// Phase Q3/Q5: 전용 GPU Whitewater(Splash 물보라 + Mist 물안개) 소프트 빌보드 드로우 (4x4 Sub-UV 플립북 공유)
+			if (IsSuccess(drawResult) && hasParticleFluid)
+			{
+				if (auto* wwPipe = m_ParticleFluidManager.GetWhitewaterDrawPipeline())
+				{
+					struct WhitewaterDrawParams
+					{
+						vec4 AbsorptionAndBackscatter;
+						vec4 FogSettings;
+						vec4 FogColorAndWaterFlag;
+						vec4 SunDirAndIntensity;
+						vec4 SunColorAndTranslucent;
+					};
+					static_assert(sizeof(WhitewaterDrawParams) == 80);
+
+					WhitewaterDrawParams wwDraw{};
+					wwDraw.AbsorptionAndBackscatter = params.LiquidAbsorption;
+					wwDraw.FogSettings = params.FogSettings;
+					wwDraw.FogColorAndWaterFlag = vec4(vec3(params.FogColorAndScattering), waterLightingBound ? 1.0f : 0.0f);
+					wwDraw.SunDirAndIntensity = params.LightDirectionAndIntensity;
+					wwDraw.SunColorAndTranslucent = params.LightColor;
+
+					auto* splashFb = m_ParticleFluidManager.GetWhitewaterSplashFlipbookSRV();
+					auto* mistFb = m_ParticleFluidManager.GetWhitewaterMistFlipbookSRV();
+					rhi->BindTexture(splashFb, 2u);
+					rhi->BindTexture(mistFb, 3u);
+
+					for (const auto& view : m_ParticleFluidManager.GetActiveVolumes())
+					{
+						if (!view.WhitewaterBuffer || view.WhitewaterCount == 0u)
+							continue;
+						if (IsSuccess(rhi->BindPipeline(wwPipe)) &&
+							IsSuccess(rhi->BindConstantBuffer(&camera, sizeof(camera), 0)) &&
+							IsSuccess(rhi->BindConstantBuffer(&wwDraw, sizeof(wwDraw), 2)) &&
+							IsSuccess(rhi->BindInstanceBuffer(view.WhitewaterBuffer, 0u)))
+						{
+							drawResult = rhi->Draw(view.WhitewaterCount * 6u);
+						}
+					}
+
+					rhi->BindTexture(nullptr, 2u);
+					rhi->BindTexture(nullptr, 3u);
+				}
+			}
 
 			if (IsSuccess(drawResult) && useCustomLiquidGraph)
 			{
@@ -598,11 +707,14 @@ Engine::EResult Engine::AtmosphereEffect::SubmitPass(f32 dt, RenderPassID passID
 				for (uint32 i = 0; i < PBF_MAX_ACTIVE_VOLUMES; ++i)
 					rhi->BindTexture(nullptr, slot + 9u + i);
 			}
+			if (wantsLiquidFoam)
+				rhi->BindTexture(nullptr, 1u);
 			if (params.SsfrEnabled != 0u || useCustomLiquidGraph)
 			{
 				rhi->BindTexture(nullptr, slot + 12u);
 				rhi->BindTexture(nullptr, slot + 13u);
 				rhi->BindTexture(nullptr, slot + 15u);
+				rhi->BindTexture(nullptr, slot + 17u);
 			}
 			return drawResult;
 		}, passID);

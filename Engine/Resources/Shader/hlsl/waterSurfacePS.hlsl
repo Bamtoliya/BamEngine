@@ -59,6 +59,49 @@ Texture2D<float> g_SceneDepth : register(t4, space3);
 Texture2D<float4> g_WaterFoamHistory : register(t15, space3);
 #endif
 
+// Phase L6: 격자 축 정렬 및 미분 불연속(사각형 타일/등고선 접힘)을 원천 차단하는 C2 Quintic 보간 + 회전 FBM 노이즈
+float PlungeHash21(float2 p)
+{
+    p = frac(p * float2(123.34f, 456.21f));
+    p += dot(p, p + 45.32f);
+    return frac(p.x * p.y);
+}
+
+float PlungeSmoothNoise(float2 p)
+{
+    float2 i = floor(p);
+    float2 u = frac(p);
+    // C2-continuous quintic Hermite curve: 1차·2차 도함수가 격자 경계에서 모두 0
+    float2 f = u * u * u * (u * (u * 6.0f - 15.0f) + 10.0f);
+    float a = PlungeHash21(i);
+    float b = PlungeHash21(i + float2(1.0f, 0.0f));
+    float c = PlungeHash21(i + float2(0.0f, 1.0f));
+    float d = PlungeHash21(i + float2(1.0f, 1.0f));
+    return lerp(lerp(a, b, f.x), lerp(c, d, f.x), f.y);
+}
+
+float PlungeRotatedFbm(float2 p, float t, out float outFine)
+{
+    static const float2x2 kRot = float2x2(0.80f, -0.60f, 0.60f, 0.80f);
+    // 완만한 1단 회전 워프(접힘 줄무늬 0%) + 4-옥타브 회전 FBM
+    float2 q = float2(
+        PlungeSmoothNoise(p * 0.85f + float2(0.16f, -0.12f) * t),
+        PlungeSmoothNoise(mul(kRot, p * 0.85f) + float2(-0.14f, 0.19f) * t + float2(5.2f, 1.3f)));
+    float2 wp = p + (q - 0.5f) * 0.55f;
+
+    float2 p0 = wp * 1.45f + float2(0.20f, -0.15f) * t;
+    float2 p1 = mul(kRot, wp * 2.95f) + float2(-0.28f, 0.22f) * t + float2(7.1f, 3.4f);
+    float2 p2 = mul(kRot, p1 * 1.95f) + float2(0.35f, 0.26f) * t + float2(13.7f, 9.2f);
+    float2 p3 = mul(kRot, p2 * 1.90f) - float2(0.42f, -0.31f) * t + float2(3.9f, 17.5f);
+
+    float n0 = PlungeSmoothNoise(p0);
+    float n1 = PlungeSmoothNoise(p1);
+    float n2 = PlungeSmoothNoise(p2);
+    float n3 = PlungeSmoothNoise(p3);
+    outFine = n2 * 0.60f + n3 * 0.40f;
+    return n0 * 0.46f + n1 * 0.28f + n2 * 0.16f + n3 * 0.10f;
+}
+
 // 이 물 입자(정지 XZ)의 마루 접힘 이력(x)과 항적 덮임(y)을 쌍선형으로 읽는다. 버퍼 가장자리 8 m에서 0으로 줄여 순간값과 이어 붙인다.
 // 버퍼가 없거나(DX12 외, 파도·항적 없음) 파도 시각이 버퍼와 다르면(CustomData.w 고정 시각) 0이다.
 float2 WaterFoamHistorySample(float2 restXZ, float waveTime)
@@ -406,17 +449,56 @@ float4 main(PS_INPUT input, bool frontFace : SV_IsFrontFace) : SV_TARGET
     const float breakingCoverage = waves && hasBottom ? smoothstep(0.3f, 0.6f, surface.Elevation / max(restDepth, 0.05f)) : 0.0f;
     const float edgeCoverage = (shoreCoverage + breakingCoverage) * WaterFoamPatchiness(input.RestXZ, input.WaveShading.x);
     const float foamCoverage = saturate((crestCoverage + edgeCoverage + history.y + wakeCrest) * max(gMaterial.foamStrength, 0.0f));
+    // Phase Q4/L6: 착수 풀(history.y) C2-연속 회전 FBM 기반 3단계 유기적 포말 (격자·직선 그물망 0%)
+    const float plungeZone = smoothstep(0.02f, 0.28f, history.y) * saturate(gMaterial.foamStrength);
+    const float boilCore = smoothstep(0.26f, 0.82f, history.y) * saturate(gMaterial.foamStrength);
+
+    float plungeOrganic = 0.0f;
+    float plungeFine = 0.0f;
+    if (plungeZone > 0.005f)
+    {
+        plungeOrganic = PlungeRotatedFbm(flowXZ * 0.68f, rippleTime, plungeFine);
+        if (boilCore > 0.01f)
+        {
+            // 미세 기포 끓어오름 법선 요동 (축 정렬 없는 회전 고주파 노이즈)
+            const float2 boilSlope = float2(
+                PlungeSmoothNoise(flowXZ * 3.1f + float2(1.2f, -0.9f) * rippleTime) - 0.5f,
+                PlungeSmoothNoise(flowXZ * 3.1f + float2(-0.8f, 1.3f) * rippleTime + 7.4f) - 0.5f) * (boilCore * 0.34f);
+            const float2 slope = -N.xz / max(N.y, 0.05f) + boilSlope;
+            N = normalize(float3(-slope.x, 1.0f, -slope.y));
+        }
+    }
     // 수면 바로 아래 잠긴 방울 층(R5c-2): 같은 덮임의 70%를 다른 무늬 위치에서 읽는다.
     const float2 submergedOffset = float2(3.7f, -5.3f);
+    // 착수 풀 영역에서는 바다용 고대비 직선 그물망(WaterFoamMask) 기여를 억제하고 유기적 포말로 대체
+    const float baseFoamCoverage = saturate((crestCoverage + edgeCoverage + history.y * lerp(1.0f, 0.16f, plungeZone) + wakeCrest) * max(gMaterial.foamStrength, 0.0f));
     float foamThickness, submergedThickness;
-    float foam = WaterFoamMask(flowXZ, rippleTime, foamCoverage, foamThickness);
+    float foam = WaterFoamMask(flowXZ, rippleTime, baseFoamCoverage, foamThickness);
     float submerged = WaterFoamMask(flowXZ + submergedOffset, rippleTime, foamCoverage * 0.7f, submergedThickness);
     [branch] if (flowing)
     {
         float otherThickness;
-        foam = lerp(WaterFoamMask(flowXZOther, rippleTime, foamCoverage, otherThickness), foam, flowWeight);
+        foam = lerp(WaterFoamMask(flowXZOther, rippleTime, baseFoamCoverage, otherThickness), foam, flowWeight);
         foamThickness = lerp(otherThickness, foamThickness, flowWeight);
         submerged = lerp(WaterFoamMask(flowXZOther + submergedOffset, rippleTime, foamCoverage * 0.7f, otherThickness), submerged, flowWeight);
+    }
+    if (plungeZone > 0.005f)
+    {
+        // 고해상도 텍스처 미세 기포 질감(부드러운 Mip LOD 1.5)과 C2 회전 FBM 마스크 결합
+        const float2 texMicroA = g_WaterFoamCaustics.SampleLevel(g_WaterRippleSampler, flowXZ * 0.38f + float2(0.06f, -0.05f) * rippleTime, 1.5f).ra;
+        const float2 texMicroB = g_WaterFoamCaustics.SampleLevel(g_WaterRippleSampler, mul(float2x2(0.8f, -0.6f, 0.6f, 0.8f), flowXZ * 0.62f) - float2(0.07f, 0.08f) * rippleTime, 1.5f).ra;
+        const float microBubbles = (texMicroA.y >= 0.5f && texMicroB.y >= 0.5f)
+            ? lerp(plungeFine, saturate(texMicroA.x * 0.55f + texMicroB.x * 0.45f), 0.55f)
+            : plungeFine;
+
+        const float outerThreshold = lerp(0.58f, 0.24f, saturate(history.y * 1.15f));
+        const float organicWisps = smoothstep(outerThreshold - 0.15f, outerThreshold + 0.24f, plungeOrganic);
+        const float outerFade = smoothstep(0.02f, 0.38f, history.y);
+        const float wispyFilm = organicWisps * outerFade * lerp(0.28f, 0.72f, microBubbles) * saturate(gMaterial.foamStrength);
+        const float coreCream = boilCore * smoothstep(0.20f, 0.72f, plungeOrganic * 0.60f + microBubbles * 0.40f) * 0.84f;
+
+        foam = max(foam * lerp(1.0f, 0.25f, plungeZone), max(wispyFilm, coreCream));
+        foamThickness = max(foamThickness * lerp(1.0f, 0.35f, plungeZone), saturate(wispyFilm * 0.55f + coreCream * 0.95f));
     }
     if (depth.IsOccluded || !WaterSurfaceVisibleFace(frontFace, input))
         discard;
@@ -444,10 +526,14 @@ float4 main(PS_INPUT input, bool frontFace : SV_IsFrontFace) : SV_TARGET
         return float4(reflection * fresnel, 1.0f);
     if (WATER_SURFACE_DEBUG == 2u)
         return float4(body * (1.0f - fresnel), 1.0f);
-    // 잠긴 방울(R5c-2)은 0.3 m 아래에서 물을 왕복 0.6 m 지나 청록으로 물든 거품 빛으로 물 몸체를 일부 가린다. 바닥이 그보다 얕으면 줄인다.
+    // 잠긴 방울(R5c-2) + Phase Q4/L6 착수 풀 깊은 수중 청록 기포 구름(Turquoise Aerated Plume):
+    // 도메인 왜곡 유기적 포말(plungeOrganic)을 공유해 수중 에메랄드 기포와 수면 포말이 한 몸처럼 소용돌이친다.
     const float3 extinction = absorption + backscattering;
-    const float submergedCover = submerged * 0.6f * saturate(bottomDepth / 0.3f);
-    const float3 bubbleBody = lerp(body, WaterFoamRadiance(N, 1.0f, extinction, legacyZenith) * exp(-extinction * 0.6f), submergedCover);
+    const float plumeNoise = (plungeZone > 0.005f) ? plungeOrganic : WaterValueNoise2D(flowXZ * 0.85f + float2(0.25f, -0.2f) * rippleTime);
+    const float deepPlume = smoothstep(0.03f, 0.60f, history.y) * lerp(0.50f, 1.20f, plumeNoise) * saturate(bottomDepth / 0.45f);
+    const float submergedCover = saturate(submerged * lerp(0.60f, 0.28f, plungeZone) * saturate(bottomDepth / 0.3f) + deepPlume * 0.52f);
+    const float3 plumeTint = lerp(exp(-extinction * 0.6f), exp(-extinction * 0.42f) * float3(0.72f, 1.18f, 1.15f), saturate(deepPlume));
+    const float3 bubbleBody = lerp(body, WaterFoamRadiance(N, 1.0f, extinction, legacyZenith) * plumeTint, submergedCover);
     // 수면 거품은 반사·정반사·물 몸체를 모두 가리는 층이다. 덮는 정도와 색은 두께를 따른다(WaterFoamMask, WaterFoamRadiance).
     const float3 color = lerp(lerp(bubbleBody, reflection, fresnel) + WaterSunSpecular(N, V, roughness),
         WaterFoamRadiance(N, foamThickness, extinction, legacyZenith), foam);

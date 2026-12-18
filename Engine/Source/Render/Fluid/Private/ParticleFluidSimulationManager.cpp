@@ -1,5 +1,6 @@
 #include "ParticleFluidSimulationManager.h"
 
+#include "ColliderComponent.h"
 #include "ComponentEnable.h"
 #include "FlagComponent.h"
 #include "PipelineManager.h"
@@ -20,6 +21,8 @@
 #include <glm/gtc/matrix_inverse.hpp>
 #include <algorithm>
 #include <cmath>
+#include <filesystem>
+#include <type_traits>
 
 namespace Engine
 {
@@ -64,6 +67,63 @@ namespace Engine
             ay = (std::isfinite(ly) && ly > 1e-5f) ? (ay / ly) : vec3(0.0f, 1.0f, 0.0f);
             az = (std::isfinite(lz) && lz > 1e-5f) ? (az / lz) : vec3(0.0f, 0.0f, 1.0f);
             return mat3(ax, ay, az);
+        }
+
+        struct WhitewaterSimParams
+        {
+            mat4 LocalToWorld{ 1.0f };
+            vec4 WindAndDeltaTime{ 0.0f };
+            vec4 SpeedTimeWaterReset{ 0.0f };
+            uint32 MaxParticles = PBF_WHITEWATER_MAX_PARTICLES;
+            uint32 SpawnStart = 0u;
+            uint32 SpawnCount = 0u;
+            uint32 FrameSeed = 0u;
+            uint32 FluidMaxParticles = 0u;
+            uint32 Pad[3]{ 0u, 0u, 0u };
+        };
+        static_assert(sizeof(WhitewaterSimParams) == 128, "WhitewaterSimParams must match pbfWhitewaterSimCS.hlsl (128 bytes)");
+
+        Shader* LoadTypedPbfShader(const wchar_t* key, const wchar_t* file, EShaderType type)
+        {
+            auto& resources = ResourceManager::Get();
+            auto handle = resources.GetResourceHandle<Shader>(key);
+            if (!handle.Get())
+            {
+                ShaderDesc desc{};
+                desc.Key = key;
+                desc.dxilPath = (PlatformPath::GetEngineResourceRoot() / "Shader" / "bin" / "dxil" / file).wstring();
+                desc.Path = desc.dxilPath;
+                desc.shaderType = type;
+                handle = resources.LoadResource<Shader>(&desc);
+            }
+            Shader* shader = handle.Get();
+            if (!shader || !shader->GetRHIShader())
+            {
+                ENGINE_LOG_ERROR("PBF shader is not available: {}", Unicode::WideToUtf8(file));
+                return nullptr;
+            }
+            return shader;
+        }
+
+        RHIPipeline* CreateAlphaBlendGraphicsPipeline(const wchar_t* vsKey, const wchar_t* vsFile, const wchar_t* psKey, const wchar_t* psFile)
+        {
+            Shader* vs = LoadTypedPbfShader(vsKey, vsFile, EShaderType::Vertex);
+            Shader* ps = LoadTypedPbfShader(psKey, psFile, EShaderType::Fragment);
+            if (!vs || !ps)
+                return nullptr;
+            RHIPipelineDesc desc{};
+            desc.pipelineType = EPipelineType::Graphics;
+            desc.vertexShader = vs->GetRHIShader();
+            desc.pixelShader = ps->GetRHIShader();
+            desc.colorAttachmentCount = 1u;
+            desc.colorAttachmentFormats[0] = ETextureFormat::R16G16B16A16_FLOAT;
+            desc.depthStencilAttachmentFormat = ETextureFormat::UNKNOWN;
+            desc.depthStencilState.depthTestEnable = false;
+            desc.depthStencilState.depthWriteEnable = false;
+            desc.topology = ETopology::TriangleList;
+            desc.cullMode = ECullMode::None;
+            desc.blendState = BlendState(EBlendMode::AlphaBlend);
+            return PipelineManager::Get().GetOrCreatePipeline(desc);
         }
 
         Shader* LoadPbfShader(const wchar_t* key, const wchar_t* file)
@@ -167,6 +227,7 @@ namespace Engine
         if (volume.EnableTerrainCollision) flags |= PBF_FLAG_TERRAIN_COLLISION;
         if (volume.EnableWhitewater) flags |= PBF_FLAG_WHITEWATER;
         if (volume.ContainInBox) flags |= PBF_FLAG_CONTAIN_IN_BOX;
+        if (volume.EnableColliderCollision) flags |= PBF_FLAG_COLLIDER_COLLISION;
         params.Flags = flags;
         params.FrameSeed = frameSeed;
         params.InteractorCount = 0u;
@@ -180,8 +241,9 @@ namespace Engine
         params.ParticleMass = restDensity * (4.0f / 3.0f) * PbfPi * (radius * radius * radius) * 0.72f;
 
         params.TerrainFloorPlane = vec4(0.0f, 1.0f, 0.0f, -safeBounds.y);
-        // PadParams.x: 0 = DebugSpheres(샤프 구), 1 = Smooth-Min 액체 표면
-        params.PadParams.x = (volume.SurfaceMode == EParticleFluidSurfaceMode::DebugSpheres) ? 0.0f : 1.0f;
+        // DebugSdfMode: 0 = DebugSpheres(샤프 구), 1 = Smooth-Min 액체 표면
+        params.DebugSdfMode = (volume.SurfaceMode == EParticleFluidSurfaceMode::DebugSpheres) ? 0.0f : 1.0f;
+        params.ObstacleCount = 0u;
         return params;
     }
 
@@ -282,6 +344,219 @@ namespace Engine
         return count;
     }
 
+    std::vector<PbfWorldObstacle> CollectPbfWorldObstacles(
+        const entt::registry& registry,
+        const std::unordered_map<entt::entity, vec3>& prevPositions,
+        std::unordered_map<entt::entity, vec3>& nextPositions,
+        f32 dt)
+    {
+        std::vector<PbfWorldObstacle> result;
+        nextPositions.clear();
+
+        for (auto [entity, collider, transform] : registry.view<const ColliderComponent, const WorldTransformComponent>().each())
+        {
+            const auto& settings = collider.GetSettings();
+            if (!settings.Enabled || settings.IsTrigger)
+                continue;
+
+            const auto* flags = registry.try_get<FlagComponent>(entity);
+            if (flags && (!flags->IsActiveInHierarchy() || HasFlag(flags->effectiveFlags, EEntityFlag::Dead)))
+                continue;
+
+            const mat4& world = transform.worldMatrix;
+            const vec3 col0(world[0]);
+            const vec3 col1(world[1]);
+            const vec3 col2(world[2]);
+            const f32 sx = glm::length(col0);
+            const f32 sy = glm::length(col1);
+            const f32 sz = glm::length(col2);
+            if (!std::isfinite(sx) || !std::isfinite(sy) || !std::isfinite(sz) || sx <= 1e-4f || sy <= 1e-4f || sz <= 1e-4f)
+                continue;
+
+            const vec3 offset = IsFiniteVec3(collider.GetOffset()) ? collider.GetOffset() : vec3(0.0f);
+            const vec3 worldCenter = vec3(world * vec4(offset, 1.0f));
+            if (!IsFiniteVec3(worldCenter))
+                continue;
+
+            vec3 axisX = col0 / sx;
+            vec3 axisY = col1 / sy;
+            vec3 axisZ = glm::cross(axisX, axisY);
+            if (glm::length(axisZ) <= 1e-4f)
+                continue;
+            axisZ = glm::normalize(axisZ);
+            axisY = glm::normalize(glm::cross(axisZ, axisX));
+
+            PbfWorldObstacle obs{};
+            obs.Owner = entity;
+            obs.WorldCenter = worldCenter;
+            obs.WorldAxisX = axisX;
+            obs.WorldAxisY = axisY;
+            obs.WorldAxisZ = axisZ;
+            obs.Friction = std::isfinite(settings.Friction) ? std::clamp(settings.Friction, 0.0f, 1.0f) : 0.25f;
+
+            bool supported = false;
+            std::visit([&](const auto& shape)
+            {
+                using T = std::decay_t<decltype(shape)>;
+                if constexpr (std::is_same_v<T, BoxShape>)
+                {
+                    if (!shape.HasValidParameters())
+                        return;
+                    obs.ShapeType = PBF_OBSTACLE_BOX;
+                    obs.WorldExtents = vec3(
+                        (std::max)(shape.Size.x * 0.5f * sx, 0.02f),
+                        (std::max)(shape.Size.y * 0.5f * sy, 0.02f),
+                        (std::max)(shape.Size.z * 0.5f * sz, 0.02f));
+                    supported = true;
+                }
+                else if constexpr (std::is_same_v<T, SphereShape>)
+                {
+                    if (!shape.HasValidParameters())
+                        return;
+                    const f32 r = (std::max)(shape.Radius * (std::max)({ sx, sy, sz }), 0.02f);
+                    obs.ShapeType = PBF_OBSTACLE_SPHERE;
+                    obs.WorldExtents = vec3(r, r, r);
+                    supported = true;
+                }
+                else if constexpr (std::is_same_v<T, CapsuleShape>)
+                {
+                    if (!shape.HasValidParameters())
+                        return;
+                    const f32 r = (std::max)(shape.Radius * (std::max)(sx, sz), 0.02f);
+                    const f32 halfCyl = (std::max)(shape.Height * 0.5f - shape.Radius, 0.0f) * sy;
+                    obs.ShapeType = PBF_OBSTACLE_CAPSULE;
+                    obs.WorldExtents = vec3(r, halfCyl, r);
+                    supported = true;
+                }
+            }, collider.GetShape());
+
+            if (!supported)
+                continue;
+
+            vec3 velocity(0.0f);
+            if (dt > 1e-4f)
+            {
+                if (const auto it = prevPositions.find(entity); it != prevPositions.end())
+                    velocity = (worldCenter - it->second) / dt;
+            }
+            nextPositions.emplace(entity, worldCenter);
+            obs.WorldVelocity = velocity;
+            result.push_back(obs);
+        }
+
+        return result;
+    }
+
+    uint32 PopulatePbfLocalObstacles(
+        PbfSimParams& params,
+        entt::entity fluidEntity,
+        const mat4& worldToLocal,
+        const std::vector<PbfWorldObstacle>& worldObstacles) noexcept
+    {
+        params.ObstacleCount = 0u;
+        if (worldObstacles.empty())
+            return 0u;
+
+        const mat3 linearW2L(worldToLocal);
+        const f32 sx = glm::length(vec3(worldToLocal[0]));
+        const f32 sy = glm::length(vec3(worldToLocal[1]));
+        const f32 sz = glm::length(vec3(worldToLocal[2]));
+        const f32 invScaleAvg = (sx + sy + sz) * (1.0f / 3.0f);
+        const f32 uniformScale = (std::isfinite(invScaleAvg) && invScaleAvg > 1e-4f) ? invScaleAvg : 1.0f;
+
+        struct Candidate
+        {
+            PbfObstacleData Data;
+            f32 DistSq;
+        };
+        std::vector<Candidate> candidates;
+        candidates.reserve(worldObstacles.size());
+
+        for (const auto& src : worldObstacles)
+        {
+            if (src.Owner != entt::null && src.Owner == fluidEntity)
+                continue;
+            if (!IsFiniteVec3(src.WorldCenter) || !IsFiniteVec3(src.WorldExtents))
+                continue;
+
+            const vec3 localCenter = vec3(worldToLocal * vec4(src.WorldCenter, 1.0f));
+            if (!IsFiniteVec3(localCenter))
+                continue;
+
+            vec3 axisX = linearW2L * src.WorldAxisX;
+            vec3 axisY = linearW2L * src.WorldAxisY;
+            vec3 axisZ = linearW2L * src.WorldAxisZ;
+            const f32 lx = glm::length(axisX);
+            const f32 ly = glm::length(axisY);
+            const f32 lz = glm::length(axisZ);
+            if (lx <= 1e-4f || ly <= 1e-4f || lz <= 1e-4f)
+                continue;
+
+            axisX /= lx;
+            axisY /= ly;
+            axisZ = glm::cross(axisX, axisY);
+            if (glm::length(axisZ) <= 1e-4f)
+                continue;
+            axisZ = glm::normalize(axisZ);
+            axisY = glm::normalize(glm::cross(axisZ, axisX));
+
+            vec3 localExtents(0.5f);
+            f32 boundRadius = 0.5f;
+            if (src.ShapeType == PBF_OBSTACLE_SPHERE)
+            {
+                const f32 r = std::clamp(src.WorldExtents.x * uniformScale, 0.02f, 80.0f);
+                localExtents = vec3(r, r, r);
+                boundRadius = r;
+            }
+            else if (src.ShapeType == PBF_OBSTACLE_CAPSULE)
+            {
+                const f32 r = std::clamp(src.WorldExtents.x * uniformScale, 0.02f, 80.0f);
+                const f32 halfCyl = std::clamp(src.WorldExtents.y * ly, 0.0f, 80.0f);
+                localExtents = vec3(r, halfCyl, r);
+                boundRadius = r + halfCyl;
+            }
+            else
+            {
+                localExtents = vec3(
+                    std::clamp(src.WorldExtents.x * lx, 0.02f, 80.0f),
+                    std::clamp(src.WorldExtents.y * ly, 0.02f, 80.0f),
+                    std::clamp(src.WorldExtents.z * lz, 0.02f, 80.0f));
+                boundRadius = glm::length(localExtents);
+            }
+
+            const vec3 margin = params.BoundsHalfExtents + vec3(boundRadius + params.ParticleRadius * 2.0f);
+            if (std::abs(localCenter.x) > margin.x || std::abs(localCenter.y) > margin.y || std::abs(localCenter.z) > margin.z)
+                continue;
+
+            const vec3 safeVel = IsFiniteVec3(src.WorldVelocity) ? src.WorldVelocity : vec3(0.0f);
+            vec3 localVel = linearW2L * safeVel;
+            const f32 speed = glm::length(localVel);
+            if (speed > 30.0f)
+                localVel *= (30.0f / speed);
+
+            PbfObstacleData dst{};
+            dst.LocalToObsRow0 = vec4(axisX, -glm::dot(axisX, localCenter));
+            dst.LocalToObsRow1 = vec4(axisY, -glm::dot(axisY, localCenter));
+            dst.LocalToObsRow2 = vec4(axisZ, -glm::dot(axisZ, localCenter));
+            dst.ExtentsAndType = vec4(localExtents, static_cast<f32>(src.ShapeType));
+            dst.VelocityAndFriction = vec4(localVel, std::clamp(src.Friction, 0.0f, 1.0f));
+            candidates.push_back({ dst, glm::dot(localCenter, localCenter) });
+        }
+
+        if (candidates.size() > PBF_MAX_OBSTACLES)
+        {
+            std::nth_element(candidates.begin(), candidates.begin() + PBF_MAX_OBSTACLES, candidates.end(),
+                [](const Candidate& a, const Candidate& b) { return a.DistSq < b.DistSq; });
+            candidates.resize(PBF_MAX_OBSTACLES);
+        }
+
+        const uint32 count = static_cast<uint32>(candidates.size());
+        for (uint32 i = 0u; i < count; ++i)
+            params.Obstacles[i] = candidates[i].Data;
+        params.ObstacleCount = count;
+        return count;
+    }
+
     ParticleFluidSimulationManager::~ParticleFluidSimulationManager()
     {
         Shutdown();
@@ -294,6 +569,7 @@ namespace Engine
         ReleaseSsfrTextures();
         m_ActiveViews.clear();
         m_PrevInteractorPositions.clear();
+        m_PrevObstaclePositions.clear();
         m_PredictPipeline = nullptr;
         m_HashClearPipeline = nullptr;
         m_HashBuildPipeline = nullptr;
@@ -304,9 +580,58 @@ namespace Engine
         m_SsfrClearPipeline = nullptr;
         m_SsfrSplatPipeline = nullptr;
         m_SsfrSmoothPipeline = nullptr;
+        m_WhitewaterSimPipeline = nullptr;
+        m_WhitewaterDrawPipeline = nullptr;
+        m_CoreSheetDrawPipeline = nullptr;
         m_LinearClampSampler = nullptr;
+        m_SplashFlipbook = {};
+        m_MistFlipbook = {};
+        m_FlipbooksChecked = false;
         m_HasActiveSsfrVolumes = false;
         m_PipelinesUnavailable = false;
+    }
+
+    RHITexture* ParticleFluidSimulationManager::GetWhitewaterSplashFlipbookSRV() const noexcept
+    {
+        const Texture* tex = m_SplashFlipbook.Get();
+        return tex ? tex->GetRHITexture() : nullptr;
+    }
+
+    RHITexture* ParticleFluidSimulationManager::GetWhitewaterMistFlipbookSRV() const noexcept
+    {
+        const Texture* tex = m_MistFlipbook.Get();
+        return tex ? tex->GetRHITexture() : nullptr;
+    }
+
+    void ParticleFluidSimulationManager::EnsureWhitewaterFlipbooks()
+    {
+        if (m_FlipbooksChecked || !ResourceManager::IsCreated())
+            return;
+        m_FlipbooksChecked = true;
+
+        auto loadIfPresent = [](const wchar_t* key, const char* fileName) -> ResourceHandle<Texture>
+        {
+            const auto diskPath = PlatformPath::GetEngineResourceRoot() / "Texture" / "Water" / fileName;
+            if (!std::filesystem::exists(diskPath))
+                return {};
+            auto& resources = ResourceManager::Get();
+            auto handle = resources.GetResourceHandle<Texture>(key);
+            if (!handle.Get())
+            {
+                TextureCreateDesc desc{};
+                desc.Key = key;
+                desc.Path = diskPath.wstring();
+                desc.generateMips = false;
+                desc.sRGB = false;
+                handle = resources.LoadResource<Texture>(&desc);
+            }
+            if (Texture* tex = handle.Get())
+                static_cast<void>(tex->EnsureResident());
+            return handle;
+        };
+
+        m_SplashFlipbook = loadIfPresent(L"Engine://Texture/Water/WaterSplashFlipbook.png", "WaterSplashFlipbook.png");
+        m_MistFlipbook = loadIfPresent(L"Engine://Texture/Water/WaterMistFlipbook.png", "WaterMistFlipbook.png");
     }
 
     uint32 ParticleFluidSimulationManager::GetAllocatedSlotCount() const noexcept
@@ -362,6 +687,16 @@ namespace Engine
             m_SsfrSplatPipeline = CreatePbfComputePipeline(L"Resources/Shader/pbfSsfrSplatCS", L"pbfSsfrSplatCS.cso");
         if (!m_SsfrSmoothPipeline)
             m_SsfrSmoothPipeline = CreatePbfComputePipeline(L"Resources/Shader/pbfSsfrSmoothCS", L"pbfSsfrSmoothCS.cso");
+        if (!m_WhitewaterSimPipeline)
+            m_WhitewaterSimPipeline = CreatePbfComputePipeline(L"Resources/Shader/pbfWhitewaterSimCS", L"pbfWhitewaterSimCS.cso");
+        if (!m_WhitewaterDrawPipeline)
+            m_WhitewaterDrawPipeline = CreateAlphaBlendGraphicsPipeline(
+                L"Resources/Shader/pbfWhitewaterVS", L"pbfWhitewaterVS.cso",
+                L"Resources/Shader/pbfWhitewaterPS", L"pbfWhitewaterPS.cso");
+        if (!m_CoreSheetDrawPipeline)
+            m_CoreSheetDrawPipeline = CreateAlphaBlendGraphicsPipeline(
+                L"Resources/Shader/pbfCoreSheetVS", L"pbfCoreSheetVS.cso",
+                L"Resources/Shader/pbfCoreSheetPS", L"pbfCoreSheetPS.cso");
 
         if (!m_LinearClampSampler)
         {
@@ -396,8 +731,10 @@ namespace Engine
 
         const uint32 particleBufBytes = maxParticles * static_cast<uint32>(sizeof(GpuFluidParticleState));
         const uint32 hashBufBytes = (PBF_HASH_TABLE_SIZE + maxParticles) * static_cast<uint32>(sizeof(uint32));
+        const uint32 whitewaterBufBytes = PBF_WHITEWATER_MAX_PARTICLES * static_cast<uint32>(sizeof(GpuWhitewaterParticle));
         slot.ParticleBuffer = rhi->CreateBuffer(nullptr, particleBufBytes, sizeof(GpuFluidParticleState), ERHIBufferType::Storage);
         slot.HashGridBuffer = rhi->CreateBuffer(nullptr, hashBufBytes, sizeof(uint32), ERHIBufferType::Storage);
+        slot.WhitewaterBuffer = rhi->CreateBuffer(nullptr, whitewaterBufBytes, sizeof(GpuWhitewaterParticle), ERHIBufferType::Storage);
 
         RHITextureDesc sdfDesc{};
         sdfDesc.width = PBF_SDF_GRID_DIMENSION;
@@ -446,14 +783,15 @@ namespace Engine
             hDesc.mipLevels = 1u;
             hDesc.arraySize = 1u;
             hDesc.dimension = ETextureDimension::Texture2D;
-            hDesc.format = ETextureFormat::R32_FLOAT;
+            // R = 로컬 지형 높이(TerrainY), G = 로컬 호수/바다 수면 높이(WaterY, 물 없음 = -1e5f)
+            hDesc.format = ETextureFormat::R32G32_FLOAT;
             hDesc.usage = ETextureUsage::Sampler;
             slot.TerrainHeightTex = rhi->CreateTexture(hDesc);
         }
         if (!slot.TerrainHeightTex)
             return;
 
-        std::vector<f32> heights(static_cast<size_t>(PBF_TERRAIN_HEIGHTMAP_DIM) * PBF_TERRAIN_HEIGHTMAP_DIM, -halfExtents.y);
+        std::vector<vec2> heights(static_cast<size_t>(PBF_TERRAIN_HEIGHTMAP_DIM) * PBF_TERRAIN_HEIGHTMAP_DIM, vec2(-halfExtents.y, -1.0e5f));
         bool anyTerrain = false;
         for (uint32 z = 0u; z < PBF_TERRAIN_HEIGHTMAP_DIM; ++z)
         {
@@ -464,26 +802,22 @@ namespace Engine
                 const f32 u = (static_cast<f32>(x) + 0.5f) / static_cast<f32>(PBF_TERRAIN_HEIGHTMAP_DIM);
                 const f32 lx = (u * 2.0f - 1.0f) * halfExtents.x;
                 const vec3 worldPt = vec3(worldMatrix * vec4(lx, 0.0f, lz, 1.0f));
-                f32 surfaceWorldY = -1e9f;
-                bool hasHit = false;
+                vec2 cellHeight(-halfExtents.y, -1.0e5f);
                 TerrainSurfaceSample sample{};
                 if (TerrainUtility::SampleSceneHeightWorld(registry, worldPt.x, worldPt.z, sample))
                 {
-                    surfaceWorldY = (std::max)(surfaceWorldY, sample.WorldY);
-                    hasHit = true;
+                    const vec3 localTerrain = vec3(worldToLocal * vec4(worldPt.x, sample.WorldY, worldPt.z, 1.0f));
+                    cellHeight.x = localTerrain.y;
+                    anyTerrain = true;
                 }
                 WaterQueryResult waterSample{};
                 if (WaterQuery::SampleAt(registry, worldPt.x, worldPt.z, 0.0f, waterSample) && waterSample.HasWater)
                 {
-                    surfaceWorldY = (std::max)(surfaceWorldY, waterSample.WaterHeight);
-                    hasHit = true;
-                }
-                if (hasHit)
-                {
-                    const vec3 localHit = vec3(worldToLocal * vec4(worldPt.x, surfaceWorldY, worldPt.z, 1.0f));
-                    heights[static_cast<size_t>(z) * PBF_TERRAIN_HEIGHTMAP_DIM + x] = localHit.y;
+                    const vec3 localWater = vec3(worldToLocal * vec4(worldPt.x, waterSample.WaterHeight, worldPt.z, 1.0f));
+                    cellHeight.y = localWater.y;
                     anyTerrain = true;
                 }
+                heights[static_cast<size_t>(z) * PBF_TERRAIN_HEIGHTMAP_DIM + x] = cellHeight;
             }
         }
 
@@ -494,15 +828,21 @@ namespace Engine
         uploadDesc.mipLevels = 1u;
         uploadDesc.arraySize = 1u;
         uploadDesc.dimension = ETextureDimension::Texture2D;
-        uploadDesc.format = ETextureFormat::R32_FLOAT;
+        uploadDesc.format = ETextureFormat::R32G32_FLOAT;
         uploadDesc.usage = ETextureUsage::Sampler;
         uploadDesc.data = heights.data();
-        uploadDesc.dataSize = static_cast<uint32>(heights.size() * sizeof(f32));
+        uploadDesc.dataSize = static_cast<uint32>(heights.size() * sizeof(vec2));
+        // 실패 시 매 프레임 64x64 지형/수면 쿼리 무한 재시도 폭주를 방지하기 위해 원점/범위를 먼저 기록
+        slot.BakedTerrainOrigin = origin;
+        slot.BakedTerrainExtents = halfExtents;
         if (IsSuccess(rhi->UploadTextureData(slot.TerrainHeightTex, uploadDesc)))
         {
-            slot.BakedTerrainOrigin = origin;
-            slot.BakedTerrainExtents = halfExtents;
             slot.HasBakedTerrain = anyTerrain;
+        }
+        else
+        {
+            slot.HasBakedTerrain = false;
+            ENGINE_LOG_WARN("ParticleFluidSimulationManager: failed to upload 2-channel terrain/water heightmap.");
         }
     }
 
@@ -512,7 +852,7 @@ namespace Engine
         const uint32 targetW = (std::max)(width / 2u, 160u);
         const uint32 targetH = (std::max)(height / 2u, 90u);
         if (m_SsfrDepthU32 && m_SsfrThicknessU32 && m_SsfrFoamU32 &&
-            m_SsfrDepthSmoothA && m_SsfrDepthSmoothB &&
+            m_SsfrDepthSmoothA && m_SsfrDepthSmoothB && m_SsfrAttrSmoothA && m_SsfrAttrSmoothB &&
             m_SsfrWidth == targetW && m_SsfrHeight == targetH)
             return true;
 
@@ -537,8 +877,11 @@ namespace Engine
         m_SsfrFoamU32 = createTex2D(ETextureFormat::R32_UINT);
         m_SsfrDepthSmoothA = createTex2D(ETextureFormat::R32_FLOAT);
         m_SsfrDepthSmoothB = createTex2D(ETextureFormat::R32_FLOAT);
+        m_SsfrAttrSmoothA = createTex2D(ETextureFormat::R16G16_FLOAT);
+        m_SsfrAttrSmoothB = createTex2D(ETextureFormat::R16G16_FLOAT);
 
-        if (!m_SsfrDepthU32 || !m_SsfrThicknessU32 || !m_SsfrFoamU32 || !m_SsfrDepthSmoothA || !m_SsfrDepthSmoothB)
+        if (!m_SsfrDepthU32 || !m_SsfrThicknessU32 || !m_SsfrFoamU32 ||
+            !m_SsfrDepthSmoothA || !m_SsfrDepthSmoothB || !m_SsfrAttrSmoothA || !m_SsfrAttrSmoothB)
         {
             ReleaseSsfrTextures();
             return false;
@@ -555,6 +898,8 @@ namespace Engine
         Safe_Release(m_SsfrFoamU32);
         Safe_Release(m_SsfrDepthSmoothA);
         Safe_Release(m_SsfrDepthSmoothB);
+        Safe_Release(m_SsfrAttrSmoothA);
+        Safe_Release(m_SsfrAttrSmoothB);
         m_SsfrWidth = 0u;
         m_SsfrHeight = 0u;
     }
@@ -563,14 +908,20 @@ namespace Engine
     {
         Safe_Release(slot.ParticleBuffer);
         Safe_Release(slot.HashGridBuffer);
+        Safe_Release(slot.WhitewaterBuffer);
         Safe_Release(slot.SdfVolume);
         Safe_Release(slot.TerrainHeightTex);
         slot.HasBakedTerrain = false;
+        slot.HasPlungeWater = false;
+        slot.HasBakedPlunge = false;
         slot.Owner = entt::null;
         slot.MaxParticles = 0u;
         slot.SpawnCursor = 0u;
         slot.SpawnAccumulator = 0.0f;
+        slot.WhitewaterCursor = 0u;
+        slot.WhitewaterSpawnAccum = 0.0f;
         slot.NeedsReset = true;
+        slot.WhitewaterNeedsReset = true;
     }
 
     ParticleFluidSimulationManager::VolumeSlot* ParticleFluidSimulationManager::AcquireSlot(
@@ -682,7 +1033,12 @@ namespace Engine
                 return false;
         }
 
-        // Pass 6: Finalize Velocity + XSPH Viscosity + Whitewater Energy
+        // Pass 6: Finalize Velocity + XSPH Viscosity + 호수 수면 흡수(Absorption) & Splash + Whitewater Energy
+        if (bindTerrain)
+        {
+            rhi->BindSampler(m_LinearClampSampler);
+            rhi->BindTexture(slot.TerrainHeightTex, MAX_MATERIAL_TEXTURE_SLOTS);
+        }
         ok =
             IsSuccess(rhi->BindPipeline(m_FinalizeVelocityPipeline)) &&
             IsSuccess(rhi->BindConstantBuffer(&params, sizeof(params), 2)) &&
@@ -690,6 +1046,8 @@ namespace Engine
             IsSuccess(rhi->BindComputeStorageBuffer(slot.HashGridBuffer, 1u)) &&
             IsSuccess(rhi->Dispatch(particleGroups, 1u, 1u)) &&
             IsSuccess(rhi->ResourceBarrierUAV(slot.ParticleBuffer));
+        if (bindTerrain)
+            rhi->BindTexture(nullptr, MAX_MATERIAL_TEXTURE_SLOTS);
         if (!ok)
             return false;
 
@@ -750,6 +1108,8 @@ namespace Engine
         params.ParticleRadius = maxRadius;
         params.ProjY = projY;
 
+        rhi->BeginPassMetrics(L"ParticleFluidSSFR");
+
         // 1. Clear Depth/Thickness/Foam
         bool ok =
             IsSuccess(rhi->BindPipeline(m_SsfrClearPipeline)) &&
@@ -765,7 +1125,10 @@ namespace Engine
         rhi->BindComputeStorageTexture(nullptr, 1u);
         rhi->BindComputeStorageTexture(nullptr, 2u);
         if (!ok)
+        {
+            rhi->EndPassMetrics();
             return false;
+        }
 
         // 2. Splat each ScreenSpaceFluid volume
         for (const auto& v : m_ActiveViews)
@@ -793,72 +1156,63 @@ namespace Engine
             rhi->BindComputeStorageTexture(nullptr, 1u);
             rhi->BindComputeStorageTexture(nullptr, 2u);
             if (!ok)
+            {
+                rhi->EndPassMetrics();
                 return false;
+            }
         }
 
-        // 3~6. Narrow-Range Bilateral Filter 2회 반복 (입자 원형 경계 제거 + 매끄러운 연속 수면 융합)
-        // Pass 1: DepthU32 -> SmoothA (Horizontal)
-        params.BlurDirX = 1.0f;
-        params.BlurDirY = 0.0f;
-        params.PassIndex = 0u;
-        ok =
-            IsSuccess(rhi->BindPipeline(m_SsfrSmoothPipeline)) &&
-            IsSuccess(rhi->BindConstantBuffer(&params, sizeof(params), 2)) &&
-            IsSuccess(rhi->BindTexture(m_SsfrDepthU32, MAX_MATERIAL_TEXTURE_SLOTS)) &&
-            IsSuccess(rhi->BindComputeStorageTexture(m_SsfrDepthSmoothA, 0u)) &&
-            IsSuccess(rhi->Dispatch(gx, gy, 1u)) &&
-            IsSuccess(rhi->ResourceBarrierUAV(m_SsfrDepthSmoothA));
-        rhi->BindTexture(nullptr, MAX_MATERIAL_TEXTURE_SLOTS);
-        rhi->BindComputeStorageTexture(nullptr, 0u);
-        if (!ok)
-            return false;
+        // 3~6. Narrow-Range Bilateral Filter 2회 반복 (깊이 + 두께·거품(R16G16F) 동시 스무딩, 추가 패스 0회)
+        auto runSmoothPass = [&](f32 dirX, f32 dirY, uint32 passIdx,
+            RHITexture* depthIn, RHITexture* attrIn, RHITexture* depthOut, RHITexture* attrOut) -> bool
+        {
+            params.BlurDirX = dirX;
+            params.BlurDirY = dirY;
+            params.PassIndex = passIdx;
+            bool bound =
+                IsSuccess(rhi->BindPipeline(m_SsfrSmoothPipeline)) &&
+                IsSuccess(rhi->BindConstantBuffer(&params, sizeof(params), 2)) &&
+                IsSuccess(rhi->BindComputeStorageTexture(depthOut, 0u)) &&
+                IsSuccess(rhi->BindComputeStorageTexture(attrOut, 1u));
+            if (passIdx == 0u)
+            {
+                bound = bound &&
+                    IsSuccess(rhi->BindTexture(m_SsfrDepthU32, MAX_MATERIAL_TEXTURE_SLOTS)) &&
+                    IsSuccess(rhi->BindTexture(m_SsfrThicknessU32, MAX_MATERIAL_TEXTURE_SLOTS + 2u)) &&
+                    IsSuccess(rhi->BindTexture(m_SsfrFoamU32, MAX_MATERIAL_TEXTURE_SLOTS + 3u));
+            }
+            else
+            {
+                bound = bound &&
+                    IsSuccess(rhi->BindTexture(depthIn, MAX_MATERIAL_TEXTURE_SLOTS + 1u)) &&
+                    IsSuccess(rhi->BindTexture(attrIn, MAX_MATERIAL_TEXTURE_SLOTS + 4u));
+            }
+            const bool dispatched = bound &&
+                IsSuccess(rhi->Dispatch(gx, gy, 1u)) &&
+                IsSuccess(rhi->ResourceBarrierUAV(depthOut)) &&
+                IsSuccess(rhi->ResourceBarrierUAV(attrOut));
+            if (passIdx == 0u)
+            {
+                rhi->BindTexture(nullptr, MAX_MATERIAL_TEXTURE_SLOTS);
+                rhi->BindTexture(nullptr, MAX_MATERIAL_TEXTURE_SLOTS + 2u);
+                rhi->BindTexture(nullptr, MAX_MATERIAL_TEXTURE_SLOTS + 3u);
+            }
+            else
+            {
+                rhi->BindTexture(nullptr, MAX_MATERIAL_TEXTURE_SLOTS + 1u);
+                rhi->BindTexture(nullptr, MAX_MATERIAL_TEXTURE_SLOTS + 4u);
+            }
+            rhi->BindComputeStorageTexture(nullptr, 0u);
+            rhi->BindComputeStorageTexture(nullptr, 1u);
+            return dispatched;
+        };
 
-        // Pass 2: SmoothA -> SmoothB (Vertical)
-        params.BlurDirX = 0.0f;
-        params.BlurDirY = 1.0f;
-        params.PassIndex = 1u;
-        ok =
-            IsSuccess(rhi->BindPipeline(m_SsfrSmoothPipeline)) &&
-            IsSuccess(rhi->BindConstantBuffer(&params, sizeof(params), 2)) &&
-            IsSuccess(rhi->BindTexture(m_SsfrDepthSmoothA, MAX_MATERIAL_TEXTURE_SLOTS + 1u)) &&
-            IsSuccess(rhi->BindComputeStorageTexture(m_SsfrDepthSmoothB, 0u)) &&
-            IsSuccess(rhi->Dispatch(gx, gy, 1u)) &&
-            IsSuccess(rhi->ResourceBarrierUAV(m_SsfrDepthSmoothB));
-        rhi->BindTexture(nullptr, MAX_MATERIAL_TEXTURE_SLOTS + 1u);
-        rhi->BindComputeStorageTexture(nullptr, 0u);
-        if (!ok)
-            return false;
+        ok = runSmoothPass(1.0f, 0.0f, 0u, m_SsfrDepthU32, nullptr, m_SsfrDepthSmoothA, m_SsfrAttrSmoothA) &&
+             runSmoothPass(0.0f, 1.0f, 1u, m_SsfrDepthSmoothA, m_SsfrAttrSmoothA, m_SsfrDepthSmoothB, m_SsfrAttrSmoothB) &&
+             runSmoothPass(1.0f, 0.0f, 1u, m_SsfrDepthSmoothB, m_SsfrAttrSmoothB, m_SsfrDepthSmoothA, m_SsfrAttrSmoothA) &&
+             runSmoothPass(0.0f, 1.0f, 1u, m_SsfrDepthSmoothA, m_SsfrAttrSmoothA, m_SsfrDepthSmoothB, m_SsfrAttrSmoothB);
 
-        // Pass 3: SmoothB -> SmoothA (Horizontal 2nd)
-        params.BlurDirX = 1.0f;
-        params.BlurDirY = 0.0f;
-        params.PassIndex = 1u;
-        ok =
-            IsSuccess(rhi->BindPipeline(m_SsfrSmoothPipeline)) &&
-            IsSuccess(rhi->BindConstantBuffer(&params, sizeof(params), 2)) &&
-            IsSuccess(rhi->BindTexture(m_SsfrDepthSmoothB, MAX_MATERIAL_TEXTURE_SLOTS + 1u)) &&
-            IsSuccess(rhi->BindComputeStorageTexture(m_SsfrDepthSmoothA, 0u)) &&
-            IsSuccess(rhi->Dispatch(gx, gy, 1u)) &&
-            IsSuccess(rhi->ResourceBarrierUAV(m_SsfrDepthSmoothA));
-        rhi->BindTexture(nullptr, MAX_MATERIAL_TEXTURE_SLOTS + 1u);
-        rhi->BindComputeStorageTexture(nullptr, 0u);
-        if (!ok)
-            return false;
-
-        // Pass 4: SmoothA -> SmoothB (Vertical 2nd)
-        params.BlurDirX = 0.0f;
-        params.BlurDirY = 1.0f;
-        params.PassIndex = 1u;
-        ok =
-            IsSuccess(rhi->BindPipeline(m_SsfrSmoothPipeline)) &&
-            IsSuccess(rhi->BindConstantBuffer(&params, sizeof(params), 2)) &&
-            IsSuccess(rhi->BindTexture(m_SsfrDepthSmoothA, MAX_MATERIAL_TEXTURE_SLOTS + 1u)) &&
-            IsSuccess(rhi->BindComputeStorageTexture(m_SsfrDepthSmoothB, 0u)) &&
-            IsSuccess(rhi->Dispatch(gx, gy, 1u)) &&
-            IsSuccess(rhi->ResourceBarrierUAV(m_SsfrDepthSmoothB));
-        rhi->BindTexture(nullptr, MAX_MATERIAL_TEXTURE_SLOTS + 1u);
-        rhi->BindComputeStorageTexture(nullptr, 0u);
-
+        rhi->EndPassMetrics();
         m_HasActiveSsfrVolumes = ok;
         return ok;
     }
@@ -869,12 +1223,23 @@ namespace Engine
         if (!rhi)
             return;
 
+        // Phase Q5: RenderPass 진입 전 Submit 단계에서 빌트인 Whitewater 4x4 플립북 2종 사전 레지던시 보장
+        EnsureWhitewaterFlipbooks();
+
         const auto selectedEntities = SelectActiveParticleFluidEntities(registry, cameraPosition, PBF_MAX_ACTIVE_VOLUMES);
+        const vec4 sceneWind = ReadSceneWindMotion(FindSceneWind(registry));
+        const f32 windSpeed = std::isfinite(sceneWind.z) ? (std::max)(sceneWind.z, 0.0f) : 0.0f;
+        const f32 windStrength = std::isfinite(sceneWind.w) ? (std::max)(sceneWind.w, 0.0f) : 0.0f;
+        const vec3 sceneWorldWind(
+            std::isfinite(sceneWind.x) ? sceneWind.x * windSpeed * windStrength : 0.0f,
+            0.0f,
+            std::isfinite(sceneWind.y) ? sceneWind.y * windSpeed * windStrength : 0.0f);
+
         for (entt::entity entity : selectedEntities)
         {
             const auto* volume = registry.try_get<ParticleFluidVolumeComponent>(entity);
             const auto* transform = registry.try_get<WorldTransformComponent>(entity);
-            if (!volume || !transform || !volume->EnableTerrainCollision)
+            if (!volume || !transform)
                 continue;
 
             VolumeSlot* slot = AcquireSlot(rhi, entity, volume->ParticleBudget);
@@ -884,7 +1249,70 @@ namespace Engine
             const vec3 safeBounds = IsFiniteVec3(volume->BoundsHalfExtents)
                 ? glm::clamp(volume->BoundsHalfExtents, vec3(0.5f), vec3(100.0f))
                 : vec3(8.0f, 10.0f, 8.0f);
-            EnsureSlotTerrainHeightmap(rhi, registry, *slot, transform->worldMatrix, glm::inverse(transform->worldMatrix), safeBounds);
+            if (volume->EnableTerrainCollision)
+                EnsureSlotTerrainHeightmap(rhi, registry, *slot, transform->worldMatrix, glm::inverse(transform->worldMatrix), safeBounds);
+
+            // Phase Q3/Q6: 볼륨의 호수 착수 지점 및 낙하 시간 캐싱 (중력 + 씬 바람 포물선 일치)
+            const vec3 emitWorld = vec3(transform->worldMatrix * vec4(volume->EmitterOffset, 1.0f));
+            const vec3 velWorld = mat3(transform->worldMatrix) * volume->InitialVelocity;
+            const vec3 windAccel = volume->UseSceneWind ? sceneWorldWind : vec3(0.0f);
+            const bool plungeDirty = !slot->HasBakedPlunge ||
+                glm::length(emitWorld - slot->PlungeEmitCache) > 0.1f ||
+                glm::length(velWorld - slot->PlungeVelCache) > 0.1f ||
+                glm::length(windAccel - slot->PlungeWindCache) > 0.1f;
+            if (plungeDirty)
+            {
+                bool hitWater = false;
+                vec3 impactWorld = emitWorld;
+                f32 impactSpeed = std::abs(velWorld.y);
+                f32 fallTime = 1.4f;
+                vec3 prevP = emitWorld;
+                const vec3 accel = vec3(0.0f, -9.81f, 0.0f) + windAccel;
+                for (int s = 0; s <= 28; ++s)
+                {
+                    const f32 t = static_cast<f32>(s) * 0.15f;
+                    const vec3 p = emitWorld + velWorld * t + 0.5f * accel * (t * t);
+                    WaterQueryResult ws{};
+                    if (WaterQuery::SampleAt(registry, p.x, p.z, 0.0f, ws) && ws.HasWater && p.y <= ws.WaterHeight + 0.2f)
+                    {
+                        if (s > 0 && prevP.y > ws.WaterHeight)
+                        {
+                            const f32 frac = std::clamp((prevP.y - ws.WaterHeight) / (std::max)(prevP.y - p.y, 1.0e-4f), 0.0f, 1.0f);
+                            const vec3 crossP = glm::mix(prevP, p, frac);
+                            impactWorld = vec3(crossP.x, ws.WaterHeight, crossP.z);
+                            fallTime = (std::max)((static_cast<f32>(s - 1) + frac) * 0.15f, 0.2f);
+                            impactSpeed = std::abs(velWorld.y + accel.y * fallTime);
+                        }
+                        else
+                        {
+                            impactWorld = vec3(p.x, ws.WaterHeight, p.z);
+                            fallTime = (std::max)(t, 0.2f);
+                            impactSpeed = std::abs(velWorld.y + accel.y * t);
+                        }
+                        hitWater = true;
+                        break;
+                    }
+                    prevP = p;
+                }
+                if (!hitWater)
+                {
+                    // 호수가 없을 때는 볼륨 바닥까지의 낙하 시간 추정
+                    const f32 dropH = (std::max)(volume->EmitterOffset.y + safeBounds.y, 1.0f);
+                    const f32 v0Down = (std::max)(-velWorld.y, 0.0f);
+                    fallTime = std::clamp((-v0Down + std::sqrt(v0Down * v0Down + 2.0f * 9.81f * dropH)) / 9.81f, 0.25f, 3.5f);
+                }
+                const f32 scaleXZ = (std::max)(glm::length(vec3(transform->worldMatrix[0])), glm::length(vec3(transform->worldMatrix[2])));
+                const f32 emitRad = (std::max)(volume->EmitterHalfExtents.x, volume->EmitterHalfExtents.z) * (std::max)(scaleXZ, 0.1f);
+                slot->PlungeEmitCache = emitWorld;
+                slot->PlungeVelCache = velWorld;
+                slot->PlungeWindCache = windAccel;
+                slot->PlungeWorld = impactWorld;
+                slot->PlungeRadius = std::clamp(emitRad * 1.45f + 0.42f, 0.65f, 2.6f);
+                slot->PlungeSpeed = (std::max)(impactSpeed, 4.0f);
+                slot->PlungeFallTime = fallTime;
+                slot->HasPlungeWater = hitWater;
+                slot->HasBakedPlunge = true;
+            }
         }
     }
 
@@ -903,6 +1331,7 @@ namespace Engine
                     ReleaseSlotBuffers(slot);
             }
             m_PrevInteractorPositions.clear();
+            m_PrevObstaclePositions.clear();
             return;
         }
 
@@ -947,6 +1376,11 @@ namespace Engine
         }
         m_PrevInteractorPositions = std::move(nextInteractorPositions);
 
+        std::unordered_map<entt::entity, vec3> nextObstaclePositions;
+        const std::vector<PbfWorldObstacle> worldObstacles =
+            CollectPbfWorldObstacles(registry, m_PrevObstaclePositions, nextObstaclePositions, safeDt);
+        m_PrevObstaclePositions = std::move(nextObstaclePositions);
+
         rhi->BeginPassMetrics(L"ParticleFluidPBF");
         for (entt::entity entity : selectedEntities)
         {
@@ -978,6 +1412,9 @@ namespace Engine
             if (volume->EnableInteractors && !worldInteractors.empty())
                 PopulatePbfLocalInteractors(params, worldToLocal, worldInteractors);
 
+            if (volume->EnableColliderCollision && !worldObstacles.empty())
+                PopulatePbfLocalObstacles(params, entity, worldToLocal, worldObstacles);
+
             const bool needs3DSdf = (volume->SurfaceMode != EParticleFluidSurfaceMode::ScreenSpaceFluid);
             if (params.DeltaTime > 0.0f || slot->NeedsReset)
             {
@@ -985,18 +1422,85 @@ namespace Engine
                     slot->SpawnCursor = (slot->SpawnCursor + spawnCount) % slot->MaxParticles;
             }
 
+            // Phase Q3: 착수부 GPU Whitewater(Splash + Mist) 2차 입자 시뮬레이션
+            // 실제 PBF 입자(slot->ParticleBuffer, u1) 중 수면 접촉 마커가 찍힌 실시간 좌표에서 직접 스폰
+            bool whitewaterReady = false;
+            if (volume->EnableWhitewater && slot->WhitewaterBuffer && slot->ParticleBuffer && m_WhitewaterSimPipeline)
+            {
+                uint32 wwSpawnCount = 0u;
+                if (!slot->WhitewaterNeedsReset && safeDt > 0.0f && volume->EmissionRate > 0.0f)
+                {
+                    // 프로브 히트 확률을 고려해 스폰 시도율을 넉넉히 부여 (실제 접촉 입자가 없으면 스폰 0건)
+                    const f32 wwRate = std::clamp(volume->EmissionRate * 0.85f, 240.0f, 2600.0f);
+                    slot->WhitewaterSpawnAccum += wwRate * safeDt;
+                    wwSpawnCount = static_cast<uint32>(slot->WhitewaterSpawnAccum);
+                    slot->WhitewaterSpawnAccum -= static_cast<f32>(wwSpawnCount);
+                }
+
+                WhitewaterSimParams wwParams{};
+                wwParams.LocalToWorld = transform->worldMatrix;
+                const vec3 windDir(sceneWindMotion.x, 0.0f, sceneWindMotion.y);
+                const f32 windSpeed = sceneWindMotion.z * sceneWindMotion.w;
+                wwParams.WindAndDeltaTime = vec4(windDir * windSpeed, safeDt);
+                const f32 waterY = slot->HasPlungeWater ? slot->PlungeWorld.y : (transform->worldMatrix[3].y - params.BoundsHalfExtents.y);
+                wwParams.SpeedTimeWaterReset = vec4(slot->PlungeSpeed, elapsedTime, waterY, slot->WhitewaterNeedsReset ? 1.0f : 0.0f);
+                wwParams.MaxParticles = PBF_WHITEWATER_MAX_PARTICLES;
+                wwParams.SpawnStart = slot->WhitewaterCursor;
+                wwParams.SpawnCount = wwSpawnCount;
+                wwParams.FrameSeed = static_cast<uint32>(m_FrameCounter);
+                wwParams.FluidMaxParticles = slot->MaxParticles;
+
+                const uint32 wwGroups = (PBF_WHITEWATER_MAX_PARTICLES + 255u) / 256u;
+                const bool wwOk =
+                    IsSuccess(rhi->BindPipeline(m_WhitewaterSimPipeline)) &&
+                    IsSuccess(rhi->BindConstantBuffer(&wwParams, sizeof(wwParams), 2)) &&
+                    IsSuccess(rhi->BindComputeStorageBuffer(slot->WhitewaterBuffer, 0u)) &&
+                    IsSuccess(rhi->BindComputeStorageBuffer(slot->ParticleBuffer, 1u)) &&
+                    IsSuccess(rhi->Dispatch(wwGroups, 1u, 1u)) &&
+                    IsSuccess(rhi->TransitionStorageBufferToShaderRead(slot->WhitewaterBuffer));
+                if (wwOk)
+                {
+                    if (slot->WhitewaterNeedsReset)
+                        slot->WhitewaterNeedsReset = false;
+                    else if (wwSpawnCount > 0u)
+                        slot->WhitewaterCursor = (slot->WhitewaterCursor + wwSpawnCount) % PBF_WHITEWATER_MAX_PARTICLES;
+                    whitewaterReady = true;
+                }
+            }
+
             ActiveParticleFluidView view{};
             view.Entity = entity;
             view.ParticleBuffer = slot->ParticleBuffer;
             view.HashGridBuffer = slot->HashGridBuffer;
+            view.WhitewaterBuffer = whitewaterReady ? slot->WhitewaterBuffer : nullptr;
             view.SdfVolumeSRV = slot->SdfVolume;
             view.MaxParticles = slot->MaxParticles;
+            view.WhitewaterCount = whitewaterReady ? PBF_WHITEWATER_MAX_PARTICLES : 0u;
             view.LocalToWorld = transform->worldMatrix;
             view.WorldToLocal = worldToLocal;
             view.BoundsHalfExtents = params.BoundsHalfExtents;
             view.ParticleRadius = params.ParticleRadius;
             view.LiquidColor = params.LiquidColor;
             view.SurfaceMode = volume->SurfaceMode;
+            // Phase Q6: 하이브리드 폭포 코어 수막 리본 파라미터 채우기
+            view.EnableCoreSheet = volume->EnableCoreSheet;
+            view.CoreSheetOpacity = std::clamp(volume->CoreSheetOpacity, 0.0f, 1.0f);
+            view.CoreSheetScrollSpeed = std::clamp(volume->CoreSheetScrollSpeed, 0.2f, 12.0f);
+            view.CoreEmitWorld = vec3(transform->worldMatrix * vec4(params.EmitterOffset, 1.0f));
+            const vec3 axisXVec(transform->worldMatrix[0]);
+            const f32 scaleX = glm::length(axisXVec);
+            const f32 scaleZ = glm::length(vec3(transform->worldMatrix[2]));
+            view.CoreAxisX = (scaleX > 1e-4f) ? (axisXVec / scaleX) : vec3(1.0f, 0.0f, 0.0f);
+            view.CoreHalfWidth = params.EmitterHalfExtents.x * (std::max)(scaleX, 0.1f);
+            view.CoreThickness = (std::max)(params.EmitterHalfExtents.z * (std::max)(scaleZ, 0.1f) * 0.65f, 0.15f);
+            view.CoreVelWorld = mat3(transform->worldMatrix) * params.InitialVelocity;
+            const vec3 windDirW(sceneWindMotion.x, 0.0f, sceneWindMotion.y);
+            const f32 windSpd = std::isfinite(sceneWindMotion.z) ? (std::max)(sceneWindMotion.z, 0.0f) : 0.0f;
+            const f32 windStr = std::isfinite(sceneWindMotion.w) ? (std::max)(sceneWindMotion.w, 0.0f) : 0.0f;
+            const vec3 windAccelW = volume->UseSceneWind ? (windDirW * (windSpd * windStr)) : vec3(0.0f);
+            view.CoreAccelWorld = vec3(0.0f, -9.81f, 0.0f) + windAccelW;
+            view.CoreFallTime = slot->PlungeFallTime;
+            view.CoreWaterY = slot->HasPlungeWater ? slot->PlungeWorld.y : (transform->worldMatrix[3].y - params.BoundsHalfExtents.y);
             m_ActiveViews.push_back(view);
         }
         rhi->EndPassMetrics();

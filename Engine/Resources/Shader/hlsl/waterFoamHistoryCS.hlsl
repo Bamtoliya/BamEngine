@@ -47,6 +47,7 @@ void main(uint3 dispatchId : SV_DispatchThreadID)
     // - 고물 난류 띠: 고물 바로 뒤에 선체 폭만큼의 가우시안 폭으로 넣는다. 감쇠하며 남아 배 뒤로 곧은 난류 꼬리가 된다(cuRF 고물 거품과 같은 모델).
     // shortcut: 물체 위치를 정지 좌표로 본다(파도 수평 변위 무시), 꼬리 폭이 나이에 따라 넓어지지 않는다, 흐르는 물에서 꼬리가 떠내려가지 않는다.
     float wake = 0.0f;
+    float2 radialOutflow = float2(0.0f, 0.0f);
     [loop]
     for (uint i = 0u; i < min(gFoamParams.WakeSourceCount, 16u); ++i)
     {
@@ -56,14 +57,33 @@ void main(uint3 dispatchId : SV_DispatchThreadID)
         // 세기는 물에 대한 상대 속력, 방향은 절대 속도로 정한다(파도에 실려 출렁이는 물체가 사방에 거품을 찍지 않게).
         const float strength = shape.w * saturate((motion.w - 0.3f) * 0.5f);
         const float speed = length(motion.xy);
-        if (strength <= 0.0f || speed < 1.0e-3f)
+        if (strength <= 0.0f)
             continue;
         const float2 offset = restXZ - shape.xy;
-        const float2 direction = motion.xy / speed;
-        const float2 side = float2(-direction.y, direction.x);
         const float2 hullSide = float2(-hull.y, hull.x);
         const float2 local = float2(dot(offset, hull.xy), dot(offset, hullSide)) / max(hull.zw, 0.1f);
         const float q = dot(local, local);
+        // Phase Q1/Q4: 정지 원천(폭포 착수 지점)은 코어 거품 누적 + 360° 방사형 바깥 확산 유속(Radial Outflow) 생성
+        if (speed < 1.0e-3f)
+        {
+            if (q < 2.2f)
+            {
+                const float n0 = WaterValueNoise2D(restXZ * 0.65f + float2(0.22f, -0.17f) * gFoamParams.Time);
+                const float n1 = WaterValueNoise2D(restXZ * 1.65f - float2(0.31f, 0.24f) * gFoamParams.Time + 9.3f);
+                const float organic = lerp(0.75f, 1.35f, n0 * 0.6f + n1 * 0.4f);
+                const float plunge = smoothstep(1.85f, 0.12f, q * organic);
+                wake = max(wake, strength * plunge);
+            }
+            if (q > 0.04f && q < 7.5f)
+            {
+                const float dist = max(length(offset), 1.0e-3f);
+                const float falloff = (1.0f - smoothstep(0.6f, 7.5f, q)) * smoothstep(0.04f, 0.35f, q);
+                radialOutflow += (offset / dist) * (falloff * min(strength * 1.35f, 1.85f));
+            }
+            continue;
+        }
+        const float2 direction = motion.xy / speed;
+        const float2 side = float2(-direction.y, direction.x);
         // 진행 방향·옆 방향으로 잰 선체 타원의 반지름(지지 거리)
         const float sternDistance = length(hull.zw * float2(dot(direction, hull.xy), dot(direction, hullSide)));
         const float halfWidth = length(hull.zw * float2(dot(side, hull.xy), dot(side, hullSide)));
@@ -78,8 +98,34 @@ void main(uint3 dispatchId : SV_DispatchThreadID)
 
     float2 previous = 0.0f;
     const int2 source = int2(dispatchId.xy) + gFoamParams.Shift;
-    if (gFoamParams.HistoryValid != 0u && all(source >= 0) && source.x < (int)width && source.y < (int)height)
-        previous = gPreviousFoam.Load(int3(source, 0)).rg;
+    if (gFoamParams.HistoryValid != 0u)
+    {
+        // Phase Q4: 폭포 착수 원천 주변에서만 방사형 바깥 확산(Semi-Lagrangian Advection) 쌍선형 샘플링
+        // 그 외 영역은 기존 정수 Load로 재표본 흐림 0% 유지
+        const float outflowLen = length(radialOutflow);
+        if (outflowLen > 1.0e-3f)
+        {
+            // FadeStep = fadeRate(0.05) * dt → dt 복원(상수 버퍼 ABI 불변)
+            const float approxDt = clamp(gFoamParams.FadeStep * 20.0f, 0.0f, 0.05f);
+            const float2 advectTexels = (radialOutflow * approxDt) / max(gFoamParams.TexelSize, 0.05f);
+            const float2 p = float2(source) - advectTexels;
+            const int2 base = int2(floor(p));
+            const float2 f = frac(p);
+            const int2 last = int2(int(width) - 1, int(height) - 1);
+            if (all(base >= 0) && base.x < last.x && base.y < last.y)
+            {
+                const float2 a = gPreviousFoam.Load(int3(base, 0)).rg;
+                const float2 b = gPreviousFoam.Load(int3(base + int2(1, 0), 0)).rg;
+                const float2 c = gPreviousFoam.Load(int3(base + int2(0, 1), 0)).rg;
+                const float2 d = gPreviousFoam.Load(int3(base + int2(1, 1), 0)).rg;
+                previous = lerp(lerp(a, b, f.x), lerp(c, d, f.x), f.y);
+            }
+        }
+        else if (all(source >= 0) && source.x < (int)width && source.y < (int)height)
+        {
+            previous = gPreviousFoam.Load(int3(source, 0)).rg;
+        }
+    }
     // 선형 감소를 함께 빼야 값이 실제로 0이 된다. 지수 감쇠만 쓰면 남은 작은 값도 PS의 거품 덮임(× 20)에서 점으로 오래 보이고,
     // 프레임 시간이 짧으면 한 프레임 감소량이 RGBA16F 반올림 오차보다 작아 값이 줄지 않는다.
     const float2 decayed = previous * float2(gFoamParams.Decay, gFoamParams.WakeDecay) - gFoamParams.FadeStep;

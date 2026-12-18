@@ -1396,6 +1396,7 @@ EResult DirectX12RHI::UploadTextureData(RHITexture* texture, const RHITextureDes
                                     desc.format == ETextureFormat::R16G16_FLOAT ||
                                     desc.format == ETextureFormat::R16G16B16A16_FLOAT ||
                                     desc.format == ETextureFormat::R32_FLOAT ||
+                                    desc.format == ETextureFormat::R32G32_FLOAT ||
                                     desc.format == ETextureFormat::R32G32B32A32_FLOAT ||
                                     isBlockCompressed);
     const bool isValidDimension = (desc.dimension == ETextureDimension::Texture2D && desc.arraySize == 1) ||

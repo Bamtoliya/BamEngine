@@ -2,11 +2,17 @@
 #define PBF_FLUID_HLSLI
 
 static const uint PBF_MAX_INTERACTORS = 8u;
+static const uint PBF_MAX_OBSTACLES = 16u;
 static const uint PBF_FLAG_RESET = 1u << 0u;
 static const uint PBF_FLAG_TERRAIN_COLLISION = 1u << 1u;
 static const uint PBF_FLAG_WHITEWATER = 1u << 2u;
 static const uint PBF_FLAG_CONTAIN_IN_BOX = 1u << 3u;
 static const uint PBF_FLAG_HAS_TERRAIN_HEIGHTMAP = 1u << 4u;
+static const uint PBF_FLAG_COLLIDER_COLLISION = 1u << 5u;
+
+static const uint PBF_OBSTACLE_BOX = 0u;
+static const uint PBF_OBSTACLE_SPHERE = 1u;
+static const uint PBF_OBSTACLE_CAPSULE = 2u;
 
 static const uint PBF_EMITTER_BOX = 0u;
 static const uint PBF_EMITTER_NOZZLE = 1u;
@@ -27,6 +33,15 @@ struct PbfInteractorData
 {
     float4 LocalPositionAndRadius;   // xyz: 볼륨 로컬 위치, w: 로컬 반경
     float4 LocalVelocityAndStrength; // xyz: 볼륨 로컬 속도(m/s), w: 교란 강도
+};
+
+struct PbfObstacleData
+{
+    float4 LocalToObsRow0;      // xyz: 장애물 X단위축(볼륨 로컬), w: -dot(X, center)
+    float4 LocalToObsRow1;      // xyz: 장애물 Y단위축(볼륨 로컬), w: -dot(Y, center)
+    float4 LocalToObsRow2;      // xyz: 장애물 Z단위축(볼륨 로컬), w: -dot(Z, center)
+    float4 ExtentsAndType;      // Box: halfExtents, Sphere: (r,r,r), Capsule: (r, halfCyl, r), w: type(0/1/2)
+    float4 VelocityAndFriction; // xyz: 볼륨 로컬 장애물 선속도(m/s), w: 마찰 계수
 };
 
 cbuffer PbfSimParams : register(b0, space3)
@@ -68,9 +83,13 @@ cbuffer PbfSimParams : register(b0, space3)
     float ParticleMass;
 
     float4 TerrainFloorPlane; // xyz: 로컬 바닥 법선, w: 로컬 바닥 Y
-    float4 PadParams;
+    float DebugSdfMode;
+    uint ObstacleCount;
+    uint Pad0;
+    uint Pad1;
 
     PbfInteractorData Interactors[PBF_MAX_INTERACTORS];
+    PbfObstacleData Obstacles[PBF_MAX_OBSTACLES];
 };
 
 uint PbfPcgHash(uint v)
@@ -110,6 +129,69 @@ float3 PbfSpikyGrad(float3 diff, float r, float h)
         return float3(0.0f, 0.0f, 0.0f);
     float d = h - r;
     return (SpikyGradCoeff * d * d / r) * diff;
+}
+
+// 해석적 장애물 SDF(Box OBB / Sphere / Capsule Y)와 볼륨 로컬 외향 단위 법선 계산
+float EvaluatePbfObstacleSdf(PbfObstacleData obs, float3 localPos, out float3 outNormalLocal)
+{
+    float3 q = float3(
+        dot(obs.LocalToObsRow0.xyz, localPos) + obs.LocalToObsRow0.w,
+        dot(obs.LocalToObsRow1.xyz, localPos) + obs.LocalToObsRow1.w,
+        dot(obs.LocalToObsRow2.xyz, localPos) + obs.LocalToObsRow2.w);
+
+    uint shapeType = uint(obs.ExtentsAndType.w + 0.5f);
+    float sdf = 1.0e5f;
+    float3 nObs = float3(0.0f, 1.0f, 0.0f);
+
+    if (shapeType == PBF_OBSTACLE_SPHERE)
+    {
+        float r = max(obs.ExtentsAndType.x, 0.02f);
+        float len = length(q);
+        sdf = len - r;
+        nObs = (len > 1e-5f) ? (q / len) : float3(0.0f, 1.0f, 0.0f);
+    }
+    else if (shapeType == PBF_OBSTACLE_CAPSULE)
+    {
+        float r = max(obs.ExtentsAndType.x, 0.02f);
+        float halfCyl = max(obs.ExtentsAndType.y, 0.0f);
+        float3 spine = float3(0.0f, clamp(q.y, -halfCyl, halfCyl), 0.0f);
+        float3 diff = q - spine;
+        float len = length(diff);
+        sdf = len - r;
+        nObs = (len > 1e-5f) ? (diff / len) : float3(0.0f, 1.0f, 0.0f);
+    }
+    else
+    {
+        float3 b = max(obs.ExtentsAndType.xyz, float3(0.02f, 0.02f, 0.02f));
+        float3 d = abs(q) - b;
+        float3 outV = max(d, 0.0f);
+        float outDist = length(outV);
+        float inDist = min(max(d.x, max(d.y, d.z)), 0.0f);
+        sdf = outDist + inDist;
+        if (outDist > 1e-5f)
+        {
+            float3 s = float3(q.x >= 0.0f ? 1.0f : -1.0f, q.y >= 0.0f ? 1.0f : -1.0f, q.z >= 0.0f ? 1.0f : -1.0f);
+            nObs = normalize(outV * s);
+        }
+        else if (d.x >= d.y && d.x >= d.z)
+        {
+            nObs = float3(q.x >= 0.0f ? 1.0f : -1.0f, 0.0f, 0.0f);
+        }
+        else if (d.y >= d.z)
+        {
+            nObs = float3(0.0f, q.y >= 0.0f ? 1.0f : -1.0f, 0.0f);
+        }
+        else
+        {
+            nObs = float3(0.0f, 0.0f, q.z >= 0.0f ? 1.0f : -1.0f);
+        }
+    }
+
+    outNormalLocal = normalize(
+        obs.LocalToObsRow0.xyz * nObs.x +
+        obs.LocalToObsRow1.xyz * nObs.y +
+        obs.LocalToObsRow2.xyz * nObs.z + float3(0.0f, 1e-6f, 0.0f));
+    return sdf;
 }
 
 #endif // PBF_FLUID_HLSLI

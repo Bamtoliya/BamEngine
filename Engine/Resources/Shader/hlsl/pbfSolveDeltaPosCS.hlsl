@@ -2,7 +2,8 @@
 
 RWStructuredBuffer<GpuFluidParticleState> gParticles : register(u0, space3);
 RWByteAddressBuffer gHashGrid : register(u1, space3);
-Texture2D<float> gTerrainHeight : register(t0, space3);
+// R = 로컬 지형 높이(TerrainY), G = 로컬 호수/바다 수면 높이(WaterY, 물 없음 = -1e5f)
+Texture2D<float2> gTerrainHeight : register(t0, space3);
 SamplerState gLinearClamp : register(s0, space1);
 
 [numthreads(256, 1, 1)]
@@ -90,15 +91,44 @@ void main(uint3 dispatchId : SV_DispatchThreadID)
         }
     }
 
-    // 2. 지형 높이맵 / 바닥 평면 충돌 (바닥에 부딪히면 위 입자 밀도 압력으로 자연스럽게 사방으로 퍼짐)
+    // 1b. 씬 ColliderComponent 장애물(Box OBB / Sphere / Capsule) 해석적 SDF 표면 충돌 및 미끄러짐
+    if ((Flags & PBF_FLAG_COLLIDER_COLLISION) != 0u)
+    {
+        const uint obstacles = min(ObstacleCount, PBF_MAX_OBSTACLES);
+        [loop]
+        for (uint o = 0u; o < obstacles; ++o)
+        {
+            float3 obsNormal;
+            float sdf = EvaluatePbfObstacleSdf(Obstacles[o], newPos, obsNormal);
+            if (sdf < ParticleRadius)
+            {
+                newPos += obsNormal * (ParticleRadius - sdf + 0.002f);
+            }
+        }
+    }
+
+    // 2. 지형 vs 호수 수면 분리 충돌 (Phase Q1):
+    //    - 지형/바위: 단단한 바닥 충돌로 사방 비산 유지
+    //    - 호수 수면(WaterY > TerrainY + 0.02): 수면 위에 얇게 깔리지 않도록 수면 아래로 자연스럽게 잠기게 허용(이후 Finalize에서 흡수·소멸)
     if ((Flags & PBF_FLAG_TERRAIN_COLLISION) != 0u)
     {
         float floorY = TerrainFloorPlane.w;
         if ((Flags & PBF_FLAG_HAS_TERRAIN_HEIGHTMAP) != 0u)
         {
             float2 hUV = saturate(newPos.xz / max(BoundsHalfExtents.xz * 2.0f, float2(0.1f, 0.1f)) + 0.5f);
-            float sampledY = gTerrainHeight.SampleLevel(gLinearClamp, hUV, 0.0f);
-            floorY = max(floorY, sampledY);
+            float2 sampled = gTerrainHeight.SampleLevel(gLinearClamp, hUV, 0.0f);
+            float terrainY = sampled.x;
+            float waterY = sampled.y;
+            bool hasWater = (waterY > terrainY + 0.02f);
+            if (hasWater)
+            {
+                float sinkFloor = max(terrainY, waterY - max(ParticleRadius * 4.0f, 0.28f));
+                floorY = max(floorY, sinkFloor);
+            }
+            else
+            {
+                floorY = max(floorY, terrainY);
+            }
         }
         float minY = floorY + ParticleRadius;
         if (newPos.y < minY)

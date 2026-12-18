@@ -18177,6 +18177,22 @@
           }
         },
         {
+          "name": "WaterMaterial",
+          "qualifiedName": "Engine::ParticleFluidVolumeComponent::WaterMaterial",
+          "access": "public",
+          "type": "ResourceHandle<MaterialInterface>",
+          "canonicalType": "class Engine::ResourceHandle<class Engine::MaterialInterface>",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_PBF_RENDERING",
+            "DisplayName": "PROP_WATER_MATERIAL",
+            "Editable": true,
+            "Optional": true
+          }
+        },
+        {
           "name": "EnableWhitewater",
           "qualifiedName": "Engine::ParticleFluidVolumeComponent::EnableWhitewater",
           "access": "public",
@@ -18193,6 +18209,62 @@
           }
         },
         {
+          "name": "EnableCoreSheet",
+          "qualifiedName": "Engine::ParticleFluidVolumeComponent::EnableCoreSheet",
+          "access": "public",
+          "type": "bool",
+          "canonicalType": "bool",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_PBF_RENDERING",
+            "DisplayName": "PROP_PBF_ENABLE_CORE_SHEET",
+            "Editable": true,
+            "Optional": true
+          }
+        },
+        {
+          "name": "CoreSheetOpacity",
+          "qualifiedName": "Engine::ParticleFluidVolumeComponent::CoreSheetOpacity",
+          "access": "public",
+          "type": "f32",
+          "canonicalType": "float",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_PBF_RENDERING",
+            "DisplayName": "PROP_PBF_CORE_SHEET_OPACITY",
+            "Editable": true,
+            "Optional": true,
+            "Range": "0.05f, 1.0f, 0.02f",
+            "RangeMax": 1,
+            "RangeMin": 0.050000000000000003,
+            "Step": 0.02
+          }
+        },
+        {
+          "name": "CoreSheetScrollSpeed",
+          "qualifiedName": "Engine::ParticleFluidVolumeComponent::CoreSheetScrollSpeed",
+          "access": "public",
+          "type": "f32",
+          "canonicalType": "float",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_PBF_RENDERING",
+            "DisplayName": "PROP_PBF_CORE_SHEET_SCROLL_SPEED",
+            "Editable": true,
+            "Optional": true,
+            "Range": "0.2f, 12.0f, 0.1f",
+            "RangeMax": 12,
+            "RangeMin": 0.20000000000000001,
+            "Step": 0.10000000000000001
+          }
+        },
+        {
           "name": "EnableTerrainCollision",
           "qualifiedName": "Engine::ParticleFluidVolumeComponent::EnableTerrainCollision",
           "access": "public",
@@ -18204,6 +18276,22 @@
           "metadata": {
             "Category": "CATEGORY_FLUID_INTERACTION",
             "DisplayName": "PROP_PBF_ENABLE_TERRAIN_COLLISION",
+            "Editable": true,
+            "Optional": true
+          }
+        },
+        {
+          "name": "EnableColliderCollision",
+          "qualifiedName": "Engine::ParticleFluidVolumeComponent::EnableColliderCollision",
+          "access": "public",
+          "type": "bool",
+          "canonicalType": "bool",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_FLUID_INTERACTION",
+            "DisplayName": "PROP_PBF_ENABLE_COLLIDER_COLLISION",
             "Editable": true,
             "Optional": true
           }
@@ -20990,6 +21078,20 @@
           }
         },
         {
+          "name": "MipLODBias",
+          "qualifiedName": "Engine::SamplerDesc::MipLODBias",
+          "access": "public",
+          "type": "f32",
+          "canonicalType": "float",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Editable": true,
+            "Optional": true
+          }
+        },
+        {
           "name": "BorderColor",
           "qualifiedName": "Engine::SamplerDesc::BorderColor",
           "access": "public",
@@ -22368,6 +22470,22 @@
             "RangeMax": 1,
             "RangeMin": 0,
             "Step": 0.01
+          }
+        },
+        {
+          "name": "UsePhysicalUnits",
+          "qualifiedName": "Engine::SkyAtmosphereComponent::UsePhysicalUnits",
+          "access": "public",
+          "type": "bool",
+          "canonicalType": "bool",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_AMBIENT",
+            "DisplayName": "PROP_SKY_USE_PHYSICAL_UNITS",
+            "Editable": true,
+            "Optional": true
           }
         }
       ],

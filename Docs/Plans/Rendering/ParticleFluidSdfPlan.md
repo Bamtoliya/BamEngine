@@ -110,15 +110,30 @@
 
 ---
 
-## 5. 후속 퀄리티 업그레이드 과제 (보류 · 추후 진행)
+## 5. 물 요소 통합 및 실사 퀄리티 업그레이드 계획 (Phase Q1 ~ Q6)
 
-현재 Phase L1~L5 및 호수 머티리얼 통합(방안 A+B+C)까지 기본 파이프라인을 1차 마감했으며, 실제 호수 물과 위화감 없이 어우러지는 실사급 퀄리티를 위해 아래 항목을 후속 업그레이드 과제로 기록한다.
+> **설계 배경 (업계 표준 아키텍처 조사 반영)**:
+> Unreal Engine 5 (`Single Layer Water` + `Niagara Fluids` / `Fluid Flux`), SIGGRAPH/GDC 오픈월드 물 파이프라인, Ihmsen et al. (*Unified Spray, Foam and Air Bubbles for Particle-Based Fluids*)의 실무 패턴은 **"단일 유체 솔버가 폭포·호수·거품·물안개를 전부 덮어 그리지 않고, 역할별 4개 레이어로 분리한 뒤 2D 필드(Render Target)와 공통 광학 자산으로 인계(Hand-off)"**하는 구조다.
+> BamEngine은 이미 `waterSurfacePS.hlsl`, `waterWakeCS`(Tessendorf iWave 파동), `waterFoamHistoryCS`(`g_WaterFoamHistory`), `submerged` 수중 기포, `g_WaterFoamCaustics` 2층 거품, `FluidSmokeVolumeComponent`를 모두 보유하고 있으므로 이를 아래 4단계로 직결한다.
 
-1. **거품(Whitewater / Foam) 실사 퀄리티 고도화**:
-   - 현재 SSFR 표면 위 거품이 우유처럼 불투명하게 뭉치거나 입자 음영이 드러나는 한계가 남아 있다(최신 `LiquidFoamLacePattern` + 다중 산란 패치는 코드 적용 완료, 셰이더 재컴파일·실환경 검증 대기).
-   - 근본 개선으로 **2차 Spray / Mist / Foam 빌보드 파티클 방출**(`pbfWhitewaterClassifyCS` + 전용 소프트 파티클 패스)을 분리하고, 호수 `waterSurface.hlsli`의 거품 텍스처(`g_WaterFoamCaustics`)를 직접 공유 샘플링해 호수 거품과 동일한 질감을 구현한다.
-2. **SSFR 두께 전용 블러 패스 및 수면 접합부 일체화**:
-   - 현재 `gSsfrDepth`만 2회 Bilateral Smooth를 거치고 `gSsfrThickness`/`gSsfrFoam`은 5-탭 샘플링으로 보정 중이다.
-   - 두께·거품 전용 2-Pass 분리 블러(또는 풀 해상도 업샘플 Bilateral)를 추가해 수면 위 낱알/원형 고리 아티팩트를 근본적으로 제거하고, 착수 시 물보라와 호수 수면의 광학·반사·파동 일체화를 고도화한다.
-3. **성능 계측 및 최적화**:
-   - `32K` 단일 볼륨 기준 PBF 시뮬레이션(`≤ 1.2 ms`) 및 SSFR 표면 렌더링(`≤ 0.8 ms`) GPU 타임스탬프 실측 및 최적화.
+```text
+[층 1: 공중 낙하 물줄기]  ParticleFluidVolume (PBF + SSFR)
+       │  ← 호수 수면(WaterHeight) 도달 시 수면 위 정체 금지 → 수면 아래로 잠기며 빠른 흡수·소멸 (일부만 Splash 반발)
+       ▼
+[층 2: 착수 경계 감싸기]  Whitewater 2차 레이어 (Spray 물방울 + Depth-Fade Mist / 저밀도 FluidSmoke)
+       │  ← 수직 물줄기 ↔ 수평 수면 직각 경계(Seam)를 물보라와 물안개로 자연스럽게 감쌈
+       ▼
+[층 3: 수면 파동·거품]    호수 자체 waterSurfacePS + waterWakeCS + waterFoamHistoryCS
+          ← CollectWaterWakeSources로 폭포 착수 원천 인계 → 동심원 파동, 2층 WaterFoamMask 거품, 수중 청록 기포(submerged)를
+             100% 호수 머티리얼 자신이 직접 렌더 → 호수와 이질감 0%
+```
+
+| 단계 | 범위 | 핵심 구현 항목 | 완료 기준 |
+| :--- | :--- | :--- | :--- |
+| **Phase Q1** | **호수 수면 흡수(Absorption) + GPU 파동·거품 인계(Hand-off)** | ① `EnsureSlotTerrainHeightmap` 2채널(`R32G32_FLOAT`: `R=TerrainY, G=WaterY`) 분리<br>② `pbfSolveDeltaPosCS`·`pbfFinalizeVelocityCS`: 바위/지형은 기존 반사·비산 유지, 호수 수면(`G > R + 0.02m`) 도달 입자는 ~20% 짧은 Splash 반발 후 수면 아래 잠기며 급속 흡수·소멸(수면 위 우유 판/원형 고리 원천 제거)<br>③ `DeferredSceneLighting::CollectWaterWakeSources`: 활성 `ParticleFluidVolume`의 호수 착수 지점을 원천 등록(흘수 미세 맥동으로 `waterWakeCS` 분산 동심원 파동 지속 방출)<br>④ `waterFoamHistoryCS.hlsl`: 정지 착수 원천(`speed < 1e-3`, `motion.w > 0.3`) 방사형 착수 풀(Plunge Pool) 거품 누적 → `waterSurfacePS`가 수정 없이 2층 `WaterFoamMask` + `submerged` 수중 기포 자동 렌더 | **완료** (`ParticleFluidCheck` 통과 및 `NatureValley` MCP 확인; `DirectX12RHI::UploadTextureData` `R32G32_FLOAT` 누락으로 인한 6 FPS 프레임드랍 원인 규명 및 Phase Q2와 함께 수정 완료) |
+| **Phase Q2** | **SSFR 호수 텍스처 공유 · 두께/거품 전용 블러 · 대기 원근 통일** | ① `AtmosphereEffect`에서 호수 `WaterSurfaceMaterial`의 `g_WaterFoamCaustics` 슬롯(`t1, space1`)을 폭포 SSFR 패스에 직접 바인딩 + 수직 낙하 수포 실타래(Waterfall Streaks) 및 공기 혼입 산란 보강<br>② `pbfSsfrSmoothCS`에서 깊이(`u2`)와 함께 두께·거품(`u3`, `R16G16_FLOAT` → `t17, space3`)을 추가 패스 없이 동시 2회 Bilateral Smooth<br>③ `postProcessAtmospherePS`에서 `ResolveLiquidSdf/Ssfr`를 `ResolveVolume`(안개) 이전으로 이동 + `gSsfrDepth` Point 샘플링 교정(검은 점 제거)<br>④ 성능 수정: `DirectX12RHI::UploadTextureData` `R32G32_FLOAT` 지원 추가 + `CollectWaterWakeSources` 착수 지점 캐싱 | **완료** (`ParticleFluidCheck` 통과, `NatureValley` MCP 6 FPS → 37 FPS(GPU 7.16 ms) 복구 확인; 검은 점 수정분 재검증은 Q3와 통합) |
+| **Phase Q3** | **착수부 Whitewater 2차 레이어 분리 (`Splash` + `Mist`) + 폭포 본체 안개·수막 정상화** | ① **전용 GPU Whitewater 빌보드 패스 신설**: `pbfWhitewaterSimCS`(4,096개 `Splash` 물보라 + `Mist` 물안개, 실제 PBF 수면 접촉 마커 `PredictedPosAndLambda.w < -100` 기반 실시간 접촉 좌표 직접 스폰) + `pbfWhitewaterVS/PS`(Soft Depth-Fade + 호수 `g_WaterFoamCaustics`·`WaterFoamRadiance` 공유 + AlphaBlend)<br>② **폭포 본체 안개·수막 정상화**: `ResolveVolume` 이후 액체 합성 + `bgFogAdd` 보존, PBF 본체 입자 호수 수면 100% 흡수<br>③ **호수 착수 원천 바람 궤적·일자 타원 일치**: `CollectWaterWakeSources`에 `ReadSceneWindMotion` 바람 가속도 및 `EmitterHalfExtents.x/z` 타원 발자국 반영 | **완료** (`34~39 FPS`, GPU `7.8~9.5 ms`, D3D12 오류 0건, 4각도 MCP 검증 완료; 다각도 결함 5건은 Phase Q4~Q6로 고도화) |
+| **Phase Q4** | **(트랙 A) 다각도 5대 결함 제거 & 호수 3단계 착수 풀 고도화** | ① **폭포 본체 3대 결함 수정**: `postProcessAtmospherePS` 낙하 구간 실효 러프니스 상향(`0.48`) + Fresnel 억제(파란 유리 파편 제거), **Mie 역광 전방 산란** 추가(측면 검은 후추 가루 제거), `EvaluateUnifiedWaterFoamMask` 거리 기반 Mip LOD + `softness` 확장(흰 도트 노이즈 제거), `pbfSsfrSplatCS` 본체 반경 복구(`1.85×`)<br>② **호수 3단계 착수 풀 + 방사형 확산**: `waterFoamHistoryCS`에 폭포 착수 원천 주변 **360° 방사형 바깥 확산(Radial Outflow Advection)** 추가; `waterSurfacePS`에 **1단계 코어 Boil 미세 기포+법선 요동 → 2단계 깊은 수중 청록 기포 구름(Turquoise Plume) → 3단계 바깥 그물망** 동심원 분화 구현<br>③ **Whitewater 입체화**: `pbfWhitewaterPS`에 도메인 왜곡(Domain Warp) 찢어짐 실루엣 + 반구 입체 조명 적용 | **완료** (핫리로드 3각도 정면·탑뷰·측면 역광 MCP 확인: 파란 유리 반사·역광 검은 점 제거, 에메랄드 청록 착수 풀 & 방사형 거품 확인) |
+| **Phase Q5** | **(트랙 B-1) Sub-UV 애니메이션 플립북 Whitewater 파이프라인** | ① 오프라인 생성기 `Tools/Scripts/generate_whitewater_flipbook.py` 작성 (`1024×1024` 4×4 Sub-UV `WaterSplashFlipbook.png` / `WaterMistFlipbook.png` 2종 생성)<br>② `ParticleFluidSimulationManager`·`AtmosphereEffect`에서 파일 존재 시 자동 로드(`t2/t3, space1`, `s1, space1`) + `pbfWhitewaterPS` 2-프레임 모션 블렌딩 Sub-UV 샘플링(미생성 시 도메인 왜곡 절차적 폴백) | **완료** (플립북 2종 생성, 빌드·`ParticleFluidCheck` 통과, `NatureValley` 다각도 MCP 실환경 검증 완료) |
+| **Phase Q6** | **(트랙 B-2) 하이브리드 폭포 코어 수막 리본(`EnableCoreSheet`) + 3겹 입체·바람 확산·SSFR 타원 해체 마감** | ① `ParticleFluidVolumeComponent`에 `EnableCoreSheet`(기본 `false`, 하위 호환)·`CoreSheetOpacity`·`CoreSheetScrollSpeed` 추가(`Engine.csv` 로캘 3행 포함)<br>② Vertex Buffer 없이 `pbfCoreSheetVS/PS`(`SV_VertexID` `3겹×6×16 = 288 quads` 입체 곡면 수막, 중력+바람 자동 추종 + 상단 `+0.62m` 확장 + PBF 압력 팽창 및 바람 방향 비대칭 확산 `windShear`, 3겹 독립 비등방성 Y축 스크롤링 수포, 측면 그레이징 각도 페이드, 호수 광학 + Mie 역광 전방 산란 + Soft Depth-Fade) 구현<br>③ SSFR 타원 실루엣 해체: `pbfSsfrSplatCS` 스트레치 완화(`1.50`) + 입자 ID 유기적 외곽 섭동 + 반경 `2.10×`, `pbfSsfrSmoothCS` 필터 반경 확장(`10 px`), `postProcessAtmospherePS` 고립 외곽 입자(`isolatedFactor`) 굴절/감쇠 억제 및 분무화 | **완료** (빌드·`ParticleFluidCheck` 통과, 정면 근접·대각선 상단·정중앙·측면 역광 MCP 확인: `totalGpuTimeMs 7.77 ms`, `drawCalls 8`, 오류 0건) |
+| **Phase L6** | **씬 `ColliderComponent` 장애물 SDF 충돌 · 3D SDF 두께 · `16K/32K/64K` GPU 계측 · 착수부 유기적 거품 마감** | ① `ParticleFluidVolumeComponent::EnableColliderCollision`(기본 `true`, `Engine.csv` 로캘 1행) + `PbfObstacleData`(80B×16, `PbfSimParams` `1,728B`) + `CollectPbfWorldObstacles`/`PopulatePbfLocalObstacles` + `EvaluatePbfObstacleSdf`(Box OBB / Sphere / Capsule Y) 표면 투영·접선 미끄러짐·고속 비산/거품<br>② `RenderScreenSpaceFluid` `ParticleFluidSSFR` GPU 타임스탬프 계측 추가 + `ResolveLiquidSdf` 3D SDF 2-스텝 내부 깊이 추정 보강<br>③ 착수부 거품 노이즈 개선: `pbfWhitewaterSimCS/PS` `Splash` 코어 집중·도메인 워프·`hemiTop` 하한(`0.62`)으로 도장/검은 반점 제거 + `waterSurfacePS` `PlungeRotatedFbm`(C² Quintic 4-옥타브 회전 FBM) 및 외곽 반투명 기포막 도입 | **완료 (1차 마감 · 후속 시각 재검토 예정)** (`ParticleFluidCheck` 통과, `NatureValley` MCP 바위 OBB 충돌 갈라짐·비산 확인, RTX 4090 Debug `16K 7.77 ms / 32K 7.84 ms / 64K 8.35 ms` 계측, 오류 0건; 착수부 거품·물줄기 세부 시각 퀄리티는 후속 재방문 시 추가 튜닝) |

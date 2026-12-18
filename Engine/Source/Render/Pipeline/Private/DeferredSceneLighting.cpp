@@ -28,7 +28,10 @@
 #include "Texture.h"
 #include "TimeManager.h"
 #include "BuoyancyComponent.h"
+#include "FlagComponent.h"
+#include "ParticleFluidVolumeComponent.h"
 #include "RigidBodyComponent.h"
+#include "WaterQuery.h"
 #include "WorldTransformComponent.h"
 #include <algorithm>
 #include <cmath>
@@ -80,6 +83,146 @@ namespace Engine::DeferredSceneInputs
 				: vec4(1.0f, 0.0f, radius, radius);
 			sources.push_back({ static_cast<uint64>(entity), glm::distance(position, cameraPosition), vec4(restPosition, radius, submerged),
 				vec4(relativeVelocity, draft, relativeSpeed), hull });
+		}
+		// Phase Q1: 활성 ParticleFluidVolume(폭포/물줄기)의 호수 수면 착수 지점을 GPU 파동(waterWakeCS) + 지속 거품(waterFoamHistoryCS)에 인계
+		// 매 프레임 WaterQuery::SampleAt 다중 호출로 인한 CPU 부하를 없애기 위해 엔티티별 착수 지점을 캐싱(이동/파라미터 변경 시만 재계산)
+		struct FluidPlungeCacheEntry
+		{
+			uint64 EntityId = 0u;
+			vec3 EmitWorld{ 0.0f };
+			vec3 VelWorld{ 0.0f };
+			vec3 WindAccel{ 0.0f };
+			vec3 ImpactWorld{ 0.0f };
+			f32 ImpactSpeedY = 0.0f;
+			bool HitWater = false;
+			double LastQueryTime = -100.0;
+		};
+		static std::vector<FluidPlungeCacheEntry> s_FluidPlungeCache;
+		const double wakeTime = Engine::TimeManager::IsCreated() ? Engine::TimeManager::Get().GetTotalTime() : 0.0;
+		const vec4 sceneWind = Engine::ReadSceneWindMotion(Engine::FindSceneWind(registry));
+		const f32 windSpeed = std::isfinite(sceneWind.z) ? (std::max)(sceneWind.z, 0.0f) : 0.0f;
+		const f32 windStrength = std::isfinite(sceneWind.w) ? (std::max)(sceneWind.w, 0.0f) : 0.0f;
+		const vec3 sceneWorldWind(
+			std::isfinite(sceneWind.x) ? sceneWind.x * windSpeed * windStrength : 0.0f,
+			0.0f,
+			std::isfinite(sceneWind.y) ? sceneWind.y * windSpeed * windStrength : 0.0f);
+		for (auto [entity, fluid, transform] :
+			registry.view<const Engine::ParticleFluidVolumeComponent, const Engine::WorldTransformComponent>().each())
+		{
+			if (!Engine::IsComponentEnabled(registry, entity, fluid) || fluid.EmissionRate <= 0.0f)
+				continue;
+			if (const auto* flags = registry.try_get<Engine::FlagComponent>(entity);
+				flags && (!flags->IsActiveInHierarchy() || Engine::HasFlag(flags->effectiveFlags, Engine::EEntityFlag::Dead)))
+				continue;
+
+			const vec3 emitWorld = vec3(transform.worldMatrix * vec4(fluid.EmitterOffset, 1.0f));
+			const vec3 velWorld = glm::mat3(transform.worldMatrix) * fluid.InitialVelocity;
+			const vec3 windAccel = fluid.UseSceneWind ? sceneWorldWind : vec3(0.0f);
+			// BuildPbfSimParams와 완전히 동일한 중력 + 씬 바람 가속도로 실제 PBF 물줄기 착수 좌표와 일치시킴
+			const vec3 accelWorld = vec3(0.0f, -9.81f, 0.0f) + windAccel;
+
+			const uint64 eid = static_cast<uint64>(entity);
+			FluidPlungeCacheEntry* cacheEntry = nullptr;
+			for (auto& entry : s_FluidPlungeCache)
+			{
+				if (entry.EntityId == eid)
+				{
+					cacheEntry = &entry;
+					break;
+				}
+			}
+			const bool needsRequery = !cacheEntry ||
+				glm::length(emitWorld - cacheEntry->EmitWorld) > 0.1f ||
+				glm::length(velWorld - cacheEntry->VelWorld) > 0.1f ||
+				glm::length(windAccel - cacheEntry->WindAccel) > 0.1f ||
+				(wakeTime - cacheEntry->LastQueryTime) > 1.5 ||
+				(wakeTime < cacheEntry->LastQueryTime);
+
+			bool hitWater = cacheEntry ? cacheEntry->HitWater : false;
+			vec3 impactWorld = cacheEntry ? cacheEntry->ImpactWorld : emitWorld;
+			f32 impactSpeedY = cacheEntry ? cacheEntry->ImpactSpeedY : std::abs(velWorld.y);
+
+			if (needsRequery)
+			{
+				// 에미터에서 중력+바람 포물선 궤적을 따라 호수 수면(WaterQuery::SampleAt)과 만나는 정확한 착수 지점 탐색
+				hitWater = false;
+				impactWorld = emitWorld;
+				impactSpeedY = std::abs(velWorld.y);
+				constexpr int maxSteps = 28;
+				constexpr f32 stepDt = 0.15f;
+				vec3 prevP = emitWorld;
+				for (int s = 0; s <= maxSteps; ++s)
+				{
+					const f32 t = static_cast<f32>(s) * stepDt;
+					const vec3 p = emitWorld + velWorld * t + 0.5f * accelWorld * (t * t);
+					Engine::WaterQueryResult waterSample{};
+					if (Engine::WaterQuery::SampleAt(registry, p.x, p.z, 0.0f, waterSample) && waterSample.HasWater)
+					{
+						if (p.y <= waterSample.WaterHeight + 0.2f)
+						{
+							if (s > 0 && prevP.y > waterSample.WaterHeight)
+							{
+								const f32 denom = (std::max)(prevP.y - p.y, 1.0e-4f);
+								const f32 frac = std::clamp((prevP.y - waterSample.WaterHeight) / denom, 0.0f, 1.0f);
+								const vec3 crossP = glm::mix(prevP, p, frac);
+								impactWorld = vec3(crossP.x, waterSample.WaterHeight, crossP.z);
+								const f32 crossT = (static_cast<f32>(s - 1) + frac) * stepDt;
+								impactSpeedY = std::abs(velWorld.y + accelWorld.y * crossT);
+							}
+							else
+							{
+								impactWorld = vec3(p.x, waterSample.WaterHeight, p.z);
+								impactSpeedY = std::abs(velWorld.y + accelWorld.y * t);
+							}
+							hitWater = true;
+							break;
+						}
+					}
+					prevP = p;
+				}
+				if (!cacheEntry)
+				{
+					if (s_FluidPlungeCache.size() >= 64u)
+						s_FluidPlungeCache.clear();
+					s_FluidPlungeCache.push_back({});
+					cacheEntry = &s_FluidPlungeCache.back();
+				}
+				cacheEntry->EntityId = eid;
+				cacheEntry->EmitWorld = emitWorld;
+				cacheEntry->VelWorld = velWorld;
+				cacheEntry->WindAccel = windAccel;
+				cacheEntry->ImpactWorld = impactWorld;
+				cacheEntry->ImpactSpeedY = impactSpeedY;
+				cacheEntry->HitWater = hitWater;
+				cacheEntry->LastQueryTime = wakeTime;
+			}
+			if (!hitWater)
+				continue;
+
+			// 둥근 원이 아니라 실제 폭포 에미터의 가로/세로 축과 반길이(EmitterHalfExtents.x, z)를 그대로 타원 발자국에 반영
+			const vec2 axisX(transform.worldMatrix[0].x, transform.worldMatrix[0].z);
+			const vec2 axisZ(transform.worldMatrix[2].x, transform.worldMatrix[2].z);
+			const f32 lenX = glm::length(axisX);
+			const f32 lenZ = glm::length(axisZ);
+			const vec2 dirX = (lenX > 1.0e-4f) ? (axisX / lenX) : vec2(1.0f, 0.0f);
+			const f32 halfA = std::clamp(fluid.EmitterHalfExtents.x * (std::max)(lenX, 0.1f) * 1.05f + 0.40f, 0.55f, 4.5f);
+			const f32 halfB = std::clamp(fluid.EmitterHalfExtents.z * (std::max)(lenZ, 0.1f) * 1.15f + 0.45f, 0.55f, 3.0f);
+			const f32 plungeRadius = (std::max)(halfA, halfB);
+			const f32 rateFactor = std::clamp(fluid.EmissionRate / 1200.0f, 0.35f, 1.5f);
+			const f32 speedFactor = std::clamp(impactSpeedY / 6.0f, 0.45f, 1.6f);
+			// Tessendorf iWave(waterWakeCS)가 착수 지점에서 분산 동심원 파동을 지속 방출하도록 흘수를 저주파 맥동
+			const f32 phase = static_cast<f32>(entt::to_integral(entity) % 17u) * 0.73f;
+			const f32 pulse = 0.68f + 0.24f * std::sin(static_cast<f32>(wakeTime) * 3.1f + phase)
+				+ 0.12f * std::cos(static_cast<f32>(wakeTime) * 5.3f + phase * 1.7f);
+			const f32 draft = std::clamp(0.15f * rateFactor * speedFactor, 0.08f, 0.28f) * pulse;
+			const f32 foamStrength = std::clamp(0.48f + 0.72f * rateFactor * speedFactor, 0.55f, 1.55f);
+
+			// motion.xy = (0, 0), motion.w = foamStrength로 전달해 waterFoamHistoryCS가 폭포 타원 착수 풀 거품으로 인식
+			const vec2 impactXZ(impactWorld.x, impactWorld.z);
+			const vec4 shape(impactXZ, plungeRadius, 1.0f);
+			const vec4 motion(0.0f, 0.0f, draft, foamStrength);
+			const vec4 hull(dirX.x, dirX.y, halfA, halfB);
+			sources.push_back({ static_cast<uint64>(entity) | (1ull << 62), glm::distance(impactWorld, cameraPosition), shape, motion, hull });
 		}
 		// 원천이 많으면 카메라에서 가까운 것만 쓴다.
 		const std::size_t count = (std::min)(sources.size(), static_cast<std::size_t>(MaxWaterWakeSources));
@@ -327,7 +470,7 @@ void Engine::DeferredSceneRenderer::SubmitLightingPass(const CameraBuffer& camer
 	const auto prefiltered = sky ? sky->PrefilteredMap : ResourceHandle<Texture>{};
 	const auto brdfLut = sky ? sky->BRDFLutMap : ResourceHandle<Texture>{};
 	const f32 iblIntensity = sky ? sky->IBLIntensity : 1.0f;
-	const f32 shadowAmbientFloor = sky ? sky->ShadowAmbientFloor : 0.15f;
+	const f32 shadowAmbientFloor = sky ? (sky->UsePhysicalUnits ? 0.0f : sky->ShadowAmbientFloor) : 0.15f;
 	for (auto* texture : { irradiance.Get(), prefiltered.Get(), brdfLut.Get() })
 		if (texture) static_cast<void>(texture->EnsureResident());
 

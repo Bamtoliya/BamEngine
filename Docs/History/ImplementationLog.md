@@ -2,6 +2,208 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-18] GPU 입자 유체 Phase L6: 씬 `ColliderComponent` 장애물 SDF 충돌 · `16K/32K/64K` GPU 계측 · 착수부 유기적 거품 마감
+
+- **씬 `ColliderComponent` 장애물 해석적 SDF 충돌 (`ParticleFluidVolumeComponent.h`, `ParticleFluidSimulationManager.h/.cpp`, `pbfFluid.hlsli`, `pbfSolveDeltaPosCS.hlsl`, `pbfFinalizeVelocityCS.hlsl`, `Engine.csv`, `BINDING_LAYOUT.md`)**:
+  - `EnableColliderCollision`(`ALLOW_MISSING`, 기본 `true`) 및 로캘 키 `PROP_PBF_ENABLE_COLLIDER_COLLISION`을 추가했다.
+  - `PbfObstacleData`(80B×16, `PbfSimParams` `448B → 1,728B`)와 `CollectPbfWorldObstacles`/`PopulatePbfLocalObstacles`를 구현해 씬의 활성 `ColliderComponent`(`BoxShape` OBB / `SphereShape` / `CapsuleShape`, Trigger·Disabled·자기 자신·범위 밖 제외)를 볼륨 로컬 공간(동적 선속도 포함)으로 전달했다.
+  - `EvaluatePbfObstacleSdf`를 통해 위치 제약 단계에서 표면 바깥으로 정확히 투영하고, 속도 확정 단계에서 마찰 기반 접선 미끄러짐 및 고속 충돌 사방 비산(Splash)·거품 급증을 처리했다.
+- **`ParticleFluidSSFR` GPU 타임스탬프 계측 & 3D SDF 보강 (`ParticleFluidSimulationManager.cpp`, `pbfSplatSdfCS.hlsl`, `postProcessAtmospherePS.hlsl`)**:
+  - `RenderScreenSpaceFluid`에 `BeginPassMetrics(L"ParticleFluidSSFR")` / `EndPassMetrics()`를 추가해 시뮬레이션(`ParticleFluidPBF`)과 SSFR 렌더링 GPU 비용을 분리 계측할 수 있게 했다.
+  - `ResolveLiquidSdf`의 내부 깊이 추정을 2-스텝(`1.2× / 3.0× voxelSize`)으로 보강하고 `DebugSdfMode` 필드를 정돈했다.
+- **착수부 거품 노이즈 패턴 개선 (`pbfWhitewaterSimCS.hlsl`, `pbfWhitewaterPS.hlsl`, `waterSurfacePS.hlsl`)**:
+  - `Splash` 빌보드의 방사 속도·수명을 착수 코어 주변에 집중시키고, 입자 시드별 도메인 워프·반전·위상 오프셋 및 `hemiTop` 하한(`0.62`)으로 도장 반복 및 검은 반점을 제거했다.
+  - `waterSurfacePS.hlsl`에 `C²`-연속 Quintic 보간 4-옥타브 회전 FBM(`PlungeRotatedFbm`)과 Mip 1.5 미세 기포 결합·외곽 반투명 기포막을 도입해 착수 풀의 직선 그물망 및 격자 타일 아티팩트를 해소했다.
+- **회귀 테스트 (`Engine/examples/ParticleFluidCheck.cpp`)**:
+  - `CheckPbfObstacleCollectionAndTransform`(회전 Box OBB·Sphere·Capsule 로컬 변환, 동적 선속도, Trigger/Disabled/Self/원거리 필터링, `sizeof(PbfSimParams) == 1728`)을 추가했다.
+- **검증 상태**:
+  - **검증 완료**: 사용자 `GenerateLocalization CompileShaders Engine Editor ParticleFluidCheck` 빌드 및 `ParticleFluidCheck` CTest 통과. `NatureValley` 라이브 에디터 MCP에서 임시 바위(`PbfTestRock` Box `ColliderComponent`) 충돌 갈라짐·사방 비산, `SdfVolume3D` 모드 동작, RTX 4090 Debug `16K(7.77 ms / 2941 MB)` · `32K(7.84 ms / 2944 MB)` · `64K(8.35 ms / 2946 MB)` 실측, 착수부 근접·정면 셰이더 핫리로드 및 오류 0건 확인 완료.
+  - **후속 메모**: 착수부 거품 및 폭포 세부 시각 품질에 대한 미세 불만족 여지가 남아 있어 추후 재방문 시 추가 튜닝 예정. Release 빌드 성능 계측은 미검증.
+
+### [2026-12-18] 트랙 D 5단계(마무리): `NavGrid` v2 영속성(XY·프로파일) 및 에디터 2D XY 오버레이
+
+- **`NavGrid` v2 바이너리 포맷 영속화 (`NavGrid.cpp`)**:
+  - 기존 `NavGridFileHeader`(40B)를 보존한 채 `NavGridFileVersion = 2` 및 16바이트 `NavGridFileMetadataV2`(`Plane`, `BakedAgentRadius`, `BakedAgentHeight`, `BakedMaxSlopeDegrees`)를 추가해 저장/로드 왕복을 구현했다.
+  - v1(`NavGridFileVersionV1 = 1`) 파일 로드 시에도 기본값(`XZ`, `0.4f / 1.8f / 45.0f`)으로 하위 호환 로드를 유지한다.
+- **에디터 2D XY `NavGrid` 디버그 오버레이 (`DebugRenderer.cpp`)**:
+  - `BuildNavGridLines`에서 `navGrid->Is2DXY()`를 분기해 XY 평면 셀 사각형 및 Frustum 컬링 박스를 2D 뷰포트에 정확히 그리도록 지원했다.
+- **회귀 테스트 (`Engine/examples/NavigationAICheck.cpp`)**:
+  - `TestNavigation2DXY`에 `NavGrid` v2(XY 평면 + 베이크 프로파일) 저장·재로드 왕복 검증을 추가했다.
+- **검증 상태**:
+  - **정적 확인 완료**: 코드 작성 및 v1/v2 포맷 크기 계약 검토 완료.
+  - **미검증**: 저장소 지침(`AGENTS.md` 2절)에 따라 AI는 빌드/테스트를 실행하지 않았으며, 사용자 환경에서 `Engine`·`Editor`·`NavigationAICheck` 빌드 및 `ctest` 통과, 에디터 2D 오버레이 시각 확인이 남아 있다.
+
+### [2026-12-18] UR-11 22차: 물리 광량·대기 투과율·EV100 노출 병행 옵션 (`P2-2` 완결)
+
+- **태양 대기 투과율 CPU 조회 및 `UsePhysicalUnits` 병행 모드 (`AtmosphereTransmittance.h/.cpp`, `SkyAtmosphereComponent.h`, `SceneEnvironment.h/.cpp`, `LightSystem.cpp`, `DeferredSceneLighting.cpp`)**:
+  - GPU LUT와 동일한 Bruneton/Neyret 파라미터로 CPU 측 `SampleAtmosphereTransmittance(sunCosZenith, altitudeMeters)`를 노출했다.
+  - `SkyAtmosphereComponent::UsePhysicalUnits`(`ALLOW_MISSING`, 기본 `false`, 기존 씬 100% 호환)를 추가하고, 활성 시 `LightSystem`에서 동기화 태양광에 대기 투과율(`SunTransmittance`) 색온도·광량 감쇠를 자동 적용하며 `DeferredSceneLighting`에서 `ShadowAmbientFloor`를 `0.0f`로 정렬한다.
+- **톤매핑 EV100 노출 병행 모드 (`PostProcessPipeline.cpp`, `postprocess_tonemappingPS.hlsl`, `Engine.csv`)**:
+  - `ToneMappingParams`(기존 32B ABI 불변)의 패딩 8바이트에 `ExposureEV100`(기본 `0.0`, `-10..16`)과 `ExposureMode`(`0 Linear / 1 Physical EV100`, 기본 `0`)을 추가해 `ExposureMode == 1`일 때 표준 물리 노출 `1 / (1.2 * exp2(EV100))`을 적용한다.
+  - `Engine.csv`에 3개 로캘 키(`PROP_SKY_USE_PHYSICAL_UNITS`, `PROP_POST_PROCESS_TONE_MAPPING_EXPOSURE_EV100`, `PROP_POST_PROCESS_TONE_MAPPING_EXPOSURE_MODE`)를 등록했다.
+- **검증 상태**:
+  - **검증 완료**: 사용자 `GenerateLocalization CompileShaders Engine Editor` 빌드 및 테스트 통과, `NatureValley` 라이브 에디터 MCP에서 `SkyAtmosphereComponent::UsePhysicalUnits = true` + `TimeOfDay = 17.38`(저각도 8° 노을 대기 투과율 감쇠) + `Tone Mapping` `ExposureMode = 1 / ExposureEV100 = 0` 정상 렌더링·D3D12/셰이더 오류 0건 확인 후 Undo 및 설정 원복 완료.
+
+### [2026-12-18] 트랙 D 4단계: 3D `NavMesh` `TerrainLayer` 비용·런타임 공간 인덱스·동적 장애물 (`NAV-L06`, `NAV-L10`, `NAV-L12`)
+
+- **`TerrainLayer` `Walkable` / `NavCost` 수집 (`NAV-L06`, `NavMesh.cpp`)**:
+  - `NavMeshBuildInput::CollectFromScene`의 `TerrainComponent` 순회에서 지배 레이어(`SplatData`/`SplatDataExtra`)의 `TerrainLayerAsset`을 읽어 `!Walkable`이면 삼각형을 제외하고 `NavCost`를 `triangleCosts`에 반영했다.
+  - `DefaultNavMeshBuilder::Build` 볼록 블록 병합 시 비용·영역(`polyA.cost != polyB.cost || polyA.area != polyB.area`) 경계를 보존한다.
+- **런타임 공간 인덱스 가속 (`NAV-L10`, `NavMesh.h/.cpp`)**:
+  - `NavMeshSpatialIndex`(`PolygonGridXZ`)를 지연 생성하고 `SetData`/`Clear`/`LoadFromFile` 시 무효화한다.
+  - 폴리곤 수 >64인 `NavMesh`의 `FindClosestPolygon`을 `[2m, 8m, 32m]` 단계적 공간 인덱스 질의로 가속(확정 시 즉시 반환, 미확정 시 전수 탐색 폴백)했다.
+- **`NavMesh` 동적 장애물 차단 (`NAV-L12`, `NavMesh.h/.cpp`)**:
+  - `IsPolygonDynamicBlocked`, `SetDynamicObstacleBox`, `SetDynamicObstacleSphere`, `ClearDynamicObstacles`를 추가하고, `FindPathInternal` 시작/목표 및 A* 이웃 완화(`tryRelaxNeighbor`)에서 동적 차단 폴리곤을 제외하도록 연결했다.
+- **회귀 테스트 (`Engine/examples/NavigationAICheck.cpp`)**:
+  - `TestNavMeshCostSpatialAndDynamicObstacles` 추가: 고비용 중앙 띠 우회(`NAV-L06`), 100폴리곤 공간 인덱스 `FindClosestPolygon` 정확성(`NAV-L10`), 동적 Box/Sphere 차단·목표 차단·`ClearDynamicObstacles` 복원(`NAV-L12`) 검증.
+- **검증 상태**:
+  - **정적 확인 완료**: 코드 작성 및 헤더 순환(SCC 0)·`.bamnavmesh` 파일 포맷 불변 검토 완료.
+  - **미검증**: 저장소 지침(`AGENTS.md` 2절)에 따라 AI는 빌드/테스트를 실행하지 않았으며, 사용자 환경에서 `Engine`·`NavigationAICheck`·`SDKConsumerCheck` 빌드 및 `ctest` 통과 확인이 남아 있다.
+
+### [2026-12-18] 트랙 D 3단계: 실제 2D XY 내비게이션 (`Collider2D` · `Tilemap` · `RigidBody2D` 어댑터: `NAV-2D01`~`2D04`, `NAV-A06`)
+
+- **`NavGrid` 2D XY 평면 모드 및 2D 베이크 (`NavGrid.h/.cpp`)**:
+  - `NAV-2D01`: `ENavGridPlane::{XZ, XY}` 도입 및 `WorldToCell`/`CellToWorld`/`SetDynamicObstacleBox`/`SetDynamicObstacleCircle`/`IsLineWalkable`/`FindPath`의 XY 분기 구현(2D XY 경로에서 `m_MaxStepHeight` 검사 생략 및 `m_Origin.z` 보존).
+  - `NAV-2D02`: `ComputeCollider2DAABB`, `CalculateSceneBounds2D`, `BakeObstaclesFromScene2D` 추가(`Collider2DComponent` Box/Circle/Capsule 오프셋·회전·스케일 반영, Trigger 및 `CollisionLayer` 마스크 필터링, 움직이는 엔티티 제외).
+  - `NAV-2D03`: `TilemapComponent` 청크(`chunks`, 음수 청크 키 포함) 및 `savedTiles` 수집, `UpdateTilemapCell2D` 부분 셀 갱신 API 구현(단순 배경 타일맵 오차단을 막기 위해 `Collider2DComponent` 동반 또는 `bakeTilemapObstacles=true`일 때만 장애물 베이크).
+- **2D/3D 백엔드 분리 및 `RigidBody2D` 어댑터 (`NavigationQuery.h/.cpp`, `NavigationSystem.cpp`)**:
+  - `NAV-2D04`: `ENavigationBackend::NavGridXY2D` 추가 및 `ResolveData`에서 `NavGridXZ`와 `NavGridXY2D` 엄격 분리(혼용 방지). `NavigationSystem::ProcessRegistry`에 XY `NavGrid` 평면 추종 및 Z 좌표/3D 회전 보존 추가.
+  - `NAV-A06`: `ENavigationMovementBackend::RigidBody2DVelocity` 추가(`NavigationQuery::ApplyMovementIntent` 및 `NavigationSystem`에서 `Dynamic RigidBody2DComponent` 속도 위임, Transform 직접 덮어쓰기 방지).
+- **회귀 테스트 (`Engine/examples/NavigationAICheck.cpp`)**:
+  - `TestNavigation2DXY` 추가: XY 경로 탐색·코너 컷 방지(`NAV-2D01`), `Collider2D` 오프셋/트리거/레이어 마스크(`NAV-2D02`), 음수 좌표 `Tilemap` 베이크 및 `UpdateTilemapCell2D` 부분 개방(`NAV-2D03`), 2D/3D 백엔드 분리·`RigidBody2DVelocity`·`NavAgent` XY 이동(`NAV-2D04`, `NAV-A06`) 검증.
+- **검증 상태**:
+  - **정적 확인 완료**: 코드 작성 및 헤더 의존성 경계 검토 완료.
+  - **미검증**: 저장소 지침(`AGENTS.md` 2절)에 따라 AI는 빌드/테스트를 실행하지 않았으며, 사용자 환경에서 `Engine`·`NavigationAICheck`·`SDKConsumerCheck` 빌드 및 `ctest` 통과 확인이 남아 있다.
+
+### [2026-12-18] UR-11 21차: Probe GI 다중 볼륨 씬 단위 아틀라스 공유(`P5-3`) · 후처리 유휴 HDR 타깃 자동 회수(`P5-4`)
+
+- **Probe GI 씬 단위 공유 캐시 (`P5-3` 완결: `DeferredSceneRenderer.h`, `DeferredSceneRaytracing.cpp`, `DeferredSceneRenderer.cpp`)**:
+  - `ProbeGIVolumeData::VolumeKey`(엔티티 ID)와 `SceneProbeGICache`(최대 4개 볼륨 LRU 슬롯, `__SceneProbeGI_<VolumeKey>_*` 공용 아틀라스)를 도입해 다중 뷰포트(Scene + Game View) 간 아틀라스를 공유(뷰당 약 7.4 MB 절감)하고, 동일 프레임·동일 볼륨의 중복 광선 추적을 스킵(GPU 추적 -50%)하도록 개선했다.
+  - 카메라가 다른 `ProbeGIVolumeComponent`로 이동해도 최대 4개 볼륨의 수렴 히스토리를 유지하며, 씬 전환 및 마지막 `DeferredSceneRenderer::Free()` 시 `ReleaseSharedProbeGICache`로 공유 RT를 안전하게 일괄 회수한다.
+- **후처리 유휴 HDR 중간 타깃 자동 회수 (`P5-4` 마감: `PostProcessPipeline.h/.cpp`)**:
+  - `PostProcessPipeline::ExecuteChain`에서 프레임별 `m_HdrRTNames[0/1]` 사용 여부를 추적하고, 60프레임 연속 미사용된 HDR 핑퐁 타깃을 `RenderTargetManager::RemoveRenderTarget`으로 자동 회수해 비활성 HDR 후처리 시 VRAM 점유를 0으로 유지한다(재활성 시 `EnsureHdrTarget` 지연 생성).
+- **검증 상태**:
+  - **검증 완료**: 사용자 `CompileShaders Engine Editor ProbeGridCheck` 빌드 및 `ProbeGridCheck` CTest 통과, `RenderingFeatureLab` 라이브 에디터 MCP에서 `GI Box` → `Dark Room` 다중 Probe GI 볼륨 전환(`probeGIActive = true`)·`NatureValley` 씬 복귀(`SceneProbeGICache::ClearAll`) 및 D3D12/셰이더 오류 0건 확인 완료.
+
+### [2026-12-18] 물 요소 통합 퀄리티 업그레이드 Phase Q5~Q6 (트랙 B): Sub-UV 애니메이션 플립북 Whitewater + 하이브리드 폭포 코어 수막 리본 (`EnableCoreSheet`)
+
+- **Phase Q4 핫리로드 다각도 MCP 검증 완료**:
+  - 정면·탑뷰·측면 역광 3각도 캡처에서 파란 유리 반사 및 역광 검은 후추 가루 제거, 호수 수면 아래 에메랄드 청록 기포 구름(`Turquoise Plume`) 및 360° 방사형 거품 확산, 핫리로드 오류 0건을 확인했다.
+- **Phase Q5 — 4×4 Sub-UV 애니메이션 플립북 Whitewater 파이프라인 (`Tools/Scripts/generate_whitewater_flipbook.py`, `ParticleFluidSimulationManager.h/.cpp`, `AtmosphereEffect.cpp`, `pbfWhitewaterPS.hlsl`)**:
+  - `1024×1024 RGBA8`(4×4 셀 × 256×256, `R=밀도, G=하이라이트/에지, B=상단 반구 산란, A=소프트 알파`) 빌트인 플립북 2종(`WaterSplashFlipbook.png`, `WaterMistFlipbook.png`) 생성 스크립트를 작성했다.
+  - `ParticleFluidSimulationManager::EnsureWhitewaterFlipbooks`가 Submit 단계에서 파일 존재 시 자동 로드(`EnsureResident`)하고, `AtmosphereEffect`가 `t2/t3, space1`에 바인딩하며 `pbfWhitewaterPS.hlsl`이 인접 2프레임 모션 블렌딩 Sub-UV 샘플링(미생성 시 도메인 왜곡 절차적 폴백)을 수행하도록 통합했다.
+- **Phase Q6 — 하이브리드 폭포 코어 수막 리본 (`ParticleFluidVolumeComponent.h`, `pbfCoreSheetVS/PS.hlsl`, `ParticleFluidSimulationManager.h/.cpp`, `AtmosphereEffect.cpp`, `Engine.csv`, `BINDING_LAYOUT.md`)**:
+  - `ParticleFluidVolumeComponent`에 `EnableCoreSheet`(기본 `false`, 기존 씬 하위 호환), `CoreSheetOpacity`(`0.76`), `CoreSheetScrollSpeed`(`2.8`) 및 `Engine.csv` 로캘 키 3행을 추가했다.
+  - 별도 Vertex Buffer 없이 `pbfCoreSheetVS.hlsl`에서 `SV_VertexID`로 `12×24` 포물선 곡면 수막 리본(에미터 폭·초기 속도·중력+씬 바람·호수 착수 시간 자동 추종)을 실시간 생성하고, `pbfCoreSheetPS.hlsl`에서 2층 Y축 스크롤링 `g_WaterFoamCaustics` 수포 실타래, 좌우/상하단 노이즈 찢어짐 페이드, 호수 광학 + Mie 역광 전방 산란 + Soft Depth-Fade로 PBF 입자·Whitewater 빌보드·호수 수면과 하나로 통합했다.
+- **Phase Q6 마감 튜닝 — 3겹 입체 수막·비대칭 바람 확산·SSFR 타원 실루엣 해체 (`pbfCoreSheetVS/PS.hlsl`, `pbfSsfrSplatCS.hlsl`, `pbfSsfrSmoothCS.hlsl`, `postProcessAtmospherePS.hlsl`)**:
+  - `pbfCoreSheetVS/PS`: C++ 정점 수(`1,728`)를 유지한 채 `3겹×6×16` 앞/중/뒤 대칭 입체 수막으로 재구성하고, 상단 시작 높이(`+0.62m`)·PBF 압력 팽창 폭(`1.10→1.42`)·바람 방향 비대칭 확산(`windShear`)·세로 비등방성 스트릭 UV·측면 그레이징 페이드(`smoothstep(0.06, 0.46, |N·V|)`)를 적용해 폭포 상단·좌우 바람 꼬리·측면 단면 분리를 해소했다.
+  - SSFR 고립 입자 해체: `pbfSsfrSplatCS`에서 타원 스트레치 완화(`2.45→1.50`) + 입자 ID 유기적 외곽 섭동 + 반경 확대(`2.10×`), `pbfSsfrSmoothCS` 필터 반경 확장(`8→10 px`), `postProcessAtmospherePS`에서 고립 외곽 입자(`isolatedFactor`)의 굴절/배경 감쇠를 완화해 타원형 젤리 알갱이를 물보라 분무로 자연스럽게 융합했다.
+- **검증 상태**:
+  - **검증 완료**: 사용자 `generate_whitewater_flipbook.py` 실행(플립북 2종 생성), `GenerateLocalization CompileShaders Engine Editor ParticleFluidCheck` 빌드 및 `ParticleFluidCheck` CTest 통과, `NatureValley` 라이브 에디터 MCP에서 셰이더 핫리로드 오류 0건·근접 정면/대각선 상단/정중앙/측면 역광 4각도 확인(`totalGpuTimeMs 7.77 ms`, `drawCalls 8`, `submittedVertices 26,322`).
+  - **미검증/후속**: `ParticleBudget = High(32K)`~`Ultra(64K)` 세부 패스별 GPU 타임스탬프 계측 및 Release 빌드 성능 검증.
+
+### [2026-12-18] 물 요소 통합 퀄리티 업그레이드 Phase Q4 (트랙 A): 다각도 5대 결함 제거 & 호수 3단계 착수 풀 고도화
+
+- **트랙 A + 트랙 B 마스터 설계 동기화 (`Docs/Plans/Rendering/ParticleFluidSdfPlan.md`, Notion `43a90b2f-7c8f-81f2-bdec-ddc3448786ac`)**:
+  - 4각도(정면·수중·탑뷰·측면 역광) MCP 검증 결과를 바탕으로 **Phase Q4(트랙 A) → Phase Q5(트랙 B-1: Sub-UV 플립북 Whitewater) → Phase Q6(트랙 B-2: 하이브리드 폭포 코어 수막 리본 `EnableCoreSheet` + `32K` 성능 계측)** 로드맵을 확정·기록했다.
+- **폭포 본체 3대 결함 수정 (`postProcessAtmospherePS.hlsl`, `pbfSsfrSplatCS.hlsl`)**:
+  - 낙하 수막 구간(`aerationFactor`)에서 실효 러프니스를 `0.48`로 높이고 Fresnel을 절제(`0.32×`)·하늘 반사 채도를 중화해 파란 유리 파편 반사를 제거했다.
+  - **Mie 역광 전방 산란**(`pow(dot(-V, L), 3.2)`)을 추가해 측면 역광에서 물줄기가 검은 후추 가루 대신 은빛·백색으로 빛나도록 교정했다.
+  - `EvaluateUnifiedWaterFoamMask`에 카메라 거리 기반 `mipLod` 및 거리 `softness` 확장을 도입해 흰 도트 앨리어싱 노이즈를 제거했고, `pbfSsfrSplatCS`의 공중 본체 반경을 `1.85×`로 복구해 파편화를 줄였다.
+- **호수 3단계 착수 풀 분화 & 360° 방사형 확산 (`waterFoamHistoryCS.hlsl`, `waterSurfacePS.hlsl`)**:
+  - `waterFoamHistoryCS.hlsl`에서 폭포 착수 원천 주변 반경(`q < 7.5`)에 **360° 방사형 바깥 확산(Semi-Lagrangian Advection)**을 상수 버퍼 ABI 불변(`dt ≈ FadeStep * 20`)으로 추가했다.
+  - `waterSurfacePS.hlsl`에 **1단계 착수 코어 Boil 미세 기포(Froth) + 법선 요동 → 2단계 깊은 수중 청록 기포 구름(`Turquoise Aerated Plume`) → 3단계 바깥 확산 그물망** 3단계 동심원 분화를 구현했다.
+- **Whitewater 도메인 왜곡 & 입체 반구 조명 (`pbfWhitewaterPS.hlsl`)**:
+  - UV 도메인 왜곡(Domain Warp) + 2층 `g_WaterFoamCaustics`로 동그란 솜 방울 실루엣을 깨고, 상단 태양 하이라이트 + 하단 호수 청록 바운스(`waterBounce`) 반구 조명을 적용했다.
+- **검증 상태**:
+  - **Phase Q3 4각도 검증 완료** (`34 FPS`, GPU `7.80 ms`, D3D12 오류 0건, 물 접촉 부위 ↔ `Splash`/`Mist` 위치 일치 확인).
+  - **Phase Q4 미검증**: HLSL 5개 파일 수정 완료, 사용자 `CompileShaders` 빌드 및 다각도 MCP 재확인 대기 (확인 후 바로 Phase Q5 Sub-UV 플립북 → Phase Q6 하이브리드 코어 수막 착수 예정).
+
+### [2026-12-18] 물 요소 통합 퀄리티 업그레이드 Phase Q3 본구현: 전용 GPU Whitewater(`Splash`+`Mist`) 소프트 빌보드 패스 + 폭포 안개·수막 정상화
+
+- **전용 GPU Whitewater 2차 레이어 신설 (`pbfWhitewaterSimCS/VS/PS.hlsl`, `ParticleFluidSimulationManager.h/.cpp`, `AtmosphereEffect.cpp`, `BINDING_LAYOUT.md`)**:
+  - `VolumeSlot`별 `WhitewaterBuffer`(48B × 4,096 = 192 KB)를 추가하고, `pbfWhitewaterSimCS.hlsl`에서 착수 지점(캐싱, CPU 쿼리 0회)의 **Type 0 `Splash`(위로 솟구치는 포물선 물보라 왕관)**와 **Type 1 `Mist`(피어올라 바람에 흩어지는 부드러운 물안개)**를 분리 시뮬레이션한 뒤 `TransitionStorageBufferToShaderRead`로 안전 전환한다.
+  - `AtmosphereEffect` HDR 패스 안에서 `pbfWhitewaterVS/PS`(`t0, space2` Root SRV via `BindInstanceBuffer`, `EBlendMode::AlphaBlend`)를 1 드로우콜로 합성하며, `gDepth`·`gTranslucentDepth` 기반 **Soft Depth-Fade**, 호수 **`g_WaterFoamCaustics`** 텍스처 및 **`WaterFoamRadiance`** 조명을 100% 공유해 호수 거품과 색감·질감을 일관되게 통합했다(모래알 지터를 유발하던 기존 `LocalFogVolumes` Mist 구 주입은 제거).
+- **폭포 본체 안개·수막 정상화 및 호수 착수 거품 코어 집중 (`postProcessAtmospherePS.hlsl`, `pbfFinalizeVelocityCS.hlsl`, `waterFoamHistoryCS.hlsl`, `DeferredSceneLighting.cpp`)**:
+  - `postProcessAtmospherePS.hlsl`에서 `ResolveVolume`(배경 안개)을 먼저 실행한 뒤 `bgFogAdd = sceneColor - rawBgAtUv`를 굴절 배경에 보존하고 폭포 표면 거리 안개를 별도 적용해 "안개 없는 초록 유리창" 현상을 근본 해결했으며, 낙하 수막의 공기 혼입(Aeration)과 세로 수포 실타래를 보강했다.
+  - `pbfFinalizeVelocityCS.hlsl`에서 호수 수면 도달 SSFR 본체 입자를 점박이 Splash 대신 100% 수면 흡수·소멸로 전환했고, `waterFoamHistoryCS.hlsl`·`CollectWaterWakeSources`의 폭포 착수 거품 반경·감쇠를 코어 중심으로 집중화했다.
+- **검증 상태**:
+  - **정적 확인 완료**, **미검증**: 사용자 빌드(`CompileShaders Engine Editor ParticleFluidCheck`), CTest 통과 및 `NatureValley` 라이브 에디터 MCP 실환경 검증 대기.
+
+### [2026-12-18] 물 요소 통합 퀄리티 업그레이드 Phase Q3 + Phase Q2 검은 점 버그 수정
+
+- **Phase Q2 MCP 검증 및 검은 점(Black Speckles) 버그 2건 수정 (`postProcessAtmospherePS.hlsl`, `AtmosphereEffect.cpp`)**:
+  - `get_editor_stats` 검증 결과 프레임드랍이 `6 FPS (146 ms, GPU 12.6 ms)` → **`37 FPS (25.4 ms, GPU 7.16 ms)`**로 6배 이상 완전 복구되고 D3D12/업로드 오류 0건, 호수 2층 레이스 거품 및 동심원 파동 정상 동작을 확인했다.
+  - 캡처에서 발견된 검은 점의 원인이 ① `gSsfrDepth`를 선형 필터(`gFluidLinearClamp`)로 읽어 배경(`1e6`)과 보간된 경계 픽셀이 30km 좌표로 폭발한 것과 ② `AtmosphereEffect`에 미바인딩된 `t16(gAerialPerspective)`을 읽는 `ApplyWaterAtmosphere` 호출임을 규명해, `gSsfrDepth`를 `g_PassSampler`(Point)로 전환하고 미바인딩 `ApplyWaterAtmosphere` 호출을 제거했다.
+- **Phase Q3 — 착수부 볼류메트릭 물안개(`Mist`) 자동 주입 + 공중 `Spray` & 세로 수포 실타래 강화 (`AtmosphereEffect.cpp`, `postProcessAtmospherePS.hlsl`)**:
+  - `AtmosphereEffect::SubmitPass`에서 활성 `ParticleFluidVolume`의 호수 착수 지점(엔티티별 캐싱, 평상시 CPU 쿼리 0회)을 계산해 `LocalFogVolumes` 빈 슬롯에 밝은 청백색 3D 볼류메트릭 물안개(`Mist`: 프랙탈 노이즈 + 바람 + 태양 전방 산란 + 자동 Depth-Fade)를 자동 주입했다(추가 GPU 패스 0개).
+  - `ShadeUnifiedWaterLiquid`에서 얇은 공중 비산 물방울(`airborneSpray`)을 어두운 굴절 대신 밝은 흰 물보라로 전환하고, 수직 낙하 구간 수포 실타래(`SampleSharedLiquidFoam`)와 공기 혼입 내부 산란을 강화했다.
+- **검증 상태**:
+  - **정적 확인 완료**, **미검증**: 사용자 빌드(`CompileShaders Engine Editor`) 및 `NatureValley` MCP 실환경 검증 대기.
+
+### [2026-12-18] 물 요소 통합 퀄리티 업그레이드 Phase Q2 + Phase Q1 프레임드랍(6 FPS) 근본 수정
+
+- **프레임드랍 원인 규명 및 즉시 수정 (`DirectX12RHI.cpp`, `ParticleFluidSimulationManager.cpp`, `DeferredSceneLighting.cpp`)**:
+  - `get_editor_stats` 프로파일링 결과 `totalGpuTimeMs = 12.6 ms`, `totalCpuTimeMs = 26.6 ms` 대비 `deltaTime = 146 ms(6 FPS)`가 확인되었고, `DirectX12RHI::UploadTextureData`의 `isSupportedFormat`에 `ETextureFormat::R32G32_FLOAT`가 누락되어 `EnsureSlotTerrainHeightmap` 업로드가 조용히 실패하면서 매 프레임 64×64 = 8,192회 지형/수면 쿼리가 반복 실행되던 결함을 발견했다.
+  - `DirectX12RHI::UploadTextureData`에 `R32G32_FLOAT` 지원을 추가하고, `EnsureSlotTerrainHeightmap` 실패 시 무한 재시도 방지 가드 및 `CollectWaterWakeSources` 폭포 착수 지점 캐싱(이동/파라미터 변경 또는 1.5초 주기로만 재계산)을 적용했다.
+- **Phase Q2 — SSFR 두께·거품 동시 2-Pass 블러 (`ParticleFluidSimulationManager.h/.cpp`, `pbfSsfrSmoothCS.hlsl`, `BINDING_LAYOUT.md`)**:
+  - `m_SsfrAttrSmoothA/B`(`R16G16_FLOAT`: `R=Thickness, G=Foam`)를 추가하고 `pbfSsfrSmoothCS.hlsl`에서 추가 Compute 패스 없이 깊이와 동시에 2회 Narrow-Range Bilateral Filter를 수행해 `t16, space3`(`gSsfrAttr`)로 출력하도록 확장했다.
+- **Phase Q2 — 호수 거품 텍스처 공유 · 폭포 수포 실타래 · 대기 안개/원근 통일 (`AtmosphereEffect.cpp`, `postProcessAtmospherePS.hlsl`)**:
+  - `AtmosphereEffect`에서 호수 `WaterSurfaceMaterial` 슬롯 1(`g_WaterFoamCaustics`, `t1, space1`)을 폭포 패스에 직접 바인딩하고, `SampleSharedLiquidFoam`에서 수직 낙하 구간을 Y축으로 늘려 흐르는 폭포 수포 실타래(Waterfall Streaks)와 공기 혼입 내부 산란을 구현했다.
+  - `postProcessAtmospherePS.hlsl`에서 `ResolveLiquidSdf`/`ResolveLiquidSsfr`를 `ResolveVolume`(글로벌·로컬 안개) **이전**으로 이동하고 적중 시 `surface` 좌표를 갱신해, 폭포 물줄기가 배경·호수와 동일한 글로벌 안개와 `ApplyWaterAtmosphere`(Aerial Perspective)를 받도록 통일했다.
+- **검증 상태**:
+  - **Phase Q1 검증 완료**: 사용자 빌드·`ParticleFluidCheck` CTest 통과 및 `NatureValley` MCP 확인(호수 자체 2층 레이스 거품 + 동심원 파동 확인, D3D12/유체 오류 0건).
+  - **Phase Q2 + 프레임드랍 수정 미검증**: 사용자 빌드(`CompileShaders Engine Editor ParticleFluidCheck`), FPS 복구(`get_editor_stats`) 및 `NatureValley` MCP 재확인 대기.
+
+### [2026-12-18] 물 요소 통합 퀄리티 업그레이드 Phase Q1: 호수 수면 흡수(Absorption) + GPU 파동·거품 인계(Hand-off)
+
+- **2채널 지형·수면 높이맵 및 입자 수면 흡수 (`ParticleFluidSimulationManager.cpp`, `pbfSolveDeltaPosCS.hlsl`, `pbfFinalizeVelocityCS.hlsl`)**:
+  - `EnsureSlotTerrainHeightmap`을 `R32G32_FLOAT` 2채널(`R = TerrainLocalY`, `G = WaterLocalY`)로 확장해 바위/지형 바닥과 호수 수면을 분리했다.
+  - `pbfSolveDeltaPosCS.hlsl`에서 지형/바위는 기존처럼 단단히 충돌·비산하고, 호수 수면(`WaterY > TerrainY + 0.02m`)은 입자가 수면 아래로 자연스럽게 잠기도록 충돌 하한을 완화했다.
+  - `DispatchPbfSimulation` Pass 6(`pbfFinalizeVelocityCS`)에도 2채널 높이맵을 바인딩해, 호수 수면 진입 시 약 22% 입자만 짧은 상향+방사형 물보라(Splash, 수명 `≤ 0.42s`)로 반발하고 나머지 입자는 수면 아래에서 급속 흡수·소멸하도록 전환했다(수면 위 SSFR 우유 판/원형 고리 찌꺼기 원천 제거).
+- **호수 GPU 파동(`waterWakeCS`) 및 지속 거품(`waterFoamHistoryCS`) 직접 인계 (`DeferredSceneLighting.cpp`, `waterFoamHistoryCS.hlsl`)**:
+  - `CollectWaterWakeSources`에서 활성 `ParticleFluidVolumeComponent`의 에미터 포물선 궤적과 `WaterQuery::SampleAt`의 교차점(선형 보간)을 계산해 착수 원천으로 등록하고, 저주파 맥동 흘수로 Tessendorf iWave(`waterWakeCS`)가 착수 지점에서 분산 동심원 파동을 지속 방출하도록 연결했다.
+  - `waterFoamHistoryCS.hlsl`에 정지 착수 원천(`speed < 1e-3`, `strength > 0`)의 유기적 노이즈 기반 방사형 착수 풀(Plunge Pool) 거품 누적 분기를 추가해, `waterSurfacePS.hlsl` 수정 없이 호수 자신의 2층 `WaterFoamMask` 거품과 `submerged` 수중 청록 기포가 자동 렌더링되도록 통합했다.
+- **계획 문서 동기화 (`Docs/Plans/Rendering/ParticleFluidSdfPlan.md`, Notion `43a90b2f-7c8f-81f2-bdec-ddc3448786ac`)**:
+  - 업계 표준 아키텍처 조사 결과를 반영해 4단계 물 통합 업그레이드 계획(**Phase Q1~Q4**)을 로컬 문서와 Notion에 기록했다.
+- **검증 상태**:
+  - **정적 확인 완료**: `R32G32_FLOAT` DXGI 매핑(`DirectX12Types.h`), `UpdateWaterWake`/`UpdateWaterFoamHistory`/`waterSurfaceVertex.hlsli` 시간 동기화 및 `waterSurfacePS.hlsl` `history.y`·`WaterWakeSample` 소비 경로 확인 완료.
+  - **미검증**: 사용자 빌드(`CompileShaders Engine Editor ParticleFluidCheck`), CTest 통과 및 `NatureValley` 라이브 에디터 MCP 실환경 검증 대기.
+
+### [2026-12-18] UR-11 20차: `NativeTSR` 출력 해상도(`DisplayW×H`) 초해상도 승격 (`P5-1` 완결)
+
+- **출력 해상도 히스토리 및 공용 업스케일 타깃 연결 (`DeferredSceneRenderer.h`, `DeferredScenePostProcess.cpp`, `ViewportDeferredPipeline.h`)**:
+  - `_TemporalColor0`·`_TemporalColor1` 히스토리 타깃과 `m_TemporalHistory`를 내부 렌더 해상도 대신 출력 해상도(`dispW × dispH`)로 생성·관리하도록 승격했다(`_MotionVectors`·`_ReactiveMask`는 내부 렌더 해상도 유지).
+  - `NativeTSR` 업스케일(`dispW != width || dispH != height`) 시 FSR과 공용 출력 타깃(`_FSROutput`, `dispW × dispH`)을 `temporalPass` 출력 0번에 연결하고 `HasUpscaledOutput()`을 추가해 `ViewportDeferredPipeline::GetFinalColorRTName()`이 FSR·NativeTSR 양쪽 업스케일 출력을 일관 반환하도록 통합했다.
+- **서브픽셀 지터 보정 업스케일링 (`temporalAAPS.hlsl`)**:
+  - `gColor`(내부 렌더 해상도 `renderSize`)와 `gHistory`(출력 해상도 `displaySize`)를 분리 조회하고, 각 출력 픽셀 중심 `uv * renderSize` 대비 지터 보정 서브픽셀 오프셋으로 3×3 가우시안 재구성 및 `displaySize` 5-tap Catmull-Rom 히스토리 누적을 구현했다(Native 100%에서는 기존 수식과 수학적 동일).
+- **검증 상태**:
+  - **검증 완료**: 사용자 `CompileShaders Engine Editor` 빌드 완료 및 `NatureValley` 라이브 에디터 MCP에서 `NativeTSR Quality`(`1280×720 → 1920×1080`, `fsrActive = false`, `temporalAAActive = true`) 실제 초해상도 업스케일링 출력·D3D12/셰이더 오류 0건 확인 후 `native` 원복 완료.
+
+### [2026-12-18] UR-11 19차: `R8_UNORM` Reactive Mask 생성 및 TAA/FSR 공용 연동 (`P3-4` 완결)
+
+- **Compute Reactive Mask 생성 (`generateReactiveMaskCS.hlsl`, `DeferredProfileShaders.cpp`)**:
+  - `ForwardTransparent` 직전 불투명 전용 HDR(`copyName`, `t0, space3`)과 합성 직후 HDR(`colorName`, `t1, space3`)의 Reinhard 톤 압축 차이를 비교해 반투명·파티클·수면·유리 덮임 영역을 `R8_UNORM`(`u2, space3`, FHD 약 2.1 MB)으로 자동 추출하는 `generateReactiveMaskCS`를 추가했다.
+- **TAA · AMD FSR 공용 연동 (`DeferredSceneRenderer.h`, `DeferredScenePostProcess.cpp`, `temporalAAPS.hlsl`)**:
+  - `ETemporalTarget::TemporalReactive`(`_ReactiveMask`)를 추가하고 `m_TranslucentMotionPassID` 직후(`temporalPass`의 `PrePassCopy`가 `copyName`을 덮어쓰기 전) `generateReactiveMaskCS`를 디스패치하도록 연결했다.
+  - AMD FSR 경로에 `fsrDesc.ReactiveMask`를 공급하고, Native TAA(`temporalAAPS.hlsl`, `t5, space3`)에서 `blendFactor = max(max(motionBlend, disocclusion), reactive * 0.85f)`를 적용해 반투명·파티클·수면 고스팅을 억제했다.
+- **검증 상태**:
+  - **검증 완료**: 사용자 `CompileShaders Engine Editor` 빌드 및 테스트 통과, `NatureValley` 라이브 에디터 MCP에서 Native TAA(`1920×1080`) 및 AMD FSR Quality(`1280×720 → 1920×1080`, `fsrActive = true`) 양쪽 경로 `_ReactiveMask` 연동 정상 렌더링·D3D12/셰이더 오류 0건 확인 후 설정 원복 완료.
+
+### [2026-12-18] 트랙 D 2단계: `NavGrid` 2.5D XZ 베이크 정확성·대규모 지형·Clearance 개편 (`NAV-G01`~`G09`)
+
+- **`NavGridBakeSettings` 및 `NavGrid::BakeFromScene` 신설 (`NavGrid.h/.cpp`, `SceneViewportNavigation.cpp`)**:
+  - `NAV-G01`: 에디터 `SceneViewportPanel::BakeSceneNavGrid`의 512 셀 하드 클램프(256m 초과 지형 잘림)를 제거하고, `maxGridExtent`(기본 `2048`) 초과 시 `cellSize`를 자동 스케일링하는 `NavGrid::BakeFromScene`으로 일원화했다.
+- **`NavGrid::BakeObstaclesFromScene` 정밀화 (`NavGrid.cpp`, `NavigationQuery.cpp`)**:
+  - `NAV-G02`~`G05`: `TerrainComponent` `IsComponentEnabled` 필터 추가, 타일 월드 AABB 기준 겹치는 격자 셀 범위만 순회(`O(T×cells)` 제거), `min(m_BakedMaxSlopeDegrees, terrain.WalkableMaxSlopeDeg)` 경사 제한 통일, 지형 존재 시 지형 밖 셀(`!hasTerrainHeight`) 차단(`blockCellsWithoutTerrain`, 평면 obstacle-only 씬 하위 호환 유지).
+  - `NAV-G06`~`G09`: 재베이크 시 `m_Walkable`/`m_DynamicObstacleCounts`/`m_CellHeights`/`m_CellCosts` 전체 리셋, 중첩 지형 높은 면 선택 시 이전 면 상태 초기화, 격자 밖 콜라이더 AABB 교집합 검사 조기 스킵, `cellY + m_MaxStepHeight` 이하 바닥 및 `cellY + m_BakedAgentHeight` 이상 천장/다리 Clearance 통과 처리.
+  - `NavigationQuery::CheckProfileCompatibility(const NavGrid&, ...)`에 `agentHeight` 호환성 검사 추가.
+- **회귀 테스트 (`Engine/examples/NavigationAICheck.cpp`)**:
+  - `TestNavGridBakeImprovements` 추가: 400m 규모 `BakeFromScene` 자동 스케일링(`NAV-G01`), 지형 밖 차단(`NAV-G02`), 에이전트 경사 제한(`NAV-G04`), 바닥/다리 Clearance(`NAV-G06`), 격자 밖 AABB 가장자리 보호(`NAV-G07`), 재베이크 초기화(`NAV-G08`) 검증.
+- **검증 상태**:
+  - **정적 확인 완료**: 코드 작성 및 기존 테스트 시나리오 정합성 검토 완료.
+  - **미검증**: 저장소 지침(`AGENTS.md` 2절)에 따라 AI는 빌드/테스트를 실행하지 않았으며, 사용자 환경에서 `Engine`·`Editor`·`NavigationAICheck` 빌드 및 `ctest` 통과 확인이 남아 있다.
+
 ### [2026-12-18] GPU 입자 유체(PBF) · 호수 머티리얼 통합(방안 A+B+C) 및 1차 마감 (후속 퀄리티 업그레이드 필요)
 
 - **방안 A — 호수 `WaterMaterial` 공유 및 공용 물리 광학 통합 (`ParticleFluidVolumeComponent.h`, `AtmosphereEffect.cpp`, `postProcessAtmospherePS.hlsl`, `BINDING_LAYOUT.md`)**:
@@ -20,6 +222,63 @@ This document tracks implementation details, architectural decisions, and techni
   - **거품(Whitewater/Foam) 실사 퀄리티 업그레이드**: 현재 SSFR 거품이 우유처럼 불투명하거나 입자 음영이 남는 문제를 근본 해결하기 위해 2차 Spray/Mist/Foam 빌보드 파티클 분리 및 호수 거품 텍스처(`g_WaterFoamCaustics`) 직접 공유 필요.
   - **SSFR 두께·거품 전용 블러 패스 및 수면 접합 일체화**: 수면 위 낱알/원형 고리 아티팩트 근본 제거 및 호수 수면과의 완벽한 광학·물보라 일체화 필요.
   - **`32K` 볼륨 GPU 타임스탬프 성능 계측** 후속 진행.
+
+### [2026-12-18] UR-11 18차: 톤매핑 패스 32³ 3D 컬러 그레이딩 LUT 통합 (`P2-1` 완결)
+
+- **32³ 3D LUT 삼선형 샘플링 및 내장 프리셋 (`tonemapping.hlsli`, `postprocess_tonemappingPS.hlsl`)**:
+  - `SampleColorGradingLutStrip`: 2D Strip 형식(`width = N*N`, `height = N`, 기본 32³ = `1024×32`) `Texture2D`(`t0, s0, space1`)에서 `GetDimensions`로 크기를 자동 감지하고 인접 Blue 슬라이스 간 3D 삼선형 보간을 수행하도록 구현했다(미바인딩 시 원본 색 유지).
+  - `ApplyBuiltInColorGrading`: 커스텀 LUT 텍스처 없이도 즉시 적용 가능한 내장 그레이딩 프리셋(`1 Neutral`, `2 Warm Filmic`, `3 Cool Teal-Orange`, `4 High Contrast Cinema`)을 추가했다.
+  - `ToneMappingParams`를 32바이트(`Exposure`, `Gamma`, `Mode`, `Srgb`, `LutStrength`, `LutPreset`, `LutPad`)로 확장하고 톤매핑·인코딩 직후, TPDF 디더링 직전에 LUT 블렌드를 배치했다.
+- **파이프라인·로캘·안전장치 (`PostProcessPipeline.cpp`, `PostProcessMaterialEffect.cpp`, `Engine.csv`)**:
+  - `ToneMappingMaterial`에 `LutStrength`(기본 `0.0`, `0..1`)와 `LutPreset`(기본 `0`, `0..4`)을 등록해 `PostProcessPanel`·MCP·프리셋 직렬화와 자동 연동했다.
+  - `PostProcessMaterialEffect::SubmitPass`에서 추가 텍스처 미바인딩 시 `rhi->BindTexture(nullptr, 0)`으로 이전 드로우콜의 `t0, space1` 잔류 SRV를 차단했다.
+  - `Engine.csv`에 `PROP_POST_PROCESS_TONE_MAPPING_LUT_STRENGTH`·`LUT_PRESET` 행을 추가하고 `MODE` 라벨에 `4 AgX Base / 5 AgX Punchy`를 반영했다.
+- **검증 상태**:
+  - **검증 완료**: 사용자 `GenerateLocalization CompileShaders Engine Editor` 빌드 완료 및 `NatureValley` 라이브 에디터 MCP 실환경 검증(`LutStrength`/`LutPreset` 파라미터 노출, `LutPreset = 2 Warm Filmic`·`LutStrength = 1.0` 실시간 색 그레이딩 반영 및 D3D12/셰이더 오류 0건 확인 후 `0.0/0` 원복 완료).
+  - **미검증**: 외부 2D Strip PNG(`1024×32`) 커스텀 LUT 텍스처 바인딩 시각 확인.
+
+### [2026-12-18] UR-11 `G0-1`: `RenderingFeatureLab` 자립화 · Git 추적 예외 · `S0~S9` 샷 카메라 및 원경 표지 배치
+
+- **외부 경로 제거 및 `.gitignore` 추적 예외 (`.gitignore`, `Assets/Scenes/RenderingFeatureLab.bamscene.json`)**:
+  - `RenderingFeatureLab.bamscene.json`의 외부 절대 경로 `I:/Assets/kenney_splat-pack/.../splat00.png`·`splat03.png`(14곳)를 빌트인 `Engine://Texture/Particle_SoftCircle.png`·`Engine://Texture/Particle_Ring.png`로 치환해 외부 경로 참조 0건을 달성했다.
+  - `.gitignore`에 `!/Assets/Scenes/`, `/Assets/Scenes/*`, `!/Assets/Scenes/RenderingFeatureLab.bamscene.json` 예외를 추가하고 `git check-ignore`로 추적 가능 상태를 확인했다.
+- **기준 장면 표준화 및 `S0~S9` 카메라·원경 표지 배치 (MCP 라이브 편집·저장)**:
+  - `Main Camera (overview)`(ID 1): `FOV = 60`, `NearPlane = 0.1`, `FarPlane = 10000`, `OverrideDepthOfField = false`.
+  - `Sky Atmosphere`(ID 3): 수동 2D HDR(`grasslands_sunset_4k.hdr`) 해제, `EnableDynamicSkyIBL = true`, `EnableAerialPerspective = true`, `Latitude = 30`, `TimeOfDay = 12`(D1 정오 60°), `EnableTimeProgression = false`.
+  - `GI probe volume (box)`(ID 22): `Size = [9.6, 5.8, 9.6]`, `ViewBias = 0.08`로 빛샘 억제 교정.
+  - `R0 Shot Cameras`(ID 161) 하위에 `Camera_S1_GIBox`~`Camera_S9_TAABarsChecker` 7종(ID 163~169) 및 `R0 Aerial Perspective Markers`(ID 162) 하위에 `AerialMarker_150m`/`600m`/`2500m`/`8000m` 4종(ID 170~173) 배치 완료.
+- **검증 상태**:
+  - **검증 완료**: 라이브 에디터 MCP `open_scene`/`save_scene` 완료, `unresolvedMissingResources = 0`, 외부 경로·2D HDR 참조 `0건`, `Scene View` `S0` 구도 캡처 확인.
+  - **미검증**: Release 빌드 단일 뷰 `F11` `R0` 전 샷 촬영 및 300프레임 `MetricsPanel` GPU ms 계측.
+
+### [2026-12-18] 트랙 D 1단계: 내비게이션 독립 질의 계층·Collider 프로파일·이동 어댑터 분리 (`NAV-A01`~`A05`, `NAV-A08`)
+
+- **`NavGrid` 베이크 프로파일 메타데이터 (`NavGrid.h/.cpp`)**:
+  - `m_BakedAgentRadius`(기본 `0.4f`) 및 `m_BakedMaxSlopeDegrees`(기본 `45.0f`)와 getter/setter를 추가하고 `BakeObstaclesFromScene` 시 기록하도록 확장했다(`.bamnavgrid` 바이너리 포맷은 불변 유지).
+- **독립 내비게이션 질의·프로파일·이동 어댑터 (`NavigationQuery.h/.cpp`, `NavigationSystem.h/.cpp`)**:
+  - `NavigationQuery` 정적 API 신설: `ResolveData`, `BuildProfileFromEntity`(3D `ColliderComponent` Box/Sphere/Capsule, 2D `Collider2DComponent`, `CharacterControllerComponent`, `NavAgentComponent` 기반 보수적 footprint + `NavigationProfileOverride`), `CheckProfileCompatibility`(`NavMesh`/`NavGrid`), `ProjectPoint`, `IsPointNavigable`, `IsSegmentNavigable`, `FindPath`, `FindPathForEntity`, `ComputePathFollowIntent`, `MoveEntityWithColliderSweep`(`PhysicsSystem::Sweep` 기반 다중 반복 벽 슬라이드 + 자기 콜라이더 제외), `ApplyMovementIntent`(`CharacterController` / `RigidBodyVelocity` / `ColliderSweepSlide` / `TransformDirect` + `NavigationSystem::IsExternallyControlled` 제어권 보호).
+  - `NavigationQuery.h`는 `Scene` 전방 선언과 최소 표준/엔진 헤더만 포함해 헤더 순환 의존(SCC 0)을 유지하며, `NavigationSystem::ProcessRegistry`는 `NavigationQuery::ResolveData`를 공유하도록 정리했다.
+- **회귀 테스트 (`Engine/examples/NavigationAICheck.cpp`)**:
+  - `TestIndependentNavigationQueryAndProfile` 추가: Transform-only 독립 질의, Box/Sphere/Capsule/Collider2D 프로파일 산출 및 Override, `IncompatibleProfile` 차단, `MoveEntityWithColliderSweep` 벽 슬라이드, `RigidBodyVelocity`/`CharacterController` 어댑터 및 외부 제어권 차단 검증.
+- **검증 상태**:
+  - **정적 확인 완료**: 코드 작성 및 헤더 의존성 정적 검토 완료.
+  - **미검증**: 저장소 지침(`AGENTS.md` 2절)에 따라 AI는 빌드/테스트를 실행하지 않았으며, 사용자 환경에서 `Engine`·`NavigationAICheck`·`SDKConsumerCheck` 빌드 및 `ctest` 통과 확인이 남아 있다.
+
+### [2026-12-18] UR-11 17차: CSM Pancaking(`DepthClipEnable=false`) · `SamplerDesc::MipLODBias` · Native TAA CAS · RTAO 알파 테스트(`P1-3`, `P1-5`, `P3-3`)
+
+- **문서 기준선 동기화 (`2ca16d66` → `c85bd638`)**:
+  - 로컬 [DevelopmentPriorities.md](../Plans/Roadmap/DevelopmentPriorities.md), [GraphicsQualityImprovementPlan.md](../Plans/Rendering/GraphicsQualityImprovementPlan.md) 및 Notion `18 · 통합 개발 로드맵`, `19 · Rendering Roadmap`, `22 · Graphics Quality`를 `c85bd638` 기준으로 동기화했다.
+- **CSM Pancaking (`P1-3` 완결: `RHIPipeline.h`, `DirectX12Pipeline.cpp`, `Renderer.h`, `RendererPasses.cpp`, `RendererPipeline.cpp`)**:
+  - `RHIPipelineDesc`에 `depthClipEnable`(기본 `true`)을 추가하고 동등성/해시 및 `DirectX12Pipeline::GeneratePipelineKey` 디스크 캐시 키와 `D3D12_RASTERIZER_DESC::DepthClipEnable`에 연결했다.
+  - `Renderer::m_DirectionalShadowPancaking` RAII 스코프를 방향광 직교 CSM 캐스케이드 루프에만 적용해(스포트/점광원 원근 섀도 제외) 상류 캐스터 Near 평면 클리핑을 원천 차단했다. (`SampleShadowPCF2x2` `GatherRed`, `VOGEL_DISK_16` + IGN, 텍셀 비례 `NormalBias`, DXR `0.006m` 바이어스, `CalcContactShadow` `Load` 전환은 기존 코드에서 기구현 확인.)
+- **`SamplerDesc::MipLODBias` & Native 100% TAA CAS (`P1-5` 완결: `SamplerDesc.h`, `DirectX12Sampler.cpp`, `ViewportDeferredPipeline.cpp`)**:
+  - `SamplerDesc`에 `MipLODBias`(`ALLOW_MISSING`, 기본 `0.0f`)를 추가하고 동등성/해시 및 `DirectX12Sampler`에 연결했다.
+  - `ViewportDeferredPipeline`에서 Native 100% + TAA 활성 시 내장 CAS가 `0.0f`로 강제 차단되던 경로를 `(std::min)(m_UpscalingSharpness, 0.25f)`로 개선했다.
+- **RTAO Bindless 알파 테스트 (`P3-3` 완결: `ambientOcclusion.hlsli`, `DeferredSceneRaytracing.cpp`, `raytracedAmbientOcclusionRTCS.hlsl`)**:
+  - `AmbientOcclusionParams`(176B ABI 불변)의 기존 패딩 슬롯을 활용해 `InstanceTable`을 전달하고, Bindless 활성 시 `raytracedAmbientOcclusionRTCS`가 `RAY_FLAG_FORCE_OPAQUE` 대신 `PassesAlphaTest`로 Masked 컷아웃 구멍을 투과하도록 구현했다.
+- **검증 상태**:
+  - **검증 완료**: 사용자 `CompileShaders Engine Editor` 빌드 완료 및 `NatureValley` 라이브 에디터 MCP 실환경 검증(CSM `Shadow` 패스 Pancaking 활성, `Native 100% + TAA` 내장 CAS 활성, `activeAmbientOcclusion = raytraced` RTAO Bindless 알파 테스트 실행 및 D3D12/셰이더 오류 0건 확인 후 AO 설정 원복 완료).
+  - **미검증**: `RenderingFeatureLab` `S4` Masked 판 근접 RTAO A/B 정밀 비교 및 `ShaderGraphCheck` CTest 실행.
 
 ### [2026-12-18] UR-11 16차: `D32_FLOAT` 깊이 통일 · `GBuffer_Position` 제거 및 `GBuffer_Picking` 분리(P5-4)
 

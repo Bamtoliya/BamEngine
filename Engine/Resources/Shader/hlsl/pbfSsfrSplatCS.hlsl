@@ -50,10 +50,12 @@ void main(uint3 dispatchId : SV_DispatchThreadID)
     float2 uv = ndc * float2(0.5f, -0.5f) + 0.5f;
     float2 centerPx = uv * float2(SsfrScreenWidth, SsfrScreenHeight);
 
-    float renderRadius = max(SsfrParticleRadius * 2.15f, 0.05f);
-    float baseRadiusPx = clamp(renderRadius * abs(SsfrProjY) * (0.5f * float(SsfrScreenHeight)) / viewPos.z, 1.5f, 13.0f);
+    // Phase Q4/Q6: 공중 낙하 본체는 빈틈(파편화)을 줄이도록 2.10배로 융합하고, 수면 흡수 직전 입자(age < 0.35s)만 축소
+    float ageScale = lerp(0.42f, 1.0f, smoothstep(0.02f, 0.35f, p.PositionAndAge.w));
+    float renderRadius = max(SsfrParticleRadius * 2.10f * ageScale, 0.042f);
+    float baseRadiusPx = clamp(renderRadius * abs(SsfrProjY) * (0.5f * float(SsfrScreenHeight)) / viewPos.z, 1.5f, 14.0f);
 
-    // 속도 방향 타원체(Anisotropic Velocity-Stretched Ellipsoid): 떨어지는 물줄기·비산 물방울에서 구슬 형태 제거
+    // 완화된 속도 방향 스트릭 + 입자별 유기적 외곽 흔들림(Organic Edge Warp)으로 매끈한 타원 젤리 윤곽 해체
     float3 worldVel = mul((float3x3)SsfrLocalToWorld, p.VelocityAndFoam.xyz);
     float3 viewVel = mul((float3x3)SsfrView, worldVel);
     float2 screenVel = float2(viewVel.x, -viewVel.y);
@@ -61,10 +63,10 @@ void main(uint3 dispatchId : SV_DispatchThreadID)
     float2 velDir = (screenSpeed > 0.25f) ? (screenVel / screenSpeed) : float2(0.0f, 1.0f);
     float2 perpDir = float2(-velDir.y, velDir.x);
 
-    float stretch = clamp(1.0f + screenSpeed * 0.14f, 1.0f, 2.5f);
+    float stretch = clamp(1.0f + screenSpeed * 0.075f, 1.0f, 1.50f);
     float squash = 1.0f / sqrt(stretch);
-    float majorRadPx = clamp(baseRadiusPx * stretch, 1.5f, 18.0f);
-    float minorRadPx = clamp(baseRadiusPx * squash, 1.25f, 12.0f);
+    float majorRadPx = clamp(baseRadiusPx * stretch, 1.5f, 16.5f);
+    float minorRadPx = clamp(baseRadiusPx * squash, 1.25f, 11.5f);
     int rInt = int(ceil(majorRadPx));
 
     int minX = max(int(floor(centerPx.x)) - rInt, 0);
@@ -75,6 +77,8 @@ void main(uint3 dispatchId : SV_DispatchThreadID)
     float invMajor = 1.0f / max(majorRadPx, 1.0f);
     float invMinor = 1.0f / max(minorRadPx, 1.0f);
     uint foamFixed = uint(saturate(p.VelocityAndFoam.w) * 65535.0f);
+    float pPhase0 = PbfRand01(idx, 11u) * 6.2831853f;
+    float pPhase1 = PbfRand01(idx, 12u) * 6.2831853f;
 
     [loop]
     for (int py = minY; py <= maxY; ++py)
@@ -85,7 +89,14 @@ void main(uint3 dispatchId : SV_DispatchThreadID)
             float2 d = (float2(px, py) + 0.5f) - centerPx;
             float along = dot(d, velDir) * invMajor;
             float across = dot(d, perpDir) * invMinor;
-            float d2 = along * along + across * across;
+            float rawD2 = along * along + across * across;
+            if (rawD2 >= 1.15f)
+                continue;
+
+            // 입자별 저주파 각도 섭동으로 완벽한 타원 윤곽을 자연스러운 물방울/수포 실루엣으로 깨뜨림
+            float ang = atan2(across, along);
+            float wobble = 1.0f + 0.16f * sin(ang * 3.0f + pPhase0) + 0.10f * cos(ang * 5.0f - pPhase1);
+            float d2 = rawD2 * wobble;
             if (d2 >= 1.0f)
                 continue;
 

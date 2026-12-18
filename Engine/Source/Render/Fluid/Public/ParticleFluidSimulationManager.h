@@ -2,6 +2,7 @@
 
 #include "Engine_API.h"
 #include "ParticleFluidVolumeComponent.h"
+#include "Texture.h"
 
 #include <entt/entity/registry.hpp>
 #include <array>
@@ -17,12 +18,18 @@ namespace Engine
     class RHITexture;
 
     inline constexpr uint32 PBF_MAX_INTERACTORS = 8u;
+    inline constexpr uint32 PBF_MAX_OBSTACLES = 16u;
     inline constexpr uint32 PBF_FLAG_RESET = 1u << 0u;
     inline constexpr uint32 PBF_FLAG_TERRAIN_COLLISION = 1u << 1u;
     inline constexpr uint32 PBF_FLAG_WHITEWATER = 1u << 2u;
     inline constexpr uint32 PBF_FLAG_CONTAIN_IN_BOX = 1u << 3u;
     inline constexpr uint32 PBF_FLAG_HAS_TERRAIN_HEIGHTMAP = 1u << 4u;
+    inline constexpr uint32 PBF_FLAG_COLLIDER_COLLISION = 1u << 5u;
     inline constexpr uint32 PBF_TERRAIN_HEIGHTMAP_DIM = 64u;
+
+    inline constexpr uint32 PBF_OBSTACLE_BOX = 0u;
+    inline constexpr uint32 PBF_OBSTACLE_SPHERE = 1u;
+    inline constexpr uint32 PBF_OBSTACLE_CAPSULE = 2u;
 
     struct PbfInteractorData
     {
@@ -30,6 +37,17 @@ namespace Engine
         vec4 LocalVelocityAndStrength{ 0.0f };
     };
     static_assert(sizeof(PbfInteractorData) == 32, "PbfInteractorData must be 32 bytes");
+
+    // 볼륨 로컬 공간 기준 해석적 장애물 SDF (Box OBB / Sphere / Capsule Y, 80 bytes)
+    struct PbfObstacleData
+    {
+        vec4 LocalToObsRow0{ 1.0f, 0.0f, 0.0f, 0.0f }; // xyz: 로컬 X단위축, w: -dot(X, center)
+        vec4 LocalToObsRow1{ 0.0f, 1.0f, 0.0f, 0.0f }; // xyz: 로컬 Y단위축, w: -dot(Y, center)
+        vec4 LocalToObsRow2{ 0.0f, 0.0f, 1.0f, 0.0f }; // xyz: 로컬 Z단위축, w: -dot(Z, center)
+        vec4 ExtentsAndType{ 0.5f, 0.5f, 0.5f, 0.0f }; // Box: halfExtents, Sphere: (r,r,r), Capsule: (r,halfCyl,r), w: type
+        vec4 VelocityAndFriction{ 0.0f, 0.0f, 0.0f, 0.25f }; // xyz: 볼륨 로컬 선속도(m/s), w: 마찰 계수
+    };
+    static_assert(sizeof(PbfObstacleData) == 80, "PbfObstacleData must be 80 bytes");
 
     struct PbfWorldInteractor
     {
@@ -39,7 +57,20 @@ namespace Engine
         f32 Strength = 1.0f;
     };
 
-    // pbfFluid.hlsli의 PbfSimParams (b0, space3, RHI CBV slot 2)와 1:1 일치 (448 bytes)
+    struct PbfWorldObstacle
+    {
+        entt::entity Owner = entt::null;
+        uint32 ShapeType = PBF_OBSTACLE_BOX;
+        vec3 WorldCenter{ 0.0f };
+        vec3 WorldAxisX{ 1.0f, 0.0f, 0.0f };
+        vec3 WorldAxisY{ 0.0f, 1.0f, 0.0f };
+        vec3 WorldAxisZ{ 0.0f, 0.0f, 1.0f };
+        vec3 WorldExtents{ 0.5f, 0.5f, 0.5f }; // Box: halfExtents, Sphere: (r,r,r), Capsule: (r, halfCyl, r)
+        vec3 WorldVelocity{ 0.0f };
+        f32 Friction = 0.25f;
+    };
+
+    // pbfFluid.hlsli의 PbfSimParams (b0, space3, RHI CBV slot 2)와 1:1 일치 (1,728 bytes)
     struct PbfSimParams
     {
         uint32 MaxParticles = 32768u;
@@ -79,26 +110,54 @@ namespace Engine
         f32 ParticleMass = 1.0f;
 
         vec4 TerrainFloorPlane{ 0.0f, 1.0f, 0.0f, -10.0f };
-        vec4 PadParams{ 0.0f };
+        f32 DebugSdfMode = 1.0f;
+        uint32 ObstacleCount = 0u;
+        uint32 Pad0 = 0u;
+        uint32 Pad1 = 0u;
 
         PbfInteractorData Interactors[PBF_MAX_INTERACTORS]{};
+        PbfObstacleData Obstacles[PBF_MAX_OBSTACLES]{};
     };
-    static_assert(sizeof(PbfSimParams) == 448, "PbfSimParams must match pbfFluid.hlsli (448 bytes)");
+    static_assert(sizeof(PbfSimParams) == 1728, "PbfSimParams must match pbfFluid.hlsli (1728 bytes)");
 
-    // Phase L3(3D SDF) / Phase L4(SSFR) 렌더링 패스 소비용 읽기 전용 뷰
+    inline constexpr uint32 PBF_WHITEWATER_MAX_PARTICLES = 4096u;
+
+    struct GpuWhitewaterParticle
+    {
+        vec4 PosAndAge{ 0.0f, 0.0f, 0.0f, -1.0f };
+        vec4 VelAndMaxAge{ 0.0f, 0.0f, 0.0f, 1.0f };
+        vec4 SizeRotTypeSeed{ 0.0f, 0.0f, 0.0f, 0.0f };
+    };
+    static_assert(sizeof(GpuWhitewaterParticle) == 48, "GpuWhitewaterParticle must match pbfWhitewater*.hlsl (48 bytes)");
+
+    // Phase L3(3D SDF) / Phase L4(SSFR) / Phase Q3(Whitewater 빌보드) 렌더링 패스 소비용 읽기 전용 뷰
     struct ActiveParticleFluidView
     {
         entt::entity Entity = entt::null;
         RHIBuffer* ParticleBuffer = nullptr;
         RHIBuffer* HashGridBuffer = nullptr;
+        RHIBuffer* WhitewaterBuffer = nullptr;
         RHITexture* SdfVolumeSRV = nullptr;
         uint32 MaxParticles = 0u;
+        uint32 WhitewaterCount = 0u;
         mat4 LocalToWorld{ 1.0f };
         mat4 WorldToLocal{ 1.0f };
         vec3 BoundsHalfExtents{ 8.0f, 10.0f, 8.0f };
         f32 ParticleRadius = 0.08f;
         vec3 LiquidColor{ 0.12f, 0.42f, 0.52f };
         EParticleFluidSurfaceMode SurfaceMode = EParticleFluidSurfaceMode::ScreenSpaceFluid;
+        // Phase Q6: 하이브리드 폭포 코어 수막 리본 파라미터
+        bool EnableCoreSheet = false;
+        f32 CoreSheetOpacity = 0.76f;
+        f32 CoreSheetScrollSpeed = 2.8f;
+        vec3 CoreEmitWorld{ 0.0f };
+        vec3 CoreAxisX{ 1.0f, 0.0f, 0.0f };
+        f32 CoreHalfWidth = 2.0f;
+        f32 CoreThickness = 0.35f;
+        vec3 CoreVelWorld{ 0.0f, -2.0f, 2.0f };
+        vec3 CoreAccelWorld{ 0.0f, -9.81f, 0.0f };
+        f32 CoreFallTime = 1.4f;
+        f32 CoreWaterY = 0.0f;
     };
 
     ENGINE_API PbfSimParams BuildPbfSimParams(
@@ -122,6 +181,18 @@ namespace Engine
         const mat4& worldToLocal,
         const std::vector<PbfWorldInteractor>& worldInteractors) noexcept;
 
+    ENGINE_API std::vector<PbfWorldObstacle> CollectPbfWorldObstacles(
+        const entt::registry& registry,
+        const std::unordered_map<entt::entity, vec3>& prevPositions,
+        std::unordered_map<entt::entity, vec3>& nextPositions,
+        f32 dt);
+
+    ENGINE_API uint32 PopulatePbfLocalObstacles(
+        PbfSimParams& params,
+        entt::entity fluidEntity,
+        const mat4& worldToLocal,
+        const std::vector<PbfWorldObstacle>& worldObstacles) noexcept;
+
     class ENGINE_API ParticleFluidSimulationManager
     {
     public:
@@ -141,8 +212,13 @@ namespace Engine
 
         const std::vector<ActiveParticleFluidView>& GetActiveVolumes() const noexcept { return m_ActiveViews; }
         RHITexture* GetSsfrDepthSRV() const noexcept { return m_SsfrDepthSmoothB; }
+        RHITexture* GetSsfrAttrSRV() const noexcept { return m_SsfrAttrSmoothB; }
         RHITexture* GetSsfrThicknessSRV() const noexcept { return m_SsfrThicknessU32; }
         RHITexture* GetSsfrFoamSRV() const noexcept { return m_SsfrFoamU32; }
+        RHIPipeline* GetWhitewaterDrawPipeline() const noexcept { return m_WhitewaterDrawPipeline; }
+        RHIPipeline* GetCoreSheetDrawPipeline() const noexcept { return m_CoreSheetDrawPipeline; }
+        RHITexture* GetWhitewaterSplashFlipbookSRV() const noexcept;
+        RHITexture* GetWhitewaterMistFlipbookSRV() const noexcept;
         vec3 GetSsfrLiquidColor() const noexcept { return m_SsfrLiquidColor; }
         bool HasActiveSsfrVolumes() const noexcept { return m_HasActiveSsfrVolumes; }
         uint32 GetAllocatedSlotCount() const noexcept;
@@ -157,20 +233,34 @@ namespace Engine
             uint32 MaxParticles = 0u;
             RHIBuffer* ParticleBuffer = nullptr;
             RHIBuffer* HashGridBuffer = nullptr;
+            RHIBuffer* WhitewaterBuffer = nullptr;
             RHITexture* SdfVolume = nullptr;
             RHITexture* TerrainHeightTex = nullptr;
             vec3 BakedTerrainOrigin{ 0.0f };
             vec3 BakedTerrainExtents{ 0.0f };
             bool HasBakedTerrain = false;
+            vec3 PlungeEmitCache{ 0.0f };
+            vec3 PlungeVelCache{ 0.0f };
+            vec3 PlungeWindCache{ 0.0f };
+            vec3 PlungeWorld{ 0.0f };
+            f32 PlungeRadius = 1.4f;
+            f32 PlungeSpeed = 6.0f;
+            f32 PlungeFallTime = 1.4f;
+            bool HasPlungeWater = false;
+            bool HasBakedPlunge = false;
             uint32 SpawnCursor = 0u;
             f32 SpawnAccumulator = 0.0f;
+            uint32 WhitewaterCursor = 0u;
+            f32 WhitewaterSpawnAccum = 0.0f;
             bool NeedsReset = true;
+            bool WhitewaterNeedsReset = true;
             uint64 LastUsedFrame = 0u;
 
             bool IsAllocated() const noexcept { return ParticleBuffer != nullptr && HashGridBuffer != nullptr && SdfVolume != nullptr; }
         };
 
         bool EnsurePipelines();
+        void EnsureWhitewaterFlipbooks();
         bool EnsureSlotBuffers(RHI* rhi, VolumeSlot& slot, EParticleFluidBudget budget);
         void EnsureSlotTerrainHeightmap(RHI* rhi, const entt::registry& registry, VolumeSlot& slot,
             const mat4& worldMatrix, const mat4& worldToLocal, const vec3& halfExtents);
@@ -184,6 +274,7 @@ namespace Engine
         std::array<VolumeSlot, PBF_MAX_ACTIVE_VOLUMES> m_Slots{};
         std::vector<ActiveParticleFluidView> m_ActiveViews{};
         std::unordered_map<entt::entity, vec3> m_PrevInteractorPositions{};
+        std::unordered_map<entt::entity, vec3> m_PrevObstaclePositions{};
 
         RHIPipeline* m_PredictPipeline = nullptr;
         RHIPipeline* m_HashClearPipeline = nullptr;
@@ -195,13 +286,22 @@ namespace Engine
         RHIPipeline* m_SsfrClearPipeline = nullptr;
         RHIPipeline* m_SsfrSplatPipeline = nullptr;
         RHIPipeline* m_SsfrSmoothPipeline = nullptr;
+        RHIPipeline* m_WhitewaterSimPipeline = nullptr;
+        RHIPipeline* m_WhitewaterDrawPipeline = nullptr;
+        RHIPipeline* m_CoreSheetDrawPipeline = nullptr;
         RHISampler* m_LinearClampSampler = nullptr;
+
+        ResourceHandle<Texture> m_SplashFlipbook{};
+        ResourceHandle<Texture> m_MistFlipbook{};
+        bool m_FlipbooksChecked = false;
 
         RHITexture* m_SsfrDepthU32 = nullptr;
         RHITexture* m_SsfrThicknessU32 = nullptr;
         RHITexture* m_SsfrFoamU32 = nullptr;
         RHITexture* m_SsfrDepthSmoothA = nullptr;
         RHITexture* m_SsfrDepthSmoothB = nullptr;
+        RHITexture* m_SsfrAttrSmoothA = nullptr;
+        RHITexture* m_SsfrAttrSmoothB = nullptr;
         uint32 m_SsfrWidth = 0u;
         uint32 m_SsfrHeight = 0u;
         vec3 m_SsfrLiquidColor{ 0.12f, 0.42f, 0.52f };
