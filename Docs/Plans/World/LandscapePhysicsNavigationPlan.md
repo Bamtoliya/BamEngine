@@ -1,6 +1,7 @@
 # 랜드스케이프 물리·내비게이션 정상화 계획
 
 상태(2026-12-14): 0~4단계 엔진 작업을 마쳤다. 0단계(지형 물리 충돌), 1단계(PIE 복원 Nav 재등록), 2단계(베이크 진단), 3단계(움직이는 엔티티 제외·장애물 제외·`WalkableMaxSlopeDeg` 일치), 4단계(2·3차 연결 공간 해시 및 평평한 영역 볼록 블록 병합 `NAV-L04`, 다층 퍼널 세그먼트 분할) 모두 반영되었고 `NavigationAICheck` 전체 통과를 사용자가 보고했다. 다음은 5단계(UR-02 측정, 식생 4·5단계) 및 `Terrain` 씬 베이크 수치 재확인이다.
+후속(2026-12-18, 트랙 D 1~5단계 완료): `NavigationQuery` 독립 질의·Collider 기반 프로파일·Sweep/Slide·이동 어댑터(`NAV-A01`~`A06`, `A08`), `NavGrid` 256m+ 자동 스케일링·Clearance(`NAV-G01`~`G09`) 및 2D XY/`Collider2D`/`Tilemap`·v2 영속성(`NAV-2D01`~`2D04`), 3D `NavMesh` `TerrainLayer` 비용·공간 인덱스·동적 장애물(`NAV-L06`, `L10`, `L12`), 에디터 2D XY 오버레이까지 반영하고 사용자 `Engine`·`Editor`·`NavigationAICheck`·`SDKConsumerCheck` 빌드 및 전체 테스트 통과를 확인했다.
 설계 배경과 NAV-* 항목의 상세는 Notion의 Navigation 계획을 따른다. 이 문서는 순서·계약·완료 기준만 둔다.
 
 ## 배경 (사용자 보고, 2026-12-13)

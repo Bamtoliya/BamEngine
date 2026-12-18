@@ -24,6 +24,7 @@ private:
 public:
 	using ExternalControllerCheckFn = bool(*)(const entt::registry&, entt::entity);
 	static void SetExternalControllerCheck(ExternalControllerCheckFn fn);
+	[[nodiscard]] static bool IsExternallyControlled(const entt::registry& world, entt::entity entity);
 
 	static NavigationSystem* Create(void* arg = nullptr);
 	virtual void Free() override;

@@ -3,6 +3,7 @@
 #include "Scene.h"
 #include "ColliderComponent.h"
 #include "TerrainComponent.h"
+#include "TerrainLayerAsset.h"
 #include "TransformComponent.h"
 #include "WorldTransformComponent.h"
 #include "FlagComponent.h"
@@ -407,6 +408,9 @@ bool NavMeshBuildInput::CollectFromScene(const Scene& scene)
 		}
 
 		const bool hasAttr = terrain.AttributeData.size() == static_cast<size_t>(axisCount) * axisCount;
+		const size_t sampleCount = static_cast<size_t>(axisCount) * axisCount;
+		const bool hasSplat0 = terrain.SplatData.size() == sampleCount * 4;
+		const bool hasSplat1 = terrain.SplatDataExtra.size() == sampleCount * 4;
 		for (uint32 z = 0; z < res; ++z)
 		{
 			for (uint32 x = 0; x < res; ++x)
@@ -425,9 +429,9 @@ bool NavMeshBuildInput::CollectFromScene(const Scene& scene)
 
 				bool skipTri1 = false;
 				bool skipTri2 = false;
+				const size_t a00 = static_cast<size_t>(z) * axisCount + x;
 				if (hasAttr)
 				{
-					const size_t a00 = static_cast<size_t>(z) * axisCount + x;
 					const size_t a10 = a00 + 1;
 					const size_t a01 = a00 + axisCount;
 					const size_t a11 = a01 + 1;
@@ -441,19 +445,53 @@ bool NavMeshBuildInput::CollectFromScene(const Scene& scene)
 					skipTri2 = b00 || b11 || b10;
 				}
 
+				f32 cellCost = 1.0f;
+				if (hasSplat0 && !terrain.Layers.empty())
+				{
+					uint32 dominantLayer = 0;
+					uint8 maxWeight = 0;
+					for (uint32 l = 0; l < TerrainComponent::MaxLayers; ++l)
+					{
+						uint8 w = 0;
+						if (l < 4) w = terrain.SplatData[a00 * 4 + l];
+						else if (hasSplat1) w = terrain.SplatDataExtra[a00 * 4 + (l - 4)];
+						if (w > maxWeight)
+						{
+							maxWeight = w;
+							dominantLayer = l;
+						}
+					}
+					if (maxWeight > 0 && dominantLayer < terrain.Layers.size())
+					{
+						if (const auto* layerAsset = terrain.Layers[dominantLayer].Layer.Get())
+						{
+							const auto& layerSettings = layerAsset->GetSettings();
+							if (!layerSettings.Walkable)
+							{
+								skipTri1 = true;
+								skipTri2 = true;
+							}
+							else
+							{
+								cellCost = std::max(1.0f, layerSettings.NavCost);
+							}
+						}
+					}
+				}
+
 				if (!skipTri1)
 				{
 					indices.push_back(i00);
 					indices.push_back(i01);
 					indices.push_back(i11);
-					triangleCosts.push_back(1.0f);
+					triangleCosts.push_back(cellCost);
 				}
 				if (!skipTri2)
 				{
 					indices.push_back(i00);
 					indices.push_back(i11);
 					indices.push_back(i10);
-					triangleCosts.push_back(1.0f);
+					triangleCosts.push_back(cellCost);
 				}
 			}
 		}
@@ -833,7 +871,7 @@ bool DefaultNavMeshBuilder::Build(const NavMeshBuildInput& input, NavMeshData& o
 						continue;
 					}
 					const auto& polyB = outData.polygons[static_cast<size_t>(pB)];
-					if (std::abs(polyA.cost - polyB.cost) > 1e-4f)
+					if (std::abs(polyA.cost - polyB.cost) > 1e-4f || polyA.area != polyB.area)
 					{
 						continue;
 					}
@@ -1146,16 +1184,44 @@ bool NavMesh::BuildFromScene(const Scene& scene, const NavMeshBuildSettings& set
 	return Build(input, builder);
 }
 
+namespace Engine
+{
+	struct NavMeshSpatialIndex
+	{
+		PolygonGridXZ grid;
+		explicit NavMeshSpatialIndex(const NavMeshData& data) : grid(data) {}
+	};
+}
+
+NavMesh::~NavMesh() = default;
+
+void NavMesh::EnsureSpatialIndex() const
+{
+	if (!m_SpatialIndex && IsValid())
+	{
+		m_SpatialIndex = std::make_shared<NavMeshSpatialIndex>(m_Data);
+	}
+}
+
+void NavMesh::InvalidateSpatialIndex()
+{
+	m_SpatialIndex.reset();
+}
+
 void NavMesh::SetData(NavMeshData data)
 {
 	m_Data = std::move(data);
 	m_MovementEdges.clear();
+	m_DynamicObstacleCounts.clear();
+	InvalidateSpatialIndex();
 }
 
 void NavMesh::Clear()
 {
 	m_Data = NavMeshData{};
 	m_MovementEdges.clear();
+	m_DynamicObstacleCounts.clear();
+	InvalidateSpatialIndex();
 }
 
 vec3 NavMesh::ClosestPointOnPolygon(int32 polyIdx, const vec3& point) const
@@ -1198,6 +1264,45 @@ int32 NavMesh::FindClosestPolygon(const vec3& worldPos, vec3* outClosestPoint) c
 	int32 bestPoly = -1;
 	vec3 bestPoint(0.0f);
 	f32 bestDistSq = std::numeric_limits<f32>::max();
+
+	if (m_Data.polygons.size() > 64)
+	{
+		EnsureSpatialIndex();
+		if (m_SpatialIndex)
+		{
+			std::vector<int32> candidates;
+			const vec2 xz(worldPos.x, worldPos.z);
+			constexpr f32 radii[3] = { 2.0f, 8.0f, 32.0f };
+			for (f32 r : radii)
+			{
+				m_SpatialIndex->grid.Query(xz - vec2(r), xz + vec2(r), candidates);
+				bestPoly = -1;
+				bestDistSq = std::numeric_limits<f32>::max();
+				for (int32 p : candidates)
+				{
+					const vec3 closest = ClosestPointOnPolygon(p, worldPos);
+					const vec3 diff = worldPos - closest;
+					const f32 distSq = glm::dot(diff, diff);
+					if (distSq < bestDistSq)
+					{
+						bestDistSq = distSq;
+						bestPoly = p;
+						bestPoint = closest;
+					}
+				}
+				if (bestPoly != -1 && bestDistSq <= r * r)
+				{
+					if (outClosestPoint)
+					{
+						*outClosestPoint = bestPoint;
+					}
+					return bestPoly;
+				}
+			}
+			bestPoly = -1;
+			bestDistSq = std::numeric_limits<f32>::max();
+		}
+	}
 
 	for (int32 i = 0; i < static_cast<int32>(m_Data.polygons.size()); ++i)
 	{
@@ -1262,6 +1367,178 @@ bool NavMesh::GetPortalEdge(int32 polyA, int32 polyB, vec3& outLeft, vec3& outRi
 	}
 
 	return false;
+}
+
+bool NavMesh::IsPolygonDynamicBlocked(int32 polyIdx) const
+{
+	return polyIdx >= 0 &&
+		static_cast<size_t>(polyIdx) < m_DynamicObstacleCounts.size() &&
+		m_DynamicObstacleCounts[static_cast<size_t>(polyIdx)] > 0;
+}
+
+int32 NavMesh::SetDynamicObstacleBox(const vec3& minBounds, const vec3& maxBounds, bool addObstacle)
+{
+	if (!IsValid())
+	{
+		return 0;
+	}
+
+	const size_t polyCount = m_Data.polygons.size();
+	if (m_DynamicObstacleCounts.size() != polyCount)
+	{
+		m_DynamicObstacleCounts.assign(polyCount, 0);
+	}
+
+	const vec3 minPt = glm::min(minBounds, maxBounds);
+	const vec3 maxPt = glm::max(minBounds, maxBounds);
+
+	EnsureSpatialIndex();
+	std::vector<int32> candidates;
+	if (m_SpatialIndex)
+	{
+		m_SpatialIndex->grid.Query(vec2(minPt.x, minPt.z), vec2(maxPt.x, maxPt.z), candidates);
+	}
+	else
+	{
+		candidates.resize(polyCount);
+		for (size_t i = 0; i < polyCount; ++i)
+		{
+			candidates[i] = static_cast<int32>(i);
+		}
+	}
+
+	int32 affected = 0;
+	const vec3 boxCenter = (minPt + maxPt) * 0.5f;
+	for (int32 p : candidates)
+	{
+		const auto& poly = m_Data.polygons[static_cast<size_t>(p)];
+		vec3 polyMin(std::numeric_limits<f32>::max());
+		vec3 polyMax(std::numeric_limits<f32>::lowest());
+		for (uint32 idx : poly.vertexIndices)
+		{
+			polyMin = glm::min(polyMin, m_Data.vertices[idx]);
+			polyMax = glm::max(polyMax, m_Data.vertices[idx]);
+		}
+		if (polyMax.x < minPt.x || polyMin.x > maxPt.x ||
+			polyMax.y < minPt.y || polyMin.y > maxPt.y ||
+			polyMax.z < minPt.z || polyMin.z > maxPt.z)
+		{
+			continue;
+		}
+		const vec3 closest = ClosestPointOnPolygon(p, boxCenter);
+		if (closest.x < minPt.x || closest.x > maxPt.x ||
+			closest.y < minPt.y || closest.y > maxPt.y ||
+			closest.z < minPt.z || closest.z > maxPt.z)
+		{
+			// If boxCenter isn't inside, check if any vertex or polygon center overlaps box
+			bool overlaps = (poly.center.x >= minPt.x && poly.center.x <= maxPt.x &&
+				poly.center.y >= minPt.y && poly.center.y <= maxPt.y &&
+				poly.center.z >= minPt.z && poly.center.z <= maxPt.z);
+			if (!overlaps)
+			{
+				for (uint32 idx : poly.vertexIndices)
+				{
+					const vec3& v = m_Data.vertices[idx];
+					if (v.x >= minPt.x && v.x <= maxPt.x &&
+						v.y >= minPt.y && v.y <= maxPt.y &&
+						v.z >= minPt.z && v.z <= maxPt.z)
+					{
+						overlaps = true;
+						break;
+					}
+				}
+			}
+			if (!overlaps)
+			{
+				continue;
+			}
+		}
+
+		uint16_t& count = m_DynamicObstacleCounts[static_cast<size_t>(p)];
+		if (addObstacle)
+		{
+			if (count < std::numeric_limits<uint16_t>::max())
+			{
+				++count;
+				++affected;
+			}
+		}
+		else
+		{
+			if (count > 0)
+			{
+				--count;
+				++affected;
+			}
+		}
+	}
+	return affected;
+}
+
+int32 NavMesh::SetDynamicObstacleSphere(const vec3& center, f32 radius, bool addObstacle)
+{
+	if (!IsValid() || !std::isfinite(radius) || radius < 0.0f)
+	{
+		return 0;
+	}
+
+	const size_t polyCount = m_Data.polygons.size();
+	if (m_DynamicObstacleCounts.size() != polyCount)
+	{
+		m_DynamicObstacleCounts.assign(polyCount, 0);
+	}
+
+	EnsureSpatialIndex();
+	std::vector<int32> candidates;
+	if (m_SpatialIndex)
+	{
+		const vec2 xz(center.x, center.z);
+		m_SpatialIndex->grid.Query(xz - vec2(radius), xz + vec2(radius), candidates);
+	}
+	else
+	{
+		candidates.resize(polyCount);
+		for (size_t i = 0; i < polyCount; ++i)
+		{
+			candidates[i] = static_cast<int32>(i);
+		}
+	}
+
+	const f32 radiusSq = radius * radius;
+	int32 affected = 0;
+	for (int32 p : candidates)
+	{
+		const vec3 closest = ClosestPointOnPolygon(p, center);
+		const vec3 diff = closest - center;
+		if (glm::dot(diff, diff) > radiusSq)
+		{
+			continue;
+		}
+
+		uint16_t& count = m_DynamicObstacleCounts[static_cast<size_t>(p)];
+		if (addObstacle)
+		{
+			if (count < std::numeric_limits<uint16_t>::max())
+			{
+				++count;
+				++affected;
+			}
+		}
+		else
+		{
+			if (count > 0)
+			{
+				--count;
+				++affected;
+			}
+		}
+	}
+	return affected;
+}
+
+void NavMesh::ClearDynamicObstacles()
+{
+	std::fill(m_DynamicObstacleCounts.begin(), m_DynamicObstacleCounts.end(), static_cast<uint16_t>(0));
 }
 
 bool NavMesh::FindPath(const vec3& startWorld, const vec3& goalWorld, std::vector<vec3>& outWaypoints) const
@@ -1355,7 +1632,7 @@ bool NavMesh::FindPathInternal(const vec3& startWorld, const vec3& goalWorld, st
 	vec3 goalSnapped(0.0f);
 	const int32 startPoly = FindClosestPolygon(startWorld, &startSnapped);
 	const int32 goalPoly = FindClosestPolygon(goalWorld, &goalSnapped);
-	if (startPoly < 0 || goalPoly < 0)
+	if (startPoly < 0 || goalPoly < 0 || IsPolygonDynamicBlocked(startPoly) || IsPolygonDynamicBlocked(goalPoly))
 	{
 		return false;
 	}
@@ -1412,7 +1689,7 @@ bool NavMesh::FindPathInternal(const vec3& startWorld, const vec3& goalWorld, st
 		const auto& currPoly = m_Data.polygons[static_cast<size_t>(curr)];
 		auto tryRelaxNeighbor = [&](int32 nb, const NavMeshMovementLink* movement = nullptr)
 		{
-			if (nb < 0 || static_cast<size_t>(nb) >= polyCount || closed[static_cast<size_t>(nb)])
+			if (nb < 0 || static_cast<size_t>(nb) >= polyCount || closed[static_cast<size_t>(nb)] || IsPolygonDynamicBlocked(nb))
 			{
 				return;
 			}
@@ -1799,6 +2076,8 @@ bool NavMesh::LoadFromFile(const std::filesystem::path& path)
 
 	m_Data = std::move(loaded);
 	m_MovementEdges.clear();
+	m_DynamicObstacleCounts.clear();
+	InvalidateSpatialIndex();
 	return true;
 }
 

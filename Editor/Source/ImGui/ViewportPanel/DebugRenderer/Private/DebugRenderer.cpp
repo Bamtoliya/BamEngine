@@ -850,6 +850,7 @@ void DebugRenderer::RegisterNavGridDebug(const CameraBuffer& cameraBuffer)
 	const int32 height = navGrid->GetHeight();
 	const f32 cellSize = navGrid->GetCellSize();
 	const vec3 origin = navGrid->GetOrigin();
+	const bool is2DXY = navGrid->Is2DXY();
 	if (width <= 0 || height <= 0 || cellSize <= 0.0f) return;
 
 	const Frustum frustum = FrustumCuller::ExtractFrustum(cameraBuffer.viewProjMatrix);
@@ -883,10 +884,10 @@ void DebugRenderer::RegisterNavGridDebug(const CameraBuffer& cameraBuffer)
 			}
 
 			const f32 cellWorldX = origin.x + static_cast<f32>(x) * cellSize;
-			const f32 cellWorldZ = origin.z + static_cast<f32>(z) * cellSize;
+			const f32 cellWorldSecond = (is2DXY ? origin.y : origin.z) + static_cast<f32>(z) * cellSize;
 			const f32 dx = cellWorldX - camPos.x;
-			const f32 dz = cellWorldZ - camPos.z;
-			const f32 distSq = dx * dx + dz * dz;
+			const f32 dSecond = cellWorldSecond - (is2DXY ? camPos.y : camPos.z);
+			const f32 distSq = dx * dx + dSecond * dSecond;
 
 			int32 stride = 1;
 			if (distSq > c_MidDistSq) stride = 4;
@@ -898,13 +899,26 @@ void DebugRenderer::RegisterNavGridDebug(const CameraBuffer& cameraBuffer)
 			}
 
 			const f32 stepSize = cellSize * static_cast<f32>(stride);
-			const f32 groundY = navGrid->GetCellHeight(x, z) + 0.05f;
-			const vec3 p00(cellWorldX, groundY, cellWorldZ);
-			const vec3 p10(p00.x + stepSize, groundY, p00.z);
-			const vec3 p11(p00.x + stepSize, groundY, p00.z + stepSize);
-			const vec3 p01(p00.x, groundY, p00.z + stepSize);
-
-			const BoundingBox cellBox(vec3(p00.x, groundY - 0.2f, p00.z), vec3(p11.x, groundY + 0.5f, p11.z));
+			vec3 p00, p10, p11, p01;
+			BoundingBox cellBox;
+			if (is2DXY)
+			{
+				const f32 planeZ = origin.z - 0.05f;
+				p00 = vec3(cellWorldX, cellWorldSecond, planeZ);
+				p10 = vec3(p00.x + stepSize, p00.y, planeZ);
+				p11 = vec3(p00.x + stepSize, p00.y + stepSize, planeZ);
+				p01 = vec3(p00.x, p00.y + stepSize, planeZ);
+				cellBox = BoundingBox(vec3(p00.x, p00.y, planeZ - 0.25f), vec3(p11.x, p11.y, planeZ + 0.25f));
+			}
+			else
+			{
+				const f32 groundY = navGrid->GetCellHeight(x, z) + 0.05f;
+				p00 = vec3(cellWorldX, groundY, cellWorldSecond);
+				p10 = vec3(p00.x + stepSize, groundY, p00.z);
+				p11 = vec3(p00.x + stepSize, groundY, p00.z + stepSize);
+				p01 = vec3(p00.x, groundY, p00.z + stepSize);
+				cellBox = BoundingBox(vec3(p00.x, groundY - 0.2f, p00.z), vec3(p11.x, groundY + 0.5f, p11.z));
+			}
 			if (!FrustumCuller::TestBoundingBox(frustum, cellBox))
 			{
 				continue;

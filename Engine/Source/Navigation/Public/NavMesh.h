@@ -15,6 +15,7 @@
 BEGIN(Engine)
 
 class Scene;
+struct NavMeshSpatialIndex;
 
 struct ENGINE_API NavMeshBuildSettings
 {
@@ -134,7 +135,11 @@ class ENGINE_API NavMesh
 {
 public:
 	NavMesh() = default;
-	~NavMesh() = default;
+	~NavMesh();
+	NavMesh(const NavMesh&) = default;
+	NavMesh& operator=(const NavMesh&) = default;
+	NavMesh(NavMesh&&) noexcept = default;
+	NavMesh& operator=(NavMesh&&) noexcept = default;
 
 	[[nodiscard]] bool Build(const NavMeshBuildInput& input, const INavMeshBuilder* builder = nullptr);
 	[[nodiscard]] bool BuildFromScene(
@@ -163,6 +168,11 @@ public:
 		std::vector<NavMeshPathTraversal>& outTraversals,
 		std::span<const NavMeshMovementLink> excludedLinks = {}) const;
 
+	[[nodiscard]] bool IsPolygonDynamicBlocked(int32 polyIdx) const;
+	int32 SetDynamicObstacleBox(const vec3& minBounds, const vec3& maxBounds, bool addObstacle);
+	int32 SetDynamicObstacleSphere(const vec3& center, f32 radius, bool addObstacle);
+	void ClearDynamicObstacles();
+
 	[[nodiscard]] bool SaveToFile(const std::filesystem::path& path) const;
 	[[nodiscard]] bool LoadFromFile(const std::filesystem::path& path);
 	[[nodiscard]] static std::filesystem::path MakeDefaultPath(const std::filesystem::path& scenePath);
@@ -179,6 +189,8 @@ private:
 		std::vector<NavMeshPathTraversal>* outTraversals, std::span<const NavMeshMovementLink> excludedLinks) const;
 	[[nodiscard]] bool GetPortalEdge(int32 polyA, int32 polyB, vec3& outLeft, vec3& outRight) const;
 	[[nodiscard]] vec3 ClosestPointOnPolygon(int32 polyIdx, const vec3& point) const;
+	void EnsureSpatialIndex() const;
+	void InvalidateSpatialIndex();
 
 private:
 	struct MovementEdge
@@ -189,6 +201,8 @@ private:
 	};
 	NavMeshData m_Data;
 	std::vector<std::vector<MovementEdge>> m_MovementEdges;
+	std::vector<uint16_t> m_DynamicObstacleCounts;
+	mutable std::shared_ptr<NavMeshSpatialIndex> m_SpatialIndex;
 };
 
 END

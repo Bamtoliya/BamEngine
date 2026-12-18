@@ -1,5 +1,6 @@
 ﻿#include "NavGrid.h"
 #include "NavMesh.h"
+#include "NavigationQuery.h"
 #include "RigidBodyComponent.h"
 #include "NavAgentComponent.h"
 #include "AIPerceptionComponent.h"
@@ -9,6 +10,9 @@
 #include "WorldTransformComponent.h"
 #include "TransformSystem.h"
 #include "ColliderComponent.h"
+#include "Collider2DComponent.h"
+#include "TilemapComponent.h"
+#include "RigidBody2DComponent.h"
 #include "KinematicCharacterSystem.h"
 #include "TerrainComponent.h"
 #include "TagComponent.h"
@@ -1040,6 +1044,850 @@ bool TestNavMeshConvexMerge()
 	return true;
 }
 
+bool TestIndependentNavigationQueryAndProfile()
+{
+	std::unique_ptr<Scene, ReleaseObject> scene(Scene::Create());
+	if (!scene)
+	{
+		std::cerr << "[NavigationAICheck] Failed to create scene for independent query test.\n";
+		return false;
+	}
+
+	auto& world = scene->GetRegistry();
+
+	// 1. NavGrid + NavMesh 준비 (NavMesh: radius 0.4, height 1.8 / NavGrid: radius 0.4)
+	auto grid = std::make_shared<NavGrid>(16, 16, 1.0f, vec3(0.0f));
+	grid->SetBakedAgentRadius(0.4f);
+	grid->SetBakedMaxSlopeDegrees(45.0f);
+	NavigationSystem::SetSceneNavGrid(scene.get(), grid);
+
+	NavMeshBuildInput meshInput;
+	meshInput.settings.agentRadius = 0.4f;
+	meshInput.settings.agentHeight = 1.8f;
+	meshInput.settings.maxSlopeDegrees = 45.0f;
+	meshInput.AddQuad(vec3(0.0f, 0.0f, 0.0f), vec3(0.0f, 0.0f, 16.0f),
+		vec3(16.0f, 0.0f, 16.0f), vec3(16.0f, 0.0f, 0.0f));
+
+	auto mesh = std::make_shared<NavMesh>();
+	if (!mesh->Build(meshInput))
+	{
+		std::cerr << "[NavigationAICheck] Failed to build NavMesh for independent query test.\n";
+		return false;
+	}
+	NavigationSystem::SetSceneNavMesh(scene.get(), mesh);
+
+	// 2. Transform-only 엔티티 독립 질의 (NavAgent/KCC 없음)
+	const entt::entity walker = world.create();
+	auto& walkerTr = world.emplace<TransformComponent>(walker);
+	(void)walkerTr.SetLocalPosition(vec3(2.0f, 0.2f, 2.0f));
+	auto& walkerWt = world.emplace<WorldTransformComponent>(walker);
+	TransformSystem::UpdateRootWorld(walkerTr, walkerWt);
+
+	NavigationQueryOptions gridOpts;
+	gridOpts.backend = ENavigationBackend::NavGridXZ;
+	const NavigationSurfacePoint gridPoint = NavigationQuery::ProjectPoint(scene.get(), &world, vec3(2.0f, 0.2f, 2.0f), gridOpts);
+	if (!gridPoint.IsValid() || gridPoint.resolvedBackend != ENavigationBackend::NavGridXZ)
+	{
+		std::cerr << "[NavigationAICheck] NavGrid ProjectPoint failed.\n";
+		return false;
+	}
+
+	NavigationQueryOptions meshOpts;
+	meshOpts.backend = ENavigationBackend::NavMesh3D;
+	if (!NavigationQuery::IsPointNavigable(scene.get(), &world, vec3(2.0f, 0.2f, 2.0f), meshOpts) ||
+		!NavigationQuery::IsSegmentNavigable(scene.get(), &world, vec3(2.0f, 0.0f, 2.0f), vec3(12.0f, 0.0f, 12.0f), meshOpts))
+	{
+		std::cerr << "[NavigationAICheck] NavMesh point/segment navigability check failed.\n";
+		return false;
+	}
+
+	const NavigationPathResult entityPath = NavigationQuery::FindPathForEntity(*scene, walker, vec3(12.0f, 0.0f, 12.0f), meshOpts);
+	if (!entityPath.Succeeded() || entityPath.waypoints.size() < 2)
+	{
+		std::cerr << "[NavigationAICheck] FindPathForEntity failed for Transform-only entity.\n";
+		return false;
+	}
+
+	// 3. Collider 기반 NavigationProfile 산출 및 Override 검증 (NAV-A03)
+	{
+		auto& boxCol = world.emplace<ColliderComponent>(walker);
+		BoxShape boxShape;
+		boxShape.Size = vec3(1.0f, 2.0f, 0.5f);
+		(void)boxCol.SetShape(boxShape);
+		(void)walkerTr.SetEulerRotation(vec3(0.0f, 45.0f, 0.0f));
+		(void)walkerTr.SetLocalScale(vec3(2.0f, 1.0f, 1.0f));
+		TransformSystem::UpdateRootWorld(walkerTr, walkerWt);
+
+		const NavigationProfile boxProfile = NavigationQuery::BuildProfileFromEntity(world, walker);
+		// halfX = 1.0, halfZ = 0.25, 45도 회전 투영 반경 = (1.0 + 0.25) * cos(45°) ≈ 0.8839
+		if (boxProfile.agentRadius < 0.85f || boxProfile.agentRadius > 0.92f || std::abs(boxProfile.agentHeight - 2.0f) > 1e-2f)
+		{
+			std::cerr << "[NavigationAICheck] BoxShape BuildProfileFromEntity mismatch: radius=" << boxProfile.agentRadius
+				<< " height=" << boxProfile.agentHeight << "\n";
+			return false;
+		}
+
+		// Override 덮어쓰기 확인
+		NavigationProfileOverride ov;
+		ov.agentRadius = 0.35f;
+		ov.agentHeight = 1.6f;
+		ov.checkCompatibility = true;
+		const NavigationProfile overridden = NavigationQuery::BuildProfileFromEntity(world, walker, ov);
+		if (std::abs(overridden.agentRadius - 0.35f) > 1e-4f || std::abs(overridden.agentHeight - 1.6f) > 1e-4f || !overridden.checkCompatibility)
+		{
+			std::cerr << "[NavigationAICheck] NavigationProfileOverride failed.\n";
+			return false;
+		}
+
+		// SphereShape (스케일 2배)
+		SphereShape sphereShape;
+		sphereShape.Radius = 0.5f;
+		(void)boxCol.SetShape(sphereShape);
+		(void)walkerTr.SetEulerRotation(vec3(0.0f));
+		(void)walkerTr.SetLocalScale(vec3(2.0f, 1.0f, 1.0f));
+		TransformSystem::UpdateRootWorld(walkerTr, walkerWt);
+		const NavigationProfile sphereProfile = NavigationQuery::BuildProfileFromEntity(world, walker);
+		if (std::abs(sphereProfile.agentRadius - 1.0f) > 1e-3f || std::abs(sphereProfile.agentHeight - 2.0f) > 1e-3f)
+		{
+			std::cerr << "[NavigationAICheck] SphereShape BuildProfileFromEntity mismatch.\n";
+			return false;
+		}
+
+		// CapsuleShape
+		CapsuleShape capsuleShape;
+		capsuleShape.Radius = 0.4f;
+		capsuleShape.Height = 2.0f;
+		(void)boxCol.SetShape(capsuleShape);
+		(void)walkerTr.SetLocalScale(vec3(1.0f));
+		TransformSystem::UpdateRootWorld(walkerTr, walkerWt);
+		const NavigationProfile capsuleProfile = NavigationQuery::BuildProfileFromEntity(world, walker);
+		if (std::abs(capsuleProfile.agentRadius - 0.4f) > 1e-3f || std::abs(capsuleProfile.agentHeight - 2.0f) > 1e-3f)
+		{
+			std::cerr << "[NavigationAICheck] CapsuleShape BuildProfileFromEntity mismatch.\n";
+			return false;
+		}
+
+		// Collider2DComponent
+		const entt::entity entity2D = world.create();
+		auto& tr2D = world.emplace<TransformComponent>(entity2D);
+		auto& wt2D = world.emplace<WorldTransformComponent>(entity2D);
+		TransformSystem::UpdateRootWorld(tr2D, wt2D);
+		auto& col2D = world.emplace<Collider2DComponent>(entity2D);
+		Circle2DShape c2d;
+		c2d.Radius = 0.6f;
+		(void)col2D.SetShape(c2d);
+		const NavigationProfile profile2D = NavigationQuery::BuildProfileFromEntity(world, entity2D);
+		if (!profile2D.is2D || std::abs(profile2D.agentRadius - 0.6f) > 1e-3f)
+		{
+			std::cerr << "[NavigationAICheck] Collider2D BuildProfileFromEntity mismatch.\n";
+			return false;
+		}
+	}
+
+	// 4. Profile 호환성 검사 (NAV-A08)
+	{
+		NavigationQueryOptions compatOpts;
+		compatOpts.backend = ENavigationBackend::NavMesh3D;
+		compatOpts.profile.checkCompatibility = true;
+		compatOpts.profile.agentRadius = 0.35f;
+		compatOpts.profile.agentHeight = 1.6f;
+		if (!NavigationQuery::FindPath(scene.get(), &world, vec3(2.0f, 0.0f, 2.0f), vec3(10.0f, 0.0f, 10.0f), compatOpts).Succeeded())
+		{
+			std::cerr << "[NavigationAICheck] Compatible profile should succeed.\n";
+			return false;
+		}
+
+		compatOpts.profile.agentRadius = 1.0f;
+		const NavigationPathResult tooWide = NavigationQuery::FindPath(scene.get(), &world, vec3(2.0f, 0.0f, 2.0f), vec3(10.0f, 0.0f, 10.0f), compatOpts);
+		if (tooWide.status != ENavigationQueryStatus::IncompatibleProfile)
+		{
+			std::cerr << "[NavigationAICheck] Oversized agentRadius should return IncompatibleProfile.\n";
+			return false;
+		}
+
+		compatOpts.profile.agentRadius = 0.35f;
+		compatOpts.profile.agentHeight = 2.5f;
+		const NavigationPathResult tooTall = NavigationQuery::FindPath(scene.get(), &world, vec3(2.0f, 0.0f, 2.0f), vec3(10.0f, 0.0f, 10.0f), compatOpts);
+		if (tooTall.status != ENavigationQueryStatus::IncompatibleProfile)
+		{
+			std::cerr << "[NavigationAICheck] Oversized agentHeight should return IncompatibleProfile.\n";
+			return false;
+		}
+
+		NavigationQueryOptions gridCompatOpts;
+		gridCompatOpts.backend = ENavigationBackend::NavGridXZ;
+		gridCompatOpts.profile.checkCompatibility = true;
+		gridCompatOpts.profile.agentRadius = 0.8f;
+		const NavigationPathResult gridTooWide = NavigationQuery::FindPath(scene.get(), &world, vec3(2.5f, 0.0f, 2.5f), vec3(10.5f, 0.0f, 10.5f), gridCompatOpts);
+		if (gridTooWide.status != ENavigationQueryStatus::IncompatibleProfile)
+		{
+			std::cerr << "[NavigationAICheck] Oversized agentRadius on NavGrid should return IncompatibleProfile.\n";
+			return false;
+		}
+	}
+
+	// 5. Collider Sweep/Slide 이동 검증 (NAV-A04)
+	{
+		// 정적 벽 배치 (x = 5..6, y = 0..4, z = 0..10)
+		const entt::entity wall = world.create();
+		auto& wallTr = world.emplace<TransformComponent>(wall);
+		(void)wallTr.SetLocalPosition(vec3(5.5f, 1.0f, 5.0f));
+		auto& wallWt = world.emplace<WorldTransformComponent>(wall);
+		TransformSystem::UpdateRootWorld(wallTr, wallWt);
+		auto& wallCol = world.emplace<ColliderComponent>(wall);
+		BoxShape wallBox;
+		wallBox.Size = vec3(1.0f, 2.0f, 10.0f);
+		(void)wallCol.SetShape(wallBox);
+
+		const entt::entity slider = world.create();
+		auto& sliderTr = world.emplace<TransformComponent>(slider);
+		(void)sliderTr.SetLocalPosition(vec3(4.0f, 0.5f, 3.0f));
+		auto& sliderWt = world.emplace<WorldTransformComponent>(slider);
+		TransformSystem::UpdateRootWorld(sliderTr, sliderWt);
+		auto& sliderCol = world.emplace<ColliderComponent>(slider);
+		SphereShape sliderSphere;
+		sliderSphere.Radius = 0.5f;
+		(void)sliderCol.SetShape(sliderSphere);
+
+		// 벽 쪽(+X)과 전방(+Z)으로 대각 이동 → x=5.0 경계를 뚫지 않고 +Z로 슬라이드해야 함
+		const NavigationMoveResult slideRes = NavigationQuery::MoveEntityWithColliderSweep(*scene, slider, vec3(2.0f, 0.0f, 2.0f));
+		if (!slideRes.collided || !slideRes.moved || slideRes.finalPosition.x > 4.6f || slideRes.finalPosition.z <= 3.5f)
+		{
+			std::cerr << "[NavigationAICheck] ColliderSweepSlide failed: collided=" << slideRes.collided
+				<< " final=(" << slideRes.finalPosition.x << ", " << slideRes.finalPosition.z << ")\n";
+			return false;
+		}
+	}
+
+	// 6. 이동 어댑터(RigidBody / KCC) 및 외부 제어권 보호 (NAV-A05)
+	{
+		NavigationMoveIntent intent;
+		intent.hasWaypoint = true;
+		intent.desiredDirection = vec3(1.0f, 0.0f, 0.0f);
+		intent.desiredSpeed = 4.0f;
+		intent.desiredVelocity = vec3(4.0f, 0.0f, 0.0f);
+
+		// Dynamic RigidBody: 수직 속도(-3.0) 보존, Transform 직접 덮어쓰기 안 함
+		const entt::entity rbEntity = world.create();
+		auto& rbTr = world.emplace<TransformComponent>(rbEntity);
+		(void)rbTr.SetLocalPosition(vec3(1.0f, 2.0f, 1.0f));
+		auto& rbWt = world.emplace<WorldTransformComponent>(rbEntity);
+		TransformSystem::UpdateRootWorld(rbTr, rbWt);
+		auto& rb = world.emplace<RigidBodyComponent>(rbEntity);
+		rb.BodyType = ERigidBodyType::Dynamic;
+		rb.LinearVelocity = vec3(0.0f, -3.0f, 0.0f);
+
+		const NavigationMoveResult rbRes = NavigationQuery::ApplyMovementIntent(*scene, rbEntity, intent, 0.1f);
+		if (rbRes.usedBackend != ENavigationMovementBackend::RigidBodyVelocity || !rbRes.moved ||
+			std::abs(rb.LinearVelocity.x - 4.0f) > 1e-4f || std::abs(rb.LinearVelocity.y - (-3.0f)) > 1e-4f ||
+			std::abs(rbTr.position.x - 1.0f) > 1e-4f)
+		{
+			std::cerr << "[NavigationAICheck] RigidBodyVelocity adapter failed.\n";
+			return false;
+		}
+
+		// CharacterController: MoveInput 설정, Transform 직접 덮어쓰기 안 함
+		const entt::entity kccEntity = world.create();
+		auto& kccTr = world.emplace<TransformComponent>(kccEntity);
+		(void)kccTr.SetLocalPosition(vec3(3.0f, 0.0f, 3.0f));
+		auto& kccWt = world.emplace<WorldTransformComponent>(kccEntity);
+		TransformSystem::UpdateRootWorld(kccTr, kccWt);
+		auto& kcc = world.emplace<CharacterControllerComponent>(kccEntity);
+
+		const NavigationMoveResult kccRes = NavigationQuery::ApplyMovementIntent(*scene, kccEntity, intent, 0.1f);
+		if (kccRes.usedBackend != ENavigationMovementBackend::CharacterController || !kccRes.moved ||
+			glm::length(kcc.MoveInput) < 0.5f || std::abs(kccTr.position.x - 3.0f) > 1e-4f)
+		{
+			std::cerr << "[NavigationAICheck] CharacterController adapter failed.\n";
+			return false;
+		}
+
+		// 외부 제어권 보호 확인 (종료 전 반드시 nullptr 복원)
+		NavigationSystem::SetExternalControllerCheck([](const entt::registry&, entt::entity target) -> bool
+		{
+			return target != entt::null;
+		});
+		rb.LinearVelocity = vec3(0.0f, -3.0f, 0.0f);
+		const NavigationMoveResult blockedRes = NavigationQuery::ApplyMovementIntent(*scene, rbEntity, intent, 0.1f);
+		NavigationSystem::SetExternalControllerCheck(nullptr);
+		if (!blockedRes.blockedByExternalControl || blockedRes.moved || std::abs(rb.LinearVelocity.x) > 1e-4f)
+		{
+			std::cerr << "[NavigationAICheck] External control protection failed.\n";
+			return false;
+		}
+	}
+
+	NavigationSystem::RemoveSceneNavMesh(scene.get());
+	NavigationSystem::RemoveSceneNavGrid(scene.get());
+	return true;
+}
+
+bool TestNavGridBakeImprovements()
+{
+	// 1. NAV-G01: 256m 초과 대규모 영역에서도 autoScaleCellSize로 끝단까지 잘리지 않음
+	{
+		std::unique_ptr<Scene, ReleaseObject> scene(Scene::Create());
+		auto& world = scene->GetRegistry();
+
+		const auto farWall = scene->CreateEntity().GetEntityHandle();
+		auto& tr = world.get_or_emplace<TransformComponent>(farWall);
+		(void)tr.SetLocalPosition(vec3(390.0f, 1.0f, 390.0f));
+		auto& wt = world.get_or_emplace<WorldTransformComponent>(farWall);
+		TransformSystem::UpdateRootWorld(tr, wt);
+		auto& col = world.emplace<ColliderComponent>(farWall);
+		(void)col.SetShape(BoxShape{ vec3(4.0f, 2.0f, 4.0f) });
+
+		const auto originFloor = scene->CreateEntity().GetEntityHandle();
+		auto& tr0 = world.get_or_emplace<TransformComponent>(originFloor);
+		(void)tr0.SetLocalPosition(vec3(0.0f, -0.5f, 0.0f));
+		auto& wt0 = world.get_or_emplace<WorldTransformComponent>(originFloor);
+		TransformSystem::UpdateRootWorld(tr0, wt0);
+		auto& col0 = world.emplace<ColliderComponent>(originFloor);
+		(void)col0.SetShape(BoxShape{ vec3(4.0f, 0.2f, 4.0f) });
+
+		NavGridBakeSettings settings;
+		settings.cellSize = 0.5f;
+		settings.maxGridExtent = 256;
+		settings.autoScaleCellSize = true;
+
+		NavGrid largeGrid;
+		if (!largeGrid.BakeFromScene(*scene, settings))
+		{
+			std::cerr << "[NavigationAICheck] NAV-G01: BakeFromScene failed.\n";
+			return false;
+		}
+		int32 cx = -1, cz = -1;
+		if (largeGrid.GetCellSize() <= 0.5f || !largeGrid.WorldToCell(vec3(390.0f, 0.0f, 390.0f), cx, cz) ||
+			largeGrid.IsWalkable(cx, cz))
+		{
+			std::cerr << "[NavigationAICheck] NAV-G01: Large scene >256m clipped or far wall not baked.\n";
+			return false;
+		}
+	}
+
+	// 2. NAV-G02 & NAV-G04: Terrain 모드 NoSurface 차단 및 에이전트 경사 제한 적용
+	{
+		std::unique_ptr<Scene, ReleaseObject> scene(Scene::Create());
+		auto& world = scene->GetRegistry();
+
+		const auto terrainEnt = scene->CreateEntity().GetEntityHandle();
+		auto& tr = world.get_or_emplace<TransformComponent>(terrainEnt);
+		(void)tr.SetLocalPosition(vec3(8.0f, 0.0f, 8.0f));
+		auto& wt = world.get_or_emplace<WorldTransformComponent>(terrainEnt);
+		TransformSystem::UpdateRootWorld(tr, wt);
+
+		auto& terrain = world.emplace<TerrainComponent>(terrainEnt);
+		terrain.Width = 16.0f;
+		terrain.Length = 16.0f;
+		terrain.Resolution = 4;
+		terrain.MaxHeight = 10.0f;
+		terrain.WalkableMaxSlopeDeg = 60.0f;
+		// 5x5 정점: 왼쪽(x=0..1)은 평지(0), 오른쪽(x=2..4)은 급경사(x=2->0, x=3->0.25, x=4->0.5 => ~32도)
+		terrain.HeightData.assign(25, 0.0f);
+		for (uint32 z = 0; z <= 4; ++z)
+		{
+			terrain.HeightData[z * 5 + 3] = 0.25f; // +2.5m over 4m => atan(2.5/4) ≈ 32 deg
+			terrain.HeightData[z * 5 + 4] = 0.50f;
+		}
+
+		NavGrid terrainGrid(32, 32, 1.0f, vec3(0.0f));
+		terrainGrid.BakeObstaclesFromScene(*scene, 0.4f, 20.0f, 0.5f, 1.8f, true, true);
+
+		// 지형 평지 위 (4, 8)은 walkable, 지형 밖 빈 영역 (25, 25)은 NoSurface로 unwalkable
+		if (!terrainGrid.IsWalkable(4, 8) || terrainGrid.IsWalkable(25, 25))
+		{
+			std::cerr << "[NavigationAICheck] NAV-G02: Terrain surface/no-surface walkability mismatch.\n";
+			return false;
+		}
+		// 지형 경사 32도 구간(x=10..14)은 Terrain WalkableMaxSlopeDeg=60보다 엄격한 agent maxSlope=20에 의해 차단되어야 함
+		if (terrainGrid.IsWalkable(12, 8))
+		{
+			std::cerr << "[NavigationAICheck] NAV-G04: Agent maxSlopeDegrees=20 did not block ~32 deg slope.\n";
+			return false;
+		}
+	}
+
+	// 3. NAV-G06, NAV-G07, NAV-G08: 바닥/천장 Clearance, 격자 밖 AABB 보호, 재베이크 초기화
+	{
+		std::unique_ptr<Scene, ReleaseObject> scene(Scene::Create());
+		auto& world = scene->GetRegistry();
+
+		// 바닥 (y: -1.0..0.0) -> stepHeight(0.5) 이하이므로 통과 가능해야 함
+		const auto floorEnt = scene->CreateEntity().GetEntityHandle();
+		auto& fTr = world.get_or_emplace<TransformComponent>(floorEnt);
+		(void)fTr.SetLocalPosition(vec3(5.0f, -0.5f, 5.0f));
+		auto& fWt = world.get_or_emplace<WorldTransformComponent>(floorEnt);
+		TransformSystem::UpdateRootWorld(fTr, fWt);
+		(void)world.emplace<ColliderComponent>(floorEnt).SetShape(BoxShape{ vec3(10.0f, 1.0f, 10.0f) });
+
+		// 머리 위 다리 (y: 2.2..2.8) -> agentHeight(1.8) 위이므로 통과 가능해야 함
+		const auto bridgeEnt = scene->CreateEntity().GetEntityHandle();
+		auto& bTr = world.get_or_emplace<TransformComponent>(bridgeEnt);
+		(void)bTr.SetLocalPosition(vec3(3.0f, 2.5f, 3.0f));
+		auto& bWt = world.get_or_emplace<WorldTransformComponent>(bridgeEnt);
+		TransformSystem::UpdateRootWorld(bTr, bWt);
+		(void)world.emplace<ColliderComponent>(bridgeEnt).SetShape(BoxShape{ vec3(2.0f, 0.6f, 2.0f) });
+
+		// 격자 밖 장애물 (x=50, 격자 [0..10] 밖) -> 가장자리 셀 (9, 5)를 막지 않아야 함
+		const auto outEnt = scene->CreateEntity().GetEntityHandle();
+		auto& oTr = world.get_or_emplace<TransformComponent>(outEnt);
+		(void)oTr.SetLocalPosition(vec3(50.0f, 1.0f, 5.0f));
+		auto& oWt = world.get_or_emplace<WorldTransformComponent>(outEnt);
+		TransformSystem::UpdateRootWorld(oTr, oWt);
+		(void)world.emplace<ColliderComponent>(outEnt).SetShape(BoxShape{ vec3(2.0f, 2.0f, 2.0f) });
+
+		// 실제 벽 (x=7, y: 0..2, z=5) -> 막아야 함
+		const auto wallEnt = scene->CreateEntity().GetEntityHandle();
+		auto& wTr = world.get_or_emplace<TransformComponent>(wallEnt);
+		(void)wTr.SetLocalPosition(vec3(7.0f, 1.0f, 5.0f));
+		auto& wWt = world.get_or_emplace<WorldTransformComponent>(wallEnt);
+		TransformSystem::UpdateRootWorld(wTr, wWt);
+		(void)world.emplace<ColliderComponent>(wallEnt).SetShape(BoxShape{ vec3(1.0f, 2.0f, 1.0f) });
+
+		NavGrid grid(10, 10, 1.0f, vec3(0.0f));
+		grid.BakeObstaclesFromScene(*scene, 0.4f, 45.0f, 0.5f, 1.8f, false);
+
+		if (!grid.IsWalkable(3, 3))
+		{
+			std::cerr << "[NavigationAICheck] NAV-G06: Floor or overhead bridge blocked cell.\n";
+			return false;
+		}
+		if (!grid.IsWalkable(9, 5))
+		{
+			std::cerr << "[NavigationAICheck] NAV-G07: Out-of-bounds obstacle polluted boundary cell.\n";
+			return false;
+		}
+		if (grid.IsWalkable(7, 5))
+		{
+			std::cerr << "[NavigationAICheck] NAV-G06: Ground-level wall did not block cell.\n";
+			return false;
+		}
+
+		// NAV-G08: 벽 제거 후 재베이크 시 (7, 5)가 walkable로 복구되어야 함
+		world.destroy(wallEnt);
+		grid.BakeObstaclesFromScene(*scene, 0.4f, 45.0f, 0.5f, 1.8f, false);
+		if (!grid.IsWalkable(7, 5))
+		{
+			std::cerr << "[NavigationAICheck] NAV-G08: Rebake did not reset previous blocked cells.\n";
+			return false;
+		}
+	}
+
+	return true;
+}
+
+bool TestNavigation2DXY()
+{
+	// 1. NAV-2D01: XY 평면 경로 탐색, Z 좌표 유지, 대각선 코너 컷 방지
+	{
+		NavGrid xyGrid(10, 10, 1.0f, vec3(0.0f, 0.0f, 5.0f));
+		xyGrid.SetPlane(ENavGridPlane::XY);
+		xyGrid.SetWalkable(1, 0, false);
+		xyGrid.SetWalkable(0, 1, false);
+		std::vector<vec3> cornerPath;
+		if (xyGrid.FindPath(vec3(0.5f, 0.5f, 5.0f), vec3(1.5f, 1.5f, 5.0f), cornerPath, true))
+		{
+			std::cerr << "[NavigationAICheck] NAV-2D01: XY diagonal corner cut should be blocked.\n";
+			return false;
+		}
+
+		NavGrid openXY(10, 10, 1.0f, vec3(0.0f, 0.0f, 5.0f));
+		openXY.SetPlane(ENavGridPlane::XY);
+		openXY.SetWalkable(4, 3, false);
+		openXY.SetWalkable(4, 4, false);
+		openXY.SetWalkable(4, 5, false);
+		std::vector<vec3> xyPath;
+		if (!openXY.FindPath(vec3(1.5f, 4.5f, 2.0f), vec3(7.5f, 4.5f, 9.0f), xyPath, true) || xyPath.size() < 2)
+		{
+			std::cerr << "[NavigationAICheck] NAV-2D01: XY FindPath failed.\n";
+			return false;
+		}
+		for (const vec3& wp : xyPath)
+		{
+			if (std::abs(wp.z - 5.0f) > 1e-4f)
+			{
+				std::cerr << "[NavigationAICheck] NAV-2D01: XY waypoint Z did not preserve grid origin Z.\n";
+				return false;
+			}
+		}
+	}
+
+	// 2. NAV-2D02 & NAV-2D03: Collider2D(오프셋/레이어/트리거) + Tilemap(음수 좌표/부분 갱신) 베이크
+	{
+		std::unique_ptr<Scene, ReleaseObject> scene(Scene::Create());
+		auto& world = scene->GetRegistry();
+
+		// 바닥/영역 기준용 먼 코너 콜라이더 2개 (Mask=1)
+		const auto minAnchor = scene->CreateEntity().GetEntityHandle();
+		auto& minTr = world.get_or_emplace<TransformComponent>(minAnchor);
+		(void)minTr.SetLocalPosition(vec3(-6.0f, -6.0f, 0.0f));
+		TransformSystem::UpdateRootWorld(minTr, world.get_or_emplace<WorldTransformComponent>(minAnchor));
+		(void)world.emplace<Collider2DComponent>(minAnchor).SetShape(Box2DShape{ vec2(0.5f, 0.5f) });
+
+		const auto maxAnchor = scene->CreateEntity().GetEntityHandle();
+		auto& maxTr = world.get_or_emplace<TransformComponent>(maxAnchor);
+		(void)maxTr.SetLocalPosition(vec3(6.0f, 6.0f, 0.0f));
+		TransformSystem::UpdateRootWorld(maxTr, world.get_or_emplace<WorldTransformComponent>(maxAnchor));
+		(void)world.emplace<Collider2DComponent>(maxAnchor).SetShape(Box2DShape{ vec2(0.5f, 0.5f) });
+
+		// Trigger(무시되어야 함) 및 Mask=2 레이어 콜라이더(마스크=1일 때 무시되어야 함)
+		const auto triggerEnt = scene->CreateEntity().GetEntityHandle();
+		auto& trigTr = world.get_or_emplace<TransformComponent>(triggerEnt);
+		(void)trigTr.SetLocalPosition(vec3(2.0f, 2.0f, 0.0f));
+		TransformSystem::UpdateRootWorld(trigTr, world.get_or_emplace<WorldTransformComponent>(triggerEnt));
+		auto& trigCol = world.emplace<Collider2DComponent>(triggerEnt);
+		(void)trigCol.SetShape(Circle2DShape{ 0.5f });
+		ColliderSettings trigSettings = trigCol.GetSettings();
+		trigSettings.IsTrigger = true;
+		(void)trigCol.SetSettings(trigSettings);
+
+		const auto layer2Ent = scene->CreateEntity().GetEntityHandle();
+		auto& l2Tr = world.get_or_emplace<TransformComponent>(layer2Ent);
+		(void)l2Tr.SetLocalPosition(vec3(3.0f, 3.0f, 0.0f));
+		TransformSystem::UpdateRootWorld(l2Tr, world.get_or_emplace<WorldTransformComponent>(layer2Ent));
+		auto& l2Col = world.emplace<Collider2DComponent>(layer2Ent);
+		(void)l2Col.SetShape(Circle2DShape{ 0.5f });
+		ColliderSettings l2Settings = l2Col.GetSettings();
+		l2Settings.CollisionLayer = 2u;
+		(void)l2Col.SetSettings(l2Settings);
+
+		// 오프셋 있는 Box2D 장애물 (위치 (0,0), 오프셋 (2, 0) => (2, 0) 차단)
+		const auto boxEnt = scene->CreateEntity().GetEntityHandle();
+		auto& boxTr = world.get_or_emplace<TransformComponent>(boxEnt);
+		TransformSystem::UpdateRootWorld(boxTr, world.get_or_emplace<WorldTransformComponent>(boxEnt));
+		auto& boxCol = world.emplace<Collider2DComponent>(boxEnt);
+		(void)boxCol.SetOffset(vec2(2.0f, 0.0f));
+		(void)boxCol.SetShape(Box2DShape{ vec2(1.0f, 1.0f) });
+
+		// 음수 좌표 Tilemap 벽 (x=-3, y=-2..2)
+		const auto tileEnt = scene->CreateEntity().GetEntityHandle();
+		auto& tileTr = world.get_or_emplace<TransformComponent>(tileEnt);
+		TransformSystem::UpdateRootWorld(tileTr, world.get_or_emplace<WorldTransformComponent>(tileEnt));
+		auto& tilemap = world.emplace<TilemapComponent>(tileEnt);
+		tilemap.cellSize = vec2(1.0f, 1.0f);
+		for (int32 ty = -2; ty <= 2; ++ty)
+		{
+			SavedTile st;
+			st.x = -3;
+			st.y = ty;
+			st.isAutotile = true;
+			tilemap.savedTiles.push_back(st);
+		}
+
+		NavGridBakeSettings bake2D;
+		bake2D.plane = ENavGridPlane::XY;
+		bake2D.cellSize = 0.5f;
+		bake2D.agentRadius = 0.1f;
+		bake2D.collisionLayerMask = 1u;
+		bake2D.bakeTilemapObstacles = true;
+
+		NavGrid grid2D;
+		if (!grid2D.BakeFromScene(*scene, bake2D) || !grid2D.Is2DXY())
+		{
+			std::cerr << "[NavigationAICheck] NAV-2D02: BakeFromScene 2D failed.\n";
+			return false;
+		}
+
+		int32 cx = 0, cy = 0;
+		if (!grid2D.WorldToCell(vec3(2.0f, 2.0f, 0.0f), cx, cy) || !grid2D.IsWalkable(cx, cy) ||
+			!grid2D.WorldToCell(vec3(3.0f, 3.0f, 0.0f), cx, cy) || !grid2D.IsWalkable(cx, cy))
+		{
+			std::cerr << "[NavigationAICheck] NAV-2D02: Trigger or filtered CollisionLayer blocked 2D cell.\n";
+			return false;
+		}
+		if (!grid2D.WorldToCell(vec3(2.0f, 0.0f, 0.0f), cx, cy) || grid2D.IsWalkable(cx, cy))
+		{
+			std::cerr << "[NavigationAICheck] NAV-2D02: Offset Box2DCollider did not block expected cell.\n";
+			return false;
+		}
+		if (!grid2D.WorldToCell(vec3(-2.5f, 0.5f, 0.0f), cx, cy) || grid2D.IsWalkable(cx, cy))
+		{
+			std::cerr << "[NavigationAICheck] NAV-2D03: Negative-chunk Tilemap tile (-3, 0) did not block cell.\n";
+			return false;
+		}
+
+		// NAV-2D03: 부분 타일 갱신으로 (-3, 0) 통로 개방
+		if (grid2D.UpdateTilemapCell2D(tilemap, mat4(1.0f), -3, 0, false, 0.0f) <= 0 ||
+			!grid2D.WorldToCell(vec3(-2.5f, 0.5f, 0.0f), cx, cy) || !grid2D.IsWalkable(cx, cy))
+		{
+			std::cerr << "[NavigationAICheck] NAV-2D03: UpdateTilemapCell2D failed to reopen tile.\n";
+			return false;
+		}
+	}
+
+	// 3. NAV-2D04 & NAV-A06: 2D/3D 혼용 방지, RigidBody2D 어댑터, NavAgent XY 이동
+	{
+		std::unique_ptr<Scene, ReleaseObject> scene(Scene::Create());
+		auto& world = scene->GetRegistry();
+
+		auto xyGrid = std::make_shared<NavGrid>(12, 12, 1.0f, vec3(0.0f, 0.0f, 3.0f));
+		xyGrid->SetPlane(ENavGridPlane::XY);
+		NavigationSystem::SetSceneNavGrid(scene.get(), xyGrid);
+
+		// XZ 백엔드를 명시하면 XY 그리드는 거부되어야 함
+		NavigationQueryOptions xzOpts;
+		xzOpts.backend = ENavigationBackend::NavGridXZ;
+		if (NavigationQuery::FindPath(scene.get(), &world, vec3(1.5f, 1.5f, 3.0f), vec3(8.5f, 8.5f, 3.0f), xzOpts).status !=
+			ENavigationQueryStatus::NoNavigationData)
+		{
+			std::cerr << "[NavigationAICheck] NAV-2D04: NavGridXZ query should not use XY grid.\n";
+			return false;
+		}
+
+		NavigationQueryOptions xyOpts;
+		xyOpts.backend = ENavigationBackend::NavGridXY2D;
+		if (!NavigationQuery::FindPath(scene.get(), &world, vec3(1.5f, 1.5f, 3.0f), vec3(8.5f, 8.5f, 3.0f), xyOpts).Succeeded())
+		{
+			std::cerr << "[NavigationAICheck] NAV-2D04: NavGridXY2D query failed.\n";
+			return false;
+		}
+
+		// Dynamic RigidBody2D 어댑터 확인
+		const auto rb2dEnt = scene->CreateEntity().GetEntityHandle();
+		auto& rb2dTr = world.get_or_emplace<TransformComponent>(rb2dEnt);
+		(void)rb2dTr.SetLocalPosition(vec3(1.5f, 1.5f, 3.0f));
+		TransformSystem::UpdateRootWorld(rb2dTr, world.get_or_emplace<WorldTransformComponent>(rb2dEnt));
+		auto& rb2d = world.emplace<RigidBody2DComponent>(rb2dEnt);
+		rb2d.BodyType = ERigidBodyType::Dynamic;
+
+		NavigationMoveIntent intent;
+		intent.hasWaypoint = true;
+		intent.desiredDirection = vec3(1.0f, 0.0f, 0.0f);
+		intent.desiredSpeed = 4.0f;
+		intent.desiredVelocity = vec3(4.0f, 0.0f, 0.0f);
+		const NavigationMoveResult rb2dRes = NavigationQuery::ApplyMovementIntent(*scene, rb2dEnt, intent, 0.1f);
+		if (rb2dRes.usedBackend != ENavigationMovementBackend::RigidBody2DVelocity || !rb2dRes.moved ||
+			std::abs(rb2d.LinearVelocity.x - 4.0f) > 1e-4f || std::abs(rb2dTr.position.x - 1.5f) > 1e-4f)
+		{
+			std::cerr << "[NavigationAICheck] NAV-A06: RigidBody2DVelocity adapter failed.\n";
+			return false;
+		}
+
+		// NavAgentComponent XY 이동 및 Z 보존
+		const auto agent2D = scene->CreateEntity().GetEntityHandle();
+		auto& agTr = world.get_or_emplace<TransformComponent>(agent2D);
+		(void)agTr.SetLocalPosition(vec3(1.5f, 1.5f, 3.0f));
+		TransformSystem::UpdateRootWorld(agTr, world.get_or_emplace<WorldTransformComponent>(agent2D));
+		auto& ag = world.emplace<NavAgentComponent>(agent2D);
+		ag.moveSpeed = 6.0f;
+		ag.stoppingDistance = 0.2f;
+		ag.SetDestination(vec3(7.5f, 7.5f, 3.0f));
+
+		for (int i = 0; i < 40; ++i)
+		{
+			NavigationSystem::ProcessScene(*scene, 0.05f);
+			if (ag.reachedDestination)
+			{
+				break;
+			}
+		}
+		if (!ag.reachedDestination || std::abs(agTr.position.y - 7.5f) > 0.3f || std::abs(agTr.position.z - 3.0f) > 1e-4f)
+		{
+			std::cerr << "[NavigationAICheck] NAV-2D04: NavAgent XY movement failed.\n";
+			return false;
+		}
+
+		NavigationSystem::RemoveSceneNavGrid(scene.get());
+	}
+
+	// 4. NavGrid v2 파일 포맷 (XY 평면 + 베이크 프로파일) 왕복 영속성
+	{
+		NavGrid saveGrid(8, 8, 1.0f, vec3(0.0f, 0.0f, 3.0f));
+		saveGrid.SetPlane(ENavGridPlane::XY);
+		saveGrid.SetBakedAgentRadius(0.75f);
+		saveGrid.SetBakedAgentHeight(1.6f);
+		saveGrid.SetBakedMaxSlopeDegrees(30.0f);
+		saveGrid.SetWalkable(3, 4, false);
+
+		const auto v2Folder = std::filesystem::temp_directory_path() / L"BamNavGridV2Check";
+		std::error_code ec;
+		std::filesystem::remove_all(v2Folder, ec);
+		std::filesystem::create_directories(v2Folder, ec);
+		const auto v2Path = v2Folder / L"nav2d_v2.bamnavgrid";
+
+		if (!saveGrid.SaveToFile(v2Path))
+		{
+			std::cerr << "[NavigationAICheck] NavGrid v2 SaveToFile failed.\n";
+			std::filesystem::remove_all(v2Folder, ec);
+			return false;
+		}
+
+		NavGrid loadGrid;
+		const bool loaded = loadGrid.LoadFromFile(v2Path);
+		std::filesystem::remove_all(v2Folder, ec);
+		if (!loaded || !loadGrid.Is2DXY() ||
+			std::abs(loadGrid.GetBakedAgentRadius() - 0.75f) > 1e-4f ||
+			std::abs(loadGrid.GetBakedAgentHeight() - 1.6f) > 1e-4f ||
+			std::abs(loadGrid.GetBakedMaxSlopeDegrees() - 30.0f) > 1e-4f ||
+			loadGrid.IsWalkable(3, 4) || !loadGrid.IsWalkable(2, 2))
+		{
+			std::cerr << "[NavigationAICheck] NavGrid v2 LoadFromFile round-trip mismatch.\n";
+			return false;
+		}
+	}
+
+	return true;
+}
+
+bool TestNavMeshCostSpatialAndDynamicObstacles()
+{
+	// 1. NAV-L06: 비용 경계 보존 및 고비용 중앙 띠 우회
+	{
+		NavMeshBuildInput input;
+		// 3x3 타일(각 2m x 2m): z = 2..4 중앙 띠만 cost = 20.0, 단 x = 4..6 우회 통로는 cost = 1.0
+		for (int32 z = 0; z < 3; ++z)
+		{
+			for (int32 x = 0; x < 3; ++x)
+			{
+				const f32 x0 = static_cast<f32>(x) * 2.0f;
+				const f32 z0 = static_cast<f32>(z) * 2.0f;
+				const f32 cost = (z == 1 && x < 2) ? 20.0f : 1.0f;
+				input.AddQuad(vec3(x0, 0.0f, z0), vec3(x0, 0.0f, z0 + 2.0f),
+					vec3(x0 + 2.0f, 0.0f, z0 + 2.0f), vec3(x0 + 2.0f, 0.0f, z0), cost);
+			}
+		}
+
+		NavMesh navMesh;
+		if (!navMesh.Build(input))
+		{
+			std::cerr << "[NavigationAICheck] NAV-L06: Failed to build cost-varied NavMesh.\n";
+			return false;
+		}
+		if (navMesh.GetPolygonCount() < 2)
+		{
+			std::cerr << "[NavigationAICheck] NAV-L06: Different cost polygons merged unexpectedly.\n";
+			return false;
+		}
+
+		std::vector<vec3> path;
+		if (!navMesh.FindPath(vec3(1.0f, 0.0f, 1.0f), vec3(1.0f, 0.0f, 5.0f), path) || path.size() < 3)
+		{
+			std::cerr << "[NavigationAICheck] NAV-L06: FindPath failed.\n";
+			return false;
+		}
+		bool detouredEast = false;
+		for (const vec3& wp : path)
+		{
+			if (wp.x > 3.5f)
+			{
+				detouredEast = true;
+			}
+		}
+		if (!detouredEast)
+		{
+			std::cerr << "[NavigationAICheck] NAV-L06: Path did not detour around high-cost center band.\n";
+			return false;
+		}
+	}
+
+	// 2. NAV-L10: 64개 초과 폴리곤에서 공간 인덱스 기반 FindClosestPolygon 정확성 확인
+	{
+		NavMeshBuildInput largeInput;
+		for (int32 z = 0; z < 10; ++z)
+		{
+			for (int32 x = 0; x < 10; ++x)
+			{
+				const f32 x0 = static_cast<f32>(x) * 2.0f;
+				const f32 z0 = static_cast<f32>(z) * 2.0f;
+				// 기울기를 다르게 주어 병합되지 않도록 >64개 폴리곤 유지
+				const f32 yOffset = ((x + z) % 2 == 0) ? 0.0f : 0.15f;
+				largeInput.AddQuad(vec3(x0, yOffset, z0), vec3(x0, yOffset, z0 + 2.0f),
+					vec3(x0 + 2.0f, yOffset, z0 + 2.0f), vec3(x0 + 2.0f, yOffset, z0));
+			}
+		}
+
+		NavMesh largeMesh;
+		if (!largeMesh.Build(largeInput) || largeMesh.GetPolygonCount() <= 64)
+		{
+			std::cerr << "[NavigationAICheck] NAV-L10: Expected > 64 polygons, got " << largeMesh.GetPolygonCount() << "\n";
+			return false;
+		}
+
+		vec3 snapped(0.0f);
+		const int32 polyIdx = largeMesh.FindClosestPolygon(vec3(15.0f, 1.0f, 15.0f), &snapped);
+		if (polyIdx < 0 || glm::distance(vec2(snapped.x, snapped.z), vec2(15.0f, 15.0f)) > 0.5f)
+		{
+			std::cerr << "[NavigationAICheck] NAV-L10: Spatial index FindClosestPolygon returned inaccurate point.\n";
+			return false;
+		}
+	}
+
+	// 3. NAV-L12: NavMesh 동적 장애물 Box/Sphere 우회, 목표 차단, Clear 복원
+	{
+		NavMeshBuildInput laneInput;
+		// 3x3 (각 4m x 4m): 병합 방지를 위해 중앙 열(x=1, z=1)만 cost=2.0f
+		for (int32 z = 0; z < 3; ++z)
+		{
+			for (int32 x = 0; x < 3; ++x)
+			{
+				const f32 x0 = static_cast<f32>(x) * 4.0f;
+				const f32 z0 = static_cast<f32>(z) * 4.0f;
+				const f32 cost = (x == 1 && z == 1) ? 2.0f : 1.0f;
+				laneInput.AddQuad(vec3(x0, 0.0f, z0), vec3(x0, 0.0f, z0 + 4.0f),
+					vec3(x0 + 4.0f, 0.0f, z0 + 4.0f), vec3(x0 + 4.0f, 0.0f, z0), cost);
+			}
+		}
+
+		NavMesh dynMesh;
+		if (!dynMesh.Build(laneInput))
+		{
+			std::cerr << "[NavigationAICheck] NAV-L12: Failed to build lane NavMesh.\n";
+			return false;
+		}
+
+		// 중앙 (6, 0, 6) 폴리곤을 Box 동적 장애물로 차단 -> 우회 경로로 돌아가야 함
+		if (dynMesh.SetDynamicObstacleBox(vec3(5.0f, -1.0f, 5.0f), vec3(7.0f, 2.0f, 7.0f), true) <= 0)
+		{
+			std::cerr << "[NavigationAICheck] NAV-L12: SetDynamicObstacleBox affected 0 polygons.\n";
+			return false;
+		}
+
+		std::vector<vec3> detourPath;
+		if (!dynMesh.FindPath(vec3(6.0f, 0.0f, 2.0f), vec3(6.0f, 0.0f, 10.0f), detourPath) || detourPath.size() < 3)
+		{
+			std::cerr << "[NavigationAICheck] NAV-L12: FindPath failed to detour around dynamic box obstacle.\n";
+			return false;
+		}
+		bool leftCenterLane = false;
+		for (const vec3& wp : detourPath)
+		{
+			if (wp.x < 4.5f || wp.x > 7.5f)
+			{
+				leftCenterLane = true;
+			}
+		}
+		if (!leftCenterLane)
+		{
+			std::cerr << "[NavigationAICheck] NAV-L12: Path stayed in blocked center polygon.\n";
+			return false;
+		}
+
+		// 목표 지점을 Sphere 동적 장애물로 차단 -> 경로 탐색 실패해야 함
+		if (dynMesh.SetDynamicObstacleSphere(vec3(6.0f, 0.0f, 10.0f), 1.0f, true) <= 0)
+		{
+			std::cerr << "[NavigationAICheck] NAV-L12: SetDynamicObstacleSphere affected 0 polygons.\n";
+			return false;
+		}
+		std::vector<vec3> blockedPath;
+		if (dynMesh.FindPath(vec3(6.0f, 0.0f, 2.0f), vec3(6.0f, 0.0f, 10.0f), blockedPath))
+		{
+			std::cerr << "[NavigationAICheck] NAV-L12: FindPath should fail when goal polygon is dynamically blocked.\n";
+			return false;
+		}
+
+		// ClearDynamicObstacles 호출 후 직선 경로 복원
+		dynMesh.ClearDynamicObstacles();
+		std::vector<vec3> restoredPath;
+		if (!dynMesh.FindPath(vec3(6.0f, 0.0f, 2.0f), vec3(6.0f, 0.0f, 10.0f), restoredPath) || restoredPath.size() < 2)
+		{
+			std::cerr << "[NavigationAICheck] NAV-L12: FindPath failed after ClearDynamicObstacles.\n";
+			return false;
+		}
+	}
+
+	return true;
+}
+
 int main()
 {
 	std::cout << "[NavigationAICheck] Running NavGrid & A* Pathfinding tests...\n";
@@ -1110,6 +1958,34 @@ int main()
 	if (!TestSharedMovementLink())
 	{
 		std::cerr << "[NavigationAICheck] FAILED: shared link entry was not serialized\n";
+		return 1;
+	}
+
+	std::cout << "[NavigationAICheck] Running independent navigation query, profile & sweep tests...\n";
+	if (!TestIndependentNavigationQueryAndProfile())
+	{
+		std::cerr << "[NavigationAICheck] FAILED: independent navigation query, profile & sweep\n";
+		return 1;
+	}
+
+	std::cout << "[NavigationAICheck] Running NavGrid bake improvements (NAV-G01..G09) tests...\n";
+	if (!TestNavGridBakeImprovements())
+	{
+		std::cerr << "[NavigationAICheck] FAILED: NavGrid bake improvements\n";
+		return 1;
+	}
+
+	std::cout << "[NavigationAICheck] Running 2D XY navigation (NAV-2D01..2D04, NAV-A06) tests...\n";
+	if (!TestNavigation2DXY())
+	{
+		std::cerr << "[NavigationAICheck] FAILED: 2D XY navigation\n";
+		return 1;
+	}
+
+	std::cout << "[NavigationAICheck] Running 3D NavMesh cost, spatial index & dynamic obstacle tests...\n";
+	if (!TestNavMeshCostSpatialAndDynamicObstacles())
+	{
+		std::cerr << "[NavigationAICheck] FAILED: 3D NavMesh cost, spatial index & dynamic obstacle\n";
 		return 1;
 	}
 	std::cout << "[NavigationAICheck] All tests PASSED successfully!\n";

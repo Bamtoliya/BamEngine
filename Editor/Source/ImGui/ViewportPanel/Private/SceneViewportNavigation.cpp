@@ -36,32 +36,18 @@ void SceneViewportPanel::BakeSceneNavGrid()
 		return;
 	}
 
-	BoundingBox sceneBounds;
-	int32 width = 64;
-	int32 height = 64;
-	f32 cellSize = 0.5f;
-	vec3 origin(-16.0f, 0.0f, -16.0f);
-
-	if (Engine::NavGrid::CalculateSceneBounds(*scene, sceneBounds))
+	Engine::NavGridBakeSettings settings;
+	auto navGrid = std::make_shared<Engine::NavGrid>();
+	if (!navGrid->BakeFromScene(*scene, settings))
 	{
-		constexpr f32 margin = 2.0f;
-		const vec3 minPt = sceneBounds.min - vec3(margin, 0.0f, margin);
-		const vec3 maxPt = sceneBounds.max + vec3(margin, 0.0f, margin);
-
-		const f32 spanX = maxPt.x - minPt.x;
-		const f32 spanZ = maxPt.z - minPt.z;
-
-		width = static_cast<int32>(std::ceil(spanX / cellSize));
-		height = static_cast<int32>(std::ceil(spanZ / cellSize));
-
-		width = std::clamp(width, 16, 512);
-		height = std::clamp(height, 16, 512);
-
-		origin = vec3(minPt.x, minPt.y, minPt.z);
+		NotificationManager::Get().AddNotification(
+			LOCAL("Viewport.NavGridBakeTitle"), LOCAL("Viewport.NavGridNoActiveScene"), ELogLevel::Warn, 4.0f);
+		return;
 	}
 
-	auto navGrid = std::make_shared<Engine::NavGrid>(width, height, cellSize, origin);
-	navGrid->BakeObstaclesFromScene(*scene, 0.4f);
+	const int32 width = navGrid->GetWidth();
+	const int32 height = navGrid->GetHeight();
+	const f32 cellSize = navGrid->GetCellSize();
 
 	Engine::NavigationSystem::SetSceneNavGrid(scene, navGrid);
 

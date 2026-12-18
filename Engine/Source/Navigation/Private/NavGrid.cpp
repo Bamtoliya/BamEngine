@@ -2,6 +2,8 @@
 #include "NavBakeHelpers.h"
 #include "Scene.h"
 #include "ColliderComponent.h"
+#include "Collider2DComponent.h"
+#include "TilemapComponent.h"
 #include "TerrainComponent.h"
 #include "TerrainUtility.h"
 #include "TerrainLayerAsset.h"
@@ -96,8 +98,11 @@ int32 NavGrid::SetDynamicObstacleBox(const vec3& minBounds, const vec3& maxBound
 
 	const int32 minX = std::max(0, static_cast<int32>(std::floor((minPt.x - m_Origin.x) / m_CellSize)));
 	const int32 maxX = std::min(m_Width - 1, static_cast<int32>(std::floor((maxPt.x - m_Origin.x) / m_CellSize)));
-	const int32 minZ = std::max(0, static_cast<int32>(std::floor((minPt.z - m_Origin.z) / m_CellSize)));
-	const int32 maxZ = std::min(m_Height - 1, static_cast<int32>(std::floor((maxPt.z - m_Origin.z) / m_CellSize)));
+	const f32 minSecond = Is2DXY() ? minPt.y : minPt.z;
+	const f32 maxSecond = Is2DXY() ? maxPt.y : maxPt.z;
+	const f32 originSecond = Is2DXY() ? m_Origin.y : m_Origin.z;
+	const int32 minZ = std::max(0, static_cast<int32>(std::floor((minSecond - originSecond) / m_CellSize)));
+	const int32 maxZ = std::min(m_Height - 1, static_cast<int32>(std::floor((maxSecond - originSecond) / m_CellSize)));
 
 	int32 affected = 0;
 	for (int32 z = minZ; z <= maxZ; ++z)
@@ -141,15 +146,17 @@ int32 NavGrid::SetDynamicObstacleCircle(const vec3& center, f32 radius, bool add
 
 	const int32 minX = std::max(0, static_cast<int32>(std::floor((center.x - radius - m_Origin.x) / m_CellSize)));
 	const int32 maxX = std::min(m_Width - 1, static_cast<int32>(std::floor((center.x + radius - m_Origin.x) / m_CellSize)));
-	const int32 minZ = std::max(0, static_cast<int32>(std::floor((center.z - radius - m_Origin.z) / m_CellSize)));
-	const int32 maxZ = std::min(m_Height - 1, static_cast<int32>(std::floor((center.z + radius - m_Origin.z) / m_CellSize)));
+	const f32 centerSecond = Is2DXY() ? center.y : center.z;
+	const f32 originSecond = Is2DXY() ? m_Origin.y : m_Origin.z;
+	const int32 minZ = std::max(0, static_cast<int32>(std::floor((centerSecond - radius - originSecond) / m_CellSize)));
+	const int32 maxZ = std::min(m_Height - 1, static_cast<int32>(std::floor((centerSecond + radius - originSecond) / m_CellSize)));
 	const f32 radiusSq = radius * radius;
 
 	int32 affected = 0;
 	for (int32 z = minZ; z <= maxZ; ++z)
 	{
-		const f32 cz = m_Origin.z + (static_cast<f32>(z) + 0.5f) * m_CellSize;
-		const f32 dz = cz - center.z;
+		const f32 cz = originSecond + (static_cast<f32>(z) + 0.5f) * m_CellSize;
+		const f32 dz = cz - centerSecond;
 		for (int32 x = minX; x <= maxX; ++x)
 		{
 			const f32 cx = m_Origin.x + (static_cast<f32>(x) + 0.5f) * m_CellSize;
@@ -240,7 +247,9 @@ bool NavGrid::WorldToCell(const vec3& worldPos, int32& outX, int32& outZ) const
 	}
 
 	const f32 relX = (worldPos.x - m_Origin.x) / m_CellSize;
-	const f32 relZ = (worldPos.z - m_Origin.z) / m_CellSize;
+	const f32 relZ = Is2DXY()
+		? ((worldPos.y - m_Origin.y) / m_CellSize)
+		: ((worldPos.z - m_Origin.z) / m_CellSize);
 	outX = static_cast<int32>(std::floor(relX));
 	outZ = static_cast<int32>(std::floor(relZ));
 	return IsValidCell(outX, outZ);
@@ -249,6 +258,11 @@ bool NavGrid::WorldToCell(const vec3& worldPos, int32& outX, int32& outZ) const
 vec3 NavGrid::CellToWorld(int32 x, int32 z) const
 {
 	const f32 wx = m_Origin.x + (static_cast<f32>(x) + 0.5f) * m_CellSize;
+	if (Is2DXY())
+	{
+		const f32 wy = m_Origin.y + (static_cast<f32>(z) + 0.5f) * m_CellSize;
+		return vec3(wx, wy, m_Origin.z);
+	}
 	const f32 wz = m_Origin.z + (static_cast<f32>(z) + 0.5f) * m_CellSize;
 	return vec3(wx, GetCellHeight(x, z), wz);
 }
@@ -346,6 +360,10 @@ bool NavGrid::CalculateSceneBounds(const Scene& scene, BoundingBox& outBounds)
 	auto terrainView = world.view<TerrainComponent>();
 	for (auto entity : terrainView)
 	{
+		if (!IsComponentEnabled<TerrainComponent>(world, entity))
+		{
+			continue;
+		}
 		if (const auto* flag = world.try_get<FlagComponent>(entity))
 		{
 			if (!flag->IsActiveInHierarchy() || HasFlag(flag->effectiveFlags, EEntityFlag::Dead))
@@ -399,21 +417,543 @@ bool NavGrid::CalculateSceneBounds(const Scene& scene, BoundingBox& outBounds)
 	return false;
 }
 
-void NavGrid::BakeObstaclesFromScene(const Scene& scene, f32 agentRadius, f32 maxSlopeDegrees, f32 maxStepHeight)
+bool NavGrid::ComputeCollider2DAABB(const Collider2DComponent& col, const mat4& worldMatrix, BoundingBox& outAABB)
 {
-	m_MaxStepHeight = std::max(0.0f, maxStepHeight);
+	const vec2& offset = col.GetOffset();
+	const vec3 worldCenter = vec3(worldMatrix * vec4(offset.x, offset.y, 0.0f, 1.0f));
+	const vec3 col0 = vec3(worldMatrix[0]);
+	const vec3 col1 = vec3(worldMatrix[1]);
+	const f32 sx = glm::length(col0);
+	const f32 sy = glm::length(col1);
+
+	vec2 halfExtents(0.0f);
+	bool valid = false;
+
+	std::visit([&](const auto& shape)
+	{
+		using ShapeT = std::decay_t<decltype(shape)>;
+		if constexpr (std::is_same_v<ShapeT, Box2DShape>)
+		{
+			const vec2 h = shape.Size * 0.5f;
+			const vec3 ax = col0 * h.x;
+			const vec3 ay = col1 * h.y;
+			halfExtents = vec2(std::abs(ax.x) + std::abs(ay.x), std::abs(ax.y) + std::abs(ay.y));
+			valid = true;
+		}
+		else if constexpr (std::is_same_v<ShapeT, Circle2DShape>)
+		{
+			const f32 r = shape.Radius * std::max(sx, sy);
+			halfExtents = vec2(r, r);
+			valid = true;
+		}
+		else if constexpr (std::is_same_v<ShapeT, Capsule2DShape>)
+		{
+			const f32 r = shape.Radius * sx;
+			const f32 halfSeg = std::max(0.0f, shape.Height * 0.5f - shape.Radius);
+			const vec3 up = col1 * halfSeg;
+			halfExtents = vec2(r + std::abs(up.x), r + std::abs(up.y));
+			valid = true;
+		}
+	}, col.GetShape());
+
+	if (!valid)
+	{
+		return false;
+	}
+
+	outAABB = BoundingBox(
+		vec3(worldCenter.x - halfExtents.x, worldCenter.y - halfExtents.y, worldCenter.z),
+		vec3(worldCenter.x + halfExtents.x, worldCenter.y + halfExtents.y, worldCenter.z));
+	return true;
+}
+
+bool NavGrid::CalculateSceneBounds2D(const Scene& scene, BoundingBox& outBounds, uint32 collisionLayerMask, bool includeTilemaps)
+{
+	const auto& world = scene.GetRegistry();
+	vec3 minPt(std::numeric_limits<f32>::max());
+	vec3 maxPt(std::numeric_limits<f32>::lowest());
+	bool found = false;
+
+	auto col2DView = world.view<Collider2DComponent>();
+	for (auto entity : col2DView)
+	{
+		if (!IsComponentEnabled<Collider2DComponent>(world, entity))
+		{
+			continue;
+		}
+		const auto& col = col2DView.get<Collider2DComponent>(entity);
+		const auto& settings = col.GetSettings();
+		if (!settings.Enabled || settings.IsTrigger || (settings.CollisionLayer & collisionLayerMask) == 0u)
+		{
+			continue;
+		}
+		if (const auto* flag = world.try_get<FlagComponent>(entity))
+		{
+			if (!flag->IsActiveInHierarchy() || HasFlag(flag->effectiveFlags, EEntityFlag::Dead))
+			{
+				continue;
+			}
+		}
+		if (IsMovingEntityForNavBake(world, entity))
+		{
+			continue;
+		}
+
+		mat4 worldMatrix = glm::identity<mat4>();
+		if (const auto* wt = world.try_get<WorldTransformComponent>(entity))
+		{
+			worldMatrix = wt->worldMatrix;
+		}
+		else if (const auto* t = world.try_get<TransformComponent>(entity))
+		{
+			worldMatrix = t->GetLocalMatrix();
+		}
+
+		BoundingBox aabb;
+		if (ComputeCollider2DAABB(col, worldMatrix, aabb))
+		{
+			minPt = glm::min(minPt, aabb.min);
+			maxPt = glm::max(maxPt, aabb.max);
+			found = true;
+		}
+	}
+
+	if (includeTilemaps)
+	{
+		auto tilemapView = world.view<TilemapComponent>();
+		for (auto entity : tilemapView)
+		{
+			if (!IsComponentEnabled<TilemapComponent>(world, entity))
+			{
+				continue;
+			}
+			if (const auto* flag = world.try_get<FlagComponent>(entity))
+			{
+				if (!flag->IsActiveInHierarchy() || HasFlag(flag->effectiveFlags, EEntityFlag::Dead))
+				{
+					continue;
+				}
+			}
+
+			const auto& tilemap = tilemapView.get<TilemapComponent>(entity);
+			if (!(tilemap.cellSize.x > 0.0f) || !(tilemap.cellSize.y > 0.0f))
+			{
+				continue;
+			}
+
+			mat4 worldMatrix = glm::identity<mat4>();
+			if (const auto* wt = world.try_get<WorldTransformComponent>(entity))
+			{
+				worldMatrix = wt->worldMatrix;
+			}
+			else if (const auto* t = world.try_get<TransformComponent>(entity))
+			{
+				worldMatrix = t->GetLocalMatrix();
+			}
+
+			const auto expandTile = [&](int32 tx, int32 ty)
+			{
+				const f32 x0 = static_cast<f32>(tx) * tilemap.cellSize.x;
+				const f32 y0 = static_cast<f32>(ty) * tilemap.cellSize.y;
+				const f32 x1 = x0 + tilemap.cellSize.x;
+				const f32 y1 = y0 + tilemap.cellSize.y;
+				const vec3 corners[4] = {
+					vec3(worldMatrix * vec4(x0, y0, 0.0f, 1.0f)),
+					vec3(worldMatrix * vec4(x1, y0, 0.0f, 1.0f)),
+					vec3(worldMatrix * vec4(x0, y1, 0.0f, 1.0f)),
+					vec3(worldMatrix * vec4(x1, y1, 0.0f, 1.0f))
+				};
+				for (const vec3& c : corners)
+				{
+					minPt = glm::min(minPt, c);
+					maxPt = glm::max(maxPt, c);
+				}
+				found = true;
+			};
+
+			if (!tilemap.chunks.empty())
+			{
+				for (const auto& [chunkKey, chunk] : tilemap.chunks)
+				{
+					if (!chunk.hasTiles)
+					{
+						continue;
+					}
+					const int32 chunkX = static_cast<int32>(chunkKey >> 32);
+					const int32 chunkY = static_cast<int32>(chunkKey & 0xFFFFFFFF);
+					for (int32 ly = 0; ly < CHUNK_SIZE; ++ly)
+					{
+						for (int32 lx = 0; lx < CHUNK_SIZE; ++lx)
+						{
+							const auto& cell = chunk.tiles[ly * CHUNK_SIZE + lx];
+							if (cell.isAutotile || cell.sprite.IsValid())
+							{
+								expandTile(chunkX * CHUNK_SIZE + lx, chunkY * CHUNK_SIZE + ly);
+							}
+						}
+					}
+				}
+			}
+			else
+			{
+				for (const auto& tile : tilemap.savedTiles)
+				{
+					if (tile.isAutotile || tile.sprite.IsValid())
+					{
+						expandTile(tile.x, tile.y);
+					}
+				}
+			}
+		}
+	}
+
+	if (found)
+	{
+		outBounds = BoundingBox(minPt, maxPt);
+		return true;
+	}
+	return false;
+}
+
+bool NavGrid::BakeFromScene(const Scene& scene, const NavGridBakeSettings& settings)
+{
+	f32 cellSize = (std::isfinite(settings.cellSize) && settings.cellSize > 0.0f) ? settings.cellSize : 0.5f;
+	const int32 minExtent = std::clamp(settings.minGridExtent, 1, 4096);
+	const int32 maxExtent = std::clamp(settings.maxGridExtent, minExtent, 4096);
+
+	int32 width = std::clamp(64, minExtent, maxExtent);
+	int32 height = std::clamp(64, minExtent, maxExtent);
+	vec3 origin(-16.0f, 0.0f, -16.0f);
+	if (settings.plane == ENavGridPlane::XY)
+	{
+		origin = vec3(-16.0f, -16.0f, 0.0f);
+	}
+
+	BoundingBox sceneBounds;
+	bool hasBounds = false;
+	if (settings.useCustomBounds && settings.customBounds.IsValid())
+	{
+		sceneBounds = settings.customBounds;
+		hasBounds = true;
+	}
+	else if (settings.plane == ENavGridPlane::XY)
+	{
+		hasBounds = CalculateSceneBounds2D(scene, sceneBounds, settings.collisionLayerMask, true);
+	}
+	else
+	{
+		hasBounds = CalculateSceneBounds(scene, sceneBounds);
+	}
+
+	if (hasBounds)
+	{
+		const f32 margin = (std::isfinite(settings.boundsMargin) && settings.boundsMargin >= 0.0f) ? settings.boundsMargin : 0.0f;
+		const vec3 minPt = settings.plane == ENavGridPlane::XY
+			? (sceneBounds.min - vec3(margin, margin, 0.0f))
+			: (sceneBounds.min - vec3(margin, 0.0f, margin));
+		const vec3 maxPt = settings.plane == ENavGridPlane::XY
+			? (sceneBounds.max + vec3(margin, margin, 0.0f))
+			: (sceneBounds.max + vec3(margin, 0.0f, margin));
+		const f32 spanX = std::max(cellSize, maxPt.x - minPt.x);
+		const f32 spanSecond = settings.plane == ENavGridPlane::XY
+			? std::max(cellSize, maxPt.y - minPt.y)
+			: std::max(cellSize, maxPt.z - minPt.z);
+
+		int32 rawWidth = static_cast<int32>(std::ceil(spanX / cellSize));
+		int32 rawHeight = static_cast<int32>(std::ceil(spanSecond / cellSize));
+		if (settings.autoScaleCellSize && (rawWidth > maxExtent || rawHeight > maxExtent))
+		{
+			cellSize = std::max(spanX, spanSecond) / static_cast<f32>(maxExtent);
+			rawWidth = static_cast<int32>(std::ceil(spanX / cellSize));
+			rawHeight = static_cast<int32>(std::ceil(spanSecond / cellSize));
+		}
+
+		width = std::clamp(rawWidth, minExtent, maxExtent);
+		height = std::clamp(rawHeight, minExtent, maxExtent);
+		origin = vec3(minPt.x, minPt.y, minPt.z);
+	}
+
+	m_Plane = settings.plane;
+	if (!Initialize(width, height, cellSize, origin))
+	{
+		return false;
+	}
+
+	if (settings.plane == ENavGridPlane::XY)
+	{
+		BakeObstaclesFromScene2D(scene, settings.agentRadius, settings.collisionLayerMask,
+			settings.bakeTilemapObstacles, settings.includeOneWayTilemaps);
+	}
+	else
+	{
+		BakeObstaclesFromScene(scene, settings.agentRadius, settings.maxSlopeDegrees,
+			settings.maxStepHeight, settings.agentHeight, settings.blockCellsWithoutTerrain,
+			settings.enforceAgentMaxSlopeOnTerrain);
+	}
+	return true;
+}
+
+int32 NavGrid::UpdateTilemapCell2D(const TilemapComponent& tilemap, const mat4& worldMatrix, int32 tileX, int32 tileY, bool blocked, f32 agentRadius)
+{
+	if (!Is2DXY() || m_Width <= 0 || m_Height <= 0 || !(m_CellSize > 0.0f) ||
+		!(tilemap.cellSize.x > 0.0f) || !(tilemap.cellSize.y > 0.0f))
+	{
+		return 0;
+	}
+
+	const f32 x0 = static_cast<f32>(tileX) * tilemap.cellSize.x;
+	const f32 y0 = static_cast<f32>(tileY) * tilemap.cellSize.y;
+	const f32 x1 = x0 + tilemap.cellSize.x;
+	const f32 y1 = y0 + tilemap.cellSize.y;
+
+	vec2 minXY(std::numeric_limits<f32>::max());
+	vec2 maxXY(std::numeric_limits<f32>::lowest());
+	const vec3 corners[4] = {
+		vec3(worldMatrix * vec4(x0, y0, 0.0f, 1.0f)),
+		vec3(worldMatrix * vec4(x1, y0, 0.0f, 1.0f)),
+		vec3(worldMatrix * vec4(x0, y1, 0.0f, 1.0f)),
+		vec3(worldMatrix * vec4(x1, y1, 0.0f, 1.0f))
+	};
+	for (const vec3& c : corners)
+	{
+		minXY = glm::min(minXY, vec2(c.x, c.y));
+		maxXY = glm::max(maxXY, vec2(c.x, c.y));
+	}
+
+	const f32 pad = std::max(0.0f, agentRadius);
+	minXY -= vec2(pad);
+	maxXY += vec2(pad);
+
+	int32 minCellX = static_cast<int32>(std::floor((minXY.x - m_Origin.x) / m_CellSize));
+	int32 maxCellX = static_cast<int32>(std::floor((maxXY.x - m_Origin.x) / m_CellSize));
+	int32 minCellY = static_cast<int32>(std::floor((minXY.y - m_Origin.y) / m_CellSize));
+	int32 maxCellY = static_cast<int32>(std::floor((maxXY.y - m_Origin.y) / m_CellSize));
+	if (maxCellX < 0 || minCellX >= m_Width || maxCellY < 0 || minCellY >= m_Height)
+	{
+		return 0;
+	}
+
+	minCellX = std::clamp(minCellX, 0, m_Width - 1);
+	maxCellX = std::clamp(maxCellX, 0, m_Width - 1);
+	minCellY = std::clamp(minCellY, 0, m_Height - 1);
+	maxCellY = std::clamp(maxCellY, 0, m_Height - 1);
+
+	int32 updated = 0;
+	for (int32 cy = minCellY; cy <= maxCellY; ++cy)
+	{
+		for (int32 cx = minCellX; cx <= maxCellX; ++cx)
+		{
+			SetWalkable(cx, cy, !blocked);
+			++updated;
+		}
+	}
+	return updated;
+}
+
+void NavGrid::BakeObstaclesFromScene2D(const Scene& scene, f32 agentRadius, uint32 collisionLayerMask, bool bakeTilemapObstacles, bool includeOneWayTilemaps)
+{
+	if (m_Width <= 0 || m_Height <= 0 || !(m_CellSize > 0.0f))
+	{
+		return;
+	}
+
+	m_Plane = ENavGridPlane::XY;
+	m_BakedAgentRadius = std::max(0.0f, agentRadius);
+
 	const size_t total = static_cast<size_t>(m_Width) * static_cast<size_t>(m_Height);
-	if (m_CellHeights.size() != total) m_CellHeights.assign(total, m_Origin.y);
-	if (m_CellCosts.size() != total) m_CellCosts.assign(total, 1.0f);
+	m_Walkable.assign(total, true);
+	m_DynamicObstacleCounts.assign(total, 0);
+	m_CellHeights.assign(total, m_Origin.z);
+	m_CellCosts.assign(total, 1.0f);
 
 	const auto& world = scene.GetRegistry();
-	const f32 cosMaxSlope = std::cos(glm::radians(std::clamp(maxSlopeDegrees, 0.0f, 89.9f)));
+
+	// 1. Collider2DComponent 장애물 베이크
+	auto col2DView = world.view<Collider2DComponent>();
+	for (auto entity : col2DView)
+	{
+		if (!IsComponentEnabled<Collider2DComponent>(world, entity))
+		{
+			continue;
+		}
+		const auto& col = col2DView.get<Collider2DComponent>(entity);
+		const auto& settings = col.GetSettings();
+		if (!settings.Enabled || settings.IsTrigger || (settings.CollisionLayer & collisionLayerMask) == 0u)
+		{
+			continue;
+		}
+		if (const auto* flag = world.try_get<FlagComponent>(entity))
+		{
+			if (!flag->IsActiveInHierarchy() || HasFlag(flag->effectiveFlags, EEntityFlag::Dead))
+			{
+				continue;
+			}
+		}
+		if (IsMovingEntityForNavBake(world, entity))
+		{
+			continue;
+		}
+
+		mat4 worldMatrix = glm::identity<mat4>();
+		if (const auto* wt = world.try_get<WorldTransformComponent>(entity))
+		{
+			worldMatrix = wt->worldMatrix;
+		}
+		else if (const auto* t = world.try_get<TransformComponent>(entity))
+		{
+			worldMatrix = t->GetLocalMatrix();
+		}
+
+		BoundingBox aabb;
+		if (ComputeCollider2DAABB(col, worldMatrix, aabb))
+		{
+			aabb.min.x -= m_BakedAgentRadius;
+			aabb.min.y -= m_BakedAgentRadius;
+			aabb.max.x += m_BakedAgentRadius;
+			aabb.max.y += m_BakedAgentRadius;
+
+			int32 minCellX = static_cast<int32>(std::floor((aabb.min.x - m_Origin.x) / m_CellSize));
+			int32 maxCellX = static_cast<int32>(std::floor((aabb.max.x - m_Origin.x) / m_CellSize));
+			int32 minCellY = static_cast<int32>(std::floor((aabb.min.y - m_Origin.y) / m_CellSize));
+			int32 maxCellY = static_cast<int32>(std::floor((aabb.max.y - m_Origin.y) / m_CellSize));
+			if (maxCellX < 0 || minCellX >= m_Width || maxCellY < 0 || minCellY >= m_Height)
+			{
+				continue;
+			}
+
+			minCellX = std::clamp(minCellX, 0, m_Width - 1);
+			maxCellX = std::clamp(maxCellX, 0, m_Width - 1);
+			minCellY = std::clamp(minCellY, 0, m_Height - 1);
+			maxCellY = std::clamp(maxCellY, 0, m_Height - 1);
+
+			for (int32 cy = minCellY; cy <= maxCellY; ++cy)
+			{
+				for (int32 cx = minCellX; cx <= maxCellX; ++cx)
+				{
+					SetWalkable(cx, cy, false);
+				}
+			}
+		}
+	}
+
+	// 2. TilemapComponent 장애물 베이크 (실제 충돌 소스 또는 명시적 bakeTilemapObstacles 허용 시)
+	auto tilemapView = world.view<TilemapComponent>();
+	for (auto entity : tilemapView)
+	{
+		if (!IsComponentEnabled<TilemapComponent>(world, entity))
+		{
+			continue;
+		}
+		if (const auto* flag = world.try_get<FlagComponent>(entity))
+		{
+			if (!flag->IsActiveInHierarchy() || HasFlag(flag->effectiveFlags, EEntityFlag::Dead))
+			{
+				continue;
+			}
+		}
+
+		const auto& tilemap = tilemapView.get<TilemapComponent>(entity);
+		if (!(tilemap.cellSize.x > 0.0f) || !(tilemap.cellSize.y > 0.0f))
+		{
+			continue;
+		}
+		if (tilemap.oneWayPlatforms && !includeOneWayTilemaps)
+		{
+			continue;
+		}
+
+		bool hasCollisionSource = bakeTilemapObstacles;
+		if (!hasCollisionSource)
+		{
+			if (const auto* col = TryGetEnabledComponent<Collider2DComponent>(world, entity))
+			{
+				const auto& s = col->GetSettings();
+				hasCollisionSource = s.Enabled && !s.IsTrigger && ((s.CollisionLayer & collisionLayerMask) != 0u);
+			}
+		}
+		if (!hasCollisionSource)
+		{
+			continue;
+		}
+
+		mat4 worldMatrix = glm::identity<mat4>();
+		if (const auto* wt = world.try_get<WorldTransformComponent>(entity))
+		{
+			worldMatrix = wt->worldMatrix;
+		}
+		else if (const auto* t = world.try_get<TransformComponent>(entity))
+		{
+			worldMatrix = t->GetLocalMatrix();
+		}
+
+		if (!tilemap.chunks.empty())
+		{
+			for (const auto& [chunkKey, chunk] : tilemap.chunks)
+			{
+				if (!chunk.hasTiles)
+				{
+					continue;
+				}
+				const int32 chunkX = static_cast<int32>(chunkKey >> 32);
+				const int32 chunkY = static_cast<int32>(chunkKey & 0xFFFFFFFF);
+				for (int32 ly = 0; ly < CHUNK_SIZE; ++ly)
+				{
+					for (int32 lx = 0; lx < CHUNK_SIZE; ++lx)
+					{
+						const auto& cell = chunk.tiles[ly * CHUNK_SIZE + lx];
+						if (cell.isAutotile || cell.sprite.IsValid())
+						{
+							(void)UpdateTilemapCell2D(tilemap, worldMatrix,
+								chunkX * CHUNK_SIZE + lx, chunkY * CHUNK_SIZE + ly, true, m_BakedAgentRadius);
+						}
+					}
+				}
+			}
+		}
+		else
+		{
+			for (const auto& tile : tilemap.savedTiles)
+			{
+				if (tile.isAutotile || tile.sprite.IsValid())
+				{
+					(void)UpdateTilemapCell2D(tilemap, worldMatrix,
+						tile.x, tile.y, true, m_BakedAgentRadius);
+				}
+			}
+		}
+	}
+}
+
+void NavGrid::BakeObstaclesFromScene(const Scene& scene, f32 agentRadius, f32 maxSlopeDegrees, f32 maxStepHeight, f32 agentHeight, bool blockCellsWithoutTerrain, bool enforceAgentMaxSlopeOnTerrain)
+{
+	if (m_Width <= 0 || m_Height <= 0 || !(m_CellSize > 0.0f))
+	{
+		return;
+	}
+
+	m_MaxStepHeight = std::max(0.0f, maxStepHeight);
+	m_BakedAgentRadius = std::max(0.0f, agentRadius);
+	m_BakedAgentHeight = std::max(0.1f, agentHeight);
+	m_BakedMaxSlopeDegrees = std::clamp(maxSlopeDegrees, 0.0f, 89.9f);
+
+	const size_t total = static_cast<size_t>(m_Width) * static_cast<size_t>(m_Height);
+	m_Walkable.assign(total, true);
+	m_DynamicObstacleCounts.assign(total, 0);
+	m_CellHeights.assign(total, m_Origin.y);
+	m_CellCosts.assign(total, 1.0f);
+
+	const auto& world = scene.GetRegistry();
 	std::vector<bool> hasTerrainHeight(total, false);
+	bool hasAnyTerrain = false;
 
 	// 1. 지형 높이·경사·Blocked 속성·레이어 Walkable/NavCost 베이크
 	auto terrainView = world.view<TerrainComponent>();
 	for (auto entity : terrainView)
 	{
+		if (!IsComponentEnabled<TerrainComponent>(world, entity))
+		{
+			continue;
+		}
 		if (const auto* flag = world.try_get<FlagComponent>(entity))
 		{
 			if (!flag->IsActiveInHierarchy() || HasFlag(flag->effectiveFlags, EEntityFlag::Dead))
@@ -451,6 +991,37 @@ void NavGrid::BakeObstaclesFromScene(const Scene& scene, f32 agentRadius, f32 ma
 		const mat3 normalMat = glm::mat3(glm::transpose(invWorld));
 		const f32 halfW = terrain.Width * 0.5f;
 		const f32 halfL = terrain.Length * 0.5f;
+		const f32 maxTerrainY = std::max(0.0f, terrain.MaxHeight);
+		f32 tileMinX = std::numeric_limits<f32>::max();
+		f32 tileMaxX = std::numeric_limits<f32>::lowest();
+		f32 tileMinZ = std::numeric_limits<f32>::max();
+		f32 tileMaxZ = std::numeric_limits<f32>::lowest();
+		const vec3 tileCorners[8] = {
+			{ -halfW, 0.0f, -halfL }, { halfW, 0.0f, -halfL }, { -halfW, 0.0f, halfL }, { halfW, 0.0f, halfL },
+			{ -halfW, maxTerrainY, -halfL }, { halfW, maxTerrainY, -halfL }, { -halfW, maxTerrainY, halfL }, { halfW, maxTerrainY, halfL }
+		};
+		for (const vec3& c : tileCorners)
+		{
+			const vec3 wp = vec3(worldMatrix * vec4(c, 1.0f));
+			tileMinX = std::min(tileMinX, wp.x);
+			tileMaxX = std::max(tileMaxX, wp.x);
+			tileMinZ = std::min(tileMinZ, wp.z);
+			tileMaxZ = std::max(tileMaxZ, wp.z);
+		}
+
+		int32 minCellX = static_cast<int32>(std::floor((tileMinX - m_Origin.x) / m_CellSize));
+		int32 maxCellX = static_cast<int32>(std::floor((tileMaxX - m_Origin.x) / m_CellSize));
+		int32 minCellZ = static_cast<int32>(std::floor((tileMinZ - m_Origin.z) / m_CellSize));
+		int32 maxCellZ = static_cast<int32>(std::floor((tileMaxZ - m_Origin.z) / m_CellSize));
+		if (maxCellX < 0 || minCellX >= m_Width || maxCellZ < 0 || minCellZ >= m_Height)
+		{
+			continue;
+		}
+		minCellX = std::clamp(minCellX, 0, m_Width - 1);
+		maxCellX = std::clamp(maxCellX, 0, m_Width - 1);
+		minCellZ = std::clamp(minCellZ, 0, m_Height - 1);
+		maxCellZ = std::clamp(maxCellZ, 0, m_Height - 1);
+
 		const f32 stepX = terrain.Width / static_cast<f32>(terrain.Resolution);
 		const f32 stepZ = terrain.Length / static_cast<f32>(terrain.Resolution);
 		const bool hasAttr = terrain.AttributeData.size() == sampleCount;
@@ -464,10 +1035,16 @@ void NavGrid::BakeObstaclesFromScene(const Scene& scene, f32 agentRadius, f32 ma
 			return terrain.HeightData[static_cast<std::size_t>(vz) * axisCount + vx] * terrain.MaxHeight;
 		};
 
-		for (int32 cz = 0; cz < m_Height; ++cz)
+		const f32 terrainMaxSlope = std::clamp(terrain.WalkableMaxSlopeDeg, 0.0f, 89.9f);
+		const f32 effectiveMaxSlope = enforceAgentMaxSlopeOnTerrain
+			? std::min(m_BakedMaxSlopeDegrees, terrainMaxSlope)
+			: terrainMaxSlope;
+		const f32 terrainCosMaxSlope = std::cos(glm::radians(effectiveMaxSlope));
+
+		for (int32 cz = minCellZ; cz <= maxCellZ; ++cz)
 		{
 			const f32 wz = m_Origin.z + (static_cast<f32>(cz) + 0.5f) * m_CellSize;
-			for (int32 cx = 0; cx < m_Width; ++cx)
+			for (int32 cx = minCellX; cx <= maxCellX; ++cx)
 			{
 				const f32 wx = m_Origin.x + (static_cast<f32>(cx) + 0.5f) * m_CellSize;
 				const vec3 local = vec3(invWorld * vec4(wx, m_Origin.y, wz, 1.0f));
@@ -497,7 +1074,13 @@ void NavGrid::BakeObstaclesFromScene(const Scene& scene, f32 agentRadius, f32 ma
 				{
 					continue;
 				}
+				if (hasTerrainHeight[cellIdx])
+				{
+					SetWalkable(cx, cz, true);
+					SetCellCost(cx, cz, 1.0f);
+				}
 				hasTerrainHeight[cellIdx] = true;
+				hasAnyTerrain = true;
 				m_CellHeights[cellIdx] = worldY;
 
 				// 속성·레이어는 가장 가까운 정점에서 읽는다.
@@ -509,7 +1092,6 @@ void NavGrid::BakeObstaclesFromScene(const Scene& scene, f32 agentRadius, f32 ma
 				const f32 dHdz = stepZ > 1e-5f ? glm::mix(h01 - h00, h11 - h10, tx) / stepZ : 0.0f;
 				const vec3 localNormal = glm::normalize(vec3(-dHdx, 1.0f, -dHdz));
 				const vec3 worldNormal = glm::normalize(normalMat * localNormal);
-				const f32 terrainCosMaxSlope = std::cos(glm::radians(std::clamp(terrain.WalkableMaxSlopeDeg, 0.0f, 89.9f)));
 				if (worldNormal.y < terrainCosMaxSlope)
 				{
 					SetWalkable(cx, cz, false);
@@ -548,6 +1130,17 @@ void NavGrid::BakeObstaclesFromScene(const Scene& scene, f32 agentRadius, f32 ma
 						}
 					}
 				}
+			}
+		}
+	}
+
+	if (hasAnyTerrain && blockCellsWithoutTerrain)
+	{
+		for (size_t i = 0; i < total; ++i)
+		{
+			if (!hasTerrainHeight[i])
+			{
+				m_Walkable[i] = false;
 			}
 		}
 	}
@@ -604,6 +1197,10 @@ void NavGrid::BakeObstaclesFromScene(const Scene& scene, f32 agentRadius, f32 ma
 			int32 minCellZ = static_cast<int32>(std::floor((aabb.min.z - m_Origin.z) / m_CellSize));
 			int32 maxCellX = static_cast<int32>(std::floor((aabb.max.x - m_Origin.x) / m_CellSize));
 			int32 maxCellZ = static_cast<int32>(std::floor((aabb.max.z - m_Origin.z) / m_CellSize));
+			if (maxCellX < 0 || minCellX >= m_Width || maxCellZ < 0 || minCellZ >= m_Height)
+			{
+				continue;
+			}
 
 			minCellX = std::clamp(minCellX, 0, m_Width - 1);
 			maxCellX = std::clamp(maxCellX, 0, m_Width - 1);
@@ -614,6 +1211,11 @@ void NavGrid::BakeObstaclesFromScene(const Scene& scene, f32 agentRadius, f32 ma
 			{
 				for (int32 x = minCellX; x <= maxCellX; ++x)
 				{
+					const f32 cellY = m_CellHeights[static_cast<size_t>(z * m_Width + x)];
+					if (aabb.max.y <= cellY + m_MaxStepHeight || aabb.min.y >= cellY + m_BakedAgentHeight)
+					{
+						continue;
+					}
 					SetWalkable(x, z, false);
 				}
 			}
@@ -632,8 +1234,8 @@ f32 NavGrid::CalculateHeuristic(int32 x1, int32 z1, int32 x2, int32 z2, f32 cell
 
 bool NavGrid::IsLineWalkable(const vec3& a, const vec3& b) const
 {
-	const vec2 p0(a.x, a.z);
-	const vec2 p1(b.x, b.z);
+	const vec2 p0 = Is2DXY() ? vec2(a.x, a.y) : vec2(a.x, a.z);
+	const vec2 p1 = Is2DXY() ? vec2(b.x, b.y) : vec2(b.x, b.z);
 	const vec2 delta = p1 - p0;
 	const f32 dist = glm::length(delta);
 	if (dist <= 1e-4f)
@@ -649,8 +1251,9 @@ bool NavGrid::IsLineWalkable(const vec3& a, const vec3& b) const
 	{
 		const f32 t = static_cast<f32>(i) / static_cast<f32>(numSamples);
 		const vec2 pt = glm::mix(p0, p1, t);
+		const vec3 samplePos = Is2DXY() ? vec3(pt.x, pt.y, m_Origin.z) : vec3(pt.x, m_Origin.y, pt.y);
 		int32 cx = 0, cz = 0;
-		if (!WorldToCell(vec3(pt.x, m_Origin.y, pt.y), cx, cz) || !IsWalkable(cx, cz))
+		if (!WorldToCell(samplePos, cx, cz) || !IsWalkable(cx, cz))
 		{
 			return false;
 		}
@@ -658,7 +1261,7 @@ bool NavGrid::IsLineWalkable(const vec3& a, const vec3& b) const
 		{
 			return false;
 		}
-		if (prevX != -1 && (cx != prevX || cz != prevZ) &&
+		if (!Is2DXY() && prevX != -1 && (cx != prevX || cz != prevZ) &&
 			std::abs(GetCellHeight(cx, cz) - GetCellHeight(prevX, prevZ)) > m_MaxStepHeight)
 		{
 			return false;
@@ -775,7 +1378,7 @@ bool NavGrid::FindPath(
 				continue;
 			}
 
-			if (std::abs(GetCellHeight(nx, nz) - GetCellHeight(current.x, current.z)) > m_MaxStepHeight)
+			if (!Is2DXY() && std::abs(GetCellHeight(nx, nz) - GetCellHeight(current.x, current.z)) > m_MaxStepHeight)
 			{
 				continue;
 			}
@@ -816,7 +1419,7 @@ bool NavGrid::FindPath(
 					continue;
 				}
 
-				if (std::abs(GetCellHeight(nx, nz) - GetCellHeight(current.x, current.z)) > m_MaxStepHeight)
+				if (!Is2DXY() && std::abs(GetCellHeight(nx, nz) - GetCellHeight(current.x, current.z)) > m_MaxStepHeight)
 				{
 					continue;
 				}
@@ -863,8 +1466,8 @@ bool NavGrid::FindPath(
 
 	if (!rawWaypoints.empty())
 	{
-		rawWaypoints.front() = startWorld;
-		rawWaypoints.back() = goalWorld;
+		rawWaypoints.front() = Is2DXY() ? vec3(startWorld.x, startWorld.y, m_Origin.z) : startWorld;
+		rawWaypoints.back() = Is2DXY() ? vec3(goalWorld.x, goalWorld.y, m_Origin.z) : goalWorld;
 	}
 
 	// Path smoothing (string pulling)
@@ -897,7 +1500,8 @@ bool NavGrid::FindPath(
 namespace
 {
 	constexpr std::array<char, 8> NavGridMagic{ 'B', 'A', 'M', 'N', 'A', 'V', 'G', '\0' };
-	constexpr uint32 NavGridFileVersion = 1;
+	constexpr uint32 NavGridFileVersionV1 = 1;
+	constexpr uint32 NavGridFileVersion = 2;
 
 	struct NavGridFileHeader
 	{
@@ -910,6 +1514,15 @@ namespace
 		f32 MaxStepHeight = 0.5f;
 	};
 	static_assert(sizeof(NavGridFileHeader) == 40, "NavGrid header layout must not change.");
+
+	struct NavGridFileMetadataV2
+	{
+		uint32 Plane = 0;
+		f32 BakedAgentRadius = 0.4f;
+		f32 BakedAgentHeight = 1.8f;
+		f32 BakedMaxSlopeDegrees = 45.0f;
+	};
+	static_assert(sizeof(NavGridFileMetadataV2) == 16, "NavGrid v2 metadata layout must remain 16 bytes.");
 }
 
 bool NavGrid::SaveToFile(const std::filesystem::path& path) const
@@ -958,10 +1571,17 @@ bool NavGrid::SaveToFile(const std::filesystem::path& path) const
 			{ m_Origin.x, m_Origin.y, m_Origin.z },
 			m_MaxStepHeight
 		};
+		NavGridFileMetadataV2 meta{
+			static_cast<uint32>(m_Plane),
+			m_BakedAgentRadius,
+			m_BakedAgentHeight,
+			m_BakedMaxSlopeDegrees
+		};
 		file.write(reinterpret_cast<const char*>(&header), sizeof(header));
 		file.write(reinterpret_cast<const char*>(walkableBytes.data()), static_cast<std::streamsize>(walkableBytes.size()));
 		file.write(reinterpret_cast<const char*>(heights.data()), static_cast<std::streamsize>(heights.size() * sizeof(f32)));
 		file.write(reinterpret_cast<const char*>(costs.data()), static_cast<std::streamsize>(costs.size() * sizeof(f32)));
+		file.write(reinterpret_cast<const char*>(&meta), sizeof(meta));
 		if (!file.flush())
 		{
 			std::filesystem::remove(tempPath, ec);
@@ -1009,7 +1629,8 @@ bool NavGrid::LoadFromFile(const std::filesystem::path& path)
 	{
 		return false;
 	}
-	if (header.Magic != NavGridMagic || header.Version != NavGridFileVersion ||
+	if (header.Magic != NavGridMagic ||
+		(header.Version != NavGridFileVersionV1 && header.Version != NavGridFileVersion) ||
 		header.Width <= 0 || header.Height <= 0 || !(header.CellSize > 0.0f) ||
 		header.Width > 4096 || header.Height > 4096)
 	{
@@ -1017,7 +1638,10 @@ bool NavGrid::LoadFromFile(const std::filesystem::path& path)
 	}
 
 	const size_t count = static_cast<size_t>(header.Width) * static_cast<size_t>(header.Height);
-	const uint64 expectedSize = sizeof(NavGridFileHeader) + count * (sizeof(uint8) + sizeof(f32) + sizeof(f32));
+	const uint64 baseSize = sizeof(NavGridFileHeader) + count * (sizeof(uint8) + sizeof(f32) + sizeof(f32));
+	const uint64 expectedSize = (header.Version == NavGridFileVersion)
+		? (baseSize + sizeof(NavGridFileMetadataV2))
+		: baseSize;
 	if (fileSize != expectedSize)
 	{
 		return false;
@@ -1033,11 +1657,24 @@ bool NavGrid::LoadFromFile(const std::filesystem::path& path)
 		return false;
 	}
 
+	NavGridFileMetadataV2 meta{};
+	if (header.Version == NavGridFileVersion)
+	{
+		if (!file.read(reinterpret_cast<char*>(&meta), sizeof(meta)))
+		{
+			return false;
+		}
+	}
+
 	m_Width = header.Width;
 	m_Height = header.Height;
 	m_CellSize = header.CellSize;
 	m_Origin = vec3(header.Origin[0], header.Origin[1], header.Origin[2]);
 	m_MaxStepHeight = std::max(0.0f, header.MaxStepHeight);
+	m_Plane = (meta.Plane == static_cast<uint32>(ENavGridPlane::XY)) ? ENavGridPlane::XY : ENavGridPlane::XZ;
+	m_BakedAgentRadius = std::max(0.0f, meta.BakedAgentRadius);
+	m_BakedAgentHeight = std::max(0.1f, meta.BakedAgentHeight);
+	m_BakedMaxSlopeDegrees = std::clamp(meta.BakedMaxSlopeDegrees, 0.0f, 89.9f);
 	m_Walkable.resize(count);
 	for (size_t i = 0; i < count; ++i)
 	{

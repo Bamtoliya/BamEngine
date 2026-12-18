@@ -1,4 +1,5 @@
 ﻿#include "NavigationSystem.h"
+#include "NavigationQuery.h"
 #include "NavAgentComponent.h"
 #include "AIPerceptionComponent.h"
 #include "NavGrid.h"
@@ -12,6 +13,7 @@
 #include "HierarchyComponent.h"
 #include "TagComponent.h"
 #include "PhysicsSystem.h"
+#include "RigidBody2DComponent.h"
 #include "PickingManager.h"
 #include "SystemManager.h"
 #include "Functions.h"
@@ -29,10 +31,6 @@ namespace
 {
 	NavigationSystem::ExternalControllerCheckFn s_ExternalControllerCheck = nullptr;
 
-	bool IsExternallyControlled(const entt::registry& world, entt::entity entity)
-	{
-		return s_ExternalControllerCheck && s_ExternalControllerCheck(world, entity);
-	}
 	vec3 GetEntityWorldPosition(const entt::registry& world, entt::entity entity)
 	{
 		if (const auto* wt = world.try_get<WorldTransformComponent>(entity))
@@ -285,6 +283,11 @@ void NavigationSystem::SetExternalControllerCheck(ExternalControllerCheckFn fn)
 	s_ExternalControllerCheck = fn;
 }
 
+bool NavigationSystem::IsExternallyControlled(const entt::registry& world, entt::entity entity)
+{
+	return s_ExternalControllerCheck && s_ExternalControllerCheck(world, entity);
+}
+
 NavigationSystem* NavigationSystem::Create(void* arg)
 {
 	NavigationSystem* instance = new NavigationSystem();
@@ -503,31 +506,17 @@ void NavigationSystem::ProcessRegistry(entt::registry& world, f32 dt, const Scen
 	// 1. 에이전트 경로 탐색 및 이동 추종 (NavAgentComponent)
 	// ─────────────────────────────────────────────────────────────
 	std::shared_ptr<NavMesh> defaultNavMesh;
-	if (scene)
+	std::shared_ptr<NavGrid> defaultNavGrid;
+	const ENavigationBackend resolvedBackend = NavigationQuery::ResolveData(scene, &world, ENavigationBackend::Auto, defaultNavMesh, defaultNavGrid);
+	if (resolvedBackend == ENavigationBackend::NavMesh3D && !defaultNavGrid)
 	{
-		defaultNavMesh = GetSceneNavMesh(scene);
-	}
-	if (!defaultNavMesh)
-	{
-		if (const auto* ctxMesh = world.ctx().find<std::shared_ptr<NavMesh>>())
+		std::shared_ptr<NavMesh> unusedMesh;
+		if (NavigationQuery::ResolveData(scene, &world, ENavigationBackend::NavGridXZ, unusedMesh, defaultNavGrid) == ENavigationBackend::Auto)
 		{
-			defaultNavMesh = *ctxMesh;
+			(void)NavigationQuery::ResolveData(scene, &world, ENavigationBackend::NavGridXY2D, unusedMesh, defaultNavGrid);
 		}
 	}
 	const bool useNavMesh = (defaultNavMesh && defaultNavMesh->IsValid());
-
-	std::shared_ptr<NavGrid> defaultNavGrid;
-	if (scene)
-	{
-		defaultNavGrid = GetSceneNavGrid(scene);
-	}
-	if (!defaultNavGrid)
-	{
-		if (const auto* ctxGrid = world.ctx().find<std::shared_ptr<NavGrid>>())
-		{
-			defaultNavGrid = *ctxGrid;
-		}
-	}
 
 	auto agentView = world.view<NavAgentComponent, TransformComponent>();
 	for (auto entity : agentView)
@@ -690,9 +679,10 @@ void NavigationSystem::ProcessRegistry(entt::registry& world, f32 dt, const Scen
 				continue;
 			}
 
-			const vec2 currentXZ(currentPos.x, currentPos.z);
-			const vec2 targetXZ(targetWaypoint.x, targetWaypoint.z);
-			const vec2 diff = targetXZ - currentXZ;
+			const bool is2DXY = (!useNavMesh && defaultNavGrid && defaultNavGrid->Is2DXY());
+			const vec2 currentPlanar = is2DXY ? vec2(currentPos.x, currentPos.y) : vec2(currentPos.x, currentPos.z);
+			const vec2 targetPlanar = is2DXY ? vec2(targetWaypoint.x, targetWaypoint.y) : vec2(targetWaypoint.x, targetWaypoint.z);
+			const vec2 diff = targetPlanar - currentPlanar;
 			const f32 dist = glm::length(diff);
 
 			const bool isLast = (agent.currentWaypointIndex + 1 >= agent.path.size());
@@ -705,6 +695,13 @@ void NavigationSystem::ProcessRegistry(entt::registry& world, f32 dt, const Scen
 					agent.reachedDestination = true;
 					agent.hasDestination = false;
 					agent.velocity = vec3(0.0f);
+					if (is2DXY)
+					{
+						if (auto* rb2d = world.try_get<RigidBody2DComponent>(entity); rb2d && rb2d->BodyType == ERigidBodyType::Dynamic)
+						{
+							rb2d->LinearVelocity = vec2(0.0f);
+						}
+					}
 				}
 				else
 				{
@@ -714,25 +711,44 @@ void NavigationSystem::ProcessRegistry(entt::registry& world, f32 dt, const Scen
 			else
 			{
 				const vec2 moveDir = dist > 1e-4f ? (diff / dist) : vec2(0.0f);
+				if (is2DXY)
+				{
+					if (auto* rb2d = world.try_get<RigidBody2DComponent>(entity); rb2d && rb2d->BodyType == ERigidBodyType::Dynamic)
+					{
+						const f32 desiredSpeed = std::min(agent.moveSpeed, dist * 8.0f);
+						rb2d->LinearVelocity = moveDir * desiredSpeed;
+						agent.velocity = vec3(rb2d->LinearVelocity.x, rb2d->LinearVelocity.y, 0.0f);
+						continue;
+					}
+				}
+
 				f32 moveStep = agent.moveSpeed * dt;
 				if (moveStep > dist)
 				{
 					moveStep = dist;
 				}
 
-				const vec2 newXZ = currentXZ + moveDir * moveStep;
-				const f32 t = dist > 1e-4f ? (moveStep / dist) : 1.0f;
-				const f32 newY = useNavMesh ? glm::mix(currentPos.y, targetWaypoint.y, t) : transform.position.y;
-				const f32 velY = (useNavMesh && dt > 1e-5f) ? ((newY - currentPos.y) / dt) : 0.0f;
-				agent.velocity = vec3(moveDir.x * agent.moveSpeed, velY, moveDir.y * agent.moveSpeed);
-
-				(void)transform.SetLocalPosition(vec3(newXZ.x, newY, newXZ.y));
-
-				// 진행 방향을 향하도록 Yaw 회전 갱신 (+Z 전방 기준)
-				if (glm::length2(moveDir) > 1e-4f)
+				const vec2 newPlanar = currentPlanar + moveDir * moveStep;
+				if (is2DXY)
 				{
-					const f32 yawRad = std::atan2(moveDir.x, moveDir.y);
-					(void)transform.SetEulerRotation(vec3(0.0f, glm::degrees(yawRad), 0.0f));
+					agent.velocity = vec3(moveDir.x * agent.moveSpeed, moveDir.y * agent.moveSpeed, 0.0f);
+					(void)transform.SetLocalPosition(vec3(newPlanar.x, newPlanar.y, transform.position.z));
+				}
+				else
+				{
+					const f32 t = dist > 1e-4f ? (moveStep / dist) : 1.0f;
+					const f32 newY = useNavMesh ? glm::mix(currentPos.y, targetWaypoint.y, t) : transform.position.y;
+					const f32 velY = (useNavMesh && dt > 1e-5f) ? ((newY - currentPos.y) / dt) : 0.0f;
+					agent.velocity = vec3(moveDir.x * agent.moveSpeed, velY, moveDir.y * agent.moveSpeed);
+
+					(void)transform.SetLocalPosition(vec3(newPlanar.x, newY, newPlanar.y));
+
+					// 진행 방향을 향하도록 Yaw 회전 갱신 (+Z 전방 기준)
+					if (glm::length2(moveDir) > 1e-4f)
+					{
+						const f32 yawRad = std::atan2(moveDir.x, moveDir.y);
+						(void)transform.SetEulerRotation(vec3(0.0f, glm::degrees(yawRad), 0.0f));
+					}
 				}
 
 				// 최상위 엔티티인 경우 월드 변환 행렬 동기화
