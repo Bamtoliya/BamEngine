@@ -10,8 +10,9 @@ class RHIPipeline;
 class ENGINE_API PostProcessMaterialEffect : public IPostProcessEffect
 {
 public:
-	PostProcessMaterialEffect(const wstring& name, const ResourceHandle<MaterialInterface>& material, const string& displayNameKey = "")
-		: IPostProcessEffect(name, displayNameKey), m_Material(material) {
+	PostProcessMaterialEffect(const wstring& name, const ResourceHandle<MaterialInterface>& material,
+		const string& displayNameKey = "", bool writesHdr = false)
+		: IPostProcessEffect(name, displayNameKey), m_Material(material), m_WritesHdr(writesHdr) {
 	}
 	virtual ~PostProcessMaterialEffect() = default;
 
@@ -19,8 +20,8 @@ public:
 	virtual void Initialize(const wstring& prefix) override;
 	virtual void Free() override;
 	virtual EResult SubmitPass(f32 dt, RenderPassID passID, const wstring& sourceRT) override;
-	// 셰이더 그래프 후처리 머티리얼(도메인 PostProcess)은 톤매핑 전 HDR 효과다.
-	virtual bool WritesHdr() const override { return IsGraphMaterial(); }
+	// 셰이더 그래프 후처리 머티리얼(도메인 PostProcess) 또는 HDR 지정 효과는 톤매핑 전 선형 HDR(RGBA16F)로 출력한다.
+	virtual bool WritesHdr() const override { return m_WritesHdr || IsGraphMaterial(); }
 	virtual void SetSceneInputs(const PostProcessSceneInputs* inputs) override;
 	// 도메인이 PostProcess인 셰이더 그래프 머티리얼. 재질 상수·텍스처를 MaterialInterface::Bind로 묶고 장면 입력을 받는다.
 	bool IsGraphMaterial() const { return m_Material && m_Material->GetDomain() == EMaterialDomain::PostProcess; }
@@ -51,6 +52,7 @@ private:
 	Shader* m_PipelinePixelShader = nullptr; // 에디터가 그래프를 다시 컴파일하면 바뀐다. 바뀌면 파이프라인을 다시 만든다
 	PostProcessSceneInputs m_SceneInputs{};
 	bool m_HasSceneInputs = false;
+	bool m_WritesHdr = false;
 	std::vector<uint8> m_ParamBuffer;
 };
 

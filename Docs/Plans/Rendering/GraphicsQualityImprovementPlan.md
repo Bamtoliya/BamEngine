@@ -1,7 +1,7 @@
 # 엔진 그래픽 퀄리티 개선 계획
 
 - 작성일: 2026-12-07
-- 상태: Gate 0 일부 + Phase 1~5 핵심 화질 개선(1~13차, `1173987e`~`32db17d9`) 반영·MCP 실환경 검증 완료 (9절 참조, 전체 R0 샷·Release 성능 계측 및 P5-2/P5-4/P4-3/P2-2 전면 통일 등은 후속 진행)
+- 상태: Gate 0 일부 + Phase 1~5 핵심 화질 개선(1~14차, `1173987e`~현재) 반영·MCP 실환경 검증 완료 (9절 참조, 전체 R0 샷·Release 성능 계측 및 P5-2/P5-4/P2-2 전면 통일 등은 후속 진행)
 - 기준 평가표: [RenderingQualityScorecard.md](RenderingQualityScorecard.md)
 - 관련 문서: [RenderingDevelopmentPlan.md](RenderingDevelopmentPlan.md), [EnvironmentLightingReference.md](EnvironmentLightingReference.md), [EnvironmentQualityHandoff.md](EnvironmentQualityHandoff.md), [TemporalUpscalingPlan.md](TemporalUpscalingPlan.md), [AtmosphereAndLensEffectsPlan.md](AtmosphereAndLensEffectsPlan.md), [RenderGraphPlan.md](RenderGraphPlan.md), [Shader/BINDING_LAYOUT.md](Shader/BINDING_LAYOUT.md)
 - 통합 우선순위: [DevelopmentPriorities.md](DevelopmentPriorities.md)
@@ -271,3 +271,6 @@ Phase 2 이후 코드 변경에 들어가기 전에 다음 3가지를 확정하�
   - `CameraBuffer.h`·`common.hlsli`·`surfaceWetness.hlsli`·`DeferredSceneRenderer.h/.cpp`·`BINDING_LAYOUT.md`: `GroundWetnessWater[1024]` 제거로 `CameraBuffer` `18,144 B → 1,776 B` 축소, `64×64 R32_FLOAT` Bindless 텍스처 전환(`EnvironmentRainImpactStudy`·`NatureValley` MCP 검증).
 - **2026-12-17 13차 반영 및 실환경 검증 완료 (`P2-2` 일부: 중심 가중 측광 + FP16 오버플로·NaN 방어)**:
   - `autoExposureHistogramCS.hlsl`·`lightingPS.hlsl`: 중앙 가우시안 측광 가중치 및 `MakeOutput` 직전 `65000.0` FP16 클램프·NaN/Inf 가드 적용(`NatureValley` 핫 리로드·`Auto Exposure` MCP 검증). (전면 Lux/EV100 단위 통일은 기존 씬 마이그레이션 정책 확정 후 후속.)
+- **2026-12-18 14차 반영 및 실환경 검증 완료 (`P4-3` 완결, `P1-5` 선형 HDR 색보정/비네팅)**:
+  - `ShaderGraphCompiler.cpp`·`ShaderGraphCheck.cpp` (`P4-3`): `ForwardTransparent`·`Particle` 그래프 생성 HLSL에 `aerialPerspective.hlsli`·`TranslucentAtmospherePassData`(`b1, space3`)·`ApplyAerialPerspective` 통합(굴절 배경 이중 감쇠 방지 포함) 및 `ShaderGraphCheck` 통과.
+  - `PostProcessMaterialEffect.h`·`PostProcessPipeline.cpp`·`colorAdjustmentsPS.hlsl` (`P1-5`): `Color Adjustments`·`Vignette`를 톤매핑 이전 선형 HDR(`RGBA16F`, `WritesHdr() = true`, `0.18` 중간 회색 기준)로 이동하고, 구형 씬 프리셋 로드 시에도 모든 `WritesHdr()` 효과가 `Tone Mapping` 앞으로 자동 정렬되도록 수정(`NatureValley` MCP 실환경 검증 완료).

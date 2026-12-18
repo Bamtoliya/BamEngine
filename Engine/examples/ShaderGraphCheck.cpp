@@ -599,8 +599,12 @@ int main()
 			Accept(glassGraph.Connect(registry, { tint, "result" }, { out, "absorptionColor" }));
 			Accept(ShaderGraphCompiler::GenerateForwardTransparentMaterialHlsl(glassGraph, registry, ps));
 			Expect(ps.find("#include \"transmission.hlsli\"") != std::string::npos &&
+				ps.find("#include \"aerialPerspective.hlsli\"") != std::string::npos &&
 				ps.find("RefractedScreenUV(input.WorldPos, refractNormal, viewDir, 1.5f, graphThickness, commonData.ViewProjection, screenUV)") != std::string::npos &&
-				ps.find("BeerTransmittance(") != std::string::npos && ps.find("return float4(lerp(transmitted, litColor, alpha), 1.0f);") != std::string::npos &&
+				ps.find("BeerTransmittance(") != std::string::npos &&
+				ps.find("float3 finalColor = lerp(transmitted, litColor, alpha);") != std::string::npos &&
+				ps.find("ApplyAerialPerspective(finalColor, input.WorldPos, commonData.CameraPos, gTranslucentAtmosphere.Aerial, g_SceneColorSampler, transmitted, alpha)") != std::string::npos &&
+				ps.find("return float4(finalColor, 1.0f);") != std::string::npos &&
 				ps.find("if (alpha < 0.001f) discard;") == std::string::npos,
 				"A linked thickness must refract with the default IOR, absorb with the linked color and keep fully transparent pixels.");
 			Expect(ps.find("Texture2D g_SceneColorMips : register(t18, space3);") != std::string::npos &&

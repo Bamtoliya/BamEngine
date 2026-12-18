@@ -2594,8 +2594,11 @@ GraphDiagnostic ShaderGraphCompiler::GenerateForwardTransparentMaterialHlsl(
 		  "const float3 refractNormal = dot(N, viewDir) < 0.0f ? -N : N;\n"
 		  "const float2 refractedUV = RefractedScreenUV(input.WorldPos, refractNormal, viewDir, " + ior + ", graphThickness, commonData.ViewProjection, screenUV);\n"
 		  "const float3 transmitted = SampleSceneColorRough(refractedUV, screenUV, " + transmissionRoughness + ").rgb * BeerTransmittance(" + absorptionColor + ", graphThickness);\n"
-		  "return float4(lerp(transmitted, litColor, alpha), 1.0f);\n"
-		: "return float4(litColor, alpha);\n";
+		  "float3 finalColor = lerp(transmitted, litColor, alpha);\n"
+		  "finalColor = ApplyAerialPerspective(finalColor, input.WorldPos, commonData.CameraPos, gTranslucentAtmosphere.Aerial, g_SceneColorSampler, transmitted, alpha);\n"
+		  "return float4(finalColor, 1.0f);\n"
+		: "litColor = ApplyAerialPerspective(litColor, input.WorldPos, commonData.CameraPos, gTranslucentAtmosphere.Aerial, g_SceneColorSampler, 0.0f, 1.0f);\n"
+		  "return float4(litColor, alpha);\n";
 
 	// 흐린 굴절: 장면 색 밉 피라미드(t18, space3, 1/2~1/16)를 거칠기로 고른다. 피라미드가 없으면(밉 수 < 2) 원본만 쓴다.
 	const std::string roughSamplingBlock = hasThicknessLink ? R"(
@@ -2618,7 +2621,16 @@ float4 SampleSceneColorRough(float2 uv, float2 baseScreenUV, float roughness)
 
 	std::string source = R"(#include "common.hlsli"
 #include "shading_flags.hlsli"
+#include "aerialPerspective.hlsli"
 )" + std::string(hasThicknessLink ? "#include \"transmission.hlsli\"\n" : "") + R"(
+// ForwardTransparent/OIT 패스 상수 버퍼(WaterLightingData)의 offset 144B(9 * float4) Aerial 필드와 레이아웃 일치
+struct TranslucentAtmospherePassData
+{
+float4 _PreAerial[9];
+AerialPerspectiveData Aerial;
+};
+ConstantBuffer<TranslucentAtmospherePassData> gTranslucentAtmosphere : register(b1, space3);
+
 struct PS_INPUT
 {
 float4 Position : SV_POSITION;
@@ -2715,6 +2727,15 @@ GraphDiagnostic ShaderGraphCompiler::GenerateParticleMaterialHlsl(
 
 	std::string source = R"(#include "common.hlsli"
 #include "shading_flags.hlsli"
+#include "aerialPerspective.hlsli"
+
+// ForwardTransparent/OIT 패스 상수 버퍼(WaterLightingData)의 offset 144B(9 * float4) Aerial 필드와 레이아웃 일치
+struct TranslucentAtmospherePassData
+{
+float4 _PreAerial[9];
+AerialPerspectiveData Aerial;
+};
+ConstantBuffer<TranslucentAtmospherePassData> gTranslucentAtmosphere : register(b1, space3);
 
 struct PS_INPUT
 {
@@ -2748,6 +2769,7 @@ float4 diffuse = ()" + baseColor + R"() * input.Color;
 float alpha = saturate(diffuse.a);
 if (alpha < 0.005f) discard;
 float3 finalColor = diffuse.rgb + ()" + emissive + R"();
+finalColor = ApplyAerialPerspective(finalColor, input.WorldPos, commonData.CameraPos, gTranslucentAtmosphere.Aerial, g_SceneColorSampler, 0.0f, 1.0f);
 return float4(finalColor, alpha);
 }
 )";

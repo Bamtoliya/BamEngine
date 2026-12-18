@@ -21,15 +21,16 @@ float4 main(PS_INPUT input) : SV_TARGET
 {
     float4 color = inputTexture.Sample(inputSampler, input.TexCoord);
 
-    // 1. 밝기 (Brightness)
+    // 톤매핑 이전 선형 HDR 공간(RGBA16F)에서 동작한다.
+    // 1. 밝기 (Brightness: 선형 노출 오프셋)
     color.rgb += gParams.Brightness;
 
-    // 2. 대비 (Contrast: 0.5 중간값을 기준으로 확장/수축)
-    color.rgb = (color.rgb - 0.5f) * gParams.Contrast + 0.5f;
+    // 2. 대비 (Contrast: 선형 중간 회색 0.18 기준 확장/수축, HDR 하이라이트 보존)
+    color.rgb = max((color.rgb - 0.18f) * gParams.Contrast + 0.18f, 0.0f);
 
-    // 3. 채도 (Saturation: Rec.709 휘도 가중치 기준 보간)
+    // 3. 채도 (Saturation: 선형 Rec.709 휘도 가중치 기준 보간)
     float luminance = dot(color.rgb, float3(0.2126f, 0.7152f, 0.0722f));
-    color.rgb = lerp(float3(luminance, luminance, luminance), color.rgb, gParams.Saturation);
+    color.rgb = max(lerp(float3(luminance, luminance, luminance), color.rgb, gParams.Saturation), 0.0f);
 
-    return saturate(color);
+    return float4(color.rgb, color.a);
 }

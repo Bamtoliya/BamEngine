@@ -2,6 +2,19 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-18] UR-11 14차: ShaderGraph 반투명·파티클 Aerial Perspective(P4-3) 및 선형 HDR 색보정/비네팅(P1-5)
+
+- **ShaderGraph `ForwardTransparent` · `Particle` Aerial Perspective 통합 (`P4-3`, `ShaderGraphCompiler.cpp`, `ShaderGraphCheck.cpp`)**:
+  - `GenerateForwardTransparentMaterialHlsl` 및 `GenerateParticleMaterialHlsl`에 `aerialPerspective.hlsli`와 `TranslucentAtmospherePassData`(`b1, space3`)를 추가하고 `ApplyAerialPerspective`를 적용했다(투과/굴절 경로는 `transmitted` 이중 감쇠 방지).
+  - `ShaderGraphCheck.cpp`의 투과 출력 계약을 `ApplyAerialPerspective` 포함 형태로 갱신했다.
+- **`Color Adjustments` · `Vignette` 톤매핑 이전 선형 HDR 통합 (`P1-5`, `PostProcessMaterialEffect.h`, `PostProcessPipeline.cpp`, `colorAdjustmentsPS.hlsl`)**:
+  - `PostProcessMaterialEffect`에 `writesHdr` 옵션을 추가하고 `Color Adjustments`·`Vignette`를 `Tone Mapping` 직전 `RGBA16F` HDR 구간에 배치했다.
+  - `colorAdjustmentsPS.hlsl`을 선형 중간 회색(`0.18f`) 기준·`max(..., 0.0f)` HDR 보존 방식으로 전환했다.
+  - `PostProcessPipeline::ReadArchive`에서 구형 씬 프리셋 로드 시에도 모든 `WritesHdr()` 효과(`Bloom`·`Color Adjustments`·`Vignette` 등)가 `Tone Mapping` 앞으로 자동 정렬되도록 수정했다.
+- **검증 상태**:
+  - 사용자 `CompileShaders Engine Editor ShaderGraphCheck` 빌드 및 `ShaderGraphCheck` CTest 통과 확인.
+  - `NatureValley` 라이브 에디터 MCP에서 HDR 순서 자동 정렬, `Color Adjustments`·`Vignette` 선형 HDR 동작 및 D3D12/셰이더 오류 0건 확인 후 설정 원복 완료.
+
 ### [2026-12-18] 원거리 임포스터 셰이딩 정렬 및 WeatherOcclusion·WeatherMap·GlobalParam 안정화
 
 - **원거리 3D 나무 ↔ 임포스터 Lighting 단절 해소 (`SampleTree_Impostor.bammat.json`, `impostorOctahedralPS.hlsl`, `NatureValley.bamscene.json`, `generate_nature_valley.py`)**:

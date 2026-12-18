@@ -63,7 +63,67 @@ void PostProcessPipeline::Initialize(const wstring& prefix)
 	bloomEffect->SetEnabled(false);
 	AddEffect(bloomEffect);
 
-	// 2. 머티리얼 기반 톤매핑 등록
+	// 2-1. 선형 HDR 색상 조정 등록 (톤매핑 이전 RGBA16F 구간에서 Rec.709 선형 휘도 및 0.18 중간 회색 기준 적용)
+	auto colorMatHandle = rm.GetResourceHandle<Material>(L"Resources/Material/ColorAdjustmentsMaterial");
+	if (!colorMatHandle)
+	{
+		MaterialDesc desc;
+		desc.Key = L"Resources/Material/ColorAdjustmentsMaterial";
+		desc.VertexShaderHandle = rm.GetResourceHandle<Shader>(L"FullscreenQuadVS");
+		desc.PixelShaderHandle = rm.GetResourceHandle<Shader>(L"PostProcess_ColorAdjustmentsPS");
+		desc.PrimaryPassType = ERenderPassType::PostProcess;
+		desc.CullMode = ECullMode::None;
+		desc.DepthMode = EDepthMode::None;
+
+		Material* colorMat = Material::Create(&desc);
+		if (colorMat)
+		{
+			colorMat->AddFloat("Saturation", 1.0f, 0.0f, 2.0f, "PROP_POST_PROCESS_COLOR_ADJUSTMENTS_SATURATION");
+			colorMat->AddFloat("Contrast", 1.0f, 0.5f, 2.0f, "PROP_POST_PROCESS_COLOR_ADJUSTMENTS_CONTRAST");
+			colorMat->AddFloat("Brightness", 0.0f, -1.0f, 1.0f, "PROP_POST_PROCESS_COLOR_ADJUSTMENTS_BRIGHTNESS");
+			colorMatHandle = rm.AddResource<Material>(desc.Key, colorMat);
+		}
+	}
+
+	if (colorMatHandle)
+	{
+		PostProcessMaterialEffect* colorEffect = new PostProcessMaterialEffect(L"Color Adjustments", colorMatHandle, "EFFECT_POST_PROCESS_COLOR_ADJUSTMENTS", true);
+		colorEffect->Initialize(prefix);
+		colorEffect->SetEnabled(false);
+		AddEffect(colorEffect);
+	}
+
+	// 2-2. 선형 HDR 비네팅 등록 (톤매핑 이전 광량 감쇠 후 톤매핑 TPDF 디더링을 거쳐 암부 밴딩 방지)
+	auto vignetteMatHandle = rm.GetResourceHandle<Material>(L"Resources/Material/VignetteMaterial");
+	if (!vignetteMatHandle)
+	{
+		MaterialDesc desc;
+		desc.Key = L"Resources/Material/VignetteMaterial";
+		desc.VertexShaderHandle = rm.GetResourceHandle<Shader>(L"FullscreenQuadVS");
+		desc.PixelShaderHandle = rm.GetResourceHandle<Shader>(L"PostProcess_VignettePS");
+		desc.PrimaryPassType = ERenderPassType::PostProcess;
+		desc.CullMode = ECullMode::None;
+		desc.DepthMode = EDepthMode::None;
+
+		Material* vignetteMat = Material::Create(&desc);
+		if (vignetteMat)
+		{
+			vignetteMat->AddFloat("Intensity", 0.4f, 0.0f, 1.0f, "PROP_POST_PROCESS_VIGNETTE_INTENSITY");
+			vignetteMat->AddFloat("Smoothness", 0.5f, 0.01f, 1.0f, "PROP_POST_PROCESS_VIGNETTE_SMOOTHNESS");
+			vignetteMat->AddFloat("Roundness", 1.0f, 0.1f, 2.0f, "PROP_POST_PROCESS_VIGNETTE_ROUNDNESS");
+			vignetteMatHandle = rm.AddResource<Material>(desc.Key, vignetteMat);
+		}
+	}
+
+	if (vignetteMatHandle)
+	{
+		PostProcessMaterialEffect* vignetteEffect = new PostProcessMaterialEffect(L"Vignette", vignetteMatHandle, "EFFECT_POST_PROCESS_VIGNETTE", true);
+		vignetteEffect->Initialize(prefix);
+		vignetteEffect->SetEnabled(false);
+		AddEffect(vignetteEffect);
+	}
+
+	// 3. 머티리얼 기반 톤매핑 등록
 	auto toneMatHandle = rm.GetResourceHandle<Material>(L"Resources/Material/ToneMappingMaterial");
 	if (!toneMatHandle)
 	{
@@ -119,71 +179,11 @@ void PostProcessPipeline::Initialize(const wstring& prefix)
 		}
 	}
 
-	// 3. 화면 공간 깊이·노멀 아웃라인 등록 (톤매핑 이후, 스타일/색보정 이전)
+	// 4. 화면 공간 깊이·노멀 아웃라인 등록 (톤매핑 이후, 스타일 후처리 이전)
 	OutlineEffect* outlineEffect = new OutlineEffect();
 	outlineEffect->Initialize(prefix);
 	outlineEffect->SetEnabled(false);
 	AddEffect(outlineEffect);
-
-	// 4. 머티리얼 기반 색상 조정 등록
-	auto colorMatHandle = rm.GetResourceHandle<Material>(L"Resources/Material/ColorAdjustmentsMaterial");
-	if (!colorMatHandle)
-	{
-		MaterialDesc desc;
-		desc.Key = L"Resources/Material/ColorAdjustmentsMaterial";
-		desc.VertexShaderHandle = rm.GetResourceHandle<Shader>(L"FullscreenQuadVS");
-		desc.PixelShaderHandle = rm.GetResourceHandle<Shader>(L"PostProcess_ColorAdjustmentsPS");
-		desc.PrimaryPassType = ERenderPassType::PostProcess;
-		desc.CullMode = ECullMode::None;
-		desc.DepthMode = EDepthMode::None;
-
-		Material* colorMat = Material::Create(&desc);
-		if (colorMat)
-		{
-			colorMat->AddFloat("Saturation", 1.0f, 0.0f, 2.0f, "PROP_POST_PROCESS_COLOR_ADJUSTMENTS_SATURATION");
-			colorMat->AddFloat("Contrast", 1.0f, 0.5f, 2.0f, "PROP_POST_PROCESS_COLOR_ADJUSTMENTS_CONTRAST");
-			colorMat->AddFloat("Brightness", 0.0f, -1.0f, 1.0f, "PROP_POST_PROCESS_COLOR_ADJUSTMENTS_BRIGHTNESS");
-			colorMatHandle = rm.AddResource<Material>(desc.Key, colorMat);
-		}
-	}
-
-	if (colorMatHandle)
-	{
-		PostProcessMaterialEffect* colorEffect = new PostProcessMaterialEffect(L"Color Adjustments", colorMatHandle, "EFFECT_POST_PROCESS_COLOR_ADJUSTMENTS");
-		colorEffect->Initialize(prefix);
-		colorEffect->SetEnabled(false);
-		AddEffect(colorEffect);
-	}
-
-	// 4. 머티리얼 기반 비네팅 등록
-	auto vignetteMatHandle = rm.GetResourceHandle<Material>(L"Resources/Material/VignetteMaterial");
-	if (!vignetteMatHandle)
-	{
-		MaterialDesc desc;
-		desc.Key = L"Resources/Material/VignetteMaterial";
-		desc.VertexShaderHandle = rm.GetResourceHandle<Shader>(L"FullscreenQuadVS");
-		desc.PixelShaderHandle = rm.GetResourceHandle<Shader>(L"PostProcess_VignettePS");
-		desc.PrimaryPassType = ERenderPassType::PostProcess;
-		desc.CullMode = ECullMode::None;
-		desc.DepthMode = EDepthMode::None;
-
-		Material* vignetteMat = Material::Create(&desc);
-		if (vignetteMat)
-		{
-			vignetteMat->AddFloat("Intensity", 0.4f, 0.0f, 1.0f, "PROP_POST_PROCESS_VIGNETTE_INTENSITY");
-			vignetteMat->AddFloat("Smoothness", 0.5f, 0.01f, 1.0f, "PROP_POST_PROCESS_VIGNETTE_SMOOTHNESS");
-			vignetteMat->AddFloat("Roundness", 1.0f, 0.1f, 2.0f, "PROP_POST_PROCESS_VIGNETTE_ROUNDNESS");
-			vignetteMatHandle = rm.AddResource<Material>(desc.Key, vignetteMat);
-		}
-	}
-
-	if (vignetteMatHandle)
-	{
-		PostProcessMaterialEffect* vignetteEffect = new PostProcessMaterialEffect(L"Vignette", vignetteMatHandle, "EFFECT_POST_PROCESS_VIGNETTE");
-		vignetteEffect->Initialize(prefix);
-		vignetteEffect->SetEnabled(false);
-		AddEffect(vignetteEffect);
-	}
 
 	// 5. 머티리얼 기반 색수차(Chromatic Aberration) 등록
 	auto chromaticMatHandle = rm.GetResourceHandle<Material>(L"Resources/Material/ChromaticAberrationMaterial");
@@ -879,16 +879,15 @@ archive::ArchiveResult PostProcessPipeline::ReadArchive(const archive::IArchive&
 	}
 
 	// 파일에 없는 효과(예전 프리셋 뒤에 추가된 효과)는 현재 순서에서 뒤따르는 효과 앞에 둔다.
-	const std::vector<IPostProcessEffect*> listedEffects = reorderedEffects;
 	reorderedEffects = MergeEffectOrder(m_Effects, std::move(reorderedEffects));
-	// 파일에서 톤매핑 뒤에 둔 효과 앞에 끼워져 톤매핑 뒤로 간 HDR 효과(대기·피사계 심도 등)는 톤매핑 바로 앞으로 옮긴다.
-	// HDR 값을 톤매핑 뒤에 쓰면 최종 출력이 HDR 타깃이 된다. 파일에 적힌 효과의 순서는 건드리지 않는다.
+	// 톤매핑 뒤에 놓인 모든 HDR 효과(구형 프리셋의 Bloom·ColorAdjustments·Vignette 포함)는
+	// 톤매핑 바로 앞으로 옮긴다. HDR 값을 톤매핑 뒤에 쓰면 최종 출력이 비톤매핑 HDR 타깃이 된다.
 	const auto toneMapping = std::find_if(reorderedEffects.begin(), reorderedEffects.end(),
 		[](const IPostProcessEffect* effect) { return effect && effect->GetDisplayNameKey() == ToneMappingKey; });
 	if (toneMapping != reorderedEffects.end())
-		std::stable_partition(toneMapping, reorderedEffects.end(), [&listedEffects](const IPostProcessEffect* effect)
+		std::stable_partition(toneMapping, reorderedEffects.end(), [](const IPostProcessEffect* effect)
 		{
-			return effect && effect->WritesHdr() && std::find(listedEffects.begin(), listedEffects.end(), effect) == listedEffects.end();
+			return effect && effect->WritesHdr();
 		});
 
 	for (const auto& apply : pendingChanges)
