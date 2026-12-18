@@ -7,6 +7,7 @@
 - [GpuParticleAndMaterialExtensionPlan.md](GpuParticleAndMaterialExtensionPlan.md)
 - [GraphicsQualityImprovementPlan.md](GraphicsQualityImprovementPlan.md)
 - [MaterialShaderGraphIntegrationPlan.md](MaterialShaderGraphIntegrationPlan.md)
+- [ParticleFluidSdfPlan.md](ParticleFluidSdfPlan.md)
 - [RenderGraphPlan.md](RenderGraphPlan.md)
 - [RenderPipelineProfilePlan.md](RenderPipelineProfilePlan.md)
 - [RenderingDevelopmentPlan.md](RenderingDevelopmentPlan.md)
