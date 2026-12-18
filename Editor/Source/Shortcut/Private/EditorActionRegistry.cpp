@@ -1031,23 +1031,19 @@ void EditorActionRegistry::RegisterAll()
     });
     // ── [노드 그래프 공용 액션] (NodeGraph 문맥: GraphEditor·MaterialEditor·AnimatorGraph의 상위 문맥)
     // 한 번 등록하면 세 편집기에 같은 단축키가 적용된다. 편집기별 지역 액션이 같은 키를 쓰면 지역 액션이 우선한다.
-    const auto registerCanvasAction = [&](const char* id, const char* key, ShortcutChord chord,
+    const auto registerCanvasAction = [&](EditorAction action,
         GraphCommon::EGraphCanvasCommand command, std::function<void(GraphCommon::GraphCanvasCommands&)> run)
         {
-            sm.RegisterAction({
-                .Id = id,
-                .DisplayNameKey = key,
-                .CategoryKey = "Shortcuts.CategoryGraph",
-                .Context = EShortcutContext::NodeGraph,
-                .DefaultChord = chord,
-                .ExecuteHandler = [run]() {
-                    if (auto* canvas = GraphCommon::GraphCanvasCommands::GetActive()) run(*canvas);
-                },
-                .CanExecute = [command]() {
-                    const auto* canvas = GraphCommon::GraphCanvasCommands::GetActive();
-                    return canvas && canvas->CanRunCanvasCommand(command);
-                }
-                });
+            action.CategoryKey = "Shortcuts.CategoryGraph";
+            action.Context = EShortcutContext::NodeGraph;
+            action.ExecuteHandler = [run]() {
+                if (auto* canvas = GraphCommon::GraphCanvasCommands::GetActive()) run(*canvas);
+            };
+            action.CanExecute = [command]() {
+                const auto* canvas = GraphCommon::GraphCanvasCommands::GetActive();
+                return canvas && canvas->CanRunCanvasCommand(command);
+            };
+            sm.RegisterAction(action);
         };
     using GraphCommon::EGraphCanvasCommand;
     for (const auto& [id, key, keyCode, direction] : {
@@ -1059,22 +1055,27 @@ void EditorActionRegistry::RegisterAll()
         std::tuple{ "Graph.DistributeVert", "Action.Graph.DistributeVert", Engine::EKeyCode::V, 'V' } })
     {
         const char dir = direction;
-        registerCanvasAction(id, key, ShortcutChord(keyCode, EModifierKey::Shift), EGraphCanvasCommand::Align,
-            [dir](auto& canvas) { canvas.AlignNodes(dir); });
+        registerCanvasAction({ .Id = id, .DisplayNameKey = key, .DefaultChord = ShortcutChord(keyCode, EModifierKey::Shift) },
+            EGraphCanvasCommand::Align, [dir](auto& canvas) { canvas.AlignNodes(dir); });
     }
-    registerCanvasAction("Graph.Duplicate", "Action.Graph.Duplicate", ShortcutChord(Engine::EKeyCode::D, EModifierKey::Ctrl),
+    registerCanvasAction({ .Id = "Graph.Duplicate", .DisplayNameKey = "Action.Graph.Duplicate",
+        .DefaultChord = ShortcutChord(Engine::EKeyCode::D, EModifierKey::Ctrl) },
         EGraphCanvasCommand::Duplicate, [](auto& canvas) { canvas.DuplicateSelectedNodes(); });
-    registerCanvasAction("Graph.CreateComment", "Action.Graph.CreateComment", ShortcutChord(Engine::EKeyCode::C),
+    registerCanvasAction({ .Id = "Graph.CreateComment", .DisplayNameKey = "Action.Graph.CreateComment",
+        .DefaultChord = ShortcutChord(Engine::EKeyCode::C) },
         EGraphCanvasCommand::CreateComment, [](auto& canvas) { canvas.CreateCommentBox(); });
-    registerCanvasAction("Graph.Delete", "Action.Graph.Delete", ShortcutChord(Engine::EKeyCode::Delete),
+    registerCanvasAction({ .Id = "Graph.Delete", .DisplayNameKey = "Action.Graph.Delete",
+        .DefaultChord = ShortcutChord(Engine::EKeyCode::Delete) },
         EGraphCanvasCommand::Delete, [](auto& canvas) { canvas.DeleteSelectedElements(); });
     // 편집기 안의 프리뷰 뷰포트가 대상이면 전역 Viewport.Focus와 같이 프리뷰 카메라를 맞춘다.
-    registerCanvasAction("Graph.ResetView", "GraphPanel.ResetView", ShortcutChord(Engine::EKeyCode::F),
+    registerCanvasAction({ .Id = "Graph.ResetView", .DisplayNameKey = "GraphPanel.ResetView",
+        .DefaultChord = ShortcutChord(Engine::EKeyCode::F) },
         EGraphCanvasCommand::ResetView, [](auto& canvas) {
             if (auto* preview = PreviewViewportWidget::GetShortcutTarget()) preview->RefocusTarget();
             else canvas.ResetCanvasView();
         });
-    registerCanvasAction("Graph.FindNode", "Action.Graph.FindNode", ShortcutChord(Engine::EKeyCode::F, EModifierKey::Ctrl),
+    registerCanvasAction({ .Id = "Graph.FindNode", .DisplayNameKey = "Action.Graph.FindNode",
+        .DefaultChord = ShortcutChord(Engine::EKeyCode::F, EModifierKey::Ctrl) },
         EGraphCanvasCommand::FindNode, [](auto& canvas) { canvas.OpenFindNode(); });
 
     sm.RegisterAction({

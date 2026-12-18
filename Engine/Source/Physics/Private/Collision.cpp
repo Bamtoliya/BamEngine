@@ -1822,46 +1822,392 @@ bool Collision::Intersects(const BoundingBox& box, const BoundingSphere& sphere,
 	return true;
 }
 
-bool Collision::Intersects(const BoundingBox& a, const BoundingBox& b, const mat4& worldMatrixb)
+static void ClosestPointsSegmentSegment3D(const glm::dvec3& p1, const glm::dvec3& q1,
+	const glm::dvec3& p2, const glm::dvec3& q2, glm::dvec3& c1, glm::dvec3& c2);
+
+struct CollisionOBB3D
 {
-	BoundingBox worldB;
-	if (!a.IsValid() || !b.TryTransformToAABB(worldMatrixb, worldB))
+	glm::dvec3 Center{};
+	std::array<glm::dvec3, 3> Axes{};
+	std::array<glm::dvec3, 3> FaceNormals{};
+	std::array<glm::dvec3, 3> HalfEdges{};
+};
+
+static bool TryBuildCollisionOBB3D(const BoundingBox& box, const mat4& transform, CollisionOBB3D& outObb)
+{
+	if (!box.IsValid())
 		return false;
 
-	return Intersects(a, worldB);
+	for (int column = 0; column < 4; ++column)
+	{
+		for (int row = 0; row < 4; ++row)
+		{
+			if (!std::isfinite(transform[column][row]))
+				return false;
+		}
+	}
+
+	if (transform[0][3] != 0.f || transform[1][3] != 0.f ||
+		transform[2][3] != 0.f || transform[3][3] != 1.f)
+		return false;
+
+	const glm::dmat4 dtransform(transform);
+	const glm::dvec3 localCenter = (glm::dvec3(box.min) + glm::dvec3(box.max)) * 0.5;
+	const glm::dvec3 localHalf = (glm::dvec3(box.max) - glm::dvec3(box.min)) * 0.5;
+	outObb.Center = glm::dvec3(dtransform * glm::dvec4(localCenter, 1.0));
+
+	const double limit = std::numeric_limits<f32>::max();
+	for (int axis = 0; axis < 3; ++axis)
+	{
+		if (!std::isfinite(outObb.Center[axis]) || std::abs(outObb.Center[axis]) > limit)
+			return false;
+
+		const glm::dvec3 col(dtransform[axis]);
+		const double scale = glm::length(col);
+		if (!std::isfinite(scale) || scale <= 1.0e-6)
+			return false;
+
+		outObb.Axes[axis] = col / scale;
+		outObb.HalfEdges[axis] = col * localHalf[axis];
+		for (int component = 0; component < 3; ++component)
+		{
+			if (!std::isfinite(outObb.HalfEdges[axis][component]) ||
+				std::abs(outObb.HalfEdges[axis][component]) > limit)
+				return false;
+		}
+	}
+
+	const double det = glm::dot(outObb.Axes[0], glm::cross(outObb.Axes[1], outObb.Axes[2]));
+	if (!std::isfinite(det) || std::abs(det) <= 1.0e-6)
+		return false;
+
+	const bool isOrthogonal =
+		std::abs(glm::dot(outObb.Axes[0], outObb.Axes[1])) <= 1.0e-6 &&
+		std::abs(glm::dot(outObb.Axes[0], outObb.Axes[2])) <= 1.0e-6 &&
+		std::abs(glm::dot(outObb.Axes[1], outObb.Axes[2])) <= 1.0e-6;
+
+	if (isOrthogonal)
+	{
+		outObb.FaceNormals = outObb.Axes;
+	}
+	else
+	{
+		for (int i = 0; i < 3; ++i)
+		{
+			const glm::dvec3 faceCross = glm::cross(outObb.Axes[(i + 1) % 3], outObb.Axes[(i + 2) % 3]);
+			const double len = glm::length(faceCross);
+			if (!std::isfinite(len) || len <= 1.0e-6)
+				return false;
+			glm::dvec3 faceNormal = faceCross / len;
+			if (glm::dot(faceNormal, outObb.Axes[i]) < 0.0)
+				faceNormal = -faceNormal;
+			outObb.FaceNormals[i] = faceNormal;
+		}
+	}
+
+	return true;
+}
+
+static void ClipCollisionPolygonAgainstPlane(
+	std::array<glm::dvec3, 16>& vertices, int& vertexCount,
+	const glm::dvec3& planePoint, const glm::dvec3& planeOutwardNormal, double clipEpsilon)
+{
+	if (vertexCount <= 0)
+		return;
+
+	std::array<glm::dvec3, 16> output{};
+	int outputCount = 0;
+
+	glm::dvec3 prev = vertices[vertexCount - 1];
+	double prevDist = glm::dot(prev - planePoint, planeOutwardNormal);
+
+	for (int i = 0; i < vertexCount; ++i)
+	{
+		const glm::dvec3& curr = vertices[i];
+		const double currDist = glm::dot(curr - planePoint, planeOutwardNormal);
+		const bool prevInside = prevDist <= clipEpsilon;
+		const bool currInside = currDist <= clipEpsilon;
+
+		if (currInside)
+		{
+			if (!prevInside && outputCount < 16)
+			{
+				const double t = prevDist / (prevDist - currDist);
+				output[outputCount++] = prev + (curr - prev) * t;
+			}
+			if (outputCount < 16)
+				output[outputCount++] = curr;
+		}
+		else if (prevInside && outputCount < 16)
+		{
+			const double t = prevDist / (prevDist - currDist);
+			output[outputCount++] = prev + (curr - prev) * t;
+		}
+
+		prev = curr;
+		prevDist = currDist;
+	}
+
+	vertices = output;
+	vertexCount = outputCount;
+}
+
+static glm::dvec3 SupportPointCollisionOBB3D(const CollisionOBB3D& obb, const glm::dvec3& direction)
+{
+	glm::dvec3 point = obb.Center;
+	for (int i = 0; i < 3; ++i)
+	{
+		const double proj = glm::dot(obb.HalfEdges[i], direction);
+		if (proj > 0.0) point += obb.HalfEdges[i];
+		else if (proj < 0.0) point -= obb.HalfEdges[i];
+	}
+	return point;
+}
+
+static glm::dvec3 ComputeCollisionOBBContactPoint(
+	const CollisionOBB3D& obbA, const CollisionOBB3D& obbB,
+	int bestAxisIndex, const glm::dvec3& normalFromBToA)
+{
+	if (bestAxisIndex >= 6)
+	{
+		const int edgePair = bestAxisIndex - 6;
+		const int axisA = edgePair / 3;
+		const int axisB = edgePair % 3;
+
+		glm::dvec3 edgeCenterA = obbA.Center;
+		for (int k = 0; k < 3; ++k)
+		{
+			if (k == axisA) continue;
+			const double proj = glm::dot(obbA.HalfEdges[k], normalFromBToA);
+			if (proj > 0.0) edgeCenterA -= obbA.HalfEdges[k];
+			else if (proj < 0.0) edgeCenterA += obbA.HalfEdges[k];
+		}
+
+		glm::dvec3 edgeCenterB = obbB.Center;
+		for (int k = 0; k < 3; ++k)
+		{
+			if (k == axisB) continue;
+			const double proj = glm::dot(obbB.HalfEdges[k], normalFromBToA);
+			if (proj > 0.0) edgeCenterB += obbB.HalfEdges[k];
+			else if (proj < 0.0) edgeCenterB -= obbB.HalfEdges[k];
+		}
+
+		glm::dvec3 closestA{}, closestB{};
+		ClosestPointsSegmentSegment3D(
+			edgeCenterA - obbA.HalfEdges[axisA], edgeCenterA + obbA.HalfEdges[axisA],
+			edgeCenterB - obbB.HalfEdges[axisB], edgeCenterB + obbB.HalfEdges[axisB],
+			closestA, closestB);
+		return (closestA + closestB) * 0.5;
+	}
+
+	const bool refIsA = bestAxisIndex < 3;
+	const CollisionOBB3D& ref = refIsA ? obbA : obbB;
+	const CollisionOBB3D& inc = refIsA ? obbB : obbA;
+	const int refAxis = refIsA ? bestAxisIndex : (bestAxisIndex - 3);
+
+	const glm::dvec3 refNormal = refIsA ? -normalFromBToA : normalFromBToA;
+	const double refSideSign = glm::dot(ref.FaceNormals[refAxis], refNormal) >= 0.0 ? 1.0 : -1.0;
+	const glm::dvec3 refFaceCenter = ref.Center + ref.HalfEdges[refAxis] * refSideSign;
+
+	int incAxis = 0;
+	double incSign = 1.0;
+	double minDot = std::numeric_limits<double>::max();
+	for (int k = 0; k < 3; ++k)
+	{
+		const double d = glm::dot(inc.FaceNormals[k], refNormal);
+		if (d < minDot)
+		{
+			minDot = d;
+			incAxis = k;
+			incSign = 1.0;
+		}
+		if (-d < minDot)
+		{
+			minDot = -d;
+			incAxis = k;
+			incSign = -1.0;
+		}
+	}
+
+	const int incU = (incAxis + 1) % 3;
+	const int incV = (incAxis + 2) % 3;
+	const glm::dvec3 incFaceCenter = inc.Center + inc.HalfEdges[incAxis] * incSign;
+
+	std::array<glm::dvec3, 16> polygon{};
+	int vertexCount = 4;
+	polygon[0] = incFaceCenter - inc.HalfEdges[incU] - inc.HalfEdges[incV];
+	polygon[1] = incFaceCenter + inc.HalfEdges[incU] - inc.HalfEdges[incV];
+	polygon[2] = incFaceCenter + inc.HalfEdges[incU] + inc.HalfEdges[incV];
+	polygon[3] = incFaceCenter - inc.HalfEdges[incU] + inc.HalfEdges[incV];
+
+	const double scaleHint = std::max({
+		1.0,
+		glm::length(ref.HalfEdges[0]), glm::length(ref.HalfEdges[1]), glm::length(ref.HalfEdges[2]),
+		glm::length(inc.HalfEdges[0]), glm::length(inc.HalfEdges[1]), glm::length(inc.HalfEdges[2])
+	});
+	const double clipEpsilon = 1.0e-7 * scaleHint;
+
+	for (int k = 0; k < 3; ++k)
+	{
+		if (k == refAxis) continue;
+		ClipCollisionPolygonAgainstPlane(polygon, vertexCount, ref.Center + ref.HalfEdges[k], ref.FaceNormals[k], clipEpsilon);
+		ClipCollisionPolygonAgainstPlane(polygon, vertexCount, ref.Center - ref.HalfEdges[k], -ref.FaceNormals[k], clipEpsilon);
+	}
+
+	if (vertexCount > 0)
+	{
+		glm::dvec3 pointSum(0.0);
+		int keptCount = 0;
+		double minSignedDist = std::numeric_limits<double>::max();
+		glm::dvec3 deepestPoint = polygon[0];
+
+		for (int i = 0; i < vertexCount; ++i)
+		{
+			const double signedDist = glm::dot(polygon[i] - refFaceCenter, refNormal);
+			if (signedDist < minSignedDist)
+			{
+				minSignedDist = signedDist;
+				deepestPoint = polygon[i];
+			}
+			if (signedDist <= clipEpsilon)
+			{
+				pointSum += polygon[i] - refNormal * (0.5 * std::max(0.0, -signedDist));
+				++keptCount;
+			}
+		}
+
+		if (keptCount > 0)
+			return pointSum / static_cast<double>(keptCount);
+
+		return deepestPoint;
+	}
+
+	const glm::dvec3 supportA = SupportPointCollisionOBB3D(obbA, -normalFromBToA);
+	const glm::dvec3 supportB = SupportPointCollisionOBB3D(obbB, normalFromBToA);
+	return (supportA + supportB) * 0.5;
+}
+
+static bool TryGetTransformedBoxContact(
+	const BoundingBox& a, const mat4& transformA,
+	const BoundingBox& b, const mat4& transformB,
+	glm::dvec3* outNormal, double* outDepth, glm::dvec3* outPoint)
+{
+	CollisionOBB3D obbA{}, obbB{};
+	if (!TryBuildCollisionOBB3D(a, transformA, obbA) ||
+		!TryBuildCollisionOBB3D(b, transformB, obbB))
+		return false;
+
+	const glm::dvec3 centerToA = obbA.Center - obbB.Center;
+	double bestDepth = std::numeric_limits<double>::max();
+	glm::dvec3 bestNormal(0.0);
+	int bestAxisIndex = -1;
+
+	const auto testAxis = [&](int axisIndex, const glm::dvec3& axis, double tieBias) -> bool
+		{
+			const double centerProj = glm::dot(centerToA, axis);
+			const double distance = std::abs(centerProj);
+			const double radiusA =
+				std::abs(glm::dot(obbA.HalfEdges[0], axis)) +
+				std::abs(glm::dot(obbA.HalfEdges[1], axis)) +
+				std::abs(glm::dot(obbA.HalfEdges[2], axis));
+			const double radiusB =
+				std::abs(glm::dot(obbB.HalfEdges[0], axis)) +
+				std::abs(glm::dot(obbB.HalfEdges[1], axis)) +
+				std::abs(glm::dot(obbB.HalfEdges[2], axis));
+			const double overlap = (radiusA + radiusB) - distance;
+			if (overlap < 0.0)
+				return false;
+
+			if (overlap < bestDepth - tieBias)
+			{
+				bestDepth = overlap;
+				bestAxisIndex = axisIndex;
+				bestNormal = centerProj >= 0.0 ? axis : -axis;
+			}
+			return true;
+		};
+
+	for (int i = 0; i < 3; ++i)
+	{
+		if (!testAxis(i, obbA.FaceNormals[i], 0.0))
+			return false;
+	}
+	for (int i = 0; i < 3; ++i)
+	{
+		if (!testAxis(3 + i, obbB.FaceNormals[i], 0.0))
+			return false;
+	}
+
+	constexpr double crossLenSqEpsilon = 1.0e-10;
+	constexpr double edgeTieBias = 1.0e-12;
+	for (int i = 0; i < 3; ++i)
+	{
+		for (int j = 0; j < 3; ++j)
+		{
+			const glm::dvec3 crossAxis = glm::cross(obbA.Axes[i], obbB.Axes[j]);
+			const double lenSq = glm::dot(crossAxis, crossAxis);
+			if (!std::isfinite(lenSq) || lenSq <= crossLenSqEpsilon)
+				continue;
+
+			const glm::dvec3 unitAxis = crossAxis / std::sqrt(lenSq);
+			if (!testAxis(6 + i * 3 + j, unitAxis, edgeTieBias))
+				return false;
+		}
+	}
+
+	if (bestAxisIndex < 0)
+		return false;
+
+	if (outNormal)
+		*outNormal = bestNormal;
+	if (outDepth)
+		*outDepth = bestDepth;
+	if (outPoint)
+		*outPoint = ComputeCollisionOBBContactPoint(obbA, obbB, bestAxisIndex, bestNormal);
+
+	return true;
+}
+
+bool Collision::Intersects(const BoundingBox& a, const BoundingBox& b, const mat4& worldMatrixb)
+{
+	return TryGetTransformedBoxContact(a, mat4(1.0f), b, worldMatrixb, nullptr, nullptr, nullptr);
 }
 
 bool Collision::Intersects(const BoundingBox& a, const BoundingBox& b, const mat4& worldMatrixb, HitResult& outHitResult)
 {
-	outHitResult.Reset();
-
-	BoundingBox worldB;
-	if (!a.IsValid() || !b.TryTransformToAABB(worldMatrixb, worldB))
-		return false;
-
-	return Intersects(a, worldB, outHitResult);
+	return Intersects(a, mat4(1.0f), b, worldMatrixb, outHitResult);
 }
 
 bool Collision::Intersects(const BoundingBox& a, const mat4& worldMatrixa, const BoundingBox& b, const mat4& worldMatrixb)
 {
-	BoundingBox worldA, worldB;
-	if (!a.TryTransformToAABB(worldMatrixa, worldA) ||
-		!b.TryTransformToAABB(worldMatrixb, worldB))
-		return false;
-
-	return Intersects(worldA, worldB);
+	return TryGetTransformedBoxContact(a, worldMatrixa, b, worldMatrixb, nullptr, nullptr, nullptr);
 }
 
 bool Collision::Intersects(const BoundingBox& a, const mat4& worldMatrixa, const BoundingBox& b, const mat4& worldMatrixb, HitResult& outHitResult)
 {
 	outHitResult.Reset();
 
-	BoundingBox worldA, worldB;
-	if (!a.TryTransformToAABB(worldMatrixa, worldA) ||
-		!b.TryTransformToAABB(worldMatrixb, worldB))
+	glm::dvec3 normal, point;
+	double depth;
+	if (!TryGetTransformedBoxContact(a, worldMatrixa, b, worldMatrixb, &normal, &depth, &point))
 		return false;
 
-	return Intersects(worldA, worldB, outHitResult);
+	const double limit = std::numeric_limits<f32>::max();
+	if (!std::isfinite(depth) || depth > limit)
+		return false;
+
+	for (int axis = 0; axis < 3; ++axis)
+	{
+		if (!std::isfinite(point[axis]) || std::abs(point[axis]) > limit ||
+			!std::isfinite(normal[axis]) || std::abs(normal[axis]) > limit)
+			return false;
+	}
+
+	outHitResult.point = vec3(point);
+	outHitResult.normal = vec3(normal);
+	outHitResult.denetrationDepth = static_cast<f32>(depth);
+	outHitResult.hasHit = true;
+	return true;
 }
 bool Collision::Intersects(const Capsule& capsule, const BoundingSphere& sphere)
 {

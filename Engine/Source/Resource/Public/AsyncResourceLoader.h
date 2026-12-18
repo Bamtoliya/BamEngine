@@ -38,6 +38,7 @@ struct AsyncLoadRequest
 	Handle resultHandle;
 	std::vector<uint8_t> preloadedBytes;
 	std::string errorMessage;
+	uint64 terminalStep = 0;
 };
 
 class ENGINE_API AsyncResourceLoader : public Base
@@ -66,6 +67,7 @@ public:
 
 private:
 	void WorkerLoop();
+	void PruneCompletedRequestsLocked();
 
 private:
 	mutable std::mutex m_Mutex;
@@ -79,6 +81,7 @@ private:
 	std::deque<std::shared_ptr<AsyncLoadRequest>> m_ReadyQueue;
 
 	bool m_ReadInProgress = false;
+	uint64 m_StepCounter = 0;
 
 	const std::thread::id m_OwnerThread = std::this_thread::get_id();
 };

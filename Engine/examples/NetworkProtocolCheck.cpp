@@ -25,7 +25,7 @@ int main()
     std::string receivedMsg;
     glm::vec3 receivedPos;
 
-    dispatcher.RegisterHandler(EPacketId::SyncTransform, [&](<const PacketHeader& header, PacketReader& reader, const NetworkAddress& sender>) {
+    dispatcher.RegisterHandler(EPacketId::SyncTransform, [&](const PacketHeader& header, PacketReader& reader, const NetworkAddress& sender) {
         handlerCalled = true;
         reader.ReadString(receivedMsg);
         reader.ReadVec3(receivedPos);

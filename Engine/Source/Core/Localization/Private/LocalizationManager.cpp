@@ -95,6 +95,7 @@ EResult LocalizationManager::LoadData()
 		{
 			BAM_LOG(Error, "Engine", "Localization", "Error parsing localization file: {} - {}",
 				std::filesystem::path(filePath).string(), static_cast<int>(result.ec));
+			continue;
 		}
 
 		for (const auto& [langKey, dataMap] : rawData)

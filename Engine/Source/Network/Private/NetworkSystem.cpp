@@ -6,6 +6,11 @@
 
 BEGIN(Engine)
 
+namespace
+{
+    std::unordered_map<const NetworkSystem*, const entt::registry*> s_RegisteredRegistries;
+}
+
 NetworkSystem* NetworkSystem::s_ActiveInstance = nullptr;
 
 NetworkSystem* NetworkSystem::Create(void* arg)
@@ -21,6 +26,7 @@ NetworkSystem* NetworkSystem::Create(void* arg)
 
 void NetworkSystem::Free()
 {
+    s_RegisteredRegistries.erase(this);
     if (s_ActiveInstance == this)
         s_ActiveInstance = nullptr;
     if (m_Driver)
@@ -100,8 +106,13 @@ void NetworkSystem::OnUpdate(entt::registry& registry, const vector<Scene*>& act
 {
     if (!m_Driver) return;
 
-    // 패킷 핸들러 지연 바인딩 (레지스트리 참조 연결)
-    RegisterNetworkHandlers(registry);
+    // 패킷 핸들러 1회 지연 바인딩 (레지스트리 변경 시에만 재바인딩)
+    auto regIt = s_RegisteredRegistries.find(this);
+    if (regIt == s_RegisteredRegistries.end() || regIt->second != &registry)
+    {
+        RegisterNetworkHandlers(registry);
+        s_RegisteredRegistries[this] = &registry;
+    }
 
     // RPC 레지스트리 서버 상태 동기화
     m_RpcRegistry.SetIsServer(m_Driver->IsServer());
@@ -309,6 +320,8 @@ void NetworkSystem::HandleSyncTransform(const Network::PacketHeader& header, Net
 
 void NetworkSystem::HandleRpcMessage(const Network::PacketHeader& header, Network::PacketReader& reader)
 {
+    if (!m_Driver) return;
+
     Network::RpcMessage msg;
     if (!Network::NetworkRpcRegistry::DecodeRpc(reader, msg)) return;
 
@@ -329,10 +342,8 @@ void NetworkSystem::HandleRpcMessage(const Network::PacketHeader& header, Networ
         }
         else if (msg.target == Network::ERpcTarget::Client)
         {
-            // 클라이언트 지정 RPC를 서버가 브로드캐스트/전달
-            Network::PacketWriter forwardWriter(Network::EPacketId::RPCMessage);
-            Network::NetworkRpcRegistry::EncodeRpc(msg, forwardWriter);
-            m_Driver->Broadcast(forwardWriter, msg.senderClientId);
+            // 클라이언트가 보낸 Client 타깃 RPC는 서버에서 전체 브로드캐스트하지 않고 차단
+            return;
         }
     }
     else if (m_Driver->IsClient())
@@ -575,6 +586,14 @@ void NetworkSystem::HandleClientMoveInput(const Network::PacketHeader& header, N
     auto* trans = registry.try_get<TransformComponent>(entity);
     if (!idComp || !trans) return;
 
+    // 송신자가 해당 엔티티의 소유 클라이언트(OwnerClientId)인지 검증
+    if (idComp->OwnerClientId == Network::ServerClientId || idComp->OwnerClientId == Network::InvalidClientId)
+        return;
+
+    const Network::NetworkConnection* ownerConn = m_Driver->GetConnection(idComp->OwnerClientId);
+    if (!ownerConn || ownerConn->GetState() != Network::EConnectionState::Connected || ownerConn->GetAddress() != sender)
+        return;
+
     // 서버 권위 위치 갱신
     trans->position += moveDelta;
 
@@ -584,10 +603,7 @@ void NetworkSystem::HandleClientMoveInput(const Network::PacketHeader& header, N
     snapWriter.Write<std::uint32_t>(seq);
     snapWriter.WriteVec3(trans->position);
     snapWriter.WriteQuat(trans->rotation);
-    if (idComp->OwnerClientId != Network::ServerClientId)
-        m_Driver->SendToClient(idComp->OwnerClientId, snapWriter);
-    else
-        m_Driver->Broadcast(snapWriter);
+    m_Driver->SendToClient(idComp->OwnerClientId, snapWriter);
 }
 
 void NetworkSystem::HandleServerMoveSnapshot(const Network::PacketHeader& header, Network::PacketReader& reader, entt::registry& registry)

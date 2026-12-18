@@ -39,6 +39,6 @@ AssetRefMigration,ApplyBackupFailed,Migration aborted: could not create backup d
 AssetRefMigration,ApplyWriteFailed,Migration aborted due to file conflict or write error; original bytes were preserved.,파일 충돌 또는 쓰기 오류로 이관이 중단되었습니다. 원본 파일은 보존되었습니다.
 AssetRefMigration,ApplyRollbackFailed,Migration failed and rollback was incomplete. Restore from backup: {0},이관 실패 후 롤백이 완전히 끝나지 않았습니다. 백업에서 복구하세요: {0}
 AssetRefMigration,IssueIdsButton,Issue Missing Asset IDs ({0}),누락된 에셋 ID 발급 ({0})
-AssetRefMigration,IssueIdsResult,Issued {0} asset ID(s) (existing: {1}, failed: {2}).,에셋 ID {0}건을 발급했습니다 (기존: {1}, 실패: {2}).
+AssetRefMigration,IssueIdsResult,"Issued {0} asset ID(s) (existing: {1}, failed: {2}).","에셋 ID {0}건을 발급했습니다 (기존: {1}, 실패: {2})."
 AssetRefMigration,PreviewWorking,Scanning project documents in background...,백그라운드에서 프로젝트 문서를 검사하는 중...
 AssetRefMigration,IssueIdsWorking,Issuing missing asset ID metadata in background...,백그라운드에서 누락된 에셋 ID 메타데이터를 발급하는 중...

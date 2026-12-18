@@ -481,12 +481,56 @@ bool Editor::SceneEditHistory::PrepareAssetPathRelocation(AssetPathRelocation& r
 
 void Editor::SceneEditHistory::Synchronize(Engine::Scene* scene, bool editing)
 {
-    if (scene != m_CurrentScene || editing != m_Enabled)
+    if (!editing)
     {
-        Clear();
-        m_CurrentScene = scene;
-        m_Enabled = editing;
+        if (m_Enabled)
+        {
+            m_Enabled = false;
+            ++m_Revision;
+            if (scene == m_CurrentScene)
+            {
+                Flush();
+            }
+            else
+            {
+                Clear();
+                m_CurrentScene = scene;
+            }
+        }
+        return;
     }
+
+    if (scene == m_CurrentScene)
+    {
+        if (!m_Enabled)
+        {
+            m_Enabled = true;
+            ++m_Revision;
+        }
+        return;
+    }
+
+    if (!m_Enabled && m_CurrentScene != nullptr && scene != nullptr)
+    {
+        std::erase_if(m_PathSnapshots, [](const auto& snapshot) { return snapshot.expired(); });
+        for (const auto& snapshot : m_PathSnapshots)
+        {
+            if (const auto data = snapshot.lock(); data && data->Owner == m_CurrentScene)
+            {
+                scene->AddRef();
+                data->Owner->Release();
+                data->Owner = scene;
+            }
+        }
+        m_CurrentScene = scene;
+        m_Enabled = true;
+        ++m_Revision;
+        return;
+    }
+
+    Clear();
+    m_CurrentScene = scene;
+    m_Enabled = true;
 }
 
 bool Editor::SceneEditHistory::Undo()

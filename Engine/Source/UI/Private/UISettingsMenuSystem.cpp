@@ -634,12 +634,14 @@ namespace Engine
 
     UISettingsMenuSystem* UISettingsMenuSystem::Create(void*)
     {
-        return new UISettingsMenuSystem();
+        auto* instance = new UISettingsMenuSystem();
+        instance->OnInitialize();
+        return instance;
     }
 
     void UISettingsMenuSystem::OnInitialize()
     {
-        if (RuntimeSettingsManager::IsCreated())
+        if (m_SettingsListenerHandle == 0 && RuntimeSettingsManager::IsCreated())
         {
             m_SettingsListenerHandle = RuntimeSettingsManager::Get().AddChangeListener(
                 [this](const RuntimeSettings&, ERuntimeSettingField)

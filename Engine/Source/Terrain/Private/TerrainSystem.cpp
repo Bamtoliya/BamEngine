@@ -1247,6 +1247,7 @@ void TerrainSystem::OnUpdate(entt::registry& registry, const vector<Scene*>& act
 			const vec4 sceneWind = ReadSceneWindMotion(FindSceneWind(sceneReg));
 			const vec2 shallowWindAccel = vec2(sceneWind.x, sceneWind.y) * (sceneWind.z * sceneWind.w);
 			auto fluidView = sceneReg.view<WaterBodyComponent, WorldTransformComponent, FlagComponent>();
+			auto terrainWetView = sceneReg.view<TerrainComponent, WorldTransformComponent>();
 			for (auto [entity, body, worldTransform, flag] : fluidView.each())
 			{
 				if (body.BodyType != EWaterBodyType::ShallowWater) continue;
@@ -1300,8 +1301,7 @@ void TerrainSystem::OnUpdate(entt::registry& registry, const vector<Scene*>& act
 
 				body.FluidSolver->Step(dt, 0.992f, shallowWindAccel);
 
-				// 물에 닿은 지형 타일의 RuntimeWaterWetMask를 갱신해 지형이 젖도록 한다.
-				auto terrainWetView = sceneReg.view<TerrainComponent, WorldTransformComponent>();
+				// 물에 닿은 지형 타일의 RuntimeWaterWetMask를 갱신해 지형이 젖도록 한다(이번 스텝에 젖은 셀은 임시로 2로 표기).
 				body.FluidSolver->ForEachWetCell(0.004f, [&](f32 wx, f32 wz)
 					{
 						for (auto [tEnt, tComp, tTrans] : terrainWetView.each())
@@ -1320,14 +1320,50 @@ void TerrainSystem::OnUpdate(entt::registry& registry, const vector<Scene*>& act
 							const uint32 px = (std::min)(static_cast<uint32>(std::lround(u * static_cast<f32>(tComp.Resolution))), tComp.Resolution);
 							const uint32 pz = (std::min)(static_cast<uint32>(std::lround(v * static_cast<f32>(tComp.Resolution))), tComp.Resolution);
 							const std::size_t wIdx = static_cast<std::size_t>(pz) * axisCount + px;
-							if (tComp.RuntimeWaterWetMask[wIdx] == 0u)
-							{
-								tComp.RuntimeWaterWetMask[wIdx] = 1u;
+							uint8& cell = tComp.RuntimeWaterWetMask[wIdx];
+							if (cell == 0u)
 								tComp.MarkAttributeDirty(PixelRect{ px, pz, px + 1u, pz + 1u });
-							}
+							cell = 2u;
 							break;
 						}
 					});
+			}
+
+			// 이번 스텝에 물이 닿지 않은 기존 젖음 셀(1)을 건조(0)로 되돌리고 젖은 셀(2)을 확정(1)한다.
+			for (auto [tEnt, tComp, tTrans] : terrainWetView.each())
+			{
+				if (tComp.RuntimeWaterWetMask.empty() || tComp.Resolution == 0) continue;
+				const uint32 axisCount = tComp.Resolution + 1u;
+				const std::size_t sampleCount = static_cast<std::size_t>(axisCount) * axisCount;
+				if (tComp.RuntimeWaterWetMask.size() != sampleCount)
+				{
+					tComp.RuntimeWaterWetMask.clear();
+					continue;
+				}
+
+				uint32 minX = axisCount, minZ = axisCount, maxX = 0, maxZ = 0;
+				for (uint32 pz = 0; pz < axisCount; ++pz)
+				{
+					const std::size_t row = static_cast<std::size_t>(pz) * axisCount;
+					for (uint32 px = 0; px < axisCount; ++px)
+					{
+						uint8& cell = tComp.RuntimeWaterWetMask[row + px];
+						if (cell == 2u)
+						{
+							cell = 1u;
+						}
+						else if (cell == 1u)
+						{
+							cell = 0u;
+							minX = (std::min)(minX, px);
+							minZ = (std::min)(minZ, pz);
+							maxX = (std::max)(maxX, px + 1u);
+							maxZ = (std::max)(maxZ, pz + 1u);
+						}
+					}
+				}
+				if (minX < maxX && minZ < maxZ)
+					tComp.MarkAttributeDirty(PixelRect{ minX, minZ, maxX, maxZ });
 			}
 		}
 	}

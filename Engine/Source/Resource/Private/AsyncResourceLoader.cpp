@@ -5,6 +5,19 @@
 #include "Logger.h"
 
 #include <algorithm>
+#include <cstddef>
+#include <utility>
+
+namespace
+{
+	constexpr Engine::uint64 kTerminalRetentionSteps = 60;
+	constexpr size_t kMaxRetainedTerminalRequests = 64;
+
+	void ReleasePreloadedBytes(Engine::AsyncLoadRequest& req)
+	{
+		std::vector<uint8_t>{}.swap(req.preloadedBytes);
+	}
+}
 
 IMPLEMENT_SINGLETON(AsyncResourceLoader)
 
@@ -36,6 +49,7 @@ void AsyncResourceLoader::Free()
 		m_Requests.clear();
 		m_PendingQueue.clear();
 		m_ReadyQueue.clear();
+		m_StepCounter = 0;
 	}
 }
 
@@ -122,11 +136,7 @@ void AsyncResourceLoader::WorkerLoop()
 			}
 			else
 			{
-				succeeded = PakMountManager::Get().ReadBytesWithFallback(
-					resolvedPath, req->preloadedBytes) == EResult::Success;
-
-				if (!succeeded)
-					req->errorMessage = "Failed to open file";
+				succeeded = true;
 			}
 		}
 		catch (const std::exception& error)
@@ -165,6 +175,12 @@ void AsyncResourceLoader::StepMainThread(f64 budgetMs)
 	using Clock = std::chrono::steady_clock;
 	const auto startTime = Clock::now();
 
+	uint64 currentStep = 0;
+	{
+		std::lock_guard<std::mutex> lock(m_Mutex);
+		currentStep = ++m_StepCounter;
+	}
+
 	while (true)
 	{
 		std::shared_ptr<AsyncLoadRequest> req;
@@ -183,7 +199,13 @@ void AsyncResourceLoader::StepMainThread(f64 budgetMs)
 			continue;
 
 		if (req->state.load() == EAsyncLoadState::Cancelled)
+		{
+			std::lock_guard<std::mutex> lock(m_Mutex);
+			ReleasePreloadedBytes(*req);
+			if (req->terminalStep == 0)
+				req->terminalStep = currentStep;
 			continue;
+		}
 
 		Handle resultHandle;
 
@@ -203,6 +225,8 @@ void AsyncResourceLoader::StepMainThread(f64 budgetMs)
 		{
 			std::lock_guard<std::mutex> lock(m_Mutex);
 
+			ReleasePreloadedBytes(*req);
+
 			if (req->state.load() != EAsyncLoadState::Cancelled)
 			{
 				req->resultHandle = resultHandle;
@@ -211,6 +235,9 @@ void AsyncResourceLoader::StepMainThread(f64 budgetMs)
 					? EAsyncLoadState::Completed
 					: EAsyncLoadState::Failed);
 			}
+
+			if (req->terminalStep == 0)
+				req->terminalStep = currentStep;
 		}
 
 		const auto elapsed = std::chrono::duration<f64, std::milli>(
@@ -218,6 +245,74 @@ void AsyncResourceLoader::StepMainThread(f64 budgetMs)
 
 		if (elapsed >= budgetMs)
 			break;
+	}
+
+	{
+		std::lock_guard<std::mutex> lock(m_Mutex);
+		PruneCompletedRequestsLocked();
+	}
+}
+
+void AsyncResourceLoader::PruneCompletedRequestsLocked()
+{
+	std::vector<std::pair<uint64, RequestId>> retainedTerminal;
+	retainedTerminal.reserve(m_Requests.size());
+
+	for (auto it = m_Requests.begin(); it != m_Requests.end(); )
+	{
+		auto& req = it->second;
+		if (!req)
+		{
+			it = m_Requests.erase(it);
+			continue;
+		}
+
+		const auto state = req->state.load();
+		const bool isTerminal =
+			state == EAsyncLoadState::Completed ||
+			state == EAsyncLoadState::Failed ||
+			state == EAsyncLoadState::Cancelled;
+
+		if (!isTerminal)
+		{
+			++it;
+			continue;
+		}
+
+		ReleasePreloadedBytes(*req);
+
+		if (req->terminalStep == 0)
+			req->terminalStep = m_StepCounter;
+
+		if (m_StepCounter > req->terminalStep &&
+			(m_StepCounter - req->terminalStep) >= kTerminalRetentionSteps)
+		{
+			it = m_Requests.erase(it);
+			continue;
+		}
+
+		if (req->terminalStep < m_StepCounter)
+			retainedTerminal.emplace_back(req->terminalStep, it->first);
+
+		++it;
+	}
+
+	if (retainedTerminal.size() > kMaxRetainedTerminalRequests)
+	{
+		const size_t excessCount = retainedTerminal.size() - kMaxRetainedTerminalRequests;
+		std::partial_sort(
+			retainedTerminal.begin(),
+			retainedTerminal.begin() + static_cast<std::ptrdiff_t>(excessCount),
+			retainedTerminal.end(),
+			[](const auto& lhs, const auto& rhs)
+			{
+				if (lhs.first != rhs.first)
+					return lhs.first < rhs.first;
+				return lhs.second < rhs.second;
+			});
+
+		for (size_t i = 0; i < excessCount; ++i)
+			m_Requests.erase(retainedTerminal[i].second);
 	}
 }
 
@@ -259,6 +354,7 @@ bool AsyncResourceLoader::Cancel(RequestId id)
 		return false;
 
 	req->state.store(EAsyncLoadState::Cancelled);
+	ReleasePreloadedBytes(*req);
 	return true;
 }
 

@@ -3084,6 +3084,7 @@ float4 ShadingData : SV_TARGET5;
 
 )" + BuildMaterialConstantsHlsl(layout) + textureBlock + samplerAlias + R"(#include "terrainLayers.hlsli"
 #include "terrainPuddles.hlsli"
+#include "surfaceAccumulation.hlsli"
 )" + BuildGraphNodeHlsl(graph, EShaderStage::Pixel) + R"(
 PS_OUTPUT main(PS_INPUT input)
 {
@@ -3102,12 +3103,17 @@ float3 emission = )" + emissive + R"(;
 uint defaultMeshFlags = FLAG_RECEIVE_SHADOWS | FLAG_RECEIVE_DECALS | FLAG_APPLY_SSAO;
 
 ApplyWetTerrainSurface(terrainPixel, input.TexCoord, metallic, diffuse.rgb, roughness, N);
+uint terrainShadingModel = SHADING_MODEL_DEFAULT_LIT;
+float3 terrainShadingParams = gMaterial.shadingParams;
+const float waterDryMask = 1.0f - SampleTerrainWaterAttribute(input.TexCoord);
+ApplySurfaceAccumulation(input.WorldPos, N, diffuse.rgb, roughness, metallic,
+	emission, terrainShadingModel, terrainShadingParams, waterDryMask);
 output.Diffuse = diffuse;
-output.Normal = float4(N * 0.5f + 0.5f, PackShadingData(SHADING_MODEL_DEFAULT_LIT, defaultMeshFlags));
+output.Normal = float4(N * 0.5f + 0.5f, PackShadingData(terrainShadingModel, defaultMeshFlags));
 output.PBR = float4(ApplySpecularAntiAliasing(roughness, N), metallic, cavity, ao);
 output.Emission = float4(emission, 1.0f);
 output.Picking = input.PickingId;
-output.ShadingData = float4(gMaterial.shadingParams, saturate()" + specular + R"());
+output.ShadingData = float4(terrainShadingParams, saturate()" + specular + R"());
 return output;
 }
 )";

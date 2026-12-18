@@ -7,6 +7,7 @@
 #include <chrono>
 #include <fstream>
 #include <sstream>
+#include <string_view>
 #include <unordered_map>
 #include <atomic>
 #include <mutex>
@@ -158,6 +159,35 @@ namespace
 		return callstack;
 	}
 
+	void WriteJsonEscaped(std::ostream& out, std::string_view text)
+	{
+		static constexpr char kHexDigits[] = "0123456789abcdef";
+		for (const unsigned char ch : text)
+		{
+			switch (ch)
+			{
+			case '"':  out << "\\\""; break;
+			case '\\': out << "\\\\"; break;
+			case '\b': out << "\\b"; break;
+			case '\f': out << "\\f"; break;
+			case '\n': out << "\\n"; break;
+			case '\r': out << "\\r"; break;
+			case '\t': out << "\\t"; break;
+			default:
+				if (ch < 0x20)
+				{
+					const char buf[7] = { '\\', 'u', '0', '0', kHexDigits[(ch >> 4) & 0xF], kHexDigits[ch & 0xF], '\0' };
+					out << buf;
+				}
+				else
+				{
+					out.put(static_cast<char>(ch));
+				}
+				break;
+			}
+		}
+	}
+
 	void GenerateCrashReport(const std::filesystem::path& reportPath,
 		DWORD exceptionCode, PVOID exceptionAddress, CONTEXT* pContext)
 	{
@@ -194,12 +224,18 @@ namespace
 		reportFile << "  },\n";
 
 		reportFile << "  \"Context\": {\n";
-		reportFile << "    \"ActiveScene\": \"" << s_ActiveScenePath << "\"";
+		reportFile << "    \"ActiveScene\": \"";
+		WriteJsonEscaped(reportFile, s_ActiveScenePath);
+		reportFile << "\"";
 		{
 			std::lock_guard lock(s_ContextMutex);
 			for (const auto& [k, v] : s_CustomContext)
 			{
-				reportFile << ",\n    \"" << k << "\": \"" << v << "\"";
+				reportFile << ",\n    \"";
+				WriteJsonEscaped(reportFile, k);
+				reportFile << "\": \"";
+				WriteJsonEscaped(reportFile, v);
+				reportFile << "\"";
 			}
 		}
 		reportFile << "\n  },\n";
@@ -207,7 +243,9 @@ namespace
 		reportFile << "  \"Callstack\": [\n";
 		for (size_t i = 0; i < callstack.size(); ++i)
 		{
-			reportFile << "    \"" << callstack[i] << "\"";
+			reportFile << "    \"";
+			WriteJsonEscaped(reportFile, callstack[i]);
+			reportFile << "\"";
 			if (i + 1 < callstack.size()) reportFile << ",";
 			reportFile << "\n";
 		}

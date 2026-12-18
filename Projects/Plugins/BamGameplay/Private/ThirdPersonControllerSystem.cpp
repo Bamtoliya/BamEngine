@@ -297,7 +297,7 @@ namespace
             const f32 targetAngle = std::atan2(moveDirection.x, moveDirection.z);
             const quat targetRotation = glm::angleAxis(targetAngle, vec3(0.0f, 1.0f, 0.0f));
             const f32 blend = glm::clamp(ctrl.RotationSmoothSpeed * dt, 0.0f, 1.0f);
-            transform.rotation = glm::slerp(transform.rotation, targetRotation, blend);
+            (void)transform.SetLocalRotation(glm::slerp(transform.rotation, targetRotation, blend));
         }
     }
 }
@@ -356,7 +356,8 @@ void ThirdPersonControllerSystem::UpdateControllers(Scene& scene, f32 dt)
         {
             // 락온 중에는 이동 방향이 아니라 타깃을 바라본다.
             const quat targetRotation = glm::angleAxis(std::atan2(toLockTarget.x, toLockTarget.z), vec3(0.0f, 1.0f, 0.0f));
-            transform.rotation = glm::slerp(transform.rotation, targetRotation, glm::clamp(ctrl.RotationSmoothSpeed * dt, 0.0f, 1.0f));
+            const f32 blend = glm::clamp(ctrl.RotationSmoothSpeed * dt, 0.0f, 1.0f);
+            (void)transform.SetLocalRotation(glm::slerp(transform.rotation, targetRotation, blend));
         }
     }
 }

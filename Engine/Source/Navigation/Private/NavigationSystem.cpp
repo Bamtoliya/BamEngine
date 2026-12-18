@@ -587,14 +587,8 @@ void NavigationSystem::ProcessRegistry(entt::registry& world, f32 dt, const Scen
 				}
 				else
 				{
-					if (avoidingFailedLinks)
-					{
-						agent.FailMovement();
-						continue;
-					}
-					agent.pathPending = false;
-					agent.reachedDestination = false;
-					agent.velocity = vec3(0.0f);
+					agent.FailMovement();
+					continue;
 				}
 			}
 		}

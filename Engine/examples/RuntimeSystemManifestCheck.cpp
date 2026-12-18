@@ -247,8 +247,13 @@ int main()
 #endif
         RagdollSystem, BuoyancySystem, ParticleSystem,
         ActionTimelineSystem, CompositeVFXSystem, NetworkSystem, NavigationSystem, AIDecisionSystem,
-        KinematicCharacterSystem, CameraSystem, SpringArmSystem, LightSystem, UIRenderSystem,
-        AudioSystem, TerrainSystem, PhysicsSystem, NativeScriptSystem, GraphSystem, SplineFollowSystem>();
+        KinematicCharacterSystem, SpringArmSystem, CameraSystem, LightSystem,
+        UIRenderSystem, UISettingsMenuSystem, UITweenSystem,
+        AudioSystem, TerrainSystem, PhysicsSystem,
+#if BAM_WITH_GAMEPLAY_PACK
+        GameplayCombatSystem,
+#endif
+        NativeScriptSystem, GraphSystem, SplineFollowSystem>();
 
     if (!CheckRegistration("Editor",
             [](auto& manager) { return RuntimeSystemManifest::RegisterEditor(manager); }, editorOrder))
@@ -267,7 +272,11 @@ int main()
 #if !defined(__EMSCRIPTEN__)
         NetworkSystem,
 #endif
-        UIRenderSystem, AudioSystem, TerrainSystem, PhysicsSystem, NativeScriptSystem, GraphSystem>();
+        UIRenderSystem, UISettingsMenuSystem, UITweenSystem, AudioSystem, TerrainSystem, PhysicsSystem,
+#if BAM_WITH_GAMEPLAY_PACK
+        GameplayCombatSystem,
+#endif
+        NativeScriptSystem, GraphSystem, SplineFollowSystem>();
 
     if (!CheckRegistration("Client with light",
             [](auto& manager) { return RuntimeSystemManifest::RegisterClient(manager, true); }, clientOrder))

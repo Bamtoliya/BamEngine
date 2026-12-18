@@ -363,6 +363,8 @@ ProjectSwitchResult ProjectSessionManager::SwitchProject(const std::filesystem::
         HotReloadManager::Get().QuiesceProjectHotReload();
     if (RecoveryManager::IsCreated())
         RecoveryManager::Get().OnShutdown();
+    if (ImGuiManager::IsCreated())
+        ImGuiManager::Get().GetPluginHost().Clear();
 
     // -------------------------------------------------------------------------
     // Step 5: Rebind PlatformPath roots, mounts, cache/Temp/Logs directories
@@ -395,6 +397,14 @@ ProjectSwitchResult ProjectSessionManager::SwitchProject(const std::filesystem::
     {
         RecoveryManagerDesc recoveryDesc{ newProjectRoot };
         RecoveryManager::Get().Initialize(&recoveryDesc);
+    }
+
+    if (ImGuiManager::IsCreated())
+    {
+        const std::filesystem::path preferencesPath = EditorSettingsService::IsCreated()
+            ? EditorSettingsService::Get().GetPreferencesPath() : std::filesystem::path{};
+        ImGuiManager::Get().GetPluginHost().Initialize(
+            Engine::PlatformPath::GetExecutableDirectory(), newProjectRoot, preferencesPath);
     }
 
     RefreshContentBrowser(newAssetRoot, true);

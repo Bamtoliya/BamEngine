@@ -78,7 +78,7 @@ void TilemapRenderSystem::OnSubmit(entt::registry& registry, const vector<Scene*
 
 			if (!material)
 			{
-				static ResourceHandle<MaterialInterface> defaultMat = ResourceManager::Get().GetResourceHandle<MaterialInterface>(L"Engine://Material/SpriteMaterial");
+				static ResourceHandle<MaterialInterface> defaultMat = ResourceManager::Get().GetResourceHandle<MaterialInterface>(L"Engine://Material/SpriteMaterial.bammat.json");
 				if (!defaultMat.IsValid())
 					defaultMat = ResourceManager::Get().GetResourceHandle<MaterialInterface>(L"Resources/Material/SpriteMaterial.bammat.json");
 				material = defaultMat.Get();

@@ -4,6 +4,7 @@
 #include "SystemManager.h"
 #include "Systems.h"
 #include "NativeScriptSystem.h"
+#include "UITween.h"
 
 BEGIN(Engine)
 
@@ -83,8 +84,9 @@ namespace RuntimeSystemManifest
             RegisterEffects(manager) &&
             RegisterNetwork(manager) &&
             RegisterNavigation(manager) &&
-            Add<KinematicCharacterSystem, CameraSystem, SpringArmSystem, LightSystem, UIRenderSystem>(manager) &&
+            Add<KinematicCharacterSystem, SpringArmSystem, CameraSystem, LightSystem, UIRenderSystem, UISettingsMenuSystem, UITweenSystem>(manager) &&
             RegisterWorld(manager) &&
+            RegisterGameplayCombat(manager) &&
             Add<NativeScriptSystem, GraphSystem, SplineFollowSystem>(manager);
     }
 #endif
@@ -106,9 +108,10 @@ namespace RuntimeSystemManifest
             RegisterNavigation(manager) &&
             Add<KinematicCharacterSystem, RagdollSystem, BuoyancySystem>(manager) &&
             RegisterNetwork(manager) &&
-            Add<UIRenderSystem>(manager) &&
+            Add<UIRenderSystem, UISettingsMenuSystem, UITweenSystem>(manager) &&
             RegisterWorld(manager) &&
-            Add<NativeScriptSystem, GraphSystem>(manager);
+            RegisterGameplayCombat(manager) &&
+            Add<NativeScriptSystem, GraphSystem, SplineFollowSystem>(manager);
     }
 
     // Keep the original common manifest distinct from the Editor and Client lists.

@@ -112,12 +112,16 @@ void SystemManager::InitializeSystems()
 
 void SystemManager::ClearSystems()
 {
-	for (ISystem* system : m_Systems)
-	{
-		Safe_Release(system);
-	}
+	auto systems = std::move(m_Systems);
 	m_Systems.clear();
 	m_SystemMap.clear();
+
+	for (ISystem* system : systems)
+	{
+		if (system)
+			system->OnFree();
+		Safe_Release(system);
+	}
 }
 
 

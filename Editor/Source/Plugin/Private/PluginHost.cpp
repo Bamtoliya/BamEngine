@@ -250,16 +250,27 @@ namespace Editor
         m_PluginBuildErrors.clear();
         for (auto& entry : m_Entries)
         {
-            entry.Lifecycle.reset();
-            if (entry.IsContentMounted)
+            if (ImGuiManager::IsCreated())
             {
-                TryUnmountPluginContent(entry.Catalog);
-                entry.IsContentMounted = false;
+                Unload(entry, ImGuiManager::Get());
+            }
+            else
+            {
+                entry.Lifecycle.reset();
+                if (entry.IsContentMounted)
+                {
+                    TryUnmountPluginContent(entry.Catalog);
+                    entry.IsContentMounted = false;
+                }
+                entry.Module.reset();
             }
         }
         Engine::PlatformPath::ClearPluginMounts();
         ResolveApproval(false);
         m_Entries.clear();
+        m_ExternalPluginDirectories.clear();
+        m_LastBinaryPoll = {};
+        m_LastSourcePoll = {};
         m_ExecutableDirectory.clear();
         m_ProjectRoot.clear();
         m_UserDataDirectory.clear();
@@ -476,17 +487,17 @@ namespace Editor
             if (m_ApprovalPrompt && !entry.Catalog.Development && entry.PendingAction != EPluginHostAction::Unload)
                 continue;
 
-            const auto action = std::exchange(entry.PendingAction, std::nullopt);
-            if (!action)
+            if (!entry.PendingAction)
                 continue;
 
-            if (*action != EPluginHostAction::Unload && entry.Catalog.Development && HotReloadManager::IsCreated())
+            if (*entry.PendingAction != EPluginHostAction::Unload && entry.Catalog.Development && HotReloadManager::IsCreated())
             {
                 const auto* builder = HotReloadManager::Get().GetPluginBuilder(entry.Catalog.Development->Target);
                 if (builder && builder->IsCompiling())
                     continue;
             }
 
+            const auto action = std::exchange(entry.PendingAction, std::nullopt);
             switch (*action)
             {
             case EPluginHostAction::Load:

@@ -324,6 +324,7 @@ void ImGuiManager::Update(f32 dt)
 	m_ProjectHubModal.ProcessPendingSwitch();
 	AsyncResourceOpenService::Get().Update(0.002f);
 	Editor::Detail::UpdatePickerAssetCatalog();
+	ApplyPendingPanelChanges();
 	m_PluginHost.Update(*this);
 	auto& settings = EditorSettingsService::Get();
 	settings.ProcessPendingViewportResolutionChange();
@@ -440,7 +441,7 @@ void ImGuiManager::Draw()
 {
 	auto& history = Application::Get().GetEditHistory();
 	auto& pieManager = PIEManager::Get();
-	history.Synchronize(SceneManager::Get().GetCurrentScene(), PIEManager::Get().CanEdit());
+	history.Synchronize(SceneManager::Get().GetCurrentScene(), pieManager.IsEditing());
 	SynchronizeSceneDocumentAccess();
 	history.BeginFrame();
 	if (PrefabModeManager::IsCreated()) PrefabModeManager::Get().DrawExitConfirmModal();
@@ -468,7 +469,7 @@ void ImGuiManager::Draw()
 		RecoveryManager::Get().DrawRecoveryModal();
 	}
 	MainDockspace();
-	history.Synchronize(SceneManager::Get().GetCurrentScene(), PIEManager::Get().CanEdit());
+	history.Synchronize(SceneManager::Get().GetCurrentScene(), pieManager.IsEditing());
 
 	//ImGui::ShowDemoWindow(nullptr); // 데모 윈도우 (테스트용, 나중에 제거)
 

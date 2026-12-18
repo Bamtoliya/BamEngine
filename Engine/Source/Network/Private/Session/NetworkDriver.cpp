@@ -115,6 +115,7 @@ namespace Engine::Network
         m_Mode = ENetworkMode::Standalone;
         m_LocalClientId = InvalidClientId;
         m_CurrentTime = 0.0f;
+        m_HeartbeatTimer = 0.0f;
     }
 
     void NetworkDriver::Update(float deltaTime)
@@ -374,12 +375,22 @@ namespace Engine::Network
 
         std::uint32_t timestampMs = static_cast<std::uint32_t>(m_CurrentTime * 1000.0f);
 
-        if (IsClient() && m_ServerConnection.GetState() == EConnectionState::Connected)
+        if (IsClient())
         {
-            PacketWriter ping(EPacketId::HeartbeatPing);
-            ping.Write<std::uint32_t>(timestampMs);
-            SendToServer(ping);
-            m_ServerConnection.OnPingSent(m_CurrentTime);
+            if (m_ServerConnection.GetState() == EConnectionState::Connected)
+            {
+                PacketWriter ping(EPacketId::HeartbeatPing);
+                ping.Write<std::uint32_t>(timestampMs);
+                SendToServer(ping);
+                m_ServerConnection.OnPingSent(m_CurrentTime);
+            }
+            else if (m_ServerConnection.GetState() == EConnectionState::Connecting)
+            {
+                PacketWriter req(EPacketId::ConnectRequest);
+                req.Write<std::uint32_t>(m_Config.ProtocolVersion);
+                req.WriteString("BamClient");
+                SendToServer(req);
+            }
         }
     }
 
@@ -401,11 +412,12 @@ namespace Engine::Network
                 DisconnectClientInternal(cid, EDisconnectReason::TimedOut, true);
             }
         }
-        else if (IsClient() && m_ServerConnection.GetState() == EConnectionState::Connected)
+        else if (IsClient() && m_ServerConnection.GetState() != EConnectionState::Disconnected)
         {
             if (m_ServerConnection.IsTimedOut(m_CurrentTime, m_Config.TimeoutThreshold))
             {
                 m_ServerConnection.SetState(EConnectionState::Disconnected);
+                m_RecentReliableSeqs.erase(m_ServerConnection.GetAddress().ToString());
                 if (m_OnConnectionStateChanged) m_OnConnectionStateChanged(EConnectionState::Disconnected, EDisconnectReason::TimedOut);
             }
         }
@@ -752,7 +764,9 @@ namespace Engine::Network
             SendToClient(clientId, writer);
         }
 
-        m_AddressToClient.erase(it->second.GetAddress().ToString());
+        const std::string addrKey = it->second.GetAddress().ToString();
+        m_AddressToClient.erase(addrKey);
+        m_RecentReliableSeqs.erase(addrKey);
         m_Connections.erase(it);
 
         if (m_OnClientDisconnected) m_OnClientDisconnected(clientId, reason);
@@ -767,36 +781,54 @@ namespace Engine::Network
 
         std::uint32_t protocolVersion = 0;
         std::string clientToken;
-        reader.Read<std::uint32_t>(protocolVersion);
-        reader.ReadString(clientToken);
+        if (!reader.Read<std::uint32_t>(protocolVersion) || !reader.ReadString(clientToken)) return;
 
-        // 버전 불일치 또는 정원 초과 검사
+        // 버전 불일치 검사
         if (protocolVersion != m_Config.ProtocolVersion)
         {
             PacketWriter reject(EPacketId::Disconnect);
             reject.Write<std::uint8_t>(static_cast<std::uint8_t>(EDisconnectReason::VersionMismatch));
             std::size_t sz = 0;
             const std::uint8_t* p = reject.FinalizePacket(sz);
-            std::size_t sent = 0;
-            m_Transport->SendTo(p, sz, sender, sent);
+            SendRawToAddress(p, sz, sender, InvalidClientId);
             return;
         }
 
-        if (m_Connections.size() >= m_Config.MaxClients)
+        // 기존 동일 주소 세션 처리 (ConnectAccept 유실 시 ConnectRequest 재전송 대응)
+        ClientId assignedId = InvalidClientId;
+        const ClientId existingId = FindClientIdByAddress(sender);
+        if (existingId != InvalidClientId)
         {
-            PacketWriter reject(EPacketId::Disconnect);
-            reject.Write<std::uint8_t>(static_cast<std::uint8_t>(EDisconnectReason::ServerFull));
-            std::size_t sz = 0;
-            const std::uint8_t* p = reject.FinalizePacket(sz);
-            std::size_t sent = 0;
-            m_Transport->SendTo(p, sz, sender, sent);
-            return;
+            auto existingIt = m_Connections.find(existingId);
+            if (existingIt != m_Connections.end() && existingIt->second.GetState() == EConnectionState::Connecting)
+            {
+                assignedId = existingId;
+                existingIt->second.OnPacketReceived(m_CurrentTime, PacketHeader::HeaderSize + header.PayloadSize);
+            }
+            else
+            {
+                DisconnectClientInternal(existingId, EDisconnectReason::ConnectionLost, false);
+            }
         }
 
-        // 새 ClientId 발급 및 세션 등록
-        ClientId assignedId = m_NextClientId++;
-        m_Connections[assignedId] = NetworkConnection(assignedId, sender);
-        m_AddressToClient[sender.ToString()] = assignedId;
+        if (assignedId == InvalidClientId)
+        {
+            if (m_Connections.size() >= m_Config.MaxClients)
+            {
+                PacketWriter reject(EPacketId::Disconnect);
+                reject.Write<std::uint8_t>(static_cast<std::uint8_t>(EDisconnectReason::ServerFull));
+                std::size_t sz = 0;
+                const std::uint8_t* p = reject.FinalizePacket(sz);
+                SendRawToAddress(p, sz, sender, InvalidClientId);
+                return;
+            }
+
+            // 새 ClientId 발급 및 세션 등록
+            assignedId = m_NextClientId++;
+            m_Connections[assignedId] = NetworkConnection(assignedId, sender);
+            m_Connections[assignedId].OnPacketReceived(m_CurrentTime, PacketHeader::HeaderSize + header.PayloadSize);
+            m_AddressToClient[sender.ToString()] = assignedId;
+        }
 
         // ConnectAccept 회신
         PacketWriter accept(EPacketId::ConnectAccept);
@@ -805,8 +837,7 @@ namespace Engine::Network
 
         std::size_t sz = 0;
         const std::uint8_t* p = accept.FinalizePacket(sz);
-        std::size_t sent = 0;
-        m_Transport->SendTo(p, sz, sender, sent);
+        SendRawToAddress(p, sz, sender, assignedId);
     }
 
     void NetworkDriver::HandleConnectAccept(const PacketHeader& header, PacketReader& reader, const NetworkAddress& sender)
@@ -818,6 +849,7 @@ namespace Engine::Network
         reader.Read<ClientId>(assignedId);
         reader.Read<std::uint32_t>(serverTickRate);
 
+        const bool wasConnecting = (m_ServerConnection.GetState() != EConnectionState::Connected);
         m_LocalClientId = assignedId;
         m_ServerConnection.SetState(EConnectionState::Connected);
 
@@ -826,7 +858,7 @@ namespace Engine::Network
         ack.Write<ClientId>(m_LocalClientId);
         SendToServer(ack);
 
-        if (m_OnConnectionStateChanged) m_OnConnectionStateChanged(EConnectionState::Connected, EDisconnectReason::None);
+        if (wasConnecting && m_OnConnectionStateChanged) m_OnConnectionStateChanged(EConnectionState::Connected, EDisconnectReason::None);
     }
 
     void NetworkDriver::HandleConnectAck(const PacketHeader& header, PacketReader& reader, const NetworkAddress& sender)
@@ -835,8 +867,12 @@ namespace Engine::Network
         ClientId cid = FindClientIdByAddress(sender);
         if (cid != InvalidClientId)
         {
-            m_Connections[cid].SetState(EConnectionState::Connected);
-            if (m_OnClientConnected) m_OnClientConnected(cid, sender);
+            auto it = m_Connections.find(cid);
+            if (it != m_Connections.end() && it->second.GetState() == EConnectionState::Connecting)
+            {
+                it->second.SetState(EConnectionState::Connected);
+                if (m_OnClientConnected) m_OnClientConnected(cid, sender);
+            }
         }
     }
 
@@ -883,6 +919,7 @@ namespace Engine::Network
         else if (IsClient() && sender == m_ServerConnection.GetAddress())
         {
             m_ServerConnection.SetState(EConnectionState::Disconnected);
+            m_RecentReliableSeqs.erase(m_ServerConnection.GetAddress().ToString());
             if (m_OnConnectionStateChanged) m_OnConnectionStateChanged(EConnectionState::Disconnected, reason);
         }
     }

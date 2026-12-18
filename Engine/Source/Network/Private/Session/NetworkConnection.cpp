@@ -50,7 +50,6 @@ namespace Engine::Network
     bool NetworkConnection::IsTimedOut(float currentTime, float timeoutThreshold) const
     {
         if (m_State == EConnectionState::Disconnected) return false;
-        if (m_LastReceiveTime <= 0.0f) return false; // 아직 패킷을 하나도 받지 않은 초기 연결 단계
         return (currentTime - m_LastReceiveTime) > timeoutThreshold;
     }
 }

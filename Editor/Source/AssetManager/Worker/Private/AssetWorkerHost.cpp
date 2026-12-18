@@ -716,7 +716,7 @@ void AssetWorkerHost::WorkerThreadLoop(size_t workerIndex)
                 {
                     std::string detail;
                     std::getline(response, detail);
-                    BAM_LOG(Error, "Editor", "Asset", "Texture worker error: code={}, detail={}", value, detail);
+                    BAM_LOG(Error, "Editor", "Asset", "Model worker error: code={}, detail={}", value, detail);
                     continue;
                 }
                 if (type == "RESULT")

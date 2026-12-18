@@ -13,6 +13,7 @@
 #include <mutex>
 #include <string>
 #include <thread>
+#include <vector>
 
 namespace Editor
 {
@@ -41,19 +42,30 @@ namespace Editor
         [[nodiscard]] const std::filesystem::path& GetDiscoveryFilePath() const noexcept { return m_DiscoveryPath; }
 
     private:
+        static constexpr std::size_t kMaxConcurrentClients = 16;
+
         struct PendingRequest
         {
             std::string Method;
             BridgeJsonObject Params;
             std::promise<BridgeRpcResponse> Promise;
+            std::atomic<bool> Cancelled{ false };
+        };
+
+        struct ClientConnection
+        {
+            std::atomic<std::uintptr_t> Socket{ static_cast<std::uintptr_t>(~0ULL) };
+            std::thread Thread;
+            std::atomic<bool> Completed{ false };
         };
 
         void ListenerLoop();
-        void HandleClientSocket(std::uintptr_t clientSocketHandle);
+        void HandleClientSocket(const std::shared_ptr<ClientConnection>& connection);
+        void ReapFinishedClients();
         void RemoveDiscoveryFile();
 
         std::atomic<bool> m_Running{ false };
-        std::uintptr_t m_ListenSocket = static_cast<std::uintptr_t>(~0ULL);
+        std::atomic<std::uintptr_t> m_ListenSocket{ static_cast<std::uintptr_t>(~0ULL) };
         bool m_WsaInitialized = false;
         std::uint16_t m_Port = 0;
         std::string m_Token;
@@ -61,6 +73,8 @@ namespace Editor
         std::filesystem::path m_DiscoveryPath;
 
         std::thread m_ListenerThread;
+        std::mutex m_ClientsMutex;
+        std::vector<std::shared_ptr<ClientConnection>> m_ActiveClients;
         std::mutex m_QueueMutex;
         std::deque<std::shared_ptr<PendingRequest>> m_Queue;
     };

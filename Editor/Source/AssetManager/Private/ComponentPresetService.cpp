@@ -1,6 +1,9 @@
 #include "ComponentPresetService.h"
 
 #include "RenderComponents.h"
+#include "ColliderComponent.h"
+#include "Collider2DComponent.h"
+#include "TerrainComponent.h"
 
 #include <archive/JsonArchive.h>
 #include <glaze/json.hpp>
@@ -123,12 +126,33 @@ namespace Editor
                 if (auto* light = world.try_get<Engine::LightComponent>(entity))
                     light->InvalidateCache();
             }
+            else if (entry.Type == std::type_index(typeid(Engine::ColliderComponent)))
+            {
+                if (auto* collider = world.try_get<Engine::ColliderComponent>(entity))
+                    collider->MarkDirty();
+            }
+            else if (entry.Type == std::type_index(typeid(Engine::Collider2DComponent)))
+            {
+                if (auto* collider2D = world.try_get<Engine::Collider2DComponent>(entity))
+                    collider2D->MarkDirty();
+            }
+            else if (entry.Type == std::type_index(typeid(Engine::TerrainComponent)))
+            {
+                if (auto* terrain = world.try_get<Engine::TerrainComponent>(entity))
+                {
+                    terrain->MarkHeightDirty();
+                    terrain->MarkSplatDirty();
+                    terrain->MarkAttributeDirty();
+                    terrain->MarkWaterDirty();
+                }
+            }
         }
     }
 
     bool ComponentPresetService::IsComponentPresettable(const Engine::ComponentReflectionEntry& entry)
     {
-        if (entry.ReflectionType == nullptr || entry.Has == nullptr || entry.View == nullptr || entry.Edit == nullptr)
+        if (entry.ReflectionType == nullptr || entry.Has == nullptr || entry.View == nullptr ||
+            entry.Edit == nullptr || entry.Copy == nullptr)
             return false;
 
         if (entry.ReflectionType->Properties.empty() && entry.ReflectionType->Bases.empty())

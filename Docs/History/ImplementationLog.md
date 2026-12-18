@@ -2,6 +2,31 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-18] 전수 건강성 감사 후속 일괄 수정 (H-02~H-07, M-01~M-10)
+
+- **Runtime · Resource · Core (`H-02`, `M-01`, `M-02`, `M-07`)**:
+  - `RuntimeSystemManifest.h` / `RuntimeSystemManifestCheck.cpp`: `RegisterEditor`의 `SpringArmSystem -> CameraSystem` 순서를 교정하고, `RegisterEditor`/`RegisterClient`에 `UISettingsMenuSystem`, `UITweenSystem`, `GameplayCombatSystem`(`BAM_WITH_GAMEPLAY_PACK`)을 추가했으며 `RegisterClient`에 `SplineFollowSystem`을 추가했다.
+  - `SystemManager.cpp/.inl` · `UISettingsMenuSystem.cpp`: `ClearSystems`/`RemoveSystem`에서 `OnFree()`를 호출하도록 수정하고, `UISettingsMenuSystem::Create()` 시 `OnInitialize()`를 멱등 가드와 함께 즉시 호출하도록 보완했다.
+  - `AsyncResourceLoader.h/.cpp` · `ResourceManagerPersistence.cpp`: `WorkerLoop` 중복 `preloadedBytes` I/O를 제거하고 종료 요청 prune을 추가했으며, `SaveAllRegisteredResources`가 스냅샷 후 락 밖에서 저장하도록 수정했다.
+  - `LocalizationManager.cpp` · `CrashHandler_Win32.cpp`: `glz::read_json` 파싱 실패 시 `continue;`를 추가하고 크래시 리포트 문자열 출력에 `WriteJsonEscaped`를 적용했다.
+- **Editor PIE · Plugin · Build (`H-03`, `H-04`, `M-10`)**:
+  - `SceneEditHistory.cpp` · `ImGuiManager.cpp` · `RecoveryManager.cpp`: PIE 진입 시 Undo 스택 삭제 대신 suspend 유지 및 복원 시 `Owner` 재바인딩을 구현하고 `ImGuiManager`가 `IsEditing()` 기준으로 동기화하도록 수정했다. `RecoveryManager`는 PIE 중 AutoSave를 차단하고 `Free()` 시 비상 콜백을 해제한다.
+  - `PluginHost.cpp` · `ProjectSessionManager.cpp` · `PluginManagerPanel.h/.cpp`: 프로젝트 전환 시 `PluginHost` `Clear`/`Initialize` 및 `ApplyPendingPanelChanges()`·`PluginManagerPanel` 스냅샷 자동 재동기화·`HostIndex` 가드를 연결하고 컴파일 중 `PendingAction` 유실을 막았다.
+  - `EditorBridgeServer.h/.cpp` · `ComponentPresetService.cpp` · `ClientBuildJob.cpp` · `QtBuild.cmake` · `AssetWorkerHost.cpp`: 브리지 소켓 요청을 최대 16개 동시 워커 스레드로 분리(`Cancelled` 만료 스킵 포함), 프리셋 `entry.Copy` 가드 및 콜라이더/지형 캐시 무효화, `"Visual Studio 18 2026"` 하드코딩 제거, `BAM_ENABLE_QT_EDITOR` 정의 추가, 모델 워커 에러 로그 오타를 수정했다.
+- **Navigation · Physics · Animation · Audio (`H-06`, `M-06`, `M-07`)**:
+  - `NavigationSystem.cpp`: `FindPath` 실패 시 `agent.FailMovement()`를 호출해 `autoRepath` 무한 재시도를 방지했다.
+  - `PhysicsSystem.cpp` · `Collision.cpp` · `ThirdPersonControllerSystem.cpp` · `ActionTimelineSystem.cpp` · `AudioSystem.cpp`: 일시정지 시 3D 트리거/충돌 정리, 회전 3D 박스 `Overlap3D` 라우팅 및 `Collision::Intersects` 15축 OBB SAT + 클리핑 정밀 판정, 타임라인 포즈 평가 후 `AnimationIK` 연동, `SetLocalRotation` 동기화, `AudioSystem` 비활성/일시정지 씬 스킵을 적용했다.
+- **World · Terrain · 2D · Network (`M-05`, `M-08`, `M-09`)**:
+  - `ShaderGraphCompiler.cpp` · `TerrainSystem.cpp` · `TerrainUtility.cpp` · `TilemapRenderSystem.cpp`: Terrain 그래프에 `ApplySurfaceAccumulation` 연결, `RuntimeWaterWetMask` 건조 경로 복구, `"WaterMaterial"` 소유 목록 및 `C4805` 경고 수정, `TilemapRenderSystem` 기본 머티리얼 `.bammat.json` 확장자를 보완했다.
+  - `NetworkConnection.cpp` · `NetworkDriver.cpp` · `NetworkSystem.cpp` · `NetworkProtocolCheck.cpp`: `Connecting` 타임아웃·`ConnectRequest` 재전송·중복 핸드셰이크 방어·시퀀스 정리·핸들러 1회 등록·`Client` RPC 브로드캐스트 차단·`OwnerClientId` 검증·문법 오류를 수정했다.
+- **RHI · Render · Shader Doc (`H-05`, `M-03`, `M-04`)**:
+  - `SDLGPURHI.cpp` null 가드·뷰포트 오프셋, `DirectX12RHI.cpp` 스토리지 버퍼 배리어 `GetCurrentState()` 반영, `DeferredSceneLighting.cpp` Hi-Z SSR 지터 `sceneCamBuf` 바인딩, `BINDING_LAYOUT.md` 구조체 크기/오프셋 동기화를 적용했다 *(VulkanRHI 트랙 3-C 공유 파일 4종은 트랙 3-C 커밋으로 분리 유지)*.
+- **Localization · Input Audit (`H-07`)**:
+  - `Engine.csv`(누락 키 18건 + `TOOLTIP_SHADER_WORLD_STAMP` 복구), `Editor.AssetRefMigration.csv`(42행 교정), `MaterialEditorSubgraphs.cpp`(`LOCAL()`), `EditorActionRegistry.cpp`(`registerCanvasAction` 구조체화), `GraphCanvas.cpp`·`TerrainEditor.cpp`(Raw ImGui 입력 3건 `InputManager` 전환)를 반영했다.
+- **검증 상태**:
+  - **검증 완료**: `audit_localization.py` 전 항목 0건 통과(exit code 0), 사용자 `GenerateLocalization` + `x64-ninja-debug` 전체 빌드 및 전체 CTest 통과 보고.
+  - **미검증**: 에디터 실환경 수동 확인(PIE Undo, 프로젝트 전환, Release/Shipping Client).
+
 ### [2026-12-18] 런타임 UI 텍스트·IME·클립보드 연동(H-01) 및 ImGui 한글 IME 조합창 오버레이
 
 - **Engine UI 입력·좌표·클립보드 API (`UIEventSystem.h/.cpp`, `RuntimeUIInput.h/.cpp`)**:
@@ -17,10 +42,41 @@ This document tracks implementation details, architectural decisions, and techni
   - **검증 완료**: 사용자 `Editor`/`Client` 빌드 및 에디터 ImGui 한글 IME 조합창 동작 확인 보고.
   - **미검증**: `UIInteractionCheck` CTest 및 독립 `Client.exe` 실환경 확인은 별도 미보고.
 
+### [2026-12-18] 트랙 3-C 순서 5: 백엔드 선택 경로 정리 (`Editor`·`Client` `--rhi` 옵션 · 셰이더 경로 공용 헬퍼 통합)
+
+- **공용 RHI 선택·셰이더 바이너리 경로 헬퍼 (`RendererDesc.h`, `Shader.h`)**:
+  - `RendererDesc.h`에 `DefaultHostRHIType()`, `RHITypeToString()`, `ParseRHIType()`를 추가해 Engine/Editor/Client/테스트가 동일한 `--rhi` 파싱 규칙을 공유하도록 통일했다.
+  - `Shader.h`에 `SelectShaderBinaryPath()`와 `PopulateShaderDescBinaryPaths()`를 추가하고, `Shader.cpp`, `RendererPipeline.cpp`, `DeferredProfileShaders.cpp`, `DeferredSceneRenderer.cpp`, `ClientRenderPipeline.cpp`, `AutoExposureEffect.cpp`, `AtmosphereEffect.cpp`, `DepthOfFieldEffect.cpp`, `OutlineEffect.cpp`, `FluidSimulationManager.cpp`, `ParticleFluidSimulationManager.cpp`의 백엔드별 셰이더 경로 삼항 중복 및 DXIL 단독 하드코딩을 통합했다.
+- **Editor 고정 매크로 및 무효 분기 제거 (`Editor_Macros.h`, `Application.h/.cpp`, `Editor/Main.cpp`)**:
+  - `Editor_Macros.h`의 `#define RHI_TYPE` / `#define GRAPHICS_BACKEND` 고정 매크로를 삭제하고, `Application.cpp`의 덮어쓰기 무효 `if (GRAPHICS_BACKEND == ...)` 분기를 제거했다.
+  - `Editor/Main.cpp`에서 `--rhi <dx12|vulkan|sdlgpu>` CLI 옵션을 파싱해 `ApplicationCreateInfo::RequestedRHI`로 전달하도록 연결했다.
+- **Client HWND·DX12 하드코딩 제거 (`ClientCliOptions.h`, `Client/Main.cpp`, `ClientStartupCheck.cpp`, `RHIConformanceCheck.cpp`)**:
+  - `ClientCliOptions`에 `--rhi <dx12|vulkan|sdlgpu|webgpu|metal>` 옵션과 검증을 추가하고 `ClientStartupCheck`에 정상/오류 케이스를 추가했다.
+  - `Client/Main.cpp`에서 `ERHIType::DirectX12` 및 Win32 `HWND` 고정 가정을 제거하고 `DefaultHostRHIType()` + `--rhi` 분기(`DirectX12`/`Vulkan`/`SDLGPU`) 및 `#if defined(_WIN32)` 경계로 정리했다.
+  - `RHIConformanceCheck.cpp`에 `ParseRHIType`·`PopulateShaderDescBinaryPaths` 단위 단언을 추가했다.
+- **검증 상태**:
+  - **검증 완료**: 사용자 환경에서 `Engine`·`Editor`·`Client`·`RHIConformanceCheck`·`ClientStartupCheck` 빌드 및 `RHIConformanceCheck` (DX12), `RHIConformanceCheck_Vulkan` (Vulkan 1.3), `ClientStartupCheck` 포함 전체 테스트 통과 확인 완료.
+
+### [2026-12-18] 트랙 3-C 순서 4c: `VulkanRHI` Compute 파이프라인 · UAV/스토리지 바인딩 · RenderPass 중 Compute 전환
+
+- **Compute 파이프라인 및 Mip별 Storage Image View (`VulkanPipeline.h/.cpp`, `VulkanTexture.h/.cpp`)**:
+  - `VulkanPipeline::CreateComputePipeline()`을 구현해 `EPipelineType::Compute` 파이프라인을 `m_ComputePipelineLayout`으로 생성·재빌드하도록 연결했다.
+  - `VulkanTexture::GetMipImageView(uint32 mipLevel)`을 추가해 `BindComputeStorageTexture(tex, slot, mip)`의 mip별 `STORAGE_IMAGE` 바인딩을 지원했다.
+- **`VulkanRHI` Compute 디스크립터 · `Dispatch` · 배리어 · 리드백 (`VulkanRHI.h/.cpp`, `BINDING_LAYOUT.md`)**:
+  - `m_ComputeSet3Layout` 및 `m_ComputePipelineLayout`을 구성해 `space3`의 `t6`/`t8`/`t9`(`STORAGE_BUFFER`, 타일 컬링/광원 버퍼), `u0..u1`(`STORAGE_BUFFER`), `u2..u5`(`STORAGE_IMAGE`, 미바인딩 슬롯용 `GENERAL` 1×1 더미 텍스처 포함)를 `DirectX12RHI`와 1:1 매핑했다.
+  - `BindStorageBuffer`, `BindComputeStorageBuffer`, `BindComputeStorageTexture`, `Dispatch`, `ResourceBarrierUAV`(버퍼/텍스처), `TransitionStorageBufferToShaderRead`, `TransitionStorageBufferToCopySource`, `TransitionBufferToIndirectArgument`, `CopyBufferToReadback`을 구현하고 `RHICapabilities::SupportsCompute`·`SupportsStorageTextures`를 활성화했다.
+  - `AutoExposureEffect`처럼 `BeginRenderPass`~`EndRenderPass` 도중 Compute `Dispatch`와 Graphics `Draw`가 교차할 때 `vkCmdBeginRendering` 규칙을 위반하지 않도록 `SuspendDynamicRendering()` / `EnsureSampledTexturesReady()` / `ResumeDynamicRendering()`(`LOAD_OP_LOAD`) 전환 경로를 추가했다.
+- **헤드리스 적합성 테스트 확장 (`RHIConformanceCheck.cpp`)**:
+  - Check 8: Compute `RWStructuredBuffer`(`u0, space3`) + `b0, space3` + `TransitionStorageBufferToCopySource` + `CopyBufferToReadback` 값(`[30, 60, 90, 120]`) 단언.
+  - Check 9: 동일 `RenderPass` 안에서 Compute `RWTexture2D`(`u2, space3`) 쓰기 → `ResourceBarrierUAV` → Graphics `t0/s0, space3` 샘플링 블릿 픽셀(`0.25, 0.75, 0.50, 1.0`) 단언.
+- **검증 상태**:
+  - **검증 완료**: 사용자 환경에서 `Engine`·`RHIConformanceCheck` 빌드 및 `RHIConformanceCheck` (DX12) · `RHIConformanceCheck_Vulkan` (Vulkan 1.3 Check 1~9) 전체 테스트 통과 확인 완료.
+
 ### [2026-12-18] 트랙 3-C 순서 4b: `VulkanRHI` `space0~3` 디스크립터 · 동적 정점 버퍼 · 인스턴싱 버퍼 · 텍스처 업로드
 
-- **DXC SPIR-V 레지스터 시프트 계약 통일 (`ShaderCompiler.cpp`, `ShaderBuild.cmake`, `BINDING_LAYOUT.md`)**:
+- **DXC SPIR-V 레지스터 시프트 계약 통일 (`ShaderCompiler.cpp`, `ShaderBuild.cmake`, `ShaderReflection.cpp`, `BINDING_LAYOUT.md`)**:
   - 기존 무-시프트 `-spirv` 출력에서 동일 `space`의 `t0`/`s0` 또는 `b0`/`t0`가 같은 Vulkan `binding`에 충돌하던 문제를 해결하기 위해 `-fvk-b-shift 0 all -fvk-t-shift 16 all -fvk-s-shift 48 all -fvk-u-shift 64 all`을 런타임·오프라인 SPIR-V 컴파일 경로에 일괄 적용했다.
+  - `ShaderReflection.cpp`에 `NormalizeLogicalBinding()`을 추가해 `ReflectSPIRV`가 시프트 오프셋을 제거하고 논리적 HLSL 레지스터 번호를 반환하도록 보정했다(`MaterialInterface`·`MaterialFeatureFlagsCheck` 호환 유지).
 - **`VulkanRHI` 디스크립터·링 버퍼·텍스처 업로드 구현 (`VulkanTypes.h`, `VulkanBuffer.cpp`, `VulkanRHI.h/.cpp`)**:
   - `space0`(Global CBV), `space1`(Material SRV 16 + Sampler 8), `space2`(Object CBV + Instance SSBO), `space3`(Pass CBV 2 + Pass SRV 24 + Pass Sampler 8) 4-Set `VkDescriptorSetLayout` 및 프레임별 리셋 `VkDescriptorPool`, 미바인딩 슬롯용 더미 리소스(1×1 흰색 텍스처·256B 버퍼·기본 샘플러)를 구축했다.
   - `VulkanBuffer`(`ERHIBufferType::Upload`)에 `UNIFORM | STORAGE | VERTEX | TRANSFER_SRC` 플래그를 부여하고, `InitializeConstantBuffers()`·`InitializeInstanceBuffers()`·`BindDynamicVertexBuffer`·`BindInstanceBuffer`·`BindConstantBuffer`·`UploadTextureData`를 구현했다. `RHICapabilities::SupportsDynamicVertexBuffers = true`를 활성화했다.
@@ -28,8 +84,7 @@ This document tracks implementation details, architectural decisions, and techni
   - Check 6: `BindDynamicVertexBuffer` + `b0, space0` + `b0, space2` + `2×2 RGBA8` 업로드 텍스처(`t0/s0, space1`) 픽셀 단언.
   - Check 7: `CreateIndexBuffer` + `BindInstanceBuffer`(`StructuredBuffer` `t0, space2`) + `DrawIndexedInstanced` 2개 인스턴스(시안·마젠타·중앙 틈 검정) 픽셀 단언.
 - **검증 상태**:
-  - **정적 확인 완료**: 코드 작성 및 Vulkan `maxUniformBufferRange` 클램핑, `minUniformBufferOffsetAlignment`/`minStorageBufferOffsetAlignment` 정렬, 동적 렌더링 내부 배리어 회피 검토 완료.
-  - **미검증**: `Engine`·`RHIConformanceCheck` 빌드 및 `ctest -R "^RHIConformanceCheck"` (DX12 + Vulkan 양쪽 Check 1~7 통과, `[VulkanValidation]` 오류 0건) 실행 대기.
+  - **검증 완료**: 사용자 환경에서 `Engine`·`MaterialFeatureFlagsCheck`·`RHIConformanceCheck` 빌드 및 `MaterialFeatureFlagsCheck`, `RHIConformanceCheck` (DX12), `RHIConformanceCheck_Vulkan` (Vulkan 1.3 Check 1~7) 전체 통과 확인 완료.
 
 ### [2026-12-18] 트랙 3-C 순서 4a: `VulkanRHI` 최소 구현 (Vulkan 1.3 Dynamic Rendering · SPIR-V · 포워드 삼각형)
 

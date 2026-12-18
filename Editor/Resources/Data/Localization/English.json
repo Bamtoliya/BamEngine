@@ -395,7 +395,7 @@
         "AssetRefMigration.ApplyWriteFailed": "Migration aborted due to file conflict or write error; original bytes were preserved.",
         "AssetRefMigration.ApplyRollbackFailed": "Migration failed and rollback was incomplete. Restore from backup: {0}",
         "AssetRefMigration.IssueIdsButton": "Issue Missing Asset IDs ({0})",
-        "AssetRefMigration.IssueIdsResult": "Issued {0} asset ID(s) (existing: {1}",
+        "AssetRefMigration.IssueIdsResult": "Issued {0} asset ID(s) (existing: {1}, failed: {2}).",
         "AssetRefMigration.PreviewWorking": "Scanning project documents in background...",
         "AssetRefMigration.IssueIdsWorking": "Issuing missing asset ID metadata in background...",
         "AudioPreview.Playing": "Playing...",

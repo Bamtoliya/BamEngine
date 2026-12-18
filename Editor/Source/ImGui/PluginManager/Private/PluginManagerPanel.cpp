@@ -41,7 +41,10 @@ namespace
 
 		if (item.HostIndex)
 		{
-			const auto& entry = ImGuiManager::Get().GetPluginHost().GetEntry(*item.HostIndex);
+			const auto& host = ImGuiManager::Get().GetPluginHost();
+			if (*item.HostIndex >= host.GetCount())
+				return nullptr;
+			const auto& entry = host.GetEntry(*item.HostIndex);
 			return entry.Development ? reloadManager.GetPluginBuilder(entry.Development->Target) : nullptr;
 		}
 
@@ -89,6 +92,8 @@ void PluginManagerPanel::InitModuleList()
 	}
 
 	const auto& host = ImGuiManager::Get().GetPluginHost();
+	m_SyncedHostEntries.clear();
+	m_SyncedHostEntries.reserve(host.GetCount());
 	for (std::size_t index = 0; index < host.GetCount(); ++index)
 	{
 		const auto& entry = host.GetEntry(index);
@@ -100,7 +105,9 @@ void PluginManagerPanel::InitModuleList()
 		item.Icon = ICON_FA_PUZZLE_PIECE;
 		item.Category = EPluginCategory::EditorTools;
 		item.HostIndex = index;
+		item.PackageDirectory = entry.PackageDirectory;
 		m_Modules.push_back(std::move(item));
+		m_SyncedHostEntries.push_back({ entry.Id, entry.DisplayName, entry.Version, entry.PackageDirectory, static_cast<int>(entry.Origin) });
 	}
 
 	// 2. ShaderHotReload (셰이더 리로드 모듈)
@@ -120,13 +127,43 @@ void PluginManagerPanel::InitModuleList()
 	assetModule.Category = EPluginCategory::EditorTools;
 	assetModule.IsAssetModule = true;
 	m_Modules.push_back(assetModule);
+
+	m_SyncedProjectRoot = Engine::PlatformPath::GetProjectRoot();
+	m_SyncedPluginDirectory = host.GetProjectPluginDirectory();
+	m_ModuleListSynced = true;
 }
 
-void PluginManagerPanel::RefreshPackages()
+bool PluginManagerPanel::NeedsPackageSync() const
+{
+	if (!m_ModuleListSynced)
+		return true;
+
+	const auto& host = ImGuiManager::Get().GetPluginHost();
+	if (m_SyncedProjectRoot != Engine::PlatformPath::GetProjectRoot() ||
+		m_SyncedPluginDirectory != host.GetProjectPluginDirectory())
+		return true;
+
+	const std::size_t count = host.GetCount();
+	if (m_SyncedHostEntries.size() != count)
+		return true;
+
+	for (std::size_t index = 0; index < count; ++index)
+	{
+		const auto& entry = host.GetEntry(index);
+		const auto& cached = m_SyncedHostEntries[index];
+		if (cached.Id != entry.Id || cached.DisplayName != entry.DisplayName ||
+			cached.Version != entry.Version || cached.PackageDirectory != entry.PackageDirectory ||
+			cached.Origin != static_cast<int>(entry.Origin))
+			return true;
+	}
+
+	return false;
+}
+
+void PluginManagerPanel::SyncModuleListPreservingSelection()
 {
 	const auto selected = m_SelectedIndex >= 0 && m_SelectedIndex < static_cast<int>(m_Modules.size())
 		? std::optional<PluginModuleItem>(m_Modules[m_SelectedIndex]) : std::nullopt;
-	ImGuiManager::Get().GetPluginHost().RefreshInstalledPackages();
 	InitModuleList();
 	m_SelectedIndex = -1;
 	if (!selected)
@@ -135,7 +172,7 @@ void PluginManagerPanel::RefreshPackages()
 	const auto it = std::find_if(m_Modules.begin(), m_Modules.end(), [&selected](const PluginModuleItem& item)
 	{
 		if (selected->HostIndex)
-			return item.HostIndex == selected->HostIndex;
+			return item.HostIndex && item.Id == selected->Id && item.PackageDirectory == selected->PackageDirectory;
 		return !item.HostIndex && item.Id == selected->Id &&
 			item.IsGameModule == selected->IsGameModule && item.IsResourcePlugin == selected->IsResourcePlugin &&
 			item.IsShaderModule == selected->IsShaderModule && item.IsAssetModule == selected->IsAssetModule;
@@ -144,11 +181,19 @@ void PluginManagerPanel::RefreshPackages()
 		m_SelectedIndex = static_cast<int>(std::distance(m_Modules.begin(), it));
 }
 
+void PluginManagerPanel::RefreshPackages()
+{
+	ImGuiManager::Get().GetPluginHost().RefreshInstalledPackages();
+	SyncModuleListPreservingSelection();
+}
+
 EPluginStatus PluginManagerPanel::DetermineModuleStatus(const PluginModuleItem& item) const
 {
 	if (item.HostIndex)
 	{
 		const auto& host = ImGuiManager::Get().GetPluginHost();
+		if (*item.HostIndex >= host.GetCount())
+			return EPluginStatus::Unloaded;
 		const auto& entry = host.GetEntry(*item.HostIndex);
 		if (host.IsPluginSourceBuilding() && host.GetBuildingPluginId() == entry.Id)
 			return EPluginStatus::Compiling;
@@ -253,6 +298,9 @@ void PluginManagerPanel::Draw()
 	if (!m_Open)
 		return;
 
+	if (NeedsPackageSync())
+		RefreshPackages();
+
 	ImGui::SetNextWindowSize(ImVec2(880.0f, 580.0f), ImGuiCond_FirstUseEver);
 
 	const std::string title = LOCAL("PluginManager.Title") + "###PluginManager";
@@ -350,7 +398,7 @@ void PluginManagerPanel::DrawExternalFoldersDialog()
 			if (ImGui::Button("X", ImVec2(ImGui::GetFrameHeight(), ImGui::GetFrameHeight())))
 			{
 				if (host.RemoveExternalPluginDirectory(dirs[i]))
-					InitModuleList();
+					SyncModuleListPreservingSelection();
 			}
 			if (ImGui::IsItemHovered())
 				ImGui::SetTooltip("%s", LOCAL_CSTR("PluginManager.RemoveExternalFolder"));
@@ -371,7 +419,7 @@ void PluginManagerPanel::DrawExternalFoldersDialog()
 		{
 			m_ExternalFolderInput[0] = '\0';
 			m_ExternalFolderError = false;
-			InitModuleList();
+			SyncModuleListPreservingSelection();
 		}
 		else
 		{
@@ -473,7 +521,8 @@ void PluginManagerPanel::DrawCreatePluginDialog()
 				RefreshPackages();
 				for (std::size_t i = 0; i < m_Modules.size(); ++i)
 				{
-					if (m_Modules[i].HostIndex && host.GetEntry(*m_Modules[i].HostIndex).PackageDirectory == created)
+					if (m_Modules[i].HostIndex && *m_Modules[i].HostIndex < host.GetCount() &&
+						host.GetEntry(*m_Modules[i].HostIndex).PackageDirectory == created)
 					{
 						m_SelectedIndex = static_cast<int>(i);
 						break;
@@ -735,6 +784,8 @@ void PluginManagerPanel::DrawHeaderToolbar(const PluginModuleItem& item)
 	{
 		auto& host = ImGuiManager::Get().GetPluginHost();
 		const auto index = *item.HostIndex;
+		if (index >= host.GetCount())
+			return;
 		const auto& entry = host.GetEntry(index);
 		const auto status = host.GetStatus(index);
 		const bool hasSource = !entry.PackageDirectory.empty() &&
@@ -1044,37 +1095,41 @@ void PluginManagerPanel::DrawMetadataTable(const PluginModuleItem& item)
 		EditorUI::TextEllipsis(item.Id.c_str());
 		if (item.HostIndex)
 		{
-			const auto& entry = ImGuiManager::Get().GetPluginHost().GetEntry(*item.HostIndex);
-			const char* originKey = "PluginManager.OriginDevelopment";
-			if (entry.Origin == EPluginOrigin::Builtin)
-				originKey = "PluginManager.OriginBuiltin";
-			else if (entry.Origin == EPluginOrigin::Custom)
-				originKey = "PluginManager.OriginCustom";
-
-			EditorUI::PropertyRow("PluginManager.PropOrigin");
-			EditorUI::TextEllipsis(LOCAL_CSTR(originKey));
-			if (!entry.PackageDirectory.empty())
+			const auto& host = ImGuiManager::Get().GetPluginHost();
+			if (*item.HostIndex < host.GetCount())
 			{
-				EditorUI::PropertyRow("PluginManager.PropPackageDirectory");
-				const auto packageDirectory = Engine::Unicode::WideToUtf8(entry.PackageDirectory.wstring());
-				EditorUI::TextEllipsis(packageDirectory.c_str());
-			}
-			if (entry.Development)
-			{
-				EditorUI::PropertyRow("PluginManager.PropSourceDir");
-				const auto source = Engine::Unicode::WideToUtf8(entry.Development->SourceDirectory.wstring());
-				EditorUI::TextEllipsis(source.c_str());
-			}
+				const auto& entry = host.GetEntry(*item.HostIndex);
+				const char* originKey = "PluginManager.OriginDevelopment";
+				if (entry.Origin == EPluginOrigin::Builtin)
+					originKey = "PluginManager.OriginBuiltin";
+				else if (entry.Origin == EPluginOrigin::Custom)
+					originKey = "PluginManager.OriginCustom";
 
-			EditorUI::PropertyRow("PluginManager.PropOriginalDll");
-			const auto binary = Engine::Unicode::WideToUtf8(entry.BinaryPath.wstring());
-			EditorUI::TextEllipsis(binary.empty() ? "-" : binary.c_str());
+				EditorUI::PropertyRow("PluginManager.PropOrigin");
+				EditorUI::TextEllipsis(LOCAL_CSTR(originKey));
+				if (!entry.PackageDirectory.empty())
+				{
+					EditorUI::PropertyRow("PluginManager.PropPackageDirectory");
+					const auto packageDirectory = Engine::Unicode::WideToUtf8(entry.PackageDirectory.wstring());
+					EditorUI::TextEllipsis(packageDirectory.c_str());
+				}
+				if (entry.Development)
+				{
+					EditorUI::PropertyRow("PluginManager.PropSourceDir");
+					const auto source = Engine::Unicode::WideToUtf8(entry.Development->SourceDirectory.wstring());
+					EditorUI::TextEllipsis(source.c_str());
+				}
 
-			if (Engine::PlatformPath::HasPluginMount(entry.Id))
-			{
-				EditorUI::PropertyRow("EditorCommon.CopyUri");
-				const std::string uri = "Plugin://" + entry.Id + "/";
-				EditorUI::TextEllipsis(uri.c_str());
+				EditorUI::PropertyRow("PluginManager.PropOriginalDll");
+				const auto binary = Engine::Unicode::WideToUtf8(entry.BinaryPath.wstring());
+				EditorUI::TextEllipsis(binary.empty() ? "-" : binary.c_str());
+
+				if (Engine::PlatformPath::HasPluginMount(entry.Id))
+				{
+					EditorUI::PropertyRow("EditorCommon.CopyUri");
+					const std::string uri = "Plugin://" + entry.Id + "/";
+					EditorUI::TextEllipsis(uri.c_str());
+				}
 			}
 		}
 		else if (item.IsGameModule)
@@ -1168,6 +1223,8 @@ void PluginManagerPanel::DrawProvidedFeatures(const PluginModuleItem& item)
 		auto& gui = ImGuiManager::Get();
 		auto& host = gui.GetPluginHost();
 		const auto index = *item.HostIndex;
+		if (index >= host.GetCount())
+			return;
 		const auto panels = host.GetPanels(index);
 
 		if (panels.empty())
@@ -1191,7 +1248,7 @@ void PluginManagerPanel::DrawBuildConsole(const PluginModuleItem& item)
 {
 	auto* builder = FindBuilderForPluginItem(item);
 	auto& host = ImGuiManager::Get().GetPluginHost();
-	const bool isHostPlugin = item.HostIndex.has_value();
+	const bool isHostPlugin = item.HostIndex.has_value() && *item.HostIndex < host.GetCount();
 	const bool hasSource = isHostPlugin &&
 		!host.GetEntry(*item.HostIndex).PackageDirectory.empty() &&
 		std::filesystem::exists(host.GetEntry(*item.HostIndex).PackageDirectory / "CMakeLists.txt");

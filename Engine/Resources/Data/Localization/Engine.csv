@@ -830,6 +830,8 @@
 ,NODE_SHADER_DEPTH_FADE,Depth Fade,깊이 페이드
 ,NODE_SHADER_DISPLACEMENT_OUTPUT,Displacement Output,변위 출력
 ,NODE_SHADER_FRESNEL,Fresnel,프레넬
+,NODE_SHADER_GLOBAL_PARAM,Global Parameter,전역 매개변수
+,NODE_SHADER_GLOBAL_WIND,Global Wind,전역 바람
 ,NODE_SHADER_GRADIENT_NOISE,Gradient Noise,그레디언트 노이즈
 ,NODE_SHADER_HEIGHT_BLEND,Height Blend,높이 블렌드
 ,NODE_SHADER_INSTANCE_CUSTOM_DATA,Instance Custom Data,인스턴스 사용자 데이터
@@ -840,6 +842,9 @@
 ,NODE_SHADER_OBJECT_BOUNDS,Object Bounds,오브젝트 경계
 ,NODE_SHADER_OBJECT_POSITION,Object Position,오브젝트 위치
 ,NODE_SHADER_PARALLAX_UV,Parallax UV,시차 UV
+,NODE_SHADER_PARTICLE_AGE,Particle Age,파티클 경과 시간
+,NODE_SHADER_PARTICLE_COLOR,Particle Color,파티클 색상
+,NODE_SHADER_PARTICLE_RANDOM,Particle Random,파티클 난수
 ,NODE_SHADER_SAMPLER,Sampler,샘플러
 ,NODE_SHADER_SCENE_COLOR,Scene Color,씬 컬러
 ,NODE_SHADER_SCENE_DEPTH,Scene Depth,씬 깊이
@@ -863,6 +868,8 @@
 ,NODE_SHADER_VERTEX_COLOR,Vertex Color,정점 색
 ,NODE_SHADER_VERTEX_OUTPUT,Vertex Output,정점 출력
 ,NODE_SHADER_VIEW_DIRECTION,View Direction,시선 방향
+,NODE_SHADER_WEATHER,Weather,날씨
+,NODE_SHADER_WEATHER_OCCLUSION,Weather Occlusion,날씨 차폐
 ,NODE_SHADER_WORLD_BITANGENT,World Bitangent,월드 바이탄젠트
 ,NODE_SHADER_WORLD_NORMAL,World Normal,월드 법선
 ,NODE_SHADER_WORLD_POSITION,World Position,월드 위치
@@ -917,12 +924,15 @@
 ,NODE_VFX_STOP_VFX,Stop VFX,VFX 정지
 ,PIN_A,A,A
 ,PIN_ABSORPTION_COLOR,Absorption Color,흡수 색
+,PIN_ACCUMULATION,Accumulation,퇴적량
+,PIN_ACCUMULATION_TYPE,Accumulation Type,퇴적 종류
 ,PIN_ACTION_TIMELINE_COMPLETED,Completed,끝까지 재생
 ,PIN_ACTION_TIMELINE_END_REASON,End Reason (0 Completed / 1 Stopped / 2 Interrupted),종료 사유 (0 완료 / 1 정지 / 2 중단)
 ,PIN_ACTION_TIMELINE_EVENT_TAG,Event Tag,이벤트 태그
 ,PIN_ACTIVE,Active,활성화
 ,PIN_ACTIVE_OUTPUT,Active,활성
 ,PIN_ADD_OBSTACLE,Add Obstacle,장애물 추가
+,PIN_AGE,Age,경과 시간
 ,PIN_AMOUNT,Amount,수량
 ,PIN_ANISOTROPY,Anisotropy,이방성
 ,PIN_ANISOTROPY_DIRECTION,Anisotropy Direction,이방성 방향
@@ -982,6 +992,7 @@
 ,PIN_EXIT,Exit,나가기
 ,PIN_EXPECTED_VALUE,Expected Value,기대 값
 ,PIN_EXPONENT,Exponent,지수
+,PIN_EXPOSURE,Exposure,노출도
 ,PIN_FADE,Fade,페이드
 ,PIN_FADE_DISTANCE,Fade Distance,페이드 거리
 ,PIN_FADE_DURATION,Fade Duration,페이드 시간
@@ -1025,6 +1036,7 @@
 ,PIN_LAST,Last,끝 인덱스
 ,PIN_LAYER_NAME,Layer Name,레이어 이름
 ,PIN_LENGTH,Length,길이
+,PIN_LIFETIME,Lifetime,수명
 ,PIN_LOCAL_MAX,Local Max,로컬 최대
 ,PIN_LOCAL_MIN,Local Min,로컬 최소
 ,PIN_LOCAL_SIZE,Local Size,로컬 크기
@@ -1044,6 +1056,7 @@
 ,PIN_NAME,Name,이름
 ,PIN_NET_ID,Net Id,네트워크 ID
 ,PIN_NORMAL,Normal,법선
+,PIN_NORMALIZED_AGE,Normalized Age,정규화된 경과 시간
 ,PIN_OFFSET_X,Offset X,오프셋 X
 ,PIN_OFFSET_Y,Offset Y,오프셋 Y
 ,PIN_OFFSET_Z,Offset Z,오프셋 Z
@@ -1070,6 +1083,7 @@
 ,PIN_R,R,R
 ,PIN_RADIANS,Radians,라디안
 ,PIN_RADIUS,Radius,반지름
+,PIN_RAIN_INTENSITY,Rain Intensity,강우 강도
 ,PIN_RATE,Rate,비율
 ,PIN_RESET,Reset,초기화
 ,PIN_RESULT,Result,결과
@@ -1097,6 +1111,7 @@
 ,PIN_SLOPE,Slope,경사
 ,PIN_SLOT_NAME,Slot Name,슬롯 이름
 ,PIN_SPECULAR_LEVEL,Specular Level,스펙큘러 레벨
+,PIN_SPEED,Speed,속도
 ,PIN_START_CLOSED,Start Closed,닫힌 상태로 시작
 ,PIN_START_OPEN,Start Open,열린 상태로 시작
 ,PIN_START_TIME,Start Time,시작 시간
@@ -1119,6 +1134,7 @@
 ,PIN_TERRAIN_LAYER,Layer (0-7),레이어 (0~7)
 ,PIN_TEXTURE_DDX,UV ddx,UV ddx
 ,PIN_TEXTURE_DDY,UV ddy,UV ddy
+,PIN_TEXTURE_DEFAULT,Default Texture,기본 텍스처
 ,PIN_TEXTURE_LAYER,Layer,레이어
 ,PIN_TEXTURE_LOD,LOD,LOD
 ,PIN_TEXTURE_NAME,Texture Name,텍스처 이름
@@ -1152,9 +1168,11 @@
 ,PIN_VOLUME,Volume,음량
 ,PIN_W,W,W
 ,PIN_WEIGHT,Weight,가중치
+,PIN_WETNESS,Wetness,젖음 정도
 ,PIN_WORLD_CENTER,World Center,월드 중심
 ,PIN_WORLD_EXTENTS,World Extents,월드 반크기
 ,PIN_WORLD_POS,World Pos,월드 위치
+,PIN_WORLD_POSITION,World Position,월드 위치
 ,PIN_WORLD_POSITION_OFFSET,World Position Offset,월드 위치 오프셋
 ,PIN_X,X,X
 ,PIN_Y,Y,Y
@@ -2248,7 +2266,7 @@
 ,TOOLTIP_SHADER_SCENE_DEPTH,Linear view depth (m) of the opaque scene. ForwardTransparent only.,불투명 씬의 선형 뷰 깊이(m)입니다. ForwardTransparent 전용입니다.
 ,TOOLTIP_SHADER_SCREEN_UV,"Normalized screen-space coordinates [0, 1].",0~1 범위의 정규화된 화면 공간 좌표입니다.
 ,TOOLTIP_SHADER_STATIC_SWITCH,Chooses an input when the shader is compiled. The unused input is not generated.,셰이더를 컴파일할 때 입력 하나를 고릅니다. 고르지 않은 입력은 생성하지 않습니다.
-,TOOLTIP_SHADER_WORLD_STAMP,Samples the camera-centered 64m World Stamp Map for depression depth (R), rim ridge (G)
+,TOOLTIP_SHADER_WORLD_STAMP,"Samples the camera-centered 64m World Stamp Map for depression depth (R), rim ridge (G), and derived surface normal.","카메라 중심 64m 월드 스탬프 맵에서 눌림 깊이(R), 외곽 융기(G), 파생 표면 법선을 샘플링합니다."
 ,TOOLTIP_TERRAIN_FOLIAGE_CLUMP_BRIGHTNESS,Grass only. Each clump's brightness varies by up to this fraction (0.13 = ±13%). 0 disables.,잔디 전용. 덤불마다 밝기를 이 비율까지 바꿉니다(0.13 = ±13%). 0이면 끕니다.
 ,TOOLTIP_TERRAIN_FOLIAGE_CLUMP_DRYNESS,"Grass only. About a third of the clumps shift up to this amount toward the baked ground colour, like dry grass. 0 disables.",잔디 전용. 덤불의 약 3분의 1을 이 정도까지 구운 지면색 쪽으로 바꿔 마른 풀처럼 보이게 합니다. 0이면 끕니다.
 ,TOOLTIP_TERRAIN_FOLIAGE_DENSITY_FALLOFF_DISTANCE,"Grass cards beyond this distance are thinned to distance-proportional density (at least 10%), and the rest grow to keep coverage. 0 disables.","이 거리 밖의 잔디 카드는 거리에 반비례해 솎고(최소 10%), 남은 카드를 키워 덮는 면적을 유지합니다. 0이면 끕니다."

@@ -239,34 +239,53 @@ EResult ResourceManager::SaveToBinaryFile(Resource* resource, const wstring& fil
 
 EResult ResourceManager::SaveAllRegisteredResources(bool saveAsBinary)
 {
-	std::shared_lock<std::shared_mutex> lock(m_PoolMutex);
+	struct SaveTarget
+	{
+		Handle ResourceId;
+		std::filesystem::path OutPath;
+	};
+
+	std::vector<SaveTarget> targets;
+	{
+		std::shared_lock<std::shared_mutex> lock(m_PoolMutex);
+		targets.reserve(m_Resources.size());
+		for (size_t index = 0; index < m_Resources.size(); ++index)
+		{
+			const ResourceSlot& slot = m_Resources[index];
+			if (!slot.IsActive || !slot.Instance) continue;
+			Resource* res = slot.Instance;
+			const std::wstring& key = res->GetKey();
+			if (key.empty()) continue;
+			std::filesystem::path outPath(key);
+			if (saveAsBinary)
+			{
+				// 기존 .json 제거 후 바이너리 전용 확장자로 치환
+				if (outPath.extension() == ".json") outPath.replace_extension();
+				outPath += Engine::GetResourceBinaryExtension(res->m_ResourceType);
+			}
+			else
+			{
+				if (outPath.extension() != ".json") outPath += L".json";
+			}
+			targets.push_back({ Handle(static_cast<uint32>(index), slot.Generation), std::move(outPath) });
+		}
+	}
+
 	uint32 savedCount = 0;
 	bool failed = false;
-	for (size_t index = 0; index < m_Resources.size(); ++index)
+	for (const auto& target : targets)
 	{
-		const ResourceSlot& slot = m_Resources[index];
-		if (!slot.IsActive || !slot.Instance) continue;
-		Resource* res = slot.Instance;
-		std::wstring key = res->GetKey();
-		if (key.empty()) continue;
-		std::filesystem::path outPath(key);
-		if (saveAsBinary)
-		{
-			// 기존 .json 제거 후 바이너리 전용 확장자로 치환
-			if (outPath.extension() == ".json") outPath.replace_extension();
-			outPath += Engine::GetResourceBinaryExtension(res->m_ResourceType);
-		}
-		else
-		{
-			if (outPath.extension() != ".json") outPath += L".json";
-		}
+		ResourceHandle<Resource> ref(target.ResourceId);
+		Resource* res = ref.Get();
+		if (!res) continue;
+
 		// 부모 디렉터리가 없으면 자동 생성
-		if (outPath.has_parent_path())
+		if (target.OutPath.has_parent_path())
 		{
 			std::error_code ec;
-			std::filesystem::create_directories(outPath.parent_path(), ec);
+			std::filesystem::create_directories(target.OutPath.parent_path(), ec);
 		}
-		EResult result = saveAsBinary ? SaveToBeveFile(res, outPath.wstring()) : SaveToJsonFile(res, outPath.wstring());
+		EResult result = saveAsBinary ? SaveToBeveFile(res, target.OutPath.wstring()) : SaveToJsonFile(res, target.OutPath.wstring());
 		if (result == EResult::Success)
 		{
 			savedCount++;

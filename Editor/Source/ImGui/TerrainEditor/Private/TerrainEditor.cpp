@@ -19,6 +19,7 @@
 #include "ReflectionRegistry.h"
 #include "NotificationManager.h"
 #include "ShortcutManager.h"
+#include "InputManager.h"
 #include "EditorAssetFactory.h"
 #include "ResourcePicker.h"
 #include "PlatformPath.h"
@@ -407,7 +408,7 @@ void TerrainEditor::DrawPalette(Engine::Scene& scene, Engine::Entity& targetEnti
 			}
 
 			// R3: 더블클릭으로 레이어 편집기 열기
-			if (asset && ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
+			if (asset && ImGui::IsItemHovered() && Engine::InputManager::Get().IsMouseButtonDoubleClicked(Engine::EMouseButton::Left))
 				OpenLayerAssetInEditor(*asset);
 
 			// R3: 콘텐츠 브라우저에서 .bamterrainlayer 드래그앤드롭 할당
@@ -477,7 +478,7 @@ void TerrainEditor::DrawPalette(Engine::Scene& scene, Engine::Entity& targetEnti
 			if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
 			ImGui::SetNextItemWidth(std::max(180.0f, ImGui::GetContentRegionAvail().x - ImGui::GetFrameHeight() - ImGui::GetStyle().ItemSpacing.x));
 			ImGui::InputTextWithHint("##LayerSearch", LOCAL_CSTR("TerrainEditor.LayerSearchHint"), m_LayerSearchBuf, sizeof(m_LayerSearchBuf));
-			if (ImGui::IsItemFocused() && ImGui::IsKeyPressed(ImGuiKey_Escape))
+			if (ImGui::IsItemFocused() && Engine::InputManager::Get().IsKeyButtonDown(Engine::EKeyCode::Escape))
 				m_LayerSearchBuf[0] = '\0';
 			ImGui::SameLine();
 			if (EditorUI::IconButton("ClearLayerSearch", ICON_FA_XMARK, nullptr))

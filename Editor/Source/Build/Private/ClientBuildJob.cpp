@@ -492,7 +492,6 @@ namespace Editor
                         cmake.c_str(),
                         "-S", sourceDir.c_str(),
                         "-B", moduleBuildDir.c_str(),
-                        "-G", "Visual Studio 18 2026",
                         "-A", "x64",
                         "-DCMAKE_BUILD_TYPE=Release",
                         "-DCMAKE_CONFIGURATION_TYPES=Release",

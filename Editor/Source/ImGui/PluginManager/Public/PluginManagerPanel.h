@@ -35,6 +35,7 @@ struct PluginModuleItem
 	bool IsAssetModule = false;
 	bool IsResourcePlugin = false;
 	std::optional<std::size_t> HostIndex;
+	std::filesystem::path PackageDirectory;
 };
 
 class PluginManagerPanel final : public IImGui
@@ -51,7 +52,20 @@ protected:
 	EResult OnInitialize(void* arg) override;
 
 private:
+	struct HostEntrySnapshot
+	{
+		std::string Id;
+		std::string DisplayName;
+		std::string Version;
+		std::filesystem::path PackageDirectory;
+		int Origin = 0;
+
+		bool operator==(const HostEntrySnapshot&) const = default;
+	};
+
 	void InitModuleList();
+	bool NeedsPackageSync() const;
+	void SyncModuleListPreservingSelection();
 	void RefreshPackages();
 	void DrawMasterList(float width);
 	void DrawDetailView();
@@ -81,6 +95,10 @@ private:
 	std::filesystem::path m_PartialPluginDirectory;
 	char m_ExternalFolderInput[512] = "";
 	bool m_ExternalFolderError = false;
+	bool m_ModuleListSynced = false;
+	std::filesystem::path m_SyncedProjectRoot;
+	std::filesystem::path m_SyncedPluginDirectory;
+	std::vector<HostEntrySnapshot> m_SyncedHostEntries;
 };
 
 END

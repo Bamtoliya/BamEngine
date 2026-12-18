@@ -762,6 +762,7 @@ struct PhysicsTriggerState3D
 };
 static void CollectPhysicsTriggerEvents2D(Scene& scene);
 static void CollectPhysicsTriggerEvents3D(Scene& scene);
+static bool IsMatrixAxisAligned(const mat4& matrix);
 namespace
 {
     std::vector<PhysicsSystem::GlobalTriggerCallback> s_GlobalTriggerCallbacks;
@@ -1511,8 +1512,13 @@ void PhysicsSystem::OnFixedUpdate(entt::registry& registry, const std::vector<Sc
 
         if (!scene->IsActive() || scene->IsPaused())
         {
-            if (auto* state = scene->GetRegistry().ctx().find<PhysicsTriggerState>())
+            auto& world = scene->GetRegistry();
+            if (auto* state = world.ctx().find<PhysicsTriggerState>())
                 state->Events.clear();
+            if (auto* state3D = world.ctx().find<PhysicsTriggerState3D>())
+                state3D->Events.clear();
+            if (auto* colState3D = world.ctx().find<PhysicsCollisionState3D>())
+                colState3D->Events.clear();
 
             continue;
         }
@@ -1839,6 +1845,7 @@ void PhysicsSystem::OnFixedUpdate(entt::registry& registry, const std::vector<Sc
             uint32 mask;
             bool isDynamic;
             bool isBox;
+            bool isAxisAligned;
             BoundingBox worldAABB;
         };
 
@@ -1861,8 +1868,9 @@ void PhysicsSystem::OnFixedUpdate(entt::registry& registry, const std::vector<Sc
             const auto* body = TryGetEnabledComponent<RigidBodyComponent>(world, entity);
             const bool isDyn = body && body->BodyType == ERigidBodyType::Dynamic;
             const bool isBox = std::holds_alternative<BoxShape>(col.GetShape());
+            const bool isAxisAligned = IsMatrixAxisAligned(worldTr.worldMatrix);
 
-            proxies3D.push_back({ entity, &tr, settings.CollisionLayer, settings.CollisionMask, isDyn, isBox, aabb });
+            proxies3D.push_back({ entity, &tr, settings.CollisionLayer, settings.CollisionMask, isDyn, isBox, isAxisAligned, aabb });
         }
 
         struct TerrainBody3D
@@ -1965,7 +1973,7 @@ void PhysicsSystem::OnFixedUpdate(entt::registry& registry, const std::vector<Sc
                     continue;
 
                 HitResult hit{};
-                if (a.isBox && b.isBox)
+                if (a.isBox && b.isBox && a.isAxisAligned && b.isAxisAligned)
                 {
                     if (!Collision::Intersects(a.worldAABB, b.worldAABB, hit))
                         continue;

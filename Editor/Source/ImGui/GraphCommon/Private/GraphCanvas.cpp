@@ -1,6 +1,7 @@
 #include "GraphCanvas.h"
 #include "EditorUI.h"
 #include "IconsFontAwesome7.h"
+#include "InputManager.h"
 #include "LocalizationManager.h"
 #include "ShortcutManager.h"
 #include <algorithm>
@@ -131,7 +132,7 @@ namespace Editor::GraphCommon
 		ImGui::SetNextWindowSize(ImVec2(340.0f, 0.0f), ImGuiCond_Appearing);
 		if (!ImGui::BeginPopup(popupId)) return false;
 
-		if (ImGui::IsKeyPressed(ImGuiKey_Escape))
+		if (Engine::InputManager::Get().IsKeyButtonDown(Engine::EKeyCode::Escape))
 		{
 			ImGui::CloseCurrentPopup();
 			ImGui::EndPopup();

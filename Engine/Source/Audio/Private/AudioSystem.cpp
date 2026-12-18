@@ -37,7 +37,8 @@ void AudioSystem::OnLateUpdate(entt::registry& globalRegistry, const vector<Scen
 	bool hasListener = UpdateListener(globalRegistry);
 	for (Scene* scene : activeScenes)
 	{
-		if (scene && UpdateListener(scene->GetRegistry())) hasListener = true;
+		if (scene && scene->IsActive() && !scene->IsPaused() && UpdateListener(scene->GetRegistry()))
+			hasListener = true;
 	}
 
 	if (!hasListener && m_HadActiveListener)
@@ -53,7 +54,8 @@ void AudioSystem::OnLateUpdate(entt::registry& globalRegistry, const vector<Scen
 	UpdateSources(globalRegistry);
 	for (Scene* scene : activeScenes)
 	{
-		if (scene) UpdateSources(scene->GetRegistry());
+		if (scene && scene->IsActive() && !scene->IsPaused())
+			UpdateSources(scene->GetRegistry());
 	}
 }
 

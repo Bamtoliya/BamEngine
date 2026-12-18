@@ -17,13 +17,40 @@
 #include <cstring>
 #include <ctime>
 #include <fstream>
+#include <string_view>
 #include <system_error>
+#include <utility>
 
 namespace Editor
 {
     namespace
     {
         constexpr std::size_t kMaxHttpRequestBytes = 4 * 1024 * 1024; // 4 MiB
+        constexpr std::uintptr_t kInvalidSocketHandle = static_cast<std::uintptr_t>(~0ULL);
+
+        void CloseSocketAtomically(std::atomic<std::uintptr_t>& socketHandle) noexcept
+        {
+            const std::uintptr_t raw = socketHandle.exchange(kInvalidSocketHandle, std::memory_order_acq_rel);
+            if (raw != kInvalidSocketHandle)
+            {
+#if defined(_WIN32)
+                closesocket(static_cast<SOCKET>(raw));
+#endif
+            }
+        }
+
+#if defined(_WIN32)
+        void SendAll(SOCKET sock, std::string_view data)
+        {
+            std::size_t totalSent = 0;
+            while (totalSent < data.size())
+            {
+                const int sent = send(sock, data.data() + totalSent, static_cast<int>(data.size() - totalSent), 0);
+                if (sent <= 0) break;
+                totalSent += static_cast<std::size_t>(sent);
+            }
+        }
+#endif
 
         std::string FormatUtcIso8601Now()
         {
@@ -162,7 +189,7 @@ namespace Editor
             return false;
         }
 
-        m_ListenSocket = static_cast<std::uintptr_t>(listenSock);
+        m_ListenSocket.store(static_cast<std::uintptr_t>(listenSock), std::memory_order_release);
         m_Port = ntohs(boundAddr.sin_port);
         m_Token = GenerateBridgeSessionToken();
         m_ProjectRoot = projectRoot.lexically_normal();
@@ -207,34 +234,47 @@ namespace Editor
     void EditorBridgeServer::Stop()
     {
         m_Running.store(false, std::memory_order_release);
+        CloseSocketAtomically(m_ListenSocket);
 
-#if defined(_WIN32)
-        if (m_ListenSocket != static_cast<std::uintptr_t>(~0ULL))
-        {
-            closesocket(static_cast<SOCKET>(m_ListenSocket));
-            m_ListenSocket = static_cast<std::uintptr_t>(~0ULL);
-        }
-#endif
-
-        // 메인 스레드 대기 중인 요청들이 즉시 깨어나도록 종료 오류를 전달합니다.
-        {
-            std::lock_guard<std::mutex> lock(m_QueueMutex);
-            while (!m_Queue.empty())
-            {
-                auto item = std::move(m_Queue.front());
-                m_Queue.pop_front();
-                try
-                {
-                    item->Promise.set_value(BridgeRpcResponse::Fail(
-                        "BRIDGE_SHUTTING_DOWN", "Editor AI bridge is shutting down.", -32000));
-                }
-                catch (...) {}
-            }
-        }
-
+        // 리스너 스레드를 먼저 종료해 새 워커 스레드 생성과 큐 추가를 차단합니다.
         if (m_ListenerThread.joinable())
         {
             m_ListenerThread.join();
+        }
+
+        // 메인 스레드 대기 중인 요청들이 즉시 깨어나도록 종료 오류를 전달합니다.
+        std::deque<std::shared_ptr<PendingRequest>> pendingToCancel;
+        {
+            std::lock_guard<std::mutex> lock(m_QueueMutex);
+            pendingToCancel.swap(m_Queue);
+        }
+        for (const auto& item : pendingToCancel)
+        {
+            item->Cancelled.store(true, std::memory_order_release);
+            try
+            {
+                item->Promise.set_value(BridgeRpcResponse::Fail(
+                    "BRIDGE_SHUTTING_DOWN", "Editor AI bridge is shutting down.", -32000));
+            }
+            catch (...) {}
+        }
+
+        // 활성 클라이언트 소켓을 닫아 블로킹 I/O를 깨운 뒤 모든 워커 스레드를 안전하게 join합니다.
+        std::vector<std::shared_ptr<ClientConnection>> clientsToJoin;
+        {
+            std::lock_guard<std::mutex> lock(m_ClientsMutex);
+            clientsToJoin.swap(m_ActiveClients);
+        }
+        for (const auto& client : clientsToJoin)
+        {
+            CloseSocketAtomically(client->Socket);
+        }
+        for (const auto& client : clientsToJoin)
+        {
+            if (client->Thread.joinable())
+            {
+                client->Thread.join();
+            }
         }
 
         RemoveDiscoveryFile();
@@ -261,6 +301,9 @@ namespace Editor
 
     std::size_t EditorBridgeServer::ProcessMainThreadQueue(const RpcHandler& handler, std::size_t maxPerFrame)
     {
+        if (!m_Running.load(std::memory_order_acquire))
+            return 0;
+
         std::size_t processed = 0;
         while (processed < maxPerFrame)
         {
@@ -271,6 +314,9 @@ namespace Editor
                 req = std::move(m_Queue.front());
                 m_Queue.pop_front();
             }
+
+            if (req->Cancelled.load(std::memory_order_acquire))
+                continue;
 
             BridgeRpcResponse response;
             try
@@ -299,13 +345,44 @@ namespace Editor
         return processed;
     }
 
+    void EditorBridgeServer::ReapFinishedClients()
+    {
+        std::vector<std::shared_ptr<ClientConnection>> finished;
+        {
+            std::lock_guard<std::mutex> lock(m_ClientsMutex);
+            for (auto it = m_ActiveClients.begin(); it != m_ActiveClients.end();)
+            {
+                if ((*it)->Completed.load(std::memory_order_acquire))
+                {
+                    finished.push_back(std::move(*it));
+                    it = m_ActiveClients.erase(it);
+                }
+                else
+                {
+                    ++it;
+                }
+            }
+        }
+
+        for (const auto& client : finished)
+        {
+            if (client->Thread.joinable())
+            {
+                client->Thread.join();
+            }
+        }
+    }
+
     void EditorBridgeServer::ListenerLoop()
     {
 #if defined(_WIN32)
         while (m_Running.load(std::memory_order_acquire))
         {
-            const SOCKET listenSock = static_cast<SOCKET>(m_ListenSocket);
-            if (listenSock == INVALID_SOCKET) break;
+            ReapFinishedClients();
+
+            const std::uintptr_t rawListen = m_ListenSocket.load(std::memory_order_acquire);
+            if (rawListen == kInvalidSocketHandle) break;
+            const SOCKET listenSock = static_cast<SOCKET>(rawListen);
 
             fd_set readSet;
             FD_ZERO(&readSet);
@@ -320,17 +397,71 @@ namespace Editor
 
             SOCKET clientSock = accept(listenSock, nullptr, nullptr);
             if (clientSock == INVALID_SOCKET) continue;
+            if (!m_Running.load(std::memory_order_acquire))
+            {
+                closesocket(clientSock);
+                break;
+            }
 
-            HandleClientSocket(static_cast<std::uintptr_t>(clientSock));
-            closesocket(clientSock);
+            ReapFinishedClients();
+
+            auto conn = std::make_shared<ClientConnection>();
+            conn->Socket.store(static_cast<std::uintptr_t>(clientSock), std::memory_order_release);
+
+            bool atCapacity = false;
+            {
+                std::lock_guard<std::mutex> lock(m_ClientsMutex);
+                if (m_ActiveClients.size() >= kMaxConcurrentClients)
+                    atCapacity = true;
+                else
+                    m_ActiveClients.push_back(conn);
+            }
+
+            if (atCapacity)
+            {
+                const DWORD rejectTimeoutMs = 200;
+                setsockopt(clientSock, SOL_SOCKET, SO_SNDTIMEO, reinterpret_cast<const char*>(&rejectTimeoutMs), sizeof(rejectTimeoutMs));
+                const std::string body = BuildJsonRpcErrorBody(
+                    {}, -32000, "Too many concurrent bridge connections.", "TOO_MANY_CONNECTIONS");
+                const std::string resp = BuildHttpJsonResponse(503, "Service Unavailable", body);
+                SendAll(clientSock, resp);
+                closesocket(clientSock);
+                continue;
+            }
+
+            try
+            {
+                conn->Thread = std::thread([this, conn]()
+                {
+                    try
+                    {
+                        HandleClientSocket(conn);
+                    }
+                    catch (...) {}
+                    CloseSocketAtomically(conn->Socket);
+                    conn->Completed.store(true, std::memory_order_release);
+                });
+            }
+            catch (...)
+            {
+                {
+                    std::lock_guard<std::mutex> lock(m_ClientsMutex);
+                    std::erase(m_ActiveClients, conn);
+                }
+                CloseSocketAtomically(conn->Socket);
+            }
         }
 #endif
     }
 
-    void EditorBridgeServer::HandleClientSocket(std::uintptr_t clientSocketHandle)
+    void EditorBridgeServer::HandleClientSocket(const std::shared_ptr<ClientConnection>& connection)
     {
 #if defined(_WIN32)
-        const SOCKET sock = static_cast<SOCKET>(clientSocketHandle);
+        if (!connection) return;
+        const std::uintptr_t rawSocket = connection->Socket.load(std::memory_order_acquire);
+        if (rawSocket == kInvalidSocketHandle) return;
+        const SOCKET sock = static_cast<SOCKET>(rawSocket);
+
         const DWORD timeoutMs = 5000;
         setsockopt(sock, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char*>(&timeoutMs), sizeof(timeoutMs));
         setsockopt(sock, SOL_SOCKET, SO_SNDTIMEO, reinterpret_cast<const char*>(&timeoutMs), sizeof(timeoutMs));
@@ -340,7 +471,7 @@ namespace Editor
         std::size_t headerEnd = std::string::npos;
         std::size_t expectedTotal = 0;
 
-        while (raw.size() < kMaxHttpRequestBytes)
+        while (raw.size() < kMaxHttpRequestBytes && m_Running.load(std::memory_order_acquire))
         {
             const int received = recv(sock, chunk, static_cast<int>(sizeof(chunk)), 0);
             if (received <= 0) break;
@@ -356,7 +487,7 @@ namespace Editor
                     {
                         const std::string body = BuildJsonRpcErrorBody({}, -32600, "Payload too large.", "PAYLOAD_TOO_LARGE");
                         const std::string resp = BuildHttpJsonResponse(413, "Payload Too Large", body);
-                        send(sock, resp.data(), static_cast<int>(resp.size()), 0);
+                        SendAll(sock, resp);
                         return;
                     }
                     expectedTotal = headerEnd + 4 + contentLen;
@@ -370,7 +501,7 @@ namespace Editor
             }
         }
 
-        if (raw.empty()) return;
+        if (!m_Running.load(std::memory_order_acquire) || raw.empty()) return;
 
         const ParsedBridgeRpcRequest parsed = ParseHttpJsonRpcRequest(raw, m_Token);
         if (!parsed.Valid)
@@ -378,7 +509,7 @@ namespace Editor
             const std::string body = BuildJsonRpcErrorBody(
                 parsed.Id, parsed.JsonRpcErrorCode, parsed.ErrorMessage, parsed.ErrorCode);
             const std::string resp = BuildHttpJsonResponse(parsed.HttpStatus, parsed.HttpStatusText, body);
-            send(sock, resp.data(), static_cast<int>(resp.size()), 0);
+            SendAll(sock, resp);
             return;
         }
 
@@ -394,7 +525,7 @@ namespace Editor
                 const std::string body = BuildJsonRpcErrorBody(
                     parsed.Id, -32000, "Editor AI bridge is shutting down.", "BRIDGE_SHUTTING_DOWN");
                 const std::string resp = BuildHttpJsonResponse(503, "Service Unavailable", body);
-                send(sock, resp.data(), static_cast<int>(resp.size()), 0);
+                SendAll(sock, resp);
                 return;
             }
             m_Queue.push_back(pending);
@@ -420,6 +551,7 @@ namespace Editor
         }
         else
         {
+            pending->Cancelled.store(true, std::memory_order_release);
             httpStatus = 504;
             statusText = "Gateway Timeout";
             responseBody = BuildJsonRpcErrorBody(
@@ -427,16 +559,9 @@ namespace Editor
         }
 
         const std::string httpResp = BuildHttpJsonResponse(httpStatus, statusText, responseBody);
-        std::size_t totalSent = 0;
-        while (totalSent < httpResp.size())
-        {
-            const int sent = send(sock, httpResp.data() + totalSent,
-                static_cast<int>(httpResp.size() - totalSent), 0);
-            if (sent <= 0) break;
-            totalSent += static_cast<std::size_t>(sent);
-        }
+        SendAll(sock, httpResp);
 #else
-        (void)clientSocketHandle;
+        (void)connection;
 #endif
     }
 }

@@ -74,6 +74,7 @@ Engine::EResult RecoveryManager::Initialize(void* arg)
 
 void RecoveryManager::Free()
 {
+	Engine::CrashHandler::RegisterEmergencyCallback(nullptr);
 	OnShutdown();
 	__super::Free();
 }
@@ -151,6 +152,9 @@ void RecoveryManager::MarkSessionCrashed()
 
 bool RecoveryManager::WriteSnapshotInternal(const std::filesystem::path& targetPath, const std::string& reason)
 {
+	if (PIEManager::IsCreated() && !PIEManager::Get().IsEditing())
+		return false;
+
 	// 사용자가 복원 또는 폐기를 결정할 때까지 이전 세션의 파일을 보호한다.
 	if (HasPendingRecovery())
 		return false;
@@ -235,6 +239,9 @@ bool RecoveryManager::LoadRecoveryMetadata(RecoverySnapshotInfo& outInfo)
 void RecoveryManager::Update(float dt)
 {
 	if (!m_AutoSaveEnabled)
+		return;
+
+	if (PIEManager::IsCreated() && !PIEManager::Get().IsEditing())
 		return;
 
 	auto* doc = Application::Get().GetSceneDocument();

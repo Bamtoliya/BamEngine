@@ -25,6 +25,7 @@
 #include "ParticleSystem.h"
 #include "NameComponent.h"
 #include "AnimationEvaluator.h"
+#include "AnimationIK.h"
 #include "AnimatorPoseUpdate.h"
 #include "Animation.h"
 #include "Model.h"
@@ -760,7 +761,32 @@ void ActionTimelineSystem::OnUpdate(entt::registry& registry, const std::vector<
 				// isPlaying이 false이면 AnimationSystem이 포즈를 계산하지 않으므로 여기서 계산한다. 소켓 위치도 이 행렬을 쓰므로 노티파이 검출보다 먼저 갱신한다.
 				AnimationEvaluator::EvaluateLocalPose(*clip, *skeleton, timeline.currentTime, animator->localBonePose, timeline.isLooping);
 				ApplyAnimatorLayers(*animator, *skeleton, timelineDt); // 레이어 노티파이·그래프 노드로 재생 중인 레이어를 얹는다
-				AnimationEvaluator::BuildSkinningMatrices(*skeleton, animator->localBonePose, animator->finalBoneMatrices);
+
+				entt::entity ikEntity = animatorEntity;
+				auto* ikComp = TryGetEnabledComponent<AnimationIKComponent>(world, animatorEntity);
+				if (!ikComp && entity != animatorEntity)
+				{
+					ikEntity = entity;
+					ikComp = TryGetEnabledComponent<AnimationIKComponent>(world, entity);
+				}
+
+				bool appliedIK = false;
+				if (ikComp && ikComp->enabled && !skeleton->GetBones().empty() && animator->localBonePose.size() == skeleton->GetBones().size())
+				{
+					mat4 worldMatrix = mat4(1.0f);
+					if (const auto* wt = world.try_get<WorldTransformComponent>(animatorEntity))
+						worldMatrix = wt->worldMatrix;
+					else if (const auto* tr = world.try_get<TransformComponent>(animatorEntity))
+						worldMatrix = tr->GetLocalMatrix();
+
+					if (ikComp->enableFootGroundIK)
+						UpdateFootGroundIK(*scene, ikEntity, *skeleton, animator->localBonePose, animator->finalBoneMatrices, *ikComp, worldMatrix, timelineDt);
+
+					ApplyAnimationIK(*skeleton, animator->localBonePose, animator->finalBoneMatrices, *ikComp, worldMatrix);
+					appliedIK = true;
+				}
+				if (!appliedIK)
+					AnimationEvaluator::BuildSkinningMatrices(*skeleton, animator->localBonePose, animator->finalBoneMatrices);
 			}
 			else
 			{

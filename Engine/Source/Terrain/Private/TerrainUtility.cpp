@@ -1102,7 +1102,7 @@ std::span<const char* const> TerrainUtility::GetLandscapeOwnedTerrainProperties(
 	// SyncLandscapeTiles가 쓰는 필드와 같은 목록을 유지한다.
 	static constexpr const char* names[] = { "Width", "Length", "MaxHeight", "Resolution", "EnableChunkLOD", "ChunkCountPerAxis",
 		"LOD0Distance", "LOD1Distance", "LOD2Distance", "LODHysteresis", "StreamingLoadDistance", "TileStreamingDistance",
-		"ProxyLodDistance", "TerrainMaterial", "Layers", "HeightBlendContrast", "MacroTilingScale", "MacroBlendStartDistance",
+		"ProxyLodDistance", "TerrainMaterial", "WaterMaterial", "Layers", "HeightBlendContrast", "MacroTilingScale", "MacroBlendStartDistance",
 		"MacroBlendEndDistance", "MacroBlendStrength", "ApplyCliffLayer", "CliffLayerIndex", "CliffStartSlopeDeg",
 		"CliffEndSlopeDeg", "WalkableMaxSlopeDeg", "FoliageLayers", "EnableGpuFoliage" };
 	return names;
@@ -4675,7 +4675,7 @@ namespace
 	template<typename Settings>
 	uint64 RecipeSettingsHash(uint64 hash, const Settings& settings)
 	{
-		hash = (hash ^ settings.ApplyCliffLayer) * 1099511628211ULL;
+		hash = (hash ^ (settings.ApplyCliffLayer ? 1ULL : 0ULL)) * 1099511628211ULL;
 		hash = (hash ^ settings.CliffLayerIndex) * 1099511628211ULL;
 		for (f32 value : { settings.CliffStartSlopeDeg, settings.CliffEndSlopeDeg, settings.WalkableMaxSlopeDeg })
 			hash = (hash ^ std::hash<f32>{}(value)) * 1099511628211ULL;
@@ -4701,7 +4701,7 @@ namespace
 		{
 			add(layer.HeightDelta);
 			hash = (hash ^ std::hash<f32>{}(layer.Weight)) * 1099511628211ULL;
-			hash = (hash ^ layer.Visible) * 1099511628211ULL;
+			hash = (hash ^ (layer.Visible ? 1ULL : 0ULL)) * 1099511628211ULL;
 		}
 		return hash;
 	}

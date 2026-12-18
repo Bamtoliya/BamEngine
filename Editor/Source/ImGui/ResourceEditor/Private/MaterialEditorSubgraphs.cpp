@@ -145,7 +145,7 @@ namespace Editor
 		if (!document)
 		{
 			NotificationManager::Get().AddNotification(GetDisplayName(),
-				LocalizeGraphMessage("GRAPH_ERROR_SUBGRAPH_NOT_LOADED: " + reference->Path), ELogLevel::Warn);
+				LOCAL("GRAPH_ERROR_SUBGRAPH_NOT_LOADED") + ": " + reference->Path, ELogLevel::Warn);
 			return;
 		}
 		auto updated = *reference;

@@ -26,8 +26,10 @@ inline void SystemManager::RemoveSystem()
 	{
 		ISystem* system = it->second;
 		m_Systems.erase(std::remove(m_Systems.begin(), m_Systems.end(), system), m_Systems.end());
-		Safe_Release(system);
 		m_SystemMap.erase(it);
+		if (system)
+			system->OnFree();
+		Safe_Release(system);
 	}
 }
 
