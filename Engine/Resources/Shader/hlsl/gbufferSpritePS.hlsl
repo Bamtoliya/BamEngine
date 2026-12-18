@@ -17,7 +17,7 @@ struct PS_OUTPUT
     float4 Normal   : SV_TARGET1;
     float4 PBR      : SV_TARGET2;
     float4 Emission : SV_TARGET3;
-    float4 Position : SV_TARGET4;
+    float  Picking  : SV_TARGET4;
     float4 ShadingData : SV_TARGET5;
 };
 
@@ -40,7 +40,7 @@ PS_OUTPUT main(PS_INPUT input)
     // HDR 발광(파티클 등 color > 1.0)일 때만 초과분을 Emission으로 전달하여 블룸 연동
     float3 hdrEmission = max(texColor.rgb - float3(1.0f, 1.0f, 1.0f), float3(0.0f, 0.0f, 0.0f));
     output.Emission = float4(hdrEmission, 1.0f);
-    output.Position = float4(input.WorldPos, input.PickingId);
+    output.Picking = input.PickingId;
     output.ShadingData = DEFAULT_SHADING_DATA;
     return output;
 }

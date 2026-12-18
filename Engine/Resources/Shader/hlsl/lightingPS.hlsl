@@ -6,6 +6,7 @@
 #include "probeGISample.hlsli"
 #include "aerialPerspective.hlsli"
 #include "anisotropy.hlsli"
+#include "worldPosition.hlsli"
 
 struct PS_INPUT
 {
@@ -70,7 +71,7 @@ Texture2D gDiffuse : register(t0, space3);
 Texture2D gNormal : register(t1, space3);
 Texture2D gPBR : register(t2, space3);
 Texture2D gEmission : register(t3, space3);
-Texture2D gPosition : register(t4, space3);
+Texture2D<float> gDepth : register(t4, space3);
 Texture2D gShadowDepth : register(t5, space3);
 // G-Buffer RT5 _ShadingData: a = Specular Level(비금속 F0 = 0.08 × 값), rgb = 셰이딩 모델별 값
 Texture2D gShadingData : register(t17, space3);
@@ -615,7 +616,8 @@ float CalcContactShadow(float3 worldPosition, float3 normal, float3 lightDirecti
 	float3 rayPos = worldPosition + normal * 0.0015f + lightDirection * (stepSize * dither);
 
 	uint posW = 1u, posH = 1u;
-	gPosition.GetDimensions(posW, posH);
+	gDepth.GetDimensions(posW, posH);
+	const float2 invDepthSize = 1.0f / float2(max(posW, 1u), max(posH, 1u));
 
 	float shadow = 1.0f;
 
@@ -630,10 +632,11 @@ float CalcContactShadow(float3 worldPosition, float3 normal, float3 lightDirecti
 		float2 uv = clipPos.xy / clipPos.w * float2(0.5f, -0.5f) + 0.5f;
 		if (uv.x < 0.0f || uv.x > 1.0f || uv.y < 0.0f || uv.y > 1.0f) break;
 
-		// 실루엣 보간 아티팩트를 피하기 위해 정수 텍셀 Load로 G-Buffer 위치 조회
+		// 실루엣 보간 아티팩트를 피하기 위해 정수 텍셀 Load로 G-Buffer 깊이 조회
 		int2 coord = clamp(int2(uv * float2(posW, posH)), int2(0, 0), int2(int(posW) - 1, int(posH) - 1));
-		float3 surfacePos = gPosition.Load(int3(coord, 0)).rgb;
-		if (length(surfacePos) < 0.0001f) continue;
+		float surfaceDepth = gDepth.Load(int3(coord, 0));
+		if (surfaceDepth >= 0.99999f) continue;
+		float3 surfacePos = ReconstructWorldPositionFromPixel(coord, invDepthSize, surfaceDepth);
 
 		float rayDist = length(rayPos - commonData.CameraPos);
 		float surfaceDist = length(surfacePos - commonData.CameraPos);
@@ -1038,7 +1041,9 @@ PS_OUTPUT main(PS_INPUT input)
 
     float3 normal = normalize(normalSample.rgb * 2.0f - 1.0f);
     float4 pbr = gPBR.Load(pixelCoord);
-    float3 worldPosition = gPosition.Load(pixelCoord).rgb;
+    uint depthW = 1u, depthH = 1u;
+    gDepth.GetDimensions(depthW, depthH);
+    float3 worldPosition = ReconstructWorldPositionFromPixel(pixelCoord.xy, 1.0f / float2(max(depthW, 1u), max(depthH, 1u)), gDepth.Load(pixelCoord));
     float roughness = max(pbr.r, 0.04f);
     float metallic = pbr.g;
     float ambientOcclusion = pbr.a;
@@ -1102,8 +1107,7 @@ PS_OUTPUT main(PS_INPUT input)
     uint tileLightCount = 0u;
     if (useTiled)
     {
-        uint width, height;
-        gPosition.GetDimensions(width, height);
+        uint width = depthW, height = depthH;
         uint tilesX = (width + 15u) / 16u;
         uint2 tileCoord = uint2(input.Position.xy) / 16u;
         uint tileIndex = tileCoord.y * tilesX + tileCoord.x;

@@ -127,6 +127,19 @@ public:
 	bool HasPrePassCopy() const { return !m_Desc.prePassCopySrcRT.empty() && !m_Desc.prePassCopyDstRT.empty(); }
 	const wstring& GetPrePassCopySource() const { return m_Desc.prePassCopySrcRT; }
 	const wstring& GetPrePassCopyDest() const { return m_Desc.prePassCopyDstRT; }
+	void SetPrePassDepthCopy(const wstring& srcRT, const wstring& dstRT)
+	{
+		m_Desc.prePassDepthCopySrcRT = srcRT;
+		m_Desc.prePassDepthCopyDstRT = dstRT;
+	}
+	void ClearPrePassDepthCopy()
+	{
+		m_Desc.prePassDepthCopySrcRT.clear();
+		m_Desc.prePassDepthCopyDstRT.clear();
+	}
+	bool HasPrePassDepthCopy() const { return !m_Desc.prePassDepthCopySrcRT.empty() && !m_Desc.prePassDepthCopyDstRT.empty(); }
+	const wstring& GetPrePassDepthCopySource() const { return m_Desc.prePassDepthCopySrcRT; }
+	const wstring& GetPrePassDepthCopyDest() const { return m_Desc.prePassDepthCopyDstRT; }
 	RenderPassID GetRequireNonEmptyPassID() const { return m_Desc.requireNonEmptyPassID; }
 	void SetRequireNonEmptyPassID(RenderPassID passID) { m_Desc.requireNonEmptyPassID = passID; }
 #pragma endregion

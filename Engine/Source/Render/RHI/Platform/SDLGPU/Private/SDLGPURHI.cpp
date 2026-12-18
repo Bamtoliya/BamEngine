@@ -833,8 +833,11 @@ EResult SDLGPURHI::SetScissorRect(uint32 left, uint32 top, uint32 right, uint32 
 #pragma region Draw
 EResult SDLGPURHI::ReadTexturePixel(RHITexture* texture, uint32 x, uint32 y, vec4& pixel)
 {
+	const ETextureFormat format = texture ? texture->GetFormat() : ETextureFormat::UNKNOWN;
+	const bool isRgba32f = (format == ETextureFormat::R32G32B32A32_FLOAT);
+	const bool isR32f = (format == ETextureFormat::R32_FLOAT);
 	if (!m_Device || m_CurrentCommandBuffer || !texture || !texture->GetNativeHandle() ||
-		texture->GetFormat() != ETextureFormat::R32G32B32A32_FLOAT ||
+		(!isRgba32f && !isR32f) ||
 		texture->GetSampleCount() != ETextureSampleCount::TextureSampleCount1 ||
 		x >= texture->GetWidth() || y >= texture->GetHeight()) return EResult::InvalidArgument;
 
@@ -879,7 +882,16 @@ EResult SDLGPURHI::ReadTexturePixel(RHITexture* texture, uint32 x, uint32 y, vec
 	{
 		if (void* data = SDL_MapGPUTransferBuffer(m_Device, transfer, false))
 		{
-			memcpy(&pixel, data, sizeof(float) * 4);
+			if (isR32f)
+			{
+				float value = 0.0f;
+				memcpy(&value, data, sizeof(float));
+				pixel = vec4(value, 0.0f, 0.0f, 0.0f);
+			}
+			else
+			{
+				memcpy(&pixel, data, sizeof(float) * 4);
+			}
 			SDL_UnmapGPUTransferBuffer(m_Device, transfer);
 			result = EResult::Success;
 		}

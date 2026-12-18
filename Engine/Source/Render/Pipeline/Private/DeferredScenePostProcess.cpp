@@ -73,8 +73,9 @@ namespace
 		vec2 ProjScale{ 1.0f };
 		vec3 CameraPos{ 0.0f };
 		f32 Width = 0.0f;
+		mat4 InvProjection{ 1.0f };
 	};
-	static_assert(sizeof(SssBlurParams) == 208);
+	static_assert(sizeof(SssBlurParams) == 272);
 	// 번짐 폭(월드 길이, m)의 기본값. 머리 크기 정도의 피부에 맞춘 시작값이다.
 	constexpr f32 SssDefaultWidth = 0.02f;
 
@@ -412,6 +413,7 @@ bool Engine::DeferredSceneRenderer::SubmitSubsurfaceScattering(const CameraBuffe
 	params.ProjScale = vec2(sceneCamera.projMatrix[0][0], sceneCamera.projMatrix[1][1]);
 	params.CameraPos = sceneCamera.cameraPosition;
 	params.Width = m_SubsurfaceWidth;
+	params.InvProjection = glm::inverse(sceneCamera.projMatrix);
 
 	const std::wstring positionName = passes.LightingInputs[4];
 	const std::wstring shadingName = passes.LightingInputs[5];

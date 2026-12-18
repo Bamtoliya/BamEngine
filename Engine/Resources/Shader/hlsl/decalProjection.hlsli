@@ -4,6 +4,7 @@
 // 픽셀 셰이더 전용(ddx·discard). decal.hlsli의 gDecal을 읽는다.
 #include "shading_flags.hlsli"
 #include "decal.hlsli"
+#include "worldPosition.hlsli"
 
 // 깊이가 끊기는 픽셀은 이웃과 텍스처 좌표가 크게 달라 가장 작은 밉을 고른다. 한 픽셀이 텍스처의 이 비율을 넘게
 // 건너뛰지 않도록 기울기를 자른다. 측정 전 시작값이다.
@@ -28,10 +29,13 @@ struct DecalPixel
 };
 
 // 상자 밖, 데칼을 받지 않는 표면, 페이드가 0인 픽셀은 버린다. 기울기는 버리기 전에 모든 픽셀에서 구한다.
-DecalPixel ProjectDecalPixel(int2 pixel, Texture2D positionMap, Texture2D normalCopy)
+DecalPixel ProjectDecalPixel(int2 pixel, Texture2D<float> depthMap, Texture2D normalCopy)
 {
 	DecalPixel result;
-	result.WorldPos = positionMap.Load(int3(pixel, 0)).xyz;
+	uint dw = 1u, dh = 1u;
+	depthMap.GetDimensions(dw, dh);
+	const float ndcDepth = depthMap.Load(int3(pixel, 0));
+	result.WorldPos = ReconstructWorldPositionFromPixel(pixel, 1.0f / float2(max(dw, 1u), max(dh, 1u)), ndcDepth);
 	const float4 normalSample = normalCopy.Load(int3(pixel, 0));
 	const float3 local = mul(gDecal.WorldToBox, float4(result.WorldPos, 1.0f)).xyz;
 
@@ -40,9 +44,9 @@ DecalPixel ProjectDecalPixel(int2 pixel, Texture2D positionMap, Texture2D normal
 	result.UVDx = ClampDecalGradient(ddx(result.UV));
 	result.UVDy = ClampDecalGradient(ddy(result.UV));
 
-	// 비어 있는 픽셀(법선 0)과 데칼을 받지 않는 표면은 플래그가 없다.
+	// 비어 있는 픽셀(하늘 깊이·법선 0)과 데칼을 받지 않는 표면은 플래그가 없다.
 	const uint shadingData = UnpackShadingData(normalSample.a);
-	if ((shadingData & FLAG_RECEIVE_DECALS) == 0u || any(abs(local) > 0.5f))
+	if (ndcDepth >= 0.99999f || (shadingData & FLAG_RECEIVE_DECALS) == 0u || any(abs(local) > 0.5f))
 		discard;
 
 	result.SurfaceNormal = normalize(normalSample.rgb * 2.0f - 1.0f);

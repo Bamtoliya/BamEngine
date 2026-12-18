@@ -31,7 +31,7 @@ struct PS_OUTPUT
 	float4 Normal : SV_TARGET1;
 	float4 PBR : SV_TARGET2;
 	float4 Emission : SV_TARGET3;
-	float4 Position : SV_TARGET4;
+	float  Picking : SV_TARGET4;
 	float4 ShadingData : SV_TARGET5;
 };
 
@@ -189,7 +189,7 @@ PS_OUTPUT main(PS_INPUT input, bool isFrontFace : SV_IsFrontFace)
 	output.Normal = float4(worldNormal * 0.5f + 0.5f, PackShadingData(shadingModel, defaultMeshFlags));
 	output.PBR = float4(ApplySpecularAntiAliasing(roughness, worldNormal), metallic, cavity, ao);
 	output.Emission = float4(emission, 1.0f);
-	output.Position = float4(input.WorldPos, input.PickingId);
+	output.Picking = input.PickingId;
 	output.ShadingData = float4(shadingParams, gMaterial.specularLevel);
 	// 이방성(G12): 결 방향은 메시 접선. 법선 기준 틀의 회전각으로 RT5 g에 둔다.
 	if (shadingModel == SHADING_MODEL_ANISOTROPIC)

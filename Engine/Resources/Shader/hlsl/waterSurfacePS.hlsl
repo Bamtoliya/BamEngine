@@ -53,7 +53,7 @@ static const uint WATER_SURFACE_DEBUG = 0u;
 ConstantBuffer<WaterSurfaceConstants> gMaterial : register(b0, space3);
 
 Texture2D g_SceneColor : register(t0, space3);
-Texture2D g_ScenePosition : register(t4, space3);
+Texture2D<float> g_SceneDepth : register(t4, space3);
 #ifdef _DX12_
 // 거품 지속성 버퍼(R5c-1, waterFoamHistoryCS). r = 정지 좌표 텍셀의 마루 접힘 이력(진폭 배율 1 기준), g = 항적 덮임(R5c-3).
 Texture2D<float4> g_WaterFoamHistory : register(t15, space3);
@@ -107,7 +107,7 @@ bool WaterProjectReflection(float3 p, out float2 uv, out float4 hit, out float b
     uv = clip.xy / clip.w * float2(0.5f, -0.5f) + 0.5f;
     if (any(uv <= 0.0f) || any(uv >= 1.0f))
         return false;
-    hit = ReadWaterBackground(g_ScenePosition, uv);
+    hit = ReadWaterBackground(g_SceneDepth, uv);
     if (HasWaterBackground(hit))
         behind = length(p - commonData.CameraPos) - length(hit.xyz - commonData.CameraPos);
     return true;
@@ -189,7 +189,7 @@ float3 ShadeWaterUnderside(float3 normal, float3 V, float3 worldPos, WaterDepthS
         if (clip.w > 0.0f)
         {
             const float2 uv = clip.xy / clip.w * float2(0.5f, -0.5f) + 0.5f;
-            const float4 background = ReadWaterBackground(g_ScenePosition, uv);
+            const float4 background = ReadWaterBackground(g_SceneDepth, uv);
             if (all(uv > 0.0f) && all(uv < 1.0f) && HasWaterBackground(background) && background.y > worldPos.y)
                 above = g_SceneColor.SampleLevel(g_PassSampler, uv, 0).rgb;
         }
@@ -222,7 +222,7 @@ bool WaterSurfaceVisibleFace(bool frontFace, PS_INPUT input)
 // shortcut: 벽 너머 바닥에 커스틱이 없다(수면 PS·물속 대기 패스만 그린다), 수체 옆에서 물속 바닥을 보는 장면이 생기면 WaterCaustics를 곱한다(강은 흐름 이동도).
 float4 ShadeWaterSkirt(PS_INPUT input, bool frontFace, float2 screenUV, float3 V, float3 legacyZenith)
 {
-    const WaterDepthSample depth = EvaluateWaterDepth(g_ScenePosition, screenUV, input.WorldPos, commonData.CameraPos, 1.0f);
+    const WaterDepthSample depth = EvaluateWaterDepth(g_SceneDepth, screenUV, input.WorldPos, commonData.CameraPos, 1.0f);
     if (depth.IsOccluded || !WaterSurfaceVisibleFace(frontFace, input))
         discard;
     const float3 sceneColor = g_SceneColor.SampleLevel(g_PassSampler, screenUV, 0).rgb;
@@ -309,7 +309,7 @@ float4 main(PS_INPUT input, bool frontFace : SV_IsFrontFace) : SV_TARGET
         N = normalize(N + V * (0.02f - nDotV));
 
     // 시선이 물속을 지나는 길이. 배경이 없으면(하늘·먼 바다) 충분히 깊은 물로 본다.
-    const WaterDepthSample depth = EvaluateWaterDepth(g_ScenePosition, screenUV, input.WorldPos, commonData.CameraPos, 1.0f);
+    const WaterDepthSample depth = EvaluateWaterDepth(g_SceneDepth, screenUV, input.WorldPos, commonData.CameraPos, 1.0f);
     const float3 absorption = max(gMaterial.absorption, 0.0f);
     const float backscattering = max(gMaterial.backscattering, 0.0f);
 
@@ -330,7 +330,7 @@ float4 main(PS_INPUT input, bool frontFace : SV_IsFrontFace) : SV_TARGET
     {
         float refractedDepth = depth.VerticalDepth;
         uint sceneWidth, sceneHeight;
-        g_ScenePosition.GetDimensions(sceneWidth, sceneHeight);
+        g_SceneDepth.GetDimensions(sceneWidth, sceneHeight);
         [unroll] for (int i = 0; i < 2; ++i)
         {
             const float4 clip = mul(commonData.ViewProjection, float4(input.WorldPos + T * (refractedDepth / max(-T.y, 0.1f)), 1.0f));
@@ -343,7 +343,7 @@ float4 main(PS_INPUT input, bool frontFace : SV_IsFrontFace) : SV_TARGET
             const float reachX = delta.x < 0.0f ? (refractedUV.x - edge) / -delta.x : (1.0f - edge - refractedUV.x) / max(delta.x, 1.0e-6f);
             const float reachY = delta.y < 0.0f ? (refractedUV.y - edge) / -delta.y : (1.0f - edge - refractedUV.y) / max(delta.y, 1.0e-6f);
             float reach = saturate(0.5f * min(reachX, reachY));
-            float4 background = ReadWaterBackground(g_ScenePosition, refractedUV + delta * reach);
+            float4 background = ReadWaterBackground(g_SceneDepth, refractedUV + delta * reach);
             [branch] if (!WaterRefractedBottomValid(background, input.WorldPos.y, depth.WaterDistance))
             {
                 // 직전 바닥(0)은 유효하고 끝점(reach)은 가려졌다. 윤곽 하나를 사이에 둔다고 보고 이분 탐색한다.
@@ -353,7 +353,7 @@ float4 main(PS_INPUT input, bool frontFace : SV_IsFrontFace) : SV_TARGET
                 [unroll] for (int s = 0; s < 4; ++s)
                 {
                     const float middle = 0.5f * (valid + blocked);
-                    const float4 candidate = ReadWaterBackground(g_ScenePosition, refractedUV + delta * middle);
+                    const float4 candidate = ReadWaterBackground(g_SceneDepth, refractedUV + delta * middle);
                     if (WaterRefractedBottomValid(candidate, input.WorldPos.y, depth.WaterDistance))
                     {
                         valid = middle;
@@ -363,7 +363,7 @@ float4 main(PS_INPUT input, bool frontFace : SV_IsFrontFace) : SV_TARGET
                         blocked = middle;
                 }
                 reach = max(valid - 2.0f / max(length(delta * float2(sceneWidth, sceneHeight)), 1.0e-3f), 0.0f);
-                background = reach > 0.0f ? ReadWaterBackground(g_ScenePosition, refractedUV + delta * reach) : refractedBottom;
+                background = reach > 0.0f ? ReadWaterBackground(g_SceneDepth, refractedUV + delta * reach) : refractedBottom;
                 if (!WaterRefractedBottomValid(background, input.WorldPos.y, depth.WaterDistance))
                     break;
             }

@@ -3,6 +3,7 @@
 // 앰비언트 오클루전 공통 정의 (DirectX12 Compute 전용)
 // 상수 구조는 DeferredSceneRaytracing.cpp의 AmbientOcclusionParams(176바이트)와 일치해야 한다.
 #include "shading_flags.hlsli"
+#include "worldPosition.hlsli"
 
 struct AmbientOcclusionParams
 {
@@ -31,7 +32,15 @@ ConstantBuffer<AmbientOcclusionParams> gAOParams : register(b1, space3);
 
 Texture2D gDiffuse : register(t0, space3);
 Texture2D gNormal : register(t1, space3);
-Texture2D gPosition : register(t4, space3);
+Texture2D<float> gDepth : register(t4, space3);
+
+float3 LoadWorldPositionFromDepth(int3 pixel)
+{
+	uint w, h;
+	gDepth.GetDimensions(w, h);
+	const float ndcDepth = gDepth.Load(pixel);
+	return ReconstructWorldPositionFromPixel(pixel.xy, 1.0f / float2(max(w, 1u), max(h, 1u)), ndcDepth);
+}
 
 static const float AO_PI = 3.14159265359f;
 
@@ -47,7 +56,7 @@ bool ReceivesAmbientOcclusion(int3 pixel, out float3 normal, out float3 position
 	if ((packedData & SHADING_MODEL_MASK) == SHADING_MODEL_UNLIT || (packedData & FLAG_APPLY_SSAO) == 0u)
 		return false;
 	normal = normalize(normalSample.rgb * 2.0f - 1.0f);
-	position = gPosition.Load(pixel).xyz;
+	position = LoadWorldPositionFromDepth(pixel);
 	return true;
 }
 

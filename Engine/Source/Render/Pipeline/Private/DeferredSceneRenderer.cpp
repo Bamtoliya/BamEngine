@@ -595,7 +595,8 @@ void Engine::DeferredSceneRenderer::Submit(const CameraBuffer& cameraBuffer, Sce
 	if (forwardTransPass && forwardTransPass->IsEnabled())
 	{
 		forwardTransPass->SetPassTexture(MAX_MATERIAL_TEXTURE_SLOTS + 1, passes.LightingInputs[1]);
-		forwardTransPass->SetPassTexture(MAX_MATERIAL_TEXTURE_SLOTS + 4, passes.LightingInputs[4]);
+		forwardTransPass->SetPassTexture(MAX_MATERIAL_TEXTURE_SLOTS + 4,
+			forwardTransPass->HasPrePassDepthCopy() ? forwardTransPass->GetPrePassDepthCopyDest() : passes.LightingInputs[4]);
 		renderer.RegisterViewportCamera(sceneCamera, forwardTransPass, passes.AcceptSceneMeshes, passes.Geometry);
 		if (sceneToQuery && passes.AcceptSceneMeshes)
 			SubmitSceneRain(*sceneToQuery, environment, sceneCamera, *forwardTransPass);

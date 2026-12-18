@@ -368,7 +368,7 @@ EResult LightManager::DispatchLightCulling(const CameraBuffer& cameraBuffer, RHI
 	if (IsFailure(m_RHI->BindConstantBuffer(&cameraBuffer, sizeof(CameraBuffer), 0)))
 		return EResult::Fail;
 
-	// 3. 텍스처(gPosition: register(t4, space3)) 및 광원 버퍼 바인딩
+	// 3. 텍스처(gDepth: register(t4, space3)) 및 광원 버퍼 바인딩
 	if (IsFailure(m_RHI->BindTexture(positionTexture, MAX_MATERIAL_TEXTURE_SLOTS + 4)))
 		return EResult::Fail;
 

@@ -4,11 +4,12 @@
 #include "common.hlsli"
 #include "shading_flags.hlsli"
 #include "bindlessSpace4.hlsli"
+#include "worldPosition.hlsli"
 
 Texture2D gDiffuse : register(t0, space3);
 Texture2D gNormal : register(t1, space3);
 Texture2D gPBR : register(t2, space3);
-Texture2D gPosition : register(t4, space3);
+Texture2D<float> gDepth : register(t4, space3);
 RWTexture2D<float4> gSsrOutput : register(u2, space3);
 
 struct SsrParams
@@ -87,7 +88,14 @@ void main(uint3 id : SV_DispatchThreadID)
 		return;
 	}
 
-	const float3 worldPos = gPosition.Load(int3(pixel, 0)).xyz;
+	const float2 invSize = 1.0f / float2(size);
+	const float centerDepth = gDepth.Load(int3(pixel, 0));
+	if (centerDepth >= 0.99999f)
+	{
+		gSsrOutput[pixel] = rtRefl;
+		return;
+	}
+	const float3 worldPos = ReconstructWorldPositionFromPixel(pixel, invSize, centerDepth);
 	const float3 normal = normalize(normalSample.rgb * 2.0f - 1.0f);
 	const float3 viewVec = commonData.CameraPos - worldPos;
 	const float camDist = length(viewVec);
@@ -148,14 +156,14 @@ void main(uint3 id : SV_DispatchThreadID)
 		}
 
 		const int2 samplePx = clamp(int2(uv * float2(size)), int2(0, 0), int2(size) - 1);
-		const float4 scenePosSample = gPosition.Load(int3(samplePx, 0));
-		if (scenePosSample.w <= 0.5f)
+		const float sceneDepth = gDepth.Load(int3(samplePx, 0));
+		if (sceneDepth >= 0.99999f)
 		{
 			prevT = t;
 			continue;
 		}
 
-		const float sceneViewZ = mul(commonData.View, float4(scenePosSample.xyz, 1.0f)).z;
+		const float sceneViewZ = ReconstructViewPosition((float2(samplePx) + 0.5f) * invSize, sceneDepth).z;
 		const float depthDiff = rayViewZ - sceneViewZ;
 		const float thickness = max(0.20f, (t - prevT) * 1.25f + rayViewZ * 0.02f);
 
@@ -191,13 +199,13 @@ void main(uint3 id : SV_DispatchThreadID)
 			break;
 
 		const int2 midPx = clamp(int2(midUV * float2(size)), int2(0, 0), int2(size) - 1);
-		const float4 midScenePos = gPosition.Load(int3(midPx, 0));
-		const float midSceneZ = mul(commonData.View, float4(midScenePos.xyz, 1.0f)).z;
-		if (midScenePos.w > 0.5f && midViewZ > midSceneZ)
+		const float midDepth = gDepth.Load(int3(midPx, 0));
+		const float midSceneZ = ReconstructViewPosition((float2(midPx) + 0.5f) * invSize, midDepth).z;
+		if (midDepth < 0.99999f && midViewZ > midSceneZ)
 		{
 			hi = mid;
 			hitUV = midUV;
-			hitWorldPos = midScenePos.xyz;
+			hitWorldPos = ReconstructWorldPositionFromPixel(midPx, invSize, midDepth);
 		}
 		else
 		{

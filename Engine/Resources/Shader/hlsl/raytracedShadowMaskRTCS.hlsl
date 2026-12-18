@@ -10,6 +10,7 @@
 #include "raytracing.hlsli"
 #include "raytracedShadow.hlsli"
 #include "reflection.hlsli"
+#include "worldPosition.hlsli"
 
 // RaytracingInstanceData.h와 같다.
 static const uint RAYTRACING_MASK_SHADOW = 1u;
@@ -30,7 +31,7 @@ struct RaytracedShadowParams
 
 Texture2D gDiffuse : register(t0, space3);
 Texture2D gNormal : register(t1, space3);
-Texture2D gPosition : register(t4, space3);
+Texture2D<float> gDepth : register(t4, space3);
 RaytracingAccelerationStructure gSceneTLAS : register(t13, space3);
 RWTexture2D<float4> gShadowMask : register(u2, space3);
 RWTexture2D<float4> gPenumbra : register(u3, space3);
@@ -190,7 +191,7 @@ void main(uint3 dispatchId : SV_DispatchThreadID)
 	if (IsShadowReceiver(gDiffuse.Load(pixel), normalSample))
 	{
 		const float3 normal = normalize(normalSample.rgb * 2.0f - 1.0f);
-		const float3 worldPosition = gPosition.Load(pixel).xyz;
+		const float3 worldPosition = ReconstructWorldPositionFromPixel(int2(dispatchId.xy), 1.0f / float2(width, height), gDepth.Load(pixel));
 		const float cameraDistance = distance(worldPosition, commonData.CameraPos);
 		const float3 origin = worldPosition + normal * (gShadowParams.NormalBias + cameraDistance * gShadowParams.DistanceBiasScale);
 

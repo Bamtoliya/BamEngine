@@ -621,7 +621,16 @@ void Engine::DeferredSceneRenderer::SubmitOrderIndependentTransparency(const Cam
 	accumPass->SetPrePassCopyMips(transparent->GetPrePassCopyMips());
 	accumPass->SetPassTexture(MAX_MATERIAL_TEXTURE_SLOTS + 18, transparent->GetPrePassCopyMips());
 	accumPass->SetPassTexture(MAX_MATERIAL_TEXTURE_SLOTS + 1, passes.LightingInputs[1]);
-	accumPass->SetPassTexture(MAX_MATERIAL_TEXTURE_SLOTS + 4, passes.LightingInputs[4]);
+	if (transparent->HasPrePassDepthCopy())
+	{
+		accumPass->SetPrePassDepthCopy(transparent->GetPrePassDepthCopySource(), transparent->GetPrePassDepthCopyDest());
+		accumPass->SetPassTexture(MAX_MATERIAL_TEXTURE_SLOTS + 4, transparent->GetPrePassDepthCopyDest());
+	}
+	else
+	{
+		accumPass->ClearPrePassDepthCopy();
+		accumPass->SetPassTexture(MAX_MATERIAL_TEXTURE_SLOTS + 4, passes.LightingInputs[4]);
+	}
 	accumPass->SetEnabled(true);
 	compositePass->SetColorAttachments({ colorName });
 	compositePass->SetEnabled(true);

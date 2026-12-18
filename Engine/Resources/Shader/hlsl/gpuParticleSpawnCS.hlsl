@@ -14,9 +14,9 @@ Texture2D<float4> g_Albedo : register(t1, space1);
 // 화면 깊이 충돌: 같은 장면을 그린 지난 프레임 G-Buffer(조명 패스와 같은 자리). 쓰지 않으면 비어 있다.
 Texture2D<float4> g_SceneDiffuse : register(t0, space3);
 Texture2D<float4> g_SceneNormal : register(t1, space3);
-Texture2D<float4> g_ScenePosition : register(t4, space3);
+Texture2D<float> g_SceneDepth : register(t4, space3);
 
-// RenderCommands.h의 GpuParticleSpawnConstants(416바이트) 뒤에 뼈 행렬(뼈마다 3×4 행 3개)이 이어진다.
+// RenderCommands.h의 GpuParticleSpawnConstants(480바이트) 뒤에 뼈 행렬(뼈마다 3×4 행 3개)이 이어진다.
 cbuffer GpuParticleSpawnConstants : register(b0, space3)
 {
     float4x4 World;
@@ -35,6 +35,7 @@ cbuffer GpuParticleSpawnConstants : register(b0, space3)
     uint4 Control;            // x 플래그, y 방출 비율(float 비트), z 충돌 응답
     float4 Collision;         // x 반발, y 마찰, z 최소 튕김 속력, w 충돌 반경
     float4x4 CollisionViewProj; // G-Buffer를 그린 지난 프레임 카메라
+    float4x4 CollisionInvViewProj; // D32_FLOAT 깊이 → 월드 좌표 복원용
     float4 CollisionCamera;   // xyz 그 카메라 위치, w 깊이 두께
     float4 Bones[768];
 };
@@ -288,14 +289,18 @@ bool FindSceneDepthHit(float3 next, float3 moveVelocity, out float3 hitPoint, ou
     const float2 uv = clip.xy / clip.w * float2(0.5f, -0.5f) + 0.5f;
     if (any(uv < 0.0f) || any(uv >= 1.0f)) return false;
     uint width, height;
-    g_ScenePosition.GetDimensions(width, height);
+    g_SceneDepth.GetDimensions(width, height);
     const int3 pixel = int3(int2(uv * float2(width, height)), 0);
     if (g_SceneDiffuse.Load(pixel).a < 0.01f) return false; // 하늘(조명 패스와 같은 판정)
+    const float ndcDepth = g_SceneDepth.Load(pixel);
+    if (ndcDepth >= 0.99999f) return false;
     const float3 encoded = g_SceneNormal.Load(pixel).xyz * 2.0f - 1.0f;
     if (dot(encoded, encoded) < 1e-4f) return false;
     normal = normalize(encoded);
     if (dot(moveVelocity, normal) >= 0.0f) return false; // 표면에서 멀어지는 중
-    const float3 surface = g_ScenePosition.Load(pixel).xyz;
+    const float2 pixelUV = (float2(pixel.xy) + 0.5f) / float2(max(width, 1u), max(height, 1u));
+    const float4 surfaceH = mul(CollisionInvViewProj, float4(pixelUV * float2(2.0f, -2.0f) + float2(-1.0f, 1.0f), ndcDepth, 1.0f));
+    const float3 surface = surfaceH.xyz / max(abs(surfaceH.w), 1e-6f);
     const float3 ray = surface - CollisionCamera.xyz;
     const float rayLength = length(ray);
     if (rayLength <= 1e-4f) return false;

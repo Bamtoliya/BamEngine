@@ -5,10 +5,11 @@
 #include "common.hlsli"
 #include "raytracing.hlsli"
 #include "reflection.hlsli"
+#include "worldPosition.hlsli"
 
 Texture2D gNormal : register(t1, space3);
 Texture2D gPBR : register(t2, space3);
-Texture2D gPosition : register(t4, space3);
+Texture2D<float> gDepth : register(t4, space3);
 RWTexture2D<float4> gAccumulated : register(u2, space3);
 RWTexture2D<float4> gGeometry : register(u3, space3);
 ConstantBuffer<ReflectionDenoiseParams> gParams : register(b1, space3);
@@ -108,7 +109,7 @@ void main(uint3 dispatchId : SV_DispatchThreadID)
 	}
 
 	const float3 normal = normalize(gNormal.Load(int3(pixel, 0)).rgb * 2.0f - 1.0f);
-	const float3 position = gPosition.Load(int3(pixel, 0)).xyz;
+	const float3 position = ReconstructWorldPosition(pixelUV, gDepth.Load(int3(pixel, 0)));
 	const float roughness = max(gPBR.Load(int3(pixel, 0)).r, 0.04f);
 	const float cameraDistance = length(position - commonData.CameraPos);
 	const float4 current = LoadCurrent(pixel);

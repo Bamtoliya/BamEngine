@@ -505,7 +505,7 @@ int main()
 				"Depth Fade must be rejected outside the ForwardTransparent pass.");
 			Accept(ShaderGraphCompiler::GenerateForwardTransparentMaterialHlsl(depthGraph, registry, ps));
 			Expect(ps.find("GraphDepthFade(screenUV, input.WorldPos, ") != std::string::npos &&
-				ps.find("Texture2D g_ScenePosition : register(t4, space3);") != std::string::npos,
+				ps.find("Texture2D<float> g_SceneDepth : register(t4, space3);") != std::string::npos,
 				"Depth Fade must read the G-Buffer position pass texture in the ForwardTransparent PS.");
 			const auto sceneDepth = Add(depthGraph, registry, "Shader.SceneDepth");
 			Accept(depthGraph.RemoveNode(fade));
@@ -564,7 +564,7 @@ int main()
 			std::string ps;
 			Accept(ShaderGraphCompiler::GenerateDecalMaterialHlsl(decalGraph, registry, ps));
 			Expect(ps.find("#include \"decalProjection.hlsli\"") != std::string::npos &&
-				ps.find("ProjectDecalPixel(int2(svInput.Position.xy), gPosition, gNormalCopy)") != std::string::npos &&
+				ps.find("ProjectDecalPixel(int2(svInput.Position.xy), gDepth, gNormalCopy)") != std::string::npos &&
 				ps.find("input.TexCoord = decal.UV;") != std::string::npos,
 				"The decal PS must project the G-Buffer surface and feed the decal UV to graph nodes.");
 			Expect(ps.find("output.Diffuse = float4(graphBaseColor.rgb * gDecal.BaseColor.rgb, opacity);") != std::string::npos &&
@@ -619,7 +619,7 @@ int main()
 			std::string ps;
 			Accept(ShaderGraphCompiler::GeneratePostProcessMaterialHlsl(postGraph, registry, ps));
 			Expect(ps.find("const float4 graphColor = SampleSceneColor(screenUV, screenUV);") != std::string::npos &&
-				ps.find("Texture2D g_ScenePosition : register(t1, space3);") != std::string::npos &&
+				ps.find("Texture2D<float> g_SceneDepth : register(t1, space3);") != std::string::npos &&
 				ps.find("Texture2D g_SceneNormal : register(t2, space3);") != std::string::npos,
 				"An unlinked post-process graph must pass the scene color through and declare the scene inputs at t1/t2 space3.");
 

@@ -1,5 +1,6 @@
 #include "common.hlsli"
 #include "aerialPerspective.hlsli"
+#include "worldPosition.hlsli"
 
 struct PS_INPUT
 {
@@ -16,7 +17,7 @@ Texture2D texSampler : register(t0, space1);
 SamplerState textureSampler : register(s0, space1);
 
 Texture2D gSceneNormal : register(t1, space3);
-Texture2D gScenePosition : register(t4, space3);
+Texture2D<float> gSceneDepth : register(t4, space3);
 SamplerState g_PassSampler : register(s0, space3);
 
 // ForwardTransparent/OIT 패스 상수 버퍼(WaterLightingData)의 offset 144B(9 * float4) Aerial 필드와 레이아웃 일치
@@ -56,23 +57,29 @@ float4 main(PS_INPUT input) : SV_TARGET0
     float4 sceneNormalSample = gSceneNormal.Load(pixelCoord);
     if (dot(sceneNormalSample.rgb, sceneNormalSample.rgb) > 0.01f)
     {
-        float3 sceneWorldPos = gScenePosition.Load(pixelCoord).xyz;
-        float sceneViewZ = mul(commonData.View, float4(sceneWorldPos, 1.0f)).z;
-        float particleViewZ = mul(commonData.View, float4(input.WorldPos, 1.0f)).z;
-        float depthDiff = sceneViewZ - particleViewZ;
+        uint dw = 1u, dh = 1u;
+        gSceneDepth.GetDimensions(dw, dh);
+        const float sceneNdcDepth = gSceneDepth.Load(pixelCoord);
+        if (sceneNdcDepth < 0.99999f)
+        {
+            const float2 sceneUV = (float2(pixelCoord.xy) + 0.5f) / float2(max(dw, 1u), max(dh, 1u));
+            float sceneViewZ = ReconstructViewPosition(sceneUV, sceneNdcDepth).z;
+            float particleViewZ = mul(commonData.View, float4(input.WorldPos, 1.0f)).z;
+            float depthDiff = sceneViewZ - particleViewZ;
 
-        // 접촉면 15cm(0.15m) 근처의 교차 띠만 부드럽게 페이드아웃
-        const float softFadeDistance = 0.15f;
-        float depthFade = smoothstep(0.0f, softFadeDistance, depthDiff);
+            // 접촉면 15cm(0.15m) 근처의 교차 띠만 부드럽게 페이드아웃
+            const float softFadeDistance = 0.15f;
+            float depthFade = smoothstep(0.0f, softFadeDistance, depthDiff);
 
-        // 지면 데칼 등 표면과 나란한(Coplanar) 쿼드는 바닥면에 의해 소실되지 않도록 보호
-        float3 sceneWorldNormal = normalize(sceneNormalSample.rgb * 2.0f - 1.0f);
-        float coplanarFactor = smoothstep(0.92f, 0.98f, abs(dot(N, sceneWorldNormal)));
-        depthFade = lerp(depthFade, 1.0f, coplanarFactor);
+            // 지면 데칼 등 표면과 나란한(Coplanar) 쿼드는 바닥면에 의해 소실되지 않도록 보호
+            float3 sceneWorldNormal = normalize(sceneNormalSample.rgb * 2.0f - 1.0f);
+            float coplanarFactor = smoothstep(0.92f, 0.98f, abs(dot(N, sceneWorldNormal)));
+            depthFade = lerp(depthFade, 1.0f, coplanarFactor);
 
-        texColor *= depthFade;
-        if (texColor.a < 0.005f)
-            discard;
+            texColor *= depthFade;
+            if (texColor.a < 0.005f)
+                discard;
+        }
     }
 
     texColor.rgb = ApplyAerialPerspective(texColor.rgb, input.WorldPos, commonData.CameraPos,

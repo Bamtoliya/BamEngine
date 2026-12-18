@@ -26,6 +26,7 @@ struct DepthOfFieldParams
     uint DilateTiles;      // 앞쪽 CoC 타일을 넓히는 반지름 (타일)
     uint UseTranslucentDepth; // 1이면 반투명 깊이 텍스처를 읽는다
     float Padding;
+    float4x4 InvProjection;   // D32_FLOAT 깊이 → 뷰 공간 Z 복원용
 };
 
 ConstantBuffer<DepthOfFieldParams> gDof : register(b0, space3);
@@ -34,12 +35,13 @@ SamplerState gLinearClamp : register(s0, space3);
 // 하늘은 무한히 먼 곳으로 본다.
 static const float DOF_SKY_DEPTH = 1.0e9f;
 
-// G-Buffer 알베도의 a가 0.01보다 작으면 표면이 없다(temporalAAPS와 같은 기준).
-float DofViewDepth(float3 worldPosition, float diffuseAlpha)
+// G-Buffer 알베도의 a가 0.01보다 작거나 깊이가 1.0(하늘)이면 표면이 없다.
+float DofViewDepth(float2 uv, float ndcDepth, float diffuseAlpha)
 {
-    if (diffuseAlpha < 0.01f)
+    if (diffuseAlpha < 0.01f || ndcDepth >= 0.99999f)
         return DOF_SKY_DEPTH;
-    return dot(worldPosition - gDof.CameraPosition, gDof.CameraForward);
+    const float4 viewH = mul(gDof.InvProjection, float4(uv * float2(2.0f, -2.0f) + float2(-1.0f, 1.0f), ndcDepth, 1.0f));
+    return viewH.z / max(abs(viewH.w), 1e-6f);
 }
 
 // 가장 앞 반투명 표면(translucentDepth > 0)이 G-Buffer 표면보다 앞이면 그 거리를 쓴다.

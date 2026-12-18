@@ -88,7 +88,9 @@ public:
 			: m_LightingColorName;
 	}
 	[[nodiscard]] const std::wstring& GetSceneColorCopyRTName() const { return m_SceneColorCopyName; }
+	[[nodiscard]] const std::wstring& GetSceneDepthCopyRTName() const { return m_SceneDepthCopyName; }
 	[[nodiscard]] const std::wstring& GetDepthRTName() const { return m_DepthName; }
+	[[nodiscard]] const std::wstring& GetPickingRTName() const { return m_PickingName; }
 	[[nodiscard]] const std::wstring& GetDiffuseRTName() const { return m_LightingInputs[0]; }
 	[[nodiscard]] const std::wstring& GetNormalRTName() const { return m_LightingInputs[1]; }
 	[[nodiscard]] const std::wstring& GetPositionRTName() const { return m_LightingInputs[4]; }
@@ -151,9 +153,11 @@ private:
 	std::wstring m_ShadowDepthName;
 	std::wstring m_PointShadowDepthName;
 	std::wstring m_DepthName;
+	std::wstring m_PickingName;
 	std::wstring m_LightingColorName;
 	std::wstring m_SssDiffuseName; // 조명 패스의 두 번째 대상(Subsurface 확산광)
 	std::wstring m_SceneColorCopyName;
+	std::wstring m_SceneDepthCopyName;
 	std::wstring m_SceneColorMipsName; // 흐린 굴절(G9) 피라미드, 예전 경로 전용(프로필 경로는 DeferredProfilePasses가 만든다)
 
 	// 렌더패스 ID

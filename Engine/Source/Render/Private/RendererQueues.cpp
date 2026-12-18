@@ -187,6 +187,7 @@ void Renderer::DispatchGpuParticleUpdates()
 				for (uint32 t = 0; t < 3; ++t)
 					if (const auto* target = targets.GetRenderTarget(*names[t])) sceneTextures[t] = target->GetTexture();
 				constants->collisionViewProj = view->viewProj;
+				constants->collisionInvViewProj = glm::inverse(view->viewProj);
 				constants->collisionCamera = vec4(view->cameraPosition, constants->collisionCamera.w);
 			}
 			if (!sceneTextures[0] || !sceneTextures[1] || !sceneTextures[2]) constants->control.x &= ~GpuParticleSpawnSceneDepth;

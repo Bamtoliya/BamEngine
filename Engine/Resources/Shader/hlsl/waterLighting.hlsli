@@ -7,6 +7,7 @@
 #include "aerialPerspective.hlsli"
 #include "normalMapDecode.hlsli"
 #include "shading_flags.hlsli"
+#include "worldPosition.hlsli"
 
 // Engine::WaterSurface::kMaxOceanWaves와 같아야 한다.
 #define OCEAN_MAX_WAVES 16
@@ -90,14 +91,17 @@ float WaterFoamPattern(float2 worldXZ, float frequency, float time)
 
 }
 
-float4 ReadWaterBackground(Texture2D positionBuffer, float2 uv)
+float4 ReadWaterBackground(Texture2D<float> depthBuffer, float2 uv)
 {
     uint width, height;
-    positionBuffer.GetDimensions(width, height);
+    depthBuffer.GetDimensions(width, height);
     const uint2 size = uint2(width, height);
     const uint2 pixel = min(uint2(saturate(uv) * float2(size)), size - 1u);
-    // G-Buffer clears to zero. Load preserves the actual position and picking ID at silhouettes.
-    return positionBuffer.Load(int3(pixel, 0));
+    const float ndcDepth = depthBuffer.Load(int3(pixel, 0));
+    if (ndcDepth >= 0.99999f)
+        return float4(0.0f, 0.0f, 0.0f, 0.0f);
+    const float3 worldPos = ReconstructWorldPositionFromPixel(int2(pixel), 1.0f / float2(max(size.x, 1u), max(size.y, 1u)), ndcDepth);
+    return float4(worldPos, 1.0f);
 }
 
 bool HasWaterBackground(float4 background)
@@ -116,11 +120,11 @@ struct WaterDepthSample
     float DepthFactor;
 };
 
-WaterDepthSample EvaluateWaterDepth(Texture2D positionBuffer, float2 screenUV, float3 worldPos,
+WaterDepthSample EvaluateWaterDepth(Texture2D<float> depthBuffer, float2 screenUV, float3 worldPos,
     float3 cameraPos, float fadeDistance)
 {
     WaterDepthSample result;
-    result.BackgroundPosition = ReadWaterBackground(positionBuffer, screenUV);
+    result.BackgroundPosition = ReadWaterBackground(depthBuffer, screenUV);
     result.HasBackground = HasWaterBackground(result.BackgroundPosition);
     result.WaterDistance = length(worldPos - cameraPos);
 
@@ -143,10 +147,10 @@ float WaterShorelineAlpha(WaterDepthSample depth, float fadeDepth)
     return smoothstep(0.0f, max(fadeDepth, 0.001f), depth.VerticalDepth);
 }
 
-float4 ResolveWaterRefraction(Texture2D positionBuffer, float2 screenUV, float4 originalBackground,
+float4 ResolveWaterRefraction(Texture2D<float> depthBuffer, float2 screenUV, float4 originalBackground,
     float3 cameraPosition, float waterDistance, inout float2 refractedUV)
 {
-    const float4 refractedBackground = ReadWaterBackground(positionBuffer, refractedUV);
+    const float4 refractedBackground = ReadWaterBackground(depthBuffer, refractedUV);
     if (HasWaterBackground(refractedBackground) && length(refractedBackground.xyz - cameraPosition) < waterDistance - 0.02f)
     {
         refractedUV = screenUV;

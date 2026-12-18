@@ -363,10 +363,23 @@ EResult PostProcessPipeline::Resize(uint32 width, uint32 height)
 			succeeded = false;
 	}
 
-	for (const auto& name : m_HdrRTNames)
+	uint32 activeHdrCount = 0u;
+	for (const IPostProcessEffect* effect : m_Effects)
+		if (effect && effect->ShouldSubmit() && effect->WritesHdr())
+			++activeHdrCount;
+
+	for (uint32 i = 0u; i < 2u; ++i)
 	{
+		wstring& name = m_HdrRTNames[i];
 		if (name.empty())
 			continue;
+		// 비활성 HDR 후처리 타깃은 리사이즈 시 새 VRAM을 재할당하지 않고 회수한다(다음 활성 시 EnsureHdrTarget이 지연 생성).
+		if (i >= activeHdrCount)
+		{
+			rtMgr.RemoveRenderTarget(name);
+			name.clear();
+			continue;
+		}
 		auto* target = rtMgr.GetRenderTarget(name);
 		if (!target || target->Resize(width, height) != EResult::Success)
 			succeeded = false;

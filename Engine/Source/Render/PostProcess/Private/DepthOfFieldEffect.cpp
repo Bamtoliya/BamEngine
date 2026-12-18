@@ -32,8 +32,9 @@ namespace
 		uint32 DilateTiles = 0u;
 		uint32 UseTranslucentDepth = 0u; // 1이면 반투명 깊이 텍스처를 읽는다
 		f32 Padding = 0.0f;
+		mat4 InvProjection{ 1.0f };
 	};
-	static_assert(sizeof(DepthOfFieldShaderParams) == 96);
+	static_assert(sizeof(DepthOfFieldShaderParams) == 160);
 	static_assert(offsetof(DepthOfFieldShaderParams, InvTransition) == 32);
 	static_assert(offsetof(DepthOfFieldShaderParams, SourceSize) == 48);
 	static_assert(offsetof(DepthOfFieldShaderParams, NearPass) == 80);
@@ -333,6 +334,7 @@ EResult DepthOfFieldEffect::SubmitPass(f32 dt, RenderPassID passID, const wstrin
 	params.HalfSize = vec2(static_cast<f32>(HalfExtent(width)), static_cast<f32>(HalfExtent(height)));
 	params.InvHalfSize = 1.0f / params.HalfSize;
 	params.DilateTiles = static_cast<uint32>(std::ceil(coc.MaxRadius / static_cast<f32>(DepthOfFieldTileSize)));
+	params.InvProjection = glm::inverse(camera.projMatrix);
 
 	SamplerDesc clampDesc{};
 	clampDesc.AddressU = ESamplerAddressMode::Clamp;

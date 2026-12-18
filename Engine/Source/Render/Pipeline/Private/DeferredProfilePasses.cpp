@@ -361,7 +361,7 @@ namespace Engine
                     { L"_Normal", ETextureFormat::R16G16B16A16_FLOAT },
                     { L"_PBR", ETextureFormat::R8G8B8A8_UNORM },
                     { L"_Emission", ETextureFormat::R11G11B10_UFLOAT },
-                    { L"_Position", ETextureFormat::R32G32B32A32_FLOAT },
+                    { L"_Picking", ETextureFormat::R32_FLOAT },
                     // a: Specular Level, rgb: 셰이딩 모델별 값. 16F는 이방성(G12)의 부호 있는 세기와 접선 회전각 정밀도 때문이다.
                     { L"_ShadingData", ETextureFormat::R16G16B16A16_FLOAT }
                 };
@@ -372,9 +372,11 @@ namespace Engine
                         return fail(index, "Could not create a G-Buffer color target.");
                     desc.renderTargetNames.push_back(targetName);
                 }
+                m_PickingTarget = desc.renderTargetNames[4];
                 desc.depthStencilName = name + L"_Depth";
-                if (!createTarget(desc.depthStencilName, ETextureFormat::D24_UNORM_S8_UINT))
+                if (!createTarget(desc.depthStencilName, ETextureFormat::D32_FLOAT))
                     return fail(index, "Could not create the G-Buffer depth target.");
+                m_DepthTarget = desc.depthStencilName;
                 output("GBuffer", desc.renderTargetNames);
                 output("Depth", { desc.depthStencilName });
             }
@@ -394,6 +396,7 @@ namespace Engine
                 desc.renderTargetNames = { color, scatter };
                 const auto& gbuffer = input("GBuffer");
                 std::copy(gbuffer.begin(), gbuffer.end(), m_LightingInputs.begin());
+                m_LightingInputs[4] = m_DepthTarget;
                 m_LightingInputs.back() = input("DirectionalShadow").front();
                 m_PointShadowInput = input("PointShadow").front();
                 output("HdrColor", { color });
@@ -416,6 +419,11 @@ namespace Engine
                         return fail(index, "Could not create the SceneColorCopy target.");
                     desc.prePassCopySrcRT = desc.renderTargetNames.front();
                     desc.prePassCopyDstRT = m_SceneColorCopyTarget;
+                    m_SceneDepthCopyTarget = name + L"_SceneDepthCopy";
+                    if (!createTarget(m_SceneDepthCopyTarget, ETextureFormat::D32_FLOAT))
+                        return fail(index, "Could not create the SceneDepthCopy target.");
+                    desc.prePassDepthCopySrcRT = desc.depthStencilName;
+                    desc.prePassDepthCopyDstRT = m_SceneDepthCopyTarget;
 
                     // 흐린 굴절(G9): Compute로 줄이는 피라미드. 만들 수 없으면 반투명 PS가 원본만 쓴다.
                     const auto& rendererRef = Renderer::Get();
@@ -451,7 +459,9 @@ namespace Engine
                     rp->SetPassTexture(MAX_MATERIAL_TEXTURE_SLOTS + 0, m_SceneColorCopyTarget);
                     if (!m_SceneColorMipsTarget.empty())
                         rp->SetPassTexture(SceneColorMipsSlot, m_SceneColorMipsTarget);
-                    if (m_LightingInputs.size() > 4 && !m_LightingInputs[4].empty())
+                    if (!m_SceneDepthCopyTarget.empty())
+                        rp->SetPassTexture(MAX_MATERIAL_TEXTURE_SLOTS + 4, m_SceneDepthCopyTarget);
+                    else if (m_LightingInputs.size() > 4 && !m_LightingInputs[4].empty())
                         rp->SetPassTexture(MAX_MATERIAL_TEXTURE_SLOTS + 4, m_LightingInputs[4]);
                 }
             }
@@ -493,6 +503,9 @@ namespace Engine
         m_Passes.clear();
         m_Targets.clear();
         m_SceneColorCopyTarget.clear();
+        m_SceneDepthCopyTarget.clear();
+        m_DepthTarget.clear();
+        m_PickingTarget.clear();
         m_SssDiffuseTarget.clear();
         m_SceneColorMipsTarget.clear();
         m_LightingInputs = {};

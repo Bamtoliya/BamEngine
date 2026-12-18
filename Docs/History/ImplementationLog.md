@@ -2,6 +2,23 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-18] UR-11 16차: `D32_FLOAT` 깊이 통일 · `GBuffer_Position` 제거 및 `GBuffer_Picking` 분리(P5-4)
+
+- **16차-A — 깊이 포맷 통일 및 후처리 HDR 핑퐁 회수 (`RHIPipeline.h`, `DeferredProfilePasses.cpp`, `ViewportDeferredPipeline.cpp`, `PostProcessPipeline.cpp`, `worldPosition.hlsli`)**:
+  - 스텐실 미사용 확인 후 G-Buffer 깊이 기본 포맷을 `D24_UNORM_S8_UINT` → `D32_FLOAT`로 통일하고, 공용 깊이 기반 월드/뷰 좌표 복원 헬퍼 `worldPosition.hlsli`를 추가했다.
+  - `PostProcessPipeline::EnsureIntermediateTargets`에서 리사이즈 시 미사용 HDR 핑퐁 타깃을 즉시 회수하도록 정리했다.
+- **16차-B — `GBuffer_Position`(`RGBA32F`) 제거, `GBuffer_Picking`(`R32_FLOAT`) 분리 및 전 셰이더 깊이 복원 전환**:
+  - **C++ 파이프라인·피킹 (`DeferredProfilePasses.h/.cpp`, `ViewportDeferredPipeline.h/.cpp`, `RenderPass.h`, `RenderPassTypes.h`, `RendererPasses.cpp`, `DeferredSceneRenderer.cpp`, `DeferredSceneSurfaces.cpp`, `DirectX12RHI.cpp`, `SDLGPURHI.cpp`, `SceneViewportPanel.cpp`)**:
+    - G-Buffer RT4를 `GBuffer_Position`(`RGBA32F`, 16 B/px)에서 `GBuffer_Picking`(`R32_FLOAT`, 4 B/px)으로 교체하고 `m_LightingInputs[4]`에 `GBuffer_Depth`(`D32_FLOAT`)를 연결했다.
+    - DSV/SRV 동시 바인딩을 회피하기 위해 `ForwardTransparent`·`OITAccum`에 `prePassDepthCopy`(`SceneDepthCopy`, `D32_FLOAT`)를 도입했다.
+    - `DirectX12RHI::ReadTexturePixel`·`SDLGPURHI::ReadTexturePixel`에 `R32_FLOAT` 리드백을 추가하고 `SceneViewportPanel` GPU ID 피킹을 `GBuffer_Picking`(`pixel.r`)으로 전환했다.
+    - `commonData` 미바인딩 패스의 상수 버퍼에 역행렬을 추가했다(`SssBlurParams` 272B, `DepthOfFieldShaderParams` 160B, `OutlineShaderParams` 144B, `GpuParticleSpawnConstants` 480B).
+  - **G-Buffer 작성자·ShaderGraph·소비자 셰이더 32개 + 프로젝트 셰이더 2개 (`gbuffer*.hlsl`, `terrainPS.hlsl`, `impostorOctahedralPS.hlsl`, `ShaderGraphCompiler.cpp`, `ShaderGraphCheck.cpp`, `lightingPS.hlsl`, `tiledLightCullingCS.hlsl`, `hizBuildCS.hlsl`, `raytracedShadow*RTCS.hlsl`, `raytracedReflection*RTCS.hlsl`, `ambientOcclusion.hlsli`, `screenSpaceAmbientOcclusionCS.hlsl`, `screenSpaceReflectionCS.hlsl`, `motionVectorPS.hlsl`, `resolveCameraMotionCS.hlsl`, `temporalAAPS.hlsl`, `sssBlurPS.hlsl`, `depthOfField.hlsli`, `dof*PS.hlsl`, `outlinePS.hlsl`, `postProcessAtmospherePS.hlsl`, `decalProjection.hlsli`, `decalPS.hlsl`, `forwardParticlePS.hlsl`, `gpuParticleSpawnCS.hlsl`, `waterLighting.hlsli`, `water*PS.hlsl`, `oceanPS.hlsl`, `wavePS.hlsl`, `coastalDioramaVolumePS.hlsl`, `coastalDioramaBlendPS.hlsl`)**:
+    - 전 G-Buffer 작성자의 `SV_TARGET4`를 `float Picking`으로, 전 소비자 셰이더를 `Texture2D<float>` 깊이 복원(`ndcDepth >= 0.99999f` 하늘 판정)으로 전환했다(`hizBuildCS`는 8×8 행렬 곱셈 제거 후 스칼라 깊이 직접 `max`).
+- **검증 상태**:
+  - **검증 완료**: 사용자 `CompileShaders Engine Editor ShaderGraphCheck` 빌드 및 `ShaderGraphCheck` CTest 통과, `NatureValley` 라이브 에디터 MCP 검증(D3D12/셰이더 오류 0건, 기본·`Outline`·`Depth Of Field` 캡처 정상, 프로젝트 셰이더 2종 핫 리로드 통과) 및 Scene 뷰포트 GPU ID 피킹 수동 확인 완료.
+  - **미검증**: Release 빌드 프로파일러 기준 4K VRAM·G-Buffer 대역폭 수치 계측.
+
 ### [2026-12-18] GPU 입자 유체(PBF) · 3D SDF · 폭포 SSFR 액체 렌더링 (Phase L1~L5)
 
 - **Phase L1 — 컴포넌트 및 버퍼 스펙 (`ParticleFluidVolumeComponent.h`, `RenderComponents.h`, `EngineReflectionBindings.cpp`, `Engine.csv`, `ParticleFluidCheck.cpp`)**:

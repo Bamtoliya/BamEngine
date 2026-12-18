@@ -100,7 +100,7 @@ void main(uint3 dispatchId : SV_DispatchThreadID)
 				if (!HasSurface(sampleCoord))
 					continue;
 
-				const float3 delta = gPosition.Load(sampleCoord).xyz - position;
+				const float3 delta = LoadWorldPositionFromDepth(sampleCoord) - position;
 				const float sampleDistance = length(delta);
 				if (sampleDistance < 0.0001f)
 					continue;

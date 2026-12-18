@@ -3,10 +3,11 @@
 #include "common.hlsli"
 #include "raytracing.hlsli"
 #include "reflection.hlsli"
+#include "worldPosition.hlsli"
 
 Texture2D gNormal : register(t1, space3);
 Texture2D gPBR : register(t2, space3);
-Texture2D gPosition : register(t4, space3);
+Texture2D<float> gDepth : register(t4, space3);
 RWTexture2D<float4> gFiltered : register(u2, space3);
 ConstantBuffer<ReflectionDenoiseParams> gParams : register(b1, space3);
 
@@ -32,7 +33,8 @@ void main(uint3 dispatchId : SV_DispatchThreadID)
 	}
 
 	const float3 normal = normalize(gNormal.Load(int3(pixel, 0)).rgb * 2.0f - 1.0f);
-	const float3 position = gPosition.Load(int3(pixel, 0)).xyz;
+	const float2 invSize = 1.0f / float2(size);
+	const float3 position = ReconstructWorldPositionFromPixel(pixel, invSize, gDepth.Load(int3(pixel, 0)));
 	const float hitDistance = gBindlessTextures[gParams.HitDistanceTexture].Load(int3(pixel, 0)).r;
 	const float roughAmount = saturate((roughness - gParams.MirrorRoughness) / max(gParams.RoughnessFadeEnd - gParams.MirrorRoughness, 0.01f));
 	// 가까이 닿은 반사는 거칠어도 또렷하다.
@@ -57,7 +59,7 @@ void main(uint3 dispatchId : SV_DispatchThreadID)
 			continue;
 
 		const float3 tapNormal = DecodeNormal(tapGeometry.gb);
-		const float3 tapPosition = gPosition.Load(int3(tap, 0)).xyz;
+		const float3 tapPosition = ReconstructWorldPositionFromPixel(tap, invSize, gDepth.Load(int3(tap, 0)));
 		const float tapRoughness = max(gPBR.Load(int3(tap, 0)).r, 0.04f);
 		const float planeDistance = abs(dot(normal, tapPosition - position)) / max(geometry.r, 0.1f);
 		const float weight = pow(saturate(dot(normal, tapNormal)), 32.0f) * exp(-planeDistance * 200.0f) * exp(-abs(tapRoughness - roughness) * 12.0f);

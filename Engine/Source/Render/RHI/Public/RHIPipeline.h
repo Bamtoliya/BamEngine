@@ -41,7 +41,7 @@ struct RHIPipelineDesc
 
 	Engine::uint32 colorAttachmentCount = 1;
 	Engine::ETextureFormat colorAttachmentFormats[MAX_RENDER_TARGET_COUNT] = { Engine::ETextureFormat::R8G8B8A8_UNORM, };
-	Engine::ETextureFormat depthStencilAttachmentFormat = Engine::ETextureFormat::D24_UNORM_S8_UINT;
+	Engine::ETextureFormat depthStencilAttachmentFormat = Engine::ETextureFormat::D32_FLOAT;
 
 	RHIDepthStencilState depthStencilState;
 

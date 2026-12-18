@@ -13,7 +13,7 @@ struct ResolveCameraMotionParams
 
 ConstantBuffer<ResolveCameraMotionParams> gParams : register(b0, space3);
 Texture2D gDiffuse : register(t0, space3);
-Texture2D gPosition : register(t1, space3);
+Texture2D<float> gDepth : register(t1, space3);
 [[vk::image_format("rg16f")]]
 RWTexture2D<float2> gMotionRW : register(u2, space3);
 
@@ -38,14 +38,16 @@ void main(uint3 dispatchId : SV_DispatchThreadID)
 
 	const int3 coord = int3(dispatchId.xy, 0);
 	const float4 diffuse = gDiffuse.Load(coord);
+	const float2 uv = (float2(dispatchId.xy) + 0.5f) / float2(max(width, 1u), max(height, 1u));
+	const float ndcDepth = gDepth.Load(coord);
 	float3 position;
-	if (diffuse.a > 0.0f)
+	if (diffuse.a > 0.0f && ndcDepth < 0.99999f)
 	{
-		position = gPosition.Load(coord).xyz;
+		const float4 world = mul(gParams.InvViewProjection, float4(uv * float2(2.0f, -2.0f) + float2(-1.0f, 1.0f), ndcDepth, 1.0f));
+		position = world.xyz / max(abs(world.w), 1e-6f);
 	}
 	else
 	{
-		const float2 uv = (float2(dispatchId.xy) + 0.5f) / float2(max(width, 1u), max(height, 1u));
 		const float4 world = mul(gParams.InvViewProjection, float4(uv * float2(2.0f, -2.0f) + float2(-1.0f, 1.0f), 1.0f, 1.0f));
 		position = gParams.CameraPosition + normalize(world.xyz / world.w - gParams.CameraPosition) * 1000000.0f;
 	}

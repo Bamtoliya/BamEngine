@@ -195,9 +195,10 @@ struct GpuParticleSpawnConstants
 	glm::uvec4 control{ 0u };      // x 플래그(GpuParticleSpawnFlag), y 방출 비율(float 비트), z 충돌 응답(EParticleCollisionResponse)
 	vec4 collision{ 0.0f };        // x 반발, y 마찰, z 최소 튕김 속력, w 충돌 반경
 	mat4 collisionViewProj{ 1.0f }; // 화면 깊이 충돌: G-Buffer를 그린 이전 프레임 카메라. Renderer가 Dispatch 직전에 채운다
+	mat4 collisionInvViewProj{ 1.0f }; // D32_FLOAT 깊이 → 월드 좌표 복원용
 	vec4 collisionCamera{ 0.0f };  // xyz 그 카메라 위치(Renderer가 채움), w 깊이 두께(이미터)
 };
-static_assert(sizeof(GpuParticleSpawnConstants) == 416, "GpuParticleSpawnConstants must match gpuParticleSpawnCS.hlsl");
+static_assert(sizeof(GpuParticleSpawnConstants) == 480, "GpuParticleSpawnConstants must match gpuParticleSpawnCS.hlsl");
 
 enum GpuParticleSpawnFlag : uint32
 {

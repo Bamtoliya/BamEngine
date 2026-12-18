@@ -5,8 +5,9 @@
 #include "raytracing.hlsli"
 #include "reflection.hlsli"
 #include "raytracedShadow.hlsli"
+#include "worldPosition.hlsli"
 
-Texture2D gPosition : register(t4, space3);
+Texture2D<float> gDepth : register(t4, space3);
 RWTexture2D<float4> gFiltered : register(u2, space3);
 ConstantBuffer<RaytracedShadowDenoiseParams> gParams : register(b1, space3);
 
@@ -44,7 +45,8 @@ void main(uint3 dispatchId : SV_DispatchThreadID)
 	}
 
 	const float3 normal = DecodeNormal(geometry.gb);
-	const float3 position = gPosition.Load(int3(pixel, 0)).xyz;
+	const float2 invSize = 1.0f / float2(size);
+	const float3 position = ReconstructWorldPositionFromPixel(pixel, invSize, gDepth.Load(int3(pixel, 0)));
 	// 채널마다 반지름이 달라 표본은 가장 넓은 채널에 맞춰 놓고, 채널마다 거리에 따른 무게를 따로 준다.
 	const float4 sigma = max(radius * 0.5f, 1e-3f);
 	const float4 active = (float4)(radius >= 0.5f);
@@ -64,7 +66,7 @@ void main(uint3 dispatchId : SV_DispatchThreadID)
 		if (tapGeometry.a < 0.5f)
 			continue;
 
-		const float3 tapPosition = gPosition.Load(int3(tap, 0)).xyz;
+		const float3 tapPosition = ReconstructWorldPositionFromPixel(tap, invSize, gDepth.Load(int3(tap, 0)));
 		const float planeDistance = abs(dot(normal, tapPosition - position)) / max(geometry.r, 0.1f);
 		const float surfaceWeight = pow(saturate(dot(normal, DecodeNormal(tapGeometry.gb))), 32.0f) * exp(-planeDistance * 200.0f);
 		const float tapDistance = length(float2(tap - pixel));

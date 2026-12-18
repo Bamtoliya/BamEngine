@@ -31,6 +31,8 @@ namespace Engine
         [[nodiscard]] const std::vector<std::wstring>& GetTargets() const { return m_Targets; }
         [[nodiscard]] const std::wstring& GetColorTarget() const { return m_ColorTarget; }
         [[nodiscard]] const std::wstring& GetSceneColorCopyTarget() const { return m_SceneColorCopyTarget; }
+        [[nodiscard]] const std::wstring& GetSceneDepthCopyTarget() const { return m_SceneDepthCopyTarget; }
+        [[nodiscard]] const std::wstring& GetPickingTarget() const { return m_PickingTarget; }
         [[nodiscard]] const std::wstring& GetSssDiffuseTarget() const { return m_SssDiffuseTarget; }
         // 흐린 굴절용 장면 색 밉 피라미드(장면의 1/2 크기, 밉 4단). DX12·Compute가 없으면 비어 있다.
         [[nodiscard]] const std::wstring& GetSceneColorMipsTarget() const { return m_SceneColorMipsTarget; }
@@ -76,11 +78,14 @@ namespace Engine
         std::unordered_map<RenderPassID, std::string> m_PassIdToGraphId;
         std::vector<std::wstring> m_Targets;
         std::vector<std::pair<std::string, RenderPassID>> m_Passes;
-        // G-Buffer RT0~5(디퓨즈·법선·PBR·발광·위치·셰이딩 데이터) + 방향광 그림자(back)
+        // G-Buffer RT0~3(디퓨즈·법선·PBR·발광) + 깊이(D32F, 슬롯 4) + 셰이딩 데이터(슬롯 5) + 방향광 그림자(back)
         std::array<std::wstring, 7> m_LightingInputs;
         std::wstring m_PointShadowInput;
+        std::wstring m_DepthTarget;
+        std::wstring m_PickingTarget;
         std::wstring m_ColorTarget;
         std::wstring m_SceneColorCopyTarget;
+        std::wstring m_SceneDepthCopyTarget;
         std::wstring m_SssDiffuseTarget; // 조명 패스의 두 번째 대상(Subsurface 확산광)
         std::wstring m_SceneColorMipsTarget;
         bool m_UsesScenePostProcess = false;

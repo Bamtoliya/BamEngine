@@ -1715,7 +1715,7 @@ void SceneViewportPanel::CapturePickingRequest(bool imageHovered)
 			selection.SetSelectedEntity(overlayEntity);
 		return;
 	}
-	auto* target = RenderTargetManager::Get().GetRenderTarget(m_Name + L"_GBuffer_Position");
+	auto* target = RenderTargetManager::Get().GetRenderTarget(m_Name + L"_GBuffer_Picking");
 	if (!target || !target->GetTexture()) return;
 	PickingRequest request;
 	request.additive = InputManager::Get().IsCtrlPressed();
@@ -1743,7 +1743,7 @@ void SceneViewportPanel::ProcessPickingRequest()
 	{
 		if (request.frameSerial != picking.GetCompletedPickingFrameSerial() ||
 			!picking.HasPickingPass(m_GeometryPassID)) return;
-		auto* target = RenderTargetManager::Get().GetRenderTarget(m_Name + L"_GBuffer_Position");
+		auto* target = RenderTargetManager::Get().GetRenderTarget(m_Name + L"_GBuffer_Picking");
 		if (!target || !target->GetTexture() || target->GetWidth() != request.width ||
 			target->GetHeight() != request.height || request.width == 0 || request.height == 0) return;
 		const uint32 x = glm::min(static_cast<uint32>(request.uv.x * request.width), request.width - 1);
@@ -1754,9 +1754,9 @@ void SceneViewportPanel::ProcessPickingRequest()
 			EDITOR_LOG_ERROR("Scene viewport ID picking: pixel download failed.");
 			return;
 		}
-		if (!std::isfinite(pixel.a) || pixel.a < 0.0f || pixel.a > 16777215.0f || std::floor(pixel.a) != pixel.a)
+		if (!std::isfinite(pixel.r) || pixel.r < 0.0f || pixel.r > 16777215.0f || std::floor(pixel.r) != pixel.r)
 			return;
-		const uint32 pickingId = static_cast<uint32>(pixel.a);
+		const uint32 pickingId = static_cast<uint32>(pixel.r);
 		const auto subobject = picking.ResolvePickingSubobject(pickingId);
 		if (subobject && subobject->source == entt::type_hash<TerrainComponent>::value())
 		{
@@ -1764,7 +1764,7 @@ void SceneViewportPanel::ProcessPickingRequest()
 			return;
 		}
 		picked = picking.ResolvePickingEntity(pickingId);
-		if (pixel.a != 0.0f && !picked) return;
+		if (pixel.r != 0.0f && !picked) return;
 	}
 	else
 	{

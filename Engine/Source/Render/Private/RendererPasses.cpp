@@ -98,6 +98,14 @@ EResult Renderer::RenderPassJobs(f32 dt, RenderPass* pass, const std::vector<Vie
 				BuildSceneColorMips(pass);
 			}
 		}
+		if (pass->HasPrePassDepthCopy() && m_RHI)
+		{
+			auto& rtm = RenderTargetManager::Get();
+			auto* srcRT = rtm.GetRenderTarget(pass->GetPrePassDepthCopySource());
+			auto* dstRT = rtm.GetRenderTarget(pass->GetPrePassDepthCopyDest());
+			if (srcRT && dstRT && srcRT->GetTexture() && dstRT->GetTexture())
+				m_RHI->CopyTexture(srcRT->GetTexture(), dstRT->GetTexture());
+		}
 
 		DeferredProfilePasses::ExecuteLatestPassPreBarriers(pass->GetID());
 

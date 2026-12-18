@@ -3,7 +3,7 @@
 #include "decalProjection.hlsli"
 #include "normalMapDecode.hlsli"
 
-Texture2D gPosition : register(t0, space3);   // G-Buffer 위치
+Texture2D<float> gDepth : register(t0, space3); // G-Buffer 깊이(D32_FLOAT)
 Texture2D gNormalCopy : register(t1, space3); // 데칼을 그리기 전 G-Buffer 법선(a에 셰이딩 플래그)
 
 Texture2D gBaseColorMap : register(t0, space1);
@@ -25,7 +25,7 @@ struct PS_OUTPUT
 
 PS_OUTPUT main(PS_INPUT input)
 {
-	const DecalPixel decal = ProjectDecalPixel(int2(input.Position.xy), gPosition, gNormalCopy);
+	const DecalPixel decal = ProjectDecalPixel(int2(input.Position.xy), gDepth, gNormalCopy);
 	const float fade = decal.Fade;
 
 	// 기본 색 텍스처의 알파가 데칼의 모양이며 모든 채널에 함께 곱한다.

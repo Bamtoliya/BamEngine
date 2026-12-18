@@ -38,7 +38,7 @@ struct MaterialConstants
 ConstantBuffer<MaterialConstants> gMaterial : register(b0, space3);
 
 Texture2D g_SceneColor : register(t0, space3);
-Texture2D g_ScenePosition : register(t4, space3);
+Texture2D<float> g_SceneDepth : register(t4, space3);
 
 Texture2D g_NormalMap : register(t1, space1);
 SamplerState g_MaterialSampler : register(s0, space1);
@@ -106,7 +106,7 @@ float4 main(PS_INPUT input, bool frontFace : SV_IsFrontFace) : SV_TARGET
 
     // 2. 뒤쪽 불투명 표면까지의 거리(Depth Fade)와 수직 수심
     const float fadeDistance = (gMaterial.ao > 0.01f) ? (gMaterial.ao * 3.5f) : 6.0f;
-    const WaterDepthSample depth = EvaluateWaterDepth(g_ScenePosition, screenUV, input.WorldPos, commonData.CameraPos, fadeDistance);
+    const WaterDepthSample depth = EvaluateWaterDepth(g_SceneDepth, screenUV, input.WorldPos, commonData.CameraPos, fadeDistance);
     const float4 bgPosSample = depth.BackgroundPosition;
     const bool occluded = depth.IsOccluded;
     const float depthFactor = depth.DepthFactor;
@@ -121,7 +121,7 @@ float4 main(PS_INPUT input, bool frontFace : SV_IsFrontFace) : SV_TARGET
     const float3 viewNormal = mul((float3x3)commonData.View, worldNormal);
     const float2 uvOffset = float2(viewNormal.x, -viewNormal.y) * (0.02f * (1.0f - depthFactor * 0.35f));
     float2 refractedUV = clamp(screenUV + uvOffset, float2(0.001f, 0.001f), float2(0.999f, 0.999f));
-    const float4 refractedBottom = ResolveWaterRefraction(g_ScenePosition, screenUV, bgPosSample,
+    const float4 refractedBottom = ResolveWaterRefraction(g_SceneDepth, screenUV, bgPosSample,
         commonData.CameraPos, waterDist, refractedUV);
 
     const float3 sceneColor = g_SceneColor.Sample(g_PassSampler, refractedUV).rgb;

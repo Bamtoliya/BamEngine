@@ -1,10 +1,11 @@
 #include "common.hlsli"
 #include "light.hlsli"
+#include "worldPosition.hlsli"
 
 #define TILE_SIZE 16
 #define MAX_LIGHTS_PER_TILE 256
 
-Texture2D gPosition : register(t4, space3);
+Texture2D<float> gDepth : register(t4, space3);
 
 RWStructuredBuffer<uint2> g_TileLightGrid : register(u0, space3); // x: startIndex, y: lightCount
 RWStructuredBuffer<uint> g_TileLightIndexList : register(u1, space3); // 선별된 광원 인덱스 배열
@@ -27,7 +28,7 @@ float3 UnprojectNDC(float2 ndc)
 void main(uint3 groupID : SV_GroupID, uint3 groupThreadID : SV_GroupThreadID, uint groupIndex : SV_GroupIndex)
 {
     uint width, height;
-    gPosition.GetDimensions(width, height);
+    gDepth.GetDimensions(width, height);
 
     // 1. 타일 공유 변수 및 절두체 평면 초기화 (스레드 0번 수행)
     if (groupIndex == 0)
@@ -64,10 +65,11 @@ void main(uint3 groupID : SV_GroupID, uint3 groupThreadID : SV_GroupThreadID, ui
     int2 pixelCoord = int2(groupID.xy * TILE_SIZE + groupThreadID.xy);
     if (pixelCoord.x < (int) width && pixelCoord.y < (int) height)
     {
-        float3 worldPos = gPosition.Load(int3(pixelCoord, 0)).rgb;
-        if (length(worldPos) > 0.0001f)
+        float ndcDepth = gDepth.Load(int3(pixelCoord, 0));
+        if (ndcDepth < 0.99999f)
         {
-            float viewZ = mul(commonData.View, float4(worldPos, 1.0f)).z;
+            float2 uv = (float2(pixelCoord) + 0.5f) / float2(width, height);
+            float viewZ = ReconstructViewPosition(uv, ndcDepth).z;
             if (viewZ > 0.0f)
             {
                 uint zInt = asuint(viewZ);

@@ -21,7 +21,7 @@ Texture2D gDiffuse : register(t0, space3);
 Texture2D gColor : register(t1, space3);     // 이번 프레임의 HDR 장면
 Texture2D gHistory : register(t2, space3);   // 이전 결과(밝기를 누른 값)
 Texture2D gMotion : register(t3, space3);    // 움직인 물체의 UV 이동량
-Texture2D gPosition : register(t4, space3);
+Texture2D<float> gDepth : register(t4, space3);
 SamplerState gSampler : register(s0, space3);
 
 // 모션 벡터 타깃의 지우기 값. 움직인 물체가 없는 픽셀이다.
@@ -75,9 +75,11 @@ bool FindMotion(int2 pixel, float2 uv, bool hasSurface, out float2 motion)
 		return true;
 
 	float3 position;
-	if (hasSurface)
+	const float ndcDepth = gDepth.Load(int3(pixel, 0));
+	if (hasSurface && ndcDepth < 0.99999f)
 	{
-		position = gPosition.Load(int3(pixel, 0)).xyz;
+		const float4 world = mul(gParams.InvViewProjection, float4(uv * float2(2.0f, -2.0f) + float2(-1.0f, 1.0f), ndcDepth, 1.0f));
+		position = world.xyz / max(abs(world.w), 1e-6f);
 	}
 	else
 	{
@@ -154,10 +156,10 @@ PS_OUTPUT main(PS_INPUT input)
 
 			if (gDiffuse.Load(int3(tap, 0)).a >= 0.01f)
 			{
-				const float surfaceDistance = distance(gPosition.Load(int3(tap, 0)).xyz, gParams.CameraPosition);
-				if (surfaceDistance < nearestDistance)
+				const float tapDepth = gDepth.Load(int3(tap, 0));
+				if (tapDepth < nearestDistance)
 				{
-					nearestDistance = surfaceDistance;
+					nearestDistance = tapDepth;
 					nearestPixel = tap;
 					hasSurface = true;
 				}

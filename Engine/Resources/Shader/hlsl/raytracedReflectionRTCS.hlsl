@@ -8,6 +8,7 @@
 #include "raytracingSurface.hlsli"
 #include "reflection.hlsli"
 #include "probeGISample.hlsli"
+#include "worldPosition.hlsli"
 
 static const float PI = 3.14159265359f;
 static const uint INVALID_LIGHT = 0xFFFFFFFFu;
@@ -47,7 +48,7 @@ struct RaytracedReflectionParams
 Texture2D gDiffuse : register(t0, space3);
 Texture2D gNormal : register(t1, space3);
 Texture2D gPBR : register(t2, space3);
-Texture2D gPosition : register(t4, space3);
+Texture2D<float> gDepth : register(t4, space3);
 TextureCube gIrradianceMap : register(t10, space3);
 RaytracingAccelerationStructure gSceneTLAS : register(t13, space3);
 RWTexture2D<float4> gReflection : register(u2, space3);
@@ -299,7 +300,7 @@ void main(uint3 dispatchId : SV_DispatchThreadID)
 	if (gDiffuse.Load(pixel).a >= 0.01f && isLit && weight > 0.0f)
 	{
 		const float3 normal = normalize(normalSample.rgb * 2.0f - 1.0f);
-		const float3 worldPosition = gPosition.Load(pixel).xyz;
+		const float3 worldPosition = ReconstructWorldPositionFromPixel(int2(dispatchId.xy), 1.0f / float2(width, height), gDepth.Load(pixel));
 		const float3 toSurface = worldPosition - commonData.CameraPos;
 		const float cameraDistance = length(toSurface);
 		const float3 direction = SampleReflectionDirection(toSurface / max(cameraDistance, 1e-4f), normal, roughness, dispatchId.xy);

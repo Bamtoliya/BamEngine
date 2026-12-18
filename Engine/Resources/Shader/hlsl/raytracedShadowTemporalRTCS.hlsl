@@ -6,10 +6,11 @@
 #include "raytracing.hlsli"
 #include "reflection.hlsli"
 #include "raytracedShadow.hlsli"
+#include "worldPosition.hlsli"
 
 Texture2D gDiffuse : register(t0, space3);
 Texture2D gNormal : register(t1, space3);
-Texture2D gPosition : register(t4, space3);
+Texture2D<float> gDepth : register(t4, space3);
 RWTexture2D<float4> gAccumulated : register(u2, space3);
 RWTexture2D<float4> gPenumbraOut : register(u3, space3);
 RWTexture2D<float4> gGeometry : register(u4, space3);
@@ -115,9 +116,9 @@ void main(uint3 dispatchId : SV_DispatchThreadID)
 	}
 
 	const float3 normal = normalize(normalSample.rgb * 2.0f - 1.0f);
-	const float3 position = gPosition.Load(int3(pixel, 0)).xyz;
-	const float cameraDistance = length(position - commonData.CameraPos);
 	const float2 pixelUV = (float2(dispatchId.xy) + 0.5f) / float2(size);
+	const float3 position = ReconstructWorldPosition(pixelUV, gDepth.Load(int3(pixel, 0)));
+	const float cameraDistance = length(position - commonData.CameraPos);
 	const float4 currentPenumbra = LoadBindless(gParams.PenumbraTexture, pixel);
 
 	float4 result = current;

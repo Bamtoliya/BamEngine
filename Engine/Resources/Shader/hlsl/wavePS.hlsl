@@ -33,8 +33,8 @@ ConstantBuffer<MaterialConstants> gMaterial : register(b0, space3);
 // Slot 16 (t0, space3): SceneColorCopy (불투명 씬 컬러 복사 버퍼)
 Texture2D g_SceneColor : register(t0, space3);
 
-// Slot 20 (t4, space3): GBuffer_Position (불투명 물체의 월드 위치 xyz)
-Texture2D g_ScenePosition : register(t4, space3);
+// Slot 20 (t4, space3): SceneDepthCopy (D32_FLOAT 불투명 깊이 → 월드 위치 복원)
+Texture2D<float> g_SceneDepth : register(t4, space3);
 
 // Material Texture: Water Ripple Normal Map (Space 1, t1)
 Texture2D g_NormalMap : register(t1, space1);
@@ -68,7 +68,7 @@ float4 main(PS_INPUT input, bool frontFace : SV_IsFrontFace) : SV_TARGET
 
     // 3. Depth Fade: 파도 표면과 뒤쪽 불투명 지형/물체 간의 수심(Optical / Vertical Depth) 계산
     const float fadeDistance = (gMaterial.ao > 0.01f) ? (gMaterial.ao * 3.5f) : 3.0f;
-    const WaterDepthSample depth = EvaluateWaterDepth(g_ScenePosition, screenUV, input.WorldPos, commonData.CameraPos, fadeDistance);
+    const WaterDepthSample depth = EvaluateWaterDepth(g_SceneDepth, screenUV, input.WorldPos, commonData.CameraPos, fadeDistance);
     const float4 bgPosSample = depth.BackgroundPosition;
     const float waterDist = depth.WaterDistance;
     const bool isOccludedByForeground = depth.IsOccluded;
@@ -81,7 +81,7 @@ float4 main(PS_INPUT input, bool frontFace : SV_IsFrontFace) : SV_TARGET
     float2 refractedUV = clamp(screenUV + uvOffset, float2(0.001f, 0.001f), float2(0.999f, 0.999f));
 
     // 물 앞쪽 물체의 고스트 아티팩트 방지
-    const float4 refractedBottom = ResolveWaterRefraction(g_ScenePosition, screenUV, bgPosSample,
+    const float4 refractedBottom = ResolveWaterRefraction(g_SceneDepth, screenUV, bgPosSample,
         commonData.CameraPos, waterDist, refractedUV);
 
     // 5. 굴절된 배경 씬 컬러 샘플링

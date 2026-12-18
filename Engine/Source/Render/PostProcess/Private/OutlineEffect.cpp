@@ -24,8 +24,9 @@ namespace
 		f32    Intensity = 1.0f;
 		uint32 HasNormalMap = 0u;
 		vec3   Padding{ 0.0f };
+		mat4   InvViewProjection{ 1.0f };
 	};
-	static_assert(sizeof(OutlineShaderParams) == 80);
+	static_assert(sizeof(OutlineShaderParams) == 144);
 	static_assert(offsetof(OutlineShaderParams, OutlineColor) == 0);
 	static_assert(offsetof(OutlineShaderParams, CameraPosition) == 16);
 	static_assert(offsetof(OutlineShaderParams, Thickness) == 28);
@@ -206,6 +207,7 @@ EResult OutlineEffect::SubmitPass(f32 dt, RenderPassID passID, const wstring& so
 	params.NormalThreshold = m_NormalThreshold;
 	params.Intensity = m_Intensity;
 	params.HasNormalMap = hasNormalMap ? 1u : 0u;
+	params.InvViewProjection = glm::inverse(m_SceneInputs.Camera.projMatrix * m_SceneInputs.Camera.viewMatrix);
 
 	const wstring normalName = hasNormalMap ? m_SceneInputs.NormalRT : m_SceneInputs.PositionRT;
 

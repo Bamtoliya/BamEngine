@@ -750,8 +750,11 @@ EResult DirectX12RHI::SetVSync(bool enabled)
 EResult DirectX12RHI::ReadTexturePixel(RHITexture* texture, uint32 x, uint32 y, vec4& pixel)
 {
 	auto* sourceTexture = dynamic_cast<DirectX12Texture*>(texture);
+	const ETextureFormat format = texture->GetFormat();
+	const bool isRgba32f = (format == ETextureFormat::R32G32B32A32_FLOAT);
+	const bool isR32f = (format == ETextureFormat::R32_FLOAT);
 	if (!m_Device || !m_CommandQueue || m_FrameRecording || !sourceTexture || !texture->GetNativeHandle() ||
-		texture->GetFormat() != ETextureFormat::R32G32B32A32_FLOAT ||
+		(!isRgba32f && !isR32f) ||
 		texture->GetSampleCount() != ETextureSampleCount::TextureSampleCount1 ||
 		x >= texture->GetWidth() || y >= texture->GetHeight()) return EResult::InvalidArgument;
 
@@ -784,7 +787,7 @@ EResult DirectX12RHI::ReadTexturePixel(RHITexture* texture, uint32 x, uint32 y, 
 	D3D12_TEXTURE_COPY_LOCATION destination{};
 	destination.pResource = readback.Get();
 	destination.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
-	destination.PlacedFootprint.Footprint.Format = DXGI_FORMAT_R32G32B32A32_FLOAT;
+	destination.PlacedFootprint.Footprint.Format = isR32f ? DXGI_FORMAT_R32_FLOAT : DXGI_FORMAT_R32G32B32A32_FLOAT;
 	destination.PlacedFootprint.Footprint.Width = 1;
 	destination.PlacedFootprint.Footprint.Height = 1;
 	destination.PlacedFootprint.Footprint.Depth = 1;
@@ -807,9 +810,19 @@ EResult DirectX12RHI::ReadTexturePixel(RHITexture* texture, uint32 x, uint32 y, 
     }
 	if (FAILED(m_Device->GetDeviceRemovedReason())) return EResult::Fail;
 	void* data = nullptr;
-	const D3D12_RANGE readRange{ 0, sizeof(float) * 4 };
+	const size_t pixelBytes = isR32f ? sizeof(float) : sizeof(float) * 4;
+	const D3D12_RANGE readRange{ 0, pixelBytes };
 	if (FAILED(readback->Map(0, &readRange, &data))) return EResult::Fail;
-	std::memcpy(&pixel, data, sizeof(float) * 4);
+	if (isR32f)
+	{
+		float value = 0.0f;
+		std::memcpy(&value, data, sizeof(float));
+		pixel = vec4(value, 0.0f, 0.0f, 0.0f);
+	}
+	else
+	{
+		std::memcpy(&pixel, data, sizeof(float) * 4);
+	}
 	const D3D12_RANGE writeRange{ 0, 0 };
 	readback->Unmap(0, &writeRange);
 	return EResult::Success;

@@ -275,18 +275,27 @@ float4 SampleSceneColor(float2 uv, float2 baseScreenUV)
 	return g_SceneColor.Sample(g_SceneColorSampler, finalUV);
 }
 
-// Pass Texture: G-Buffer 위치 (Space 3). 불투명 장면의 월드 위치이며 하늘은 0이다.
-Texture2D g_ScenePosition : register(t)" + std::to_string(positionRegister) + R"(, space3);
+// Pass Texture: G-Buffer 깊이 (Space 3, D32_FLOAT). 하늘은 1.0이다.
+Texture2D<float> g_SceneDepth : register(t)" + std::to_string(positionRegister) + R"(, space3);
+
+float3 ReconstructGraphWorldPos(float2 uv, float ndcDepth)
+{
+	const float4 clipPos = float4(uv.x * 2.0f - 1.0f, 1.0f - uv.y * 2.0f, ndcDepth, 1.0f);
+	const float4 worldH = mul(commonData.InvViewProjection, clipPos);
+	return worldH.xyz / max(abs(worldH.w), 1e-6f);
+}
 
 // 불투명 장면의 선형 뷰 깊이(m). 하늘은 아주 먼 값이다.
 float GraphSceneDepth(float2 uv)
 {
 	float width, height;
-	g_ScenePosition.GetDimensions(width, height);
+	g_SceneDepth.GetDimensions(width, height);
 	const int2 pixel = int2(saturate(uv) * float2(max(width - 1.0f, 0.0f), max(height - 1.0f, 0.0f)) + 0.5f);
-	const float4 scene = g_ScenePosition.Load(int3(pixel, 0));
-	if (all(scene == 0.0f)) return 1.0e6f;
-	return mul(commonData.View, float4(scene.xyz, 1.0f)).z;
+	const float ndcDepth = g_SceneDepth.Load(int3(pixel, 0));
+	if (ndcDepth >= 0.99999f) return 1.0e6f;
+	const float4 clipPos = float4(uv.x * 2.0f - 1.0f, 1.0f - uv.y * 2.0f, ndcDepth, 1.0f);
+	const float4 viewH = mul(commonData.InvProjection, clipPos);
+	return viewH.z / max(abs(viewH.w), 1e-6f);
 }
 )";
 	}
@@ -2281,7 +2290,7 @@ float4 Diffuse : SV_TARGET0;
 float4 Normal : SV_TARGET1;
 float4 PBR : SV_TARGET2;
 float4 Emission : SV_TARGET3;
-float4 Position : SV_TARGET4;
+float Picking : SV_TARGET4;
 float4 ShadingData : SV_TARGET5;
 };
 
@@ -2297,7 +2306,7 @@ PS_OUTPUT output;
 output.Normal = float4(0.5f, 0.5f, 1.0f, PackShadingData(SHADING_MODEL_UNLIT, 0u));
 output.PBR = float4(1.0f, 0.0f, 0.0f, 1.0f);
 output.Emission = float4(0.0f, 0.0f, 0.0f, 0.0f);
-output.Position = float4(input.WorldPos, input.PickingId);
+output.Picking = input.PickingId;
 output.ShadingData = float4(gMaterial.shadingParams, gMaterial.specularLevel);
 return output;
 }
@@ -2438,7 +2447,7 @@ float4 Diffuse : SV_TARGET0;
 float4 Normal : SV_TARGET1;
 float4 PBR : SV_TARGET2;
 float4 Emission : SV_TARGET3;
-float4 Position : SV_TARGET4;
+float Picking : SV_TARGET4;
 float4 ShadingData : SV_TARGET5;
 };
 
@@ -2478,7 +2487,7 @@ output.Diffuse = diffuse;
 output.Normal = float4(N * 0.5f + 0.5f, PackShadingData(shadingModel, defaultMeshFlags));
 output.PBR = float4(ApplySpecularAntiAliasing(roughness, N), metallic, cavity, ao);
 output.Emission = float4(emission, 1.0f);
-output.Position = float4(input.WorldPos, input.PickingId);
+output.Picking = input.PickingId;
 output.ShadingData = float4()" + shadingParams + R"(, saturate()" + specular + R"());
 if (shadingModel == SHADING_MODEL_ANISOTROPIC)
     output.ShadingData.g = EncodeAnisotropyAngle(N, )" + anisotropyTangent + R"();
@@ -2836,7 +2845,8 @@ const int3 pixel = int3(svInput.Position.xy, 0);
 const float3 encodedNormal = g_SceneNormal.Load(pixel).xyz * 2.0f - 1.0f;
 GraphPostProcessInput input;
 input.Position = svInput.Position;
-input.WorldPos = g_ScenePosition.Load(pixel).xyz;
+const float sceneNdcDepth = g_SceneDepth.Load(pixel);
+input.WorldPos = sceneNdcDepth < 0.99999f ? ReconstructGraphWorldPos(screenUV, sceneNdcDepth) : float3(0.0f, 0.0f, 0.0f);
 input.Normal = dot(encodedNormal, encodedNormal) > 1e-6f ? normalize(encodedNormal) : float3(0.0f, 1.0f, 0.0f);
 input.TexCoord = screenUV;
 input.TexCoord1 = screenUV;
@@ -2889,7 +2899,7 @@ GraphDiagnostic ShaderGraphCompiler::GenerateDecalMaterialHlsl(
 	std::string source = R"(#include "common.hlsli"
 #include "decalProjection.hlsli"
 
-Texture2D gPosition : register(t0, space3);   // G-Buffer 위치
+Texture2D<float> gDepth : register(t0, space3); // G-Buffer 깊이(D32_FLOAT)
 Texture2D gNormalCopy : register(t1, space3); // 데칼을 그리기 전 G-Buffer 법선
 
 struct PS_INPUT
@@ -2922,7 +2932,7 @@ float4 PBR : SV_TARGET2;
 )" + BuildMaterialConstantsHlsl(BuildMaterialBufferLayout(graph)) + BuildGraphTextureHlsl(graph) + BuildGraphNodeHlsl(graph, EShaderStage::Pixel) + R"(
 PS_OUTPUT main(PS_INPUT svInput)
 {
-const DecalPixel decal = ProjectDecalPixel(int2(svInput.Position.xy), gPosition, gNormalCopy);
+const DecalPixel decal = ProjectDecalPixel(int2(svInput.Position.xy), gDepth, gNormalCopy);
 GraphDecalInput input;
 input.Position = svInput.Position;
 input.WorldPos = decal.WorldPos;
@@ -3027,7 +3037,7 @@ float4 Diffuse : SV_TARGET0;
 float4 Normal : SV_TARGET1;
 float4 PBR : SV_TARGET2;
 float4 Emission : SV_TARGET3;
-float4 Position : SV_TARGET4;
+float Picking : SV_TARGET4;
 float4 ShadingData : SV_TARGET5;
 };
 
@@ -3055,7 +3065,7 @@ output.Diffuse = diffuse;
 output.Normal = float4(N * 0.5f + 0.5f, PackShadingData(SHADING_MODEL_DEFAULT_LIT, defaultMeshFlags));
 output.PBR = float4(ApplySpecularAntiAliasing(roughness, N), metallic, cavity, ao);
 output.Emission = float4(emission, 1.0f);
-output.Position = float4(input.WorldPos, input.PickingId);
+output.Picking = input.PickingId;
 output.ShadingData = float4(gMaterial.shadingParams, saturate()" + specular + R"());
 return output;
 }

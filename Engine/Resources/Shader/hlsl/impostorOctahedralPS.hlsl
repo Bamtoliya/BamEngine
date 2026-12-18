@@ -30,7 +30,7 @@ struct PS_OUTPUT
 	float4 Normal : SV_TARGET1;
 	float4 PBR : SV_TARGET2;
 	float4 Emission : SV_TARGET3;
-	float4 Position : SV_TARGET4;
+	float  Picking : SV_TARGET4;
 	float4 ShadingData : SV_TARGET5;
 };
 
@@ -193,7 +193,7 @@ PS_OUTPUT main(PS_INPUT input)
 	output.Normal = float4(worldNormal * 0.5f + 0.5f, PackShadingData(shadingModel, meshFlags));
 	output.PBR = float4(finalRoughness, finalMetallic, gMaterial.cavity, gMaterial.ao);
 	output.Emission = float4(finalEmission, 1.0f);
-	output.Position = float4(input.WorldPos, input.PickingId);
+	output.Picking = input.PickingId;
 	output.ShadingData = float4(shadingParams, gMaterial.specularLevel);
 	return output;
 }

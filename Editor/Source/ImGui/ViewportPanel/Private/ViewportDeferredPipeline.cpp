@@ -79,9 +79,11 @@ void ViewportDeferredPipeline::Free()
 	m_ShadowDepthName.clear();
 	m_PointShadowDepthName.clear();
 	m_DepthName.clear();
+	m_PickingName.clear();
 	m_LightingColorName.clear();
 	m_SssDiffuseName.clear();
 	m_SceneColorCopyName.clear();
+	m_SceneDepthCopyName.clear();
 	m_SceneColorMipsName.clear();
 	m_Width = m_Height = 0;
 	m_DisplayWidth = m_DisplayHeight = 0;
@@ -124,6 +126,8 @@ Engine::RenderPipelineProfileResult ViewportDeferredPipeline::Initialize(const E
 	m_LightingColorName = m_ProfilePasses.GetColorTarget();
 	m_SssDiffuseName = m_ProfilePasses.GetSssDiffuseTarget();
 	m_SceneColorCopyName = m_ProfilePasses.GetSceneColorCopyTarget();
+	m_SceneDepthCopyName = m_ProfilePasses.GetSceneDepthCopyTarget();
+	m_PickingName = m_ProfilePasses.GetPickingTarget();
 	m_ShadowPassID = m_ProfilePasses.GetPass("DirectionalShadow");
 	m_PointShadowPassID = m_ProfilePasses.GetPass("PointShadow");
 	m_GeometryPassID = m_ProfilePasses.GetPass("GBuffer");
@@ -177,10 +181,12 @@ void ViewportDeferredPipeline::CreateRenderTargets(uint32 width, uint32 height)
 	m_LightingInputs[1] = colorTarget(L"GBuffer_Normal", Format::R16G16B16A16_FLOAT);
 	m_LightingInputs[2] = colorTarget(L"GBuffer_PBR", Format::R8G8B8A8_UNORM);
 	m_LightingInputs[3] = colorTarget(L"GBuffer_Emission", Format::R11G11B10_UFLOAT);
-	m_LightingInputs[4] = colorTarget(L"GBuffer_Position", Format::R32G32B32A32_FLOAT);
+	m_PickingName = colorTarget(L"GBuffer_Picking", Format::R32_FLOAT);
 	m_ShadowDepthName = depthTarget(L"ShadowDepth", Format::D32_FLOAT, 4096);
 	m_LightingInputs.back() = m_ShadowDepthName;
-	m_DepthName = depthTarget(L"Depth", Format::D24_UNORM_S8_UINT);
+	m_DepthName = depthTarget(L"Depth", Format::D32_FLOAT);
+	m_LightingInputs[4] = m_DepthName;
+	m_SceneDepthCopyName = depthTarget(L"SceneDepthCopy", Format::D32_FLOAT);
 	const vec4 opaqueBlack(0.f, 0.f, 0.f, 1.f);
 	m_LightingColorName = colorTarget(L"LightingColor", Format::R16G16B16A16_FLOAT, opaqueBlack);
 	m_SceneColorCopyName = colorTarget(L"SceneColorCopy", Format::R16G16B16A16_FLOAT, opaqueBlack);
@@ -213,6 +219,7 @@ void ViewportDeferredPipeline::RegisterRenderPasses()
 {
 	auto& rpm = Engine::RenderPassManager::Get();
 	std::vector<std::wstring> gBufferNames = { m_LightingInputs.begin(), m_LightingInputs.begin() + 6 };
+	gBufferNames[4] = m_PickingName;
 
 	// 1. ShadowPass (Directional Light 그림자)
 	m_ShadowPassID = rpm.RegisterRenderPass(
@@ -273,8 +280,15 @@ void ViewportDeferredPipeline::RegisterRenderPasses()
 			rp->SetPrePassCopyMips(m_SceneColorMipsName);
 			rp->SetPassTexture(MAX_MATERIAL_TEXTURE_SLOTS + 18, m_SceneColorMipsName); // 반투명 PS의 t18, space3
 		}
-		if (!GetPositionRTName().empty())
+		if (!m_SceneDepthCopyName.empty())
+		{
+			rp->SetPrePassDepthCopy(m_DepthName, m_SceneDepthCopyName);
+			rp->SetPassTexture(MAX_MATERIAL_TEXTURE_SLOTS + 4, m_SceneDepthCopyName);
+		}
+		else if (!GetPositionRTName().empty())
+		{
 			rp->SetPassTexture(MAX_MATERIAL_TEXTURE_SLOTS + 4, GetPositionRTName());
+		}
 	}
 }
 
