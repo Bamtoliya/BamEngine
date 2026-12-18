@@ -264,6 +264,8 @@ void Engine::DeferredSceneRenderer::Free()
 	m_WeatherOcclusionPipeline = nullptr;
 	m_WeatherOcclusionDepthValid = false;
 	m_WeatherOcclusionLastBounds = vec4(0.0f);
+	m_SsrPrevViewProj = mat4(1.0f);
+	m_SsrPrevViewProjValid = false;
 	m_WeatherMapDrift = vec2(0.0f);
 	m_WeatherMapDriftLastTime = 0.0;
 	m_WeatherMapDriftInitialized = false;
@@ -297,6 +299,7 @@ void Engine::DeferredSceneRenderer::Free()
 	removeTarget(m_DistortionOffsetTargetName);
 	removeTarget(m_SssTempTargetName);
 	removeTarget(m_WeatherOcclusionDepthName);
+	removeTarget(m_SsrTargetName);
 	m_SubsurfaceActive = false;
 	m_AmbientSource = EAmbientSource::Unknown;
 	removeTarget(m_TranslucentDepthTargetName);

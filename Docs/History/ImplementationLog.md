@@ -2,6 +2,16 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-18] UR-11 15차: 하이브리드 Hi-Z SSR 및 3단 반사 폴백(P5-2)
+
+- **하이브리드 Hi-Z SSR Compute 셰이더 (`screenSpaceReflectionCS.hlsl`, `DeferredProfileShaders.cpp`)**:
+  - IGN 지터 32-Step 지수 간격 스크린 공간 레이마칭 + 8×8 Max-Depth Hi-Z 조기 스킵 + 5-Step 이진 탐색(Binary Refinement) + 이전 프레임 `_SceneColorCopy` 재투영(`PrevViewProj`) 및 NaN/Inf/65000 클램프를 구현했다.
+  - 화면 가장자리(8%)·거칠기(`0.60`)·거리(`60m`)·시선 방향 페이드와 `RT → SSR` Premultiplied Over 합성을 적용했다.
+- **3단 반사 폴백 파이프라인 연동 (`DeferredSceneRenderer.h/.cpp`, `DeferredSceneLighting.cpp`)**:
+  - `DeferredLightingPassData`(656B ABI) 변경 없이 기존 `RaytracedReflectionSlot`(`t15, space3`)을 공유해 `RT(1순위) → SSR(2순위, 지형·비TLAS·비DXR 보완) → Probe 감쇠 IBL(3순위)` 폴백을 연결하고 `_SSR` GPU 타임스탬프 계측을 추가했다.
+- **검증 상태**:
+  - 사용자 `CompileShaders Engine Editor` 빌드 완료 및 `RenderingFeatureLab` `GI Box` 라이브 에디터 MCP에서 `RaytracedReflection Off/On` 비교 캡처·D3D12/셰이더 오류 0건 확인 후 `NatureValley` 원복 완료.
+
 ### [2026-12-18] UR-11 14차: ShaderGraph 반투명·파티클 Aerial Perspective(P4-3) 및 선형 HDR 색보정/비네팅(P1-5)
 
 - **ShaderGraph `ForwardTransparent` · `Particle` Aerial Perspective 통합 (`P4-3`, `ShaderGraphCompiler.cpp`, `ShaderGraphCheck.cpp`)**:

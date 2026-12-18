@@ -201,6 +201,17 @@ namespace
 	constexpr Engine::uint32 ProbeGIProbeDataSlot = 4; // gProbeData(t4, space1)
 	constexpr Engine::uint32 TranslucentShadowSlot = 5; // gShadowTransmittance(t5, space1)
 
+	struct alignas(16) ScreenSpaceReflectionParams
+	{
+		Engine::mat4 PrevViewProj{ 1.0f };
+		Engine::uint32 PrevSceneColorIdx = Engine::RHI::INVALID_BINDLESS_INDEX;
+		Engine::uint32 RtReflectionIdx = Engine::RHI::INVALID_BINDLESS_INDEX;
+		Engine::uint32 HiZIdx = Engine::RHI::INVALID_BINDLESS_INDEX;
+		Engine::uint32 Flags = 0u;
+		Engine::vec4 ScreenAndParams{ 0.0f };
+	};
+	static_assert(sizeof(ScreenSpaceReflectionParams) == 96);
+
 	struct DeferredLightingPassData
 	{
 		LightShadowData Shadow{};
@@ -503,6 +514,7 @@ void Engine::DeferredSceneRenderer::SubmitLightingPass(const CameraBuffer& camer
 				m_WaterWake.Valid = false;
 			const auto& sourceNames = inputs;
 			bool useTiledCulling = false;
+			Engine::RHITexture* currentHiZTexture = nullptr;
 			// 1. 타일 기반 광원 컬링 Compute Shader 디스패치 (메인 씬인 경우에만 그래픽스 상태 확립 전에 선행 실행)
 			if (acceptSceneMeshes)
 			{
@@ -514,7 +526,10 @@ void Engine::DeferredSceneRenderer::SubmitLightingPass(const CameraBuffer& camer
 						if (hizPipeline)
 						{
 							if (auto* hizTex = UpdateFoliageHiZ(*rhi, *hizPipeline, posTex, sceneCamBuf.viewProjMatrix, viewID))
+							{
+								currentHiZTexture = hizTex;
 								Engine::Renderer::Get().SetFoliageOcclusionHiZ(viewID, hizTex, sceneCamBuf.viewProjMatrix);
+							}
 						}
 						if (foliageTrailPipeline)
 						{
@@ -729,19 +744,45 @@ void Engine::DeferredSceneRenderer::SubmitLightingPass(const CameraBuffer& camer
 				reflectionTexture = DispatchRaytracedReflection(*rhi, targetScene, viewID, sourceNames[4], camBuf, reflectionInputs);
 				rhi->EndPassMetrics();
 			}
-			if ((useProbeGI || useRaytracedReflection) && Engine::IsFailure(rhi->BindPipeline(m_LightingPipeline)))
-				return Engine::EResult::Fail;
-			if (useRaytracedReflection)
+			// 8-2b. 하이브리드 Hi-Z SSR + 3단 반사 폴백 (P5-2: RT → SSR → Probe 감쇠 IBL)
+			// DXR 반사가 없거나 미스(지형·비TLAS)인 픽셀을 직전 프레임 HDR 컬러 + 8x8 Hi-Z로 보완한다.
+			bool ranSsr = false;
+			if (acceptSceneMeshes && Renderer::Get().GetRHIType() == ERHIType::DirectX12 && rhi->GetCapabilities().SupportsBindlessResources)
 			{
-				if (reflectionTexture && Engine::IsSuccess(rhi->BindTextureSampler(reflectionTexture, sampler, RaytracedReflectionSlot)))
+				Engine::RHITexture* prevSceneColor = nullptr;
+				if (const auto* transparentPass = RenderPassManager::Get().GetRenderPassByID(waterPassID);
+					transparentPass && transparentPass->HasPrePassCopy())
+				{
+					if (auto* copyRT = rtMgr.GetRenderTarget(transparentPass->GetPrePassCopyDest()))
+						prevSceneColor = copyRT->GetTexture();
+				}
+				if (prevSceneColor && m_SsrPrevViewProjValid)
+				{
+					(void)rhi->BindTexture(nullptr, RaytracedReflectionSlot);
+					rhi->BeginPassMetrics(sourceNames[4] + L"_SSR");
+					if (Engine::RHITexture* ssrTex = DispatchScreenSpaceReflection(*rhi, sourceNames[4], prevSceneColor, reflectionTexture, currentHiZTexture))
+					{
+						reflectionTexture = ssrTex;
+						ranSsr = true;
+					}
+					rhi->EndPassMetrics();
+				}
+				m_SsrPrevViewProj = sceneCamBuf.viewProjMatrix;
+				m_SsrPrevViewProjValid = true;
+			}
+			if ((useProbeGI || useRaytracedReflection || ranSsr) && Engine::IsFailure(rhi->BindPipeline(m_LightingPipeline)))
+				return Engine::EResult::Fail;
+			if (reflectionTexture)
+			{
+				if (Engine::IsSuccess(rhi->BindTextureSampler(reflectionTexture, sampler, RaytracedReflectionSlot)))
 				{
 					lightingData.UseRaytracedReflections = 1u;
 				}
-				else if (!m_RaytracedReflectionFailureLogged)
-				{
-					ENGINE_LOG_ERROR("Raytraced reflections were not produced; environment reflections are used instead.");
-					m_RaytracedReflectionFailureLogged = true;
-				}
+			}
+			else if (useRaytracedReflection && !m_RaytracedReflectionFailureLogged)
+			{
+				ENGINE_LOG_ERROR("Raytraced reflections were not produced; environment reflections are used instead.");
+				m_RaytracedReflectionFailureLogged = true;
 			}
 			bool probeGIBound = false;
 			if (useProbeGI)
@@ -848,6 +889,67 @@ void Engine::DeferredSceneRenderer::SubmitLightingPass(const CameraBuffer& camer
 		},
 		passes.Lighting
 	);
+}
+
+Engine::RHITexture* Engine::DeferredSceneRenderer::DispatchScreenSpaceReflection(Engine::RHI& rhi,
+	const std::wstring& positionTargetName, Engine::RHITexture* prevSceneColor, Engine::RHITexture* rtReflection, Engine::RHITexture* hizTexture)
+{
+	if (!prevSceneColor)
+		return nullptr;
+
+	auto* position = Engine::RenderTargetManager::Get().GetRenderTarget(positionTargetName);
+	if (!position || !position->GetTexture())
+		return nullptr;
+
+	Engine::RHIPipeline* pipeline = GetRaytracingPipeline(L"Resources/Shader/ScreenSpaceReflectionCS", L"screenSpaceReflectionCS.cso", m_SsrShaderMissing);
+	if (!pipeline)
+		return nullptr;
+
+	const Engine::uint32 width = position->GetWidth();
+	const Engine::uint32 height = position->GetHeight();
+	if (width == 0u || height == 0u)
+		return nullptr;
+
+	Engine::RenderTarget* outRT = EnsureOwnedTarget(positionTargetName + L"_SSR", Engine::ETextureFormat::R16G16B16A16_FLOAT,
+		width, height, m_SsrTargetName);
+	if (!outRT || !outRT->GetTexture())
+		return nullptr;
+
+	Engine::RHITexture* outTex = outRT->GetTexture();
+	const Engine::uint32 prevColorIdx = rhi.GetBindlessIndex(prevSceneColor);
+	if (prevColorIdx == Engine::RHI::INVALID_BINDLESS_INDEX)
+		return nullptr;
+
+	ScreenSpaceReflectionParams params{};
+	params.PrevViewProj = m_SsrPrevViewProj;
+	params.PrevSceneColorIdx = prevColorIdx;
+	params.Flags = 1u; // bit 0: hasPrevColor
+	if (rtReflection)
+	{
+		const Engine::uint32 rtIdx = rhi.GetBindlessIndex(rtReflection);
+		if (rtIdx != Engine::RHI::INVALID_BINDLESS_INDEX)
+		{
+			params.RtReflectionIdx = rtIdx;
+			params.Flags |= 2u; // bit 1: hasRtReflection
+		}
+	}
+	if (hizTexture)
+	{
+		const Engine::uint32 hizIdx = rhi.GetBindlessIndex(hizTexture);
+		if (hizIdx != Engine::RHI::INVALID_BINDLESS_INDEX)
+		{
+			params.HiZIdx = hizIdx;
+			params.Flags |= 4u; // bit 2: hasHiZ
+		}
+	}
+	params.ScreenAndParams = Engine::vec4(static_cast<Engine::f32>(width), static_cast<Engine::f32>(height), 0.60f, 60.0f);
+
+	const bool ok = Engine::IsSuccess(rhi.BindPipeline(pipeline)) &&
+		Engine::IsSuccess(rhi.BindConstantBuffer(&params, sizeof(params), 3)) &&
+		Engine::IsSuccess(rhi.BindComputeStorageTexture(outTex, 0)) &&
+		Engine::IsSuccess(rhi.Dispatch((width + 7u) / 8u, (height + 7u) / 8u, 1u)) &&
+		Engine::IsSuccess(rhi.ResourceBarrierUAV(outTex));
+	return ok ? outTex : nullptr;
 }
 
 Engine::ShadowLightSet Engine::DeferredSceneRenderer::CollectViewShadowLights(Engine::Scene* scene, bool usesGlobalLights) const

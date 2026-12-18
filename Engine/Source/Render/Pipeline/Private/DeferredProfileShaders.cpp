@@ -35,6 +35,7 @@ std::vector<Engine::DeferredProfileShader> Engine::GetDeferredProfileShaders(con
 		{ L"Resources/Shader/foliageTrailCS", L"foliageTrailCS.cso", Stage::Compute, true },
 		{ L"Resources/Shader/worldStampCS", L"worldStampCS.cso", Stage::Compute, true },
 		{ L"Resources/Shader/resolveCameraMotionCS", L"resolveCameraMotionCS.cso", Stage::Compute, true },
+		{ L"Resources/Shader/ScreenSpaceReflectionCS", L"screenSpaceReflectionCS.cso", Stage::Compute, true },
 		{ L"Resources/Shader/RaytracedShadowMaskRTCS", L"raytracedShadowMaskRTCS.cso", Stage::Compute, true },
 		{ L"Resources/Shader/GBufferVS", L"gbufferVS.cso", Stage::Vertex },
 		{ L"Resources/Shader/GBufferPS", L"gbufferPS.cso", Stage::Fragment },
@@ -73,6 +74,14 @@ std::vector<Engine::DeferredProfileShader> Engine::GetDeferredProfileShaders(con
 			{ L"Resources/Shader/fluidDivergenceCS", L"fluidDivergenceCS.cso", Stage::Compute, true },
 			{ L"Resources/Shader/fluidPressureJacobiCS", L"fluidPressureJacobiCS.cso", Stage::Compute, true },
 			{ L"Resources/Shader/fluidProjectCS", L"fluidProjectCS.cso", Stage::Compute, true },
+			// GPU 입자 유체(PBF) 시뮬레이션 Compute 셰이더 (D3D12 전용)
+			{ L"Resources/Shader/pbfPredictCS", L"pbfPredictCS.cso", Stage::Compute, true },
+			{ L"Resources/Shader/pbfHashClearCS", L"pbfHashClearCS.cso", Stage::Compute, true },
+			{ L"Resources/Shader/pbfHashBuildCS", L"pbfHashBuildCS.cso", Stage::Compute, true },
+			{ L"Resources/Shader/pbfDensityLambdaCS", L"pbfDensityLambdaCS.cso", Stage::Compute, true },
+			{ L"Resources/Shader/pbfSolveDeltaPosCS", L"pbfSolveDeltaPosCS.cso", Stage::Compute, true },
+			{ L"Resources/Shader/pbfFinalizeVelocityCS", L"pbfFinalizeVelocityCS.cso", Stage::Compute, true },
+			{ L"Resources/Shader/pbfSplatSdfCS", L"pbfSplatSdfCS.cso", Stage::Compute, true },
 			// 자동 노출은 Compute UAV를 쓰므로 DirectX12에서만 동작한다.
 			{ L"PostProcess_AutoExposureHistogramCS", L"autoExposureHistogramCS.cso", Stage::Compute, true },
 			{ L"PostProcess_AutoExposureAdaptCS", L"autoExposureAdaptCS.cso", Stage::Compute, true },
