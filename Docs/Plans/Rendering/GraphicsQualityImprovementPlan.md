@@ -1,7 +1,7 @@
 # 엔진 그래픽 퀄리티 개선 계획
 
 - 작성일: 2026-12-07
-- 상태: Gate 0 일부 + Phase 1~5 핵심 화질 개선(1~16차, `1173987e`~현재) 반영·MCP 실환경 검증 완료 (9절 참조, 전체 R0 샷·Release 성능 계측 및 P2-2 전면 통일 등은 후속 진행)
+- 상태: Gate 0 일부 + Phase 1~5 전 코드 과제(1~22차) 구현 완료 (9절 참조; 사용자 실행 잔여: Release 단일 뷰 `R0` 전 샷 촬영 및 300프레임 GPU ms 계측)
 - 기준 평가표: [RenderingQualityScorecard.md](RenderingQualityScorecard.md)
 - 관련 문서: [RenderingDevelopmentPlan.md](RenderingDevelopmentPlan.md), [EnvironmentLightingReference.md](EnvironmentLightingReference.md), [EnvironmentQualityHandoff.md](EnvironmentQualityHandoff.md), [TemporalUpscalingPlan.md](TemporalUpscalingPlan.md), [AtmosphereAndLensEffectsPlan.md](AtmosphereAndLensEffectsPlan.md), [RenderGraphPlan.md](RenderGraphPlan.md), [Shader/BINDING_LAYOUT.md](Shader/BINDING_LAYOUT.md)
 - 통합 우선순위: [DevelopmentPriorities.md](DevelopmentPriorities.md)
@@ -278,3 +278,15 @@ Phase 2 이후 코드 변경에 들어가기 전에 다음 3가지를 확정하�
   - `screenSpaceReflectionCS.hlsl`·`DeferredProfileShaders.cpp`·`DeferredSceneRenderer.h/.cpp`·`DeferredSceneLighting.cpp`: 32-Step 지수 간격 지터 레이마칭 + 8×8 Max-Depth Hi-Z 조기 스킵 + 5-Step 이진 탐색 + 이전 프레임 `_SceneColorCopy` 재투영 기반 SSR을 구축하고, `t15` Premultiplied `RGBA16F` 슬롯을 공유해 `RT → SSR → Probe 감쇠 IBL` 3단 반사 폴백을 완성(`RenderingFeatureLab` `GI Box` `RaytracedReflection Off/On` MCP 비교 및 D3D12/셰이더 오류 0건 확인).
 - **2026-12-18 16차 반영 및 실환경 검증 완료 (`P5-4` `D32_FLOAT` 통일 · `GBuffer_Position` 제거 · `GBuffer_Picking` 분리)**:
   - `RHIPipeline.h`·`DeferredProfilePasses.h/.cpp`·`ViewportDeferredPipeline.h/.cpp`·`PostProcessPipeline.cpp`·`worldPosition.hlsli`: 깊이 포맷을 `D32_FLOAT`로 통일하고, G-Buffer RT4를 `GBuffer_Position`(`RGBA32F`, 16 B/px)에서 `GBuffer_Picking`(`R32_FLOAT`, 4 B/px)으로 교체, `m_LightingInputs[4]`에 `GBuffer_Depth`를 연결했다. `ForwardTransparent`·`OITAccum`은 `SceneDepthCopy`(`D32_FLOAT`)로 DSV/SRV 동시 바인딩을 회피하고, `ReadTexturePixel`(`R32_FLOAT`)·`SceneViewportPanel` 피킹과 전 G-Buffer 작성자·소비자 셰이더 32개 + 프로젝트 셰이더 2개를 깊이 복원으로 전환(`CompileShaders`·`ShaderGraphCheck` 통과, `NatureValley` MCP 기본/DoF/Outline 검증 및 GPU ID 피킹 수동 확인 완료).
+- **2026-12-18 17차 반영 및 실환경 검증 완료 (`P1-3` CSM Pancaking, `P1-5` `MipLODBias`·Native TAA CAS, `P3-3` RTAO 알파 테스트)**:
+  - `RHIPipeline.h`·`DirectX12Pipeline.cpp`·`Renderer.h`·`RendererPasses.cpp`·`RendererPipeline.cpp` (`P1-3` 완결): `RHIPipelineDesc::depthClipEnable` 및 디스크 PSO 캐시 키를 추가하고, 방향광 직교 CSM 캐스케이드 루프에만 `DepthClipEnable = FALSE`를 적용했다.
+  - `SamplerDesc.h`·`DirectX12Sampler.cpp`·`ViewportDeferredPipeline.cpp` (`P1-5` 완결): `SamplerDesc::MipLODBias`(`ALLOW_MISSING`)를 추가·연결하고, Native 100% TAA 시 내장 CAS 기본 상한 `0.25f`를 허용했다.
+  - `ambientOcclusion.hlsli`·`DeferredSceneRaytracing.cpp`·`raytracedAmbientOcclusionRTCS.hlsl` (`P3-3` 완결): `AmbientOcclusionParams`(176B ABI 유지)에 `InstanceTable`을 연결해 Bindless 환경에서 RTAO Masked 알파 컷아웃(`PassesAlphaTest`)을 지원하고 `NatureValley` MCP 실환경에서 검증 완료했다.
+- **2026-12-18 18차 반영 및 실환경 검증 완료 (`P2-1` 32³ 3D 컬러 그레이딩 LUT 완결)**:
+  - `tonemapping.hlsli`·`postprocess_tonemappingPS.hlsl`·`PostProcessPipeline.cpp`·`PostProcessMaterialEffect.cpp`·`Engine.csv`: 2D Strip(`1024×32` 등) 3D LUT 삼선형 보간(`SampleColorGradingLutStrip`, `t0/s0, space1`)과 내장 그레이딩 프리셋 4종(`LutStrength`, `LutPreset`), 미바인딩 시 슬롯 0 Null SRV 방어를 추가하고 `NatureValley` MCP 실환경에서 검증 완료했다.
+- **2026-12-18 19차 반영 및 실환경 검증 완료 (`P3-4` `R8_UNORM` Reactive Mask TAA/FSR 연동 완결)**:
+  - `generateReactiveMaskCS.hlsl`·`DeferredProfileShaders.cpp`·`DeferredSceneRenderer.h`·`DeferredScenePostProcess.cpp`·`temporalAAPS.hlsl`: 불투명 전용 HDR(`copyName`)과 반투명 합성 후 HDR(`colorName`)의 톤 압축 차이로 `R8_UNORM` `_ReactiveMask`를 생성해 `FSRUpscaler`의 `ReactiveMask`와 `temporalAAPS`의 `t5, space3` 블렌드 가중에 동시 연결하고 `NatureValley` Native TAA/FSR Quality MCP 실환경에서 검증 완료했다.
+- **2026-12-18 20~21차 반영 및 실환경 검증 완료 (`P5-1` `NativeTSR` 초해상도 승격 · `P5-3` 다중 Probe GI 씬 공유 · `P5-4` 후처리 유휴 HDR 타깃 자동 회수)**:
+  - `DeferredSceneRenderer.h/.cpp`·`DeferredScenePostProcess.cpp`·`DeferredSceneRaytracing.cpp`·`ViewportDeferredPipeline.h`·`PostProcessPipeline.h/.cpp`·`temporalAAPS.hlsl`: `NatureValley` `NativeTSR Quality`(`1280×720 → 1920×1080`) 및 `RenderingFeatureLab` `GI Box` ↔ `Dark Room` 다중 Probe GI 전환·씬 복귀 MCP 검증 완료.
+- **2026-12-18 22차 반영 및 실환경 검증 완료 (`P2-2` 물리 광량·대기 투과율·EV100 노출 병행 옵션 완결)**:
+  - `AtmosphereTransmittance.h/.cpp`·`SkyAtmosphereComponent.h`·`SceneEnvironment.h/.cpp`·`LightSystem.cpp`·`DeferredSceneLighting.cpp`·`PostProcessPipeline.cpp`·`postprocess_tonemappingPS.hlsl`·`Engine.csv`: 사용자 결정(병행 옵션)에 따라 `SkyAtmosphereComponent::UsePhysicalUnits`(기본 `false`)와 `ToneMapping` `ExposureMode`/`ExposureEV100`(32B ABI 유지)을 추가하고 `NatureValley` MCP 실환경에서 검증 완료했다.

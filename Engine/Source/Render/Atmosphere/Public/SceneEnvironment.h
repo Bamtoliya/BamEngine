@@ -34,6 +34,8 @@ namespace Engine
 		f32 MoonIntensity = 0.0f;
 		f32 MoonVisibility = 0.0f;
 		bool SyncDirectionalLights = false;
+		vec3 SunTransmittance{ 1.0f, 1.0f, 1.0f };
+		bool UsePhysicalUnits = false;
 	};
 
 	struct SceneWeather

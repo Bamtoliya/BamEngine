@@ -48,6 +48,7 @@ EResult Renderer::PreparePassPipelineDesc(RenderPass* renderPass, RHIPipelineDes
 	}
 
 	desc.depthStencilAttachmentFormat = ETextureFormat::UNKNOWN;
+	desc.depthClipEnable = !(renderPass->GetPassType() == ERenderPassType::Shadow && m_DirectionalShadowPancaking);
 
 	if (!depthStencilName.empty())
 	{
@@ -183,6 +184,7 @@ EResult Renderer::PrepareMeshPipelineDesc(Mesh* mesh, MaterialInterface* materia
 	desc.vertexShader = vs->GetRHIShader();
 	desc.pixelShader = ps->GetRHIShader();
 	desc.frontFace = ResolveFrontFace(material->GetFrontFace(), mirrored);
+	desc.depthClipEnable = !(passType == ERenderPassType::Shadow && m_DirectionalShadowPancaking);
 	desc.cullMode = material->GetCullMode();
 	desc.fillMode = material->GetFillMode();
 	desc.blendState = material->GetBlendState();

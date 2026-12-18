@@ -85,6 +85,7 @@ namespace
 			hashCombine(&desc.fillMode, sizeof(desc.fillMode));
 			hashCombine(&desc.cullMode, sizeof(desc.cullMode));
 			hashCombine(&desc.frontFace, sizeof(desc.frontFace));
+			hashCombine(&desc.depthClipEnable, sizeof(desc.depthClipEnable));
 			hashCombine(&desc.depthStencilState, sizeof(desc.depthStencilState));
 			hashCombine(&desc.blendState, sizeof(desc.blendState));
 			hashCombine(&desc.topology, sizeof(desc.topology));
@@ -216,7 +217,7 @@ EResult DirectX12Pipeline::CreatePipelineState()
 	psoDesc.RasterizerState.FillMode = ToD3D12FillMode(m_Desc.fillMode);
 	psoDesc.RasterizerState.CullMode = ToD3D12CullMode(m_Desc.cullMode);
 	psoDesc.RasterizerState.FrontCounterClockwise = ToD3D12FrontFace(m_Desc.frontFace);
-	psoDesc.RasterizerState.DepthClipEnable = TRUE;
+	psoDesc.RasterizerState.DepthClipEnable = m_Desc.depthClipEnable ? TRUE : FALSE;
 	psoDesc.RasterizerState.ConservativeRaster = D3D12_CONSERVATIVE_RASTERIZATION_MODE_OFF;
 
 	psoDesc.DepthStencilState.DepthEnable = m_Desc.depthStencilState.depthTestEnable ? TRUE : FALSE;

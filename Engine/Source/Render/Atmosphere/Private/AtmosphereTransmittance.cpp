@@ -216,3 +216,12 @@ Engine::RHITexture* Engine::GetAtmosphereMultipleScatteringLut(RHI& rhi)
 {
 	return GetLut(rhi, MultipleScatteringKey, MultipleScatteringSize, MultipleScatteringSize, MultipleScatteringSamples);
 }
+
+Engine::vec3 Engine::SampleAtmosphereTransmittance(f32 sunCosZenith, f32 altitudeMeters)
+{
+	const double radius = std::clamp(GroundRadius + static_cast<double>(std::max(altitudeMeters, 0.0f)), GroundRadius, TopRadius - 1.0);
+	const double alongRay = std::clamp(static_cast<double>(sunCosZenith), -1.0, 1.0);
+	if (DistanceToGround(radius, alongRay) >= 0.0)
+		return vec3(0.0f);
+	return SampleTransmittance(TransmittanceSamples(), radius, alongRay);
+}

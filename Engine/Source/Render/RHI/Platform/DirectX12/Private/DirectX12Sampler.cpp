@@ -17,7 +17,7 @@ EResult DirectX12Sampler::Initialize(const DESC& desc)
     samplerDesc.AddressU = ToD3D12AddressMode(m_Desc.AddressU);
     samplerDesc.AddressV = ToD3D12AddressMode(m_Desc.AddressV);
     samplerDesc.AddressW = ToD3D12AddressMode(m_Desc.AddressW);
-    samplerDesc.MipLODBias = 0.0f;
+    samplerDesc.MipLODBias = m_Desc.MipLODBias;
     samplerDesc.MaxAnisotropy = m_Desc.MaxAnisotropy;
     samplerDesc.ComparisonFunc = D3D12_COMPARISON_FUNC_NEVER; // 기본적으로 비교 안함 (ShadowMap 등에선 쓰임)
 

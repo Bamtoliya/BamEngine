@@ -83,7 +83,7 @@ public:
 	// 4. 게터 (최종 조명 합성 완료 텍스처 및 주요 패스 정보)
 	[[nodiscard]] const std::wstring& GetFinalColorRTName() const
 	{
-		return (m_SceneRenderer.IsFSRActive() && !m_SceneRenderer.GetFSROutputRTName().empty())
+		return ((m_SceneRenderer.IsFSRActive() || m_SceneRenderer.HasUpscaledOutput()) && !m_SceneRenderer.GetFSROutputRTName().empty())
 			? m_SceneRenderer.GetFSROutputRTName()
 			: m_LightingColorName;
 	}

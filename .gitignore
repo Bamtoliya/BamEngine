@@ -112,6 +112,9 @@ Assets
 /Assets/Data/Localization/*
 !/Assets/Data/Localization/*.csv
 !/Assets/Data/Localization/*.json
+!/Assets/Scenes/
+/Assets/Scenes/*
+!/Assets/Scenes/RenderingFeatureLab.bamscene.json
 Client/결과
 managed-scene.json
 shader-path-round-trip.bamshader.json

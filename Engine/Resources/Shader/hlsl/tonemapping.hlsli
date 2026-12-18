@@ -93,6 +93,64 @@ float3 LinearToSRGB(float3 color)
     return lerp(1.055f * pow(color, 1.0f / 2.4f) - 0.055f, color * 12.92f, step(color, 0.0031308f.xxx));
 }
 
+// 2D Strip 형식(가로 N*N x 세로 N, 기본 32^3 = 1024x32) 3D 컬러 그레이딩 LUT 삼선형 샘플링.
+// 유효한 LUT Strip 텍스처가 바인딩되어 있지 않으면 원본 색을 그대로 반환한다.
+float3 SampleColorGradingLutStrip(Texture2D lutTex, SamplerState lutSamp, float3 srgbColor)
+{
+    uint texW = 0u, texH = 0u;
+    lutTex.GetDimensions(texW, texH);
+    if (texH < 8u || texW != texH * texH)
+        return srgbColor;
+
+    const float lutSize = (float)texH;
+    const float3 c = saturate(srgbColor);
+    const float blueScaled = c.b * (lutSize - 1.0f);
+    const float slice0 = floor(blueScaled);
+    const float slice1 = min(slice0 + 1.0f, lutSize - 1.0f);
+    const float sliceFrac = blueScaled - slice0;
+
+    const float invSize = 1.0f / lutSize;
+    const float invWidth = 1.0f / (float)texW;
+    const float uLocal = (c.r * (lutSize - 1.0f) + 0.5f) * invWidth;
+    const float v = (c.g * (lutSize - 1.0f) + 0.5f) * invSize;
+
+    const float3 sample0 = lutTex.SampleLevel(lutSamp, float2(slice0 * invSize + uLocal, v), 0.0f).rgb;
+    const float3 sample1 = lutTex.SampleLevel(lutSamp, float2(slice1 * invSize + uLocal, v), 0.0f).rgb;
+    return lerp(sample0, sample1, sliceFrac);
+}
+
+// 내장 3D 그레이딩 프리셋 (0: Custom Strip LUT, 1: Neutral, 2: Warm Filmic, 3: Cool Teal-Orange, 4: High Contrast Cinema)
+float3 ApplyBuiltInColorGrading(float3 srgbColor, int preset)
+{
+    const float3 c = saturate(srgbColor);
+    if (preset == 2)
+    {
+        // Warm Filmic: 황금빛 하이라이트 + 부드러운 암부 리프트
+        const float3 lift = float3(0.015f, 0.010f, 0.005f);
+        const float3 gain = float3(1.06f, 1.01f, 0.92f);
+        const float3 graded = saturate(c * gain + lift * (1.0f - c));
+        return smoothstep(0.0f, 1.0f, graded) * 0.18f + graded * 0.82f;
+    }
+    if (preset == 3)
+    {
+        // Cool Teal-Orange: 암부 청록 + 명부 따뜻한 오렌지 분리
+        const float luma = dot(c, float3(0.2126f, 0.7152f, 0.0722f));
+        const float3 shadowTint = float3(0.88f, 1.02f, 1.12f);
+        const float3 highlightTint = float3(1.10f, 0.99f, 0.88f);
+        const float3 tint = lerp(shadowTint, highlightTint, smoothstep(0.15f, 0.85f, luma));
+        return saturate(c * tint);
+    }
+    if (preset == 4)
+    {
+        // High Contrast Cinema: S-커브 대비 + 미세 탈채도
+        const float3 scurve = c * c * (3.0f - 2.0f * c);
+        const float3 contrasted = lerp(c, scurve, 0.45f);
+        const float luma = dot(contrasted, float3(0.2126f, 0.7152f, 0.0722f));
+        return saturate(lerp(luma.xxx, contrasted, 0.90f));
+    }
+    return c;
+}
+
 // 노출 -> 톤매퍼 -> 화면 인코딩. Mode: 0 기존 ACES, 1 ACES Fitted, 2 PBR Neutral, 3 없음, 4 AgX Base, 5 AgX Punchy.
 float3 ToneMapAndEncode(float3 color, float exposure, float gamma, int mode, int srgb)
 {

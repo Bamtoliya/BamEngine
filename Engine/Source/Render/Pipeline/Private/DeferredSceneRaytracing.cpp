@@ -14,10 +14,12 @@
 #include "ProbeGIVolumeComponent.h"
 #include "WorldTransformComponent.h"
 #include "RaytracingSceneManager.h"
+#include "TimeManager.h"
 #include <array>
 #include <cmath>
 #include <initializer_list>
 #include <string>
+#include <unordered_set>
 
 namespace
 {
@@ -210,7 +212,8 @@ namespace
 		f32 MaxHistory = 16.0f;
 		f32 NormalBias = 0.006f;
 		f32 DistanceBiasScale = 0.0005f;
-		vec2 Pad{ 0.0f };
+		uint32 InstanceTable = Engine::RHI::INVALID_BINDLESS_INDEX;
+		f32 Pad = 0.0f;
 	};
 	static_assert(sizeof(AmbientOcclusionParams) == 176);
 	static_assert(offsetof(AmbientOcclusionParams, CameraPosition) == 64);
@@ -225,6 +228,109 @@ namespace
 	constexpr f32 RaytracedAORadius = 1.0f;
 	constexpr uint32 RaytracedAORayCount = 2u;
 	constexpr f32 RaytracedAOMaxHistory = 32.0f;
+
+	// P5-3: 씬 단위 Probe GI 아틀라스 공유 캐시 (최대 4개 볼륨 LRU 유지, 다중 뷰 동일 프레임 중복 추적 차단)
+	constexpr size_t MaxSharedProbeGIVolumes = 4;
+	struct SharedProbeGIVolumeSlot
+	{
+		bool Active = false;
+		uint64 VolumeKey = 0u;
+		uint64 LastUsedTick = 0u;
+		f64 LastUpdatedTime = -1.0;
+		RenderPassID LastUpdatedViewID = INVALID_PASS_ID;
+		std::array<std::wstring, 4> TargetNames{};
+		Engine::ProbeGrid::ProbeUpdateSchedule Schedule;
+	};
+
+	struct SceneProbeGICache
+	{
+		const Engine::Scene* ActiveScene = nullptr;
+		uint64 TickCounter = 0u;
+		std::array<SharedProbeGIVolumeSlot, MaxSharedProbeGIVolumes> Slots{};
+		std::unordered_set<const Engine::DeferredSceneRenderer*> Users;
+
+		static void ClearSlot(SharedProbeGIVolumeSlot& slot)
+		{
+			if (Engine::RenderTargetManager::IsCreated())
+			{
+				auto& rtMgr = Engine::RenderTargetManager::Get();
+				for (auto& name : slot.TargetNames)
+				{
+					if (!name.empty())
+						rtMgr.RemoveRenderTarget(name);
+					name.clear();
+				}
+			}
+			else
+			{
+				for (auto& name : slot.TargetNames)
+					name.clear();
+			}
+			slot.Schedule.Reset();
+			slot.Active = false;
+			slot.VolumeKey = 0u;
+			slot.LastUsedTick = 0u;
+			slot.LastUpdatedTime = -1.0;
+			slot.LastUpdatedViewID = INVALID_PASS_ID;
+		}
+
+		void ClearAll()
+		{
+			for (auto& slot : Slots)
+				ClearSlot(slot);
+			ActiveScene = nullptr;
+			TickCounter = 0u;
+		}
+
+		SharedProbeGIVolumeSlot& AcquireSlot(const Engine::Scene* scene, uint64 volumeKey)
+		{
+			if (ActiveScene != scene)
+			{
+				ClearAll();
+				ActiveScene = scene;
+			}
+			++TickCounter;
+			for (auto& slot : Slots)
+			{
+				if (slot.Active && slot.VolumeKey == volumeKey)
+				{
+					slot.LastUsedTick = TickCounter;
+					return slot;
+				}
+			}
+			size_t victim = 0;
+			for (size_t i = 0; i < Slots.size(); ++i)
+			{
+				if (!Slots[i].Active)
+				{
+					victim = i;
+					break;
+				}
+				if (Slots[i].LastUsedTick < Slots[victim].LastUsedTick)
+					victim = i;
+			}
+			ClearSlot(Slots[victim]);
+			Slots[victim].Active = true;
+			Slots[victim].VolumeKey = volumeKey;
+			Slots[victim].LastUsedTick = TickCounter;
+			return Slots[victim];
+		}
+	};
+
+	SceneProbeGICache& GetSharedProbeGICache()
+	{
+		static SceneProbeGICache s_Cache;
+		return s_Cache;
+	}
+}
+
+void Engine::DeferredSceneRenderer::ReleaseSharedProbeGICache(const DeferredSceneRenderer* owner)
+{
+	auto& cache = GetSharedProbeGICache();
+	if (owner)
+		cache.Users.erase(owner);
+	if (!owner || cache.Users.empty())
+		cache.ClearAll();
 }
 
 bool Engine::DeferredSceneRenderer::FindProbeGIVolume(Engine::Scene* scene, const vec3& cameraPosition, ProbeGIVolumeData& volume)
@@ -249,6 +355,7 @@ bool Engine::DeferredSceneRenderer::FindProbeGIVolume(Engine::Scene* scene, cons
 		found = true;
 		bestDistance = distance;
 		volume.Grid = grid;
+		volume.VolumeKey = static_cast<uint64>(entt::to_integral(entity));
 		volume.RaysPerProbe = ProbeGrid::ClampRaysPerProbe(component.RaysPerProbe);
 		volume.ProbesPerFrame = component.ProbesPerFrame;
 		volume.Hysteresis = glm::clamp(component.Hysteresis, 0.0f, 0.99f);
@@ -281,14 +388,39 @@ bool Engine::DeferredSceneRenderer::DispatchProbeGIUpdate(Engine::RHI& rhi, Engi
 		return false;
 
 	const ProbeGrid::GridCounts& counts = volume.Grid.Counts;
-	const auto frame = m_ProbeGISchedule.Begin(volume.Grid, scene, volume.ProbesPerFrame);
+	auto& sharedCache = GetSharedProbeGICache();
+	sharedCache.Users.insert(this);
+	SharedProbeGIVolumeSlot& slot = sharedCache.AcquireSlot(scene, volume.VolumeKey);
+
+	const f64 currentTime = Engine::TimeManager::IsCreated() ? Engine::TimeManager::Get().GetTotalTime() : -1.0;
+	const ProbeGrid::AtlasSize irradianceSize = ProbeGrid::GetAtlasSize(counts, ProbeGrid::IrradianceTexels);
+	const ProbeGrid::AtlasSize distanceSize = ProbeGrid::GetAtlasSize(counts, ProbeGrid::DistanceTexels);
+	const std::wstring sharedPrefix = L"__SceneProbeGI_" + std::to_wstring(volume.VolumeKey);
+
+	// 같은 씬·같은 볼륨을 동일 프레임에 다른 뷰포트(예: Scene View → Game View)가 이미 갱신했다면 추적을 건너뛰고 아틀라스를 재사용한다.
+	if (currentTime >= 0.0 && slot.LastUpdatedTime == currentTime && slot.LastUpdatedViewID != viewID)
+	{
+		auto& rtMgr = Engine::RenderTargetManager::Get();
+		auto* irrRT = rtMgr.GetRenderTarget(slot.TargetNames[ProbeGIIrradiance]);
+		auto* distRT = rtMgr.GetRenderTarget(slot.TargetNames[ProbeGIDistance]);
+		auto* dataRT = rtMgr.GetRenderTarget(slot.TargetNames[ProbeGIProbeData]);
+		if (irrRT && irrRT->GetTexture() && distRT && distRT->GetTexture() && dataRT && dataRT->GetTexture() &&
+			irrRT->GetWidth() == irradianceSize.Width && irrRT->GetHeight() == irradianceSize.Height &&
+			distRT->GetWidth() == distanceSize.Width && distRT->GetHeight() == distanceSize.Height)
+		{
+			atlases.Irradiance = irrRT->GetTexture();
+			atlases.Distance = distRT->GetTexture();
+			atlases.ProbeData = dataRT->GetTexture();
+			return true;
+		}
+	}
+
+	const auto frame = slot.Schedule.Begin(volume.Grid, scene, volume.ProbesPerFrame);
 	if (frame.UpdateCount == 0u)
 		return false;
 
 	// 아틀라스와 프로브 상태는 격자 크기, 광선 결과는 (광선 수 × 이번 프레임 갱신 수) 크기다.
 	// 아틀라스나 상태를 새로 만들거나 크기를 바꾸면 내용이 정해지지 않으므로 일정이 비우기부터 다시 시작한다.
-	const ProbeGrid::AtlasSize irradianceSize = ProbeGrid::GetAtlasSize(counts, ProbeGrid::IrradianceTexels);
-	const ProbeGrid::AtlasSize distanceSize = ProbeGrid::GetAtlasSize(counts, ProbeGrid::DistanceTexels);
 	struct TargetInfo { const wchar_t* Suffix; Engine::uint32 Width; Engine::uint32 Height; };
 	const TargetInfo targetInfos[ProbeGITargetCount] = {
 		{ L"_ProbeGIRayData", volume.RaysPerProbe, frame.UpdateCount },
@@ -299,18 +431,18 @@ bool Engine::DeferredSceneRenderer::DispatchProbeGIUpdate(Engine::RHI& rhi, Engi
 	std::array<Engine::RHITexture*, ProbeGITargetCount> textures{};
 	for (int index = 0; index < ProbeGITargetCount; ++index)
 	{
-		const std::wstring name = positionTargetName + targetInfos[index].Suffix;
+		const std::wstring name = sharedPrefix + targetInfos[index].Suffix;
 		Engine::RenderTarget* existing = Engine::RenderTargetManager::Get().GetRenderTarget(name);
 		if (index != ProbeGIRayData && (!existing || existing->GetWidth() != targetInfos[index].Width || existing->GetHeight() != targetInfos[index].Height))
-			m_ProbeGISchedule.Reset();
+			slot.Schedule.Reset();
 		Engine::RenderTarget* target = EnsureOwnedTarget(name, Engine::ETextureFormat::R16G16B16A16_FLOAT,
-			targetInfos[index].Width, targetInfos[index].Height, m_ProbeGITargetNames[index]);
+			targetInfos[index].Width, targetInfos[index].Height, slot.TargetNames[index]);
 		if (!target)
 			return false;
 		textures[index] = target->GetTexture();
 	}
 	// 위에서 일정을 초기화했을 수 있으므로 다시 받는다(같은 프레임에 두 번 불러도 Commit 전에는 같은 값이다).
-	const auto scheduled = m_ProbeGISchedule.Begin(volume.Grid, scene, volume.ProbesPerFrame);
+	const auto scheduled = slot.Schedule.Begin(volume.Grid, scene, volume.ProbesPerFrame);
 
 	ProbeGIUpdateParams params{};
 	params.GridOrigin = volume.Grid.Origin;
@@ -380,7 +512,9 @@ bool Engine::DeferredSceneRenderer::DispatchProbeGIUpdate(Engine::RHI& rhi, Engi
 		!dispatch(L"_ProbeGIDistancePass", distancePipeline, textures[ProbeGIDistance], false, params.UpdateCount, 1u))
 		return false;
 
-	m_ProbeGISchedule.Commit();
+	slot.Schedule.Commit();
+	slot.LastUpdatedTime = currentTime;
+	slot.LastUpdatedViewID = viewID;
 	atlases.Irradiance = textures[ProbeGIIrradiance];
 	atlases.Distance = textures[ProbeGIDistance];
 	atlases.ProbeData = textures[ProbeGIProbeData];
@@ -609,6 +743,8 @@ Engine::RHITexture* Engine::DeferredSceneRenderer::DispatchAmbientOcclusion(Engi
 	params.HistoryValid = frame.Valid ? 1u : 0u;
 	params.RayCount = RaytracedAORayCount;
 	params.MaxHistory = raytraced ? RaytracedAOMaxHistory : ScreenSpaceAOMaxHistory;
+	if (raytraced && rhi.GetCapabilities().SupportsBindlessResources)
+		params.InstanceTable = Engine::RaytracingSceneManager::Get().GetInstanceTableIndex(scene, viewID);
 
 	// 1. 이번 프레임 값
 	rhi.BeginPassMetrics(positionTargetName + (raytraced ? L"_RaytracedAOPass" : L"_ScreenSpaceAOPass"));

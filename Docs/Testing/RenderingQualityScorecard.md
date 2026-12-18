@@ -5,7 +5,7 @@
 - 기준 장면: `Assets/Scenes/RenderingFeatureLab.bamscene.json` (영역 구성은 [RenderingDevelopmentPlan.md](RenderingDevelopmentPlan.md) 7절)
 - 분야별 기준선 씬(물·랜드스케이프·머티리얼): [RenderingBaselineScenes.md](RenderingBaselineScenes.md)
 - 관련: [GraphicsQualityImprovementPlan.md](GraphicsQualityImprovementPlan.md), [EnvironmentLightingReference.md](EnvironmentLightingReference.md), [ImplementationLog.md](ImplementationLog.md)
-- 상태: 평가 항목 확정, 기준 장면 고정(Git 추적·샷 카메라·조명 프리셋)과 R0 기준선 촬영은 미완료. 목표 레퍼런스 이미지는 미정이다.
+- 상태: 평가 항목 확정, 기준 장면 자립화·Git 추적 예외·`S0~S9` 샷 카메라·원경 표지·`D1` 기본 조명 교정(`G0-1`) 완료(2026-12-18). Release 단일 뷰 300프레임 `R0` 기준선 촬영 및 GPU ms 계측은 사용자 실행 대기, 목표 레퍼런스 이미지는 미정이다.
 
 ## 1. 고정 조건
 

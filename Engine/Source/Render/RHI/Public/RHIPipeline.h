@@ -31,6 +31,7 @@ struct RHIPipelineDesc
 	Engine::EFillMode fillMode =	Engine::EFillMode::Solid;
 	Engine::ECullMode cullMode =	Engine::ECullMode::Back;
 	Engine::EFrontFace frontFace =	Engine::EFrontFace::Clockwise;
+	bool depthClipEnable = true;
 	Engine::ETopology topology =	Engine::ETopology::TriangleList;
 	Engine::RHIShader* vertexShader = nullptr;
 	Engine::RHIShader* pixelShader = nullptr;
@@ -55,6 +56,7 @@ struct RHIPipelineDesc
 		if (fillMode != other.fillMode) return false;
 		if (cullMode != other.cullMode) return false;
 		if (frontFace != other.frontFace) return false;
+		if (depthClipEnable != other.depthClipEnable) return false;
 		if (topology != other.topology) return false;
 
 		if (vertexShader != other.vertexShader) return false;
@@ -114,6 +116,7 @@ struct std::hash<RHIPipelineDesc>
 		HashCombine(seed, std::hash<int>()((int)desc.fillMode));
 		HashCombine(seed, std::hash<int>()((int)desc.cullMode));
 		HashCombine(seed, std::hash<int>()((int)desc.frontFace));
+		HashCombine(seed, std::hash<bool>()(desc.depthClipEnable));
 		HashCombine(seed, std::hash<int>()((int)desc.topology));
 		HashCombine(seed, std::hash<void*>()(desc.vertexShader));
 		HashCombine(seed, std::hash<void*>()(desc.pixelShader));

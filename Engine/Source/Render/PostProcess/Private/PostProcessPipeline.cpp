@@ -140,9 +140,14 @@ void PostProcessPipeline::Initialize(const wstring& prefix)
 		{
 			toneMat->AddFloat("Exposure", 1.0f, 0.1f, 5.0f, "PROP_POST_PROCESS_TONE_MAPPING_EXPOSURE");
 			toneMat->AddFloat("Gamma", 2.2f, 1.0f, 3.0f, "PROP_POST_PROCESS_TONE_MAPPING_GAMMA");
-			// 셰이더의 Mode, Srgb와 같은 순서(상수 버퍼 3·4번째 4바이트). 0은 기존 동작이다. Mode: 0 기존 ACES, 1 ACES Fitted, 2 PBR Neutral, 3 없음, 4 AgX Base, 5 AgX Punchy.
+			// 셰이더의 Mode, Srgb, LutStrength, LutPreset과 같은 순서. Mode: 0 기존 ACES, 1 ACES Fitted, 2 PBR Neutral, 3 없음, 4 AgX Base, 5 AgX Punchy.
 			toneMat->AddInt("Mode", 0, 0, 5, "PROP_POST_PROCESS_TONE_MAPPING_MODE");
 			toneMat->AddInt("Srgb", 0, 0, 1, "PROP_POST_PROCESS_TONE_MAPPING_SRGB");
+			toneMat->AddFloat("LutStrength", 0.0f, 0.0f, 1.0f, "PROP_POST_PROCESS_TONE_MAPPING_LUT_STRENGTH");
+			toneMat->AddInt("LutPreset", 0, 0, 4, "PROP_POST_PROCESS_TONE_MAPPING_LUT_PRESET");
+			// 물리 카메라 노출 병행 옵션(P2-2): ExposureMode 0 = 기존 선형 Exposure 배수, 1 = EV100(1 / (1.2 * 2^EV100))
+			toneMat->AddFloat("ExposureEV100", 0.0f, -10.0f, 16.0f, "PROP_POST_PROCESS_TONE_MAPPING_EXPOSURE_EV100");
+			toneMat->AddInt("ExposureMode", 0, 0, 1, "PROP_POST_PROCESS_TONE_MAPPING_EXPOSURE_MODE");
 			toneMatHandle = rm.AddResource<Material>(desc.Key, toneMat);
 		}
 	}
@@ -466,6 +471,7 @@ wstring PostProcessPipeline::Execute(f32 dt, const wstring& inputRT, bool useFXA
 	wstring currentRT = inputRT;
 	uint32 slot = 0;
 
+	bool hdrUsedThisFrame[2] = { false, false };
 	for (auto* effect : m_Effects)
 	{
 		if (!effect || !effect->ShouldSubmit() || slot >= m_PassIDs.size())
@@ -475,9 +481,11 @@ wstring PostProcessPipeline::Execute(f32 dt, const wstring& inputRT, bool useFXA
 		if (effect->WritesHdr())
 		{
 			// 한 효과가 읽고 쓰는 타깃이 같을 수 없으므로 앞 효과가 쓴 HDR 타깃이 아닌 쪽에 쓴다.
-			writeRT = EnsureHdrTarget(currentRT == m_HdrRTNames[0] ? 1 : 0);
+			const uint32 hdrIndex = (currentRT == m_HdrRTNames[0]) ? 1u : 0u;
+			writeRT = EnsureHdrTarget(hdrIndex);
 			if (writeRT.empty() || writeRT == currentRT)
 				continue;
+			hdrUsedThisFrame[hdrIndex] = true;
 		}
 
 		// 보조 패스는 앞 슬롯 패스 뒤, 이 슬롯 패스 앞에서 실행되어야 앞 효과의 결과를 읽는다.
@@ -508,6 +516,23 @@ wstring PostProcessPipeline::Execute(f32 dt, const wstring& inputRT, bool useFXA
 		else if (effect->GetDisplayNameKey() == ToneMappingKey)
 			toneMapped = true;
 		++slot;
+	}
+
+	// 60프레임 연속 미사용된 HDR 중간 핑퐁 타깃은 자동 회수해 유휴 VRAM 점유를 줄인다(다음 활성 시 지연 생성).
+	constexpr uint32 HdrIdleReleaseThreshold = 60u;
+	auto& rtMgr = RenderTargetManager::Get();
+	for (uint32 i = 0u; i < 2u; ++i)
+	{
+		if (hdrUsedThisFrame[i] || m_HdrRTNames[i].empty())
+		{
+			m_HdrUnusedFrames[i] = 0u;
+		}
+		else if (++m_HdrUnusedFrames[i] >= HdrIdleReleaseThreshold)
+		{
+			rtMgr.RemoveRenderTarget(m_HdrRTNames[i]);
+			m_HdrRTNames[i].clear();
+			m_HdrUnusedFrames[i] = 0u;
+		}
 	}
 
 	// 장면 프리셋의 효과 순서와 무관하게 UI 합성 전에 톤매핑된 결과만 필터링한다.

@@ -25,7 +25,8 @@ struct AmbientOcclusionParams
 	float MaxHistory;
 	float NormalBias;
 	float DistanceBiasScale;
-	float2 Pad;
+	uint InstanceTable;          // Bindless 레이트레이싱 인스턴스 표(RTAO 알파 테스트용)
+	float Pad;
 };
 
 ConstantBuffer<AmbientOcclusionParams> gAOParams : register(b1, space3);

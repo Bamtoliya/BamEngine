@@ -313,6 +313,7 @@ void Engine::DeferredSceneRenderer::Free()
 	m_ReflectionHistory.Reset();
 	for (auto& name : m_TemporalTargetNames)
 		removeTarget(name);
+	ReleaseSharedProbeGICache(this);
 	m_TemporalHistory.Reset();
 	m_MotionHistory.Reset();
 	m_TemporalAAActive = false;

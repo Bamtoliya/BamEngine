@@ -144,11 +144,15 @@ EResult PostProcessMaterialEffect::SubmitPass(f32 dt, RenderPassID passID, const
 			if (IsFailure(rhi->BindTextureSampler(src->GetTexture(), sampler, MAX_MATERIAL_TEXTURE_SLOTS)))
 				return EResult::Fail;
 
-			// 2. 머티리얼이 보유한 추가 텍스처가 있을 때만 바인딩 (space2, t0~t15)
+			// 2. 머티리얼이 보유한 추가 텍스처(예: 톤매핑 3D LUT Strip) 바인딩 (space1, t0~t15). 없으면 슬롯 0을 명시적으로 비워 잔류 SRV를 차단한다.
 			if (!m_Material->GetTextureBindings().empty())
 			{
 				if (IsFailure(m_Material->Bind(2)))
 					return EResult::Fail;
+			}
+			else
+			{
+				(void)rhi->BindTexture(nullptr, 0);
 			}
 
 			// 3. 머티리얼 파라미터 상수 버퍼 바인딩 (space3, b0 / slot 2)

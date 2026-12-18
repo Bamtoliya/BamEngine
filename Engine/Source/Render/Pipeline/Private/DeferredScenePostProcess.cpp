@@ -458,6 +458,8 @@ CameraBuffer Engine::DeferredSceneRenderer::PrepareTemporalAA(const CameraBuffer
 	const auto disable = [&]() -> const CameraBuffer&
 		{
 			m_TemporalAAActive = false;
+			m_FSRActive = false;
+			m_UpscaledOutputActive = false;
 			m_TemporalJitterNDC = vec2(0.0f);
 			m_TemporalHistory.Reset();
 			m_MotionHistory.Reset();
@@ -495,18 +497,26 @@ CameraBuffer Engine::DeferredSceneRenderer::PrepareTemporalAA(const CameraBuffer
 
 	const uint32 width = color->GetWidth();
 	const uint32 height = color->GetHeight();
-	struct TargetInfo { const wchar_t* Suffix; ETextureFormat Format; vec4 ClearColor; ETextureUsage Usage; };
+	const uint32 dispW = m_UpscalingDisplayWidth > 0u ? m_UpscalingDisplayWidth : width;
+	const uint32 dispH = m_UpscalingDisplayHeight > 0u ? m_UpscalingDisplayHeight : height;
+	const bool isUpscaling = (dispW != width || dispH != height);
+
+	// _MotionVectors·_ReactiveMask는 내부 렌더 해상도, _TemporalColor0/1(NativeTSR 히스토리)은 출력 해상도(DisplayW x DisplayH)로 생성한다.
+	struct TargetInfo { const wchar_t* Suffix; ETextureFormat Format; vec4 ClearColor; ETextureUsage Usage; uint32 Width; uint32 Height; };
 	const TargetInfo targetInfos[TemporalTargetCount] = {
 		{ L"_MotionVectors", ETextureFormat::R16G16_FLOAT, vec4(NoMotion, NoMotion, 0.0f, 0.0f),
-			ETextureUsage::RenderTarget | ETextureUsage::Sampler | ETextureUsage::ComputeReadWrite },
+			ETextureUsage::RenderTarget | ETextureUsage::Sampler | ETextureUsage::ComputeReadWrite, width, height },
 		{ L"_TemporalColor0", ETextureFormat::R16G16B16A16_FLOAT, vec4(0.0f),
-			ETextureUsage::RenderTarget | ETextureUsage::Sampler },
+			ETextureUsage::RenderTarget | ETextureUsage::Sampler, dispW, dispH },
 		{ L"_TemporalColor1", ETextureFormat::R16G16B16A16_FLOAT, vec4(0.0f),
-			ETextureUsage::RenderTarget | ETextureUsage::Sampler },
+			ETextureUsage::RenderTarget | ETextureUsage::Sampler, dispW, dispH },
+		{ L"_ReactiveMask", ETextureFormat::R8_UNORM, vec4(0.0f),
+			ETextureUsage::Sampler | ETextureUsage::ComputeReadWrite, width, height },
 	};
 	for (int index = 0; index < TemporalTargetCount; ++index)
 	{
-		if (!EnsureOwnedTarget(colorName + targetInfos[index].Suffix, targetInfos[index].Format, width, height, m_TemporalTargetNames[index],
+		if (!EnsureOwnedTarget(colorName + targetInfos[index].Suffix, targetInfos[index].Format,
+			targetInfos[index].Width, targetInfos[index].Height, m_TemporalTargetNames[index],
 			targetInfos[index].Usage, targetInfos[index].ClearColor))
 			return disable();
 	}
@@ -517,12 +527,42 @@ CameraBuffer Engine::DeferredSceneRenderer::PrepareTemporalAA(const CameraBuffer
 	if (!motionPass || !temporalPass)
 		return disable();
 
+	// 업스케일링(FSR 또는 NativeTSR) 시 출력 해상도 공용 타깃(_FSROutput)을 확보한다.
+	bool hasUpscaledRT = false;
+	if (isUpscaling || m_UpscalerBackend == EUpscalerBackend::FSR)
+	{
+		if (m_FSROutputRTName.empty())
+			m_FSROutputRTName = colorName + L"_FSROutput";
+		auto& rtMgr = RenderTargetManager::Get();
+		auto* upscaledRT = rtMgr.GetRenderTarget(m_FSROutputRTName);
+		if (!upscaledRT)
+		{
+			RenderTargetDesc outDesc{};
+			outDesc.name = m_FSROutputRTName;
+			outDesc.textureDesc.width = dispW;
+			outDesc.textureDesc.height = dispH;
+			outDesc.textureDesc.format = ETextureFormat::R16G16B16A16_FLOAT;
+			outDesc.textureDesc.dimension = ETextureDimension::Texture2D;
+			outDesc.textureDesc.arraySize = 1;
+			outDesc.textureDesc.usage = ETextureUsage::Sampler | ETextureUsage::RenderTarget | ETextureUsage::ComputeReadWrite;
+			upscaledRT = rtMgr.CreateRenderTarget(&outDesc);
+		}
+		else if (upscaledRT->GetTexture() &&
+			(upscaledRT->GetTexture()->GetWidth() != dispW || upscaledRT->GetTexture()->GetHeight() != dispH))
+		{
+			(void)upscaledRT->Resize(dispW, dispH);
+		}
+		hasUpscaledRT = upscaledRT && upscaledRT->GetTexture() && upscaledRT->GetTexture()->GetNativeHandle();
+	}
+	const bool useUpscaledTarget = isUpscaling && hasUpscaledRT;
+	m_UpscaledOutputActive = useUpscaledTarget;
+
 	RHIPipelineDesc pipelineDesc{};
 	pipelineDesc.pipelineType = EPipelineType::Graphics;
 	pipelineDesc.vertexShader = fullscreenVS->GetRHIShader();
 	pipelineDesc.pixelShader = resolvePS->GetRHIShader();
 	pipelineDesc.colorAttachmentCount = 2;
-	pipelineDesc.colorAttachmentFormats[0] = color->GetFormat();
+	pipelineDesc.colorAttachmentFormats[0] = useUpscaledTarget ? ETextureFormat::R16G16B16A16_FLOAT : color->GetFormat();
 	pipelineDesc.colorAttachmentFormats[1] = ETextureFormat::R16G16B16A16_FLOAT;
 	pipelineDesc.depthStencilAttachmentFormat = ETextureFormat::UNKNOWN;
 	pipelineDesc.depthStencilState.depthTestEnable = false;
@@ -533,9 +573,8 @@ CameraBuffer Engine::DeferredSceneRenderer::PrepareTemporalAA(const CameraBuffer
 	if (!pipeline)
 		return disable();
 
-	const auto frame = m_TemporalHistory.Begin(camera, scene, width, height);
-	const uint32 jitterPhases = ComputeTemporalJitterPhaseCount(
-		width, m_UpscalingDisplayWidth > 0u ? m_UpscalingDisplayWidth : width);
+	const auto frame = m_TemporalHistory.Begin(camera, scene, dispW, dispH);
+	const uint32 jitterPhases = ComputeTemporalJitterPhaseCount(width, dispW);
 	const vec2 jitter = TemporalJitterPixels(frame.FrameIndex, jitterPhases);
 	const CameraBuffer jittered = MakeJitteredCamera(camera, jitter, width, height);
 	const std::wstring historyName = m_TemporalTargetNames[TemporalColor0 + frame.ReadIndex];
@@ -546,7 +585,7 @@ CameraBuffer Engine::DeferredSceneRenderer::PrepareTemporalAA(const CameraBuffer
 		return disable();
 	translucentMotionPass->SetColorAttachments({ m_TemporalTargetNames[TemporalMotion] });
 	translucentMotionPass->SetDepthStencilAttachment(transparent->GetDepthStencilName());
-	temporalPass->SetColorAttachments({ colorName, writeName });
+	temporalPass->SetColorAttachments({ useUpscaledTarget ? m_FSROutputRTName : colorName, writeName });
 	temporalPass->SetPrePassCopy(colorName, copyName);
 
 	// 1. 움직인 물체의 모션 벡터. 실패해도 카메라 이동만 반영하고 계속한다.
@@ -578,10 +617,13 @@ CameraBuffer Engine::DeferredSceneRenderer::PrepareTemporalAA(const CameraBuffer
 			return EResult::Success;
 		}, m_MotionPassID);
 
-	// 1-1. 움직인 반투명 메시의 모션 벡터. 반투명 패스 뒤에 같은 타깃에 덧그려, 뒤의 불투명 물체가 아니라 반투명 표면과 함께 이력이 움직이게 한다.
-	// 이력은 위 명령이 이미 기록했다. 반투명 메시 전체 실루엣에 쓰므로 알파가 낮은 부분도 반투명 표면의 이동량을 따른다.
+	// 1-1. 움직인 반투명 메시의 모션 벡터 및 R8_UNORM Reactive Mask 생성.
+	// 이 시점에 copyName은 불투명 전용 HDR 색, colorName은 반투명/파티클/수면 합성 후 HDR 색이다.
+	RHIPipeline* reactiveMaskPipeline = GetRaytracingPipeline(
+		L"Resources/Shader/generateReactiveMaskCS", L"generateReactiveMaskCS.cso", m_GenerateReactiveMaskShaderMissing);
 	motionInfo.translucentPhase = true;
-	renderer.SubmitCustomCommand([this, motionInfo, positionName = passes.LightingInputs[4]](f32, RenderPass* pass) mutable -> EResult
+	renderer.SubmitCustomCommand([this, motionInfo, positionName = passes.LightingInputs[4],
+		reactiveMaskPipeline, copyName, colorName, reactiveName = m_TemporalTargetNames[TemporalReactive], width, height](f32, RenderPass* pass) mutable -> EResult
 		{
 			const auto* position = RenderTargetManager::Get().GetRenderTarget(positionName);
 			motionInfo.position = position ? position->GetTexture() : nullptr;
@@ -589,6 +631,32 @@ CameraBuffer Engine::DeferredSceneRenderer::PrepareTemporalAA(const CameraBuffer
 			{
 				ENGINE_LOG_ERROR("Translucent motion vectors were not drawn; moving translucent objects are treated as static by temporal anti-aliasing.");
 				m_TemporalFailureLogged = true;
+			}
+			if (reactiveMaskPipeline)
+			{
+				auto* rhi = Renderer::Get().GetRHI();
+				auto& rtMgr = RenderTargetManager::Get();
+				auto* opaqueRT = rtMgr.GetRenderTarget(copyName);
+				auto* finalRT = rtMgr.GetRenderTarget(colorName);
+				auto* reactiveRT = rtMgr.GetRenderTarget(reactiveName);
+				if (rhi && opaqueRT && opaqueRT->GetTexture() && finalRT && finalRT->GetTexture() && reactiveRT && reactiveRT->GetTexture())
+				{
+					RHI::RHIResourceBarrier barriers[3]{};
+					barriers[0] = { opaqueRT->GetTexture(), nullptr, RHI::ERHIResourceState::ShaderResource, false };
+					barriers[1] = { finalRT->GetTexture(), nullptr, RHI::ERHIResourceState::ShaderResource, false };
+					barriers[2] = { reactiveRT->GetTexture(), nullptr, RHI::ERHIResourceState::UnorderedAccess, false };
+					(void)rhi->ResourceBarriers(barriers, 3);
+
+					EResult status = rhi->BindPipeline(reactiveMaskPipeline);
+					if (status == EResult::Success) status = rhi->BindTexture(opaqueRT->GetTexture(), MAX_MATERIAL_TEXTURE_SLOTS + 0);
+					if (status == EResult::Success) status = rhi->BindTexture(finalRT->GetTexture(), MAX_MATERIAL_TEXTURE_SLOTS + 1);
+					if (status == EResult::Success) status = rhi->BindComputeStorageTexture(reactiveRT->GetTexture(), 0, 0);
+					if (status == EResult::Success) status = rhi->Dispatch((width + 7u) / 8u, (height + 7u) / 8u, 1u);
+					if (status == EResult::Success) status = rhi->ResourceBarrierUAV(reactiveRT->GetTexture());
+					rhi->BindTexture(nullptr, MAX_MATERIAL_TEXTURE_SLOTS + 0);
+					rhi->BindTexture(nullptr, MAX_MATERIAL_TEXTURE_SLOTS + 1);
+					rhi->InvalidatePipelineBinding(reactiveMaskPipeline);
+				}
 			}
 			return EResult::Success;
 		}, m_TranslucentMotionPassID);
@@ -602,14 +670,12 @@ CameraBuffer Engine::DeferredSceneRenderer::PrepareTemporalAA(const CameraBuffer
 	params.HasHistory = frame.Valid ? 1u : 0u;
 	params.JitterPixels = jitter;
 	params.Sharpness = std::clamp(m_UpscalingSharpness, 0.0f, 1.0f);
-	const std::array<std::wstring, 5> inputs{ passes.LightingInputs[0], copyName, historyName, m_TemporalTargetNames[TemporalMotion], passes.LightingInputs[4] };
+	const std::array<std::wstring, 6> inputs{ passes.LightingInputs[0], copyName, historyName, m_TemporalTargetNames[TemporalMotion], passes.LightingInputs[4], m_TemporalTargetNames[TemporalReactive] };
 
-	// AMD FidelityFX FSR 경로 준비 (선택 시 출력 해상도 UAV 텍스처 확보 + 컨텍스트 초기화)
+	// AMD FidelityFX FSR 경로 준비 (출력 타깃은 위에서 이미 확보됨)
 	bool tryFSR = false;
-	const uint32 dispW = m_UpscalingDisplayWidth > 0u ? m_UpscalingDisplayWidth : width;
-	const uint32 dispH = m_UpscalingDisplayHeight > 0u ? m_UpscalingDisplayHeight : height;
 	const std::wstring depthRTName = transparent->GetDepthStencilName();
-	if (m_UpscalerBackend == EUpscalerBackend::FSR && !depthRTName.empty() && Renderer::IsCreated() && Renderer::Get().GetRHI())
+	if (m_UpscalerBackend == EUpscalerBackend::FSR && hasUpscaledRT && !depthRTName.empty() && Renderer::IsCreated() && Renderer::Get().GetRHI())
 	{
 		RHI* rhi = Renderer::Get().GetRHI();
 		if (QueryUpscalerSupport(rhi).FSRSupported)
@@ -632,34 +698,12 @@ CameraBuffer Engine::DeferredSceneRenderer::PrepareTemporalAA(const CameraBuffer
 				}
 			}
 
-			if (m_ExternalUpscaler)
-			{
-				if (m_FSROutputRTName.empty())
-					m_FSROutputRTName = colorName + L"_FSROutput";
-				auto& rtMgr = RenderTargetManager::Get();
-				auto* fsrRT = rtMgr.GetRenderTarget(m_FSROutputRTName);
-				if (!fsrRT)
-				{
-					RenderTargetDesc fsrDesc{};
-					fsrDesc.name = m_FSROutputRTName;
-					fsrDesc.textureDesc.width = dispW;
-					fsrDesc.textureDesc.height = dispH;
-					fsrDesc.textureDesc.format = ETextureFormat::R16G16B16A16_FLOAT;
-					fsrDesc.textureDesc.dimension = ETextureDimension::Texture2D;
-					fsrDesc.textureDesc.arraySize = 1;
-					fsrDesc.textureDesc.usage = ETextureUsage::Sampler | ETextureUsage::RenderTarget | ETextureUsage::ComputeReadWrite;
-					fsrRT = rtMgr.CreateRenderTarget(&fsrDesc);
-				}
-				else if (fsrRT->GetTexture() &&
-					(fsrRT->GetTexture()->GetWidth() != dispW || fsrRT->GetTexture()->GetHeight() != dispH))
-				{
-					(void)fsrRT->Resize(dispW, dispH);
-				}
-				tryFSR = fsrRT && fsrRT->GetTexture() && fsrRT->GetTexture()->GetNativeHandle();
-			}
+			tryFSR = m_ExternalUpscaler != nullptr;
 		}
 	}
 	m_FSRActive = tryFSR;
+	if (tryFSR)
+		m_UpscaledOutputActive = true;
 	RHIPipeline* resolveMotionPipeline = tryFSR
 		? GetRaytracingPipeline(L"Resources/Shader/resolveCameraMotionCS", L"resolveCameraMotionCS.cso", m_ResolveCameraMotionShaderMissing)
 		: nullptr;
@@ -684,6 +728,7 @@ CameraBuffer Engine::DeferredSceneRenderer::PrepareTemporalAA(const CameraBuffer
 				auto* depthRT = rtMgr.GetRenderTarget(depthRTName);
 				auto* motionRT = rtMgr.GetRenderTarget(inputs[3]);
 				auto* posRT = rtMgr.GetRenderTarget(inputs[4]);
+				auto* reactiveRT = rtMgr.GetRenderTarget(inputs[5]);
 				auto* outRT = rtMgr.GetRenderTarget(m_FSROutputRTName);
 				if (colorRT && colorRT->GetTexture() && depthRT && depthRT->GetTexture() &&
 					motionRT && motionRT->GetTexture() && outRT && outRT->GetTexture())
@@ -723,17 +768,21 @@ CameraBuffer Engine::DeferredSceneRenderer::PrepareTemporalAA(const CameraBuffer
 						rhi->InvalidatePipelineBinding(resolveMotionPipeline);
 					}
 
-					RHI::RHIResourceBarrier preBarriers[4]{};
+					RHI::RHIResourceBarrier preBarriers[5]{};
+					uint32 preCount = 4;
 					preBarriers[0] = { colorRT->GetTexture(), nullptr, RHI::ERHIResourceState::ShaderResource, false };
 					preBarriers[1] = { depthRT->GetTexture(), nullptr, RHI::ERHIResourceState::ShaderResource, false };
 					preBarriers[2] = { motionRT->GetTexture(), nullptr, RHI::ERHIResourceState::ShaderResource, false };
 					preBarriers[3] = { outRT->GetTexture(), nullptr, RHI::ERHIResourceState::UnorderedAccess, false };
-					(void)rhi->ResourceBarriers(preBarriers, 4);
+					if (reactiveRT && reactiveRT->GetTexture())
+						preBarriers[preCount++] = { reactiveRT->GetTexture(), nullptr, RHI::ERHIResourceState::ShaderResource, false };
+					(void)rhi->ResourceBarriers(preBarriers, preCount);
 
 					UpscalerDispatchDesc fsrDesc{};
 					fsrDesc.ColorInput = colorRT->GetTexture();
 					fsrDesc.DepthInput = depthRT->GetTexture();
 					fsrDesc.MotionVectors = motionRT->GetTexture();
+					fsrDesc.ReactiveMask = (reactiveRT && reactiveRT->GetTexture()) ? reactiveRT->GetTexture() : nullptr;
 					fsrDesc.OutputColor = outRT->GetTexture();
 					fsrDesc.RenderWidth = width;
 					fsrDesc.RenderHeight = height;
@@ -759,6 +808,14 @@ CameraBuffer Engine::DeferredSceneRenderer::PrepareTemporalAA(const CameraBuffer
 				m_FSRActive = false;
 			}
 
+			if (rhi)
+			{
+				if (const auto* reactiveRT = RenderTargetManager::Get().GetRenderTarget(inputs[5]); reactiveRT && reactiveRT->GetTexture())
+				{
+					RHI::RHIResourceBarrier reactiveBarrier{ reactiveRT->GetTexture(), nullptr, RHI::ERHIResourceState::ShaderResource, false };
+					(void)rhi->ResourceBarriers(&reactiveBarrier, 1);
+				}
+			}
 			SamplerDesc samplerDesc{};
 			samplerDesc.AddressU = samplerDesc.AddressV = samplerDesc.AddressW = ESamplerAddressMode::Clamp;
 			auto* sampler = SamplerManager::Get().GetOrCreateSampler(samplerDesc);

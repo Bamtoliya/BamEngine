@@ -165,6 +165,10 @@ namespace Engine
         PROPERTY(EDITABLE, ALLOW_MISSING, CATEGORY("CATEGORY_AMBIENT"), DISPLAY_NAME("PROP_SHADOW_AMBIENT_FLOOR"), RANGE(0.0f, 1.0f, 0.01f))
         f32 ShadowAmbientFloor = 0.15f;
 
+        // 물리 광량 병행 모드(P2-2): true면 태양 직접광에 대기 투과율(레일리·미 산란) 감쇠를 자동 반영하고 ShadowAmbientFloor를 0으로 정렬한다.
+        PROPERTY(EDITABLE, ALLOW_MISSING, CATEGORY("CATEGORY_AMBIENT"), DISPLAY_NAME("PROP_SKY_USE_PHYSICAL_UNITS"))
+        bool UsePhysicalUnits = false;
+
         [[nodiscard]] vec3 GetSunDirection() const
         {
             const f32 hour = glm::radians((TimeOfDay - 12.0f) * 15.0f);

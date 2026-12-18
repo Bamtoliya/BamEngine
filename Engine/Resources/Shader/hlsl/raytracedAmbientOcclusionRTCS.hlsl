@@ -3,12 +3,20 @@
 // 차폐 대상은 TLAS의 그림자 캐스터(정적 불투명 메시)뿐이다. 스킨드·동적 메시와 지형은 가리지 못한다.
 // 표본이 적어 노이즈가 크며 ambientOcclusionTemporalCS가 누적한다.
 #include "ambientOcclusion.hlsli"
+#include "raytracing.hlsli"
 
 // RaytracingInstanceData.h와 같다.
 static const uint RAYTRACING_MASK_SHADOW = 1u;
 
 RaytracingAccelerationStructure gSceneTLAS : register(t13, space3);
 RWTexture2D<float> gRawOcclusion : register(u2, space3);
+
+bool AcceptAOCandidate(uint instanceIndex, uint primitiveIndex, float2 barycentrics)
+{
+	if (gAOParams.InstanceTable == INVALID_BINDLESS_INDEX)
+		return true;
+	return PassesAlphaTest(LoadRaytracedInstance(gAOParams.InstanceTable, instanceIndex), primitiveIndex, barycentrics);
+}
 
 float3 CosineSampleHemisphere(float3 normal, float u1, float u2)
 {
@@ -51,12 +59,29 @@ void main(uint3 dispatchId : SV_DispatchThreadID)
 		ray.TMin = 0.0f;
 		ray.TMax = gAOParams.Radius;
 
-		// 막혔는지만 필요하므로 첫 교차에서 끝낸다.
-		RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES | RAY_FLAG_FORCE_OPAQUE> query;
-		query.TraceRayInline(gSceneTLAS, RAY_FLAG_NONE, RAYTRACING_MASK_SHADOW, ray);
-		query.Proceed();
-		if (query.CommittedStatus() != COMMITTED_TRIANGLE_HIT)
-			visible += 1.0f;
+		// Bindless 인스턴스 표가 유효하면 Masked 재질 알파 구멍을 통과시킨다.
+		if (gAOParams.InstanceTable != INVALID_BINDLESS_INDEX)
+		{
+			RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> query;
+			query.TraceRayInline(gSceneTLAS, RAY_FLAG_NONE, RAYTRACING_MASK_SHADOW, ray);
+			while (query.Proceed())
+			{
+				if (query.CandidateType() == CANDIDATE_NON_OPAQUE_TRIANGLE &&
+					AcceptAOCandidate(query.CandidateInstanceID(), query.CandidatePrimitiveIndex(), query.CandidateTriangleBarycentrics()))
+					query.CommitNonOpaqueTriangleHit();
+			}
+			if (query.CommittedStatus() != COMMITTED_TRIANGLE_HIT)
+				visible += 1.0f;
+		}
+		else
+		{
+			// 막혔는지만 필요하므로 첫 교차에서 끝낸다.
+			RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES | RAY_FLAG_FORCE_OPAQUE> query;
+			query.TraceRayInline(gSceneTLAS, RAY_FLAG_NONE, RAYTRACING_MASK_SHADOW, ray);
+			query.Proceed();
+			if (query.CommittedStatus() != COMMITTED_TRIANGLE_HIT)
+				visible += 1.0f;
+		}
 	}
 
 	gRawOcclusion[dispatchId.xy] = visible / rayCount;

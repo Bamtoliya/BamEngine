@@ -400,8 +400,13 @@ void ViewportDeferredPipeline::Submit(const CameraBuffer& cameraBuffer, Engine::
 		: (m_UpscalingQuality != Engine::EUpscalingQuality::Native);
 	const bool forceTemporalForUpscaling =
 		isUpscalingActive && (m_AntiAliasingMode == Engine::EAntiAliasingMode::Inherit);
-	m_SceneRenderer.SetTemporalAAEnabled(m_EffectiveAntiAliasingMode == Engine::EAntiAliasingMode::TAA || forceTemporalForUpscaling);
-	m_SceneRenderer.SetUpscalingSharpness(isUpscalingActive ? m_UpscalingSharpness : 0.0f);
+	const bool taaEnabled = m_EffectiveAntiAliasingMode == Engine::EAntiAliasingMode::TAA || forceTemporalForUpscaling;
+	m_SceneRenderer.SetTemporalAAEnabled(taaEnabled);
+	// Native 100% TAA에서도 기본 0.25 내장 CAS를 허용해 TAA 흐림을 완화한다(사용자 슬라이더 0이면 비활성).
+	const float effectiveSharpness = isUpscalingActive
+		? m_UpscalingSharpness
+		: (taaEnabled ? (std::min)(m_UpscalingSharpness, 0.25f) : 0.0f);
+	m_SceneRenderer.SetUpscalingSharpness(effectiveSharpness);
 	m_SceneRenderer.SetAmbientOcclusionOverrides(occlusionOverrides);
 	m_SceneRenderer.SetProbeGIOverrides(probeGIOverrides);
 	m_SceneRenderer.SetOrderIndependentTransparency(m_OrderIndependentTransparency);

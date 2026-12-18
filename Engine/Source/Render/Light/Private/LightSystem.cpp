@@ -174,7 +174,11 @@ void LightSystem::UpdateLights(entt::registry& registry)
 		if (entity == celestial.Sun)
 			result.Intensity *= sunTransmission;
 		if (syncSun)
+		{
 			result.Intensity *= celestial.SunVisibility;
+			if (celestial.UsePhysicalUnits)
+				result.Color *= celestial.SunTransmittance;
+		}
 		else if (syncMoon)
 			result.Intensity *= celestial.MoonVisibility;
 		result.ShadowStrength = glm::clamp(light.ShadowStrength, 0.0f, 1.0f);

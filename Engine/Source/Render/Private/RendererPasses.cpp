@@ -305,32 +305,36 @@ EResult Renderer::RenderShadowJob(f32 dt, RenderPass* pass, RenderPassID pid, co
 			// 1) Directional Light CSM (사분면 0, 1, 2). 캐스케이드는 이 패스를 등록한 뷰의 카메라를 덮는다.
 			DirectionalShadowCascades cascades;
 			const bool hasCascades = LightManager::Get().BuildDirectionalCascades(job.hasViewCamera ? &job.viewCamera : nullptr, cascades);
-			for (uint32 c = 0; hasCascades && c < MAX_SHADOW_CASCADES; ++c)
 			{
-				CameraBuffer cascadeCam = cascades.Cameras[c];
-				setShadowEnvironment(cascadeCam);
-				if (IsFailure(m_RHI->BindConstantBuffer(&cascadeCam, sizeof(CameraBuffer), 0)))
+				struct ScopedPancaking { bool& flag; bool prev; ScopedPancaking(bool& f, bool v) : flag(f), prev(f) { flag = v; } ~ScopedPancaking() { flag = prev; } };
+				const ScopedPancaking pancakingScope(m_DirectionalShadowPancaking, true);
+				for (uint32 c = 0; hasCascades && c < MAX_SHADOW_CASCADES; ++c)
 				{
-					ENGINE_LOG_ERROR("Failed to bind shadow cascade camera buffer. Cascade: {}", c);
-					return EResult::Fail;
-				}
+					CameraBuffer cascadeCam = cascades.Cameras[c];
+					setShadowEnvironment(cascadeCam);
+					if (IsFailure(m_RHI->BindConstantBuffer(&cascadeCam, sizeof(CameraBuffer), 0)))
+					{
+						ENGINE_LOG_ERROR("Failed to bind shadow cascade camera buffer. Cascade: {}", c);
+						return EResult::Fail;
+					}
 
-				const int32 vpX = static_cast<int32>((c % 2) * halfW);
-				const int32 vpY = static_cast<int32>((c / 2) * halfH);
-				const EResult viewportResult = m_RHI->SetViewport(vpX, vpY, halfW, halfH);
-				if (IsFailure(viewportResult))
-				{
-					ENGINE_LOG_ERROR("Failed to set shadow cascade viewport. Cascade: {}", c);
-					return viewportResult;
-				}
+					const int32 vpX = static_cast<int32>((c % 2) * halfW);
+					const int32 vpY = static_cast<int32>((c / 2) * halfH);
+					const EResult viewportResult = m_RHI->SetViewport(vpX, vpY, halfW, halfH);
+					if (IsFailure(viewportResult))
+					{
+						ENGINE_LOG_ERROR("Failed to set shadow cascade viewport. Cascade: {}", c);
+						return viewportResult;
+					}
 
-				rasterOnly = filterCascades;
-				// 최원거리 CSM 캐스케이드(c >= 2)는 식생 그림자 시인성이 낮아 GPU 비용 절감을 위해 생략한다.
-				const EResult result = renderShadowCasters(cascadeCam, c < 2u);
-				if (IsFailure(result))
-				{
-					ENGINE_LOG_ERROR("Shadow mesh rendering failed for cascade: {}", c);
-					return result;
+					rasterOnly = filterCascades;
+					// 최원거리 CSM 캐스케이드(c >= 2)는 식생 그림자 시인성이 낮아 GPU 비용 절감을 위해 생략한다.
+					const EResult result = renderShadowCasters(cascadeCam, c < 2u);
+					if (IsFailure(result))
+					{
+						ENGINE_LOG_ERROR("Shadow mesh rendering failed for cascade: {}", c);
+						return result;
+					}
 				}
 			}
 

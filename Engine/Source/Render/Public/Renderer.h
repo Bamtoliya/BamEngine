@@ -282,6 +282,8 @@ private: // 순서 무관 투명·다층 굴절
 	bool m_OrderIndependentDraw = false;
 	// 반투명 투과율 섀도 패스를 그리는 동안 true. 메시 파이프라인이 투과율 곱셈·최소 깊이 블렌드와 투과율 픽셀 셰이더를 쓴다.
 	bool m_ShadowTransmittanceDraw = false;
+	// 방향광 직교 CSM 캐스케이드를 그리는 동안 true. 상류 캐스터 Near 평면 클리핑을 끄기 위해 DepthClipEnable=false를 적용한다.
+	bool m_DirectionalShadowPancaking = false;
 	// 다층 굴절용. 반투명 패스를 끊고 다시 열 때 패스 상태를 다시 묶는다. 해당 패스를 그리는 동안만 설정된다.
 	std::function<EResult()> m_PassStateRebind;
 private: //ECS Based Render Queue

@@ -35,6 +35,7 @@ std::vector<Engine::DeferredProfileShader> Engine::GetDeferredProfileShaders(con
 		{ L"Resources/Shader/foliageTrailCS", L"foliageTrailCS.cso", Stage::Compute, true },
 		{ L"Resources/Shader/worldStampCS", L"worldStampCS.cso", Stage::Compute, true },
 		{ L"Resources/Shader/resolveCameraMotionCS", L"resolveCameraMotionCS.cso", Stage::Compute, true },
+		{ L"Resources/Shader/generateReactiveMaskCS", L"generateReactiveMaskCS.cso", Stage::Compute, true },
 		{ L"Resources/Shader/ScreenSpaceReflectionCS", L"screenSpaceReflectionCS.cso", Stage::Compute, true },
 		{ L"Resources/Shader/RaytracedShadowMaskRTCS", L"raytracedShadowMaskRTCS.cso", Stage::Compute, true },
 		{ L"Resources/Shader/GBufferVS", L"gbufferVS.cso", Stage::Vertex },

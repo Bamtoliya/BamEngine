@@ -50,7 +50,10 @@ namespace Engine
     
         PROPERTY(EDITABLE, ALLOW_MISSING)
         uint32 MaxAnisotropy = 1;
-    
+
+        PROPERTY(EDITABLE, ALLOW_MISSING)
+        f32 MipLODBias = 0.0f;
+
         PROPERTY(EDITABLE, COLOR)
         vec4 BorderColor = vec4(0.f);
 
@@ -63,6 +66,7 @@ namespace Engine
                 && AddressV == other.AddressV
                 && AddressW == other.AddressW
                 && MaxAnisotropy == other.MaxAnisotropy
+                && MipLODBias == other.MipLODBias
                 && BorderColor.x == other.BorderColor.x
                 && BorderColor.y == other.BorderColor.y
                 && BorderColor.z == other.BorderColor.z
@@ -85,6 +89,7 @@ struct std::hash<Engine::SamplerDesc>
         ::HashCombine(seed, std::hash<int>{}(static_cast<int>(desc.AddressV)));
         ::HashCombine(seed, std::hash<int>{}(static_cast<int>(desc.AddressW)));
         ::HashCombine(seed, std::hash<Engine::uint32>{}(desc.MaxAnisotropy));
+        ::HashCombine(seed, std::hash<float>{}(desc.MipLODBias));
         ::HashCombine(seed, std::hash<float>{}(desc.BorderColor.x));
         ::HashCombine(seed, std::hash<float>{}(desc.BorderColor.y));
         ::HashCombine(seed, std::hash<float>{}(desc.BorderColor.z));

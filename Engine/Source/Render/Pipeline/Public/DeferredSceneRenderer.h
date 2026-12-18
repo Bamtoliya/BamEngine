@@ -34,6 +34,7 @@ struct SceneEnvironment;
 struct ProbeGIVolumeData
 {
 	ProbeGrid::GridDesc Grid{};
+	uint64 VolumeKey = 0u;
 	uint32 RaysPerProbe = 128u;
 	int32 ProbesPerFrame = 512;
 	f32 Hysteresis = 0.97f;
@@ -106,6 +107,7 @@ public:
 	void SetUpscalerBackend(EUpscalerBackend backend) { m_UpscalerBackend = backend; }
 	[[nodiscard]] EUpscalerBackend GetUpscalerBackend() const { return m_UpscalerBackend; }
 	[[nodiscard]] bool IsFSRActive() const { return m_FSRActive; }
+	[[nodiscard]] bool HasUpscaledOutput() const { return m_UpscaledOutputActive; }
 	[[nodiscard]] const std::wstring& GetFSROutputRTName() const { return m_FSROutputRTName; }
 	// 프로브 GI도 기본이 꺼짐이고 같은 순서로 덮어쓴다. 켜져 있어도 활성 ProbeGIVolumeComponent가 없거나 장치가 반사를 지원하지 않으면 쓰지 않는다.
 	// 프로브를 광선으로 갱신해 아틀라스(렌더 타깃 목록의 <위치 타깃>_ProbeGIIrradiance·_ProbeGIDistance)에 쓰고,
@@ -172,6 +174,7 @@ private:
 	// 조건과 주의는 반사와 같으며, 광원·환경광 텍스처를 먼저 바인딩해야 한다. env는 볼륨 밖 닿은 면과 하늘의 환경광이다.
 	bool DispatchProbeGIUpdate(class RHI& rhi, Scene* scene, RenderPassID viewID, const std::wstring& positionTargetName,
 		const ProbeGIVolumeData& volume, const RaytracedReflectionInputs& env, ProbeGIAtlases& atlases);
+	static void ReleaseSharedProbeGICache(const DeferredSceneRenderer* owner);
 	// 이 렌더러가 소유하는 타깃. ownedName에 이름을 기록하고 크기가 바뀌면 다시 만든다. 기본은 Compute 쓰기용이다.
 	class RenderTarget* EnsureOwnedTarget(const std::wstring& name, ETextureFormat format, uint32 width, uint32 height, std::wstring& ownedName,
 		ETextureUsage usage = ETextureUsage::Sampler | ETextureUsage::ComputeReadWrite, const vec4& clearColor = vec4(0.0f, 0.0f, 0.0f, 1.0f));
@@ -398,6 +401,7 @@ private:
 	bool m_TemporalAAEnabled = false;
 	bool m_TemporalAAActive = false;
 	bool m_FSRActive = false;
+	bool m_UpscaledOutputActive = false;
 	uint32 m_UpscalingDisplayWidth = 0;
 	uint32 m_UpscalingDisplayHeight = 0;
 	f32 m_UpscalingSharpness = 0.0f;
@@ -407,8 +411,8 @@ private:
 	uint32 m_ExternalUpscalerHeight = 0;
 	std::wstring m_FSROutputRTName;
 	vec2 m_TemporalJitterNDC{ 0.0f };
-	// 움직인 물체의 이동량, 이전 결과(두 장을 번갈아 쓴다)
-	enum ETemporalTarget { TemporalMotion, TemporalColor0, TemporalColor1, TemporalTargetCount };
+	// 움직인 물체의 이동량, 이전 결과(두 장을 번갈아 쓴다), 반투명/파티클 Reactive Mask
+	enum ETemporalTarget { TemporalMotion, TemporalColor0, TemporalColor1, TemporalReactive, TemporalTargetCount };
 	std::array<std::wstring, TemporalTargetCount> m_TemporalTargetNames;
 	TemporalHistory m_TemporalHistory;
 	MotionHistory m_MotionHistory;
@@ -420,6 +424,7 @@ private:
 	bool m_MotionFoliageShaderMissing = false;
 	f32 m_PreviousMotionTime = 0.0f;
 	bool m_ResolveCameraMotionShaderMissing = false;
+	bool m_GenerateReactiveMaskShaderMissing = false;
 	bool m_TemporalFailureLogged = false;
 
 	AmbientOcclusionOverrides m_AmbientOcclusionOverrides;

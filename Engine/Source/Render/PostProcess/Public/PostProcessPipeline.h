@@ -73,6 +73,7 @@ private:
 	RenderPassID m_FXAAPassID = INVALID_PASS_ID;
 	wstring m_PPRTNames[2];
 	wstring m_HdrRTNames[2];
+	uint32 m_HdrUnusedFrames[2] = { 0u, 0u };
 	const void* m_HistoryScene = nullptr;
 	PostProcessSceneInputs m_SceneInputs;
 	bool m_HasSceneInputs = false;

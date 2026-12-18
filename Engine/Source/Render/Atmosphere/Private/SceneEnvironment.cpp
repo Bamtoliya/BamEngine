@@ -1,4 +1,5 @@
 #include "SceneEnvironment.h"
+#include "AtmosphereTransmittance.h"
 #include "WaterQuery.h"
 
 #include "ComponentEnable.h"
@@ -135,6 +136,10 @@ namespace
 
 		result.SunVisibility = glm::smoothstep(0.0f, std::sin(glm::radians(4.0f)), result.SunDirection.y);
 		result.SyncDirectionalLights = validTime && sky->AutoSyncDirectionalLight;
+		result.UsePhysicalUnits = sky->UsePhysicalUnits;
+		result.SunTransmittance = result.UsePhysicalUnits
+			? SampleAtmosphereTransmittance(result.SunDirection.y)
+			: vec3(1.0f, 1.0f, 1.0f);
 		result.SunColor = sky->CustomSunColor;
 		result.SunIntensity = sky->CustomSunIntensity;
 		if (const auto* sun = result.SyncDirectionalLights ? registry.try_get<LightComponent>(result.Sun) : nullptr)

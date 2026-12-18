@@ -22,6 +22,7 @@ Texture2D gColor : register(t1, space3);     // 이번 프레임의 HDR 장면
 Texture2D gHistory : register(t2, space3);   // 이전 결과(밝기를 누른 값)
 Texture2D gMotion : register(t3, space3);    // 움직인 물체의 UV 이동량
 Texture2D<float> gDepth : register(t4, space3);
+Texture2D<float> gReactive : register(t5, space3); // 반투명·파티클·수면 반응도(R8_UNORM)
 SamplerState gSampler : register(s0, space3);
 
 // 모션 벡터 타깃의 지우기 값. 움직인 물체가 없는 픽셀이다.
@@ -121,13 +122,16 @@ float3 SampleHistory(float2 uv, float2 size)
 
 PS_OUTPUT main(PS_INPUT input)
 {
-	uint2 size;
-	gColor.GetDimensions(size.x, size.y);
-	const int2 pixel = int2(input.Position.xy);
-	const float2 uv = (float2(pixel) + 0.5f) / float2(size);
-	const float4 center = gColor.Load(int3(pixel, 0));
+	uint2 renderSize, displaySize;
+	gColor.GetDimensions(renderSize.x, renderSize.y);
+	gHistory.GetDimensions(displaySize.x, displaySize.y);
+	const int2 outPixel = int2(input.Position.xy);
+	const float2 uv = (float2(outPixel) + 0.5f) / float2(max(displaySize, uint2(1u, 1u)));
+	const float2 renderPos = uv * float2(renderSize);
+	const int2 basePixel = clamp(int2(floor(renderPos)), int2(0, 0), int2(renderSize) - 1);
+	const float4 center = gColor.Load(int3(basePixel, 0));
 
-	// 1. 주변 9픽셀의 범위와, 지터를 되돌린 이번 프레임의 색
+	// 1. 내부 렌더 해상도 3x3 이웃 범위와, 출력 픽셀 위치 기준 지터 보정 샘플 재구성(NativeTSR 업스케일링 지원)
 	float3 mean = float3(0.0f, 0.0f, 0.0f);
 	float3 squared = float3(0.0f, 0.0f, 0.0f);
 	float3 minimum = float3(1e6f, 1e6f, 1e6f);
@@ -135,21 +139,21 @@ PS_OUTPUT main(PS_INPUT input)
 	float3 filtered = float3(0.0f, 0.0f, 0.0f);
 	float filteredWeight = 0.0f;
 	// 움직이는 물체의 가장자리도 물체와 함께 움직이도록 가장 가까운 면의 이동량을 쓴다.
-	int2 nearestPixel = pixel;
+	int2 nearestPixel = basePixel;
 	float nearestDistance = 1e30f;
 	bool hasSurface = false;
 	for (int y = -1; y <= 1; ++y)
 	{
 		for (int x = -1; x <= 1; ++x)
 		{
-			const int2 tap = clamp(pixel + int2(x, y), int2(0, 0), int2(size) - 1);
+			const int2 tap = clamp(basePixel + int2(x, y), int2(0, 0), int2(renderSize) - 1);
 			const float3 value = ToYCoCg(Compress(gColor.Load(int3(tap, 0)).rgb));
 			mean += value;
 			squared += value * value;
 			minimum = min(minimum, value);
 			maximum = max(maximum, value);
 
-			const float2 offset = float2(x, y) - gParams.JitterPixels;
+			const float2 offset = (float2(tap) + 0.5f) - renderPos - gParams.JitterPixels;
 			const float weight = exp(-2.29f * dot(offset, offset));
 			filtered += value * weight;
 			filteredWeight += weight;
@@ -166,11 +170,11 @@ PS_OUTPUT main(PS_INPUT input)
 			}
 		}
 	}
-	filtered /= filteredWeight;
+	filtered /= max(filteredWeight, 1e-5f);
 	mean /= 9.0f;
 	const float3 deviation = sqrt(max(squared / 9.0f - mean * mean, 0.0f));
 
-	// 2. 이전 결과 (깊이 Disocclusion 리젝션 포함)
+	// 2. 이전 결과 (출력 해상도 Catmull-Rom + 깊이 Disocclusion 리젝션 + Reactive Mask)
 	float3 result = filtered;
 	float motionSpeed = 0.0f;
 	float2 motion;
@@ -180,7 +184,7 @@ PS_OUTPUT main(PS_INPUT input)
 		const float2 previousUV = uv + motion;
 		if (all(previousUV >= 0.0f) && all(previousUV <= 1.0f))
 		{
-			float3 history = ToYCoCg(SampleHistory(previousUV, float2(size)));
+			float3 history = ToYCoCg(SampleHistory(previousUV, float2(displaySize)));
 			const float3 low = max(minimum, mean - deviation * 1.25f);
 			const float3 high = min(maximum, mean + deviation * 1.25f);
 			// 범위의 중심 쪽으로 당겨 자른다. 축마다 따로 자르면 없던 색이 생긴다.
@@ -209,10 +213,11 @@ PS_OUTPUT main(PS_INPUT input)
 				}
 			}
 
-			motionSpeed = length(motion * float2(size));
+			motionSpeed = length(motion * float2(displaySize));
+			const float reactive = gReactive.Load(int3(basePixel, 0));
 			const float blendFactor = max(
-				lerp(gParams.StillBlend, gParams.MovingBlend, saturate(motionSpeed / 8.0f)),
-				disocclusion);
+				max(lerp(gParams.StillBlend, gParams.MovingBlend, saturate(motionSpeed / 8.0f)), disocclusion),
+				reactive * 0.85f);
 			result = lerp(history, filtered, blendFactor);
 		}
 	}
