@@ -1370,6 +1370,85 @@
       ]
     },
     {
+      "name": "EParticleFluidBudget",
+      "qualifiedName": "Engine::EParticleFluidBudget",
+      "access": "none",
+      "isScoped": true,
+      "isUnsigned": true,
+      "underlyingType": "uint32",
+      "metadata": {
+        "DisplayName": "ENUM_PARTICLE_FLUID_BUDGET"
+      },
+      "entries": [
+        {
+          "name": "Low",
+          "value": 0
+        },
+        {
+          "name": "Medium",
+          "value": 1
+        },
+        {
+          "name": "High",
+          "value": 2
+        },
+        {
+          "name": "Ultra",
+          "value": 3
+        }
+      ]
+    },
+    {
+      "name": "EParticleFluidEmitterShape",
+      "qualifiedName": "Engine::EParticleFluidEmitterShape",
+      "access": "none",
+      "isScoped": true,
+      "isUnsigned": true,
+      "underlyingType": "uint32",
+      "metadata": {
+        "DisplayName": "ENUM_PARTICLE_FLUID_EMITTER_SHAPE"
+      },
+      "entries": [
+        {
+          "name": "Box",
+          "value": 0
+        },
+        {
+          "name": "Nozzle",
+          "value": 1
+        },
+        {
+          "name": "Sphere",
+          "value": 2
+        }
+      ]
+    },
+    {
+      "name": "EParticleFluidSurfaceMode",
+      "qualifiedName": "Engine::EParticleFluidSurfaceMode",
+      "access": "none",
+      "isScoped": true,
+      "isUnsigned": true,
+      "underlyingType": "uint32",
+      "metadata": {
+        "DisplayName": "ENUM_PARTICLE_FLUID_SURFACE_MODE"
+      },
+      "entries": [
+        {
+          "name": "DebugSpheres",
+          "value": 0
+        },
+        {
+          "name": "SdfVolume3D",
+          "value": 1
+        },
+        {
+          "name": "ScreenSpaceFluid",
+          "value": 2
+        }
+      ]
+    },
+    {
       "name": "EParticlePlayState",
       "qualifiedName": "Engine::EParticlePlayState",
       "access": "none",
@@ -17818,6 +17897,363 @@
             "RangeMax": 100,
             "RangeMin": 0,
             "Step": 0.050000000000000003
+          }
+        }
+      ],
+      "functions": []
+    },
+    {
+      "name": "ParticleFluidVolumeComponent",
+      "qualifiedName": "Engine::ParticleFluidVolumeComponent",
+      "kind": "struct",
+      "access": "none",
+      "isAbstract": false,
+      "bases": [],
+      "metadata": {
+        "Category": "CATEGORY_RENDER",
+        "Component": true,
+        "DisplayName": "STRUCT_PARTICLE_FLUID_VOLUME"
+      },
+      "properties": [
+        {
+          "name": "IsEnabled",
+          "qualifiedName": "Engine::ParticleFluidVolumeComponent::IsEnabled",
+          "access": "public",
+          "type": "bool",
+          "canonicalType": "bool",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "ComponentEnable": true,
+            "DisplayName": "PROP_ENABLED",
+            "Editable": true,
+            "Optional": true
+          }
+        },
+        {
+          "name": "SurfaceMode",
+          "qualifiedName": "Engine::ParticleFluidVolumeComponent::SurfaceMode",
+          "access": "public",
+          "type": "EParticleFluidSurfaceMode",
+          "canonicalType": "enum Engine::EParticleFluidSurfaceMode",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_PBF_RENDERING",
+            "DisplayName": "PROP_PBF_SURFACE_MODE",
+            "Editable": true,
+            "Optional": true
+          }
+        },
+        {
+          "name": "EmitterShape",
+          "qualifiedName": "Engine::ParticleFluidVolumeComponent::EmitterShape",
+          "access": "public",
+          "type": "EParticleFluidEmitterShape",
+          "canonicalType": "enum Engine::EParticleFluidEmitterShape",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_PBF_EMITTER",
+            "DisplayName": "PROP_PBF_EMITTER_SHAPE",
+            "Editable": true,
+            "Optional": true
+          }
+        },
+        {
+          "name": "ParticleBudget",
+          "qualifiedName": "Engine::ParticleFluidVolumeComponent::ParticleBudget",
+          "access": "public",
+          "type": "EParticleFluidBudget",
+          "canonicalType": "enum Engine::EParticleFluidBudget",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_PBF_SIMULATION",
+            "DisplayName": "PROP_PBF_PARTICLE_BUDGET",
+            "Editable": true,
+            "Optional": true
+          }
+        },
+        {
+          "name": "BoundsHalfExtents",
+          "qualifiedName": "Engine::ParticleFluidVolumeComponent::BoundsHalfExtents",
+          "access": "public",
+          "type": "vec3",
+          "canonicalType": "struct glm::vec<3, float>",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_FLUID_BOUNDS",
+            "DisplayName": "PROP_FLUID_BOUNDS_HALF_EXTENTS",
+            "Editable": true,
+            "Optional": true,
+            "Range": "0.5f, 100.0f, 0.1f",
+            "RangeMax": 100,
+            "RangeMin": 0.5,
+            "Step": 0.10000000000000001
+          }
+        },
+        {
+          "name": "EmitterOffset",
+          "qualifiedName": "Engine::ParticleFluidVolumeComponent::EmitterOffset",
+          "access": "public",
+          "type": "vec3",
+          "canonicalType": "struct glm::vec<3, float>",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_PBF_EMITTER",
+            "DisplayName": "PROP_PBF_EMITTER_OFFSET",
+            "Editable": true,
+            "Optional": true,
+            "Range": "-100.0f, 100.0f, 0.1f",
+            "RangeMax": 100,
+            "RangeMin": -100,
+            "Step": 0.10000000000000001
+          }
+        },
+        {
+          "name": "EmitterHalfExtents",
+          "qualifiedName": "Engine::ParticleFluidVolumeComponent::EmitterHalfExtents",
+          "access": "public",
+          "type": "vec3",
+          "canonicalType": "struct glm::vec<3, float>",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_PBF_EMITTER",
+            "DisplayName": "PROP_PBF_EMITTER_HALF_EXTENTS",
+            "Editable": true,
+            "Optional": true,
+            "Range": "0.05f, 50.0f, 0.05f",
+            "RangeMax": 50,
+            "RangeMin": 0.050000000000000003,
+            "Step": 0.050000000000000003
+          }
+        },
+        {
+          "name": "ParticleRadius",
+          "qualifiedName": "Engine::ParticleFluidVolumeComponent::ParticleRadius",
+          "access": "public",
+          "type": "f32",
+          "canonicalType": "float",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_PBF_SIMULATION",
+            "DisplayName": "PROP_PBF_PARTICLE_RADIUS",
+            "Editable": true,
+            "Optional": true,
+            "Range": "0.02f, 1.0f, 0.01f",
+            "RangeMax": 1,
+            "RangeMin": 0.02,
+            "Step": 0.01
+          }
+        },
+        {
+          "name": "RestDensity",
+          "qualifiedName": "Engine::ParticleFluidVolumeComponent::RestDensity",
+          "access": "public",
+          "type": "f32",
+          "canonicalType": "float",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_PBF_SIMULATION",
+            "DisplayName": "PROP_PBF_REST_DENSITY",
+            "Editable": true,
+            "Optional": true,
+            "Range": "100.0f, 5000.0f, 10.0f",
+            "RangeMax": 5000,
+            "RangeMin": 100,
+            "Step": 10
+          }
+        },
+        {
+          "name": "Viscosity",
+          "qualifiedName": "Engine::ParticleFluidVolumeComponent::Viscosity",
+          "access": "public",
+          "type": "f32",
+          "canonicalType": "float",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_PBF_SIMULATION",
+            "DisplayName": "PROP_PBF_VISCOSITY",
+            "Editable": true,
+            "Optional": true,
+            "Range": "0.0f, 1.0f, 0.005f",
+            "RangeMax": 1,
+            "RangeMin": 0,
+            "Step": 0.0050000000000000001
+          }
+        },
+        {
+          "name": "SurfaceTension",
+          "qualifiedName": "Engine::ParticleFluidVolumeComponent::SurfaceTension",
+          "access": "public",
+          "type": "f32",
+          "canonicalType": "float",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_PBF_SIMULATION",
+            "DisplayName": "PROP_PBF_SURFACE_TENSION",
+            "Editable": true,
+            "Optional": true,
+            "Range": "0.0f, 0.1f, 0.001f",
+            "RangeMax": 0.10000000000000001,
+            "RangeMin": 0,
+            "Step": 0.001
+          }
+        },
+        {
+          "name": "EmissionRate",
+          "qualifiedName": "Engine::ParticleFluidVolumeComponent::EmissionRate",
+          "access": "public",
+          "type": "f32",
+          "canonicalType": "float",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_PBF_EMITTER",
+            "DisplayName": "PROP_PBF_EMISSION_RATE",
+            "Editable": true,
+            "Optional": true,
+            "Range": "0.0f, 20000.0f, 50.0f",
+            "RangeMax": 20000,
+            "RangeMin": 0,
+            "Step": 50
+          }
+        },
+        {
+          "name": "InitialVelocity",
+          "qualifiedName": "Engine::ParticleFluidVolumeComponent::InitialVelocity",
+          "access": "public",
+          "type": "vec3",
+          "canonicalType": "struct glm::vec<3, float>",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_PBF_EMITTER",
+            "DisplayName": "PROP_PBF_INITIAL_VELOCITY",
+            "Editable": true,
+            "Optional": true,
+            "Range": "-50.0f, 50.0f, 0.1f",
+            "RangeMax": 50,
+            "RangeMin": -50,
+            "Step": 0.10000000000000001
+          }
+        },
+        {
+          "name": "LiquidColor",
+          "qualifiedName": "Engine::ParticleFluidVolumeComponent::LiquidColor",
+          "access": "public",
+          "type": "vec3",
+          "canonicalType": "struct glm::vec<3, float>",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_PBF_RENDERING",
+            "Color": "",
+            "DisplayName": "PROP_PBF_LIQUID_COLOR",
+            "Editable": true,
+            "Optional": true
+          }
+        },
+        {
+          "name": "EnableWhitewater",
+          "qualifiedName": "Engine::ParticleFluidVolumeComponent::EnableWhitewater",
+          "access": "public",
+          "type": "bool",
+          "canonicalType": "bool",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_PBF_RENDERING",
+            "DisplayName": "PROP_PBF_ENABLE_WHITEWATER",
+            "Editable": true,
+            "Optional": true
+          }
+        },
+        {
+          "name": "EnableTerrainCollision",
+          "qualifiedName": "Engine::ParticleFluidVolumeComponent::EnableTerrainCollision",
+          "access": "public",
+          "type": "bool",
+          "canonicalType": "bool",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_FLUID_INTERACTION",
+            "DisplayName": "PROP_PBF_ENABLE_TERRAIN_COLLISION",
+            "Editable": true,
+            "Optional": true
+          }
+        },
+        {
+          "name": "ContainInBox",
+          "qualifiedName": "Engine::ParticleFluidVolumeComponent::ContainInBox",
+          "access": "public",
+          "type": "bool",
+          "canonicalType": "bool",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_FLUID_BOUNDS",
+            "DisplayName": "PROP_PBF_CONTAIN_IN_BOX",
+            "Editable": true,
+            "Optional": true
+          }
+        },
+        {
+          "name": "EnableInteractors",
+          "qualifiedName": "Engine::ParticleFluidVolumeComponent::EnableInteractors",
+          "access": "public",
+          "type": "bool",
+          "canonicalType": "bool",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_FLUID_INTERACTION",
+            "DisplayName": "PROP_FLUID_ENABLE_INTERACTORS",
+            "Editable": true,
+            "Optional": true
+          }
+        },
+        {
+          "name": "UseSceneWind",
+          "qualifiedName": "Engine::ParticleFluidVolumeComponent::UseSceneWind",
+          "access": "public",
+          "type": "bool",
+          "canonicalType": "bool",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_FLUID_INTERACTION",
+            "DisplayName": "PROP_FLUID_USE_SCENE_WIND",
+            "Editable": true,
+            "Optional": true
           }
         }
       ],

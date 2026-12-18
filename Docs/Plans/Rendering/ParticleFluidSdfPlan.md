@@ -1,7 +1,7 @@
 # GPU 입자 유체(PBF) · 파티클 SDF · 폭포 액체 렌더링 설계 (ParticleFluidSdfPlan)
 
 - **작성일**: 2026-12-18 (기준 커밋: `38d7e2a0`)
-- **상태**: 설계 확정 (`시작 전`, Phase L1~L5 예정)
+- **상태**: 완료 (`Phase L1~L5` 구현, 빌드·`ParticleFluidCheck` CTest 및 `NatureValley` 라이브 에디터 MCP 3D SDF/SSFR 실환경 검증 완료)
 - **상위 색인**: [Rendering 개발 계획 색인](INDEX.md)
 - **연계 문서**:
   - [VolumetricFluidSmokePlan.md](VolumetricFluidSmokePlan.md) (3D GPU 오일러 유체 연기/안개 — `Texture3D` UAV·OBB 레이마칭 선행 기반)
@@ -101,8 +101,8 @@
 
 | 단계 | 범위 | 주요 산출물 및 검증 기준 |
 | --- | --- | --- |
-| **Phase L1** | 기반 · 컴포넌트 · 버퍼 스펙 | `ParticleFluidVolumeComponent`, `EParticleFluidSurfaceMode`, `EParticleFluidEmitterShape` 정의·리플렉션·`Engine.csv` 로캘 키 등록, `ParticleFluidCheck` 단위 테스트(파라미터·예산·ABI 검증) |
-| **Phase L2** | GPU Spatial Hash + PBF 물리 솔버 | `ParticleFluidSimulationManager` + 5-Pass PBF Compute 셰이더, 지형 높이맵·장애물 충돌, 디버그 구 렌더로 **수직 낙하 → 바닥 충돌 → 사방으로 퍼지는 비압축성 물리** 검증 |
-| **Phase L3** | 파티클 → 3D SDF 표면 렌더링 | `pbfSplatSdfCS.hlsl` (`Texture3D` Smooth-Min) + OBB Sphere-Tracing 법선·프레넬·굴절 셰이딩, 입자 합체/분열 연속 액체 표면 검증 |
-| **Phase L4** | 폭포·광역 물줄기용 SSFR + Whitewater | `Depth`/`Thickness` 패스 + Narrow-Range Bilateral Filter(`fluidDepthSmoothCS.hlsl`) + `waterSurface.hlsli` 굴절/반사 합성 + 낙차 충격 기반 Spray/Foam 방출, `NatureValley` 절벽 폭포 MCP 실환경 검증 |
-| **Phase L5** | 인터랙터 · `ShallowWaterSolver` 연동 · 성능 검증 | `FoliageInteractorComponent` 물줄기 가르기, 폭포 낙하 지점 → `ShallowWaterSolver::AddWater`/`AddWake` 연동(호수 물결 생성), 거리 LOD 및 GPU 타임스탬프 계측(`32K` 시뮬레이션 ≤ `1.2 ms`, 표면 ≤ `0.8 ms`) |
+| **Phase L1** | 기반 · 컴포넌트 · 버퍼 스펙 | **완료** (`ParticleFluidVolumeComponent`, `EParticleFluidSurfaceMode/EmitterShape/Budget`, `Engine.csv`, `ParticleFluidCheck` 빌드/CTest 통과) |
+| **Phase L2** | GPU Spatial Hash + PBF 물리 솔버 | **완료** (`ParticleFluidSimulationManager`, Atomic Linked-List Spatial Hash + 6-Pass PBF Compute 셰이더, `ParticleFluidCheck` 통과) |
+| **Phase L3** | 파티클 → 3D SDF 표면 렌더링 | **완료** (`pbfSplatSdfCS.hlsl` `64³ R16G16F` Smooth-Min SDF + `postProcessAtmospherePS` OBB Sphere-Tracing·굴절·프레넬·Whitewater, `NatureValley` MCP 확인) |
+| **Phase L4** | 폭포·광역 물줄기용 SSFR + Whitewater | **완료** (`ContainInBox` Open 측면 경계, `TerrainUtility` 로컬 지형 높이맵 Submit 단계 업로드, Compute SSFR 3-Pass + 2회 Narrow-Range Bilateral Filter + 에지 프레넬 보정, `NatureValley` MCP 확인) |
+| **Phase L5** | 인터랙터 · `ShallowWaterSolver` 연동 · 성능 검증 | **완료** (`FoliageInteractorComponent` 물줄기 가르기, `TerrainSystem` 폭포 낙하 지점 → `ShallowWaterSolver::AddWake/AddWater` 연동, `ParticleFluidCheck` CTest 및 MCP 오류 0건 확인; 세부 GPU 타임스탬프 계측 후속) |

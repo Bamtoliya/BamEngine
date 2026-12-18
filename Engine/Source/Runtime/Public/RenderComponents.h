@@ -15,6 +15,7 @@
 #include "FogComponent.h"
 #include "LocalFogVolumeComponent.h"
 #include "FluidSmokeVolumeComponent.h"
+#include "ParticleFluidVolumeComponent.h"
 #include "UnderwaterVolumeComponent.h"
 #include "DecalComponent.h"
 #include "VolumetricCloudComponent.h"

@@ -1,0 +1,151 @@
+#pragma once
+
+#include "ComponentAnnotations.h"
+#include "Types.h"
+
+namespace Engine
+{
+    ENUM(DISPLAY_NAME("ENUM_PARTICLE_FLUID_SURFACE_MODE"))
+    enum class EParticleFluidSurfaceMode : uint32
+    {
+        DebugSpheres = 0,     // 입자 디버그 구 렌더링 (물리 검증용)
+        SdfVolume3D = 1,      // 3D Texture SDF Splatting + OBB Sphere-Tracing (근경 액체·슬라임)
+        ScreenSpaceFluid = 2  // Screen-Space Fluid Rendering (폭포·광역 물줄기)
+    };
+
+    ENUM(DISPLAY_NAME("ENUM_PARTICLE_FLUID_EMITTER_SHAPE"))
+    enum class EParticleFluidEmitterShape : uint32
+    {
+        Box = 0,     // 폭포 상단 직사각형 영역
+        Nozzle = 1,  // 분수/호스 원형 노즐
+        Sphere = 2   // 구형 액체 덩어리
+    };
+
+    ENUM(DISPLAY_NAME("ENUM_PARTICLE_FLUID_BUDGET"))
+    enum class EParticleFluidBudget : uint32
+    {
+        Low = 0,     // 8,192
+        Medium = 1,  // 16,384
+        High = 2,    // 32,768
+        Ultra = 3    // 65,536
+    };
+
+    inline constexpr uint32 PBF_WORKGROUP_SIZE = 256u;
+    inline constexpr uint32 PBF_MAX_ACTIVE_VOLUMES = 2u;
+    inline constexpr uint32 PBF_HASH_TABLE_SIZE = 65536u;
+    inline constexpr uint32 PBF_SDF_GRID_DIMENSION = 64u;
+    inline constexpr uint32 PBF_DEFAULT_SOLVER_ITERATIONS = 4u;
+
+    // GPU PBF 입자 상태 구조체 (StructuredBuffer, 64 bytes)
+    struct GpuFluidParticleState
+    {
+        vec4 PositionAndAge{ 0.0f, 0.0f, 0.0f, -1.0f };       // xyz: 로컬 위치, w: 남은 수명 (< 0 비활성)
+        vec4 PredictedPosAndLambda{ 0.0f, 0.0f, 0.0f, 0.0f }; // xyz: 예측 위치 p*, w: 라그랑주 승수 lambda
+        vec4 VelocityAndFoam{ 0.0f, 0.0f, 0.0f, 0.0f };       // xyz: 속도 v, w: Whitewater(거품/물보라) 에너지
+        vec4 ColorAndRadius{ 0.12f, 0.42f, 0.52f, 0.08f };    // rgb: 액체 틴트, w: 입자 반경
+    };
+    static_assert(sizeof(GpuFluidParticleState) == 64, "GpuFluidParticleState must be 64 bytes");
+
+    constexpr uint32 GetParticleFluidMaxCount(EParticleFluidBudget budget) noexcept
+    {
+        switch (budget)
+        {
+        case EParticleFluidBudget::Low:
+            return 8192u;
+        case EParticleFluidBudget::Medium:
+            return 16384u;
+        case EParticleFluidBudget::Ultra:
+            return 65536u;
+        case EParticleFluidBudget::High:
+        default:
+            return 32768u;
+        }
+    }
+
+    constexpr f32 GetParticleFluidKernelRadius(f32 particleRadius) noexcept
+    {
+        const f32 clamped = particleRadius < 0.02f ? 0.02f : (particleRadius > 1.0f ? 1.0f : particleRadius);
+        return clamped * 2.2f;
+    }
+
+    constexpr uint32 GetParticleFluidDispatchGroups(uint32 particleCount) noexcept
+    {
+        return (particleCount + PBF_WORKGROUP_SIZE - 1u) / PBF_WORKGROUP_SIZE;
+    }
+
+    constexpr uint64 EstimateParticleFluidVramBytes(EParticleFluidBudget budget, EParticleFluidSurfaceMode mode) noexcept
+    {
+        const uint64 count = static_cast<uint64>(GetParticleFluidMaxCount(budget));
+        const uint64 particleBytes = count * sizeof(GpuFluidParticleState);
+        // 키/인덱스 정렬 버퍼(16B/입자) + 해시 테이블 CellStart/End(8B/셀)
+        const uint64 hashBytes = count * 16ull + static_cast<uint64>(PBF_HASH_TABLE_SIZE) * 8ull;
+        const uint64 sdfBytes = (mode == EParticleFluidSurfaceMode::SdfVolume3D)
+            ? (static_cast<uint64>(PBF_SDF_GRID_DIMENSION) * PBF_SDF_GRID_DIMENSION * PBF_SDF_GRID_DIMENSION * 2ull * 2ull)
+            : 0ull;
+        return particleBytes + hashBytes + sdfBytes;
+    }
+
+    STRUCT(COMPONENT, DISPLAY_NAME("STRUCT_PARTICLE_FLUID_VOLUME"), CATEGORY("CATEGORY_RENDER"))
+    struct ParticleFluidVolumeComponent
+    {
+        REFLECT_BODY()
+
+        PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_ENABLED"), META("ComponentEnable", true))
+        bool IsEnabled = true;
+        static constexpr auto ComponentEnableMember = &ParticleFluidVolumeComponent::IsEnabled;
+
+        PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_PBF_SURFACE_MODE"), CATEGORY("CATEGORY_PBF_RENDERING"))
+        EParticleFluidSurfaceMode SurfaceMode = EParticleFluidSurfaceMode::ScreenSpaceFluid;
+
+        PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_PBF_EMITTER_SHAPE"), CATEGORY("CATEGORY_PBF_EMITTER"))
+        EParticleFluidEmitterShape EmitterShape = EParticleFluidEmitterShape::Box;
+
+        PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_PBF_PARTICLE_BUDGET"), CATEGORY("CATEGORY_PBF_SIMULATION"))
+        EParticleFluidBudget ParticleBudget = EParticleFluidBudget::High;
+
+        PROPERTY(EDITABLE, ALLOW_MISSING, RANGE(0.5f, 100.0f, 0.1f), DISPLAY_NAME("PROP_FLUID_BOUNDS_HALF_EXTENTS"), CATEGORY("CATEGORY_FLUID_BOUNDS"))
+        vec3 BoundsHalfExtents{ 8.0f, 10.0f, 8.0f };
+
+        PROPERTY(EDITABLE, ALLOW_MISSING, RANGE(-100.0f, 100.0f, 0.1f), DISPLAY_NAME("PROP_PBF_EMITTER_OFFSET"), CATEGORY("CATEGORY_PBF_EMITTER"))
+        vec3 EmitterOffset{ 0.0f, 8.0f, 0.0f };
+
+        PROPERTY(EDITABLE, ALLOW_MISSING, RANGE(0.05f, 50.0f, 0.05f), DISPLAY_NAME("PROP_PBF_EMITTER_HALF_EXTENTS"), CATEGORY("CATEGORY_PBF_EMITTER"))
+        vec3 EmitterHalfExtents{ 2.5f, 0.4f, 0.6f };
+
+        PROPERTY(EDITABLE, ALLOW_MISSING, RANGE(0.02f, 1.0f, 0.01f), DISPLAY_NAME("PROP_PBF_PARTICLE_RADIUS"), CATEGORY("CATEGORY_PBF_SIMULATION"))
+        f32 ParticleRadius = 0.08f;
+
+        PROPERTY(EDITABLE, ALLOW_MISSING, RANGE(100.0f, 5000.0f, 10.0f), DISPLAY_NAME("PROP_PBF_REST_DENSITY"), CATEGORY("CATEGORY_PBF_SIMULATION"))
+        f32 RestDensity = 1000.0f;
+
+        PROPERTY(EDITABLE, ALLOW_MISSING, RANGE(0.0f, 1.0f, 0.005f), DISPLAY_NAME("PROP_PBF_VISCOSITY"), CATEGORY("CATEGORY_PBF_SIMULATION"))
+        f32 Viscosity = 0.04f;
+
+        PROPERTY(EDITABLE, ALLOW_MISSING, RANGE(0.0f, 0.1f, 0.001f), DISPLAY_NAME("PROP_PBF_SURFACE_TENSION"), CATEGORY("CATEGORY_PBF_SIMULATION"))
+        f32 SurfaceTension = 0.002f;
+
+        PROPERTY(EDITABLE, ALLOW_MISSING, RANGE(0.0f, 20000.0f, 50.0f), DISPLAY_NAME("PROP_PBF_EMISSION_RATE"), CATEGORY("CATEGORY_PBF_EMITTER"))
+        f32 EmissionRate = 4000.0f;
+
+        PROPERTY(EDITABLE, ALLOW_MISSING, RANGE(-50.0f, 50.0f, 0.1f), DISPLAY_NAME("PROP_PBF_INITIAL_VELOCITY"), CATEGORY("CATEGORY_PBF_EMITTER"))
+        vec3 InitialVelocity{ 0.0f, -2.0f, 2.0f };
+
+        PROPERTY(EDITABLE, ALLOW_MISSING, COLOR_PROPERTY, DISPLAY_NAME("PROP_PBF_LIQUID_COLOR"), CATEGORY("CATEGORY_PBF_RENDERING"))
+        vec3 LiquidColor{ 0.12f, 0.42f, 0.52f };
+
+        PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_PBF_ENABLE_WHITEWATER"), CATEGORY("CATEGORY_PBF_RENDERING"))
+        bool EnableWhitewater = true;
+
+        PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_PBF_ENABLE_TERRAIN_COLLISION"), CATEGORY("CATEGORY_FLUID_INTERACTION"))
+        bool EnableTerrainCollision = true;
+
+        PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_PBF_CONTAIN_IN_BOX"), CATEGORY("CATEGORY_FLUID_BOUNDS"))
+        bool ContainInBox = false;
+
+        PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_FLUID_ENABLE_INTERACTORS"), CATEGORY("CATEGORY_FLUID_INTERACTION"))
+        bool EnableInteractors = true;
+
+        PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_FLUID_USE_SCENE_WIND"), CATEGORY("CATEGORY_FLUID_INTERACTION"))
+        bool UseSceneWind = true;
+    };
+}

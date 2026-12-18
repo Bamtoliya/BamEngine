@@ -1,9 +1,11 @@
 #include "common.hlsli"
+#include "worldPosition.hlsli"
 // 물 표면 아래 시선(R4b)은 물 패스와 같은 물 조명 값(b1)·하늘(t11·t14)·파도 식을 쓴다. 패스 샘플러는 g_PassSampler(s0, space3)다.
 #include "waterSurface.hlsli"
 
 static const uint MAX_LOCAL_FOG_VOLUMES = 8u;
 static const uint MAX_ACTIVE_FLUID_VOLUMES = 4u;
+static const uint MAX_ACTIVE_LIQUID_VOLUMES = 2u;
 
 struct LocalFogData
 {
@@ -17,6 +19,13 @@ struct FluidVolumeData
     float4x4 WorldToLocal;
     float4 BoundsAndDensity; // xyz: BoundsHalfExtents, w: DensityScale
     float4 ColorAndGrid;     // rgb: FogColor, w: GridDimension
+};
+
+struct LiquidVolumeData
+{
+    float4x4 WorldToLocal;
+    float4 BoundsAndRadius; // xyz: BoundsHalfExtents, w: ParticleRadius
+    float4 ColorAndMode;    // rgb: LiquidColor, w: SurfaceMode
 };
 
 struct AtmosphereParams
@@ -44,6 +53,11 @@ struct AtmosphereParams
     uint FluidVolumeCount;
     uint3 _FluidPad;
     FluidVolumeData FluidVolumes[MAX_ACTIVE_FLUID_VOLUMES];
+    uint ParticleFluidCount;
+    uint SsfrEnabled;
+    uint2 _LiquidPad;
+    LiquidVolumeData LiquidVolumes[MAX_ACTIVE_LIQUID_VOLUMES];
+    float4 SsfrLiquidColor;
 };
 
 struct PSInput
@@ -53,7 +67,7 @@ struct PSInput
 };
 
 Texture2D<float4> gScene : register(t0, space3);
-Texture2D<float4> gPosition : register(t1, space3);
+Texture2D<float> gDepth : register(t1, space3);
 Texture2D<float4> gDiffuse : register(t2, space3);
 Texture2D<float> gShadow : register(t3, space3);
 Texture2D<float> gTranslucentDepth : register(t4, space3);
@@ -61,6 +75,11 @@ Texture3D<float2> gFluidDensity0 : register(t5, space3);
 Texture3D<float2> gFluidDensity1 : register(t6, space3);
 Texture3D<float2> gFluidDensity2 : register(t7, space3);
 Texture3D<float2> gFluidDensity3 : register(t8, space3);
+Texture3D<float2> gLiquidSdf0 : register(t9, space3);
+Texture3D<float2> gLiquidSdf1 : register(t10, space3);
+Texture2D<float> gSsfrDepth : register(t12, space3);
+Texture2D<uint> gSsfrThickness : register(t13, space3);
+Texture2D<uint> gSsfrFoam : register(t15, space3);
 SamplerState gFluidLinearClamp : register(s1, space1);
 ConstantBuffer<AtmosphereParams> gAtmosphere : register(b0, space3);
 
@@ -484,6 +503,261 @@ float3 ResolveFluidSmoke(float3 sceneColor, float2 uv, bool hasSurface, float3 s
     return sceneColor * transmittance + scattering;
 }
 
+float2 SampleLiquidSdfRaw(uint volumeIndex, float3 uvw)
+{
+    if (volumeIndex == 0u) return gLiquidSdf0.SampleLevel(gFluidLinearClamp, uvw, 0.0f);
+    return gLiquidSdf1.SampleLevel(gFluidLinearClamp, uvw, 0.0f);
+}
+
+float2 SampleLiquidSdfAtLocal(uint volumeIndex, float3 halfExtents, float3 localPos)
+{
+    float3 uvw = saturate(localPos / (halfExtents * 2.0f) + 0.5f);
+    return SampleLiquidSdfRaw(volumeIndex, uvw);
+}
+
+float3 ComputeLiquidSdfNormal(uint volumeIndex, float3 halfExtents, float3 localPos)
+{
+    const float3 eps = (halfExtents * 2.0f) / 64.0f;
+    float dx = SampleLiquidSdfAtLocal(volumeIndex, halfExtents, localPos + float3(eps.x, 0.0f, 0.0f)).x
+             - SampleLiquidSdfAtLocal(volumeIndex, halfExtents, localPos - float3(eps.x, 0.0f, 0.0f)).x;
+    float dy = SampleLiquidSdfAtLocal(volumeIndex, halfExtents, localPos + float3(0.0f, eps.y, 0.0f)).x
+             - SampleLiquidSdfAtLocal(volumeIndex, halfExtents, localPos - float3(0.0f, eps.y, 0.0f)).x;
+    float dz = SampleLiquidSdfAtLocal(volumeIndex, halfExtents, localPos + float3(0.0f, 0.0f, eps.z)).x
+             - SampleLiquidSdfAtLocal(volumeIndex, halfExtents, localPos - float3(0.0f, 0.0f, eps.z)).x;
+    return normalize(float3(dx, dy, dz) + float3(0.0f, 1e-5f, 0.0f));
+}
+
+float3 ResolveLiquidSdf(float3 sceneColor, float2 uv, bool hasSurface, float3 surface)
+{
+    const uint count = min(gAtmosphere.ParticleFluidCount, MAX_ACTIVE_LIQUID_VOLUMES);
+    if (count == 0u)
+        return sceneColor;
+
+    float2 ndc = uv * float2(2.0f, -2.0f) + float2(-1.0f, 1.0f);
+    float4 nearPoint = mul(commonData.InvViewProjection, float4(ndc, 0.0f, 1.0f));
+    float4 midPoint = mul(commonData.InvViewProjection, float4(ndc, 0.5f, 1.0f));
+    float3 start = nearPoint.xyz / nearPoint.w;
+    float3 direction = normalize(midPoint.xyz / midPoint.w - start);
+
+    float distanceLimit = 1000.0f;
+    if (hasSurface)
+        distanceLimit = clamp(dot(surface - start, direction), 0.0f, distanceLimit);
+    if (gAtmosphere.LightColor.w > 0.5f)
+    {
+        float depth = gTranslucentDepth.SampleLevel(g_PassSampler, uv, 0);
+        float startZ = mul(commonData.View, float4(start, 1.0f)).z;
+        float directionZ = mul(commonData.View, float4(direction, 0.0f)).z;
+        if (depth > 0.0f && directionZ > 0.0001f)
+            distanceLimit = min(distanceLimit, max((depth - startZ) / directionZ, 0.0f));
+    }
+
+    const float3 toSun = normalize(gAtmosphere.LightDirectionAndIntensity.xyz + float3(0.0f, 1e-5f, 0.0f));
+    const float lightIntensity = max(gAtmosphere.LightDirectionAndIntensity.w, 0.0f);
+    const float3 sunColor = (lightIntensity > 0.0f) ? gAtmosphere.LightColor.rgb * lightIntensity : float3(1.0f, 0.98f, 0.94f);
+
+    float bestT = distanceLimit;
+    bool anyHit = false;
+    float3 bestColor = sceneColor;
+
+    [loop]
+    for (uint v = 0u; v < count; ++v)
+    {
+        const LiquidVolumeData vol = gAtmosphere.LiquidVolumes[v];
+        const float3 halfExtents = max(vol.BoundsAndRadius.xyz, float3(0.25f, 0.25f, 0.25f));
+        const float3 localOrigin = mul(vol.WorldToLocal, float4(start, 1.0f)).xyz;
+        const float3 localDir = mul((float3x3)vol.WorldToLocal, direction);
+
+        float2 interval;
+        if (!IntersectFluidOBB(localOrigin, localDir, halfExtents, bestT, interval))
+            continue;
+
+        const float maxExtent = max(halfExtents.x, max(halfExtents.y, halfExtents.z));
+        const float voxelSize = (maxExtent * 2.0f) / 64.0f;
+        const float maxStep = voxelSize * 1.35f;
+        const float minStep = voxelSize * 0.18f;
+
+        float t = interval.x;
+        float prevT = t;
+        bool hit = false;
+        float hitFoam = 0.0f;
+
+        [loop]
+        for (uint s = 0u; s < 56u && t < interval.y; ++s)
+        {
+            float3 localPos = localOrigin + localDir * t;
+            float2 sampleVal = SampleLiquidSdfAtLocal(v, halfExtents, localPos);
+            float sdf = sampleVal.x;
+            if (sdf <= 0.005f)
+            {
+                // 3회 이분법으로 등위면 정밀 보정
+                float lo = prevT;
+                float hi = t;
+                [unroll]
+                for (uint b = 0u; b < 3u; ++b)
+                {
+                    float mid = 0.5f * (lo + hi);
+                    float midSdf = SampleLiquidSdfAtLocal(v, halfExtents, localOrigin + localDir * mid).x;
+                    if (midSdf <= 0.0f)
+                        hi = mid;
+                    else
+                        lo = mid;
+                }
+                t = hi;
+                hitFoam = SampleLiquidSdfAtLocal(v, halfExtents, localOrigin + localDir * t).y;
+                hit = true;
+                break;
+            }
+            prevT = t;
+            t += clamp(sdf * 0.85f, minStep, maxStep);
+        }
+
+        if (!hit || t >= bestT)
+            continue;
+
+        bestT = t;
+        anyHit = true;
+
+        float3 hitLocal = localOrigin + localDir * t;
+        float3 hitWorld = start + direction * t;
+        float3 localNormal = ComputeLiquidSdfNormal(v, halfExtents, hitLocal);
+        // WorldToLocal의 전치로 로컬 법선을 월드 법선으로 변환
+        float3 worldNormal = normalize(mul(localNormal, (float3x3)vol.WorldToLocal));
+        float3 viewDir = -direction;
+        if (dot(worldNormal, viewDir) < 0.0f)
+            worldNormal = -worldNormal;
+
+        // 1. 굴절 배경 샘플링 + Beer-Lambert 두께 흡수
+        float3 viewNormal = normalize(mul((float3x3)commonData.View, worldNormal));
+        float2 refractUV = saturate(uv + viewNormal.xy * float2(0.032f, -0.032f));
+        float3 refractedBg = gScene.SampleLevel(gFluidLinearClamp, refractUV, 0.0f).rgb;
+
+        // 표면 안쪽으로 한 걸음 더 들어가 액체 두께 근사
+        float innerDepth = saturate(-SampleLiquidSdfAtLocal(v, halfExtents, hitLocal + localDir * (voxelSize * 1.5f)).x / max(voxelSize * 2.0f, 0.05f));
+        float thickness = 0.35f + innerDepth * 2.2f;
+        float3 liquidTint = vol.ColorAndMode.rgb;
+        float3 absorption = max(float3(1.0f, 1.0f, 1.0f) - liquidTint, float3(0.08f, 0.08f, 0.08f)) * 1.65f;
+        float3 transmitted = refractedBg * exp(-absorption * thickness) + liquidTint * (1.0f - exp(-thickness * 0.65f)) * 0.35f;
+
+        // 2. Schlick 프레넬(물 IOR 1.333 -> F0=0.02) + 하늘 반사 + 날카로운 태양 스페큘러
+        float ndotv = saturate(dot(worldNormal, viewDir));
+        float fresnel = 0.02f + 0.98f * pow(1.0f - ndotv, 5.0f);
+        float3 reflDir = reflect(-viewDir, worldNormal);
+        float skyFactor = saturate(reflDir.y * 0.5f + 0.5f);
+        float3 skyRefl = lerp(float3(0.28f, 0.38f, 0.46f), float3(0.62f, 0.78f, 0.96f), skyFactor);
+
+        float3 halfVec = normalize(toSun + viewDir);
+        float spec = pow(saturate(dot(worldNormal, halfVec)), 128.0f) * 2.2f;
+        float ndotl = saturate(dot(worldNormal, toSun));
+        float shadowVis = (lightIntensity > 0.0f && gAtmosphere.ShadowSplitsAndBias.z > 0.0f) ? LightVisibility(hitWorld) : 1.0f;
+
+        float3 liquidColor = lerp(transmitted, skyRefl, fresnel)
+            + sunColor * (spec * shadowVis + liquidTint * ndotl * 0.22f * shadowVis);
+
+        // 3. Whitewater(충돌·비산 거품) 합성
+        float foamMask = saturate(hitFoam * 1.35f);
+        float3 foamColor = float3(0.92f, 0.96f, 1.0f) * (0.45f + 0.55f * ndotl * shadowVis);
+        bestColor = lerp(liquidColor, foamColor, foamMask * 0.85f);
+    }
+
+    return anyHit ? bestColor : sceneColor;
+}
+
+float3 ReconstructViewPosFromLinearZ(float2 uv, float linearZ)
+{
+    float2 ndc = uv * float2(2.0f, -2.0f) + float2(-1.0f, 1.0f);
+    float4 farWorld = mul(commonData.InvViewProjection, float4(ndc, 0.5f, 1.0f));
+    float3 worldRay = normalize(farWorld.xyz / farWorld.w - commonData.CameraPos);
+    float3 viewRay = mul((float3x3)commonData.View, worldRay);
+    return viewRay * (linearZ / max(viewRay.z, 1e-4f));
+}
+
+float3 ResolveLiquidSsfr(float3 sceneColor, float2 uv, bool hasSurface, float3 surface)
+{
+    if (gAtmosphere.SsfrEnabled == 0u)
+        return sceneColor;
+
+    uint ssfrW, ssfrH;
+    gSsfrDepth.GetDimensions(ssfrW, ssfrH);
+    if (ssfrW == 0u || ssfrH == 0u)
+        return sceneColor;
+
+    float depth = gSsfrDepth.SampleLevel(gFluidLinearClamp, uv, 0.0f);
+    if (depth >= 1.0e5f)
+        return sceneColor;
+
+    // 불투명/반투명 깊이 클리핑 (씬 표면보다 뒤에 있는 물 픽셀 기각)
+    if (hasSurface)
+    {
+        float surfaceViewZ = mul(commonData.View, float4(surface, 1.0f)).z;
+        if (depth > surfaceViewZ + 0.05f)
+            return sceneColor;
+    }
+    if (gAtmosphere.LightColor.w > 0.5f)
+    {
+        float translucentZ = gTranslucentDepth.SampleLevel(g_PassSampler, uv, 0.0f);
+        if (translucentZ > 0.0f && depth > translucentZ + 0.05f)
+            return sceneColor;
+    }
+
+    float2 texel = 1.0f / float2(ssfrW, ssfrH);
+    float dL = gSsfrDepth.SampleLevel(gFluidLinearClamp, uv - float2(texel.x, 0.0f), 0.0f);
+    float dR = gSsfrDepth.SampleLevel(gFluidLinearClamp, uv + float2(texel.x, 0.0f), 0.0f);
+    float dU = gSsfrDepth.SampleLevel(gFluidLinearClamp, uv - float2(0.0f, texel.y), 0.0f);
+    float dD = gSsfrDepth.SampleLevel(gFluidLinearClamp, uv + float2(0.0f, texel.y), 0.0f);
+
+    float3 posC = ReconstructViewPosFromLinearZ(uv, depth);
+    float3 posL = (dL < 1.0e5f) ? ReconstructViewPosFromLinearZ(uv - float2(texel.x, 0.0f), dL) : posC;
+    float3 posR = (dR < 1.0e5f) ? ReconstructViewPosFromLinearZ(uv + float2(texel.x, 0.0f), dR) : posC;
+    float3 posU = (dU < 1.0e5f) ? ReconstructViewPosFromLinearZ(uv - float2(0.0f, texel.y), dU) : posC;
+    float3 posD = (dD < 1.0e5f) ? ReconstructViewPosFromLinearZ(uv + float2(0.0f, texel.y), dD) : posC;
+
+    float3 ddx1 = posR - posC;
+    float3 ddx2 = posC - posL;
+    float3 ddx = (abs(ddx1.z) < abs(ddx2.z) && dR < 1.0e5f) ? ddx1 : ((dL < 1.0e5f) ? ddx2 : ddx1);
+
+    float3 ddy1 = posD - posC;
+    float3 ddy2 = posC - posU;
+    float3 ddy = (abs(ddy1.z) < abs(ddy2.z) && dD < 1.0e5f) ? ddy1 : ((dU < 1.0e5f) ? ddy2 : ddy1);
+
+    float3 viewNormal = normalize(cross(ddy, ddx) + float3(0.0f, 0.0f, -1e-4f));
+    if (viewNormal.z > 0.0f)
+        viewNormal = -viewNormal;
+    float3 worldNormal = normalize(mul(viewNormal, (float3x3)commonData.View));
+
+    int2 ssfrPx = clamp(int2(uv * float2(ssfrW, ssfrH)), int2(0, 0), int2(int(ssfrW) - 1, int(ssfrH) - 1));
+    float thickness = clamp(float(gSsfrThickness.Load(int3(ssfrPx, 0))) / 256.0f, 0.15f, 6.0f);
+    float foam = saturate(float(gSsfrFoam.Load(int3(ssfrPx, 0))) / 65535.0f);
+
+    float2 refractUV = saturate(uv + viewNormal.xy * float2(0.028f, -0.028f) * saturate(thickness * 0.5f));
+    float3 refractedBg = gScene.SampleLevel(gFluidLinearClamp, refractUV, 0.0f).rgb;
+
+    float3 liquidTint = gAtmosphere.SsfrLiquidColor.rgb;
+    float3 absorption = max(float3(1.0f, 1.0f, 1.0f) - liquidTint, float3(0.08f, 0.08f, 0.08f)) * 1.45f;
+    float3 transmitted = refractedBg * exp(-absorption * thickness) + liquidTint * (1.0f - exp(-thickness * 0.55f)) * 0.35f;
+
+    float3 viewDir = normalize(mul(-normalize(posC), (float3x3)commonData.View));
+    float ndotv = saturate(dot(worldNormal, viewDir));
+    // 깊이 불연속 에지에서 급격한 프레넬 흰 링(윤곽선) 억제
+    float edgeJump = max(abs(dR - dL), abs(dD - dU));
+    float edgeSoft = 1.0f - smoothstep(0.18f, 0.85f, edgeJump);
+    float fresnel = (0.02f + 0.98f * pow(1.0f - ndotv, 5.0f)) * lerp(0.35f, 1.0f, edgeSoft);
+    float3 reflDir = reflect(-viewDir, worldNormal);
+    float skyFactor = saturate(reflDir.y * 0.5f + 0.5f);
+    float3 skyRefl = lerp(float3(0.28f, 0.38f, 0.46f), float3(0.65f, 0.80f, 0.98f), skyFactor);
+
+    const float3 toSun = normalize(gAtmosphere.LightDirectionAndIntensity.xyz + float3(0.0f, 1e-5f, 0.0f));
+    const float lightIntensity = max(gAtmosphere.LightDirectionAndIntensity.w, 0.0f);
+    const float3 sunColor = (lightIntensity > 0.0f) ? gAtmosphere.LightColor.rgb * lightIntensity : float3(1.0f, 0.98f, 0.94f);
+    float3 halfVec = normalize(toSun + viewDir);
+    float spec = pow(saturate(dot(worldNormal, halfVec)), 128.0f) * 2.4f;
+    float ndotl = saturate(dot(worldNormal, toSun));
+
+    float3 liquidColor = lerp(transmitted, skyRefl, fresnel) + sunColor * (spec + liquidTint * ndotl * 0.24f);
+    float foamMask = saturate(foam * 1.4f + saturate(thickness - 2.5f) * 0.12f);
+    float3 foamColor = float3(0.93f, 0.97f, 1.0f) * (0.48f + 0.52f * ndotl);
+    return lerp(liquidColor, foamColor, foamMask * 0.88f);
+}
+
 float SunVisibility(float2 uv, float radius, float aspect)
 {
     static const float2 offsets[5] = {
@@ -718,13 +992,20 @@ float4 main(PSInput input) : SV_TARGET
     float4 source = gScene.SampleLevel(g_PassSampler, input.TexCoord, 0);
     const bool fog = gAtmosphere.FogSettings.x > 0.0f || gAtmosphere.LocalFogCount != 0u;
     const bool fluid = gAtmosphere.FluidVolumeCount != 0u;
+    const bool liquid = gAtmosphere.ParticleFluidCount != 0u;
+    const bool ssfr = gAtmosphere.SsfrEnabled != 0u;
     const bool underwater = gAtmosphere.UnderwaterEnabled != 0u;
-    if (fog || fluid || underwater)
+    if (fog || fluid || liquid || ssfr || underwater)
     {
-        bool hasSurface = gDiffuse.SampleLevel(g_PassSampler, input.TexCoord, 0).a >= 0.01f;
-        float3 surface = gPosition.SampleLevel(g_PassSampler, input.TexCoord, 0).xyz;
+        const float ndcDepth = gDepth.SampleLevel(g_PassSampler, input.TexCoord, 0);
+        bool hasSurface = gDiffuse.SampleLevel(g_PassSampler, input.TexCoord, 0).a >= 0.01f && ndcDepth < 0.99999f;
+        float3 surface = hasSurface ? ReconstructWorldPosition(input.TexCoord, ndcDepth) : float3(0.0f, 0.0f, 0.0f);
         if (fog)
             source.rgb = ResolveVolume(source.rgb, input.TexCoord, hasSurface, surface);
+        if (liquid)
+            source.rgb = ResolveLiquidSdf(source.rgb, input.TexCoord, hasSurface, surface);
+        if (ssfr)
+            source.rgb = ResolveLiquidSsfr(source.rgb, input.TexCoord, hasSurface, surface);
         if (fluid)
             source.rgb = ResolveFluidSmoke(source.rgb, input.TexCoord, hasSurface, surface);
         if (underwater)

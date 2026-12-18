@@ -42,6 +42,14 @@ namespace
 	};
 	static_assert(sizeof(FluidVolumeData) == 96);
 
+	struct LiquidVolumeData
+	{
+		mat4 WorldToLocal{ 1.0f };
+		vec4 BoundsAndRadius{ 8.0f, 10.0f, 8.0f, 0.08f }; // xyz: BoundsHalfExtents, w: ParticleRadius
+		vec4 ColorAndMode{ 0.12f, 0.42f, 0.52f, 1.0f };   // rgb: LiquidColor, w: SurfaceMode
+	};
+	static_assert(sizeof(LiquidVolumeData) == 96);
+
 	struct AtmosphereParams
 	{
 		vec4 FogSettings{ 0.0f }; // 밀도, 높이, 높이 감쇠, 최대 거리
@@ -62,6 +70,12 @@ namespace
 		uint32 FluidVolumeCount = 0;
 		uint32 _FluidPad[3]{};
 		FluidVolumeData FluidVolumes[Engine::MAX_ACTIVE_FLUID_VOLUMES]{};
+		// 오프셋 1216부터 GPU 입자 유체(PBF) 3D SDF 액체 볼륨 메타데이터 확장
+		uint32 ParticleFluidCount = 0;
+		uint32 SsfrEnabled = 0;
+		uint32 _LiquidPad[2]{};
+		LiquidVolumeData LiquidVolumes[Engine::PBF_MAX_ACTIVE_VOLUMES]{};
+		vec4 SsfrLiquidColor{ 0.12f, 0.42f, 0.52f, 0.0f };
 	};
 	static_assert(MAX_SHADOW_CASCADES == 3);
 	static_assert(offsetof(AtmosphereParams, ShadowMatrices) == 96);
@@ -70,7 +84,8 @@ namespace
 	static_assert(offsetof(AtmosphereParams, GlobalFogNoiseStrength) == 312);
 	static_assert(offsetof(AtmosphereParams, LocalFogVolumes) == 320);
 	static_assert(offsetof(AtmosphereParams, Underwater) == 704);
-	static_assert(offsetof(AtmosphereParams, FluidVolumeCount) == 816 && sizeof(AtmosphereParams) == 1216);
+	static_assert(offsetof(AtmosphereParams, FluidVolumeCount) == 816);
+	static_assert(offsetof(AtmosphereParams, ParticleFluidCount) == 1216 && sizeof(AtmosphereParams) == 1440);
 }
 
 Engine::AtmosphereEffect::AtmosphereEffect()
@@ -241,12 +256,16 @@ Engine::EResult Engine::AtmosphereEffect::SubmitPass(f32 dt, RenderPassID passID
 			break;
 	}
 	const bool hasFluid = !SelectActiveFluidVolumeEntities(world, camera.cameraPosition, MAX_ACTIVE_FLUID_VOLUMES).empty();
+	const bool hasParticleFluid = !SelectActiveParticleFluidEntities(world, camera.cameraPosition, PBF_MAX_ACTIVE_VOLUMES).empty();
+	if (hasParticleFluid)
+		m_ParticleFluidManager.PrepareTerrainHeightmaps(Renderer::Get().GetRHI(), world, camera.cameraPosition);
 	m_FluidLastFrame = hasFluid;
+	m_ParticleFluidLastFrame = hasParticleFluid;
 	const bool hasFog = params.FogSettings.x > 0.0f || params.LocalFogCount != 0u;
 	const LightComponent* primaryLight = nullptr;
 	bool wantsDirectionalShadow = false;
-	// 물속 빛줄기(R4c)와 3D 유체 연기 자가 그림자도 태양 방향광·그림자 맵을 쓴다.
-	if ((hasFog && params.FogColorAndScattering.w > 0.0f) || hasFluid || waterOptics)
+	// 물속 빛줄기(R4c), 3D 유체 연기 자가 그림자, GPU 입자 유체 액체 표면도 태양 방향광·그림자 맵을 쓴다.
+	if ((hasFog && params.FogColorAndScattering.w > 0.0f) || hasFluid || hasParticleFluid || waterOptics)
 	{
 		const uint32 shadowFlags = static_cast<uint32>(ELightFlags::CastShadows | ELightFlags::UseInDeferredRendering);
 		for (auto [entity, light] : world.view<LightComponent>().each())
@@ -283,7 +302,7 @@ Engine::EResult Engine::AtmosphereEffect::SubmitPass(f32 dt, RenderPassID passID
 		}
 	}
 	params.Flare.z *= 1.0f - immersion;
-	if (!hasFog && !hasFluid && params.Flare.z <= 0.0f && params.UnderwaterEnabled == 0u)
+	if (!hasFog && !hasFluid && !hasParticleFluid && params.Flare.z <= 0.0f && params.UnderwaterEnabled == 0u)
 		return EResult::Fail;
 
 	Scene* sourceScene = m_Inputs->SourceScene;
@@ -291,7 +310,7 @@ Engine::EResult Engine::AtmosphereEffect::SubmitPass(f32 dt, RenderPassID passID
 	Renderer::Get().SubmitCustomCommand(
 		[this, pipeline = m_Pipeline, sourceRT, posName = m_Inputs->PositionRT, diffuseName = m_Inputs->DiffuseRT,
 			translucentName = m_Inputs->TranslucentDepthRT, shadowName, camera, params, water = m_Inputs->Water,
-			rippleMap, sourceScene, dt, hasFluid]
+			rippleMap, sourceScene, dt, hasFluid, hasParticleFluid]
 		(f32, RenderPass*) mutable -> EResult
 		{
 			auto& targets = RenderTargetManager::Get();
@@ -323,6 +342,37 @@ Engine::EResult Engine::AtmosphereEffect::SubmitPass(f32 dt, RenderPassID passID
 			else if (m_FluidManager.GetAllocatedSlotCount() > 0u)
 			{
 				m_FluidManager.Shutdown();
+			}
+
+			// GPU 입자 유체(PBF) 시뮬레이션 + 3D SDF / SSFR 생성 (씬에 활성 ParticleFluidVolumeComponent가 있을 때만 실행)
+			if (hasParticleFluid && sourceScene)
+			{
+				m_ParticleFluidManager.SimulateFrame(rhi, sourceScene->GetRegistry(), camera.cameraPosition, dt, camera.time);
+				const auto& activeLiquids = m_ParticleFluidManager.GetActiveVolumes();
+				uint32 sdfCount = 0u;
+				for (const auto& view : activeLiquids)
+				{
+					if (view.SurfaceMode == EParticleFluidSurfaceMode::ScreenSpaceFluid)
+						continue;
+					if (sdfCount >= PBF_MAX_ACTIVE_VOLUMES)
+						break;
+					auto& dst = params.LiquidVolumes[sdfCount++];
+					dst.WorldToLocal = view.WorldToLocal;
+					dst.BoundsAndRadius = vec4(view.BoundsHalfExtents, view.ParticleRadius);
+					dst.ColorAndMode = vec4(view.LiquidColor, static_cast<f32>(view.SurfaceMode));
+				}
+				params.ParticleFluidCount = sdfCount;
+
+				if (m_ParticleFluidManager.RenderScreenSpaceFluid(
+					rhi, camera.viewMatrix, camera.viewProjMatrix, camera.projMatrix[1][1], src->GetWidth(), src->GetHeight()))
+				{
+					params.SsfrEnabled = 1u;
+					params.SsfrLiquidColor = vec4(m_ParticleFluidManager.GetSsfrLiquidColor(), 1.0f);
+				}
+			}
+			else if (m_ParticleFluidManager.GetAllocatedSlotCount() > 0u)
+			{
+				m_ParticleFluidManager.Shutdown();
 			}
 
 			const auto* translucent = translucentName.empty() ? nullptr : targets.GetRenderTarget(translucentName);
@@ -361,22 +411,66 @@ Engine::EResult Engine::AtmosphereEffect::SubmitPass(f32 dt, RenderPassID passID
 				if (!rippleSampler || IsFailure(rhi->BindTextureSampler(rippleMap, rippleSampler, 0)))
 					params.Underwater.Caustics.x = 0.0f;
 			}
-			// 3D 유체 밀도 텍스처(t5..t8, space3) 및 전용 삼선형 클램프 샘플러(s1, space1) 바인딩
-			if (params.FluidVolumeCount > 0u)
+			// 3D 유체 밀도 텍스처(t5..t8, space3) + 3D 액체 SDF(t9..t10, space3) + SSFR(t12,t13,t15, space3) 및 샘플러(s1, space1)
+			if (params.FluidVolumeCount > 0u || params.ParticleFluidCount > 0u || params.SsfrEnabled != 0u)
 			{
 				SamplerDesc fluidSamplerDesc{};
 				fluidSamplerDesc.MinFilter = fluidSamplerDesc.MagFilter = fluidSamplerDesc.MipFilter = ESamplerFilter::Linear;
 				fluidSamplerDesc.AddressU = fluidSamplerDesc.AddressV = fluidSamplerDesc.AddressW = ESamplerAddressMode::Clamp;
 				auto* fluidSampler = SamplerManager::Get().GetOrCreateSampler(fluidSamplerDesc);
-				const auto& activeFluids = m_FluidManager.GetActiveVolumes();
-				bool fluidBound = fluidSampler && IsSuccess(rhi->BindMaterialSampler(fluidSampler, 1u));
-				for (uint32 i = 0; i < params.FluidVolumeCount && fluidBound; ++i)
+				const bool samplerBound = fluidSampler && IsSuccess(rhi->BindMaterialSampler(fluidSampler, 1u));
+				if (!samplerBound)
 				{
-					fluidBound = activeFluids[i].DensityTempSRV &&
-						IsSuccess(rhi->BindTexture(activeFluids[i].DensityTempSRV, slot + 5u + i));
-				}
-				if (!fluidBound)
 					params.FluidVolumeCount = 0u;
+					params.ParticleFluidCount = 0u;
+					params.SsfrEnabled = 0u;
+				}
+				else
+				{
+					if (params.FluidVolumeCount > 0u)
+					{
+						const auto& activeFluids = m_FluidManager.GetActiveVolumes();
+						bool fluidBound = true;
+						for (uint32 i = 0; i < params.FluidVolumeCount && fluidBound; ++i)
+						{
+							fluidBound = activeFluids[i].DensityTempSRV &&
+								IsSuccess(rhi->BindTexture(activeFluids[i].DensityTempSRV, slot + 5u + i));
+						}
+						if (!fluidBound)
+							params.FluidVolumeCount = 0u;
+					}
+					if (params.ParticleFluidCount > 0u)
+					{
+						const auto& activeLiquids = m_ParticleFluidManager.GetActiveVolumes();
+						bool liquidBound = true;
+						uint32 bindIdx = 0u;
+						for (const auto& view : activeLiquids)
+						{
+							if (view.SurfaceMode == EParticleFluidSurfaceMode::ScreenSpaceFluid)
+								continue;
+							if (bindIdx >= params.ParticleFluidCount)
+								break;
+							liquidBound = liquidBound && view.SdfVolumeSRV &&
+								IsSuccess(rhi->BindTexture(view.SdfVolumeSRV, slot + 9u + bindIdx));
+							++bindIdx;
+						}
+						if (!liquidBound)
+							params.ParticleFluidCount = 0u;
+					}
+					if (params.SsfrEnabled != 0u)
+					{
+						auto* ssfrDepth = m_ParticleFluidManager.GetSsfrDepthSRV();
+						auto* ssfrThick = m_ParticleFluidManager.GetSsfrThicknessSRV();
+						auto* ssfrFoam = m_ParticleFluidManager.GetSsfrFoamSRV();
+						if (!ssfrDepth || !ssfrThick || !ssfrFoam ||
+							IsFailure(rhi->BindTexture(ssfrDepth, slot + 12u)) ||
+							IsFailure(rhi->BindTexture(ssfrThick, slot + 13u)) ||
+							IsFailure(rhi->BindTexture(ssfrFoam, slot + 15u)))
+						{
+							params.SsfrEnabled = 0u;
+						}
+					}
+				}
 			}
 			if (!sampler || IsFailure(rhi->BindTextureSampler(src->GetTexture(), sampler, slot)) ||
 				IsFailure(rhi->BindTextureSampler(pos->GetTexture(), sampler, slot + 1)) ||
@@ -391,6 +485,17 @@ Engine::EResult Engine::AtmosphereEffect::SubmitPass(f32 dt, RenderPassID passID
 			{
 				for (uint32 i = 0; i < MAX_ACTIVE_FLUID_VOLUMES; ++i)
 					rhi->BindTexture(nullptr, slot + 5u + i);
+			}
+			if (params.ParticleFluidCount > 0u)
+			{
+				for (uint32 i = 0; i < PBF_MAX_ACTIVE_VOLUMES; ++i)
+					rhi->BindTexture(nullptr, slot + 9u + i);
+			}
+			if (params.SsfrEnabled != 0u)
+			{
+				rhi->BindTexture(nullptr, slot + 12u);
+				rhi->BindTexture(nullptr, slot + 13u);
+				rhi->BindTexture(nullptr, slot + 15u);
 			}
 			return drawResult;
 		}, passID);

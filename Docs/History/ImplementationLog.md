@@ -2,6 +2,21 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-18] GPU 입자 유체(PBF) · 3D SDF · 폭포 SSFR 액체 렌더링 (Phase L1~L5)
+
+- **Phase L1 — 컴포넌트 및 버퍼 스펙 (`ParticleFluidVolumeComponent.h`, `RenderComponents.h`, `EngineReflectionBindings.cpp`, `Engine.csv`, `ParticleFluidCheck.cpp`)**:
+  - `ParticleFluidVolumeComponent`, `EParticleFluidSurfaceMode`(`DebugSpheres`, `SdfVolume3D`, `ScreenSpaceFluid`), `EParticleFluidEmitterShape`(`Box`, `Nozzle`, `Sphere`), `EParticleFluidBudget`(`8K/16K/32K/64K`), `GpuFluidParticleState`(64B ABI), `ContainInBox`(기본 `false`, 열린 측면 경계)를 구현하고 로캘 키 32행과 `ParticleFluidCheck`를 등록했다.
+- **Phase L2 — GPU Spatial Hash + PBF 물리 솔버 (`ParticleFluidSimulationManager.h/.cpp`, `pbfFluid.hlsli`, `pbfPredict/HashClear/HashBuild/DensityLambda/SolveDeltaPos/FinalizeVelocityCS.hlsl`)**:
+  - D3D12 Root UAV 2개(`u0` 입자 버퍼 + `u1` Atomic Linked-List 통합 해시 그리드) 기반 6-Pass PBF 솔버(기본 4회 반복), SPH Poly6/Spiky 커널, XSPH 점성, `WindComponent`·`FoliageInteractorComponent` 연동, 고속 충돌 기반 Whitewater 에너지 계산을 구현했다.
+- **Phase L3 — 파티클 → 3D Smooth-Min SDF 표면 (`pbfSplatSdfCS.hlsl`, `AtmosphereEffect.h/.cpp`, `postProcessAtmospherePS.hlsl`)**:
+  - 기존 Spatial Hash를 재사용해 `64³ R16G16F` `Texture3D`에 Polynomial Smooth-Min SDF + Foam을 기록하고, `AtmosphereParams` 1,440B 확장 및 `t9~t10, space3` 바인딩으로 OBB Sphere-Tracing·3회 이분법·굴절·Beer-Lambert 흡수·Schlick 프레넬·태양 스페큘러·거품을 통합했다.
+- **Phase L4~L5 — 지형 높이맵 충돌 · Compute SSFR · `ShallowWaterSolver` 연동 (`pbfSsfr*.hlsl`, `ParticleFluidSimulationManager.cpp`, `AtmosphereEffect.cpp`, `postProcessAtmospherePS.hlsl`, `TerrainSystem.cpp`)**:
+  - `TerrainUtility::SampleSceneHeightWorld`로 `64×64 R32F` 로컬 지형 높이맵을 Submit 단계(`PrepareTerrainHeightmaps`)에서 사전 업로드해 지형 경사 충돌을 구현했다.
+  - Half-Res Compute SSFR 3-Pass(`pbfSsfrClear/Splat/SmoothCS.hlsl`: `InterlockedMin` 구 깊이 + `InterlockedAdd` 두께 + `InterlockedMax` 거품 + 2회 Narrow-Range Bilateral Filter) 및 `ResolveLiquidSsfr` 합성을 구현하고, `TerrainSystem`에서 폭포 낙하 지점을 `WaterBodyComponent::FluidSolver->AddWake/AddWater`에 연결했다.
+- **검증 상태**:
+  - **검증 완료**: Phase L1~L5 전체 사용자 빌드·셰이더 컴파일(`CompileShaders`)·`ParticleFluidCheck`/`SceneReflectionCheck` CTest 통과, `NatureValley` 라이브 에디터 MCP 3D SDF 및 SSFR(2회 Bilateral Smooth, Submit 단계 지형 높이맵 업로드 오류 0건) 실환경 검증 완료.
+  - **미검증**: `32K` 단일 볼륨 세부 GPU 패스 타임스탬프 계측(`≤ 1.2 ms` 시뮬레이션 / `≤ 0.8 ms` 표면).
+
 ### [2026-12-18] UR-11 15차: 하이브리드 Hi-Z SSR 및 3단 반사 폴백(P5-2)
 
 - **하이브리드 Hi-Z SSR Compute 셰이더 (`screenSpaceReflectionCS.hlsl`, `DeferredProfileShaders.cpp`)**:

@@ -6,6 +6,7 @@
 #include "WaterBodyComponent.h"
 #include "WaterSurface.h"
 #include "ShallowWaterSolver.h"
+#include "ParticleFluidVolumeComponent.h"
 #include "SceneEnvironment.h"
 #include "BuoyancyComponent.h"
 #include "RigidBodyComponent.h"
@@ -1280,6 +1281,21 @@ void TerrainSystem::OnUpdate(entt::registry& registry, const vector<Scene*>& act
 					const vec3 pos = vec3(bTransform.worldMatrix[3]);
 					const f32 radius = (std::max)(1.0f, glm::length(vec2(buoy.PontoonHalfExtents.x, buoy.PontoonHalfExtents.z)));
 					body.FluidSolver->AddWake(pos.x, pos.z, radius, vec2(rb.LinearVelocity.x, rb.LinearVelocity.z));
+				}
+
+				// Phase L5: 폭포/분수(ParticleFluidVolumeComponent) 낙하 지점을 2D 천수 방정식 수면 물결(Wake)에 연동
+				auto particleFluidView = sceneReg.view<const ParticleFluidVolumeComponent, const WorldTransformComponent>();
+				for (auto [pfEnt, pfComp, pfTrans] : particleFluidView.each())
+				{
+					if (!IsComponentEnabled(sceneReg, pfEnt, pfComp) || pfComp.EmissionRate <= 0.0f) continue;
+					const vec3 impactLocal(pfComp.EmitterOffset.x + pfComp.InitialVelocity.x * 0.6f, -pfComp.BoundsHalfExtents.y,
+						pfComp.EmitterOffset.z + pfComp.InitialVelocity.z * 0.6f);
+					const vec3 impactWorld = vec3(pfTrans.worldMatrix * vec4(impactLocal, 1.0f));
+					const f32 splashRadius = (std::max)(1.5f, glm::length(vec2(pfComp.EmitterHalfExtents.x, pfComp.EmitterHalfExtents.z)) * 1.4f);
+					const vec3 worldVel = mat3(pfTrans.worldMatrix) * pfComp.InitialVelocity;
+					const f32 rateNorm = std::clamp(pfComp.EmissionRate / 4000.0f, 0.1f, 2.5f);
+					body.FluidSolver->AddWake(impactWorld.x, impactWorld.z, splashRadius, vec2(worldVel.x, worldVel.z), 0.25f * rateNorm);
+					body.FluidSolver->AddWater(impactWorld.x, impactWorld.z, splashRadius * 0.8f, 0.04f * rateNorm * dt);
 				}
 
 				body.FluidSolver->Step(dt, 0.992f, shallowWindAccel);

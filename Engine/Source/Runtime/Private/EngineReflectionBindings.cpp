@@ -317,6 +317,8 @@ bool ReflectionRegistry::RegisterComponentOperations()
         &AddSpatialComponent<LocalFogVolumeComponent>);
     append.template operator()<FluidSmokeVolumeComponent>("STRUCT_FLUID_SMOKE_VOLUME", "CATEGORY_RENDER",
         &AddSpatialComponent<FluidSmokeVolumeComponent>);
+    append.template operator()<ParticleFluidVolumeComponent>("STRUCT_PARTICLE_FLUID_VOLUME", "CATEGORY_RENDER",
+        &AddSpatialComponent<ParticleFluidVolumeComponent>);
     append.template operator()<UnderwaterVolumeComponent>("STRUCT_UNDERWATER_VOLUME", "CATEGORY_RENDER",
         &AddSpatialComponent<UnderwaterVolumeComponent>);
     append.template operator()<WaterBodyComponent>("STRUCT_WATER_BODY", "CATEGORY_RENDER",

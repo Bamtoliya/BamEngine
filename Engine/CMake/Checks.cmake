@@ -57,6 +57,7 @@ foreach(check_target IN ITEMS
     SkyLightDirectionCheck
     CloudResourcesCheck
     FluidSmokeCheck
+    ParticleFluidCheck
     DirectionalShadowCascadeCheck
     ShadowLightAssignmentCheck
     LightSourceSizeCheck

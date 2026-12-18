@@ -82,6 +82,9 @@ std::vector<Engine::DeferredProfileShader> Engine::GetDeferredProfileShaders(con
 			{ L"Resources/Shader/pbfSolveDeltaPosCS", L"pbfSolveDeltaPosCS.cso", Stage::Compute, true },
 			{ L"Resources/Shader/pbfFinalizeVelocityCS", L"pbfFinalizeVelocityCS.cso", Stage::Compute, true },
 			{ L"Resources/Shader/pbfSplatSdfCS", L"pbfSplatSdfCS.cso", Stage::Compute, true },
+			{ L"Resources/Shader/pbfSsfrClearCS", L"pbfSsfrClearCS.cso", Stage::Compute, true },
+			{ L"Resources/Shader/pbfSsfrSplatCS", L"pbfSsfrSplatCS.cso", Stage::Compute, true },
+			{ L"Resources/Shader/pbfSsfrSmoothCS", L"pbfSsfrSmoothCS.cso", Stage::Compute, true },
 			// 자동 노출은 Compute UAV를 쓰므로 DirectX12에서만 동작한다.
 			{ L"PostProcess_AutoExposureHistogramCS", L"autoExposureHistogramCS.cso", Stage::Compute, true },
 			{ L"PostProcess_AutoExposureAdaptCS", L"autoExposureAdaptCS.cso", Stage::Compute, true },

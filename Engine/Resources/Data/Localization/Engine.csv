@@ -113,6 +113,9 @@
 ,CATEGORY_PARTICLE_MOTION,Lifetime & Dynamics,수명 및 역학
 ,CATEGORY_PARTICLE_SIZE,Size & Rotation,크기 및 회전
 ,CATEGORY_PARTICLE_TRIGGER,Trigger Chaining,발동 조건
+,CATEGORY_PBF_EMITTER,Fluid Emitter,유체 분출원
+,CATEGORY_PBF_RENDERING,Liquid Surface,액체 표면
+,CATEGORY_PBF_SIMULATION,Fluid Physics (PBF),유체 물리 (PBF)
 ,CATEGORY_PHYSICS,Physics,물리
 ,CATEGORY_PHYSICS_2D,Physics 2D,2D 물리
 ,CATEGORY_PHYSICS_3D,Physics 3D,3D 물리
@@ -201,6 +204,9 @@
 ,ENUM_FOG_TYPE,Fog Type,안개 타입
 ,ENUM_LIGHT_FLAGS,Light Flags,조명 플래그
 ,ENUM_LIGHT_TYPE,Light Type,조명 타입
+,ENUM_PARTICLE_FLUID_BUDGET,Particle Budget,입자 예산
+,ENUM_PARTICLE_FLUID_EMITTER_SHAPE,Emitter Shape,분출원 형태
+,ENUM_PARTICLE_FLUID_SURFACE_MODE,Surface Mode,표면 렌더링 모드
 ,ENUM_SCENE_WEATHER,Scene Weather,씬 날씨
 ,ENUM_TRANSFORM_ABSOLUTE,Absolute Transform Channels,월드 기준 Transform 채널
 ,ENUM_WEATHER_ACCUMULATION_TYPE,Accumulation Type,표면 퇴적 종류
@@ -278,6 +284,16 @@
 ,Engine::EParticleEmitterTrigger.Continuous,Continuous (Rate/Burst),연속 방출 (비율/버스트)
 ,Engine::EParticleEmitterTrigger.OnParentCollision,On Parent Collision,부모 파티클 충돌 시
 ,Engine::EParticleEmitterTrigger.OnParentDeath,On Parent Death,부모 파티클 소멸 시
+,Engine::EParticleFluidBudget.High,High (32K),높음 (32K)
+,Engine::EParticleFluidBudget.Low,Low (8K),낮음 (8K)
+,Engine::EParticleFluidBudget.Medium,Medium (16K),보통 (16K)
+,Engine::EParticleFluidBudget.Ultra,Ultra (64K),최고 (64K)
+,Engine::EParticleFluidEmitterShape.Box,Box (Waterfall),상자 (폭포)
+,Engine::EParticleFluidEmitterShape.Nozzle,Nozzle (Fountain),노즐 (분수)
+,Engine::EParticleFluidEmitterShape.Sphere,Sphere (Blob),구 (액체 덩어리)
+,Engine::EParticleFluidSurfaceMode.DebugSpheres,Debug Spheres,디버그 구
+,Engine::EParticleFluidSurfaceMode.ScreenSpaceFluid,Screen-Space Fluid (SSFR),화면 공간 유체 (SSFR)
+,Engine::EParticleFluidSurfaceMode.SdfVolume3D,3D SDF Volume,3D SDF 볼륨
 ,Engine::EParticlePlayState.Paused,Paused,일시정지
 ,Engine::EParticlePlayState.Playing,Playing,재생 중
 ,Engine::EParticlePlayState.Stopped,Stopped,정지
@@ -1595,6 +1611,21 @@
 ,PROP_PARTICLE_USE_SCENE_WIND,Use Scene Wind,씬 바람 사용
 ,PROP_PARTICLE_WEATHER_OCCLUSION,Weather Occlusion,날씨 차폐(지붕 아래 숨김)
 ,PROP_PASS_SHADERS,Pass Shaders,패스별 셰이더
+,PROP_PBF_CONTAIN_IN_BOX,Contain Inside Box,볼륨 박스 내부 가두기
+,PROP_PBF_EMISSION_RATE,Emission Rate (/s),초당 방출량 (/s)
+,PROP_PBF_EMITTER_HALF_EXTENTS,Emitter Half Extents (m),분출원 반크기 (m)
+,PROP_PBF_EMITTER_OFFSET,Emitter Offset (m),분출원 오프셋 (m)
+,PROP_PBF_EMITTER_SHAPE,Emitter Shape,분출원 형태
+,PROP_PBF_ENABLE_TERRAIN_COLLISION,Terrain Collision,지형 충돌 사용
+,PROP_PBF_ENABLE_WHITEWATER,Enable Whitewater,물보라·거품 사용
+,PROP_PBF_INITIAL_VELOCITY,Initial Velocity (m/s),초기 속도 (m/s)
+,PROP_PBF_LIQUID_COLOR,Liquid Color,액체 색상
+,PROP_PBF_PARTICLE_BUDGET,Particle Budget,입자 예산
+,PROP_PBF_PARTICLE_RADIUS,Particle Radius (m),입자 반경 (m)
+,PROP_PBF_REST_DENSITY,Rest Density,기준 밀도
+,PROP_PBF_SURFACE_MODE,Surface Mode,표면 렌더링 모드
+,PROP_PBF_SURFACE_TENSION,Surface Tension,표면 장력
+,PROP_PBF_VISCOSITY,Viscosity,점성
 ,PROP_PEAK_INTENSITY,Peak Intensity,최대 강도
 ,PROP_PERSISTENT_GROUP,Persistent Group,지속 그룹
 ,PROP_PERSIST_ACROSS_SCENE_LOADS,Persist Across Scene Loads,씬 로드 간 유지
@@ -2125,6 +2156,7 @@
 ,STRUCT_OCEAN_WAVES,Ocean Waves,바다 파도
 ,STRUCT_PARTICLE_EFFECT,Particle Effect,파티클 이펙트
 ,STRUCT_PARTICLE_EMITTER,Particle Emitter,파티클 이미터
+,STRUCT_PARTICLE_FLUID_VOLUME,Particle Fluid Volume,입자 유체 볼륨
 ,STRUCT_PHYSICS_SETTINGS,Physics Settings,물리 설정
 ,STRUCT_PIXEL_PERFECT_CAMERA,Pixel Perfect Camera,픽셀 퍼펙트 카메라
 ,STRUCT_POST_PROCESS,Post Process,포스트 프로세스
