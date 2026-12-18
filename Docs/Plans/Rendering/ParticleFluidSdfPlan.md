@@ -1,7 +1,7 @@
 # GPU 입자 유체(PBF) · 파티클 SDF · 폭포 액체 렌더링 설계 (ParticleFluidSdfPlan)
 
-- **작성일**: 2026-12-18 (기준 커밋: `38d7e2a0`)
-- **상태**: 완료 (`Phase L1~L5` 구현, 빌드·`ParticleFluidCheck` CTest 및 `NatureValley` 라이브 에디터 MCP 3D SDF/SSFR 실환경 검증 완료)
+- **작성일**: 2026-12-18 (기준 커밋: `5a9f7079`)
+- **상태**: 완료 (`Phase L1~L6` 및 `Phase Q1~Q6` 1차 마감 구현, 빌드·`ParticleFluidCheck` CTest 및 `NatureValley` 라이브 에디터 MCP 실환경 검증 완료; 착수부 거품 미세 튜닝 및 Release 성능 계측은 후속)
 - **상위 색인**: [Rendering 개발 계획 색인](INDEX.md)
 - **연계 문서**:
   - [VolumetricFluidSmokePlan.md](VolumetricFluidSmokePlan.md) (3D GPU 오일러 유체 연기/안개 — `Texture3D` UAV·OBB 레이마칭 선행 기반)
