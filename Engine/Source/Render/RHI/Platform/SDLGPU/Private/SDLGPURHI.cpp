@@ -91,6 +91,10 @@ EResult SDLGPURHI::Initialize(void* arg)
 		backBufferDesc.height = m_SwapChainHeight;
 
 		m_BackBuffer = SDLGPUTexture::Create(this, backBufferDesc, false);
+
+		// SDLGPURHI는 기본 그래픽스 드로우만 구현되어 있으며 Compute/인스턴싱/동적 VB/리드백/고급 Deferred 패스는 미지원이다.
+		m_Capabilities = RHICapabilities{};
+		m_Capabilities.AdapterName = L"SDLGPU";
 	}
 	return EResult::Success;
 }
@@ -262,6 +266,10 @@ RHITexture* SDLGPURHI::CreateTextureFromFile(const char* filename)
 
 	SDL_Surface* convertedSurface = SDL_ConvertSurface(surface, SDL_PIXELFORMAT_ABGR8888);
 	SDL_DestroySurface(surface);
+	if (!convertedSurface)
+	{
+		return nullptr;
+	}
 	surface = convertedSurface;
 
 	uint32 width = static_cast<uint32>(surface->w);
@@ -283,7 +291,7 @@ RHITexture* SDLGPURHI::CreateTextureFromFile(const char* filename)
 
 	RHITexture* texture = CreateTexture(desc);
 
-	if (!texture->GetNativeHandle())
+	if (!texture || !texture->GetNativeHandle())
 	{
 		SDL_DestroySurface(surface);
 		Safe_Release(texture);
@@ -799,8 +807,8 @@ EResult SDLGPURHI::SetViewport(int32 x, int32 y, uint32 width, uint32 height)
 	if (!m_CurrentRenderPass) return EResult::Fail;
 	if (width == 0 || height == 0) return EResult::Fail;
 	SDL_GPUViewport viewport;
-	viewport.x = 0.0f;
-	viewport.y = 0.f;
+	viewport.x = static_cast<float>(x);
+	viewport.y = static_cast<float>(y);
 	viewport.w = (float)width;
 	viewport.h = (float)height;
 	viewport.min_depth = 0.0f;

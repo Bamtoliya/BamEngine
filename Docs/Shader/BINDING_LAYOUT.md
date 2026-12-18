@@ -1,6 +1,6 @@
 ﻿# Shader Resource Binding Layout
 
-- 최종 갱신: 2026-12-07 (G-Buffer RT5 `_ShadingData`·조명 `t17`, `MaterialConstants` 64바이트, `CommonData` 17,744바이트 및 강우·젖음 반영, Pass SRV 테이블 `t0-t23, space3` 24슬롯 정합화, `TemporalAAParams` 240바이트(CAS `Sharpness` 포함), 지형 `TerrainObjectData` 416바이트·ORMH `t16-t23, space3`·평면 타일 반복 완화, `LightingPassData` 656바이트, BC5 노멀 플래그, GPU 파티클·식생 GPU 컬링·수면 픽셀 파도 법선 반영)
+- 최종 갱신: 2026-12-18 (G-Buffer RT5 `_ShadingData`·조명 `t17`, `MaterialConstants` 64바이트, `CommonData` 1,776바이트 및 강우·젖음 Bindless 분리 반영, Pass SRV 테이블 `t0-t23, space3` 24슬롯 정합화, `TemporalAAParams` 240바이트(CAS `Sharpness` 포함), 지형 `TerrainObjectData` 416바이트·ORMH `t16-t23, space3`·평면 타일 반복 완화, `LightingPassData` 656바이트, `DecalParams` 240바이트, `RaytracedShadowDenoiseParams`/`RaytracedReflectionParams` 144바이트, BC5 노멀 플래그, GPU 파티클·식생 GPU 컬링·수면 픽셀 파도 법선·그래픽스 `space4` Bindless 바인딩 반영)
 - 관련 문서: [BuiltInResourcesAndShaders.md](../BuiltInResourcesAndShaders.md) (기본 리소스 및 셰이더 전체 명세서)
 
 This document defines the shared resource-group order for HLSL/D3D12 and
@@ -26,8 +26,9 @@ GLSL `layout(set = 2, binding = 0)`.
 | `2` | Per-object draw constants and instancing buffer | `[3]` Root CBV (`b0, space2`)<br>`[4]` Root SRV (`t0, space2`) | `b0`: `ObjectData` / `SceneUBO` (RHI CBV slot `1`)<br>`t0`: `StructuredBuffer<InstanceData> g_Instances` (`BindInstanceBuffer`) |
 | `3` | Pass-specific constants, G-Buffer/Shadow/Light SRVs, Samplers, and Compute UAVs | `[5]` Root CBV (`b0, space3`)<br>`[6]` Root CBV (`b1, space3`)<br>`[7]` SRV Table (`t0-t23, space3`)<br>`[8]` Sampler Table (`s0-s7, space3`)<br>`[9]` Root UAV (`u0, space3`)<br>`[10]` Root UAV (`u1, space3`)<br>`[11]` UAV Table (`u2-u5, space3`) | `b0`: `FogData` / PostProcess params / `CullingConstants` / GeometryPass `MaterialConstants` (RHI CBV slot `2`)<br>`b1`: `LightingPassData` / Shadow / Sky data (RHI CBV slot `3`) ...<br>`u0`/`u1`: Compute 버퍼 UAV (`BindComputeStorageBuffer`)<br>`u2-u5`: Compute `RWTexture2D` (`BindComputeStorageTexture` slot `0..3`, D3D12 전용) |
 
-> **Note on Skinning & Backend Parity (2026-10-30)**:
+> **Note on Skinning & Backend Parity (2026-10-30 / 2026-12-18 정정)**:
 > - **2026-11-06 정정:** 현재 `skinningVS.hlsl`의 `boneMatrices`는 `t0, space2`를 사용한다. `Renderer.cpp`는 본 행렬을 `BindInstanceBuffer(..., sizeof(mat4))`로 제출하고 D3D12 root parameter `[4]`가 이를 받는다. 같은 슬롯은 정적 인스턴싱의 `InstanceData`에도 사용되므로 드로우의 셰이더와 stride 계약을 맞춘다. 두 데이터의 동시 사용 지원을 의미하지 않는다. 과거 `t0, space0` 미연결 설명을 현재 상태로 적용하지 않는다.
+> - **2026-12-18 정정 (`ERHIType::Vulkan` vs `ERHIType::SDLGPU`, DXC SPIR-V 시프트 계약):** 이 문서에서 `ERHIType::Vulkan`은 직접 구현한 `VulkanRHI`(Vulkan 1.3 Dynamic Rendering)를 가리킨다. `ERHIType::SDLGPU`는 별도의 유지보수 전용 백엔드(SDL GPU 경유, 일부 UI 셰이더의 `set=2` 별도 GLSL 규칙 포함)이며 신규 기능 투자를 하지 않는다. `VulkanRHI`용 SPIR-V 컴파일(`ShaderBuild.cmake`, `ShaderCompiler.cpp`)은 동일 `space` 안의 `b`/`t`/`s`/`u` 바인딩 충돌을 제거하기 위해 `-fvk-b-shift 0 all -fvk-t-shift 16 all -fvk-s-shift 48 all -fvk-u-shift 64 all` 규칙을 사용한다(`bN → binding N`, `tN → 16+N`, `sN → 48+N`, `uN → 64+N`). `ShaderReflection`(`ReflectSPIRV`)은 이 오프셋을 제거해 논리 HLSL 레지스터 번호(`t0..t23`, `s0..s7`, `u0..u5`)로 정규화하므로 `MaterialInterface` 및 리플렉션 테스트와 호환된다. Phase 4c 기준으로 `space0` CBV(`b0`), `space1` Material SRV/Sampler(`t0-t15`/`s0-s7`), `space2` Object CBV/Instance SSBO(`b0`/`t0`), `space3` Pass CBV/SRV/Sampler(`b0-b1`/`t0-t23`, Compute에서 `t6`/`t8`/`t9`는 `STORAGE_BUFFER`/`s0-s7`), Compute UAV(`u0-u1` `STORAGE_BUFFER`, `u2-u5` `STORAGE_IMAGE`) 및 동적 정점 버퍼·UAV/스토리지 배리어·리드백 복사가 모두 활성화되었다. Bindless(`space4~5`)와 RayQuery는 4d 선택 단계다.
 > - `SDLGPURHI` currently implements graphics CBV/texture/sampler bindings (`space0`, `space1`, `space2` CBV, `space3` CBV/SRV/Sampler), while `DrawIndexedInstanced`, `BindInstanceBuffer` (`t0, space2`), and Compute UAV/Dispatch (`u0-u1, space3`) are currently D3D12-only.
 
 ## UI Image Draw Data
@@ -103,7 +104,7 @@ rootParams[13].InitAsDescriptorTable(1, &bindlessBufferRange, D3D12_SHADER_VISIB
 | `b1, space3` | `raytracedShadowMaskRTCS` | `RaytracedShadowParams` 48바이트. 채널별 광원 버퍼 인덱스, 프레임 번호 포함 (이후 조명 패스가 같은 슬롯에 `LightingPassData`를 다시 묶음) |
 | `u2`·`u3`·`u4, space3` | `raytracedShadowTemporalRTCS` | RGBA16F 누적 가시성, 누적 반그림자 반지름, 표면(카메라 거리, 법선, 누적 횟수) |
 | `u2, space3` | `raytracedShadowFilterRTCS` | RGBA8 최종 마스크 |
-| `b1, space3` | `raytracedShadowTemporalRTCS`, `raytracedShadowFilterRTCS` | `RaytracedShadowDenoiseParams` 128바이트(`raytracedShadow.hlsli`). 앞 패스의 출력은 번호(`space4`)로 읽음 |
+| `b1, space3` | `raytracedShadowTemporalRTCS`, `raytracedShadowFilterRTCS` | `RaytracedShadowDenoiseParams` 144바이트(`raytracedShadow.hlsli`). 앞 패스의 출력은 번호(`space4`)로 읽음 |
 | `t17, space3` | `lightingPS` | G-Buffer `_ShadingData`(`LightingInputs[5]`). 방향광 그림자(`LightingInputs.back()`)는 `t5`에 그대로 둔다 |
 | `t14, space3` | `lightingPS` | 그림자 마스크. `LightingPassData.RaytracedShadowLights`의 채널과 광원 인덱스가 같을 때만 사용 |
 
@@ -143,7 +144,7 @@ rootParams[13].InitAsDescriptorTable(1, &bindlessBufferRange, D3D12_SHADER_VISIB
 | `u3, space3` | `raytracedReflectionRTCS` | R16F 닿은 거리 |
 | `u2`·`u3, space3` | `raytracedReflectionTemporalRTCS` | RGBA16F 누적 결과와 표면(카메라 거리, 법선, 누적 횟수) |
 | `u2, space3` | `raytracedReflectionFilterRTCS` | RGBA16F 필터 결과. `lightingPS`가 읽음 |
-| `b1, space3` | `raytracedReflectionRTCS` | `RaytracedReflectionParams` 64바이트 |
+| `b1, space3` | `raytracedReflectionRTCS` | `RaytracedReflectionParams` 144바이트 |
 | `b1, space3` | `raytracedReflectionTemporalRTCS`, `raytracedReflectionFilterRTCS` | `ReflectionDenoiseParams` 128바이트(2026-11-24 `MotionTexture` 추가). 앞 패스의 출력은 번호로 읽음 |
 | `t0.., space4` (`MotionTexture` 번호) | `raytracedReflectionTemporalRTCS` | 이번 프레임의 `_MotionVectors`(RG16F). TAA가 꺼져 있거나 얻지 못하면 `0xFFFFFFFF`이며 이 경우 카메라 이동만 반영한다. 모션 벡터 패스가 G-Buffer 직후 조명 앞에서 그리므로 같은 프레임의 값이다 |
 | `t15, space3` | `lightingPS` | 반사. `LightingPassData.UseRaytracedReflections`가 1일 때만 읽음 |
@@ -159,7 +160,7 @@ rootParams[13].InitAsDescriptorTable(1, &bindlessBufferRange, D3D12_SHADER_VISIB
 
 출력 버퍼는 `ERHIBufferType::Storage`이며, 쓰기 뒤 `RHI::TransitionStorageBufferToShaderRead`로 읽기 상태로 바꾼 다음 BLAS를 refit한다.
 
-`space4`·`space5`는 Compute에서만 묶는다. `RaytracingInstanceData`(96바이트, 2026-11-23 법선 맵 번호 추가, 2026-12-06 오프셋 84~95에 분리 Roughness·Metallic·AO 번호 추가)는 `raytracing.hlsli`의 `RaytracedInstance`와,
+`space4`(`t0.., space4`, `BINDLESS_TEXTURE_ROOT_INDEX(12)`)는 Compute와 그래픽스 패스 모두에서 묶고(`s0, space4` 정적 샘플러 포함), `space5`(`t0.., space5`, `BINDLESS_BUFFER_ROOT_INDEX(13)`)는 Compute에서만 묶는다. `RaytracingInstanceData`(96바이트, 2026-11-23 법선 맵 번호 추가, 2026-12-06 오프셋 84~95에 분리 Roughness·Metallic·AO 번호 추가)는 `raytracing.hlsli`의 `RaytracedInstance`와,
 광선 마스크는 세 셰이더 파일의 상수와 일치해야 한다. 버퍼 번호는 최대 16,384개이며 버퍼가 해제되면 지연 반환한다.
 `MaterialFlags` 비트 8은 인스턴스 표에 기록한 `NormalTexture`의 실제 GPU 포맷이 BC5인지 나타낸다. 반사와 프로브 GI의 적중 표면이 이 비트로 Z를 복원한다.
 
@@ -411,7 +412,7 @@ When adding or moving a binding:
 | 바인딩 | 셰이더 | 내용 |
 | --- | --- | --- |
 | `b0, space0` | `decalVS` | G-Buffer를 그린 카메라(TAA를 켜면 지터 포함) |
-| `b1, space3` | `decalVS`, `decalPS` | `DecalParams` 224바이트(`decal.hlsli`). `DeferredSceneRenderer.cpp`의 `DecalParams`와 일치해야 한다 |
+| `b1, space3` | `decalVS`, `decalPS` | `DecalParams` 240바이트(`decal.hlsli`). `DeferredSceneSurfaces.cpp`의 `DecalParams`와 일치해야 한다 |
 | `t0`, `t1, space3` | `decalPS` | G-Buffer 위치, 데칼 패스 직전에 복사한 G-Buffer 법선(a에 셰이딩 플래그) |
 | `t0`~`t2`, `s0, space1` | `decalPS` | 기본 색, 접선 공간 법선, 표면(R 거칠기·G 금속성·B 캐비티) 텍스처. 없으면 흰 텍스처를 묶고 `TextureFlags`로 무시한다. `TextureFlags` 비트 3은 노멀 텍스처의 BC5 여부를 전달한다 |
 
@@ -445,10 +446,10 @@ G-Buffer 정점 셰이더(`gbufferVS`, `gbufferSkinningVS`, 셰이더 그래프 
 ### 식생 바람과 그림자
 
 - `b0, space0`의 `CommonData` / `CameraBuffer`는 1,776바이트다(기존 16,384바이트 `GroundWetnessWater[1024]` 배열을 `64×64 R32_FLOAT` Bindless 2D 텍스처 `GroundWetnessTextureIndex`로 분리). 처음 400바이트는 카메라 행렬·위치·시간이고, 오프셋 400부터 208바이트는 `FoliageWindData`(오프셋 160에 지속 자국 맵 범위 `TrailOriginAndInvSpan`, 오프셋 176에 인터랙터별 눌림 강도 `InteractorStrengths[2]` 추가)다. 오프셋 608은 전역 `SurfaceWetness`(`float`), 612는 `RainWetnessCount`(`uint`), 616은 8바이트 패딩이다. 오프셋 624부터 충돌 자국 24개가 있고 자국 하나는 위치·강도의 `float4`와 월드 법선·건조 대기 시간의 `float4`로 32바이트다. 오프셋 1392는 `GroundWetnessCenterAndWidth`, 1408은 `GroundWetnessTextureIndex`(`uint`), 1424 이후는 `WeatherParams`·`WeatherOcclusion`·`GlobalMaterialParams`·`WorldStamp` 순이다. 기본 메시·지형·생성된 G-Buffer 그래프에서 읽는다.
-- 평면 바닥 수분 격자는 기존 충돌 자국 뒤 오프셋 1392부터 이어진다. 첫 `float4`는 월드 중심 xyz와 폭(m), 이어지는 `float4[1024]`는 X 우선으로 묶은 64×64 수분이다. 폭 0은 비활성이다. 셰이더는 바닥 높이 ±4cm의 위쪽 표면에서 보간한다.
-- **공간 날씨·눈/재 퇴적 및 탑다운 차폐 상수(Phase W1·W3)**: 오프셋 17,792에 `WeatherParams`(`x`: 누적 퇴적량 `0~1`, `y`: 종류 `0=None, 1=Snow, 2=Ash`, `z`: 강우 세기, `w`: 최소 고도 m), 오프셋 17,808에 `WeatherMapParams`(`xy`: 바람 드리프트 XZ, `z`: `1/Scale`, `w`: 대비 `0~1`), 오프셋 17,824에 `WeatherOcclusionBounds`(`xy`: centerXZ, `z`: topY, `w`: `1/64`, 0이면 비활성)와 오프셋 17,840에 `WeatherOcclusionTextureIndex`(바인드리스 `t0.., space4` SRV 인덱스)를 둔다. `DirectX12RHI`는 그래픽스 패스에서도 `BINDLESS_TEXTURE_ROOT_INDEX(12)`를 바인딩한다.
-- **전역 머티리얼 파라미터 채널(Phase E3, MPC)**: 오프셋 17,856부터 256바이트(`GlobalMaterialParams[16]`, `float4[16]`)를 둔다. `Renderer::SetGlobalMaterialParam(slot, vec4)`로 런타임 갱신하며, 셰이더 그래프 `Shader.GlobalParam` 노드로 읽는다.
-- **범용 월드 스탬프 맵(Phase E4, `WorldStampMap`)**: 오프셋 18,112에 `WorldStampBounds`(`xy`: originXZ, `z`: `1/64`, 0이면 비활성, `w`: `0.125`m 텍셀 크기), 오프셋 18,128에 `WorldStampTextureIndex`(바인드리스 `t0.., space4` SRV 인덱스)를 둔다. 512×512 `R16G16_FLOAT` 핑퐁 Compute(`worldStampCS`, `b0/t0/u2, space3`)로 기록하며, `Shader.WorldStamp` 노드(`worldStamp.hlsli`)로 읽는다.
+- 평면 바닥 수분 격자는 기존 충돌 자국 뒤 오프셋 1392부터 이어진다. 오프셋 1392의 `GroundWetnessCenterAndWidth`(`float4`)는 월드 중심 xyz와 폭(m, 폭 0은 비활성)이고, 오프셋 1408의 `GroundWetnessTextureIndex`(`uint`, 뒤 12바이트 패딩)는 X 우선 `64×64 R32_FLOAT` Bindless 2D 텍스처(`t0.., space4`, 미사용 `0xFFFFFFFF`) 인덱스다. 셰이더는 바닥 높이 ±4cm의 위쪽 표면에서 보간한다.
+- **공간 날씨·눈/재 퇴적 및 탑다운 차폐 상수(Phase W1·W3)**: 오프셋 1,424에 `WeatherParams`(`x`: 누적 퇴적량 `0~1`, `y`: 종류 `0=None, 1=Snow, 2=Ash`, `z`: 강우 세기, `w`: 최소 고도 m), 오프셋 1,440에 `WeatherMapParams`(`xy`: 바람 드리프트 XZ, `z`: `1/Scale`, `w`: 대비 `0~1`), 오프셋 1,456에 `WeatherOcclusionBounds`(`xy`: centerXZ, `z`: topY, `w`: `1/64`, 0이면 비활성)와 오프셋 1,472에 `WeatherOcclusionTextureIndex`(바인드리스 `t0.., space4` SRV 인덱스, 뒤 12바이트 패딩)를 둔다. `DirectX12RHI`는 그래픽스 패스에서도 `BINDLESS_TEXTURE_ROOT_INDEX(12)`를 바인딩한다.
+- **전역 머티리얼 파라미터 채널(Phase E3, MPC)**: 오프셋 1,488부터 256바이트(`GlobalMaterialParams[16]`, `float4[16]`)를 둔다. `Renderer::SetGlobalMaterialParam(slot, vec4)`로 런타임 갱신하며, 셰이더 그래프 `Shader.GlobalParam` 노드로 읽는다.
+- **범용 월드 스탬프 맵(Phase E4, `WorldStampMap`)**: 오프셋 1,744에 `WorldStampBounds`(`xy`: originXZ, `z`: `1/64`, 0이면 비활성, `w`: `0.125`m 텍셀 크기), 오프셋 1,760에 `WorldStampTextureIndex`(바인드리스 `t0.., space4` SRV 인덱스, 뒤 12바이트 패딩)를 둔다. 512×512 `R16G16_FLOAT` 핑퐁 Compute(`worldStampCS`, `b0/t0/u2, space3`)로 기록하며, `Shader.WorldStamp` 노드(`worldStamp.hlsli`)로 읽는다.
 - **식생 지속 자국 맵(Phase 3-B)**: `foliageTrailCS`는 `b0, space3`(192바이트 `FoliageTrailParams`), `t0, space3`(이전 핑퐁 `R16G16B16A16_FLOAT` 256×256: RG 방향, B 강도, A 인터랙터 월드 Y), `u2, space3`(출력 핑퐁, 64m×64m, 0.25m/texel)을 사용한다. `Renderer::RenderFoliageBatches`는 `Geometry` 패스에서 최신 자국 텍스처를 `t23, space3`(`MAX_MATERIAL_TEXTURE_SLOTS + 23`)에 바인딩하고, `foliageWind.hlsli`가 `g_FoliageTrailMap.Load` 2×2 바이리니어 보간과 수직 거리 감쇠(`0.4~1.6m`)로 샘플링한다(샘플러 불필요).
 - `InstanceData` 96바이트 계약에서 `PickingData.w`가 0이면 일반 메시, 양수면 F2 카드 색, 음수면 나무 모드다. 나무 모드의 `CustomData` 해석은 아래 모드별 계약을 따른다. Surface 그래프의 `Shader.InstanceCustomData`는 이 내부 값을 0으로 가린다. 일반 메시의 사용자 데이터 및 CPU/GPU Driven 복사는 그대로다.
 - 정적 메시의 `b0, space2`는 176바이트다. 앞 32바이트는 기존 메시 로컬 경계이고, 뒤 144바이트는 파트→모델 행렬, 정규화된 역전치 법선 행렬, 모델 전체 경계의 최저 Y·역높이·중심 XZ다. 식생 모드 비트 8은 이 공유 모델 좌표와 `CustomData.xyz`의 배치 월드 원점을 사용한다. CPU 배치는 서로 다른 파트 상수를 합치지 않으며 일반 GPU Driven 경로는 해당 명령을 CPU로 넘긴다. 식생 전용 GPU 경로는 파트별 상수를 바인딩한다.

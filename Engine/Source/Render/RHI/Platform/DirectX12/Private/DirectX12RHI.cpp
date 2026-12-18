@@ -3361,18 +3361,23 @@ EResult DirectX12RHI::TransitionStorageBufferToShaderRead(RHIBuffer* buffer)
     if (!m_CommandList || !m_FrameRecording || !buffer || !buffer->GetNativeHandle() || buffer->GetBufferType() != ERHIBufferType::Storage)
         return EResult::InvalidArgument;
 
-    // 루트 UAV로 쓴 버퍼는 COMMON에서 UNORDERED_ACCESS로 암시적 승격되어 있다(제출이 끝나면 COMMON으로 감쇠).
+    // 이번 프레임에 이미 상태가 기록된 버퍼는 추적 중인 현재 상태를 사용하고,
+    // 아직 기록되지 않은 버퍼는 루트 UAV 쓰기로 COMMON에서 UNORDERED_ACCESS로 암시적 승격되어 있다(제출이 끝나면 COMMON으로 감쇠).
     // 쓰기 상태에서 읽기 상태로는 명시적 전환이 필요하며, 전환이 앞선 쓰기의 완료도 보장한다.
     auto* dxBuffer = static_cast<DirectX12Buffer*>(buffer);
     constexpr D3D12_RESOURCE_STATES readState = D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
-    if (IsBufferStateRecordedThisFrame(buffer) && dxBuffer->GetCurrentState() == readState)
+    const bool recordedThisFrame = IsBufferStateRecordedThisFrame(buffer);
+    const D3D12_RESOURCE_STATES beforeState = recordedThisFrame
+        ? dxBuffer->GetCurrentState()
+        : D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
+    if (recordedThisFrame && (beforeState & readState) == readState)
         return EResult::Success;
 
     D3D12_RESOURCE_BARRIER barrier = {};
     barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
     barrier.Transition.pResource = static_cast<ID3D12Resource*>(buffer->GetNativeHandle());
     barrier.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
-    barrier.Transition.StateBefore = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
+    barrier.Transition.StateBefore = beforeState;
     barrier.Transition.StateAfter = readState;
     m_CommandList->ResourceBarrier(1, &barrier);
     dxBuffer->SetCurrentState(readState);
@@ -3384,17 +3389,22 @@ EResult DirectX12RHI::TransitionStorageBufferToCopySource(RHIBuffer* buffer)
     if (!m_CommandList || !m_FrameRecording || !buffer || !buffer->GetNativeHandle() || buffer->GetBufferType() != ERHIBufferType::Storage)
         return EResult::InvalidArgument;
 
-    // 루트 UAV로 쓴 버퍼는 UNORDERED_ACCESS로 승격되어 있다. 전환이 앞선 쓰기의 완료도 보장한다.
+    // 이번 프레임에 이미 상태가 기록된 버퍼는 추적 중인 현재 상태를 사용하고,
+    // 첫 전환 버퍼는 루트 UAV 쓰기로 UNORDERED_ACCESS로 승격되어 있다. 전환이 앞선 쓰기의 완료도 보장한다.
     auto* dxBuffer = static_cast<DirectX12Buffer*>(buffer);
     constexpr D3D12_RESOURCE_STATES copyState = D3D12_RESOURCE_STATE_COPY_SOURCE;
-    if (IsBufferStateRecordedThisFrame(buffer) && dxBuffer->GetCurrentState() == copyState)
+    const bool recordedThisFrame = IsBufferStateRecordedThisFrame(buffer);
+    const D3D12_RESOURCE_STATES beforeState = recordedThisFrame
+        ? dxBuffer->GetCurrentState()
+        : D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
+    if (recordedThisFrame && (beforeState & copyState) == copyState)
         return EResult::Success;
 
     D3D12_RESOURCE_BARRIER barrier = {};
     barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
     barrier.Transition.pResource = static_cast<ID3D12Resource*>(buffer->GetNativeHandle());
     barrier.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
-    barrier.Transition.StateBefore = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
+    barrier.Transition.StateBefore = beforeState;
     barrier.Transition.StateAfter = copyState;
     m_CommandList->ResourceBarrier(1, &barrier);
     dxBuffer->SetCurrentState(copyState);
@@ -3406,17 +3416,22 @@ EResult DirectX12RHI::TransitionBufferToIndirectArgument(RHIBuffer* buffer)
     if (!m_CommandList || !m_FrameRecording || !buffer || !buffer->GetNativeHandle() || buffer->GetBufferType() != ERHIBufferType::IndirectArgs)
         return EResult::InvalidArgument;
 
+    // 이번 프레임에 이미 상태가 기록된 버퍼는 추적 중인 현재 상태를 사용하고,
     // 루트 UAV로 쓴 버퍼는 COMMON에서 UNORDERED_ACCESS로 암시적 승격되어 있다. 읽기 상태끼리는 합칠 수 있어 복사 원본도 함께 둔다(디버그 비교용 복사).
     auto* dxBuffer = static_cast<DirectX12Buffer*>(buffer);
     constexpr D3D12_RESOURCE_STATES readState = D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT | D3D12_RESOURCE_STATE_COPY_SOURCE;
-    if (IsBufferStateRecordedThisFrame(buffer) && dxBuffer->GetCurrentState() == readState)
+    const bool recordedThisFrame = IsBufferStateRecordedThisFrame(buffer);
+    const D3D12_RESOURCE_STATES beforeState = recordedThisFrame
+        ? dxBuffer->GetCurrentState()
+        : D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
+    if (recordedThisFrame && (beforeState & readState) == readState)
         return EResult::Success;
 
     D3D12_RESOURCE_BARRIER barrier = {};
     barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
     barrier.Transition.pResource = static_cast<ID3D12Resource*>(buffer->GetNativeHandle());
     barrier.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
-    barrier.Transition.StateBefore = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
+    barrier.Transition.StateBefore = beforeState;
     barrier.Transition.StateAfter = readState;
     m_CommandList->ResourceBarrier(1, &barrier);
     dxBuffer->SetCurrentState(readState);
@@ -3482,6 +3497,11 @@ void DirectX12RHI::InitializeCapabilities()
 {
     m_Capabilities.SupportsCompute = true;      // D3D12 기본 지원
     m_Capabilities.SupportsIndirectDraw = m_DrawIndexedIndirectSignature != nullptr; // ExecuteIndirect 명령 서명을 만들었을 때만
+    m_Capabilities.SupportsInstancing = true;
+    m_Capabilities.SupportsDynamicVertexBuffers = true;
+    m_Capabilities.SupportsStorageTextures = true;
+    m_Capabilities.SupportsTextureReadback = true;
+    m_Capabilities.SupportsAdvancedDeferredPasses = true;
     m_Capabilities.MaxComputeWorkGroupInvocations = 1024;
 
     // Mesh Shader 지원 여부

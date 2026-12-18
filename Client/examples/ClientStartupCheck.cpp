@@ -94,6 +94,7 @@ int main()
         std::string cliErr;
         const char* argvOk[] = {
             "Client.exe", "--project", "I:/MyGame", "--scene", "Project://Scenes/Stage01.bamscene.json",
+            "--rhi", "vulkan",
             "--frames", "12", "--width", "1280", "--height", "720",
             "--screenshot", "Saved/cap.png", "--log-json", "Saved/log.json",
             "--exec", "r.vsync 0", "--exec", "time.scale 0.5", "--exit"
@@ -103,10 +104,16 @@ int main()
             return 1;
         if (!Check(parsed.IsAutomationMode() && parsed.EffectiveFrameCount() == 12 &&
                 parsed.Width == 1280 && parsed.Height == 720 && parsed.ExitAfterFrames &&
+                parsed.RhiBackend == "vulkan" &&
                 parsed.ScenePath == "Project://Scenes/Stage01.bamscene.json" &&
                 parsed.ExecCommands.size() == 2 &&
                 parsed.ExecCommands[0] == "r.vsync 0" && parsed.ExecCommands[1] == "time.scale 0.5",
                 "Parsed Client CLI fields must match input arguments."))
+            return 1;
+
+        const char* argvBadRhi[] = { "Client.exe", "--rhi", "opengl" };
+        if (!Check(!Client::ParseClientCliOptions(static_cast<int>(std::size(argvBadRhi)), argvBadRhi, parsed, cliErr),
+                "Unsupported --rhi value must be rejected."))
             return 1;
 
         const char* argvBadWidthOnly[] = { "Client.exe", "--width", "800" };

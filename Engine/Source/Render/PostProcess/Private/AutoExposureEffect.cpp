@@ -50,10 +50,10 @@ namespace
 		auto handle = resources.GetResourceHandle<Shader>(key);
 		if (!handle.Get())
 		{
+			const ERHIType rhiType = Renderer::IsCreated() ? Renderer::Get().GetRHIType() : DefaultHostRHIType();
 			ShaderDesc desc{};
 			desc.Key = key;
-			desc.dxilPath = (PlatformPath::GetEngineResourceRoot() / "Shader" / "bin" / "dxil" / file).wstring();
-			desc.Path = desc.dxilPath;
+			PopulateShaderDescBinaryPaths(desc, PlatformPath::GetEngineResourceRoot() / "Shader" / "bin", file, rhiType);
 			desc.shaderType = type;
 			handle = resources.LoadResource<Shader>(&desc);
 		}
@@ -161,9 +161,9 @@ bool AutoExposureEffect::EnsureResources()
 		return true;
 
 	RHI* rhi = Renderer::Get().GetRHI();
-	if (!rhi || Renderer::Get().GetRHIType() != ERHIType::DirectX12)
+	if (!rhi || !rhi->GetCapabilities().SupportsCompute || !rhi->GetCapabilities().SupportsStorageTextures)
 	{
-		ENGINE_LOG_WARN("Auto exposure requires DirectX12 compute storage bindings; the effect is skipped.");
+		ENGINE_LOG_WARN("Auto exposure requires Compute + StorageTexture capability; the effect is skipped.");
 		m_ResourcesUnavailable = true;
 		return false;
 	}

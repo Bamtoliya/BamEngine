@@ -297,9 +297,8 @@ RHIShaderDesc Shader::BuildRHIShaderDesc() const
 	desc.shaderType = m_ShaderType;
 	desc.entryPoint = m_EntryPoint;
 
-	const bool useDxil = Renderer::IsCreated() && Renderer::Get().GetRHIType() == ERHIType::DirectX12;
-	const bool useWgsl = Renderer::IsCreated() && Renderer::Get().GetRHIType() == ERHIType::WebGPU;
-	desc.filePath = useDxil ? m_DxilPath : (useWgsl ? m_WgslPath : m_SpirvPath);
+	const ERHIType rhiType = Renderer::IsCreated() ? Renderer::Get().GetRHIType() : DefaultHostRHIType();
+	desc.filePath = SelectShaderBinaryPath(rhiType, m_DxilPath, m_SpirvPath, m_WgslPath);
 
 	desc.numSamplers = m_NumSamplers;
 	desc.numStorageTextures = m_NumStorageTextures;

@@ -35,6 +35,11 @@ namespace Engine
         bool SupportsInlineRaytracing = false;    // DXR Tier 1.1 이상 + Shader Model 6.5 이상 (RayQuery)
         bool SupportsDescriptorIndexing = false; // Bindless
         bool SupportsBindlessResources = false;       // 번호로 읽는 텍스처·버퍼 배열(RHI::GetBindlessIndex)
+        bool SupportsInstancing = false;              // DrawInstanced / DrawIndexedInstanced / BindInstanceBuffer
+        bool SupportsDynamicVertexBuffers = false;    // BindDynamicVertexBuffer 링 버퍼
+        bool SupportsStorageTextures = false;         // Compute UAV 쓰기 텍스처(BindComputeStorageTexture)
+        bool SupportsTextureReadback = false;         // ReadTexturePixel / ReadTexturePixels CPU 리드백
+        bool SupportsAdvancedDeferredPasses = false;  // space0~3 다중 패스 바인딩(데칼·OIT·TAA·대기·IBL·수면)
         uint32 MaxComputeWorkGroupInvocations = 0;
         uint32 RaytracingTier = 0;                // 10 = Tier 1.0, 11 = Tier 1.1, 0 = 미지원
         uint32 HighestShaderModel = 0;            // 0x65 = Shader Model 6.5, 0 = 조회 실패

@@ -199,7 +199,7 @@ ShaderCompileResult ShaderCompiler::Compile(
     if (isDx12)
         cmd += L"-D _DX12_=1 ";
     else
-        cmd += L"-spirv ";
+        cmd += L"-spirv -fvk-b-shift 0 all -fvk-t-shift 16 all -fvk-s-shift 48 all -fvk-u-shift 64 all ";
     cmd += L"-I \"" + hlslPath.parent_path().wstring() + L"\" ";
     const std::filesystem::path engineHlslDir = Engine::PlatformPath::ResolveUri(L"Engine://Shader/hlsl");
     if (!engineHlslDir.empty() && engineHlslDir != hlslPath.parent_path() && std::filesystem::exists(engineHlslDir, ec))

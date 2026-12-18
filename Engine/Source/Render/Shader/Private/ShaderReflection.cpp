@@ -84,6 +84,31 @@ static std::uint32_t GetStructSize(spvc_compiler compiler, spvc_type_id typeId)
     return 0;
 }
 
+// DXC SPIR-V 컴파일러(-fvk-b-shift 0, -fvk-t-shift 16, -fvk-s-shift 48, -fvk-u-shift 64)가
+// Vulkan 바인딩 충돌 회피를 위해 더한 오프셋을 제거해 논리적 HLSL 레지스터 번호(t0..t23, s0..s7, u0..u5)를 복원한다.
+// 명시적 [[vk::binding(0..3, 2)]]을 쓰는 UI 셰이더처럼 시프트 범위 미만인 값은 그대로 유지한다.
+static std::uint32_t NormalizeLogicalBinding(EShaderResourceKind kind, std::uint32_t rawBinding)
+{
+    switch (kind)
+    {
+    case EShaderResourceKind::SeparateImage:
+    case EShaderResourceKind::SampledImage:
+        return (rawBinding >= 16u && rawBinding < 48u) ? (rawBinding - 16u) : rawBinding;
+    case EShaderResourceKind::SeparateSampler:
+        return (rawBinding >= 48u && rawBinding < 64u) ? (rawBinding - 48u) : rawBinding;
+    case EShaderResourceKind::StorageImage:
+        return (rawBinding >= 64u) ? (rawBinding - 64u) : rawBinding;
+    case EShaderResourceKind::StorageBuffer:
+        if (rawBinding >= 64u)
+            return rawBinding - 64u;
+        if (rawBinding >= 16u && rawBinding < 48u)
+            return rawBinding - 16u;
+        return rawBinding;
+    default:
+        return rawBinding;
+    }
+}
+
 static void AppendResourceList(
     ShaderReflectionInfo& outInfo,
     spvc_compiler compiler,
@@ -112,7 +137,10 @@ static void AppendResourceList(
             item.Set = spvc_compiler_get_decoration(compiler, resource.id, SpvDecorationDescriptorSet);
 
         if (spvc_compiler_has_decoration(compiler, resource.id, SpvDecorationBinding))
-            item.Binding = spvc_compiler_get_decoration(compiler, resource.id, SpvDecorationBinding);
+        {
+            const std::uint32_t rawBinding = spvc_compiler_get_decoration(compiler, resource.id, SpvDecorationBinding);
+            item.Binding = NormalizeLogicalBinding(item.Kind, rawBinding);
+        }
 
         if (spvc_compiler_has_decoration(compiler, resource.id, SpvDecorationLocation))
             item.Location = spvc_compiler_get_decoration(compiler, resource.id, SpvDecorationLocation);

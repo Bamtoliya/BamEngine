@@ -90,6 +90,8 @@ endfunction()
 
 set(ALL_SHADER_OUTPUTS "")
 
+set(DXC_SPIRV_SHIFT_FLAGS -fvk-b-shift 0 all -fvk-t-shift 16 all -fvk-s-shift 48 all -fvk-u-shift 64 all)
+
 # 3. 모든 .hlsl 파일을 순회하며 실제 참조하는 헤더만 DEPENDS에 연결
 foreach(SHADER_FILE ${HLSL_SOURCES})
     get_filename_component(SHADER_NAME_WE "${SHADER_FILE}" NAME_WE)
@@ -109,7 +111,7 @@ foreach(SHADER_FILE ${HLSL_SOURCES})
         )
         add_custom_command(
             OUTPUT "${SPIRV_OUT}"
-            COMMAND "${DXC_COMPILER}" -spirv -T vs_6_0 -E main -Fo "${SPIRV_OUT}" "${SHADER_FILE}"
+            COMMAND "${DXC_COMPILER}" -spirv ${DXC_SPIRV_SHIFT_FLAGS} -T vs_6_0 -E main -Fo "${SPIRV_OUT}" "${SHADER_FILE}"
             DEPENDS ${_shader_dependencies} "${CMAKE_CURRENT_LIST_FILE}"
             COMMENT "Compiling ${SHADER_NAME_WE} (SPIR-V, VS)..."
         )
@@ -131,7 +133,7 @@ foreach(SHADER_FILE ${HLSL_SOURCES})
         )
         add_custom_command(
             OUTPUT "${SPIRV_OUT}"
-            COMMAND "${DXC_COMPILER}" -spirv -T ps_6_0 -E main -Fo "${SPIRV_OUT}" "${SHADER_FILE}"
+            COMMAND "${DXC_COMPILER}" -spirv ${DXC_SPIRV_SHIFT_FLAGS} -T ps_6_0 -E main -Fo "${SPIRV_OUT}" "${SHADER_FILE}"
             DEPENDS ${_shader_dependencies} "${CMAKE_CURRENT_LIST_FILE}"
             COMMENT "Compiling ${SHADER_NAME_WE} (SPIR-V, PS)..."
         )
@@ -179,7 +181,7 @@ foreach(SHADER_FILE ${HLSL_SOURCES})
         )
         add_custom_command(
             OUTPUT "${SPIRV_OUT}"
-            COMMAND "${DXC_COMPILER}" -spirv -T cs_6_0 -E main -Fo "${SPIRV_OUT}" "${SHADER_FILE}"
+            COMMAND "${DXC_COMPILER}" -spirv ${DXC_SPIRV_SHIFT_FLAGS} -T cs_6_0 -E main -Fo "${SPIRV_OUT}" "${SHADER_FILE}"
             DEPENDS ${_shader_dependencies} "${CMAKE_CURRENT_LIST_FILE}"
             COMMENT "Compiling ${SHADER_NAME_WE} (SPIR-V, CS)..."
         )

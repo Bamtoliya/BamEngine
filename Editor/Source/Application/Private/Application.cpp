@@ -69,6 +69,7 @@ EResult Application::Initialize(void* arg)
 {
     if (!arg) return EResult::InvalidArgument;
     CAST_DESC;
+    m_RequestedRHI = (desc->RequestedRHI != ERHIType::Unknown) ? desc->RequestedRHI : DefaultHostRHIType();
 
     SDL_SetHint(SDL_HINT_IME_IMPLEMENTED_UI, "composition");
 
@@ -533,45 +534,54 @@ EResult Application::InitializeRuntime()
     if (!m_Window) return EResult::InvalidArgument;
 
     RUNTIMEDESC runtimeDesc = {};
-
-	if (GRAPHICS_BACKEND == EGraphicsBackend::DirectX12)
-		runtimeDesc.RendererDesc.rhiType = ERHIType::DirectX12;
-	else if (GRAPHICS_BACKEND == EGraphicsBackend::Vulkan)
-		runtimeDesc.RendererDesc.rhiType = ERHIType::SDLGPU;
-	else
-		return EResult::NotImplemented;
     SDLGPURHIDesc sdlgpuDesc = {};
     DirectX12RHIDesc directX12Desc = {};
+    RHIDesc genericRhiDesc = {};
 
-    runtimeDesc.RendererDesc.rhiType = RHI_TYPE;
+    runtimeDesc.RendererDesc.rhiType = m_RequestedRHI;
 
     // EditorSettingsService가 파악한 프로젝트 루트와 설정을 주입
     runtimeDesc.ProjectRoot = EditorSettingsService::Get().GetProjectRoot();
     runtimeDesc.AssetRoot = EditorSettingsService::Get().GetProjectSettings().AssetDirectory;
     runtimeDesc.EngineResourceRoot = EditorSettingsService::Get().GetProjectSettings().EngineResourceDirectory;
 
+    auto extractNativeWindowHandle = [this]() -> void*
+    {
+        SDL_PropertiesID propertiesID = SDL_GetWindowProperties(m_Window);
+        if (!propertiesID)
+            return nullptr;
+#if defined(_WIN32)
+        return SDL_GetPointerProperty(propertiesID, SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr);
+#else
+        return m_Window;
+#endif
+    };
+
     switch (runtimeDesc.RendererDesc.rhiType)
     {
     case ERHIType::SDLGPU:
     {
-        sdlgpuDesc.backendType = GRAPHICS_BACKEND;
+        sdlgpuDesc.backendType = EGraphicsBackend::Vulkan;
         sdlgpuDesc.windowHandle = m_Window;
         runtimeDesc.RendererDesc.rhiDesc = &sdlgpuDesc;
         break;
     }
     case ERHIType::DirectX12:
     {
-        SDL_PropertiesID propertiesID = SDL_GetWindowProperties(m_Window);
-        if (!propertiesID)
+        void* nativeHandle = extractNativeWindowHandle();
+        if (!nativeHandle)
             return EResult::Fail;
-
-        HWND hwnd = static_cast<HWND>(
-            SDL_GetPointerProperty(propertiesID, SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr));
-        if (!hwnd)
-            return EResult::Fail;
-
-        directX12Desc.windowHandle = hwnd;
+        directX12Desc.windowHandle = nativeHandle;
         runtimeDesc.RendererDesc.rhiDesc = &directX12Desc;
+        break;
+    }
+    case ERHIType::Vulkan:
+    {
+        void* nativeHandle = extractNativeWindowHandle();
+        if (!nativeHandle)
+            return EResult::Fail;
+        genericRhiDesc.windowHandle = nativeHandle;
+        runtimeDesc.RendererDesc.rhiDesc = &genericRhiDesc;
         break;
     }
     default:

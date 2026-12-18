@@ -137,8 +137,8 @@ void Renderer::SubmitGpuParticles(GpuParticleDrawCommand command, RenderPassID p
 }
 bool Renderer::SupportsGpuParticles() const
 {
-	// 버퍼를 인스턴스 SRV로 바로 묶는 경로(BindInstanceBuffer(RHIBuffer*))와 Compute는 DX12만 구현되어 있다.
-	return m_RHI && m_RHIType == ERHIType::DirectX12 && m_RHI->GetCapabilities().SupportsCompute && !m_GpuParticlesFailed;
+	// 버퍼를 인스턴스 SRV로 바로 묶는 경로(BindInstanceBuffer(RHIBuffer*))와 Compute 지원 여부를 Capabilities로 판정한다.
+	return m_RHI && m_RHI->GetCapabilities().SupportsCompute && m_RHI->GetCapabilities().SupportsInstancing && !m_GpuParticlesFailed;
 }
 
 void Renderer::DispatchGpuParticleUpdates()

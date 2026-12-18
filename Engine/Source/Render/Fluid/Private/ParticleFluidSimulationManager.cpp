@@ -89,10 +89,10 @@ namespace Engine
             auto handle = resources.GetResourceHandle<Shader>(key);
             if (!handle.Get())
             {
+                const ERHIType rhiType = Renderer::IsCreated() ? Renderer::Get().GetRHIType() : DefaultHostRHIType();
                 ShaderDesc desc{};
                 desc.Key = key;
-                desc.dxilPath = (PlatformPath::GetEngineResourceRoot() / "Shader" / "bin" / "dxil" / file).wstring();
-                desc.Path = desc.dxilPath;
+                PopulateShaderDescBinaryPaths(desc, PlatformPath::GetEngineResourceRoot() / "Shader" / "bin", file, rhiType);
                 desc.shaderType = type;
                 handle = resources.LoadResource<Shader>(&desc);
             }
@@ -132,10 +132,10 @@ namespace Engine
             auto handle = resources.GetResourceHandle<Shader>(key);
             if (!handle.Get())
             {
+                const ERHIType rhiType = Renderer::IsCreated() ? Renderer::Get().GetRHIType() : DefaultHostRHIType();
                 ShaderDesc desc{};
                 desc.Key = key;
-                desc.dxilPath = (PlatformPath::GetEngineResourceRoot() / "Shader" / "bin" / "dxil" / file).wstring();
-                desc.Path = desc.dxilPath;
+                PopulateShaderDescBinaryPaths(desc, PlatformPath::GetEngineResourceRoot() / "Shader" / "bin", file, rhiType);
                 desc.shaderType = EShaderType::Compute;
                 handle = resources.LoadResource<Shader>(&desc);
             }
@@ -660,9 +660,10 @@ namespace Engine
             m_LinearClampSampler)
             return true;
 
-        if (!Renderer::IsCreated() || Renderer::Get().GetRHIType() != ERHIType::DirectX12)
+        const auto* rhi = Renderer::IsCreated() ? Renderer::Get().GetRHI() : nullptr;
+        if (!rhi || !rhi->GetCapabilities().SupportsCompute || !rhi->GetCapabilities().SupportsStorageTextures)
         {
-            ENGINE_LOG_WARN("GPU particle fluid (PBF) simulation requires DirectX12 compute storage buffers; skipping.");
+            ENGINE_LOG_WARN("GPU particle fluid (PBF) simulation requires Compute + StorageTexture capability; skipping.");
             m_PipelinesUnavailable = true;
             return false;
         }

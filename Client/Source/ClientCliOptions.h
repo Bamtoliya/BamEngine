@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cctype>
 #include <charconv>
 #include <cstdint>
 #include <string>
@@ -13,6 +14,7 @@ namespace Client
         bool HeadlessRL = false;
         std::string ProjectRoot;
         std::string ScenePath;
+        std::string RhiBackend;
         std::string ScreenshotPath;
         std::string LogJsonPath;
         std::uint32_t Frames = 0;
@@ -42,6 +44,24 @@ namespace Client
         if (res.ec != std::errc{} || res.ptr != end || parsed == 0) return false;
         outValue = parsed;
         return true;
+    }
+
+    inline bool IsSupportedRhiBackendName(std::string_view text)
+    {
+        auto equalsIgnoreCase = [](std::string_view a, std::string_view b) -> bool
+        {
+            if (a.size() != b.size()) return false;
+            for (std::size_t i = 0; i < a.size(); ++i)
+            {
+                if (std::tolower(static_cast<unsigned char>(a[i])) != std::tolower(static_cast<unsigned char>(b[i])))
+                    return false;
+            }
+            return true;
+        };
+        return equalsIgnoreCase(text, "dx12") || equalsIgnoreCase(text, "directx12") || equalsIgnoreCase(text, "d3d12") ||
+            equalsIgnoreCase(text, "vulkan") || equalsIgnoreCase(text, "vk") ||
+            equalsIgnoreCase(text, "sdlgpu") || equalsIgnoreCase(text, "sdl") ||
+            equalsIgnoreCase(text, "webgpu") || equalsIgnoreCase(text, "metal");
     }
 
     inline bool ParseClientCliOptions(int argc, const char* const* argv, ClientCliOptions& out, std::string& outError)
@@ -74,6 +94,15 @@ namespace Client
             else if (arg == "--scene")
             {
                 if (!requireValue(out.ScenePath, arg)) return false;
+            }
+            else if (arg == "--rhi")
+            {
+                if (!requireValue(out.RhiBackend, arg)) return false;
+                if (!IsSupportedRhiBackendName(out.RhiBackend))
+                {
+                    outError = "--rhi must be one of dx12, vulkan, sdlgpu, webgpu, or metal.";
+                    return false;
+                }
             }
             else if (arg == "--screenshot")
             {

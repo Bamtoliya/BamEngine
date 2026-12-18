@@ -427,7 +427,8 @@ namespace Engine
 
                     // 흐린 굴절(G9): Compute로 줄이는 피라미드. 만들 수 없으면 반투명 PS가 원본만 쓴다.
                     const auto& rendererRef = Renderer::Get();
-                    if (rendererRef.GetRHIType() == ERHIType::DirectX12 && rendererRef.GetRHI() && rendererRef.GetRHI()->GetCapabilities().SupportsCompute)
+                    const auto* rhi = rendererRef.GetRHI();
+                    if (rhi && rhi->GetCapabilities().SupportsCompute && rhi->GetCapabilities().SupportsStorageTextures)
                     {
                         RenderTargetDesc mipsDesc{};
                         mipsDesc.name = name + L"_SceneColorMips";

@@ -289,7 +289,8 @@ namespace Engine::DeferredSceneInputs
 			(skyData.SkyRadianceScale > 0.001f ? skyData.SkyRadianceScale : 3.0f);
 		data.SkyViewSun = vec4(lutSun, 0.0f);
 		data.SkyViewRadiance = vec4(lutSunColor * lutScale, glm::length(camera.cameraPosition + vec3(0.0f, 6360000.0f, 0.0f)));
-		if (scene && camera.projMatrix[3][3] == 0.0f && Engine::Renderer::Get().GetRHIType() == Engine::ERHIType::DirectX12)
+		const auto* lightingRhi = Engine::Renderer::Get().GetRHI();
+		if (scene && camera.projMatrix[3][3] == 0.0f && lightingRhi && lightingRhi->GetCapabilities().SupportsAdvancedDeferredPasses)
 			data.UnderwaterImmersion = Engine::ResolveUnderwaterView(scene->GetRegistry(), camera.cameraPosition).MinimumAndImmersion.w;
 		if (const auto* sky = environment.Sky)
 		{
@@ -486,8 +487,10 @@ void Engine::DeferredSceneRenderer::SubmitLightingPass(const CameraBuffer& camer
 	RHIPipeline* skyCapture = nullptr;
 	RHIPipeline* skyFilter = nullptr;
 	const f32 skyIblThreshold = sky ? sky->DynamicIBLUpdateThresholdDeg : 1.0f;
+	const auto* submitRhi = Renderer::Get().GetRHI();
+	const bool supportsComputeStorage = submitRhi && submitRhi->GetCapabilities().SupportsCompute && submitRhi->GetCapabilities().SupportsStorageTextures;
 	if ((needsStaticConvolve || (!hasManualIbl && sky && sky->EnableDynamicSkyIBL)) &&
-		passes.AcceptSceneMeshes && Renderer::Get().GetRHIType() == ERHIType::DirectX12)
+		passes.AcceptSceneMeshes && supportsComputeStorage)
 	{
 		if (!hasManualIbl)
 			skyCapture = GetRaytracingPipeline(L"Resources/Shader/SkyIblCaptureCS", L"skyIblCaptureCS.cso", m_SkyIblCaptureShaderMissing);
@@ -503,7 +506,7 @@ void Engine::DeferredSceneRenderer::SubmitLightingPass(const CameraBuffer& camer
 	if (sky && cloud.EnableClouds != 0u && cloud.CloudDebugView == 0 && cloudTraceDivisor > 0 &&
 		cloud.CloudCoverage > 0.0f && cloud.CloudDensity > 0.0f && cloud.LayerHeight > 0.0f && cloud.TracingMaxDistance > 0.0f &&
 		passes.AcceptSceneMeshes && forwardPass && forwardPass->IsEnabled() && forwardPass->GetRenderTargetCount() > 0 &&
-		sceneCamera.projMatrix[3][3] == 0.0f && Renderer::Get().GetRHIType() == ERHIType::DirectX12)
+		sceneCamera.projMatrix[3][3] == 0.0f && supportsComputeStorage)
 	{
 		cloudTrace = GetRaytracingPipeline(L"Resources/Shader/CloudTraceCS", L"cloudTraceCS.cso", m_CloudTraceShaderMissing);
 	}
@@ -842,7 +845,7 @@ void Engine::DeferredSceneRenderer::SubmitLightingPass(const CameraBuffer& camer
 			}
 			if (!irradianceCube) irradianceCube = prefilteredCube;
 			if (!prefilteredCube) prefilteredCube = irradianceCube;
-			const bool waterIbl = prefilteredCube && Renderer::Get().GetRHIType() == ERHIType::DirectX12;
+			const bool waterIbl = prefilteredCube && rhi->GetCapabilities().SupportsAdvancedDeferredPasses;
 			auto* resolvedLut = brdfLut.Get();
 			if (!resolvedLut || !resolvedLut->GetRHITexture()) resolvedLut = defaultLut;
 			if (irradianceCube && prefilteredCube && resolvedLut && resolvedLut->GetRHITexture())
@@ -890,7 +893,7 @@ void Engine::DeferredSceneRenderer::SubmitLightingPass(const CameraBuffer& camer
 			// 8-2b. 하이브리드 Hi-Z SSR + 3단 반사 폴백 (P5-2: RT → SSR → Probe 감쇠 IBL)
 			// DXR 반사가 없거나 미스(지형·비TLAS)인 픽셀을 직전 프레임 HDR 컬러 + 8x8 Hi-Z로 보완한다.
 			bool ranSsr = false;
-			if (acceptSceneMeshes && Renderer::Get().GetRHIType() == ERHIType::DirectX12 && rhi->GetCapabilities().SupportsBindlessResources)
+			if (acceptSceneMeshes && rhi->GetCapabilities().SupportsCompute && rhi->GetCapabilities().SupportsBindlessResources)
 			{
 				Engine::RHITexture* prevSceneColor = nullptr;
 				if (const auto* transparentPass = RenderPassManager::Get().GetRenderPassByID(waterPassID);
@@ -903,10 +906,14 @@ void Engine::DeferredSceneRenderer::SubmitLightingPass(const CameraBuffer& camer
 				{
 					(void)rhi->BindTexture(nullptr, RaytracedReflectionSlot);
 					rhi->BeginPassMetrics(sourceNames[4] + L"_SSR");
-					if (Engine::RHITexture* ssrTex = DispatchScreenSpaceReflection(*rhi, sourceNames[4], prevSceneColor, reflectionTexture, currentHiZTexture))
+					// Hi-Z SSR은 지터가 포함된 G-Buffer 깊이/Hi-Z/직전 컬러 좌표계를 사용하므로 sceneCamBuf로 맞춘다.
+					if (Engine::IsSuccess(rhi->BindConstantBuffer(&sceneCamBuf, sizeof(CameraBuffer), 0)))
 					{
-						reflectionTexture = ssrTex;
-						ranSsr = true;
+						if (Engine::RHITexture* ssrTex = DispatchScreenSpaceReflection(*rhi, sourceNames[4], prevSceneColor, reflectionTexture, currentHiZTexture))
+						{
+							reflectionTexture = ssrTex;
+							ranSsr = true;
+						}
 					}
 					rhi->EndPassMetrics();
 				}

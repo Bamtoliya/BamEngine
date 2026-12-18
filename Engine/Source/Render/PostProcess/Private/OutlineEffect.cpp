@@ -44,10 +44,10 @@ namespace
 		auto handle = resources.GetResourceHandle<Shader>(key);
 		if (!handle.Get())
 		{
+			const ERHIType rhiType = Renderer::IsCreated() ? Renderer::Get().GetRHIType() : DefaultHostRHIType();
 			ShaderDesc desc{};
 			desc.Key = key;
-			desc.dxilPath = (PlatformPath::GetEngineResourceRoot() / "Shader" / "bin" / "dxil" / file).wstring();
-			desc.Path = desc.dxilPath;
+			PopulateShaderDescBinaryPaths(desc, PlatformPath::GetEngineResourceRoot() / "Shader" / "bin", file, rhiType);
 			desc.shaderType = EShaderType::Fragment;
 			handle = resources.LoadResource<Shader>(&desc);
 		}

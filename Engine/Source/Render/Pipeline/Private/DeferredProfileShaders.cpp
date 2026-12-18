@@ -108,7 +108,7 @@ Engine::ResourceHandle<Engine::Shader> Engine::GetLightingPixelShader()
 	auto project = resources.GetResourceHandle<Shader>(projectKey);
 	if (!project.Get())
 	{
-		const ERHIType rhiType = Renderer::IsCreated() ? Renderer::Get().GetRHIType() : ERHIType::DirectX12;
+		const ERHIType rhiType = Renderer::IsCreated() ? Renderer::Get().GetRHIType() : DefaultHostRHIType();
 		const std::filesystem::path binRoot = L"Project://Shader/bin";
 		ShaderDesc desc{};
 		desc.Key = projectKey;
@@ -116,7 +116,7 @@ Engine::ResourceHandle<Engine::Shader> Engine::GetLightingPixelShader()
 		desc.dxilPath = PlatformPath::ResolveUri((binRoot / L"dxil" / L"projectLightingPS.cso").wstring()).wstring();
 		desc.spirvPath = PlatformPath::ResolveUri((binRoot / L"spirv" / L"projectLightingPS.spv").wstring()).wstring();
 		desc.wgslPath = PlatformPath::ResolveUri((binRoot / L"wgsl" / L"projectLightingPS.wgsl").wstring()).wstring();
-		desc.Path = rhiType == ERHIType::DirectX12 ? desc.dxilPath : (rhiType == ERHIType::WebGPU ? desc.wgslPath : desc.spirvPath);
+		desc.Path = SelectShaderBinaryPath(rhiType, desc.dxilPath, desc.spirvPath, desc.wgslPath);
 		if (!desc.Path.empty() && PakMountManager::Get().ExistsOrOnDisk(desc.Path))
 			project = resources.LoadResource<Shader>(&desc);
 	}

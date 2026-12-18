@@ -3,6 +3,7 @@
 #include "RHI.h"
 #if !defined(__EMSCRIPTEN__)
 #include "SDLGPURHI.h"
+#include "VulkanRHI.h"
 #endif
 #if defined(_WIN32)
 #include "DirectX12RHI.h"
@@ -32,6 +33,9 @@ EResult Renderer::Initialize(void* arg)
 #if !defined(__EMSCRIPTEN__)
 	case ERHIType::SDLGPU:
 		m_RHI = SDLGPURHI::Create(desc->rhiDesc);
+		break;
+	case ERHIType::Vulkan:
+		m_RHI = VulkanRHI::Create(desc->rhiDesc);
 		break;
 #endif
 #if defined(_WIN32)

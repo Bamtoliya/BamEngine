@@ -19,7 +19,13 @@
 #include "ConsoleRegistry.h"
 #include "ClientGameRuntime.h"
 #include "ClientStartupSplash.h"
+#if defined(_WIN32)
 #include "DirectX12RHI.h"
+#endif
+#if !defined(__EMSCRIPTEN__)
+#include "SDLGPURHI.h"
+#include "VulkanRHI.h"
+#endif
 #include "RenderTargetManager.h"
 #include "Renderer.h"
 #include "RuntimeSettingsManager.h"
@@ -136,24 +142,65 @@ public:
         if (!SDL_GetWindowSizeInPixels(m_Window, &width, &height) || width <= 0 || height <= 0)
             return Engine::EResult::Fail;
 
+        Engine::ERHIType selectedRhi = Engine::DefaultHostRHIType();
+        if (!m_Cli.RhiBackend.empty() && !Engine::ParseRHIType(m_Cli.RhiBackend, selectedRhi))
+        {
+            BAM_LOG(Error, "Client", "Startup", "Unsupported --rhi backend: '{}'", m_Cli.RhiBackend);
+            return Engine::EResult::InvalidArgument;
+        }
+
         const SDL_PropertiesID properties = SDL_GetWindowProperties(m_Window);
         if (!properties)
             return Engine::EResult::Fail;
 
+        void* nativeWindowHandle = nullptr;
+#if defined(_WIN32)
         HWND hwnd = static_cast<HWND>(SDL_GetPointerProperty(properties, SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr));
         if (!hwnd)
             return Engine::EResult::Fail;
+        nativeWindowHandle = hwnd;
         splash.SetBounds(hwnd);
+#else
+        nativeWindowHandle = m_Window;
+#endif
 
-        DirectX12RHIDesc rhiDesc = {};
-        rhiDesc.windowHandle = hwnd;
-        rhiDesc.width = static_cast<Engine::uint32>(width);
-        rhiDesc.height = static_cast<Engine::uint32>(height);
-        rhiDesc.isVSync = runtimeSettings.VSync;
+#if defined(_WIN32)
+        DirectX12RHIDesc dx12Desc = {};
+#endif
+#if !defined(__EMSCRIPTEN__)
+        SDLGPURHIDesc sdlgpuDesc = {};
+#endif
+        RHIDesc genericRhiDesc = {};
 
         Engine::RendererDesc rendererDesc = {};
-        rendererDesc.rhiType = Engine::ERHIType::DirectX12;
-        rendererDesc.rhiDesc = &rhiDesc;
+        rendererDesc.rhiType = selectedRhi;
+        switch (selectedRhi)
+        {
+#if defined(_WIN32)
+        case Engine::ERHIType::DirectX12:
+            dx12Desc.windowHandle = nativeWindowHandle;
+            rendererDesc.rhiDesc = &dx12Desc;
+            break;
+#endif
+#if !defined(__EMSCRIPTEN__)
+        case Engine::ERHIType::Vulkan:
+            genericRhiDesc.windowHandle = nativeWindowHandle;
+            rendererDesc.rhiDesc = &genericRhiDesc;
+            break;
+        case Engine::ERHIType::SDLGPU:
+            sdlgpuDesc.backendType = EGraphicsBackend::Vulkan;
+            sdlgpuDesc.windowHandle = m_Window;
+            rendererDesc.rhiDesc = &sdlgpuDesc;
+            break;
+#endif
+        default:
+            BAM_LOG(Error, "Client", "Startup", "RHI backend '{}' is not supported on this host.",
+                Engine::RHITypeToString(selectedRhi));
+            return Engine::EResult::NotImplemented;
+        }
+        rendererDesc.rhiDesc->width = static_cast<Engine::uint32>(width);
+        rendererDesc.rhiDesc->height = static_cast<Engine::uint32>(height);
+        rendererDesc.rhiDesc->isVSync = runtimeSettings.VSync;
         m_ClientRuntime.SetUIClipboardCallbacks(
             []() -> std::string { char* text = SDL_GetClipboardText(); std::string out = text ? text : ""; SDL_free(text); return out; },
             [](std::string_view text) { std::string copy(text); SDL_SetClipboardText(copy.c_str()); });
@@ -207,7 +254,9 @@ public:
             BAM_LOG(Error, "Client", "Startup", "SDL_ShowWindow failed: {}", SDL_GetError());
             return Engine::EResult::Fail;
         }
+#if defined(_WIN32)
         splash.SetBounds(hwnd);
+#endif
 
         if (!SDL_GetWindowSizeInPixels(m_Window, &width, &height) || width <= 0 || height <= 0)
         {

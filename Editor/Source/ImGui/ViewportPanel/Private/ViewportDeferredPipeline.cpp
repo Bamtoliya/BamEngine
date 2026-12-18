@@ -197,7 +197,8 @@ void ViewportDeferredPipeline::CreateRenderTargets(uint32 width, uint32 height)
 	// 흐린 굴절(G9) 피라미드: DeferredProfilePasses와 같은 형식(장면 절반 크기, 밉 4단, Compute 쓰기). 만들 수 없으면 반투명 PS가 원본만 쓴다.
 	m_SceneColorMipsName.clear();
 	const auto& renderer = Engine::Renderer::Get();
-	if (renderer.GetRHIType() == Engine::ERHIType::DirectX12 && renderer.GetRHI() && renderer.GetRHI()->GetCapabilities().SupportsCompute)
+	const auto* rhi = renderer.GetRHI();
+	if (rhi && rhi->GetCapabilities().SupportsCompute && rhi->GetCapabilities().SupportsStorageTextures)
 	{
 		Engine::RenderTargetDesc mipsDesc{};
 		mipsDesc.name = m_Prefix + L"SceneColorMips";

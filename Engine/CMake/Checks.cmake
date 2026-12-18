@@ -58,6 +58,7 @@ foreach(check_target IN ITEMS
     CloudResourcesCheck
     FluidSmokeCheck
     ParticleFluidCheck
+    RHIConformanceCheck
     DirectionalShadowCascadeCheck
     ShadowLightAssignmentCheck
     LightSourceSizeCheck
@@ -93,6 +94,13 @@ foreach(check_target IN ITEMS
 endforeach()
 
 set_target_properties(NativeScriptApiCheck RuntimeSystemManifestCheck ConsoleRegistryCheck PROPERTIES DISABLE_PRECOMPILE_HEADERS ON)
+if(BUILD_TESTING)
+    set_tests_properties(RHIConformanceCheck PROPERTIES SKIP_RETURN_CODE 77)
+    if(NOT EMSCRIPTEN)
+        add_test(NAME RHIConformanceCheck_Vulkan COMMAND RHIConformanceCheck --rhi vulkan)
+        set_tests_properties(RHIConformanceCheck_Vulkan PROPERTIES SKIP_RETURN_CODE 77)
+    endif()
+endif()
 
 if(BAMENGINE_WITH_GAMEPLAY_PACK)
     add_executable(GameplayCommonCheck examples/GameplayCommonCheck.cpp)

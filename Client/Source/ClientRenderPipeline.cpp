@@ -53,20 +53,15 @@ EResult Client::ClientRenderPipeline::Initialize(const std::string& profileUri, 
         return fail(result.Field, result.Message);
 
     auto& resources = ResourceManager::Get();
-    const ERHIType rhiType = Renderer::IsCreated() ? Renderer::Get().GetRHIType() : ERHIType::DirectX12;
+    const ERHIType rhiType = Renderer::IsCreated() ? Renderer::Get().GetRHIType() : DefaultHostRHIType();
     const auto binRoot = PlatformPath::GetEngineResourceRoot() / "Shader" / "bin";
     for (const auto& shader : GetDeferredProfileShaders(profile))
     {
         if (shader.DirectX12Only && rhiType != ERHIType::DirectX12)
             continue;
-        const std::wstring stemW = std::filesystem::path(shader.DxilFile).stem().wstring();
         ShaderDesc desc{};
         desc.Key = shader.Key;
-        desc.dxilPath = (binRoot / "dxil" / shader.DxilFile).wstring();
-        desc.spirvPath = (binRoot / "spirv" / (stemW + L".spv")).wstring();
-        desc.wgslPath = (binRoot / "wgsl" / (stemW + L".wgsl")).wstring();
-        desc.Path = (rhiType == ERHIType::DirectX12) ? desc.dxilPath :
-            (rhiType == ERHIType::WebGPU ? desc.wgslPath : desc.spirvPath);
+        PopulateShaderDescBinaryPaths(desc, binRoot, shader.DxilFile, rhiType);
         desc.shaderType = shader.Type;
         const auto handle = resources.LoadResource<Shader>(&desc);
         if (!handle.Get() || !handle->GetRHIShader() || handle->GetRHIShader()->GetRawShaderBytecode().empty())

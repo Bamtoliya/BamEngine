@@ -428,7 +428,7 @@ void Engine::DeferredSceneRenderer::Submit(const CameraBuffer& cameraBuffer, Sce
 	if (passes.AcceptSceneMeshes && environment.Weather.UseImpactWetness && sceneToQuery)
 	{
 		if (const auto* grid = sceneToQuery->GetRegistry().ctx().find<GroundWetnessGrid>();
-			grid && grid->CenterAndWidth.w > 0.0f && renderer.GetRHIType() == ERHIType::DirectX12)
+			grid && grid->CenterAndWidth.w > 0.0f && renderer.GetRHI() && renderer.GetRHI()->GetCapabilities().SupportsAdvancedDeferredPasses)
 		{
 			if (auto* rhi = renderer.GetRHI())
 			{
@@ -467,7 +467,7 @@ void Engine::DeferredSceneRenderer::Submit(const CameraBuffer& cameraBuffer, Sce
 	RHITexture* transmittanceLut = nullptr;
 	RHITexture* multipleScatteringLut = nullptr;
 	if (environment.Sky && environment.Sky->EnableTransmittanceLut && !m_TransmittanceLutUnavailable &&
-		renderer.GetRHIType() == ERHIType::DirectX12)
+		renderer.GetRHI() && renderer.GetRHI()->GetCapabilities().SupportsCompute && renderer.GetRHI()->GetCapabilities().SupportsStorageTextures)
 	{
 		if (auto* rhi = renderer.GetRHI())
 		{
@@ -633,7 +633,8 @@ void Engine::DeferredSceneRenderer::Submit(const CameraBuffer& cameraBuffer, Sce
 	const EAmbientOcclusionMode requestedOcclusion = ResolveAmbientOcclusion(m_AmbientOcclusionOverrides);
 	EAmbientOcclusionMode ambientOcclusion = EAmbientOcclusionMode::Off;
 	if (requestedOcclusion != EAmbientOcclusionMode::Off && sceneToQuery && lightingPass && lightingPass->IsEnabled() && passes.AcceptSceneMeshes &&
-		SupportsScreenSpaceAmbientOcclusion(cameraBuffer.projMatrix) && renderer.GetRHIType() == ERHIType::DirectX12)
+		SupportsScreenSpaceAmbientOcclusion(cameraBuffer.projMatrix) && renderer.GetRHI() &&
+		renderer.GetRHI()->GetCapabilities().SupportsCompute && renderer.GetRHI()->GetCapabilities().SupportsStorageTextures)
 	{
 		const bool screenSpaceAvailable = GetRaytracingPipeline(ScreenSpaceAOShaderKey, ScreenSpaceAOShaderFile, m_ScreenSpaceAOShaderMissing) &&
 			GetRaytracingPipeline(AmbientOcclusionTemporalShaderKey, AmbientOcclusionTemporalShaderFile, m_AmbientOcclusionTemporalShaderMissing);
@@ -1419,7 +1420,7 @@ void Engine::DeferredSceneRenderer::SubmitWeatherOcclusionPass(const CameraBuffe
 
 	auto& renderer = Engine::Renderer::Get();
 	auto* rhi = renderer.GetRHI();
-	if (!needOcclusion || !scene || !rhi || renderer.GetRHIType() != ERHIType::DirectX12)
+	if (!needOcclusion || !scene || !rhi || !rhi->GetCapabilities().SupportsAdvancedDeferredPasses)
 	{
 		if (m_WeatherOcclusionPassID != INVALID_PASS_ID && Engine::RenderPassManager::IsCreated())
 		{
@@ -1802,15 +1803,10 @@ Engine::Shader* Engine::DeferredSceneRenderer::GetOwnedShader(const wchar_t* sha
 	if (!handle.Get())
 	{
 		const auto binRoot = PlatformPath::GetEngineResourceRoot() / "Shader" / "bin";
-		const std::wstring stem = std::filesystem::path(shaderFile).stem().wstring();
-		const ERHIType rhiType = Renderer::IsCreated() ? Renderer::Get().GetRHIType() : ERHIType::DirectX12;
+		const ERHIType rhiType = Renderer::IsCreated() ? Renderer::Get().GetRHIType() : DefaultHostRHIType();
 		ShaderDesc desc{};
 		desc.Key = shaderKey;
-		desc.dxilPath = (binRoot / "dxil" / shaderFile).wstring();
-		desc.spirvPath = (binRoot / "spirv" / (stem + L".spv")).wstring();
-		desc.wgslPath = (binRoot / "wgsl" / (stem + L".wgsl")).wstring();
-		desc.Path = (rhiType == ERHIType::DirectX12) ? desc.dxilPath :
-			(rhiType == ERHIType::WebGPU ? desc.wgslPath : desc.spirvPath);
+		PopulateShaderDescBinaryPaths(desc, binRoot, shaderFile, rhiType);
 		desc.shaderType = type;
 		handle = resources.LoadResource<Engine::Shader>(&desc);
 	}

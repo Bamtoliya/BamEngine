@@ -329,11 +329,7 @@ void Renderer::EnsureDefaultShaders()
 			if (handle.IsValid() && handle.Get()) return handle;
 			ShaderDesc desc{};
 			desc.Key = key;
-			desc.dxilPath = (binRoot / "dxil" / (stem + L".cso")).wstring();
-			desc.spirvPath = (binRoot / "spirv" / (stem + L".spv")).wstring();
-			desc.wgslPath = (binRoot / "wgsl" / (stem + L".wgsl")).wstring();
-			desc.Path = m_RHIType == ERHIType::DirectX12 ? desc.dxilPath :
-				(m_RHIType == ERHIType::WebGPU ? desc.wgslPath : desc.spirvPath);
+			PopulateShaderDescBinaryPaths(desc, binRoot, stem, m_RHIType);
 			desc.shaderType = type;
 			return rm.LoadResource<Shader>(&desc);
 		};
@@ -415,8 +411,8 @@ EResult Renderer::RecopySceneColor(RenderPass* pass)
 
 void Renderer::BuildSceneColorMips(RenderPass* pass)
 {
-	if (!m_RHI || !pass || pass->GetPrePassCopyMips().empty() || m_SceneColorMipsFailed || m_RHIType != ERHIType::DirectX12 ||
-		!m_RHI->GetCapabilities().SupportsCompute)
+	if (!m_RHI || !pass || pass->GetPrePassCopyMips().empty() || m_SceneColorMipsFailed ||
+		!m_RHI->GetCapabilities().SupportsCompute || !m_RHI->GetCapabilities().SupportsStorageTextures)
 		return;
 	auto& rtm = RenderTargetManager::Get();
 	auto* source = rtm.GetRenderTarget(pass->GetPrePassCopyDest());

@@ -32,7 +32,7 @@ namespace Editor
 		auto& renderer = Engine::Renderer::Get();
 		auto* rhi = renderer.GetRHI();
 
-		if (!rhi || target != Engine::ERHIType::DirectX12 || renderer.GetRHIType() != target)
+		if (!rhi || !rhi->GetCapabilities().SupportsTextureReadback || renderer.GetRHIType() != target)
 		{
 			outErrorKey = "GraphPanel.ShaderPreviewUnavailable";
 			return {};

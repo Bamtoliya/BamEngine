@@ -1,6 +1,7 @@
 ﻿#pragma once
 
 #include "Editor_Includes.h"
+#include "RendererDesc.h"
 #include "SceneEditHistory.h"
 #include "Config.h"
 #include "EditorSettings.h"
@@ -22,6 +23,7 @@ struct ApplicationCreateInfo
 	uint32 width = 1280;
 	uint32 height = 720;
 	const char* AppName = "BamEngine Editor";
+	Engine::ERHIType RequestedRHI = Engine::DefaultHostRHIType();
 };
 
 class Application final : public Base
@@ -141,6 +143,7 @@ private:
 private:
 	bool m_InitializationCompleted = false;
 	bool m_ExitBeforeLaunch = false;
+	Engine::ERHIType m_RequestedRHI = Engine::DefaultHostRHIType();
 #pragma endregion
 };
 

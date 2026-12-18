@@ -50,10 +50,10 @@ namespace Engine
             auto handle = resources.GetResourceHandle<Shader>(key);
             if (!handle.Get())
             {
+                const ERHIType rhiType = Renderer::IsCreated() ? Renderer::Get().GetRHIType() : DefaultHostRHIType();
                 ShaderDesc desc{};
                 desc.Key = key;
-                desc.dxilPath = (PlatformPath::GetEngineResourceRoot() / "Shader" / "bin" / "dxil" / file).wstring();
-                desc.Path = desc.dxilPath;
+                PopulateShaderDescBinaryPaths(desc, PlatformPath::GetEngineResourceRoot() / "Shader" / "bin", file, rhiType);
                 desc.shaderType = EShaderType::Compute;
                 handle = resources.LoadResource<Shader>(&desc);
             }
@@ -300,9 +300,10 @@ namespace Engine
             m_PressureJacobiPipeline && m_ProjectPipeline && m_LinearClampSampler)
             return true;
 
-        if (!Renderer::IsCreated() || Renderer::Get().GetRHIType() != ERHIType::DirectX12)
+        const auto* rhi = Renderer::IsCreated() ? Renderer::Get().GetRHI() : nullptr;
+        if (!rhi || !rhi->GetCapabilities().SupportsCompute || !rhi->GetCapabilities().SupportsStorageTextures)
         {
-            ENGINE_LOG_WARN("3D GPU fluid simulation requires DirectX12 compute Texture3D UAV bindings; skipping simulation.");
+            ENGINE_LOG_WARN("3D GPU fluid simulation requires Compute + StorageTexture capability; skipping simulation.");
             m_PipelinesUnavailable = true;
             return false;
         }

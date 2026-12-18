@@ -130,7 +130,8 @@ void Engine::DeferredSceneRenderer::SubmitDecalPass(const CameraBuffer& sceneCam
 		};
 
 	const auto* geometry = rpm.GetRenderPassByID(passes.Geometry);
-	if (!geometry || !geometry->IsEnabled() || renderer.GetRHIType() != ERHIType::DirectX12 || m_DecalShaderMissing)
+	const auto* rhi = renderer.GetRHI();
+	if (!geometry || !geometry->IsEnabled() || !rhi || !rhi->GetCapabilities().SupportsAdvancedDeferredPasses || m_DecalShaderMissing)
 		return disable();
 
 	// 메인 뷰포트는 활성 씬 전체, 독립 프리뷰는 자기 씬의 데칼만 모은다(그림자 광원과 같은 규칙).
@@ -356,9 +357,10 @@ void Engine::DeferredSceneRenderer::SubmitForwardDecalPass(const CameraBuffer& s
 	auto* forwardDecalPass = m_ForwardDecalPassID != INVALID_PASS_ID ? rpm.GetRenderPassByID(m_ForwardDecalPassID) : nullptr;
 	const auto* deferredDecalPass = m_DecalPassID != INVALID_PASS_ID ? rpm.GetRenderPassByID(m_DecalPassID) : nullptr;
 	const auto* transparent = rpm.GetRenderPassByID(passes.ForwardTransparent);
+	const auto* rhi = renderer.GetRHI();
 	if (!forwardDecalPass || !deferredDecalPass || !deferredDecalPass->IsEnabled() || m_Decals.empty() || !transparent || !transparent->IsEnabled() ||
-		transparent->GetRenderTargetCount() == 0u || transparent->GetDepthStencilName().empty() || renderer.GetRHIType() != ERHIType::DirectX12 ||
-		m_ForwardDecalShaderMissing)
+		transparent->GetRenderTargetCount() == 0u || transparent->GetDepthStencilName().empty() || !rhi ||
+		!rhi->GetCapabilities().SupportsAdvancedDeferredPasses || m_ForwardDecalShaderMissing)
 		return;
 
 	auto& targets = Engine::RenderTargetManager::Get();
@@ -584,8 +586,10 @@ void Engine::DeferredSceneRenderer::SubmitOrderIndependentTransparency(const Cam
 		};
 
 	const auto* transparent = rpm.GetRenderPassByID(passes.ForwardTransparent);
+	const auto* rhi = renderer.GetRHI();
 	if (!m_OitRequested || !transparent || !transparent->IsEnabled() || transparent->GetRenderTargetCount() == 0u ||
-		transparent->GetDepthStencilName().empty() || !transparent->HasPrePassCopy() || renderer.GetRHIType() != ERHIType::DirectX12 || m_OitShaderMissing)
+		transparent->GetDepthStencilName().empty() || !transparent->HasPrePassCopy() || !rhi ||
+		!rhi->GetCapabilities().SupportsAdvancedDeferredPasses || m_OitShaderMissing)
 	{
 		deactivate();
 		return;
@@ -722,8 +726,9 @@ void Engine::DeferredSceneRenderer::SubmitTranslucentShadowMap(RenderPass* shado
 
 	auto& targets = Engine::RenderTargetManager::Get();
 	const auto* depth = shadowPass && !shadowPass->GetDepthStencilName().empty() ? targets.GetRenderTarget(shadowPass->GetDepthStencilName()) : nullptr;
+	const auto* rhi = renderer.GetRHI();
 	const bool canDraw = m_TranslucentShadowRequested && shadowPass && shadowPass->IsEnabled() && depth && depth->GetTexture() &&
-		depth->GetTexture()->GetDimension() == ETextureDimension::Texture2D && renderer.GetRHIType() == ERHIType::DirectX12 &&
+		depth->GetTexture()->GetDimension() == ETextureDimension::Texture2D && rhi && rhi->GetCapabilities().SupportsAdvancedDeferredPasses &&
 		renderer.HasShadowTransmittanceShader();
 	if (!canDraw)
 	{
@@ -815,8 +820,9 @@ void Engine::DeferredSceneRenderer::SubmitTranslucentDepthPass(const CameraBuffe
 			m_TranslucentDepthTargetName.clear();
 		};
 	const auto* transparent = rpm.GetRenderPassByID(passes.ForwardTransparent);
+	const auto* rhi = renderer.GetRHI();
 	const bool canDraw = m_TranslucentDepthRequested && transparent && transparent->IsEnabled() && transparent->GetRenderTargetCount() > 0u &&
-		!transparent->GetDepthStencilName().empty() && renderer.GetRHIType() == ERHIType::DirectX12 && !m_TranslucentDepthShaderMissing;
+		!transparent->GetDepthStencilName().empty() && rhi && rhi->GetCapabilities().SupportsAdvancedDeferredPasses && !m_TranslucentDepthShaderMissing;
 	if (!canDraw)
 	{
 		release();

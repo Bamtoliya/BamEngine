@@ -1,9 +1,11 @@
 ﻿#pragma once 
 
 #include "AssetId.h"
+#include "RendererDesc.h"
 #include "Resource.h"
 #include "RHIShader.h"
 #include "Types.h"
+#include <filesystem>
 #include <vector>
 
 STRUCT()
@@ -51,6 +53,36 @@ struct ShaderDesc : public ResourceCreateDesc {
 };
 
 BEGIN(Engine)
+
+// 백엔드에 맞는 셰이더 바이너리 경로(dxil/spirv/wgsl)를 선택한다.
+inline const wstring& SelectShaderBinaryPath(
+	ERHIType rhiType,
+	const wstring& dxilPath,
+	const wstring& spirvPath,
+	const wstring& wgslPath) noexcept
+{
+	switch (rhiType)
+	{
+	case ERHIType::DirectX12: return dxilPath;
+	case ERHIType::WebGPU:    return wgslPath;
+	default:                  return spirvPath;
+	}
+}
+
+// binRoot(/dxil, /spirv, /wgsl)과 셰이더 이름(또는 파일명)으로부터 ShaderDesc의 백엔드별 경로를 일괄 채운다.
+inline void PopulateShaderDescBinaryPaths(
+	ShaderDesc& desc,
+	const std::filesystem::path& binRoot,
+	const std::wstring& shaderStemOrFile,
+	ERHIType rhiType)
+{
+	const std::wstring stem = std::filesystem::path(shaderStemOrFile).stem().wstring();
+	desc.dxilPath = (binRoot / "dxil" / (stem + L".cso")).wstring();
+	desc.spirvPath = (binRoot / "spirv" / (stem + L".spv")).wstring();
+	desc.wgslPath = (binRoot / "wgsl" / (stem + L".wgsl")).wstring();
+	desc.Path = SelectShaderBinaryPath(rhiType, desc.dxilPath, desc.spirvPath, desc.wgslPath);
+}
+
 CLASS()
 class ENGINE_API Shader final : public Resource
 {

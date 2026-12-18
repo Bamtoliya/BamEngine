@@ -140,18 +140,22 @@ Engine::AtmosphereEffect::AtmosphereEffect()
 
 void Engine::AtmosphereEffect::Initialize(const wstring&)
 {
-	if (Renderer::Get().GetRHIType() != ERHIType::DirectX12)
+	const auto* rhi = Renderer::IsCreated() ? Renderer::Get().GetRHI() : nullptr;
+	if (!rhi || !rhi->GetCapabilities().SupportsAdvancedDeferredPasses)
+	{
+		ENGINE_LOG_WARN("Atmosphere post-process requires AdvancedDeferredPasses capability; skipping.");
 		return;
+	}
 
 	auto& resources = ResourceManager::Get();
 	const auto vs = resources.GetResourceHandle<Shader>(L"FullscreenQuadVS");
 	auto ps = resources.GetResourceHandle<Shader>(L"PostProcess_AtmospherePS");
 	if (!ps.Get())
 	{
+		const ERHIType rhiType = Renderer::IsCreated() ? Renderer::Get().GetRHIType() : DefaultHostRHIType();
 		ShaderDesc desc{};
 		desc.Key = L"PostProcess_AtmospherePS";
-		desc.dxilPath = (PlatformPath::GetEngineResourceRoot() / "Shader/bin/dxil/postProcessAtmospherePS.cso").wstring();
-		desc.Path = desc.dxilPath;
+		PopulateShaderDescBinaryPaths(desc, PlatformPath::GetEngineResourceRoot() / "Shader" / "bin", L"postProcessAtmospherePS.cso", rhiType);
 		desc.shaderType = EShaderType::Fragment;
 		ps = resources.LoadResource<Shader>(&desc);
 	}
