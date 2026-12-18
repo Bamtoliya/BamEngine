@@ -21,6 +21,7 @@
 #include "EditorSettingsService.h"
 #include "PlatformPath.h"
 #include "SceneTransitionManager.h"
+#include <SDL3/SDL.h>
 #include <algorithm>
 
 EResult GameViewportPanel::OnInitialize(void* arg)
@@ -68,6 +69,9 @@ EResult GameViewportPanel::OnInitialize(void* arg)
 		EBlendMode::Opaque | EBlendMode::Masked | EBlendMode::AlphaBlend | EBlendMode::Additive | EBlendMode::PureAdditive | EBlendMode::NonPremultiplied);
 
 	m_SelectedRTName = m_DisplayRTName = m_Pipeline.GetFinalColorRTName();
+	m_RuntimeUIInput.SetClipboardCallbacks(
+		[]() -> std::string { char* text = SDL_GetClipboardText(); std::string out = text ? text : ""; SDL_free(text); return out; },
+		[](std::string_view text) { std::string copy(text); SDL_SetClipboardText(copy.c_str()); });
 	return m_UIOverlayPassID != INVALID_PASS_ID ? EResult::Success : EResult::Fail;
 }
 
@@ -318,6 +322,19 @@ bool GameViewportPanel::UpdateRuntimeUI(Engine::InputManager& input, bool enable
 	pointer.up = input.IsMouseButtonUp(Engine::EMouseButton::Left);
 	pointer.wheelDelta = wheelDelta;
 	return m_RuntimeUIInput.Update(Engine::SceneManager::Get().GetActiveScenes(), pointer, &wheelConsumed);
+}
+
+bool GameViewportPanel::TryGetFocusedRuntimeTextInputScreenRect(vec4& outScreenRect) const
+{
+	if (!PIEManager::Get().IsPlaying() || m_ImageSize.x <= 0.0f || m_ImageSize.y <= 0.0f) return false;
+	glm::vec4 normRect(0.0f);
+	if (!m_RuntimeUIInput.TryGetFocusedTextInputNormalizedRect(normRect)) return false;
+	outScreenRect = vec4(
+		m_ImageScreenPos.x + normRect.x * m_ImageSize.x,
+		m_ImageScreenPos.y + normRect.y * m_ImageSize.y,
+		normRect.z * m_ImageSize.x,
+		normRect.w * m_ImageSize.y);
+	return true;
 }
 
 void GameViewportPanel::DrawCustomViewport()

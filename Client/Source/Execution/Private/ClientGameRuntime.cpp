@@ -277,7 +277,7 @@ Engine::EResult Client::ClientGameRuntime::RunFrame(Engine::uint32 width, Engine
         mouseInput.AllowedButtons &= ~(Engine::uint32{ 1 } << static_cast<Engine::uint32>(Engine::EMouseButton::Left));
     mouseInput.MotionDelta = input.GetMouseDelta();
     mouseInput.ScrollDeltaY = wheelConsumed ? 0.0f : pointer.wheelDelta;
-    input.EvaluateActionMap("Gameplay", inputFocused, mouseInput);
+    input.EvaluateActionMap("Gameplay", inputFocused && !m_RuntimeUIInput.HasFocusedTextInput(), mouseInput);
     if (pointer.focused && !pointerBlockedByUI)
     {
         const auto button = input.GetActionMouseButtonDown("Gameplay", "NavClickMove");

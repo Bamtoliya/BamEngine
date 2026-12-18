@@ -41,6 +41,10 @@ public:
 	void HandleClickToMove(Engine::InputManager& input, bool allowGameplay, bool pointerBlockedByUI);
 	uint32 UpdateGameplayMouseButtons(Engine::InputManager& input, bool enabled);
 	bool UpdateRuntimeUI(Engine::InputManager& input, bool enabled, float wheelDelta, bool& wheelConsumed);
+	bool HasFocusedRuntimeTextInput() const { return m_RuntimeUIInput.HasFocusedTextInput(); }
+	bool ForwardRuntimeTextInput(std::string_view utf8Text) { return m_RuntimeUIInput.ForwardTextInput(utf8Text); }
+	bool ForwardRuntimeImeComposition(std::string_view composition, bool commit = false) { return m_RuntimeUIInput.ForwardImeComposition(composition, commit); }
+	bool TryGetFocusedRuntimeTextInputScreenRect(vec4& outScreenRect) const;
 protected:
 	EResult OnInitialize(void* arg) override;
 	virtual void DrawCustomViewport() override;

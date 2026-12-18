@@ -1,6 +1,7 @@
 #pragma once
 
 #include "UIEventSystem.h"
+#include <functional>
 #include <memory>
 #include <span>
 
@@ -25,6 +26,8 @@ namespace Engine
         bool ForwardImeComposition(std::string_view composition, bool commit = false);
         bool HasFocusedTextInput() const;
         bool HasOpenDropdown() const;
+        bool TryGetFocusedTextInputNormalizedRect(glm::vec4& outRect) const;
+        void SetClipboardCallbacks(std::function<std::string()> getText, std::function<void(std::string_view)> setText);
 
     private:
         struct CanvasInput
@@ -38,5 +41,7 @@ namespace Engine
         bool UpdateCanvases(const UIPointerInput& input);
         std::vector<CanvasInput> m_Canvases;
         bool m_BlocksGameplayPress = false;
+        std::function<std::string()> m_GetClipboardText;
+        std::function<void(std::string_view)> m_SetClipboardText;
     };
 }

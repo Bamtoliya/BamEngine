@@ -2,6 +2,63 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-18] 런타임 UI 텍스트·IME·클립보드 연동(H-01) 및 ImGui 한글 IME 조합창 오버레이
+
+- **Engine UI 입력·좌표·클립보드 API (`UIEventSystem.h/.cpp`, `RuntimeUIInput.h/.cpp`)**:
+  - `UIEventSystem::TryGetFocusedTextInputNormalizedRect`를 추가해 `layout.renderMatrix` 4모서리 변환 기반의 포커스된 `UITextInputComponent` 캔버스 정규화 사각형(`glm::vec4`)을 반환하도록 구현했다.
+  - `RuntimeUIInput::TryGetFocusedTextInputNormalizedRect` 및 `SetClipboardCallbacks`를 추가하고, `Update()`의 `pollKey` 람다에서 `Ctrl+C`/`V`/`X` 클립보드 입출력을 연결했다.
+- **Editor / ImGui 한글 IME 조합창 오버레이 및 PIE 게임 UI 연동 (`Application.cpp`, `ImGuiManager.h/.cpp`, `GameViewportPanel.h/.cpp`)**:
+  - `Application::Initialize`에서 `SDL_Init` 이전에 `SDL_SetHint(SDL_HINT_IME_IMPLEMENTED_UI, "composition")`을 설정하고, `ImGuiManager::DrawImeCompositionOverlay()`를 추가해 `SDL_EVENT_TEXT_EDITING` 조합 문자열을 `PlatformImeData.InputPos`/`ViewportId` 위치에 `ForegroundDrawList`(배경 박스·테두리·텍스트·밑줄)로 직접 렌더링하도록 구현했다.
+  - `GameViewportPanel`에 `HasFocusedRuntimeTextInput`, `ForwardRuntimeTextInput`, `ForwardRuntimeImeComposition`, `TryGetFocusedRuntimeTextInputScreenRect`와 SDL 클립보드 콜백을 연결하고, `Application::Run`에서 `!ImGui::GetIO().WantTextInput` 조건 및 `runtimeUIOwnsTextInput` 소유권 플래그로 PIE 게임 내부 UI 텍스트/IME 이벤트 라우팅, `SDL_StartTextInput`/`SDL_SetTextInputArea`/`SDL_StopTextInput` 동기화 및 입력 포커스 중 `Gameplay` 액션맵 차단을 적용했다.
+- **Client 텍스트·IME·클립보드 연동 (`ClientGameRuntime.h/.cpp`, `Client/Source/Main.cpp`)**:
+  - `ClientGameRuntime`에 텍스트/IME/좌표/클립보드 전달 래퍼와 UI 입력 포커스 중 `Gameplay` 액션맵 차단을 추가했다.
+  - `Client/Source/Main.cpp`에서 `SDL_Init` 이전 `SDL_HINT_IME_IMPLEMENTED_UI = "composition"` 설정, 클립보드 콜백 등록, `SDL_EVENT_TEXT_INPUT`/`SDL_EVENT_TEXT_EDITING` 전달 및 매 프레임 `SDL_StartTextInput`/`SDL_SetTextInputArea`/`SDL_StopTextInput` 동기화를 연결했다.
+- **검증 상태**:
+  - **검증 완료**: 사용자 `Editor`/`Client` 빌드 및 에디터 ImGui 한글 IME 조합창 동작 확인 보고.
+  - **미검증**: `UIInteractionCheck` CTest 및 독립 `Client.exe` 실환경 확인은 별도 미보고.
+
+### [2026-12-18] 트랙 3-C 순서 4b: `VulkanRHI` `space0~3` 디스크립터 · 동적 정점 버퍼 · 인스턴싱 버퍼 · 텍스처 업로드
+
+- **DXC SPIR-V 레지스터 시프트 계약 통일 (`ShaderCompiler.cpp`, `ShaderBuild.cmake`, `BINDING_LAYOUT.md`)**:
+  - 기존 무-시프트 `-spirv` 출력에서 동일 `space`의 `t0`/`s0` 또는 `b0`/`t0`가 같은 Vulkan `binding`에 충돌하던 문제를 해결하기 위해 `-fvk-b-shift 0 all -fvk-t-shift 16 all -fvk-s-shift 48 all -fvk-u-shift 64 all`을 런타임·오프라인 SPIR-V 컴파일 경로에 일괄 적용했다.
+- **`VulkanRHI` 디스크립터·링 버퍼·텍스처 업로드 구현 (`VulkanTypes.h`, `VulkanBuffer.cpp`, `VulkanRHI.h/.cpp`)**:
+  - `space0`(Global CBV), `space1`(Material SRV 16 + Sampler 8), `space2`(Object CBV + Instance SSBO), `space3`(Pass CBV 2 + Pass SRV 24 + Pass Sampler 8) 4-Set `VkDescriptorSetLayout` 및 프레임별 리셋 `VkDescriptorPool`, 미바인딩 슬롯용 더미 리소스(1×1 흰색 텍스처·256B 버퍼·기본 샘플러)를 구축했다.
+  - `VulkanBuffer`(`ERHIBufferType::Upload`)에 `UNIFORM | STORAGE | VERTEX | TRANSFER_SRC` 플래그를 부여하고, `InitializeConstantBuffers()`·`InitializeInstanceBuffers()`·`BindDynamicVertexBuffer`·`BindInstanceBuffer`·`BindConstantBuffer`·`UploadTextureData`를 구현했다. `RHICapabilities::SupportsDynamicVertexBuffers = true`를 활성화했다.
+- **헤드리스 적합성 테스트 확장 (`RHIConformanceCheck.cpp`)**:
+  - Check 6: `BindDynamicVertexBuffer` + `b0, space0` + `b0, space2` + `2×2 RGBA8` 업로드 텍스처(`t0/s0, space1`) 픽셀 단언.
+  - Check 7: `CreateIndexBuffer` + `BindInstanceBuffer`(`StructuredBuffer` `t0, space2`) + `DrawIndexedInstanced` 2개 인스턴스(시안·마젠타·중앙 틈 검정) 픽셀 단언.
+- **검증 상태**:
+  - **정적 확인 완료**: 코드 작성 및 Vulkan `maxUniformBufferRange` 클램핑, `minUniformBufferOffsetAlignment`/`minStorageBufferOffsetAlignment` 정렬, 동적 렌더링 내부 배리어 회피 검토 완료.
+  - **미검증**: `Engine`·`RHIConformanceCheck` 빌드 및 `ctest -R "^RHIConformanceCheck"` (DX12 + Vulkan 양쪽 Check 1~7 통과, `[VulkanValidation]` 오류 0건) 실행 대기.
+
+### [2026-12-18] 트랙 3-C 순서 4a: `VulkanRHI` 최소 구현 (Vulkan 1.3 Dynamic Rendering · SPIR-V · 포워드 삼각형)
+
+- **`VulkanRHI` 최소 백엔드 및 리소스 구현 (`Engine/Source/Render/RHI/Platform/Vulkan/`)**:
+  - `VulkanTypes.h`: `ETextureFormat`/`EVertexElementFormat`/래스터라이저·블렌드·깊이·스텐실·샘플러·토폴로지 → Vulkan enum 변환 표를 구현했다.
+  - `VulkanBuffer`, `VulkanTexture`, `VulkanShader`, `VulkanSampler`, `VulkanPipeline`: HOST_VISIBLE/COHERENT 버퍼, DEVICE_LOCAL 2D/Depth 이미지 + `vkCmdPipelineBarrier2` 레이아웃 전환, SPIR-V `VkShaderModule`, `VkSampler`, Vulkan 1.3 `VkPipelineRenderingCreateInfo` 동적 렌더링 그래픽스 파이프라인을 구현했다.
+  - `VulkanRHI.h/.cpp`: Vulkan 1.3 인스턴스(Debug 빌드 시 `VK_LAYER_KHRONOS_validation` 및 `VK_EXT_DEBUG_UTILS` 자동 연동), Win32 `VkSurfaceKHR`, `dynamicRendering`+`synchronization2` 지원 물리/논리 장치 선택, 더블 버퍼링 스왑체인(이미지별 `renderFinished` 세마포어 분리), `BeginFrame`/`EndFrame`, `BeginRenderPass`/`EndRenderPass`, 음수 viewport height(`+Y` 일치), `Draw`/`DrawIndexed`/`DrawInstanced`/`DrawIndexedInstanced`, `ReadTexturePixel` 픽셀 리드백, `RHICapabilities`(`AdapterName`, `SupportsInstancing`, `SupportsTextureReadback`)를 구현했다.
+- **렌더러 연결 및 헤드리스 적합성 테스트 확장 (`Renderer.cpp`, `RHIConformanceCheck.cpp`, `Checks.cmake`, `BINDING_LAYOUT.md`)**:
+  - `Renderer::Initialize`에서 `ERHIType::Vulkan` → `VulkanRHI::Create` 분기를 연결했다.
+  - `RHIConformanceCheck`가 `--rhi vulkan`을 실행하도록 확장하고 `HiddenWin32Window`를 `WS_POPUP`으로 변경해 DPI와 무관하게 정확한 `64×64` 클라이언트 영역을 보장했다. `Checks.cmake`에 `RHIConformanceCheck_Vulkan` CTest(`SKIP_RETURN_CODE 77`)를 추가했다.
+  - `BINDING_LAYOUT.md`에 `ERHIType::Vulkan`(직접 구현 `VulkanRHI`)과 `ERHIType::SDLGPU`(유지보수 전용)의 구분을 정정했다.
+- **검증 상태**:
+  - **검증 완료**: 사용자 환경(RTX 4090, D3D12 Debug Layer + Vulkan Validation Layer 활성)에서 `Engine`·`RHIConformanceCheck` 빌드 및 `RHIConformanceCheck` (DX12) / `RHIConformanceCheck_Vulkan` (Vulkan) 양쪽 통과 확인 완료.
+
+### [2026-12-18] 트랙 3-C 순서 2~3: `RHICapabilities` 기능 판정 이전 및 헤드리스 `RHIConformanceCheck`
+
+- **`RHICapabilities` 확장 및 백엔드 능력치 정립 (`RHIFrameMetrics.h`, `DirectX12RHI.cpp`, `SDLGPURHI.cpp`)**:
+  - 실제 렌더링 기능 분기에 필요한 5개 플래그(`SupportsInstancing`, `SupportsDynamicVertexBuffers`, `SupportsStorageTextures`, `SupportsTextureReadback`, `SupportsAdvancedDeferredPasses`)를 `RHICapabilities`에 추가했다.
+  - `DirectX12RHI::InitializeCapabilities()`에서 5개 플래그를 활성화하고, `SDLGPURHI::Initialize()`에서 미지원 플래그 `false` 유지 및 `AdapterName = L"SDLGPU"`를 명시했다.
+- **렌더링 기능 게이트의 `GetRHIType() == DirectX12` 비교 → `GetCapabilities()` 이전 (13개 파일)**:
+  - `FluidSimulationManager`, `ParticleFluidSimulationManager`, `AutoExposureEffect`, `AtmosphereEffect`, `DeferredProfilePasses`, `RendererPipeline`, `RendererQueues`, `DeferredSceneLighting`, `DeferredSceneRenderer`, `DeferredSceneSurfaces`, `DeferredScenePostProcess`, `ViewportDeferredPipeline`, `GraphShaderPreview`의 기능 게이트를 `RHICapabilities` 조회로 전환했다(셰이더 파일 확장자 선택·ImGui/앱 백엔드 선택 등 백엔드 식별 분기는 기존 `GetRHIType()` 유지).
+- **헤드리스 `RHIConformanceCheck` 구축 (`Engine/examples/RHIConformanceCheck.cpp`, `Engine/CMake/Checks.cmake`)**:
+  - `ContractStubRHI`로 `RHI` 베이스 클래스 미지원 선택 기능 25종의 `NotImplemented` / `false` / `INVALID_BINDLESS_INDEX` / `nullptr` 계약을 단언한다.
+  - 숨김 Win32 창 + `Renderer::Create(DX12)`로 `64×64 RGBA32F` 오프스크린 RT Clear 픽셀 단언, `VertexPosition` VB + `Draw(3)` 빨간 삼각형/파란 배경 픽셀 단언, `DrawInstanced(3, 2)` 2개 인스턴스(초록·노랑·중앙 틈 검정) 픽셀 단언을 수행한다.
+  - GPU 장치 또는 `dxc.exe` 미존재 시 exit code `77`을 반환하며 CTest `SKIP_RETURN_CODE 77`로 등록했다.
+- **검증 상태**:
+  - **검증 완료**: 사용자 환경(RTX 4090, D3D12 Debug Layer 활성)에서 `RHIConformanceCheck` 빌드 및 `ctest -R "^RHIConformanceCheck$"` 통과(`RenderTargetManager` + `RenderPass` `BeginRenderPass`/`EndRenderPass` 경로로 `COMMON/SRV ↔ RENDER_TARGET` 전환 및 `m_CurrentRenderPass` 계약 준수 확인).
+  - **미검증**: GPU/DXC 부재 환경에서의 exit code `77` SKIP 분기는 정적 확인만 수행.
+
 ### [2026-12-18] GPU 입자 유체 Phase L6: 씬 `ColliderComponent` 장애물 SDF 충돌 · `16K/32K/64K` GPU 계측 · 착수부 유기적 거품 마감
 
 - **씬 `ColliderComponent` 장애물 해석적 SDF 충돌 (`ParticleFluidVolumeComponent.h`, `ParticleFluidSimulationManager.h/.cpp`, `pbfFluid.hlsli`, `pbfSolveDeltaPosCS.hlsl`, `pbfFinalizeVelocityCS.hlsl`, `Engine.csv`, `BINDING_LAYOUT.md`)**:

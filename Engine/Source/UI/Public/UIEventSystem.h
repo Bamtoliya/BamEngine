@@ -66,6 +66,7 @@ public:
     bool HandleImeComposition(std::string_view composition, bool commit = false);
     bool HasFocusedTextInput() const;
     bool HasOpenDropdown() const;
+    bool TryGetFocusedTextInputNormalizedRect(glm::vec4& outRect) const;
 
 private:
     friend class RuntimeUIInput;

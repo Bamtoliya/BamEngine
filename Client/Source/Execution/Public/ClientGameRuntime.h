@@ -42,6 +42,15 @@ namespace Client
         std::filesystem::path GetRuntimeSettingsPath() const;
         Engine::ConfigSaveResult SaveRuntimeSettings() const;
 
+        bool HasFocusedTextInput() const { return m_RuntimeUIInput.HasFocusedTextInput(); }
+        bool ForwardTextInput(std::string_view utf8Text) { return m_RuntimeUIInput.ForwardTextInput(utf8Text); }
+        bool ForwardImeComposition(std::string_view composition, bool commit = false) { return m_RuntimeUIInput.ForwardImeComposition(composition, commit); }
+        bool TryGetFocusedTextInputNormalizedRect(glm::vec4& outRect) const { return m_RuntimeUIInput.TryGetFocusedTextInputNormalizedRect(outRect); }
+        void SetUIClipboardCallbacks(std::function<std::string()> getText, std::function<void(std::string_view)> setText)
+        {
+            m_RuntimeUIInput.SetClipboardCallbacks(std::move(getText), std::move(setText));
+        }
+
     private:
         Engine::EResult LoadProjectSettings();
         Engine::EResult InitializeSystems();

@@ -70,6 +70,8 @@ EResult Application::Initialize(void* arg)
     if (!arg) return EResult::InvalidArgument;
     CAST_DESC;
 
+    SDL_SetHint(SDL_HINT_IME_IMPLEMENTED_UI, "composition");
+
     // 0. 스플래시 화면 전에 엔진 루트를 고정하고 경량 프로젝트 허브를 먼저 실행해 대상 프로젝트를 확정한다.
     const auto initialEngineRoot = Engine::PlatformPath::GetEngineRoot();
     if (!initialEngineRoot.empty())
@@ -443,8 +445,6 @@ EResult Application::InitializeWindow(const ApplicationCreateInfo& createInfo)
     else if (workspace.WindowMaximized)
         windowFlags |= SDL_WINDOW_MAXIMIZED;
 
-    SDL_SetHint(SDL_HINT_IME_IMPLEMENTED_UI, "1");
-
     m_Window = SDL_CreateWindow(
         createInfo.AppName, workspace.WindowWidth, workspace.WindowHeight, windowFlags);
 
@@ -799,6 +799,7 @@ void Application::Run(int argc, char* argv[])
 
     bool wasPointerOverGameImage = false;
     bool measuredFirstPIEFrame = false;
+    bool runtimeUIOwnsTextInput = false;
     while (bIsRunning)
     {
 
@@ -823,10 +824,23 @@ void Application::Run(int argc, char* argv[])
                 if (event.window.windowID == SDL_GetWindowID(m_Window))
                     CaptureEditorWindowState();
             }
-            if (event.type == SDL_EVENT_TEXT_EDITING || event.type == SDL_EVENT_TEXT_EDITING_CANDIDATES)
+            if (event.type == SDL_EVENT_TEXT_INPUT || event.type == SDL_EVENT_TEXT_EDITING)
             {
-                int a = 10;
-
+                auto* gv = dynamic_cast<GameViewportPanel*>(ImGuiManager::Get().GetImGuiPanel(L"Game View"));
+                const bool routeToGameUI = !ImGui::GetIO().WantTextInput && PIEManager::Get().IsPlaying() &&
+                    gv && gv->IsOpen() && gv->IsFocused() && gv->HasFocusedRuntimeTextInput();
+                if (routeToGameUI)
+                {
+                    if (event.type == SDL_EVENT_TEXT_INPUT && event.text.text)
+                    {
+                        gv->ForwardRuntimeImeComposition("", false);
+                        gv->ForwardRuntimeTextInput(event.text.text);
+                    }
+                    else if (event.type == SDL_EVENT_TEXT_EDITING)
+                    {
+                        gv->ForwardRuntimeImeComposition(event.edit.text ? event.edit.text : "", false);
+                    }
+                }
             }
             if (event.type == SDL_EVENT_QUIT ||
                 (event.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED &&
@@ -944,7 +958,42 @@ void Application::Run(int argc, char* argv[])
             mouseInput.MotionDelta = input.GetMouseDelta();
 
         wasPointerOverGameImage = pointerOverGameImage;
-        input.EvaluateActionMap("Gameplay", allowGameplay, mouseInput);
+        const bool runtimeUITextFocused = allowGameplay && gameView && gameView->HasFocusedRuntimeTextInput();
+        input.EvaluateActionMap("Gameplay", allowGameplay && !runtimeUITextFocused, mouseInput);
+
+        // ImGui가 텍스트 입력을 소유하지 않을 때만 PIE 게임 내부 UI용 SDL IME를 제어한다.
+        if (!ImGui::GetIO().WantTextInput)
+        {
+            if (runtimeUITextFocused)
+            {
+                if (!runtimeUIOwnsTextInput || !SDL_TextInputActive(m_Window))
+                    SDL_StartTextInput(m_Window);
+                runtimeUIOwnsTextInput = true;
+
+                vec4 screenRect(0.0f);
+                if (gameView->TryGetFocusedRuntimeTextInputScreenRect(screenRect))
+                {
+                    int winX = 0, winY = 0;
+                    SDL_GetWindowPosition(m_Window, &winX, &winY);
+                    SDL_Rect area{
+                        static_cast<int>(screenRect.x) - winX,
+                        static_cast<int>(screenRect.y) - winY,
+                        (std::max)(1, static_cast<int>(screenRect.z)),
+                        (std::max)(1, static_cast<int>(screenRect.w))
+                    };
+                    SDL_SetTextInputArea(m_Window, &area, 0);
+                }
+            }
+            else if (runtimeUIOwnsTextInput)
+            {
+                SDL_StopTextInput(m_Window);
+                runtimeUIOwnsTextInput = false;
+            }
+        }
+        else
+        {
+            runtimeUIOwnsTextInput = false;
+        }
         if (gameView)
             gameView->HandleClickToMove(input, allowGameplay, pointerBlockedByUI);
 

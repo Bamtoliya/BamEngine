@@ -134,8 +134,14 @@ bool Engine::RuntimeUIInput::Update(const std::vector<Scene*>& scenes, const UIP
 
             const auto pollKey = [&](EKeyCode code, EUIKey uiKey)
             {
-                if (actions->IsKeyButtonDown(code) || actions->IsKeyButtonRepeated(code))
-                    ForwardKeyInput(uiKey, mods);
+                if (!actions->IsKeyButtonDown(code) && !actions->IsKeyButtonRepeated(code)) return;
+                std::string clipOut;
+                std::string clipIn;
+                if (mods.ctrl && uiKey == EUIKey::V && m_GetClipboardText)
+                    clipIn = m_GetClipboardText();
+                ForwardKeyInput(uiKey, mods, (mods.ctrl && (uiKey == EUIKey::C || uiKey == EUIKey::X)) ? &clipOut : nullptr, clipIn);
+                if (!clipOut.empty() && m_SetClipboardText)
+                    m_SetClipboardText(clipOut);
             };
 
             pollKey(EKeyCode::Backspace, EUIKey::Backspace);
@@ -304,4 +310,20 @@ bool Engine::RuntimeUIInput::ForwardImeComposition(std::string_view composition,
         }
     }
     return false;
+}
+
+bool Engine::RuntimeUIInput::TryGetFocusedTextInputNormalizedRect(glm::vec4& outRect) const
+{
+    for (auto it = m_Canvases.rbegin(); it != m_Canvases.rend(); ++it)
+    {
+        if (it->events && it->events->TryGetFocusedTextInputNormalizedRect(outRect)) return true;
+    }
+    return false;
+}
+
+void Engine::RuntimeUIInput::SetClipboardCallbacks(
+    std::function<std::string()> getText, std::function<void(std::string_view)> setText)
+{
+    m_GetClipboardText = std::move(getText);
+    m_SetClipboardText = std::move(setText);
 }

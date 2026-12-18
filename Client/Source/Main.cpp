@@ -107,6 +107,7 @@ public:
             return result;
         }
 
+        SDL_SetHint(SDL_HINT_IME_IMPLEMENTED_UI, "composition");
         if (!SDL_Init(SDL_INIT_VIDEO))
         {
             BAM_LOG(Error, "Client", "Application", "SDL_Init failed: {}", SDL_GetError());
@@ -153,6 +154,10 @@ public:
         Engine::RendererDesc rendererDesc = {};
         rendererDesc.rhiType = Engine::ERHIType::DirectX12;
         rendererDesc.rhiDesc = &rhiDesc;
+        m_ClientRuntime.SetUIClipboardCallbacks(
+            []() -> std::string { char* text = SDL_GetClipboardText(); std::string out = text ? text : ""; SDL_free(text); return out; },
+            [](std::string_view text) { std::string copy(text); SDL_SetClipboardText(copy.c_str()); });
+
         Engine::EResult moduleLoadResult = Engine::EResult::Success;
         const auto initialized = m_ClientRuntime.Initialize(rendererDesc,
             [this, &moduleLoadResult] { moduleLoadResult = LoadGameModule(); },
@@ -409,6 +414,16 @@ public:
         {
             Engine::InputManager::Get().ProcessEvent(event);
 
+            if (event.type == SDL_EVENT_TEXT_INPUT && event.text.text && m_ClientRuntime.HasFocusedTextInput())
+            {
+                m_ClientRuntime.ForwardImeComposition("", false);
+                m_ClientRuntime.ForwardTextInput(event.text.text);
+            }
+            else if (event.type == SDL_EVENT_TEXT_EDITING && m_ClientRuntime.HasFocusedTextInput())
+            {
+                m_ClientRuntime.ForwardImeComposition(event.edit.text ? event.edit.text : "", false);
+            }
+
             if (event.type == SDL_EVENT_QUIT)
                 shouldQuit = true;
 
@@ -435,8 +450,31 @@ public:
         if (!SDL_GetWindowSize(m_Window, &logicalWidth, &logicalHeight))
             return Engine::EResult::Fail;
 
-        return m_ClientRuntime.RunFrame(static_cast<Engine::uint32>(width), static_cast<Engine::uint32>(height),
+        const auto frameResult = m_ClientRuntime.RunFrame(static_cast<Engine::uint32>(width), static_cast<Engine::uint32>(height),
             glm::vec2(logicalWidth, logicalHeight), SDL_GetKeyboardFocus() == m_Window, SDL_GetMouseFocus() == m_Window);
+
+        const bool uiTextFocused = (SDL_GetKeyboardFocus() == m_Window) && m_ClientRuntime.HasFocusedTextInput();
+        if (uiTextFocused)
+        {
+            if (!SDL_TextInputActive(m_Window))
+                SDL_StartTextInput(m_Window);
+            glm::vec4 normRect(0.0f);
+            if (m_ClientRuntime.TryGetFocusedTextInputNormalizedRect(normRect))
+            {
+                SDL_Rect area{
+                    static_cast<int>(normRect.x * static_cast<float>(logicalWidth)),
+                    static_cast<int>(normRect.y * static_cast<float>(logicalHeight)),
+                    (std::max)(1, static_cast<int>(normRect.z * static_cast<float>(logicalWidth))),
+                    (std::max)(1, static_cast<int>(normRect.w * static_cast<float>(logicalHeight)))
+                };
+                SDL_SetTextInputArea(m_Window, &area, 0);
+            }
+        }
+        else if (SDL_TextInputActive(m_Window))
+        {
+            SDL_StopTextInput(m_Window);
+        }
+        return frameResult;
     }
 
 private:

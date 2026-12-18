@@ -608,6 +608,35 @@ bool Engine::UIEventSystem::HasOpenDropdown() const
     return false;
 }
 
+bool Engine::UIEventSystem::TryGetFocusedTextInputNormalizedRect(glm::vec4& outRect) const
+{
+    if (!m_Scene || !m_Scene->IsActive() || m_Scene->IsPaused() || !Exists(m_Canvas)) return false;
+    auto& world = m_Scene->GetRegistry();
+    const auto* canvas = world.try_get<CanvasComponent>(m_Canvas.entity);
+    if (!canvas || canvas->referenceResolution.x <= 0.0f || canvas->referenceResolution.y <= 0.0f) return false;
+
+    std::vector<UIElementLayout> layouts;
+    if (!UILayout::Build(world, m_Canvas.entity, layouts)) return false;
+    auto [targetEntity, textInput] = GetFocusedTextInput(world, layouts);
+    if (!textInput || !textInput->isFocused) return false;
+
+    for (const auto& layout : layouts)
+    {
+        if (layout.entity != targetEntity) continue;
+        const glm::vec2 p00 = glm::vec2(layout.renderMatrix * glm::vec4(0.0f, 0.0f, 0.0f, 1.0f));
+        const glm::vec2 p10 = glm::vec2(layout.renderMatrix * glm::vec4(1.0f, 0.0f, 0.0f, 1.0f));
+        const glm::vec2 p01 = glm::vec2(layout.renderMatrix * glm::vec4(0.0f, 1.0f, 0.0f, 1.0f));
+        const glm::vec2 p11 = glm::vec2(layout.renderMatrix * glm::vec4(1.0f, 1.0f, 0.0f, 1.0f));
+        const glm::vec2 minPt = glm::min(glm::min(p00, p10), glm::min(p01, p11));
+        const glm::vec2 maxPt = glm::max(glm::max(p00, p10), glm::max(p01, p11));
+        const glm::vec2 invRes = 1.0f / canvas->referenceResolution;
+        outRect = glm::vec4(minPt.x * invRes.x, minPt.y * invRes.y,
+            (maxPt.x - minPt.x) * invRes.x, (maxPt.y - minPt.y) * invRes.y);
+        return true;
+    }
+    return false;
+}
+
 bool Engine::UIEventSystem::HandleKeyInput(EUIKey key, UIKeyModifiers mods, std::string* clipboardOut, std::string_view clipboardIn)
 {
     if (m_Processing || !m_Scene->IsActive() || m_Scene->IsPaused() || !Exists(m_Canvas)) return false;

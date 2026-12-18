@@ -226,6 +226,7 @@ private:
 	void DrawDocumentConfirmation();
 	void DrawNewSceneDialog();
 	void SynchronizeSceneDocumentAccess();
+	void DrawImeCompositionOverlay();
 #pragma endregion
 
 
@@ -258,6 +259,7 @@ private:
 	std::optional<EEditorLayoutPreset> m_PendingLayoutPreset;
 	bool m_NotifyPendingLayoutPreset = false;
 	ConsoleOverlay m_ConsoleOverlay;
+	std::string m_ImeCompositionText;
 	EShortcutContext m_LastShortcutContext = EShortcutContext::Global;
 	std::wstring m_LastShortcutPanelName;
 	vector<IImGui*> m_ImGuiPanels;

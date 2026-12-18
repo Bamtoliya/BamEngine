@@ -423,6 +423,10 @@ void ImGuiManager::ProcessEvent(const SDL_Event* event)
 		return;
 
 	ImGui_ImplSDL3_ProcessEvent(event);
+	if (event->type == SDL_EVENT_TEXT_EDITING)
+		m_ImeCompositionText = event->edit.text ? event->edit.text : "";
+	else if (event->type == SDL_EVENT_TEXT_INPUT)
+		m_ImeCompositionText.clear();
 	for (auto& panel : m_ImGuiPanels)
 	{
 		panel->ProcessEvent(event);
@@ -522,6 +526,47 @@ void ImGuiManager::Draw()
 	}
 
 	NotificationManager::Get().DrawNotificationUI(m_ToolBar.GetFooterBarHeight());
+	DrawImeCompositionOverlay();
+}
+
+void ImGuiManager::DrawImeCompositionOverlay()
+{
+	ImGuiIO& io = ImGui::GetIO();
+	if (!io.WantTextInput)
+	{
+		m_ImeCompositionText.clear();
+		return;
+	}
+	if (m_ImeCompositionText.empty())
+		return;
+
+	ImGuiContext* ctx = ImGui::GetCurrentContext();
+	if (!ctx)
+		return;
+
+	ImGuiViewport* vp = ctx->PlatformImeData.ViewportId != 0 ? ImGui::FindViewportByID(ctx->PlatformImeData.ViewportId) : nullptr;
+	if (!vp)
+		vp = ImGui::GetMainViewport();
+	if (!vp)
+		return;
+
+	const ImVec2 textSize = ImGui::CalcTextSize(m_ImeCompositionText.c_str());
+	const float padX = 6.0f;
+	const float padY = 4.0f;
+	const float boxW = (std::max)(textSize.x + padX * 2.0f, 24.0f);
+	const float boxH = (std::max)(textSize.y, ctx->PlatformImeData.InputLineHeight) + padY * 2.0f;
+
+	ImVec2 pos = ctx->PlatformImeData.InputPos;
+	pos.x = std::clamp(pos.x, vp->Pos.x + 2.0f, (std::max)(vp->Pos.x + 2.0f, vp->Pos.x + vp->Size.x - boxW - 2.0f));
+	pos.y = std::clamp(pos.y, vp->Pos.y + 2.0f, (std::max)(vp->Pos.y + 2.0f, vp->Pos.y + vp->Size.y - boxH - 2.0f));
+
+	const ImVec2 boxMax(pos.x + boxW, pos.y + boxH);
+	ImDrawList* fg = ImGui::GetForegroundDrawList(vp);
+	fg->AddRectFilled(pos, boxMax, IM_COL32(32, 34, 40, 240), 3.0f);
+	fg->AddRect(pos, boxMax, IM_COL32(100, 160, 255, 255), 3.0f);
+	fg->AddText(ImVec2(pos.x + padX, pos.y + padY), IM_COL32(255, 255, 255, 255), m_ImeCompositionText.c_str());
+	const float underlineY = pos.y + padY + textSize.y + 1.0f;
+	fg->AddLine(ImVec2(pos.x + padX, underlineY), ImVec2(pos.x + padX + textSize.x, underlineY), IM_COL32(120, 190, 255, 255), 1.5f);
 }
 
 void ImGuiManager::OpenCommandPalette()
