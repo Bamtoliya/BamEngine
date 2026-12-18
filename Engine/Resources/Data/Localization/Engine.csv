@@ -130,8 +130,10 @@
 ,CATEGORY_RECT,Rect,사각 영역
 ,CATEGORY_REFLECTION,Reflection,리플렉션
 ,CATEGORY_REFLECTION/CATEGORY_REFLECTION_FUNCTIONS,Reflection/Functions,리플렉션/함수
+,CATEGORY_REFLECTION/CATEGORY_REFLECTION_OBJECTS,Reflection/Objects,리플렉션/객체
 ,CATEGORY_REFLECTION/CATEGORY_REFLECTION_PROPERTIES,Reflection/Properties,리플렉션/속성
 ,CATEGORY_REFLECTION_FUNCTIONS,Functions,함수
+,CATEGORY_REFLECTION_OBJECTS,Objects,객체
 ,CATEGORY_REFLECTION_PROPERTIES,Properties,속성
 ,CATEGORY_RENDER,Rendering,렌더링
 ,CATEGORY_REROUTE,Reroute,리라우트
@@ -437,8 +439,14 @@
 ,GRAPH_ERROR_NODE_TYPE_IS_NOT_REGISTERED_DETAIL,Node type is not registered,등록되지 않은 노드 유형
 ,GRAPH_ERROR_NO_EXECUTION_BINDING_FOR_NODE_TYPE_DETAIL,No execution binding for node type,실행 바인딩이 없는 노드 유형
 ,GRAPH_ERROR_NO_MATCHING_DYNAMIC_FREE_STATIC_FUNCTION_BINDING,No matching dynamic free/static function binding.,일치하는 동적 자유 함수 또는 정적 함수 바인딩이 없습니다.
+,GRAPH_ERROR_NO_MATCHING_DYNAMIC_FUNCTION_BINDING,No matching dynamic function binding.,일치하는 동적 함수 바인딩이 없습니다.
+,GRAPH_ERROR_NO_MATCHING_REFLECTED_PROPERTY_BINDING,No matching reflected property binding.,일치하는 리플렉션 속성 바인딩이 없습니다.
 ,GRAPH_ERROR_OBJECT_ACCESS_REQUIRES_A_SCENE_BINDING_AND_IS_NOT_SUPPORTED_YET,Object access requires a scene binding and is not supported yet.,객체 접근에는 씬 바인딩이 필요하며 현재 지원되지 않습니다.
+,GRAPH_ERROR_OBJECT_INSTANCE_NOT_FOUND,Target object instance could not be resolved.,대상 객체 인스턴스를 찾을 수 없습니다.
+,GRAPH_ERROR_OBJECT_IS_READ_ONLY,Target object is read-only and cannot be modified.,대상 객체가 읽기 전용이라 수정할 수 없습니다.
 ,GRAPH_ERROR_OBJECT_PINS_REQUIRE_A_REFLECTED_TYPE_NAME,Object pins require a reflected type name.,객체 핀에는 리플렉션 자료형 이름이 필요합니다.
+,GRAPH_ERROR_OBJECT_RESOLVER_IS_NOT_BOUND,Object resolver is not bound to this graph executor.,이 그래프 실행기에 객체 리졸버가 바인딩되지 않았습니다.
+,GRAPH_ERROR_OBJECT_TYPE_MISMATCH,Resolved object type does not match the expected reflected type.,해석된 객체 자료형이 예상 리플렉션 자료형과 일치하지 않습니다.
 ,GRAPH_ERROR_ONLY_DATA_INPUTS_ACCEPT_DEFAULT_VALUES,Only data inputs accept default values.,데이터 입력에만 기본값을 지정할 수 있습니다.
 ,GRAPH_ERROR_ONLY_DATA_INPUTS_CAN_HAVE_A_FINITE_EXACTLY_TYPED_DEFAULT_VALUE,"Only data inputs can have a finite, exactly typed default value.",데이터 입력에만 자료형이 정확히 일치하는 유한한 기본값을 지정할 수 있습니다.
 ,GRAPH_ERROR_ONLY_DATA_INPUTS_HAVE_DEFAULT_VALUES,Only data inputs have default values.,데이터 입력에만 기본값이 있습니다.
@@ -454,6 +462,8 @@
 ,GRAPH_ERROR_POINTER_REFERENCE_RESULTS_ARE_NOT_SUPPORTED_BY_GRAPHS,Pointer/reference results are not supported by graphs.,그래프는 포인터 또는 참조 반환값을 지원하지 않습니다.
 ,GRAPH_ERROR_PROPERTY_ACCESS_BINDING_DOES_NOT_SUPPORT_THE_REQUESTED_GRAPH_POLICY,Property access binding does not support the requested graph policy.,속성 접근 바인딩이 요청한 그래프 정책을 지원하지 않습니다.
 ,GRAPH_ERROR_PROPERTY_EXPOSURE_REQUIRES_A_STABLE_GRAPH_ID,Property exposure requires a stable GRAPH_ID.,속성을 노출하려면 고정 GRAPH_ID가 필요합니다.
+,GRAPH_ERROR_PROPERTY_READ_FAILED,Failed to read reflected property value.,리플렉션 속성 값을 읽지 못했습니다.
+,GRAPH_ERROR_PROPERTY_WRITE_FAILED,Failed to write reflected property value.,리플렉션 속성 값을 쓰지 못했습니다.
 ,GRAPH_ERROR_REFLECTION_FUNCTION_BINDING_IS_UNAVAILABLE_DETAIL,Reflection function binding is unavailable,리플렉션 함수 바인딩을 사용할 수 없습니다
 ,GRAPH_ERROR_REMAINDER_BY_ZERO,Remainder by zero.,나머지 연산의 제수는 0일 수 없습니다.
 ,GRAPH_ERROR_REMAP_INPUT_INTERVAL_HAS_ZERO_WIDTH,Remap input interval has zero width.,Remap 입력 구간의 길이가 0입니다.
@@ -809,6 +819,7 @@
 ,NODE_QUEST_FAIL,Fail Quest,퀘스트 실패 처리
 ,NODE_QUEST_IS_COMPLETED,Is Quest Completed,퀘스트 완료 여부
 ,NODE_QUEST_START,Start Quest,퀘스트 시작
+,NODE_REFLECTED_OBJECT_GET,Get Object {},{} 객체 가져오기
 ,NODE_REFLECTED_PROPERTY_GET,Get {},{} 가져오기
 ,NODE_REFLECTED_PROPERTY_SET,Set {},{} 설정
 ,NODE_SAVE_DELETE_SLOT,Delete Slot,슬롯 삭제

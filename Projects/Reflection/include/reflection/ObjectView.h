@@ -63,6 +63,9 @@ namespace reflection
             return IsValid() && m_writeAddress == nullptr;
         }
 
+        [[nodiscard]] const void* GetReadAddress() const noexcept { return m_readAddress; }
+        [[nodiscard]] void* GetMutableAddress() const noexcept { return m_writeAddress; }
+
         [[nodiscard]]
         std::type_index GetCppType() const noexcept
         {

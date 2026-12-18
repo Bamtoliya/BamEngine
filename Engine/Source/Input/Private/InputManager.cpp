@@ -346,7 +346,51 @@ void InputManager::UpdateVirtual(f32 dt)
 	m_CurrentMouseButtonStates = m_VirtualMouseButtonStates;
 
 	m_MouseDelta = m_VirtualMouseDelta;
+	m_MousePosition += m_VirtualMouseDelta;
+	m_ScreenMousePosition += m_VirtualMouseDelta;
 	m_VirtualMouseDelta = vec2(0.0f);
+
+	for (uint32 i = 0; i < static_cast<uint32>(EMouseButton::Count); ++i)
+	{
+		const bool isDownNow = m_CurrentMouseButtonStates[i] != 0 && m_PreviousMouseButtonStates[i] == 0;
+		const bool isUpNow = m_CurrentMouseButtonStates[i] == 0 && m_PreviousMouseButtonStates[i] != 0;
+		const bool isPressed = m_CurrentMouseButtonStates[i] != 0;
+		m_MouseDownEvents[i] = isDownNow;
+		m_MouseUpEvents[i] = isUpNow;
+
+		if (isDownNow)
+		{
+			const f32 timeSinceLastDown = m_CurrentTime - m_MouseButtonStatesData[i].LastDownTime;
+			if (m_MouseButtonStatesData[i].LastDownTime >= 0.0f && timeSinceLastDown <= m_DoubleClickThreshold)
+			{
+				m_CurrentDoubleClicks[i] = true;
+				m_MouseButtonStatesData[i].LastDownTime = -1.0f;
+			}
+			else
+			{
+				m_MouseButtonStatesData[i].LastDownTime = m_CurrentTime;
+			}
+
+			m_MouseDownPositions[i] = m_MousePosition;
+			m_MouseDownScreenPositions[i] = m_ScreenMousePosition;
+			m_MouseButtonStatesData[i].DownPosition = m_ScreenMousePosition;
+			m_MouseButtonStatesData[i].MaxDragDistance = 0.0f;
+			m_MouseButtonStatesData[i].IsDragging = false;
+		}
+
+		if (isPressed)
+		{
+			m_MouseButtonStatesData[i].MaxDragDistance = std::max(m_MouseButtonStatesData[i].MaxDragDistance,
+				glm::distance(m_ScreenMousePosition, m_MouseButtonStatesData[i].DownPosition));
+			if (!m_MouseButtonStatesData[i].IsDragging && m_MouseButtonStatesData[i].MaxDragDistance >= m_DragThreshold)
+				m_MouseButtonStatesData[i].IsDragging = true;
+		}
+		else if (isUpNow)
+		{
+			m_MouseButtonStatesData[i].IsDragging = false;
+		}
+	}
+
 	m_MouseScrollDelta = m_VirtualMouseScroll;
 	m_VirtualMouseScroll = vec2(0.0f);
 	m_AccmulatedMouseScrollDelta = vec2(0.0f);

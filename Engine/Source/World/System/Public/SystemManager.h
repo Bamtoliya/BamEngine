@@ -20,7 +20,7 @@ public:
 	void Update(entt::registry& registry, const std::vector<Scene*>& activeScenes, f32 dt,
 		uint8 phaseMask = static_cast<uint8>(ESystemPhase::All));
 	void LateUpdate(entt::registry& registry, const std::vector<Scene*>& activeScenes, f32 dt);
-	void Sumbit(entt::registry& registry, const std::vector<Scene*>& activeScenes, f32 dt);
+	void Submit(entt::registry& registry, const std::vector<Scene*>& activeScenes, f32 dt);
 
 	// 마지막 Update의 페이즈 마스크. 에디터 실시간 프리뷰(Presentation만)와 게임 실행(Gameplay 포함)을 구분할 때 쓴다.
 	uint8 GetUpdatePhaseMask() const { return m_UpdatePhaseMask; }

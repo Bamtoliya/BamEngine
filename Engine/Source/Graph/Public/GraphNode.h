@@ -8,7 +8,7 @@
 namespace Engine
 {
 
-enum class EGraphReflectionKind { None, Function, PropertyGet, PropertySet };
+enum class EGraphReflectionKind { None, Function, PropertyGet, PropertySet, ObjectGet };
 
 // Stable lookup information, not borrowed pointers into a reflection registry.
 struct GraphReflectionSource

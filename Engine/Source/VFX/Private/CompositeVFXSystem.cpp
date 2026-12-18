@@ -325,7 +325,7 @@ void CompositeVFXSystem::UpdateVFXEntity(Scene* scene, entt::entity entity, Comp
 		tempComp.emissionScale = vfxComp.emissionScale;
 		tempComp.colorScale = vfxComp.colorScale;
 		tempComp.sizeScale = vfxComp.sizeScale;
-		tempComp.allowGpu = false; // shortcut: 복합 VFX 렌더는 CPU 입자만 그린다, 트랙에 GPU 입자가 필요해지면 렌더 루프에 GpuParticleDrawCommand 제출을 추가한다
+		tempComp.allowGpu = true;
 		// 환경 외력(바람 및 중력 배율)이 설정되어 있을 경우 각 이미터 인스턴스에 실시간 합성
 		if (vfxComp.gravityMultiplier != 1.0f || glm::length2(vfxComp.externalWind) > 0.0001f)
 		{
@@ -357,7 +357,10 @@ void CompositeVFXSystem::UpdateVFXEntity(Scene* scene, entt::entity entity, Comp
 		rt.emitterInstances = std::move(tempComp.instances);
 		rt.isInitialized = tempComp.isInitialized;
 		for (size_t eIdx = 0; eIdx < emitters.size() && eIdx < rt.emitterInstances.size(); ++eIdx)
-			hasParticles |= emitters[eIdx].enabled && !rt.emitterInstances[eIdx].particles.empty();
+		{
+			const auto& inst = rt.emitterInstances[eIdx];
+			hasParticles |= emitters[eIdx].enabled && (!inst.particles.empty() || (inst.gpuState && inst.gpuVisible));
+		}
 	}
 
 	if (draining)

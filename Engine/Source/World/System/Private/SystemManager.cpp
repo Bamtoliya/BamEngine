@@ -92,7 +92,7 @@ void SystemManager::LateUpdate(entt::registry& registry, const vector<Scene*>& a
 	}
 }
 
-void SystemManager::Sumbit(entt::registry& registry, const vector<Scene*>& activeScenes, f32 dt)
+void SystemManager::Submit(entt::registry& registry, const vector<Scene*>& activeScenes, f32 dt)
 {
 	for (ISystem* system : m_Systems)
 	{

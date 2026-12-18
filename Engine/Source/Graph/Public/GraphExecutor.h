@@ -3,6 +3,7 @@
 #include "Graph.h"
 #include <reflection/Registry.h>
 #include <deque>
+#include <typeindex>
 #include <unordered_set>
 
 namespace Engine
@@ -20,6 +21,22 @@ struct GraphTraceEvent
 	GraphValue Value;
 	std::string Message;
 };
+
+struct GraphObjectRef
+{
+	std::string TypeName;
+	std::int64_t EntityId = -1;
+
+	bool IsValid() const noexcept { return !TypeName.empty(); }
+};
+
+struct GraphResolvedObject
+{
+	reflection::ObjectView Object;
+	std::function<void()> OnModified;
+};
+
+using GraphObjectResolver = std::function<GraphResolvedObject(const GraphObjectRef& ref, bool requireMutable)>;
 
 // Owns an execution snapshot and per-instance state. No Editor or scene pointers.
 class ENGINE_API GraphExecutor
@@ -40,6 +57,7 @@ public:
 
 	using NodeStepCallback = std::function<void(GraphNodeId nodeId)>;
 	void SetNodeStepCallback(NodeStepCallback cb) { m_NodeStepCallback = std::move(cb); }
+	void SetObjectResolver(GraphObjectResolver resolver) { m_ObjectResolver = std::move(resolver); }
 	EGraphExecutionState GetState() const { return m_State; }
 	const GraphDiagnostic& GetDiagnostic() const { return m_Diagnostic; }
 	const std::deque<GraphTraceEvent>& GetTrace() const { return m_Trace; }
@@ -68,6 +86,19 @@ private:
 		bool NextA = true;
 	};
 
+	struct BoundFunction
+	{
+		reflection::FunctionInfo Function;
+		std::type_index OwnerCppType{ typeid(void) };
+		bool IsInstanceMember = false;
+	};
+	struct BoundProperty
+	{
+		reflection::PropertyInfo Property;
+		std::type_index OwnerCppType{ typeid(void) };
+		bool CanWrite = false;
+	};
+
 	bool Consume(GraphNodeId node);
 	GraphDiagnostic Fail(GraphNodeId node, std::string pin, std::string message,
 		EGraphError code = EGraphError::ExecutionFailed);
@@ -79,10 +110,18 @@ private:
 	GraphValue Evaluate(GraphNodeId node, const std::string& pin);
 	GraphValue Invoke(GraphNodeId node);
 	GraphValue Store(GraphNodeId node, const std::string& pin, GraphValue value);
+	GraphObjectRef ReadObjectInput(GraphNodeId node, const std::string& pin);
+	GraphObjectRef EvaluateObject(GraphNodeId node, const std::string& pin);
+	GraphResolvedObject ResolveTargetObject(GraphNodeId node, const std::string& expectedOwner,
+		std::type_index expectedCppType, bool requireMutable);
+	GraphValue ReadReflectedProperty(GraphNodeId node);
+	void WriteReflectedProperty(GraphNodeId node);
 
 	Graph m_Graph;
 	GraphRegistry m_Registry;
-	std::unordered_map<std::string, reflection::FunctionInfo> m_Functions;
+	std::unordered_map<std::string, BoundFunction> m_Functions;
+	std::unordered_map<std::string, BoundProperty> m_Properties;
+	GraphObjectResolver m_ObjectResolver = nullptr;
 	std::unordered_map<GraphNodeId, NodeState> m_NodeStates;
 	std::unordered_map<GraphNodeId, std::unordered_map<std::string, GraphValue>> m_Outputs;
 	std::unordered_set<GraphNodeId> m_Active;

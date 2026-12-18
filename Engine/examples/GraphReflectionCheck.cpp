@@ -109,6 +109,13 @@ void CheckGenerated()
 	Expect(!graph.FindPin("Check.Counter.Twice", "target"), "Static function acquired a target pin.");
 	Expect(graph.Find("Check.Counter.Value.Get") && graph.Find("Check.Counter.Value.Set") &&
 		graph.Find("Check.Counter.Enabled.Get") && !graph.Find("Check.Counter.Enabled.Set"), "Property policy was ignored.");
+	const auto* objectGetter = graph.Find("Object.Get.graph_checks::Counter");
+	const auto* objectEntityPin = graph.FindPin("Object.Get.graph_checks::Counter", "entityId");
+	const auto* objectResultPin = graph.FindPin("Object.Get.graph_checks::Counter", "result");
+	Expect(objectGetter && objectGetter->Reflection.Kind == EGraphReflectionKind::ObjectGet &&
+		objectEntityPin && objectEntityPin->Type == Type::Int &&
+		objectResultPin && objectResultPin->Type == Type::Object &&
+		objectResultPin->ObjectType == "graph_checks::Counter", "Reflected Object.Get node was not generated.");
 	const auto* get = graph.Find("Check.Counter.Value.Get");
 	Expect(get->Reflection.Kind == EGraphReflectionKind::PropertyGet &&
 		get->Reflection.Owner == "graph_checks::Counter" && get->Reflection.Member == "Value", "Property lookup was lost.");

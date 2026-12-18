@@ -2205,7 +2205,7 @@ void Engine::ParticleSystem::SubmitSceneParticles(Scene* scene, const CameraBuff
 			{
 				const auto& emitterData = emitters[eIdx];
 				const auto& inst = rt.emitterInstances[eIdx];
-				if (!emitterData.enabled || inst.particles.empty()) continue;
+				if (!emitterData.enabled || (inst.particles.empty() && !(inst.gpuState && inst.gpuVisible))) continue;
 
 				Mesh* rawMesh = emitterData.meshHandle.Get();
 				Mesh* customMesh = (rawMesh && rawMesh != defaultQuadMesh && rawMesh->GetKey() != L"QuadMesh") ? rawMesh : nullptr;
@@ -2214,6 +2214,40 @@ void Engine::ParticleSystem::SubmitSceneParticles(Scene* scene, const CameraBuff
 				if (!VFXPassHelper::IsBlendModeAccepted(acceptedBlendModes, material->GetBlendMode())) continue;
 
 				const bool isWorldSpace = (emitterData.simulationSpace == EParticleSimulationSpace::World);
+
+				if (inst.gpuState && inst.gpuVisible)
+				{
+					Texture* texture = emitterData.textureHandle.Get() ? emitterData.textureHandle.Get() : defaultTexture;
+					if (!defaultQuadMesh || !texture) continue;
+					GpuParticleDrawCommand command;
+					command.mesh = defaultQuadMesh;
+					command.texture = texture;
+					command.material = material;
+					command.state = inst.gpuState;
+					command.count = inst.gpuCount;
+					command.worldBounds = inst.gpuWorldBounds;
+					GpuParticleConstants& c = command.constants;
+					c.world = (isWorldSpace || emitterData.cameraWrapBox) ? mat4(1.0f) : trackWorldMat;
+					c.clock = vec4(inst.gpuClock, 0.0f, 0.0f, 0.0f);
+					uint32 flags = 0;
+					if (emitterData.billboardMode == ESpriteBillboardMode::None) flags |= GpuParticleBillboardNone;
+					if (emitterData.alignToSurfaceDisk) flags |= GpuParticleSurfaceDisk;
+					if (emitterData.alignToVelocity) flags |= GpuParticleAlignVelocity;
+					if (emitterData.weatherOcclusion) flags |= GpuParticleWeatherOcclusion;
+					const f32 colorBlend = inst.surfaceEdge ? inst.surfaceEdge->colorBlendTime : 0.0f;
+					c.sizeFlags = vec4(inst.edgeSizeScale * vfxComp.sizeScale, colorBlend, 0.0f, static_cast<f32>(flags));
+					c.sizeStartEnd = vec4(emitterData.sizeStart, emitterData.sizeEnd);
+					c.colorStart = emitterData.colorStart * vfxComp.colorScale;
+					c.colorEnd = emitterData.colorEnd * vfxComp.colorScale;
+					c.subUV = vec4(static_cast<f32>(emitterData.subUVColumns), static_cast<f32>(emitterData.subUVRows), emitterData.subUVCycles, static_cast<f32>(pickingId));
+					for (uint32 i = 0; i < 32; ++i)
+					{
+						const f32 t = i / 31.0f;
+						c.curves[i] = vec4(emitterData.useSizeCurve ? emitterData.sizeCurve.Evaluate(t, 1.0f) : 1.0f, emitterData.useAlphaCurve ? emitterData.alphaCurve.Evaluate(t, 1.0f) : 1.0f, 0.0f, 0.0f);
+					}
+					renderer.SubmitGpuParticles(std::move(command), targetPassId);
+					continue;
+				}
 
 				if (customMesh)
 				{

@@ -675,6 +675,100 @@ void CheckEditorStripContracts()
 	BAM_NON_SHIPPING(verifyCounter += 0);
 	BAM_EDITOR_ONLY(verifyCounter += 0);
 }
+
+void CheckReflectedObjectAccess(const GraphRegistry& registry, const reflection::Registry& reflection)
+{
+	// 1. Object.Get -> PropertySet -> Member Function (Assign) -> PropertyGet round-trip
+	Graph graph;
+	const auto start = Add(graph, registry, "Event.Start");
+	const auto getter = Add(graph, registry, "Object.Get.graph_checks::Counter");
+	const auto setValue = Add(graph, registry, "Check.Counter.Value.Set");
+	const auto assign = Add(graph, registry, "Check.Counter.Assign");
+	const auto getValue = Add(graph, registry, "Check.Counter.Value.Get");
+	const auto out = Add(graph, registry, "Logic.IntResult");
+
+	Accept(graph.SetInputValue(registry, { getter, "entityId" }, std::int64_t{ 7 }));
+	Accept(graph.SetInputValue(registry, { setValue, "value" }, std::int64_t{ 15 }));
+	Accept(graph.SetInputValue(registry, { assign, "amount" }, std::int64_t{ 42 }));
+	Link(graph, registry, getter, "result", setValue, "target");
+	Link(graph, registry, getter, "result", assign, "target");
+	Link(graph, registry, getter, "result", getValue, "target");
+	Link(graph, registry, start, "exec", setValue, "exec");
+	Link(graph, registry, setValue, "then", assign, "exec");
+	Link(graph, registry, assign, "then", out, "exec");
+	Link(graph, registry, getValue, "result", out, "value");
+
+	graph_checks::Counter counter;
+	int onModifiedCount = 0;
+	GraphExecutor executor;
+	executor.SetObjectResolver([&](const GraphObjectRef& ref, bool requireMutable) -> GraphResolvedObject
+		{
+			if (ref.TypeName != "graph_checks::Counter" || ref.EntityId != 7) return {};
+			GraphResolvedObject resolved;
+			resolved.Object = reflection::ObjectView::From(counter);
+			if (requireMutable) resolved.OnModified = [&]() { ++onModifiedCount; };
+			return resolved;
+		});
+	Accept(executor.Load(graph, registry, &reflection));
+	Dispatch(executor, start);
+	Expect(counter.Value == 42 && std::get<std::int64_t>(executor.GetResult()) == 42,
+		"Reflected PropertySet/Assign/PropertyGet did not update or read back Value.");
+	Expect(onModifiedCount == 2, "OnModified should be invoked once for PropertySet and once for non-const Assign.");
+
+	// 2. Const member function & read-only property work with read-only ObjectView
+	Graph readOnlyGraph;
+	const auto roStart = Add(readOnlyGraph, registry, "Event.Start");
+	const auto roGetter = Add(readOnlyGraph, registry, "Object.Get.graph_checks::Counter");
+	const auto isPositive = Add(readOnlyGraph, registry, "Check.Counter.Positive");
+	const auto roEnabled = Add(readOnlyGraph, registry, "Check.Counter.Enabled.Get");
+	const auto roAnd = Add(readOnlyGraph, registry, "Logic.And");
+	const auto roOut = Add(readOnlyGraph, registry, "Logic.BoolResult");
+	Accept(readOnlyGraph.SetInputValue(registry, { roGetter, "entityId" }, std::int64_t{ 7 }));
+	Link(readOnlyGraph, registry, roGetter, "result", isPositive, "target");
+	Link(readOnlyGraph, registry, roGetter, "result", roEnabled, "target");
+	Link(readOnlyGraph, registry, isPositive, "result", roAnd, "a");
+	Link(readOnlyGraph, registry, roEnabled, "result", roAnd, "b");
+	Link(readOnlyGraph, registry, roStart, "exec", roOut, "exec");
+	Link(readOnlyGraph, registry, roAnd, "result", roOut, "value");
+
+	executor.SetObjectResolver([&](const GraphObjectRef& ref, bool) -> GraphResolvedObject
+		{
+			if (ref.TypeName != "graph_checks::Counter" || ref.EntityId != 7) return {};
+			return { reflection::ObjectView::From(std::as_const(counter)), nullptr };
+		});
+	Accept(executor.Load(readOnlyGraph, registry, &reflection));
+	Dispatch(executor, roStart);
+	Expect(std::get<bool>(executor.GetResult()) == true && onModifiedCount == 2,
+		"Const member function / ReadOnly property failed on read-only ObjectView.");
+
+	// 3. Failure safety: read-only ObjectView on mutating PropertySet fails cleanly
+	Accept(executor.Load(graph, registry, &reflection));
+	Accept(executor.Begin(start));
+	Drain(executor);
+	Expect(executor.GetState() == EGraphExecutionState::Failed && executor.GetDiagnostic().Pin == "target",
+		"Mutating PropertySet on read-only ObjectView did not fail on target pin.");
+
+	// 4. Failure safety: missing/destroyed target fails cleanly
+	executor.SetObjectResolver([](const GraphObjectRef&, bool) -> GraphResolvedObject { return {}; });
+	Accept(executor.Load(graph, registry, &reflection));
+	Accept(executor.Begin(start));
+	Drain(executor);
+	Expect(executor.GetState() == EGraphExecutionState::Failed && executor.GetDiagnostic().Pin == "target",
+		"Missing target object did not fail cleanly.");
+
+	// 5. Failure safety: unbound resolver fails cleanly
+	executor.SetObjectResolver(nullptr);
+	Accept(executor.Load(graph, registry, &reflection));
+	Accept(executor.Begin(start));
+	Drain(executor);
+	Expect(executor.GetState() == EGraphExecutionState::Failed && executor.GetDiagnostic().Pin == "target",
+		"Unbound object resolver did not fail cleanly.");
+
+	// 6. Scene resolver without active scene returns invalid ObjectView safely
+	const auto sceneResolver = GraphSystem::CreateSceneObjectResolver();
+	Expect(!sceneResolver({ "Engine::TransformComponent", -1 }, false).Object.IsValid(),
+		"Scene object resolver returned valid object without an active scene.");
+}
 }
 
 int main()
@@ -699,6 +793,7 @@ int main()
 		CheckCommonNodes(registry, reflection);
 		CheckGameplayComponents();
 		CheckGameplayGraphNodes();
+		CheckReflectedObjectAccess(registry, reflection);
 		CheckEditorStripContracts();
 		std::cout << "Graph math, execution and trace checks passed.\n";
 		return 0;

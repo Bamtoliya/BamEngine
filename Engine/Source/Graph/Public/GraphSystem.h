@@ -83,6 +83,7 @@ public:
 	static void RequestCurrentEntityDestroy();
 	static void SetCurrentContext(Scene* scene, entt::entity entity, float dt);
 	static void ClearCurrentContext();
+	static GraphObjectResolver CreateSceneObjectResolver();
 
 	using NodeExecuteHook = std::function<void(const std::wstring& graphPath, GraphNodeId nodeId)>;
 #if BAM_EDITOR

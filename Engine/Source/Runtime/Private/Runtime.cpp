@@ -308,7 +308,7 @@ EResult Runtime::Render(f32 dt)
 	// 업로드를 이번 프레임 명령에 기록하고, 이어지는 제출에서 다음 요청을 모은다.
 	if (m_ResourceStreamer) m_ResourceStreamer->Update();
 
-	SystemManager::Get().Sumbit(m_GlobalRegistry, SceneManager::Get().GetActiveScenes(), dt);
+	SystemManager::Get().Submit(m_GlobalRegistry, SceneManager::Get().GetActiveScenes(), dt);
 
 	const EResult renderResult = renderer.Render(dt);
 	const EResult endResult = renderer.EndFrame();

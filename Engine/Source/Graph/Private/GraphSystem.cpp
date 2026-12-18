@@ -18,6 +18,14 @@
 #include "ActionTimelineComponent.h"
 #include "ActionTimelineEvents.h"
 #include "FlagComponent.h"
+#include "GraphGameplayTarget.h"
+#include "TransformComponent.h"
+#include "TransformSystem.h"
+#include "CameraComponent.h"
+#include "LightComponent.h"
+#include "ColliderComponent.h"
+#include "Collider2DComponent.h"
+#include "TerrainComponent.h"
 #include "Unicode.h"
 #include <algorithm>
 #include <chrono>
@@ -302,6 +310,72 @@ void GraphSystem::ClearCurrentContext()
 	s_CurrentEntityDestroyRequested = false;
 }
 
+GraphObjectResolver GraphSystem::CreateSceneObjectResolver()
+{
+	return [](const GraphObjectRef& ref, bool requireMutable) -> GraphResolvedObject
+	{
+		Scene* scene = GraphSystem::GetCurrentScene();
+		if (!scene || !ref.IsValid() || !ReflectionRegistry::IsCreated()) return {};
+		auto& world = scene->GetRegistry();
+		const entt::entity target = GraphGameplay::Detail::ResolveGameplayTargetEntity(world, ref.EntityId);
+		if (target == entt::null) return {};
+		const auto& reflection = ReflectionRegistry::Get();
+		const auto* entry = reflection.FindComponent(ref.TypeName);
+		if (!entry || !entry->Has || !entry->Has(world, target)) return {};
+
+		GraphResolvedObject resolved;
+		resolved.Object = requireMutable ? entry->Edit(world, target) : entry->View(world, target);
+		if (!resolved.Object.IsValid()) return {};
+
+		if (requireMutable)
+		{
+			const auto componentType = entry->Type;
+			resolved.OnModified = [scene, target, componentType]()
+			{
+				if (GraphSystem::GetCurrentScene() != scene) return;
+				auto& w = scene->GetRegistry();
+				if (!w.valid(target)) return;
+
+				if (componentType == std::type_index(typeid(TransformComponent)))
+				{
+					if (auto* tf = w.try_get<TransformComponent>(target))
+					{
+						(void)tf->SynchronizeRotation();
+						TransformSystem::UpdateHierarchy(w);
+					}
+				}
+				else if (componentType == std::type_index(typeid(CameraComponent)))
+				{
+					if (auto* cam = w.try_get<CameraComponent>(target)) cam->InvalidateCache();
+				}
+				else if (componentType == std::type_index(typeid(LightComponent)))
+				{
+					if (auto* light = w.try_get<LightComponent>(target)) light->InvalidateCache();
+				}
+				else if (componentType == std::type_index(typeid(ColliderComponent)))
+				{
+					if (auto* col = w.try_get<ColliderComponent>(target)) col->MarkDirty();
+				}
+				else if (componentType == std::type_index(typeid(Collider2DComponent)))
+				{
+					if (auto* col2d = w.try_get<Collider2DComponent>(target)) col2d->MarkDirty();
+				}
+				else if (componentType == std::type_index(typeid(TerrainComponent)))
+				{
+					if (auto* terrain = w.try_get<TerrainComponent>(target))
+					{
+						terrain->MarkHeightDirty();
+						terrain->MarkSplatDirty();
+						terrain->MarkAttributeDirty();
+						terrain->MarkWaterDirty();
+					}
+				}
+			};
+		}
+		return resolved;
+	};
+}
+
 GraphSystem* GraphSystem::Create(void* arg)
 {
 	auto* instance = new GraphSystem();
@@ -532,6 +606,7 @@ void GraphSystem::OnUpdate(entt::registry& globalRegistry, const std::vector<Sce
 
 				newState.loadedPath = binding.graphFile;
 				AttachNodeStepHook(newState.executor);
+				newState.executor.SetObjectResolver(GraphSystem::CreateSceneObjectResolver());
 				const auto diag = newState.executor.Load(*graphTemplate, m_Registry, sourceRegistry);
 				if (!diag.Succeeded())
 				{
@@ -735,6 +810,7 @@ void GraphSystem::ReloadReflectedNodes(const std::vector<Scene*>& activeScenes)
 
 			runtime.executor.Clear();
 			AttachNodeStepHook(runtime.executor);
+			runtime.executor.SetObjectResolver(GraphSystem::CreateSceneObjectResolver());
 
 			const auto diag = runtime.executor.Load(*graphTemplate, m_Registry, &reflection);
 			if (!diag.Succeeded())

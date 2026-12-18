@@ -220,7 +220,7 @@ GraphDiagnostic RegisterFunction(GraphRegistry& graph, const reflection::Functio
 	{
 		if (resultName.find_first_of("*&") != std::string::npos)
 			return Invalid(location, "GRAPH_ERROR_POINTER_REFERENCE_RESULTS_ARE_NOT_SUPPORTED_BY_GRAPHS");
-		const auto type = function.CanInvokeDynamicWithoutObject() ?
+		const auto type = (function.CanInvokeDynamicWithoutObject() || function.CanInvokeDynamic()) ?
 			ReflectedPinType(function.GetReturnCppType()) : ReflectedPinType(resultName);
 		if (!type) return Invalid(location, "GRAPH_ERROR_UNSUPPORTED_RETURN_TYPE_DETAIL: " + resultName);
 		node.Pins.push_back({ "result", Direction::Output, *type, {}, {}, "PIN_RESULT" });
@@ -309,6 +309,27 @@ GraphDiagnostic RegisterProperty(GraphRegistry& graph, const reflection::TypeInf
 	if (!result.Succeeded()) result.Message = WithDiagnosticLocation(location, result.Message);
 	return result;
 }
+
+GraphDiagnostic RegisterObjectGetter(GraphRegistry& graph, const reflection::TypeInfo& owner, bool updateExisting)
+{
+	GraphNodeDefinition node;
+	node.Type = "Object.Get." + owner.QualifiedName;
+	node.Domains = { EGraphDomain::Logic };
+	std::string displayName = owner.QualifiedName;
+	if (!ReadText(owner.Metadata, "DisplayName", displayName, true))
+		return Invalid(owner.QualifiedName, "GRAPH_ERROR_INVALID_DISPLAY_METADATA");
+	if (displayName.empty()) displayName = owner.QualifiedName;
+	node.DisplayName = "NODE_REFLECTED_OBJECT_GET: " + displayName;
+	node.Category = "CATEGORY_REFLECTION/CATEGORY_REFLECTION_OBJECTS";
+	node.Reflection = { EGraphReflectionKind::ObjectGet, owner.QualifiedName, {}, {} };
+	node.Pins = {
+		{ "entityId", Direction::Input, Type::Int, std::int64_t{ -1 }, {}, "PIN_ENTITY_ID" },
+		{ "result", Direction::Output, Type::Object, {}, owner.QualifiedName, "PIN_RESULT" }
+	};
+	auto result = updateExisting ? graph.RegisterOrUpdate(std::move(node)) : graph.Register(std::move(node));
+	if (!result.Succeeded()) result.Message = WithDiagnosticLocation(owner.QualifiedName, result.Message);
+	return result;
+}
 }
 
 namespace Engine
@@ -325,14 +346,22 @@ GraphDiagnostic RegisterReflectedGraphNodes(GraphRegistry& graph, const reflecti
 	{
 		if (HasGraphMetadata(type->Metadata))
 			return Invalid(type->QualifiedName, "GRAPH_ERROR_GRAPH_ANNOTATIONS_BELONG_ON_FUNCTION_OR_PROPERTY_DECLARATIONS");
+		bool needsObjectGetter = false;
 		for (const auto& function : type->Functions)
 		{
+			if (!function.IsStaticMember && HasGraphMetadata(function.Metadata)) needsObjectGetter = true;
 			auto result = RegisterFunction(candidate, function, type->QualifiedName, function.Name, updateExisting);
 			if (!result.Succeeded()) return result;
 		}
 		for (const auto& property : type->Properties)
 		{
+			if (HasGraphMetadata(property.Metadata)) needsObjectGetter = true;
 			auto result = RegisterProperty(candidate, *type, property, updateExisting);
+			if (!result.Succeeded()) return result;
+		}
+		if (needsObjectGetter)
+		{
+			auto result = RegisterObjectGetter(candidate, *type, updateExisting);
 			if (!result.Succeeded()) return result;
 		}
 	}

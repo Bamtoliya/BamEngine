@@ -34,6 +34,7 @@ void GraphExecutor::Clear()
 	m_Outputs.clear();
 	m_NodeStates.clear();
 	m_Functions.clear();
+	m_Properties.clear();
 	m_Trace.clear();
 	m_Graph = Graph{};
 	m_Registry = GraphRegistry{};
@@ -67,10 +68,6 @@ GraphDiagnostic GraphExecutor::Load(const Graph& graph, const GraphRegistry& reg
 	for (const auto& node : graph.GetNodes())
 	{
 		const auto& definition = *registry.Find(node.Type);
-		if (std::any_of(definition.Pins.begin(), definition.Pins.end(),
-			[](const GraphPin& pin) { return pin.Type == EGraphPinType::Object; }))
-			return Fail(node.Id, "target", "GRAPH_ERROR_OBJECT_ACCESS_REQUIRES_A_SCENE_BINDING_AND_IS_NOT_SUPPORTED_YET",
-				EGraphError::UnsupportedExecution);
 		const auto& source = definition.Reflection;
 		if (source.Kind == EGraphReflectionKind::None)
 		{
@@ -79,17 +76,57 @@ GraphDiagnostic GraphExecutor::Load(const Graph& graph, const GraphRegistry& reg
 					EGraphError::UnsupportedExecution);
 			continue;
 		}
-		if (source.Kind != EGraphReflectionKind::Function || !sourceRegistry)
+		if (!sourceRegistry)
 			return Fail(node.Id, {}, "GRAPH_ERROR_THE_REFLECTED_EXECUTION_SOURCE_IS_UNAVAILABLE", EGraphError::UnsupportedExecution);
-		const reflection::FunctionInfo* function = nullptr;
-		if (source.Owner.empty()) function = sourceRegistry->FindFreeFunction(source.Member, source.Signature);
-		else if (const auto* owner = sourceRegistry->FindType(source.Owner))
-			function = owner->FindFunction(source.Member, source.Signature);
+		if (source.Kind == EGraphReflectionKind::ObjectGet)
+		{
+			if (source.Owner.empty() || !sourceRegistry->FindType(source.Owner) ||
+				node.Type != "Object.Get." + source.Owner)
+				return Fail(node.Id, {}, "GRAPH_ERROR_THE_REFLECTED_EXECUTION_SOURCE_IS_UNAVAILABLE",
+					EGraphError::UnsupportedExecution);
+			continue;
+		}
+		if (source.Kind == EGraphReflectionKind::PropertyGet || source.Kind == EGraphReflectionKind::PropertySet)
+		{
+			const bool isSet = source.Kind == EGraphReflectionKind::PropertySet;
+			const auto* owner = sourceRegistry->FindType(source.Owner);
+			const auto* property = owner ? owner->FindProperty(source.Member) : nullptr;
+			const auto* idValue = property ? property->Metadata.Find("Graph.Id") : nullptr;
+			const auto* id = idValue ? std::get_if<std::string>(idValue) : nullptr;
+			const auto* rwValue = property ? property->Metadata.Find("Graph.ReadWrite") : nullptr;
+			const auto* readWrite = rwValue ? std::get_if<bool>(rwValue) : nullptr;
+			const bool validPolicy = !isSet || (property->CanWrite() && readWrite && *readWrite);
+			if (!owner || !property || !property->CanRead() || !id ||
+				node.Type != (isSet ? (*id + ".Set") : (*id + ".Get")) || !validPolicy)
+				return Fail(node.Id, {}, "GRAPH_ERROR_NO_MATCHING_REFLECTED_PROPERTY_BINDING",
+					EGraphError::UnsupportedExecution);
+			m_Properties.emplace(node.Type, BoundProperty{ *property, owner->GetCppType(), isSet });
+			continue;
+		}
+		if (source.Kind != EGraphReflectionKind::Function)
+			return Fail(node.Id, {}, "GRAPH_ERROR_THE_REFLECTED_EXECUTION_SOURCE_IS_UNAVAILABLE", EGraphError::UnsupportedExecution);
+		const reflection::TypeInfo* owner = source.Owner.empty() ? nullptr : sourceRegistry->FindType(source.Owner);
+		const reflection::FunctionInfo* function = source.Owner.empty()
+			? sourceRegistry->FindFreeFunction(source.Member, source.Signature)
+			: (owner ? owner->FindFunction(source.Member, source.Signature) : nullptr);
 		const auto* idValue = function ? function->Metadata.Find("Graph.Id") : nullptr;
 		const auto* id = idValue ? std::get_if<std::string>(idValue) : nullptr;
-		if (!function || !function->CanInvokeDynamicWithoutObject() || !id || *id != node.Type)
-			return Fail(node.Id, {}, "GRAPH_ERROR_NO_MATCHING_DYNAMIC_FREE_STATIC_FUNCTION_BINDING", EGraphError::UnsupportedExecution);
-		m_Functions.emplace(node.Type, *function);
+		const bool isInstanceMember = function && !source.Owner.empty() && !function->IsStaticMember;
+		if (!function || !id || *id != node.Type)
+			return Fail(node.Id, {}, "GRAPH_ERROR_NO_MATCHING_DYNAMIC_FUNCTION_BINDING", EGraphError::UnsupportedExecution);
+		if (isInstanceMember)
+		{
+			if (!owner || !function->CanInvokeDynamic())
+				return Fail(node.Id, {}, "GRAPH_ERROR_NO_MATCHING_DYNAMIC_FUNCTION_BINDING", EGraphError::UnsupportedExecution);
+			m_Functions.emplace(node.Type, BoundFunction{ *function, owner->GetCppType(), true });
+		}
+		else
+		{
+			if (!function->CanInvokeDynamicWithoutObject())
+				return Fail(node.Id, {}, "GRAPH_ERROR_NO_MATCHING_DYNAMIC_FREE_STATIC_FUNCTION_BINDING",
+					EGraphError::UnsupportedExecution);
+			m_Functions.emplace(node.Type, BoundFunction{ *function, std::type_index(typeid(void)), false });
+		}
 	}
 	m_Loaded = true;
 	return {};
@@ -342,6 +379,11 @@ void GraphExecutor::Execute(const Task& task)
 	{
 		auto value = Invoke(id);
 		if (m_Registry.FindPin(type, "result")) Store(id, "result", std::move(value));
+		PushOutput(id, "then");
+	}
+	else if (const auto propIt = m_Properties.find(type); propIt != m_Properties.end() && propIt->second.CanWrite)
+	{
+		WriteReflectedProperty(id);
 		PushOutput(id, "then");
 	}
 	else throw std::runtime_error("GRAPH_ERROR_EXECUTION_IS_NOT_IMPLEMENTED_FOR_NODE_TYPE_DETAIL: " + type);
