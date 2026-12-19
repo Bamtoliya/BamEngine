@@ -24,6 +24,7 @@ struct PS_OUTPUT
 };
 
 Texture2D texSampler : register(t0, space1);
+Texture2D normalSampler : register(t1, space1);
 SamplerState textureSampler : register(s0, space1);
 
 PS_OUTPUT main(PS_INPUT input, bool isFrontFace : SV_IsFrontFace)
@@ -31,7 +32,33 @@ PS_OUTPUT main(PS_INPUT input, bool isFrontFace : SV_IsFrontFace)
     float4 texColor = texSampler.Sample(textureSampler, input.TexCoord) * input.Color;
     clip(texColor.a - 0.5f); // Masked: 반투명 가장자리는 버린다
 
-    float3 N = normalize(isFrontFace ? input.Normal : -input.Normal);
+    float3 baseNormal = isFrontFace ? input.Normal : -input.Normal;
+    float3 N = (dot(baseNormal, baseNormal) > 1e-6f) ? normalize(baseNormal) : float3(0.0f, 0.0f, 1.0f);
+
+    // t1, space1 노멀 맵이 유효하게 바인딩된 경우 TBN 변환을 적용한다.
+    // 미바인딩(0,0,0), 영벡터(0.5,0.5,0.5), 평탄 노멀(0.5,0.5,1.0) 시 기존 N으로 안전 폴백한다.
+    float3 normalSample = normalSampler.Sample(textureSampler, input.TexCoord).xyz;
+    if (dot(normalSample, normalSample) > 1e-6f)
+    {
+        float3 tangentNormal = normalSample * 2.0f - 1.0f;
+        float tangentNormalLenSq = dot(tangentNormal, tangentNormal);
+        float tangentLenSq = dot(input.Tangent, input.Tangent);
+        if (tangentNormalLenSq > 1e-6f && tangentLenSq > 1e-6f)
+        {
+            tangentNormal *= rsqrt(tangentNormalLenSq);
+            float3 T = normalize(input.Tangent);
+            float3 B = cross(N, T);
+            float bitangentLenSq = dot(B, B);
+            if (bitangentLenSq > 1e-6f)
+            {
+                B *= rsqrt(bitangentLenSq);
+                float3 worldNormal = T * tangentNormal.x + B * tangentNormal.y + N * tangentNormal.z;
+                float worldNormalLenSq = dot(worldNormal, worldNormal);
+                if (worldNormalLenSq > 1e-6f)
+                    N = worldNormal * rsqrt(worldNormalLenSq);
+            }
+        }
+    }
 
     PS_OUTPUT output;
     output.Diffuse = float4(saturate(texColor.rgb), 1.0f);

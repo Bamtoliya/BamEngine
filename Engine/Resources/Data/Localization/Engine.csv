@@ -1869,7 +1869,10 @@
 ,PROP_SPRITE_ANIMATION_FINISHED,Finished,재생 완료
 ,PROP_SPRITE_ANIMATION_REVERSED,Reversed,역방향 재생
 ,PROP_SPRITE_HANDLE,Sprite Handle,스프라이트 핸들
+,PROP_SPRITE_LIGHT_LAYER_MASK,Light Layer Mask,조명 레이어 마스크
+,PROP_SPRITE_NORMAL_TEXTURE,Normal Texture,노멀 텍스처
 ,PROP_SPRITE_TRACKS,Sprite Tracks,스프라이트 트랙
+,PROP_SPRITE_USE_LIT_MATERIAL,Use Lit Material,조명 머티리얼 사용
 ,PROP_START_TIME,Start Time,시작 시간
 ,PROP_STATIC_FRICTION,Static Friction,정지 마찰
 ,PROP_STOPPING_DISTANCE,Stopping Distance,정지 거리

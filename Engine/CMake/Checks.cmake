@@ -83,6 +83,7 @@ foreach(check_target IN ITEMS
     CameraBlendCheck
     AudioFeatureCheck
     UIMvpFeaturesCheck
+    SpriteLighting2DCheck
 )
     add_executable(${check_target} examples/${check_target}.cpp)
     target_link_libraries(${check_target} PRIVATE BamEngine)

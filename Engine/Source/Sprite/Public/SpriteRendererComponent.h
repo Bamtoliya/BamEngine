@@ -8,6 +8,7 @@ namespace Engine
 	class Sprite;
 	class Mesh;
 	class MaterialInterface;
+	class Texture;
 
 	ENUM()
 	enum class ESpriteDrawMode
@@ -83,5 +84,13 @@ namespace Engine
 		bool flipX = false;
 		PROPERTY(EDITABLE, DISPLAY_NAME("PROP_FLIPY"), EDITCONDITION(drawMode != Sliced), CATEGORY("CATEGORY_SPRITE_DRAW"))
 		bool flipY = false;
+
+		// ── 2D Lit Sprite / Normal Map ──
+		PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_SPRITE_NORMAL_TEXTURE"), CATEGORY("CATEGORY_ASSET_REFERENCES"))
+		ResourceHandle<Texture> normalTextureHandle;
+		PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_SPRITE_USE_LIT_MATERIAL"), CATEGORY("CATEGORY_SPRITE_DRAW"))
+		bool useLitMaterial = false;
+		PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_SPRITE_LIGHT_LAYER_MASK"), CATEGORY("CATEGORY_SPRITE_DRAW"))
+		uint32 lightLayerMask = 0xFFFFFFFFu;
 	};
 }

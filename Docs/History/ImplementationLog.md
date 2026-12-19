@@ -2,6 +2,17 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-19] P2 고효율 MVP 확장 Batch 3 (`AF-02` 2D Lit Sprite / Normal Atlas / 2D 광원 & 차폐)
+
+- **`SpriteLighting2D` (`Engine/Source/Sprite/Public|Private/SpriteLighting2D.h/.cpp`, `SpriteLighting2DCheck.cpp`)**:
+  - `ELight2DType` (`Point`, `Directional`), `Light2DDesc`, `ShadowOccluder2D`를 정의하고, `EvaluateSpriteTangentNormal`(flipX/flipY/Z회전 정합 및 안전 폴백), `SnapLightPositionToPixelGrid`, `SegmentIntersectsOccluder2D` / `IsOccluded2D`(`layerMask` 비트 교집합 차폐), `EvaluatePointLight2D` / `EvaluateDirectionalLight2D` / `FilterAffectingLights2D` / `EvaluateCompositeLighting2D`(다중 광원 1/32/128개 처리)를 구현했다.
+- **`SpriteRendererComponent.h` & `gbufferSpriteLitPS.hlsl`**:
+  - 기존 `gbufferSpritePS.hlsl` Unlit 기본 경로를 유지한 채 `SpriteRendererComponent`에 `ALLOW_MISSING` 3필드(`normalTextureHandle`, `useLitMaterial`, `lightLayerMask`)와 `Engine.csv` 로캘 3행을 추가했다.
+  - `gbufferSpriteLitPS.hlsl`에 `Texture2D normalSampler : register(t1, space1);` TBN 탄젠트 노멀 변환 및 미바인딩/평탄 노멀 안전 폴백을 추가했다.
+- **검증 상태**:
+  - **검증 완료**: 사용자 `GenerateLocalization`·`CompileShaders`·`Engine`·`Editor`·`SpriteLighting2DCheck` 빌드 완료 및 `SpriteLighting2DCheck` CTest 통과 보고.
+  - **미검증**: 에디터 실환경 2D Lit 스프라이트 수동 시각 확인.
+
 ### [2026-12-19] P2 고효율 MVP 확장 Batch 2 (`AF-60/FP-12`, `FP-03`, `AF-61/62/63`, `AF-64`)
 
 - **계층 경계(`LAY-01`) 준수**: 4개 게임플레이 트랙 전체를 `Projects/Plugins/BamGameplay/Public|Private/`에 구현하고 `Engine/CMake/GameplayCombat.cmake` (`BAM_WITH_GAMEPLAY_PACK`)에 연결했다.
