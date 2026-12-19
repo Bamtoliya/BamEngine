@@ -103,7 +103,7 @@ foreach(object_target IN LISTS _engine_object_targets)
     endif()
 endforeach()
 
-option(BAMENGINE_BUILD_WGSL_SHADERS "Generate WGSL shader sidecars with a host Tint executable" OFF)
+option(BAMENGINE_BUILD_WGSL_SHADERS "Generate WGSL shader sidecars via Slang" OFF)
 
 if(EMSCRIPTEN)
     list(FILTER ENGINE_SOURCES EXCLUDE REGEX "/Render/RHI/Platform/(DirectX12|SDLGPU|Vulkan)/")
@@ -286,7 +286,6 @@ if(NOT EMSCRIPTEN)
     target_link_libraries(Engine PRIVATE ${LUA_LIBRARIES} spirv-cross-c)
     target_link_libraries(Engine PUBLIC
         Vulkan::Vulkan
-        glslang::glslang
     )
 endif()
 

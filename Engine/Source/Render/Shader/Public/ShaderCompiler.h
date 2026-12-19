@@ -22,7 +22,7 @@ struct ShaderCompileResult
 class ENGINE_API ShaderCompiler
 {
 public:
-    // HLSL 파일을 DXIL, SPIR-V 또는 WebGPU용 WGSL로 컴파일합니다.
+    // HLSL/Slang 파일을 Slang 단일 툴체인(또는 BAM_SHADER_USE_LEGACY_DXC=1 시 DXC)으로 DXIL, SPIR-V, WGSL 컴파일합니다.
     static ShaderCompileResult Compile(
         const std::filesystem::path& hlslPath,
         EShaderType shaderType,
@@ -30,7 +30,8 @@ public:
         const std::string& entryPoint = "main",
         bool forceRecompile = false);
 
-    // dxc.exe 컴파일러 실행 파일 경로 탐색
+    // 컴파일러 실행 파일 경로 탐색 (Slang 기본, DXC/Tint는 레거시 폴백 전용)
+    static std::filesystem::path FindSlangcPath();
     static std::filesystem::path FindDxcPath();
     static std::filesystem::path FindTintPath();
     static bool TranslateSpirvToWgsl(
@@ -48,8 +49,8 @@ public:
     static bool IsDirectX12OnlyShader(const std::filesystem::path& hlslPath);
 
 private:
-    // 산출물이 소스(.hlsl) 및 인클루드 헤더(.hlsli)보다 최신인지 검사합니다.
-    static bool IsUpToDate(const std::filesystem::path& hlslPath, const std::filesystem::path& outPath);
+    // 산출물이 소스(.hlsl/.slang), 인클루드 헤더(.hlsli) 및 컴파일러 바이너리보다 최신인지 검사합니다.
+    static bool IsUpToDate(const std::filesystem::path& hlslPath, const std::filesystem::path& outPath, const std::filesystem::path& compilerPath = {});
     // 컴파일된 바이너리 파일을 읽어 바이트코드 버퍼를 채웁니다.
     static bool ReadCompiledFile(const std::filesystem::path& path, std::vector<std::uint8_t>& outBytecode, std::string& outErrorMessage);
 };

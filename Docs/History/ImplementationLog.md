@@ -2,6 +2,22 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-19] 대규모 구조 개편 Phase 1-1 완료 (`Q4-A` Slang 단일 셰이더 툴체인 승격 · `ShaderLayoutCheck` · `ShaderGraphCompiler` 4분할)
+
+- **`1-1a` 전수 셰이더 Slang 호환 게이트 (`Tools/BuildShaders.py`, `Engine/Resources/Shader/hlsl/pbfHashBuildCS.hlsl`)**:
+  - 전체 148개 `.hlsl`을 `Tools/Slang/bin/slangc.exe`로 DXIL(`_DX12_=1`) · SPIR-V(`__spirv__=1`, `-fvk-use-dx-layout`, `b+0/t+16/s+48/u+64`, `spirv-val --target-env vulkan1.3`) · 비-RT WGSL 병렬 감사하는 `Tools/BuildShaders.py`를 신설했다.
+  - `pbfHashBuildCS.hlsl`을 `RWStructuredBuffer<uint>` 및 단일 출구 CFG로 정리하고, Slang 2025.23.2 직접 SPIR-V 이미터의 `InterlockedExchange` 미정의 SSA ID ICE를 `-emit-spirv-via-glsl` 우회 경로로 해소해 **DXIL 148/148 · SPIR-V 148/148(`spirv-val=OK`) · WGSL 135/135 (`FAIL=0`)**를 달성했다.
+- **`1-1b` CMake 및 런타임 `ShaderCompiler` Slang 단일 승격 (`Engine/CMake/ShaderBuild.cmake`, `Engine/CMake/Dependencies.cmake`, `Engine/CMakeLists.txt`, `ShaderCompiler.h/.cpp`, `ShaderImporter.cpp`, `ShaderHotReloadManager.cpp`)**:
+  - `ShaderBuild.cmake`의 기본 컴파일러를 `slangc`로 전환(`BAMENGINE_LEGACY_DXC=OFF` 롤백 옵션 격리, `.slang` 소스 스캔 지원, `tint.exe` 폴백 및 `generateReactiveMaskCS` 누락 의존 제거)하고, `Engine`에서 미사용 `glslang`/`SPIRV-Tools` 패키지 및 `glslang::glslang` 링크를 제거했다.
+  - `ShaderCompiler::FindSlangcPath()`와 Slang 기본 컴파일 경로(DXIL / SPIR-V ICE 자동 `-emit-spirv-via-glsl` 재시도 / C++ 내장 WGSL 바인딩 시프트 정규화 / `IsUpToDate` 컴파일러 바이너리 mtime 검사)를 구현하고, `ShaderImporter`·`ShaderHotReloadManager`가 `.slang` 소스를 함께 처리하도록 확장했다.
+- **`1-1c` `ShaderLayoutCheck` CTest 신설 (`Engine/examples/ShaderLayoutCheck.cpp`, `Engine/CMake/Checks.cmake`)**:
+  - 전체 148종 `.cso`/`.spv` 존재·리플렉션 스테이지/`main`/중복 바인딩 0건 검사 + 7종 핵심 C++ 상수 버퍼(`CameraBuffer`, `MaterialConstants`, `SkyAtmosphereData`, `FluidSimParams`, `PbfSimParams`, `GpuParticleSpawnConstants`, `LightingPassData`)의 `sizeof`/`offsetof` ↔ Slang SPIR-V 리플렉션 대조 + 핵심 패스 바인딩 앵커 검사를 자동화했다.
+- **`1-1d` `ShaderGraphCompiler` 동작 보존 4분할 (`Engine/Source/Graph/Shader/Private/ShaderGraph{CompilerInternal.h,Compiler.cpp,Expressions.cpp,SurfaceDomains.cpp,ExtendedDomains.cpp}`)**:
+  - 3,184줄 단일 파일을 내부 헤더 1개(`175`줄)와 4개 구현 파일(`915`/`1,020`/`588`/`559`줄, 전부 `≤ 1,200`줄)로 분리했다.
+- **검증 상태 (Phase 1-1 완료)**:
+  - **검증 완료 (사용자 실행 보고)**: `python Tools/BuildShaders.py --check-only --targets dxil spirv wgsl --spirv-val` 전수 통과, `x64-ninja-debug` 및 `x64-ninja-release` 전체 빌드 통과, `ShaderGraphCheck` · `ShaderLayoutCheck` · `RHIConformanceCheck`(DX12·Vulkan 1.3) · `MaterialFeatureFlagsCheck` · `GraphFoundationCheck` · `GraphExecutionCheck` 전수 통과, `audit_architecture.py` 및 `audit_layer_boundaries.py` 회귀 0 확인.
+  - **미검증 (후속)**: `vcpkg.json`에서 `glslang`/`spirv-tools` 제거는 Phase 1-2(`enkiTS` 추가) 시 1회 매니페스트 갱신으로 일괄 처리 예정. 에디터 Material Editor 라이브 Slang 컴파일 수동 확인.
+
 ### [2026-12-19] 대규모 구조 개편 Phase 0 완료 (Release 정량 기준선 · `THIRD_PARTY_NOTICES`/About 모달 · `bamengine` MCP Telemetry 확장 · Vulkan `PointShadowPass` 핫픽스)
 
 - **Phase 0-1 WebGPU 경계 확정 (`Docs/Testing/OverhaulBaseline-2026-12-19.md`, `Docs/Plans/Roadmap/ArchitectureQualityOverhaulPlan.md`)**:

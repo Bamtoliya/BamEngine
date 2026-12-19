@@ -85,7 +85,7 @@ namespace
 			{
 				const auto fullPath = Engine::Utf8ToPath(dir) / Engine::Utf8ToPath(filename);
 				const std::string ext = Engine::ToLowerAscii(fullPath.extension().string());
-				if (ext == ".hlsl" || ext == ".hlsli")
+				if (ext == ".hlsl" || ext == ".slang" || ext == ".hlsli")
 				{
 					EDITOR_LOG_INFO("[Shader Hot Reload] Detected file change: {} (action: {})",
 						fullPath.filename().string(), static_cast<int>(action));
@@ -155,7 +155,8 @@ void ShaderHotReloadManager::CompileStaleProjectShaders()
 
 	for (const auto& entry : std::filesystem::recursive_directory_iterator(projectShaderDir, ec))
 	{
-		if (!entry.is_regular_file(ec) || Engine::ToLowerAscii(entry.path().extension().string()) != ".hlsl")
+		const std::string ext = Engine::ToLowerAscii(entry.path().extension().string());
+		if (!entry.is_regular_file(ec) || (ext != ".hlsl" && ext != ".slang"))
 			continue;
 
 		const EShaderType shaderType = Engine::ShaderCompiler::DeduceShaderTypeFromPath(entry.path());
@@ -254,7 +255,7 @@ void ShaderHotReloadManager::Update()
 		{
 			modifiedHeaderKeys.insert(NormalizePathKey(file));
 		}
-		else if (ext == ".hlsl")
+		else if (ext == ".hlsl" || ext == ".slang")
 		{
 			if (targetHlslKeys.insert(NormalizePathKey(file)).second)
 				targetHlslFiles.push_back(file);
@@ -270,7 +271,8 @@ void ShaderHotReloadManager::Update()
 
 			for (const auto& entry : std::filesystem::recursive_directory_iterator(watchDir, ec))
 			{
-				if (!entry.is_regular_file(ec) || Engine::ToLowerAscii(entry.path().extension().string()) != ".hlsl")
+				const std::string entryExt = Engine::ToLowerAscii(entry.path().extension().string());
+				if (!entry.is_regular_file(ec) || (entryExt != ".hlsl" && entryExt != ".slang"))
 					continue;
 
 				const std::string hlslKey = NormalizePathKey(entry.path());
@@ -423,7 +425,8 @@ void ShaderHotReloadManager::RecompileAll()
 
 		for (const auto& entry : std::filesystem::recursive_directory_iterator(dir, ec))
 		{
-			if (entry.is_regular_file(ec) && entry.path().extension() == ".hlsl")
+			const std::string ext = Engine::ToLowerAscii(entry.path().extension().string());
+			if (entry.is_regular_file(ec) && (ext == ".hlsl" || ext == ".slang"))
 			{
 				ProcessModifiedFile(entry.path());
 			}

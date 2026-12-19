@@ -1,7 +1,7 @@
 # 엔진·에디터 대규모 구조 개편 및 퀄리티 도약 계획 (ArchitectureQualityOverhaulPlan)
 
 - **작성일**: 2026-12-19 (기준 커밋: `b97b4760` + Phase 0 완료)
-- **상태**: **`Phase 0` 전 항목 완료 (2026-12-19 검증 완료)** — `W7-2` 빌드 확인·WebGPU 경량 동결, DX12/Vulkan 1.3 Release & `Bench10K` 기준선 확정([OverhaulBaseline-2026-12-19.md](../../Testing/OverhaulBaseline-2026-12-19.md)), `THIRD_PARTY_NOTICES.txt`/About 모달/Client 패키징 자동 복사 확인, `bamengine` MCP Telemetry 5종 확장 및 `VulkanRHI::BindDepthSlice/ClearDepthSlice` 핫픽스 완료 → **`Phase 1` 착수 준비 완료**
+- **상태**: **`Phase 0` 완료 · `Phase 1-1`(`Q4-A` Slang 단일 툴체인) 완료 (2026-12-19 검증 완료)** — 148/148 DXIL·SPIR-V(`spirv-val=OK`)·135/135 WGSL Slang 단일화, `ShaderLayoutCheck` CTest 신설, `glslang`/`tint` 제거, `ShaderGraphCompiler` 4분할 완료 → **`Phase 1-2` (`Q1-A` `enkiTS` 공용 `JobSystem`) 착수**
 - **상위 색인**: [Roadmap 개발 계획 색인](INDEX.md) · [통합 개발 우선순위](DevelopmentPriorities.md) · [Docs 색인](../../INDEX.md)
 - **Notion 설계 원본**: [BamEngine | 44 · Architecture & Quality Overhaul — 엔진·에디터 대규모 구조 개편 및 우선순위·마감 기준](https://app.notion.com/p/43b90b2f7c8f81258b9cdd630d7a55be)
 - **연계 기준 문서**:
@@ -192,10 +192,10 @@ BamEngine은 이미 DX12/Vulkan/SDLGPU/WebGPU RHI, RenderGraph, DXR 인라인 Ra
 - [x] `THIRD_PARTY_NOTICES.txt` 생성, 에디터 `About` 모달 및 `ClientPackage` 출력 루트 자동 포함 확인.
 
 #### Phase 1 마감 기준 (코어 척추 + Slang + Jolt/Box2D)
-- [ ] **`Q4-A` Slang 단일화**:
-  - 엔진 전체 셰이더(DX12 DXIL + Vulkan SPIR-V + 비-RT WebGPU WGSL) **100% Slang 단일 빌드** 통과(실패 0건).
-  - `ShaderLayoutCheck` CTest 신설 및 C++/셰이더 바인딩 오프셋 불일치 0건.
-  - `dxc.exe`·`tint`·`glslang`·`spirv-cross` 레거시 컴파일 경로 제거(또는 명시적 폐기 플래그 격리).
+- [x] **`Q4-A` Slang 단일화** *(2026-12-19 완료·검증)*:
+  - 엔진 전체 셰이더(DX12 DXIL 148/148 + Vulkan SPIR-V 148/148 `spirv-val=OK` + 비-RT WebGPU WGSL 135/135) **100% Slang 단일 빌드** 통과(실패 0건).
+  - `ShaderLayoutCheck` CTest 신설 및 C++/셰이더 바인딩·오프셋 불일치 0건 (Debug/Release 통과).
+  - `glslang`/`SPIRV-Tools`/`tint` 레거시 경로 제거 및 DXC는 명시적 롤백 옵션(`BAMENGINE_LEGACY_DXC=OFF` / `BAM_SHADER_USE_LEGACY_DXC=1`)으로 격리, `ShaderGraphCompiler.cpp` 4분할 완료.
 - [ ] **`Q1` 코어 척추**:
   - `Engine/Source/` 내 분산 `std::thread` / `std::async` 직접 생성 **0건**(`JobSystem` 100% 통합).
   - `Entity` 힙 할당(`new Entity`, `virtual ~Entity()`, `shared_ptr<Entity*>`) **0건**(`sizeof(EntityHandle) <= 16B`, `std::is_trivially_copyable_v == true`).

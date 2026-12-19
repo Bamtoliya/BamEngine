@@ -59,6 +59,7 @@ foreach(check_target IN ITEMS
     FluidSmokeCheck
     ParticleFluidCheck
     RHIConformanceCheck
+    ShaderLayoutCheck
     DirectionalShadowCascadeCheck
     ShadowLightAssignmentCheck
     LightSourceSizeCheck

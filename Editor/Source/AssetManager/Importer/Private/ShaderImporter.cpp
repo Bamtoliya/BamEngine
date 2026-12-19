@@ -93,7 +93,7 @@ EResult ShaderImporter::Import(const filesystem::path& sourcePath, const filesys
 {
     std::wstring ext = sourcePath.extension().wstring();
     std::transform(ext.begin(), ext.end(), ext.begin(), ::towlower);
-    if (ext == L".hlsl")
+    if (ext == L".hlsl" || ext == L".slang")
     {
         const EShaderType shaderType = ShaderCompiler::DeduceShaderTypeFromPath(sourcePath);
         if (shaderType == EShaderType::Unknown)
