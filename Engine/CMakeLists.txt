@@ -283,7 +283,7 @@ endif()
 if(NOT EMSCRIPTEN)
     target_compile_definitions(Engine PRIVATE BAMENGINE_HAS_LUA=1)
     target_include_directories(Engine PRIVATE ${LUA_INCLUDE_DIR})
-    target_link_libraries(Engine PRIVATE ${LUA_LIBRARIES} spirv-cross-c)
+    target_link_libraries(Engine PRIVATE ${LUA_LIBRARIES} spirv-cross-c enkiTS::enkiTS)
     target_link_libraries(Engine PUBLIC
         Vulkan::Vulkan
     )

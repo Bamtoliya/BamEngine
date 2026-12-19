@@ -103,10 +103,15 @@ Last updated: 2026-12-19
   License: MIT License
   https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK
 
-- Vulkan Headers / glslang / SPIRV-Tools / SPIRV-Cross
+- Vulkan Headers / SPIRV-Cross
   Copyright (c) The Khronos Group Inc. and contributors
   License: Apache License 2.0 / BSD / MIT (per component)
   https://github.com/KhronosGroup
+
+- enkiTS (Work-Stealing Multi-Core Job System)
+  Copyright (c) Doug Binks
+  License: zlib License
+  https://github.com/dougbinks/enkiTS
 
 - Slang Shader Compiler (slangc)
   Copyright (c) The Khronos Group Inc. / NVIDIA Corporation and contributors
@@ -139,11 +144,6 @@ Last updated: 2026-12-19
   Copyright (c) Erin Catto
   License: MIT License
   https://box2d.org/
-
-- enkiTS (Planned Phase 1, Job System)
-  Copyright (c) Doug Binks
-  License: zlib License
-  https://github.com/dougbinks/enkiTS
 
 - FreeType (Planned Phase 2, Editor ImGui Font Rasterizer, FTL option)
   Portions of this software are copyright (c) The FreeType Project

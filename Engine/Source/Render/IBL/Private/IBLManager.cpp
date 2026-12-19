@@ -1,4 +1,5 @@
 ﻿#include "IBLManager.h"
+#include "JobSystem.h"
 #include "ResourceManager.h"
 #include "Renderer.h"
 #include "RHI.h"
@@ -12,7 +13,6 @@
 #include <fstream>
 #include <limits>
 #include <algorithm>
-#include <thread>
 
 namespace
 {
@@ -250,27 +250,16 @@ namespace
 			}
 		};
 
-		const uint32 numThreads = (std::max)(1u, std::thread::hardware_concurrency());
-		if (numThreads <= 1 || outHeight < 64)
+		if (outHeight < 64u)
 		{
-			processRows(0, outHeight);
+			processRows(0u, outHeight);
 		}
 		else
 		{
-			std::vector<std::thread> workers;
-			workers.reserve(numThreads);
-			const uint32 rowsPerThread = (outHeight + numThreads - 1) / numThreads;
-			for (uint32 t = 0; t < numThreads; ++t)
+			JobSystem::Get().ParallelFor(outHeight, 16u, [&](uint32 startY, uint32 endY)
 			{
-				const uint32 startY = t * rowsPerThread;
-				const uint32 endY = (std::min)(startY + rowsPerThread, outHeight);
-				if (startY >= endY) break;
-				workers.emplace_back([&, startY, endY]() { processRows(startY, endY); });
-			}
-			for (auto& w : workers)
-			{
-				if (w.joinable()) w.join();
-			}
+				processRows(startY, endY);
+			});
 		}
 
 		return true;
@@ -422,28 +411,18 @@ bool IBLManager::ConvertEquirectangularToCubemap(const float* srcRGB, uint32 src
 		}
 	};
 
-	const uint32 numThreads = (std::min)(6u, (std::max)(1u, std::thread::hardware_concurrency()));
-	if (numThreads <= 1 || faceSize < 64)
+	if (faceSize < 64u)
 	{
-		for (uint32 face = 0; face < 6; ++face)
+		for (uint32 face = 0u; face < 6u; ++face)
 			buildFace(face);
 	}
 	else
 	{
-		std::vector<std::thread> workers;
-		workers.reserve(numThreads);
-		for (uint32 t = 0; t < numThreads; ++t)
+		JobSystem::Get().ParallelFor(6u, 1u, [&](uint32 begin, uint32 end)
 		{
-			workers.emplace_back([&, t, numThreads]()
-			{
-				for (uint32 face = t; face < 6; face += numThreads)
-					buildFace(face);
-			});
-		}
-		for (auto& w : workers)
-		{
-			if (w.joinable()) w.join();
-		}
+			for (uint32 face = begin; face < end; ++face)
+				buildFace(face);
+		});
 	}
 
 	return true;
@@ -522,39 +501,20 @@ Texture* IBLManager::GenerateBRDFLUT(uint32 size, RHI* rhi)
 	std::vector<uint8> pixelData(header.dataSize);
 	uint32* dst = reinterpret_cast<uint32*>(pixelData.data());
 
-	// CPU 멀티스레드 병렬 연산을 통한 256x256 Karis 적분 고속화 (가용 하드웨어 스레드 단위 행 분할)
-	const uint32 numThreads = std::max(1u, std::thread::hardware_concurrency());
-	std::vector<std::thread> workers;
-	workers.reserve(numThreads);
-
-	const uint32 rowsPerThread = (size + numThreads - 1) / numThreads;
-
-	for (uint32 threadIdx = 0; threadIdx < numThreads; ++threadIdx)
+	// 공용 JobSystem 병렬 연산을 통한 256x256 Karis 적분 고속화
+	JobSystem::Get().ParallelFor(size, 8u, [size, dst](uint32 startY, uint32 endY)
 	{
-		const uint32 startY = threadIdx * rowsPerThread;
-		const uint32 endY = std::min(startY + rowsPerThread, size);
-		if (startY >= endY) break;
-
-		workers.emplace_back([size, startY, endY, dst]()
+		for (uint32 y = startY; y < endY; ++y)
 		{
-			for (uint32 y = startY; y < endY; ++y)
+			const float roughness = (static_cast<float>(y) + 0.5f) / static_cast<float>(size);
+			for (uint32 x = 0u; x < size; ++x)
 			{
-				const float roughness = (static_cast<float>(y) + 0.5f) / static_cast<float>(size);
-				for (uint32 x = 0; x < size; ++x)
-				{
-					const float NdotV = (static_cast<float>(x) + 0.5f) / static_cast<float>(size);
-					vec2 integrated = IntegrateBRDF(NdotV, roughness, 1024);
-					dst[y * size + x] = glm::packHalf2x16(integrated);
-				}
+				const float NdotV = (static_cast<float>(x) + 0.5f) / static_cast<float>(size);
+				vec2 integrated = IntegrateBRDF(NdotV, roughness, 1024);
+				dst[y * size + x] = glm::packHalf2x16(integrated);
 			}
-		});
-	}
-
-	for (auto& worker : workers)
-	{
-		if (worker.joinable())
-			worker.join();
-	}
+		}
+	});
 
 	const std::wstring uri = L"Engine://Texture/DefaultBRDFLut";
 	if (!rhi)

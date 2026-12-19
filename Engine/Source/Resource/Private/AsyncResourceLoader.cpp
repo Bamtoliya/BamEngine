@@ -1,4 +1,5 @@
 ﻿#include "AsyncResourceLoader.h"
+#include "JobSystem.h"
 #include "ResourceManager.h"
 #include "PlatformPath.h"
 #include "PakArchive.h"
@@ -21,10 +22,7 @@ namespace
 
 IMPLEMENT_SINGLETON(AsyncResourceLoader)
 
-AsyncResourceLoader::AsyncResourceLoader()
-{
-	m_WorkerThread = std::thread(&AsyncResourceLoader::WorkerLoop, this);
-}
+AsyncResourceLoader::AsyncResourceLoader() = default;
 
 AsyncResourceLoader::~AsyncResourceLoader()
 {
@@ -33,11 +31,8 @@ AsyncResourceLoader::~AsyncResourceLoader()
 
 EResult AsyncResourceLoader::Initialize(void* /*arg*/)
 {
-	if (!m_WorkerThread.joinable())
-	{
-		m_Stop = false;
-		m_WorkerThread = std::thread(&AsyncResourceLoader::WorkerLoop, this);
-	}
+	std::lock_guard<std::mutex> lock(m_Mutex);
+	m_Stop = false;
 	return EResult::Success;
 }
 
@@ -55,18 +50,13 @@ void AsyncResourceLoader::Free()
 
 void AsyncResourceLoader::Shutdown()
 {
+	std::unique_lock<std::mutex> lock(m_Mutex);
+	m_Stop = true;
+	m_PendingQueue.clear();
+	m_Cv.wait(lock, [this]()
 	{
-		std::lock_guard<std::mutex> lock(m_Mutex);
-		if (m_Stop)
-			return;
-		m_Stop = true;
-	}
-	m_Cv.notify_all();
-
-	if (m_WorkerThread.joinable())
-	{
-		m_WorkerThread.join();
-	}
+		return !m_DispatchScheduled && !m_ReadInProgress;
+	});
 }
 
 AsyncResourceLoader::RequestId AsyncResourceLoader::RequestLoad(const std::filesystem::path& filePath)
@@ -80,91 +70,110 @@ AsyncResourceLoader::RequestId AsyncResourceLoader::RequestLoad(const std::files
 	req->filePath = filePath;
 	req->state.store(EAsyncLoadState::Pending);
 
+	bool shouldDispatch = false;
 	{
 		std::lock_guard<std::mutex> lock(m_Mutex);
 		if (m_Stop)
 			return 0;
 		m_Requests[id] = req;
 		m_PendingQueue.push_back(req);
+		if (!m_DispatchScheduled)
+		{
+			m_DispatchScheduled = true;
+			m_ReadInProgress = true;
+			shouldDispatch = true;
+		}
 	}
-	m_Cv.notify_one();
+	if (shouldDispatch)
+		JobSystem::Get().DispatchIO([this]() { ProcessOneJob(); });
 	return id;
 }
 
-void AsyncResourceLoader::WorkerLoop()
+void AsyncResourceLoader::ProcessOneJob()
 {
-	while (true)
+	std::shared_ptr<AsyncLoadRequest> req;
 	{
-		std::shared_ptr<AsyncLoadRequest> req;
-
+		std::lock_guard<std::mutex> lock(m_Mutex);
+		while (!m_Stop && !m_PendingQueue.empty())
 		{
-			std::unique_lock<std::mutex> lock(m_Mutex);
-
-			m_Cv.wait(lock, [this]()
-				{
-					return m_Stop || !m_PendingQueue.empty();
-				});
-
-			if (m_Stop && m_PendingQueue.empty())
-				break;
-
-			req = m_PendingQueue.front();
+			auto candidate = std::move(m_PendingQueue.front());
 			m_PendingQueue.pop_front();
-
-			if (!req || req->state.load() == EAsyncLoadState::Cancelled)
-				continue;
-
-			req->state.store(EAsyncLoadState::ReadingDisk);
-			m_ReadInProgress = true;
+			if (candidate && candidate->state.load() != EAsyncLoadState::Cancelled)
+			{
+				req = std::move(candidate);
+				req->state.store(EAsyncLoadState::ReadingDisk);
+				m_ReadInProgress = true;
+				break;
+			}
 		}
 
-		bool succeeded = false;
-
-		try
+		if (!req)
 		{
-			auto resolvedPath = req->filePath;
+			m_ReadInProgress = false;
+			m_DispatchScheduled = false;
+			m_Cv.notify_all();
+			return;
+		}
+	}
 
-			if (!PlatformPath::IsVirtualUri(resolvedPath.wstring()) &&
-				resolvedPath.is_relative())
-			{
-				resolvedPath = PlatformPath::ResolveProjectRelative(resolvedPath);
-			}
+	bool succeeded = false;
 
-			if (!PakMountManager::Get().ExistsOrOnDisk(resolvedPath))
+	try
+	{
+		auto resolvedPath = req->filePath;
+
+		if (!PlatformPath::IsVirtualUri(resolvedPath.wstring()) &&
+			resolvedPath.is_relative())
+		{
+			resolvedPath = PlatformPath::ResolveProjectRelative(resolvedPath);
+		}
+
+		if (!PakMountManager::Get().ExistsOrOnDisk(resolvedPath))
+		{
+			req->errorMessage = "File not found or is directory";
+		}
+		else
+		{
+			succeeded = true;
+		}
+	}
+	catch (const std::exception& error)
+	{
+		req->errorMessage = error.what();
+	}
+
+	bool dispatchNext = false;
+	{
+		std::lock_guard<std::mutex> lock(m_Mutex);
+
+		if (req->state.load() != EAsyncLoadState::Cancelled)
+		{
+			if (succeeded)
 			{
-				req->errorMessage = "File not found or is directory";
+				m_ReadyQueue.push_back(req);
+				req->state.store(EAsyncLoadState::ReadyToFinalize);
 			}
 			else
 			{
-				succeeded = true;
+				req->state.store(EAsyncLoadState::Failed);
 			}
 		}
-		catch (const std::exception& error)
+
+		if (!m_Stop && !m_PendingQueue.empty())
 		{
-			req->errorMessage = error.what();
+			dispatchNext = true;
 		}
-
+		else
 		{
-			std::lock_guard<std::mutex> lock(m_Mutex);
-
-			if (req->state.load() != EAsyncLoadState::Cancelled)
-			{
-				if (succeeded)
-				{
-					m_ReadyQueue.push_back(req);
-					req->state.store(EAsyncLoadState::ReadyToFinalize);
-				}
-				else
-				{
-					req->state.store(EAsyncLoadState::Failed);
-				}
-			}
-
 			m_ReadInProgress = false;
+			m_DispatchScheduled = false;
 		}
-
-		m_Cv.notify_all();
 	}
+
+	if (dispatchNext)
+		JobSystem::Get().DispatchIO([this]() { ProcessOneJob(); });
+	else
+		m_Cv.notify_all();
 }
 
 void AsyncResourceLoader::StepMainThread(f64 budgetMs)

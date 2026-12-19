@@ -1,4 +1,5 @@
 ﻿#include "ResourceStreamer.h"
+#include "JobSystem.h"
 #include "MaterialInstance.h"
 #include "Mesh.h"
 #include "ResourceManager.h"
@@ -13,7 +14,6 @@
 #include <deque>
 #include <mutex>
 #include <optional>
-#include <thread>
 
 IMPLEMENT_SINGLETON(ResourceStreamer)
 
@@ -21,7 +21,6 @@ namespace Engine
 {
     namespace ResourceStreamerDetail
     {
-        constexpr uint32 MaxStreamWorkers = 4;
         constexpr size_t MaxStreamJobs = 8;
         // 잠깐 그리지 않은 프레임(뷰포트 갱신 제한 등) 때문에 내리지 않도록 마지막 요청을 유지한다.
         constexpr f64 StreamRequestHoldSeconds = 2.0;
@@ -107,10 +106,9 @@ namespace Engine
         Clock::time_point BurstStart{};
 
         mutable std::mutex Mutex;
-        std::condition_variable Signal;
-        std::deque<Job> Jobs;
+        std::condition_variable IdleSignal;
         std::deque<Result> Results;
-        std::vector<std::thread> Workers;
+        uint32 RunningJobs = 0u;
         bool Stopping = false;
 
         Entry* Find(const Resource& resource)
@@ -192,46 +190,52 @@ namespace Engine
             }
         }
 
-        void Work()
+        void ExecuteJob(const Job& job)
         {
-            std::unique_lock lock(Mutex);
-            while (true)
             {
-                Signal.wait(lock, [this] { return Stopping || !Jobs.empty(); });
-                if (Stopping) return;
-                const Job job = std::move(Jobs.front());
-                Jobs.pop_front();
-                lock.unlock();
-
-                Result result{ job.Slot, job.Generation, job.Level };
-                try
+                std::lock_guard lock(Mutex);
+                if (Stopping)
                 {
-                    if (job.IsMesh)
+                    --RunningJobs;
+                    if (RunningJobs == 0u)
+                        IdleSignal.notify_all();
+                    return;
+                }
+            }
+
+            Result result{ job.Slot, job.Generation, job.Level };
+            try
+            {
+                if (job.IsMesh)
+                {
+                    result.Prepared = ResourcePreloader::PrepareFile(job.Key, job.Path);
+                    if (result.Prepared)
                     {
-                        result.Prepared = ResourcePreloader::PrepareFile(job.Key, job.Path);
-                        if (result.Prepared)
-                        {
-                            result.Bytes = result.Prepared->GetUploadByteSize();
-                            // 메인 스레드에서 처음 쓸 때 계산하지 않게 한다.
-                            static_cast<void>(static_cast<const Mesh*>(result.Prepared)->GetUVDensity());
-                        }
-                    }
-                    else
-                    {
-                        result.Mips = TextureMipCache::Load(job.Key, job.Path, job.Level);
-                        if (!result.Mips) result.Mips = DecodeTexture(job);
-                        if (result.Mips && (result.Mips->Header.width != job.Layout.GetWidth(job.Level) || result.Mips->Header.height != job.Layout.GetHeight(job.Level)))
-                            result.Mips.reset(); // 그 사이 파일이 바뀌었다
-                        if (result.Mips) result.Bytes = result.Mips->Pixels.size();
+                        result.Bytes = result.Prepared->GetUploadByteSize();
+                        // 메인 스레드에서 처음 쓸 때 계산하지 않게 한다.
+                        static_cast<void>(static_cast<const Mesh*>(result.Prepared)->GetUVDensity());
                     }
                 }
-                catch (const std::exception& error)
+                else
                 {
-                    ENGINE_LOG_WARN("Resource streaming failed: key=\"{}\", error={}", Engine::Unicode::WideToUtf8(job.Key), error.what());
+                    result.Mips = TextureMipCache::Load(job.Key, job.Path, job.Level);
+                    if (!result.Mips) result.Mips = DecodeTexture(job);
+                    if (result.Mips && (result.Mips->Header.width != job.Layout.GetWidth(job.Level) || result.Mips->Header.height != job.Layout.GetHeight(job.Level)))
+                        result.Mips.reset(); // 그 사이 파일이 바뀌었다
+                    if (result.Mips) result.Bytes = result.Mips->Pixels.size();
                 }
+            }
+            catch (const std::exception& error)
+            {
+                ENGINE_LOG_WARN("Resource streaming failed: key=\"{}\", error={}", Engine::Unicode::WideToUtf8(job.Key), error.what());
+            }
 
-                lock.lock();
+            {
+                std::lock_guard lock(Mutex);
                 Results.push_back(std::move(result));
+                --RunningJobs;
+                if (RunningJobs == 0u)
+                    IdleSignal.notify_all();
             }
         }
 
@@ -297,8 +301,15 @@ namespace Engine
             entry.Busy = true;
             entry.JobLevel = level;
             ++InFlight;
-            const std::lock_guard lock(Mutex);
-            Jobs.push_back({ index, entry.Generation, entry.Key, entry.Path, entry.IsMesh, level, entry.Layout });
+            Job job{ index, entry.Generation, entry.Key, entry.Path, entry.IsMesh, level, entry.Layout };
+            {
+                const std::lock_guard lock(Mutex);
+                ++RunningJobs;
+            }
+            JobSystem::Get().DispatchIO([this, req = std::move(job)]() mutable
+            {
+                ExecuteJob(req);
+            });
         }
     };
 
@@ -312,18 +323,8 @@ namespace Engine
     EResult ResourceStreamer::Initialize(void*)
     {
         auto& state = *m_State;
-        const uint32 hardware = std::max(1u, std::thread::hardware_concurrency());
-        const uint32 workerCount = std::clamp(hardware / 2, 1u, MaxStreamWorkers);
-        try
-        {
-            for (uint32 i = 0; i < workerCount; ++i)
-                state.Workers.emplace_back([&state] { state.Work(); });
-        }
-        catch (const std::system_error& error)
-        {
-            ENGINE_LOG_WARN("Resource streaming worker could not start: {}", error.what());
-        }
-        if (state.Workers.empty()) return EResult::Fail;
+        const std::lock_guard lock(state.Mutex);
+        state.Stopping = false;
         return EResult::Success;
     }
 
@@ -331,13 +332,10 @@ namespace Engine
     {
         auto& state = *m_State;
         {
-            const std::lock_guard lock(state.Mutex);
+            std::unique_lock lock(state.Mutex);
             state.Stopping = true;
+            state.IdleSignal.wait(lock, [&state] { return state.RunningJobs == 0u; });
         }
-        state.Signal.notify_all();
-        for (auto& worker : state.Workers)
-            if (worker.joinable()) worker.join();
-        state.Workers.clear();
         for (auto& result : state.Results)
         {
             if (!result.Prepared) continue;
@@ -345,7 +343,6 @@ namespace Engine
             delete result.Prepared;
         }
         state.Results.clear();
-        state.Jobs.clear();
         // 리소스가 다음 스트리머의 번호로 오해되지 않게 한다.
         if (ResourceManager::IsCreated())
         {
@@ -504,14 +501,12 @@ namespace Engine
         const auto plan = PlanStreaming(items, state.BudgetBytes, freeJobs);
         state.Values.UnmetCount = plan.UnmetCount;
 
-        bool started = false;
         for (const auto& action : plan.Reductions)
         {
             auto& entry = state.Entries[action.Id];
             if (!entry.IsMesh)
             {
                 state.Start(action.Id, action.Level);
-                started = true;
                 continue;
             }
             static_cast<Mesh*>(entry.Target)->ReleaseContents();
@@ -522,9 +517,7 @@ namespace Engine
         for (const auto& action : plan.Loads)
         {
             state.Start(action.Id, action.Level);
-            started = true;
         }
-        if (started) state.Signal.notify_all();
 
         // 3. 몰아서 읽기를 마치면 한 번 기록한다.
         if (state.InFlight > 0 && state.BurstStart == State::Clock::time_point{}) state.BurstStart = begin;

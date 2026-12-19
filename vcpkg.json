@@ -36,11 +36,7 @@
       "platform": "!emscripten"
     },
     {
-      "name": "glslang",
-      "platform": "!emscripten"
-    },
-    {
-      "name": "spirv-tools",
+      "name": "enkits",
       "platform": "!emscripten"
     },
     {

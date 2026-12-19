@@ -2,6 +2,19 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-19] 대규모 구조 개편 Phase 1-2 완료 (`Q1-A` `enkiTS` 공용 `JobSystem` 통합 · 분산 `std::thread`/`std::async` 6개 모듈 전량 제거)
+
+- **`1-2a` `enkiTS` 연동 및 공용 `JobSystem` 코어 (`vcpkg.json`, `Engine/CMake/Dependencies.cmake`, `Engine/CMakeLists.txt`, `Engine/Source/Core/Threading/Public|Private/JobSystem.h/.cpp`, `Engine/examples/JobSystemCheck.cpp`, `THIRD_PARTY_NOTICES.txt`)**:
+  - `vcpkg.json`에 `enkits` (`!emscripten`)를 추가하고 미사용 `glslang`·`spirv-tools`를 제거했으며, `THIRD_PARTY_NOTICES.txt`의 `enkiTS`(zlib)를 Active로 승격했다.
+  - `Core` 모듈(Fan-Out 0 유지, `enkiTS::enkiTS` `PRIVATE` 링크)에 `JobSystem`을 신설했다: `enki::TaskScheduler` 기반 Compute 풀(`ParallelFor` 무할당 범위 콜백, `Dispatch`, `DispatchAsync<T>`, 비-enkiTS 외부 스레드 자동 스코프 등록, Jolt 브릿지용 `GetNativeTaskScheduler()`) + 블로킹 파일 I/O 전용 레인(`DispatchIO`, `DispatchIOAsync<T>`, `WaitAllIO`) + Emscripten 인라인 폴백.
+  - Windows `DLL_PROCESS_DETACH`(Loader Lock 보유) 시 정적 `~JobSystem()`의 `worker.join()`/`WaitforAllAndShutdown()` 데드락을 `RtlDllShutdownInProgress()` 가드로 차단했다.
+- **`1-2b` / `1-2c` 분산 스레드 6개 모듈 전량 이관 및 `Runtime` 수명 연결 (`IBLManager.cpp`, `TerrainSystem.cpp`, `SceneManagerPersistence.cpp`, `AsyncResourceLoader.h/.cpp`, `ResourcePreloader.cpp`, `ResourceStreamer.cpp`, `Runtime.cpp`)**:
+  - `IBLManager` 3곳의 `std::vector<std::thread>` → `JobSystem::ParallelFor`, `TerrainSystem`의 `std::async` → `DispatchIOAsync`, `SceneManagerPersistence`의 `std::thread Worker` → `std::future<void>` + `DispatchIOAsync`로 교체했다.
+  - `AsyncResourceLoader`, `ResourcePreloader`, `ResourceStreamer`의 상시 자체 워커 스레드 풀을 이벤트 기반 `DispatchIO` 펌프로 전환하고, `Runtime::Initialize()`/`Free()`에 `JobSystem::Initialize()`/`Shutdown()` 수명을 연결했다.
+  - 정적 스캔 기준 `Engine/Source/` 내 `JobSystem.cpp` 외부의 `std::thread`/`std::jthread`/`std::async` 직접 생성 **0건** 달성.
+- **검증 상태**:
+  - **검증 완료 (사용자 실행 보고)**: `x64-ninja-debug` 및 `x64-ninja-release` 전체 빌드 및 CTest(`JobSystemCheck`, `ResourcePreloaderCheck`, `StreamingPolicyCheck`, `SceneArchiveCheck`, `TerrainDataCheck`, `RHIConformanceCheck`, `RHIConformanceCheck_Vulkan`) 통과, `audit_architecture.py`(`Core` Fan-Out `0`, 헤더 SCC `0`) 및 `audit_layer_boundaries.py` 회귀 0 확인.
+
 ### [2026-12-19] 대규모 구조 개편 Phase 1-1 완료 (`Q4-A` Slang 단일 셰이더 툴체인 승격 · `ShaderLayoutCheck` · `ShaderGraphCompiler` 4분할)
 
 - **`1-1a` 전수 셰이더 Slang 호환 게이트 (`Tools/BuildShaders.py`, `Engine/Resources/Shader/hlsl/pbfHashBuildCS.hlsl`)**:

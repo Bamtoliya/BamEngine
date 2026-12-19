@@ -1,5 +1,6 @@
 ﻿#pragma once
 #include "Runtime.h"
+#include "JobSystem.h"
 #include "Core/Path/Private/RuntimePathScope.h"
 #include "Runtime/Private/RuntimeFeatureBindings.h"
 #include "Runtime/Private/ConsoleBindings.h"
@@ -47,6 +48,7 @@ EResult Runtime::Initialize(void* arg)
 
 	RuntimePathScope paths;
 	ConfigurePaths(*runtimeDesc);
+	JobSystem::Get().Initialize();
 
 	RendererDesc rendererDesc = runtimeDesc->RendererDesc;
 
@@ -176,6 +178,7 @@ void Runtime::Free()
 	ReleaseServices();
 	m_LifecycleHooks.RunShutdown();
 	m_LifecycleHooks.Clear();
+	JobSystem::Get().Shutdown();
 	RuntimePathScope::SetStartupRoot({});
 }
 

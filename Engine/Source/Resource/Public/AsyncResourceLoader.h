@@ -66,14 +66,14 @@ public:
 	bool CancelAllAndWaitIdle(std::chrono::milliseconds timeout);
 
 private:
-	void WorkerLoop();
+	void ProcessOneJob();
 	void PruneCompletedRequestsLocked();
 
 private:
 	mutable std::mutex m_Mutex;
 	std::condition_variable m_Cv;
 	std::atomic<bool> m_Stop{ false };
-	std::thread m_WorkerThread;
+	bool m_DispatchScheduled = false;
 
 	std::atomic<RequestId> m_NextRequestId{ 0 };
 	std::unordered_map<RequestId, std::shared_ptr<AsyncLoadRequest>> m_Requests;

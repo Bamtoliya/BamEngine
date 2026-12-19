@@ -1,4 +1,5 @@
 #include "SceneManager.h"
+#include "JobSystem.h"
 #include "Logger.h"
 #include "PakArchive.h"
 #include "PlatformPath.h"
@@ -7,8 +8,8 @@
 #include <archive/JsonArchive.h>
 #include <atomic>
 #include <chrono>
+#include <future>
 #include <system_error>
-#include <thread>
 
 namespace
 {
@@ -124,13 +125,19 @@ struct Engine::AsyncSceneLoadJob
 {
 	std::filesystem::path Path;
 	archive::JsonArchive Archive;
-	std::thread Worker;
+	std::future<void> Future;
 	// 메인 스레드에서만 사용한다. 취소 뒤 같은 파일을 다시 열어도 별개의 요청이다.
 	bool StartedByTransition = false;
 	std::atomic<EAsyncSceneLoadState> State{ EAsyncSceneLoadState::Reading };
-	// 읽기 스레드가 State를 Ready·Failed로 바꾸기 전에 기록하고, 메인 스레드는 그 뒤에만 읽는다.
+	// 읽기 태스크가 State를 Ready·Failed로 바꾸기 전에 기록하고, 메인 스레드는 그 뒤에만 읽는다.
 	int32 ErrorCode = 0;
 	std::string ErrorField;
+
+	~AsyncSceneLoadJob()
+	{
+		if (Future.valid())
+			Future.wait();
+	}
 };
 
 EResult SceneManager::BeginAsyncLoadScene(const wstring& filePath)
@@ -152,11 +159,11 @@ EResult SceneManager::BeginAsyncLoadScene(const wstring& filePath)
 
 	auto job = std::make_shared<AsyncSceneLoadJob>();
 	job->Path = targetPath;
-	// 스레드가 접근하는 객체는 join 전에 해제되지 않으므로 원시 포인터로 충분하다. 읽기 스레드에서는 로그를 남기지 않는다.
+	// I/O 태스크가 접근하는 객체는 Future.wait() 전에 해제되지 않으므로 원시 포인터로 순환 참조 없이 전달한다.
 	AsyncSceneLoadJob* raw = job.get();
 	try
 	{
-		job->Worker = std::thread([raw]()
+		job->Future = JobSystem::Get().DispatchIOAsync([raw]()
 		{
 			const auto result = PakMountManager::Get().LoadArchiveWithFallback(raw->Archive, raw->Path);
 			if (!result)
@@ -167,9 +174,9 @@ EResult SceneManager::BeginAsyncLoadScene(const wstring& filePath)
 			raw->State.store(result ? EAsyncSceneLoadState::Ready : EAsyncSceneLoadState::Failed, std::memory_order_release);
 		});
 	}
-	catch (const std::system_error& error)
+	catch (const std::exception& error)
 	{
-		ENGINE_LOG_ERROR("Async scene load failed: could not start read thread: {}", error.what());
+		ENGINE_LOG_ERROR("Async scene load failed: could not dispatch I/O job: {}", error.what());
 		return EResult::Fail;
 	}
 
@@ -199,9 +206,9 @@ EAsyncSceneLoadState SceneManager::StepAsyncLoadScene()
 	if (state == EAsyncSceneLoadState::Reading || state == EAsyncSceneLoadState::Idle)
 		return EAsyncSceneLoadState::Reading;
 
-	// 읽기 스레드는 State를 마지막에 바꾸므로 join은 곧바로 끝난다.
-	if (m_AsyncLoad->Worker.joinable())
-		m_AsyncLoad->Worker.join();
+	// 읽기 태스크는 State를 마지막에 바꾸므로 wait는 곧바로 끝난다.
+	if (m_AsyncLoad->Future.valid())
+		m_AsyncLoad->Future.wait();
 	const auto job = std::move(m_AsyncLoad);
 	m_AsyncLoad.reset();
 
@@ -229,8 +236,8 @@ void SceneManager::CancelAsyncLoadScene()
 {
 	if (!m_AsyncLoad)
 		return;
-	if (m_AsyncLoad->Worker.joinable())
-		m_AsyncLoad->Worker.join();
+	if (m_AsyncLoad->Future.valid())
+		m_AsyncLoad->Future.wait();
 	m_AsyncLoad.reset();
 }
 

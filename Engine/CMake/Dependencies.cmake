@@ -17,6 +17,7 @@ if(NOT EMSCRIPTEN)
     find_package(spirv_cross_c CONFIG REQUIRED)
     find_package(Lua REQUIRED)
     find_package(Vulkan REQUIRED)
+    find_package(enkiTS CONFIG REQUIRED)
 endif()
 
 if(WIN32)

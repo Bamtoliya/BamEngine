@@ -1,4 +1,5 @@
 ﻿#include "ResourcePreloader.h"
+#include "JobSystem.h"
 #include "Mesh.h"
 #include "PlatformPath.h"
 #include "ResourceManager.h"
@@ -16,7 +17,6 @@
 #include <deque>
 #include <mutex>
 #include <optional>
-#include <thread>
 #include <unordered_set>
 
 namespace Engine
@@ -272,7 +272,6 @@ namespace Engine
         };
 
         mutable std::mutex Mutex;
-        std::condition_variable WorkerSignal;
         std::condition_variable MainSignal;
         std::deque<Job> Pending;
         std::unordered_set<std::wstring> MeshKeys; // 소문자. DeferDetail일 때만 채우고 작업 중에는 바꾸지 않는다.
@@ -281,66 +280,89 @@ namespace Engine
         std::deque<FinishedJob> Finished;
         size_t PendingBytes = 0;
         uint32 Running = 0;
+        uint32 MaxConcurrency = 1;
         bool Cancelled = false;
-        std::vector<std::thread> Workers;
         Stats Values;
         bool Active = false;
 
         [[nodiscard]] bool IsWorkDone() const { return Pending.empty() && Running == 0; }
-        [[nodiscard]] bool CanRun() const { return !Pending.empty() && PendingBytes < MaxPendingPreloadBytes; }
-
-        void Run()
+        [[nodiscard]] bool CanDispatchLocked() const
         {
-            std::unique_lock lock(Mutex);
-            while (true)
-            {
-                WorkerSignal.wait(lock, [this]
-                    {
-                        return Cancelled || IsWorkDone() || CanRun();
-                    });
-                if (Cancelled || IsWorkDone())
-                {
-                    WorkerSignal.notify_all();
-                    MainSignal.notify_all();
-                    return;
-                }
+            return !Cancelled && !Pending.empty() && Running < MaxConcurrency && PendingBytes < MaxPendingPreloadBytes;
+        }
 
-                const Job request = std::move(Pending.front());
+        std::vector<Job> CollectDispatchBatchLocked()
+        {
+            std::vector<Job> batch;
+            while (CanDispatchLocked())
+            {
+                batch.push_back(std::move(Pending.front()));
                 Pending.pop_front();
                 ++Running;
-                lock.unlock();
+            }
+            return batch;
+        }
 
-                FinishedJob job;
-                std::vector<DiscoveredTexture> discovered;
-                const auto begin = std::chrono::steady_clock::now();
-                try
+        void DispatchBatch(std::vector<Job>& batch)
+        {
+            for (auto& request : batch)
+            {
+                JobSystem::Get().DispatchIO([this, req = std::move(request)]() mutable
                 {
-                    Process(request, job, discovered);
-                }
-                catch (const std::exception& error)
-                {
-                    ENGINE_LOG_WARN("Resource preload failed: key=\"{}\", error={}", Engine::Unicode::WideToUtf8(request.Reference.AssetKey), error.what());
-                }
-                const f64 elapsed = std::chrono::duration<f64, std::milli>(std::chrono::steady_clock::now() - begin).count();
+                    RunOneJob(std::move(req));
+                });
+            }
+        }
 
-                lock.lock();
+        void Pump()
+        {
+            std::vector<Job> batch;
+            {
+                std::lock_guard lock(Mutex);
+                batch = CollectDispatchBatchLocked();
+            }
+            DispatchBatch(batch);
+        }
+
+        void RunOneJob(Job request)
+        {
+            FinishedJob job;
+            std::vector<DiscoveredTexture> discovered;
+            const auto begin = std::chrono::steady_clock::now();
+            try
+            {
+                Process(request, job, discovered);
+            }
+            catch (const std::exception& error)
+            {
+                ENGINE_LOG_WARN("Resource preload failed: key=\"{}\", error={}", Engine::Unicode::WideToUtf8(request.Reference.AssetKey), error.what());
+            }
+            const f64 elapsed = std::chrono::duration<f64, std::milli>(std::chrono::steady_clock::now() - begin).count();
+
+            std::vector<Job> nextBatch;
+            {
+                std::lock_guard lock(Mutex);
                 --Running;
                 Values.WorkerMilliseconds += elapsed;
                 Values.SlowestWorkerMilliseconds = std::max(Values.SlowestWorkerMilliseconds, elapsed);
                 ++Values.FinishedCount;
                 // 재질이 참조하는 텍스처는 오래 걸리므로 먼저 읽는다.
                 Values.ScheduledCount += discovered.size();
-                for (auto& texture : discovered)
-                    Pending.push_front({ std::move(texture.Reference), texture.Slot, true,
-                        std::move(texture.BundleRoot), std::move(texture.DocumentPath) });
+                if (!Cancelled)
+                {
+                    for (auto& texture : discovered)
+                        Pending.push_front({ std::move(texture.Reference), texture.Slot, true,
+                            std::move(texture.BundleRoot), std::move(texture.DocumentPath) });
+                }
                 if (job.Prepared)
                 {
                     PendingBytes += job.Bytes;
                     Finished.push_back(std::move(job));
                 }
-                WorkerSignal.notify_all();
-                MainSignal.notify_all();
+                nextBatch = CollectDispatchBatchLocked();
             }
+            DispatchBatch(nextBatch);
+            MainSignal.notify_all();
         }
 
         // 이 메시를 읽는 동안 대신 그릴, 더 단순한 LOD가 함께 있는지
@@ -430,18 +452,20 @@ namespace Engine
         void Stop()
         {
             {
-                const std::lock_guard lock(Mutex);
+                std::unique_lock lock(Mutex);
                 Cancelled = true;
+                Pending.clear();
+                MainSignal.wait(lock, [this] { return Running == 0; });
             }
-            WorkerSignal.notify_all();
             JoinWorkers();
         }
 
         void JoinWorkers()
         {
-            for (auto& worker : Workers)
-                if (worker.joinable()) worker.join();
-            Workers.clear();
+            {
+                std::unique_lock lock(Mutex);
+                MainSignal.wait(lock, [this] { return Running == 0; });
+            }
             if (Active)
             {
                 Active = false;
@@ -468,7 +492,7 @@ namespace Engine
         return;
 #endif
         auto& state = *m_State;
-        if (state.Active || !state.Workers.empty() || references.empty() || !ResourceManager::IsCreated()) return;
+        if (state.Active || references.empty() || !ResourceManager::IsCreated()) return;
 
         state.DeferDetail = ResourceStreamer::IsCreated();
         if (state.DeferDetail)
@@ -490,26 +514,15 @@ namespace Engine
         }
         state.Values.ScheduledCount = state.Pending.size();
 
-        const uint32 hardware = std::max(1u, std::thread::hardware_concurrency());
-        const uint32 workerCount = std::clamp(hardware > 2 ? hardware - 2 : 1u, 1u, MaxPreloadWorkers);
+        auto& jobs = JobSystem::Get();
+        if (!jobs.IsInitialized())
+            jobs.Initialize();
+        const uint32 ioWorkers = std::max(1u, jobs.GetIoWorkerCount());
+        state.MaxConcurrency = std::clamp(ioWorkers, 1u, MaxPreloadWorkers);
+        state.Values.WorkerCount = state.MaxConcurrency;
         state.Active = true;
         ++s_ActivePreloaders;
-        try
-        {
-            for (uint32 i = 0; i < workerCount; ++i)
-                state.Workers.emplace_back([&state] { state.Run(); });
-        }
-        catch (const std::system_error& error)
-        {
-            ENGINE_LOG_WARN("Resource preload worker could not start: {}", error.what());
-        }
-        state.Values.WorkerCount = static_cast<uint32>(state.Workers.size());
-        if (state.Workers.empty())
-        {
-            // 호출자의 기존 로드가 모두 처리한다.
-            state.Pending.clear();
-            state.JoinWorkers();
-        }
+        state.Pump();
     }
 
     bool ResourcePreloader::Update(std::chrono::steady_clock::time_point deadline, const LoadedCallback& onLoaded)
@@ -538,7 +551,7 @@ namespace Engine
                 state.Finished.pop_front();
                 state.PendingBytes -= job.Bytes;
             }
-            state.WorkerSignal.notify_all();
+            state.Pump();
 
             const auto begin = std::chrono::steady_clock::now();
             const Handle handle = manager.RegisterPreparedResource(job.Prepared);

@@ -80,6 +80,7 @@ foreach(check_target IN ITEMS
     ResourceHandleCheck
     AssetIdCheck
     ConsoleRegistryCheck
+    JobSystemCheck
     GameplayTagCheck
     CameraBlendCheck
     AudioFeatureCheck

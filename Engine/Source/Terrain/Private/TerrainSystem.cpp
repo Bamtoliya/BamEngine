@@ -1,4 +1,5 @@
 ﻿#include "TerrainSystem.h"
+#include "JobSystem.h"
 #include "Scene.h"
 #include "ComponentEnable.h"
 #include "TerrainComponent.h"
@@ -719,7 +720,7 @@ void TerrainSystem::StartAsyncTileLoad(uint64 tileKey, TerrainComponent& terrain
 	const std::filesystem::path resolved = PlatformPath::ResolveUri(terrain.DataPath);
 	AsyncTileLoadJob job{};
 	job.DataPath = terrain.DataPath;
-	job.Future = std::async(std::launch::async, [resolved]() -> std::optional<TerrainDataContent>
+	job.Future = JobSystem::Get().DispatchIOAsync([resolved]() -> std::optional<TerrainDataContent>
 		{
 			TerrainDataContent content;
 			if (!TerrainDataFile::Read(resolved, content))
